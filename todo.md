@@ -11,7 +11,7 @@ l'avancement. On commence par la base (section 0), puis on remonte la liste.
 - `[x]` fait dans Imagine, `[ ]` à faire.
 - Inventaire tiré du dépôt `storytold/photocraft` : catalogue des menus (670 commandes), liste des outils
   (71), tables de formats, `docs/gaps.md`.
-- Avancement : menus 31/670, outils 5/71.
+- Avancement : menus 99/671, outils 15/71.
 
 ## 0. La base
 
@@ -19,7 +19,11 @@ l'avancement. On commence par la base (section 0), puis on remonte la liste.
 
 - [x] Projet CMake, cœur `imagine_core` sans Qt, interface `imagine_ui`, tests `core_test` et `ui_test`
 - [x] Pixels RGBA 8 bits prémultipliés en tuiles de 256 px partagées (copie à l'écriture)
-- [x] Image fusionnée gardée en cache, recalculée seulement dans la zone modifiée
+- [x] Image fusionnée en pyramide de tuiles (taille réelle, puis chaque niveau deux fois plus petit) : seules
+      les tuiles visibles sont calculées, sur plusieurs cœurs, au niveau proche du zoom ; une modification
+      n'invalide que les tuiles touchées
+- [x] Affichage par la carte graphique (OpenGL ou OpenGL ES, tuiles en textures), avec repli logiciel
+      automatique (`IMAGINE_SOFTWARE=1` le force)
 - [x] Calques : ajout, suppression, duplication, ordre, renommage, visibilité, opacité
 - [x] Fusion avec le calque inférieur, aplatir l'image
 - [x] 13 modes de fusion : normal, produit, superposition, incrustation, obscurcir, éclaircir, densité couleur − et +,
@@ -29,9 +33,24 @@ l'avancement. On commence par la base (section 0), puis on remonte la liste.
       cœur, sans bouton dans l'interface)
 - [x] Pipette (aussi Alt avec le pinceau), main (aussi barre d'espace et bouton du milieu)
 - [x] Zoom centré sur le curseur (Alt + molette), taille écran, 100 %, 200 %
-- [x] Historique de 100 états (tuiles partagées), panneau Historique cliquable
+- [x] Historique (50 états par défaut, réglable dans les préférences ; tuiles partagées), panneau Historique cliquable
 - [x] Ouvrir les formats lus par Qt (PNG, JPEG, WebP, TIFF, BMP, GIF…), orientation EXIF, glisser-déposer
 - [x] Enregistrer en PNG, JPEG, WebP, TIFF, BMP (image aplatie)
+- [x] Format natif à calques `.imagine` : calques, positions, modes, sélection ; tuiles compressées (zlib),
+      blocs nommés (un bloc inconnu est ignoré à la lecture), écriture par fichier temporaire
+- [x] Calques avec leur propre position, sans limites : ce qui sort du document est gardé ; outil Déplacement
+      (glisser, Maj pour contraindre, flèches : 1 px, 10 px avec Maj)
+- [x] Sélection : masque 8 bits en tuiles, dans l'historique ; rectangle, ellipse, rangée et colonne d'un pixel,
+      lasso, lasso polygonal ; modes nouvelle sélection, ajouter (Maj), soustraire (Alt), intersection
+      (Maj + Alt) ; Maj et Alt pendant le tracé : carré ou cercle, à partir du centre ; lissage
+- [x] Tout sélectionner, désélectionner, resélectionner, intervertir ; contour animé
+- [x] Le pinceau et la gomme respectent la sélection
+- [x] Couper, copier, copier avec fusion, coller sur un nouveau calque, coller en place, effacer ; presse-papiers
+      du système (image), la position d'origine voyage avec la copie
+- [x] Remplir (contenu, mode, opacité, conserver les zones transparentes), Alt et Ctrl + Retour arrière
+- [x] Pot de peinture (tolérance, lissage, pixels contigus, tous les calques, mode, opacité)
+- [x] Dégradé du premier plan vers l'arrière-plan : linéaire, radial, incliné, réfléchi, en losange ; inverser,
+      simuler, mode, opacité ; Maj contraint à 45°
 - [x] Documents en onglets, panneaux ancrables et détachables, disposition mémorisée
 - [x] Deux correctifs d'ADS dans `cmake/patch-qtads.cmake` : fenêtres flottantes sans parent, panneau replié
       sur un bord sans plantage (trouvé par ASan)
@@ -57,6 +76,46 @@ Fait :
 
 Écarts qui restent :
 
+- [ ] Masques de fusion : pas d'Alt + clic sur la vignette (voir le masque seul), ni de touche « \ » (masque
+      en surimpression rouge), ni de réglages Densité et Contour progressif dans le panneau Propriétés.
+      Pendant une transformation manuelle, l'aperçu ignore le masque, et Ctrl+T transforme toujours les pixels
+      du calque (avec le masque lié), même quand le masque est la cible. Le masque est gardé en quatre couches
+      (trois fois plus de mémoire que nécessaire)
+
+- [ ] Recadrage : pas de rapport ni de taille imposés, pas de rotation du cadre, pas de désinclinaison, pas de
+      choix d'incrustation (les tiers sont toujours affichés) ; réglages présents et grisés. Le cadre se
+      déplace sur l'image, alors que Photoshop déplace l'image sous le cadre
+- [ ] Taille de l'image : pas de résolution ni d'unités physiques (pixels et pourcentage seulement), pas
+      d'aperçu, pas de « Conserver les détails » ni de « Bicubique plus lisse / plus net » ; le bicubique sert
+      pour « Automatique »
+- [ ] Taille de la zone de travail : pixels seulement
+- [ ] Transformation manuelle : pas de torsion, de perspective ni de déformation (Ctrl sur un coin met à
+      l'échelle sans proportions), point de référence toujours au centre (son emplacement est grisé), pas de
+      positionnement relatif. L'aperçu est dessiné au-dessus des autres calques et en mode Normal ; le
+      résultat validé est exact. Annuler (Ctrl+Z) abandonne toute la transformation au lieu de la dernière
+      retouche. Photoshop demande s'il faut appliquer la transformation avant une autre commande ; Imagine
+      l'applique sans demander
+- [ ] Rotations et symétries d'Edition › Transformation : tout le calque, même avec une sélection active
+- [ ] Préférences : seuls les réglages des info-bulles, du zoom à la molette, de la liste des fichiers récents,
+      des états d'historique, du processeur graphique et la réinitialisation sont faits ; les autres sont
+      présents et grisés, et plusieurs pages (Intégrations IA, Espace de travail, Journal de l'historique,
+      Exportation, Disques de travail, Repères, Modules externes, Texte, Commandes améliorées) n'ont qu'une
+      note. « Paramètres RAW par défaut… » reste grisé
+- [ ] Raccourcis clavier : menus de l'application seulement (menus des panneaux, outils et onglet « Menus »
+      grisés), un seul raccourci par commande, pas d'ensembles enregistrés ni de résumé ; la touche se tape
+      dans la colonne « Raccourci »
+- [ ] Groupes : la transformation manuelle, les rotations et symétries du calque et Remplir sont grisés sur un
+      groupe (Photoshop transforme tout son contenu). Pas d'Alt + clic sur le triangle (ouvrir tous les
+      groupes), pas de dépôt d'une ligne sur le bouton « Créer un groupe », pas de couleur de groupe (réglage
+      grisé). Glisser déplace seulement la ligne glissée, même avec plusieurs calques sélectionnés. Ouvrir ou
+      fermer un groupe n'entre pas dans l'historique, mais une annulation remet l'état enregistré. « Dissocier
+      les calques » sur un calque d'un groupe le place juste au-dessus du groupe
+- [ ] Verrous : « Empêcher l'imbrication automatique dans les plans de travail » est grisé (pas de plans de
+      travail) ; les boutons du panneau n'agissent que sur le calque actif, même avec plusieurs calques
+      sélectionnés ; un groupe verrouillé ne verrouille pas son contenu
+- [ ] Plusieurs calques sélectionnés : mode, opacité et verrous ne changent que le calque actif ; la
+      sélection n'est pas enregistrée dans le fichier
+
 - [ ] Sélecteur de couleurs de Photoshop (aujourd'hui celui de Qt)
 - [ ] Icônes : jeu Lucide en attendant des icônes dessinées sur celles de Photoshop ; plusieurs outils d'un
       même groupe partagent une icône
@@ -68,7 +127,11 @@ Fait :
 - [ ] Menus des panneaux (bouton en haut à droite de chaque panneau)
 - [ ] Nouveau calque : boîte de dialogue de Photoshop (nom, couleur, mode, opacité)
 - [ ] Nouveau document : boîte de dialogue de Photoshop (préréglages, résolution, mode, contenu de l'arrière-plan)
-- [ ] Calque « Arrière-plan » verrouillé comme dans Photoshop
+- [x] Calque « Arrière-plan » verrouillé comme dans Photoshop : seul calque d'un nouveau document blanc et
+      d'une image opaque ouverte, toujours en bas, pixels transparents et position verrouillés ; la gomme et Effacer posent la couleur d'arrière-plan ; ce que la zone de travail, le
+      recadrage ou la rotation ajoutent prend une couleur ; un clic sur le cadenas ou un double-clic le change
+      en calque ; comme dans PhotoCraft, ajouter un masque, valider une transformation (manuelle, rotation,
+      symétrie) ou changer son opacité ou son mode de fusion le change d'abord en « Calque 0 »
 - [ ] Pression du stylet sur l'opacité (bouton présent dans la barre d'options, grisé)
 - [ ] Raccourcis des commandes grisées montrés dans les menus mais inactifs tant que la commande n'est pas faite
 - [ ] Thème sombre absent des tests d'interface (les captures de `ui_test` sont en clair)
@@ -76,22 +139,45 @@ Fait :
 - [ ] Documents détachables et côte à côte (menu Fenêtre › Réorganiser)
 - [ ] Trait blanc d'un pixel entre les panneaux et le bord où l'Historique est replié
 - [ ] Libellés des menus à relire avec la version française de Photoshop
+- [ ] Outil Déplacement : avec une sélection, Photoshop déplace les pixels sélectionnés (Imagine déplace tout le
+      calque) ; Alt pour dupliquer ; sélection automatique du calque sous le curseur ; boutons d'alignement et
+      de répartition de la barre d'options (absents : icônes à ajouter)
+- [ ] Outils de sélection : déplacer le contour en glissant à l'intérieur ; barre d'espace pendant le tracé pour
+      déplacer la forme ; contour progressif ; styles « Proportions fixes » et « Taille fixe » ; Alt avec le lasso
+      pour passer au lasso polygonal ; rangée et colonne : glisser pour les placer
+- [ ] Presse-papiers : « Coller dedans » et « Coller dehors » restent à faire
+- [ ] Remplir : contenus « Contenu pris en compte », « Motif » et « Historique » présents mais grisés ; la couleur
+      personnalisée passe par le sélecteur de Qt
+- [ ] Dégradé : seul le dégradé premier plan › arrière-plan existe (pas d'éditeur ni de préréglages, panneau
+      Dégradés vide, « Transparence » grisée) ; pas de dégradé modifiable après coup sur le document
+- [ ] Pot de peinture : remplissage par motif grisé ; la région est cherchée sur tout le document en mémoire
+- [ ] Avertissement d'UBSan dans Qt Advanced Docking System à la fermeture (`DockContainerWidget.cpp:1529`,
+      gestionnaire en cours de destruction) : sans effet visible, à corriger dans `cmake/patch-qtads.cmake`
+- [ ] Afficher › Extras (Ctrl+H) pour masquer le contour de la sélection
+- [ ] Icône « Sélectionner l'intersection » dessinée pour Imagine (pas dans le jeu Lucide installé)
 
 ### Reste à faire pour finir la base, dans l'ordre
 
-- [ ] Format natif à calques `.imagine` (aujourd'hui un document à plusieurs calques ne s'enregistre qu'aplati)
-- [ ] Calques avec position et limites propres (plus grands ou plus petits que le document), outil Déplacement
-- [ ] Sélections : rectangle, ellipse, lasso ; tout sélectionner, désélectionner, intervertir ; contour animé
-- [ ] Les outils de peinture respectent la sélection
-- [ ] Copier, couper, coller, coller sur un nouveau calque ; presse-papiers du système
-- [ ] Remplir, pot de peinture, dégradé
-- [ ] Recadrage ; taille de l'image ; taille de la zone de travail ; rotation et symétrie de l'image
-- [ ] Transformation manuelle (échelle, rotation) d'un calque
-- [ ] Masques de calque
-- [ ] Groupes de calques, verrouillages, sélection de plusieurs calques
-- [ ] Fichiers récents, préférences, raccourcis modifiables
-- [ ] Fusion des calques sur plusieurs cœurs
-- [ ] Versions réduites de l'image (mipmaps) pour un zoom arrière net et rapide sur les grandes images
+- [x] Format natif à calques `.imagine`
+- [x] Calques avec position et limites propres (plus grands ou plus petits que le document), outil Déplacement
+- [x] Sélections : rectangle, ellipse, lasso ; tout sélectionner, désélectionner, intervertir ; contour animé
+- [x] Les outils de peinture respectent la sélection
+- [x] Copier, couper, coller, coller sur un nouveau calque ; presse-papiers du système
+- [x] Remplir, pot de peinture, dégradé
+- [x] Recadrage (outil et Image › Recadrer) ; taille de l'image ; taille de la zone de travail ; rotation et
+      symétrie de l'image et du calque ; rogner ; tout faire apparaître
+- [x] Transformation manuelle d'un calque ou de la sélection (échelle, rotation, inclinaison, déplacement)
+- [x] Masques de fusion : menu Calque › Masque de fusion, bouton du panneau Calques, vignette (cible des outils,
+      Maj + clic, lien, Ctrl + clic), pinceau, gomme, remplissages et dégradé sur le masque, suivi dans la
+      géométrie et le format `.imagine`
+- [x] Groupes de calques (passe-transmission ou isolés, masque, opacité, ouverts ou fermés dans le panneau,
+      glisser dans et hors d'un groupe), verrouillages (pixels transparents, pixels de l'image, position, tout),
+      sélection de plusieurs calques (Ctrl + clic, Maj + clic) pour associer, fusionner, supprimer, déplacer
+- [x] Fichiers récents (Fichier › Ouvrir les fichiers récents), préférences (boîte à pages de Photoshop :
+      info-bulles, zoom à la molette, longueur de la liste des fichiers récents, états d'historique,
+      processeur graphique, réinitialisation), raccourcis modifiables (Edition › Raccourcis clavier…)
+- [x] Fusion des calques sur plusieurs cœurs (tuiles de l'affichage)
+- [x] Versions réduites de l'image (mipmaps) pour un zoom arrière net et rapide sur les grandes images
 - [ ] Empaquetage : fichier `.desktop`, icône, PKGBUILD
 
 ## 1. Moteur
@@ -112,21 +198,25 @@ Fait :
 - [ ] Tracés et calques de forme vectoriels
 - [ ] Plans de travail, compositions de calques, tranches, annotations, repères, grille
 - [ ] Montage (animation par images et vidéo)
-- [ ] Affichage par la carte graphique, sortie HDR
+- [x] Affichage par la carte graphique
+- [ ] Sortie HDR
+- [ ] Carte graphique pour les aperçus en direct (transformation, calques de réglage, filtres) ; le calcul
+      final reste sur le processeur
+- [ ] Pyramide d'affichage : limite de mémoire (aujourd'hui toutes les tuiles vues sont gardées)
 - [ ] Très grands documents (PSB, plus de 30 000 px) sans tout charger en mémoire
 
 ## 2. Outils (71)
 
 **Déplacement et sélection**
 
-- [ ] Déplacement (Move) — `V`
+- [x] Déplacement (Move) — `V`
 - [ ] Plan de travail (Artboard) — `V`
-- [ ] Rectangle de sélection (RectMarquee) — `M`
-- [ ] Ellipse de sélection (EllipseMarquee) — `M`
-- [ ] Rangée unique (SingleRowMarquee)
-- [ ] Colonne unique (SingleColumnMarquee)
-- [ ] Lasso (Lasso) — `L`
-- [ ] Lasso polygonal (PolygonLasso) — `L`
+- [x] Rectangle de sélection (RectMarquee) — `M`
+- [x] Ellipse de sélection (EllipseMarquee) — `M`
+- [x] Rangée unique (SingleRowMarquee)
+- [x] Colonne unique (SingleColumnMarquee)
+- [x] Lasso (Lasso) — `L`
+- [x] Lasso polygonal (PolygonLasso) — `L`
 - [ ] Lasso magnétique (MagneticLasso) — `L`
 - [ ] Sélection d'objet (ObjectSelection) — `W`
 - [ ] Sélection rapide (QuickSelection) — `W`
@@ -135,7 +225,7 @@ Fait :
 
 **Recadrage et tranches**
 
-- [ ] Recadrage (Crop) — `C`
+- [x] Recadrage (Crop) — `C`
 - [ ] Correction de perspective par recadrage (PerspectiveCrop) — `C`
 - [ ] Tranche (Slice) — `C`
 - [ ] Sélection de tranche (SliceSelect) — `C`
@@ -178,8 +268,8 @@ Fait :
 - [x] Gomme (Eraser) — `E`
 - [ ] Gomme d'arrière-plan (BackgroundEraser) — `E`
 - [ ] Gomme magique (MagicEraser) — `E`
-- [ ] Dégradé (Gradient) — `G`
-- [ ] Pot de peinture (PaintBucket) — `G`
+- [x] Dégradé (Gradient) — `G`
+- [x] Pot de peinture (PaintBucket) — `G`
 
 **Texte et vectoriel**
 
@@ -213,18 +303,22 @@ Reste aussi, pour chaque outil : sa barre d'options, son menu contextuel, ses to
 Pour le pinceau : formes prédéfinies, forme importée d'une image (`.abr`), dynamique de forme, diffusion,
 texture, forme double, dynamique de couleur, transfert, pose du pinceau, lissage, symétrie.
 
-## 3. Menus (670 commandes)
+## 3. Menus (671 commandes)
 
 Toutes les commandes sont dans les menus d'Imagine, dans l'ordre de Photoshop ; celles qui ne sont pas
 faites sont grisées. Les libellés viennent de `tools/menus_fr.tsv` (vocabulaire de la version française
 de Photoshop, à relire avec un vrai Photoshop français sous les yeux).
 
-### Menu Fichier — 55 commandes
+### Menu Fichier — 56 commandes
 
 - [x] Nouveau… — `Ctrl+N`
 - [x] Ouvrir… — `Ctrl+O`
 - [ ] Ouvrir sous… — `Ctrl+Alt+Shift+O`
 - [ ] Ouvrir en tant qu'objet dynamique…
+
+**Ouvrir les fichiers récents** (sous-menu absent du catalogue de PhotoCraft, ajouté)
+
+- [x] Effacer la liste des fichiers récents
 - [ ] Ouvrir les parties EXR…
 - [x] Fermer — `Ctrl+W`
 - [x] Tout fermer — `Ctrl+Alt+W`
@@ -298,21 +392,21 @@ de Photoshop, à relire avec un vrai Photoshop français sous les yeux).
 - [x] Rétablir — `Ctrl+Shift+Z`
 - [ ] Basculer vers le dernier état — `Ctrl+Alt+Z`
 - [ ] Atténuer… — `Ctrl+Shift+F`
-- [ ] Couper
-- [ ] Copier
-- [ ] Copier avec fusion — `Ctrl+Shift+C`
-- [ ] Coller
-- [ ] Effacer
+- [x] Couper — `Ctrl+X`
+- [x] Copier — `Ctrl+C`
+- [x] Copier avec fusion — `Ctrl+Shift+C`
+- [x] Coller — `Ctrl+V`
+- [x] Effacer — `Suppr`
 - [ ] Rechercher… — `Ctrl+F`
 - [ ] Orthographe…
 - [ ] Rechercher et remplacer du texte…
-- [ ] Remplir… — `Shift+F5`
+- [x] Remplir… — `Shift+F5`
 - [ ] Contour…
 - [ ] Remplissage d'après le contenu…
 - [ ] Echelle basée sur le contenu — `Ctrl+Alt+Shift+C`
 - [ ] Déformation de la marionnette
 - [ ] Déformation de perspective
-- [ ] Transformation manuelle — `Ctrl+T`
+- [x] Transformation manuelle — `Ctrl+T`
 - [ ] Alignement automatique des calques…
 - [ ] Fusion automatique des calques…
 - [ ] Définir une forme prédéfinie…
@@ -321,22 +415,22 @@ de Photoshop, à relire avec un vrai Photoshop français sous les yeux).
 - [ ] Couleurs… — `Ctrl+Shift+K`
 - [ ] Attribuer un profil…
 - [ ] Convertir en profil…
-- [ ] Raccourcis clavier… — `Ctrl+Alt+Shift+K`
+- [x] Raccourcis clavier… — `Ctrl+Alt+Shift+K`
 - [ ] Menus… — `Ctrl+Alt+Shift+M`
 - [ ] Barre d'outils…
 
 **Collage spécial**
 
-- [ ] Coller en place — `Ctrl+Shift+V`
+- [x] Coller en place — `Ctrl+Shift+V`
 - [ ] Coller dedans — `Ctrl+Alt+Shift+V`
 - [ ] Coller dehors
 
 **Transformation**
 
-- [ ] Répéter — `Ctrl+Shift+T`
-- [ ] Homothétie
-- [ ] Rotation
-- [ ] Inclinaison
+- [x] Répéter — `Ctrl+Shift+T`
+- [x] Homothétie
+- [x] Rotation
+- [x] Inclinaison
 - [ ] Torsion
 - [ ] Perspective
 - [ ] Déformation
@@ -344,11 +438,11 @@ de Photoshop, à relire avec un vrai Photoshop français sous les yeux).
 - [ ] Fractionner la déformation verticalement
 - [ ] Fractionner la déformation transversalement
 - [ ] Supprimer le fractionnement de déformation
-- [ ] Rotation 180°
-- [ ] Rotation 90° horaire
-- [ ] Rotation 90° antihoraire
-- [ ] Symétrie axe horizontal
-- [ ] Symétrie axe vertical
+- [x] Rotation 180°
+- [x] Rotation 90° horaire
+- [x] Rotation 90° antihoraire
+- [x] Symétrie axe horizontal
+- [x] Symétrie axe vertical
 
 **Purger**
 
@@ -365,23 +459,23 @@ de Photoshop, à relire avec un vrai Photoshop français sous les yeux).
 
 **Préférences**
 
-- [ ] Général… — `Ctrl+K`
-- [ ] Intégrations IA…
-- [ ] Interface…
-- [ ] Espace de travail…
-- [ ] Outils…
-- [ ] Journal de l'historique…
-- [ ] Gestion des fichiers…
-- [ ] Exportation…
-- [ ] Performances…
-- [ ] Disques de travail…
-- [ ] Curseurs…
-- [ ] Transparence et couleurs non imprimables…
-- [ ] Unités et règles…
-- [ ] Repères, grille et tranches…
-- [ ] Modules externes…
-- [ ] Texte…
-- [ ] Commandes améliorées…
+- [x] Général… — `Ctrl+K`
+- [x] Intégrations IA…
+- [x] Interface…
+- [x] Espace de travail…
+- [x] Outils…
+- [x] Journal de l'historique…
+- [x] Gestion des fichiers…
+- [x] Exportation…
+- [x] Performances…
+- [x] Disques de travail…
+- [x] Curseurs…
+- [x] Transparence et couleurs non imprimables…
+- [x] Unités et règles…
+- [x] Repères, grille et tranches…
+- [x] Modules externes…
+- [x] Texte…
+- [x] Commandes améliorées…
 - [ ] Paramètres RAW par défaut…
 
 ### Menu Image — 60 commandes
@@ -429,11 +523,11 @@ de Photoshop, à relire avec un vrai Photoshop français sous les yeux).
 - [ ] Ton automatique — `Ctrl+Shift+L`
 - [ ] Contraste automatique — `Ctrl+Alt+Shift+L`
 - [ ] Couleur automatique — `Ctrl+Shift+B`
-- [ ] Taille de l'image… — `Ctrl+Alt+I`
-- [ ] Taille de la zone de travail… — `Ctrl+Alt+C`
-- [ ] Recadrer
-- [ ] Rogner…
-- [ ] Tout faire apparaître
+- [x] Taille de l'image… — `Ctrl+Alt+I`
+- [x] Taille de la zone de travail… — `Ctrl+Alt+C`
+- [x] Recadrer
+- [x] Rogner…
+- [x] Tout faire apparaître
 - [ ] Dupliquer…
 - [ ] Appliquer une image…
 - [ ] Opérations…
@@ -442,12 +536,12 @@ de Photoshop, à relire avec un vrai Photoshop français sous les yeux).
 
 **Rotation de l'image**
 
-- [ ] 180°
-- [ ] 90° horaire
-- [ ] 90° antihoraire
-- [ ] Paramétrée…
-- [ ] Symétrie horizontale de la zone de travail
-- [ ] Symétrie verticale de la zone de travail
+- [x] 180°
+- [x] 90° horaire
+- [x] 90° antihoraire
+- [x] Paramétrée…
+- [x] Symétrie horizontale de la zone de travail
+- [x] Symétrie verticale de la zone de travail
 
 **Variables**
 
@@ -471,10 +565,10 @@ de Photoshop, à relire avec un vrai Photoshop français sous les yeux).
 **Nouveau**
 
 - [x] Calque… — `Ctrl+Shift+N`
-- [ ] Calque d'après l'arrière-plan…
-- [ ] Arrière-plan d'après un calque
-- [ ] Groupe…
-- [ ] Groupe d'après des calques…
+- [x] Calque d'après l'arrière-plan…
+- [x] Arrière-plan d'après un calque
+- [x] Groupe…
+- [x] Groupe d'après des calques…
 - [ ] Plan de travail…
 - [ ] Plan de travail d'après un groupe
 - [ ] Plan de travail d'après des calques…
@@ -491,10 +585,10 @@ de Photoshop, à relire avec un vrai Photoshop français sous les yeux).
 - [ ] Masquer tous les objets
 - [ ] Créer un masque d'écrêtage — `Ctrl+Alt+G`
 - [ ] Nouvelle tranche d'après un calque
-- [ ] Associer les calques
-- [ ] Dissocier les calques
+- [x] Associer les calques — `Ctrl+G`
+- [x] Dissocier les calques — `Ctrl+Shift+G`
 - [ ] Masquer les calques
-- [ ] Verrouiller les calques… — `Ctrl+/`
+- [x] Verrouiller les calques… — `Ctrl+/`
 - [ ] Lier les calques
 - [ ] Sélectionner les calques liés
 - [x] Fusionner les calques — `Ctrl+E`
@@ -562,15 +656,15 @@ de Photoshop, à relire avec un vrai Photoshop français sous les yeux).
 
 **Masque de fusion**
 
-- [ ] Tout faire apparaître
-- [ ] Tout masquer
-- [ ] Faire apparaître la sélection
-- [ ] Masquer la sélection
-- [ ] D'après la transparence
-- [ ] Supprimer
-- [ ] Appliquer
-- [ ] Activer le masque de fusion
-- [ ] Lier le masque de fusion
+- [x] Tout faire apparaître
+- [x] Tout masquer
+- [x] Faire apparaître la sélection
+- [x] Masquer la sélection
+- [x] D'après la transparence
+- [x] Supprimer
+- [x] Appliquer
+- [x] Activer le masque de fusion
+- [x] Lier le masque de fusion
 
 **Masque vectoriel**
 
@@ -787,10 +881,10 @@ de Photoshop, à relire avec un vrai Photoshop français sous les yeux).
 
 ### Menu Sélection — 25 commandes
 
-- [ ] Tout — `Ctrl+A`
-- [ ] Désélectionner — `Ctrl+D`
-- [ ] Resélectionner — `Ctrl+Shift+D`
-- [ ] Intervertir
+- [x] Tout — `Ctrl+A`
+- [x] Désélectionner — `Ctrl+D`
+- [x] Resélectionner — `Ctrl+Shift+D`
+- [x] Intervertir — `Ctrl+Shift+I`
 - [ ] Convertir en forme
 - [ ] Tous les calques — `Ctrl+Alt+A`
 - [ ] Désélectionner les calques
@@ -1060,7 +1154,7 @@ de Photoshop, à relire avec un vrai Photoshop français sous les yeux).
 - [ ] Réinitialiser l'espace de travail
 - [ ] Nouvel espace de travail…
 - [ ] Supprimer l'espace de travail…
-- [ ] Raccourcis clavier… — `Ctrl+Alt+Shift+K`
+- [x] Raccourcis clavier… — `Ctrl+Alt+Shift+K`
 - [ ] Verrouiller l'espace de travail
 - [ ] Actions — `Alt+F9`
 - [ ] Réglages
@@ -1102,7 +1196,7 @@ de Photoshop, à relire avec un vrai Photoshop français sous les yeux).
 |---|---|---|
 | PNG, JPEG, WebP, TIFF, BMP | lecture et écriture | lecture et écriture, 8 bits, image aplatie |
 | GIF, ICO, PBM/PGM/PPM, SVG (pixellisé) | lecture (écriture pour GIF, ICO) | lecture selon les modules Qt installés |
-| Format natif à calques | `.pcraft` | à faire (`.imagine`) |
+| Format natif à calques | `.pcraft` | `.imagine` : lecture et écriture |
 | PSD, PSB | lecture et écriture | à faire |
 | OpenRaster `.ora` | lecture et écriture | à faire |
 | Krita `.kra`, GIMP `.xcf`, Paint.NET `.pdn`, Affinity | lecture | à faire |

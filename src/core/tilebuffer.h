@@ -1,7 +1,10 @@
 // Tampon de pixels RGBA 8 bits prémultiplié, découpé en tuiles partagées (copie à l'écriture).
 //
-// Copier un TileBuffer ne copie que des pointeurs : l'historique et les traits de pinceau gardent ainsi
-// l'état précédent sans dupliquer l'image. Une tuile absente est entièrement transparente.
+// Le tampon n'a pas de limites : les tuiles sont créées à la demande, à des coordonnées qui peuvent être
+// négatives. Un calque garde ainsi ce qui dépasse du document. Copier un TileBuffer ne copie que des
+// pointeurs : l'historique et les traits de pinceau gardent l'état précédent sans dupliquer l'image.
+// Une tuile absente vaut partout la valeur de remplissage : transparente pour un calque, un gris opaque pour
+// un masque de fusion.
 #pragma once
 
 #include "types.h"
@@ -9,7 +12,7 @@
 #include <array>
 #include <cstddef>
 #include <memory>
-#include <vector>
+#include <unordered_map>
 
 namespace img {
 
@@ -21,37 +24,54 @@ struct Tile {
     const uint8_t* at(int x, int y) const { return px.data() + (static_cast<size_t>(y) * kTile + x) * 4; }
 };
 
+// Clé d'une tuile dans une table : coordonnées de tuile (signées) sur 64 bits.
+inline uint64_t tileKey(int tx, int ty)
+{
+    return (static_cast<uint64_t>(static_cast<uint32_t>(ty)) << 32) | static_cast<uint32_t>(tx);
+}
+inline int tileKeyX(uint64_t key) { return static_cast<int32_t>(static_cast<uint32_t>(key)); }
+inline int tileKeyY(uint64_t key) { return static_cast<int32_t>(static_cast<uint32_t>(key >> 32)); }
+
 class TileBuffer {
 public:
-    TileBuffer() = default;
-    TileBuffer(int width, int height);
+    using Map = std::unordered_map<uint64_t, std::shared_ptr<Tile>>;
 
-    int width() const { return w_; }
-    int height() const { return h_; }
-    int tilesX() const { return tx_; }
-    int tilesY() const { return ty_; }
-    Rect bounds() const { return {0, 0, w_, h_}; }
+    // Valeur des pixels hors des tuiles présentes (à régler sur un tampon vide).
+    Rgba8 fillValue() const { return fill_; }
+    void setFillValue(Rgba8 premultiplied) { fill_ = premultiplied; }
 
-    // Tuile en lecture : nullptr si elle est vide (transparente).
-    const Tile* tile(int tx, int ty) const { return tiles_[index(tx, ty)].get(); }
+    // Tuile en lecture : nullptr si elle est absente (elle vaut alors fillValue() partout).
+    const Tile* tile(int tx, int ty) const
+    {
+        const auto it = tiles_.find(tileKey(tx, ty));
+        return it == tiles_.end() ? nullptr : it->second.get();
+    }
     // Tuile en écriture : créée si absente, copiée si elle est partagée.
     Tile& writable(int tx, int ty);
+    // Pose une tuile toute faite (lecture d'un fichier) ; nullptr la retire.
+    void setTile(int tx, int ty, std::shared_ptr<Tile> tile);
+    const Map& tiles() const { return tiles_; }
 
     Rgba8 pixel(int x, int y) const;
-    void fill(Rgba8 premultiplied);
-    void clear();
+    // Remplit un rectangle ; les tuiles entièrement couvertes partagent une seule tuile.
+    void fillRect(Rect r, Rgba8 premultiplied);
+    void clear() { tiles_.clear(); }
+    // Ne garde que ce qui est dans le rectangle r (le reste reprend la valeur de remplissage).
+    void clip(Rect r);
+    // Retire les tuiles qui valent partout la valeur de remplissage.
+    void pruneEmpty();
 
-    // Copie d'un rectangle (déjà limité au tampon) depuis ou vers une mémoire contiguë RGBA.
+    // Copie d'un rectangle depuis ou vers une mémoire contiguë RGBA.
     void readRect(Rect r, uint8_t* dst, std::ptrdiff_t stride) const;
     void writeRect(Rect r, const uint8_t* src, std::ptrdiff_t stride);
 
-    size_t allocatedTiles() const;
+    // Rectangle englobant les tuiles présentes (aligné sur les tuiles), vide s'il n'y en a aucune.
+    Rect bounds() const;
+    size_t allocatedTiles() const { return tiles_.size(); }
 
 private:
-    size_t index(int tx, int ty) const { return static_cast<size_t>(ty) * tx_ + tx; }
-
-    int w_ = 0, h_ = 0, tx_ = 0, ty_ = 0;
-    std::vector<std::shared_ptr<Tile>> tiles_;
+    Map tiles_;
+    Rgba8 fill_{};
 };
 
 } // namespace img

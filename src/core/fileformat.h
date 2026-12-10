@@ -1,0 +1,33 @@
+// Format natif d'Imagine (.imagine) : le document avec ses calques, leur position, leurs masques de fusion et
+// la sélection.
+//
+// Fichier en petit-boutiste :
+//   « IMAGINE\0 », u32 version, puis des blocs [4 octets de nom][u64 taille][contenu] :
+//   HEAD  u32 largeur, u32 hauteur, u32 nombre de calques, i32 calque actif, u32 taille de tuile, u32 bits par couche
+//   LAYR  (un par calque, de bas en haut) u32 longueur du nom, nom UTF-8, u8 visible, u8 opacité,
+//         4 octets de mode de fusion (les clés de PSD : « norm », « mul »…), i32 x, i32 y, u32 nombre de tuiles,
+//         puis par tuile : i32 tx, i32 ty, u32 taille compressée, pixels RGBA prémultipliés compressés (zlib)
+//         puis u8 verrous (bits de img::Lock), u8 groupe (1 : groupe, 2 : ouvert, 4 : arrière-plan), u32 profondeur (0 : niveau
+//         supérieur ; les enfants d'un groupe sont les calques juste en dessous, d'une profondeur de plus)
+//   LMSK  (après le LAYR d'un calque qui a un masque de fusion) u8 valeur hors masque, u8 activé, u8 lié,
+//         i32 x, i32 y, u32 nombre de tuiles, puis par tuile : i32 tx, i32 ty, u32 taille, gris zlib (256 × 256)
+//   SELE  (si une sélection existe) u32 nombre de tuiles, puis par tuile : i32 tx, i32 ty, u32 taille, masque zlib
+//   END
+// Un bloc de nom inconnu est ignoré à la lecture : une version plus récente peut en ajouter.
+#pragma once
+
+#include "document.h"
+
+#include <cstdint>
+#include <string>
+#include <vector>
+
+namespace img {
+
+constexpr int kMaxDocumentSide = 300000; // comme le format PSB
+
+std::vector<uint8_t> encodeDocument(const Document& doc);
+// Renvoie false et remplit error (texte pour l'utilisateur) si les données ne sont pas un document valide.
+bool decodeDocument(const uint8_t* data, size_t size, Document& doc, std::string& error);
+
+} // namespace img

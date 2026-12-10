@@ -4,6 +4,7 @@ File	New…	Ctrl+N	file.new
 File	Open…	Ctrl+O	file.open
 File	Open As…	Ctrl+Alt+Shift+O	file.openAs
 File	Open as Smart Object…		file.openAsSmartObject
+File/Open Recent	Clear Recent File List		file.openRecent.clear
 File	Open EXR Parts…		file.openExrParts
 File	---		---
 File	Close	Ctrl+W	file.close
@@ -404,8 +405,8 @@ Layer/Rasterize	All Layers		layer.rasterize.allLayers
 Layer	---		---
 Layer	New Layer Based Slice		layer.newLayerBasedSlice
 Layer	---		---
-Layer	Group Layers		layer.groupLayers
-Layer	Ungroup Layers		layer.ungroupLayers
+Layer	Group Layers	Ctrl+G	layer.groupLayers
+Layer	Ungroup Layers	Ctrl+Shift+G	layer.ungroupLayers
 Layer	Hide Layers		layer.hideLayers
 Layer	---		---
 Layer/Arrange	Bring to Front	Ctrl+Shift+]	layer.arrange.bringToFront

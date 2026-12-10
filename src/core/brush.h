@@ -6,9 +6,11 @@
 #pragma once
 
 #include "layer.h"
+#include "mask.h"
 
 #include <array>
 #include <memory>
+#include <unordered_map>
 #include <vector>
 
 namespace img {
@@ -26,12 +28,16 @@ struct BrushSettings {
 class BrushStroke {
 public:
     // color : alpha droit (non prémultiplié). erase : le trait efface au lieu de peindre.
-    // Le calque doit rester en place pendant toute la durée du trait.
-    BrushStroke(Layer& layer, const BrushSettings& settings, Rgba8 color, bool erase);
+    // clip : zone du document où le trait peut peindre. selection : si elle n'est pas vide, le trait est
+    // limité à la sélection. La surface (calque ou masque) doit rester en place pendant toute la durée du trait.
+    BrushStroke(Plane& layer, const BrushSettings& settings, Rgba8 color, bool erase, Rect clip, Mask selection = {});
 
-    // Les deux renvoient le rectangle modifié. pressure dans [0, 1].
+    // Coordonnées du document. Les deux renvoient le rectangle modifié. pressure dans [0, 1].
     Rect begin(float x, float y, float pressure);
     Rect lineTo(float x, float y, float pressure);
+    // « Verrouiller les pixels transparents » : le trait change les couleurs, jamais l'alpha. Une gomme
+    // peint alors la couleur donnée au constructeur, comme dans Photoshop.
+    void setPreserveTransparency(bool on) { preserve_ = on; }
 
 private:
     using Coverage = std::array<uint16_t, kTile * kTile>;
@@ -40,12 +46,15 @@ private:
     float stepFor(float pressure) const;
     float radiusFor(float pressure) const;
 
-    Layer& layer_;
+    Plane& layer_;
     TileBuffer base_; // calque au début du trait
     BrushSettings s_;
     Rgba8 color_;
     bool erase_;
-    std::vector<std::unique_ptr<Coverage>> cov_;
+    bool preserve_ = false;
+    Rect clip_;
+    Mask selection_;
+    std::unordered_map<uint64_t, std::unique_ptr<Coverage>> cov_; // par tuile du calque
     float x_ = 0, y_ = 0, p_ = 1;
     float next_ = 0; // distance restante avant le prochain tampon
 };

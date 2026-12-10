@@ -39,6 +39,16 @@ Tout écart volontaire est noté dans `todo.md` avec sa raison.
 - **ADS** : version v5.1.1 avec les deux correctifs de `cmake/patch-qtads.cmake` (les mêmes que dans
   Hydra64 et DollyDbg ; un correctif ajouté ici est à reporter là-bas).
 
+## Affichage et calcul
+
+- Les pixels sont calculés sur le processeur, par tuiles (`src/core`) : c'est la seule source de vérité pour
+  l'enregistrement, la fusion et l'export. La carte graphique sert à l'affichage et aux aperçus en direct.
+- La vue lit l'image fusionnée dans une pyramide (`core/pyramid.h`) et la dessine par `GlView` (OpenGL ou
+  OpenGL ES 2 : nuanceurs compatibles avec les deux) ou par QPainter en repli. Toute modification de pixels
+  passe par `Session::pixelsChanged`, qui invalide les tuiles touchées.
+- Les tests tournent hors écran, donc en affichage logiciel. Pour contrôler l'affichage par la carte
+  graphique : `./build/imagine --capture fenetre.png image.png`.
+
 ## Suivi
 
 - `todo.md` est tenu à jour à chaque changement : cocher ce qui est fait (section de la base, outils,

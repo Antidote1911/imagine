@@ -1,0 +1,219 @@
+#include "glview.h"
+
+#include "canvaswidget.h"
+
+#include <QGuiApplication>
+#include <QMatrix4x4>
+#include <QOffscreenSurface>
+#include <QSettings>
+#include <QOpenGLContext>
+#include <QPainter>
+
+#include <vector>
+
+namespace {
+
+// Nuanceurs écrits pour OpenGL ES 2 et OpenGL 2 (Qt définit les précisions à vide hors d'OpenGL ES).
+const char* kVertex = R"(
+attribute highp vec2 position;
+attribute highp vec2 texcoord;
+uniform highp mat4 matrix;
+varying highp vec2 uv;
+void main()
+{
+    uv = texcoord;
+    gl_Position = matrix * vec4(position, 0.0, 1.0);
+}
+)";
+
+const char* kTileFragment = R"(
+uniform sampler2D tile;
+varying highp vec2 uv;
+void main()
+{
+    gl_FragColor = texture2D(tile, uv); // alpha prémultiplié
+}
+)";
+
+// Damier de transparence : cases en pixels de l'écran, alignées sur le coin du document.
+const char* kCheckerFragment = R"(
+uniform highp vec2 origin;
+uniform highp float cell;
+varying highp vec2 uv;
+void main()
+{
+    highp vec2 c = floor((uv - origin) / cell);
+    highp float odd = mod(c.x + c.y, 2.0);
+    gl_FragColor = vec4(vec3(mix(1.0, 0.8, odd)), 1.0);
+}
+)";
+
+struct Vertex {
+    float x, y, u, v;
+};
+
+void pushQuad(std::vector<Vertex>& out, const QRectF& dst, const QRectF& uv)
+{
+    const float x0 = static_cast<float>(dst.left()), y0 = static_cast<float>(dst.top());
+    const float x1 = static_cast<float>(dst.right()), y1 = static_cast<float>(dst.bottom());
+    const float u0 = static_cast<float>(uv.left()), v0 = static_cast<float>(uv.top());
+    const float u1 = static_cast<float>(uv.right()), v1 = static_cast<float>(uv.bottom());
+    out.insert(out.end(), {{x0, y0, u0, v0}, {x1, y0, u1, v0}, {x0, y1, u0, v1}, {x1, y0, u1, v0}, {x1, y1, u1, v1}, {x0, y1, u0, v1}});
+}
+
+} // namespace
+
+bool GlView::available()
+{
+    static const bool ok = [] {
+        if (qEnvironmentVariableIntValue("IMAGINE_SOFTWARE") != 0) return false;
+        // Préférences › Performances › « Utiliser le processeur graphique »
+        if (!QSettings().value(QStringLiteral("prefs/useGpu"), true).toBool()) return false;
+        // Le mode hors écran de Qt (tests, captures) ne rend pas les widgets OpenGL de façon fiable
+        if (QGuiApplication::platformName() == QLatin1String("offscreen")) return false;
+        QOpenGLContext context;
+        if (!context.create()) return false;
+        QOffscreenSurface surface;
+        surface.setFormat(context.format());
+        surface.create();
+        return surface.isValid() && context.makeCurrent(&surface);
+    }();
+    return ok;
+}
+
+GlView::GlView(CanvasWidget* canvas) : QOpenGLWidget(canvas), canvas_(canvas), vbo_(QOpenGLBuffer::VertexBuffer)
+{
+    setAttribute(Qt::WA_TransparentForMouseEvents); // la souris et la tablette vont à CanvasWidget
+    setFocusPolicy(Qt::NoFocus);
+}
+
+GlView::~GlView()
+{
+    releaseResources();
+    // Le contexte est détruit après nos membres : il ne doit plus nous rappeler
+    if (context()) disconnect(context(), nullptr, this, nullptr);
+}
+
+void GlView::releaseResources()
+{
+    if (!context() || !isValid()) return;
+    makeCurrent();
+    for (const auto& [key, t] : textures_) glDeleteTextures(1, &t.id);
+    textures_.clear();
+    tiles_.removeAllShaders();
+    checker_.removeAllShaders();
+    vbo_.destroy();
+    vao_.destroy();
+    doneCurrent();
+}
+
+void GlView::initializeGL()
+{
+    initializeOpenGLFunctions();
+    // Le contexte est détruit puis recréé quand la vue change de fenêtre (panneau détaché) : les textures
+    // sont alors perdues et seront refaites à la prochaine image.
+    connect(context(), &QOpenGLContext::aboutToBeDestroyed, this, &GlView::releaseResources, Qt::UniqueConnection);
+    textures_.clear();
+
+    for (QOpenGLShaderProgram* program : {&tiles_, &checker_}) {
+        program->removeAllShaders();
+        program->addShaderFromSourceCode(QOpenGLShader::Vertex, kVertex);
+        program->addShaderFromSourceCode(QOpenGLShader::Fragment, program == &tiles_ ? kTileFragment : kCheckerFragment);
+        program->bindAttributeLocation("position", 0);
+        program->bindAttributeLocation("texcoord", 1);
+        program->link();
+    }
+    if (!vao_.isCreated()) vao_.create(); // sans effet là où les VAO n'existent pas
+    if (!vbo_.isCreated()) vbo_.create();
+    vbo_.setUsagePattern(QOpenGLBuffer::DynamicDraw);
+}
+
+void GlView::paintGL()
+{
+    ++frame_;
+    glClearColor(0x28 / 255.0f, 0x28 / 255.0f, 0x28 / 255.0f, 1.0f);
+    glClear(GL_COLOR_BUFFER_BIT);
+
+    const CanvasWidget::Frame frame = canvas_->frame(rect());
+    if (!frame.document.isEmpty() && tiles_.isLinked() && checker_.isLinked()) {
+        // Sommets : le damier d'abord, puis un rectangle par tuile. Coordonnées en pixels de la vue.
+        std::vector<Vertex> vertices;
+        vertices.reserve(6 * (frame.tiles.size() + 1));
+        pushQuad(vertices, frame.document, frame.document);
+        for (const CanvasWidget::TileQuad& q : frame.tiles)
+            pushQuad(vertices, q.target, QRectF(q.source.x() / img::kTile, q.source.y() / img::kTile, q.source.width() / img::kTile, q.source.height() / img::kTile));
+
+        QMatrix4x4 matrix;
+        matrix.ortho(0, static_cast<float>(width()), static_cast<float>(height()), 0, -1, 1);
+        QOpenGLVertexArrayObject::Binder bind(&vao_);
+        vbo_.bind();
+        vbo_.allocate(vertices.data(), static_cast<int>(vertices.size() * sizeof(Vertex)));
+        glEnableVertexAttribArray(0);
+        glEnableVertexAttribArray(1);
+        glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, sizeof(Vertex), nullptr);
+        glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, sizeof(Vertex), reinterpret_cast<const void*>(2 * sizeof(float)));
+
+        glDisable(GL_DEPTH_TEST);
+        glDisable(GL_BLEND);
+        checker_.bind();
+        checker_.setUniformValue("matrix", matrix);
+        checker_.setUniformValue("origin", QVector2D(static_cast<float>(frame.document.x()), static_cast<float>(frame.document.y())));
+        checker_.setUniformValue("cell", 8.0f);
+        glDrawArrays(GL_TRIANGLES, 0, 6);
+
+        glEnable(GL_BLEND);
+        glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA); // alpha prémultiplié
+        tiles_.bind();
+        tiles_.setUniformValue("matrix", matrix);
+        tiles_.setUniformValue("tile", 0);
+        glActiveTexture(GL_TEXTURE0);
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+        const GLint filter = frame.smooth ? GL_LINEAR : GL_NEAREST;
+        int first = 6;
+        for (const CanvasWidget::TileQuad& q : frame.tiles) {
+            Texture& t = textures_[q.key];
+            if (!t.id) {
+                glGenTextures(1, &t.id);
+                glBindTexture(GL_TEXTURE_2D, t.id);
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+                glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, img::kTile, img::kTile, 0, GL_RGBA, GL_UNSIGNED_BYTE, q.tile->px.data());
+                t.version = q.version;
+            } else {
+                glBindTexture(GL_TEXTURE_2D, t.id);
+                if (t.version != q.version) { // la tuile a été recalculée
+                    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, img::kTile, img::kTile, GL_RGBA, GL_UNSIGNED_BYTE, q.tile->px.data());
+                    t.version = q.version;
+                }
+            }
+            t.frame = frame_;
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filter);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filter);
+            glDrawArrays(GL_TRIANGLES, first, 6);
+            first += 6;
+        }
+        glBindTexture(GL_TEXTURE_2D, 0);
+        glDisableVertexAttribArray(0);
+        glDisableVertexAttribArray(1);
+        vbo_.release();
+        tiles_.release();
+        glDisable(GL_BLEND);
+
+        // Les textures qui ne servent plus sont rendues quand il y en a trop
+        const size_t budget = std::max<size_t>(256, frame.tiles.size() * 4);
+        if (textures_.size() > budget) {
+            for (auto it = textures_.begin(); it != textures_.end();) {
+                if (it->second.frame != frame_) {
+                    glDeleteTextures(1, &it->second.id);
+                    it = textures_.erase(it);
+                } else {
+                    ++it;
+                }
+            }
+        }
+    }
+
+    // Contour de la sélection, tracés en cours, forme du pinceau : les mêmes que dans l'affichage logiciel
+    QPainter p(this);
+    canvas_->paintOverlay(p, rect());
+}

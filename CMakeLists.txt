@@ -18,17 +18,28 @@ if(IMAGINE_SANITIZE)
 endif()
 
 # ---------------------------------------------------------------- cœur : C++ pur, sans Qt
-# Pixels en tuiles, calques, modes de fusion, pinceau, historique.
+# Pixels en tuiles, calques, modes de fusion, sélection, pinceau, historique, format de fichier.
+find_package(ZLIB REQUIRED) # compression des tuiles du format .imagine
+find_package(Threads REQUIRED)
 add_library(imagine_core STATIC
     src/core/types.h
     src/core/tilebuffer.h src/core/tilebuffer.cpp
     src/core/blend.h      src/core/blend.cpp
     src/core/layer.h
+    src/core/mask.h       src/core/mask.cpp
     src/core/document.h   src/core/document.cpp
     src/core/brush.h      src/core/brush.cpp
+    src/core/fill.h       src/core/fill.cpp
+    src/core/geometry.h   src/core/geometry.cpp
     src/core/history.h    src/core/history.cpp
+    src/core/layermask.h  src/core/layermask.cpp
+    src/core/transform.h  src/core/transform.cpp
+    src/core/fileformat.h src/core/fileformat.cpp
+    src/core/parallel.h
+    src/core/pyramid.h    src/core/pyramid.cpp
 )
 target_include_directories(imagine_core PUBLIC src)
+target_link_libraries(imagine_core PRIVATE ZLIB::ZLIB PUBLIC Threads::Threads)
 if(NOT MSVC)
     target_compile_options(imagine_core PRIVATE -Wall -Wextra)
 endif()
@@ -46,7 +57,7 @@ endif()
 
 # ---------------------------------------------------------------- Qt
 set(QT_NO_PRIVATE_MODULE_WARNING ON) # ADS utilise Qt6::GuiPrivate sous Linux
-find_package(Qt6 6.5 REQUIRED COMPONENTS Widgets Svg)
+find_package(Qt6 6.5 REQUIRED COMPONENTS Widgets Svg OpenGL OpenGLWidgets)
 if(UNIX AND NOT APPLE)
     find_package(Qt6 REQUIRED COMPONENTS GuiPrivate) # demandé par ADS sous Linux
 endif()
@@ -76,17 +87,22 @@ add_library(imagine_ui STATIC
     src/ui/toolstate.h    src/ui/toolstate.cpp
     src/ui/icons.h        src/ui/icons.cpp
     src/ui/colorwell.h    src/ui/colorwell.cpp
+    src/ui/blendcombo.h   src/ui/blendcombo.cpp
     src/ui/toolbox.h      src/ui/toolbox.cpp
     src/ui/optionsbar.h   src/ui/optionsbar.cpp
     src/ui/colorpanel.h   src/ui/colorpanel.cpp
     src/ui/session.h      src/ui/session.cpp
+    src/ui/glview.h       src/ui/glview.cpp
+    src/ui/imagedialogs.h src/ui/imagedialogs.cpp
+    src/ui/preferences.h src/ui/preferences.cpp
+    src/ui/shortcutsdialog.h src/ui/shortcutsdialog.cpp
     src/ui/canvaswidget.h src/ui/canvaswidget.cpp
     src/ui/layerspanel.h  src/ui/layerspanel.cpp
     src/ui/historypanel.h src/ui/historypanel.cpp
     src/ui/mainwindow.h   src/ui/mainwindow.cpp
 )
 target_include_directories(imagine_ui PUBLIC src/ui)
-target_link_libraries(imagine_ui PUBLIC imagine_core Qt6::Widgets Qt6::Svg ads::qtadvanceddocking-qt6)
+target_link_libraries(imagine_ui PUBLIC imagine_core Qt6::Widgets Qt6::Svg Qt6::OpenGL Qt6::OpenGLWidgets ads::qtadvanceddocking-qt6)
 # Icônes Lucide (licence ISC, licenses/LICENSE-lucide.txt)
 file(GLOB IMAGINE_ICONS CONFIGURE_DEPENDS resources/icons/*.svg)
 qt_add_resources(imagine_ui "icons" PREFIX "/icons" BASE resources/icons FILES ${IMAGINE_ICONS})

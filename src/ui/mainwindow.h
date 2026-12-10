@@ -2,9 +2,11 @@
 // documents en onglets et panneaux de l'espace de travail « Les indispensables ».
 #pragma once
 
+#include "preferences.h"
 #include "toolstate.h"
 
 #include <QHash>
+#include <QSet>
 #include <QMainWindow>
 
 #include <functional>
@@ -20,6 +22,7 @@ class HistoryPanel;
 class LayersPanel;
 class OptionsBar;
 class QAction;
+class QMenu;
 class QLabel;
 class QStackedWidget;
 class QTabWidget;
@@ -72,6 +75,35 @@ private:
     bool closeAll();
     void resizeBrush(double factor);
 
+    // Presse-papiers et remplissages (menu Edition)
+    void copy(bool merged);
+    void cut();
+    void paste(bool inPlace);
+    void fillDialog();
+    // Menu Image
+    Session* idleSession() const; // session courante, sauf pendant un tracé
+    void imageSizeDialog();
+    void canvasSizeDialog();
+    void trimDialog();
+    void cropToSelection();
+    void rotateDialog();
+    // Transformation manuelle
+    void startTransform(int mode); // CanvasWidget::TransformMode
+    void addMask(int kind); // Session::MaskKind
+    void settleTransforms(CanvasWidget* except = nullptr); // valide les transformations en cours
+    void transformStateChanged();
+    void fillWith(const QColor& color);
+    bool canPaint(Session* s);
+    // Fichiers récents (Fichier › Ouvrir les fichiers récents)
+    void addRecent(const QString& path);
+    void fillRecentMenu();
+    // Préférences et raccourcis clavier
+    void openPreferences(int page);
+    void applyPreferences();
+    void editShortcuts();
+    void setCommandKeys(const QString& id, const QString& keys);
+    void deleteLayers(); // un groupe seul : demande s'il part avec son contenu // le calque actif est visible, sinon message
+
     ToolState tools_;
     ads::CDockManager* dm_ = nullptr;
     QHash<QString, ads::CDockWidget*> docks_;
@@ -84,6 +116,17 @@ private:
     HistoryPanel* historyPanel_ = nullptr;
     QLabel *propertiesLabel_ = nullptr, *zoomLabel_ = nullptr, *infoLabel_ = nullptr;
     QHash<QString, QAction*> commands_;
+    QHash<QString, QString> defaultKeys_; // raccourcis de Photoshop, par commande
+    QHash<QString, QString> labels_;      // libellé de chaque commande
+    QSet<QString> done_;                  // commandes faites (les autres sont grisées)
+    QMenu* recentMenu_ = nullptr;
+    QObject* tooltipFilter_ = nullptr;    // retire les info-bulles (préférence)
+    Preferences prefs_;
     QList<QAction*> documentActions_; // actives seulement quand un document est ouvert
     int untitledCounter_ = 0;
+    // Derniers réglages de la boîte Remplir
+    int fillContents_ = 0, fillOpacity_ = 100;
+    img::BlendMode fillMode_ = img::BlendMode::Normal;
+    bool fillPreserve_ = false;
+    QColor fillCustom_ = Qt::gray;
 };

@@ -11,19 +11,36 @@ comme dans Photoshop.
 
 ## État (version 0.1)
 
-- Interface disposée comme Photoshop : barre d'options, barre d'outils (les 71 outils, 5 faits), menus complets
+- Interface disposée comme Photoshop : barre d'options, barre d'outils (les 71 outils, 15 faits), menus complets
   en français (commandes non faites grisées), panneaux de l'espace de travail « Les indispensables »
-- Documents en onglets, calques avec opacité, visibilité et 13 modes de fusion
+- Documents en onglets, calques avec opacité, visibilité et 13 modes de fusion ; chaque calque a sa position
+  et garde ce qui sort du document (outil Déplacement)
+- Calque « Arrière-plan » verrouillé comme dans Photoshop (opaque, toujours en bas ; il devient un calque par
+  un clic sur son cadenas ou un double-clic)
+- Groupes de calques (passe-transmission ou isolés, avec masque), ouverts ou fermés dans le panneau Calques ;
+  verrous (pixels transparents, pixels de l'image, position, tout) ; plusieurs calques sélectionnés à la fois
+  (Ctrl + clic, Maj + clic) pour les associer, les fusionner, les supprimer ou les déplacer
+- Sélections : rectangle, ellipse, rangée, colonne, lasso, lasso polygonal ; ajouter, soustraire, intersection ;
+  tout sélectionner, désélectionner, resélectionner, intervertir ; le pinceau et la gomme respectent la sélection
+- Couper, copier, coller (presse-papiers du système), effacer ; remplir, pot de peinture, dégradé
+- Masques de fusion : tout faire apparaître ou masquer, d'après la sélection ou la transparence, appliquer,
+  supprimer, activer, lier ; ils se peignent au pinceau, à la gomme, au pot de peinture, au dégradé et par Remplir
+- Transformation manuelle (échelle, rotation, inclinaison, déplacement) d'un calque ou de la sélection, avec
+  répétition ; rotation paramétrée de l'image
+- Outil Recadrage, taille de l'image, taille de la zone de travail, rogner, tout faire apparaître, rotation et
+  symétrie de l'image ou d'un calque
 - Pinceau et gomme (taille, dureté, opacité, flux), pression du stylet, pipette, main, zoom
-- Historique de 100 états
-- Ouverture des formats lus par Qt ; enregistrement en PNG, JPEG, WebP, TIFF, BMP
-
-Limite principale : il n'y a pas encore de format à calques. Un document à plusieurs calques s'enregistre
-aplati.
+- Historique (50 états par défaut)
+- Fichiers récents, préférences (info-bulles, zoom à la molette, longueur de la liste des fichiers récents,
+  états d'historique, processeur graphique), raccourcis clavier modifiables (Edition › Raccourcis clavier…)
+- Affichage par la carte graphique (OpenGL), image fusionnée calculée par tuiles sur plusieurs cœurs et à
+  plusieurs échelles : zoom et défilement fluides sur les grandes images
+- Format à calques `.imagine` (calques, positions, masques, sélection)
+- Ouverture des formats lus par Qt ; enregistrement en PNG, JPEG, WebP, TIFF, BMP (image aplatie)
 
 ## Construction
 
-Il faut CMake 3.24, un compilateur C++ 20 et Qt 6.5 ou plus récent. Qt Advanced Docking System est
+Il faut CMake 3.24, un compilateur C++ 20, zlib et Qt 6.5 ou plus récent. Qt Advanced Docking System est
 téléchargé à la configuration.
 
 ```sh
@@ -33,12 +50,14 @@ téléchargé à la configuration.
 ./build/imagine photo.jpg
 ```
 
+Sans carte graphique utilisable, l'affichage passe seul en mode logiciel ; la case « Utiliser le processeur graphique » des préférences (Performances) ou `IMAGINE_SOFTWARE=1` le force.
+
 ## Organisation
 
 | Dossier | Contenu |
 |---|---|
-| `src/core` | cœur sans Qt : tuiles de pixels, calques, modes de fusion, pinceau, historique |
-| `src/ui` | interface Qt : fenêtre, vue du document, panneaux |
+| `src/core` | cœur sans Qt : tuiles de pixels, calques, modes de fusion, sélection, pinceau, remplissages, géométrie et transformations, historique, pyramide d'affichage, format `.imagine` |
+| `src/ui` | interface Qt : fenêtre, vue du document (OpenGL ou logiciel), panneaux |
 | `tests` | `core_test` (cœur) et `ui_test` (interface, hors écran) |
 
 ## Raccourcis
@@ -47,7 +66,25 @@ Ce sont ceux de Photoshop.
 
 | Touche | Action |
 |---|---|
-| B, E, I, H, Z | pinceau, gomme, pipette, main, zoom |
+| V, M, L | déplacement, rectangle ou ellipse de sélection, lasso (Maj + lettre : outil suivant du groupe) |
+| B, E, G, I, H, Z | pinceau, gomme, dégradé ou pot de peinture, pipette, main, zoom |
+| Ctrl+X, Ctrl+C, Ctrl+Maj+C, Ctrl+V, Ctrl+Maj+V, Suppr | couper, copier, copier avec fusion, coller, coller en place, effacer |
+| Maj+F5 ; Alt ou Ctrl + Retour arrière | remplir ; remplir avec la couleur de premier plan ou d'arrière-plan |
+| C ; Entrée ou double-clic, Échap (recadrage) | outil Recadrage ; valider, annuler |
+| Ctrl+Alt+I, Ctrl+Alt+C | taille de l'image, taille de la zone de travail |
+| Clic, Maj + clic, Ctrl + clic sur une vignette (panneau Calques) | cibler le calque ou son masque, désactiver le masque, récupérer la sélection |
+| Ctrl + clic, Maj + clic sur une ligne (panneau Calques) | ajouter un calque à la sélection, sélectionner une plage |
+| Ctrl+G, Ctrl+Maj+G, Ctrl+E | associer les calques, dissocier, fusionner (avec le calque inférieur, le groupe ou les calques sélectionnés) |
+| Ctrl+/ | verrouiller les calques |
+| Ctrl+K, Ctrl+Alt+Maj+K | préférences, raccourcis clavier |
+| Ctrl+T, Ctrl+Maj+T | transformation manuelle, répéter la dernière transformation |
+| Maj, Alt, Ctrl (transformation) | inverser les proportions ou pas de 15°, depuis le centre, inclinaison sur un côté |
+| Entrée ou double-clic, Échap, flèches (transformation) | valider, annuler, déplacer de 1 px (10 avec Maj) |
+| Maj, Alt, Maj + Alt à l'appui (sélection) | ajouter, soustraire, intersection |
+| Maj, Alt pendant le tracé (sélection) | carré ou cercle, à partir du centre |
+| Entrée, Échap, Retour arrière (lasso polygonal) | fermer, abandonner, retirer le dernier point |
+| Flèches (déplacement) | 1 px ; avec Maj : 10 px |
+| Ctrl+A, Ctrl+D, Ctrl+Maj+D, Ctrl+Maj+I | tout sélectionner, désélectionner, resélectionner, intervertir |
 | Espace ou bouton du milieu | déplacer la vue |
 | Molette | défilement ; avec Ctrl : horizontal ; avec Alt : zoom |
 | Alt + clic (pinceau) | prélever une couleur |
@@ -65,5 +102,5 @@ L'arborescence des menus est dans `tools/photoshop_menus.tsv`, ses libellés fra
 Imagine est sous licence MIT ou Apache 2.0, au choix (`LICENSE-MIT`, `LICENSE-APACHE`), comme PhotoCraft.
 Les éléments tiers sont listés dans `NOTICE`.
 
-Qt Advanced Docking System est sous LGPL 2.1 ; Qt sous LGPL 3 ; les icônes Lucide sous licence ISC
+Qt Advanced Docking System est sous LGPL 2.1 ; Qt sous LGPL 3 ; zlib sous licence zlib ; les icônes Lucide sous licence ISC
 (`licenses/LICENSE-lucide.txt`). L'arborescence des menus vient du catalogue de PhotoCraft (MIT ou Apache 2.0).

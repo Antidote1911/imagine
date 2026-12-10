@@ -1,0 +1,376 @@
+#include "geometry.h"
+
+#include "fill.h"
+#include "layermask.h"
+#include "parallel.h"
+
+#include <cmath>
+#include <cstring>
+
+namespace img {
+
+namespace {
+
+// Image contiguë de c composantes par pixel.
+struct Buffer {
+    int w = 0, h = 0, c = 4;
+    std::vector<uint8_t> px;
+    Buffer() = default;
+    Buffer(int width, int height, int channels) : w(width), h(height), c(channels), px(static_cast<size_t>(width) * height * channels) {}
+    uint8_t* at(int x, int y) { return px.data() + (static_cast<size_t>(y) * w + x) * c; }
+    const uint8_t* at(int x, int y) const { return px.data() + (static_cast<size_t>(y) * w + x) * c; }
+};
+
+Buffer readLayer(const Plane& l, Rect docRect)
+{
+    Buffer b(docRect.w, docRect.h, 4);
+    l.pixels.readRect(docRect.translated(-l.x, -l.y), b.px.data(), static_cast<std::ptrdiff_t>(docRect.w) * 4);
+    return b;
+}
+
+// Remplace le contenu du calque par l'image, posée en (x, y) dans le document.
+void writeLayer(Plane& l, const Buffer& b, int x, int y)
+{
+    l.pixels.clear();
+    l.x = x;
+    l.y = y;
+    l.pixels.writeRect({0, 0, b.w, b.h}, b.px.data(), static_cast<std::ptrdiff_t>(b.w) * 4);
+    l.pixels.pruneEmpty();
+}
+
+Buffer readMask(const Mask& m)
+{
+    Buffer b(m.width(), m.height(), 1);
+    for (int y = 0; y < b.h; ++y) m.readRow(y, 0, b.w, b.at(0, y));
+    return b;
+}
+
+Buffer turned(const Buffer& s, Turn turn)
+{
+    const bool quarter = turn == Turn::Rotate90Cw || turn == Turn::Rotate90Ccw;
+    Buffer d(quarter ? s.h : s.w, quarter ? s.w : s.h, s.c);
+    const size_t c = static_cast<size_t>(s.c);
+    parallelFor(static_cast<size_t>(d.h), [&](size_t row) {
+        const int v = static_cast<int>(row);
+        for (int u = 0; u < d.w; ++u) {
+            int x = u, y = v;
+            switch (turn) {
+            case Turn::Rotate180: x = s.w - 1 - u, y = s.h - 1 - v; break;
+            case Turn::Rotate90Cw: x = v, y = s.h - 1 - u; break;
+            case Turn::Rotate90Ccw: x = s.w - 1 - v, y = u; break;
+            case Turn::FlipHorizontal: x = s.w - 1 - u; break;
+            case Turn::FlipVertical: y = s.h - 1 - v; break;
+            }
+            std::memcpy(d.at(u, v), s.at(x, y), c);
+        }
+    });
+    return d;
+}
+
+// Où arrive le rectangle r quand la transformation envoie le rectangle b sur le rectangle o.
+Rect turnedAbout(Rect r, Rect b, Rect o, Turn turn)
+{
+    switch (turn) {
+    case Turn::Rotate180: return {o.x + b.right() - r.right(), o.y + b.bottom() - r.bottom(), r.w, r.h};
+    case Turn::Rotate90Cw: return {o.x + b.bottom() - r.bottom(), o.y + r.x - b.x, r.h, r.w};
+    case Turn::Rotate90Ccw: return {o.x + r.y - b.y, o.y + b.right() - r.right(), r.h, r.w};
+    case Turn::FlipHorizontal: return {o.x + b.right() - r.right(), o.y + r.y - b.y, r.w, r.h};
+    case Turn::FlipVertical: return {o.x + r.x - b.x, o.y + b.bottom() - r.bottom(), r.w, r.h};
+    }
+    return r;
+}
+
+// Applique f au masque du calque, passé par son calque d'écart.
+template <class F> void throughMask(Layer& l, F f)
+{
+    if (!l.mask) return;
+    Layer d = maskAsLayer(*l.mask);
+    f(d);
+    setMaskFromLayer(*l.mask, d);
+}
+
+// ---------------------------------------------------------------- rééchantillonnage
+
+float kernel(Resample method, float x)
+{
+    x = std::fabs(x);
+    switch (method) {
+    case Resample::Nearest: return x <= 0.5f ? 1.0f : 0.0f;
+    case Resample::Bilinear: return x < 1 ? 1 - x : 0.0f;
+    case Resample::Bicubic: // Catmull-Rom
+        if (x < 1) return (1.5f * x - 2.5f) * x * x + 1;
+        if (x < 2) return ((-0.5f * x + 2.5f) * x - 4) * x + 2;
+        return 0;
+    }
+    return 0;
+}
+
+// Pour chaque pixel d'arrivée : le premier pixel source et les poids des suivants.
+struct Taps {
+    std::vector<int> first, count;
+    std::vector<float> weights; // maxCount poids par pixel d'arrivée
+    int maxCount = 0;
+};
+
+// srcOrigin et dstOrigin : position des deux images dans leur document ; scale : taille d'arrivée / de départ.
+Taps makeTaps(Resample method, int srcN, int srcOrigin, int dstN, int dstOrigin, double scale)
+{
+    Taps t;
+    // En réduction, le noyau s'élargit pour moyenner tous les pixels couverts (sauf « au plus proche »)
+    const double stretch = method == Resample::Nearest ? 1.0 : std::max(1.0, 1.0 / scale);
+    const double support = (method == Resample::Bicubic ? 2.0 : method == Resample::Bilinear ? 1.0 : 0.5) * stretch;
+    t.maxCount = static_cast<int>(std::ceil(support * 2)) + 2;
+    t.first.resize(static_cast<size_t>(dstN));
+    t.count.resize(static_cast<size_t>(dstN));
+    t.weights.assign(static_cast<size_t>(dstN) * t.maxCount, 0.0f);
+    for (int i = 0; i < dstN; ++i) {
+        const double center = (dstOrigin + i + 0.5) / scale - srcOrigin; // dans l'image de départ
+        float* w = t.weights.data() + static_cast<size_t>(i) * t.maxCount;
+        if (method == Resample::Nearest) {
+            t.first[static_cast<size_t>(i)] = std::clamp(static_cast<int>(std::floor(center)), 0, srcN - 1);
+            t.count[static_cast<size_t>(i)] = 1;
+            w[0] = 1;
+            continue;
+        }
+        const int lo = static_cast<int>(std::floor(center - support)), hi = static_cast<int>(std::ceil(center + support));
+        // Au bord, le pixel du bord est répété : ses poids s'ajoutent
+        const int first = std::clamp(lo, 0, srcN - 1), last = std::clamp(hi, 0, srcN - 1);
+        float sum = 0;
+        for (int j = lo; j <= hi; ++j) {
+            const float k = kernel(method, static_cast<float>((j + 0.5 - center) / stretch));
+            w[std::clamp(j, first, last) - first] += k;
+            sum += k;
+        }
+        if (sum != 0)
+            for (int j = 0; j <= last - first; ++j) w[j] /= sum;
+        t.first[static_cast<size_t>(i)] = first;
+        t.count[static_cast<size_t>(i)] = last - first + 1;
+    }
+    return t;
+}
+
+Buffer resampled(const Buffer& s, Resample method, int srcX, int srcY, Rect dst, double sx, double sy)
+{
+    const int c = s.c;
+    const Taps tx = makeTaps(method, s.w, srcX, dst.w, dst.x, sx), ty = makeTaps(method, s.h, srcY, dst.h, dst.y, sy);
+    const auto toByte = [](float v) { return static_cast<uint8_t>(std::clamp(v + 0.5f, 0.0f, 255.0f)); };
+
+    Buffer mid(dst.w, s.h, c); // largeur d'arrivée, hauteur de départ
+    parallelFor(static_cast<size_t>(s.h), [&](size_t row) {
+        const int y = static_cast<int>(row);
+        for (int x = 0; x < dst.w; ++x) {
+            const float* w = tx.weights.data() + static_cast<size_t>(x) * tx.maxCount;
+            const uint8_t* p = s.at(tx.first[static_cast<size_t>(x)], y);
+            float acc[4] = {0, 0, 0, 0};
+            for (int j = 0; j < tx.count[static_cast<size_t>(x)]; ++j, p += c)
+                for (int k = 0; k < c; ++k) acc[k] += w[j] * static_cast<float>(p[k]);
+            uint8_t* o = mid.at(x, y);
+            for (int k = 0; k < c; ++k) o[k] = toByte(acc[k]);
+        }
+    });
+
+    Buffer out(dst.w, dst.h, c);
+    parallelFor(static_cast<size_t>(dst.h), [&](size_t row) {
+        const int y = static_cast<int>(row);
+        const float* w = ty.weights.data() + static_cast<size_t>(y) * ty.maxCount;
+        const int first = ty.first[static_cast<size_t>(y)], count = ty.count[static_cast<size_t>(y)];
+        for (int x = 0; x < dst.w; ++x) {
+            float acc[4] = {0, 0, 0, 0};
+            for (int j = 0; j < count; ++j) {
+                const uint8_t* p = mid.at(x, first + j);
+                for (int k = 0; k < c; ++k) acc[k] += w[j] * static_cast<float>(p[k]);
+            }
+            uint8_t* o = out.at(x, y);
+            for (int k = 0; k < c; ++k) o[k] = toByte(acc[k]);
+            // Alpha prémultiplié : une couleur ne dépasse jamais l'alpha (le bicubique peut déborder)
+            if (c == 4)
+                for (int k = 0; k < 3; ++k) o[k] = std::min(o[k], o[3]);
+        }
+    });
+    return out;
+}
+
+} // namespace
+
+Rect contentBounds(const Layer& layer)
+{
+    int x0 = 0, y0 = 0, x1 = -1, y1 = -1;
+    bool any = false;
+    for (const auto& [key, t] : layer.pixels.tiles()) {
+        const int ox = tileKeyX(key) * kTile, oy = tileKeyY(key) * kTile;
+        for (int y = 0; y < kTile; ++y) {
+            const uint8_t* row = t->at(0, y);
+            int a = 0, b = kTile - 1;
+            while (a < kTile && row[a * 4 + 3] == 0) ++a;
+            if (a == kTile) continue;
+            while (row[b * 4 + 3] == 0) --b;
+            if (!any) {
+                x0 = ox + a, x1 = ox + b, y0 = y1 = oy + y;
+                any = true;
+                continue;
+            }
+            x0 = std::min(x0, ox + a);
+            x1 = std::max(x1, ox + b);
+            y0 = std::min(y0, oy + y);
+            y1 = std::max(y1, oy + y);
+        }
+    }
+    if (!any) return {};
+    return {x0 + layer.x, y0 + layer.y, x1 - x0 + 1, y1 - y0 + 1};
+}
+
+void cropDocument(Document& doc, Rect r, bool deletePixels)
+{
+    if (r.empty()) return;
+    std::vector<Layer> layers = doc.layers();
+    for (Layer& l : layers) {
+        for (Plane* p : {static_cast<Plane*>(&l), l.mask ? static_cast<Plane*>(&*l.mask) : nullptr}) {
+            if (!p) continue;
+            if (deletePixels) p->pixels.clip(r.translated(-p->x, -p->y)); // un masque reprend sa valeur hors masque
+            p->x -= r.x;
+            p->y -= r.y;
+        }
+    }
+    Mask selection;
+    if (doc.hasSelection()) {
+        Buffer m(r.w, r.h, 1);
+        for (int y = 0; y < r.h; ++y) doc.selection().readRow(r.y + y, r.x, r.w, m.at(0, y));
+        selection = Mask::fromBytes(r.w, r.h, m.px.data(), r.w);
+    }
+    doc.setSize(r.w, r.h);
+    doc.restore(std::move(layers), doc.active(), std::move(selection));
+}
+
+void resizeDocument(Document& doc, int width, int height, Resample method)
+{
+    if (width <= 0 || height <= 0 || (width == doc.width() && height == doc.height())) return;
+    const double sx = static_cast<double>(width) / doc.width(), sy = static_cast<double>(height) / doc.height();
+    std::vector<Layer> layers = doc.layers();
+    const auto resize = [&](Layer& l) {
+        const Rect b = contentBounds(l);
+        if (b.empty()) {
+            l.x = l.y = 0;
+            return;
+        }
+        // Zone d'arrivée : tous les pixels que le contenu touche à la nouvelle échelle
+        const int x0 = static_cast<int>(std::floor(b.x * sx)), y0 = static_cast<int>(std::floor(b.y * sy));
+        const int x1 = static_cast<int>(std::ceil(b.right() * sx)), y1 = static_cast<int>(std::ceil(b.bottom() * sy));
+        const Rect dst{x0, y0, std::max(x1 - x0, 1), std::max(y1 - y0, 1)};
+        writeLayer(l, resampled(readLayer(l, b), method, b.x, b.y, dst, sx, sy), dst.x, dst.y);
+    };
+    for (Layer& l : layers) {
+        resize(l);
+        throughMask(l, resize);
+    }
+    Mask selection;
+    if (doc.hasSelection()) {
+        const Buffer m = resampled(readMask(doc.selection()), method == Resample::Nearest ? Resample::Nearest : Resample::Bilinear, 0, 0,
+                                   {0, 0, width, height}, sx, sy);
+        selection = Mask::fromBytes(width, height, m.px.data(), width);
+    }
+    doc.setSize(width, height);
+    doc.restore(std::move(layers), doc.active(), std::move(selection));
+}
+
+void turnDocument(Document& doc, Turn turn)
+{
+    const int w = doc.width(), h = doc.height();
+    const bool quarter = turn == Turn::Rotate90Cw || turn == Turn::Rotate90Ccw;
+    const int nw = quarter ? h : w, nh = quarter ? w : h;
+    std::vector<Layer> layers = doc.layers();
+    const auto apply = [&](Layer& l) {
+        const Rect b = contentBounds(l);
+        if (b.empty()) return;
+        const Rect to = turnedAbout(b, {0, 0, w, h}, {0, 0, nw, nh}, turn);
+        writeLayer(l, turned(readLayer(l, b), turn), to.x, to.y);
+    };
+    for (Layer& l : layers) {
+        apply(l);
+        throughMask(l, apply);
+    }
+    Mask selection;
+    if (doc.hasSelection()) {
+        const Buffer m = turned(readMask(doc.selection()), turn);
+        selection = Mask::fromBytes(nw, nh, m.px.data(), nw);
+    }
+    doc.setSize(nw, nh);
+    doc.restore(std::move(layers), doc.active(), std::move(selection));
+}
+
+void turnLayer(Layer& layer, Turn turn)
+{
+    const Rect b = contentBounds(layer);
+    if (b.empty()) return;
+    const Buffer out = turned(readLayer(layer, b), turn);
+    // Même centre : un quart de tour échange largeur et hauteur autour de lui
+    const Rect o{b.x + floorDiv(b.w - out.w, 2), b.y + floorDiv(b.h - out.h, 2), out.w, out.h};
+    writeLayer(layer, out, o.x, o.y);
+    // Le masque lié tourne de la même façon, autour du même centre
+    if (layer.mask && layer.mask->linked)
+        throughMask(layer, [&](Layer& d) {
+            const Rect mb = contentBounds(d);
+            if (mb.empty()) return;
+            const Rect to = turnedAbout(mb, b, o, turn);
+            writeLayer(d, turned(readLayer(d, mb), turn), to.x, to.y);
+        });
+}
+
+Rect trimBounds(const Document& doc, TrimBasis basis, TrimSides sides)
+{
+    const int w = doc.width(), h = doc.height();
+    if (w <= 0 || h <= 0) return {};
+    uint8_t ref[4] = {0, 0, 0, 0};
+    if (basis == TrimBasis::TopLeftColor) doc.composite({0, 0, 1, 1}, ref, 4);
+    else if (basis == TrimBasis::BottomRightColor) doc.composite({w - 1, h - 1, 1, 1}, ref, 4);
+
+    // Lignes et colonnes entièrement de la couleur de référence, calculées par bandes de l'image fusionnée
+    std::vector<uint8_t> rowSame(static_cast<size_t>(h), 1), colSame(static_cast<size_t>(w), 1);
+    std::vector<uint8_t> band(static_cast<size_t>(w) * kTile * 4);
+    for (int y0 = 0; y0 < h; y0 += kTile) {
+        const int rows = std::min(kTile, h - y0);
+        doc.composite({0, y0, w, rows}, band.data(), static_cast<std::ptrdiff_t>(w) * 4);
+        for (int y = 0; y < rows; ++y) {
+            const uint8_t* p = band.data() + static_cast<size_t>(y) * w * 4;
+            for (int x = 0; x < w; ++x, p += 4) {
+                const bool same = basis == TrimBasis::Transparent ? p[3] == 0 : std::memcmp(p, ref, 4) == 0;
+                if (!same) rowSame[static_cast<size_t>(y0 + y)] = colSame[static_cast<size_t>(x)] = 0;
+            }
+        }
+    }
+    int top = 0, bottom = h, left = 0, right = w;
+    while (top < h && rowSame[static_cast<size_t>(top)]) ++top;
+    if (top == h) return {}; // image uniforme : rien à garder
+    while (rowSame[static_cast<size_t>(bottom - 1)]) --bottom;
+    while (colSame[static_cast<size_t>(left)]) ++left;
+    while (colSame[static_cast<size_t>(right - 1)]) --right;
+    if (!sides.top) top = 0;
+    if (!sides.bottom) bottom = h;
+    if (!sides.left) left = 0;
+    if (!sides.right) right = w;
+    return {left, top, right - left, bottom - top};
+}
+
+Rect revealAllBounds(const Document& doc)
+{
+    Rect r = doc.bounds();
+    for (const Layer& l : doc.layers()) r = r.united(contentBounds(l));
+    return r;
+}
+
+bool makeBackground(Document& doc, int i, Rgba8 color)
+{
+    if (doc.hasBackground() || i < 0 || i >= doc.layerCount() || doc.isGroup(i)) return false;
+    if (doc.moveSubtree(i, 0, 0) < 0 && (i != 0 || doc.depth(0) != 0)) return false;
+    Layer& l = doc.layer(0);
+    if (l.mask) applyLayerMask(l);
+    l.mask.reset();
+    l.blend = BlendMode::Normal;
+    l.opacity = 255;
+    l.locks = 0;
+    fillBehind(l, doc.bounds(), color);
+    l.background = true;
+    doc.setActive(0);
+    return true;
+}
+
+} // namespace img

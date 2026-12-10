@@ -1,66 +1,102 @@
 #include "tilebuffer.h"
 
 #include <cstring>
+#include <iterator>
+#include <vector>
 
 namespace img {
 
-TileBuffer::TileBuffer(int width, int height)
-    : w_(std::max(width, 0)), h_(std::max(height, 0)), tx_((w_ + kTile - 1) / kTile), ty_((h_ + kTile - 1) / kTile),
-      tiles_(static_cast<size_t>(tx_) * ty_)
+namespace {
+Rect tileRect(int tx, int ty)
 {
+    return {tx * kTile, ty * kTile, kTile, kTile};
 }
+
+void setPixels(uint8_t* p, size_t n, Rgba8 c)
+{
+    if (c == Rgba8{}) {
+        std::memset(p, 0, n * 4);
+        return;
+    }
+    for (size_t i = 0; i < n; ++i, p += 4) {
+        p[0] = c.r;
+        p[1] = c.g;
+        p[2] = c.b;
+        p[3] = c.a;
+    }
+}
+} // namespace
 
 Tile& TileBuffer::writable(int tx, int ty)
 {
-    std::shared_ptr<Tile>& t = tiles_[index(tx, ty)];
-    if (!t) t = std::make_shared<Tile>();
-    else if (t.use_count() > 1) t = std::make_shared<Tile>(*t);
+    std::shared_ptr<Tile>& t = tiles_[tileKey(tx, ty)];
+    if (!t) {
+        t = std::make_shared<Tile>();
+        if (fill_ != Rgba8{}) setPixels(t->px.data(), static_cast<size_t>(kTile) * kTile, fill_);
+    } else if (t.use_count() > 1) t = std::make_shared<Tile>(*t);
     return *t;
+}
+
+void TileBuffer::setTile(int tx, int ty, std::shared_ptr<Tile> tile)
+{
+    if (tile) tiles_[tileKey(tx, ty)] = std::move(tile);
+    else tiles_.erase(tileKey(tx, ty));
 }
 
 Rgba8 TileBuffer::pixel(int x, int y) const
 {
-    if (x < 0 || y < 0 || x >= w_ || y >= h_) return {};
-    const Tile* t = tile(x / kTile, y / kTile);
-    if (!t) return {};
-    const uint8_t* p = t->at(x % kTile, y % kTile);
+    const int tx = floorDiv(x, kTile), ty = floorDiv(y, kTile);
+    const Tile* t = tile(tx, ty);
+    if (!t) return fill_;
+    const uint8_t* p = t->at(x - tx * kTile, y - ty * kTile);
     return {p[0], p[1], p[2], p[3]};
 }
 
-void TileBuffer::fill(Rgba8 c)
+void TileBuffer::fillRect(Rect r, Rgba8 c)
 {
-    if (c.a == 0) {
-        clear();
-        return;
+    if (r.empty()) return;
+    std::shared_ptr<Tile> solid; // partagée par toutes les tuiles entièrement couvertes
+    for (int ty = floorDiv(r.y, kTile); ty <= floorDiv(r.bottom() - 1, kTile); ++ty) {
+        for (int tx = floorDiv(r.x, kTile); tx <= floorDiv(r.right() - 1, kTile); ++tx) {
+            const Rect part = r.intersected(tileRect(tx, ty));
+            if (part.w == kTile && part.h == kTile) {
+                if (c == fill_) {
+                    tiles_.erase(tileKey(tx, ty));
+                    continue;
+                }
+                if (!solid) {
+                    solid = std::make_shared<Tile>();
+                    setPixels(solid->px.data(), static_cast<size_t>(kTile) * kTile, c);
+                }
+                tiles_[tileKey(tx, ty)] = solid;
+                continue;
+            }
+            if (c == fill_ && !tile(tx, ty)) continue;
+            Tile& t = writable(tx, ty);
+            for (int y = part.y; y < part.bottom(); ++y) {
+                uint8_t* p = t.at(part.x - tx * kTile, y - ty * kTile);
+                for (int x = 0; x < part.w; ++x, p += 4) {
+                    p[0] = c.r;
+                    p[1] = c.g;
+                    p[2] = c.b;
+                    p[3] = c.a;
+                }
+            }
+        }
     }
-    // Une seule tuile partagée par toutes les cases : la copie à l'écriture fera le reste.
-    auto t = std::make_shared<Tile>();
-    for (size_t i = 0; i < t->px.size(); i += 4) {
-        t->px[i] = c.r;
-        t->px[i + 1] = c.g;
-        t->px[i + 2] = c.b;
-        t->px[i + 3] = c.a;
-    }
-    for (auto& slot : tiles_) slot = t;
-}
-
-void TileBuffer::clear()
-{
-    for (auto& slot : tiles_) slot.reset();
 }
 
 void TileBuffer::readRect(Rect r, uint8_t* dst, std::ptrdiff_t stride) const
 {
-    r = r.intersected(bounds());
     if (r.empty()) return;
-    for (int ty = r.y / kTile; ty <= (r.bottom() - 1) / kTile; ++ty) {
-        for (int tx = r.x / kTile; tx <= (r.right() - 1) / kTile; ++tx) {
-            const Rect part = r.intersected({tx * kTile, ty * kTile, kTile, kTile});
+    for (int ty = floorDiv(r.y, kTile); ty <= floorDiv(r.bottom() - 1, kTile); ++ty) {
+        for (int tx = floorDiv(r.x, kTile); tx <= floorDiv(r.right() - 1, kTile); ++tx) {
+            const Rect part = r.intersected(tileRect(tx, ty));
             const Tile* t = tile(tx, ty);
             for (int y = part.y; y < part.bottom(); ++y) {
                 uint8_t* out = dst + (y - r.y) * stride + static_cast<std::ptrdiff_t>(part.x - r.x) * 4;
                 if (t) std::memcpy(out, t->at(part.x - tx * kTile, y - ty * kTile), static_cast<size_t>(part.w) * 4);
-                else std::memset(out, 0, static_cast<size_t>(part.w) * 4);
+                else setPixels(out, static_cast<size_t>(part.w), fill_);
             }
         }
     }
@@ -68,26 +104,62 @@ void TileBuffer::readRect(Rect r, uint8_t* dst, std::ptrdiff_t stride) const
 
 void TileBuffer::writeRect(Rect r, const uint8_t* src, std::ptrdiff_t stride)
 {
-    const Rect full = r;
-    r = r.intersected(bounds());
     if (r.empty()) return;
-    for (int ty = r.y / kTile; ty <= (r.bottom() - 1) / kTile; ++ty) {
-        for (int tx = r.x / kTile; tx <= (r.right() - 1) / kTile; ++tx) {
-            const Rect part = r.intersected({tx * kTile, ty * kTile, kTile, kTile});
+    for (int ty = floorDiv(r.y, kTile); ty <= floorDiv(r.bottom() - 1, kTile); ++ty) {
+        for (int tx = floorDiv(r.x, kTile); tx <= floorDiv(r.right() - 1, kTile); ++tx) {
+            const Rect part = r.intersected(tileRect(tx, ty));
             Tile& t = writable(tx, ty);
             for (int y = part.y; y < part.bottom(); ++y) {
-                const uint8_t* in = src + (y - full.y) * stride + static_cast<std::ptrdiff_t>(part.x - full.x) * 4;
+                const uint8_t* in = src + (y - r.y) * stride + static_cast<std::ptrdiff_t>(part.x - r.x) * 4;
                 std::memcpy(t.at(part.x - tx * kTile, y - ty * kTile), in, static_cast<size_t>(part.w) * 4);
             }
         }
     }
 }
 
-size_t TileBuffer::allocatedTiles() const
+void TileBuffer::clip(Rect r)
 {
-    size_t n = 0;
-    for (const auto& t : tiles_) n += t ? 1 : 0;
-    return n;
+    std::vector<uint64_t> partial, outside;
+    for (const auto& [key, t] : tiles_) {
+        const Rect in = tileRect(tileKeyX(key), tileKeyY(key)).intersected(r);
+        if (in.empty()) outside.push_back(key);
+        else if (in.w < kTile || in.h < kTile) partial.push_back(key);
+    }
+    for (uint64_t key : outside) tiles_.erase(key);
+    for (uint64_t key : partial) {
+        const int tx = tileKeyX(key), ty = tileKeyY(key);
+        const Rect in = tileRect(tx, ty).intersected(r).translated(-tx * kTile, -ty * kTile);
+        Tile& t = writable(tx, ty);
+        for (int y = 0; y < kTile; ++y) {
+            if (y < in.y || y >= in.bottom()) {
+                setPixels(t.at(0, y), kTile, fill_);
+                continue;
+            }
+            setPixels(t.at(0, y), static_cast<size_t>(in.x), fill_);
+            if (in.right() < kTile) setPixels(t.at(in.right(), y), static_cast<size_t>(kTile - in.right()), fill_);
+        }
+    }
+}
+
+void TileBuffer::pruneEmpty()
+{
+    for (auto it = tiles_.begin(); it != tiles_.end();) {
+        bool empty = true;
+        const uint8_t f[4] = {fill_.r, fill_.g, fill_.b, fill_.a};
+        const auto& px = it->second->px;
+        if (fill_ == Rgba8{})
+            for (size_t i = 3; i < px.size() && empty; i += 4) empty = px[i] == 0;
+        else
+            for (size_t i = 0; i < px.size() && empty; ++i) empty = px[i] == f[i & 3];
+        it = empty ? tiles_.erase(it) : std::next(it);
+    }
+}
+
+Rect TileBuffer::bounds() const
+{
+    Rect b;
+    for (const auto& [key, t] : tiles_) b = b.united(tileRect(tileKeyX(key), tileKeyY(key)));
+    return b;
 }
 
 } // namespace img

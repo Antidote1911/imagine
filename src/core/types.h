@@ -28,8 +28,16 @@ struct Rect {
         const int x1 = std::max(right(), o.right()), y1 = std::max(bottom(), o.bottom());
         return {x0, y0, x1 - x0, y1 - y0};
     }
+    Rect translated(int dx, int dy) const { return {x + dx, y + dy, w, h}; }
+    bool contains(int px, int py) const { return px >= x && py >= y && px < right() && py < bottom(); }
     bool operator==(const Rect&) const = default;
 };
+
+// Division entière arrondie vers le bas (les coordonnées de tuile peuvent être négatives).
+inline int floorDiv(int a, int b)
+{
+    return a >= 0 ? a / b : -((-a + b - 1) / b);
+}
 
 // Couleur 8 bits par composante. Les tampons de pixels sont en alpha prémultiplié ; les couleurs
 // choisies par l'utilisateur (pinceau) sont en alpha droit, le commentaire le précise à chaque usage.

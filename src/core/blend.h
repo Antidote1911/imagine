@@ -19,6 +19,7 @@ enum class BlendMode : uint8_t {
     Difference,
     Exclusion,
     Add,
+    PassThrough, // « Passe-transmission » : groupes seulement (le groupe ne s'isole pas)
     Count
 };
 

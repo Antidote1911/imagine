@@ -7,8 +7,10 @@ Sous licence MIT ou licence Apache, version 2.0, au choix
 
 Ce logiciel contient ou utilise des éléments tiers, chacun sous sa propre licence.
 
-Icônes Lucide (resources/icons/*.svg) — ISC ; les icônes dérivées de Feather sont aussi sous MIT.
-Voir licenses/LICENSE-lucide.txt.
+Icônes Lucide (resources/icons/*.svg, sauf squares-intersect.svg, dessinée pour Imagine) — ISC ; les icônes
+dérivées de Feather sont aussi sous MIT. Voir licenses/LICENSE-lucide.txt.
+
+zlib (https://zlib.net) — licence zlib, liée dynamiquement (compression des fichiers .imagine).
 
 Catalogue des menus (tools/photoshop_menus.tsv, tools/menus_en.txt, et src/ui/menucatalog.inc qui en
 est produit) — tiré du catalogue des menus de PhotoCraft (https://github.com/storytold/photocraft),

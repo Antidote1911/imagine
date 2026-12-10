@@ -42,7 +42,7 @@ void blendRow(uint8_t* d, const uint8_t* s, int n, uint8_t opacity, BlendMode mo
 {
     if (opacity == 0) return;
 
-    if (mode == BlendMode::Normal) {
+    if (mode == BlendMode::Normal || mode == BlendMode::PassThrough) {
         for (int i = 0; i < n; ++i, d += 4, s += 4) {
             if (s[3] == 0) continue;
             if (opacity == 255 && s[3] == 255) {

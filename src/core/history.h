@@ -1,4 +1,5 @@
-// Historique d'annulation : chaque état garde la pile de calques (tuiles partagées, donc peu coûteux).
+// Historique d'annulation : chaque état garde la taille du document, la pile de calques et la sélection (tuiles partagées, donc
+// peu coûteux).
 #pragma once
 
 #include "document.h"
@@ -10,7 +11,10 @@ namespace img {
 
 class History {
 public:
-    static constexpr size_t kMaxStates = 100;
+    // Nombre d'états gardés (Préférences › Performances › États d'historique ; 50 dans Photoshop)
+    static inline int defaultLimit = 50;
+    int limit() const { return limit_; }
+    void setLimit(int n); // les états les plus anciens au-delà de la limite sont abandonnés
 
     // Vide l'historique et pose l'état initial.
     void reset(const Document& doc, std::string label);
@@ -32,9 +36,14 @@ private:
         std::string label;
         std::vector<Layer> layers;
         int active = 0;
+        Mask selection;
+        int width = 0, height = 0;
     };
+    void trim();
+
     std::vector<State> states_;
     int index_ = -1;
+    int limit_ = defaultLimit;
 };
 
 } // namespace img
