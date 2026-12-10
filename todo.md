@@ -178,7 +178,8 @@ Fait :
       processeur graphique, réinitialisation), raccourcis modifiables (Edition › Raccourcis clavier…)
 - [x] Fusion des calques sur plusieurs cœurs (tuiles de l'affichage)
 - [x] Versions réduites de l'image (mipmaps) pour un zoom arrière net et rapide sur les grandes images
-- [ ] Empaquetage : fichier `.desktop`, icône, PKGBUILD
+- [x] Empaquetage : icône (papillon), fichier `.desktop`, type MIME `.imagine`, métadonnées AppStream,
+      règles d'installation CMake, PKGBUILD (`packaging/arch`, construction sans réseau)
 
 ## 1. Moteur
 

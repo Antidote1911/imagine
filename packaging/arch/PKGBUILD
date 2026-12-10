@@ -1,0 +1,52 @@
+# Paquet Arch Linux d'Imagine, construit depuis la branche master du dépôt GitHub.
+# Qt Advanced Docking System est téléchargé comme source et corrigé dans prepare() : la construction
+# n'accède pas au réseau.
+pkgname=imagine-git
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="Layered image editor in C++ 20 and Qt 6, laid out like Photoshop"
+arch=('x86_64' 'aarch64')
+url="https://github.com/Antidote1911/imagine"
+license=('MIT OR Apache-2.0' 'LGPL-2.1-only')
+depends=('qt6-base' 'qt6-svg' 'zlib' 'hicolor-icon-theme' 'shared-mime-info' 'desktop-file-utils')
+makedepends=('git' 'cmake' 'ninja')
+checkdepends=('qt6-base')
+provides=('imagine')
+conflicts=('imagine')
+source=("imagine::git+https://github.com/Antidote1911/imagine.git"
+        "qtads::git+https://github.com/githubuser0xFFFF/Qt-Advanced-Docking-System.git#tag=v5.1.1")
+sha256sums=('SKIP' 'SKIP')
+
+pkgver() {
+    cd imagine
+    local base
+    base=$(sed -n 's/^project(Imagine VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
+    printf "%s.r%s.g%s" "$base" "$(git rev-list --count HEAD)" "$(git rev-parse --short HEAD)"
+}
+
+prepare() {
+    cd qtads
+    cmake -P "$srcdir/imagine/cmake/patch-qtads.cmake"
+}
+
+build() {
+    cmake -S imagine -B build -G Ninja \
+        -DCMAKE_BUILD_TYPE=None \
+        -DCMAKE_INSTALL_PREFIX=/usr \
+        -DFETCHCONTENT_SOURCE_DIR_QTADS="$srcdir/qtads" \
+        -DFETCHCONTENT_FULLY_DISCONNECTED=ON
+    cmake --build build
+}
+
+check() {
+    QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure
+}
+
+package() {
+    DESTDIR="$pkgdir" cmake --install build
+    install -Dm644 "$srcdir/qtads/gnu-lgpl-v2.1.md" "$pkgdir/usr/share/licenses/$pkgname/LICENSE-qtads.md"
+    # Les licences d'Imagine sont installées par CMake sous le nom du projet : lien sous le nom du paquet
+    for f in LICENSE-MIT LICENSE-APACHE NOTICE LICENSE-lucide.txt; do
+        ln -s "/usr/share/licenses/imagine/$f" "$pkgdir/usr/share/licenses/$pkgname/$f"
+    done
+}

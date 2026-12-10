@@ -1,6 +1,7 @@
 #include "mainwindow.h"
 #include "theme.h"
 
+#include <QIcon>
 #include <QApplication>
 #include <QCommandLineParser>
 #include <QHash>
@@ -56,6 +57,9 @@ int main(int argc, char** argv)
     QApplication::setOrganizationName(QStringLiteral("Imagine"));
     QApplication::setApplicationName(QStringLiteral("Imagine"));
     QApplication::setApplicationVersion(QStringLiteral(IMAGINE_VERSION));
+    // Lien avec le fichier .desktop installé (icône et nom dans la barre des tâches sous Wayland)
+    QGuiApplication::setDesktopFileName(QStringLiteral("io.github.antidote1911.Imagine"));
+    QApplication::setWindowIcon(QIcon(QStringLiteral(":/app/imagine.svg")));
     QImageReader::setAllocationLimit(4096); // Mo : les grandes photos dépassent la limite par défaut de Qt
 
     AdsFrench adsFrench;

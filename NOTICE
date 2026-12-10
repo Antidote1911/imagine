@@ -7,6 +7,9 @@ Sous licence MIT ou licence Apache, version 2.0, au choix
 
 Ce logiciel contient ou utilise des éléments tiers, chacun sous sa propre licence.
 
+L'icône de l'application (resources/imagine.svg, un papillon) est dessinée pour Imagine et suit la
+licence du projet.
+
 Icônes Lucide (resources/icons/*.svg, sauf squares-intersect.svg, dessinée pour Imagine) — ISC ; les icônes
 dérivées de Feather sont aussi sous MIT. Voir licenses/LICENSE-lucide.txt.
 

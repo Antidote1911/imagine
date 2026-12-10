@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Métadonnées AppStream (logithèques). -->
+<component type="desktop-application">
+  <id>io.github.antidote1911.Imagine</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT OR Apache-2.0</project_license>
+  <name>Imagine</name>
+  <summary>Layered image editor laid out like Photoshop</summary>
+  <summary xml:lang="fr">Éditeur d'images à calques disposé comme Photoshop</summary>
+  <developer id="io.github.antidote1911">
+    <name>Antidote1911</name>
+  </developer>
+  <description>
+    <p>
+      Imagine is a layered image editor written in C++ 20 and Qt 6. Its tools, options bar, panels and
+      menus are laid out as they are in Photoshop.
+    </p>
+    <ul>
+      <li>Layers, groups, layer masks and locks, 13 blend modes</li>
+      <li>Selections, fill, paint bucket, gradient, brush and eraser</li>
+      <li>Crop, image and canvas size, free transform</li>
+      <li>GPU display with a merged image computed in tiles on several cores</li>
+    </ul>
+  </description>
+  <launchable type="desktop-id">io.github.antidote1911.Imagine.desktop</launchable>
+  <icon type="stock">io.github.antidote1911.Imagine</icon>
+  <url type="homepage">https://github.com/Antidote1911/imagine</url>
+  <url type="bugtracker">https://github.com/Antidote1911/imagine/issues</url>
+  <categories>
+    <category>Graphics</category>
+    <category>RasterGraphics</category>
+  </categories>
+  <provides>
+    <binary>imagine</binary>
+    <mediatype>application/x-imagine</mediatype>
+  </provides>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="0.1.0" date="2026-12-10"/>
+  </releases>
+</component>

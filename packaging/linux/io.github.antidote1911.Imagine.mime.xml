@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Format natif à calques d'Imagine (.imagine) -->
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-imagine">
+    <comment>Imagine layered image</comment>
+    <comment xml:lang="fr">Image à calques Imagine</comment>
+    <magic priority="80">
+      <match type="string" offset="0" value="IMAGINE"/>
+    </magic>
+    <glob pattern="*.imagine"/>
+    <icon name="io.github.antidote1911.Imagine"/>
+  </mime-type>
+</mime-info>

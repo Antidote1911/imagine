@@ -48,6 +48,16 @@ at configure time.
 ./build/imagine photo.jpg
 ```
 
+To install system-wide (binary, desktop entry, icon, `.imagine` file type, AppStream data):
+
+```sh
+cmake -S . -B build -DCMAKE_INSTALL_PREFIX=/usr && cmake --build build
+sudo cmake --install build
+```
+
+On Arch Linux, `packaging/arch/PKGBUILD` builds the `imagine-git` package from this repository
+(`cd packaging/arch && makepkg -si`).
+
 Without a usable GPU the display falls back to software on its own; the "Use Graphics Processor" box of the preferences (Performance) or `IMAGINE_SOFTWARE=1` forces it.
 
 ## Layout

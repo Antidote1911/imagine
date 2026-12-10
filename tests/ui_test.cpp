@@ -6,6 +6,7 @@
 #include "core/history.h"
 #include "optionsbar.h"
 
+#include <QIcon>
 #include <QAction>
 #include <QApplication>
 #include <QClipboard>
@@ -46,6 +47,15 @@ private slots:
     {
         QStandardPaths::setTestModeEnabled(true); // réglages à part de ceux de l'utilisateur
         QSettings().clear();
+    }
+
+    void appIcon()
+    {
+        // Icône de l'application (papillon) : présente dans les ressources et lisible
+        const QIcon icon(QStringLiteral(":/app/imagine.svg"));
+        QVERIFY(!icon.isNull());
+        const QImage img = icon.pixmap(64, 64).toImage();
+        QVERIFY(!img.isNull() && img.pixelColor(32, 40).alpha() > 0);
     }
 
     void paintUndoLayers()

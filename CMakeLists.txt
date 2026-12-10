@@ -106,6 +106,8 @@ target_link_libraries(imagine_ui PUBLIC imagine_core Qt6::Widgets Qt6::Svg Qt6::
 # Icônes Lucide (licence ISC, licenses/LICENSE-lucide.txt)
 file(GLOB IMAGINE_ICONS CONFIGURE_DEPENDS resources/icons/*.svg)
 qt_add_resources(imagine_ui "icons" PREFIX "/icons" BASE resources/icons FILES ${IMAGINE_ICONS})
+# Icône de l'application (papillon, dessinée pour Imagine)
+qt_add_resources(imagine_ui "appicon" PREFIX "/app" BASE resources FILES resources/imagine.svg)
 if(NOT MSVC)
     target_compile_options(imagine_ui PRIVATE -Wall -Wextra)
 endif()
@@ -122,4 +124,17 @@ if(IMAGINE_BUILD_TESTS)
     set_tests_properties(ui PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 endif()
 
-install(TARGETS imagine RUNTIME DESTINATION bin)
+# ---------------------------------------------------------------- installation (Linux)
+include(GNUInstallDirs)
+set(IMAGINE_APP_ID io.github.antidote1911.Imagine)
+install(TARGETS imagine RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+if(UNIX AND NOT APPLE)
+    install(FILES packaging/linux/${IMAGINE_APP_ID}.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
+    install(FILES packaging/linux/${IMAGINE_APP_ID}.metainfo.xml DESTINATION ${CMAKE_INSTALL_DATADIR}/metainfo)
+    install(FILES packaging/linux/${IMAGINE_APP_ID}.mime.xml DESTINATION ${CMAKE_INSTALL_DATADIR}/mime/packages
+            RENAME ${IMAGINE_APP_ID}.xml)
+    install(FILES resources/imagine.svg DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps
+            RENAME ${IMAGINE_APP_ID}.svg)
+    install(FILES LICENSE-MIT LICENSE-APACHE NOTICE licenses/LICENSE-lucide.txt
+            DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/imagine)
+endif()

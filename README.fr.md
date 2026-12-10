@@ -50,6 +50,17 @@ téléchargé à la configuration.
 ./build/imagine photo.jpg
 ```
 
+Pour installer sur le système (programme, entrée de menu, icône, type de fichier `.imagine`, données
+AppStream) :
+
+```sh
+cmake -S . -B build -DCMAKE_INSTALL_PREFIX=/usr && cmake --build build
+sudo cmake --install build
+```
+
+Sous Arch Linux, `packaging/arch/PKGBUILD` construit le paquet `imagine-git` depuis ce dépôt
+(`cd packaging/arch && makepkg -si`).
+
 Sans carte graphique utilisable, l'affichage passe seul en mode logiciel ; la case « Utiliser le processeur graphique » des préférences (Performances) ou `IMAGINE_SOFTWARE=1` le force.
 
 ## Organisation

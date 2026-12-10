@@ -1,0 +1,16 @@
+[Desktop Entry]
+Type=Application
+Name=Imagine
+GenericName=Image Editor
+GenericName[fr]=Éditeur d'images
+Comment=Layered image editor laid out like Photoshop
+Comment[fr]=Éditeur d'images à calques disposé comme Photoshop
+Exec=imagine %F
+TryExec=imagine
+Icon=io.github.antidote1911.Imagine
+Terminal=false
+StartupNotify=true
+Categories=Graphics;2DGraphics;RasterGraphics;
+Keywords=image;photo;editor;layers;paint;
+Keywords[fr]=image;photo;éditeur;calques;peinture;
+MimeType=application/x-imagine;image/png;image/jpeg;image/webp;image/tiff;image/bmp;image/gif;
