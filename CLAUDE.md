@@ -1,0 +1,58 @@
+# Imagine
+
+Éditeur d'images à calques en C++ 20 et Qt 6 (panneaux : Qt Advanced Docking System). L'avancement et
+l'inventaire des fonctions sont dans `todo.md`.
+
+## Priorité : ressembler à Photoshop
+
+La ressemblance avec Photoshop est une priorité du projet, au même rang que le bon fonctionnement.
+L'organisation des panneaux, des options et des outils doit être identique à celle de Photoshop :
+
+- **Outils** : mêmes outils, même ordre dans la barre d'outils, mêmes groupes (outils cachés sous un même
+  bouton), mêmes raccourcis clavier, mêmes touches de modification.
+- **Barre d'options** : en haut, sous les menus ; elle montre les options de l'outil actif, dans le même
+  ordre que Photoshop.
+- **Panneaux** : mêmes panneaux, mêmes noms, même contenu et même disposition des commandes à l'intérieur ;
+  disposition par défaut de l'espace de travail « Les indispensables ».
+- **Menus** : même arborescence, même ordre, mêmes séparateurs, mêmes raccourcis (catalogue : section 3 de
+  `todo.md`).
+- **Boîtes de dialogue** : mêmes réglages, mêmes noms, même ordre.
+- **Vocabulaire** : celui de la version française de Photoshop (calque, masque de fusion, tracé, forme…).
+
+En cas de doute sur une disposition, la référence est Photoshop, pas une idée plus simple ou plus commode.
+Tout écart volontaire est noté dans `todo.md` avec sa raison.
+
+## Règles de l'interface
+
+- Une fonction de Photoshop qui n'est pas encore faite reste **présente et grisée** à sa place (commande de
+  menu, outil, bouton de panneau, réglage de la barre d'options). On ne la retire pas et on ne la remplace
+  pas par autre chose.
+- **Menus** : l'arborescence est dans `tools/photoshop_menus.tsv`, les libellés français dans
+  `tools/menus_fr.tsv`. `python3 tools/gen_menus.py` produit `src/ui/menucatalog.inc` (ne pas le modifier à
+  la main). Pour rendre une commande active : ajouter son identifiant dans `MainWindow::handlers()`.
+- **Outils** : la table est dans `src/ui/toolstate.cpp` (nom français, icône, touche, `done`), les groupes
+  de la barre d'outils dans `toolGroups()`. Un outil fait passe à `done = true` et reçoit sa page dans
+  `src/ui/optionsbar.cpp`.
+- **Icônes** : fichiers SVG du jeu Lucide dans `resources/icons` (licence ISC), chargés par `icons::get()`.
+- **Panneaux** : créés dans `MainWindow::createDocks()` dans la disposition « Les indispensables ». Changer
+  les panneaux demande d'augmenter `kLayoutVersion`, sinon l'ancienne disposition enregistrée est relue.
+- **ADS** : version v5.1.1 avec les deux correctifs de `cmake/patch-qtads.cmake` (les mêmes que dans
+  Hydra64 et DollyDbg ; un correctif ajouté ici est à reporter là-bas).
+
+## Suivi
+
+- `todo.md` est tenu à jour à chaque changement : cocher ce qui est fait (section de la base, outils,
+  commandes de menu), mettre à jour la ligne « Avancement », noter tout écart avec Photoshop dans
+  « Écarts qui restent ».
+- `README.md` (anglais, version par défaut) et `README.fr.md` (français) suivent l'état du logiciel et les
+  raccourcis ; ils sont mis à jour ensemble.
+
+## Conventions
+
+- Sources, commentaires et textes de l'interface en français.
+- `src/core` ne dépend pas de Qt ; `src/ui` contient l'interface.
+- Chaque fonction ajoutée vient avec son test (`tests/core_test.cpp`, `tests/ui_test.cpp`).
+- Construction et tests : `./build.sh --test` ; vérification mémoire : `./build.sh --sanitize --test`.
+- Contrôle de l'aspect sans écran : `./build/imagine --capture fenetre.png image.png` (thème sombre), ou
+  `IMAGINE_CAPTURES=dossier ./build/ui_test` (fenêtre et tous les menus).
+- Pas de commit sans demande.

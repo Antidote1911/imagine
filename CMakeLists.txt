@@ -1,0 +1,109 @@
+cmake_minimum_required(VERSION 3.24)
+project(Imagine VERSION 0.1.0 LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+    set(CMAKE_BUILD_TYPE Release CACHE STRING "" FORCE)
+endif()
+
+option(IMAGINE_BUILD_GUI "Construire l'interface Qt 6" ON)
+option(IMAGINE_BUILD_TESTS "Construire les tests" ON)
+option(IMAGINE_SANITIZE "Compiler avec AddressSanitizer et UndefinedBehaviorSanitizer" OFF)
+if(IMAGINE_SANITIZE)
+    add_compile_options(-fsanitize=address,undefined -fno-omit-frame-pointer -g)
+    add_link_options(-fsanitize=address,undefined)
+endif()
+
+# ---------------------------------------------------------------- cœur : C++ pur, sans Qt
+# Pixels en tuiles, calques, modes de fusion, pinceau, historique.
+add_library(imagine_core STATIC
+    src/core/types.h
+    src/core/tilebuffer.h src/core/tilebuffer.cpp
+    src/core/blend.h      src/core/blend.cpp
+    src/core/layer.h
+    src/core/document.h   src/core/document.cpp
+    src/core/brush.h      src/core/brush.cpp
+    src/core/history.h    src/core/history.cpp
+)
+target_include_directories(imagine_core PUBLIC src)
+if(NOT MSVC)
+    target_compile_options(imagine_core PRIVATE -Wall -Wextra)
+endif()
+
+if(IMAGINE_BUILD_TESTS)
+    enable_testing()
+    add_executable(core_test tests/core_test.cpp)
+    target_link_libraries(core_test PRIVATE imagine_core)
+    add_test(NAME core COMMAND core_test)
+endif()
+
+if(NOT IMAGINE_BUILD_GUI)
+    return()
+endif()
+
+# ---------------------------------------------------------------- Qt
+set(QT_NO_PRIVATE_MODULE_WARNING ON) # ADS utilise Qt6::GuiPrivate sous Linux
+find_package(Qt6 6.5 REQUIRED COMPONENTS Widgets Svg)
+if(UNIX AND NOT APPLE)
+    find_package(Qt6 REQUIRED COMPONENTS GuiPrivate) # demandé par ADS sous Linux
+endif()
+qt_standard_project_setup()
+
+# ---------------------------------------------------------------- Qt Advanced Docking System (LGPL 2.1)
+include(FetchContent)
+set(QT_VERSION_MAJOR 6)
+set(BUILD_STATIC ON CACHE BOOL "" FORCE)
+set(BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+set(FETCHCONTENT_UPDATES_DISCONNECTED ON)
+FetchContent_Declare(qtads
+    GIT_REPOSITORY https://github.com/githubuser0xFFFF/Qt-Advanced-Docking-System.git
+    GIT_TAG        v5.1.1
+    GIT_SHALLOW    TRUE
+    SYSTEM
+    EXCLUDE_FROM_ALL
+    # Fenêtres flottantes sans parent (fenêtres natives orphelines avec Qt 6.12) : voir le script
+    PATCH_COMMAND ${CMAKE_COMMAND} -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/patch-qtads.cmake
+)
+FetchContent_MakeAvailable(qtads)
+target_compile_options(qtadvanceddocking-qt6 PRIVATE -w)
+
+# ---------------------------------------------------------------- interface (partagée avec les tests)
+add_library(imagine_ui STATIC
+    src/ui/theme.h        src/ui/theme.cpp
+    src/ui/toolstate.h    src/ui/toolstate.cpp
+    src/ui/icons.h        src/ui/icons.cpp
+    src/ui/colorwell.h    src/ui/colorwell.cpp
+    src/ui/toolbox.h      src/ui/toolbox.cpp
+    src/ui/optionsbar.h   src/ui/optionsbar.cpp
+    src/ui/colorpanel.h   src/ui/colorpanel.cpp
+    src/ui/session.h      src/ui/session.cpp
+    src/ui/canvaswidget.h src/ui/canvaswidget.cpp
+    src/ui/layerspanel.h  src/ui/layerspanel.cpp
+    src/ui/historypanel.h src/ui/historypanel.cpp
+    src/ui/mainwindow.h   src/ui/mainwindow.cpp
+)
+target_include_directories(imagine_ui PUBLIC src/ui)
+target_link_libraries(imagine_ui PUBLIC imagine_core Qt6::Widgets Qt6::Svg ads::qtadvanceddocking-qt6)
+# Icônes Lucide (licence ISC, licenses/LICENSE-lucide.txt)
+file(GLOB IMAGINE_ICONS CONFIGURE_DEPENDS resources/icons/*.svg)
+qt_add_resources(imagine_ui "icons" PREFIX "/icons" BASE resources/icons FILES ${IMAGINE_ICONS})
+if(NOT MSVC)
+    target_compile_options(imagine_ui PRIVATE -Wall -Wextra)
+endif()
+
+qt_add_executable(imagine WIN32 src/main.cpp)
+target_link_libraries(imagine PRIVATE imagine_ui)
+target_compile_definitions(imagine PRIVATE IMAGINE_VERSION="${PROJECT_VERSION}")
+
+if(IMAGINE_BUILD_TESTS)
+    find_package(Qt6 REQUIRED COMPONENTS Test)
+    add_executable(ui_test tests/ui_test.cpp)
+    target_link_libraries(ui_test PRIVATE imagine_ui Qt6::Test)
+    add_test(NAME ui COMMAND ui_test)
+    set_tests_properties(ui PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+endif()
+
+install(TARGETS imagine RUNTIME DESTINATION bin)

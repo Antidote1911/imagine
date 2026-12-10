@@ -1,0 +1,23 @@
+Imagine
+Copyright (c) 2026 Antidote1911 et les contributeurs d'Imagine.
+Sous licence MIT ou licence Apache, version 2.0, au choix
+(LICENSE-MIT, LICENSE-APACHE).
+
+Éléments tiers
+
+Ce logiciel contient ou utilise des éléments tiers, chacun sous sa propre licence.
+
+Icônes Lucide (resources/icons/*.svg) — ISC ; les icônes dérivées de Feather sont aussi sous MIT.
+Voir licenses/LICENSE-lucide.txt.
+
+Catalogue des menus (tools/photoshop_menus.tsv, tools/menus_en.txt, et src/ui/menucatalog.inc qui en
+est produit) — tiré du catalogue des menus de PhotoCraft (https://github.com/storytold/photocraft),
+MIT OR Apache-2.0, Copyright (c) 2026 ArtCraft Team and the PhotoCraft contributors ; les textes de
+licence sont les mêmes que LICENSE-MIT et LICENSE-APACHE.
+
+Qt Advanced Docking System v5.1.1 (https://github.com/githubuser0xFFFF/Qt-Advanced-Docking-System),
+téléchargé à la construction et modifié par cmake/patch-qtads.cmake — LGPL 2.1. Il est lié
+statiquement ; les sources d'Imagine et le correctif sont publiés, ce qui permet de refaire l'édition
+de liens avec une autre version de la bibliothèque.
+
+Qt 6 (https://www.qt.io) — LGPL 3, lié dynamiquement.
