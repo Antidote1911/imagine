@@ -1,0 +1,30 @@
+// Calque › Alignement et Calque › Répartition, et les boutons de l'outil Déplacement : règles de Photoshop, telles
+// que PhotoCraft les a mesurées (crates/engine-core/src/cmd/layer_multi_cmds/align.rs)
+#pragma once
+
+#include "types.h"
+
+#include <string>
+#include <vector>
+
+namespace img {
+
+class Document;
+
+// 0 bords supérieurs, 1 centres dans le sens vertical, 2 bords inférieurs, 3 bords gauches, 4 centres dans le sens
+// horizontal, 5 bords droits
+enum class AlignEdge { Top, VCenter, Bottom, Left, HCenter, Right };
+
+struct AlignResult {
+    bool ok = false;
+    std::string error; // refus, à montrer (calque verrouillé, rien à aligner)
+    int moved = 0;
+};
+
+// Aligne les calques choisis : sur la sélection s'il y en a une (quel que soit le nombre de calques), sinon sur la
+// zone de travail pour un seul calque, sinon sur le rectangle qui contient tous les calques
+AlignResult alignLayers(Document& doc, const std::vector<int>& layers, AlignEdge edge);
+// Répartit trois calques ou plus : kind 0 à 5 comme AlignEdge, 6 Horizontalement, 7 Verticalement (espaces égaux)
+AlignResult distributeLayers(Document& doc, const std::vector<int>& layers, int kind);
+
+} // namespace img

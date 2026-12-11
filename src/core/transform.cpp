@@ -1,5 +1,6 @@
 #include "transform.h"
 
+#include "fill.h"
 #include "layermask.h"
 #include "parallel.h"
 
@@ -62,9 +63,14 @@ namespace {
 struct Source {
     int x = 0, y = 0, w = 0, h = 0; // position dans le document
     std::vector<uint8_t> px;
+    bool clampEdges = false; // hors des bords : le pixel du bord (règle de PhotoCraft), sinon transparent
     const uint8_t* at(int i, int j) const
     {
         static const uint8_t none[4] = {0, 0, 0, 0};
+        if (clampEdges && w > 0 && h > 0) {
+            i = std::clamp(i, 0, w - 1);
+            j = std::clamp(j, 0, h - 1);
+        }
         if (i < 0 || j < 0 || i >= w || j >= h) return none;
         return px.data() + (static_cast<size_t>(j) * w + i) * 4;
     }
@@ -166,10 +172,17 @@ Layer transformedLayer(const Layer& source, const Affine& m, Resample method)
     source.pixels.readRect(b.translated(-source.x, -source.y), s.px.data(), static_cast<std::ptrdiff_t>(b.w) * 4);
     const Affine fit = prescale(s, m, method);
     const Affine inv = fit.inverted();
+    // Bilinéaire et bicubique (règle de PhotoCraft) : les échantillons hors de la source répètent son bord, et le bord
+    // est adouci par la couverture du pixel d'arrivée (son étendue dans la source : footU × footV), si bien que rien
+    // ne déborde du quadrilatère transformé
+    const bool smooth = method != Resample::Nearest;
+    s.clampEdges = smooth;
+    const auto extent = [](double e) { return std::isfinite(e) && e > 1e-12 ? e : 1.0; };
+    const double footU = extent(std::abs(inv.a) + std::abs(inv.c)), footV = extent(std::abs(inv.b) + std::abs(inv.d));
 
     // Zone d'arrivée, élargie d'un pixel pour le bord adouci
     Rect dst = mappedBounds({s.x, s.y, s.w, s.h}, fit);
-    if (method != Resample::Nearest) dst = {dst.x - 1, dst.y - 1, dst.w + 2, dst.h + 2};
+    if (smooth) dst = {dst.x - 1, dst.y - 1, dst.w + 2, dst.h + 2};
     // Bandes de la hauteur d'une tuile : la mémoire reste bornée pour les très grandes images
     std::vector<uint8_t> band(static_cast<size_t>(dst.w) * kTile * 4);
     for (int y0 = 0; y0 < dst.h; y0 += kTile) {
@@ -179,7 +192,123 @@ Layer transformedLayer(const Layer& source, const Affine& m, Resample method)
             uint8_t* o = band.data() + row * static_cast<size_t>(dst.w) * 4;
             for (int i = 0; i < dst.w; ++i, o += 4) {
                 const double cx = dst.x + i + 0.5, cy = y + 0.5;
-                sample(s, method, inv.a * cx + inv.c * cy + inv.tx, inv.b * cx + inv.d * cy + inv.ty, o);
+                const double sx = inv.a * cx + inv.c * cy + inv.tx, sy = inv.b * cx + inv.d * cy + inv.ty;
+                if (smooth) {
+                    const double cu = std::clamp(std::min(sx - s.x, s.x + s.w - sx) / footU + 0.5, 0.0, 1.0);
+                    const double cv = std::clamp(std::min(sy - s.y, s.y + s.h - sy) / footV + 0.5, 0.0, 1.0);
+                    const double c = cu * cv;
+                    if (c <= 0) {
+                        std::fill(o, o + 4, uint8_t(0));
+                        continue;
+                    }
+                    sample(s, method, sx, sy, o);
+                    if (c < 1)
+                        for (int k = 0; k < 4; ++k) o[k] = static_cast<uint8_t>(o[k] * c + 0.5);
+                    continue;
+                }
+                sample(s, method, sx, sy, o);
+            }
+        });
+        out.pixels.writeRect({dst.x, dst.y + y0, dst.w, rows}, band.data(), static_cast<std::ptrdiff_t>(dst.w) * 4);
+    }
+    out.pixels.pruneEmpty();
+    return out;
+}
+
+Layer forwardWarpedLayer(const Layer& source, std::array<double, 4> box, const std::function<std::pair<double, double>(double, double)>& f,
+                         Resample method, double cell)
+{
+    Layer out = source;
+    out.mask.reset();
+    out.pixels.clear();
+    out.x = out.y = 0;
+    const Rect b = contentBounds(source);
+    if (b.empty() || !(box[2] > box[0]) || !(box[3] > box[1])) return out;
+    Source s;
+    s.x = b.x, s.y = b.y, s.w = b.w, s.h = b.h;
+    s.px.resize(static_cast<size_t>(b.w) * b.h * 4);
+    source.pixels.readRect(b.translated(-source.x, -source.y), s.px.data(), static_cast<std::ptrdiff_t>(b.w) * 4);
+    // Grille des sommets : la boîte agrandie d'un pixel, assez fine pour suivre les courbes
+    const double x0 = box[0] - 1, y0 = box[1] - 1, x1 = box[2] + 1, y1 = box[3] + 1;
+    double extent = 0;
+    for (const auto& [cx, cy] : {std::pair{x0, y0}, std::pair{x1, y0}, std::pair{x1, y1}, std::pair{x0, y1}, std::pair{(x0 + x1) / 2, (y0 + y1) / 2}}) {
+        const auto [px, py] = f(cx, cy);
+        extent = std::max({extent, std::abs(px - cx), std::abs(py - cy)});
+    }
+    const auto count = [&](double len) { return std::clamp(static_cast<int>(std::ceil((len + extent) / std::max(cell, 1.0))), 4, 512); };
+    const int nx = count(x1 - x0), ny = count(y1 - y0);
+    std::vector<std::array<double, 4>> v(static_cast<size_t>(nx + 1) * static_cast<size_t>(ny + 1)); // source x, y, arrivée x, y
+    double ox0 = 1e300, oy0 = 1e300, ox1 = -1e300, oy1 = -1e300;
+    for (int j = 0; j <= ny; ++j)
+        for (int i = 0; i <= nx; ++i) {
+            const double sx = x0 + (x1 - x0) * i / nx, sy = y0 + (y1 - y0) * j / ny;
+            auto [dx, dy] = f(sx, sy);
+            if (!std::isfinite(dx) || !std::isfinite(dy)) dx = sx, dy = sy;
+            v[static_cast<size_t>(j) * static_cast<size_t>(nx + 1) + static_cast<size_t>(i)] = {sx, sy, dx, dy};
+            ox0 = std::min(ox0, dx), oy0 = std::min(oy0, dy), ox1 = std::max(ox1, dx), oy1 = std::max(oy1, dy);
+        }
+    constexpr double kLimit = 1 << 15;
+    const Rect dst{static_cast<int>(std::floor(std::clamp(ox0, -kLimit, kLimit))), static_cast<int>(std::floor(std::clamp(oy0, -kLimit, kLimit))),
+                   static_cast<int>(std::ceil(std::clamp(ox1, -kLimit, kLimit)) - std::floor(std::clamp(ox0, -kLimit, kLimit))) + 1,
+                   static_cast<int>(std::ceil(std::clamp(oy1, -kLimit, kLimit)) - std::floor(std::clamp(oy0, -kLimit, kLimit))) + 1};
+    if (dst.empty()) return out;
+    std::vector<uint8_t> buf(static_cast<size_t>(dst.w) * static_cast<size_t>(dst.h) * 4, 0);
+    const auto fill = [&](const std::array<double, 4>& a, const std::array<double, 4>& p, const std::array<double, 4>& c) {
+        const double den = (p[3] - c[3]) * (a[2] - c[2]) + (c[2] - p[2]) * (a[3] - c[3]);
+        if (std::abs(den) < 1e-12) return;
+        const int tx0 = std::max(dst.x, static_cast<int>(std::floor(std::min({a[2], p[2], c[2]})))),
+                  tx1 = std::min(dst.right() - 1, static_cast<int>(std::ceil(std::max({a[2], p[2], c[2]}))));
+        const int ty0 = std::max(dst.y, static_cast<int>(std::floor(std::min({a[3], p[3], c[3]})))),
+                  ty1 = std::min(dst.bottom() - 1, static_cast<int>(std::ceil(std::max({a[3], p[3], c[3]}))));
+        for (int y = ty0; y <= ty1; ++y)
+            for (int x = tx0; x <= tx1; ++x) {
+                const double px = x + 0.5, py = y + 0.5;
+                const double l0 = ((p[3] - c[3]) * (px - c[2]) + (c[2] - p[2]) * (py - c[3])) / den;
+                const double l1 = ((c[3] - a[3]) * (px - c[2]) + (a[2] - c[2]) * (py - c[3])) / den;
+                const double l2 = 1 - l0 - l1;
+                constexpr double e = -1e-9;
+                if (l0 < e || l1 < e || l2 < e) continue;
+                uint8_t* o = buf.data() + (static_cast<size_t>(y - dst.y) * static_cast<size_t>(dst.w) + static_cast<size_t>(x - dst.x)) * 4;
+                sample(s, method, l0 * a[0] + l1 * p[0] + l2 * c[0], l0 * a[1] + l1 * p[1] + l2 * c[1], o);
+            }
+    };
+    // Rangée par rangée, dans l'ordre : une rangée qui en recouvre une autre passe dessus
+    for (int j = 0; j < ny; ++j)
+        for (int i = 0; i < nx; ++i) {
+            const auto at = [&](int ii, int jj) -> const std::array<double, 4>& { return v[static_cast<size_t>(jj) * static_cast<size_t>(nx + 1) + static_cast<size_t>(ii)]; };
+            fill(at(i, j), at(i + 1, j), at(i + 1, j + 1));
+            fill(at(i, j), at(i + 1, j + 1), at(i, j + 1));
+        }
+    out.pixels.writeRect(dst, buf.data(), static_cast<std::ptrdiff_t>(dst.w) * 4);
+    out.pixels.pruneEmpty();
+    return out;
+}
+
+Layer warpedLayer(const Layer& source, Rect dst, const std::function<std::pair<double, double>(double, double)>& inverse, Resample method)
+{
+    Layer out = source;
+    out.mask.reset();
+    out.pixels.clear();
+    out.x = out.y = 0;
+    const Rect b = contentBounds(source);
+    if (b.empty() || dst.empty()) return out;
+    Source s;
+    s.x = b.x, s.y = b.y, s.w = b.w, s.h = b.h;
+    s.px.resize(static_cast<size_t>(b.w) * b.h * 4);
+    source.pixels.readRect(b.translated(-source.x, -source.y), s.px.data(), static_cast<std::ptrdiff_t>(b.w) * 4);
+    std::vector<uint8_t> band(static_cast<size_t>(dst.w) * kTile * 4);
+    for (int y0 = 0; y0 < dst.h; y0 += kTile) {
+        const int rows = std::min(kTile, dst.h - y0);
+        parallelFor(static_cast<size_t>(rows), [&](size_t row) {
+            const int y = dst.y + y0 + static_cast<int>(row);
+            uint8_t* o = band.data() + row * static_cast<size_t>(dst.w) * 4;
+            for (int i = 0; i < dst.w; ++i, o += 4) {
+                const auto [sx, sy] = inverse(dst.x + i + 0.5, y + 0.5);
+                if (!std::isfinite(sx) || !std::isfinite(sy)) {
+                    std::fill_n(o, 4, uint8_t{0});
+                    continue;
+                }
+                sample(s, method, sx, sy, o);
             }
         });
         out.pixels.writeRect({dst.x, dst.y + y0, dst.w, rows}, band.data(), static_cast<std::ptrdiff_t>(dst.w) * 4);
@@ -213,6 +342,34 @@ Mask transformedMask(const Mask& mask, const Affine& m, Resample method, int wid
 void transformMask(LayerMask& mask, const Affine& m, Resample method)
 {
     setMaskFromLayer(mask, transformedLayer(maskAsLayer(mask), m, method));
+}
+
+Layer maskPartAsLayer(const LayerMask& mask, const Mask& selection)
+{
+    const Layer diff = maskAsLayer(mask);
+    Layer part;
+    const Rect b = selection.bounds().intersected(diff.bounds());
+    if (b.empty()) return part;
+    std::vector<uint8_t> px(static_cast<size_t>(b.w) * b.h * 4);
+    diff.pixels.readRect(b.translated(-diff.x, -diff.y), px.data(), static_cast<std::ptrdiff_t>(b.w) * 4);
+    maskPixels(px.data(), b, static_cast<std::ptrdiff_t>(b.w) * 4, selection);
+    part.pixels.writeRect(b, px.data(), static_cast<std::ptrdiff_t>(b.w) * 4);
+    part.pixels.pruneEmpty();
+    return part;
+}
+
+void transformMaskPart(LayerMask& mask, const Mask& selection, const Affine& m, Resample method)
+{
+    if (selection.empty()) {
+        transformMask(mask, m, method);
+        return;
+    }
+    Layer diff = maskAsLayer(mask);
+    const Layer part = maskPartAsLayer(mask, selection);
+    clearPixels(diff, selection.bounds().intersected(diff.bounds()), selection);
+    compositeOver(diff, transformedLayer(part, m, method));
+    diff.pixels.pruneEmpty();
+    setMaskFromLayer(mask, diff);
 }
 
 void compositeOver(Layer& dest, const Layer& source)
@@ -254,6 +411,21 @@ void rotateDocument(Document& doc, double degrees, Resample method)
     if (doc.hasSelection()) selection = transformedMask(doc.selection(), m, method == Resample::Nearest ? method : Resample::Bilinear, b.w, b.h);
     doc.setSize(b.w, b.h);
     doc.restore(std::move(layers), doc.active(), std::move(selection));
+    mapDocumentPoints(doc, [&](double x, double y) { return std::pair{m.a * x + m.c * y + m.tx, m.b * x + m.d * y + m.ty}; });
+}
+
+void transformVectorMask(Layer& layer, const Affine& m)
+{
+    if (!layer.vmask || !layer.vmask->linked) return;
+    mapPath(layer.vmask->path, [&](double x, double y) { return std::pair{m.a * x + m.c * y + m.tx, m.b * x + m.d * y + m.ty}; });
+}
+
+void transformText(Layer& layer, const Affine& m)
+{
+    if (!layer.text) return;
+    TextContent t = *layer.text;
+    t.transform({m.a, m.b, m.c, m.d, m.tx, m.ty});
+    layer.text = std::make_shared<const TextContent>(std::move(t));
 }
 
 } // namespace img

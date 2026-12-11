@@ -54,12 +54,12 @@ Rect paintRows(Plane& layer, Rect area, const Mask& selection, const FillOptions
             if (o.preserveTransparency && !layer.pixels.tile(tx, ty)) continue; // rien à conserver : tout est transparent
             uint8_t* dst = layer.pixels.writable(tx, ty).at(a - tx * kTile, ly - ty * kTile);
             if (!o.preserveTransparency) {
-                blendRow(dst, s, b - a, opacity, o.mode);
+                blendRow(dst, s, b - a, opacity, o.mode, a + layer.x, y);
                 continue;
             }
             // Fusion normale, puis retour à l'alpha d'origine : la couleur change, pas la transparence
             std::memcpy(saved.data(), dst, static_cast<size_t>(b - a) * 4);
-            blendRow(dst, s, b - a, opacity, o.mode);
+            blendRow(dst, s, b - a, opacity, o.mode, a + layer.x, y);
             for (int i = 0; i < b - a; ++i) {
                 uint8_t* p = dst + i * 4;
                 const unsigned was = saved[static_cast<size_t>(i) * 4 + 3], now = p[3];
@@ -82,6 +82,28 @@ Rect fillColor(Plane& layer, Rect area, Rgba8 c, const Mask& selection, const Fi
     return paintRows(layer, area, selection, options, [&px](int, int, int n, uint8_t* out) {
         for (int i = 0; i < n; ++i) std::memcpy(out + i * 4, px, 4);
     });
+}
+
+Rect fadePixels(Plane& out, const Plane& before, const Plane& after, uint8_t opacity, BlendMode mode)
+{
+    out.x = before.x;
+    out.y = before.y;
+    out.pixels = before.pixels;
+    const Rect r = before.bounds().united(after.bounds());
+    if (r.empty()) return r;
+    std::vector<uint8_t> b(static_cast<size_t>(r.w) * 4), a(b.size());
+    for (int y = r.y; y < r.y + r.h; ++y) {
+        before.pixels.readRect({r.x - before.x, y - before.y, r.w, 1}, b.data(), static_cast<std::ptrdiff_t>(b.size()));
+        after.pixels.readRect({r.x - after.x, y - after.y, r.w, 1}, a.data(), static_cast<std::ptrdiff_t>(a.size()));
+        if (mode == BlendMode::Normal) {
+            for (size_t i = 0; i < b.size(); ++i) b[i] = static_cast<uint8_t>((b[i] * (255 - opacity) + a[i] * opacity + 127) / 255);
+        } else {
+            blendRow(b.data(), a.data(), r.w, opacity, mode, r.x, y);
+        }
+        out.pixels.writeRect({r.x - out.x, y - out.y, r.w, 1}, b.data(), static_cast<std::ptrdiff_t>(b.size()));
+    }
+    out.pixels.pruneEmpty();
+    return r;
 }
 
 Rect clearPixels(Plane& layer, Rect area, const Mask& selection)
@@ -114,20 +136,24 @@ Rect clearPixels(Plane& layer, Rect area, const Mask& selection)
     return area;
 }
 
-Mask floodRegion(const uint8_t* rgba, int w, int h, std::ptrdiff_t stride, int seedX, int seedY, int tolerance, bool contiguous, bool antialias)
+void averageSample(const uint8_t* rgba, int w, int h, std::ptrdiff_t stride, int x, int y, int size, uint8_t out[4])
 {
-    if (w <= 0 || h <= 0 || seedX < 0 || seedY < 0 || seedX >= w || seedY >= h) return Mask(w, h);
-    const auto at = [&](int x, int y) { return rgba + y * stride + static_cast<std::ptrdiff_t>(x) * 4; };
-    uint8_t seed[4];
-    std::memcpy(seed, at(seedX, seedY), 4);
-    // Écart à la couleur de départ : la composante qui diffère le plus
-    const auto distance = [&seed](const uint8_t* p) {
-        int d = 0;
-        for (int c = 0; c < 4; ++c) d = std::max(d, std::abs(static_cast<int>(p[c]) - static_cast<int>(seed[c])));
-        return d;
-    };
-    const auto matches = [&](int x, int y) { return distance(at(x, y)) <= tolerance; };
+    const int r = std::max(0, size / 2);
+    unsigned long sum[4] = {0, 0, 0, 0}, n = 0;
+    for (int yy = std::max(0, y - r); yy <= std::min(h - 1, y + r); ++yy)
+        for (int xx = std::max(0, x - r); xx <= std::min(w - 1, x + r); ++xx, ++n)
+            for (int c = 0; c < 4; ++c) sum[c] += rgba[yy * stride + static_cast<std::ptrdiff_t>(xx) * 4 + c];
+    for (int c = 0; c < 4; ++c) out[c] = n ? static_cast<uint8_t>((sum[c] + n / 2) / n) : 0;
+}
 
+namespace {
+
+// Région de proche en proche (ou globale) : far(x, y) est l'écart à la couleur cherchée (0 à 255, au-delà de
+// tolerance : hors région), inside(x, y) dit si un pixel peut être traversé (sélection en cours).
+template <class Far, class Inside>
+Mask regionBy(int w, int h, int seedX, int seedY, int tolerance, bool contiguous, bool antialias, Far far, Inside inside)
+{
+    const auto matches = [&](int x, int y) { return far(x, y) <= tolerance; };
     std::vector<uint8_t> cov(static_cast<size_t>(w) * h, 0);
     const auto c = [&](int x, int y) -> uint8_t& { return cov[static_cast<size_t>(y) * w + x]; };
     if (!contiguous) {
@@ -135,21 +161,22 @@ Mask floodRegion(const uint8_t* rgba, int w, int h, std::ptrdiff_t stride, int s
             for (int x = 0; x < w; ++x)
                 if (matches(x, y)) c(x, y) = 255;
     } else {
+        const auto ok = [&](int x, int y) { return !c(x, y) && matches(x, y) && inside(x, y); };
         // Remplissage par segments horizontaux
         std::vector<std::pair<int, int>> stack{{seedX, seedY}};
         while (!stack.empty()) {
             const auto [sx, sy] = stack.back();
             stack.pop_back();
-            if (c(sx, sy) || !matches(sx, sy)) continue;
+            if (!ok(sx, sy)) continue;
             int x0 = sx, x1 = sx;
-            while (x0 > 0 && !c(x0 - 1, sy) && matches(x0 - 1, sy)) --x0;
-            while (x1 < w - 1 && !c(x1 + 1, sy) && matches(x1 + 1, sy)) ++x1;
+            while (x0 > 0 && ok(x0 - 1, sy)) --x0;
+            while (x1 < w - 1 && ok(x1 + 1, sy)) ++x1;
             for (int x = x0; x <= x1; ++x) c(x, sy) = 255;
             for (int ny : {sy - 1, sy + 1}) {
                 if (ny < 0 || ny >= h) continue;
                 bool open = false; // un seul départ par suite de pixels à remplir
                 for (int x = x0; x <= x1; ++x) {
-                    const bool want = !c(x, ny) && matches(x, ny);
+                    const bool want = ok(x, ny);
                     if (want && !open) stack.emplace_back(x, ny);
                     open = want;
                 }
@@ -164,12 +191,149 @@ Mask floodRegion(const uint8_t* rgba, int w, int h, std::ptrdiff_t stride, int s
                 if (c(x, y) == 255) continue;
                 const bool near = (x > 0 && c(x - 1, y) == 255) || (x < w - 1 && c(x + 1, y) == 255) || (y > 0 && c(x, y - 1) == 255) ||
                                   (y < h - 1 && c(x, y + 1) == 255);
-                if (near) fringe.emplace_back(static_cast<size_t>(y) * w + x, static_cast<uint8_t>(255 - distance(at(x, y))));
+                if (near) fringe.emplace_back(static_cast<size_t>(y) * w + x, static_cast<uint8_t>(255 - std::min(255, far(x, y))));
             }
         }
         for (const auto& [i, v] : fringe) cov[i] = v;
     }
     return Mask::fromBytes(w, h, cov.data(), w);
+}
+
+// Couleur non prémultipliée d'un pixel prémultiplié
+inline void straight(const uint8_t* p, int out[4])
+{
+    out[3] = p[3];
+    for (int i = 0; i < 3; ++i) out[i] = p[3] ? std::min(255, (p[i] * 255 + p[3] / 2) / p[3]) : 0;
+}
+
+} // namespace
+
+Mask floodRegion(const uint8_t* rgba, int w, int h, std::ptrdiff_t stride, int seedX, int seedY, int tolerance, bool contiguous, bool antialias,
+                 const uint8_t* reference)
+{
+    if (w <= 0 || h <= 0 || seedX < 0 || seedY < 0 || seedX >= w || seedY >= h) return Mask(w, h);
+    const auto at = [&](int x, int y) { return rgba + y * stride + static_cast<std::ptrdiff_t>(x) * 4; };
+    uint8_t seed[4];
+    std::memcpy(seed, reference ? reference : at(seedX, seedY), 4);
+    // Écart à la couleur de départ : la composante qui diffère le plus
+    const auto far = [&](int x, int y) {
+        const uint8_t* p = at(x, y);
+        int d = 0;
+        for (int c = 0; c < 4; ++c) d = std::max(d, std::abs(static_cast<int>(p[c]) - static_cast<int>(seed[c])));
+        return d;
+    };
+    return regionBy(w, h, seedX, seedY, tolerance, contiguous, antialias, far, [](int, int) { return true; });
+}
+
+Mask bucketRegion(const uint8_t* rgba, int w, int h, std::ptrdiff_t stride, int seedX, int seedY, int tolerance, bool contiguous, bool antialias,
+                  bool transparencyLocked)
+{
+    if (w <= 0 || h <= 0 || seedX < 0 || seedY < 0 || seedX >= w || seedY >= h) return Mask(w, h);
+    const auto at = [&](int x, int y) { return rgba + y * stride + static_cast<std::ptrdiff_t>(x) * 4; };
+    int t[4];
+    straight(at(seedX, seedY), t);
+    // Ecart de couleur de PhotoCraft (ColorDistance::HalvedPairs, mesuré sur Photoshop) : la plus grande
+    // différence d'une couche, ou deux fois le plus grand changement d'un demi-écart entre couches
+    // ⌊(R − G) / 2⌋, ⌊(G − B) / 2⌋, ⌊(B − R) / 2⌋ ; seulement entre couleurs opaques
+    const auto colourDistance = [](const int p[4], const int s[4]) {
+        int largest = 0;
+        for (int c = 0; c < 3; ++c) largest = std::max(largest, std::abs(p[c] - s[c]));
+        if (p[3] != 255 || s[3] != 255) return largest;
+        const auto half = [](const int c[4], int i, int j) {
+            const int d = c[i] - c[j];
+            return d >= 0 ? d / 2 : -((-d + 1) / 2); // arrondi vers moins l'infini
+        };
+        int pairs = 0;
+        for (const auto& [i, j] : {std::pair{0, 1}, std::pair{1, 2}, std::pair{2, 0}}) pairs = std::max(pairs, std::abs(half(p, i, j) - half(s, i, j)));
+        return std::max(largest, 2 * pairs);
+    };
+    constexpr int kNo = 256; // hors région, quel que soit l'écart
+    const auto far = [&](int x, int y) {
+        int p[4];
+        straight(at(x, y), p);
+        const bool visible = p[3] != 0;
+        // Règle du pot de PhotoCraft (#12529, #17733) : un point de départ transparent ne prend que les pixels
+        // transparents (leur couleur cachée ne compte pas)
+        if (t[3] == 0) return visible ? kNo : 0;
+        if (!transparencyLocked) return visible ? colourDistance(p, t) : kNo;
+        // Pixels transparents verrouillés : l'alpha compte aussi, dans une bande de la tolérance
+        if (!visible && t[3] != 255) return kNo;
+        const int d = colourDistance(p, t);
+        const bool sameColour = p[0] == t[0] && p[1] == t[1] && p[2] == t[2];
+        if (std::abs(p[3] - t[3]) <= tolerance || (t[3] != 255 && sameColour)) return d;
+        return kNo;
+    };
+    return regionBy(w, h, seedX, seedY, tolerance, contiguous, antialias, far, [](int, int) { return true; });
+}
+
+Mask wandRegion(const uint8_t* rgba, int w, int h, std::ptrdiff_t stride, int seedX, int seedY, int tolerance, bool contiguous, bool antialias,
+                const uint8_t* reference, const Mask* within, bool spread)
+{
+    if (w <= 0 || h <= 0 || seedX < 0 || seedY < 0 || seedX >= w || seedY >= h) return Mask(w, h);
+    const auto at = [&](int x, int y) { return rgba + y * stride + static_cast<std::ptrdiff_t>(x) * 4; };
+    int target[4];
+    straight(reference ? reference : at(seedX, seedY), target);
+    // Règle de la baguette (PhotoCraft, MatchRule::Wand) : couleurs non prémultipliées, la composante RGB qui
+    // diffère le plus et l'alpha chacun dans la tolérance ; deux pixels entièrement transparents se valent
+    const auto far = [&](int x, int y) {
+        int p[4];
+        straight(at(x, y), p);
+        if (p[3] == 0 && target[3] == 0) return 0;
+        int d = std::abs(p[3] - target[3]);
+        if (spread && p[3] == 255 && target[3] == 255) {
+            int hi = 0, lo = 0;
+            for (int c = 0; c < 3; ++c) {
+                hi = std::max(hi, p[c] - target[c]);
+                lo = std::min(lo, p[c] - target[c]);
+            }
+            return std::max(d, hi - lo);
+        }
+        for (int c = 0; c < 3; ++c) d = std::max(d, std::abs(p[c] - target[c]));
+        return d;
+    };
+    if (far(seedX, seedY) > tolerance) return Mask(w, h); // le pixel cliqué n'est pas proche de la moyenne
+    // Soustraire, intersection : la région ne passe que par les pixels sélectionnés à 50 % au moins
+    if (contiguous && within && within->at(seedX, seedY) < 128) return Mask(w, h);
+    const auto inside = [&](int x, int y) { return !contiguous || !within || within->at(x, y) >= 128; };
+    return regionBy(w, h, seedX, seedY, tolerance, contiguous, antialias, far, inside);
+}
+
+Rect magicErase(Plane& layer, Rect docBounds, const Mask& region, float amount, const Mask& selection, const Rgba8* lockColor)
+{
+    amount = std::clamp(amount, 0.0f, 1.0f);
+    const Rect box = region.bounds().intersected(docBounds);
+    if (box.empty() || amount <= 0) return {};
+    const bool masked = !selection.empty();
+    Rect dirty;
+    for (int y = box.y; y < box.bottom(); ++y)
+        for (int x = box.x; x < box.right(); ++x) {
+            const unsigned c = region.at(x, y);
+            if (!c) continue;
+            const float k = c / 255.0f * amount * (masked ? selection.at(x, y) / 255.0f : 1.0f);
+            if (k <= 0) continue;
+            const int lx = x - layer.x, ly = y - layer.y;
+            const Rgba8 p = layer.pixels.pixel(lx, ly);
+            uint8_t q[4];
+            if (lockColor) {
+                // Vers la couleur, alpha gardé (en prémultiplié : couleur × alpha du pixel)
+                const float a = p.a / 255.0f;
+                const uint8_t src[3] = {lockColor->r, lockColor->g, lockColor->b};
+                const uint8_t cur[3] = {p.r, p.g, p.b};
+                for (int i = 0; i < 3; ++i) q[i] = static_cast<uint8_t>(std::lround(cur[i] + (src[i] * a - cur[i]) * k));
+                q[3] = p.a;
+            } else {
+                const float keep = 1 - k;
+                q[0] = static_cast<uint8_t>(std::lround(p.r * keep));
+                q[1] = static_cast<uint8_t>(std::lround(p.g * keep));
+                q[2] = static_cast<uint8_t>(std::lround(p.b * keep));
+                q[3] = static_cast<uint8_t>(std::lround(p.a * keep));
+            }
+            if (q[0] == p.r && q[1] == p.g && q[2] == p.b && q[3] == p.a) continue;
+            const int tx = floorDiv(lx, kTile), ty = floorDiv(ly, kTile);
+            std::memcpy(layer.pixels.writable(tx, ty).at(lx - tx * kTile, ly - ty * kTile), q, 4);
+            dirty = dirty.united({x, y, 1, 1});
+        }
+    return dirty;
 }
 
 float gradientPosition(GradientType type, PointF p0, PointF p1, float x, float y)
@@ -206,6 +370,14 @@ Rect fillGradient(Plane& layer, Rect area, PointF p0, PointF p1, const GradientO
                 uint32_t hash = static_cast<uint32_t>(x + i) * 73856093u ^ static_cast<uint32_t>(y) * 19349663u;
                 hash = (hash ^ (hash >> 13)) * 0x5bd1e995u;
                 noise = static_cast<float>((hash >> 16) & 0xff) / 255.0f - 0.5f;
+            }
+            if (!o.stops.empty()) {
+                const auto c = sampleGradient(o.stops, o.reverse ? 1.0f - t : t);
+                const float alpha = std::clamp(c[3], 0.0f, 1.0f) * 255.0f;
+                for (int k = 0; k < 3; ++k)
+                    out[k] = static_cast<uint8_t>(std::clamp(std::clamp(c[static_cast<size_t>(k)], 0.0f, 1.0f) * alpha + noise + 0.5f, 0.0f, alpha));
+                out[3] = static_cast<uint8_t>(alpha + 0.5f);
+                continue;
             }
             const auto mix = [t](uint8_t from, uint8_t to) { return static_cast<float>(from) + (static_cast<float>(to) - static_cast<float>(from)) * t; };
             const float alpha = mix(a.a, b.a);

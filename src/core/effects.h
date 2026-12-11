@@ -1,0 +1,132 @@
+// Styles de calque de Photoshop (Calque › Style de calque) : ombre portée, ombre interne, lueurs externe et
+// interne, contour, incrustations couleur, dégradé et motif, satin, biseautage et estampage. Les règles de rendu
+// sont reprises de PhotoCraft (crates/compose/src/effects), qui les a mesurées sur Photoshop.
+//
+// Ordre de rendu, du bas vers le haut : ombres portées, lueurs externes, biseau externe, puis le calque (son
+// contenu à l'opacité de fond) avec ses incrustations de motif, de dégradé et de couleur, le satin, les lueurs
+// internes, les ombres internes, les contours et le biseau interne. Les effets extérieurs se fusionnent sur ce
+// qui est dessous avec leur propre mode ; l'opacité du calque s'applique à l'ensemble.
+#pragma once
+
+#include "adjust.h"
+#include "blend.h"
+#include "filllayer.h"
+#include "pattern.h"
+
+#include <array>
+#include <cstdint>
+#include <memory>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace img {
+
+// Contour (courbe de transfert de la couverture d'un effet) : vide = Linéaire
+struct FxContour {
+    std::string name = "Linéaire";
+    CurvePoints points{}; // entrée → sortie, 0 à 1
+    bool corners = false; // segments droits entre les points (contours prédéfinis), sinon courbe lissée
+    bool linear() const { return points.size() < 2 || (points.size() == 2 && points[0] == std::pair{0.f, 0.f} && points[1] == std::pair{1.f, 1.f}); }
+};
+// Contours prédéfinis de Photoshop, dans l'ordre de son sélecteur
+std::vector<FxContour> builtinContours();
+
+enum class FxKind : uint8_t { DropShadow, InnerShadow, OuterGlow, InnerGlow, Stroke, ColorOverlay, GradientOverlay, PatternOverlay, Satin, BevelEmboss, Count };
+enum class StrokePosition : uint8_t { Outside, Inside, Center };
+enum class BevelStyle : uint8_t { OuterBevel, InnerBevel, Emboss, PillowEmboss, StrokeEmboss };
+enum class BevelTechnique : uint8_t { Smooth, ChiselHard, ChiselSoft };
+enum class FxFill : uint8_t { Color, Gradient, Pattern }; // Type de remplissage (contour, lueurs)
+
+struct Effect {
+    FxKind kind = FxKind::DropShadow;
+    bool enabled = true;
+    BlendMode blend = BlendMode::Normal;
+    float opacity = 1;                 // 0 à 1
+    std::array<float, 3> color{};      // ombre, lueur, contour, incrustation, satin ; biseau : les tons clairs
+    // Ombres, satin, biseau : lumière
+    float angle = 120;                 // degrés, d'où vient la lumière (sens inverse des aiguilles d'une montre)
+    float altitude = 30;               // biseau
+    bool globalLight = true;           // « Utiliser l'éclairage global »
+    float distance = 5;                // ombres, satin (pixels)
+    float spread = 0;                  // Grossi (ombre portée, lueur externe) / Maigri (ombre et lueur internes), 0 à 1
+    float size = 5;                    // pixels
+    FxContour contour{};
+    bool antiAlias = false;
+    float noise = 0;                   // 0 à 1
+    bool knocksOut = true;             // ombre portée : « Le calque masque l'ombre portée »
+    // Lueurs
+    bool precise = false;              // Technique : Précise (sinon Plus flou)
+    float range = 0.5f;                // Étendue, 0,01 à 1
+    float jitter = 0;                  // Variation, 0 à 1
+    bool center = false;               // lueur interne : Source Centre (sinon Contour)
+    FxFill fill = FxFill::Color;
+    FillContent gradient{};            // dégradé (kind Gradient) : incrustation, contour, lueurs
+    Pattern pattern{};                 // motif : incrustation, contour, texture du biseau
+    float patternScale = 1;            // Échelle du motif (1 = 100 %)
+    bool link = true;                  // « Lier au calque »
+    // Contour
+    StrokePosition position = StrokePosition::Outside;
+    // Satin
+    bool invert = true;
+    // Biseautage et estampage
+    BevelStyle style = BevelStyle::InnerBevel;
+    BevelTechnique technique = BevelTechnique::Smooth;
+    float depth = 1;                   // Profondeur, 0,01 à 10 (1 = 100 %)
+    bool up = true;                    // Direction : Haut
+    float soften = 0;                  // Flou (pixels)
+    FxContour gloss{};                 // Contour de brillance
+    bool glossAntiAlias = false;
+    BlendMode shadowBlend = BlendMode::Multiply; // Mode des tons foncés
+    float shadowOpacity = 0.75f;
+    std::array<float, 3> shadowColor{};
+    bool bevelContour = false;         // élément Contour du biseau
+    FxContour bevelContourCurve{};
+    float bevelRange = 0.5f;
+    bool texture = false;              // élément Texture du biseau
+    float textureDepth = 1;            // -10 à 10 (1 = +100 %)
+    bool textureInvert = false;
+    bool dither = false;               // incrustation en dégradé : Simuler
+    bool shapeBurst = false;           // contour en dégradé : Style « Forme éclatée »
+};
+
+// Valeurs par défaut de Photoshop pour chaque effet
+Effect defaultEffect(FxKind kind);
+const char* effectName(FxKind kind); // nom français du panneau Style de calque (UTF-8)
+
+// Style d'un calque : ses effets dans l'ordre du panneau (le premier d'un même type est au-dessus), et
+// l'interrupteur général (« Masquer tous les effets »)
+struct LayerStyle {
+    bool enabled = true;
+    std::vector<Effect> items;
+    bool active() const;
+};
+
+// Éclairage global du document (Calque › Style de calque › Éclairage global…)
+struct GlobalLight {
+    float angle = 120, altitude = 30;
+};
+
+// Pixels qu'un style peut atteindre au-delà de la forme du calque
+int effectsMargin(const LayerStyle& s);
+
+// Fusionne dans out (rectangle r du document, prémultiplié) le calque et ses effets. content : les pixels
+// prémultipliés du calque (masques appliqués) sur big, qui contient r agrandi de deux fois la marge ; frame :
+// le cadre du calque (ses pixels non transparents) pour les dégradés alignés sur le calque, canvas le document.
+// shape (big.w × big.h valeurs, ou nullptr) : la forme des effets quand elle n'est pas l'alpha du contenu (« Les
+// calques transparents définissent la forme » décochée : les masques seuls ; l'alpha du contenu agit alors comme
+// l'opacité de fond). blendInterior : « Fusionner les effets intérieurs en tant que groupe » (règles de PhotoCraft).
+void compositeWithEffects(const LayerStyle& style, const GlobalLight& light, BlendMode layerBlend, uint8_t opacity, uint8_t fill, const uint8_t* content,
+                          Rect big, Rect frame, Rect canvas, uint8_t* out, std::ptrdiff_t stride, Rect r, const uint8_t* shape = nullptr,
+                          bool blendInterior = false);
+
+// Enregistrement dans le fichier natif
+std::vector<uint8_t> encodeStyle(const LayerStyle& s, const GlobalLight* light = nullptr);
+std::optional<LayerStyle> decodeStyle(const uint8_t* data, size_t size);
+std::vector<uint8_t> encodeLight(const GlobalLight& l);
+std::optional<GlobalLight> decodeLight(const uint8_t* data, size_t size);
+
+// Mise à l'échelle des effets (Calque › Style de calque › Mise à l'échelle des effets…) : tailles et distances
+LayerStyle scaleStyle(LayerStyle s, float factor);
+
+} // namespace img

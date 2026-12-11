@@ -3,16 +3,27 @@
 #pragma once
 
 #include "toolstate.h"
+#include "core/document.h"
 
 #include <QToolBar>
 
+#include <functional>
+#include <optional>
+#include <vector>
+
 class QCheckBox;
+class QHBoxLayout;
+class QLabel;
+class QPushButton;
+class QRadioButton;
 class QComboBox;
+class QFontComboBox;
 class QDoubleSpinBox;
 class QSlider;
 class QSpinBox;
 class QStackedWidget;
 class QToolButton;
+class GradientPicker;
 
 class OptionsBar : public QToolBar {
     Q_OBJECT
@@ -20,17 +31,96 @@ public:
     explicit OptionsBar(ToolState* tools, QWidget* parent = nullptr);
 
     // À appeler quand l'outil ou ses réglages changent ailleurs (barre d'outils, raccourcis).
+    // Valeurs de la Règle (ligne absente : champs vides) ; angle en degrés, l2 pour le rapporteur
+    void setViewAngle(double degrees); // angle de l'affichage du document actif
+    // unit : « px », ou les unités logiques quand « Utiliser l'échelle de mesure » est coché (valeurs déjà converties)
+    void setRuler(bool shown, double x, double y, double w, double h, double angle, double l1, std::optional<double> l2,
+                  const QString& unit = QStringLiteral("px"));
+    bool rulerUsesScale() const;
     void refresh();
+    // L et H des outils de forme : la taille du calque de forme actif (vide : aucun, les champs sont grisés)
+    void setShapeSize(std::optional<QSizeF> size);
+private:
+    void pathOptionsRows(class QFormLayout* form); // Options de tracé : épaisseur et couleur
+    void pathAlignButtons(class QHBoxLayout* l);   // Alignement et Disposition des tracés
+    struct ShapePage;
+    void shapeAppearanceRow(ShapePage& page);       // Fond, Contour, L et H (formes et plumes en mode Forme)
+    void refreshShapeAppearance(const ShapePage& p); // leurs valeurs d'après les réglages
+public:
+    // La cible des outils (calque, arrière-plan, masque) : grise les modes de peinture qu'elle ne peut pas prendre.
+    void setPaintTarget(bool transparency, bool colour);
+
+public:
+    void setPerspectiveSize(QSize size); // remplit L et H
+    void showCount(const img::Document* doc); // outil Comptage : groupes et nombre du document actif
 
 signals:
+    void brushSettingsToggled(); // bouton du panneau Paramètres de forme
+    void cloneSourceToggled();   // bouton du panneau Source de duplication
+    void toolPresetChosen(int index);  // sélecteur d'outils prédéfinis : outil numéro index de ToolPresetLibrary
+    void toolPresetCreateRequested();  // « Créer un outil prédéfini »
+    void brushPresetChosen(int index); // sélecteur de formes prédéfinies : forme BrushLibrary::at(index)
+    void symmetryRequested(int mode);  // menu Symétrie : un img::SymmetryMode, ou -1 pour la désactiver
+    void mergeComponentsRequested(); // menu des opérations de tracé : Fusionner les composants de forme
     void changed();
     void zoomActualRequested();
     void fitOnScreenRequested();
     void cropCommitRequested();
     void cropCancelRequested();
+    void frontImageRequested(); // « Image de premier plan » (correction de perspective)
+    void pathSelectionRequested();        // « Créer : Sélection… » des plumes
+    void pathMaskRequested();             // « Créer : Masque » : masque vectoriel d'après le tracé choisi
+    // Alignement des tracés : group 0 Aligner (index : img::PathAlign), 1 Répartir (idem), 2 Répartir l'espacement
+    // (0 horizontalement, 1 verticalement) ; Disposition des tracés : how 0 premier plan, 1 avancer, 2 reculer, 3 arrière
+    void pathAlignRequested(int group, int index);
+    void pathArrangeRequested(int how);
+    void pathShapeRequested();            // « Créer : Forme » : calque de forme d'après le tracé choisi
+    void shapeFillChosen(const QColor& c); // Fond choisi (appliqué aussi au calque de forme actif)
+    void shapeStrokeChanged();             // Contour changé (appliqué aussi au calque de forme actif)
+    void shapeSizeRequested(double width, double height); // L et H tapés : la taille du calque de forme actif
+    // Outils Texte : réglages changés (au texte en cours ou au calque de texte actif), orientation, ✓ et annuler
+    void textOptionsChanged();
+    void warpTextRequested(); // bouton « Créer un texte déformé »
+    void subjectRequested(); // « Sélectionner le sujet » (Sélection d'objet, Sélection rapide, Baguette magique)
+    // Outil Sélection de tranche : ordre (0 premier plan, 1 en avant, 2 en arrière, 3 arrière-plan), Promouvoir,
+    // Diviser…, aligner ou répartir (0 à 11, voir Session::alignSlices), options de la tranche
+    void sliceOrderRequested(int order);
+    void slicePromoteRequested();
+    void sliceDivideRequested();
+    void sliceAlignRequested(int mode);
+    void sliceOptionsRequested();
+    void slicesFromGuidesRequested();
+    // Outil Déplacement : aligner (0 à 5) et répartir (0 à 5) les calques choisis
+    void alignRequested(int edge);
+    void distributeRequested(int kind);
+    void textOrientationRequested();
+    void textCommitRequested();
+    void textCancelRequested();
+    void pathOpChosen(img::PathOp op);    // opération choisie (appliquée aussi aux sous-tracés choisis)
     void transformEdited(); // une valeur de la transformation a été tapée dans la barre
     void transformCommitRequested();
+    void warpToggleRequested();      // bouton « Passer du mode Transformation manuelle au mode Déformation »
+    void warpGridRequested(int n);   // Grille : 0 par défaut, 3 à 5
+    void warpEdited();               // style, valeurs ou fractionnement armé changés dans la barre
     void transformCancelRequested();
+    void straightenRequested(bool keepSize); // Règle : « Redresser le calque » (Alt : sans recadrer)
+    void rulerClearRequested();
+    void rulerScaleToggled();
+    void usePatternRequested(); // Pièce : « Utiliser le motif »
+    // Outil Comptage
+    void countGroupChosen(int group);
+    void countRenameRequested();
+    void countVisibilityToggled();
+    void countNewGroupRequested();
+    void countDeleteGroupRequested();
+    void countClearRequested();
+    void countColorRequested();
+    void countSizesEdited(int marker, int label);
+    // Outil Annotation
+    void notesClearAllRequested();
+    void notesPanelRequested();
+    void viewAngleRequested(double degrees);
+    void clearSamplersRequested(); // Échantillonnage de couleur : « Effacer tout » // Rotation de l'affichage : angle tapé, ou 0 (« Réinitialiser la vue »)
 
 private:
     struct BrushPage {
@@ -39,47 +129,277 @@ private:
         QSlider *size = nullptr, *hardness = nullptr;
         QSpinBox *opacity = nullptr, *flow = nullptr;
         QToolButton* pressureSize = nullptr;
+        QComboBox* mode = nullptr;       // pinceau et crayon
+        QComboBox* eraserMode = nullptr; // gomme : pinceau, crayon, pavé
+        QCheckBox* autoErase = nullptr;  // crayon
+        QCheckBox* eraseHistory = nullptr; // gomme : « Effacer de l'historique »
+        QCheckBox* aligned = nullptr;      // Tampon de motif
+        QComboBox* artStyle = nullptr;     // Forme d'historique artistique
+        QSpinBox *artArea = nullptr, *artTolerance = nullptr;
+        QWidget* widget = nullptr;
     };
-    QWidget* brushPage(BrushPage& page, img::BrushSettings* settings, bool eraser);
+    QWidget* brushPage(BrushPage& page, img::BrushSettings* settings, Tool tool);
+    QToolButton* brushSettingsButton(); // ouvre ou referme le panneau Paramètres de forme
+    QToolButton* cloneSourceButton();   // ouvre ou referme le panneau Source de duplication
+    // Lissage (%) et son menu d'options, pour la forme rendue par settings
+    void smoothingControls(QHBoxLayout* l, const QString& objectName, std::function<img::BrushSettings*()> settings);
+    QToolButton* airbrushButton(std::function<img::BrushSettings*()> settings); // Aérographe
+    QToolButton* pressureOpacityButton(std::function<img::BrushSettings*()> settings); // pression pour l'opacité
+    QToolButton* symmetryButton(); // papillon : le menu des symétries de peinture
     // Page des outils de sélection : les quatre modes, puis les réglages de la famille d'outils.
+    enum class SelectKind { Marquee, Lasso, Magnetic, Wand, Patch, ContentMove, Object };
+    QCheckBox *objectFinder_ = nullptr, *objectAllLayers_ = nullptr, *objectSubtract_ = nullptr;
+    QComboBox* objectMode_ = nullptr;
     struct SelectPage {
         QWidget* widget = nullptr;
         QToolButton* ops[4] = {};
         QCheckBox* antialias = nullptr;
+        QSpinBox* feather = nullptr;
     };
-    void selectPage(SelectPage& page, bool marquee);
+    void selectPage(SelectPage& page, SelectKind kind);
+    void styleControls(QHBoxLayout* l, const char* name, std::function<RectStyle*()> target);
+    QWidget* slicePage();
+    QWidget* sliceSelectPage();
+    QWidget* slice_ = nullptr;
+    QWidget* sliceSelect_ = nullptr;
+    std::vector<QWidget*> sliceUserButtons_; // actifs avec une seule tranche utilisateur choisie
+    QPushButton* slicePromote_ = nullptr;
+    QPushButton* sliceGuides_ = nullptr;
+    QPushButton* sliceHideAuto_ = nullptr;
+    QToolButton* sliceAlign_[12] = {};
+    QCheckBox* moveAuto_ = nullptr;
+    QComboBox* moveAutoKind_ = nullptr;
+    QCheckBox* moveControls_ = nullptr;
+    QToolButton* moveAlign_[12] = {};
+    std::vector<std::function<void()>> styleSyncs_;
+    SelectPage object_;
     QWidget* movePage();
     QWidget* cropPage();
     QWidget* transformPage();
+    QWidget* warpPage();
+
+public:
+    void setAlphaChannels(const QStringList& names); // liste Protéger de l'échelle basée sur le contenu
+
+private:
     QWidget* bucketPage();
+    QWidget* magicEraserPage();
+    QWidget* cloneStampPage();
+    QWidget* rulerPage();
+    QWidget* redEyePage();
+    QWidget* healingPage();
+    QWidget* spotHealingPage();
+    QWidget* removePage();
+    QToolButton* patternButton();
+    QWidget* countPage();
+    QWidget* selectionBrushPage();
+    QWidget* mixerPage();
+    QWidget* perspectivePage();
+    QWidget* notePage();
+    QWidget* quickSelectPage();
     QWidget* gradientPage();
     QWidget* eyedropperPage();
     QWidget* viewPage(bool zoomTool);
     void syncBrush(BrushPage& page);
+    // Outils de retouche : une page par outil, dans l'ordre de Photoshop
+    struct RetouchPage {
+        Tool tool = Tool::Blur;
+        QWidget* widget = nullptr;
+        QToolButton *preset = nullptr, *pressureSize = nullptr;
+        QSlider *size = nullptr, *hardness = nullptr;
+        QComboBox *mode = nullptr, *range = nullptr, *spongeMode = nullptr;
+        QSpinBox *strength = nullptr, *exposure = nullptr, *flow = nullptr;
+        QCheckBox *protect = nullptr, *finger = nullptr, *protectTones = nullptr, *vibrance = nullptr;
+        // Remplacement de couleur
+        QToolButton* sampling[3] = {};
+        QComboBox* limits = nullptr;
+        QSpinBox* tolerance = nullptr;
+        QCheckBox *antialias = nullptr, *protectFg = nullptr;
+    };
+    QToolButton* presetButton(QSlider** size, QSlider** hardness);
+public:
+    // Clic droit dans l'image avec un outil de peinture : le sélecteur de formes prédéfinies de la page affichée
+    bool popupBrushPreset(QPoint globalPos);
+private:
+    void retouchPage(RetouchPage& page, Tool tool);
+    void syncRetouch(RetouchPage& page);
+    RetouchPage retouch_[8];
 
     ToolState* tools_;
     QStackedWidget* stack_;
     QToolButton* toolIcon_;
-    BrushPage brush_, eraser_;
-    SelectPage marquee_, lasso_;
+    class ToolPresetList* toolPresets_ = nullptr;
+    BrushPage brush_, pencil_, eraser_, history_, patternStamp_, artHistory_;
+    SelectPage marquee_, lasso_, magnetic_, wand_, patch_, contentMove_;
+    QSpinBox *magneticWidth_ = nullptr, *magneticContrast_ = nullptr, *magneticFrequency_ = nullptr;
+    QComboBox* contentMoveMode_ = nullptr;
+    QRadioButton *patchSource_ = nullptr, *patchDestination_ = nullptr;
+    QComboBox* patchKind_ = nullptr;
+    // Baguette magique
+    QComboBox* wandSample_ = nullptr;
+    QSpinBox* wandTolerance_ = nullptr;
+    QCheckBox *wandContiguous_ = nullptr, *wandAllLayers_ = nullptr;
     QWidget* crop_ = nullptr;
+    QWidget* perspective_ = nullptr;
+    QWidget *pen_ = nullptr, *freeformPen_ = nullptr, *curvaturePen_ = nullptr, *pathSelect_ = nullptr;
+    std::vector<QToolButton*> pathOpButtons_;
+    QToolButton* pathOpButton();
+    QWidget* penPage(Tool tool);
+    QWidget* pathSelectPage();
+    // Pages des outils de forme
+    struct ShapePage {
+        Tool tool{};
+        QWidget* page = nullptr;
+        QComboBox* mode = nullptr;
+        QWidget *shapeOnly = nullptr, *pixelsOnly = nullptr;
+        QToolButton *fill = nullptr, *ops = nullptr, *stroke = nullptr, *strokeType = nullptr;
+        QDoubleSpinBox* strokeWidth = nullptr;
+        QDoubleSpinBox *width = nullptr, *height = nullptr;
+        QToolButton* keepRatio = nullptr;
+        QComboBox* blend = nullptr;
+        QSpinBox* opacity = nullptr;
+        QCheckBox* antialias = nullptr;
+        QDoubleSpinBox *radius = nullptr, *starIndent = nullptr, *weight = nullptr, *arrowWidth = nullptr, *arrowLength = nullptr, *arrowConcavity = nullptr;
+        QSpinBox* sides = nullptr;
+        QCheckBox *arrowStart = nullptr, *arrowEnd = nullptr;
+        QToolButton* customShape = nullptr; // « Forme : » de la Forme personnalisée
+    };
+    std::vector<ShapePage> shapePages_;
+    std::vector<ShapePage> penShapePages_; // Fond, Contour, L et H des plumes en mode Forme
+    std::optional<QSizeF> shapeSize_;
+    // Pages des outils Texte
+    struct TypePage {
+        QFontComboBox* family = nullptr;
+        QComboBox *style = nullptr, *size = nullptr, *antialias = nullptr;
+        QToolButton* align[3] = {};
+        QToolButton *color = nullptr, *cancel = nullptr, *commit = nullptr;
+        bool vertical = false;
+    };
+    std::vector<TypePage> typePages_;
+    QWidget* typePage(Tool tool);
+    void fillTextStyles(QComboBox* style, const QString& family);
+    bool textEditing_ = false;
+    int fontPreview_ = 1;
+
+public:
+    void setSliceState(int userSelected, bool autoSelected, bool guides);
+    void setAlignState(bool align, bool distribute); // tranches choisies : nombre de tranches utilisateur, tranche automatique
+    void setTextEditing(bool on); // boutons ✓ et annuler de la saisie de texte
+    // Texte › Taille de l'aperçu de la police : 0 petite, 1 moyenne, 2 grande, 3 très grande, 4 énorme
+    void setFontPreviewSize(int size);
+    int fontPreviewSize() const { return fontPreview_; }
+    static int fontPreviewPixels(int size); // hauteur de l'exemple dans la liste des polices
+
+private:
+    QWidget* shapePage(Tool tool);
+    void readShapePages();
+    QSpinBox *perspectiveW_ = nullptr, *perspectiveH_ = nullptr;
+    QCheckBox* perspectiveGrid_ = nullptr;
     // Transformation manuelle
     QWidget* transform_ = nullptr;
     QDoubleSpinBox *transformX_ = nullptr, *transformY_ = nullptr, *transformW_ = nullptr, *transformH_ = nullptr;
     QDoubleSpinBox *transformAngle_ = nullptr, *transformSkewX_ = nullptr, *transformSkewY_ = nullptr;
     QToolButton* transformLink_ = nullptr;
     QComboBox* transformMethod_ = nullptr;
+    // Echelle basée sur le contenu : la page de transformation sans rotation ni inclinaison, avec ses réglages
+    QList<QWidget*> freeOnly_, casOnly_;
+    QSpinBox* casAmount_ = nullptr;
+    QComboBox* casProtect_ = nullptr;
+    QToolButton* casSkin_ = nullptr;
+    // Déformation
+    QWidget* warp_ = nullptr;
+    std::array<QToolButton*, 3> warpSplit_{}; // transversalement, verticalement, horizontalement
+    QComboBox *warpGrid_ = nullptr, *warpStyle_ = nullptr;
+    QToolButton* warpVertical_ = nullptr;
+    QDoubleSpinBox *warpBend_ = nullptr, *warpH_ = nullptr, *warpV_ = nullptr;
     QCheckBox* cropDelete_ = nullptr;
     QWidget *move_, *bucket_, *gradient_, *eyedropper_, *hand_, *zoom_, *empty_;
+    QWidget* rotate_ = nullptr;
+    QWidget* sampler_ = nullptr;
+    QComboBox *eyedropperSize_ = nullptr, *samplerSize_ = nullptr;
+    QWidget* colorSamplerPage();
+    QComboBox* sampleSizeCombo();
+    QDoubleSpinBox* rotateAngle_ = nullptr;
+    QCheckBox* rotateAll_ = nullptr;
+    QWidget* rotateViewPage();
+    // Règle
+    QWidget* ruler_ = nullptr;
+    QLabel* rulerValues_[7] = {}; // X, Y, L, H, A, L1, L2
+    QPushButton *straighten_ = nullptr, *rulerClear_ = nullptr;
+    QCheckBox* rulerScale_ = nullptr;
+    // Tampon de duplication
+    QWidget* clone_ = nullptr;
+    QToolButton *clonePreset_ = nullptr, *clonePressure_ = nullptr;
+    QSlider *cloneSize_ = nullptr, *cloneHardness_ = nullptr;
+    QComboBox *cloneMode_ = nullptr, *cloneSample_ = nullptr;
+    QToolButton *cloneIgnoreAdjustments_ = nullptr, *healIgnoreAdjustments_ = nullptr;
+    QSpinBox *cloneOpacity_ = nullptr, *cloneFlow_ = nullptr;
+    QCheckBox* cloneAligned_ = nullptr;
+    // Gomme magique
+    QWidget* magicEraser_ = nullptr;
+    QWidget* redEye_ = nullptr;
+    // Supprimer
+    QWidget* remove_ = nullptr;
+    QToolButton *removePreset_ = nullptr, *removePressure_ = nullptr;
+    QSlider *removeSize_ = nullptr, *removeHardness_ = nullptr;
+    QCheckBox* removeAll_ = nullptr;
+    // Correcteur localisé
+    QWidget* spot_ = nullptr;
+    QToolButton *spotPreset_ = nullptr, *spotPressure_ = nullptr;
+    QSlider *spotSize_ = nullptr, *spotHardness_ = nullptr;
+    QComboBox* spotMode_ = nullptr;
+    QRadioButton* spotTypes_[3] = {};
+    QCheckBox* spotAll_ = nullptr;
+    // Correcteur
+    QWidget* heal_ = nullptr;
+    QToolButton *healPreset_ = nullptr, *healPressure_ = nullptr;
+    QSlider *healSize_ = nullptr, *healHardness_ = nullptr;
+    QComboBox *healMode_ = nullptr, *healSample_ = nullptr;
+    QCheckBox* healAligned_ = nullptr;
+    QSpinBox *redEyePupil_ = nullptr, *redEyeDarken_ = nullptr;
+    QSpinBox *magicTolerance_ = nullptr, *magicOpacity_ = nullptr;
+    QCheckBox *magicAntialias_ = nullptr, *magicContiguous_ = nullptr, *magicAllLayers_ = nullptr;
     // Pot de peinture
     QComboBox* bucketMode_ = nullptr;
     QSpinBox *bucketOpacity_ = nullptr, *bucketTolerance_ = nullptr;
     QCheckBox *bucketAntialias_ = nullptr, *bucketContiguous_ = nullptr, *bucketAllLayers_ = nullptr;
     // Dégradé
+    QRadioButton* healPatternSource_ = nullptr;
+    QRadioButton* sampledSource_ = nullptr;
+    QToolButton* healPattern_ = nullptr;
+    QWidget* count_ = nullptr;
+    QWidget* selectionBrush_ = nullptr;
+    QWidget* mixerPage_ = nullptr;
+    QToolButton *mixerPreset_ = nullptr, *mixerLoad_ = nullptr, *mixerLoadAfter_ = nullptr, *mixerCleanAfter_ = nullptr;
+    QSlider *mixerSize_ = nullptr, *mixerHardness_ = nullptr;
+    QSpinBox *mixerWet_ = nullptr, *mixerCharge_ = nullptr, *mixerMix_ = nullptr, *mixerFlow_ = nullptr;
+    QCheckBox* mixerSampleAll_ = nullptr;
+    QToolButton* selBrushOps_[2] = {};
+    QSpinBox* selBrushOpacity_ = nullptr;
+    QToolButton* selBrushPreset_ = nullptr;
+    QSlider *selBrushSize_ = nullptr, *selBrushHardness_ = nullptr;
+    QWidget* note_ = nullptr;
+    QToolButton* noteColor_ = nullptr;
+    QLabel* countTotal_ = nullptr;
+    QComboBox* countGroup_ = nullptr;
+    int countIndex_ = 0; // groupe choisi dans la liste (pour revenir après « Renommer… »)
+    QToolButton *countVisible_ = nullptr, *countDelete_ = nullptr, *countColor_ = nullptr;
+    QPushButton* countClear_ = nullptr;
+    QSpinBox *countMarker_ = nullptr, *countLabel_ = nullptr;
+    QWidget* quick_ = nullptr;
+    QToolButton* quickOps_[3] = {};
+    QToolButton* quickPreset_ = nullptr;
+    QSlider* quickSize_ = nullptr;
+    QCheckBox* quickAllLayers_ = nullptr;
+    QComboBox* bucketSource_ = nullptr;
+    QToolButton* bucketPattern_ = nullptr;
+    std::vector<QToolButton*> patternButtons_;
+    GradientPicker* gradientPicker_ = nullptr;
     QToolButton* gradientPreview_ = nullptr;
     QToolButton* gradientTypes_[5] = {};
     QComboBox* gradientMode_ = nullptr;
     QSpinBox* gradientOpacity_ = nullptr;
+    QCheckBox* gradientTransparency_ = nullptr;
     QCheckBox *gradientReverse_ = nullptr, *gradientDither_ = nullptr;
     QToolButton *zoomIn_ = nullptr, *zoomOut_ = nullptr;
     bool syncing_ = false;

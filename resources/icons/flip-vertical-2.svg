@@ -1,0 +1,19 @@
+<!-- D'après lucide-static flip-horizontal-2 (ISC), tourné d'un quart de tour : retourner de gauche à droite -->
+<svg
+  xmlns="http://www.w3.org/2000/svg"
+  width="24"
+  height="24"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M12 10V8" />
+  <path d="M12 16v-2" />
+  <path d="M12 22v-2" />
+  <path d="M12 4V2" />
+  <path d="M3.712 7.298A1 1 0 0 0 2 8v8a1 1 0 0 0 1.712.703l3.99-3.991a1 1 0 0 0 .001-1.424z" />
+  <path d="M20.288 7.298A1 1 0 0 1 22 8v8a1 1 0 0 1-1.712.703l-3.99-3.991a1 1 0 0 1-.001-1.424z" />
+</svg>

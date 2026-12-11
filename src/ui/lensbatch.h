@@ -1,0 +1,25 @@
+// Fichier › Automatisation › Correction de l'objectif… : corrige toutes les images d'un dossier d'après leur objectif
+// (règles de PhotoCraft, engine-core/src/cmd/lens_cmds.rs : profil choisi d'après la focale EXIF, image aplatie,
+// fichier enregistré sous le même nom dans le dossier de destination).
+#pragma once
+
+#include <QString>
+#include <QStringList>
+
+#include <optional>
+
+class QWidget;
+
+struct LensBatchSettings {
+    QString input, output;
+    QString format = QStringLiteral("tif"); // jpg, png, psd, tif
+    bool matchBest = true;                   // Correspondance du meilleur profil (focale EXIF)
+    bool distortion = true, ca = false, vignette = false, autoScale = true;
+    int edge = 1; // Extension du contour, Transparence, Couleur noire, Couleur blanche
+    void load();
+    void save() const;
+};
+
+std::optional<LensBatchSettings> askLensBatch(QWidget* parent);
+// Corrige et enregistre ; written reçoit les fichiers écrits, errors les échecs (« nom : raison »)
+void runLensBatch(const LensBatchSettings& settings, QStringList& written, QStringList& errors);

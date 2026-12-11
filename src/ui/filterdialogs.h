@@ -1,0 +1,72 @@
+// Filtres du menu Filtre : boîtes de dialogue (avec aperçu en direct sur le calque) et filtres sans réglage.
+#pragma once
+
+#include "session.h"
+
+#include <QString>
+
+#include <functional>
+#include <optional>
+
+#include "core/filter.h"
+
+class QWidget;
+
+// Filtre prêt à appliquer à la cible de la session (alpha gardé selon Session::filterKeepsAlpha)
+Session::Filter makeFilter(Session* session, std::function<void(img::FloatImage&, int w, int h, int x0, int y0)> fn);
+
+// Dernier filtre appliqué (Filtre › Dernier filtre) : son nom et son calcul
+struct LastFilter {
+    QString name;
+    std::function<void(img::FloatImage&, int, int, int, int)> fn;
+};
+
+// Boîtes de dialogue ; à OK, rendent le filtre appliqué (pour « Dernier filtre »)
+std::optional<LastFilter> runGaussianBlur(QWidget* parent, Session* session);
+std::optional<LastFilter> runBoxBlur(QWidget* parent, Session* session);
+std::optional<LastFilter> runSurfaceBlur(QWidget* parent, Session* session);
+std::optional<LastFilter> runUnsharpMask(QWidget* parent, Session* session);
+std::optional<LastFilter> runAddNoise(QWidget* parent, Session* session);
+std::optional<LastFilter> runMedian(QWidget* parent, Session* session);
+std::optional<LastFilter> runDustAndScratches(QWidget* parent, Session* session);
+std::optional<LastFilter> runHighPass(QWidget* parent, Session* session);
+std::optional<LastFilter> runMinimum(QWidget* parent, Session* session);
+std::optional<LastFilter> runMaximum(QWidget* parent, Session* session);
+std::optional<LastFilter> runOffset(QWidget* parent, Session* session, const class QColor& background);
+std::optional<LastFilter> runMosaic(QWidget* parent, Session* session);
+std::optional<LastFilter> runEmboss(QWidget* parent, Session* session);
+std::optional<LastFilter> runMotionBlur(QWidget* parent, Session* session);
+std::optional<LastFilter> runRadialBlur(QWidget* parent, Session* session);
+std::optional<LastFilter> runTwirl(QWidget* parent, Session* session);
+std::optional<LastFilter> runPinch(QWidget* parent, Session* session);
+std::optional<LastFilter> runSpherize(QWidget* parent, Session* session);
+std::optional<LastFilter> runRipple(QWidget* parent, Session* session);
+std::optional<LastFilter> runWave(QWidget* parent, Session* session);
+std::optional<LastFilter> runPolarCoordinates(QWidget* parent, Session* session);
+std::optional<LastFilter> runDiffuse(QWidget* parent, Session* session);
+std::optional<LastFilter> runTraceContour(QWidget* parent, Session* session);
+std::optional<LastFilter> runWind(QWidget* parent, Session* session);
+std::optional<LastFilter> runOilPaint(QWidget* parent, Session* session);
+std::optional<LastFilter> runExtrude(QWidget* parent, Session* session);
+std::optional<LastFilter> runReduceNoise(QWidget* parent, Session* session);
+std::optional<LastFilter> runLensFlare(QWidget* parent, Session* session);
+std::optional<LastFilter> runShapeBlur(QWidget* parent, Session* session);
+std::optional<LastFilter> runLightingEffects(QWidget* parent, Session* session);
+// Galerie d'effets de flou ; first : le flou coché à l'ouverture (0 profondeur de champ, 1 diaphragme,
+// 2 inclinaison-décalage, 3 tracé, 4 rotation)
+std::optional<LastFilter> runBlurGallery(QWidget* parent, Session* session, int first);
+std::optional<LastFilter> runLensBlur(QWidget* parent, Session* session);
+std::optional<LastFilter> runDisplace(QWidget* parent, Session* session, const QImage& map);
+std::optional<LastFilter> runDeinterlace(QWidget* parent, Session* session);
+std::optional<LastFilter> runCustom(QWidget* parent, Session* session);
+std::optional<LastFilter> runHsbHsl(QWidget* parent, Session* session);
+std::optional<LastFilter> runCrystallize(QWidget* parent, Session* session);
+std::optional<LastFilter> runPointillize(QWidget* parent, Session* session, const QColor& background);
+std::optional<LastFilter> runMezzotint(QWidget* parent, Session* session);
+std::optional<LastFilter> runColorHalftone(QWidget* parent, Session* session);
+std::optional<LastFilter> runShear(QWidget* parent, Session* session);
+std::optional<LastFilter> runZigZag(QWidget* parent, Session* session);
+std::optional<LastFilter> runSmartBlur(QWidget* parent, Session* session);
+std::optional<LastFilter> runFibers(QWidget* parent, Session* session, const QColor& foreground, const QColor& background);
+std::optional<LastFilter> runSmartSharpen(QWidget* parent, Session* session);
+std::optional<LastFilter> runTiles(QWidget* parent, Session* session, const QColor& foreground, const QColor& background);

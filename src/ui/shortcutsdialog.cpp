@@ -1,6 +1,9 @@
 #include "shortcutsdialog.h"
 
+#include "colormenu.h"
+
 #include <QComboBox>
+#include <algorithm>
 #include <QCoreApplication>
 #include <QDialog>
 #include <QDialogButtonBox>
@@ -53,9 +56,30 @@ public:
     }
 };
 
+// La colonne « Couleur » de l'onglet Menus : une liste des couleurs de Photoshop
+class ColorDelegate : public QStyledItemDelegate {
+public:
+    using QStyledItemDelegate::QStyledItemDelegate;
+    QWidget* createEditor(QWidget* parent, const QStyleOptionViewItem&, const QModelIndex& index) const override
+    {
+        if (index.column() != 2 || index.siblingAtColumn(0).data(kEntryRole).toInt() < 0) return nullptr;
+        auto* c = new QComboBox(parent);
+        c->addItems(ColorMenu::colorNames());
+        return c;
+    }
+    void setEditorData(QWidget* editor, const QModelIndex& index) const override
+    {
+        static_cast<QComboBox*>(editor)->setCurrentText(index.data().toString());
+    }
+    void setModelData(QWidget* editor, QAbstractItemModel* model, const QModelIndex& index) const override
+    {
+        model->setData(index, static_cast<QComboBox*>(editor)->currentText());
+    }
+};
+
 } // namespace
 
-std::optional<std::vector<ShortcutEntry>> askShortcuts(QWidget* parent, std::vector<ShortcutEntry> entries)
+std::optional<std::vector<ShortcutEntry>> askShortcuts(QWidget* parent, std::vector<ShortcutEntry> entries, int tab)
 {
     QDialog dlg(parent);
     dlg.setWindowTitle(tr("Raccourcis clavier et menus"));
@@ -63,8 +87,9 @@ std::optional<std::vector<ShortcutEntry>> askShortcuts(QWidget* parent, std::vec
     auto* tabs = new QTabWidget;
     auto* keysTab = new QWidget;
     tabs->addTab(keysTab, tr("Raccourcis clavier"));
-    tabs->addTab(new QWidget, tr("Menus"));
-    tabs->setTabEnabled(1, false); // menus personnalisés : pas encore faits
+    auto* menusTab = new QWidget;
+    menusTab->setObjectName(QStringLiteral("menusTab"));
+    tabs->addTab(menusTab, tr("Menus"));
 
     // Haut : ensemble et type de raccourcis (seuls les menus de l'application sont faits)
     auto* set = new QComboBox;
@@ -79,6 +104,7 @@ std::optional<std::vector<ShortcutEntry>> askShortcuts(QWidget* parent, std::vec
     top->addRow(tr("Raccourcis pour :"), kind);
 
     auto* tree = new QTreeWidget;
+    tree->setObjectName(QStringLiteral("shortcutsTree"));
     tree->setColumnCount(2);
     tree->setHeaderLabels({tr("Commande de l'application"), tr("Raccourci")});
     tree->header()->setSectionResizeMode(0, QHeaderView::Stretch);
@@ -167,6 +193,67 @@ std::optional<std::vector<ShortcutEntry>> askShortcuts(QWidget* parent, std::vec
     middle->addLayout(side);
     keysLayout->addLayout(middle, 1);
     keysLayout->addWidget(warning);
+
+    // Onglet Menus : visibilité et couleur de chaque commande
+    auto* menuSet = new QComboBox;
+    menuSet->addItem(tr("Imagine par défaut"));
+    menuSet->setEnabled(false);
+    auto* menuKind = new QComboBox;
+    menuKind->addItems({tr("Menus de l'application"), tr("Menus des panneaux")});
+    if (auto* m = qobject_cast<QStandardItemModel*>(menuKind->model())) m->item(1)->setEnabled(false);
+    auto* menuTop = new QFormLayout;
+    menuTop->addRow(tr("Ensemble :"), menuSet);
+    menuTop->addRow(tr("Menu pour :"), menuKind);
+    auto* menuTree = new QTreeWidget;
+    menuTree->setObjectName(QStringLiteral("menusTree"));
+    menuTree->setColumnCount(3);
+    menuTree->setHeaderLabels({tr("Commande de menu de l'application"), tr("Visibilité"), tr("Couleur")});
+    menuTree->header()->setSectionResizeMode(0, QHeaderView::Stretch);
+    menuTree->header()->resizeSection(1, 90);
+    menuTree->header()->resizeSection(2, 140);
+    menuTree->setItemDelegate(new ColorDelegate(menuTree));
+    menuTree->setEditTriggers(QAbstractItemView::DoubleClicked | QAbstractItemView::SelectedClicked | QAbstractItemView::EditKeyPressed);
+    {
+        QHash<QString, QTreeWidgetItem*> menuItems, seen;
+        for (int i = 0; i < static_cast<int>(entries.size()); ++i) {
+            const ShortcutEntry& e = entries[static_cast<size_t>(i)];
+            if (seen.contains(e.id)) continue;
+            QTreeWidgetItem* parentItem = nullptr;
+            QString sofar;
+            for (const QString& part : e.path.split(QLatin1Char('/'))) {
+                sofar += QLatin1Char('/') + part;
+                QTreeWidgetItem*& slot = menuItems[sofar];
+                if (!slot) {
+                    slot = parentItem ? new QTreeWidgetItem(parentItem, {part}) : new QTreeWidgetItem(menuTree, {part});
+                    slot->setData(0, kEntryRole, -1);
+                }
+                parentItem = slot;
+            }
+            auto* item = new QTreeWidgetItem(parentItem, {e.label, QString(), ColorMenu::colorNames().value(e.color)});
+            item->setData(0, kEntryRole, i);
+            item->setFlags(item->flags() | Qt::ItemIsEditable | Qt::ItemIsUserCheckable);
+            item->setCheckState(1, e.hidden ? Qt::Unchecked : Qt::Checked);
+            seen.insert(e.id, item);
+        }
+    }
+    QObject::connect(menuTree, &QTreeWidget::itemChanged, &dlg, [&](QTreeWidgetItem* item, int column) {
+        const int i = item->data(0, kEntryRole).toInt();
+        if (i < 0) return;
+        const QString id = entries[static_cast<size_t>(i)].id;
+        for (ShortcutEntry& e : entries) { // la même commande dans un autre menu
+            if (e.id != id) continue;
+            if (column == 1) e.hidden = item->checkState(1) != Qt::Checked;
+            if (column == 2) e.color = std::max<int>(0, static_cast<int>(ColorMenu::colorNames().indexOf(item->text(2))));
+        }
+    });
+    auto* menusLayout = new QVBoxLayout(menusTab);
+    menusLayout->addLayout(menuTop);
+    menusLayout->addWidget(menuTree, 1);
+    auto* menusNote = new QLabel(tr("Pour masquer une commande, décochez sa case Visibilité. Les commandes masquées réapparaissent par "
+                                    "« Afficher tous les éléments de menu » au bas de leur menu."));
+    menusNote->setWordWrap(true);
+    menusLayout->addWidget(menusNote);
+    tabs->setCurrentIndex(std::clamp(tab, 0, 1));
 
     auto* root = new QHBoxLayout(&dlg);
     root->addWidget(tabs, 1);

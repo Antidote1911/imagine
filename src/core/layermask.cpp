@@ -1,6 +1,11 @@
 #include "layermask.h"
 
+#include "parallel.h"
+
 #include <algorithm>
+#include <cmath>
+#include <memory>
+#include <mutex>
 #include <vector>
 
 namespace img {
@@ -72,7 +77,175 @@ void readMaskRow(const LayerMask& mask, int x, int y, int n, uint8_t* out)
     for (int i = 0; i < n; ++i) out[i] = row[static_cast<size_t>(i) * 4];
 }
 
-void applyLayerMask(Layer& layer)
+namespace {
+
+// Passe de boîte « étendue » (Gwosdek et al. 2011) : rayon entier r et poids end des deux échantillons d'au-delà,
+// pour que trois passes aient la variance σ² (PhotoCraft, BoxPass)
+struct BoxPass {
+    int r = 0;
+    float end = 0;
+};
+
+bool boxPassFor(float sigma, BoxPass& p)
+{
+    if (!std::isfinite(sigma) || sigma <= 0) return false;
+    const double v = std::pow(static_cast<double>(std::min(sigma, 1000.f)), 2) / 3.0;
+    int r = static_cast<int>(std::max(0.0, std::floor((std::sqrt(12 * v + 1) - 1) / 2)));
+    const auto var = [](int k) { return static_cast<double>(k) * (k + 1) / 3.0; };
+    while (r > 0 && var(r) > v) --r;
+    while (var(r + 1) <= v) ++r;
+    const double rf = r, n = 2.0 * r + 1;
+    const double end = (n * (rf * (rf + 1) / 3 - v)) / (2 * v - 2 * (rf + 1) * (rf + 1));
+    p.r = r;
+    p.end = static_cast<float>(std::clamp(end, 0.0, 1.0));
+    return true;
+}
+
+// Une passe sur une ligne ; scratch garde l'entrée pendant que la somme glissante écrit la sortie
+void boxLine(float* line, int len, std::vector<float>& scratch, BoxPass p)
+{
+    if (len <= 0) return;
+    scratch.assign(line, line + len);
+    const auto get = [&](int i) { return scratch[static_cast<size_t>(std::clamp(i, 0, len - 1))]; };
+    float acc = 0;
+    for (int i = -p.r; i <= p.r; ++i) acc += get(i);
+    const float n = static_cast<float>(2 * p.r + 1) + 2 * p.end;
+    float below = get(-p.r - 1);
+    for (int i = 0; i < len; ++i) {
+        const float above = get(i + p.r + 1), leaving = get(i - p.r);
+        line[i] = (acc + p.end * (below + above)) / n;
+        acc += above - leaving;
+        below = leaving;
+    }
+}
+
+// Les trois passes sur une ligne prolongée de halo échantillons de chaque côté par ses valeurs de bord
+void paddedLine(float* line, int len, int halo, std::vector<float>& padded, std::vector<float>& scratch, BoxPass p)
+{
+    if (len <= 0) return;
+    padded.assign(static_cast<size_t>(len + 2 * halo), 0.f);
+    std::fill(padded.begin(), padded.begin() + halo, line[0]);
+    std::copy(line, line + len, padded.begin() + halo);
+    std::fill(padded.begin() + halo + len, padded.end(), line[len - 1]);
+    for (int k = 0; k < 3; ++k) boxLine(padded.data(), static_cast<int>(padded.size()), scratch, p);
+    std::copy(padded.begin() + halo, padded.begin() + halo + len, line);
+}
+
+// Masque effectif mis en cache (le flou d'un grand contour progressif coûte cher, et la fusion lit le masque tuile
+// par tuile) : valeurs sur area, def ailleurs
+struct Effective {
+    uint64_t rev = 0;
+    int x = 0, y = 0;
+    float density = 1, feather = 0;
+    uint8_t outside = 255;
+    Rect canvas;
+    Rect area;
+    uint8_t def = 255;
+    std::vector<uint8_t> v;
+};
+
+std::shared_ptr<const Effective> effectiveMask(const LayerMask& m, Rect canvas)
+{
+    static std::mutex lock;
+    static std::vector<std::shared_ptr<const Effective>> cache; // les plus récents en tête
+    {
+        const std::lock_guard<std::mutex> g(lock);
+        for (size_t i = 0; i < cache.size(); ++i) {
+            const Effective& e = *cache[i];
+            if (e.rev == m.pixels.revision() && e.x == m.x && e.y == m.y && e.density == m.density && e.feather == m.feather &&
+                e.outside == m.outside() && e.canvas == canvas) {
+                auto hit = cache[i];
+                cache.erase(cache.begin() + static_cast<std::ptrdiff_t>(i));
+                cache.insert(cache.begin(), hit);
+                return hit;
+            }
+        }
+    }
+    auto e = std::make_shared<Effective>();
+    e->rev = m.pixels.revision(), e->x = m.x, e->y = m.y, e->density = m.density, e->feather = m.feather, e->outside = m.outside(), e->canvas = canvas;
+    const float d = std::clamp(m.density, 0.f, 1.f);
+    const auto dens = [d](float v) { return 1.f - d * (1.f - v); };
+    e->def = static_cast<uint8_t>(std::lround(dens(m.outside() / 255.f) * 255.f));
+    // Zone où le masque peut différer de sa valeur de dehors : ses tuiles, élargies par le flou, dans la zone de travail
+    const float sigma = featherSigma(m.feather);
+    BoxPass p;
+    const int halo = boxPassFor(sigma, p) ? 3 * (p.r + 1) : 0;
+    Rect area = m.bounds();
+    if (!area.empty()) area = {area.x - halo, area.y - halo, area.w + 2 * halo, area.h + 2 * halo};
+    if (!canvas.empty()) area = area.intersected(canvas);
+    // Comme PhotoCraft : au-delà de 512 Mio de travail, la valeur de dehors seule
+    const uint64_t working = static_cast<uint64_t>(std::max(area.w, 0)) * static_cast<uint64_t>(std::max(area.h, 0)) * sizeof(float) * 2;
+    if (!area.empty() && working <= (512ull << 20)) {
+        const int w = area.w, h = area.h;
+        std::vector<float> plane(static_cast<size_t>(w) * h);
+        std::vector<uint8_t> row(static_cast<size_t>(w));
+        for (int y = 0; y < h; ++y) {
+            readMaskRow(m, area.x, area.y + y, w, row.data());
+            for (int x = 0; x < w; ++x) plane[static_cast<size_t>(y) * w + x] = dens(row[static_cast<size_t>(x)] / 255.f);
+        }
+        featherPlane(plane, w, h, sigma);
+        e->area = area;
+        e->v.resize(plane.size());
+        for (size_t i = 0; i < plane.size(); ++i) e->v[i] = static_cast<uint8_t>(std::lround(std::clamp(plane[i], 0.f, 1.f) * 255.f));
+    }
+    const std::lock_guard<std::mutex> g(lock);
+    cache.insert(cache.begin(), e);
+    if (cache.size() > 8) cache.pop_back();
+    return e;
+}
+
+} // namespace
+
+float featherSigma(float px)
+{
+    if (!std::isfinite(px) || px <= 0) return 0;
+    const float f = std::min(px, 1000.f);
+    return std::min(std::sqrt(f * f + std::min(f, 1.f) / 6.f), 1000.f);
+}
+
+void featherPlane(std::vector<float>& v, int w, int h, float sigma)
+{
+    BoxPass p;
+    if (w <= 0 || h <= 0 || v.size() != static_cast<size_t>(w) * h || !boxPassFor(sigma, p)) return;
+    const int halo = 3 * (p.r + 1);
+    // Lignes, puis colonnes (par une transposée), réparties sur les cœurs
+    parallelFor(static_cast<size_t>(h), [&](size_t y) {
+        std::vector<float> padded, scratch;
+        paddedLine(v.data() + y * static_cast<size_t>(w), w, halo, padded, scratch, p);
+    });
+    std::vector<float> t(v.size());
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) t[static_cast<size_t>(x) * h + y] = v[static_cast<size_t>(y) * w + x];
+    parallelFor(static_cast<size_t>(w), [&](size_t x) {
+        std::vector<float> padded, scratch;
+        paddedLine(t.data() + x * static_cast<size_t>(h), h, halo, padded, scratch, p);
+    });
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) v[static_cast<size_t>(y) * w + x] = t[static_cast<size_t>(x) * h + y];
+}
+
+void readEffectiveMaskRow(const LayerMask& mask, Rect canvas, int x, int y, int n, uint8_t* out)
+{
+    if (!maskAdjusted(mask)) {
+        readMaskRow(mask, x, y, n, out);
+        return;
+    }
+    if (featherSigma(mask.feather) <= 0) {
+        // Densité seule : valeur par valeur
+        readMaskRow(mask, x, y, n, out);
+        const float d = std::clamp(mask.density, 0.f, 1.f);
+        for (int i = 0; i < n; ++i) out[i] = static_cast<uint8_t>(std::lround(255.f - d * (255.f - out[i])));
+        return;
+    }
+    const std::shared_ptr<const Effective> e = effectiveMask(mask, canvas);
+    const Rect& a = e->area;
+    for (int i = 0; i < n; ++i) {
+        const int px = x + i;
+        out[i] = (y >= a.y && y < a.bottom() && px >= a.x && px < a.right()) ? e->v[static_cast<size_t>(y - a.y) * a.w + (px - a.x)] : e->def;
+    }
+}
+
+void applyLayerMask(Layer& layer, Rect canvas)
 {
     if (!layer.mask) return;
     const LayerMask m = std::move(*layer.mask);
@@ -84,11 +257,34 @@ void applyLayerMask(Layer& layer)
         const int tx = tileKeyX(key), ty = tileKeyY(key);
         Tile& px = layer.pixels.writable(tx, ty);
         for (int y = 0; y < kTile; ++y) {
-            readMaskRow(m, layer.x + tx * kTile, layer.y + ty * kTile + y, kTile, v.data());
+            readEffectiveMaskRow(m, canvas, layer.x + tx * kTile, layer.y + ty * kTile + y, kTile, v.data());
             uint8_t* p = px.at(0, y);
             for (int x = 0; x < kTile; ++x, p += 4)
                 if (v[static_cast<size_t>(x)] != 255)
                     for (int k = 0; k < 4; ++k) p[k] = mul255(p[k], v[static_cast<size_t>(x)]);
+        }
+    }
+    layer.pixels.pruneEmpty();
+}
+
+void applyVectorMask(Layer& layer)
+{
+    if (!layer.vmask) return;
+    const VectorMask m = std::move(*layer.vmask);
+    layer.vmask.reset();
+    layer.shape = false;
+    if (!m.enabled) return;
+    for (const auto& [key, t] : layer.pixels.tiles()) {
+        const int tx = tileKeyX(key), ty = tileKeyY(key);
+        const std::vector<uint8_t> v = vectorMaskCoverage(m, {layer.x + tx * kTile, layer.y + ty * kTile, kTile, kTile});
+        Tile& px = layer.pixels.writable(tx, ty);
+        for (int y = 0; y < kTile; ++y) {
+            uint8_t* p = px.at(0, y);
+            for (int x = 0; x < kTile; ++x, p += 4) {
+                const uint8_t f = v[static_cast<size_t>(y) * kTile + static_cast<size_t>(x)];
+                if (f != 255)
+                    for (int k = 0; k < 4; ++k) p[k] = mul255(p[k], f);
+            }
         }
     }
     layer.pixels.pruneEmpty();

@@ -1,0 +1,58 @@
+// Outil Sélection d'objet, porté de PhotoCraft (crates/algo/src/segment/grabcut.rs) : GrabCut (Rother,
+// Kolmogorov et Blake, SIGGRAPH 2004), deux mélanges de cinq gaussiennes (objet et fond) et des coupes
+// minimales répétées, sur une copie réduite ; le bord est ensuite recoupé à pleine résolution.
+//  - rectangle (ou lasso) : l'extérieur est le fond, l'intérieur l'objet probable ;
+//  - clic (outil de recherche d'objets) : la zone de couleur semblable autour du point, affinée de même.
+#pragma once
+
+#include "quickselect.h"
+
+#include <array>
+#include <optional>
+#include <vector>
+
+namespace img {
+
+// Mélange de gaussiennes sur la couleur RVB (0 à 1)
+struct Gmm {
+    struct Component {
+        float weight = 0;
+        std::array<float, 3> mean{};
+        std::array<std::array<double, 3>, 3> inv{};
+        double logNorm = 0; // ln(poids) − ½ ln det Σ − 3/2 ln 2π
+        double logWeighted(const std::array<float, 3>& z) const;
+    };
+    std::vector<Component> comps;
+    static std::optional<Gmm> fit(const std::vector<std::array<float, 3>>& samples, int k);
+    std::optional<Gmm> refit(const std::vector<std::array<float, 3>>& samples) const;
+    int componentOf(const std::array<float, 3>& z) const;
+    float negLog(const std::array<float, 3>& z) const; // −ln p(z), borné
+};
+
+// Sélection d'objet dans rect (pixels du document) ; inside, s'il est donné (lasso), dit quels pixels de rect sont
+// dans la forme tracée (rect.w × rect.h)
+std::optional<QuickRegion> objectSelect(const QuickSampler& sampler, int width, int height, Rect rect, const std::vector<bool>* inside = nullptr);
+// Sélection › Sujet (crates/algo/src/segment/subject.rs de PhotoCraft) : l'objet le plus saillant de l'image.
+// Photoshop emploie un modèle appris ; PhotoCraft s'en approche par la saillance (superpixels SLIC, connexité au
+// bord de Zhu et al. 2014, contraste pondéré, saillance « frequency-tuned » d'Achanta et al. 2009), un seuil
+// d'Otsu, puis deux passes de GrabCut, la seconde avec un modèle du seul fond
+std::optional<QuickRegion> selectSubject(const QuickSampler& sampler, int width, int height);
+// Sélection › Zone de mise au point… (crates/algo/src/segment/focus.rs de PhotoCraft) : les parties nettes de l'image.
+// Netteté = énergie locale du laplacien (Nayar et Nakagawa 1994) sur une copie réduite, rapportée à son 99e centile ;
+// noise (0 à 1, Bruit d'image) retire un plancher, range (0 à 1, Plage de mise au point) abaisse le seuil. Le masque
+// est lissé par un filtre guidé sur l'image (He, Sun et Tang 2010) pour suivre les bords, nettoyé, puis agrandi avec
+// un bord doux
+std::optional<QuickRegion> focusArea(const QuickSampler& sampler, int width, int height, float range, float noise);
+// Netteté normalisée (0 à 1) de chaque pixel d'une image RVB (0 à 1), pour les tests
+std::vector<float> focusSharpness(const std::vector<std::array<float, 3>>& px, int w, int h, float noise);
+// Sélection › Ciel (crates/algo/src/segment/sky.rs de PhotoCraft, sans modèle appris) : vraisemblance de ciel par
+// pixel (couleur bleue, blanche ou chaude, peu de texture) sur une copie réduite, croissance depuis le haut de
+// l'image, ciel vu entre les branches par un mélange de gaussiennes, puis bord affiné à pleine résolution par un
+// filtre guidé. threshold et softness de 0 à 100 (50 par défaut) ; rien si aucun ciel plausible
+std::optional<QuickRegion> selectSky(const QuickSampler& sampler, int width, int height, float threshold = 50, float softness = 50);
+// Vraisemblance de ciel d'une couleur seule (0 à 1), pour les tests
+float skyColourPrior(const std::array<float, 3>& p);
+// L'objet sous le point (x, y) ; rien sur un fond qui touche presque tout le bord de l'image
+std::optional<QuickRegion> objectAt(const QuickSampler& sampler, int width, int height, float x, float y);
+
+} // namespace img

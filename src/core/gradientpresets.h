@@ -1,0 +1,47 @@
+// Dégradés prédéfinis (panneau Dégradés, sélecteur de l'outil Dégradé), repris de PhotoCraft : groupes dans
+// l'ordre de Photoshop (Basiques, puis les familles de teintes, Nuages, Irisés, Pastels, Neutres) ; les couleurs
+// sont celles de PhotoCraft, pas celles des fichiers de Photoshop.
+#pragma once
+
+#include "gradientbake.h"
+
+#include <array>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace img {
+
+struct GradientPreset {
+    enum class Source { Foreground, Background, Rgb };
+    struct ColorStop {
+        float location = 0; // 0 à 1
+        Source source = Source::Rgb;
+        std::array<float, 3> rgb{}; // 0 à 1, pour Source::Rgb
+    };
+    std::string name;
+    std::vector<ColorStop> colors;                 // triés par position
+    std::vector<std::pair<float, float>> opacity;  // (position, opacité 0 à 1) ; vide : opaque
+    // Éditeur de dégradé : milieu de chaque segment (0,05 à 0,95 ; absent : au milieu) et Lissage (0 à 1 ; 0, comme
+    // les dégradés de PhotoCraft : interpolation linéaire)
+    std::vector<float> colorMidpoints{}, opacityMidpoints{};
+    float smoothness = 0;
+};
+
+struct GradientGroup {
+    std::string name;
+    std::vector<GradientPreset> items;
+};
+
+std::vector<GradientGroup> builtinGradients();
+
+// Arrêts prêts à peindre : (position, couleur droite RVBA de 0 à 1), avec les couleurs de premier plan et
+// d'arrière-plan données (RVB de 0 à 1)
+using GradientStops = std::vector<std::pair<float, std::array<float, 4>>>;
+// method : la méthode d'interpolation (Classique, sans lissage ni milieux : les arrêts tels quels)
+GradientStops resolveGradient(const GradientPreset& g, std::array<float, 3> foreground, std::array<float, 3> background,
+                              GradientMethod method = GradientMethod::Classic);
+// Couleur du dégradé à la position t (0 à 1)
+std::array<float, 4> sampleGradient(const GradientStops& stops, float t);
+
+} // namespace img

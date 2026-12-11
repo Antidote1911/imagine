@@ -1,0 +1,450 @@
+#include "newdocdialog.h"
+#include "colorpicker.h"
+
+#include "icons.h"
+
+#include <QBoxLayout>
+#include <QCheckBox>
+#include <QComboBox>
+#include <QCoreApplication>
+#include <QDialog>
+#include <QDoubleSpinBox>
+#include <QFormLayout>
+#include <QLabel>
+#include <QLineEdit>
+#include <QListWidget>
+#include <QLocale>
+#include <QPainter>
+#include <QPushButton>
+#include <QSettings>
+#include <QStandardItemModel>
+#include <QTabBar>
+#include <QToolButton>
+
+#include <algorithm>
+#include <cmath>
+#include <vector>
+
+namespace {
+
+QString tr(const char* s) { return QCoreApplication::translate("NewDocument", s); }
+
+struct Preset {
+    const char* name;
+    int width, height;
+    double ppi;
+};
+
+// Préréglages de Photoshop par catégorie (le contenu exact de chaque catégorie change d'une version de
+// Photoshop à l'autre : ce sont les plus courants). Les tailles physiques sont données en pixels à leur
+// résolution.
+const std::vector<Preset>& presets(int category)
+{
+    static const std::vector<Preset> photo{
+        {QT_TRANSLATE_NOOP("NewDocument", "Taille par défaut de Photoshop"), 2100, 1500, 300},
+        {QT_TRANSLATE_NOOP("NewDocument", "Paysage, 4 x 6"), 1800, 1200, 300},
+        {QT_TRANSLATE_NOOP("NewDocument", "Paysage, 5 x 7"), 2100, 1500, 300},
+        {QT_TRANSLATE_NOOP("NewDocument", "Paysage, 8 x 10"), 3000, 2400, 300},
+        {QT_TRANSLATE_NOOP("NewDocument", "Portrait, 4 x 6"), 1200, 1800, 300},
+        {QT_TRANSLATE_NOOP("NewDocument", "Portrait, 5 x 7"), 1500, 2100, 300},
+        {QT_TRANSLATE_NOOP("NewDocument", "Portrait, 8 x 10"), 2400, 3000, 300},
+        {QT_TRANSLATE_NOOP("NewDocument", "Carré, 5 x 5"), 1500, 1500, 300},
+    };
+    static const std::vector<Preset> print{
+        {QT_TRANSLATE_NOOP("NewDocument", "Lettre"), 2550, 3300, 300},
+        {QT_TRANSLATE_NOOP("NewDocument", "Légal"), 2550, 4200, 300},
+        {QT_TRANSLATE_NOOP("NewDocument", "Tabloïd"), 3300, 5100, 300},
+        {QT_TRANSLATE_NOOP("NewDocument", "A3"), 3508, 4961, 300},
+        {QT_TRANSLATE_NOOP("NewDocument", "A4"), 2480, 3508, 300},
+        {QT_TRANSLATE_NOOP("NewDocument", "A5"), 1748, 2480, 300},
+        {QT_TRANSLATE_NOOP("NewDocument", "B4"), 2953, 4169, 300},
+        {QT_TRANSLATE_NOOP("NewDocument", "B5"), 2079, 2953, 300},
+    };
+    static const std::vector<Preset> art{
+        {QT_TRANSLATE_NOOP("NewDocument", "Affiche"), 5400, 7200, 300},
+        {QT_TRANSLATE_NOOP("NewDocument", "Carte postale"), 1800, 1200, 300},
+        {QT_TRANSLATE_NOOP("NewDocument", "Lettre"), 2550, 3300, 300},
+        {QT_TRANSLATE_NOOP("NewDocument", "Tabloïd"), 3300, 5100, 300},
+        {QT_TRANSLATE_NOOP("NewDocument", "1280 x 1024"), 1280, 1024, 72},
+        {QT_TRANSLATE_NOOP("NewDocument", "1920 x 1080"), 1920, 1080, 72},
+    };
+    static const std::vector<Preset> web{
+        {QT_TRANSLATE_NOOP("NewDocument", "Web le plus courant"), 1366, 768, 72},
+        {QT_TRANSLATE_NOOP("NewDocument", "Web minimum"), 1024, 768, 72},
+        {QT_TRANSLATE_NOOP("NewDocument", "Web moyen"), 1280, 800, 72},
+        {QT_TRANSLATE_NOOP("NewDocument", "Web large"), 1920, 1080, 72},
+        {QT_TRANSLATE_NOOP("NewDocument", "MacBook Pro 13"), 2560, 1600, 72},
+        {QT_TRANSLATE_NOOP("NewDocument", "iMac 27"), 5120, 2880, 72},
+    };
+    static const std::vector<Preset> mobile{
+        {QT_TRANSLATE_NOOP("NewDocument", "iPhone X"), 1125, 2436, 72},
+        {QT_TRANSLATE_NOOP("NewDocument", "iPhone 8/7/6 Plus"), 1242, 2208, 72},
+        {QT_TRANSLATE_NOOP("NewDocument", "iPhone 8/7/6"), 750, 1334, 72},
+        {QT_TRANSLATE_NOOP("NewDocument", "iPad Pro 12,9"), 2048, 2732, 72},
+        {QT_TRANSLATE_NOOP("NewDocument", "iPad Pro 9,7"), 1536, 2048, 72},
+        {QT_TRANSLATE_NOOP("NewDocument", "Android 1080p"), 1080, 1920, 72},
+        {QT_TRANSLATE_NOOP("NewDocument", "Apple Watch 42 mm"), 312, 390, 72},
+    };
+    static const std::vector<Preset> film{
+        {QT_TRANSLATE_NOOP("NewDocument", "HDTV 1080p"), 1920, 1080, 72},
+        {QT_TRANSLATE_NOOP("NewDocument", "HDV/HDTV 720p"), 1280, 720, 72},
+        {QT_TRANSLATE_NOOP("NewDocument", "UHD 4K"), 3840, 2160, 72},
+        {QT_TRANSLATE_NOOP("NewDocument", "UHD 8K"), 7680, 4320, 72},
+        {QT_TRANSLATE_NOOP("NewDocument", "Cinéma 4K DCI"), 4096, 2160, 72},
+        {QT_TRANSLATE_NOOP("NewDocument", "NTSC DV"), 720, 480, 72},
+        {QT_TRANSLATE_NOOP("NewDocument", "PAL D1/DV"), 720, 576, 72},
+    };
+    static const std::vector<Preset> none;
+    switch (category) {
+    case 2: return photo;
+    case 3: return print;
+    case 4: return art;
+    case 5: return web;
+    case 6: return mobile;
+    case 7: return film;
+    default: return none;
+    }
+}
+
+constexpr double kPerInch[] = {0, 1, 2.54, 25.4, 72, 6}; // unités par pouce (0 : pixels)
+
+struct Recent {
+    int width, height;
+    double ppi;
+};
+
+std::vector<Recent> readRecents()
+{
+    std::vector<Recent> out;
+    for (const QString& s : QSettings().value(QStringLiteral("new/recents")).toStringList()) {
+        const QStringList p = s.split(QLatin1Char(' '));
+        if (p.size() == 3 && p[0].toInt() > 0 && p[1].toInt() > 0 && p[2].toDouble() > 0) out.push_back({p[0].toInt(), p[1].toInt(), p[2].toDouble()});
+    }
+    return out;
+}
+
+void addRecent(int w, int h, double ppi)
+{
+    QStringList list = QSettings().value(QStringLiteral("new/recents")).toStringList();
+    const QString entry = QStringLiteral("%1 %2 %3").arg(w).arg(h).arg(ppi);
+    list.removeAll(entry);
+    list.prepend(entry);
+    while (list.size() > 20) list.removeLast();
+    QSettings().setValue(QStringLiteral("new/recents"), list);
+}
+
+QString sizeText(int w, int h, double ppi)
+{
+    return tr("%1 x %2 px à %3 ppp").arg(w).arg(h).arg(QLocale().toString(ppi, 'g', 6));
+}
+
+} // namespace
+
+double pixelsToUnit(double px, int unit, double ppi)
+{
+    if (unit <= 0 || unit > 5) return px;
+    return px / ppi * kPerInch[unit];
+}
+
+int unitToPixels(double value, int unit, double ppi)
+{
+    if (unit <= 0 || unit > 5) return static_cast<int>(std::lround(value));
+    return static_cast<int>(std::lround(value / kPerInch[unit] * ppi));
+}
+
+std::optional<NewDocumentSpec> askNewDocument(QWidget* parent, const QString& name, const QColor& backgroundColor, std::optional<QSize> clipboard)
+{
+    QDialog dlg(parent);
+    dlg.setWindowTitle(tr("Nouveau document"));
+    dlg.resize(980, 560);
+    auto* outer = new QVBoxLayout(&dlg);
+    auto* tabs = new QTabBar;
+    tabs->setObjectName(QStringLiteral("newDocCategories"));
+    tabs->setExpanding(false);
+    for (const char* c : {"Récents", "Enregistrés", "Photo", "Impression", "Graphisme et illustration", "Web", "Mobile", "Film et vidéo"})
+        tabs->addTab(tr(c));
+    tabs->setTabEnabled(1, false); // préréglages enregistrés : pas encore faits
+    outer->addWidget(tabs);
+    auto* body = new QHBoxLayout;
+    outer->addLayout(body, 1);
+
+    auto* list = new QListWidget;
+    list->setObjectName(QStringLiteral("newDocPresets"));
+    list->setViewMode(QListView::IconMode);
+    list->setResizeMode(QListView::Adjust);
+    list->setMovement(QListView::Static);
+    list->setGridSize(QSize(150, 120));
+    list->setIconSize(QSize(64, 64));
+    list->setWordWrap(true);
+    body->addWidget(list, 1);
+
+    // Détails du préréglage
+    auto* details = new QWidget;
+    details->setFixedWidth(330);
+    auto* dl = new QVBoxLayout(details);
+    dl->setContentsMargins(12, 0, 0, 0);
+    auto* title = new QLabel(tr("DÉTAILS DU PRÉRÉGLAGE"));
+    title->setStyleSheet(QStringLiteral("font-weight: bold;"));
+    dl->addWidget(title);
+    auto* nameRow = new QHBoxLayout;
+    auto* nameEdit = new QLineEdit(name);
+    nameEdit->setObjectName(QStringLiteral("newDocName"));
+    auto* savePreset = new QToolButton;
+    savePreset->setIcon(icons::get(QStringLiteral("download")));
+    savePreset->setToolTip(tr("Enregistrer le préréglage de document"));
+    savePreset->setEnabled(false); // préréglages enregistrés : pas encore faits
+    nameRow->addWidget(nameEdit, 1);
+    nameRow->addWidget(savePreset);
+    dl->addLayout(nameRow);
+
+    auto* form = new QFormLayout;
+    form->setRowWrapPolicy(QFormLayout::WrapAllRows); // le libellé au-dessus du champ, comme dans Photoshop
+    auto* width = new QDoubleSpinBox;
+    width->setObjectName(QStringLiteral("newDocWidth"));
+    auto* height = new QDoubleSpinBox;
+    height->setObjectName(QStringLiteral("newDocHeight"));
+    auto* unit = new QComboBox;
+    unit->setObjectName(QStringLiteral("newDocUnit"));
+    for (const char* u : {"Pixels", "Pouces", "Centimètres", "Millimètres", "Points", "Picas"}) unit->addItem(tr(u));
+    auto* widthRow = new QHBoxLayout;
+    widthRow->addWidget(width, 1);
+    widthRow->addWidget(unit);
+    form->addRow(tr("Largeur"), widthRow);
+    form->addRow(tr("Hauteur"), height);
+    auto* orientRow = new QHBoxLayout;
+    auto* portrait = new QToolButton;
+    auto* landscape = new QToolButton;
+    portrait->setObjectName(QStringLiteral("newDocPortrait"));
+    landscape->setObjectName(QStringLiteral("newDocLandscape"));
+    portrait->setToolTip(tr("Portrait"));
+    landscape->setToolTip(tr("Paysage"));
+    portrait->setIcon(icons::get(QStringLiteral("rectangle-vertical")));
+    landscape->setIcon(icons::get(QStringLiteral("rectangle-horizontal")));
+    for (QToolButton* b : {portrait, landscape}) b->setCheckable(true);
+    auto* artboards = new QCheckBox(tr("Plans de travail"));
+    artboards->setEnabled(false); // plans de travail : pas encore faits
+    orientRow->addWidget(portrait);
+    orientRow->addWidget(landscape);
+    orientRow->addStretch();
+    orientRow->addWidget(artboards);
+    form->addRow(tr("Orientation"), orientRow);
+    auto* resolution = new QDoubleSpinBox;
+    resolution->setObjectName(QStringLiteral("newDocResolution"));
+    resolution->setDecimals(2);
+    auto* resUnit = new QComboBox;
+    resUnit->addItem(tr("Pixels/pouce"));
+    resUnit->addItem(tr("Pixels/centimètre"));
+    auto* resRow = new QHBoxLayout;
+    resRow->addWidget(resolution, 1);
+    resRow->addWidget(resUnit);
+    form->addRow(tr("Résolution"), resRow);
+    auto* mode = new QComboBox;
+    auto* depth = new QComboBox;
+    for (const char* m : {"Mode Bitmap", "Niveaux de gris", "Couleurs RVB", "Couleurs CMJN", "Couleurs Lab"}) mode->addItem(tr(m));
+    for (const char* d : {"8 bits", "16 bits", "32 bits"}) depth->addItem(tr(d));
+    // Seuls le RVB et les 8 bits sont faits : les autres choix restent présents et grisés
+    for (QComboBox* c : {mode, depth})
+        if (auto* model = qobject_cast<QStandardItemModel*>(c->model()))
+            for (int i = 0; i < c->count(); ++i) model->item(i)->setEnabled(c == mode ? i == 2 : i == 0);
+    mode->setCurrentIndex(2);
+    auto* modeRow = new QHBoxLayout;
+    modeRow->addWidget(mode, 1);
+    modeRow->addWidget(depth);
+    form->addRow(tr("Mode colorimétrique"), modeRow);
+    auto* content = new QComboBox;
+    content->setObjectName(QStringLiteral("newDocBackground"));
+    for (const char* c : {"Blanc", "Noir", "Couleur d'arrière-plan", "Transparent", "Personnalisé…"}) content->addItem(tr(c));
+    auto* swatch = new QToolButton;
+    swatch->setFixedSize(24, 24);
+    auto* contentRow = new QHBoxLayout;
+    contentRow->addWidget(content, 1);
+    contentRow->addWidget(swatch);
+    form->addRow(tr("Contenu de l'arrière-plan"), contentRow);
+    dl->addLayout(form);
+    // Options avancées : dépliées par le bouton
+    auto* advanced = new QToolButton;
+    advanced->setText(tr("Options avancées"));
+    advanced->setCheckable(true);
+    advanced->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    advanced->setArrowType(Qt::RightArrow);
+    auto* advancedBox = new QWidget;
+    auto* af = new QFormLayout(advancedBox);
+    af->setContentsMargins(0, 0, 0, 0);
+    auto* profile = new QComboBox;
+    profile->addItem(tr("sRGB IEC61966-2.1"));
+    profile->setEnabled(false); // gestion des couleurs : pas encore faite
+    auto* aspect = new QComboBox;
+    aspect->addItem(tr("Pixels carrés"));
+    aspect->setEnabled(false);
+    af->addRow(tr("Profil colorimétrique"), profile);
+    af->addRow(tr("Format des pixels"), aspect);
+    advancedBox->setVisible(false);
+    QObject::connect(advanced, &QToolButton::toggled, &dlg, [advanced, advancedBox](bool on) {
+        advanced->setArrowType(on ? Qt::DownArrow : Qt::RightArrow);
+        advancedBox->setVisible(on);
+    });
+    dl->addWidget(advanced, 0, Qt::AlignLeft);
+    dl->addWidget(advancedBox);
+    dl->addStretch();
+    auto* buttons = new QHBoxLayout;
+    auto* create = new QPushButton(tr("Créer"));
+    create->setObjectName(QStringLiteral("newDocCreate"));
+    create->setDefault(true);
+    auto* close = new QPushButton(tr("Fermer"));
+    buttons->addStretch();
+    buttons->addWidget(create);
+    buttons->addWidget(close);
+    dl->addLayout(buttons);
+    body->addWidget(details);
+    QObject::connect(create, &QPushButton::clicked, &dlg, &QDialog::accept);
+    QObject::connect(close, &QPushButton::clicked, &dlg, &QDialog::reject);
+
+    // État : la taille en pixels et la résolution en pixels par pouce ; les champs les montrent dans leur unité
+    QSettings settings;
+    int pxW = settings.value(QStringLiteral("new/width"), 2100).toInt(), pxH = settings.value(QStringLiteral("new/height"), 1500).toInt();
+    double ppi = settings.value(QStringLiteral("new/resolution"), 300.0).toDouble();
+    QColor custom = settings.value(QStringLiteral("new/custom"), QColor(Qt::white)).value<QColor>();
+    content->setCurrentIndex(std::clamp(settings.value(QStringLiteral("new/content"), 0).toInt(), 0, 4));
+    if (settings.contains(QStringLiteral("new/white")) && !settings.contains(QStringLiteral("new/content"))) // réglage d'avant
+        content->setCurrentIndex(settings.value(QStringLiteral("new/white")).toBool() ? 0 : 3);
+    bool updating = false;
+    const auto show = [&] {
+        updating = true;
+        const int u = unit->currentIndex();
+        for (QDoubleSpinBox* f : {width, height}) {
+            f->setDecimals(u == 0 ? 0 : 2);
+            f->setRange(u == 0 ? 1 : 0.01, pixelsToUnit(300000, u, ppi));
+        }
+        width->setValue(pixelsToUnit(pxW, u, ppi));
+        height->setValue(pixelsToUnit(pxH, u, ppi));
+        resolution->setRange(resUnit->currentIndex() == 0 ? 1 : 0.4, resUnit->currentIndex() == 0 ? 10000 : 3937);
+        resolution->setValue(resUnit->currentIndex() == 0 ? ppi : ppi / 2.54);
+        portrait->setChecked(pxH > pxW);
+        landscape->setChecked(pxW >= pxH);
+        const int c = content->currentIndex();
+        const QColor shown = c == 0 ? QColor(Qt::white) : c == 1 ? QColor(Qt::black) : c == 2 ? backgroundColor : c == 4 ? custom : QColor();
+        swatch->setStyleSheet(shown.isValid() ? QStringLiteral("background: %1; border: 1px solid #888;").arg(shown.name())
+                                              : QStringLiteral("background: transparent; border: 1px dashed #888;"));
+        updating = false;
+    };
+    const auto read = [&] {
+        if (updating) return;
+        pxW = std::max(1, unitToPixels(width->value(), unit->currentIndex(), ppi));
+        pxH = std::max(1, unitToPixels(height->value(), unit->currentIndex(), ppi));
+        show();
+    };
+    QObject::connect(width, &QDoubleSpinBox::editingFinished, &dlg, read);
+    QObject::connect(height, &QDoubleSpinBox::editingFinished, &dlg, read);
+    QObject::connect(width, &QDoubleSpinBox::valueChanged, &dlg, [&] {
+        if (!updating) pxW = std::max(1, unitToPixels(width->value(), unit->currentIndex(), ppi));
+    });
+    QObject::connect(height, &QDoubleSpinBox::valueChanged, &dlg, [&] {
+        if (!updating) pxH = std::max(1, unitToPixels(height->value(), unit->currentIndex(), ppi));
+    });
+    QObject::connect(unit, &QComboBox::currentIndexChanged, &dlg, [&] { show(); });
+    QObject::connect(resUnit, &QComboBox::currentIndexChanged, &dlg, [&] { show(); });
+    QObject::connect(resolution, &QDoubleSpinBox::valueChanged, &dlg, [&](double v) {
+        if (updating) return;
+        // Comme dans Photoshop : en pixels, la taille reste ; dans une unité physique, la taille physique reste
+        const double before = ppi;
+        ppi = resUnit->currentIndex() == 0 ? v : v * 2.54;
+        if (unit->currentIndex() != 0) {
+            pxW = std::max(1, static_cast<int>(std::lround(pxW * ppi / before)));
+            pxH = std::max(1, static_cast<int>(std::lround(pxH * ppi / before)));
+            show();
+        }
+    });
+    const auto orient = [&](bool tall) {
+        if ((pxH > pxW) != tall) std::swap(pxW, pxH);
+        show();
+    };
+    QObject::connect(portrait, &QToolButton::clicked, &dlg, [&] { orient(true); });
+    QObject::connect(landscape, &QToolButton::clicked, &dlg, [&] { orient(false); });
+    QObject::connect(content, &QComboBox::currentIndexChanged, &dlg, [&] { show(); });
+    QObject::connect(content, &QComboBox::activated, &dlg, [&](int i) {
+        if (i != 4) return; // Personnalisé… : le sélecteur de couleur
+        const QColor c = ColorPickerDialog::getColor(custom, &dlg, tr("Couleur de l'arrière-plan"));
+        if (c.isValid()) custom = c;
+        show();
+    });
+    QObject::connect(swatch, &QToolButton::clicked, &dlg, [&] {
+        const QColor c = ColorPickerDialog::getColor(custom, &dlg, tr("Couleur de l'arrière-plan"));
+        if (!c.isValid()) return;
+        custom = c;
+        content->setCurrentIndex(4);
+        show();
+    });
+
+    // Préréglages : un clic les pose dans les détails
+    struct Item {
+        QString name;
+        int w, h;
+        double ppi;
+    };
+    std::vector<Item> items;
+    const auto fill = [&](int category) {
+        list->clear();
+        items.clear();
+        if (category == 0) {
+            if (clipboard) items.push_back({tr("Presse-papiers"), clipboard->width(), clipboard->height(), 72});
+            for (const Recent& r : readRecents()) items.push_back({QStringLiteral("%1 x %2").arg(r.width).arg(r.height), r.width, r.height, r.ppi});
+            items.push_back({tr("Taille par défaut de Photoshop"), 2100, 1500, 300});
+        } else {
+            for (const Preset& p : presets(category)) items.push_back({tr(p.name), p.width, p.height, p.ppi});
+        }
+        for (const Item& it : items) {
+            // Vignette : le format du préréglage
+            QPixmap pm(64, 64);
+            pm.fill(Qt::transparent);
+            {
+                QPainter p(&pm);
+                const double s = 56.0 / std::max(it.w, it.h);
+                const QRectF r((64 - it.w * s) / 2, (64 - it.h * s) / 2, it.w * s, it.h * s);
+                p.setPen(QColor(0x9c, 0x9c, 0x9c));
+                p.setBrush(QColor(0x3a, 0x3a, 0x3a));
+                p.drawRect(r);
+            }
+            auto* li = new QListWidgetItem(QIcon(pm), it.name + QLatin1Char('\n') + sizeText(it.w, it.h, it.ppi));
+            li->setTextAlignment(Qt::AlignHCenter | Qt::AlignTop);
+            list->addItem(li);
+        }
+    };
+    QObject::connect(tabs, &QTabBar::currentChanged, &dlg, fill);
+    QObject::connect(list, &QListWidget::currentRowChanged, &dlg, [&](int row) {
+        if (row < 0 || row >= static_cast<int>(items.size())) return;
+        const Item& it = items[static_cast<size_t>(row)];
+        pxW = it.w;
+        pxH = it.h;
+        ppi = it.ppi;
+        // L'unité du préréglage : pixels à 72 ppp, pouces sinon (millimètres pour les formats A et B)
+        const QString n = it.name;
+        unit->setCurrentIndex(it.ppi == 72 ? 0 : (n.startsWith(QLatin1Char('A')) || n.startsWith(QLatin1Char('B'))) && n.size() == 2 ? 3 : 1);
+        show();
+    });
+    QObject::connect(list, &QListWidget::itemDoubleClicked, &dlg, &QDialog::accept);
+    tabs->setCurrentIndex(clipboard || !readRecents().empty() ? 0 : 2);
+    fill(tabs->currentIndex());
+    if (clipboard) list->setCurrentRow(0); // comme dans Photoshop : la taille du presse-papiers d'office
+    show();
+
+    if (dlg.exec() != QDialog::Accepted) return std::nullopt;
+    settings.setValue(QStringLiteral("new/width"), pxW);
+    settings.setValue(QStringLiteral("new/height"), pxH);
+    settings.setValue(QStringLiteral("new/resolution"), ppi);
+    settings.setValue(QStringLiteral("new/content"), content->currentIndex());
+    settings.setValue(QStringLiteral("new/custom"), custom);
+    addRecent(pxW, pxH, ppi);
+    NewDocumentSpec spec;
+    spec.name = nameEdit->text().trimmed().isEmpty() ? name : nameEdit->text().trimmed();
+    spec.width = pxW;
+    spec.height = pxH;
+    spec.resolution = ppi;
+    switch (content->currentIndex()) {
+    case 0: spec.background = QColor(Qt::white); break;
+    case 1: spec.background = QColor(Qt::black); break;
+    case 2: spec.background = backgroundColor; break;
+    case 4: spec.background = custom; break;
+    default: break;
+    }
+    return spec;
+}

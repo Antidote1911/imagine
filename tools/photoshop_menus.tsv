@@ -237,6 +237,8 @@ Image	Apply Data Set…		image.applyDataSet
 Image	---		---
 Image	Trap…		image.trap
 Image	---		---
+Image/Analysis/Set Measurement Scale	Default		image.analysis.setMeasurementScale.default
+Image/Analysis/Set Measurement Scale	Custom…		image.analysis.setMeasurementScale.custom
 Image/Analysis/Select Data Points	Custom…		image.analysis.selectDataPoints
 Image/Analysis	Record Measurements		image.analysis.recordMeasurements
 Image/Analysis	---		---

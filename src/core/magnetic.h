@@ -1,0 +1,59 @@
+// Lasso magnétique : un contour de sélection qui se colle aux bords les plus nets près du pointeur (règles de
+// PhotoCraft, crates/algo/src/magnetic.rs).
+//
+// Entre deux points d'ancrage, le contour est le chemin de pixels 8-connexe le moins coûteux, où les pixels sur un
+// bord net et bien placé coûtent peu : le « fil vivant » de Mortensen et Barrett (Intelligent Scissors, 1995).
+// Le coût d'un lien mêle la force du bord, son centre (suppression des non-maxima) et la direction du gradient ;
+// la recherche reste dans un couloir de la largeur de détection autour du trajet du pointeur, qui tire un peu le
+// contour vers lui là où il n'y a pas de bord. Les points sur un bord sont placés à son centre sous-pixel.
+#pragma once
+
+#include "types.h"
+
+#include <functional>
+#include <map>
+#include <utility>
+#include <vector>
+
+namespace img {
+
+struct MagneticSettings {
+    double width = 10;    // largeur de détection (1 à 256 px)
+    float contrast = 0.1f; // contraste (0,01 à 1)
+    MagneticSettings clamped() const;
+};
+
+using Point2 = std::pair<double, double>;
+
+class EdgeTracer {
+public:
+    // Lit les pixels RGBA prémultipliés d'un rectangle (dans l'image), ligne par ligne
+    using Fetch = std::function<void(Rect, std::vector<Rgba8>&)>;
+    EdgeTracer(Rect bounds, Fetch fetch) : bounds_(bounds), fetch_(std::move(fetch)) {}
+
+    // Où va un point d'ancrage posé près de p : le centre du bord le plus marqué dans la largeur de détection,
+    // ou p lui-même (gardé dans l'image) si aucun bord n'atteint le contraste
+    Point2 snap(Point2 p, MagneticSettings s);
+    // Le contour de from à to le long des bords proches de guide (trajet du pointeur entre les deux)
+    std::vector<Point2> trace(Point2 from, Point2 to, const std::vector<Point2>& guide, MagneticSettings s);
+
+    size_t cachedPixels() const;
+
+private:
+    struct Field;
+    Field field(Rect area);
+    std::vector<Rgba8> pixels(Rect r);
+    std::vector<Point2> tracePiece(Point2 a, Point2 b, const std::vector<Point2>& guide, MagneticSettings s);
+    Point2 clampPoint(Point2 p) const;
+    std::pair<int, int> pixel(Point2 p) const;
+
+    Rect bounds_;
+    Fetch fetch_;
+    std::map<std::pair<int, int>, std::vector<Rgba8>> blocks_;
+};
+
+// Ramer–Douglas–Peucker : retire les points à moins de tol de la droite de leurs voisins gardés
+std::vector<Point2> simplifyPolyline(const std::vector<Point2>& p, double tol);
+double polylineLength(const std::vector<Point2>& p);
+
+} // namespace img

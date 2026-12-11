@@ -4,6 +4,7 @@
 
 #include <QBoxLayout>
 #include <QListWidget>
+#include <QMenu>
 #include <QSignalBlocker>
 
 HistoryPanel::HistoryPanel(QWidget* parent) : QWidget(parent)
@@ -14,6 +15,34 @@ HistoryPanel::HistoryPanel(QWidget* parent) : QWidget(parent)
     root->addWidget(list_);
     connect(list_, &QListWidget::currentRowChanged, this, [this](int row) {
         if (session_ && row >= 0) session_->jumpTo(row);
+    });
+    // Clic droit : le menu de Photoshop
+    list_->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(list_, &QWidget::customContextMenuRequested, this, [this](QPoint pos) {
+        if (!session_) return;
+        const int row = list_->indexAt(pos).row();
+        const img::History& h = session_->history();
+        QMenu menu;
+        menu.addAction(tr("Avancer d'un pas"), this, [this] { session_->redo(); })->setEnabled(h.canRedo());
+        menu.addAction(tr("Reculer d'un pas"), this, [this] { session_->undo(); })->setEnabled(h.index() > 0);
+        menu.addSeparator();
+        menu.addAction(tr("Nouveau document"), this, [this, row] {
+            // Un document d'après l'état cliqué, sans changer l'état du document
+            const int current = session_->history().index();
+            if (row >= 0) session_->jumpTo(row);
+            emit commandRequested(QStringLiteral("image.duplicate"));
+            if (session_ && row >= 0) session_->jumpTo(current);
+        });
+        menu.addAction(tr("Nouvel instantané…"))->setEnabled(false); // pas encore fait
+        menu.addAction(tr("Supprimer"), this, [this, row] { session_->deleteHistoryFrom(row); })->setEnabled(row > 0);
+        menu.addAction(tr("Effacer l'historique"), this, [this] { session_->purgeHistory(); })->setEnabled(h.count() > 1);
+        if (contextChoice_ >= 0) { // tests : sans ouvrir le menu
+            QAction* a = menu.actions().value(contextChoice_);
+            contextChoice_ = -1;
+            if (a && a->isEnabled()) a->trigger();
+            return;
+        }
+        menu.exec(list_->viewport()->mapToGlobal(pos));
     });
 }
 

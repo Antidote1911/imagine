@@ -5,15 +5,16 @@
 #include <QString>
 #include <QStyleFactory>
 
+// Couleurs de la palette sombre « Pro » de PhotoCraft (la plus sombre des quatre de Photoshop) : fond des
+// panneaux 50, zone de travail 40, joints 30, champs 36 bordés de 74, accent bleu (55, 142, 240).
 namespace theme {
 
 namespace {
-const QColor kWindow(0x2b, 0x2b, 0x2e);
-const QColor kPanel(0x33, 0x33, 0x37);
-const QColor kBase(0x24, 0x24, 0x27);
-const QColor kText(0xdc, 0xdc, 0xde);
-const QColor kDim(0x8a, 0x8a, 0x90);
-const QColor kAccent(0x3d, 0x8b, 0xfd);
+const QColor kWindow(50, 50, 50);
+const QColor kBase(36, 36, 36);
+const QColor kText(222, 222, 222);
+const QColor kDim(128, 128, 128);
+const QColor kAccent(55, 142, 240);
 } // namespace
 
 void apply(QApplication& app)
@@ -23,47 +24,89 @@ void apply(QApplication& app)
     p.setColor(QPalette::Window, kWindow);
     p.setColor(QPalette::WindowText, kText);
     p.setColor(QPalette::Base, kBase);
-    p.setColor(QPalette::AlternateBase, kPanel);
+    p.setColor(QPalette::AlternateBase, kWindow);
     p.setColor(QPalette::Text, kText);
-    p.setColor(QPalette::Button, kPanel);
+    p.setColor(QPalette::Button, kWindow);
     p.setColor(QPalette::ButtonText, kText);
-    p.setColor(QPalette::ToolTipBase, kPanel);
+    p.setColor(QPalette::ToolTipBase, kWindow);
     p.setColor(QPalette::ToolTipText, kText);
     p.setColor(QPalette::PlaceholderText, kDim);
     p.setColor(QPalette::Highlight, kAccent);
     p.setColor(QPalette::HighlightedText, Qt::white);
     p.setColor(QPalette::Link, kAccent);
+    p.setColor(QPalette::Light, QColor(66, 66, 66));
+    p.setColor(QPalette::Midlight, QColor(60, 60, 60));
+    p.setColor(QPalette::Mid, QColor(40, 40, 40));
+    p.setColor(QPalette::Dark, QColor(30, 30, 30));
+    p.setColor(QPalette::Shadow, QColor(20, 20, 20));
     for (QPalette::ColorRole role : {QPalette::WindowText, QPalette::Text, QPalette::ButtonText})
         p.setColor(QPalette::Disabled, role, kDim);
     app.setPalette(p);
     app.setStyleSheet(QStringLiteral(
-        "QToolTip { border: 1px solid #55555a; padding: 3px; }"
+        "QToolTip { border: 1px solid #4a4a4a; padding: 3px; }"
         "QToolBar { border: none; spacing: 2px; padding: 3px; }"
         "QToolBar QToolButton { padding: 5px 8px; border-radius: 4px; }"
-        "QToolBar QToolButton:checked { background: #3d8bfd; color: white; }"
-        "QStatusBar QLabel { color: #8a8a90; padding: 0 8px; }"
-        "QSplitter::handle { background: #1c1c1e; }"
+        "QToolBar QToolButton:hover { background: #424242; }"
+        "QToolBar QToolButton:checked { background: #378ef0; color: white; }"
+        "QStatusBar { background: #323232; }"
+        "QStatusBar QLabel { color: #b2b2b2; padding: 0 8px; }"
+        "QSplitter::handle { background: #1e1e1e; }"
+        // Champs plats, comme PhotoCraft : fond 36, bord 74 d'un pixel, coins de 4 px, flèche Lucide
+        "QComboBox, QLineEdit, QAbstractSpinBox { background: #242424; color: #dedede; border: 1px solid #4a4a4a;"
+        " border-radius: 4px; padding: 2px 6px; min-height: 18px; selection-background-color: #378ef0; }"
+        "QComboBox:hover, QLineEdit:hover, QAbstractSpinBox:hover { border-color: #5e5e5e; }"
+        "QComboBox:focus, QLineEdit:focus, QAbstractSpinBox:focus { border-color: #378ef0; }"
+        "QComboBox:disabled, QLineEdit:disabled, QAbstractSpinBox:disabled { color: #808080; border-color: #3a3a3a; }"
+        "QComboBox { padding-right: 20px; }"
+        "QComboBox::drop-down { border: none; width: 20px; subcontrol-origin: padding; subcontrol-position: center right; }"
+        "QComboBox::down-arrow { image: url(:/theme/chevron-down.svg); width: 12px; height: 12px; }"
+        "QComboBox::down-arrow:disabled { image: none; }"
+        "QComboBox QAbstractItemView { background: #323232; border: 1px solid #1e1e1e; outline: none;"
+        " selection-background-color: #378ef0; selection-color: white; }"
+        "QAbstractSpinBox { padding-right: 16px; }"
+        "QAbstractSpinBox::up-button, QAbstractSpinBox::down-button { border: none; width: 14px;"
+        " subcontrol-origin: border; }"
+        "QAbstractSpinBox::up-button { subcontrol-position: top right; margin: 1px 2px 0 0; }"
+        "QAbstractSpinBox::down-button { subcontrol-position: bottom right; margin: 0 2px 1px 0; }"
+        "QAbstractSpinBox::up-arrow { image: url(:/theme/chevron-up.svg); width: 9px; height: 9px; }"
+        "QAbstractSpinBox::down-arrow { image: url(:/theme/chevron-down.svg); width: 9px; height: 9px; }"
+        "QAbstractSpinBox::up-arrow:disabled, QAbstractSpinBox::down-arrow:disabled { image: none; }"
+        "QAbstractSpinBox::up-button:hover, QAbstractSpinBox::down-button:hover { background: #3a3a3a; }"
+        // Menus
+        "QMenuBar { background: transparent; }"
+        "QMenuBar::item { background: transparent; padding: 4px 8px; border-radius: 4px; }"
+        "QMenuBar::item:selected { background: #424242; }"
+        "QMenu { background: #323232; border: 1px solid #1e1e1e; padding: 4px 0; }"
+        "QMenu::item { padding: 4px 24px 4px 24px; }"
+        "QMenu::item:selected { background: #378ef0; color: white; }"
+        "QMenu::item:disabled { color: #808080; background: transparent; }"
+        "QMenu::separator { height: 1px; background: #1e1e1e; margin: 4px 0; }"
+        // Onglets des documents, comme PhotoCraft : bande 30, onglet actif 55, croix discrète
         "QTabWidget::pane { border: none; }"
-        "QTabBar { qproperty-drawBase: 0; }"));
+        "QTabBar { qproperty-drawBase: 0; background: #1e1e1e; }"
+        "QTabBar::tab { background: #1e1e1e; color: #b2b2b2; padding: 5px 10px 5px 12px; border: none;"
+        " margin-right: 1px; }"
+        "QTabBar::tab:selected { background: #373737; color: #dedede; }"
+        "QTabBar::tab:hover:!selected { background: #2a2a2a; }"
+        "QTabBar::close-button { image: url(:/theme/x.svg); subcontrol-position: right; width: 12px; height: 12px;"
+        " margin-left: 4px; }"
+        "QTabBar::close-button:hover { image: url(:/theme/x-hover.svg); }"));
 }
 
 QString dockStyleSheet()
 {
     return QStringLiteral(
-        "ads--CDockAreaWidget { background: #2b2b2e; }"
-        "ads--CDockAreaTitleBar { background: #242427; border-bottom: 1px solid #1c1c1e; }"
-        "ads--CDockWidgetTab { background: #242427; padding: 0 6px; }"
-        "ads--CDockWidgetTab[activeTab=\"true\"] { background: #333337; }"
-        "ads--CDockWidgetTab QLabel { color: #8a8a90; }"
-        "ads--CDockWidgetTab[activeTab=\"true\"] QLabel { color: #dcdcde; }"
-        "ads--CDockWidget { background: #2b2b2e; border: none; }"
+        "ads--CDockAreaWidget { background: #323232; }"
+        // Onglets des panneaux comme Photoshop et PhotoCraft : bande 30, onglet actif de la couleur du panneau
+        "ads--CDockAreaTitleBar { background: #1e1e1e; border: none; }"
+        "ads--CDockWidgetTab { background: #1e1e1e; padding: 0 8px; border: none; }"
+        "ads--CDockWidgetTab[activeTab=\"true\"] { background: #323232; }"
+        "ads--CDockWidgetTab QLabel { color: #808080; }"
+        "ads--CDockWidgetTab[activeTab=\"true\"] QLabel { color: #dedede; }"
+        "ads--CDockWidget { background: #323232; border: none; }"
         "ads--CDockContainerWidget > QSplitter { padding: 0; }"
-        "ads--CAutoHideSideBar { background: #2b2b2e; border: none; }"
-        "ads--CAutoHideTab { background: #2b2b2e; color: #8a8a90; border: none; padding: 4px 2px; }"
-        "ads--CAutoHideTab:hover { color: #dcdcde; }"
-        "ads--CAutoHideDockContainer { background: #2b2b2e; border: 1px solid #1c1c1e; }"
-        "ads--CDockContainerWidget ads--CDockSplitter::handle { background: #1c1c1e; }"
-        "ads--CDockContainerWidget ads--CDockSplitter::handle:hover { background: #3d8bfd; }");
+        "ads--CDockContainerWidget ads--CDockSplitter::handle { background: #1e1e1e; }"
+        "ads--CDockContainerWidget ads--CDockSplitter::handle:hover { background: #378ef0; }");
 }
 
 } // namespace theme

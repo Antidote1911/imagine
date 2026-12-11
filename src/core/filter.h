@@ -1,0 +1,267 @@
+// Filtres du menu Filtre (Flou, Netteté, Bruit…). Les règles et les noyaux viennent de PhotoCraft
+// (crates/algo/src/blur.rs, sharpen/exact.rs, noise.rs), qui les a mesurés sur Photoshop.
+//
+// Les calculs travaillent sur une image RGBA en flottants non prémultipliés (0 à 1), w × h, rangée par lignes ;
+// les filtres de voisinage prolongent les bords de l'image (comme Photoshop au bord du document) et mélangent
+// les couleurs en prémultiplié.
+#pragma once
+
+#include "layer.h"
+#include "mask.h"
+
+#include <array>
+#include <functional>
+#include <vector>
+
+namespace img {
+
+using FloatImage = std::vector<float>; // RGBA non prémultiplié, 4 flottants par pixel
+
+// Applique fn aux pixels du calque dans le document (zone docBounds), puis garde le résultat dosé par la
+// sélection ; keepAlpha (pixels transparents verrouillés, masque de fusion) garde l'alpha d'avant. Rend la
+// zone modifiée (dans le document).
+Rect applyFilter(Plane& layer, const Rect& docBounds, const Mask& selection, bool keepAlpha,
+                 const std::function<void(FloatImage& px, int w, int h, int x0, int y0)>& fn);
+
+// Noyau du flou gaussien de rayon radius (son écart type) : en dessous de 1, la largeur est choisie pour que
+// la variance soit exactement radius² (PhotoCraft, gaussian_blur_kernel)
+std::vector<float> gaussianBlurKernel(float radius);
+// Largeurs (impaires) de n flous par moyenne successifs qui font un flou gaussien d'écart type sigma (Kovesi)
+std::vector<int> boxesForGauss(float sigma, int n);
+
+void gaussianBlur(FloatImage& px, int w, int h, float radius);  // Flou gaussien (Flou : rayon 0,6)
+void boxBlur(FloatImage& px, int w, int h, int radius);         // Flou par moyenne
+void blurMore(FloatImage& px, int w, int h);                    // Plus flou : [1 2 1 ; 2 2 2 ; 1 2 1] / 14
+void averageColor(FloatImage& px, int w, int h, const std::vector<uint8_t>* weights); // Moyenne
+// Accentuation : quantité en %, rayon en pixels, seuil en niveaux (Netteté : 60 %, 0,5 ; Plus net : 150 %, 0,6 ;
+// Contours plus nets : 100 %, 0,8, seuil 6)
+void unsharpMask(FloatImage& px, int w, int h, float amount, float radius, float threshold);
+// Ajout de bruit : quantité en %, uniforme ou gaussien, monochromatique ; bruit fonction de la position dans le
+// document (x0, y0 : coin de l'image) et de la graine
+void addNoise(FloatImage& px, int w, int h, int x0, int y0, float amount, bool gaussian, bool monochromatic, uint32_t seed);
+// Médiane sur un disque de rayon radius (chaque couche à part) ; avec un seuil (Antipoussière), un pixel ne
+// prend la médiane que s'il s'en écarte de plus de threshold niveaux
+void median(FloatImage& px, int w, int h, int radius, float threshold = -1);
+// Flou de surface : moyenne sur un carré de rayon radius, pondérée par max(0, 1 - |v - v0| / t), t = seuil × 2,5
+// (Flou intérieur : rayon 2, seuil 12)
+void surfaceBlur(FloatImage& px, int w, int h, int radius, float threshold);
+
+// Passe-haut : 0,5 + (pixel - flou gaussien de rayon radius)
+void highPass(FloatImage& px, int w, int h, float radius);
+// Minimum ou Maximum sur un carré (Conserver : Équerrage) ou un disque (Arrondi), couches à part
+void minMax(FloatImage& px, int w, int h, float radius, bool maximum, bool round);
+// Translation de dx, dy pixels dans l'image ; zones indéfinies : remplies de fill (transparent, ou la couleur
+// d'arrière-plan), répétition des pixels du bord, ou bouclage
+enum class Undefined { Fill, Repeat, Wrap };
+void offset(FloatImage& px, int w, int h, int dx, int dy, Undefined undefined, const float fill[4]);
+// Mosaïque : moyenne de cellules carrées de cell pixels, alignées sur le coin du document (x0, y0 : coin de l'image)
+void mosaic(FloatImage& px, int w, int h, int x0, int y0, int cell);
+// Estampage : relief gris d'après l'écart de luminosité le long de l'angle (degrés), hauteur en pixels, gain en %
+void emboss(FloatImage& px, int w, int h, float angle, float height, float amount);
+void findEdges(FloatImage& px, int w, int h); // Tracé des contours : Sobel par couche, contours sombres sur blanc
+void solarize(FloatImage& px, int w, int h);  // Solarisation : les valeurs au-dessus de 0,5 sont inversées
+
+// Flou directionnel : moyenne d'échantillons sur un segment centré, angle en degrés, distance en pixels
+void motionBlur(FloatImage& px, int w, int h, float angle, float distance);
+// Flou radial dans le cadre (centre en fraction du cadre) : Rotation (arc de amount degrés) ou Zoom ; qualité
+// Brouillon, Bonne, Supérieure (au plus 64, 256, 4096 intervalles)
+enum class RadialMethod { Spin, Zoom };
+void radialBlur(FloatImage& px, int w, int h, Rect frame, float amount, RadialMethod method, int quality, float cx, float cy);
+
+// Torsions, dans le cadre (zone de la sélection, sinon l'image) : correspondance inverse et échantillonnage
+// bilinéaire, bords du cadre répétés
+void twirl(FloatImage& px, int w, int h, Rect frame, float angle);        // Tourbillon (degrés)
+void pinch(FloatImage& px, int w, int h, Rect frame, float amount);       // Contraction (-100 à 100 %)
+enum class SpherizeMode { Normal, Horizontal, Vertical };
+void spherize(FloatImage& px, int w, int h, Rect frame, float amount, SpherizeMode mode); // Sphérisation
+enum class RippleSize { Small, Medium, Large };
+void ripple(FloatImage& px, int w, int h, Rect frame, float amount, RippleSize size);     // Ondulation
+enum class WaveType { Sine, Triangle, Square };
+struct WaveSpec {
+    int generators = 5;
+    float wavelengthMin = 10, wavelengthMax = 120, amplitudeMin = 5, amplitudeMax = 35;
+    WaveType type = WaveType::Sine;
+    bool wrap = false; // zones non définies : boucler, sinon répéter les pixels du bord
+    uint32_t seed = 0;
+};
+void wave(FloatImage& px, int w, int h, Rect frame, const WaveSpec& spec);              // Onde
+void polarCoordinates(FloatImage& px, int w, int h, Rect frame, bool toPolar);          // Coordonnées polaires
+
+// Nuages entre la couleur de premier plan et celle d'arrière-plan (opaques) ; par différence, soustraits des
+// pixels (alpha gardé). Taille des nuages : le quart du plus grand côté de l'image
+void clouds(FloatImage& px, int w, int h, uint32_t seed, bool difference, const float fg[3], const float bg[3]);
+void facet(FloatImage& px, int w, int h);    // Facettes : moyenne du quadrant 3 × 3 le plus uni
+void fragment(FloatImage& px, int w, int h); // Fragmentation : moyenne de quatre copies décalées de 4 pixels
+enum class DiffuseMode { Normal, DarkenOnly, LightenOnly, Anisotropic };
+void diffuse(FloatImage& px, int w, int h, int x0, int y0, DiffuseMode mode, uint32_t seed); // Diffusion
+// Courbes de niveau : lignes noires sur blanc là où chaque couche franchit le niveau (côté Inférieur ou Supérieur)
+void traceContour(FloatImage& px, int w, int h, float level, bool upper);
+enum class WindMethod { Wind, Blast, Stagger };
+void wind(FloatImage& px, int w, int h, int x0, int y0, WindMethod method, bool fromRight, uint32_t seed); // Soufflerie
+
+// Filtre › Esthétiques › Peinture à l'huile (PhotoCraft, crates/algo/src/oil.rs) : lissage le long du champ de
+// directions du tenseur de structure (convolution intégrale de ligne), stries de poils, relief éclairé
+struct OilSpec {
+    float stylization = 4;  // 0,1 à 10
+    float cleanliness = 5;  // 0 à 10
+    float scale = 1;        // 0,1 à 10
+    float bristleDetail = 5; // 0 à 10
+    bool lighting = true;
+    float angle = -60;      // degrés
+    float shine = 1;        // 0 à 10
+};
+void oilPaint(FloatImage& px, int w, int h, int x0, int y0, const OilSpec& spec);
+
+// Filtre › Esthétiques › Extrusion (PhotoCraft, stylize2.rs) : la zone est découpée en cases carrées, poussées
+// vers l'observateur en blocs (faces avant décalées loin du centre, côtés ombrés) ou en pyramides
+struct ExtrudeSpec {
+    bool pyramids = false;
+    float size = 30;  // 2 à 255
+    float depth = 30; // 1 à 255
+    bool levelBased = false; // hauteur d'après la luminosité de la case, sinon au hasard
+    bool solidFront = false;
+    bool maskIncomplete = false;
+    uint32_t seed = 0;
+};
+void extrude(FloatImage& px, int w, int h, const ExtrudeSpec& spec);
+
+// Filtre › Bruit › Réduction du bruit (PhotoCraft, denoise.rs) : lissage de la luminance qui respecte les bords
+// (filtre guidé), lissage de la chrominance guidé par la luminance nettoyée, accentuation des détails
+struct DenoiseSpec {
+    float strength = 6;      // Intensité, 0 à 10
+    float preserve = 60;     // Conserver les détails, %
+    float color = 45;        // Réduire le bruit de la couleur, %
+    float sharpen = 25;      // Accentuer les détails, %
+    bool jpeg = false;       // Supprimer l'artefact JPEG
+};
+void reduceNoise(FloatImage& px, int w, int h, int x0, int y0, const DenoiseSpec& spec);
+
+// Filtre › Rendu › Halo (PhotoCraft, lens_flare.rs, tables mesurées sur Photoshop) : disques, traînées et
+// rayons d'un reflet d'objectif, éclaircissant l'image ; centre en fraction de la zone (0..1), luminosité
+// 10 à 300 %
+enum class FlareLens { Zoom, Prime35, Prime105, Movie };
+struct Path;
+
+// Filtre › Rendu › Eclairage (PhotoCraft, render.rs) : lumières spot, point ou infinie sur la surface de l'image,
+// éventuellement en relief d'après une couche de texture. Positions en fraction de la zone (0..1).
+struct LightSpec {
+    enum class Kind { Spot, Point, Infinite } kind = Kind::Spot;
+    float x = 0.25f, y = 0.2f, z = 0.6f;            // position ; z en fraction du petit côté
+    float targetX = 0.5f, targetY = 0.55f;          // spot : point visé
+    float angle = 135, elevation = 45;              // infinie : direction (degrés)
+    float color[3] = {1, 1, 1};
+    float intensity = 75;                           // -100 à 100
+    float cone = 45;                                // spot : demi-angle du cône (1 à 89)
+    float hotspot = 50;                             // spot : ton direct, % du cône
+    float radius = 0.8f;                            // point : portée en fraction du petit côté
+};
+struct LightingSpec {
+    std::vector<LightSpec> lights{LightSpec{}};
+    float gloss = 0, metallic = 0, exposure = 0, ambience = 8; // -100 à 100
+    enum class Texture { None, Red, Green, Blue, Alpha, Luminance } texture = Texture::None;
+    float height = 50; // 0 à 100
+    bool whiteIsHigh = true;
+};
+void lightingEffects(FloatImage& px, int w, int h, const LightingSpec& spec);
+
+// Filtre › Galerie d'effets de flou (PhotoCraft, gallery.rs) : flou gaussien variable d'un pixel à l'autre,
+// mélange de niveaux de flou. Positions en fraction de la zone, distances en fraction du petit côté ; flou en
+// pixels (0 à 500).
+void tiltShift(FloatImage& px, int w, int h, float blur, float centerX, float centerY, float angle, float focus, float transition);
+struct IrisPin {
+    float x = 0.5f, y = 0.5f;
+    float radiusX = 0.35f, radiusY = 0.25f;
+    float angle = 0;
+    float roundness = 0; // 0 (ellipse) à 100 (rectangle arrondi)
+    float feather = 0.5f; // cœur net, fraction de l'ellipse
+    float blur = 15;
+};
+void irisBlur(FloatImage& px, int w, int h, const std::vector<IrisPin>& pins);
+struct FieldPin {
+    float x = 0.5f, y = 0.5f;
+    float blur = 15;
+};
+void fieldBlur(FloatImage& px, int w, int h, const std::vector<FieldPin>& pins);
+// Flou de rotation : dans chaque ellipse, flou le long d'arcs autour de son centre (blurAngle degrés)
+struct SpinPin {
+    float x = 0.5f, y = 0.5f;
+    float radiusX = 0.3f, radiusY = 0.3f;
+    float angle = 0;
+    float blurAngle = 15; // 0 à 360
+};
+void spinBlur(FloatImage& px, int w, int h, const std::vector<SpinPin>& pins);
+// Flou de tracé : flou directionnel qui suit les tracés (tangentes pondérées par l'inverse de la distance), de
+// longueur Vitesse, diminuée vers la fin du tracé par Effilé (%)
+struct BlurPath {
+    std::vector<std::array<float, 2>> points{{0.2f, 0.5f}, {0.8f, 0.5f}};
+    float speed = 50;
+    float taper = 0;
+};
+void pathBlur(FloatImage& px, int w, int h, const std::vector<BlurPath>& paths);
+
+// Filtre › Flou › Flou de l'objectif (PhotoCraft, blur2.rs) : noyau en forme de diaphragme (polygone arrondi
+// par la courbure), spéculaires éclaircies avant le flou, rayon selon l'écart à la distance focale dans la
+// carte de profondeur, puis bruit
+struct LensSpec {
+    float radius = 15;     // 0 à 100
+    int blades = 6;        // 3 à 8
+    float curvature = 0;   // 0 à 100
+    float rotation = 0;    // degrés
+    enum class Depth { None, Transparency, Map } depth = Depth::None;
+    float focal = 0;       // 0 à 255
+    bool invert = false;
+    float brightness = 0;  // 0 à 100
+    float threshold = 255; // 0 à 255
+    float noise = 0;       // 0 à 100
+    bool gaussian = false;
+    bool mono = false;
+    uint32_t seed = 0;
+};
+// depthMap : w × h valeurs 0..1 (Depth::Map)
+void lensBlur(FloatImage& px, int w, int h, int x0, int y0, const LensSpec& spec, const std::vector<float>* depthMap = nullptr);
+// Filtre › Flou › Flou de forme : moyenne sur une forme personnalisée posée dans un carré de côté 2 × rayon
+// (comme PhotoCraft, CustomShapeBlur : la forme pleine sert de noyau)
+void shapeBlur(FloatImage& px, int w, int h, float radius, const Path& shape);
+void lensFlare(FloatImage& px, int w, int h, float brightness, float centerX, float centerY, FlareLens lens);
+
+// Désentrelacement : les lignes paires ou impaires (comptées à partir de 1) sont remplacées par interpolation
+// (moyenne des lignes voisines) ou par duplication (ligne du dessus)
+void deinterlace(FloatImage& px, int w, int h, bool eliminateEven, bool interpolate);
+void ntscColors(FloatImage& px, int w, int h); // Couleurs NTSC : chrominance réduite jusqu'aux limites du signal
+// Personnalisé : noyau 5 × 5 (25 valeurs par lignes, 0 = sans effet), échelle et décalage
+void customKernel(FloatImage& px, int w, int h, const std::array<float, 25>& kernel, float scale, float offset);
+enum class HsbModel { Rgb, Hsb, Hsl };
+void hsbHsl(FloatImage& px, int w, int h, HsbModel input, HsbModel output); // TSL/TSI
+// Cristallisation : cellules de Voronoï autour de points tirés, chacune de la couleur de son point
+void crystallize(FloatImage& px, int w, int h, int x0, int y0, float cell, uint32_t seed);
+// Pointillisme : points de taille variable sur un fond de la couleur d'arrière-plan
+void pointillize(FloatImage& px, int w, int h, int x0, int y0, float cell, uint32_t seed, const float background[3]);
+enum class MezzotintType { FineDots, MediumDots, GrainyDots, CoarseDots, ShortLines, MediumLines, LongLines, ShortStrokes, MediumStrokes, LongStrokes };
+void mezzotint(FloatImage& px, int w, int h, int x0, int y0, MezzotintType type, uint32_t seed);
+// Demi-teintes couleur : trames tournées (angles des couches en degrés), rayon maximal des points en pixels
+void colorHalftone(FloatImage& px, int w, int h, float maxRadius, const float angles[3]);
+
+// Cisaillement : chaque ligne glisse de la courbe (Catmull-Rom) passant par points (t de haut en bas, 0 à 1 ;
+// décalage en demi-largeurs, -1 à 1) ; zones non définies : boucler, sinon répéter les pixels du bord
+void shear(FloatImage& px, int w, int h, Rect frame, std::vector<std::array<float, 2>> points, bool wrap);
+// Filtre › Torsion › Dispersion (PhotoCraft, distort2.rs) : la première couche de la carte (rouge) décale
+// horizontalement, la deuxième (vert) verticalement ; le gris moyen ne décale pas ; 100 % et un contraste
+// plein décalent de 128 px. La carte (mw × mh, RGBA non prémultiplié) est étirée sur le cadre ou juxtaposée.
+void displace(FloatImage& px, int w, int h, Rect frame, float scaleX, float scaleY, bool stretch, bool wrap, const FloatImage& map, int mw, int mh);
+float shearCurveAt(std::vector<std::array<float, 2>> points, float t); // la courbe du Cisaillement (pour l'afficher)
+enum class ZigZagStyle { AroundCenter, OutFromCenter, PondRipples };
+void zigzag(FloatImage& px, int w, int h, Rect frame, float amount, float ridges, ZigZagStyle style); // Zigzag
+// Flou optimisé : moyenne des voisins (disque de rayon radius) proches de la couleur du pixel (seuil en niveaux) ;
+// qualité Basse, Moyenne, Elevée ; modes Normal, Contour seul, Contour en incrustation
+enum class SmartBlurMode { Normal, EdgeOnly, OverlayEdge };
+void smartBlur(FloatImage& px, int w, int h, float radius, float threshold, int quality, SmartBlurMode mode);
+// Fibres entre la couleur de premier plan et celle d'arrière-plan (variance, intensité 1 à 64)
+void fibers(FloatImage& px, int w, int h, float variance, float strength, uint32_t seed, const float fg[3], const float bg[3]);
+// Netteté optimisée (base) : accentuation qui épargne les faibles écarts (réduction du bruit en %)
+void smartSharpen(FloatImage& px, int w, int h, float amount, float radius, float reduceNoise);
+// Carrelage : count carreaux sur le plus petit côté, décalés au hasard jusqu'à maxOffset % ; les vides prennent
+// l'arrière-plan, le premier plan, l'image inversée ou l'image d'origine
+enum class TileFill { Background, Foreground, Inverse, Unaltered };
+void tiles(FloatImage& px, int w, int h, int count, float maxOffset, TileFill fill, const float fg[3], const float bg[3], uint32_t seed);
+
+} // namespace img

@@ -18,8 +18,9 @@ class QWidget;
 struct ImageSizeChoice {
     int width, height;
     img::Resample method;
+    double resolution; // pixels par pouce
 };
-std::optional<ImageSizeChoice> askImageSize(QWidget* parent, int width, int height, int maxSide);
+std::optional<ImageSizeChoice> askImageSize(QWidget* parent, int width, int height, int maxSide, double ppi = 72);
 
 // Renvoie le nouveau rectangle du document, dans les coordonnées du document actuel.
 // Couleur d'extension de la zone de travail, dans l'ordre de Photoshop.
@@ -29,7 +30,7 @@ struct CanvasChoice {
     CanvasColor color = CanvasColor::Background;
 };
 // hasBackground : la couleur ne sert qu'au calque Arrière-plan ; sans lui, elle est grisée.
-std::optional<CanvasChoice> askCanvasSize(QWidget* parent, int width, int height, int maxSide, bool hasBackground);
+std::optional<CanvasChoice> askCanvasSize(QWidget* parent, int width, int height, int maxSide, bool hasBackground, double ppi = 72);
 
 struct TrimChoice {
     img::TrimBasis basis;
@@ -43,15 +44,34 @@ std::optional<double> askRotation(QWidget* parent);
 // Calque › Verrouiller les calques : verrous cochés (bits de img::Lock).
 std::optional<uint8_t> askLocks(QWidget* parent, uint8_t current);
 
+// Boîtes de Sélection › Modifier : une valeur en pixels, et pour certaines la case « Appliquer l'effet aux
+// limites de la zone de travail ».
+struct ModifyChoice {
+    double value = 1;
+    bool atCanvasBounds = false;
+};
+// Avertissement de Photoshop quand un contour progressif ne laisse aucun pixel sélectionné à plus de 50 % (la
+// sélection est gardée, mais son contour n'est pas visible).
+void warnIfOutlineHidden(QWidget* parent, const img::Mask& selection);
+std::optional<ModifyChoice> askSelectionModify(QWidget* parent, const QString& title, const QString& label, double min, double max, int decimals,
+                                               ModifyChoice current, bool boundsOption);
+
 // Calque › Nouveau › Groupe… et Groupe d'après des calques… : nom, mode et opacité.
 struct GroupChoice {
     QString name;
     img::BlendMode mode = img::BlendMode::PassThrough;
     int opacity = 100;
+    int color = 0;                     // couleur du calque (layercolors.h)
+    bool clip = false;                 // « Utiliser le calque précédent pour créer un masque d'écrêtage »
+    std::optional<img::Rgba8> neutral; // « Remplir avec une couleur neutre » coché : cette couleur
 };
+// Couleur neutre d'un mode (celle qui ne change rien), et son nom ; rien pour les modes qui n'en ont pas
+std::optional<std::pair<img::Rgba8, QString>> neutralColor(img::BlendMode mode);
 std::optional<GroupChoice> askNewGroup(QWidget* parent, const QString& name, bool fromLayers);
 // Calque › Nouveau › Calque d'après l'arrière-plan… : la boîte « Nouveau calque » (nom, couleur, mode, opacité).
-std::optional<GroupChoice> askNewLayer(QWidget* parent, const QString& name);
+// full : 1 avec « Utiliser le calque précédent pour créer un masque d'écrêtage » (calques de réglage et de
+// remplissage) ; 2 la boîte de Calque › Nouveau › Calque… (masque d'écrêtage, couleur neutre)
+std::optional<GroupChoice> askNewLayer(QWidget* parent, const QString& name, int full = 0);
 
 // Supprimer un groupe : true pour le groupe et son contenu, false pour le groupe seul.
 std::optional<bool> askDeleteGroup(QWidget* parent);

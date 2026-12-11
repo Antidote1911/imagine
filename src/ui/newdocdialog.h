@@ -1,0 +1,30 @@
+// Fichier › Nouveau… : la boîte « Nouveau document » de Photoshop. En haut, les catégories (Récents,
+// Enregistrés, Photo, Impression, Graphisme et illustration, Web, Mobile, Film et vidéo) ; au centre, leurs
+// préréglages ; à droite, les « Détails du préréglage » (nom, largeur, hauteur et unité, orientation, plans de
+// travail, résolution, mode colorimétrique, contenu de l'arrière-plan, options avancées) ; Créer et Fermer.
+#pragma once
+
+#include <QColor>
+#include <QSize>
+#include <QString>
+
+#include <optional>
+
+class QWidget;
+
+struct NewDocumentSpec {
+    QString name;
+    int width = 0, height = 0;
+    double resolution = 72; // pixels par pouce
+    std::optional<QColor> background; // rien : transparent (« Calque 1 ») ; sinon le calque Arrière-plan
+};
+
+// backgroundColor : la couleur d'arrière-plan des outils ; clipboard : taille de l'image du presse-papiers
+// (préréglage « Presse-papiers » des récents, choisi d'office comme dans Photoshop)
+std::optional<NewDocumentSpec> askNewDocument(QWidget* parent, const QString& name, const QColor& backgroundColor,
+                                              std::optional<QSize> clipboard);
+
+// Conversions des unités de la boîte (pixels ↔ unité à la résolution donnée, en pixels par pouce) ; unités :
+// 0 pixels, 1 pouces, 2 centimètres, 3 millimètres, 4 points, 5 picas
+double pixelsToUnit(double px, int unit, double ppi);
+int unitToPixels(double value, int unit, double ppi);

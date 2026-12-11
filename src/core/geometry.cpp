@@ -239,6 +239,15 @@ void cropDocument(Document& doc, Rect r, bool deletePixels)
     }
     doc.setSize(r.w, r.h);
     doc.restore(std::move(layers), doc.active(), std::move(selection));
+    mapDocumentPoints(doc, [&](double x, double y) { return std::pair{x - r.x, y - r.y}; });
+}
+
+std::pair<int, int> fitSize(int width, int height, int boxW, int boxH, bool enlarge)
+{
+    if (width <= 0 || height <= 0) return {width, height};
+    const double k = std::min(double(boxW) / width, double(boxH) / height);
+    if (k > 1.0 && !enlarge) return {width, height};
+    return {std::max(1, int(std::lround(width * k))), std::max(1, int(std::lround(height * k)))};
 }
 
 void resizeDocument(Document& doc, int width, int height, Resample method)
@@ -270,6 +279,7 @@ void resizeDocument(Document& doc, int width, int height, Resample method)
     }
     doc.setSize(width, height);
     doc.restore(std::move(layers), doc.active(), std::move(selection));
+    mapDocumentPoints(doc, [&](double x, double y) { return std::pair{x * sx, y * sy}; });
 }
 
 void turnDocument(Document& doc, Turn turn)
@@ -295,12 +305,88 @@ void turnDocument(Document& doc, Turn turn)
     }
     doc.setSize(nw, nh);
     doc.restore(std::move(layers), doc.active(), std::move(selection));
+    mapDocumentPoints(doc, [&](double x, double y) {
+        switch (turn) {
+        case Turn::Rotate180: return std::pair{w - x, h - y};
+        case Turn::Rotate90Cw: return std::pair{h - y, x};
+        case Turn::Rotate90Ccw: return std::pair{y, w - x};
+        case Turn::FlipHorizontal: return std::pair{w - x, y};
+        case Turn::FlipVertical: return std::pair{x, h - y};
+        }
+        return std::pair{x, y};
+    });
 }
 
-void turnLayer(Layer& layer, Turn turn)
+Rect layerFrame(const Layer& layer)
 {
-    const Rect b = contentBounds(layer);
+    if (layer.group) return {};
+    Rect b = contentBounds(layer);
+    if (b.empty() && layer.vmask && layer.vmask->linked)
+        if (const auto cb = layer.vmask->path.controlBounds()) {
+            const int x0 = static_cast<int>(std::floor((*cb)[0])), y0 = static_cast<int>(std::floor((*cb)[1]));
+            b = {x0, y0, std::max(1, static_cast<int>(std::ceil((*cb)[2])) - x0), std::max(1, static_cast<int>(std::ceil((*cb)[3])) - y0)};
+        }
+    if (b.empty() && layer.adjustment && layer.mask) b = contentBounds(maskAsLayer(*layer.mask));
+    return b;
+}
+
+void turnLayer(Layer& layer, Turn turn, const Rect* about)
+{
+    const bool quarterTurn = turn == Turn::Rotate90Cw || turn == Turn::Rotate90Ccw;
+    if (layer.adjustment && layer.mask) {
+        // Calque de réglage : son masque tourne autour du centre de son contenu (PhotoCraft prend le cadre du
+        // masque d'un calque sans pixels), ou du cadre commun
+        throughMask(layer, [&](Layer& d) {
+            const Rect mb = contentBounds(d);
+            if (mb.empty()) return;
+            const Buffer out = turned(readLayer(d, mb), turn);
+            if (about) {
+                const int ow = quarterTurn ? about->h : about->w, oh = quarterTurn ? about->w : about->h;
+                const Rect o{about->x + floorDiv(about->w - ow, 2), about->y + floorDiv(about->h - oh, 2), ow, oh};
+                const Rect to = turnedAbout(mb, *about, o, turn);
+                writeLayer(d, out, to.x, to.y);
+                return;
+            }
+            writeLayer(d, out, mb.x + floorDiv(mb.w - out.w, 2), mb.y + floorDiv(mb.h - out.h, 2));
+        });
+        return;
+    }
+    Rect b = about ? *about : contentBounds(layer);
+    if (b.empty() && !about && layer.vmask && layer.vmask->linked) {
+        // Calque de forme : le cadre de son tracé
+        if (const auto cb = layer.vmask->path.controlBounds()) {
+            const int x0 = static_cast<int>(std::floor((*cb)[0])), y0 = static_cast<int>(std::floor((*cb)[1]));
+            b = {x0, y0, std::max(1, static_cast<int>(std::ceil((*cb)[2])) - x0), std::max(1, static_cast<int>(std::ceil((*cb)[3])) - y0)};
+        }
+    }
     if (b.empty()) return;
+    const bool quarter = turn == Turn::Rotate90Cw || turn == Turn::Rotate90Ccw;
+    {
+        const int ow = quarter ? b.h : b.w, oh = quarter ? b.w : b.h;
+        const double ox = b.x + floorDiv(b.w - ow, 2), oy = b.y + floorDiv(b.h - oh, 2);
+        const auto f = [&](double x, double y) {
+            const double u = x - b.x, v = y - b.y;
+            switch (turn) {
+            case Turn::Rotate180: return std::pair{ox + b.w - u, oy + b.h - v};
+            case Turn::Rotate90Cw: return std::pair{ox + b.h - v, oy + u};
+            case Turn::Rotate90Ccw: return std::pair{ox + v, oy + b.w - u};
+            case Turn::FlipHorizontal: return std::pair{ox + b.w - u, oy + v};
+            case Turn::FlipVertical: return std::pair{ox + u, oy + b.h - v};
+            }
+            return std::pair{x, y};
+        };
+        if (layer.vmask && layer.vmask->linked) mapPath(layer.vmask->path, f);
+        if (layer.text) {
+            // Le texte reste modifiable : sa matrice tourne avec le calque
+            const auto [x0, y0] = f(0, 0);
+            const auto [x1, y1] = f(1, 0);
+            const auto [x2, y2] = f(0, 1);
+            TextContent t = *layer.text;
+            t.transform({x1 - x0, y1 - y0, x2 - x0, y2 - y0, x0, y0});
+            layer.text = std::make_shared<const TextContent>(std::move(t));
+        }
+    }
+    if (!layer.hasPixels()) return;
     const Buffer out = turned(readLayer(layer, b), turn);
     // Même centre : un quart de tour échange largeur et hauteur autour de lui
     const Rect o{b.x + floorDiv(b.w - out.w, 2), b.y + floorDiv(b.h - out.h, 2), out.w, out.h};
@@ -362,8 +448,9 @@ bool makeBackground(Document& doc, int i, Rgba8 color)
     if (doc.hasBackground() || i < 0 || i >= doc.layerCount() || doc.isGroup(i)) return false;
     if (doc.moveSubtree(i, 0, 0) < 0 && (i != 0 || doc.depth(0) != 0)) return false;
     Layer& l = doc.layer(0);
-    if (l.mask) applyLayerMask(l);
+    if (l.mask) applyLayerMask(l, doc.bounds());
     l.mask.reset();
+    applyVectorMask(l);
     l.blend = BlendMode::Normal;
     l.opacity = 255;
     l.locks = 0;

@@ -38,6 +38,19 @@ private:
     enum class Drag { None, Square, Hue } drag_ = Drag::None;
 };
 
+// Nuances ajoutées par l'utilisateur (Ajouter au nuancier), gardées dans les réglages et partagées par tous les
+// nuanciers ouverts
+class SwatchStore : public QObject {
+    Q_OBJECT
+public:
+    static SwatchStore& instance();
+    QList<QPair<QColor, QString>> user() const;
+    void add(const QColor& color, const QString& name);
+    QString nextName() const; // « Nuancier 1 », « Nuancier 2 »…
+signals:
+    void changed();
+};
+
 class SwatchesPanel : public QWidget {
     Q_OBJECT
 public:
@@ -56,4 +69,9 @@ private:
 
     ToolState* tools_;
     QList<QColor> colors_;
+    QStringList names_;
+    void reload();
+public:
+    int swatchCount() const { return static_cast<int>(colors_.size()); }
+    QColor swatch(int i) const { return colors_.value(i); }
 };

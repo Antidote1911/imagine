@@ -1,9 +1,13 @@
 #include "layerspanel.h"
+#include "adjusticon.h"
 
 #include "blendcombo.h"
 #include "icons.h"
 #include "imagedialogs.h"
+#include "layercolors.h"
 #include "session.h"
+
+#include "core/effects.h"
 
 #include <QBoxLayout>
 #include <QComboBox>
@@ -11,7 +15,11 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QStackedWidget>
+#include <QCursor>
+#include <QFontDatabase>
 #include <QMouseEvent>
+#include <QMenu>
 #include <QPainter>
 #include <QSignalBlocker>
 #include <QSpinBox>
@@ -37,12 +45,82 @@ constexpr int kGroupRole = Qt::UserRole + 6;    // 0 : calque ; 1 : groupe ferm�
 constexpr int kSelectedRole = Qt::UserRole + 7; // sélectionné avec le calque actif
 constexpr int kShownRole = Qt::UserRole + 8;    // faux : un groupe parent est masqué (œil estompé)
 constexpr int kBackgroundRole = Qt::UserRole + 9; // calque Arrière-plan
+constexpr int kAdjustmentRole = Qt::UserRole + 10; // calque de réglage
+constexpr int kMissingFontRole = Qt::UserRole + 40; // calque de texte dont la police manque (triangle d'alerte)
+constexpr int kClipRole = Qt::UserRole + 11;       // 1 : calque écrêté ; 2 : base d'un masque d'écrêtage
+constexpr int kVMaskRole = Qt::UserRole + 12;      // vignette du masque vectoriel (QPixmap), absente sans lui
+constexpr int kEffectRole = Qt::UserRole + 13;    // −1 : calque ; −2 : « Effets » ; sinon index de l'effet
+constexpr int kColorRole = Qt::UserRole + 15;     // couleur du calque (0 : aucune)
+constexpr int kLinkedRole = Qt::UserRole + 16;    // lié à un calque sélectionné : chaînon en bout de ligne
+constexpr int kFxRole = Qt::UserRole + 14;        // calque avec style : 1 liste fermée, 2 ouverte
+constexpr int kTextRole = Qt::UserRole + 17;      // calque de texte
+constexpr int kFxWidth = 34;
+constexpr int kClipIndent = 16;
 constexpr int kIndent = 16, kArrowWidth = 16, kFolderW = 24;
 constexpr int kEyeWidth = 30, kThumbW = 44, kThumbH = 34, kRowHeight = 42;
 
 // Vignette d'un calque sur damier, échantillonnée dans les tuiles (peu coûteux même sur une grande image).
+// Couverture d'un tracé réduit à la taille d'une vignette (w × h pour un document de docW de large)
+std::vector<float> pathThumb(const img::Path& path, double scale, int w, int h)
+{
+    img::Path small = path;
+    img::mapPath(small, [scale](double x, double y) { return std::pair{x * scale, y * scale}; });
+    return img::pathCoverage(small, {0, 0, w, h});
+}
+
 QPixmap thumbnail(const img::Layer& layer, int docW, int docH)
 {
+    if (layer.text) {
+        // Calque de texte : un « T » sur fond clair, comme dans Photoshop
+        QPixmap pm(kThumbH, kThumbH);
+        pm.fill(QColor(0xe8, 0xe8, 0xe8));
+        QPainter p(&pm);
+        p.setRenderHint(QPainter::Antialiasing);
+        // L'icône (claire, pour le thème sombre) redessinée en gris foncé
+        QImage im = icons::get(QStringLiteral("type")).pixmap(48, 48).toImage().convertToFormat(QImage::Format_ARGB32);
+        for (int y = 0; y < im.height(); ++y)
+            for (int x = 0; x < im.width(); ++x) im.setPixel(x, y, qRgba(40, 40, 40, qAlpha(im.pixel(x, y))));
+        p.drawImage(QRect(5, 5, kThumbH - 10, kThumbH - 10), im);
+        return pm;
+    }
+    if (layer.shape && layer.fill && layer.vmask) {
+        // Calque de forme : sa forme dans sa couleur, sur damier
+        const double scale = std::min(kThumbW / double(docW), kThumbH / double(docH));
+        const int w = std::max(1, int(docW * scale)), h = std::max(1, int(docH * scale));
+        const std::vector<float> cov = layer.vmask->path.empty() ? std::vector<float>(size_t(w) * size_t(h), 1.f) : pathThumb(layer.vmask->path, scale, w, h);
+        const auto& c = layer.fill->color;
+        const QColor color = QColor::fromRgbF(c[0], c[1], c[2]);
+        QPixmap pm(w, h);
+        QPainter p(&pm);
+        for (int y = 0; y < h; y += 6)
+            for (int x = 0; x < w; x += 6) p.fillRect(x, y, 6, 6, ((x + y) / 6) % 2 ? QColor(0xcc, 0xcc, 0xcc) : Qt::white);
+        for (int y = 0; y < h; ++y)
+            for (int x = 0; x < w; ++x) {
+                float v = cov[size_t(y) * size_t(w) + size_t(x)];
+                if (layer.vmask->inverted) v = 1 - v;
+                if (v <= 0) continue;
+                QColor k = color;
+                k.setAlphaF(v);
+                p.fillRect(x, y, 1, 1, k);
+            }
+        return pm;
+    }
+    if (layer.fill) {
+        // Calque de remplissage : sa couleur ou son dégradé, sur toute la vignette, comme dans Photoshop
+        QImage im(kThumbH, kThumbH, QImage::Format_RGBA8888_Premultiplied);
+        img::FillContent f = *layer.fill;
+        f.dither = false;
+        for (int y = 0; y < kThumbH; ++y) img::renderFillRow(f, {0, 0, kThumbH, kThumbH}, 0, y, kThumbH, im.scanLine(y));
+        return QPixmap::fromImage(im);
+    }
+    if (layer.adjustment) {
+        // Calque de réglage : l'icône du réglage à la place des pixels, comme dans Photoshop
+        QPixmap pm(kThumbH, kThumbH);
+        pm.fill(QColor(70, 70, 70));
+        QPainter p(&pm);
+        icons::get(adjustmentIcon(layer.adjustment->kind)).paint(&p, QRect(4, 4, kThumbH - 8, kThumbH - 8));
+        return pm;
+    }
     const double scale = std::min(kThumbW / double(docW), kThumbH / double(docH));
     const int w = std::max(1, int(docW * scale)), h = std::max(1, int(docH * scale));
     QImage im(w, h, QImage::Format_RGBA8888_Premultiplied);
@@ -77,6 +155,24 @@ QPixmap maskThumbnail(const img::LayerMask& mask, int docW, int docH)
     return QPixmap::fromImage(im);
 }
 
+// Vignette d'un masque vectoriel : la forme en blanc sur gris, comme dans Photoshop
+QPixmap vectorMaskThumbnail(const img::VectorMask& m, int docW, int docH)
+{
+    const double scale = std::min(kThumbW / double(docW), kThumbH / double(docH));
+    const int w = std::max(1, int(docW * scale)), h = std::max(1, int(docH * scale));
+    const std::vector<float> cov = m.path.empty() ? std::vector<float>(size_t(w) * size_t(h), 0.f) : pathThumb(m.path, scale, w, h);
+    QImage im(w, h, QImage::Format_Grayscale8);
+    for (int y = 0; y < h; ++y) {
+        uchar* line = im.scanLine(y);
+        for (int x = 0; x < w; ++x) {
+            float v = m.path.empty() ? 1.f : cov[size_t(y) * size_t(w) + size_t(x)];
+            if (m.inverted) v = 1 - v;
+            line[x] = static_cast<uchar>(std::lround(128 + v * 127));
+        }
+    }
+    return QPixmap::fromImage(im);
+}
+
 class LayerDelegate : public QStyledItemDelegate {
 public:
     using Clicked = std::function<void(int row, LayersPanel::Click)>;
@@ -84,7 +180,10 @@ public:
 
     static bool hasMask(const QModelIndex& index) { return !index.data(kMaskRole).isNull(); }
     static bool isGroup(const QModelIndex& index) { return index.data(kGroupRole).toInt() != 0; }
-    static int left(const QRect& row, const QModelIndex& index) { return row.left() + kEyeWidth + 6 + index.data(kDepthRole).toInt() * kIndent; }
+    static int left(const QRect& row, const QModelIndex& index)
+    {
+        return row.left() + kEyeWidth + 6 + index.data(kDepthRole).toInt() * kIndent + (index.data(kClipRole).toInt() == 1 ? kClipIndent : 0);
+    }
     // Triangle d'un groupe, devant son dossier
     static QRect arrowBox(const QRect& row, const QModelIndex& index) { return {left(row, index) - 2, row.top(), kArrowWidth, row.height()}; }
     static QRect layerBox(const QRect& row, const QModelIndex& index)
@@ -97,11 +196,36 @@ public:
         const QRect b = layerBox(row, index);
         return {b.right() + 1 + kLinkWidth, b.top(), kThumbW, kThumbH};
     }
+    static bool hasVectorMask(const QModelIndex& index) { return !index.data(kVMaskRole).isNull(); }
+    static QRect vectorMaskBox(const QRect& row, const QModelIndex& index)
+    {
+        const QRect b = hasMask(index) ? maskBox(row, index) : layerBox(row, index);
+        return {b.right() + 1 + kLinkWidth, b.top(), kThumbW, kThumbH};
+    }
     static QRect lockBox(const QRect& row) { return {row.right() - kLockWidth, row.top(), kLockWidth, row.height()}; }
+    // « fx » et son triangle, devant le cadenas
+    static QRect fxBox(const QRect& row) { return {row.right() - kLockWidth - kFxWidth, row.top(), kFxWidth, row.height()}; }
+    static bool isEffect(const QModelIndex& index) { return index.data(kEffectRole).toInt() != -1; }
+public:
+    // Partie de la ligne sous pos, pour le menu du clic droit
+    static LayersPanel::MenuPart menuPartAt(const QRect& r, const QModelIndex& index, QPoint pos)
+    {
+        using P = LayersPanel::MenuPart;
+        if (isEffect(index) || (index.data(kFxRole).toInt() && fxBox(r).contains(pos))) return P::Effects;
+        if (layerBox(r, index).contains(pos)) return P::Thumbnail;
+        if (hasMask(index) && maskBox(r, index).contains(pos)) return P::Mask;
+        if (hasVectorMask(index) && vectorMaskBox(r, index).contains(pos)) return P::VectorMask;
+        return P::Layer;
+    }
     static QRect nameRect(const QRect& row, const QModelIndex& index)
     {
-        const int x = (hasMask(index) ? maskBox(row, index) : layerBox(row, index)).right() + 9;
-        return {x, row.top(), row.right() - kLockWidth - 4 - x, row.height()};
+        if (isEffect(index)) {
+            const int x = left(row, index) + (index.data(kEffectRole).toInt() == -2 ? 22 : 40);
+            return {x, row.top(), row.right() - 4 - x, row.height()};
+        }
+        const int x = (hasVectorMask(index) ? vectorMaskBox(row, index) : hasMask(index) ? maskBox(row, index) : layerBox(row, index)).right() + 9;
+        const int fx = index.data(kFxRole).toInt() ? kFxWidth : 0;
+        return {x, row.top(), row.right() - kLockWidth - fx - 4 - x, row.height()};
     }
 
     // Vignette centrée dans sa case, avec un cadre ; la cible des outils a un cadre blanc doublé.
@@ -109,19 +233,46 @@ public:
     {
         const QRect r(box.center().x() - thumb.width() / 2, box.center().y() - thumb.height() / 2, thumb.width(), thumb.height());
         p->drawPixmap(r.topLeft(), thumb);
-        p->setPen(target && selected ? Qt::white : QColor(0x1c, 0x1c, 0x1e));
+        p->setPen(target && selected ? Qt::white : QColor(30, 30, 30));
         p->drawRect(r.adjusted(-1, -1, 0, 0));
         if (target && selected) p->drawRect(r.adjusted(-3, -3, 2, 2));
     }
 
-    QSize sizeHint(const QStyleOptionViewItem&, const QModelIndex&) const override { return {120, kRowHeight}; }
+    QSize sizeHint(const QStyleOptionViewItem&, const QModelIndex& index) const override { return {120, isEffect(index) ? 22 : kRowHeight}; }
+
+    // Ligne d'effet sous un calque (« Effets », puis un effet par ligne), comme dans Photoshop
+    void paintEffect(QPainter* p, const QStyleOptionViewItem& opt, const QModelIndex& index) const
+    {
+        const QRect r = opt.rect;
+        const bool selected = index.data(kSelectedRole).toBool();
+        p->fillRect(r, selected ? QColor(82, 82, 82) : QColor(50, 50, 50));
+        p->setPen(QColor(30, 30, 30));
+        p->drawLine(r.left() + kEyeWidth, r.top(), r.left() + kEyeWidth, r.bottom());
+        if (index.data(kVisibleRole).toBool())
+            p->drawPixmap(r.left() + (kEyeWidth - 14) / 2, r.center().y() - 7,
+                          icons::pixmap(QStringLiteral("eye"), 14, index.data(kShownRole).toBool() ? QColor(0xd2, 0xd2, 0xd6) : QColor(0x6a, 0x6a, 0x70)));
+        const QRect name = nameRect(r, index);
+        if (index.data(kEffectRole).toInt() == -2) // icône des effets devant « Effets »
+            p->drawPixmap(name.left() - 18, r.center().y() - 7, icons::pixmap(QStringLiteral("sparkles"), 14, QColor(0xd2, 0xd2, 0xd6)));
+        QFont font = opt.font;
+        font.setPointSizeF(font.pointSizeF() * 0.92);
+        p->setFont(font);
+        p->setPen(QColor(0xdc, 0xdc, 0xde));
+        p->drawText(name, Qt::AlignVCenter | Qt::AlignLeft, QFontMetrics(font).elidedText(index.data().toString(), Qt::ElideRight, name.width()));
+    }
 
     void paint(QPainter* p, const QStyleOptionViewItem& opt, const QModelIndex& index) const override
     {
+        if (isEffect(index)) {
+            paintEffect(p, opt, index);
+            return;
+        }
         const QRect r = opt.rect;
         const bool selected = (opt.state & QStyle::State_Selected) || index.data(kSelectedRole).toBool();
-        p->fillRect(r, selected ? QColor(0x4a, 0x4a, 0x50) : QColor(0x33, 0x33, 0x37));
-        p->setPen(QColor(0x1c, 0x1c, 0x1e));
+        p->fillRect(r, selected ? QColor(82, 82, 82) : QColor(50, 50, 50));
+        if (const int color = index.data(kColorRole).toInt(); color > 0) // couleur du calque : fond de l'œil
+            p->fillRect(QRect(r.left(), r.top(), kEyeWidth, r.height()), layerColors()[static_cast<size_t>(color)].eye);
+        p->setPen(QColor(30, 30, 30));
         p->drawLine(r.bottomLeft(), r.bottomRight());
         p->drawLine(r.left() + kEyeWidth, r.top(), r.left() + kEyeWidth, r.bottom());
 
@@ -143,6 +294,29 @@ public:
             }
         } else {
             drawThumb(p, layerBox(r, index), index.data(Qt::DecorationRole).value<QPixmap>(), !(state & 4), selected);
+            if (index.data(kMissingFontRole).toBool()) {
+                // Police manquante : triangle d'alerte jaune au coin de la vignette, comme dans Photoshop
+                const QRect f = layerBox(r, index);
+                const QPointF o(f.right() - 11, f.bottom() - 11);
+                p->save();
+                p->setRenderHint(QPainter::Antialiasing);
+                p->setPen(QPen(QColor(40, 40, 40), 1));
+                p->setBrush(QColor(0xf5, 0xc5, 0x18));
+                p->drawPolygon(QPolygonF{o + QPointF(6, 0), o + QPointF(12, 11), o + QPointF(0, 11)});
+                p->setPen(QPen(QColor(20, 20, 20), 1.6));
+                p->drawLine(o + QPointF(6, 3.5), o + QPointF(6, 7));
+                p->drawPoint(o + QPointF(6, 9));
+                p->restore();
+            }
+        }
+        if (index.data(kClipRole).toInt() == 1) {
+            // Calque écrêté : flèche coudée vers la base, comme dans Photoshop
+            const int x = layerBox(r, index).left() - kClipIndent / 2 - 1, y = r.center().y();
+            p->setPen(QPen(QColor(0xd2, 0xd2, 0xd6), 1.5));
+            p->drawLine(x - 4, y - 5, x, y - 5);
+            p->drawLine(x, y - 5, x, y + 5);
+            p->drawLine(x - 3, y + 2, x, y + 5);
+            p->drawLine(x + 3, y + 2, x, y + 5);
         }
         if (mask) {
             const QRect box = maskBox(r, index);
@@ -156,17 +330,39 @@ public:
             }
         }
 
+        if (hasVectorMask(index)) {
+            const QRect box = vectorMaskBox(r, index);
+            drawThumb(p, box, index.data(kVMaskRole).value<QPixmap>(), false, selected);
+            p->drawPixmap(box.left() - kLinkWidth + 1, r.center().y() - 5, icons::pixmap(QStringLiteral("link"), 10, QColor(0xd2, 0xd2, 0xd6)));
+        }
+
+        // Chaînon des calques liés, à gauche du cadenas (montré quand un calque de leur lien est sélectionné)
+        if (index.data(kLinkedRole).toBool())
+            p->drawPixmap(r.right() - kLockWidth - (index.data(kFxRole).toInt() ? kFxWidth : 0) - 16, r.center().y() - 7,
+                          icons::pixmap(QStringLiteral("link"), 14, QColor(0xd2, 0xd2, 0xd6)));
         // Cadenas au bout de la ligne : plein pour « Tout verrouiller », estompé pour un verrou partiel
         const bool background = index.data(kBackgroundRole).toBool();
         if (const int locks = index.data(kLockRole).toInt(); locks || background) {
             const QColor c = (locks & img::LockAll) || background ? QColor(0xd2, 0xd2, 0xd6) : QColor(0x8a, 0x8a, 0x90);
             p->drawPixmap(r.right() - kLockWidth + 2, r.center().y() - 7, icons::pixmap(QStringLiteral("lock"), 14, c));
         }
+        if (const int fx = index.data(kFxRole).toInt()) { // « fx » et le triangle de la liste des effets
+            const QRect b = fxBox(r);
+            QFont f = opt.font;
+            f.setItalic(true);
+            f.setBold(true);
+            p->setFont(f);
+            p->setPen(QColor(0xd2, 0xd2, 0xd6));
+            p->drawText(b.adjusted(2, 0, -14, 0), Qt::AlignVCenter | Qt::AlignLeft, QStringLiteral("fx"));
+            p->drawPixmap(b.right() - 13, r.center().y() - 6,
+                          icons::pixmap(fx == 2 ? QStringLiteral("chevron-down") : QStringLiteral("chevron-right"), 12, QColor(0xd2, 0xd2, 0xd6)));
+        }
         p->setPen(QColor(0xdc, 0xdc, 0xde));
         const QRect name = nameRect(r, index);
         // Comme dans Photoshop, le nom de l'arrière-plan est en italique
         QFont font = opt.font;
         font.setItalic(background);
+        font.setUnderline(index.data(kClipRole).toInt() == 2); // base d'un masque d'écrêtage
         p->setFont(font);
         p->drawText(name, Qt::AlignVCenter | Qt::AlignLeft, QFontMetrics(font).elidedText(index.data().toString(), Qt::ElideRight, name.width()));
     }
@@ -176,6 +372,11 @@ public:
     {
         if (e->type() == QEvent::MouseButtonPress || e->type() == QEvent::MouseButtonDblClick) {
             auto* me = static_cast<QMouseEvent*>(e);
+            if (me->button() == Qt::RightButton && me->position().x() < opt.rect.left() + kEyeWidth && !isEffect(index)) {
+                if (e->type() == QEvent::MouseButtonPress) clicked_(index.row(), LayersPanel::Click::ColorMenu);
+                return true;
+            }
+            if (me->button() == Qt::RightButton) return true; // le menu du clic droit choisit lui-même le calque
             if (me->button() == Qt::LeftButton && me->position().x() < opt.rect.left() + kEyeWidth) {
                 if (e->type() == QEvent::MouseButtonPress) model->setData(index, !index.data(kVisibleRole).toBool(), kVisibleRole);
                 return true;
@@ -186,17 +387,37 @@ public:
             const QRect r = opt.rect;
             std::optional<LayersPanel::Click> what;
             const bool background = index.data(kBackgroundRole).toBool();
+            const bool alt = me->modifiers() & Qt::AltModifier;
+            const bool dbl = e->type() == QEvent::MouseButtonDblClick;
             if (me->button() != Qt::LeftButton) {
+            } else if (isEffect(index)) {
+                if (dbl) what = LayersPanel::Click::Style;
+                else if (ctrl || shift) what = ctrl ? LayersPanel::Click::Toggle : LayersPanel::Click::Range;
+            } else if (index.data(kFxRole).toInt() && fxBox(r).contains(pos)) {
+                what = dbl ? LayersPanel::Click::Style : LayersPanel::Click::FxExpand;
+            } else if (dbl && !background && !nameRect(r, index).contains(pos) && !layerBox(r, index).contains(pos) && !(hasMask(index) && maskBox(r, index).contains(pos))
+                       && !(hasVectorMask(index) && vectorMaskBox(r, index).contains(pos)) && !(isGroup(index) && arrowBox(r, index).contains(pos))) {
+                what = LayersPanel::Click::Style; // double-clic sur la ligne hors du nom : Style de calque (Photoshop)
+            } else if (alt && e->type() == QEvent::MouseButtonPress && (pos.y() >= r.bottom() - 4 || (pos.y() <= r.top() + 3 && index.row() > 0))) {
+                // Alt + clic sur la ligne entre deux calques (Photoshop) : le calque du dessus est écrêté sur
+                // celui du dessous, ou libéré
+                clicked_(pos.y() >= r.bottom() - 4 ? index.row() : index.row() - 1, LayersPanel::Click::ToggleClip);
+                return true;
             } else if (background && lockBox(r).contains(pos)) {
                 what = LayersPanel::Click::Unlock;
             } else if (background && e->type() == QEvent::MouseButtonDblClick && !layerBox(r, index).contains(pos)) {
                 what = LayersPanel::Click::FromBackground; // au lieu de renommer
             } else if (isGroup(index) && arrowBox(r, index).contains(pos)) {
                 what = LayersPanel::Click::Expand;
+            } else if (index.data(kTextRole).toBool() && dbl && layerBox(r, index).contains(pos)) {
+                what = LayersPanel::Click::EditText; // comme dans Photoshop : tout le texte sélectionné, en saisie
+            } else if (index.data(kAdjustmentRole).toBool() && e->type() == QEvent::MouseButtonDblClick && layerBox(r, index).contains(pos)) {
+                what = LayersPanel::Click::EditAdjustment;
             } else if (!isGroup(index) && layerBox(r, index).contains(pos)) {
                 what = ctrl ? LayersPanel::Click::SelectPixels : shift ? LayersPanel::Click::Range : LayersPanel::Click::LayerThumb;
             } else if (hasMask(index) && maskBox(r, index).contains(pos)) {
-                what = ctrl ? LayersPanel::Click::SelectMask : shift ? LayersPanel::Click::MaskToggle : LayersPanel::Click::MaskThumb;
+                if (alt) what = shift ? LayersPanel::Click::MaskOverlay : LayersPanel::Click::MaskAlone;
+                else what = ctrl ? LayersPanel::Click::SelectMask : shift ? LayersPanel::Click::MaskToggle : LayersPanel::Click::MaskThumb;
             } else if (hasMask(index) && pos.x() >= layerBox(r, index).right() && pos.x() < maskBox(r, index).left()) {
                 what = LayersPanel::Click::Link;
             } else if (ctrl || shift) { // reste de la ligne : sélection de plusieurs calques
@@ -206,7 +427,8 @@ public:
             }
             if (what) {
                 using C = LayersPanel::Click;
-                if (e->type() == QEvent::MouseButtonPress || *what == C::FromBackground) clicked_(index.row(), *what);
+                if (e->type() == QEvent::MouseButtonPress || *what == C::FromBackground || *what == C::EditAdjustment || *what == C::Style || *what == C::EditText)
+                    clicked_(index.row(), *what);
                 // La liste ne change pas sa ligne courante quand le clic sélectionne plusieurs calques ou ouvre un groupe
                 return e->type() == QEvent::MouseButtonDblClick || (*what != C::LayerThumb);
             }
@@ -248,18 +470,77 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
     head->setContentsMargins(6, 0, 6, 0);
     head->setSpacing(4);
 
-    // Ligne 1 : filtre des calques (pas encore fait)
+    // Ligne 1 : filtre des calques. La liste de gauche choisit le filtre, le milieu change avec lui, l'interrupteur à
+    // droite active ou désactive le filtrage.
     auto* filter = new QHBoxLayout;
-    auto* kind = new QComboBox;
-    kind->addItem(icons::get(QStringLiteral("search")), tr("Type"));
-    kind->setEnabled(false);
-    filter->addWidget(kind);
-    filter->addWidget(smallButton("image", tr("Filtre pour les calques de pixels"), false));
-    filter->addWidget(smallButton("contrast", tr("Filtre pour les calques de réglage"), false));
-    filter->addWidget(smallButton("type", tr("Filtre pour les calques de texte"), false));
-    filter->addWidget(smallButton("shapes", tr("Filtre pour les calques de forme"), false));
-    filter->addWidget(smallButton("layers", tr("Filtre pour les objets dynamiques"), false));
-    filter->addStretch();
+    filter->setSpacing(2);
+    filterKind_ = new QComboBox;
+    filterKind_->setObjectName(QStringLiteral("layerFilterKind"));
+    for (const QString& k : {tr("Type"), tr("Nom"), tr("Effet"), tr("Mode"), tr("Attribut"), tr("Couleur"), tr("Objet dynamique"), tr("Sélectionné"),
+                             tr("Plan de travail")})
+        filterKind_->addItem(k);
+    filterKind_->setItemIcon(0, icons::get(QStringLiteral("search")));
+    // Pas d'objets dynamiques ni de plans de travail dans Imagine : ces filtres restent grisés
+    if (auto* m = qobject_cast<QStandardItemModel*>(filterKind_->model())) {
+        m->item(int(Filter::SmartObject))->setEnabled(false);
+        m->item(int(Filter::Artboard))->setEnabled(false);
+    }
+    filter->addWidget(filterKind_);
+    filterPages_ = new QStackedWidget;
+    filterPages_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    {
+        auto* kinds = new QWidget;
+        auto* kl = new QHBoxLayout(kinds);
+        kl->setContentsMargins(0, 0, 0, 0);
+        kl->setSpacing(0);
+        const char* icon[5] = {"image", "contrast", "type", "shapes", "layers"};
+        const QString tip[5] = {tr("Filtre pour les calques de pixels"), tr("Filtre pour les calques de réglage"), tr("Filtre pour les calques de texte"),
+                                tr("Filtre pour les calques de forme"), tr("Filtre pour les objets dynamiques")};
+        for (int k = 0; k < 5; ++k) {
+            kindButtons_[k] = smallButton(icon[k], tip[k], true);
+            kindButtons_[k]->setCheckable(true);
+            connect(kindButtons_[k], &QToolButton::toggled, this, [this] { rebuild(); });
+            kl->addWidget(kindButtons_[k]);
+        }
+        kl->addStretch();
+        filterPages_->addWidget(kinds);
+    }
+    nameFilter_ = new QLineEdit;
+    nameFilter_->setObjectName(QStringLiteral("layerNameFilter"));
+    nameFilter_->setClearButtonEnabled(true);
+    connect(nameFilter_, &QLineEdit::textChanged, this, [this] { rebuild(); });
+    filterPages_->addWidget(nameFilter_);
+    const auto valueCombo = [this](const QStringList& items) {
+        auto* c = new QComboBox;
+        c->addItems(items);
+        connect(c, &QComboBox::currentIndexChanged, this, [this] { rebuild(); });
+        filterPages_->addWidget(c);
+        return c;
+    };
+    QStringList effects;
+    for (int k = 0; k < int(img::FxKind::Count); ++k) effects << QString::fromUtf8(img::effectName(static_cast<img::FxKind>(k)));
+    effectFilter_ = valueCombo(effects);
+    modeFilter_ = new QComboBox;
+    fillBlendModes(modeFilter_);
+    connect(modeFilter_, &QComboBox::currentIndexChanged, this, [this] { rebuild(); });
+    filterPages_->addWidget(modeFilter_);
+    attributeFilter_ = valueCombo({tr("Visible"), tr("Invisible"), tr("Verrouillé"), tr("Déverrouillé"), tr("Vide"), tr("Lié"), tr("Écrêté"),
+                                   tr("Masque de fusion"), tr("Masque vectoriel"), tr("Effets de calque")});
+    colorFilter_ = valueCombo({tr("Aucune couleur"), tr("Rouge"), tr("Orange"), tr("Jaune"), tr("Vert"), tr("Bleu"), tr("Violet"), tr("Gris")});
+    filterPages_->addWidget(new QWidget); // Sélectionné : rien à régler
+    filter->addWidget(filterPages_, 1);
+    connect(filterKind_, &QComboBox::currentIndexChanged, this, [this](int k) {
+        // Page du filtre : Type, Nom, Effet, Mode, Attribut, Couleur, puis une page vide
+        static constexpr int page[] = {0, 1, 2, 3, 4, 5, 6, 6, 6};
+        filterPages_->setCurrentIndex(page[k]);
+        rebuild();
+    });
+    filterSwitch_ = smallButton("toggle-right", tr("Activer/désactiver le filtrage des calques"), true);
+    filterSwitch_->setObjectName(QStringLiteral("layerFilterSwitch"));
+    filterSwitch_->setCheckable(true);
+    filterSwitch_->setChecked(true);
+    connect(filterSwitch_, &QToolButton::toggled, this, [this](bool on) { setFilterOn(on); });
+    filter->addWidget(filterSwitch_);
     head->addLayout(filter);
 
     // Ligne 2 : mode de fusion et opacité. Ordre et groupes du menu de Photoshop.
@@ -291,13 +572,13 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
     lockRow->addWidget(locks_[3]);
     lockRow->addStretch();
     lockRow->addWidget(new QLabel(tr("Fond :")));
-    auto* fill = new QSpinBox;
-    fill->setRange(0, 100);
-    fill->setValue(100);
-    fill->setSuffix(QStringLiteral(" %"));
-    fill->setFixedWidth(64);
-    fill->setEnabled(false);
-    lockRow->addWidget(fill);
+    fill_ = new QSpinBox;
+    fill_->setRange(0, 100);
+    fill_->setValue(100);
+    fill_->setSuffix(QStringLiteral(" %"));
+    fill_->setFixedWidth(64);
+    fill_->setObjectName(QStringLiteral("fill"));
+    lockRow->addWidget(fill_);
     head->addLayout(lockRow);
     root->addWidget(header_);
 
@@ -309,24 +590,46 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
     list_->setEditTriggers(QAbstractItemView::DoubleClicked);
     list_->setDragDropMode(QAbstractItemView::InternalMove);
     list_->setFrameShape(QFrame::NoFrame);
-    list_->setStyleSheet(QStringLiteral("QListWidget { background: #2b2b2e; }"));
+    list_->setStyleSheet(QStringLiteral("QListWidget { background: #323232; border: none; }"));
     root->addWidget(list_, 1);
+    list_->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(list_, &QWidget::customContextMenuRequested, this, [this](QPoint pos) {
+        if (!session_) return;
+        const QPoint global = list_->viewport()->mapToGlobal(pos);
+        const QModelIndex index = list_->indexAt(pos);
+        if (!index.isValid()) {
+            emit contextMenuRequested(-1, MenuPart::Empty, global);
+            return;
+        }
+        const QRect r = list_->visualRect(index);
+        if (pos.x() < r.left() + kEyeWidth && index.data(kEffectRole).toInt() == -1) return; // l'œil : menu des couleurs
+        const int i = layerIndexOfRow(index.row());
+        // Comme dans Photoshop : un calque hors de la sélection devient le calque actif, une sélection de plusieurs
+        // calques qui le contient reste
+        if (!session_->doc().isSelected(i)) session_->setActiveLayer(i);
+        emit contextMenuRequested(i, LayerDelegate::menuPartAt(r, index, pos), global);
+    });
 
     // Boutons du bas, dans l'ordre de Photoshop
     footer_ = new QWidget;
     auto* foot = new QHBoxLayout(footer_);
     foot->setContentsMargins(6, 2, 6, 4);
     foot->addStretch();
-    foot->addWidget(smallButton("link", tr("Lier les calques"), false));
-    auto* fx = new QToolButton;
+    link_ = smallButton("link", tr("Lier les calques"), true);
+    link_->setObjectName(QStringLiteral("linkLayers"));
+    foot->addWidget(link_);
+    auto* fx = fx_ = new QToolButton;
     fx->setText(QStringLiteral("fx"));
     fx->setToolTip(tr("Ajouter un style de calque"));
+    fx->setObjectName(QStringLiteral("addStyle"));
     fx->setAutoRaise(true);
-    fx->setEnabled(false);
+    fx->setPopupMode(QToolButton::InstantPopup);
     foot->addWidget(fx);
     QToolButton* addMask = addMask_ = smallButton("circle-dot", tr("Ajouter un masque de fusion"), true);
     foot->addWidget(addMask);
-    foot->addWidget(smallButton("contrast", tr("Créer un calque de remplissage ou de réglage"), false));
+    addAdjustment_ = smallButton("contrast", tr("Créer un calque de remplissage ou de réglage"), true);
+    addAdjustment_->setPopupMode(QToolButton::InstantPopup);
+    foot->addWidget(addAdjustment_);
     QToolButton* addGroup = smallButton("folder", tr("Créer un groupe"), true);
     foot->addWidget(addGroup);
     QToolButton* add = smallButton("square-plus", tr("Créer un calque"), true);
@@ -346,16 +649,20 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
         using K = Session::MaskKind;
         session_->addMask(selected ? (alt ? K::HideSelection : K::RevealSelection) : (alt ? K::HideAll : K::RevealAll));
     });
-    // Chaque bouton de verrou change un bit du calque actif
+    // Chaque bouton de verrou change un bit de tous les calques sélectionnés, comme Photoshop
     static constexpr uint8_t kBits[4] = {img::LockTransparency, img::LockPixels, img::LockPosition, img::LockAll};
     for (int k = 0; k < 4; ++k)
         connect(locks_[k], &QToolButton::clicked, this, [this, k](bool on) {
-            if (!session_ || !session_->doc().activeLayer()) return;
-            const uint8_t now = session_->doc().activeLayer()->locks;
-            session_->setLayerLocks(session_->doc().active(), on ? now | kBits[k] : now & ~kBits[k]);
+            if (session_ && session_->doc().activeLayer()) session_->setSelectedLock(kBits[k], on);
         });
+    connect(link_, &QToolButton::clicked, this, [this] {
+        if (session_) session_->toggleLinkLayers();
+    });
     connect(add, &QToolButton::clicked, this, [this] {
-        if (session_) session_->addLayer();
+        if (!session_) return;
+        // Alt + clic : la boîte Nouveau calque, comme dans Photoshop
+        if (QGuiApplication::keyboardModifiers() & Qt::AltModifier) emit newLayerDialog();
+        else session_->addLayer();
     });
     connect(addGroup, &QToolButton::clicked, this, [this] {
         if (session_) session_->newGroup(session_->nextGroupName());
@@ -375,7 +682,12 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
     });
     connect(list_, &QListWidget::itemChanged, this, [this](QListWidgetItem* item) {
         if (!session_) return;
-        const int i = layerIndexOfRow(list_->row(item));
+        const int row = list_->row(item);
+        const int i = layerIndexOfRow(row);
+        if (const int effect = effects_[static_cast<size_t>(row)]; effect != -1) { // œil d'un effet, ou de tous (« Effets »)
+            session_->setEffectVisible(i, effect == -2 ? -1 : effect, item->data(kVisibleRole).toBool());
+            return;
+        }
         const bool visible = item->data(kVisibleRole).toBool();
         const QString name = item->text();
         session_->setLayerVisible(i, visible);
@@ -386,15 +698,26 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
         if (session_) dropped(start, dest > start ? dest - 1 : dest);
     });
     connect(blend_, &QComboBox::activated, this, [this](int index) {
-        if (session_) session_->setLayerBlend(session_->doc().active(), static_cast<img::BlendMode>(blend_->itemData(index).toInt()));
+        if (session_) session_->setSelectedBlend(static_cast<img::BlendMode>(blend_->itemData(index).toInt()));
     });
     connect(opacity_, &QSpinBox::valueChanged, this, [this](int v) {
         if (!session_) return;
-        session_->setLayerOpacity(session_->doc().active(), v);
+        session_->setSelectedOpacity(v);
         opacityCommit_->start();
     });
     connect(opacityCommit_, &QTimer::timeout, this, [this] {
         if (session_) session_->commitLayerOpacity();
+    });
+    fillCommit_ = new QTimer(this);
+    fillCommit_->setSingleShot(true);
+    fillCommit_->setInterval(400);
+    connect(fill_, &QSpinBox::valueChanged, this, [this](int v) {
+        if (!session_) return;
+        session_->setSelectedFillOpacity(v);
+        fillCommit_->start();
+    });
+    connect(fillCommit_, &QTimer::timeout, this, [this] {
+        if (session_) session_->commitLayerFillOpacity();
     });
     rebuild();
 }
@@ -404,11 +727,125 @@ int LayersPanel::layerIndexOfRow(int row) const
     return row >= 0 && row < static_cast<int>(rows_.size()) ? rows_[static_cast<size_t>(row)] : -1;
 }
 
+// ---------------------------------------------------------------- filtre
+
+void LayersPanel::setFilter(Filter f)
+{
+    filterKind_->setCurrentIndex(int(f));
+}
+
+LayersPanel::Filter LayersPanel::filter() const
+{
+    return static_cast<Filter>(filterKind_->currentIndex());
+}
+
+void LayersPanel::setFilterOn(bool on)
+{
+    filterOn_ = on;
+    const QSignalBlocker b(filterSwitch_);
+    filterSwitch_->setChecked(on);
+    filterSwitch_->setIcon(icons::get(on ? QStringLiteral("toggle-right") : QStringLiteral("toggle-left")));
+    filterPages_->setEnabled(on);
+    rebuild();
+}
+
+QComboBox* LayersPanel::filterValue(Filter f) const
+{
+    switch (f) {
+    case Filter::Effect: return effectFilter_;
+    case Filter::Mode: return modeFilter_;
+    case Filter::Attribute: return attributeFilter_;
+    case Filter::Color: return colorFilter_;
+    default: return nullptr;
+    }
+}
+
+bool LayersPanel::filtering() const
+{
+    if (!filterOn_) return false;
+    switch (filter()) {
+    case Filter::Kind: return std::any_of(std::begin(kindButtons_), std::end(kindButtons_), [](QToolButton* b) { return b && b->isChecked(); });
+    case Filter::Name: return !nameFilter_->text().isEmpty();
+    case Filter::SmartObject:
+    case Filter::Artboard: return false;
+    default: return true;
+    }
+}
+
+bool LayersPanel::passes(int i) const
+{
+    const img::Document& doc = session_->doc();
+    const img::Layer& l = doc.layer(i);
+    switch (filter()) {
+    case Filter::Kind: {
+        // Un calque passe s'il est d'un des types cochés ; un groupe ne passe jamais
+        const bool kind[5] = {l.hasPixels() && !l.text && !l.shape, l.adjustment != nullptr || l.fill != nullptr, l.text != nullptr, l.shape, false};
+        for (int k = 0; k < 5; ++k)
+            if (kindButtons_[k]->isChecked() && kind[k] && !l.group) return true;
+        return false;
+    }
+    case Filter::Name: return QString::fromStdString(l.name).contains(nameFilter_->text(), Qt::CaseInsensitive);
+    case Filter::Effect: {
+        if (!l.style) return false;
+        const auto kind = static_cast<img::FxKind>(effectFilter_->currentIndex());
+        return std::any_of(l.style->items.begin(), l.style->items.end(), [&](const img::Effect& e) { return e.kind == kind; });
+    }
+    case Filter::Mode: return int(l.blend) == modeFilter_->currentData().toInt();
+    case Filter::Attribute:
+        switch (attributeFilter_->currentIndex()) {
+        case 0: return l.visible;
+        case 1: return !l.visible;
+        case 2: return l.locks != 0 || l.background;
+        case 3: return l.locks == 0 && !l.background;
+        case 4: return l.hasPixels() && !l.text && !l.shape && l.pixels.bounds().empty();
+        case 5: return l.link != 0;
+        case 6: return l.clipped;
+        case 7: return l.mask.has_value();
+        case 8: return l.vmask.has_value() && !l.shape;
+        case 9: return l.style && !l.style->items.empty();
+        default: return true;
+        }
+    case Filter::Color: return l.color == colorFilter_->currentIndex();
+    case Filter::Selected: return doc.isSelected(i);
+    default: return true;
+    }
+}
+
+void LayersPanel::findLayers()
+{
+    setFilterOn(true);
+    setFilter(Filter::Name);
+    nameFilter_->setFocus();
+    nameFilter_->selectAll();
+}
+
+void LayersPanel::toggleIsolate()
+{
+    if (isolating()) {
+        setFilter(beforeIsolate_);
+        return;
+    }
+    beforeIsolate_ = filter() == Filter::Selected ? Filter::Kind : filter();
+    setFilterOn(true);
+    setFilter(Filter::Selected);
+}
+
+int LayersPanel::rowCount() const
+{
+    return list_->count();
+}
+
 std::vector<int> LayersPanel::visibleLayers() const
 {
     std::vector<int> out;
     if (!session_) return out;
     const img::Document& doc = session_->doc();
+    if (filtering()) {
+        // Filtré : les calques qui passent, sans tenir compte des groupes fermés, comme dans Photoshop
+        for (int i = doc.layerCount() - 1; i >= 0; --i)
+            if (passes(i)) out.push_back(i);
+        return out;
+    }
     for (int i = doc.layerCount() - 1; i >= 0; --i) {
         bool hidden = false;
         for (int p = doc.parentOf(i); p >= 0 && !hidden; p = doc.parentOf(p)) hidden = !doc.layers()[static_cast<size_t>(p)].expanded;
@@ -422,7 +859,21 @@ std::vector<int> LayersPanel::visibleLayers() const
 // du dessous, à sa profondeur ; tout en bas, au bas de la pile.
 void LayersPanel::dropped(int start, int toRow)
 {
-    std::vector<int> rows = rows_;
+    // Les lignes d'effets ne comptent pas : seules les lignes des calques se déplacent
+    if (effects_[static_cast<size_t>(start)] != -1) {
+        rebuild();
+        return;
+    }
+    {
+        int s = 0, t = 0;
+        for (int r = 0; r < start; ++r) s += effects_[static_cast<size_t>(r)] == -1;
+        for (int r = 0; r < toRow && r < static_cast<int>(effects_.size()); ++r) t += effects_[static_cast<size_t>(r)] == -1 && r != start;
+        start = s;
+        toRow = t;
+    }
+    std::vector<int> rows;
+    for (size_t r = 0; r < rows_.size(); ++r)
+        if (effects_[r] == -1) rows.push_back(rows_[r]);
     const int i = rows[static_cast<size_t>(start)];
     rows.erase(rows.begin() + start);
     const img::Document& doc = session_->doc();
@@ -444,6 +895,15 @@ void LayersPanel::dropped(int start, int toRow)
     session_->moveLayerBlock(i, pos > i ? pos - count : pos, depth);
 }
 
+void LayersPanel::editActiveName()
+{
+    if (!session_) return;
+    QListWidgetItem* item = list_->currentItem();
+    if (!item) return;
+    list_->scrollToItem(item);
+    list_->editItem(item);
+}
+
 void LayersPanel::setSession(Session* session)
 {
     if (session_ == session) return;
@@ -459,39 +919,82 @@ void LayersPanel::setSession(Session* session)
 
 void LayersPanel::rebuild()
 {
-    const QSignalBlocker b1(list_), b2(blend_), b3(opacity_);
+    const QSignalBlocker b1(list_), b2(blend_), b3(opacity_), b4(fill_);
     list_->clear();
     const bool on = session_ != nullptr;
     for (QWidget* w : {header_, static_cast<QWidget*>(list_), footer_}) w->setEnabled(on);
     if (!on) return;
 
     img::Document& doc = session_->doc();
-    rows_ = visibleLayers();
-    for (int i : rows_) {
+    const std::vector<int> layers = visibleLayers();
+    rows_.clear();
+    effects_.clear();
+    for (int i : layers) {
         const img::Layer& l = doc.layer(i);
+        rows_.push_back(i);
+        effects_.push_back(-1);
         auto* item = new QListWidgetItem(QString::fromStdString(l.name), list_);
+        item->setData(kEffectRole, -1);
+        const bool styled = l.style && !l.style->items.empty();
+        const bool fxOpen = styled && std::find(fxClosed_.begin(), fxClosed_.end(), l.uid) == fxClosed_.end();
+        item->setData(kFxRole, styled ? (fxOpen ? 2 : 1) : 0);
         item->setFlags((item->flags() | Qt::ItemIsEditable | Qt::ItemIsDragEnabled) & ~Qt::ItemIsDropEnabled);
         item->setData(kVisibleRole, l.visible);
         item->setData(kLockRole, l.locks);
+        item->setData(kMissingFontRole, l.text && !l.text->family.empty() && !QFontDatabase::hasFamily(QString::fromStdString(l.text->family)));
         item->setData(kBackgroundRole, l.background);
-        item->setData(kDepthRole, l.depth);
+        item->setData(kAdjustmentRole, l.adjustment != nullptr || l.fill != nullptr);
+        item->setData(kTextRole, l.text != nullptr);
+        item->setData(kDepthRole, filtering() ? 0 : l.depth); // liste filtrée : à plat
+        {
+            const auto siblings = doc.childrenOf(doc.parentOf(i));
+            const auto at = std::find(siblings.begin(), siblings.end(), i);
+            const bool base = !l.clipped && at != siblings.end() && at + 1 != siblings.end() && doc.layer(*(at + 1)).clipped;
+            item->setData(kClipRole, l.clipped && at != siblings.begin() ? 1 : base ? 2 : 0);
+        }
         item->setData(kGroupRole, l.group ? (l.expanded ? 2 : 1) : 0);
         item->setData(kSelectedRole, i != doc.active() && doc.isSelected(i));
         item->setData(kShownRole, doc.parentOf(i) < 0 || doc.shown(doc.parentOf(i)));
+        item->setData(kColorRole, int(l.color));
+        bool linked = false;
+        if (l.link)
+            for (int k : doc.selectedLayers()) linked = linked || doc.layer(k).link == l.link;
+        item->setData(kLinkedRole, linked);
         if (!l.group) item->setData(Qt::DecorationRole, thumbnail(l, doc.width(), doc.height()));
+        if (l.vmask && !l.shape) item->setData(kVMaskRole, vectorMaskThumbnail(*l.vmask, doc.width(), doc.height()));
         if (l.mask) {
             item->setData(kMaskRole, maskThumbnail(*l.mask, doc.width(), doc.height()));
             const bool target = i == doc.active() && session_->editingMask();
             item->setData(kMaskStateRole, (l.mask->enabled ? 1 : 0) | (l.mask->linked ? 2 : 0) | (target ? 4 : 0));
         }
+        if (fxOpen) { // « Effets », puis chaque effet avec son œil
+            const auto addRow = [&](const QString& text, int effect, bool visible) {
+                rows_.push_back(i);
+                effects_.push_back(effect);
+                auto* e = new QListWidgetItem(text, list_);
+                e->setFlags((e->flags() & ~Qt::ItemIsEditable & ~Qt::ItemIsDragEnabled & ~Qt::ItemIsDropEnabled));
+                e->setData(kEffectRole, effect);
+                e->setData(kVisibleRole, visible);
+                e->setData(kShownRole, l.style->enabled);
+                e->setData(kDepthRole, l.depth);
+                e->setData(kClipRole, 0);
+                e->setData(kSelectedRole, i != doc.active() && doc.isSelected(i));
+            };
+            addRow(tr("Effets"), -2, l.style->enabled);
+            for (size_t k = 0; k < l.style->items.size(); ++k)
+                addRow(QString::fromUtf8(img::effectName(l.style->items[k].kind)), static_cast<int>(k), l.style->items[k].enabled);
+        }
     }
     // Le calque actif peut être dans un groupe fermé : aucune ligne n'est alors courante
     const auto at = std::find(rows_.begin(), rows_.end(), doc.active());
     list_->setCurrentRow(at == rows_.end() ? -1 : static_cast<int>(at - rows_.begin()));
+    fx_->setEnabled(session_->canStyle(doc.active()));
+    link_->setEnabled(session_->canLinkLayers());
     if (const img::Layer* a = doc.activeLayer()) {
         setPassThroughOffered(blend_, a->group);
         blend_->setCurrentIndex(blend_->findData(static_cast<int>(a->blend)));
         opacity_->setValue((a->opacity * 100 + 127) / 255);
+        fill_->setValue((a->fillOpacity * 100 + 127) / 255);
         // « Tout verrouiller » coche les autres verrous et les grise, ainsi que le mode et l'opacité. L'arrière-plan
         // a ses pixels transparents et sa position verrouillés, et tous les verrous grisés, comme dans Photoshop.
         const bool all = a->locks & img::LockAll, background = a->background;
@@ -507,6 +1010,7 @@ void LayersPanel::rebuild()
         // Sur l'arrière-plan, changer le mode ou l'opacité le change en « Calque 0 » (comme PhotoCraft)
         blend_->setEnabled(!all);
         opacity_->setEnabled(!all);
+        fill_->setEnabled(!all && !a->group); // un groupe n'a pas de fond, comme dans Photoshop
     }
 }
 
@@ -514,13 +1018,62 @@ void LayersPanel::updateThumbnails()
 {
     if (!session_) return;
     img::Document& doc = session_->doc();
-    if (visibleLayers() != rows_ || static_cast<int>(rows_.size()) != list_->count()) return; // une reconstruction est en attente
+    std::vector<int> layerRows;
+    for (size_t r = 0; r < rows_.size(); ++r)
+        if (effects_[r] == -1) layerRows.push_back(rows_[r]);
+    if (visibleLayers() != layerRows || static_cast<int>(rows_.size()) != list_->count()) return; // une reconstruction est en attente
     const QSignalBlocker block(list_);
     for (int row = 0; row < list_->count(); ++row) {
+        if (effects_[static_cast<size_t>(row)] != -1) continue;
         const img::Layer& l = doc.layer(layerIndexOfRow(row));
         if (!l.group) list_->item(row)->setData(Qt::DecorationRole, thumbnail(l, doc.width(), doc.height()));
         if (l.mask) list_->item(row)->setData(kMaskRole, maskThumbnail(*l.mask, doc.width(), doc.height()));
+        if (l.vmask && !l.shape) list_->item(row)->setData(kVMaskRole, vectorMaskThumbnail(*l.vmask, doc.width(), doc.height()));
     }
+}
+
+void LayersPanel::setAdjustmentMenu(QMenu* menu)
+{
+    addAdjustment_->setMenu(menu);
+}
+
+void LayersPanel::setStyleMenu(QMenu* menu)
+{
+    fx_->setMenu(menu);
+}
+
+void LayersPanel::addColorItems(QMenu* menu)
+{
+    if (!session_) return;
+    const int active = session_->doc().active();
+    const int current = active >= 0 ? session_->doc().layer(active).color : 0;
+    for (int c = 0; c < static_cast<int>(layerColors().size()); ++c) {
+        QPixmap swatch(12, 12);
+        swatch.fill(c == 0 ? QColor(Qt::transparent) : layerColors()[static_cast<size_t>(c)].swatch);
+        if (c == 0) {
+            QPainter p(&swatch);
+            p.setPen(QColor(0x9c, 0x9c, 0x9c));
+            p.drawRect(0, 0, 11, 11);
+            p.drawLine(0, 11, 11, 0);
+        }
+        QAction* a = menu->addAction(QIcon(swatch), layerColorName(c));
+        a->setCheckable(true);
+        a->setChecked(c == current);
+        a->setData(c);
+        a->setObjectName(QStringLiteral("layerColor%1").arg(c));
+        // La couleur va à tous les calques sélectionnés
+        connect(a, &QAction::triggered, this, [this, c] {
+            if (session_) session_->setLayerColor(c);
+        });
+    }
+}
+
+void LayersPanel::collapseAllGroups()
+{
+    if (!session_) return;
+    const auto& layers = session_->doc().layers();
+    for (int i = 0; i < static_cast<int>(layers.size()); ++i)
+        if (layers[static_cast<size_t>(i)].group && layers[static_cast<size_t>(i)].expanded) session_->setGroupExpanded(i, false);
 }
 
 void LayersPanel::clicked(int row, Click what)
@@ -531,14 +1084,59 @@ void LayersPanel::clicked(int row, Click what)
         session_->selectFromLayer(i, what == Click::SelectMask);
         return;
     }
+    if (what == Click::ColorMenu) {
+        if (!session_->doc().isSelected(i)) session_->setActiveLayer(i);
+        QMenu menu(this);
+        addColorItems(&menu);
+        menu_ = &menu;
+        QAction* chosen = colorChoice_ >= 0 ? menu.actions().value(colorChoice_) : menu.exec(QCursor::pos());
+        menu_ = nullptr;
+        if (chosen) chosen->trigger();
+        return;
+    }
     if (what == Click::Unlock) { // directement « Calque 0 », sans boîte de dialogue
         session_->setActiveLayer(i);
         session_->layerFromBackground(tr("Calque 0"));
         return;
     }
+    if (what == Click::ToggleClip) {
+        session_->setActiveLayer(i);
+        session_->toggleClipping();
+        return;
+    }
+    if (what == Click::EditText) {
+        session_->setActiveLayer(i);
+        emit editTextRequested(i);
+        return;
+    }
+    if (what == Click::EditAdjustment) {
+        session_->setActiveLayer(i);
+        emit editAdjustment(i);
+        return;
+    }
     if (what == Click::FromBackground) {
         session_->setActiveLayer(i);
-        if (const auto l = askNewLayer(this, tr("Calque 0"))) session_->layerFromBackground(l->name, l->mode, l->opacity);
+        if (const auto l = askNewLayer(this, tr("Calque 0"))) {
+            session_->layerFromBackground(l->name, l->mode, l->opacity);
+            session_->amendLayerColor(l->color);
+        }
+        return;
+    }
+    if (what == Click::Style) {
+        session_->setActiveLayer(i);
+        const int effect = effects_[static_cast<size_t>(row)];
+        const img::Layer& l = session_->doc().layer(i);
+        int kind = -1;
+        if (effect >= 0 && l.style && effect < static_cast<int>(l.style->items.size())) kind = static_cast<int>(l.style->items[static_cast<size_t>(effect)].kind);
+        emit editStyle(i, kind);
+        return;
+    }
+    if (what == Click::FxExpand) {
+        const uint32_t uid = session_->doc().layer(i).uid;
+        const auto it = std::find(fxClosed_.begin(), fxClosed_.end(), uid);
+        if (it == fxClosed_.end()) fxClosed_.push_back(uid);
+        else fxClosed_.erase(it);
+        rebuild();
         return;
     }
     if (what == Click::Expand) {
@@ -558,6 +1156,9 @@ void LayersPanel::clicked(int row, Click what)
     switch (what) {
     case Click::LayerThumb: session_->setEditingMask(false); break;
     case Click::MaskThumb: session_->setEditingMask(true); break;
+    // Alt + clic : le masque seul, ou l'image s'il l'était déjà ; Alt + Maj + clic : la surimpression (Photoshop)
+    case Click::MaskAlone: session_->setMaskView(session_->maskView() == 1 ? 0 : 1); break;
+    case Click::MaskOverlay: session_->setMaskView(session_->maskView() == 2 ? 0 : 2); break;
     case Click::MaskToggle: session_->setMaskEnabled(!(l.mask && l.mask->enabled)); break;
     case Click::Link: session_->setMaskLinked(!(l.mask && l.mask->linked)); break;
     default: break;

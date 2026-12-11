@@ -6,46 +6,136 @@
 // Le contour de la sélection est dessiné par-dessus, en pointillés animés.
 #pragma once
 
+#include "core/proof.h"
 #include "core/pyramid.h"
 #include "session.h"
 #include "toolstate.h"
+#include "viewextras.h"
+#include "core/arthistory.h"
+#include "core/magnetic.h"
+#include "core/mixer.h"
 
 #include <QImage>
+#include <QElapsedTimer>
 #include <QTimer>
 #include <QWidget>
 
+#include <memory>
 #include <optional>
+#include <set>
 #include <vector>
 
 class GlView;
+struct TextLayoutInfo;
 
 class CanvasWidget : public QWidget {
     Q_OBJECT
 public:
+    // Ombre portée sous l'image, en pixels de l'écran, mesurée sur PhotoCraft : flou gaussien de 9,5 px, décalée
+    // de 9 px vers le bas, 55 % d'opacité au plus ; elle s'arrête à 3 sigmas
+    static constexpr double kShadowSigma = 9.5, kShadowOffset = 9, kShadowStrength = 0.55, kShadowReach = 3 * kShadowSigma;
+    // Opacité de l'ombre au pixel de vue (x, y) pour une image affichée dans document (repli logiciel, tests)
+    static double shadowAlpha(const QRectF& document, double x, double y);
     CanvasWidget(Session* session, ToolState* tools, QWidget* parent = nullptr);
 
     Session* session() const { return session_; }
     double zoom() const { return zoom_; }
-    bool isStroking() const { return stroke_.has_value(); }
+    // Rotation de l'affichage (degrés, sens horaire), autour du centre de la vue. Les positions de la vue utilisées
+    // ailleurs (toDoc, fromDoc) sont celles d'avant la rotation.
+    double viewAngle() const { return viewAngle_; }
+    void setViewAngle(double degrees);
+    QTransform viewRotation() const; // rotation de l'affichage et correction du format des pixels
+    // Affichage › Format des pixels : largeur d'un pixel ; étiré à l'écran si la correction est active
+    void setPixelAspect(double ratio, bool correction);
+    double pixelAspect() const { return pixelAspect_; }
+    double viewStretch() const { return aspectCorrection_ ? pixelAspect_ : 1.0; }
+    bool viewTransformed() const { return viewAngle_ != 0 || viewStretch() != 1.0 || viewFlipped_; }
+    // Affichage › Symétrie axe horizontal : la vue en miroir (gauche-droite), les pixels ne changent pas
+    bool viewFlipped() const { return viewFlipped_; }
+    void setViewFlipped(bool on);
+    // Affichage › Format d'épreuve (par fenêtre, comme Photoshop) et Couleurs d'épreuve (Ctrl+Y)
+    img::ProofKind proofKind() const { return proofKind_; }
+    bool proofColors() const { return proofColors_; }
+    void setProof(img::ProofKind kind, bool on);
+    // Affichage › Aperçu du motif : le document répété tout autour, et les déplacements qui bouclent
+    bool patternPreview() const { return patternPreview_; }
+    void setPatternPreview(bool on);
+    // Affichage › Aperçu pixel art : pixels nets à tous les zooms (pas d'interpolation à l'affichage)
+    bool pixelArtPreview() const { return pixelArt_; }
+    void setPixelArtPreview(bool on);
+    QPointF unrotate(QPointF widgetPos) const;
+    // Partie du document visible dans la vue (quatre coins, en pixels du document) ; panneau Navigation
+    QPolygonF visibleDocArea() const;
+    void centerOn(QPointF docPoint);
+    bool isStroking() const { return stroke_.has_value() || retouch_.has_value() || art_.has_value() || mixer_.has_value(); }
 
     void zoomBy(double factor);
     void zoomTo(double zoom, QPointF anchor); // anchor : point de la vue qui reste fixe
     void zoomActual();
     void fitToWindow();
+    void fitLayersToWindow(); // Affichage › Ajuster le ou les calques à l'écran : les calques sélectionnés
     void toolChanged();
     // Outil Recadrage : cadre en cours (tout le document tant qu'il n'a pas été modifié)
     QRect cropRect() const { return cropEdited_ ? crop_ : session_->docRect(); }
+    // Correction de perspective : quadrilatère en cours, et taille qu'il prendra
+    const std::optional<img::Quad>& perspectiveQuad() const { return pquad_; }
+    // Outils de tracé (tests) : sous-tracé en cours de tracé, points choisis
+    int penSubpath() const { return penSub_; }
+    const std::set<std::pair<int, int>>& pathSelection() const { return pathSel_; }
+    // Fin du tracé en cours (Entrée, Échap, changement d'outil)
+    void endPath();
+    // Alignement et Disposition des tracés sur les composants choisis (voir OptionsBar::pathAlignRequested)
+    bool alignSelectedSubpaths(int group, int index);
+    bool penStartsShapeLayer();
+    bool arrangeSelectedSubpaths(int how);
+    // Supprime les points ou sous-tracés choisis (Suppr)
+    bool deleteSelectedPathParts();
+    // Opération des sous-tracés choisis (barre d'options des outils de tracé)
+    void setSelectedSubpathsOp(img::PathOp op);
+    // Une forme validée selon le mode de l'outil : calque de forme, tracé ou pixels (glisser ou boîte de dialogue)
+    void commitShape(const img::Path& shape);
+    QSize perspectiveSize() const;
+    // Outils Texte : saisie en cours, dans un calque de texte ou pour un masque de texte
+    bool isEditingText() const { return text_.has_value(); }
+    void pasteText(const QString& s) { insertText(s); } // Texte › Coller le texte Lorem Ipsum
+    QString editedText() const { return text_ ? text_->s : QString(); }
+    std::pair<int, int> textSelection() const { return text_ ? std::pair{text_->anchor, text_->caret} : std::pair{0, 0}; }
+    void commitText();  // Ctrl + Entrée, bouton ✓, changement d'outil
+    void cancelText();  // Échap, bouton d'annulation
+    void applyTextOptions(); // la barre d'options a changé : au texte en cours, ou au calque de texte actif
     void commitCrop();
+    // Outil Règle : ligne de mesure (et rapporteur, tracé avec Alt depuis l'origine), en coordonnées du document
+    struct Ruler {
+        QPointF start, end;
+        std::optional<QPointF> protractor;
+    };
+    const std::optional<Ruler>& ruler() const { return ruler_; }
+    void clearRuler();
+    void storeRuler(); // la ligne vers le document (enregistrée avec lui)
+    // « Redresser le calque » ; keepSize (Alt) : sans recadrer le document
+    bool straightenLayer(bool keepSize);
     void cancelCrop();
+    // Reprend le calque de texte i en saisie (l'outil Texte doit être actif) ; docPos : le point d'insertion sous ce
+    // point, sinon tout le texte est sélectionné (double-clic sur la vignette, comme dans Photoshop)
+    bool editTextLayer(int i, std::optional<QPointF> docPos = std::nullopt);
+    int textLayerUnder(QPointF docPos) const { return textLayerAt(docPos); }
     // Transformation manuelle (Ctrl+T) et ses variantes d'Edition › Transformation. Les valeurs sont dans
     // ToolState::transform ; Entrée ou double-clic dans la boîte valident, Échap annule.
-    enum class TransformMode { Free, Scale, Rotate, Skew };
-    bool beginTransform(TransformMode mode = TransformMode::Free); // false : rien à transformer
+    enum class TransformMode { Free, Scale, Rotate, Skew, Distort, Perspective, Warp };
+    bool beginTransform(TransformMode mode = TransformMode::Free, bool outline = false); // false : rien à transformer ; outline : le contour de la sélection seul
     bool isTransforming() const { return session_->isTransforming(); }
     void commitTransform();
     void cancelTransform();
     // Edition › Transformation › Répéter : la dernière transformation validée, sur les pixels actuels.
     bool repeatTransform(const TransformState& last);
+    bool beginContentAwareScale(); // Edition › Echelle basée sur le contenu
+    // Déformation : passer d'un mode à l'autre (bouton de la barre d'options), changer la grille ou le style
+    void toggleWarp();
+    void setWarpGrid(int n); // 0 : par défaut ; 3 à 5
+    void warpChanged();      // la barre d'options a changé le style ou ses valeurs
+    // Edition › Transformation › Fractionner… : arme le fractionnement (placé au clic suivant) ; Supprimer le
+    // fractionnement retire celui du dernier point cliqué, sinon celui du milieu
+    void warpSplit(img::WarpSplit how);
 
     // Redessiner : la vue OpenGL, quand elle existe, est redessinée en entier
     void update();
@@ -65,17 +155,48 @@ public:
         bool smooth = false; // interpolation (sinon pixels nets : 100 % et forts grossissements)
     };
     Frame frame(const QRect& exposed);
+    // Fond autour de l'image : gris, ou noir en mode plein écran (comme Photoshop)
+    QColor pasteboard() const { return pasteboard_; }
+    void setPasteboard(const QColor& c)
+    {
+        pasteboard_ = c;
+        update();
+        if (gl_) refreshGl();
+    }
     void paintOverlay(QPainter& p, const QRect& exposed);
     bool usesGpu() const { return gl_ != nullptr; }
 
     QPointF toDoc(QPointF widgetPos) const { return (widgetPos - offset_) / zoom_; }
+private:
+    QColor pasteboard_{0x28, 0x28, 0x28};
+    void refreshGl();
+public:
     QPointF fromDoc(QPointF docPos) const { return docPos * zoom_ + offset_; }
 
+protected:
+    void inputMethodEvent(QInputMethodEvent* e) override;
+    QVariant inputMethodQuery(Qt::InputMethodQuery query) const override;
+
 signals:
+    void textEditChanged(); // saisie de texte commencée, finie, ou réglages du texte en cours changés
+    void shapeDialogRequested(QPointF docPos); // clic sans glisser avec un outil de forme : « Créer un rectangle »…
+    void noteCreated(); // l'outil Annotation a posé une note : la fenêtre ouvre le panneau Annotations
+    void cloneSourceChanged(); // point source posé ou décalage changé : le panneau Source de duplication se met à jour
+    void deleteNoteRequested(int index); // Suppr ou Retour arrière sur la note choisie (outil Annotation)
+    void sliceOptionsRequested(); // double-clic sur une tranche : Options de tranche
+    void freeTransformRequested(); // poignée des Options de transf. de l'outil Déplacement
+    void editTextRequested(int layer, QPointF docPos); // double-clic sur un texte avec l'outil Déplacement
+    void contextMenuRequested(QPointF docPos, QPoint globalPos); // clic droit dans la vue
+    void guideSelectionChanged();
     void zoomChanged(double zoom);
+    void viewAngleChanged(double degrees);
+    void viewChanged(); // zoom, défilement, rotation ou taille de la vue
+    void hoverChanged(std::optional<QPointF> docPos); // position du pointeur dans le document (vide : hors de la vue)
     void colorPicked(const QColor& color);
     void message(const QString& text);
     void transformChanged(); // début, fin ou nouvelles valeurs de la transformation manuelle
+    void rulerChanged();
+    void toolOptionsChanged(); // un réglage d'outil a changé sans passer par la barre d'options
 
 protected:
     void paintEvent(QPaintEvent*) override;
@@ -86,21 +207,187 @@ protected:
     void mouseDoubleClickEvent(QMouseEvent*) override;
     void tabletEvent(QTabletEvent*) override;
     void wheelEvent(QWheelEvent*) override;
+    void contextMenuEvent(QContextMenuEvent*) override;
     void keyPressEvent(QKeyEvent*) override;
     void keyReleaseEvent(QKeyEvent*) override;
     void enterEvent(QEnterEvent*) override;
     void leaveEvent(QEvent*) override;
 
 private:
-    enum class Drag { None, Pan, Paint, Pick, Marquee, Lasso, MoveLayer, Gradient, Crop, Transform };
+    enum class Drag { None, RedEye, Pan, Paint, Pick, Marquee, Lasso, MoveLayer, MoveSelected, MoveOutline, Gradient, Crop, Perspective, PathEdit, Freeform, Transform, Ruler, Patch, Rotate, Sampler, Quick, Count, Note, SelectBrush, Shape, TextBox, TextSelect, ObjectSelect, Slice, Guide };
+    // Règles, repères, grille et magnétisme (canvasguides.cpp)
+    enum SnapKind { SnapGuides = 1, SnapGrid = 2, SnapLayers = 4, SnapSlices = 8, SnapBounds = 16, SnapAll = 31 };
+    int guideDrag_ = -1;      // repère glissé ; -1 : nouveau repère tiré d'une règle
+    bool guideVertical_ = false, guideFlip_ = false, guideMoved_ = false;
+    QPointF guideAt_;
+    std::vector<int> selectedGuides_;
+    int snapSkipLayer_ = -1;  // calque déplacé : pas d'aimantation à lui-même
+    img::Rect moveBounds_;    // contenu du calque déplacé, à l'appui
+    int rulerAt(QPointF pos) const; // 0 : aucune, 1 : en haut, 2 : à gauche, 3 : le coin
+    int guideAt(QPointF pos) const;
+    bool guidePress(QPointF pos, Qt::KeyboardModifiers mods);
+    void guideMove(QPointF pos, Qt::KeyboardModifiers mods);
+    void guideRelease(QPointF pos);
+    bool guideVerticalNow() const;
+    double guidePosition(QPointF docPos, Qt::KeyboardModifiers mods) const;
+    std::optional<double> snapValue(double v, bool vertical, int kinds) const;
+    QPointF snapMove(QPointF delta) const;
+    // Repères commentés : traits d'alignement du calque déplacé (bords et centre) avec les autres calques et le document
+    void updateSmartGuides(QPointF delta);
+    void paintSmartGuides(QPainter& p);
+    std::vector<QLineF> smartGuides_; // en pixels du document
+    void paintGrid(QPainter& p, const QRect& exposed);
+    void paintPixelGrid(QPainter& p, const QRect& exposed);
+public:
+    const std::vector<QLineF>& smartGuides() const { return smartGuides_; } // pour les tests
+private:
+    void paintLayerEdges(QPainter& p);
+    void paintGuides(QPainter& p);
+    void paintRulers(QPainter& p);
+public:
+    // Affichage › Règles, Afficher › Repères / Grille, Verrouiller les repères, Magnétisme et ses cibles, et les
+    // préférences de couleur et de style
+    void setExtras(const ViewExtras& e)
+    {
+        extras_ = e;
+        update();
+    }
+    const ViewExtras& extras() const { return extras_; }
+    QPointF snapPoint(QPointF docPos) const; // point aimanté, en pixels du document
+    const std::vector<int>& selectedGuides() const { return selectedGuides_; }
+    void clearSelectedGuides()
+    {
+        selectedGuides_.clear();
+        emit guideSelectionChanged();
+        update();
+    }
+private:
+    ViewExtras extras_;
+    // Tranches (canvasslices.cpp)
+    enum class SliceDrag { None, Create, Move, Resize };
+    SliceDrag sliceDrag_ = SliceDrag::None;
+    QPointF sliceStart_, sliceEnd_;
+    QPoint sliceLast_;
+    QRect sliceOrig_;
+    int sliceHandle_ = -1;
+    bool sliceMoved_ = false;
+    Qt::KeyboardModifiers sliceMods_;
+    bool showSlices_ = true; // Affichage › Afficher › Tranches
+    bool sliceToolActive() const;
+    bool sliceSelectMode(Qt::KeyboardModifiers mods) const;
+    QRectF sliceScreenRect(const QRect& r) const;
+    int sliceHandleAt(QPointF pos) const;
+    bool slicePress(QPointF pos, Qt::KeyboardModifiers mods);
+    void sliceMove(QPointF pos);
+    void sliceRelease();
+    bool sliceKey(QKeyEvent* e);
+    bool sliceDoubleClick(QPointF pos);
+    QRect sliceDragRect() const;
+    void paintSlices(QPainter& p);
+    // Outil Déplacement, « Options de transf. » : cadre du calque actif et ses poignées
+    std::optional<QRectF> moveControlsRect() const;
+    int moveControlAt(QPointF pos) const;
+    void paintMoveControls(QPainter& p);
+public:
+    void setShowSlices(bool on)
+    {
+        showSlices_ = on;
+        update();
+    }
+private:
+    // Sélection d'objet : glisser en cours (document), points du lasso, mode de sélection au départ
+    QPointF objStart_, objEnd_;
+    std::vector<QPointF> objPoints_;
+    img::Mask::Op objOp_ = img::Mask::Op::Replace;
+    void finishObjectSelect();
+    // Saisie de texte (canvastext.cpp) : s est le texte en cours, caret et anchor les bornes de la sélection
+    struct TextEdit {
+        int layer = -1;       // calque de texte modifié ; -1 pour un masque de texte
+        bool isNew = false;   // calque créé par ce clic : supprimé si le texte reste vide
+        bool mask = false;    // Masque de texte : la sélection prendra la forme du texte
+        img::TextContent t;
+        QString s;
+        int caret = 0, anchor = 0;
+        std::vector<std::pair<QString, int>> undo; // états précédents (Ctrl + Z)
+    };
+    std::optional<TextEdit> text_;
+    std::shared_ptr<TextLayoutInfo> textLayout_;
+    QTimer caretTimer_;
+    bool caretOn_ = true;
+    QPointF textStart_, textEnd_; // glisser d'un cadre de texte (document)
+    bool textPress(QPointF pos, Qt::KeyboardModifiers mods);
+    void textMove(QPointF pos);
+    void textRelease();
+    bool textKey(QKeyEvent* e);
+    bool textOverride(QKeyEvent* e) const;
+    void startText(img::TextContent t, int layer, bool isNew, int caret);
+    void textEdited(bool undoable = true); // après une modification du texte : mise en page et calque
+    void insertText(const QString& s);
+    void textCaretTo(int index, bool extend);
+    int textIndexAt(QPointF widgetPos) const;
+    int textLayerAt(QPointF docPos) const;
+    QTransform textToWidget() const;
+    void paintTextEdit(QPainter& p);
+    void selectTextWord(QPointF widgetPos);
+    // Outils de forme : départ et fin du glisser (document), touches pendant le glisser
+    QPointF shapeStart_, shapeEnd_;
+    Qt::KeyboardModifiers shapeMods_;
+    std::optional<img::PathOp> shapePressOp_; // Maj, Alt, Maj + Alt au début du glisser : Combiner, Soustraire, Intersection
+    img::Path draggedShape() const; // la forme du glisser en cours (Maj : carré, cercle, 45° ; Alt : depuis le centre)
+    bool selectBrushSubtract_ = false;
+    std::optional<QPointF> selectBrushEnd_; // fin du trait précédent (Maj + clic : trait droit depuis elle)
+    std::optional<std::pair<int, int>> countAt(QPointF pos) const; // repère de comptage sous le pointeur (groupe, rang)
+    void paintCounts(QPainter& p);
+    int noteAt(QPointF pos) const; // annotation sous le pointeur, -1 sinon
+public:
+    int samplerAt(QPointF pos) const; // échantillon sous le pointeur (vue), -1 sinon
+    int noteAtDoc(QPointF docPos) const { return noteAt(fromDoc(docPos)); }
+private:
+    void paintNotes(QPainter& p);
+    int noteDrag_ = -1;
+    QPointF noteGrab_;
+    bool noteMoved_ = false;
+    bool showNotes_ = true;
+    bool showTargetPath_ = true; // Affichage › Afficher › Tracé cible
+    bool showCounts_ = true;
+public:
+    void setShowTargetPath(bool on)
+    {
+        showTargetPath_ = on;
+        update();
+    }
+    void setShowNotes(bool on)
+    {
+        showNotes_ = on;
+        update();
+    }
+    void setShowCounts(bool on)
+    {
+        showCounts_ = on;
+        update();
+    }
+private:
+    std::pair<int, int> countDrag_{-1, -1};
+    bool countMoved_ = false;
+    img::Mask::Op quickOp_ = img::Mask::Op::Replace;
+    bool showsBrush() const; // contour de la forme sous le pointeur
+    void paintSamplers(QPainter& p);
+    int samplerDrag_ = -1;
+    void paintOverlayUnrotated(QPainter& p, const QRect& exposed);
+    void paintCloneOverlay(QPainter& p); // incrustation de la source du Tampon de duplication et du Correcteur
+    QImage cloneOverlay_;                // source rendue, gardée tant que son document ne change pas
+    QString cloneOverlayKey_;
 
     void pointerPress(QPointF pos, double pressure, Qt::MouseButton button, Qt::KeyboardModifiers mods, bool eraserTip);
     void pointerMove(QPointF pos, double pressure, Qt::KeyboardModifiers mods);
     void pointerRelease();
 
     // Sélection
+    img::Mask feathered(const img::Mask& shape) const;
     img::Mask::Op opFor(Qt::KeyboardModifiers mods) const;
     QRect marqueeRect() const; // rectangle tracé, en pixels du document
+    // Rectangle de a à cur selon le style (Maj : carré, Alt : à partir du centre), coins sur les bords des pixels
+    static QRect styledRect(QPointF a, QPointF cur, bool square, bool center, const RectStyle& style);
     void finishMarquee();
     void finishLasso();
     void polygonClick(QPointF pos, Qt::KeyboardModifiers mods);
@@ -118,14 +405,28 @@ private:
     enum CropPart { CropNone = -1, CropMove = 8, CropNew = 9 }; // 0 à 7 : poignées, du coin haut gauche dans le sens horaire
     int cropPartAt(QPointF pos) const;
     void dragCrop(QPointF docPos);
+    int perspectivePartAt(QPointF pos) const; // 0 à 3 : un coin, 4 : l'intérieur, -1 : ailleurs
+    void dragPerspective(QPointF docPos);
+    void paintPerspective(QPainter& p);
     void paintCrop(QPainter& p);
     void onSizeChanged();
 
     // Transformation : 0 à 7 poignées (même ordre que le recadrage), puis intérieur et extérieur de la boîte
-    enum TransformPart { TransformMove = 8, TransformRotate = 9 };
+    enum TransformPart { TransformMove = 8, TransformRotate = 9, WarpBend = 99, WarpPoint = 100 }; // WarpPoint + indice du point de contrôle
     int transformPartAt(QPointF pos) const;
     void dragTransform(QPointF docPos, Qt::KeyboardModifiers mods);
     void paintTransform(QPainter& p);
+    int warpPartAt(QPointF pos) const;
+    void dragWarp(QPointF mouse);
+    void paintWarp(QPainter& p, const QTransform& view);
+    QImage warpPreview_; // aperçu de la déformation, à warpPreviewRect_ (document)
+    QRectF warpPreviewRect_;
+    std::optional<img::Warp> warpPreviewOf_;
+    double warpPreviewScale_ = 0;
+    QImage casPreview_; // aperçu de l'échelle basée sur le contenu
+    QString casPreviewKey_;
+    std::pair<double, double> warpGrab_{0.5, 0.5}; // point de la grille saisi (coordonnées normalisées)
+    std::optional<img::P2> warpClick_;              // dernier clic sur la grille (document)
     QCursor transformCursor(int part) const;
     void pick(QPointF pos);
     void onPixelsChanged(const QRect& r);
@@ -137,7 +438,27 @@ private:
     ToolState* tools_;
     img::Pyramid pyramid_; // image fusionnée du document, en tuiles et à plusieurs échelles
     GlView* gl_ = nullptr; // affichage par la carte graphique, nullptr : affichage logiciel
+    // Barres de défilement de la fenêtre du document, comme dans Photoshop : toujours là, grisées quand l'image tient
+    // dans la vue. Leur valeur est le bord gauche (haut) de la vue, en pixels d'écran depuis le bord de l'image.
+    class QScrollBar* hbar_ = nullptr;
+    class QScrollBar* vbar_ = nullptr;
+    bool syncingBars_ = false;
+    void updateScrollBars();
+public:
+    QScrollBar* horizontalScrollBar() const { return hbar_; }
+    QScrollBar* verticalScrollBar() const { return vbar_; }
+private:
     double zoom_ = 1;
+    double viewAngle_ = 0;
+    double pixelAspect_ = 1;
+    bool aspectCorrection_ = true;
+    bool viewFlipped_ = false;
+    img::ProofKind proofKind_ = img::ProofKind::WorkingCmyk;
+    bool proofColors_ = false;
+    bool patternPreview_ = false;
+    bool pixelArt_ = false;
+    double rotateStartAngle_ = 0; // outil Rotation de l'affichage : angle et point de départ (à l'écran)
+    QPointF rotateStart_;
     QPointF offset_; // position du coin haut gauche du document dans la vue
     bool fitPending_ = true;
 
@@ -146,17 +467,98 @@ private:
     bool spaceDown_ = false, hover_ = false;
     bool strokeErases_ = false;
     std::optional<img::BrushStroke> stroke_;
+    // Lissage du trait (barre d'options) : le pinceau suit le pointeur avec retard ; le minuteur fait rattraper le
+    // pinceau quand le pointeur s'arrête
+    std::optional<img::Smoother> smoother_;
+    img::SmoothPoint smoothStart_;
+    QElapsedTimer strokeClock_;
+    QTimer smoothTimer_;
+    QTimer airTimer_; // aérographe : des tampons tombent tant que le bouton est enfoncé
+    const img::SmoothingSettings* strokeSmoothing() const;
+    void paintThrough(const img::SmoothPoint& p); // passe par le lissage
+    void paintSegment(float x, float y, float p); // prolonge le trait jusqu'à (x, y)
+    std::optional<img::ArtHistoryStroke> art_; // Forme d'historique artistique
+    std::optional<img::MixerStroke> mixer_;    // Pinceau mélangeur
+    std::optional<img::Plane> mixerSample_;    // image fusionnée (« Échantillonner tous les calques »)
+    std::optional<img::RetouchStroke> retouch_; // outils de retouche
+    QString strokeLabel_;                        // état d'historique du trait
+    std::optional<QPointF> cloneOffset_;
+    std::optional<Ruler> ruler_;
+    // Correcteur en cours : calque d'avant le trait, couverture du trait, source figée
+    struct Heal {
+        img::Plane before, mask;
+        std::function<img::Rgba8(int, int)> source; // Correcteur : la source ; Correcteur localisé : l'image lue
+        std::optional<img::BrushStroke> coverage;
+        bool spot = false;
+        bool remove = false; // outil Supprimer
+    };
+    std::optional<Heal> heal_;
+    QPoint patchOffset_; // outil Pièce : décalage de la sélection glissée, en pixels du document
+    enum class RulerPart { Start, End, Protractor } rulerPart_ = RulerPart::End;
+    void paintRuler(QPainter& p);         // Tampon de duplication : croix sur le point source pendant le trait
 
     // Tracé d'une sélection en cours
     QPointF pressDoc_, currentDoc_;      // début et position actuelle du tracé, en coordonnées du document
     Qt::KeyboardModifiers pressMods_, mods_;
     img::Mask::Op dragOp_ = img::Mask::Op::Replace;
     std::vector<QPointF> path_;          // points du lasso ou du lasso polygonal (document)
-    bool polygon_ = false;               // un lasso polygonal est en cours (entre deux clics)
+    bool altPolygon_ = false; // lasso passé en lasso polygonal par Alt (Photoshop) : relâcher Alt ferme
+    bool polygon_ = false;               // un lasso polygonal ou magnétique est en cours (entre deux clics)
+    Tool polygonTool_ = Tool::PolygonLasso;
+    // Lasso magnétique : contour posé (path_), rangs des points d'ancrage, contour vivant jusqu'au pointeur et
+    // trajet du pointeur depuis le dernier point d'ancrage
+    std::unique_ptr<img::EdgeTracer> tracer_;
+    std::vector<size_t> anchors_;
+    std::vector<QPointF> live_;
+    std::vector<img::Point2> guide_;
+    void magneticClick(QPointF pos, Qt::KeyboardModifiers mods);
+    void magneticMove(QPointF docPos);
+    img::MagneticSettings magneticSettings() const;
+public:
+    // Tests : contour du lasso magnétique en cours (posé puis vivant)
+    std::vector<QPointF> magneticOutline() const
+    {
+        std::vector<QPointF> out = path_;
+        if (!live_.empty()) out.insert(out.end(), live_.begin() + 1, live_.end());
+        return out;
+    }
+    size_t magneticAnchors() const { return anchors_.size(); }
+private:
+    img::Mask outlineStart_; // sélection au début du déplacement de son contour
+    bool outlineTool() const;
+    bool duplicatePending_ = false; // Alt à l'appui : le calque est dupliqué au premier mouvement
     QPoint moved_;                       // déplacement déjà appliqué au calque (outil Déplacement)
 
     QRect crop_, cropStart_;             // cadre de recadrage (document) et son état au début du glissement
     bool cropEdited_ = false;
+    // Correction de perspective : quadrilatère (haut gauche, haut droit, bas droit, bas gauche, dans le document),
+    // coins posés un par un au clic, partie saisie et état au début du glissement
+    // Outils de tracé : sous-tracé que la Plume trace (-1 : aucun), points choisis (sous-tracé, point), partie saisie
+    // (0 : ancrage, 1 : tangente d'entrée, 2 : de sortie, 3 : sous-tracé entier, 4 : segment), tracé au début du
+    // glissement, nom de l'étape d'historique, trace de la Plume libre
+    struct PathGrab {
+        int sub = -1, knot = -1, part = -1;
+        double t = 0;
+    };
+    int penSub_ = -1;
+    std::set<std::pair<int, int>> pathSel_;
+    PathGrab pathGrab_;
+    img::Path pathStart_;
+    QString pathLabel_;
+    bool pathNewKnot_ = false, pathMoved_ = false;
+    std::vector<img::PathPoint> freeform_;
+    std::vector<bool> curvatureCorner_; // Plume de courbure : points posés en sommet
+    PathGrab pathHit(QPointF pos, bool handles) const;
+    img::Path* currentPath() const;
+    void pathPress(QPointF pos, QPointF docPos, Qt::KeyboardModifiers mods);
+    void pathDrag(QPointF docPos, Qt::KeyboardModifiers mods);
+    void pathRelease();
+    void paintPaths(QPainter& p);
+    void updateCurvature(img::Subpath& s);
+    std::optional<img::Quad> pquad_;
+    std::vector<QPointF> pclicks_;
+    img::Quad pquadStart_{};
+    int pquadPart_ = -1;
     int cropPart_ = CropNone;
 
     TransformState transformStart_;      // valeurs au début du glissement

@@ -48,6 +48,27 @@ void main()
 }
 )";
 
+// Ombre portée sous l'image : rectangle flou (produit de deux fonctions d'erreur), en noir prémultiplié.
+const char* kShadowFragment = R"(
+uniform highp vec4 box;    // x0, y0, x1, y1 du rectangle de l'ombre, en pixels de la vue
+uniform highp float sigma;
+uniform highp float strength;
+varying highp vec2 uv;
+highp vec2 erf2(highp vec2 x)
+{
+    highp vec2 s = sign(x), a = abs(x);
+    x = 1.0 + (0.278393 + (0.230389 + 0.078108 * (a * a)) * a) * a;
+    x *= x;
+    return s - s / (x * x);
+}
+void main()
+{
+    highp float k = 0.70710678 / sigma;
+    highp vec2 g = 0.5 * (erf2((uv - box.xy) * k) - erf2((uv - box.zw) * k));
+    gl_FragColor = vec4(0.0, 0.0, 0.0, strength * g.x * g.y);
+}
+)";
+
 struct Vertex {
     float x, y, u, v;
 };
@@ -102,6 +123,7 @@ void GlView::releaseResources()
     textures_.clear();
     tiles_.removeAllShaders();
     checker_.removeAllShaders();
+    shadow_.removeAllShaders();
     vbo_.destroy();
     vao_.destroy();
     doneCurrent();
@@ -115,10 +137,12 @@ void GlView::initializeGL()
     connect(context(), &QOpenGLContext::aboutToBeDestroyed, this, &GlView::releaseResources, Qt::UniqueConnection);
     textures_.clear();
 
-    for (QOpenGLShaderProgram* program : {&tiles_, &checker_}) {
+    for (QOpenGLShaderProgram* program : {&tiles_, &checker_, &shadow_}) {
         program->removeAllShaders();
         program->addShaderFromSourceCode(QOpenGLShader::Vertex, kVertex);
-        program->addShaderFromSourceCode(QOpenGLShader::Fragment, program == &tiles_ ? kTileFragment : kCheckerFragment);
+        program->addShaderFromSourceCode(QOpenGLShader::Fragment, program == &tiles_     ? kTileFragment
+                                                                  : program == &checker_ ? kCheckerFragment
+                                                                                         : kShadowFragment);
         program->bindAttributeLocation("position", 0);
         program->bindAttributeLocation("texcoord", 1);
         program->link();
@@ -131,20 +155,26 @@ void GlView::initializeGL()
 void GlView::paintGL()
 {
     ++frame_;
-    glClearColor(0x28 / 255.0f, 0x28 / 255.0f, 0x28 / 255.0f, 1.0f);
+    const QColor bg = canvas_->pasteboard();
+    glClearColor(bg.redF(), bg.greenF(), bg.blueF(), 1.0f);
     glClear(GL_COLOR_BUFFER_BIT);
 
     const CanvasWidget::Frame frame = canvas_->frame(rect());
     if (!frame.document.isEmpty() && tiles_.isLinked() && checker_.isLinked()) {
         // Sommets : le damier d'abord, puis un rectangle par tuile. Coordonnées en pixels de la vue.
         std::vector<Vertex> vertices;
-        vertices.reserve(6 * (frame.tiles.size() + 1));
+        vertices.reserve(6 * (frame.tiles.size() + 2));
         pushQuad(vertices, frame.document, frame.document);
+        // L'ombre, dessinée en dernier dans le tampon mais la première à l'écran
+        const QRectF shade = frame.document.translated(0, CanvasWidget::kShadowOffset);
+        const QRectF shadeQuad = shade.adjusted(-CanvasWidget::kShadowReach, -CanvasWidget::kShadowReach, CanvasWidget::kShadowReach, CanvasWidget::kShadowReach);
         for (const CanvasWidget::TileQuad& q : frame.tiles)
             pushQuad(vertices, q.target, QRectF(q.source.x() / img::kTile, q.source.y() / img::kTile, q.source.width() / img::kTile, q.source.height() / img::kTile));
+        pushQuad(vertices, shadeQuad, shadeQuad);
 
         QMatrix4x4 matrix;
         matrix.ortho(0, static_cast<float>(width()), static_cast<float>(height()), 0, -1, 1);
+        matrix *= QMatrix4x4(canvas_->viewRotation()); // rotation de l'affichage
         QOpenGLVertexArrayObject::Binder bind(&vao_);
         vbo_.bind();
         vbo_.allocate(vertices.data(), static_cast<int>(vertices.size() * sizeof(Vertex)));
@@ -154,6 +184,17 @@ void GlView::paintGL()
         glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, sizeof(Vertex), reinterpret_cast<const void*>(2 * sizeof(float)));
 
         glDisable(GL_DEPTH_TEST);
+        if (shadow_.isLinked()) {
+            glEnable(GL_BLEND);
+            glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+            shadow_.bind();
+            shadow_.setUniformValue("matrix", matrix);
+            shadow_.setUniformValue("box", QVector4D(static_cast<float>(shade.left()), static_cast<float>(shade.top()),
+                                                     static_cast<float>(shade.right()), static_cast<float>(shade.bottom())));
+            shadow_.setUniformValue("sigma", static_cast<float>(CanvasWidget::kShadowSigma));
+            shadow_.setUniformValue("strength", static_cast<float>(CanvasWidget::kShadowStrength));
+            glDrawArrays(GL_TRIANGLES, static_cast<GLint>(vertices.size() - 6), 6);
+        }
         glDisable(GL_BLEND);
         checker_.bind();
         checker_.setUniformValue("matrix", matrix);

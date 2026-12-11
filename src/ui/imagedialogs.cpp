@@ -1,5 +1,8 @@
 #include "imagedialogs.h"
+#include "newdocdialog.h"
+#include "layercolors.h"
 
+#include "core/selectmodify.h"
 #include "blendcombo.h"
 #include "icons.h"
 
@@ -47,7 +50,7 @@ QString megabytes(double width, double height)
 
 } // namespace
 
-std::optional<ImageSizeChoice> askImageSize(QWidget* parent, int width, int height, int maxSide)
+std::optional<ImageSizeChoice> askImageSize(QWidget* parent, int width, int height, int maxSide, double ppi)
 {
     QDialog dlg(parent);
     dlg.setWindowTitle(tr("Taille de l'image"));
@@ -56,24 +59,27 @@ std::optional<ImageSizeChoice> askImageSize(QWidget* parent, int width, int heig
     auto* dims = new QLabel;
     auto* w = new QDoubleSpinBox;
     auto* h = new QDoubleSpinBox;
+    w->setObjectName(QStringLiteral("imageWidth"));
+    h->setObjectName(QStringLiteral("imageHeight"));
     auto* wUnit = new QComboBox;
     auto* hUnit = new QComboBox;
-    for (QComboBox* u : {wUnit, hUnit}) u->addItems({tr("Pixels"), tr("Pourcentage")});
+    wUnit->setObjectName(QStringLiteral("imageUnit"));
+    // Unités de Photoshop ; les unités physiques passent par la résolution
+    for (QComboBox* u : {wUnit, hUnit})
+        u->addItems({tr("Pourcentage"), tr("Pixels"), tr("Pouces"), tr("Centimètres"), tr("Millimètres"), tr("Points"), tr("Picas")});
     auto* link = new QToolButton;
     link->setIcon(icons::get(QStringLiteral("link")));
     link->setToolTip(tr("Conserver les proportions"));
     link->setCheckable(true);
     link->setChecked(true);
     auto* resolution = new QDoubleSpinBox;
-    resolution->setRange(1, 9999);
-    resolution->setValue(72);
-    resolution->setEnabled(false); // la résolution du document n'est pas encore gérée
+    resolution->setObjectName(QStringLiteral("imageResolution"));
+    resolution->setDecimals(2);
     auto* resolutionUnit = new QComboBox;
     resolutionUnit->addItems({tr("Pixels/pouce"), tr("Pixels/centimètre")});
-    resolutionUnit->setEnabled(false);
     auto* resample = new QCheckBox(tr("Rééchantillonnage :"));
+    resample->setObjectName(QStringLiteral("imageResample"));
     resample->setChecked(true);
-    resample->setEnabled(false); // sans rééchantillonnage, seule la résolution change
     auto* method = new QComboBox;
     method->addItem(tr("Automatique"), static_cast<int>(img::Resample::Bicubic));
     method->insertSeparator(1);
@@ -99,37 +105,84 @@ std::optional<ImageSizeChoice> askImageSize(QWidget* parent, int width, int heig
     grid->addWidget(method, 5, 1, 1, 2);
     grid->addWidget(okCancel(&dlg), 6, 0, 1, 4);
 
-    // Taille demandée en pixels ; les champs la montrent dans l'unité choisie
-    double pw = width, ph = height;
+    // État : la taille en pixels et la résolution en pixels par pouce ; les champs les montrent dans leur unité
+    double pw = width, ph = height, res = ppi;
+    wUnit->setCurrentIndex(1);
+    hUnit->setCurrentIndex(1);
     bool syncing = false;
+    // Une valeur en pixels dans l'unité u (0 pourcentage de la taille d'origine o, 1 pixels, 2 à 6 physiques)
+    const auto toUnit = [&](double px, int u, double original) { return u == 0 ? px * 100 / original : pixelsToUnit(px, u - 1, res); };
+    const auto fromUnit = [&](double v, int u, double original) {
+        return u == 0 ? v * original / 100 : u == 1 ? v : v / pixelsToUnit(1, u - 1, 1); // pouces × ppp
+    };
     const auto show = [&] {
         syncing = true;
-        const bool percent = wUnit->currentIndex() == 1;
-        for (QDoubleSpinBox* s : {w, h}) {
-            s->setDecimals(percent ? 2 : 0);
-            s->setRange(percent ? 0.01 : 1, percent ? 100.0 * maxSide / std::min(width, height) : maxSide);
+        const int u = wUnit->currentIndex();
+        for (QDoubleSpinBox* f : {w, h}) {
+            f->setDecimals(u == 1 ? 0 : 2);
+            f->setRange(u == 1 ? 1 : 0.01, 1e7);
         }
-        w->setValue(percent ? pw * 100 / width : pw);
-        h->setValue(percent ? ph * 100 / height : ph);
-        size->setText(pw == width && ph == height ? megabytes(pw, ph) : tr("%1 (était %2)").arg(megabytes(pw, ph), megabytes(width, height)));
+        w->setValue(toUnit(pw, u, width));
+        h->setValue(toUnit(ph, u, height));
+        const bool perCm = resolutionUnit->currentIndex() == 1;
+        resolution->setRange(perCm ? 0.4 : 1, perCm ? 3937 : 10000);
+        resolution->setValue(perCm ? res / 2.54 : res);
+        size->setText(std::lround(pw) == width && std::lround(ph) == height ? megabytes(pw, ph)
+                                                                            : tr("%1 (était %2)").arg(megabytes(pw, ph), megabytes(width, height)));
         dims->setText(tr("%1 px × %2 px").arg(std::lround(pw)).arg(std::lround(ph)));
+        // Sans rééchantillonnage, les pixels ne changent pas : seule la résolution et la taille physique bougent
+        wUnit->setItemData(0, resample->isChecked() ? QVariant() : QVariant(0), Qt::UserRole - 1);
         syncing = false;
     };
     const auto edited = [&](bool widthEdited) {
         if (syncing) return;
-        const bool percent = wUnit->currentIndex() == 1;
+        const int u = wUnit->currentIndex();
         const double limit = maxSide;
+        if (!resample->isChecked()) {
+            // Sans rééchantillonnage : une taille physique change la résolution (les pixels restent)
+            if (u >= 2) {
+                const double inches = widthEdited ? fromUnit(w->value(), u, width) : fromUnit(h->value(), u, height); // en pouces × 1
+                if (inches > 0) res = std::clamp((widthEdited ? pw : ph) / inches, 1.0, 10000.0);
+            }
+            show();
+            return;
+        }
+        // Une unité physique se convertit en pixels à la résolution actuelle
+        const auto px = [&](double v, int unit, double original) { return unit >= 2 ? fromUnit(v, unit, original) * res : fromUnit(v, unit, original); };
         if (widthEdited) {
-            pw = std::clamp(percent ? w->value() * width / 100 : w->value(), 1.0, limit);
+            pw = std::clamp(px(w->value(), u, width), 1.0, limit);
             if (link->isChecked()) ph = std::clamp(pw * height / width, 1.0, limit);
         } else {
-            ph = std::clamp(percent ? h->value() * height / 100 : h->value(), 1.0, limit);
+            ph = std::clamp(px(h->value(), u, height), 1.0, limit);
             if (link->isChecked()) pw = std::clamp(ph * width / height, 1.0, limit);
         }
         show();
     };
     QObject::connect(w, &QDoubleSpinBox::valueChanged, &dlg, [&] { edited(true); });
     QObject::connect(h, &QDoubleSpinBox::valueChanged, &dlg, [&] { edited(false); });
+    QObject::connect(resolution, &QDoubleSpinBox::valueChanged, &dlg, [&](double v) {
+        if (syncing) return;
+        const double before = res;
+        res = resolutionUnit->currentIndex() == 1 ? v * 2.54 : v;
+        // Avec rééchantillonnage, la taille physique reste et le nombre de pixels suit (Photoshop)
+        if (resample->isChecked() && before > 0) {
+            pw = std::clamp(pw * res / before, 1.0, double(maxSide));
+            ph = std::clamp(ph * res / before, 1.0, double(maxSide));
+        }
+        show();
+    });
+    QObject::connect(resolutionUnit, &QComboBox::currentIndexChanged, &dlg, [&] { show(); });
+    QObject::connect(resample, &QCheckBox::toggled, &dlg, [&](bool on) {
+        method->setEnabled(on);
+        if (!on) { // les pixels d'origine, proportions liées
+            pw = width;
+            ph = height;
+            link->setChecked(true);
+            if (wUnit->currentIndex() == 0) wUnit->setCurrentIndex(2);
+        }
+        link->setEnabled(on);
+        show();
+    });
     const auto unitChanged = [&](int index) {
         syncing = true;
         wUnit->setCurrentIndex(index);
@@ -142,10 +195,10 @@ std::optional<ImageSizeChoice> askImageSize(QWidget* parent, int width, int heig
     show();
 
     if (dlg.exec() != QDialog::Accepted) return std::nullopt;
-    return ImageSizeChoice{static_cast<int>(std::lround(pw)), static_cast<int>(std::lround(ph)), static_cast<img::Resample>(method->currentData().toInt())};
+    return ImageSizeChoice{static_cast<int>(std::lround(pw)), static_cast<int>(std::lround(ph)), static_cast<img::Resample>(method->currentData().toInt()), res};
 }
 
-std::optional<CanvasChoice> askCanvasSize(QWidget* parent, int width, int height, int maxSide, bool hasBackground)
+std::optional<CanvasChoice> askCanvasSize(QWidget* parent, int width, int height, int maxSide, bool hasBackground, double ppi)
 {
     QDialog dlg(parent);
     dlg.setWindowTitle(tr("Taille de la zone de travail"));
@@ -161,15 +214,22 @@ std::optional<CanvasChoice> askCanvasSize(QWidget* parent, int width, int height
 
     auto* next = new QGroupBox;
     auto* grid = new QGridLayout(next);
-    auto* w = new QSpinBox;
-    auto* h = new QSpinBox;
+    auto* w = new QDoubleSpinBox;
+    auto* h = new QDoubleSpinBox;
+    w->setObjectName(QStringLiteral("canvasWidth"));
+    h->setObjectName(QStringLiteral("canvasHeight"));
+    auto* wUnit = new QComboBox;
+    auto* hUnit = new QComboBox;
+    wUnit->setObjectName(QStringLiteral("canvasUnit"));
+    for (QComboBox* u : {wUnit, hUnit})
+        u->addItems({tr("Pourcentage"), tr("Pixels"), tr("Pouces"), tr("Centimètres"), tr("Millimètres"), tr("Points"), tr("Picas")});
     auto* relative = new QCheckBox(tr("Relative"));
     grid->addWidget(new QLabel(tr("Largeur :")), 0, 0);
     grid->addWidget(w, 0, 1);
-    grid->addWidget(new QLabel(tr("pixels")), 0, 2);
+    grid->addWidget(wUnit, 0, 2);
     grid->addWidget(new QLabel(tr("Hauteur :")), 1, 0);
     grid->addWidget(h, 1, 1);
-    grid->addWidget(new QLabel(tr("pixels")), 1, 2);
+    grid->addWidget(hUnit, 1, 2);
     grid->addWidget(relative, 2, 1);
     // Position : neuf cases, celle qui est cochée reste fixe et la zone de travail grandit autour
     grid->addWidget(new QLabel(tr("Position :")), 3, 0, Qt::AlignTop);
@@ -202,24 +262,54 @@ std::optional<CanvasChoice> askCanvasSize(QWidget* parent, int width, int height
     layout->addLayout(colorRow);
     layout->addWidget(okCancel(&dlg));
 
-    const auto newSize = [&] { return relative->isChecked() ? QSize(width + w->value(), height + h->value()) : QSize(w->value(), h->value()); };
-    w->setRange(1, maxSide);
-    h->setRange(1, maxSide);
-    w->setValue(width);
-    h->setValue(height);
-    const auto retitle = [&] { next->setTitle(tr("Nouvelle taille : %1").arg(megabytes(newSize().width(), newSize().height()))); };
-    QObject::connect(w, &QSpinBox::valueChanged, &dlg, retitle);
-    QObject::connect(h, &QSpinBox::valueChanged, &dlg, retitle);
-    QObject::connect(relative, &QCheckBox::toggled, &dlg, [&](bool rel) {
-        // Les valeurs gardent la même taille finale en changeant de mode
-        const QSize keep = rel ? QSize(w->value(), h->value()) : QSize(width + w->value(), height + h->value());
-        w->setRange(rel ? 1 - width : 1, rel ? maxSide - width : maxSide);
-        h->setRange(rel ? 1 - height : 1, rel ? maxSide - height : maxSide);
-        w->setValue(rel ? keep.width() - width : keep.width());
-        h->setValue(rel ? keep.height() - height : keep.height());
-        retitle();
+    // État : la nouvelle taille en pixels ; les champs la montrent dans leur unité, en absolu ou en écart
+    int nw = width, nh = height;
+    bool syncing = false;
+    const auto newSize = [&] { return QSize(nw, nh); };
+    const auto shown = [&](int px, int original) {
+        const int u = wUnit->currentIndex();
+        const double v = relative->isChecked() ? px - original : px;
+        return u == 0 ? v * 100 / original : u == 1 ? v : pixelsToUnit(v, u - 1, ppi);
+    };
+    const auto pixels = [&](double v, int original) {
+        const int u = wUnit->currentIndex();
+        const int px = u == 0 ? static_cast<int>(std::lround(v * original / 100)) : unitToPixels(v, u == 1 ? 0 : u - 1, ppi);
+        return std::clamp(relative->isChecked() ? original + px : px, 1, maxSide);
+    };
+    const auto show = [&] {
+        syncing = true;
+        const int u = wUnit->currentIndex();
+        for (QDoubleSpinBox* f : {w, h}) {
+            f->setDecimals(u == 1 ? 0 : 2);
+            f->setRange(-1e7, 1e7);
+        }
+        w->setValue(shown(nw, width));
+        h->setValue(shown(nh, height));
+        next->setTitle(tr("Nouvelle taille : %1").arg(megabytes(nw, nh)));
+        syncing = false;
+    };
+    QObject::connect(w, &QDoubleSpinBox::valueChanged, &dlg, [&](double v) {
+        if (syncing) return;
+        nw = pixels(v, width);
+        next->setTitle(tr("Nouvelle taille : %1").arg(megabytes(nw, nh)));
     });
-    retitle();
+    QObject::connect(h, &QDoubleSpinBox::valueChanged, &dlg, [&](double v) {
+        if (syncing) return;
+        nh = pixels(v, height);
+        next->setTitle(tr("Nouvelle taille : %1").arg(megabytes(nw, nh)));
+    });
+    QObject::connect(relative, &QCheckBox::toggled, &dlg, [&] { show(); }); // la taille finale reste
+    const auto unitChanged = [&](int index) {
+        syncing = true;
+        wUnit->setCurrentIndex(index);
+        hUnit->setCurrentIndex(index);
+        syncing = false;
+        show();
+    };
+    QObject::connect(wUnit, &QComboBox::currentIndexChanged, &dlg, unitChanged);
+    QObject::connect(hUnit, &QComboBox::currentIndexChanged, &dlg, unitChanged);
+    wUnit->setCurrentIndex(1);
+    show();
 
     if (dlg.exec() != QDialog::Accepted) return std::nullopt;
     const QSize s = newSize();
@@ -288,6 +378,42 @@ std::optional<double> askRotation(QWidget* parent)
     return ccw->isChecked() ? -angle->value() : angle->value();
 }
 
+void warnIfOutlineHidden(QWidget* parent, const img::Mask& selection)
+{
+    if (selection.empty() || img::hasVisibleOutline(selection)) return;
+    QMessageBox::warning(parent, QCoreApplication::applicationName(),
+                         tr("Avertissement : aucun pixel n'est sélectionné à plus de 50 %. Les contours de la sélection ne seront pas visibles."));
+}
+
+std::optional<ModifyChoice> askSelectionModify(QWidget* parent, const QString& title, const QString& label, double min, double max, int decimals,
+                                               ModifyChoice current, bool boundsOption)
+{
+    QDialog dlg(parent);
+    dlg.setWindowTitle(title);
+    auto* layout = new QVBoxLayout(&dlg);
+    auto* row = new QHBoxLayout;
+    row->addWidget(new QLabel(label));
+    auto* value = new QDoubleSpinBox;
+    value->setObjectName(QStringLiteral("value"));
+    value->setRange(min, max);
+    value->setDecimals(decimals);
+    value->setValue(current.value);
+    row->addWidget(value);
+    row->addWidget(new QLabel(tr("pixels")));
+    row->addStretch();
+    layout->addLayout(row);
+    QCheckBox* bounds = nullptr;
+    if (boundsOption) {
+        bounds = new QCheckBox(tr("Appliquer l'effet aux limites de la zone de travail"));
+        bounds->setChecked(current.atCanvasBounds);
+        layout->addWidget(bounds);
+    }
+    layout->addWidget(okCancel(&dlg));
+    value->selectAll();
+    if (dlg.exec() != QDialog::Accepted) return std::nullopt;
+    return ModifyChoice{value->value(), bounds && bounds->isChecked()};
+}
+
 std::optional<uint8_t> askLocks(QWidget* parent, uint8_t current)
 {
     QDialog dlg(parent);
@@ -329,18 +455,29 @@ std::optional<uint8_t> askLocks(QWidget* parent, uint8_t current)
 
 namespace {
 // Boîte « Nouveau groupe » ou « Nouveau calque » de Photoshop
-std::optional<GroupChoice> askNameModeOpacity(QWidget* parent, const QString& title, const QString& name, bool group)
+// full : 0 nom, couleur, mode, opacité ; 1 avec le masque d'écrêtage (calques de réglage et de remplissage) ; 2 avec
+// aussi la couleur neutre (Calque › Nouveau › Calque…)
+std::optional<GroupChoice> askNameModeOpacity(QWidget* parent, const QString& title, const QString& name, bool group, int full = 0)
 {
     QDialog dlg(parent);
     dlg.setWindowTitle(title);
     auto* layout = new QVBoxLayout(&dlg);
     auto* form = new QFormLayout;
     auto* nameEdit = new QLineEdit(name);
+    nameEdit->setObjectName(QStringLiteral("layerName"));
     nameEdit->selectAll();
+    // Dans l'ordre de Photoshop : Nom, masque d'écrêtage, Couleur, Mode, Opacité, couleur neutre
+    auto* clip = new QCheckBox(tr("Utiliser le calque précédent pour créer un masque d'écrêtage"), &dlg);
+    clip->setObjectName(QStringLiteral("clipPrevious"));
     auto* color = new QComboBox;
-    color->addItem(tr("Sans"));
-    color->setEnabled(false); // couleurs des calques : pas encore faites
+    color->setObjectName(QStringLiteral("layerColor"));
+    for (int c = 0; c < static_cast<int>(layerColors().size()); ++c) {
+        QPixmap swatch(12, 12);
+        swatch.fill(c == 0 ? QColor(Qt::transparent) : layerColors()[static_cast<size_t>(c)].swatch);
+        color->addItem(QIcon(swatch), layerColorName(c));
+    }
     auto* mode = new QComboBox;
+    mode->setObjectName(QStringLiteral("layerMode"));
     fillBlendModes(mode);
     setPassThroughOffered(mode, group);
     selectBlendMode(mode, group ? img::BlendMode::PassThrough : img::BlendMode::Normal);
@@ -348,14 +485,40 @@ std::optional<GroupChoice> askNameModeOpacity(QWidget* parent, const QString& ti
     opacity->setRange(0, 100);
     opacity->setValue(100);
     opacity->setSuffix(QStringLiteral(" %"));
+    opacity->setObjectName(QStringLiteral("layerOpacity"));
     form->addRow(tr("Nom :"), nameEdit);
+    if (full >= 1) form->addRow(QString(), clip);
     form->addRow(tr("Couleur :"), color);
     form->addRow(tr("Mode :"), mode);
     form->addRow(tr("Opacité :"), opacity);
     layout->addLayout(form);
+    auto* neutral = new QCheckBox(&dlg);
+    neutral->setObjectName(QStringLiteral("fillNeutral"));
+    const auto updateNeutral = [&] {
+        const auto n = neutralColor(blendModeOf(mode));
+        neutral->setEnabled(n.has_value());
+        if (!n) neutral->setChecked(false);
+        neutral->setText(n ? tr("Remplir avec une couleur neutre pour le mode %1 (%2)").arg(mode->currentText(), n->second)
+                           : tr("(Il n'existe aucune couleur neutre pour le mode %1.)").arg(mode->currentText()));
+    };
+    clip->setVisible(full >= 1);
+    neutral->setVisible(full >= 2);
+    if (full >= 2) {
+        layout->addWidget(neutral);
+        updateNeutral();
+        QObject::connect(mode, &QComboBox::currentIndexChanged, &dlg, updateNeutral);
+    }
     layout->addWidget(okCancel(&dlg));
     if (dlg.exec() != QDialog::Accepted) return std::nullopt;
-    return GroupChoice{nameEdit->text().isEmpty() ? name : nameEdit->text(), blendModeOf(mode), opacity->value()};
+    GroupChoice c;
+    c.name = nameEdit->text().isEmpty() ? name : nameEdit->text();
+    c.mode = blendModeOf(mode);
+    c.opacity = opacity->value();
+    c.color = color->currentIndex();
+    c.clip = full >= 1 && clip->isChecked();
+    if (full >= 2 && neutral->isChecked())
+        if (const auto n = neutralColor(c.mode)) c.neutral = n->first;
+    return c;
 }
 } // namespace
 
@@ -364,9 +527,26 @@ std::optional<GroupChoice> askNewGroup(QWidget* parent, const QString& name, boo
     return askNameModeOpacity(parent, fromLayers ? tr("Nouveau groupe d'après des calques") : tr("Nouveau groupe"), name, true);
 }
 
-std::optional<GroupChoice> askNewLayer(QWidget* parent, const QString& name)
+std::optional<GroupChoice> askNewLayer(QWidget* parent, const QString& name, int full)
 {
-    return askNameModeOpacity(parent, tr("Nouveau calque"), name, false);
+    return askNameModeOpacity(parent, tr("Nouveau calque"), name, false, full);
+}
+
+std::optional<std::pair<img::Rgba8, QString>> neutralColor(img::BlendMode mode)
+{
+    // Règle de PhotoCraft (celle de Photoshop) : blanc pour les modes qui assombrissent, noir pour ceux qui
+    // éclaircissent et les différences, gris à 50 % pour les modes de lumière
+    using B = img::BlendMode;
+    switch (mode) {
+    case B::Darken: case B::Multiply: case B::ColorBurn: case B::LinearBurn: case B::DarkerColor: case B::Divide:
+        return std::pair{img::Rgba8{255, 255, 255, 255}, QCoreApplication::translate("ImageDialogs", "blanc")};
+    case B::Lighten: case B::Screen: case B::ColorDodge: case B::Add: case B::LighterColor: case B::Difference:
+    case B::Exclusion: case B::Subtract:
+        return std::pair{img::Rgba8{0, 0, 0, 255}, QCoreApplication::translate("ImageDialogs", "noir")};
+    case B::Overlay: case B::SoftLight: case B::HardLight: case B::VividLight: case B::LinearLight: case B::PinLight:
+        return std::pair{img::Rgba8{128, 128, 128, 255}, QCoreApplication::translate("ImageDialogs", "gris à 50 %")};
+    default: return std::nullopt;
+    }
 }
 
 std::optional<bool> askDeleteGroup(QWidget* parent)

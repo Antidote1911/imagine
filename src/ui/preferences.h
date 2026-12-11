@@ -3,6 +3,7 @@
 #pragma once
 
 #include <QString>
+#include <QColor>
 #include <QStringList>
 
 class QWidget;
@@ -15,9 +16,31 @@ struct Preferences {
     bool wheelZooms = false; // « Zoom avec la molette de défilement »
     // Gestion des fichiers
     int recentFiles = 20; // « La liste des fichiers récents contient »
+    // Exportation : exportation rapide (valeurs par défaut de PhotoCraft)
+    int quickFormat = 0; // 0 PNG, 1 JPG, 2 GIF
+    bool quickTransparency = true;
+    bool quickSmaller = false;
+    int quickQuality = 85;
+    bool quickAskLocation = true; // sinon : un dossier « nom-assets » à côté du document
+    bool quickCopyright = true;   // métadonnées « Copyright et coordonnées »
+    bool quickSrgb = true;
+    QString quickSuffix() const { return quickFormat == 1 ? QStringLiteral("jpg") : quickFormat == 2 ? QStringLiteral("gif") : QStringLiteral("png"); }
     // Performances
     int historyStates = 50;
     bool useGpu = true; // prend effet au prochain lancement
+    // Repères, grille et tranches (valeurs par défaut de Photoshop) ; style : 0 lignes, 1 tirets (grille : 2 points)
+    QColor guideColor{74, 255, 255};
+    int guideStyle = 0;
+    QColor gridColor{140, 140, 140};
+    int gridStyle = 0;
+    double gridEvery = 25; // dans gridUnit
+    int gridUnit = 3;      // 0 pixels, 1 pouces, 2 cm, 3 mm, 4 points, 5 picas, 6 pourcentage
+    int subdivisions = 4;
+    QColor sliceColor{56, 181, 255};
+    QColor smartGuideColor{255, 0, 255}; // Repères commentés : magenta, comme Photoshop
+    bool showSliceNumbers = true;
+    // Pas de la grille en pixels du document (72 ppi : Imagine n'a pas de résolution ; pourcentage du côté extent)
+    double gridPixels(double extent) const;
 
     static Preferences load();
     void save() const;

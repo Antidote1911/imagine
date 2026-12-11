@@ -1,0 +1,47 @@
+// Panneau Caractère de Photoshop : police, style, corps, interlignage, crénage, approche, échelles verticale et
+// horizontale, décalage de la ligne de base, couleur, boutons de style (Faux gras… Barré), OpenType, langue et
+// lissage. Il montre et change les réglages de l'outil Texte (ToolState::text) ; la fenêtre les applique au texte
+// en cours de saisie ou au calque de texte actif.
+#pragma once
+
+#include <QWidget>
+
+struct ToolState;
+class QComboBox;
+class QDoubleSpinBox;
+class QFontComboBox;
+class QToolButton;
+
+class CharacterPanel : public QWidget {
+    Q_OBJECT
+public:
+    explicit CharacterPanel(ToolState* tools, QWidget* parent = nullptr);
+    void refresh(); // les réglages de l'outil Texte dans les champs
+
+    // Pour les tests
+    QComboBox* sizeBox() const { return size_; }
+    QComboBox* leadingBox() const { return leading_; }
+    QComboBox* trackingBox() const { return tracking_; }
+    QComboBox* kerningBox() const { return kerning_; }
+    QDoubleSpinBox* verticalScale() const { return vscale_; }
+    QDoubleSpinBox* horizontalScale() const { return hscale_; }
+    QDoubleSpinBox* baselineShift() const { return shift_; }
+    QToolButton* openTypeButton(int k) const { return openType_[k]; } // Ligatures standard… Fractions
+    QToolButton* styleButton(int k) const { return styles_[k]; } // Faux gras, Faux italique, Capitales, Petites capitales, Exposant, Indice, Souligné, Barré
+
+signals:
+    void changed();
+
+private:
+    void read(); // les champs dans les réglages de l'outil Texte
+    void fillStyles();
+
+    ToolState* tools_;
+    QFontComboBox* family_ = nullptr;
+    QComboBox *style_ = nullptr, *size_ = nullptr, *leading_ = nullptr, *kerning_ = nullptr, *tracking_ = nullptr, *antialias_ = nullptr;
+    QDoubleSpinBox *vscale_ = nullptr, *hscale_ = nullptr, *shift_ = nullptr;
+    QToolButton* color_ = nullptr;
+    QToolButton* styles_[8] = {};
+    QToolButton* openType_[8] = {};
+    bool syncing_ = false;
+};

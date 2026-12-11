@@ -16,7 +16,10 @@ struct ShortcutEntry {
     QString label; // libellé de la commande
     QString defaults; // raccourci de Photoshop (vide : aucun)
     QString keys;     // raccourci actuel (format portable de QKeySequence)
+    bool hidden = false; // onglet Menus : commande masquée
+    int color = 0;       // onglet Menus : couleur (ColorMenu::colorNames)
 };
 
 // Renvoie les entrées avec leurs nouveaux raccourcis, ou rien si l'utilisateur annule.
-std::optional<std::vector<ShortcutEntry>> askShortcuts(QWidget* parent, std::vector<ShortcutEntry> entries);
+// tab : 0 « Raccourcis clavier », 1 « Menus »
+std::optional<std::vector<ShortcutEntry>> askShortcuts(QWidget* parent, std::vector<ShortcutEntry> entries, int tab = 0);

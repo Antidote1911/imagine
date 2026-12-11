@@ -1,0 +1,1321 @@
+#include "layerstyledialog.h"
+#include "colorpicker.h"
+
+#include "blendcombo.h"
+#include "gradienteditor.h"
+#include "gradientpicker.h"
+#include "patternpicker.h"
+#include "stylepicker.h"
+
+#include "core/gradientpresets.h"
+
+#include <QButtonGroup>
+#include <QCheckBox>
+#include <QLinearGradient>
+#include <QComboBox>
+#include <QDoubleSpinBox>
+#include <QGridLayout>
+#include <QGroupBox>
+#include <QHBoxLayout>
+#include <QHeaderView>
+#include <QLabel>
+#include <QMenu>
+#include <QMouseEvent>
+#include <QPainter>
+#include <QPainterPath>
+#include <QPushButton>
+#include <QRadioButton>
+#include <QSlider>
+#include <QStackedWidget>
+#include <QToolButton>
+#include <QTimer>
+#include <QTreeWidget>
+#include <QVBoxLayout>
+#include <QWidgetAction>
+
+#include <algorithm>
+#include <cmath>
+
+using img::Effect;
+using img::FxKind;
+
+namespace {
+
+constexpr int kBlending = static_cast<int>(FxKind::Count); // page des Options de fusion
+constexpr int kBevelContour = kBlending + 1;
+constexpr int kBevelTexture = kBlending + 2;
+constexpr int kStyles = kBlending + 3; // liste des styles prédéfinis
+
+// Ordre de la liste de Photoshop
+constexpr FxKind kOrder[] = {FxKind::BevelEmboss,    FxKind::Stroke,          FxKind::InnerShadow,    FxKind::InnerGlow, FxKind::Satin,
+                             FxKind::ColorOverlay,   FxKind::GradientOverlay, FxKind::PatternOverlay, FxKind::OuterGlow, FxKind::DropShadow};
+
+// Les effets qui peuvent être plusieurs (bouton « + »)
+bool multiple(FxKind k)
+{
+    return k == FxKind::Stroke || k == FxKind::InnerShadow || k == FxKind::ColorOverlay || k == FxKind::GradientOverlay || k == FxKind::DropShadow;
+}
+
+QString kindName(FxKind k) { return QString::fromUtf8(img::effectName(k)); }
+
+QColor toQColor(const std::array<float, 3>& c) { return QColor::fromRgbF(c[0], c[1], c[2]); }
+std::array<float, 3> fromQColor(const QColor& q) { return {static_cast<float>(q.redF()), static_cast<float>(q.greenF()), static_cast<float>(q.blueF())}; }
+
+// Cadran d'angle de Photoshop : un cercle et son rayon ; un clic ou un glisser choisit l'angle
+class AngleDial : public QWidget {
+public:
+    std::function<void(int)> moved;
+    void setAngle(int a)
+    {
+        angle_ = a;
+        update();
+    }
+    QSize sizeHint() const override { return {30, 30}; }
+
+protected:
+    void paintEvent(QPaintEvent*) override
+    {
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing);
+        const QRectF r = QRectF(rect()).adjusted(2, 2, -2, -2);
+        p.setPen(QPen(palette().color(QPalette::Text), 1));
+        p.setBrush(palette().color(QPalette::Base));
+        p.drawEllipse(r);
+        const double a = angle_ * M_PI / 180;
+        const QPointF c = r.center();
+        p.drawLine(c, c + QPointF(std::cos(a), -std::sin(a)) * r.width() / 2);
+    }
+    void mousePressEvent(QMouseEvent* e) override { pick(e->position()); }
+    void mouseMoveEvent(QMouseEvent* e) override { pick(e->position()); }
+
+private:
+    void pick(QPointF p)
+    {
+        const QPointF d = p - QRectF(rect()).center();
+        if (d.isNull()) return;
+        angle_ = static_cast<int>(std::lround(std::atan2(-d.y(), d.x()) * 180 / M_PI));
+        update();
+        if (moved) moved(angle_);
+    }
+    int angle_ = 0;
+};
+
+// Petit aperçu d'un contour
+QIcon contourIcon(const img::FxContour& c)
+{
+    QPixmap pm(28, 28);
+    pm.fill(Qt::white);
+    QPainter p(&pm);
+    p.setRenderHint(QPainter::Antialiasing);
+    QPainterPath path;
+    for (int k = 0; k <= 26; ++k) {
+        const float x = k / 26.f;
+        float y = x;
+        if (!c.linear()) {
+            // Même lecture que le rendu : segments droits pour les contours prédéfinis
+            img::CurvePoints pts = c.points;
+            std::sort(pts.begin(), pts.end());
+            y = pts.back().second;
+            if (x <= pts.front().first) y = pts.front().second;
+            else
+                for (size_t i = 1; i < pts.size(); ++i)
+                    if (x <= pts[i].first) {
+                        const float u = pts[i].first > pts[i - 1].first ? (x - pts[i - 1].first) / (pts[i].first - pts[i - 1].first) : 0;
+                        y = pts[i - 1].second + (pts[i].second - pts[i - 1].second) * u;
+                        break;
+                    }
+        }
+        const QPointF pt(1 + k, 27 - y * 26);
+        if (k == 0) path.moveTo(pt);
+        else path.lineTo(pt);
+    }
+    QPainterPath fill = path;
+    fill.lineTo(27, 27);
+    fill.lineTo(1, 27);
+    p.fillPath(fill, QColor(90, 90, 90));
+    p.setPen(QPen(Qt::black, 1));
+    p.drawPath(path);
+    return QIcon(pm);
+}
+
+QIcon swatchIcon(const QColor& c)
+{
+    QPixmap pm(36, 18);
+    pm.fill(c);
+    QPainter p(&pm);
+    p.setPen(QColor(120, 120, 120));
+    p.drawRect(pm.rect().adjusted(0, 0, -1, -1));
+    return QIcon(pm);
+}
+
+// Dégradés prédéfinis aplatis (le premier plan noir, l'arrière-plan blanc)
+
+std::vector<const img::Pattern*> flatPatterns()
+{
+    std::vector<const img::Pattern*> v;
+    for (const img::PatternGroup& g : PatternLibrary::instance().groups())
+        for (const img::Pattern& p : g.items) v.push_back(&p);
+    return v;
+}
+
+
+} // namespace
+
+LayerStyleDialog::LayerStyleDialog(QWidget* parent, State start, std::optional<FxKind> page, std::function<void(const State&)> preview, bool group)
+    : QDialog(parent), state_(std::move(start)), start_(state_), preview_(std::move(preview)), group_(group)
+{
+    setWindowTitle(tr("Style de calque"));
+    for (int k = 0; k < static_cast<int>(FxKind::Count); ++k) stash_[static_cast<size_t>(k)] = img::defaultEffect(static_cast<FxKind>(k));
+
+    auto* root = new QHBoxLayout(this);
+    // Colonne de gauche : la liste et ses boutons (fx, monter, descendre, supprimer). « Styles » ouvre la liste
+    // des styles prédéfinis à droite, comme dans Photoshop
+    auto* left = new QVBoxLayout;
+    list_ = new QTreeWidget;
+    list_->setObjectName(QStringLiteral("styleList"));
+    list_->setHeaderHidden(true);
+    list_->setColumnCount(2);
+    list_->setRootIsDecorated(false);
+    list_->setIndentation(14);
+    list_->header()->setStretchLastSection(false);
+    list_->header()->setSectionResizeMode(0, QHeaderView::Stretch);
+    list_->header()->resizeSection(1, 24);
+    list_->setFixedWidth(220);
+    left->addWidget(list_, 1);
+    auto* tools = new QHBoxLayout;
+    auto* fx = new QToolButton;
+    fx->setText(QStringLiteral("fx"));
+    fx->setToolTip(tr("Ajouter un effet"));
+    fx->setPopupMode(QToolButton::InstantPopup);
+    auto* fxMenu = new QMenu(fx);
+    for (FxKind k : kOrder) fxMenu->addAction(kindName(k), this, [this, k] { showEffect(k, true); });
+    fx->setMenu(fxMenu);
+    auto* up = new QToolButton;
+    up->setText(QStringLiteral("▲"));
+    up->setToolTip(tr("Monter l'effet"));
+    auto* down = new QToolButton;
+    down->setText(QStringLiteral("▼"));
+    down->setToolTip(tr("Descendre l'effet"));
+    auto* trash = new QToolButton;
+    trash->setText(QStringLiteral("🗑"));
+    trash->setToolTip(tr("Supprimer l'effet"));
+    trash->setObjectName(QStringLiteral("deleteEffect"));
+    tools->addWidget(fx);
+    tools->addStretch();
+    tools->addWidget(up);
+    tools->addWidget(down);
+    tools->addWidget(trash);
+    left->addLayout(tools);
+    root->addLayout(left);
+
+    pages_ = new QStackedWidget;
+    pages_->setMinimumWidth(430);
+    root->addWidget(pages_, 1);
+
+    // Colonne de droite
+    auto* right = new QVBoxLayout;
+    auto* ok = new QPushButton(tr("OK"));
+    ok->setDefault(true);
+    auto* cancel = new QPushButton(tr("Annuler"));
+    auto* newStyle = new QPushButton(tr("Nouveau style…"));
+    newStyle->setObjectName(QStringLiteral("newStyle"));
+    connect(newStyle, &QPushButton::clicked, this, [this] {
+        // Le style en cours dans la boîte, avec ses options de fusion au choix (panneau Styles, « Mes styles »)
+        img::StylePreset p;
+        p.style = state_.style;
+        p.blend = state_.blend;
+        p.fill = static_cast<uint8_t>(state_.fill * 255 / 100);
+        p.opacity = static_cast<uint8_t>(state_.opacity * 255 / 100);
+        const auto answer = askNewStyle(this, StyleLibrary::instance().nextName(), p);
+        if (!answer) return;
+        p.name = answer->name.toStdString();
+        if (!answer->effects) p.style.items.clear();
+        if (!answer->blending) p.blend.reset(), p.fill.reset(), p.opacity.reset();
+        StyleLibrary::instance().add(std::move(p));
+    });
+    previewBox_ = new QCheckBox(tr("Aperçu"));
+    previewBox_->setChecked(true);
+    swatch_ = new QLabel;
+    swatch_->setFixedSize(64, 64);
+    swatch_->setFrameShape(QFrame::Box);
+    right->addWidget(ok);
+    right->addWidget(cancel);
+    right->addWidget(newStyle);
+    right->addWidget(previewBox_);
+    right->addWidget(swatch_, 0, Qt::AlignHCenter);
+    right->addStretch();
+    root->addLayout(right);
+    connect(ok, &QPushButton::clicked, this, &QDialog::accept);
+    connect(cancel, &QPushButton::clicked, this, &QDialog::reject);
+    connect(previewBox_, &QCheckBox::toggled, this, [this](bool on) {
+        if (preview_) preview_(on ? state_ : start_);
+    });
+
+    buildPages();
+
+    connect(list_, &QTreeWidget::itemChanged, this, [this](QTreeWidgetItem* it, int col) {
+        if (loading_ || col != 0) return;
+        const int kind = it->data(0, Qt::UserRole).toInt(), index = it->data(0, Qt::UserRole + 1).toInt();
+        const bool on = it->checkState(0) == Qt::Checked;
+        if (kind >= 0 && index < 0 && !on) return;
+        skipClick_ = true; // pas de reconstruction de la liste avant la fin du clic (voir plus bas)
+        if (kind >= 0) {
+            if (index < 0) {
+                shown_ = {kind, -1};
+                pages_->setCurrentWidget(pageOf_[static_cast<size_t>(kind)]);
+                ensure();
+            } else {
+                state_.style.items[static_cast<size_t>(index)].enabled = on;
+                shown_ = {kind, index};
+                pages_->setCurrentWidget(pageOf_[static_cast<size_t>(kind)]);
+            }
+        } else if (kind == -3 || kind == -4) {
+            Effect& b = [&]() -> Effect& {
+                shown_ = {static_cast<int>(FxKind::BevelEmboss), it->data(0, Qt::UserRole + 1).toInt()};
+                return ensure();
+            }();
+            (kind == -3 ? b.bevelContour : b.texture) = on;
+            if (on) b.enabled = true;
+            shown_ = {kind == -3 ? kBevelContour : kBevelTexture, shown_.index};
+        }
+        // La liste est reconstruite après le clic : Qt se sert encore de la ligne cochée (itemClicked) une fois ce
+        // signal rendu, la détruire ici le faisait planter
+        QTimer::singleShot(0, this, [this] {
+            skipClick_ = false;
+            rebuildList();
+            loadPage();
+            changed();
+        });
+    });
+    connect(list_, &QTreeWidget::itemClicked, this, [this](QTreeWidgetItem* it, int col) {
+        if (skipClick_) return;
+        const int kind = it->data(0, Qt::UserRole).toInt(), index = it->data(0, Qt::UserRole + 1).toInt();
+        if (col == 1 && kind >= 0 && multiple(static_cast<FxKind>(kind))) {
+            // « + » : une copie de l'effet juste au-dessus
+            Effect copy = index >= 0 ? state_.style.items[static_cast<size_t>(index)] : stash_[static_cast<size_t>(kind)];
+            copy.enabled = true;
+            const size_t at = index >= 0 ? static_cast<size_t>(index) : state_.style.items.size();
+            state_.style.items.insert(state_.style.items.begin() + static_cast<std::ptrdiff_t>(at), copy);
+            shown_ = {kind, static_cast<int>(at)};
+            rebuildList();
+            loadPage();
+            changed();
+            return;
+        }
+        if (kind == -3 || kind == -4) {
+            shown_ = {kind == -3 ? kBevelContour : kBevelTexture, index};
+            pages_->setCurrentWidget(pageOf_[static_cast<size_t>(shown_.kind)]);
+            loadPage();
+            return;
+        }
+        if (kind == -2) { // Styles : la liste des styles prédéfinis à droite
+            shown_ = {kStyles, -1};
+            pages_->setCurrentWidget(pageOf_[kStyles]);
+            return;
+        }
+        select(kind, index);
+    });
+    const auto moveBy = [this](int dir) {
+        if (shown_.kind < 0 || shown_.kind >= kBlending || shown_.index < 0) return;
+        // Échange avec l'effet du même type voisin
+        auto& items = state_.style.items;
+        int j = shown_.index + dir;
+        while (j >= 0 && j < static_cast<int>(items.size()) && static_cast<int>(items[static_cast<size_t>(j)].kind) != shown_.kind) j += dir;
+        if (j < 0 || j >= static_cast<int>(items.size())) return;
+        std::swap(items[static_cast<size_t>(j)], items[static_cast<size_t>(shown_.index)]);
+        shown_.index = j;
+        rebuildList();
+        changed();
+    };
+    connect(up, &QToolButton::clicked, this, [moveBy] { moveBy(-1); });
+    connect(down, &QToolButton::clicked, this, [moveBy] { moveBy(1); });
+    connect(trash, &QToolButton::clicked, this, [this] {
+        if (shown_.kind < 0 || shown_.kind >= kBlending || shown_.index < 0) return;
+        const int kind = shown_.kind;
+        state_.style.items.erase(state_.style.items.begin() + shown_.index);
+        shown_ = {kind, -1};
+        for (size_t i = 0; i < state_.style.items.size(); ++i)
+            if (static_cast<int>(state_.style.items[i].kind) == kind) {
+                shown_.index = static_cast<int>(i);
+                break;
+            }
+        rebuildList();
+        loadPage();
+        changed();
+    });
+
+    rebuildList();
+    if (page) showEffect(*page, false);
+    else showBlendingOptions();
+    updateSwatch();
+}
+
+void LayerStyleDialog::rebuildList()
+{
+    if (skipClick_) return; // reconstruite après le clic en cours
+    loading_ = true;
+    list_->clear();
+    const auto add = [&](const QString& text, int kind, int index, std::optional<bool> checked, QTreeWidgetItem* parent = nullptr) {
+        auto* it = parent ? new QTreeWidgetItem(parent) : new QTreeWidgetItem(list_);
+        it->setText(0, text);
+        it->setData(0, Qt::UserRole, kind);
+        it->setData(0, Qt::UserRole + 1, index);
+        if (checked) {
+            it->setFlags(it->flags() | Qt::ItemIsUserCheckable);
+            it->setCheckState(0, *checked ? Qt::Checked : Qt::Unchecked);
+        }
+        if (kind >= 0 && multiple(static_cast<FxKind>(kind))) {
+            it->setText(1, QStringLiteral("+"));
+            it->setToolTip(1, tr("Ajouter une nouvelle occurrence de cet effet"));
+        }
+        if ((shown_.kind == kind && shown_.index == index) || (kind == -3 && shown_.kind == kBevelContour) || (kind == -4 && shown_.kind == kBevelTexture))
+            list_->setCurrentItem(it);
+        return it;
+    };
+    QTreeWidgetItem* styles = add(tr("Styles"), -2, -1, std::nullopt);
+    if (shown_.kind == kStyles) list_->setCurrentItem(styles);
+    add(tr("Options de fusion"), -1, -1, std::nullopt);
+    for (FxKind k : kOrder) {
+        const int kind = static_cast<int>(k);
+        bool any = false;
+        for (size_t i = 0; i < state_.style.items.size(); ++i) {
+            const Effect& e = state_.style.items[i];
+            if (e.kind != k) continue;
+            any = true;
+            QTreeWidgetItem* it = add(kindName(k), kind, static_cast<int>(i), e.enabled);
+            if (k == FxKind::BevelEmboss) {
+                add(tr("Contour"), -3, static_cast<int>(i), e.bevelContour, it);
+                add(tr("Texture"), -4, static_cast<int>(i), e.texture, it);
+                it->setExpanded(true);
+            }
+        }
+        if (!any) {
+            QTreeWidgetItem* it = add(kindName(k), kind, -1, false);
+            if (k == FxKind::BevelEmboss) {
+                add(tr("Contour"), -3, -1, false, it);
+                add(tr("Texture"), -4, -1, false, it);
+                it->setExpanded(true);
+            }
+        }
+    }
+    loading_ = false;
+}
+
+void LayerStyleDialog::select(int kind, int index)
+{
+    if (kind == -1) {
+        showBlendingOptions();
+        return;
+    }
+    shown_ = {kind, index};
+    pages_->setCurrentWidget(pageOf_[static_cast<size_t>(kind)]);
+    rebuildList();
+    loadPage();
+}
+
+void LayerStyleDialog::showBlendingOptions()
+{
+    shown_ = {-1, -1};
+    pages_->setCurrentWidget(pageOf_[kBlending]);
+    rebuildList();
+    loadPage();
+}
+
+void LayerStyleDialog::showEffect(FxKind kind, bool check)
+{
+    int index = -1;
+    for (size_t i = 0; i < state_.style.items.size(); ++i)
+        if (state_.style.items[i].kind == kind) {
+            index = static_cast<int>(i);
+            break;
+        }
+    shown_ = {static_cast<int>(kind), index};
+    if (check) {
+        Effect& e = ensure();
+        e.enabled = true;
+        changed();
+    }
+    select(shown_.kind, shown_.index);
+}
+
+Effect* LayerStyleDialog::current()
+{
+    if (shown_.kind < 0 || shown_.kind == kStyles) return nullptr;
+    const int kind = shown_.kind == kBevelContour || shown_.kind == kBevelTexture ? static_cast<int>(FxKind::BevelEmboss) : shown_.kind;
+    if (shown_.index >= 0 && shown_.index < static_cast<int>(state_.style.items.size())) return &state_.style.items[static_cast<size_t>(shown_.index)];
+    return &stash_[static_cast<size_t>(kind)];
+}
+
+Effect& LayerStyleDialog::ensure()
+{
+    const int kind = shown_.kind == kBevelContour || shown_.kind == kBevelTexture ? static_cast<int>(FxKind::BevelEmboss) : shown_.kind;
+    if (shown_.index >= 0 && shown_.index < static_cast<int>(state_.style.items.size())) return state_.style.items[static_cast<size_t>(shown_.index)];
+    // Un réglage changé sur un effet absent le coche, comme dans Photoshop ; il prend sa place dans l'ordre de la liste
+    Effect e = stash_[static_cast<size_t>(kind)];
+    e.enabled = true;
+    // Place de l'effet : l'ordre de la liste de Photoshop (Biseautage en haut, Ombre portée en bas)
+    const auto rank = [](FxKind k) { return static_cast<int>(std::find(std::begin(kOrder), std::end(kOrder), k) - std::begin(kOrder)); };
+    auto& items = state_.style.items;
+    size_t at = 0;
+    while (at < items.size() && rank(items[at].kind) <= rank(e.kind)) ++at;
+    items.insert(items.begin() + static_cast<std::ptrdiff_t>(at), e);
+    shown_.index = static_cast<int>(at);
+    rebuildList();
+    return items[at];
+}
+
+void LayerStyleDialog::changed()
+{
+    if (loading_) return;
+    updateSwatch();
+    if (preview_ && previewBox_->isChecked()) preview_(state_);
+}
+
+void LayerStyleDialog::loadPage()
+{
+    loading_ = true;
+    for (const auto& f : loaders_) f();
+    loading_ = false;
+}
+
+void LayerStyleDialog::updateSwatch()
+{
+    // Un carré gris clair avec le style, sur blanc, comme l'aperçu de Photoshop
+    constexpr int S = 64;
+    std::vector<uint8_t> content(S * S * 4, 0), out(S * S * 4, 255);
+    for (int y = 18; y < 46; ++y)
+        for (int x = 18; x < 46; ++x) {
+            uint8_t* p = content.data() + (y * S + x) * 4;
+            p[0] = p[1] = p[2] = 200;
+            p[3] = 255;
+        }
+    img::LayerStyle st = state_.style;
+    for (img::Effect& e : st.items) {
+        e.size = std::min(e.size, 8.f);
+        e.distance = std::min(e.distance, 6.f);
+    }
+    if (st.active())
+        img::compositeWithEffects(st, state_.light, state_.blend, static_cast<uint8_t>(state_.opacity * 255 / 100), static_cast<uint8_t>(state_.fill * 255 / 100),
+                                  content.data(), {0, 0, S, S}, {18, 18, 28, 28}, {0, 0, S, S}, out.data(), S * 4, {0, 0, S, S});
+    else
+        for (int i = 0; i < S * S; ++i)
+            if (content[i * 4 + 3]) std::copy_n(content.data() + i * 4, 4, out.data() + i * 4);
+    const QImage im(out.data(), S, S, S * 4, QImage::Format_RGBA8888_Premultiplied);
+    swatch_->setPixmap(QPixmap::fromImage(im.copy()));
+}
+
+void LayerStyleDialog::buildPages()
+{
+    // Constructeurs de commandes : chacune lit l'effet choisi (loaders_) et l'écrit quand on la change
+    using FloatRef = std::function<float&(Effect&)>;
+    const auto page = [this](int index, const QString& title) {
+        auto* w = new QWidget;
+        auto* v = new QVBoxLayout(w);
+        v->setContentsMargins(0, 0, 0, 0);
+        auto* head = new QLabel(QStringLiteral("<b>%1</b>").arg(title));
+        v->addWidget(head);
+        pages_->addWidget(w);
+        pageOf_[static_cast<size_t>(index)] = w;
+        return v;
+    };
+    const auto group = [](QVBoxLayout* v, const QString& title) {
+        auto* box = new QGroupBox(title);
+        auto* g = new QGridLayout(box);
+        g->setColumnStretch(1, 1);
+        v->addWidget(box);
+        return g;
+    };
+    const auto edited = [this](const std::function<void(Effect&)>& set) {
+        if (loading_) return;
+        set(ensure());
+        changed();
+    };
+    // Curseur et champ : valeur = champ × scale (pourcentages : scale 0,01)
+    const auto slider = [this, edited](QGridLayout* g, const QString& label, double min, double max, const QString& unit, FloatRef ref, double scale = 1,
+                                       const char* name = nullptr) {
+        const int row = g->rowCount();
+        auto* s = new QSlider(Qt::Horizontal);
+        s->setRange(static_cast<int>(min), static_cast<int>(max));
+        auto* f = new QDoubleSpinBox;
+        f->setRange(min, max);
+        f->setDecimals(0);
+        f->setMaximumWidth(70);
+        if (name) f->setObjectName(QLatin1String(name));
+        g->addWidget(new QLabel(label), row, 0);
+        g->addWidget(s, row, 1);
+        g->addWidget(f, row, 2);
+        g->addWidget(new QLabel(unit), row, 3);
+        connect(s, &QSlider::valueChanged, f, [f](int v) { f->setValue(v); });
+        connect(f, &QDoubleSpinBox::valueChanged, s, [s](double v) {
+            const QSignalBlocker b(s);
+            s->setValue(static_cast<int>(std::lround(v)));
+        });
+        connect(f, &QDoubleSpinBox::valueChanged, this, [edited, ref, scale](double v) { edited([&](Effect& e) { ref(e) = static_cast<float>(v * scale); }); });
+        loaders_.push_back([this, f, s, ref, scale] {
+            if (Effect* e = current()) {
+                const QSignalBlocker b(s);
+                f->setValue(ref(*e) / scale);
+                s->setValue(static_cast<int>(std::lround(ref(*e) / scale)));
+            }
+        });
+        return f;
+    };
+    const auto colorButton = [this, edited](std::function<std::array<float, 3>&(Effect&)> ref, const char* name = nullptr) {
+        auto* b = new QToolButton;
+        b->setToolTip(tr("Définir la couleur"));
+        b->setIconSize({36, 18});
+        if (name) b->setObjectName(QLatin1String(name));
+        connect(b, &QToolButton::clicked, this, [this, b, ref, edited] {
+            Effect* e = current();
+            const QColor c = ColorPickerDialog::getColor(e ? toQColor(ref(*e)) : Qt::black, this, tr("Sélecteur de couleurs"));
+            if (!c.isValid()) return;
+            edited([&](Effect& x) { ref(x) = fromQColor(c); });
+            b->setIcon(swatchIcon(c));
+        });
+        loaders_.push_back([this, b, ref] {
+            if (Effect* e = current()) b->setIcon(swatchIcon(toQColor(ref(*e))));
+        });
+        return b;
+    };
+    const auto modeRow = [this, edited, colorButton](QGridLayout* g, const QString& label, std::function<img::BlendMode&(Effect&)> ref,
+                                                    std::function<std::array<float, 3>&(Effect&)> color) {
+        const int row = g->rowCount();
+        auto* c = new QComboBox;
+        fillBlendModes(c);
+        g->addWidget(new QLabel(label), row, 0);
+        g->addWidget(c, row, 1);
+        if (color) g->addWidget(colorButton(color), row, 2, 1, 2);
+        connect(c, &QComboBox::currentIndexChanged, this, [c, ref, edited] { edited([&](Effect& e) { ref(e) = blendModeOf(c); }); });
+        loaders_.push_back([this, c, ref] {
+            if (Effect* e = current()) selectBlendMode(c, ref(*e));
+        });
+    };
+    const auto check = [this, edited](const QString& label, std::function<bool&(Effect&)> ref, const char* name = nullptr) {
+        auto* c = new QCheckBox(label);
+        if (name) c->setObjectName(QLatin1String(name));
+        connect(c, &QCheckBox::toggled, this, [ref, edited](bool on) { edited([&](Effect& e) { ref(e) = on; }); });
+        loaders_.push_back([this, c, ref] {
+            if (Effect* e = current()) c->setChecked(ref(*e));
+        });
+        return c;
+    };
+    const auto combo = [this, edited](QGridLayout* g, const QString& label, const QStringList& items, std::function<int(const Effect&)> get,
+                                      std::function<void(Effect&, int)> set, const char* name = nullptr) {
+        const int row = g->rowCount();
+        auto* c = new QComboBox;
+        c->addItems(items);
+        if (name) c->setObjectName(QLatin1String(name));
+        g->addWidget(new QLabel(label), row, 0);
+        g->addWidget(c, row, 1);
+        connect(c, &QComboBox::currentIndexChanged, this, [set, edited](int i) { edited([&](Effect& e) { set(e, i); }); });
+        loaders_.push_back([this, c, get] {
+            if (Effect* e = current()) c->setCurrentIndex(get(*e));
+        });
+        return c;
+    };
+    // Angle : le cadran, le champ et « Utiliser l'éclairage global » (l'angle global change alors pour tous)
+    const auto angleRow = [this, edited](QGridLayout* g, bool global) {
+        const int row = g->rowCount();
+        auto* dial = new AngleDial;
+        auto* f = new QDoubleSpinBox;
+        f->setRange(-180, 180);
+        f->setDecimals(0);
+        f->setSuffix(QStringLiteral(" °"));
+        f->setObjectName(QStringLiteral("effectAngle"));
+        auto* line = new QHBoxLayout;
+        line->addWidget(dial);
+        line->addWidget(f);
+        QCheckBox* use = nullptr;
+        if (global) {
+            use = new QCheckBox(tr("Utiliser l'éclairage global"));
+            use->setObjectName(QStringLiteral("useGlobalLight"));
+            line->addWidget(use);
+        }
+        line->addStretch();
+        g->addWidget(new QLabel(tr("Angle :")), row, 0);
+        g->addLayout(line, row, 1, 1, 3);
+        const auto angle = [this](Effect& e) -> float& { return e.globalLight && e.kind != FxKind::Satin ? state_.light.angle : e.angle; };
+        dial->moved = [f](int a) { f->setValue(a); };
+        connect(f, &QDoubleSpinBox::valueChanged, this, [dial, angle, edited](double v) {
+            dial->setAngle(static_cast<int>(v));
+            edited([&](Effect& e) { angle(e) = static_cast<float>(v); });
+        });
+        if (use) connect(use, &QCheckBox::toggled, this, [edited, this, f](bool on) {
+                edited([&](Effect& e) { e.globalLight = on; });
+                loadPage();
+                (void)f;
+            });
+        loaders_.push_back([this, f, dial, use, angle] {
+            Effect* e = current();
+            if (!e) return;
+            f->setValue(angle(*e));
+            dial->setAngle(static_cast<int>(angle(*e)));
+            if (use) use->setChecked(e->globalLight);
+        });
+    };
+    const auto contourRow = [this, edited](QGridLayout* g, const QString& label, std::function<img::FxContour&(Effect&)> ref, std::function<bool&(Effect&)> aa) {
+        const int row = g->rowCount();
+        auto* c = new QComboBox;
+        c->setIconSize({28, 28});
+        const std::vector<img::FxContour> contours = img::builtinContours();
+        for (const img::FxContour& k : contours) c->addItem(contourIcon(k), QString::fromStdString(k.name));
+        auto* line = new QHBoxLayout;
+        line->addWidget(c);
+        if (aa) {
+            auto* box = new QCheckBox(tr("Lissé"));
+            line->addWidget(box);
+            connect(box, &QCheckBox::toggled, this, [aa, edited](bool on) { edited([&](Effect& e) { aa(e) = on; }); });
+            loaders_.push_back([this, box, aa] {
+                if (Effect* e = current()) box->setChecked(aa(*e));
+            });
+        }
+        line->addStretch();
+        g->addWidget(new QLabel(label), row, 0);
+        g->addLayout(line, row, 1, 1, 3);
+        connect(c, &QComboBox::currentIndexChanged, this, [contours, ref, edited](int i) {
+            if (i >= 0) edited([&](Effect& e) { ref(e) = contours[static_cast<size_t>(i)]; });
+        });
+        loaders_.push_back([this, c, ref] {
+            Effect* e = current();
+            if (!e) return;
+            int found = 0;
+            for (int i = 0; i < c->count(); ++i)
+                if (c->itemText(i).toStdString() == ref(*e).name) found = i;
+            c->setCurrentIndex(found);
+        });
+    };
+    // Dégradé : l'aperçu ouvre l'éditeur de dégradé (l'effet suit en direct), la flèche les dégradés prédéfinis,
+    // comme Photoshop
+    const auto gradientRow = [this, edited](QGridLayout* g) {
+        const int row = g->rowCount();
+        auto* b = new QToolButton;
+        b->setObjectName(QStringLiteral("effectGradient"));
+        b->setIconSize({90, 16});
+        b->setPopupMode(QToolButton::MenuButtonPopup);
+        b->setToolTip(tr("Cliquez pour modifier le dégradé"));
+        auto* menu = new QMenu(b);
+        auto* picker = new GradientPicker;
+        picker->setMinimumSize(260, 300);
+        auto* action = new QWidgetAction(menu);
+        action->setDefaultWidget(picker);
+        menu->addAction(action);
+        b->setMenu(menu);
+        g->addWidget(new QLabel(tr("Dégradé :")), row, 0);
+        g->addWidget(b, row, 1);
+        const auto take = [edited](const img::GradientPreset& p) {
+            edited([&](Effect& e) {
+                e.gradient.kind = img::FillContent::Kind::Gradient;
+                e.gradient.stops.clear();
+                // Les effets gardent des couleurs : premier plan noir, arrière-plan blanc (les dégradés prédéfinis
+                // de Photoshop dans cette boîte)
+                for (const auto& c : p.colors)
+                    e.gradient.stops.push_back({c.location, c.source == img::GradientPreset::Source::Foreground   ? std::array<float, 3>{0, 0, 0}
+                                                            : c.source == img::GradientPreset::Source::Background ? std::array<float, 3>{1, 1, 1}
+                                                                                                                  : c.rgb});
+                e.gradient.midpoints = p.colorMidpoints;
+                e.gradient.smoothness = p.smoothness;
+            });
+        };
+        connect(picker, &GradientPicker::chosen, this, [take, menu](const img::GradientPreset& p) {
+            take(p);
+            menu->close();
+        });
+        connect(b, &QToolButton::clicked, this, [this, take] {
+            Effect* e = current();
+            if (!e) return;
+            img::GradientPreset p;
+            p.name = tr("Personnalisé").toStdString();
+            for (const auto& [t, c] : e->gradient.stops) p.colors.push_back({t, img::GradientPreset::Source::Rgb, c});
+            p.colorMidpoints = e->gradient.midpoints;
+            p.smoothness = e->gradient.smoothness;
+            const img::FillContent before = e->gradient;
+            if (!editGradient(this, p, Qt::black, Qt::white, e->gradient.method, take)) {
+                if (Effect* again = current()) again->gradient = before;
+                changed();
+                loadPage();
+            }
+        });
+        loaders_.push_back([this, b] {
+            Effect* e = current();
+            if (!e) return;
+            img::GradientStops stops;
+            for (const auto& [t, c] : img::bakeGradientColors(e->gradient.stops, e->gradient.midpoints, e->gradient.smoothness, e->gradient.method))
+                stops.push_back({t, {c[0], c[1], c[2], 1}});
+            b->setIcon(gradientPresetIcon(stops, {90, 16}));
+        });
+        return b;
+    };
+    const auto patternRow = [this, edited](QGridLayout* g) {
+        const int row = g->rowCount();
+        auto* c = new QComboBox;
+        c->setIconSize({24, 24});
+        c->setObjectName(QStringLiteral("effectPattern"));
+        for (const img::Pattern* p : flatPatterns()) c->addItem(patternIcon(*p, {24, 24}), QString::fromStdString(p->name));
+        g->addWidget(new QLabel(tr("Motif :")), row, 0);
+        g->addWidget(c, row, 1);
+        connect(c, &QComboBox::currentIndexChanged, this, [edited](int i) {
+            const auto all = flatPatterns();
+            if (i >= 0 && i < static_cast<int>(all.size())) edited([&](Effect& e) { e.pattern = *all[static_cast<size_t>(i)]; });
+        });
+        loaders_.push_back([this, c] {
+            Effect* e = current();
+            if (!e) return;
+            const int i = c->findText(QString::fromStdString(e->pattern.name));
+            c->setCurrentIndex(i);
+        });
+    };
+    const QStringList gradientStyles{tr("Linéaire"), tr("Radial"), tr("Incliné"), tr("Réfléchi"), tr("Losange")};
+    const auto gradientType = [](img::GradientType t) {
+        switch (t) {
+        case img::GradientType::Linear: return 0;
+        case img::GradientType::Radial: return 1;
+        case img::GradientType::Angle: return 2;
+        case img::GradientType::Reflected: return 3;
+        case img::GradientType::Diamond: return 4;
+        }
+        return 0;
+    };
+    const img::GradientType types[] = {img::GradientType::Linear, img::GradientType::Radial, img::GradientType::Angle, img::GradientType::Reflected,
+                                       img::GradientType::Diamond};
+    // Valeurs par défaut de l'utilisateur (« Définir par défaut »), pour la durée du programme
+    static std::array<std::optional<Effect>, static_cast<size_t>(FxKind::Count)> userDefaults;
+    for (size_t k = 0; k < userDefaults.size(); ++k)
+        if (userDefaults[k]) stash_[k] = *userDefaults[k];
+    const auto defaults = [this, edited](QVBoxLayout* v) {
+        auto* line = new QHBoxLayout;
+        auto* set = new QPushButton(tr("Définir par défaut"));
+        auto* reset = new QPushButton(tr("Rétablir les valeurs par défaut"));
+        line->addStretch();
+        line->addWidget(set);
+        line->addWidget(reset);
+        line->addStretch();
+        v->addLayout(line);
+        v->addStretch();
+        connect(set, &QPushButton::clicked, this, [this] {
+            if (Effect* e = current()) userDefaults[static_cast<size_t>(e->kind)] = *e;
+        });
+        connect(reset, &QPushButton::clicked, this, [this, edited] {
+            Effect* e = current();
+            if (!e) return;
+            const FxKind k = e->kind;
+            edited([&](Effect& x) {
+                const bool on = x.enabled;
+                x = userDefaults[static_cast<size_t>(k)].value_or(img::defaultEffect(k));
+                x.enabled = on;
+            });
+            loadPage();
+        });
+    };
+
+    // --- Styles : un clic remplace les effets et les options de fusion par ceux du style (Maj : les ajoute)
+    {
+        QVBoxLayout* v = page(kStyles, tr("Styles"));
+        auto* picker = new StylePicker;
+        picker->setObjectName(QStringLiteral("dialogStyles"));
+        v->addWidget(picker, 1);
+        connect(picker, &StylePicker::chosen, this, [this](const img::StylePreset& preset, bool add) {
+            img::Layer l;
+            if (!state_.style.items.empty()) l.style = std::make_shared<const img::LayerStyle>(state_.style);
+            l.blend = state_.blend;
+            l.fillOpacity = static_cast<uint8_t>(state_.fill * 255 / 100);
+            l.opacity = static_cast<uint8_t>(state_.opacity * 255 / 100);
+            img::applyStylePreset(l, preset, add);
+            state_.style = l.style ? *l.style : img::LayerStyle{};
+            state_.blend = l.blend;
+            state_.fill = (l.fillOpacity * 100 + 127) / 255;
+            state_.opacity = (l.opacity * 100 + 127) / 255;
+            rebuildList();
+            changed();
+        });
+        connect(picker, &StylePicker::clearRequested, this, [this] {
+            state_.style.items.clear();
+            rebuildList();
+            changed();
+        });
+    }
+
+    // --- Options de fusion
+    {
+        QVBoxLayout* v = page(kBlending, tr("Options de fusion"));
+        QGridLayout* g = group(v, tr("Options de fusion générales"));
+        auto* mode = new QComboBox;
+        mode->setObjectName(QStringLiteral("styleBlend"));
+        fillBlendModes(mode);
+        if (group_) setPassThroughOffered(mode, true);
+        g->addWidget(new QLabel(tr("Mode de fusion :")), 0, 0);
+        g->addWidget(mode, 0, 1);
+        const auto percent = [&](QGridLayout* grid, const QString& label, int* value, const char* name) {
+            const int row = grid->rowCount();
+            auto* s = new QSlider(Qt::Horizontal);
+            s->setRange(0, 100);
+            auto* f = new QDoubleSpinBox;
+            f->setRange(0, 100);
+            f->setDecimals(0);
+            f->setObjectName(QLatin1String(name));
+            grid->addWidget(new QLabel(label), row, 0);
+            grid->addWidget(s, row, 1);
+            grid->addWidget(f, row, 2);
+            grid->addWidget(new QLabel(QStringLiteral("%")), row, 3);
+            connect(s, &QSlider::valueChanged, f, [f](int x) { f->setValue(x); });
+            connect(f, &QDoubleSpinBox::valueChanged, this, [this, s, value](double x) {
+                const QSignalBlocker b(s);
+                s->setValue(static_cast<int>(x));
+                if (loading_) return;
+                *value = static_cast<int>(x);
+                changed();
+            });
+            loaders_.push_back([f, s, value] {
+                const QSignalBlocker b(s);
+                f->setValue(*value);
+                s->setValue(*value);
+            });
+        };
+        percent(g, tr("Opacité :"), &state_.opacity, "styleOpacity");
+        connect(mode, &QComboBox::currentIndexChanged, this, [this, mode] {
+            if (loading_) return;
+            state_.blend = blendModeOf(mode);
+            changed();
+        });
+        loaders_.push_back([this, mode] { selectBlendMode(mode, state_.blend); });
+        QGridLayout* adv = group(v, tr("Fusion avancée"));
+        percent(adv, tr("Opacité du fond :"), &state_.fill, "styleFill");
+        // Couches : une couche décochée garde la valeur de dessous
+        auto* channels = new QHBoxLayout;
+        int bit = 0;
+        for (const QString& c : {tr("R"), tr("V"), tr("B")}) {
+            auto* b = new QCheckBox(c);
+            b->setObjectName(QStringLiteral("styleChannel%1").arg(bit));
+            const uint8_t mask = static_cast<uint8_t>(1 << bit++);
+            connect(b, &QCheckBox::toggled, this, [this, mask](bool on) {
+                if (loading_) return;
+                state_.advanced.excluded = on ? (state_.advanced.excluded & ~mask) : (state_.advanced.excluded | mask);
+                changed();
+            });
+            loaders_.push_back([this, b, mask] {
+                const QSignalBlocker block(b);
+                b->setChecked(!(state_.advanced.excluded & mask));
+            });
+            channels->addWidget(b);
+        }
+        channels->addStretch();
+        const int r0 = adv->rowCount();
+        adv->addWidget(new QLabel(tr("Couches :")), r0, 0);
+        adv->addLayout(channels, r0, 1, 1, 3);
+        auto* knock = new QComboBox;
+        knock->setObjectName(QStringLiteral("styleKnockout"));
+        knock->addItems({tr("Sans"), tr("Faible"), tr("Fort")});
+        connect(knock, &QComboBox::currentIndexChanged, this, [this](int i) {
+            if (loading_) return;
+            state_.advanced.knockout = static_cast<uint8_t>(std::clamp(i, 0, 2));
+            changed();
+        });
+        loaders_.push_back([this, knock] {
+            const QSignalBlocker block(knock);
+            knock->setCurrentIndex(state_.advanced.knockout);
+        });
+        adv->addWidget(new QLabel(tr("Masquage :")), r0 + 1, 0);
+        adv->addWidget(knock, r0 + 1, 1);
+        int r = r0 + 2;
+        // Options de groupe (règles de PhotoCraft)
+        const std::pair<QString, bool img::AdvancedBlending::*> flags[] = {
+            {tr("Fusionner les effets intérieurs en tant que groupe"), &img::AdvancedBlending::blendInterior},
+            {tr("Fusionner les calques écrêtés en tant que groupe"), &img::AdvancedBlending::blendClipped},
+            {tr("Les calques transparents définissent la forme"), &img::AdvancedBlending::transparencyShapes},
+            {tr("Le masque de fusion masque les effets"), &img::AdvancedBlending::maskHidesEffects},
+            {tr("Le masque vectoriel masque les effets"), &img::AdvancedBlending::vmaskHidesEffects}};
+        int flag = 0;
+        for (const auto& [t, member] : flags) {
+            auto* b = new QCheckBox(t);
+            b->setObjectName(QStringLiteral("styleAdvanced%1").arg(flag++));
+            connect(b, &QCheckBox::toggled, this, [this, member](bool on) {
+                if (loading_) return;
+                state_.advanced.*member = on;
+                changed();
+            });
+            loaders_.push_back([this, b, member] {
+                const QSignalBlocker block(b);
+                b->setChecked(state_.advanced.*member);
+            });
+            adv->addWidget(b, r++, 0, 1, 4);
+        }
+        // Fusion conditionnelle : une couche (Gris, Rouge, Vert, Bleu), puis les curseurs de ce calque et du
+        // calque sous-jacent
+        QGridLayout* cond = group(v, tr("Fusion conditionnelle"));
+        auto* gray = new QComboBox;
+        gray->setObjectName(QStringLiteral("styleBlendIfChannel"));
+        gray->addItems({tr("Gris"), tr("Rouge"), tr("Vert"), tr("Bleu")});
+        cond->addWidget(new QLabel(tr("Fusion si :")), 0, 0);
+        cond->addWidget(gray, 0, 1);
+        BlendIfSlider* sliders[2] = {};
+        for (int side = 0; side < 2; ++side) {
+            auto* sl = new BlendIfSlider([this, gray, side](const img::BlendRange& range) {
+                if (loading_) return;
+                state_.advanced.blendIf[static_cast<size_t>(std::max(0, gray->currentIndex()))][static_cast<size_t>(side)] = range;
+                changed();
+            });
+            sl->setObjectName(side == 0 ? QStringLiteral("styleBlendIfThis") : QStringLiteral("styleBlendIfUnder"));
+            sliders[side] = sl;
+            const int row = cond->rowCount();
+            cond->addWidget(new QLabel(side == 0 ? tr("Ce calque :") : tr("Calque sous-jacent :")), row, 0, Qt::AlignTop);
+            cond->addWidget(sl, row, 1, 1, 3);
+        }
+        const auto showChannel = [this, gray, sliders] {
+            const int c = std::max(0, gray->currentIndex());
+            const QColor colors[4] = {Qt::white, QColor(255, 0, 0), QColor(0, 255, 0), QColor(0, 0, 255)};
+            for (int side = 0; side < 2; ++side) {
+                sliders[side]->setColor(colors[c]);
+                sliders[side]->setRange(state_.advanced.blendIf[static_cast<size_t>(c)][static_cast<size_t>(side)]);
+            }
+        };
+        connect(gray, &QComboBox::currentIndexChanged, this, showChannel);
+        loaders_.push_back(showChannel);
+        v->addStretch();
+    }
+
+    // --- Biseautage et estampage
+    {
+        QVBoxLayout* v = page(static_cast<int>(FxKind::BevelEmboss), kindName(FxKind::BevelEmboss));
+        QGridLayout* g = group(v, tr("Structure"));
+        combo(g, tr("Style :"), {tr("Biseau externe"), tr("Biseau interne"), tr("Estampage"), tr("Estampage oreiller"), tr("Estampage du contour")},
+              [](const Effect& e) { return static_cast<int>(e.style); }, [](Effect& e, int i) { e.style = static_cast<img::BevelStyle>(i); }, "bevelStyle");
+        combo(g, tr("Technique :"), {tr("Lisse"), tr("Ciselé dur"), tr("Ciselé doux")}, [](const Effect& e) { return static_cast<int>(e.technique); },
+              [](Effect& e, int i) { e.technique = static_cast<img::BevelTechnique>(i); });
+        slider(g, tr("Profondeur :"), 1, 1000, QStringLiteral("%"), [](Effect& e) -> float& { return e.depth; }, 0.01);
+        {
+            const int row = g->rowCount();
+            auto* upB = new QRadioButton(tr("Haut"));
+            auto* downB = new QRadioButton(tr("Bas"));
+            auto* line = new QHBoxLayout;
+            line->addWidget(upB);
+            line->addWidget(downB);
+            line->addStretch();
+            g->addWidget(new QLabel(tr("Direction :")), row, 0);
+            g->addLayout(line, row, 1, 1, 3);
+            connect(upB, &QRadioButton::toggled, this, [edited](bool on) { edited([&](Effect& e) { e.up = on; }); });
+            loaders_.push_back([this, upB, downB] {
+                if (Effect* e = current()) (e->up ? upB : downB)->setChecked(true);
+            });
+        }
+        slider(g, tr("Taille :"), 0, 250, tr("px"), [](Effect& e) -> float& { return e.size; }, 1, "bevelSize");
+        slider(g, tr("Flou :"), 0, 16, tr("px"), [](Effect& e) -> float& { return e.soften; });
+        QGridLayout* s = group(v, tr("Ombrage"));
+        angleRow(s, true);
+        slider(s, tr("Altitude :"), 0, 90, QStringLiteral("°"), [this](Effect& e) -> float& { return e.globalLight ? state_.light.altitude : e.altitude; });
+        contourRow(s, tr("Contour brillant :"), [](Effect& e) -> img::FxContour& { return e.gloss; }, [](Effect& e) -> bool& { return e.glossAntiAlias; });
+        modeRow(s, tr("Mode tons clairs :"), [](Effect& e) -> img::BlendMode& { return e.blend; }, [](Effect& e) -> std::array<float, 3>& { return e.color; });
+        slider(s, tr("Opacité :"), 0, 100, QStringLiteral("%"), [](Effect& e) -> float& { return e.opacity; }, 0.01);
+        modeRow(s, tr("Mode tons foncés :"), [](Effect& e) -> img::BlendMode& { return e.shadowBlend; },
+                [](Effect& e) -> std::array<float, 3>& { return e.shadowColor; });
+        slider(s, tr("Opacité :"), 0, 100, QStringLiteral("%"), [](Effect& e) -> float& { return e.shadowOpacity; }, 0.01);
+        defaults(v);
+    }
+    {
+        QVBoxLayout* v = page(kBevelContour, tr("Contour"));
+        QGridLayout* g = group(v, tr("Éléments"));
+        contourRow(g, tr("Contour :"), [](Effect& e) -> img::FxContour& { return e.bevelContourCurve; }, nullptr);
+        slider(g, tr("Étendue :"), 1, 100, QStringLiteral("%"), [](Effect& e) -> float& { return e.bevelRange; }, 0.01);
+        v->addStretch();
+    }
+    {
+        QVBoxLayout* v = page(kBevelTexture, tr("Texture"));
+        QGridLayout* g = group(v, tr("Éléments"));
+        patternRow(g);
+        slider(g, tr("Échelle :"), 1, 1000, QStringLiteral("%"), [](Effect& e) -> float& { return e.patternScale; }, 0.01);
+        slider(g, tr("Profondeur :"), -1000, 1000, QStringLiteral("%"), [](Effect& e) -> float& { return e.textureDepth; }, 0.01);
+        auto* line = new QHBoxLayout;
+        line->addWidget(check(tr("Inverser"), [](Effect& e) -> bool& { return e.textureInvert; }));
+        line->addWidget(check(tr("Lier au calque"), [](Effect& e) -> bool& { return e.link; }));
+        line->addStretch();
+        g->addLayout(line, g->rowCount(), 0, 1, 4);
+        v->addStretch();
+    }
+
+    // --- Contour
+    {
+        QVBoxLayout* v = page(static_cast<int>(FxKind::Stroke), kindName(FxKind::Stroke));
+        QGridLayout* g = group(v, tr("Structure"));
+        slider(g, tr("Taille :"), 1, 250, tr("px"), [](Effect& e) -> float& { return e.size; }, 1, "strokeSize");
+        combo(g, tr("Position :"), {tr("Extérieur"), tr("Intérieur"), tr("Centre")}, [](const Effect& e) { return static_cast<int>(e.position); },
+              [](Effect& e, int i) { e.position = static_cast<img::StrokePosition>(i); }, "strokePosition");
+        modeRow(g, tr("Mode de fusion :"), [](Effect& e) -> img::BlendMode& { return e.blend; }, nullptr);
+        slider(g, tr("Opacité :"), 0, 100, QStringLiteral("%"), [](Effect& e) -> float& { return e.opacity; }, 0.01);
+        auto* over = new QCheckBox(tr("Surimpression"));
+        over->setEnabled(false); // pas de séparation des couleurs
+        g->addWidget(over, g->rowCount(), 0, 1, 4);
+        QGridLayout* f = group(v, QString());
+        auto* fillStack = new QStackedWidget;
+        combo(f, tr("Type de remplissage :"), {tr("Couleur"), tr("Dégradé"), tr("Motif")},
+              [fillStack](const Effect& e) {
+                  fillStack->setCurrentIndex(static_cast<int>(e.fill));
+                  return static_cast<int>(e.fill);
+              },
+              [fillStack](Effect& e, int i) {
+                  e.fill = static_cast<img::FxFill>(i);
+                  fillStack->setCurrentIndex(i);
+              },
+              "strokeFill");
+        f->addWidget(fillStack, f->rowCount(), 0, 1, 4);
+        auto* colorPage = new QWidget;
+        auto* cg = new QGridLayout(colorPage);
+        cg->addWidget(new QLabel(tr("Couleur :")), 0, 0);
+        cg->addWidget(colorButton([](Effect& e) -> std::array<float, 3>& { return e.color; }, "strokeColor"), 0, 1, Qt::AlignLeft);
+        fillStack->addWidget(colorPage);
+        auto* gradPage = new QWidget;
+        auto* gg = new QGridLayout(gradPage);
+        gg->setColumnStretch(1, 1);
+        gradientRow(gg);
+        gg->addWidget(check(tr("Inverser"), [](Effect& e) -> bool& { return e.gradient.reverse; }), gg->rowCount() - 1, 2, 1, 2);
+        combo(gg, tr("Style :"), gradientStyles + QStringList{tr("Forme éclatée")},
+              [gradientType](const Effect& e) { return e.shapeBurst ? 5 : gradientType(e.gradient.style); },
+              [types](Effect& e, int i) {
+                  e.shapeBurst = i == 5;
+                  if (i < 5) e.gradient.style = types[i];
+              });
+        gg->addWidget(check(tr("Aligner sur le calque"), [](Effect& e) -> bool& { return e.gradient.align; }), gg->rowCount() - 1, 2, 1, 2);
+        slider(gg, tr("Angle :"), -180, 180, QStringLiteral("°"), [](Effect& e) -> float& { return e.gradient.angle; });
+        slider(gg, tr("Échelle :"), 10, 150, QStringLiteral("%"), [](Effect& e) -> float& { return e.gradient.scale; }, 0.01);
+        fillStack->addWidget(gradPage);
+        auto* patPage = new QWidget;
+        auto* pg = new QGridLayout(patPage);
+        pg->setColumnStretch(1, 1);
+        patternRow(pg);
+        slider(pg, tr("Échelle :"), 1, 1000, QStringLiteral("%"), [](Effect& e) -> float& { return e.patternScale; }, 0.01);
+        pg->addWidget(check(tr("Lier au calque"), [](Effect& e) -> bool& { return e.link; }), pg->rowCount(), 0, 1, 4);
+        fillStack->addWidget(patPage);
+        defaults(v);
+    }
+
+    // --- Ombres (interne et portée)
+    for (const FxKind k : {FxKind::InnerShadow, FxKind::DropShadow}) {
+        const bool drop = k == FxKind::DropShadow;
+        QVBoxLayout* v = page(static_cast<int>(k), kindName(k));
+        QGridLayout* g = group(v, tr("Structure"));
+        modeRow(g, tr("Mode de fusion :"), [](Effect& e) -> img::BlendMode& { return e.blend; }, [](Effect& e) -> std::array<float, 3>& { return e.color; });
+        slider(g, tr("Opacité :"), 0, 100, QStringLiteral("%"), [](Effect& e) -> float& { return e.opacity; }, 0.01, drop ? "shadowOpacity" : nullptr);
+        angleRow(g, true);
+        slider(g, tr("Distance :"), 0, 30000, tr("px"), [](Effect& e) -> float& { return e.distance; }, 1, drop ? "shadowDistance" : nullptr);
+        slider(g, drop ? tr("Grossi :") : tr("Maigri :"), 0, 100, QStringLiteral("%"), [](Effect& e) -> float& { return e.spread; }, 0.01);
+        slider(g, tr("Taille :"), 0, 250, tr("px"), [](Effect& e) -> float& { return e.size; }, 1, drop ? "shadowSize" : nullptr);
+        QGridLayout* q = group(v, tr("Qualité"));
+        contourRow(q, tr("Contour :"), [](Effect& e) -> img::FxContour& { return e.contour; }, [](Effect& e) -> bool& { return e.antiAlias; });
+        slider(q, tr("Bruit :"), 0, 100, QStringLiteral("%"), [](Effect& e) -> float& { return e.noise; }, 0.01);
+        if (drop) q->addWidget(check(tr("Le calque masque l'ombre portée"), [](Effect& e) -> bool& { return e.knocksOut; }, "knocksOut"), q->rowCount(), 0, 1, 4);
+        defaults(v);
+    }
+
+    // --- Lueurs (interne et externe)
+    for (const FxKind k : {FxKind::InnerGlow, FxKind::OuterGlow}) {
+        const bool inner = k == FxKind::InnerGlow;
+        QVBoxLayout* v = page(static_cast<int>(k), kindName(k));
+        QGridLayout* g = group(v, tr("Structure"));
+        modeRow(g, tr("Mode de fusion :"), [](Effect& e) -> img::BlendMode& { return e.blend; }, nullptr);
+        slider(g, tr("Opacité :"), 0, 100, QStringLiteral("%"), [](Effect& e) -> float& { return e.opacity; }, 0.01);
+        slider(g, tr("Bruit :"), 0, 100, QStringLiteral("%"), [](Effect& e) -> float& { return e.noise; }, 0.01);
+        {
+            const int row = g->rowCount();
+            auto* plain = new QRadioButton;
+            auto* grad = new QRadioButton;
+            auto* line = new QHBoxLayout;
+            line->addWidget(plain);
+            line->addWidget(colorButton([](Effect& e) -> std::array<float, 3>& { return e.color; }));
+            line->addSpacing(12);
+            line->addWidget(grad);
+            auto* gl = new QGridLayout;
+            QToolButton* gc = gradientRow(gl);
+            line->addWidget(gc);
+            line->addStretch();
+            g->addLayout(line, row, 0, 1, 4);
+            connect(grad, &QRadioButton::toggled, this, [edited](bool on) { edited([&](Effect& e) { e.fill = on ? img::FxFill::Gradient : img::FxFill::Color; }); });
+            loaders_.push_back([this, plain, grad] {
+                if (Effect* e = current()) (e->fill == img::FxFill::Gradient ? grad : plain)->setChecked(true);
+            });
+        }
+        QGridLayout* el = group(v, tr("Éléments"));
+        combo(el, tr("Technique :"), {tr("Plus flou"), tr("Précise")}, [](const Effect& e) { return e.precise ? 1 : 0; },
+              [](Effect& e, int i) { e.precise = i == 1; });
+        if (inner) {
+            const int row = el->rowCount();
+            auto* center = new QRadioButton(tr("Centre"));
+            auto* edge = new QRadioButton(tr("Contour"));
+            auto* line = new QHBoxLayout;
+            line->addWidget(center);
+            line->addWidget(edge);
+            line->addStretch();
+            el->addWidget(new QLabel(tr("Source :")), row, 0);
+            el->addLayout(line, row, 1, 1, 3);
+            connect(center, &QRadioButton::toggled, this, [edited](bool on) { edited([&](Effect& e) { e.center = on; }); });
+            loaders_.push_back([this, center, edge] {
+                if (Effect* e = current()) (e->center ? center : edge)->setChecked(true);
+            });
+        }
+        slider(el, inner ? tr("Maigri :") : tr("Grossi :"), 0, 100, QStringLiteral("%"), [](Effect& e) -> float& { return e.spread; }, 0.01);
+        slider(el, tr("Taille :"), 0, 250, tr("px"), [](Effect& e) -> float& { return e.size; }, 1, inner ? nullptr : "glowSize");
+        QGridLayout* q = group(v, tr("Qualité"));
+        contourRow(q, tr("Contour :"), [](Effect& e) -> img::FxContour& { return e.contour; }, [](Effect& e) -> bool& { return e.antiAlias; });
+        slider(q, tr("Étendue :"), 1, 100, QStringLiteral("%"), [](Effect& e) -> float& { return e.range; }, 0.01);
+        QDoubleSpinBox* jitter = slider(q, tr("Variation :"), 0, 100, QStringLiteral("%"), [](Effect& e) -> float& { return e.jitter; }, 0.01);
+        jitter->setEnabled(false); // la variation du dégradé n'est pas encore faite
+        defaults(v);
+    }
+
+    // --- Satin
+    {
+        QVBoxLayout* v = page(static_cast<int>(FxKind::Satin), kindName(FxKind::Satin));
+        QGridLayout* g = group(v, tr("Structure"));
+        modeRow(g, tr("Mode de fusion :"), [](Effect& e) -> img::BlendMode& { return e.blend; }, [](Effect& e) -> std::array<float, 3>& { return e.color; });
+        slider(g, tr("Opacité :"), 0, 100, QStringLiteral("%"), [](Effect& e) -> float& { return e.opacity; }, 0.01);
+        angleRow(g, false);
+        slider(g, tr("Distance :"), 1, 250, tr("px"), [](Effect& e) -> float& { return e.distance; });
+        slider(g, tr("Taille :"), 0, 250, tr("px"), [](Effect& e) -> float& { return e.size; });
+        contourRow(g, tr("Contour :"), [](Effect& e) -> img::FxContour& { return e.contour; }, [](Effect& e) -> bool& { return e.antiAlias; });
+        g->addWidget(check(tr("Inverser"), [](Effect& e) -> bool& { return e.invert; }), g->rowCount(), 0, 1, 4);
+        defaults(v);
+    }
+
+    // --- Incrustations
+    {
+        QVBoxLayout* v = page(static_cast<int>(FxKind::ColorOverlay), kindName(FxKind::ColorOverlay));
+        QGridLayout* g = group(v, tr("Couleur"));
+        modeRow(g, tr("Mode de fusion :"), [](Effect& e) -> img::BlendMode& { return e.blend; }, [](Effect& e) -> std::array<float, 3>& { return e.color; });
+        slider(g, tr("Opacité :"), 0, 100, QStringLiteral("%"), [](Effect& e) -> float& { return e.opacity; }, 0.01, "overlayOpacity");
+        defaults(v);
+    }
+    {
+        QVBoxLayout* v = page(static_cast<int>(FxKind::GradientOverlay), kindName(FxKind::GradientOverlay));
+        QGridLayout* g = group(v, tr("Dégradé"));
+        modeRow(g, tr("Mode de fusion :"), [](Effect& e) -> img::BlendMode& { return e.blend; }, nullptr);
+        g->addWidget(check(tr("Simuler"), [](Effect& e) -> bool& { return e.gradient.dither; }), g->rowCount() - 1, 2, 1, 2);
+        slider(g, tr("Opacité :"), 0, 100, QStringLiteral("%"), [](Effect& e) -> float& { return e.opacity; }, 0.01);
+        gradientRow(g);
+        g->addWidget(check(tr("Inverser"), [](Effect& e) -> bool& { return e.gradient.reverse; }), g->rowCount() - 1, 2, 1, 2);
+        combo(g, tr("Style :"), gradientStyles, [gradientType](const Effect& e) { return gradientType(e.gradient.style); },
+              [types](Effect& e, int i) { e.gradient.style = types[i]; });
+        g->addWidget(check(tr("Aligner sur le calque"), [](Effect& e) -> bool& { return e.gradient.align; }), g->rowCount() - 1, 2, 1, 2);
+        slider(g, tr("Angle :"), -180, 180, QStringLiteral("°"), [](Effect& e) -> float& { return e.gradient.angle; });
+        slider(g, tr("Échelle :"), 10, 150, QStringLiteral("%"), [](Effect& e) -> float& { return e.gradient.scale; }, 0.01);
+        // Méthode, dans l'ordre de la liste de Photoshop
+        static constexpr img::GradientMethod methods[] = {img::GradientMethod::Perceptual, img::GradientMethod::Linear, img::GradientMethod::Classic,
+                                                          img::GradientMethod::Smooth};
+        combo(
+            g, tr("Méthode :"), {tr("Perceptive"), tr("Linéaire"), tr("Classique"), tr("Lisse")},
+            [](const Effect& e) {
+                for (int k = 0; k < 4; ++k)
+                    if (methods[k] == e.gradient.method) return k;
+                return 2;
+            },
+            [](Effect& e, int i) { e.gradient.method = methods[std::clamp(i, 0, 3)]; }, "effectGradientMethod");
+        defaults(v);
+    }
+    {
+        QVBoxLayout* v = page(static_cast<int>(FxKind::PatternOverlay), kindName(FxKind::PatternOverlay));
+        QGridLayout* g = group(v, tr("Motif"));
+        modeRow(g, tr("Mode de fusion :"), [](Effect& e) -> img::BlendMode& { return e.blend; }, nullptr);
+        slider(g, tr("Opacité :"), 0, 100, QStringLiteral("%"), [](Effect& e) -> float& { return e.opacity; }, 0.01);
+        patternRow(g);
+        QDoubleSpinBox* angle = slider(g, tr("Angle :"), -180, 180, QStringLiteral("°"), [](Effect& e) -> float& { return e.angle; });
+        angle->setEnabled(false); // la rotation du motif n'est pas encore faite
+        slider(g, tr("Échelle :"), 1, 1000, QStringLiteral("%"), [](Effect& e) -> float& { return e.patternScale; }, 0.01);
+        g->addWidget(check(tr("Lier au calque"), [](Effect& e) -> bool& { return e.link; }), g->rowCount(), 0, 1, 4);
+        defaults(v);
+    }
+}
+
+std::optional<img::GlobalLight> askGlobalLight(QWidget* parent, img::GlobalLight start, const std::function<void(img::GlobalLight)>& preview)
+{
+    QDialog dlg(parent);
+    dlg.setWindowTitle(QObject::tr("Éclairage global"));
+    auto* root = new QHBoxLayout(&dlg);
+    auto* box = new QGroupBox(QObject::tr("Éclairage global"));
+    auto* g = new QGridLayout(box);
+    auto* dial = new AngleDial;
+    dial->setFixedSize(64, 64);
+    auto* angle = new QDoubleSpinBox;
+    angle->setRange(-180, 180);
+    angle->setDecimals(0);
+    angle->setSuffix(QStringLiteral(" °"));
+    angle->setValue(start.angle);
+    angle->setObjectName(QStringLiteral("lightAngle"));
+    dial->setAngle(static_cast<int>(start.angle));
+    auto* altitude = new QDoubleSpinBox;
+    altitude->setRange(0, 90);
+    altitude->setDecimals(0);
+    altitude->setSuffix(QStringLiteral(" °"));
+    altitude->setValue(start.altitude);
+    g->addWidget(dial, 0, 0, 2, 1);
+    g->addWidget(new QLabel(QObject::tr("Angle :")), 0, 1);
+    g->addWidget(angle, 0, 2);
+    g->addWidget(new QLabel(QObject::tr("Altitude :")), 1, 1);
+    g->addWidget(altitude, 1, 2);
+    root->addWidget(box);
+    auto* buttons = new QVBoxLayout;
+    auto* ok = new QPushButton(QObject::tr("OK"));
+    ok->setDefault(true);
+    auto* cancel = new QPushButton(QObject::tr("Annuler"));
+    auto* show = new QCheckBox(QObject::tr("Aperçu"));
+    show->setChecked(true);
+    buttons->addWidget(ok);
+    buttons->addWidget(cancel);
+    buttons->addWidget(show);
+    buttons->addStretch();
+    root->addLayout(buttons);
+    QObject::connect(ok, &QPushButton::clicked, &dlg, &QDialog::accept);
+    QObject::connect(cancel, &QPushButton::clicked, &dlg, &QDialog::reject);
+    const auto read = [&] { return img::GlobalLight{static_cast<float>(angle->value()), static_cast<float>(altitude->value())}; };
+    const auto update = [&] { preview(show->isChecked() ? read() : start); };
+    dial->moved = [angle](int a) { angle->setValue(a); };
+    QObject::connect(angle, &QDoubleSpinBox::valueChanged, &dlg, [&](double v) {
+        dial->setAngle(static_cast<int>(v));
+        update();
+    });
+    QObject::connect(altitude, &QDoubleSpinBox::valueChanged, &dlg, update);
+    QObject::connect(show, &QCheckBox::toggled, &dlg, update);
+    const bool accepted = dlg.exec() == QDialog::Accepted;
+    preview(start);
+    if (!accepted) return std::nullopt;
+    return read();
+}
+
+std::optional<double> askScaleEffects(QWidget* parent, const std::function<void(double)>& preview)
+{
+    QDialog dlg(parent);
+    dlg.setWindowTitle(QObject::tr("Mise à l'échelle des effets de calque"));
+    auto* root = new QHBoxLayout(&dlg);
+    auto* left = new QVBoxLayout;
+    auto* line = new QHBoxLayout;
+    auto* field = new QDoubleSpinBox;
+    field->setRange(1, 1000);
+    field->setDecimals(0);
+    field->setSuffix(QStringLiteral(" %"));
+    field->setValue(100);
+    field->setObjectName(QStringLiteral("effectsScale"));
+    line->addWidget(new QLabel(QObject::tr("Échelle :")));
+    line->addWidget(field);
+    left->addLayout(line);
+    auto* slider = new QSlider(Qt::Horizontal);
+    slider->setRange(1, 1000);
+    slider->setValue(100);
+    left->addWidget(slider);
+    root->addLayout(left);
+    auto* buttons = new QVBoxLayout;
+    auto* ok = new QPushButton(QObject::tr("OK"));
+    ok->setDefault(true);
+    auto* cancel = new QPushButton(QObject::tr("Annuler"));
+    auto* show = new QCheckBox(QObject::tr("Aperçu"));
+    show->setChecked(true);
+    buttons->addWidget(ok);
+    buttons->addWidget(cancel);
+    buttons->addWidget(show);
+    root->addLayout(buttons);
+    QObject::connect(ok, &QPushButton::clicked, &dlg, &QDialog::accept);
+    QObject::connect(cancel, &QPushButton::clicked, &dlg, &QDialog::reject);
+    QObject::connect(slider, &QSlider::valueChanged, field, [field](int v) { field->setValue(v); });
+    const auto update = [&] { preview(show->isChecked() ? field->value() / 100 : 1.0); };
+    QObject::connect(field, &QDoubleSpinBox::valueChanged, &dlg, [&](double v) {
+        const QSignalBlocker b(slider);
+        slider->setValue(static_cast<int>(v));
+        update();
+    });
+    QObject::connect(show, &QCheckBox::toggled, &dlg, update);
+    if (dlg.exec() != QDialog::Accepted) return std::nullopt;
+    return field->value() / 100;
+}

@@ -1,12 +1,20 @@
 // Liste des modes de fusion, dans l'ordre et avec les groupes du menu de Photoshop. La même liste sert au
-// panneau Calques, à la boîte Remplir et aux barres d'options du pot de peinture et du dégradé.
+// panneau Calques, à la boîte Remplir et aux barres d'options du pinceau, du pot de peinture et du dégradé.
 #pragma once
 
 #include "core/blend.h"
 
 class QComboBox;
 
-void fillBlendModes(QComboBox* combo);
+// behind, clear : « Derrière » et « Effacer » après « Fondu », comme dans les listes des outils de peinture et de
+// la boîte Remplir de Photoshop (pinceau, pot de peinture, Remplir : les deux ; dégradé : Derrière seulement).
+void fillBlendModes(QComboBox* combo, bool behind = false, bool clear = false);
+// Grise les modes qu'une cible ne peut pas prendre (comme Photoshop) : sans transparence (arrière-plan, pixels
+// transparents verrouillés) « Derrière » et « Effacer » ; sur un masque de fusion, les modes qui demandent de la
+// couleur ou de la transparence.
+void setPaintModesEnabled(QComboBox* combo, bool transparency, bool colour);
+// Le mode à utiliser vraiment : Normal à la place d'un mode grisé.
+img::BlendMode usableMode(img::BlendMode mode, bool transparency, bool colour);
 // Groupe : « Passe-transmission » en tête de liste ; sinon retiré. Pour une liste déjà remplie.
 void setPassThroughOffered(QComboBox* combo, bool offered);
 img::BlendMode blendModeOf(const QComboBox* combo);

@@ -1,0 +1,256 @@
+// Réglages d'Image › Réglages, appliqués aux pixels d'un calque ou d'un masque (formules de PhotoCraft,
+// calquées sur Photoshop). Le calcul se fait sur les couleurs non prémultipliées, en 8 bits ; la sélection
+// dose le résultat.
+#pragma once
+
+#include "colorrange.h"
+#include "gradientbake.h"
+
+#include "mask.h"
+#include "tilebuffer.h"
+#include "types.h"
+
+#include <array>
+#include <functional>
+#include <memory>
+#include <optional>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace img {
+
+struct Plane;
+
+// Une plage de teintes de Teinte/Saturation (Rouges… Magentas) : réglages propres et ses quatre bornes en
+// degrés (début du fondu, début et fin de la pleine prise, fin du fondu)
+struct HueRange {
+    float hue = 0, saturation = 0, lightness = 0;
+    std::array<float, 4> bounds{};
+    static HueRange neutral(int i); // 0 = rouges … 5 = magentas, étendue par défaut de Photoshop
+    bool isNeutral() const { return hue == 0 && saturation == 0 && lightness == 0; }
+    float weight(float degrees) const; // 0..1
+};
+
+// Une couche de Niveaux, en fractions de 0..1 : niveaux d'entrée (noir, blanc), gamma des tons moyens,
+// niveaux de sortie
+struct LevelsChannel {
+    float inBlack = 0, inWhite = 1, gamma = 1, outBlack = 0, outWhite = 1;
+    bool isIdentity() const { return inBlack == 0 && inWhite == 1 && gamma == 1 && outBlack == 0 && outWhite == 1; }
+};
+
+// Une courbe de Courbes : points (entrée, sortie) en fractions de 0..1 ; vide = la diagonale
+using CurvePoints = std::vector<std::pair<float, float>>;
+
+struct Adjustment {
+    enum class Kind { Invert, Desaturate, Posterize, Threshold, BrightnessContrast, Exposure, HueSaturation, Levels, Curves, Vibrance, ColorBalance, BlackWhite, PhotoFilter, ChannelMixer,
+                      GradientMap, SelectiveColor, ColorLookup, ReplaceColor };
+    Kind kind = Kind::Invert;
+    int levels = 4;      // Isohélie : 2..255
+    int threshold = 128; // Seuil : 1..255
+    // Luminosité/Contraste : -150..150 et -50..100 (ancienne version : -100..100 et -100..100)
+    float brightness = 0, contrast = 0;
+    bool legacy = false;
+    // Exposition : en IL, décalage, gamma
+    float exposure = 0, offset = 0, gamma = 1;
+    // Teinte/Saturation : -180..180, -100..100, -100..100 ; « Redéfinir » ; plages de teintes
+    float hue = 0, saturation = 0, lightness = 0;
+    bool colorize = false;
+    std::array<HueRange, 6> ranges = {HueRange::neutral(0), HueRange::neutral(1), HueRange::neutral(2),
+                                      HueRange::neutral(3), HueRange::neutral(4), HueRange::neutral(5)};
+    // Niveaux et Courbes : le composite RVB, puis rouge, vert, bleu (chaque couche s'applique avant le composite)
+    LevelsChannel levelsMaster{};
+    std::array<LevelsChannel, 3> levelsChannels{};
+    CurvePoints curveMaster{};
+    std::array<CurvePoints, 3> curveChannels{};
+    // Courbes dessinées au crayon (« Dessiner pour modifier la courbe ») : chaque courbe est alors une table de 256
+    // niveaux, lue en segments droits (PhotoCraft)
+    bool curvePencil = false;
+    // Vibrance : -100..100 (Vibrance, puis Saturation)
+    float vibrance = 0, vibranceSaturation = 0;
+    // Balance des couleurs : tons foncés, moyens, clairs ; chacun Cyan–Rouge, Magenta–Vert, Jaune–Bleu (-100..100)
+    std::array<std::array<float, 3>, 3> balance{};
+    bool preserveLuminosity = true; // Balance des couleurs et Filtre photo
+    // Noir et blanc : Rouges, Jaunes, Verts, Cyans, Bleus, Magentas (%) ; Teinte et sa couleur (0..1)
+    std::array<float, 6> bwWeights = {40, 60, 40, 60, 20, 80};
+    bool bwTint = false;
+    std::array<float, 3> tintColor = {225 / 255.0f, 211 / 255.0f, 179 / 255.0f}; // e1d3b3, défaut de Photoshop
+    // Filtre photo : couleur (0..1) et densité (0..1)
+    std::array<float, 3> filterColor = {236 / 255.0f, 138 / 255.0f, 0};
+    float density = 0.25f;
+    // Mélangeur de couches : pour chaque couche de sortie, part du rouge, du vert, du bleu et constante (0..1 = 0..100 %)
+    std::array<std::array<float, 4>, 3> mixer = {{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}}};
+    bool monochrome = false;
+    // Courbe de transfert de dégradé : arrêts (position 0..1, couleur 0..1), Inverser, Simuler (tramage)
+    std::vector<std::pair<float, std::array<float, 3>>> gradientStops = {{0, {0, 0, 0}}, {1, {1, 1, 1}}};
+    // L'éditeur de dégradé : milieux des segments (0,05 à 0,95 ; vide : au milieu), Lissage (0 à 1), Méthode (par
+    // défaut, comme PhotoCraft : Classique sans lissage, le dégradé tel quel)
+    std::vector<float> gradientMidpoints{};
+    float gradientSmoothness = 0;
+    GradientMethod gradientMethod = GradientMethod::Classic;
+    bool reverse = false, dither = false;
+    // Correction sélective : Rouges, Jaunes, Verts, Cyans, Bleus, Magentas, Blancs, Neutres, Noirs ; chacun
+    // Cyan, Magenta, Jaune, Noir (-100..100 %) ; méthode relative ou absolue
+    std::array<std::array<float, 4>, 9> selective{};
+    bool relative = true;
+    // Correspondance de couleurs : table 3D (size³ triplets, rouge le plus rapide), interpolation tétraédrique
+    // ou trilinéaire ; « dither » sert aussi de tramage
+    std::shared_ptr<const std::vector<float>> lut{};
+    int lutSize = 0;
+    std::string lutName{}; // nom du fichier .cube chargé (montré par la boîte et le panneau Propriétés)
+    bool tetrahedral = true;
+    // Remplacement de couleur : couleur choisie (0..1) et tolérance (0..200 niveaux) ; le déplacement réutilise
+    // hue, saturation, lightness
+    std::array<float, 3> replaceColor = {0, 0, 0};
+    float fuzziness = 40;
+};
+
+// Fichier .cube (LUT_3D_SIZE) : la table, rouge le plus rapide ; rend un message d'erreur sinon
+struct Lut3d {
+    int size = 0;
+    std::vector<float> data;
+};
+std::optional<Lut3d> parseCube(const std::string& text, std::string* error = nullptr);
+void lut3dSample(const std::vector<float>& lut, int n, const float c[3], bool tetrahedral, float out[3]);
+
+// Correspondance de la couleur : moyennes et écarts types Lab (D50) des pixels, pondérés par l'alpha et la sélection
+struct LabStats {
+    std::array<float, 3> mean{}, std{};
+};
+struct MatchColor {
+    float luminance = 100, intensity = 100, fade = 0; // 1..200, 1..200, 0..100
+    bool neutralize = false;
+};
+std::optional<LabStats> labStats(const Plane& layer, const Rect& docBounds, const Mask* selection);
+Rect matchColor(Plane& layer, const Rect& docBounds, const LabStats& target, const std::optional<LabStats>& source, const MatchColor& o,
+                const Mask& selection);
+std::array<float, 3> srgbToLab(const float c[3]);
+std::array<float, 3> labToSrgb(const float lab[3]);
+
+// Le réglage préparé une fois (tables), puis appliqué à des lignes de pixels prémultipliés en place ; docX, docY :
+// position du premier pixel dans le document (tramage)
+struct PreparedAdjustment;
+class AdjustmentRows {
+public:
+    explicit AdjustmentRows(const Adjustment& adj);
+    ~AdjustmentRows();
+    AdjustmentRows(const AdjustmentRows&) = delete;
+    AdjustmentRows& operator=(const AdjustmentRows&) = delete;
+    void apply(uint8_t* premultiplied, int count, int docX, int docY) const;
+
+private:
+    Adjustment adj_;
+    std::unique_ptr<PreparedAdjustment> prepared_;
+};
+
+// Le réglage en octets (format natif) et retour ; nullopt si les octets sont illisibles
+std::vector<uint8_t> encodeAdjustment(const Adjustment& adj);
+std::optional<Adjustment> decodeAdjustment(const uint8_t* data, size_t size);
+
+// La couleur (non prémultipliée) que donne le réglage
+Rgba8 adjustColor(const Adjustment& adj, Rgba8 straight);
+
+// Applique le réglage aux pixels de layer (position du calque comprise), dosé par la sélection si elle n'est
+// pas vide. docBounds : zone du document, où un masque (fond gris) est rendu concret avant d'être réglé.
+// Rend la zone modifiée, dans le document.
+Rect applyAdjustment(Plane& layer, const Rect& docBounds, const Adjustment& adj, const Mask& selection);
+
+// Image › Ton automatique, Contraste automatique, Couleur automatique (règles de PhotoCraft : 0,1 % écrêté de
+// chaque côté, valeurs par défaut de Photoshop). Rend les Niveaux à appliquer, calculés sur les pixels du
+// calque dans area. Ton : chaque couche étirée seule ; Contraste : les mêmes points pour les trois couches (la
+// couleur reste) ; Couleur : comme Ton, puis le gamma de chaque couche amène sa médiane sur la médiane moyenne.
+enum class AutoLevels { Tone, Contrast, Color };
+Adjustment autoLevels(const Plane& layer, const Rect& area, AutoLevels kind);
+// « Options de correction automatique des couleurs » de Photoshop (boutons Auto de Niveaux et de Courbes) :
+// l'algorithme (Contrast : contraste monochrome, Tone : contraste par couche, Color : couleurs claires et
+// foncées), « Aligner les tons moyens neutres », l'écrêtage des ombres et des tons clairs (en %) et les couleurs
+// cibles (0 à 1)
+struct AutoOptions {
+    AutoLevels algorithm = AutoLevels::Tone;
+    bool snapNeutral = false;
+    float shadowClip = 0.1f, highlightClip = 0.1f;
+    std::array<float, 3> shadow{0, 0, 0}, midtone{0.5f, 0.5f, 0.5f}, highlight{1, 1, 1};
+};
+using ChannelHistograms = std::array<std::array<uint64_t, 256>, 3>;
+ChannelHistograms layerHistograms(const Plane& layer, const Rect& area);
+Adjustment autoLevels(const ChannelHistograms& h, const AutoOptions& o);
+// Le même réglage en Courbes : par couche, les deux extrémités et, si le gamma bouge, le point du milieu
+Adjustment levelsToCurves(const Adjustment& levels);
+
+// Egaliser : histogramme des trois couches (pondéré par la sélection si fromSelection), courbe cumulée
+// appliquée à toute la zone choisie (la sélection, ou tout le calque si wholeLayer)
+Rect equalize(Plane& layer, const Rect& docBounds, const Mask& selection, bool wholeLayer);
+
+// Tons foncés/Tons clairs (Photoshop 25.4 mesuré par PhotoCraft) : un filtre de voisinage, pas un réglage par pixel
+struct ShadowsHighlights {
+    float shadowAmount = 35, shadowTone = 50, shadowRadius = 30;          // %, %, px
+    float highlightAmount = 0, highlightTone = 50, highlightRadius = 30;  // %, %, px
+    float color = 20, midtone = 0;                                        // -100..100
+    float blackClip = 0.01f, whiteClip = 0.01f;                           // % de pixels écrêtés
+};
+Rect shadowsHighlights(Plane& layer, const Rect& docBounds, const ShadowsHighlights& p, const Mask& selection);
+// Sur une image RVBA non prémultipliée (0..1), pour les tests
+void shadowsHighlightsPixels(std::vector<std::array<float, 4>>& px, int w, int h, const ShadowsHighlights& p);
+
+// Virage HDR, méthode Adaptation locale (PhotoCraft) : base floue de la luminance logarithmique compressée vers
+// sa valeur la plus claire (qui devient blanche), détail renforcé, puis exposition, gamma, tons foncés et clairs,
+// courbe de tonalité, vibrance et saturation. Valeurs par défaut de Photoshop.
+struct HdrToning {
+    float radius = 7.68f, strength = 0.5296f;            // Lueur des contours : 1..500 px, 0,1..4
+    float gamma = 1, exposure = 0, detail = 30;          // 0,01..9,99 ; -5..5 IL ; -100..300 %
+    float shadow = 0, highlight = 0;                     // -100..100 %
+    float vibrance = 0, saturation = 20;                 // -100..100 %
+    CurvePoints curve{};                                 // courbe de tonalité sur la luminance ; vide = diagonale
+};
+void hdrToningPixels(std::vector<std::array<float, 4>>& px, int w, int h, const HdrToning& p);
+Rect hdrToning(Plane& layer, const Rect& docBounds, const HdrToning& p);
+
+// Courbes de PhotoCraft, exposées pour les tests
+float modernBrightness(float v, float brightness);
+float modernContrast(float v, float contrast);
+int posterizeLevel(int v, int levels);
+float levelsGamma(float u, float gamma);
+float colorBalanceChannel(const std::array<std::array<float, 3>, 3>& tones, bool preserveLuminosity, int channel, float v);
+float blackWhiteGray(const float c[3], const std::array<float, 6>& weights);
+// Bouton Auto de Noir et blanc (recherche de PhotoCraft, pas celle de Photoshop) : les poids qui étalent les
+// gris de l'image sur le plus de niveaux, en s'éloignant le moins des poids par défaut. pixels : sRGB 0 à 1
+std::array<float, 6> autoBlackWhite(const std::vector<std::array<float, 3>>& pixels);
+// Au plus 65 536 pixels pris régulièrement (une position qui varie d'une série à l'autre, pour ne pas suivre un
+// motif périodique) ; count : le nombre de pixels, at(i) : le i-ième
+std::vector<std::array<float, 3>> autoBlackWhiteSample(size_t count, const std::function<std::array<float, 3>(size_t)>& at);
+void selectiveColor(float c[3], bool relative, const std::array<std::array<float, 4>, 9>& adjustments);
+int levelsLevel(const LevelsChannel& ch, int v);
+
+// Pipettes de Niveaux et de Courbes (« Définir le point noir / gris / blanc », règles de PhotoCraft) ; sample : la
+// couleur de l'image sous le clic, 0..1 par couche. Noir et blanc : l'entrée de chaque couche vient sur la
+// valeur prélevée ; gris : chaque couche est menée sur la luminance (Rec. 709) du prélèvement, qui perd sa
+// dominante sans changer de clarté.
+enum class PointPicker { Black, Gray, White };
+
+// Remplacement de couleur (règles de PhotoCraft) avec plusieurs échantillons (« Ajouter à l'échantillon »,
+// « Soustraire de l'échantillon ») ou des couleurs localisées : la couverture vient du comparateur de Plage de
+// couleurs, puis le déplacement teinte (±180), saturation et luminosité (±100) dosé par elle
+Rect replaceColorRange(Plane& layer, const Rect& docBounds, const Mask& selection, const ColorRangeOptions& range, float hue,
+                       float saturation, float lightness);
+// Le déplacement (teinte, saturation, luminosité) qui fait de from la couleur to, comme le sélecteur de la case
+// Résultat de Photoshop ; hors de portée des curseurs, il va aussi loin qu'eux
+std::array<float, 3> replaceColorShift(const std::array<float, 3>& from, const std::array<float, 3>& to);
+void levelsEyedropper(Adjustment& a, PointPicker picker, const std::array<float, 3>& sample);
+void curvesEyedropper(Adjustment& a, PointPicker picker, const std::array<float, 3>& sample);
+// La courbe échantillonnée aux 256 niveaux (spline cubique naturelle, constante hors des points extrêmes)
+std::array<float, 256> curveSamples(const CurvePoints& points);
+// La même chose pour une courbe au crayon : segments droits entre les points (identité sans deux points)
+std::array<float, 256> curveMapSamples(const CurvePoints& map);
+std::array<float, 256> curveOutputs(const CurvePoints& c, bool pencil);
+// Passage au crayon : la courbe dessinée dans une table de 256 niveaux (vide pour une courbe neutre)
+CurvePoints curveToMap(const CurvePoints& points);
+// Retour aux points (« Modifier les points pour modifier la courbe ») : les extrémités, puis le niveau le plus
+// éloigné de la spline, jusqu'à un niveau d'écart ou 16 points (PhotoCraft)
+CurvePoints mapToCurve(const CurvePoints& map);
+// Bouton Lisser : chaque niveau devient la moyenne de ses voisins, jusqu'à trois de chaque côté ; les extrémités
+// restent (PhotoCraft)
+void smoothCurveMap(CurvePoints& map);
+// Tout le réglage au crayon, ou tout en points
+void setCurvesPencil(Adjustment& a, bool pencil);
+
+} // namespace img

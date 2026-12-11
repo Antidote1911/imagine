@@ -11,6 +11,11 @@
 //         supérieur ; les enfants d'un groupe sont les calques juste en dessous, d'une profondeur de plus)
 //   LMSK  (après le LAYR d'un calque qui a un masque de fusion) u8 valeur hors masque, u8 activé, u8 lié,
 //         i32 x, i32 y, u32 nombre de tuiles, puis par tuile : i32 tx, i32 ty, u32 taille, gris zlib (256 × 256)
+//   LSTY  (après le LAYR d'un calque qui a un style de calque) le style (effects.h, encodeStyle)
+//   LGHT  (éclairage global, s'il n'est pas celui par défaut) f32 angle, f32 altitude
+//   ACHN  (une couche alpha par bloc, dans l'ordre du panneau Couches) u32 longueur, nom UTF-8, u8×3 couleur,
+//         u8 opacité (%), u8 drapeaux (1 zones sélectionnées, 2 visible), u8 valeur hors tuiles, u32 tuiles,
+//         puis (i32 x, i32 y, gris compressé) par tuile
 //   SELE  (si une sélection existe) u32 nombre de tuiles, puis par tuile : i32 tx, i32 ty, u32 taille, masque zlib
 //   END
 // Un bloc de nom inconnu est ignoré à la lecture : une version plus récente peut en ajouter.

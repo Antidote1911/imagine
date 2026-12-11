@@ -5,6 +5,10 @@
 #include "geometry.h"
 #include "mask.h"
 
+#include <array>
+#include <functional>
+#include <utility>
+
 namespace img {
 
 // x' = a x + c y + tx ; y' = b x + d y + ty (mêmes rôles que QTransform : m11, m12, m21, m22, dx, dy).
@@ -39,6 +43,24 @@ Mask transformedMask(const Mask& mask, const Affine& m, Resample method, int wid
 void rotateDocument(Document& doc, double degrees, Resample method);
 // Transforme un masque de fusion (même convention que transformedLayer).
 void transformMask(LayerMask& mask, const Affine& m, Resample method);
+// Seule la partie sélectionnée du masque se transforme ; le reste reste en place, et la place quittée prend la valeur
+// du masque hors de ses tuiles (règle de PhotoCraft)
+void transformMaskPart(LayerMask& mask, const Mask& selection, const Affine& m, Resample method);
+// Le masque d'écart (maskAsLayer) de la partie sélectionnée seulement
+Layer maskPartAsLayer(const LayerMask& mask, const Mask& selection);
+// Le masque vectoriel lié suit la transformation du calque
+void transformVectorMask(Layer& layer, const Affine& m);
+// Le texte d'un calque de texte suit aussi (sa matrice ; l'interface le redessine)
+void transformText(Layer& layer, const Affine& m);
+// Image d'un calque par une application quelconque : le pixel (i, j) de la zone dst prend l'échantillon de la
+// source au point inverse(i + 0,5, j + 0,5) (coordonnées du document). Le masque n'est pas transformé.
+Layer warpedLayer(const Layer& source, Rect dst, const std::function<std::pair<double, double>(double, double)>& inverse, Resample method);
+// Image d'un calque par une application en avant f (point source → point du document), définie sur la boîte
+// (x0, y0, x1, y1) des pixels source et un peu au-delà : la boîte, agrandie d'un pixel pour le bord adouci, est
+// découpée en triangles d'environ cell pixels à l'arrivée ; chaque triangle est rempli en échantillonnant la
+// source (interpolation affine des coordonnées dans le triangle). Les plis se recouvrent dans l'ordre des rangées.
+Layer forwardWarpedLayer(const Layer& source, std::array<double, 4> box, const std::function<std::pair<double, double>(double, double)>& f,
+                         Resample method, double cell = 4);
 // Fusionne source sur dest en mode Normal (alpha prémultiplié), à leurs positions dans le document.
 void compositeOver(Layer& dest, const Layer& source);
 

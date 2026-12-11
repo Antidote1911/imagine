@@ -1,0 +1,478 @@
+#include "documentarea.h"
+
+#include "icons.h"
+
+#include <QApplication>
+#include <QHBoxLayout>
+#include <QLabel>
+#include <QMouseEvent>
+#include <QSizeGrip>
+#include <QSplitter>
+#include <QStackedWidget>
+#include <QTabBar>
+#include <QTabWidget>
+#include <QToolButton>
+#include <QVBoxLayout>
+
+#include <algorithm>
+#include <cmath>
+#include <functional>
+
+// Page d'onglet : accueille la vue du document quand elle est en onglet
+class DocumentArea::Page : public QWidget {
+public:
+    explicit Page(QWidget* view) : view(view)
+    {
+        auto* l = new QVBoxLayout(this);
+        l->setContentsMargins(0, 0, 0, 0);
+        l->addWidget(view);
+    }
+    QPointer<QWidget> view;
+};
+
+// Fenêtre flottante dans la zone des documents : barre de titre (déplacement, fermeture), poignée de redimensionnement
+class DocumentArea::FloatFrame : public QFrame {
+public:
+    FloatFrame(DocumentArea* area, QWidget* view) : QFrame(area), view(view)
+    {
+        setObjectName(QStringLiteral("floatingDocument"));
+        setWindowFlags(Qt::SubWindow); // la poignée redimensionne ce cadre, pas la fenêtre
+        setFrameShape(QFrame::Box);
+        setStyleSheet(QStringLiteral("#floatingDocument { border: 1px solid #1e1e1e; background: #282828; }"
+                                     "#floatingTitle { background: #3a3a3a; }"));
+        auto* l = new QVBoxLayout(this);
+        l->setContentsMargins(1, 1, 1, 1);
+        l->setSpacing(0);
+        bar = new QWidget;
+        bar->setObjectName(QStringLiteral("floatingTitle"));
+        bar->setAttribute(Qt::WA_StyledBackground);
+        bar->setFixedHeight(24);
+        auto* bl = new QHBoxLayout(bar);
+        bl->setContentsMargins(8, 0, 2, 0);
+        title = new QLabel;
+        bl->addWidget(title, 1);
+        close = new QToolButton;
+        close->setObjectName(QStringLiteral("floatingClose"));
+        close->setIcon(icons::get(QStringLiteral("x")));
+        close->setIconSize({12, 12});
+        close->setAutoRaise(true);
+        close->setToolTip(tr("Fermer"));
+        bl->addWidget(close);
+        l->addWidget(bar);
+        l->addWidget(view, 1);
+        auto* grip = new QSizeGrip(this);
+        auto* gl = new QHBoxLayout;
+        gl->setContentsMargins(0, 0, 0, 0);
+        gl->addStretch();
+        gl->addWidget(grip);
+        l->addLayout(gl);
+        bar->installEventFilter(this);
+        title->installEventFilter(this);
+        setMinimumSize(160, 120);
+    }
+    bool eventFilter(QObject*, QEvent* e) override
+    {
+        // Déplacement par la barre de titre, sans sortir de la zone des documents
+        if (e->type() == QEvent::MouseButtonPress) {
+            auto* m = static_cast<QMouseEvent*>(e);
+            if (m->button() != Qt::LeftButton) return false;
+            grab = m->globalPosition().toPoint() - pos();
+            dragging = true;
+            raise();
+            return false;
+        }
+        if (e->type() == QEvent::MouseMove && dragging) {
+            QPoint p = static_cast<QMouseEvent*>(e)->globalPosition().toPoint() - grab;
+            const QRect area = parentWidget()->rect();
+            p.setX(std::clamp(p.x(), area.left() - width() + 60, area.right() - 60));
+            p.setY(std::clamp(p.y(), area.top(), area.bottom() - bar->height()));
+            move(p);
+            return true;
+        }
+        if (e->type() == QEvent::MouseButtonRelease) dragging = false;
+        return false;
+    }
+    QPointer<QWidget> view;
+    QWidget* bar = nullptr;
+    QLabel* title = nullptr;
+    QToolButton* close = nullptr;
+    QPoint grab;
+    bool dragging = false;
+};
+
+DocumentArea::DocumentArea(QWidget* parent) : QWidget(parent)
+{
+    tabs_ = new QTabWidget;
+    tabs_->setObjectName(QStringLiteral("documentTabs"));
+    tabs_->setDocumentMode(true);
+    tabs_->setTabsClosable(true);
+    tabs_->setMovable(true);
+    welcome_ = new QLabel(tr("Créez un document (Ctrl+N), ouvrez une image (Ctrl+O)\nou déposez un fichier dans la fenêtre."));
+    welcome_->setAlignment(Qt::AlignCenter);
+    welcome_->setEnabled(false);
+    tiles_ = new QWidget;
+    tiles_->setObjectName(QStringLiteral("documentTiles"));
+    auto* tl = new QVBoxLayout(tiles_);
+    tl->setContentsMargins(0, 0, 0, 0);
+    stack_ = new QStackedWidget;
+    stack_->addWidget(welcome_);
+    stack_->addWidget(tabs_);
+    stack_->addWidget(tiles_);
+    auto* l = new QVBoxLayout(this);
+    l->setContentsMargins(0, 0, 0, 0);
+    l->addWidget(stack_);
+    connect(tabs_, &QTabWidget::currentChanged, this, [this](int index) {
+        // Le document actif se montre là où il est : dans son cadre, ou sa fenêtre flottante au premier plan
+        QWidget* view = documentAt(index);
+        if (!view || rebuilding_) return;
+        for (QTabWidget* pane : panes_)
+            if (pane->indexOf(view) >= 0) pane->setCurrentWidget(view);
+        if (QWidget* f = floatingFrame(view)) f->raise();
+    });
+    connect(tabs_, &QTabWidget::tabCloseRequested, this, &DocumentArea::closeRequested);
+    qApp->installEventFilter(this); // un clic dans une vue la rend active
+    showCurrent();
+}
+
+QWidget* DocumentArea::documentAt(int index) const
+{
+    auto* page = static_cast<Page*>(tabs_->widget(index));
+    return page ? page->view.data() : nullptr;
+}
+
+int DocumentArea::indexOf(const QWidget* view) const
+{
+    if (!view) return -1;
+    for (int i = 0; i < tabs_->count(); ++i)
+        if (documentAt(i) == view) return i;
+    return -1;
+}
+
+int DocumentArea::count() const
+{
+    return tabs_->count();
+}
+
+int DocumentArea::frameCount() const
+{
+    return static_cast<int>(panes_.size());
+}
+
+bool DocumentArea::isFloating(const QWidget* view) const
+{
+    return floatingFrame(view) != nullptr;
+}
+
+QWidget* DocumentArea::floatingFrame(const QWidget* view) const
+{
+    for (const QPointer<FloatFrame>& f : floats_)
+        if (f && f->view == view) return f;
+    return nullptr;
+}
+
+void DocumentArea::addDocument(QWidget* view)
+{
+    QWidget* current = documentAt(tabs_->currentIndex());
+    const int index = tabs_->addTab(new Page(view), QString());
+    // En mosaïque, le nouveau document rejoint le cadre du document actif (le premier cadre sinon)
+    if (!panes_.empty()) {
+        QTabWidget* target = panes_.front();
+        for (QTabWidget* pane : panes_)
+            if (current && pane->indexOf(current) >= 0) target = pane;
+        target->addTab(view, QString());
+    }
+    tabs_->setCurrentIndex(index);
+    showCurrent();
+}
+
+void DocumentArea::removeDocument(int index)
+{
+    auto* page = static_cast<Page*>(tabs_->widget(index));
+    if (!page) return;
+    QWidget* view = page->view;
+    bool emptyPane = false;
+    for (QTabWidget* pane : panes_)
+        if (const int i = pane->indexOf(view); i >= 0) {
+            pane->removeTab(i);
+            emptyPane = emptyPane || pane->count() == 0;
+        }
+    for (QPointer<FloatFrame>& f : floats_)
+        if (f && f->view == view) {
+            f->hide();
+            f->deleteLater();
+            f = nullptr;
+        }
+    std::erase_if(floats_, [](const QPointer<FloatFrame>& f) { return !f; });
+    tabs_->removeTab(index);
+    if (view) {
+        view->hide();
+        view->setParent(nullptr);
+        view->deleteLater();
+    }
+    page->deleteLater();
+    // Les onglets restants peuvent tous être masqués (fenêtres flottantes) : la barre ne choisit alors aucun document
+    if (tabs_->currentIndex() < 0 && tabs_->count() > 0) tabs_->setCurrentIndex(std::min(index, tabs_->count() - 1));
+    if (emptyPane) buildTiles();
+    showCurrent();
+}
+
+void DocumentArea::setTitle(QWidget* view, const QString& title, const QString& toolTip)
+{
+    const int i = indexOf(view);
+    if (i < 0) return;
+    tabs_->setTabText(i, title);
+    tabs_->setTabToolTip(i, toolTip);
+    for (QTabWidget* pane : panes_)
+        if (const int k = pane->indexOf(view); k >= 0) {
+            pane->setTabText(k, title);
+            pane->setTabToolTip(k, toolTip);
+        }
+    for (const QPointer<FloatFrame>& f : floats_)
+        if (f && f->view == view) {
+            f->title->setText(title);
+            f->setToolTip(toolTip);
+        }
+}
+
+int DocumentArea::frames(Layout layout)
+{
+    switch (layout) {
+    case Layout::TwoUpHorizontal:
+    case Layout::TwoUpVertical: return 2;
+    case Layout::ThreeUpHorizontal:
+    case Layout::ThreeUpVertical:
+    case Layout::ThreeUpStacked: return 3;
+    case Layout::FourUp: return 4;
+    case Layout::SixUp: return 6;
+    default: return 0;
+    }
+}
+
+void DocumentArea::dock(QWidget* view)
+{
+    for (int i = 0; i < tabs_->count(); ++i) {
+        auto* page = static_cast<Page*>(tabs_->widget(i));
+        if (page->view != view) continue;
+        page->layout()->addWidget(view);
+        view->show();
+        tabs_->setTabVisible(i, true);
+    }
+}
+
+std::vector<QWidget*> DocumentArea::tiledDocuments() const
+{
+    std::vector<QWidget*> out;
+    QWidget* current = documentAt(tabs_->currentIndex());
+    if (current && !isFloating(current)) out.push_back(current);
+    for (int i = 0; i < tabs_->count(); ++i)
+        if (QWidget* v = documentAt(i); v && v != current && !isFloating(v)) out.push_back(v);
+    return out;
+}
+
+void DocumentArea::buildTiles()
+{
+    rebuilding_ = true;
+    const int current = tabs_->currentIndex();
+    // Les vues reviennent dans leurs pages avant que les cadres soient supprimés
+    for (QTabWidget* pane : panes_)
+        while (pane->count() > 0) {
+            QWidget* v = pane->widget(0);
+            pane->removeTab(0);
+            dock(v);
+        }
+    panes_.clear();
+    while (QLayoutItem* item = tiles_->layout()->takeAt(0)) {
+        delete item->widget();
+        delete item;
+    }
+    const std::vector<QWidget*> docs = tiledDocuments();
+    if (layout_ != Layout::Tabs && !docs.empty()) {
+        const int n = static_cast<int>(docs.size());
+        int nFrames = frames(layout_);
+        if (nFrames == 0) nFrames = n; // Tout en mosaïque, Mosaïque : un cadre par document
+        const auto pane = [this] {
+            auto* p = new QTabWidget;
+            p->setDocumentMode(true);
+            p->setTabsClosable(true);
+            p->setObjectName(QStringLiteral("documentFrame"));
+            connect(p, &QTabWidget::currentChanged, this, [this, p](int i) {
+                if (!rebuilding_ && i >= 0) activate(p->widget(i));
+            });
+            connect(p, &QTabWidget::tabCloseRequested, this, [this, p](int i) { emit closeRequested(indexOf(p->widget(i))); });
+            panes_.push_back(p);
+            return p;
+        };
+        const auto line = [&](Qt::Orientation o, int k) {
+            auto* s = new QSplitter(o);
+            s->setChildrenCollapsible(false);
+            s->setHandleWidth(3);
+            for (int i = 0; i < k; ++i) s->addWidget(pane());
+            return s;
+        };
+        QSplitter* root = nullptr;
+        switch (layout_) {
+        case Layout::TileAllVertically:
+        case Layout::TwoUpVertical:
+        case Layout::ThreeUpVertical: root = line(Qt::Horizontal, nFrames); break; // côte à côte
+        case Layout::TileAllHorizontally:
+        case Layout::TwoUpHorizontal:
+        case Layout::ThreeUpHorizontal: root = line(Qt::Vertical, nFrames); break; // les uns sous les autres
+        case Layout::ThreeUpStacked: // un grand cadre à gauche, deux empilés à droite
+            root = line(Qt::Horizontal, 1);
+            root->addWidget(line(Qt::Vertical, 2));
+            break;
+        case Layout::FourUp:
+        case Layout::SixUp: { // deux rangées de deux ou trois cadres
+            root = new QSplitter(Qt::Vertical);
+            root->setChildrenCollapsible(false);
+            root->setHandleWidth(3);
+            const int perRow = nFrames / 2;
+            root->addWidget(line(Qt::Horizontal, perRow));
+            root->addWidget(line(Qt::Horizontal, perRow));
+            break;
+        }
+        default: { // Mosaïque : grille presque carrée, les rangées de haut en bas
+            const int cols = static_cast<int>(std::ceil(std::sqrt(static_cast<double>(n))));
+            const int rows = (n + cols - 1) / cols;
+            root = new QSplitter(Qt::Vertical);
+            root->setChildrenCollapsible(false);
+            root->setHandleWidth(3);
+            for (int r = 0; r < rows; ++r) root->addWidget(line(Qt::Horizontal, std::min(cols, n - r * cols)));
+            break;
+        }
+        }
+        // Cadres de taille égale
+        const std::function<void(QSplitter*)> even = [&](QSplitter* s) {
+            s->setSizes(QList<int>(s->count(), 1000));
+            for (int i = 0; i < s->count(); ++i)
+                if (auto* sub = qobject_cast<QSplitter*>(s->widget(i))) even(sub);
+        };
+        even(root);
+        tiles_->layout()->addWidget(root);
+        // Un document par cadre, le document actif dans le premier ; les autres en onglets dans le dernier
+        for (int i = 0; i < n; ++i) {
+            QTabWidget* p = panes_[static_cast<size_t>(std::min(i, static_cast<int>(panes_.size()) - 1))];
+            const int t = p->addTab(docs[static_cast<size_t>(i)], tabs_->tabText(indexOf(docs[static_cast<size_t>(i)])));
+            p->setTabToolTip(t, tabs_->tabToolTip(indexOf(docs[static_cast<size_t>(i)])));
+            docs[static_cast<size_t>(i)]->show();
+        }
+        for (QTabWidget* p : panes_) p->setCurrentIndex(0);
+    }
+    tabs_->setCurrentIndex(current);
+    rebuilding_ = false;
+    showCurrent();
+}
+
+void DocumentArea::showCurrent()
+{
+    if (tabs_->count() == 0) stack_->setCurrentWidget(welcome_);
+    else if (!panes_.empty()) stack_->setCurrentWidget(tiles_);
+    else stack_->setCurrentWidget(tabs_);
+    for (const QPointer<FloatFrame>& f : floats_)
+        if (f) f->raise();
+}
+
+void DocumentArea::activate(QWidget* view)
+{
+    const int i = indexOf(view);
+    if (i >= 0 && i != tabs_->currentIndex()) tabs_->setCurrentIndex(i);
+    if (QWidget* f = floatingFrame(view)) f->raise();
+}
+
+void DocumentArea::arrange(Layout layout)
+{
+    // Les fenêtres flottantes reviennent dans la disposition
+    for (QPointer<FloatFrame>& f : floats_) {
+        if (!f) continue;
+        QWidget* v = f->view;
+        dock(v);
+        f->hide();
+        f->deleteLater();
+    }
+    floats_.clear();
+    layout_ = layout;
+    buildTiles();
+    // Le document actif reste l'onglet affiché
+    if (QWidget* v = documentAt(tabs_->currentIndex())) activate(v);
+}
+
+void DocumentArea::placeFloat(FloatFrame* f, int slot)
+{
+    // Moitié de la zone, en escalier depuis le coin supérieur gauche
+    const QSize size(std::max(240, width() / 2), std::max(180, height() / 2));
+    const int step = 26;
+    const int room = std::max(1, std::min((width() - size.width()) / step, (height() - size.height()) / step) + 1);
+    const int k = slot % room;
+    f->setGeometry(QRect(QPoint(k * step, k * step), size));
+}
+
+void DocumentArea::floatDocument(QWidget* view)
+{
+    const int index = indexOf(view);
+    if (index < 0) return;
+    if (QWidget* f = floatingFrame(view)) {
+        f->raise();
+        return;
+    }
+    for (QTabWidget* pane : panes_)
+        if (const int i = pane->indexOf(view); i >= 0) pane->removeTab(i);
+    auto* f = new FloatFrame(this, view);
+    f->title->setText(tabs_->tabText(index));
+    f->setToolTip(tabs_->tabToolTip(index));
+    connect(f->close, &QToolButton::clicked, this, [this, view] { emit closeRequested(indexOf(view)); });
+    placeFloat(f, static_cast<int>(floats_.size()));
+    floats_.push_back(f);
+    view->show();
+    f->show();
+    f->raise();
+    // L'onglet disparaît de la barre ; le document reste actif
+    tabs_->setTabVisible(index, false);
+    tabs_->setCurrentIndex(index);
+    if (!panes_.empty()) buildTiles();
+    showCurrent();
+}
+
+void DocumentArea::floatAll()
+{
+    const QWidget* current = documentAt(tabs_->currentIndex());
+    layout_ = Layout::Tabs;
+    buildTiles();
+    for (int i = 0; i < tabs_->count(); ++i)
+        if (QWidget* v = documentAt(i); v != current) floatDocument(v);
+    if (current) floatDocument(const_cast<QWidget*>(current)); // le document actif au premier plan
+}
+
+void DocumentArea::cascade()
+{
+    floatAll();
+    // Escalier dans l'ordre des onglets, chaque fenêtre au-dessus de la précédente pour que tous les titres se voient ;
+    // le document actif en dernier, au premier plan
+    const int current = tabs_->currentIndex();
+    std::vector<int> order;
+    for (int i = 0; i < tabs_->count(); ++i)
+        if (i != current) order.push_back(i);
+    if (current >= 0) order.push_back(current);
+    int slot = 0;
+    for (int i : order)
+        if (auto* f = static_cast<FloatFrame*>(floatingFrame(documentAt(i)))) {
+            placeFloat(f, slot++);
+            f->raise();
+        }
+}
+
+bool DocumentArea::eventFilter(QObject* watched, QEvent* event)
+{
+    if (event->type() != QEvent::MouseButtonPress || !watched->isWidgetType()) return false;
+    // Clic dans une vue de document (ou dans une fenêtre flottante) : elle devient active
+    for (auto* w = static_cast<QWidget*>(watched); w && w != this; w = w->parentWidget()) {
+        if (auto* f = dynamic_cast<FloatFrame*>(w)) {
+            if (f->view) activate(f->view);
+            return false;
+        }
+        if (w->parentWidget() && (dynamic_cast<Page*>(w->parentWidget()) || qobject_cast<QStackedWidget*>(w->parentWidget())) && indexOf(w) >= 0) {
+            activate(w);
+            return false;
+        }
+    }
+    return false;
+}

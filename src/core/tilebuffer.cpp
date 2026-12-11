@@ -1,5 +1,6 @@
 #include "tilebuffer.h"
 
+#include <atomic>
 #include <cstring>
 #include <iterator>
 #include <vector>
@@ -27,8 +28,15 @@ void setPixels(uint8_t* p, size_t n, Rgba8 c)
 }
 } // namespace
 
+void TileBuffer::touch()
+{
+    static std::atomic<uint64_t> next{0};
+    rev_ = ++next;
+}
+
 Tile& TileBuffer::writable(int tx, int ty)
 {
+    touch();
     std::shared_ptr<Tile>& t = tiles_[tileKey(tx, ty)];
     if (!t) {
         t = std::make_shared<Tile>();
@@ -39,6 +47,7 @@ Tile& TileBuffer::writable(int tx, int ty)
 
 void TileBuffer::setTile(int tx, int ty, std::shared_ptr<Tile> tile)
 {
+    touch();
     if (tile) tiles_[tileKey(tx, ty)] = std::move(tile);
     else tiles_.erase(tileKey(tx, ty));
 }
@@ -55,6 +64,7 @@ Rgba8 TileBuffer::pixel(int x, int y) const
 void TileBuffer::fillRect(Rect r, Rgba8 c)
 {
     if (r.empty()) return;
+    touch();
     std::shared_ptr<Tile> solid; // partagée par toutes les tuiles entièrement couvertes
     for (int ty = floorDiv(r.y, kTile); ty <= floorDiv(r.bottom() - 1, kTile); ++ty) {
         for (int tx = floorDiv(r.x, kTile); tx <= floorDiv(r.right() - 1, kTile); ++tx) {
@@ -119,6 +129,7 @@ void TileBuffer::writeRect(Rect r, const uint8_t* src, std::ptrdiff_t stride)
 
 void TileBuffer::clip(Rect r)
 {
+    touch();
     std::vector<uint64_t> partial, outside;
     for (const auto& [key, t] : tiles_) {
         const Rect in = tileRect(tileKeyX(key), tileKeyY(key)).intersected(r);

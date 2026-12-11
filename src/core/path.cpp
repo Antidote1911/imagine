@@ -1,0 +1,414 @@
+#include "path.h"
+
+#include "parallel.h"
+
+#include <algorithm>
+#include <cmath>
+
+namespace img {
+
+namespace {
+
+// Sous-lignes d'échantillonnage par rangée de pixels ; la couverture le long d'une sous-ligne est exacte
+constexpr int kSubRows = 16;
+
+struct PathEdge {
+    double x0, y0, x1, y1; // y0 < y1
+    int dir;               // +1 vers le bas, -1 vers le haut
+    int comp;              // composante (sous-tracé)
+};
+
+void flattenCubic(std::vector<PathPoint>& out, PathPoint p0, PathPoint c1, PathPoint c2, PathPoint p1, double tol)
+{
+    // Nombre de pas d'après la distance des tangentes à la corde (borne de Wang)
+    const double ddx = std::max(std::abs(p0.x - 2 * c1.x + c2.x), std::abs(c1.x - 2 * c2.x + p1.x));
+    const double ddy = std::max(std::abs(p0.y - 2 * c1.y + c2.y), std::abs(c1.y - 2 * c2.y + p1.y));
+    const double dd = std::hypot(ddx, ddy);
+    int n = dd <= 0 ? 1 : static_cast<int>(std::ceil(std::sqrt(3 * dd / (4 * std::max(tol, 1e-4)))));
+    n = std::clamp(n, 1, 4096);
+    for (int i = 1; i <= n; ++i) {
+        const double t = static_cast<double>(i) / n, u = 1 - t;
+        const double a = u * u * u, b = 3 * u * u * t, c = 3 * u * t * t, d = t * t * t;
+        out.push_back({a * p0.x + b * c1.x + c * c2.x + d * p1.x, a * p0.y + b * c1.y + c * c2.y + d * p1.y});
+    }
+}
+
+bool insideComp(int w, FillRule rule)
+{
+    return rule == FillRule::NonZero ? w != 0 : (w & 1) != 0;
+}
+
+} // namespace
+
+bool Path::empty() const
+{
+    return std::all_of(subpaths.begin(), subpaths.end(), [](const Subpath& s) { return s.knots.empty(); });
+}
+
+std::optional<std::array<double, 4>> Path::controlBounds() const
+{
+    std::optional<std::array<double, 4>> b;
+    for (const Subpath& s : subpaths)
+        for (const Knot& k : s.knots)
+            for (const PathPoint& p : {k.anchor, k.in, k.out}) {
+                if (!b) b = std::array<double, 4>{p.x, p.y, p.x, p.y};
+                else *b = {std::min((*b)[0], p.x), std::min((*b)[1], p.y), std::max((*b)[2], p.x), std::max((*b)[3], p.y)};
+            }
+    return b;
+}
+
+std::vector<PathPoint> flatten(const Subpath& s, double tol)
+{
+    std::vector<PathPoint> out;
+    const size_t n = s.knots.size();
+    if (n == 0) return out;
+    out.push_back(s.knots[0].anchor);
+    const size_t segments = s.closed ? n : n - 1;
+    for (size_t i = 0; i < segments; ++i) {
+        const Knot& a = s.knots[i];
+        const Knot& b = s.knots[(i + 1) % n];
+        if (a.out == a.anchor && b.in == b.anchor) out.push_back(b.anchor); // segment droit
+        else flattenCubic(out, a.anchor, a.out, b.in, b.anchor, tol);
+    }
+    return out;
+}
+
+std::vector<float> pathCoverage(const Path& p, Rect r, bool antialias)
+{
+    std::vector<float> out(static_cast<size_t>(std::max(r.w, 0)) * static_cast<size_t>(std::max(r.h, 0)), 0.0f);
+    if (r.empty()) return out;
+    std::vector<PathEdge> edges;
+    const int comps = static_cast<int>(p.subpaths.size());
+    for (int c = 0; c < comps; ++c) {
+        std::vector<PathPoint> pts = flatten(p.subpaths[static_cast<size_t>(c)]);
+        if (pts.size() < 2) continue;
+        for (size_t i = 0; i < pts.size(); ++i) {
+            const PathPoint a = pts[i], b = pts[(i + 1) % pts.size()]; // fermé implicitement
+            if (a.y == b.y || !std::isfinite(a.x + a.y + b.x + b.y)) continue;
+            edges.push_back(a.y < b.y ? PathEdge{a.x, a.y, b.x, b.y, 1, c} : PathEdge{b.x, b.y, a.x, a.y, -1, c});
+        }
+    }
+    if (edges.empty()) return out;
+    std::sort(edges.begin(), edges.end(), [](const PathEdge& a, const PathEdge& b) { return a.y0 < b.y0; });
+    const int subRows = antialias ? kSubRows : 1;
+    parallelFor(static_cast<size_t>(r.h), [&](size_t row) {
+        const int py = r.y + static_cast<int>(row);
+        float* line = out.data() + row * static_cast<size_t>(r.w);
+        std::vector<std::pair<double, const PathEdge*>> xs;
+        std::vector<int> wind(static_cast<size_t>(comps));
+        const double inv = 1.0 / subRows;
+        for (int sr = 0; sr < subRows; ++sr) {
+            const double sy = py + (sr + 0.5) * inv;
+            xs.clear();
+            for (const PathEdge& e : edges) {
+                if (e.y0 > sy) break;
+                if (sy >= e.y1) continue;
+                xs.emplace_back(e.x0 + (sy - e.y0) * (e.x1 - e.x0) / (e.y1 - e.y0), &e);
+            }
+            if (xs.empty()) continue;
+            std::sort(xs.begin(), xs.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+            std::fill(wind.begin(), wind.end(), 0);
+            const auto inside = [&] {
+                bool acc = false;
+                for (int c = 0; c < comps; ++c) {
+                    const bool v = insideComp(wind[static_cast<size_t>(c)], p.rule);
+                    const PathOp op = c == 0 ? PathOp::Combine : p.subpaths[static_cast<size_t>(c)].op;
+                    switch (op) {
+                    case PathOp::Combine: acc = acc || v; break;
+                    case PathOp::Subtract: acc = acc && !v; break;
+                    case PathOp::Intersect: acc = acc && v; break;
+                    case PathOp::Exclude: acc = acc != v; break;
+                    }
+                }
+                return acc;
+            };
+            for (size_t i = 0; i + 1 < xs.size(); ++i) {
+                wind[static_cast<size_t>(xs[i].second->comp)] += xs[i].second->dir;
+                if (!inside()) continue;
+                double a = xs[i].first - r.x, b = xs[i + 1].first - r.x;
+                if (!antialias) {
+                    // Pixels dont le centre est dans l'intervalle
+                    const int i0 = std::max(0, static_cast<int>(std::ceil(a - 0.5))), i1 = std::min(r.w, static_cast<int>(std::ceil(b - 0.5)));
+                    for (int x = i0; x < i1; ++x) line[x] = 1;
+                    continue;
+                }
+                a = std::clamp(a, 0.0, static_cast<double>(r.w));
+                b = std::clamp(b, 0.0, static_cast<double>(r.w));
+                if (b <= a) continue;
+                const int ia = static_cast<int>(std::floor(a)), ib = static_cast<int>(std::floor(b));
+                const float w = static_cast<float>(inv);
+                if (ia == ib) {
+                    if (ia < r.w) line[ia] += static_cast<float>((b - a) * inv);
+                    continue;
+                }
+                line[ia] += static_cast<float>((ia + 1 - a) * inv);
+                for (int x = ia + 1; x < ib; ++x) line[x] += w;
+                if (ib < r.w) line[ib] += static_cast<float>((b - ib) * inv);
+            }
+        }
+        for (int x = 0; x < r.w; ++x) line[x] = std::min(line[x], 1.0f);
+    });
+    return out;
+}
+
+PathPoint segmentPoint(const Subpath& s, size_t seg, double t)
+{
+    const size_t n = s.knots.size();
+    const Knot& a = s.knots[seg % n];
+    const Knot& b = s.knots[(seg + 1) % n];
+    const double u = 1 - t, k0 = u * u * u, k1 = 3 * u * u * t, k2 = 3 * u * t * t, k3 = t * t * t;
+    return {k0 * a.anchor.x + k1 * a.out.x + k2 * b.in.x + k3 * b.anchor.x, k0 * a.anchor.y + k1 * a.out.y + k2 * b.in.y + k3 * b.anchor.y};
+}
+
+std::optional<std::pair<size_t, double>> hitSegment(const Subpath& s, PathPoint p, double tol)
+{
+    const size_t n = s.knots.size();
+    if (n < 2) return std::nullopt;
+    const size_t segments = s.closed ? n : n - 1;
+    std::optional<std::pair<size_t, double>> best;
+    double bestD = tol;
+    for (size_t seg = 0; seg < segments; ++seg) {
+        // Échantillons serrés, puis le meilleur affiné par dichotomie
+        constexpr int kSteps = 64;
+        double bt = 0, bd = 1e300;
+        for (int i = 0; i <= kSteps; ++i) {
+            const double t = static_cast<double>(i) / kSteps;
+            const PathPoint q = segmentPoint(s, seg, t);
+            if (const double d = std::hypot(q.x - p.x, q.y - p.y); d < bd) bd = d, bt = t;
+        }
+        double lo = std::max(0.0, bt - 1.0 / kSteps), hi = std::min(1.0, bt + 1.0 / kSteps);
+        for (int k = 0; k < 30; ++k) {
+            const double m1 = lo + (hi - lo) / 3, m2 = hi - (hi - lo) / 3;
+            const PathPoint q1 = segmentPoint(s, seg, m1), q2 = segmentPoint(s, seg, m2);
+            if (std::hypot(q1.x - p.x, q1.y - p.y) < std::hypot(q2.x - p.x, q2.y - p.y)) hi = m2;
+            else lo = m1;
+        }
+        bt = (lo + hi) / 2;
+        const PathPoint q = segmentPoint(s, seg, bt);
+        if (const double d = std::hypot(q.x - p.x, q.y - p.y); d <= bestD) {
+            bestD = d;
+            best = std::pair{seg, bt};
+        }
+    }
+    return best;
+}
+
+size_t insertKnot(Subpath& s, size_t seg, double t)
+{
+    const size_t n = s.knots.size();
+    Knot& a = s.knots[seg % n];
+    Knot& b = s.knots[(seg + 1) % n];
+    const auto lerp = [](PathPoint p, PathPoint q, double u) { return PathPoint{p.x + (q.x - p.x) * u, p.y + (q.y - p.y) * u}; };
+    const PathPoint p01 = lerp(a.anchor, a.out, t), p12 = lerp(a.out, b.in, t), p23 = lerp(b.in, b.anchor, t);
+    const PathPoint p012 = lerp(p01, p12, t), p123 = lerp(p12, p23, t), mid = lerp(p012, p123, t);
+    const bool straight = a.out == a.anchor && b.in == b.anchor;
+    Knot k{mid, straight ? mid : p012, straight ? mid : p123, !straight};
+    if (!straight) {
+        a.out = p01;
+        b.in = p23;
+    }
+    const size_t at = seg + 1;
+    s.knots.insert(s.knots.begin() + static_cast<std::ptrdiff_t>(at), k);
+    return at;
+}
+
+void deleteKnot(Subpath& s, size_t i)
+{
+    if (i >= s.knots.size()) return;
+    s.knots.erase(s.knots.begin() + static_cast<std::ptrdiff_t>(i));
+    if (s.knots.size() < 2) s.closed = false;
+}
+
+Mask pathMask(const Path& p, int width, int height, bool antialias)
+{
+    if (width <= 0 || height <= 0) return {};
+    const std::vector<float> cov = pathCoverage(p, {0, 0, width, height}, antialias);
+    std::vector<uint8_t> bytes(cov.size());
+    for (size_t i = 0; i < cov.size(); ++i) bytes[i] = static_cast<uint8_t>(std::lround(std::clamp(cov[i], 0.0f, 1.0f) * 255));
+    return Mask::fromBytes(width, height, bytes.data(), width);
+}
+
+void mapPath(Path& p, const std::function<std::pair<double, double>(double, double)>& f)
+{
+    for (Subpath& s : p.subpaths)
+        for (Knot& k : s.knots)
+            for (PathPoint* pt : {&k.anchor, &k.in, &k.out}) {
+                const auto [x, y] = f(pt->x, pt->y);
+                *pt = {x, y};
+            }
+}
+
+void translatePath(Path& p, double dx, double dy)
+{
+    mapPath(p, [&](double x, double y) { return std::pair{x + dx, y + dy}; });
+}
+
+std::array<double, 4> subpathBounds(const Subpath& s)
+{
+    std::array<double, 4> b{1e300, 1e300, -1e300, -1e300};
+    for (const PathPoint& q : flatten(s, 0.05)) {
+        b[0] = std::min(b[0], q.x);
+        b[1] = std::min(b[1], q.y);
+        b[2] = std::max(b[2], q.x);
+        b[3] = std::max(b[3], q.y);
+    }
+    if (b[0] > b[2]) return {0, 0, 0, 0};
+    return b;
+}
+
+namespace {
+
+void moveSubpath(Subpath& s, double dx, double dy)
+{
+    for (Knot& k : s.knots)
+        for (PathPoint* q : {&k.anchor, &k.in, &k.out}) {
+            q->x += dx;
+            q->y += dy;
+        }
+}
+
+// La position de l'axe choisi dans un cadre : bord ou centre
+double edgeOf(const std::array<double, 4>& b, PathAlign how)
+{
+    switch (how) {
+    case PathAlign::Left: return b[0];
+    case PathAlign::HCenter: return (b[0] + b[2]) / 2;
+    case PathAlign::Right: return b[2];
+    case PathAlign::Top: return b[1];
+    case PathAlign::VCenter: return (b[1] + b[3]) / 2;
+    case PathAlign::Bottom: return b[3];
+    }
+    return 0;
+}
+
+bool horizontalAxis(PathAlign how) { return how == PathAlign::Left || how == PathAlign::HCenter || how == PathAlign::Right; }
+
+std::vector<size_t> validSubs(const Path& p, const std::vector<size_t>& subs)
+{
+    std::vector<size_t> out;
+    for (size_t i : subs)
+        if (i < p.subpaths.size() && !p.subpaths[i].knots.empty() && std::find(out.begin(), out.end(), i) == out.end()) out.push_back(i);
+    return out;
+}
+
+} // namespace
+
+bool alignSubpaths(Path& p, const std::vector<size_t>& subs, PathAlign how, const std::array<double, 4>* frame)
+{
+    const std::vector<size_t> ids = validSubs(p, subs);
+    if (ids.empty() || (!frame && ids.size() < 2)) return false;
+    std::array<double, 4> f{1e300, 1e300, -1e300, -1e300};
+    if (frame) f = *frame;
+    else
+        for (size_t i : ids) {
+            const auto b = subpathBounds(p.subpaths[i]);
+            f = {std::min(f[0], b[0]), std::min(f[1], b[1]), std::max(f[2], b[2]), std::max(f[3], b[3])};
+        }
+    const double target = edgeOf(f, how);
+    bool moved = false;
+    for (size_t i : ids) {
+        const double d = target - edgeOf(subpathBounds(p.subpaths[i]), how);
+        if (std::abs(d) < 1e-9) continue;
+        if (horizontalAxis(how)) moveSubpath(p.subpaths[i], d, 0);
+        else moveSubpath(p.subpaths[i], 0, d);
+        moved = true;
+    }
+    return moved;
+}
+
+bool distributeSubpaths(Path& p, const std::vector<size_t>& subs, PathAlign how)
+{
+    std::vector<size_t> ids = validSubs(p, subs);
+    if (ids.size() < 3) return false;
+    std::vector<std::pair<double, size_t>> order;
+    for (size_t i : ids) order.emplace_back(edgeOf(subpathBounds(p.subpaths[i]), how), i);
+    std::stable_sort(order.begin(), order.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+    const double first = order.front().first, last = order.back().first, step = (last - first) / static_cast<double>(order.size() - 1);
+    bool moved = false;
+    for (size_t n = 1; n + 1 < order.size(); ++n) {
+        const double d = first + step * static_cast<double>(n) - order[n].first;
+        if (std::abs(d) < 1e-9) continue;
+        if (horizontalAxis(how)) moveSubpath(p.subpaths[order[n].second], d, 0);
+        else moveSubpath(p.subpaths[order[n].second], 0, d);
+        moved = true;
+    }
+    return moved;
+}
+
+bool distributeSpacing(Path& p, const std::vector<size_t>& subs, bool horizontal)
+{
+    std::vector<size_t> ids = validSubs(p, subs);
+    if (ids.size() < 3) return false;
+    const int lo = horizontal ? 0 : 1, hi = horizontal ? 2 : 3;
+    std::vector<std::pair<std::array<double, 4>, size_t>> order;
+    for (size_t i : ids) order.emplace_back(subpathBounds(p.subpaths[i]), i);
+    std::stable_sort(order.begin(), order.end(), [&](const auto& a, const auto& b) { return a.first[lo] < b.first[lo]; });
+    double total = 0;
+    for (const auto& [b, i] : order) total += b[hi] - b[lo];
+    const double span = order.back().first[hi] - order.front().first[lo];
+    const double gap = (span - total) / static_cast<double>(order.size() - 1);
+    double at = order.front().first[hi] + gap;
+    bool moved = false;
+    for (size_t n = 1; n + 1 < order.size(); ++n) {
+        const double d = at - order[n].first[lo];
+        if (std::abs(d) > 1e-9) {
+            if (horizontal) moveSubpath(p.subpaths[order[n].second], d, 0);
+            else moveSubpath(p.subpaths[order[n].second], 0, d);
+            moved = true;
+        }
+        at += order[n].first[hi] - order[n].first[lo] + gap;
+    }
+    return moved;
+}
+
+std::vector<size_t> arrangeSubpaths(Path& p, const std::vector<size_t>& subs, int how)
+{
+    const size_t n = p.subpaths.size();
+    std::vector<bool> chosen(n, false);
+    for (size_t i : subs)
+        if (i < n) chosen[i] = true;
+    // L'ordre des indices : on déplace des indices, puis on refait la liste
+    std::vector<size_t> order(n);
+    for (size_t i = 0; i < n; ++i) order[i] = i;
+    if (how == 0 || how == 3) {
+        std::vector<size_t> picked, rest;
+        for (size_t i : order) (chosen[i] ? picked : rest).push_back(i);
+        order = how == 0 ? rest : picked;
+        order.insert(order.end(), (how == 0 ? picked : rest).begin(), (how == 0 ? picked : rest).end());
+    } else if (how == 1) {
+        // Avancer : chaque composant choisi passe après le suivant non choisi
+        for (size_t k = n; k-- > 1;)
+            if (chosen[order[k - 1]] && !chosen[order[k]]) std::swap(order[k - 1], order[k]);
+    } else if (how == 2) {
+        for (size_t k = 1; k < n; ++k)
+            if (chosen[order[k]] && !chosen[order[k - 1]]) std::swap(order[k - 1], order[k]);
+    }
+    std::vector<Subpath> next;
+    next.reserve(n);
+    for (size_t i : order) next.push_back(p.subpaths[i]);
+    p.subpaths = std::move(next);
+    std::vector<size_t> where(n);
+    for (size_t k = 0; k < n; ++k) where[order[k]] = k;
+    std::vector<size_t> out;
+    for (size_t i : subs)
+        if (i < n) out.push_back(where[i]);
+    return out;
+}
+
+Path bakePath(const Path& path, double tolerance)
+{
+    constexpr double k = 4;
+    const auto b = path.controlBounds();
+    if (!b) return {};
+    const double x0 = std::floor((*b)[0]) - 2, y0 = std::floor((*b)[1]) - 2;
+    const int w = static_cast<int>(std::ceil(((*b)[2] - x0 + 2) * k)), h = static_cast<int>(std::ceil(((*b)[3] - y0 + 2) * k));
+    if (w <= 0 || h <= 0 || static_cast<double>(w) * h > 4e8) return path;
+    Path up = path;
+    mapPath(up, [&](double x, double y) { return std::pair{(x - x0) * k, (y - y0) * k}; });
+    Path out = traceSelection(pathMask(up, w, h, true), tolerance * k);
+    mapPath(out, [&](double x, double y) { return std::pair{x / k + x0, y / k + y0}; });
+    out.rule = FillRule::NonZero;
+    return out;
+}
+
+} // namespace img

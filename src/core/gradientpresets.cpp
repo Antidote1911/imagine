@@ -1,0 +1,274 @@
+#include "gradientpresets.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <set>
+
+namespace img {
+
+namespace {
+
+std::array<float, 3> hex(const char* s)
+{
+    if (*s == '#') ++s;
+    unsigned v = 0;
+    std::sscanf(s, "%6x", &v);
+    return {static_cast<float>((v >> 16) & 0xff) / 255.0f, static_cast<float>((v >> 8) & 0xff) / 255.0f, static_cast<float>(v & 0xff) / 255.0f};
+}
+
+// HSL vers sRGB de 0 à 1 ; h en degrés
+std::array<float, 3> hsl(float h, float s, float l)
+{
+    h = std::fmod(std::fmod(h, 360.0f) + 360.0f, 360.0f) / 360.0f;
+    s = std::clamp(s, 0.0f, 1.0f);
+    l = std::clamp(l, 0.0f, 1.0f);
+    if (s < 1e-6f) return {l, l, l};
+    const float q = l < 0.5f ? l * (1 + s) : l + s - l * s;
+    const float p = 2 * l - q;
+    const auto t = [p, q](float t) {
+        if (t < 0) t += 1;
+        else if (t > 1) t -= 1;
+        if (t < 1.0f / 6) return p + (q - p) * 6 * t;
+        if (t < 0.5f) return q;
+        if (t < 2.0f / 3) return p + (q - p) * (2.0f / 3 - t) * 6;
+        return p;
+    };
+    return {t(h + 1.0f / 3), t(h), t(h - 1.0f / 3)};
+}
+
+GradientPreset fromRgbs(std::string name, const std::vector<std::array<float, 3>>& colors)
+{
+    GradientPreset g;
+    g.name = std::move(name);
+    const size_t n = std::max<size_t>(colors.size(), 2) - 1;
+    for (size_t i = 0; i < colors.size(); ++i)
+        g.colors.push_back({static_cast<float>(i) / static_cast<float>(n), GradientPreset::Source::Rgb, colors[i]});
+    return g;
+}
+
+GradientPreset fromHex(std::string name, std::initializer_list<const char*> colors)
+{
+    std::vector<std::array<float, 3>> rgbs;
+    for (const char* c : colors) rgbs.push_back(hex(c));
+    return fromRgbs(std::move(name), rgbs);
+}
+
+std::string numbered(const std::string& prefix, size_t i)
+{
+    const std::string n = std::to_string(i + 1);
+    return prefix + "_" + (n.size() < 2 ? "0" + n : n);
+}
+
+using Seed = std::vector<std::vector<const char*>>;
+
+GradientPreset seeded(const std::string& name, const std::vector<const char*>& colors)
+{
+    std::vector<std::array<float, 3>> rgbs;
+    for (const char* c : colors) rgbs.push_back(hex(c));
+    return fromRgbs(name, rgbs);
+}
+
+// Une famille de count dégradés : les premiers écrits à la main, les autres répartis dans la plage de teintes
+std::vector<GradientPreset> family(const std::string& prefix, size_t count, float hue0, float hue1, const Seed& seed)
+{
+    std::vector<GradientPreset> out;
+    for (size_t i = 0; i < seed.size(); ++i) out.push_back(seeded(numbered(prefix, i), seed[i]));
+    for (size_t i = out.size(); i < count; ++i) {
+        const float t = static_cast<float>(i) / static_cast<float>(std::max<size_t>(count - 1, 1));
+        const float h = hue0 + (hue1 - hue0) * t;
+        const float sat = 0.42f + 0.48f * (static_cast<float>((i * 5) % 7) / 6.0f);
+        std::vector<std::array<float, 3>> stops;
+        switch (i % 5) {
+        case 0: stops = {hsl(h, sat, 0.22f + 0.2f * t), hsl(h + 8, sat * 0.85f, 0.72f - 0.15f * t)}; break;
+        case 1: stops = {hsl(h - 6, sat, 0.18f), hsl(h, sat * 0.9f, 0.48f), hsl(h + 10, sat * 0.7f, 0.82f)}; break;
+        case 2: stops = {hsl(h, sat * 0.95f, 0.55f), hsl(h + 12, sat * 0.55f, 0.92f)}; break;
+        case 3: stops = {hsl(h - 10, sat, 0.15f), hsl(h, sat, 0.38f), hsl(h + 6, sat * 0.8f, 0.62f), hsl(h + 14, sat * 0.5f, 0.88f)}; break;
+        default:
+            stops = {hsl(h, sat, 0.12f), hsl(h + 4, sat * 0.95f, 0.32f), hsl(h + 8, sat * 0.85f, 0.52f), hsl(h + 12, sat * 0.7f, 0.72f),
+                     hsl(h + 16, sat * 0.55f, 0.90f)};
+        }
+        out.push_back(fromRgbs(numbered(prefix, i), stops));
+    }
+    return out;
+}
+
+std::vector<GradientPreset> grayFamily(size_t count, const Seed& seed)
+{
+    std::vector<GradientPreset> out;
+    for (size_t i = 0; i < seed.size(); ++i) out.push_back(seeded(numbered("Gris", i), seed[i]));
+    for (size_t i = out.size(); i < count; ++i) {
+        const float a = std::clamp(0.05f + 0.35f * (static_cast<float>(i % 6) / 5.0f), 0.0f, 1.0f);
+        const float b = std::clamp(0.55f + 0.4f * (static_cast<float>((i * 3) % 5) / 4.0f), 0.0f, 1.0f);
+        const std::array<float, 3> A{a, a, a}, B{b, b, b}, M{(a + b) / 2, (a + b) / 2, (a + b) / 2};
+        std::vector<std::array<float, 3>> stops;
+        switch (i % 3) {
+        case 0: stops = {A, B}; break;
+        case 1: stops = {A, M, B}; break;
+        default: stops = {B, A, B};
+        }
+        out.push_back(fromRgbs(numbered("Gris", i), stops));
+    }
+    return out;
+}
+
+std::vector<GradientPreset> cloudFamily(size_t count)
+{
+    std::vector<GradientPreset> out;
+    for (size_t i = 0; i < count; ++i) {
+        const float t = static_cast<float>(i) / static_cast<float>(std::max<size_t>(count - 1, 1));
+        std::vector<std::array<float, 3>> stops;
+        switch (i % 4) {
+        case 0: stops = {hsl(205, 0.25f + 0.2f * t, 0.55f), hsl(210, 0.15f, 0.95f)}; break;
+        case 1: stops = {hsl(200, 0.35f, 0.40f + 0.1f * t), hsl(215, 0.2f, 0.78f), hsl(220, 0.1f, 0.96f)}; break;
+        case 2: stops = {hsl(195, 0.2f, 0.70f), hsl(205, 0.35f, 0.55f), hsl(215, 0.15f, 0.92f)}; break;
+        default: stops = {hsl(210, 0.4f, 0.30f + 0.15f * t), hsl(200, 0.25f, 0.65f), hsl(190, 0.1f, 0.88f), hsl(220, 0.05f, 0.98f)};
+        }
+        out.push_back(fromRgbs(numbered("Nuage", i), stops));
+    }
+    return out;
+}
+
+std::vector<GradientPreset> iridescentFamily(size_t count)
+{
+    std::vector<GradientPreset> out;
+    for (size_t i = 0; i < count; ++i) {
+        const float shift = static_cast<float>(i) * 17.0f;
+        const float sat = 0.55f + 0.35f * (static_cast<float>(i % 4) / 3.0f);
+        const float light = 0.35f + 0.25f * (static_cast<float>((i * 2) % 5) / 4.0f);
+        std::vector<std::array<float, 3>> stops;
+        switch (i % 5) {
+        case 0: stops = {hsl(shift, sat, light), hsl(shift + 60, sat, light + 0.2f), hsl(shift + 140, sat * 0.9f, light)}; break;
+        case 1: stops = {hsl(shift + 20, sat, 0.25f), hsl(shift + 80, sat, 0.5f), hsl(shift + 160, sat, 0.55f), hsl(shift + 240, sat * 0.8f, 0.4f)}; break;
+        case 2: stops = {hsl(shift + 40, sat * 0.7f, 0.7f), hsl(shift + 120, sat, 0.45f), hsl(shift + 200, sat * 0.8f, 0.65f)}; break;
+        case 3:
+            stops = {hsl(shift, sat, 0.2f), hsl(shift + 50, sat, 0.4f), hsl(shift + 100, sat, 0.55f), hsl(shift + 160, sat, 0.45f),
+                     hsl(shift + 220, sat * 0.7f, 0.3f)};
+            break;
+        default: stops = {hsl(shift + 30, sat, 0.55f), hsl(shift + 180, sat * 0.85f, 0.4f)};
+        }
+        out.push_back(fromRgbs(numbered("Irisé", i), stops));
+    }
+    return out;
+}
+
+std::vector<GradientPreset> pastelsFamily(size_t count)
+{
+    std::vector<GradientPreset> out;
+    for (size_t i = 0; i < count; ++i) {
+        const float h = 20.0f + static_cast<float>(i) * 35.0f;
+        std::vector<std::array<float, 3>> stops;
+        switch (i % 3) {
+        case 0: stops = {hsl(h, 0.35f, 0.82f), hsl(h + 25, 0.3f, 0.92f)}; break;
+        case 1: stops = {hsl(h, 0.4f, 0.75f), hsl(h + 40, 0.35f, 0.85f), hsl(h + 70, 0.25f, 0.93f)}; break;
+        default: stops = {hsl(h + 10, 0.28f, 0.88f), hsl(h + 55, 0.32f, 0.78f), hsl(h + 100, 0.22f, 0.94f)};
+        }
+        out.push_back(fromRgbs(numbered("Pastel", i), stops));
+    }
+    return out;
+}
+
+} // namespace
+
+std::vector<GradientGroup> builtinGradients()
+{
+    using S = GradientPreset::Source;
+    GradientPreset fgBg{"Premier plan vers arrière-plan", {{0, S::Foreground, {}}, {1, S::Background, {}}}, {}};
+    GradientPreset fgTransparent{"Premier plan vers transparent", {{0, S::Foreground, {}}, {1, S::Foreground, {}}}, {{0.0f, 1.0f}, {1.0f, 0.0f}}};
+    return {
+        {"Basiques", {fgBg, fgTransparent, fromHex("Noir, Blanc", {"#000000", "#ffffff"})}},
+        {"Bleus", family("Bleu", 32, 195, 250,
+                         {{"#0b3d91", "#4fa3e0"}, {"#1c2a5a", "#3f6fd8", "#a8d4ff"}, {"#00b4d8", "#03045e"}, {"#5ec8f2", "#e6f6ff"},
+                          {"#253b80", "#20b2aa"}, {"#89c2ff", "#1d4ed8", "#0a1a40"}})},
+        {"Violets", family("Violet", 23, 265, 310,
+                           {{"#3c096c", "#c77dff"}, {"#5a189a", "#e0aaff"}, {"#240046", "#7b2cbf", "#f3d9ff"}, {"#9d4edd", "#4361ee"},
+                            {"#6a0572", "#ab83a1"}, {"#2d0b59", "#ff6fd8"}})},
+        {"Roses", family("Rose", 17, 320, 350,
+                         {{"#ff4d8d", "#ffd1e1"}, {"#c9184a", "#ff8fab"}, {"#ff70a6", "#ffd670"}, {"#8e2c5a", "#f7a1c4", "#fff0f5"},
+                          {"#ff5fa2", "#a855f7"}, {"#ffc2d6", "#ff2e63"}})},
+        {"Rouges", family("Rouge", 7, 0, 18,
+                          {{"#7f0000", "#ff3b30"}, {"#d00000", "#ffba08"}, {"#370617", "#9d0208", "#f48c06"}, {"#e5383b", "#f5f3f4"},
+                           {"#a4161a", "#0b090a"}, {"#ff595e", "#ffca3a"}})},
+        {"Oranges", family("Orange", 13, 20, 42,
+                           {{"#ff6d00", "#ffd60a"}, {"#e85d04", "#ffba08"}, {"#9c3d0b", "#ff9e40", "#fff1d6"}, {"#ff7b00", "#ff0054"},
+                            {"#fb8500", "#023047"}, {"#ffb703", "#fb5607"}})},
+        {"Verts", family("Vert", 31, 95, 160,
+                         {{"#004b23", "#70e000"}, {"#2d6a4f", "#b7e4c7"}, {"#1b4332", "#40916c", "#d8f3dc"}, {"#38b000", "#ccff33"},
+                          {"#0b6e4f", "#08a0a8"}, {"#606c38", "#dda15e"}})},
+        {"Gris", grayFamily(14, {{"#212529", "#f8f9fa"}, {"#495057", "#dee2e6"}, {"#000000", "#6c757d", "#ffffff"}, {"#343a40", "#adb5bd", "#343a40"},
+                                 {"#8d99ae", "#2b2d42"}, {"#e9ecef", "#ced4da", "#868e96"}})},
+        {"Nuages", cloudFamily(8)},
+        {"Irisés", iridescentFamily(22)},
+        {"Pastels", pastelsFamily(9)},
+        {"Neutres", {fromHex("Blanc cassé_01", {"#f7f4ef", "#e8e2d6"}), fromHex("Blanc cassé_02", {"#f2efe8", "#d9d2c5", "#faf8f4"}),
+                     fromHex("Sable_01", {"#c4a882", "#e8d5b7"}), fromHex("Sable_02", {"#a89070", "#d4c4a8", "#f0e6d2"})}},
+    };
+}
+
+GradientStops resolveGradient(const GradientPreset& g, std::array<float, 3> foreground, std::array<float, 3> background, GradientMethod method)
+{
+    const auto colorOf = [&](const GradientPreset::ColorStop& c) {
+        return c.source == GradientPreset::Source::Foreground ? foreground : c.source == GradientPreset::Source::Background ? background : c.rgb;
+    };
+    // Couleurs et opacités cuites chacune selon la méthode, le lissage et leurs milieux (telles quelles en
+    // Classique sans lissage ni milieux)
+    std::vector<std::pair<float, std::array<float, 3>>> colors;
+    for (const auto& c : g.colors) colors.emplace_back(std::clamp(c.location, 0.0f, 1.0f), colorOf(c));
+    std::vector<std::pair<float, float>> opacity;
+    for (const auto& o : g.opacity) opacity.emplace_back(std::clamp(o.first, 0.0f, 1.0f), o.second);
+    colors = bakeGradientColors(std::move(colors), g.colorMidpoints, g.smoothness, method);
+    if (!opacity.empty()) opacity = bakeGradientOpacity(std::move(opacity), g.opacityMidpoints, g.smoothness, method);
+    // Positions : celles des arrêts de couleur et d'opacité ; à chacune, la couleur et l'opacité interpolées
+    std::set<float> at;
+    for (const auto& c : colors) at.insert(c.first);
+    for (const auto& o : opacity) at.insert(o.first);
+    const auto colorAt = [&](float t) {
+        if (colors.empty()) return std::array<float, 3>{0, 0, 0};
+        if (t <= colors.front().first) return colors.front().second;
+        for (size_t i = 1; i < colors.size(); ++i) {
+            const auto &a = colors[i - 1], &b = colors[i];
+            if (t <= b.first) {
+                const float u = b.first > a.first ? (t - a.first) / (b.first - a.first) : 1.0f;
+                return std::array<float, 3>{a.second[0] + (b.second[0] - a.second[0]) * u, a.second[1] + (b.second[1] - a.second[1]) * u,
+                                            a.second[2] + (b.second[2] - a.second[2]) * u};
+            }
+        }
+        return colors.back().second;
+    };
+    const auto opacityAt = [&](float t) {
+        if (opacity.empty()) return 1.0f;
+        if (t <= opacity.front().first) return opacity.front().second;
+        for (size_t i = 1; i < opacity.size(); ++i) {
+            const auto &a = opacity[i - 1], &b = opacity[i];
+            if (t <= b.first) {
+                const float u = b.first > a.first ? (t - a.first) / (b.first - a.first) : 1.0f;
+                return a.second + (b.second - a.second) * u;
+            }
+        }
+        return opacity.back().second;
+    };
+    GradientStops out;
+    for (float t : at) {
+        const auto c = colorAt(t);
+        out.push_back({t, {c[0], c[1], c[2], opacityAt(t)}});
+    }
+    return out;
+}
+
+std::array<float, 4> sampleGradient(const GradientStops& stops, float t)
+{
+    if (stops.empty()) return {0, 0, 0, 0};
+    if (t <= stops.front().first) return stops.front().second;
+    for (size_t i = 1; i < stops.size(); ++i) {
+        const auto &a = stops[i - 1], &b = stops[i];
+        if (t <= b.first) {
+            const float u = b.first > a.first ? (t - a.first) / (b.first - a.first) : 1.0f;
+            std::array<float, 4> c;
+            for (int k = 0; k < 4; ++k) c[k] = a.second[k] + (b.second[k] - a.second[k]) * u;
+            return c;
+        }
+    }
+    return stops.back().second;
+}
+
+} // namespace img

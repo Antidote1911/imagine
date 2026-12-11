@@ -12,6 +12,10 @@ class HistoryPanel : public QWidget {
 public:
     explicit HistoryPanel(QWidget* parent = nullptr);
     void setSession(Session* session);
+    int contextChoice_ = -1; // pour les tests : l'entrée du menu du clic droit à lancer sans l'ouvrir
+
+signals:
+    void commandRequested(const QString& id); // une commande de la fenêtre (Nouveau document, Effacer l'historique)
 
 private:
     void rebuild();

@@ -11,7 +11,7 @@ l'avancement. On commence par la base (section 0), puis on remonte la liste.
 - `[x]` fait dans Imagine, `[ ]` à faire.
 - Inventaire tiré du dépôt `storytold/photocraft` : catalogue des menus (670 commandes), liste des outils
   (71), tables de formats, `docs/gaps.md`.
-- Avancement : menus 99/671, outils 15/71.
+- Avancement : menus 538/673, outils 68/71.
 
 ## 0. La base
 
@@ -26,8 +26,8 @@ l'avancement. On commence par la base (section 0), puis on remonte la liste.
       automatique (`IMAGINE_SOFTWARE=1` le force)
 - [x] Calques : ajout, suppression, duplication, ordre, renommage, visibilité, opacité
 - [x] Fusion avec le calque inférieur, aplatir l'image
-- [x] 13 modes de fusion : normal, produit, superposition, incrustation, obscurcir, éclaircir, densité couleur − et +,
-      lumière crue, lumière tamisée, différence, exclusion, addition
+- [x] Les 27 modes de fusion de Photoshop, dans l'ordre et les groupes de son menu (formules de PhotoCraft ;
+      fondu par un bruit fonction de la position dans le document, stable d'une tuile à l'autre)
 - [x] Pinceau rond et gomme : taille, dureté, opacité plafonnée par trait, flux, espacement
 - [x] Tablette graphique : pression sur la taille, gomme du stylet reconnue (pression sur le flux : dans le
       cœur, sans bouton dans l'interface)
@@ -73,87 +73,498 @@ Fait :
 - [x] Molette : défilement ; Ctrl + molette : défilement horizontal ; Alt + molette : zoom
 - [x] Outil Zoom (clic, Alt + clic), outil Pipette avec son curseur
 - [x] Titre d'onglet « nom @ zoom (calque, RVB/8) * », barre d'état avec le zoom à gauche
+- [x] Aspect de PhotoCraft : palette sombre « Pro » (panneaux 50, zone de travail 40, joints 30), listes et champs
+      plats, onglets des documents et des panneaux, barre de titre d'Imagine (icône, menus, nom du document avec
+      un point s'il n'est pas enregistré, boutons de fenêtre ; déplacement et redimensionnement par le
+      gestionnaire de fenêtres), ombre portée sous l'image (OpenGL et repli logiciel)
+- [x] Colonne des panneaux réduits en icônes à gauche des panneaux ouverts (Navigation, Histogramme,
+      Informations | Historique, Actions, Compositions de calques | Formes), volet au clic, comme PhotoCraft ;
+      plus d'onglets verticaux sur le bord (masquage automatique d'ADS, absent de Photoshop)
 
 Écarts qui restent :
 
-- [ ] Masques de fusion : pas d'Alt + clic sur la vignette (voir le masque seul), ni de touche « \ » (masque
-      en surimpression rouge), ni de réglages Densité et Contour progressif dans le panneau Propriétés.
-      Pendant une transformation manuelle, l'aperçu ignore le masque, et Ctrl+T transforme toujours les pixels
-      du calque (avec le masque lié), même quand le masque est la cible. Le masque est gardé en quatre couches
-      (trois fois plus de mémoire que nécessaire)
+- [ ] Aperçu pixel art : PhotoCraft n'en fait qu'une case à cocher ; Imagine montre les pixels nets à tous les zooms
+      (affichage sans interpolation), comportement de Photoshop non vérifié. Aperçu du motif : la sélection et
+      les extras ne sont dessinés que sur la copie centrale ; un déplacement de la sélection ne boucle pas
+
+- [ ] Correction de l'objectif : pas de base de profils de fabricants (données propriétaires) ni de lecture des
+      données EXIF ; la liste « Profils d'objectif » propose des profils génériques par focale (ceux de PhotoCraft),
+      les critères de recherche et « Rechercher en ligne » sont grisés. Le menu Paramètres n'a ni « Charger »
+      ni « Enregistrer », et le réglage Angle n'a pas de cadran. Automatisation › Correction de l'objectif : un
+      dossier source sans sous-dossiers, type PSD grisé (pas d'écriture PSD), TIFF grisé sans le module TIFF de Qt, profils LCP non lus (« Choisir... »
+      grisé), le profil générique est choisi d'après la focale EXIF des JPEG et TIFF
+
+- [ ] Format d'épreuve : Imagine n'a pas de gestion des couleurs (document et écran en sRGB). L'espace de travail
+      CMJN et les plaques passent par la séparation simple du panneau Informations, pas par le profil CMJN de
+      travail de Photoshop : « Espace de travail CMJN » ne change donc rien à l'écran, et « Personnalisé… » et
+      « Couleurs non imprimables » restent grisés. RVB moniteur et RVB standard Internet montrent l'image telle
+      quelle. Le titre de la fenêtre n'indique pas l'épreuve
+
+- [ ] Sélection › Ciel : Photoshop emploie un modèle appris ; Imagine suit PhotoCraft (vraisemblance de couleur et de
+      texture, croissance depuis le haut, mélange de gaussiennes, filtre guidé), toujours sur l'image fusionnée
+
+- [ ] Zone de mise au point : calcul de PhotoCraft (énergie du laplacien, filtre guidé), toujours sur l'image
+      fusionnée. Seul le mode d'affichage « Fourmis en marche » est fait (les autres sont grisés) ; les outils Ajout
+      et Soustraction de zone de mise au point et « Sélectionner et masquer... » sont grisés. « Auto » prend le
+      milieu de la plage (3,75) et un bruit nul, sans l'estimation de Photoshop ; la plage du bruit (0 à 1) n'est
+      pas mesurée sur Photoshop. « Adoucir le contour » est un contour progressif d'un pixel
+
+- [ ] Fluidité : l'outil Visage et le groupe « Fluidité de visage » sont présents et grisés (il faut reconnaître
+      les visages) ; « Afficher les repères » et « Afficher l'incrustation de visage » aussi. L'aperçu travaille sur
+      une copie réduite à 4 Mpx au plus (flou quand on zoome fort sur une grande image). Le mode « Fusionné » de
+      l'arrière-plan mélange l'image et l'arrière-plan selon l'opacité, sans mesure de Photoshop. Le fichier de
+      maillage (.msh) est propre à Imagine : les maillages de Photoshop ne se lisent pas. Les pas du maillage Petit et
+      Grand viennent de PhotoCraft (64 et 24 px), Moyen (40 px) est une valeur intermédiaire
+
+- [ ] Menus du clic droit : la taille des vignettes, « Améliorer le contour »,
+      « Copier le SVG », « Nettoyage du calque », les attributs de forme, « Nouvel instantané… » (Historique) et
+      « Nouvelle couche de ton direct… » (Couches) sont présents et grisés ; pas de menu pendant la saisie d'un
+      texte ; les barres de défilement recouvrent le bord de la vue au lieu d'être à côté
+
+- [ ] Styles de calque : « Créer un calque » suit PhotoCraft : le biseau donne un seul calque (Photoshop en
+      fait deux, tons clairs et tons foncés). Panneau Styles : les styles prédéfinis sont ceux de PhotoCraft (ses
+      propres dessins, pas ceux de Photoshop) ; présentation en liste ; pas de groupes de l'utilisateur (bouton
+      grisé), de renommage, d'import ou d'export `.asl`, ni de menu du panneau. Dans la boîte, la variation des lueurs,
+      l'angle de l'incrustation de motif sont présents et grisés ; l'éditeur de dégradé et la méthode ne sont
+      branchés que sur l'incrustation de dégradé (les lueurs et le contour gardent leurs dégradés prédéfinis) ;
+      pas d'éditeur de
+      contour personnalisé (listes des préréglages seulement). Moteur : le biseau ciselé n'a pas les bords nets au
+      sous-pixel de PhotoCraft, les contours de calques vectoriels ne sont pas traités comme des tracés, la règle
+      d'opacité de fond des modes spéciaux (Densité couleur −…) n'est pas appliquée. « Définir par défaut » ne
+      dure que le temps du programme.
+
+- [ ] Règles et repères : les règles sont dessinées par-dessus la vue (dans Photoshop, elles la bordent) et
+      seulement en pixels (Imagine n'a pas de résolution : la grille en unités physiques compte 72 ppi) ; pas de
+      repères commentés ni de repères de plan de travail (grisés) ; pas de Ctrl + clic sur un repère avec
+      l'outil Déplacement pour en choisir plusieurs à la souris (Maj + clic les ajoute) ; le magnétisme ne
+      s'applique pas encore au lasso, au pinceau ni aux tracés
+- [ ] Tranches : pas d'enregistrement pour le Web (les options de tranche sont gardées dans le fichier mais ne
+      servent pas encore) ; le type « Tableau » est gardé comme dans PhotoCraft mais rien ne l'exporte
+- [ ] Sélection d'objet et Sujet : méthode de PhotoCraft (GrabCut, saillance), pas le modèle appris de
+      Photoshop ; l'outil de recherche d'objets prend l'objet au clic mais ne le surligne pas au survol
+      (« Actualiser » et « Afficher tous les objets » grisés) ; « Contour net » grisé ; le bord recoupé à pleine
+      résolution est adouci d'un pixel au lieu de l'affinage de PhotoCraft
+- [ ] Texte : un seul style par calque (police, taille, couleur, alignement s'appliquent à tout le texte, pas à
+      la sélection) ; 3D pas encore fait (grisé) ; lissages par les courbes de couverture de PhotoCraft (Windows LCD sans sous-pixels) ; les tailles sont en points à 72 ppp ; le texte
+      vertical pose les caractères debout un sous l'autre (pas de rotation des caractères latins) ; pas de poignées
+      pour redimensionner le cadre de paragraphe pendant la saisie ; dans un caractère, « Créer un tracé de
+      travail » exclut les contours après le premier (règle pair-impair) ; le texte d'un PSD n'est pas relu
+- [x] Panneau Source de duplication (bouton de la barre d'options du Tampon de duplication et du Correcteur,
+      Fenêtre › Source de duplication) : cinq sources, chacune avec son point, son document et son calque (la source
+      peut être dans un autre document ouvert), décalage X/Y, L et H liés ou non, angle, symétries, « Réinitialiser la
+      transformation » ; incrustation (opacité, Normal/Obscurcir/Eclaircir/Différence, Ecrêté, Masquer
+      automatiquement, Inverser) ; « Ignorer les calques de réglage » ; règles de PhotoCraft (clone_source.rs)
+- [ ] Source de duplication : Décalage d'image et Verrouiller l'image (vidéo) grisés ; l'incrustation est l'image
+      d'avant le trait
+- [ ] Forme d'historique et « Effacer de l'historique » : la source est toujours l'instantané d'ouverture ; le
+      choix d'un autre état ou d'un instantané dans le panneau Historique reste à faire
+- [ ] Remplacement de couleur et Gomme d'arrière-plan : pas de tolérance à la pression du stylet ; le
+      Remplacement de couleur n'a pas encore son réglage « Angle » de la forme
+- [ ] Correcteur : la correction est calculée au relâchement (pendant le trait, la source est dupliquée telle
+      quelle) ; Diffusion et « Ignorer les calques de réglage » grisés
+- [ ] Contenu pris en compte : même méthode que PhotoCraft (PatchMatch à plusieurs échelles, pièces de 7 × 7,
+      vote pondéré), écrite plus simplement : pas d'adaptation de la couleur des copies, pas de traitement
+      particulier des trous fins, pas de variantes tournées ou mises à l'échelle des sources
+- [ ] Pièce : « Transparent » et Diffusion grisés (« Utiliser le motif » fait) ; avec « Contenu pris en compte »,
+      Structure et Couleur ne sont pas encore dans la barre ; pas
+      d'aperçu des pixels pendant le glisser (seul le contour suit)
+- [ ] Supprimer : chaque trait est appliqué à son relâchement (« Supprimer après chaque trait » ne peut pas être
+      décoché) ; pas de soustraction avec Alt ; pas de mode IA générative (grisé) ; la complétion n'utilise pas
+      les descripteurs de texture de PhotoCraft
+- [ ] Déplacement basé sur le contenu : Structure, Couleur, « Échantillonner tous les calques » et
+      « Transformer en cas de dépôt » grisés ; la pièce posée est fondue comme la Pièce en mode Destination
+- [x] Échantillonnage de couleur : points gardés dans le fichier (comme les PSD), qui suivent le recadrage, la
+      taille de l'image et les rotations ; menu du clic droit (sur « #n » du panneau Informations ou sur le point
+      avec l'outil) : Supprimer et le mode d'affichage du point (couleurs réelles, niveaux de gris, RVB, Web, TSL,
+      CMJN, Lab, total d'encre, opacité) ; les deux lectures du haut ont le même menu (leur pipette)
+- [ ] Échantillonnage de couleur : la pipette, l'échantillonnage et la baguette partagent la taille
+      d'échantillonnage ; « Couleurs d'épreuve » montre les couleurs réelles (pas de format d'épreuve) ; les points
+      ne suivent pas la correction de perspective par recadrage
+- [ ] Rotation de l'affichage : angle positif dans le sens horaire (sens de Photoshop non vérifié, PhotoCraft
+      le tient d'une bibliothèque absente du clone) ; pas de rotation à deux doigts sur pavé tactile ni de
+      touche R maintenue pour un usage temporaire ; « Taille écran » ne tient pas compte de la rotation
+- [x] Œil rouge : un clic, ou un rectangle tracé autour de l'œil (comme dans Photoshop : la recherche couvre le
+      rectangle, 512 pixels de côté au plus)
+- [x] Règle : la ligne de mesure (et le rapporteur) est enregistrée avec le document, hors de l'historique
+      (règle de PhotoCraft)
+- [ ] Analyse (règles de PhotoCraft) : Échelle de mesure sans mesure de la longueur en pixels à la règle pendant que
+      la boîte est ouverte ; paramètres prédéfinis d'échelle et de points de données grisés ; mesures en 8 bits
+      seulement ; le journal ne garde ses lignes que jusqu'à la fermeture d'Imagine ; export en CSV (Photoshop :
+      texte séparé par des tabulations) ; la taille du texte du marqueur d'échelle est convertie en pixels à la
+      résolution du document, puis gardée telle quelle dans le calque de texte
+- [ ] Outils de retouche (règles de PhotoCraft) : « Échantillonner tous les calques », l'angle de la forme et
+      l'aérographe sont grisés ; la Netteté avec « Protéger les détails » ne suit pas, comme PhotoCraft, la
+      couverture déjà appliquée par des tampons de même centre (dispersion, aérographe immobile)
+- [ ] Calques de réglage : les icônes des réglages sont celles de Lucide les plus proches (pas celles de
+      Photoshop). Dans Propriétés, la mise en page des commandes est celle des boîtes (Photoshop les resserre) ;
+      pas de pipettes ni de bouton « main » (réglage sur l'image).
+- [ ] Filtres : pas de vignette d'aperçu avec zoom dans les boîtes (l'aperçu se fait sur l'image) ; curseurs
+      linéaires (Photoshop les rend progressifs sur les grands rayons) ; Onde : « Echelle » grisée (absente de
+      PhotoCraft) ; Personnalisé : Charger… et Enregistrer… grisés ; Netteté optimisée : version de base de PhotoCraft
+      (Supprimer : Flou gaussien seulement, pas de réglages Tons foncés/Tons clairs) ; Demi-teintes couleur : la couche 4
+      (CMJN) est grisée ; Flou radial : le centre se place dans le carré, sans aperçu des lignes du flou ; Dernier
+      filtre applique le filtre sans rouvrir sa boîte ; les filtres de voisinage répètent les pixels du bord du
+      document ; pas de filtres dynamiques
+- [ ] Calques de remplissage : le centre du dégradé ne se déplace pas en glissant sur l'image (« Réinitialiser
+      l'alignement » grisé) ; sélecteur de couleurs de Qt au lieu de celui de Photoshop. Motif : Angle, « Lier
+      au calque » et « Aligner sur l'origine » grisés (le motif reste calé sur l'origine du document)
+
+- [ ] Réglages : bouton « Auto » de Luminosité/Contraste grisé (ni Photoshop ni PhotoCraft ne donnent la méthode) ; paramètres prédéfinis de Teinte/Saturation
+      (seulement « Par défaut ») ; pipettes et curseurs de plage de Teinte/Saturation absents (étendue des
+      plages par défaut de Photoshop) ; Niveaux et Courbes : « Améliorer la luminosité et le contraste »
+      (algorithme par défaut d'Auto dans Photoshop, méthode inconnue) grisé, Auto part du contraste par couche ;
+      « Aligner les tons moyens neutres » suit la règle de Couleur automatique (médianes des couches) ; les
+      options enregistrées ne changent pas Image › Ton, Contraste et Couleur automatiques ; Courbes au crayon :
+      Lisser et le retour aux points suivent PhotoCraft (moyenne sur ±3 niveaux, au plus 16 points ajustés sur la
+      spline d'Imagine) ; « Afficher l'écrêtage » et paramètres prédéfinis grisés ; bouton Auto de Noir et blanc : recherche de
+      PhotoCraft (l'entropie des gris), pas celle de Photoshop ; Tons foncés/Tons clairs : Charger…, Enregistrer… et
+      « Enregistrer par défaut » grisés ; Correspondance de couleurs : fichiers .cube 3D seulement (les listes
+      d'Adobe, .3dl, .look et les tables 1D manquent ; les looks intégrés de PhotoCraft viennent d'une
+      bibliothèque absente du clone) ; Remplacement de couleur : la prise sur l'image demande un clic sur un
+      bouton de pipette (Photoshop la permet dès l'ouverture) ; Correspondance de la couleur : pas de chargement ni
+      d'enregistrement des statistiques ; Virage HDR : seule la méthode Adaptation locale (les trois autres,
+      absentes de PhotoCraft, sont grisées), pas de « Contours plus lisses » ni de paramètres prédéfinis ;
+      calcul en 8 bits seulement
+
+- [ ] Espaces de travail : seule la disposition des panneaux est gardée (« Raccourcis clavier », « Menus » et
+      « Barre d'outils » de la boîte Nouvel espace de travail sont grisés) ; Graphisme et Web et Animation n'ont
+      pas les panneaux Caractère et Montage, qui n'existent pas encore ; composition des espaces prédéfinis reprise
+      de PhotoCraft
+- [ ] Repères commentés : seulement au déplacement d'un calque avec l'outil Déplacement (pas des sélections,
+      formes ni tracés) ; pas de mesure des distances ni des intervalles égaux
+- [ ] Format des pixels : réglage de la vue (pas enregistré dans le fichier) ; le nom d'un format personnalisé
+      n'est pas gardé ; avec la correction, l'image ne bute plus contre les bords en défilant (comme la rotation)
+- [ ] Panneau Glyphes : caractères codés seulement (pas les glyphes sans code ni les variantes OpenType) ;
+      « Variantes pour la sélection » grisé ; catégories de PhotoCraft
+- [ ] Polices manquantes : le texte s'affiche avec la police de repli de Qt tant qu'elle n'est pas remplacée
+- [ ] Texte déformé : les styles sont les approximations de PhotoCraft (pas les formules d'Adobe) ; pendant la
+      saisie, le point d'insertion et la sélection suivent le texte droit, pas le texte déformé
+- [ ] OpenType : fonctions pour tout le calque ; menu actif même si la police n'a pas la fonction (Photoshop la grise)
+- [ ] Panneau Paragraphe : réglages pour tout le calque ; Césure grisée ; texte vertical sans retraits ni justification
+- [ ] Panneau Caractère : les réglages valent pour tout le calque (pas par caractère) ; crénage Métrique et Optique
+      identiques, pas de valeur numérique ; faux italique par la police oblique de Qt ; le faux gras ne s'applique pas
+      au texte vertical ; langue grisée ; pas d'icônes devant l'interlignage, le crénage et l'approche
+- [ ] Taille de l'aperçu de la police : le texte d'exemple « Exemple » et les tailles en pixels sont des choix
+      d'Imagine (ceux de Photoshop et de PhotoCraft n'ont pas été relevés) ; pas de taille « Sans »
+- [ ] Filtre du panneau Calques : les filtres Objet dynamique et Plan de travail sont grisés (ni objets dynamiques ni
+      plans de travail) ; Attribut n'a pas « Options de fusion avancées » ; la liste filtrée est à plat
+- [ ] Sélection › Désélectionner les calques : grisée, Imagine garde toujours un calque actif
+- [ ] Fenêtre › Disposition : les fenêtres flottantes restent dans la zone des documents (Photoshop les laisse sortir
+      de la fenêtre) ; on ne glisse pas encore un onglet hors de sa barre ni d'un cadre à l'autre ; une deuxième
+      vue d'un document (Nouvelle fenêtre) n'a pas de suffixe « :2 » dans son titre
+- [ ] Menus personnalisés : pas d'ensembles enregistrés, pas des menus des panneaux ; couleurs de fond proches de celles
+      de Photoshop, pas relevées
+- [ ] Personnaliser la barre d'outils : « Enregistrer / Charger le paramètre prédéfini… » grisés ; pas des quatre
+      boutons du bas de la boîte (afficher ou masquer « … », les couleurs, le mode masque, le mode d'affichage)
+- [ ] Tables de correspondance des couleurs : format .CUBE seulement (3DL, CSP et Profil ICC grisés) ; seuls
+      les calques de réglage visibles du niveau supérieur sont cuits, sans masques, sur une grille 8 bits (règle de
+      PhotoCraft ; Photoshop cuit toute la pile)
+- [ ] Statistiques : sans objets dynamiques, la pile devient un calque de pixels nommé d'après le mode
+      (Photoshop crée un objet dynamique en mode d'empilement) ; « Tenter d'aligner automatiquement » grisé ;
+      formules des onze modes reprises de PhotoCraft
+- [ ] Planche contact II : RVB 8 bits seulement (Mode, Profondeur et Profil grisés) ; Charger… et
+      Enregistrer… grisés ; mise en page et taille des légendes reprises de PhotoCraft
+- [ ] Panneaux : pas de bouton « Réduire en icônes » (double flèche) en tête des colonnes ; Actions,
+      Compositions de calques et Formes sont vides (« Pas encore
+      disponible ») ; la barre d'état reste au bas de la fenêtre, alors que Photoshop et PhotoCraft la mettent au
+      bas de la zone du document
+
+- [ ] Masques de fusion : pendant la transformation d'un masque délié seul, l'aperçu montre la partie qui bouge en
+      gris (pas l'image à travers le masque) ; pendant celle des pixels, un masque délié n'est pas appliqué à l'aperçu.
+      Le masque est gardé en quatre couches (trois fois plus de mémoire que nécessaire)
 
 - [ ] Recadrage : pas de rapport ni de taille imposés, pas de rotation du cadre, pas de désinclinaison, pas de
       choix d'incrustation (les tiers sont toujours affichés) ; réglages présents et grisés. Le cadre se
       déplace sur l'image, alors que Photoshop déplace l'image sous le cadre
-- [ ] Taille de l'image : pas de résolution ni d'unités physiques (pixels et pourcentage seulement), pas
-      d'aperçu, pas de « Conserver les détails » ni de « Bicubique plus lisse / plus net » ; le bicubique sert
+- [x] Taille de l'image : résolution (pixels/pouce ou /centimètre), unités de Photoshop (pourcentage, pixels,
+      pouces, centimètres, millimètres, points, picas), case Rééchantillonnage (sans elle, seule la résolution
+      change)
+- [ ] Taille de l'image : pas d'unité « Colonnes », pas d'aperçu, pas de « Conserver les détails » ni de « Bicubique plus lisse / plus net » ; le bicubique sert
       pour « Automatique »
-- [ ] Taille de la zone de travail : pixels seulement
-- [ ] Transformation manuelle : pas de torsion, de perspective ni de déformation (Ctrl sur un coin met à
-      l'échelle sans proportions), point de référence toujours au centre (son emplacement est grisé), pas de
+- [x] Taille de la zone de travail : unités de Photoshop (pourcentage, pixels, unités physiques)
+- [ ] Taille de la zone de travail : pas d'unité « Colonnes »
+- [ ] Rendu › Flamme, Cadre photo, Arbre (rendus de PhotoCraft) : les dessins sont ceux de PhotoCraft, pas ceux
+      de Photoshop ; les 34 arbres et 16 cadres ont les noms de PhotoCraft ; pas de zoom dans l'aperçu, pas de
+      choix du type de feuilles ni de « Rendre les formes aléatoires » pour l'arbre
+- [x] Combiner les formes (règles de PhotoCraft) : « Fusionner les composants de forme » de la barre d'options
+      agit aussi sur le tracé choisi du panneau Tracés
+- [x] Tab : masquer ou montrer les panneaux, les outils et la barre d'options ; Maj + Tab : les panneaux seuls ;
+      dans un champ ou pendant la saisie d'un texte, Tab garde son rôle
+- [ ] Modes d'affichage : le message de Photoshop à l'entrée du plein écran manque ; en plein écran, pas de
+      panneaux qui apparaissent au bord de l'écran ; avec Tab, pas de panneaux qui apparaissent au bord de la fenêtre
+- [ ] Processeur d'images (règles de PhotoCraft) : seul le JPEG est écrit ; PSD et TIFF sont grisés (pas d'écriture
+      de ces formats), comme « Exécuter l'action », « Ouvrir la première image… », Charger… et Enregistrer…
+- [ ] Chargement des fichiers dans une pile (règles de PhotoCraft) : « Tenter d'aligner automatiquement les images
+      sources » et « Créer un objet dynamique après le chargement des calques » sont grisés (pas d'alignement
+      automatique ni d'objets dynamiques) ; un fichier à plusieurs calques est aplati
+- [ ] Assemblage (règles de PhotoCraft) : le document est écrit au format natif ; le dossier Links reste vide, faute
+      d'objets dynamiques liés dans Imagine
+- [ ] Rechercher (`Ctrl+F`) : cherche les commandes de menu et les outils ; les onglets Apprentissage et Stock
+      sont grisés (pas de contenu en ligne), les panneaux de réglages et les préréglages ne sont pas cherchés
+- [ ] Rechercher et remplacer du texte (règles de PhotoCraft) : les calques de texte masqués ou verrouillés sont
+      sautés sans l'avertissement de Photoshop ; l'occurrence trouvée n'est pas surlignée dans le texte (seul son
+      calque devient actif) ; la boîte ne cherche pas depuis le curseur pendant la saisie d'un texte
+- [ ] Copier CSS (règles de PhotoCraft) : pas de border-radius (Imagine ne garde pas le rectangle arrondi ou
+      l'ellipse d'une forme, seulement son tracé) ; le texte de point est placé au coin de ses pixels, non d'après
+      les mesures de sa police ; line-height vaut toujours 1.2 (pas d'interlignage fixe dans Imagine)
+- [ ] Fichier › Informations : seule la catégorie Élémentaire se modifie (Données brutes montre son XMP), les dix
+      autres sont grisées, Modèles… aussi ; le XMP est gardé dans les PNG et le format natif, pas dans les JPG
+      (seul le copyright y passe, en commentaire, à l'exportation)
+- [ ] Imprimer (mise en page et repères de PhotoCraft) : la gestion des couleurs se limite à « L'imprimante gère
+      les couleurs » et « Pas de gestion des couleurs » (profil, mode de rendu, épreuve grisés) ; Description, Fond,
+      Contour et les options PostScript sont grisés (Description imprime le texte de Fichier › Informations) ; le format du papier est aussi dans la boîte (Photoshop le
+      laisse aux paramètres de l'imprimante) ; « Enregistrer au format PDF » est ajouté à la liste des imprimantes
+- [ ] Exporter sous : SVG, les métadonnées « Copyright et coordonnées » et trois rééchantillonnages (Conserver les
+      détails, Bicubique plus lisse, Bicubique plus net) sont grisés ; l'aperçu n'a ni zoom ni vue côte à côte ;
+      « Convertir en sRVB » n'a pas d'effet (le document est déjà en sRVB) ; le GIF est réduit à 256 couleurs par
+      la palette de Qt, sans le choix de palette de « Enregistrer pour le web »
+- [ ] Echelle basée sur le contenu (règles de PhotoCraft) : l'aperçu est calculé sur une copie réduite (256 px) ; le
+      point de référence reste au centre (grisé). Sur l'arrière-plan, la place laissée prend la couleur
+      d'arrière-plan
+- [ ] Rogner et redresser les photos (règles de PhotoCraft) : cherche sur l'image fusionnée, pas sur le calque
+      actif ; les documents s'appellent « … copie 1 », « … copie 2 »
+- [ ] Déformation (règles et styles de PhotoCraft) : pas de style Cylindre ni de grille « Personnalisée… » (grisés),
+      pas de sélection de plusieurs points ; les noms français des styles sont à vérifier sur Photoshop. Revenir à
+      la transformation manuelle valide d'abord la déformation (deux états d'historique), alors que Photoshop la
+      garde en cours. Un calque de texte ne se déforme pas (Photoshop passe par Déformer le texte)
+- [ ] Transformation manuelle : (Torsion et Perspective sont faites : coins libres, Ctrl sur
+      un coin, Ctrl + Alt + Maj pour la perspective ; un calque de texte ne se tord pas), point de référence toujours au centre (son emplacement est grisé), pas de
       positionnement relatif. L'aperçu est dessiné au-dessus des autres calques et en mode Normal ; le
       résultat validé est exact. Annuler (Ctrl+Z) abandonne toute la transformation au lieu de la dernière
       retouche. Photoshop demande s'il faut appliquer la transformation avant une autre commande ; Imagine
       l'applique sans demander
-- [ ] Rotations et symétries d'Edition › Transformation : tout le calque, même avec une sélection active
+- [x] Rotations et symétries d'Edition › Transformation : avec une sélection, seuls les pixels sélectionnés tournent
+      (autour du centre de leur cadre) et la sélection les suit, comme Photoshop
 - [ ] Préférences : seuls les réglages des info-bulles, du zoom à la molette, de la liste des fichiers récents,
-      des états d'historique, du processeur graphique et la réinitialisation sont faits ; les autres sont
+      de l'exportation rapide (format SVG et ancienne fonction « Exporter sous » grisés), des états d'historique, du
+      processeur graphique et la réinitialisation sont faits ; les autres sont
       présents et grisés, et plusieurs pages (Intégrations IA, Espace de travail, Journal de l'historique,
-      Exportation, Disques de travail, Repères, Modules externes, Texte, Commandes améliorées) n'ont qu'une
+      Disques de travail, Repères, Modules externes, Texte, Commandes améliorées) n'ont qu'une
       note. « Paramètres RAW par défaut… » reste grisé
-- [ ] Raccourcis clavier : menus de l'application seulement (menus des panneaux, outils et onglet « Menus »
+- [ ] Raccourcis clavier : menus de l'application seulement (menus des panneaux et outils
       grisés), un seul raccourci par commande, pas d'ensembles enregistrés ni de résumé ; la touche se tape
       dans la colonne « Raccourci »
-- [ ] Groupes : la transformation manuelle, les rotations et symétries du calque et Remplir sont grisés sur un
-      groupe (Photoshop transforme tout son contenu). Pas d'Alt + clic sur le triangle (ouvrir tous les
-      groupes), pas de dépôt d'une ligne sur le bouton « Créer un groupe », pas de couleur de groupe (réglage
-      grisé). Glisser déplace seulement la ligne glissée, même avec plusieurs calques sélectionnés. Ouvrir ou
+- [ ] Groupes : la transformation manuelle, les rotations et les symétries emportent tout le contenu d'un groupe
+      ou de plusieurs calques sélectionnés (même matrice pour chacun, autour du cadre commun) ; avec une sélection
+      active, ce sont les calques entiers (pas les seuls pixels sélectionnés) ; Remplir et l'échelle basée sur le
+      contenu restent grisés sur un groupe, et un calque de texte parmi eux grise torsion, perspective et
+      déformation. Pas d'Alt + clic sur le triangle (ouvrir tous les
+      groupes), pas de dépôt d'une ligne sur le bouton « Créer un groupe ». Glisser déplace seulement la ligne glissée, même avec plusieurs calques sélectionnés. Ouvrir ou
       fermer un groupe n'entre pas dans l'historique, mais une annulation remet l'état enregistré. « Dissocier
       les calques » sur un calque d'un groupe le place juste au-dessus du groupe
 - [ ] Verrous : « Empêcher l'imbrication automatique dans les plans de travail » est grisé (pas de plans de
-      travail) ; les boutons du panneau n'agissent que sur le calque actif, même avec plusieurs calques
-      sélectionnés ; un groupe verrouillé ne verrouille pas son contenu
-- [ ] Plusieurs calques sélectionnés : mode, opacité et verrous ne changent que le calque actif ; la
-      sélection n'est pas enregistrée dans le fichier
+      travail) ; un groupe verrouillé ne verrouille pas son contenu
+- [ ] Plusieurs calques sélectionnés : la sélection n'est pas enregistrée dans le fichier (mode, opacité, fond et
+      verrous du panneau changent tous les calques sélectionnés, comme Photoshop)
 
-- [ ] Sélecteur de couleurs de Photoshop (aujourd'hui celui de Qt)
+- [x] Sélecteur de couleurs de Photoshop (carré et bande des neuf composantes T, S, L, L, a, b, R, V, B ; aperçu
+      nouveau et actuel ; champs TSL, Lab, RVB, CMJN, hexadécimal ; Couleurs Web uniquement), partout à la place
+      de celui de Qt
+- [ ] Sélecteur de couleurs : « Bibliothèques de couleurs » grisé ; pas d'alertes
+      de couleur non imprimable ni de couleur non Web ; CMJN par la formule simple du panneau Informations
 - [ ] Icônes : jeu Lucide en attendant des icônes dessinées sur celles de Photoshop ; plusieurs outils d'un
       même groupe partagent une icône
 - [ ] Barre d'outils sur deux colonnes quand la fenêtre est trop basse (aujourd'hui les derniers outils
       passent dans un menu de débordement)
-- [ ] Panneaux Dégradés, Motifs, Réglages, Couches, Tracés : présents mais vides
-- [ ] Panneau Propriétés : n'affiche que la taille du document
-- [ ] Panneaux Bibliothèques, Informations, Navigation, Histogramme, Scripts, Formes, Paramètres de forme
+- [x] Panneau Réglages : « Ajouter un réglage » et les seize boutons des calques de réglage, en trois rangées
+- [ ] Réglages : icônes de Lucide, pas celles de Photoshop ; pas de « Paramètres prédéfinis de réglage » (version
+      récente de Photoshop) ; la boîte du réglage s'ouvre à la place du panneau Propriétés
+- [x] Panneau Dégradés : les dégradés prédéfinis de PhotoCraft en groupes repliables (Basiques, Bleus… Neutres) ;
+      un clic choisit le dégradé de l'outil Dégradé
+- [ ] Dégradés : présentation en liste (vignette et nom), pas en grille ; pas de création, renommage ni
+      suppression de dégradés ni de groupes ; les couleurs des préréglages sont celles de PhotoCraft
+- [ ] Tampon de motif : « Impressionniste » grisé
+- [ ] Comptage : les repères se dessinent par-dessus l'image, sans halo
+- [ ] Lasso magnétique : suivi des bords porté de PhotoCraft ; la règle de la Fréquence (un point d'ancrage tous
+      les 8 + (100 − fréquence) × 0,8 px) est une estimation ; Alt + glisser (tracé à main levée) n'est pas fait ;
+      bouton de pression de la tablette grisé
+- [ ] Forme d'historique artistique (règles de PhotoCraft) : mode Normal seulement (les autres modes grisés) ;
+      styles « Serré bouclé long » et « Lâche bouclé long » grisés (PhotoCraft n'en a pas les réglages) ; pas de
+      pression de la tablette pour l'opacité
+- [ ] Pinceau de sélection (règles de PhotoCraft) : pendant le trait, une trace rouge (ou grise pour soustraire)
+      remplace l'aperçu de la sélection ; options de superposition grisées ; Soustraire n'est pas grisé sans
+      sélection (il ne fait alors rien)
+- [x] Contour des calques de forme : couleur (ou « Aucune couleur »), épaisseur, Options de contour (trait plein,
+      tirets, points ; Intérieur, Centre, Extérieur ; extrémités et angles) ; peint par-dessus le fond, le Fond du
+      panneau Calques ne dose que le fond (PhotoCraft) ; enregistré, pixellisé avec la forme
+- [ ] Contour des formes : couleur unie seulement (pas de dégradé ni de motif), « Plus d'options… » grisé
+      (tirets personnalisés) ; une transformation garde l'épaisseur du contour, comme Photoshop
+- [x] Formes : Maj, Alt, Maj + Alt au début du glisser ajoutent la forme au calque de forme choisi (Combiner,
+      Soustraire, Intersection), comme Photoshop ; les touches gardent ensuite leur rôle
+- [x] Formes : L et H de la barre d'options montrent la taille du calque de forme choisi et la changent (depuis
+      son coin haut gauche ; le lien garde les proportions)
+- [ ] Formes : le
+      panneau Propriétés n'a pas les rayons par coin ni l'angle des formes ; les formes prédéfinies sont
+      celles de PhotoCraft (les bibliothèques de Photoshop ne sont pas libres) ; le panneau Formes ne permet ni de
+      glisser une forme sur l'image, ni de renommer, supprimer ou ranger les formes ; le Trait n'a pas de boîte de
+      dialogue au clic ; une transformation manuelle d'un calque de forme montre son rendu en aperçu, comme un calque
+      de pixels, et ignore la sélection
+- [x] Tracés : « Créer : Masque » (masque vectoriel d'après le tracé choisi) et « Créer : Forme » (calque de
+      forme « Forme n » avec le fond et le contour des outils de forme ; le tracé de travail devient la forme, règle
+      de PhotoCraft)
+- [x] Options de tracé (engrenage des plumes et des formes) : épaisseur (1 à 10 px) et couleur de l'affichage
+      des tracés, partagées par les outils
+- [ ] Options de tracé : la liste des couleurs (Par défaut, Noir, Rouge, Vert, Bleu, Jaune, Magenta, Cyan, Gris
+      clair, Personnalisée…) n'a pas été comparée à Photoshop ni à PhotoCraft (sa bibliothèque n'est pas dans le clone)
+- [x] Plume › Élastique : le segment suivant suit le pointeur (désactivé par défaut, comme Photoshop)
+- [x] Alignement des tracés (aligner, répartir, répartir l'espacement ; Aligner sur : Sélection ou Zone de travail)
+      et Disposition des tracés (premier plan, avancer, reculer, arrière-plan) sur les composants choisis, comme
+      Photoshop (PhotoCraft les grise encore)
+- [x] Plumes en mode Forme : le premier point (ou le trait de la Plume libre) crée un calque de forme « Forme n »
+      avec le fond et le contour des outils de forme ; avec une autre opération que « Nouveau calque », le tracé
+      s'ajoute au calque de forme choisi ; la barre montre alors Fond, Contour, L et H (partagés avec les outils de
+      forme)
+- [ ] Tracés : « Aligner les bords » et le Lasso magnétique de la Plume libre sont grisés ; le menu du panneau n'a pas « Tracé de
+      découpe… » ni « Options de panneau… » ; la Plume de courbure place ses tangentes au tiers des cordes (règle
+      estimée) et Alt + clic y pose un sommet ; « Contour du tracé » ne propose que le Crayon, la Forme et la Gomme ;
+      la Sélection directe ne fait pas de rectangle de sélection des points ; les flèches ne déplacent pas les
+      points ; la Plume libre ajuste ses courbes par la méthode de Schneider (PhotoCraft place ses points autrement)
+- [ ] Correction de perspective par recadrage (règles de PhotoCraft) : la Résolution et son unité sont grisées
+      (Imagine n'a pas de résolution) ; pas de magnétisme sur les bords
+- [ ] Pinceau mélangeur (règles de PhotoCraft) : Alt + clic charge une couleur unie, pas l'image de la forme ;
+      les combinaisons (Sec, Humide…), « Charger uniquement les couleurs unies » et l'aérographe sont
+      grisés ; pas de pression de la tablette
+- [ ] Annotation : Fichier › Importation › Annotations… reste grisé
+- [ ] Sélection rapide : modèle de PhotoCraft (coupe minimale ajustée sur les masques de Photoshop) ; la sélection
+      se calcule au relâchement, pas pendant le trait ; Angle, « Accentuation automatique », « Sélectionner le
+      sujet » et « Sélectionner et masquer… » grisés
+- [x] Panneau Motifs : les motifs intégrés de PhotoCraft (Géométriques, Textures) et « Mes motifs » ; un clic
+      choisit le motif des outils et de Remplir
+- [ ] Motifs : présentation en liste ; pas de renommage, de suppression ni d'import `.pat` ; les motifs définis
+      ne sont pas gardés d'une session à l'autre ; motifs intégrés de PhotoCraft, pas ceux de Photoshop
+- [ ] Panneau Couches : pas de menu du panneau (Dupliquer la couche, Nouvelle couche… avec ses options), pas
+      d'Alt + clic sur « Créer une couche », pas de glisser pour réordonner les couches. Peinture dans une seule
+      couche de couleur : l'aperçu pendant le trait montre la couleur entière, la règle des couches ciblées est
+      appliquée à la validation. La forme d'historique ne peint pas une couche alpha. « Ton direct » grisé dans
+      Options de couche
+- [x] Panneau Propriétés (règles de PhotoCraft) : Document (Zone de travail, orientation, Règles et grilles, Repères),
+      calque (Transformer L/H liés, X, Y ; Aligner et répartir ; Actions rapides), masque (Affiner, boutons du masque),
+      Aspect d'un calque de forme (fond, contour, épaisseur, type, alignement, extrémités, angles)
+- [ ] Panneau Propriétés : les commandes des calques de réglage restent dans leur boîte (un bouton l'ouvre) ; pas
+      de sections Caractère et Paragraphe pour un calque de texte ; pas de liste Unités
+      dans Règles et grilles ; X et Y de la zone de travail, mode,
+      profondeur et remplissage grisés (pas de plans de travail, RVB 8 bits seulement)
+- [x] Panneau Informations : couleur sous le pointeur (RVB, CMJN), X et Y, L et H de la sélection, « Doc »,
+      échantillons de couleur
+- [ ] Informations : CMJN par une formule simple (pas le profil CMJN de travail de Photoshop) ; pas de ligne
+      d'aide de l'outil, pas de menu du panneau (options d'affichage), L et H ne suivent ni le cadre de
+      recadrage ni la Règle ; « Doc » avec calques est une estimation (étendue de chaque calque et masques)
+- [x] Panneau Navigation : vignette, cadre rouge de la vue (clic ou glisser pour déplacer), champ et curseur du
+      zoom, boutons zoom arrière et avant
+- [ ] Navigation : pas de Ctrl + glisser pour tracer la zone à afficher, ni de menu du panneau (couleur du cadre)
+- [x] Panneau Histogramme : couche (RVB, Rouge, Vert, Bleu, Luminosité, Couleurs), source, statistiques, niveau
+      survolé ou plage glissée ; la sélection limite les pixels comptés
+- [ ] Histogramme : seule la vue étendue existe (Photoshop s'ouvre en vue compacte ; le menu du panneau qui change
+      de vue manque) ; « Composite de réglage » grisé ; tous les pixels sont comptés (niveau de cache 1)
+- [ ] Panneaux Bibliothèques, Histogramme, Scripts
+- [x] Formes (Fenêtre › Formes) : taille, groupe « Formes générales » (paires Rond flou / Rond dur de Photoshop, puis
+      les formes rondes de PhotoCraft), vignette de la pointe et du trait ; un clic choisit la forme de l'outil
+      actif (taille gardée pour les formes rondes, mode, opacité, flux et pression de la barre d'options gardés :
+      règle de PhotoCraft) ; bouton Paramètres de forme
+- [ ] Formes : les groupes Formes sèches, humides et effets spéciaux (pointes échantillonnées, textures) manquent ;
+      Créer un groupe, Créer une forme et Supprimer sont grisés ; pas de menu du panneau ni d'import `.abr`
+- [x] Sélecteur de formes prédéfinies de la barre d'options : Taille, Dureté, puis la liste des formes
+- [x] Paramètres de forme (`F5`, et le bouton de la barre d'options des outils de peinture) : rangé avec Formes
+      dans la colonne d'icônes ; sections Forme de la pointe (taille, retournements, angle, arrondi, dureté, pas),
+      Dynamique de forme, Diffusion, Dynamique de la couleur, Transfert, Bruit, Bords humides, Aérographe,
+      Lissage (la case coupe le lissage de la barre d'options), avec aperçu du trait ; règles de PhotoCraft
+      (crates/paint : dynamics.rs, rng.rs, render.rs). Le curseur suit l'angle et l'arrondi
+- [x] Lissage du trait (barre d'options du pinceau, du crayon, de la gomme, du tampon de motif et du pinceau
+      mélangeur) et ses options : Mode Corde tendue, Rattrapage du trait, Rattrapage à la fin du trait, Ajuster
+      pour le zoom ; 10 % par défaut (gomme : 0 %) ; retard dans le temps, corde dessinée ; règles et mesures de
+      PhotoCraft (dynamics.rs, Smoother)
+- [x] Aérographe (bouton de la barre d'options du pinceau, de la gomme, du tampon de motif et du tampon de
+      duplication ; case Aérographe du panneau Paramètres de forme) : deux tampons au clic, puis 10 par
+      seconde pointeur immobile (règle de PhotoCraft)
+- [x] Symétrie de peinture (papillon de la barre d'options du pinceau, du crayon et de la gomme) : Verticale,
+      Horizontale, Double axe, Diagonale, Radiale et Mandala (nombre de segments demandé), axes dessinés sur
+      l'image, une seule couverture pour le trait et ses copies ; géométrie de PhotoCraft (symmetry.rs)
+- [ ] Symétrie : Ondulation, Cercle, Spirale, Lignes parallèles et « Transformer la symétrie » sont grisés ; pas de
+      tracé de symétrie dans le panneau Tracés ; l'axe reste au centre du document où il a été choisi
+- [x] Pointes échantillonnées (Edition › Définir une forme prédéfinie…) : la sélection, ou tout le document, de
+      l'image fusionnée devient une pointe (noir = pleine peinture, blanc ou transparent = aucune ; recadrée, 5000 px
+      au plus), à la fin de la liste du panneau Formes, gardée d'une séance à l'autre, choisie pour l'outil ; la pointe
+      suit la taille, l'angle, l'arrondi et les retournements (règles de PhotoCraft, sampled_brush)
+- [ ] Pointes échantillonnées : le curseur reste un cercle (Photoshop montre le contour de la pointe) ; le gris est
+      tiré de la luminance, pas de l'espace de travail Gris ; pas de dossiers ni de renommage dans le panneau Formes
+- [ ] Paramètres de forme : Texture, Forme double, Pose du pinceau et
+      Protéger la texture présents et grisés ; « Échelle d'inclinaison » et « Projection du pinceau » grisés ;
+      sans stylet, l'inclinaison est nulle, la molette à 1, la rotation à 0 ; les réglages ne sont pas enregistrés
+      dans des formes prédéfinies (bouton Créer une forme grisé)
+- [x] Réglages des outils gardés d'un lancement à l'autre (comme Photoshop) : outil actif, couleurs de premier plan et
+      d'arrière-plan, formes des outils de peinture et de retouche (avec pointe et dynamiques), mode de la gomme,
+      options du tampon, du pot de peinture, de la baguette et du recadrage
+- [ ] Réglages des outils gardés : pas encore ceux des outils de sélection, de forme, de texte et de dégradé
+- [x] Outils prédéfinis (Fenêtre › Outils prédéfinis, sélecteur en tête de la barre d'options) : créer (Nom, « Inclure
+      la couleur » pour les outils qui peignent), choisir, renommer (double-clic), supprimer, « Outil actif seulement »,
+      gardés d'une séance à l'autre ; même modèle que PhotoCraft (presets/tools.rs : outil, options, couleur)
+- [ ] Outils prédéfinis : options gardées pour les outils de peinture et de retouche, la gomme, le tampon, le pot de
+      peinture, la baguette et le recadrage seulement ; pas de liste fournie avec Imagine (Photoshop en a une) ; pas
+      de menu du panneau (Réinitialiser, Charger, Enregistrer, Trier par outil)
+- [x] Panneau Touches de modification (Fenêtre) : Maj, Ctrl et Alt restent enfoncés tant que leur bouton est coché, pour
+      les clics, traits et la molette sur l'image (comme PhotoCraft : touches verrouillées)
 - [ ] Menus des panneaux (bouton en haut à droite de chaque panneau)
-- [ ] Nouveau calque : boîte de dialogue de Photoshop (nom, couleur, mode, opacité)
-- [ ] Nouveau document : boîte de dialogue de Photoshop (préréglages, résolution, mode, contenu de l'arrière-plan)
+- [x] Menus du clic droit : panneau Calques (ligne d'un calque, d'un groupe, de plusieurs calques, vignette,
+      masque, masque vectoriel, effets, zone vide ; ordre relevé par PhotoCraft, couleurs du calque en bas), image
+      (outils de sélection avec ou sans sélection, Déplacement : calques sous le pointeur, Zoom et Main,
+      Recadrage, transformation en cours ; outils de peinture : sélecteur de formes prédéfinies), onglet du document,
+      panneaux Historique (avancer, reculer, nouveau document, supprimer, effacer l'historique), Couches et Tracés
+- [x] Double-clic sur la vignette d'un calque de texte, ou sur un texte avec l'outil Déplacement : saisie du texte
+- [x] Barres de défilement de la fenêtre du document (grisées quand l'image tient dans la vue)
+- [x] Nouveau calque : boîte de dialogue de Photoshop (Calque › Nouveau › Calque…, Alt + clic sur « Créer un
+      calque ») : nom, masque d'écrêtage, couleur, mode, opacité, remplissage par la couleur neutre du mode
+- [x] Couleurs des calques : les douze de Photoshop, clic droit sur l'œil (calques sélectionnés), dans les
+      boîtes Nouveau calque et Nouveau groupe ; fond de la colonne de l'œil ; enregistrées dans le fichier
+- [x] Nouveau document : boîte de Photoshop (catégories et préréglages, récents et presse-papiers, nom,
+      largeur et hauteur dans six unités, orientation, résolution, contenu de l'arrière-plan) ; résolution du
+      document enregistrée dans le fichier
+- [ ] Nouveau document : préréglages enregistrés (onglet Enregistrés, bouton d'enregistrement), plans de travail,
+      modes autres que RVB 8 bits, profil colorimétrique et format des pixels présents et grisés ; les listes de
+      préréglages reprennent les plus courants de Photoshop, sans garantie qu'elles soient identiques à sa
+      dernière version
 - [x] Calque « Arrière-plan » verrouillé comme dans Photoshop : seul calque d'un nouveau document blanc et
       d'une image opaque ouverte, toujours en bas, pixels transparents et position verrouillés ; la gomme et Effacer posent la couleur d'arrière-plan ; ce que la zone de travail, le
       recadrage ou la rotation ajoutent prend une couleur ; un clic sur le cadenas ou un double-clic le change
       en calque ; comme dans PhotoCraft, ajouter un masque, valider une transformation (manuelle, rotation,
       symétrie) ou changer son opacité ou son mode de fusion le change d'abord en « Calque 0 »
-- [ ] Pression du stylet sur l'opacité (bouton présent dans la barre d'options, grisé)
+- [x] Pression du stylet sur l'opacité (bouton de la barre d'options des outils de peinture et du tampon) : elle
+      remplace le pilotage et le minimum de l'opacité du Transfert (règle et mesures de PhotoCraft)
 - [ ] Raccourcis des commandes grisées montrés dans les menus mais inactifs tant que la commande n'est pas faite
 - [ ] Thème sombre absent des tests d'interface (les captures de `ui_test` sont en clair)
-- [ ] Champ de zoom modifiable dans la barre d'état, menu des informations du document
+- [x] Champ de zoom modifiable dans la barre d'état, menu des informations du document (Tailles du document,
+      Profil, Dimensions, Échelle de mesure, Tailles du disque de travail, Efficacité, Durée, Outil actif,
+      Progression de l'enregistrement, Nombre de calques ; choix gardé)
+- [ ] Barre d'état : « Exposition 32 bits » et « Objets dynamiques » grisés (ni 32 bits ni objets dynamiques) ;
+      tailles du document estimées d'après les tuiles des calques ; profil toujours « Non marqué » ; la barre est
+      au bas de la fenêtre, pas sous chaque document
 - [ ] Documents détachables et côte à côte (menu Fenêtre › Réorganiser)
 - [ ] Trait blanc d'un pixel entre les panneaux et le bord où l'Historique est replié
 - [ ] Libellés des menus à relire avec la version française de Photoshop
-- [ ] Outil Déplacement : avec une sélection, Photoshop déplace les pixels sélectionnés (Imagine déplace tout le
-      calque) ; Alt pour dupliquer ; sélection automatique du calque sous le curseur ; boutons d'alignement et
-      de répartition de la barre d'options (absents : icônes à ajouter)
-- [ ] Outils de sélection : déplacer le contour en glissant à l'intérieur ; barre d'espace pendant le tracé pour
-      déplacer la forme ; contour progressif ; styles « Proportions fixes » et « Taille fixe » ; Alt avec le lasso
-      pour passer au lasso polygonal ; rangée et colonne : glisser pour les placer
-- [ ] Presse-papiers : « Coller dedans » et « Coller dehors » restent à faire
-- [ ] Remplir : contenus « Contenu pris en compte », « Motif » et « Historique » présents mais grisés ; la couleur
-      personnalisée passe par le sélecteur de Qt
-- [ ] Dégradé : seul le dégradé premier plan › arrière-plan existe (pas d'éditeur ni de préréglages, panneau
-      Dégradés vide, « Transparence » grisée) ; pas de dégradé modifiable après coup sur le document
-- [ ] Pot de peinture : remplissage par motif grisé ; la région est cherchée sur tout le document en mémoire
+- [ ] Outil Déplacement : « Alignement automatique des calques » grisé. Avec une sélection, les pixels
+      déplacés sont posés à chaque mouvement (pas de pixels flottants qu'on peut encore déplacer sans perte au
+      bord du calque)
+- [x] Outils de sélection : glisser à l'intérieur de la sélection (mode Nouvelle sélection) ou flèches pour
+      déplacer son contour ; barre d'espace pendant le tracé pour déplacer le rectangle, l'ellipse ou la forme
+- [x] Outils de sélection : Alt au relâchement du lasso pour passer au lasso polygonal (relâcher Alt ferme la
+      sélection) ; rangée et colonne d'un pixel qui suivent le pointeur jusqu'au relâchement
+- [ ] Baguette magique : « Sélectionner et masquer… » reste à faire (grisé)
+- [ ] Remplir : contenu « Historique » présent mais grisé ; « Script » du motif grisé ; avec « Contenu pris en compte »,
+      « Adaptation de la couleur » est grisée (et pas de rotation, d'échelle ni de symétrie des sources) ; la
+      couleur personnalisée passe par le sélecteur de Qt
+- [x] Dégradé : sélecteur de dégradés prédéfinis dans la barre d'options, arrêts de couleur et d'opacité,
+      « Transparence »
+- [x] Éditeur de dégradé (clic sur l'aperçu de l'outil Dégradé, de la Courbe de transfert, du remplissage en
+      dégradé et de l'incrustation de dégradé) : paramètres prédéfinis, nom, lissage, arrêts de couleur et
+      d'opacité, milieux, groupe Arrêts ; méthodes Perceptive, Linéaire, Classique et Lisse (cuisson de PhotoCraft)
+- [ ] Éditeur de dégradé : type Bruit, Nouveau (dégradés de l'utilisateur), Importer et Exporter (.grd) grisés ;
+      lissage à 0 % par défaut, comme PhotoCraft (Photoshop ouvre ses dégradés à 100 %) ; la barre d'options de
+      l'outil Dégradé n'a pas la liste Méthode (l'outil peint en Classique) ; dans la Courbe de transfert et les
+      calques de remplissage, premier plan et arrière-plan deviennent des couleurs fixes ; pas de dégradé
+      modifiable après coup sur le document
+- [ ] Pot de peinture : la région est cherchée sur tout le document en mémoire
 - [ ] Avertissement d'UBSan dans Qt Advanced Docking System à la fermeture (`DockContainerWidget.cpp:1529`,
       gestionnaire en cours de destruction) : sans effet visible, à corriger dans `cmake/patch-qtads.cmake`
-- [ ] Afficher › Extras (Ctrl+H) pour masquer le contour de la sélection
+- [x] Afficher › Extras (Ctrl+H) pour masquer le contour de la sélection
 - [ ] Icône « Sélectionner l'intersection » dessinée pour Imagine (pas dans le jeu Lucide installé)
 
 ### Reste à faire pour finir la base, dans l'ordre
@@ -186,17 +597,89 @@ Fait :
 - [ ] Profondeurs 16 bits et 32 bits flottant par couche (aujourd'hui 8 bits seulement)
 - [ ] Modes : niveaux de gris, CMJN, Lab, couleurs indexées, bitmap, bichromie, multicouche
 - [ ] Gestion des couleurs ICC : profil du document, de l'écran, conversion, épreuvage à l'écran
-- [ ] Les 14 autres modes de fusion de Photoshop : fondu, densité linéaire − et +, couleur plus foncée, couleur
-      plus claire, lumière vive, lumière linéaire, lumière ponctuelle, mélange maximal, soustraction, division,
-      teinte, saturation, couleur, luminosité ; transfert et masquage pour les groupes
-- [ ] Opacité de fond distincte de l'opacité, options de fusion avancées (masquage, fusion conditionnelle)
-- [ ] Masques de fusion, masques vectoriels, masques d'écrêtage, densité et contour progressif des masques
-- [ ] Calques de réglage et de remplissage (liste : menu Calque › New Adjustment Layer et New Fill Layer)
-- [ ] Styles de calque : ombre portée, ombre interne, lueurs externe et interne, biseau et estampage, satin,
-      incrustations couleur, dégradé et motif, contour
+- [x] Les 27 modes de fusion de Photoshop (fondu, densité linéaire +, couleur plus foncée et plus claire, lumière
+      vive, linéaire et ponctuelle, mélange maximal, soustraction, division, teinte, saturation, couleur,
+      luminosité ajoutés aux 13 premiers)
+- [x] Crayon (bord net, tampons sur la grille des pixels, effacement automatique) et modes de la gomme (pinceau,
+      crayon, pavé de 16 pixels d'écran), règles de PhotoCraft
+- [x] Pot de peinture : règle de correspondance de PhotoCraft (couleur non prémultipliée, alpha à part ; écart
+      des demi-paires de couches mesuré sur Photoshop)
+- [x] Modes des outils de peinture comme Photoshop : pinceau, pot de peinture et Remplir avec « Derrière » et
+      « Effacer », dégradé avec « Derrière » ; grisés sans transparence (arrière-plan, masque, pixels transparents
+      verrouillés), et sur un masque les modes de couleur (règle de PhotoCraft)
+- [x] Opacité de fond (Fond du panneau Calques) : multipliée à l'opacité, sauf pour les huit modes spéciaux
+      dont elle change le mélange (règle de PhotoCraft) ; enregistrée dans `.imagine`
+- [x] Options de fusion avancées (règles de PhotoCraft) : couches R, V, B, masquage (aucun, faible, fort),
+      fusion conditionnelle (Gris, Rouge, Vert, Bleu, curseurs scindés par Alt), « Fusionner les effets
+      intérieurs en tant que groupe », « Fusionner les calques écrêtés en groupe », « Les calques transparents
+      définissent la forme », « Le masque de fusion / vectoriel masque les effets » ; enregistrées dans
+      `.imagine`, copiées avec le style de calque
+- [x] Masques d'écrêtage (Ctrl+Alt+G, Alt + clic sur la ligne entre deux calques, case « Utiliser le calque
+      précédent… » des boîtes « Nouveau calque », un calque de réglage peut servir de base ; base fusionnée à part avec ses calques
+      écrêtés, posée avec son opacité et son mode ; réglages écrêtés sur la base seule ; règle de PhotoCraft)
+- [x] Masques vectoriels
+- [x] Masque de fusion à l'affichage (Photoshop) : seul en gris (Alt + clic sur sa vignette, il devient la cible),
+      en surimpression (touche « \ », Alt + Maj + clic) ; « Options du masque de fusion… » (couleur et opacité, une
+      seule pour le document, gardées dans le fichier et reprises par les nouveaux documents : règle de PhotoCraft) ;
+      couche provisoire « <calque> Masque » du panneau Couches, en italique après les couleurs (œil : surimpression ;
+      clic : cible ; Ctrl + clic : sélection ; double-clic sur la vignette : options ; Dupliquer en fait une couche
+      alpha ; Supprimer supprime le masque : règles de PhotoCraft)
+- [x] Transformation et masque (règles de PhotoCraft) : un masque délié ciblé se transforme seul (Ctrl+T, perspective,
+      déformation) ; un masque lié suit son calque même ciblé ; avec une sélection, seule sa partie sélectionnée
+      bouge et la place quittée prend la valeur hors du masque ; l'aperçu montre les pixels à travers le masque lié
+- [x] Densité et contour progressif des masques de fusion et des masques vectoriels (panneau Propriétés, non
+      destructifs ; densité puis flou
+      à trois passes de boîte étendue de variance exacte σ² = f² + min(f, 1)/6, le masque continuant au-delà de la
+      zone de travail : règles de PhotoCraft, rampe de Photoshop à 2 niveaux près ; enregistrés dans .imagine)
+- [x] Calques de réglage : les 16 de Photoshop (menu Calque › Nouveau calque de réglage et bouton du panneau
+      Calques), appliqués à ce qui est dessous dans la fusion (masque, opacité, mode ; enfermés dans un groupe
+      isolé), réglés en direct dans le panneau Propriétés comme dans Photoshop (pas de boîte : une pause inscrit
+      « Modifier le calque … » dans l'historique ; histogrammes de l'image du dessous ; rangée du bas : écrêter,
+      état précédent maintenu, valeurs par défaut, visibilité, supprimer), fusionnés vers le bas, enregistrés
+      dans `.imagine` ; Ctrl+T, les rotations et symétries transforment leur masque (règle de PhotoCraft)
+- [x] Calques de remplissage Couleur unie et Dégradé (géométrie du dégradé de PhotoCraft : angle, échelle,
+      cinq styles, « Aligner sur le calque », extrémités calées sur les pixels), pixellisation
+- [x] Calque de remplissage Motif (motif, échelle ; enregistré dans le fichier)
+- [x] Styles de calque : ombre portée, ombre interne, lueurs externe et interne, biseau et estampage, satin,
+      incrustations couleur, dégradé et motif, contour (formules de PhotoCraft, mesurées sur Photoshop) ; éclairage
+      global ; boîte Style de calque ; « fx » et liste des effets dans le panneau Calques ; enregistrés dans le fichier
 - [ ] Objets dynamiques (incorporés, liés) et filtres dynamiques
-- [ ] Couches : couches alpha, couches de ton direct ; panneau Couches
-- [ ] Tracés et calques de forme vectoriels
+- [x] Couches alpha et panneau Couches (RVB, Rouge, Vert, Bleu, couches alpha ; Ctrl+2 à Ctrl+9) ; affichage
+      d'une couche seule ou en surimpression ; peinture dans une couche ; enregistrées dans le fichier
+- [ ] Couches de ton direct
+- [ ] Atténuer : seulement les pixels du calque actif (pas un masque ni une couche alpha) ; possible après
+      toute opération qui n'a changé que ces pixels, alors que Photoshop la limite aux filtres, réglages,
+      remplissages et outils de peinture
+- [ ] Calques vers fichiers : types BMP, JPEG, TIFF et PNG-24 seulement (PDF, PSD, Targa et PNG-8 grisés),
+      sans options de format (qualité JPEG, compression TIFF) ni profil ICC
+- [ ] Appliquer une image et Opérations : pas de Masque (case présente et grisée) ; sources limitées aux
+      calques de pixels et aux documents ouverts de même taille ; Appliquer une image cible le calque, pas
+      une couche ni un masque
+- [ ] Taille d'impression : la résolution de l'écran est fixée à 72 ppp (pas de réglage « Résolution de
+      l'écran » dans Préférences › Unités et règles) ; Taille réelle suit la résolution annoncée par le système
+- [ ] Plage de couleurs : la prise sur l'image demande un clic sur un bouton de pipette (Photoshop la permet dès
+      l'ouverture de la boîte) ; « Détecter les visages », « Couleurs non imprimables », « Aperçu de la sélection », Charger et
+      Enregistrer présents et grisés
+- [ ] Dispersion : la carte est demandée avant la boîte (Photoshop la demande après OK), avec aperçu en direct ;
+      toute image lisible sert de carte (Photoshop n'accepte que les PSD)
+- [ ] Flou de l'objectif : l'aperçu « Plus précis » est grisé ; pas de clic dans l'aperçu pour choisir la distance
+      focale
+- [ ] Galerie d'effets de flou : une boîte avec une vignette au lieu de l'espace de travail de Photoshop ; une
+      épingle par flou ; Distorsion, Flou centré, Modifier les formes de flou, les effets bokeh, de mouvement et le
+      bruit sont grisés ; la transition de l'inclinaison-décalage et le contour progressif du diaphragme gardent
+      leurs valeurs par défaut
+- [ ] Eclairage : une boîte avec une vignette au lieu de l'espace de travail de Photoshop (poignées sur l'image) ;
+      une seule lumière (les boutons d'ajout et les paramètres prédéfinis sont grisés), pas de couleur de
+      colorisation de l'ambiance ; le cône du spot garde 45°
+- [ ] Flou de forme : la liste montre les formes d'Imagine, pas celles de Photoshop
+- [ ] Réduction du bruit : le mode Avancé (réglages par couche) et Enregistrer une copie des paramètres sont
+      grisés
+- [ ] Transformer la sélection : pendant la transformation, la sélection est montrée en voile bleuté au lieu
+      de son contour animé
+- [ ] Mode Masque : pas de boîte Options de masque (double-clic sur le bouton : couleur, opacité, zones
+      masquées ou sélectionnées) ; pas d'avertissement « Aucun pixel n'est sélectionné » en sortant
+- [x] Tracés et calques de forme vectoriels (panneau Tracés, plumes, sélection de tracé, outils de forme, calques de
+      forme, masques vectoriels)
 - [ ] Plans de travail, compositions de calques, tranches, annotations, repères, grille
 - [ ] Montage (animation par images et vidéo)
 - [x] Affichage par la carte graphique
@@ -218,91 +701,91 @@ Fait :
 - [x] Colonne unique (SingleColumnMarquee)
 - [x] Lasso (Lasso) — `L`
 - [x] Lasso polygonal (PolygonLasso) — `L`
-- [ ] Lasso magnétique (MagneticLasso) — `L`
-- [ ] Sélection d'objet (ObjectSelection) — `W`
-- [ ] Sélection rapide (QuickSelection) — `W`
-- [ ] Baguette magique (MagicWand) — `W`
-- [ ] Pinceau de sélection (SelectionBrush)
+- [x] Lasso magnétique (MagneticLasso) — `L`
+- [x] Sélection d'objet (ObjectSelection) — `W`
+- [x] Sélection rapide (QuickSelection) — `W`
+- [x] Baguette magique (MagicWand) — `W`
+- [x] Pinceau de sélection (SelectionBrush)
 
 **Recadrage et tranches**
 
 - [x] Recadrage (Crop) — `C`
-- [ ] Correction de perspective par recadrage (PerspectiveCrop) — `C`
-- [ ] Tranche (Slice) — `C`
-- [ ] Sélection de tranche (SliceSelect) — `C`
+- [x] Correction de perspective par recadrage (PerspectiveCrop) — `C`
+- [x] Tranche (Slice) — `C`
+- [x] Sélection de tranche (SliceSelect) — `C`
 - [ ] Image (cadre) (Frame) — `K`
 
 **Mesure**
 
 - [x] Pipette (Eyedropper) — `I`
-- [ ] Échantillonnage de couleur (ColorSampler) — `I`
-- [ ] Règle (Ruler) — `I`
-- [ ] Annotation (Note) — `I`
-- [ ] Comptage (Count) — `I`
+- [x] Échantillonnage de couleur (ColorSampler) — `I`
+- [x] Règle (Ruler) — `I`
+- [x] Annotation (Note) — `I`
+- [x] Comptage (Count) — `I`
 
 **Retouche**
 
-- [ ] Correcteur localisé (SpotHealing) — `J`
-- [ ] Supprimer (Remove) — `J`
-- [ ] Correcteur (Healing) — `J`
-- [ ] Pièce (Patch) — `J`
-- [ ] Déplacement basé sur le contenu (ContentAwareMove) — `J`
-- [ ] Œil rouge (RedEye) — `J`
-- [ ] Tampon de duplication (CloneStamp) — `S`
-- [ ] Tampon de motif (PatternStamp) — `S`
-- [ ] Goutte d'eau (Blur)
-- [ ] Netteté (Sharpen)
-- [ ] Doigt (Smudge)
-- [ ] Densité − (Dodge) — `O`
-- [ ] Densité + (Burn) — `O`
-- [ ] Éponge (Sponge) — `O`
+- [x] Correcteur localisé (SpotHealing) — `J`
+- [x] Supprimer (Remove) — `J`
+- [x] Correcteur (Healing) — `J`
+- [x] Pièce (Patch) — `J`
+- [x] Déplacement basé sur le contenu (ContentAwareMove) — `J`
+- [x] Œil rouge (RedEye) — `J`
+- [x] Tampon de duplication (CloneStamp) — `S`
+- [x] Tampon de motif (PatternStamp) — `S`
+- [x] Goutte d'eau (Blur)
+- [x] Netteté (Sharpen)
+- [x] Doigt (Smudge)
+- [x] Densité − (Dodge) — `O`
+- [x] Densité + (Burn) — `O`
+- [x] Éponge (Sponge) — `O`
 - [ ] Pinceau de réglage (AdjustmentBrush)
 
 **Peinture**
 
 - [x] Pinceau (Brush) — `B`
-- [ ] Crayon (Pencil) — `B`
-- [ ] Remplacement de couleur (ColorReplacement) — `B`
-- [ ] Pinceau mélangeur (MixerBrush) — `B`
-- [ ] Forme d'historique (HistoryBrush) — `Y`
-- [ ] Forme d'historique artistique (ArtHistoryBrush) — `Y`
+- [x] Crayon (Pencil) — `B`
+- [x] Remplacement de couleur (ColorReplacement) — `B`
+- [x] Pinceau mélangeur (MixerBrush) — `B`
+- [x] Forme d'historique (HistoryBrush) — `Y`
+- [x] Forme d'historique artistique (ArtHistoryBrush) — `Y`
 - [x] Gomme (Eraser) — `E`
-- [ ] Gomme d'arrière-plan (BackgroundEraser) — `E`
-- [ ] Gomme magique (MagicEraser) — `E`
+- [x] Gomme d'arrière-plan (BackgroundEraser) — `E`
+- [x] Gomme magique (MagicEraser) — `E`
 - [x] Dégradé (Gradient) — `G`
 - [x] Pot de peinture (PaintBucket) — `G`
 
 **Texte et vectoriel**
 
-- [ ] Texte horizontal (Type) — `T`
-- [ ] Texte vertical (VerticalType) — `T`
-- [ ] Masque de texte horizontal (HorizontalTypeMask) — `T`
-- [ ] Masque de texte vertical (VerticalTypeMask) — `T`
-- [ ] Plume (Pen) — `P`
-- [ ] Plume libre (FreeformPen) — `P`
-- [ ] Plume de courbure (CurvaturePen) — `P`
-- [ ] Ajout de point d'ancrage (AddAnchorPoint)
-- [ ] Suppression de point d'ancrage (DeleteAnchorPoint)
-- [ ] Conversion de point (ConvertPoint)
-- [ ] Sélection de tracé (PathSelection) — `A`
-- [ ] Sélection directe (DirectSelection) — `A`
-- [ ] Rectangle (Rectangle) — `U`
-- [ ] Ellipse (EllipseShape) — `U`
-- [ ] Triangle (Triangle) — `U`
-- [ ] Polygone (Polygon) — `U`
-- [ ] Étoile (Star) — `U`
-- [ ] Trait (Line) — `U`
-- [ ] Forme personnalisée (CustomShape) — `U`
+- [x] Texte horizontal (Type) — `T`
+- [x] Texte vertical (VerticalType) — `T`
+- [x] Masque de texte horizontal (HorizontalTypeMask) — `T`
+- [x] Masque de texte vertical (VerticalTypeMask) — `T`
+- [x] Plume (Pen) — `P`
+- [x] Plume libre (FreeformPen) — `P`
+- [x] Plume de courbure (CurvaturePen) — `P`
+- [x] Ajout de point d'ancrage (AddAnchorPoint)
+- [x] Suppression de point d'ancrage (DeleteAnchorPoint)
+- [x] Conversion de point (ConvertPoint)
+- [x] Sélection de tracé (PathSelection) — `A`
+- [x] Sélection directe (DirectSelection) — `A`
+- [x] Rectangle (Rectangle) — `U`
+- [x] Ellipse (EllipseShape) — `U`
+- [x] Triangle (Triangle) — `U`
+- [x] Polygone (Polygon) — `U`
+- [x] Étoile (Star) — `U`
+- [x] Trait (Line) — `U`
+- [x] Forme personnalisée (CustomShape) — `U`
 
 **Navigation**
 
 - [x] Main (Hand) — `H`
-- [ ] Rotation de l'affichage (RotateView) — `R`
+- [x] Rotation de l'affichage (RotateView) — `R`
 - [x] Zoom (Zoom) — `Z`
 
 Reste aussi, pour chaque outil : sa barre d'options, son menu contextuel, ses touches de modification.
-Pour le pinceau : formes prédéfinies, forme importée d'une image (`.abr`), dynamique de forme, diffusion,
-texture, forme double, dynamique de couleur, transfert, pose du pinceau, lissage, symétrie.
+Pour le pinceau : formes prédéfinies, forme importée d'une image (`.abr`), texture, forme double, pose du
+pinceau (dynamique de forme, diffusion, dynamique de la couleur, transfert, lissage et symétrie sont faits).
 
 ## 3. Menus (671 commandes)
 
@@ -314,7 +797,7 @@ de Photoshop, à relire avec un vrai Photoshop français sous les yeux).
 
 - [x] Nouveau… — `Ctrl+N`
 - [x] Ouvrir… — `Ctrl+O`
-- [ ] Ouvrir sous… — `Ctrl+Alt+Shift+O`
+- [x] Ouvrir sous… — `Ctrl+Alt+Shift+O`
 - [ ] Ouvrir en tant qu'objet dynamique…
 
 **Ouvrir les fichiers récents** (sous-menu absent du catalogue de PhotoCraft, ajouté)
@@ -323,33 +806,33 @@ de Photoshop, à relire avec un vrai Photoshop français sous les yeux).
 - [ ] Ouvrir les parties EXR…
 - [x] Fermer — `Ctrl+W`
 - [x] Tout fermer — `Ctrl+Alt+W`
-- [ ] Fermer les autres — `Ctrl+Alt+P`
+- [x] Fermer les autres — `Ctrl+Alt+P`
 - [x] Enregistrer — `Ctrl+S`
 - [x] Enregistrer sous… — `Ctrl+Shift+S`
-- [ ] Enregistrer une copie… — `Ctrl+Alt+S`
-- [ ] Version précédente — `F12`
+- [x] Enregistrer une copie… — `Ctrl+Alt+S`
+- [x] Version précédente — `F12`
 - [ ] Partager
 - [ ] Importer et incorporer…
 - [ ] Importer et lier…
-- [ ] Assemblage…
-- [ ] Informations… — `Ctrl+Alt+Shift+I`
-- [ ] Imprimer… — `Ctrl+P`
-- [ ] Imprimer une copie — `Ctrl+Alt+Shift+P`
+- [x] Assemblage…
+- [x] Informations… — `Ctrl+Alt+Shift+I`
+- [x] Imprimer… — `Ctrl+P`
+- [x] Imprimer une copie — `Ctrl+Alt+Shift+P`
 - [x] Quitter — `Ctrl+Q`
 
 **Exportation**
 
-- [ ] Exportation rapide au format PNG
-- [ ] Exporter sous… — `Ctrl+Alt+Shift+W`
-- [ ] Préférences d'exportation…
+- [x] Exportation rapide au format PNG
+- [x] Exporter sous… — `Ctrl+Alt+Shift+W`
+- [x] Préférences d'exportation…
 - [ ] Enregistrer pour le web (hérité)… — `Ctrl+Alt+Shift+S`
 - [ ] Plans de travail vers fichiers…
 - [ ] Plans de travail vers PDF…
-- [ ] Calques vers fichiers…
+- [x] Calques vers fichiers…
 - [ ] Compositions de calques vers fichiers…
-- [ ] Tables de correspondance des couleurs…
+- [x] Tables de correspondance des couleurs…
 - [ ] Ensembles de données sous forme de fichiers…
-- [ ] Tracés vers Illustrator…
+- [x] Tracés vers Illustrator…
 - [ ] Rendu vidéo…
 
 **Générer**
@@ -360,24 +843,24 @@ de Photoshop, à relire avec un vrai Photoshop français sous les yeux).
 
 - [ ] Traitement par lots…
 - [ ] Créer un droplet…
-- [ ] Rogner et redresser les photos
-- [ ] Planche contact II…
+- [x] Rogner et redresser les photos
+- [x] Planche contact II…
 - [ ] Changement de mode conditionnel…
-- [ ] Adapter l'image…
-- [ ] Correction de l'objectif…
+- [x] Adapter l'image…
+- [x] Correction de l'objectif…
 - [ ] Fusion HDR Pro…
 - [ ] Photomerge…
 
 **Scripts**
 
-- [ ] Processeur d'images…
-- [ ] Supprimer tous les calques vides
-- [ ] Aplatir tous les effets de calque
-- [ ] Aplatir tous les masques
+- [x] Processeur d'images…
+- [x] Supprimer tous les calques vides
+- [x] Aplatir tous les effets de calque
+- [x] Aplatir tous les masques
 - [ ] Gestionnaire d'événements de script…
-- [ ] Chargement des fichiers dans une pile…
+- [x] Chargement des fichiers dans une pile…
 - [ ] Chargement de plusieurs fichiers DICOM…
-- [ ] Statistiques…
+- [x] Statistiques…
 - [ ] Parcourir…
 
 **Importation**
@@ -391,40 +874,40 @@ de Photoshop, à relire avec un vrai Photoshop français sous les yeux).
 
 - [x] Annuler — `Ctrl+Z`
 - [x] Rétablir — `Ctrl+Shift+Z`
-- [ ] Basculer vers le dernier état — `Ctrl+Alt+Z`
-- [ ] Atténuer… — `Ctrl+Shift+F`
+- [x] Basculer vers le dernier état — `Ctrl+Alt+Z`
+- [x] Atténuer… — `Ctrl+Shift+F`
 - [x] Couper — `Ctrl+X`
 - [x] Copier — `Ctrl+C`
 - [x] Copier avec fusion — `Ctrl+Shift+C`
 - [x] Coller — `Ctrl+V`
 - [x] Effacer — `Suppr`
-- [ ] Rechercher… — `Ctrl+F`
+- [x] Rechercher… — `Ctrl+F`
 - [ ] Orthographe…
-- [ ] Rechercher et remplacer du texte…
+- [x] Rechercher et remplacer du texte…
 - [x] Remplir… — `Shift+F5`
-- [ ] Contour…
+- [x] Contour…
 - [ ] Remplissage d'après le contenu…
-- [ ] Echelle basée sur le contenu — `Ctrl+Alt+Shift+C`
+- [x] Echelle basée sur le contenu — `Ctrl+Alt+Shift+C`
 - [ ] Déformation de la marionnette
 - [ ] Déformation de perspective
 - [x] Transformation manuelle — `Ctrl+T`
 - [ ] Alignement automatique des calques…
 - [ ] Fusion automatique des calques…
-- [ ] Définir une forme prédéfinie…
-- [ ] Utiliser comme motif…
-- [ ] Créer une forme personnalisée…
+- [x] Définir une forme prédéfinie…
+- [x] Utiliser comme motif…
+- [x] Créer une forme personnalisée…
 - [ ] Couleurs… — `Ctrl+Shift+K`
 - [ ] Attribuer un profil…
 - [ ] Convertir en profil…
 - [x] Raccourcis clavier… — `Ctrl+Alt+Shift+K`
-- [ ] Menus… — `Ctrl+Alt+Shift+M`
-- [ ] Barre d'outils…
+- [x] Menus… — `Ctrl+Alt+Shift+M`
+- [x] Barre d'outils…
 
 **Collage spécial**
 
 - [x] Coller en place — `Ctrl+Shift+V`
-- [ ] Coller dedans — `Ctrl+Alt+Shift+V`
-- [ ] Coller dehors
+- [x] Coller dedans — `Ctrl+Alt+Shift+V`
+- [x] Coller dehors
 
 **Transformation**
 
@@ -432,13 +915,13 @@ de Photoshop, à relire avec un vrai Photoshop français sous les yeux).
 - [x] Homothétie
 - [x] Rotation
 - [x] Inclinaison
-- [ ] Torsion
-- [ ] Perspective
-- [ ] Déformation
-- [ ] Fractionner la déformation horizontalement
-- [ ] Fractionner la déformation verticalement
-- [ ] Fractionner la déformation transversalement
-- [ ] Supprimer le fractionnement de déformation
+- [x] Torsion
+- [x] Perspective
+- [x] Déformation
+- [x] Fractionner la déformation horizontalement
+- [x] Fractionner la déformation verticalement
+- [x] Fractionner la déformation transversalement
+- [x] Supprimer le fractionnement de déformation
 - [x] Rotation 180°
 - [x] Rotation 90° horaire
 - [x] Rotation 90° antihoraire
@@ -447,11 +930,11 @@ de Photoshop, à relire avec un vrai Photoshop français sous les yeux).
 
 **Purger**
 
-- [ ] Annuler
-- [ ] Presse-papiers
-- [ ] Historiques
-- [ ] Cache vidéo
-- [ ] Tout
+- [x] Annuler
+- [x] Presse-papiers
+- [x] Historiques
+- [x] Cache vidéo
+- [x] Tout
 
 **Paramètres prédéfinis**
 
@@ -499,39 +982,39 @@ de Photoshop, à relire avec un vrai Photoshop français sous les yeux).
 
 **Réglages**
 
-- [ ] Luminosité/Contraste…
-- [ ] Niveaux… — `Ctrl+L`
-- [ ] Courbes… — `Ctrl+M`
-- [ ] Exposition…
-- [ ] Vibrance…
-- [ ] Teinte/Saturation… — `Ctrl+U`
-- [ ] Balance des couleurs… — `Ctrl+B`
-- [ ] Noir et blanc… — `Ctrl+Alt+Shift+B`
-- [ ] Filtre photo…
-- [ ] Mélangeur de couches…
-- [ ] Correspondance de couleurs…
-- [ ] Négatif — `Ctrl+I`
-- [ ] Isohélie…
-- [ ] Seuil…
-- [ ] Courbe de transfert de dégradé…
-- [ ] Correction sélective…
-- [ ] Tons foncés/Tons clairs…
-- [ ] Virage HDR…
-- [ ] Désaturation — `Ctrl+Shift+U`
-- [ ] Correspondance de la couleur…
-- [ ] Remplacement de couleur…
-- [ ] Egaliser
-- [ ] Ton automatique — `Ctrl+Shift+L`
-- [ ] Contraste automatique — `Ctrl+Alt+Shift+L`
-- [ ] Couleur automatique — `Ctrl+Shift+B`
+- [x] Luminosité/Contraste…
+- [x] Niveaux… — `Ctrl+L`
+- [x] Courbes… — `Ctrl+M`
+- [x] Exposition…
+- [x] Vibrance…
+- [x] Teinte/Saturation… — `Ctrl+U`
+- [x] Balance des couleurs… — `Ctrl+B`
+- [x] Noir et blanc… — `Ctrl+Alt+Shift+B`
+- [x] Filtre photo…
+- [x] Mélangeur de couches…
+- [x] Correspondance de couleurs…
+- [x] Négatif — `Ctrl+I`
+- [x] Isohélie…
+- [x] Seuil…
+- [x] Courbe de transfert de dégradé…
+- [x] Correction sélective…
+- [x] Tons foncés/Tons clairs…
+- [x] Virage HDR…
+- [x] Désaturation — `Ctrl+Shift+U`
+- [x] Correspondance de la couleur…
+- [x] Remplacement de couleur…
+- [x] Egaliser
+- [x] Ton automatique — `Ctrl+Shift+L`
+- [x] Contraste automatique — `Ctrl+Alt+Shift+L`
+- [x] Couleur automatique — `Ctrl+Shift+B`
 - [x] Taille de l'image… — `Ctrl+Alt+I`
 - [x] Taille de la zone de travail… — `Ctrl+Alt+C`
 - [x] Recadrer
 - [x] Rogner…
 - [x] Tout faire apparaître
-- [ ] Dupliquer…
-- [ ] Appliquer une image…
-- [ ] Opérations…
+- [x] Dupliquer…
+- [x] Appliquer une image…
+- [x] Opérations…
 - [ ] Appliquer l'ensemble de données…
 - [ ] Recouvrement…
 
@@ -549,16 +1032,21 @@ de Photoshop, à relire avec un vrai Photoshop français sous les yeux).
 - [ ] Définir…
 - [ ] Ensembles de données…
 
+**Analyse › Définir l'échelle de mesure**
+
+- [x] Par défaut
+- [x] Personnalisé…
+
 **Analyse › Sélectionner des points de données**
 
-- [ ] Personnalisé…
+- [x] Personnalisé…
 
 **Analyse**
 
-- [ ] Enregistrer les mesures
-- [ ] Outil Règle
-- [ ] Outil Comptage
-- [ ] Placer le marqueur d'échelle…
+- [x] Enregistrer les mesures
+- [x] Outil Règle
+- [x] Outil Comptage
+- [x] Placer le marqueur d'échelle…
 
 ### Menu Calque — 165 commandes
 
@@ -576,51 +1064,51 @@ de Photoshop, à relire avec un vrai Photoshop français sous les yeux).
 - [ ] Cadre d'après des calques…
 - [ ] Convertir en cadre
 - [x] Calque par Copier — `Ctrl+J`
-- [ ] Calque par Couper — `Ctrl+Shift+J`
-- [ ] Copier CSS
+- [x] Calque par Couper — `Ctrl+Shift+J`
+- [x] Copier CSS
 - [x] Dupliquer le calque…
-- [ ] Exportation rapide au format PNG — `Ctrl+Shift+'`
-- [ ] Exporter sous… — `Ctrl+Alt+Shift+'`
-- [ ] Renommer le calque…
+- [x] Exportation rapide au format PNG — `Ctrl+Shift+'`
+- [x] Exporter sous… — `Ctrl+Alt+Shift+'`
+- [x] Renommer le calque…
 - [ ] Options de contenu de calque…
 - [ ] Masquer tous les objets
-- [ ] Créer un masque d'écrêtage — `Ctrl+Alt+G`
-- [ ] Nouvelle tranche d'après un calque
+- [x] Créer un masque d'écrêtage — `Ctrl+Alt+G`
+- [x] Nouvelle tranche d'après un calque
 - [x] Associer les calques — `Ctrl+G`
 - [x] Dissocier les calques — `Ctrl+Shift+G`
-- [ ] Masquer les calques
+- [x] Masquer les calques
 - [x] Verrouiller les calques… — `Ctrl+/`
-- [ ] Lier les calques
-- [ ] Sélectionner les calques liés
+- [x] Lier les calques
+- [x] Sélectionner les calques liés
 - [x] Fusionner les calques — `Ctrl+E`
-- [ ] Fusionner les calques visibles — `Ctrl+Shift+E`
+- [x] Fusionner les calques visibles — `Ctrl+Shift+E`
 - [x] Aplatir l'image
 
 **Supprimer**
 
 - [x] Calque
-- [ ] Calques masqués
+- [x] Calques masqués
 
 **Style de calque**
 
-- [ ] Options de fusion…
-- [ ] Biseautage et estampage…
-- [ ] Contour…
-- [ ] Ombre interne…
-- [ ] Lueur interne…
-- [ ] Satin…
-- [ ] Incrustation couleur…
-- [ ] Incrustation en dégradé…
-- [ ] Incrustation de motif…
-- [ ] Lueur externe…
-- [ ] Ombre portée…
-- [ ] Copier le style de calque
-- [ ] Coller le style de calque
-- [ ] Effacer le style de calque
-- [ ] Eclairage global…
-- [ ] Créer un calque
-- [ ] Masquer tous les effets
-- [ ] Mise à l'échelle des effets…
+- [x] Options de fusion…
+- [x] Biseautage et estampage…
+- [x] Contour…
+- [x] Ombre interne…
+- [x] Lueur interne…
+- [x] Satin…
+- [x] Incrustation couleur…
+- [x] Incrustation en dégradé…
+- [x] Incrustation de motif…
+- [x] Lueur externe…
+- [x] Ombre portée…
+- [x] Copier le style de calque
+- [x] Coller le style de calque
+- [x] Effacer le style de calque
+- [x] Eclairage global…
+- [x] Créer un calque
+- [x] Masquer tous les effets
+- [x] Mise à l'échelle des effets…
 
 **Filtre dynamique**
 
@@ -632,28 +1120,28 @@ de Photoshop, à relire avec un vrai Photoshop français sous les yeux).
 
 **Nouveau calque de remplissage**
 
-- [ ] Couleur unie…
-- [ ] Dégradé…
-- [ ] Motif…
+- [x] Couleur unie…
+- [x] Dégradé…
+- [x] Motif…
 
 **Nouveau calque de réglage**
 
-- [ ] Luminosité/Contraste…
-- [ ] Niveaux…
-- [ ] Courbes…
-- [ ] Exposition…
-- [ ] Vibrance…
-- [ ] Teinte/Saturation…
-- [ ] Balance des couleurs…
-- [ ] Noir et blanc…
-- [ ] Filtre photo…
-- [ ] Mélangeur de couches…
-- [ ] Correspondance de couleurs…
-- [ ] Négatif…
-- [ ] Isohélie…
-- [ ] Seuil…
-- [ ] Courbe de transfert de dégradé…
-- [ ] Correction sélective…
+- [x] Luminosité/Contraste…
+- [x] Niveaux…
+- [x] Courbes…
+- [x] Exposition…
+- [x] Vibrance…
+- [x] Teinte/Saturation…
+- [x] Balance des couleurs…
+- [x] Noir et blanc…
+- [x] Filtre photo…
+- [x] Mélangeur de couches…
+- [x] Correspondance de couleurs…
+- [x] Négatif…
+- [x] Isohélie…
+- [x] Seuil…
+- [x] Courbe de transfert de dégradé…
+- [x] Correction sélective…
 
 **Masque de fusion**
 
@@ -669,12 +1157,12 @@ de Photoshop, à relire avec un vrai Photoshop français sous les yeux).
 
 **Masque vectoriel**
 
-- [ ] Tout faire apparaître
-- [ ] Tout masquer
-- [ ] Tracé sélectionné
-- [ ] Supprimer
-- [ ] Activer le masque vectoriel
-- [ ] Lier le masque vectoriel
+- [x] Tout faire apparaître
+- [x] Tout masquer
+- [x] Tracé sélectionné
+- [x] Supprimer
+- [x] Activer le masque vectoriel
+- [x] Lier le masque vectoriel
 
 **Objets dynamiques**
 
@@ -726,15 +1214,15 @@ de Photoshop, à relire avec un vrai Photoshop français sous les yeux).
 
 **Pixellisation**
 
-- [ ] Texte
-- [ ] Forme
-- [ ] Fond
-- [ ] Masque vectoriel
+- [x] Texte
+- [x] Forme
+- [x] Fond
+- [x] Masque vectoriel
 - [ ] Objet dynamique
 - [ ] Vidéo
-- [ ] Style de calque
-- [ ] Calque
-- [ ] Tous les calques
+- [x] Style de calque
+- [x] Calque
+- [x] Tous les calques
 
 **Disposition**
 
@@ -742,136 +1230,136 @@ de Photoshop, à relire avec un vrai Photoshop français sous les yeux).
 - [x] Rapprocher — `Ctrl+]`
 - [x] Eloigner — `Ctrl+[`
 - [x] Arrière-plan — `Ctrl+Shift+[`
-- [ ] Inverser
+- [x] Inverser
 
 **Combiner les formes**
 
-- [ ] Réunir les formes
-- [ ] Soustraire la forme du premier plan
-- [ ] Réunir les formes au niveau du chevauchement
-- [ ] Soustraire les formes au niveau du chevauchement
-- [ ] Fusionner les composants de forme
+- [x] Réunir les formes
+- [x] Soustraire la forme du premier plan
+- [x] Réunir les formes au niveau du chevauchement
+- [x] Soustraire les formes au niveau du chevauchement
+- [x] Fusionner les composants de forme
 
 **Alignement**
 
-- [ ] Bords supérieurs
-- [ ] Centres dans le sens vertical
-- [ ] Bords inférieurs
-- [ ] Bords gauches
-- [ ] Centres dans le sens horizontal
-- [ ] Bords droits
+- [x] Bords supérieurs
+- [x] Centres dans le sens vertical
+- [x] Bords inférieurs
+- [x] Bords gauches
+- [x] Centres dans le sens horizontal
+- [x] Bords droits
 
 **Répartition**
 
-- [ ] Bords supérieurs
-- [ ] Centres dans le sens vertical
-- [ ] Bords inférieurs
-- [ ] Bords gauches
-- [ ] Centres dans le sens horizontal
-- [ ] Bords droits
-- [ ] Horizontalement
-- [ ] Verticalement
+- [x] Bords supérieurs
+- [x] Centres dans le sens vertical
+- [x] Bords inférieurs
+- [x] Bords gauches
+- [x] Centres dans le sens horizontal
+- [x] Bords droits
+- [x] Horizontalement
+- [x] Verticalement
 
 **Cache**
 
 - [ ] Décontamination des couleurs…
-- [ ] Supprimer la frange…
-- [ ] Retirer le cache noir
-- [ ] Retirer le cache blanc
+- [x] Supprimer la frange…
+- [x] Retirer le cache noir
+- [x] Retirer le cache blanc
 
 ### Menu Texte — 74 commandes
 
 
 **Panneaux**
 
-- [ ] Panneau Caractère
-- [ ] Panneau Paragraphe
-- [ ] Panneau Glyphes
+- [x] Panneau Caractère
+- [x] Panneau Paragraphe
+- [x] Panneau Glyphes
 - [ ] Panneau Styles de caractères
 - [ ] Panneau Styles de paragraphes
 
 **Lissage**
 
-- [ ] Sans
-- [ ] Net
-- [ ] Précis
-- [ ] Fort
-- [ ] Léger
-- [ ] Windows LCD
-- [ ] Windows
+- [x] Sans
+- [x] Net
+- [x] Précis
+- [x] Fort
+- [x] Léger
+- [x] Windows LCD
+- [x] Windows
 
 **Orientation**
 
-- [ ] Horizontale
-- [ ] Verticale
+- [x] Horizontale
+- [x] Verticale
 
 **OpenType**
 
-- [ ] Ligatures standard
-- [ ] Variantes contextuelles
-- [ ] Ligatures conditionnelles
-- [ ] Lettres ornées
-- [ ] Style ancien
-- [ ] Variantes stylistiques
-- [ ] Variantes de titrage
-- [ ] Ornements
-- [ ] Ordinaux
-- [ ] Fractions
+- [x] Ligatures standard
+- [x] Variantes contextuelles
+- [x] Ligatures conditionnelles
+- [x] Lettres ornées
+- [x] Style ancien
+- [x] Variantes stylistiques
+- [x] Variantes de titrage
+- [x] Ornements
+- [x] Ordinaux
+- [x] Fractions
 
 **OpenType › Chiffres**
 
-- [ ] Par défaut
-- [ ] Alignés
-- [ ] Style ancien
-- [ ] Proportionnels
-- [ ] Tabulaires
-- [ ] Proportionnels alignés
-- [ ] Tabulaires alignés
-- [ ] Proportionnels elzéviriens
-- [ ] Tabulaires elzéviriens
+- [x] Par défaut
+- [x] Alignés
+- [x] Style ancien
+- [x] Proportionnels
+- [x] Tabulaires
+- [x] Proportionnels alignés
+- [x] Tabulaires alignés
+- [x] Proportionnels elzéviriens
+- [x] Tabulaires elzéviriens
 
 **OpenType › Jeux stylistiques**
 
-- [ ] Jeu 1
-- [ ] Jeu 2
-- [ ] Jeu 3
-- [ ] Jeu 4
-- [ ] Jeu 5
-- [ ] Jeu 6
-- [ ] Jeu 7
-- [ ] Jeu 8
-- [ ] Jeu 9
-- [ ] Jeu 10
-- [ ] Jeu 11
-- [ ] Jeu 12
-- [ ] Jeu 13
-- [ ] Jeu 14
-- [ ] Jeu 15
-- [ ] Jeu 16
-- [ ] Jeu 17
-- [ ] Jeu 18
-- [ ] Jeu 19
-- [ ] Jeu 20
-- [ ] Créer un tracé de travail
-- [ ] Convertir en forme
-- [ ] Pixelliser le calque de texte
-- [ ] Convertir en texte de paragraphe
-- [ ] Convertir en texte de point
-- [ ] Déformer le texte…
-- [ ] Mettre à jour tous les calques de texte
-- [ ] Remplacer toutes les polices manquantes
-- [ ] Résoudre les polices manquantes…
-- [ ] Coller le texte Lorem Ipsum
-- [ ] Charger les styles de texte par défaut
-- [ ] Enregistrer les styles de texte par défaut
+- [x] Jeu 1
+- [x] Jeu 2
+- [x] Jeu 3
+- [x] Jeu 4
+- [x] Jeu 5
+- [x] Jeu 6
+- [x] Jeu 7
+- [x] Jeu 8
+- [x] Jeu 9
+- [x] Jeu 10
+- [x] Jeu 11
+- [x] Jeu 12
+- [x] Jeu 13
+- [x] Jeu 14
+- [x] Jeu 15
+- [x] Jeu 16
+- [x] Jeu 17
+- [x] Jeu 18
+- [x] Jeu 19
+- [x] Jeu 20
+- [x] Créer un tracé de travail
+- [x] Convertir en forme
+- [x] Pixelliser le calque de texte
+- [x] Convertir en texte de paragraphe
+- [x] Convertir en texte de point
+- [x] Déformer le texte…
+- [x] Mettre à jour tous les calques de texte
+- [x] Remplacer toutes les polices manquantes
+- [x] Résoudre les polices manquantes…
+- [x] Coller le texte Lorem Ipsum
+- [x] Charger les styles de texte par défaut
+- [x] Enregistrer les styles de texte par défaut
 
 **Taille de l'aperçu de la police**
 
-- [ ] Petite
-- [ ] Moyenne
-- [ ] Grande
-- [ ] Très grande
-- [ ] Enorme
+- [x] Petite
+- [x] Moyenne
+- [x] Grande
+- [x] Très grande
+- [x] Enorme
 
 **Options de langue**
 
@@ -886,138 +1374,138 @@ de Photoshop, à relire avec un vrai Photoshop français sous les yeux).
 - [x] Désélectionner — `Ctrl+D`
 - [x] Resélectionner — `Ctrl+Shift+D`
 - [x] Intervertir — `Ctrl+Shift+I`
-- [ ] Convertir en forme
-- [ ] Tous les calques — `Ctrl+Alt+A`
+- [x] Convertir en forme
+- [x] Tous les calques — `Ctrl+Alt+A`
 - [ ] Désélectionner les calques
-- [ ] Rechercher les calques — `Ctrl+Alt+Shift+F`
-- [ ] Isoler les calques
-- [ ] Plage de couleurs…
-- [ ] Zone de mise au point…
-- [ ] Sujet
-- [ ] Ciel
+- [x] Rechercher les calques — `Ctrl+Alt+Shift+F`
+- [x] Isoler les calques
+- [x] Plage de couleurs…
+- [x] Zone de mise au point…
+- [x] Sujet
+- [x] Ciel
 - [ ] Sélectionner et masquer…
-- [ ] Etendre
-- [ ] Généraliser
-- [ ] Transformer la sélection
-- [ ] Mode Masque — `Q`
-- [ ] Récupérer la sélection…
-- [ ] Mémoriser la sélection…
+- [x] Etendre
+- [x] Généraliser
+- [x] Transformer la sélection
+- [x] Mode Masque — `Q`
+- [x] Récupérer la sélection…
+- [x] Mémoriser la sélection…
 
 **Modifier**
 
-- [ ] Cadre…
-- [ ] Lisser…
-- [ ] Dilater…
-- [ ] Contracter…
-- [ ] Contour progressif… — `Shift+F6`
+- [x] Cadre…
+- [x] Lisser…
+- [x] Dilater…
+- [x] Contracter…
+- [x] Contour progressif… — `Shift+F6`
 
 ### Menu Filtre — 75 commandes
 
-- [ ] Dernier filtre — `Ctrl+Alt+F`
+- [x] Dernier filtre — `Ctrl+Alt+F`
 - [ ] Convertir pour les filtres dynamiques
 - [ ] Galerie de filtres…
 - [ ] Filtre de développement RAW… — `Ctrl+Shift+A`
 - [ ] Grand-angle adaptatif… — `Ctrl+Alt+Shift+A`
-- [ ] Correction de l'objectif… — `Ctrl+Shift+R`
-- [ ] Fluidité… — `Ctrl+Shift+X`
+- [x] Correction de l'objectif… — `Ctrl+Shift+R`
+- [x] Fluidité… — `Ctrl+Shift+X`
 - [ ] Point de fuite… — `Ctrl+Alt+V`
 
 **Flou**
 
-- [ ] Moyenne
-- [ ] Flou
-- [ ] Plus flou
-- [ ] Flou par moyenne…
-- [ ] Flou gaussien…
-- [ ] Flou de l'objectif…
-- [ ] Flou directionnel…
-- [ ] Flou radial…
-- [ ] Flou de forme…
-- [ ] Flou optimisé…
-- [ ] Flou de surface…
+- [x] Moyenne
+- [x] Flou
+- [x] Plus flou
+- [x] Flou par moyenne…
+- [x] Flou gaussien…
+- [x] Flou de l'objectif…
+- [x] Flou directionnel…
+- [x] Flou radial…
+- [x] Flou de forme…
+- [x] Flou optimisé…
+- [x] Flou de surface…
 
 **Galerie d'effets de flou**
 
-- [ ] Flou de profondeur de champ…
-- [ ] Flou de diaphragme…
-- [ ] Inclinaison-Décalage…
-- [ ] Flou de tracé…
-- [ ] Flou de rotation…
+- [x] Flou de profondeur de champ…
+- [x] Flou de diaphragme…
+- [x] Inclinaison-Décalage…
+- [x] Flou de tracé…
+- [x] Flou de rotation…
 
 **Torsion**
 
-- [ ] Dispersion…
-- [ ] Contraction…
-- [ ] Coordonnées polaires…
-- [ ] Ondulation…
-- [ ] Cisaillement…
-- [ ] Sphérisation…
-- [ ] Tourbillon…
-- [ ] Onde…
-- [ ] Zigzag…
+- [x] Dispersion…
+- [x] Contraction…
+- [x] Coordonnées polaires…
+- [x] Ondulation…
+- [x] Cisaillement…
+- [x] Sphérisation…
+- [x] Tourbillon…
+- [x] Onde…
+- [x] Zigzag…
 
 **Bruit**
 
-- [ ] Ajout de bruit…
-- [ ] Flou intérieur
-- [ ] Antipoussière…
-- [ ] Médiane…
-- [ ] Réduction du bruit…
+- [x] Ajout de bruit…
+- [x] Flou intérieur
+- [x] Antipoussière…
+- [x] Médiane…
+- [x] Réduction du bruit…
 
 **Pixellisation**
 
-- [ ] Demi-teintes couleur…
-- [ ] Cristallisation…
-- [ ] Facettes
-- [ ] Fragmentation
-- [ ] Mezzo-tinto…
-- [ ] Mosaïque…
-- [ ] Pointillisme…
+- [x] Demi-teintes couleur…
+- [x] Cristallisation…
+- [x] Facettes
+- [x] Fragmentation
+- [x] Mezzo-tinto…
+- [x] Mosaïque…
+- [x] Pointillisme…
 
 **Rendu**
 
-- [ ] Flamme…
-- [ ] Cadre photo…
-- [ ] Arbre…
-- [ ] Nuages
-- [ ] Nuages par différence
-- [ ] Fibres…
-- [ ] Halo…
-- [ ] Eclairage…
+- [x] Flamme…
+- [x] Cadre photo…
+- [x] Arbre…
+- [x] Nuages
+- [x] Nuages par différence
+- [x] Fibres…
+- [x] Halo…
+- [x] Eclairage…
 
 **Renforcement**
 
-- [ ] Renforcement
-- [ ] Contours plus nets
-- [ ] Plus net
-- [ ] Netteté optimisée…
-- [ ] Accentuation…
+- [x] Renforcement
+- [x] Contours plus nets
+- [x] Plus net
+- [x] Netteté optimisée…
+- [x] Accentuation…
 
 **Esthétiques**
 
-- [ ] Diffusion…
-- [ ] Estampage…
-- [ ] Extrusion…
-- [ ] Tracé des contours
-- [ ] Peinture à l'huile…
-- [ ] Solarisation
-- [ ] Carrelage…
-- [ ] Courbes de niveau…
-- [ ] Soufflerie…
+- [x] Diffusion…
+- [x] Estampage…
+- [x] Extrusion…
+- [x] Tracé des contours
+- [x] Peinture à l'huile…
+- [x] Solarisation
+- [x] Carrelage…
+- [x] Courbes de niveau…
+- [x] Soufflerie…
 
 **Vidéo**
 
-- [ ] Désentrelacement…
-- [ ] Couleurs NTSC
+- [x] Désentrelacement…
+- [x] Couleurs NTSC
 
 **Divers**
 
-- [ ] Personnalisé…
-- [ ] TSL/TSI
-- [ ] Passe-haut…
-- [ ] Maximum…
-- [ ] Minimum…
-- [ ] Translation…
+- [x] Personnalisé…
+- [x] TSL/TSI
+- [x] Passe-haut…
+- [x] Maximum…
+- [x] Minimum…
+- [x] Translation…
 
 ### Menu Affichage — 79 commandes
 
@@ -1025,168 +1513,168 @@ de Photoshop, à relire avec un vrai Photoshop français sous les yeux).
 **Format d'épreuve**
 
 - [ ] Personnalisé…
-- [ ] Espace de travail CMJN
-- [ ] Plaque cyan de travail
-- [ ] Plaque magenta de travail
-- [ ] Plaque jaune de travail
-- [ ] Plaque noire de travail
-- [ ] Plaques CMJ de travail
-- [ ] RVB Macintosh hérité (Gamma 1.8)
-- [ ] RVB standard Internet (sRGB)
-- [ ] RVB moniteur
-- [ ] Daltonisme - Type protanopie
-- [ ] Daltonisme - Type deutéranopie
-- [ ] Couleurs d'épreuve — `Ctrl+Y`
+- [x] Espace de travail CMJN
+- [x] Plaque cyan de travail
+- [x] Plaque magenta de travail
+- [x] Plaque jaune de travail
+- [x] Plaque noire de travail
+- [x] Plaques CMJ de travail
+- [x] RVB Macintosh hérité (Gamma 1.8)
+- [x] RVB standard Internet (sRGB)
+- [x] RVB moniteur
+- [x] Daltonisme - Type protanopie
+- [x] Daltonisme - Type deutéranopie
+- [x] Couleurs d'épreuve — `Ctrl+Y`
 - [ ] Couleurs non imprimables — `Ctrl+Shift+Y`
-- [ ] Correction du format des pixels
+- [x] Correction du format des pixels
 - [ ] Options d'aperçu 32 bits…
 - [x] Zoom avant — `Ctrl+=`
 - [x] Zoom arrière — `Ctrl+-`
 - [x] Taille écran — `Ctrl+0`
-- [ ] Ajuster le ou les calques à l'écran
+- [x] Ajuster le ou les calques à l'écran
 - [ ] Ajuster le plan de travail à l'écran
 - [x] 100 % — `Ctrl+1`
 - [x] 200 %
-- [ ] Taille d'impression
-- [ ] Taille réelle
-- [ ] Symétrie axe horizontal
-- [ ] Extras — `Ctrl+H`
-- [ ] Règles — `Ctrl+R`
-- [ ] Magnétisme — `Ctrl+Shift+;`
-- [ ] Verrouiller les tranches
-- [ ] Effacer les tranches
-- [ ] Aperçu du motif
-- [ ] Aperçu pixel art
+- [x] Taille d'impression
+- [x] Taille réelle
+- [x] Symétrie axe horizontal
+- [x] Extras — `Ctrl+H`
+- [x] Règles — `Ctrl+R`
+- [x] Magnétisme — `Ctrl+Shift+;`
+- [x] Verrouiller les tranches
+- [x] Effacer les tranches
+- [x] Aperçu du motif
+- [x] Aperçu pixel art
 
 **Format des pixels**
 
-- [ ] Format des pixels personnalisé…
-- [ ] Carré
-- [ ] D1/DV NTSC (0,91)
-- [ ] D1/DV PAL (1,09)
-- [ ] D1/DV NTSC grand écran (1,21)
-- [ ] HDV 1080/DVCPRO HD 720 (1,33)
-- [ ] D1/DV PAL grand écran (1,46)
-- [ ] DVCPRO HD 1080/HDV 1080 (1,5)
-- [ ] Anamorphosé 2:1 (2)
+- [x] Format des pixels personnalisé…
+- [x] Carré
+- [x] D1/DV NTSC (0,91)
+- [x] D1/DV PAL (1,09)
+- [x] D1/DV NTSC grand écran (1,21)
+- [x] HDV 1080/DVCPRO HD 720 (1,33)
+- [x] D1/DV PAL grand écran (1,46)
+- [x] DVCPRO HD 1080/HDV 1080 (1,5)
+- [x] Anamorphosé 2:1 (2)
 
 **Mode d'affichage**
 
-- [ ] Mode d'affichage standard
-- [ ] Mode plein écran avec barre de menus
-- [ ] Mode plein écran
+- [x] Mode d'affichage standard
+- [x] Mode plein écran avec barre de menus
+- [x] Mode plein écran
 
 **Afficher**
 
-- [ ] Contours du calque
-- [ ] Contours de la sélection
-- [ ] Tracé cible — `Ctrl+Shift+H`
-- [ ] Grille — `Ctrl+'`
-- [ ] Repères — `Ctrl+;`
-- [ ] Repères de la zone de travail
+- [x] Contours du calque
+- [x] Contours de la sélection
+- [x] Tracé cible — `Ctrl+Shift+H`
+- [x] Grille — `Ctrl+'`
+- [x] Repères — `Ctrl+;`
+- [x] Repères de la zone de travail
 - [ ] Repères de plan de travail
 - [ ] Noms des plans de travail
-- [ ] Comptage
-- [ ] Repères commentés
-- [ ] Tranches
-- [ ] Annotations
-- [ ] Grille de pixels
+- [x] Comptage
+- [x] Repères commentés
+- [x] Tranches
+- [x] Annotations
+- [x] Grille de pixels
 - [ ] Aperçu de la forme
 - [ ] Filet
 - [ ] Modifier les épingles
-- [ ] Tout
-- [ ] Options d'affichage des extras…
+- [x] Tout
+- [x] Options d'affichage des extras…
 
 **Magnétisme**
 
-- [ ] Repères
-- [ ] Grille
-- [ ] Calques
-- [ ] Tranches
-- [ ] Limites du document
-- [ ] Tout
-- [ ] Sans
+- [x] Repères
+- [x] Grille
+- [x] Calques
+- [x] Tranches
+- [x] Limites du document
+- [x] Tout
+- [x] Sans
 
 **Repères**
 
-- [ ] Modifier les repères sélectionnés
-- [ ] Verrouiller les repères — `Ctrl+Alt+;`
-- [ ] Effacer les repères
-- [ ] Effacer les repères sélectionnés
+- [x] Modifier les repères sélectionnés
+- [x] Verrouiller les repères — `Ctrl+Alt+;`
+- [x] Effacer les repères
+- [x] Effacer les repères sélectionnés
 - [ ] Effacer les repères du plan de travail sélectionné
-- [ ] Effacer les repères de la zone de travail
-- [ ] Nouveau repère…
-- [ ] Nouvelle disposition de repères…
-- [ ] Nouveaux repères d'après la forme
+- [x] Effacer les repères de la zone de travail
+- [x] Nouveau repère…
+- [x] Nouvelle disposition de repères…
+- [x] Nouveaux repères d'après la forme
 
 ### Menu Fenêtre — 63 commandes
 
 
 **Disposition**
 
-- [ ] Tout en mosaïque verticale
-- [ ] Tout en mosaïque horizontale
-- [ ] 2 vignettes horizontales
-- [ ] 2 vignettes verticales
-- [ ] 3 vignettes horizontales
-- [ ] 3 vignettes verticales
-- [ ] 3 vignettes empilées
-- [ ] 4 vignettes
-- [ ] 6 vignettes
-- [ ] Tout regrouper dans des onglets
-- [ ] Cascade
-- [ ] Mosaïque
-- [ ] Fenêtre flottante
-- [ ] Toutes les fenêtres flottantes
-- [ ] Faire correspondre le zoom
-- [ ] Faire correspondre la position
-- [ ] Faire correspondre la rotation
-- [ ] Tout faire correspondre
-- [ ] Nouvelle fenêtre
+- [x] Tout en mosaïque verticale
+- [x] Tout en mosaïque horizontale
+- [x] 2 vignettes horizontales
+- [x] 2 vignettes verticales
+- [x] 3 vignettes horizontales
+- [x] 3 vignettes verticales
+- [x] 3 vignettes empilées
+- [x] 4 vignettes
+- [x] 6 vignettes
+- [x] Tout regrouper dans des onglets
+- [x] Cascade
+- [x] Mosaïque
+- [x] Fenêtre flottante
+- [x] Toutes les fenêtres flottantes
+- [x] Faire correspondre le zoom
+- [x] Faire correspondre la position
+- [x] Faire correspondre la rotation
+- [x] Tout faire correspondre
+- [x] Nouvelle fenêtre
 
 **Espace de travail**
 
-- [ ] Les indispensables
-- [ ] Photographie
-- [ ] Peinture
-- [ ] Pixel art
-- [ ] Graphisme et Web
-- [ ] Animation
-- [ ] Réinitialiser l'espace de travail
-- [ ] Nouvel espace de travail…
-- [ ] Supprimer l'espace de travail…
+- [x] Les indispensables
+- [x] Photographie
+- [x] Peinture
+- [x] Pixel art
+- [x] Graphisme et Web
+- [x] Animation
+- [x] Réinitialiser l'espace de travail
+- [x] Nouvel espace de travail…
+- [x] Supprimer l'espace de travail…
 - [x] Raccourcis clavier… — `Ctrl+Alt+Shift+K`
-- [ ] Verrouiller l'espace de travail
+- [x] Verrouiller l'espace de travail
 - [ ] Actions — `Alt+F9`
-- [ ] Réglages
-- [ ] Paramètres de forme — `F5`
-- [ ] Formes
-- [ ] Couches
-- [ ] Caractère
+- [x] Réglages
+- [x] Paramètres de forme — `F5`
+- [x] Formes
+- [x] Couches
+- [x] Caractère
 - [ ] Styles de caractères
-- [ ] Source de duplication
+- [x] Source de duplication
 - [x] Couleur — `F6`
-- [ ] Glyphes
-- [ ] Dégradés
-- [ ] Histogramme
+- [x] Glyphes
+- [x] Dégradés
+- [x] Histogramme
 - [x] Historique
-- [ ] Informations — `F8`
+- [x] Informations — `F8`
 - [ ] Compositions de calques
 - [x] Calques — `F7`
-- [ ] Journal des mesures
-- [ ] Touches de modification
-- [ ] Navigation
-- [ ] Annotations
-- [ ] Paragraphe
+- [x] Journal des mesures
+- [x] Touches de modification
+- [x] Navigation
+- [x] Annotations
+- [x] Paragraphe
 - [ ] Styles de paragraphes
-- [ ] Tracés
-- [ ] Motifs
+- [x] Tracés
+- [x] Motifs
 - [x] Propriétés
-- [ ] Formes
-- [ ] Styles
+- [x] Formes
+- [x] Styles
 - [x] Nuancier
 - [ ] Montage
-- [ ] Outils prédéfinis
+- [x] Outils prédéfinis
 - [x] Options
 - [x] Outils
 - [ ] Barre des tâches contextuelle

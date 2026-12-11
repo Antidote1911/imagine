@@ -1,0 +1,62 @@
+// Panneau Paramètres de forme (Fenêtre › Paramètres de forme, F5), comme Photoshop : à gauche le bouton Formes et
+// la liste des sections (case à cocher pour les sections qui s'activent), à droite les réglages de la section
+// choisie, en bas l'aperçu du trait. Les réglages sont ceux de la forme de l'outil actif (pinceau, crayon, gomme…).
+// Sections faites : Forme de la pointe, Dynamique de forme, Diffusion, Dynamique de la couleur, Transfert (règles
+// de PhotoCraft, crates/paint). Texture, Forme double, Pose du pinceau, Bruit, Bords humides, Aérographe, Lissage
+// et Protéger la texture sont présents et grisés.
+#pragma once
+
+#include <QWidget>
+
+#include <functional>
+
+#include "core/brush.h"
+
+class QCheckBox;
+class QComboBox;
+class QLabel;
+class QListWidget;
+class QSlider;
+class QSpinBox;
+class QStackedWidget;
+class ToolState;
+
+class BrushSettingsPanel : public QWidget {
+    Q_OBJECT
+public:
+    explicit BrushSettingsPanel(ToolState* tools, QWidget* parent = nullptr);
+    // Relit la forme de l'outil actif (changement d'outil, de taille…)
+    void refresh();
+    // Pour les tests : la section affichée (0 Forme de la pointe, 1 Dynamique de forme, 2 Diffusion…)
+    void showSection(int index);
+    int section() const;
+
+signals:
+    void changed();          // un réglage a changé (la barre d'options et le curseur suivent)
+    void brushesRequested(); // bouton Formes : le panneau Formes
+
+private:
+    struct Slider; // curseur et champ liés
+    QWidget* tipPage();
+    QWidget* shapeDynamicsPage();
+    QWidget* scatteringPage();
+    QWidget* colorDynamicsPage();
+    QWidget* transferPage();
+    QWidget* emptyPage(const QString& note);
+    // Un curseur en % (ou en unités) relié à un réglage de la forme
+    QWidget* slider(const QString& objectName, const QString& label, int min, int max, const QString& suffix,
+                    std::function<int(const img::BrushSettings&)> get, std::function<void(img::BrushSettings&, int)> set);
+    // Liste Contrôle d'un réglage dynamique (avec le nombre de pas du Fondu) ; angle : ses pilotages propres
+    QWidget* control(const QString& objectName, bool angle, std::function<img::BrushDynamic&(img::BrushSettings&)> dynamic);
+    QWidget* check(const QString& objectName, const QString& label, std::function<bool(const img::BrushSettings&)> get,
+                   std::function<void(img::BrushSettings&, bool)> set);
+    void edit(const std::function<void(img::BrushSettings&)>& f);
+    void updatePreview();
+
+    ToolState* tools_;
+    QListWidget* sections_ = nullptr;
+    QStackedWidget* pages_ = nullptr;
+    QLabel* preview_ = nullptr;
+    std::vector<std::function<void()>> readers_; // relisent chaque commande
+    bool syncing_ = false;
+};

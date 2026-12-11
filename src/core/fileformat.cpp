@@ -3,7 +3,9 @@
 #include <zlib.h>
 
 #include <algorithm>
+#include <bit>
 #include <cstdlib>
+#include <cmath>
 #include <cstring>
 
 namespace img {
@@ -24,6 +26,10 @@ constexpr BlendKey kBlendKeys[] = {
     {BlendMode::Darken, "dark"},     {BlendMode::Lighten, "lite"},   {BlendMode::ColorDodge, "div "}, {BlendMode::ColorBurn, "idiv"},
     {BlendMode::HardLight, "hLit"},  {BlendMode::SoftLight, "sLit"}, {BlendMode::Difference, "diff"}, {BlendMode::Exclusion, "smud"},
     {BlendMode::Add, "lddg"},       {BlendMode::PassThrough, "pass"},
+    {BlendMode::Dissolve, "diss"},   {BlendMode::LinearBurn, "lbrn"}, {BlendMode::DarkerColor, "dkCl"}, {BlendMode::LighterColor, "lgCl"},
+    {BlendMode::VividLight, "vLit"}, {BlendMode::LinearLight, "lLit"}, {BlendMode::PinLight, "pLit"},  {BlendMode::HardMix, "hMix"},
+    {BlendMode::Subtract, "fsub"},   {BlendMode::Divide, "fdiv"},     {BlendMode::Hue, "hue "},        {BlendMode::Saturation, "sat "},
+    {BlendMode::Color, "colr"},      {BlendMode::Luminosity, "lum "},   {BlendMode::Behind, "bhnd"},     {BlendMode::Clear, "clar"},
 };
 
 class Writer {
@@ -45,6 +51,7 @@ public:
     {
         for (int i = 0; i < 8; ++i) out.push_back(static_cast<uint8_t>(v >> (8 * i)));
     }
+    void f64(double v) { u64(std::bit_cast<uint64_t>(v)); }
     // Ouvre un bloc ; endChunk() écrit sa taille une fois le contenu connu.
     size_t beginChunk(const char* tag)
     {
@@ -100,6 +107,7 @@ public:
         const uint64_t lo = u32();
         return lo | static_cast<uint64_t>(u32()) << 32;
     }
+    double f64() { return std::bit_cast<double>(u64()); }
     // Décompresse un bloc qui doit donner exactement n octets.
     bool inflateInto(uint8_t* dst, size_t n)
     {
@@ -116,6 +124,61 @@ private:
     bool ok_ = true;
 };
 
+// Un tracé : règle, sous-tracés, points (ancrage et tangentes en doubles, lisse)
+void writePath(Writer& w, const Path& p)
+{
+    const auto real = [&](double v) {
+        uint64_t b;
+        std::memcpy(&b, &v, 8);
+        w.u64(b);
+    };
+    w.u8(static_cast<uint8_t>(p.rule));
+    w.u32(static_cast<uint32_t>(p.subpaths.size()));
+    for (const Subpath& s : p.subpaths) {
+        w.u8(s.closed ? 1 : 0);
+        w.u8(static_cast<uint8_t>(s.op));
+        w.u32(static_cast<uint32_t>(s.knots.size()));
+        for (const Knot& k : s.knots) {
+            for (const PathPoint& pt : {k.anchor, k.in, k.out}) {
+                real(pt.x);
+                real(pt.y);
+            }
+            w.u8(k.smooth ? 1 : 0);
+        }
+    }
+}
+
+bool readPath(Reader& c, Path& p)
+{
+    const auto real = [&] {
+        const uint64_t b = c.u64();
+        double v;
+        std::memcpy(&v, &b, 8);
+        return std::isfinite(v) ? v : 0.0;
+    };
+    p.rule = c.u8() == 1 ? FillRule::EvenOdd : FillRule::NonZero;
+    const uint32_t subs = c.u32();
+    if (subs > c.left() / 6) return false;
+    for (uint32_t j = 0; j < subs && c.ok(); ++j) {
+        Subpath s;
+        s.closed = c.u8() != 0;
+        s.op = static_cast<PathOp>(std::min<uint8_t>(c.u8(), 3));
+        const uint32_t knots = c.u32();
+        if (knots > c.left() / 49) return false;
+        for (uint32_t k = 0; k < knots && c.ok(); ++k) {
+            Knot kn;
+            for (PathPoint* pt : {&kn.anchor, &kn.in, &kn.out}) {
+                pt->x = real();
+                pt->y = real();
+            }
+            kn.smooth = c.u8() != 0;
+            s.knots.push_back(kn);
+        }
+        p.subpaths.push_back(std::move(s));
+    }
+    return c.ok();
+}
+
 } // namespace
 
 std::vector<uint8_t> encodeDocument(const Document& doc)
@@ -131,6 +194,7 @@ std::vector<uint8_t> encodeDocument(const Document& doc)
     w.i32(doc.active());
     w.u32(kTile);
     w.u32(8);
+    w.u32(static_cast<uint32_t>(std::lround(doc.resolution * 1000))); // ajoutée en fin : ignorée par les anciennes versions
     w.endChunk(c);
 
     for (const Layer& l : doc.layers()) {
@@ -158,8 +222,11 @@ std::vector<uint8_t> encodeDocument(const Document& doc)
             w.compressed(t->px.data(), t->px.size());
         }
         w.u8(l.locks); // ajoutés en fin de bloc : une version plus ancienne les ignore
-        w.u8(static_cast<uint8_t>((l.group ? 1 : 0) | (l.expanded ? 2 : 0) | (l.background ? 4 : 0)));
+        w.u8(static_cast<uint8_t>((l.group ? 1 : 0) | (l.expanded ? 2 : 0) | (l.background ? 4 : 0) | (l.clipped ? 8 : 0)));
         w.u32(static_cast<uint32_t>(l.depth));
+        w.u8(l.fillOpacity);
+        w.u8(l.color);
+        w.u32(l.link);
         w.endChunk(c);
 
         // Masque de fusion du calque qui précède : une seule couche (le gris), tuiles compressées
@@ -183,6 +250,67 @@ std::vector<uint8_t> encodeDocument(const Document& doc)
                 for (size_t i = 0; i < gray.size(); ++i) gray[i] = t->px[i * 4];
                 w.compressed(gray.data(), gray.size());
             }
+            // Densité et contour progressif (panneau Propriétés), à la fin : une ancienne version les ignore
+            w.f64(m.density);
+            w.f64(m.feather);
+            w.endChunk(c);
+        }
+        // Masque vectoriel du calque qui précède (forme d'un calque de forme)
+        if (l.vmask) {
+            c = w.beginChunk("LVMK");
+            w.u8(static_cast<uint8_t>((l.vmask->inverted ? 1 : 0) | (l.vmask->enabled ? 2 : 0) | (l.vmask->linked ? 4 : 0) | (l.shape ? 8 : 0)));
+            writePath(w, l.vmask->path);
+            // Densité et contour progressif, à la fin : une ancienne version les ignore
+            w.f64(l.vmask->density);
+            w.f64(l.vmask->feather);
+            w.endChunk(c);
+        }
+        // Texte du calque qui précède (calque de texte : ses pixels sont son rendu)
+        if (l.text) {
+            c = w.beginChunk("LTXT");
+            const std::vector<uint8_t> bytes = encodeText(*l.text);
+            w.bytes(bytes.data(), bytes.size());
+            w.endChunk(c);
+        }
+        // Contenu du calque qui précède (calque de remplissage)
+        if (l.fill) {
+            c = w.beginChunk("LFIL");
+            const std::vector<uint8_t> bytes = encodeFill(*l.fill);
+            w.bytes(bytes.data(), bytes.size());
+            w.endChunk(c);
+        }
+        // Contour du calque de forme qui précède
+        if (l.stroke) {
+            c = w.beginChunk("LSTK");
+            const std::vector<uint8_t> bytes = encodeStroke(*l.stroke);
+            w.bytes(bytes.data(), bytes.size());
+            w.endChunk(c);
+        }
+        // Style du calque qui précède (une ancienne version ignore le bloc)
+        if (l.style) {
+            c = w.beginChunk("LSTY");
+            const std::vector<uint8_t> bytes = encodeStyle(*l.style);
+            w.bytes(bytes.data(), bytes.size());
+            w.endChunk(c);
+        }
+        // Options de fusion avancées (couches, Fusion si, masquage, options de groupe)
+        if (!l.advanced.isDefault()) {
+            c = w.beginChunk("LADV");
+            const AdvancedBlending& a = l.advanced;
+            w.u8(a.excluded);
+            for (const auto& pair : a.blendIf)
+                for (const BlendRange& r : pair)
+                    for (uint8_t v : {r.black[0], r.black[1], r.white[0], r.white[1]}) w.u8(v);
+            w.u8(a.knockout);
+            w.u8(static_cast<uint8_t>((a.blendInterior ? 1 : 0) | (a.blendClipped ? 2 : 0) | (a.transparencyShapes ? 4 : 0) | (a.maskHidesEffects ? 8 : 0) |
+                                      (a.vmaskHidesEffects ? 16 : 0)));
+            w.endChunk(c);
+        }
+        // Réglage du calque qui précède (calque de réglage)
+        if (l.adjustment) {
+            c = w.beginChunk("LADJ");
+            const std::vector<uint8_t> bytes = encodeAdjustment(*l.adjustment);
+            w.bytes(bytes.data(), bytes.size());
             w.endChunk(c);
         }
     }
@@ -202,6 +330,188 @@ std::vector<uint8_t> encodeDocument(const Document& doc)
                 w.i32(ty);
                 w.compressed(t->v.data(), t->v.size());
             }
+        }
+        w.endChunk(c);
+    }
+
+    // Groupes de l'outil Comptage (une ancienne version ignore le bloc)
+    if (!doc.countGroups.empty()) {
+        c = w.beginChunk("CNTG");
+        w.u32(static_cast<uint32_t>(doc.countGroups.size()));
+        w.u32(static_cast<uint32_t>(doc.activeCountGroup));
+        for (const CountGroup& g : doc.countGroups) {
+            w.u32(static_cast<uint32_t>(g.name.size()));
+            w.bytes(g.name.data(), g.name.size());
+            w.u8(g.color.r);
+            w.u8(g.color.g);
+            w.u8(g.color.b);
+            w.u8(static_cast<uint8_t>(g.markerSize));
+            w.u8(static_cast<uint8_t>(g.labelSize));
+            w.u8(g.visible ? 1 : 0);
+            w.u32(static_cast<uint32_t>(g.points.size()));
+            for (const PointF& p : g.points) {
+                uint32_t bx, by;
+                std::memcpy(&bx, &p.x, 4);
+                std::memcpy(&by, &p.y, 4);
+                w.u32(bx);
+                w.u32(by);
+            }
+        }
+        w.endChunk(c);
+    }
+
+    // Tracés (une ancienne version ignore le bloc) : nom, tracé de travail, règle, puis les sous-tracés et leurs points
+    if (!doc.paths.empty()) {
+        c = w.beginChunk("PATH");
+        w.u32(static_cast<uint32_t>(doc.paths.size()));
+        w.i32(doc.activePath);
+        for (const NamedPath& np : doc.paths) {
+            w.u32(static_cast<uint32_t>(np.name.size()));
+            w.bytes(np.name.data(), np.name.size());
+            w.u8(np.work ? 1 : 0);
+            writePath(w, np.path);
+        }
+        w.endChunk(c);
+    }
+
+    // Éclairage global des styles de calque
+    if (doc.light.angle != GlobalLight{}.angle || doc.light.altitude != GlobalLight{}.altitude) {
+        c = w.beginChunk("LGHT");
+        const std::vector<uint8_t> bytes = encodeLight(doc.light);
+        w.bytes(bytes.data(), bytes.size());
+        w.endChunk(c);
+    }
+    // Couches alpha : nom, couleur et opacité de la surimpression, drapeaux, puis le gris par tuiles compressées
+    for (const AlphaChannel& ch : doc.channels) {
+        c = w.beginChunk("ACHN");
+        w.u32(static_cast<uint32_t>(ch.name.size()));
+        w.bytes(reinterpret_cast<const uint8_t*>(ch.name.data()), ch.name.size());
+        for (float v : ch.color) w.u8(static_cast<uint8_t>(std::lround(std::clamp(v, 0.f, 1.f) * 255)));
+        w.u8(static_cast<uint8_t>(std::lround(std::clamp(ch.opacity, 0.f, 1.f) * 100)));
+        w.u8(static_cast<uint8_t>((ch.selectedAreas ? 1 : 0) | (ch.visible ? 2 : 0) | (ch.quickMask ? 4 : 0) | (ch.fromNothing ? 8 : 0)));
+        w.u8(ch.plane.outside());
+        std::vector<uint64_t> keys;
+        for (const auto& [k, t] : ch.plane.pixels.tiles()) keys.push_back(k);
+        std::sort(keys.begin(), keys.end());
+        w.u32(static_cast<uint32_t>(keys.size()));
+        std::vector<uint8_t> gray(static_cast<size_t>(kTile) * kTile);
+        for (uint64_t k : keys) {
+            w.i32(tileKeyX(k));
+            w.i32(tileKeyY(k));
+            const Tile* t = ch.plane.pixels.tile(tileKeyX(k), tileKeyY(k));
+            for (size_t i = 0; i < gray.size(); ++i) gray[i] = t->px[i * 4];
+            w.compressed(gray.data(), gray.size());
+        }
+        w.endChunk(c);
+    }
+    // Repères (une ancienne version ignore le bloc) : orientation, position (double), couleur propre
+    if (!doc.guides.empty()) {
+        c = w.beginChunk("GUID");
+        w.u32(static_cast<uint32_t>(doc.guides.size()));
+        for (const Guide& g : doc.guides) {
+            w.u8(g.vertical ? 1 : 0);
+            uint64_t bits;
+            std::memcpy(&bits, &g.position, 8);
+            w.u32(static_cast<uint32_t>(bits & 0xffffffffu));
+            w.u32(static_cast<uint32_t>(bits >> 32));
+            w.u8(g.color ? 1 : 0);
+            const Rgba8 col = g.color.value_or(Rgba8{0, 0, 0, 255});
+            w.u8(col.r);
+            w.u8(col.g);
+            w.u8(col.b);
+        }
+        w.endChunk(c);
+    }
+
+    // Tranches (une ancienne version ignore le bloc) : identifiant, origine, calque suivi, type, rectangle, textes
+    if (!doc.slices.empty()) {
+        c = w.beginChunk("SLIC");
+        w.u32(static_cast<uint32_t>(doc.slices.size()));
+        for (const Slice& sl : doc.slices) {
+            w.u32(sl.id);
+            w.u8(static_cast<uint8_t>(sl.origin));
+            w.u8(static_cast<uint8_t>(sl.kind));
+            w.u32(static_cast<uint32_t>(sl.layerUid & 0xffffffffu));
+            w.u32(static_cast<uint32_t>(sl.layerUid >> 32));
+            w.i32(sl.rect.x);
+            w.i32(sl.rect.y);
+            w.i32(sl.rect.w);
+            w.i32(sl.rect.h);
+            for (const std::string* t : {&sl.name, &sl.url, &sl.target, &sl.message, &sl.alt, &sl.cellText}) {
+                w.u32(static_cast<uint32_t>(t->size()));
+                w.bytes(t->data(), t->size());
+            }
+            w.u8(sl.cellHtml ? 1 : 0);
+            w.u8(sl.hAlign);
+            w.u8(sl.vAlign);
+            w.u8(sl.backgroundKind);
+            for (const uint8_t v : {sl.background.r, sl.background.g, sl.background.b, sl.background.a}) w.u8(v);
+        }
+        w.endChunk(c);
+    }
+
+    // Informations sur le fichier (une ancienne version ignore le bloc)
+    if (!doc.scale.isDefault()) { // échelle de mesure
+        c = w.beginChunk("MSCL");
+        w.f64(doc.scale.pixelLength);
+        w.f64(doc.scale.logicalLength);
+        w.u32(static_cast<uint32_t>(doc.scale.units.size()));
+        w.bytes(doc.scale.units.data(), doc.scale.units.size());
+        w.endChunk(c);
+    }
+    // Ligne de l'outil Règle
+    if (doc.ruler) {
+        c = w.beginChunk("RULR");
+        const Document::RulerLine& r = *doc.ruler;
+        for (double v : {r.x1, r.y1, r.x2, r.y2, r.px, r.py}) w.f64(v);
+        w.u8(r.protractor ? 1 : 0);
+        w.endChunk(c);
+    }
+    // Points d'échantillonnage de couleur (comme les PSD de Photoshop)
+    if (!doc.samplers.empty()) {
+        c = w.beginChunk("SMPL");
+        w.u32(static_cast<uint32_t>(doc.samplers.size()));
+        for (const auto& p : doc.samplers) {
+            w.i32(p[0]);
+            w.i32(p[1]);
+            w.u8(static_cast<uint8_t>(p[2]));
+        }
+        w.endChunk(c);
+    }
+    // Options d'affichage du masque de fusion, si elles ne sont pas celles par défaut (rouge à 50 %)
+    if (doc.maskOverlayColor != std::array<uint8_t, 3>{255, 0, 0} || doc.maskOverlayOpacity != 50) {
+        c = w.beginChunk("MOVL");
+        for (uint8_t v : doc.maskOverlayColor) w.u8(v);
+        w.u8(doc.maskOverlayOpacity);
+        w.endChunk(c);
+    }
+    if (!doc.info.empty()) {
+        c = w.beginChunk("INFO");
+        const Document::FileInfo& f = doc.info;
+        for (const std::string* t : {&f.title, &f.author, &f.authorTitle, &f.description, &f.keywords, &f.copyright, &f.copyrightUrl}) {
+            w.u32(static_cast<uint32_t>(t->size()));
+            w.bytes(t->data(), t->size());
+        }
+        w.u8(static_cast<uint8_t>(f.copyrightStatus));
+        w.endChunk(c);
+    }
+    // Annotations (une ancienne version ignore le bloc)
+    if (!doc.notes.empty()) {
+        c = w.beginChunk("NOTE");
+        w.u32(static_cast<uint32_t>(doc.notes.size()));
+        for (const Note& n : doc.notes) {
+            for (const std::string* t : {&n.author, &n.text}) {
+                w.u32(static_cast<uint32_t>(t->size()));
+                w.bytes(t->data(), t->size());
+            }
+            w.u8(n.color.r);
+            w.u8(n.color.g);
+            w.u8(n.color.b);
+            uint32_t bx, by;
+            std::memcpy(&bx, &n.position.x, 4);
+            std::memcpy(&by, &n.position.y, 4);
+            w.u32(bx);
+            w.u32(by);
         }
         w.endChunk(c);
     }
@@ -226,6 +536,22 @@ bool decodeDocument(const uint8_t* data, size_t size, Document& doc, std::string
     bool haveHead = false, ended = false;
     std::vector<Layer> layers;
     Mask selection;
+    std::vector<CountGroup> counts;
+    int activeCount = 0;
+    std::vector<Note> notes;
+    std::vector<Slice> slices;
+    std::vector<Guide> guides;
+    std::vector<AlphaChannel> channels;
+    GlobalLight light;
+    double resolution = 72.0;
+    MeasurementScale scale;
+    std::optional<Document::RulerLine> ruler;
+    std::array<uint8_t, 3> overlayColor{255, 0, 0}; // options d'affichage du masque de fusion
+    std::vector<std::array<int, 3>> samplers;       // échantillonnages de couleur
+    uint8_t overlayOpacity = 50;
+    Document::FileInfo info;
+    std::vector<NamedPath> paths;
+    int activePathRead = -1;
 
     while (r.ok() && !ended && r.left() > 0) {
         const uint8_t* tag = r.take(4);
@@ -244,6 +570,10 @@ bool decodeDocument(const uint8_t* data, size_t size, Document& doc, std::string
             if (tile != kTile || depth != 8) return fail("Ce fichier utilise un codage que cette version d'Imagine ne lit pas.");
             width = static_cast<int>(w);
             height = static_cast<int>(h);
+            if (c.left() >= 4) {
+                const uint32_t r = c.u32();
+                if (r >= 1000 && r <= 10000000) resolution = r / 1000.0; // de 1 à 10 000 pixels par pouce
+            }
             haveHead = true;
         } else if (is("LAYR")) {
             if (!haveHead) return fail("Le fichier est endommagé (en-tête manquant).");
@@ -279,9 +609,13 @@ bool decodeDocument(const uint8_t* data, size_t size, Document& doc, std::string
                 l.group = flags & 1;
                 l.expanded = flags & 2;
                 l.background = flags & 4;
+                l.clipped = flags & 8;
                 const uint32_t depth = c.u32();
                 if (depth > 1000) return fail("Le fichier est endommagé (imbrication des groupes invalide).");
                 l.depth = static_cast<int>(depth);
+                if (c.left() >= 1) l.fillOpacity = c.u8();
+                if (c.left() >= 1) l.color = std::min<uint8_t>(c.u8(), 11);
+                if (c.left() >= 4) l.link = c.u32();
             }
             layers.push_back(std::move(l));
         } else if (is("LMSK")) {
@@ -307,8 +641,81 @@ bool decodeDocument(const uint8_t* data, size_t size, Document& doc, std::string
                 }
                 m.pixels.setTile(tx, ty, std::move(t));
             }
+            if (c.ok() && c.left() >= 16) {
+                const double density = c.f64(), feather = c.f64();
+                if (!(density >= 0 && density <= 1) || !(feather >= 0 && feather <= 1000))
+                    return fail("Le fichier est endommagé (réglages d'un masque invalides).");
+                m.density = static_cast<float>(density);
+                m.feather = static_cast<float>(feather);
+            }
             if (!c.ok()) return fail("Le fichier est endommagé (masque illisible).");
             layers.back().mask = std::move(m);
+        } else if (is("LVMK")) {
+            if (layers.empty()) return fail("Le fichier est endommagé (masque vectoriel sans calque).");
+            const uint8_t flags = c.u8();
+            VectorMask m;
+            m.inverted = flags & 1;
+            m.enabled = flags & 2;
+            m.linked = flags & 4;
+            if (!readPath(c, m.path) || !c.ok()) return fail("Le fichier est endommagé (masque vectoriel illisible).");
+            if (c.left() >= 16) {
+                const double density = c.f64(), feather = c.f64();
+                if (!(density >= 0 && density <= 1) || !(feather >= 0 && feather <= 1000))
+                    return fail("Le fichier est endommagé (réglages d'un masque vectoriel invalides).");
+                m.density = static_cast<float>(density);
+                m.feather = static_cast<float>(feather);
+            }
+            layers.back().vmask = std::move(m);
+            layers.back().shape = flags & 8;
+        } else if (is("LTXT")) {
+            if (layers.empty()) return fail("Le fichier est endommagé (texte sans calque).");
+            const auto text = decodeText(c.take(c.left()), static_cast<size_t>(len));
+            if (!text) return fail("Le fichier est endommagé (calque de texte illisible).");
+            layers.back().text = std::make_shared<const TextContent>(*text);
+        } else if (is("LFIL")) {
+            if (layers.empty()) return fail("Le fichier est endommagé (remplissage sans calque).");
+            const auto fill = decodeFill(c.take(c.left()), static_cast<size_t>(len));
+            if (!fill) return fail("Le fichier est endommagé (calque de remplissage illisible).");
+            layers.back().fill = std::make_shared<const FillContent>(*fill);
+        } else if (is("LSTK")) {
+            if (layers.empty()) return fail("Le fichier est endommagé (contour sans calque).");
+            const auto stroke = decodeStroke(c.take(c.left()), static_cast<size_t>(len));
+            if (!stroke) return fail("Le fichier est endommagé (contour de forme illisible).");
+            layers.back().stroke = *stroke;
+        } else if (is("LADV")) {
+            if (layers.empty()) return fail("Le fichier est endommagé (options de fusion sans calque).");
+            AdvancedBlending a;
+            a.excluded = c.u8() & 7;
+            for (auto& pair : a.blendIf)
+                for (BlendRange& r : pair) {
+                    r.black[0] = c.u8();
+                    r.black[1] = c.u8();
+                    r.white[0] = c.u8();
+                    r.white[1] = c.u8();
+                }
+            a.knockout = std::min<uint8_t>(c.u8(), 2);
+            const uint8_t flags = c.u8();
+            a.blendInterior = flags & 1;
+            a.blendClipped = flags & 2;
+            a.transparencyShapes = flags & 4;
+            a.maskHidesEffects = flags & 8;
+            a.vmaskHidesEffects = flags & 16;
+            if (!c.ok()) return fail("Le fichier est endommagé (options de fusion illisibles).");
+            layers.back().advanced = a;
+        } else if (is("LSTY")) {
+            if (layers.empty()) return fail("Le fichier est endommagé (style sans calque).");
+            const auto style = decodeStyle(c.take(c.left()), static_cast<size_t>(len));
+            if (!style) return fail("Le fichier est endommagé (style de calque illisible).");
+            layers.back().style = std::make_shared<const LayerStyle>(*style);
+        } else if (is("LGHT")) {
+            const auto l = decodeLight(c.take(c.left()), static_cast<size_t>(len));
+            if (!l) return fail("Le fichier est endommagé (éclairage global illisible).");
+            light = *l;
+        } else if (is("LADJ")) {
+            if (layers.empty()) return fail("Le fichier est endommagé (réglage sans calque).");
+            const auto adj = decodeAdjustment(c.take(c.left()), static_cast<size_t>(len));
+            if (!adj) return fail("Le fichier est endommagé (calque de réglage illisible).");
+            layers.back().adjustment = std::make_shared<const Adjustment>(*adj);
         } else if (is("SELE")) {
             if (!haveHead) return fail("Le fichier est endommagé (en-tête manquant).");
             selection = Mask(width, height);
@@ -321,6 +728,178 @@ bool decodeDocument(const uint8_t* data, size_t size, Document& doc, std::string
             }
             if (!c.ok()) return fail("Le fichier est endommagé (sélection illisible).");
             selection.normalize();
+        } else if (is("CNTG")) {
+            const uint32_t n = c.u32();
+            if (n > 10000) return fail("Le fichier est endommagé (comptage illisible).");
+            activeCount = static_cast<int>(c.u32());
+            for (uint32_t i = 0; i < n && c.ok(); ++i) {
+                CountGroup g;
+                const uint32_t len = c.u32();
+                if (len > 4096 || len > c.left()) return fail("Le fichier est endommagé (comptage illisible).");
+                const uint8_t* name = c.take(len);
+                if (name) g.name.assign(reinterpret_cast<const char*>(name), len);
+                g.color.r = c.u8();
+                g.color.g = c.u8();
+                g.color.b = c.u8();
+                g.markerSize = std::clamp<int>(c.u8(), 1, 10);
+                g.labelSize = std::clamp<int>(c.u8(), 8, 72);
+                g.visible = c.u8() != 0;
+                const uint32_t points = c.u32();
+                if (points > c.left() / 8) return fail("Le fichier est endommagé (comptage illisible).");
+                for (uint32_t k = 0; k < points; ++k) {
+                    const uint32_t bx = c.u32(), by = c.u32();
+                    PointF p;
+                    std::memcpy(&p.x, &bx, 4);
+                    std::memcpy(&p.y, &by, 4);
+                    if (std::isfinite(p.x) && std::isfinite(p.y)) g.points.push_back(p);
+                }
+                counts.push_back(std::move(g));
+            }
+            if (!c.ok()) return fail("Le fichier est endommagé (comptage illisible).");
+        } else if (is("PATH")) {
+            const uint32_t n = c.u32();
+            activePathRead = c.i32();
+            if (n > c.left() / 10) return fail("Le fichier est endommagé (tracés illisibles).");
+            for (uint32_t i = 0; i < n && c.ok(); ++i) {
+                NamedPath np;
+                const uint32_t len = c.u32();
+                if (len > c.left()) return fail("Le fichier est endommagé (tracés illisibles).");
+                if (const uint8_t* bytes = c.take(len)) np.name.assign(reinterpret_cast<const char*>(bytes), len);
+                np.work = c.u8() != 0;
+                if (!readPath(c, np.path)) return fail("Le fichier est endommagé (tracés illisibles).");
+                paths.push_back(std::move(np));
+            }
+            if (!c.ok()) return fail("Le fichier est endommagé (tracés illisibles).");
+        } else if (is("ACHN")) {
+            AlphaChannel ch;
+            const uint32_t n = c.u32();
+            if (n > c.left()) return fail("Le fichier est endommagé (couche illisible).");
+            ch.name.resize(n);
+            for (uint32_t i = 0; i < n; ++i) ch.name[i] = static_cast<char>(c.u8());
+            for (float& v : ch.color) v = c.u8() / 255.f;
+            ch.opacity = std::min(100, int(c.u8())) / 100.f;
+            const uint8_t flags = c.u8();
+            ch.selectedAreas = flags & 1;
+            ch.visible = flags & 2;
+            ch.quickMask = flags & 4;
+            ch.fromNothing = flags & 8;
+            ch.plane = LayerMask(c.u8());
+            const uint32_t tiles = c.u32();
+            std::vector<uint8_t> gray(static_cast<size_t>(kTile) * kTile);
+            for (uint32_t i = 0; i < tiles && c.ok(); ++i) {
+                const int tx = c.i32(), ty = c.i32();
+                if (std::abs(static_cast<int64_t>(tx)) > kMaxCoord / kTile || std::abs(static_cast<int64_t>(ty)) > kMaxCoord / kTile)
+                    return fail("Le fichier est endommagé (position d'une tuile invalide).");
+                if (!c.inflateInto(gray.data(), gray.size())) break;
+                auto t = std::make_shared<Tile>();
+                for (size_t k = 0; k < gray.size(); ++k) {
+                    t->px[k * 4] = t->px[k * 4 + 1] = t->px[k * 4 + 2] = gray[k];
+                    t->px[k * 4 + 3] = 255;
+                }
+                ch.plane.pixels.setTile(tx, ty, std::move(t));
+            }
+            if (!c.ok()) return fail("Le fichier est endommagé (couche illisible).");
+            channels.push_back(std::move(ch));
+        } else if (is("GUID")) {
+            const uint32_t n = c.u32();
+            if (n > c.left() / 13) return fail("Le fichier est endommagé (repères illisibles).");
+            for (uint32_t i = 0; i < n && c.ok(); ++i) {
+                Guide g;
+                g.vertical = c.u8() != 0;
+                const uint64_t lo = c.u32(), hi = c.u32();
+                const uint64_t bits = lo | (hi << 32);
+                std::memcpy(&g.position, &bits, 8);
+                const bool own = c.u8() != 0;
+                const Rgba8 col{c.u8(), c.u8(), c.u8(), 255};
+                if (own) g.color = col;
+                if (std::isfinite(g.position)) guides.push_back(g);
+            }
+            if (!c.ok()) return fail("Le fichier est endommagé (repères illisibles).");
+        } else if (is("SLIC")) {
+            const uint32_t n = c.u32();
+            if (n > c.left() / 54) return fail("Le fichier est endommagé (tranches illisibles).");
+            for (uint32_t i = 0; i < n && c.ok(); ++i) {
+                Slice sl;
+                sl.id = c.u32();
+                sl.origin = static_cast<Slice::Origin>(std::min<uint8_t>(c.u8(), 2));
+                sl.kind = static_cast<Slice::Kind>(std::min<uint8_t>(c.u8(), 2));
+                const uint64_t lo = c.u32(), hi = c.u32();
+                sl.layerUid = lo | (hi << 32);
+                sl.rect.x = c.i32();
+                sl.rect.y = c.i32();
+                sl.rect.w = c.i32();
+                sl.rect.h = c.i32();
+                for (std::string* t : {&sl.name, &sl.url, &sl.target, &sl.message, &sl.alt, &sl.cellText}) {
+                    const uint32_t len = c.u32();
+                    if (len > c.left()) return fail("Le fichier est endommagé (tranches illisibles).");
+                    if (const uint8_t* bytes = c.take(len)) t->assign(reinterpret_cast<const char*>(bytes), len);
+                }
+                sl.cellHtml = c.u8() != 0;
+                sl.hAlign = std::min<uint8_t>(c.u8(), 3);
+                sl.vAlign = std::min<uint8_t>(c.u8(), 4);
+                sl.backgroundKind = std::min<uint8_t>(c.u8(), 2);
+                sl.background = {c.u8(), c.u8(), c.u8(), c.u8()};
+                if (sl.rect.w > 0 && sl.rect.h > 0) slices.push_back(std::move(sl));
+            }
+            if (!c.ok()) return fail("Le fichier est endommagé (tranches illisibles).");
+        } else if (is("SMPL")) {
+            const uint32_t n = c.u32();
+            if (!c.ok() || n > 10) return fail("Le fichier est endommagé (échantillonnages de couleur illisibles).");
+            for (uint32_t i = 0; i < n; ++i) {
+                const int x = c.i32(), y = c.i32(), mode = c.u8();
+                if (!c.ok() || std::abs(static_cast<int64_t>(x)) > kMaxCoord || std::abs(static_cast<int64_t>(y)) > kMaxCoord)
+                    return fail("Le fichier est endommagé (échantillonnages de couleur illisibles).");
+                samplers.push_back({x, y, mode < 10 ? mode : 0});
+            }
+        } else if (is("MOVL")) {
+            for (uint8_t& v : overlayColor) v = c.u8();
+            overlayOpacity = std::min<uint8_t>(c.u8(), 100);
+            if (!c.ok()) return fail("Le fichier est endommagé (options d'affichage du masque illisibles).");
+        } else if (is("RULR")) {
+            Document::RulerLine r;
+            for (double* v : {&r.x1, &r.y1, &r.x2, &r.y2, &r.px, &r.py}) *v = c.f64();
+            r.protractor = c.u8() != 0;
+            bool fine = c.ok();
+            for (double v : {r.x1, r.y1, r.x2, r.y2, r.px, r.py}) fine = fine && std::isfinite(v) && std::abs(v) <= kMaxCoord;
+            if (fine) ruler = r; // une ligne illisible est ignorée : ce n'est qu'une mesure
+        } else if (is("MSCL")) {
+            MeasurementScale m;
+            m.pixelLength = c.f64();
+            m.logicalLength = c.f64();
+            const uint32_t n = c.u32();
+            if (c.ok() && n <= 256)
+                if (const uint8_t* b = c.take(n)) m.units.assign(reinterpret_cast<const char*>(b), n);
+            if (c.ok() && m.pixelLength > 0 && m.logicalLength > 0 && std::isfinite(m.pixelLength) && std::isfinite(m.logicalLength) && !m.units.empty())
+                scale = m;
+        } else if (is("INFO")) {
+            Document::FileInfo& f = info;
+            for (std::string* t : {&f.title, &f.author, &f.authorTitle, &f.description, &f.keywords, &f.copyright, &f.copyrightUrl}) {
+                const uint32_t len = c.u32();
+                if (len > c.left()) return fail("Le fichier est endommagé (informations illisibles).");
+                const uint8_t* bytes = c.take(len);
+                if (bytes) t->assign(reinterpret_cast<const char*>(bytes), len);
+            }
+            f.copyrightStatus = std::min<int>(c.u8(), 2);
+        } else if (is("NOTE")) {
+            const uint32_t n = c.u32();
+            if (n > c.left() / 19) return fail("Le fichier est endommagé (annotations illisibles).");
+            for (uint32_t i = 0; i < n && c.ok(); ++i) {
+                Note note;
+                for (std::string* t : {&note.author, &note.text}) {
+                    const uint32_t len = c.u32();
+                    if (len > c.left()) return fail("Le fichier est endommagé (annotations illisibles).");
+                    const uint8_t* bytes = c.take(len);
+                    if (bytes) t->assign(reinterpret_cast<const char*>(bytes), len);
+                }
+                note.color.r = c.u8();
+                note.color.g = c.u8();
+                note.color.b = c.u8();
+                const uint32_t bx = c.u32(), by = c.u32();
+                std::memcpy(&note.position.x, &bx, 4);
+                std::memcpy(&note.position.y, &by, 4);
+                if (std::isfinite(note.position.x) && std::isfinite(note.position.y)) notes.push_back(std::move(note));
+            }
+            if (!c.ok()) return fail("Le fichier est endommagé (annotations illisibles).");
         } else if (is("END ")) {
             ended = true;
         }
@@ -331,6 +910,23 @@ bool decodeDocument(const uint8_t* data, size_t size, Document& doc, std::string
 
     doc = Document(width, height);
     doc.restore(std::move(layers), active, std::move(selection), false);
+    doc.info = std::move(info);
+    doc.countGroups = std::move(counts);
+    doc.notes = std::move(notes);
+    doc.slices = std::move(slices);
+    doc.guides = std::move(guides);
+    doc.channels = std::move(channels);
+    doc.light = light;
+    doc.resolution = resolution;
+    doc.scale = scale;
+    doc.ruler = ruler;
+    doc.samplers = std::move(samplers);
+    doc.maskOverlayColor = overlayColor;
+    doc.maskOverlayOpacity = overlayOpacity;
+    doc.paths = std::move(paths);
+    // −2 : le tracé du calque actif (masque vectoriel)
+    doc.activePath = (activePathRead >= 0 && activePathRead < static_cast<int>(doc.paths.size())) || activePathRead == -2 ? activePathRead : -1;
+    doc.activeCountGroup = doc.countGroups.empty() ? 0 : std::clamp(activeCount, 0, static_cast<int>(doc.countGroups.size()) - 1);
     if (!doc.validTree()) return fail("Le fichier est endommagé (imbrication des groupes invalide).");
     return true;
 }

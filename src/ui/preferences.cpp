@@ -1,6 +1,9 @@
 #include "preferences.h"
+#include "colorpicker.h"
 
+#include <QButtonGroup>
 #include <QCheckBox>
+#include <QDoubleSpinBox>
 #include <QComboBox>
 #include <QCoreApplication>
 #include <QDialog>
@@ -12,9 +15,11 @@
 #include <QListWidget>
 #include <QMessageBox>
 #include <QPushButton>
+#include <QRadioButton>
 #include <QSettings>
 #include <QSpinBox>
 #include <QStackedWidget>
+#include <QStandardItemModel>
 #include <QVBoxLayout>
 
 namespace {
@@ -109,7 +114,24 @@ Preferences Preferences::load()
     p.wheelZooms = s.value(QStringLiteral("prefs/wheelZooms"), p.wheelZooms).toBool();
     p.recentFiles = std::clamp(s.value(QStringLiteral("prefs/recentFiles"), p.recentFiles).toInt(), 0, 100);
     p.historyStates = std::clamp(s.value(QStringLiteral("prefs/historyStates"), p.historyStates).toInt(), 1, 1000);
+    p.quickFormat = std::clamp(s.value(QStringLiteral("prefs/quickFormat"), p.quickFormat).toInt(), 0, 2);
+    p.quickTransparency = s.value(QStringLiteral("prefs/quickTransparency"), p.quickTransparency).toBool();
+    p.quickSmaller = s.value(QStringLiteral("prefs/quickSmaller"), p.quickSmaller).toBool();
+    p.quickQuality = std::clamp(s.value(QStringLiteral("prefs/quickQuality"), p.quickQuality).toInt(), 1, 100);
+    p.quickAskLocation = s.value(QStringLiteral("prefs/quickAskLocation"), p.quickAskLocation).toBool();
+    p.quickCopyright = s.value(QStringLiteral("prefs/quickCopyright"), p.quickCopyright).toBool();
+    p.quickSrgb = s.value(QStringLiteral("prefs/quickSrgb"), p.quickSrgb).toBool();
     p.useGpu = s.value(QStringLiteral("prefs/useGpu"), p.useGpu).toBool();
+    p.guideColor = s.value(QStringLiteral("prefs/guideColor"), p.guideColor).value<QColor>();
+    p.guideStyle = std::clamp(s.value(QStringLiteral("prefs/guideStyle"), p.guideStyle).toInt(), 0, 1);
+    p.gridColor = s.value(QStringLiteral("prefs/gridColor"), p.gridColor).value<QColor>();
+    p.gridStyle = std::clamp(s.value(QStringLiteral("prefs/gridStyle"), p.gridStyle).toInt(), 0, 2);
+    p.gridEvery = std::clamp(s.value(QStringLiteral("prefs/gridEvery"), p.gridEvery).toDouble(), 0.001, 100000.0);
+    p.gridUnit = std::clamp(s.value(QStringLiteral("prefs/gridUnit"), p.gridUnit).toInt(), 0, 6);
+    p.subdivisions = std::clamp(s.value(QStringLiteral("prefs/subdivisions"), p.subdivisions).toInt(), 1, 100);
+    p.sliceColor = s.value(QStringLiteral("prefs/sliceColor"), p.sliceColor).value<QColor>();
+    p.smartGuideColor = s.value(QStringLiteral("prefs/smartGuideColor"), p.smartGuideColor).value<QColor>();
+    p.showSliceNumbers = s.value(QStringLiteral("prefs/showSliceNumbers"), p.showSliceNumbers).toBool();
     return p;
 }
 
@@ -121,7 +143,32 @@ void Preferences::save() const
     s.setValue(QStringLiteral("prefs/wheelZooms"), wheelZooms);
     s.setValue(QStringLiteral("prefs/recentFiles"), recentFiles);
     s.setValue(QStringLiteral("prefs/historyStates"), historyStates);
+    s.setValue(QStringLiteral("prefs/quickFormat"), quickFormat);
+    s.setValue(QStringLiteral("prefs/quickTransparency"), quickTransparency);
+    s.setValue(QStringLiteral("prefs/quickSmaller"), quickSmaller);
+    s.setValue(QStringLiteral("prefs/quickQuality"), quickQuality);
+    s.setValue(QStringLiteral("prefs/quickAskLocation"), quickAskLocation);
+    s.setValue(QStringLiteral("prefs/quickCopyright"), quickCopyright);
+    s.setValue(QStringLiteral("prefs/quickSrgb"), quickSrgb);
     s.setValue(QStringLiteral("prefs/useGpu"), useGpu);
+    s.setValue(QStringLiteral("prefs/guideColor"), guideColor);
+    s.setValue(QStringLiteral("prefs/guideStyle"), guideStyle);
+    s.setValue(QStringLiteral("prefs/gridColor"), gridColor);
+    s.setValue(QStringLiteral("prefs/gridStyle"), gridStyle);
+    s.setValue(QStringLiteral("prefs/gridEvery"), gridEvery);
+    s.setValue(QStringLiteral("prefs/gridUnit"), gridUnit);
+    s.setValue(QStringLiteral("prefs/subdivisions"), subdivisions);
+    s.setValue(QStringLiteral("prefs/sliceColor"), sliceColor);
+    s.setValue(QStringLiteral("prefs/smartGuideColor"), smartGuideColor);
+    s.setValue(QStringLiteral("prefs/showSliceNumbers"), showSliceNumbers);
+}
+
+double Preferences::gridPixels(double extent) const
+{
+    // Longueurs physiques à 72 ppi, comme un document de Photoshop à 72 ppi
+    static const double perUnit[6] = {1, 72, 72 / 2.54, 72 / 25.4, 1, 12};
+    const double px = gridUnit == 6 ? extent * gridEvery / 100 : gridEvery * perUnit[std::clamp(gridUnit, 0, 5)];
+    return std::max(px, 0.5);
 }
 
 QStringList preferencePageIds()
@@ -195,7 +242,61 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start)
     files->addRow(tr("La liste des fichiers récents contient :"), recent);
     stack->addWidget(page({group(tr("Options d'enregistrement des fichiers"), files)}));
 
-    stack->addWidget(notYet()); // Exportation
+    // Exportation
+    auto* quickFormat = new QComboBox;
+    quickFormat->setObjectName(QStringLiteral("prefsQuickFormat"));
+    quickFormat->addItems({QStringLiteral("PNG"), QStringLiteral("JPG"), QStringLiteral("GIF"), QStringLiteral("SVG")});
+    if (auto* model = qobject_cast<QStandardItemModel*>(quickFormat->model())) model->item(3)->setEnabled(false);
+    quickFormat->setCurrentIndex(prefs.quickFormat);
+    auto* quickTransparency = check(tr("Transparence"), prefs.quickTransparency);
+    auto* quickSmaller = check(tr("Fichier plus petit (8 bits)"), prefs.quickSmaller);
+    auto* quickQuality = spin(1, 100, prefs.quickQuality);
+    quickQuality->setObjectName(QStringLiteral("prefsQuickQuality"));
+    auto* quickQualityLabel = new QLabel(tr("Qualité :"));
+    auto* formatRow = new QHBoxLayout;
+    formatRow->addWidget(new QLabel(tr("Format d'exportation rapide :")));
+    formatRow->addWidget(quickFormat);
+    formatRow->addWidget(quickTransparency);
+    formatRow->addWidget(quickSmaller);
+    formatRow->addWidget(quickQualityLabel);
+    formatRow->addWidget(quickQuality);
+    formatRow->addStretch();
+    const auto formatShown = [=] {
+        const int f = quickFormat->currentIndex();
+        quickTransparency->setVisible(f == 0 || f == 2);
+        quickSmaller->setVisible(f == 0);
+        quickQualityLabel->setVisible(f == 1);
+        quickQuality->setVisible(f == 1);
+    };
+    QObject::connect(quickFormat, &QComboBox::currentIndexChanged, &dlg, formatShown);
+    formatShown();
+    auto* askLocation = new QRadioButton(tr("Demander où exporter à chaque fois"));
+    auto* assetsLocation = new QRadioButton(tr("Exporter les fichiers dans un dossier de ressources à côté du document actuel"));
+    assetsLocation->setObjectName(QStringLiteral("prefsQuickAssets"));
+    (prefs.quickAskLocation ? askLocation : assetsLocation)->setChecked(true);
+    auto* locationGroup = new QButtonGroup(&dlg);
+    locationGroup->addButton(askLocation);
+    locationGroup->addButton(assetsLocation);
+    auto* noMetadata = new QRadioButton(tr("Aucune"));
+    auto* copyrightMetadata = new QRadioButton(tr("Copyright et coordonnées"));
+    (prefs.quickCopyright ? copyrightMetadata : noMetadata)->setChecked(true);
+    auto* metadataGroup = new QButtonGroup(&dlg);
+    metadataGroup->addButton(noMetadata);
+    metadataGroup->addButton(copyrightMetadata);
+    auto* quickSrgb = check(tr("Convertir en sRVB"), prefs.quickSrgb);
+    auto* quick = new QVBoxLayout;
+    quick->addLayout(formatRow);
+    quick->addWidget(new QLabel(tr("Emplacement d'exportation rapide :")));
+    quick->addWidget(askLocation);
+    quick->addWidget(assetsLocation);
+    quick->addWidget(new QLabel(tr("Métadonnées d'exportation rapide :")));
+    quick->addWidget(noMetadata);
+    quick->addWidget(copyrightMetadata);
+    quick->addWidget(new QLabel(tr("Espace colorimétrique d'exportation rapide :")));
+    quick->addWidget(quickSrgb);
+    auto* exportAs = new QVBoxLayout;
+    exportAs->addWidget(check(tr("Utiliser l'ancienne fonction « Exporter sous »"), false, false));
+    stack->addWidget(page({group(tr("Exportation rapide"), quick), group(tr("Exporter sous"), exportAs)}));
 
     // Performances
     auto* history = spin(1, 1000, prefs.historyStates);
@@ -229,7 +330,91 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start)
     units->addRow(tr("Texte :"), greyedCombo({tr("Points")}));
     stack->addWidget(page({group(tr("Unités"), units)}));
 
-    for (int k = 13; k < static_cast<int>(std::size(kPages)); ++k) stack->addWidget(notYet());
+    // Repères, grille et tranches, dans la disposition de Photoshop
+    struct Named {
+        const char* name;
+        QColor color;
+    };
+    static const Named named[] = {{QT_TRANSLATE_NOOP("Preferences", "Bleu clair"), QColor(74, 132, 255)},
+                                  {QT_TRANSLATE_NOOP("Preferences", "Bleu"), QColor(0, 0, 255)},
+                                  {QT_TRANSLATE_NOOP("Preferences", "Vert clair"), QColor(74, 255, 74)},
+                                  {QT_TRANSLATE_NOOP("Preferences", "Vert"), QColor(0, 255, 0)},
+                                  {QT_TRANSLATE_NOOP("Preferences", "Rouge"), QColor(255, 0, 0)},
+                                  {QT_TRANSLATE_NOOP("Preferences", "Jaune"), QColor(255, 255, 0)},
+                                  {QT_TRANSLATE_NOOP("Preferences", "Magenta"), QColor(255, 0, 255)},
+                                  {QT_TRANSLATE_NOOP("Preferences", "Cyan"), QColor(74, 255, 255)},
+                                  {QT_TRANSLATE_NOOP("Preferences", "Gris clair"), QColor(192, 192, 192)},
+                                  {QT_TRANSLATE_NOOP("Preferences", "Noir"), QColor(0, 0, 0)}};
+    // Liste de couleurs : les couleurs nommées de Photoshop, puis « Personnalisée… » (sélecteur de couleurs)
+    const auto colorCombo = [&](QColor& target, const char* objName) {
+        auto* c = new QComboBox;
+        c->setObjectName(QLatin1String(objName));
+        for (const Named& n : named) c->addItem(QCoreApplication::translate("Preferences", n.name), n.color);
+        c->addItem(tr("Personnalisée…"));
+        int found = -1;
+        for (int i = 0; i < static_cast<int>(std::size(named)); ++i)
+            if (named[i].color == target) found = i;
+        if (found < 0) c->setItemData(c->count() - 1, target);
+        c->setCurrentIndex(found >= 0 ? found : c->count() - 1);
+        QObject::connect(c, &QComboBox::activated, &dlg, [c, &target, &dlg](int i) {
+            if (i < c->count() - 1) {
+                target = c->itemData(i).value<QColor>();
+                return;
+            }
+            const QColor picked = ColorPickerDialog::getColor(target, &dlg, tr("Couleur"));
+            if (picked.isValid()) target = picked;
+            c->setItemData(i, target);
+        });
+        return c;
+    };
+    auto* guides = new QFormLayout;
+    guides->addRow(tr("Couleur :"), colorCombo(prefs.guideColor, "guideColor"));
+    auto* guideStyle = new QComboBox;
+    guideStyle->addItems({tr("Lignes"), tr("Tirets")});
+    guideStyle->setCurrentIndex(prefs.guideStyle);
+    QObject::connect(guideStyle, &QComboBox::currentIndexChanged, &dlg, [&prefs](int i) { prefs.guideStyle = i; });
+    guides->addRow(tr("Style :"), guideStyle);
+    auto* artboard = new QFormLayout;
+    artboard->addRow(tr("Couleur :"), greyedCombo({tr("Bleu clair")}));
+    artboard->addRow(tr("Style :"), greyedCombo({tr("Lignes")}));
+    auto* smart = new QFormLayout;
+    smart->addRow(tr("Couleur :"), colorCombo(prefs.smartGuideColor, "smartGuideColor"));
+    auto* grid2 = new QFormLayout;
+    grid2->addRow(tr("Couleur :"), colorCombo(prefs.gridColor, "gridColor"));
+    auto* gridStyle = new QComboBox;
+    gridStyle->setObjectName(QStringLiteral("gridStyle"));
+    gridStyle->addItems({tr("Lignes"), tr("Tirets"), tr("Points")});
+    gridStyle->setCurrentIndex(prefs.gridStyle);
+    QObject::connect(gridStyle, &QComboBox::currentIndexChanged, &dlg, [&prefs](int i) { prefs.gridStyle = i; });
+    grid2->addRow(tr("Style :"), gridStyle);
+    auto* everyRow = new QHBoxLayout;
+    auto* every = new QDoubleSpinBox;
+    every->setObjectName(QStringLiteral("gridEvery"));
+    every->setRange(0.001, 100000);
+    every->setDecimals(3);
+    every->setValue(prefs.gridEvery);
+    QObject::connect(every, &QDoubleSpinBox::valueChanged, &dlg, [&prefs](double v) { prefs.gridEvery = v; });
+    auto* unit = new QComboBox;
+    unit->setObjectName(QStringLiteral("gridUnit"));
+    unit->addItems({tr("Pixels"), tr("Pouces"), tr("Centimètres"), tr("Millimètres"), tr("Points"), tr("Picas"), tr("Pourcentage")});
+    unit->setCurrentIndex(prefs.gridUnit);
+    QObject::connect(unit, &QComboBox::currentIndexChanged, &dlg, [&prefs](int i) { prefs.gridUnit = i; });
+    everyRow->addWidget(every);
+    everyRow->addWidget(unit);
+    grid2->addRow(tr("Pas :"), everyRow);
+    QSpinBox* subdivisions = spin(1, 100, prefs.subdivisions);
+    subdivisions->setObjectName(QStringLiteral("gridSubdivisions"));
+    QObject::connect(subdivisions, &QSpinBox::valueChanged, &dlg, [&prefs](int v) { prefs.subdivisions = v; });
+    grid2->addRow(tr("Subdivisions :"), subdivisions);
+    auto* slices = new QFormLayout;
+    slices->addRow(tr("Couleur des lignes :"), colorCombo(prefs.sliceColor, "sliceColor"));
+    QCheckBox* numbers = check(tr("Afficher les numéros des tranches"), prefs.showSliceNumbers);
+    QObject::connect(numbers, &QCheckBox::toggled, &dlg, [&prefs](bool on) { prefs.showSliceNumbers = on; });
+    slices->addRow(numbers);
+    stack->addWidget(page({group(tr("Repères de la zone de travail"), guides), group(tr("Repères de plan de travail"), artboard),
+                           group(tr("Repères commentés"), smart), group(tr("Grille"), grid2), group(tr("Tranches"), slices)}));
+
+    for (int k = 14; k < static_cast<int>(std::size(kPages)); ++k) stack->addWidget(notYet());
     for (const Page& p : kPages) list->addItem(QCoreApplication::translate("Preferences", p.title));
     QObject::connect(list, &QListWidget::currentRowChanged, stack, &QStackedWidget::setCurrentIndex);
     list->setCurrentRow(std::clamp(start, 0, list->count() - 1));
@@ -255,6 +440,13 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start)
     prefs.wheelZooms = wheel->isChecked();
     prefs.recentFiles = recent->value();
     prefs.historyStates = history->value();
+    prefs.quickFormat = std::min(quickFormat->currentIndex(), 2);
+    prefs.quickTransparency = quickTransparency->isChecked();
+    prefs.quickSmaller = quickSmaller->isChecked();
+    prefs.quickQuality = quickQuality->value();
+    prefs.quickAskLocation = askLocation->isChecked();
+    prefs.quickCopyright = copyrightMetadata->isChecked();
+    prefs.quickSrgb = quickSrgb->isChecked();
     prefs.useGpu = gpu->isChecked();
     return true;
 }

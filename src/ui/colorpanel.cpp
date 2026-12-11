@@ -4,6 +4,7 @@
 
 #include <QMouseEvent>
 #include <QPainter>
+#include <QSettings>
 
 namespace {
 constexpr int kMargin = 8, kWell = 48, kHueWidth = 18, kGap = 8;
@@ -116,13 +117,68 @@ void ColorPanel::mouseReleaseEvent(QMouseEvent*)
 
 // ---------------------------------------------------------------- nuancier
 
+SwatchStore& SwatchStore::instance()
+{
+    static SwatchStore store;
+    return store;
+}
+
+QList<QPair<QColor, QString>> SwatchStore::user() const
+{
+    QList<QPair<QColor, QString>> out;
+    QSettings s;
+    const int n = s.beginReadArray(QStringLiteral("swatches"));
+    for (int i = 0; i < n; ++i) {
+        s.setArrayIndex(i);
+        const QColor c(s.value(QStringLiteral("color")).toString());
+        if (c.isValid()) out.append({c, s.value(QStringLiteral("name")).toString()});
+    }
+    s.endArray();
+    return out;
+}
+
+void SwatchStore::add(const QColor& color, const QString& name)
+{
+    QList<QPair<QColor, QString>> all = user();
+    all.append({color, name});
+    QSettings s;
+    s.beginWriteArray(QStringLiteral("swatches"), static_cast<int>(all.size()));
+    for (int i = 0; i < all.size(); ++i) {
+        s.setArrayIndex(i);
+        s.setValue(QStringLiteral("color"), all[i].first.name());
+        s.setValue(QStringLiteral("name"), all[i].second);
+    }
+    s.endArray();
+    emit changed();
+}
+
+QString SwatchStore::nextName() const
+{
+    return tr("Nuancier %1").arg(user().size() + 1);
+}
+
 SwatchesPanel::SwatchesPanel(ToolState* tools, QWidget* parent) : QWidget(parent), tools_(tools)
 {
     setMinimumSize(220, 100);
+    setMouseTracking(true);
+    reload();
+    connect(&SwatchStore::instance(), &SwatchStore::changed, this, &SwatchesPanel::reload);
+}
+
+void SwatchesPanel::reload()
+{
+    colors_.clear();
+    names_.clear();
     for (int g = 0; g <= 10; ++g) colors_ << QColor::fromHsvF(0, 0, float(1 - g / 10.0)); // gris
     // Teintes vives, claires, puis sombres
     for (const auto& [s, v] : {std::pair{1.0, 1.0}, std::pair{0.45, 1.0}, std::pair{1.0, 0.6}, std::pair{0.6, 0.35}})
         for (int h = 0; h < 12; ++h) colors_ << QColor::fromHsvF(float(h / 12.0), float(s), float(v));
+    for (int i = 0; i < colors_.size(); ++i) names_ << QString();
+    for (const auto& [c, name] : SwatchStore::instance().user()) { // les nuances de l'utilisateur, à la suite
+        colors_ << c;
+        names_ << name;
+    }
+    update();
 }
 
 void SwatchesPanel::paintEvent(QPaintEvent*)
@@ -142,6 +198,7 @@ void SwatchesPanel::mousePressEvent(QMouseEvent* e)
     if (pos.x() < 0 || pos.y() < 0 || pos.x() / kCell >= columns()) return;
     const int i = (pos.y() / kCell) * columns() + pos.x() / kCell;
     if (i >= colors_.size()) return;
+    if (!names_.value(i).isEmpty()) setToolTip(names_[i]);
     // Clic : couleur de premier plan ; Ctrl + clic : couleur d'arrière-plan
     (e->modifiers() & Qt::ControlModifier ? tools_->background : tools_->foreground) = colors_[i];
     emit changed();

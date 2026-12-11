@@ -1,0 +1,324 @@
+#include "selectmodify.h"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdint>
+#include <unordered_map>
+#include <vector>
+
+namespace img {
+
+namespace {
+
+// Valeurs de la sélection (0 à 1) sur un rectangle qui peut dépasser du document.
+struct Window {
+    Rect r;
+    std::vector<float> v;
+    float& at(int x, int y) { return v[static_cast<size_t>(y) * r.w + x]; }
+    float at(int x, int y) const { return v[static_cast<size_t>(y) * r.w + x]; }
+};
+
+// Le cadre de la sélection agrandi de halo ; hors du document : 0 aux limites de la zone de travail, sinon
+// la valeur du bord le plus proche (la sélection se prolonge).
+Window readWindow(const Mask& m, int halo, bool atCanvasBounds)
+{
+    const Rect b = m.bounds();
+    Window w;
+    w.r = {b.x - halo, b.y - halo, b.w + 2 * halo, b.h + 2 * halo};
+    w.v.assign(static_cast<size_t>(w.r.w) * w.r.h, 0.0f);
+    std::vector<uint8_t> row(static_cast<size_t>(m.width()));
+    for (int y = 0; y < w.r.h; ++y) {
+        int dy = w.r.y + y;
+        if (dy < 0 || dy >= m.height()) {
+            if (atCanvasBounds) continue;
+            dy = std::clamp(dy, 0, m.height() - 1);
+        }
+        m.readRow(dy, 0, m.width(), row.data());
+        for (int x = 0; x < w.r.w; ++x) {
+            int dx = w.r.x + x;
+            if (dx < 0 || dx >= m.width()) {
+                if (atCanvasBounds) continue;
+                dx = std::clamp(dx, 0, m.width() - 1);
+            }
+            w.at(x, y) = row[static_cast<size_t>(dx)] / 255.0f;
+        }
+    }
+    return w;
+}
+
+// Remet la partie du rectangle qui est dans le document dans un masque de la taille du document.
+Mask writeWindow(const Window& w, int width, int height)
+{
+    std::vector<uint8_t> out(static_cast<size_t>(width) * height, 0);
+    const Rect in = w.r.intersected({0, 0, width, height});
+    for (int y = in.y; y < in.bottom(); ++y)
+        for (int x = in.x; x < in.right(); ++x)
+            out[static_cast<size_t>(y) * width + x] =
+                static_cast<uint8_t>(std::clamp(w.at(x - w.r.x, y - w.r.y) * 255.0f + 0.5f, 0.0f, 255.0f));
+    return Mask::fromBytes(width, height, out.data(), width);
+}
+
+// Transformée de distance euclidienne (Felzenszwalb et Huttenlocher) : distance de chaque pixel au centre du
+// germe le plus proche (0 sur un germe).
+constexpr float kFar = 1e20f;
+
+void distance1d(const float* f, int n, float* d, std::vector<int>& v, std::vector<double>& z)
+{
+    v.assign(static_cast<size_t>(n), 0);
+    z.assign(static_cast<size_t>(n) + 1, 0.0);
+    const auto meet = [f](int q, int p) {
+        return ((static_cast<double>(f[q]) + double(q) * q) - (static_cast<double>(f[p]) + double(p) * p)) / (2.0 * (q - p));
+    };
+    int k = 0;
+    z[0] = -1e30;
+    z[1] = 1e30;
+    for (int q = 1; q < n; ++q) {
+        double s = meet(q, v[static_cast<size_t>(k)]);
+        while (s <= z[static_cast<size_t>(k)]) {
+            --k;
+            s = meet(q, v[static_cast<size_t>(k)]);
+        }
+        ++k;
+        v[static_cast<size_t>(k)] = q;
+        z[static_cast<size_t>(k)] = s;
+        z[static_cast<size_t>(k) + 1] = 1e30;
+    }
+    k = 0;
+    for (int q = 0; q < n; ++q) {
+        while (z[static_cast<size_t>(k) + 1] < q) ++k;
+        const int p = v[static_cast<size_t>(k)];
+        d[q] = static_cast<float>(double(q - p) * (q - p) + f[p]);
+    }
+}
+
+std::vector<float> distanceTransform(const std::vector<bool>& seeds, int w, int h)
+{
+    std::vector<float> g(seeds.size());
+    for (size_t i = 0; i < seeds.size(); ++i) g[i] = seeds[i] ? 0.0f : kFar;
+    std::vector<int> v;
+    std::vector<double> z;
+    std::vector<float> col(static_cast<size_t>(h)), out(static_cast<size_t>(std::max(w, h)));
+    for (int x = 0; x < w; ++x) {
+        for (int y = 0; y < h; ++y) col[static_cast<size_t>(y)] = g[static_cast<size_t>(y) * w + x];
+        distance1d(col.data(), h, out.data(), v, z);
+        for (int y = 0; y < h; ++y) g[static_cast<size_t>(y) * w + x] = out[static_cast<size_t>(y)];
+    }
+    for (int y = 0; y < h; ++y) {
+        float* rowp = g.data() + static_cast<size_t>(y) * w;
+        distance1d(rowp, w, out.data(), v, z);
+        for (int x = 0; x < w; ++x) rowp[x] = std::sqrt(std::min(out[static_cast<size_t>(x)], kFar));
+    }
+    return g;
+}
+
+enum class Morph { Expand, Contract, Border };
+
+Mask morphology(const Mask& m, int r, Morph kind, bool atCanvasBounds)
+{
+    if (m.empty() || r <= 0) return kind == Morph::Border ? Mask(m.width(), m.height()) : m;
+    Window w = readWindow(m, r + 1, kind == Morph::Border || atCanvasBounds);
+    const size_t n = w.v.size();
+    std::vector<bool> seeds(n);
+    Window out = w;
+    if (kind == Morph::Border) std::fill(out.v.begin(), out.v.end(), 0.0f);
+    for (int pass = 0; pass < (kind == Morph::Border ? 2 : 1); ++pass) {
+        for (size_t i = 0; i < n; ++i) {
+            const bool selected = w.v[i] >= 0.5f;
+            seeds[i] = kind == Morph::Contract ? !selected : (pass == 0 ? selected : !selected);
+        }
+        const std::vector<float> d = distanceTransform(seeds, w.r.w, w.r.h);
+        for (size_t i = 0; i < n; ++i) {
+            const float reach = std::clamp(static_cast<float>(r) + 1.0f - d[i], 0.0f, 1.0f);
+            switch (kind) {
+            case Morph::Expand: out.v[i] = std::max(w.v[i], reach); break;
+            case Morph::Contract: out.v[i] = 1.0f - std::max(1.0f - w.v[i], reach); break;
+            case Morph::Border:
+                // 1er passage : les pixels hors sélection, selon leur distance à la sélection ; 2e : l'inverse
+                if ((w.v[i] >= 0.5f) == (pass == 1)) out.v[i] = std::clamp(1.0f - (d[i] - 1.0f) / static_cast<float>(r), 0.0f, 1.0f);
+                break;
+            }
+        }
+    }
+    return writeWindow(out, m.width(), m.height());
+}
+
+// Flou séparable d'un rectangle par un noyau symétrique (k[0] au centre) ; hors du rectangle : 0.
+void convolve(Window& w, const std::vector<float>& k)
+{
+    const int r = static_cast<int>(k.size()) - 1;
+    std::vector<float> tmp(w.v.size(), 0.0f);
+    for (int y = 0; y < w.r.h; ++y)
+        for (int x = 0; x < w.r.w; ++x) {
+            float s = 0;
+            for (int i = -r; i <= r; ++i) {
+                const int xx = x + i;
+                if (xx >= 0 && xx < w.r.w) s += w.at(xx, y) * k[static_cast<size_t>(std::abs(i))];
+            }
+            tmp[static_cast<size_t>(y) * w.r.w + x] = s;
+        }
+    for (int y = 0; y < w.r.h; ++y)
+        for (int x = 0; x < w.r.w; ++x) {
+            float s = 0;
+            for (int i = -r; i <= r; ++i) {
+                const int yy = y + i;
+                if (yy >= 0 && yy < w.r.h) s += tmp[static_cast<size_t>(yy) * w.r.w + x] * k[static_cast<size_t>(std::abs(i))];
+            }
+            w.at(x, y) = s;
+        }
+}
+
+} // namespace
+
+Mask expandSelection(const Mask& m, int radius, bool atCanvasBounds) { return morphology(m, radius, Morph::Expand, atCanvasBounds); }
+
+Mask contractSelection(const Mask& m, int radius, bool atCanvasBounds) { return morphology(m, radius, Morph::Contract, atCanvasBounds); }
+
+Mask borderSelection(const Mask& m, int width) { return morphology(m, width, Morph::Border, true); }
+
+Mask smoothSelection(const Mask& m, int radius, bool atCanvasBounds)
+{
+    if (m.empty()) return m;
+    Window w = readWindow(m, std::max(0, radius) + 1, atCanvasBounds);
+    if (radius > 0) {
+        // Moyenne sur un carré de côté 2 r + 1 : bords du rectangle prolongés (le rectangle déborde déjà
+        // d'un pixel au-delà du rayon, donc sur des zéros ou sur la sélection prolongée)
+        const int r = radius;
+        Window tmp = w;
+        for (int y = 0; y < w.r.h; ++y)
+            for (int x = 0; x < w.r.w; ++x) {
+                float s = 0;
+                for (int i = -r; i <= r; ++i) s += w.at(std::clamp(x + i, 0, w.r.w - 1), y);
+                tmp.at(x, y) = s / static_cast<float>(2 * r + 1);
+            }
+        for (int y = 0; y < w.r.h; ++y)
+            for (int x = 0; x < w.r.w; ++x) {
+                float s = 0;
+                for (int i = -r; i <= r; ++i) s += tmp.at(x, std::clamp(y + i, 0, w.r.h - 1));
+                w.at(x, y) = s / static_cast<float>(2 * r + 1);
+            }
+    }
+    for (float& v : w.v) v = v >= 0.5f ? 1.0f : 0.0f;
+    return writeWindow(w, m.width(), m.height());
+}
+
+Mask featherSelection(const Mask& m, float radius, bool atCanvasBounds)
+{
+    float sigma = std::max(0.0f, radius);
+    if (sigma < 0.1f || m.empty()) return m;
+    if (sigma < 1.0f) sigma = std::pow(sigma, 0.57f); // réponse mesurée des petits rayons (PhotoCraft)
+    sigma = std::min(sigma, 1000.0f);
+    const int reach = static_cast<int>(std::ceil(sigma * 3.0f));
+    std::vector<float> k(static_cast<size_t>(reach) + 1);
+    float sum = 0;
+    for (int i = 0; i <= reach; ++i) {
+        k[static_cast<size_t>(i)] = std::exp(-static_cast<float>(i * i) / (2 * sigma * sigma));
+        sum += i == 0 ? k[0] : 2 * k[static_cast<size_t>(i)];
+    }
+    for (float& v : k) v /= sum;
+    // Sans « limites de la zone de travail », la sélection est prolongée au-delà du document sur toute la
+    // portée du flou ; le rectangle dépasse d'autant pour que ses propres bords (des zéros) n'interviennent pas
+    Window w = readWindow(m, 2 * reach + 1, atCanvasBounds);
+    convolve(w, k);
+    return writeWindow(w, m.width(), m.height());
+}
+
+Mask strokeBand(const Mask& edge, int width, int location)
+{
+    width = std::clamp(width, 1, 250);
+    const int out = location == 0 ? 0 : location == 2 ? width : width / 2;
+    const int in = width - out;
+    Mask band = out > 0 ? expandSelection(edge, out, true) : edge;
+    if (in > 0) band.combine(contractSelection(edge, in, true), Mask::Op::Subtract);
+    else band.combine(edge, Mask::Op::Subtract);
+    return band;
+}
+
+bool hasVisibleOutline(const Mask& m)
+{
+    for (int ty = 0; ty < m.tilesY(); ++ty)
+        for (int tx = 0; tx < m.tilesX(); ++tx)
+            if (const MaskTile* t = m.tile(tx, ty))
+                for (uint8_t v : t->v)
+                    if (v >= 128) return true;
+    return false;
+}
+
+Mask growSelection(const Mask& m, const uint8_t* rgba, std::ptrdiff_t stride, int tolerance, bool contiguous)
+{
+    const int w = m.width(), h = m.height();
+    if (m.empty() || w <= 0 || h <= 0) return m;
+    const auto px = [&](int x, int y) { return rgba + y * stride + static_cast<std::ptrdiff_t>(x) * 4; };
+    const auto key = [](const uint8_t* p) { return uint32_t(p[0]) | uint32_t(p[1]) << 8 | uint32_t(p[2]) << 16 | uint32_t(p[3]) << 24; };
+
+    // Couleurs des pixels sélectionnés à plus de 50 %, rangées par cases de la taille de la tolérance
+    std::vector<uint8_t> sel(static_cast<size_t>(w) * h);
+    for (int y = 0; y < h; ++y) m.readRow(y, 0, w, sel.data() + static_cast<size_t>(y) * w);
+    const int cell = tolerance + 1;
+    const auto cellKey = [cell](int r, int g, int b) { return uint32_t(r / cell) | uint32_t(g / cell) << 8 | uint32_t(b / cell) << 16; };
+    std::unordered_map<uint32_t, std::vector<std::array<uint8_t, 4>>> cells;
+    std::unordered_map<uint32_t, bool> seen;
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) {
+            if (sel[static_cast<size_t>(y) * w + x] < 128) continue;
+            const uint8_t* p = px(x, y);
+            if (!seen.emplace(key(p), true).second) continue;
+            cells[cellKey(p[0], p[1], p[2])].push_back({p[0], p[1], p[2], p[3]});
+        }
+    if (cells.empty()) return m;
+    std::unordered_map<uint32_t, bool> memo;
+    const auto matches = [&](const uint8_t* p) {
+        const uint32_t k = key(p);
+        if (const auto it = memo.find(k); it != memo.end()) return it->second;
+        bool found = false;
+        const int cr = p[0] / cell, cg = p[1] / cell, cb = p[2] / cell;
+        for (int dr = -1; dr <= 1 && !found; ++dr)
+            for (int dg = -1; dg <= 1 && !found; ++dg)
+                for (int db = -1; db <= 1 && !found; ++db) {
+                    if (cr + dr < 0 || cg + dg < 0 || cb + db < 0) continue;
+                    const auto it = cells.find(uint32_t(cr + dr) | uint32_t(cg + dg) << 8 | uint32_t(cb + db) << 16);
+                    if (it == cells.end()) continue;
+                    for (const auto& c : it->second) {
+                        int d = 0;
+                        for (int i = 0; i < 4; ++i) d = std::max(d, std::abs(int(c[static_cast<size_t>(i)]) - int(p[i])));
+                        if (d <= tolerance) {
+                            found = true;
+                            break;
+                        }
+                    }
+                }
+        memo.emplace(k, found);
+        return found;
+    };
+
+    std::vector<uint8_t> out(sel.size());
+    for (size_t i = 0; i < sel.size(); ++i) out[i] = sel[i] >= 128 ? 255 : 0;
+    if (contiguous) {
+        // Depuis le bord de la sélection, de proche en proche
+        std::vector<std::pair<int, int>> stack;
+        for (int y = 0; y < h; ++y)
+            for (int x = 0; x < w; ++x)
+                if (out[static_cast<size_t>(y) * w + x]) stack.emplace_back(x, y);
+        while (!stack.empty()) {
+            const auto [x, y] = stack.back();
+            stack.pop_back();
+            const std::pair<int, int> next[4] = {{x - 1, y}, {x + 1, y}, {x, y - 1}, {x, y + 1}};
+            for (const auto& [nx, ny] : next) {
+                if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+                uint8_t& o = out[static_cast<size_t>(ny) * w + nx];
+                if (o || !matches(px(nx, ny))) continue;
+                o = 255;
+                stack.emplace_back(nx, ny);
+            }
+        }
+    } else {
+        for (int y = 0; y < h; ++y)
+            for (int x = 0; x < w; ++x) {
+                uint8_t& o = out[static_cast<size_t>(y) * w + x];
+                if (!o && matches(px(x, y))) o = 255;
+            }
+    }
+    return Mask::fromBytes(w, h, out.data(), w);
+}
+
+} // namespace img

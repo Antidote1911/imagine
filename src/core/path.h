@@ -1,0 +1,104 @@
+// Tracés (outils Plume, panneau Tracés), comme dans Photoshop et PhotoCraft (crates/doc/src/vector.rs,
+// crates/vector/src) : des sous-tracés de courbes de Bézier cubiques, en pixels du document (y vers le bas).
+// Le segment i va de l'ancrage du point i, par sa tangente de sortie et la tangente d'entrée du point i + 1, à
+// l'ancrage du point i + 1 ; un sous-tracé fermé ajoute le segment qui revient au premier point. Un point dont
+// les tangentes sont sur l'ancrage est un sommet entre segments droits.
+// Remplissage : chaque sous-tracé est rempli seul (règle du tracé), puis combiné dans l'ordre au résultat par
+// son opération ; le premier sous-tracé agit toujours comme « Combiner » (règle de Photoshop).
+#pragma once
+
+#include "mask.h"
+#include "types.h"
+
+#include <array>
+#include <functional>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace img {
+
+struct PathPoint {
+    double x = 0, y = 0;
+    bool operator==(const PathPoint&) const = default;
+};
+
+struct Knot {
+    PathPoint anchor, in, out; // ancrage, tangente du segment qui arrive, tangente du segment qui part
+    bool smooth = false;       // point lisse : la Plume garde les deux tangentes alignées
+    static Knot corner(double x, double y) { return {{x, y}, {x, y}, {x, y}, false}; }
+    bool operator==(const Knot&) const = default;
+};
+
+enum class PathOp : uint8_t { Combine, Subtract, Intersect, Exclude };
+enum class FillRule : uint8_t { NonZero, EvenOdd };
+
+struct Subpath {
+    bool closed = false;
+    std::vector<Knot> knots;
+    PathOp op = PathOp::Combine;
+    bool operator==(const Subpath&) const = default;
+};
+
+struct Path {
+    std::vector<Subpath> subpaths;
+    FillRule rule = FillRule::NonZero;
+    bool empty() const;
+    // Rectangle des ancrages et des tangentes (x0, y0, x1, y1), qui contient la courbe
+    std::optional<std::array<double, 4>> controlBounds() const;
+    bool operator==(const Path&) const = default;
+};
+
+// Un tracé du panneau Tracés ; work : le « Tracé de travail » (au plus un, provisoire, en italique)
+struct NamedPath {
+    std::string name;
+    Path path;
+    bool work = false;
+};
+
+// Déplacement et transformation de tous les points d'un tracé (f donne la nouvelle position d'un point)
+void translatePath(Path& p, double dx, double dy);
+
+// Alignement et disposition des composants d'un tracé (barre d'options des plumes, des formes et de la Sélection de
+// tracé, comme Photoshop). subs : les sous-tracés choisis ; leurs cadres sont ceux de la courbe (x0, y0, x1, y1).
+enum class PathAlign : uint8_t { Left, HCenter, Right, Top, VCenter, Bottom };
+std::array<double, 4> subpathBounds(const Subpath& s);
+// Alignés sur frame (la zone de travail), sinon sur le cadre commun des composants (il en faut deux) ; faux : rien
+bool alignSubpaths(Path& p, const std::vector<size_t>& subs, PathAlign how, const std::array<double, 4>* frame = nullptr);
+// Bords ou centres répartis à intervalles égaux entre les deux extrêmes (il faut trois composants)
+bool distributeSubpaths(Path& p, const std::vector<size_t>& subs, PathAlign how);
+// Espaces égaux entre les composants, horizontalement ou verticalement (il en faut trois)
+bool distributeSpacing(Path& p, const std::vector<size_t>& subs, bool horizontal);
+// 0 Mettre la forme au premier plan (en fin de liste), 1 Avancer, 2 Reculer, 3 Mettre à l'arrière-plan ;
+// rend les nouveaux indices des composants choisis (dans l'ordre de subs)
+std::vector<size_t> arrangeSubpaths(Path& p, const std::vector<size_t>& subs, int how);
+void mapPath(Path& p, const std::function<std::pair<double, double>(double, double)>& f);
+
+// Points d'un sous-tracé aplati en segments droits (écart à la courbe au plus tol pixels)
+std::vector<PathPoint> flatten(const Subpath& s, double tol = 0.05);
+// Couverture du remplissage (0..1) de chaque pixel du rectangle r, ligne par ligne ; les sous-tracés ouverts
+// sont fermés implicitement. antialias faux : chaque pixel est dedans ou dehors (par son centre).
+std::vector<float> pathCoverage(const Path& p, Rect r, bool antialias = true);
+// La même chose en masque de width × height (sélection d'après un tracé)
+Mask pathMask(const Path& p, int width, int height, bool antialias = true);
+// Édition des points (Plume, Ajout et Suppression de point d'ancrage)
+// Point de la courbe du segment seg (de knots[seg] à knots[seg + 1]) au paramètre t
+PathPoint segmentPoint(const Subpath& s, size_t seg, double t);
+// Segment le plus proche de p à moins de tol pixels : son numéro et le paramètre t du point le plus proche
+std::optional<std::pair<size_t, double>> hitSegment(const Subpath& s, PathPoint p, double tol);
+// Ajoute un point lisse sur le segment seg au paramètre t, sans changer la courbe (de Casteljau) ; rend son indice
+size_t insertKnot(Subpath& s, size_t seg, double t);
+// Retire le point i ; ses voisins gardent leurs tangentes extérieures
+void deleteKnot(Subpath& s, size_t i);
+// Ajustement d'un tracé à main levée (Plume libre) : courbes à tolerance pixels près, sommets aux virages de
+// plus de 80° (pathtrace.cpp)
+Subpath fitFreehand(const std::vector<PathPoint>& points, double tolerance, bool closed);
+// Tracé d'après une sélection (« Créer un tracé de travail ») : les contours à 50 %, ajustés en courbes à
+// tolerance pixels près (pathtrace.cpp)
+Path traceSelection(const Mask& selection, double tolerance);
+// Calque › Combiner les formes › Fusionner les composants de forme (règle de PhotoCraft) : les opérations du tracé
+// fondues en contours simples, retracés d'après la couverture exacte (calculée à 4 × pour suivre le bord adouci)
+// à tolerance pixels près. Une zone vide donne un tracé vide.
+Path bakePath(const Path& path, double tolerance = 0.1);
+
+} // namespace img

@@ -237,6 +237,8 @@
 {"Image", "---", "", "---"},
 {"Image", "Recouvrement…", "", "image.trap"},
 {"Image", "---", "", "---"},
+{"Image/Analyse/Définir l'échelle de mesure", "Par défaut", "", "image.analysis.setMeasurementScale.default"},
+{"Image/Analyse/Définir l'échelle de mesure", "Personnalisé…", "", "image.analysis.setMeasurementScale.custom"},
 {"Image/Analyse/Sélectionner des points de données", "Personnalisé…", "", "image.analysis.selectDataPoints"},
 {"Image/Analyse", "Enregistrer les mesures", "", "image.analysis.recordMeasurements"},
 {"Image/Analyse", "---", "", "---"},

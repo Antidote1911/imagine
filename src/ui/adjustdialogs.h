@@ -1,0 +1,201 @@
+// Boîtes de dialogue d'Image › Réglages, avec aperçu en direct sur le calque (comme Photoshop : réglages à
+// gauche ; OK, Annuler et la case Aperçu à droite).
+#pragma once
+
+#include "session.h"
+
+#include <QColor>
+#include "colorpicker.h"
+#include <QDialog>
+#include <QPainter>
+#include <QPointer>
+#include <QPushButton>
+
+#include <functional>
+#include <memory>
+#include <optional>
+#include <utility>
+#include <vector>
+
+#include "core/adjust.h"
+
+class QBoxLayout;
+class QCheckBox;
+class QGridLayout;
+class QTimer;
+class QVBoxLayout;
+class Session;
+
+// État partagé par les fonctions d'une boîte de réglage : il vit autant que la boîte (les copies le partagent),
+// pour qu'une boîte montrée dans le panneau Propriétés survive à la fonction qui l'a construite
+template <class T>
+class Shared {
+public:
+    Shared(T value = T{}) : p_(std::make_shared<T>(std::move(value))) {}
+    operator T&() const { return *p_; }
+    const Shared& operator=(T value) const
+    {
+        *p_ = std::move(value);
+        return *this;
+    }
+    T& get() const { return *p_; }
+    T operator->() const { return *p_; } // T est un pointeur
+
+private:
+    std::shared_ptr<T> p_;
+};
+
+// Base des boîtes de réglage : chaque changement relance l'aperçu (si « Aperçu » est cochée) ; OK garde le
+// résultat en un état d'historique, Annuler rend les pixels d'avant.
+// Échantillon de couleur cliquable (ouvre le sélecteur de couleurs)
+class ColorSwatch : public QPushButton {
+public:
+    ColorSwatch(const QColor& c, std::function<void()> changed) : color_(c), changed_(std::move(changed))
+    {
+        setFixedSize(40, 22);
+        connect(this, &QPushButton::clicked, this, [this] {
+            const QColor c = ColorPickerDialog::getColor(color_, window(), QObject::tr("Sélecteur de couleurs"));
+            if (c.isValid()) setColor(c);
+        });
+    }
+    QColor color() const { return color_; }
+    void setColorQuietly(const QColor& c) // sans prévenir
+    {
+        color_ = c;
+        update();
+    }
+    void setColor(const QColor& c)
+    {
+        color_ = c;
+        update();
+        if (changed_) changed_();
+    }
+
+protected:
+    void paintEvent(QPaintEvent*) override
+    {
+        QPainter p(this);
+        p.fillRect(rect().adjusted(1, 1, -1, -1), color_);
+        p.setPen(isEnabled() ? QColor(160, 160, 160) : QColor(80, 80, 80));
+        p.drawRect(rect().adjusted(0, 0, -1, -1));
+    }
+
+private:
+    QColor color_;
+    std::function<void()> changed_;
+};
+
+
+class AdjustDialog : public QDialog {
+    Q_OBJECT
+public:
+    AdjustDialog(QWidget* parent, Session* session, const QString& title);
+    // Boîte sur le tas : modale, elle est détruite par son Owner ; montrée dans le panneau Propriétés (portée
+    // Embed), elle appartient au panneau
+    static AdjustDialog& create(QWidget* parent, Session* session, const QString& title) { return *new AdjustDialog(parent, session, title); }
+    class Owner {
+    public:
+        explicit Owner(AdjustDialog& d) : d_(d) {}
+        ~Owner()
+        {
+            if (!d_.embedded()) delete &d_;
+        }
+        Owner(const Owner&) = delete;
+        Owner& operator=(const Owner&) = delete;
+
+    private:
+        AdjustDialog& d_;
+    };
+    QGridLayout* form() const { return form_; }
+    QBoxLayout* buttons() const { return buttons_; }
+    void setAdjustment(std::function<img::Adjustment()> build);
+    void setFilter(std::function<Session::Filter()> build) { build_ = std::move(build); }
+    // Champ numérique avec son curseur dessous, sur deux lignes de la grille ; rend le champ
+    class QDoubleSpinBox* addSlider(const QString& label, double min, double max, double value, int decimals = 0);
+    // Ligne suivante de la grille : un libellé et sa commande, ou une commande sur toute la largeur
+    void addRow(const QString& label, QWidget* field);
+    void addRow(QWidget* wide);
+    void changed();
+    // Ouvre la boîte ; à OK, le réglage est gardé sous ce nom d'historique
+    bool run(const QString& label);
+    // Réglages de départ : ceux du calque de réglage modifié, sinon ceux de Photoshop
+    img::Adjustment start(img::Adjustment::Kind kind) const;
+    bool editingLayer() const { return layer_ >= 0; }
+    int editedLayer() const { return layer_; }
+
+    // Le temps de sa portée, la boîte ouverte modifie le réglage du calque index (Propriétés d'un calque de
+    // réglage) au lieu des pixels du calque actif
+    class LayerEdit {
+    public:
+        LayerEdit(int index, const img::Adjustment& current);
+        ~LayerEdit();
+    };
+    // Le temps de sa portée, la boîte construite est montrée dans host (panneau Propriétés) : pas d'OK ni
+    // d'Annuler, chaque changement s'applique au calque de réglage ; une pause (bouton de la souris relâché)
+    // l'inscrit dans l'historique. run() rend la main tout de suite, la boîte reste dans host.
+    class Embed {
+    public:
+        Embed(QWidget* host, int index, const img::Adjustment& current);
+        ~Embed();
+    };
+    bool embedded() const { return embedded_; }
+    void done(int r) override; // dans le panneau, Entrée et Échap ne ferment pas la boîte
+    void flush(); // inscrit dans l'historique le réglage appliqué, s'il ne l'est pas encore
+    // Le réglage que la boîte a mis sur le calque (encodé), pour savoir si le calque l'a toujours
+    const std::vector<uint8_t>& applied() const { return applied_; }
+    uint64_t layerUid() const { return uid_; }
+    void setAdjustmentValue(const img::Adjustment& a); // Rétablir les valeurs par défaut : le calque, puis l'historique
+    // Pipettes : la couleur (0..1) de l'image avant le réglage, au pixel p du document
+    std::optional<std::array<float, 3>> sampleImage(QPoint p) const;
+    // Les trois pipettes de Niveaux et de Courbes (noir, gris, blanc) ; picked reçoit le prélèvement
+    QWidget* pointPickers(std::function<void(img::PointPicker, const std::array<float, 3>&)> picked);
+
+private:
+    void refresh();
+    int layerIndex() const; // le calque modifié, retrouvé par son identifiant
+    int layer_ = -1;
+    uint64_t uid_ = 0;
+    bool embedded_ = false;
+    std::vector<uint8_t> applied_, committed_;
+    QString label_;
+    QTimer* commitTimer_ = nullptr;
+    std::optional<img::Adjustment> initial_;
+    std::function<img::Adjustment()> adjustment_;
+    Session* session_;
+    QPointer<Session> guard_;
+    QGridLayout* form_;
+    QBoxLayout* buttons_;
+    QCheckBox* preview_;
+    std::function<Session::Filter()> build_;
+    bool pending_ = false;
+    int rows_ = 0;
+};
+
+bool runBrightnessContrast(QWidget* parent, Session* session);
+bool runPosterize(QWidget* parent, Session* session);
+bool runThreshold(QWidget* parent, Session* session);
+bool runExposure(QWidget* parent, Session* session);
+bool runHueSaturation(QWidget* parent, Session* session);
+bool runLevels(QWidget* parent, Session* session);
+bool runCurves(QWidget* parent, Session* session);
+bool runVibrance(QWidget* parent, Session* session);
+bool runColorBalance(QWidget* parent, Session* session);
+bool runBlackWhite(QWidget* parent, Session* session);
+bool runPhotoFilter(QWidget* parent, Session* session);
+bool runChannelMixer(QWidget* parent, Session* session);
+bool runGradientMap(QWidget* parent, Session* session, const class QColor& from, const QColor& to);
+bool runSelectiveColor(QWidget* parent, Session* session);
+bool runShadowsHighlights(QWidget* parent, Session* session);
+bool runColorLookup(QWidget* parent, Session* session);
+bool runHdrToning(QWidget* parent, Session* session);
+bool runReplaceColor(QWidget* parent, Session* session, const QColor& initial);
+bool runMatchColor(QWidget* parent, Session* session, const std::vector<std::pair<QString, Session*>>& documents);
+// Calques de remplissage : la boîte modifie en direct le remplissage du calque index ; OK garde l'état (label),
+// Annuler rend le remplissage d'avant. Rend true à OK.
+bool runSolidColorFill(QWidget* parent, Session* session, int index, const QString& label);
+bool runGradientFill(QWidget* parent, Session* session, int index, const QString& label);
+bool runPatternFill(QWidget* parent, Session* session, int index, const QString& label);
+void setFillPattern(img::FillContent& f, const img::Pattern& p);
+// Egaliser avec une sélection : « la zone sélectionnée uniquement » (false) ou « toute l'image en fonction de
+// la zone sélectionnée » (true)
+std::optional<bool> askEqualize(QWidget* parent);

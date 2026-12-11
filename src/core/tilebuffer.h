@@ -38,7 +38,14 @@ public:
 
     // Valeur des pixels hors des tuiles présentes (à régler sur un tampon vide).
     Rgba8 fillValue() const { return fill_; }
-    void setFillValue(Rgba8 premultiplied) { fill_ = premultiplied; }
+    void setFillValue(Rgba8 premultiplied)
+    {
+        fill_ = premultiplied;
+        touch();
+    }
+    // Révision du contenu : changée par toute écriture, tirée d'un compteur global. Deux tampons de même révision ont
+    // le même contenu (l'un est une copie non modifiée de l'autre) : sert de clé aux caches (masque effectif).
+    uint64_t revision() const { return rev_; }
 
     // Tuile en lecture : nullptr si elle est absente (elle vaut alors fillValue() partout).
     const Tile* tile(int tx, int ty) const
@@ -51,11 +58,25 @@ public:
     // Pose une tuile toute faite (lecture d'un fichier) ; nullptr la retire.
     void setTile(int tx, int ty, std::shared_ptr<Tile> tile);
     const Map& tiles() const { return tiles_; }
+    // Mêmes tuiles partagées (copie sans modification) : sans lire les pixels
+    bool sameTiles(const TileBuffer& o) const
+    {
+        if (tiles_.size() != o.tiles_.size()) return false;
+        for (const auto& [k, t] : tiles_) {
+            const auto it = o.tiles_.find(k);
+            if (it == o.tiles_.end() || it->second != t) return false;
+        }
+        return true;
+    }
 
     Rgba8 pixel(int x, int y) const;
     // Remplit un rectangle ; les tuiles entièrement couvertes partagent une seule tuile.
     void fillRect(Rect r, Rgba8 premultiplied);
-    void clear() { tiles_.clear(); }
+    void clear()
+    {
+        tiles_.clear();
+        touch();
+    }
     // Ne garde que ce qui est dans le rectangle r (le reste reprend la valeur de remplissage).
     void clip(Rect r);
     // Retire les tuiles qui valent partout la valeur de remplissage.
@@ -70,8 +91,10 @@ public:
     size_t allocatedTiles() const { return tiles_.size(); }
 
 private:
+    void touch();
     Map tiles_;
     Rgba8 fill_{};
+    uint64_t rev_ = 0;
 };
 
 } // namespace img

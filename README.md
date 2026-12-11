@@ -11,26 +11,187 @@ The interface is in French for now.
 
 ## Status (version 0.1)
 
-- Interface laid out like Photoshop: options bar, toolbar (all 71 tools, 15 of them working), complete
-  menus in French (commands not done yet are greyed out), panels of the "Essentials" workspace
-- Tabbed documents, layers with opacity, visibility and 13 blend modes; each layer has its own position and
+- Interface laid out like Photoshop: options bar, toolbar (all 71 tools, 17 of them working), complete
+  menus in French (commands not done yet are greyed out), panels of the "Essentials" workspace with the column of
+  panels collapsed to icons; PhotoCraft's look: its own title bar holding the menus, flat fields, drop shadow
+  under the image
+- Tabbed documents, layers with opacity, visibility and all 27 Photoshop blend modes; each layer has its own position and
   keeps what falls outside the document (Move tool)
 - Locked "Background" layer as in Photoshop (opaque, always at the bottom; becomes a layer with a click on its
   lock or a double-click)
 - Layer groups (pass through or isolated, with a mask), opened or closed in the Layers panel; layer locks
   (transparent pixels, image pixels, position, all); several layers selected at once (Ctrl + click,
   Shift + click) to group, merge, delete or move them
-- Selections: rectangle, ellipse, single row, single column, lasso, polygonal lasso; add, subtract, intersect;
-  select all, deselect, reselect, inverse; the brush and the eraser respect the selection
-- Cut, copy, paste (system clipboard), clear; fill, paint bucket, gradient
+- Selections: rectangle, ellipse, single row, single column, lasso, polygonal lasso, magic wand; add, subtract,
+  intersect; feather; select all, deselect, reselect, inverse; Select › Modify (border, smooth, expand,
+  contract, feather), grow, similar; the brush and the eraser respect the selection
+- Pencil (hard edge, auto erase); eraser in brush, pencil or block mode
+- Airbrush build-up
+- Paint symmetry (vertical, horizontal, dual axis, diagonal, radial, mandala)
+- Stroke smoothing (Smoothing % with Pulled String Mode, Stroke Catch-Up, Catch-Up on Stroke End, Adjust for Zoom)
+- Brushes panel with the General Brushes presets; Edit › Define Brush Preset turns the selection into a sampled tip
+- Brush Settings panel (F5): tip angle, roundness and flips, Shape Dynamics, Scattering, Color Dynamics and Transfer, with a stroke preview
+- Retouching tools (rules from PhotoCraft, measured on Photoshop): Blur, Sharpen (Protect Detail), Smudge
+  (finger painting), Dodge and Burn (range, exposure, Protect Tones), Sponge (desaturate or saturate,
+  Vibrance), Color Replacement and Background Eraser (sampling, limits, tolerance); Alt swaps Dodge and Burn, Blur and Sharpen
+- Magic Eraser (tolerance, contiguous, all layers, opacity; the Background becomes Layer 0)
+- Clone Stamp (Alt-click sets the source; Aligned; sample current layer, current and below, or all layers) and the
+  Clone Source panel: five sources, even in another document, offset, scale, angle, flips and the source overlay
+- History Brush and the eraser's Erase to History, from the document as it was opened
+- Healing Brush: Alt+click sets the source (shared with the Clone Stamp); the copied texture takes the colour
+  and lighting around the stroke (Poisson blending, from PhotoCraft); Replace mode, Aligned, Sample
+- Content-Aware fill (multi-scale PatchMatch, after PhotoCraft): Edit › Fill › Content-Aware, Spot Healing Brush
+  (its default type) and the Patch tool
+- Content-Aware Move: drag a selection; its old place is filled from its surroundings (Move) or kept (Extend)
+- Mixer Brush (`B`): wet paint that picks up and blends the layer's colours
+- Selection Brush (`L`): a brush stroke paints the selection (Alt subtracts)
+- Art History Brush (`Y`): oriented dabs paint the source history state in eight styles
+- Magnetic Lasso (`L`): the border snaps to the image's edges as the pointer moves
+- Note tool (`I`) and Notes panel: notes with an author and a colour, kept in the document
+- Count tool (`I`): numbered markers in count groups, kept in the document and its history
+- Quick Selection tool (`W`): the selection grows to the image's edges from a brush stroke
+- Patterns: Patterns panel, Edit › Define Pattern, Fill and Paint Bucket with a pattern, Pattern Stamp tool
+  (`S`), pattern source of the Healing Brush, Pattern fill layer
+- Gradients panel and gradient picker: gradient presets in groups, with colour and opacity stops
+- Adjustments panel: one click adds an adjustment layer
+- Histogram panel: channels, source, statistics, level under the pointer
+- Navigator panel: thumbnail with the view frame, zoom field and slider
+- Properties panel: document (canvas size and orientation, rulers, grids, guides), layer (Transform W/H/X/Y, Align and
+  Distribute, Quick Actions), layer mask and vector mask (Density, Feather, Refine, mask buttons)
+- Layer mask display: Alt + click its thumbnail shows it alone, `\` shows it as a red overlay; Mask Options… sets
+  the overlay colour and opacity
+- Info panel (F8): color under the pointer, position, selection size, document size; Color Sampler tool (up to
+  10 points, saved with the document); each readout and each point has its own mode (actual, grayscale, RGB, Web,
+  HSB, CMYK, Lab, total ink, opacity)
+- Remove tool: paint over an object (or around it) and it is replaced by its surroundings
+- Spot Healing Brush: the stroke is filled from around it (Content-Aware, Create Texture or Proximity Match)
+  and blended in
+- Patch: lasso a selection, then drag it to repair it from elsewhere (Source) or to copy it there
+  (Destination), blended in
+- Red Eye: click on a red pupil or drag a rectangle around the eye (Pupil Size, Darken Amount)
+- Ruler: measure line and protractor (Alt), saved with the document, values in the options bar (in pixels or in the measurement scale's units), Straighten Layer (Alt: no crop)
+- Image › Analysis (rules from PhotoCraft): Set Measurement Scale, Select Data Points, Record Measurements (selection: area,
+  perimeter, circularity, gray values per 8-connected feature; ruler: length and angle; count), Measurement Log panel with
+  CSV export, Place Scale Marker
+- Image › Adjustments with live preview: Brightness/Contrast, Levels, Curves, Exposure, Vibrance, Hue/Saturation, Color Balance,
+  Black & White, Photo Filter, Channel Mixer, Gradient Map, Selective Color, Shadows/Highlights,
+  Color Lookup (.cube), HDR Toning, Match Color, Replace Color, Invert, Posterize, Threshold,
+  Desaturate, Equalize (formulas measured on Photoshop, from PhotoCraft); Levels and Curves black, gray and white point
+  eyedroppers that sample the image, from the dialog as from the Properties panel; Auto and Auto Color Correction
+  Options (algorithm, snap neutral midtones, target colors and clipping); Black & White Auto; Replace Color with
+  Add/Subtract from Sample and Localized Color Clusters; Curves pencil mode (draw, Shift for straight segments,
+  Smooth, back to points); Tab / Shift+Tab hide the panels; shape layer strokes (color, width, solid/dashed/dotted, inside/center/outside, caps
+  and corners); Gradient Editor (presets, smoothness, color and opacity
+  stops, midpoints) and the Perceptual, Linear, Classic and Smooth interpolation methods, for the Gradient tool,
+  Gradient Map, gradient fill layers and Gradient Overlay
+- Filter menu with live preview (rules from PhotoCraft): Average, Blur, Blur More, Box, Gaussian, Motion,
+  Radial, Surface, Smart, Shape and Lens Blur; Blur Gallery (Field, Iris, Tilt-Shift, Path, Spin); Add Noise, Despeckle, Dust & Scratches, Median, Reduce Noise; Sharpen, Sharpen More,
+  Sharpen Edges, Unsharp Mask, Smart Sharpen; Twirl, Pinch, Spherize, Ripple, Wave, Polar Coordinates, Displace, Shear,
+  ZigZag; Facet, Fragment, Mosaic, Color Halftone, Crystallize, Mezzotint, Pointillize; Clouds, Difference
+  Clouds, Fibers, Lens Flare, Lighting Effects; Diffuse, Emboss, Find Edges, Solarize, Tiles, Trace Contour, Wind, Oil Paint, Extrude; High Pass, Minimum, Maximum,
+  Offset, Custom, HSB/HSL; De-Interlace, NTSC Colors; Last Filter (Ctrl+Alt+F)
+- Adjustment layers: the 16 of Photoshop (Layer › New Adjustment Layer and the Layers panel button), with mask,
+  opacity and blend mode; edited live in the Properties panel (clip to layer, hold for previous state, reset, visibility,
+  delete); saved in `.imagine`
+- Fill layers: Solid Color and Gradient (five styles, angle, scale, align with layer); Layer › Rasterize
+- Clipping masks (Ctrl+Alt+G, Alt+click on the line between two layers, "Use Previous Layer to Create Clipping Mask"; adjustment layers can be a base); fill opacity
+- Advanced blending: channels, knockout (none, shallow, deep), Blend If with split sliders, and the five group options (blend interior effects, blend clipped layers, transparency shapes, layer and vector masks hide effects)
+- Painting modes as in Photoshop: every blend mode for the brush, paint bucket, gradient and Fill, plus Behind
+  and Clear
+- Cut, copy, paste (system clipboard), paste in place, paste into and outside a selection, clear; fill, paint bucket, gradient
 - Layer masks: reveal or hide all or the selection, from transparency, apply, delete, enable, link; paint them
   with the brush, eraser, fill, paint bucket and gradient
 - Free transform (scale, rotate, skew, move) of a layer or of the selection, with repeat; arbitrary image rotation
+- Paths: Pen, Freeform Pen and Curvature Pen (`P`), Add, Delete and Convert Anchor Point, Path Selection and Direct Selection (`A`); Paths panel (work path, saved paths, fill, stroke, load as selection with Ctrl+Enter, make work path from the selection); paths follow crops, resizes and rotations
+- Layer styles: drop shadow, inner shadow, outer and inner glow, bevel and emboss, satin, color, gradient and pattern overlays, stroke; Layer Style dialog with live preview, global light, copy/paste/clear style, scale effects, hide all effects, rasterize style, create layers from the effects; `fx` and the effects list in the Layers panel; Styles panel (presets, New Style)
+- Channels panel: RGB, Red, Green, Blue and alpha channels (`Ctrl+2` to `Ctrl+9`), one channel shown alone or as a colored overlay, painting into a channel, Save Selection and Load Selection, Channel Options
+- Selection tools: drag inside the selection or use the arrow keys to move its outline; Space while drawing moves the shape; Alt when releasing the Lasso switches to straight segments
+- Layer › Hide Layers, Link Layers (linked layers move together), Select Linked Layers
+- Edit › Purge (Undo, Clipboard, Histories, All)
+- Edit › Transform › Distort and Perspective (Ctrl-drag a corner for free corners)
+- File › Scripts › Image Processor (JPEG into a « JPEG » subfolder, optional fit, copyright)
+- File › Scripts › Load Files into Stack (one layer per file, first file on top)
+- File › Package (a folder with the document and its Links folder)
+- Edit › Search (Ctrl+F: menu commands and tools, accents and case ignored)
+- Edit › Find and Replace Text (all layers or the selected ones, forward or backward, match case, whole word, ignore accents)
+- Photoshop's Color Picker (field and slider for H, S, B, L, a, b, R, G, B; HSB, Lab, RGB, CMYK and hex fields; Only Web Colors)
+- Type › Replace All Missing Fonts, Resolve Missing Fonts, Save and Load Default Type Styles
+- Type › Warp Text: the fifteen styles, horizontal or vertical, bend and distortions, with live preview
+- Type › OpenType: ligatures, alternates, swash, ordinals, fractions, numerals, stylistic sets
+- View › Show › Smart Guides while moving a layer
+- View › Pixel Aspect Ratio: Photoshop's presets and a custom factor, with aspect ratio correction
+- Glyphs panel: the font's characters by category, recently used glyphs, double-click to insert
+- Paragraph panel: the seven alignments (justify included), indents, space before and after
+- Character panel: leading, tracking, kerning, scales, baseline shift, faux bold and italic, caps, super/subscript, underline, strikethrough
+- Type › Font Preview Size: a sample of each font in the font list
+- Layers panel filter (kind, name, effect, mode, attribute, colour, selected); Select › Find Layers, Isolate Layers
+- Window › Arrange: tile documents (2-up to 6-up, tile all), cascade or float them
+- Edit › Menus: hide menu commands or give them a colour
+- Edit › Toolbar: reorder tool groups, move tools to Extra Tools (the « … » button)
+- File › Export › Color Lookup Tables (.CUBE, from the adjustment layers)
+- File › Export › Paths to Illustrator (.ai)
+- File › Scripts › Statistics (median, mean, maximum… of a stack of images)
+- File › Automate › Contact Sheet II (folder, files or open documents; captions as type layers; optional flattening)
+- File › Open As (format chosen in the dialog, whatever the extension) and File › Automate › Fit Image
+- Window › Arrange: Match Zoom, Location, Rotation and All across open documents
+- View › Flip Horizontal: mirrors the view of a document without changing its pixels
+- Workspaces: Essentials, Photography, Painting, Pixel Art, Graphic and Web, Motion; each keeps its changes until reset; new, delete and lock
+- Status bar: editable zoom field and the document information menu (sizes, dimensions, current tool, layer count…)
+- Right-click menus: Layers panel (layer, group, several layers, thumbnail, mask, vector mask, effects), canvas (per tool), document tab
+- Double-click a type layer's thumbnail, or a text with the Move tool, to edit it; scroll bars on the document
+- Layer › Copy CSS (class, background, opacity, position, size and z-index as Photoshop writes them)
+- File › Export › Export Preferences (Quick Export format, quality, location in a `name-assets` folder, metadata)
+- File › File Info (Basic: title, author, description, keywords, copyright; kept as XMP in PNG files)
+- File › Print and Print One Copy (position, scale to media, crop and registration marks, labels, emulsion down, negative; printer or PDF)
+- File › Export › Export As and Layer › Export As (PNG, JPG, GIF; image and canvas size, Scale All with suffixes)
+- Edit › Content-Aware Scale (seam carving, with Amount, an alpha channel or skin tones to protect)
+- File › Automate › Crop and Straighten Photos (each photo of a scan opens upright in its own document)
+- Edit › Transform › Warp: Bézier grid with splits, 3 × 3 to 5 × 5 grids and the fifteen warp styles
+- View › Screen Mode: standard, full screen with menu bar, full screen (`F`, `Shift+F`)
+- Layer › Combine Shapes (unite, subtract, intersect, exclude, merge components)
+- Filter › Render › Flame, Picture Frame and Tree (PhotoCraft's renderers)
+- File › Automate › Lens Correction: corrects a folder of images, the generic profile picked from the EXIF focal length (PhotoCraft's rules)
+- Filter › Lens Correction (`Ctrl+Shift+R`): Remove Distortion, Straighten, Move Grid tools; distortion, chromatic aberration, vignette, perspective, angle, scale, auto scale, edge modes, generic lens profiles (PhotoCraft's model)
+- Filter › Liquify (`Ctrl+Shift+X`): Forward Warp, Reconstruct, Smooth, Twirl, Pucker, Bloat, Push Left, Freeze and Thaw Mask, mask options, mesh display, save and load, backdrop (PhotoCraft's algorithms)
+- File › Scripts › Flatten All Layer Effects
+- Select › Transform Selection
+- Select › Color Range (sampled colors in Lab, hue families, tones, skin tones; localized color clusters)
+- View › Actual Size, Print Size, Fit Layer(s) on Screen; Show › Pixel Grid, Selection Edges, Layer Edges
+- Layer › Delete › Hidden Layers
+- Image › Apply Image and Calculations (new channel, new document or selection)
+- File › Export › Layers to Files (BMP, JPEG, TIFF, PNG-24; visible layers only, trim)
+- Layer › Arrange › Reverse; Layer › Quick Export as PNG (the layer alone, trimmed)
+- Image › Duplicate; Layer › Rename Layer; Layer › Matting (Defringe, Remove Black Matte, Remove White Matte)
+- Edit › Stroke (inside, center or outside, mode and opacity)
+- Edit › Fade (opacity and mode of the last filter, adjustment, fill or stroke)
+- Quick Mask mode (`Q`, toolbar button): paint the selection as a red overlay
+- Auto Tone, Auto Contrast and Auto Color; Merge Visible; Select › All Layers
+- Image Size with resolution, physical units and the Resample option
+- New Document dialog laid out like Photoshop (categories and presets, recent sizes and clipboard, units, orientation, resolution, background contents)
+- New Layer dialog (clipping mask, color, mode, opacity, fill with neutral color); layer colors (right-click the eye)
+- Move tool with a selection: moves the selected pixels (Alt duplicates them, arrow keys nudge them); without a selection, Alt + drag duplicates the layer and Shift + click with Auto-Select adds a layer to the selection
+- Rulers (`Ctrl+R`), guides (drag from the rulers, New Guide, New Guide Layout, New Guides From Shape, lock, clear, edit selected), grid (`Ctrl+'`), Extras (`Ctrl+H`) and snapping (`Ctrl+Shift+;`) to guides, grid, layers, slices and document bounds
+- Move tool: Auto-Select (layer or group, Ctrl for a single click), Show Transform Controls, align and distribute buttons; Layer › Align and Layer › Distribute
+- Slices (`C`): Slice and Slice Select tools (draw, select, move, resize, stacking order, promote, divide, align and distribute, Slice Options), layer-based slices, View › Lock Slices and Clear Slices; slices are saved in `.imagine` files
+- Object Selection (`W`): drag a rectangle or a lasso around an object, or click it (Object Finder); Select › Subject and the « Select Subject » buttons find the most salient object (PhotoCraft's GrabCut and saliency method)
+- Window › Arrange › New Window: a second view of the same document (own zoom, scroll and rotation)
+- View › Pattern Preview (the document tiled around itself, moves wrap at the canvas edges, PhotoCraft's rule) and Pixel Art Preview (crisp pixels at every zoom)
+- View › Proof Setup and Proof Colors (`Ctrl+Y`): CMYK plates, Legacy Macintosh RGB, colour blindness (protanopia, deuteranopia), per window (PhotoCraft's rules)
+- Select › Convert to Shape: the selection outline becomes a shape layer filled with the foreground colour (PhotoCraft's rule)
+- Select › Sky: blue, overcast or sunset sky, also seen through branches (PhotoCraft's method)
+- Select › Focus Area…: the in-focus parts of the image, with In-Focus Range, Image Noise Level, Soften Edge and Photoshop's six outputs (PhotoCraft's method)
+- Type: Horizontal and Vertical Type and the two Type Mask tools (`T`): a click starts point text, a drag a paragraph box; font, style, size, anti-aliasing, alignment and colour in the options bar; Ctrl+Enter commits, Esc cancels; text layers stay editable through resizing and transforms; Type menu: anti-aliasing, orientation, Create Work Path, Convert to Shape, point/paragraph conversion, Rasterize Type Layer
+- Shapes: Rectangle, Ellipse, Triangle, Polygon (with stars), Star, Line (with arrowheads) and Custom Shape (34 built-in shapes from PhotoCraft, Shapes panel, Edit › Define Custom Shape) (`U`), in Shape mode (shape layers), Path mode or Pixels mode; Shift for squares, circles and 45° lines, Alt to draw from the centre, a click opens « Create Rectangle »; shape layers can be edited with the path tools and transformed with Free Transform
+- Vector masks: Layer › Vector Mask (Reveal All, Hide All, Current Path, Delete, Enable, Link) and Layer › Rasterize › Shape, Fill Content and Vector Mask
+- Perspective Crop tool (`C`): drag a box or click four corners, move each corner, Enter straightens the quad
 - Crop tool, image size, canvas size, trim, reveal all, rotation and flip of the image or of a layer
-- Brush and eraser (size, hardness, opacity, flow), pen pressure, eyedropper, hand, zoom
+- Brush and eraser (size, hardness, opacity, flow), pen pressure for size and opacity, eyedropper, hand, zoom
 - History (50 states by default)
 - Recent files, preferences (tooltips, wheel zoom, recent file list length, history states, GPU), editable
   keyboard shortcuts (Edit > Keyboard Shortcuts…)
+- Tool options are kept from one launch to the next: active tool, colours, brushes (tip and dynamics included)
+- Tool Presets panel and picker: a tool with its options (and optionally its colour) under a name
+- Modifier Keys panel: latch Shift, Ctrl and Alt for touch and pen input on the image
 - GPU display (OpenGL), merged image computed in tiles on several cores and at several scales: smooth zoom
   and scrolling on large images
 - Layered file format `.imagine` (layers, positions, masks, selection)
@@ -74,17 +235,26 @@ They are the same as in Photoshop.
 
 | Key | Action |
 |---|---|
-| V, M, L | move, rectangular or elliptical marquee, lasso (Shift + letter: next tool of the group) |
-| B, E, G, I, H, Z | brush, eraser, gradient or paint bucket, eyedropper, hand, zoom |
+| V, M, L, W | move, rectangular or elliptical marquee, lasso, magic wand (Shift + letter: next tool of the group) |
+| B, E, G, I, H, Z | brush or pencil, eraser, gradient or paint bucket, eyedropper, hand, zoom |
+| O | dodge, burn or sponge |
+| S, Y | clone stamp, history brush |
 | Ctrl+X, Ctrl+C, Ctrl+Shift+C, Ctrl+V, Ctrl+Shift+V, Del | cut, copy, copy merged, paste, paste in place, clear |
+| F5 | Brush Settings panel |
 | Shift+F5; Alt or Ctrl + Backspace | fill; fill with the foreground or background color |
 | C; Enter or double-click, Esc (crop) | crop tool; commit, cancel |
 | Ctrl+Alt+I, Ctrl+Alt+C | image size, canvas size |
+| Ctrl+L, Ctrl+M, Ctrl+U, Ctrl+B, Ctrl+Alt+Shift+B | levels, curves, hue/saturation, color balance, black & white |
+| Ctrl+I, Ctrl+Shift+U | invert, desaturate |
 | Click, Shift + click, Ctrl + click on a thumbnail (Layers panel) | target the layer or its mask, disable the mask, load as selection |
 | Ctrl + click, Shift + click on a row (Layers panel) | add a layer to the selection, select a range |
 | Ctrl+G, Ctrl+Shift+G, Ctrl+E | group layers, ungroup, merge (layer down, group, or selected layers) |
 | Ctrl+/ | lock layers |
 | Ctrl+K, Ctrl+Alt+Shift+K | preferences, keyboard shortcuts |
+| Tab, Shift+Tab | hide or show the panels, tools and options bar; the panels only |
+| Ctrl+Alt+P, Ctrl+Alt+S, F12 | close the other documents, save a copy, revert to the saved file |
+| Ctrl+Alt+Z | toggle the last history state |
+| R; Shift (drag), Esc | rotate view; 15° steps, reset |
 | Ctrl+T, Ctrl+Shift+T | free transform, repeat the last transform |
 | Shift, Alt, Ctrl (free transform) | toggle proportions or 15° steps, from the center, skew on a side handle |
 | Enter or double-click, Esc, arrows (free transform) | commit, cancel, move by 1 px (10 with Shift) |
@@ -92,7 +262,7 @@ They are the same as in Photoshop.
 | Shift, Alt while dragging (selection) | square or circle, from the center |
 | Enter, Esc, Backspace (polygonal lasso) | close, cancel, remove the last point |
 | Arrows (move) | 1 px; with Shift: 10 px |
-| Ctrl+A, Ctrl+D, Ctrl+Shift+D, Ctrl+Shift+I | select all, deselect, reselect, inverse |
+| Ctrl+A, Ctrl+D, Ctrl+Shift+D, Ctrl+Shift+I, Shift+F6 | select all, deselect, reselect, inverse, feather |
 | Space or middle button | pan the view |
 | Wheel | scroll; with Ctrl: horizontal; with Alt: zoom |
 | Alt + click (brush) | pick a color |

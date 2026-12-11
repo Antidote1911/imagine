@@ -1,5 +1,7 @@
 #include "blend.h"
 
+#include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstring>
 
@@ -7,7 +9,35 @@ namespace img {
 
 namespace {
 
-// Fonction de mélange B(cb, cs) sur des couleurs non prémultipliées dans [0, 1].
+inline float colorBurn(float cb, float cs)
+{
+    if (cb >= 1) return 1;
+    if (cs <= 0) return 0;
+    return 1 - std::min(1.0f, (1 - cb) / cs);
+}
+
+inline float colorDodge(float cb, float cs)
+{
+    if (cb <= 0) return 0;
+    if (cs >= 1) return 1;
+    return std::min(1.0f, cb / (1 - cs));
+}
+
+// Lumière vive telle que la seuille « Mélange maximal » (bords tolérants, comme PhotoCraft)
+inline float vividForHardMix(float cb, float cs)
+{
+    constexpr float edge = 1e-4f;
+    if (cs <= 0.5f) {
+        if (cb >= 1 - edge) return 1;
+        if (cs <= 0) return 0;
+        return 1 - std::min(1.0f, (1 - cb) / (2 * cs));
+    }
+    if (cb <= edge) return 0;
+    if (cs >= 1) return 1;
+    return std::min(1.0f, cb / (2 * (1 - cs)));
+}
+
+// Fonction de mélange séparable B(cb, cs) sur des couleurs non prémultipliées dans [0, 1].
 inline float mix(BlendMode m, float cb, float cs)
 {
     switch (m) {
@@ -16,8 +46,8 @@ inline float mix(BlendMode m, float cb, float cs)
     case BlendMode::Overlay: return cb <= 0.5f ? 2 * cb * cs : 1 - 2 * (1 - cb) * (1 - cs);
     case BlendMode::Darken: return std::min(cb, cs);
     case BlendMode::Lighten: return std::max(cb, cs);
-    case BlendMode::ColorDodge: return cb <= 0 ? 0 : (cs >= 1 ? 1 : std::min(1.0f, cb / (1 - cs)));
-    case BlendMode::ColorBurn: return cb >= 1 ? 1 : (cs <= 0 ? 0 : 1 - std::min(1.0f, (1 - cb) / cs));
+    case BlendMode::ColorDodge: return colorDodge(cb, cs);
+    case BlendMode::ColorBurn: return colorBurn(cb, cs);
     case BlendMode::HardLight: return cs <= 0.5f ? 2 * cb * cs : 1 - 2 * (1 - cb) * (1 - cs);
     case BlendMode::SoftLight: {
         if (cs <= 0.5f) return cb - (1 - 2 * cs) * cb * (1 - cb);
@@ -27,9 +57,85 @@ inline float mix(BlendMode m, float cb, float cs)
     case BlendMode::Difference: return std::fabs(cb - cs);
     case BlendMode::Exclusion: return cb + cs - 2 * cb * cs;
     case BlendMode::Add: return std::min(1.0f, cb + cs);
+    case BlendMode::LinearBurn: return std::max(0.0f, cb + cs - 1);
+    case BlendMode::VividLight:
+        if (cs <= 0) return 0;
+        if (cs >= 1) return 1;
+        return cs <= 0.5f ? colorBurn(cb, 2 * cs) : colorDodge(cb, 2 * (cs - 0.5f));
+    case BlendMode::LinearLight: return std::clamp(cb + 2 * cs - 1, 0.0f, 1.0f);
+    case BlendMode::PinLight: return cs <= 0.5f ? std::min(cb, 2 * cs) : std::max(cb, 2 * cs - 1);
+    case BlendMode::HardMix: return vividForHardMix(cb, cs) >= 0.5f - 1e-6f ? 1.0f : 0.0f;
+    case BlendMode::Subtract: return std::max(0.0f, cb - cs);
+    case BlendMode::Divide:
+        if (cs <= 0) return cb <= 0 ? 0.0f : 1.0f;
+        return std::min(1.0f, cb / cs);
     default: return cs;
     }
 }
+
+// Modes non séparables (W3C Compositing : Lum, ClipColor, SetLum, Sat, SetSat)
+using Rgb = std::array<float, 3>;
+
+inline float lum(const Rgb& c) { return 0.3f * c[0] + 0.59f * c[1] + 0.11f * c[2]; }
+
+Rgb clipColor(Rgb c)
+{
+    const float l = lum(c);
+    const float n = std::min({c[0], c[1], c[2]}), x = std::max({c[0], c[1], c[2]});
+    if (n < 0) {
+        const float d = l - n;
+        for (float& v : c) v = (l > 0 && d > 0) ? l + (v - l) * l / d : l;
+    }
+    if (x > 1) {
+        const float d = x - l;
+        for (float& v : c) v = (l < 1 && d > 0) ? l + (v - l) * (1 - l) / d : l;
+    }
+    return c;
+}
+
+Rgb setLum(const Rgb& c, float l)
+{
+    const float d = l - lum(c);
+    return clipColor({c[0] + d, c[1] + d, c[2] + d});
+}
+
+inline float sat(const Rgb& c) { return std::max({c[0], c[1], c[2]}) - std::min({c[0], c[1], c[2]}); }
+
+Rgb setSat(const Rgb& c, float s)
+{
+    int lo = 0, mid = 1, hi = 2;
+    if (c[lo] > c[mid]) std::swap(lo, mid);
+    if (c[mid] > c[hi]) std::swap(mid, hi);
+    if (c[lo] > c[mid]) std::swap(lo, mid);
+    Rgb out{0, 0, 0};
+    if (c[hi] > c[lo]) {
+        out[mid] = (c[mid] - c[lo]) * s / (c[hi] - c[lo]);
+        out[hi] = s;
+    }
+    return out;
+}
+
+Rgb mixRgb(BlendMode m, const Rgb& cb, const Rgb& cs)
+{
+    switch (m) {
+    case BlendMode::Hue: return setLum(setSat(cs, sat(cb)), lum(cb));
+    case BlendMode::Saturation: return setLum(setSat(cb, sat(cs)), lum(cb));
+    case BlendMode::Color: return setLum(cs, lum(cb));
+    case BlendMode::Luminosity: return setLum(cb, lum(cs));
+    case BlendMode::DarkerColor: return lum(cs) < lum(cb) ? cs : cb;
+    case BlendMode::LighterColor: return lum(cs) > lum(cb) ? cs : cb;
+    default: return {mix(m, cb[0], cs[0]), mix(m, cb[1], cs[1]), mix(m, cb[2], cs[2])};
+    }
+}
+
+} // namespace
+
+std::array<float, 3> blendColors(BlendMode m, const std::array<float, 3>& cb, const std::array<float, 3>& cs)
+{
+    return mixRgb(m, cb, cs);
+}
+
+namespace {
 
 inline uint8_t toByte(float v)
 {
@@ -38,9 +144,61 @@ inline uint8_t toByte(float v)
 
 } // namespace
 
-void blendRow(uint8_t* d, const uint8_t* s, int n, uint8_t opacity, BlendMode mode)
+bool needsColorOrTransparency(BlendMode mode)
+{
+    switch (mode) {
+    case BlendMode::Behind:
+    case BlendMode::Clear:
+    case BlendMode::DarkerColor:
+    case BlendMode::LighterColor:
+    case BlendMode::Hue:
+    case BlendMode::Saturation:
+    case BlendMode::Color:
+    case BlendMode::Luminosity: return true;
+    default: return false;
+    }
+}
+
+float dissolveNoise(int x, int y)
+{
+    uint32_t h = static_cast<uint32_t>(x) * 0x8da6b343u ^ static_cast<uint32_t>(y) * 0xd8163841u ^ 0x9e3779b9u;
+    h ^= h >> 15;
+    h *= 0x2c1b3c6du;
+    h ^= h >> 12;
+    return static_cast<float>(h & 0xffff) / 65536.0f;
+}
+
+void blendRow(uint8_t* d, const uint8_t* s, int n, uint8_t opacity, BlendMode mode, int x0, int y)
 {
     if (opacity == 0) return;
+
+    if (mode == BlendMode::Behind) {
+        // Le calque par-dessus la source : seule la transparence du calque laisse voir la peinture
+        for (int i = 0; i < n; ++i, d += 4, s += 4) {
+            if (s[3] == 0 || d[3] == 255) continue;
+            const unsigned inv = 255 - d[3];
+            for (int c = 0; c < 4; ++c) d[c] = static_cast<uint8_t>(d[c] + mul255(mul255(s[c], opacity), inv));
+        }
+        return;
+    }
+    if (mode == BlendMode::Clear) {
+        // La couverture de la source retire le calque, quelle que soit sa couleur
+        for (int i = 0; i < n; ++i, d += 4, s += 4) {
+            const unsigned k = 255 - mul255(s[3], opacity);
+            for (int c = 0; c < 4; ++c) d[c] = mul255(d[c], k);
+        }
+        return;
+    }
+    if (mode == BlendMode::Dissolve) {
+        // Chaque pixel est entièrement le calque ou entièrement le dessous, selon le bruit et la couverture
+        for (int i = 0; i < n; ++i, d += 4, s += 4) {
+            if (s[3] == 0) continue;
+            if (dissolveNoise(x0 + i, y) >= s[3] / 255.0f * (opacity / 255.0f)) continue;
+            for (int c = 0; c < 3; ++c) d[c] = static_cast<uint8_t>(std::min(255u, (s[c] * 255u + s[3] / 2) / s[3]));
+            d[3] = 255;
+        }
+        return;
+    }
 
     if (mode == BlendMode::Normal || mode == BlendMode::PassThrough) {
         for (int i = 0; i < n; ++i, d += 4, s += 4) {
@@ -62,12 +220,67 @@ void blendRow(uint8_t* d, const uint8_t* s, int n, uint8_t opacity, BlendMode mo
     for (int i = 0; i < n; ++i, d += 4, s += 4) {
         if (s[3] == 0) continue;
         const float as = s[3] / 255.0f * op, ab = d[3] / 255.0f;
+        Rgb Cs, Cb, cs, cb; // prémultipliées, puis non prémultipliées
         for (int c = 0; c < 3; ++c) {
-            const float Cs = s[c] / 255.0f * op, Cb = d[c] / 255.0f; // prémultipliées
-            const float cs = Cs / as, cb = ab > 0 ? Cb / ab : 0;
-            d[c] = toByte(Cs * (1 - ab) + Cb * (1 - as) + as * ab * mix(mode, cb, cs));
+            Cs[c] = s[c] / 255.0f * op;
+            Cb[c] = d[c] / 255.0f;
+            cs[c] = Cs[c] / as;
+            cb[c] = ab > 0 ? Cb[c] / ab : 0;
         }
+        const Rgb b = mixRgb(mode, cb, cs);
+        for (int c = 0; c < 3; ++c) d[c] = toByte(Cs[c] * (1 - ab) + Cb[c] * (1 - as) + as * ab * b[c]);
         d[3] = toByte(as + ab - as * ab);
+    }
+}
+
+bool fillIsSpecial(BlendMode m)
+{
+    switch (m) {
+    case BlendMode::ColorBurn:
+    case BlendMode::LinearBurn:
+    case BlendMode::ColorDodge:
+    case BlendMode::Add:
+    case BlendMode::VividLight:
+    case BlendMode::LinearLight:
+    case BlendMode::HardMix:
+    case BlendMode::Difference: return true;
+    default: return false;
+    }
+}
+
+void blendRowFill(uint8_t* d, const uint8_t* s, int n, uint8_t opacity, uint8_t fill, BlendMode mode, int x0, int y)
+{
+    if (fill == 255 || !fillIsSpecial(mode)) {
+        blendRow(d, s, n, mul255(opacity, fill), mode, x0, y);
+        return;
+    }
+    const float f = fill / 255.0f, op = opacity / 255.0f;
+    for (int i = 0; i < n; ++i, d += 4, s += 4) {
+        if (s[3] == 0) continue;
+        const float ab = d[3] / 255.0f, sa = s[3] / 255.0f;
+        const float over = sa * op, alone = over * f;
+        const float ao = ab + (1 - ab) * alone;
+        if (ao <= 0) continue;
+        Rgb cb, cs;
+        for (int c = 0; c < 3; ++c) {
+            cb[c] = ab > 0 ? d[c] / 255.0f / ab : 0;
+            cs[c] = s[c] / 255.0f / sa;
+        }
+        // Le mélange au fond f : la source rapprochée de la couleur neutre du mode ; mélange maximal à part
+        Rgb b;
+        if (mode == BlendMode::HardMix) {
+            for (int c = 0; c < 3; ++c) b[c] = std::clamp((cb[c] - f * (1 - cs[c])) / (1 - f), 0.0f, 1.0f);
+        } else {
+            const float neutral = mode == BlendMode::ColorBurn || mode == BlendMode::LinearBurn       ? 1.0f
+                                  : mode == BlendMode::VividLight || mode == BlendMode::LinearLight ? 0.5f
+                                                                                                    : 0.0f;
+            Rgb toward;
+            for (int c = 0; c < 3; ++c) toward[c] = neutral + (cs[c] - neutral) * f;
+            b = mixRgb(mode, cb, toward);
+        }
+        const float wb = ab * (1 - over) / ao, wbs = ab * over / ao, ws = (1 - ab) * alone / ao;
+        for (int c = 0; c < 3; ++c) d[c] = toByte((wb * cb[c] + wbs * b[c] + ws * cs[c]) * ao);
+        d[3] = toByte(ao);
     }
 }
 

@@ -29,11 +29,52 @@ class LayersPanel : public QWidget {
 public:
     explicit LayersPanel(QWidget* parent = nullptr);
     void setSession(Session* session);
+    // Menu du bouton « Créer un calque de remplissage ou de réglage » (fourni par la fenêtre)
+    void setAdjustmentMenu(class QMenu* menu);
+    // Menu du bouton « Ajouter un style de calque » (fx)
+    void setStyleMenu(class QMenu* menu);
+    // Calque › Renommer le calque… : le nom du calque actif passe en édition dans la liste
+    void editActiveName();
 
     // Ce qu'un clic sur une vignette demande (voir plus haut).
     enum class Click { LayerThumb, MaskThumb, MaskToggle, Link, SelectPixels, SelectMask, Expand, Toggle, Range,
                        Unlock,      // clic sur le cadenas de l'arrière-plan : il devient « Calque 0 »
-                       FromBackground }; // double-clic sur l'arrière-plan : boîte « Nouveau calque »
+                       FromBackground, // double-clic sur l'arrière-plan : boîte « Nouveau calque »
+                       EditAdjustment, // double-clic sur la vignette d'un calque de réglage
+                       ToggleClip,     // Alt + clic sur la ligne : masque d'écrêtage, comme dans Photoshop
+                       Style,          // double-clic hors du nom et des vignettes, ou sur un effet : Style de calque
+                       FxExpand,       // triangle à côté de « fx » : liste des effets ouverte ou fermée
+                       ColorMenu,      // clic droit sur l'œil : couleur du calque
+                       EditText,       // double-clic sur la vignette d'un calque de texte : saisie du texte
+                       MaskAlone,      // Alt + clic sur la vignette du masque : le masque seul, en gris
+                       MaskOverlay };  // Alt + Maj + clic : le masque en surimpression
+    // Partie d'une ligne sous un clic droit : chacune a son menu, comme dans Photoshop
+    enum class MenuPart { Layer, Thumbnail, Mask, VectorMask, Effects, Empty };
+    // Couleurs du calque (Pas de couleur, Rouge…) ajoutées à un menu, pour les calques sélectionnés
+    void addColorItems(QMenu* menu);
+    void collapseAllGroups(); // « Réduire tous les groupes »
+
+    // Filtre de la liste, comme Photoshop : Type (boutons), Nom, Effet, Mode, Attribut, Couleur, Objet dynamique,
+    // Sélectionné, Plan de travail ; l'interrupteur à droite active ou désactive le filtrage
+    enum class Filter { Kind, Name, Effect, Mode, Attribute, Color, SmartObject, Selected, Artboard };
+    void setFilter(Filter f);
+    Filter filter() const;
+    void setFilterOn(bool on);
+    bool filtering() const; // un filtre agit sur la liste
+    void findLayers();      // Sélection › Rechercher les calques : filtre Nom, le champ prend la saisie
+    void toggleIsolate();   // Sélection › Isoler les calques : filtre Sélectionné, ou retour au filtre précédent
+    bool isolating() const { return filter() == Filter::Selected && filterOn_; }
+    class QLineEdit* nameFilter() const { return nameFilter_; }
+    QToolButton* kindButton(int k) const { return kindButtons_[k]; } // pixels, réglage, texte, forme, objet dynamique
+    QComboBox* filterValue(Filter f) const; // liste de l'effet, du mode, de l'attribut ou de la couleur
+    int rowCount() const;
+
+signals:
+    void editAdjustment(int layer); // Propriétés du calque de réglage
+    void newLayerDialog();          // Alt + clic sur « Créer un calque »
+    void editStyle(int layer, int kind); // boîte Style de calque ; kind −1 : Options de fusion
+    void editTextRequested(int layer);   // double-clic sur la vignette d'un calque de texte
+    void contextMenuRequested(int layer, LayersPanel::MenuPart part, QPoint globalPos); // layer −1 : hors des lignes
 
 private:
     void rebuild();
@@ -44,12 +85,32 @@ private:
     void clicked(int row, Click what);
 
     QPointer<Session> session_;
+    QMenu* menu_ = nullptr; // menu des couleurs ouvert
+    QToolButton* link_ = nullptr; // « Lier les calques »
+public:
+    int colorChoice_ = -1; // pour les tests : choix du menu des couleurs sans l'ouvrir
+private:
     QComboBox* blend_;
     QSpinBox* opacity_;
+    QSpinBox* fill_ = nullptr; // opacité de fond
     QListWidget* list_;
     QWidget *header_, *footer_;
-    QTimer* opacityCommit_; // valide le réglage d'opacité une fois qu'il ne bouge plus
+    QTimer* opacityCommit_;
+    QTimer* fillCommit_ = nullptr; // valide le réglage d'opacité une fois qu'il ne bouge plus
     QToolButton* locks_[4] = {}; // pixels transparents, pixels de l'image, position, tout
     QToolButton* addMask_ = nullptr;
+    QToolButton* addAdjustment_ = nullptr;
     std::vector<int> rows_;      // index du calque de chaque ligne
+    std::vector<int> effects_;   // −1 : ligne du calque ; −2 : « Effets » ; sinon index de l'effet dans le style
+    std::vector<uint32_t> fxClosed_; // calques dont la liste des effets est fermée (uid)
+    QToolButton* fx_ = nullptr;
+    bool passes(int layer) const; // le calque passe le filtre
+    QComboBox* filterKind_ = nullptr;
+    class QStackedWidget* filterPages_ = nullptr;
+    QToolButton* kindButtons_[5] = {};
+    class QLineEdit* nameFilter_ = nullptr;
+    QComboBox *effectFilter_ = nullptr, *modeFilter_ = nullptr, *attributeFilter_ = nullptr, *colorFilter_ = nullptr;
+    QToolButton* filterSwitch_ = nullptr;
+    bool filterOn_ = true;
+    Filter beforeIsolate_ = Filter::Kind;
 };

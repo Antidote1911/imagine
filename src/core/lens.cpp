@@ -1,0 +1,232 @@
+#include "lens.h"
+
+#include "parallel.h"
+
+#include <algorithm>
+#include <cmath>
+#include <format>
+#include <numbers>
+
+namespace img {
+
+namespace {
+
+std::array<float, 4> catmullRom(float t)
+{
+    const float t2 = t * t, t3 = t2 * t;
+    return {-0.5f * t3 + t2 - 0.5f * t, 1.5f * t3 - 2.5f * t2 + 1.0f, -1.5f * t3 + 2.0f * t2 + 0.5f * t, 0.5f * t3 - 0.5f * t2};
+}
+
+} // namespace
+
+LensProfile genericLensProfile(double focal)
+{
+    // (focale, k1, k2, v1, v2)
+    static constexpr double table[7][5] = {
+        {12, -0.16, 0.04, -0.60, 0.15}, {16, -0.11, 0.025, -0.50, 0.12}, {24, -0.06, 0.012, -0.38, 0.08}, {35, -0.025, 0.004, -0.28, 0.05},
+        {50, 0.0, 0.0, -0.22, 0.04},    {85, 0.012, 0.0, -0.16, 0.02},   {200, 0.02, 0.0, -0.10, 0.01},
+    };
+    const double f = std::clamp(focal, table[0][0], table[6][0]);
+    int k = 5;
+    for (int i = 0; i < 6; ++i)
+        if (f <= table[i + 1][0]) {
+            k = i;
+            break;
+        }
+    const auto& a = table[k];
+    const auto& b = table[k + 1];
+    // Interpolation sur le logarithme de la focale
+    const double t = (std::log(f) - std::log(a[0])) / (std::log(b[0]) - std::log(a[0]));
+    const auto l = [t](double x, double y) { return x + (y - x) * t; };
+    LensProfile p;
+    p.name = std::format("Objectif générique ({:.0f} mm équivalent)", focal);
+    p.k1 = l(a[1], b[1]);
+    p.k2 = l(a[2], b[2]);
+    p.vignette = {l(a[3], b[3]), l(a[4], b[4]), 0.0};
+    return p;
+}
+
+bool LensCorrection::identity() const
+{
+    const bool profiled = profile && ((correctDistortion && (profile->k1 || profile->k2 || profile->p1 || profile->p2)) ||
+                                      (correctCa && (profile->caRed || profile->caBlue)) ||
+                                      (correctVignette && (profile->vignette[0] || profile->vignette[1] || profile->vignette[2])));
+    return !profiled && distortion == 0 && redCyan == 0 && greenMagenta == 0 && blueYellow == 0 && vignetteAmount == 0 && vertical == 0 &&
+           horizontal == 0 && angle == 0 && scale == 100;
+}
+
+LensMap::LensMap(const LensCorrection& lc, Rect frame)
+{
+    c_ = {frame.x + frame.w / 2.0, frame.y + frame.h / 2.0};
+    r_ = std::max(std::hypot(static_cast<double>(frame.w), static_cast<double>(frame.h)), 2.0) / 2;
+    const LensProfile prof = lc.profile.value_or(LensProfile{});
+    const bool d = lc.correctDistortion;
+    // Trapèze x' = x / (1 + h x + g y), y' = y / (1 + h x + g y), en coordonnées normalisées par r
+    g_ = -lc.vertical / 100 * 0.5;
+    h_ = -lc.horizontal / 100 * 0.5;
+    const double a = lc.angle * std::numbers::pi / 180;
+    sin_ = std::sin(a);
+    cos_ = std::cos(a);
+    k1_ = (d ? prof.k1 : 0) - lc.distortion / 100 * 0.25;
+    k2_ = d ? prof.k2 : 0;
+    p1_ = d ? prof.p1 : 0;
+    p2_ = d ? prof.p2 : 0;
+    // Vert/magenta : le vert mis à l'échelle revient à mettre le rouge et le bleu à l'échelle inverse
+    caR_ = (lc.correctCa ? prof.caRed : 0) - lc.redCyan * 4e-5 + lc.greenMagenta * 4e-5;
+    caB_ = (lc.correctCa ? prof.caBlue : 0) - lc.blueYellow * 4e-5 + lc.greenMagenta * 4e-5;
+    vig_ = lc.correctVignette ? prof.vignette : std::array<double, 3>{0, 0, 0};
+    vigAmount_ = lc.vignetteAmount / 100;
+    vigMid_ = std::clamp(lc.vignetteMidpoint, 0.0, 100.0) / 100;
+    scale_ = std::clamp(lc.scale / 100, 0.05, 20.0);
+}
+
+std::optional<LensSample> LensMap::sample(double x, double y) const
+{
+    // Échelle et rotation défaites (autour du centre)
+    const double dx = (x - c_[0]) / scale_, dy = (y - c_[1]) / scale_;
+    const double rx = cos_ * dx + sin_ * dy, ry = -sin_ * dx + cos_ * dy;
+    // Trapèze défait
+    const double nx = rx / r_, ny = ry / r_;
+    const double w = -h_ * nx - g_ * ny + 1;
+    if (w <= 0.05) return std::nullopt;
+    const double ux = nx / w, uy = ny / w;
+    // Déformation de l'objectif (Brown–Conrady)
+    const double r2 = ux * ux + uy * uy;
+    const double radial = 1 + k1_ * r2 + k2_ * r2 * r2;
+    const double sx = ux * radial + 2 * p1_ * ux * uy + p2_ * (r2 + 2 * ux * ux);
+    const double sy = uy * radial + p1_ * (r2 + 2 * uy * uy) + 2 * p2_ * ux * uy;
+    const auto toPx = [&](double k) { return std::array<double, 2>{c_[0] + sx * k * r_, c_[1] + sy * k * r_}; };
+    // Vignetage sur le rayon de la source
+    const double rs2 = sx * sx + sy * sy;
+    const double falloff = std::max(1 + vig_[0] * rs2 + vig_[1] * rs2 * rs2 + vig_[2] * rs2 * rs2 * rs2, 0.05);
+    const double start = (1 - vigMid_) * 0.9;
+    const double t = std::clamp((std::sqrt(rs2) - start) / (1 - start + 1e-9), 0.0, 1.0);
+    const double ramp = t * t * (3 - 2 * t);
+    const double gain = std::pow(2.0, vigAmount_ * 1.5 * ramp) / falloff;
+    return LensSample{toPx(1), toPx(1 + caR_), toPx(1 + caB_), static_cast<float>(gain)};
+}
+
+double lensAutoScale(const LensCorrection& lc, Rect frame)
+{
+    if (frame.w < 2 || frame.h < 2) return lc.scale;
+    const auto covers = [&](double scale) {
+        LensCorrection c = lc;
+        c.scale = scale;
+        const LensMap m(c, frame);
+        // Chaque centre de pixel du bord doit lire au moins un demi-pixel dans le cadre
+        const double x0 = frame.x + 0.5, y0 = frame.y + 0.5, x1 = frame.right() - 0.5, y1 = frame.bottom() - 0.5;
+        const auto inside = [&](double x, double y) {
+            const auto s = m.sample(x, y);
+            return s && s->p[0] >= x0 && s->p[0] <= x1 && s->p[1] >= y0 && s->p[1] <= y1;
+        };
+        for (int i = 0; i < frame.w; ++i)
+            if (!inside(x0 + i, y0) || !inside(x0 + i, y1)) return false;
+        for (int j = 0; j < frame.h; ++j)
+            if (!inside(x0, y0 + j) || !inside(x1, y0 + j)) return false;
+        return true;
+    };
+    if (covers(lc.scale)) return lc.scale; // la mise à l'échelle auto ne fait qu'agrandir
+    double lo = lc.scale, hi = lc.scale;
+    while (!covers(hi) && hi < 400) hi *= 1.25;
+    for (int i = 0; i < 30; ++i) {
+        const double mid = (lo + hi) / 2;
+        (covers(mid) ? hi : lo) = mid;
+    }
+    return hi;
+}
+
+double straightenAngle(std::array<double, 2> a, std::array<double, 2> b)
+{
+    const double deg = std::atan2(b[1] - a[1], b[0] - a[0]) * 180 / std::numbers::pi;
+    const double target = std::round(deg / 90) * 90; // le multiple de 90° le plus proche
+    return -(deg - target);
+}
+
+void lensCorrectPremul(const float* src, int w, int h, const LensCorrection& lc, float* dst)
+{
+    const Rect frame{0, 0, w, h};
+    const LensMap map(lc, frame);
+    const double fx0 = 0, fy0 = 0, fx1 = w, fy1 = h;
+    const float edgeColor = lc.edge == LensEdge::White ? 1.0f : 0.0f;
+    const bool solid = lc.edge == LensEdge::Black || lc.edge == LensEdge::White;
+    parallelFor(static_cast<size_t>(h), [&](size_t yy) {
+        const int y = static_cast<int>(yy);
+        for (int x = 0; x < w; ++x) {
+            float* o = dst + (static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x)) * 4;
+            const auto s = map.sample(x + 0.5, y + 0.5);
+            if (!s) {
+                o[0] = o[1] = o[2] = solid ? edgeColor : 0.0f;
+                o[3] = solid ? 1.0f : 0.0f;
+                continue;
+            }
+            // Bicubique sur les pixels prémultipliés, bords répétés
+            const auto bicubic = [&](int c, std::array<double, 2> p) {
+                const double px = std::clamp(p[0] - 0.5, fx0, fx1 - 1), py = std::clamp(p[1] - 0.5, fy0, fy1 - 1);
+                const double xi = std::floor(px), yi = std::floor(py);
+                const auto wx = catmullRom(static_cast<float>(px - xi)), wy = catmullRom(static_cast<float>(py - yi));
+                float acc = 0;
+                for (int j = 0; j < 4; ++j) {
+                    const int sy = std::clamp(static_cast<int>(yi) + j - 1, 0, h - 1);
+                    for (int i = 0; i < 4; ++i) {
+                        const int sx = std::clamp(static_cast<int>(xi) + i - 1, 0, w - 1);
+                        acc += wx[static_cast<size_t>(i)] * wy[static_cast<size_t>(j)] *
+                               src[(static_cast<size_t>(sy) * static_cast<size_t>(w) + static_cast<size_t>(sx)) * 4 + static_cast<size_t>(c)];
+                    }
+                }
+                return acc;
+            };
+            const float alpha = std::clamp(bicubic(3, s->p), 0.0f, 1.0f);
+            float col[3];
+            for (int c = 0; c < 3; ++c) {
+                const auto& p = c == 0 ? s->pr : c == 2 ? s->pb : s->p;
+                const float straight = alpha > 1e-6f ? bicubic(c, p) / alpha : 0.0f;
+                col[c] = std::clamp(straight * s->gain, 0.0f, 1.0f);
+            }
+            // Poids dans le cadre (bord doux d'un pixel), sauf en extension du contour
+            float inside = 1;
+            if (lc.edge != LensEdge::Extension) {
+                const double ix = std::clamp(std::min(s->p[0] - fx0, fx1 - s->p[0]) + 0.5, 0.0, 1.0);
+                const double iy = std::clamp(std::min(s->p[1] - fy0, fy1 - s->p[1]) + 0.5, 0.0, 1.0);
+                inside = static_cast<float>(ix * iy);
+            }
+            float a = alpha * inside;
+            if (solid && inside < 1) {
+                // Vers la couleur du contour selon la part hors du cadre
+                const float oa = alpha * inside + (1 - inside);
+                for (float& c : col) c = oa > 1e-6f ? (c * alpha * inside + edgeColor * (1 - inside)) / oa : 0.0f;
+                a = oa;
+            }
+            for (int c = 0; c < 3; ++c) o[c] = col[c] * a;
+            o[3] = a;
+        }
+    });
+}
+
+void lensCorrect(const uint8_t* src, int w, int h, const LensCorrection& lc, uint8_t* dst)
+{
+    const size_t n = static_cast<size_t>(w) * static_cast<size_t>(h) * 4;
+    std::vector<float> in(n), out(n);
+    for (size_t i = 0; i < n; ++i) in[i] = src[i] / 255.0f;
+    lensCorrectPremul(in.data(), w, h, lc, out.data());
+    for (size_t i = 0; i < n; ++i) dst[i] = static_cast<uint8_t>(std::lround(std::clamp(out[i], 0.0f, 1.0f) * 255));
+}
+
+void lensCorrectStraight(std::vector<float>& px, int w, int h, const LensCorrection& lc)
+{
+    if (lc.identity()) return;
+    const size_t n = static_cast<size_t>(w) * static_cast<size_t>(h);
+    std::vector<float> in(n * 4), out(n * 4);
+    for (size_t i = 0; i < n; ++i) {
+        const float a = px[i * 4 + 3];
+        for (int c = 0; c < 3; ++c) in[i * 4 + static_cast<size_t>(c)] = px[i * 4 + static_cast<size_t>(c)] * a;
+        in[i * 4 + 3] = a;
+    }
+    lensCorrectPremul(in.data(), w, h, lc, out.data());
+    for (size_t i = 0; i < n; ++i) {
+        const float a = out[i * 4 + 3];
+        for (int c = 0; c < 3; ++c) px[i * 4 + static_cast<size_t>(c)] = a > 1e-6f ? std::min(1.0f, out[i * 4 + static_cast<size_t>(c)] / a) : 0.0f;
+        px[i * 4 + 3] = a;
+    }
+}
+
+} // namespace img

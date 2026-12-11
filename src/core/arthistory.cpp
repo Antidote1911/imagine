@@ -1,0 +1,270 @@
+#include "arthistory.h"
+
+#include <algorithm>
+#include <cmath>
+#include <numbers>
+
+namespace img {
+
+namespace {
+
+struct StyleParams {
+    float spacing, scatter, curlDeg, size;
+};
+
+// Multiplicateurs de PhotoCraft (espacement, dispersion, enroulement en degrés, taille)
+StyleParams params(ArtStyle s)
+{
+    switch (s) {
+    case ArtStyle::TightShort: return {0.35f, 0.00f, 0, 0.7f};
+    case ArtStyle::TightMedium: return {0.55f, 0.00f, 0, 0.9f};
+    case ArtStyle::TightLong: return {0.85f, 0.05f, 0, 1.1f};
+    case ArtStyle::LooseMedium: return {0.70f, 0.45f, 0, 1.0f};
+    case ArtStyle::LooseLong: return {1.10f, 0.70f, 0, 1.2f};
+    case ArtStyle::Dab: return {1.60f, 0.10f, 0, 1.0f};
+    case ArtStyle::TightCurl: return {0.50f, 0.05f, 18, 0.9f};
+    case ArtStyle::LooseCurl: return {0.80f, 0.40f, 28, 1.1f};
+    default: return {0.55f, 0.00f, 0, 0.9f}; // styles pas encore faits : grisés dans la barre
+    }
+}
+
+constexpr uint32_t kMaxDabs = 4096;
+constexpr float kStartRadius = 2.5f;
+constexpr float kToleranceScale = 0.6f;
+
+uint32_t mix32(uint32_t seed, uint32_t dab, uint32_t lane)
+{
+    uint32_t x = seed ^ (dab * 0x9E3779B9u) ^ (lane * 0x85EBCA6Bu);
+    x += 0x9E3779B9u;
+    x ^= x >> 16;
+    x *= 0x7FEB352Du;
+    x ^= x >> 15;
+    x *= 0x846CA68Bu;
+    x ^= x >> 16;
+    return x;
+}
+
+float signed01(uint32_t seed, uint32_t dab, uint32_t lane) { return static_cast<float>(mix32(seed, dab, lane) >> 8) * (2.0f / 16777215.0f) - 1.0f; }
+
+float coverageAt(const ArtDab& d, int x, int y, float hardness)
+{
+    const float dist = std::hypot(x + 0.5f - d.x, y + 0.5f - d.y);
+    if (dist >= d.radius + 0.5f) return 0;
+    const float edge = std::clamp(d.radius + 0.5f - dist, 0.0f, 1.0f);
+    const float inner = d.radius * std::clamp(hardness, 0.0f, 1.0f);
+    float falloff = 1;
+    if (dist > inner && d.radius - inner >= 1e-3f) {
+        const float t = std::clamp((dist - inner) / (d.radius - inner), 0.0f, 1.0f);
+        falloff = 1 - t * t * (3 - 2 * t);
+    }
+    return edge * falloff;
+}
+
+// Lecture bilinéaire prémultipliée (centres des pixels en i + 0,5), en 0..1
+void sample(const Plane& src, float sx, float sy, float out[4])
+{
+    const float lx = sx - 0.5f, ly = sy - 0.5f;
+    const int x0 = static_cast<int>(std::floor(lx)), y0 = static_cast<int>(std::floor(ly));
+    const float fx = lx - x0, fy = ly - y0;
+    out[0] = out[1] = out[2] = out[3] = 0;
+    for (int iy = 0; iy < 2; ++iy)
+        for (int ix = 0; ix < 2; ++ix) {
+            const float w = (ix ? fx : 1 - fx) * (iy ? fy : 1 - fy);
+            if (w <= 0) continue;
+            const Rgba8 p = src.pixelAt(x0 + ix, y0 + iy);
+            out[0] += p.r / 255.0f * w;
+            out[1] += p.g / 255.0f * w;
+            out[2] += p.b / 255.0f * w;
+            out[3] += p.a / 255.0f * w;
+        }
+}
+
+} // namespace
+
+bool artStyleDone(ArtStyle s) { return s != ArtStyle::TightCurlLong && s != ArtStyle::LooseCurlLong; }
+
+ArtHistoryStroke::ArtHistoryStroke(Plane& target, Plane source, ArtHistorySettings s, Rect bounds, const Mask& selection, bool lockTransparency)
+    : target_(target), source_(std::move(source)), s_(s), bounds_(bounds), selection_(selection), lock_(lockTransparency)
+{
+    const StyleParams p = params(s_.style);
+    spacing_ = std::max(s_.size * p.spacing * (0.25f + 0.02f * s_.area), 0.25f);
+    radius_ = std::max(s_.size * p.size * 0.5f, 0.5f);
+}
+
+Rect ArtHistoryStroke::placeDab(float x, float y, float tx, float ty)
+{
+    if (index_ >= kMaxDabs) return {};
+    const StyleParams p = params(s_.style);
+    const uint32_t i = index_++;
+    ArtDab d;
+    d.x = x + p.scatter * s_.size * signed01(s_.seed, i, 1);
+    d.y = y + p.scatter * s_.size * signed01(s_.seed, i, 2);
+    d.theta = std::atan2(ty, tx) + static_cast<float>(i) * p.curlDeg * std::numbers::pi_v<float> / 180.0f + p.scatter * signed01(s_.seed, i, 3);
+    d.radius = radius_;
+    return stamp(d);
+}
+
+void ArtHistoryStroke::begin(float x, float y)
+{
+    started_ = true;
+    lastX_ = x;
+    lastY_ = y;
+    carry_ = 0;
+    index_ = 0;
+}
+
+Rect ArtHistoryStroke::finish()
+{
+    if (!started_ || index_ > 0) return {};
+    // Un clic sans mouvement : une touche horizontale, comme PhotoCraft sans second point
+    const Rect r = placeDab(lastX_, lastY_, 1, 0);
+    dirty_ = dirty_.united(r);
+    return r;
+}
+
+Rect ArtHistoryStroke::add(float x, float y)
+{
+    if (!started_) {
+        begin(x, y);
+        return {};
+    }
+    const float dx = x - lastX_, dy = y - lastY_;
+    const float len = std::hypot(dx, dy);
+    if (len < 1e-6f) return {};
+    Rect changed{};
+    if (index_ == 0) changed = placeDab(lastX_, lastY_, dx, dy); // première touche, dans le sens du trait
+    float consumed = 0;
+    while (carry_ + (len - consumed) >= spacing_) {
+        consumed += spacing_ - carry_;
+        if (consumed > len) break;
+        const float t = consumed / len;
+        changed = changed.united(placeDab(lastX_ + dx * t, lastY_ + dy * t, dx, dy));
+        carry_ = 0;
+    }
+    carry_ += len - consumed;
+    lastX_ = x;
+    lastY_ = y;
+    dirty_ = dirty_.united(changed);
+    return changed;
+}
+
+Rect ArtHistoryStroke::stamp(const ArtDab& d)
+{
+    const float r = d.radius + 1;
+    const int x0 = static_cast<int>(std::floor(d.x - r)), y0 = static_cast<int>(std::floor(d.y - r));
+    const int x1 = static_cast<int>(std::ceil(d.x + r)), y1 = static_cast<int>(std::ceil(d.y + r));
+    const Rect area = Rect{x0, y0, x1 - x0, y1 - y0}.intersected(bounds_);
+    if (area.empty()) return {};
+
+    // Tolérance : la différence moyenne entre la source et le calque autour du départ de la touche
+    if (s_.tolerance > 0) {
+        double sum = 0;
+        int count = 0, transparent = 0;
+        bool colourCounts = false;
+        for (int y = static_cast<int>(std::floor(d.y - kStartRadius)); y <= static_cast<int>(std::floor(d.y + kStartRadius)); ++y)
+            for (int x = static_cast<int>(std::floor(d.x - kStartRadius)); x <= static_cast<int>(std::floor(d.x + kStartRadius)); ++x) {
+                const float cx = x + 0.5f, cy = y + 0.5f;
+                if (std::hypot(cx - d.x, cy - d.y) > kStartRadius) continue;
+                float sp[4];
+                sample(source_, cx, cy, sp);
+                if (sp[3] <= 0) {
+                    ++transparent;
+                    continue;
+                }
+                const Rgba8 dp = target_.pixelAt(x, y);
+                const float da = dp.a / 255.0f;
+                float colour = 0;
+                for (int c = 0; c < 3; ++c) {
+                    const float sv = sp[c] / sp[3];
+                    const float dv = da > 0 ? (c == 0 ? dp.r : c == 1 ? dp.g : dp.b) / 255.0f / da : 0.0f;
+                    colour += (sv - dv) * (sv - dv);
+                }
+                colour = std::sqrt(colour) * kToleranceScale;
+                const float alpha = std::abs(sp[3] - da);
+                colourCounts |= colour > alpha;
+                sum += std::max(colour, alpha);
+                ++count;
+            }
+        const float threshold = s_.tolerance * kToleranceScale;
+        if (count == 0 && transparent > 0) return {};
+        if (count > 0) {
+            const float mean = static_cast<float>(sum / count);
+            if (mean < threshold || (colourCounts && mean == threshold)) return {};
+        }
+    }
+
+    const Rect local = area.translated(-target_.x, -target_.y);
+    std::vector<uint8_t> buf(static_cast<size_t>(area.w) * static_cast<size_t>(area.h) * 4);
+    target_.pixels.readRect(local, buf.data(), static_cast<std::ptrdiff_t>(area.w) * 4);
+    const float c = std::cos(d.theta), sn = std::sin(d.theta);
+    const float k0 = std::clamp(s_.opacity * d.pressure, 0.0f, 1.0f);
+    bool wrote = false;
+    for (int y = area.y; y < area.bottom(); ++y)
+        for (int x = area.x; x < area.right(); ++x) {
+            float k = coverageAt(d, x, y, s_.hardness) * k0;
+            if (k <= 0) continue;
+            if (!selection_.empty()) k *= selection_.at(x, y) / 255.0f;
+            if (k <= 0) continue;
+            // Lecture tournée : garde la distance au centre de la touche
+            const float dx = x + 0.5f - d.x, dy = y + 0.5f - d.y;
+            float sp[4];
+            sample(source_, d.x + c * dx + sn * dy, d.y - sn * dx + c * dy, sp);
+            if (sp[3] <= 0) continue; // une source transparente laisse le pixel tel quel
+            uint8_t* p = &buf[(static_cast<size_t>(y - area.y) * static_cast<size_t>(area.w) + static_cast<size_t>(x - area.x)) * 4];
+            const float da = p[3] / 255.0f;
+            if (lock_ && da <= 0) continue;
+            const float sa = sp[3] * k;
+            if (lock_) {
+                // L'alpha reste ; la couleur se mêle comme en mode Normal
+                const float oa = sa + da * (1 - sa);
+                for (int ch = 0; ch < 3; ++ch) {
+                    const float straight = (sp[ch] * k + p[ch] / 255.0f * (1 - sa)) / std::max(oa, 1e-6f);
+                    p[ch] = static_cast<uint8_t>(std::lround(std::clamp(straight * da, 0.0f, 1.0f) * 255));
+                }
+            } else {
+                for (int ch = 0; ch < 4; ++ch) p[ch] = static_cast<uint8_t>(std::lround(std::clamp(sp[ch] * k + p[ch] / 255.0f * (1 - sa), 0.0f, 1.0f) * 255));
+            }
+            wrote = true;
+        }
+    if (!wrote) return {};
+    target_.pixels.writeRect(local, buf.data(), static_cast<std::ptrdiff_t>(area.w) * 4);
+    return area;
+}
+
+std::vector<ArtDab> placeArtDabs(const std::vector<PointF>& points, const ArtHistorySettings& s)
+{
+    // Même marche que le trait, sans peindre : sert aux tests
+    std::vector<ArtDab> out;
+    if (points.empty()) return out;
+    const StyleParams p = params(s.style);
+    const float spacing = std::max(s.size * p.spacing * (0.25f + 0.02f * s.area), 0.25f);
+    const float radius = std::max(s.size * p.size * 0.5f, 0.5f);
+    uint32_t i = 0;
+    const auto emit = [&](float x, float y, float tx, float ty) {
+        ArtDab d;
+        d.x = x + p.scatter * s.size * signed01(s.seed, i, 1);
+        d.y = y + p.scatter * s.size * signed01(s.seed, i, 2);
+        d.theta = std::atan2(ty, tx) + static_cast<float>(i) * p.curlDeg * std::numbers::pi_v<float> / 180.0f + p.scatter * signed01(s.seed, i, 3);
+        d.radius = radius;
+        out.push_back(d);
+        ++i;
+    };
+    emit(points[0].x, points[0].y, 1, 0);
+    float carry = 0;
+    for (size_t k = 1; k < points.size() && out.size() < kMaxDabs; ++k) {
+        const float dx = points[k].x - points[k - 1].x, dy = points[k].y - points[k - 1].y;
+        const float len = std::hypot(dx, dy);
+        if (len < 1e-6f) continue;
+        float consumed = 0;
+        while (carry + (len - consumed) >= spacing) {
+            consumed += spacing - carry;
+            if (consumed > len) break;
+            emit(points[k - 1].x + dx * consumed / len, points[k - 1].y + dy * consumed / len, dx, dy);
+            carry = 0;
+        }
+        carry += len - consumed;
+    }
+    return out;
+}
+
+} // namespace img

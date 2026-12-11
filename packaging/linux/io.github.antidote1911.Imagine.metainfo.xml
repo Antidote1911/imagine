@@ -16,8 +16,8 @@
       menus are laid out as they are in Photoshop.
     </p>
     <ul>
-      <li>Layers, groups, layer masks and locks, 13 blend modes</li>
-      <li>Selections, fill, paint bucket, gradient, brush and eraser</li>
+      <li>Layers, groups, layer masks and locks, the 27 Photoshop blend modes</li>
+      <li>Selections (marquees, lassos, magic wand, modify, grow, similar), fill, paint bucket, gradient, brush and eraser</li>
       <li>Crop, image and canvas size, free transform</li>
       <li>GPU display with a merged image computed in tiles on several cores</li>
     </ul>

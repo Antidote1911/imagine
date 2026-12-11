@@ -1,0 +1,81 @@
+// Filtre › Correction de l'objectif (règles de PhotoCraft, crates/algo/src/lens.rs) : déformation géométrique,
+// aberration chromatique, vignetage, perspective, angle et échelle, avec les modes de contour de Photoshop.
+//
+//  - Déformation : termes radiaux de Brown–Conrady (Brown 1966, Conrady 1919) ; un point de sortie au rayon
+//    normalisé r (1 = demi-diagonale du cadre) lit la source en r·(1 + k1·r² + k2·r⁴), plus les termes tangentiels
+//    p1, p2. « Supprimer la déformation » s'ajoute à k1 (positif : corrige le barillet).
+//  - Aberration chromatique latérale : le rouge et le bleu sont mis à l'échelle autour du centre par rapport au vert.
+//  - Vignetage : la chute 1 + v1·r² + v2·r⁴ + v3·r⁶ du profil est divisée, puis Quantité et Milieu changent
+//    l'exposition en rampe depuis le milieu.
+//  - Transformer : perspectives verticale et horizontale (homographie autour du centre), puis angle et échelle.
+// Chaque pixel de sortie lit la source en bicubique, sur des pixels prémultipliés.
+#pragma once
+
+#include "types.h"
+
+#include <array>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace img {
+
+// Ce qui remplit la sortie là où l'image corrigée n'arrive pas
+enum class LensEdge { Extension, Transparency, Black, White };
+
+struct LensProfile {
+    std::string name;
+    double k1 = 0, k2 = 0, p1 = 0, p2 = 0;
+    std::array<double, 3> vignette{}; // chute 1 + v1 r² + v2 r⁴ + v3 r⁶
+    double caRed = 0, caBlue = 0;     // échelle radiale du rouge et du bleu par rapport au vert (1 + ca)
+};
+
+// Profil générique pour une focale équivalente 24 × 36 (comportement typique d'un zoom : barillet et fort vignetage au
+// grand-angle, léger coussinet au téléobjectif) ; les données des fabricants sont propriétaires
+LensProfile genericLensProfile(double focal35mm);
+
+// Réglages de la boîte, dans les unités de Photoshop
+struct LensCorrection {
+    std::optional<LensProfile> profile; // onglet Correction automatique
+    bool correctDistortion = true, correctCa = true, correctVignette = true;
+    double distortion = 0;                          // Supprimer la déformation, −100 à 100
+    double redCyan = 0, greenMagenta = 0, blueYellow = 0; // corrections des franges, −100 à 100
+    double vignetteAmount = 0;                      // −100 à 100 (positif éclaircit les coins)
+    double vignetteMidpoint = 50;                   // 0 à 100
+    double vertical = 0, horizontal = 0;            // perspectives, −100 à 100
+    double angle = 0;                               // degrés (positif : sens horaire)
+    double scale = 100;                             // pourcentage
+    LensEdge edge = LensEdge::Transparency;
+    bool identity() const;
+};
+
+// Où un pixel de sortie lit la source : vert (et alpha) en p, rouge en pr, bleu en pb, puis la couleur est
+// multipliée par gain
+struct LensSample {
+    std::array<double, 2> p, pr, pb;
+    float gain = 1;
+};
+
+class LensMap {
+public:
+    LensMap(const LensCorrection& lc, Rect frame);
+    std::optional<LensSample> sample(double x, double y) const; // rien si la perspective l'envoie à l'infini
+
+private:
+    std::array<double, 2> c_;
+    double r_, k1_, k2_, p1_, p2_, caR_, caB_, vigAmount_, vigMid_, h_, g_, sin_, cos_, scale_;
+    std::array<double, 3> vig_;
+};
+
+// Plus petite échelle (%) où chaque pixel de sortie lit dans le cadre (Mise à l'échelle auto de l'image)
+double lensAutoScale(const LensCorrection& lc, Rect frame);
+// Angle qui rend la ligne a → b horizontale ou verticale, la plus proche (outil Redressement)
+double straightenAngle(std::array<double, 2> a, std::array<double, 2> b);
+
+// Corrige une image RVBA prémultipliée de w × h (le cadre est l'image entière) ; dst a la même taille
+void lensCorrectPremul(const float* src, int w, int h, const LensCorrection& lc, float* dst);
+void lensCorrect(const uint8_t* src, int w, int h, const LensCorrection& lc, uint8_t* dst);
+// La même sur une image RVBA non prémultipliée (FloatImage des filtres), réécrite en place
+void lensCorrectStraight(std::vector<float>& px, int w, int h, const LensCorrection& lc);
+
+} // namespace img

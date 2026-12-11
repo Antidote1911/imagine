@@ -1,0 +1,109 @@
+#include "warptextdialog.h"
+
+#include <QComboBox>
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QGridLayout>
+#include <QGroupBox>
+#include <QHBoxLayout>
+#include <QLabel>
+#include <QPushButton>
+#include <QRadioButton>
+#include <QSlider>
+#include <QSpinBox>
+#include <QVBoxLayout>
+
+bool askWarpText(QWidget* parent, img::TextContent& t, const std::function<void(const img::TextContent&)>& preview)
+{
+    QDialog dlg(parent);
+    dlg.setObjectName(QStringLiteral("warpTextDialog"));
+    dlg.setWindowTitle(QObject::tr("Déformer le texte"));
+    auto* root = new QHBoxLayout(&dlg);
+    auto* left = new QVBoxLayout;
+    root->addLayout(left, 1);
+
+    // Style, dans l'ordre de Photoshop (numéros de WarpStyle)
+    auto* styleRow = new QHBoxLayout;
+    styleRow->addWidget(new QLabel(QObject::tr("Style :")));
+    auto* style = new QComboBox;
+    style->setObjectName(QStringLiteral("warpTextStyle"));
+    style->addItem(QObject::tr("Aucun"), 0);
+    const char* names[15] = {QT_TR_NOOP("Arc"),           QT_TR_NOOP("Arc inférieur"),       QT_TR_NOOP("Arc supérieur"), QT_TR_NOOP("Arche"),
+                             QT_TR_NOOP("Renflement"),    QT_TR_NOOP("Coquille inférieure"), QT_TR_NOOP("Coquille supérieure"),
+                             QT_TR_NOOP("Drapeau"),       QT_TR_NOOP("Onde"),                QT_TR_NOOP("Poisson"),      QT_TR_NOOP("Montée"),
+                             QT_TR_NOOP("Œil de poisson"), QT_TR_NOOP("Gonflement"),         QT_TR_NOOP("Compression"),  QT_TR_NOOP("Torsion")};
+    for (int k = 0; k < 15; ++k) style->addItem(QObject::tr(names[k]), k + 2);
+    style->setCurrentIndex(std::max(0, style->findData(int(t.warped() ? t.warpStyle : 0))));
+    styleRow->addWidget(style, 1);
+    left->addLayout(styleRow);
+
+    auto* orientation = new QHBoxLayout;
+    auto* horizontal = new QRadioButton(QObject::tr("Horizontal"));
+    auto* vertical = new QRadioButton(QObject::tr("Vertical"));
+    horizontal->setObjectName(QStringLiteral("warpTextHorizontal"));
+    vertical->setObjectName(QStringLiteral("warpTextVertical"));
+    (t.warpVertical ? vertical : horizontal)->setChecked(true);
+    orientation->addSpacing(40);
+    orientation->addWidget(horizontal);
+    orientation->addWidget(vertical);
+    orientation->addStretch();
+    left->addLayout(orientation);
+
+    // Inflexion, Distorsion horizontale, Distorsion verticale : curseur et champ, -100 … 100 %
+    auto* grid = new QGridLayout;
+    QSpinBox* fields[3] = {};
+    QSlider* sliders[3] = {};
+    QLabel* labels[3] = {};
+    const QString titles[3] = {QObject::tr("Inflexion :"), QObject::tr("Distorsion horizontale :"), QObject::tr("Distorsion verticale :")};
+    const float values[3] = {t.warpBend, t.warpHDistort, t.warpVDistort};
+    const char* objectNames[3] = {"warpTextBend", "warpTextHDistort", "warpTextVDistort"};
+    for (int k = 0; k < 3; ++k) {
+        labels[k] = new QLabel(titles[k]);
+        fields[k] = new QSpinBox;
+        fields[k]->setObjectName(QLatin1String(objectNames[k]));
+        fields[k]->setRange(-100, 100);
+        fields[k]->setSuffix(QStringLiteral(" %"));
+        fields[k]->setValue(static_cast<int>(std::lround(values[k])));
+        sliders[k] = new QSlider(Qt::Horizontal);
+        sliders[k]->setRange(-100, 100);
+        sliders[k]->setValue(fields[k]->value());
+        QObject::connect(sliders[k], &QSlider::valueChanged, fields[k], &QSpinBox::setValue);
+        QObject::connect(fields[k], &QSpinBox::valueChanged, sliders[k], &QSlider::setValue);
+        grid->addWidget(labels[k], 2 * k, 0);
+        grid->addWidget(fields[k], 2 * k, 1, Qt::AlignRight);
+        grid->addWidget(sliders[k], 2 * k + 1, 0, 1, 2);
+    }
+    left->addLayout(grid);
+    left->addStretch();
+
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, Qt::Vertical);
+    buttons->button(QDialogButtonBox::Cancel)->setText(QObject::tr("Annuler"));
+    QObject::connect(buttons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
+    QObject::connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+    root->addWidget(buttons, 0, Qt::AlignTop);
+
+    img::TextContent work = t;
+    const auto update = [&] {
+        const bool on = style->currentData().toInt() != 0;
+        // Avec « Aucun », le reste est grisé, comme dans Photoshop
+        for (QWidget* w : std::initializer_list<QWidget*>{horizontal, vertical}) w->setEnabled(on);
+        for (int k = 0; k < 3; ++k) {
+            labels[k]->setEnabled(on);
+            fields[k]->setEnabled(on);
+            sliders[k]->setEnabled(on);
+        }
+        work.warpStyle = static_cast<uint8_t>(style->currentData().toInt());
+        work.warpVertical = vertical->isChecked();
+        work.warpBend = static_cast<float>(fields[0]->value());
+        work.warpHDistort = static_cast<float>(fields[1]->value());
+        work.warpVDistort = static_cast<float>(fields[2]->value());
+        if (preview) preview(work);
+    };
+    QObject::connect(style, &QComboBox::currentIndexChanged, &dlg, update);
+    QObject::connect(vertical, &QRadioButton::toggled, &dlg, update);
+    for (QSpinBox* f : fields) QObject::connect(f, &QSpinBox::valueChanged, &dlg, update);
+    update();
+    if (dlg.exec() != QDialog::Accepted) return false;
+    t = work;
+    return true;
+}

@@ -5,6 +5,8 @@
 #include "layer.h"
 #include "mask.h"
 
+#include <vector>
+
 namespace img {
 
 // Masque d'après la sélection du document : reveal, la sélection reste visible et le reste est caché
@@ -13,8 +15,11 @@ LayerMask maskFromSelection(const Mask& selection, bool reveal);
 // « D'après la transparence » : le masque prend l'alpha du calque, dont les pixels deviennent opaques.
 LayerMask maskFromTransparency(Layer& layer);
 
-// Applique le masque aux pixels du calque puis le retire ; un masque désactivé est seulement retiré.
-void applyLayerMask(Layer& layer);
+// Applique le masque (avec sa densité et son contour progressif, bornés par canvas s'il n'est pas vide) aux pixels
+// du calque puis le retire ; un masque désactivé est seulement retiré.
+void applyLayerMask(Layer& layer, Rect canvas = {});
+// Le masque vectoriel appliqué aux pixels du calque puis retiré (le calque cesse d'être un calque de forme)
+void applyVectorMask(Layer& layer);
 
 // Ctrl + clic sur une vignette : sélection d'après le masque, ou d'après la transparence du calque.
 Mask selectionFromMask(const LayerMask& mask, int width, int height);
@@ -22,6 +27,19 @@ Mask selectionFromLayer(const Layer& layer, int width, int height);
 
 // Valeurs du masque sur n pixels de la ligne y du document, à partir de x.
 void readMaskRow(const LayerMask& mask, int x, int y, int n, uint8_t* out);
+
+// Densité ou contour progressif réglés (panneau Propriétés)
+inline bool maskAdjusted(const LayerMask& m) { return m.density < 1.f || m.feather > 0.f; }
+// Écart type du flou d'un contour progressif de px pixels : celui de Photoshop s'étale plus que σ = px pour les
+// petits rayons, σ² = px² + min(px, 1)/6 (mesures de PhotoCraft) ; plafonné à 1000
+float featherSigma(float px);
+// Flou gaussien approché d'un plan w × h : trois passes de boîte « étendue » par axe dont la variance vaut
+// exactement σ² ; au-delà de ses bords, le plan continue avec ses valeurs de bord (PhotoCraft, feather::gaussian)
+void featherPlane(std::vector<float>& v, int w, int h, float sigma);
+// Valeurs effectives du masque (densité puis contour progressif) sur n pixels de la ligne y, à partir de x ; canvas
+// borne le flou (le masque continue au-delà avec ses valeurs de bord, comme dans Photoshop). Sans réglage, mêmes
+// valeurs que readMaskRow.
+void readEffectiveMaskRow(const LayerMask& mask, Rect canvas, int x, int y, int n, uint8_t* out);
 
 // Calque d'écart : son alpha vaut l'écart entre le masque et sa valeur hors masque, nul hors du contenu.
 // Les fonctions de géométrie des calques s'appliquent ainsi aux masques ; setMaskFromLayer() revient au masque.

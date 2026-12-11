@@ -1,0 +1,14 @@
+// Réglages d'affichage communs aux vues : Affichage › Règles, Afficher › Repères / Grille, Verrouiller les
+// repères, Magnétisme et ses cibles, et les préférences de couleur et de style (Repères, grille et tranches)
+#pragma once
+
+#include "preferences.h"
+
+struct ViewExtras {
+    bool rulers = false, guides = true, grid = false, lockGuides = false;
+    bool snap = true, snapGuides = true, snapGrid = true, snapLayers = true, snapSlices = true, snapBounds = true;
+    // Affichage › Afficher : Grille de pixels (au-delà de 500 %), Contours de la sélection, Contours du calque
+    bool pixelGrid = true, selectionEdges = true, layerEdges = false;
+    bool smartGuides = true; // Repères commentés, actifs par défaut comme dans Photoshop
+    Preferences prefs;
+};

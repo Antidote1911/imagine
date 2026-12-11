@@ -1,8 +1,8 @@
 #include "colorwell.h"
+#include "colorpicker.h"
 
 #include "icons.h"
 
-#include <QColorDialog>
 #include <QMouseEvent>
 #include <QPainter>
 
@@ -41,7 +41,7 @@ void ColorWell::mousePressEvent(QMouseEvent* e)
     } else if (foregroundRect().contains(pos) || backgroundRect().contains(pos)) {
         const bool fg = foregroundRect().contains(pos);
         QColor& target = fg ? tools_->foreground : tools_->background;
-        const QColor c = QColorDialog::getColor(target, window(),
+        const QColor c = ColorPickerDialog::getColor(target, window(),
                                                 fg ? tr("Sélecteur de couleurs (couleur de premier plan)")
                                                    : tr("Sélecteur de couleurs (couleur d'arrière-plan)"));
         if (!c.isValid()) return;

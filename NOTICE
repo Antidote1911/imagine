@@ -10,8 +10,9 @@ Ce logiciel contient ou utilise des éléments tiers, chacun sous sa propre lice
 L'icône de l'application (resources/imagine.svg, un papillon) est dessinée pour Imagine et suit la
 licence du projet.
 
-Icônes Lucide (resources/icons/*.svg, sauf squares-intersect.svg, dessinée pour Imagine) — ISC ; les icônes
-dérivées de Feather sont aussi sous MIT. Voir licenses/LICENSE-lucide.txt.
+Icônes Lucide (resources/icons/*.svg, sauf squares-intersect.svg, squares-exclude.svg et justify-*.svg, dessinées pour Imagine) — ISC ; les icônes
+dérivées de Feather sont aussi sous MIT. Voir licenses/LICENSE-lucide.txt. Les icônes compass, chart-line,
+info, play, copy, mountain, chart-column, aperture, camera, target, chevron-left, arrow-left-right, align-start-vertical, rectangle-vertical, rectangle-horizontal, download, columns-2, rows-2, user, toggle-left, toggle-right, check-check, x, layout-grid, grid-3x3, undo-2, rotate-ccw, corner-left-down et les fichiers de resources/theme (flèches et croix recolorées) sont écrits d'après Lucide.
 
 zlib (https://zlib.net) — licence zlib, liée dynamiquement (compression des fichiers .imagine).
 
@@ -26,3 +27,94 @@ statiquement ; les sources d'Imagine et le correctif sont publiés, ce qui perme
 de liens avec une autre version de la bibliothèque.
 
 Qt 6 (https://www.qt.io) — LGPL 3, lié dynamiquement.
+
+Formes prédéfinies (src/core/shapelibrary.cpp) : dessinées pour PhotoCraft (crates/engine-core/src/presets/shapes.rs),
+MIT ou Apache 2.0, Copyright (c) 2026 ArtCraft Team and the PhotoCraft contributors.
+
+Format d'épreuve (src/core/proof.cpp) : règles de PhotoCraft (crates/engine-core/src/proof_sim.rs), MIT ou Apache 2.0,
+Copyright (c) 2026 ArtCraft Team and the PhotoCraft contributors.
+
+Correction de l'objectif (src/core/lens.cpp) : portée de PhotoCraft (crates/algo/src/lens.rs), MIT ou Apache 2.0,
+Copyright (c) 2026 ArtCraft Team and the PhotoCraft contributors.
+
+Zone de mise au point et Ciel (focusArea et selectSky dans src/core/objectselect.cpp) : portés de PhotoCraft
+(crates/algo/src/segment/focus.rs, sky.rs, matting.rs), MIT ou Apache 2.0, Copyright (c) 2026 ArtCraft Team and the
+PhotoCraft contributors.
+
+Fluidité (src/core/liquify.cpp) : portée de PhotoCraft (crates/algo/src/liquify.rs), MIT ou Apache 2.0,
+Copyright (c) 2026 ArtCraft Team and the PhotoCraft contributors.
+
+Rendus Flamme, Cadre photo et Arbre (src/core/renderart.cpp) : portés de PhotoCraft (crates/algo/src/render2.rs),
+MIT ou Apache 2.0, Copyright (c) 2026 ArtCraft Team and the PhotoCraft contributors.
+
+Copier CSS (src/core/layercss.cpp) : portée de PhotoCraft (crates/engine-vector/src/cmd/layer_css_cmds.rs), MIT
+ou Apache 2.0, Copyright (c) 2026 ArtCraft Team and the PhotoCraft contributors.
+
+Mise en page d'impression (src/core/printlayout.cpp) : portée de PhotoCraft
+(crates/engine-core/src/cmd/print_cmds.rs), MIT ou Apache 2.0, Copyright (c) 2026 ArtCraft Team and the PhotoCraft
+contributors.
+
+Export des tracés vers Illustrator (src/core/pathexport.cpp) : porté de PhotoCraft (crates/engine-core/src/cmd/print_cmds.rs) ;
+Export des tables de correspondance (src/core/lutexport.cpp) : porté de PhotoCraft
+(crates/engine-core/src/cmd/file_cmds/export.rs) ;
+Statistiques de pile (src/core/stack.cpp) : portées de PhotoCraft (crates/algo/src/stack.rs) ; mise en page de la
+planche contact (src/ui/contactsheet.cpp) : portée de PhotoCraft (crates/engine-core/src/cmd/automate_cmds.rs), MIT ou
+Apache 2.0, Copyright (c) 2026 ArtCraft Team and the PhotoCraft contributors.
+
+Echelle basée sur le contenu (src/core/seamcarve.cpp) : portée de PhotoCraft (crates/algo/src/seam.rs), MIT ou
+Apache 2.0, Copyright (c) 2026 ArtCraft Team and the PhotoCraft contributors.
+
+Mesures, journal des mesures et marqueur d'échelle (src/core/measure.cpp) : portés de PhotoCraft
+(crates/engine-core/src/cmd/analysis_cmds.rs), MIT ou Apache 2.0, Copyright (c) 2026 ArtCraft Team and the PhotoCraft
+contributors.
+
+Densité et contour progressif des masques (src/core/layermask.cpp, featherPlane) : portés de PhotoCraft
+(crates/vector/src/feather.rs, crates/compose/src/masks.rs), MIT ou Apache 2.0, Copyright (c) 2026 ArtCraft Team and
+the PhotoCraft contributors.
+
+Rogner et redresser les photos (src/core/scancrop.cpp) : porté de PhotoCraft (crates/algo/src/scancrop.rs),
+MIT ou Apache 2.0, Copyright (c) 2026 ArtCraft Team and the PhotoCraft contributors.
+
+Déformation (src/core/warp.cpp) : grille de Bézier, styles mesurés sur Photoshop et règles de fractionnement portés de
+PhotoCraft (crates/geom/src/warp.rs, crates/engine-core/src/cmd/warp_cmds.rs), MIT ou Apache 2.0,
+Copyright (c) 2026 ArtCraft Team and the PhotoCraft contributors.
+
+Tables du filtre Halo (src/core/lensflaredata.inc, produites par tools/gen_lensflare.py) : mesurées pour PhotoCraft
+(crates/algo/src/lens_flare_data.rs), MIT ou Apache 2.0, Copyright (c) 2026 ArtCraft Team and the PhotoCraft
+contributors.
+
+Options de fusion avancées (src/core/document.cpp : couches, masquage, fusion conditionnelle, options de groupe ;
+src/core/effects.cpp : effets intérieurs fusionnés en groupe, forme sans transparence) et calque de réglage comme
+base d'écrêtage : règles portées de PhotoCraft (crates/compose/src), MIT ou Apache 2.0, Copyright (c) 2026 ArtCraft
+Team and the PhotoCraft contributors.
+
+Pipettes de Niveaux et de Courbes, Remplacement de couleur à plusieurs échantillons et sélecteur Résultat
+et bouton Auto de Noir et blanc, courbes au crayon (src/core/adjust.cpp : levelsEyedropper, curvesEyedropper,
+replaceColorRange, replaceColorShift, autoBlackWhite, curveMapSamples, mapToCurve, smoothCurveMap) : règles portées de
+PhotoCraft (crates/engine-core/src/adjust_params.rs, crates/engine-core/src/cmd/adjust_cmds.rs,
+crates/algo/src/tone.rs), MIT ou Apache 2.0, Copyright (c) 2026 ArtCraft Team and the
+PhotoCraft contributors.
+
+Interpolation des dégradés (src/core/gradientbake.cpp : méthodes Perceptive, Linéaire, Classique et Lisse, lissage,
+milieux, réponse de l'opacité) : règles portées de PhotoCraft (crates/io/src/gradient_bake.rs,
+crates/compose/src/gradient_fill.rs), MIT ou Apache 2.0, Copyright (c) 2026 ArtCraft Team and the PhotoCraft
+contributors.
+
+Contour des calques de forme (src/core/stroke.cpp : réglages, valeurs par défaut, fond dosé par le Fond sous le
+contour) : modèle porté de PhotoCraft (crates/doc/src/vector.rs ShapeStroke, crates/compose/src/composite.rs),
+MIT ou Apache 2.0, Copyright (c) 2026 ArtCraft Team and the PhotoCraft contributors.
+
+Dynamiques du pinceau (src/core/brush.cpp : pilotages, gigues, diffusion, transfert, dynamique de la couleur,
+hasard par tampon) : règles portées de PhotoCraft (crates/paint/src/dynamics.rs, rng.rs, brush.rs) ; lissage du trait
+(src/core/smoothing.cpp : Smoother et ses constantes mesurées) ; pointes échantillonnées (makeBrushTip, d'après
+crates/engine-core/src/brush_defs.rs) ; sources de duplication (src/ui/toolstate.cpp, canvaswidget.cpp,
+clonesourcepanel.cpp : matrice, échantillonnage et incrustation, d'après crates/engine-core/src/presets/clone_source.rs) ;
+outils prédéfinis (src/ui/toolpresets.cpp : outil, options et couleur, d'après crates/engine-core/src/presets/tools.rs), MIT ou
+Apache 2.0, Copyright (c) 2026 ArtCraft Team and the PhotoCraft contributors.
+
+Symétrie de peinture (src/core/symmetry.cpp : axes, copies, nombres de segments) : portée de PhotoCraft
+(crates/paint/src/symmetry.rs), MIT ou Apache 2.0, Copyright (c) 2026 ArtCraft Team and the PhotoCraft contributors.
+
+Formes prédéfinies générales (src/core/brushpresets.cpp : réglages et ordre du groupe « Formes générales ») :
+portées de PhotoCraft (crates/paint/src/presets.rs), MIT ou Apache 2.0, Copyright (c) 2026 ArtCraft Team and
+the PhotoCraft contributors. Icône folder-plus : Lucide (ISC). Icône flip-vertical-2 : flip-horizontal-2 de Lucide (ISC), tournée d'un quart de tour.

@@ -1,0 +1,28 @@
+// Formes prédéfinies (panneau Formes) : le groupe « Formes générales », formes rondes de PhotoCraft
+// (crates/paint/src/presets.rs) ; les paires Rond flou / Rond dur reprennent celles de Photoshop. Les groupes de
+// PhotoCraft à pointes échantillonnées et textures (Formes sèches, humides, effets spéciaux) ne sont pas encore faits.
+#pragma once
+
+#include "brush.h"
+
+#include <string>
+#include <vector>
+
+namespace img {
+
+struct BrushPreset {
+    std::string name;
+    std::string group;
+    BrushSettings brush;
+    bool capturesSize = true;          // « Inclure la taille de la forme » ; sinon la taille de l'outil reste
+    bool capturesToolSettings = false; // mode, opacité, flux et pression de la barre d'options
+};
+
+const std::vector<BrushPreset>& builtinBrushPresets();
+const std::vector<std::string>& brushPresetGroups();
+
+// La forme de l'outil une fois la forme prédéfinie choisie : celle de la forme prédéfinie, avec la taille et les
+// réglages de la barre d'options qu'elle ne contient pas laissés tels quels (règle de PhotoCraft, picked_over)
+BrushSettings pickPreset(const BrushPreset& preset, const BrushSettings& current);
+
+} // namespace img

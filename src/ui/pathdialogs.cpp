@@ -1,0 +1,258 @@
+#include "pathdialogs.h"
+#include "colorpicker.h"
+
+#include "blendcombo.h"
+
+#include <QButtonGroup>
+#include <QCheckBox>
+#include <QComboBox>
+#include <QDialog>
+#include <algorithm>
+#include <QDialogButtonBox>
+#include <QDoubleSpinBox>
+#include <QFormLayout>
+#include <QGroupBox>
+#include <QLabel>
+#include <QLineEdit>
+#include <QRadioButton>
+#include <QSpinBox>
+#include <QStandardItemModel>
+#include <QVBoxLayout>
+
+namespace {
+
+QDialogButtonBox* okCancel(QDialog& dlg)
+{
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+    QObject::connect(buttons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
+    QObject::connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+    return buttons;
+}
+
+// Groupe « Rendu » : Rayon de contour progressif, Lissage
+QGroupBox* renderGroup(QDoubleSpinBox*& feather, QCheckBox*& antialias, double f, bool a)
+{
+    auto* box = new QGroupBox(QObject::tr("Rendu"));
+    auto* form = new QFormLayout(box);
+    feather = new QDoubleSpinBox;
+    feather->setObjectName(QStringLiteral("pathFeather"));
+    feather->setRange(0, 250);
+    feather->setDecimals(1);
+    feather->setSuffix(QObject::tr(" pixels"));
+    feather->setValue(f);
+    form->addRow(QObject::tr("Rayon de contour progressif :"), feather);
+    antialias = new QCheckBox(QObject::tr("Lissage"));
+    antialias->setChecked(a);
+    form->addRow(QString(), antialias);
+    return box;
+}
+
+} // namespace
+
+std::optional<QString> askPathName(QWidget* parent, const QString& title, const QString& name)
+{
+    QDialog dlg(parent);
+    dlg.setWindowTitle(title);
+    auto* form = new QFormLayout(&dlg);
+    auto* edit = new QLineEdit(name);
+    edit->setObjectName(QStringLiteral("pathName"));
+    edit->selectAll();
+    form->addRow(QObject::tr("Nom :"), edit);
+    form->addRow(okCancel(dlg));
+    if (dlg.exec() != QDialog::Accepted || edit->text().trimmed().isEmpty()) return std::nullopt;
+    return edit->text().trimmed();
+}
+
+std::optional<PathSelectionChoice> askPathSelection(QWidget* parent, const PathSelectionChoice& last, bool hasSelection)
+{
+    QDialog dlg(parent);
+    dlg.setWindowTitle(QObject::tr("Définir une sélection"));
+    auto* root = new QVBoxLayout(&dlg);
+    QDoubleSpinBox* feather;
+    QCheckBox* antialias;
+    root->addWidget(renderGroup(feather, antialias, last.feather, last.antialias));
+    auto* opBox = new QGroupBox(QObject::tr("Opération"));
+    auto* ops = new QVBoxLayout(opBox);
+    auto* group = new QButtonGroup(&dlg);
+    const std::pair<QString, img::Mask::Op> items[] = {{QObject::tr("Nouvelle sélection"), img::Mask::Op::Replace},
+                                                       {QObject::tr("Ajouter à la sélection"), img::Mask::Op::Add},
+                                                       {QObject::tr("Soustraire de la sélection"), img::Mask::Op::Subtract},
+                                                       {QObject::tr("Intersection avec la sélection"), img::Mask::Op::Intersect}};
+    for (const auto& [label, op] : items) {
+        auto* b = new QRadioButton(label);
+        group->addButton(b, static_cast<int>(op));
+        b->setEnabled(hasSelection || op == img::Mask::Op::Replace); // sans sélection, seule une nouvelle sélection a un sens
+        b->setChecked(op == (hasSelection ? last.op : img::Mask::Op::Replace));
+        ops->addWidget(b);
+    }
+    root->addWidget(opBox);
+    root->addWidget(okCancel(dlg));
+    if (dlg.exec() != QDialog::Accepted) return std::nullopt;
+    return PathSelectionChoice{feather->value(), antialias->isChecked(), static_cast<img::Mask::Op>(group->checkedId())};
+}
+
+std::optional<PathFillChoice> askPathFill(QWidget* parent, const PathFillChoice& last, bool transparency)
+{
+    using C = PathFillChoice;
+    QDialog dlg(parent);
+    dlg.setWindowTitle(QObject::tr("Fond du tracé"));
+    auto* root = new QVBoxLayout(&dlg);
+    auto* top = new QFormLayout;
+    auto* contents = new QComboBox;
+    contents->setObjectName(QStringLiteral("pathFillContents"));
+    contents->addItem(QObject::tr("Couleur de premier plan"), C::Foreground);
+    contents->addItem(QObject::tr("Couleur d'arrière-plan"), C::Background);
+    contents->addItem(QObject::tr("Couleur…"), C::Custom);
+    contents->insertSeparator(contents->count());
+    contents->addItem(QObject::tr("Contenu pris en compte"), C::ContentAware);
+    contents->addItem(QObject::tr("Motif"), C::Pattern);
+    contents->addItem(QObject::tr("Historique"), C::History);
+    contents->insertSeparator(contents->count());
+    contents->addItem(QObject::tr("Noir"), C::Black);
+    contents->addItem(QObject::tr("50 % gris"), C::Gray);
+    contents->addItem(QObject::tr("Blanc"), C::White);
+    if (auto* model = qobject_cast<QStandardItemModel*>(contents->model()))
+        for (const int c : {C::ContentAware, C::History}) model->item(contents->findData(c))->setEnabled(false); // pas encore faits
+    contents->setCurrentIndex(std::max(0, contents->findData(last.contents)));
+    QColor custom = last.custom;
+    QObject::connect(contents, &QComboBox::activated, &dlg, [&](int index) {
+        if (contents->itemData(index).toInt() != C::Custom) return;
+        const QColor picked = ColorPickerDialog::getColor(custom, &dlg, QObject::tr("Sélecteur de couleurs (couleur de remplissage)"));
+        if (picked.isValid()) custom = picked;
+    });
+    top->addRow(QObject::tr("Contenu :"), contents);
+    root->addLayout(top);
+    auto* blend = new QGroupBox(QObject::tr("Options de fusion"));
+    auto* bf = new QFormLayout(blend);
+    auto* mode = new QComboBox;
+    fillBlendModes(mode, true, true);
+    setPaintModesEnabled(mode, transparency, true);
+    selectBlendMode(mode, last.mode);
+    auto* opacity = new QSpinBox;
+    opacity->setRange(1, 100);
+    opacity->setSuffix(QStringLiteral(" %"));
+    opacity->setValue(last.opacity);
+    auto* preserve = new QCheckBox(QObject::tr("Conserver les zones transparentes"));
+    preserve->setChecked(last.preserve);
+    bf->addRow(QObject::tr("Mode :"), mode);
+    bf->addRow(QObject::tr("Opacité :"), opacity);
+    bf->addRow(QString(), preserve);
+    root->addWidget(blend);
+    QDoubleSpinBox* feather;
+    QCheckBox* antialias;
+    root->addWidget(renderGroup(feather, antialias, last.feather, last.antialias));
+    root->addWidget(okCancel(dlg));
+    if (dlg.exec() != QDialog::Accepted) return std::nullopt;
+    return PathFillChoice{contents->currentData().toInt(), custom,       blendModeOf(mode), opacity->value(), preserve->isChecked(),
+                          feather->value(),                antialias->isChecked()};
+}
+
+std::optional<PathStrokeChoice> askPathStroke(QWidget* parent, const PathStrokeChoice& last)
+{
+    QDialog dlg(parent);
+    dlg.setWindowTitle(QObject::tr("Contour du tracé"));
+    auto* form = new QFormLayout(&dlg);
+    auto* tool = new QComboBox;
+    tool->setObjectName(QStringLiteral("pathStrokeTool"));
+    // Outils de Photoshop, dans son ordre ; ceux qui ne sont pas encore pris en charge sont grisés
+    const std::pair<QString, int> tools[] = {{QObject::tr("Crayon"), PathStrokeChoice::Pencil},
+                                             {QObject::tr("Forme"), PathStrokeChoice::Brush},
+                                             {QObject::tr("Gomme"), PathStrokeChoice::Eraser},
+                                             {QObject::tr("Gomme d'arrière-plan"), -1},
+                                             {QObject::tr("Tampon de duplication"), -1},
+                                             {QObject::tr("Tampon de motif"), -1},
+                                             {QObject::tr("Forme d'historique"), -1},
+                                             {QObject::tr("Forme d'historique artistique"), -1},
+                                             {QObject::tr("Densité -"), -1},
+                                             {QObject::tr("Densité +"), -1},
+                                             {QObject::tr("Éponge"), -1},
+                                             {QObject::tr("Netteté"), -1},
+                                             {QObject::tr("Doigt"), -1},
+                                             {QObject::tr("Goutte d'eau"), -1},
+                                             {QObject::tr("Pinceau mélangeur"), -1},
+                                             {QObject::tr("Remplacement de couleur"), -1}};
+    for (const auto& [name, id] : tools) tool->addItem(name, id);
+    if (auto* model = qobject_cast<QStandardItemModel*>(tool->model()))
+        for (int i = 0; i < tool->count(); ++i)
+            if (tool->itemData(i).toInt() < 0) model->item(i)->setEnabled(false);
+    tool->setCurrentIndex(std::max(0, tool->findData(last.tool)));
+    auto* simulate = new QCheckBox(QObject::tr("Simuler la pression"));
+    simulate->setChecked(last.simulatePressure);
+    form->addRow(QObject::tr("Outil :"), tool);
+    form->addRow(QString(), simulate);
+    form->addRow(okCancel(dlg));
+    if (dlg.exec() != QDialog::Accepted) return std::nullopt;
+    return PathStrokeChoice{tool->currentData().toInt(), simulate->isChecked()};
+}
+
+std::optional<double> askWorkPathTolerance(QWidget* parent, double last)
+{
+    QDialog dlg(parent);
+    dlg.setWindowTitle(QObject::tr("Créer un tracé de travail"));
+    auto* form = new QFormLayout(&dlg);
+    auto* tolerance = new QDoubleSpinBox;
+    tolerance->setObjectName(QStringLiteral("pathTolerance"));
+    tolerance->setRange(0.5, 10);
+    tolerance->setDecimals(1);
+    tolerance->setSingleStep(0.5);
+    tolerance->setSuffix(QObject::tr(" pixels"));
+    tolerance->setValue(last);
+    form->addRow(QObject::tr("Tolérance :"), tolerance);
+    form->addRow(okCancel(dlg));
+    if (dlg.exec() != QDialog::Accepted) return std::nullopt;
+    return tolerance->value();
+}
+
+std::optional<ShapeSizeChoice> askShapeSize(QWidget* parent, int kind, const ShapeSizeChoice& last)
+{
+    static const char* titles[] = {QT_TRANSLATE_NOOP("QObject", "Créer un rectangle"), QT_TRANSLATE_NOOP("QObject", "Créer une ellipse"),
+                                   QT_TRANSLATE_NOOP("QObject", "Créer un triangle"), QT_TRANSLATE_NOOP("QObject", "Créer un polygone"),
+                                   QT_TRANSLATE_NOOP("QObject", "Créer une étoile")};
+    QDialog dlg(parent);
+    dlg.setWindowTitle(QObject::tr(titles[std::clamp(kind, 0, 4)]));
+    auto* form = new QFormLayout(&dlg);
+    const auto field = [&](const QString& name, double v, double lo, double hi, const QString& suffix) {
+        auto* sp = new QDoubleSpinBox;
+        sp->setObjectName(name);
+        sp->setRange(lo, hi);
+        sp->setDecimals(0);
+        sp->setSuffix(suffix);
+        sp->setValue(v);
+        return sp;
+    };
+    auto* width = field(QStringLiteral("shapeWidth"), last.width, 1, 300000, QObject::tr(" px"));
+    auto* height = field(QStringLiteral("shapeHeight"), last.height, 1, 300000, QObject::tr(" px"));
+    form->addRow(QObject::tr("Largeur :"), width);
+    form->addRow(QObject::tr("Hauteur :"), height);
+    QDoubleSpinBox *radius = nullptr, *star = nullptr;
+    QSpinBox* sides = nullptr;
+    if (kind >= 3) {
+        sides = new QSpinBox;
+        sides->setObjectName(QStringLiteral("shapeSides"));
+        sides->setRange(3, kind == 4 ? 20 : 100);
+        sides->setValue(last.sides);
+        form->addRow(QObject::tr("Nombre de côtés :"), sides);
+    }
+    if (kind != 1) {
+        radius = field(QStringLiteral("shapeRadius"), last.radius, 0, 300000, QObject::tr(" px"));
+        form->addRow(QObject::tr("Rayon des angles :"), radius);
+    }
+    if (kind == 3) {
+        star = field(QStringLiteral("starIndent"), last.starIndent, 0, 99, QObject::tr(" %"));
+        form->addRow(QObject::tr("Indentation des côtés en étoile :"), star);
+    }
+    auto* center = new QCheckBox(QObject::tr("À partir du centre"));
+    center->setObjectName(QStringLiteral("fromCenter"));
+    center->setChecked(last.fromCenter);
+    form->addRow(QString(), center);
+    form->addRow(okCancel(dlg));
+    if (dlg.exec() != QDialog::Accepted) return std::nullopt;
+    ShapeSizeChoice c = last;
+    c.width = width->value();
+    c.height = height->value();
+    if (radius) c.radius = radius->value();
+    if (sides) c.sides = sides->value();
+    if (star) c.starIndent = star->value();
+    c.fromCenter = center->isChecked();
+    return c;
+}

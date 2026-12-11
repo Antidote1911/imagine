@@ -1,0 +1,57 @@
+// Le sélecteur de couleurs de Photoshop : grand carré de couleur et bande verticale de la composante choisie (T, S,
+// L, R, V, B ou Lab), aperçu « nouveau » sur « actuel », champs TSL, Lab, RVB, CMJN et hexadécimal, « Couleurs Web
+// uniquement ». Remplace QColorDialog partout dans Imagine.
+#pragma once
+
+#include <QDialog>
+
+#include <array>
+
+class QCheckBox;
+class QLineEdit;
+class QRadioButton;
+class QSpinBox;
+
+class ColorPickerDialog : public QDialog {
+    Q_OBJECT
+public:
+    // Composante portée par la bande ; le carré montre les deux autres (Photoshop)
+    enum class Channel { Hue, Saturation, Brightness, L, A, B, Red, Green, Blue };
+    ColorPickerDialog(const QColor& initial, QWidget* parent, const QString& title);
+    QColor color() const;
+    void setColor(const QColor& c);
+    Channel channel() const { return channel_; }
+    void setChannel(Channel c);
+    // Position dans le carré (0..1, 0..1, haut à gauche) et dans la bande (0 en haut, 1 en bas)
+    QColor colorAtField(double x, double y) const;
+    QColor colorAtStrip(double y) const;
+    void pickField(double x, double y);
+    void pickStrip(double y);
+    QPointF fieldPosition() const;
+    double stripPosition() const;
+    // Comme QColorDialog::getColor : une couleur invalide si la boîte est annulée
+    static QColor getColor(const QColor& initial, QWidget* parent, const QString& title);
+
+signals:
+    void currentColorChanged(const QColor& color);
+
+private:
+    void fromHsb();      // h_, s_, v_ → rgb_
+    void fromRgb();      // rgb_ → h_, s_, v_ (la teinte reste pour un gris)
+    void refresh();      // champs, carré, bande, aperçu
+    double value(Channel c) const; // valeur de la composante, ramenée à 0..1
+    QColor withValue(Channel c, double v) const;
+
+    Channel channel_ = Channel::Hue;
+    double h_ = 0, s_ = 0, v_ = 0; // 0..360, 0..1, 0..1
+    std::array<int, 3> rgb_{0, 0, 0};
+    QColor initial_;
+    bool syncing_ = false;
+    QWidget *field_ = nullptr, *strip_ = nullptr, *newSwatch_ = nullptr, *oldSwatch_ = nullptr;
+    std::array<QSpinBox*, 13> spins_{}; // T S L, L a b, R V B, C M J N
+    std::array<QRadioButton*, 9> radios_{};
+    QLineEdit* hex_ = nullptr;
+    QCheckBox* web_ = nullptr;
+    friend class PickerField;
+    friend class PickerStrip;
+};

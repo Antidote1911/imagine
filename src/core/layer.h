@@ -1,12 +1,23 @@
 #pragma once
 
+#include "adjust.h"
 #include "blend.h"
+#include "filllayer.h"
+#include "path.h"
+#include "stroke.h"
+#include "textlayer.h"
 #include "tilebuffer.h"
 
+#include <array>
+#include <atomic>
+#include <cstdint>
+#include <memory>
 #include <optional>
 #include <string>
 
 namespace img {
+
+struct LayerStyle; // effects.h
 
 // Surface de pixels posée dans le document : le pixel (0, 0) du tampon se trouve en (x, y), et le tampon
 // peut dépasser du document. Les outils de peinture travaillent sur une surface : un calque ou son masque.
@@ -19,16 +30,41 @@ struct Plane {
     Rgba8 pixelAt(int docX, int docY) const { return pixels.pixel(docX - x, docY - y); }
 };
 
+// Décale les pixels de p qui sont dans canvas de (dx, dy) en les faisant revenir par le bord opposé (Aperçu du
+// motif) ; rend faux si le décalage est un multiple de la zone
+bool wrapPlane(Plane& p, Rect canvas, int dx, int dy);
+
 // Masque de fusion : une image en niveaux de gris (gris opaque dans les trois couches), 255 laisse voir le
 // calque, 0 le cache. Hors de ses tuiles, il vaut partout la valeur de remplissage du tampon.
 struct LayerMask : Plane {
     bool enabled = true; // désactivé : le calque s'affiche en entier (Maj + clic sur la vignette)
     bool linked = true;  // lié : il suit les déplacements et transformations du calque
+    // Panneau Propriétés, non destructifs : densité (0 à 1 ; 0,5 ne cache plus qu'à moitié) et contour progressif
+    // (en pixels, 0 à 1000), appliqués à l'affichage et à la fusion (règles de PhotoCraft)
+    float density = 1.f;
+    float feather = 0.f;
 
     explicit LayerMask(uint8_t outside = 255) { pixels.setFillValue({outside, outside, outside, 255}); }
     uint8_t outside() const { return pixels.fillValue().r; }
     uint8_t value(int docX, int docY) const { return pixelAt(docX, docY).r; }
 };
+
+// Masque vectoriel (Calque › Masque vectoriel, calques de forme) : un tracé en pixels du document. Le calque se voit
+// dans le tracé ; inverted l'inverse. Un tracé vide laisse tout voir, ou tout cacher s'il est inversé (règle de
+// PhotoCraft : « Tout faire apparaître » et « Tout masquer »).
+struct VectorMask {
+    Path path;
+    bool inverted = false;
+    bool enabled = true;
+    bool linked = true;
+    // Panneau Propriétés : densité (0 à 1) et contour progressif (px), comme ceux du masque de fusion (PhotoCraft)
+    float density = 1.f;
+    float feather = 0.f;
+    bool operator==(const VectorMask&) const = default;
+};
+// Couverture (0..255) du masque vectoriel sur le rectangle r, ligne par ligne, avec sa densité et son contour
+// progressif ; canvas (s'il n'est pas vide) borne le flou, le masque continuant au-delà avec ses valeurs de bord
+std::vector<uint8_t> vectorMaskCoverage(const VectorMask& m, Rect r, Rect canvas = {});
 
 // Verrous du panneau Calques (bits de Layer::locks).
 enum Lock : uint8_t {
@@ -38,14 +74,73 @@ enum Lock : uint8_t {
     LockAll = 8,          // « Tout verrouiller » : les trois, plus le mode de fusion et l'opacité
 };
 
-// Calque de pixels. La copie est légère (tuiles partagées).
+// Identifiant de calque, unique dans la session : la Forme d'historique retrouve le même calque dans un état passé
+inline uint64_t newLayerUid()
+{
+    static std::atomic<uint64_t> next{0};
+    return ++next;
+}
+
+// Style de calque › Options de fusion › Fusion conditionnelle : une paire de curseurs (point noir et point
+// blanc, chacun en deux moitiés avec Alt), sur 0..255. En dessous du point noir ou au-dessus du point blanc, le
+// pixel est caché ; entre les deux moitiés d'un point, il passe progressivement (règle mesurée de PhotoCraft
+// pour les documents 8 bits : les deux bouts d'un point séparé comptent).
+struct BlendRange {
+    uint8_t black[2] = {0, 0};
+    uint8_t white[2] = {255, 255};
+    bool full() const { return black[0] == 0 && black[1] == 0 && white[0] == 255 && white[1] == 255; }
+    bool operator==(const BlendRange&) const = default;
+    float weight(float v) const
+    {
+        const auto ramp = [](float lo, float hi, float x) {
+            if (hi <= lo) return x >= lo ? 1.f : 0.f;
+            const float t = (x - (lo - 1)) / (hi - (lo - 1));
+            return t < 0 ? 0.f : t > 1 ? 1.f : t;
+        };
+        return ramp(black[0], black[1], v) * ramp(255.f - white[1], 255.f - white[0], 255.f - v);
+    }
+};
+
+// Style de calque › Options de fusion › Fusion avancée et Fusion conditionnelle (valeurs par défaut : celles de
+// Photoshop)
+struct AdvancedBlending {
+    uint8_t excluded = 0; // Couches : bit 0 R, 1 V, 2 B décoché (la couche garde la valeur de dessous)
+    // Fusion si : Gris, Rouge, Vert, Bleu ; pour chacun, « Ce calque » puis « Calque sous-jacent »
+    std::array<std::array<BlendRange, 2>, 4> blendIf{};
+    uint8_t knockout = 0;          // Masquage : 0 sans, 1 faible, 2 fort
+    bool blendInterior = false;    // Fusionner les effets intérieurs en tant que groupe
+    bool blendClipped = true;      // Fusionner les calques écrêtés en tant que groupe
+    bool transparencyShapes = true; // Les calques transparents définissent la forme
+    bool maskHidesEffects = false;  // Le masque de fusion masque les effets
+    bool vmaskHidesEffects = false; // Le masque vectoriel masque les effets
+    bool blendIfActive() const
+    {
+        for (const auto& pair : blendIf)
+            for (const BlendRange& r : pair)
+                if (!r.full()) return true;
+        return false;
+    }
+    bool isDefault() const { return *this == AdvancedBlending{}; }
+    bool operator==(const AdvancedBlending&) const = default;
+};
+
+// Calque de pixels. La copie est légère (tuiles partagées) et garde l'identifiant.
 struct Layer : Plane {
+    uint64_t uid = newLayerUid();
     std::string name; // UTF-8
     bool visible = true;
     uint8_t opacity = 255;
     BlendMode blend = BlendMode::Normal;
     uint8_t locks = 0;
     std::optional<LayerMask> mask;
+    std::optional<VectorMask> vmask; // masque vectoriel (le tracé d'un calque de forme)
+    // Calque de forme : calque de remplissage dont le masque vectoriel est la forme (Plume et outils de forme
+    // en mode Forme). Son tracé se modifie avec les outils de tracé.
+    bool shape = false;
+    // Contour d'un calque de forme (barre d'options : Contour), peint par-dessus le fond le long du tracé
+    std::optional<ShapeStroke> stroke;
+    // Calque de texte : son texte modifiable ; ses pixels sont le rendu du texte (fait par l'interface)
+    std::shared_ptr<const TextContent> text;
     // Groupe : entrée sans pixels de la pile ; ses enfants sont les calques juste en dessous (Document).
     bool group = false;
     bool expanded = true; // groupe ouvert dans le panneau Calques
@@ -53,6 +148,25 @@ struct Layer : Plane {
     bool selected = false; // sélectionné avec le calque actif dans le panneau Calques (pas enregistré)
     // Calque « Arrière-plan » de Photoshop : toujours en bas de la pile, opaque, en mode Normal, sans masque
     bool background = false;
+    // Calque de réglage : sans pixels, il applique son réglage à ce qui est dessous dans sa pile, dosé par son
+    // masque et son opacité (partagé entre les états de l'historique : on le remplace, on ne le modifie pas)
+    std::shared_ptr<const Adjustment> adjustment;
+    bool isAdjustment() const { return adjustment != nullptr; }
+    // Calque de remplissage : sans pixels, son contenu (couleur unie, dégradé) est calculé à la fusion
+    std::shared_ptr<const FillContent> fill;
+    // Masque d'écrêtage : le calque ne s'affiche que dans la forme du premier calque non écrêté au-dessous
+    bool clipped = false;
+    // Opacité de fond (« Fond » du panneau Calques) : comme l'opacité, sauf pour les huit modes spéciaux
+    uint8_t fillOpacity = 255;
+    // Couleur du calque dans le panneau (0 : aucune ; 1 à 11 : Rouge, Orange, Jaune, Vert, Vert d'eau, Bleu,
+    // Indigo, Magenta, Fuchsia, Violet, Gris)
+    uint8_t color = 0;
+    // Calques liés (Calque › Lier les calques) : même numéro non nul ; ils se déplacent ensemble
+    uint32_t link = 0;
+    // Style de calque (Calque › Style de calque) : partagé entre les états de l'historique, on le remplace
+    std::shared_ptr<const LayerStyle> style;
+    AdvancedBlending advanced; // Options de fusion › Fusion avancée et Fusion conditionnelle
+    bool hasPixels() const { return !group && !adjustment && !fill; }
 
     // Le calque « Arrière-plan » a toujours ses pixels transparents et sa position verrouillés
     bool transparencyLocked() const { return background || (locks & (LockTransparency | LockAll)); }

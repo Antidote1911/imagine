@@ -19,10 +19,20 @@ void cropDocument(Document& doc, Rect r, bool deletePixels);
 // Le document et tous ses calques sont rééchantillonnés à la nouvelle taille.
 void resizeDocument(Document& doc, int width, int height, Resample method);
 
+// Taille d'une image de width × height ajustée pour tenir dans boxW × boxH en gardant ses proportions
+// (Fichier › Automatisation › Ajuster l'image, Processeur d'images ; règles de PhotoCraft). enlarge faux : une
+// image déjà plus petite que la boîte garde sa taille.
+std::pair<int, int> fitSize(int width, int height, int boxW, int boxH, bool enlarge);
+
 // Rotation ou symétrie de tout le document.
 void turnDocument(Document& doc, Turn turn);
 // Rotation ou symétrie d'un calque autour du centre de son contenu.
-void turnLayer(Layer& layer, Turn turn);
+// about : le cadre commun autour duquel tourner (plusieurs calques, ou le contenu d'un groupe, tournent ensemble
+// comme dans Photoshop) ; sans lui, le cadre du contenu du calque
+void turnLayer(Layer& layer, Turn turn, const Rect* about = nullptr);
+// Le cadre de ce qu'un calque montre : ses pixels, sinon le tracé d'un calque de forme, sinon le masque d'un calque
+// de réglage (vide s'il n'y a rien)
+Rect layerFrame(const Layer& layer);
 
 // Calque › Nouveau › Arrière-plan d'après un calque : le calque i (pas un groupe) descend en bas de la pile,
 // son masque est appliqué, il passe en mode Normal et opaque, et sa transparence prend la couleur color.

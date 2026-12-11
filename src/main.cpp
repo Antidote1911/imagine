@@ -6,6 +6,7 @@
 #include <QCommandLineParser>
 #include <QHash>
 #include <QImageReader>
+#include <QSurfaceFormat>
 #include <QTimer>
 #include <QTranslator>
 
@@ -53,6 +54,13 @@ public:
 
 int main(int argc, char** argv)
 {
+    // Surface OpenGL en 8 bits par couche : sans tailles demandées, le pilote peut choisir une surface 16 bits
+    // (RGB565) pour la fenêtre, et l'image comme l'ombre s'affichent alors en paliers de 8 niveaux.
+    QSurfaceFormat format = QSurfaceFormat::defaultFormat();
+    format.setRedBufferSize(8);
+    format.setGreenBufferSize(8);
+    format.setBlueBufferSize(8);
+    QSurfaceFormat::setDefaultFormat(format);
     QApplication app(argc, argv);
     QApplication::setOrganizationName(QStringLiteral("Imagine"));
     QApplication::setApplicationName(QStringLiteral("Imagine"));

@@ -1,0 +1,404 @@
+#include "channelspanel.h"
+
+#include "icons.h"
+#include "session.h"
+
+#include "core/channels.h"
+
+#include <QApplication>
+#include <QBoxLayout>
+#include <QInputDialog>
+#include <QListWidget>
+#include <QMenu>
+#include <QMouseEvent>
+#include <QPainter>
+#include <QStyledItemDelegate>
+#include <QTimer>
+#include <QToolButton>
+
+#include <algorithm>
+#include <functional>
+
+namespace {
+
+constexpr int kVisibleRole = Qt::UserRole + 1;
+constexpr int kShortcutRole = Qt::UserRole + 2;
+constexpr int kTargetRole = Qt::UserRole + 3;
+constexpr int kItalicRole = Qt::UserRole + 4; // couche provisoire (masque de fusion) : nom en italique
+constexpr int kEyeWidth = 30, kThumbW = 44, kThumbH = 34, kRowHeight = 42;
+
+// Vignettes de l'image : une ligne du document par ligne de vignette (sur blanc là où elle est transparente)
+struct Samples {
+    int w = 0, h = 0;
+    std::vector<uint8_t> rgb; // w × h × 3
+};
+Samples sampleImage(const img::Document& doc)
+{
+    Samples s;
+    const double scale = std::min(kThumbW / double(doc.width()), kThumbH / double(doc.height()));
+    s.w = std::max(1, int(doc.width() * scale));
+    s.h = std::max(1, int(doc.height() * scale));
+    s.rgb.resize(static_cast<size_t>(s.w) * s.h * 3);
+    std::vector<uint8_t> row(static_cast<size_t>(doc.width()) * 4);
+    for (int y = 0; y < s.h; ++y) {
+        std::fill(row.begin(), row.end(), uint8_t(0));
+        doc.composite({0, int((y + 0.5) / scale), doc.width(), 1}, row.data(), doc.width() * 4);
+        for (int x = 0; x < s.w; ++x) {
+            const uint8_t* p = row.data() + static_cast<size_t>(std::min(doc.width() - 1, int((x + 0.5) / scale))) * 4;
+            for (int k = 0; k < 3; ++k) s.rgb[(static_cast<size_t>(y) * s.w + x) * 3 + k] = static_cast<uint8_t>(p[k] + 255 - p[3]);
+        }
+    }
+    return s;
+}
+
+QPixmap imageThumbnail(const Samples& s, int channel)
+{
+    QImage im(s.w, s.h, QImage::Format_RGB32);
+    for (int y = 0; y < s.h; ++y)
+        for (int x = 0; x < s.w; ++x) {
+            const uint8_t* v = s.rgb.data() + (static_cast<size_t>(y) * s.w + x) * 3;
+            im.setPixel(x, y, channel < 0 ? qRgb(v[0], v[1], v[2]) : qRgb(v[channel], v[channel], v[channel]));
+        }
+    return QPixmap::fromImage(im);
+}
+
+// Vignette d'un masque (couche alpha ou masque de fusion) en gris
+QPixmap maskThumbnail(const img::Document& doc, const img::LayerMask& m)
+{
+    const double scale = std::min(kThumbW / double(doc.width()), kThumbH / double(doc.height()));
+    const int w = std::max(1, int(doc.width() * scale)), h = std::max(1, int(doc.height() * scale));
+    QImage im(w, h, QImage::Format_RGB32);
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) {
+            uint8_t v = 0;
+            img::readMaskRow(m, int((x + 0.5) / scale), int((y + 0.5) / scale), 1, &v);
+            im.setPixel(x, y, qRgb(v, v, v));
+        }
+    return QPixmap::fromImage(im);
+}
+
+// Vignette d'une couche alpha
+QPixmap channelThumbnail(const img::Document& doc, int channel)
+{
+    const double scale = std::min(kThumbW / double(doc.width()), kThumbH / double(doc.height()));
+    const int w = std::max(1, int(doc.width() * scale)), h = std::max(1, int(doc.height() * scale));
+    QImage im(w, h, QImage::Format_RGB32);
+    if (channel >= 3) {
+        const img::AlphaChannel& c = doc.channels[static_cast<size_t>(channel - 3)];
+        for (int y = 0; y < h; ++y)
+            for (int x = 0; x < w; ++x) {
+                uint8_t v = 0;
+                img::readMaskRow(c.plane, int((x + 0.5) / scale), int((y + 0.5) / scale), 1, &v);
+                im.setPixel(x, y, qRgb(v, v, v));
+            }
+    }
+    return QPixmap::fromImage(im);
+}
+
+class ChannelDelegate : public QStyledItemDelegate {
+public:
+    using Clicked = std::function<void(int row, QMouseEvent* e, bool eye, bool thumb, bool dbl)>;
+    ChannelDelegate(QObject* parent, Clicked clicked) : QStyledItemDelegate(parent), clicked_(std::move(clicked)) {}
+
+    static QRect thumbBox(const QRect& r) { return {r.left() + kEyeWidth + 6, r.center().y() - kThumbH / 2, kThumbW, kThumbH}; }
+    QSize sizeHint(const QStyleOptionViewItem&, const QModelIndex&) const override { return {120, kRowHeight}; }
+
+    void paint(QPainter* p, const QStyleOptionViewItem& opt, const QModelIndex& index) const override
+    {
+        const QRect r = opt.rect;
+        const bool target = index.data(kTargetRole).toBool();
+        p->fillRect(r, target ? QColor(82, 82, 82) : QColor(50, 50, 50));
+        p->setPen(QColor(30, 30, 30));
+        p->drawLine(r.bottomLeft(), r.bottomRight());
+        p->drawLine(r.left() + kEyeWidth, r.top(), r.left() + kEyeWidth, r.bottom());
+        if (index.data(kVisibleRole).toBool())
+            p->drawPixmap(r.left() + (kEyeWidth - 16) / 2, r.center().y() - 8, icons::pixmap(QStringLiteral("eye"), 16, QColor(0xd2, 0xd2, 0xd6)));
+        const QPixmap thumb = index.data(Qt::DecorationRole).value<QPixmap>();
+        const QRect box = thumbBox(r);
+        const QRect t(box.center().x() - thumb.width() / 2, box.center().y() - thumb.height() / 2, thumb.width(), thumb.height());
+        p->drawPixmap(t.topLeft(), thumb);
+        p->setPen(QColor(30, 30, 30));
+        p->drawRect(t.adjusted(-1, -1, 0, 0));
+        p->setPen(QColor(0xdc, 0xdc, 0xde));
+        const QString shortcut = index.data(kShortcutRole).toString();
+        const int sw = QFontMetrics(opt.font).horizontalAdvance(shortcut) + 10;
+        const QRect name(box.right() + 9, r.top(), r.right() - box.right() - 9 - sw, r.height());
+        QFont f = opt.font;
+        f.setItalic(index.data(kItalicRole).toBool());
+        p->setFont(f);
+        p->drawText(name, Qt::AlignVCenter | Qt::AlignLeft, QFontMetrics(f).elidedText(index.data().toString(), Qt::ElideRight, name.width()));
+        p->setFont(opt.font);
+        p->setPen(QColor(0xa0, 0xa0, 0xa4));
+        p->drawText(QRect(r.right() - sw, r.top(), sw - 6, r.height()), Qt::AlignVCenter | Qt::AlignRight, shortcut);
+    }
+
+    bool editorEvent(QEvent* e, QAbstractItemModel*, const QStyleOptionViewItem& opt, const QModelIndex& index) override
+    {
+        if (e->type() != QEvent::MouseButtonPress && e->type() != QEvent::MouseButtonDblClick) return false;
+        auto* me = static_cast<QMouseEvent*>(e);
+        if (me->button() != Qt::LeftButton) return false;
+        const bool eye = me->position().x() < opt.rect.left() + kEyeWidth;
+        const bool thumb = thumbBox(opt.rect).contains(me->position().toPoint());
+        const bool dbl = e->type() == QEvent::MouseButtonDblClick;
+        // Double-clic sur le nom : renommage par l'éditeur de la liste (couches alpha seulement)
+        if (dbl && !eye && !thumb) return false;
+        clicked_(index.row(), me, eye, thumb, dbl);
+        return true;
+    }
+
+    void updateEditorGeometry(QWidget* editor, const QStyleOptionViewItem& opt, const QModelIndex&) const override
+    {
+        const QRect box = thumbBox(opt.rect);
+        editor->setGeometry(box.right() + 9, opt.rect.center().y() - 12, opt.rect.right() - box.right() - 60, 24);
+    }
+
+private:
+    Clicked clicked_;
+};
+
+QToolButton* button(const char* icon, const QString& tip, const char* name)
+{
+    auto* b = new QToolButton;
+    b->setIcon(icons::get(QLatin1String(icon)));
+    b->setIconSize({16, 16});
+    b->setToolTip(tip);
+    b->setAutoRaise(true);
+    b->setObjectName(QLatin1String(name));
+    return b;
+}
+
+} // namespace
+
+ChannelsPanel::ChannelsPanel(QWidget* parent) : QWidget(parent)
+{
+    auto* root = new QVBoxLayout(this);
+    root->setContentsMargins(0, 4, 0, 0);
+    root->setSpacing(4);
+    list_ = new QListWidget;
+    list_->setObjectName(QStringLiteral("channelList"));
+    list_->setFrameShape(QFrame::NoFrame);
+    list_->setStyleSheet(QStringLiteral("QListWidget { background: #323232; border: none; }"));
+    list_->setEditTriggers(QAbstractItemView::DoubleClicked);
+    list_->setSelectionMode(QAbstractItemView::NoSelection);
+    list_->setItemDelegate(new ChannelDelegate(list_, [this](int row, QMouseEvent* e, bool eye, bool thumb, bool dbl) {
+        const Qt::KeyboardModifiers mods = e->modifiers();
+        QTimer::singleShot(0, this, [this, row, mods, eye, thumb, dbl] {
+            if (!session_) return;
+            const int c = channelOfRow(row);
+            if (eye) {
+                if (dbl) return;
+                const QListWidgetItem* it = list_->item(row);
+                const bool visible = it->data(kVisibleRole).toBool();
+                // Œil du masque : la surimpression, ou l'image ; celui du composite sur le masque seul en gris : la
+                // surimpression (PhotoCraft)
+                if (c == kMask) session_->setMaskView(visible ? 0 : 2);
+                else if (c == -1 && session_->maskView() == 1) session_->setMaskView(2);
+                else session_->setChannelVisible(c, !visible);
+            } else if (dbl && thumb && c == kMask) {
+                emit maskOptionsRequested();
+            } else if (dbl && thumb && c >= 3) {
+                emit optionsRequested(c - 3);
+            } else if (!dbl) {
+                click(row, mods);
+            }
+        });
+    }));
+    root->addWidget(list_, 1);
+    // Clic droit sur une couche : le menu de Photoshop
+    list_->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(list_, &QWidget::customContextMenuRequested, this, [this](QPoint pos) {
+        if (!session_) return;
+        const int row = list_->indexAt(pos).row();
+        const int c = row >= 0 ? channelOfRow(row) : -2;
+        const int k = c >= 3 ? c - 3 : -1; // couche alpha
+        const bool mask = c == kMask;
+        const QString maskName = mask ? list_->item(row)->text() : QString();
+        QMenu menu;
+        menu.addAction(tr("Dupliquer la couche…"), this, [this, k, mask, maskName] {
+            const QString base = mask ? maskName : QString::fromStdString(session_->doc().channels[static_cast<size_t>(k)].name);
+            bool ok = false;
+            const QString name = QInputDialog::getText(this, tr("Dupliquer la couche"), tr("Dupliquer :"), QLineEdit::Normal, tr("%1 copie").arg(base), &ok);
+            if (!ok || name.trimmed().isEmpty()) return;
+            if (mask) session_->duplicateMaskAsChannel(name.trimmed());
+            else session_->duplicateChannel(k, name.trimmed());
+        })->setEnabled(k >= 0 || mask);
+        menu.addAction(tr("Supprimer la couche"), this, [this, k, mask] {
+            if (mask) emit deleteMaskRequested();
+            else session_->deleteChannel(k);
+        })->setEnabled(k >= 0 || mask);
+        menu.addSeparator();
+        menu.addAction(tr("Nouvelle couche…"), this, [this] { session_->newChannel(QString()); });
+        menu.addAction(tr("Nouvelle couche de ton direct…"))->setEnabled(false); // pas encore fait
+        menu.addSeparator();
+        menu.addAction(tr("Options de couche…"), this, [this, k, mask] {
+            if (mask) emit maskOptionsRequested();
+            else emit optionsRequested(k);
+        })->setEnabled(k >= 0 || mask);
+        if (contextChoice_ >= 0) { // tests : sans ouvrir le menu
+            const QList<QAction*> actions = menu.actions();
+            QAction* a = actions.value(contextChoice_);
+            contextChoice_ = -1;
+            if (a && a->isEnabled()) a->trigger();
+            return;
+        }
+        menu.exec(list_->viewport()->mapToGlobal(pos));
+    });
+    auto* foot = new QHBoxLayout;
+    foot->setContentsMargins(6, 2, 6, 4);
+    foot->addStretch();
+    load_ = button("circle-dashed", tr("Récupérer la couche comme sélection"), "loadChannel");
+    save_ = button("circle-dot", tr("Mémoriser la sélection comme couche"), "saveChannel");
+    add_ = button("square-plus", tr("Créer une couche"), "newChannel");
+    remove_ = button("trash-2", tr("Supprimer la couche actuelle"), "deleteChannel");
+    for (QToolButton* b : {load_, save_, add_, remove_}) foot->addWidget(b);
+    root->addLayout(foot);
+
+    connect(load_, &QToolButton::clicked, this, [this] {
+        if (session_ && maskRow_ && session_->editingMask() && session_->alphaTarget() < 0) {
+            session_->selectFromLayer(session_->doc().active(), true);
+            return;
+        }
+        if (session_ && session_->alphaTarget() >= 0)
+            session_->loadSelection(Session::SelectionSource::Channel, session_->alphaTarget(), false, img::Mask::Op::Replace);
+    });
+    connect(save_, &QToolButton::clicked, this, [this] {
+        if (session_) session_->saveSelection(-1, QString(), img::Mask::Op::Replace);
+    });
+    connect(add_, &QToolButton::clicked, this, [this] {
+        if (session_) session_->newChannel(QString());
+    });
+    connect(remove_, &QToolButton::clicked, this, [this] {
+        if (session_ && maskRow_ && session_->editingMask() && session_->alphaTarget() < 0) {
+            emit deleteMaskRequested();
+            return;
+        }
+        if (session_ && session_->alphaTarget() >= 0) session_->deleteChannel(session_->alphaTarget());
+    });
+    connect(list_, &QListWidget::itemChanged, this, [this](QListWidgetItem* item) {
+        if (building_ || !session_) return;
+        const int c = channelOfRow(list_->row(item));
+        if (c < 3) return;
+        img::AlphaChannel o = session_->doc().channels[static_cast<size_t>(c - 3)];
+        const std::string name = item->text().trimmed().toStdString();
+        if (name.empty() || name == o.name) {
+            rebuild();
+            return;
+        }
+        o.name = name;
+        session_->setChannelOptions(c - 3, o, tr("Options de couche"));
+    });
+    rebuild();
+}
+
+void ChannelsPanel::setSession(Session* session)
+{
+    if (session_ == session) return;
+    if (session_) disconnect(session_, nullptr, this, nullptr);
+    session_ = session;
+    if (session_) {
+        // Plusieurs signaux d'une même action : une seule reconstruction
+        for (auto signal : {&Session::layersChanged, &Session::historyChanged, &Session::selectionChanged})
+            connect(session_, signal, this, &ChannelsPanel::scheduleRebuild);
+    }
+    rebuild();
+}
+
+void ChannelsPanel::click(int row, Qt::KeyboardModifiers mods)
+{
+    if (!session_) return;
+    const int c = channelOfRow(row);
+    if (c == kMask) {
+        // Le masque de fusion : Ctrl + clic en fait la sélection, un clic le cible
+        if (mods & Qt::ControlModifier) {
+            const img::Mask::Op op = (mods & Qt::ShiftModifier) && (mods & Qt::AltModifier) ? img::Mask::Op::Intersect
+                                     : (mods & Qt::ShiftModifier)                           ? img::Mask::Op::Add
+                                     : (mods & Qt::AltModifier)                             ? img::Mask::Op::Subtract
+                                                                                            : img::Mask::Op::Replace;
+            session_->selectFromLayer(session_->doc().active(), true, op);
+            return;
+        }
+        if (session_->alphaTarget() >= 0) session_->selectChannel(-1, false);
+        session_->setEditingMask(true);
+        return;
+    }
+    if (mods & Qt::ControlModifier) {
+        // Ctrl + clic : sélection d'après la couche (RVB : la luminosité ; une couleur : ses valeurs)
+        const img::Mask::Op op = (mods & Qt::ShiftModifier) && (mods & Qt::AltModifier) ? img::Mask::Op::Intersect
+                                 : (mods & Qt::ShiftModifier)                           ? img::Mask::Op::Add
+                                 : (mods & Qt::AltModifier)                             ? img::Mask::Op::Subtract
+                                                                                        : img::Mask::Op::Replace;
+        if (c >= 3) session_->loadSelection(Session::SelectionSource::Channel, c - 3, false, op);
+        else session_->selectionFromColorChannel(c, op);
+        return;
+    }
+    session_->selectChannel(c, mods & Qt::ShiftModifier);
+    if (c < 3) session_->setEditingMask(false); // le composite ou une couleur : la cible redevient les pixels
+}
+
+void ChannelsPanel::rebuild()
+{
+    building_ = true;
+    list_->clear();
+    const bool on = session_ != nullptr;
+    setEnabled(on);
+    if (!on) {
+        building_ = false;
+        return;
+    }
+    const img::Document& doc = session_->doc();
+    const uint8_t targets = session_->colorTarget();
+    const img::Layer* active = doc.activeLayer();
+    maskRow_ = active && active->mask;
+    const bool gray = session_->maskView() == 1, maskTarget = maskRow_ && session_->editingMask() && session_->alphaTarget() < 0;
+    const QStringList names{tr("RVB"), tr("Rouge"), tr("Vert"), tr("Bleu")};
+    // Vignettes de l'image : seulement quand le panneau est visible (recalculées à son ouverture)
+    const Samples samples = isVisible() ? sampleImage(doc) : Samples{};
+    for (int row = 0; row < 4; ++row) {
+        auto* it = new QListWidgetItem(names[row], list_);
+        it->setFlags(it->flags() & ~Qt::ItemIsEditable);
+        const int c = row - 1;
+        it->setData(kVisibleRole, !gray && (c < 0 ? doc.colorShown[0] && doc.colorShown[1] && doc.colorShown[2] : doc.colorShown[static_cast<size_t>(c)]));
+        it->setData(kTargetRole, !maskTarget && (c < 0 ? targets == 7 : bool(targets & (1 << c))));
+        it->setData(kShortcutRole, QStringLiteral("Ctrl+%1").arg(row + 2));
+        if (!samples.rgb.empty()) it->setData(Qt::DecorationRole, imageThumbnail(samples, c));
+    }
+    if (maskRow_) {
+        auto* it = new QListWidgetItem(tr("%1 Masque").arg(QString::fromStdString(active->name)), list_);
+        it->setFlags(it->flags() & ~Qt::ItemIsEditable);
+        it->setData(kItalicRole, true);
+        it->setData(kVisibleRole, session_->maskView() != 0);
+        it->setData(kTargetRole, maskTarget);
+        it->setData(Qt::DecorationRole, maskThumbnail(doc, *active->mask));
+    }
+    for (size_t k = 0; k < doc.channels.size(); ++k) {
+        const img::AlphaChannel& a = doc.channels[k];
+        auto* it = new QListWidgetItem(QString::fromStdString(a.name), list_);
+        it->setFlags(it->flags() | Qt::ItemIsEditable);
+        it->setData(kVisibleRole, a.visible);
+        it->setData(kTargetRole, session_->alphaTarget() == static_cast<int>(k));
+        if (k < 4) it->setData(kShortcutRole, QStringLiteral("Ctrl+%1").arg(k + 6));
+        it->setData(Qt::DecorationRole, channelThumbnail(doc, 3 + static_cast<int>(k)));
+    }
+    load_->setEnabled(session_->alphaTarget() >= 0 || maskTarget);
+    save_->setEnabled(doc.hasSelection());
+    remove_->setEnabled(session_->alphaTarget() >= 0 || maskTarget);
+    building_ = false;
+}
+
+void ChannelsPanel::updateThumbnails() { rebuild(); }
+
+void ChannelsPanel::scheduleRebuild()
+{
+    if (pending_) return;
+    pending_ = true;
+    QTimer::singleShot(0, this, [this] {
+        pending_ = false;
+        rebuild();
+    });
+}
+
+void ChannelsPanel::showEvent(QShowEvent* e)
+{
+    QWidget::showEvent(e);
+    scheduleRebuild();
+}

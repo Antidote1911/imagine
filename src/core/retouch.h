@@ -1,0 +1,105 @@
+// Outils de retouche : Goutte d'eau, Netteté, Doigt, Densité −, Densité +, Eponge (règles de PhotoCraft,
+// crates/algo/src/retouch.rs et crates/engine-paint/src/cmd/retouch_cmds/dab.rs).
+//
+// Le trait pose des tampons comme le pinceau ; chaque tampon change les pixels sous la forme :
+// - Densité − et + : chaque pixel est modifié une seule fois, depuis sa couleur d'avant le trait, mélangé selon
+//   la couverture accumulée par le trait (l'exposition plafonne le trait comme l'opacité plafonne la peinture) ;
+// - Eponge : chaque tampon sature ou désature le résultat du précédent (réponse mesurée de Photoshop) ;
+// - Goutte d'eau et Netteté : chaque tampon rapproche les pixels de leur flou 3 x 3 ou de leur renforcement ;
+// - Doigt : une couleur portée de tampon en tampon est déposée puis reprise.
+#pragma once
+
+#include "blend.h"
+#include "brush.h"
+#include "layer.h"
+#include "mask.h"
+
+#include <array>
+#include <memory>
+#include <optional>
+#include <unordered_map>
+#include <vector>
+
+namespace img {
+
+enum class RetouchKind { Blur, Sharpen, Smudge, Dodge, Burn, Sponge, ColorReplace, BackgroundErase };
+// Remplacement de couleur : échantillonnage et limites (comme dans Photoshop)
+enum class ReplaceSampling { Continuous, Once, BackgroundSwatch };
+enum class ReplaceLimits { Discontiguous, Contiguous, FindEdges };
+// Poids d'un tampon de la Gomme d'arrière-plan pour un écart d de la couleur échantillonnée (pour les tests)
+float gradedWeightForTest(float d, float tol);
+enum class ToneRange { Shadows, Midtones, Highlights };
+
+struct RetouchSettings {
+    RetouchKind kind = RetouchKind::Blur;
+    BlendMode mode = BlendMode::Normal; // Goutte d'eau, Netteté, Doigt
+    float strength = 0.5f;              // « Intensité » : Goutte d'eau, Netteté, Doigt
+    bool protectDetail = true;          // Netteté : « Protéger les détails »
+    bool fingerPainting = false;        // Doigt : « Peinture au doigt » (part de la couleur de premier plan)
+    Rgba8 finger{0, 0, 0, 255};         // couleur de premier plan, alpha droit
+    ToneRange range = ToneRange::Midtones; // Densité : « Plage »
+    float exposure = 0.5f;                 // Densité : « Exposition »
+    bool protectTones = true;              // Densité : « Protéger les tons »
+    bool saturate = false;                 // Eponge : « Saturer » (sinon « Désaturer »)
+    bool vibrance = true;                  // Eponge : « Vibrance »
+    // Cible à une seule couche (masque de fusion) : Densité aux tons moyens à 50 % et Eponge au flux de 50 % avec
+    // Vibrance y ont la réponse mesurée de Photoshop sur un gris (PhotoCraft)
+    bool singleChannel = false;
+    // Remplacement de couleur : mode (Teinte, Saturation, Couleur, Luminosité) dans mode, couleur de premier
+    // plan dans finger ; les pixels proches de l'échantillon (d'avant le trait) prennent la couleur
+    ReplaceSampling sampling = ReplaceSampling::Continuous;
+    ReplaceLimits limits = ReplaceLimits::Contiguous;
+    float tolerance = 0.3f; // écart maximal d'une composante RVB, 0 à 1
+    bool antialias = true;
+    Rgba8 swatch{255, 255, 255, 255}; // couleur d'arrière-plan (« Pastille d'arrière-plan »)
+    // Gomme d'arrière-plan : finger est la couleur de premier plan protégée
+    bool protectForeground = false;
+};
+
+// Fonctions par couleur (RVB droit, 0 à 1), exposées pour les tests
+float toneCurve(float v, float e, ToneRange range, bool burn);
+void dodgeBurn(float c[3], float e, ToneRange range, bool burn, bool protectTones);
+void spongeRgb(float c[3], float coverage, float spacing, bool saturate, bool vibrance);
+float singleChannelMidtones(float v, bool burn);
+float spongeSingleChannel(float v, float coverage, bool saturate);
+
+class RetouchStroke {
+public:
+    // brush : taille, dureté, espacement, pression ; son flux sert à l'Eponge. clip : zone du document (les
+    // voisins hors d'elle répètent le bord). keepAlpha : pixels transparents verrouillés.
+    RetouchStroke(Plane& layer, const BrushSettings& brush, const RetouchSettings& settings, Rect clip, Mask selection = {},
+                  bool keepAlpha = false);
+    Rect begin(float x, float y, float pressure);
+    Rect lineTo(float x, float y, float pressure);
+
+private:
+    Rect dab(float x, float y, float pressure);
+    float radiusFor(float pressure) const;
+    float stepFor(float pressure) const;
+
+    Plane& layer_;
+    TileBuffer base_; // le calque au début du trait
+    BrushSettings b_;
+    RetouchSettings s_;
+    Rect clip_;
+    Mask selection_;
+    bool keepAlpha_;
+    std::unordered_map<uint64_t, std::unique_ptr<std::vector<float>>> cov_; // Densité : couverture par tuile du calque
+    std::vector<float> carry_;                                             // Doigt : couleur portée (prémultipliée)
+    int carryRadius_ = 0;
+    bool first_ = true;
+    float x_ = 0, y_ = 0, p_ = 1, next_ = 0;
+    float lastX_ = 0, lastY_ = 0;
+    std::optional<std::array<float, 3>> once_; // échantillonnage « Une fois »
+    bool onceTaken_ = false;
+};
+
+// Outil Œil rouge (règle de PhotoCraft) : autour du clic (rayon 4 + 1,2 × taille de la pupille), la zone rouge
+// reliée la plus proche est réduite d'un pixel, adoucie, puis neutralisée et assombrie selon darken (0 à 100).
+// selection dose l'effet ; keepClear laisse les pixels transparents. Rend la zone modifiée (vide : rien trouvé).
+// box (non vide) : rectangle tracé autour de l'œil, comme dans Photoshop ; la recherche se fait alors dans ce
+// rectangle (512 pixels de côté au plus, centré), au plus près de son centre, au lieu du disque autour du clic.
+Rect redEye(Plane& layer, Rect clip, int cx, int cy, float pupilSize, float darken, const Mask& selection = {}, bool keepClear = false,
+            Rect box = {});
+
+} // namespace img

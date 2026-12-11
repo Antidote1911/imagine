@@ -1,0 +1,2046 @@
+#include "adjust.h"
+
+#include "layer.h"
+#include "parallel.h"
+
+#include <algorithm>
+#include <cctype>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <cmath>
+#include <limits>
+#include <tuple>
+#include <type_traits>
+#include <vector>
+
+namespace img {
+
+namespace {
+
+constexpr float kLegacyPivot = 128.0f / 255.0f;
+constexpr float kBrightnessKnee = 126.0f / 255.0f;
+constexpr float kBrightnessEaseFrom = 109.5f;
+
+float wrap(float v, float m)
+{
+    const float r = std::fmod(v, m);
+    return r < 0 ? r + m : r;
+}
+
+// ------------------------------------------------------------------ Luminosité (PhotoCraft, tone.rs)
+
+// Courbe de Luminosité à +150, ajustée sur la rampe 8 bits de Photoshop
+float brightness150(float x)
+{
+    constexpr float S = 2.585f, C = 0.131f, D = 0.4f / 255.0f, X1 = 52.0f / 255.0f, X2 = 168.0f / 255.0f;
+    const auto tail = [](float v) { return 1.0f - D * (std::exp((1.0f - v) / C) - 1.0f); };
+    x = std::clamp(x, 0.0f, 1.0f);
+    if (x <= X1) return S * x;
+    if (x >= X2) return std::min(tail(x), 1.0f);
+    const float y1 = S * X1, y2 = tail(X2), m2 = D / C * std::exp((1.0f - X2) / C);
+    const float h = X2 - X1, t = (x - X1) / h, t2 = t * t, t3 = t2 * t;
+    return (2 * t3 - 3 * t2 + 1) * y1 + (t3 - 2 * t2 + t) * h * S + (-2 * t3 + 3 * t2) * y2 + (t3 - t2) * h * m2;
+}
+
+// La courbe relevée : une droite de pente s = 1,375^(b/50) jusqu'au genou (sortie 126), puis un raccord
+// d'Hermite (ou une puissance au-delà de +110) jusqu'au blanc, fondue vers brightness150 après +109,5
+struct Brightness {
+    float s, e, x0, alpha, toward150;
+    bool hermite;
+    explicit Brightness(float b)
+    {
+        s = std::pow(1.375f, b / 50.0f);
+        e = 1.0f / (1.0f + 0.084f * b);
+        x0 = std::min(kBrightnessKnee / s, 1.0f);
+        const float secant = (1.0f - kBrightnessKnee) / std::max(1.0f - x0, 1e-6f);
+        alpha = s / secant;
+        const float beta = e / secant;
+        hermite = alpha * alpha + beta * beta <= 9.0f;
+        toward150 = std::clamp((b - kBrightnessEaseFrom) / (150.0f - kBrightnessEaseFrom), 0.0f, 1.0f);
+    }
+    float roll(float x) const
+    {
+        const float y0 = kBrightnessKnee;
+        if (x <= x0) return std::min(y0, s * x);
+        const float h = std::max(1.0f - x0, 1e-6f), t = std::clamp((x - x0) / h, 0.0f, 1.0f);
+        float y;
+        if (hermite) {
+            const float t2 = t * t, t3 = t2 * t;
+            y = (2 * t3 - 3 * t2 + 1) * y0 + (t3 - 2 * t2 + t) * h * s + (-2 * t3 + 3 * t2) + (t3 - t2) * h * e;
+        } else {
+            y = 1.0f - (1.0f - y0) * std::pow(1.0f - t, alpha);
+        }
+        return std::clamp(y, 0.0f, 1.0f);
+    }
+    float raised(float x) const
+    {
+        const float y = roll(x);
+        if (toward150 <= 0) return y;
+        const float target = brightness150(x), held = std::min(y, target);
+        return std::clamp(held + toward150 * (target - held), 0.0f, 1.0f);
+    }
+};
+
+// Table de Luminosité/Contraste moderne sur 256 niveaux : luminosité, puis contraste
+std::array<uint8_t, 256> brightnessContrastLut(float brightness, float contrast, bool legacy)
+{
+    std::array<uint8_t, 256> lut{};
+    for (int i = 0; i < 256; ++i) {
+        const float v = i / 255.0f;
+        float out;
+        if (legacy) {
+            // Ancienne version : contraste autour de 128, luminosité ajoutée avant un contraste relevé et
+            // après un contraste baissé
+            const float b = brightness / 255.0f, c = std::clamp(contrast, -100.0f, 99.0f);
+            const float k = c >= 0 ? 1.0f / (1.0f - c / 100.0f) : 1.0f + c / 100.0f;
+            const float pre = c >= 0 ? b : 0.0f, post = c >= 0 ? 0.0f : b;
+            out = std::clamp((v + pre - kLegacyPivot) * k + kLegacyPivot + post, 0.0f, 1.0f);
+        } else {
+            out = modernContrast(modernBrightness(v, brightness), contrast);
+        }
+        lut[i] = static_cast<uint8_t>(std::lround(std::clamp(out, 0.0f, 1.0f) * 255.0f));
+    }
+    return lut;
+}
+
+// ------------------------------------------------------------------ TSL (PhotoCraft, color.rs)
+
+void rgbToHsl(const float c[3], float& h, float& s, float& l)
+{
+    const float mx = std::max({c[0], c[1], c[2]}), mn = std::min({c[0], c[1], c[2]});
+    l = (mx + mn) / 2;
+    if (std::abs(mx - mn) < 1e-7f) {
+        h = s = 0;
+        return;
+    }
+    const float d = mx - mn;
+    s = l > 0.5f ? d / (2 - mx - mn) : d / (mx + mn);
+    if (mx == c[0]) h = wrap((c[1] - c[2]) / d, 6.0f);
+    else if (mx == c[1]) h = (c[2] - c[0]) / d + 2;
+    else h = (c[0] - c[1]) / d + 4;
+    h /= 6;
+}
+
+void hueRgb(float h, float p, float q, float out[3])
+{
+    const auto f = [p, q](float t) {
+        t = wrap(t, 1.0f);
+        if (t < 1.0f / 6) return p + (q - p) * 6 * t;
+        if (t < 0.5f) return q;
+        if (t < 2.0f / 3) return p + (q - p) * (2.0f / 3 - t) * 6;
+        return p;
+    };
+    out[0] = f(h + 1.0f / 3);
+    out[1] = f(h);
+    out[2] = f(h - 1.0f / 3);
+}
+
+void hslToRgb(float h, float s, float l, float out[3])
+{
+    if (s <= 0) {
+        out[0] = out[1] = out[2] = l;
+        return;
+    }
+    const float q = l < 0.5f ? l * (1 + s) : l + s - l * s;
+    hueRgb(h, 2 * l - q, q, out);
+}
+
+// Teinte/Saturation : luminosité d'abord, puis rotation de la teinte et échelle de la saturation ; la
+// saturation d'une plage multiplie celle du global ; « Redéfinir » construit la couleur à la luminosité
+// éclaircie ou assombrie
+void hueSaturation(float c[3], float hue, float s, float rangeS, float l, bool colorize)
+{
+    const auto lighten = [l](float v) { return l > 0 ? v + (1 - v) * l : v * (1 + l); };
+    float hh, ss, ll;
+    if (colorize) {
+        rgbToHsl(c, hh, ss, ll);
+        hslToRgb(wrap(hue, 360.0f) / 360.0f, std::min(std::abs(s), 1.0f), lighten(ll), c);
+        return;
+    }
+    float lc[3] = {lighten(c[0]), lighten(c[1]), lighten(c[2])};
+    rgbToHsl(lc, hh, ss, ll);
+    hh = wrap(hh + hue / 360.0f, 1.0f);
+    const auto scale = [](float v, float by) { return by > 0 ? v / std::max(1 - by, 1.0f / 512) : v * (1 + by); };
+    ss = std::clamp(scale(scale(ss, s), rangeS), 0.0f, 1.0f);
+    hslToRgb(hh, ss, ll, c);
+}
+
+// La luminosité d'une plage, après le global : vers la couche la plus claire (relevée) ou la plus sombre
+void rangeLightness(float c[3], float l)
+{
+    l = std::clamp(l, -1.0f, 1.0f);
+    const float target = l > 0 ? std::max({c[0], c[1], c[2]}) : std::min({c[0], c[1], c[2]});
+    for (int i = 0; i < 3; ++i) c[i] += (target - c[i]) * std::abs(l);
+}
+
+// ------------------------------------------------------------------ couleur (PhotoCraft, mesuré sur Photoshop)
+
+float srgbToLinear(float v) { return v <= 0.04045f ? v / 12.92f : std::pow((v + 0.055f) / 1.055f, 2.4f); }
+float linearToSrgb(float v) { return v <= 0.0031308f ? v * 12.92f : 1.055f * std::pow(v, 1 / 2.4f) - 0.055f; }
+
+constexpr float kSrgbToXyz[3][3] = {{0.436074f, 0.385064f, 0.143080f}, {0.222504f, 0.716878f, 0.060618f}, {0.013932f, 0.097104f, 0.714173f}};
+constexpr float kXyzToSrgb[3][3] = {{3.133856f, -1.616867f, -0.490615f}, {-0.978768f, 1.916142f, 0.033454f}, {0.071945f, -0.228991f, 1.405243f}};
+constexpr float kD50[3] = {0.96422f, 1.0f, 0.82521f};
+
+float lum3(const float c[3]) { return 0.3f * c[0] + 0.59f * c[1] + 0.11f * c[2]; }
+
+// SetLum + ClipColor du W3C (comme le mode de fusion Luminosité)
+void setLum3(float c[3], float l)
+{
+    const float d = l - lum3(c);
+    for (int i = 0; i < 3; ++i) c[i] += d;
+    const float L = lum3(c), n = std::min({c[0], c[1], c[2]}), x = std::max({c[0], c[1], c[2]});
+    for (int i = 0; i < 3; ++i) {
+        if (n < 0 && L - n > 1e-9f) c[i] = L + (c[i] - L) * L / (L - n);
+        if (x > 1 && x - L > 1e-9f) c[i] = L + (c[i] - L) * (1 - L) / (x - L);
+    }
+}
+
+float bwGray(const float c[3], const std::array<float, 6>& weights)
+{
+    // Part grise (plus petite couche), part secondaire (moyenne − plus petite) et primaire (plus grande −
+    // moyenne) ; les curseurs pèsent les deux parts colorées
+    const float r = c[0], g = c[1], b = c[2];
+    const float mx = std::max({r, g, b}), mn = std::min({r, g, b}), mid = r + g + b - mx - mn;
+    const int primary = (r >= g && r >= b) ? 0 : (g >= b ? 2 : 4);
+    const int secondary = (b <= r && b <= g) ? 1 : (r <= g ? 3 : 5);
+    return mn + (mid - mn) * weights[secondary] / 100 + (mx - mid) * weights[primary] / 100;
+}
+
+float balanceChannel(const std::array<std::array<float, 3>, 3>& tonesIn, bool preserve, int ch, float v)
+{
+    // Les trois plages se ramènent à des Niveaux par couche : point noir, point blanc, gamma des tons moyens
+    std::array<std::array<float, 3>, 3> t{};
+    for (int i = 0; i < 3; ++i)
+        for (int k = 0; k < 3; ++k) t[i][k] = std::isfinite(tonesIn[i][k]) ? std::clamp(tonesIn[i][k], -100.0f, 100.0f) : 0.0f;
+    const auto mx = [](const std::array<float, 3>& a) { return std::max({a[0], a[1], a[2]}); };
+    const auto mn = [](const std::array<float, 3>& a) { return std::min({a[0], a[1], a[2]}); };
+    const auto& sh = t[0];
+    const auto& mi = t[1];
+    const auto& hi = t[2];
+    float black, white, m;
+    if (preserve) {
+        black = mx(sh) - sh[ch];
+        white = hi[ch] - mn(hi);
+        m = mi[ch] - (mx(mi) + mn(mi)) / 2;
+    } else {
+        black = std::max(-sh[ch], 0.0f);
+        white = std::max(hi[ch], 0.0f);
+        m = mi[ch] + (sh[ch] + hi[ch]) / 2;
+    }
+    const float gamma = std::pow(2.0f, m / 100), e = 1 / std::max(gamma, 0.01f);
+    const float b = black / 255, w = 1 - white / 255;
+    v = std::isfinite(v) ? std::clamp(v, 0.0f, 1.0f) : 0.0f;
+    if (v >= w) return 1;
+    if (v <= b) return 0;
+    const float u = (v - b) / (w - b);
+    if (gamma > 1) {
+        // Un gamma > 1 part avec la pente 2^gamma et rejoint la courbe par une jonction d'Hermite
+        const float s0 = std::pow(2.0f, gamma);
+        const float u0 = std::min(2 * std::pow(s0, 1 / (e - 1)), 1.0f);
+        if (!std::isnan(u0) && u0 > 0 && u < u0) {
+            const float p = std::pow(u0, e), d = e * std::pow(u0, e - 1);
+            const float x = u / u0, x2 = x * x, x3 = x2 * x;
+            return std::clamp((x3 - 2 * x2 + x) * u0 * s0 + (3 * x2 - 2 * x3) * p + (x3 - x2) * u0 * d, 0.0f, 1.0f);
+        }
+    }
+    return std::pow(u, e);
+}
+
+// Correction sélective : chaque gamme déplace les encres cyan, magenta, jaune (1 − R, V, B) de son pourcentage, plus
+// son noir sur chaque encre, selon l'appartenance de la couleur à la gamme. Relative : proportionnel à l'encre
+// présente ; absolue : à la place qu'a l'encre, min(1, 2 × (1 − encre)) pour ajouter, min(1, 2 × encre) pour retirer.
+void selective(float c[3], bool relative, const std::array<std::array<float, 4>, 9>& adj)
+{
+    const float mx = std::max({c[0], c[1], c[2]}), mn = std::min({c[0], c[1], c[2]}), mid = c[0] + c[1] + c[2] - mx - mn;
+    const auto top = [&](int i) { return c[i] >= mx ? mx - mid : 0.0f; };
+    const auto bottom = [&](int i) { return c[i] <= mn ? mid - mn : 0.0f; };
+    const float w[9] = {top(0),
+                        bottom(2),
+                        top(1),
+                        bottom(0),
+                        top(2),
+                        bottom(1),
+                        std::max((mn - 0.5f) * 2, 0.0f),
+                        std::clamp(1 - std::abs(mx - 0.5f) - std::abs(mn - 0.5f), 0.0f, 1.0f),
+                        std::max((0.5f - mx) * 2, 0.0f)};
+    float delta[3] = {0, 0, 0};
+    for (int r = 0; r < 9; ++r) {
+        if (w[r] <= 0) continue;
+        for (int i = 0; i < 3; ++i) {
+            const float ink = 1 - c[i];
+            float d = (adj[r][i] + adj[r][3]) / 100;
+            if (relative) d *= ink;
+            else if (d > 0) d *= std::min(2 * (1 - ink), 1.0f);
+            else d *= std::min(2 * ink, 1.0f);
+            delta[i] += d * w[r];
+        }
+    }
+    for (int i = 0; i < 3; ++i) c[i] = std::clamp(c[i] - delta[i], 0.0f, 1.0f);
+}
+
+// Couleur d'une table 3D en c (0..1), tétraédrique ou trilinéaire
+void sampleLut(const std::vector<float>& lut, int n, const float c[3], bool tetra, float out[3])
+{
+    if (n < 2 || lut.size() < static_cast<size_t>(n) * n * n * 3) {
+        for (int i = 0; i < 3; ++i) out[i] = c[i];
+        return;
+    }
+    const float m = static_cast<float>(n - 1);
+    float pos[3], f[3];
+    int i0[3];
+    for (int k = 0; k < 3; ++k) {
+        pos[k] = std::clamp(c[k], 0.0f, 1.0f) * m;
+        i0[k] = std::min(static_cast<int>(std::floor(pos[k])), n - 2);
+        f[k] = pos[k] - i0[k];
+    }
+    const auto at = [&](int dr, int dg, int db, int k) {
+        return lut[((static_cast<size_t>(i0[2] + db) * n + i0[1] + dg) * n + i0[0] + dr) * 3 + k];
+    };
+    const float fr = f[0], fg = f[1], fb = f[2];
+    for (int k = 0; k < 3; ++k) {
+        if (tetra) {
+            const float c000 = at(0, 0, 0, k), c111 = at(1, 1, 1, k);
+            float v;
+            if (fr > fg) {
+                if (fg > fb) v = (1 - fr) * c000 + (fr - fg) * at(1, 0, 0, k) + (fg - fb) * at(1, 1, 0, k) + fb * c111;
+                else if (fr > fb) v = (1 - fr) * c000 + (fr - fb) * at(1, 0, 0, k) + (fb - fg) * at(1, 0, 1, k) + fg * c111;
+                else v = (1 - fb) * c000 + (fb - fr) * at(0, 0, 1, k) + (fr - fg) * at(1, 0, 1, k) + fg * c111;
+            } else if (fb > fg) {
+                v = (1 - fb) * c000 + (fb - fg) * at(0, 0, 1, k) + (fg - fr) * at(0, 1, 1, k) + fr * c111;
+            } else if (fb > fr) {
+                v = (1 - fg) * c000 + (fg - fb) * at(0, 1, 0, k) + (fb - fr) * at(0, 1, 1, k) + fr * c111;
+            } else {
+                v = (1 - fg) * c000 + (fg - fr) * at(0, 1, 0, k) + (fr - fb) * at(1, 1, 0, k) + fb * c111;
+            }
+            out[k] = v;
+        } else {
+            const auto lerp = [](float a, float b, float t) { return a + (b - a) * t; };
+            const float c00 = lerp(at(0, 0, 0, k), at(1, 0, 0, k), fr), c10 = lerp(at(0, 1, 0, k), at(1, 1, 0, k), fr);
+            const float c01 = lerp(at(0, 0, 1, k), at(1, 0, 1, k), fr), c11 = lerp(at(0, 1, 1, k), at(1, 1, 1, k), fr);
+            out[k] = lerp(lerp(c00, c10, fg), lerp(c01, c11, fg), fb);
+        }
+    }
+}
+
+std::array<float, 3> toLab(const float c[3])
+{
+    float lin[3], xyz[3];
+    for (int i = 0; i < 3; ++i) lin[i] = srgbToLinear(c[i]);
+    for (int i = 0; i < 3; ++i) xyz[i] = kSrgbToXyz[i][0] * lin[0] + kSrgbToXyz[i][1] * lin[1] + kSrgbToXyz[i][2] * lin[2];
+    constexpr float e = 6.0f / 29;
+    const auto f = [e](float t) { return t > e * e * e ? std::cbrt(t) : t / (3 * e * e) + 4.0f / 29; };
+    const float fx = f(xyz[0] / kD50[0]), fy = f(xyz[1] / kD50[1]), fz = f(xyz[2] / kD50[2]);
+    return {116 * fy - 16, 500 * (fx - fy), 200 * (fy - fz)};
+}
+
+std::array<float, 3> fromLab(const float lab[3])
+{
+    const float fy = (lab[0] + 16) / 116, fx = fy + lab[1] / 500, fz = fy - lab[2] / 200;
+    constexpr float e = 6.0f / 29;
+    const auto finv = [e](float t) { return t > e ? t * t * t : 3 * e * e * (t - 4.0f / 29); };
+    const float xyz[3] = {finv(fx) * kD50[0], finv(fy) * kD50[1], finv(fz) * kD50[2]};
+    std::array<float, 3> out{};
+    for (int i = 0; i < 3; ++i)
+        out[i] = linearToSrgb(std::clamp(kXyzToSrgb[i][0] * xyz[0] + kXyzToSrgb[i][1] * xyz[1] + kXyzToSrgb[i][2] * xyz[2], 0.0f, 1.0f));
+    return out;
+}
+
+// Vibrance en lumière linéaire (TSV) : garde la teinte, renforce les couleurs peu saturées, épargne les tons chair
+float hsvHue(const float c[3], float mx, float mn)
+{
+    const float d = mx - mn;
+    float h;
+    if (mx == c[0]) {
+        h = std::fmod((c[1] - c[2]) / d, 6.0f);
+        if (h < 0) h += 6;
+    } else if (mx == c[1]) {
+        h = (c[2] - c[0]) / d + 2;
+    } else {
+        h = (c[0] - c[1]) / d + 4;
+    }
+    return h * 60;
+}
+
+float vibranceSkin(float h)
+{
+    if (h <= 30) return 1;
+    if (h < 45) return (45 - h) / 15;
+    if (h < 300) return 0;
+    return (h - 300) / 60;
+}
+
+void vibranceLinear(float c[3], float v)
+{
+    const float mx = std::max({c[0], c[1], c[2]}), mn = std::min({c[0], c[1], c[2]});
+    if (mx <= 0 || mx - mn <= 1e-9f) return;
+    const float t = 1 - mn / mx;
+    const float shape = t * (1 - t) * (2 - t + t * t) * mx * std::max(1 - mx, 0.0f);
+    float t2, v2;
+    if (v < 0) {
+        const float a = -v;
+        t2 = t * (1 - a / 4) * (1 - a + a * t * (1 + t) / 2);
+        v2 = mx - a * shape;
+    } else {
+        constexpr float c0 = 0.5001f, c1 = 0.0887f, p = 0.4374f, q = 0.7573f, r0 = -0.8113f, ra = 0.5154f, rt = 2.8026f;
+        const float w = vibranceSkin(hsvHue(c, mx, mn));
+        const float a = v * (1 - w) + 0.64f * std::pow(v, 1.6f) * w;
+        const float boost = (c0 * a + c1 * a * a) * std::pow(t, p) * std::pow(1 - t, q) * std::exp((r0 + ra * a + rt * (1 - t)) * std::max(1 - mx, 0.0f));
+        t2 = std::min(t * (1 + boost), 1.0f);
+        v2 = mx + v / 4 * shape;
+    }
+    const float m2 = v2 * (1 - t2), k = (v2 - m2) / (mx - mn);
+    for (int i = 0; i < 3; ++i) c[i] = m2 + (c[i] - mn) * k;
+}
+
+// ------------------------------------------------------------------ application
+
+uint8_t toByte(float v)
+{
+    return static_cast<uint8_t>(std::lround(std::clamp(v, 0.0f, 1.0f) * 255.0f));
+}
+
+// Le déplacement de Remplacement de couleur (teinte ±180, saturation et luminosité ±100), dosé par k
+void replaceShift(float c[3], float k, float hueShift, float saturation, float lightness)
+{
+    float h, sat, l;
+    rgbToHsl(c, h, sat, l);
+    const float S = saturation >= 0 ? sat + (1 - sat) * saturation / 100 : sat * (1 + saturation / 100);
+    const float L = lightness >= 0 ? l + (1 - l) * lightness / 100 : l * (1 + lightness / 100);
+    float hue = std::fmod(h + hueShift / 360, 1.0f);
+    if (hue < 0) hue += 1;
+    float o[3];
+    hslToRgb(hue, std::clamp(S, 0.0f, 1.0f), std::clamp(L, 0.0f, 1.0f), o);
+    for (int i = 0; i < 3; ++i) c[i] = std::clamp(c[i] + (o[i] - c[i]) * k, 0.0f, 1.0f);
+}
+
+// Le réglage préparé : une table par couche quand il agit couche par couche, sinon une fonction par pixel
+struct Prepared {
+    bool perChannel = false;
+    std::array<uint8_t, 256> lut{};
+    std::array<std::array<uint8_t, 256>, 3> luts{}; // une table par couche (Niveaux, Courbes)
+    bool threeLuts = false;
+    const Adjustment* adj = nullptr;
+    bool ranges = false;
+    float filter[3][3]{}; // Filtre photo : matrice en lumière linéaire
+    std::array<std::array<float, 3>, 256> map{}; // Courbe de transfert de dégradé : couleur par niveau de luminosité
+
+    explicit Prepared(const Adjustment& a) : adj(&a)
+    {
+        using K = Adjustment::Kind;
+        switch (a.kind) {
+        case K::Invert:
+            perChannel = true;
+            for (int i = 0; i < 256; ++i) lut[i] = static_cast<uint8_t>(255 - i);
+            break;
+        case K::Posterize:
+            perChannel = true;
+            for (int i = 0; i < 256; ++i) lut[i] = static_cast<uint8_t>(posterizeLevel(i, a.levels));
+            break;
+        case K::BrightnessContrast:
+            perChannel = true;
+            lut = brightnessContrastLut(a.brightness, a.contrast, a.legacy);
+            break;
+        case K::Exposure: {
+            // En lumière linéaire (gamma 2,2, comme Photoshop pour l'exposition d'un document RVB) :
+            // (lin × 2^exposition + décalage)^(1/gamma)
+            perChannel = true;
+            const float m = std::pow(2.0f, a.exposure), g = std::max(a.gamma, 0.01f);
+            for (int i = 0; i < 256; ++i) {
+                float lin = std::max(std::pow(i / 255.0f, 2.2f) * m + a.offset, 0.0f);
+                if (g != 1) lin = std::pow(lin, 1.0f / g);
+                lut[i] = toByte(std::pow(lin, 1.0f / 2.2f));
+            }
+            break;
+        }
+        case K::Levels:
+            threeLuts = true;
+            for (int c = 0; c < 3; ++c)
+                for (int i = 0; i < 256; ++i)
+                    luts[c][i] = static_cast<uint8_t>(levelsLevel(a.levelsMaster, levelsLevel(a.levelsChannels[c], i)));
+            break;
+        case K::Curves: {
+            // La courbe de la couche, posée sur un niveau entier, puis le composite (PhotoCraft, mesuré)
+            threeLuts = true;
+            const std::array<float, 256> master = curveOutputs(a.curveMaster, a.curvePencil);
+            const auto level = [](float v) { return std::clamp(static_cast<int>(std::lround(v * 255)), 0, 255); };
+            for (int c = 0; c < 3; ++c) {
+                const std::array<float, 256> channel = curveOutputs(a.curveChannels[c], a.curvePencil);
+                for (int i = 0; i < 256; ++i) luts[c][i] = static_cast<uint8_t>(level(master[level(channel[i])]));
+            }
+            break;
+        }
+        case K::ColorBalance:
+            threeLuts = true;
+            for (int c = 0; c < 3; ++c)
+                for (int i = 0; i < 256; ++i) luts[c][i] = toByte(balanceChannel(a.balance, a.preserveLuminosity, c, i / 255.0f));
+            break;
+        case K::PhotoFilter: {
+            // Le XYZ D50 du pixel, relatif au blanc, multiplié par celui du filtre (mêlé selon la densité)
+            const float d = std::clamp(a.density, 0.0f, 1.0f);
+            float lin[3], xyz[3], k[3];
+            for (int i = 0; i < 3; ++i) lin[i] = srgbToLinear(std::clamp(a.filterColor[i], 0.0f, 1.0f));
+            for (int i = 0; i < 3; ++i) xyz[i] = kSrgbToXyz[i][0] * lin[0] + kSrgbToXyz[i][1] * lin[1] + kSrgbToXyz[i][2] * lin[2];
+            for (int i = 0; i < 3; ++i) k[i] = 1 - d + d * xyz[i] / kD50[i];
+            for (int r = 0; r < 3; ++r)
+                for (int c = 0; c < 3; ++c) {
+                    float sum = 0;
+                    for (int j = 0; j < 3; ++j) sum += kXyzToSrgb[r][j] * k[j] * kSrgbToXyz[j][c];
+                    filter[r][c] = sum;
+                }
+            break;
+        }
+        case K::GradientMap: {
+            // Le dégradé (cuit selon sa méthode, son lissage et ses milieux), interpolé entre ses arrêts, lu à la
+            // luminosité 0,3 R + 0,59 V + 0,11 B
+            const auto st = bakeGradientColors(a.gradientStops, a.gradientMidpoints, a.gradientSmoothness, a.gradientMethod);
+            for (int i = 0; i < 256; ++i) {
+                float t = i / 255.0f;
+                if (a.reverse) t = 1 - t;
+                std::array<float, 3> o{t, t, t};
+                if (st.size() == 1) o = st[0].second;
+                else if (st.size() > 1) {
+                    o = t <= st.front().first ? st.front().second : st.back().second;
+                    for (size_t k = 0; k + 1 < st.size(); ++k)
+                        if (t > st[k].first && t <= st[k + 1].first) {
+                            const float span = st[k + 1].first - st[k].first, f = span > 0 ? (t - st[k].first) / span : 0;
+                            for (int c = 0; c < 3; ++c) o[c] = st[k].second[c] + (st[k + 1].second[c] - st[k].second[c]) * f;
+                            break;
+                        }
+                }
+                map[i] = o;
+            }
+            break;
+        }
+        case K::HueSaturation:
+            ranges = !a.colorize && std::any_of(a.ranges.begin(), a.ranges.end(), [](const HueRange& r) { return !r.isNeutral(); });
+            break;
+        default: break;
+        }
+    }
+
+    // Avec la position dans le document : le tramage de « Simuler » (matrice de Bayer 4 × 4, ±0,5 niveau)
+    Rgba8 operator()(Rgba8 p, int x, int y) const
+    {
+        const bool dithered = adj->dither && (adj->kind == Adjustment::Kind::GradientMap || adj->kind == Adjustment::Kind::ColorLookup);
+        if (!dithered) return (*this)(p);
+        static constexpr float kBayer[16] = {0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5};
+        const float d = ((kBayer[(y & 3) * 4 + (x & 3)] + 0.5f) / 16 - 0.5f) / 255;
+        if (adj->kind == Adjustment::Kind::ColorLookup) {
+            if (!adj->lut) return p;
+            const float c[3] = {p.r / 255.0f, p.g / 255.0f, p.b / 255.0f};
+            float o[3];
+            sampleLut(*adj->lut, adj->lutSize, c, adj->tetrahedral, o);
+            return {toByte(o[0] + d), toByte(o[1] + d), toByte(o[2] + d), p.a};
+        }
+        const int l = std::clamp(static_cast<int>(std::lround(0.3f * p.r + 0.59f * p.g + 0.11f * p.b)), 0, 255);
+        const auto& o = map[l];
+        return {toByte(o[0] + d), toByte(o[1] + d), toByte(o[2] + d), p.a};
+    }
+
+    Rgba8 operator()(Rgba8 p) const
+    {
+        if (perChannel) return {lut[p.r], lut[p.g], lut[p.b], p.a};
+        if (threeLuts) return {luts[0][p.r], luts[1][p.g], luts[2][p.b], p.a};
+        const Adjustment& a = *adj;
+        using K = Adjustment::Kind;
+        switch (a.kind) {
+        case K::Threshold: {
+            // Blanc quand la luminosité 30 R + 59 G + 11 B atteint le seuil (règle de PhotoCraft)
+            const bool white = 30 * p.r + 59 * p.g + 11 * p.b > 100 * a.threshold - 50;
+            const uint8_t v = white ? 255 : 0;
+            return {v, v, v, p.a};
+        }
+        case K::Desaturate:
+        case K::HueSaturation: {
+            float c[3] = {p.r / 255.0f, p.g / 255.0f, p.b / 255.0f};
+            if (a.kind == K::Desaturate) {
+                hueSaturation(c, 0, -1, 0, 0, false); // Teinte/Saturation à -100, comme Photoshop
+            } else {
+                float dh = 0, ds = 0, dl = 0;
+                if (ranges) {
+                    float h0, s0, l0;
+                    rgbToHsl(c, h0, s0, l0);
+                    for (const HueRange& r : a.ranges) {
+                        if (r.isNeutral()) continue;
+                        const float w = r.weight(h0 * 360.0f);
+                        dh += w * r.hue;
+                        ds += w * r.saturation / 100.0f;
+                        dl += w * r.lightness / 100.0f;
+                    }
+                }
+                hueSaturation(c, a.hue + dh, std::clamp(a.saturation / 100.0f, -1.0f, 1.0f), std::clamp(ds, -1.0f, 1.0f),
+                              std::clamp(a.lightness / 100.0f, -1.0f, 1.0f), a.colorize);
+                if (dl != 0) rangeLightness(c, dl);
+            }
+            return {toByte(c[0]), toByte(c[1]), toByte(c[2]), p.a};
+        }
+        case K::Vibrance: {
+            // En lumière linéaire : Vibrance, puis Saturation vers le gris 0,288 R + 0,712 G
+            float l[3] = {srgbToLinear(p.r / 255.0f), srgbToLinear(p.g / 255.0f), srgbToLinear(p.b / 255.0f)};
+            const float v = std::clamp(a.vibrance / 100, -1.0f, 1.0f), sat = std::clamp(a.vibranceSaturation / 100, -1.0f, 1.0f);
+            if (v != 0) vibranceLinear(l, v);
+            if (sat != 0) {
+                const float g = 0.288f * l[0] + 0.712f * l[1];
+                for (float& x : l) x = std::clamp(g + (1 + sat) * (x - g), 0.0f, 1.0f);
+            }
+            return {toByte(linearToSrgb(std::clamp(l[0], 0.0f, 1.0f))), toByte(linearToSrgb(std::clamp(l[1], 0.0f, 1.0f))),
+                    toByte(linearToSrgb(std::clamp(l[2], 0.0f, 1.0f))), p.a};
+        }
+        case K::BlackWhite: {
+            const float c[3] = {p.r / 255.0f, p.g / 255.0f, p.b / 255.0f};
+            const float g = std::clamp(bwGray(c, a.bwWeights), 0.0f, 1.0f);
+            if (!a.bwTint) return {toByte(g), toByte(g), toByte(g), p.a};
+            // La teinte comme le mode Couleur : sa teinte et sa saturation à la luminosité du gris
+            float t[3] = {a.tintColor[0], a.tintColor[1], a.tintColor[2]};
+            setLum3(t, g);
+            return {toByte(t[0]), toByte(t[1]), toByte(t[2]), p.a};
+        }
+        case K::PhotoFilter: {
+            const float c[3] = {p.r / 255.0f, p.g / 255.0f, p.b / 255.0f};
+            const float lin[3] = {srgbToLinear(c[0]), srgbToLinear(c[1]), srgbToLinear(c[2])};
+            float f[3];
+            for (int r = 0; r < 3; ++r)
+                f[r] = linearToSrgb(std::max(filter[r][0] * lin[0] + filter[r][1] * lin[1] + filter[r][2] * lin[2], 0.0f));
+            if (a.preserveLuminosity) setLum3(f, lum3(c)); // la luminosité d'avant, comme le mode Luminosité
+            return {toByte(f[0]), toByte(f[1]), toByte(f[2]), p.a};
+        }
+        case K::GradientMap: {
+            const int l = std::clamp(static_cast<int>(std::lround(0.3f * p.r + 0.59f * p.g + 0.11f * p.b)), 0, 255);
+            const auto& o = map[l];
+            return {toByte(o[0]), toByte(o[1]), toByte(o[2]), p.a};
+        }
+        case K::ColorLookup: {
+            if (!a.lut) return p;
+            const float c[3] = {p.r / 255.0f, p.g / 255.0f, p.b / 255.0f};
+            float o[3];
+            sampleLut(*a.lut, a.lutSize, c, a.tetrahedral, o);
+            return {toByte(o[0]), toByte(o[1]), toByte(o[2]), p.a};
+        }
+        case K::ReplaceColor: {
+            // Plage de couleurs autour de la couleur choisie (tolérance en niveaux), puis le déplacement TSL dosé
+            float c[3] = {p.r / 255.0f, p.g / 255.0f, p.b / 255.0f};
+            float d = 0;
+            for (int i = 0; i < 3; ++i) d = std::max(d, std::abs(c[i] - a.replaceColor[i]) * 255);
+            const float k = std::clamp(1 - d / (std::max(a.fuzziness, 0.0f) + 1), 0.0f, 1.0f);
+            if (k <= 0) return p;
+            replaceShift(c, k, a.hue, a.saturation, a.lightness);
+            return {toByte(c[0]), toByte(c[1]), toByte(c[2]), p.a};
+        }
+        case K::SelectiveColor: {
+            float c[3] = {p.r / 255.0f, p.g / 255.0f, p.b / 255.0f};
+            selective(c, a.relative, a.selective);
+            return {toByte(c[0]), toByte(c[1]), toByte(c[2]), p.a};
+        }
+        case K::ChannelMixer: {
+            const float c[3] = {p.r / 255.0f, p.g / 255.0f, p.b / 255.0f};
+            const auto mix = [&c](const std::array<float, 4>& row) { return toByte(row[0] * c[0] + row[1] * c[1] + row[2] * c[2] + row[3]); };
+            if (a.monochrome) {
+                const uint8_t g = mix(a.mixer[0]);
+                return {g, g, g, p.a};
+            }
+            return {mix(a.mixer[0]), mix(a.mixer[1]), mix(a.mixer[2]), p.a};
+        }
+        default: return p;
+        }
+    }
+};
+
+Rgba8 unpremultiply(Rgba8 p)
+{
+    if (p.a == 0 || p.a == 255) return p;
+    const auto u = [&p](uint8_t c) { return static_cast<uint8_t>(std::min(255, (c * 255 + p.a / 2) / p.a)); };
+    return {u(p.r), u(p.g), u(p.b), p.a};
+}
+
+Rgba8 premultiply(Rgba8 p)
+{
+    if (p.a == 255) return p;
+    return {mul255(p.r, p.a), mul255(p.g, p.a), mul255(p.b, p.a), p.a};
+}
+
+// Passe fn (couleur non prémultipliée → couleur) sur tous les pixels du calque, dosée par la sélection
+template <class F> Rect mapPixels(Plane& layer, const Rect& docBounds, const Mask& selection, const F& fn)
+{
+    const bool masked = !selection.empty();
+    const Rgba8 fill = layer.pixels.fillValue();
+    // Zone à parcourir, dans le calque : ses tuiles, plus le document pour un fond non transparent (masque)
+    Rect area = layer.pixels.bounds();
+    if (fill.a > 0) area = area.united(docBounds.translated(-layer.x, -layer.y));
+    if (masked) area = area.intersected(selection.bounds().translated(-layer.x, -layer.y));
+    if (area.empty()) return {};
+
+    std::vector<std::pair<Tile*, Rect>> work; // tuiles à modifier, avec leur part de la zone (dans le calque)
+    for (int ty = floorDiv(area.y, kTile); ty <= floorDiv(area.bottom() - 1, kTile); ++ty)
+        for (int tx = floorDiv(area.x, kTile); tx <= floorDiv(area.right() - 1, kTile); ++tx) {
+            const Rect part = area.intersected({tx * kTile, ty * kTile, kTile, kTile});
+            if (part.empty()) continue;
+            // Une tuile absente vaut le fond : sans sélection, changer le fond suffit (sauf pour un calcul qui dépend
+            // de la position, où chaque tuile du fond devient concrète)
+            constexpr bool uniform = std::is_invocable_v<F, Rgba8>;
+            if (!layer.pixels.tile(tx, ty) && (fill.a == 0 || (!masked && uniform))) continue;
+            work.emplace_back(&layer.pixels.writable(tx, ty), part);
+        }
+
+    parallelFor(work.size(), [&](size_t i) {
+        Tile& t = *work[i].first;
+        const Rect part = work[i].second;
+        const int ox = floorDiv(part.x, kTile) * kTile, oy = floorDiv(part.y, kTile) * kTile;
+        std::vector<uint8_t> cover(part.w, 255);
+        for (int y = part.y; y < part.bottom(); ++y) {
+            if (masked) selection.readRow(y + layer.y, part.x + layer.x, part.w, cover.data());
+            uint8_t* px = t.at(part.x - ox, y - oy);
+            for (int x = 0; x < part.w; ++x, px += 4) {
+                const unsigned k = cover[x];
+                if (k == 0 || px[3] == 0) continue;
+                const Rgba8 before{px[0], px[1], px[2], px[3]};
+                Rgba8 after;
+                if constexpr (std::is_invocable_v<F, Rgba8, int, int>)
+                    after = premultiply(fn(unpremultiply(before), part.x + x + layer.x, y + layer.y));
+                else
+                    after = premultiply(fn(unpremultiply(before)));
+                if (k == 255) {
+                    px[0] = after.r;
+                    px[1] = after.g;
+                    px[2] = after.b;
+                } else {
+                    const auto mix = [k](int a, int b) { return static_cast<uint8_t>(a + ((b - a) * static_cast<int>(k) + (b > a ? 127 : -127)) / 255); };
+                    px[0] = mix(before.r, after.r);
+                    px[1] = mix(before.g, after.g);
+                    px[2] = mix(before.b, after.b);
+                }
+            }
+        }
+    });
+    if constexpr (std::is_invocable_v<F, Rgba8>)
+        if (!masked && fill.a > 0) layer.pixels.setFillValue(premultiply(fn(unpremultiply(fill))));
+    return area.translated(layer.x, layer.y).intersected(docBounds);
+}
+
+} // namespace
+
+HueRange HueRange::neutral(int i)
+{
+    const float c = 60.0f * static_cast<float>(i);
+    HueRange r;
+    r.bounds = {c - 45, c - 15, c + 15, c + 45};
+    return r;
+}
+
+float HueRange::weight(float deg) const
+{
+    const float a = bounds[0];
+    const auto rel = [a](float x) { return std::isfinite(x) ? wrap(x - a, 360.0f) : 0.0f; };
+    const float b = rel(bounds[1]), c = std::max(rel(bounds[2]), b), d = std::max(rel(bounds[3]), c);
+    const float h = rel(deg);
+    if (h <= b) return b <= 0 ? 1.0f : h / b;
+    if (h <= c) return 1.0f;
+    if (h <= d) return d <= c ? 1.0f : (d - h) / (d - c);
+    return 0.0f;
+}
+
+float modernBrightness(float v, float brightness)
+{
+    if (brightness == 0 || !std::isfinite(brightness)) return v;
+    const Brightness curve(std::abs(brightness));
+    v = std::clamp(v, 0.0f, 1.0f);
+    if (brightness > 0) return curve.raised(v);
+    if (v <= 0 || v >= 1) return v;
+    // Baissée : l'inverse de la courbe relevée d'autant, par dichotomie
+    float lo = 0, hi = 1;
+    for (int i = 0; i < 32; ++i) {
+        const float mid = 0.5f * (lo + hi);
+        (curve.raised(mid) < v ? lo : hi) = mid;
+    }
+    return 0.5f * (lo + hi);
+}
+
+float modernContrast(float v, float contrast)
+{
+    if (contrast == 0) return v;
+    // Courbe en S d'Hermite autour de 0,5 : pente 1 - c/128 aux bouts, 1 + c/128 au centre
+    const float k = contrast / 128.0f, end = 1 - k, mid = 1 + k;
+    const auto half = [end, mid](float t) {
+        return end * 0.5f * (t * t * t - 2 * t * t + t) + (-2 * t * t * t + 3 * t * t) * 0.5f + mid * 0.5f * (t * t * t - t * t);
+    };
+    v = std::clamp(v, 0.0f, 1.0f);
+    return v <= 0.5f ? half(v / 0.5f) : 1 - half((1 - v) / 0.5f);
+}
+
+int posterizeLevel(int v, int levels)
+{
+    // n intervalles égaux sur 0..255, sorties ⌊k × 255 / (n − 1)⌋
+    const int n = std::clamp(levels, 2, 255);
+    const int bin = std::min(v * n / 256, n - 1);
+    return bin * 255 / (n - 1);
+}
+
+float levelsGamma(float u, float g)
+{
+    // u^(1/g), sauf au-dessus de 1 où Photoshop part d'un pied a·u − b·u^q de pente a = 2^g qui rejoint la
+    // courbe (q = 2,2, ajusté par PhotoCraft sur les mesures de Photoshop)
+    const float c = 1.0f / g;
+    if (g <= 1) return std::pow(u, c);
+    const float a = std::pow(2.0f, g), q = 2.2f;
+    const float u1 = std::pow((1.0f - c / q) / (a * (1.0f - 1.0f / q)), 1.0f / (1.0f - c));
+    if (u >= u1 || u1 <= 0) return std::pow(u, c);
+    const float b = (a * u1 - std::pow(u1, c)) / std::pow(u1, q);
+    if (!std::isfinite(b)) return std::pow(u, c);
+    return a * u - b * std::pow(u, q);
+}
+
+int levelsLevel(const LevelsChannel& ch, int v)
+{
+    // Trois étapes, chacune arrondie au niveau entier : étirement de l'entrée, gamma, plage de sortie
+    if (ch.isIdentity()) return v;
+    const float q = 255.0f, range = std::max(ch.inWhite - ch.inBlack, 1e-6f);
+    const auto whole = [q](float x) { return std::floor(x * q + 0.5f) / q; };
+    const float u = std::floor(std::clamp((v / q - ch.inBlack) / range, 0.0f, 1.0f) * q + 0.5f + 1e-3f) / q;
+    const float t = whole(levelsGamma(u, std::max(ch.gamma, 0.01f)));
+    const float out = whole(ch.outBlack + t * (ch.outWhite - ch.outBlack));
+    return std::clamp(static_cast<int>(std::lround(out * q)), 0, 255);
+}
+
+namespace {
+
+float rec709(const std::array<float, 3>& c) { return c[0] * 0.2126f + c[1] * 0.7152f + c[2] * 0.0722f; }
+
+constexpr float kLevelsMinRange = 2.0f / 255.0f; // deux niveaux au moins entre le noir et le blanc d'entrée
+
+void setLevelsInput(LevelsChannel& c, float sample, bool black)
+{
+    if (black) {
+        c.inBlack = std::clamp(sample, 0.0f, 1.0f - kLevelsMinRange);
+        c.inWhite = std::min(std::max(c.inWhite, c.inBlack + kLevelsMinRange), 1.0f);
+    } else {
+        c.inWhite = std::clamp(sample, kLevelsMinRange, 1.0f);
+        c.inBlack = std::max(std::min(c.inBlack, c.inWhite - kLevelsMinRange), 0.0f);
+    }
+}
+
+// Le gamma qui mène sample sur target (bissection sur la courbe des Niveaux, croissante avec le gamma) ; hors
+// de portée du gamma, la couche ne change pas
+void setLevelsGamma(LevelsChannel& c, float sample, float target)
+{
+    const float u = (sample - c.inBlack) / std::max(c.inWhite - c.inBlack, 1e-6f);
+    const float span = c.outWhite - c.outBlack;
+    const float t = (target - c.outBlack) / span;
+    if (!(u > 0 && u < 1) || std::abs(span) < 1e-6f || !(t > 0 && t < 1)) return;
+    float lo = std::log(0.01f), hi = std::log(9.99f);
+    for (int i = 0; i < 40; ++i) {
+        const float mid = (lo + hi) / 2;
+        if (levelsGamma(u, std::exp(mid)) < t) lo = mid;
+        else hi = mid;
+    }
+    c.gamma = std::clamp(std::exp((lo + hi) / 2), 0.01f, 9.99f);
+}
+
+CurvePoints orIdentity(const CurvePoints& c) { return c.size() < 2 ? CurvePoints{{0.0f, 0.0f}, {1.0f, 1.0f}} : c; }
+
+void moveCurveEndpoint(CurvePoints& points, float sample, bool black)
+{
+    sample = std::clamp(sample, 0.0f, 1.0f);
+    points = orIdentity(points);
+    std::sort(points.begin(), points.end());
+    if (black) {
+        for (auto& p : points) p.first = sample + p.first * (1 - sample);
+        points.front() = {sample, 0.0f};
+    } else {
+        for (auto& p : points) p.first *= sample;
+        points.back() = {sample, 1.0f};
+    }
+}
+
+void anchorCurve(CurvePoints& points, float input, float output)
+{
+    input = std::clamp(input, 0.0f, 1.0f);
+    output = std::clamp(output, 0.0f, 1.0f);
+    points = orIdentity(points);
+    constexpr float kDuplicate = 0.5f / 255.0f;
+    constexpr size_t kMaxPoints = 16;
+    auto near = std::find_if(points.begin(), points.end(), [&](const auto& p) { return std::abs(p.first - input) < kDuplicate; });
+    if (near != points.end()) *near = {input, output};
+    else if (points.size() < kMaxPoints) points.emplace_back(input, output);
+    else {
+        // Courbe pleine : le point intérieur le plus proche vient sur le prélèvement
+        size_t best = 1;
+        for (size_t i = 1; i + 1 < points.size(); ++i)
+            if (std::abs(points[i].first - input) < std::abs(points[best].first - input)) best = i;
+        points[best] = {input, output};
+    }
+    std::sort(points.begin(), points.end());
+}
+
+// L'entrée de la courbe composite dont la sortie est la plus proche de target : les courbes des couches passent
+// avant la composite, qu'elles doivent donc viser à l'envers
+float inverseMaster(const CurvePoints& master, float target)
+{
+    if (master.size() < 2) return target;
+    const std::array<float, 256> lut = curveSamples(master);
+    float best = target, error = std::numeric_limits<float>::infinity();
+    for (int i = 0; i < 256; ++i)
+        if (const float e = std::abs(lut[static_cast<size_t>(i)] - target); e < error) {
+            error = e;
+            best = i / 255.0f;
+        }
+    return best;
+}
+
+} // namespace
+
+void levelsEyedropper(Adjustment& a, PointPicker picker, const std::array<float, 3>& raw)
+{
+    std::array<float, 3> sample{};
+    for (int c = 0; c < 3; ++c) sample[static_cast<size_t>(c)] = std::clamp(raw[static_cast<size_t>(c)], 0.0f, 1.0f);
+    if (picker == PointPicker::Gray) {
+        const float target = rec709(sample);
+        for (int c = 0; c < 3; ++c) setLevelsGamma(a.levelsChannels[static_cast<size_t>(c)], sample[static_cast<size_t>(c)], target);
+        return;
+    }
+    for (int c = 0; c < 3; ++c) setLevelsInput(a.levelsChannels[static_cast<size_t>(c)], sample[static_cast<size_t>(c)], picker == PointPicker::Black);
+}
+
+void curvesEyedropper(Adjustment& a, PointPicker picker, const std::array<float, 3>& raw)
+{
+    // Les pipettes posent des points : une courbe au crayon repasse d'abord en points (PhotoCraft)
+    setCurvesPencil(a, false);
+    std::array<float, 3> sample{};
+    for (int c = 0; c < 3; ++c) sample[static_cast<size_t>(c)] = std::clamp(raw[static_cast<size_t>(c)], 0.0f, 1.0f);
+    if (picker == PointPicker::Gray) {
+        const float target = inverseMaster(a.curveMaster, rec709(sample));
+        for (int c = 0; c < 3; ++c) anchorCurve(a.curveChannels[static_cast<size_t>(c)], sample[static_cast<size_t>(c)], target);
+        return;
+    }
+    const bool black = picker == PointPicker::Black;
+    for (int c = 0; c < 3; ++c) moveCurveEndpoint(a.curveChannels[static_cast<size_t>(c)], sample[static_cast<size_t>(c)], black);
+    // La composite garde ses points, son extrémité va au noir ou au blanc
+    if (a.curveMaster.size() >= 2) {
+        std::sort(a.curveMaster.begin(), a.curveMaster.end());
+        (black ? a.curveMaster.front() : a.curveMaster.back()).second = black ? 0.0f : 1.0f;
+    }
+}
+
+std::array<float, 256> curveMapSamples(const CurvePoints& input)
+{
+    std::array<float, 256> out{};
+    CurvePoints pts;
+    for (const auto& p : input)
+        if (std::isfinite(p.first) && std::isfinite(p.second)) pts.push_back(p);
+    std::sort(pts.begin(), pts.end());
+    for (int k = 0; k < 256; ++k) {
+        const float x = k / 255.0f;
+        float y = x;
+        if (pts.size() >= 2) {
+            if (x <= pts.front().first) {
+                y = pts.front().second;
+            } else if (x >= pts.back().first) {
+                y = pts.back().second;
+            } else {
+                const auto it = std::lower_bound(pts.begin(), pts.end(), x, [](const auto& p, float v) { return p.first < v; });
+                const auto& p1 = *it;
+                const auto& p0 = *(it - 1);
+                y = p1.first > p0.first ? p0.second + (p1.second - p0.second) * (x - p0.first) / (p1.first - p0.first) : p1.second;
+            }
+        }
+        out[static_cast<size_t>(k)] = std::clamp(y, 0.0f, 1.0f);
+    }
+    return out;
+}
+
+std::array<float, 256> curveOutputs(const CurvePoints& c, bool pencil)
+{
+    return pencil ? curveMapSamples(c) : curveSamples(c);
+}
+
+CurvePoints curveToMap(const CurvePoints& points)
+{
+    if (points.size() < 2) return {};
+    const std::array<float, 256> s = curveSamples(points);
+    CurvePoints map(256);
+    for (int k = 0; k < 256; ++k) map[static_cast<size_t>(k)] = {k / 255.0f, s[static_cast<size_t>(k)]};
+    return map;
+}
+
+CurvePoints mapToCurve(const CurvePoints& map)
+{
+    const std::array<float, 256> target = curveMapSamples(map);
+    const auto at = [&](int k) { return std::pair<float, float>{k / 255.0f, target[static_cast<size_t>(k)]}; };
+    CurvePoints pts{at(0), at(255)};
+    while (pts.size() < 16) {
+        const std::array<float, 256> lut = curveSamples(pts);
+        int worst = -1;
+        float error = 1.0f / 255.0f;
+        for (int k = 0; k < 256; ++k)
+            if (const float e = std::abs(lut[static_cast<size_t>(k)] - target[static_cast<size_t>(k)]); e > error) {
+                error = e;
+                worst = k;
+            }
+        if (worst < 0) break;
+        const auto p = at(worst);
+        if (std::any_of(pts.begin(), pts.end(), [&](const auto& q) { return std::abs(q.first - p.first) < 0.5f / 255.0f; })) break;
+        pts.push_back(p);
+        std::sort(pts.begin(), pts.end());
+    }
+    // Une courbe neutre n'a pas de points
+    const bool identity = pts.size() == 2 && pts[0] == std::pair<float, float>{0, 0} && pts[1] == std::pair<float, float>{1, 1};
+    return identity ? CurvePoints{} : pts;
+}
+
+void smoothCurveMap(CurvePoints& map)
+{
+    if (map.size() < 3) return;
+    std::sort(map.begin(), map.end());
+    const CurvePoints src = map;
+    const size_t n = src.size();
+    for (size_t k = 0; k < n; ++k) {
+        const size_t r = std::min({size_t{3}, k, n - k - 1});
+        if (r == 0) continue;
+        float sum = 0;
+        for (size_t j = k - r; j <= k + r; ++j) sum += src[j].second;
+        map[k].second = sum / static_cast<float>(2 * r + 1);
+    }
+}
+
+void setCurvesPencil(Adjustment& a, bool pencil)
+{
+    if (a.curvePencil == pencil) return;
+    const auto convert = [&](CurvePoints& c) { c = pencil ? curveToMap(c) : (c.empty() ? CurvePoints{} : mapToCurve(c)); };
+    convert(a.curveMaster);
+    for (auto& c : a.curveChannels) convert(c);
+    a.curvePencil = pencil;
+}
+
+std::array<float, 256> curveSamples(const CurvePoints& input)
+{
+    std::array<float, 256> out{};
+    CurvePoints pts = input;
+    std::sort(pts.begin(), pts.end());
+    pts.erase(std::unique(pts.begin(), pts.end(), [](const auto& a, const auto& b) { return std::abs(a.first - b.first) < 1e-6f; }), pts.end());
+    if (pts.size() < 2) {
+        for (int i = 0; i < 256; ++i) out[i] = i / 255.0f;
+        return out;
+    }
+    const size_t n = pts.size();
+    // Dérivées secondes de la spline naturelle (système tridiagonal)
+    std::vector<double> m2(n, 0.0), c(n, 0.0), d(n, 0.0);
+    for (size_t i = 1; i + 1 < n; ++i) {
+        const double h0 = pts[i].first - pts[i - 1].first, h1 = pts[i + 1].first - pts[i].first;
+        const double a = h0 / 6, b = (h0 + h1) / 3, cc = h1 / 6;
+        const double r = (pts[i + 1].second - pts[i].second) / h1 - (pts[i].second - pts[i - 1].second) / h0;
+        const double denom = b - a * c[i - 1];
+        c[i] = cc / denom;
+        d[i] = (r - a * d[i - 1]) / denom;
+    }
+    for (size_t i = n - 2; i >= 1; --i) {
+        m2[i] = d[i] - c[i] * m2[i + 1];
+        if (i == 1) break;
+    }
+    for (int k = 0; k < 256; ++k) {
+        const double x = k / 255.0;
+        if (x <= pts[0].first) {
+            out[k] = std::clamp(pts[0].second, 0.0f, 1.0f);
+            continue;
+        }
+        if (x >= pts[n - 1].first) {
+            out[k] = std::clamp(pts[n - 1].second, 0.0f, 1.0f);
+            continue;
+        }
+        size_t i = 0;
+        while (i + 2 < n && x > pts[i + 1].first) ++i;
+        const double x0 = pts[i].first, y0 = pts[i].second, x1 = pts[i + 1].first, y1 = pts[i + 1].second, h = x1 - x0;
+        const double a = (x1 - x) / h, b = (x - x0) / h;
+        const double y = a * y0 + b * y1 + ((a * a * a - a) * m2[i] + (b * b * b - b) * m2[i + 1]) * h * h / 6;
+        out[k] = static_cast<float>(std::clamp(y, 0.0, 1.0));
+    }
+    return out;
+}
+
+Rgba8 adjustColor(const Adjustment& adj, Rgba8 straight)
+{
+    return Prepared(adj)(straight);
+}
+
+Rect applyAdjustment(Plane& layer, const Rect& docBounds, const Adjustment& adj, const Mask& selection)
+{
+    const Prepared prepared(adj);
+    return mapPixels(layer, docBounds, selection, prepared);
+}
+
+Rect replaceColorRange(Plane& layer, const Rect& docBounds, const Mask& selection, const ColorRangeOptions& range, float hue, float saturation,
+                       float lightness)
+{
+    return mapPixels(layer, docBounds, selection, [&](Rgba8 p, int x, int y) {
+        float c[3] = {p.r / 255.0f, p.g / 255.0f, p.b / 255.0f};
+        const float k = sampledCoverage({c[0], c[1], c[2]}, static_cast<float>(x), static_cast<float>(y), range);
+        if (k <= 0) return p;
+        replaceShift(c, k, hue, saturation, lightness);
+        return Rgba8{toByte(c[0]), toByte(c[1]), toByte(c[2]), p.a};
+    });
+}
+
+std::array<float, 3> replaceColorShift(const std::array<float, 3>& from, const std::array<float, 3>& to)
+{
+    float fh, fs, fl, th, ts, tl;
+    rgbToHsl(from.data(), fh, fs, fl);
+    rgbToHsl(to.data(), th, ts, tl);
+    // La teinte tourne par le plus court ; une cible grise garde la teinte où elle est
+    float hue = 0;
+    if (ts > 0) {
+        float d = std::fmod(th - fh + 0.5f, 1.0f);
+        if (d < 0) d += 1;
+        hue = (d - 0.5f) * 360;
+    }
+    // L'inverse du déplacement : vers le haut, il mène vers 1 ; vers le bas, vers 0
+    const auto amount = [](float a, float b) {
+        if (b >= a) return a >= 1 ? 0.0f : (b - a) / (1 - a) * 100;
+        return a <= 0 ? 0.0f : (b / a - 1) * 100;
+    };
+    return {std::clamp(hue, -180.0f, 180.0f), std::clamp(amount(fs, ts), -100.0f, 100.0f), std::clamp(amount(fl, tl), -100.0f, 100.0f)};
+}
+
+namespace {
+std::pair<float, float> clipPoints(const std::array<uint64_t, 256>& h, double clip)
+{
+    uint64_t total = 0;
+    for (uint64_t v : h) total += v;
+    if (total == 0) return {0.0f, 1.0f};
+    const auto limit = static_cast<uint64_t>(static_cast<double>(total) * clip);
+    int lo = 0, hi = 255;
+    for (uint64_t acc = 0; lo < 254 && acc + h[static_cast<size_t>(lo)] <= limit; ++lo) acc += h[static_cast<size_t>(lo)];
+    for (uint64_t acc = 0; hi > lo + 1 && acc + h[static_cast<size_t>(hi)] <= limit; --hi) acc += h[static_cast<size_t>(hi)];
+    return {lo / 255.0f, hi / 255.0f};
+}
+
+float medianOf(const std::array<uint64_t, 256>& h)
+{
+    uint64_t total = 0, acc = 0;
+    for (uint64_t v : h) total += v;
+    for (int i = 0; i < 256; ++i) {
+        acc += h[static_cast<size_t>(i)];
+        if (acc * 2 >= total) return i / 255.0f;
+    }
+    return 0.5f;
+}
+} // namespace
+
+ChannelHistograms layerHistograms(const Plane& layer, const Rect& area)
+{
+    // Histogramme des couleurs non prémultipliées ; les pixels transparents ne comptent pas
+    ChannelHistograms h{};
+    std::vector<uint8_t> row(static_cast<size_t>(std::max(0, area.w)) * 4);
+    for (int y = area.y; y < area.y + area.h; ++y) {
+        layer.pixels.readRect({area.x - layer.x, y - layer.y, area.w, 1}, row.data(), static_cast<std::ptrdiff_t>(row.size()));
+        for (int x = 0; x < area.w; ++x) {
+            const uint8_t* p = row.data() + static_cast<size_t>(x) * 4;
+            if (!p[3]) continue;
+            for (int c = 0; c < 3; ++c) ++h[static_cast<size_t>(c)][static_cast<size_t>(std::min(255, (p[c] * 255 + p[3] / 2) / p[3]))];
+        }
+    }
+    return h;
+}
+
+Adjustment autoLevels(const ChannelHistograms& h, const AutoOptions& o)
+{
+    const double shadowClip = std::clamp(o.shadowClip, 0.0f, 9.99f) / 100.0, highlightClip = std::clamp(o.highlightClip, 0.0f, 9.99f) / 100.0;
+    const auto points = [&](const std::array<uint64_t, 256>& c) {
+        // Écrêtages distincts : le noir d'après l'écrêtage des ombres, le blanc d'après celui des tons clairs
+        return std::pair(clipPoints(c, shadowClip).first, clipPoints(c, highlightClip).second);
+    };
+    Adjustment adj{.kind = Adjustment::Kind::Levels};
+    if (o.algorithm == AutoLevels::Contrast) {
+        std::array<uint64_t, 256> all{};
+        for (const auto& c : h)
+            for (size_t i = 0; i < 256; ++i) all[i] += c[i];
+        const auto [lo, hi] = points(all);
+        for (LevelsChannel& p : adj.levelsChannels) p.inBlack = lo, p.inWhite = hi;
+    } else {
+        for (size_t c = 0; c < 3; ++c) std::tie(adj.levelsChannels[c].inBlack, adj.levelsChannels[c].inWhite) = points(h[c]);
+    }
+    // Couleurs cibles : les sorties noire et blanche de chaque couche
+    for (size_t c = 0; c < 3; ++c) {
+        adj.levelsChannels[c].outBlack = std::clamp(o.shadow[c], 0.0f, 1.0f);
+        adj.levelsChannels[c].outWhite = std::clamp(o.highlight[c], 0.0f, 1.0f);
+    }
+    if (o.snapNeutral || o.algorithm == AutoLevels::Color) {
+        // Tons moyens neutres : la médiane de chaque couche vient sur la médiane moyenne (sortie = t^(1/g)), décalée
+        // vers la couleur cible des tons moyens (gris 128 : pas de décalage)
+        const float med[3] = {medianOf(h[0]), medianOf(h[1]), medianOf(h[2])};
+        const float average = (med[0] + med[1] + med[2]) / 3;
+        for (size_t c = 0; c < 3; ++c) {
+            LevelsChannel& p = adj.levelsChannels[c];
+            const float span = std::max(p.inWhite - p.inBlack, 1e-3f);
+            const float target = average + (std::clamp(o.midtone[c], 0.0f, 1.0f) - 0.5f);
+            const float t = std::clamp((med[c] - p.inBlack) / span, 0.02f, 0.98f);
+            const float want = std::clamp((target - p.inBlack) / span, 0.02f, 0.98f);
+            p.gamma = std::clamp(std::log(t) / std::log(want), 0.1f, 9.99f);
+        }
+    }
+    return adj;
+}
+
+Adjustment autoLevels(const Plane& layer, const Rect& area, AutoLevels kind)
+{
+    // Image › Ton, Contraste et Couleur automatiques : écrêtage de 0,1 %, couleurs cibles noir, gris, blanc
+    return autoLevels(layerHistograms(layer, area), AutoOptions{.algorithm = kind});
+}
+
+Adjustment levelsToCurves(const Adjustment& levels)
+{
+    Adjustment a{.kind = Adjustment::Kind::Curves};
+    const auto curve = [](const LevelsChannel& c) -> CurvePoints {
+        if (c.isIdentity()) return {};
+        CurvePoints pts{{c.inBlack, c.outBlack}};
+        if (std::abs(c.gamma - 1) > 1e-3f) {
+            const float x = c.inBlack + 0.5f * (c.inWhite - c.inBlack);
+            pts.emplace_back(x, c.outBlack + std::pow(0.5f, 1 / c.gamma) * (c.outWhite - c.outBlack));
+        }
+        pts.emplace_back(c.inWhite, c.outWhite);
+        return pts;
+    };
+    for (size_t c = 0; c < 3; ++c) a.curveChannels[c] = curve(levels.levelsChannels[c]);
+    a.curveMaster = curve(levels.levelsMaster);
+    return a;
+}
+
+Rect equalize(Plane& layer, const Rect& docBounds, const Mask& selection, bool wholeLayer)
+{
+    // Histogramme des trois couches des pixels visibles, pondéré par la sélection
+    const bool masked = !selection.empty();
+    std::array<double, 256> hist{};
+    const Rect area = layer.bounds().intersected(docBounds);
+    std::vector<uint8_t> row(static_cast<size_t>(std::max(area.w, 0)) * 4), cover(std::max(area.w, 0), 255);
+    for (int y = area.y; y < area.bottom(); ++y) {
+        layer.pixels.readRect({area.x - layer.x, y - layer.y, area.w, 1}, row.data(), static_cast<std::ptrdiff_t>(row.size()));
+        if (masked) selection.readRow(y, area.x, area.w, cover.data());
+        for (int x = 0; x < area.w; ++x) {
+            const Rgba8 p = unpremultiply({row[x * 4], row[x * 4 + 1], row[x * 4 + 2], row[x * 4 + 3]});
+            if (p.a == 0 || cover[x] == 0) continue;
+            hist[p.r] += 1;
+            hist[p.g] += 1;
+            hist[p.b] += 1;
+        }
+    }
+    double total = 0, first = 0;
+    for (double h : hist) {
+        if (first == 0 && h > 0) first = h;
+        total += h;
+    }
+    if (total == 0) return {};
+    std::array<uint8_t, 256> lut{};
+    double acc = 0;
+    for (int i = 0; i < 256; ++i) {
+        acc += hist[i];
+        const double v = total > first ? std::clamp((acc - first) / (total - first), 0.0, 1.0) : i / 255.0;
+        lut[i] = static_cast<uint8_t>(std::lround(v * 255));
+    }
+    const auto fn = [&lut](Rgba8 p) { return Rgba8{lut[p.r], lut[p.g], lut[p.b], p.a}; };
+    return mapPixels(layer, docBounds, wholeLayer ? Mask() : selection, fn);
+}
+
+float colorBalanceChannel(const std::array<std::array<float, 3>, 3>& tones, bool preserveLuminosity, int channel, float v)
+{
+    return balanceChannel(tones, preserveLuminosity, channel, v);
+}
+
+float blackWhiteGray(const float c[3], const std::array<float, 6>& weights)
+{
+    return bwGray(c, weights);
+}
+
+std::array<float, 6> autoBlackWhite(const std::vector<std::array<float, 3>>& pixels)
+{
+    // Chaque poids parcourt 0..150 % par pas de 10 vers la valeur qui augmente le plus l'entropie des gris
+    // (32 niveaux), moins un rappel vers les poids par défaut, jusqu'à ce qu'un passage ne change plus rien
+    const std::array<float, 6> defaults = Adjustment{}.bwWeights;
+    constexpr int kBins = 32;
+    const auto score = [&](const std::array<float, 6>& w) {
+        if (pixels.empty()) return 0.0f;
+        std::array<uint32_t, kBins> bins{};
+        for (const auto& c : pixels) {
+            const float g = std::clamp(blackWhiteGray(c.data(), w), 0.0f, 1.0f);
+            ++bins[static_cast<size_t>(std::min(static_cast<int>(g * kBins), kBins - 1))];
+        }
+        const float n = static_cast<float>(pixels.size());
+        float entropy = 0;
+        for (uint32_t k : bins)
+            if (k) {
+                const float q = static_cast<float>(k) / n;
+                entropy -= q * std::log2(q);
+            }
+        float pull = 0;
+        for (size_t k = 0; k < 6; ++k) pull += std::abs(w[k] - defaults[k]);
+        return entropy - 0.05f * pull / 100;
+    };
+    std::array<float, 6> w = defaults;
+    float best = score(w);
+    for (int pass = 0; pass < 4; ++pass) {
+        bool changed = false;
+        for (size_t k = 0; k < 6; ++k)
+            for (int step = 0; step <= 15; ++step) {
+                std::array<float, 6> t = w;
+                t[k] = static_cast<float>(step) * 10;
+                if (const float sc = score(t); sc > best + 1e-6f) {
+                    best = sc;
+                    w = t;
+                    changed = true;
+                }
+            }
+        if (!changed) break;
+    }
+    return w;
+}
+
+std::vector<std::array<float, 3>> autoBlackWhiteSample(size_t count, const std::function<std::array<float, 3>(size_t)>& at)
+{
+    constexpr size_t kSamples = size_t{1} << 16;
+    const size_t stride = std::max<size_t>(1, (count + kSamples - 1) / kSamples);
+    std::vector<std::array<float, 3>> out;
+    out.reserve(std::min(count, kSamples));
+    for (size_t run = 0; run * stride < count; ++run) {
+        // Hachage de Fibonacci du numéro de la série
+        const size_t pick = static_cast<size_t>((static_cast<uint64_t>(run) * 0x9E3779B97F4A7C15ull) >> 32) % stride;
+        if (const size_t i = run * stride + pick; i < count) out.push_back(at(i));
+    }
+    return out;
+}
+
+void selectiveColor(float c[3], bool relative, const std::array<std::array<float, 4>, 9>& adjustments)
+{
+    selective(c, relative, adjustments);
+}
+
+// ------------------------------------------------------------------ Tons foncés/Tons clairs (PhotoCraft)
+
+namespace {
+
+constexpr float kLuma[3] = {0.299f, 0.587f, 0.114f};
+float luma601(const float* c) { return kLuma[0] * c[0] + kLuma[1] * c[1] + kLuma[2] * c[2]; }
+
+// Rayons des trois flous par boîte qui approchent une gaussienne de sigma (Kovesi)
+std::array<int, 3> boxRadii(float sigma)
+{
+    const float n = 3, ideal = std::sqrt(12 * sigma * sigma / n + 1);
+    int wl = static_cast<int>(std::floor(ideal));
+    if (wl % 2 == 0) --wl;
+    wl = std::max(wl, 1);
+    const int wu = wl + 2;
+    const int m = static_cast<int>(std::clamp(std::round((12 * sigma * sigma - n * wl * wl - 4 * n * wl - 3 * n) / (-4.0f * wl - 4)), 0.0f, n));
+    std::array<int, 3> r{};
+    for (int i = 0; i < 3; ++i) r[i] = i < m ? (wl - 1) / 2 : (wu - 1) / 2;
+    if (r[0] == 0 && r[1] == 0 && r[2] == 0) r[0] = 1;
+    return r;
+}
+
+// Moyenne glissante de rayon r sur une ligne de n couches entrelacées, bords prolongés
+void boxLine(float* line, int count, int stride, int n, int r, std::vector<float>& scratch)
+{
+    scratch.resize(static_cast<size_t>(count) * n);
+    for (int x = 0; x < count; ++x)
+        for (int c = 0; c < n; ++c) scratch[static_cast<size_t>(x) * n + c] = line[static_cast<size_t>(x) * stride + c];
+    const double norm = 1.0 / (2 * r + 1);
+    for (int c = 0; c < n; ++c) {
+        const auto at = [&](int x) { return static_cast<double>(scratch[static_cast<size_t>(std::clamp(x, 0, count - 1)) * n + c]); };
+        double acc = 0;
+        for (int k = -r; k <= r; ++k) acc += at(k);
+        for (int x = 0; x < count; ++x) {
+            line[static_cast<size_t>(x) * stride + c] = static_cast<float>(acc * norm);
+            acc += at(x + r + 1) - at(x - r);
+        }
+    }
+}
+
+// Flou gaussien approché (trois passes de boîte) d'un tampon w × h à n couches entrelacées
+void gaussBlur(std::vector<float>& buf, int w, int h, int n, float sigma)
+{
+    if (sigma < 0.3f || w <= 0 || h <= 0) return;
+    const std::array<int, 3> radii = boxRadii(sigma);
+    parallelFor(static_cast<size_t>(h), [&](size_t y) {
+        std::vector<float> scratch;
+        for (int r : radii) boxLine(&buf[y * static_cast<size_t>(w) * n], w, n, n, r, scratch);
+    });
+    parallelFor(static_cast<size_t>(w), [&](size_t x) {
+        std::vector<float> scratch;
+        for (int r : radii) boxLine(&buf[x * n], h, w * n, n, r, scratch);
+    });
+}
+
+// Luminosité de voisinage qui respecte les bords (filtre bilatéral par niveaux, Durand et Dorsey)
+std::vector<float> neighbourhood(const std::vector<float>& lum, int w, int h, float radius)
+{
+    constexpr float kSpatial = 1.1424f, kGuide = 1.3559f, kRange = 1.0152f;
+    constexpr int kLevels = 17;
+    std::vector<float> guide = lum;
+    gaussBlur(guide, w, h, 1, kGuide);
+    const float sigma = kSpatial * radius;
+    if (sigma < 0.3f) return guide;
+    const int d = std::max(static_cast<int>(std::floor(sigma / 4)), 1);
+    const int rw = (w + d - 1) / d, rh = (h + d - 1) / d;
+    const size_t cells = static_cast<size_t>(rw) * rh;
+    const float step = 1.0f / (kLevels - 1);
+    std::vector<float> avg(kLevels * cells);
+    parallelFor(kLevels, [&](size_t k) {
+        const float g = k * step;
+        std::vector<float> buf(2 * cells, 0.0f);
+        for (int y = 0; y < h; ++y)
+            for (int x = 0; x < w; ++x) {
+                const float l = lum[static_cast<size_t>(y) * w + x];
+                const float wgt = std::max(1 - std::abs(l - g) / kRange, 0.0f);
+                const size_t c = 2 * (static_cast<size_t>(y / d) * rw + x / d);
+                buf[c] += wgt * l;
+                buf[c + 1] += wgt;
+            }
+        gaussBlur(buf, rw, rh, 2, sigma / d);
+        for (size_t i = 0; i < cells; ++i) avg[k * cells + i] = buf[2 * i + 1] > 1e-6f ? buf[2 * i] / buf[2 * i + 1] : g;
+    });
+    std::vector<float> out(lum.size());
+    parallelFor(static_cast<size_t>(h), [&](size_t yy) {
+        const int y = static_cast<int>(yy);
+        const float fy = std::clamp((y + 0.5f) / d - 0.5f, 0.0f, static_cast<float>(rh - 1));
+        const int y0 = static_cast<int>(std::floor(fy)), y1 = std::min(y0 + 1, rh - 1);
+        const float ty = fy - y0;
+        for (int x = 0; x < w; ++x) {
+            const float fx = std::clamp((x + 0.5f) / d - 0.5f, 0.0f, static_cast<float>(rw - 1));
+            const int x0 = static_cast<int>(std::floor(fx)), x1 = std::min(x0 + 1, rw - 1);
+            const float tx = fx - x0;
+            const auto at = [&](int k) {
+                const float* a = &avg[k * cells];
+                const float top = a[y0 * rw + x0] + (a[y0 * rw + x1] - a[y0 * rw + x0]) * tx;
+                const float bot = a[y1 * rw + x0] + (a[y1 * rw + x1] - a[y1 * rw + x0]) * tx;
+                return top + (bot - top) * ty;
+            };
+            const float t = std::min(std::clamp(guide[static_cast<size_t>(y) * w + x], 0.0f, 1.0f) / step, kLevels - 1 - 1e-4f);
+            const int k = static_cast<int>(std::floor(t));
+            const float f = t - k;
+            out[static_cast<size_t>(y) * w + x] = at(k) * (1 - f) + at(k + 1) * f;
+        }
+    });
+    return out;
+}
+
+// Masque tonal pour Ton (0..100) aux 256 niveaux : 1 − fonction de répartition d'une loi Bêta ajustée
+std::array<float, 256> tonalMask(float tone)
+{
+    static constexpr float kBeta[20][2] = {{1.9468f, 22.9366f}, {1.7770f, 18.3471f}, {1.6403f, 14.7559f}, {1.5270f, 11.9346f}, {1.4269f, 9.6467f},
+                                           {1.3470f, 7.8430f},  {1.2807f, 6.4038f},  {1.2240f, 5.2384f},  {1.1772f, 4.2967f},  {1.1373f, 3.5350f},
+                                           {1.1021f, 2.9109f},  {1.0755f, 2.4186f},  {1.0508f, 2.0189f},  {1.0307f, 1.7034f},  {1.0140f, 1.4583f},
+                                           {1.0015f, 1.2758f},  {1.0f, 1.1403f},     {1.0f, 1.0510f},     {1.0f, 1.0002f},     {1.0f, 1.0f}};
+    const float t = std::clamp(tone, 0.0f, 95.0f) / 5;
+    const int i = std::min(static_cast<int>(std::floor(t)), 18);
+    const float f = t - i;
+    const double a = kBeta[i][0] + (kBeta[i + 1][0] - kBeta[i][0]) * f, b = kBeta[i][1] + (kBeta[i + 1][1] - kBeta[i][1]) * f;
+    constexpr int kSub = 16;
+    const int n = 255 * kSub;
+    std::array<double, 256> cum{};
+    double acc = 0;
+    for (int j = 0; j < n; ++j) {
+        const double x = (j + 0.5) / n;
+        acc += std::exp((a - 1) * std::log(x) + (b - 1) * std::log(1 - x));
+        if ((j + 1) % kSub == 0) cum[(j + 1) / kSub] = acc;
+    }
+    const double total = std::max(acc, 1e-300);
+    std::array<float, 256> m{};
+    for (int k = 0; k < 256; ++k) m[k] = static_cast<float>(1 - cum[k] / total);
+    return m;
+}
+
+// Force de la courbe selon Quantité : 0 à 0, 1 vers 15, 2 à 50, 3 à 100
+float shStrength(float amount)
+{
+    const float u = std::pow(std::clamp(amount, 0.0f, 100.0f) / 100, 0.6216f);
+    return u <= 0.3f ? u / 0.3f : (1 + 20 * u) / 7;
+}
+
+// 1 − (1 − v)^q, entre q = 2^⌊s⌋ et 2^(⌊s⌋+1)
+float shLift(float s, float v)
+{
+    const int n = std::clamp(static_cast<int>(std::floor(s)), 0, 2);
+    const float t = std::clamp(s - n, 0.0f, 1.0f), c = std::clamp(1 - v, 0.0f, 1.0f);
+    float lo = 1;
+    for (int i = 0; i < (1 << n); ++i) lo *= c;
+    return 1 - ((1 - t) * lo + t * lo * lo);
+}
+
+float interpTable(const std::pair<float, float>* table, int count, float x)
+{
+    if (x <= table[0].first) return table[0].second;
+    for (int i = 0; i + 1 < count; ++i)
+        if (x <= table[i + 1].first)
+            return table[i].second + (table[i + 1].second - table[i].second) * (x - table[i].first) / (table[i + 1].first - table[i].first);
+    return table[count - 1].second;
+}
+
+float shMidtone(float m, float y)
+{
+    if (m == 0) return y;
+    static constexpr float kRows[11][3] = {{-100, -0.6955f, 2.267f}, {-75, -0.5873f, 2.362f}, {-50, -0.4429f, 2.492f}, {-25, -0.2514f, 2.667f},
+                                           {-10, -0.1088f, 2.803f},  {0, 0, 2.9f},           {10, 0.1206f, 3.016f},    {25, 0.3262f, 3.216f},
+                                           {50, 0.7423f, 3.625f},    {75, 1.2635f, 4.160f},  {100, 1.9032f, 4.850f}};
+    std::pair<float, float> ks[11], ps[11];
+    for (int i = 0; i < 11; ++i) {
+        ks[i] = {kRows[i][0], kRows[i][1]};
+        ps[i] = {kRows[i][0], kRows[i][2]};
+    }
+    const float k = interpTable(ks, 11, m), p = interpTable(ps, 11, m);
+    return std::clamp(y + k * (y - 0.5f) * std::pow(std::max(4 * y * (1 - y), 0.0f), p), 0.0f, 1.0f);
+}
+
+// Écrêtage du noir et du blanc : étire la nouvelle luminosité pour que black % et white % des pixels atteignent 0 et 1
+void clipLevels(std::vector<float>& y2, const std::vector<std::array<float, 4>>& px, float black, float white)
+{
+    if (black <= 0 && white <= 0) return;
+    std::vector<uint32_t> hist(4096, 0);
+    uint32_t n = 0;
+    for (size_t i = 0; i < y2.size(); ++i)
+        if (px[i][3] > 0) {
+            ++hist[static_cast<size_t>(std::lround(std::clamp(y2[i], 0.0f, 1.0f) * 4095))];
+            ++n;
+        }
+    if (n == 0) return;
+    const auto find = [&](float pct, bool rev) {
+        const auto target = static_cast<uint32_t>(std::clamp(pct, 0.0f, 50.0f) / 100 * n);
+        uint32_t acc = 0;
+        for (int k = 0; k < 4096; ++k) {
+            const int i = rev ? 4095 - k : k;
+            acc += hist[i];
+            if (acc > target) return i / 4095.0f;
+        }
+        return rev ? 0.0f : 1.0f;
+    };
+    const float lo = black > 0 ? find(black, false) : 0, hi = white > 0 ? find(white, true) : 1;
+    if (hi - lo < 1e-3f) return;
+    for (float& y : y2) y = std::clamp((y - lo) / (hi - lo), 0.0f, 1.0f);
+}
+
+} // namespace
+
+void shadowsHighlightsPixels(std::vector<std::array<float, 4>>& px, int w, int h, const ShadowsHighlights& p)
+{
+    if (px.empty() || px.size() != static_cast<size_t>(w) * h) return;
+    std::vector<float> lum(px.size());
+    for (size_t i = 0; i < px.size(); ++i) lum[i] = (std::max({px[i][0], px[i][1], px[i][2]}) + luma601(px[i].data())) / 2;
+    std::vector<float> ls, lh;
+    if (p.shadowAmount > 0) ls = neighbourhood(lum, w, h, p.shadowRadius);
+    if (p.highlightAmount > 0) lh = !ls.empty() && std::abs(p.highlightRadius - p.shadowRadius) < 1e-3f ? ls : neighbourhood(lum, w, h, p.highlightRadius);
+    const std::array<float, 256> ms = tonalMask(p.shadowTone), mh = tonalMask(p.highlightTone);
+    const float ss = shStrength(p.shadowAmount), hs = shStrength(p.highlightAmount);
+    const auto level = [](float v) { return static_cast<size_t>(std::lround(std::clamp(v, 0.0f, 1.0f) * 255)); };
+    std::vector<float> y2(px.size());
+    parallelFor(static_cast<size_t>(h), [&](size_t y) {
+        for (int x = 0; x < w; ++x) {
+            const size_t i = y * w + x;
+            const auto& q = px[i];
+            float adj[3] = {q[0], q[1], q[2]};
+            if (!ls.empty()) {
+                const float m = ms[level(ls[i])];
+                for (float& v : adj) v += m * (shLift(ss, v) - v);
+            }
+            if (!lh.empty()) {
+                const float m = mh[255 - level(lh[i])];
+                for (int c = 0; c < 3; ++c) adj[c] -= m * (shLift(hs, 1 - q[c]) - (1 - q[c]));
+            }
+            y2[i] = shMidtone(p.midtone, std::clamp(luma601(adj), 0.0f, 1.0f));
+        }
+    });
+    clipLevels(y2, px, p.blackClip, p.whiteClip);
+    static constexpr std::pair<float, float> kUp[12] = {{0, 0},           {1, 0.1566f},     {2, 0.2271f},     {5, 0.3776f},
+                                                        {10, 0.5653f},    {20, 0.8669f},    {30, 1.1299f},    {40, 1.3748f},
+                                                        {50, 1.6093f},    {60, 1.8375f},    {75, 2.1721f},    {100, 2.7193f}};
+    static constexpr std::pair<float, float> kDown[9] = {{0, 0},           {1, -0.0145f},    {5, -0.0709f}, {10, -0.1373f}, {20, -0.2570f},
+                                                         {30, -0.3612f},   {50, -0.5312f},   {75, -0.6866f}, {100, -0.7968f}};
+    const float up = interpTable(kUp, 12, p.color), down = interpTable(kDown, 9, -p.color);
+    parallelFor(static_cast<size_t>(h), [&](size_t y) {
+        for (int x = 0; x < w; ++x) {
+            auto& q = px[y * w + x];
+            if (q[3] <= 0) continue;
+            const float y1 = luma601(q.data()), yn = y2[y * w + x];
+            const float f = std::abs(yn - y1) / std::max({yn, y1, 1e-6f});
+            const float g = p.color >= 0 ? std::exp(up * f) : 1 + down * f;
+            const float d[3] = {(q[0] - y1) * g, (q[1] - y1) * g, (q[2] - y1) * g};
+            // La différence de couleur raccourcie là où elle sortirait de 0..1
+            float k = 1;
+            for (float v : d) {
+                if (v > 1e-9f) k = std::min(k, (1 - yn) / v);
+                else if (v < -1e-9f) k = std::min(k, yn / -v);
+            }
+            k = std::clamp(k, 0.0f, 1.0f);
+            for (int c = 0; c < 3; ++c) q[c] = std::clamp(yn + k * d[c], 0.0f, 1.0f);
+        }
+    });
+}
+
+Rect shadowsHighlights(Plane& layer, const Rect& docBounds, const ShadowsHighlights& p, const Mask& selection)
+{
+    // Toute l'image du calque (le voisinage dépasse la sélection), puis le résultat dosé par la sélection
+    Rect area = layer.pixels.bounds();
+    if (layer.pixels.fillValue().a > 0) area = area.united(docBounds.translated(-layer.x, -layer.y));
+    if (area.empty()) return {};
+    std::vector<uint8_t> raw(static_cast<size_t>(area.w) * area.h * 4);
+    layer.pixels.readRect(area, raw.data(), static_cast<std::ptrdiff_t>(area.w) * 4);
+    std::vector<std::array<float, 4>> px(static_cast<size_t>(area.w) * area.h);
+    for (size_t i = 0; i < px.size(); ++i) {
+        const Rgba8 s = unpremultiply({raw[i * 4], raw[i * 4 + 1], raw[i * 4 + 2], raw[i * 4 + 3]});
+        px[i] = {s.r / 255.0f, s.g / 255.0f, s.b / 255.0f, s.a / 255.0f};
+    }
+    shadowsHighlightsPixels(px, area.w, area.h, p);
+    const int ox = area.x + layer.x, oy = area.y + layer.y;
+    const auto fn = [&](Rgba8 c, int x, int y) -> Rgba8 {
+        const int lx = x - ox, ly = y - oy;
+        if (lx < 0 || ly < 0 || lx >= area.w || ly >= area.h) return c;
+        const auto& q = px[static_cast<size_t>(ly) * area.w + lx];
+        return {toByte(q[0]), toByte(q[1]), toByte(q[2]), c.a};
+    };
+    return mapPixels(layer, docBounds, selection, fn);
+}
+
+// ------------------------------------------------------------------ Correspondance de couleurs, Correspondance de la couleur
+
+std::optional<Lut3d> parseCube(const std::string& text, std::string* error)
+{
+    const auto fail = [error](const char* why) -> std::optional<Lut3d> {
+        if (error) *error = why;
+        return std::nullopt;
+    };
+    Lut3d lut;
+    std::vector<float> rows;
+    size_t pos = 0;
+    // Saute un éventuel BOM UTF-8
+    if (text.size() >= 3 && static_cast<unsigned char>(text[0]) == 0xEF && static_cast<unsigned char>(text[1]) == 0xBB) pos = 3;
+    bool oneD = false;
+    while (pos < text.size()) {
+        size_t end = text.find_first_of("\r\n", pos);
+        if (end == std::string::npos) end = text.size();
+        std::string line = text.substr(pos, end - pos);
+        pos = end + 1;
+        if (const size_t hash = line.find('#'); hash != std::string::npos) line.resize(hash);
+        const size_t first = line.find_first_not_of(" \t");
+        if (first == std::string::npos) continue;
+        line = line.substr(first);
+        if (line.rfind("LUT_3D_SIZE", 0) == 0) {
+            lut.size = std::atoi(line.c_str() + 11);
+            continue;
+        }
+        if (line.rfind("LUT_1D_SIZE", 0) == 0) {
+            oneD = true;
+            continue;
+        }
+        if (line.rfind("DOMAIN_MIN", 0) == 0 || line.rfind("DOMAIN_MAX", 0) == 0) {
+            float a = 0, b = 0, c = 0;
+            const bool min = line[7] == 'M' && line[8] == 'I';
+            if (std::sscanf(line.c_str() + 10, "%f %f %f", &a, &b, &c) == 3 && (min ? (a != 0 || b != 0 || c != 0) : (a != 1 || b != 1 || c != 1)))
+                return fail("domaine autre que 0..1");
+            continue;
+        }
+        if (std::isalpha(static_cast<unsigned char>(line[0]))) continue; // TITLE et autres mots-clés
+        float r, g, b;
+        if (std::sscanf(line.c_str(), "%f %f %f", &r, &g, &b) != 3) return fail("ligne illisible");
+        rows.insert(rows.end(), {r, g, b});
+    }
+    if (lut.size < 2) return fail(oneD ? "table 1D : seules les tables 3D sont prises" : "pas de LUT_3D_SIZE");
+    if (lut.size > 256) return fail("table trop grande");
+    if (rows.size() != static_cast<size_t>(lut.size) * lut.size * lut.size * 3) return fail("nombre de lignes différent de LUT_3D_SIZE³");
+    lut.data = std::move(rows);
+    return lut;
+}
+
+void lut3dSample(const std::vector<float>& lut, int n, const float c[3], bool tetrahedral, float out[3])
+{
+    sampleLut(lut, n, c, tetrahedral, out);
+}
+
+std::array<float, 3> srgbToLab(const float c[3]) { return toLab(c); }
+std::array<float, 3> labToSrgb(const float lab[3]) { return fromLab(lab); }
+
+std::optional<LabStats> labStats(const Plane& layer, const Rect& docBounds, const Mask* selection)
+{
+    const Rect area = layer.bounds().intersected(docBounds);
+    if (area.empty()) return std::nullopt;
+    double sum[3] = {0, 0, 0}, sq[3] = {0, 0, 0}, wsum = 0;
+    std::vector<uint8_t> row(static_cast<size_t>(area.w) * 4), cover(area.w, 255);
+    for (int y = area.y; y < area.bottom(); ++y) {
+        layer.pixels.readRect({area.x - layer.x, y - layer.y, area.w, 1}, row.data(), static_cast<std::ptrdiff_t>(row.size()));
+        if (selection && !selection->empty()) selection->readRow(y, area.x, area.w, cover.data());
+        for (int x = 0; x < area.w; ++x) {
+            const Rgba8 s = unpremultiply({row[x * 4], row[x * 4 + 1], row[x * 4 + 2], row[x * 4 + 3]});
+            const double w = s.a / 255.0 * cover[x] / 255.0;
+            if (w <= 0) continue;
+            const float c[3] = {s.r / 255.0f, s.g / 255.0f, s.b / 255.0f};
+            const std::array<float, 3> lab = toLab(c);
+            for (int k = 0; k < 3; ++k) {
+                sum[k] += w * lab[k];
+                sq[k] += w * lab[k] * lab[k];
+            }
+            wsum += w;
+        }
+    }
+    if (wsum <= 0) return std::nullopt;
+    LabStats st;
+    for (int k = 0; k < 3; ++k) {
+        st.mean[k] = static_cast<float>(sum[k] / wsum);
+        st.std[k] = static_cast<float>(std::sqrt(std::max(sq[k] / wsum - (sum[k] / wsum) * (sum[k] / wsum), 0.0)));
+    }
+    return st;
+}
+
+Rect matchColor(Plane& layer, const Rect& docBounds, const LabStats& target, const std::optional<LabStats>& source, const MatchColor& o,
+                const Mask& selection)
+{
+    // Transfert de Reinhard dans Lab : chaque couche décalée et mise à l'échelle vers les statistiques de la source
+    const LabStats src = source.value_or(target);
+    const float lum = o.luminance / 100, inten = o.intensity / 100, fade = std::clamp(o.fade / 100, 0.0f, 1.0f);
+    float scale[3], dst[3] = {src.mean[0], src.mean[1], src.mean[2]};
+    for (int k = 0; k < 3; ++k) scale[k] = target.std[k] > 1e-4f ? src.std[k] / target.std[k] : 1;
+    if (o.neutralize) dst[1] = dst[2] = 0;
+    const auto fn = [=](Rgba8 p) -> Rgba8 {
+        const float c[3] = {p.r / 255.0f, p.g / 255.0f, p.b / 255.0f};
+        const std::array<float, 3> lab = toLab(c);
+        const float out[3] = {std::clamp(((lab[0] - target.mean[0]) * scale[0] + dst[0]) * lum, 0.0f, 100.0f),
+                              ((lab[1] - target.mean[1]) * scale[1] + dst[1]) * inten, ((lab[2] - target.mean[2]) * scale[2] + dst[2]) * inten};
+        const std::array<float, 3> rgb = fromLab(out);
+        return {toByte(rgb[0] + (c[0] - rgb[0]) * fade), toByte(rgb[1] + (c[1] - rgb[1]) * fade), toByte(rgb[2] + (c[2] - rgb[2]) * fade), p.a};
+    };
+    return mapPixels(layer, docBounds, selection, fn);
+}
+
+// ------------------------------------------------------------------ Virage HDR (PhotoCraft, tone.rs)
+
+void hdrToningPixels(std::vector<std::array<float, 4>>& px, int w, int h, const HdrToning& p)
+{
+    if (px.empty() || px.size() != static_cast<size_t>(w) * h) return;
+    constexpr float kEps = 1e-4f;
+    std::vector<float> logl(px.size());
+    for (size_t i = 0; i < px.size(); ++i) logl[i] = std::log(std::max(luma601(px[i].data()), 0.0f) + kEps);
+    std::vector<float> base = logl;
+    gaussBlur(base, w, h, 1, std::max(p.radius, 1.0f) / 2);
+    // La base visible la plus claire devient le blanc ; la force compresse l'étendue de la base
+    float anchor = -std::numeric_limits<float>::infinity();
+    for (size_t i = 0; i < px.size(); ++i)
+        if (px[i][3] > 0) anchor = std::max(anchor, base[i]);
+    if (!std::isfinite(anchor)) return;
+    const float compress = 1 / (1 + 3 * std::max(p.strength, 0.0f));
+    const float detail = 1 + p.detail / 100, exposure = std::pow(2.0f, p.exposure), gamma = std::clamp(p.gamma, 0.01f, 9.99f);
+    const bool curved = p.curve.size() >= 2;
+    const std::array<float, 256> curve = curveSamples(p.curve);
+    parallelFor(static_cast<size_t>(h), [&](size_t y) {
+        for (int x = 0; x < w; ++x) {
+            const size_t i = y * w + x;
+            auto& q = px[i];
+            if (q[3] <= 0) continue;
+            const float l0 = std::max(luma601(q.data()), 0.0f) + kEps;
+            const float newLog = ((base[i] - anchor) + (logl[i] - base[i]) * detail) * compress;
+            float l1 = std::pow(std::max(std::exp(newLog) * exposure, 0.0f), 1 / gamma);
+            l1 += p.shadow / 100 * std::pow(1 - l1, 3.0f) * 0.5f - p.highlight / 100 * l1 * l1 * l1 * 0.5f;
+            if (!std::isfinite(l1)) {
+                // Débordement (gamma très bas) : la même courbe en double, saturée par l'écrêtage
+                const double lv = std::min(std::exp((static_cast<double>(newLog) + p.exposure * std::log(2.0)) / gamma), 1e100);
+                const double sh = p.shadow / 200.0, hi = p.highlight / 200.0;
+                l1 = static_cast<float>(std::clamp(((-(sh + hi) * lv + 3 * sh) * lv + (1 - 3 * sh)) * lv + sh, 0.0, 1.0));
+            }
+            l1 = std::clamp(l1, 0.0f, 1.0f);
+            if (curved) {
+                // Courbe de tonalité : interpolée entre ses 256 niveaux
+                const float t = l1 * 255;
+                const int k = std::min(static_cast<int>(t), 254);
+                l1 = curve[k] + (curve[k + 1] - curve[k]) * (t - k);
+            }
+            const float ratio = l1 / l0;
+            float out[3] = {q[0] * ratio, q[1] * ratio, q[2] * ratio};
+            // Saturation puis vibrance (les couleurs peu saturées bougent plus), autour de la nouvelle luminance
+            const float ll = luma601(out);
+            const float mx = std::max({out[0], out[1], out[2]}), mn = std::min({out[0], out[1], out[2]});
+            const float satNow = mx > 0 ? (mx - mn) / mx : 0;
+            const float k = std::max(1 + p.saturation / 100 + p.vibrance / 100 * (1 - satNow), 0.0f);
+            for (int c = 0; c < 3; ++c) q[c] = std::clamp(ll + (out[c] - ll) * k, 0.0f, 1.0f);
+        }
+    });
+}
+
+Rect hdrToning(Plane& layer, const Rect& docBounds, const HdrToning& p)
+{
+    const Rect area = docBounds.translated(-layer.x, -layer.y);
+    if (area.empty()) return {};
+    std::vector<uint8_t> raw(static_cast<size_t>(area.w) * area.h * 4);
+    layer.pixels.readRect(area, raw.data(), static_cast<std::ptrdiff_t>(area.w) * 4);
+    std::vector<std::array<float, 4>> px(static_cast<size_t>(area.w) * area.h);
+    for (size_t i = 0; i < px.size(); ++i) {
+        const Rgba8 s = unpremultiply({raw[i * 4], raw[i * 4 + 1], raw[i * 4 + 2], raw[i * 4 + 3]});
+        px[i] = {s.r / 255.0f, s.g / 255.0f, s.b / 255.0f, s.a / 255.0f};
+    }
+    hdrToningPixels(px, area.w, area.h, p);
+    const int ox = area.x + layer.x, oy = area.y + layer.y;
+    const auto fn = [&](Rgba8 c, int x, int y) -> Rgba8 {
+        const int lx = x - ox, ly = y - oy;
+        if (lx < 0 || ly < 0 || lx >= area.w || ly >= area.h) return c;
+        const auto& q = px[static_cast<size_t>(ly) * area.w + lx];
+        return {toByte(q[0]), toByte(q[1]), toByte(q[2]), c.a};
+    };
+    return mapPixels(layer, docBounds, Mask(), fn);
+}
+
+// ------------------------------------------------------------------ calques de réglage
+
+struct PreparedAdjustment : Prepared {
+    using Prepared::Prepared;
+};
+
+AdjustmentRows::AdjustmentRows(const Adjustment& adj) : adj_(adj), prepared_(std::make_unique<PreparedAdjustment>(adj_)) {}
+AdjustmentRows::~AdjustmentRows() = default;
+
+void AdjustmentRows::apply(uint8_t* px, int count, int docX, int docY) const
+{
+    for (int x = 0; x < count; ++x, px += 4) {
+        if (px[3] == 0) continue;
+        const Rgba8 after = premultiply((*prepared_)(unpremultiply({px[0], px[1], px[2], px[3]}), docX + x, docY));
+        px[0] = after.r;
+        px[1] = after.g;
+        px[2] = after.b;
+    }
+}
+
+namespace {
+
+// Écriture et lecture en petit-boutiste, version en tête
+struct Bytes {
+    std::vector<uint8_t> out;
+    void u32(uint32_t v)
+    {
+        for (int k = 0; k < 4; ++k) out.push_back(static_cast<uint8_t>(v >> (8 * k)));
+    }
+    void f(float v)
+    {
+        uint32_t bits;
+        std::memcpy(&bits, &v, 4);
+        u32(bits);
+    }
+    void b(bool v) { out.push_back(v ? 1 : 0); }
+};
+
+struct Unbytes {
+    const uint8_t *p, *end;
+    bool ok = true;
+    uint32_t u32()
+    {
+        if (end - p < 4) {
+            ok = false;
+            return 0;
+        }
+        const uint32_t v = static_cast<uint32_t>(p[0]) | static_cast<uint32_t>(p[1]) << 8 | static_cast<uint32_t>(p[2]) << 16 | static_cast<uint32_t>(p[3]) << 24;
+        p += 4;
+        return v;
+    }
+    float f()
+    {
+        const uint32_t bits = u32();
+        float v;
+        std::memcpy(&v, &bits, 4);
+        return std::isfinite(v) ? v : (ok = false, 0.0f);
+    }
+    bool b()
+    {
+        if (p >= end) {
+            ok = false;
+            return false;
+        }
+        return *p++ != 0;
+    }
+};
+
+// Les champs dans un ordre fixe : une même fonction pour écrire et lire
+template <class IO, class A> void fields(IO& io, A& a)
+{
+    io.num(a.levels);
+    io.num(a.threshold);
+    io.num(a.brightness);
+    io.num(a.contrast);
+    io.flag(a.legacy);
+    io.num(a.exposure);
+    io.num(a.offset);
+    io.num(a.gamma);
+    io.num(a.hue);
+    io.num(a.saturation);
+    io.num(a.lightness);
+    io.flag(a.colorize);
+    for (auto& r : a.ranges) {
+        io.num(r.hue);
+        io.num(r.saturation);
+        io.num(r.lightness);
+        for (auto& v : r.bounds) io.num(v);
+    }
+    const auto levels = [&io](auto& c) {
+        io.num(c.inBlack);
+        io.num(c.inWhite);
+        io.num(c.gamma);
+        io.num(c.outBlack);
+        io.num(c.outWhite);
+    };
+    levels(a.levelsMaster);
+    for (auto& c : a.levelsChannels) levels(c);
+    io.points(a.curveMaster);
+    for (auto& c : a.curveChannels) io.points(c);
+    io.num(a.vibrance);
+    io.num(a.vibranceSaturation);
+    for (auto& t : a.balance)
+        for (auto& v : t) io.num(v);
+    io.flag(a.preserveLuminosity);
+    for (auto& v : a.bwWeights) io.num(v);
+    io.flag(a.bwTint);
+    for (auto& v : a.tintColor) io.num(v);
+    for (auto& v : a.filterColor) io.num(v);
+    io.num(a.density);
+    for (auto& r : a.mixer)
+        for (auto& v : r) io.num(v);
+    io.flag(a.monochrome);
+    io.stops(a.gradientStops);
+    io.flag(a.reverse);
+    io.flag(a.dither);
+    for (auto& r : a.selective)
+        for (auto& v : r) io.num(v);
+    io.flag(a.relative);
+    io.lut(a.lut, a.lutSize);
+    io.flag(a.tetrahedral);
+    for (auto& v : a.replaceColor) io.num(v);
+    io.num(a.fuzziness);
+}
+
+struct Out {
+    Bytes w;
+    void num(int v) { w.u32(static_cast<uint32_t>(v)); }
+    void num(float v) { w.f(v); }
+    void flag(bool v) { w.b(v); }
+    void points(const CurvePoints& c)
+    {
+        w.u32(static_cast<uint32_t>(c.size()));
+        for (const auto& [x, y] : c) {
+            w.f(x);
+            w.f(y);
+        }
+    }
+    void stops(const std::vector<std::pair<float, std::array<float, 3>>>& s)
+    {
+        w.u32(static_cast<uint32_t>(s.size()));
+        for (const auto& [pos, c] : s) {
+            w.f(pos);
+            for (float v : c) w.f(v);
+        }
+    }
+    void lut(const std::shared_ptr<const std::vector<float>>& l, int size)
+    {
+        w.u32(l ? static_cast<uint32_t>(size) : 0);
+        if (l)
+            for (float v : *l) w.f(v);
+    }
+};
+
+struct In {
+    Unbytes r;
+    void num(int& v) { v = static_cast<int32_t>(r.u32()); }
+    void num(float& v) { v = r.f(); }
+    void flag(bool& v) { v = r.b(); }
+    void points(CurvePoints& c)
+    {
+        const uint32_t n = r.u32();
+        if (n > 4096) {
+            r.ok = false;
+            return;
+        }
+        c.clear();
+        for (uint32_t i = 0; i < n && r.ok; ++i) {
+            const float x = r.f(), y = r.f();
+            c.emplace_back(x, y);
+        }
+    }
+    void stops(std::vector<std::pair<float, std::array<float, 3>>>& s)
+    {
+        const uint32_t n = r.u32();
+        if (n > 4096) {
+            r.ok = false;
+            return;
+        }
+        s.clear();
+        for (uint32_t i = 0; i < n && r.ok; ++i) {
+            const float pos = r.f();
+            std::array<float, 3> c{};
+            for (float& v : c) v = r.f();
+            s.emplace_back(pos, c);
+        }
+    }
+    void lut(std::shared_ptr<const std::vector<float>>& l, int& size)
+    {
+        const uint32_t n = r.u32();
+        if (n == 0) {
+            l.reset();
+            size = 0;
+            return;
+        }
+        if (n < 2 || n > 256 || static_cast<size_t>(r.end - r.p) < static_cast<size_t>(n) * n * n * 3 * 4) {
+            r.ok = false;
+            return;
+        }
+        auto data = std::make_shared<std::vector<float>>(static_cast<size_t>(n) * n * n * 3);
+        for (float& v : *data) v = r.f();
+        l = std::move(data);
+        size = static_cast<int>(n);
+    }
+};
+
+constexpr uint32_t kAdjustmentVersion = 1;
+
+} // namespace
+
+std::vector<uint8_t> encodeAdjustment(const Adjustment& adj)
+{
+    Out o;
+    o.w.u32(kAdjustmentVersion);
+    o.w.u32(static_cast<uint32_t>(adj.kind));
+    fields(o, adj);
+    // Ajouté après coup, à la fin : une version plus ancienne l'ignore
+    o.w.u32(static_cast<uint32_t>(adj.lutName.size()));
+    o.w.out.insert(o.w.out.end(), adj.lutName.begin(), adj.lutName.end());
+    // Puis l'éditeur de dégradé : méthode, lissage, milieux
+    o.w.u32(static_cast<uint32_t>(adj.gradientMethod));
+    o.w.f(adj.gradientSmoothness);
+    o.w.u32(static_cast<uint32_t>(adj.gradientMidpoints.size()));
+    for (float m : adj.gradientMidpoints) o.w.f(m);
+    // Puis les courbes au crayon
+    o.w.u32(adj.curvePencil ? 1 : 0);
+    return std::move(o.w.out);
+}
+
+std::optional<Adjustment> decodeAdjustment(const uint8_t* data, size_t size)
+{
+    In in{Unbytes{data, data + size}};
+    if (in.r.u32() != kAdjustmentVersion) return std::nullopt;
+    const uint32_t kind = in.r.u32();
+    if (kind > static_cast<uint32_t>(Adjustment::Kind::ReplaceColor)) return std::nullopt;
+    Adjustment a;
+    a.kind = static_cast<Adjustment::Kind>(kind);
+    fields(in, a);
+    if (!in.r.ok) return std::nullopt;
+    if (in.r.end - in.r.p >= 4) {
+        const uint32_t n = in.r.u32();
+        if (n <= 4096 && static_cast<size_t>(in.r.end - in.r.p) >= n) {
+            a.lutName.assign(reinterpret_cast<const char*>(in.r.p), n);
+            in.r.p += n;
+        }
+    }
+    if (in.r.end - in.r.p >= 12) {
+        Unbytes r = in.r;
+        const uint32_t method = r.u32();
+        const float smoothness = r.f();
+        const uint32_t n = r.u32();
+        if (r.ok && method <= static_cast<uint32_t>(GradientMethod::Smooth) && n <= 1024 && static_cast<size_t>(r.end - r.p) >= size_t{n} * 4) {
+            std::vector<float> mids(n);
+            for (float& m : mids) m = std::clamp(r.f(), 0.05f, 0.95f);
+            if (r.ok) {
+                a.gradientMethod = static_cast<GradientMethod>(method);
+                a.gradientSmoothness = std::clamp(smoothness, 0.0f, 1.0f);
+                a.gradientMidpoints = std::move(mids);
+                in.r = r;
+                if (in.r.end - in.r.p >= 4) a.curvePencil = in.r.u32() == 1;
+            }
+        }
+    }
+    return a;
+}
+
+} // namespace img

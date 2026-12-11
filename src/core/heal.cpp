@@ -1,0 +1,722 @@
+#include "heal.h"
+
+#include "inpaint.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+#include <limits>
+
+namespace img {
+
+namespace {
+
+// Rectangle englobant exact des pixels non transparents d'un calque de couverture, limité à clip
+Rect tightBounds(const Plane& p, Rect clip)
+{
+    const Rect b = p.bounds().intersected(clip);
+    int x0 = b.right(), y0 = b.bottom(), x1 = b.x, y1 = b.y;
+    for (int y = b.y; y < b.bottom(); ++y)
+        for (int x = b.x; x < b.right(); ++x)
+            if (p.pixelAt(x, y).a > 0) {
+                x0 = std::min(x0, x);
+                y0 = std::min(y0, y);
+                x1 = std::max(x1, x + 1);
+                y1 = std::max(y1, y + 1);
+            }
+    return x1 > x0 && y1 > y0 ? Rect{x0, y0, x1 - x0, y1 - y0} : Rect{};
+}
+
+constexpr float kTol = 2e-5f;
+constexpr int kFineIters = 30;
+constexpr float kFineOmega = 1.7f;
+
+// Passes de sur-relaxation sur les pixels inconnus, jusqu'à ce que la plus grande mise à jour passe sous kTol
+void sor(int w, int h, const std::vector<uint8_t>& unknown, std::vector<float>& v, int maxIter, float omega)
+{
+    struct Cell {
+        uint32_t i;
+        uint8_t m;
+    };
+    std::vector<Cell> cells;
+    for (int i = 0; i < w * h; ++i) {
+        if (!unknown[static_cast<size_t>(i)]) continue;
+        const int x = i % w, y = i / w;
+        cells.push_back({static_cast<uint32_t>(i), static_cast<uint8_t>((x > 0) | ((x + 1 < w) << 1) | ((y > 0) << 2) | ((y + 1 < h) << 3))});
+    }
+    for (int it = 0; it < maxIter; ++it) {
+        float maxD = 0;
+        for (const Cell& c : cells) {
+            const size_t i = c.i;
+            float s = 0, n = 0;
+            if (c.m & 1) s += v[i - 1], n += 1;
+            if (c.m & 2) s += v[i + 1], n += 1;
+            if (c.m & 4) s += v[i - static_cast<size_t>(w)], n += 1;
+            if (c.m & 8) s += v[i + static_cast<size_t>(w)], n += 1;
+            if (n == 0) continue;
+            const float d = omega * (s / n - v[i]);
+            v[i] += d;
+            maxD = std::max(maxD, std::abs(d));
+        }
+        if (maxD < kTol) break;
+    }
+}
+
+void solveRec(int w, int h, const std::vector<uint8_t>& unknown, std::vector<float>& v, int depth)
+{
+    size_t nUnknown = 0;
+    double knownSum = 0;
+    size_t nKnown = 0;
+    for (size_t i = 0; i < unknown.size(); ++i) {
+        if (unknown[i]) {
+            ++nUnknown;
+        } else {
+            knownSum += v[i];
+            ++nKnown;
+        }
+    }
+    if (nUnknown == 0 || nKnown == 0) return;
+    if (w >= 8 && h >= 8 && nUnknown > 64 && depth < 16) {
+        // Grille deux fois plus grossière : une cellule est connue si l'un de ses enfants l'est (moyenne)
+        const int cw = (w + 1) / 2, chh = (h + 1) / 2;
+        std::vector<uint8_t> cu(static_cast<size_t>(cw) * chh, 1);
+        std::vector<float> cv(cu.size(), 0.0f);
+        for (int cy = 0; cy < chh; ++cy)
+            for (int cx = 0; cx < cw; ++cx) {
+                float s = 0;
+                int n = 0;
+                for (int k = 0; k < 4; ++k) {
+                    const int x = cx * 2 + (k & 1), y = cy * 2 + (k >> 1);
+                    if (x < w && y < h && !unknown[static_cast<size_t>(y) * w + x]) {
+                        s += v[static_cast<size_t>(y) * w + x];
+                        ++n;
+                    }
+                }
+                if (n > 0) {
+                    cu[static_cast<size_t>(cy) * cw + cx] = 0;
+                    cv[static_cast<size_t>(cy) * cw + cx] = s / static_cast<float>(n);
+                }
+            }
+        solveRec(cw, chh, cu, cv, depth + 1);
+        // Retour à la grille fine par interpolation bilinéaire, comme départ des passes
+        for (int y = 0; y < h; ++y) {
+            const float fy = std::clamp((y + 0.5f) / 2 - 0.5f, 0.0f, static_cast<float>(chh - 1));
+            const int y0 = static_cast<int>(fy), y1 = std::min(y0 + 1, chh - 1);
+            const float ty = fy - static_cast<float>(y0);
+            for (int x = 0; x < w; ++x) {
+                if (!unknown[static_cast<size_t>(y) * w + x]) continue;
+                const float fx = std::clamp((x + 0.5f) / 2 - 0.5f, 0.0f, static_cast<float>(cw - 1));
+                const int x0 = static_cast<int>(fx), x1 = std::min(x0 + 1, cw - 1);
+                const float tx = fx - static_cast<float>(x0);
+                const auto c = [&](int xx, int yy) { return cv[static_cast<size_t>(yy) * cw + xx]; };
+                const float a = c(x0, y0) + (c(x1, y0) - c(x0, y0)) * tx;
+                const float b = c(x0, y1) + (c(x1, y1) - c(x0, y1)) * tx;
+                v[static_cast<size_t>(y) * w + x] = a + (b - a) * ty;
+            }
+        }
+        sor(w, h, unknown, v, kFineIters, kFineOmega);
+    } else {
+        const float mean = static_cast<float>(knownSum / static_cast<double>(nKnown));
+        for (size_t i = 0; i < v.size(); ++i)
+            if (unknown[i]) v[i] = mean;
+        sor(w, h, unknown, v, 2000, 1.85f);
+    }
+}
+
+} // namespace
+
+void solveMembrane(int w, int h, const std::vector<uint8_t>& unknown, std::vector<float>& v)
+{
+    solveRec(w, h, unknown, v, 0);
+}
+
+std::vector<float> seamlessClone(int w, int h, int ch, const std::vector<float>& src, const std::vector<float>& dst, const std::vector<uint8_t>& mask)
+{
+    const size_t n = static_cast<size_t>(w) * h;
+    std::vector<float> out(n * ch);
+    std::vector<float> hv(n);
+    for (int c = 0; c < ch; ++c) {
+        for (size_t i = 0; i < n; ++i) hv[i] = mask[i] ? 0.0f : dst[i * ch + c] - src[i * ch + c];
+        solveMembrane(w, h, mask, hv);
+        for (size_t i = 0; i < n; ++i) out[i * ch + c] = mask[i] ? src[i * ch + c] + hv[i] : dst[i * ch + c];
+    }
+    return out;
+}
+
+std::vector<float> membraneFill(int w, int h, int ch, const std::vector<float>& img, const std::vector<uint8_t>& hole)
+{
+    const size_t n = static_cast<size_t>(w) * h;
+    std::vector<float> out(n * ch);
+    std::vector<float> v(n);
+    for (int c = 0; c < ch; ++c) {
+        for (size_t i = 0; i < n; ++i) v[i] = hole[i] ? 0.0f : img[i * ch + c];
+        solveMembrane(w, h, hole, v);
+        for (size_t i = 0; i < n; ++i) out[i * ch + c] = v[i];
+    }
+    return out;
+}
+
+Rect healStroke(Plane& layer, const Plane& before, const Plane& coverage, const std::function<Rgba8(int, int)>& source, BlendMode mode, bool replace,
+                bool keepAlpha, Rect clip)
+{
+    const Rect covered = tightBounds(coverage, clip);
+    if (covered.empty()) return {};
+    // Deux pixels sans couverture autour : un bord de Dirichlet pour la résolution
+    const Rect g = Rect{covered.x - 2, covered.y - 2, covered.w + 4, covered.h + 4}.intersected(clip);
+    const int w = g.w, h = g.h;
+    const size_t n = static_cast<size_t>(w) * h;
+    const auto straight = [](Rgba8 p, float* o) {
+        const float a = p.a / 255.0f;
+        o[3] = a;
+        for (int c = 0; c < 3; ++c) o[c] = a > 0 ? std::min(1.0f, (c == 0 ? p.r : c == 1 ? p.g : p.b) / 255.0f / a) : 0.0f;
+    };
+    std::vector<float> src(n * 4), dst(n * 4), cov(n);
+    std::vector<uint8_t> mask(n, 0);
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) {
+            const size_t i = static_cast<size_t>(y) * w + x;
+            const int X = g.x + x, Y = g.y + y;
+            straight(source(X, Y), &src[i * 4]);
+            straight(before.pixelAt(X, Y), &dst[i * 4]);
+            cov[i] = coverage.pixelAt(X, Y).a / 255.0f;
+            mask[i] = cov[i] > 0 && src[i * 4 + 3] > 0;
+        }
+    std::vector<float> healed = replace ? src : seamlessClone(w, h, 4, src, dst, mask);
+    Rect changed;
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) {
+            const size_t i = static_cast<size_t>(y) * w + x;
+            if (cov[i] <= 0) continue;
+            float* p = &healed[i * 4];
+            if (src[i * 4 + 3] <= 0) p[0] = p[1] = p[2] = p[3] = 0; // pas de source : rien à poser
+            const int X = g.x + x, Y = g.y + y;
+            const Rgba8 b = before.pixelAt(X, Y);
+            uint8_t d[4] = {b.r, b.g, b.b, b.a}, s[4];
+            const float a = std::clamp(p[3], 0.0f, 1.0f);
+            for (int c = 0; c < 3; ++c) s[c] = static_cast<uint8_t>(std::lround(std::clamp(p[c], 0.0f, 1.0f) * a * 255));
+            s[3] = static_cast<uint8_t>(std::lround(a * 255));
+            blendRow(d, s, 1, static_cast<uint8_t>(std::lround(std::clamp(cov[i], 0.0f, 1.0f) * 255)), mode, X, Y);
+            if (keepAlpha && d[3] != b.a) {
+                // Pixels transparents verrouillés : alpha d'origine, couleur gardée
+                const float k = d[3] > 0 ? static_cast<float>(b.a) / d[3] : 0.0f;
+                for (int c = 0; c < 3; ++c) d[c] = static_cast<uint8_t>(std::min(255.0f, d[c] * k + 0.5f));
+                d[3] = b.a;
+            }
+            const int lx = X - layer.x, ly = Y - layer.y;
+            const Rgba8 cur = layer.pixels.pixel(lx, ly);
+            if (cur.r == d[0] && cur.g == d[1] && cur.b == d[2] && cur.a == d[3]) continue;
+            layer.pixels.fillRect({lx, ly, 1, 1}, {d[0], d[1], d[2], d[3]});
+            changed = changed.united({X, Y, 1, 1});
+        }
+    return changed;
+}
+
+namespace {
+
+uint64_t splitmix64(uint64_t& state)
+{
+    state += 0x9E3779B97F4A7C15ull;
+    uint64_t z = state;
+    z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ull;
+    z = (z ^ (z >> 27)) * 0x94D049BB133111EBull;
+    return z ^ (z >> 31);
+}
+
+// Table intégrale (w + 1) × (h + 1) d'un masque, et compte des cases dans une fenêtre bornée
+std::vector<uint32_t> integral(int w, int h, const std::vector<uint8_t>& m)
+{
+    std::vector<uint32_t> s(static_cast<size_t>(w + 1) * (h + 1), 0);
+    for (int y = 0; y < h; ++y) {
+        uint32_t row = 0;
+        for (int x = 0; x < w; ++x) {
+            row += m[static_cast<size_t>(y) * w + x] ? 1 : 0;
+            s[static_cast<size_t>(y + 1) * (w + 1) + x + 1] = s[static_cast<size_t>(y) * (w + 1) + x + 1] + row;
+        }
+    }
+    return s;
+}
+
+uint32_t windowCount(const std::vector<uint32_t>& s, int gw, int gh, int x0, int y0, int x1, int y1)
+{
+    x0 = std::max(x0, 0);
+    y0 = std::max(y0, 0);
+    x1 = std::min(std::max(x1, 0), gw);
+    y1 = std::min(std::max(y1, 0), gh);
+    if (x1 <= x0 || y1 <= y0) return 0;
+    const size_t w1 = static_cast<size_t>(gw) + 1;
+    return s[y1 * w1 + x1] + s[y0 * w1 + x0] - s[y0 * w1 + x1] - s[y1 * w1 + x0];
+}
+
+bool holeBox(int w, int h, const std::vector<uint8_t>& hole, int& x0, int& y0, int& x1, int& y1)
+{
+    bool any = false;
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x)
+            if (hole[static_cast<size_t>(y) * w + x]) {
+                if (!any) {
+                    x0 = x1 = x;
+                    y0 = y1 = y;
+                    any = true;
+                }
+                x0 = std::min(x0, x);
+                y0 = std::min(y0, y);
+                x1 = std::max(x1, x + 1);
+                y1 = std::max(y1, y + 1);
+            }
+    return any;
+}
+
+// Coupe de coût minimal (programmation dynamique) : pour chaque ligne « along », la colonne « across » où passer
+std::vector<int> minCut(int across, int along, const std::function<float(int, int)>& err)
+{
+    if (across <= 0 || along <= 0) return {};
+    std::vector<float> acc(static_cast<size_t>(across) * along);
+    bool allZero = true;
+    for (int v = 0; v < along; ++v)
+        for (int u = 0; u < across; ++u) {
+            acc[static_cast<size_t>(v) * across + u] = err(u, v);
+            allZero = allZero && acc[static_cast<size_t>(v) * across + u] == 0;
+        }
+    if (allZero) return {};
+    for (int v = 1; v < along; ++v)
+        for (int u = 0; u < across; ++u) {
+            float m = std::numeric_limits<float>::infinity();
+            for (int k = std::max(0, u - 1); k <= std::min(u + 1, across - 1); ++k) m = std::min(m, acc[static_cast<size_t>(v - 1) * across + k]);
+            acc[static_cast<size_t>(v) * across + u] += m;
+        }
+    const auto argmin = [&](int v, int lo, int hi) {
+        int best = lo;
+        for (int k = lo; k <= hi; ++k)
+            if (acc[static_cast<size_t>(v) * across + k] < acc[static_cast<size_t>(v) * across + best]) best = k;
+        return best;
+    };
+    std::vector<int> cut(static_cast<size_t>(along));
+    int u = argmin(along - 1, 0, across - 1);
+    for (int v = along - 1; v >= 0; --v) {
+        if (v + 1 < along) u = argmin(v, std::max(0, u - 1), std::min(u + 1, across - 1));
+        cut[static_cast<size_t>(v)] = u;
+    }
+    return cut;
+}
+
+std::vector<uint8_t> dilate(int w, int h, const std::vector<uint8_t>& m, int r)
+{
+    std::vector<uint8_t> out(m.size(), 0);
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) {
+            if (!m[static_cast<size_t>(y) * w + x]) continue;
+            for (int dy = -r; dy <= r; ++dy)
+                for (int dx = -r; dx <= r; ++dx) {
+                    const int xx = x + dx, yy = y + dy;
+                    if (xx >= 0 && yy >= 0 && xx < w && yy < h) out[static_cast<size_t>(yy) * w + xx] = 1;
+                }
+        }
+    return out;
+}
+
+void toStraightF(Rgba8 p, float* o)
+{
+    const float a = p.a / 255.0f;
+    o[3] = a;
+    o[0] = a > 0 ? std::min(1.0f, p.r / 255.0f / a) : 0.0f;
+    o[1] = a > 0 ? std::min(1.0f, p.g / 255.0f / a) : 0.0f;
+    o[2] = a > 0 ? std::min(1.0f, p.b / 255.0f / a) : 0.0f;
+}
+
+// Pose healed (RVBA droit) sur before selon la couverture, en mode Normal, dans layer ; rend la zone modifiée
+Rect applyCoverage(Plane& layer, const Plane& before, Rect g, const std::vector<float>& healed, const std::vector<float>& cov, bool keepAlpha,
+                   BlendMode mode)
+{
+    Rect changed;
+    for (int y = 0; y < g.h; ++y)
+        for (int x = 0; x < g.w; ++x) {
+            const size_t i = static_cast<size_t>(y) * g.w + x;
+            if (cov[i] <= 0) continue;
+            const int X = g.x + x, Y = g.y + y;
+            const Rgba8 b = before.pixelAt(X, Y);
+            uint8_t d[4] = {b.r, b.g, b.b, b.a}, s[4];
+            const float* p = &healed[i * 4];
+            const float a = std::clamp(p[3], 0.0f, 1.0f);
+            for (int c = 0; c < 3; ++c) s[c] = static_cast<uint8_t>(std::lround(std::clamp(p[c], 0.0f, 1.0f) * a * 255));
+            s[3] = static_cast<uint8_t>(std::lround(a * 255));
+            blendRow(d, s, 1, static_cast<uint8_t>(std::lround(std::clamp(cov[i], 0.0f, 1.0f) * 255)), mode, X, Y);
+            if (keepAlpha && d[3] != b.a) {
+                const float k = d[3] > 0 ? static_cast<float>(b.a) / d[3] : 0.0f;
+                for (int c = 0; c < 3; ++c) d[c] = static_cast<uint8_t>(std::min(255.0f, d[c] * k + 0.5f));
+                d[3] = b.a;
+            }
+            const int lx = X - layer.x, ly = Y - layer.y;
+            const Rgba8 cur = layer.pixels.pixel(lx, ly);
+            if (cur.r == d[0] && cur.g == d[1] && cur.b == d[2] && cur.a == d[3]) continue;
+            layer.pixels.fillRect({lx, ly, 1, 1}, {d[0], d[1], d[2], d[3]});
+            changed = changed.united({X, Y, 1, 1});
+        }
+    return changed;
+}
+
+} // namespace
+
+Rect samplingWindow(Rect hole, Rect canvas)
+{
+    hole = hole.intersected(canvas);
+    if (hole.empty() || canvas.empty()) return {};
+    const double w = std::max(hole.w, 50), h = std::max(hole.h, 50);
+    const long long side = std::llround(4 * std::sqrt(w * h));
+    const auto span = [side](long long c2, int extent, int lo, int hi, int& a0, int& a1) {
+        const long long s = std::max(side, static_cast<long long>(extent));
+        if (s >= hi - lo) {
+            a0 = lo;
+            a1 = hi;
+            return;
+        }
+        const long long a = std::clamp((c2 - s) / 2, static_cast<long long>(lo), hi - s);
+        a0 = static_cast<int>(a);
+        a1 = static_cast<int>(a + s);
+    };
+    int x0, x1, y0, y1;
+    span(static_cast<long long>(hole.x) * 2 + hole.w, hole.w, canvas.x, canvas.right(), x0, x1);
+    span(static_cast<long long>(hole.y) * 2 + hole.h, hole.h, canvas.y, canvas.bottom(), y0, y1);
+    return {x0, y0, x1 - x0, y1 - y0};
+}
+
+bool bestOffset(int w, int h, int ch, const std::vector<float>& img, const std::vector<uint8_t>& hole, int ring, int maxRadius, int& outDx, int& outDy)
+{
+    int bx0, by0, bx1, by1;
+    if (!holeBox(w, h, hole, bx0, by0, bx1, by1)) return false;
+    const int extent = std::max(w, h);
+    maxRadius = std::min(std::max(maxRadius, 0), extent);
+    if (maxRadius == 0) return false;
+    ring = std::min(std::max(ring, 1), extent);
+    const std::vector<uint32_t> hs = integral(w, h, hole);
+    // Points de la couronne (hors du trou, à moins de ring de lui), sous-échantillonnés
+    std::vector<std::pair<int, int>> pts;
+    const int x0 = bx0 - ring, y0 = by0 - ring, x1 = bx1 + ring, y1 = by1 + ring;
+    for (int y = std::max(y0, 0); y < std::min(y1, h); ++y)
+        for (int x = std::max(x0, 0); x < std::min(x1, w); ++x) {
+            if (hole[static_cast<size_t>(y) * w + x]) continue;
+            if (windowCount(hs, w, h, x - ring, y - ring, x + ring + 1, y + ring + 1) > 0) pts.emplace_back(x, y);
+        }
+    const size_t stride = std::max<size_t>(pts.size() / 2000, 1);
+    std::vector<std::pair<int, int>> sub;
+    for (size_t k = 0; k < pts.size(); k += stride) sub.push_back(pts[k]);
+    const auto eval = [&](int dx, int dy, float cutoff, float& out) {
+        const bool inside = x0 + dx >= 0 && y0 + dy >= 0 && x1 + dx <= w && y1 + dy <= h;
+        if ((dx == 0 && dy == 0) || !inside || windowCount(hs, w, h, x0 + dx, y0 + dy, x1 + dx, y1 + dy) != 0) return false;
+        float e = 0;
+        const float n = static_cast<float>(std::max<size_t>(sub.size(), 1));
+        const float penalty = 1 + 1e-3f * (std::hypot(static_cast<float>(dx), static_cast<float>(dy)) / static_cast<float>(maxRadius));
+        for (size_t i = 0; i < sub.size(); ++i) {
+            const auto [x, y] = sub[i];
+            const size_t a = (static_cast<size_t>(y) * w + x) * ch, b = (static_cast<size_t>(y + dy) * w + (x + dx)) * ch;
+            for (int c = 0; c < ch; ++c) {
+                const float d = img[a + c] - img[b + c];
+                e += d * d;
+            }
+            if (i % 32 == 31 && std::isfinite(cutoff) && e / n * penalty >= cutoff) return false;
+        }
+        out = e / n * penalty;
+        return true;
+    };
+    const int step = std::max(maxRadius / 24, 1);
+    bool found = false;
+    int bdx = 0, bdy = 0;
+    float best = std::numeric_limits<float>::infinity();
+    const auto consider = [&](int dx, int dy) {
+        float e;
+        if (eval(dx, dy, found ? best : std::numeric_limits<float>::infinity(), e) && (!found || e < best)) {
+            found = true;
+            best = e;
+            bdx = dx;
+            bdy = dy;
+        }
+    };
+    for (int dy = -maxRadius; dy <= maxRadius; dy += step)
+        for (int dx = -maxRadius; dx <= maxRadius; dx += step) consider(dx, dy);
+    if (step > 1 && found) {
+        const int cx = bdx, cy = bdy;
+        for (int dy = cy - step; dy <= cy + step; ++dy)
+            for (int dx = cx - step; dx <= cx + step; ++dx) consider(dx, dy);
+    }
+    if (!found) return false;
+    outDx = bdx;
+    outDy = bdy;
+    return true;
+}
+
+std::vector<float> synthesize(int w, int h, int ch, const std::vector<float>& img, const std::vector<uint8_t>& hole, int block, uint64_t seed)
+{
+    std::vector<float> out = img;
+    int bx0, by0, bx1, by1;
+    if (!holeBox(w, h, hole, bx0, by0, bx1, by1)) return out;
+    const int b = std::clamp(block, 4, std::max({w, h, 4}));
+    const int ov = std::max(b / 3, 1);
+    const std::vector<uint32_t> hs = integral(w, h, hole);
+    std::vector<std::pair<int, int>> cands;
+    for (int y = ov; y < h - b - ov; ++y)
+        for (int x = ov; x < w - b - ov; ++x)
+            if (windowCount(hs, w, h, x - ov, y - ov, x + b + ov, y + b + ov) == 0) cands.emplace_back(x, y);
+    if (cands.empty()) return membraneFill(w, h, ch, img, hole);
+    std::vector<uint8_t> filled(hole.size());
+    for (size_t i = 0; i < hole.size(); ++i) filled[i] = !hole[i];
+    uint64_t state = seed ^ 0x9E3779B97F4A7C15ull;
+    for (int by = by0; by < by1; by += b)
+        for (int bx = bx0; bx < bx1; bx += b) {
+            if (windowCount(hs, w, h, bx, by, bx + b, by + b) == 0) continue;
+            std::pair<int, int> c = cands[0];
+            float bestE = std::numeric_limits<float>::infinity();
+            for (int t = 0; t < 48; ++t) {
+                const std::pair<int, int> cand = cands[static_cast<size_t>(splitmix64(state) % cands.size())];
+                float e = 0;
+                int n = 0;
+                for (int y = by - ov; y < by + b + ov; ++y)
+                    for (int x = bx - ov; x < bx + b + ov; ++x) {
+                        if (x < 0 || y < 0 || x >= w || y >= h || !filled[static_cast<size_t>(y) * w + x]) continue;
+                        const size_t a = (static_cast<size_t>(y) * w + x) * ch;
+                        const size_t s = (static_cast<size_t>(y - by + cand.second) * w + (x - bx + cand.first)) * ch;
+                        for (int k = 0; k < ch; ++k) {
+                            const float d = out[a + k] - img[s + k];
+                            e += d * d;
+                        }
+                        ++n;
+                    }
+                e = n == 0 ? 0.0f : e / static_cast<float>(n);
+                if (e < bestE) {
+                    bestE = e;
+                    c = cand;
+                }
+            }
+            const int x0 = std::max(bx - ov, 0), y0 = std::max(by - ov, 0);
+            const int x1 = std::min(bx + b + ov, w), y1 = std::min(by + b + ov, h);
+            const auto src = [&](int x, int y) { return (static_cast<size_t>(y - by + c.second) * w + (x - bx + c.first)) * ch; };
+            const auto err = [&](int x, int y) {
+                const size_t i = static_cast<size_t>(y) * w + x;
+                if (!(hole[i] && filled[i])) return 0.0f;
+                const size_t a = i * ch, s = src(x, y);
+                float e = 0;
+                for (int q = 0; q < ch; ++q) e += (out[a + q] - img[s + q]) * (out[a + q] - img[s + q]);
+                return e;
+            };
+            const std::vector<int> left = minCut(std::min(bx + ov, x1) - x0, y1 - y0, [&](int u, int v) { return err(x0 + u, y0 + v); });
+            const std::vector<int> top = minCut(std::min(by + ov, y1) - y0, x1 - x0, [&](int u, int v) { return err(x0 + v, y0 + u); });
+            for (int y = y0; y < y1; ++y)
+                for (int x = x0; x < x1; ++x) {
+                    const size_t i = static_cast<size_t>(y) * w + x;
+                    if (!hole[i]) continue;
+                    const int u = x - x0, v = y - y0;
+                    const bool keep = filled[i] && ((v < static_cast<int>(left.size()) && u < left[static_cast<size_t>(v)]) ||
+                                                    (u < static_cast<int>(top.size()) && v < top[static_cast<size_t>(u)]));
+                    if (!keep) {
+                        const size_t a = i * ch, s = src(x, y);
+                        for (int q = 0; q < ch; ++q) out[a + q] = img[s + q];
+                    }
+                    filled[i] = 1;
+                }
+        }
+    return out;
+}
+
+Rect spotHeal(Plane& layer, const Plane& before, const Plane& coverage, const std::function<Rgba8(int, int)>& sample, SpotType type, float size,
+              BlendMode mode, bool replace, bool keepAlpha, Rect canvas)
+{
+    const Rect bounds = tightBounds(coverage, canvas);
+    if (bounds.empty()) return {};
+    const Rect win = samplingWindow(bounds, canvas);
+    if (win.empty()) return {};
+    const int margin = std::max(win.w, win.h) / 2;
+    const int w = win.w, h = win.h;
+    const size_t n = static_cast<size_t>(w) * h;
+    std::vector<float> img(n * 4), cov(n, 0.0f);
+    std::vector<uint8_t> hole(n, 0);
+    bool any = false;
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) {
+            const size_t i = static_cast<size_t>(y) * w + x;
+            toStraightF(sample(win.x + x, win.y + y), &img[i * 4]);
+            cov[i] = coverage.pixelAt(win.x + x, win.y + y).a / 255.0f;
+            hole[i] = cov[i] > 0;
+            any = any || hole[i];
+        }
+    if (!any) return {};
+    // La synthèse couvre un domaine un peu plus grand que la région de Poisson : l'écart sur son bord est ce que
+    // la membrane corrige
+    const std::vector<uint8_t> domain = dilate(w, h, hole, 2);
+    const std::vector<uint8_t> healMask = dilate(w, h, hole, 1);
+    std::vector<float> filled;
+    const auto contentAware = [&] {
+        std::vector<float> c = completeContent(w, h, 4, img, domain);
+        return c.empty() ? membraneFill(w, h, 4, img, domain) : c;
+    };
+    if (type == SpotType::ContentAware) {
+        filled = contentAware();
+    } else if (type == SpotType::CreateTexture) {
+        filled = synthesize(w, h, 4, img, domain, static_cast<int>(std::clamp(size / 4, 6.0f, 32.0f)), 0x5eed);
+    } else {
+        // Proximité (sans source convenable : d'après le contenu)
+        const int ring = static_cast<int>(std::clamp(size / 8, 3.0f, 16.0f));
+        int dx = 0, dy = 0;
+        if (bestOffset(w, h, 4, img, domain, ring, margin, dx, dy)) {
+            filled = img;
+            for (int y = 0; y < h; ++y)
+                for (int x = 0; x < w; ++x) {
+                    const size_t i = static_cast<size_t>(y) * w + x;
+                    if (!domain[i]) continue;
+                    const size_t s = static_cast<size_t>(y + dy) * w + (x + dx);
+                    for (int c = 0; c < 4; ++c) filled[i * 4 + c] = img[s * 4 + c];
+                }
+        } else {
+            filled = contentAware();
+        }
+    }
+    const std::vector<float> healed = replace ? filled : seamlessClone(w, h, 4, filled, img, healMask);
+    return applyCoverage(layer, before, win, healed, cov, keepAlpha, mode);
+}
+
+Rect patchSelection(Plane& layer, const Mask& selection, Rect canvas, int dx, int dy, bool destination, bool keepAlpha)
+{
+    const Rect area = selection.bounds().intersected(canvas);
+    if (area.empty() || (dx == 0 && dy == 0)) return {};
+    // La pièce glissée doit rester dans la zone de travail
+    if (area.translated(dx, dy).intersected(canvas) != area.translated(dx, dy)) return {};
+    const int dsx = destination ? dx : 0, dsy = destination ? dy : 0;
+    const int ssx = destination ? -dx : dx, ssy = destination ? -dy : dy;
+    const Rect dstArea = area.translated(dsx, dsy);
+    const Rect g = Rect{dstArea.x - 2, dstArea.y - 2, dstArea.w + 4, dstArea.h + 4}.intersected(canvas).intersected(canvas.translated(-ssx, -ssy));
+    if (g.empty()) return {};
+    const int w = g.w, h = g.h;
+    const size_t n = static_cast<size_t>(w) * h;
+    std::vector<float> src(n * 4), dst(n * 4), cov(n);
+    std::vector<uint8_t> mask(n);
+    const Plane before = layer;
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) {
+            const size_t i = static_cast<size_t>(y) * w + x;
+            const int X = g.x + x, Y = g.y + y;
+            toStraightF(before.pixelAt(X, Y), &dst[i * 4]);
+            toStraightF(before.pixelAt(X + ssx, Y + ssy), &src[i * 4]);
+            const int mx = X - dsx, my = Y - dsy;
+            cov[i] = mx >= 0 && my >= 0 && mx < selection.width() && my < selection.height() ? selection.at(mx, my) / 255.0f : 0.0f;
+            mask[i] = cov[i] > 0;
+        }
+    const std::vector<float> healed = seamlessClone(w, h, 4, src, dst, mask);
+    return applyCoverage(layer, before, g, healed, cov, keepAlpha, BlendMode::Normal);
+}
+
+Rect patchFromSource(Plane& layer, const Mask& selection, Rect canvas, const std::function<Rgba8(int, int)>& source, bool keepAlpha)
+{
+    const Rect area = selection.bounds().intersected(canvas);
+    if (area.empty()) return {};
+    const Rect g = Rect{area.x - 2, area.y - 2, area.w + 4, area.h + 4}.intersected(canvas);
+    const int w = g.w, h = g.h;
+    const size_t n = static_cast<size_t>(w) * h;
+    std::vector<float> src(n * 4), dst(n * 4), cov(n);
+    std::vector<uint8_t> mask(n);
+    const Plane before = layer;
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) {
+            const size_t i = static_cast<size_t>(y) * w + x;
+            const int X = g.x + x, Y = g.y + y;
+            toStraightF(before.pixelAt(X, Y), &dst[i * 4]);
+            toStraightF(source(X, Y), &src[i * 4]);
+            cov[i] = selection.at(X, Y) / 255.0f;
+            mask[i] = cov[i] > 0;
+        }
+    const std::vector<float> healed = seamlessClone(w, h, 4, src, dst, mask);
+    return applyCoverage(layer, before, g, healed, cov, keepAlpha, BlendMode::Normal);
+}
+
+Rect contentAwareFill(Plane& layer, const Mask& selection, Rect canvas, BlendMode mode, float opacity, bool keepAlpha, Rect alsoSample)
+{
+    const Rect area = selection.bounds().intersected(canvas);
+    if (area.empty()) return {};
+    Rect win = samplingWindow(area, canvas);
+    if (!alsoSample.empty()) win = win.united(alsoSample.intersected(canvas));
+    const int w = win.w, h = win.h;
+    const size_t n = static_cast<size_t>(w) * h;
+    std::vector<float> img(n * 4), cov(n);
+    std::vector<uint8_t> hole(n);
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) {
+            const size_t i = static_cast<size_t>(y) * w + x;
+            toStraightF(layer.pixelAt(win.x + x, win.y + y), &img[i * 4]);
+            const float s = selection.at(win.x + x, win.y + y) / 255.0f;
+            hole[i] = s > 0;
+            cov[i] = s * std::clamp(opacity, 0.0f, 1.0f);
+        }
+    std::vector<float> filled = completeContent(w, h, 4, img, hole);
+    if (filled.empty()) filled = membraneFill(w, h, 4, img, hole);
+    const Plane before = layer;
+    return applyCoverage(layer, before, win, filled, cov, keepAlpha, mode);
+}
+
+Rect removeStroke(Plane& layer, const Plane& before, const Plane& coverage, const std::function<Rgba8(int, int)>& sample, const Mask& selection,
+                  bool keepAlpha, Rect canvas)
+{
+    const Rect bounds = tightBounds(coverage, canvas);
+    if (bounds.empty()) return {};
+    const int ext = std::max(bounds.w, bounds.h);
+    const int margin = std::clamp(ext * 3 / 4, 32, 512);
+    const Rect win = Rect{bounds.x - margin, bounds.y - margin, bounds.w + 2 * margin, bounds.h + 2 * margin}.intersected(canvas);
+    const int w = win.w, h = win.h;
+    const size_t n = static_cast<size_t>(w) * h;
+    std::vector<float> img(n * 4);
+    std::vector<uint8_t> hole(n, 0);
+    bool any = false;
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) {
+            const size_t i = static_cast<size_t>(y) * w + x;
+            toStraightF(sample(win.x + x, win.y + y), &img[i * 4]);
+            hole[i] = coverage.pixelAt(win.x + x, win.y + y).a > 0;
+            any = any || hole[i];
+        }
+    if (!any) return {};
+    // Ce qu'un trait refermé entoure part aussi : les pixels que le bord de la fenêtre n'atteint pas
+    {
+        std::vector<uint8_t> reached(n, 0);
+        std::vector<size_t> stack;
+        const auto push = [&](int x, int y) {
+            const size_t i = static_cast<size_t>(y) * w + x;
+            if (!hole[i] && !reached[i]) {
+                reached[i] = 1;
+                stack.push_back(i);
+            }
+        };
+        for (int x = 0; x < w; ++x) push(x, 0), push(x, h - 1);
+        for (int y = 0; y < h; ++y) push(0, y), push(w - 1, y);
+        while (!stack.empty()) {
+            const size_t i = stack.back();
+            stack.pop_back();
+            const int x = static_cast<int>(i % w), y = static_cast<int>(i / w);
+            if (x > 0) push(x - 1, y);
+            if (x + 1 < w) push(x + 1, y);
+            if (y > 0) push(x, y - 1);
+            if (y + 1 < h) push(x, y + 1);
+        }
+        for (size_t i = 0; i < n; ++i)
+            if (!reached[i]) hole[i] = 1;
+    }
+    hole = dilate(w, h, hole, 2); // le bord adouci et le halo de l'objet partent avec lui
+    std::vector<float> filled = completeContent(w, h, 4, img, hole, 0x0052e30e);
+    if (filled.empty()) filled = membraneFill(w, h, 4, img, hole);
+    std::vector<float> cov(n, 0.0f);
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) {
+            const size_t i = static_cast<size_t>(y) * w + x;
+            if (!hole[i]) continue;
+            cov[i] = selection.empty() ? 1.0f : selection.at(win.x + x, win.y + y) / 255.0f;
+        }
+    // Les pixels de l'aperçu sont d'abord rendus à leur état d'avant le trait
+    Rect changed;
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) {
+            const int X = win.x + x, Y = win.y + y;
+            const Rgba8 b = before.pixelAt(X, Y), c = layer.pixelAt(X, Y);
+            if (b.r != c.r || b.g != c.g || b.b != c.b || b.a != c.a) {
+                layer.pixels.fillRect({X - layer.x, Y - layer.y, 1, 1}, b);
+                changed = changed.united({X, Y, 1, 1});
+            }
+        }
+    const Rect filledArea = applyCoverage(layer, before, win, filled, cov, keepAlpha, BlendMode::Normal);
+    return changed.united(filledArea);
+}
+
+} // namespace img

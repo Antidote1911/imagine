@@ -1,0 +1,68 @@
+// Zone des documents : les documents en onglets (la liste de référence, dans l'ordre des onglets), ou disposés comme
+// par Fenêtre › Disposition de Photoshop : mosaïques (« 2 vignettes verticales », « Tout en mosaïque »…), dans des cadres
+// à onglets séparés par des barres déplaçables, ou fenêtres flottantes au-dessus de la zone (« Fenêtre flottante »,
+// « Cascade »). Chaque document reste un onglet de la liste de référence ; seule sa vue change de place.
+#pragma once
+
+#include <QPointer>
+#include <QWidget>
+
+#include <vector>
+
+class QLabel;
+class QStackedWidget;
+class QTabWidget;
+
+class DocumentArea : public QWidget {
+    Q_OBJECT
+public:
+    // Dispositions de Photoshop, dans l'ordre du menu
+    enum class Layout { Tabs, TileAllVertically, TileAllHorizontally, TwoUpHorizontal, TwoUpVertical, ThreeUpHorizontal,
+                        ThreeUpVertical, ThreeUpStacked, FourUp, SixUp, Tile };
+
+    explicit DocumentArea(QWidget* parent = nullptr);
+    QTabWidget* tabs() const { return tabs_; }
+
+    void addDocument(QWidget* view); // nouvel onglet, placé selon la disposition, et document actif
+    void removeDocument(int index);  // l'onglet et sa vue (supprimée plus tard)
+    QWidget* documentAt(int index) const;
+    int indexOf(const QWidget* view) const;
+    int count() const;
+    void setTitle(QWidget* view, const QString& title, const QString& toolTip);
+
+    Layout layout() const { return layout_; }
+    void arrange(Layout layout); // Tabs : Tout regrouper dans des onglets
+    static int frames(Layout layout); // nombre de cadres d'une disposition à N vignettes (0 sinon)
+    void floatDocument(QWidget* view); // Fenêtre flottante
+    void floatAll();                    // Toutes les fenêtres flottantes
+    void cascade();                     // Cascade : toutes flottantes, en escalier
+    bool isFloating(const QWidget* view) const;
+    QWidget* floatingFrame(const QWidget* view) const;
+    int frameCount() const; // cadres de la mosaïque
+
+signals:
+    void closeRequested(int index);
+    void emptinessChanged();
+
+protected:
+    bool eventFilter(QObject* watched, QEvent* event) override;
+
+private:
+    class Page;
+    class FloatFrame;
+    void dock(QWidget* view);   // la vue revient dans sa page d'onglet
+    void buildTiles();          // reconstruit la mosaïque avec les documents qui ne flottent pas
+    void showCurrent();
+    void activate(QWidget* view);
+    void placeFloat(FloatFrame* f, int slot);
+    std::vector<QWidget*> tiledDocuments() const; // le document actif d'abord
+
+    QTabWidget* tabs_ = nullptr;
+    QStackedWidget* stack_ = nullptr; // accueil, onglets, mosaïque
+    QLabel* welcome_ = nullptr;
+    QWidget* tiles_ = nullptr;
+    std::vector<QTabWidget*> panes_;
+    std::vector<QPointer<FloatFrame>> floats_;
+    Layout layout_ = Layout::Tabs;
+    bool rebuilding_ = false;
+};

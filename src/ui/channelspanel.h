@@ -1,0 +1,56 @@
+// Panneau « Couches », disposé comme celui de Photoshop : RVB, Rouge, Vert, Bleu (Ctrl+2 à Ctrl+5), la couche
+// provisoire « <calque> Masque » quand le calque actif a un masque de fusion (en italique ; son œil met le masque en
+// surimpression, un clic le cible, un double-clic sur sa vignette ouvre ses options d'affichage : règles de
+// PhotoCraft), puis les couches alpha (Ctrl+6…). Chaque ligne : l'œil, la vignette, le nom et le raccourci.
+//
+// Clic : la couche devient la cible et la seule montrée ; Maj + clic l'ajoute ; clic sur l'œil : montrée ou
+// cachée ; Ctrl + clic : sélection d'après la couche ; double-clic sur le nom d'une couche alpha : la renommer ;
+// double-clic sur sa vignette : Options de couche. Boutons du bas : Récupérer la couche comme sélection,
+// Mémoriser la sélection comme couche, Créer une couche, Supprimer la couche actuelle.
+#pragma once
+
+#include <QPointer>
+#include <QWidget>
+
+class QListWidget;
+class QListWidgetItem;
+class QToolButton;
+class Session;
+
+class ChannelsPanel : public QWidget {
+    Q_OBJECT
+public:
+    explicit ChannelsPanel(QWidget* parent = nullptr);
+    void setSession(Session* session);
+    void click(int row, Qt::KeyboardModifiers mods); // pour les tests ; ligne 0 : RVB
+
+signals:
+    void optionsRequested(int channel); // couche alpha : boîte Options de couche
+    void maskOptionsRequested();        // ligne du masque : Options d'affichage du masque de fusion
+    void deleteMaskRequested();         // ligne du masque : Supprimer la couche (comme supprimer le masque)
+public:
+    int contextChoice_ = -1; // pour les tests : l'entrée du menu du clic droit à lancer sans l'ouvrir
+
+protected:
+    void showEvent(QShowEvent* e) override;
+
+private:
+    void rebuild();
+    void scheduleRebuild();
+    void updateThumbnails();
+    // −1 composite, 0..2 couleurs, kMask la ligne du masque de fusion, 3 + k alpha
+    static constexpr int kMask = -10;
+    int channelOfRow(int row) const
+    {
+        if (row < 4) return row - 1;
+        if (maskRow_) return row == 4 ? kMask : row - 2;
+        return row - 1;
+    }
+    bool maskRow_ = false;
+
+    QPointer<Session> session_;
+    QListWidget* list_;
+    QToolButton *load_, *save_, *add_, *remove_;
+    bool building_ = false;
+    bool pending_ = false;
+};

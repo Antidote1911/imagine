@@ -1,0 +1,25 @@
+// Boîtes de dialogue des repères : Nouveau repère, Nouvelle disposition de repères, Modifier les repères
+// sélectionnés, dans la disposition de Photoshop
+#pragma once
+
+#include "core/document.h"
+#include "core/guides.h"
+
+#include <QColor>
+
+#include <functional>
+#include <optional>
+
+class QWidget;
+
+// Nouveau repère… : orientation, position (pixels), couleur (Personnalisée : la couleur des préférences)
+std::optional<img::Guide> askNewGuide(QWidget* parent, const QColor& preferenceColor);
+// Nouvelle disposition de repères… ; preview reçoit la disposition à chaque changement tant que « Aperçu » est
+// cochée (rien : std::nullopt)
+std::optional<img::GuideLayout> askGuideLayout(QWidget* parent, const std::function<void(const std::optional<img::GuideLayout>&)>& preview);
+// Modifier les repères sélectionnés : un seul repère, sa position et sa couleur ; plusieurs, leur couleur
+struct GuideEdit {
+    std::optional<double> position;
+    std::optional<img::Rgba8> color; // vide : la couleur des préférences
+};
+std::optional<GuideEdit> askEditGuides(QWidget* parent, const std::vector<img::Guide>& guides, const QColor& preferenceColor);

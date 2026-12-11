@@ -40,7 +40,7 @@ private:
     void releaseResources();
 
     CanvasWidget* canvas_;
-    QOpenGLShaderProgram tiles_, checker_;
+    QOpenGLShaderProgram tiles_, checker_, shadow_;
     QOpenGLBuffer vbo_;
     QOpenGLVertexArrayObject vao_;
     std::unordered_map<uint64_t, Texture> textures_;

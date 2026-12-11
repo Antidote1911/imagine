@@ -2,6 +2,8 @@
 // le presse-papiers. Tous respectent la sélection (masque vide = pas de sélection) et la position du calque.
 #pragma once
 
+#include "filllayer.h"
+#include "gradientpresets.h"
 #include "layer.h"
 #include "mask.h"
 
@@ -29,19 +31,49 @@ Rect paintRows(Plane& layer, Rect area, const Mask& selection, const FillOptions
 // color : alpha droit (non prémultiplié).
 Rect fillColor(Plane& layer, Rect area, Rgba8 color, const Mask& selection, const FillOptions& options);
 
+// Edition › Atténuer : le calque après (after) dosé sur le calque avant (before), comme Photoshop : en Normal,
+// un mélange des deux (transparence comprise) ; dans les autres modes, after fondu sur before avec ce mode.
+// Écrit dans out (position de before) ; rend la zone modifiée.
+Rect fadePixels(Plane& out, const Plane& before, const Plane& after, uint8_t opacity, BlendMode mode);
+
 // Efface les pixels du calque dans la sélection (« Effacer »).
 Rect clearPixels(Plane& layer, Rect area, const Mask& selection);
 
 // Région du pot de peinture dans une image RGBA prémultipliée de w × h : les pixels dont la couleur est à
 // moins de tolerance (0 à 255, plus grand écart d'une composante) de celle du point de départ ; contiguous :
 // seulement ceux qui touchent le point de départ ; antialias : le bord de la région est adouci.
-Mask floodRegion(const uint8_t* rgba, int w, int h, std::ptrdiff_t stride, int seedX, int seedY, int tolerance, bool contiguous, bool antialias);
+// reference : couleur de comparaison à la place de celle du point de départ (baguette magique : moyenne de la
+// « Taille d'échantillonnage ») ; avec pixels contigus, rien n'est pris si le point de départ en est trop loin.
+Mask floodRegion(const uint8_t* rgba, int w, int h, std::ptrdiff_t stride, int seedX, int seedY, int tolerance, bool contiguous, bool antialias,
+                 const uint8_t* reference = nullptr);
 
-enum class GradientType : uint8_t { Linear, Radial, Angle, Reflected, Diamond };
+// Région du pot de peinture (règle de PhotoCraft, mesurée sur Photoshop) : un clic sur un pixel transparent ne
+// prend que les pixels transparents ; sinon, les pixels visibles dont la couleur (non prémultipliée) est proche,
+// sans tenir compte de leur alpha. transparencyLocked : l'alpha compte aussi (dans la tolérance).
+Mask bucketRegion(const uint8_t* rgba, int w, int h, std::ptrdiff_t stride, int seedX, int seedY, int tolerance, bool contiguous, bool antialias,
+                  bool transparencyLocked = false);
+
+// Région de la baguette magique (règle de PhotoCraft) : couleurs non prémultipliées, la composante RGB qui diffère
+// le plus et l'alpha chacun à moins de tolerance de reference (ou du pixel cliqué) ; deux pixels entièrement
+// transparents se valent. within (soustraire, intersection) : la région contiguë ne passe que par les pixels
+// sélectionnés à 50 % au moins ; un clic hors de within ne trouve rien.
+// spread (Gomme magique, mesurée par PhotoCraft) : entre deux couleurs opaques, l'écart est l'étendue de
+// {0, dR, dG, dB} (des écarts de même sens comptent une fois, des écarts opposés s'ajoutent).
+Mask wandRegion(const uint8_t* rgba, int w, int h, std::ptrdiff_t stride, int seedX, int seedY, int tolerance, bool contiguous, bool antialias,
+                const uint8_t* reference = nullptr, const Mask* within = nullptr, bool spread = false);
+
+// Gomme magique : efface region (dosée par la sélection) à amount ; avec lockColor (pixels transparents
+// verrouillés), peint cette couleur à la place et garde l'alpha. Renvoie le rectangle modifié du document.
+Rect magicErase(Plane& layer, Rect docBounds, const Mask& region, float amount, const Mask& selection, const Rgba8* lockColor);
+
+// Couleur moyenne (RGBA prémultiplié) du carré de size × size centré sur (x, y), limité à l'image.
+void averageSample(const uint8_t* rgba, int w, int h, std::ptrdiff_t stride, int x, int y, int size, uint8_t out[4]);
+
 
 struct GradientOptions {
     GradientType type = GradientType::Linear;
-    Rgba8 from, to; // alpha droit
+    Rgba8 from, to; // alpha droit ; servent quand stops est vide
+    GradientStops stops; // dégradé prédéfini : couleurs droites de 0 à 1
     bool reverse = false;
     bool dither = true; // « Simuler » : un peu de bruit contre les bandes
     FillOptions fill;

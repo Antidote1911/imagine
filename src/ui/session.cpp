@@ -1,4 +1,16 @@
 #include "session.h"
+#include "core/align.h"
+#include "core/objectselect.h"
+#include "textrender.h"
+#include "core/selectbrush.h"
+
+#include "core/quickselect.h"
+
+#include "core/heal.h"
+#include "core/retouch.h"
+#include "core/selectmodify.h"
+#include "core/matting.h"
+#include "core/applyimage.h"
 
 #include <algorithm>
 
@@ -31,6 +43,11 @@ bool positionLockedByUser(const img::Layer& layer)
 Session::Session(img::Document doc, const QString& firstStateLabel, QObject* parent) : QObject(parent), doc_(std::move(doc))
 {
     history_.reset(doc_, firstStateLabel.toStdString());
+    for (const auto& p : doc_.samplers)
+        if (samplers_.size() < static_cast<size_t>(kMaxSamplers)) {
+            samplers_.emplace_back(p[0], p[1]);
+            samplerModes_.push_back(p[2]);
+        }
     // Les noms des nouveaux calques et groupes continuent la numérotation du document (« Calque 1 », …)
     for (const img::Layer& l : doc_.layers()) {
         const QString name = QString::fromStdString(l.name);
@@ -115,8 +132,538 @@ QImage Session::render() const
     return out;
 }
 
+std::vector<std::array<float, 3>> Session::channelSource(int layer, int channel, bool invert) const
+{
+    const int w = doc_.width(), h = doc_.height();
+    std::vector<std::array<float, 3>> out(static_cast<size_t>(w) * static_cast<size_t>(h));
+    std::vector<uint8_t> row(static_cast<size_t>(w) * 4);
+    for (int y = 0; y < h; ++y) {
+        std::fill(row.begin(), row.end(), uint8_t(0));
+        if (layer < 0 || layer >= doc_.layerCount()) {
+            doc_.composite({0, y, w, 1}, row.data(), static_cast<std::ptrdiff_t>(row.size()));
+        } else {
+            const img::Layer& l = doc_.layer(layer);
+            if (l.hasPixels()) l.pixels.readRect({-l.x, y - l.y, w, 1}, row.data(), static_cast<std::ptrdiff_t>(row.size()));
+        }
+        for (int x = 0; x < w; ++x) {
+            const uint8_t* p = row.data() + static_cast<size_t>(x) * 4;
+            std::array<float, 3> v{};
+            for (size_t c = 0; c < 3; ++c) v[c] = p[3] ? p[c] / static_cast<float>(p[3]) : 0;
+            if (channel >= 1 && channel <= 3) v.fill(v[static_cast<size_t>(channel - 1)]);
+            else if (channel == 4) v.fill(p[3] / 255.0f);
+            if (invert)
+                for (float& f : v) f = 1 - f;
+            out[static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x)] = v;
+        }
+    }
+    return out;
+}
+
+std::vector<float> Session::graySource(int layer, int channel, bool invert) const
+{
+    const int w = doc_.width(), h = doc_.height();
+    std::vector<float> out(static_cast<size_t>(w) * static_cast<size_t>(h));
+    if (channel >= 5) { // couche alpha
+        const size_t k = static_cast<size_t>(channel - 5);
+        if (k >= doc_.channels.size()) return out;
+        const img::Mask m = img::selectionFromChannel(doc_.channels[k], w, h);
+        std::vector<uint8_t> row(static_cast<size_t>(w));
+        for (int y = 0; y < h; ++y) {
+            m.readRow(y, 0, w, row.data());
+            for (int x = 0; x < w; ++x) {
+                const float v = row[static_cast<size_t>(x)] / 255.0f;
+                out[static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x)] = invert ? 1 - v : v;
+            }
+        }
+        return out;
+    }
+    const std::vector<std::array<float, 3>> rgb = channelSource(layer, channel, false);
+    for (size_t i = 0; i < out.size(); ++i) {
+        const float v = channel == 0 ? img::grayOf(rgb[i]) : rgb[i][0];
+        out[i] = invert ? 1 - v : v;
+    }
+    return out;
+}
+
+bool Session::colorRangeSelect(const img::ColorRangeOptions& o)
+{
+    const int w = doc_.width(), h = doc_.height();
+    std::vector<uint8_t> rgba(static_cast<size_t>(w) * static_cast<size_t>(h) * 4);
+    doc_.composite(doc_.bounds(), rgba.data(), static_cast<std::ptrdiff_t>(w) * 4);
+    const std::vector<uint8_t> cover = img::colorRange(rgba.data(), w, h, static_cast<std::ptrdiff_t>(w) * 4, o);
+    img::Mask m = img::Mask::fromBytes(w, h, cover.data(), w);
+    if (doc_.hasSelection()) m.combine(doc_.selection(), img::Mask::Op::Intersect);
+    if (m.empty()) return false;
+    doc_.setSelection(std::move(m));
+    emit selectionChanged();
+    commit(tr("Plage de couleurs"));
+    return true;
+}
+
+bool Session::applyCalculations(const std::vector<float>& values, int result)
+{
+    const int w = doc_.width(), h = doc_.height();
+    if (values.size() != static_cast<size_t>(w) * static_cast<size_t>(h)) return false;
+    std::vector<uint8_t> bytes(values.size());
+    for (size_t i = 0; i < bytes.size(); ++i) bytes[i] = static_cast<uint8_t>(std::lround(values[i] * 255.0f));
+    img::Mask m = img::Mask::fromBytes(w, h, bytes.data(), w);
+    if (result == 2) {
+        if (m.empty()) doc_.clearSelection();
+        else doc_.setSelection(std::move(m));
+        emit selectionChanged();
+        commit(tr("Opérations"));
+        return true;
+    }
+    img::AlphaChannel c;
+    c.name = nextChannelName().toStdString();
+    c.plane = img::channelFromSelection(m);
+    doc_.channels.push_back(std::move(c));
+    emit layersChanged();
+    commit(tr("Opérations"));
+    return true;
+}
+
+QImage Session::renderActiveLayer() const
+{
+    if (!doc_.activeLayer()) return {};
+    return renderLayerAlone(doc_.active(), true);
+}
+
+std::vector<Session::LayerFile> Session::layerFileNames(const QString& prefix, bool visibleOnly) const
+{
+    std::vector<LayerFile> out;
+    // Caractères interdits dans un nom de fichier remplacés par « _ »
+    const auto clean = [](QString n) {
+        for (QChar& c : n)
+            if (QStringLiteral("/\\:*?\"<>|").contains(c) || c.unicode() < 32) c = QLatin1Char('_');
+        return n;
+    };
+    const std::function<void(int, const QString&, bool)> walk = [&](int group, const QString& path, bool shown) {
+        std::vector<int> kids = doc_.childrenOf(group);
+        std::reverse(kids.begin(), kids.end()); // du haut vers le bas
+        int layers = 0, groups = 0;
+        for (int k : kids) {
+            const img::Layer& l = doc_.layer(k);
+            const bool visible = shown && l.visible;
+            if (l.group) {
+                walk(k, path + QStringLiteral("%1s_").arg(groups++, 4, 10, QLatin1Char('0')), visible);
+                continue;
+            }
+            const int n = layers++;
+            if (visibleOnly && !visible) continue;
+            out.push_back({k, prefix + QLatin1Char('_') + path + QStringLiteral("%1_").arg(n, 4, 10, QLatin1Char('0')) + clean(QString::fromStdString(l.name))});
+        }
+    };
+    walk(-1, QString(), true);
+    return out;
+}
+
+QImage Session::renderLayerAlone(int layer, bool trim) const
+{
+    if (layer < 0 || layer >= doc_.layerCount()) return {};
+    img::Document solo = doc_;
+    const int active = layer;
+    // Seuls le calque actif, son contenu (groupe) et ses groupes parents restent visibles
+    const int start = solo.subtreeStart(active);
+    for (int i = 0; i < solo.layerCount(); ++i) {
+        bool keep = i >= start && i <= active;
+        for (int p = solo.parentOf(active); p >= 0 && !keep; p = solo.parentOf(p)) keep = i == p;
+        if (!keep) solo.layer(i).visible = false;
+    }
+    solo.layer(active).visible = true;
+    for (int p = solo.parentOf(active); p >= 0; p = solo.parentOf(p)) solo.layer(p).visible = true;
+    solo.clearSelection();
+    QImage out(solo.width(), solo.height(), QImage::Format_RGBA8888_Premultiplied);
+    out.fill(Qt::transparent);
+    solo.composite(solo.bounds(), out.bits(), out.bytesPerLine());
+    int x0 = out.width(), y0 = out.height(), x1 = -1, y1 = -1;
+    for (int y = 0; y < out.height(); ++y) {
+        const uint8_t* row = out.constScanLine(y);
+        for (int x = 0; x < out.width(); ++x)
+            if (row[x * 4 + 3]) {
+                x0 = std::min(x0, x);
+                x1 = std::max(x1, x);
+                y0 = std::min(y0, y);
+                y1 = std::max(y1, y);
+            }
+    }
+    if (!trim) return out;
+    if (x1 < 0) return {};
+    return out.copy(x0, y0, x1 - x0 + 1, y1 - y0 + 1);
+}
+
+QImage Session::thumbnail(int maxSide) const
+{
+    const int w = doc_.width(), h = doc_.height();
+    const double scale = std::min(1.0, static_cast<double>(maxSide) / std::max(w, h));
+    const int tw = std::max(1, static_cast<int>(std::lround(w * scale))), th = std::max(1, static_cast<int>(std::lround(h * scale)));
+    // Moyenne des pixels de chaque case de la vignette, bande par bande
+    std::vector<double> acc(static_cast<size_t>(tw) * th * 4, 0.0);
+    std::vector<int> count(static_cast<size_t>(tw) * th, 0);
+    const int band = 64;
+    std::vector<uint8_t> row(static_cast<size_t>(w) * band * 4);
+    for (int y0 = 0; y0 < h; y0 += band) {
+        const int bh = std::min(band, h - y0);
+        doc_.composite({0, y0, w, bh}, row.data(), w * 4);
+        for (int y = 0; y < bh; ++y) {
+            const int ty = std::min(th - 1, static_cast<int>((y0 + y) * scale));
+            const uint8_t* src = &row[static_cast<size_t>(y) * w * 4];
+            for (int x = 0; x < w; ++x) {
+                const int tx = std::min(tw - 1, static_cast<int>(x * scale));
+                const size_t o = static_cast<size_t>(ty) * tw + tx;
+                for (int c = 0; c < 4; ++c) acc[o * 4 + c] += src[x * 4 + c];
+                ++count[o];
+            }
+        }
+    }
+    QImage out(tw, th, QImage::Format_RGBA8888_Premultiplied);
+    for (int y = 0; y < th; ++y) {
+        uchar* line = out.scanLine(y);
+        for (int x = 0; x < tw; ++x) {
+            const size_t o = static_cast<size_t>(y) * tw + x;
+            const int n = std::max(count[o], 1);
+            for (int c = 0; c < 4; ++c) line[x * 4 + c] = static_cast<uchar>(std::lround(acc[o * 4 + c] / n));
+        }
+    }
+    return out;
+}
+
+std::optional<QColor> Session::sampleColor(QPoint p, int size, bool allLayers) const
+{
+    if (!docRect().contains(p)) return std::nullopt;
+    const int half = std::max(size, 1) / 2;
+    const img::Rect r = img::Rect{p.x() - half, p.y() - half, 2 * half + 1, 2 * half + 1}.intersected(doc_.bounds());
+    std::vector<uint8_t> px(static_cast<size_t>(r.w) * r.h * 4);
+    const img::Layer* layer = doc_.activeLayer();
+    if (allLayers || !layer) doc_.composite(r, px.data(), r.w * 4);
+    else layer->pixels.readRect(r.translated(-layer->x, -layer->y), px.data(), r.w * 4);
+    double sr = 0, sg = 0, sb = 0, sa = 0;
+    for (size_t i = 0; i < px.size(); i += 4) {
+        sr += px[i];
+        sg += px[i + 1];
+        sb += px[i + 2];
+        sa += px[i + 3];
+    }
+    if (sa <= 0) return std::nullopt;
+    // Moyenne des couleurs prémultipliées, ramenée à l'alpha droit
+    const auto v = [&](double s) { return std::clamp(static_cast<int>(std::lround(s * 255.0 / sa)), 0, 255); };
+    const double n = static_cast<double>(px.size() / 4);
+    return QColor(v(sr), v(sg), v(sb), std::clamp(static_cast<int>(std::lround(sa / n)), 0, 255));
+}
+
+std::optional<img::Plane> Session::paintTargetBeforePreview()
+{
+    const img::Plane* target = paintTarget();
+    if (!target) return std::nullopt;
+    img::Plane copy = *target;
+    if (preview_) copy.pixels = preview_->pixels;
+    return copy;
+}
+
+std::optional<QColor> Session::sampleBeforeAdjustment(QPoint p, int size, int index) const
+{
+    if (!docRect().contains(p)) return std::nullopt;
+    img::Document d = doc_;
+    if (index >= 0 && index < d.layerCount()) {
+        std::vector<int> ancestors;
+        for (int a = d.parentOf(index); a >= 0; a = d.parentOf(a)) ancestors.push_back(a);
+        for (int j = index; j < d.layerCount(); ++j)
+            if (std::find(ancestors.begin(), ancestors.end(), j) == ancestors.end()) d.layer(j).visible = false;
+    } else if (preview_ && !editingMask_ && d.activeLayer()) {
+        d.activeLayer()->pixels = preview_->pixels;
+    }
+    const int half = std::max(size, 1) / 2;
+    const img::Rect r = img::Rect{p.x() - half, p.y() - half, 2 * half + 1, 2 * half + 1}.intersected(d.bounds());
+    std::vector<uint8_t> px(static_cast<size_t>(r.w) * r.h * 4);
+    d.composite(r, px.data(), r.w * 4);
+    double sr = 0, sg = 0, sb = 0, sa = 0;
+    for (size_t i = 0; i < px.size(); i += 4) {
+        sr += px[i];
+        sg += px[i + 1];
+        sb += px[i + 2];
+        sa += px[i + 3];
+    }
+    if (sa <= 0) return std::nullopt;
+    const auto v = [&](double s) { return std::clamp(static_cast<int>(std::lround(s * 255.0 / sa)), 0, 255); };
+    return QColor(v(sr), v(sg), v(sb));
+}
+
+void Session::setSamplers(std::vector<QPoint> points)
+{
+    if (points.size() > static_cast<size_t>(kMaxSamplers)) points.resize(kMaxSamplers);
+    if (points == samplers_) return;
+    // Les modes suivent leur point : un point retiré emporte le sien, un nouveau prend « Couleurs réelles »
+    std::vector<int> modes;
+    for (const QPoint& p : points) {
+        const auto it = std::find(samplers_.begin(), samplers_.end(), p);
+        modes.push_back(it != samplers_.end() ? samplerModes_[static_cast<size_t>(it - samplers_.begin())] : 0);
+    }
+    if (points.size() == samplers_.size()) // un point déplacé garde son mode
+        for (size_t i = 0; i < points.size(); ++i)
+            if (std::find(samplers_.begin(), samplers_.end(), points[i]) == samplers_.end()) modes[i] = samplerModes_[i];
+    samplers_ = std::move(points);
+    samplerModes_ = std::move(modes);
+    syncSamplers();
+}
+
+void Session::setRuler(const std::optional<img::Document::RulerLine>& r)
+{
+    if (r == doc_.ruler) return;
+    doc_.ruler = r;
+    setModified(true);
+}
+
+void Session::setSamplerMode(int index, int mode)
+{
+    if (index < 0 || index >= static_cast<int>(samplers_.size()) || samplerModes_[static_cast<size_t>(index)] == mode) return;
+    samplerModes_[static_cast<size_t>(index)] = mode;
+    syncSamplers();
+}
+
+void Session::syncSamplers()
+{
+    doc_.samplers.clear();
+    for (size_t i = 0; i < samplers_.size(); ++i) doc_.samplers.push_back({samplers_[i].x(), samplers_[i].y(), samplerModes_[i]});
+    emit samplersChanged();
+}
+
+std::pair<qint64, qint64> Session::documentSizes() const
+{
+    const qint64 flat = static_cast<qint64>(doc_.width()) * doc_.height() * 3;
+    qint64 layered = flat;
+    if (doc_.layerCount() > 1 || !doc_.hasBackground()) {
+        // Chaque calque de pixels compte pour son étendue (couleur et transparence), son masque pour une couche
+        layered = 0;
+        for (const img::Layer& l : doc_.layers()) {
+            if (l.hasPixels()) {
+                const img::Rect b = l.bounds().intersected(doc_.bounds());
+                layered += static_cast<qint64>(b.w) * b.h * (l.background ? 3 : 4);
+            }
+            if (l.mask) layered += static_cast<qint64>(doc_.width()) * doc_.height();
+        }
+        layered = std::max(layered, flat);
+    }
+    return {flat, layered};
+}
+
+void Session::toggleLastState()
+{
+    if (canToggleBack()) {
+        const int to = toggledFrom_;
+        toggledFrom_ = -1;
+        jumpTo(to);
+    } else if (history_.canUndo()) {
+        // Retenu avant le saut : les actions se mettent à jour pendant celui-ci
+        toggledFrom_ = history_.index();
+        const QSize before = docRect().size();
+        if (history_.undo(doc_)) afterRestore(before);
+    }
+}
+
+void Session::replaceDocument(img::Document doc, const QString& label)
+{
+    const QSize before = docRect().size();
+    doc_ = std::move(doc);
+    editingMask_ = false;
+    commit(label);
+    afterRestore(before);
+}
+
+namespace {
+// Couleurs de Photoshop pour les nouveaux groupes de comptage, dans l'ordre (relevées par PhotoCraft)
+const img::Rgba8 kCountColors[6] = {{255, 0, 0, 255}, {0, 153, 255, 255}, {0, 204, 0, 255}, {255, 153, 0, 255}, {204, 0, 204, 255}, {255, 255, 0, 255}};
+} // namespace
+
+void Session::newCountGroup(const QString& name)
+{
+    img::CountGroup g;
+    const size_t n = doc_.countGroups.size();
+    g.name = (name.isEmpty() ? tr("Groupe de comptage %1").arg(n + 1) : name).toStdString();
+    g.color = kCountColors[n % 6];
+    doc_.countGroups.push_back(std::move(g));
+    doc_.activeCountGroup = static_cast<int>(n);
+    emit countsChanged();
+    commit(tr("Nouveau groupe de comptage"));
+}
+
+void Session::addCount(QPointF at)
+{
+    if (doc_.countGroups.empty()) {
+        img::CountGroup g;
+        g.name = tr("Groupe de comptage 1").toStdString();
+        doc_.countGroups.push_back(std::move(g));
+        doc_.activeCountGroup = 0;
+    }
+    const int i = std::clamp(doc_.activeCountGroup, 0, static_cast<int>(doc_.countGroups.size()) - 1);
+    doc_.countGroups[static_cast<size_t>(i)].points.push_back({static_cast<float>(at.x()), static_cast<float>(at.y())});
+    emit countsChanged();
+    commit(tr("Ajouter un objet de comptage"));
+}
+
+void Session::removeCount(int group, int index)
+{
+    if (group < 0 || group >= static_cast<int>(doc_.countGroups.size())) return;
+    auto& pts = doc_.countGroups[static_cast<size_t>(group)].points;
+    if (index < 0 || index >= static_cast<int>(pts.size())) return;
+    pts.erase(pts.begin() + index);
+    emit countsChanged();
+    commit(tr("Supprimer un objet de comptage"));
+}
+
+void Session::moveCount(int group, int index, QPointF to, bool commitNow)
+{
+    if (group < 0 || group >= static_cast<int>(doc_.countGroups.size())) return;
+    auto& pts = doc_.countGroups[static_cast<size_t>(group)].points;
+    if (index < 0 || index >= static_cast<int>(pts.size())) return;
+    pts[static_cast<size_t>(index)] = {static_cast<float>(to.x()), static_cast<float>(to.y())};
+    emit countsChanged();
+    if (commitNow) commit(tr("Déplacer un objet de comptage"));
+}
+
+void Session::clearCount()
+{
+    if (doc_.countGroups.empty()) return;
+    auto& g = doc_.countGroups[static_cast<size_t>(std::clamp(doc_.activeCountGroup, 0, static_cast<int>(doc_.countGroups.size()) - 1))];
+    if (g.points.empty()) return;
+    g.points.clear();
+    emit countsChanged();
+    commit(tr("Effacer le comptage"));
+}
+
+void Session::deleteCountGroup()
+{
+    if (doc_.countGroups.size() < 2) return; // le dernier groupe reste, comme dans Photoshop
+    const int i = std::clamp(doc_.activeCountGroup, 0, static_cast<int>(doc_.countGroups.size()) - 1);
+    doc_.countGroups.erase(doc_.countGroups.begin() + i);
+    doc_.activeCountGroup = std::min(i, static_cast<int>(doc_.countGroups.size()) - 1);
+    emit countsChanged();
+    commit(tr("Supprimer le groupe de comptage"));
+}
+
+void Session::setActiveCountGroup(int group)
+{
+    if (group < 0 || group >= static_cast<int>(doc_.countGroups.size()) || group == doc_.activeCountGroup) return;
+    doc_.activeCountGroup = group;
+    emit countsChanged();
+}
+
+void Session::editCountGroup(const std::function<void(img::CountGroup&)>& change, const QString& label)
+{
+    if (doc_.countGroups.empty()) return;
+    change(doc_.countGroups[static_cast<size_t>(std::clamp(doc_.activeCountGroup, 0, static_cast<int>(doc_.countGroups.size()) - 1))]);
+    emit countsChanged();
+    commit(label);
+}
+
+int Session::addNote(QPointF at, const QString& author, img::Rgba8 color)
+{
+    img::Note n;
+    n.author = author.toStdString();
+    n.color = color;
+    n.position = {static_cast<float>(at.x()), static_cast<float>(at.y())};
+    doc_.notes.push_back(std::move(n));
+    selectedNote_ = static_cast<int>(doc_.notes.size()) - 1;
+    emit notesChanged();
+    commit(tr("Nouvelle annotation"));
+    return selectedNote_;
+}
+
+void Session::setNoteText(int index, const QString& text)
+{
+    if (index < 0 || index >= static_cast<int>(doc_.notes.size())) return;
+    const std::string t = text.toStdString();
+    if (doc_.notes[static_cast<size_t>(index)].text == t) return;
+    doc_.notes[static_cast<size_t>(index)].text = t;
+    emit notesChanged();
+    commit(tr("Modifier l'annotation"));
+}
+
+void Session::moveNote(int index, QPointF to, bool commitNow)
+{
+    if (index < 0 || index >= static_cast<int>(doc_.notes.size())) return;
+    doc_.notes[static_cast<size_t>(index)].position = {static_cast<float>(to.x()), static_cast<float>(to.y())};
+    emit notesChanged();
+    if (commitNow) commit(tr("Déplacer l'annotation"));
+}
+
+void Session::deleteNote(int index)
+{
+    if (index < 0 || index >= static_cast<int>(doc_.notes.size())) return;
+    doc_.notes.erase(doc_.notes.begin() + index);
+    selectedNote_ = doc_.notes.empty() ? -1 : std::min(index, static_cast<int>(doc_.notes.size()) - 1);
+    emit notesChanged();
+    commit(tr("Supprimer l'annotation"));
+}
+
+void Session::clearNotes()
+{
+    if (doc_.notes.empty()) return;
+    doc_.notes.clear();
+    selectedNote_ = -1;
+    emit notesChanged();
+    commit(tr("Supprimer toutes les annotations"));
+}
+
+void Session::selectNote(int index)
+{
+    if (index < -1 || index >= static_cast<int>(doc_.notes.size()) || index == selectedNote_) return;
+    selectedNote_ = index;
+    emit notesChanged();
+}
+
+int Session::countTotal() const
+{
+    int n = 0;
+    for (const auto& g : doc_.countGroups) n += static_cast<int>(g.points.size());
+    return n;
+}
+
+bool Session::purgeUndo()
+{
+    if (isTransforming() || !history_.purgeUndo()) return false;
+    toggledFrom_ = -1;
+    purged_ = true;
+    emit historyChanged();
+    return true;
+}
+
+bool Session::deleteHistoryFrom(int index)
+{
+    if (isTransforming()) return false;
+    const int before = history_.index();
+    if (!history_.dropFrom(index, doc_)) return false;
+    toggledFrom_ = -1;
+    if (history_.index() != before) { // le document a changé d'état
+        emit sizeChanged();
+        emit pixelsChanged(docRect());
+        emit layersChanged();
+        emit selectionChanged();
+    }
+    emit historyChanged();
+    return true;
+}
+
+bool Session::purgeHistory()
+{
+    if (isTransforming() || !history_.purgeAll()) return false;
+    toggledFrom_ = -1;
+    purged_ = true;
+    emit historyChanged();
+    return true;
+}
+
 void Session::commit(const QString& label)
 {
+    toggledFrom_ = -1;
+    purged_ = false;
+    // Couches de couleur ciblées (panneau Couches) : les autres reprennent leurs valeurs d'avant
+    if (colorTarget_ != 7 && alphaTarget() < 0)
+        if (img::Layer* l = doc_.activeLayer(); l && l->hasPixels())
+            if (const img::Layer* before = history_.currentLayer(l->uid)) {
+                const img::Rect r = img::keepChannels(*l, *before, colorTarget_);
+                if (!r.empty()) emit pixelsChanged(QRect(r.x, r.y, r.w, r.h));
+            }
+    img::updateLayerSlices(doc_); // les tranches d'après un calque suivent son contenu
     history_.push(doc_, label.toStdString());
     setModified(true);
     emit historyChanged();
@@ -125,28 +672,45 @@ void Session::commit(const QString& label)
 void Session::afterRestore(QSize before)
 {
     setModified(true);
+    if (alphaTarget_ >= static_cast<int>(doc_.channels.size())) selectChannel(-1, false);
+    // Mode Masque rétabli : sa couche redevient la cible des outils
+    for (int k = 0; k < static_cast<int>(doc_.channels.size()); ++k)
+        if (doc_.channels[static_cast<size_t>(k)].quickMask && alphaTarget_ != k) {
+            alphaTarget_ = k;
+            colorTarget_ = 0;
+        }
     if (!hasMask()) editingMask_ = false;
     if (before != docRect().size()) emit sizeChanged();
     emit layersChanged();
     emit pixelsChanged(docRect());
     emit selectionChanged();
+    emit countsChanged();
+    emit notesChanged();
+    emit pathsChanged();
+    std::erase_if(selectedSlices_, [this](uint32_t id) { return !slice(id); });
+    emit slicesChanged();
+    emit guidesChanged();
     emit historyChanged();
 }
 
 void Session::undo()
 {
+    toggledFrom_ = -1;
     const QSize before = docRect().size();
     if (history_.undo(doc_)) afterRestore(before);
 }
 
 void Session::redo()
 {
+    toggledFrom_ = -1;
     const QSize before = docRect().size();
     if (history_.redo(doc_)) afterRestore(before);
 }
 
 void Session::jumpTo(int index)
 {
+    if (index == history_.index()) return; // le panneau Historique se remet sur l'état actuel
+    if (index != toggledFrom_) toggledFrom_ = -1;
     const QSize before = docRect().size();
     if (history_.jumpTo(index, doc_)) afterRestore(before);
 }
@@ -156,7 +720,22 @@ void Session::setActiveLayer(int i)
     if (i == doc_.active() || i < 0 || i >= doc_.layerCount()) return;
     doc_.setActive(i);
     editingMask_ = false; // un autre calque : la cible redevient ses pixels
+    if (doc_.maskView) {
+        doc_.maskView = 0; // et l'affichage, l'image
+        emit pixelsChanged(docRect());
+    }
+    syncLayerPath();
     emit layersChanged();
+}
+
+void Session::syncLayerPath()
+{
+    // Comme dans Photoshop, un calque de forme actif montre sa forme comme tracé choisi
+    const img::Layer* l = doc_.activeLayer();
+    const int before = doc_.activePath;
+    if (l && l->shape) doc_.activePath = kLayerPath;
+    else if (doc_.activePath == kLayerPath) doc_.activePath = -1;
+    if (doc_.activePath != before) emit pathsChanged();
 }
 
 void Session::addLayer()
@@ -164,6 +743,94 @@ void Session::addLayer()
     doc_.addLayer(tr("Calque %1").arg(++layerCounter_).toStdString());
     emit layersChanged();
     commit(tr("Nouveau calque"));
+}
+
+bool Session::selectedLayersLinked() const
+{
+    const std::vector<int> picked = doc_.selectedLayers();
+    if (picked.empty()) return false;
+    const uint32_t link = doc_.layer(picked.front()).link;
+    return link != 0 && std::all_of(picked.begin(), picked.end(), [&](int i) { return doc_.layer(i).link == link; });
+}
+
+void Session::toggleLinkLayers()
+{
+    const std::vector<int> picked = doc_.selectedLayers();
+    if (selectedLayersLinked()) { // Délier : les calques sélectionnés quittent leur lien
+        for (int i : picked) doc_.layer(i).link = 0;
+        // Un lien qui ne garde qu'un calque disparaît
+        for (int i = 0; i < doc_.layerCount(); ++i) {
+            const uint32_t l = doc_.layer(i).link;
+            if (!l) continue;
+            int n = 0;
+            for (int k = 0; k < doc_.layerCount(); ++k) n += doc_.layer(k).link == l;
+            if (n < 2) doc_.layer(i).link = 0;
+        }
+        emit layersChanged();
+        commit(tr("Délier les calques"));
+        return;
+    }
+    if (picked.size() < 2) return;
+    uint32_t next = 1;
+    for (int i = 0; i < doc_.layerCount(); ++i) next = std::max(next, doc_.layer(i).link + 1);
+    for (int i : picked) doc_.layer(i).link = next;
+    emit layersChanged();
+    commit(tr("Lier les calques"));
+}
+
+void Session::selectLinkedLayers()
+{
+    const img::Layer* a = doc_.activeLayer();
+    if (!a || !a->link) return;
+    const uint32_t link = a->link;
+    const int active = doc_.active();
+    doc_.setActive(active);
+    for (int i = 0; i < doc_.layerCount(); ++i)
+        if (doc_.layer(i).link == link) doc_.setLayerSelected(i, i != active);
+    emit layersChanged();
+}
+
+bool Session::selectedLayersHidden() const
+{
+    const std::vector<int> picked = doc_.selectedLayers();
+    return !picked.empty() && std::none_of(picked.begin(), picked.end(), [this](int i) { return doc_.layer(i).visible; });
+}
+
+void Session::toggleSelectedLayersVisible()
+{
+    const bool show = selectedLayersHidden();
+    bool changed = false;
+    for (int i : doc_.selectedLayers())
+        if (doc_.layer(i).visible != show) {
+            doc_.layer(i).visible = show;
+            changed = true;
+        }
+    if (!changed) return;
+    emit layersChanged();
+    emit pixelsChanged(docRect());
+    commit(show ? tr("Afficher les calques") : tr("Masquer les calques"));
+}
+
+void Session::reverseLayers()
+{
+    if (isTransforming() || !doc_.reverseSelected()) return;
+    emit layersChanged();
+    emit pixelsChanged(docRect());
+    commit(tr("Inverser"));
+}
+
+void Session::selectAllLayers()
+{
+    // Les calques du niveau supérieur (un groupe sélectionné emporte son contenu), sauf l'arrière-plan
+    std::vector<int> picked;
+    for (int i = 0; i < doc_.layerCount(); ++i)
+        if (doc_.parentOf(i) < 0 && !doc_.layer(i).background) picked.push_back(i);
+    if (picked.empty()) return;
+    const int active = std::find(picked.begin(), picked.end(), doc_.active()) != picked.end() ? doc_.active() : picked.back();
+    doc_.setActive(active);
+    for (int i : picked) doc_.setLayerSelected(i, i != active);
+    editingMask_ = false;
+    emit layersChanged();
 }
 
 void Session::toggleLayerSelected(int i)
@@ -217,6 +884,27 @@ void Session::removeLayer(bool withContent)
     commit(blocks.size() > 1 ? tr("Supprimer les calques") : tr("Supprimer le calque"));
 }
 
+bool Session::hasHiddenLayers() const
+{
+    for (int i = 0; i < doc_.layerCount(); ++i)
+        if (!doc_.layer(i).visible) return true;
+    return false;
+}
+
+void Session::removeHiddenLayers()
+{
+    bool removed = false;
+    // Du haut vers le bas ; un groupe masqué part avec son contenu, ce qui ne change pas les index du dessous
+    for (int i = doc_.layerCount() - 1; i >= 0; --i) {
+        if (i >= doc_.layerCount() || doc_.layer(i).visible) continue;
+        removed = doc_.removeLayer(i) || removed;
+    }
+    if (!removed) return;
+    emit layersChanged();
+    emit pixelsChanged(docRect());
+    commit(tr("Supprimer les calques masqués"));
+}
+
 void Session::duplicateLayer()
 {
     const int copy = doc_.duplicateLayer(doc_.active());
@@ -225,6 +913,157 @@ void Session::duplicateLayer()
     emit layersChanged();
     emit pixelsChanged(docRect());
     commit(tr("Dupliquer le calque"));
+}
+
+void Session::setLayerColor(int color)
+{
+    bool changed = false;
+    for (int i : doc_.selectedLayers())
+        if (doc_.layer(i).color != color) {
+            doc_.layer(i).color = static_cast<uint8_t>(color);
+            changed = true;
+        }
+    if (!changed) return;
+    emit layersChanged();
+    commit(tr("Propriétés du calque"));
+}
+
+void Session::amendLayerColor(int color)
+{
+    img::Layer* l = doc_.activeLayer();
+    if (!l || color == l->color) return;
+    l->color = static_cast<uint8_t>(color);
+    history_.amend(doc_);
+    emit layersChanged();
+}
+
+void Session::amendClipping(int i)
+{
+    if (!doc_.setClipped(i, true)) return;
+    history_.amend(doc_);
+    emit pixelsChanged(docRect());
+    emit layersChanged();
+}
+
+void Session::newLayer(const QString& name, int color, img::BlendMode mode, int opacity, bool clip, std::optional<img::Rgba8> neutral)
+{
+    // Le nom proposé par la boîte consomme son numéro, comme un nouveau calque ordinaire
+    if (name.isEmpty() || name == nextLayerName()) ++layerCounter_;
+    const int at = doc_.addLayer(name.isEmpty() ? tr("Calque %1").arg(layerCounter_).toStdString() : name.toStdString());
+    img::Layer& l = doc_.layer(at);
+    l.color = static_cast<uint8_t>(color);
+    l.blend = mode;
+    l.opacity = static_cast<uint8_t>(std::lround(std::clamp(opacity, 0, 100) * 2.55));
+    l.clipped = clip && at > 0;
+    if (neutral) img::fillColor(l, doc_.bounds(), *neutral, img::Mask(), {});
+    emit layersChanged();
+    if (neutral) emit pixelsChanged(docRect());
+    commit(tr("Nouveau calque"));
+}
+
+bool Session::autoAdjust(img::AutoLevels kind)
+{
+    const img::Plane* target = paintTarget();
+    if (!target || !canAdjust()) return false;
+    img::Rect area = doc_.hasSelection() ? doc_.selection().bounds() : doc_.bounds();
+    area = area.intersected(doc_.bounds());
+    const img::Adjustment adj = img::autoLevels(*target, area, kind);
+    return adjust(adj, kind == img::AutoLevels::Tone       ? tr("Ton automatique")
+                       : kind == img::AutoLevels::Contrast ? tr("Contraste automatique")
+                                                           : tr("Couleur automatique"));
+}
+
+bool Session::canMatte() const
+{
+    const img::Layer* l = doc_.activeLayer();
+    return l && !isTransforming() && l->hasPixels() && !l->group && !l->background && !editingMask() && alphaTarget() < 0 && !targetLocked();
+}
+
+bool Session::removeMatte(bool white)
+{
+    if (!canMatte()) return false;
+    return painted(img::removeMatte(*doc_.activeLayer(), white ? img::Matte::White : img::Matte::Black, doc_.selection()),
+                   white ? tr("Retirer le cache blanc") : tr("Retirer le cache noir"));
+}
+
+bool Session::defringe(int width)
+{
+    if (!canMatte()) return false;
+    return painted(img::defringe(*doc_.activeLayer(), width, doc_.selection()), tr("Supprimer la frange"));
+}
+
+bool Session::canStroke() const
+{
+    const img::Layer* l = doc_.activeLayer();
+    return l && !isTransforming() && (doc_.hasSelection() || (l->hasPixels() && !l->pixels.bounds().empty()));
+}
+
+bool Session::stroke(int width, int location, img::Rgba8 color, const img::FillOptions& options)
+{
+    img::Plane* target = paintTarget();
+    if (!target || targetLocked() || !canStroke()) return false;
+    const img::Mask edge = doc_.hasSelection() ? doc_.selection() : img::selectionFromLayer(*doc_.activeLayer(), doc_.width(), doc_.height());
+    const img::Mask band = img::strokeBand(edge, width, location);
+    img::FillOptions o = options;
+    if (grayTarget()) o.preserveTransparency = false;
+    else if (doc_.activeLayer()->transparencyLocked()) o.preserveTransparency = true;
+    return painted(img::fillColor(*target, doc_.bounds(), targetColor(color), band, o), tr("Contour"));
+}
+
+std::optional<QString> Session::fadeable() const
+{
+    const int idx = history_.index();
+    if (idx < 1 || isTransforming() || purged_) return std::nullopt;
+    const QString label = QString::fromStdString(history_.label(idx));
+    if (label.startsWith(tr("Atténuer"))) return std::nullopt;
+    const std::vector<img::Layer>* before = history_.layersAt(idx - 1);
+    const std::vector<img::Layer>* now = history_.layersAt(idx);
+    const img::Layer* active = doc_.activeLayer();
+    if (!before || !now || !active || !active->hasPixels() || before->size() != now->size() || history_.widthAt(idx - 1) != history_.widthAt(idx) ||
+        history_.heightAt(idx - 1) != history_.heightAt(idx))
+        return std::nullopt;
+    bool changed = false;
+    for (size_t k = 0; k < now->size(); ++k) {
+        const img::Layer &a = (*before)[k], &b = (*now)[k];
+        if (a.uid != b.uid) return std::nullopt;
+        const bool same = a.pixels.sameTiles(b.pixels) && a.x == b.x && a.y == b.y;
+        if (b.uid == active->uid) changed = !same;
+        else if (!same) return std::nullopt;
+    }
+    if (!changed) return std::nullopt;
+    return label;
+}
+
+void Session::fadePreview(int opacityPercent, img::BlendMode mode)
+{
+    img::Layer* layer = doc_.activeLayer();
+    if (!layer || !fadeable()) return;
+    const img::Layer* before = history_.layerAt(history_.index() - 1, layer->uid);
+    const img::Layer* after = history_.currentLayer(layer->uid);
+    if (!before || !after) return;
+    const img::Rect r = img::fadePixels(*layer, *before, *after, static_cast<uint8_t>(std::lround(std::clamp(opacityPercent, 0, 100) * 2.55)), mode);
+    emit pixelsChanged(QRect(r.x, r.y, r.w, r.h));
+}
+
+void Session::endFade(bool keep)
+{
+    const std::optional<QString> label = fadeable();
+    if (!label) return;
+    if (keep) {
+        commit(tr("Atténuer %1").arg(*label));
+        return;
+    }
+    revert(); // les pixels de l'état courant
+}
+
+bool Session::duplicateForMove()
+{
+    const int copy = doc_.duplicateLayer(doc_.active());
+    if (copy < 0) return false;
+    doc_.layer(copy).name = tr("%1 copie").arg(QString::fromStdString(doc_.layer(copy).name)).toStdString();
+    emit layersChanged();
+    emit pixelsChanged(docRect());
+    return true;
 }
 
 void Session::moveLayer(int delta)
@@ -334,6 +1173,15 @@ void Session::setGroupExpanded(int i, bool on)
     emit layersChanged();
 }
 
+bool Session::mergeVisible()
+{
+    if (!doc_.mergeVisible()) return false;
+    emit layersChanged();
+    emit pixelsChanged(docRect());
+    commit(tr("Fusionner les calques visibles"));
+    return true;
+}
+
 void Session::flatten()
 {
     if (doc_.layerCount() <= 1) return;
@@ -387,6 +1235,196 @@ void Session::setLayerOpacity(int i, int percent)
     emit pixelsChanged(docRect());
 }
 
+bool Session::canStyle(int i) const
+{
+    if (i < 0 || i >= doc_.layerCount()) return false;
+    const img::Layer& l = doc_.layer(i);
+    return !l.adjustment && !(l.locks & img::LockAll);
+}
+
+void Session::setStyleState(int i, std::optional<img::LayerStyle> style, img::BlendMode blend, int opacity, int fill, img::GlobalLight light,
+                            std::optional<img::AdvancedBlending> advanced)
+{
+    if (!canStyle(i)) return;
+    img::Layer& l = doc_.layer(i);
+    const bool styled = style && !style->items.empty();
+    if (l.background && (styled || blend != img::BlendMode::Normal || opacity < 100 || fill < 100 || (advanced && !advanced->isDefault()))) {
+        unlockBackground(l); // l'arrière-plan devient « Calque 0 » (Photoshop)
+        emit layersChanged();
+    }
+    l.style = styled ? std::make_shared<const img::LayerStyle>(std::move(*style)) : nullptr;
+    if (!l.background) {
+        l.blend = blend;
+        l.opacity = static_cast<uint8_t>(qBound(0, opacity, 100) * 255 / 100);
+        if (!l.group) l.fillOpacity = static_cast<uint8_t>(qBound(0, fill, 100) * 255 / 100);
+        if (advanced) l.advanced = *advanced;
+    }
+    doc_.light = light;
+    emit pixelsChanged(docRect());
+    emit layersChanged();
+}
+
+bool Session::setLayerStyle(int i, std::optional<img::LayerStyle> style, const QString& label)
+{
+    if (!canStyle(i)) return false;
+    const img::Layer& l = doc_.layer(i);
+    setStyleState(i, std::move(style), l.blend, l.opacity * 100 / 255, l.fillOpacity * 100 / 255, doc_.light);
+    if (!label.isEmpty()) commit(label);
+    return true;
+}
+
+bool Session::setLayerStyles(const std::vector<int>& layers, std::optional<img::LayerStyle> style, const QString& label)
+{
+    bool any = false;
+    for (int i : layers)
+        if (canStyle(i)) any = setLayerStyle(i, style, QString()) || any;
+    if (any) commit(label);
+    return any;
+}
+
+bool Session::setGlobalLight(img::GlobalLight light, const QString& label)
+{
+    doc_.light = light;
+    emit pixelsChanged(docRect());
+    if (!label.isEmpty()) commit(label);
+    return true;
+}
+
+img::TileBuffer Session::bakeStyled(const img::Layer& l) const
+{
+    // Le calque seul avec son style, sur un document transparent ; son masque de fusion reste à part, son masque
+    // vectoriel aussi, sauf pour un calque de forme dont il est la forme
+    img::Document t(doc_.width(), doc_.height());
+    t.addLayer("tmp");
+    img::Layer copy = l;
+    copy.mask.reset();
+    if (!l.shape) copy.vmask.reset();
+    copy.opacity = 255;
+    copy.blend = img::BlendMode::Normal;
+    copy.visible = true;
+    copy.clipped = false;
+    copy.background = false;
+    copy.group = false;
+    copy.depth = 0;
+    t.layer(0) = copy;
+    t.light = doc_.light;
+    img::TileBuffer pixels;
+    std::vector<uint8_t> buf(static_cast<size_t>(img::kTile) * img::kTile * 4);
+    for (int ty = 0; ty * img::kTile < doc_.height(); ++ty)
+        for (int tx = 0; tx * img::kTile < doc_.width(); ++tx) {
+            const img::Rect part = img::Rect{tx * img::kTile, ty * img::kTile, img::kTile, img::kTile}.intersected(doc_.bounds());
+            std::fill(buf.begin(), buf.end(), uint8_t(0));
+            t.composite(part, buf.data(), img::kTile * 4);
+            pixels.writeRect(part, buf.data(), img::kTile * 4);
+        }
+    pixels.pruneEmpty();
+    return pixels;
+}
+
+bool Session::rasterizeStyle()
+{
+    const int i = doc_.active();
+    if (!canStyle(i)) return false;
+    img::Layer& l = doc_.layer(i);
+    if (!l.style || !l.hasPixels() || l.text) return false;
+    l.pixels = bakeStyled(l);
+    l.x = l.y = 0;
+    l.style.reset();
+    l.fillOpacity = 255;
+    emit pixelsChanged(docRect());
+    emit layersChanged();
+    commit(tr("Pixelliser le style de calque"));
+    return true;
+}
+
+int Session::flattenAllEffects()
+{
+    if (isTransforming()) return 0;
+    int n = 0;
+    for (int i = 0; i < doc_.layerCount(); ++i) {
+        img::Layer& l = doc_.layer(i);
+        if (!l.style || l.group || l.adjustment) continue;
+        // Règle de PhotoCraft : le contenu (texte, forme, remplissage compris) devient des pixels avec ses effets ;
+        // les masques restent sur le calque
+        l.pixels = bakeStyled(l);
+        l.x = l.y = 0;
+        if (l.shape) l.vmask.reset();
+        l.shape = false;
+        l.fill.reset();
+        l.text.reset();
+        l.style.reset();
+        l.fillOpacity = 255;
+        ++n;
+    }
+    if (!n) return 0;
+    emit pixelsChanged(docRect());
+    emit layersChanged();
+    emit pathsChanged();
+    commit(tr("Aplatir tous les effets de calque"));
+    return n;
+}
+
+bool Session::applyStylePreset(const img::StylePreset& preset, bool add)
+{
+    bool any = false;
+    for (int i : doc_.selectedLayers()) {
+        if (!canStyle(i)) continue;
+        img::Layer& l = doc_.layer(i);
+        if (l.background) unlockBackground(l); // il devient « Calque 0 »
+        img::applyStylePreset(l, preset, add);
+        if (l.group) l.fillOpacity = 255; // un groupe n'a pas de fond
+        any = true;
+    }
+    if (!any) return false;
+    emit pixelsChanged(docRect());
+    emit layersChanged();
+    commit(tr("Appliquer le style"));
+    return true;
+}
+
+bool Session::createStyleLayers()
+{
+    const int i = doc_.active();
+    if (!canStyle(i) || doc_.createStyleLayers(i) == 0) return false;
+    emit pixelsChanged(docRect());
+    emit layersChanged();
+    commit(tr("Créer des calques"));
+    return true;
+}
+
+bool Session::setEffectVisible(int i, int effect, bool visible)
+{
+    if (!canStyle(i) || !doc_.layer(i).style) return false;
+    img::LayerStyle s = *doc_.layer(i).style;
+    if (effect < 0) s.enabled = visible;
+    else if (effect < static_cast<int>(s.items.size())) s.items[static_cast<size_t>(effect)].enabled = visible;
+    else return false;
+    doc_.layer(i).style = std::make_shared<const img::LayerStyle>(std::move(s));
+    emit pixelsChanged(docRect());
+    emit layersChanged();
+    commit(visible ? tr("Afficher l'effet de calque") : tr("Masquer l'effet de calque"));
+    return true;
+}
+
+void Session::setLayerFillOpacity(int i, int percent)
+{
+    if (i < 0 || i >= doc_.layerCount() || (doc_.layer(i).locks & img::LockAll) || doc_.layer(i).group) return;
+    const auto v = static_cast<uint8_t>(qBound(0, percent, 100) * 255 / 100);
+    if (doc_.layer(i).fillOpacity == v) return;
+    if (doc_.layer(i).background) { // comme l'opacité : l'arrière-plan devient « Calque 0 »
+        unlockBackground(doc_.layer(i));
+        emit layersChanged();
+    }
+    doc_.layer(i).fillOpacity = v;
+    emit pixelsChanged(docRect());
+}
+
+void Session::commitLayerFillOpacity()
+{
+    emit layersChanged();
+    commit(tr("Opacité du fond"));
+}
+
 void Session::commitLayerOpacity()
 {
     emit layersChanged();
@@ -399,20 +1437,105 @@ void Session::moveActiveLayerBy(int dx, int dy)
     if ((dx == 0 && dy == 0) || !layer || layer->positionLocked()) return;
     // Un masque délié se déplace seul quand il est la cible ; sinon le calque bouge (avec son masque s'il est lié)
     if (layer->mask && !layer->mask->linked && editingMask()) {
-        doc_.moveMaskBy(doc_.active(), dx, dy);
+        if (wrapMoves_) doc_.moveMaskWrapped(doc_.active(), dx, dy);
+        else doc_.moveMaskBy(doc_.active(), dx, dy);
         emit pixelsChanged(docRect());
         return;
     }
-    const std::vector<int> blocks = doc_.selectedBlocks();
+    std::vector<int> blocks = doc_.selectedBlocks();
+    // Les calques liés aux calques déplacés suivent
+    std::vector<uint32_t> links;
+    for (int i : doc_.selectedLayers())
+        if (doc_.layer(i).link) links.push_back(doc_.layer(i).link);
+    for (int i = 0; i < doc_.layerCount(); ++i)
+        if (doc_.layer(i).link && std::find(links.begin(), links.end(), doc_.layer(i).link) != links.end() &&
+            std::find(blocks.begin(), blocks.end(), i) == blocks.end() && !doc_.isSelected(i))
+            blocks.push_back(i);
     if (blocks.size() > 1 || layer->group) { // plusieurs calques, ou un groupe : tout son contenu
         for (int i : blocks)
-            if (!doc_.layer(i).positionLocked()) doc_.moveLayerBy(i, dx, dy);
+            if (!doc_.layer(i).positionLocked()) {
+                if (wrapMoves_) doc_.moveLayerWrapped(i, dx, dy);
+                else doc_.moveLayerBy(i, dx, dy);
+            }
+        emit pixelsChanged(docRect());
+        return;
+    }
+    if (wrapMoves_) {
+        doc_.moveLayerWrapped(doc_.active(), dx, dy);
         emit pixelsChanged(docRect());
         return;
     }
     const QRect before = toQRect(layer->bounds());
     doc_.moveLayerBy(doc_.active(), dx, dy);
     emit pixelsChanged(layer->mask ? docRect() : before.united(before.translated(dx, dy)));
+}
+
+QString Session::beginMoveSelected(bool duplicate, img::Rgba8 background)
+{
+    if (!doc_.hasSelection() || lifting_) return tr("Aucune sélection.");
+    img::Plane* target = paintTarget();
+    if (!target) return tr("Impossible de déplacer la sélection : le calque cible n'a pas de pixels.");
+    if (targetLocked()) return tr("Impossible de déplacer la sélection : les pixels du calque sont verrouillés.");
+    const img::Layer* layer = doc_.activeLayer();
+    if (!grayTarget() && layer && (layer->locks & (img::LockPosition | img::LockAll)))
+        return tr("Impossible de déplacer la sélection : la position du calque est verrouillée.");
+    // À la place des pixels : la couleur d'arrière-plan sur l'arrière-plan, son gris sur un masque ou une couche
+    std::optional<img::Rgba8> hole;
+    if (grayTarget()) hole = img::maskGray(background);
+    else if (layer && layer->transparencyLocked()) hole = background;
+    liftedFrom_.x = target->x;
+    liftedFrom_.y = target->y;
+    liftedFrom_.pixels = target->pixels;
+    lifting_ = img::liftSelection(*target, doc_.selection(), duplicate, hole, doc_.bounds());
+    liftedBy_ = {};
+    if (lifting_->bounds.empty()) {
+        lifting_.reset();
+        return tr("Impossible de déplacer la sélection : la zone sélectionnée est vide.");
+    }
+    moveSelectedTo(0, 0);
+    return {};
+}
+
+void Session::moveSelectedTo(int dx, int dy)
+{
+    if (!lifting_) return;
+    img::Plane* target = paintTarget();
+    if (!target) return;
+    const img::Rect before = lifting_->bounds.translated(liftedBy_.x(), liftedBy_.y());
+    const img::Rect changed = img::placeLifted(*target, *lifting_, dx, dy).united(before);
+    liftedBy_ = {dx, dy};
+    doc_.setSelection(img::translateMask(lifting_->selection, dx, dy));
+    emit pixelsChanged(QRect(changed.x, changed.y, changed.w, changed.h));
+    emit selectionChanged();
+}
+
+void Session::moveOutlineTo(const img::Mask& start, int dx, int dy)
+{
+    doc_.setSelection(img::translateMask(start, dx, dy));
+    emit selectionChanged();
+}
+
+void Session::endMoveOutline() { commit(tr("Déplacer la sélection")); }
+
+void Session::endMoveSelected()
+{
+    if (!lifting_) return;
+    const bool moved = !liftedBy_.isNull();
+    const img::Mask selection = lifting_->selection;
+    lifting_.reset();
+    if (!moved) { // un simple clic : rien ne change
+        if (img::Plane* target = paintTarget()) {
+            target->x = liftedFrom_.x;
+            target->y = liftedFrom_.y;
+            target->pixels = liftedFrom_.pixels;
+        }
+        doc_.setSelection(selection);
+        liftedFrom_.pixels.clear();
+        emit pixelsChanged(docRect());
+        return;
+    }
+    liftedFrom_.pixels.clear();
+    commit(tr("Déplacement"));
 }
 
 // ---------------------------------------------------------------- sélection
@@ -426,11 +1549,575 @@ void Session::setSelection(img::Mask mask, const QString& label)
     commit(label);
 }
 
+void Session::selectionBrush(const std::vector<QPointF>& points, float size, float hardness, float opacity, bool subtract)
+{
+    if (points.empty()) return;
+    std::vector<img::PointF> pts;
+    pts.reserve(points.size());
+    for (const QPointF& p : points) pts.push_back({static_cast<float>(p.x()), static_cast<float>(p.y())});
+    img::Mask m = img::selectionBrushStroke(doc_.selection(), doc_.width(), doc_.height(), pts, size, hardness, opacity, subtract);
+    setSelection(std::move(m), tr("Pinceau de sélection"));
+}
+
 void Session::combineSelection(const img::Mask& shape, img::Mask::Op op, const QString& label)
 {
     img::Mask result = doc_.hasSelection() ? doc_.selection() : img::Mask(doc_.width(), doc_.height());
     result.combine(shape, op);
     setSelection(std::move(result), label);
+}
+
+bool Session::magicWand(QPoint at, int sampleSize, int tolerance, bool contiguous, bool antialias, bool allLayers, img::Mask::Op op)
+{
+    if (!docRect().contains(at)) return false;
+    const img::Layer* layer = doc_.activeLayer();
+    QImage sample(doc_.width(), doc_.height(), QImage::Format_RGBA8888_Premultiplied);
+    sample.fill(Qt::transparent);
+    // Comme dans Photoshop : le calque actif (un groupe n'a pas de pixels : l'image fusionnée), ou tous les calques
+    if (allLayers || !layer || layer->group) doc_.composite(doc_.bounds(), sample.bits(), sample.bytesPerLine());
+    else layer->pixels.readRect(doc_.bounds().translated(-layer->x, -layer->y), sample.bits(), sample.bytesPerLine());
+    uint8_t reference[4];
+    img::averageSample(sample.constBits(), sample.width(), sample.height(), sample.bytesPerLine(), at.x(), at.y(), sampleSize, reference);
+    const bool within = doc_.hasSelection() && (op == img::Mask::Op::Subtract || op == img::Mask::Op::Intersect);
+    const img::Mask region = img::wandRegion(sample.constBits(), sample.width(), sample.height(), sample.bytesPerLine(), at.x(), at.y(), tolerance,
+                                             contiguous, antialias, sampleSize > 1 ? reference : nullptr, within ? &doc_.selection() : nullptr);
+    if (region.empty() && op != img::Mask::Op::Intersect && op != img::Mask::Op::Replace) return false;
+    combineSelection(region, op, tr("Baguette magique"));
+    return true;
+}
+
+namespace {
+
+// Pixels lus par les sélections intelligentes : le calque actif, ou l'image fusionnée (« Échantillonner tous les
+// calques », ou un calque sans pixels), en couleur droite
+img::QuickSampler smartSampler(const img::Document& doc, bool allLayers)
+{
+    const img::Layer* layer = doc.activeLayer();
+    const bool composite = allLayers || !layer || !layer->hasPixels();
+    return [&doc, layer, composite](img::Rect r, std::vector<std::array<float, 4>>& out) {
+        std::vector<uint8_t> px(static_cast<size_t>(r.w) * r.h * 4);
+        if (composite) doc.composite(r, px.data(), static_cast<std::ptrdiff_t>(r.w) * 4);
+        else layer->pixels.readRect(r.translated(-layer->x, -layer->y), px.data(), static_cast<std::ptrdiff_t>(r.w) * 4);
+        out.resize(static_cast<size_t>(r.w) * r.h);
+        for (size_t i = 0; i < out.size(); ++i) {
+            const uint8_t* p = &px[i * 4];
+            const float a = p[3] / 255.0f;
+            for (int c = 0; c < 3; ++c) out[i][static_cast<size_t>(c)] = p[3] ? std::min(1.0f, p[c] / 255.0f / a) : 0.0f;
+            out[i][3] = a;
+        }
+    };
+}
+
+img::Mask regionMask(const img::QuickRegion& region, int w, int h)
+{
+    std::vector<uint8_t> full(static_cast<size_t>(w) * h);
+    for (int y = 0; y < region.bounds.h; ++y)
+        std::copy_n(region.coverage.begin() + static_cast<std::ptrdiff_t>(y) * region.bounds.w, region.bounds.w,
+                    full.begin() + static_cast<std::ptrdiff_t>(region.bounds.y + y) * w + region.bounds.x);
+    return img::Mask::fromBytes(w, h, full.data(), w);
+}
+
+} // namespace
+
+bool Session::objectSelection(QRect r, const std::vector<QPointF>& lasso, bool allLayers, img::Mask::Op op, bool objectSubtract)
+{
+    const int w = doc_.width(), h = doc_.height();
+    std::vector<img::PointF> poly;
+    for (const QPointF& p : lasso) poly.push_back({static_cast<float>(p.x()), static_cast<float>(p.y())});
+    if (poly.size() >= 3) {
+        float x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f;
+        for (const img::PointF& p : poly) {
+            x0 = std::min(x0, p.x);
+            y0 = std::min(y0, p.y);
+            x1 = std::max(x1, p.x);
+            y1 = std::max(y1, p.y);
+        }
+        r = QRect(QPoint(static_cast<int>(std::floor(x0)), static_cast<int>(std::floor(y0))), QPoint(static_cast<int>(std::ceil(x1)) - 1, static_cast<int>(std::ceil(y1)) - 1));
+    }
+    r = r.intersected(docRect());
+    if (r.width() < 2 || r.height() < 2) return false;
+    const img::Mask shape = poly.size() >= 3 ? img::Mask::polygon(w, h, poly, true) : img::Mask::rect(w, h, toRect(r));
+    if (op == img::Mask::Op::Subtract && !objectSubtract) {
+        combineSelection(shape, op, tr("Sélection d'objet"));
+        return true;
+    }
+    std::vector<bool> inside;
+    if (poly.size() >= 3) {
+        inside.resize(static_cast<size_t>(r.width()) * r.height());
+        for (int y = 0; y < r.height(); ++y)
+            for (int x = 0; x < r.width(); ++x) inside[static_cast<size_t>(y) * r.width() + x] = shape.at(r.x() + x, r.y() + y) >= 128;
+    }
+    const auto region = img::objectSelect(smartSampler(doc_, allLayers), w, h, toRect(r), inside.empty() ? nullptr : &inside);
+    if (!region) return false;
+    combineSelection(regionMask(*region, w, h), op, tr("Sélection d'objet"));
+    return true;
+}
+
+std::string Session::sliceBaseName() const
+{
+    // Le nom du document sans extension, sans caractères interdits dans un nom de fichier
+    QString n = title();
+    if (const qsizetype dot = n.lastIndexOf(QLatin1Char('.')); dot > 0) n.truncate(dot);
+    QString out;
+    for (const QChar c : n) out += c.isLetterOrNumber() || c == QLatin1Char('-') || c == QLatin1Char('_') ? c : QLatin1Char('_');
+    return out.isEmpty() ? std::string("Sans_titre") : out.toStdString();
+}
+
+std::vector<img::ResolvedSlice> Session::resolvedSlices() const
+{
+    return img::resolveSlices(doc_.bounds(), doc_.slices, sliceBaseName());
+}
+
+void Session::commitSlices(const QString& label)
+{
+    emit slicesChanged();
+    commit(label);
+}
+
+void Session::addGuide(const img::Guide& g, const QString& label)
+{
+    doc_.guides.push_back(g);
+    emit guidesChanged();
+    if (!label.isEmpty()) commit(label);
+}
+
+void Session::moveGuide(int i, double position, const QString& label)
+{
+    if (i < 0 || i >= static_cast<int>(doc_.guides.size())) return;
+    doc_.guides[static_cast<size_t>(i)].position = position;
+    emit guidesChanged();
+    if (!label.isEmpty()) commit(label);
+}
+
+void Session::setGuides(std::vector<img::Guide> guides, const QString& label)
+{
+    if (guides == doc_.guides) return;
+    doc_.guides = std::move(guides);
+    emit guidesChanged();
+    if (!label.isEmpty()) commit(label);
+}
+
+void Session::removeGuides(std::vector<int> indices, const QString& label)
+{
+    std::sort(indices.begin(), indices.end(), std::greater<>());
+    bool any = false;
+    for (int i : indices)
+        if (i >= 0 && i < static_cast<int>(doc_.guides.size())) {
+            doc_.guides.erase(doc_.guides.begin() + i);
+            any = true;
+        }
+    if (!any) return;
+    emit guidesChanged();
+    if (!label.isEmpty()) commit(label);
+}
+
+bool Session::slicesFromGuides()
+{
+    // Comme dans Photoshop : les tranches existantes sont remplacées par une tranche par case de la grille des
+    // repères (bords du document compris)
+    std::vector<int> xs{0, doc_.width()}, ys{0, doc_.height()};
+    for (const img::Guide& g : doc_.guides) {
+        const int v = static_cast<int>(std::lround(g.position));
+        if (g.vertical && v > 0 && v < doc_.width()) xs.push_back(v);
+        if (!g.vertical && v > 0 && v < doc_.height()) ys.push_back(v);
+    }
+    std::sort(xs.begin(), xs.end());
+    xs.erase(std::unique(xs.begin(), xs.end()), xs.end());
+    std::sort(ys.begin(), ys.end());
+    ys.erase(std::unique(ys.begin(), ys.end()), ys.end());
+    if (xs.size() == 2 && ys.size() == 2) return false;
+    doc_.slices.clear();
+    uint32_t id = 0;
+    for (size_t j = 0; j + 1 < ys.size(); ++j)
+        for (size_t i = 0; i + 1 < xs.size(); ++i) {
+            img::Slice sl;
+            sl.id = ++id;
+            sl.rect = {xs[i], ys[j], xs[i + 1] - xs[i], ys[j + 1] - ys[j]};
+            doc_.slices.push_back(sl);
+        }
+    selectedSlices_.clear();
+    selectedAuto_.reset();
+    commitSlices(tr("Tranches d'après les repères"));
+    return true;
+}
+
+void Session::selectSlices(std::vector<uint32_t> ids, std::optional<QRect> autoRect)
+{
+    selectedSlices_ = std::move(ids);
+    selectedAuto_ = selectedSlices_.empty() ? autoRect : std::nullopt;
+    emit slicesChanged();
+}
+
+const img::Slice* Session::slice(uint32_t id) const
+{
+    for (const img::Slice& s : doc_.slices)
+        if (s.id == id) return &s;
+    return nullptr;
+}
+
+bool Session::moveSlicesBy(QPoint delta, const QString& label)
+{
+    bool moved = false;
+    for (img::Slice& s : doc_.slices)
+        if (std::find(selectedSlices_.begin(), selectedSlices_.end(), s.id) != selectedSlices_.end() && !delta.isNull()) {
+            s.rect.x += delta.x();
+            s.rect.y += delta.y();
+            if (s.origin == img::Slice::Origin::Layer) s.origin = img::Slice::Origin::User;
+            moved = true;
+        }
+    if (!moved) return false;
+    if (label.isEmpty()) emit slicesChanged();
+    else commitSlices(label);
+    return true;
+}
+
+bool Session::alignSlices(int mode)
+{
+    std::vector<img::Slice*> v;
+    for (img::Slice& s : doc_.slices)
+        if (std::find(selectedSlices_.begin(), selectedSlices_.end(), s.id) != selectedSlices_.end()) v.push_back(&s);
+    if (v.size() < (mode < 6 ? 2u : 3u)) return false;
+    const bool vertical = mode % 6 < 3; // haut, centre vertical, bas : déplacement vertical
+    const int part = mode % 3;          // 0 : bord de début, 1 : centre, 2 : bord de fin
+    const auto key = [&](const img::Slice* s) {
+        const int a = vertical ? s->rect.y : s->rect.x, len = vertical ? s->rect.h : s->rect.w;
+        return part == 0 ? 2 * a : part == 1 ? 2 * a + len : 2 * (a + len); // en demi-pixels
+    };
+    const auto shift = [&](img::Slice* s, int halfDelta) {
+        const int d = halfDelta / 2;
+        (vertical ? s->rect.y : s->rect.x) += d;
+        if (d && s->origin == img::Slice::Origin::Layer) s->origin = img::Slice::Origin::User;
+    };
+    const std::vector<img::Slice> before = doc_.slices;
+    if (mode < 6) {
+        int target = key(v[0]);
+        for (const img::Slice* s : v) target = part == 0 ? std::min(target, key(s)) : part == 2 ? std::max(target, key(s)) : target;
+        if (part == 1) {
+            // Centres : le milieu de l'ensemble
+            int lo = INT32_MAX, hi = INT32_MIN;
+            for (const img::Slice* s : v) {
+                lo = std::min(lo, 2 * (vertical ? s->rect.y : s->rect.x));
+                hi = std::max(hi, 2 * ((vertical ? s->rect.y + s->rect.h : s->rect.x + s->rect.w)));
+            }
+            target = (lo + hi) / 2;
+        }
+        for (img::Slice* s : v) shift(s, target - key(s));
+    } else {
+        // Répartir : les repères régulièrement espacés entre le premier et le dernier
+        std::sort(v.begin(), v.end(), [&](const img::Slice* a, const img::Slice* b) { return key(a) < key(b); });
+        const int first = key(v.front()), last = key(v.back());
+        for (size_t i = 1; i + 1 < v.size(); ++i) {
+            const int target = first + static_cast<int>(std::lround(static_cast<double>(last - first) * static_cast<double>(i) / static_cast<double>(v.size() - 1) / 2.0)) * 2;
+            shift(v[i], target - key(v[i]));
+        }
+    }
+    if (doc_.slices == before) return false;
+    commitSlices(mode < 6 ? tr("Aligner les tranches") : tr("Répartir les tranches"));
+    return true;
+}
+
+uint32_t Session::addSlice(QRect r, const QString& label)
+{
+    r = r.intersected(docRect());
+    if (r.isEmpty()) return 0;
+    img::Slice s;
+    for (const img::Slice& o : doc_.slices) s.id = std::max(s.id, o.id);
+    ++s.id;
+    s.rect = toRect(r);
+    doc_.slices.push_back(s);
+    commitSlices(label);
+    return s.id;
+}
+
+bool Session::setSliceRect(uint32_t id, QRect r, const QString& label)
+{
+    for (img::Slice& s : doc_.slices)
+        if (s.id == id) {
+            if (r.isEmpty()) return false;
+            s.rect = toRect(r);
+            if (s.origin == img::Slice::Origin::Layer) s.origin = img::Slice::Origin::User; // déplacée : elle ne suit plus le calque
+            if (label.isEmpty()) emit slicesChanged();
+            else commitSlices(label);
+            return true;
+        }
+    return false;
+}
+
+bool Session::deleteSlice(uint32_t id)
+{
+    const auto it = std::find_if(doc_.slices.begin(), doc_.slices.end(), [id](const img::Slice& s) { return s.id == id; });
+    if (it == doc_.slices.end()) return false;
+    doc_.slices.erase(it);
+    commitSlices(tr("Supprimer la tranche"));
+    return true;
+}
+
+bool Session::clearSlices()
+{
+    if (doc_.slices.empty()) return false;
+    doc_.slices.clear();
+    commitSlices(tr("Effacer les tranches"));
+    return true;
+}
+
+uint32_t Session::promoteSlice(QRect autoRect)
+{
+    return addSlice(autoRect, tr("Promouvoir la tranche"));
+}
+
+bool Session::setSliceOptions(uint32_t id, const img::Slice& options)
+{
+    for (img::Slice& s : doc_.slices)
+        if (s.id == id) {
+            img::Slice next = options;
+            next.id = s.id;
+            next.origin = s.origin;
+            next.layerUid = s.layerUid;
+            if (next.rect != s.rect && s.origin == img::Slice::Origin::Layer) next.origin = img::Slice::Origin::User;
+            if (next == s) return false;
+            s = next;
+            commitSlices(tr("Options de tranche"));
+            return true;
+        }
+    return false;
+}
+
+uint32_t Session::layerBasedSlice()
+{
+    const img::Layer* l = doc_.activeLayer();
+    if (!l) return 0;
+    const img::Rect b = img::contentBounds(*l).intersected(doc_.bounds());
+    if (b.empty()) return 0;
+    img::Slice s;
+    for (const img::Slice& o : doc_.slices) s.id = std::max(s.id, o.id);
+    ++s.id;
+    s.origin = img::Slice::Origin::Layer;
+    s.layerUid = l->uid;
+    s.rect = b;
+    doc_.slices.push_back(s);
+    commitSlices(tr("Nouvelle tranche d'après un calque"));
+    return s.id;
+}
+
+bool Session::reorderSlice(uint32_t id, SliceOrder order)
+{
+    auto& v = doc_.slices;
+    const auto it = std::find_if(v.begin(), v.end(), [id](const img::Slice& s) { return s.id == id; });
+    if (it == v.end()) return false;
+    const size_t i = static_cast<size_t>(it - v.begin());
+    size_t to = i;
+    switch (order) {
+    case SliceOrder::Front: to = v.size() - 1; break;
+    case SliceOrder::Forward: to = std::min(v.size() - 1, i + 1); break;
+    case SliceOrder::Backward: to = i > 0 ? i - 1 : 0; break;
+    case SliceOrder::Back: to = 0; break;
+    }
+    if (to == i) return false;
+    img::Slice s = v[i];
+    v.erase(v.begin() + static_cast<std::ptrdiff_t>(i));
+    v.insert(v.begin() + static_cast<std::ptrdiff_t>(to), s);
+    commitSlices(tr("Ordre des tranches"));
+    return true;
+}
+
+std::optional<std::vector<img::Slice>> Session::dividedSlices(uint32_t id, const std::vector<int>& xs, const std::vector<int>& ys) const
+{
+    std::vector<img::Slice> v = doc_.slices;
+    const auto it = std::find_if(v.begin(), v.end(), [id](const img::Slice& s) { return s.id == id; });
+    if (it == v.end()) return std::nullopt;
+    const img::Slice base = *it;
+    const img::Rect r = base.rect;
+    std::vector<int> cx{0}, cy{0};
+    for (int x : xs)
+        if (x > cx.back() && x < r.w) cx.push_back(x);
+    for (int y : ys)
+        if (y > cy.back() && y < r.h) cy.push_back(y);
+    cx.push_back(r.w);
+    cy.push_back(r.h);
+    if (cx.size() == 2 && cy.size() == 2) return std::nullopt;
+    uint32_t next = 0;
+    for (const img::Slice& o : v) next = std::max(next, o.id);
+    std::vector<img::Slice> parts;
+    for (size_t j = 0; j + 1 < cy.size(); ++j)
+        for (size_t i = 0; i + 1 < cx.size(); ++i) {
+            img::Slice p = base;
+            p.rect = {r.x + cx[i], r.y + cy[j], cx[i + 1] - cx[i], cy[j + 1] - cy[j]};
+            p.origin = img::Slice::Origin::User;
+            p.id = (i == 0 && j == 0) ? base.id : ++next;
+            if (i || j) p.name.clear();
+            parts.push_back(p);
+        }
+    const auto at = v.erase(it);
+    v.insert(at, parts.begin(), parts.end());
+    return v;
+}
+
+bool Session::divideSlice(uint32_t id, const std::vector<int>& xs, const std::vector<int>& ys)
+{
+    auto next = dividedSlices(id, xs, ys);
+    if (!next) return false;
+    doc_.slices = std::move(*next);
+    commitSlices(tr("Diviser la tranche"));
+    return true;
+}
+
+void Session::previewSlices(std::vector<img::Slice> slices)
+{
+    doc_.slices = std::move(slices);
+    emit slicesChanged();
+}
+
+int Session::layerAt(QPoint p, bool group) const
+{
+    if (!docRect().contains(p)) return -1;
+    for (int i = doc_.layerCount() - 1; i >= 0; --i) {
+        const img::Layer& l = doc_.layer(i);
+        if (l.group || l.isAdjustment() || !doc_.shown(i)) continue;
+        int a = l.hasPixels() ? l.pixelAt(p.x(), p.y()).a : 255;
+        if (a && l.vmask && l.vmask->enabled) {
+            const std::vector<uint8_t> cov = img::vectorMaskCoverage(*l.vmask, {p.x(), p.y(), 1, 1});
+            a = a * (cov.empty() ? 0 : cov[0]) / 255;
+        }
+        if (a && l.mask && l.mask->enabled) a = a * l.mask->value(p.x(), p.y()) / 255;
+        if (a <= 0) continue;
+        if (group)
+            for (int g = doc_.parentOf(i); g >= 0; g = doc_.parentOf(g)) i = g;
+        return i;
+    }
+    return -1;
+}
+
+bool Session::canAlign() const
+{
+    for (int i : doc_.selectedLayers())
+        if (!img::contentBounds(doc_.layer(i)).intersected(doc_.bounds()).empty() || doc_.layer(i).group) return true;
+    return false;
+}
+
+bool Session::canDistribute() const
+{
+    return doc_.selectedLayers().size() >= 3;
+}
+
+bool Session::alignLayers(int edge, QString* message)
+{
+    static const char* labels[6] = {QT_TR_NOOP("Aligner les bords supérieurs"), QT_TR_NOOP("Aligner les centres verticaux"),
+                                    QT_TR_NOOP("Aligner les bords inférieurs"), QT_TR_NOOP("Aligner les bords gauches"),
+                                    QT_TR_NOOP("Aligner les centres horizontaux"), QT_TR_NOOP("Aligner les bords droits")};
+    const img::AlignResult r = img::alignLayers(doc_, doc_.selectedLayers(), static_cast<img::AlignEdge>(std::clamp(edge, 0, 5)));
+    if (!r.ok) {
+        if (message) *message = QString::fromStdString(r.error);
+        return false;
+    }
+    if (!r.moved) return false;
+    emit pixelsChanged(docRect());
+    emit layersChanged();
+    commit(tr(labels[std::clamp(edge, 0, 5)]));
+    return true;
+}
+
+bool Session::distributeLayers(int kind, QString* message)
+{
+    const img::AlignResult r = img::distributeLayers(doc_, doc_.selectedLayers(), std::clamp(kind, 0, 7));
+    if (!r.ok) {
+        if (message) *message = QString::fromStdString(r.error);
+        return false;
+    }
+    if (!r.moved) return false;
+    emit pixelsChanged(docRect());
+    emit layersChanged();
+    commit(tr("Répartir"));
+    return true;
+}
+
+std::optional<img::Mask> Session::focusAreaMask(float range, float noise, bool soften) const
+{
+    // Toujours sur l'image fusionnée, comme PhotoCraft (« sampleAllLayers » vrai par défaut)
+    const auto region = img::focusArea(smartSampler(doc_, true), doc_.width(), doc_.height(), range, noise);
+    if (!region) return std::nullopt;
+    img::Mask m = regionMask(*region, doc_.width(), doc_.height());
+    if (soften) m = img::featherSelection(m, 1.0f, false);
+    return m;
+}
+
+bool Session::selectSky()
+{
+    const auto region = img::selectSky(smartSampler(doc_, true), doc_.width(), doc_.height());
+    if (!region) return false;
+    setSelection(regionMask(*region, doc_.width(), doc_.height()), tr("Ciel"));
+    return true;
+}
+
+bool Session::selectSubject(bool allLayers)
+{
+    const auto region = img::selectSubject(smartSampler(doc_, allLayers), doc_.width(), doc_.height());
+    if (!region) return false;
+    setSelection(regionMask(*region, doc_.width(), doc_.height()), tr("Sujet"));
+    return true;
+}
+
+bool Session::objectSelectionAt(QPointF p, bool allLayers, img::Mask::Op op)
+{
+    const auto region = img::objectAt(smartSampler(doc_, allLayers), doc_.width(), doc_.height(), static_cast<float>(p.x()), static_cast<float>(p.y()));
+    if (!region) return false;
+    combineSelection(regionMask(*region, doc_.width(), doc_.height()), op, tr("Sélection d'objet"));
+    return true;
+}
+
+bool Session::quickSelection(const std::vector<QPointF>& points, float size, bool allLayers, img::Mask::Op op)
+{
+    if (points.empty()) return false;
+    const img::Layer* layer = doc_.activeLayer();
+    const bool composite = allLayers || !layer || !layer->hasPixels();
+    // Comme Photoshop : le calque actif, ou l'image fusionnée avec « Échantillonner tous les calques »
+    const img::QuickSampler sampler = [&](img::Rect r, std::vector<std::array<float, 4>>& out) {
+        std::vector<uint8_t> px(static_cast<size_t>(r.w) * r.h * 4);
+        if (composite) doc_.composite(r, px.data(), static_cast<std::ptrdiff_t>(r.w) * 4);
+        else layer->pixels.readRect(r.translated(-layer->x, -layer->y), px.data(), static_cast<std::ptrdiff_t>(r.w) * 4);
+        out.resize(static_cast<size_t>(r.w) * r.h);
+        for (size_t i = 0; i < out.size(); ++i) {
+            const uint8_t* p = &px[i * 4];
+            const float a = p[3] / 255.0f;
+            for (int c = 0; c < 3; ++c) out[i][static_cast<size_t>(c)] = p[3] ? std::min(1.0f, p[c] / 255.0f / a) : 0.0f;
+            out[i][3] = a;
+        }
+    };
+    std::vector<std::pair<float, float>> pts;
+    for (const QPointF& p : points) pts.emplace_back(static_cast<float>(p.x()), static_cast<float>(p.y()));
+    const auto region = img::quickSelect(sampler, doc_.width(), doc_.height(), pts, size);
+    if (!region) return false;
+    std::vector<uint8_t> full(static_cast<size_t>(doc_.width()) * doc_.height());
+    for (int y = 0; y < region->bounds.h; ++y)
+        std::copy_n(region->coverage.begin() + static_cast<std::ptrdiff_t>(y) * region->bounds.w, region->bounds.w,
+                    full.begin() + static_cast<std::ptrdiff_t>(region->bounds.y + y) * doc_.width() + region->bounds.x);
+    combineSelection(img::Mask::fromBytes(doc_.width(), doc_.height(), full.data(), doc_.width()), op, tr("Sélection rapide"));
+    return true;
+}
+
+void Session::modifySelection(Modify kind, double value, bool atCanvasBounds)
+{
+    if (!doc_.hasSelection()) return;
+    const img::Mask& m = doc_.selection();
+    const int r = static_cast<int>(std::lround(value));
+    switch (kind) {
+    case Modify::Border: setSelection(img::borderSelection(m, r), tr("Cadre")); break;
+    case Modify::Smooth: setSelection(img::smoothSelection(m, r, atCanvasBounds), tr("Lisser")); break;
+    case Modify::Expand: setSelection(img::expandSelection(m, r, atCanvasBounds), tr("Dilater")); break;
+    case Modify::Contract: setSelection(img::contractSelection(m, r, atCanvasBounds), tr("Contracter")); break;
+    case Modify::Feather: setSelection(img::featherSelection(m, static_cast<float>(value), atCanvasBounds), tr("Contour progressif")); break;
+    }
+}
+
+void Session::growSelection(int tolerance, bool allLayers, bool contiguous)
+{
+    if (!doc_.hasSelection()) return;
+    // Comme la baguette magique : le calque actif, ou l'image fusionnée
+    const img::Layer* layer = doc_.activeLayer();
+    QImage sample(doc_.width(), doc_.height(), QImage::Format_RGBA8888_Premultiplied);
+    sample.fill(Qt::transparent);
+    if (allLayers || !layer || layer->group) doc_.composite(doc_.bounds(), sample.bits(), sample.bytesPerLine());
+    else layer->pixels.readRect(doc_.bounds().translated(-layer->x, -layer->y), sample.bits(), sample.bytesPerLine());
+    setSelection(img::growSelection(doc_.selection(), sample.constBits(), sample.bytesPerLine(), tolerance, contiguous),
+                 contiguous ? tr("Etendre") : tr("Généraliser"));
 }
 
 void Session::selectAll()
@@ -465,7 +2152,10 @@ QImage Session::copyImage(bool merged, QPoint* topLeft) const
     const img::Rect r = doc_.selection().bounds();
     QImage out(r.w, r.h, QImage::Format_RGBA8888_Premultiplied);
     if (merged) doc_.composite(r, out.bits(), out.bytesPerLine());
-    else if (editingMask()) layer->mask->pixels.readRect(r.translated(-layer->mask->x, -layer->mask->y), out.bits(), out.bytesPerLine()); // le masque, en gris
+    else if (grayTarget()) { // le masque ou la couche alpha, en gris
+        const img::Plane* g = const_cast<Session*>(this)->paintTarget();
+        g->pixels.readRect(r.translated(-g->x, -g->y), out.bits(), out.bytesPerLine());
+    }
     else layer->pixels.readRect(r.translated(-layer->x, -layer->y), out.bits(), out.bytesPerLine());
     img::maskPixels(out.bits(), r, out.bytesPerLine(), doc_.selection());
     if (topLeft) *topLeft = QPoint(r.x, r.y);
@@ -485,7 +2175,7 @@ bool Session::clearSelected(const QString& label, img::Rgba8 background)
 {
     img::Layer* layer = doc_.activeLayer();
     if (!layer || !doc_.hasSelection() || targetLocked()) return false;
-    if (editingMask()) return painted(img::fillColor(*layer->mask, doc_.bounds(), img::maskGray(background), doc_.selection(), {}), label);
+    if (grayTarget()) return painted(img::fillColor(*paintTarget(), doc_.bounds(), img::maskGray(background), doc_.selection(), {}), label);
     if (layer->transparencyLocked()) { // pixels transparents verrouillés : la sélection prend l'arrière-plan
         img::FillOptions keep;
         keep.preserveTransparency = true;
@@ -494,7 +2184,7 @@ bool Session::clearSelected(const QString& label, img::Rgba8 background)
     return painted(img::clearPixels(*layer, doc_.bounds(), doc_.selection()), label);
 }
 
-void Session::pasteImage(const QImage& image, QPoint topLeft)
+void Session::pasteImage(const QImage& image, QPoint topLeft, int into)
 {
     if (image.isNull()) return;
     const QImage rgba = image.convertToFormat(QImage::Format_RGBA8888_Premultiplied);
@@ -503,29 +2193,286 @@ void Session::pasteImage(const QImage& image, QPoint topLeft)
     layer.x = topLeft.x();
     layer.y = topLeft.y();
     layer.pixels.writeRect({0, 0, rgba.width(), rgba.height()}, rgba.constBits(), rgba.bytesPerLine());
+    if (into != 0 && doc_.hasSelection()) {
+        layer.mask = img::maskFromSelection(doc_.selection(), into > 0);
+        layer.mask->linked = false; // comme dans Photoshop : l'image se déplace sous le masque
+    }
     if (doc_.hasSelection()) {
         lastSelection_ = doc_.selection();
         doc_.clearSelection();
         emit selectionChanged();
     }
     emit layersChanged();
-    emit pixelsChanged(QRect(topLeft, rgba.size()));
-    commit(tr("Coller"));
+    emit pixelsChanged(into != 0 ? docRect() : QRect(topLeft, rgba.size()));
+    commit(into > 0 ? tr("Coller dedans") : into < 0 ? tr("Coller dehors") : tr("Coller"));
 }
 
 // ---------------------------------------------------------------- remplissages
 
-bool Session::fill(img::Rgba8 color, const img::FillOptions& options, const QString& label)
+bool Session::fill(img::Rgba8 color, const img::FillOptions& options, const QString& label, const img::Pattern* pattern)
 {
     img::Plane* target = paintTarget();
     if (!target || targetLocked()) return false;
     img::FillOptions o = options;
-    if (editingMask()) o.preserveTransparency = false; // un masque n'a pas de transparence
+    if (grayTarget()) o.preserveTransparency = false; // un masque n'a pas de transparence
     else if (doc_.activeLayer()->transparencyLocked()) o.preserveTransparency = true;
+    if (pattern) return painted(img::fillPattern(*target, doc_.bounds(), *pattern, doc_.selection(), o, grayTarget()), label);
     return painted(img::fillColor(*target, doc_.bounds(), targetColor(color), doc_.selection(), o), label);
 }
 
-bool Session::bucketFill(QPoint at, img::Rgba8 color, int tolerance, bool contiguous, bool antialias, bool allLayers, const img::FillOptions& options)
+bool Session::hasLayerPath() const
+{
+    const img::Layer* l = doc_.activeLayer();
+    return l && l->vmask;
+}
+
+QString Session::layerPathName() const
+{
+    const img::Layer* l = doc_.activeLayer();
+    if (!l || !l->vmask) return {};
+    return QString::fromStdString(l->name) + (l->shape ? tr(" Tracé de forme") : tr(" Masque vectoriel"));
+}
+
+void Session::setActivePath(int index)
+{
+    if (index == kLayerPath && !hasLayerPath()) return;
+    if (index < kLayerPath || index >= static_cast<int>(doc_.paths.size()) || index == doc_.activePath) return;
+    doc_.activePath = index;
+    emit pathsChanged();
+}
+
+img::Path* Session::pathAt(int index)
+{
+    if (index == kLayerPath) {
+        img::Layer* l = doc_.activeLayer();
+        return l && l->vmask ? &l->vmask->path : nullptr;
+    }
+    return index >= 0 && index < static_cast<int>(doc_.paths.size()) ? &doc_.paths[static_cast<size_t>(index)].path : nullptr;
+}
+
+int Session::drawingPath()
+{
+    if (doc_.activePath >= 0 || (doc_.activePath == kLayerPath && hasLayerPath())) return doc_.activePath;
+    // Un nouveau tracé de travail remplace l'ancien, comme dans Photoshop
+    for (size_t i = 0; i < doc_.paths.size(); ++i)
+        if (doc_.paths[i].work) {
+            doc_.paths.erase(doc_.paths.begin() + static_cast<std::ptrdiff_t>(i));
+            break;
+        }
+    doc_.paths.push_back({tr("Tracé de travail").toStdString(), {}, true});
+    doc_.activePath = static_cast<int>(doc_.paths.size()) - 1;
+    emit pathsChanged();
+    return doc_.activePath;
+}
+
+void Session::pathEdited(const QString& label, bool commitNow)
+{
+    if (doc_.activePath == kLayerPath) {
+        // Le masque vectoriel change l'image
+        emit pixelsChanged(docRect());
+        emit layersChanged();
+    }
+    emit pathsChanged();
+    if (commitNow) commit(label);
+}
+
+QString Session::nextPathName() const
+{
+    for (int n = 1;; ++n) {
+        const std::string name = tr("Tracé %1").arg(n).toStdString();
+        if (std::none_of(doc_.paths.begin(), doc_.paths.end(), [&](const img::NamedPath& p) { return p.name == name; })) return QString::fromStdString(name);
+    }
+}
+
+int Session::newPath(const QString& name)
+{
+    // Les tracés enregistrés passent avant le tracé de travail
+    auto at = std::find_if(doc_.paths.begin(), doc_.paths.end(), [](const img::NamedPath& p) { return p.work; });
+    const auto index = at - doc_.paths.begin();
+    doc_.paths.insert(at, {name.toStdString(), {}, false});
+    doc_.activePath = static_cast<int>(index);
+    pathEdited(tr("Nouveau tracé"));
+    return static_cast<int>(index);
+}
+
+void Session::savePath(int index, const QString& name)
+{
+    if (!pathAt(index)) return;
+    img::NamedPath p = doc_.paths[static_cast<size_t>(index)];
+    p.work = false;
+    p.name = name.toStdString();
+    doc_.paths.erase(doc_.paths.begin() + index);
+    auto at = std::find_if(doc_.paths.begin(), doc_.paths.end(), [](const img::NamedPath& q) { return q.work; });
+    const auto pos = at - doc_.paths.begin();
+    doc_.paths.insert(at, std::move(p));
+    doc_.activePath = static_cast<int>(pos);
+    pathEdited(tr("Enregistrer le tracé"));
+}
+
+void Session::renamePath(int index, const QString& name)
+{
+    if (index < 0 || !pathAt(index) || name.isEmpty() || doc_.paths[static_cast<size_t>(index)].name == name.toStdString()) return;
+    doc_.paths[static_cast<size_t>(index)].name = name.toStdString();
+    pathEdited(tr("Renommer le tracé"));
+}
+
+int Session::duplicatePath(int index)
+{
+    if (!pathAt(index)) return -1;
+    img::NamedPath copy = index == kLayerPath ? img::NamedPath{layerPathName().toStdString(), *pathAt(index), false} : doc_.paths[static_cast<size_t>(index)];
+    copy.work = false;
+    copy.name += tr(" copie").toStdString();
+    auto at = std::find_if(doc_.paths.begin(), doc_.paths.end(), [](const img::NamedPath& q) { return q.work; });
+    const auto pos = at - doc_.paths.begin();
+    doc_.paths.insert(at, std::move(copy));
+    doc_.activePath = static_cast<int>(pos);
+    pathEdited(tr("Dupliquer le tracé"));
+    return static_cast<int>(pos);
+}
+
+void Session::deletePath(int index)
+{
+    if (!pathAt(index)) return;
+    if (index == kLayerPath) {
+        // Le masque vectoriel du calque (un calque de forme garde sa forme : Photoshop ne la supprime pas ici)
+        img::Layer* l = doc_.activeLayer();
+        if (l->shape) return;
+        l->vmask.reset();
+        doc_.activePath = -1;
+        emit pixelsChanged(docRect());
+        emit layersChanged();
+        pathEdited(tr("Supprimer le masque vectoriel"));
+        return;
+    }
+    doc_.paths.erase(doc_.paths.begin() + index);
+    doc_.activePath = -1;
+    pathEdited(tr("Supprimer le tracé"));
+}
+
+bool Session::selectionFromPath(int index, double feather, bool antialias, img::Mask::Op op)
+{
+    const img::Path* p = pathAt(index);
+    if (!p || p->empty()) return false;
+    img::Mask shape = img::pathMask(*p, doc_.width(), doc_.height(), antialias);
+    if (feather > 0) shape = img::featherSelection(shape, static_cast<float>(feather), false);
+    // Soustraire ou couper sans sélection : il ne reste rien
+    if (!doc_.hasSelection() && (op == img::Mask::Op::Subtract || op == img::Mask::Op::Intersect)) return false;
+    if (op == img::Mask::Op::Replace || !doc_.hasSelection()) {
+        setSelection(std::move(shape), tr("Définir une sélection"));
+    } else {
+        combineSelection(shape, op, tr("Définir une sélection"));
+    }
+    return true;
+}
+
+bool Session::fillPath(int index, img::Rgba8 color, const img::FillOptions& options, double feather, bool antialias, const img::Pattern* pattern)
+{
+    const img::Path* p = pathAt(index);
+    img::Plane* target = paintTarget();
+    if (!p || p->empty() || !target || targetLocked()) return false;
+    img::Mask area = img::pathMask(*p, doc_.width(), doc_.height(), antialias);
+    if (feather > 0) area = img::featherSelection(area, static_cast<float>(feather), false);
+    // Avec une sélection, seule sa partie est remplie
+    if (doc_.hasSelection()) area.combine(doc_.selection(), img::Mask::Op::Intersect);
+    img::FillOptions o = options;
+    if (grayTarget()) o.preserveTransparency = false;
+    else if (doc_.activeLayer()->transparencyLocked()) o.preserveTransparency = true;
+    if (pattern) return painted(img::fillPattern(*target, doc_.bounds(), *pattern, area, o, grayTarget()), tr("Remplir le tracé"));
+    return painted(img::fillColor(*target, doc_.bounds(), targetColor(color), area, o), tr("Remplir le tracé"));
+}
+
+bool Session::strokePath(int index, const img::BrushSettings& brush, img::Rgba8 color, bool erase, bool simulatePressure)
+{
+    const img::Path* p = pathAt(index);
+    img::Plane* target = paintTarget();
+    if (!p || p->empty() || !target || targetLocked()) return false;
+    const bool mask = grayTarget();
+    const bool keepAlpha = !mask && doc_.activeLayer()->transparencyLocked();
+    if (mask && erase) color = targetColor({255, 255, 255, 255}); // sur un masque, la gomme peint le blanc
+    img::BrushSettings b = brush;
+    if (simulatePressure) b.pressureSize = true;
+    img::Rect changed{};
+    for (const img::Subpath& s : p->subpaths) {
+        std::vector<img::PathPoint> pts = img::flatten(s, 0.1);
+        if (pts.empty()) continue;
+        if (s.closed) pts.push_back(pts.front());
+        // Longueur, pour la pression simulée (0 aux deux bouts, 1 au milieu)
+        std::vector<double> at(pts.size(), 0.0);
+        for (size_t i = 1; i < pts.size(); ++i) at[i] = at[i - 1] + std::hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
+        const double total = std::max(at.back(), 1e-9);
+        const auto pressure = [&](size_t i) { return simulatePressure ? static_cast<float>(std::sin(3.14159265358979323846 * at[i] / total)) : 1.0f; };
+        img::BrushStroke stroke(*target, b, mask ? targetColor(color) : color, erase && !mask && !keepAlpha, doc_.bounds(), doc_.selection());
+        stroke.setPreserveTransparency(keepAlpha);
+        changed = changed.united(stroke.begin(static_cast<float>(pts[0].x), static_cast<float>(pts[0].y), pressure(0)));
+        for (size_t i = 1; i < pts.size(); ++i) changed = changed.united(stroke.lineTo(static_cast<float>(pts[i].x), static_cast<float>(pts[i].y), pressure(i)));
+    }
+    return painted(changed, tr("Contour du tracé"));
+}
+
+bool Session::workPathFromPath(img::Path p, const QString& label)
+{
+    if (p.empty()) return false;
+    for (size_t i = 0; i < doc_.paths.size(); ++i)
+        if (doc_.paths[i].work) {
+            doc_.paths.erase(doc_.paths.begin() + static_cast<std::ptrdiff_t>(i));
+            break;
+        }
+    doc_.paths.push_back({tr("Tracé de travail").toStdString(), std::move(p), true});
+    doc_.activePath = static_cast<int>(doc_.paths.size()) - 1;
+    pathEdited(label);
+    return true;
+}
+
+bool Session::changeActiveText(const std::function<img::TextContent(const img::TextContent&)>& f, const QString& label)
+{
+    const img::Layer* l = doc_.activeLayer();
+    if (!l || !l->text) return false;
+    const img::TextContent t = f(*l->text);
+    if (t == *l->text) return false;
+    setLayerText(doc_.active(), t);
+    commit(label);
+    return true;
+}
+
+bool Session::convertTextToShape()
+{
+    img::Layer* l = doc_.activeLayer();
+    if (!l || !l->text) return false;
+    img::Path outline = textOutline(*l->text);
+    img::FillContent f;
+    f.color = l->text->color;
+    l->text.reset();
+    l->pixels = img::TileBuffer();
+    l->x = l->y = 0;
+    l->fill = std::make_shared<const img::FillContent>(f);
+    l->vmask = img::VectorMask{std::move(outline)};
+    l->shape = true;
+    doc_.activePath = kLayerPath;
+    emit layersChanged();
+    emit pathsChanged();
+    emit pixelsChanged(docRect());
+    commit(tr("Convertir en forme"));
+    return true;
+}
+
+bool Session::workPathFromSelection(double tolerance)
+{
+    if (!doc_.hasSelection()) return false;
+    img::Path p = img::traceSelection(doc_.selection(), tolerance);
+    if (p.empty()) return false;
+    for (size_t i = 0; i < doc_.paths.size(); ++i)
+        if (doc_.paths[i].work) {
+            doc_.paths.erase(doc_.paths.begin() + static_cast<std::ptrdiff_t>(i));
+            break;
+        }
+    doc_.paths.push_back({tr("Tracé de travail").toStdString(), std::move(p), true});
+    doc_.activePath = static_cast<int>(doc_.paths.size()) - 1;
+    pathEdited(tr("Créer un tracé de travail"));
+    return true;
+}
+
+bool Session::bucketFill(QPoint at, img::Rgba8 color, int tolerance, bool contiguous, bool antialias, bool allLayers, const img::FillOptions& options,
+                         const img::Pattern* pattern)
 {
     img::Plane* layer = paintTarget();
     if (!layer || !docRect().contains(at) || targetLocked()) return false;
@@ -534,13 +2481,85 @@ bool Session::bucketFill(QPoint at, img::Rgba8 color, int tolerance, bool contig
     QImage sample(doc_.width(), doc_.height(), QImage::Format_RGBA8888_Premultiplied);
     if (allLayers) doc_.composite(doc_.bounds(), sample.bits(), sample.bytesPerLine());
     else layer->pixels.readRect(doc_.bounds().translated(-layer->x, -layer->y), sample.bits(), sample.bytesPerLine());
-    img::Mask region = img::floodRegion(sample.constBits(), sample.width(), sample.height(), sample.bytesPerLine(), at.x(), at.y(), tolerance, contiguous, antialias);
+    const bool locked = !grayTarget() && doc_.activeLayer()->transparencyLocked();
+    img::Mask region = img::bucketRegion(sample.constBits(), sample.width(), sample.height(), sample.bytesPerLine(), at.x(), at.y(), tolerance,
+                                         contiguous, antialias, locked && !allLayers);
     if (doc_.hasSelection()) region.combine(doc_.selection(), img::Mask::Op::Intersect);
     if (region.empty()) return false;
     img::FillOptions o = options;
-    if (editingMask()) o.preserveTransparency = false;
+    if (grayTarget()) o.preserveTransparency = false;
     else if (doc_.activeLayer()->transparencyLocked()) o.preserveTransparency = true;
+    if (pattern) return painted(img::fillPattern(*layer, doc_.bounds(), *pattern, region, o, grayTarget()), tr("Pot de peinture"));
     return painted(img::fillColor(*layer, doc_.bounds(), targetColor(color), region, o), tr("Pot de peinture"));
+}
+
+std::optional<img::Pattern> Session::patternFromImage() const
+{
+    img::Rect r = doc_.bounds();
+    if (doc_.hasSelection()) {
+        // Comme Photoshop : une sélection rectangulaire sans contour progressif
+        const img::Mask& sel = doc_.selection();
+        r = sel.bounds().intersected(doc_.bounds());
+        if (r.empty()) return std::nullopt;
+        std::vector<uint8_t> row(static_cast<size_t>(r.w));
+        for (int y = r.y; y < r.bottom(); ++y) {
+            sel.readRow(y, r.x, r.w, row.data());
+            if (std::any_of(row.begin(), row.end(), [](uint8_t v) { return v != 255; })) return std::nullopt;
+        }
+    }
+    img::Pattern p{{}, r.w, r.h, std::vector<uint8_t>(static_cast<size_t>(r.w) * r.h * 4)};
+    doc_.composite(r, p.rgba.data(), static_cast<std::ptrdiff_t>(r.w) * 4);
+    return p;
+}
+
+bool Session::magicEraser(QPoint at, int tolerance, bool antialias, bool contiguous, bool allLayers, int opacity, img::Rgba8 background)
+{
+    img::Layer* layer = doc_.activeLayer();
+    if (!layer || !docRect().contains(at) || targetLocked()) return false;
+    const img::Rect bounds = doc_.bounds();
+    QImage sample(doc_.width(), doc_.height(), QImage::Format_RGBA8888_Premultiplied);
+    if (allLayers) doc_.composite(bounds, sample.bits(), sample.bytesPerLine());
+    else paintTarget()->pixels.readRect(bounds.translated(-paintTarget()->x, -paintTarget()->y), sample.bits(), sample.bytesPerLine());
+    // Avec une sélection nette (pixels tout ou rien), la zone contiguë se cherche dans son rectangle englobant,
+    // pixels sélectionnés ou non ; un clic hors de ce rectangle ne trouve rien (mesuré par PhotoCraft)
+    img::Rect area = bounds;
+    if (contiguous && !allLayers && doc_.hasSelection()) {
+        const img::Rect sb = doc_.selection().bounds().intersected(bounds);
+        bool hard = !sb.empty();
+        for (int y = sb.y; y < sb.bottom() && hard; ++y)
+            for (int x = sb.x; x < sb.right() && hard; ++x) {
+                const uint8_t v = doc_.selection().at(x, y);
+                hard = v == 0 || v == 255;
+            }
+        if (hard) area = sb;
+    }
+    if (!area.contains(at.x(), at.y())) return false;
+    const uint8_t* origin = sample.constBits() + area.y * sample.bytesPerLine() + area.x * 4;
+    const img::Mask local = img::wandRegion(origin, area.w, area.h, sample.bytesPerLine(), at.x() - area.x, at.y() - area.y, tolerance, contiguous,
+                                            antialias, nullptr, nullptr, true);
+    if (local.empty()) return false;
+    std::vector<uint8_t> full(static_cast<size_t>(doc_.width()) * doc_.height(), 0);
+    for (int y = 0; y < area.h; ++y) local.readRow(y, 0, area.w, &full[static_cast<size_t>(area.y + y) * doc_.width() + area.x]);
+    const img::Mask region = img::Mask::fromBytes(doc_.width(), doc_.height(), full.data(), doc_.width());
+    // Photoshop rend l'arrière-plan transparent : il devient d'abord un calque ordinaire
+    const bool converted = !grayTarget() && layer->background;
+    if (converted) {
+        unlockBackground(*layer);
+        emit layersChanged();
+    }
+    const bool lock = grayTarget() || layer->transparencyLocked();
+    const img::Rgba8 seed = paintTarget()->pixelAt(at.x(), at.y());
+    // Opacité : 255 pas en 8 bits (50 % donne 128) ; couleur d'arrière-plan avec tous les calques ou depuis un
+    // pixel transparent : non mesuré, opacité / 100
+    const float pct = static_cast<float>(std::clamp(opacity, 1, 100));
+    const float amount = lock && (allLayers || seed.a == 0) ? pct / 100 : std::round(pct * 255 / 100) / 255;
+    const img::Rgba8 color = targetColor(background);
+    const img::Rect dirty = img::magicErase(*paintTarget(), bounds, region, amount, doc_.selection(), lock ? &color : nullptr);
+    if (dirty.empty()) {
+        if (converted) commit(tr("Gomme magique"));
+        return converted;
+    }
+    return painted(dirty, tr("Gomme magique"));
 }
 
 bool Session::gradient(QPointF from, QPointF to, const img::GradientOptions& options)
@@ -551,7 +2570,13 @@ bool Session::gradient(QPointF from, QPointF to, const img::GradientOptions& opt
     img::GradientOptions o = options;
     o.from = targetColor(o.from);
     o.to = targetColor(o.to);
-    if (editingMask()) o.fill.preserveTransparency = false;
+    if (grayTarget()) // masque : les arrêts passent en gris, opaques
+        for (auto& [t, c] : o.stops) {
+            const img::Rgba8 g = img::maskGray({static_cast<uint8_t>(std::lround(c[0] * 255)), static_cast<uint8_t>(std::lround(c[1] * 255)),
+                                                static_cast<uint8_t>(std::lround(c[2] * 255)), 255});
+            c = {g.r / 255.0f, g.g / 255.0f, g.b / 255.0f, 1.0f};
+        }
+    if (grayTarget()) o.fill.preserveTransparency = false;
     else if (doc_.activeLayer()->transparencyLocked()) o.fill.preserveTransparency = true;
     return painted(img::fillGradient(*layer, doc_.bounds(), a, b, o, doc_.selection()), tr("Dégradé"));
 }
@@ -560,11 +2585,31 @@ bool Session::gradient(QPointF from, QPointF to, const img::GradientOptions& opt
 
 void Session::geometryChanged(QSize before, const QString& label)
 {
+    renderTextLayers(); // le texte reste net : il est redessiné à sa nouvelle place
     if (before != docRect().size()) emit sizeChanged();
     emit layersChanged();
     emit pixelsChanged(docRect());
     emit selectionChanged();
+    emit pathsChanged();
+    emit notesChanged();
+    emit countsChanged();
     commit(label);
+}
+
+void Session::mapSamplers(const std::function<QPoint(QPoint)>& f)
+{
+    // Les points d'échantillonnage restent sur le même pixel de l'image ; ceux qui sortent du document disparaissent
+    std::vector<QPoint> out;
+    std::vector<int> modes;
+    for (size_t i = 0; i < samplers_.size(); ++i)
+        if (const QPoint q = f(samplers_[i]); docRect().contains(q)) {
+            out.push_back(q);
+            modes.push_back(samplerModes_[i]);
+        }
+    if (out == samplers_) return;
+    samplers_ = std::move(out);
+    samplerModes_ = std::move(modes);
+    syncSamplers();
 }
 
 void Session::crop(const QRect& r, bool deletePixels, const QString& label, img::Rgba8 fill)
@@ -572,16 +2617,36 @@ void Session::crop(const QRect& r, bool deletePixels, const QString& label, img:
     if (r.isEmpty() || (r == docRect() && !deletePixels)) return;
     const QSize before = docRect().size();
     img::cropDocument(doc_, toRect(r), deletePixels);
+    mapSamplers([r](QPoint p) { return p - r.topLeft(); });
     // L'arrière-plan n'a pas de transparence : ce qui s'ajoute prend la couleur demandée
     if (doc_.hasBackground()) img::fillBehind(doc_.layer(0), doc_.bounds(), fill);
     geometryChanged(before, label);
 }
 
-void Session::resizeImage(int width, int height, img::Resample method)
+bool Session::perspectiveCrop(const img::Quad& q, int width, int height, img::Rgba8 fill)
 {
-    if (width < 1 || height < 1 || QSize(width, height) == docRect().size()) return;
+    const QSize before = docRect().size();
+    if (!img::perspectiveCrop(doc_, q, width, height)) return false;
+    if (doc_.hasBackground()) img::fillBehind(doc_.layer(0), doc_.bounds(), fill);
+    geometryChanged(before, tr("Correction de perspective par recadrage"));
+    return true;
+}
+
+void Session::resizeImage(int width, int height, img::Resample method, double resolution)
+{
+    const bool sameSize = QSize(width, height) == docRect().size();
+    const bool sameRes = resolution <= 0 || std::abs(resolution - doc_.resolution) < 1e-6;
+    if (width < 1 || height < 1 || (sameSize && sameRes)) return;
+    if (resolution > 0) doc_.resolution = resolution;
+    if (sameSize) { // la résolution seule : rien ne change dans les pixels
+        commit(tr("Taille de l'image"));
+        return;
+    }
     const QSize before = docRect().size();
     img::resizeDocument(doc_, width, height, method);
+    mapSamplers([&](QPoint p) {
+        return QPoint(static_cast<int>((p.x() + 0.5) * width / before.width()), static_cast<int>((p.y() + 0.5) * height / before.height()));
+    });
     geometryChanged(before, tr("Taille de l'image"));
 }
 
@@ -589,14 +2654,66 @@ void Session::turn(img::Turn turn)
 {
     const QSize before = docRect().size();
     img::turnDocument(doc_, turn);
+    const int w = before.width(), h = before.height();
+    mapSamplers([&](QPoint p) {
+        switch (turn) {
+        case img::Turn::Rotate180: return QPoint(w - 1 - p.x(), h - 1 - p.y());
+        case img::Turn::Rotate90Cw: return QPoint(h - 1 - p.y(), p.x());
+        case img::Turn::Rotate90Ccw: return QPoint(p.y(), w - 1 - p.x());
+        case img::Turn::FlipHorizontal: return QPoint(w - 1 - p.x(), p.y());
+        case img::Turn::FlipVertical: return QPoint(p.x(), h - 1 - p.y());
+        }
+        return p;
+    });
     const bool flip = turn == img::Turn::FlipHorizontal || turn == img::Turn::FlipVertical;
     geometryChanged(before, flip ? tr("Symétrie de la zone de travail") : tr("Rotation de l'image"));
 }
 
 void Session::turnLayer(img::Turn turn)
 {
+    if (const std::vector<int> many = transformMembers(); !many.empty()) {
+        // Groupe ou plusieurs calques : ils tournent ensemble, autour du centre de leur cadre commun
+        img::Rect frame;
+        for (int i : many) {
+            const img::Layer& l = doc_.layer(i);
+            if (positionLockedByUser(l) || l.pixelsLocked()) return;
+            frame = frame.united(img::layerFrame(l));
+        }
+        if (frame.empty()) return;
+        for (int i : many) {
+            img::Layer& l = doc_.layer(i);
+            if (img::layerFrame(l).empty()) continue;
+            unlockBackground(l);
+            img::turnLayer(l, turn, &frame);
+        }
+        const bool flip = turn == img::Turn::FlipHorizontal || turn == img::Turn::FlipVertical;
+        geometryChanged(docRect().size(), flip ? tr("Symétrie") : tr("Rotation"));
+        return;
+    }
     img::Layer* layer = doc_.activeLayer();
-    if (!layer || layer->group || positionLockedByUser(*layer) || layer->pixelsLocked() || img::contentBounds(*layer).empty()) return;
+    if (!layer || layer->group || positionLockedByUser(*layer) || layer->pixelsLocked()) return;
+    if (doc_.hasSelection() && !editingMask() && layer->hasPixels() && !layer->text && !layer->shape && !layer->adjustment) {
+        // Avec une sélection, seuls les pixels sélectionnés tournent, autour du centre de leur cadre (Photoshop) ;
+        // la sélection les suit
+        if (!beginTransform()) return;
+        const img::Rect b = toRect(floating_->rect);
+        const bool quarter = turn == img::Turn::Rotate90Cw || turn == img::Turn::Rotate90Ccw;
+        const int ow = quarter ? b.h : b.w, oh = quarter ? b.w : b.h;
+        const auto floorDiv = [](int a, int n) { return a >= 0 ? a / n : -((-a + n - 1) / n); };
+        const double ox = b.x + floorDiv(b.w - ow, 2), oy = b.y + floorDiv(b.h - oh, 2);
+        img::Affine m;
+        switch (turn) {
+        case img::Turn::Rotate180: m = {-1, 0, 0, -1, ox + b.w + b.x, oy + b.h + b.y}; break;
+        case img::Turn::Rotate90Cw: m = {0, 1, -1, 0, ox + b.h + b.y, oy - b.x}; break;
+        case img::Turn::Rotate90Ccw: m = {0, -1, 1, 0, ox - b.y, oy + b.w + b.x}; break;
+        case img::Turn::FlipHorizontal: m = {-1, 0, 0, 1, ox + b.w + b.x, 0}; break;
+        case img::Turn::FlipVertical: m = {1, 0, 0, -1, 0, oy + b.h + b.y}; break;
+        }
+        const bool flip = turn == img::Turn::FlipHorizontal || turn == img::Turn::FlipVertical;
+        endTransform(&m, img::Resample::Nearest, flip ? tr("Symétrie") : tr("Rotation"));
+        return;
+    }
+    if (img::contentBounds(*layer).empty() && !(layer->shape && layer->vmask && !layer->vmask->path.empty()) && !(layer->adjustment && layer->mask)) return;
     unlockBackground(*layer);
     img::turnLayer(*layer, turn);
     const bool flip = turn == img::Turn::FlipHorizontal || turn == img::Turn::FlipVertical;
@@ -628,10 +2745,213 @@ void Session::rotateImage(double degrees, img::Rgba8 fill)
     geometryChanged(before, tr("Rotation de l'image"));
 }
 
+bool Session::contentAwareFill(img::BlendMode mode, float opacity, bool preserveTransparency, const QString& label)
+{
+    img::Layer* layer = doc_.activeLayer();
+    if (!layer || !doc_.hasSelection() || targetLocked()) return false;
+    const bool keepAlpha = !grayTarget() && (preserveTransparency || layer->transparencyLocked());
+    return painted(img::contentAwareFill(*paintTarget(), doc_.selection(), doc_.bounds(), mode, opacity, keepAlpha), label);
+}
+
+bool Session::contentAwareMove(QPoint offset, bool extend)
+{
+    img::Layer* layer = doc_.activeLayer();
+    if (!layer || !doc_.hasSelection() || targetLocked() || offset.isNull()) return false;
+    const bool keepAlpha = !grayTarget() && layer->transparencyLocked();
+    const img::Mask sel = doc_.selection();
+    const img::Rect area = sel.bounds();
+    const img::Rect to = area.translated(offset.x(), offset.y());
+    if (to.intersected(doc_.bounds()) != to) return false; // la pièce doit rester dans la zone de travail
+    img::Plane& target = *paintTarget();
+    const img::Plane before = target;
+    img::Rect changed;
+    if (!extend) changed = img::contentAwareFill(target, sel, doc_.bounds(), img::BlendMode::Normal, 1, keepAlpha);
+    // Le contenu d'origine, fondu à l'endroit visé (calculé sur « before », puis recopié dans le calque)
+    {
+        img::Plane src = before;
+        changed = changed.united(img::patchSelection(src, sel, doc_.bounds(), offset.x(), offset.y(), true, keepAlpha));
+        // Recopie de la zone d'arrivée dans le calque rempli
+        const img::Rect g = img::Rect{to.x - 2, to.y - 2, to.w + 4, to.h + 4}.intersected(doc_.bounds());
+        for (int y = g.y; y < g.bottom(); ++y)
+            for (int x = g.x; x < g.right(); ++x) {
+                const img::Rgba8 p = src.pixelAt(x, y), b = before.pixelAt(x, y);
+                if (p.r == b.r && p.g == b.g && p.b == b.b && p.a == b.a) continue;
+                target.pixels.fillRect({x - target.x, y - target.y, 1, 1}, p);
+            }
+    }
+    if (changed.empty()) return false;
+    // La sélection suit la pièce
+    std::vector<uint8_t> m(static_cast<size_t>(doc_.width()) * doc_.height(), 0);
+    for (int y = area.y; y < area.bottom(); ++y)
+        for (int x = area.x; x < area.right(); ++x) {
+            const int nx = x + offset.x(), ny = y + offset.y();
+            if (nx >= 0 && ny >= 0 && nx < doc_.width() && ny < doc_.height()) m[static_cast<size_t>(ny) * doc_.width() + nx] = sel.at(x, y);
+        }
+    doc_.setSelection(img::Mask::fromBytes(doc_.width(), doc_.height(), m.data(), doc_.width()));
+    emit selectionChanged();
+    return painted(changed, tr("Déplacement basé sur le contenu"));
+}
+
+bool Session::patch(QPoint offset, bool destination, bool contentAware)
+{
+    img::Layer* layer = doc_.activeLayer();
+    if (!layer || !doc_.hasSelection() || targetLocked() || offset.isNull()) return false;
+    const bool keepAlpha = !grayTarget() && layer->transparencyLocked();
+    const img::Mask sel = doc_.selection();
+    if (contentAware) {
+        // La sélection est remplie d'après le contenu ; l'endroit visé rejoint la fenêtre d'échantillonnage
+        const img::Rect to = sel.bounds().translated(offset.x(), offset.y());
+        return painted(img::contentAwareFill(*paintTarget(), sel, doc_.bounds(), img::BlendMode::Normal, 1, keepAlpha, to),
+                       tr("Sélection de la pièce"));
+    }
+    const img::Rect changed = img::patchSelection(*paintTarget(), sel, doc_.bounds(), offset.x(), offset.y(), destination, keepAlpha);
+    if (changed.empty()) return false;
+    if (destination) {
+        // Sélection rectangulaire et nette : elle suit la pièce
+        const img::Rect b = sel.bounds();
+        bool hard = !b.empty();
+        for (int y = b.y; y < b.bottom() && hard; ++y)
+            for (int x = b.x; x < b.right() && hard; ++x) hard = sel.at(x, y) == 255;
+        if (hard) {
+            doc_.setSelection(img::Mask::rect(doc_.width(), doc_.height(), b.translated(offset.x(), offset.y()).intersected(doc_.bounds())));
+            emit selectionChanged();
+        }
+    }
+    return painted(changed, tr("Sélection de la pièce"));
+}
+
+bool Session::patchWithPattern(const img::Pattern& pattern)
+{
+    img::Layer* layer = doc_.activeLayer();
+    if (!layer || !doc_.hasSelection() || targetLocked() || !pattern.valid()) return false;
+    const bool keepAlpha = !grayTarget() && layer->transparencyLocked();
+    return painted(img::patchFromSource(*paintTarget(), doc_.selection(), doc_.bounds(), [&pattern](int x, int y) { return pattern.at(x, y); }, keepAlpha),
+                   tr("Pièce"));
+}
+
+bool Session::redEye(QPoint at, int pupil, int darken, QRect box)
+{
+    img::Layer* layer = doc_.activeLayer();
+    box = box.intersected(docRect());
+    if (!layer || targetLocked() || (box.isEmpty() && !docRect().contains(at))) return false;
+    // Un clic hors de la sélection ne fait rien
+    if (box.isEmpty() && doc_.hasSelection() && doc_.selection().at(at.x(), at.y()) == 0) return false;
+    const bool keepClear = !grayTarget() && layer->transparencyLocked();
+    const img::Rect changed = img::redEye(*paintTarget(), doc_.bounds(), at.x(), at.y(), static_cast<float>(pupil), static_cast<float>(darken),
+                                          doc_.hasSelection() ? doc_.selection() : img::Mask{}, keepClear,
+                                          box.isEmpty() ? img::Rect{} : img::Rect{box.x(), box.y(), box.width(), box.height()});
+    return painted(changed, tr("Outil Œil rouge"));
+}
+
+void Session::prepareTransparency()
+{
+    img::Layer* layer = doc_.activeLayer();
+    if (!layer || !layer->background) return;
+    unlockBackground(*layer);
+    emit layersChanged();
+}
+
+bool Session::straighten(QPointF start, QPointF end, bool crop)
+{
+    const double dx = end.x() - start.x(), dy = end.y() - start.y();
+    const double a = std::atan2(-dy, dx) * 180 / M_PI;
+    const double rot = a - 90 * std::round(a / 90); // sens horaire
+    if (std::abs(rot) < 1e-9) return false;
+    const QSize before = docRect().size();
+    if (crop) {
+        const double w0 = doc_.width(), h0 = doc_.height();
+        img::rotateDocument(doc_, rot, img::Resample::Bicubic);
+        // Plus grand rectangle droit contenu dans l'image tournée, centré
+        const double r = rot * M_PI / 180, sa = std::abs(std::sin(r)), ca = std::abs(std::cos(r));
+        const bool longW = w0 >= h0;
+        const double lng = longW ? w0 : h0, shrt = longW ? h0 : w0;
+        double cw, ch;
+        if (shrt <= 2 * sa * ca * lng || std::abs(sa - ca) < 1e-10) {
+            const double x = 0.5 * shrt;
+            cw = longW ? x / sa : x / ca;
+            ch = longW ? x / ca : x / sa;
+        } else {
+            const double c2 = ca * ca - sa * sa;
+            cw = (w0 * ca - h0 * sa) / c2;
+            ch = (h0 * ca - w0 * sa) / c2;
+        }
+        const double nw = doc_.width(), nh = doc_.height();
+        cw = std::clamp(std::floor(cw), 1.0, nw);
+        ch = std::clamp(std::floor(ch), 1.0, nh);
+        img::cropDocument(doc_, {static_cast<int>(std::lround((nw - cw) / 2)), static_cast<int>(std::lround((nh - ch) / 2)), static_cast<int>(cw), static_cast<int>(ch)},
+                          true);
+        geometryChanged(before, tr("Redresser le calque"));
+        return true;
+    }
+    img::Layer* layer = doc_.activeLayer();
+    if (!layer || layer->group || positionLockedByUser(*layer) || layer->pixelsLocked()) return false;
+    const double cx = doc_.width() / 2.0, cy = doc_.height() / 2.0;
+    const double sn = std::sin(rot * M_PI / 180), cs = std::cos(rot * M_PI / 180);
+    const img::Affine m{cs, sn, -sn, cs, cx - (cs * cx - sn * cy), cy - (sn * cx + cs * cy)};
+    // Le calque entier tourne, même avec une sélection rectangulaire, qui reste en place (mesuré par PhotoCraft) ;
+    // une autre sélection ne fait tourner que ses pixels
+    bool plain = !doc_.hasSelection();
+    if (!plain) {
+        const img::Rect b = doc_.selection().bounds();
+        plain = !b.empty();
+        for (int y = b.y; y < b.bottom() && plain; ++y)
+            for (int x = b.x; x < b.right() && plain; ++x) plain = doc_.selection().at(x, y) == 255;
+    }
+    const QRect old = toQRect(layer->bounds());
+    if (plain) {
+        unlockBackground(*layer);
+        const img::Layer moved = img::transformedLayer(*layer, m, img::Resample::Bicubic);
+        layer->pixels = moved.pixels;
+        layer->x = moved.x;
+        layer->y = moved.y;
+        if (layer->mask && layer->mask->linked) img::transformMask(*layer->mask, m, img::Resample::Bicubic);
+        img::transformVectorMask(*layer, m);
+        img::transformText(*layer, m);
+        emit pixelsChanged(old.united(toQRect(layer->bounds())));
+        emit layersChanged();
+        commit(tr("Redresser le calque"));
+        return true;
+    }
+    if (!beginTransform()) return false;
+    endTransform(&m, img::Resample::Bicubic, tr("Redresser le calque"));
+    return true;
+}
+
 // ---------------------------------------------------------------- transformation manuelle
 
-bool Session::beginTransform()
+bool Session::beginTransform(bool outline)
 {
+    if (outline) {
+        if (floating_ || !doc_.hasSelection() || !doc_.activeLayer()) return false;
+        Floating f;
+        f.outline = true;
+        f.layer = doc_.active();
+        f.original = *doc_.activeLayer();
+        f.selection = doc_.selection();
+        const img::Rect b = f.selection.bounds().intersected(doc_.bounds());
+        if (b.empty()) return false;
+        // L'aperçu : la sélection en voile bleuté, le contour lui-même étant caché pendant la transformation
+        f.rect = toQRect(b);
+        f.image = QImage(b.w, b.h, QImage::Format_RGBA8888_Premultiplied);
+        std::vector<uint8_t> row(static_cast<size_t>(b.w));
+        for (int y = 0; y < b.h; ++y) {
+            f.selection.readRow(b.y + y, b.x, b.w, row.data());
+            uchar* line = f.image.scanLine(y);
+            for (int x = 0; x < b.w; ++x) {
+                const uint8_t a = static_cast<uint8_t>(row[static_cast<size_t>(x)] * 90 / 255);
+                line[x * 4] = static_cast<uchar>(a * 40 / 255);
+                line[x * 4 + 1] = static_cast<uchar>(a * 120 / 255);
+                line[x * 4 + 2] = a;
+                line[x * 4 + 3] = a;
+            }
+        }
+        floating_ = std::move(f);
+        emit selectionChanged();
+        emit pixelsChanged(toQRect(b));
+        return true;
+    }
+    if (!floating_)
+        if (const std::vector<int> many = transformMembers(); !many.empty()) return beginTransformMany(many);
     img::Layer* layer = doc_.activeLayer();
     if (!layer || floating_ || layer->group || positionLockedByUser(*layer) || layer->pixelsLocked()) return false;
     Floating f;
@@ -639,6 +2959,80 @@ bool Session::beginTransform()
     f.original = *layer;
     f.selection = doc_.selection();
     f.source = *layer;
+    if (layer->shape && layer->vmask && layer->fill) {
+        // Calque de forme : toute la forme se transforme (son tracé) ; l'aperçu est son rendu
+        const auto cb = layer->vmask->path.controlBounds();
+        if (!cb) return false;
+        // Le cadre de la forme, contour compris
+        const double reach = layer->stroke ? img::strokeReach(*layer->stroke) : 0.0;
+        const int x0 = static_cast<int>(std::floor((*cb)[0] - reach)), y0 = static_cast<int>(std::floor((*cb)[1] - reach));
+        const img::Rect b{x0, y0, std::max(1, static_cast<int>(std::ceil((*cb)[2] + reach)) - x0), std::max(1, static_cast<int>(std::ceil((*cb)[3] + reach)) - y0)};
+        f.selection = img::Mask();
+        f.rect = toQRect(b);
+        f.image = QImage(b.w, b.h, QImage::Format_RGBA8888_Premultiplied);
+        const std::vector<uint8_t> cov = img::vectorMaskCoverage(*layer->vmask, b);
+        const img::Rect frame = img::fillFrame(*layer, doc_.bounds());
+        for (int y = 0; y < b.h; ++y) {
+            uchar* line = f.image.scanLine(y);
+            img::renderFillRow(*layer->fill, frame, b.x, b.y + y, b.w, line);
+            for (int x = 0; x < b.w; ++x)
+                for (int k = 0; k < 4; ++k) line[x * 4 + k] = img::mul255(line[x * 4 + k], cov[static_cast<size_t>(y) * static_cast<size_t>(b.w) + static_cast<size_t>(x)]);
+        }
+        // L'aperçu montre aussi le contour, par-dessus le fond
+        if (layer->stroke) {
+            const img::ShapeStroke& st = *layer->stroke;
+            const std::vector<float> sc = img::strokeCoverage(layer->vmask->path, st, b);
+            for (int y = 0; y < b.h; ++y) {
+                uchar* line = f.image.scanLine(y);
+                for (int x = 0; x < b.w; ++x) {
+                    const float a = sc[static_cast<size_t>(y) * static_cast<size_t>(b.w) + static_cast<size_t>(x)] * st.opacity;
+                    if (a <= 0) continue;
+                    for (int k = 0; k < 3; ++k)
+                        line[x * 4 + k] = static_cast<uchar>(std::lround(st.color[static_cast<size_t>(k)] * 255 * a + line[x * 4 + k] * (1 - a)));
+                    line[x * 4 + 3] = static_cast<uchar>(std::lround(255 * a + line[x * 4 + 3] * (1 - a)));
+                }
+            }
+        }
+        f.shape = true;
+        layer->vmask = img::VectorMask{{}, true}; // la forme est cachée pendant la transformation
+        floating_ = std::move(f);
+        emit pixelsChanged(docRect());
+        emit selectionChanged();
+        return true;
+    }
+    if ((editingMask() && layer->mask && !layer->mask->linked && !layer->adjustment) || (layer->adjustment && layer->mask)) {
+        // Masque délié ciblé : il se transforme seul, les pixels restent (règle de PhotoCraft) ; un calque de
+        // réglage se transforme par son masque, lié ou non (PhotoCraft prend le cadre du masque d'un calque sans pixels). Aperçu : la partie
+        // qui bouge, en gris ; la place qu'elle quitte prend déjà la valeur du masque hors de ses tuiles.
+        const img::Layer part = f.selection.empty() ? img::maskAsLayer(*layer->mask) : img::maskPartAsLayer(*layer->mask, f.selection);
+        const img::Rect b = img::contentBounds(part);
+        if (b.empty()) return false;
+        f.maskOnly = true;
+        f.rect = toQRect(b);
+        f.image = QImage(b.w, b.h, QImage::Format_RGBA8888_Premultiplied);
+        std::vector<uint8_t> gray(static_cast<size_t>(b.w));
+        std::vector<uint8_t> diff(static_cast<size_t>(b.w) * 4);
+        for (int y = 0; y < b.h; ++y) {
+            img::readMaskRow(*layer->mask, b.x, b.y + y, b.w, gray.data());
+            part.pixels.readRect({b.x - part.x, b.y + y - part.y, b.w, 1}, diff.data(), static_cast<std::ptrdiff_t>(b.w) * 4);
+            uchar* line = f.image.scanLine(y);
+            for (int x = 0; x < b.w; ++x) {
+                const uint8_t a = diff[static_cast<size_t>(x) * 4 + 3], v = img::mul255(gray[static_cast<size_t>(x)], a);
+                line[x * 4] = line[x * 4 + 1] = line[x * 4 + 2] = v;
+                line[x * 4 + 3] = a;
+            }
+        }
+        img::LayerMask rest = *layer->mask;
+        img::Layer restDiff = img::maskAsLayer(rest);
+        if (f.selection.empty()) restDiff.pixels.clear();
+        else img::clearPixels(restDiff, f.selection.bounds().intersected(restDiff.bounds()), f.selection);
+        img::setMaskFromLayer(rest, restDiff);
+        layer->mask = std::move(rest);
+        floating_ = std::move(f);
+        emit pixelsChanged(docRect());
+        emit selectionChanged();
+        return true;
+    }
     img::Layer rest = *layer;
     if (doc_.hasSelection()) {
         // Les pixels sélectionnés flottent ; le reste du calque reste en place
@@ -661,6 +3055,16 @@ bool Session::beginTransform()
     f.rect = toQRect(b);
     f.image = QImage(b.w, b.h, QImage::Format_RGBA8888_Premultiplied);
     f.source.pixels.readRect(b.translated(-f.source.x, -f.source.y), f.image.bits(), f.image.bytesPerLine());
+    // L'aperçu montre les pixels à travers leur masque lié, qui bouge avec eux (densité et contour progressif compris)
+    if (layer->mask && layer->mask->enabled && layer->mask->linked) {
+        std::vector<uint8_t> v(static_cast<size_t>(b.w));
+        for (int y = 0; y < b.h; ++y) {
+            img::readEffectiveMaskRow(*layer->mask, doc_.bounds(), b.x, b.y + y, b.w, v.data());
+            uchar* line = f.image.scanLine(y);
+            for (int x = 0; x < b.w; ++x)
+                for (int k = 0; k < 4; ++k) line[x * 4 + k] = img::mul255(line[x * 4 + k], v[static_cast<size_t>(x)]);
+        }
+    }
     const QRect changed = toQRect(layer->bounds());
     *layer = std::move(rest);
     floating_ = std::move(f);
@@ -670,54 +3074,677 @@ bool Session::beginTransform()
 }
 
 
-void Session::endTransform(const img::Affine* m, img::Resample method)
+std::vector<int> Session::transformMembers() const
+{
+    if (editingMask()) return {};
+    const std::vector<int> blocks = doc_.selectedBlocks();
+    const bool group = doc_.activeLayer() && doc_.activeLayer()->group;
+    if (blocks.size() < 2 && !group) return {};
+    std::vector<int> out;
+    for (int b : blocks) {
+        if (!doc_.layer(b).group) {
+            out.push_back(b);
+            continue;
+        }
+        for (int i = doc_.subtreeStart(b); i < b; ++i)
+            if (!doc_.layer(i).group) out.push_back(i);
+    }
+    return out;
+}
+
+bool Session::beginTransformMany(const std::vector<int>& members)
+{
+    // Un calque verrouillé empêche la transformation, comme dans Photoshop
+    img::Rect frame;
+    for (int i : members) {
+        const img::Layer& l = doc_.layer(i);
+        if (positionLockedByUser(l) || l.pixelsLocked()) return false;
+        frame = frame.united(img::layerFrame(l));
+    }
+    if (frame.empty()) return false; // rien à transformer
+    Floating f;
+    f.layer = doc_.active();
+    f.original = doc_.layer(f.layer);
+    f.members = members;
+    for (int i : members) f.originals.push_back(doc_.layer(i));
+    // L'aperçu : ces calques seuls, fusionnés (leurs groupes compris), sur du transparent
+    img::Document only = doc_;
+    for (int i = 0; i < only.layerCount(); ++i) {
+        bool keep = std::find(members.begin(), members.end(), i) != members.end();
+        if (only.layer(i).group)
+            for (int m : members) keep = keep || (m >= only.subtreeStart(i) && m < i);
+        if (!keep) only.layer(i).visible = false;
+    }
+    f.rect = toQRect(frame);
+    f.image = QImage(frame.w, frame.h, QImage::Format_RGBA8888_Premultiplied);
+    f.image.fill(Qt::transparent);
+    only.composite(frame, f.image.bits(), f.image.bytesPerLine());
+    // Pendant la transformation, ils sont cachés : l'aperçu les remplace
+    for (int i : members) doc_.layer(i).visible = false;
+    floating_ = std::move(f);
+    emit pixelsChanged(docRect());
+    emit selectionChanged();
+    return true;
+}
+
+void Session::endTransformMany(Floating& f, const std::function<void(img::Layer&)>& apply, bool changed, const QString& name)
+{
+    for (size_t k = 0; k < f.members.size(); ++k) doc_.layer(f.members[k]) = f.originals[k];
+    if (changed)
+        for (int i : f.members) {
+            img::Layer& l = doc_.layer(i);
+            unlockBackground(l);
+            apply(l);
+        }
+    emit pixelsChanged(docRect());
+    emit pathsChanged();
+    emit selectionChanged();
+    emit layersChanged();
+    if (changed) commit(name);
+}
+
+namespace {
+// Partie sélectionnée d'un masque (tout le masque sans sélection) passée par une application de calque (affine,
+// perspective, déformation) ; le reste reste en place, la place quittée prend la valeur hors des tuiles (PhotoCraft)
+void mapMaskPart(img::LayerMask& m, const img::Mask& selection, const std::function<img::Layer(const img::Layer&)>& map)
+{
+    img::Layer diff = img::maskAsLayer(m);
+    const img::Layer part = selection.empty() ? diff : img::maskPartAsLayer(m, selection);
+    if (selection.empty()) diff.pixels.clear();
+    else img::clearPixels(diff, selection.bounds().intersected(diff.bounds()), selection);
+    img::compositeOver(diff, map(part));
+    diff.pixels.pruneEmpty();
+    img::setMaskFromLayer(m, diff);
+}
+} // namespace
+
+void Session::endTransform(const img::Affine* m, img::Resample method, const QString& label)
 {
     if (!floating_) return;
     Floating f = std::move(*floating_);
     floating_.reset();
+    if (f.outline) { // Transformer la sélection : le calque ne change pas
+        if (m && !m->isIdentity() && m->invertible()) {
+            doc_.setSelection(img::transformedMask(f.selection, *m, img::Resample::Bilinear, doc_.width(), doc_.height()));
+            emit selectionChanged();
+            emit pixelsChanged(docRect());
+            commit(label.isEmpty() ? tr("Transformer la sélection") : label);
+        } else {
+            emit selectionChanged();
+            emit pixelsChanged(f.rect);
+        }
+        return;
+    }
+    if (!f.members.empty()) {
+        // Groupe ou plusieurs calques : chacun, entier, avec la même matrice
+        const bool changed = m && !m->isIdentity() && m->invertible();
+        endTransformMany(
+            f,
+            [&](img::Layer& l) {
+                if (l.shape && l.vmask && l.fill) {
+                    img::transformVectorMask(l, *m);
+                    return;
+                }
+                if (l.adjustment || (l.fill && !l.hasPixels())) {
+                    if (l.mask) img::transformMask(*l.mask, *m, method);
+                    img::transformVectorMask(l, *m);
+                    return;
+                }
+                const img::Layer moved = img::transformedLayer(l, *m, method);
+                l.pixels = moved.pixels;
+                l.x = moved.x;
+                l.y = moved.y;
+                if (l.mask && l.mask->linked) img::transformMask(*l.mask, *m, method);
+                img::transformVectorMask(l, *m);
+                img::transformText(l, *m);
+            },
+            changed, label.isEmpty() ? tr("Transformation manuelle") : label);
+        return;
+    }
     img::Layer& layer = doc_.layer(f.layer);
     const QRect before = toQRect(layer.bounds()).united(f.rect);
     layer = f.original;
     if (!m || m->isIdentity() || !m->invertible()) {
-        emit pixelsChanged(before);
+        emit pixelsChanged(f.shape || f.maskOnly ? docRect() : before);
         emit selectionChanged();
         return;
     }
+    if (f.maskOnly) {
+        // Le masque délié seul ; avec une sélection, sa partie sélectionnée, et la sélection suit
+        img::transformMaskPart(*layer.mask, f.selection, *m, method);
+        if (!f.selection.empty())
+            doc_.setSelection(img::transformedMask(f.selection, *m, method == img::Resample::Nearest ? method : img::Resample::Bilinear, doc_.width(), doc_.height()));
+        emit pixelsChanged(docRect());
+        emit selectionChanged();
+        emit layersChanged();
+        commit(label.isEmpty() ? tr("Transformation manuelle") : label);
+        return;
+    }
     unlockBackground(layer); // validée seulement : une transformation annulée laisse l'arrière-plan tel quel
+    if (f.shape) {
+        img::transformVectorMask(layer, *m); // la forme suit, le fond reste un fond
+        emit pixelsChanged(docRect());
+        emit pathsChanged();
+        commit(label.isEmpty() ? tr("Transformation manuelle") : label);
+        return;
+    }
     const img::Layer moved = img::transformedLayer(f.source, *m, method);
     if (f.selection.empty()) {
         layer.pixels = moved.pixels;
         layer.x = moved.x;
         layer.y = moved.y;
         if (layer.mask && layer.mask->linked) img::transformMask(*layer.mask, *m, method); // le masque lié suit
+        img::transformVectorMask(layer, *m);
+        img::transformText(layer, *m);
     } else {
         img::clearPixels(layer, f.selection.bounds(), f.selection);
         img::compositeOver(layer, moved);
+        // Le masque lié : sa partie sélectionnée suit les pixels (règle de PhotoCraft)
+        if (layer.mask && layer.mask->linked) img::transformMaskPart(*layer.mask, f.selection, *m, method);
         // La sélection suit les pixels
         doc_.setSelection(img::transformedMask(f.selection, *m, method == img::Resample::Nearest ? method : img::Resample::Bilinear, doc_.width(), doc_.height()));
     }
     emit pixelsChanged(before.united(toQRect(moved.bounds())));
     emit selectionChanged();
-    commit(tr("Transformation manuelle"));
+    commit(label.isEmpty() ? tr("Transformation manuelle") : label);
+}
+
+void Session::endTransformProjective(const img::Homography& h, img::Resample method, const QString& label)
+{
+    if (!floating_) return;
+    Floating f = std::move(*floating_);
+    floating_.reset();
+    const QString name = label.isEmpty() ? tr("Transformation manuelle") : label;
+    if (f.outline) {
+        doc_.setSelection(img::projectedMask(f.selection, h, img::Resample::Bilinear, doc_.width(), doc_.height()));
+        emit selectionChanged();
+        emit pixelsChanged(docRect());
+        commit(label.isEmpty() ? tr("Transformer la sélection") : label);
+        return;
+    }
+    if (!f.members.empty()) {
+        const auto map = [&h](double x, double y) { return h.apply(x, y); };
+        endTransformMany(
+            f,
+            [&](img::Layer& l) {
+                if (l.shape && l.vmask && l.fill) {
+                    img::mapPath(l.vmask->path, map);
+                    return;
+                }
+                if (l.adjustment || (l.fill && !l.hasPixels())) {
+                    if (l.mask) img::projectMask(*l.mask, h, method);
+                    if (l.vmask && l.vmask->linked) img::mapPath(l.vmask->path, map);
+                    return;
+                }
+                const img::Layer moved = img::projectedLayer(l, h, method);
+                l.pixels = moved.pixels;
+                l.x = moved.x;
+                l.y = moved.y;
+                if (l.mask && l.mask->linked) img::projectMask(*l.mask, h, method);
+                if (l.vmask && l.vmask->linked) img::mapPath(l.vmask->path, map);
+            },
+            true, name);
+        return;
+    }
+    img::Layer& layer = doc_.layer(f.layer);
+    const QRect before = toQRect(layer.bounds()).united(f.rect);
+    layer = f.original;
+    const auto projectPart = [&](img::LayerMask& m) { mapMaskPart(m, f.selection, [&](const img::Layer& l) { return img::projectedLayer(l, h, method); }); };
+    if (f.maskOnly) {
+        projectPart(*layer.mask);
+        if (!f.selection.empty())
+            doc_.setSelection(img::projectedMask(f.selection, h, method == img::Resample::Nearest ? method : img::Resample::Bilinear, doc_.width(), doc_.height()));
+        emit pixelsChanged(docRect());
+        emit selectionChanged();
+        emit layersChanged();
+        commit(name);
+        return;
+    }
+    unlockBackground(layer);
+    const auto apply = [&h](double x, double y) { return h.apply(x, y); };
+    if (f.shape) {
+        if (layer.vmask) img::mapPath(layer.vmask->path, apply); // la forme suit, le fond reste un fond
+        emit pixelsChanged(docRect());
+        emit pathsChanged();
+        commit(name);
+        return;
+    }
+    const img::Layer moved = img::projectedLayer(f.source, h, method);
+    if (f.selection.empty()) {
+        layer.pixels = moved.pixels;
+        layer.x = moved.x;
+        layer.y = moved.y;
+        if (layer.mask && layer.mask->linked) img::projectMask(*layer.mask, h, method); // le masque lié suit
+        if (layer.vmask && layer.vmask->linked) img::mapPath(layer.vmask->path, apply);
+    } else {
+        img::clearPixels(layer, f.selection.bounds(), f.selection);
+        img::compositeOver(layer, moved);
+        if (layer.mask && layer.mask->linked) projectPart(*layer.mask); // sa partie sélectionnée suit
+        // La sélection suit les pixels
+        doc_.setSelection(img::projectedMask(f.selection, h, method == img::Resample::Nearest ? method : img::Resample::Bilinear, doc_.width(), doc_.height()));
+    }
+    emit pixelsChanged(before.united(toQRect(moved.bounds())));
+    emit selectionChanged();
+    commit(name);
+}
+
+void Session::endTransformWarp(const img::Warp& w, img::Resample method, const QString& label)
+{
+    if (!floating_) return;
+    Floating f = std::move(*floating_);
+    floating_.reset();
+    const QString name = label.isEmpty() ? tr("Déformation") : label;
+    if (f.outline) {
+        doc_.setSelection(img::warpedMask(f.selection, w, img::Resample::Bilinear, doc_.width(), doc_.height()));
+        emit selectionChanged();
+        emit pixelsChanged(docRect());
+        commit(label.isEmpty() ? tr("Transformer la sélection") : label);
+        return;
+    }
+    if (!f.members.empty()) {
+        const auto map = [&w](double x, double y) { return w.map(x, y); };
+        endTransformMany(
+            f,
+            [&](img::Layer& l) {
+                if (l.shape && l.vmask && l.fill) {
+                    img::mapPath(l.vmask->path, map);
+                    return;
+                }
+                if (l.adjustment || (l.fill && !l.hasPixels())) {
+                    if (l.mask) img::warpLayerMask(*l.mask, w, method);
+                    if (l.vmask && l.vmask->linked) img::mapPath(l.vmask->path, map);
+                    return;
+                }
+                const img::Layer moved = img::warpedLayerMesh(l, w, method);
+                l.pixels = moved.pixels;
+                l.x = moved.x;
+                l.y = moved.y;
+                if (l.mask && l.mask->linked) img::warpLayerMask(*l.mask, w, method);
+                if (l.vmask && l.vmask->linked) img::mapPath(l.vmask->path, map);
+            },
+            true, name);
+        return;
+    }
+    img::Layer& layer = doc_.layer(f.layer);
+    const QRect before = toQRect(layer.bounds()).united(f.rect);
+    layer = f.original;
+    const auto warpPart = [&](img::LayerMask& m) { mapMaskPart(m, f.selection, [&](const img::Layer& l) { return img::warpedLayerMesh(l, w, method); }); };
+    if (f.maskOnly) {
+        warpPart(*layer.mask);
+        if (!f.selection.empty())
+            doc_.setSelection(img::warpedMask(f.selection, w, method == img::Resample::Nearest ? method : img::Resample::Bilinear, doc_.width(), doc_.height()));
+        emit pixelsChanged(docRect());
+        emit selectionChanged();
+        emit layersChanged();
+        commit(name);
+        return;
+    }
+    unlockBackground(layer);
+    const auto apply = [&w](double x, double y) { return w.map(x, y); };
+    if (f.shape) {
+        if (layer.vmask) img::mapPath(layer.vmask->path, apply); // la forme suit, le fond reste un fond
+        emit pixelsChanged(docRect());
+        emit pathsChanged();
+        commit(name);
+        return;
+    }
+    const img::Layer moved = img::warpedLayerMesh(f.source, w, method);
+    if (f.selection.empty()) {
+        layer.pixels = moved.pixels;
+        layer.x = moved.x;
+        layer.y = moved.y;
+        if (layer.mask && layer.mask->linked) img::warpLayerMask(*layer.mask, w, method); // le masque lié suit
+        if (layer.vmask && layer.vmask->linked) img::mapPath(layer.vmask->path, apply);
+    } else {
+        img::clearPixels(layer, f.selection.bounds(), f.selection);
+        img::compositeOver(layer, moved);
+        if (layer.mask && layer.mask->linked) warpPart(*layer.mask); // sa partie sélectionnée suit
+        doc_.setSelection(img::warpedMask(f.selection, w, method == img::Resample::Nearest ? method : img::Resample::Bilinear, doc_.width(), doc_.height()));
+    }
+    emit pixelsChanged(before.united(toQRect(moved.bounds())));
+    emit selectionChanged();
+    commit(name);
+}
+
+void Session::endContentAwareScale(QRect dst, float amount, int protectChannel, bool skinTones, img::Rgba8 background)
+{
+    if (!floating_) return;
+    Floating f = std::move(*floating_);
+    floating_.reset();
+    if (!f.members.empty()) { // pas sur un groupe (la commande est grisée) : tout est remis
+        endTransformMany(f, {}, false, {});
+        return;
+    }
+    img::Layer& layer = doc_.layer(f.layer);
+    const QRect before = toQRect(layer.bounds()).united(f.rect);
+    layer = f.original;
+    const img::Rect region = toRect(f.rect);
+    if (f.maskOnly || dst.isEmpty() || (dst.size() == f.rect.size() && dst.topLeft() == f.rect.topLeft())) {
+        emit pixelsChanged(f.maskOnly ? docRect() : before);
+        emit selectionChanged();
+        return;
+    }
+    img::ContentAwareOptions o;
+    o.amount = amount;
+    o.skinTones = skinTones;
+    img::Mask protect;
+    if (protectChannel >= 0 && protectChannel < static_cast<int>(doc_.channels.size())) {
+        protect = img::selectionFromChannel(doc_.channels[static_cast<size_t>(protectChannel)], doc_.width(), doc_.height());
+        o.protect = &protect;
+    }
+    const std::vector<uint8_t> px = img::contentAwareScaled(layer, region, dst.width(), dst.height(), o);
+    // La place laissée est vidée comme par Effacer : transparente, ou la couleur d'arrière-plan sur l'arrière-plan
+    if (layer.background) layer.pixels.fillRect(region.translated(-layer.x, -layer.y), background);
+    else img::clearPixels(layer, region, img::Mask::rect(doc_.width(), doc_.height(), region));
+    layer.pixels.writeRect(toRect(dst).translated(-layer.x, -layer.y), px.data(), static_cast<std::ptrdiff_t>(dst.width()) * 4);
+    layer.pixels.pruneEmpty();
+    if (!f.selection.empty()) doc_.setSelection(img::Mask::rect(doc_.width(), doc_.height(), toRect(dst).intersected(doc_.bounds())));
+    emit pixelsChanged(before.united(dst));
+    emit selectionChanged();
+    commit(tr("Echelle basée sur le contenu"));
+}
+
+QImage Session::contentAwarePreview(QSize size, float amount, int protectChannel, bool skinTones, int maxSide) const
+{
+    if (!floating_ || size.isEmpty()) return {};
+    const QRect r = floating_->rect;
+    const double k = std::max({1.0, double(std::max({r.width(), r.height(), size.width(), size.height()})) / std::max(maxSide, 1)});
+    const int pw = std::max(1, int(std::lround(r.width() / k))), ph = std::max(1, int(std::lround(r.height() / k)));
+    const int nw = std::max(1, int(std::lround(size.width() / k))), nh = std::max(1, int(std::lround(size.height() / k)));
+    // Échantillons au plus proche de la zone (et de la couche qui protège), à la taille réduite
+    const QImage small = floating_->image.scaled(pw, ph, Qt::IgnoreAspectRatio, Qt::FastTransformation).convertToFormat(QImage::Format_RGBA8888_Premultiplied);
+    img::Layer l;
+    l.pixels.writeRect({0, 0, pw, ph}, small.constBits(), small.bytesPerLine());
+    img::ContentAwareOptions o;
+    o.amount = amount;
+    o.skinTones = skinTones;
+    img::Mask protect;
+    if (protectChannel >= 0 && protectChannel < static_cast<int>(doc_.channels.size())) {
+        const img::Mask full = img::selectionFromChannel(doc_.channels[static_cast<size_t>(protectChannel)], doc_.width(), doc_.height());
+        std::vector<uint8_t> bytes(static_cast<size_t>(pw) * static_cast<size_t>(ph));
+        for (int y = 0; y < ph; ++y)
+            for (int x = 0; x < pw; ++x)
+                bytes[static_cast<size_t>(y) * static_cast<size_t>(pw) + static_cast<size_t>(x)] =
+                    full.at(r.x() + std::min(r.width() - 1, int((x + 0.5) * k)), r.y() + std::min(r.height() - 1, int((y + 0.5) * k)));
+        protect = img::Mask::fromBytes(pw, ph, bytes.data(), pw);
+        o.protect = &protect;
+    }
+    const std::vector<uint8_t> px = img::contentAwareScaled(l, {0, 0, pw, ph}, nw, nh, o);
+    QImage out(nw, nh, QImage::Format_RGBA8888_Premultiplied);
+    for (int y = 0; y < nh; ++y) std::memcpy(out.scanLine(y), px.data() + static_cast<size_t>(y) * static_cast<size_t>(nw) * 4, static_cast<size_t>(nw) * 4);
+    return out;
+}
+
+// ---------------------------------------------------------------- couches
+
+bool Session::inQuickMask() const
+{
+    return std::any_of(doc_.channels.begin(), doc_.channels.end(), [](const img::AlphaChannel& c) { return c.quickMask; });
+}
+
+void Session::toggleQuickMask()
+{
+    auto& channels = doc_.channels;
+    const auto it = std::find_if(channels.begin(), channels.end(), [](const img::AlphaChannel& c) { return c.quickMask; });
+    if (it == channels.end()) {
+        img::AlphaChannel c;
+        c.name = tr("Masque").toStdString();
+        c.quickMask = true;
+        c.visible = true;
+        // Sans sélection, rien n'est masqué (la couche est blanche) ; sinon le gris de la sélection
+        c.plane = doc_.hasSelection() ? img::channelFromSelection(doc_.selection()) : img::LayerMask(255);
+        c.fromNothing = !doc_.hasSelection();
+        channels.push_back(std::move(c));
+        alphaTarget_ = static_cast<int>(channels.size()) - 1;
+        colorTarget_ = 0; // les couches de couleur restent affichées : l'image sous le voile rouge
+        if (doc_.hasSelection()) {
+            lastSelection_ = doc_.selection();
+            doc_.clearSelection();
+        }
+        emit selectionChanged();
+        emit pixelsChanged(docRect());
+        emit layersChanged();
+        commit(tr("Mode Masque"));
+        return;
+    }
+    // Règle de PhotoCraft : tout blanc donne Tout sélectionner, sauf si l'on était entré sans sélection
+    img::Mask back = img::selectionFromChannel(*it, doc_.width(), doc_.height());
+    if (it->fromNothing) {
+        bool white = back.bounds() == doc_.bounds();
+        std::vector<uint8_t> row(static_cast<size_t>(doc_.width()));
+        for (int y = 0; white && y < doc_.height(); ++y) {
+            back.readRow(y, 0, doc_.width(), row.data());
+            white = std::all_of(row.begin(), row.end(), [](uint8_t v) { return v == 255; });
+        }
+        if (white) back = img::Mask();
+    }
+    if (back.empty()) doc_.clearSelection();
+    else doc_.setSelection(std::move(back));
+    channels.erase(it);
+    alphaTarget_ = -1;
+    colorTarget_ = 7;
+    emit selectionChanged();
+    emit pixelsChanged(docRect());
+    emit layersChanged();
+    commit(tr("Quitter le mode Masque"));
+}
+
+void Session::selectChannel(int c, bool add)
+{
+    const int alphas = static_cast<int>(doc_.channels.size());
+    if (c < -1 || c >= 3 + alphas) return;
+    if (c == -1) { // composite : les trois couches de couleur, les couches alpha cachées
+        colorTarget_ = 7;
+        alphaTarget_ = -1;
+        doc_.colorShown = {true, true, true};
+        for (img::AlphaChannel& a : doc_.channels) a.visible = false;
+    } else if (c < 3) {
+        if (add && alphaTarget() < 0) {
+            colorTarget_ |= static_cast<uint8_t>(1 << c);
+            doc_.colorShown[static_cast<size_t>(c)] = true;
+        } else {
+            colorTarget_ = static_cast<uint8_t>(1 << c);
+            alphaTarget_ = -1;
+            doc_.colorShown = {false, false, false};
+            doc_.colorShown[static_cast<size_t>(c)] = true;
+            for (img::AlphaChannel& a : doc_.channels) a.visible = false;
+        }
+    } else {
+        const int k = c - 3;
+        alphaTarget_ = k;
+        colorTarget_ = 0;
+        if (!add) {
+            doc_.colorShown = {false, false, false};
+            for (img::AlphaChannel& a : doc_.channels) a.visible = false;
+        }
+        doc_.channels[static_cast<size_t>(k)].visible = true;
+    }
+    if (alphaTarget_ < 0 && colorTarget_ == 0) colorTarget_ = 7;
+    emit pixelsChanged(docRect());
+    emit layersChanged(); // le panneau Couches et le titre suivent
+}
+
+void Session::setChannelVisible(int c, bool visible)
+{
+    if (c == -1) doc_.colorShown = {visible, visible, visible};
+    else if (c >= 0 && c < 3) doc_.colorShown[static_cast<size_t>(c)] = visible;
+    else if (c - 3 < static_cast<int>(doc_.channels.size())) doc_.channels[static_cast<size_t>(c - 3)].visible = visible;
+    else return;
+    emit pixelsChanged(docRect());
+    emit layersChanged();
+}
+
+QString Session::nextChannelName() const
+{
+    for (int n = 1;; ++n) {
+        const std::string name = tr("Alpha %1").arg(n).toStdString();
+        bool used = false;
+        for (const img::AlphaChannel& c : doc_.channels) used = used || c.name == name;
+        if (!used) return QString::fromStdString(name);
+    }
+}
+
+bool Session::saveSelection(int into, const QString& name, img::Mask::Op op)
+{
+    if (!doc_.hasSelection()) return false;
+    if (into < 0) {
+        img::AlphaChannel c;
+        c.name = (name.isEmpty() ? nextChannelName() : name).toStdString();
+        c.plane = img::channelFromSelection(doc_.selection());
+        doc_.channels.push_back(std::move(c));
+    } else {
+        if (into >= static_cast<int>(doc_.channels.size())) return false;
+        img::AlphaChannel& c = doc_.channels[static_cast<size_t>(into)];
+        // Opération sur la couche : on passe par une sélection
+        img::Mask m = img::selectionFromChannel(c, doc_.width(), doc_.height());
+        if (op == img::Mask::Op::Replace) m = doc_.selection();
+        else m.combine(doc_.selection(), op);
+        c.plane = img::channelFromSelection(m);
+    }
+    emit pixelsChanged(docRect());
+    emit layersChanged();
+    commit(tr("Mémoriser la sélection"));
+    return true;
+}
+
+bool Session::loadSelection(SelectionSource source, int channel, bool invert, img::Mask::Op op)
+{
+    img::Mask m;
+    const img::Layer* l = doc_.activeLayer();
+    switch (source) {
+    case SelectionSource::Channel:
+        if (channel < 0 || channel >= static_cast<int>(doc_.channels.size())) return false;
+        m = img::selectionFromChannel(doc_.channels[static_cast<size_t>(channel)], doc_.width(), doc_.height());
+        break;
+    case SelectionSource::Transparency:
+        if (!l || !l->hasPixels()) return false;
+        m = img::selectionFromLayer(*l, doc_.width(), doc_.height());
+        break;
+    case SelectionSource::LayerMask:
+        if (!l || !l->mask) return false;
+        m = img::selectionFromMask(*l->mask, doc_.width(), doc_.height());
+        break;
+    }
+    if (invert) m.invert();
+    combineSelection(m, op, tr("Récupérer la sélection"));
+    return true;
+}
+
+bool Session::selectionFromColorChannel(int c, img::Mask::Op op)
+{
+    if (c < -1 || c > 2) return false;
+    combineSelection(img::selectionFromColorChannel(doc_, c), op, tr("Récupérer la sélection"));
+    return true;
+}
+
+bool Session::newChannel(const QString& name)
+{
+    img::AlphaChannel c;
+    c.name = (name.isEmpty() ? nextChannelName() : name).toStdString();
+    doc_.channels.push_back(std::move(c));
+    selectChannel(3 + static_cast<int>(doc_.channels.size()) - 1, false); // la nouvelle couche devient la cible
+    commit(tr("Nouvelle couche"));
+    return true;
+}
+
+bool Session::duplicateChannel(int k, const QString& name)
+{
+    if (k < 0 || k >= static_cast<int>(doc_.channels.size())) return false;
+    img::AlphaChannel c = doc_.channels[static_cast<size_t>(k)];
+    c.name = name.toStdString();
+    c.visible = false;
+    doc_.channels.push_back(std::move(c));
+    emit layersChanged();
+    commit(tr("Dupliquer la couche"));
+    return true;
+}
+
+bool Session::duplicateMaskAsChannel(const QString& name)
+{
+    const img::Layer* l = doc_.activeLayer();
+    if (!l || !l->mask) return false;
+    img::AlphaChannel c;
+    c.name = name.toStdString();
+    c.plane = *l->mask;
+    c.plane.enabled = true;
+    c.plane.density = 1.f;
+    c.plane.feather = 0.f;
+    doc_.channels.push_back(std::move(c));
+    emit layersChanged();
+    commit(tr("Dupliquer la couche"));
+    return true;
+}
+
+bool Session::deleteChannel(int k)
+{
+    if (k < 0 || k >= static_cast<int>(doc_.channels.size())) return false;
+    doc_.channels.erase(doc_.channels.begin() + k);
+    if (alphaTarget_ == k) selectChannel(-1, false);
+    else if (alphaTarget_ > k) --alphaTarget_;
+    emit pixelsChanged(docRect());
+    emit layersChanged();
+    commit(tr("Supprimer la couche"));
+    return true;
+}
+
+bool Session::setChannelOptions(int k, const img::AlphaChannel& options, const QString& label)
+{
+    if (k < 0 || k >= static_cast<int>(doc_.channels.size())) return false;
+    img::AlphaChannel& c = doc_.channels[static_cast<size_t>(k)];
+    c.name = options.name;
+    c.color = options.color;
+    c.opacity = options.opacity;
+    c.selectedAreas = options.selectedAreas;
+    emit pixelsChanged(docRect());
+    emit layersChanged();
+    if (!label.isEmpty()) commit(label);
+    return true;
 }
 
 // ---------------------------------------------------------------- masque de fusion
 
 img::Plane* Session::paintTarget()
 {
+    if (const int k = alphaTarget(); k >= 0) return &doc_.channels[static_cast<size_t>(k)].plane; // couche alpha ciblée
     img::Layer* layer = doc_.activeLayer();
     if (!layer) return nullptr;
     if (editingMask()) return &*layer->mask;
-    if (layer->group) return nullptr; // un groupe n'a pas de pixels
+    if (!layer->hasPixels()) return nullptr; // groupe, calque de réglage ou de remplissage : pas de pixels
     return layer;
 }
 
 void Session::setEditingMask(bool on)
 {
-    on = on && hasMask();
+    on = (on || activeIsAdjustment()) && hasMask(); // un calque de réglage n'a que son masque
+    // Clic sur la vignette du calque : le masque seul quitte l'écran (Photoshop)
+    if (!on && doc_.maskView == 1) {
+        doc_.maskView = 0;
+        emit pixelsChanged(docRect());
+    }
     if (on == editingMask_) return;
     editingMask_ = on;
     emit layersChanged();
+}
+
+void Session::setMaskView(int view)
+{
+    view = hasMask() ? std::clamp(view, 0, 2) : 0;
+    if (view == 1) setEditingMask(true);
+    if (doc_.maskView == view) return;
+    doc_.maskView = view;
+    emit pixelsChanged(docRect());
+    emit layersChanged();
+}
+
+void Session::setMaskOverlay(img::Rgba8 color, int opacity)
+{
+    const std::array<uint8_t, 3> c{color.r, color.g, color.b};
+    const auto op = static_cast<uint8_t>(std::clamp(opacity, 0, 100));
+    if (doc_.maskOverlayColor == c && doc_.maskOverlayOpacity == op) return;
+    doc_.maskOverlayColor = c;
+    doc_.maskOverlayOpacity = op;
+    setModified(true);
+    if (maskView() == 2) emit pixelsChanged(docRect());
 }
 
 bool Session::addMask(MaskKind kind)
@@ -762,11 +3789,83 @@ void Session::deleteMask()
     commit(tr("Supprimer le masque de fusion"));
 }
 
+int Session::deleteEmptyLayers()
+{
+    const int n = img::deleteEmptyLayers(doc_);
+    if (n == 0) return 0;
+    editingMask_ = editingMask_ && hasMask();
+    emit layersChanged();
+    emit pixelsChanged(docRect());
+    commit(tr("Supprimer tous les calques vides"));
+    return n;
+}
+
+int Session::flattenAllMasks()
+{
+    const int n = img::flattenAllMasks(doc_);
+    if (n == 0) return 0;
+    editingMask_ = editingMask_ && hasMask();
+    emit layersChanged();
+    emit pixelsChanged(docRect());
+    commit(tr("Aplatir tous les masques"));
+    return n;
+}
+
+bool Session::layerVia(bool cut, img::Rgba8 background)
+{
+    img::Layer* layer = doc_.activeLayer();
+    if (!layer) return false;
+    const QString label = cut ? tr("Calque par Couper") : tr("Calque par Copier");
+    if (!doc_.hasSelection() && !cut) {
+        const int copy = doc_.duplicateLayer(doc_.active());
+        if (copy < 0) return false;
+        img::Layer& l = doc_.layer(copy);
+        l.name = tr("%1 copie").arg(QString::fromStdString(l.name)).toStdString();
+        l.locks = 0;
+        emit layersChanged();
+        emit pixelsChanged(docRect());
+        commit(label);
+        return true;
+    }
+    if (!layer->hasPixels() || (cut && layer->pixelsLocked())) return false;
+    const img::Mask sel = doc_.selection();
+    const img::Rect area = (sel.empty() ? layer->bounds() : sel.bounds()).intersected(doc_.bounds());
+    if (area.empty()) return false;
+    std::vector<uint8_t> px(static_cast<size_t>(area.w) * area.h * 4);
+    layer->pixels.readRect(area.translated(-layer->x, -layer->y), px.data(), area.w * 4);
+    if (!sel.empty()) img::maskPixels(px.data(), area, area.w * 4, sel);
+    bool any = false;
+    for (size_t i = 3; i < px.size() && !any; i += 4) any = px[i] > 0;
+    if (!any) return false;
+    if (cut) {
+        if (layer->transparencyLocked()) {
+            img::FillOptions keep;
+            keep.preserveTransparency = true;
+            img::fillColor(*layer, doc_.bounds(), background, sel, keep);
+        } else {
+            img::clearPixels(*layer, doc_.bounds(), sel);
+        }
+    }
+    const int at = doc_.addLayer(tr("Calque %1").arg(++layerCounter_).toStdString());
+    img::Layer& l = doc_.layer(at);
+    l.pixels.writeRect(area, px.data(), area.w * 4);
+    if (!sel.empty()) {
+        lastSelection_ = sel;
+        doc_.clearSelection();
+        emit selectionChanged();
+    }
+    editingMask_ = false;
+    emit layersChanged();
+    emit pixelsChanged(toQRect(area));
+    commit(label);
+    return true;
+}
+
 void Session::applyMask()
 {
     img::Layer* layer = doc_.activeLayer();
     if (!layer || !layer->mask) return;
-    img::applyLayerMask(*layer);
+    img::applyLayerMask(*layer, doc_.bounds());
     editingMask_ = false;
     emit layersChanged();
     emit pixelsChanged(docRect());
@@ -783,6 +3882,51 @@ void Session::setMaskEnabled(bool on)
     commit(on ? tr("Activer le masque de fusion") : tr("Désactiver le masque de fusion"));
 }
 
+bool Session::setMaskProperties(float density, float feather, bool validate)
+{
+    img::Layer* layer = doc_.activeLayer();
+    if (!layer || !layer->mask) return false;
+    density = std::clamp(density, 0.f, 1.f);
+    feather = std::clamp(feather, 0.f, 1000.f);
+    const bool changed = layer->mask->density != density || layer->mask->feather != feather;
+    if (changed) {
+        layer->mask->density = density;
+        layer->mask->feather = feather;
+        maskEditPending_ = true;
+        vectorMaskEdit_ = false;
+        emit pixelsChanged(docRect());
+    }
+    if (validate) commitMaskEdit();
+    return changed;
+}
+
+bool Session::setVectorMaskProperties(float density, float feather, bool validate)
+{
+    img::Layer* layer = doc_.activeLayer();
+    if (!layer || !layer->vmask) return false;
+    density = std::clamp(density, 0.f, 1.f);
+    feather = std::clamp(feather, 0.f, 1000.f);
+    const bool changed = layer->vmask->density != density || layer->vmask->feather != feather;
+    if (changed) {
+        layer->vmask->density = density;
+        layer->vmask->feather = feather;
+        maskEditPending_ = true;
+        vectorMaskEdit_ = true;
+        emit pixelsChanged(docRect());
+    }
+    if (validate) commitMaskEdit();
+    return changed;
+}
+
+void Session::commitMaskEdit()
+{
+    if (!maskEditPending_) return;
+    maskEditPending_ = false;
+    emit layersChanged();
+    // Libellés de PhotoCraft (« Edit Layer Mask », « Edit Vector Mask »)
+    commit(vectorMaskEdit_ ? tr("Modifier le masque vectoriel") : tr("Modifier le masque de fusion"));
+}
+
 void Session::setMaskLinked(bool on)
 {
     img::Layer* layer = doc_.activeLayer();
@@ -792,12 +3936,16 @@ void Session::setMaskLinked(bool on)
     commit(on ? tr("Lier le masque de fusion") : tr("Délier le masque de fusion"));
 }
 
-void Session::selectFromLayer(int i, bool fromMask)
+void Session::selectFromLayer(int i, bool fromMask, img::Mask::Op op)
 {
     if (i < 0 || i >= doc_.layerCount()) return;
     const img::Layer& l = doc_.layer(i);
     if (fromMask && !l.mask) return;
     img::Mask m = fromMask ? img::selectionFromMask(*l.mask, doc_.width(), doc_.height()) : img::selectionFromLayer(l, doc_.width(), doc_.height());
+    if (op != img::Mask::Op::Replace) { // ajouter, soustraire, intersection avec la sélection en cours
+        combineSelection(m, op, tr("Récupérer la sélection"));
+        return;
+    }
     if (m.empty()) {
         deselect();
         return;
@@ -807,10 +3955,648 @@ void Session::selectFromLayer(int i, bool fromMask)
 
 // ---------------------------------------------------------------- verrous
 
+bool Session::canAdjust() const
+{
+    const img::Layer* layer = doc_.activeLayer();
+    if (alphaTarget() >= 0) return true;
+    return layer && !layer->group && (layer->hasPixels() || grayTarget()) && !targetLocked();
+}
+
+int Session::newAdjustmentLayer(const img::Adjustment& adj, const QString& name, const QString& kindName, img::BlendMode mode, int opacityPercent,
+                                bool commitNow)
+{
+    return newContentLayer([&adj](img::Layer& l) { l.adjustment = std::make_shared<const img::Adjustment>(adj); }, name, kindName, mode,
+                           opacityPercent, commitNow);
+}
+
+int Session::newFillLayer(const img::FillContent& fill, const QString& name, const QString& kindName, img::BlendMode mode, int opacityPercent,
+                          bool commitNow)
+{
+    return newContentLayer([&fill](img::Layer& l) { l.fill = std::make_shared<const img::FillContent>(fill); }, name, kindName, mode, opacityPercent,
+                           commitNow);
+}
+
+bool Session::toggleClipping()
+{
+    const int i = doc_.active();
+    if (i < 0 || i >= doc_.layerCount()) return false;
+    const bool release = doc_.layer(i).clipped;
+    if (release) {
+        doc_.setClipped(i, false);
+    } else {
+        // Le calque actif et les autres calques sélectionnés, comme Photoshop
+        bool any = false;
+        for (int k = 0; k < doc_.layerCount(); ++k)
+            if ((k == i || doc_.isSelected(k)) && doc_.canClip(k)) any = doc_.setClipped(k, true) || any;
+        if (!any) return false;
+    }
+    emit layersChanged();
+    emit pixelsChanged(docRect());
+    commit(release ? tr("Annuler le masque d'écrêtage") : tr("Créer un masque d'écrêtage"));
+    return true;
+}
+
+bool Session::rasterize(bool all)
+{
+    bool any = false;
+    for (int i = 0; i < doc_.layerCount(); ++i) {
+        img::Layer& l = doc_.layer(i);
+        if ((!all && i != doc_.active()) || (!l.fill && !l.vmask && !l.text)) continue;
+        l.text.reset(); // le texte n'est plus modifiable : ses pixels restent
+        if (l.fill) img::rasterizeFill(l, doc_.bounds());
+        img::rasterizeShapeStroke(l); // le masque vectoriel aussi, puis le contour par-dessus, comme dans Photoshop (Pixelliser › Calque)
+        any = true;
+    }
+    if (!any) return false;
+    editingMask_ = false;
+    emit layersChanged();
+    emit pixelsChanged(docRect());
+    commit(all ? tr("Pixelliser tous les calques") : tr("Pixelliser le calque"));
+    return true;
+}
+
+bool Session::rasterizePart(RasterizePart part)
+{
+    img::Layer* l = doc_.activeLayer();
+    if (!l) return false;
+    QString label;
+    switch (part) {
+    case RasterizePart::Text: // les caractères deviennent des pixels
+        if (!l->text) return false;
+        l->text.reset();
+        label = tr("Pixelliser le calque de texte");
+        break;
+    case RasterizePart::Shape: // la forme entière devient des pixels
+        if (!l->shape) return false;
+        img::rasterizeFill(*l, doc_.bounds());
+        img::rasterizeShapeStroke(*l);
+        label = tr("Pixelliser la forme");
+        break;
+    case RasterizePart::Fill: // le fond devient des pixels, le masque vectoriel reste
+        if (!l->fill) return false;
+        img::rasterizeFill(*l, doc_.bounds());
+        l->shape = false;
+        l->stroke.reset();
+        label = tr("Pixelliser le fond");
+        break;
+    case RasterizePart::VectorMask: { // le masque vectoriel devient (ou rejoint) le masque de fusion
+        if (!l->vmask) return false;
+        const img::VectorMask vm = *l->vmask;
+        l->vmask.reset();
+        l->shape = false;
+        l->stroke.reset();
+        if (vm.enabled) {
+            const img::Rect b = doc_.bounds();
+            const std::vector<uint8_t> cov = img::vectorMaskCoverage(vm, b);
+            const bool had = l->mask.has_value();
+            if (!had) l->mask = img::LayerMask(vm.inverted ? 255 : 0);
+            std::vector<uint8_t> rowPx(static_cast<size_t>(b.w) * 4), cur(static_cast<size_t>(b.w));
+            for (int y = 0; y < b.h; ++y) {
+                if (had) img::readMaskRow(*l->mask, 0, y, b.w, cur.data());
+                for (int x = 0; x < b.w; ++x) {
+                    const uint8_t v = cov[static_cast<size_t>(y) * static_cast<size_t>(b.w) + static_cast<size_t>(x)];
+                    const uint8_t g = had ? img::mul255(cur[static_cast<size_t>(x)], v) : v;
+                    rowPx[static_cast<size_t>(x) * 4] = rowPx[static_cast<size_t>(x) * 4 + 1] = rowPx[static_cast<size_t>(x) * 4 + 2] = g;
+                    rowPx[static_cast<size_t>(x) * 4 + 3] = 255;
+                }
+                l->mask->pixels.writeRect({-l->mask->x, y - l->mask->y, b.w, 1}, rowPx.data(), b.w * 4);
+            }
+        }
+        label = tr("Pixelliser le masque vectoriel");
+        break;
+    }
+    }
+    if (doc_.activePath == kLayerPath && !l->vmask) doc_.activePath = -1;
+    editingMask_ = false;
+    emit layersChanged();
+    emit pathsChanged();
+    emit pixelsChanged(docRect());
+    commit(label);
+    return true;
+}
+
+bool Session::addVectorMask(int kind)
+{
+    img::Layer* l = doc_.activeLayer();
+    if (!l || l->vmask || l->shape) return false;
+    img::VectorMask m;
+    if (kind == 1) m.inverted = true; // Tout masquer
+    if (kind == 2) {
+        const img::Path* p = pathAt(doc_.activePath);
+        if (!p || doc_.activePath == kLayerPath) return false;
+        m.path = *p; // Tracé sélectionné
+    }
+    unlockBackground(*l); // l'arrière-plan devient « Calque 0 »
+    l->vmask = std::move(m);
+    emit layersChanged();
+    emit pathsChanged();
+    emit pixelsChanged(docRect());
+    commit(tr("Ajouter un masque vectoriel"));
+    return true;
+}
+
+void Session::deleteVectorMask()
+{
+    img::Layer* l = doc_.activeLayer();
+    if (!l || !l->vmask || l->shape) return;
+    l->vmask.reset();
+    if (doc_.activePath == kLayerPath) doc_.activePath = -1;
+    emit layersChanged();
+    emit pathsChanged();
+    emit pixelsChanged(docRect());
+    commit(tr("Supprimer le masque vectoriel"));
+}
+
+void Session::setVectorMaskEnabled(bool on)
+{
+    img::Layer* l = doc_.activeLayer();
+    if (!l || !l->vmask || l->vmask->enabled == on) return;
+    l->vmask->enabled = on;
+    emit layersChanged();
+    emit pixelsChanged(docRect());
+    commit(on ? tr("Activer le masque vectoriel") : tr("Désactiver le masque vectoriel"));
+}
+
+void Session::setVectorMaskLinked(bool on)
+{
+    img::Layer* l = doc_.activeLayer();
+    if (!l || !l->vmask || l->vmask->linked == on) return;
+    l->vmask->linked = on;
+    emit layersChanged();
+    commit(on ? tr("Lier le masque vectoriel") : tr("Délier le masque vectoriel"));
+}
+
+void Session::revert()
+{
+    const QSize before = docRect().size();
+    history_.revert(doc_);
+    emit countsChanged();
+    emit notesChanged();
+    if (!hasMask()) editingMask_ = false;
+    if (before != docRect().size()) emit sizeChanged();
+    emit layersChanged();
+    emit pixelsChanged(docRect());
+    emit selectionChanged();
+}
+
+void Session::setLayerFill(int i, const img::FillContent& fill)
+{
+    if (i < 0 || i >= doc_.layerCount() || !doc_.layer(i).fill) return;
+    doc_.layer(i).fill = std::make_shared<const img::FillContent>(fill);
+    emit pixelsChanged(docRect());
+}
+
+// Nouveau calque de réglage ou de remplissage, au-dessus du calque actif, avec son masque (la sélection, qui est
+// retirée comme dans Photoshop, sinon blanc) ; un seul état d'historique
+int Session::newContentLayer(const std::function<void(img::Layer&)>& content, const QString& name, const QString& kindName, img::BlendMode mode,
+                             int opacityPercent, bool commitNow)
+{
+    const int at = doc_.addLayer(name.toStdString());
+    img::Layer& l = doc_.layer(at);
+    content(l);
+    l.blend = mode;
+    l.opacity = static_cast<uint8_t>(std::clamp<long>(std::lround(opacityPercent * 2.55), 0, 255));
+    if (doc_.hasSelection()) {
+        // Comme dans Photoshop : la sélection devient le masque et elle est retirée
+        l.mask = img::maskFromSelection(doc_.selection(), true);
+        lastSelection_ = doc_.selection();
+        doc_.clearSelection();
+        emit selectionChanged();
+    } else {
+        l.mask = img::LayerMask(255);
+    }
+    editingMask_ = true;
+    emit layersChanged();
+    emit pixelsChanged(docRect());
+    if (commitNow) commit(tr("Nouveau calque %1").arg(kindName));
+    return at;
+}
+
+int Session::newTextLayer(const img::TextContent& t)
+{
+    const int at = doc_.addLayer(t.layerName());
+    doc_.layer(at).text = std::make_shared<const img::TextContent>(t);
+    renderTextLayer(doc_.layer(at));
+    editingMask_ = false;
+    emit layersChanged();
+    emit pixelsChanged(docRect());
+    return at;
+}
+
+void Session::setMeasurementScale(const img::MeasurementScale& scale, const QString& label)
+{
+    if (doc_.scale == scale) return;
+    doc_.scale = scale;
+    commit(label);
+}
+
+int Session::placeScaleMarker(const img::Rect& bar, img::Rgba8 color, const std::optional<img::TextContent>& label)
+{
+    // Chaque calque passe en haut de la pile, hors de tout groupe
+    const auto toTop = [this](int i) {
+        const int at = doc_.moveSubtree(i, doc_.layerCount() - 1, 0);
+        return at < 0 ? i : at;
+    };
+    int b = toTop(doc_.addLayer(tr("Barre d'échelle").toStdString()));
+    doc_.layer(b).pixels.fillRect(bar, color);
+    int t = -1;
+    if (label) {
+        t = doc_.addLayer(label->layerName());
+        doc_.layer(t).text = std::make_shared<const img::TextContent>(*label);
+        renderTextLayer(doc_.layer(t));
+        t = toTop(t);
+        b = doc_.layerCount() - 2;
+    }
+    doc_.setActive(b);
+    if (t >= 0) doc_.setActive(t, true);
+    const int g = doc_.groupSelected(tr("Marqueur d'échelle de mesure").toStdString());
+    if (g >= 0) doc_.setActive(g);
+    ++groupCounter_;
+    editingMask_ = false;
+    emit layersChanged();
+    emit pixelsChanged(docRect());
+    commit(tr("Placer le marqueur d'échelle"));
+    return g;
+}
+
+void Session::setLayerText(int i, const img::TextContent& t)
+{
+    if (i < 0 || i >= doc_.layerCount() || !doc_.layer(i).text) return;
+    img::Layer& l = doc_.layer(i);
+    const img::Rect before = img::contentBounds(l);
+    // Le nom suit le texte tant que l'utilisateur ne l'a pas changé, comme dans Photoshop
+    const bool follow = l.name == l.text->layerName();
+    l.text = std::make_shared<const img::TextContent>(t);
+    if (follow) l.name = t.layerName();
+    renderTextLayer(l);
+    const img::Rect after = img::contentBounds(l);
+    emit layersChanged();
+    emit pixelsChanged(toQRect(before).united(toQRect(after)).intersected(docRect()));
+}
+
+void Session::commitText(const QString& label)
+{
+    commit(label);
+}
+
+void Session::cancelText()
+{
+    revert();
+}
+
+void Session::renderTextLayers()
+{
+    for (int i = 0; i < doc_.layerCount(); ++i)
+        if (doc_.layer(i).text) renderTextLayer(doc_.layer(i));
+}
+
+int Session::shapeFromPath(int index, img::Rgba8 color, std::optional<img::ShapeStroke> stroke)
+{
+    if (index < 0 || index >= static_cast<int>(doc_.paths.size())) return -1;
+    const img::Path path = doc_.paths[static_cast<size_t>(index)].path;
+    if (std::none_of(path.subpaths.begin(), path.subpaths.end(), [](const img::Subpath& sp) { return sp.knots.size() >= 2; })) return -1;
+    if (doc_.paths[static_cast<size_t>(index)].work) doc_.paths.erase(doc_.paths.begin() + index);
+    return newShapeLayer(path, color, tr("Forme"), std::move(stroke), tr("Créer une forme à partir du tracé"));
+}
+
+int Session::newShapeLayer(const img::Path& shape, img::Rgba8 color, const QString& baseName, std::optional<img::ShapeStroke> stroke,
+                           const QString& label, bool commitNow)
+{
+    if (shape.empty()) return -1;
+    QString name;
+    for (int n = 1;; ++n) {
+        name = QStringLiteral("%1 %2").arg(baseName).arg(n);
+        const std::string n8 = name.toStdString();
+        if (std::none_of(doc_.layers().begin(), doc_.layers().end(), [&](const img::Layer& l) { return l.name == n8; })) break;
+    }
+    const int at = doc_.addLayer(name.toStdString());
+    img::Layer& l = doc_.layer(at);
+    img::FillContent f;
+    f.color = {color.r / 255.f, color.g / 255.f, color.b / 255.f};
+    l.fill = std::make_shared<const img::FillContent>(f);
+    l.vmask = img::VectorMask{shape};
+    l.shape = true;
+    l.stroke = std::move(stroke);
+    editingMask_ = false;
+    doc_.activePath = kLayerPath;
+    emit layersChanged();
+    emit pathsChanged();
+    emit pixelsChanged(docRect());
+    if (commitNow) commit(label.isEmpty() ? tr("Nouveau calque de forme") : label);
+    return at;
+}
+
+bool Session::addToShapeLayer(const img::Path& shape, img::PathOp op, const QString& label)
+{
+    img::Layer* l = doc_.activeLayer();
+    if (!l || !l->vmask || shape.empty()) return false;
+    for (img::Subpath s : shape.subpaths) {
+        s.op = op;
+        l->vmask->path.subpaths.push_back(std::move(s));
+    }
+    doc_.activePath = kLayerPath;
+    emit pixelsChanged(docRect());
+    emit layersChanged();
+    emit pathsChanged();
+    commit(label);
+    return true;
+}
+
+bool Session::renderArt(const std::vector<img::art::Prim>& prims, bool newLayer, const QString& layerName, const QString& label)
+{
+    if (isTransforming() || prims.empty()) return false;
+    const img::Layer* active = doc_.activeLayer();
+    const bool pixels = active && active->hasPixels() && !active->shape && !active->text;
+    if (pixels && !newLayer && (active->pixelsLocked() || editingMask())) return false;
+    const auto activeBefore = doc_.active();
+    const bool created = newLayer || !pixels;
+    if (created) doc_.addLayer(layerName.toStdString());
+    img::Rect clip = doc_.bounds();
+    if (doc_.hasSelection()) clip = clip.intersected(doc_.selection().bounds());
+    const img::Rect used = img::art::composite(*doc_.activeLayer(), prims, clip, doc_.hasSelection() ? &doc_.selection() : nullptr);
+    if (used.empty()) {
+        if (created) {
+            doc_.removeLayer(doc_.active());
+            doc_.setActive(activeBefore);
+        }
+        return false;
+    }
+    if (created) emit layersChanged();
+    return painted(used, label);
+}
+
+bool Session::canCombineShapes() const
+{
+    const img::Layer* l = doc_.activeLayer();
+    if (l && l->shape && l->vmask) return true;
+    for (int i : doc_.selectedBlocks())
+        if (doc_.layer(i).shape && doc_.layer(i).vmask) return true;
+    return false;
+}
+
+bool Session::combineShapes(std::optional<img::PathOp> op, const QString& label)
+{
+    if (isTransforming()) return false;
+    std::vector<int> ids; // du bas vers le haut
+    for (int i : doc_.selectedBlocks())
+        if (doc_.layer(i).shape && doc_.layer(i).vmask) ids.push_back(i);
+    if (ids.size() > 1) {
+        // Le plus bas garde ses opérations ; les composants des calques au-dessus prennent op, dans l'ordre de la pile
+        img::Path path = doc_.layer(ids.front()).vmask->path;
+        for (size_t n = 1; n < ids.size(); ++n) {
+            const auto& subs = doc_.layer(ids[n]).vmask->path.subpaths;
+            for (size_t j = 0; j < subs.size(); ++j) {
+                img::Subpath sp = subs[j];
+                sp.op = op ? *op : j == 0 ? img::PathOp::Combine : sp.op;
+                path.subpaths.push_back(std::move(sp));
+            }
+        }
+        if (!op) {
+            for (int i : ids) // Fusionner les composants : refusé sur un calque verrouillé (PhotoCraft)
+                if (doc_.layer(i).locks & (img::LockPixels | img::LockAll)) return false;
+            path = img::bakePath(path);
+        }
+        const uint64_t keep = doc_.layer(ids.back()).uid;
+        for (size_t n = ids.size() - 1; n-- > 0;) doc_.removeLayer(ids[n]);
+        int top = -1;
+        for (int i = 0; i < doc_.layerCount(); ++i)
+            if (doc_.layer(i).uid == keep) top = i;
+        if (top < 0) return false;
+        doc_.layer(top).vmask->path = std::move(path);
+        doc_.setActive(top);
+    } else {
+        img::Layer* l = doc_.activeLayer();
+        if (!l || !l->shape || !l->vmask) {
+            if (ids.empty()) return false;
+            doc_.setActive(ids.front());
+            l = doc_.activeLayer();
+        }
+        img::Path& path = l->vmask->path;
+        if (op) {
+            for (size_t j = 1; j < path.subpaths.size(); ++j) path.subpaths[j].op = *op;
+        } else {
+            if (l->locks & (img::LockPixels | img::LockAll)) return false;
+            path = img::bakePath(path);
+        }
+    }
+    doc_.activePath = kLayerPath;
+    emit pixelsChanged(docRect());
+    emit layersChanged();
+    emit pathsChanged();
+    commit(label);
+    return true;
+}
+
+bool Session::fillShapePixels(const img::Path& shape, img::Rgba8 color, const img::FillOptions& options, bool antialias, const QString& label)
+{
+    img::Plane* target = paintTarget();
+    if (shape.empty() || !target || targetLocked()) return false;
+    img::Mask area = img::pathMask(shape, doc_.width(), doc_.height(), antialias);
+    if (doc_.hasSelection()) area.combine(doc_.selection(), img::Mask::Op::Intersect);
+    img::FillOptions o = options;
+    if (grayTarget()) o.preserveTransparency = false;
+    else if (doc_.activeLayer()->transparencyLocked()) o.preserveTransparency = true;
+    return painted(img::fillColor(*target, doc_.bounds(), targetColor(color), area, o), label);
+}
+
+void Session::setShapeColor(int i, img::Rgba8 color)
+{
+    if (i < 0 || i >= doc_.layerCount() || !doc_.layer(i).fill) return;
+    img::FillContent f = *doc_.layer(i).fill;
+    f.kind = img::FillContent::Kind::Solid;
+    f.color = {color.r / 255.f, color.g / 255.f, color.b / 255.f};
+    doc_.layer(i).fill = std::make_shared<const img::FillContent>(f);
+    emit pixelsChanged(docRect());
+    emit layersChanged();
+    commit(tr("Modifier le calque de forme"));
+}
+
+void Session::setShapeStroke(int i, std::optional<img::ShapeStroke> stroke)
+{
+    if (i < 0 || i >= doc_.layerCount() || !doc_.layer(i).shape || doc_.layer(i).stroke == stroke) return;
+    doc_.layer(i).stroke = std::move(stroke);
+    emit pixelsChanged(docRect());
+    emit layersChanged();
+    commit(tr("Modifier le calque de forme"));
+}
+
+void Session::resizeShape(int i, double width, double height)
+{
+    if (i < 0 || i >= doc_.layerCount() || !doc_.layer(i).shape || !doc_.layer(i).vmask) return;
+    img::Layer& l = doc_.layer(i);
+    const auto cb = l.vmask->path.controlBounds();
+    if (!cb || width < 1 || height < 1) return;
+    const double w0 = (*cb)[2] - (*cb)[0], h0 = (*cb)[3] - (*cb)[1];
+    if (w0 <= 0 || h0 <= 0 || (std::abs(w0 - width) < 0.01 && std::abs(h0 - height) < 0.01)) return;
+    const double sx = width / w0, sy = height / h0;
+    const img::Affine m{sx, 0, 0, sy, (*cb)[0] - sx * (*cb)[0], (*cb)[1] - sy * (*cb)[1]};
+    img::transformVectorMask(l, m);
+    emit pixelsChanged(docRect());
+    emit pathsChanged();
+    emit layersChanged();
+    commit(tr("Modifier le calque de forme"));
+}
+
+void Session::setLayerAdjustment(int i, const img::Adjustment& adj)
+{
+    if (i < 0 || i >= doc_.layerCount() || !doc_.layer(i).adjustment) return;
+    doc_.layer(i).adjustment = std::make_shared<const img::Adjustment>(adj);
+    emit pixelsChanged(docRect());
+}
+
+bool Session::filterKeepsAlpha() const
+{
+    const img::Layer* layer = doc_.activeLayer();
+    return grayTarget() || !layer || layer->transparencyLocked();
+}
+
+bool Session::applyFilterNow(const Filter& filter, const QString& label)
+{
+    if (!canAdjust()) return false;
+    return painted(filter(*paintTarget(), doc_.bounds(), doc_.selection()), label);
+}
+
+bool Session::adjust(const img::Adjustment& adj, const QString& label)
+{
+    if (!canAdjust()) return false;
+    return painted(img::applyAdjustment(*paintTarget(), doc_.bounds(), adj, doc_.selection()), label);
+}
+
+bool Session::equalize(bool wholeLayer)
+{
+    if (!canAdjust()) return false;
+    return painted(img::equalize(*paintTarget(), doc_.bounds(), doc_.selection(), wholeLayer), tr("Egaliser"));
+}
+
+void Session::previewAdjustment(const img::Adjustment& adj)
+{
+    previewFilter([adj](img::Plane& p, const img::Rect& doc, const img::Mask& sel) { return img::applyAdjustment(p, doc, adj, sel); });
+}
+
+void Session::previewFilter(const Filter& filter)
+{
+    if (!canAdjust()) return;
+    img::Plane& target = *paintTarget();
+    if (!preview_) preview_ = Preview{target.pixels, {}};
+    else target.pixels = preview_->pixels; // repart des pixels d'avant (tuiles partagées : sans copie)
+    const img::Rect changed = filter(target, doc_.bounds(), doc_.selection());
+    emit pixelsChanged(toQRect(preview_->shown.united(changed)));
+    preview_->shown = preview_->shown.united(changed);
+}
+
+void Session::beginFlatPreview()
+{
+    flatSaved_ = doc_;
+    if (doc_.layerCount() > 1 || !doc_.layer(0).background) doc_.flatten(tr("Arrière-plan").toStdString());
+    editingMask_ = false;
+    emit layersChanged();
+    emit pixelsChanged(docRect());
+}
+
+void Session::endFlatPreview(bool keep)
+{
+    if (!flatSaved_) return;
+    if (!keep) {
+        doc_ = std::move(*flatSaved_);
+        emit layersChanged();
+        emit pixelsChanged(docRect());
+    }
+    flatSaved_.reset();
+}
+
+void Session::hidePreview()
+{
+    if (!preview_) return;
+    paintTarget()->pixels = preview_->pixels;
+    emit pixelsChanged(toQRect(preview_->shown));
+}
+
+void Session::endPreview(bool keep, const QString& label)
+{
+    if (!preview_) return;
+    const img::Rect shown = preview_->shown;
+    if (!keep) {
+        paintTarget()->pixels = preview_->pixels;
+        preview_.reset();
+        emit pixelsChanged(toQRect(shown));
+        return;
+    }
+    preview_.reset();
+    painted(shown, label);
+}
+
 bool Session::targetLocked() const
 {
     const img::Layer* layer = doc_.layers().empty() ? nullptr : &doc_.layers()[static_cast<size_t>(doc_.active())];
-    return layer && !editingMask() && layer->pixelsLocked();
+    return layer && !grayTarget() && layer->pixelsLocked();
+}
+
+void Session::setSelectedBlend(img::BlendMode mode)
+{
+    bool changed = false;
+    for (int i : doc_.selectedLayers()) {
+        img::Layer& l = doc_.layer(i);
+        if ((l.locks & img::LockAll) || l.blend == mode) continue;
+        unlockBackground(l);
+        l.blend = mode;
+        changed = true;
+    }
+    if (!changed) return;
+    emit layersChanged();
+    emit pixelsChanged(docRect());
+    commit(tr("Mode de fusion"));
+}
+
+void Session::setSelectedOpacity(int percent)
+{
+    const auto v = static_cast<uint8_t>(qBound(0, percent, 100) * 255 / 100);
+    bool changed = false, unlocked = false;
+    for (int i : doc_.selectedLayers()) {
+        img::Layer& l = doc_.layer(i);
+        if ((l.locks & img::LockAll) || l.opacity == v) continue;
+        if (l.background) {
+            unlockBackground(l);
+            unlocked = true;
+        }
+        l.opacity = v;
+        changed = true;
+    }
+    if (unlocked) emit layersChanged();
+    if (changed) emit pixelsChanged(docRect());
+}
+
+void Session::setSelectedFillOpacity(int percent)
+{
+    const auto v = static_cast<uint8_t>(qBound(0, percent, 100) * 255 / 100);
+    bool changed = false, unlocked = false;
+    for (int i : doc_.selectedLayers()) {
+        img::Layer& l = doc_.layer(i);
+        if ((l.locks & img::LockAll) || l.group || l.fillOpacity == v) continue;
+        if (l.background) {
+            unlockBackground(l);
+            unlocked = true;
+        }
+        l.fillOpacity = v;
+        changed = true;
+    }
+    if (unlocked) emit layersChanged();
+    if (changed) emit pixelsChanged(docRect());
+}
+
+void Session::setSelectedLock(uint8_t bit, bool on)
+{
+    bool changed = false;
+    for (int i : doc_.selectedLayers()) {
+        img::Layer& l = doc_.layer(i);
+        if (l.background) continue;
+        const uint8_t locks = on ? l.locks | bit : l.locks & ~bit;
+        if (locks == l.locks) continue;
+        l.locks = locks;
+        changed = true;
+    }
+    if (!changed) return;
+    emit layersChanged();
+    commit(tr("Verrouillage du calque"));
 }
 
 void Session::setLayerLocks(int i, uint8_t locks)

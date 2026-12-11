@@ -20,7 +20,10 @@ L'organisation des panneaux, des options et des outils doit être identique à c
 - **Vocabulaire** : celui de la version française de Photoshop (calque, masque de fusion, tracé, forme…).
 
 En cas de doute sur une disposition, la référence est Photoshop, pas une idée plus simple ou plus commode.
-Tout écart volontaire est noté dans `todo.md` avec sa raison.
+Quand le comportement de Photoshop est connu, on fait exactement comme lui ; sinon, solution de repli, on fait
+comme PhotoCraft (clone dans `../photocraft`, en Rust : règles dans `crates/engine-core/src/cmd/`,
+`crates/algo/src/`, `crates/color/src/`). On ne grise pas une fonction et on ne laisse pas un écart par
+prudence. Tout écart qui reste est noté dans `todo.md` avec sa raison.
 
 ## Règles de l'interface
 
