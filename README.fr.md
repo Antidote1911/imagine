@@ -1,5 +1,13 @@
 # <img src="resources/app/imagine-48.png" width="40" height="40" alt="Icône d'Imagine" align="top"> Imagine
 
+[![Release](https://img.shields.io/github/v/release/Antidote1911/imagine?label=release)](https://github.com/Antidote1911/imagine/releases/latest)
+[![Build](https://img.shields.io/github/actions/workflow/status/Antidote1911/imagine/release.yml?label=build)](https://github.com/Antidote1911/imagine/actions/workflows/release.yml)
+[![Downloads](https://img.shields.io/github/downloads/Antidote1911/imagine/total)](https://github.com/Antidote1911/imagine/releases)
+[![Licence](https://img.shields.io/badge/licence-MIT%20%2F%20Apache--2.0-blue)](#licences)
+![C++20](https://img.shields.io/badge/C%2B%2B-20-00599C?logo=cplusplus)
+![Qt 6](https://img.shields.io/badge/Qt-6-41CD52?logo=qt)
+![Plateformes](https://img.shields.io/badge/plateformes-Linux%20%7C%20Windows-lightgrey)
+
 [English version](README.md)
 
 Éditeur d'images à calques, en C++ 20 et Qt 6. Les panneaux sont ancrables et détachables
