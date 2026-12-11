@@ -29,6 +29,15 @@ de liens avec une autre version de la bibliothèque.
 
 Qt 6 (https://www.qt.io) — LGPL 3, lié dynamiquement.
 
+WebAssembly Micro Runtime 2.4.6 (https://github.com/bytecodealliance/wasm-micro-runtime), téléchargé à la
+construction et lié statiquement (exécution des modules externes WebAssembly) — Apache 2.0 avec l'exception LLVM.
+Voir licenses/LICENSE-wamr.txt.
+
+Modules externes WebAssembly (src/core/plugin.cpp) : interface (ABI v1), limites et règles du manifeste portées de
+PhotoCraft (crates/plugins, docs/plugins.md) ; module d'essai tests/fixtures/invert.wasm, construit à partir de
+examples/plugins/invert-rs de PhotoCraft ; MIT ou Apache 2.0, Copyright (c) 2026 ArtCraft Team and the PhotoCraft
+contributors.
+
 Formes prédéfinies (src/core/shapelibrary.cpp) : dessinées pour PhotoCraft (crates/engine-core/src/presets/shapes.rs),
 MIT ou Apache 2.0, Copyright (c) 2026 ArtCraft Team and the PhotoCraft contributors.
 

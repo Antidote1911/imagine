@@ -178,6 +178,18 @@ CanvasWidget::CanvasWidget(Session* session, ToolState* tools, QWidget* parent)
     });
     connect(session_, &Session::samplersChanged, this, [this] { update(); });
     connect(session_, &Session::sizeChanged, this, &CanvasWidget::onSizeChanged);
+    // Outil Zoom, « Zoom animé » : le bouton maintenu sans bouger zoome en continu après un court instant
+    zoomHoldTimer_.setInterval(16);
+    connect(&zoomHoldTimer_, &QTimer::timeout, this, [this] {
+        if (drag_ != Drag::Zoom || (zoomGesture_ != ZoomGesture::Click && zoomGesture_ != ZoomGesture::Hold)) {
+            zoomHoldTimer_.stop();
+            return;
+        }
+        if (zoomClock_.elapsed() < 300) return;
+        zoomGesture_ = ZoomGesture::Hold;
+        // Le zoom double en un peu plus d'une demi-seconde
+        zoomToolAt(zoom_ * std::pow(2.0, (zoomOutGesture_ ? -16.0 : 16.0) / 600.0), zoomPress_);
+    });
     // Aérographe : pointeur immobile, le trait continue de s'accumuler
     airTimer_.setInterval(25);
     connect(&airTimer_, &QTimer::timeout, this, [this] {
@@ -605,6 +617,13 @@ void CanvasWidget::paintOverlayUnrotated(QPainter& p, const QRect& exposed)
     paintSamplers(p);
     paintPaths(p);
     paintTextEdit(p);
+    if (drag_ == Drag::Zoom && zoomGesture_ == ZoomGesture::Marquee) {
+        p.save();
+        p.setPen(QPen(Qt::black, 1, Qt::DashLine));
+        p.setBrush(Qt::NoBrush);
+        p.drawRect(QRectF(fromDoc(zoomStartDoc_), fromDoc(zoomEndDoc_)).normalized());
+        p.restore();
+    }
     if (drag_ == Drag::RedEye && QLineF(fromDoc(objStart_), fromDoc(objEnd_)).length() >= 3) {
         p.save();
         p.setPen(QPen(Qt::black, 1, Qt::DashLine));
@@ -788,7 +807,14 @@ void CanvasWidget::updateBrushOutline(QPointF pos)
 
 void CanvasWidget::updateCursorShape()
 {
+    const Qt::KeyboardModifiers held = QGuiApplication::keyboardModifiers();
+    const auto zoomCursor = [this](bool out) {
+        setCursor(QCursor(icons::pixmap(out ? QStringLiteral("zoom-out") : QStringLiteral("zoom-in"), 22, Qt::white), 9, 9));
+    };
     if (drag_ == Drag::Pan) setCursor(Qt::ClosedHandCursor);
+    else if (drag_ == Drag::Zoom) zoomCursor(zoomOutGesture_);
+    // Ctrl + Espace : zoom avant ; Alt + Espace (ou Ctrl + Alt + Espace) : zoom arrière, comme dans Photoshop
+    else if (spaceDown_ && (held & (Qt::ControlModifier | Qt::AltModifier))) zoomCursor(bool(held & Qt::AltModifier));
     else if (spaceDown_ || tools_->tool == Tool::Hand) setCursor(Qt::OpenHandCursor);
     else if (isTransforming()) {
         if (drag_ == Drag::None) setCursor(transformCursor(hover_ ? transformPartAt(lastPos_) : TransformMove));
@@ -807,8 +833,7 @@ void CanvasWidget::updateCursorShape()
     else if (tools_->tool == Tool::Eyedropper) setCursor(QCursor(icons::pixmap(QStringLiteral("pipette"), 22, Qt::white), 2, 20));
     else if (tools_->tool == Tool::ColorSampler) setCursor(QCursor(icons::pixmap(QStringLiteral("crosshair"), 22, Qt::white), 11, 11));
     else if (tools_->tool == Tool::RotateView) setCursor(QCursor(icons::pixmap(QStringLiteral("rotate-cw"), 22, Qt::white), 11, 11));
-    else if (tools_->tool == Tool::Zoom)
-        setCursor(QCursor(icons::pixmap(tools_->zoomOut ? QStringLiteral("zoom-out") : QStringLiteral("zoom-in"), 22, Qt::white), 9, 9));
+    else if (tools_->tool == Tool::Zoom) zoomCursor(tools_->zoomOut != bool(held & Qt::AltModifier));
     else if (ToolState::typeTool(tools_->tool)) setCursor(Qt::IBeamCursor);
     else if (tools_->tool == Tool::SliceSelect) setCursor(Qt::ArrowCursor);
     else if (tools_->tool == Tool::Slice) setCursor(QCursor(icons::pixmap(QStringLiteral("slice"), 22, Qt::white), 4, 18));
@@ -841,6 +866,132 @@ void CanvasWidget::zoomTo(double zoom, QPointF anchor)
     update();
     emit zoomChanged(zoom_);
     emit viewChanged();
+}
+
+namespace {
+// Paliers de zoom de Photoshop, de 1 % à 6400 %
+constexpr double kZoomStops[] = {0.01, 0.02, 0.03, 0.04, 0.05, 0.0625, 1.0 / 12, 0.125, 1.0 / 6, 0.25, 1.0 / 3, 0.5, 2.0 / 3,
+                                 1, 2, 3, 4, 5, 6, 7, 8, 12, 16, 24, 32, 48, 64};
+} // namespace
+
+double CanvasWidget::nextZoomStop(double zoom, bool in)
+{
+    if (in) {
+        for (double z : kZoomStops)
+            if (z > zoom * (1 + 1e-6)) return z;
+        return kMaxZoom;
+    }
+    for (auto it = std::rbegin(kZoomStops); it != std::rend(kZoomStops); ++it)
+        if (*it < zoom * (1 - 1e-6)) return *it;
+    return kMinZoom;
+}
+
+void CanvasWidget::zoomStep(bool in, QPointF anchor)
+{
+    zoomTo(nextZoomStop(zoom_, in), anchor);
+}
+
+void CanvasWidget::zoomStep(bool in)
+{
+    zoomStep(in, hover_ ? lastPos_ : QPointF(rect().center()));
+}
+
+void CanvasWidget::fillScreen()
+{
+    // Photoshop « Plein écran » : le plus petit zoom où l'image couvre toute la vue, centrée
+    const img::Document& doc = session_->doc();
+    if (doc.width() <= 0 || doc.height() <= 0) return;
+    zoom_ = std::clamp(std::max(double(width()) / doc.width(), double(height()) / doc.height()), kMinZoom, kMaxZoom);
+    offset_ = QPointF(std::round((width() - doc.width() * zoom_) / 2), std::round((height() - doc.height() * zoom_) / 2));
+    update();
+    emit zoomChanged(zoom_);
+    emit viewChanged();
+}
+
+void CanvasWidget::panBy(QPointF screenDelta)
+{
+    const QPointF c = QRectF(rect()).center();
+    offset_ += unrotate(c + screenDelta) - unrotate(c);
+    update();
+    emit viewChanged();
+}
+
+void CanvasWidget::zoomToolAt(double zoom, QPointF anchor)
+{
+    const double before = zoom_;
+    zoomTo(zoom, anchor);
+    if (zoom_ != before) emit zoomToolUsed();
+}
+
+void CanvasWidget::zoomPressAt(QPointF pos, Qt::KeyboardModifiers mods, bool out)
+{
+    drag_ = Drag::Zoom;
+    zoomGesture_ = ZoomGesture::Click;
+    zoomOutGesture_ = out;
+    // Zoom dynamique ; Maj le remplace par le rectangle de zoom, comme dans Photoshop
+    zoomScrubbing_ = tools_->zoomScrubby && !(mods & Qt::ShiftModifier);
+    zoomPress_ = pos;
+    zoomStartDoc_ = zoomEndDoc_ = toDoc(pos);
+    zoomClock_.start();
+    if (tools_->animatedZoom) zoomHoldTimer_.start();
+    updateCursorShape();
+}
+
+void CanvasWidget::zoomMove(QPointF pos)
+{
+    const double screenX = viewRotation().map(pos).x();
+    if (zoomGesture_ == ZoomGesture::Click || zoomGesture_ == ZoomGesture::Hold) {
+        if (QLineF(pos, zoomPress_).length() < 4) return; // un clic tremblé reste un clic
+        if (zoomScrubbing_) {
+            zoomGesture_ = ZoomGesture::Scrub;
+            zoomScrubX_ = screenX;
+            zoomScrubBase_ = zoom_;
+        } else if (zoomGesture_ == ZoomGesture::Click) {
+            zoomGesture_ = ZoomGesture::Marquee;
+        } else {
+            return; // zoom continu sans zoom dynamique : le bouton reste maintenu
+        }
+        zoomHoldTimer_.stop();
+    }
+    if (zoomGesture_ == ZoomGesture::Scrub) {
+        // Vers la droite : zoom avant ; vers la gauche : zoom arrière ; autour du point appuyé
+        zoomToolAt(zoomScrubBase_ * std::pow(2.0, (screenX - zoomScrubX_) / 150.0), zoomPress_);
+    } else {
+        zoomEndDoc_ = toDoc(pos);
+        update();
+    }
+}
+
+void CanvasWidget::zoomRelease()
+{
+    zoomHoldTimer_.stop();
+    drag_ = Drag::None;
+    switch (zoomGesture_) {
+    case ZoomGesture::Click: {
+        // Un palier ; avec « Zoomer sur le point cliqué », le point cliqué vient au centre de la vue
+        const QPointF docPoint = toDoc(zoomPress_);
+        const double before = zoom_;
+        zoomTo(nextZoomStop(zoom_, !zoomOutGesture_), zoomPress_);
+        if (tools_->zoomClickedToCenter) centerOn(docPoint);
+        if (zoom_ != before || tools_->zoomClickedToCenter) emit zoomToolUsed();
+        break;
+    }
+    case ZoomGesture::Marquee: {
+        // La zone tracée remplit la vue
+        const QRectF r = QRectF(zoomStartDoc_, zoomEndDoc_).normalized();
+        if (r.width() > 0 && r.height() > 0) {
+            zoom_ = std::clamp(std::min(width() / r.width(), height() / r.height()), kMinZoom, kMaxZoom);
+            centerOn(r.center());
+            emit zoomChanged(zoom_);
+            emit zoomToolUsed();
+        }
+        update();
+        break;
+    }
+    case ZoomGesture::Scrub:
+    case ZoomGesture::Hold: break;
+    }
+    updateCursorShape();
 }
 
 void CanvasWidget::zoomBy(double factor)
@@ -915,6 +1066,10 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
         const QPointF d = toDoc(pos);
         smoothStart_ = {d.x(), d.y(), static_cast<float>(pressure), 0.0};
     }
+    if (button == Qt::LeftButton && spaceDown_ && (mods & (Qt::ControlModifier | Qt::AltModifier))) {
+        zoomPressAt(pos, mods, bool(mods & Qt::AltModifier)); // Ctrl + Espace, Alt + Espace : outil Zoom momentané
+        return;
+    }
     if (button == Qt::MiddleButton || (button == Qt::LeftButton && (spaceDown_ || tools_->tool == Tool::Hand))) {
         drag_ = Drag::Pan;
         updateCursorShape();
@@ -969,9 +1124,8 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
         return;
     }
     if (tools_->tool == Tool::Zoom) {
-        // Clic : zoom avant ; avec Alt, ou en mode zoom arrière : zoom arrière
-        const bool out = tools_->zoomOut != bool(mods & Qt::AltModifier);
-        zoomTo(zoom_ * (out ? 0.5 : 2.0), pos);
+        // Zoom avant ; avec Alt, ou en mode zoom arrière : zoom arrière (le geste se décide au glisser ou au relâcher)
+        zoomPressAt(pos, mods, tools_->zoomOut != bool(mods & Qt::AltModifier));
         return;
     }
     if (tools_->tool == Tool::Eyedropper ||
@@ -1633,11 +1787,16 @@ void CanvasWidget::pointerMove(QPointF pos, double pressure, Qt::KeyboardModifie
         if (tools_->object.lasso) objPoints_.push_back(objEnd_);
         update();
         break;
-    case Drag::Pan:
+    case Drag::Pan: {
+        const QPointF screenDelta = viewRotation().map(pos) - viewRotation().map(lastPos_);
         offset_ += pos - lastPos_;
         update();
         emit viewChanged();
+        // « Défilement de toutes les fenêtres », ou Maj : les autres documents défilent d'autant
+        if ((tools_->tool == Tool::Hand || spaceDown_) && (tools_->handScrollAll || (mods & Qt::ShiftModifier))) emit panned(screenDelta);
         break;
+    }
+    case Drag::Zoom: zoomMove(pos); break;
     case Drag::Sampler: {
         std::vector<QPoint> points = session_->samplers();
         if (samplerDrag_ < 0 || samplerDrag_ >= static_cast<int>(points.size())) break;
@@ -1792,6 +1951,10 @@ void CanvasWidget::pointerMove(QPointF pos, double pressure, Qt::KeyboardModifie
 
 void CanvasWidget::pointerRelease()
 {
+    if (drag_ == Drag::Zoom) {
+        zoomRelease();
+        return;
+    }
     if (drag_ == Drag::TextBox || drag_ == Drag::TextSelect) {
         textRelease();
         return;
@@ -3430,6 +3593,8 @@ void CanvasWidget::tabletEvent(QTabletEvent* e)
 
 void CanvasWidget::keyPressEvent(QKeyEvent* e)
 {
+    if ((e->key() == Qt::Key_Control || e->key() == Qt::Key_Alt) && (spaceDown_ || tools_->tool == Tool::Zoom) && drag_ == Drag::None)
+        updateCursorShape(); // loupe + ou − selon les touches tenues
     if (text_ && textKey(e)) return;
     if (sliceKey(e)) return;
     // Outil Annotation : Suppr ou Retour arrière supprime la note choisie (après une question), jamais le calque
@@ -3564,6 +3729,8 @@ void CanvasWidget::keyPressEvent(QKeyEvent* e)
 
 void CanvasWidget::keyReleaseEvent(QKeyEvent* e)
 {
+    if ((e->key() == Qt::Key_Control || e->key() == Qt::Key_Alt) && (spaceDown_ || tools_->tool == Tool::Zoom) && drag_ == Drag::None)
+        updateCursorShape();
     if (e->key() == Qt::Key_Alt && polygon_ && altPolygon_ && drag_ == Drag::None) {
         altPolygon_ = false; // Alt relâché : la sélection se ferme
         closePolygon();

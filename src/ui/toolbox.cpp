@@ -8,6 +8,7 @@
 #include <QSettings>
 #include <QVBoxLayout>
 #include <QMenu>
+#include <QMouseEvent>
 #include <QToolButton>
 
 #include <algorithm>
@@ -169,6 +170,7 @@ void ToolBox::rebuild()
             connect(button, &QToolButton::customContextMenuRequested, button, &QToolButton::showMenu);
         }
         connect(button, &QToolButton::clicked, this, [this, index] { emit toolSelected(groups_[index].current); });
+        button->installEventFilter(this);
         showGroupTool(groups_[index], groups_[index].current);
         groupsLayout_->addWidget(button);
         // Séparateurs de Photoshop : après la sélection et le recadrage, la retouche et la peinture, le vectoriel
@@ -196,6 +198,17 @@ void ToolBox::rebuild()
         }
     }
     setCurrent(tools_->tool);
+}
+
+bool ToolBox::eventFilter(QObject* watched, QEvent* event)
+{
+    if (event->type() == QEvent::MouseButtonDblClick && static_cast<QMouseEvent*>(event)->button() == Qt::LeftButton)
+        for (const Group& g : groups_)
+            if (g.button == watched && toolInfo(g.current).done) {
+                emit toolDoubleClicked(g.current);
+                return true;
+            }
+    return QToolBar::eventFilter(watched, event);
 }
 
 void ToolBox::showGroupTool(Group& g, Tool tool)

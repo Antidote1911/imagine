@@ -3,12 +3,16 @@
 
 #include "session.h"
 
+#include <QSize>
 #include <QString>
 
 #include <functional>
 #include <optional>
 
 #include "core/filter.h"
+#include "core/plugin.h"
+
+#include <memory>
 
 class QWidget;
 
@@ -19,7 +23,24 @@ Session::Filter makeFilter(Session* session, std::function<void(img::FloatImage&
 struct LastFilter {
     QString name;
     std::function<void(img::FloatImage&, int, int, int, int)> fn;
+    // Module externe : l'erreur de sa dernière exécution (alors l'état d'historique est retiré)
+    std::shared_ptr<std::optional<img::plugin::Error>> pluginError;
 };
+
+// Module externe WebAssembly : son calcul avec ces paramètres (canvas : taille du document) ; une erreur est
+// rangée dans error et laisse les pixels intacts
+std::function<void(img::FloatImage&, int, int, int, int)> pluginFilterFn(std::shared_ptr<img::plugin::Plugin> plugin, img::json::Value params,
+                                                                        QSize canvas, std::shared_ptr<std::optional<img::plugin::Error>> error);
+// Filtre d'un module externe : en cas d'erreur, la cible garde ses pixels et la zone rendue est vide (aucun état
+// d'historique)
+Session::Filter makePluginFilter(Session* session, std::function<void(img::FloatImage&, int, int, int, int)> fn,
+                                 std::shared_ptr<std::optional<img::plugin::Error>> error);
+// Nom du module dans le menu Filtre et l'historique (« … » à la fin quand il a des réglages)
+QString pluginMenuName(const img::plugin::Plugin& plugin);
+// Valeurs retenues des réglages du module (comme les filtres de Photoshop)
+img::json::Value pluginRememberedParams(const img::plugin::Plugin& plugin);
+// Boîte générée d'après le manifeste (aperçu en direct) ; à OK, rend le filtre appliqué
+std::optional<LastFilter> runPluginFilter(QWidget* parent, Session* session, std::shared_ptr<img::plugin::Plugin> plugin);
 
 // Boîtes de dialogue ; à OK, rendent le filtre appliqué (pour « Dernier filtre »)
 std::optional<LastFilter> runGaussianBlur(QWidget* parent, Session* session);

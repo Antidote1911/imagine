@@ -5,6 +5,7 @@
 #include <QButtonGroup>
 #include <QCheckBox>
 #include <QDoubleSpinBox>
+#include <QFileDialog>
 #include <QComboBox>
 #include <QCoreApplication>
 #include <QDialog>
@@ -107,8 +108,14 @@ Preferences Preferences::load()
     QSettings s;
     Preferences p;
     p.resetOnQuit = s.value(QStringLiteral("prefs/resetOnQuit"), p.resetOnQuit).toBool();
+    p.autoCollapseIconPanels = s.value(QStringLiteral("prefs/autoCollapseIconPanels"), p.autoCollapseIconPanels).toBool();
     p.showTooltips = s.value(QStringLiteral("prefs/showTooltips"), p.showTooltips).toBool();
     p.wheelZooms = s.value(QStringLiteral("prefs/wheelZooms"), p.wheelZooms).toBool();
+    p.animatedZoom = s.value(QStringLiteral("prefs/animatedZoom"), p.animatedZoom).toBool();
+    p.zoomResizesWindows = s.value(QStringLiteral("prefs/zoomResizesWindows"), p.zoomResizesWindows).toBool();
+    p.zoomClickedToCenter = s.value(QStringLiteral("prefs/zoomClickedToCenter"), p.zoomClickedToCenter).toBool();
+    p.extraPluginsOn = s.value(QStringLiteral("prefs/extraPluginsOn"), p.extraPluginsOn).toBool();
+    p.extraPluginsFolder = s.value(QStringLiteral("prefs/extraPluginsFolder"), p.extraPluginsFolder).toString();
     p.recentFiles = std::clamp(s.value(QStringLiteral("prefs/recentFiles"), p.recentFiles).toInt(), 0, 100);
     p.historyStates = std::clamp(s.value(QStringLiteral("prefs/historyStates"), p.historyStates).toInt(), 1, 1000);
     p.quickFormat = std::clamp(s.value(QStringLiteral("prefs/quickFormat"), p.quickFormat).toInt(), 0, 2);
@@ -137,8 +144,14 @@ void Preferences::save() const
 {
     QSettings s;
     s.setValue(QStringLiteral("prefs/resetOnQuit"), resetOnQuit);
+    s.setValue(QStringLiteral("prefs/autoCollapseIconPanels"), autoCollapseIconPanels);
     s.setValue(QStringLiteral("prefs/showTooltips"), showTooltips);
     s.setValue(QStringLiteral("prefs/wheelZooms"), wheelZooms);
+    s.setValue(QStringLiteral("prefs/animatedZoom"), animatedZoom);
+    s.setValue(QStringLiteral("prefs/zoomResizesWindows"), zoomResizesWindows);
+    s.setValue(QStringLiteral("prefs/zoomClickedToCenter"), zoomClickedToCenter);
+    s.setValue(QStringLiteral("prefs/extraPluginsOn"), extraPluginsOn);
+    s.setValue(QStringLiteral("prefs/extraPluginsFolder"), extraPluginsFolder);
     s.setValue(QStringLiteral("prefs/recentFiles"), recentFiles);
     s.setValue(QStringLiteral("prefs/historyStates"), historyStates);
     s.setValue(QStringLiteral("prefs/quickFormat"), quickFormat);
@@ -226,18 +239,31 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start)
     look->addRow(QString(), languageNote);
     stack->addWidget(page({group(QCoreApplication::translate("Preferences", "Apparence"), look)}));
 
-    stack->addWidget(notYet()); // Espace de travail
+    // Espace de travail : les options de Photoshop, dans l'ordre de PhotoCraft
+    auto* autoCollapse = check(QCoreApplication::translate("Preferences", "Réduire automatiquement les panneaux d'icônes"), prefs.autoCollapseIconPanels);
+    autoCollapse->setObjectName(QStringLiteral("prefsAutoCollapse"));
+    auto* workspace = new QVBoxLayout;
+    workspace->addWidget(autoCollapse);
+    workspace->addWidget(check(QCoreApplication::translate("Preferences", "Afficher automatiquement les panneaux masqués"), true, false));
+    workspace->addWidget(check(QCoreApplication::translate("Preferences", "Ouvrir les documents sous forme d'onglets"), true, false));
+    workspace->addWidget(check(QCoreApplication::translate("Preferences", "Activer l'ancrage des fenêtres de document flottantes"), true, false));
+    workspace->addWidget(check(QCoreApplication::translate("Preferences", "Grands onglets"), false, false));
+    workspace->addWidget(check(QCoreApplication::translate("Preferences", "Activer la barre d'options étroite"), false, false));
+    stack->addWidget(page({group(QCoreApplication::translate("Preferences", "Options"), workspace)}));
 
     // Outils
     auto* tooltips = check(QCoreApplication::translate("Preferences", "Afficher les info-bulles"), prefs.showTooltips);
     auto* wheel = check(QCoreApplication::translate("Preferences", "Zoom avec la molette de défilement"), prefs.wheelZooms);
+    auto* animated = check(QCoreApplication::translate("Preferences", "Zoom animé"), prefs.animatedZoom);
+    auto* resizes = check(QCoreApplication::translate("Preferences", "Le zoom redimensionne les fenêtres"), prefs.zoomResizesWindows);
+    auto* clicked = check(QCoreApplication::translate("Preferences", "Zoomer sur le point cliqué"), prefs.zoomClickedToCenter);
     auto* tools = new QVBoxLayout;
     tools->addWidget(tooltips);
     tools->addWidget(check(QCoreApplication::translate("Preferences", "Activer les gestes"), false, false));
-    tools->addWidget(check(QCoreApplication::translate("Preferences", "Zoom animé"), true, false));
-    tools->addWidget(check(QCoreApplication::translate("Preferences", "Le zoom redimensionne les fenêtres"), false, false));
+    tools->addWidget(animated);
+    tools->addWidget(resizes);
     tools->addWidget(wheel);
-    tools->addWidget(check(QCoreApplication::translate("Preferences", "Zoomer sur le point cliqué"), true, false));
+    tools->addWidget(clicked);
     tools->addWidget(check(QCoreApplication::translate("Preferences", "Activer le zoom par glissement"), true, false));
     stack->addWidget(page({group(QCoreApplication::translate("Preferences", "Options"), tools)}));
 
@@ -423,7 +449,41 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start)
     stack->addWidget(page({group(QCoreApplication::translate("Preferences", "Repères de la zone de travail"), guides), group(QCoreApplication::translate("Preferences", "Repères de plan de travail"), artboard),
                            group(QCoreApplication::translate("Preferences", "Repères commentés"), smart), group(QCoreApplication::translate("Preferences", "Grille"), grid2), group(QCoreApplication::translate("Preferences", "Tranches"), slices)}));
 
-    for (int k = 14; k < static_cast<int>(std::size(kPages)); ++k) stack->addWidget(notYet());
+    // Modules externes : comme Photoshop, un dossier de modules externes supplémentaires (ici des modules
+    // WebAssembly .wasm, ABI de PhotoCraft) ; les panneaux d'extension n'existent pas
+    auto* extraOn = check(QCoreApplication::translate("Preferences", "Dossier de modules externes supplémentaires"), prefs.extraPluginsOn);
+    extraOn->setObjectName(QStringLiteral("extraPluginsOn"));
+    auto* choose = new QPushButton(QCoreApplication::translate("Preferences", "Choisir…"));
+    choose->setObjectName(QStringLiteral("extraPluginsChoose"));
+    auto* folder = new QLabel(prefs.extraPluginsFolder);
+    folder->setObjectName(QStringLiteral("extraPluginsFolder"));
+    folder->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    folder->setEnabled(prefs.extraPluginsOn);
+    QString chosenFolder = prefs.extraPluginsFolder;
+    QObject::connect(choose, &QPushButton::clicked, &dlg, [&dlg, &chosenFolder, folder, extraOn] {
+        const QString dir = QFileDialog::getExistingDirectory(&dlg, QCoreApplication::translate("Preferences", "Dossier de modules externes supplémentaires"), chosenFolder);
+        if (dir.isEmpty()) return;
+        chosenFolder = dir;
+        folder->setText(dir);
+        extraOn->setChecked(true);
+    });
+    QObject::connect(extraOn, &QCheckBox::toggled, folder, &QLabel::setEnabled);
+    auto* extraRow = new QHBoxLayout;
+    extraRow->addWidget(extraOn);
+    extraRow->addWidget(choose);
+    extraRow->addStretch();
+    auto* pluginsBox = new QVBoxLayout;
+    pluginsBox->addLayout(extraRow);
+    pluginsBox->addWidget(folder);
+    auto* filtersBox = new QVBoxLayout;
+    filtersBox->addWidget(check(QCoreApplication::translate("Preferences", "Afficher tous les groupes et noms de la Galerie de filtres"), false, false));
+    auto* extensions = new QVBoxLayout;
+    extensions->addWidget(check(QCoreApplication::translate("Preferences", "Autoriser les extensions à se connecter à Internet"), true, false));
+    extensions->addWidget(check(QCoreApplication::translate("Preferences", "Charger les panneaux d'extension"), true, false));
+    stack->addWidget(page({group(QString(), pluginsBox), group(QCoreApplication::translate("Preferences", "Filtres"), filtersBox),
+                           group(QCoreApplication::translate("Preferences", "Panneaux d'extension"), extensions)}));
+
+    for (int k = 15; k < static_cast<int>(std::size(kPages)); ++k) stack->addWidget(notYet());
     for (const Page& p : kPages) list->addItem(QCoreApplication::translate("Preferences", p.title));
     QObject::connect(list, &QListWidget::currentRowChanged, stack, &QStackedWidget::setCurrentIndex);
     list->setCurrentRow(std::clamp(start, 0, list->count() - 1));
@@ -445,8 +505,14 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start)
     row->addWidget(buttons);
     if (dlg.exec() != QDialog::Accepted) return false;
     prefs.resetOnQuit = reset;
+    prefs.autoCollapseIconPanels = autoCollapse->isChecked();
     prefs.showTooltips = tooltips->isChecked();
     prefs.wheelZooms = wheel->isChecked();
+    prefs.animatedZoom = animated->isChecked();
+    prefs.zoomResizesWindows = resizes->isChecked();
+    prefs.zoomClickedToCenter = clicked->isChecked();
+    prefs.extraPluginsOn = extraOn->isChecked() && !chosenFolder.isEmpty();
+    prefs.extraPluginsFolder = chosenFolder;
     prefs.recentFiles = recent->value();
     prefs.historyStates = history->value();
     prefs.quickFormat = std::min(quickFormat->currentIndex(), 2);

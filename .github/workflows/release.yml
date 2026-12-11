@@ -87,6 +87,7 @@ jobs:
               done
           done
           cp LICENSE-MIT LICENSE-APACHE NOTICE README.md README.fr.md "$APP/"
+          mkdir -p "$APP/licenses" && cp licenses/* "$APP/licenses/"
           cd dist && zip -qr "Imagine-$VERSION-windows-x64.zip" Imagine
       - uses: actions/upload-artifact@v4
         with:

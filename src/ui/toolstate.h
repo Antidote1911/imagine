@@ -292,6 +292,13 @@ struct ToolState {
     QColor foreground = Qt::black;
     QColor background = Qt::white;
     bool zoomOut = false; // outil Zoom : mode zoom arrière
+    bool zoomScrubby = true;      // outil Zoom : « Zoom dynamique » (glisser à gauche ou à droite zoome)
+    bool zoomAllWindows = false;  // outil Zoom : « Zoom toutes fenêtres »
+    bool zoomResizeWindows = false; // outil Zoom : « Redimensionner les fenêtres » (fenêtres flottantes)
+    bool handScrollAll = false;   // outil Main : « Défilement de toutes les fenêtres » (Maj fait de même)
+    bool animatedZoom = true;     // Préférences › Outils › « Zoom animé » : bouton maintenu, zoom continu
+    bool zoomResizesWindows = false; // Préférences › Outils › « Le zoom redimensionne les fenêtres » (clavier)
+    bool zoomClickedToCenter = false; // Préférences › Outils › « Zoomer sur le point cliqué » : il vient au centre
     bool rotateAll = false; // outil Rotation de l'affichage : « Pivoter toutes les fenêtres »
     bool wheelZooms = false; // Préférences › Outils › « Zoom avec la molette de défilement »
     img::Mask::Op selectionOp = img::Mask::Op::Replace; // nouvelle sélection, ajouter, soustraire, intersection

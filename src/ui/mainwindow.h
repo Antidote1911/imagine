@@ -140,6 +140,9 @@ public:
     // Fenêtre › Disposition › Faire correspondre : les autres documents prennent le zoom, la position (relative à la
     // taille de chacun, règle de PhotoCraft) ou la rotation du document actif
     void matchViews(bool zoom, bool location, bool rotation);
+    // Fenêtre flottante du document ajustée à l'image zoomée (« Redimensionner les fenêtres », préférence
+    // « Le zoom redimensionne les fenêtres ») ; un document en onglet ne change pas
+    void fitWindowToZoom(CanvasWidget* canvas);
     // Fichier › Automatisation › Planche contact II : les pages ouvertes en nouveaux documents ; leur nombre
     int contactSheet(const struct ContactSheetSettings& settings);
     QWidget* panel(const QString& name) const; // contenu d'un panneau (« adjustments », « gradients »…)
@@ -297,6 +300,11 @@ private:
     PanelIcons* panelIcons_ = nullptr;
     ads::CDockWidget* iconsDock_ = nullptr;
     void fitIconColumn();
+    void syncIconPanel(const QString& id);
+    void updateIconPanelAction(const QString& id);
+    void dragIconPanel(const QString& id, const QPoint& globalPress);
+    void syncIconPanels();
+    void setIconDockContent(ads::CDockWidget* d, QWidget* content);
     QVariantList captureWorkspace() const;           // {disposition des panneaux, panneaux réduits montrés}
     void applyWorkspaceState(const QVariantList& state);
     void applyWorkspacePreset(const QString& id);
@@ -348,7 +356,26 @@ private:
 public:
 
 private:
-    void quickFilter(const QString& name, std::function<void(img::FloatImage&, int, int, int, int)> fn);
+    void quickFilter(const QString& name, std::function<void(img::FloatImage&, int, int, int, int)> fn,
+                     std::shared_ptr<std::optional<img::plugin::Error>> pluginError = nullptr);
+    // Modules externes WebAssembly : chargés du dossier d'Imagine et du dossier supplémentaire des préférences,
+    // en bas du menu Filtre
+public:
+    static QString pluginsFolder(); // dossier des modules externes d'Imagine (données de l'application)
+    void loadPlugins(bool force = false);
+    void runPlugin(const QString& id);
+    // Filtre › Modules externes › Installer un module externe… : vérifiés, copiés dans pluginsFolder(), chargés
+    bool installPlugins(const QStringList& files);
+private:
+    void fillPluginMenu();
+    // Après un filtre de module externe : en cas d'erreur, l'état d'historique ajouté est retiré et l'erreur montrée
+    bool pluginFailed(Session* s, int indexBefore, const std::shared_ptr<std::optional<img::plugin::Error>>& error);
+    QMenu* filterMenu_ = nullptr;
+    QMenu* pluginMenu_ = nullptr;   // Filtre › Modules externes
+    QAction* pluginNone_ = nullptr; // « Aucun module externe installé »
+    QList<QAction*> pluginActions_;
+    uint64_t pluginRevision_ = UINT64_MAX;
+    QString pluginFolders_; // dossiers chargés (pour ne relire qu'au changement)
     void repeatFilter();
     void renderClouds(bool difference);
     std::optional<LastFilter> lastFilter_;

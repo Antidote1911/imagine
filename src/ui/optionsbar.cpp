@@ -3128,18 +3128,32 @@ QWidget* OptionsBar::viewPage(bool zoomTool)
             tools_->zoomOut = out;
             emit changed();
         });
-        l->addWidget(fixedCheck(tr("Redimensionner les fenêtres")));
-        l->addWidget(fixedCheck(tr("Zoom toutes fenêtres")));
-        l->addWidget(fixedCheck(tr("Zoom dynamique")));
+    }
+    const auto check = [&](const QString& text, const char* name, bool ToolState::*setting) {
+        auto* c = new QCheckBox(text);
+        c->setObjectName(QLatin1String(name));
+        c->setChecked(tools_->*setting);
+        connect(c, &QCheckBox::toggled, this, [this, setting](bool on) {
+            if (syncing_) return;
+            tools_->*setting = on;
+            emit changed();
+        });
+        viewChecks_.emplace_back(c, setting);
+        l->addWidget(c);
+    };
+    if (zoomTool) {
+        check(tr("Redimensionner les fenêtres"), "zoomResizeWindows", &ToolState::zoomResizeWindows);
+        check(tr("Zoom toutes fenêtres"), "zoomAllWindows", &ToolState::zoomAllWindows);
+        check(tr("Zoom dynamique"), "zoomScrubby", &ToolState::zoomScrubby);
     } else {
-        l->addWidget(fixedCheck(tr("Défilement de toutes les fenêtres")));
+        check(tr("Défilement de toutes les fenêtres"), "handScrollAll", &ToolState::handScrollAll);
     }
     auto* actual = new QPushButton(QStringLiteral("100 %"));
     auto* fit = new QPushButton(tr("Taille écran"));
     auto* fill = new QPushButton(tr("Plein écran"));
-    fill->setEnabled(false); // pas encore fait
     connect(actual, &QPushButton::clicked, this, &OptionsBar::zoomActualRequested);
     connect(fit, &QPushButton::clicked, this, &OptionsBar::fitOnScreenRequested);
+    connect(fill, &QPushButton::clicked, this, &OptionsBar::fillScreenRequested);
     l->addWidget(actual);
     l->addWidget(fit);
     l->addWidget(fill);
@@ -3402,6 +3416,8 @@ void OptionsBar::refresh()
     syncBrush(artHistory_);
     syncBrush(patternStamp_);
     (tools_->zoomOut ? zoomOut_ : zoomIn_)->setChecked(true);
+    for (const auto& [box, setting] : viewChecks_) box->setChecked(tools_->*setting);
+    rotateAll_->setChecked(tools_->rotateAll);
     contentMoveMode_->setCurrentIndex(tools_->patch.extend ? 1 : 0);
     for (SelectPage* page : {&marquee_, &lasso_, &magnetic_, &wand_, &patch_, &contentMove_, &object_}) page->ops[static_cast<int>(tools_->selectionOp)]->setChecked(true);
     objectFinder_->setChecked(tools_->object.finder);

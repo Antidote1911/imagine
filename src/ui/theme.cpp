@@ -2,6 +2,10 @@
 
 #include <QApplication>
 #include <QPalette>
+#include <QMenu>
+#include <QProxyStyle>
+#include <QScreen>
+#include <QTimer>
 #include <QString>
 #include <QStyleFactory>
 
@@ -15,11 +19,58 @@ const QColor kBase(36, 36, 36);
 const QColor kText(222, 222, 222);
 const QColor kDim(128, 128, 128);
 const QColor kAccent(55, 142, 240);
+// Fusion, avec des menus qui défilent (flèches en haut et en bas) quand ils sont plus hauts que l'écran, comme
+// Photoshop, au lieu de dépasser en bas
+class MenuScrollStyle : public QProxyStyle
+{
+public:
+    using QProxyStyle::QProxyStyle;
+    int styleHint(StyleHint hint, const QStyleOption* option, const QWidget* widget, QStyleHintReturn* ret) const override
+    {
+        if (hint == SH_Menu_Scrollable) return 1;
+        return QProxyStyle::styleHint(hint, option, widget, ret);
+    }
+};
+
+// Après l'ouverture d'un menu, un changement de thème ou de style (envoyé par X11 juste après l'affichage) fait
+// reprendre au menu toute sa hauteur (QMenu::changeEvent), même s'il est plus haut que l'écran : il dépasse alors
+// en bas. Un menu ouvert qui grandit ainsi est ramené dans l'écran ; ses flèches de défilement restent actives. À
+// l'ouverture aussi : Qt laisse parfois dépasser de deux pixels un menu qui défile.
+class MenuHeightGuard : public QObject
+{
+public:
+    using QObject::QObject;
+    bool eventFilter(QObject* watched, QEvent* event) override
+    {
+        const QEvent::Type type = event->type();
+        if (type != QEvent::Resize && type != QEvent::Move && type != QEvent::Show) return false;
+        auto* menu = qobject_cast<QMenu*>(watched);
+        if (!menu) return false;
+        fit(menu);
+        // La position définitive n'est connue qu'après l'affichage (sans événement Move sous certains systèmes)
+        if (type == QEvent::Show) QTimer::singleShot(0, menu, [menu] { fit(menu); });
+        return false;
+    }
+
+private:
+    static void fit(QMenu* menu)
+    {
+        if (!menu->isVisible() || !menu->screen()) return;
+        const QRect screen = menu->screen()->availableGeometry();
+        const int room = screen.bottom() + 1 - menu->y();
+        if (room > 0 && menu->height() > room) menu->resize(menu->width(), room);
+    }
+};
 } // namespace
 
 void apply(QApplication& app)
 {
-    app.setStyle(QStyleFactory::create(QStringLiteral("Fusion")));
+    static MenuHeightGuard* guard = nullptr;
+    if (!guard) {
+        guard = new MenuHeightGuard(&app);
+        app.installEventFilter(guard);
+    }
+    app.setStyle(new MenuScrollStyle(QStyleFactory::create(QStringLiteral("Fusion"))));
     QPalette p;
     p.setColor(QPalette::Window, kWindow);
     p.setColor(QPalette::WindowText, kText);

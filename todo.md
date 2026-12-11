@@ -54,6 +54,9 @@ l'avancement. On commence par la base (section 0), puis on remonte la liste.
 - [x] Documents en onglets, panneaux ancrables et détachables, disposition mémorisée
 - [x] Deux correctifs d'ADS dans `cmake/patch-qtads.cmake` : fenêtres flottantes sans parent, panneau replié
       sur un bord sans plantage (trouvé par ASan)
+- [x] Panneaux flottants rattachés à la fenêtre principale (fenêtre parente : `xdg_toplevel.set_parent` sous
+      Wayland, `WM_TRANSIENT_FOR` sous X11) : ils restent devant elle comme dans Photoshop, même après un clic
+      dans la fenêtre ou un lâcher sur elle (sous Wayland, ADS ne les gardait pas devant)
 
 ### Disposition de Photoshop
 
@@ -70,8 +73,17 @@ Fait :
 - [x] Panneau Calques : filtre, mode de fusion et opacité, verrous et fond, œil à gauche, vignettes, boutons du
       bas dans l'ordre de Photoshop, glisser pour changer l'ordre
 - [x] Les neuf menus de Photoshop complets, en français, commandes non faites grisées
+- [x] Menus plus hauts que l'écran : défilement par flèches en haut et en bas, comme Photoshop (style `MenuScrollStyle`
+      et garde de hauteur dans `src/ui/theme.cpp`, car X11 rend au menu toute sa hauteur après l'ouverture)
 - [x] Molette : défilement ; Ctrl + molette : défilement horizontal ; Alt + molette : zoom
 - [x] Outil Zoom (clic, Alt + clic), outil Pipette avec son curseur
+- [x] Outil Zoom complet : paliers de Photoshop (clic, Zoom avant et arrière, boutons du panneau Navigation), zoom
+      dynamique (glisser à droite : avant, à gauche : arrière, autour du point appuyé), rectangle de zoom (zoom dynamique
+      désactivé, ou Maj), zoom continu bouton maintenu (préférence « Zoom animé »), « Zoom toutes fenêtres »,
+      « Redimensionner les fenêtres » (fenêtre flottante du document), « Plein écran », Ctrl + Espace et Alt + Espace
+      (outil Zoom momentané), double-clic sur l'outil Zoom (100 %) et sur la Main (taille écran) ; Main : « Défilement de
+      toutes les fenêtres » et Maj ; préférences « Le zoom redimensionne les fenêtres » (Zoom avant et arrière du clavier)
+      et « Zoomer sur le point cliqué » ; réglages gardés d'un lancement à l'autre
 - [x] Titre d'onglet « nom @ zoom (calque, RVB/8) * », barre d'état avec le zoom à gauche
 - [x] Aspect de PhotoCraft : palette sombre « Pro » (panneaux 50, zone de travail 40, joints 30), listes et champs
       plats, onglets des documents et des panneaux, barre de titre d'Imagine (icône, menus, nom du document avec
@@ -79,9 +91,18 @@ Fait :
       gestionnaire de fenêtres), ombre portée sous l'image (OpenGL et repli logiciel)
 - [x] Colonne des panneaux réduits en icônes à gauche des panneaux ouverts (Navigation, Histogramme,
       Informations | Historique, Actions, Compositions de calques | Formes), volet au clic, comme PhotoCraft ;
-      plus d'onglets verticaux sur le bord (masquage automatique d'ADS, absent de Photoshop)
+      plus d'onglets verticaux sur le bord (masquage automatique d'ADS, absent de Photoshop) ; une icône ou un
+      onglet du volet se tire hors de la colonne et devient un panneau ordinaire, ancrable ailleurs (sauf espace
+      verrouillé) ; la colonne occupe toute la place que le séparateur lui réserve ; le volet reste ouvert après
+      un clic ailleurs, sauf avec « Réduire automatiquement les panneaux d'icônes » (désactivé par défaut, comme
+      Photoshop et PhotoCraft) ; Fenêtre › un panneau de la colonne fait reparaître son icône si son groupe était
+      masqué, puis ouvre son volet
 
 Écarts qui restent :
+
+- [ ] Outil Zoom : vitesses du zoom dynamique (×2 pour 150 px) et du zoom maintenu (×2 en 0,6 s) choisies à l'œil,
+      celles de Photoshop ne sont pas connues ; « Redimensionner les fenêtres » n'agit que sur un document flottant
+      (comme Photoshop, rien pour un onglet) ; « Zoomer sur le point cliqué » est désactivé par défaut, comme Photoshop
 
 - [ ] Aperçu pixel art : PhotoCraft n'en fait qu'une case à cocher ; Imagine montre les pixels nets à tous les zooms
       (affichage sans interpolation), comportement de Photoshop non vérifié. Aperçu du motif : la sélection et
@@ -264,6 +285,8 @@ Fait :
       formules des onze modes reprises de PhotoCraft
 - [ ] Planche contact II : RVB 8 bits seulement (Mode, Profondeur et Profil grisés) ; Charger… et
       Enregistrer… grisés ; mise en page et taille des légendes reprises de PhotoCraft
+- [ ] Colonne d'icônes : un panneau sorti n'y revient pas par glisser-déposer (Photoshop l'accepte) ; il y
+      revient quand on le ferme, alors que Photoshop le fait disparaître de l'espace de travail
 - [ ] Panneaux : pas de bouton « Réduire en icônes » (double flèche) en tête des colonnes ; Actions,
       Compositions de calques et Formes sont vides (« Pas encore
       disponible ») ; la barre d'état reste au bas de la fenêtre, alors que Photoshop et PhotoCraft la mettent au
@@ -335,10 +358,11 @@ Fait :
       l'applique sans demander
 - [x] Rotations et symétries d'Edition › Transformation : avec une sélection, seuls les pixels sélectionnés tournent
       (autour du centre de leur cadre) et la sélection les suit, comme Photoshop
-- [ ] Préférences : seuls les réglages des info-bulles, du zoom à la molette, de la liste des fichiers récents,
-      de l'exportation rapide (format SVG et ancienne fonction « Exporter sous » grisés), des états d'historique, du
+- [ ] Préférences : seuls les réglages des info-bulles, du zoom (molette, zoom animé, le zoom redimensionne les
+      fenêtres, zoomer sur le point cliqué), du dossier de modules externes supplémentaires, de la liste des fichiers récents,
+      de la réduction automatique des panneaux d'icônes (Espace de travail), de l'exportation rapide (format SVG et ancienne fonction « Exporter sous » grisés), des états d'historique, du
       processeur graphique et la réinitialisation sont faits ; les autres sont
-      présents et grisés, et plusieurs pages (Intégrations IA, Espace de travail, Journal de l'historique,
+      présents et grisés, et plusieurs pages (Intégrations IA, Journal de l'historique,
       Disques de travail, Repères, Modules externes, Texte, Commandes améliorées) n'ont qu'une
       note. « Paramètres RAW par défaut… » reste grisé
 - [ ] Raccourcis clavier : menus de l'application seulement (menus des panneaux et outils
@@ -585,7 +609,8 @@ Fait :
       glisser dans et hors d'un groupe), verrouillages (pixels transparents, pixels de l'image, position, tout),
       sélection de plusieurs calques (Ctrl + clic, Maj + clic) pour associer, fusionner, supprimer, déplacer
 - [x] Fichiers récents (Fichier › Ouvrir les fichiers récents), préférences (boîte à pages de Photoshop :
-      info-bulles, zoom à la molette, longueur de la liste des fichiers récents, états d'historique,
+      info-bulles, zoom à la molette, réduction automatique des panneaux d'icônes, longueur de la liste des
+      fichiers récents, états d'historique,
       processeur graphique, réinitialisation), raccourcis modifiables (Edition › Raccourcis clavier…)
 - [x] Fusion des calques sur plusieurs cœurs (tuiles de l'affichage)
 - [x] Versions réduites de l'image (mipmaps) pour un zoom arrière net et rapide sur les grandes images
@@ -1704,7 +1729,43 @@ de Photoshop, à relire avec un vrai Photoshop français sous les yeux).
       flou, Point de fuite, Remplissage d'après le contenu
 - [ ] Automatisation : actions (enregistrement, lecture, `.atn`), traitement par lot, processeur d'images, scripts
 - [ ] Ligne de commande et pilotage externe (PhotoCraft : `photocraft-cli` et serveur MCP)
-- [ ] Modules d'extension
+- [ ] Modules d'extension (plan ci-dessous, dans l'ordre)
+  - [x] **1. Filtres WebAssembly, interface de PhotoCraft (ABI v1)** : les mêmes `.wasm` marchent dans les deux
+        logiciels (docs/plugins.md). Hôte dans `src/core/plugin.cpp` (sans Qt) sur WAMR 2.4.6 (interpréteur
+        rapide, téléchargé à la configuration, `cmake/wamr`) ; JSON du cœur dans `src/core/json.cpp`.
+    - [x] Exports `memory`, `pc_abi_version`, `pc_manifest`, `pc_alloc`, `pc_filter` vérifiés (présence et types) ;
+          manifeste de PhotoCraft (id, nom nettoyé et imprimable, paramètres `number`/`int`/`bool`/`choice` dans
+          l'ordre, `unit: "px"`, `overlap` ≤ 256, `area`) ; valeurs vérifiées (défaut, bornes, entiers arrondis)
+    - [x] Isolation : aucun import (module refusé, l'import nommé), budget d'instructions (50 M par appel + 4 000 par
+          échantillon), 512 Mio par instance (mémoire initiale plus grande refusée), 2 Gio par exécution, 60 s par
+          exécution, pile de 256 Kio, instance neuve par bande, fonction de démarrage appelée par l'hôte sous budget ;
+          toute erreur laisse le document intact, sans état d'historique ; type du fichier nommé (PE, ELF, Mach-O, zip)
+    - [x] Pixels RVBA `f32` (`format` = 8 | alpha | RVB), bandes de 256 px en parallèle avec la marge `overlap` (bords
+          répétés), zone `content` ou `canvas`, `_image` dans les paramètres ; NaN : ancienne valeur ; sélection
+          appliquée par l'hôte
+    - [x] Interface : sous-menu Filtre › Modules externes en bas du menu Filtre, comme PhotoCraft (modules par nom,
+          « … » quand il y a des réglages, puis « Installer un module externe… » qui vérifie et copie le module dans le
+          dossier d'Imagine, et « Afficher le dossier des modules externes »), boîte générée depuis le manifeste avec aperçu en direct et valeurs retenues, Dernier filtre ;
+          dossier d'Imagine et Préférences › Modules externes › Dossier de modules externes supplémentaires (relu au
+          changement), fichiers refusés nommés dans la barre d'état
+    - [x] Tests : l'exemple Invert de PhotoCraft (`tests/fixtures/invert.wasm`), l'exemple Postérisation d'Imagine
+          (`examples/plugins/posterize-c`, en C), modules hostiles assemblés par `tests/wasmbuilder.h`
+    - [ ] Écarts : la durée n'est vérifiée qu'entre les bandes (WAMR sans gestion des fils ne peut pas arrêter un
+          appel en cours ; le budget d'instructions borne chaque bande) ; budget d'instructions plafonné à 2³¹ − 1
+          par appel (compteur 32 bits de WAMR) ; une cible masque ou couche alpha arrive en RVBA (PhotoCraft : une
+          couche de gris) ; pas d'aperçu réduit, donc pas de mise à l'échelle des réglages `px` (l'aperçu d'Imagine
+          est en pleine résolution) ; pas de filtres dynamiques ni d'actions (absents d'Imagine)
+  - [ ] **2. Filtres Filter Factory** : interpréteur du langage de formules (`r g b a x y ctl(n)`…) et extraction
+        de la formule des `.8bf` produits par Filter Factory, sans exécuter leur code (comme FilterFoundry).
+        Multiplateforme et sans risque.
+  - [ ] **3. Vrais `.8BF`** (plus tard, Windows d'abord ; Linux par un processus Wine) : hôte dans un processus
+        séparé, pixels en mémoire partagée (comme PSFilterPdn pour Paint.NET) ; lecture des PIPL, `FilterRecord`,
+        fonctions de rappel, suites PICA ; catégorie PIPL = sous-menu du menu Filtre. Compatibilité partielle : les
+        gros modules du commerce vérifient souvent qu'ils tournent dans Photoshop. Vérifier la licence des en-têtes
+        du SDK Adobe, ou repartir de la documentation. PhotoCraft ne le fait pas.
+  - Hors de portée : panneaux CEP/UXP (applications JavaScript qui demandent l'API de script de Photoshop).
+  - À vérifier : le menu principal « Modules externes » de Photoshop (versions récentes, UXP) manque dans
+    `tools/photoshop_menus.tsv`.
 - [ ] Impression
 - [x] Traductions : français (langue des sources) et anglais (`translations/imagine_en.ts`), choix dans
       Préférences › Interface ; les autres langues de PhotoCraft (12) restent à faire

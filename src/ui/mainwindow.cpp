@@ -78,6 +78,9 @@
 #include "icons.h"
 
 #include <DockAreaWidget.h>
+#include <DockContainerWidget.h>
+#include <DockWidgetTab.h>
+#include <FloatingDockContainer.h>
 #include <DockManager.h>
 #include <DockWidget.h>
 
@@ -86,6 +89,7 @@
 #include <QDoubleSpinBox>
 #include <QDesktopServices>
 #include <QDir>
+#include <QSplitter>
 #include <QGroupBox>
 #include <QRadioButton>
 #include <QRandomGenerator>
@@ -122,6 +126,13 @@
 #include <QMenu>
 #include <QWidgetAction>
 #include <QMimeData>
+#include <QPointer>
+#include <QScreen>
+#include <QUrl>
+#include <QStandardPaths>
+#include <QTimer>
+#include <QDropEvent>
+#include <QDataStream>
 #include <QOpenGLWidget>
 #include <QPainter>
 #include <QRegularExpression>
@@ -191,7 +202,7 @@ constexpr int kMaxSide = 30000;
 // Espaces de travail prédéfinis, dans l'ordre du menu Fenêtre › Espace de travail
 const QStringList kBuiltinWorkspaces = {QStringLiteral("essentials"), QStringLiteral("photography"), QStringLiteral("painting"),
                                         QStringLiteral("pixelArt"), QStringLiteral("graphicAndWeb"), QStringLiteral("motion")};
-constexpr int kLayoutVersion = 12; // à augmenter quand les panneaux changent : l'ancienne disposition est ignorée
+constexpr int kLayoutVersion = 13; // à augmenter quand les panneaux changent : l'ancienne disposition est ignorée
 
 // Arborescence des menus de Photoshop, en français et en anglais (tools/gen_menus.py).
 struct MenuEntry {
@@ -211,6 +222,30 @@ QWidget* notYet()
     l->setEnabled(false);
     return l;
 }
+// Fenêtres flottantes d'ADS rattachées à la fenêtre principale (fenêtre parente : xdg_toplevel.set_parent
+// sous Wayland, WM_TRANSIENT_FOR sous X11), comme les panneaux flottants de Photoshop : elles restent devant
+// elle, sans entrée dans la barre des tâches. ADS les crée sans parent (cmake/patch-qtads.cmake) et ne les
+// garde devant que sous X11 ; sous Wayland, un clic dans la fenêtre principale ou le lâcher d'un panneau
+// sur elle (ADS active alors la fenêtre qui reçoit le dépôt) les faisait passer derrière.
+// La fenêtre parente est donnée à l'affichage, avant que Qt ne crée la fenêtre du système.
+class FloatingParent : public QObject {
+public:
+    explicit FloatingParent(QWidget* main) : QObject(main), main_(main) {}
+
+protected:
+    bool eventFilter(QObject* obj, QEvent* e) override
+    {
+        if (e->type() != QEvent::Show) return false;
+        auto* floating = qobject_cast<ads::CFloatingDockContainer*>(obj);
+        if (!floating || !floating->windowHandle() || floating->windowHandle()->transientParent()) return false;
+        floating->windowHandle()->setTransientParent(main_->windowHandle());
+        return false;
+    }
+
+private:
+    QWidget* main_;
+};
+
 } // namespace
 
 MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
@@ -239,6 +274,9 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
     // Pas de panneaux masqués sur le bord (onglets verticaux d'ADS) : Photoshop réduit les panneaux en icônes
     dm_ = new DM(this);
     dm_->setStyleSheet(dm_->styleSheet() + theme::dockStyleSheet());
+    auto* floatingParent = new FloatingParent(this);
+    connect(dm_, &DM::floatingWidgetCreated, floatingParent,
+            [floatingParent](ads::CFloatingDockContainer* f) { f->installEventFilter(floatingParent); });
 
     // Une fenêtre qui reçoit son premier widget OpenGL après son affichage est recréée (elle clignote) :
     // ce widget vide lui donne dès le départ le bon type de surface.
@@ -313,6 +351,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
     if (settings.value(QStringLiteral("window/layoutVersion")).toInt() == kLayoutVersion) {
         const QByteArray layout = settings.value(QStringLiteral("window/docks")).toByteArray();
         if (!layout.isEmpty()) dm_->restoreState(layout);
+        syncIconPanels();
         if (settings.contains(QStringLiteral("window/icons"))) panelIcons_->setShown(settings.value(QStringLiteral("window/icons")).toStringList());
         workspace_ = settings.value(QStringLiteral("workspace/current"), workspace_).toString();
     } else {
@@ -587,6 +626,14 @@ void MainWindow::createBars()
     connect(optionsBar_, &OptionsBar::fitOnScreenRequested, this, [this] {
         if (CanvasWidget* c = currentCanvas()) c->fitToWindow();
     });
+    connect(optionsBar_, &OptionsBar::fillScreenRequested, this, [this] {
+        if (CanvasWidget* c = currentCanvas()) c->fillScreen();
+    });
+    // Double-clic sur l'outil Zoom : 100 % ; sur la Main : taille écran (Photoshop)
+    connect(toolBox_, &ToolBox::toolDoubleClicked, this, [this](Tool t) {
+        if (t == Tool::Zoom) commands_[QStringLiteral("view.actualPixels")]->trigger();
+        else if (t == Tool::Hand) commands_[QStringLiteral("view.fitOnScreen")]->trigger();
+    });
 
     // Raccourcis des outils : la lettre prend l'outil du groupe, Maj + lettre passe au suivant.
     QSet<char> keys;
@@ -843,6 +890,23 @@ void MainWindow::createDocks()
     connect(pathsPanel_, &PathsPanel::actionRequested, this, &MainWindow::pathAction);
     dm_->addDockWidgetTabToArea(dock("paths", tr("Tracés"), pathsPanel_), bottom);
     for (const char* front : {"color", "properties", "layers"}) docks_[QLatin1String(front)]->setAsCurrentTab();
+    // Les panneaux de la colonne d'icônes ont aussi leur panneau ADS, fermé tant qu'ils restent dans la colonne.
+    // Tiré hors de la colonne (icône ou onglet du volet), le panneau devient un panneau ordinaire qu'on ancre où
+    // l'on veut, comme dans Photoshop ; fermé, il revient à sa place dans la colonne.
+    for (const QString& id : panelIcons_->allPanels()) {
+        auto* d = new ads::CDockWidget(dm_, panelIcons_->title(id));
+        d->setObjectName(id);
+        d->setMinimumSizeHintMode(ads::CDockWidget::MinimumSizeHintFromContentMinimumSize);
+        // Même taille minimale que les autres panneaux : ancré, il ne peut pas être écrasé à zéro
+        if (QWidget* content = panelIcons_->content(id))
+            content->setMinimumSize(std::max(content->minimumWidth(), 250), std::max(content->minimumHeight(), 100));
+        setIconDockContent(d, nullptr);
+        docks_.insert(id, d);
+        dm_->addDockWidgetFloating(d);
+        d->toggleView(false);
+        connect(d, &ads::CDockWidget::viewToggled, this, [this, id] { syncIconPanel(id); });
+    }
+    connect(panelIcons_, &PanelIcons::dragOut, this, &MainWindow::dragIconPanel);
     // Annotations : panneau flottant, fermé par défaut, comme dans Photoshop
     notesPanel_ = new NotesPanel;
     connect(notesPanel_, &NotesPanel::deleteRequested, this, &MainWindow::askDeleteNote);
@@ -1850,8 +1914,14 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
         {QStringLiteral("layer.linkLayers"), {onSession(&Session::toggleLinkLayers)}},
         {QStringLiteral("layer.selectLinkedLayers"), {onSession(&Session::selectLinkedLayers)}},
         {QStringLiteral("select.editInQuickMaskMode"), {onSession(&Session::toggleQuickMask)}},
-        {QStringLiteral("view.zoomIn"), {onCanvas([](CanvasWidget* c) { c->zoomBy(1.25); })}},
-        {QStringLiteral("view.zoomOut"), {onCanvas([](CanvasWidget* c) { c->zoomBy(0.8); })}},
+        {QStringLiteral("view.zoomIn"), {onCanvas([this](CanvasWidget* c) {
+             c->zoomStep(true);
+             if (tools_.zoomResizesWindows) fitWindowToZoom(c);
+         })}},
+        {QStringLiteral("view.zoomOut"), {onCanvas([this](CanvasWidget* c) {
+             c->zoomStep(false);
+             if (tools_.zoomResizesWindows) fitWindowToZoom(c);
+         })}},
         {QStringLiteral("view.fitOnScreen"), {onCanvas([](CanvasWidget* c) { c->fitToWindow(); })}},
         {QStringLiteral("view.actualPixels"), {onCanvas([](CanvasWidget* c) { c->zoomActual(); })}},
         // Taille réelle : la taille physique d'après la résolution du document et celle de l'écran ; Taille
@@ -2395,6 +2465,22 @@ void MainWindow::matchViews(bool zoom, bool location, bool rotation)
     }
 }
 
+void MainWindow::fitWindowToZoom(CanvasWidget* canvas)
+{
+    QWidget* top = canvas->window();
+    if (top == this || !top->isVisible()) return; // onglet de la fenêtre principale : comme Photoshop, rien ne change
+    const img::Document& doc = canvas->session()->doc();
+    const QSize want(static_cast<int>(std::ceil(doc.width() * canvas->zoom())), static_cast<int>(std::ceil(doc.height() * canvas->zoom())));
+    QSize size = top->size() + (want - canvas->size());
+    if (QScreen* screen = top->screen()) size = size.boundedTo(screen->availableGeometry().size());
+    top->resize(size.expandedTo(top->minimumSizeHint()).expandedTo(QSize(200, 150)));
+    // La vue prend sa nouvelle taille un peu plus tard : l'image y est alors recentrée
+    QTimer::singleShot(50, canvas, [canvas] {
+        const img::Document& d = canvas->session()->doc();
+        canvas->centerOn(QPointF(d.width() / 2.0, d.height() / 2.0));
+    });
+}
+
 QString MainWindow::workspaceTitle(const QString& id) const
 {
     if (id.startsWith(QLatin1String("custom:"))) return id.mid(7);
@@ -2411,6 +2497,7 @@ void MainWindow::applyWorkspaceState(const QVariantList& state)
     if (state.size() < 2) return;
     panelIcons_->close();
     dm_->restoreState(state[0].toByteArray());
+    syncIconPanels();
     panelIcons_->setShown(state[1].toStringList());
     fitIconColumn();
 }
@@ -2420,6 +2507,7 @@ void MainWindow::applyWorkspacePreset(const QString& id)
     // La disposition « Les indispensables », puis les groupes que l'espace ne montre pas fermés
     panelIcons_->close();
     dm_->restoreState(defaultDocks_);
+    syncIconPanels();
     const QStringList groups = workspaceGroups(id);
     const std::pair<const char*, std::initializer_list<const char*>> docked[] = {
         {"color", {"color", "swatches", "gradients", "patterns"}}, {"properties", {"properties", "adjustments"}}, {"layers", {"layers", "channels", "paths"}}};
@@ -2515,6 +2603,7 @@ void MainWindow::setWorkspaceLocked(bool locked)
     // Verrouiller : les panneaux ne se détachent plus, ne se déplacent plus et ne flottent plus
     workspaceLocked_ = locked;
     dm_->lockDockWidgetFeaturesGlobally(locked ? ads::CDockWidget::GloballyLockableFeatures : ads::CDockWidget::NoDockWidgetFeatures);
+    panelIcons_->setDragEnabled(!locked);
     QSettings().setValue(QStringLiteral("workspace/locked"), locked);
     if (QAction* a = commands_.value(QStringLiteral("workspace.lock"))) a->setChecked(locked);
 }
@@ -2717,8 +2806,30 @@ void MainWindow::createMenus()
         auto* a = new QAction(this);
         a->setCheckable(true);
         const QString panel = QLatin1String(id);
-        connect(a, &QAction::triggered, this, [this, panel] { panelIcons_->toggle(panel); });
-        connect(panelIcons_, &PanelIcons::openChanged, a, [a, panel](const QString& open) { a->setChecked(open == panel); });
+        // Sorti de la colonne : la commande montre le panneau, ou le ferme s'il est déjà devant (il revient alors
+        // dans la colonne)
+        connect(a, &QAction::triggered, this, [this, panel] {
+            ads::CDockWidget* d = docks_.value(panel);
+            if (!panelIcons_->isDetached(panel) || !d) {
+                // Dans la colonne : son icône reparaît si son groupe ou la colonne étaient masqués, puis le volet
+                // s'ouvre à côté d'elle (PhotoCraft : le panneau d'une colonne d'icônes s'ouvre dans son volet)
+                if (!panelIcons_->isRevealed(panel) || iconsDock_->isClosed()) {
+                    panelIcons_->reveal(panel);
+                    iconsDock_->toggleView(true);
+                    fitIconColumn();
+                    panelIcons_->open(panel);
+                } else {
+                    panelIcons_->toggle(panel);
+                }
+            } else if (d->isCurrentTab() && d->isVisible()) d->toggleView(false);
+            else {
+                // Ouvert mais pas à l'écran : sa fenêtre flottante est remontrée, son onglet mis devant
+                if (ads::CDockContainerWidget* c = d->dockContainer(); c && c->floatingWidget()) c->floatingWidget()->show();
+                d->setAsCurrentTab();
+            }
+            updateIconPanelAction(panel);
+        });
+        connect(panelIcons_, &PanelIcons::openChanged, a, [this, panel] { updateIconPanelAction(panel); });
         panels.insert(QStringLiteral("window.panel.") + panel, a);
     }
 
@@ -2826,6 +2937,12 @@ void MainWindow::createMenus()
         }
         setFontPreviewSize(QSettings().value(QStringLiteral("type/fontPreview"), 1).toInt());
     }
+
+    // Filtre : les modules externes en bas du menu
+    if (QAction* last = commands_.value(QStringLiteral("filter.lastFilter")))
+        for (QObject* o : last->associatedObjects())
+            if (auto* m = qobject_cast<QMenu*>(o)) filterMenu_ = m;
+    if (filterMenu_) connect(filterMenu_, &QMenu::aboutToShow, this, &MainWindow::fillPluginMenu);
 
     // Fichier › Ouvrir les fichiers récents : rempli à l'ouverture du sous-menu
     if (QAction* clear = commands_.value(QStringLiteral("file.openRecent.clear")))
@@ -3428,6 +3545,19 @@ CanvasWidget* MainWindow::addCanvas(Session* session)
     connect(canvas, &CanvasWidget::zoomChanged, this, [this, canvas] {
         updateTabTitle(canvas);
         updateStatus();
+    });
+    // Outil Zoom : « Zoom toutes fenêtres » donne le même zoom aux autres documents ; « Redimensionner les
+    // fenêtres » ajuste la fenêtre flottante
+    connect(canvas, &CanvasWidget::zoomToolUsed, this, [this, canvas] {
+        if (tools_.zoomAllWindows)
+            for (int i = 0; i < tabs_->count(); ++i)
+                if (auto* c = canvasAt(i); c && c != canvas) c->zoomTo(canvas->zoom(), QPointF(c->rect().center()));
+        if (tools_.zoomResizeWindows) fitWindowToZoom(canvas);
+    });
+    // Main : « Défilement de toutes les fenêtres » (ou Maj) fait défiler les autres documents d'autant
+    connect(canvas, &CanvasWidget::panned, this, [this, canvas](QPointF delta) {
+        for (int i = 0; i < tabs_->count(); ++i)
+            if (auto* c = canvasAt(i); c && c != canvas) c->panBy(delta);
     });
     connect(canvas, &CanvasWidget::transformChanged, this, &MainWindow::transformStateChanged);
     connect(canvas, &CanvasWidget::rulerChanged, this, &MainWindow::rulerChanged);
@@ -4845,12 +4975,136 @@ bool MainWindow::closeAll()
     return true;
 }
 
+// Le panneau id de la colonne d'icônes suit l'état de son panneau ADS : ouvert, il quitte la colonne ; fermé
+// (bouton de fermeture, espace de travail, disposition relue), il y revient
+void MainWindow::syncIconPanel(const QString& id)
+{
+    ads::CDockWidget* d = docks_.value(id);
+    if (!d) return;
+    if (!d->isClosed() && !panelIcons_->isDetached(id)) {
+        setIconDockContent(d, panelIcons_->take(id));
+    } else if (d->isClosed() && panelIcons_->isDetached(id)) {
+        setIconDockContent(d, nullptr); // avant restore : le contenu quitte le panneau ADS
+        panelIcons_->restore(id);
+    }
+    updateIconPanelAction(id);
+}
+
+void MainWindow::updateIconPanelAction(const QString& id)
+{
+    QAction* a = commands_.value(QStringLiteral("window.panel.") + id);
+    if (!a) return;
+    const ads::CDockWidget* d = docks_.value(id);
+    a->setChecked(panelIcons_->isDetached(id) ? d && !d->isClosed() : panelIcons_->openPanel() == id);
+}
+
+// L'icône ou l'onglet du panneau id est tiré hors de la colonne : le panneau passe dans son panneau ADS, dans
+// une fenêtre flottante que la souris emmène, avec les zones d'ancrage d'ADS comme pour un onglet ordinaire
+void MainWindow::dragIconPanel(const QString& id, const QPoint& globalPress)
+{
+    ads::CDockWidget* d = docks_.value(id);
+    if (!d || workspaceLocked_) return;
+    QWidget* content = panelIcons_->take(id);
+    const QSize size = content->sizeHint().expandedTo(content->minimumSize()).expandedTo(QSize(260, 240));
+    setIconDockContent(d, content);
+    // Le panneau est ouvert sans être montré, puis mis dans une fenêtre flottante neuve, jamais montrée : comme
+    // pour un onglet d'ADS. Sous Wayland, le compositeur ne place la fenêtre sous la souris que si elle n'est pas
+    // encore affichée quand le glisser commence.
+    struct Opener : ads::CDockWidget {
+        static void open(ads::CDockWidget* d)
+        {
+            (d->*(&Opener::setClosedState))(false);
+        }
+    };
+    Opener::open(d);
+    d->tabWidget()->show();
+    {
+        const QSignalBlocker block(d->toggleViewAction());
+        d->toggleViewAction()->setChecked(true);
+    }
+    auto* floating = new ads::CFloatingDockContainer(d);
+    updateIconPanelAction(id);
+    const QPoint grab(qMin(60, size.width() / 2), 12); // la souris tient la barre de titre
+    // La colonne mène le glisser : l'onglet appuyé disparaît avec le volet
+    QWidget* source = panelIcons_;
+    if (QGuiApplication::platformName().startsWith(QLatin1String("wayland"))) {
+        // Wayland ne laisse pas placer une fenêtre : glisser mené par le compositeur (bloquant jusqu'au lâcher)
+        ads::CFloatingDockContainer::startPlatformDragForFloatingWidget(floating, grab, size, globalPress, source);
+        return;
+    }
+    // Ailleurs : la fenêtre suit la souris, que la source garde jusqu'au relâchement
+    source->grabMouse();
+    floating->startDragging(grab, size, source);
+    struct Follow : QObject {
+        ads::IFloatingWidget* floating;
+        bool eventFilter(QObject* watched, QEvent* e) override
+        {
+            if (e->type() == QEvent::MouseMove) {
+                floating->moveFloating();
+                return true;
+            }
+            if (e->type() == QEvent::MouseButtonRelease) {
+                floating->finishDragging();
+                static_cast<QWidget*>(watched)->releaseMouse();
+                watched->removeEventFilter(this);
+                deleteLater();
+                return true;
+            }
+            return false;
+        }
+    };
+    auto* follow = new Follow;
+    follow->floating = floating;
+    source->installEventFilter(follow);
+}
+
+// Le contenu du panneau ADS d'un panneau de la colonne : le vrai panneau quand il est sorti, sinon une page vide.
+// Le panneau ADS ne reste jamais sans contenu : ADS refuse de montrer un panneau qui n'en a pas (une disposition
+// relue le laisserait caché).
+void MainWindow::setIconDockContent(ads::CDockWidget* d, QWidget* content)
+{
+    if (QWidget* old = d->takeWidget()) {
+        if (old->property("iconPlaceholder").toBool()) old->deleteLater();
+        else old->hide();
+    }
+    if (!content) {
+        content = new QWidget;
+        content->setProperty("iconPlaceholder", true);
+    }
+    d->setWidget(content, ads::CDockWidget::ForceNoScrollArea);
+    content->show(); // le vrai panneau était caché tant qu'il était rangé dans la colonne
+}
+
+// Après une disposition relue : chaque panneau de la colonne là où son panneau ADS le met
+void MainWindow::syncIconPanels()
+{
+    for (const QString& id : panelIcons_->allPanels()) syncIconPanel(id);
+}
+
 // La colonne d'icônes garde sa largeur : sa zone ne s'élargit pas avec la fenêtre, sans barre d'onglets
 void MainWindow::fitIconColumn()
 {
     if (ads::CDockAreaWidget* area = iconsDock_->dockAreaWidget()) {
         area->setDockAreaFlag(ads::CDockAreaWidget::HideSingleWidgetTitleBar, true);
+        area->setAllowedAreas(ads::OuterDockAreas); // pas de panneau en onglet avec la colonne
         area->setFixedWidth(panelIcons_->width());
+        // La place que le séparateur réserve à la zone (lue dans la disposition enregistrée) peut dépasser sa
+        // largeur fixe : le surplus resterait vide entre la colonne et les panneaux. Il revient à la zone voisine.
+        auto* splitter = qobject_cast<QSplitter*>(area->parentWidget());
+        if (!splitter || splitter->orientation() != Qt::Horizontal) return;
+        QList<int> sizes = splitter->sizes();
+        const int i = splitter->indexOf(area);
+        const int extra = i >= 0 ? sizes[i] - area->width() : 0;
+        if (extra <= 0) return;
+        sizes[i] -= extra;
+        int next = -1; // la zone visible la plus proche, à droite d'abord
+        for (int k = i + 1; k < sizes.size() && next < 0; ++k)
+            if (sizes[k] > 0) next = k;
+        for (int k = i - 1; k >= 0 && next < 0; --k)
+            if (sizes[k] > 0) next = k;
+        if (next < 0) return;
+        sizes[next] += extra;
+        splitter->setSizes(sizes);
     }
 }
 
@@ -4866,6 +5120,13 @@ void MainWindow::showEvent(QShowEvent* e)
     if (!edgesInstalled_ && windowHandle()) {
         windowHandle()->installEventFilter(new FrameEdges(this));
         edgesInstalled_ = true;
+        QTimer::singleShot(0, this, [this] {
+            fitIconColumn(); // tailles du séparateur connues après la mise en page
+            // La disposition est relue avant que la fenêtre soit montrée : ADS laisse alors cachées les fenêtres
+            // flottantes, même quand leurs panneaux sont ouverts
+            for (ads::CFloatingDockContainer* f : dm_->floatingWidgets())
+                if (f && !f->isVisible() && !f->dockContainer()->openedDockWidgets().isEmpty()) f->show();
+        });
     }
 }
 
@@ -4938,7 +5199,10 @@ void MainWindow::togglePanels(bool all)
     if (screenMode_ == 2) return; // plein écran : rien n'est montré
     if (panelsHidden_ != 0) {
         // Une deuxième pression montre tout
-        if (!hiddenDockState_.isEmpty()) dm_->restoreState(hiddenDockState_);
+        if (!hiddenDockState_.isEmpty()) {
+            dm_->restoreState(hiddenDockState_);
+            syncIconPanels();
+        }
         hiddenDockState_.clear();
         optionsBar_->show();
         toolBox_->show();
@@ -4970,6 +5234,7 @@ void MainWindow::setScreenMode(int mode)
             if (d != dm_->centralWidget() && !d->isClosed()) d->toggleView(false);
     } else if (screenMode_ == 2 && !dockState_.isEmpty()) {
         dm_->restoreState(dockState_);
+        syncIconPanels();
         dockState_.clear();
     }
     if (titleBar_) titleBar_->setVisible(!full);
@@ -5037,17 +5302,165 @@ void MainWindow::filterDialog(const std::function<std::optional<LastFilter>(QWid
     }
 }
 
-void MainWindow::quickFilter(const QString& name, std::function<void(img::FloatImage&, int, int, int, int)> fn)
+void MainWindow::quickFilter(const QString& name, std::function<void(img::FloatImage&, int, int, int, int)> fn,
+                             std::shared_ptr<std::optional<img::plugin::Error>> pluginError)
 {
     Session* s = idleSession();
     if (!s || !s->canAdjust()) return;
+    const int before = s->history().index();
     QApplication::setOverrideCursor(Qt::WaitCursor);
-    const bool ok = s->applyFilterNow(makeFilter(s, fn), name);
+    const bool ok = s->applyFilterNow(pluginError ? makePluginFilter(s, fn, pluginError) : makeFilter(s, fn), name);
     QApplication::restoreOverrideCursor();
+    if (pluginError && pluginFailed(s, before, pluginError)) return;
     if (ok) {
-        lastFilter_ = LastFilter{name, std::move(fn)};
+        lastFilter_ = LastFilter{name, std::move(fn), pluginError};
         updateActions();
     }
+}
+
+bool MainWindow::pluginFailed(Session* s, int indexBefore, const std::shared_ptr<std::optional<img::plugin::Error>>& error)
+{
+    if (!error || !error->has_value()) return false;
+    const img::plugin::Error e = **error;
+    error->reset();
+    // Le filtre n'a rien changé (makePluginFilter) ; un état ajouté malgré tout est retiré
+    if (s->history().index() != indexBefore) s->deleteHistoryFrom(s->history().index());
+    QMessageBox::warning(this, tr("Modules externes"), QString::fromStdString(e.text()));
+    return true;
+}
+
+QString MainWindow::pluginsFolder()
+{
+    return QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + QStringLiteral("/plugins");
+}
+
+void MainWindow::loadPlugins(bool force)
+{
+    QStringList folders{pluginsFolder()};
+    if (prefs_.extraPluginsOn && !prefs_.extraPluginsFolder.isEmpty()) folders << prefs_.extraPluginsFolder;
+    const QString key = folders.join(QLatin1Char('\n'));
+    if (!force && key == pluginFolders_) return;
+    pluginFolders_ = key;
+    img::plugin::registry::clear();
+    QStringList failures;
+    for (const QString& dir : folders) {
+        if (!QFileInfo(dir).isDir()) continue;
+        const img::plugin::registry::FolderReport r = img::plugin::registry::loadFolder(dir.toStdString());
+        for (const auto& [file, error] : r.failed) failures << QStringLiteral("%1 : %2").arg(QFileInfo(QString::fromStdString(file)).fileName(), QString::fromStdString(error));
+    }
+    if (!failures.isEmpty()) statusBar()->showMessage(tr("Modules externes non chargés : %1").arg(failures.join(QStringLiteral(" ; "))), 15000);
+    fillPluginMenu();
+}
+
+void MainWindow::fillPluginMenu()
+{
+    if (!filterMenu_) return;
+    if (!pluginMenu_) {
+        // En bas du menu Filtre, comme les modules externes de Photoshop (un sous-menu par éditeur) : le sous-menu
+        // « Modules externes », avec l'installation d'un module
+        filterMenu_->addSeparator();
+        pluginMenu_ = filterMenu_->addMenu(tr("Modules externes"));
+        pluginMenu_->setObjectName(QStringLiteral("pluginMenu"));
+        pluginMenu_->setToolTipsVisible(true);
+        pluginMenu_->addSeparator();
+        QAction* install = pluginMenu_->addAction(tr("Installer un module externe…"));
+        install->setObjectName(QStringLiteral("pluginInstall"));
+        connect(install, &QAction::triggered, this, [this] {
+            const QStringList files = QFileDialog::getOpenFileNames(this, tr("Installer un module externe"), QString(),
+                                                                    tr("Modules WebAssembly (*.wasm)"));
+            if (!files.isEmpty()) installPlugins(files);
+        });
+        QAction* folder = pluginMenu_->addAction(tr("Afficher le dossier des modules externes"));
+        folder->setObjectName(QStringLiteral("pluginFolder"));
+        connect(folder, &QAction::triggered, this, [] {
+            QDir().mkpath(pluginsFolder());
+            QDesktopServices::openUrl(QUrl::fromLocalFile(pluginsFolder()));
+        });
+        pluginNone_ = new QAction(tr("Aucun module externe installé"), pluginMenu_);
+        pluginNone_->setEnabled(false);
+        pluginMenu_->insertAction(pluginMenu_->actions().first(), pluginNone_);
+    }
+    if (pluginRevision_ == img::plugin::registry::revision()) return;
+    pluginRevision_ = img::plugin::registry::revision();
+    for (QAction* a : pluginActions_) {
+        pluginMenu_->removeAction(a);
+        a->deleteLater();
+    }
+    pluginActions_.clear();
+    auto plugins = img::plugin::registry::list();
+    pluginNone_->setVisible(plugins.empty());
+    std::sort(plugins.begin(), plugins.end(), [](const auto& a, const auto& b) {
+        return QString::fromStdString(a->manifest().name).localeAwareCompare(QString::fromStdString(b->manifest().name)) < 0;
+    });
+    Session* s = currentSession();
+    QAction* before = pluginNone_;
+    for (const auto& p : plugins) {
+        auto* a = new QAction(pluginMenuName(*p), pluginMenu_);
+        a->setObjectName(QStringLiteral("plugin:") + QString::fromStdString(p->id()));
+        QString tip = QString::fromStdString(p->manifest().description);
+        if (!p->manifest().author.empty()) tip += (tip.isEmpty() ? QString() : QStringLiteral("\n")) + QString::fromStdString(p->manifest().author);
+        a->setToolTip(tip);
+        a->setEnabled(s && s->canAdjust());
+        const QString id = QString::fromStdString(p->id());
+        connect(a, &QAction::triggered, this, [this, id] { runPlugin(id); });
+        pluginMenu_->insertAction(before, a);
+        pluginActions_ << a;
+    }
+}
+
+bool MainWindow::installPlugins(const QStringList& files)
+{
+    // Chaque fichier est vérifié (chargé) avant d'être copié dans le dossier des modules externes d'Imagine
+    QDir().mkpath(pluginsFolder());
+    QStringList installed, errors;
+    for (const QString& file : files) {
+        img::plugin::Error e;
+        auto p = img::plugin::registry::loadFile(file.toStdString(), img::plugin::Limits{}, &e);
+        if (!p) {
+            errors << QStringLiteral("%1 : %2").arg(QFileInfo(file).fileName(), QString::fromStdString(e.text()));
+            continue;
+        }
+        // Un module de même identifiant déjà dans le dossier est remplacé
+        if (auto old = img::plugin::registry::get(p->id());
+            old && QFileInfo(QString::fromStdString(old->source())).absolutePath() == QFileInfo(pluginsFolder()).absoluteFilePath())
+            QFile::remove(QString::fromStdString(old->source()));
+        const QString target = pluginsFolder() + QLatin1Char('/') + QFileInfo(file).fileName();
+        if (QFileInfo(file).absoluteFilePath() != QFileInfo(target).absoluteFilePath()) {
+            QFile::remove(target);
+            if (!QFile::copy(file, target)) {
+                errors << tr("%1 : copie impossible dans %2").arg(QFileInfo(file).fileName(), pluginsFolder());
+                continue;
+            }
+        }
+        installed << QString::fromStdString(p->manifest().name);
+    }
+    loadPlugins(true);
+    if (!errors.isEmpty()) QMessageBox::warning(this, tr("Modules externes"), errors.join(QLatin1Char('\n')));
+    if (!installed.isEmpty()) statusBar()->showMessage(tr("Module externe installé : %1").arg(installed.join(QStringLiteral(", "))), 8000);
+    return errors.isEmpty();
+}
+
+void MainWindow::runPlugin(const QString& id)
+{
+    auto plugin = img::plugin::registry::get(id.toStdString());
+    if (!plugin) {
+        QMessageBox::warning(this, tr("Modules externes"),
+                             QString::fromStdString(img::plugin::Error{img::plugin::Error::Kind::NotFound, id.toStdString()}.text()));
+        return;
+    }
+    Session* s = idleSession();
+    if (!s || !s->canAdjust()) return;
+    if (plugin->manifest().params.empty()) { // sans réglage : appliqué tout de suite
+        const QSize canvas(s->doc().width(), s->doc().height());
+        auto error = std::make_shared<std::optional<img::plugin::Error>>();
+        quickFilter(pluginMenuName(*plugin), pluginFilterFn(plugin, img::json::Value::object(), canvas, error), error);
+        return;
+    }
+    const int before = s->history().index();
+    auto done = runPluginFilter(this, s, plugin);
+    if (!done || pluginFailed(s, before, done->pluginError)) return;
+    lastFilter_ = std::move(done);
+    updateActions();
 }
 
 void MainWindow::renderClouds(bool difference)
@@ -5067,7 +5480,7 @@ void MainWindow::repeatFilter()
 {
     if (!lastFilter_) return;
     const LastFilter last = *lastFilter_;
-    quickFilter(last.name, last.fn);
+    quickFilter(last.name, last.fn, last.pluginError);
 }
 
 namespace {
@@ -5751,6 +6164,7 @@ void MainWindow::updateActions()
                            "filter.blur.smartBlur", "filter.sharpen.smartSharpen", "filter.render.fibers", "filter.stylize.tiles"})
         commands_[QLatin1String(id)]->setEnabled(s && s->canAdjust());
     commands_[QStringLiteral("filter.lastFilter")]->setEnabled(s && s->canAdjust() && lastFilter_);
+    for (QAction* a : pluginActions_) a->setEnabled(s && s->canAdjust());
     {
         const img::Layer* active = s ? s->doc().activeLayer() : nullptr;
         bool anyFill = false;
@@ -6940,6 +7354,11 @@ void MainWindow::applyPreferences()
     for (int i = 0; i < tabs_->count(); ++i)
         if (auto* c = canvasAt(i)) c->session()->setHistoryLimit(prefs_.historyStates);
     tools_.wheelZooms = prefs_.wheelZooms;
+    tools_.animatedZoom = prefs_.animatedZoom;
+    tools_.zoomResizesWindows = prefs_.zoomResizesWindows;
+    tools_.zoomClickedToCenter = prefs_.zoomClickedToCenter;
+    loadPlugins(); // dossier supplémentaire changé : les modules sont relus
+    if (panelIcons_) panelIcons_->setAutoCollapse(prefs_.autoCollapseIconPanels);
     if (!prefs_.showTooltips && !tooltipFilter_) {
         tooltipFilter_ = new TooltipFilter(this);
         qApp->installEventFilter(tooltipFilter_);

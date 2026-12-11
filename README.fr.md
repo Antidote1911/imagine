@@ -35,7 +35,8 @@ lancement).
 
 - Interface disposée comme Photoshop : barre d'options, barre d'outils (les 71 outils, 17 faits), menus complets
   en français (commandes non faites grisées), panneaux de l'espace de travail « Les indispensables » avec la
-  colonne des panneaux réduits en icônes ; aspect de PhotoCraft : barre de titre d'Imagine portant les menus,
+  colonne des panneaux réduits en icônes (une icône ou un onglet tiré hors de la colonne devient un panneau
+  ordinaire) ; aspect de PhotoCraft : barre de titre d'Imagine portant les menus,
   champs plats, ombre portée sous l'image
 - Documents en onglets, calques avec opacité, visibilité et les 27 modes de fusion de Photoshop ; chaque calque a sa position
   et garde ce qui sort du document (outil Déplacement)
@@ -222,21 +223,32 @@ lancement).
 - Outil Recadrage, taille de l'image, taille de la zone de travail, rogner, tout faire apparaître, rotation et
   symétrie de l'image ou d'un calque
 - Pinceau et gomme (taille, dureté, opacité, flux), pression du stylet sur la taille et l'opacité, pipette, main, zoom
+- Outil Zoom : paliers de Photoshop au clic, zoom dynamique (glisser à gauche ou à droite), rectangle de zoom (sans zoom
+  dynamique, ou avec Maj), zoom continu bouton maintenu, Zoom toutes fenêtres, Redimensionner les fenêtres (documents
+  flottants), Plein écran ; Main : Défilement de toutes les fenêtres (ou Maj) ; double-clic sur l'outil Zoom : 100 %,
+  sur la Main : taille écran
 - Historique (50 états par défaut)
-- Fichiers récents, préférences (info-bulles, zoom à la molette, longueur de la liste des fichiers récents,
+- Fichiers récents, préférences (info-bulles, zoom à la molette, zoom animé, le zoom redimensionne les fenêtres,
+  zoomer sur le point cliqué, longueur de la liste des fichiers récents,
   états d'historique, processeur graphique), raccourcis clavier modifiables (Edition › Raccourcis clavier…)
 - Réglages des outils gardés d'un lancement à l'autre : outil actif, couleurs, formes (avec pointe et dynamiques)
 - Panneau et sélecteur Outils prédéfinis : un outil et ses options (et sa couleur au besoin) sous un nom
 - Panneau Touches de modification : Maj, Ctrl et Alt gardés enfoncés pour le tactile et le stylet sur l'image
 - Affichage par la carte graphique (OpenGL), image fusionnée calculée par tuiles sur plusieurs cœurs et à
   plusieurs échelles : zoom et défilement fluides sur les grandes images
+- Modules externes WebAssembly (filtres), avec l'interface de PhotoCraft (ABI v1 : le même `.wasm` marche dans les
+  deux), exécutés dans un bac à sable (interpréteur WAMR : aucun import, budgets d'instructions, de mémoire et de
+  temps) : Filtre › Modules externes (Installer un module externe…, Afficher le dossier des modules externes), boîte
+  construite d'après le manifeste avec aperçu en direct, Edition › Préférences › Modules externes › Dossier de
+  modules externes supplémentaires. Voir [docs/plugins.fr.md](docs/plugins.fr.md)
+- Les menus plus hauts que l'écran défilent (flèches en haut et en bas) au lieu de dépasser en bas
 - Format à calques `.imagine` (calques, positions, masques, sélection)
 - Ouverture des formats lus par Qt ; enregistrement en PNG, JPEG, WebP, TIFF, BMP (image aplatie)
 
 ## Construction
 
-Il faut CMake 3.24, un compilateur C++ 20, zlib et Qt 6.5 ou plus récent. Qt Advanced Docking System est
-téléchargé à la configuration.
+Il faut CMake 3.24, des compilateurs C et C++ 20, zlib et Qt 6.5 ou plus récent. Qt Advanced Docking System et
+WebAssembly Micro Runtime (WAMR) sont téléchargés à la configuration.
 
 ```sh
 ./build.sh            # produit build/imagine
@@ -306,6 +318,7 @@ Ce sont ceux de Photoshop.
 | Flèches (déplacement) | 1 px ; avec Maj : 10 px |
 | Ctrl+A, Ctrl+D, Ctrl+Maj+D, Ctrl+Maj+I, Maj+F6 | tout sélectionner, désélectionner, resélectionner, intervertir, contour progressif |
 | Espace ou bouton du milieu | déplacer la vue |
+| Ctrl + Espace, Alt + Espace (clic ou glisser) | zoom avant, zoom arrière, quel que soit l'outil |
 | Molette | défilement ; avec Ctrl : horizontal ; avec Alt : zoom |
 | Alt + clic (pinceau) | prélever une couleur |
 | [ et ] | taille du pinceau |
@@ -322,5 +335,6 @@ L'arborescence des menus est dans `tools/photoshop_menus.tsv`, ses libellés fra
 Imagine est sous licence MIT ou Apache 2.0, au choix (`LICENSE-MIT`, `LICENSE-APACHE`), comme PhotoCraft.
 Les éléments tiers sont listés dans `NOTICE`.
 
-Qt Advanced Docking System est sous LGPL 2.1 ; Qt sous LGPL 3 ; zlib sous licence zlib ; les icônes Lucide sous licence ISC
+Qt Advanced Docking System est sous LGPL 2.1 ; Qt sous LGPL 3 ; zlib sous licence zlib ; WAMR sous Apache 2.0
+avec l'exception LLVM (`licenses/LICENSE-wamr.txt`) ; les icônes Lucide sous licence ISC
 (`licenses/LICENSE-lucide.txt`). L'arborescence des menus vient du catalogue de PhotoCraft (MIT ou Apache 2.0).

@@ -71,8 +71,14 @@ public:
 
     void zoomBy(double factor);
     void zoomTo(double zoom, QPointF anchor); // anchor : point de la vue qui reste fixe
+    // Paliers de zoom de Photoshop (clic de l'outil Zoom, Zoom avant et arrière, panneau Navigation)
+    static double nextZoomStop(double zoom, bool in);
+    void zoomStep(bool in, QPointF anchor);
+    void zoomStep(bool in); // autour du pointeur s'il survole la vue, sinon du centre
     void zoomActual();
     void fitToWindow();
+    void fillScreen(); // « Plein écran » de l'outil Zoom ou Main : l'image couvre toute la vue
+    void panBy(QPointF screenDelta); // défilement, en pixels de l'écran (« Défilement de toutes les fenêtres »)
     void fitLayersToWindow(); // Affichage › Ajuster le ou les calques à l'écran : les calques sélectionnés
     void toolChanged();
     // Outil Recadrage : cadre en cours (tout le document tant qu'il n'a pas été modifié)
@@ -189,6 +195,8 @@ signals:
     void contextMenuRequested(QPointF docPos, QPoint globalPos); // clic droit dans la vue
     void guideSelectionChanged();
     void zoomChanged(double zoom);
+    void zoomToolUsed(); // l'outil Zoom (ou Ctrl + Espace) a changé le zoom : « Zoom toutes fenêtres », fenêtres flottantes
+    void panned(QPointF screenDelta); // défilement par la Main avec « Défilement de toutes les fenêtres » ou Maj
     void viewAngleChanged(double degrees);
     void viewChanged(); // zoom, défilement, rotation ou taille de la vue
     void hoverChanged(std::optional<QPointF> docPos); // position du pointeur dans le document (vide : hors de la vue)
@@ -214,7 +222,7 @@ protected:
     void leaveEvent(QEvent*) override;
 
 private:
-    enum class Drag { None, RedEye, Pan, Paint, Pick, Marquee, Lasso, MoveLayer, MoveSelected, MoveOutline, Gradient, Crop, Perspective, PathEdit, Freeform, Transform, Ruler, Patch, Rotate, Sampler, Quick, Count, Note, SelectBrush, Shape, TextBox, TextSelect, ObjectSelect, Slice, Guide };
+    enum class Drag { None, RedEye, Pan, Zoom, Paint, Pick, Marquee, Lasso, MoveLayer, MoveSelected, MoveOutline, Gradient, Crop, Perspective, PathEdit, Freeform, Transform, Ruler, Patch, Rotate, Sampler, Quick, Count, Note, SelectBrush, Shape, TextBox, TextSelect, ObjectSelect, Slice, Guide };
     // Règles, repères, grille et magnétisme (canvasguides.cpp)
     enum SnapKind { SnapGuides = 1, SnapGrid = 2, SnapLayers = 4, SnapSlices = 8, SnapBounds = 16, SnapAll = 31 };
     int guideDrag_ = -1;      // repère glissé ; -1 : nouveau repère tiré d'une règle
@@ -460,6 +468,20 @@ private:
     double rotateStartAngle_ = 0; // outil Rotation de l'affichage : angle et point de départ (à l'écran)
     QPointF rotateStart_;
     QPointF offset_; // position du coin haut gauche du document dans la vue
+    // Outil Zoom : clic (un palier), zoom dynamique (glisser à gauche ou à droite), rectangle (sans zoom dynamique
+    // ou avec Maj), zoom continu tant que le bouton reste enfoncé (« Zoom animé »)
+    enum class ZoomGesture { Click, Scrub, Marquee, Hold };
+    ZoomGesture zoomGesture_ = ZoomGesture::Click;
+    bool zoomOutGesture_ = false, zoomScrubbing_ = false;
+    QPointF zoomPress_;         // point appuyé, dans la vue
+    double zoomScrubX_ = 0, zoomScrubBase_ = 1; // départ du zoom dynamique : abscisse à l'écran et zoom
+    QPointF zoomStartDoc_, zoomEndDoc_; // rectangle de zoom, dans le document
+    QElapsedTimer zoomClock_;
+    QTimer zoomHoldTimer_;
+    void zoomPressAt(QPointF pos, Qt::KeyboardModifiers mods, bool out);
+    void zoomMove(QPointF pos);
+    void zoomRelease();
+    void zoomToolAt(double zoom, QPointF anchor); // zoom de l'outil, qui prévient la fenêtre
     bool fitPending_ = true;
 
     Drag drag_ = Drag::None;

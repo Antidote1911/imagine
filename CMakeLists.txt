@@ -21,6 +21,18 @@ endif()
 # Pixels en tuiles, calques, modes de fusion, sélection, pinceau, historique, format de fichier.
 find_package(ZLIB REQUIRED) # compression des tuiles du format .imagine
 find_package(Threads REQUIRED)
+# ---------------------------------------------------------------- WAMR (modules externes WebAssembly)
+include(FetchContent)
+FetchContent_Declare(wamr
+    GIT_REPOSITORY https://github.com/bytecodealliance/wasm-micro-runtime.git
+    GIT_TAG        WAMR-2.4.6
+    GIT_SHALLOW    TRUE
+    SOURCE_SUBDIR  do-not-build # seules les sources servent : cmake/wamr les construit
+)
+FetchContent_MakeAvailable(wamr)
+set(WAMR_SOURCE ${wamr_SOURCE_DIR})
+add_subdirectory(cmake/wamr ${CMAKE_BINARY_DIR}/wamr EXCLUDE_FROM_ALL)
+
 add_library(imagine_core STATIC
     src/core/types.h
     src/core/translate.h src/core/translate.cpp
@@ -52,6 +64,8 @@ add_library(imagine_core STATIC
     src/core/applyimage.h src/core/applyimage.cpp
     src/core/colorrange.h src/core/colorrange.cpp
     src/core/filter.h     src/core/filter.cpp
+    src/core/json.h       src/core/json.cpp
+    src/core/plugin.h     src/core/plugin.cpp
     src/core/retouch.h    src/core/retouch.cpp
     src/core/heal.h       src/core/heal.cpp
     src/core/inpaint.h    src/core/inpaint.cpp
@@ -92,7 +106,7 @@ add_library(imagine_core STATIC
     src/core/pyramid.h    src/core/pyramid.cpp
 )
 target_include_directories(imagine_core PUBLIC src)
-target_link_libraries(imagine_core PRIVATE ZLIB::ZLIB PUBLIC Threads::Threads)
+target_link_libraries(imagine_core PRIVATE ZLIB::ZLIB imagine_wamr PUBLIC Threads::Threads)
 if(NOT MSVC)
     target_compile_options(imagine_core PRIVATE -Wall -Wextra)
 endif()
@@ -101,6 +115,7 @@ if(IMAGINE_BUILD_TESTS)
     enable_testing()
     add_executable(core_test tests/core_test.cpp)
     target_link_libraries(core_test PRIVATE imagine_core)
+    target_compile_definitions(core_test PRIVATE IMAGINE_TEST_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures")
     add_test(NAME core COMMAND core_test)
 endif()
 
@@ -240,6 +255,7 @@ if(IMAGINE_BUILD_TESTS)
     find_package(Qt6 REQUIRED COMPONENTS Test)
     add_executable(ui_test tests/ui_test.cpp)
     target_link_libraries(ui_test PRIVATE imagine_ui Qt6::Test)
+    target_compile_definitions(ui_test PRIVATE IMAGINE_TEST_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures")
     add_test(NAME ui COMMAND ui_test)
     set_tests_properties(ui PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 endif()
@@ -257,6 +273,6 @@ if(UNIX AND NOT APPLE)
         install(FILES resources/app/imagine-${size}.png DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/${size}x${size}/apps
                 RENAME ${IMAGINE_APP_ID}.png)
     endforeach()
-    install(FILES LICENSE-MIT LICENSE-APACHE NOTICE licenses/LICENSE-lucide.txt
+    install(FILES LICENSE-MIT LICENSE-APACHE NOTICE licenses/LICENSE-lucide.txt licenses/LICENSE-wamr.txt
             DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/imagine)
 endif()

@@ -5415,6 +5415,42 @@ Do you want to continue?</translation>
         <translation>Could not read the displacement map &quot;%1&quot;.</translation>
     </message>
     <message>
+        <source>Modules externes</source>
+        <translation>Plug-ins</translation>
+    </message>
+    <message>
+        <source>Modules externes non chargés : %1</source>
+        <translation>Plug-ins not loaded: %1</translation>
+    </message>
+    <message>
+        <source>Installer un module externe…</source>
+        <translation>Install Plug-in…</translation>
+    </message>
+    <message>
+        <source>Installer un module externe</source>
+        <translation>Install Plug-in</translation>
+    </message>
+    <message>
+        <source>Modules WebAssembly (*.wasm)</source>
+        <translation>WebAssembly Modules (*.wasm)</translation>
+    </message>
+    <message>
+        <source>Afficher le dossier des modules externes</source>
+        <translation>Show Plug-ins Folder</translation>
+    </message>
+    <message>
+        <source>Aucun module externe installé</source>
+        <translation>No Plug-ins Installed</translation>
+    </message>
+    <message>
+        <source>%1 : copie impossible dans %2</source>
+        <translation>%1: cannot copy to %2</translation>
+    </message>
+    <message>
+        <source>Module externe installé : %1</source>
+        <translation>Plug-in installed: %1</translation>
+    </message>
+    <message>
         <source>Nuages par différence</source>
         <translation>Difference Clouds</translation>
     </message>
@@ -8384,6 +8420,30 @@ Do you want to continue?</translation>
         <translation>Appearance</translation>
     </message>
     <message>
+        <source>Réduire automatiquement les panneaux d&apos;icônes</source>
+        <translation>Auto-Collapse Iconic Panels</translation>
+    </message>
+    <message>
+        <source>Afficher automatiquement les panneaux masqués</source>
+        <translation>Auto-Show Hidden Panels</translation>
+    </message>
+    <message>
+        <source>Ouvrir les documents sous forme d&apos;onglets</source>
+        <translation>Open Documents as Tabs</translation>
+    </message>
+    <message>
+        <source>Activer l&apos;ancrage des fenêtres de document flottantes</source>
+        <translation>Enable Floating Document Window Docking</translation>
+    </message>
+    <message>
+        <source>Grands onglets</source>
+        <translation>Large Tabs</translation>
+    </message>
+    <message>
+        <source>Activer la barre d&apos;options étroite</source>
+        <translation>Enable Narrow Options Bar</translation>
+    </message>
+    <message>
         <source>Afficher les info-bulles</source>
         <translation>Show Tool Tips</translation>
     </message>
@@ -8686,6 +8746,34 @@ Do you want to continue?</translation>
     <message>
         <source>Tranches</source>
         <translation>Slices</translation>
+    </message>
+    <message>
+        <source>Dossier de modules externes supplémentaires</source>
+        <translation>Additional Plug-ins Folder</translation>
+    </message>
+    <message>
+        <source>Choisir…</source>
+        <translation>Choose…</translation>
+    </message>
+    <message>
+        <source>Afficher tous les groupes et noms de la Galerie de filtres</source>
+        <translation>Show all Filter Gallery groups and names</translation>
+    </message>
+    <message>
+        <source>Autoriser les extensions à se connecter à Internet</source>
+        <translation>Allow Extensions to Connect to the Internet</translation>
+    </message>
+    <message>
+        <source>Charger les panneaux d&apos;extension</source>
+        <translation>Load Extension Panels</translation>
+    </message>
+    <message>
+        <source>Filtres</source>
+        <translation>Filters</translation>
+    </message>
+    <message>
+        <source>Panneaux d&apos;extension</source>
+        <translation>Extension Panels</translation>
     </message>
     <message>
         <source>Annuler</source>
@@ -14201,6 +14289,266 @@ Data points must be set before measurements can be recorded.</translation>
     <message>
         <source>Satin prune</source>
         <translation>Plum Satin</translation>
+    </message>
+    <message>
+        <source>un exécutable ou une bibliothèque Windows (un .dll, ou un module externe de Photoshop comme .8bf/.8bt)</source>
+        <translation>a Windows native executable or library (a .dll, or a Photoshop plug-in such as .8bf/.8bt)</translation>
+    </message>
+    <message>
+        <source>une bibliothèque Linux (ELF)</source>
+        <translation>a Linux native library (ELF)</translation>
+    </message>
+    <message>
+        <source>un binaire macOS (Mach-O)</source>
+        <translation>a macOS native binary (Mach-O)</translation>
+    </message>
+    <message>
+        <source>une archive zip</source>
+        <translation>a zip archive</translation>
+    </message>
+    <message>
+        <source>budget de mémoire (mémoire initiale de %1 Mio, limite %2 Mio)</source>
+        <translation>memory budget (initial memory of %1 MiB, limit %2 MiB)</translation>
+    </message>
+    <message>
+        <source>budget de temps</source>
+        <translation>time budget</translation>
+    </message>
+    <message>
+        <source>Module externe invalide : %1</source>
+        <translation>Not a valid plug-in module: %1</translation>
+    </message>
+    <message>
+        <source>Interface du module externe : %1</source>
+        <translation>Plug-in ABI: %1</translation>
+    </message>
+    <message>
+        <source>Manifeste du module externe : %1</source>
+        <translation>Plug-in manifest: %1</translation>
+    </message>
+    <message>
+        <source>Le module externe s&apos;est arrêté sur une erreur : %1</source>
+        <translation>Plug-in trapped: %1</translation>
+    </message>
+    <message>
+        <source>Le module externe a dépassé son %1</source>
+        <translation>Plug-in exceeded its %1</translation>
+    </message>
+    <message>
+        <source>Paramètres du module externe : %1</source>
+        <translation>Plug-in parameters: %1</translation>
+    </message>
+    <message>
+        <source>Échec du module externe : %1</source>
+        <translation>Plug-in failed: %1</translation>
+    </message>
+    <message>
+        <source>Aucun module externe « %1 » n&apos;est installé</source>
+        <translation>No plug-in “%1” is installed</translation>
+    </message>
+    <message>
+        <source>le manifeste fait %1 octets (limite %2)</source>
+        <translation>manifest is %1 bytes (limit %2)</translation>
+    </message>
+    <message>
+        <source>le manifeste n&apos;est pas en UTF-8</source>
+        <translation>manifest is not UTF-8</translation>
+    </message>
+    <message>
+        <source>le manifeste doit être un objet JSON</source>
+        <translation>the manifest must be a JSON object</translation>
+    </message>
+    <message>
+        <source>« id » manquant ou qui n&apos;est pas une chaîne</source>
+        <translation>`id` is missing or not a string</translation>
+    </message>
+    <message>
+        <source>« name » manquant ou qui n&apos;est pas une chaîne</source>
+        <translation>`name` is missing or not a string</translation>
+    </message>
+    <message>
+        <source>« version », « description » et « author » sont des chaînes</source>
+        <translation>`version`, `description` and `author` are strings</translation>
+    </message>
+    <message>
+        <source>« kind » manquant</source>
+        <translation>`kind` is missing</translation>
+    </message>
+    <message>
+        <source>type « %1 » inconnu (seul « filter » existe)</source>
+        <translation>unknown kind “%1” (only “filter” exists)</translation>
+    </message>
+    <message>
+        <source>« overlap » doit être un entier positif</source>
+        <translation>`overlap` must be a non-negative integer</translation>
+    </message>
+    <message>
+        <source>« overlap » %1 dépasse %2</source>
+        <translation>`overlap` %1 exceeds %2</translation>
+    </message>
+    <message>
+        <source>« area » doit être « content » ou « canvas »</source>
+        <translation>`area` must be “content” or “canvas”</translation>
+    </message>
+    <message>
+        <source>« params » doit être un objet</source>
+        <translation>`params` must be an object</translation>
+    </message>
+    <message>
+        <source>trop de paramètres (limite %1)</source>
+        <translation>too many parameters (limit %1)</translation>
+    </message>
+    <message>
+        <source>nom de paramètre invalide « %1 »</source>
+        <translation>invalid parameter name “%1”</translation>
+    </message>
+    <message>
+        <source>paramètre « %1 » : plage invalide</source>
+        <translation>parameter `%1`: bad range</translation>
+    </message>
+    <message>
+        <source>paramètre « %1 » : un objet est attendu</source>
+        <translation>parameter `%1`: an object is expected</translation>
+    </message>
+    <message>
+        <source>paramètre « %1 » : « type » manquant</source>
+        <translation>parameter `%1`: `type` is missing</translation>
+    </message>
+    <message>
+        <source>paramètre « %1 » : « min », « max » et « default » sont obligatoires</source>
+        <translation>parameter `%1`: `min`, `max` and `default` are required</translation>
+    </message>
+    <message>
+        <source>paramètre « %1 » : « default » doit valoir true ou false</source>
+        <translation>parameter `%1`: `default` must be true or false</translation>
+    </message>
+    <message>
+        <source>paramètre « %1 » : les choix sont 1 à 64 chaînes non vides, sans | ni &quot;</source>
+        <translation>parameter `%1`: choices must be 1-64 non-empty strings without | or &quot;</translation>
+    </message>
+    <message>
+        <source>paramètre « %1 » : le défaut n&apos;est pas l&apos;un des choix</source>
+        <translation>parameter `%1`: default is not one of the options</translation>
+    </message>
+    <message>
+        <source>paramètre « %1 » : type « %2 » inconnu</source>
+        <translation>parameter `%1`: unknown type “%2”</translation>
+    </message>
+    <message>
+        <source>identifiant « %1 » invalide : 1 à 64 caractères parmi A-Z a-z 0-9 . _ -</source>
+        <translation>invalid id “%1”: use 1-64 characters from A-Z a-z 0-9 . _ -</translation>
+    </message>
+    <message>
+        <source>« name » doit compter 1 à 64 caractères imprimables</source>
+        <translation>`name` must be 1-64 printable characters</translation>
+    </message>
+    <message>
+        <source>« version », « description » ou « author » est trop long</source>
+        <translation>`version`, `description` or `author` is too long</translation>
+    </message>
+    <message>
+        <source>les paramètres doivent être un objet JSON</source>
+        <translation>plug-in parameters must be a JSON object</translation>
+    </message>
+    <message>
+        <source>« %1 » doit être %2</source>
+        <translation>`%1` must be %2</translation>
+    </message>
+    <message>
+        <source>un nombre</source>
+        <translation>a number</translation>
+    </message>
+    <message>
+        <source>true ou false</source>
+        <translation>true or false</translation>
+    </message>
+    <message>
+        <source>une chaîne</source>
+        <translation>a string</translation>
+    </message>
+    <message>
+        <source>« %1 » doit être l&apos;un de : %2</source>
+        <translation>`%1` must be one of %2</translation>
+    </message>
+    <message>
+        <source>budget d&apos;instructions</source>
+        <translation>instruction budget</translation>
+    </message>
+    <message>
+        <source>l&apos;exportation « %1 » manque ou n&apos;a pas la bonne signature</source>
+        <translation>export `%1` is missing or has the wrong signature</translation>
+    </message>
+    <message>
+        <source>environnement d&apos;exécution impossible à créer</source>
+        <translation>cannot create the execution environment</translation>
+    </message>
+    <message>
+        <source>le module doit exporter sa mémoire linéaire sous le nom « memory »</source>
+        <translation>the module must export its linear memory as `memory`</translation>
+    </message>
+    <message>
+        <source>fonction de démarrage introuvable</source>
+        <translation>start function not found</translation>
+    </message>
+    <message>
+        <source>le module fait %1 octets (limite %2)</source>
+        <translation>module is %1 bytes (limit %2)</translation>
+    </message>
+    <message>
+        <source>ce n&apos;est pas un binaire WebAssembly (en-tête \0asm absent)</source>
+        <translation>not a WebAssembly binary (missing \0asm header)</translation>
+    </message>
+    <message>
+        <source>%1 ; ce fichier semble être %2 - les modules externes sont des modules WebAssembly (.wasm)</source>
+        <translation>%1; this file looks like %2 - Imagine plug-ins are WebAssembly modules (.wasm)</translation>
+    </message>
+    <message>
+        <source>le module importe « %1.%2 », mais un module externe ne reçoit aucun import (ni WASI, ni fichiers, ni réseau)</source>
+        <translation>the module imports `%1.%2`, but plug-ins get no host imports (no WASI, files or network)</translation>
+    </message>
+    <message>
+        <source>pc_abi_version a rendu %1 ; Imagine connaît la version %2</source>
+        <translation>pc_abi_version returned %1; Imagine implements version %2</translation>
+    </message>
+    <message>
+        <source>pc_manifest pointe hors de la mémoire</source>
+        <translation>pc_manifest points outside memory</translation>
+    </message>
+    <message>
+        <source>budget de mémoire (une bande ne tient pas dans la mémoire du module)</source>
+        <translation>memory budget (a band does not fit in the plug-in&apos;s memory)</translation>
+    </message>
+    <message>
+        <source>budget de mémoire (bande trop grande)</source>
+        <translation>memory budget (band too large)</translation>
+    </message>
+    <message>
+        <source>pc_alloc a rendu 0 (mémoire insuffisante)</source>
+        <translation>pc_alloc returned 0 (out of memory)</translation>
+    </message>
+    <message>
+        <source>pc_alloc a rendu un bloc hors de la mémoire</source>
+        <translation>pc_alloc returned a block outside memory</translation>
+    </message>
+    <message>
+        <source>pc_filter a rendu le code d&apos;erreur %1</source>
+        <translation>pc_filter returned error code %1</translation>
+    </message>
+    <message>
+        <source>les pixels ne sont plus dans la mémoire du module</source>
+        <translation>pixel buffer no longer in memory</translation>
+    </message>
+    <message>
+        <source>%1 n&apos;est pas un fichier</source>
+        <translation>%1 is not a file</translation>
+    </message>
+    <message>
+        <source>%1 fait %2 octets (limite %3)</source>
+        <translation>%1 is %2 bytes (limit %3)</translation>
+    </message>
+    <message>
+        <source>%1 ne peut pas être lu</source>
+        <translation>%1 cannot be read</translation>
     </message>
 </context>
 <context>

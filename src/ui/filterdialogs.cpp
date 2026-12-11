@@ -1853,3 +1853,121 @@ std::optional<LastFilter> runTiles(QWidget* parent, Session* session, const QCol
     }
     return r;
 }
+
+// ---------------------------------------------------------------- modules externes WebAssembly
+
+std::function<void(img::FloatImage&, int, int, int, int)> pluginFilterFn(std::shared_ptr<img::plugin::Plugin> plugin, img::json::Value params,
+                                                                        QSize canvas, std::shared_ptr<std::optional<img::plugin::Error>> error)
+{
+    return [plugin = std::move(plugin), params = std::move(params), canvas, error](img::FloatImage& px, int w, int h, int x0, int y0) {
+        img::plugin::Error e;
+        if (plugin->apply(px, w, h, x0, y0, canvas.width(), canvas.height(), params, &e)) {
+            if (error) error->reset();
+        } else if (error) {
+            *error = e;
+        }
+    };
+}
+
+Session::Filter makePluginFilter(Session* session, std::function<void(img::FloatImage&, int, int, int, int)> fn,
+                                 std::shared_ptr<std::optional<img::plugin::Error>> error)
+{
+    const bool keepAlpha = session->filterKeepsAlpha();
+    return [keepAlpha, fn = std::move(fn), error](img::Plane& plane, const img::Rect& doc, const img::Mask& sel) {
+        const auto before = plane.pixels; // tuiles partagées : sans copie des pixels
+        const img::Rect changed = img::applyFilter(plane, doc, sel, keepAlpha, fn);
+        if (error && error->has_value()) {
+            plane.pixels = before;
+            return img::Rect{};
+        }
+        return changed;
+    };
+}
+
+QString pluginMenuName(const img::plugin::Plugin& plugin)
+{
+    QString name = QString::fromStdString(plugin.manifest().name);
+    if (!plugin.manifest().params.empty() && !name.endsWith(QStringLiteral("…")) && !name.endsWith(QStringLiteral("...")))
+        name += QStringLiteral("…");
+    return name;
+}
+
+img::json::Value pluginRememberedParams(const img::plugin::Plugin& plugin)
+{
+    const QString key = QStringLiteral("plugins/params/") + QString::fromStdString(plugin.id());
+    const QByteArray text = QSettings().value(key).toString().toUtf8();
+    auto v = img::json::parse(std::string_view(text.constData(), static_cast<size_t>(text.size())));
+    // Des valeurs qui ne conviennent plus (module mis à jour) : celles par défaut
+    if (!v || !plugin.manifest().resolve(*v, nullptr)) return img::json::Value::object();
+    return *v;
+}
+
+std::optional<LastFilter> runPluginFilter(QWidget* parent, Session* session, std::shared_ptr<img::plugin::Plugin> plugin)
+{
+    const img::plugin::Manifest& m = plugin->manifest();
+    QString title = pluginMenuName(*plugin);
+    if (title.endsWith(QStringLiteral("…"))) title.chop(1);
+    AdjustDialog dlg(parent, session, title);
+    const img::json::Value start = *m.resolve(pluginRememberedParams(*plugin), nullptr);
+    // Une commande par paramètre, dans l'ordre du manifeste
+    std::vector<std::function<void(img::json::Value&)>> readers;
+    const auto label = [](const std::string& name) {
+        QString l = QString::fromStdString(name);
+        l.replace(QLatin1Char('_'), QLatin1Char(' '));
+        if (!l.isEmpty()) l[0] = l[0].toUpper();
+        return l + QStringLiteral(" :");
+    };
+    for (const img::plugin::ParamSpec& p : m.params) {
+        const img::json::Value* v = start.find(p.name);
+        switch (p.type) {
+        case img::plugin::ParamSpec::Type::Number:
+        case img::plugin::ParamSpec::Type::Int: {
+            const bool integer = p.type == img::plugin::ParamSpec::Type::Int;
+            const int decimals = integer ? 0 : (p.max - p.min <= 10 ? 2 : 1);
+            QDoubleSpinBox* f = dlg.addSlider(label(p.name), p.min, p.max, v ? v->toNumber() : p.def, decimals);
+            f->setObjectName(QStringLiteral("plugin_") + QString::fromStdString(p.name));
+            if (p.pixels) f->setSuffix(QStringLiteral(" ") + QObject::tr("pixels"));
+            readers.push_back([f, name = p.name, integer](img::json::Value& out) { out.set(name, integer ? std::round(f->value()) : f->value()); });
+            break;
+        }
+        case img::plugin::ParamSpec::Type::Bool: {
+            auto* c = new QCheckBox(label(p.name).chopped(2));
+            c->setObjectName(QStringLiteral("plugin_") + QString::fromStdString(p.name));
+            c->setChecked(v && v->toBool());
+            QObject::connect(c, &QCheckBox::toggled, &dlg, &AdjustDialog::changed);
+            dlg.addRow(c);
+            readers.push_back([c, name = p.name](img::json::Value& out) { out.set(name, c->isChecked()); });
+            break;
+        }
+        case img::plugin::ParamSpec::Type::Choice: {
+            auto* c = new QComboBox;
+            c->setObjectName(QStringLiteral("plugin_") + QString::fromStdString(p.name));
+            for (const std::string& o : p.options) c->addItem(QString::fromStdString(o));
+            if (v) c->setCurrentText(QString::fromStdString(v->toString()));
+            QObject::connect(c, &QComboBox::currentIndexChanged, &dlg, &AdjustDialog::changed);
+            dlg.addRow(label(p.name), c);
+            readers.push_back([c, name = p.name](img::json::Value& out) { out.set(name, c->currentText().toStdString()); });
+            break;
+        }
+        }
+    }
+    if (!m.description.empty()) {
+        auto* about = new QLabel(QString::fromStdString(m.description));
+        about->setWordWrap(true);
+        about->setEnabled(false);
+        dlg.addRow(about);
+    }
+    const auto current = [&readers] {
+        img::json::Value out = img::json::Value::object();
+        for (const auto& r : readers) r(out);
+        return out;
+    };
+    const QSize canvas(session->doc().width(), session->doc().height());
+    auto error = std::make_shared<std::optional<img::plugin::Error>>();
+    const QString name = pluginMenuName(*plugin);
+    dlg.setFilter([session, plugin, canvas, error, &current] { return makePluginFilter(session, pluginFilterFn(plugin, current(), canvas, error), error); });
+    if (!dlg.run(name)) return std::nullopt;
+    const img::json::Value params = current();
+    QSettings().setValue(QStringLiteral("plugins/params/") + QString::fromStdString(plugin->id()), QString::fromStdString(params.dump()));
+    return LastFilter{name, pluginFilterFn(plugin, params, canvas, error), error};
+}

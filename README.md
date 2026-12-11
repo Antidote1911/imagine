@@ -33,7 +33,7 @@ change it in Edit › Preferences › Interface › UI Language (takes effect on
 
 - Interface laid out like Photoshop: options bar, toolbar (all 71 tools, 17 of them working), complete
   menus in English or French (commands not done yet are greyed out), panels of the "Essentials" workspace with the column of
-  panels collapsed to icons; PhotoCraft's look: its own title bar holding the menus, flat fields, drop shadow
+  panels collapsed to icons (an icon or tab dragged out becomes a regular panel); PhotoCraft's look: its own title bar holding the menus, flat fields, drop shadow
   under the image
 - Tabbed documents, layers with opacity, visibility and all 27 Photoshop blend modes; each layer has its own position and
   keeps what falls outside the document (Move tool)
@@ -206,21 +206,29 @@ change it in Edit › Preferences › Interface › UI Language (takes effect on
 - Perspective Crop tool (`C`): drag a box or click four corners, move each corner, Enter straightens the quad
 - Crop tool, image size, canvas size, trim, reveal all, rotation and flip of the image or of a layer
 - Brush and eraser (size, hardness, opacity, flow), pen pressure for size and opacity, eyedropper, hand, zoom
+- Zoom tool: Photoshop's zoom stops on click, Scrubby Zoom (drag left or right), zoom marquee (with Scrubby Zoom off, or
+  with Shift), continuous zoom while the button is held, Zoom All Windows, Resize Windows to Fit (floating documents),
+  Fill Screen; Hand: Scroll All Windows (or Shift); double-click the Zoom tool: 100%, the Hand: Fit on Screen
 - History (50 states by default)
-- Recent files, preferences (tooltips, wheel zoom, recent file list length, history states, GPU), editable
+- Recent files, preferences (tooltips, wheel zoom, animated zoom, zoom resizes windows, zoom clicked point to center, recent file list length, history states, GPU), editable
   keyboard shortcuts (Edit > Keyboard Shortcuts…)
 - Tool options are kept from one launch to the next: active tool, colours, brushes (tip and dynamics included)
 - Tool Presets panel and picker: a tool with its options (and optionally its colour) under a name
 - Modifier Keys panel: latch Shift, Ctrl and Alt for touch and pen input on the image
 - GPU display (OpenGL), merged image computed in tiles on several cores and at several scales: smooth zoom
   and scrolling on large images
+- WebAssembly filter plug-ins, with PhotoCraft's interface (ABI v1: the same `.wasm` works in both), run in a
+  sandbox (WAMR interpreter: no imports, instruction, memory and time budgets): Filter › Plug-ins (Install
+  Plug-in…, Show Plug-ins Folder), dialog generated from the manifest with live preview, Edit › Preferences ›
+  Plug-ins › Additional Plug-ins Folder. See [docs/plugins.md](docs/plugins.md)
+- Menus taller than the screen scroll (arrows at the top and bottom) instead of running off the bottom
 - Layered file format `.imagine` (layers, positions, masks, selection)
 - Opens the formats Qt can read; saves PNG, JPEG, WebP, TIFF, BMP (flattened image)
 
 ## Building
 
-You need CMake 3.24, a C++ 20 compiler, zlib and Qt 6.5 or newer. Qt Advanced Docking System is downloaded
-at configure time.
+You need CMake 3.24, C and C++ 20 compilers, zlib and Qt 6.5 or newer. Qt Advanced Docking System and the
+WebAssembly Micro Runtime (WAMR) are downloaded at configure time.
 
 ```sh
 ./build.sh            # builds build/imagine
@@ -289,6 +297,7 @@ They are the same as in Photoshop.
 | Arrows (move) | 1 px; with Shift: 10 px |
 | Ctrl+A, Ctrl+D, Ctrl+Shift+D, Ctrl+Shift+I, Shift+F6 | select all, deselect, reselect, inverse, feather |
 | Space or middle button | pan the view |
+| Ctrl+Space, Alt+Space (click or drag) | zoom in, zoom out, whatever the tool |
 | Wheel | scroll; with Ctrl: horizontal; with Alt: zoom |
 | Alt + click (brush) | pick a color |
 | [ and ] | brush size |
@@ -305,5 +314,6 @@ change: `python3 tools/gen_menus.py`.
 Imagine is licensed under either MIT or Apache 2.0, at your option (`LICENSE-MIT`, `LICENSE-APACHE`),
 like PhotoCraft. Third-party material is listed in `NOTICE`.
 
-Qt Advanced Docking System is under LGPL 2.1; Qt under LGPL 3; zlib under the zlib license; the Lucide icons under the ISC license
+Qt Advanced Docking System is under LGPL 2.1; Qt under LGPL 3; zlib under the zlib license; WAMR under Apache 2.0
+with the LLVM exception (`licenses/LICENSE-wamr.txt`); the Lucide icons under the ISC license
 (`licenses/LICENSE-lucide.txt`). The menu tree comes from PhotoCraft's menu catalogue (MIT or Apache 2.0).

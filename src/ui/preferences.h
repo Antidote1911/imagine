@@ -11,9 +11,17 @@ class QWidget;
 struct Preferences {
     // Général
     bool resetOnQuit = false; // « Réinitialiser les préférences à la fermeture »
+    // Espace de travail : « Réduire automatiquement les panneaux d'icônes » (désactivé, comme Photoshop et PhotoCraft)
+    bool autoCollapseIconPanels = false;
     // Outils
     bool showTooltips = true;
     bool wheelZooms = false; // « Zoom avec la molette de défilement »
+    bool animatedZoom = true;          // « Zoom animé »
+    bool zoomResizesWindows = false;   // « Le zoom redimensionne les fenêtres »
+    bool zoomClickedToCenter = false;  // « Zoomer sur le point cliqué »
+    // Modules externes : « Dossier de modules externes supplémentaires » (les *.wasm qu'il contient)
+    bool extraPluginsOn = false;
+    QString extraPluginsFolder;
     // Gestion des fichiers
     int recentFiles = 20; // « La liste des fichiers récents contient »
     // Exportation : exportation rapide (valeurs par défaut de PhotoCraft)

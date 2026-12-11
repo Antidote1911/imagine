@@ -65,6 +65,7 @@ signals:
     void changed();
     void zoomActualRequested();
     void fitOnScreenRequested();
+    void fillScreenRequested(); // « Plein écran » des outils Zoom et Main
     void cropCommitRequested();
     void cropCancelRequested();
     void frontImageRequested(); // « Image de premier plan » (correction de perspective)
@@ -402,5 +403,7 @@ private:
     QCheckBox* gradientTransparency_ = nullptr;
     QCheckBox *gradientReverse_ = nullptr, *gradientDither_ = nullptr;
     QToolButton *zoomIn_ = nullptr, *zoomOut_ = nullptr;
+    // Cases des outils Zoom et Main, avec le réglage de ToolState qu'elles suivent
+    std::vector<std::pair<QCheckBox*, bool ToolState::*>> viewChecks_;
     bool syncing_ = false;
 };

@@ -3,9 +3,11 @@
 #include "icons.h"
 
 #include <QApplication>
+#include <algorithm>
 #include <QFrame>
 #include <QKeyEvent>
 #include <QLabel>
+#include <QMouseEvent>
 #include <QStackedWidget>
 #include <QTabBar>
 #include <QToolButton>
@@ -48,12 +50,14 @@ void PanelIcons::addGroup(const std::vector<Panel>& panels)
         b->setAccessibleName(p.title);
         const QString id = p.id;
         connect(b, &QToolButton::clicked, this, [this, id] { toggle(id); });
+        b->installEventFilter(this); // glisser l'icône hors de la colonne
         l->insertWidget(at++, b, 0, Qt::AlignHCenter);
         entries_.push_back({p, groups_, b});
         p.content->hide();
         p.content->setParent(this); // gardé ici tant que le volet n'est pas ouvert
     }
     ++groups_;
+    groupShown_.push_back(true);
 }
 
 const PanelIcons::Entry* PanelIcons::find(const QString& id) const
@@ -77,7 +81,7 @@ void PanelIcons::toggle(const QString& id)
 void PanelIcons::open(const QString& id)
 {
     const Entry* entry = find(id);
-    if (!entry) return;
+    if (!entry || entry->detached) return;
     if (!flyout_) {
         // Volet posé sur la fenêtre, au-dessus des panneaux : bande d'onglets, puis le contenu du panneau
         flyout_ = new QFrame(window());
@@ -93,6 +97,7 @@ void PanelIcons::open(const QString& id)
         tabs_ = new QTabBar;
         tabs_->setExpanding(false);
         tabs_->setDrawBase(false);
+        tabs_->installEventFilter(this); // glisser un onglet hors du volet
         stack_ = new QStackedWidget;
         l->addWidget(tabs_);
         l->addWidget(stack_, 1);
@@ -111,7 +116,7 @@ void PanelIcons::open(const QString& id)
     const QSignalBlocker block(tabs_);
     while (tabs_->count()) tabs_->removeTab(0);
     for (const Entry& e : entries_) {
-        if (e.group != entry->group) continue;
+        if (e.group != entry->group || e.detached) continue;
         if (stack_->indexOf(e.panel.content) < 0) stack_->addWidget(e.panel.content);
         const int i = tabs_->addTab(e.panel.title);
         tabs_->setTabData(i, e.panel.id);
@@ -152,8 +157,120 @@ void PanelIcons::setShown(const QStringList& ids)
         if (ids.contains(e.panel.id)) groups[static_cast<size_t>(e.group)] = true;
     if (!open_.isEmpty())
         if (const Entry* e = find(open_); e && !groups[static_cast<size_t>(e->group)]) close();
-    for (const Entry& e : entries_) e.button->setVisible(groups[static_cast<size_t>(e.group)]);
-    for (int g = 0; g < groups_; ++g) grips_[static_cast<size_t>(g)]->setVisible(groups[static_cast<size_t>(g)]);
+    groupShown_ = groups;
+    updateVisibility();
+}
+
+// Une icône est visible si son groupe est montré et que le panneau n'est pas sorti de la colonne ; la poignée
+// d'un groupe, s'il lui reste une icône
+void PanelIcons::updateVisibility()
+{
+    std::vector<bool> any(static_cast<size_t>(groups_), false);
+    for (const Entry& e : entries_) {
+        const bool visible = groupShown_[static_cast<size_t>(e.group)] && !e.detached;
+        e.button->setVisible(visible);
+        if (visible) any[static_cast<size_t>(e.group)] = true;
+    }
+    for (int g = 0; g < groups_; ++g) grips_[static_cast<size_t>(g)]->setVisible(any[static_cast<size_t>(g)]);
+}
+
+QString PanelIcons::title(const QString& id) const
+{
+    const Entry* e = find(id);
+    return e ? e->panel.title : QString();
+}
+
+QWidget* PanelIcons::content(const QString& id) const
+{
+    const Entry* e = find(id);
+    return e ? e->panel.content : nullptr;
+}
+
+bool PanelIcons::isDetached(const QString& id) const
+{
+    const Entry* e = find(id);
+    return e && e->detached;
+}
+
+QWidget* PanelIcons::take(const QString& id)
+{
+    auto it = std::find_if(entries_.begin(), entries_.end(), [&](const Entry& e) { return e.panel.id == id; });
+    if (it == entries_.end()) return nullptr;
+    if (it->detached) return it->panel.content;
+    close();
+    it->detached = true;
+    if (stack_) stack_->removeWidget(it->panel.content);
+    updateVisibility();
+    return it->panel.content;
+}
+
+void PanelIcons::restore(const QString& id)
+{
+    auto it = std::find_if(entries_.begin(), entries_.end(), [&](const Entry& e) { return e.panel.id == id; });
+    if (it == entries_.end() || !it->detached) return;
+    it->detached = false;
+    it->panel.content->hide();
+    it->panel.content->setParent(this);
+    groupShown_[static_cast<size_t>(it->group)] = true; // revenu dans la colonne : son icône s'y voit
+    updateVisibility();
+}
+
+void PanelIcons::reveal(const QString& id)
+{
+    const Entry* e = find(id);
+    if (!e || e->detached) return;
+    groupShown_[static_cast<size_t>(e->group)] = true;
+    updateVisibility();
+}
+
+bool PanelIcons::isRevealed(const QString& id) const
+{
+    const Entry* e = find(id);
+    return e && !e->detached && groupShown_[static_cast<size_t>(e->group)];
+}
+
+// Un appui sur une icône ou un onglet du volet, puis un déplacement de plus de la distance de glisser : le
+// panneau sort de la colonne
+bool PanelIcons::trackDrag(QObject* watched, QEvent* event)
+{
+    const auto type = event->type();
+    if (type != QEvent::MouseButtonPress && type != QEvent::MouseMove && type != QEvent::MouseButtonRelease) return false;
+    QWidget* source = nullptr;
+    QString id;
+    if (tabs_ && watched == tabs_) {
+        source = tabs_;
+    } else {
+        for (const Entry& e : entries_)
+            if (watched == e.button) {
+                source = e.button;
+                id = e.panel.id;
+            }
+    }
+    if (!source) return false;
+    auto* m = static_cast<QMouseEvent*>(event);
+    if (type == QEvent::MouseButtonPress) {
+        pressed_.clear();
+        if (m->button() != Qt::LeftButton || !dragEnabled_) return false;
+        if (source == tabs_) {
+            const int i = tabs_->tabAt(m->position().toPoint());
+            if (i < 0) return false;
+            id = tabs_->tabData(i).toString();
+        }
+        pressed_ = id;
+        pressPos_ = m->globalPosition().toPoint();
+        return false;
+    }
+    if (type == QEvent::MouseButtonRelease) {
+        pressed_.clear();
+        return false;
+    }
+    if (pressed_.isEmpty() || !(m->buttons() & Qt::LeftButton)) return false;
+    if ((m->globalPosition().toPoint() - pressPos_).manhattanLength() < QApplication::startDragDistance()) return false;
+    id = pressed_;
+    pressed_.clear();
+    if (auto* b = qobject_cast<QToolButton*>(source)) b->setDown(false);
+    emit dragOut(id, pressPos_);
+    return true;
 }
 
 QStringList PanelIcons::shown() const
@@ -184,10 +301,11 @@ void PanelIcons::close()
 // Volet ouvert : un clic hors du volet et de la colonne, ou Échap, le referme
 bool PanelIcons::eventFilter(QObject* watched, QEvent* event)
 {
+    if (trackDrag(watched, event)) return true;
     if (event->type() == QEvent::MouseButtonPress && watched->isWidgetType()) {
         auto* w = static_cast<QWidget*>(watched);
         const bool inside = w == flyout_ || w == this || (flyout_ && flyout_->isAncestorOf(w)) || isAncestorOf(w);
-        if (!inside && w->window() == window()) close();
+        if (autoCollapse_ && !inside && w->window() == window()) close();
     } else if (event->type() == QEvent::KeyPress && static_cast<QKeyEvent*>(event)->key() == Qt::Key_Escape && flyout()) {
         close();
         return true;

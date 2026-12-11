@@ -1,6 +1,12 @@
 // Tests du cœur (sans Qt) : tuiles, fusion, pinceau, historique, calques déplacés, sélection, format de fichier, remplissages, pyramide
 // d'affichage, géométrie.
 #include "core/translate.h"
+#include "core/plugin.h"
+#include "core/json.h"
+#include "wasmbuilder.h"
+#include <chrono>
+#include <filesystem>
+#include <fstream>
 #include "core/lutexport.h"
 #include "core/pathexport.h"
 #include "core/stack.h"
@@ -6297,6 +6303,212 @@ static void testTranslate()
     img::setTranslator(nullptr);
 }
 
+static std::vector<uint8_t> readFixture(const char* name)
+{
+    std::ifstream f(std::string(IMAGINE_TEST_FIXTURES) + "/" + name, std::ios::binary);
+    return std::vector<uint8_t>(std::istreambuf_iterator<char>(f), {});
+}
+
+// Modules externes WebAssembly (ABI v1 de PhotoCraft) : JSON, manifeste, l'exemple Invert de PhotoCraft, et les
+// modules hostiles (boucles sans fin, bombes de mémoire, accès hors limites, mauvais manifestes…), qui doivent
+// tous échouer par une erreur, vite
+static void testPlugins()
+{
+    using namespace img::plugin;
+    // JSON : ordre des clés gardé, clé en double refusée, échappements
+    {
+        auto v = img::json::parse(R"({"b":1,"a":[true,null,"xé\n"],"c":-2.5e1})");
+        CHECK(v && v->isObject() && v->members().size() == 3 && v->members()[0].first == "b");
+        CHECK(v->find("a")->items()[2].toString() == "x\xC3\xA9\n");
+        CHECK(v->find("c")->toNumber() == -25);
+        CHECK(v->dump() == R"({"b":1,"a":[true,null,"xé\n"],"c":-25})");
+        CHECK(!img::json::parse(R"({"a":1,"a":2})"));
+        CHECK(!img::json::parse("[1,]"));
+        CHECK(!img::json::parse("{} x"));
+    }
+    // Manifeste : paramètres dans l'ordre, valeurs vérifiées
+    {
+        Error e;
+        auto m = Manifest::parse(R"({"id":"org.example.tone","name":"  Tone…  ","kind":"filter","overlap":4,"area":"canvas",
+            "params":{"amount":{"type":"number","min":0,"max":100,"default":50},
+                      "shift":{"type":"number","min":0,"max":40,"default":4,"unit":"px"},
+                      "steps":{"type":"int","min":1,"max":16,"default":4},
+                      "mono":{"type":"bool","default":false},
+                      "mode":{"type":"choice","options":["soft","hard"],"default":"soft"},
+                      "odd":{"type":"int","unit":42}}})", &e);
+        CHECK(m && m->name == "Tone…" && m->overlap == 4 && m->canvasArea && m->params.size() == 6);
+        CHECK(m->params[0].name == "amount" && m->params[1].pixels && !m->params[5].pixels);
+        auto r = m->resolve(*img::json::parse(R"({"amount":150,"steps":3.6,"mode":"hard"})"), &e);
+        CHECK(r && r->find("amount")->toNumber() == 100 && r->find("steps")->toNumber() == 4 && r->find("mode")->toString() == "hard");
+        CHECK(r->find("shift")->toNumber() == 4 && r->find("mono")->toBool() == false);
+        CHECK(!m->resolve(*img::json::parse(R"({"mono":1})"), &e) && e.kind == Error::Kind::Params);
+        CHECK(!m->resolve(*img::json::parse(R"({"mode":"medium"})"), &e) && e.kind == Error::Kind::Params);
+        const char* bad[] = {R"({"id":"a b","name":"x","kind":"filter"})", R"({"id":"a","name":"x","kind":"panel"})",
+                             R"({"id":"a","name":"​","kind":"filter"})", R"({"id":"a","name":"x","kind":"filter","overlap":300})",
+                             R"({"id":"a","name":"x","kind":"filter","params":{"_x":{"type":"bool"}}})",
+                             R"({"id":"a","name":"x","kind":"filter","params":{"id":{"type":"bool"}}})",
+                             R"({"id":"a","name":"x","kind":"filter","params":{"n":{"type":"number","min":2,"max":1,"default":1}}})",
+                             R"({"id":"a","name":"x","kind":"filter","params":{"c":{"type":"choice","options":["a|b"]}}})",
+                             R"({"id":"a","name":"x","kind":"filter","params":{"c":{"type":"choice","options":["a"],"default":"b"}}})",
+                             R"({"id":"a","name":"x","kind":"filter","params":{"p":{"type":"bool"},"p":{"type":"int"}}})", "not json"};
+        for (const char* text : bad) CHECK(!Manifest::parse(text, &e) && e.kind == Error::Kind::Manifest);
+    }
+
+    // L'exemple Invert de PhotoCraft (même fichier .wasm), sur plusieurs bandes
+    const std::vector<uint8_t> invertBytes = readFixture("invert.wasm");
+    Error e;
+    auto invert = Plugin::load(invertBytes, Limits{}, &e);
+    CHECK(invert);
+    if (!invert) {
+        std::printf("    %s\n", e.text().c_str());
+        return;
+    }
+    CHECK(invert->id() == "org.photocraft.example.invert" && invert->manifest().name == "Invert (WebAssembly)" && invert->size() < 4096);
+    const int w = 600, h = 300;
+    img::FloatImage px(static_cast<size_t>(w) * h * 4);
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) {
+            float* p = &px[(static_cast<size_t>(y) * w + x) * 4];
+            p[0] = ((x * 7 + y * 13) % 31) / 30.0f;
+            p[1] = 1 - p[0];
+            p[2] = (x % 5) / 4.0f;
+            p[3] = (x + y) % 9 == 0 ? 0.0f : 0.25f + 0.75f * ((x % 4) / 3.0f);
+        }
+    img::FloatImage out = px;
+    CHECK(invert->apply(out, w, h, 0, 0, w, h, img::json::Value(), &e));
+    bool same = true;
+    for (size_t i = 0; i < px.size(); i += 4) {
+        const bool opaque = px[i + 3] > 0;
+        for (int c = 0; c < 3; ++c) same = same && std::abs(out[i + c] - (opaque ? 1 - px[i + c] : px[i + c])) < 1e-6f;
+        same = same && out[i + 3] == px[i + 3];
+    }
+    CHECK(same);
+
+    // L'exemple Postérisation d'Imagine (en C) : quatre réglages, lus dans le JSON des paramètres
+    {
+        auto poster = Plugin::load(readFixture("posterize.wasm"), Limits{}, &e);
+        CHECK(poster && poster->manifest().params.size() == 4 && poster->manifest().params[3].options.size() == 4);
+        if (!poster) std::printf("    %s\n", e.text().c_str());
+        img::FloatImage v = {0.3f, 0.6f, 0.9f, 1.0f};
+        CHECK(poster && poster->apply(v, 1, 1, 0, 0, 1, 1, *img::json::parse(R"({"niveaux":2})"), &e));
+        CHECK(v[0] == 0 && v[1] == 1 && v[2] == 1 && v[3] == 1);
+        v = {0.3f, 0.6f, 0.9f, 1.0f};
+        CHECK(poster && poster->apply(v, 1, 1, 0, 0, 1, 1, *img::json::parse(R"({"niveaux":2,"couches":"rouge"})"), &e));
+        CHECK(v[0] == 0 && v[1] == 0.6f && v[2] == 0.9f);
+    }
+
+    // Registre : installer, lister, retirer
+    registry::install(invert);
+    CHECK(registry::get("org.photocraft.example.invert") == invert && registry::list().size() == 1);
+    const uint64_t rev = registry::revision();
+    CHECK(registry::remove("org.photocraft.example.invert") && registry::revision() != rev && !registry::get("org.photocraft.example.invert"));
+
+    // Paramètres et géométrie de la bande : le module reçoit le JSON (longueur vérifiée)
+    {
+        auto p = Plugin::load(wasmtest::withFilter(wasmtest::fillWithParamsLength(), 1), Limits{}, &e);
+        CHECK(p);
+        img::FloatImage one(4 * 4 * 4, 1.0f);
+        CHECK(p && p->apply(one, 4, 4, 10, 20, 100, 50, img::json::Value(), &e));
+        const std::string expected = R"({"_image":{"x":10,"y":20,"width":4,"height":4,"overlap":0,"canvasWidth":100,"canvasHeight":50,"mode":"rgb","depth":8,"alpha":true,"channels":4}})";
+        CHECK(std::abs(one[5] - expected.size() / 10000.0f) < 1e-6f);
+        // Zone « content » : un calque vide n'est pas touché ; « canvas » : tout est rempli
+        img::FloatImage empty(4 * 4 * 4, 0.0f);
+        CHECK(p->apply(empty, 4, 4, 0, 0, 4, 4, img::json::Value(), &e) && empty[0] == 0);
+        wasmtest::Options o;
+        o.manifest = R"({"id":"test.gen","name":"Gen","kind":"filter","area":"canvas"})";
+        o.filter = wasmtest::fillWithParamsLength();
+        o.filterLocals = 1;
+        auto gen = Plugin::load(wasmtest::module(o), Limits{}, &e);
+        CHECK(gen && gen->apply(empty, 4, 4, 0, 0, 4, 4, img::json::Value(), &e) && empty[0] > 0);
+    }
+    // Sorties non finies : l'ancienne valeur ; hors de 0..1 : ramenées
+    {
+        auto p = Plugin::load(wasmtest::withFilter({0x20, 0x00, 0x43, 0x00, 0x00, 0xC0, 0x7F, 0x38, 0x02, 0x00, 0x20, 0x00, 0x43, 0x00, 0x00,
+                                                    0xA0, 0x40, 0x38, 0x02, 0x04, 0x41, 0x00, 0x0B}),
+                              Limits{}, &e);
+        img::FloatImage v(4, 0.5f);
+        CHECK(p && p->apply(v, 1, 1, 0, 0, 1, 1, img::json::Value(), &e) && v[0] == 0.5f && v[1] == 1.0f);
+    }
+
+    // Modules hostiles : une erreur, vite, et l'image intacte
+    Limits tight;
+    tight.fuelBase = 2'000'000;
+    tight.fuelPerSample = 100;
+    tight.maxMemoryBytes = 16u << 20;
+    struct Case {
+        const char* what;
+        wasmtest::Bytes bytes;
+        Error::Kind kind;
+    };
+    const auto mod = [](auto fn) {
+        wasmtest::Options o;
+        fn(o);
+        return wasmtest::module(o);
+    };
+    const char* manifest = R"({"id":"test.plugin","name":"Test","version":"1","kind":"filter"})";
+    std::vector<Case> cases = {
+        {"boucle sans fin", wasmtest::withFilter({0x03, 0x40, 0x0C, 0x00, 0x0B, 0x41, 0x00, 0x0B}), Error::Kind::Limit},
+        {"bombe de mémoire", wasmtest::withFilter({0x03, 0x40, 0x41, 0x80, 0x04, 0x40, 0x00, 0x41, 0x7F, 0x47, 0x0D, 0x00, 0x0B, 0x00, 0x0B}),
+         Error::Kind::Trap},
+        {"memory.grow sans fin", wasmtest::withFilter({0x03, 0x40, 0x41, 0x01, 0x40, 0x00, 0x1A, 0x0C, 0x00, 0x0B, 0x41, 0x00, 0x0B}),
+         Error::Kind::Limit},
+        {"écriture hors limites", wasmtest::withFilter({0x41, 0x7C, 0x41, 0x00, 0x36, 0x02, 0x00, 0x41, 0x00, 0x0B}), Error::Kind::Trap},
+        {"unreachable", wasmtest::withFilter({0x00, 0x0B}), Error::Kind::Trap},
+        {"division par zéro", wasmtest::withFilter({0x41, 0x01, 0x41, 0x00, 0x6E, 0x0B}), Error::Kind::Trap},
+        {"récursion sans fin", mod([](wasmtest::Options& o) {
+             o.filter = {0x10, 0x04, 0x41, 0x00, 0x0B};
+             o.extra = {{0x10, 0x04, 0x0B}};
+         }),
+         Error::Kind::Trap},
+        {"code d'erreur", wasmtest::withFilter({0x41, 0x07, 0x0B}), Error::Kind::Failed},
+        {"mauvaise version", mod([](wasmtest::Options& o) { o.version = 2; }), Error::Kind::Abi},
+        {"mauvais manifeste", mod([](wasmtest::Options& o) { o.manifest = "not json"; }), Error::Kind::Manifest},
+        {"identifiant invalide", mod([](wasmtest::Options& o) { o.manifest = R"({"id":"a b","name":"x","kind":"filter"})"; }), Error::Kind::Manifest},
+        {"démarrage sans fin", mod([](wasmtest::Options& o) {
+             o.extra = {{0x03, 0x40, 0x0C, 0x00, 0x0B, 0x0B}};
+             o.startExtra = 0;
+         }),
+         Error::Kind::Limit},
+        {"import WASI", mod([](wasmtest::Options& o) { o.import = true; }), Error::Kind::Abi},
+        {"mémoire initiale énorme", mod([](wasmtest::Options& o) { o.memoryPages = 60000; }), Error::Kind::Limit},
+        {"pas du WebAssembly", wasmtest::Bytes{'M', 'Z', 0x90, 0x00}, Error::Kind::Module},
+        {"module tronqué", wasmtest::Bytes{0x00, 0x61, 0x73, 0x6D, 0x01, 0x00, 0x00, 0x00, 0x01, 0x05}, Error::Kind::Module},
+    };
+    (void)manifest;
+    for (const Case& c : cases) {
+        const auto t = std::chrono::steady_clock::now();
+        Error err;
+        auto p = Plugin::load(c.bytes, tight, &err);
+        img::FloatImage v(32 * 24 * 4, 0.5f);
+        const img::FloatImage before = v;
+        const bool ran = p && p->apply(v, 32, 24, 0, 0, 32, 24, img::json::Value(), &err);
+        const double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - t).count();
+        const bool ok = !ran && err.kind == c.kind && v == before && secs < 10;
+        if (!ok) std::printf("    %s : %s (%d, %.2f s)\n", c.what, err.text().c_str(), static_cast<int>(err.kind), secs);
+        CHECK(ok);
+    }
+    // Un fichier natif est nommé dans le message
+    {
+        Error err;
+        CHECK(!Plugin::load({0x7F, 'E', 'L', 'F', 0}, Limits{}, &err) && err.text().find("ELF") != std::string::npos);
+    }
+    // Dossier de modules : les bons sont installés, les mauvais signalés
+    {
+        namespace fs = std::filesystem;
+        const fs::path dir = fs::temp_directory_path() / "imagine-plugins-test";
+        fs::remove_all(dir);
+        fs::create_directories(dir);
+        std::ofstream(dir / "a.wasm", std::ios::binary).write(reinterpret_cast<const char*>(invertBytes.data()), static_cast<std::streamsize>(invertBytes.size()));
+        std::ofstream(dir / "b.WASM", std::ios::binary) << "pas du wasm";
+        std::ofstream(dir / "c.txt") << "ignoré";
+        const registry::FolderReport r = registry::loadFolder(dir.string());
+        CHECK(r.loaded.size() == 1 && r.failed.size() == 1 && registry::get("org.photocraft.example.invert"));
+        CHECK(registry::get("org.photocraft.example.invert")->source().find("a.wasm") != std::string::npos);
+        registry::clear();
+        fs::remove_all(dir);
+    }
+}
+
 int main()
 {
     testTranslate();
@@ -6411,6 +6623,7 @@ int main()
     testGroups();
     testHistoryLimit();
     testBackground();
+    testPlugins();
     if (failures) {
         std::printf("%d échec(s)\n", failures);
         return 1;

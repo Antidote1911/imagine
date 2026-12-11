@@ -80,10 +80,10 @@ NavigatorPanel::NavigatorPanel(QWidget* parent) : QWidget(parent)
     });
     // Comme les boutons de Photoshop : un cran de zoom
     connect(out, &QToolButton::clicked, this, [this] {
-        if (canvas_) canvas_->zoomTo(canvas_->zoom() / 2, QRectF(canvas_->rect()).center());
+        if (canvas_) canvas_->zoomStep(false, QRectF(canvas_->rect()).center());
     });
     connect(in, &QToolButton::clicked, this, [this] {
-        if (canvas_) canvas_->zoomTo(canvas_->zoom() * 2, QRectF(canvas_->rect()).center());
+        if (canvas_) canvas_->zoomStep(true, QRectF(canvas_->rect()).center());
     });
     setEnabled(false);
 }

@@ -43,6 +43,10 @@ public:
 signals:
     void toolSelected(Tool tool);
     void customizeRequested(); // « Modifier la barre d'outils… » du bouton « … »
+    void toolDoubleClicked(Tool tool); // double-clic sur un outil (Zoom : 100 %, Main : taille écran)
+
+protected:
+    bool eventFilter(QObject* watched, QEvent* event) override;
 
 private:
     struct Group {

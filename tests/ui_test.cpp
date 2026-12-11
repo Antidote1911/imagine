@@ -1,5 +1,10 @@
 // Essai de bout en bout de l'interface (hors écran) : document, trait de pinceau à la souris, calques,
 // annulation, sélections, déplacement d'un calque, format .imagine, presse-papiers, remplissages.
+#include "wasmbuilder.h"
+#include "theme.h"
+#include "core/plugin.h"
+#include <QStatusBar>
+#include <QTemporaryDir>
 #include "blendcombo.h"
 #include "exportdialog.h"
 #include "lensbatch.h"
@@ -38,10 +43,18 @@
 #include "core/fileformat.h"
 #include "core/history.h"
 #include <QTabBar>
+#include <QSplitter>
+#include <QToolButton>
+#include <DockAreaWidget.h>
+#include <DockManager.h>
+#include <DockContainerWidget.h>
+#include <DockWidgetTab.h>
+#include <FloatingDockContainer.h>
 #include <AutoHideTab.h>
 #include <DockWidget.h>
 #include "titlebar.h"
 #include "panelicons.h"
+#include "preferences.h"
 #include "optionsbar.h"
 
 #include <QIcon>
@@ -66,6 +79,7 @@
 #include <QSettings>
 #include <QStandardPaths>
 #include <QScopeGuard>
+#include <QStatusBar>
 #include <QTemporaryDir>
 #include <QBuffer>
 #include <QTest>
@@ -213,13 +227,13 @@ private slots:
         s->redo();
         QCOMPARE(s->render().pixelColor(200, 150), QColor(255, 0, 0));
 
-        // Outil Zoom : un clic double le zoom, Alt + clic le divise par deux
+        // Outil Zoom : un clic passe au palier suivant, Alt + clic au précédent
         w.setTool(Tool::Zoom);
-        const double before = canvas->zoom();
+        canvas->zoomActual();
         QTest::mouseClick(canvas, Qt::LeftButton, {}, canvas->rect().center());
-        QCOMPARE(canvas->zoom(), before * 2);
+        QCOMPARE(canvas->zoom(), 2.0);
         QTest::mouseClick(canvas, Qt::LeftButton, Qt::AltModifier, canvas->rect().center());
-        QCOMPARE(canvas->zoom(), before);
+        QCOMPARE(canvas->zoom(), 1.0);
         w.setTool(Tool::Frame); // outil pas encore fait : refusé
         QCOMPARE(w.tools().tool, Tool::Zoom);
 
@@ -1645,6 +1659,156 @@ private slots:
         s->setSamplers({});
         // Doc : taille aplatie (50 × 50 après les recadrages)
         QCOMPARE(s->documentSizes().first, qint64(50 * 50 * 3));
+    }
+
+    void zoomTool()
+    {
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* other = w.newDocument(300, 200, true);
+        CanvasWidget* canvas = w.newDocument(400, 300, true);
+        QTRY_VERIFY(canvas->width() > 100);
+        const QPoint c = canvas->rect().center();
+
+        // Paliers de Photoshop
+        QCOMPARE(CanvasWidget::nextZoomStop(1, true), 2.0);
+        QCOMPARE(CanvasWidget::nextZoomStop(1, false), 2.0 / 3);
+        QCOMPARE(CanvasWidget::nextZoomStop(0.9, true), 1.0);
+        QCOMPARE(CanvasWidget::nextZoomStop(8, true), 12.0);
+        QCOMPARE(CanvasWidget::nextZoomStop(0.25, false), 1.0 / 6);
+        canvas->zoomTo(0.9, QPointF(c));
+        w.command(QStringLiteral("view.zoomIn"))->trigger();
+        QCOMPARE(canvas->zoom(), 1.0);
+        w.command(QStringLiteral("view.zoomOut"))->trigger();
+        QCOMPARE(canvas->zoom(), 2.0 / 3);
+
+        // Zoom dynamique (par défaut) : glisser vers la droite zoome, vers la gauche dézoome, autour du point appuyé
+        w.setTool(Tool::Zoom);
+        QVERIFY(w.tools().zoomScrubby);
+        canvas->zoomActual();
+        QTest::mousePress(canvas, Qt::LeftButton, {}, c);
+        QTest::mouseMove(canvas, c + QPoint(20, 0));
+        QTest::mouseMove(canvas, c + QPoint(170, 0));
+        QVERIFY(canvas->zoom() > 1.9 && canvas->zoom() < 2.1);
+        QTest::mouseMove(canvas, c + QPoint(-130, 0));
+        QVERIFY(canvas->zoom() > 0.45 && canvas->zoom() < 0.55);
+        QTest::mouseRelease(canvas, Qt::LeftButton, {}, c + QPoint(-130, 0));
+        // Le point appuyé reste sous le pointeur (image plus grande que la vue)
+        canvas->zoomTo(4, QPointF(c));
+        const QPoint p = c + QPoint(100, 50);
+        const QPointF pressed = canvas->toDoc(QPointF(p));
+        QTest::mousePress(canvas, Qt::LeftButton, {}, p);
+        QTest::mouseMove(canvas, p + QPoint(20, 0));
+        QTest::mouseMove(canvas, p + QPoint(170, 0));
+        QTest::mouseRelease(canvas, Qt::LeftButton, {}, p + QPoint(170, 0));
+        QVERIFY(canvas->zoom() > 7.5);
+        QVERIFY(QLineF(canvas->toDoc(QPointF(p)), pressed).length() < 0.5);
+
+        // Bouton maintenu sans bouger (« Zoom animé ») : zoom continu, et pas de palier au relâcher
+        canvas->zoomActual();
+        QTest::mousePress(canvas, Qt::LeftButton, {}, c);
+        QTest::qWait(700);
+        QTest::mouseRelease(canvas, Qt::LeftButton, {}, c);
+        QVERIFY(canvas->zoom() > 1.05);
+        QVERIFY(canvas->zoom() != 2.0);
+
+        // Sans zoom dynamique : le rectangle tracé remplit la vue ; Maj fait de même avec le zoom dynamique
+        for (bool shift : {false, true}) {
+            w.tools().zoomScrubby = shift;
+            canvas->zoomActual();
+            const QPoint a = canvas->fromDoc({100, 100}).toPoint(), b = canvas->fromDoc({200, 150}).toPoint();
+            const Qt::KeyboardModifiers mods = shift ? Qt::ShiftModifier : Qt::NoModifier;
+            QTest::mousePress(canvas, Qt::LeftButton, mods, a);
+            QTest::mouseMove(canvas, (a + b) / 2);
+            QTest::mouseMove(canvas, b);
+            QTest::mouseRelease(canvas, Qt::LeftButton, mods, b);
+            QVERIFY(std::abs(canvas->zoom() - std::min(canvas->width() / 100.0, canvas->height() / 50.0)) < 0.05);
+            QVERIFY(QLineF(canvas->toDoc(QRectF(canvas->rect()).center()), QPointF(150, 125)).length() < 1);
+        }
+        w.tools().zoomScrubby = true;
+
+        // « Zoomer sur le point cliqué » : le point cliqué vient au centre
+        w.tools().zoomClickedToCenter = true;
+        canvas->zoomTo(4, QPointF(c));
+        const QPoint aside = canvas->fromDoc({170, 130}).toPoint();
+        QTest::mouseClick(canvas, Qt::LeftButton, {}, aside);
+        QCOMPARE(canvas->zoom(), 5.0);
+        QVERIFY(QLineF(canvas->toDoc(QRectF(canvas->rect()).center()), QPointF(170, 130)).length() < 1);
+        w.tools().zoomClickedToCenter = false;
+
+        // « Zoom toutes fenêtres » : l'autre document prend le même zoom
+        w.tools().zoomAllWindows = true;
+        canvas->zoomActual();
+        QTest::mouseClick(canvas, Qt::LeftButton, {}, c);
+        QCOMPARE(other->zoom(), 2.0);
+        w.tools().zoomAllWindows = false;
+        QTest::mouseClick(canvas, Qt::LeftButton, {}, c);
+        QCOMPARE(canvas->zoom(), 3.0);
+        QCOMPARE(other->zoom(), 2.0);
+
+        // Outil Zoom momentané : Ctrl + Espace zoome, Alt + Espace dézoome, sans changer d'outil
+        w.setTool(Tool::Brush);
+        canvas->zoomActual();
+        QTest::keyPress(canvas, Qt::Key_Space);
+        QTest::mouseClick(canvas, Qt::LeftButton, Qt::ControlModifier, c);
+        QCOMPARE(canvas->zoom(), 2.0);
+        QTest::mouseClick(canvas, Qt::LeftButton, Qt::AltModifier, c);
+        QCOMPARE(canvas->zoom(), 1.0);
+        QTest::keyRelease(canvas, Qt::Key_Space);
+        QCOMPARE(w.tools().tool, Tool::Brush);
+
+        // Plein écran : l'image couvre toute la vue
+        w.setTool(Tool::Zoom);
+        auto* fill = [&] {
+            for (auto* b : w.findChildren<QPushButton*>())
+                if (b->text() == QStringLiteral("Plein écran") && b->isVisible()) return b;
+            return static_cast<QPushButton*>(nullptr);
+        }();
+        QVERIFY(fill && fill->isEnabled());
+        fill->click();
+        QCOMPARE(canvas->zoom(), std::max(canvas->width() / 400.0, canvas->height() / 300.0));
+        const QPolygonF area = canvas->visibleDocArea();
+        QVERIFY(area.boundingRect().width() <= 400.5 && area.boundingRect().height() <= 300.5);
+
+        // Main avec « Défilement de toutes les fenêtres » (ou Maj) : l'autre document défile d'autant
+        auto* scrollAll = w.findChild<QCheckBox*>(QStringLiteral("handScrollAll"));
+        QVERIFY(scrollAll);
+        w.setTool(Tool::Hand);
+        other->zoomTo(8, QRectF(other->rect()).center()); // plus grande que sa vue : elle peut défiler
+        for (bool shift : {false, true}) {
+            w.tools().handScrollAll = !shift;
+            const QPointF before = other->toDoc(QPointF(other->rect().center()));
+            const Qt::KeyboardModifiers mods = shift ? Qt::ShiftModifier : Qt::NoModifier;
+            QTest::mousePress(canvas, Qt::LeftButton, mods, c);
+            QMouseEvent move(QEvent::MouseMove, QPointF(c + QPoint(40, 0)), canvas->mapToGlobal(QPointF(c + QPoint(40, 0))), Qt::NoButton,
+                             Qt::LeftButton, mods); // QTest::mouseMove n'a pas de touches de modification
+            QCoreApplication::sendEvent(canvas, &move);
+            QTest::mouseRelease(canvas, Qt::LeftButton, shift ? Qt::ShiftModifier : Qt::NoModifier, c + QPoint(40, 0));
+            const QPointF after = other->toDoc(QPointF(other->rect().center()));
+            QVERIFY(std::abs((before.x() - after.x()) * other->zoom() - 40) < 1);
+        }
+        w.tools().handScrollAll = false;
+        const QPointF still = other->toDoc(QPointF(other->rect().center()));
+        QTest::mousePress(canvas, Qt::LeftButton, {}, c);
+        QTest::mouseMove(canvas, c + QPoint(40, 0));
+        QTest::mouseRelease(canvas, Qt::LeftButton, {}, c + QPoint(40, 0));
+        QCOMPARE(other->toDoc(QPointF(other->rect().center())), still);
+
+        // Les cases de la barre d'options suivent les réglages et les règlent
+        auto* scrubby = w.findChild<QCheckBox*>(QStringLiteral("zoomScrubby"));
+        QVERIFY(scrubby && scrubby->isEnabled() && scrubby->isChecked());
+        scrubby->setChecked(false);
+        QVERIFY(!w.tools().zoomScrubby);
+        scrubby->setChecked(true);
+
+        // Double-clic sur l'outil Zoom : 100 % ; sur la Main : taille écran
+        canvas->zoomTo(3, QPointF(c));
+        emit w.toolBox()->toolDoubleClicked(Tool::Zoom);
+        QCOMPARE(canvas->zoom(), 1.0);
+        emit w.toolBox()->toolDoubleClicked(Tool::Hand);
+        QVERIFY(canvas->zoom() <= 1.0 && canvas->zoom() * 400 <= canvas->width());
     }
 
     void navigatorPanel()
@@ -8131,6 +8295,191 @@ private slots:
         QVERIFY(!canvas->ruler());
     }
 
+    void longMenusScroll()
+    {
+        // Un menu plus haut que l'écran défile (flèches en haut et en bas) au lieu de dépasser, comme Photoshop
+        const QString sheet = qApp->styleSheet();
+        const auto restore = qScopeGuard([&] { qApp->setStyleSheet(sheet); });
+        theme::apply(*qApp);
+        QMenu menu;
+        for (int i = 0; i < 300; ++i) menu.addAction(QStringLiteral("Commande %1").arg(i));
+        QVERIFY(menu.style()->styleHint(QStyle::SH_Menu_Scrollable, nullptr, &menu));
+        const QRect screen = QGuiApplication::primaryScreen()->availableGeometry();
+        menu.popup(screen.topLeft());
+        QVERIFY(QTest::qWaitForWindowExposed(&menu));
+        QTRY_VERIFY2(menu.geometry().bottom() <= screen.bottom(),
+                      qPrintable(QStringLiteral("%1,%2 %3x%4 écran %5").arg(menu.x()).arg(menu.y()).arg(menu.width())
+                                     .arg(menu.height()).arg(screen.height())));
+        // Changement de thème après l'ouverture (X11) : le menu reste dans l'écran
+        QEvent theme(QEvent::StyleChange);
+        QApplication::sendEvent(&menu, &theme);
+        QVERIFY(menu.geometry().bottom() <= screen.bottom());
+        QVERIFY(menu.height() > screen.height() / 2);
+        QVERIFY(menu.width() < 400); // une seule colonne
+        menu.close();
+    }
+
+    void wasmPlugins()
+    {
+        // Dossier de modules externes supplémentaires (Préférences › Modules externes) : Invert de PhotoCraft,
+        // Postérisation d'Imagine (réglages), un module qui échoue toujours, un fichier qui n'est pas un module
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString fixtures = QStringLiteral(IMAGINE_TEST_FIXTURES);
+        QVERIFY(QFile::copy(fixtures + QStringLiteral("/invert.wasm"), dir.filePath(QStringLiteral("invert.wasm"))));
+        QVERIFY(QFile::copy(fixtures + QStringLiteral("/posterize.wasm"), dir.filePath(QStringLiteral("posterize.wasm"))));
+        wasmtest::Options failing;
+        failing.manifest = R"({"id":"test.failing","name":"Échoue toujours","kind":"filter"})";
+        failing.filter = {0x00, 0x0B}; // unreachable
+        const wasmtest::Bytes failingBytes = wasmtest::module(failing);
+        {
+            QFile f(dir.filePath(QStringLiteral("failing.wasm")));
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(reinterpret_cast<const char*>(failingBytes.data()), static_cast<qint64>(failingBytes.size()));
+            QFile bad(dir.filePath(QStringLiteral("bad.wasm")));
+            QVERIFY(bad.open(QIODevice::WriteOnly));
+            bad.write("MZ pas un module");
+        }
+        QSettings().setValue(QStringLiteral("prefs/extraPluginsOn"), true);
+        QSettings().setValue(QStringLiteral("prefs/extraPluginsFolder"), dir.path());
+        const auto restore = qScopeGuard([] {
+            QSettings().remove(QStringLiteral("prefs/extraPluginsOn"));
+            QSettings().remove(QStringLiteral("prefs/extraPluginsFolder"));
+            img::plugin::registry::clear();
+        });
+
+        MainWindow w;
+        w.resize(1000, 700);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        QCOMPARE(img::plugin::registry::list().size(), size_t(3));
+        QVERIFY(w.statusBar()->currentMessage().contains(QStringLiteral("bad.wasm")));
+        CanvasWidget* canvas = w.newDocument(40, 30, false);
+        Session* s = canvas->session();
+        img::Document& d = s->doc();
+        d.layer(0).pixels.fillRect({0, 0, 40, 30}, {60, 120, 200, 255});
+        s->pixelsChanged(QRect(0, 0, 40, 30));
+        s->commit(QStringLiteral("Remplir"));
+        const auto label = [&] { return QString::fromStdString(s->history().label(s->history().index())); };
+
+        // En bas du menu Filtre : le sous-menu Modules externes (par nom), puis l'installation d'un module
+        QMenu* filterMenu = nullptr;
+        for (QAction* m : w.menuBar()->actions())
+            if (m->menu() && m->menu()->title() == QStringLiteral("Filtre")) filterMenu = m->menu();
+        QVERIFY(filterMenu);
+        emit filterMenu->aboutToShow();
+        auto* pluginMenu = w.findChild<QMenu*>(QStringLiteral("pluginMenu"));
+        QVERIFY(pluginMenu);
+        QCOMPARE(filterMenu->actions().last()->menu(), pluginMenu);
+        QCOMPARE(filterMenu->actions()[filterMenu->actions().size() - 2]->isSeparator(), true);
+        const QList<QAction*> all = pluginMenu->actions();
+        QList<QAction*> items;
+        for (QAction* a : all)
+            if (a->objectName().startsWith(QStringLiteral("plugin:"))) items << a;
+        QCOMPARE(items.size(), 3);
+        QCOMPARE(items[0]->text(), QStringLiteral("Échoue toujours"));
+        QCOMPARE(items[1]->text(), QStringLiteral("Invert (WebAssembly)"));
+        QCOMPARE(items[2]->text(), QStringLiteral("Postérisation (WebAssembly)…"));
+        QVERIFY(items.last()->isEnabled());
+        QCOMPARE(all.last()->objectName(), QStringLiteral("pluginFolder"));
+        QCOMPARE(all[all.size() - 2]->objectName(), QStringLiteral("pluginInstall"));
+        QVERIFY(all[all.size() - 2]->isEnabled());
+        const auto item = [&](int fromEnd) { return items[items.size() - fromEnd]; };
+
+        // Sans réglage : appliqué tout de suite, un état d'historique ; Dernier filtre le refait
+        item(2)->trigger();
+        QCOMPARE(label(), QStringLiteral("Invert (WebAssembly)"));
+        QCOMPARE(d.layer(0).pixels.pixel(5, 5), (img::Rgba8{195, 135, 55, 255}));
+        w.command(QStringLiteral("filter.lastFilter"))->trigger();
+        QCOMPARE(d.layer(0).pixels.pixel(5, 5), (img::Rgba8{60, 120, 200, 255}));
+        s->undo();
+        s->undo();
+
+        // Avec réglages : boîte générée d'après le manifeste, aperçu en direct, valeurs retenues
+        const auto whenDialog = [](const QString& title, std::function<void(QDialog*)> act) {
+            auto* timer = new QTimer;
+            QObject::connect(timer, &QTimer::timeout, [timer, title, act] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                if (!dlg || dlg->windowTitle() != title) return;
+                timer->stop();
+                timer->deleteLater();
+                act(dlg);
+            });
+            timer->start(10);
+        };
+        bool seen = false;
+        QSettings().remove(QStringLiteral("plugins/params")); // valeurs retenues d'une autre exécution
+        whenDialog(QStringLiteral("Postérisation (WebAssembly)"), [&](QDialog* box) {
+            const auto close = qScopeGuard([box] { if (box->isVisible()) box->reject(); }); // même après un échec
+            auto* levels = box->findChild<QDoubleSpinBox*>(QStringLiteral("plugin_niveaux"));
+            auto* gray = box->findChild<QCheckBox*>(QStringLiteral("plugin_gris"));
+            auto* channels = box->findChild<QComboBox*>(QStringLiteral("plugin_couches"));
+            QVERIFY(levels && gray && channels && box->findChild<QDoubleSpinBox*>(QStringLiteral("plugin_intensite")));
+            QCOMPARE(levels->value(), 4.0);
+            QCOMPARE(channels->count(), 4);
+            levels->setValue(2);
+            QTest::qWait(50);
+            QCOMPARE(d.layer(0).pixels.pixel(5, 5), (img::Rgba8{0, 0, 255, 255})); // aperçu
+            seen = true;
+            box->accept();
+        });
+        items.last()->trigger();
+        QVERIFY(seen);
+        QCOMPARE(label(), QStringLiteral("Postérisation (WebAssembly)…"));
+        QCOMPARE(d.layer(0).pixels.pixel(5, 5), (img::Rgba8{0, 0, 255, 255}));
+        whenDialog(QStringLiteral("Postérisation (WebAssembly)"), [&](QDialog* box) {
+            const auto close = qScopeGuard([box] { if (box->isVisible()) box->reject(); });
+            QCOMPARE(box->findChild<QDoubleSpinBox*>(QStringLiteral("plugin_niveaux"))->value(), 2.0); // retenu
+            box->reject();
+        });
+        items.last()->trigger();
+        s->undo();
+
+        // Un module qui échoue : message, pas d'état d'historique, pixels intacts
+        const int states = s->history().count();
+        bool warned = false;
+        QTimer::singleShot(50, [&] {
+            auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+            QVERIFY(box);
+            warned = box->text().contains(QStringLiteral("unreachable"));
+            box->accept();
+        });
+        item(3)->trigger();
+        QVERIFY(warned);
+        QCOMPARE(s->history().count(), states);
+        QCOMPARE(d.layer(0).pixels.pixel(5, 5), (img::Rgba8{60, 120, 200, 255}));
+
+        // Installer un module externe : vérifié, copié dans le dossier d'Imagine, ajouté au menu ; un fichier qui
+        // n'est pas un module est refusé (message)
+        QTemporaryDir other;
+        const QString sample = other.filePath(QStringLiteral("generator.wasm"));
+        wasmtest::Options gen;
+        gen.manifest = R"({"id":"test.installed","name":"Installé","kind":"filter"})";
+        const wasmtest::Bytes genBytes = wasmtest::module(gen);
+        {
+            QFile f(sample);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(reinterpret_cast<const char*>(genBytes.data()), static_cast<qint64>(genBytes.size()));
+        }
+        QVERIFY(w.installPlugins({sample}));
+        const QString copied = MainWindow::pluginsFolder() + QStringLiteral("/generator.wasm");
+        QVERIFY(QFile::exists(copied));
+        QVERIFY(img::plugin::registry::get("test.installed"));
+        QCOMPARE(img::plugin::registry::list().size(), size_t(4));
+        emit filterMenu->aboutToShow();
+        QVERIFY(pluginMenu->findChild<QAction*>(QStringLiteral("plugin:test.installed")));
+        bool refused = false;
+        QTimer::singleShot(50, [&] {
+            auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+            QVERIFY(box);
+            refused = box->text().contains(QStringLiteral("bad.wasm"));
+            box->accept();
+        });
+        QVERIFY(!w.installPlugins({dir.filePath(QStringLiteral("bad.wasm"))}));
+        QVERIFY(refused);
+        QFile::remove(copied);
+    }
+
     void filters()
     {
         MainWindow w;
@@ -9130,11 +9479,105 @@ private slots:
         QTest::keyClick(&w, Qt::Key_Escape);
         QVERIFY(!icons->flyout());
         QVERIFY(!w.command(QStringLiteral("window.panel.history"))->isChecked());
-        // Un clic ailleurs referme aussi le volet
+        // Un clic ailleurs laisse le volet ouvert (« Réduire automatiquement les panneaux d'icônes » est désactivé par
+        // défaut, comme dans Photoshop et PhotoCraft) ; un clic sur son icône le referme
+        QVERIFY(!Preferences().autoCollapseIconPanels);
+        w.command(QStringLiteral("window.panel.navigator"))->trigger();
+        QVERIFY(icons->flyout());
+        QTest::mouseClick(canvas, Qt::LeftButton, {}, QPoint(5, 5));
+        QVERIFY(icons->flyout());
+        w.command(QStringLiteral("window.panel.navigator"))->trigger();
+        QVERIFY(!icons->flyout());
+        // Préférence activée : un clic ailleurs le referme
+        icons->setAutoCollapse(true);
         w.command(QStringLiteral("window.panel.navigator"))->trigger();
         QVERIFY(icons->flyout());
         QTest::mouseClick(canvas, Qt::LeftButton, {}, QPoint(5, 5));
         QVERIFY(!icons->flyout());
+        icons->setAutoCollapse(false);
+        // Groupe masqué (un espace qui ne le montre pas) : Fenêtre › Navigation fait reparaître son icône et ouvre
+        // le volet à côté d'elle
+        icons->setShown({QStringLiteral("history")});
+        QVERIFY(!icons->isRevealed(QStringLiteral("navigator")));
+        w.command(QStringLiteral("window.panel.navigator"))->trigger();
+        QVERIFY(icons->isRevealed(QStringLiteral("navigator")));
+        QCOMPARE(icons->openPanel(), QStringLiteral("navigator"));
+        QTest::keyClick(&w, Qt::Key_Escape);
+        QVERIFY(!icons->flyout());
+
+        // La colonne occupe toute la place que le séparateur lui réserve : pas d'espace vide à sa droite
+        {
+            QWidget* area = icons->parentWidget();
+            while (area && !qobject_cast<ads::CDockAreaWidget*>(area)) area = area->parentWidget();
+            QVERIFY(area);
+            auto* splitter = qobject_cast<QSplitter*>(area->parentWidget());
+            QVERIFY(splitter);
+            QTRY_COMPARE(splitter->sizes()[splitter->indexOf(area)], area->width());
+        }
+        // Glisser l'icône Navigation hors de la colonne : le panneau devient un panneau ordinaire (flottant) ;
+        // l'icône disparaît, ses voisines restent. Fermé, il revient dans la colonne.
+        // (une fenêtre flottante n'est pas une enfant de la fenêtre : on passe par le gestionnaire)
+        const auto dockOf = [&](const char* id) { return w.findChild<ads::CDockManager*>()->findDockWidget(QLatin1String(id)); };
+        const auto iconOf = [&](const QString& title) -> QToolButton* {
+            for (auto* b : icons->findChildren<QToolButton*>())
+                if (b->accessibleName() == title) return b;
+            return nullptr;
+        };
+        const auto drag = [&](QWidget* from, QPoint at) {
+            QTest::mousePress(from, Qt::LeftButton, {}, at);
+            QTest::mouseMove(from, at + QPoint(-40, 10));
+            QTest::mouseMove(icons, icons->mapFromGlobal(from->mapToGlobal(at + QPoint(-200, 60))));
+            QTest::mouseRelease(icons, Qt::LeftButton, {}, icons->mapFromGlobal(from->mapToGlobal(at + QPoint(-200, 60))));
+        };
+        ads::CDockWidget* navigatorDock = dockOf("navigator");
+        QVERIFY(navigatorDock && navigatorDock->isClosed());
+        for (QWidget* top : QApplication::topLevelWidgets()) QVERIFY(!qobject_cast<ads::CFloatingDockContainer*>(top) || !top->isVisible());
+        QToolButton* navigatorIcon = iconOf(QStringLiteral("Navigation"));
+        QVERIFY(navigatorIcon && navigatorIcon->isVisible());
+        drag(navigatorIcon, QPoint(15, 15));
+        QVERIFY(icons->isDetached(QStringLiteral("navigator")));
+        QVERIFY(!navigatorDock->isClosed());
+        QVERIFY(navigatorDock->isFloating());
+        QVERIFY(navigatorDock->widget() && qobject_cast<NavigatorPanel*>(navigatorDock->widget()));
+        QVERIFY(navigatorDock->widget()->isVisibleTo(navigatorDock)); // pas un panneau vide
+        QVERIFY(navigatorDock->widget()->isVisible());
+        // Tab deux fois : les panneaux reviennent, Navigation toujours hors de la colonne, avec son contenu
+        w.togglePanels(false);
+        w.togglePanels(false);
+        QVERIFY(icons->isDetached(QStringLiteral("navigator")));
+        QVERIFY(!navigatorDock->isClosed());
+        QVERIFY(navigatorDock->widget()->isVisibleTo(navigatorDock));
+        QVERIFY(!navigatorIcon->isVisible());
+        QVERIFY(iconOf(QStringLiteral("Histogramme"))->isVisible());
+        QVERIFY(w.command(QStringLiteral("window.panel.navigator"))->isChecked());
+        w.command(QStringLiteral("window.panel.histogram"))->trigger(); // le volet n'a plus que ses deux voisins
+        QCOMPARE(icons->flyout()->findChild<QTabBar*>()->count(), 2);
+        // Un onglet du volet se tire aussi : Informations sort à son tour
+        {
+            auto* bar = icons->flyout()->findChild<QTabBar*>();
+            drag(bar, bar->tabRect(1).center());
+            QVERIFY(icons->isDetached(QStringLiteral("info")));
+            QVERIFY(!icons->flyout());
+            QVERIFY(!dockOf("info")->isClosed());
+        }
+        navigatorDock->toggleView(false); // fermé : retour dans la colonne
+        QVERIFY(!icons->isDetached(QStringLiteral("navigator")));
+        QVERIFY(navigatorIcon->isVisible());
+        QVERIFY(!w.command(QStringLiteral("window.panel.navigator"))->isChecked());
+        w.command(QStringLiteral("window.panel.navigator"))->trigger();
+        QCOMPARE(icons->openPanel(), QStringLiteral("navigator"));
+        QCOMPARE(icons->flyout()->findChild<QTabBar*>()->count(), 2); // Navigation, Histogramme
+        QTest::keyClick(&w, Qt::Key_Escape);
+        // Espace verrouillé : rien ne sort de la colonne
+        w.command(QStringLiteral("workspace.lock"))->trigger();
+        drag(navigatorIcon, QPoint(15, 15));
+        QVERIFY(!icons->isDetached(QStringLiteral("navigator")));
+        w.command(QStringLiteral("workspace.lock"))->trigger();
+        // Réinitialiser l'espace remet tout dans la colonne
+        w.command(QStringLiteral("workspace.reset"))->trigger();
+        QVERIFY(!icons->isDetached(QStringLiteral("info")));
+        QVERIFY(dockOf("info")->isClosed());
+        QVERIFY(iconOf(QStringLiteral("Informations"))->isVisible());
 
         // Ombre : nulle loin de l'image, 27 % environ au milieu d'un côté, plus forte dessous que dessus
         const QRectF doc(100, 100, 400, 300);
@@ -9142,6 +9585,82 @@ private slots:
         QVERIFY(std::abs(CanvasWidget::shadowAlpha(doc, 500.5, 250) - 0.27) < 0.03);
         QVERIFY(CanvasWidget::shadowAlpha(doc, 300, 401) > 2 * CanvasWidget::shadowAlpha(doc, 300, 99));
         canvas->session()->markSaved(QStringLiteral("/tmp/essai.png"));
+        w.close();
+    }
+
+    // Un panneau tiré hors de la colonne d'icônes y reste au lancement suivant, avec son contenu
+    void detachedIconPanelPersists()
+    {
+        QSettings().remove(QStringLiteral("window/docks"));
+        {
+            MainWindow w;
+            w.resize(1300, 850);
+            w.show();
+            QVERIFY(QTest::qWaitForWindowExposed(&w));
+            PanelIcons* icons = w.panelIcons();
+            QToolButton* icon = nullptr;
+            for (auto* b : icons->findChildren<QToolButton*>())
+                if (b->accessibleName() == QStringLiteral("Historique")) icon = b;
+            QVERIFY(icon);
+            QTest::mousePress(icon, Qt::LeftButton, {}, QPoint(15, 15));
+            QTest::mouseMove(icon, QPoint(-30, 25));
+            QTest::mouseRelease(icons, Qt::LeftButton, {}, QPoint(-150, 80));
+            QVERIFY(icons->isDetached(QStringLiteral("history")));
+            w.close();
+        }
+        MainWindow w;
+        w.resize(1300, 850);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        ads::CDockWidget* d = w.findChild<ads::CDockManager*>()->findDockWidget(QStringLiteral("history"));
+        QVERIFY(d && !d->isClosed());
+        QVERIFY(w.panelIcons()->isDetached(QStringLiteral("history")));
+        QVERIFY(qobject_cast<HistoryPanel*>(d->widget()));
+        QVERIFY(d->widget()->isVisibleTo(d));
+        // Sa fenêtre flottante le contient bien, ouvert (sans contenu au relancement, ADS le laissait caché). La
+        // fenêtre elle-même n'est pas contrôlée : hors écran, ADS la cache en la mettant au premier plan.
+        QVERIFY(d->dockContainer()->isFloating());
+        QCOMPARE(d->dockContainer()->openedDockWidgets().size(), 1);
+        QVERIFY(d->isVisibleTo(d->dockContainer()->floatingWidget()));
+        QVERIFY(w.command(QStringLiteral("window.panel.history"))->isChecked());
+        QVERIFY(d->widget()->minimumHeight() >= 100); // ancré, il ne peut pas être écrasé à zéro
+        w.command(QStringLiteral("workspace.reset"))->trigger();
+        QVERIFY(!w.panelIcons()->isDetached(QStringLiteral("history")));
+        w.close();
+    }
+
+    // Panneaux flottants rattachés à la fenêtre principale (xdg_toplevel.set_parent sous Wayland) : ils
+    // restent devant elle, comme dans Photoshop, même quand elle est activée
+    void floatingPanelsStayInFront()
+    {
+        QSettings().remove(QStringLiteral("window/docks"));
+        MainWindow w;
+        w.resize(1300, 850);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* dm = w.findChild<ads::CDockManager*>();
+        ads::CDockWidget* d = dm->findDockWidget(QStringLiteral("history"));
+        QVERIFY(d);
+        d->setFloating();
+        ads::CFloatingDockContainer* floating = d->dockContainer()->floatingWidget();
+        QVERIFY(floating);
+        floating->show();
+        QVERIFY(floating->windowHandle());
+        QCOMPARE(floating->windowHandle()->transientParent(), w.windowHandle());
+        // Panneau tiré de la colonne d'icônes : fenêtre flottante neuve, rattachée elle aussi
+        PanelIcons* icons = w.panelIcons();
+        QToolButton* icon = nullptr;
+        for (auto* b : icons->findChildren<QToolButton*>())
+            if (b->accessibleName() == QStringLiteral("Navigation")) icon = b;
+        QVERIFY(icon);
+        QTest::mousePress(icon, Qt::LeftButton, {}, QPoint(15, 15));
+        QTest::mouseMove(icon, QPoint(-30, 25));
+        QTest::mouseRelease(icons, Qt::LeftButton, {}, QPoint(-150, 80));
+        ads::CDockWidget* nav = dm->findDockWidget(QStringLiteral("navigator"));
+        QVERIFY(nav && nav->dockContainer()->isFloating());
+        QWindow* navWindow = nav->dockContainer()->floatingWidget()->windowHandle();
+        QVERIFY(navWindow);
+        QCOMPARE(navWindow->transientParent(), w.windowHandle());
         w.close();
     }
 

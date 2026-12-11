@@ -199,6 +199,11 @@ void saveToolSettings(QSettings& settings, const ToolState& t)
     settings.setValue(QStringLiteral("wandContiguous"), t.wand.contiguous);
     settings.setValue(QStringLiteral("wandSampleSize"), t.wand.sampleSize);
     settings.setValue(QStringLiteral("cropDelete"), t.cropDelete);
+    settings.setValue(QStringLiteral("zoomScrubby"), t.zoomScrubby);
+    settings.setValue(QStringLiteral("zoomAllWindows"), t.zoomAllWindows);
+    settings.setValue(QStringLiteral("zoomResizeWindows"), t.zoomResizeWindows);
+    settings.setValue(QStringLiteral("handScrollAll"), t.handScrollAll);
+    settings.setValue(QStringLiteral("rotateAll"), t.rotateAll);
     settings.endGroup();
 }
 
@@ -230,5 +235,10 @@ void loadToolSettings(const QSettings& settings, ToolState& t)
     t.wand.tolerance = std::clamp(value("wandTolerance").toInt(), 0, 255);
     t.wand.contiguous = value("wandContiguous").toBool();
     t.wand.sampleSize = std::clamp(value("wandSampleSize").toInt(), 1, 101);
+    t.zoomScrubby = settings.value(g + QStringLiteral("zoomScrubby"), t.zoomScrubby).toBool();
+    t.zoomAllWindows = value("zoomAllWindows").toBool();
+    t.zoomResizeWindows = value("zoomResizeWindows").toBool();
+    t.handScrollAll = value("handScrollAll").toBool();
+    t.rotateAll = value("rotateAll").toBool();
     t.cropDelete = value("cropDelete").toBool();
 }
