@@ -1,6 +1,4 @@
-<p align="center"><img src="resources/app/imagine-128.png" width="128" height="128" alt="Imagine icon"></p>
-
-# Imagine
+# <img src="resources/app/imagine-48.png" width="40" height="40" alt="Imagine icon" align="top"> Imagine
 
 [Version française](README.fr.md)
 
