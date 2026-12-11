@@ -75,8 +75,9 @@ jobs:
           APP="dist/Imagine"
           mkdir -p "$APP"
           cp build/imagine.exe "$APP/"
-          WDQ="$(ls /ucrt64/bin/windeployqt6.exe /ucrt64/bin/windeployqt-qt6.exe /ucrt64/share/qt6/bin/windeployqt.exe 2>/dev/null | head -1)"
+          WDQ="$(find /ucrt64/bin /ucrt64/share/qt6 -iname 'windeployqt*.exe' 2>/dev/null | head -n 1 || true)"
           echo "windeployqt : $WDQ"
+          [ -n "$WDQ" ]
           "$WDQ" --release --no-compiler-runtime --translations fr,en "$APP/imagine.exe"
           # Bibliothèques de MSYS2 dont dépendent le programme et les modules de Qt (jusqu'au point fixe)
           for pass in 1 2 3 4 5; do
