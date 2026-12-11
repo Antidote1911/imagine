@@ -28,6 +28,8 @@ struct Preferences {
     // Performances
     int historyStates = 50;
     bool useGpu = true; // prend effet au prochain lancement
+    // Interface : langue « fr » ou « en » (prend effet au prochain lancement)
+    QString language;
     // Repères, grille et tranches (valeurs par défaut de Photoshop) ; style : 0 lignes, 1 tirets (grille : 2 points)
     QColor guideColor{74, 255, 255};
     int guideStyle = 0;

@@ -3,6 +3,7 @@
 #include "icons.h"
 
 #include <QApplication>
+#include <QCoreApplication>
 #include <QButtonGroup>
 #include <QCheckBox>
 #include <QColorDialog>
@@ -52,6 +53,8 @@ class LensView;
 
 class LensDialog : public QDialog {
 public:
+    // Contexte de traduction propre à la boîte (pas de Q_OBJECT : classe interne au fichier)
+    static QString tr(const char* text) { return QCoreApplication::translate("LensDialog", text); }
     LensDialog(QWidget* parent, Session* session);
     ~LensDialog() override { gCurrent = nullptr; }
 

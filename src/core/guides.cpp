@@ -1,6 +1,7 @@
 #include "guides.h"
 
 #include "document.h"
+#include "translate.h"
 
 #include <cmath>
 
@@ -38,12 +39,12 @@ bool axis(double start, double end, int count, double fixed, double gap, bool ce
 std::optional<std::vector<Guide>> layoutGuides(const GuideLayout& l, Rect target, const std::vector<Guide>& existing, std::string& error)
 {
     if (l.columns < 0 || l.rows < 0 || l.columns > 1000 || l.rows > 1000) {
-        error = "Le nombre de colonnes ou de rangées doit être compris entre 0 et 1000.";
+        error = img::translate("core", "Le nombre de colonnes ou de rangées doit être compris entre 0 et 1000.");
         return std::nullopt;
     }
     const double x0 = target.x + l.left, y0 = target.y + l.top, x1 = target.x + target.w - l.right, y1 = target.y + target.h - l.bottom;
     if (x0 >= x1 || y0 >= y1) {
-        error = "Les marges doivent laisser de la place dans le document.";
+        error = img::translate("core", "Les marges doivent laisser de la place dans le document.");
         return std::nullopt;
     }
     std::vector<Guide> added;
@@ -54,11 +55,11 @@ std::optional<std::vector<Guide>> layoutGuides(const GuideLayout& l, Rect target
         pushUnique(added, false, y1);
     }
     if (!axis(x0, x1, l.columns, l.width, l.gutter, l.center, true, added) || !axis(y0, y1, l.rows, l.height, l.rowGutter, l.center, false, added)) {
-        error = "Le nombre, la taille et la gouttière doivent tenir entre les marges.";
+        error = img::translate("core", "Le nombre, la taille et la gouttière doivent tenir entre les marges.");
         return std::nullopt;
     }
     if (added.empty()) {
-        error = "Indiquez des colonnes, des rangées ou une marge.";
+        error = img::translate("core", "Indiquez des colonnes, des rangées ou une marge.");
         return std::nullopt;
     }
     std::vector<Guide> out = l.clear ? std::vector<Guide>{} : existing;

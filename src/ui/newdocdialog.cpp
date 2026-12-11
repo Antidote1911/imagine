@@ -27,7 +27,6 @@
 
 namespace {
 
-QString tr(const char* s) { return QCoreApplication::translate("NewDocument", s); }
 
 struct Preset {
     const char* name;
@@ -135,7 +134,7 @@ void addRecent(int w, int h, double ppi)
 
 QString sizeText(int w, int h, double ppi)
 {
-    return tr("%1 x %2 px à %3 ppp").arg(w).arg(h).arg(QLocale().toString(ppi, 'g', 6));
+    return QCoreApplication::translate("NewDocument", "%1 x %2 px à %3 ppp").arg(w).arg(h).arg(QLocale().toString(ppi, 'g', 6));
 }
 
 } // namespace
@@ -155,14 +154,14 @@ int unitToPixels(double value, int unit, double ppi)
 std::optional<NewDocumentSpec> askNewDocument(QWidget* parent, const QString& name, const QColor& backgroundColor, std::optional<QSize> clipboard)
 {
     QDialog dlg(parent);
-    dlg.setWindowTitle(tr("Nouveau document"));
+    dlg.setWindowTitle(QCoreApplication::translate("NewDocument", "Nouveau document"));
     dlg.resize(980, 560);
     auto* outer = new QVBoxLayout(&dlg);
     auto* tabs = new QTabBar;
     tabs->setObjectName(QStringLiteral("newDocCategories"));
     tabs->setExpanding(false);
     for (const char* c : {"Récents", "Enregistrés", "Photo", "Impression", "Graphisme et illustration", "Web", "Mobile", "Film et vidéo"})
-        tabs->addTab(tr(c));
+        tabs->addTab(QCoreApplication::translate("NewDocument", c));
     tabs->setTabEnabled(1, false); // préréglages enregistrés : pas encore faits
     outer->addWidget(tabs);
     auto* body = new QHBoxLayout;
@@ -183,7 +182,7 @@ std::optional<NewDocumentSpec> askNewDocument(QWidget* parent, const QString& na
     details->setFixedWidth(330);
     auto* dl = new QVBoxLayout(details);
     dl->setContentsMargins(12, 0, 0, 0);
-    auto* title = new QLabel(tr("DÉTAILS DU PRÉRÉGLAGE"));
+    auto* title = new QLabel(QCoreApplication::translate("NewDocument", "DÉTAILS DU PRÉRÉGLAGE"));
     title->setStyleSheet(QStringLiteral("font-weight: bold;"));
     dl->addWidget(title);
     auto* nameRow = new QHBoxLayout;
@@ -191,7 +190,7 @@ std::optional<NewDocumentSpec> askNewDocument(QWidget* parent, const QString& na
     nameEdit->setObjectName(QStringLiteral("newDocName"));
     auto* savePreset = new QToolButton;
     savePreset->setIcon(icons::get(QStringLiteral("download")));
-    savePreset->setToolTip(tr("Enregistrer le préréglage de document"));
+    savePreset->setToolTip(QCoreApplication::translate("NewDocument", "Enregistrer le préréglage de document"));
     savePreset->setEnabled(false); // préréglages enregistrés : pas encore faits
     nameRow->addWidget(nameEdit, 1);
     nameRow->addWidget(savePreset);
@@ -205,43 +204,43 @@ std::optional<NewDocumentSpec> askNewDocument(QWidget* parent, const QString& na
     height->setObjectName(QStringLiteral("newDocHeight"));
     auto* unit = new QComboBox;
     unit->setObjectName(QStringLiteral("newDocUnit"));
-    for (const char* u : {"Pixels", "Pouces", "Centimètres", "Millimètres", "Points", "Picas"}) unit->addItem(tr(u));
+    for (const char* u : {"Pixels", "Pouces", "Centimètres", "Millimètres", "Points", "Picas"}) unit->addItem(QCoreApplication::translate("NewDocument", u));
     auto* widthRow = new QHBoxLayout;
     widthRow->addWidget(width, 1);
     widthRow->addWidget(unit);
-    form->addRow(tr("Largeur"), widthRow);
-    form->addRow(tr("Hauteur"), height);
+    form->addRow(QCoreApplication::translate("NewDocument", "Largeur"), widthRow);
+    form->addRow(QCoreApplication::translate("NewDocument", "Hauteur"), height);
     auto* orientRow = new QHBoxLayout;
     auto* portrait = new QToolButton;
     auto* landscape = new QToolButton;
     portrait->setObjectName(QStringLiteral("newDocPortrait"));
     landscape->setObjectName(QStringLiteral("newDocLandscape"));
-    portrait->setToolTip(tr("Portrait"));
-    landscape->setToolTip(tr("Paysage"));
+    portrait->setToolTip(QCoreApplication::translate("NewDocument", "Portrait"));
+    landscape->setToolTip(QCoreApplication::translate("NewDocument", "Paysage"));
     portrait->setIcon(icons::get(QStringLiteral("rectangle-vertical")));
     landscape->setIcon(icons::get(QStringLiteral("rectangle-horizontal")));
     for (QToolButton* b : {portrait, landscape}) b->setCheckable(true);
-    auto* artboards = new QCheckBox(tr("Plans de travail"));
+    auto* artboards = new QCheckBox(QCoreApplication::translate("NewDocument", "Plans de travail"));
     artboards->setEnabled(false); // plans de travail : pas encore faits
     orientRow->addWidget(portrait);
     orientRow->addWidget(landscape);
     orientRow->addStretch();
     orientRow->addWidget(artboards);
-    form->addRow(tr("Orientation"), orientRow);
+    form->addRow(QCoreApplication::translate("NewDocument", "Orientation"), orientRow);
     auto* resolution = new QDoubleSpinBox;
     resolution->setObjectName(QStringLiteral("newDocResolution"));
     resolution->setDecimals(2);
     auto* resUnit = new QComboBox;
-    resUnit->addItem(tr("Pixels/pouce"));
-    resUnit->addItem(tr("Pixels/centimètre"));
+    resUnit->addItem(QCoreApplication::translate("NewDocument", "Pixels/pouce"));
+    resUnit->addItem(QCoreApplication::translate("NewDocument", "Pixels/centimètre"));
     auto* resRow = new QHBoxLayout;
     resRow->addWidget(resolution, 1);
     resRow->addWidget(resUnit);
-    form->addRow(tr("Résolution"), resRow);
+    form->addRow(QCoreApplication::translate("NewDocument", "Résolution"), resRow);
     auto* mode = new QComboBox;
     auto* depth = new QComboBox;
-    for (const char* m : {"Mode Bitmap", "Niveaux de gris", "Couleurs RVB", "Couleurs CMJN", "Couleurs Lab"}) mode->addItem(tr(m));
-    for (const char* d : {"8 bits", "16 bits", "32 bits"}) depth->addItem(tr(d));
+    for (const char* m : {"Mode Bitmap", "Niveaux de gris", "Couleurs RVB", "Couleurs CMJN", "Couleurs Lab"}) mode->addItem(QCoreApplication::translate("NewDocument", m));
+    for (const char* d : {"8 bits", "16 bits", "32 bits"}) depth->addItem(QCoreApplication::translate("NewDocument", d));
     // Seuls le RVB et les 8 bits sont faits : les autres choix restent présents et grisés
     for (QComboBox* c : {mode, depth})
         if (auto* model = qobject_cast<QStandardItemModel*>(c->model()))
@@ -250,20 +249,20 @@ std::optional<NewDocumentSpec> askNewDocument(QWidget* parent, const QString& na
     auto* modeRow = new QHBoxLayout;
     modeRow->addWidget(mode, 1);
     modeRow->addWidget(depth);
-    form->addRow(tr("Mode colorimétrique"), modeRow);
+    form->addRow(QCoreApplication::translate("NewDocument", "Mode colorimétrique"), modeRow);
     auto* content = new QComboBox;
     content->setObjectName(QStringLiteral("newDocBackground"));
-    for (const char* c : {"Blanc", "Noir", "Couleur d'arrière-plan", "Transparent", "Personnalisé…"}) content->addItem(tr(c));
+    for (const char* c : {"Blanc", "Noir", "Couleur d'arrière-plan", "Transparent", "Personnalisé…"}) content->addItem(QCoreApplication::translate("NewDocument", c));
     auto* swatch = new QToolButton;
     swatch->setFixedSize(24, 24);
     auto* contentRow = new QHBoxLayout;
     contentRow->addWidget(content, 1);
     contentRow->addWidget(swatch);
-    form->addRow(tr("Contenu de l'arrière-plan"), contentRow);
+    form->addRow(QCoreApplication::translate("NewDocument", "Contenu de l'arrière-plan"), contentRow);
     dl->addLayout(form);
     // Options avancées : dépliées par le bouton
     auto* advanced = new QToolButton;
-    advanced->setText(tr("Options avancées"));
+    advanced->setText(QCoreApplication::translate("NewDocument", "Options avancées"));
     advanced->setCheckable(true);
     advanced->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
     advanced->setArrowType(Qt::RightArrow);
@@ -271,13 +270,13 @@ std::optional<NewDocumentSpec> askNewDocument(QWidget* parent, const QString& na
     auto* af = new QFormLayout(advancedBox);
     af->setContentsMargins(0, 0, 0, 0);
     auto* profile = new QComboBox;
-    profile->addItem(tr("sRGB IEC61966-2.1"));
+    profile->addItem(QCoreApplication::translate("NewDocument", "sRGB IEC61966-2.1"));
     profile->setEnabled(false); // gestion des couleurs : pas encore faite
     auto* aspect = new QComboBox;
-    aspect->addItem(tr("Pixels carrés"));
+    aspect->addItem(QCoreApplication::translate("NewDocument", "Pixels carrés"));
     aspect->setEnabled(false);
-    af->addRow(tr("Profil colorimétrique"), profile);
-    af->addRow(tr("Format des pixels"), aspect);
+    af->addRow(QCoreApplication::translate("NewDocument", "Profil colorimétrique"), profile);
+    af->addRow(QCoreApplication::translate("NewDocument", "Format des pixels"), aspect);
     advancedBox->setVisible(false);
     QObject::connect(advanced, &QToolButton::toggled, &dlg, [advanced, advancedBox](bool on) {
         advanced->setArrowType(on ? Qt::DownArrow : Qt::RightArrow);
@@ -287,10 +286,10 @@ std::optional<NewDocumentSpec> askNewDocument(QWidget* parent, const QString& na
     dl->addWidget(advancedBox);
     dl->addStretch();
     auto* buttons = new QHBoxLayout;
-    auto* create = new QPushButton(tr("Créer"));
+    auto* create = new QPushButton(QCoreApplication::translate("NewDocument", "Créer"));
     create->setObjectName(QStringLiteral("newDocCreate"));
     create->setDefault(true);
-    auto* close = new QPushButton(tr("Fermer"));
+    auto* close = new QPushButton(QCoreApplication::translate("NewDocument", "Fermer"));
     buttons->addStretch();
     buttons->addWidget(create);
     buttons->addWidget(close);
@@ -363,12 +362,12 @@ std::optional<NewDocumentSpec> askNewDocument(QWidget* parent, const QString& na
     QObject::connect(content, &QComboBox::currentIndexChanged, &dlg, [&] { show(); });
     QObject::connect(content, &QComboBox::activated, &dlg, [&](int i) {
         if (i != 4) return; // Personnalisé… : le sélecteur de couleur
-        const QColor c = ColorPickerDialog::getColor(custom, &dlg, tr("Couleur de l'arrière-plan"));
+        const QColor c = ColorPickerDialog::getColor(custom, &dlg, QCoreApplication::translate("NewDocument", "Couleur de l'arrière-plan"));
         if (c.isValid()) custom = c;
         show();
     });
     QObject::connect(swatch, &QToolButton::clicked, &dlg, [&] {
-        const QColor c = ColorPickerDialog::getColor(custom, &dlg, tr("Couleur de l'arrière-plan"));
+        const QColor c = ColorPickerDialog::getColor(custom, &dlg, QCoreApplication::translate("NewDocument", "Couleur de l'arrière-plan"));
         if (!c.isValid()) return;
         custom = c;
         content->setCurrentIndex(4);
@@ -386,11 +385,11 @@ std::optional<NewDocumentSpec> askNewDocument(QWidget* parent, const QString& na
         list->clear();
         items.clear();
         if (category == 0) {
-            if (clipboard) items.push_back({tr("Presse-papiers"), clipboard->width(), clipboard->height(), 72});
+            if (clipboard) items.push_back({QCoreApplication::translate("NewDocument", "Presse-papiers"), clipboard->width(), clipboard->height(), 72});
             for (const Recent& r : readRecents()) items.push_back({QStringLiteral("%1 x %2").arg(r.width).arg(r.height), r.width, r.height, r.ppi});
-            items.push_back({tr("Taille par défaut de Photoshop"), 2100, 1500, 300});
+            items.push_back({QCoreApplication::translate("NewDocument", "Taille par défaut de Photoshop"), 2100, 1500, 300});
         } else {
-            for (const Preset& p : presets(category)) items.push_back({tr(p.name), p.width, p.height, p.ppi});
+            for (const Preset& p : presets(category)) items.push_back({QCoreApplication::translate("NewDocument", p.name), p.width, p.height, p.ppi});
         }
         for (const Item& it : items) {
             // Vignette : le format du préréglage

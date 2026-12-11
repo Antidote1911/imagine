@@ -9,6 +9,7 @@
 #include "core/mask.h"
 
 #include <QApplication>
+#include <QCoreApplication>
 #include <QButtonGroup>
 #include <QCheckBox>
 #include <QComboBox>
@@ -80,6 +81,8 @@ class LiquifyView;
 
 class LiquifyDialog : public QDialog {
 public:
+    // Contexte de traduction propre à la boîte (pas de Q_OBJECT : classe interne au fichier)
+    static QString tr(const char* text) { return QCoreApplication::translate("LiquifyDialog", text); }
     LiquifyDialog(QWidget* parent, Session* session);
     ~LiquifyDialog() override { gCurrent = nullptr; }
 

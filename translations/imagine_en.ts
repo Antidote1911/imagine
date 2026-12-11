@@ -1,0 +1,14233 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE TS>
+<TS version="2.1" language="en_US" sourcelanguage="fr_FR">
+<context>
+    <name>AdjustDialog</name>
+    <message>
+        <source>Prélever dans l&apos;image pour définir le point noir</source>
+        <translation>Sample in the image to set the black point</translation>
+    </message>
+    <message>
+        <source>Prélever dans l&apos;image pour définir le point gris</source>
+        <translation>Sample in the image to set the gray point</translation>
+    </message>
+    <message>
+        <source>Prélever dans l&apos;image pour définir le point blanc</source>
+        <translation>Sample in the image to set the white point</translation>
+    </message>
+    <message>
+        <source>Modifier le calque %1</source>
+        <translation>Edit Layer %1</translation>
+    </message>
+    <message>
+        <source>OK</source>
+        <translation>OK</translation>
+    </message>
+    <message>
+        <source>Annuler</source>
+        <translation>Cancel</translation>
+    </message>
+    <message>
+        <source>Aperçu</source>
+        <translation>Preview</translation>
+    </message>
+</context>
+<context>
+    <name>BlendModes</name>
+    <message>
+        <source>Normal</source>
+        <translation>Normal</translation>
+    </message>
+    <message>
+        <source>Fondu</source>
+        <translation>Dissolve</translation>
+    </message>
+    <message>
+        <source>Derrière</source>
+        <translation>Behind</translation>
+    </message>
+    <message>
+        <source>Effacer</source>
+        <translation>Clear</translation>
+    </message>
+    <message>
+        <source>Obscurcir</source>
+        <translation>Darken</translation>
+    </message>
+    <message>
+        <source>Produit</source>
+        <translation>Multiply</translation>
+    </message>
+    <message>
+        <source>Densité couleur +</source>
+        <translation>Color Burn</translation>
+    </message>
+    <message>
+        <source>Densité linéaire +</source>
+        <translation>Linear Burn</translation>
+    </message>
+    <message>
+        <source>Couleur plus foncée</source>
+        <translation>Darker Color</translation>
+    </message>
+    <message>
+        <source>Eclaircir</source>
+        <translation>Lighten</translation>
+    </message>
+    <message>
+        <source>Superposition</source>
+        <translation>Screen</translation>
+    </message>
+    <message>
+        <source>Densité couleur -</source>
+        <translation>Color Dodge</translation>
+    </message>
+    <message>
+        <source>Densité linéaire - (Ajout)</source>
+        <translation>Linear Dodge (Add)</translation>
+    </message>
+    <message>
+        <source>Couleur plus claire</source>
+        <translation>Lighter Color</translation>
+    </message>
+    <message>
+        <source>Incrustation</source>
+        <translation>Overlay</translation>
+    </message>
+    <message>
+        <source>Lumière tamisée</source>
+        <translation>Soft Light</translation>
+    </message>
+    <message>
+        <source>Lumière crue</source>
+        <translation>Hard Light</translation>
+    </message>
+    <message>
+        <source>Lumière vive</source>
+        <translation>Vivid Light</translation>
+    </message>
+    <message>
+        <source>Lumière linéaire</source>
+        <translation>Linear Light</translation>
+    </message>
+    <message>
+        <source>Lumière ponctuelle</source>
+        <translation>Pin Light</translation>
+    </message>
+    <message>
+        <source>Mélange maximal</source>
+        <translation>Hard Mix</translation>
+    </message>
+    <message>
+        <source>Différence</source>
+        <translation>Difference</translation>
+    </message>
+    <message>
+        <source>Exclusion</source>
+        <translation>Exclusion</translation>
+    </message>
+    <message>
+        <source>Soustraction</source>
+        <translation>Subtract</translation>
+    </message>
+    <message>
+        <source>Division</source>
+        <translation>Divide</translation>
+    </message>
+    <message>
+        <source>Teinte</source>
+        <translation>Hue</translation>
+    </message>
+    <message>
+        <source>Saturation</source>
+        <translation>Saturation</translation>
+    </message>
+    <message>
+        <source>Couleur</source>
+        <translation>Color</translation>
+    </message>
+    <message>
+        <source>Luminosité</source>
+        <translation>Luminosity</translation>
+    </message>
+    <message>
+        <source>Passe-transmission</source>
+        <translation>Pass Through</translation>
+    </message>
+</context>
+<context>
+    <name>BrushLibrary</name>
+    <message>
+        <source>Forme échantillon %1</source>
+        <translation>Sample Brush %1</translation>
+    </message>
+</context>
+<context>
+    <name>BrushSettingsPanel</name>
+    <message>
+        <source>Forme de la pointe</source>
+        <translation>Brush Tip Shape</translation>
+    </message>
+    <message>
+        <source>Dynamique de forme</source>
+        <translation>Shape Dynamics</translation>
+    </message>
+    <message>
+        <source>Diffusion</source>
+        <translation>Scattering</translation>
+    </message>
+    <message>
+        <source>Texture</source>
+        <translation>Texture</translation>
+    </message>
+    <message>
+        <source>Forme double</source>
+        <translation>Dual Brush</translation>
+    </message>
+    <message>
+        <source>Dynamique de la couleur</source>
+        <translation>Color Dynamics</translation>
+    </message>
+    <message>
+        <source>Transfert</source>
+        <translation>Transfer</translation>
+    </message>
+    <message>
+        <source>Pose du pinceau</source>
+        <translation>Brush Pose</translation>
+    </message>
+    <message>
+        <source>Bruit</source>
+        <translation>Noise</translation>
+    </message>
+    <message>
+        <source>Bords humides</source>
+        <translation>Wet Edges</translation>
+    </message>
+    <message>
+        <source>Aérographe</source>
+        <translation>Airbrush</translation>
+    </message>
+    <message>
+        <source>Lissage</source>
+        <translation>Smoothing</translation>
+    </message>
+    <message>
+        <source>Protéger la texture</source>
+        <translation>Protect Texture</translation>
+    </message>
+    <message>
+        <source>Formes</source>
+        <translation>Brushes</translation>
+    </message>
+    <message>
+        <source>Texture : pas encore disponible</source>
+        <translation>Texture: not available yet</translation>
+    </message>
+    <message>
+        <source>Forme double : pas encore disponible</source>
+        <translation>Dual Brush: not available yet</translation>
+    </message>
+    <message>
+        <source>Pas encore disponible</source>
+        <translation>Not available yet</translation>
+    </message>
+    <message>
+        <source>Contrôle :</source>
+        <translation>Control:</translation>
+    </message>
+    <message>
+        <source>Désactivé</source>
+        <translation>Off</translation>
+    </message>
+    <message>
+        <source>Fondu</source>
+        <translation>Fade</translation>
+    </message>
+    <message>
+        <source>Pression de la plume</source>
+        <translation>Pen Pressure</translation>
+    </message>
+    <message>
+        <source>Inclinaison de la plume</source>
+        <translation>Pen Tilt</translation>
+    </message>
+    <message>
+        <source>Molette du stylet</source>
+        <translation>Stylus Wheel</translation>
+    </message>
+    <message>
+        <source>Rotation</source>
+        <translation>Rotation</translation>
+    </message>
+    <message>
+        <source>Direction initiale</source>
+        <translation>Initial Direction</translation>
+    </message>
+    <message>
+        <source>Direction</source>
+        <translation>Direction</translation>
+    </message>
+    <message>
+        <source>Nombre de pas du fondu</source>
+        <translation>Fade steps</translation>
+    </message>
+    <message>
+        <source>Taille</source>
+        <translation>Size</translation>
+    </message>
+    <message>
+        <source> px</source>
+        <translation> px</translation>
+    </message>
+    <message>
+        <source>Retourner X</source>
+        <translation>Flip X</translation>
+    </message>
+    <message>
+        <source>Retourner Y</source>
+        <translation>Flip Y</translation>
+    </message>
+    <message>
+        <source>Angle</source>
+        <translation>Angle</translation>
+    </message>
+    <message>
+        <source>Arrondi</source>
+        <translation>Roundness</translation>
+    </message>
+    <message>
+        <source>Dureté</source>
+        <translation>Hardness</translation>
+    </message>
+    <message>
+        <source>Pas</source>
+        <translation>Spacing</translation>
+    </message>
+    <message>
+        <source>Variation de la taille</source>
+        <translation>Size Jitter</translation>
+    </message>
+    <message>
+        <source>Diamètre minimal</source>
+        <translation>Minimum Diameter</translation>
+    </message>
+    <message>
+        <source>Échelle d&apos;inclinaison</source>
+        <translation>Tilt Scale</translation>
+    </message>
+    <message>
+        <source>Variation de l&apos;angle</source>
+        <translation>Angle Jitter</translation>
+    </message>
+    <message>
+        <source>Variation de l&apos;arrondi</source>
+        <translation>Roundness Jitter</translation>
+    </message>
+    <message>
+        <source>Arrondi minimal</source>
+        <translation>Minimum Roundness</translation>
+    </message>
+    <message>
+        <source>Variation du retournement X</source>
+        <translation>Flip X Jitter</translation>
+    </message>
+    <message>
+        <source>Variation du retournement Y</source>
+        <translation>Flip Y Jitter</translation>
+    </message>
+    <message>
+        <source>Projection du pinceau</source>
+        <translation>Brush Projection</translation>
+    </message>
+    <message>
+        <source>Les deux axes</source>
+        <translation>Both Axes</translation>
+    </message>
+    <message>
+        <source>Nombre</source>
+        <translation>Count</translation>
+    </message>
+    <message>
+        <source>Variation du nombre</source>
+        <translation>Count Jitter</translation>
+    </message>
+    <message>
+        <source>Appliquer par pointe</source>
+        <translation>Apply Per Tip</translation>
+    </message>
+    <message>
+        <source>Variation premier plan/arrière-plan</source>
+        <translation>Foreground/Background Jitter</translation>
+    </message>
+    <message>
+        <source>Variation de la teinte</source>
+        <translation>Hue Jitter</translation>
+    </message>
+    <message>
+        <source>Variation de la saturation</source>
+        <translation>Saturation Jitter</translation>
+    </message>
+    <message>
+        <source>Variation de la luminosité</source>
+        <translation>Brightness Jitter</translation>
+    </message>
+    <message>
+        <source>Pureté</source>
+        <translation>Purity</translation>
+    </message>
+    <message>
+        <source>Variation de l&apos;opacité</source>
+        <translation>Opacity Jitter</translation>
+    </message>
+    <message>
+        <source>Minimum</source>
+        <translation>Minimum</translation>
+    </message>
+    <message>
+        <source>Variation du flux</source>
+        <translation>Flow Jitter</translation>
+    </message>
+</context>
+<context>
+    <name>BrushesPanel</name>
+    <message>
+        <source>Taille :</source>
+        <translation>Size:</translation>
+    </message>
+    <message>
+        <source> px</source>
+        <translation> px</translation>
+    </message>
+    <message>
+        <source>Afficher ou masquer le panneau Paramètres de forme</source>
+        <translation>Toggle Brush Settings panel</translation>
+    </message>
+    <message>
+        <source>Créer un groupe</source>
+        <translation>Create New Group</translation>
+    </message>
+    <message>
+        <source>Créer une forme</source>
+        <translation>Create New Brush</translation>
+    </message>
+    <message>
+        <source>Supprimer la forme</source>
+        <translation>Delete Brush</translation>
+    </message>
+</context>
+<context>
+    <name>CanvasWidget</name>
+    <message>
+        <source>Supprimer le repère</source>
+        <translation>Delete Guide</translation>
+    </message>
+    <message>
+        <source>Déplacer le repère</source>
+        <translation>Move Guide</translation>
+    </message>
+    <message>
+        <source>Nouveau repère</source>
+        <translation>New Guide</translation>
+    </message>
+    <message>
+        <source>Tranche</source>
+        <translation>Slice</translation>
+    </message>
+    <message>
+        <source>Déplacer la tranche</source>
+        <translation>Move Slice</translation>
+    </message>
+    <message>
+        <source>Redimensionner la tranche</source>
+        <translation>Resize Slice</translation>
+    </message>
+    <message>
+        <source>Impossible de modifier le texte : le calque est verrouillé.</source>
+        <translation>Cannot edit the text: the layer is locked.</translation>
+    </message>
+    <message>
+        <source>Masque de texte</source>
+        <translation>Type Mask</translation>
+    </message>
+    <message>
+        <source>Modifier le calque de texte</source>
+        <translation>Edit Type Layer</translation>
+    </message>
+    <message>
+        <source>Calque de texte</source>
+        <translation>Type Layer</translation>
+    </message>
+    <message>
+        <source>Vous ne pouvez pas utiliser plus de %1 échantillons de couleur.</source>
+        <translation>You cannot use more than %1 color samplers.</translation>
+    </message>
+    <message>
+        <source>Point source défini.</source>
+        <translation>Source point set.</translation>
+    </message>
+    <message>
+        <source>Impossible d&apos;utiliser cet outil : les pixels du calque sont verrouillés.</source>
+        <translation>Cannot use this tool: the layer pixels are locked.</translation>
+    </message>
+    <message>
+        <source>Impossible d&apos;utiliser cet outil : le calque cible est un groupe.</source>
+        <translation>Cannot use this tool: the target layer is a group.</translation>
+    </message>
+    <message>
+        <source>Impossible d&apos;utiliser cet outil : le calque cible n&apos;a pas de pixels.</source>
+        <translation>Cannot use this tool: the target layer has no pixels.</translation>
+    </message>
+    <message>
+        <source>Impossible de déplacer le calque : sa position est verrouillée.</source>
+        <translation>Cannot move the layer: its position is locked.</translation>
+    </message>
+    <message>
+        <source>Le calque actif est masqué : impossible de l&apos;effacer.</source>
+        <translation>The active layer is hidden: cannot erase it.</translation>
+    </message>
+    <message>
+        <source>Le calque actif est masqué : impossible de le remplir.</source>
+        <translation>The active layer is hidden: cannot fill it.</translation>
+    </message>
+    <message>
+        <source>Le calque actif est masqué : impossible de le déplacer.</source>
+        <translation>The active layer is hidden: cannot move it.</translation>
+    </message>
+    <message>
+        <source>Le calque actif est masqué : impossible de peindre dessus.</source>
+        <translation>The active layer is hidden: cannot paint on it.</translation>
+    </message>
+    <message>
+        <source>Impossible d&apos;utiliser la gomme d&apos;arrière-plan : les couches cibles ne couvrent pas l&apos;image composite.</source>
+        <translation>Cannot use the Background Eraser: the target channels do not cover the composite image.</translation>
+    </message>
+    <message>
+        <source>Outil </source>
+        <translation>Tool </translation>
+    </message>
+    <message>
+        <source>Outil Supprimer</source>
+        <translation>Remove Tool</translation>
+    </message>
+    <message>
+        <source>Correcteur localisé</source>
+        <translation>Spot Healing Brush</translation>
+    </message>
+    <message>
+        <source>Impossible d&apos;utiliser l&apos;outil Correcteur : la zone à dupliquer n&apos;est pas définie (cliquez en appuyant sur Alt pour définir un point source).</source>
+        <translation>Cannot use the Healing Brush tool: the sampling area is not defined (Alt-click to set a source point).</translation>
+    </message>
+    <message>
+        <source>Impossible d&apos;utiliser l&apos;outil Tampon de duplication : la zone à dupliquer n&apos;est pas définie (cliquez en appuyant sur Alt pour définir un point source).</source>
+        <translation>Cannot use the Clone Stamp tool: the sampling area is not defined (Alt-click to set a source point).</translation>
+    </message>
+    <message>
+        <source>Correcteur</source>
+        <translation>Healing Brush</translation>
+    </message>
+    <message>
+        <source>Tampon de duplication</source>
+        <translation>Clone Stamp</translation>
+    </message>
+    <message>
+        <source>Pinceau mélangeur</source>
+        <translation>Mixer Brush</translation>
+    </message>
+    <message>
+        <source>Forme d&apos;historique artistique</source>
+        <translation>Art History Brush</translation>
+    </message>
+    <message>
+        <source>Forme d&apos;historique</source>
+        <translation>History Brush</translation>
+    </message>
+    <message>
+        <source>Tampon de motif</source>
+        <translation>Pattern Stamp</translation>
+    </message>
+    <message>
+        <source>Gomme</source>
+        <translation>Eraser</translation>
+    </message>
+    <message>
+        <source>Pinceau</source>
+        <translation>Brush</translation>
+    </message>
+    <message>
+        <source>la gomme</source>
+        <translation>the Eraser</translation>
+    </message>
+    <message>
+        <source>la forme d&apos;historique artistique</source>
+        <translation>the Art History Brush</translation>
+    </message>
+    <message>
+        <source>la forme d&apos;historique</source>
+        <translation>the History Brush</translation>
+    </message>
+    <message>
+        <source>Impossible d&apos;utiliser %1, car la taille de la zone de travail ne correspond pas à celle de l&apos;état d&apos;historique.</source>
+        <translation>Cannot use %1 because the canvas size does not match that of the history state.</translation>
+    </message>
+    <message>
+        <source>Impossible d&apos;utiliser %1, car l&apos;état d&apos;historique ne contient pas de calque correspondant.</source>
+        <translation>Cannot use %1 because the history state does not contain a matching layer.</translation>
+    </message>
+    <message>
+        <source>Déplacer l&apos;annotation</source>
+        <translation>Move Note</translation>
+    </message>
+    <message>
+        <source>Déplacer un objet de comptage</source>
+        <translation>Move Count Item</translation>
+    </message>
+    <message>
+        <source>Déplacement</source>
+        <translation>Move</translation>
+    </message>
+    <message>
+        <source>Aucun objet trouvé.</source>
+        <translation>No objects found.</translation>
+    </message>
+    <message>
+        <source>Le quadrilatère n&apos;est pas convexe : impossible de corriger la perspective.</source>
+        <translation>The quadrilateral is not convex: cannot correct the perspective.</translation>
+    </message>
+    <message>
+        <source>Recadrer</source>
+        <translation>Crop</translation>
+    </message>
+    <message>
+        <source>Aucun fractionnement à supprimer à cet endroit.</source>
+        <translation>There is no warp split to remove here.</translation>
+    </message>
+    <message>
+        <source>Impossible de redresser le calque : le calque cible est masqué.</source>
+        <translation>Cannot straighten the layer: the target layer is hidden.</translation>
+    </message>
+    <message>
+        <source>Modifier l&apos;opération du tracé</source>
+        <translation>Change Path Operation</translation>
+    </message>
+    <message>
+        <source>Aligner les composants</source>
+        <translation>Align Components</translation>
+    </message>
+    <message>
+        <source>Répartir les composants</source>
+        <translation>Distribute Components</translation>
+    </message>
+    <message>
+        <source>Supprimer le tracé</source>
+        <translation>Delete Path</translation>
+    </message>
+    <message>
+        <source>Supprimer le point d&apos;ancrage</source>
+        <translation>Delete Anchor Point</translation>
+    </message>
+    <message>
+        <source>Dupliquer le tracé</source>
+        <translation>Duplicate Path</translation>
+    </message>
+    <message>
+        <source>Déplacer le tracé</source>
+        <translation>Move Path</translation>
+    </message>
+    <message>
+        <source>Faire glisser le point d&apos;ancrage</source>
+        <translation>Drag Anchor Point</translation>
+    </message>
+    <message>
+        <source>Faire glisser le segment</source>
+        <translation>Drag Segment</translation>
+    </message>
+    <message>
+        <source>Faire glisser la tangente</source>
+        <translation>Drag Direction Line</translation>
+    </message>
+    <message>
+        <source>Convertir le point d&apos;ancrage</source>
+        <translation>Convert Anchor Point</translation>
+    </message>
+    <message>
+        <source>Ajouter un point d&apos;ancrage</source>
+        <translation>Add Anchor Point</translation>
+    </message>
+    <message>
+        <source>Fermer le tracé</source>
+        <translation>Close Path</translation>
+    </message>
+    <message>
+        <source>Nouveau point d&apos;ancrage</source>
+        <translation>New Anchor Point</translation>
+    </message>
+    <message>
+        <source>Forme</source>
+        <translation>Shape</translation>
+    </message>
+    <message>
+        <source>Nouveau calque de forme</source>
+        <translation>New Shape Layer</translation>
+    </message>
+    <message>
+        <source>Nouveau tracé de travail</source>
+        <translation>New Work Path</translation>
+    </message>
+    <message>
+        <source>Plume libre</source>
+        <translation>Freeform Pen</translation>
+    </message>
+    <message>
+        <source>Ajouter une forme</source>
+        <translation>Add Shape</translation>
+    </message>
+</context>
+<context>
+    <name>CaptionButton</name>
+    <message>
+        <source>Réduire</source>
+        <translation>Minimize</translation>
+    </message>
+    <message>
+        <source>Agrandir</source>
+        <translation>Maximize</translation>
+    </message>
+    <message>
+        <source>Fermer</source>
+        <translation>Close</translation>
+    </message>
+    <message>
+        <source>Restaurer</source>
+        <translation>Restore</translation>
+    </message>
+</context>
+<context>
+    <name>ChannelsPanel</name>
+    <message>
+        <source>Dupliquer la couche…</source>
+        <translation>Duplicate Channel…</translation>
+    </message>
+    <message>
+        <source>Dupliquer la couche</source>
+        <translation>Duplicate Channel</translation>
+    </message>
+    <message>
+        <source>Dupliquer :</source>
+        <translation>Duplicate:</translation>
+    </message>
+    <message>
+        <source>%1 copie</source>
+        <translation>%1 copy</translation>
+    </message>
+    <message>
+        <source>Supprimer la couche</source>
+        <translation>Delete Channel</translation>
+    </message>
+    <message>
+        <source>Nouvelle couche…</source>
+        <translation>New Channel…</translation>
+    </message>
+    <message>
+        <source>Nouvelle couche de ton direct…</source>
+        <translation>New Spot Channel…</translation>
+    </message>
+    <message>
+        <source>Options de couche…</source>
+        <translation>Channel Options…</translation>
+    </message>
+    <message>
+        <source>Récupérer la couche comme sélection</source>
+        <translation>Load Channel as Selection</translation>
+    </message>
+    <message>
+        <source>Mémoriser la sélection comme couche</source>
+        <translation>Save Selection as Channel</translation>
+    </message>
+    <message>
+        <source>Créer une couche</source>
+        <translation>Create New Channel</translation>
+    </message>
+    <message>
+        <source>Supprimer la couche actuelle</source>
+        <translation>Delete Current Channel</translation>
+    </message>
+    <message>
+        <source>Options de couche</source>
+        <translation>Channel Options</translation>
+    </message>
+    <message>
+        <source>RVB</source>
+        <translation>RGB</translation>
+    </message>
+    <message>
+        <source>Rouge</source>
+        <translation>Red</translation>
+    </message>
+    <message>
+        <source>Vert</source>
+        <translation>Green</translation>
+    </message>
+    <message>
+        <source>Bleu</source>
+        <translation>Blue</translation>
+    </message>
+    <message>
+        <source>%1 Masque</source>
+        <translation>%1 Mask</translation>
+    </message>
+</context>
+<context>
+    <name>CharacterPanel</name>
+    <message>
+        <source>Définir la famille de polices</source>
+        <translation>Set the font family</translation>
+    </message>
+    <message>
+        <source>Définir le style de police</source>
+        <translation>Set the font style</translation>
+    </message>
+    <message>
+        <source>Définir le corps de la police</source>
+        <translation>Set the font size</translation>
+    </message>
+    <message>
+        <source>(Auto)</source>
+        <translation>(Auto)</translation>
+    </message>
+    <message>
+        <source>Définir l&apos;interlignage</source>
+        <translation>Set the leading</translation>
+    </message>
+    <message>
+        <source>Définir le crénage entre deux caractères</source>
+        <translation>Set the kerning between two characters</translation>
+    </message>
+    <message>
+        <source>Métrique</source>
+        <translation>Metrics</translation>
+    </message>
+    <message>
+        <source>Optique</source>
+        <translation>Optical</translation>
+    </message>
+    <message>
+        <source>Définir l&apos;approche des caractères sélectionnés</source>
+        <translation>Set the tracking for the selected characters</translation>
+    </message>
+    <message>
+        <source>Mise à l&apos;échelle verticale</source>
+        <translation>Vertically scale</translation>
+    </message>
+    <message>
+        <source>Mise à l&apos;échelle horizontale</source>
+        <translation>Horizontally scale</translation>
+    </message>
+    <message>
+        <source>Définir le décalage vertical de la ligne de base</source>
+        <translation>Set the baseline shift</translation>
+    </message>
+    <message>
+        <source>Définir la couleur du texte</source>
+        <translation>Set the text color</translation>
+    </message>
+    <message>
+        <source>Couleur :</source>
+        <translation>Color:</translation>
+    </message>
+    <message>
+        <source>Faux gras</source>
+        <translation>Faux Bold</translation>
+    </message>
+    <message>
+        <source>Faux italique</source>
+        <translation>Faux Italic</translation>
+    </message>
+    <message>
+        <source>Capitales</source>
+        <translation>All Caps</translation>
+    </message>
+    <message>
+        <source>Petites capitales</source>
+        <translation>Small Caps</translation>
+    </message>
+    <message>
+        <source>Exposant</source>
+        <translation>Superscript</translation>
+    </message>
+    <message>
+        <source>Indice</source>
+        <translation>Subscript</translation>
+    </message>
+    <message>
+        <source>Souligné</source>
+        <translation>Underline</translation>
+    </message>
+    <message>
+        <source>Barré</source>
+        <translation>Strikethrough</translation>
+    </message>
+    <message>
+        <source>Ligatures standard</source>
+        <translation>Standard Ligatures</translation>
+    </message>
+    <message>
+        <source>Variantes contextuelles</source>
+        <translation>Contextual Alternates</translation>
+    </message>
+    <message>
+        <source>Ligatures conditionnelles</source>
+        <translation>Discretionary Ligatures</translation>
+    </message>
+    <message>
+        <source>Lettres ornées</source>
+        <translation>Swash</translation>
+    </message>
+    <message>
+        <source>Variantes stylistiques</source>
+        <translation>Stylistic Alternates</translation>
+    </message>
+    <message>
+        <source>Variantes de titrage</source>
+        <translation>Titling Alternates</translation>
+    </message>
+    <message>
+        <source>Ordinaux</source>
+        <translation>Ordinals</translation>
+    </message>
+    <message>
+        <source>Fractions</source>
+        <translation>Fractions</translation>
+    </message>
+    <message>
+        <source>Français</source>
+        <translation>French</translation>
+    </message>
+    <message>
+        <source>Définir la langue des caractères sélectionnés pour la césure et l&apos;orthographe</source>
+        <translation>Set the language of the selected characters for hyphenation and spelling</translation>
+    </message>
+    <message>
+        <source>Sans</source>
+        <translation>None</translation>
+    </message>
+    <message>
+        <source>Net</source>
+        <translation>Sharp</translation>
+    </message>
+    <message>
+        <source>Précis</source>
+        <translation>Crisp</translation>
+    </message>
+    <message>
+        <source>Fort</source>
+        <translation>Strong</translation>
+    </message>
+    <message>
+        <source>Léger</source>
+        <translation>Smooth</translation>
+    </message>
+    <message>
+        <source>Windows LCD</source>
+        <translation>Windows LCD</translation>
+    </message>
+    <message>
+        <source>Windows</source>
+        <translation>Windows</translation>
+    </message>
+    <message>
+        <source>Définir la méthode de lissage</source>
+        <translation>Set the anti-aliasing method</translation>
+    </message>
+    <message>
+        <source>Sélecteur de couleurs (couleur du texte)</source>
+        <translation>Color Picker (Text Color)</translation>
+    </message>
+</context>
+<context>
+    <name>CloneSourcePanel</name>
+    <message>
+        <source>Source de duplication</source>
+        <translation>Clone Source</translation>
+    </message>
+    <message>
+        <source>Décalage :</source>
+        <translation>Offset:</translation>
+    </message>
+    <message>
+        <source>Retourner horizontalement</source>
+        <translation>Flip Horizontal</translation>
+    </message>
+    <message>
+        <source>Retourner verticalement</source>
+        <translation>Flip Vertical</translation>
+    </message>
+    <message>
+        <source> px</source>
+        <translation> px</translation>
+    </message>
+    <message>
+        <source>X :</source>
+        <translation>X:</translation>
+    </message>
+    <message>
+        <source>L :</source>
+        <translation>W:</translation>
+    </message>
+    <message>
+        <source>Y :</source>
+        <translation>Y:</translation>
+    </message>
+    <message>
+        <source>H :</source>
+        <translation>H:</translation>
+    </message>
+    <message>
+        <source>Conserver les proportions</source>
+        <translation>Maintain aspect ratio</translation>
+    </message>
+    <message>
+        <source>Rotation de la source de duplication</source>
+        <translation>Rotate Clone Source</translation>
+    </message>
+    <message>
+        <source>Réinitialiser la transformation</source>
+        <translation>Reset Transform</translation>
+    </message>
+    <message>
+        <source>Décalage d&apos;image :</source>
+        <translation>Frame Offset:</translation>
+    </message>
+    <message>
+        <source>Verrouiller l&apos;image</source>
+        <translation>Lock Frame</translation>
+    </message>
+    <message>
+        <source>Afficher l&apos;incrustation</source>
+        <translation>Show Overlay</translation>
+    </message>
+    <message>
+        <source>Ecrêté</source>
+        <translation>Clipped</translation>
+    </message>
+    <message>
+        <source>Masquer automatiquement</source>
+        <translation>Auto Hide</translation>
+    </message>
+    <message>
+        <source>Inverser</source>
+        <translation>Invert</translation>
+    </message>
+    <message>
+        <source>Normal</source>
+        <translation>Normal</translation>
+    </message>
+    <message>
+        <source>Obscurcir</source>
+        <translation>Darken</translation>
+    </message>
+    <message>
+        <source>Eclaircir</source>
+        <translation>Lighten</translation>
+    </message>
+    <message>
+        <source>Différence</source>
+        <translation>Difference</translation>
+    </message>
+    <message>
+        <source>Opacité :</source>
+        <translation>Opacity:</translation>
+    </message>
+    <message>
+        <source>Source de duplication : %1 : %2</source>
+        <translation>Clone Source: %1: %2</translation>
+    </message>
+    <message>
+        <source>Source : non définie (Alt + clic avec le Tampon de duplication)</source>
+        <translation>Source: not set (Alt-click with the Clone Stamp)</translation>
+    </message>
+    <message>
+        <source>Source : document fermé</source>
+        <translation>Source: document closed</translation>
+    </message>
+    <message>
+        <source>Source : %1 : %2</source>
+        <translation>Source: %1: %2</translation>
+    </message>
+</context>
+<context>
+    <name>ColorMenu</name>
+    <message>
+        <source>Aucune</source>
+        <translation>None</translation>
+    </message>
+    <message>
+        <source>Rouge</source>
+        <translation>Red</translation>
+    </message>
+    <message>
+        <source>Orange</source>
+        <translation>Orange</translation>
+    </message>
+    <message>
+        <source>Jaune</source>
+        <translation>Yellow</translation>
+    </message>
+    <message>
+        <source>Vert</source>
+        <translation>Green</translation>
+    </message>
+    <message>
+        <source>Bleu</source>
+        <translation>Blue</translation>
+    </message>
+    <message>
+        <source>Violet</source>
+        <translation>Violet</translation>
+    </message>
+    <message>
+        <source>Gris</source>
+        <translation>Gray</translation>
+    </message>
+    <message>
+        <source>Afficher tous les éléments de menu</source>
+        <translation>Show All Menu Items</translation>
+    </message>
+</context>
+<context>
+    <name>ColorPickerDialog</name>
+    <message>
+        <source>Sélecteur de couleurs</source>
+        <translation>Color Picker</translation>
+    </message>
+    <message>
+        <source>nouveau</source>
+        <translation>new</translation>
+    </message>
+    <message>
+        <source>Cliquez pour reprendre la couleur actuelle</source>
+        <translation>Click to use the current color</translation>
+    </message>
+    <message>
+        <source>actuel</source>
+        <translation>current</translation>
+    </message>
+    <message>
+        <source>OK</source>
+        <translation>OK</translation>
+    </message>
+    <message>
+        <source>Annuler</source>
+        <translation>Cancel</translation>
+    </message>
+    <message>
+        <source>Ajouter au nuancier</source>
+        <translation>Add to Swatches</translation>
+    </message>
+    <message>
+        <source>Nom du nuancier</source>
+        <translation>Swatch Name</translation>
+    </message>
+    <message>
+        <source>Nom :</source>
+        <translation>Name:</translation>
+    </message>
+    <message>
+        <source>Bibliothèques de couleurs</source>
+        <translation>Color Libraries</translation>
+    </message>
+    <message>
+        <source>Couleurs Web uniquement</source>
+        <translation>Only Web Colors</translation>
+    </message>
+</context>
+<context>
+    <name>ColorWell</name>
+    <message>
+        <source>Couleurs de premier plan et d&apos;arrière-plan
+D : couleurs par défaut — X : permuter</source>
+        <translation>Foreground and background colors
+D: default colors — X: swap</translation>
+    </message>
+    <message>
+        <source>Sélecteur de couleurs (couleur de premier plan)</source>
+        <translation>Color Picker (Foreground Color)</translation>
+    </message>
+    <message>
+        <source>Sélecteur de couleurs (couleur d&apos;arrière-plan)</source>
+        <translation>Color Picker (Background Color)</translation>
+    </message>
+</context>
+<context>
+    <name>ContactSheetDialog</name>
+    <message>
+        <source>Planche contact II</source>
+        <translation>Contact Sheet II</translation>
+    </message>
+    <message>
+        <source>Images sources</source>
+        <translation>Source Images</translation>
+    </message>
+    <message>
+        <source>Utiliser :</source>
+        <translation>Use:</translation>
+    </message>
+    <message>
+        <source>Documents ouverts</source>
+        <translation>Open Documents</translation>
+    </message>
+    <message>
+        <source>Dossier</source>
+        <translation>Folder</translation>
+    </message>
+    <message>
+        <source>Fichiers</source>
+        <translation>Files</translation>
+    </message>
+    <message>
+        <source>Choisir…</source>
+        <translation>Choose…</translation>
+    </message>
+    <message>
+        <source>Inclure tous les sous-dossiers</source>
+        <translation>Include All Subfolders</translation>
+    </message>
+    <message>
+        <source>Grouper les images par dossier</source>
+        <translation>Group Images by Folder</translation>
+    </message>
+    <message>
+        <source>Aucun dossier choisi</source>
+        <translation>No folder chosen</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n fichier(s)</source>
+        <translation>
+            <numerusform>%n file</numerusform>
+            <numerusform>%n files</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Les documents ouverts</source>
+        <translation>Open documents</translation>
+    </message>
+    <message>
+        <source>Aucun document ouvert</source>
+        <translation>No open documents</translation>
+    </message>
+    <message>
+        <source>Choisir un dossier</source>
+        <translation>Choose a Folder</translation>
+    </message>
+    <message>
+        <source>Choisir des fichiers</source>
+        <translation>Choose Files</translation>
+    </message>
+    <message>
+        <source>Document</source>
+        <translation>Document</translation>
+    </message>
+    <message>
+        <source>pouces</source>
+        <translation>inches</translation>
+    </message>
+    <message>
+        <source>cm</source>
+        <translation>cm</translation>
+    </message>
+    <message>
+        <source>mm</source>
+        <translation>mm</translation>
+    </message>
+    <message>
+        <source>pixels</source>
+        <translation>pixels</translation>
+    </message>
+    <message>
+        <source>Unités :</source>
+        <translation>Units:</translation>
+    </message>
+    <message>
+        <source>Largeur :</source>
+        <translation>Width:</translation>
+    </message>
+    <message>
+        <source>Hauteur :</source>
+        <translation>Height:</translation>
+    </message>
+    <message>
+        <source>pixels/pouce</source>
+        <translation>pixels/inch</translation>
+    </message>
+    <message>
+        <source>Résolution :</source>
+        <translation>Resolution:</translation>
+    </message>
+    <message>
+        <source>Couleurs RVB</source>
+        <translation>RGB Color</translation>
+    </message>
+    <message>
+        <source>Niveaux de gris</source>
+        <translation>Grayscale</translation>
+    </message>
+    <message>
+        <source>Couleurs CMJN</source>
+        <translation>CMYK Color</translation>
+    </message>
+    <message>
+        <source>Couleurs Lab</source>
+        <translation>Lab Color</translation>
+    </message>
+    <message>
+        <source>Mode :</source>
+        <translation>Mode:</translation>
+    </message>
+    <message>
+        <source>8 bits</source>
+        <translation>8 Bits</translation>
+    </message>
+    <message>
+        <source>16 bits</source>
+        <translation>16 Bits</translation>
+    </message>
+    <message>
+        <source>Profondeur :</source>
+        <translation>Bit Depth:</translation>
+    </message>
+    <message>
+        <source>sRGB IEC61966-2.1</source>
+        <translation>sRGB IEC61966-2.1</translation>
+    </message>
+    <message>
+        <source>Profil colorimétrique :</source>
+        <translation>Color Profile:</translation>
+    </message>
+    <message>
+        <source>Aplatir tous les calques</source>
+        <translation>Flatten All Layers</translation>
+    </message>
+    <message>
+        <source>Vignettes</source>
+        <translation>Thumbnails</translation>
+    </message>
+    <message>
+        <source>Placer :</source>
+        <translation>Place:</translation>
+    </message>
+    <message>
+        <source>d&apos;abord horizontalement</source>
+        <translation>across first</translation>
+    </message>
+    <message>
+        <source>d&apos;abord verticalement</source>
+        <translation>down first</translation>
+    </message>
+    <message>
+        <source>Utiliser l&apos;espacement automatique</source>
+        <translation>Use Auto-Spacing</translation>
+    </message>
+    <message>
+        <source>Colonnes :</source>
+        <translation>Columns:</translation>
+    </message>
+    <message>
+        <source>Verticalement :</source>
+        <translation>Vertical:</translation>
+    </message>
+    <message>
+        <source>Rangées :</source>
+        <translation>Rows:</translation>
+    </message>
+    <message>
+        <source>Horizontalement :</source>
+        <translation>Horizontal:</translation>
+    </message>
+    <message>
+        <source>Faire pivoter pour un meilleur ajustement</source>
+        <translation>Rotate for Best Fit</translation>
+    </message>
+    <message>
+        <source>Utiliser le nom du fichier comme légende</source>
+        <translation>Use Filename as Caption</translation>
+    </message>
+    <message>
+        <source>Police :</source>
+        <translation>Font:</translation>
+    </message>
+    <message>
+        <source> pt</source>
+        <translation> pt</translation>
+    </message>
+    <message>
+        <source>Taille de police :</source>
+        <translation>Font Size:</translation>
+    </message>
+    <message>
+        <source>OK</source>
+        <translation>OK</translation>
+    </message>
+    <message>
+        <source>Annuler</source>
+        <translation>Cancel</translation>
+    </message>
+    <message>
+        <source>Charger…</source>
+        <translation>Load…</translation>
+    </message>
+    <message>
+        <source>Enregistrer…</source>
+        <translation>Save…</translation>
+    </message>
+    <message>
+        <source>Réinitialiser</source>
+        <translation>Reset</translation>
+    </message>
+</context>
+<context>
+    <name>DocumentArea</name>
+    <message>
+        <source>Fermer</source>
+        <translation>Close</translation>
+    </message>
+    <message>
+        <source>Créez un document (Ctrl+N), ouvrez une image (Ctrl+O)
+ou déposez un fichier dans la fenêtre.</source>
+        <translation>Create a document (Ctrl+N), open an image (Ctrl+O)
+or drop a file in the window.</translation>
+    </message>
+</context>
+<context>
+    <name>ExportAsDialog</name>
+    <message>
+        <source>Exporter sous</source>
+        <translation>Export As</translation>
+    </message>
+    <message>
+        <source>Tout mettre à l&apos;échelle</source>
+        <translation>Scale All</translation>
+    </message>
+    <message>
+        <source>Taille</source>
+        <translation>Size</translation>
+    </message>
+    <message>
+        <source>Suffixe</source>
+        <translation>Suffix</translation>
+    </message>
+    <message>
+        <source>Aucun</source>
+        <translation>None</translation>
+    </message>
+    <message>
+        <source>Supprimer cette taille</source>
+        <translation>Delete this size</translation>
+    </message>
+    <message>
+        <source>Ajouter une taille</source>
+        <translation>Add Scale</translation>
+    </message>
+    <message>
+        <source>Paramètres du fichier</source>
+        <translation>File Settings</translation>
+    </message>
+    <message>
+        <source>Format :</source>
+        <translation>Format:</translation>
+    </message>
+    <message>
+        <source>Transparence</source>
+        <translation>Transparency</translation>
+    </message>
+    <message>
+        <source>Fichier plus petit (8 bits)</source>
+        <translation>Smaller File (8-bit)</translation>
+    </message>
+    <message>
+        <source>Qualité :</source>
+        <translation>Quality:</translation>
+    </message>
+    <message>
+        <source>Taille de l&apos;image</source>
+        <translation>Image Size</translation>
+    </message>
+    <message>
+        <source> px</source>
+        <translation> px</translation>
+    </message>
+    <message>
+        <source>Bicubique automatique</source>
+        <translation>Bicubic Automatic</translation>
+    </message>
+    <message>
+        <source>Conserver les détails (agrandissement)</source>
+        <translation>Preserve Details (enlargement)</translation>
+    </message>
+    <message>
+        <source>Bicubique plus lisse (agrandissement)</source>
+        <translation>Bicubic Smoother (enlargement)</translation>
+    </message>
+    <message>
+        <source>Bicubique plus net (réduction)</source>
+        <translation>Bicubic Sharper (reduction)</translation>
+    </message>
+    <message>
+        <source>Bicubique (dégradés plus lisses)</source>
+        <translation>Bicubic (smooth gradients)</translation>
+    </message>
+    <message>
+        <source>Au plus proche (contours nets)</source>
+        <translation>Nearest Neighbor (hard edges)</translation>
+    </message>
+    <message>
+        <source>Bilinéaire</source>
+        <translation>Bilinear</translation>
+    </message>
+    <message>
+        <source>Largeur :</source>
+        <translation>Width:</translation>
+    </message>
+    <message>
+        <source>Hauteur :</source>
+        <translation>Height:</translation>
+    </message>
+    <message>
+        <source>Echelle :</source>
+        <translation>Scale:</translation>
+    </message>
+    <message>
+        <source>Rééchantillonnage :</source>
+        <translation>Resample:</translation>
+    </message>
+    <message>
+        <source>Taille de la zone de travail</source>
+        <translation>Canvas Size</translation>
+    </message>
+    <message>
+        <source>Rétablir</source>
+        <translation>Reset</translation>
+    </message>
+    <message>
+        <source>Métadonnées</source>
+        <translation>Metadata</translation>
+    </message>
+    <message>
+        <source>Aucune</source>
+        <translation>None</translation>
+    </message>
+    <message>
+        <source>Copyright et coordonnées</source>
+        <translation>Copyright and Contact Info</translation>
+    </message>
+    <message>
+        <source>Espace colorimétrique</source>
+        <translation>Color Space</translation>
+    </message>
+    <message>
+        <source>Convertir en sRVB</source>
+        <translation>Convert to sRGB</translation>
+    </message>
+    <message>
+        <source>Incorporer le profil colorimétrique</source>
+        <translation>Embed Color Profile</translation>
+    </message>
+    <message>
+        <source>Tout rétablir</source>
+        <translation>Reset All</translation>
+    </message>
+    <message>
+        <source>Exporter</source>
+        <translation>Export</translation>
+    </message>
+    <message>
+        <source>Annuler</source>
+        <translation>Cancel</translation>
+    </message>
+    <message>
+        <source>Choisir un dossier pour les fichiers exportés</source>
+        <translation>Choose a folder for the exported files</translation>
+    </message>
+    <message>
+        <source>Exportation impossible</source>
+        <translation>Export Failed</translation>
+    </message>
+    <message>
+        <source>%1 × %2 px · %3</source>
+        <translation>%1 × %2 px · %3</translation>
+    </message>
+    <message>
+        <source>« %1 » n&apos;a pas pu être écrit :
+%2</source>
+        <translation>&quot;%1&quot; could not be written:
+%2</translation>
+    </message>
+</context>
+<context>
+    <name>FileInfoDialog</name>
+    <message>
+        <source>Élémentaire</source>
+        <translation>Basic</translation>
+    </message>
+    <message>
+        <source>Données de l&apos;appareil photo</source>
+        <translation>Camera Data</translation>
+    </message>
+    <message>
+        <source>Origine</source>
+        <translation>Origin</translation>
+    </message>
+    <message>
+        <source>IPTC</source>
+        <translation>IPTC</translation>
+    </message>
+    <message>
+        <source>Extension IPTC</source>
+        <translation>IPTC Extension</translation>
+    </message>
+    <message>
+        <source>Données GPS</source>
+        <translation>GPS Data</translation>
+    </message>
+    <message>
+        <source>Données audio</source>
+        <translation>Audio Data</translation>
+    </message>
+    <message>
+        <source>Données vidéo</source>
+        <translation>Video Data</translation>
+    </message>
+    <message>
+        <source>Historique</source>
+        <translation>History</translation>
+    </message>
+    <message>
+        <source>DICOM</source>
+        <translation>DICOM</translation>
+    </message>
+    <message>
+        <source>Balises de ressource</source>
+        <translation>Asset Tags</translation>
+    </message>
+    <message>
+        <source>Données brutes</source>
+        <translation>Raw Data</translation>
+    </message>
+    <message>
+        <source>Inconnu</source>
+        <translation>Unknown</translation>
+    </message>
+    <message>
+        <source>Protégé par copyright</source>
+        <translation>Copyrighted</translation>
+    </message>
+    <message>
+        <source>Domaine public</source>
+        <translation>Public Domain</translation>
+    </message>
+    <message>
+        <source>Titre du document :</source>
+        <translation>Document Title:</translation>
+    </message>
+    <message>
+        <source>Auteur :</source>
+        <translation>Author:</translation>
+    </message>
+    <message>
+        <source>Titre de l&apos;auteur :</source>
+        <translation>Author Title:</translation>
+    </message>
+    <message>
+        <source>Description :</source>
+        <translation>Description:</translation>
+    </message>
+    <message>
+        <source>Mots-clés :</source>
+        <translation>Keywords:</translation>
+    </message>
+    <message>
+        <source>ⓘ Vous pouvez séparer plusieurs valeurs par des points-virgules ou des virgules.</source>
+        <translation>ⓘ You can separate multiple values with semicolons or commas.</translation>
+    </message>
+    <message>
+        <source>Etat du copyright :</source>
+        <translation>Copyright Status:</translation>
+    </message>
+    <message>
+        <source>Mention de copyright :</source>
+        <translation>Copyright Notice:</translation>
+    </message>
+    <message>
+        <source>URL des informations de copyright :</source>
+        <translation>Copyright Info URL:</translation>
+    </message>
+    <message>
+        <source>Modèles…</source>
+        <translation>Templates…</translation>
+    </message>
+    <message>
+        <source>OK</source>
+        <translation>OK</translation>
+    </message>
+    <message>
+        <source>Annuler</source>
+        <translation>Cancel</translation>
+    </message>
+</context>
+<context>
+    <name>Filtre</name>
+    <message>
+        <source>Filtre réchauffant (85)</source>
+        <translation>Warming Filter (85)</translation>
+    </message>
+    <message>
+        <source>Filtre réchauffant (LBA)</source>
+        <translation>Warming Filter (LBA)</translation>
+    </message>
+    <message>
+        <source>Filtre réchauffant (81)</source>
+        <translation>Warming Filter (81)</translation>
+    </message>
+    <message>
+        <source>Filtre refroidissant (80)</source>
+        <translation>Cooling Filter (80)</translation>
+    </message>
+    <message>
+        <source>Filtre refroidissant (LBB)</source>
+        <translation>Cooling Filter (LBB)</translation>
+    </message>
+    <message>
+        <source>Filtre refroidissant (82)</source>
+        <translation>Cooling Filter (82)</translation>
+    </message>
+    <message>
+        <source>Rouge</source>
+        <translation>Red</translation>
+    </message>
+    <message>
+        <source>Orange</source>
+        <translation>Orange</translation>
+    </message>
+    <message>
+        <source>Jaune</source>
+        <translation>Yellow</translation>
+    </message>
+    <message>
+        <source>Vert</source>
+        <translation>Green</translation>
+    </message>
+    <message>
+        <source>Cyan</source>
+        <translation>Cyan</translation>
+    </message>
+    <message>
+        <source>Bleu</source>
+        <translation>Blue</translation>
+    </message>
+    <message>
+        <source>Violet</source>
+        <translation>Violet</translation>
+    </message>
+    <message>
+        <source>Magenta</source>
+        <translation>Magenta</translation>
+    </message>
+    <message>
+        <source>Sépia</source>
+        <translation>Sepia</translation>
+    </message>
+    <message>
+        <source>Rouge profond</source>
+        <translation>Deep Red</translation>
+    </message>
+    <message>
+        <source>Bleu profond</source>
+        <translation>Deep Blue</translation>
+    </message>
+    <message>
+        <source>Vert émeraude profond</source>
+        <translation>Deep Emerald</translation>
+    </message>
+    <message>
+        <source>Jaune profond</source>
+        <translation>Deep Yellow</translation>
+    </message>
+    <message>
+        <source>Sous l&apos;eau</source>
+        <translation>Underwater</translation>
+    </message>
+</context>
+<context>
+    <name>FindReplaceDialog</name>
+    <message>
+        <source>Rechercher et remplacer du texte</source>
+        <translation>Find and Replace Text</translation>
+    </message>
+    <message>
+        <source>Rechercher :</source>
+        <translation>Find:</translation>
+    </message>
+    <message>
+        <source>Remplacer par :</source>
+        <translation>Change To:</translation>
+    </message>
+    <message>
+        <source>Rechercher dans tous les calques</source>
+        <translation>Search All Layers</translation>
+    </message>
+    <message>
+        <source>Vers l&apos;avant</source>
+        <translation>Forward</translation>
+    </message>
+    <message>
+        <source>Respecter la casse</source>
+        <translation>Match Case</translation>
+    </message>
+    <message>
+        <source>Mot entier</source>
+        <translation>Whole Word</translation>
+    </message>
+    <message>
+        <source>Ignorer les accents</source>
+        <translation>Ignore Accents</translation>
+    </message>
+    <message>
+        <source>Terminé</source>
+        <translation>Done</translation>
+    </message>
+    <message>
+        <source>Rechercher le suivant</source>
+        <translation>Find Next</translation>
+    </message>
+    <message>
+        <source>Remplacer</source>
+        <translation>Change</translation>
+    </message>
+    <message>
+        <source>Tout remplacer</source>
+        <translation>Change All</translation>
+    </message>
+    <message>
+        <source>Rechercher/Remplacer</source>
+        <translation>Find/Replace</translation>
+    </message>
+    <message numerus="yes">
+        <source>Recherche terminée. %n remplacement(s) effectué(s).</source>
+        <translation>
+            <numerusform>Search complete. %n replacement made.</numerusform>
+            <numerusform>Search complete. %n replacements made.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Recherche terminée.</source>
+        <translation>Search complete.</translation>
+    </message>
+    <message>
+        <source>Trouvé dans « %1 ».</source>
+        <translation>Found in &quot;%1&quot;.</translation>
+    </message>
+    <message>
+        <source>Rechercher et remplacer</source>
+        <translation>Find and Replace</translation>
+    </message>
+</context>
+<context>
+    <name>GlyphsPanel</name>
+    <message>
+        <source>Glyphes récemment utilisés</source>
+        <translation>Recently Used Glyphs</translation>
+    </message>
+    <message>
+        <source>Afficher :</source>
+        <translation>Show:</translation>
+    </message>
+    <message>
+        <source>Police entière</source>
+        <translation>Entire Font</translation>
+    </message>
+    <message>
+        <source>Variantes pour la sélection</source>
+        <translation>Alternates for Selection</translation>
+    </message>
+    <message>
+        <source>Latin de base</source>
+        <translation>Basic Latin</translation>
+    </message>
+    <message>
+        <source>Latin 1</source>
+        <translation>Latin 1</translation>
+    </message>
+    <message>
+        <source>Latin étendu A</source>
+        <translation>Latin Extended-A</translation>
+    </message>
+    <message>
+        <source>Latin étendu B</source>
+        <translation>Latin Extended-B</translation>
+    </message>
+    <message>
+        <source>Grec</source>
+        <translation>Greek</translation>
+    </message>
+    <message>
+        <source>Cyrillique</source>
+        <translation>Cyrillic</translation>
+    </message>
+    <message>
+        <source>Ponctuation</source>
+        <translation>Punctuation</translation>
+    </message>
+    <message>
+        <source>Chiffres</source>
+        <translation>Numerals</translation>
+    </message>
+    <message>
+        <source>Symboles monétaires</source>
+        <translation>Currency Symbols</translation>
+    </message>
+    <message>
+        <source>Symboles</source>
+        <translation>Symbols</translation>
+    </message>
+    <message>
+        <source>Symboles mathématiques</source>
+        <translation>Mathematical Symbols</translation>
+    </message>
+    <message>
+        <source>Flèches</source>
+        <translation>Arrows</translation>
+    </message>
+    <message>
+        <source>Ornements</source>
+        <translation>Ornaments</translation>
+    </message>
+    <message>
+        <source>Réduire la taille d&apos;affichage</source>
+        <translation>Zoom Out Glyphs</translation>
+    </message>
+    <message>
+        <source>Augmenter la taille d&apos;affichage</source>
+        <translation>Zoom In Glyphs</translation>
+    </message>
+</context>
+<context>
+    <name>Guides</name>
+    <message>
+        <source>Bleu clair</source>
+        <translation>Light Blue</translation>
+    </message>
+    <message>
+        <source>Vert clair</source>
+        <translation>Light Green</translation>
+    </message>
+    <message>
+        <source>Rouge</source>
+        <translation>Red</translation>
+    </message>
+    <message>
+        <source>Jaune</source>
+        <translation>Yellow</translation>
+    </message>
+    <message>
+        <source>Magenta</source>
+        <translation>Magenta</translation>
+    </message>
+    <message>
+        <source>Cyan</source>
+        <translation>Cyan</translation>
+    </message>
+    <message>
+        <source>Gris clair</source>
+        <translation>Light Gray</translation>
+    </message>
+    <message>
+        <source>Noir</source>
+        <translation>Black</translation>
+    </message>
+    <message>
+        <source>Haut</source>
+        <translation>Top</translation>
+    </message>
+    <message>
+        <source>Gauche</source>
+        <translation>Left</translation>
+    </message>
+    <message>
+        <source>Bas</source>
+        <translation>Bottom</translation>
+    </message>
+    <message>
+        <source>Droite</source>
+        <translation>Right</translation>
+    </message>
+</context>
+<context>
+    <name>HistogramPanel</name>
+    <message>
+        <source>Couche :</source>
+        <translation>Channel:</translation>
+    </message>
+    <message>
+        <source>RVB</source>
+        <translation>RGB</translation>
+    </message>
+    <message>
+        <source>Rouge</source>
+        <translation>Red</translation>
+    </message>
+    <message>
+        <source>Vert</source>
+        <translation>Green</translation>
+    </message>
+    <message>
+        <source>Bleu</source>
+        <translation>Blue</translation>
+    </message>
+    <message>
+        <source>Luminosité</source>
+        <translation>Luminosity</translation>
+    </message>
+    <message>
+        <source>Couleurs</source>
+        <translation>Colors</translation>
+    </message>
+    <message>
+        <source>Source :</source>
+        <translation>Source:</translation>
+    </message>
+    <message>
+        <source>Image entière</source>
+        <translation>Entire Image</translation>
+    </message>
+    <message>
+        <source>Calque sélectionné</source>
+        <translation>Selected Layer</translation>
+    </message>
+    <message>
+        <source>Composite de réglage</source>
+        <translation>Adjustment Composite</translation>
+    </message>
+    <message>
+        <source>Moyenne :</source>
+        <translation>Mean:</translation>
+    </message>
+    <message>
+        <source>Écart type :</source>
+        <translation>Std Dev:</translation>
+    </message>
+    <message>
+        <source>Médiane :</source>
+        <translation>Median:</translation>
+    </message>
+    <message>
+        <source>Pixels :</source>
+        <translation>Pixels:</translation>
+    </message>
+    <message>
+        <source>Niveau :</source>
+        <translation>Level:</translation>
+    </message>
+    <message>
+        <source>Nombre :</source>
+        <translation>Count:</translation>
+    </message>
+    <message>
+        <source>Pourcentage :</source>
+        <translation>Percentile:</translation>
+    </message>
+    <message>
+        <source>Niveau de cache :</source>
+        <translation>Cache Level:</translation>
+    </message>
+</context>
+<context>
+    <name>HistoryPanel</name>
+    <message>
+        <source>Avancer d&apos;un pas</source>
+        <translation>Step Forward</translation>
+    </message>
+    <message>
+        <source>Reculer d&apos;un pas</source>
+        <translation>Step Backward</translation>
+    </message>
+    <message>
+        <source>Nouveau document</source>
+        <translation>New Document</translation>
+    </message>
+    <message>
+        <source>Nouvel instantané…</source>
+        <translation>New Snapshot…</translation>
+    </message>
+    <message>
+        <source>Supprimer</source>
+        <translation>Delete</translation>
+    </message>
+    <message>
+        <source>Effacer l&apos;historique</source>
+        <translation>Clear History</translation>
+    </message>
+</context>
+<context>
+    <name>ImageDialogs</name>
+    <message>
+        <source>%1 Mo</source>
+        <translation>%1 MB</translation>
+    </message>
+    <message>
+        <source>Taille de l&apos;image</source>
+        <translation>Image Size</translation>
+    </message>
+    <message>
+        <source>Pourcentage</source>
+        <translation>Percent</translation>
+    </message>
+    <message>
+        <source>Pixels</source>
+        <translation>Pixels</translation>
+    </message>
+    <message>
+        <source>Pouces</source>
+        <translation>Inches</translation>
+    </message>
+    <message>
+        <source>Centimètres</source>
+        <translation>Centimeters</translation>
+    </message>
+    <message>
+        <source>Millimètres</source>
+        <translation>Millimeters</translation>
+    </message>
+    <message>
+        <source>Points</source>
+        <translation>Points</translation>
+    </message>
+    <message>
+        <source>Picas</source>
+        <translation>Picas</translation>
+    </message>
+    <message>
+        <source>Conserver les proportions</source>
+        <translation>Constrain Proportions</translation>
+    </message>
+    <message>
+        <source>Pixels/pouce</source>
+        <translation>Pixels/Inch</translation>
+    </message>
+    <message>
+        <source>Pixels/centimètre</source>
+        <translation>Pixels/Centimeter</translation>
+    </message>
+    <message>
+        <source>Rééchantillonnage :</source>
+        <translation>Resample:</translation>
+    </message>
+    <message>
+        <source>Automatique</source>
+        <translation>Automatic</translation>
+    </message>
+    <message>
+        <source>Bicubique (dégradés lisses)</source>
+        <translation>Bicubic (smooth gradients)</translation>
+    </message>
+    <message>
+        <source>Au plus proche (contours nets)</source>
+        <translation>Nearest Neighbor (hard edges)</translation>
+    </message>
+    <message>
+        <source>Bilinéaire</source>
+        <translation>Bilinear</translation>
+    </message>
+    <message>
+        <source>Taille de l&apos;image :</source>
+        <translation>Image Size:</translation>
+    </message>
+    <message>
+        <source>Dimensions :</source>
+        <translation>Dimensions:</translation>
+    </message>
+    <message>
+        <source>Largeur :</source>
+        <translation>Width:</translation>
+    </message>
+    <message>
+        <source>Hauteur :</source>
+        <translation>Height:</translation>
+    </message>
+    <message>
+        <source>Résolution :</source>
+        <translation>Resolution:</translation>
+    </message>
+    <message>
+        <source>%1 (était %2)</source>
+        <translation>%1 (was %2)</translation>
+    </message>
+    <message>
+        <source>%1 px × %2 px</source>
+        <translation>%1 px × %2 px</translation>
+    </message>
+    <message>
+        <source>Taille de la zone de travail</source>
+        <translation>Canvas Size</translation>
+    </message>
+    <message>
+        <source>Taille actuelle : %1</source>
+        <translation>Current Size: %1</translation>
+    </message>
+    <message>
+        <source>%1 pixels</source>
+        <translation>%1 pixels</translation>
+    </message>
+    <message>
+        <source>Relative</source>
+        <translation>Relative</translation>
+    </message>
+    <message>
+        <source>Position :</source>
+        <translation>Anchor:</translation>
+    </message>
+    <message>
+        <source>Couleur d&apos;arrière-plan de la zone de travail :</source>
+        <translation>Canvas Extension Color:</translation>
+    </message>
+    <message>
+        <source>Premier plan</source>
+        <translation>Foreground</translation>
+    </message>
+    <message>
+        <source>Arrière-plan</source>
+        <translation>Background</translation>
+    </message>
+    <message>
+        <source>Blanc</source>
+        <translation>White</translation>
+    </message>
+    <message>
+        <source>Noir</source>
+        <translation>Black</translation>
+    </message>
+    <message>
+        <source>Gris</source>
+        <translation>Gray</translation>
+    </message>
+    <message>
+        <source>Autre…</source>
+        <translation>Other…</translation>
+    </message>
+    <message>
+        <source>Nouvelle taille : %1</source>
+        <translation>New Size: %1</translation>
+    </message>
+    <message>
+        <source>Rogner</source>
+        <translation>Trim</translation>
+    </message>
+    <message>
+        <source>D&apos;après</source>
+        <translation>Based On</translation>
+    </message>
+    <message>
+        <source>Pixels transparents</source>
+        <translation>Transparent Pixels</translation>
+    </message>
+    <message>
+        <source>Couleur du pixel supérieur gauche</source>
+        <translation>Top Left Pixel Color</translation>
+    </message>
+    <message>
+        <source>Couleur du pixel inférieur droit</source>
+        <translation>Bottom Right Pixel Color</translation>
+    </message>
+    <message>
+        <source>Haut</source>
+        <translation>Top</translation>
+    </message>
+    <message>
+        <source>Gauche</source>
+        <translation>Left</translation>
+    </message>
+    <message>
+        <source>Bas</source>
+        <translation>Bottom</translation>
+    </message>
+    <message>
+        <source>Droite</source>
+        <translation>Right</translation>
+    </message>
+    <message>
+        <source>Rotation de la zone de travail</source>
+        <translation>Rotate Canvas</translation>
+    </message>
+    <message>
+        <source>Angle :</source>
+        <translation>Angle:</translation>
+    </message>
+    <message>
+        <source>Horaire</source>
+        <translation>°CW</translation>
+    </message>
+    <message>
+        <source>Antihoraire</source>
+        <translation>°CCW</translation>
+    </message>
+    <message>
+        <source>Avertissement : aucun pixel n&apos;est sélectionné à plus de 50 %. Les contours de la sélection ne seront pas visibles.</source>
+        <translation>Warning: no pixel is more than 50% selected. The selection edges will not be visible.</translation>
+    </message>
+    <message>
+        <source>pixels</source>
+        <translation>pixels</translation>
+    </message>
+    <message>
+        <source>Appliquer l&apos;effet aux limites de la zone de travail</source>
+        <translation>Apply effect to canvas bounds</translation>
+    </message>
+    <message>
+        <source>Verrouiller les calques</source>
+        <translation>Lock Layers</translation>
+    </message>
+    <message>
+        <source>Verrouiller :</source>
+        <translation>Lock:</translation>
+    </message>
+    <message>
+        <source>Transparence</source>
+        <translation>Transparency</translation>
+    </message>
+    <message>
+        <source>Image</source>
+        <translation>Image</translation>
+    </message>
+    <message>
+        <source>Position</source>
+        <translation>Position</translation>
+    </message>
+    <message>
+        <source>Imbrication automatique</source>
+        <translation>Artboard Auto-Nest</translation>
+    </message>
+    <message>
+        <source>Tout</source>
+        <translation>All</translation>
+    </message>
+    <message>
+        <source>Utiliser le calque précédent pour créer un masque d&apos;écrêtage</source>
+        <translation>Use Previous Layer to Create Clipping Mask</translation>
+    </message>
+    <message>
+        <source>Nom :</source>
+        <translation>Name:</translation>
+    </message>
+    <message>
+        <source>Couleur :</source>
+        <translation>Color:</translation>
+    </message>
+    <message>
+        <source>Mode :</source>
+        <translation>Mode:</translation>
+    </message>
+    <message>
+        <source>Opacité :</source>
+        <translation>Opacity:</translation>
+    </message>
+    <message>
+        <source>Remplir avec une couleur neutre pour le mode %1 (%2)</source>
+        <translation>Fill with Mode-Neutral Color (%1) for %2</translation>
+    </message>
+    <message>
+        <source>(Il n&apos;existe aucune couleur neutre pour le mode %1.)</source>
+        <translation>(No neutral color exists for %1 mode.)</translation>
+    </message>
+    <message>
+        <source>Nouveau groupe d&apos;après des calques</source>
+        <translation>New Group from Layers</translation>
+    </message>
+    <message>
+        <source>Nouveau groupe</source>
+        <translation>New Group</translation>
+    </message>
+    <message>
+        <source>Nouveau calque</source>
+        <translation>New Layer</translation>
+    </message>
+    <message>
+        <source>blanc</source>
+        <translation>white</translation>
+    </message>
+    <message>
+        <source>noir</source>
+        <translation>black</translation>
+    </message>
+    <message>
+        <source>gris à 50 %</source>
+        <translation>50% gray</translation>
+    </message>
+    <message>
+        <source>Imagine</source>
+        <translation>Imagine</translation>
+    </message>
+    <message>
+        <source>Supprimer le groupe et son contenu, ou le groupe seulement ?</source>
+        <translation>Delete the group and its contents, or the group only?</translation>
+    </message>
+    <message>
+        <source>Groupe et contenu</source>
+        <translation>Group and Contents</translation>
+    </message>
+    <message>
+        <source>Groupe seulement</source>
+        <translation>Group Only</translation>
+    </message>
+    <message>
+        <source>Annuler</source>
+        <translation>Cancel</translation>
+    </message>
+</context>
+<context>
+    <name>ImageProcessorDialog</name>
+    <message>
+        <source>Processeur d&apos;images</source>
+        <translation>Image Processor</translation>
+    </message>
+    <message>
+        <source>Utiliser les images ouvertes</source>
+        <translation>Use Open Images</translation>
+    </message>
+    <message>
+        <source>Inclure tous les sous-dossiers</source>
+        <translation>Include All sub-folders</translation>
+    </message>
+    <message>
+        <source>Sélectionner un dossier…</source>
+        <translation>Select Folder…</translation>
+    </message>
+    <message>
+        <source>Ouvrir la première image pour appliquer les paramètres</source>
+        <translation>Open first image to apply settings</translation>
+    </message>
+    <message>
+        <source>Sélectionner les images à traiter</source>
+        <translation>Select the images to process</translation>
+    </message>
+    <message>
+        <source>Enregistrer au même emplacement</source>
+        <translation>Save in Same Location</translation>
+    </message>
+    <message>
+        <source>Conserver la structure de dossiers</source>
+        <translation>Keep folder structure</translation>
+    </message>
+    <message>
+        <source>Sélectionner l&apos;emplacement d&apos;enregistrement des images traitées</source>
+        <translation>Select location to save processed images</translation>
+    </message>
+    <message>
+        <source>Enregistrer au format JPEG</source>
+        <translation>Save as JPEG</translation>
+    </message>
+    <message>
+        <source>Redimensionner</source>
+        <translation>Resize to Fit</translation>
+    </message>
+    <message>
+        <source>Convertir le profil en sRVB</source>
+        <translation>Convert Profile to sRGB</translation>
+    </message>
+    <message>
+        <source>Qualité :</source>
+        <translation>Quality:</translation>
+    </message>
+    <message>
+        <source>L :</source>
+        <translation>W:</translation>
+    </message>
+    <message>
+        <source>H :</source>
+        <translation>H:</translation>
+    </message>
+    <message>
+        <source>Enregistrer au format PSD</source>
+        <translation>Save as PSD</translation>
+    </message>
+    <message>
+        <source>Maximiser la compatibilité</source>
+        <translation>Maximize Compatibility</translation>
+    </message>
+    <message>
+        <source>Enregistrer au format TIFF</source>
+        <translation>Save as TIFF</translation>
+    </message>
+    <message>
+        <source>Compression LZW</source>
+        <translation>LZW Compression</translation>
+    </message>
+    <message>
+        <source>Type de fichier</source>
+        <translation>File Type</translation>
+    </message>
+    <message>
+        <source>Exécuter l&apos;action :</source>
+        <translation>Run Action:</translation>
+    </message>
+    <message>
+        <source>Actions par défaut</source>
+        <translation>Default Actions</translation>
+    </message>
+    <message>
+        <source>Vignette (sélection)</source>
+        <translation>Thumbnail (selection)</translation>
+    </message>
+    <message>
+        <source>Informations de copyright :</source>
+        <translation>Copyright Info:</translation>
+    </message>
+    <message>
+        <source>Inclure le profil ICC</source>
+        <translation>Include ICC Profile</translation>
+    </message>
+    <message>
+        <source>Préférences</source>
+        <translation>Preferences</translation>
+    </message>
+    <message>
+        <source>Exécuter</source>
+        <translation>Run</translation>
+    </message>
+    <message>
+        <source>Annuler</source>
+        <translation>Cancel</translation>
+    </message>
+    <message>
+        <source>Charger…</source>
+        <translation>Load…</translation>
+    </message>
+    <message>
+        <source>Enregistrer…</source>
+        <translation>Save…</translation>
+    </message>
+    <message>
+        <source>Sélectionner un dossier</source>
+        <translation>Select Folder</translation>
+    </message>
+    <message>
+        <source>Vous devez enregistrer au moins un type de fichier.</source>
+        <translation>You must save at least one file type.</translation>
+    </message>
+    <message>
+        <source>Sélectionnez un dossier source.</source>
+        <translation>Select a source folder.</translation>
+    </message>
+    <message>
+        <source>Sélectionnez un dossier de destination.</source>
+        <translation>Select a destination folder.</translation>
+    </message>
+    <message>
+        <source>Indiquez une largeur et une hauteur pour le redimensionnement.</source>
+        <translation>Enter a width and a height for resizing.</translation>
+    </message>
+</context>
+<context>
+    <name>InfoPanel</name>
+    <message>
+        <source>Mode de la lecture</source>
+        <translation>Readout Mode</translation>
+    </message>
+    <message>
+        <source>X :</source>
+        <translation>X:</translation>
+    </message>
+    <message>
+        <source>Y :</source>
+        <translation>Y:</translation>
+    </message>
+    <message>
+        <source>L :</source>
+        <translation>W:</translation>
+    </message>
+    <message>
+        <source>H :</source>
+        <translation>H:</translation>
+    </message>
+    <message>
+        <source> Mo</source>
+        <translation> MB</translation>
+    </message>
+    <message>
+        <source> Ko</source>
+        <translation> KB</translation>
+    </message>
+    <message>
+        <source>8 bits</source>
+        <translation>8-bit</translation>
+    </message>
+    <message>
+        <source>Doc : %1/%2</source>
+        <translation>Doc: %1/%2</translation>
+    </message>
+    <message>
+        <source>Doc : %1</source>
+        <translation>Doc: %1</translation>
+    </message>
+    <message>
+        <source>Couleurs réelles</source>
+        <translation>Actual Color</translation>
+    </message>
+    <message>
+        <source>Couleurs d&apos;épreuve</source>
+        <translation>Proof Colors</translation>
+    </message>
+    <message>
+        <source>Niveaux de gris</source>
+        <translation>Grayscale</translation>
+    </message>
+    <message>
+        <source>Couleurs RVB</source>
+        <translation>RGB Color</translation>
+    </message>
+    <message>
+        <source>Couleurs Web</source>
+        <translation>Web Color</translation>
+    </message>
+    <message>
+        <source>Couleurs TSL</source>
+        <translation>HSB Color</translation>
+    </message>
+    <message>
+        <source>Couleurs CMJN</source>
+        <translation>CMYK Color</translation>
+    </message>
+    <message>
+        <source>Couleurs Lab</source>
+        <translation>Lab Color</translation>
+    </message>
+    <message>
+        <source>Total d&apos;encre</source>
+        <translation>Total Ink</translation>
+    </message>
+    <message>
+        <source>Opacité</source>
+        <translation>Opacity</translation>
+    </message>
+    <message>
+        <source>N :</source>
+        <translation>K:</translation>
+    </message>
+    <message>
+        <source>R :</source>
+        <translation>R:</translation>
+    </message>
+    <message>
+        <source>V :</source>
+        <translation>G:</translation>
+    </message>
+    <message>
+        <source>B :</source>
+        <translation>B:</translation>
+    </message>
+    <message>
+        <source>T :</source>
+        <translation>H:</translation>
+    </message>
+    <message>
+        <source>S :</source>
+        <translation>S:</translation>
+    </message>
+    <message>
+        <source>C :</source>
+        <translation>C:</translation>
+    </message>
+    <message>
+        <source>M :</source>
+        <translation>M:</translation>
+    </message>
+    <message>
+        <source>J :</source>
+        <translation>Y:</translation>
+    </message>
+    <message>
+        <source>a :</source>
+        <translation>a:</translation>
+    </message>
+    <message>
+        <source>b :</source>
+        <translation>b:</translation>
+    </message>
+    <message>
+        <source>TE :</source>
+        <translation>Ink:</translation>
+    </message>
+    <message>
+        <source>Op :</source>
+        <translation>Op:</translation>
+    </message>
+    <message>
+        <source>Supprimer</source>
+        <translation>Delete</translation>
+    </message>
+</context>
+<context>
+    <name>LayerColor</name>
+    <message>
+        <source>Aucune couleur</source>
+        <translation>No Color</translation>
+    </message>
+    <message>
+        <source>Rouge</source>
+        <translation>Red</translation>
+    </message>
+    <message>
+        <source>Orange</source>
+        <translation>Orange</translation>
+    </message>
+    <message>
+        <source>Jaune</source>
+        <translation>Yellow</translation>
+    </message>
+    <message>
+        <source>Vert</source>
+        <translation>Green</translation>
+    </message>
+    <message>
+        <source>Vert d&apos;eau</source>
+        <translation>Teal</translation>
+    </message>
+    <message>
+        <source>Bleu</source>
+        <translation>Blue</translation>
+    </message>
+    <message>
+        <source>Indigo</source>
+        <translation>Indigo</translation>
+    </message>
+    <message>
+        <source>Magenta</source>
+        <translation>Magenta</translation>
+    </message>
+    <message>
+        <source>Fuchsia</source>
+        <translation>Fuchsia</translation>
+    </message>
+    <message>
+        <source>Violet</source>
+        <translation>Violet</translation>
+    </message>
+    <message>
+        <source>Gris</source>
+        <translation>Gray</translation>
+    </message>
+</context>
+<context>
+    <name>LayerStyleDialog</name>
+    <message>
+        <source>Style de calque</source>
+        <translation>Layer Style</translation>
+    </message>
+    <message>
+        <source>Ajouter un effet</source>
+        <translation>Add an Effect</translation>
+    </message>
+    <message>
+        <source>Monter l&apos;effet</source>
+        <translation>Move Effect Up</translation>
+    </message>
+    <message>
+        <source>Descendre l&apos;effet</source>
+        <translation>Move Effect Down</translation>
+    </message>
+    <message>
+        <source>Supprimer l&apos;effet</source>
+        <translation>Delete Effect</translation>
+    </message>
+    <message>
+        <source>OK</source>
+        <translation>OK</translation>
+    </message>
+    <message>
+        <source>Annuler</source>
+        <translation>Cancel</translation>
+    </message>
+    <message>
+        <source>Nouveau style…</source>
+        <translation>New Style…</translation>
+    </message>
+    <message>
+        <source>Aperçu</source>
+        <translation>Preview</translation>
+    </message>
+    <message>
+        <source>Ajouter une nouvelle occurrence de cet effet</source>
+        <translation>Add another instance of this effect</translation>
+    </message>
+    <message>
+        <source>Styles</source>
+        <translation>Styles</translation>
+    </message>
+    <message>
+        <source>Options de fusion</source>
+        <translation>Blending Options</translation>
+    </message>
+    <message>
+        <source>Contour</source>
+        <translation>Contour</translation>
+    </message>
+    <message>
+        <source>Texture</source>
+        <translation>Texture</translation>
+    </message>
+    <message>
+        <source>Définir la couleur</source>
+        <translation>Set color</translation>
+    </message>
+    <message>
+        <source>Sélecteur de couleurs</source>
+        <translation>Color Picker</translation>
+    </message>
+    <message>
+        <source>Utiliser l&apos;éclairage global</source>
+        <translation>Use Global Light</translation>
+    </message>
+    <message>
+        <source>Angle :</source>
+        <translation>Angle:</translation>
+    </message>
+    <message>
+        <source>Lissé</source>
+        <translation>Smoothed</translation>
+    </message>
+    <message>
+        <source>Cliquez pour modifier le dégradé</source>
+        <translation>Click to edit the gradient</translation>
+    </message>
+    <message>
+        <source>Dégradé :</source>
+        <translation>Gradient:</translation>
+    </message>
+    <message>
+        <source>Personnalisé</source>
+        <translation>Custom</translation>
+    </message>
+    <message>
+        <source>Motif :</source>
+        <translation>Pattern:</translation>
+    </message>
+    <message>
+        <source>Linéaire</source>
+        <translation>Linear</translation>
+    </message>
+    <message>
+        <source>Radial</source>
+        <translation>Radial</translation>
+    </message>
+    <message>
+        <source>Incliné</source>
+        <translation>Angle</translation>
+    </message>
+    <message>
+        <source>Réfléchi</source>
+        <translation>Reflected</translation>
+    </message>
+    <message>
+        <source>Losange</source>
+        <translation>Diamond</translation>
+    </message>
+    <message>
+        <source>Définir par défaut</source>
+        <translation>Make Default</translation>
+    </message>
+    <message>
+        <source>Rétablir les valeurs par défaut</source>
+        <translation>Reset to Default</translation>
+    </message>
+    <message>
+        <source>Options de fusion générales</source>
+        <translation>General Blending</translation>
+    </message>
+    <message>
+        <source>Mode de fusion :</source>
+        <translation>Blend Mode:</translation>
+    </message>
+    <message>
+        <source>Opacité :</source>
+        <translation>Opacity:</translation>
+    </message>
+    <message>
+        <source>Fusion avancée</source>
+        <translation>Advanced Blending</translation>
+    </message>
+    <message>
+        <source>Opacité du fond :</source>
+        <translation>Fill Opacity:</translation>
+    </message>
+    <message>
+        <source>R</source>
+        <translation>R</translation>
+    </message>
+    <message>
+        <source>V</source>
+        <translation>G</translation>
+    </message>
+    <message>
+        <source>B</source>
+        <translation>B</translation>
+    </message>
+    <message>
+        <source>Couches :</source>
+        <translation>Channels:</translation>
+    </message>
+    <message>
+        <source>Sans</source>
+        <translation>None</translation>
+    </message>
+    <message>
+        <source>Faible</source>
+        <translation>Shallow</translation>
+    </message>
+    <message>
+        <source>Fort</source>
+        <translation>Deep</translation>
+    </message>
+    <message>
+        <source>Masquage :</source>
+        <translation>Knockout:</translation>
+    </message>
+    <message>
+        <source>Fusionner les effets intérieurs en tant que groupe</source>
+        <translation>Blend Interior Effects as Group</translation>
+    </message>
+    <message>
+        <source>Fusionner les calques écrêtés en tant que groupe</source>
+        <translation>Blend Clipped Layers as Group</translation>
+    </message>
+    <message>
+        <source>Les calques transparents définissent la forme</source>
+        <translation>Transparency Shapes Layer</translation>
+    </message>
+    <message>
+        <source>Le masque de fusion masque les effets</source>
+        <translation>Layer Mask Hides Effects</translation>
+    </message>
+    <message>
+        <source>Le masque vectoriel masque les effets</source>
+        <translation>Vector Mask Hides Effects</translation>
+    </message>
+    <message>
+        <source>Fusion conditionnelle</source>
+        <translation>Blend If</translation>
+    </message>
+    <message>
+        <source>Gris</source>
+        <translation>Gray</translation>
+    </message>
+    <message>
+        <source>Rouge</source>
+        <translation>Red</translation>
+    </message>
+    <message>
+        <source>Vert</source>
+        <translation>Green</translation>
+    </message>
+    <message>
+        <source>Bleu</source>
+        <translation>Blue</translation>
+    </message>
+    <message>
+        <source>Fusion si :</source>
+        <translation>Blend If:</translation>
+    </message>
+    <message>
+        <source>Ce calque :</source>
+        <translation>This Layer:</translation>
+    </message>
+    <message>
+        <source>Calque sous-jacent :</source>
+        <translation>Underlying Layer:</translation>
+    </message>
+    <message>
+        <source>Structure</source>
+        <translation>Structure</translation>
+    </message>
+    <message>
+        <source>Style :</source>
+        <translation>Style:</translation>
+    </message>
+    <message>
+        <source>Biseau externe</source>
+        <translation>Outer Bevel</translation>
+    </message>
+    <message>
+        <source>Biseau interne</source>
+        <translation>Inner Bevel</translation>
+    </message>
+    <message>
+        <source>Estampage</source>
+        <translation>Emboss</translation>
+    </message>
+    <message>
+        <source>Estampage oreiller</source>
+        <translation>Pillow Emboss</translation>
+    </message>
+    <message>
+        <source>Estampage du contour</source>
+        <translation>Stroke Emboss</translation>
+    </message>
+    <message>
+        <source>Technique :</source>
+        <translation>Technique:</translation>
+    </message>
+    <message>
+        <source>Lisse</source>
+        <translation>Smooth</translation>
+    </message>
+    <message>
+        <source>Ciselé dur</source>
+        <translation>Chisel Hard</translation>
+    </message>
+    <message>
+        <source>Ciselé doux</source>
+        <translation>Chisel Soft</translation>
+    </message>
+    <message>
+        <source>Profondeur :</source>
+        <translation>Depth:</translation>
+    </message>
+    <message>
+        <source>Haut</source>
+        <translation>Up</translation>
+    </message>
+    <message>
+        <source>Bas</source>
+        <translation>Down</translation>
+    </message>
+    <message>
+        <source>Direction :</source>
+        <translation>Direction:</translation>
+    </message>
+    <message>
+        <source>Taille :</source>
+        <translation>Size:</translation>
+    </message>
+    <message>
+        <source>px</source>
+        <translation>px</translation>
+    </message>
+    <message>
+        <source>Flou :</source>
+        <translation>Soften:</translation>
+    </message>
+    <message>
+        <source>Ombrage</source>
+        <translation>Shading</translation>
+    </message>
+    <message>
+        <source>Altitude :</source>
+        <translation>Altitude:</translation>
+    </message>
+    <message>
+        <source>Contour brillant :</source>
+        <translation>Gloss Contour:</translation>
+    </message>
+    <message>
+        <source>Mode tons clairs :</source>
+        <translation>Highlight Mode:</translation>
+    </message>
+    <message>
+        <source>Mode tons foncés :</source>
+        <translation>Shadow Mode:</translation>
+    </message>
+    <message>
+        <source>Éléments</source>
+        <translation>Elements</translation>
+    </message>
+    <message>
+        <source>Contour :</source>
+        <translation>Contour:</translation>
+    </message>
+    <message>
+        <source>Étendue :</source>
+        <translation>Range:</translation>
+    </message>
+    <message>
+        <source>Échelle :</source>
+        <translation>Scale:</translation>
+    </message>
+    <message>
+        <source>Inverser</source>
+        <translation>Invert</translation>
+    </message>
+    <message>
+        <source>Lier au calque</source>
+        <translation>Link with Layer</translation>
+    </message>
+    <message>
+        <source>Position :</source>
+        <translation>Position:</translation>
+    </message>
+    <message>
+        <source>Extérieur</source>
+        <translation>Outside</translation>
+    </message>
+    <message>
+        <source>Intérieur</source>
+        <translation>Inside</translation>
+    </message>
+    <message>
+        <source>Centre</source>
+        <translation>Center</translation>
+    </message>
+    <message>
+        <source>Surimpression</source>
+        <translation>Overprint</translation>
+    </message>
+    <message>
+        <source>Type de remplissage :</source>
+        <translation>Fill Type:</translation>
+    </message>
+    <message>
+        <source>Couleur</source>
+        <translation>Color</translation>
+    </message>
+    <message>
+        <source>Dégradé</source>
+        <translation>Gradient</translation>
+    </message>
+    <message>
+        <source>Motif</source>
+        <translation>Pattern</translation>
+    </message>
+    <message>
+        <source>Couleur :</source>
+        <translation>Color:</translation>
+    </message>
+    <message>
+        <source>Forme éclatée</source>
+        <translation>Shape Burst</translation>
+    </message>
+    <message>
+        <source>Aligner sur le calque</source>
+        <translation>Align with Layer</translation>
+    </message>
+    <message>
+        <source>Distance :</source>
+        <translation>Distance:</translation>
+    </message>
+    <message>
+        <source>Grossi :</source>
+        <translation>Choke:</translation>
+    </message>
+    <message>
+        <source>Maigri :</source>
+        <translation>Spread:</translation>
+    </message>
+    <message>
+        <source>Qualité</source>
+        <translation>Quality</translation>
+    </message>
+    <message>
+        <source>Bruit :</source>
+        <translation>Noise:</translation>
+    </message>
+    <message>
+        <source>Le calque masque l&apos;ombre portée</source>
+        <translation>Layer Knocks Out Drop Shadow</translation>
+    </message>
+    <message>
+        <source>Plus flou</source>
+        <translation>Softer</translation>
+    </message>
+    <message>
+        <source>Précise</source>
+        <translation>Precise</translation>
+    </message>
+    <message>
+        <source>Source :</source>
+        <translation>Source:</translation>
+    </message>
+    <message>
+        <source>Variation :</source>
+        <translation>Jitter:</translation>
+    </message>
+    <message>
+        <source>Simuler</source>
+        <translation>Simulate</translation>
+    </message>
+    <message>
+        <source>Méthode :</source>
+        <translation>Technique:</translation>
+    </message>
+    <message>
+        <source>Perceptive</source>
+        <translation>Perceptual</translation>
+    </message>
+    <message>
+        <source>Classique</source>
+        <translation>Classic</translation>
+    </message>
+</context>
+<context>
+    <name>LayersPanel</name>
+    <message>
+        <source>Type</source>
+        <translation>Kind</translation>
+    </message>
+    <message>
+        <source>Nom</source>
+        <translation>Name</translation>
+    </message>
+    <message>
+        <source>Effet</source>
+        <translation>Effect</translation>
+    </message>
+    <message>
+        <source>Mode</source>
+        <translation>Mode</translation>
+    </message>
+    <message>
+        <source>Attribut</source>
+        <translation>Attribute</translation>
+    </message>
+    <message>
+        <source>Couleur</source>
+        <translation>Color</translation>
+    </message>
+    <message>
+        <source>Objet dynamique</source>
+        <translation>Smart Object</translation>
+    </message>
+    <message>
+        <source>Sélectionné</source>
+        <translation>Selected</translation>
+    </message>
+    <message>
+        <source>Plan de travail</source>
+        <translation>Artboard</translation>
+    </message>
+    <message>
+        <source>Filtre pour les calques de pixels</source>
+        <translation>Filter for Pixel Layers</translation>
+    </message>
+    <message>
+        <source>Filtre pour les calques de réglage</source>
+        <translation>Filter for Adjustment Layers</translation>
+    </message>
+    <message>
+        <source>Filtre pour les calques de texte</source>
+        <translation>Filter for Type Layers</translation>
+    </message>
+    <message>
+        <source>Filtre pour les calques de forme</source>
+        <translation>Filter for Shape Layers</translation>
+    </message>
+    <message>
+        <source>Filtre pour les objets dynamiques</source>
+        <translation>Filter for Smart Objects</translation>
+    </message>
+    <message>
+        <source>Visible</source>
+        <translation>Visible</translation>
+    </message>
+    <message>
+        <source>Invisible</source>
+        <translation>Hidden</translation>
+    </message>
+    <message>
+        <source>Verrouillé</source>
+        <translation>Locked</translation>
+    </message>
+    <message>
+        <source>Déverrouillé</source>
+        <translation>Unlocked</translation>
+    </message>
+    <message>
+        <source>Vide</source>
+        <translation>Empty</translation>
+    </message>
+    <message>
+        <source>Lié</source>
+        <translation>Linked</translation>
+    </message>
+    <message>
+        <source>Écrêté</source>
+        <translation>Clipped</translation>
+    </message>
+    <message>
+        <source>Masque de fusion</source>
+        <translation>Layer Mask</translation>
+    </message>
+    <message>
+        <source>Masque vectoriel</source>
+        <translation>Vector Mask</translation>
+    </message>
+    <message>
+        <source>Effets de calque</source>
+        <translation>Layer Effects</translation>
+    </message>
+    <message>
+        <source>Aucune couleur</source>
+        <translation>No Color</translation>
+    </message>
+    <message>
+        <source>Rouge</source>
+        <translation>Red</translation>
+    </message>
+    <message>
+        <source>Orange</source>
+        <translation>Orange</translation>
+    </message>
+    <message>
+        <source>Jaune</source>
+        <translation>Yellow</translation>
+    </message>
+    <message>
+        <source>Vert</source>
+        <translation>Green</translation>
+    </message>
+    <message>
+        <source>Bleu</source>
+        <translation>Blue</translation>
+    </message>
+    <message>
+        <source>Violet</source>
+        <translation>Violet</translation>
+    </message>
+    <message>
+        <source>Gris</source>
+        <translation>Gray</translation>
+    </message>
+    <message>
+        <source>Activer/désactiver le filtrage des calques</source>
+        <translation>Turn layer filtering on/off</translation>
+    </message>
+    <message>
+        <source>Définir le mode de fusion du calque</source>
+        <translation>Set the blending mode for the layer</translation>
+    </message>
+    <message>
+        <source>Opacité :</source>
+        <translation>Opacity:</translation>
+    </message>
+    <message>
+        <source>Verrou :</source>
+        <translation>Lock:</translation>
+    </message>
+    <message>
+        <source>Verrouiller les pixels transparents</source>
+        <translation>Lock transparent pixels</translation>
+    </message>
+    <message>
+        <source>Verrouiller les pixels de l&apos;image</source>
+        <translation>Lock image pixels</translation>
+    </message>
+    <message>
+        <source>Verrouiller la position</source>
+        <translation>Lock position</translation>
+    </message>
+    <message>
+        <source>Tout verrouiller</source>
+        <translation>Lock all</translation>
+    </message>
+    <message>
+        <source>Empêcher l&apos;imbrication automatique dans les plans de travail</source>
+        <translation>Prevent auto-nesting into and out of artboards</translation>
+    </message>
+    <message>
+        <source>Fond :</source>
+        <translation>Fill:</translation>
+    </message>
+    <message>
+        <source>Lier les calques</source>
+        <translation>Link Layers</translation>
+    </message>
+    <message>
+        <source>Ajouter un style de calque</source>
+        <translation>Add a layer style</translation>
+    </message>
+    <message>
+        <source>Ajouter un masque de fusion</source>
+        <translation>Add layer mask</translation>
+    </message>
+    <message>
+        <source>Créer un calque de remplissage ou de réglage</source>
+        <translation>Create new fill or adjustment layer</translation>
+    </message>
+    <message>
+        <source>Créer un groupe</source>
+        <translation>Create a new group</translation>
+    </message>
+    <message>
+        <source>Créer un calque</source>
+        <translation>Create a new layer</translation>
+    </message>
+    <message>
+        <source>Supprimer le calque</source>
+        <translation>Delete layer</translation>
+    </message>
+    <message>
+        <source>Effets</source>
+        <translation>Effects</translation>
+    </message>
+    <message>
+        <source>Calque 0</source>
+        <translation>Layer 0</translation>
+    </message>
+</context>
+<context>
+    <name>LensDialog</name>
+    <message>
+        <source>Correction de l&apos;objectif</source>
+        <translation>Lens Correction</translation>
+    </message>
+    <message>
+        <source>Outil Suppression de la déformation</source>
+        <translation>Remove Distortion Tool</translation>
+    </message>
+    <message>
+        <source>Outil Redressement</source>
+        <translation>Straighten Tool</translation>
+    </message>
+    <message>
+        <source>Outil Déplacement de la grille</source>
+        <translation>Move Grid Tool</translation>
+    </message>
+    <message>
+        <source>Outil Main</source>
+        <translation>Hand Tool</translation>
+    </message>
+    <message>
+        <source>Outil Zoom</source>
+        <translation>Zoom Tool</translation>
+    </message>
+    <message>
+        <source>Zoom arrière</source>
+        <translation>Zoom Out</translation>
+    </message>
+    <message>
+        <source>Zoom avant</source>
+        <translation>Zoom In</translation>
+    </message>
+    <message>
+        <source>Aperçu</source>
+        <translation>Preview</translation>
+    </message>
+    <message>
+        <source>Afficher la grille</source>
+        <translation>Show Grid</translation>
+    </message>
+    <message>
+        <source>Taille :</source>
+        <translation>Size:</translation>
+    </message>
+    <message>
+        <source>Couleur :</source>
+        <translation>Color:</translation>
+    </message>
+    <message>
+        <source>Couleur de la grille</source>
+        <translation>Grid color</translation>
+    </message>
+    <message>
+        <source>OK</source>
+        <translation>OK</translation>
+    </message>
+    <message>
+        <source>Annuler</source>
+        <translation>Cancel</translation>
+    </message>
+    <message>
+        <source>Correction</source>
+        <translation>Correction</translation>
+    </message>
+    <message>
+        <source>Déformation géométrique</source>
+        <translation>Geometric Distortion</translation>
+    </message>
+    <message>
+        <source>Aberration chromatique</source>
+        <translation>Chromatic Aberration</translation>
+    </message>
+    <message>
+        <source>Vignetage</source>
+        <translation>Vignette</translation>
+    </message>
+    <message>
+        <source>Mise à l&apos;échelle auto de l&apos;image</source>
+        <translation>Auto Scale Image</translation>
+    </message>
+    <message>
+        <source>Extension du contour</source>
+        <translation>Edge</translation>
+    </message>
+    <message>
+        <source>Transparence</source>
+        <translation>Transparency</translation>
+    </message>
+    <message>
+        <source>Couleur noire</source>
+        <translation>Black Color</translation>
+    </message>
+    <message>
+        <source>Couleur blanche</source>
+        <translation>White Color</translation>
+    </message>
+    <message>
+        <source>Contour :</source>
+        <translation>Edge:</translation>
+    </message>
+    <message>
+        <source>Critères de recherche</source>
+        <translation>Search Criteria</translation>
+    </message>
+    <message>
+        <source>Fabricant de l&apos;appareil</source>
+        <translation>Camera Make</translation>
+    </message>
+    <message>
+        <source>Modèle d&apos;appareil</source>
+        <translation>Camera Model</translation>
+    </message>
+    <message>
+        <source>Modèle d&apos;objectif</source>
+        <translation>Lens Model</translation>
+    </message>
+    <message>
+        <source>Tout</source>
+        <translation>All</translation>
+    </message>
+    <message>
+        <source>Profils d&apos;objectif</source>
+        <translation>Lens Profiles</translation>
+    </message>
+    <message>
+        <source>Aucun</source>
+        <translation>None</translation>
+    </message>
+    <message>
+        <source>Rechercher en ligne</source>
+        <translation>Search Online</translation>
+    </message>
+    <message>
+        <source>Correction automatique</source>
+        <translation>Auto Correction</translation>
+    </message>
+    <message>
+        <source>Paramètres :</source>
+        <translation>Settings:</translation>
+    </message>
+    <message>
+        <source>Par défaut</source>
+        <translation>Default</translation>
+    </message>
+    <message>
+        <source>Correction précédente</source>
+        <translation>Previous Correction</translation>
+    </message>
+    <message>
+        <source>Personnalisé</source>
+        <translation>Custom</translation>
+    </message>
+    <message>
+        <source>Géométrie</source>
+        <translation>Geometry</translation>
+    </message>
+    <message>
+        <source>Supprimer la déformation</source>
+        <translation>Remove Distortion</translation>
+    </message>
+    <message>
+        <source>Corriger la frange rouge/cyan</source>
+        <translation>Fix Red/Cyan Fringe</translation>
+    </message>
+    <message>
+        <source>Corriger la frange vert/magenta</source>
+        <translation>Fix Green/Magenta Fringe</translation>
+    </message>
+    <message>
+        <source>Corriger la frange bleu/jaune</source>
+        <translation>Fix Blue/Yellow Fringe</translation>
+    </message>
+    <message>
+        <source>Quantité</source>
+        <translation>Amount</translation>
+    </message>
+    <message>
+        <source>plus sombre</source>
+        <translation>Darken</translation>
+    </message>
+    <message>
+        <source>plus clair</source>
+        <translation>Lighten</translation>
+    </message>
+    <message>
+        <source>Milieu</source>
+        <translation>Midpoint</translation>
+    </message>
+    <message>
+        <source>Transformer</source>
+        <translation>Transform</translation>
+    </message>
+    <message>
+        <source>Perspective verticale</source>
+        <translation>Vertical Perspective</translation>
+    </message>
+    <message>
+        <source>Perspective horizontale</source>
+        <translation>Horizontal Perspective</translation>
+    </message>
+    <message>
+        <source>Angle :</source>
+        <translation>Angle:</translation>
+    </message>
+    <message>
+        <source>Échelle</source>
+        <translation>Scale</translation>
+    </message>
+</context>
+<context>
+    <name>LiquifyDialog</name>
+    <message>
+        <source>Rouge</source>
+        <translation>Red</translation>
+    </message>
+    <message>
+        <source>Jaune</source>
+        <translation>Yellow</translation>
+    </message>
+    <message>
+        <source>Vert</source>
+        <translation>Green</translation>
+    </message>
+    <message>
+        <source>Cyan</source>
+        <translation>Cyan</translation>
+    </message>
+    <message>
+        <source>Bleu</source>
+        <translation>Blue</translation>
+    </message>
+    <message>
+        <source>Magenta</source>
+        <translation>Magenta</translation>
+    </message>
+    <message>
+        <source>Gris</source>
+        <translation>Gray</translation>
+    </message>
+    <message>
+        <source>Fluidité</source>
+        <translation>Liquify</translation>
+    </message>
+    <message>
+        <source>Outil Déformation avant</source>
+        <translation>Forward Warp Tool</translation>
+    </message>
+    <message>
+        <source>Outil Reconstruction</source>
+        <translation>Reconstruct Tool</translation>
+    </message>
+    <message>
+        <source>Outil Lissage</source>
+        <translation>Smooth Tool</translation>
+    </message>
+    <message>
+        <source>Outil Tourbillon horaire</source>
+        <translation>Twirl Clockwise Tool</translation>
+    </message>
+    <message>
+        <source>Outil Contraction</source>
+        <translation>Pucker Tool</translation>
+    </message>
+    <message>
+        <source>Outil Dilatation</source>
+        <translation>Bloat Tool</translation>
+    </message>
+    <message>
+        <source>Outil Décalage à gauche</source>
+        <translation>Push Left Tool</translation>
+    </message>
+    <message>
+        <source>Outil Masque de blocage</source>
+        <translation>Freeze Mask Tool</translation>
+    </message>
+    <message>
+        <source>Outil Masque de libération</source>
+        <translation>Thaw Mask Tool</translation>
+    </message>
+    <message>
+        <source>Outil Visage</source>
+        <translation>Face Tool</translation>
+    </message>
+    <message>
+        <source>Outil Main</source>
+        <translation>Hand Tool</translation>
+    </message>
+    <message>
+        <source>Outil Zoom</source>
+        <translation>Zoom Tool</translation>
+    </message>
+    <message>
+        <source>Options de la forme</source>
+        <translation>Brush Tool Options</translation>
+    </message>
+    <message>
+        <source>Taille :</source>
+        <translation>Size:</translation>
+    </message>
+    <message>
+        <source>Densité :</source>
+        <translation>Density:</translation>
+    </message>
+    <message>
+        <source>Pression :</source>
+        <translation>Pressure:</translation>
+    </message>
+    <message>
+        <source>Vitesse :</source>
+        <translation>Rate:</translation>
+    </message>
+    <message>
+        <source>Pression du stylet</source>
+        <translation>Stylus Pressure</translation>
+    </message>
+    <message>
+        <source>Verrouiller les bords</source>
+        <translation>Pin Edges</translation>
+    </message>
+    <message>
+        <source>Fluidité de visage</source>
+        <translation>Face-Aware Liquify</translation>
+    </message>
+    <message>
+        <source>Aucun visage détecté</source>
+        <translation>No Faces Detected</translation>
+    </message>
+    <message>
+        <source>Sélectionner un visage :</source>
+        <translation>Select Face:</translation>
+    </message>
+    <message>
+        <source>Réinitialiser</source>
+        <translation>Reset</translation>
+    </message>
+    <message>
+        <source>Tous</source>
+        <translation>All</translation>
+    </message>
+    <message>
+        <source>Options de chargement du maillage</source>
+        <translation>Load Mesh Options</translation>
+    </message>
+    <message>
+        <source>Charger le maillage...</source>
+        <translation>Load Mesh...</translation>
+    </message>
+    <message>
+        <source>Charger le dernier maillage</source>
+        <translation>Load Last Mesh</translation>
+    </message>
+    <message>
+        <source>Enregistrer le maillage...</source>
+        <translation>Save Mesh...</translation>
+    </message>
+    <message>
+        <source>Charger le maillage</source>
+        <translation>Load Mesh</translation>
+    </message>
+    <message>
+        <source>Maillage (*.msh)</source>
+        <translation>Mesh (*.msh)</translation>
+    </message>
+    <message>
+        <source>Options du masque</source>
+        <translation>Mask Options</translation>
+    </message>
+    <message>
+        <source>Remplacer la sélection</source>
+        <translation>Replace Selection</translation>
+    </message>
+    <message>
+        <source>Ajouter à la sélection</source>
+        <translation>Add to Selection</translation>
+    </message>
+    <message>
+        <source>Soustraire de la sélection</source>
+        <translation>Subtract from Selection</translation>
+    </message>
+    <message>
+        <source>Intersection avec la sélection</source>
+        <translation>Intersect with Selection</translation>
+    </message>
+    <message>
+        <source>Inverser la sélection</source>
+        <translation>Invert Selection</translation>
+    </message>
+    <message>
+        <source>Sélection</source>
+        <translation>Selection</translation>
+    </message>
+    <message>
+        <source>Transparence de calque</source>
+        <translation>Layer Transparency</translation>
+    </message>
+    <message>
+        <source>Masque de fusion</source>
+        <translation>Layer Mask</translation>
+    </message>
+    <message>
+        <source>Aucun</source>
+        <translation>None</translation>
+    </message>
+    <message>
+        <source>Masquer tout</source>
+        <translation>Mask All</translation>
+    </message>
+    <message>
+        <source>Inverser tout</source>
+        <translation>Invert All</translation>
+    </message>
+    <message>
+        <source>Options d&apos;affichage</source>
+        <translation>View Options</translation>
+    </message>
+    <message>
+        <source>Afficher les repères</source>
+        <translation>Show Guides</translation>
+    </message>
+    <message>
+        <source>Afficher l&apos;incrustation de visage</source>
+        <translation>Show Face Overlay</translation>
+    </message>
+    <message>
+        <source>Afficher l&apos;image</source>
+        <translation>Show Image</translation>
+    </message>
+    <message>
+        <source>Afficher le maillage</source>
+        <translation>Show Mesh</translation>
+    </message>
+    <message>
+        <source>Petit</source>
+        <translation>Small</translation>
+    </message>
+    <message>
+        <source>Moyen</source>
+        <translation>Medium</translation>
+    </message>
+    <message>
+        <source>Grand</source>
+        <translation>Large</translation>
+    </message>
+    <message>
+        <source>Afficher le masque</source>
+        <translation>Show Mask</translation>
+    </message>
+    <message>
+        <source>Afficher l&apos;arrière-plan</source>
+        <translation>Show Backdrop</translation>
+    </message>
+    <message>
+        <source>Tous les calques</source>
+        <translation>All Layers</translation>
+    </message>
+    <message>
+        <source>Devant</source>
+        <translation>In Front</translation>
+    </message>
+    <message>
+        <source>Derrière</source>
+        <translation>Behind</translation>
+    </message>
+    <message>
+        <source>Fusionné</source>
+        <translation>Blend</translation>
+    </message>
+    <message>
+        <source>Taille du maillage :</source>
+        <translation>Mesh Size:</translation>
+    </message>
+    <message>
+        <source>Couleur du maillage :</source>
+        <translation>Mesh Color:</translation>
+    </message>
+    <message>
+        <source>Couleur du masque :</source>
+        <translation>Mask Color:</translation>
+    </message>
+    <message>
+        <source>Utiliser :</source>
+        <translation>Use:</translation>
+    </message>
+    <message>
+        <source>Mode :</source>
+        <translation>Mode:</translation>
+    </message>
+    <message>
+        <source>Opacité :</source>
+        <translation>Opacity:</translation>
+    </message>
+    <message>
+        <source>Options de reconstruction de la forme</source>
+        <translation>Reconstruction Options</translation>
+    </message>
+    <message>
+        <source>Reconstruire...</source>
+        <translation>Reconstruct...</translation>
+    </message>
+    <message>
+        <source>Restaurer tout</source>
+        <translation>Restore All</translation>
+    </message>
+    <message>
+        <source>Aperçu</source>
+        <translation>Preview</translation>
+    </message>
+    <message>
+        <source>Rétablir la reconstruction</source>
+        <translation>Revert Reconstruction</translation>
+    </message>
+    <message>
+        <source>Quantité :</source>
+        <translation>Amount:</translation>
+    </message>
+    <message>
+        <source>Enregistrer le maillage</source>
+        <translation>Save Mesh</translation>
+    </message>
+    <message>
+        <source>Maillage.msh</source>
+        <translation>Mesh.msh</translation>
+    </message>
+    <message>
+        <source>Impossible d&apos;enregistrer le maillage.</source>
+        <translation>Unable to save the mesh.</translation>
+    </message>
+    <message>
+        <source>Ce fichier n&apos;est pas un maillage valide.</source>
+        <translation>This file is not a valid mesh.</translation>
+    </message>
+</context>
+<context>
+    <name>MainWindow</name>
+    <message>
+        <source>Imagine (*.imagine);;PNG (*.png);;JPEG (*.jpg *.jpeg);;WebP (*.webp);;TIFF (*.tif *.tiff);;BMP (*.bmp)</source>
+        <translation>Imagine (*.imagine);;PNG (*.png);;JPEG (*.jpg *.jpeg);;WebP (*.webp);;TIFF (*.tif *.tiff);;BMP (*.bmp)</translation>
+    </message>
+    <message>
+        <source>Pas encore disponible</source>
+        <translation>Not available yet</translation>
+    </message>
+    <message>
+        <source>Tailles du document</source>
+        <translation>Document Sizes</translation>
+    </message>
+    <message>
+        <source>Profil du document</source>
+        <translation>Document Profile</translation>
+    </message>
+    <message>
+        <source>Dimensions du document</source>
+        <translation>Document Dimensions</translation>
+    </message>
+    <message>
+        <source>Échelle de mesure</source>
+        <translation>Measurement Scale</translation>
+    </message>
+    <message>
+        <source>Tailles du disque de travail</source>
+        <translation>Scratch Sizes</translation>
+    </message>
+    <message>
+        <source>Efficacité</source>
+        <translation>Efficiency</translation>
+    </message>
+    <message>
+        <source>Durée</source>
+        <translation>Timing</translation>
+    </message>
+    <message>
+        <source>Outil actif</source>
+        <translation>Current Tool</translation>
+    </message>
+    <message>
+        <source>Exposition 32 bits</source>
+        <translation>32-bit Exposure</translation>
+    </message>
+    <message>
+        <source>Progression de l&apos;enregistrement</source>
+        <translation>Save Progress</translation>
+    </message>
+    <message>
+        <source>Objets dynamiques</source>
+        <translation>Smart Objects</translation>
+    </message>
+    <message>
+        <source>Nombre de calques</source>
+        <translation>Layer Count</translation>
+    </message>
+    <message>
+        <source>Imagine</source>
+        <translation>Imagine</translation>
+    </message>
+    <message>
+        <source>Aucun tracé pour créer une forme : dessinez-en un avec la Plume ou choisissez-en un dans le panneau Tracés.</source>
+        <translation>No path to create a shape from: draw one with the Pen tool or choose one in the Paths panel.</translation>
+    </message>
+    <message>
+        <source>Visibilité du groupe de comptage</source>
+        <translation>Count Group Visibility</translation>
+    </message>
+    <message>
+        <source>Nom du groupe de comptage</source>
+        <translation>Count Group Name</translation>
+    </message>
+    <message>
+        <source>Nom :</source>
+        <translation>Name:</translation>
+    </message>
+    <message>
+        <source>Groupe de comptage %1</source>
+        <translation>Count Group %1</translation>
+    </message>
+    <message>
+        <source>Nom du groupe de comptage :</source>
+        <translation>Count Group Name:</translation>
+    </message>
+    <message>
+        <source>Renommer le groupe de comptage</source>
+        <translation>Rename Count Group</translation>
+    </message>
+    <message>
+        <source>Couleur du comptage</source>
+        <translation>Count Color</translation>
+    </message>
+    <message>
+        <source>Couleur du groupe de comptage</source>
+        <translation>Count Group Color</translation>
+    </message>
+    <message>
+        <source>Taille du comptage</source>
+        <translation>Count Size</translation>
+    </message>
+    <message>
+        <source>Voulez-vous vraiment supprimer toutes les annotations ?</source>
+        <translation>Are you sure you want to delete all notes?</translation>
+    </message>
+    <message>
+        <source>Fusionner les composants de forme</source>
+        <translation>Merge Shape Components</translation>
+    </message>
+    <message>
+        <source>Documents</source>
+        <translation>Documents</translation>
+    </message>
+    <message>
+        <source>Taille de la zone de travail</source>
+        <translation>Canvas Size</translation>
+    </message>
+    <message>
+        <source>Navigation</source>
+        <translation>Navigator</translation>
+    </message>
+    <message>
+        <source>Histogramme</source>
+        <translation>Histogram</translation>
+    </message>
+    <message>
+        <source>Informations</source>
+        <translation>Info</translation>
+    </message>
+    <message>
+        <source>Historique</source>
+        <translation>History</translation>
+    </message>
+    <message>
+        <source>Actions</source>
+        <translation>Actions</translation>
+    </message>
+    <message>
+        <source>Compositions de calques</source>
+        <translation>Layer Comps</translation>
+    </message>
+    <message>
+        <source>Formes</source>
+        <translation>Shapes</translation>
+    </message>
+    <message>
+        <source>Paramètres de forme</source>
+        <translation>Brush Settings</translation>
+    </message>
+    <message>
+        <source>Panneaux réduits</source>
+        <translation>Collapsed Panels</translation>
+    </message>
+    <message>
+        <source>Couleur</source>
+        <translation>Color</translation>
+    </message>
+    <message>
+        <source>Nuancier</source>
+        <translation>Swatches</translation>
+    </message>
+    <message>
+        <source>Dégradés</source>
+        <translation>Gradients</translation>
+    </message>
+    <message>
+        <source>Motifs</source>
+        <translation>Patterns</translation>
+    </message>
+    <message>
+        <source>Propriétés</source>
+        <translation>Properties</translation>
+    </message>
+    <message>
+        <source>Réglages</source>
+        <translation>Adjustments</translation>
+    </message>
+    <message>
+        <source>Calques</source>
+        <translation>Layers</translation>
+    </message>
+    <message>
+        <source>Options de couche</source>
+        <translation>Channel Options</translation>
+    </message>
+    <message>
+        <source>Couches</source>
+        <translation>Channels</translation>
+    </message>
+    <message>
+        <source>Tracés</source>
+        <translation>Paths</translation>
+    </message>
+    <message>
+        <source>Styles</source>
+        <translation>Styles</translation>
+    </message>
+    <message>
+        <source>Modifier le calque de texte</source>
+        <translation>Edit Type Layer</translation>
+    </message>
+    <message>
+        <source>Caractère</source>
+        <translation>Character</translation>
+    </message>
+    <message>
+        <source>Paragraphe</source>
+        <translation>Paragraph</translation>
+    </message>
+    <message>
+        <source>Insérer un glyphe</source>
+        <translation>Insert Glyph</translation>
+    </message>
+    <message>
+        <source>Sélectionnez un calque de texte ou cliquez dans un texte pour insérer des glyphes.</source>
+        <translation>Select a type layer or click in text to insert glyphs.</translation>
+    </message>
+    <message>
+        <source>Exporter les mesures</source>
+        <translation>Export Measurements</translation>
+    </message>
+    <message>
+        <source>Mesures.csv</source>
+        <translation>Measurements.csv</translation>
+    </message>
+    <message>
+        <source>Texte séparé par des virgules (*.csv)</source>
+        <translation>Comma-separated text (*.csv)</translation>
+    </message>
+    <message>
+        <source>Journal des mesures</source>
+        <translation>Measurement Log</translation>
+    </message>
+    <message>
+        <source>Glyphes</source>
+        <translation>Glyphs</translation>
+    </message>
+    <message>
+        <source>Annotations</source>
+        <translation>Notes</translation>
+    </message>
+    <message>
+        <source>Source de duplication</source>
+        <translation>Clone Source</translation>
+    </message>
+    <message>
+        <source>Outils prédéfinis</source>
+        <translation>Tool Presets</translation>
+    </message>
+    <message>
+        <source>Touches de modification</source>
+        <translation>Modifier Keys</translation>
+    </message>
+    <message>
+        <source>Négatif</source>
+        <translation>Invert</translation>
+    </message>
+    <message>
+        <source>Désaturation</source>
+        <translation>Desaturate</translation>
+    </message>
+    <message>
+        <source>Moyenne</source>
+        <translation>Average</translation>
+    </message>
+    <message>
+        <source>Flou</source>
+        <translation>Blur</translation>
+    </message>
+    <message>
+        <source>Plus flou</source>
+        <translation>Blur More</translation>
+    </message>
+    <message>
+        <source>Flou intérieur</source>
+        <translation>Despeckle</translation>
+    </message>
+    <message>
+        <source>Renforcement</source>
+        <translation>Sharpen</translation>
+    </message>
+    <message>
+        <source>Plus net</source>
+        <translation>Sharpen More</translation>
+    </message>
+    <message>
+        <source>Contours plus nets</source>
+        <translation>Sharpen Edges</translation>
+    </message>
+    <message>
+        <source>Choisir une carte de déplacement</source>
+        <translation>Choose a Displacement Map</translation>
+    </message>
+    <message>
+        <source>Images (*.png *.jpg *.jpeg *.bmp *.tif *.tiff *.webp *.psd)</source>
+        <translation>Images (*.png *.jpg *.jpeg *.bmp *.tif *.tiff *.webp *.psd)</translation>
+    </message>
+    <message>
+        <source>Facettes</source>
+        <translation>Facet</translation>
+    </message>
+    <message>
+        <source>Fragmentation</source>
+        <translation>Fragment</translation>
+    </message>
+    <message>
+        <source>Couleurs NTSC</source>
+        <translation>NTSC Colors</translation>
+    </message>
+    <message>
+        <source>Tracé des contours</source>
+        <translation>Find Edges</translation>
+    </message>
+    <message>
+        <source>Solarisation</source>
+        <translation>Solarize</translation>
+    </message>
+    <message>
+        <source>Créer un tracé de travail</source>
+        <translation>Create Work Path</translation>
+    </message>
+    <message>
+        <source>Contours du calque</source>
+        <translation>Layer Edges</translation>
+    </message>
+    <message>
+        <source>Contours de la sélection</source>
+        <translation>Selection Edges</translation>
+    </message>
+    <message>
+        <source>Tracé cible</source>
+        <translation>Target Path</translation>
+    </message>
+    <message>
+        <source>Grille de pixels</source>
+        <translation>Pixel Grid</translation>
+    </message>
+    <message>
+        <source>Tranches</source>
+        <translation>Slices</translation>
+    </message>
+    <message>
+        <source>Comptage</source>
+        <translation>Count</translation>
+    </message>
+    <message>
+        <source>Repères commentés</source>
+        <translation>Smart Guides</translation>
+    </message>
+    <message>
+        <source>Aperçu de la forme</source>
+        <translation>Brush Preview</translation>
+    </message>
+    <message>
+        <source>Filet</source>
+        <translation>Mesh</translation>
+    </message>
+    <message>
+        <source>Modifier les épingles</source>
+        <translation>Edit Pins</translation>
+    </message>
+    <message>
+        <source>Repères de la zone de travail</source>
+        <translation>Canvas Guides</translation>
+    </message>
+    <message>
+        <source>Repères de plan de travail</source>
+        <translation>Artboard Guides</translation>
+    </message>
+    <message>
+        <source>Options d&apos;affichage des extras</source>
+        <translation>Show Extras Options</translation>
+    </message>
+    <message>
+        <source>Nouveau repère</source>
+        <translation>New Guide</translation>
+    </message>
+    <message>
+        <source>Nouvelle disposition de repères</source>
+        <translation>New Guide Layout</translation>
+    </message>
+    <message>
+        <source>Nouveaux repères d&apos;après la forme</source>
+        <translation>New Guides From Shape</translation>
+    </message>
+    <message>
+        <source>Effacer les repères</source>
+        <translation>Clear Guides</translation>
+    </message>
+    <message>
+        <source>Effacer les repères de la zone de travail</source>
+        <translation>Clear Canvas Guides</translation>
+    </message>
+    <message>
+        <source>Effacer les repères sélectionnés</source>
+        <translation>Clear Selected Guides</translation>
+    </message>
+    <message>
+        <source>Modifier les repères</source>
+        <translation>Edit Guides</translation>
+    </message>
+    <message>
+        <source>Coller le style de calque</source>
+        <translation>Paste Layer Style</translation>
+    </message>
+    <message>
+        <source>Effacer le style de calque</source>
+        <translation>Clear Layer Style</translation>
+    </message>
+    <message>
+        <source>Masquer tous les effets</source>
+        <translation>Hide All Effects</translation>
+    </message>
+    <message>
+        <source>Afficher tous les effets</source>
+        <translation>Show All Effects</translation>
+    </message>
+    <message>
+        <source>Éclairage global</source>
+        <translation>Global Light</translation>
+    </message>
+    <message>
+        <source>Mise à l&apos;échelle des effets</source>
+        <translation>Scale Effects</translation>
+    </message>
+    <message>
+        <source>Mettre à jour tous les calques de texte</source>
+        <translation>Update All Text Layers</translation>
+    </message>
+    <message>
+        <source>Convertir en texte de paragraphe</source>
+        <translation>Convert to Paragraph Text</translation>
+    </message>
+    <message>
+        <source>Convertir en texte de point</source>
+        <translation>Convert to Point Text</translation>
+    </message>
+    <message>
+        <source>Processeur d&apos;images</source>
+        <translation>Image Processor</translation>
+    </message>
+    <message>
+        <source>Certaines images n&apos;ont pas été traitées :
+%1</source>
+        <translation>Some images were not processed:
+%1</translation>
+    </message>
+    <message numerus="yes">
+        <source>Processeur d&apos;images : %n fichier(s) écrit(s).</source>
+        <translation>
+            <numerusform>Image Processor: %n file(s) written.</numerusform>
+            <numerusform>Image Processor: %n files written.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Correction de l&apos;objectif</source>
+        <translation>Lens Correction</translation>
+    </message>
+    <message numerus="yes">
+        <source>Correction de l&apos;objectif : %n fichier(s) écrit(s).</source>
+        <translation>
+            <numerusform>Lens Correction: %n file(s) written.</numerusform>
+            <numerusform>Lens Correction: %n files written.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Assemblage</source>
+        <translation>Package</translation>
+    </message>
+    <message>
+        <source>Le document doit être enregistré avant l&apos;assemblage. Enregistrer ?</source>
+        <translation>The document must be saved before packaging. Save?</translation>
+    </message>
+    <message>
+        <source>Sélectionner un dossier pour l&apos;assemblage</source>
+        <translation>Select a folder for packaging</translation>
+    </message>
+    <message>
+        <source>Assemblage terminé.</source>
+        <translation>Packaging complete.</translation>
+    </message>
+    <message>
+        <source>Imprimé.</source>
+        <translation>Printed.</translation>
+    </message>
+    <message>
+        <source>CSS copiée.</source>
+        <translation>CSS copied.</translation>
+    </message>
+    <message>
+        <source>Exporté.</source>
+        <translation>Exported.</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n calque(s) vide(s) supprimé(s).</source>
+        <translation>
+            <numerusform>%n empty layer deleted.</numerusform>
+            <numerusform>%n empty layers deleted.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Aucun calque vide.</source>
+        <translation>No empty layers.</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n calque(s) aplati(s).</source>
+        <translation>
+            <numerusform>%n layer flattened.</numerusform>
+            <numerusform>%n layers flattened.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Aucun effet de calque à aplatir.</source>
+        <translation>No layer effects to flatten.</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n masque(s) aplati(s).</source>
+        <translation>
+            <numerusform>%n mask flattened.</numerusform>
+            <numerusform>%n masks flattened.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Aucun masque à aplatir.</source>
+        <translation>No masks to flatten.</translation>
+    </message>
+    <message>
+        <source>Effacer</source>
+        <translation>Clear</translation>
+    </message>
+    <message>
+        <source>Aucun pixel n&apos;est sélectionné.</source>
+        <translation>No pixels are selected.</translation>
+    </message>
+    <message>
+        <source>Supprimer la frange</source>
+        <translation>Defringe</translation>
+    </message>
+    <message>
+        <source>Largeur (pixels) :</source>
+        <translation>Width (pixels):</translation>
+    </message>
+    <message>
+        <source>Nom de la forme</source>
+        <translation>Shape Name</translation>
+    </message>
+    <message>
+        <source>Rien à transformer : le calque ou la sélection est vide.</source>
+        <translation>Nothing to transform: the layer or selection is empty.</translation>
+    </message>
+    <message>
+        <source>%1 Transparence</source>
+        <translation>%1 Transparency</translation>
+    </message>
+    <message>
+        <source>%1 Masque</source>
+        <translation>%1 Mask</translation>
+    </message>
+    <message>
+        <source>Cadre de la sélection</source>
+        <translation>Border Selection</translation>
+    </message>
+    <message>
+        <source>Largeur :</source>
+        <translation>Width:</translation>
+    </message>
+    <message>
+        <source>Lisser la sélection</source>
+        <translation>Smooth Selection</translation>
+    </message>
+    <message>
+        <source>Rayon d&apos;échantillonnage :</source>
+        <translation>Sample Radius:</translation>
+    </message>
+    <message>
+        <source>Dilater la sélection</source>
+        <translation>Expand Selection</translation>
+    </message>
+    <message>
+        <source>Dilater de :</source>
+        <translation>Expand By:</translation>
+    </message>
+    <message>
+        <source>Contracter la sélection</source>
+        <translation>Contract Selection</translation>
+    </message>
+    <message>
+        <source>Contracter de :</source>
+        <translation>Contract By:</translation>
+    </message>
+    <message>
+        <source>Contour progressif de la sélection</source>
+        <translation>Feather Selection</translation>
+    </message>
+    <message>
+        <source>Rayon :</source>
+        <translation>Radius:</translation>
+    </message>
+    <message>
+        <source>Calque 0</source>
+        <translation>Layer 0</translation>
+    </message>
+    <message>
+        <source>Supprimer les calques masqués ?</source>
+        <translation>Delete hidden layers?</translation>
+    </message>
+    <message>
+        <source>Impossible de fusionner les calques visibles : il n&apos;y a pas assez de calques visibles.</source>
+        <translation>Cannot merge visible layers: there are not enough visible layers.</translation>
+    </message>
+    <message>
+        <source>Forme</source>
+        <translation>Shape</translation>
+    </message>
+    <message>
+        <source>Convertir en forme</source>
+        <translation>Convert to Shape</translation>
+    </message>
+    <message>
+        <source>La sélection n&apos;a pas de contour à convertir.</source>
+        <translation>The selection has no outline to convert.</translation>
+    </message>
+    <message>
+        <source>Aucun ciel trouvé.</source>
+        <translation>No sky found.</translation>
+    </message>
+    <message>
+        <source>Remplacer toutes les polices manquantes</source>
+        <translation>Replace All Missing Fonts</translation>
+    </message>
+    <message>
+        <source>Résoudre les polices manquantes</source>
+        <translation>Resolve Missing Fonts</translation>
+    </message>
+    <message>
+        <source>Les polices suivantes sont manquantes. Choisissez une police de remplacement pour chacune.</source>
+        <translation>The following fonts are missing. Choose a replacement font for each.</translation>
+    </message>
+    <message>
+        <source>&lt;b&gt;Police manquante&lt;/b&gt;</source>
+        <translation>&lt;b&gt;Missing Font&lt;/b&gt;</translation>
+    </message>
+    <message>
+        <source>&lt;b&gt;Remplacer par&lt;/b&gt;</source>
+        <translation>&lt;b&gt;Replace With&lt;/b&gt;</translation>
+    </message>
+    <message>
+        <source>Annuler</source>
+        <translation>Cancel</translation>
+    </message>
+    <message>
+        <source>Remplacer les polices</source>
+        <translation>Replace Fonts</translation>
+    </message>
+    <message>
+        <source>Charger les styles de texte par défaut</source>
+        <translation>Load Default Type Styles</translation>
+    </message>
+    <message>
+        <source>Impossible de terminer votre requête, car le calque de texte utilise un style Faux gras.</source>
+        <translation>Could not complete your request because the type layer uses a Faux Bold style.</translation>
+    </message>
+    <message>
+        <source>Déformer le texte</source>
+        <translation>Warp Text</translation>
+    </message>
+    <message>
+        <source>Enregistrer le format des pixels</source>
+        <translation>Save Pixel Aspect Ratio</translation>
+    </message>
+    <message>
+        <source>Format des pixels personnalisé</source>
+        <translation>Custom Pixel Aspect Ratio</translation>
+    </message>
+    <message>
+        <source>Facteur :</source>
+        <translation>Factor:</translation>
+    </message>
+    <message>
+        <source>Imagine (*)</source>
+        <translation>Imagine (*)</translation>
+    </message>
+    <message>
+        <source>Ouvrir sous</source>
+        <translation>Open As</translation>
+    </message>
+    <message>
+        <source>Adapter l&apos;image</source>
+        <translation>Fit Image</translation>
+    </message>
+    <message>
+        <source>Contrainte dans</source>
+        <translation>Constrain Within</translation>
+    </message>
+    <message>
+        <source> pixels</source>
+        <translation> pixels</translation>
+    </message>
+    <message>
+        <source>Hauteur :</source>
+        <translation>Height:</translation>
+    </message>
+    <message>
+        <source>Ne pas agrandir</source>
+        <translation>Don&apos;t Enlarge</translation>
+    </message>
+    <message>
+        <source>Planche contact II</source>
+        <translation>Contact Sheet II</translation>
+    </message>
+    <message>
+        <source>Aucune image à placer.</source>
+        <translation>No images to place.</translation>
+    </message>
+    <message>
+        <source>Exporter les tracés vers un fichier</source>
+        <translation>Export Paths to File</translation>
+    </message>
+    <message>
+        <source>Tracé :</source>
+        <translation>Path:</translation>
+    </message>
+    <message>
+        <source>Adobe Illustrator (*.ai)</source>
+        <translation>Adobe Illustrator (*.ai)</translation>
+    </message>
+    <message>
+        <source>Impossible d&apos;enregistrer « %1 ».</source>
+        <translation>Unable to save &quot;%1&quot;.</translation>
+    </message>
+    <message>
+        <source>Exporter les tables de correspondance des couleurs</source>
+        <translation>Export Color Lookup Tables</translation>
+    </message>
+    <message>
+        <source>Description :</source>
+        <translation>Description:</translation>
+    </message>
+    <message>
+        <source>Copyright :</source>
+        <translation>Copyright:</translation>
+    </message>
+    <message>
+        <source>Qualité</source>
+        <translation>Quality</translation>
+    </message>
+    <message>
+        <source>Points de grille :</source>
+        <translation>Grid Points:</translation>
+    </message>
+    <message>
+        <source>Formats</source>
+        <translation>Formats</translation>
+    </message>
+    <message>
+        <source>Profil ICC</source>
+        <translation>ICC Profile</translation>
+    </message>
+    <message>
+        <source>CUBE (*.cube *.CUBE)</source>
+        <translation>CUBE (*.cube *.CUBE)</translation>
+    </message>
+    <message>
+        <source>Nouvel espace de travail</source>
+        <translation>New Workspace</translation>
+    </message>
+    <message>
+        <source>Espace de travail %1</source>
+        <translation>Workspace %1</translation>
+    </message>
+    <message>
+        <source>Capturer</source>
+        <translation>Capture</translation>
+    </message>
+    <message>
+        <source>Les positions des panneaux seront enregistrées dans cet espace de travail.
+Les raccourcis clavier, les menus et la barre d&apos;outils sont facultatifs.</source>
+        <translation>Panel locations will be saved in this workspace.
+Keyboard shortcuts, menus and the toolbar are optional.</translation>
+    </message>
+    <message>
+        <source>Raccourcis clavier</source>
+        <translation>Keyboard Shortcuts</translation>
+    </message>
+    <message>
+        <source>Menus</source>
+        <translation>Menus</translation>
+    </message>
+    <message>
+        <source>Barre d&apos;outils</source>
+        <translation>Toolbar</translation>
+    </message>
+    <message>
+        <source>Enregistrer</source>
+        <translation>Save</translation>
+    </message>
+    <message>
+        <source>Un espace de travail nommé « %1 » existe déjà. Voulez-vous le remplacer ?</source>
+        <translation>A workspace named &quot;%1&quot; already exists. Do you want to replace it?</translation>
+    </message>
+    <message>
+        <source>Supprimer l&apos;espace de travail</source>
+        <translation>Delete Workspace</translation>
+    </message>
+    <message>
+        <source>Espace de travail :</source>
+        <translation>Workspace:</translation>
+    </message>
+    <message>
+        <source>Supprimer</source>
+        <translation>Delete</translation>
+    </message>
+    <message>
+        <source>Supprimer l&apos;espace de travail « %1 » ?</source>
+        <translation>Delete workspace &quot;%1&quot;?</translation>
+    </message>
+    <message>
+        <source>Échelle de mesure par défaut</source>
+        <translation>Default Measurement Scale</translation>
+    </message>
+    <message>
+        <source>Échelle de mesure personnalisée</source>
+        <translation>Custom Measurement Scale</translation>
+    </message>
+    <message>
+        <source>Réinitialiser %1</source>
+        <translation>Reset %1</translation>
+    </message>
+    <message>
+        <source>Aide</source>
+        <translation>Help</translation>
+    </message>
+    <message>
+        <source>A propos d&apos;Imagine…</source>
+        <translation>About Imagine…</translation>
+    </message>
+    <message>
+        <source>A propos d&apos;Imagine</source>
+        <translation>About Imagine</translation>
+    </message>
+    <message>
+        <source>Imagine %1
+
+Editeur d&apos;images à calques, en C++ et Qt.
+
+Affichage : %2</source>
+        <translation>Imagine %1
+
+Layered image editor, in C++ and Qt.
+
+Display: %2</translation>
+    </message>
+    <message>
+        <source>carte graphique (OpenGL)</source>
+        <translation>GPU (OpenGL)</translation>
+    </message>
+    <message>
+        <source>logiciel</source>
+        <translation>software</translation>
+    </message>
+    <message>
+        <source>Supprimer l&apos;annotation</source>
+        <translation>Delete Note</translation>
+    </message>
+    <message>
+        <source>Voulez-vous supprimer cette annotation ?</source>
+        <translation>Do you want to delete this note?</translation>
+    </message>
+    <message>
+        <source>Oui</source>
+        <translation>Yes</translation>
+    </message>
+    <message>
+        <source>Non</source>
+        <translation>No</translation>
+    </message>
+    <message>
+        <source>Ne plus afficher</source>
+        <translation>Don&apos;t Show Again</translation>
+    </message>
+    <message>
+        <source>Impossible d&apos;aligner : %1</source>
+        <translation>Cannot align: %1</translation>
+    </message>
+    <message>
+        <source>Impossible de répartir : %1</source>
+        <translation>Cannot distribute: %1</translation>
+    </message>
+    <message>
+        <source>Style de calque</source>
+        <translation>Layer Style</translation>
+    </message>
+    <message>
+        <source>Zone de mise au point</source>
+        <translation>Focus Area</translation>
+    </message>
+    <message>
+        <source>Outil Ajout de zone de mise au point</source>
+        <translation>Focus Area Add Tool</translation>
+    </message>
+    <message>
+        <source>Outil Soustraction de zone de mise au point</source>
+        <translation>Focus Area Subtract Tool</translation>
+    </message>
+    <message>
+        <source>Affichage</source>
+        <translation>View</translation>
+    </message>
+    <message>
+        <source>Pellicule (V)</source>
+        <translation>Onion Skin (V)</translation>
+    </message>
+    <message>
+        <source>Fourmis en marche (M)</source>
+        <translation>Marching Ants (M)</translation>
+    </message>
+    <message>
+        <source>Incrustation (O)</source>
+        <translation>Overlay (O)</translation>
+    </message>
+    <message>
+        <source>Sur noir (A)</source>
+        <translation>On Black (A)</translation>
+    </message>
+    <message>
+        <source>Sur blanc (T)</source>
+        <translation>On White (T)</translation>
+    </message>
+    <message>
+        <source>Noir et blanc (K)</source>
+        <translation>Black &amp; White (K)</translation>
+    </message>
+    <message>
+        <source>Sur les calques (Y)</source>
+        <translation>On Layers (Y)</translation>
+    </message>
+    <message>
+        <source>Aperçu</source>
+        <translation>Preview</translation>
+    </message>
+    <message>
+        <source>Mode d&apos;affichage :</source>
+        <translation>View Mode:</translation>
+    </message>
+    <message>
+        <source>Paramètres</source>
+        <translation>Parameters</translation>
+    </message>
+    <message>
+        <source>Auto</source>
+        <translation>Auto</translation>
+    </message>
+    <message>
+        <source>Plage de mise au point :</source>
+        <translation>In-Focus Range:</translation>
+    </message>
+    <message>
+        <source>Avancé</source>
+        <translation>Advanced</translation>
+    </message>
+    <message>
+        <source>Bruit d&apos;image :</source>
+        <translation>Image Noise Level:</translation>
+    </message>
+    <message>
+        <source>Sortie</source>
+        <translation>Output</translation>
+    </message>
+    <message>
+        <source>Adoucir le contour</source>
+        <translation>Soften Edge</translation>
+    </message>
+    <message>
+        <source>Sélection</source>
+        <translation>Selection</translation>
+    </message>
+    <message>
+        <source>Masque de fusion</source>
+        <translation>Layer Mask</translation>
+    </message>
+    <message>
+        <source>Nouveau calque</source>
+        <translation>New Layer</translation>
+    </message>
+    <message>
+        <source>Nouveau calque avec masque de fusion</source>
+        <translation>New Layer with Layer Mask</translation>
+    </message>
+    <message>
+        <source>Nouveau document</source>
+        <translation>New Document</translation>
+    </message>
+    <message>
+        <source>Nouveau document avec masque de fusion</source>
+        <translation>New Document with Layer Mask</translation>
+    </message>
+    <message>
+        <source>Sortie vers :</source>
+        <translation>Output To:</translation>
+    </message>
+    <message>
+        <source>Sélectionner et masquer...</source>
+        <translation>Select and Mask...</translation>
+    </message>
+    <message>
+        <source>Aucune zone nette n&apos;a été trouvée.</source>
+        <translation>No in-focus area was found.</translation>
+    </message>
+    <message>
+        <source>Sans titre</source>
+        <translation>Untitled</translation>
+    </message>
+    <message>
+        <source>Aucun sujet trouvé.</source>
+        <translation>No subject found.</translation>
+    </message>
+    <message>
+        <source>Modifier la fonction OpenType</source>
+        <translation>Edit OpenType Feature</translation>
+    </message>
+    <message>
+        <source>Symétrie radiale</source>
+        <translation>Radial Symmetry</translation>
+    </message>
+    <message>
+        <source>Symétrie mandala</source>
+        <translation>Mandala Symmetry</translation>
+    </message>
+    <message>
+        <source>Nombre de segments :</source>
+        <translation>Number of Segments:</translation>
+    </message>
+    <message>
+        <source>Arrière-plan</source>
+        <translation>Background</translation>
+    </message>
+    <message>
+        <source>Calque 1</source>
+        <translation>Layer 1</translation>
+    </message>
+    <message>
+        <source>Nouveau</source>
+        <translation>New</translation>
+    </message>
+    <message>
+        <source>Sans titre %1</source>
+        <translation>Untitled %1</translation>
+    </message>
+    <message>
+        <source>Ouverture impossible</source>
+        <translation>Unable to Open</translation>
+    </message>
+    <message>
+        <source>« %1 » n&apos;a pas pu être ouvert :
+%2</source>
+        <translation>&quot;%1&quot; could not be opened:
+%2</translation>
+    </message>
+    <message>
+        <source>Version précédente</source>
+        <translation>Revert</translation>
+    </message>
+    <message>
+        <source>Ouvrir</source>
+        <translation>Open</translation>
+    </message>
+    <message>
+        <source>Images (%1);;Tous les fichiers (*)</source>
+        <translation>Images (%1);;All Files (*)</translation>
+    </message>
+    <message>
+        <source>Enregistrement impossible</source>
+        <translation>Unable to Save</translation>
+    </message>
+    <message>
+        <source>« %1 » n&apos;a pas pu être enregistré :
+%2</source>
+        <translation>&quot;%1&quot; could not be saved:
+%2</translation>
+    </message>
+    <message>
+        <source>Copie enregistrée.</source>
+        <translation>Copy saved.</translation>
+    </message>
+    <message>
+        <source>Enregistré.</source>
+        <translation>Saved.</translation>
+    </message>
+    <message>
+        <source>Enregistré (image aplatie : ce format ne garde pas les calques).</source>
+        <translation>Saved (image flattened: this format does not preserve layers).</translation>
+    </message>
+    <message>
+        <source>Exportation impossible</source>
+        <translation>Unable to Export</translation>
+    </message>
+    <message>
+        <source>Le calque n&apos;a aucun pixel visible.</source>
+        <translation>The layer has no visible pixels.</translation>
+    </message>
+    <message>
+        <source>Exportation rapide au format %1</source>
+        <translation>Quick Export as %1</translation>
+    </message>
+    <message>
+        <source>« %1 » n&apos;a pas pu être exporté :
+%2</source>
+        <translation>&quot;%1&quot; could not be exported:
+%2</translation>
+    </message>
+    <message>
+        <source>%1 copie</source>
+        <translation>%1 copy</translation>
+    </message>
+    <message>
+        <source>Enregistrer une copie</source>
+        <translation>Save a Copy</translation>
+    </message>
+    <message>
+        <source>Enregistrer sous</source>
+        <translation>Save As</translation>
+    </message>
+    <message>
+        <source>Fermer le document</source>
+        <translation>Close Document</translation>
+    </message>
+    <message>
+        <source>Enregistrer les modifications de « %1 » ?</source>
+        <translation>Save changes to &quot;%1&quot;?</translation>
+    </message>
+    <message>
+        <source>Ce calque de texte doit être pixellisé avant de poursuivre. Son texte ne sera plus modifiable. Pixelliser le texte ?</source>
+        <translation>This type layer must be rasterized before continuing. Its text will no longer be editable. Rasterize the type?</translation>
+    </message>
+    <message>
+        <source>Impossible : le calque cible « %1 » est un groupe.</source>
+        <translation>Cannot proceed: the target layer &quot;%1&quot; is a group.</translation>
+    </message>
+    <message>
+        <source>Impossible : le calque cible « %1 » n&apos;a pas de pixels.</source>
+        <translation>Cannot proceed: the target layer &quot;%1&quot; has no pixels.</translation>
+    </message>
+    <message>
+        <source>Le calque actif est masqué : impossible de le modifier.</source>
+        <translation>The active layer is hidden: it cannot be edited.</translation>
+    </message>
+    <message>
+        <source>Impossible : les pixels du calque « %1 » sont verrouillés.</source>
+        <translation>Cannot proceed: the pixels of layer &quot;%1&quot; are locked.</translation>
+    </message>
+    <message>
+        <source>Couper</source>
+        <translation>Cut</translation>
+    </message>
+    <message>
+        <source>Impossible d&apos;exécuter la commande : la zone sélectionnée est vide.</source>
+        <translation>Could not complete the command because the selected area is empty.</translation>
+    </message>
+    <message>
+        <source>Remplir</source>
+        <translation>Fill</translation>
+    </message>
+    <message>
+        <source>Nouveau tracé</source>
+        <translation>New Path</translation>
+    </message>
+    <message>
+        <source>Enregistrer le tracé</source>
+        <translation>Save Path</translation>
+    </message>
+    <message>
+        <source>Nom du tracé</source>
+        <translation>Path Name</translation>
+    </message>
+    <message>
+        <source>Dupliquer le tracé</source>
+        <translation>Duplicate Path</translation>
+    </message>
+    <message>
+        <source> copie</source>
+        <translation> copy</translation>
+    </message>
+    <message>
+        <source>Appliquer une image</source>
+        <translation>Apply Image</translation>
+    </message>
+    <message>
+        <source>Source</source>
+        <translation>Source</translation>
+    </message>
+    <message>
+        <source>RVB</source>
+        <translation>RGB</translation>
+    </message>
+    <message>
+        <source>Rouge</source>
+        <translation>Red</translation>
+    </message>
+    <message>
+        <source>Vert</source>
+        <translation>Green</translation>
+    </message>
+    <message>
+        <source>Bleu</source>
+        <translation>Blue</translation>
+    </message>
+    <message>
+        <source>Transparence</source>
+        <translation>Transparency</translation>
+    </message>
+    <message>
+        <source>Inverser</source>
+        <translation>Invert</translation>
+    </message>
+    <message>
+        <source>Fusionné</source>
+        <translation>Merged</translation>
+    </message>
+    <message>
+        <source>Source :</source>
+        <translation>Source:</translation>
+    </message>
+    <message>
+        <source>Calque :</source>
+        <translation>Layer:</translation>
+    </message>
+    <message>
+        <source>Couche :</source>
+        <translation>Channel:</translation>
+    </message>
+    <message>
+        <source>%1 (%2, RVB)</source>
+        <translation>%1 (%2, RGB)</translation>
+    </message>
+    <message>
+        <source>Ajout</source>
+        <translation>Add</translation>
+    </message>
+    <message>
+        <source>Soustraction</source>
+        <translation>Subtract</translation>
+    </message>
+    <message>
+        <source>Conserver la transparence</source>
+        <translation>Preserve Transparency</translation>
+    </message>
+    <message>
+        <source>Masque…</source>
+        <translation>Mask…</translation>
+    </message>
+    <message>
+        <source>Échelle :</source>
+        <translation>Scale:</translation>
+    </message>
+    <message>
+        <source>Décalage :</source>
+        <translation>Offset:</translation>
+    </message>
+    <message>
+        <source>Cible :</source>
+        <translation>Target:</translation>
+    </message>
+    <message>
+        <source>Fusion :</source>
+        <translation>Blending:</translation>
+    </message>
+    <message>
+        <source>Opacité :</source>
+        <translation>Opacity:</translation>
+    </message>
+    <message>
+        <source>Opérations</source>
+        <translation>Calculations</translation>
+    </message>
+    <message>
+        <source>Source %1</source>
+        <translation>Source %1</translation>
+    </message>
+    <message>
+        <source>Gris</source>
+        <translation>Gray</translation>
+    </message>
+    <message>
+        <source>Nouvelle couche</source>
+        <translation>New Channel</translation>
+    </message>
+    <message>
+        <source>Résultat :</source>
+        <translation>Result:</translation>
+    </message>
+    <message>
+        <source>Calques vers fichiers</source>
+        <translation>Layers to Files</translation>
+    </message>
+    <message>
+        <source>Parcourir…</source>
+        <translation>Browse…</translation>
+    </message>
+    <message>
+        <source>Destination</source>
+        <translation>Destination</translation>
+    </message>
+    <message>
+        <source>Calques visibles uniquement</source>
+        <translation>Visible Layers Only</translation>
+    </message>
+    <message>
+        <source>Inclure le profil ICC</source>
+        <translation>Include ICC Profile</translation>
+    </message>
+    <message>
+        <source>Rogner les calques</source>
+        <translation>Trim Layers</translation>
+    </message>
+    <message>
+        <source>Destination :</source>
+        <translation>Destination:</translation>
+    </message>
+    <message>
+        <source>Préfixe du nom de fichier :</source>
+        <translation>File Name Prefix:</translation>
+    </message>
+    <message>
+        <source>Type de fichier :</source>
+        <translation>File Type:</translation>
+    </message>
+    <message>
+        <source>Exécuter</source>
+        <translation>Run</translation>
+    </message>
+    <message>
+        <source>Le dossier « %1 » n&apos;existe pas.</source>
+        <translation>The folder &quot;%1&quot; does not exist.</translation>
+    </message>
+    <message numerus="yes">
+        <source>Le script Calques vers fichiers a abouti (%n fichier(s)).</source>
+        <translation>
+            <numerusform>The Layers to Files script completed successfully (%n file).</numerusform>
+            <numerusform>The Layers to Files script completed successfully (%n files).</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Aucun pixel n&apos;est sélectionné à plus de 50 %.</source>
+        <translation>No pixels are selected more than 50%.</translation>
+    </message>
+    <message>
+        <source>Aucune photo n&apos;a été trouvée sur un fond uniforme.</source>
+        <translation>No photo was found on a uniform background.</translation>
+    </message>
+    <message>
+        <source>%1 copie %2</source>
+        <translation>%1 copy %2</translation>
+    </message>
+    <message>
+        <source>Dupliquer l&apos;image</source>
+        <translation>Duplicate Image</translation>
+    </message>
+    <message>
+        <source>Dupliquer :</source>
+        <translation>Duplicate:</translation>
+    </message>
+    <message>
+        <source>En :</source>
+        <translation>As:</translation>
+    </message>
+    <message>
+        <source>Dupliquer les calques fusionnés uniquement</source>
+        <translation>Duplicate Merged Layers Only</translation>
+    </message>
+    <message>
+        <source>Contour</source>
+        <translation>Stroke</translation>
+    </message>
+    <message>
+        <source>Sélecteur de couleurs (couleur du contour)</source>
+        <translation>Color Picker (Stroke Color)</translation>
+    </message>
+    <message>
+        <source>Épaisseur :</source>
+        <translation>Width:</translation>
+    </message>
+    <message>
+        <source>Couleur :</source>
+        <translation>Color:</translation>
+    </message>
+    <message>
+        <source>Position</source>
+        <translation>Location</translation>
+    </message>
+    <message>
+        <source>Intérieur</source>
+        <translation>Inside</translation>
+    </message>
+    <message>
+        <source>Centre</source>
+        <translation>Center</translation>
+    </message>
+    <message>
+        <source>Extérieur</source>
+        <translation>Outside</translation>
+    </message>
+    <message>
+        <source>Fusion</source>
+        <translation>Blending</translation>
+    </message>
+    <message>
+        <source>Conserver les zones transparentes</source>
+        <translation>Preserve Transparency</translation>
+    </message>
+    <message>
+        <source>Mode :</source>
+        <translation>Mode:</translation>
+    </message>
+    <message>
+        <source>Couleur de premier plan</source>
+        <translation>Foreground Color</translation>
+    </message>
+    <message>
+        <source>Couleur d&apos;arrière-plan</source>
+        <translation>Background Color</translation>
+    </message>
+    <message>
+        <source>Couleur…</source>
+        <translation>Color…</translation>
+    </message>
+    <message>
+        <source>Contenu pris en compte</source>
+        <translation>Content-Aware</translation>
+    </message>
+    <message>
+        <source>Motif</source>
+        <translation>Pattern</translation>
+    </message>
+    <message>
+        <source>Noir</source>
+        <translation>Black</translation>
+    </message>
+    <message>
+        <source>50 % gris</source>
+        <translation>50% Gray</translation>
+    </message>
+    <message>
+        <source>Blanc</source>
+        <translation>White</translation>
+    </message>
+    <message>
+        <source>Sélecteur de couleurs (couleur de remplissage)</source>
+        <translation>Color Picker (Fill Color)</translation>
+    </message>
+    <message>
+        <source>Adaptation de la couleur</source>
+        <translation>Color Adaptation</translation>
+    </message>
+    <message>
+        <source>Script</source>
+        <translation>Script</translation>
+    </message>
+    <message>
+        <source>Motif personnalisé :</source>
+        <translation>Custom Pattern:</translation>
+    </message>
+    <message>
+        <source>Contenu :</source>
+        <translation>Contents:</translation>
+    </message>
+    <message>
+        <source>Impossible de définir la forme : elle est trop grande (%1 pixels au plus).</source>
+        <translation>Cannot define the shape: it is too large (%1 pixels at most).</translation>
+    </message>
+    <message>
+        <source>Impossible de définir la forme : les pixels ne contiennent pas de peinture (tout est blanc ou transparent).</source>
+        <translation>Cannot define the shape: the pixels contain no paint (everything is white or transparent).</translation>
+    </message>
+    <message>
+        <source>Nouvel outil prédéfini</source>
+        <translation>New Tool Preset</translation>
+    </message>
+    <message>
+        <source>Inclure la couleur</source>
+        <translation>Include Color</translation>
+    </message>
+    <message>
+        <source>Impossible d&apos;utiliser comme motif : la sélection doit être rectangulaire et sans contour progressif.</source>
+        <translation>Cannot use as a pattern: the selection must be rectangular and not feathered.</translation>
+    </message>
+    <message>
+        <source>Nom du motif</source>
+        <translation>Pattern Name</translation>
+    </message>
+    <message>
+        <source>Le rendu ne s&apos;applique pas à un masque.</source>
+        <translation>Rendering does not apply to a mask.</translation>
+    </message>
+    <message>
+        <source>Impossible : le calque est verrouillé.</source>
+        <translation>Cannot proceed: the layer is locked.</translation>
+    </message>
+    <message>
+        <source>Impossible de fusionner les composants de forme : un calque de forme est verrouillé.</source>
+        <translation>Cannot merge shape components: a shape layer is locked.</translation>
+    </message>
+    <message>
+        <source>Cette opération ne peut pas être annulée.
+Voulez-vous continuer ?</source>
+        <translation>This operation cannot be undone.
+Do you want to continue?</translation>
+    </message>
+    <message>
+        <source>Impossible de lire la carte de déplacement « %1 ».</source>
+        <translation>Could not read the displacement map &quot;%1&quot;.</translation>
+    </message>
+    <message>
+        <source>Nuages par différence</source>
+        <translation>Difference Clouds</translation>
+    </message>
+    <message>
+        <source>Nuages</source>
+        <translation>Clouds</translation>
+    </message>
+    <message>
+        <source>Luminosité/Contraste</source>
+        <translation>Brightness/Contrast</translation>
+    </message>
+    <message>
+        <source>Niveaux</source>
+        <translation>Levels</translation>
+    </message>
+    <message>
+        <source>Courbes</source>
+        <translation>Curves</translation>
+    </message>
+    <message>
+        <source>Exposition</source>
+        <translation>Exposure</translation>
+    </message>
+    <message>
+        <source>Vibrance</source>
+        <translation>Vibrance</translation>
+    </message>
+    <message>
+        <source>Teinte/Saturation</source>
+        <translation>Hue/Saturation</translation>
+    </message>
+    <message>
+        <source>Balance des couleurs</source>
+        <translation>Color Balance</translation>
+    </message>
+    <message>
+        <source>Noir et blanc</source>
+        <translation>Black &amp; White</translation>
+    </message>
+    <message>
+        <source>Filtre photo</source>
+        <translation>Photo Filter</translation>
+    </message>
+    <message>
+        <source>Mélangeur de couches</source>
+        <translation>Channel Mixer</translation>
+    </message>
+    <message>
+        <source>Correspondance de couleurs</source>
+        <translation>Color Lookup</translation>
+    </message>
+    <message>
+        <source>Isohélie</source>
+        <translation>Posterize</translation>
+    </message>
+    <message>
+        <source>Seuil</source>
+        <translation>Threshold</translation>
+    </message>
+    <message>
+        <source>Courbe de transfert de dégradé</source>
+        <translation>Gradient Map</translation>
+    </message>
+    <message>
+        <source>Correction sélective</source>
+        <translation>Selective Color</translation>
+    </message>
+    <message>
+        <source>Correspondance de la couleur</source>
+        <translation>Match Color</translation>
+    </message>
+    <message>
+        <source>Ajouter un réglage</source>
+        <translation>Add an Adjustment</translation>
+    </message>
+    <message>
+        <source>Créer un calque de réglage %1</source>
+        <translation>Create %1 Adjustment Layer</translation>
+    </message>
+    <message>
+        <source>Couleur unie</source>
+        <translation>Solid Color</translation>
+    </message>
+    <message>
+        <source>Dégradé</source>
+        <translation>Gradient</translation>
+    </message>
+    <message>
+        <source>Nouveau calque %1</source>
+        <translation>New %1 Layer</translation>
+    </message>
+    <message>
+        <source>Atténuer</source>
+        <translation>Fade</translation>
+    </message>
+    <message>
+        <source>Modifier le calque de remplissage</source>
+        <translation>Edit Fill Layer</translation>
+    </message>
+    <message>
+        <source>Couleur unie…</source>
+        <translation>Solid Color…</translation>
+    </message>
+    <message>
+        <source>Dégradé…</source>
+        <translation>Gradient…</translation>
+    </message>
+    <message>
+        <source>Motif…</source>
+        <translation>Pattern…</translation>
+    </message>
+    <message>
+        <source>Couleur d&apos;arrière-plan de la zone de travail</source>
+        <translation>Canvas Extension Color</translation>
+    </message>
+    <message>
+        <source>La nouvelle zone de travail est plus petite que l&apos;actuelle : l&apos;image sera en partie rognée.</source>
+        <translation>The new canvas is smaller than the current one: the image will be partly cropped.</translation>
+    </message>
+    <message>
+        <source>Impossible de rogner : toute l&apos;image serait retirée.</source>
+        <translation>Cannot crop: the whole image would be removed.</translation>
+    </message>
+    <message>
+        <source>Impossible de transformer : le calque « %1 » est verrouillé.</source>
+        <translation>Cannot transform: layer &quot;%1&quot; is locked.</translation>
+    </message>
+    <message>
+        <source>Impossible de transformer : les calques sont vides.</source>
+        <translation>Cannot transform: the layers are empty.</translation>
+    </message>
+    <message>
+        <source>Impossible de transformer : la position du calque « %1 » est verrouillée.</source>
+        <translation>Cannot transform: the position of layer &quot;%1&quot; is locked.</translation>
+    </message>
+    <message>
+        <source>Impossible de transformer : le calque ou la zone sélectionnée est vide.</source>
+        <translation>Cannot transform: the layer or selected area is empty.</translation>
+    </message>
+    <message>
+        <source>Impossible de mettre à l&apos;échelle : le calque ou la zone sélectionnée est vide.</source>
+        <translation>Cannot scale: the layer or selected area is empty.</translation>
+    </message>
+    <message>
+        <source>Recadrer</source>
+        <translation>Crop</translation>
+    </message>
+    <message>
+        <source>Délier les calques</source>
+        <translation>Unlink Layers</translation>
+    </message>
+    <message>
+        <source>Lier les calques</source>
+        <translation>Link Layers</translation>
+    </message>
+    <message>
+        <source>Afficher les calques</source>
+        <translation>Show Layers</translation>
+    </message>
+    <message>
+        <source>Masquer les calques</source>
+        <translation>Hide Layers</translation>
+    </message>
+    <message>
+        <source>Atténuer %1…</source>
+        <translation>Fade %1…</translation>
+    </message>
+    <message>
+        <source>Atténuer…</source>
+        <translation>Fade…</translation>
+    </message>
+    <message>
+        <source>Annuler le masque d&apos;écrêtage</source>
+        <translation>Release Clipping Mask</translation>
+    </message>
+    <message>
+        <source>Créer un masque d&apos;écrêtage</source>
+        <translation>Create Clipping Mask</translation>
+    </message>
+    <message>
+        <source>Désactiver le masque de fusion</source>
+        <translation>Disable Layer Mask</translation>
+    </message>
+    <message>
+        <source>Activer le masque de fusion</source>
+        <translation>Enable Layer Mask</translation>
+    </message>
+    <message>
+        <source>Délier le masque de fusion</source>
+        <translation>Unlink Layer Mask</translation>
+    </message>
+    <message>
+        <source>Lier le masque de fusion</source>
+        <translation>Link Layer Mask</translation>
+    </message>
+    <message>
+        <source>Désactiver le masque vectoriel</source>
+        <translation>Disable Vector Mask</translation>
+    </message>
+    <message>
+        <source>Activer le masque vectoriel</source>
+        <translation>Enable Vector Mask</translation>
+    </message>
+    <message>
+        <source>Délier le masque vectoriel</source>
+        <translation>Unlink Vector Mask</translation>
+    </message>
+    <message>
+        <source>Lier le masque vectoriel</source>
+        <translation>Link Vector Mask</translation>
+    </message>
+    <message>
+        <source>Fusionner les calques</source>
+        <translation>Merge Layers</translation>
+    </message>
+    <message>
+        <source>Fusionner le groupe</source>
+        <translation>Merge Group</translation>
+    </message>
+    <message>
+        <source>Fusionner avec le calque inférieur</source>
+        <translation>Merge Down</translation>
+    </message>
+    <message>
+        <source>RV</source>
+        <translation>RG</translation>
+    </message>
+    <message>
+        <source>RB</source>
+        <translation>RB</translation>
+    </message>
+    <message>
+        <source>VB</source>
+        <translation>GB</translation>
+    </message>
+    <message>
+        <source>%1 @ %2 % (%3/8)%4</source>
+        <translation>%1 @ %2% (%3/8)%4</translation>
+    </message>
+    <message>
+        <source>%1 @ %2 % (%3, %4/8)%5</source>
+        <translation>%1 @ %2% (%3, %4/8)%5</translation>
+    </message>
+    <message>
+        <source>Doc : %1/%2</source>
+        <translation>Doc: %1/%2</translation>
+    </message>
+    <message>
+        <source>Non marqué (RVB/8)</source>
+        <translation>Untagged (RGB/8)</translation>
+    </message>
+    <message>
+        <source>%1 px x %2 px (%3 ppp)</source>
+        <translation>%1 px x %2 px (%3 ppi)</translation>
+    </message>
+    <message>
+        <source>%1 %2 = %3 %4</source>
+        <translation>%1 %2 = %3 %4</translation>
+    </message>
+    <message>
+        <source>pixel</source>
+        <translation>pixel</translation>
+    </message>
+    <message>
+        <source>pixels</source>
+        <translation>pixels</translation>
+    </message>
+    <message>
+        <source>Travail : %1/%2</source>
+        <translation>Scratch: %1/%2</translation>
+    </message>
+    <message>
+        <source>Efficacité : 100 %</source>
+        <translation>Efficiency: 100%</translation>
+    </message>
+    <message>
+        <source>Durée : —</source>
+        <translation>Timing: —</translation>
+    </message>
+    <message>
+        <source>%1 s</source>
+        <translation>%1 s</translation>
+    </message>
+    <message>
+        <source>Enregistrement : terminé</source>
+        <translation>Saving: done</translation>
+    </message>
+    <message>
+        <source>Calques : %1</source>
+        <translation>Layers: %1</translation>
+    </message>
+    <message>
+        <source>%1 %</source>
+        <translation>%1%</translation>
+    </message>
+    <message>
+        <source>« %1 » n&apos;existe plus : il est retiré de la liste.</source>
+        <translation>&quot;%1&quot; no longer exists: it has been removed from the list.</translation>
+    </message>
+    <message>
+        <source>Limites du document</source>
+        <translation>Document Bounds</translation>
+    </message>
+    <message>
+        <source>Tous les tracés</source>
+        <translation>All Paths</translation>
+    </message>
+    <message>
+        <source>Entropie</source>
+        <translation>Entropy</translation>
+    </message>
+    <message>
+        <source>Aplatissement</source>
+        <translation>Kurtosis</translation>
+    </message>
+    <message>
+        <source>Maximum</source>
+        <translation>Maximum</translation>
+    </message>
+    <message>
+        <source>Médiane</source>
+        <translation>Median</translation>
+    </message>
+    <message>
+        <source>Minimum</source>
+        <translation>Minimum</translation>
+    </message>
+    <message>
+        <source>Etendue</source>
+        <translation>Range</translation>
+    </message>
+    <message>
+        <source>Asymétrie</source>
+        <translation>Skewness</translation>
+    </message>
+    <message>
+        <source>Ecart type</source>
+        <translation>Standard Deviation</translation>
+    </message>
+    <message>
+        <source>Somme</source>
+        <translation>Summation</translation>
+    </message>
+    <message>
+        <source>Variance</source>
+        <translation>Variance</translation>
+    </message>
+    <message>
+        <source>Statistiques</source>
+        <translation>Statistics</translation>
+    </message>
+    <message>
+        <source>Charger les calques</source>
+        <translation>Load Layers</translation>
+    </message>
+    <message>
+        <source>Statistiques de l&apos;image</source>
+        <translation>Image Statistics</translation>
+    </message>
+    <message>
+        <source>Choisir le mode d&apos;empilement :</source>
+        <translation>Choose stack mode:</translation>
+    </message>
+    <message>
+        <source>Fichiers sources</source>
+        <translation>Source Files</translation>
+    </message>
+    <message>
+        <source>Utiliser :</source>
+        <translation>Use:</translation>
+    </message>
+    <message>
+        <source>Fichiers</source>
+        <translation>Files</translation>
+    </message>
+    <message>
+        <source>Dossier</source>
+        <translation>Folder</translation>
+    </message>
+    <message>
+        <source>Ajouter les fichiers ouverts</source>
+        <translation>Add Open Files</translation>
+    </message>
+    <message>
+        <source>Tenter d&apos;aligner automatiquement les images sources</source>
+        <translation>Attempt to Automatically Align Source Images</translation>
+    </message>
+    <message>
+        <source>Créer un objet dynamique après le chargement des calques</source>
+        <translation>Create Smart Object after Loading Layers</translation>
+    </message>
+    <message>
+        <source>OK</source>
+        <translation>OK</translation>
+    </message>
+    <message>
+        <source>Choisir un dossier</source>
+        <translation>Choose a folder</translation>
+    </message>
+    <message>
+        <source>lecture impossible</source>
+        <translation>cannot be read</translation>
+    </message>
+    <message>
+        <source>Pas de vignettes</source>
+        <translation>No Thumbnails</translation>
+    </message>
+    <message>
+        <source>Petites vignettes</source>
+        <translation>Small Thumbnails</translation>
+    </message>
+    <message>
+        <source>Vignettes moyennes</source>
+        <translation>Medium Thumbnails</translation>
+    </message>
+    <message>
+        <source>Grandes vignettes</source>
+        <translation>Large Thumbnails</translation>
+    </message>
+    <message>
+        <source>Découper les vignettes aux limites du calque</source>
+        <translation>Clip Thumbnails to Layer Bounds</translation>
+    </message>
+    <message>
+        <source>Découper les vignettes aux limites du document</source>
+        <translation>Clip Thumbnails to Document Bounds</translation>
+    </message>
+    <message>
+        <source>Modifier le réglage…</source>
+        <translation>Edit Adjustment…</translation>
+    </message>
+    <message>
+        <source>Sélectionner les pixels</source>
+        <translation>Select Pixels</translation>
+    </message>
+    <message>
+        <source>Ajouter un masque de transparence</source>
+        <translation>Add Transparency Mask</translation>
+    </message>
+    <message>
+        <source>Soustraire le masque de transparence</source>
+        <translation>Subtract Transparency Mask</translation>
+    </message>
+    <message>
+        <source>Intersection avec le masque de transparence</source>
+        <translation>Intersect with Transparency Mask</translation>
+    </message>
+    <message>
+        <source>Supprimer le masque de fusion</source>
+        <translation>Delete Layer Mask</translation>
+    </message>
+    <message>
+        <source>Appliquer le masque de fusion</source>
+        <translation>Apply Layer Mask</translation>
+    </message>
+    <message>
+        <source>Ajouter le masque à la sélection</source>
+        <translation>Add Mask to Selection</translation>
+    </message>
+    <message>
+        <source>Soustraire le masque de la sélection</source>
+        <translation>Subtract Mask from Selection</translation>
+    </message>
+    <message>
+        <source>Intersection du masque avec la sélection</source>
+        <translation>Intersect Mask with Selection</translation>
+    </message>
+    <message>
+        <source>Améliorer le contour</source>
+        <translation>Refine Edge</translation>
+    </message>
+    <message>
+        <source>Options du masque de fusion…</source>
+        <translation>Layer Mask Options…</translation>
+    </message>
+    <message>
+        <source>Supprimer le masque vectoriel</source>
+        <translation>Delete Vector Mask</translation>
+    </message>
+    <message>
+        <source>Pixelliser le masque vectoriel</source>
+        <translation>Rasterize Vector Mask</translation>
+    </message>
+    <message>
+        <source>Désactiver les effets de calque</source>
+        <translation>Disable Layer Effects</translation>
+    </message>
+    <message>
+        <source>Activer les effets de calque</source>
+        <translation>Enable Layer Effects</translation>
+    </message>
+    <message>
+        <source>Réduire tous les groupes</source>
+        <translation>Collapse All Groups</translation>
+    </message>
+    <message>
+        <source>Afficher le groupe</source>
+        <translation>Show Group</translation>
+    </message>
+    <message>
+        <source>Masquer le groupe</source>
+        <translation>Hide Group</translation>
+    </message>
+    <message>
+        <source>Nettoyage du calque</source>
+        <translation>Clean Up Layer</translation>
+    </message>
+    <message>
+        <source>Dupliquer les calques…</source>
+        <translation>Duplicate Layers…</translation>
+    </message>
+    <message>
+        <source>Dupliquer le groupe…</source>
+        <translation>Duplicate Group…</translation>
+    </message>
+    <message>
+        <source>Supprimer les calques</source>
+        <translation>Delete Layers</translation>
+    </message>
+    <message>
+        <source>Supprimer le groupe</source>
+        <translation>Delete Group</translation>
+    </message>
+    <message>
+        <source>Verrouiller les calques…</source>
+        <translation>Lock Layers…</translation>
+    </message>
+    <message>
+        <source>Verrouiller le groupe…</source>
+        <translation>Lock Group…</translation>
+    </message>
+    <message>
+        <source>Renommer le calque…</source>
+        <translation>Rename Layer…</translation>
+    </message>
+    <message>
+        <source>Renommer le groupe…</source>
+        <translation>Rename Group…</translation>
+    </message>
+    <message>
+        <source>Copier le SVG</source>
+        <translation>Copy SVG</translation>
+    </message>
+    <message>
+        <source>Dupliquer le calque…</source>
+        <translation>Duplicate Layer…</translation>
+    </message>
+    <message>
+        <source>Supprimer le calque</source>
+        <translation>Delete Layer</translation>
+    </message>
+    <message>
+        <source>Pixelliser les calques</source>
+        <translation>Rasterize Layers</translation>
+    </message>
+    <message>
+        <source>Pixelliser le calque</source>
+        <translation>Rasterize Layer</translation>
+    </message>
+    <message>
+        <source>Pixelliser le style de calque</source>
+        <translation>Rasterize Layer Style</translation>
+    </message>
+    <message>
+        <source>Copier les attributs de forme</source>
+        <translation>Copy Shape Attributes</translation>
+    </message>
+    <message>
+        <source>Coller les attributs de forme</source>
+        <translation>Paste Shape Attributes</translation>
+    </message>
+    <message>
+        <source>Ajouter un masque de fusion</source>
+        <translation>Add Layer Mask</translation>
+    </message>
+    <message>
+        <source>Pixelliser le texte</source>
+        <translation>Rasterize Type</translation>
+    </message>
+    <message>
+        <source>Homothétie</source>
+        <translation>Scale</translation>
+    </message>
+    <message>
+        <source>Rotation</source>
+        <translation>Rotate</translation>
+    </message>
+    <message>
+        <source>Inclinaison</source>
+        <translation>Skew</translation>
+    </message>
+    <message>
+        <source>Torsion</source>
+        <translation>Distort</translation>
+    </message>
+    <message>
+        <source>Perspective</source>
+        <translation>Perspective</translation>
+    </message>
+    <message>
+        <source>Déformation</source>
+        <translation>Warp</translation>
+    </message>
+    <message>
+        <source>Rotation de 180°</source>
+        <translation>Rotate 180°</translation>
+    </message>
+    <message>
+        <source>Rotation de 90° horaire</source>
+        <translation>Rotate 90° Clockwise</translation>
+    </message>
+    <message>
+        <source>Rotation de 90° antihoraire</source>
+        <translation>Rotate 90° Counterclockwise</translation>
+    </message>
+    <message>
+        <source>Symétrie axe horizontal</source>
+        <translation>Flip Horizontal</translation>
+    </message>
+    <message>
+        <source>Symétrie axe vertical</source>
+        <translation>Flip Vertical</translation>
+    </message>
+    <message>
+        <source>Ouvrir l&apos;annotation</source>
+        <translation>Open Note</translation>
+    </message>
+    <message>
+        <source>Fermer l&apos;annotation</source>
+        <translation>Close Note</translation>
+    </message>
+    <message>
+        <source>Supprimer toutes les annotations</source>
+        <translation>Delete All Notes</translation>
+    </message>
+    <message>
+        <source>Sélectionner l&apos;inverse</source>
+        <translation>Inverse</translation>
+    </message>
+    <message>
+        <source>Contour progressif…</source>
+        <translation>Feather…</translation>
+    </message>
+    <message>
+        <source>Créer un tracé de travail…</source>
+        <translation>Make Work Path…</translation>
+    </message>
+    <message>
+        <source>100 %</source>
+        <translation>100%</translation>
+    </message>
+    <message>
+        <source>200 %</source>
+        <translation>200%</translation>
+    </message>
+    <message>
+        <source>Valider</source>
+        <translation>Commit</translation>
+    </message>
+    <message>
+        <source>Déplacer vers une nouvelle fenêtre</source>
+        <translation>Move to New Window</translation>
+    </message>
+    <message>
+        <source>Ouvrir un document</source>
+        <translation>Open a document</translation>
+    </message>
+    <message>
+        <source>Afficher dans le gestionnaire de fichiers</source>
+        <translation>Show in File Manager</translation>
+    </message>
+    <message>
+        <source>Assemblage impossible</source>
+        <translation>Cannot assemble</translation>
+    </message>
+    <message>
+        <source>Le dossier « %1 » n&apos;a pas pu être créé.</source>
+        <translation>The folder &quot;%1&quot; could not be created.</translation>
+    </message>
+    <message>
+        <source>Outils</source>
+        <translation>Tools</translation>
+    </message>
+    <message>
+        <source>Préférences</source>
+        <translation>Preferences</translation>
+    </message>
+    <message>
+        <source>Le changement de processeur graphique prendra effet au prochain lancement d&apos;Imagine.</source>
+        <translation>The graphics processor change will take effect the next time Imagine is launched.</translation>
+    </message>
+    <message>
+        <source>Enregistrer les mesures</source>
+        <translation>Record Measurements</translation>
+    </message>
+    <message>
+        <source>Impossible d&apos;écrire « %1 ».</source>
+        <translation>Cannot write &quot;%1&quot;.</translation>
+    </message>
+</context>
+<context>
+    <name>MeasurementLogPanel</name>
+    <message>
+        <source>Enregistrer les mesures</source>
+        <translation>Record Measurements</translation>
+    </message>
+    <message>
+        <source>Sélectionner toutes les mesures</source>
+        <translation>Select All Measurements</translation>
+    </message>
+    <message>
+        <source>Désélectionner toutes les mesures</source>
+        <translation>Deselect All Measurements</translation>
+    </message>
+    <message>
+        <source>Exporter les mesures sélectionnées</source>
+        <translation>Export Selected Measurements</translation>
+    </message>
+    <message>
+        <source>Supprimer les mesures sélectionnées</source>
+        <translation>Delete Selected Measurements</translation>
+    </message>
+</context>
+<context>
+    <name>ModifierKeysPanel</name>
+    <message>
+        <source>Maj</source>
+        <translation>Shift</translation>
+    </message>
+    <message>
+        <source>Ctrl</source>
+        <translation>Ctrl</translation>
+    </message>
+    <message>
+        <source>Alt</source>
+        <translation>Alt</translation>
+    </message>
+</context>
+<context>
+    <name>NavigatorPanel</name>
+    <message>
+        <source>Zoom arrière</source>
+        <translation>Zoom Out</translation>
+    </message>
+    <message>
+        <source>Zoom avant</source>
+        <translation>Zoom In</translation>
+    </message>
+</context>
+<context>
+    <name>NewDocument</name>
+    <message>
+        <source>Taille par défaut de Photoshop</source>
+        <translation>Photoshop Default Size</translation>
+    </message>
+    <message>
+        <source>Paysage, 4 x 6</source>
+        <translation>Landscape, 4 x 6</translation>
+    </message>
+    <message>
+        <source>Paysage, 5 x 7</source>
+        <translation>Landscape, 5 x 7</translation>
+    </message>
+    <message>
+        <source>Paysage, 8 x 10</source>
+        <translation>Landscape, 8 x 10</translation>
+    </message>
+    <message>
+        <source>Portrait, 4 x 6</source>
+        <translation>Portrait, 4 x 6</translation>
+    </message>
+    <message>
+        <source>Portrait, 5 x 7</source>
+        <translation>Portrait, 5 x 7</translation>
+    </message>
+    <message>
+        <source>Portrait, 8 x 10</source>
+        <translation>Portrait, 8 x 10</translation>
+    </message>
+    <message>
+        <source>Carré, 5 x 5</source>
+        <translation>Square, 5 x 5</translation>
+    </message>
+    <message>
+        <source>Lettre</source>
+        <translation>Letter</translation>
+    </message>
+    <message>
+        <source>Légal</source>
+        <translation>Legal</translation>
+    </message>
+    <message>
+        <source>Tabloïd</source>
+        <translation>Tabloid</translation>
+    </message>
+    <message>
+        <source>A3</source>
+        <translation>A3</translation>
+    </message>
+    <message>
+        <source>A4</source>
+        <translation>A4</translation>
+    </message>
+    <message>
+        <source>A5</source>
+        <translation>A5</translation>
+    </message>
+    <message>
+        <source>B4</source>
+        <translation>B4</translation>
+    </message>
+    <message>
+        <source>B5</source>
+        <translation>B5</translation>
+    </message>
+    <message>
+        <source>Affiche</source>
+        <translation>Poster</translation>
+    </message>
+    <message>
+        <source>Carte postale</source>
+        <translation>Postcard</translation>
+    </message>
+    <message>
+        <source>1280 x 1024</source>
+        <translation>1280 x 1024</translation>
+    </message>
+    <message>
+        <source>1920 x 1080</source>
+        <translation>1920 x 1080</translation>
+    </message>
+    <message>
+        <source>Web le plus courant</source>
+        <translation>Common Web</translation>
+    </message>
+    <message>
+        <source>Web minimum</source>
+        <translation>Web Minimum</translation>
+    </message>
+    <message>
+        <source>Web moyen</source>
+        <translation>Web Medium</translation>
+    </message>
+    <message>
+        <source>Web large</source>
+        <translation>Web Large</translation>
+    </message>
+    <message>
+        <source>MacBook Pro 13</source>
+        <translation>MacBook Pro 13</translation>
+    </message>
+    <message>
+        <source>iMac 27</source>
+        <translation>iMac 27</translation>
+    </message>
+    <message>
+        <source>iPhone X</source>
+        <translation>iPhone X</translation>
+    </message>
+    <message>
+        <source>iPhone 8/7/6 Plus</source>
+        <translation>iPhone 8/7/6 Plus</translation>
+    </message>
+    <message>
+        <source>iPhone 8/7/6</source>
+        <translation>iPhone 8/7/6</translation>
+    </message>
+    <message>
+        <source>iPad Pro 12,9</source>
+        <translation>iPad Pro 12.9</translation>
+    </message>
+    <message>
+        <source>iPad Pro 9,7</source>
+        <translation>iPad Pro 9.7</translation>
+    </message>
+    <message>
+        <source>Android 1080p</source>
+        <translation>Android 1080p</translation>
+    </message>
+    <message>
+        <source>Apple Watch 42 mm</source>
+        <translation>Apple Watch 42 mm</translation>
+    </message>
+    <message>
+        <source>HDTV 1080p</source>
+        <translation>HDTV 1080p</translation>
+    </message>
+    <message>
+        <source>HDV/HDTV 720p</source>
+        <translation>HDV/HDTV 720p</translation>
+    </message>
+    <message>
+        <source>UHD 4K</source>
+        <translation>UHD 4K</translation>
+    </message>
+    <message>
+        <source>UHD 8K</source>
+        <translation>UHD 8K</translation>
+    </message>
+    <message>
+        <source>Cinéma 4K DCI</source>
+        <translation>Cinema 4K DCI</translation>
+    </message>
+    <message>
+        <source>NTSC DV</source>
+        <translation>NTSC DV</translation>
+    </message>
+    <message>
+        <source>PAL D1/DV</source>
+        <translation>PAL D1/DV</translation>
+    </message>
+    <message>
+        <source>%1 x %2 px à %3 ppp</source>
+        <translation>%1 x %2 px at %3 ppi</translation>
+    </message>
+    <message>
+        <source>Nouveau document</source>
+        <translation>New Document</translation>
+    </message>
+    <message>
+        <source>DÉTAILS DU PRÉRÉGLAGE</source>
+        <translation>PRESET DETAILS</translation>
+    </message>
+    <message>
+        <source>Enregistrer le préréglage de document</source>
+        <translation>Save Document Preset</translation>
+    </message>
+    <message>
+        <source>Largeur</source>
+        <translation>Width</translation>
+    </message>
+    <message>
+        <source>Hauteur</source>
+        <translation>Height</translation>
+    </message>
+    <message>
+        <source>Portrait</source>
+        <translation>Portrait</translation>
+    </message>
+    <message>
+        <source>Paysage</source>
+        <translation>Landscape</translation>
+    </message>
+    <message>
+        <source>Plans de travail</source>
+        <translation>Artboards</translation>
+    </message>
+    <message>
+        <source>Orientation</source>
+        <translation>Orientation</translation>
+    </message>
+    <message>
+        <source>Pixels/pouce</source>
+        <translation>Pixels/Inch</translation>
+    </message>
+    <message>
+        <source>Pixels/centimètre</source>
+        <translation>Pixels/Centimeter</translation>
+    </message>
+    <message>
+        <source>Résolution</source>
+        <translation>Resolution</translation>
+    </message>
+    <message>
+        <source>Mode colorimétrique</source>
+        <translation>Color Mode</translation>
+    </message>
+    <message>
+        <source>Contenu de l&apos;arrière-plan</source>
+        <translation>Background Contents</translation>
+    </message>
+    <message>
+        <source>Options avancées</source>
+        <translation>Advanced Options</translation>
+    </message>
+    <message>
+        <source>sRGB IEC61966-2.1</source>
+        <translation>sRGB IEC61966-2.1</translation>
+    </message>
+    <message>
+        <source>Pixels carrés</source>
+        <translation>Square Pixels</translation>
+    </message>
+    <message>
+        <source>Profil colorimétrique</source>
+        <translation>Color Profile</translation>
+    </message>
+    <message>
+        <source>Format des pixels</source>
+        <translation>Pixel Aspect Ratio</translation>
+    </message>
+    <message>
+        <source>Créer</source>
+        <translation>Create</translation>
+    </message>
+    <message>
+        <source>Fermer</source>
+        <translation>Close</translation>
+    </message>
+    <message>
+        <source>Couleur de l&apos;arrière-plan</source>
+        <translation>Background Color</translation>
+    </message>
+    <message>
+        <source>Presse-papiers</source>
+        <translation>Clipboard</translation>
+    </message>
+</context>
+<context>
+    <name>NotesPanel</name>
+    <message>
+        <source>Cliquez sur une annotation pour l&apos;afficher ou la modifier</source>
+        <translation>Click a note to view or edit it</translation>
+    </message>
+    <message>
+        <source>Annotation précédente</source>
+        <translation>Previous Note</translation>
+    </message>
+    <message>
+        <source>Annotation suivante</source>
+        <translation>Next Note</translation>
+    </message>
+    <message>
+        <source>Supprimer l&apos;annotation</source>
+        <translation>Delete Note</translation>
+    </message>
+</context>
+<context>
+    <name>OptionsBar</name>
+    <message>
+        <source>Exemple</source>
+        <translation>Sample</translation>
+    </message>
+    <message>
+        <source>Options</source>
+        <translation>Options</translation>
+    </message>
+    <message>
+        <source>Sélecteur d&apos;outils prédéfinis</source>
+        <translation>Tool Preset Picker</translation>
+    </message>
+    <message>
+        <source>Afficher ou masquer le panneau Paramètres de forme</source>
+        <translation>Toggle the Brush Settings panel</translation>
+    </message>
+    <message>
+        <source>Afficher ou masquer le panneau Source de duplication</source>
+        <translation>Toggle the Clone Source panel</translation>
+    </message>
+    <message>
+        <source>Définir les options de symétrie pour la peinture</source>
+        <translation>Set painting symmetry options</translation>
+    </message>
+    <message>
+        <source>Verticale</source>
+        <translation>Vertical</translation>
+    </message>
+    <message>
+        <source>Horizontale</source>
+        <translation>Horizontal</translation>
+    </message>
+    <message>
+        <source>Double axe</source>
+        <translation>Dual Axis</translation>
+    </message>
+    <message>
+        <source>Diagonale</source>
+        <translation>Diagonal</translation>
+    </message>
+    <message>
+        <source>Ondulation</source>
+        <translation>Wavy</translation>
+    </message>
+    <message>
+        <source>Cercle</source>
+        <translation>Circle</translation>
+    </message>
+    <message>
+        <source>Spirale</source>
+        <translation>Spiral</translation>
+    </message>
+    <message>
+        <source>Lignes parallèles</source>
+        <translation>Parallel Lines</translation>
+    </message>
+    <message>
+        <source>Radiale</source>
+        <translation>Radial</translation>
+    </message>
+    <message>
+        <source>Mandala</source>
+        <translation>Mandala</translation>
+    </message>
+    <message>
+        <source>Transformer la symétrie</source>
+        <translation>Transform Symmetry</translation>
+    </message>
+    <message>
+        <source>Désactiver la symétrie</source>
+        <translation>Turn Off Symmetry</translation>
+    </message>
+    <message>
+        <source>Toujours utiliser la pression pour l&apos;opacité</source>
+        <translation>Always use Pressure for Opacity</translation>
+    </message>
+    <message>
+        <source>Activer l&apos;effet de style aérographe</source>
+        <translation>Enable airbrush-style build-up effects</translation>
+    </message>
+    <message>
+        <source>Options de lissage</source>
+        <translation>Smoothing Options</translation>
+    </message>
+    <message>
+        <source>Mode Corde tendue</source>
+        <translation>Pulled String Mode</translation>
+    </message>
+    <message>
+        <source>Rattrapage du trait</source>
+        <translation>Stroke Catch-up</translation>
+    </message>
+    <message>
+        <source>Rattrapage à la fin du trait</source>
+        <translation>Catch-up on Stroke End</translation>
+    </message>
+    <message>
+        <source>Ajuster pour le zoom</source>
+        <translation>Adjust for Zoom</translation>
+    </message>
+    <message>
+        <source>Mode :</source>
+        <translation>Mode:</translation>
+    </message>
+    <message>
+        <source>Pinceau</source>
+        <translation>Brush</translation>
+    </message>
+    <message>
+        <source>Crayon</source>
+        <translation>Pencil</translation>
+    </message>
+    <message>
+        <source>Pavé</source>
+        <translation>Block</translation>
+    </message>
+    <message>
+        <source>Normal</source>
+        <translation>Normal</translation>
+    </message>
+    <message>
+        <source>Obscurcir</source>
+        <translation>Darken</translation>
+    </message>
+    <message>
+        <source>Eclaircir</source>
+        <translation>Lighten</translation>
+    </message>
+    <message>
+        <source>Teinte</source>
+        <translation>Hue</translation>
+    </message>
+    <message>
+        <source>Saturation</source>
+        <translation>Saturation</translation>
+    </message>
+    <message>
+        <source>Couleur</source>
+        <translation>Color</translation>
+    </message>
+    <message>
+        <source>Luminosité</source>
+        <translation>Luminosity</translation>
+    </message>
+    <message>
+        <source>Opacité :</source>
+        <translation>Opacity:</translation>
+    </message>
+    <message>
+        <source>Style :</source>
+        <translation>Style:</translation>
+    </message>
+    <message>
+        <source>Serré court</source>
+        <translation>Tight Short</translation>
+    </message>
+    <message>
+        <source>Serré moyen</source>
+        <translation>Tight Medium</translation>
+    </message>
+    <message>
+        <source>Serré long</source>
+        <translation>Tight Long</translation>
+    </message>
+    <message>
+        <source>Lâche moyen</source>
+        <translation>Loose Medium</translation>
+    </message>
+    <message>
+        <source>Lâche long</source>
+        <translation>Loose Long</translation>
+    </message>
+    <message>
+        <source>Tamponné</source>
+        <translation>Dab</translation>
+    </message>
+    <message>
+        <source>Serré bouclé</source>
+        <translation>Tight Curl</translation>
+    </message>
+    <message>
+        <source>Serré bouclé long</source>
+        <translation>Tight Curl Long</translation>
+    </message>
+    <message>
+        <source>Lâche bouclé</source>
+        <translation>Loose Curl</translation>
+    </message>
+    <message>
+        <source>Lâche bouclé long</source>
+        <translation>Loose Curl Long</translation>
+    </message>
+    <message>
+        <source>Zone :</source>
+        <translation>Area:</translation>
+    </message>
+    <message>
+        <source> px</source>
+        <translation> px</translation>
+    </message>
+    <message>
+        <source>Tolérance :</source>
+        <translation>Tolerance:</translation>
+    </message>
+    <message>
+        <source>Flux :</source>
+        <translation>Flow:</translation>
+    </message>
+    <message>
+        <source>Lissage :</source>
+        <translation>Smoothing:</translation>
+    </message>
+    <message>
+        <source>Effacer de l&apos;historique</source>
+        <translation>Erase to History</translation>
+    </message>
+    <message>
+        <source>Aligné</source>
+        <translation>Aligned</translation>
+    </message>
+    <message>
+        <source>Impressionniste</source>
+        <translation>Impressionist</translation>
+    </message>
+    <message>
+        <source>Effacement automatique</source>
+        <translation>Auto Erase</translation>
+    </message>
+    <message>
+        <source>Toujours utiliser la pression pour la taille</source>
+        <translation>Always use Pressure for Size</translation>
+    </message>
+    <message>
+        <source>Définir l&apos;angle de la forme</source>
+        <translation>Set the brush angle</translation>
+    </message>
+    <message>
+        <source>Intensité :</source>
+        <translation>Strength:</translation>
+    </message>
+    <message>
+        <source>Échantillonner tous les calques</source>
+        <translation>Sample All Layers</translation>
+    </message>
+    <message>
+        <source>Protéger les détails</source>
+        <translation>Protect Detail</translation>
+    </message>
+    <message>
+        <source>Peinture au doigt</source>
+        <translation>Finger Painting</translation>
+    </message>
+    <message>
+        <source>Echantillonnage : continu</source>
+        <translation>Sampling: Continuous</translation>
+    </message>
+    <message>
+        <source>Echantillonnage : une fois</source>
+        <translation>Sampling: Once</translation>
+    </message>
+    <message>
+        <source>Echantillonnage : pastille d&apos;arrière-plan</source>
+        <translation>Sampling: Background Swatch</translation>
+    </message>
+    <message>
+        <source>Limites :</source>
+        <translation>Limits:</translation>
+    </message>
+    <message>
+        <source>Discontiguës</source>
+        <translation>Discontiguous</translation>
+    </message>
+    <message>
+        <source>Contiguës</source>
+        <translation>Contiguous</translation>
+    </message>
+    <message>
+        <source>Rechercher les contours</source>
+        <translation>Find Edges</translation>
+    </message>
+    <message>
+        <source>Protéger la couleur de premier plan</source>
+        <translation>Protect Foreground Color</translation>
+    </message>
+    <message>
+        <source>Lissage</source>
+        <translation>Smoothing</translation>
+    </message>
+    <message>
+        <source>Désaturer</source>
+        <translation>Desaturate</translation>
+    </message>
+    <message>
+        <source>Saturer</source>
+        <translation>Saturate</translation>
+    </message>
+    <message>
+        <source>Vibrance</source>
+        <translation>Vibrance</translation>
+    </message>
+    <message>
+        <source>Plage :</source>
+        <translation>Range:</translation>
+    </message>
+    <message>
+        <source>Tons foncés</source>
+        <translation>Shadows</translation>
+    </message>
+    <message>
+        <source>Tons moyens</source>
+        <translation>Midtones</translation>
+    </message>
+    <message>
+        <source>Tons clairs</source>
+        <translation>Highlights</translation>
+    </message>
+    <message>
+        <source>Exposition :</source>
+        <translation>Exposure:</translation>
+    </message>
+    <message>
+        <source>Protéger les tons</source>
+        <translation>Protect Tones</translation>
+    </message>
+    <message>
+        <source>Sélecteur de formes prédéfinies</source>
+        <translation>Brush Tip Shape Picker</translation>
+    </message>
+    <message>
+        <source>Taille :</source>
+        <translation>Size:</translation>
+    </message>
+    <message>
+        <source>Dureté :</source>
+        <translation>Hardness:</translation>
+    </message>
+    <message>
+        <source>Nouvelle sélection</source>
+        <translation>New selection</translation>
+    </message>
+    <message>
+        <source>Ajouter à la sélection</source>
+        <translation>Add to selection</translation>
+    </message>
+    <message>
+        <source>Soustraire de la sélection</source>
+        <translation>Subtract from selection</translation>
+    </message>
+    <message>
+        <source>Sélectionner l&apos;intersection</source>
+        <translation>Intersect with selection</translation>
+    </message>
+    <message>
+        <source>Déplacer</source>
+        <translation>Move</translation>
+    </message>
+    <message>
+        <source>Etendre</source>
+        <translation>Extend</translation>
+    </message>
+    <message>
+        <source>Structure :</source>
+        <translation>Structure:</translation>
+    </message>
+    <message>
+        <source>Couleur :</source>
+        <translation>Color:</translation>
+    </message>
+    <message>
+        <source>Transformer en cas de dépôt</source>
+        <translation>Transform On Drop</translation>
+    </message>
+    <message>
+        <source>Pièce :</source>
+        <translation>Patch:</translation>
+    </message>
+    <message>
+        <source>Contenu pris en compte</source>
+        <translation>Content-Aware</translation>
+    </message>
+    <message>
+        <source>Source</source>
+        <translation>Source</translation>
+    </message>
+    <message>
+        <source>Destination</source>
+        <translation>Destination</translation>
+    </message>
+    <message>
+        <source>Transparent</source>
+        <translation>Transparent</translation>
+    </message>
+    <message>
+        <source>Utiliser le motif</source>
+        <translation>Use Pattern</translation>
+    </message>
+    <message>
+        <source>Diffusion :</source>
+        <translation>Diffusion:</translation>
+    </message>
+    <message>
+        <source>Outil de recherche d&apos;objets</source>
+        <translation>Object Finder</translation>
+    </message>
+    <message>
+        <source>Actualiser l&apos;outil de recherche d&apos;objets</source>
+        <translation>Refresh Object Finder</translation>
+    </message>
+    <message>
+        <source>Afficher tous les objets</source>
+        <translation>Show All Objects</translation>
+    </message>
+    <message>
+        <source>Rectangle</source>
+        <translation>Rectangle</translation>
+    </message>
+    <message>
+        <source>Lasso</source>
+        <translation>Lasso</translation>
+    </message>
+    <message>
+        <source>Contour net</source>
+        <translation>Hard Edge</translation>
+    </message>
+    <message>
+        <source>Soustraction d&apos;objet</source>
+        <translation>Object Subtract</translation>
+    </message>
+    <message>
+        <source>Sélectionner le sujet</source>
+        <translation>Select Subject</translation>
+    </message>
+    <message>
+        <source>Sélectionner et masquer…</source>
+        <translation>Select and Mask…</translation>
+    </message>
+    <message>
+        <source>Taille d&apos;échantillonnage :</source>
+        <translation>Sample Size:</translation>
+    </message>
+    <message>
+        <source>Echantillon ponctuel</source>
+        <translation>Point Sample</translation>
+    </message>
+    <message>
+        <source>Moyenne 3 x 3</source>
+        <translation>3 by 3 Average</translation>
+    </message>
+    <message>
+        <source>Moyenne 5 x 5</source>
+        <translation>5 by 5 Average</translation>
+    </message>
+    <message>
+        <source>Moyenne 11 x 11</source>
+        <translation>11 by 11 Average</translation>
+    </message>
+    <message>
+        <source>Moyenne 31 x 31</source>
+        <translation>31 by 31 Average</translation>
+    </message>
+    <message>
+        <source>Moyenne 51 x 51</source>
+        <translation>51 by 51 Average</translation>
+    </message>
+    <message>
+        <source>Moyenne 101 x 101</source>
+        <translation>101 by 101 Average</translation>
+    </message>
+    <message>
+        <source>Pixels contigus</source>
+        <translation>Contiguous Pixels</translation>
+    </message>
+    <message>
+        <source>Contour progressif :</source>
+        <translation>Feather:</translation>
+    </message>
+    <message>
+        <source>Largeur :</source>
+        <translation>Width:</translation>
+    </message>
+    <message>
+        <source>Contraste :</source>
+        <translation>Contrast:</translation>
+    </message>
+    <message>
+        <source>Fréquence :</source>
+        <translation>Frequency:</translation>
+    </message>
+    <message>
+        <source>Utiliser la pression de la tablette pour modifier la largeur de la forme</source>
+        <translation>Use tablet pressure to change the pen width</translation>
+    </message>
+    <message>
+        <source>L :</source>
+        <translation>W:</translation>
+    </message>
+    <message>
+        <source>Permuter la hauteur et la largeur</source>
+        <translation>Swap Height and Width</translation>
+    </message>
+    <message>
+        <source>H :</source>
+        <translation>H:</translation>
+    </message>
+    <message>
+        <source>Résolution :</source>
+        <translation>Resolution:</translation>
+    </message>
+    <message>
+        <source>Pixels/pouce</source>
+        <translation>Pixels/inch</translation>
+    </message>
+    <message>
+        <source>Pixels/cm</source>
+        <translation>Pixels/cm</translation>
+    </message>
+    <message>
+        <source>Image de premier plan</source>
+        <translation>Front Image</translation>
+    </message>
+    <message>
+        <source>Effacer</source>
+        <translation>Clear</translation>
+    </message>
+    <message>
+        <source>Afficher la grille</source>
+        <translation>Show Grid</translation>
+    </message>
+    <message>
+        <source>Annuler l&apos;opération de recadrage en cours</source>
+        <translation>Cancel current crop operation</translation>
+    </message>
+    <message>
+        <source>Valider l&apos;opération de recadrage en cours</source>
+        <translation>Commit current crop operation</translation>
+    </message>
+    <message>
+        <source>Alignement des tracés</source>
+        <translation>Path Alignment</translation>
+    </message>
+    <message>
+        <source>Aligner les bords gauches</source>
+        <translation>Align left edges</translation>
+    </message>
+    <message>
+        <source>Aligner les centres horizontaux</source>
+        <translation>Align horizontal centers</translation>
+    </message>
+    <message>
+        <source>Aligner les bords droits</source>
+        <translation>Align right edges</translation>
+    </message>
+    <message>
+        <source>Aligner les bords supérieurs</source>
+        <translation>Align top edges</translation>
+    </message>
+    <message>
+        <source>Aligner les centres verticaux</source>
+        <translation>Align vertical centers</translation>
+    </message>
+    <message>
+        <source>Aligner les bords inférieurs</source>
+        <translation>Align bottom edges</translation>
+    </message>
+    <message>
+        <source>Répartir les bords gauches</source>
+        <translation>Distribute left edges</translation>
+    </message>
+    <message>
+        <source>Répartir les centres horizontaux</source>
+        <translation>Distribute horizontal centers</translation>
+    </message>
+    <message>
+        <source>Répartir les bords droits</source>
+        <translation>Distribute right edges</translation>
+    </message>
+    <message>
+        <source>Répartir les bords supérieurs</source>
+        <translation>Distribute top edges</translation>
+    </message>
+    <message>
+        <source>Répartir les centres verticaux</source>
+        <translation>Distribute vertical centers</translation>
+    </message>
+    <message>
+        <source>Répartir les bords inférieurs</source>
+        <translation>Distribute bottom edges</translation>
+    </message>
+    <message>
+        <source>Répartir horizontalement</source>
+        <translation>Distribute horizontally</translation>
+    </message>
+    <message>
+        <source>Répartir verticalement</source>
+        <translation>Distribute vertically</translation>
+    </message>
+    <message>
+        <source>Aligner sur :</source>
+        <translation>Align To:</translation>
+    </message>
+    <message>
+        <source>Sélection</source>
+        <translation>Selection</translation>
+    </message>
+    <message>
+        <source>Zone de travail</source>
+        <translation>Canvas</translation>
+    </message>
+    <message>
+        <source>Disposition des tracés</source>
+        <translation>Path Arrangement</translation>
+    </message>
+    <message>
+        <source>Mettre la forme au premier plan</source>
+        <translation>Bring Shape to Front</translation>
+    </message>
+    <message>
+        <source>Avancer la forme</source>
+        <translation>Bring Shape Forward</translation>
+    </message>
+    <message>
+        <source>Reculer la forme</source>
+        <translation>Send Shape Backward</translation>
+    </message>
+    <message>
+        <source>Mettre la forme à l&apos;arrière-plan</source>
+        <translation>Send Shape to Back</translation>
+    </message>
+    <message>
+        <source>Options de tracé</source>
+        <translation>Path Options</translation>
+    </message>
+    <message>
+        <source>Épaisseur :</source>
+        <translation>Weight:</translation>
+    </message>
+    <message>
+        <source>Par défaut</source>
+        <translation>Default</translation>
+    </message>
+    <message>
+        <source>Noir</source>
+        <translation>Black</translation>
+    </message>
+    <message>
+        <source>Rouge</source>
+        <translation>Red</translation>
+    </message>
+    <message>
+        <source>Vert</source>
+        <translation>Green</translation>
+    </message>
+    <message>
+        <source>Bleu</source>
+        <translation>Blue</translation>
+    </message>
+    <message>
+        <source>Jaune</source>
+        <translation>Yellow</translation>
+    </message>
+    <message>
+        <source>Magenta</source>
+        <translation>Magenta</translation>
+    </message>
+    <message>
+        <source>Cyan</source>
+        <translation>Cyan</translation>
+    </message>
+    <message>
+        <source>Gris clair</source>
+        <translation>Light Gray</translation>
+    </message>
+    <message>
+        <source>Personnalisée…</source>
+        <translation>Custom…</translation>
+    </message>
+    <message>
+        <source>Sélecteur de couleurs (couleur du tracé)</source>
+        <translation>Color Picker (Path Color)</translation>
+    </message>
+    <message>
+        <source>Opérations sur les tracés</source>
+        <translation>Path Operations</translation>
+    </message>
+    <message>
+        <source>Combiner les formes</source>
+        <translation>Combine Shapes</translation>
+    </message>
+    <message>
+        <source>Soustraire la forme de devant</source>
+        <translation>Subtract Front Shape</translation>
+    </message>
+    <message>
+        <source>Intersection des zones de forme</source>
+        <translation>Intersect Shape Areas</translation>
+    </message>
+    <message>
+        <source>Exclure les zones de chevauchement</source>
+        <translation>Exclude Overlapping Shapes</translation>
+    </message>
+    <message>
+        <source>Fusionner les composants de forme</source>
+        <translation>Merge Shape Components</translation>
+    </message>
+    <message>
+        <source>Forme</source>
+        <translation>Shape</translation>
+    </message>
+    <message>
+        <source>Tracé</source>
+        <translation>Path</translation>
+    </message>
+    <message>
+        <source>Pixels</source>
+        <translation>Pixels</translation>
+    </message>
+    <message>
+        <source>Créer :</source>
+        <translation>Make:</translation>
+    </message>
+    <message>
+        <source>Sélection…</source>
+        <translation>Selection…</translation>
+    </message>
+    <message>
+        <source>Masque</source>
+        <translation>Mask</translation>
+    </message>
+    <message>
+        <source>Définir d&apos;autres options de la plume et du tracé</source>
+        <translation>Set additional Pen and Path options</translation>
+    </message>
+    <message>
+        <source> pixels</source>
+        <translation> pixels</translation>
+    </message>
+    <message>
+        <source>Courbe d&apos;ajustement :</source>
+        <translation>Curve Fit:</translation>
+    </message>
+    <message>
+        <source>Élastique</source>
+        <translation>Rubber Band</translation>
+    </message>
+    <message>
+        <source>Ajout/suppression auto</source>
+        <translation>Auto Add/Delete</translation>
+    </message>
+    <message>
+        <source>Magnétique</source>
+        <translation>Magnetic</translation>
+    </message>
+    <message>
+        <source>Aligner les bords</source>
+        <translation>Snap Edges</translation>
+    </message>
+    <message>
+        <source>Changer l&apos;orientation du texte</source>
+        <translation>Toggle text orientation</translation>
+    </message>
+    <message>
+        <source>Définir la famille de polices</source>
+        <translation>Set the font family</translation>
+    </message>
+    <message>
+        <source>Définir le style de police</source>
+        <translation>Set the font style</translation>
+    </message>
+    <message>
+        <source>Définir le corps de la police</source>
+        <translation>Set the font size</translation>
+    </message>
+    <message>
+        <source>%1 pt</source>
+        <translation>%1 pt</translation>
+    </message>
+    <message>
+        <source>Définir la méthode de lissage</source>
+        <translation>Set the anti-aliasing method</translation>
+    </message>
+    <message>
+        <source>Sans</source>
+        <translation>None</translation>
+    </message>
+    <message>
+        <source>Net</source>
+        <translation>Sharp</translation>
+    </message>
+    <message>
+        <source>Précis</source>
+        <translation>Crisp</translation>
+    </message>
+    <message>
+        <source>Fort</source>
+        <translation>Strong</translation>
+    </message>
+    <message>
+        <source>Léger</source>
+        <translation>Smooth</translation>
+    </message>
+    <message>
+        <source>Windows LCD</source>
+        <translation>Windows LCD</translation>
+    </message>
+    <message>
+        <source>Windows</source>
+        <translation>Windows</translation>
+    </message>
+    <message>
+        <source>Aligner le texte en haut</source>
+        <translation>Top align text</translation>
+    </message>
+    <message>
+        <source>Aligner le texte à gauche</source>
+        <translation>Left align text</translation>
+    </message>
+    <message>
+        <source>Centrer le texte</source>
+        <translation>Center text</translation>
+    </message>
+    <message>
+        <source>Aligner le texte en bas</source>
+        <translation>Bottom align text</translation>
+    </message>
+    <message>
+        <source>Aligner le texte à droite</source>
+        <translation>Right align text</translation>
+    </message>
+    <message>
+        <source>Définir la couleur du texte</source>
+        <translation>Set the text color</translation>
+    </message>
+    <message>
+        <source>Sélecteur de couleurs (couleur du texte)</source>
+        <translation>Color Picker (Text Color)</translation>
+    </message>
+    <message>
+        <source>Créer un texte déformé</source>
+        <translation>Create warped text</translation>
+    </message>
+    <message>
+        <source>Afficher/masquer les panneaux Caractère et Paragraphe</source>
+        <translation>Toggle the Character and Paragraph panels</translation>
+    </message>
+    <message>
+        <source>Annuler toutes les modifications en cours</source>
+        <translation>Cancel all current edits</translation>
+    </message>
+    <message>
+        <source>Valider toutes les modifications en cours</source>
+        <translation>Commit all current edits</translation>
+    </message>
+    <message>
+        <source>Tranches d&apos;après les repères</source>
+        <translation>Slices from Guides</translation>
+    </message>
+    <message>
+        <source>Placer la tranche au premier plan</source>
+        <translation>Bring Slice to Front</translation>
+    </message>
+    <message>
+        <source>Placer la tranche en avant</source>
+        <translation>Bring Slice Forward</translation>
+    </message>
+    <message>
+        <source>Placer la tranche en arrière</source>
+        <translation>Send Slice Backward</translation>
+    </message>
+    <message>
+        <source>Placer la tranche à l&apos;arrière-plan</source>
+        <translation>Send Slice to Back</translation>
+    </message>
+    <message>
+        <source>Promouvoir</source>
+        <translation>Promote</translation>
+    </message>
+    <message>
+        <source>Diviser…</source>
+        <translation>Divide…</translation>
+    </message>
+    <message>
+        <source>Masquer les tranches automatiques</source>
+        <translation>Hide Auto Slices</translation>
+    </message>
+    <message>
+        <source>Définir les options de la tranche sélectionnée</source>
+        <translation>Set options for the selected slice</translation>
+    </message>
+    <message>
+        <source>Fond :</source>
+        <translation>Fill:</translation>
+    </message>
+    <message>
+        <source>Définir le type de fond de la forme</source>
+        <translation>Set the shape fill type</translation>
+    </message>
+    <message>
+        <source>Sélecteur de couleurs (couleur de fond)</source>
+        <translation>Color Picker (Fill Color)</translation>
+    </message>
+    <message>
+        <source>Contour :</source>
+        <translation>Stroke:</translation>
+    </message>
+    <message>
+        <source>Définir le type de contour de la forme</source>
+        <translation>Set the shape stroke type</translation>
+    </message>
+    <message>
+        <source>Aucune couleur</source>
+        <translation>No Color</translation>
+    </message>
+    <message>
+        <source>Couleur…</source>
+        <translation>Color…</translation>
+    </message>
+    <message>
+        <source>Sélecteur de couleurs (couleur du contour)</source>
+        <translation>Color Picker (Stroke Color)</translation>
+    </message>
+    <message>
+        <source>Définir l&apos;épaisseur du contour de la forme</source>
+        <translation>Set the shape stroke width</translation>
+    </message>
+    <message>
+        <source>Trait plein</source>
+        <translation>Solid Line</translation>
+    </message>
+    <message>
+        <source>Tirets</source>
+        <translation>Dashes</translation>
+    </message>
+    <message>
+        <source>Points</source>
+        <translation>Dots</translation>
+    </message>
+    <message>
+        <source>Options de contour</source>
+        <translation>Stroke Options</translation>
+    </message>
+    <message>
+        <source>Intérieur</source>
+        <translation>Inside</translation>
+    </message>
+    <message>
+        <source>Centre</source>
+        <translation>Center</translation>
+    </message>
+    <message>
+        <source>Extérieur</source>
+        <translation>Outside</translation>
+    </message>
+    <message>
+        <source>Aligner :</source>
+        <translation>Align:</translation>
+    </message>
+    <message>
+        <source>Plates</source>
+        <translation>Butt</translation>
+    </message>
+    <message>
+        <source>Arrondies</source>
+        <translation>Round</translation>
+    </message>
+    <message>
+        <source>Carrées</source>
+        <translation>Square</translation>
+    </message>
+    <message>
+        <source>Extrémités :</source>
+        <translation>Caps:</translation>
+    </message>
+    <message>
+        <source>Onglet</source>
+        <translation>Miter</translation>
+    </message>
+    <message>
+        <source>Arrondis</source>
+        <translation>Round</translation>
+    </message>
+    <message>
+        <source>Biseautés</source>
+        <translation>Bevel</translation>
+    </message>
+    <message>
+        <source>Angles :</source>
+        <translation>Corners:</translation>
+    </message>
+    <message>
+        <source>Plus d&apos;options…</source>
+        <translation>More Options…</translation>
+    </message>
+    <message>
+        <source>Conserver les proportions</source>
+        <translation>Maintain aspect ratio</translation>
+    </message>
+    <message>
+        <source>Nouveau calque</source>
+        <translation>New Layer</translation>
+    </message>
+    <message>
+        <source>Définir d&apos;autres options de forme et de tracé</source>
+        <translation>Set additional shape and path options</translation>
+    </message>
+    <message>
+        <source>Pointes de flèche</source>
+        <translation>Arrowheads</translation>
+    </message>
+    <message>
+        <source>Début</source>
+        <translation>Start</translation>
+    </message>
+    <message>
+        <source>Fin</source>
+        <translation>End</translation>
+    </message>
+    <message>
+        <source> %</source>
+        <translation> %</translation>
+    </message>
+    <message>
+        <source>Longueur :</source>
+        <translation>Length:</translation>
+    </message>
+    <message>
+        <source>Concavité :</source>
+        <translation>Concavity:</translation>
+    </message>
+    <message>
+        <source>Indentation des côtés en étoile :</source>
+        <translation>Star indentation:</translation>
+    </message>
+    <message>
+        <source>Définir le rayon des angles arrondis</source>
+        <translation>Set the radius of rounded corners</translation>
+    </message>
+    <message>
+        <source>Définir le nombre de côtés</source>
+        <translation>Set the number of sides</translation>
+    </message>
+    <message>
+        <source>Forme :</source>
+        <translation>Shape:</translation>
+    </message>
+    <message>
+        <source>Sélectionner :</source>
+        <translation>Select:</translation>
+    </message>
+    <message>
+        <source>Calques actifs</source>
+        <translation>Active Layers</translation>
+    </message>
+    <message>
+        <source>Tous les calques</source>
+        <translation>All Layers</translation>
+    </message>
+    <message>
+        <source>Contraindre les dimensions du tracé</source>
+        <translation>Constrain path dragging</translation>
+    </message>
+    <message>
+        <source>Sélection automatique :</source>
+        <translation>Auto-Select:</translation>
+    </message>
+    <message>
+        <source>Calque</source>
+        <translation>Layer</translation>
+    </message>
+    <message>
+        <source>Groupe</source>
+        <translation>Group</translation>
+    </message>
+    <message>
+        <source>Options de transf.</source>
+        <translation>Transform Controls</translation>
+    </message>
+    <message>
+        <source>Alignement automatique des calques</source>
+        <translation>Auto-Align Layers</translation>
+    </message>
+    <message>
+        <source>Rapport</source>
+        <translation>Ratio</translation>
+    </message>
+    <message>
+        <source>L x H x Résolution</source>
+        <translation>W x H x Resolution</translation>
+    </message>
+    <message>
+        <source>Rapport d&apos;origine</source>
+        <translation>Original Ratio</translation>
+    </message>
+    <message>
+        <source>1 : 1 (carré)</source>
+        <translation>1 x 1 (Square)</translation>
+    </message>
+    <message>
+        <source>4 : 5 (8 : 10)</source>
+        <translation>4 x 5 (8 x 10)</translation>
+    </message>
+    <message>
+        <source>16 : 9</source>
+        <translation>16 x 9</translation>
+    </message>
+    <message>
+        <source>Désincliner l&apos;image en traçant une ligne dessus</source>
+        <translation>Straighten the image by drawing a line across it</translation>
+    </message>
+    <message>
+        <source>Définir les options d&apos;incrustation de l&apos;outil Recadrage</source>
+        <translation>Set overlay options for the Crop tool</translation>
+    </message>
+    <message>
+        <source>Définir d&apos;autres options de recadrage</source>
+        <translation>Set additional crop options</translation>
+    </message>
+    <message>
+        <source>Supprimer les pixels rognés</source>
+        <translation>Delete Cropped Pixels</translation>
+    </message>
+    <message>
+        <source>Remplissage : Arrière-plan (par défaut)</source>
+        <translation>Fill: Background (default)</translation>
+    </message>
+    <message>
+        <source>Remplissage génératif</source>
+        <translation>Generative Fill</translation>
+    </message>
+    <message>
+        <source>Remplissage d&apos;après le contenu</source>
+        <translation>Content-Aware Fill</translation>
+    </message>
+    <message>
+        <source>Emplacement du point de référence</source>
+        <translation>Reference point location</translation>
+    </message>
+    <message>
+        <source>X :</source>
+        <translation>X:</translation>
+    </message>
+    <message>
+        <source>Utiliser le positionnement relatif pour le point de référence</source>
+        <translation>Use relative positioning for reference point</translation>
+    </message>
+    <message>
+        <source>Y :</source>
+        <translation>Y:</translation>
+    </message>
+    <message>
+        <source>Définir l&apos;inclinaison horizontale</source>
+        <translation>Set horizontal skew</translation>
+    </message>
+    <message>
+        <source>V :</source>
+        <translation>V:</translation>
+    </message>
+    <message>
+        <source>Définir l&apos;inclinaison verticale</source>
+        <translation>Set vertical skew</translation>
+    </message>
+    <message>
+        <source>Interpolation :</source>
+        <translation>Interpolation:</translation>
+    </message>
+    <message>
+        <source>Au plus proche</source>
+        <translation>Nearest Neighbor</translation>
+    </message>
+    <message>
+        <source>Bilinéaire</source>
+        <translation>Bilinear</translation>
+    </message>
+    <message>
+        <source>Bicubique</source>
+        <translation>Bicubic</translation>
+    </message>
+    <message>
+        <source>Bicubique plus lisse</source>
+        <translation>Bicubic Smoother</translation>
+    </message>
+    <message>
+        <source>Bicubique plus net</source>
+        <translation>Bicubic Sharper</translation>
+    </message>
+    <message>
+        <source>Bicubique automatique</source>
+        <translation>Bicubic Automatic</translation>
+    </message>
+    <message>
+        <source>Passer du mode Transformation manuelle au mode Déformation</source>
+        <translation>Switch between free transform and warp modes</translation>
+    </message>
+    <message>
+        <source>Quantité :</source>
+        <translation>Amount:</translation>
+    </message>
+    <message>
+        <source>Protéger :</source>
+        <translation>Protect:</translation>
+    </message>
+    <message>
+        <source>Protéger les tons chair</source>
+        <translation>Protect Skin Tones</translation>
+    </message>
+    <message>
+        <source>Annuler la transformation (Echap)</source>
+        <translation>Cancel transform (Esc)</translation>
+    </message>
+    <message>
+        <source>Valider la transformation (Entrée)</source>
+        <translation>Commit transform (Enter)</translation>
+    </message>
+    <message>
+        <source>Fractionner :</source>
+        <translation>Split:</translation>
+    </message>
+    <message>
+        <source>Fractionner la déformation transversalement</source>
+        <translation>Split warp crosswise</translation>
+    </message>
+    <message>
+        <source>Fractionner la déformation verticalement</source>
+        <translation>Split warp vertically</translation>
+    </message>
+    <message>
+        <source>Fractionner la déformation horizontalement</source>
+        <translation>Split Warp Horizontally</translation>
+    </message>
+    <message>
+        <source>Grille :</source>
+        <translation>Grid:</translation>
+    </message>
+    <message>
+        <source>3 x 3</source>
+        <translation>3 x 3</translation>
+    </message>
+    <message>
+        <source>4 x 4</source>
+        <translation>4 x 4</translation>
+    </message>
+    <message>
+        <source>5 x 5</source>
+        <translation>5 x 5</translation>
+    </message>
+    <message>
+        <source>Déformation :</source>
+        <translation>Warp:</translation>
+    </message>
+    <message>
+        <source>Personnalisée</source>
+        <translation>Custom</translation>
+    </message>
+    <message>
+        <source>Arc</source>
+        <translation>Arc</translation>
+    </message>
+    <message>
+        <source>Arc inférieur</source>
+        <translation>Arc Lower</translation>
+    </message>
+    <message>
+        <source>Arc supérieur</source>
+        <translation>Arc Upper</translation>
+    </message>
+    <message>
+        <source>Arche</source>
+        <translation>Arch</translation>
+    </message>
+    <message>
+        <source>Renflement</source>
+        <translation>Bulge</translation>
+    </message>
+    <message>
+        <source>Coquille inférieure</source>
+        <translation>Shell Lower</translation>
+    </message>
+    <message>
+        <source>Coquille supérieure</source>
+        <translation>Shell Upper</translation>
+    </message>
+    <message>
+        <source>Drapeau</source>
+        <translation>Flag</translation>
+    </message>
+    <message>
+        <source>Onde</source>
+        <translation>Wave</translation>
+    </message>
+    <message>
+        <source>Poisson</source>
+        <translation>Fish</translation>
+    </message>
+    <message>
+        <source>Montée</source>
+        <translation>Rise</translation>
+    </message>
+    <message>
+        <source>Œil de poisson</source>
+        <translation>Fisheye</translation>
+    </message>
+    <message>
+        <source>Gonflement</source>
+        <translation>Inflate</translation>
+    </message>
+    <message>
+        <source>Compression</source>
+        <translation>Squeeze</translation>
+    </message>
+    <message>
+        <source>Torsion</source>
+        <translation>Twist</translation>
+    </message>
+    <message>
+        <source>Cylindre</source>
+        <translation>Cylinder</translation>
+    </message>
+    <message>
+        <source>Modifier l&apos;orientation de la déformation</source>
+        <translation>Change Warp Orientation</translation>
+    </message>
+    <message>
+        <source>Courbure :</source>
+        <translation>Bend:</translation>
+    </message>
+    <message>
+        <source>Premier plan</source>
+        <translation>Foreground</translation>
+    </message>
+    <message>
+        <source>Motif</source>
+        <translation>Pattern</translation>
+    </message>
+    <message>
+        <source>A :</source>
+        <translation>A:</translation>
+    </message>
+    <message>
+        <source>L1 :</source>
+        <translation>L1:</translation>
+    </message>
+    <message>
+        <source>L2 :</source>
+        <translation>L2:</translation>
+    </message>
+    <message>
+        <source>Utiliser l&apos;échelle de mesure</source>
+        <translation>Use Measurement Scale</translation>
+    </message>
+    <message>
+        <source>Affiche les longueurs dans les unités de l&apos;échelle de mesure (Image › Analyse)</source>
+        <translation>Displays lengths in the units of the measurement scale (Image › Analysis)</translation>
+    </message>
+    <message>
+        <source>Redresser le calque</source>
+        <translation>Straighten Layer</translation>
+    </message>
+    <message>
+        <source>Redresse le calque actif d&apos;après la ligne de mesure (Alt : sans recadrer)</source>
+        <translation>Straightens the active layer based on the ruler line (Alt: without cropping)</translation>
+    </message>
+    <message>
+        <source>Echantillon :</source>
+        <translation>Sample:</translation>
+    </message>
+    <message>
+        <source>Calque actif</source>
+        <translation>Current Layer</translation>
+    </message>
+    <message>
+        <source>Calque actif et inférieurs</source>
+        <translation>Current &amp; Below</translation>
+    </message>
+    <message>
+        <source>Ignorer les calques de réglage lors de la duplication</source>
+        <translation>Ignore Adjustment Layers When Cloning</translation>
+    </message>
+    <message>
+        <source>Supprimer après chaque trait</source>
+        <translation>Clear After Each Stroke</translation>
+    </message>
+    <message>
+        <source>Mode IA générative : désactivé</source>
+        <translation>Generative AI Mode: Off</translation>
+    </message>
+    <message>
+        <source>Produit</source>
+        <translation>Multiply</translation>
+    </message>
+    <message>
+        <source>Superposition</source>
+        <translation>Overlay</translation>
+    </message>
+    <message>
+        <source>Remplacer</source>
+        <translation>Replace</translation>
+    </message>
+    <message>
+        <source>Type :</source>
+        <translation>Type:</translation>
+    </message>
+    <message>
+        <source>Création de texture</source>
+        <translation>Create Texture</translation>
+    </message>
+    <message>
+        <source>Correspondance de l&apos;approximation</source>
+        <translation>Proximity Match</translation>
+    </message>
+    <message>
+        <source>Source :</source>
+        <translation>Source:</translation>
+    </message>
+    <message>
+        <source>Echantillonnée</source>
+        <translation>Sampled</translation>
+    </message>
+    <message>
+        <source>Ignorer les calques de réglage lors de la correction</source>
+        <translation>Ignore Adjustment Layers When Healing</translation>
+    </message>
+    <message>
+        <source>Taille de la pupille :</source>
+        <translation>Pupil Size:</translation>
+    </message>
+    <message>
+        <source>Quantité d&apos;obscurcissement :</source>
+        <translation>Darken Amount:</translation>
+    </message>
+    <message>
+        <source>Cliquez pour ouvrir le sélecteur de motif</source>
+        <translation>Click to open the pattern picker</translation>
+    </message>
+    <message>
+        <source>Auteur :</source>
+        <translation>Author:</translation>
+    </message>
+    <message>
+        <source>Couleur de l&apos;annotation</source>
+        <translation>Annotation Color</translation>
+    </message>
+    <message>
+        <source>Effacer tout</source>
+        <translation>Clear All</translation>
+    </message>
+    <message>
+        <source>Afficher ou masquer le panneau Annotations</source>
+        <translation>Show or hide the Annotations panel</translation>
+    </message>
+    <message>
+        <source>Afficher ou masquer le groupe de comptage</source>
+        <translation>Show or hide the count group</translation>
+    </message>
+    <message>
+        <source>Créer un groupe de comptage</source>
+        <translation>Create a count group</translation>
+    </message>
+    <message>
+        <source>Supprimer le groupe de comptage sélectionné</source>
+        <translation>Delete the selected count group</translation>
+    </message>
+    <message>
+        <source>Couleur du groupe de comptage</source>
+        <translation>Count Group Color</translation>
+    </message>
+    <message>
+        <source>Taille du repère :</source>
+        <translation>Marker Size:</translation>
+    </message>
+    <message>
+        <source>Taille de l&apos;étiquette :</source>
+        <translation>Label Size:</translation>
+    </message>
+    <message>
+        <source> pt</source>
+        <translation> pt</translation>
+    </message>
+    <message>
+        <source>Renommer...</source>
+        <translation>Rename...</translation>
+    </message>
+    <message>
+        <source>Groupe de comptage 1</source>
+        <translation>Count Group 1</translation>
+    </message>
+    <message>
+        <source>Nombre : %1</source>
+        <translation>Count: %1</translation>
+    </message>
+    <message>
+        <source>Charge actuelle de la forme</source>
+        <translation>Current Tip Load</translation>
+    </message>
+    <message>
+        <source>Charger la forme</source>
+        <translation>Load Tip</translation>
+    </message>
+    <message>
+        <source>Nettoyer la forme</source>
+        <translation>Clean Tip</translation>
+    </message>
+    <message>
+        <source>Charger uniquement les couleurs unies</source>
+        <translation>Load Solid Colors Only</translation>
+    </message>
+    <message>
+        <source>Charger la forme après chaque trait</source>
+        <translation>Load Tip After Each Stroke</translation>
+    </message>
+    <message>
+        <source>Nettoyer la forme après chaque trait</source>
+        <translation>Clean Tip After Each Stroke</translation>
+    </message>
+    <message>
+        <source>Personnalisé</source>
+        <translation>Custom</translation>
+    </message>
+    <message>
+        <source>Humidité :</source>
+        <translation>Wetness:</translation>
+    </message>
+    <message>
+        <source>Charge :</source>
+        <translation>Load:</translation>
+    </message>
+    <message>
+        <source>Mélange :</source>
+        <translation>Mix:</translation>
+    </message>
+    <message>
+        <source>Ajouter</source>
+        <translation>Add</translation>
+    </message>
+    <message>
+        <source>Soustraire</source>
+        <translation>Subtract</translation>
+    </message>
+    <message>
+        <source>Options de superposition</source>
+        <translation>Blending Options</translation>
+    </message>
+    <message>
+        <source>Accentuation automatique</source>
+        <translation>Auto Enhance</translation>
+    </message>
+    <message>
+        <source>Dégradé linéaire</source>
+        <translation>Linear Gradient</translation>
+    </message>
+    <message>
+        <source>Dégradé radial</source>
+        <translation>Radial Gradient</translation>
+    </message>
+    <message>
+        <source>Dégradé incliné</source>
+        <translation>Angle Gradient</translation>
+    </message>
+    <message>
+        <source>Dégradé réfléchi</source>
+        <translation>Reflected Gradient</translation>
+    </message>
+    <message>
+        <source>Dégradé en losange</source>
+        <translation>Diamond Gradient</translation>
+    </message>
+    <message>
+        <source>Inverser</source>
+        <translation>Reverse</translation>
+    </message>
+    <message>
+        <source>Simuler</source>
+        <translation>Dither</translation>
+    </message>
+    <message>
+        <source>Transparence</source>
+        <translation>Transparency</translation>
+    </message>
+    <message>
+        <source>Afficher le cercle d&apos;échantillonnage</source>
+        <translation>Show Sampling Ring</translation>
+    </message>
+    <message>
+        <source>Angle de rotation :</source>
+        <translation>Rotation Angle:</translation>
+    </message>
+    <message>
+        <source>Réinitialiser la vue</source>
+        <translation>Reset View</translation>
+    </message>
+    <message>
+        <source>Pivoter toutes les fenêtres</source>
+        <translation>Rotate All Windows</translation>
+    </message>
+    <message>
+        <source>Zoom avant</source>
+        <translation>Zoom In</translation>
+    </message>
+    <message>
+        <source>Zoom arrière</source>
+        <translation>Zoom Out</translation>
+    </message>
+    <message>
+        <source>Redimensionner les fenêtres</source>
+        <translation>Resize Windows to Fit</translation>
+    </message>
+    <message>
+        <source>Zoom toutes fenêtres</source>
+        <translation>Zoom All Windows</translation>
+    </message>
+    <message>
+        <source>Zoom dynamique</source>
+        <translation>Scrubby Zoom</translation>
+    </message>
+    <message>
+        <source>Défilement de toutes les fenêtres</source>
+        <translation>Scroll All Windows</translation>
+    </message>
+    <message>
+        <source>Taille écran</source>
+        <translation>Fit Screen</translation>
+    </message>
+    <message>
+        <source>Plein écran</source>
+        <translation>Fill Screen</translation>
+    </message>
+    <message>
+        <source>Proportions fixes</source>
+        <translation>Fixed Ratio</translation>
+    </message>
+    <message>
+        <source>Taille fixe</source>
+        <translation>Fixed Size</translation>
+    </message>
+    <message>
+        <source>Intervertir la hauteur et la largeur</source>
+        <translation>Swap Height and Width</translation>
+    </message>
+    <message>
+        <source>Afficher les tranches automatiques</source>
+        <translation>Show Auto Slices</translation>
+    </message>
+    <message>
+        <source>Cliquez pour modifier le dégradé (%1)</source>
+        <translation>Click to edit the gradient (%1)</translation>
+    </message>
+</context>
+<context>
+    <name>ParagraphPanel</name>
+    <message>
+        <source>Aligner le texte à gauche</source>
+        <translation>Align text left</translation>
+    </message>
+    <message>
+        <source>Centrer le texte</source>
+        <translation>Center text</translation>
+    </message>
+    <message>
+        <source>Aligner le texte à droite</source>
+        <translation>Align text right</translation>
+    </message>
+    <message>
+        <source>Justifier la dernière ligne à gauche</source>
+        <translation>Justify last line left</translation>
+    </message>
+    <message>
+        <source>Justifier la dernière ligne au centre</source>
+        <translation>Justify last line center</translation>
+    </message>
+    <message>
+        <source>Justifier la dernière ligne à droite</source>
+        <translation>Justify last line right</translation>
+    </message>
+    <message>
+        <source>Tout justifier</source>
+        <translation>Justify all</translation>
+    </message>
+    <message>
+        <source>Retrait marge gauche</source>
+        <translation>Left Margin Indent</translation>
+    </message>
+    <message>
+        <source>Retrait marge droite</source>
+        <translation>Right Margin Indent</translation>
+    </message>
+    <message>
+        <source>Retrait de première ligne</source>
+        <translation>First Line Indent</translation>
+    </message>
+    <message>
+        <source>Ajouter un espace avant le paragraphe</source>
+        <translation>Add space before paragraph</translation>
+    </message>
+    <message>
+        <source>Ajouter un espace après le paragraphe</source>
+        <translation>Add space after paragraph</translation>
+    </message>
+    <message>
+        <source>Césure</source>
+        <translation>Hyphenate</translation>
+    </message>
+</context>
+<context>
+    <name>PathsPanel</name>
+    <message>
+        <source>Nouveau tracé…</source>
+        <translation>New Path...</translation>
+    </message>
+    <message>
+        <source>Dupliquer le tracé…</source>
+        <translation>Duplicate Path...</translation>
+    </message>
+    <message>
+        <source>Supprimer le tracé</source>
+        <translation>Delete Path</translation>
+    </message>
+    <message>
+        <source>Créer un tracé de travail…</source>
+        <translation>Make Work Path...</translation>
+    </message>
+    <message>
+        <source>Définir une sélection…</source>
+        <translation>Make Selection...</translation>
+    </message>
+    <message>
+        <source>Fond du tracé…</source>
+        <translation>Fill Path...</translation>
+    </message>
+    <message>
+        <source>Contour du tracé…</source>
+        <translation>Stroke Path...</translation>
+    </message>
+    <message>
+        <source>Tracé de découpe…</source>
+        <translation>Clipping Path...</translation>
+    </message>
+    <message>
+        <source>Options de panneau…</source>
+        <translation>Panel Options...</translation>
+    </message>
+    <message>
+        <source>Remplir le tracé avec la couleur de premier plan</source>
+        <translation>Fill path with foreground color</translation>
+    </message>
+    <message>
+        <source>Contour du tracé avec la forme</source>
+        <translation>Stroke path with brush</translation>
+    </message>
+    <message>
+        <source>Récupérer le tracé comme sélection</source>
+        <translation>Load path as a selection</translation>
+    </message>
+    <message>
+        <source>Créer un tracé de travail à partir de la sélection</source>
+        <translation>Make work path from selection</translation>
+    </message>
+    <message>
+        <source>Ajouter un masque</source>
+        <translation>Add a mask</translation>
+    </message>
+    <message>
+        <source>Créer un tracé</source>
+        <translation>Create new path</translation>
+    </message>
+</context>
+<context>
+    <name>PatternLibrary</name>
+    <message>
+        <source>Mes motifs</source>
+        <translation>My Patterns</translation>
+    </message>
+</context>
+<context>
+    <name>PatternPicker</name>
+    <message>
+        <source>%1 (%2 × %3 pixels)</source>
+        <translation>%1 (%2 × %3 pixels)</translation>
+    </message>
+</context>
+<context>
+    <name>Preferences</name>
+    <message>
+        <source>Général</source>
+        <translation>General</translation>
+    </message>
+    <message>
+        <source>Intégrations IA</source>
+        <translation>AI Integrations</translation>
+    </message>
+    <message>
+        <source>Interface</source>
+        <translation>Interface</translation>
+    </message>
+    <message>
+        <source>Espace de travail</source>
+        <translation>Workspace</translation>
+    </message>
+    <message>
+        <source>Outils</source>
+        <translation>Tools</translation>
+    </message>
+    <message>
+        <source>Journal de l&apos;historique</source>
+        <translation>History Log</translation>
+    </message>
+    <message>
+        <source>Gestion des fichiers</source>
+        <translation>File Handling</translation>
+    </message>
+    <message>
+        <source>Exportation</source>
+        <translation>Export</translation>
+    </message>
+    <message>
+        <source>Performances</source>
+        <translation>Performance</translation>
+    </message>
+    <message>
+        <source>Disques de travail</source>
+        <translation>Scratch Disks</translation>
+    </message>
+    <message>
+        <source>Curseurs</source>
+        <translation>Cursors</translation>
+    </message>
+    <message>
+        <source>Transparence et couleurs non imprimables</source>
+        <translation>Transparency &amp; Gamut</translation>
+    </message>
+    <message>
+        <source>Unités et règles</source>
+        <translation>Units &amp; Rulers</translation>
+    </message>
+    <message>
+        <source>Repères, grille et tranches</source>
+        <translation>Guides, Grid &amp; Slices</translation>
+    </message>
+    <message>
+        <source>Modules externes</source>
+        <translation>Plug-ins</translation>
+    </message>
+    <message>
+        <source>Texte</source>
+        <translation>Type</translation>
+    </message>
+    <message>
+        <source>Commandes améliorées</source>
+        <translation>Enhanced Controls</translation>
+    </message>
+    <message>
+        <source>Les réglages de cette page ne sont pas encore disponibles.</source>
+        <translation>The settings on this page are not available yet.</translation>
+    </message>
+    <message>
+        <source>Préférences</source>
+        <translation>Preferences</translation>
+    </message>
+    <message>
+        <source>Réinitialiser les préférences à la fermeture</source>
+        <translation>Reset Preferences on Quit</translation>
+    </message>
+    <message>
+        <source>Les préférences seront réinitialisées à la fermeture d&apos;Imagine. Continuer ?</source>
+        <translation>The preferences will be reset when Imagine quits. Continue?</translation>
+    </message>
+    <message>
+        <source>Sélecteur de couleurs :</source>
+        <translation>Color Picker:</translation>
+    </message>
+    <message>
+        <source>Adobe</source>
+        <translation>Adobe</translation>
+    </message>
+    <message>
+        <source>Sélecteur de couleurs HUD :</source>
+        <translation>HUD Color Picker:</translation>
+    </message>
+    <message>
+        <source>Bande de teinte</source>
+        <translation>Hue Strip</translation>
+    </message>
+    <message>
+        <source>Interpolation de l&apos;image :</source>
+        <translation>Image Interpolation:</translation>
+    </message>
+    <message>
+        <source>Bicubique automatique</source>
+        <translation>Bicubic Automatic</translation>
+    </message>
+    <message>
+        <source>Mettre à jour automatiquement les documents ouverts</source>
+        <translation>Automatically Update Open Documents</translation>
+    </message>
+    <message>
+        <source>Signal sonore à la fin</source>
+        <translation>Beep When Done</translation>
+    </message>
+    <message>
+        <source>Exporter le presse-papiers</source>
+        <translation>Export Clipboard</translation>
+    </message>
+    <message>
+        <source>Utiliser Maj pour changer d&apos;outil</source>
+        <translation>Use Shift Key for Tool Switch</translation>
+    </message>
+    <message>
+        <source>Redimensionner l&apos;image lors du placement</source>
+        <translation>Resize Image During Place</translation>
+    </message>
+    <message>
+        <source>Options</source>
+        <translation>Options</translation>
+    </message>
+    <message>
+        <source>Thème de couleur :</source>
+        <translation>Color Theme:</translation>
+    </message>
+    <message>
+        <source>Sombre</source>
+        <translation>Dark</translation>
+    </message>
+    <message>
+        <source>Langue de l&apos;interface :</source>
+        <translation>UI Language:</translation>
+    </message>
+    <message>
+        <source>Taille du texte de l&apos;interface :</source>
+        <translation>UI Font Size:</translation>
+    </message>
+    <message>
+        <source>Petite</source>
+        <translation>Small</translation>
+    </message>
+    <message>
+        <source>Les changements prendront effet au prochain lancement d&apos;Imagine.</source>
+        <translation>Changes will take effect the next time you start Imagine.</translation>
+    </message>
+    <message>
+        <source>Apparence</source>
+        <translation>Appearance</translation>
+    </message>
+    <message>
+        <source>Afficher les info-bulles</source>
+        <translation>Show Tool Tips</translation>
+    </message>
+    <message>
+        <source>Zoom avec la molette de défilement</source>
+        <translation>Zoom with Scroll Wheel</translation>
+    </message>
+    <message>
+        <source>Activer les gestes</source>
+        <translation>Enable Gestures</translation>
+    </message>
+    <message>
+        <source>Zoom animé</source>
+        <translation>Animated Zoom</translation>
+    </message>
+    <message>
+        <source>Le zoom redimensionne les fenêtres</source>
+        <translation>Zoom Resizes Windows</translation>
+    </message>
+    <message>
+        <source>Zoomer sur le point cliqué</source>
+        <translation>Zoom Clicked Point to Center</translation>
+    </message>
+    <message>
+        <source>Activer le zoom par glissement</source>
+        <translation>Enable Scrubby Zoom</translation>
+    </message>
+    <message>
+        <source> fichiers</source>
+        <translation> files</translation>
+    </message>
+    <message>
+        <source>Extension de fichier :</source>
+        <translation>File Extension:</translation>
+    </message>
+    <message>
+        <source>Minuscules</source>
+        <translation>Lowercase</translation>
+    </message>
+    <message>
+        <source>La liste des fichiers récents contient :</source>
+        <translation>Recent File List Contains:</translation>
+    </message>
+    <message>
+        <source>Options d&apos;enregistrement des fichiers</source>
+        <translation>File Saving Options</translation>
+    </message>
+    <message>
+        <source>Transparence</source>
+        <translation>Transparency</translation>
+    </message>
+    <message>
+        <source>Fichier plus petit (8 bits)</source>
+        <translation>Smaller File (8-bit)</translation>
+    </message>
+    <message>
+        <source>Qualité :</source>
+        <translation>Quality:</translation>
+    </message>
+    <message>
+        <source>Format d&apos;exportation rapide :</source>
+        <translation>Quick Export Format:</translation>
+    </message>
+    <message>
+        <source>Demander où exporter à chaque fois</source>
+        <translation>Ask Where to Export Each Time</translation>
+    </message>
+    <message>
+        <source>Exporter les fichiers dans un dossier de ressources à côté du document actuel</source>
+        <translation>Export files in an assets folder next to the current document</translation>
+    </message>
+    <message>
+        <source>Aucune</source>
+        <translation>None</translation>
+    </message>
+    <message>
+        <source>Copyright et coordonnées</source>
+        <translation>Copyright and Contact Info</translation>
+    </message>
+    <message>
+        <source>Convertir en sRVB</source>
+        <translation>Convert to sRGB</translation>
+    </message>
+    <message>
+        <source>Emplacement d&apos;exportation rapide :</source>
+        <translation>Quick Export Location:</translation>
+    </message>
+    <message>
+        <source>Métadonnées d&apos;exportation rapide :</source>
+        <translation>Quick Export Metadata:</translation>
+    </message>
+    <message>
+        <source>Espace colorimétrique d&apos;exportation rapide :</source>
+        <translation>Quick Export Color Space:</translation>
+    </message>
+    <message>
+        <source>Utiliser l&apos;ancienne fonction « Exporter sous »</source>
+        <translation>Use Legacy &quot;Export As&quot;</translation>
+    </message>
+    <message>
+        <source>Exportation rapide</source>
+        <translation>Quick Export</translation>
+    </message>
+    <message>
+        <source>Exporter sous</source>
+        <translation>Export As</translation>
+    </message>
+    <message>
+        <source>États d&apos;historique :</source>
+        <translation>History States:</translation>
+    </message>
+    <message>
+        <source>Utiliser le processeur graphique</source>
+        <translation>Use Graphics Processor</translation>
+    </message>
+    <message>
+        <source>Prend effet au prochain lancement d&apos;Imagine.</source>
+        <translation>Takes effect the next time Imagine starts.</translation>
+    </message>
+    <message>
+        <source>Historique et cache</source>
+        <translation>History &amp; Cache</translation>
+    </message>
+    <message>
+        <source>Paramètres du processeur graphique</source>
+        <translation>Graphics Processor Settings</translation>
+    </message>
+    <message>
+        <source>Curseurs de peinture :</source>
+        <translation>Painting Cursors:</translation>
+    </message>
+    <message>
+        <source>Pointe normale</source>
+        <translation>Normal Brush Tip</translation>
+    </message>
+    <message>
+        <source>Autres curseurs :</source>
+        <translation>Other Cursors:</translation>
+    </message>
+    <message>
+        <source>Standard</source>
+        <translation>Standard</translation>
+    </message>
+    <message>
+        <source>Taille de la grille :</source>
+        <translation>Grid Size:</translation>
+    </message>
+    <message>
+        <source>Moyenne</source>
+        <translation>Medium</translation>
+    </message>
+    <message>
+        <source>Couleurs de la grille :</source>
+        <translation>Grid Colors:</translation>
+    </message>
+    <message>
+        <source>Clair</source>
+        <translation>Light</translation>
+    </message>
+    <message>
+        <source>Paramètres de transparence</source>
+        <translation>Transparency Settings</translation>
+    </message>
+    <message>
+        <source>Règles :</source>
+        <translation>Rulers:</translation>
+    </message>
+    <message>
+        <source>Pixels</source>
+        <translation>Pixels</translation>
+    </message>
+    <message>
+        <source>Texte :</source>
+        <translation>Type:</translation>
+    </message>
+    <message>
+        <source>Points</source>
+        <translation>Points</translation>
+    </message>
+    <message>
+        <source>Unités</source>
+        <translation>Units</translation>
+    </message>
+    <message>
+        <source>Bleu clair</source>
+        <translation>Light Blue</translation>
+    </message>
+    <message>
+        <source>Bleu</source>
+        <translation>Blue</translation>
+    </message>
+    <message>
+        <source>Vert clair</source>
+        <translation>Light Green</translation>
+    </message>
+    <message>
+        <source>Vert</source>
+        <translation>Green</translation>
+    </message>
+    <message>
+        <source>Rouge</source>
+        <translation>Red</translation>
+    </message>
+    <message>
+        <source>Jaune</source>
+        <translation>Yellow</translation>
+    </message>
+    <message>
+        <source>Magenta</source>
+        <translation>Magenta</translation>
+    </message>
+    <message>
+        <source>Cyan</source>
+        <translation>Cyan</translation>
+    </message>
+    <message>
+        <source>Gris clair</source>
+        <translation>Light Gray</translation>
+    </message>
+    <message>
+        <source>Noir</source>
+        <translation>Black</translation>
+    </message>
+    <message>
+        <source>Personnalisée…</source>
+        <translation>Custom...</translation>
+    </message>
+    <message>
+        <source>Couleur</source>
+        <translation>Color</translation>
+    </message>
+    <message>
+        <source>Couleur :</source>
+        <translation>Color:</translation>
+    </message>
+    <message>
+        <source>Lignes</source>
+        <translation>Lines</translation>
+    </message>
+    <message>
+        <source>Tirets</source>
+        <translation>Dashed Lines</translation>
+    </message>
+    <message>
+        <source>Style :</source>
+        <translation>Style:</translation>
+    </message>
+    <message>
+        <source>Pouces</source>
+        <translation>Inches</translation>
+    </message>
+    <message>
+        <source>Centimètres</source>
+        <translation>Centimeters</translation>
+    </message>
+    <message>
+        <source>Millimètres</source>
+        <translation>Millimeters</translation>
+    </message>
+    <message>
+        <source>Picas</source>
+        <translation>Picas</translation>
+    </message>
+    <message>
+        <source>Pourcentage</source>
+        <translation>Percent</translation>
+    </message>
+    <message>
+        <source>Pas :</source>
+        <translation>Gridline Every:</translation>
+    </message>
+    <message>
+        <source>Subdivisions :</source>
+        <translation>Subdivisions:</translation>
+    </message>
+    <message>
+        <source>Couleur des lignes :</source>
+        <translation>Line Color:</translation>
+    </message>
+    <message>
+        <source>Afficher les numéros des tranches</source>
+        <translation>Show Slice Numbers</translation>
+    </message>
+    <message>
+        <source>Repères de la zone de travail</source>
+        <translation>Artboard Guides</translation>
+    </message>
+    <message>
+        <source>Repères de plan de travail</source>
+        <translation>Artboard Guides</translation>
+    </message>
+    <message>
+        <source>Repères commentés</source>
+        <translation>Smart Guides</translation>
+    </message>
+    <message>
+        <source>Grille</source>
+        <translation>Grid</translation>
+    </message>
+    <message>
+        <source>Tranches</source>
+        <translation>Slices</translation>
+    </message>
+    <message>
+        <source>Annuler</source>
+        <translation>Cancel</translation>
+    </message>
+    <message>
+        <source>Précédent</source>
+        <translation>Prev</translation>
+    </message>
+    <message>
+        <source>Suivant</source>
+        <translation>Next</translation>
+    </message>
+</context>
+<context>
+    <name>PrintDialog</name>
+    <message>
+        <source>Enregistrer au format PDF</source>
+        <translation>Save as PDF</translation>
+    </message>
+    <message>
+        <source>Paramètres d&apos;impression Photoshop</source>
+        <translation>Photoshop Print Settings</translation>
+    </message>
+    <message>
+        <source>Correspondance des couleurs</source>
+        <translation>Color Matching</translation>
+    </message>
+    <message>
+        <source>Couleurs non imprimables</source>
+        <translation>Out-of-Gamut Colors</translation>
+    </message>
+    <message>
+        <source>Afficher le blanc du papier</source>
+        <translation>Show Paper White</translation>
+    </message>
+    <message>
+        <source>Configuration d&apos;imprimante</source>
+        <translation>Printer Setup</translation>
+    </message>
+    <message>
+        <source>Imprimante :</source>
+        <translation>Printer:</translation>
+    </message>
+    <message>
+        <source>Paramètres d&apos;impression…</source>
+        <translation>Print Settings...</translation>
+    </message>
+    <message>
+        <source>Copies :</source>
+        <translation>Copies:</translation>
+    </message>
+    <message>
+        <source>Format du papier :</source>
+        <translation>Paper Size:</translation>
+    </message>
+    <message>
+        <source>Portrait</source>
+        <translation>Portrait</translation>
+    </message>
+    <message>
+        <source>Paysage</source>
+        <translation>Landscape</translation>
+    </message>
+    <message>
+        <source>Mise en page :</source>
+        <translation>Layout:</translation>
+    </message>
+    <message>
+        <source>Gestion des couleurs</source>
+        <translation>Color Management</translation>
+    </message>
+    <message>
+        <source>L&apos;imprimante gère les couleurs</source>
+        <translation>Printer Manages Colors</translation>
+    </message>
+    <message>
+        <source>Photoshop gère les couleurs</source>
+        <translation>Photoshop Manages Colors</translation>
+    </message>
+    <message>
+        <source>Séparations</source>
+        <translation>Separations</translation>
+    </message>
+    <message>
+        <source>Pas de gestion des couleurs</source>
+        <translation>No Color Management</translation>
+    </message>
+    <message>
+        <source>Gestion des couleurs :</source>
+        <translation>Color Handling:</translation>
+    </message>
+    <message>
+        <source>Profil de travail : sRVB IEC61966-2.1</source>
+        <translation>Document Profile: sRGB IEC61966-2.1</translation>
+    </message>
+    <message>
+        <source>Profil de l&apos;imprimante :</source>
+        <translation>Printer Profile:</translation>
+    </message>
+    <message>
+        <source>Perception</source>
+        <translation>Perceptual</translation>
+    </message>
+    <message>
+        <source>Saturation</source>
+        <translation>Saturation</translation>
+    </message>
+    <message>
+        <source>Colorimétrie relative</source>
+        <translation>Relative Colorimetric</translation>
+    </message>
+    <message>
+        <source>Colorimétrie absolue</source>
+        <translation>Absolute Colorimetric</translation>
+    </message>
+    <message>
+        <source>Mode de rendu :</source>
+        <translation>Rendering Intent:</translation>
+    </message>
+    <message>
+        <source>Compensation du point noir</source>
+        <translation>Black Point Compensation</translation>
+    </message>
+    <message>
+        <source>Position et taille</source>
+        <translation>Position and Size</translation>
+    </message>
+    <message>
+        <source>Centrer</source>
+        <translation>Center</translation>
+    </message>
+    <message>
+        <source>Haut :</source>
+        <translation>Top:</translation>
+    </message>
+    <message>
+        <source>Gauche :</source>
+        <translation>Left:</translation>
+    </message>
+    <message>
+        <source>Position</source>
+        <translation>Position</translation>
+    </message>
+    <message>
+        <source>Taille d&apos;impression mise à l&apos;échelle</source>
+        <translation>Scaled Print Size</translation>
+    </message>
+    <message>
+        <source>Mise à l&apos;échelle du support</source>
+        <translation>Scale to Fit Media</translation>
+    </message>
+    <message>
+        <source>Echelle :</source>
+        <translation>Scale:</translation>
+    </message>
+    <message>
+        <source>Hauteur :</source>
+        <translation>Height:</translation>
+    </message>
+    <message>
+        <source>Largeur :</source>
+        <translation>Width:</translation>
+    </message>
+    <message>
+        <source>Résolution d&apos;impression :</source>
+        <translation>Print Resolution:</translation>
+    </message>
+    <message>
+        <source>Imprimer la zone sélectionnée</source>
+        <translation>Print Selected Area</translation>
+    </message>
+    <message>
+        <source>Repères d&apos;impression</source>
+        <translation>Printing Marks</translation>
+    </message>
+    <message>
+        <source>Repères de coupe aux angles</source>
+        <translation>Corner Crop Marks</translation>
+    </message>
+    <message>
+        <source>Repères de coupe au centre</source>
+        <translation>Center Crop Marks</translation>
+    </message>
+    <message>
+        <source>Repères de montage</source>
+        <translation>Registration Marks</translation>
+    </message>
+    <message>
+        <source>Description</source>
+        <translation>Description</translation>
+    </message>
+    <message>
+        <source>Modifier…</source>
+        <translation>Edit...</translation>
+    </message>
+    <message>
+        <source>Etiquettes</source>
+        <translation>Labels</translation>
+    </message>
+    <message>
+        <source>Fonctions</source>
+        <translation>Functions</translation>
+    </message>
+    <message>
+        <source>Emulsion vers le bas</source>
+        <translation>Emulsion Down</translation>
+    </message>
+    <message>
+        <source>Négatif</source>
+        <translation>Negative</translation>
+    </message>
+    <message>
+        <source>Fond…</source>
+        <translation>Background...</translation>
+    </message>
+    <message>
+        <source>Contour…</source>
+        <translation>Border...</translation>
+    </message>
+    <message>
+        <source>Fond perdu…</source>
+        <translation>Bleed...</translation>
+    </message>
+    <message>
+        <source>Options PostScript</source>
+        <translation>PostScript Options</translation>
+    </message>
+    <message>
+        <source>Mire d&apos;étalonnage</source>
+        <translation>Calibration Bars</translation>
+    </message>
+    <message>
+        <source>Interpolation</source>
+        <translation>Interpolation</translation>
+    </message>
+    <message>
+        <source>Inclure les données vectorielles</source>
+        <translation>Include Vector Data</translation>
+    </message>
+    <message>
+        <source>Annuler</source>
+        <translation>Cancel</translation>
+    </message>
+    <message>
+        <source>Terminé</source>
+        <translation>Done</translation>
+    </message>
+    <message>
+        <source>Imprimer</source>
+        <translation>Print</translation>
+    </message>
+    <message>
+        <source>Fond perdu</source>
+        <translation>Bleed</translation>
+    </message>
+    <message>
+        <source>Largeur (cm) :</source>
+        <translation>Width (cm):</translation>
+    </message>
+    <message>
+        <source>%1 ppp</source>
+        <translation>%1 ppi</translation>
+    </message>
+    <message>
+        <source>Le fond perdu ne laisse aucune image dans la zone de coupe.</source>
+        <translation>The bleed leaves no image in the trim area.</translation>
+    </message>
+    <message>
+        <source>L&apos;image dépasse de la zone imprimable du papier.</source>
+        <translation>The image extends beyond the printable area of the paper.</translation>
+    </message>
+</context>
+<context>
+    <name>PropertiesPanel</name>
+    <message>
+        <source>Aucune propriété</source>
+        <translation>No Properties</translation>
+    </message>
+    <message>
+        <source>Masques</source>
+        <translation>Masks</translation>
+    </message>
+    <message>
+        <source>Document</source>
+        <translation>Document</translation>
+    </message>
+    <message>
+        <source>Calque de forme</source>
+        <translation>Shape Layer</translation>
+    </message>
+    <message>
+        <source>Calque de remplissage</source>
+        <translation>Fill Layer</translation>
+    </message>
+    <message>
+        <source>Groupe</source>
+        <translation>Group</translation>
+    </message>
+    <message>
+        <source>Calque de texte</source>
+        <translation>Type Layer</translation>
+    </message>
+    <message>
+        <source>Calque de pixels</source>
+        <translation>Pixel Layer</translation>
+    </message>
+    <message>
+        <source>Zone de travail</source>
+        <translation>Canvas</translation>
+    </message>
+    <message>
+        <source>L</source>
+        <translation>W</translation>
+    </message>
+    <message>
+        <source>H</source>
+        <translation>H</translation>
+    </message>
+    <message>
+        <source>X</source>
+        <translation>X</translation>
+    </message>
+    <message>
+        <source>Y</source>
+        <translation>Y</translation>
+    </message>
+    <message>
+        <source>Portrait</source>
+        <translation>Portrait</translation>
+    </message>
+    <message>
+        <source>Paysage</source>
+        <translation>Landscape</translation>
+    </message>
+    <message>
+        <source>Résolution : %1 pixels/pouce</source>
+        <translation>Resolution: %1 pixels/inch</translation>
+    </message>
+    <message>
+        <source>Mode</source>
+        <translation>Mode</translation>
+    </message>
+    <message>
+        <source>Bitmap</source>
+        <translation>Bitmap</translation>
+    </message>
+    <message>
+        <source>Niveaux de gris</source>
+        <translation>Grayscale</translation>
+    </message>
+    <message>
+        <source>Bichromie</source>
+        <translation>Duotone</translation>
+    </message>
+    <message>
+        <source>Couleurs indexées</source>
+        <translation>Indexed Color</translation>
+    </message>
+    <message>
+        <source>Couleurs RVB</source>
+        <translation>RGB Color</translation>
+    </message>
+    <message>
+        <source>Couleurs CMJN</source>
+        <translation>CMYK Color</translation>
+    </message>
+    <message>
+        <source>Couleurs Lab</source>
+        <translation>Lab Color</translation>
+    </message>
+    <message>
+        <source>Multicouche</source>
+        <translation>Multichannel</translation>
+    </message>
+    <message>
+        <source>Profondeur</source>
+        <translation>Depth</translation>
+    </message>
+    <message>
+        <source>8 bits/couche</source>
+        <translation>8 Bits/Channel</translation>
+    </message>
+    <message>
+        <source>16 bits/couche</source>
+        <translation>16 Bits/Channel</translation>
+    </message>
+    <message>
+        <source>32 bits/couche</source>
+        <translation>32 Bits/Channel</translation>
+    </message>
+    <message>
+        <source>Remplissage</source>
+        <translation>Fill</translation>
+    </message>
+    <message>
+        <source>Couleur d&apos;arrière-plan</source>
+        <translation>Background Color</translation>
+    </message>
+    <message>
+        <source>Règles et grilles</source>
+        <translation>Rulers &amp; Grids</translation>
+    </message>
+    <message>
+        <source>Repères</source>
+        <translation>Guides</translation>
+    </message>
+    <message>
+        <source>Transformation</source>
+        <translation>Transform</translation>
+    </message>
+    <message>
+        <source>Ce réglage n&apos;a pas de paramètres.</source>
+        <translation>This adjustment has no parameters.</translation>
+    </message>
+    <message>
+        <source>Maintenir pour afficher l&apos;état précédent</source>
+        <translation>Press to view previous state</translation>
+    </message>
+    <message>
+        <source>Rétablir les valeurs par défaut du réglage</source>
+        <translation>Reset to adjustment defaults</translation>
+    </message>
+    <message>
+        <source>Modifier le calque %1</source>
+        <translation>Edit layer %1</translation>
+    </message>
+    <message>
+        <source>Activer/Désactiver la visibilité du calque</source>
+        <translation>Toggle layer visibility</translation>
+    </message>
+    <message>
+        <source>Supprimer ce calque de réglage</source>
+        <translation>Delete this adjustment layer</translation>
+    </message>
+    <message>
+        <source>Ce réglage n&apos;affecte que le calque du dessous (cliquer pour affecter tous les calques du dessous)</source>
+        <translation>This adjustment affects only the layer below (click to affect all layers below)</translation>
+    </message>
+    <message>
+        <source>Ce réglage affecte tous les calques du dessous (cliquer pour écrêter au calque)</source>
+        <translation>This adjustment affects all layers below (click to clip to layer)</translation>
+    </message>
+    <message>
+        <source>Modifier le remplissage...</source>
+        <translation>Edit Fill...</translation>
+    </message>
+    <message>
+        <source>Transformer</source>
+        <translation>Transform</translation>
+    </message>
+    <message>
+        <source>Conserver les proportions</source>
+        <translation>Constrain Proportions</translation>
+    </message>
+    <message>
+        <source>Déplacer</source>
+        <translation>Move</translation>
+    </message>
+    <message>
+        <source>Aligner et répartir</source>
+        <translation>Align and Distribute</translation>
+    </message>
+    <message>
+        <source>Convertir en forme</source>
+        <translation>Convert to Shape</translation>
+    </message>
+    <message>
+        <source>Convertir en texte de paragraphe</source>
+        <translation>Convert to Paragraph Text</translation>
+    </message>
+    <message>
+        <source>Convertir en texte de point</source>
+        <translation>Convert to Point Text</translation>
+    </message>
+    <message>
+        <source>Créer un texte déformé</source>
+        <translation>Create Warped Text</translation>
+    </message>
+    <message>
+        <source>Pixelliser le texte</source>
+        <translation>Rasterize Type</translation>
+    </message>
+    <message>
+        <source>Pixelliser la forme</source>
+        <translation>Rasterize Shape</translation>
+    </message>
+    <message>
+        <source>Convertir en objet dynamique</source>
+        <translation>Convert to Smart Object</translation>
+    </message>
+    <message>
+        <source>Dissocier les calques</source>
+        <translation>Ungroup Layers</translation>
+    </message>
+    <message>
+        <source>Pixelliser le contenu de remplissage</source>
+        <translation>Rasterize Fill Content</translation>
+    </message>
+    <message>
+        <source>Supprimer l&apos;arrière-plan</source>
+        <translation>Remove Background</translation>
+    </message>
+    <message>
+        <source>Sélectionner le sujet</source>
+        <translation>Select Subject</translation>
+    </message>
+    <message>
+        <source>Actions rapides</source>
+        <translation>Quick Actions</translation>
+    </message>
+    <message>
+        <source>Aspect</source>
+        <translation>Appearance</translation>
+    </message>
+    <message>
+        <source>Définir le type de fond de la forme</source>
+        <translation>Set shape fill type</translation>
+    </message>
+    <message>
+        <source>Sélecteur de couleurs (couleur de fond)</source>
+        <translation>Color Picker (Fill Color)</translation>
+    </message>
+    <message>
+        <source>Définir le type de contour de la forme</source>
+        <translation>Set shape stroke type</translation>
+    </message>
+    <message>
+        <source>Aucune couleur</source>
+        <translation>No Color</translation>
+    </message>
+    <message>
+        <source>Couleur…</source>
+        <translation>Color...</translation>
+    </message>
+    <message>
+        <source>Sélecteur de couleurs (couleur du contour)</source>
+        <translation>Color Picker (Stroke Color)</translation>
+    </message>
+    <message>
+        <source> px</source>
+        <translation> px</translation>
+    </message>
+    <message>
+        <source>Trait plein</source>
+        <translation>Solid Line</translation>
+    </message>
+    <message>
+        <source>Tirets</source>
+        <translation>Dashed Line</translation>
+    </message>
+    <message>
+        <source>Points</source>
+        <translation>Dotted Line</translation>
+    </message>
+    <message>
+        <source>Intérieur</source>
+        <translation>Inside</translation>
+    </message>
+    <message>
+        <source>Centre</source>
+        <translation>Center</translation>
+    </message>
+    <message>
+        <source>Extérieur</source>
+        <translation>Outside</translation>
+    </message>
+    <message>
+        <source>Définir le type d&apos;alignement du contour de la forme</source>
+        <translation>Set shape stroke alignment type</translation>
+    </message>
+    <message>
+        <source>Plates</source>
+        <translation>Butt</translation>
+    </message>
+    <message>
+        <source>Arrondies</source>
+        <translation>Round</translation>
+    </message>
+    <message>
+        <source>Carrées</source>
+        <translation>Square</translation>
+    </message>
+    <message>
+        <source>Définir le type d&apos;extrémités du contour de la forme</source>
+        <translation>Set shape stroke cap type</translation>
+    </message>
+    <message>
+        <source>Onglet</source>
+        <translation>Corner</translation>
+    </message>
+    <message>
+        <source>Arrondis</source>
+        <translation>Round</translation>
+    </message>
+    <message>
+        <source>Biseautés</source>
+        <translation>Bevel</translation>
+    </message>
+    <message>
+        <source>Définir le type d&apos;angles du contour de la forme</source>
+        <translation>Set shape stroke corner type</translation>
+    </message>
+    <message>
+        <source>Densité :</source>
+        <translation>Density:</translation>
+    </message>
+    <message>
+        <source>Contour progressif :</source>
+        <translation>Feather:</translation>
+    </message>
+    <message>
+        <source>Masque vectoriel</source>
+        <translation>Vector Mask</translation>
+    </message>
+    <message>
+        <source>Masque de fusion</source>
+        <translation>Layer Mask</translation>
+    </message>
+    <message>
+        <source>Affiner :</source>
+        <translation>Refine:</translation>
+    </message>
+    <message>
+        <source>Charger la sélection à partir du masque</source>
+        <translation>Load Selection from Mask</translation>
+    </message>
+</context>
+<context>
+    <name>QObject</name>
+    <message>
+        <source>Luminosité/Contraste</source>
+        <translation>Brightness/Contrast</translation>
+    </message>
+    <message>
+        <source>Utiliser l&apos;ancienne version</source>
+        <translation>Use Legacy</translation>
+    </message>
+    <message>
+        <source>Luminosité :</source>
+        <translation>Brightness:</translation>
+    </message>
+    <message>
+        <source>Contraste :</source>
+        <translation>Contrast:</translation>
+    </message>
+    <message>
+        <source>Auto</source>
+        <translation>Auto</translation>
+    </message>
+    <message>
+        <source>Isohélie</source>
+        <translation>Posterize</translation>
+    </message>
+    <message>
+        <source>Niveaux :</source>
+        <translation>Levels:</translation>
+    </message>
+    <message>
+        <source>Seuil</source>
+        <translation>Threshold</translation>
+    </message>
+    <message>
+        <source>Seuil :</source>
+        <translation>Threshold Level:</translation>
+    </message>
+    <message>
+        <source>Exposition</source>
+        <translation>Exposure</translation>
+    </message>
+    <message>
+        <source>Par défaut</source>
+        <translation>Default</translation>
+    </message>
+    <message>
+        <source>Moins 1,0</source>
+        <translation>Minus 1.0</translation>
+    </message>
+    <message>
+        <source>Moins 2,0</source>
+        <translation>Minus 2.0</translation>
+    </message>
+    <message>
+        <source>Plus 1,0</source>
+        <translation>Plus 1.0</translation>
+    </message>
+    <message>
+        <source>Plus 2,0</source>
+        <translation>Plus 2.0</translation>
+    </message>
+    <message>
+        <source>Personnalisé</source>
+        <translation>Custom</translation>
+    </message>
+    <message>
+        <source>Paramètre prédéfini :</source>
+        <translation>Preset:</translation>
+    </message>
+    <message>
+        <source>Exposition :</source>
+        <translation>Exposure:</translation>
+    </message>
+    <message>
+        <source>Décalage :</source>
+        <translation>Offset:</translation>
+    </message>
+    <message>
+        <source>Correction gamma :</source>
+        <translation>Gamma Correction:</translation>
+    </message>
+    <message>
+        <source>Teinte/Saturation</source>
+        <translation>Hue/Saturation</translation>
+    </message>
+    <message>
+        <source>Global</source>
+        <translation>Master</translation>
+    </message>
+    <message>
+        <source>Rouges</source>
+        <translation>Reds</translation>
+    </message>
+    <message>
+        <source>Jaunes</source>
+        <translation>Yellows</translation>
+    </message>
+    <message>
+        <source>Verts</source>
+        <translation>Greens</translation>
+    </message>
+    <message>
+        <source>Cyans</source>
+        <translation>Cyans</translation>
+    </message>
+    <message>
+        <source>Bleus</source>
+        <translation>Blues</translation>
+    </message>
+    <message>
+        <source>Magentas</source>
+        <translation>Magentas</translation>
+    </message>
+    <message>
+        <source>Teinte :</source>
+        <translation>Hue:</translation>
+    </message>
+    <message>
+        <source>Saturation :</source>
+        <translation>Saturation:</translation>
+    </message>
+    <message>
+        <source>Redéfinir</source>
+        <translation>Reset</translation>
+    </message>
+    <message>
+        <source>RVB</source>
+        <translation>RGB</translation>
+    </message>
+    <message>
+        <source>Rouge</source>
+        <translation>Red</translation>
+    </message>
+    <message>
+        <source>Vert</source>
+        <translation>Green</translation>
+    </message>
+    <message>
+        <source>Bleu</source>
+        <translation>Blue</translation>
+    </message>
+    <message>
+        <source>Options de correction automatique des couleurs</source>
+        <translation>Auto Color Correction Options</translation>
+    </message>
+    <message>
+        <source>Algorithmes</source>
+        <translation>Algorithms</translation>
+    </message>
+    <message>
+        <source>Améliorer le contraste monochrome</source>
+        <translation>Enhance Monochromatic Contrast</translation>
+    </message>
+    <message>
+        <source>Améliorer le contraste par couche</source>
+        <translation>Enhance Per Channel Contrast</translation>
+    </message>
+    <message>
+        <source>Rechercher les couleurs claires et foncées</source>
+        <translation>Find Dark &amp; Light Colors</translation>
+    </message>
+    <message>
+        <source>Améliorer la luminosité et le contraste</source>
+        <translation>Enhance Brightness and Contrast</translation>
+    </message>
+    <message>
+        <source>Aligner les tons moyens neutres</source>
+        <translation>Snap Neutral Midtones</translation>
+    </message>
+    <message>
+        <source>Couleurs cibles et écrêtage</source>
+        <translation>Target Colors &amp; Clipping</translation>
+    </message>
+    <message>
+        <source>Ombres :</source>
+        <translation>Shadows:</translation>
+    </message>
+    <message>
+        <source>Écrêtage :</source>
+        <translation>Clip:</translation>
+    </message>
+    <message>
+        <source>Tons moyens :</source>
+        <translation>Midtones:</translation>
+    </message>
+    <message>
+        <source>Tons clairs :</source>
+        <translation>Highlights:</translation>
+    </message>
+    <message>
+        <source>Enregistrer comme valeurs par défaut</source>
+        <translation>Save as defaults</translation>
+    </message>
+    <message>
+        <source>Niveaux</source>
+        <translation>Levels</translation>
+    </message>
+    <message>
+        <source>Couche :</source>
+        <translation>Channel:</translation>
+    </message>
+    <message>
+        <source>Niveaux d&apos;entrée :</source>
+        <translation>Input Levels:</translation>
+    </message>
+    <message>
+        <source>Niveaux de sortie :</source>
+        <translation>Output Levels:</translation>
+    </message>
+    <message>
+        <source>Options…</source>
+        <translation>Options...</translation>
+    </message>
+    <message>
+        <source>Courbes</source>
+        <translation>Curves</translation>
+    </message>
+    <message>
+        <source>Modifier les points pour modifier la courbe</source>
+        <translation>Edit points to modify curve</translation>
+    </message>
+    <message>
+        <source>Dessiner pour modifier la courbe</source>
+        <translation>Draw to modify curve</translation>
+    </message>
+    <message>
+        <source>Sortie :</source>
+        <translation>Output:</translation>
+    </message>
+    <message>
+        <source>Entrée :</source>
+        <translation>Input:</translation>
+    </message>
+    <message>
+        <source>Afficher l&apos;écrêtage</source>
+        <translation>Show Clipping</translation>
+    </message>
+    <message>
+        <source>Lisser</source>
+        <translation>Smooth</translation>
+    </message>
+    <message>
+        <source>Vibrance</source>
+        <translation>Vibrance</translation>
+    </message>
+    <message>
+        <source>Vibrance :</source>
+        <translation>Vibrance:</translation>
+    </message>
+    <message>
+        <source>Balance des couleurs</source>
+        <translation>Color Balance</translation>
+    </message>
+    <message>
+        <source>Cyan</source>
+        <translation>Cyan</translation>
+    </message>
+    <message>
+        <source>Magenta</source>
+        <translation>Magenta</translation>
+    </message>
+    <message>
+        <source>Jaune</source>
+        <translation>Yellow</translation>
+    </message>
+    <message>
+        <source>Balance des tons</source>
+        <translation>Color Balance</translation>
+    </message>
+    <message>
+        <source>Tons foncés</source>
+        <translation>Shadows</translation>
+    </message>
+    <message>
+        <source>Tons moyens</source>
+        <translation>Midtones</translation>
+    </message>
+    <message>
+        <source>Tons clairs</source>
+        <translation>Highlights</translation>
+    </message>
+    <message>
+        <source>Conserver la luminosité</source>
+        <translation>Preserve Luminosity</translation>
+    </message>
+    <message>
+        <source>Noir et blanc</source>
+        <translation>Black &amp; White</translation>
+    </message>
+    <message>
+        <source>Rouges :</source>
+        <translation>Reds:</translation>
+    </message>
+    <message>
+        <source>Jaunes :</source>
+        <translation>Yellows:</translation>
+    </message>
+    <message>
+        <source>Verts :</source>
+        <translation>Greens:</translation>
+    </message>
+    <message>
+        <source>Cyans :</source>
+        <translation>Cyans:</translation>
+    </message>
+    <message>
+        <source>Bleus :</source>
+        <translation>Blues:</translation>
+    </message>
+    <message>
+        <source>Magentas :</source>
+        <translation>Magentas:</translation>
+    </message>
+    <message>
+        <source>Teinte</source>
+        <translation>Tint</translation>
+    </message>
+    <message>
+        <source>Filtre photo</source>
+        <translation>Photo Filter</translation>
+    </message>
+    <message>
+        <source>Utiliser</source>
+        <translation>Use</translation>
+    </message>
+    <message>
+        <source>Filtre :</source>
+        <translation>Filter:</translation>
+    </message>
+    <message>
+        <source>Couleur :</source>
+        <translation>Color:</translation>
+    </message>
+    <message>
+        <source>Densité :</source>
+        <translation>Density:</translation>
+    </message>
+    <message>
+        <source>Mélangeur de couches</source>
+        <translation>Channel Mixer</translation>
+    </message>
+    <message>
+        <source>Couche de sortie :</source>
+        <translation>Output Channel:</translation>
+    </message>
+    <message>
+        <source>Couches source</source>
+        <translation>Source Channels</translation>
+    </message>
+    <message>
+        <source>Rouge :</source>
+        <translation>Red:</translation>
+    </message>
+    <message>
+        <source>Vert :</source>
+        <translation>Green:</translation>
+    </message>
+    <message>
+        <source>Bleu :</source>
+        <translation>Blue:</translation>
+    </message>
+    <message>
+        <source>Constante :</source>
+        <translation>Constant:</translation>
+    </message>
+    <message>
+        <source>Total : %1 %2 %</source>
+        <translation>Total: %1 %2 %</translation>
+    </message>
+    <message>
+        <source>Monochrome</source>
+        <translation>Monochrome</translation>
+    </message>
+    <message>
+        <source>Gris</source>
+        <translation>Gray</translation>
+    </message>
+    <message>
+        <source>Perceptive</source>
+        <translation>Perceptual</translation>
+    </message>
+    <message>
+        <source>Linéaire</source>
+        <translation>Linear</translation>
+    </message>
+    <message>
+        <source>Classique</source>
+        <translation>Classic</translation>
+    </message>
+    <message>
+        <source>Lisse</source>
+        <translation>Smooth</translation>
+    </message>
+    <message>
+        <source>Courbe de transfert de dégradé</source>
+        <translation>Gradient Transfer Curve</translation>
+    </message>
+    <message>
+        <source>Dégradé utilisé pour le mappage des niveaux de gris</source>
+        <translation>Gradient used for grayscale mapping</translation>
+    </message>
+    <message>
+        <source>Cliquez pour modifier le dégradé</source>
+        <translation>Click to edit the gradient</translation>
+    </message>
+    <message>
+        <source>Options de dégradé</source>
+        <translation>Gradient Options</translation>
+    </message>
+    <message>
+        <source>Simuler</source>
+        <translation>Simulate</translation>
+    </message>
+    <message>
+        <source>Inverser</source>
+        <translation>Reverse</translation>
+    </message>
+    <message>
+        <source>Méthode :</source>
+        <translation>Method:</translation>
+    </message>
+    <message>
+        <source>Correction sélective</source>
+        <translation>Selective Color</translation>
+    </message>
+    <message>
+        <source>Blancs</source>
+        <translation>Whites</translation>
+    </message>
+    <message>
+        <source>Neutres</source>
+        <translation>Neutrals</translation>
+    </message>
+    <message>
+        <source>Noirs</source>
+        <translation>Blacks</translation>
+    </message>
+    <message>
+        <source>Couleurs :</source>
+        <translation>Colors:</translation>
+    </message>
+    <message>
+        <source>Cyan :</source>
+        <translation>Cyan:</translation>
+    </message>
+    <message>
+        <source>Magenta :</source>
+        <translation>Magenta:</translation>
+    </message>
+    <message>
+        <source>Jaune :</source>
+        <translation>Yellow:</translation>
+    </message>
+    <message>
+        <source>Noir :</source>
+        <translation>Black:</translation>
+    </message>
+    <message>
+        <source>Relative</source>
+        <translation>Relative</translation>
+    </message>
+    <message>
+        <source>Absolue</source>
+        <translation>Absolute</translation>
+    </message>
+    <message>
+        <source>Tons foncés/Tons clairs</source>
+        <translation>Shadows/Highlights</translation>
+    </message>
+    <message>
+        <source>Quantité :</source>
+        <translation>Amount:</translation>
+    </message>
+    <message>
+        <source>Ton :</source>
+        <translation>Tonal Width:</translation>
+    </message>
+    <message>
+        <source>Rayon :</source>
+        <translation>Radius:</translation>
+    </message>
+    <message>
+        <source>Réglages</source>
+        <translation>Adjustments</translation>
+    </message>
+    <message>
+        <source>Ton moyen :</source>
+        <translation>Midtone Contrast:</translation>
+    </message>
+    <message>
+        <source>Écrêtage des noirs :</source>
+        <translation>Black Clip:</translation>
+    </message>
+    <message>
+        <source>Écrêtage des blancs :</source>
+        <translation>White Clip:</translation>
+    </message>
+    <message>
+        <source>Enregistrer par défaut</source>
+        <translation>Save as Defaults</translation>
+    </message>
+    <message>
+        <source>Afficher plus d&apos;options</source>
+        <translation>Show More Options</translation>
+    </message>
+    <message>
+        <source>Charger…</source>
+        <translation>Load…</translation>
+    </message>
+    <message>
+        <source>Enregistrer…</source>
+        <translation>Save…</translation>
+    </message>
+    <message>
+        <source>Correspondance de couleurs</source>
+        <translation>Color Lookup</translation>
+    </message>
+    <message>
+        <source>Fichier 3DLUT</source>
+        <translation>3DLUT File</translation>
+    </message>
+    <message>
+        <source>Charger 3D LUT…</source>
+        <translation>Load 3D LUT…</translation>
+    </message>
+    <message>
+        <source>Abstrait</source>
+        <translation>Abstract</translation>
+    </message>
+    <message>
+        <source>Lien de périphérique</source>
+        <translation>Device Link</translation>
+    </message>
+    <message>
+        <source>fichier illisible</source>
+        <translation>unreadable file</translation>
+    </message>
+    <message>
+        <source>Impossible de charger « %1 » : %2.</source>
+        <translation>Unable to load &quot;%1&quot;: %2.</translation>
+    </message>
+    <message>
+        <source>Charger 3D LUT</source>
+        <translation>Load 3D LUT</translation>
+    </message>
+    <message>
+        <source>Tables 3D (*.cube *.CUBE)</source>
+        <translation>3D Tables (*.cube *.CUBE)</translation>
+    </message>
+    <message>
+        <source>Remplacement de couleur</source>
+        <translation>Replace Color</translation>
+    </message>
+    <message>
+        <source>Sélection</source>
+        <translation>Selection</translation>
+    </message>
+    <message>
+        <source>Pipette</source>
+        <translation>Eyedropper</translation>
+    </message>
+    <message>
+        <source>Ajouter à l&apos;échantillon</source>
+        <translation>Add to Sample</translation>
+    </message>
+    <message>
+        <source>Soustraire de l&apos;échantillon</source>
+        <translation>Subtract from Sample</translation>
+    </message>
+    <message>
+        <source>Couleurs localisées</source>
+        <translation>Localized Color Clusters</translation>
+    </message>
+    <message>
+        <source>Tolérance :</source>
+        <translation>Fuzziness:</translation>
+    </message>
+    <message>
+        <source>Plage :</source>
+        <translation>Range:</translation>
+    </message>
+    <message>
+        <source>Image</source>
+        <translation>Image</translation>
+    </message>
+    <message>
+        <source>Remplacement</source>
+        <translation>Replacement</translation>
+    </message>
+    <message>
+        <source>Résultat</source>
+        <translation>Result</translation>
+    </message>
+    <message>
+        <source>Correspondance de la couleur</source>
+        <translation>Match Color</translation>
+    </message>
+    <message>
+        <source>Image de destination</source>
+        <translation>Destination Image</translation>
+    </message>
+    <message>
+        <source>Cible : %1 (%2)</source>
+        <translation>Target: %1 (%2)</translation>
+    </message>
+    <message>
+        <source>Ignorer la sélection lors de l&apos;application du réglage</source>
+        <translation>Ignore Selection when Applying Adjustment</translation>
+    </message>
+    <message>
+        <source>Options d&apos;image</source>
+        <translation>Image Options</translation>
+    </message>
+    <message>
+        <source>Luminance :</source>
+        <translation>Luminance:</translation>
+    </message>
+    <message>
+        <source>Intensité des couleurs :</source>
+        <translation>Color Intensity:</translation>
+    </message>
+    <message>
+        <source>Fondu :</source>
+        <translation>Fade:</translation>
+    </message>
+    <message>
+        <source>Neutraliser</source>
+        <translation>Neutralize</translation>
+    </message>
+    <message>
+        <source>Statistiques d&apos;image</source>
+        <translation>Image Statistics</translation>
+    </message>
+    <message>
+        <source>Utiliser la sélection de la source pour calculer les couleurs</source>
+        <translation>Use Selection in Source to Calculate Colors</translation>
+    </message>
+    <message>
+        <source>Utiliser la sélection de la cible pour calculer le réglage</source>
+        <translation>Use Selection in Target to Calculate Adjustment</translation>
+    </message>
+    <message>
+        <source>Aucun</source>
+        <translation>None</translation>
+    </message>
+    <message>
+        <source>Source :</source>
+        <translation>Source:</translation>
+    </message>
+    <message>
+        <source>Calque :</source>
+        <translation>Layer:</translation>
+    </message>
+    <message>
+        <source>Charger les statistiques…</source>
+        <translation>Load Statistics…</translation>
+    </message>
+    <message>
+        <source>Enregistrer les statistiques…</source>
+        <translation>Save Statistics…</translation>
+    </message>
+    <message>
+        <source>Fusionné</source>
+        <translation>Merged</translation>
+    </message>
+    <message>
+        <source>Virage HDR</source>
+        <translation>HDR Toning</translation>
+    </message>
+    <message>
+        <source>Le virage HDR va aplatir le document. Voulez-vous continuer ?</source>
+        <translation>HDR Toning will flatten the document. Do you want to continue?</translation>
+    </message>
+    <message>
+        <source>Adaptation locale</source>
+        <translation>Local Adaptation</translation>
+    </message>
+    <message>
+        <source>Égaliser l&apos;histogramme</source>
+        <translation>Equalize Histogram</translation>
+    </message>
+    <message>
+        <source>Exposition et gamma</source>
+        <translation>Exposure and Gamma</translation>
+    </message>
+    <message>
+        <source>Compression des tons clairs</source>
+        <translation>Highlight Compression</translation>
+    </message>
+    <message>
+        <source>Lueur des contours</source>
+        <translation>Edge Glow</translation>
+    </message>
+    <message>
+        <source>Intensité :</source>
+        <translation>Strength:</translation>
+    </message>
+    <message>
+        <source>Contours plus lisses</source>
+        <translation>Smoother Edges</translation>
+    </message>
+    <message>
+        <source>Tonalité et détails</source>
+        <translation>Tone and Detail</translation>
+    </message>
+    <message>
+        <source>Gamma :</source>
+        <translation>Gamma:</translation>
+    </message>
+    <message>
+        <source>Détails :</source>
+        <translation>Detail:</translation>
+    </message>
+    <message>
+        <source>Avancé</source>
+        <translation>Advanced</translation>
+    </message>
+    <message>
+        <source>Ton foncé :</source>
+        <translation>Shadow:</translation>
+    </message>
+    <message>
+        <source>Ton clair :</source>
+        <translation>Highlight:</translation>
+    </message>
+    <message>
+        <source>Courbe de tonalité et histogramme</source>
+        <translation>Toning Curve and Histogram</translation>
+    </message>
+    <message>
+        <source>Sélecteur de couleurs (couleur unie)</source>
+        <translation>Color Picker (Solid Color)</translation>
+    </message>
+    <message>
+        <source>Remplissage en dégradé</source>
+        <translation>Gradient Fill</translation>
+    </message>
+    <message>
+        <source>Dégradé :</source>
+        <translation>Gradient:</translation>
+    </message>
+    <message>
+        <source>Radial</source>
+        <translation>Radial</translation>
+    </message>
+    <message>
+        <source>Angle</source>
+        <translation>Angle</translation>
+    </message>
+    <message>
+        <source>Réfléchi</source>
+        <translation>Reflected</translation>
+    </message>
+    <message>
+        <source>Losange</source>
+        <translation>Diamond</translation>
+    </message>
+    <message>
+        <source>Style :</source>
+        <translation>Style:</translation>
+    </message>
+    <message>
+        <source>Angle :</source>
+        <translation>Angle:</translation>
+    </message>
+    <message>
+        <source>Échelle :</source>
+        <translation>Scale:</translation>
+    </message>
+    <message>
+        <source>Aligner sur le calque</source>
+        <translation>Align with Layer</translation>
+    </message>
+    <message>
+        <source>Réinitialiser l&apos;alignement</source>
+        <translation>Reset Alignment</translation>
+    </message>
+    <message>
+        <source>OK</source>
+        <translation>OK</translation>
+    </message>
+    <message>
+        <source>Annuler</source>
+        <translation>Cancel</translation>
+    </message>
+    <message>
+        <source>Remplissage de motif</source>
+        <translation>Pattern Fill</translation>
+    </message>
+    <message>
+        <source>Lier au calque</source>
+        <translation>Link with Layer</translation>
+    </message>
+    <message>
+        <source>Aligner sur l&apos;origine</source>
+        <translation>Snap to Origin</translation>
+    </message>
+    <message>
+        <source>Egaliser</source>
+        <translation>Equalize</translation>
+    </message>
+    <message>
+        <source>Egaliser la zone sélectionnée uniquement</source>
+        <translation>Equalize selected area only</translation>
+    </message>
+    <message>
+        <source>Egaliser toute l&apos;image en fonction de la zone sélectionnée</source>
+        <translation>Equalize entire image based on selected area</translation>
+    </message>
+    <message>
+        <source>Sélecteur de couleurs</source>
+        <translation>Color Picker</translation>
+    </message>
+    <message>
+        <source>Échelle de mesure</source>
+        <translation>Set Measurement Scale</translation>
+    </message>
+    <message>
+        <source>Paramètres prédéfinis :</source>
+        <translation>Preset:</translation>
+    </message>
+    <message>
+        <source>Longueur en pixels :</source>
+        <translation>Pixel Length:</translation>
+    </message>
+    <message>
+        <source>Longueur logique :</source>
+        <translation>Logical Length:</translation>
+    </message>
+    <message>
+        <source>Unités logiques :</source>
+        <translation>Logical Units:</translation>
+    </message>
+    <message>
+        <source>%1 px = %2 %3</source>
+        <translation>%1 px = %2 %3</translation>
+    </message>
+    <message>
+        <source>Charger...</source>
+        <translation>Load...</translation>
+    </message>
+    <message>
+        <source>Enregistrer le paramètre prédéfini...</source>
+        <translation>Save Preset...</translation>
+    </message>
+    <message>
+        <source>Supprimer le paramètre prédéfini</source>
+        <translation>Delete Preset</translation>
+    </message>
+    <message>
+        <source>Indiquez des unités logiques.</source>
+        <translation>Enter logical units.</translation>
+    </message>
+    <message>
+        <source>Sélectionner des points de données</source>
+        <translation>Select Data Points</translation>
+    </message>
+    <message>
+        <source>Paramètre prédéfini du point de données :</source>
+        <translation>Data Point Preset:</translation>
+    </message>
+    <message>
+        <source>Commun</source>
+        <translation>Common</translation>
+    </message>
+    <message>
+        <source>Sélections</source>
+        <translation>Selections</translation>
+    </message>
+    <message>
+        <source>Outil Règle</source>
+        <translation>Ruler Tool</translation>
+    </message>
+    <message>
+        <source>Outil Comptage</source>
+        <translation>Count Tool</translation>
+    </message>
+    <message>
+        <source>Marqueur d&apos;échelle de mesure</source>
+        <translation>Scale Marker</translation>
+    </message>
+    <message>
+        <source>Longueur :</source>
+        <translation>Length:</translation>
+    </message>
+    <message>
+        <source>Police :</source>
+        <translation>Font:</translation>
+    </message>
+    <message>
+        <source> pt</source>
+        <translation> pt</translation>
+    </message>
+    <message>
+        <source>Taille de la police :</source>
+        <translation>Font Size:</translation>
+    </message>
+    <message>
+        <source>Afficher le texte</source>
+        <translation>Display Text</translation>
+    </message>
+    <message>
+        <source>Bas</source>
+        <translation>Bottom</translation>
+    </message>
+    <message>
+        <source>Haut</source>
+        <translation>Top</translation>
+    </message>
+    <message>
+        <source>Position du texte :</source>
+        <translation>Text Position:</translation>
+    </message>
+    <message>
+        <source>Noir</source>
+        <translation>Black</translation>
+    </message>
+    <message>
+        <source>Blanc</source>
+        <translation>White</translation>
+    </message>
+    <message>
+        <source>L&apos;image est trop petite pour un marqueur d&apos;échelle (8 pixels de haut au moins).</source>
+        <translation>The image is too small for a scale marker (at least 8 pixels high).</translation>
+    </message>
+    <message>
+        <source>Le marqueur d&apos;échelle doit tenir dans la largeur de l&apos;image (entre 1 et %1 pixels).</source>
+        <translation>The scale marker must fit within the width of the image (between 1 and %1 pixels).</translation>
+    </message>
+    <message>
+        <source>Mémoriser la sélection</source>
+        <translation>Save Selection</translation>
+    </message>
+    <message>
+        <source>Destination</source>
+        <translation>Destination</translation>
+    </message>
+    <message>
+        <source>Document actif</source>
+        <translation>Document</translation>
+    </message>
+    <message>
+        <source>Nouvelle</source>
+        <translation>New</translation>
+    </message>
+    <message>
+        <source>Document :</source>
+        <translation>Document:</translation>
+    </message>
+    <message>
+        <source>Nom :</source>
+        <translation>Name:</translation>
+    </message>
+    <message>
+        <source>Opération</source>
+        <translation>Operation</translation>
+    </message>
+    <message>
+        <source>Nouvelle couche</source>
+        <translation>New Channel</translation>
+    </message>
+    <message>
+        <source>Ajouter à la couche</source>
+        <translation>Add to Channel</translation>
+    </message>
+    <message>
+        <source>Soustraire de la couche</source>
+        <translation>Subtract from Channel</translation>
+    </message>
+    <message>
+        <source>Intersection avec la couche</source>
+        <translation>Intersect with Channel</translation>
+    </message>
+    <message>
+        <source>Remplacer la couche</source>
+        <translation>Replace Channel</translation>
+    </message>
+    <message>
+        <source>Récupérer la sélection</source>
+        <translation>Load Selection</translation>
+    </message>
+    <message>
+        <source>Source</source>
+        <translation>Source</translation>
+    </message>
+    <message>
+        <source>Nouvelle sélection</source>
+        <translation>New Selection</translation>
+    </message>
+    <message>
+        <source>Ajouter à la sélection</source>
+        <translation>Add to Selection</translation>
+    </message>
+    <message>
+        <source>Soustraire de la sélection</source>
+        <translation>Subtract from Selection</translation>
+    </message>
+    <message>
+        <source>Intersection avec la sélection</source>
+        <translation>Intersect with Selection</translation>
+    </message>
+    <message>
+        <source>Options de couche</source>
+        <translation>Channel Options</translation>
+    </message>
+    <message>
+        <source>La couleur indique :</source>
+        <translation>Color Indicates:</translation>
+    </message>
+    <message>
+        <source>Zones masquées</source>
+        <translation>Masked Areas</translation>
+    </message>
+    <message>
+        <source>Zones sélectionnées</source>
+        <translation>Selected Areas</translation>
+    </message>
+    <message>
+        <source>Ton direct</source>
+        <translation>Spot Color</translation>
+    </message>
+    <message>
+        <source>Couleur</source>
+        <translation>Color</translation>
+    </message>
+    <message>
+        <source>Opacité :</source>
+        <translation>Opacity:</translation>
+    </message>
+    <message>
+        <source>Options d&apos;affichage du masque de fusion</source>
+        <translation>Layer Mask Display Options</translation>
+    </message>
+    <message>
+        <source>Plage de couleurs</source>
+        <translation>Color Range</translation>
+    </message>
+    <message>
+        <source>Couleurs échantillonnées</source>
+        <translation>Sampled Colors</translation>
+    </message>
+    <message>
+        <source>Tons chair</source>
+        <translation>Skin Tones</translation>
+    </message>
+    <message>
+        <source>Couleurs non imprimables</source>
+        <translation>Out of Gamut</translation>
+    </message>
+    <message>
+        <source>Sélection :</source>
+        <translation>Selection:</translation>
+    </message>
+    <message>
+        <source>Détecter les visages</source>
+        <translation>Detect Faces</translation>
+    </message>
+    <message>
+        <source>Groupes de couleurs localisés</source>
+        <translation>Localized Color Clusters</translation>
+    </message>
+    <message>
+        <source>Sans</source>
+        <translation>None</translation>
+    </message>
+    <message>
+        <source>Niveaux de gris</source>
+        <translation>Grayscale</translation>
+    </message>
+    <message>
+        <source>Cache noir</source>
+        <translation>Black Matte</translation>
+    </message>
+    <message>
+        <source>Cache blanc</source>
+        <translation>White Matte</translation>
+    </message>
+    <message>
+        <source>Masque</source>
+        <translation>Mask</translation>
+    </message>
+    <message>
+        <source>Aperçu de la sélection :</source>
+        <translation>Selection Preview:</translation>
+    </message>
+    <message>
+        <source>Arrière-plan</source>
+        <translation>Background</translation>
+    </message>
+    <message>
+        <source>Planche contact II</source>
+        <translation>Contact Sheet II</translation>
+    </message>
+    <message>
+        <source>Exportation impossible</source>
+        <translation>Export Failed</translation>
+    </message>
+    <message>
+        <source>Le calque n&apos;a aucun pixel visible.</source>
+        <translation>The layer has no visible pixels.</translation>
+    </message>
+    <message>
+        <source>Flou gaussien</source>
+        <translation>Gaussian Blur</translation>
+    </message>
+    <message>
+        <source>pixels</source>
+        <translation>pixels</translation>
+    </message>
+    <message>
+        <source>Flou par moyenne</source>
+        <translation>Box Blur</translation>
+    </message>
+    <message>
+        <source>Flou de surface</source>
+        <translation>Surface Blur</translation>
+    </message>
+    <message>
+        <source>niveaux</source>
+        <translation>levels</translation>
+    </message>
+    <message>
+        <source>Accentuation</source>
+        <translation>Unsharp Mask</translation>
+    </message>
+    <message>
+        <source>Gain :</source>
+        <translation>Gain:</translation>
+    </message>
+    <message>
+        <source>Ajout de bruit</source>
+        <translation>Add Noise</translation>
+    </message>
+    <message>
+        <source>Répartition</source>
+        <translation>Distribution</translation>
+    </message>
+    <message>
+        <source>Uniforme</source>
+        <translation>Uniform</translation>
+    </message>
+    <message>
+        <source>Gaussienne</source>
+        <translation>Gaussian</translation>
+    </message>
+    <message>
+        <source>Monochromatique</source>
+        <translation>Monochromatic</translation>
+    </message>
+    <message>
+        <source>Médiane</source>
+        <translation>Median</translation>
+    </message>
+    <message>
+        <source>Antipoussière</source>
+        <translation>Dust &amp; Scratches</translation>
+    </message>
+    <message>
+        <source>Passe-haut</source>
+        <translation>High Pass</translation>
+    </message>
+    <message>
+        <source>Maximum</source>
+        <translation>Maximum</translation>
+    </message>
+    <message>
+        <source>Minimum</source>
+        <translation>Minimum</translation>
+    </message>
+    <message>
+        <source>Équerrage</source>
+        <translation>Bevel</translation>
+    </message>
+    <message>
+        <source>Arrondi</source>
+        <translation>Rounded</translation>
+    </message>
+    <message>
+        <source>Conserver :</source>
+        <translation>Preserve:</translation>
+    </message>
+    <message>
+        <source>Translation</source>
+        <translation>Offset</translation>
+    </message>
+    <message>
+        <source> pixels vers la droite</source>
+        <translation> pixels right</translation>
+    </message>
+    <message>
+        <source> pixels vers le bas</source>
+        <translation> pixels down</translation>
+    </message>
+    <message>
+        <source>Horizontal :</source>
+        <translation>Horizontal:</translation>
+    </message>
+    <message>
+        <source>Vertical :</source>
+        <translation>Vertical:</translation>
+    </message>
+    <message>
+        <source>Zones non définies</source>
+        <translation>Undefined Areas</translation>
+    </message>
+    <message>
+        <source>Définir comme arrière-plan</source>
+        <translation>Set to Background</translation>
+    </message>
+    <message>
+        <source>Définir comme transparent</source>
+        <translation>Set to Transparent</translation>
+    </message>
+    <message>
+        <source>Répéter les pixels de bord</source>
+        <translation>Repeat Edge Pixels</translation>
+    </message>
+    <message>
+        <source>Boucler</source>
+        <translation>Wrap Around</translation>
+    </message>
+    <message>
+        <source>Mosaïque</source>
+        <translation>Mosaic</translation>
+    </message>
+    <message>
+        <source>Taille de la cellule :</source>
+        <translation>Cell Size:</translation>
+    </message>
+    <message>
+        <source>carré(s)</source>
+        <translation>square(s)</translation>
+    </message>
+    <message>
+        <source>Estampage</source>
+        <translation>Emboss</translation>
+    </message>
+    <message>
+        <source>Hauteur :</source>
+        <translation>Height:</translation>
+    </message>
+    <message>
+        <source>Flou directionnel</source>
+        <translation>Motion Blur</translation>
+    </message>
+    <message>
+        <source>Distance :</source>
+        <translation>Distance:</translation>
+    </message>
+    <message>
+        <source>Flou radial</source>
+        <translation>Radial Blur</translation>
+    </message>
+    <message>
+        <source>Centre du flou</source>
+        <translation>Blur Center</translation>
+    </message>
+    <message>
+        <source>Méthode</source>
+        <translation>Method</translation>
+    </message>
+    <message>
+        <source>Rotation</source>
+        <translation>Spin</translation>
+    </message>
+    <message>
+        <source>Zoom radial</source>
+        <translation>Zoom</translation>
+    </message>
+    <message>
+        <source>Qualité</source>
+        <translation>Quality</translation>
+    </message>
+    <message>
+        <source>Brouillon</source>
+        <translation>Draft</translation>
+    </message>
+    <message>
+        <source>Bonne</source>
+        <translation>Good</translation>
+    </message>
+    <message>
+        <source>Supérieure</source>
+        <translation>Best</translation>
+    </message>
+    <message>
+        <source>Tourbillon</source>
+        <translation>Twirl</translation>
+    </message>
+    <message>
+        <source>Contraction</source>
+        <translation>Pinch</translation>
+    </message>
+    <message>
+        <source>Sphérisation</source>
+        <translation>Spherize</translation>
+    </message>
+    <message>
+        <source>Normal</source>
+        <translation>Normal</translation>
+    </message>
+    <message>
+        <source>Horizontal seulement</source>
+        <translation>Horizontal Only</translation>
+    </message>
+    <message>
+        <source>Vertical seulement</source>
+        <translation>Vertical Only</translation>
+    </message>
+    <message>
+        <source>Mode :</source>
+        <translation>Mode:</translation>
+    </message>
+    <message>
+        <source>Ondulation</source>
+        <translation>Ripple</translation>
+    </message>
+    <message>
+        <source>Petite</source>
+        <translation>Small</translation>
+    </message>
+    <message>
+        <source>Moyenne</source>
+        <translation>Medium</translation>
+    </message>
+    <message>
+        <source>Grande</source>
+        <translation>Large</translation>
+    </message>
+    <message>
+        <source>Taille :</source>
+        <translation>Size:</translation>
+    </message>
+    <message>
+        <source>Onde</source>
+        <translation>Wave</translation>
+    </message>
+    <message>
+        <source>Nbre de générateurs :</source>
+        <translation>Number of Generators:</translation>
+    </message>
+    <message>
+        <source>Min. </source>
+        <translation>Min. </translation>
+    </message>
+    <message>
+        <source>Max. </source>
+        <translation>Max. </translation>
+    </message>
+    <message>
+        <source>Longueur d&apos;onde :</source>
+        <translation>Wavelength:</translation>
+    </message>
+    <message>
+        <source>Amplitude :</source>
+        <translation>Amplitude:</translation>
+    </message>
+    <message>
+        <source>Horiz. </source>
+        <translation>Horiz. </translation>
+    </message>
+    <message>
+        <source>Vert. </source>
+        <translation>Vert. </translation>
+    </message>
+    <message>
+        <source>Echelle :</source>
+        <translation>Scale:</translation>
+    </message>
+    <message>
+        <source>Type</source>
+        <translation>Type</translation>
+    </message>
+    <message>
+        <source>Sinusoïdale</source>
+        <translation>Sine</translation>
+    </message>
+    <message>
+        <source>Triangulaire</source>
+        <translation>Triangle</translation>
+    </message>
+    <message>
+        <source>Carrée</source>
+        <translation>Square</translation>
+    </message>
+    <message>
+        <source>Randomiser</source>
+        <translation>Randomize</translation>
+    </message>
+    <message>
+        <source>Coordonnées polaires</source>
+        <translation>Polar Coordinates</translation>
+    </message>
+    <message>
+        <source>Rectangulaires vers polaires</source>
+        <translation>Rectangular to Polar</translation>
+    </message>
+    <message>
+        <source>Polaires vers rectangulaires</source>
+        <translation>Polar to Rectangular</translation>
+    </message>
+    <message>
+        <source>Diffusion</source>
+        <translation>Diffuse</translation>
+    </message>
+    <message>
+        <source>Mode</source>
+        <translation>Mode</translation>
+    </message>
+    <message>
+        <source>Obscurcir seulement</source>
+        <translation>Darken Only</translation>
+    </message>
+    <message>
+        <source>Eclaircir seulement</source>
+        <translation>Lighten Only</translation>
+    </message>
+    <message>
+        <source>Anisotrope</source>
+        <translation>Anisotropic</translation>
+    </message>
+    <message>
+        <source>Courbes de niveau</source>
+        <translation>Trace Contour</translation>
+    </message>
+    <message>
+        <source>Niveau :</source>
+        <translation>Level:</translation>
+    </message>
+    <message>
+        <source>Contour</source>
+        <translation>Edge</translation>
+    </message>
+    <message>
+        <source>Inférieur</source>
+        <translation>Lower</translation>
+    </message>
+    <message>
+        <source>Supérieur</source>
+        <translation>Upper</translation>
+    </message>
+    <message>
+        <source>Soufflerie</source>
+        <translation>Wind</translation>
+    </message>
+    <message>
+        <source>Vent</source>
+        <translation>Wind</translation>
+    </message>
+    <message>
+        <source>Bourrasque</source>
+        <translation>Blast</translation>
+    </message>
+    <message>
+        <source>Décalage</source>
+        <translation>Stagger</translation>
+    </message>
+    <message>
+        <source>Direction</source>
+        <translation>Direction</translation>
+    </message>
+    <message>
+        <source>De la droite</source>
+        <translation>From the Right</translation>
+    </message>
+    <message>
+        <source>De la gauche</source>
+        <translation>From the Left</translation>
+    </message>
+    <message>
+        <source>Peinture à l&apos;huile</source>
+        <translation>Oil Paint</translation>
+    </message>
+    <message>
+        <source>Stylisation :</source>
+        <translation>Stylization:</translation>
+    </message>
+    <message>
+        <source>Propreté :</source>
+        <translation>Cleanliness:</translation>
+    </message>
+    <message>
+        <source>Détail des poils :</source>
+        <translation>Bristle Detail:</translation>
+    </message>
+    <message>
+        <source>Éclairage</source>
+        <translation>Lighting</translation>
+    </message>
+    <message>
+        <source>Brillance :</source>
+        <translation>Shine:</translation>
+    </message>
+    <message>
+        <source>Extrusion</source>
+        <translation>Extrude</translation>
+    </message>
+    <message>
+        <source>Blocs</source>
+        <translation>Blocks</translation>
+    </message>
+    <message>
+        <source>Pyramides</source>
+        <translation>Pyramids</translation>
+    </message>
+    <message>
+        <source>Taille (pixels) :</source>
+        <translation>Size (pixels):</translation>
+    </message>
+    <message>
+        <source>Profondeur :</source>
+        <translation>Depth:</translation>
+    </message>
+    <message>
+        <source>Profondeur</source>
+        <translation>Depth</translation>
+    </message>
+    <message>
+        <source>Aléatoire</source>
+        <translation>Random</translation>
+    </message>
+    <message>
+        <source>Basée sur le niveau</source>
+        <translation>Level-Based</translation>
+    </message>
+    <message>
+        <source>Faces avant pleines</source>
+        <translation>Solid Front Faces</translation>
+    </message>
+    <message>
+        <source>Masquer les blocs incomplets</source>
+        <translation>Mask Incomplete Blocks</translation>
+    </message>
+    <message>
+        <source>Réduction du bruit</source>
+        <translation>Reduce Noise</translation>
+    </message>
+    <message>
+        <source>De base</source>
+        <translation>Basic</translation>
+    </message>
+    <message>
+        <source>Conserver les détails (%) :</source>
+        <translation>Preserve Details (%):</translation>
+    </message>
+    <message>
+        <source>Réduire le bruit de la couleur (%) :</source>
+        <translation>Reduce Color Noise (%):</translation>
+    </message>
+    <message>
+        <source>Accentuer les détails (%) :</source>
+        <translation>Sharpen Details (%):</translation>
+    </message>
+    <message>
+        <source>Supprimer l&apos;artefact JPEG</source>
+        <translation>Remove JPEG Artifact</translation>
+    </message>
+    <message>
+        <source>Halo</source>
+        <translation>Lens Flare</translation>
+    </message>
+    <message>
+        <source>Centre du halo :</source>
+        <translation>Flare Center:</translation>
+    </message>
+    <message>
+        <source>Type d&apos;objectif</source>
+        <translation>Lens Type</translation>
+    </message>
+    <message>
+        <source>Zoom 50-300 mm</source>
+        <translation>50-300mm Zoom</translation>
+    </message>
+    <message>
+        <source>Focale 35 mm</source>
+        <translation>35mm Prime</translation>
+    </message>
+    <message>
+        <source>Focale 105 mm</source>
+        <translation>105mm Prime</translation>
+    </message>
+    <message>
+        <source>Film</source>
+        <translation>Movie Prime</translation>
+    </message>
+    <message>
+        <source>Flou de forme</source>
+        <translation>Shape Blur</translation>
+    </message>
+    <message>
+        <source> pixels</source>
+        <translation> pixels</translation>
+    </message>
+    <message>
+        <source>Cercle</source>
+        <translation>Circle</translation>
+    </message>
+    <message>
+        <source>Forme :</source>
+        <translation>Shape:</translation>
+    </message>
+    <message>
+        <source>Eclairage</source>
+        <translation>Lighting Effects</translation>
+    </message>
+    <message>
+        <source>Lumières :</source>
+        <translation>Lights:</translation>
+    </message>
+    <message>
+        <source>Ajouter un nouveau spot</source>
+        <translation>Add New Spot Light</translation>
+    </message>
+    <message>
+        <source>Ajouter une nouvelle lumière ponctuelle</source>
+        <translation>Add New Point Light</translation>
+    </message>
+    <message>
+        <source>Ajouter une nouvelle lumière infinie</source>
+        <translation>Add New Infinite Light</translation>
+    </message>
+    <message>
+        <source>Point</source>
+        <translation>Point</translation>
+    </message>
+    <message>
+        <source>Spot</source>
+        <translation>Spot</translation>
+    </message>
+    <message>
+        <source>Infini</source>
+        <translation>Infinite</translation>
+    </message>
+    <message>
+        <source>Type :</source>
+        <translation>Type:</translation>
+    </message>
+    <message>
+        <source>Ton direct :</source>
+        <translation>Gloss:</translation>
+    </message>
+    <message>
+        <source>Métallique :</source>
+        <translation>Metallic:</translation>
+    </message>
+    <message>
+        <source>Ambiance :</source>
+        <translation>Ambience:</translation>
+    </message>
+    <message>
+        <source>Aucune</source>
+        <translation>None</translation>
+    </message>
+    <message>
+        <source>Transparence</source>
+        <translation>Opacity</translation>
+    </message>
+    <message>
+        <source>Luminosité</source>
+        <translation>Brightness</translation>
+    </message>
+    <message>
+        <source>Texture :</source>
+        <translation>Texture:</translation>
+    </message>
+    <message>
+        <source>Galerie d&apos;effets de flou</source>
+        <translation>Blur Gallery</translation>
+    </message>
+    <message>
+        <source>Flou de profondeur de champ</source>
+        <translation>Field Blur</translation>
+    </message>
+    <message>
+        <source>Flou de diaphragme</source>
+        <translation>Iris Blur</translation>
+    </message>
+    <message>
+        <source>Inclinaison-Décalage</source>
+        <translation>Tilt-Shift</translation>
+    </message>
+    <message>
+        <source>Flou de tracé</source>
+        <translation>Path Blur</translation>
+    </message>
+    <message>
+        <source>Flou de rotation</source>
+        <translation>Spin Blur</translation>
+    </message>
+    <message>
+        <source> px</source>
+        <translation> px</translation>
+    </message>
+    <message>
+        <source>Flou :</source>
+        <translation>Blur:</translation>
+    </message>
+    <message>
+        <source>Distorsion :</source>
+        <translation>Distortion:</translation>
+    </message>
+    <message>
+        <source>Distorsion symétrique</source>
+        <translation>Symmetric Distortion</translation>
+    </message>
+    <message>
+        <source>Vitesse :</source>
+        <translation>Speed:</translation>
+    </message>
+    <message>
+        <source>Effilé :</source>
+        <translation>Taper:</translation>
+    </message>
+    <message>
+        <source>Flou centré</source>
+        <translation>Centered Blur</translation>
+    </message>
+    <message>
+        <source>Modifier les formes de flou</source>
+        <translation>Edit Blur Shapes</translation>
+    </message>
+    <message>
+        <source>Angle du flou :</source>
+        <translation>Blur Angle:</translation>
+    </message>
+    <message>
+        <source>Effets</source>
+        <translation>Effects</translation>
+    </message>
+    <message>
+        <source>Lumière bokeh :</source>
+        <translation>Light Bokeh:</translation>
+    </message>
+    <message>
+        <source>Couleur bokeh :</source>
+        <translation>Bokeh Color:</translation>
+    </message>
+    <message>
+        <source>Flou de l&apos;objectif</source>
+        <translation>Lens Blur</translation>
+    </message>
+    <message>
+        <source>Masque de fusion</source>
+        <translation>Layer Mask</translation>
+    </message>
+    <message>
+        <source>Plus rapide</source>
+        <translation>Faster</translation>
+    </message>
+    <message>
+        <source>Plus précis</source>
+        <translation>More Accurate</translation>
+    </message>
+    <message>
+        <source>Aucun(e)</source>
+        <translation>None</translation>
+    </message>
+    <message>
+        <source>Distance focale du flou :</source>
+        <translation>Blur Focal Distance:</translation>
+    </message>
+    <message>
+        <source>Triangle (3)</source>
+        <translation>Triangle (3)</translation>
+    </message>
+    <message>
+        <source>Carré (4)</source>
+        <translation>Square (4)</translation>
+    </message>
+    <message>
+        <source>Pentagone (5)</source>
+        <translation>Pentagon (5)</translation>
+    </message>
+    <message>
+        <source>Hexagone (6)</source>
+        <translation>Hexagon (6)</translation>
+    </message>
+    <message>
+        <source>Heptagone (7)</source>
+        <translation>Heptagon (7)</translation>
+    </message>
+    <message>
+        <source>Octogone (8)</source>
+        <translation>Octagon (8)</translation>
+    </message>
+    <message>
+        <source>Courbure de la lame :</source>
+        <translation>Blade Curvature:</translation>
+    </message>
+    <message>
+        <source>Rotation :</source>
+        <translation>Rotation:</translation>
+    </message>
+    <message>
+        <source>Répartition :</source>
+        <translation>Distribution:</translation>
+    </message>
+    <message>
+        <source>Dispersion</source>
+        <translation>Scatter</translation>
+    </message>
+    <message>
+        <source>Echelle horizontale (%) :</source>
+        <translation>Horizontal Scale (%):</translation>
+    </message>
+    <message>
+        <source>Echelle verticale (%) :</source>
+        <translation>Vertical Scale (%):</translation>
+    </message>
+    <message>
+        <source>Carte de déplacement</source>
+        <translation>Displacement Map</translation>
+    </message>
+    <message>
+        <source>Adapter</source>
+        <translation>Stretch to Fit</translation>
+    </message>
+    <message>
+        <source>Juxtaposer</source>
+        <translation>Tile</translation>
+    </message>
+    <message>
+        <source>Désentrelacement</source>
+        <translation>De-Interlace</translation>
+    </message>
+    <message>
+        <source>Supprimer</source>
+        <translation>Eliminate</translation>
+    </message>
+    <message>
+        <source>Lignes impaires</source>
+        <translation>Odd Fields</translation>
+    </message>
+    <message>
+        <source>Lignes paires</source>
+        <translation>Even Fields</translation>
+    </message>
+    <message>
+        <source>Créer de nouveaux champs par</source>
+        <translation>Create New Fields by</translation>
+    </message>
+    <message>
+        <source>Duplication</source>
+        <translation>Duplication</translation>
+    </message>
+    <message>
+        <source>Interpolation</source>
+        <translation>Interpolation</translation>
+    </message>
+    <message>
+        <source>Enregistrer...</source>
+        <translation>Save...</translation>
+    </message>
+    <message>
+        <source>Paramètres TSL/TSI</source>
+        <translation>HSB/HSL Settings</translation>
+    </message>
+    <message>
+        <source>TSI</source>
+        <translation>HSL</translation>
+    </message>
+    <message>
+        <source>TSL</source>
+        <translation>HSB</translation>
+    </message>
+    <message>
+        <source>Mode d&apos;entrée</source>
+        <translation>Input Mode</translation>
+    </message>
+    <message>
+        <source>Ordre des lignes</source>
+        <translation>Row Order</translation>
+    </message>
+    <message>
+        <source>TSL/TSI</source>
+        <translation>HSB/HSL</translation>
+    </message>
+    <message>
+        <source>Cristallisation</source>
+        <translation>Crystallize</translation>
+    </message>
+    <message>
+        <source>Pointillisme</source>
+        <translation>Pointillize</translation>
+    </message>
+    <message>
+        <source>Mezzo-tinto</source>
+        <translation>Mezzotint</translation>
+    </message>
+    <message>
+        <source>Points fins</source>
+        <translation>Fine Dots</translation>
+    </message>
+    <message>
+        <source>Points moyens</source>
+        <translation>Medium Dots</translation>
+    </message>
+    <message>
+        <source>Points granuleux</source>
+        <translation>Grainy Dots</translation>
+    </message>
+    <message>
+        <source>Points grossiers</source>
+        <translation>Coarse Dots</translation>
+    </message>
+    <message>
+        <source>Traits courts</source>
+        <translation>Short Lines</translation>
+    </message>
+    <message>
+        <source>Traits moyens</source>
+        <translation>Medium Lines</translation>
+    </message>
+    <message>
+        <source>Traits longs</source>
+        <translation>Long Lines</translation>
+    </message>
+    <message>
+        <source>Barres courtes</source>
+        <translation>Short Strokes</translation>
+    </message>
+    <message>
+        <source>Barres moyennes</source>
+        <translation>Medium Strokes</translation>
+    </message>
+    <message>
+        <source>Barres longues</source>
+        <translation>Long Strokes</translation>
+    </message>
+    <message>
+        <source>Demi-teintes couleur</source>
+        <translation>Color Halftone</translation>
+    </message>
+    <message>
+        <source>Rayon max. :</source>
+        <translation>Max. Radius:</translation>
+    </message>
+    <message>
+        <source>Angles d&apos;écran (degrés)</source>
+        <translation>Screen Angles (degrees)</translation>
+    </message>
+    <message>
+        <source>Couche %1 :</source>
+        <translation>Channel %1:</translation>
+    </message>
+    <message>
+        <source>Cisaillement</source>
+        <translation>Shear</translation>
+    </message>
+    <message>
+        <source>Zigzag</source>
+        <translation>ZigZag</translation>
+    </message>
+    <message>
+        <source>Replis :</source>
+        <translation>Ridges:</translation>
+    </message>
+    <message>
+        <source>Autour du centre</source>
+        <translation>Around Center</translation>
+    </message>
+    <message>
+        <source>En partant du centre</source>
+        <translation>Out from Center</translation>
+    </message>
+    <message>
+        <source>Ondulations de surface</source>
+        <translation>Pond Ripples</translation>
+    </message>
+    <message>
+        <source>Flou optimisé</source>
+        <translation>Smart Blur</translation>
+    </message>
+    <message>
+        <source>Rayon</source>
+        <translation>Radius</translation>
+    </message>
+    <message>
+        <source>Basse</source>
+        <translation>Low</translation>
+    </message>
+    <message>
+        <source>Elevée</source>
+        <translation>High</translation>
+    </message>
+    <message>
+        <source>Contour seul</source>
+        <translation>Edge Only</translation>
+    </message>
+    <message>
+        <source>Contour en incrustation</source>
+        <translation>Overlay Edge</translation>
+    </message>
+    <message>
+        <source>Qualité :</source>
+        <translation>Quality:</translation>
+    </message>
+    <message>
+        <source>Fibres</source>
+        <translation>Fibers</translation>
+    </message>
+    <message>
+        <source>Variance</source>
+        <translation>Variance</translation>
+    </message>
+    <message>
+        <source>Intensité</source>
+        <translation>Strength</translation>
+    </message>
+    <message>
+        <source>Netteté optimisée</source>
+        <translation>Smart Sharpen</translation>
+    </message>
+    <message>
+        <source>Réduire le bruit :</source>
+        <translation>Reduce Noise:</translation>
+    </message>
+    <message>
+        <source>Supprimer :</source>
+        <translation>Remove:</translation>
+    </message>
+    <message>
+        <source>Carrelage</source>
+        <translation>Tiles</translation>
+    </message>
+    <message>
+        <source>Nombre de carreaux :</source>
+        <translation>Number of Tiles:</translation>
+    </message>
+    <message>
+        <source>Décalage maximal :</source>
+        <translation>Maximum Offset:</translation>
+    </message>
+    <message>
+        <source>Remplir la zone vide avec :</source>
+        <translation>Fill Empty Area with:</translation>
+    </message>
+    <message>
+        <source>Couleur d&apos;arrière-plan</source>
+        <translation>Background Color</translation>
+    </message>
+    <message>
+        <source>Couleur de premier plan</source>
+        <translation>Foreground Color</translation>
+    </message>
+    <message>
+        <source>Image inversée</source>
+        <translation>Inverse Image</translation>
+    </message>
+    <message>
+        <source>Image d&apos;origine</source>
+        <translation>Original Image</translation>
+    </message>
+    <message>
+        <source>Éditeur de dégradé</source>
+        <translation>Gradient Editor</translation>
+    </message>
+    <message>
+        <source>Paramètres prédéfinis</source>
+        <translation>Presets</translation>
+    </message>
+    <message>
+        <source>Nouveau</source>
+        <translation>New</translation>
+    </message>
+    <message>
+        <source>Type de dégradé :</source>
+        <translation>Gradient Type:</translation>
+    </message>
+    <message>
+        <source>Bruit</source>
+        <translation>Noise</translation>
+    </message>
+    <message>
+        <source>Lissage :</source>
+        <translation>Smoothness:</translation>
+    </message>
+    <message>
+        <source>Arrêts</source>
+        <translation>Stops</translation>
+    </message>
+    <message>
+        <source>Premier plan</source>
+        <translation>Foreground</translation>
+    </message>
+    <message>
+        <source>Couleur utilisateur</source>
+        <translation>User Color</translation>
+    </message>
+    <message>
+        <source>Emplacement :</source>
+        <translation>Location:</translation>
+    </message>
+    <message>
+        <source>Importer…</source>
+        <translation>Import…</translation>
+    </message>
+    <message>
+        <source>Exporter…</source>
+        <translation>Export…</translation>
+    </message>
+    <message>
+        <source>Sélecteur de couleurs (couleur de l&apos;arrêt)</source>
+        <translation>Color Picker (Stop Color)</translation>
+    </message>
+    <message>
+        <source>Couleur des préférences</source>
+        <translation>Preferences Color</translation>
+    </message>
+    <message>
+        <source>Personnalisée…</source>
+        <translation>Custom…</translation>
+    </message>
+    <message>
+        <source>Couleur du repère</source>
+        <translation>Guide Color</translation>
+    </message>
+    <message>
+        <source>Nouveau repère</source>
+        <translation>New Guide</translation>
+    </message>
+    <message>
+        <source>Orientation</source>
+        <translation>Orientation</translation>
+    </message>
+    <message>
+        <source>Horizontale</source>
+        <translation>Horizontal</translation>
+    </message>
+    <message>
+        <source>Verticale</source>
+        <translation>Vertical</translation>
+    </message>
+    <message>
+        <source>Position :</source>
+        <translation>Position:</translation>
+    </message>
+    <message>
+        <source>Nouvelle disposition de repères</source>
+        <translation>New Guide Layout</translation>
+    </message>
+    <message>
+        <source>Zone de travail</source>
+        <translation>Canvas</translation>
+    </message>
+    <message>
+        <source>Plans de travail sélectionnés</source>
+        <translation>Selected Artboards</translation>
+    </message>
+    <message>
+        <source>Cible :</source>
+        <translation>Target:</translation>
+    </message>
+    <message>
+        <source>(automatique)</source>
+        <translation>(automatic)</translation>
+    </message>
+    <message>
+        <source>Nombre</source>
+        <translation>Number</translation>
+    </message>
+    <message>
+        <source>Gouttière</source>
+        <translation>Gutter</translation>
+    </message>
+    <message>
+        <source>Colonnes</source>
+        <translation>Columns</translation>
+    </message>
+    <message>
+        <source>Largeur</source>
+        <translation>Width</translation>
+    </message>
+    <message>
+        <source>Lignes</source>
+        <translation>Rows</translation>
+    </message>
+    <message>
+        <source>Hauteur</source>
+        <translation>Height</translation>
+    </message>
+    <message>
+        <source>Marge</source>
+        <translation>Margin</translation>
+    </message>
+    <message>
+        <source>Centrer les colonnes</source>
+        <translation>Center Columns</translation>
+    </message>
+    <message>
+        <source>Effacer les repères existants</source>
+        <translation>Clear Existing Guides</translation>
+    </message>
+    <message>
+        <source>Aperçu</source>
+        <translation>Preview</translation>
+    </message>
+    <message>
+        <source>Modifier le repère</source>
+        <translation>Edit Guide</translation>
+    </message>
+    <message>
+        <source>Modifier les repères sélectionnés</source>
+        <translation>Edit Selected Guides</translation>
+    </message>
+    <message>
+        <source>Orientation :</source>
+        <translation>Orientation:</translation>
+    </message>
+    <message>
+        <source>%1 : le document n&apos;a jamais été enregistré, choisissez un dossier de destination</source>
+        <translation>%1: the document has never been saved, choose a destination folder</translation>
+    </message>
+    <message>
+        <source>%1 : le dossier « %2 » n&apos;a pas pu être créé</source>
+        <translation>%1: the folder &quot;%2&quot; could not be created</translation>
+    </message>
+    <message>
+        <source>encodage impossible</source>
+        <translation>encoding failed</translation>
+    </message>
+    <message>
+        <source>Éclairage global</source>
+        <translation>Global Light</translation>
+    </message>
+    <message>
+        <source>Altitude :</source>
+        <translation>Altitude:</translation>
+    </message>
+    <message>
+        <source>Mise à l&apos;échelle des effets de calque</source>
+        <translation>Scale Layer Effects</translation>
+    </message>
+    <message>
+        <source>le dossier « %1 » n&apos;a pas pu être créé</source>
+        <translation>the folder &quot;%1&quot; could not be created</translation>
+    </message>
+    <message>
+        <source>lecture impossible</source>
+        <translation>read failed</translation>
+    </message>
+    <message>
+        <source>Correction de l&apos;objectif</source>
+        <translation>Lens Correction</translation>
+    </message>
+    <message>
+        <source>Choisir...</source>
+        <translation>Choose...</translation>
+    </message>
+    <message>
+        <source>(aucun dossier)</source>
+        <translation>(no folder)</translation>
+    </message>
+    <message>
+        <source>Fichiers sources</source>
+        <translation>Source Files</translation>
+    </message>
+    <message>
+        <source>Choisir le dossier source</source>
+        <translation>Choose Source Folder</translation>
+    </message>
+    <message>
+        <source>Dossier de destination</source>
+        <translation>Destination Folder</translation>
+    </message>
+    <message>
+        <source>Choisir le dossier de destination</source>
+        <translation>Choose Destination Folder</translation>
+    </message>
+    <message>
+        <source>Type de fichier :</source>
+        <translation>File Type:</translation>
+    </message>
+    <message>
+        <source>Profil de correction de l&apos;objectif</source>
+        <translation>Lens Correction Profile</translation>
+    </message>
+    <message>
+        <source>Correspondance du meilleur profil</source>
+        <translation>Best Profile Match</translation>
+    </message>
+    <message>
+        <source>Options de correction</source>
+        <translation>Correction Options</translation>
+    </message>
+    <message>
+        <source>Déformation géométrique</source>
+        <translation>Geometric Distortion</translation>
+    </message>
+    <message>
+        <source>Aberration chromatique</source>
+        <translation>Chromatic Aberration</translation>
+    </message>
+    <message>
+        <source>Vignetage</source>
+        <translation>Vignette</translation>
+    </message>
+    <message>
+        <source>Mise à l&apos;échelle auto de l&apos;image</source>
+        <translation>Auto Scale Image</translation>
+    </message>
+    <message>
+        <source>Extension du contour</source>
+        <translation>Edge Extension</translation>
+    </message>
+    <message>
+        <source>Couleur noire</source>
+        <translation>Black Color</translation>
+    </message>
+    <message>
+        <source>Couleur blanche</source>
+        <translation>White Color</translation>
+    </message>
+    <message>
+        <source>Contour :</source>
+        <translation>Edge:</translation>
+    </message>
+    <message>
+        <source>Fluidité</source>
+        <translation>Smoothing</translation>
+    </message>
+    <message>
+        <source>Garder la touche %1 enfoncée</source>
+        <translation>Hold down the %1 key</translation>
+    </message>
+    <message>
+        <source>Rendu</source>
+        <translation>Rendering</translation>
+    </message>
+    <message>
+        <source>Rayon de contour progressif :</source>
+        <translation>Feather Radius:</translation>
+    </message>
+    <message>
+        <source>Lissage</source>
+        <translation>Smoothing</translation>
+    </message>
+    <message>
+        <source>Définir une sélection</source>
+        <translation>Make Selection</translation>
+    </message>
+    <message>
+        <source>Fond du tracé</source>
+        <translation>Path Fill</translation>
+    </message>
+    <message>
+        <source>Couleur…</source>
+        <translation>Color…</translation>
+    </message>
+    <message>
+        <source>Contenu pris en compte</source>
+        <translation>Content-Aware</translation>
+    </message>
+    <message>
+        <source>Motif</source>
+        <translation>Pattern</translation>
+    </message>
+    <message>
+        <source>Historique</source>
+        <translation>History</translation>
+    </message>
+    <message>
+        <source>50 % gris</source>
+        <translation>50% Gray</translation>
+    </message>
+    <message>
+        <source>Sélecteur de couleurs (couleur de remplissage)</source>
+        <translation>Color Picker (Fill Color)</translation>
+    </message>
+    <message>
+        <source>Contenu :</source>
+        <translation>Contents:</translation>
+    </message>
+    <message>
+        <source>Options de fusion</source>
+        <translation>Blending</translation>
+    </message>
+    <message>
+        <source>Conserver les zones transparentes</source>
+        <translation>Preserve Transparency</translation>
+    </message>
+    <message>
+        <source>Contour du tracé</source>
+        <translation>Path Stroke</translation>
+    </message>
+    <message>
+        <source>Crayon</source>
+        <translation>Pencil</translation>
+    </message>
+    <message>
+        <source>Forme</source>
+        <translation>Shape</translation>
+    </message>
+    <message>
+        <source>Gomme</source>
+        <translation>Eraser</translation>
+    </message>
+    <message>
+        <source>Gomme d&apos;arrière-plan</source>
+        <translation>Background Eraser</translation>
+    </message>
+    <message>
+        <source>Tampon de duplication</source>
+        <translation>Clone Stamp</translation>
+    </message>
+    <message>
+        <source>Tampon de motif</source>
+        <translation>Pattern Stamp</translation>
+    </message>
+    <message>
+        <source>Forme d&apos;historique</source>
+        <translation>History Brush</translation>
+    </message>
+    <message>
+        <source>Forme d&apos;historique artistique</source>
+        <translation>Art History Brush</translation>
+    </message>
+    <message>
+        <source>Densité -</source>
+        <translation>Burn</translation>
+    </message>
+    <message>
+        <source>Densité +</source>
+        <translation>Dodge</translation>
+    </message>
+    <message>
+        <source>Éponge</source>
+        <translation>Sponge</translation>
+    </message>
+    <message>
+        <source>Netteté</source>
+        <translation>Sharpen</translation>
+    </message>
+    <message>
+        <source>Doigt</source>
+        <translation>Smudge</translation>
+    </message>
+    <message>
+        <source>Goutte d&apos;eau</source>
+        <translation>Blur</translation>
+    </message>
+    <message>
+        <source>Pinceau mélangeur</source>
+        <translation>Mixer Brush</translation>
+    </message>
+    <message>
+        <source>Simuler la pression</source>
+        <translation>Simulate Pressure</translation>
+    </message>
+    <message>
+        <source>Outil :</source>
+        <translation>Tool:</translation>
+    </message>
+    <message>
+        <source>Créer un tracé de travail</source>
+        <translation>Make Work Path</translation>
+    </message>
+    <message>
+        <source>Créer un rectangle</source>
+        <translation>Create Rectangle</translation>
+    </message>
+    <message>
+        <source>Créer une ellipse</source>
+        <translation>Create Ellipse</translation>
+    </message>
+    <message>
+        <source>Créer un triangle</source>
+        <translation>Create Triangle</translation>
+    </message>
+    <message>
+        <source>Créer un polygone</source>
+        <translation>Create Polygon</translation>
+    </message>
+    <message>
+        <source>Créer une étoile</source>
+        <translation>Create Star</translation>
+    </message>
+    <message>
+        <source>Largeur :</source>
+        <translation>Width:</translation>
+    </message>
+    <message>
+        <source>Nombre de côtés :</source>
+        <translation>Number of Sides:</translation>
+    </message>
+    <message>
+        <source>Rayon des angles :</source>
+        <translation>Corner Radius:</translation>
+    </message>
+    <message>
+        <source> %</source>
+        <translation> %</translation>
+    </message>
+    <message>
+        <source>Indentation des côtés en étoile :</source>
+        <translation>Star Indent Sides By:</translation>
+    </message>
+    <message>
+        <source>À partir du centre</source>
+        <translation>From Center</translation>
+    </message>
+    <message>
+        <source>Le fond perdu ne laisse aucune image dans la zone de coupe.</source>
+        <translation>Bleed leaves no image in the trim area.</translation>
+    </message>
+    <message>
+        <source>Enregistrer au format PDF</source>
+        <translation>Save as PDF</translation>
+    </message>
+    <message>
+        <source>L&apos;imprimante « %1 » n&apos;est pas disponible.</source>
+        <translation>The printer &quot;%1&quot; is not available.</translation>
+    </message>
+    <message>
+        <source>Impression impossible</source>
+        <translation>Unable to Print</translation>
+    </message>
+    <message>
+        <source>Flamme</source>
+        <translation>Flame</translation>
+    </message>
+    <message>
+        <source>Type de flamme :</source>
+        <translation>Flame Type:</translation>
+    </message>
+    <message>
+        <source>1. Une flamme le long du tracé</source>
+        <translation>1. One Flame Along Path</translation>
+    </message>
+    <message>
+        <source>2. Plusieurs flammes le long du tracé</source>
+        <translation>2. Multiple Flames Along Path</translation>
+    </message>
+    <message>
+        <source>3. Plusieurs flammes dans la direction du tracé</source>
+        <translation>3. Multiple Flames Along Path in Path Direction</translation>
+    </message>
+    <message>
+        <source>4. Plusieurs flammes avec différentes longueurs</source>
+        <translation>4. Multiple Flames of Different Lengths Along Path</translation>
+    </message>
+    <message>
+        <source>5. Flamme de bougie</source>
+        <translation>5. Candle Flame</translation>
+    </message>
+    <message>
+        <source>6. Plusieurs flammes dans une direction</source>
+        <translation>6. Multiple Flames in One Direction</translation>
+    </message>
+    <message>
+        <source>Rendre la longueur aléatoire</source>
+        <translation>Randomize Length</translation>
+    </message>
+    <message>
+        <source>Intervalle :</source>
+        <translation>Interval:</translation>
+    </message>
+    <message>
+        <source>Ajuster l&apos;intervalle pour les boucles</source>
+        <translation>Adjust Interval for Loops</translation>
+    </message>
+    <message>
+        <source>Brouillon (rapide)</source>
+        <translation>Draft (Fast)</translation>
+    </message>
+    <message>
+        <source>Faible</source>
+        <translation>Low</translation>
+    </message>
+    <message>
+        <source>Très élevée</source>
+        <translation>Very High</translation>
+    </message>
+    <message>
+        <source>Utiliser une couleur personnalisée pour les flammes</source>
+        <translation>Use Custom Flame Color</translation>
+    </message>
+    <message>
+        <source>Turbulence :</source>
+        <translation>Turbulence:</translation>
+    </message>
+    <message>
+        <source>Irrégularité :</source>
+        <translation>Jag:</translation>
+    </message>
+    <message>
+        <source>Lignes de flamme (complexité) :</source>
+        <translation>Flame Lines (Complexity):</translation>
+    </message>
+    <message>
+        <source>Alignement inférieur des flammes :</source>
+        <translation>Flame Bottom Alignment:</translation>
+    </message>
+    <message>
+        <source>Style de flamme :</source>
+        <translation>Flame Style:</translation>
+    </message>
+    <message>
+        <source>1. Normal</source>
+        <translation>1. Normal</translation>
+    </message>
+    <message>
+        <source>2. Violent</source>
+        <translation>2. Violent</translation>
+    </message>
+    <message>
+        <source>3. Plat</source>
+        <translation>3. Flat</translation>
+    </message>
+    <message>
+        <source>Forme de flamme :</source>
+        <translation>Flame Shape:</translation>
+    </message>
+    <message>
+        <source>1. Parallèle</source>
+        <translation>1. Parallel</translation>
+    </message>
+    <message>
+        <source>2. Vers le centre</source>
+        <translation>2. Toward Center</translation>
+    </message>
+    <message>
+        <source>3. Etaler</source>
+        <translation>3. Spread</translation>
+    </message>
+    <message>
+        <source>4. Ovale</source>
+        <translation>4. Oval</translation>
+    </message>
+    <message>
+        <source>5. Pointu</source>
+        <translation>5. Pointed</translation>
+    </message>
+    <message>
+        <source>Rendre les formes de flamme aléatoires</source>
+        <translation>Randomize Flame Shapes</translation>
+    </message>
+    <message>
+        <source>Disposition :</source>
+        <translation>Layout:</translation>
+    </message>
+    <message>
+        <source>Cadre</source>
+        <translation>Frame</translation>
+    </message>
+    <message>
+        <source>Cadre :</source>
+        <translation>Frame:</translation>
+    </message>
+    <message>
+        <source>Couleur de la vigne :</source>
+        <translation>Vine Color:</translation>
+    </message>
+    <message>
+        <source>Marge :</source>
+        <translation>Margin:</translation>
+    </message>
+    <message>
+        <source>Nombre de lignes :</source>
+        <translation>Number of Lines:</translation>
+    </message>
+    <message>
+        <source>Epaisseur :</source>
+        <translation>Thickness:</translation>
+    </message>
+    <message>
+        <source>Estomper :</source>
+        <translation>Fade:</translation>
+    </message>
+    <message>
+        <source>Couleur des fleurs :</source>
+        <translation>Flower Color:</translation>
+    </message>
+    <message>
+        <source>Couleur des feuilles :</source>
+        <translation>Leaf Color:</translation>
+    </message>
+    <message>
+        <source>Variation :</source>
+        <translation>Variation:</translation>
+    </message>
+    <message>
+        <source>Cadre photo</source>
+        <translation>Picture Frame</translation>
+    </message>
+    <message>
+        <source>Arbre</source>
+        <translation>Tree</translation>
+    </message>
+    <message>
+        <source>Type d&apos;arbre de base :</source>
+        <translation>Base Tree Type:</translation>
+    </message>
+    <message>
+        <source>Direction de la lumière :</source>
+        <translation>Light Direction:</translation>
+    </message>
+    <message>
+        <source>Quantité de feuilles :</source>
+        <translation>Leaves Amount:</translation>
+    </message>
+    <message>
+        <source>Taille des feuilles :</source>
+        <translation>Leaves Size:</translation>
+    </message>
+    <message>
+        <source>Hauteur des branches :</source>
+        <translation>Branches Height:</translation>
+    </message>
+    <message>
+        <source>Epaisseur des branches :</source>
+        <translation>Branches Thickness:</translation>
+    </message>
+    <message>
+        <source>Utiliser une couleur personnalisée pour les feuilles</source>
+        <translation>Use Custom Leaf Color</translation>
+    </message>
+    <message>
+        <source>Utiliser une couleur personnalisée pour les branches</source>
+        <translation>Use Custom Branch Color</translation>
+    </message>
+    <message>
+        <source>Couleur des branches :</source>
+        <translation>Branch Color:</translation>
+    </message>
+    <message>
+        <source>Ombrage plat</source>
+        <translation>Flat Shading</translation>
+    </message>
+    <message>
+        <source>Mes formes</source>
+        <translation>My Shapes</translation>
+    </message>
+    <message>
+        <source>Options de tranche</source>
+        <translation>Slice Options</translation>
+    </message>
+    <message>
+        <source>Aucune image</source>
+        <translation>No Image</translation>
+    </message>
+    <message>
+        <source>Tableau</source>
+        <translation>Table</translation>
+    </message>
+    <message>
+        <source>Type de tranche :</source>
+        <translation>Slice Type:</translation>
+    </message>
+    <message>
+        <source>URL :</source>
+        <translation>URL:</translation>
+    </message>
+    <message>
+        <source>Texte du message :</source>
+        <translation>Message Text:</translation>
+    </message>
+    <message>
+        <source>Balise Alt :</source>
+        <translation>Alt Tag:</translation>
+    </message>
+    <message>
+        <source>Texte affiché dans la cellule :</source>
+        <translation>Text is displayed in cell:</translation>
+    </message>
+    <message>
+        <source>Le texte est au format HTML</source>
+        <translation>Text is HTML</translation>
+    </message>
+    <message>
+        <source>Alignement de la cellule</source>
+        <translation>Cell Alignment</translation>
+    </message>
+    <message>
+        <source>Gauche</source>
+        <translation>Left</translation>
+    </message>
+    <message>
+        <source>Centre</source>
+        <translation>Center</translation>
+    </message>
+    <message>
+        <source>Droite</source>
+        <translation>Right</translation>
+    </message>
+    <message>
+        <source>Ligne de base</source>
+        <translation>Baseline</translation>
+    </message>
+    <message>
+        <source>Milieu</source>
+        <translation>Middle</translation>
+    </message>
+    <message>
+        <source>Horiz. :</source>
+        <translation>Horz:</translation>
+    </message>
+    <message>
+        <source>Vert. :</source>
+        <translation>Vert:</translation>
+    </message>
+    <message>
+        <source>Dimensions</source>
+        <translation>Dimensions</translation>
+    </message>
+    <message>
+        <source>X :</source>
+        <translation>X:</translation>
+    </message>
+    <message>
+        <source>L :</source>
+        <translation>W:</translation>
+    </message>
+    <message>
+        <source>Y :</source>
+        <translation>Y:</translation>
+    </message>
+    <message>
+        <source>H :</source>
+        <translation>H:</translation>
+    </message>
+    <message>
+        <source>Cache</source>
+        <translation>Matte</translation>
+    </message>
+    <message>
+        <source>Autre…</source>
+        <translation>Other…</translation>
+    </message>
+    <message>
+        <source>Couleur d&apos;arrière-plan de la tranche</source>
+        <translation>Slice Background Color</translation>
+    </message>
+    <message>
+        <source>Couleur d&apos;arrière-plan de la tranche :</source>
+        <translation>Slice Background Color:</translation>
+    </message>
+    <message>
+        <source>Diviser la tranche</source>
+        <translation>Divide Slice</translation>
+    </message>
+    <message>
+        <source>pixels par tranche</source>
+        <translation>pixels per slice</translation>
+    </message>
+    <message>
+        <source>Diviser horizontalement en</source>
+        <translation>Divide Horizontally Into</translation>
+    </message>
+    <message>
+        <source>tranches de haut en bas, espacement régulier</source>
+        <translation>slices down, evenly spaced</translation>
+    </message>
+    <message>
+        <source>Diviser verticalement en</source>
+        <translation>Divide Vertically Into</translation>
+    </message>
+    <message>
+        <source>tranches dans la largeur, espacement régulier</source>
+        <translation>slices across, evenly spaced</translation>
+    </message>
+    <message>
+        <source>Mes styles</source>
+        <translation>My Styles</translation>
+    </message>
+    <message>
+        <source>Nouveau style</source>
+        <translation>New Style</translation>
+    </message>
+    <message>
+        <source>Inclure les effets de calque</source>
+        <translation>Include Layer Effects</translation>
+    </message>
+    <message>
+        <source>Inclure les options de fusion de calque</source>
+        <translation>Include Layer Blending Options</translation>
+    </message>
+    <message>
+        <source>Ajouter à la bibliothèque active</source>
+        <translation>Add to My Current Library</translation>
+    </message>
+    <message>
+        <source>Déformer le texte</source>
+        <translation>Warp Text</translation>
+    </message>
+    <message>
+        <source>Arc</source>
+        <translation>Arc</translation>
+    </message>
+    <message>
+        <source>Arc inférieur</source>
+        <translation>Arc Lower</translation>
+    </message>
+    <message>
+        <source>Arc supérieur</source>
+        <translation>Arc Upper</translation>
+    </message>
+    <message>
+        <source>Arche</source>
+        <translation>Arch</translation>
+    </message>
+    <message>
+        <source>Renflement</source>
+        <translation>Bulge</translation>
+    </message>
+    <message>
+        <source>Coquille inférieure</source>
+        <translation>Shell Lower</translation>
+    </message>
+    <message>
+        <source>Coquille supérieure</source>
+        <translation>Shell Upper</translation>
+    </message>
+    <message>
+        <source>Drapeau</source>
+        <translation>Flag</translation>
+    </message>
+    <message>
+        <source>Poisson</source>
+        <translation>Fish</translation>
+    </message>
+    <message>
+        <source>Montée</source>
+        <translation>Rise</translation>
+    </message>
+    <message>
+        <source>Œil de poisson</source>
+        <translation>Fisheye</translation>
+    </message>
+    <message>
+        <source>Gonflement</source>
+        <translation>Inflate</translation>
+    </message>
+    <message>
+        <source>Compression</source>
+        <translation>Squeeze</translation>
+    </message>
+    <message>
+        <source>Torsion</source>
+        <translation>Twist</translation>
+    </message>
+    <message>
+        <source>Horizontal</source>
+        <translation>Horizontal</translation>
+    </message>
+    <message>
+        <source>Vertical</source>
+        <translation>Vertical</translation>
+    </message>
+    <message>
+        <source>Inflexion :</source>
+        <translation>Bend:</translation>
+    </message>
+    <message>
+        <source>Distorsion horizontale :</source>
+        <translation>Horizontal Distortion:</translation>
+    </message>
+    <message>
+        <source>Distorsion verticale :</source>
+        <translation>Vertical Distortion:</translation>
+    </message>
+</context>
+<context>
+    <name>SearchDialog</name>
+    <message>
+        <source>Rechercher</source>
+        <translation>Search</translation>
+    </message>
+    <message>
+        <source>Rechercher dans Imagine</source>
+        <translation>Search Imagine</translation>
+    </message>
+    <message>
+        <source>Tout</source>
+        <translation>All</translation>
+    </message>
+    <message>
+        <source>Imagine</source>
+        <translation>Imagine</translation>
+    </message>
+    <message>
+        <source>Apprentissage</source>
+        <translation>Learn</translation>
+    </message>
+    <message>
+        <source>Stock</source>
+        <translation>Stock</translation>
+    </message>
+</context>
+<context>
+    <name>Session</name>
+    <message>
+        <source>Calque 0</source>
+        <translation>Layer 0</translation>
+    </message>
+    <message>
+        <source>Groupe </source>
+        <translation>Group </translation>
+    </message>
+    <message>
+        <source>Calque </source>
+        <translation>Layer </translation>
+    </message>
+    <message>
+        <source>Arrière-plan</source>
+        <translation>Background</translation>
+    </message>
+    <message>
+        <source>Plage de couleurs</source>
+        <translation>Color Range</translation>
+    </message>
+    <message>
+        <source>Opérations</source>
+        <translation>Operations</translation>
+    </message>
+    <message>
+        <source>Groupe de comptage %1</source>
+        <translation>Count Group %1</translation>
+    </message>
+    <message>
+        <source>Nouveau groupe de comptage</source>
+        <translation>New Count Group</translation>
+    </message>
+    <message>
+        <source>Groupe de comptage 1</source>
+        <translation>Count Group 1</translation>
+    </message>
+    <message>
+        <source>Ajouter un objet de comptage</source>
+        <translation>Add Count Item</translation>
+    </message>
+    <message>
+        <source>Supprimer un objet de comptage</source>
+        <translation>Delete Count Item</translation>
+    </message>
+    <message>
+        <source>Déplacer un objet de comptage</source>
+        <translation>Move Count Item</translation>
+    </message>
+    <message>
+        <source>Effacer le comptage</source>
+        <translation>Clear Count</translation>
+    </message>
+    <message>
+        <source>Supprimer le groupe de comptage</source>
+        <translation>Delete Count Group</translation>
+    </message>
+    <message>
+        <source>Nouvelle annotation</source>
+        <translation>New Note</translation>
+    </message>
+    <message>
+        <source>Modifier l&apos;annotation</source>
+        <translation>Edit Note</translation>
+    </message>
+    <message>
+        <source>Déplacer l&apos;annotation</source>
+        <translation>Move Note</translation>
+    </message>
+    <message>
+        <source>Supprimer l&apos;annotation</source>
+        <translation>Delete Note</translation>
+    </message>
+    <message>
+        <source>Supprimer toutes les annotations</source>
+        <translation>Delete All Notes</translation>
+    </message>
+    <message>
+        <source>Calque %1</source>
+        <translation>Layer %1</translation>
+    </message>
+    <message>
+        <source>Nouveau calque</source>
+        <translation>New Layer</translation>
+    </message>
+    <message>
+        <source>Délier les calques</source>
+        <translation>Unlink Layers</translation>
+    </message>
+    <message>
+        <source>Lier les calques</source>
+        <translation>Link Layers</translation>
+    </message>
+    <message>
+        <source>Afficher les calques</source>
+        <translation>Show Layers</translation>
+    </message>
+    <message>
+        <source>Masquer les calques</source>
+        <translation>Hide Layers</translation>
+    </message>
+    <message>
+        <source>Inverser</source>
+        <translation>Invert</translation>
+    </message>
+    <message>
+        <source>Supprimer le groupe</source>
+        <translation>Delete Group</translation>
+    </message>
+    <message>
+        <source>Supprimer les calques</source>
+        <translation>Delete Layers</translation>
+    </message>
+    <message>
+        <source>Supprimer le calque</source>
+        <translation>Delete Layer</translation>
+    </message>
+    <message>
+        <source>Supprimer les calques masqués</source>
+        <translation>Delete Hidden Layers</translation>
+    </message>
+    <message>
+        <source>%1 copie</source>
+        <translation>%1 copy</translation>
+    </message>
+    <message>
+        <source>Dupliquer le calque</source>
+        <translation>Duplicate Layer</translation>
+    </message>
+    <message>
+        <source>Propriétés du calque</source>
+        <translation>Layer Properties</translation>
+    </message>
+    <message>
+        <source>Ton automatique</source>
+        <translation>Auto Tone</translation>
+    </message>
+    <message>
+        <source>Contraste automatique</source>
+        <translation>Auto Contrast</translation>
+    </message>
+    <message>
+        <source>Couleur automatique</source>
+        <translation>Auto Color</translation>
+    </message>
+    <message>
+        <source>Retirer le cache blanc</source>
+        <translation>Remove White Matte</translation>
+    </message>
+    <message>
+        <source>Retirer le cache noir</source>
+        <translation>Remove Black Matte</translation>
+    </message>
+    <message>
+        <source>Supprimer la frange</source>
+        <translation>Defringe</translation>
+    </message>
+    <message>
+        <source>Contour</source>
+        <translation>Stroke</translation>
+    </message>
+    <message>
+        <source>Atténuer</source>
+        <translation>Fade</translation>
+    </message>
+    <message>
+        <source>Atténuer %1</source>
+        <translation>Fade %1</translation>
+    </message>
+    <message>
+        <source>Ordre des calques</source>
+        <translation>Layer Order</translation>
+    </message>
+    <message>
+        <source>Fusionner avec le calque inférieur</source>
+        <translation>Merge Down</translation>
+    </message>
+    <message>
+        <source>Fusionner les calques</source>
+        <translation>Merge Layers</translation>
+    </message>
+    <message>
+        <source>Fusionner le groupe</source>
+        <translation>Merge Group</translation>
+    </message>
+    <message>
+        <source>Nouveau groupe</source>
+        <translation>New Group</translation>
+    </message>
+    <message>
+        <source>Associer les calques</source>
+        <translation>Group Layers</translation>
+    </message>
+    <message>
+        <source>Dissocier les calques</source>
+        <translation>Ungroup Layers</translation>
+    </message>
+    <message>
+        <source>Fusionner les calques visibles</source>
+        <translation>Merge Visible</translation>
+    </message>
+    <message>
+        <source>Aplatir l&apos;image</source>
+        <translation>Flatten Image</translation>
+    </message>
+    <message>
+        <source>Afficher le calque</source>
+        <translation>Show Layer</translation>
+    </message>
+    <message>
+        <source>Masquer le calque</source>
+        <translation>Hide Layer</translation>
+    </message>
+    <message>
+        <source>Mode de fusion</source>
+        <translation>Blending Mode</translation>
+    </message>
+    <message>
+        <source>Renommer le calque</source>
+        <translation>Rename Layer</translation>
+    </message>
+    <message>
+        <source>Pixelliser le style de calque</source>
+        <translation>Rasterize Layer Style</translation>
+    </message>
+    <message>
+        <source>Aplatir tous les effets de calque</source>
+        <translation>Flatten All Layer Effects</translation>
+    </message>
+    <message>
+        <source>Appliquer le style</source>
+        <translation>Apply Style</translation>
+    </message>
+    <message>
+        <source>Créer des calques</source>
+        <translation>Create Layers</translation>
+    </message>
+    <message>
+        <source>Afficher l&apos;effet de calque</source>
+        <translation>Show Layer Effect</translation>
+    </message>
+    <message>
+        <source>Masquer l&apos;effet de calque</source>
+        <translation>Hide Layer Effect</translation>
+    </message>
+    <message>
+        <source>Opacité du fond</source>
+        <translation>Fill Opacity</translation>
+    </message>
+    <message>
+        <source>Opacité du calque</source>
+        <translation>Layer Opacity</translation>
+    </message>
+    <message>
+        <source>Aucune sélection.</source>
+        <translation>No selection.</translation>
+    </message>
+    <message>
+        <source>Impossible de déplacer la sélection : le calque cible n&apos;a pas de pixels.</source>
+        <translation>Cannot move the selection: the target layer has no pixels.</translation>
+    </message>
+    <message>
+        <source>Impossible de déplacer la sélection : les pixels du calque sont verrouillés.</source>
+        <translation>Cannot move the selection: the layer pixels are locked.</translation>
+    </message>
+    <message>
+        <source>Impossible de déplacer la sélection : la position du calque est verrouillée.</source>
+        <translation>Cannot move the selection: the layer position is locked.</translation>
+    </message>
+    <message>
+        <source>Impossible de déplacer la sélection : la zone sélectionnée est vide.</source>
+        <translation>Cannot move the selection: the selected area is empty.</translation>
+    </message>
+    <message>
+        <source>Déplacer la sélection</source>
+        <translation>Move Selection</translation>
+    </message>
+    <message>
+        <source>Déplacement</source>
+        <translation>Move</translation>
+    </message>
+    <message>
+        <source>Pinceau de sélection</source>
+        <translation>Quick Selection</translation>
+    </message>
+    <message>
+        <source>Baguette magique</source>
+        <translation>Magic Wand</translation>
+    </message>
+    <message>
+        <source>Sélection d&apos;objet</source>
+        <translation>Object Selection</translation>
+    </message>
+    <message>
+        <source>Tranches d&apos;après les repères</source>
+        <translation>Slices from Guides</translation>
+    </message>
+    <message>
+        <source>Aligner les tranches</source>
+        <translation>Align Slices</translation>
+    </message>
+    <message>
+        <source>Répartir les tranches</source>
+        <translation>Distribute Slices</translation>
+    </message>
+    <message>
+        <source>Supprimer la tranche</source>
+        <translation>Delete Slice</translation>
+    </message>
+    <message>
+        <source>Effacer les tranches</source>
+        <translation>Clear Slices</translation>
+    </message>
+    <message>
+        <source>Promouvoir la tranche</source>
+        <translation>Promote to User Slice</translation>
+    </message>
+    <message>
+        <source>Options de tranche</source>
+        <translation>Slice Options</translation>
+    </message>
+    <message>
+        <source>Nouvelle tranche d&apos;après un calque</source>
+        <translation>Create Slice from Layer</translation>
+    </message>
+    <message>
+        <source>Ordre des tranches</source>
+        <translation>Slice Order</translation>
+    </message>
+    <message>
+        <source>Diviser la tranche</source>
+        <translation>Divide Slice</translation>
+    </message>
+    <message>
+        <source>Aligner les bords supérieurs</source>
+        <translation>Align Top Edges</translation>
+    </message>
+    <message>
+        <source>Aligner les centres verticaux</source>
+        <translation>Align Vertical Centers</translation>
+    </message>
+    <message>
+        <source>Aligner les bords inférieurs</source>
+        <translation>Align Bottom Edges</translation>
+    </message>
+    <message>
+        <source>Aligner les bords gauches</source>
+        <translation>Align Left Edges</translation>
+    </message>
+    <message>
+        <source>Aligner les centres horizontaux</source>
+        <translation>Align Horizontal Centers</translation>
+    </message>
+    <message>
+        <source>Aligner les bords droits</source>
+        <translation>Align Right Edges</translation>
+    </message>
+    <message>
+        <source>Répartir</source>
+        <translation>Distribute</translation>
+    </message>
+    <message>
+        <source>Ciel</source>
+        <translation>Sky</translation>
+    </message>
+    <message>
+        <source>Sujet</source>
+        <translation>Subject</translation>
+    </message>
+    <message>
+        <source>Sélection rapide</source>
+        <translation>Quick Selection</translation>
+    </message>
+    <message>
+        <source>Cadre</source>
+        <translation>Border</translation>
+    </message>
+    <message>
+        <source>Lisser</source>
+        <translation>Smooth</translation>
+    </message>
+    <message>
+        <source>Dilater</source>
+        <translation>Expand</translation>
+    </message>
+    <message>
+        <source>Contracter</source>
+        <translation>Contract</translation>
+    </message>
+    <message>
+        <source>Contour progressif</source>
+        <translation>Feather</translation>
+    </message>
+    <message>
+        <source>Etendre</source>
+        <translation>Grow</translation>
+    </message>
+    <message>
+        <source>Généraliser</source>
+        <translation>Similar</translation>
+    </message>
+    <message>
+        <source>Tout sélectionner</source>
+        <translation>Select All</translation>
+    </message>
+    <message>
+        <source>Désélectionner</source>
+        <translation>Deselect</translation>
+    </message>
+    <message>
+        <source>Resélectionner</source>
+        <translation>Reselect</translation>
+    </message>
+    <message>
+        <source>Intervertir la sélection</source>
+        <translation>Inverse</translation>
+    </message>
+    <message>
+        <source>Coller dedans</source>
+        <translation>Paste Into</translation>
+    </message>
+    <message>
+        <source>Coller dehors</source>
+        <translation>Paste Outside</translation>
+    </message>
+    <message>
+        <source>Coller</source>
+        <translation>Paste</translation>
+    </message>
+    <message>
+        <source> Tracé de forme</source>
+        <translation> Shape Path</translation>
+    </message>
+    <message>
+        <source> Masque vectoriel</source>
+        <translation> Vector Mask</translation>
+    </message>
+    <message>
+        <source>Tracé de travail</source>
+        <translation>Work Path</translation>
+    </message>
+    <message>
+        <source>Tracé %1</source>
+        <translation>Path %1</translation>
+    </message>
+    <message>
+        <source>Nouveau tracé</source>
+        <translation>New Path</translation>
+    </message>
+    <message>
+        <source>Enregistrer le tracé</source>
+        <translation>Save Path</translation>
+    </message>
+    <message>
+        <source>Renommer le tracé</source>
+        <translation>Rename Path</translation>
+    </message>
+    <message>
+        <source> copie</source>
+        <translation> copy</translation>
+    </message>
+    <message>
+        <source>Dupliquer le tracé</source>
+        <translation>Duplicate Path</translation>
+    </message>
+    <message>
+        <source>Supprimer le masque vectoriel</source>
+        <translation>Delete Vector Mask</translation>
+    </message>
+    <message>
+        <source>Supprimer le tracé</source>
+        <translation>Delete Path</translation>
+    </message>
+    <message>
+        <source>Définir une sélection</source>
+        <translation>Make Selection</translation>
+    </message>
+    <message>
+        <source>Remplir le tracé</source>
+        <translation>Fill Path</translation>
+    </message>
+    <message>
+        <source>Contour du tracé</source>
+        <translation>Stroke Path</translation>
+    </message>
+    <message>
+        <source>Convertir en forme</source>
+        <translation>Convert to Shape</translation>
+    </message>
+    <message>
+        <source>Créer un tracé de travail</source>
+        <translation>Make Work Path</translation>
+    </message>
+    <message>
+        <source>Pot de peinture</source>
+        <translation>Paint Bucket</translation>
+    </message>
+    <message>
+        <source>Gomme magique</source>
+        <translation>Magic Eraser</translation>
+    </message>
+    <message>
+        <source>Dégradé</source>
+        <translation>Gradient</translation>
+    </message>
+    <message>
+        <source>Correction de perspective par recadrage</source>
+        <translation>Perspective Crop</translation>
+    </message>
+    <message>
+        <source>Taille de l&apos;image</source>
+        <translation>Image Size</translation>
+    </message>
+    <message>
+        <source>Symétrie de la zone de travail</source>
+        <translation>Flip Canvas</translation>
+    </message>
+    <message>
+        <source>Rotation de l&apos;image</source>
+        <translation>Image Rotation</translation>
+    </message>
+    <message>
+        <source>Symétrie</source>
+        <translation>Flip</translation>
+    </message>
+    <message>
+        <source>Rotation</source>
+        <translation>Rotate</translation>
+    </message>
+    <message>
+        <source>Rogner</source>
+        <translation>Crop</translation>
+    </message>
+    <message>
+        <source>Tout faire apparaître</source>
+        <translation>Reveal All</translation>
+    </message>
+    <message>
+        <source>Déplacement basé sur le contenu</source>
+        <translation>Content-Aware Move</translation>
+    </message>
+    <message>
+        <source>Sélection de la pièce</source>
+        <translation>Patch Selection</translation>
+    </message>
+    <message>
+        <source>Pièce</source>
+        <translation>Patch</translation>
+    </message>
+    <message>
+        <source>Outil Œil rouge</source>
+        <translation>Red Eye Tool</translation>
+    </message>
+    <message>
+        <source>Redresser le calque</source>
+        <translation>Straighten Layer</translation>
+    </message>
+    <message>
+        <source>Transformer la sélection</source>
+        <translation>Transform Selection</translation>
+    </message>
+    <message>
+        <source>Transformation manuelle</source>
+        <translation>Free Transform</translation>
+    </message>
+    <message>
+        <source>Déformation</source>
+        <translation>Warp</translation>
+    </message>
+    <message>
+        <source>Echelle basée sur le contenu</source>
+        <translation>Content-Aware Scale</translation>
+    </message>
+    <message>
+        <source>Masque</source>
+        <translation>Mask</translation>
+    </message>
+    <message>
+        <source>Mode Masque</source>
+        <translation>Quick Mask Mode</translation>
+    </message>
+    <message>
+        <source>Quitter le mode Masque</source>
+        <translation>Exit Quick Mask Mode</translation>
+    </message>
+    <message>
+        <source>Alpha %1</source>
+        <translation>Alpha %1</translation>
+    </message>
+    <message>
+        <source>Mémoriser la sélection</source>
+        <translation>Save Selection</translation>
+    </message>
+    <message>
+        <source>Récupérer la sélection</source>
+        <translation>Load Selection</translation>
+    </message>
+    <message>
+        <source>Nouvelle couche</source>
+        <translation>New Channel</translation>
+    </message>
+    <message>
+        <source>Dupliquer la couche</source>
+        <translation>Duplicate Channel</translation>
+    </message>
+    <message>
+        <source>Supprimer la couche</source>
+        <translation>Delete Channel</translation>
+    </message>
+    <message>
+        <source>Ajouter un masque de fusion</source>
+        <translation>Add Layer Mask</translation>
+    </message>
+    <message>
+        <source>Masque d&apos;après la transparence</source>
+        <translation>Mask from Transparency</translation>
+    </message>
+    <message>
+        <source>Supprimer le masque de fusion</source>
+        <translation>Delete Layer Mask</translation>
+    </message>
+    <message>
+        <source>Supprimer tous les calques vides</source>
+        <translation>Delete All Empty Layers</translation>
+    </message>
+    <message>
+        <source>Aplatir tous les masques</source>
+        <translation>Flatten All Masks</translation>
+    </message>
+    <message>
+        <source>Calque par Couper</source>
+        <translation>Layer Via Cut</translation>
+    </message>
+    <message>
+        <source>Calque par Copier</source>
+        <translation>Layer Via Copy</translation>
+    </message>
+    <message>
+        <source>Appliquer le masque de fusion</source>
+        <translation>Apply Layer Mask</translation>
+    </message>
+    <message>
+        <source>Activer le masque de fusion</source>
+        <translation>Enable Layer Mask</translation>
+    </message>
+    <message>
+        <source>Désactiver le masque de fusion</source>
+        <translation>Disable Layer Mask</translation>
+    </message>
+    <message>
+        <source>Modifier le masque vectoriel</source>
+        <translation>Edit Vector Mask</translation>
+    </message>
+    <message>
+        <source>Modifier le masque de fusion</source>
+        <translation>Edit Layer Mask</translation>
+    </message>
+    <message>
+        <source>Lier le masque de fusion</source>
+        <translation>Link Layer Mask</translation>
+    </message>
+    <message>
+        <source>Délier le masque de fusion</source>
+        <translation>Unlink Layer Mask</translation>
+    </message>
+    <message>
+        <source>Annuler le masque d&apos;écrêtage</source>
+        <translation>Release Clipping Mask</translation>
+    </message>
+    <message>
+        <source>Créer un masque d&apos;écrêtage</source>
+        <translation>Create Clipping Mask</translation>
+    </message>
+    <message>
+        <source>Pixelliser tous les calques</source>
+        <translation>Rasterize All Layers</translation>
+    </message>
+    <message>
+        <source>Pixelliser le calque</source>
+        <translation>Rasterize Layer</translation>
+    </message>
+    <message>
+        <source>Pixelliser le calque de texte</source>
+        <translation>Rasterize Type</translation>
+    </message>
+    <message>
+        <source>Pixelliser la forme</source>
+        <translation>Rasterize Shape</translation>
+    </message>
+    <message>
+        <source>Pixelliser le fond</source>
+        <translation>Rasterize Fill Content</translation>
+    </message>
+    <message>
+        <source>Pixelliser le masque vectoriel</source>
+        <translation>Rasterize Vector Mask</translation>
+    </message>
+    <message>
+        <source>Ajouter un masque vectoriel</source>
+        <translation>Add Vector Mask</translation>
+    </message>
+    <message>
+        <source>Activer le masque vectoriel</source>
+        <translation>Enable Vector Mask</translation>
+    </message>
+    <message>
+        <source>Désactiver le masque vectoriel</source>
+        <translation>Disable Vector Mask</translation>
+    </message>
+    <message>
+        <source>Lier le masque vectoriel</source>
+        <translation>Link Vector Mask</translation>
+    </message>
+    <message>
+        <source>Délier le masque vectoriel</source>
+        <translation>Unlink Vector Mask</translation>
+    </message>
+    <message>
+        <source>Nouveau calque %1</source>
+        <translation>New %1 Layer</translation>
+    </message>
+    <message>
+        <source>Barre d&apos;échelle</source>
+        <translation>Scale Bar</translation>
+    </message>
+    <message>
+        <source>Marqueur d&apos;échelle de mesure</source>
+        <translation>Set Measurement Scale Marker</translation>
+    </message>
+    <message>
+        <source>Placer le marqueur d&apos;échelle</source>
+        <translation>Place Scale Marker</translation>
+    </message>
+    <message>
+        <source>Forme</source>
+        <translation>Shape</translation>
+    </message>
+    <message>
+        <source>Créer une forme à partir du tracé</source>
+        <translation>Create Shape from Path</translation>
+    </message>
+    <message>
+        <source>Nouveau calque de forme</source>
+        <translation>New Shape Layer</translation>
+    </message>
+    <message>
+        <source>Modifier le calque de forme</source>
+        <translation>Edit Shape Layer</translation>
+    </message>
+    <message>
+        <source>Egaliser</source>
+        <translation>Equalize</translation>
+    </message>
+    <message>
+        <source>Verrouillage du calque</source>
+        <translation>Layer Locking</translation>
+    </message>
+    <message>
+        <source>Calque d&apos;après l&apos;arrière-plan</source>
+        <translation>Layer from Background</translation>
+    </message>
+    <message>
+        <source>Arrière-plan d&apos;après un calque</source>
+        <translation>Background from Layer</translation>
+    </message>
+    <message>
+        <source>Groupe %1</source>
+        <translation>Group %1</translation>
+    </message>
+</context>
+<context>
+    <name>ShapeLibrary</name>
+    <message>
+        <source>Forme %1</source>
+        <translation>Shape %1</translation>
+    </message>
+</context>
+<context>
+    <name>ShortcutsDialog</name>
+    <message>
+        <source>Raccourcis clavier et menus</source>
+        <translation>Keyboard Shortcuts and Menus</translation>
+    </message>
+    <message>
+        <source>Raccourcis clavier</source>
+        <translation>Keyboard Shortcuts</translation>
+    </message>
+    <message>
+        <source>Menus</source>
+        <translation>Menus</translation>
+    </message>
+    <message>
+        <source>Imagine par défaut</source>
+        <translation>Imagine Defaults</translation>
+    </message>
+    <message>
+        <source>Menus de l&apos;application</source>
+        <translation>Application Menus</translation>
+    </message>
+    <message>
+        <source>Menus des panneaux</source>
+        <translation>Panel Menus</translation>
+    </message>
+    <message>
+        <source>Outils</source>
+        <translation>Tools</translation>
+    </message>
+    <message>
+        <source>Espaces de travail</source>
+        <translation>Workspaces</translation>
+    </message>
+    <message>
+        <source>Ensemble :</source>
+        <translation>Set:</translation>
+    </message>
+    <message>
+        <source>Raccourcis pour :</source>
+        <translation>Shortcuts For:</translation>
+    </message>
+    <message>
+        <source>Commande de l&apos;application</source>
+        <translation>Application Command</translation>
+    </message>
+    <message>
+        <source>Raccourci</source>
+        <translation>Shortcut</translation>
+    </message>
+    <message>
+        <source>« %1 » était déjà utilisé par %2 : il lui a été retiré.</source>
+        <translation>&quot;%1&quot; was already in use by %2 and has been removed from it.</translation>
+    </message>
+    <message>
+        <source>OK</source>
+        <translation>OK</translation>
+    </message>
+    <message>
+        <source>Annuler</source>
+        <translation>Cancel</translation>
+    </message>
+    <message>
+        <source>Utiliser par défaut</source>
+        <translation>Use Default</translation>
+    </message>
+    <message>
+        <source>Ajouter un raccourci</source>
+        <translation>Add Shortcut</translation>
+    </message>
+    <message>
+        <source>Supprimer le raccourci</source>
+        <translation>Delete Shortcut</translation>
+    </message>
+    <message>
+        <source>Résumer…</source>
+        <translation>Summarize…</translation>
+    </message>
+    <message>
+        <source>Menu pour :</source>
+        <translation>Menu For:</translation>
+    </message>
+    <message>
+        <source>Commande de menu de l&apos;application</source>
+        <translation>Application Menu Command</translation>
+    </message>
+    <message>
+        <source>Visibilité</source>
+        <translation>Visibility</translation>
+    </message>
+    <message>
+        <source>Couleur</source>
+        <translation>Color</translation>
+    </message>
+    <message>
+        <source>Pour masquer une commande, décochez sa case Visibilité. Les commandes masquées réapparaissent par « Afficher tous les éléments de menu » au bas de leur menu.</source>
+        <translation>To hide a command, uncheck its Visibility box. Hidden commands reappear through &quot;Show All Menu Items&quot; at the bottom of their menu.</translation>
+    </message>
+</context>
+<context>
+    <name>StyleLibrary</name>
+    <message>
+        <source>Style %1</source>
+        <translation>Style %1</translation>
+    </message>
+</context>
+<context>
+    <name>StylePicker</name>
+    <message>
+        <source>Effacer le style</source>
+        <translation>Clear Style</translation>
+    </message>
+    <message>
+        <source>Créer un groupe</source>
+        <translation>Create New Group</translation>
+    </message>
+    <message>
+        <source>Créer un style</source>
+        <translation>Create New Style</translation>
+    </message>
+    <message>
+        <source>Supprimer le style</source>
+        <translation>Delete Style</translation>
+    </message>
+</context>
+<context>
+    <name>SwatchStore</name>
+    <message>
+        <source>Nuancier %1</source>
+        <translation>Swatches %1</translation>
+    </message>
+</context>
+<context>
+    <name>ToolBox</name>
+    <message>
+        <source>Outils</source>
+        <translation>Tools</translation>
+    </message>
+    <message>
+        <source>Modifier la barre d&apos;outils</source>
+        <translation>Edit Toolbar</translation>
+    </message>
+    <message>
+        <source>Mode Masque (Q)</source>
+        <translation>Quick Mask Mode (Q)</translation>
+    </message>
+    <message>
+        <source>Mode d&apos;affichage (F)</source>
+        <translation>Screen Mode (F)</translation>
+    </message>
+    <message>
+        <source>Modifier la barre d&apos;outils…</source>
+        <translation>Edit Toolbar…</translation>
+    </message>
+    <message>
+        <source>Outils supplémentaires</source>
+        <translation>Extra Tools</translation>
+    </message>
+</context>
+<context>
+    <name>ToolPresetList</name>
+    <message>
+        <source>Outil actif seulement</source>
+        <translation>Current Tool Only</translation>
+    </message>
+    <message>
+        <source>Créer un outil prédéfini</source>
+        <translation>Create New Tool Preset</translation>
+    </message>
+    <message>
+        <source>Supprimer l&apos;outil prédéfini</source>
+        <translation>Delete Tool</translation>
+    </message>
+</context>
+<context>
+    <name>ToolState</name>
+    <message>
+        <source>Rectangle</source>
+        <translation>Rectangle</translation>
+    </message>
+    <message>
+        <source>Ellipse</source>
+        <translation>Ellipse</translation>
+    </message>
+    <message>
+        <source>Triangle</source>
+        <translation>Triangle</translation>
+    </message>
+    <message>
+        <source>Polygone</source>
+        <translation>Polygon</translation>
+    </message>
+    <message>
+        <source>Etoile</source>
+        <translation>Star</translation>
+    </message>
+    <message>
+        <source>Trait</source>
+        <translation>Line</translation>
+    </message>
+    <message>
+        <source>Forme</source>
+        <translation>Shape</translation>
+    </message>
+</context>
+<context>
+    <name>ToolbarDialog</name>
+    <message>
+        <source>Personnaliser la barre d&apos;outils</source>
+        <translation>Customize Toolbar</translation>
+    </message>
+    <message>
+        <source>Glissez les outils ou les groupes d&apos;outils dans la liste Outils supplémentaires pour les retirer de la barre d&apos;outils. Les outils supplémentaires restent accessibles par le bouton « … » de la barre d&apos;outils.</source>
+        <translation>Drag tools or tool groups into the Extra Tools list to remove them from the toolbar. Extra tools remain accessible through the &quot;…&quot; button in the toolbar.</translation>
+    </message>
+    <message>
+        <source>Barre d&apos;outils</source>
+        <translation>Toolbar</translation>
+    </message>
+    <message>
+        <source>Outils supplémentaires</source>
+        <translation>Extra Tools</translation>
+    </message>
+    <message>
+        <source>Terminé</source>
+        <translation>Done</translation>
+    </message>
+    <message>
+        <source>Annuler</source>
+        <translation>Cancel</translation>
+    </message>
+    <message>
+        <source>Restaurer les valeurs par défaut</source>
+        <translation>Restore Defaults</translation>
+    </message>
+    <message>
+        <source>Effacer les outils</source>
+        <translation>Clear Tools</translation>
+    </message>
+    <message>
+        <source>Enregistrer le paramètre prédéfini…</source>
+        <translation>Save Preset…</translation>
+    </message>
+    <message>
+        <source>Charger le paramètre prédéfini…</source>
+        <translation>Load Preset…</translation>
+    </message>
+</context>
+<context>
+    <name>core</name>
+    <message>
+        <source>domaine autre que 0..1</source>
+        <translation>domain other than 0..1</translation>
+    </message>
+    <message>
+        <source>ligne illisible</source>
+        <translation>unreadable line</translation>
+    </message>
+    <message>
+        <source>table 1D : seules les tables 3D sont prises</source>
+        <translation>1D table: only 3D tables are supported</translation>
+    </message>
+    <message>
+        <source>pas de LUT_3D_SIZE</source>
+        <translation>no LUT_3D_SIZE</translation>
+    </message>
+    <message>
+        <source>table trop grande</source>
+        <translation>table too large</translation>
+    </message>
+    <message>
+        <source>nombre de lignes différent de LUT_3D_SIZE³</source>
+        <translation>number of lines differs from LUT_3D_SIZE³</translation>
+    </message>
+    <message>
+        <source>Le calque « %1 » est verrouillé.</source>
+        <translation>Layer &quot;%1&quot; is locked.</translation>
+    </message>
+    <message>
+        <source>Les calques choisis n&apos;ont pas de contenu à aligner.</source>
+        <translation>The selected layers have no content to align.</translation>
+    </message>
+    <message>
+        <source>La répartition demande au moins trois calques avec un contenu.</source>
+        <translation>Distribution requires at least three layers with content.</translation>
+    </message>
+    <message>
+        <source>Formes générales</source>
+        <translation>General Brushes</translation>
+    </message>
+    <message>
+        <source>Rond flou</source>
+        <translation>Soft Round</translation>
+    </message>
+    <message>
+        <source>Rond dur</source>
+        <translation>Hard Round</translation>
+    </message>
+    <message>
+        <source>Rond flou Taille selon la pression</source>
+        <translation>Soft Round Pressure Size</translation>
+    </message>
+    <message>
+        <source>Rond dur Taille selon la pression</source>
+        <translation>Hard Round Pressure Size</translation>
+    </message>
+    <message>
+        <source>Rond flou Opacité selon la pression</source>
+        <translation>Soft Round Pressure Opacity</translation>
+    </message>
+    <message>
+        <source>Rond dur Opacité selon la pression</source>
+        <translation>Hard Round Pressure Opacity</translation>
+    </message>
+    <message>
+        <source>Rond flou Opacité et flux selon la pression</source>
+        <translation>Soft Round Pressure Opacity and Flow</translation>
+    </message>
+    <message>
+        <source>Rond dur Opacité et flux selon la pression</source>
+        <translation>Hard Round Pressure Opacity and Flow</translation>
+    </message>
+    <message>
+        <source>Rond dur fin</source>
+        <translation>Thin Hard Round</translation>
+    </message>
+    <message>
+        <source>Rond flou grand</source>
+        <translation>Large Soft Round</translation>
+    </message>
+    <message>
+        <source>Aérographe flou</source>
+        <translation>Soft Airbrush</translation>
+    </message>
+    <message>
+        <source>Aérographe Flux selon la pression</source>
+        <translation>Airbrush Pressure Flow</translation>
+    </message>
+    <message>
+        <source>Calligraphie plate</source>
+        <translation>Flat Calligraphy</translation>
+    </message>
+    <message>
+        <source>%1 de %2</source>
+        <translation>%2&apos;s %1</translation>
+    </message>
+    <message>
+        <source>Calque 1</source>
+        <translation>Layer 1</translation>
+    </message>
+    <message>
+        <source>Linéaire</source>
+        <translation>Linear</translation>
+    </message>
+    <message>
+        <source>Cône</source>
+        <translation>Cone</translation>
+    </message>
+    <message>
+        <source>Cône - Inversé</source>
+        <translation>Cone - Inverted</translation>
+    </message>
+    <message>
+        <source>Creux - Profond</source>
+        <translation>Cove - Deep</translation>
+    </message>
+    <message>
+        <source>Creux - Peu profond</source>
+        <translation>Cove - Shallow</translation>
+    </message>
+    <message>
+        <source>Gaussienne</source>
+        <translation>Gaussian</translation>
+    </message>
+    <message>
+        <source>Demi-cercle</source>
+        <translation>Half Round</translation>
+    </message>
+    <message>
+        <source>Anneau</source>
+        <translation>Ring</translation>
+    </message>
+    <message>
+        <source>Anneau - Double</source>
+        <translation>Ring - Double</translation>
+    </message>
+    <message>
+        <source>Pente - Descendante</source>
+        <translation>Slope - Down</translation>
+    </message>
+    <message>
+        <source>Paliers arrondis</source>
+        <translation>Rounded Steps</translation>
+    </message>
+    <message>
+        <source>Dents de scie 1</source>
+        <translation>Sawtooth 1</translation>
+    </message>
+    <message>
+        <source>Ombre portée</source>
+        <translation>Drop Shadow</translation>
+    </message>
+    <message>
+        <source>Ombre interne</source>
+        <translation>Inner Shadow</translation>
+    </message>
+    <message>
+        <source>Lueur externe</source>
+        <translation>Outer Glow</translation>
+    </message>
+    <message>
+        <source>Lueur interne</source>
+        <translation>Inner Glow</translation>
+    </message>
+    <message>
+        <source>Contour</source>
+        <translation>Stroke</translation>
+    </message>
+    <message>
+        <source>Incrustation couleur</source>
+        <translation>Color Overlay</translation>
+    </message>
+    <message>
+        <source>Incrustation en dégradé</source>
+        <translation>Gradient Overlay</translation>
+    </message>
+    <message>
+        <source>Incrustation de motif</source>
+        <translation>Pattern Overlay</translation>
+    </message>
+    <message>
+        <source>Satin</source>
+        <translation>Satin</translation>
+    </message>
+    <message>
+        <source>Biseautage et estampage</source>
+        <translation>Bevel &amp; Emboss</translation>
+    </message>
+    <message>
+        <source>Ce n&apos;est pas un fichier Imagine.</source>
+        <translation>This is not an Imagine file.</translation>
+    </message>
+    <message>
+        <source>Ce fichier vient d&apos;une version plus récente d&apos;Imagine.</source>
+        <translation>This file comes from a newer version of Imagine.</translation>
+    </message>
+    <message>
+        <source>Le fichier est tronqué.</source>
+        <translation>The file is truncated.</translation>
+    </message>
+    <message>
+        <source>Les dimensions du document sont invalides.</source>
+        <translation>The document dimensions are invalid.</translation>
+    </message>
+    <message>
+        <source>Ce fichier utilise un codage que cette version d&apos;Imagine ne lit pas.</source>
+        <translation>This file uses an encoding that this version of Imagine cannot read.</translation>
+    </message>
+    <message>
+        <source>Le fichier est endommagé (en-tête manquant).</source>
+        <translation>The file is damaged (missing header).</translation>
+    </message>
+    <message>
+        <source>Le fichier est endommagé (calque illisible).</source>
+        <translation>The file is damaged (unreadable layer).</translation>
+    </message>
+    <message>
+        <source>Le fichier est endommagé (position d&apos;un calque invalide).</source>
+        <translation>The file is damaged (invalid layer position).</translation>
+    </message>
+    <message>
+        <source>Le fichier est endommagé (position d&apos;une tuile invalide).</source>
+        <translation>The file is damaged (invalid tile position).</translation>
+    </message>
+    <message>
+        <source>Le fichier est endommagé (pixels d&apos;un calque illisibles).</source>
+        <translation>The file is damaged (unreadable layer pixels).</translation>
+    </message>
+    <message>
+        <source>Le fichier est endommagé (imbrication des groupes invalide).</source>
+        <translation>The file is damaged (invalid group nesting).</translation>
+    </message>
+    <message>
+        <source>Le fichier est endommagé (masque sans calque).</source>
+        <translation>The file is damaged (mask without layer).</translation>
+    </message>
+    <message>
+        <source>Le fichier est endommagé (position d&apos;un masque invalide).</source>
+        <translation>The file is damaged (invalid mask position).</translation>
+    </message>
+    <message>
+        <source>Le fichier est endommagé (réglages d&apos;un masque invalides).</source>
+        <translation>The file is damaged (invalid mask settings).</translation>
+    </message>
+    <message>
+        <source>Le fichier est endommagé (masque illisible).</source>
+        <translation>The file is damaged (unreadable mask).</translation>
+    </message>
+    <message>
+        <source>Le fichier est endommagé (masque vectoriel sans calque).</source>
+        <translation>The file is damaged (vector mask without layer).</translation>
+    </message>
+    <message>
+        <source>Le fichier est endommagé (masque vectoriel illisible).</source>
+        <translation>The file is damaged (unreadable vector mask).</translation>
+    </message>
+    <message>
+        <source>Le fichier est endommagé (réglages d&apos;un masque vectoriel invalides).</source>
+        <translation>The file is damaged (invalid vector mask settings).</translation>
+    </message>
+    <message>
+        <source>Le fichier est endommagé (texte sans calque).</source>
+        <translation>The file is damaged (text without layer).</translation>
+    </message>
+    <message>
+        <source>Le fichier est endommagé (calque de texte illisible).</source>
+        <translation>The file is damaged (unreadable text layer).</translation>
+    </message>
+    <message>
+        <source>Le fichier est endommagé (remplissage sans calque).</source>
+        <translation>The file is damaged (fill without layer).</translation>
+    </message>
+    <message>
+        <source>Le fichier est endommagé (calque de remplissage illisible).</source>
+        <translation>The file is damaged (unreadable fill layer).</translation>
+    </message>
+    <message>
+        <source>Le fichier est endommagé (contour sans calque).</source>
+        <translation>The file is damaged (stroke without layer).</translation>
+    </message>
+    <message>
+        <source>Le fichier est endommagé (contour de forme illisible).</source>
+        <translation>The file is damaged (unreadable shape stroke).</translation>
+    </message>
+    <message>
+        <source>Le fichier est endommagé (options de fusion sans calque).</source>
+        <translation>The file is damaged (blending options without layer).</translation>
+    </message>
+    <message>
+        <source>Le fichier est endommagé (options de fusion illisibles).</source>
+        <translation>The file is damaged (unreadable blending options).</translation>
+    </message>
+    <message>
+        <source>Le fichier est endommagé (style sans calque).</source>
+        <translation>The file is damaged (style without layer).</translation>
+    </message>
+    <message>
+        <source>Le fichier est endommagé (style de calque illisible).</source>
+        <translation>The file is damaged (unreadable layer style).</translation>
+    </message>
+    <message>
+        <source>Le fichier est endommagé (éclairage global illisible).</source>
+        <translation>The file is damaged (unreadable global light).</translation>
+    </message>
+    <message>
+        <source>Le fichier est endommagé (réglage sans calque).</source>
+        <translation>The file is damaged (adjustment without layer).</translation>
+    </message>
+    <message>
+        <source>Le fichier est endommagé (calque de réglage illisible).</source>
+        <translation>The file is damaged (unreadable adjustment layer).</translation>
+    </message>
+    <message>
+        <source>Le fichier est endommagé (sélection illisible).</source>
+        <translation>The file is damaged (unreadable selection).</translation>
+    </message>
+    <message>
+        <source>Le fichier est endommagé (comptage illisible).</source>
+        <translation>The file is damaged (unreadable count).</translation>
+    </message>
+    <message>
+        <source>Le fichier est endommagé (tracés illisibles).</source>
+        <translation>The file is damaged (unreadable paths).</translation>
+    </message>
+    <message>
+        <source>Le fichier est endommagé (couche illisible).</source>
+        <translation>The file is damaged (unreadable channel).</translation>
+    </message>
+    <message>
+        <source>Le fichier est endommagé (repères illisibles).</source>
+        <translation>The file is damaged (unreadable guides).</translation>
+    </message>
+    <message>
+        <source>Le fichier est endommagé (tranches illisibles).</source>
+        <translation>The file is damaged (unreadable slices).</translation>
+    </message>
+    <message>
+        <source>Le fichier est endommagé (échantillonnages de couleur illisibles).</source>
+        <translation>The file is damaged (unreadable color samples).</translation>
+    </message>
+    <message>
+        <source>Le fichier est endommagé (options d&apos;affichage du masque illisibles).</source>
+        <translation>The file is damaged (unreadable mask display options).</translation>
+    </message>
+    <message>
+        <source>Le fichier est endommagé (informations illisibles).</source>
+        <translation>The file is damaged (unreadable information).</translation>
+    </message>
+    <message>
+        <source>Le fichier est endommagé (annotations illisibles).</source>
+        <translation>The file is damaged (unreadable annotations).</translation>
+    </message>
+    <message>
+        <source>Le fichier est endommagé (calques manquants).</source>
+        <translation>The file is damaged (missing layers).</translation>
+    </message>
+    <message>
+        <source>Gris</source>
+        <translation>Gray</translation>
+    </message>
+    <message>
+        <source>Nuage</source>
+        <translation>Cloud</translation>
+    </message>
+    <message>
+        <source>Irisé</source>
+        <translation>Iridescent</translation>
+    </message>
+    <message>
+        <source>Pastel</source>
+        <translation>Pastel</translation>
+    </message>
+    <message>
+        <source>Premier plan vers arrière-plan</source>
+        <translation>Foreground to Background</translation>
+    </message>
+    <message>
+        <source>Premier plan vers transparent</source>
+        <translation>Foreground to Transparent</translation>
+    </message>
+    <message>
+        <source>Basiques</source>
+        <translation>Basics</translation>
+    </message>
+    <message>
+        <source>Noir, Blanc</source>
+        <translation>Black, White</translation>
+    </message>
+    <message>
+        <source>Bleus</source>
+        <translation>Blues</translation>
+    </message>
+    <message>
+        <source>Bleu</source>
+        <translation>Blue</translation>
+    </message>
+    <message>
+        <source>Violets</source>
+        <translation>Purples</translation>
+    </message>
+    <message>
+        <source>Violet</source>
+        <translation>Purple</translation>
+    </message>
+    <message>
+        <source>Roses</source>
+        <translation>Pinks</translation>
+    </message>
+    <message>
+        <source>Rose</source>
+        <translation>Pink</translation>
+    </message>
+    <message>
+        <source>Rouges</source>
+        <translation>Reds</translation>
+    </message>
+    <message>
+        <source>Rouge</source>
+        <translation>Red</translation>
+    </message>
+    <message>
+        <source>Oranges</source>
+        <translation>Oranges</translation>
+    </message>
+    <message>
+        <source>Orange</source>
+        <translation>Orange</translation>
+    </message>
+    <message>
+        <source>Verts</source>
+        <translation>Greens</translation>
+    </message>
+    <message>
+        <source>Vert</source>
+        <translation>Green</translation>
+    </message>
+    <message>
+        <source>Nuages</source>
+        <translation>Clouds</translation>
+    </message>
+    <message>
+        <source>Irisés</source>
+        <translation>Iridescent</translation>
+    </message>
+    <message>
+        <source>Pastels</source>
+        <translation>Pastels</translation>
+    </message>
+    <message>
+        <source>Neutres</source>
+        <translation>Neutrals</translation>
+    </message>
+    <message>
+        <source>Blanc cassé</source>
+        <translation>Off-White</translation>
+    </message>
+    <message>
+        <source>Sable</source>
+        <translation>Sand</translation>
+    </message>
+    <message>
+        <source>Le nombre de colonnes ou de rangées doit être compris entre 0 et 1000.</source>
+        <translation>The number of columns or rows must be between 0 and 1000.</translation>
+    </message>
+    <message>
+        <source>Les marges doivent laisser de la place dans le document.</source>
+        <translation>The margins must leave room in the document.</translation>
+    </message>
+    <message>
+        <source>Le nombre, la taille et la gouttière doivent tenir entre les marges.</source>
+        <translation>The number, size and gutter must fit between the margins.</translation>
+    </message>
+    <message>
+        <source>Indiquez des colonnes, des rangées ou une marge.</source>
+        <translation>Specify columns, rows or a margin.</translation>
+    </message>
+    <message>
+        <source>Objectif générique (%1 mm équivalent)</source>
+        <translation>Generic Lens (%1 mm equivalent)</translation>
+    </message>
+    <message>
+        <source>Outil Règle</source>
+        <translation>Ruler Tool</translation>
+    </message>
+    <message>
+        <source>Outil Comptage</source>
+        <translation>Count Tool</translation>
+    </message>
+    <message>
+        <source>Sélection</source>
+        <translation>Selection</translation>
+    </message>
+    <message>
+        <source>Étiquette</source>
+        <translation>Label</translation>
+    </message>
+    <message>
+        <source>Date et heure</source>
+        <translation>Date and Time</translation>
+    </message>
+    <message>
+        <source>Document</source>
+        <translation>Document</translation>
+    </message>
+    <message>
+        <source>Source</source>
+        <translation>Source</translation>
+    </message>
+    <message>
+        <source>Échelle</source>
+        <translation>Scale</translation>
+    </message>
+    <message>
+        <source>Unités d&apos;échelle</source>
+        <translation>Scale Units</translation>
+    </message>
+    <message>
+        <source>Facteur d&apos;échelle</source>
+        <translation>Scale Factor</translation>
+    </message>
+    <message>
+        <source>Nombre</source>
+        <translation>Count</translation>
+    </message>
+    <message>
+        <source>Surface</source>
+        <translation>Area</translation>
+    </message>
+    <message>
+        <source>Périmètre</source>
+        <translation>Perimeter</translation>
+    </message>
+    <message>
+        <source>Circularité</source>
+        <translation>Circularity</translation>
+    </message>
+    <message>
+        <source>Hauteur</source>
+        <translation>Height</translation>
+    </message>
+    <message>
+        <source>Largeur</source>
+        <translation>Width</translation>
+    </message>
+    <message>
+        <source>Valeur de gris (minimale)</source>
+        <translation>Gray Value (Minimum)</translation>
+    </message>
+    <message>
+        <source>Valeur de gris (maximale)</source>
+        <translation>Gray Value (Maximum)</translation>
+    </message>
+    <message>
+        <source>Valeur de gris (moyenne)</source>
+        <translation>Gray Value (Mean)</translation>
+    </message>
+    <message>
+        <source>Valeur de gris (médiane)</source>
+        <translation>Gray Value (Median)</translation>
+    </message>
+    <message>
+        <source>Densité intégrée</source>
+        <translation>Integrated Density</translation>
+    </message>
+    <message>
+        <source>Histogramme</source>
+        <translation>Histogram</translation>
+    </message>
+    <message>
+        <source>Longueur</source>
+        <translation>Length</translation>
+    </message>
+    <message>
+        <source>Angle</source>
+        <translation>Angle</translation>
+    </message>
+    <message>
+        <source>Comptage %1</source>
+        <translation>Count %1</translation>
+    </message>
+    <message>
+        <source>Mesure %1</source>
+        <translation>Measurement %1</translation>
+    </message>
+    <message>
+        <source>La sélection est vide.</source>
+        <translation>The selection is empty.</translation>
+    </message>
+    <message>
+        <source>Élément %1</source>
+        <translation>Item %1</translation>
+    </message>
+    <message>
+        <source>Il n&apos;y a pas de ligne de règle à mesurer.</source>
+        <translation>There is no ruler line to measure.</translation>
+    </message>
+    <message>
+        <source>Aucun point de données de mesure n&apos;est actuellement activé pour : %1.
+Les points de données doivent être définis avant de pouvoir enregistrer des mesures.</source>
+        <translation>No measurement data points are currently enabled for: %1.
+Data points must be set before measurements can be recorded.</translation>
+    </message>
+    <message>
+        <source>Damier</source>
+        <translation>Checkerboard</translation>
+    </message>
+    <message>
+        <source>Lignes diagonales</source>
+        <translation>Diagonal Lines</translation>
+    </message>
+    <message>
+        <source>Points</source>
+        <translation>Dots</translation>
+    </message>
+    <message>
+        <source>Grille</source>
+        <translation>Grid</translation>
+    </message>
+    <message>
+        <source>Briques</source>
+        <translation>Bricks</translation>
+    </message>
+    <message>
+        <source>Tissage</source>
+        <translation>Weave</translation>
+    </message>
+    <message>
+        <source>Grain de papier</source>
+        <translation>Paper Grain</translation>
+    </message>
+    <message>
+        <source>Géométriques</source>
+        <translation>Geometric</translation>
+    </message>
+    <message>
+        <source>Textures</source>
+        <translation>Textures</translation>
+    </message>
+    <message>
+        <source>Symboles</source>
+        <translation>Symbols</translation>
+    </message>
+    <message>
+        <source>Cœur</source>
+        <translation>Heart</translation>
+    </message>
+    <message>
+        <source>Étoile</source>
+        <translation>Star</translation>
+    </message>
+    <message>
+        <source>Étoile à six branches</source>
+        <translation>Six-Pointed Star</translation>
+    </message>
+    <message>
+        <source>Éclat</source>
+        <translation>Burst</translation>
+    </message>
+    <message>
+        <source>Coche</source>
+        <translation>Check Mark</translation>
+    </message>
+    <message>
+        <source>Croix</source>
+        <translation>Cross</translation>
+    </message>
+    <message>
+        <source>Plus</source>
+        <translation>Plus</translation>
+    </message>
+    <message>
+        <source>Éclair</source>
+        <translation>Lightning Bolt</translation>
+    </message>
+    <message>
+        <source>Losange</source>
+        <translation>Diamond</translation>
+    </message>
+    <message>
+        <source>Flèches</source>
+        <translation>Arrows</translation>
+    </message>
+    <message>
+        <source>Flèche droite</source>
+        <translation>Right Arrow</translation>
+    </message>
+    <message>
+        <source>Flèche gauche</source>
+        <translation>Left Arrow</translation>
+    </message>
+    <message>
+        <source>Flèche haut</source>
+        <translation>Up Arrow</translation>
+    </message>
+    <message>
+        <source>Flèche bas</source>
+        <translation>Down Arrow</translation>
+    </message>
+    <message>
+        <source>Double flèche</source>
+        <translation>Double Arrow</translation>
+    </message>
+    <message>
+        <source>Chevron</source>
+        <translation>Chevron</translation>
+    </message>
+    <message>
+        <source>Flèche courbe</source>
+        <translation>Curved Arrow</translation>
+    </message>
+    <message>
+        <source>Bulles</source>
+        <translation>Speech Bubbles</translation>
+    </message>
+    <message>
+        <source>Bulle</source>
+        <translation>Bubble</translation>
+    </message>
+    <message>
+        <source>Bulle ronde</source>
+        <translation>Round Bubble</translation>
+    </message>
+    <message>
+        <source>Bulle de pensée</source>
+        <translation>Thought Bubble</translation>
+    </message>
+    <message>
+        <source>Bulle de cri</source>
+        <translation>Shout Bubble</translation>
+    </message>
+    <message>
+        <source>Nature</source>
+        <translation>Nature</translation>
+    </message>
+    <message>
+        <source>Feuille</source>
+        <translation>Leaf</translation>
+    </message>
+    <message>
+        <source>Soleil</source>
+        <translation>Sun</translation>
+    </message>
+    <message>
+        <source>Croissant de lune</source>
+        <translation>Crescent Moon</translation>
+    </message>
+    <message>
+        <source>Goutte</source>
+        <translation>Drop</translation>
+    </message>
+    <message>
+        <source>Fleur</source>
+        <translation>Flower</translation>
+    </message>
+    <message>
+        <source>Arbre</source>
+        <translation>Tree</translation>
+    </message>
+    <message>
+        <source>Animaux</source>
+        <translation>Animals</translation>
+    </message>
+    <message>
+        <source>Poisson</source>
+        <translation>Fish</translation>
+    </message>
+    <message>
+        <source>Chat</source>
+        <translation>Cat</translation>
+    </message>
+    <message>
+        <source>Oiseau</source>
+        <translation>Bird</translation>
+    </message>
+    <message>
+        <source>Papillon</source>
+        <translation>Butterfly</translation>
+    </message>
+    <message>
+        <source>Empreinte</source>
+        <translation>Paw Print</translation>
+    </message>
+    <message>
+        <source>Lapin</source>
+        <translation>Rabbit</translation>
+    </message>
+    <message>
+        <source>Bases</source>
+        <translation>Basics</translation>
+    </message>
+    <message>
+        <source>Style par défaut (aucun)</source>
+        <translation>Default Style (None)</translation>
+    </message>
+    <message>
+        <source>Ombre douce</source>
+        <translation>Soft Shadow</translation>
+    </message>
+    <message>
+        <source>Contour noir</source>
+        <translation>Black Stroke</translation>
+    </message>
+    <message>
+        <source>Contour blanc</source>
+        <translation>White Stroke</translation>
+    </message>
+    <message>
+        <source>Estampage</source>
+        <translation>Emboss</translation>
+    </message>
+    <message>
+        <source>Effets de texte</source>
+        <translation>Text Effects</translation>
+    </message>
+    <message>
+        <source>Néon bleu</source>
+        <translation>Blue Neon</translation>
+    </message>
+    <message>
+        <source>Néon rose</source>
+        <translation>Pink Neon</translation>
+    </message>
+    <message>
+        <source>Chrome</source>
+        <translation>Chrome</translation>
+    </message>
+    <message>
+        <source>Or</source>
+        <translation>Gold</translation>
+    </message>
+    <message>
+        <source>Contour bande dessinée</source>
+        <translation>Comic Outline</translation>
+    </message>
+    <message>
+        <source>Typographie en creux</source>
+        <translation>Inset Type</translation>
+    </message>
+    <message>
+        <source>Évidé</source>
+        <translation>Knockout</translation>
+    </message>
+    <message>
+        <source>Boutons</source>
+        <translation>Buttons</translation>
+    </message>
+    <message>
+        <source>Verre</source>
+        <translation>Glass</translation>
+    </message>
+    <message>
+        <source>Gel vert</source>
+        <translation>Green Gel</translation>
+    </message>
+    <message>
+        <source>Enfoncé</source>
+        <translation>Pressed</translation>
+    </message>
+    <message>
+        <source>Pilule rouge</source>
+        <translation>Red Pill</translation>
+    </message>
+    <message>
+        <source>Ombre plate</source>
+        <translation>Flat Shadow</translation>
+    </message>
+    <message>
+        <source>Satin prune</source>
+        <translation>Plum Satin</translation>
+    </message>
+</context>
+<context>
+    <name>main</name>
+    <message>
+        <source>Imagine — éditeur d&apos;images à calques</source>
+        <translation>Imagine — layer-based image editor</translation>
+    </message>
+    <message>
+        <source>fichiers</source>
+        <translation>files</translation>
+    </message>
+    <message>
+        <source>Images à ouvrir.</source>
+        <translation>Images to open.</translation>
+    </message>
+    <message>
+        <source>[fichiers…]</source>
+        <translation>[files…]</translation>
+    </message>
+    <message>
+        <source>Enregistre une capture de la fenêtre puis quitte.</source>
+        <translation>Saves a screenshot of the window, then quits.</translation>
+    </message>
+    <message>
+        <source>fichier.png</source>
+        <translation>file.png</translation>
+    </message>
+</context>
+</TS>

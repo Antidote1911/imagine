@@ -114,7 +114,7 @@ void TitleBar::placeTitle()
     const QFontMetrics fm(title_->font());
     const int left = menus_->geometry().left() + menus_->sizeHint().width() + 16;
     const int right = minimize_->geometry().left() - 16;
-    const int full = fm.horizontalAdvance(text);
+    const int full = fm.horizontalAdvance(text) + 2; // marge : la largeur arrondie peut couper le dernier caractère
     QRect r(0, 0, std::min(full, std::max(0, right - left)), height());
     r.moveCenter(rect().center());
     if (r.left() < left) r.moveLeft(left);

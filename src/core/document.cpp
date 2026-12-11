@@ -4,6 +4,7 @@
 
 #include "layermask.h"
 #include "transform.h"
+#include "translate.h"
 
 #include <cstring>
 #include <algorithm>
@@ -158,7 +159,7 @@ int Document::createStyleLayers(int i)
         std::fill(buf.begin(), buf.end(), uint8_t(0));
         tmp.compositeInto(-1, area, buf.data(), static_cast<std::ptrdiff_t>(area.w) * 4);
         Layer nl;
-        nl.name = std::string(effectName(e.kind)) + " de " + src.name;
+        nl.name = img::arg(img::arg(img::translate("core", "%1 de %2"), effectName(e.kind)), src.name);
         nl.pixels.writeRect(area, buf.data(), static_cast<std::ptrdiff_t>(area.w) * 4);
         nl.pixels.pruneEmpty();
         nl.blend = e.blend;
@@ -422,7 +423,7 @@ bool Document::ungroup(int g)
     layers_.erase(layers_.begin() + g);
     if (layers_.empty()) { // groupe vide, seul dans la pile : il laisse la place à un calque vide
         Layer l;
-        l.name = "Calque 1";
+        l.name = img::translate("core", "Calque 1");
         layers_.push_back(std::move(l));
     }
     active_ = std::clamp(g - 1, 0, layerCount() - 1);

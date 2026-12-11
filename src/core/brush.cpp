@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <numbers>
 
 namespace img {
 
@@ -124,8 +125,8 @@ float BrushStroke::controlAngle(const BrushDynamic& d, float pressure, float dir
     case BrushControl::Fade: return 360 * std::min(1.0f, static_cast<float>(step_) / static_cast<float>(std::max(1, d.fadeSteps)));
     case BrushControl::PenPressure: return 360 * std::clamp(pressure, 0.0f, 1.0f);
     case BrushControl::StylusWheel: return 360;
-    case BrushControl::InitialDirection: return initialDirection_ * 180 / static_cast<float>(M_PI);
-    case BrushControl::Direction: return direction * 180 / static_cast<float>(M_PI);
+    case BrushControl::InitialDirection: return initialDirection_ * 180 / std::numbers::pi_v<float>;
+    case BrushControl::Direction: return direction * 180 / std::numbers::pi_v<float>;
     default: return 0;
     }
 }
@@ -218,7 +219,7 @@ std::vector<BrushStroke::Dab> BrushStroke::dabsAt(float x, float y, float pressu
             flow *= scalar(s_.transfer.flow, pressure, r(kFlow));
         }
         if (s_.pressureOpacity) opacity *= std::clamp(pressure, 0.0f, 1.0f);
-        d.angle = angle * static_cast<float>(M_PI) / 180;
+        d.angle = angle * std::numbers::pi_v<float> / 180;
         d.roundness = roundness;
         d.flow = std::clamp(flow, 0.0f, 1.0f);
         d.opacity = std::clamp(opacity, 0.0f, 1.0f);

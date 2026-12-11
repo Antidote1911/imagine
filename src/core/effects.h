@@ -92,7 +92,7 @@ struct Effect {
 
 // Valeurs par défaut de Photoshop pour chaque effet
 Effect defaultEffect(FxKind kind);
-const char* effectName(FxKind kind); // nom français du panneau Style de calque (UTF-8)
+std::string effectName(FxKind kind); // nom du panneau Style de calque, traduit (UTF-8)
 
 // Style d'un calque : ses effets dans l'ordre du panneau (le premier d'un même type est au-dessus), et
 // l'interrupteur général (« Masquer tous les effets »)

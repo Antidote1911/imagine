@@ -136,7 +136,7 @@ bool askDataPoints(QWidget* parent, std::array<bool, img::kDataPointCount>& poin
         auto* g = new QGroupBox(title);
         auto* v = new QVBoxLayout(g);
         for (DataPoint p : ps) {
-            auto* b = new QCheckBox(QString::fromUtf8(img::dataPointName(p)));
+            auto* b = new QCheckBox(QString::fromStdString(img::dataPointName(p)));
             b->setObjectName(QStringLiteral("dataPoint_") + QLatin1String(img::dataPointKey(p)));
             b->setChecked(next[static_cast<size_t>(p)]);
             v->addWidget(b);

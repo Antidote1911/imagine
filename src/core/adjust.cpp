@@ -2,6 +2,7 @@
 
 #include "layer.h"
 #include "parallel.h"
+#include "translate.h"
 
 #include <algorithm>
 #include <cctype>
@@ -1597,8 +1598,8 @@ Rect shadowsHighlights(Plane& layer, const Rect& docBounds, const ShadowsHighlig
 
 std::optional<Lut3d> parseCube(const std::string& text, std::string* error)
 {
-    const auto fail = [error](const char* why) -> std::optional<Lut3d> {
-        if (error) *error = why;
+    const auto fail = [error](std::string why) -> std::optional<Lut3d> {
+        if (error) *error = std::move(why);
         return std::nullopt;
     };
     Lut3d lut;
@@ -1628,17 +1629,17 @@ std::optional<Lut3d> parseCube(const std::string& text, std::string* error)
             float a = 0, b = 0, c = 0;
             const bool min = line[7] == 'M' && line[8] == 'I';
             if (std::sscanf(line.c_str() + 10, "%f %f %f", &a, &b, &c) == 3 && (min ? (a != 0 || b != 0 || c != 0) : (a != 1 || b != 1 || c != 1)))
-                return fail("domaine autre que 0..1");
+                return fail(img::translate("core", "domaine autre que 0..1"));
             continue;
         }
         if (std::isalpha(static_cast<unsigned char>(line[0]))) continue; // TITLE et autres mots-clés
         float r, g, b;
-        if (std::sscanf(line.c_str(), "%f %f %f", &r, &g, &b) != 3) return fail("ligne illisible");
+        if (std::sscanf(line.c_str(), "%f %f %f", &r, &g, &b) != 3) return fail(img::translate("core", "ligne illisible"));
         rows.insert(rows.end(), {r, g, b});
     }
-    if (lut.size < 2) return fail(oneD ? "table 1D : seules les tables 3D sont prises" : "pas de LUT_3D_SIZE");
-    if (lut.size > 256) return fail("table trop grande");
-    if (rows.size() != static_cast<size_t>(lut.size) * lut.size * lut.size * 3) return fail("nombre de lignes différent de LUT_3D_SIZE³");
+    if (lut.size < 2) return fail(oneD ? img::translate("core", "table 1D : seules les tables 3D sont prises") : img::translate("core", "pas de LUT_3D_SIZE"));
+    if (lut.size > 256) return fail(img::translate("core", "table trop grande"));
+    if (rows.size() != static_cast<size_t>(lut.size) * lut.size * lut.size * 3) return fail(img::translate("core", "nombre de lignes différent de LUT_3D_SIZE³"));
     lut.data = std::move(rows);
     return lut;
 }

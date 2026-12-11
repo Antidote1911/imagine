@@ -20,7 +20,8 @@ def c(text):
     return '"' + text.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 out = ["// Fichier produit par tools/gen_menus.py : ne pas modifier à la main.",
-       "// { chemin du menu (niveaux séparés par /), libellé ou --- pour un séparateur, raccourci, identifiant }"]
+       "// { chemin du menu (niveaux séparés par /), libellé ou --- pour un séparateur, raccourci, identifiant,",
+       "//   chemin et libellé de la version anglaise }"]
 missing = 0
 for line in (root / "photoshop_menus.tsv").read_text(encoding="utf-8").splitlines():
     if not line or line.startswith("#"):
@@ -29,6 +30,6 @@ for line in (root / "photoshop_menus.tsv").read_text(encoding="utf-8").splitline
     parts = path.split("/")
     missing += sum(1 for p in parts + [label] if p != "---" and p not in fr)
     path_fr = "/".join(fr.get(p, p) for p in parts)
-    out.append("{%s, %s, %s, %s}," % (c(path_fr), c(fr.get(label, label)), c(shortcut), c(ident)))
+    out.append("{%s, %s, %s, %s, %s, %s}," % (c(path_fr), c(fr.get(label, label)), c(shortcut), c(ident), c(path), c(label)))
 (root.parent / "src" / "ui" / "menucatalog.inc").write_text("\n".join(out) + "\n", encoding="utf-8")
-print(f"{len(out) - 2} entrées, {missing} libellés sans traduction")
+print(f"{len(out) - 3} entrées, {missing} libellés sans traduction")

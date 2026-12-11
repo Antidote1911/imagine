@@ -1,5 +1,7 @@
 #include "fileformat.h"
 
+#include "translate.h"
+
 #include <zlib.h>
 
 #include <algorithm>
@@ -522,14 +524,14 @@ std::vector<uint8_t> encodeDocument(const Document& doc)
 
 bool decodeDocument(const uint8_t* data, size_t size, Document& doc, std::string& error)
 {
-    const auto fail = [&error](const char* why) {
-        error = why;
+    const auto fail = [&error](std::string why) {
+        error = std::move(why);
         return false;
     };
     Reader r(data, size);
     const uint8_t* magic = r.take(8);
-    if (!magic || std::memcmp(magic, kMagic, 8) != 0) return fail("Ce n'est pas un fichier Imagine.");
-    if (r.u32() > kVersion) return fail("Ce fichier vient d'une version plus récente d'Imagine.");
+    if (!magic || std::memcmp(magic, kMagic, 8) != 0) return fail(img::translate("core", "Ce n'est pas un fichier Imagine."));
+    if (r.u32() > kVersion) return fail(img::translate("core", "Ce fichier vient d'une version plus récente d'Imagine."));
 
     int width = 0, height = 0, active = 0;
     uint32_t expectedLayers = 0;
@@ -556,7 +558,7 @@ bool decodeDocument(const uint8_t* data, size_t size, Document& doc, std::string
     while (r.ok() && !ended && r.left() > 0) {
         const uint8_t* tag = r.take(4);
         const uint64_t len = r.u64();
-        if (!r.ok() || len > r.left()) return fail("Le fichier est tronqué.");
+        if (!r.ok() || len > r.left()) return fail(img::translate("core", "Le fichier est tronqué."));
         Reader c(r.take(static_cast<size_t>(len)), static_cast<size_t>(len));
         const auto is = [tag](const char* name) { return std::memcmp(tag, name, 4) == 0; };
 
@@ -566,8 +568,8 @@ bool decodeDocument(const uint8_t* data, size_t size, Document& doc, std::string
             active = c.i32();
             const uint32_t tile = c.u32(), depth = c.u32();
             if (!c.ok() || w == 0 || h == 0 || w > static_cast<uint32_t>(kMaxDocumentSide) || h > static_cast<uint32_t>(kMaxDocumentSide))
-                return fail("Les dimensions du document sont invalides.");
-            if (tile != kTile || depth != 8) return fail("Ce fichier utilise un codage que cette version d'Imagine ne lit pas.");
+                return fail(img::translate("core", "Les dimensions du document sont invalides."));
+            if (tile != kTile || depth != 8) return fail(img::translate("core", "Ce fichier utilise un codage que cette version d'Imagine ne lit pas."));
             width = static_cast<int>(w);
             height = static_cast<int>(h);
             if (c.left() >= 4) {
@@ -576,11 +578,11 @@ bool decodeDocument(const uint8_t* data, size_t size, Document& doc, std::string
             }
             haveHead = true;
         } else if (is("LAYR")) {
-            if (!haveHead) return fail("Le fichier est endommagé (en-tête manquant).");
+            if (!haveHead) return fail(img::translate("core", "Le fichier est endommagé (en-tête manquant)."));
             Layer l;
             const uint32_t nameLen = c.u32();
             const uint8_t* name = c.take(nameLen);
-            if (!name) return fail("Le fichier est endommagé (calque illisible).");
+            if (!name) return fail(img::translate("core", "Le fichier est endommagé (calque illisible)."));
             l.name.assign(reinterpret_cast<const char*>(name), nameLen);
             l.visible = c.u8() != 0;
             l.opacity = c.u8();
@@ -592,17 +594,17 @@ bool decodeDocument(const uint8_t* data, size_t size, Document& doc, std::string
             l.y = c.i32();
             // Positions bornées : les calculs en pixels restent loin du dépassement d'entier
             if (std::abs(static_cast<int64_t>(l.x)) > kMaxCoord || std::abs(static_cast<int64_t>(l.y)) > kMaxCoord)
-                return fail("Le fichier est endommagé (position d'un calque invalide).");
+                return fail(img::translate("core", "Le fichier est endommagé (position d'un calque invalide)."));
             const uint32_t tiles = c.u32();
             for (uint32_t i = 0; i < tiles && c.ok(); ++i) {
                 const int tx = c.i32(), ty = c.i32();
                 if (std::abs(static_cast<int64_t>(tx)) > kMaxCoord / kTile || std::abs(static_cast<int64_t>(ty)) > kMaxCoord / kTile)
-                    return fail("Le fichier est endommagé (position d'une tuile invalide).");
+                    return fail(img::translate("core", "Le fichier est endommagé (position d'une tuile invalide)."));
                 auto t = std::make_shared<Tile>();
                 if (!c.inflateInto(t->px.data(), t->px.size())) break;
                 l.pixels.setTile(tx, ty, std::move(t));
             }
-            if (!c.ok()) return fail("Le fichier est endommagé (pixels d'un calque illisibles).");
+            if (!c.ok()) return fail(img::translate("core", "Le fichier est endommagé (pixels d'un calque illisibles)."));
             if (c.left() > 0) l.locks = c.u8() & (LockTransparency | LockPixels | LockPosition | LockAll);
             if (c.left() >= 5) {
                 const uint8_t flags = c.u8();
@@ -611,7 +613,7 @@ bool decodeDocument(const uint8_t* data, size_t size, Document& doc, std::string
                 l.background = flags & 4;
                 l.clipped = flags & 8;
                 const uint32_t depth = c.u32();
-                if (depth > 1000) return fail("Le fichier est endommagé (imbrication des groupes invalide).");
+                if (depth > 1000) return fail(img::translate("core", "Le fichier est endommagé (imbrication des groupes invalide)."));
                 l.depth = static_cast<int>(depth);
                 if (c.left() >= 1) l.fillOpacity = c.u8();
                 if (c.left() >= 1) l.color = std::min<uint8_t>(c.u8(), 11);
@@ -619,20 +621,20 @@ bool decodeDocument(const uint8_t* data, size_t size, Document& doc, std::string
             }
             layers.push_back(std::move(l));
         } else if (is("LMSK")) {
-            if (layers.empty()) return fail("Le fichier est endommagé (masque sans calque).");
+            if (layers.empty()) return fail(img::translate("core", "Le fichier est endommagé (masque sans calque)."));
             LayerMask m(c.u8());
             m.enabled = c.u8() != 0;
             m.linked = c.u8() != 0;
             m.x = c.i32();
             m.y = c.i32();
             if (std::abs(static_cast<int64_t>(m.x)) > kMaxCoord || std::abs(static_cast<int64_t>(m.y)) > kMaxCoord)
-                return fail("Le fichier est endommagé (position d'un masque invalide).");
+                return fail(img::translate("core", "Le fichier est endommagé (position d'un masque invalide)."));
             const uint32_t tiles = c.u32();
             std::vector<uint8_t> gray(static_cast<size_t>(kTile) * kTile);
             for (uint32_t i = 0; i < tiles && c.ok(); ++i) {
                 const int tx = c.i32(), ty = c.i32();
                 if (std::abs(static_cast<int64_t>(tx)) > kMaxCoord / kTile || std::abs(static_cast<int64_t>(ty)) > kMaxCoord / kTile)
-                    return fail("Le fichier est endommagé (position d'une tuile invalide).");
+                    return fail(img::translate("core", "Le fichier est endommagé (position d'une tuile invalide)."));
                 if (!c.inflateInto(gray.data(), gray.size())) break;
                 auto t = std::make_shared<Tile>();
                 for (size_t k = 0; k < gray.size(); ++k) {
@@ -644,46 +646,46 @@ bool decodeDocument(const uint8_t* data, size_t size, Document& doc, std::string
             if (c.ok() && c.left() >= 16) {
                 const double density = c.f64(), feather = c.f64();
                 if (!(density >= 0 && density <= 1) || !(feather >= 0 && feather <= 1000))
-                    return fail("Le fichier est endommagé (réglages d'un masque invalides).");
+                    return fail(img::translate("core", "Le fichier est endommagé (réglages d'un masque invalides)."));
                 m.density = static_cast<float>(density);
                 m.feather = static_cast<float>(feather);
             }
-            if (!c.ok()) return fail("Le fichier est endommagé (masque illisible).");
+            if (!c.ok()) return fail(img::translate("core", "Le fichier est endommagé (masque illisible)."));
             layers.back().mask = std::move(m);
         } else if (is("LVMK")) {
-            if (layers.empty()) return fail("Le fichier est endommagé (masque vectoriel sans calque).");
+            if (layers.empty()) return fail(img::translate("core", "Le fichier est endommagé (masque vectoriel sans calque)."));
             const uint8_t flags = c.u8();
             VectorMask m;
             m.inverted = flags & 1;
             m.enabled = flags & 2;
             m.linked = flags & 4;
-            if (!readPath(c, m.path) || !c.ok()) return fail("Le fichier est endommagé (masque vectoriel illisible).");
+            if (!readPath(c, m.path) || !c.ok()) return fail(img::translate("core", "Le fichier est endommagé (masque vectoriel illisible)."));
             if (c.left() >= 16) {
                 const double density = c.f64(), feather = c.f64();
                 if (!(density >= 0 && density <= 1) || !(feather >= 0 && feather <= 1000))
-                    return fail("Le fichier est endommagé (réglages d'un masque vectoriel invalides).");
+                    return fail(img::translate("core", "Le fichier est endommagé (réglages d'un masque vectoriel invalides)."));
                 m.density = static_cast<float>(density);
                 m.feather = static_cast<float>(feather);
             }
             layers.back().vmask = std::move(m);
             layers.back().shape = flags & 8;
         } else if (is("LTXT")) {
-            if (layers.empty()) return fail("Le fichier est endommagé (texte sans calque).");
+            if (layers.empty()) return fail(img::translate("core", "Le fichier est endommagé (texte sans calque)."));
             const auto text = decodeText(c.take(c.left()), static_cast<size_t>(len));
-            if (!text) return fail("Le fichier est endommagé (calque de texte illisible).");
+            if (!text) return fail(img::translate("core", "Le fichier est endommagé (calque de texte illisible)."));
             layers.back().text = std::make_shared<const TextContent>(*text);
         } else if (is("LFIL")) {
-            if (layers.empty()) return fail("Le fichier est endommagé (remplissage sans calque).");
+            if (layers.empty()) return fail(img::translate("core", "Le fichier est endommagé (remplissage sans calque)."));
             const auto fill = decodeFill(c.take(c.left()), static_cast<size_t>(len));
-            if (!fill) return fail("Le fichier est endommagé (calque de remplissage illisible).");
+            if (!fill) return fail(img::translate("core", "Le fichier est endommagé (calque de remplissage illisible)."));
             layers.back().fill = std::make_shared<const FillContent>(*fill);
         } else if (is("LSTK")) {
-            if (layers.empty()) return fail("Le fichier est endommagé (contour sans calque).");
+            if (layers.empty()) return fail(img::translate("core", "Le fichier est endommagé (contour sans calque)."));
             const auto stroke = decodeStroke(c.take(c.left()), static_cast<size_t>(len));
-            if (!stroke) return fail("Le fichier est endommagé (contour de forme illisible).");
+            if (!stroke) return fail(img::translate("core", "Le fichier est endommagé (contour de forme illisible)."));
             layers.back().stroke = *stroke;
         } else if (is("LADV")) {
-            if (layers.empty()) return fail("Le fichier est endommagé (options de fusion sans calque).");
+            if (layers.empty()) return fail(img::translate("core", "Le fichier est endommagé (options de fusion sans calque)."));
             AdvancedBlending a;
             a.excluded = c.u8() & 7;
             for (auto& pair : a.blendIf)
@@ -700,24 +702,24 @@ bool decodeDocument(const uint8_t* data, size_t size, Document& doc, std::string
             a.transparencyShapes = flags & 4;
             a.maskHidesEffects = flags & 8;
             a.vmaskHidesEffects = flags & 16;
-            if (!c.ok()) return fail("Le fichier est endommagé (options de fusion illisibles).");
+            if (!c.ok()) return fail(img::translate("core", "Le fichier est endommagé (options de fusion illisibles)."));
             layers.back().advanced = a;
         } else if (is("LSTY")) {
-            if (layers.empty()) return fail("Le fichier est endommagé (style sans calque).");
+            if (layers.empty()) return fail(img::translate("core", "Le fichier est endommagé (style sans calque)."));
             const auto style = decodeStyle(c.take(c.left()), static_cast<size_t>(len));
-            if (!style) return fail("Le fichier est endommagé (style de calque illisible).");
+            if (!style) return fail(img::translate("core", "Le fichier est endommagé (style de calque illisible)."));
             layers.back().style = std::make_shared<const LayerStyle>(*style);
         } else if (is("LGHT")) {
             const auto l = decodeLight(c.take(c.left()), static_cast<size_t>(len));
-            if (!l) return fail("Le fichier est endommagé (éclairage global illisible).");
+            if (!l) return fail(img::translate("core", "Le fichier est endommagé (éclairage global illisible)."));
             light = *l;
         } else if (is("LADJ")) {
-            if (layers.empty()) return fail("Le fichier est endommagé (réglage sans calque).");
+            if (layers.empty()) return fail(img::translate("core", "Le fichier est endommagé (réglage sans calque)."));
             const auto adj = decodeAdjustment(c.take(c.left()), static_cast<size_t>(len));
-            if (!adj) return fail("Le fichier est endommagé (calque de réglage illisible).");
+            if (!adj) return fail(img::translate("core", "Le fichier est endommagé (calque de réglage illisible)."));
             layers.back().adjustment = std::make_shared<const Adjustment>(*adj);
         } else if (is("SELE")) {
-            if (!haveHead) return fail("Le fichier est endommagé (en-tête manquant).");
+            if (!haveHead) return fail(img::translate("core", "Le fichier est endommagé (en-tête manquant)."));
             selection = Mask(width, height);
             const uint32_t tiles = c.u32();
             for (uint32_t i = 0; i < tiles && c.ok(); ++i) {
@@ -726,16 +728,16 @@ bool decodeDocument(const uint8_t* data, size_t size, Document& doc, std::string
                 if (!c.inflateInto(t->v.data(), t->v.size())) break;
                 selection.setTile(tx, ty, std::move(t)); // hors du document : ignorée
             }
-            if (!c.ok()) return fail("Le fichier est endommagé (sélection illisible).");
+            if (!c.ok()) return fail(img::translate("core", "Le fichier est endommagé (sélection illisible)."));
             selection.normalize();
         } else if (is("CNTG")) {
             const uint32_t n = c.u32();
-            if (n > 10000) return fail("Le fichier est endommagé (comptage illisible).");
+            if (n > 10000) return fail(img::translate("core", "Le fichier est endommagé (comptage illisible)."));
             activeCount = static_cast<int>(c.u32());
             for (uint32_t i = 0; i < n && c.ok(); ++i) {
                 CountGroup g;
                 const uint32_t len = c.u32();
-                if (len > 4096 || len > c.left()) return fail("Le fichier est endommagé (comptage illisible).");
+                if (len > 4096 || len > c.left()) return fail(img::translate("core", "Le fichier est endommagé (comptage illisible)."));
                 const uint8_t* name = c.take(len);
                 if (name) g.name.assign(reinterpret_cast<const char*>(name), len);
                 g.color.r = c.u8();
@@ -745,7 +747,7 @@ bool decodeDocument(const uint8_t* data, size_t size, Document& doc, std::string
                 g.labelSize = std::clamp<int>(c.u8(), 8, 72);
                 g.visible = c.u8() != 0;
                 const uint32_t points = c.u32();
-                if (points > c.left() / 8) return fail("Le fichier est endommagé (comptage illisible).");
+                if (points > c.left() / 8) return fail(img::translate("core", "Le fichier est endommagé (comptage illisible)."));
                 for (uint32_t k = 0; k < points; ++k) {
                     const uint32_t bx = c.u32(), by = c.u32();
                     PointF p;
@@ -755,25 +757,25 @@ bool decodeDocument(const uint8_t* data, size_t size, Document& doc, std::string
                 }
                 counts.push_back(std::move(g));
             }
-            if (!c.ok()) return fail("Le fichier est endommagé (comptage illisible).");
+            if (!c.ok()) return fail(img::translate("core", "Le fichier est endommagé (comptage illisible)."));
         } else if (is("PATH")) {
             const uint32_t n = c.u32();
             activePathRead = c.i32();
-            if (n > c.left() / 10) return fail("Le fichier est endommagé (tracés illisibles).");
+            if (n > c.left() / 10) return fail(img::translate("core", "Le fichier est endommagé (tracés illisibles)."));
             for (uint32_t i = 0; i < n && c.ok(); ++i) {
                 NamedPath np;
                 const uint32_t len = c.u32();
-                if (len > c.left()) return fail("Le fichier est endommagé (tracés illisibles).");
+                if (len > c.left()) return fail(img::translate("core", "Le fichier est endommagé (tracés illisibles)."));
                 if (const uint8_t* bytes = c.take(len)) np.name.assign(reinterpret_cast<const char*>(bytes), len);
                 np.work = c.u8() != 0;
-                if (!readPath(c, np.path)) return fail("Le fichier est endommagé (tracés illisibles).");
+                if (!readPath(c, np.path)) return fail(img::translate("core", "Le fichier est endommagé (tracés illisibles)."));
                 paths.push_back(std::move(np));
             }
-            if (!c.ok()) return fail("Le fichier est endommagé (tracés illisibles).");
+            if (!c.ok()) return fail(img::translate("core", "Le fichier est endommagé (tracés illisibles)."));
         } else if (is("ACHN")) {
             AlphaChannel ch;
             const uint32_t n = c.u32();
-            if (n > c.left()) return fail("Le fichier est endommagé (couche illisible).");
+            if (n > c.left()) return fail(img::translate("core", "Le fichier est endommagé (couche illisible)."));
             ch.name.resize(n);
             for (uint32_t i = 0; i < n; ++i) ch.name[i] = static_cast<char>(c.u8());
             for (float& v : ch.color) v = c.u8() / 255.f;
@@ -789,7 +791,7 @@ bool decodeDocument(const uint8_t* data, size_t size, Document& doc, std::string
             for (uint32_t i = 0; i < tiles && c.ok(); ++i) {
                 const int tx = c.i32(), ty = c.i32();
                 if (std::abs(static_cast<int64_t>(tx)) > kMaxCoord / kTile || std::abs(static_cast<int64_t>(ty)) > kMaxCoord / kTile)
-                    return fail("Le fichier est endommagé (position d'une tuile invalide).");
+                    return fail(img::translate("core", "Le fichier est endommagé (position d'une tuile invalide)."));
                 if (!c.inflateInto(gray.data(), gray.size())) break;
                 auto t = std::make_shared<Tile>();
                 for (size_t k = 0; k < gray.size(); ++k) {
@@ -798,11 +800,11 @@ bool decodeDocument(const uint8_t* data, size_t size, Document& doc, std::string
                 }
                 ch.plane.pixels.setTile(tx, ty, std::move(t));
             }
-            if (!c.ok()) return fail("Le fichier est endommagé (couche illisible).");
+            if (!c.ok()) return fail(img::translate("core", "Le fichier est endommagé (couche illisible)."));
             channels.push_back(std::move(ch));
         } else if (is("GUID")) {
             const uint32_t n = c.u32();
-            if (n > c.left() / 13) return fail("Le fichier est endommagé (repères illisibles).");
+            if (n > c.left() / 13) return fail(img::translate("core", "Le fichier est endommagé (repères illisibles)."));
             for (uint32_t i = 0; i < n && c.ok(); ++i) {
                 Guide g;
                 g.vertical = c.u8() != 0;
@@ -814,10 +816,10 @@ bool decodeDocument(const uint8_t* data, size_t size, Document& doc, std::string
                 if (own) g.color = col;
                 if (std::isfinite(g.position)) guides.push_back(g);
             }
-            if (!c.ok()) return fail("Le fichier est endommagé (repères illisibles).");
+            if (!c.ok()) return fail(img::translate("core", "Le fichier est endommagé (repères illisibles)."));
         } else if (is("SLIC")) {
             const uint32_t n = c.u32();
-            if (n > c.left() / 54) return fail("Le fichier est endommagé (tranches illisibles).");
+            if (n > c.left() / 54) return fail(img::translate("core", "Le fichier est endommagé (tranches illisibles)."));
             for (uint32_t i = 0; i < n && c.ok(); ++i) {
                 Slice sl;
                 sl.id = c.u32();
@@ -831,7 +833,7 @@ bool decodeDocument(const uint8_t* data, size_t size, Document& doc, std::string
                 sl.rect.h = c.i32();
                 for (std::string* t : {&sl.name, &sl.url, &sl.target, &sl.message, &sl.alt, &sl.cellText}) {
                     const uint32_t len = c.u32();
-                    if (len > c.left()) return fail("Le fichier est endommagé (tranches illisibles).");
+                    if (len > c.left()) return fail(img::translate("core", "Le fichier est endommagé (tranches illisibles)."));
                     if (const uint8_t* bytes = c.take(len)) t->assign(reinterpret_cast<const char*>(bytes), len);
                 }
                 sl.cellHtml = c.u8() != 0;
@@ -841,20 +843,20 @@ bool decodeDocument(const uint8_t* data, size_t size, Document& doc, std::string
                 sl.background = {c.u8(), c.u8(), c.u8(), c.u8()};
                 if (sl.rect.w > 0 && sl.rect.h > 0) slices.push_back(std::move(sl));
             }
-            if (!c.ok()) return fail("Le fichier est endommagé (tranches illisibles).");
+            if (!c.ok()) return fail(img::translate("core", "Le fichier est endommagé (tranches illisibles)."));
         } else if (is("SMPL")) {
             const uint32_t n = c.u32();
-            if (!c.ok() || n > 10) return fail("Le fichier est endommagé (échantillonnages de couleur illisibles).");
+            if (!c.ok() || n > 10) return fail(img::translate("core", "Le fichier est endommagé (échantillonnages de couleur illisibles)."));
             for (uint32_t i = 0; i < n; ++i) {
                 const int x = c.i32(), y = c.i32(), mode = c.u8();
                 if (!c.ok() || std::abs(static_cast<int64_t>(x)) > kMaxCoord || std::abs(static_cast<int64_t>(y)) > kMaxCoord)
-                    return fail("Le fichier est endommagé (échantillonnages de couleur illisibles).");
+                    return fail(img::translate("core", "Le fichier est endommagé (échantillonnages de couleur illisibles)."));
                 samplers.push_back({x, y, mode < 10 ? mode : 0});
             }
         } else if (is("MOVL")) {
             for (uint8_t& v : overlayColor) v = c.u8();
             overlayOpacity = std::min<uint8_t>(c.u8(), 100);
-            if (!c.ok()) return fail("Le fichier est endommagé (options d'affichage du masque illisibles).");
+            if (!c.ok()) return fail(img::translate("core", "Le fichier est endommagé (options d'affichage du masque illisibles)."));
         } else if (is("RULR")) {
             Document::RulerLine r;
             for (double* v : {&r.x1, &r.y1, &r.x2, &r.y2, &r.px, &r.py}) *v = c.f64();
@@ -875,19 +877,19 @@ bool decodeDocument(const uint8_t* data, size_t size, Document& doc, std::string
             Document::FileInfo& f = info;
             for (std::string* t : {&f.title, &f.author, &f.authorTitle, &f.description, &f.keywords, &f.copyright, &f.copyrightUrl}) {
                 const uint32_t len = c.u32();
-                if (len > c.left()) return fail("Le fichier est endommagé (informations illisibles).");
+                if (len > c.left()) return fail(img::translate("core", "Le fichier est endommagé (informations illisibles)."));
                 const uint8_t* bytes = c.take(len);
                 if (bytes) t->assign(reinterpret_cast<const char*>(bytes), len);
             }
             f.copyrightStatus = std::min<int>(c.u8(), 2);
         } else if (is("NOTE")) {
             const uint32_t n = c.u32();
-            if (n > c.left() / 19) return fail("Le fichier est endommagé (annotations illisibles).");
+            if (n > c.left() / 19) return fail(img::translate("core", "Le fichier est endommagé (annotations illisibles)."));
             for (uint32_t i = 0; i < n && c.ok(); ++i) {
                 Note note;
                 for (std::string* t : {&note.author, &note.text}) {
                     const uint32_t len = c.u32();
-                    if (len > c.left()) return fail("Le fichier est endommagé (annotations illisibles).");
+                    if (len > c.left()) return fail(img::translate("core", "Le fichier est endommagé (annotations illisibles)."));
                     const uint8_t* bytes = c.take(len);
                     if (bytes) t->assign(reinterpret_cast<const char*>(bytes), len);
                 }
@@ -899,14 +901,14 @@ bool decodeDocument(const uint8_t* data, size_t size, Document& doc, std::string
                 std::memcpy(&note.position.y, &by, 4);
                 if (std::isfinite(note.position.x) && std::isfinite(note.position.y)) notes.push_back(std::move(note));
             }
-            if (!c.ok()) return fail("Le fichier est endommagé (annotations illisibles).");
+            if (!c.ok()) return fail(img::translate("core", "Le fichier est endommagé (annotations illisibles)."));
         } else if (is("END ")) {
             ended = true;
         }
         // Tout autre bloc : ignoré
     }
-    if (!r.ok() || !ended) return fail("Le fichier est tronqué.");
-    if (!haveHead || layers.empty() || layers.size() != expectedLayers) return fail("Le fichier est endommagé (calques manquants).");
+    if (!r.ok() || !ended) return fail(img::translate("core", "Le fichier est tronqué."));
+    if (!haveHead || layers.empty() || layers.size() != expectedLayers) return fail(img::translate("core", "Le fichier est endommagé (calques manquants)."));
 
     doc = Document(width, height);
     doc.restore(std::move(layers), active, std::move(selection), false);
@@ -927,7 +929,7 @@ bool decodeDocument(const uint8_t* data, size_t size, Document& doc, std::string
     // −2 : le tracé du calque actif (masque vectoriel)
     doc.activePath = (activePathRead >= 0 && activePathRead < static_cast<int>(doc.paths.size())) || activePathRead == -2 ? activePathRead : -1;
     doc.activeCountGroup = doc.countGroups.empty() ? 0 : std::clamp(activeCount, 0, static_cast<int>(doc.countGroups.size()) - 1);
-    if (!doc.validTree()) return fail("Le fichier est endommagé (imbrication des groupes invalide).");
+    if (!doc.validTree()) return fail(img::translate("core", "Le fichier est endommagé (imbrication des groupes invalide)."));
     return true;
 }
 

@@ -29,10 +29,6 @@
 
 namespace {
 
-QString tr(const char* text)
-{
-    return QCoreApplication::translate("ImageDialogs", text);
-}
 
 QDialogButtonBox* okCancel(QDialog* dlg)
 {
@@ -45,7 +41,7 @@ QDialogButtonBox* okCancel(QDialog* dlg)
 // Poids en mémoire d'une image RVB 8 bits aplatie, comme l'affiche Photoshop.
 QString megabytes(double width, double height)
 {
-    return tr("%1 Mo").arg(QLocale().toString(width * height * 3 / (1024.0 * 1024.0), 'f', 1));
+    return QCoreApplication::translate("ImageDialogs", "%1 Mo").arg(QLocale().toString(width * height * 3 / (1024.0 * 1024.0), 'f', 1));
 }
 
 } // namespace
@@ -53,7 +49,7 @@ QString megabytes(double width, double height)
 std::optional<ImageSizeChoice> askImageSize(QWidget* parent, int width, int height, int maxSide, double ppi)
 {
     QDialog dlg(parent);
-    dlg.setWindowTitle(tr("Taille de l'image"));
+    dlg.setWindowTitle(QCoreApplication::translate("ImageDialogs", "Taille de l'image"));
     auto* grid = new QGridLayout(&dlg);
     auto* size = new QLabel;
     auto* dims = new QLabel;
@@ -66,39 +62,39 @@ std::optional<ImageSizeChoice> askImageSize(QWidget* parent, int width, int heig
     wUnit->setObjectName(QStringLiteral("imageUnit"));
     // Unités de Photoshop ; les unités physiques passent par la résolution
     for (QComboBox* u : {wUnit, hUnit})
-        u->addItems({tr("Pourcentage"), tr("Pixels"), tr("Pouces"), tr("Centimètres"), tr("Millimètres"), tr("Points"), tr("Picas")});
+        u->addItems({QCoreApplication::translate("ImageDialogs", "Pourcentage"), QCoreApplication::translate("ImageDialogs", "Pixels"), QCoreApplication::translate("ImageDialogs", "Pouces"), QCoreApplication::translate("ImageDialogs", "Centimètres"), QCoreApplication::translate("ImageDialogs", "Millimètres"), QCoreApplication::translate("ImageDialogs", "Points"), QCoreApplication::translate("ImageDialogs", "Picas")});
     auto* link = new QToolButton;
     link->setIcon(icons::get(QStringLiteral("link")));
-    link->setToolTip(tr("Conserver les proportions"));
+    link->setToolTip(QCoreApplication::translate("ImageDialogs", "Conserver les proportions"));
     link->setCheckable(true);
     link->setChecked(true);
     auto* resolution = new QDoubleSpinBox;
     resolution->setObjectName(QStringLiteral("imageResolution"));
     resolution->setDecimals(2);
     auto* resolutionUnit = new QComboBox;
-    resolutionUnit->addItems({tr("Pixels/pouce"), tr("Pixels/centimètre")});
-    auto* resample = new QCheckBox(tr("Rééchantillonnage :"));
+    resolutionUnit->addItems({QCoreApplication::translate("ImageDialogs", "Pixels/pouce"), QCoreApplication::translate("ImageDialogs", "Pixels/centimètre")});
+    auto* resample = new QCheckBox(QCoreApplication::translate("ImageDialogs", "Rééchantillonnage :"));
     resample->setObjectName(QStringLiteral("imageResample"));
     resample->setChecked(true);
     auto* method = new QComboBox;
-    method->addItem(tr("Automatique"), static_cast<int>(img::Resample::Bicubic));
+    method->addItem(QCoreApplication::translate("ImageDialogs", "Automatique"), static_cast<int>(img::Resample::Bicubic));
     method->insertSeparator(1);
-    method->addItem(tr("Bicubique (dégradés lisses)"), static_cast<int>(img::Resample::Bicubic));
-    method->addItem(tr("Au plus proche (contours nets)"), static_cast<int>(img::Resample::Nearest));
-    method->addItem(tr("Bilinéaire"), static_cast<int>(img::Resample::Bilinear));
+    method->addItem(QCoreApplication::translate("ImageDialogs", "Bicubique (dégradés lisses)"), static_cast<int>(img::Resample::Bicubic));
+    method->addItem(QCoreApplication::translate("ImageDialogs", "Au plus proche (contours nets)"), static_cast<int>(img::Resample::Nearest));
+    method->addItem(QCoreApplication::translate("ImageDialogs", "Bilinéaire"), static_cast<int>(img::Resample::Bilinear));
 
-    grid->addWidget(new QLabel(tr("Taille de l'image :")), 0, 0);
+    grid->addWidget(new QLabel(QCoreApplication::translate("ImageDialogs", "Taille de l'image :")), 0, 0);
     grid->addWidget(size, 0, 1, 1, 2);
-    grid->addWidget(new QLabel(tr("Dimensions :")), 1, 0);
+    grid->addWidget(new QLabel(QCoreApplication::translate("ImageDialogs", "Dimensions :")), 1, 0);
     grid->addWidget(dims, 1, 1, 1, 2);
-    grid->addWidget(new QLabel(tr("Largeur :")), 2, 0);
+    grid->addWidget(new QLabel(QCoreApplication::translate("ImageDialogs", "Largeur :")), 2, 0);
     grid->addWidget(w, 2, 1);
     grid->addWidget(wUnit, 2, 2);
     grid->addWidget(link, 2, 3, 2, 1);
-    grid->addWidget(new QLabel(tr("Hauteur :")), 3, 0);
+    grid->addWidget(new QLabel(QCoreApplication::translate("ImageDialogs", "Hauteur :")), 3, 0);
     grid->addWidget(h, 3, 1);
     grid->addWidget(hUnit, 3, 2);
-    grid->addWidget(new QLabel(tr("Résolution :")), 4, 0);
+    grid->addWidget(new QLabel(QCoreApplication::translate("ImageDialogs", "Résolution :")), 4, 0);
     grid->addWidget(resolution, 4, 1);
     grid->addWidget(resolutionUnit, 4, 2);
     grid->addWidget(resample, 5, 0);
@@ -128,8 +124,8 @@ std::optional<ImageSizeChoice> askImageSize(QWidget* parent, int width, int heig
         resolution->setRange(perCm ? 0.4 : 1, perCm ? 3937 : 10000);
         resolution->setValue(perCm ? res / 2.54 : res);
         size->setText(std::lround(pw) == width && std::lround(ph) == height ? megabytes(pw, ph)
-                                                                            : tr("%1 (était %2)").arg(megabytes(pw, ph), megabytes(width, height)));
-        dims->setText(tr("%1 px × %2 px").arg(std::lround(pw)).arg(std::lround(ph)));
+                                                                            : QCoreApplication::translate("ImageDialogs", "%1 (était %2)").arg(megabytes(pw, ph), megabytes(width, height)));
+        dims->setText(QCoreApplication::translate("ImageDialogs", "%1 px × %2 px").arg(std::lround(pw)).arg(std::lround(ph)));
         // Sans rééchantillonnage, les pixels ne changent pas : seule la résolution et la taille physique bougent
         wUnit->setItemData(0, resample->isChecked() ? QVariant() : QVariant(0), Qt::UserRole - 1);
         syncing = false;
@@ -201,15 +197,15 @@ std::optional<ImageSizeChoice> askImageSize(QWidget* parent, int width, int heig
 std::optional<CanvasChoice> askCanvasSize(QWidget* parent, int width, int height, int maxSide, bool hasBackground, double ppi)
 {
     QDialog dlg(parent);
-    dlg.setWindowTitle(tr("Taille de la zone de travail"));
+    dlg.setWindowTitle(QCoreApplication::translate("ImageDialogs", "Taille de la zone de travail"));
     auto* layout = new QVBoxLayout(&dlg);
 
-    auto* current = new QGroupBox(tr("Taille actuelle : %1").arg(megabytes(width, height)));
+    auto* current = new QGroupBox(QCoreApplication::translate("ImageDialogs", "Taille actuelle : %1").arg(megabytes(width, height)));
     auto* currentGrid = new QGridLayout(current);
-    currentGrid->addWidget(new QLabel(tr("Largeur :")), 0, 0);
-    currentGrid->addWidget(new QLabel(tr("%1 pixels").arg(width)), 0, 1);
-    currentGrid->addWidget(new QLabel(tr("Hauteur :")), 1, 0);
-    currentGrid->addWidget(new QLabel(tr("%1 pixels").arg(height)), 1, 1);
+    currentGrid->addWidget(new QLabel(QCoreApplication::translate("ImageDialogs", "Largeur :")), 0, 0);
+    currentGrid->addWidget(new QLabel(QCoreApplication::translate("ImageDialogs", "%1 pixels").arg(width)), 0, 1);
+    currentGrid->addWidget(new QLabel(QCoreApplication::translate("ImageDialogs", "Hauteur :")), 1, 0);
+    currentGrid->addWidget(new QLabel(QCoreApplication::translate("ImageDialogs", "%1 pixels").arg(height)), 1, 1);
     layout->addWidget(current);
 
     auto* next = new QGroupBox;
@@ -222,17 +218,17 @@ std::optional<CanvasChoice> askCanvasSize(QWidget* parent, int width, int height
     auto* hUnit = new QComboBox;
     wUnit->setObjectName(QStringLiteral("canvasUnit"));
     for (QComboBox* u : {wUnit, hUnit})
-        u->addItems({tr("Pourcentage"), tr("Pixels"), tr("Pouces"), tr("Centimètres"), tr("Millimètres"), tr("Points"), tr("Picas")});
-    auto* relative = new QCheckBox(tr("Relative"));
-    grid->addWidget(new QLabel(tr("Largeur :")), 0, 0);
+        u->addItems({QCoreApplication::translate("ImageDialogs", "Pourcentage"), QCoreApplication::translate("ImageDialogs", "Pixels"), QCoreApplication::translate("ImageDialogs", "Pouces"), QCoreApplication::translate("ImageDialogs", "Centimètres"), QCoreApplication::translate("ImageDialogs", "Millimètres"), QCoreApplication::translate("ImageDialogs", "Points"), QCoreApplication::translate("ImageDialogs", "Picas")});
+    auto* relative = new QCheckBox(QCoreApplication::translate("ImageDialogs", "Relative"));
+    grid->addWidget(new QLabel(QCoreApplication::translate("ImageDialogs", "Largeur :")), 0, 0);
     grid->addWidget(w, 0, 1);
     grid->addWidget(wUnit, 0, 2);
-    grid->addWidget(new QLabel(tr("Hauteur :")), 1, 0);
+    grid->addWidget(new QLabel(QCoreApplication::translate("ImageDialogs", "Hauteur :")), 1, 0);
     grid->addWidget(h, 1, 1);
     grid->addWidget(hUnit, 1, 2);
     grid->addWidget(relative, 2, 1);
     // Position : neuf cases, celle qui est cochée reste fixe et la zone de travail grandit autour
-    grid->addWidget(new QLabel(tr("Position :")), 3, 0, Qt::AlignTop);
+    grid->addWidget(new QLabel(QCoreApplication::translate("ImageDialogs", "Position :")), 3, 0, Qt::AlignTop);
     auto* anchors = new QButtonGroup(&dlg);
     auto* anchorGrid = new QGridLayout;
     anchorGrid->setSpacing(1);
@@ -253,9 +249,9 @@ std::optional<CanvasChoice> askCanvasSize(QWidget* parent, int width, int height
     layout->addWidget(next);
 
     auto* colorRow = new QHBoxLayout;
-    colorRow->addWidget(new QLabel(tr("Couleur d'arrière-plan de la zone de travail :")));
+    colorRow->addWidget(new QLabel(QCoreApplication::translate("ImageDialogs", "Couleur d'arrière-plan de la zone de travail :")));
     auto* color = new QComboBox;
-    color->addItems({tr("Premier plan"), tr("Arrière-plan"), tr("Blanc"), tr("Noir"), tr("Gris"), tr("Autre…")});
+    color->addItems({QCoreApplication::translate("ImageDialogs", "Premier plan"), QCoreApplication::translate("ImageDialogs", "Arrière-plan"), QCoreApplication::translate("ImageDialogs", "Blanc"), QCoreApplication::translate("ImageDialogs", "Noir"), QCoreApplication::translate("ImageDialogs", "Gris"), QCoreApplication::translate("ImageDialogs", "Autre…")});
     color->setCurrentIndex(static_cast<int>(CanvasColor::Background));
     color->setEnabled(hasBackground); // sans calque Arrière-plan, la zone ajoutée est transparente
     colorRow->addWidget(color);
@@ -285,18 +281,18 @@ std::optional<CanvasChoice> askCanvasSize(QWidget* parent, int width, int height
         }
         w->setValue(shown(nw, width));
         h->setValue(shown(nh, height));
-        next->setTitle(tr("Nouvelle taille : %1").arg(megabytes(nw, nh)));
+        next->setTitle(QCoreApplication::translate("ImageDialogs", "Nouvelle taille : %1").arg(megabytes(nw, nh)));
         syncing = false;
     };
     QObject::connect(w, &QDoubleSpinBox::valueChanged, &dlg, [&](double v) {
         if (syncing) return;
         nw = pixels(v, width);
-        next->setTitle(tr("Nouvelle taille : %1").arg(megabytes(nw, nh)));
+        next->setTitle(QCoreApplication::translate("ImageDialogs", "Nouvelle taille : %1").arg(megabytes(nw, nh)));
     });
     QObject::connect(h, &QDoubleSpinBox::valueChanged, &dlg, [&](double v) {
         if (syncing) return;
         nh = pixels(v, height);
-        next->setTitle(tr("Nouvelle taille : %1").arg(megabytes(nw, nh)));
+        next->setTitle(QCoreApplication::translate("ImageDialogs", "Nouvelle taille : %1").arg(megabytes(nw, nh)));
     });
     QObject::connect(relative, &QCheckBox::toggled, &dlg, [&] { show(); }); // la taille finale reste
     const auto unitChanged = [&](int index) {
@@ -324,22 +320,22 @@ std::optional<CanvasChoice> askCanvasSize(QWidget* parent, int width, int height
 std::optional<TrimChoice> askTrim(QWidget* parent)
 {
     QDialog dlg(parent);
-    dlg.setWindowTitle(tr("Rogner"));
+    dlg.setWindowTitle(QCoreApplication::translate("ImageDialogs", "Rogner"));
     auto* layout = new QVBoxLayout(&dlg);
-    auto* basis = new QGroupBox(tr("D'après"));
+    auto* basis = new QGroupBox(QCoreApplication::translate("ImageDialogs", "D'après"));
     auto* basisLayout = new QVBoxLayout(basis);
-    auto* transparent = new QRadioButton(tr("Pixels transparents"));
-    auto* topLeft = new QRadioButton(tr("Couleur du pixel supérieur gauche"));
-    auto* bottomRight = new QRadioButton(tr("Couleur du pixel inférieur droit"));
+    auto* transparent = new QRadioButton(QCoreApplication::translate("ImageDialogs", "Pixels transparents"));
+    auto* topLeft = new QRadioButton(QCoreApplication::translate("ImageDialogs", "Couleur du pixel supérieur gauche"));
+    auto* bottomRight = new QRadioButton(QCoreApplication::translate("ImageDialogs", "Couleur du pixel inférieur droit"));
     topLeft->setChecked(true);
     for (QRadioButton* b : {transparent, topLeft, bottomRight}) basisLayout->addWidget(b);
     layout->addWidget(basis);
-    auto* away = new QGroupBox(tr("Rogner"));
+    auto* away = new QGroupBox(QCoreApplication::translate("ImageDialogs", "Rogner"));
     auto* awayGrid = new QGridLayout(away);
-    auto* top = new QCheckBox(tr("Haut"));
-    auto* left = new QCheckBox(tr("Gauche"));
-    auto* bottom = new QCheckBox(tr("Bas"));
-    auto* right = new QCheckBox(tr("Droite"));
+    auto* top = new QCheckBox(QCoreApplication::translate("ImageDialogs", "Haut"));
+    auto* left = new QCheckBox(QCoreApplication::translate("ImageDialogs", "Gauche"));
+    auto* bottom = new QCheckBox(QCoreApplication::translate("ImageDialogs", "Bas"));
+    auto* right = new QCheckBox(QCoreApplication::translate("ImageDialogs", "Droite"));
     for (QCheckBox* c : {top, left, bottom, right}) c->setChecked(true);
     awayGrid->addWidget(top, 0, 0);
     awayGrid->addWidget(left, 0, 1);
@@ -358,17 +354,17 @@ std::optional<TrimChoice> askTrim(QWidget* parent)
 std::optional<double> askRotation(QWidget* parent)
 {
     QDialog dlg(parent);
-    dlg.setWindowTitle(tr("Rotation de la zone de travail"));
+    dlg.setWindowTitle(QCoreApplication::translate("ImageDialogs", "Rotation de la zone de travail"));
     auto* layout = new QVBoxLayout(&dlg);
     auto* row = new QHBoxLayout;
-    row->addWidget(new QLabel(tr("Angle :")));
+    row->addWidget(new QLabel(QCoreApplication::translate("ImageDialogs", "Angle :")));
     auto* angle = new QDoubleSpinBox;
     angle->setRange(-359.99, 359.99);
     angle->setDecimals(2);
     angle->setSuffix(QStringLiteral(" °"));
     row->addWidget(angle);
-    auto* cw = new QRadioButton(tr("Horaire"));
-    auto* ccw = new QRadioButton(tr("Antihoraire"));
+    auto* cw = new QRadioButton(QCoreApplication::translate("ImageDialogs", "Horaire"));
+    auto* ccw = new QRadioButton(QCoreApplication::translate("ImageDialogs", "Antihoraire"));
     cw->setChecked(true);
     row->addWidget(cw);
     row->addWidget(ccw);
@@ -382,7 +378,7 @@ void warnIfOutlineHidden(QWidget* parent, const img::Mask& selection)
 {
     if (selection.empty() || img::hasVisibleOutline(selection)) return;
     QMessageBox::warning(parent, QCoreApplication::applicationName(),
-                         tr("Avertissement : aucun pixel n'est sélectionné à plus de 50 %. Les contours de la sélection ne seront pas visibles."));
+                         QCoreApplication::translate("ImageDialogs", "Avertissement : aucun pixel n'est sélectionné à plus de 50 %. Les contours de la sélection ne seront pas visibles."));
 }
 
 std::optional<ModifyChoice> askSelectionModify(QWidget* parent, const QString& title, const QString& label, double min, double max, int decimals,
@@ -399,12 +395,12 @@ std::optional<ModifyChoice> askSelectionModify(QWidget* parent, const QString& t
     value->setDecimals(decimals);
     value->setValue(current.value);
     row->addWidget(value);
-    row->addWidget(new QLabel(tr("pixels")));
+    row->addWidget(new QLabel(QCoreApplication::translate("ImageDialogs", "pixels")));
     row->addStretch();
     layout->addLayout(row);
     QCheckBox* bounds = nullptr;
     if (boundsOption) {
-        bounds = new QCheckBox(tr("Appliquer l'effet aux limites de la zone de travail"));
+        bounds = new QCheckBox(QCoreApplication::translate("ImageDialogs", "Appliquer l'effet aux limites de la zone de travail"));
         bounds->setChecked(current.atCanvasBounds);
         layout->addWidget(bounds);
     }
@@ -417,16 +413,16 @@ std::optional<ModifyChoice> askSelectionModify(QWidget* parent, const QString& t
 std::optional<uint8_t> askLocks(QWidget* parent, uint8_t current)
 {
     QDialog dlg(parent);
-    dlg.setWindowTitle(tr("Verrouiller les calques"));
+    dlg.setWindowTitle(QCoreApplication::translate("ImageDialogs", "Verrouiller les calques"));
     auto* layout = new QVBoxLayout(&dlg);
-    auto* box = new QGroupBox(tr("Verrouiller :"));
+    auto* box = new QGroupBox(QCoreApplication::translate("ImageDialogs", "Verrouiller :"));
     auto* grid = new QGridLayout(box);
-    auto* transparency = new QCheckBox(tr("Transparence"));
-    auto* image = new QCheckBox(tr("Image"));
-    auto* position = new QCheckBox(tr("Position"));
-    auto* nesting = new QCheckBox(tr("Imbrication automatique"));
+    auto* transparency = new QCheckBox(QCoreApplication::translate("ImageDialogs", "Transparence"));
+    auto* image = new QCheckBox(QCoreApplication::translate("ImageDialogs", "Image"));
+    auto* position = new QCheckBox(QCoreApplication::translate("ImageDialogs", "Position"));
+    auto* nesting = new QCheckBox(QCoreApplication::translate("ImageDialogs", "Imbrication automatique"));
     nesting->setEnabled(false); // pas de plans de travail
-    auto* all = new QCheckBox(tr("Tout"));
+    auto* all = new QCheckBox(QCoreApplication::translate("ImageDialogs", "Tout"));
     transparency->setChecked(current & img::LockTransparency);
     image->setChecked(current & img::LockPixels);
     position->setChecked(current & img::LockPosition);
@@ -467,7 +463,7 @@ std::optional<GroupChoice> askNameModeOpacity(QWidget* parent, const QString& ti
     nameEdit->setObjectName(QStringLiteral("layerName"));
     nameEdit->selectAll();
     // Dans l'ordre de Photoshop : Nom, masque d'écrêtage, Couleur, Mode, Opacité, couleur neutre
-    auto* clip = new QCheckBox(tr("Utiliser le calque précédent pour créer un masque d'écrêtage"), &dlg);
+    auto* clip = new QCheckBox(QCoreApplication::translate("ImageDialogs", "Utiliser le calque précédent pour créer un masque d'écrêtage"), &dlg);
     clip->setObjectName(QStringLiteral("clipPrevious"));
     auto* color = new QComboBox;
     color->setObjectName(QStringLiteral("layerColor"));
@@ -486,11 +482,11 @@ std::optional<GroupChoice> askNameModeOpacity(QWidget* parent, const QString& ti
     opacity->setValue(100);
     opacity->setSuffix(QStringLiteral(" %"));
     opacity->setObjectName(QStringLiteral("layerOpacity"));
-    form->addRow(tr("Nom :"), nameEdit);
+    form->addRow(QCoreApplication::translate("ImageDialogs", "Nom :"), nameEdit);
     if (full >= 1) form->addRow(QString(), clip);
-    form->addRow(tr("Couleur :"), color);
-    form->addRow(tr("Mode :"), mode);
-    form->addRow(tr("Opacité :"), opacity);
+    form->addRow(QCoreApplication::translate("ImageDialogs", "Couleur :"), color);
+    form->addRow(QCoreApplication::translate("ImageDialogs", "Mode :"), mode);
+    form->addRow(QCoreApplication::translate("ImageDialogs", "Opacité :"), opacity);
     layout->addLayout(form);
     auto* neutral = new QCheckBox(&dlg);
     neutral->setObjectName(QStringLiteral("fillNeutral"));
@@ -498,8 +494,8 @@ std::optional<GroupChoice> askNameModeOpacity(QWidget* parent, const QString& ti
         const auto n = neutralColor(blendModeOf(mode));
         neutral->setEnabled(n.has_value());
         if (!n) neutral->setChecked(false);
-        neutral->setText(n ? tr("Remplir avec une couleur neutre pour le mode %1 (%2)").arg(mode->currentText(), n->second)
-                           : tr("(Il n'existe aucune couleur neutre pour le mode %1.)").arg(mode->currentText()));
+        neutral->setText(n ? QCoreApplication::translate("ImageDialogs", "Remplir avec une couleur neutre pour le mode %1 (%2)").arg(mode->currentText(), n->second)
+                           : QCoreApplication::translate("ImageDialogs", "(Il n'existe aucune couleur neutre pour le mode %1.)").arg(mode->currentText()));
     };
     clip->setVisible(full >= 1);
     neutral->setVisible(full >= 2);
@@ -524,12 +520,12 @@ std::optional<GroupChoice> askNameModeOpacity(QWidget* parent, const QString& ti
 
 std::optional<GroupChoice> askNewGroup(QWidget* parent, const QString& name, bool fromLayers)
 {
-    return askNameModeOpacity(parent, fromLayers ? tr("Nouveau groupe d'après des calques") : tr("Nouveau groupe"), name, true);
+    return askNameModeOpacity(parent, fromLayers ? QCoreApplication::translate("ImageDialogs", "Nouveau groupe d'après des calques") : QCoreApplication::translate("ImageDialogs", "Nouveau groupe"), name, true);
 }
 
 std::optional<GroupChoice> askNewLayer(QWidget* parent, const QString& name, int full)
 {
-    return askNameModeOpacity(parent, tr("Nouveau calque"), name, false, full);
+    return askNameModeOpacity(parent, QCoreApplication::translate("ImageDialogs", "Nouveau calque"), name, false, full);
 }
 
 std::optional<std::pair<img::Rgba8, QString>> neutralColor(img::BlendMode mode)
@@ -552,10 +548,10 @@ std::optional<std::pair<img::Rgba8, QString>> neutralColor(img::BlendMode mode)
 std::optional<bool> askDeleteGroup(QWidget* parent)
 {
     // Même question et mêmes boutons que Photoshop
-    QMessageBox box(QMessageBox::Question, tr("Imagine"), tr("Supprimer le groupe et son contenu, ou le groupe seulement ?"), QMessageBox::NoButton, parent);
-    QPushButton* all = box.addButton(tr("Groupe et contenu"), QMessageBox::DestructiveRole);
-    QPushButton* only = box.addButton(tr("Groupe seulement"), QMessageBox::AcceptRole);
-    box.addButton(tr("Annuler"), QMessageBox::RejectRole);
+    QMessageBox box(QMessageBox::Question, QCoreApplication::translate("ImageDialogs", "Imagine"), QCoreApplication::translate("ImageDialogs", "Supprimer le groupe et son contenu, ou le groupe seulement ?"), QMessageBox::NoButton, parent);
+    QPushButton* all = box.addButton(QCoreApplication::translate("ImageDialogs", "Groupe et contenu"), QMessageBox::DestructiveRole);
+    QPushButton* only = box.addButton(QCoreApplication::translate("ImageDialogs", "Groupe seulement"), QMessageBox::AcceptRole);
+    box.addButton(QCoreApplication::translate("ImageDialogs", "Annuler"), QMessageBox::RejectRole);
     box.setDefaultButton(all);
     box.exec();
     if (box.clickedButton() == all) return true;

@@ -56,7 +56,7 @@ bool multiple(FxKind k)
     return k == FxKind::Stroke || k == FxKind::InnerShadow || k == FxKind::ColorOverlay || k == FxKind::GradientOverlay || k == FxKind::DropShadow;
 }
 
-QString kindName(FxKind k) { return QString::fromUtf8(img::effectName(k)); }
+QString kindName(FxKind k) { return QString::fromStdString(img::effectName(k)); }
 
 QColor toQColor(const std::array<float, 3>& c) { return QColor::fromRgbF(c[0], c[1], c[2]); }
 std::array<float, 3> fromQColor(const QColor& q) { return {static_cast<float>(q.redF()), static_cast<float>(q.greenF()), static_cast<float>(q.blueF())}; }
@@ -675,12 +675,17 @@ void LayerStyleDialog::buildPages()
         connect(c, &QComboBox::currentIndexChanged, this, [contours, ref, edited](int i) {
             if (i >= 0) edited([&](Effect& e) { ref(e) = contours[static_cast<size_t>(i)]; });
         });
-        loaders_.push_back([this, c, ref] {
+        loaders_.push_back([this, c, ref, contours] {
             Effect* e = current();
             if (!e) return;
+            // Reconnu par sa courbe (le nom enregistré dépend de la langue de l'interface) ; Linéaire sinon
+            const img::FxContour& now = ref(*e);
             int found = 0;
-            for (int i = 0; i < c->count(); ++i)
-                if (c->itemText(i).toStdString() == ref(*e).name) found = i;
+            for (size_t i = 0; i < contours.size(); ++i)
+                if (contours[i].linear() ? now.linear() : contours[i].points == now.points && contours[i].corners == now.corners) {
+                    found = static_cast<int>(i);
+                    break;
+                }
             c->setCurrentIndex(found);
         });
     };

@@ -1,6 +1,7 @@
 #include "measure.h"
 
 #include "document.h"
+#include "translate.h"
 
 #include <algorithm>
 #include <charconv>
@@ -211,42 +212,38 @@ std::optional<SelectionMeasure> measureSelection(const Document& doc, bool withG
 
 namespace {
 
-struct PointInfo {
-    const char* key;
-    const char* name;
-};
-constexpr PointInfo kPoints[kDataPointCount] = {
-    {"label", "Étiquette"},
-    {"dateTime", "Date et heure"},
-    {"document", "Document"},
-    {"source", "Source"},
-    {"scale", "Échelle"},
-    {"scaleUnits", "Unités d'échelle"},
-    {"scaleFactor", "Facteur d'échelle"},
-    {"count", "Nombre"},
-    {"area", "Surface"},
-    {"perimeter", "Périmètre"},
-    {"circularity", "Circularité"},
-    {"height", "Hauteur"},
-    {"width", "Largeur"},
-    {"grayMin", "Valeur de gris (minimale)"},
-    {"grayMax", "Valeur de gris (maximale)"},
-    {"grayMean", "Valeur de gris (moyenne)"},
-    {"grayMedian", "Valeur de gris (médiane)"},
-    {"integratedDensity", "Densité intégrée"},
-    {"histogram", "Histogramme"},
-    {"length", "Longueur"},
-    {"angle", "Angle"},
+constexpr const char* kKeys[kDataPointCount] = {
+    "label",
+    "dateTime",
+    "document",
+    "source",
+    "scale",
+    "scaleUnits",
+    "scaleFactor",
+    "count",
+    "area",
+    "perimeter",
+    "circularity",
+    "height",
+    "width",
+    "grayMin",
+    "grayMax",
+    "grayMean",
+    "grayMedian",
+    "integratedDensity",
+    "histogram",
+    "length",
+    "angle",
 };
 
 double round4(double v) { return std::round(v * 10000) / 10000; }
 
-const char* sourceName(MeasureSource s)
+std::string sourceName(MeasureSource s)
 {
     switch (s) {
-    case MeasureSource::Ruler: return "Outil Règle";
-    case MeasureSource::Count: return "Outil Comptage";
-    default: return "Sélection";
+    case MeasureSource::Ruler: return img::translate("core", "Outil Règle");
+    case MeasureSource::Count: return img::translate("core", "Outil Comptage");
+    default: return img::translate("core", "Sélection");
     }
 }
 
@@ -269,8 +266,35 @@ void featureValues(LogRow& row, const Feature& f, size_t count, double factor)
 
 } // namespace
 
-const char* dataPointKey(DataPoint p) { return kPoints[static_cast<size_t>(p)].key; }
-const char* dataPointName(DataPoint p) { return kPoints[static_cast<size_t>(p)].name; }
+const char* dataPointKey(DataPoint p) { return kKeys[static_cast<size_t>(p)]; }
+
+std::string dataPointName(DataPoint p)
+{
+    switch (p) {
+    case DataPoint::Label: return img::translate("core", "Étiquette");
+    case DataPoint::DateTime: return img::translate("core", "Date et heure");
+    case DataPoint::Document: return img::translate("core", "Document");
+    case DataPoint::Source: return img::translate("core", "Source");
+    case DataPoint::Scale: return img::translate("core", "Échelle");
+    case DataPoint::ScaleUnits: return img::translate("core", "Unités d'échelle");
+    case DataPoint::ScaleFactor: return img::translate("core", "Facteur d'échelle");
+    case DataPoint::Count: return img::translate("core", "Nombre");
+    case DataPoint::Area: return img::translate("core", "Surface");
+    case DataPoint::Perimeter: return img::translate("core", "Périmètre");
+    case DataPoint::Circularity: return img::translate("core", "Circularité");
+    case DataPoint::Height: return img::translate("core", "Hauteur");
+    case DataPoint::Width: return img::translate("core", "Largeur");
+    case DataPoint::GrayMin: return img::translate("core", "Valeur de gris (minimale)");
+    case DataPoint::GrayMax: return img::translate("core", "Valeur de gris (maximale)");
+    case DataPoint::GrayMean: return img::translate("core", "Valeur de gris (moyenne)");
+    case DataPoint::GrayMedian: return img::translate("core", "Valeur de gris (médiane)");
+    case DataPoint::IntegratedDensity: return img::translate("core", "Densité intégrée");
+    case DataPoint::Histogram: return img::translate("core", "Histogramme");
+    case DataPoint::Length: return img::translate("core", "Longueur");
+    case DataPoint::Angle: return img::translate("core", "Angle");
+    }
+    return {};
+}
 
 std::vector<DataPoint> availableDataPoints(MeasureSource s)
 {
@@ -309,14 +333,14 @@ std::string MeasurementLog::record(const Document& doc, const std::string& docum
     else if (ruler) source = MeasureSource::Ruler;
     else if (counted > 0) source = MeasureSource::Count;
     // Le numéro n'est pris qu'une fois les lignes faites : une mesure qui échoue n'use pas d'étiquette
-    const std::string label = std::string(source == MeasureSource::Count ? "Comptage " : "Mesure ") + std::to_string(nextMeasurement + 1);
+    const std::string label = img::arg(source == MeasureSource::Count ? img::translate("core", "Comptage %1") : img::translate("core", "Mesure %1"), std::to_string(nextMeasurement + 1));
     const double factor = doc.scale.factor();
     const auto base = [&](const std::string& name) {
         LogRow r;
         r.values[DataPoint::Label] = name;
         r.values[DataPoint::DateTime] = dateTime;
         r.values[DataPoint::Document] = documentName;
-        r.values[DataPoint::Source] = std::string(sourceName(source));
+        r.values[DataPoint::Source] = sourceName(source);
         r.values[DataPoint::Scale] = doc.scale.describe();
         r.values[DataPoint::ScaleUnits] = doc.scale.units;
         r.values[DataPoint::ScaleFactor] = factor;
@@ -329,18 +353,18 @@ std::string MeasurementLog::record(const Document& doc, const std::string& docum
         for (DataPoint p : {DataPoint::GrayMin, DataPoint::GrayMax, DataPoint::GrayMean, DataPoint::GrayMedian, DataPoint::IntegratedDensity, DataPoint::Histogram})
             gray = gray || enabled(p);
         const auto m = measureSelection(doc, gray);
-        if (!m) return "La sélection est vide.";
+        if (!m) return img::translate("core", "La sélection est vide.");
         made.push_back(base(label));
         featureValues(made.back(), m->summary, m->features.size(), factor);
         if (m->features.size() > 1)
             for (size_t i = 0; i < m->features.size(); ++i) {
-                made.push_back(base("Élément " + std::to_string(i + 1)));
+                made.push_back(base(img::arg(img::translate("core", "Élément %1"), std::to_string(i + 1))));
                 featureValues(made.back(), m->features[i], 1, factor);
             }
         break;
     }
     case MeasureSource::Ruler: {
-        if (!ruler) return "Il n'y a pas de ligne de règle à mesurer.";
+        if (!ruler) return img::translate("core", "Il n'y a pas de ligne de règle à mesurer.");
         made.push_back(base(label));
         made.back().values[DataPoint::Count] = 1.0;
         made.back().values[DataPoint::Length] = round4(std::hypot(ruler->end.x - ruler->start.x, ruler->end.y - ruler->start.y) * factor);
@@ -360,8 +384,9 @@ std::string MeasurementLog::record(const Document& doc, const std::string& docum
         any = any || !r.values.empty();
     }
     if (!any)
-        return std::string("Aucun point de données de mesure n'est actuellement activé pour : ") + sourceName(source) +
-               ".\nLes points de données doivent être définis avant de pouvoir enregistrer des mesures.";
+        return img::arg(img::translate("core", "Aucun point de données de mesure n'est actuellement activé pour : %1.\n"
+                                               "Les points de données doivent être définis avant de pouvoir enregistrer des mesures."),
+                        sourceName(source));
     ++nextMeasurement;
     for (LogRow& r : made) {
         r.id = ++nextRow;
@@ -436,7 +461,7 @@ std::string MeasurementLog::csv(const std::vector<uint64_t>& ids) const
         if (std::any_of(chosen.begin(), chosen.end(), [&](const LogRow* r) { return r->values.contains(p); })) cols.push_back(p);
     }
     std::string out;
-    for (size_t i = 0; i < cols.size(); ++i) out += (i ? "," : "") + field(std::string(dataPointName(cols[i])));
+    for (size_t i = 0; i < cols.size(); ++i) out += (i ? "," : "") + field(dataPointName(cols[i]));
     out += '\n';
     for (const LogRow* r : chosen) {
         for (size_t i = 0; i < cols.size(); ++i) {

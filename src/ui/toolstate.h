@@ -1,6 +1,7 @@
 // Outils (ceux de Photoshop, dans l'ordre de sa barre d'outils) et leur état, partagé par tous les documents.
 #pragma once
 
+#include "core/translate.h"
 #include "core/stroke.h"
 #include "core/arthistory.h"
 #include "core/heal.h"
@@ -192,7 +193,7 @@ struct WandSettings {
 };
 struct GradientSettings {
     // Dégradé choisi : par défaut « Premier plan vers arrière-plan », comme dans Photoshop
-    img::GradientPreset preset{"Premier plan vers arrière-plan", {{0, img::GradientPreset::Source::Foreground, {}}, {1, img::GradientPreset::Source::Background, {}}}, {}};
+    img::GradientPreset preset{img::translate("core", "Premier plan vers arrière-plan"), {{0, img::GradientPreset::Source::Foreground, {}}, {1, img::GradientPreset::Source::Background, {}}}, {}};
     img::GradientType type = img::GradientType::Linear;
     bool reverse = false, dither = true;
     bool transparency = true; // décochée : les arrêts d'opacité sont ignorés

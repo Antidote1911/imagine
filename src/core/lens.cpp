@@ -1,6 +1,7 @@
 #include "lens.h"
 
 #include "parallel.h"
+#include "translate.h"
 
 #include <algorithm>
 #include <cmath>
@@ -39,7 +40,7 @@ LensProfile genericLensProfile(double focal)
     const double t = (std::log(f) - std::log(a[0])) / (std::log(b[0]) - std::log(a[0]));
     const auto l = [t](double x, double y) { return x + (y - x) * t; };
     LensProfile p;
-    p.name = std::format("Objectif générique ({:.0f} mm équivalent)", focal);
+    p.name = img::arg(img::translate("core", "Objectif générique (%1 mm équivalent)"), std::format("{:.0f}", focal));
     p.k1 = l(a[1], b[1]);
     p.k2 = l(a[2], b[2]);
     p.vignette = {l(a[3], b[3]), l(a[4], b[4]), 0.0};

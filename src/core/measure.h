@@ -57,7 +57,7 @@ enum class DataPoint : uint8_t {
 };
 constexpr int kDataPointCount = 21;
 const char* dataPointKey(DataPoint p);        // « area »… (clé de PhotoCraft)
-const char* dataPointName(DataPoint p);       // titre de colonne de Photoshop en français
+std::string dataPointName(DataPoint p);       // titre de colonne de Photoshop, traduit
 
 enum class MeasureSource : uint8_t { Selection, Ruler, Count };
 // Points de données que propose une source : les communs, puis ceux de la source

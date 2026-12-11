@@ -1,6 +1,7 @@
 #include "pattern.h"
 
 #include "layermask.h"
+#include "translate.h"
 
 #include <algorithm>
 #include <cmath>
@@ -47,16 +48,16 @@ std::array<float, 3> g(float v) { return {v, v, v}; }
 std::vector<PatternGroup> builtinPatterns()
 {
     std::vector<Pattern> geometric = {
-        procedural("Damier", 16, 16, [](uint32_t x, uint32_t y) { return g((x / 8 + y / 8) % 2 == 0 ? 0.8f : 1.0f); }),
-        procedural("Lignes diagonales", 8, 8, [](uint32_t x, uint32_t y) { return g((x + y) % 8 < 2 ? 0.2f : 1.0f); }),
-        procedural("Points", 12, 12, [](uint32_t x, uint32_t y) {
+        procedural(img::translate("core", "Damier"), 16, 16, [](uint32_t x, uint32_t y) { return g((x / 8 + y / 8) % 2 == 0 ? 0.8f : 1.0f); }),
+        procedural(img::translate("core", "Lignes diagonales"), 8, 8, [](uint32_t x, uint32_t y) { return g((x + y) % 8 < 2 ? 0.2f : 1.0f); }),
+        procedural(img::translate("core", "Points"), 12, 12, [](uint32_t x, uint32_t y) {
             const float dx = static_cast<float>(x) + 0.5f - 6, dy = static_cast<float>(y) + 0.5f - 6;
             return g(std::clamp(std::sqrt(dx * dx + dy * dy) - 3.0f, 0.0f, 1.0f));
         }),
-        procedural("Grille", 16, 16, [](uint32_t x, uint32_t y) { return g(x == 0 || y == 0 ? 0.55f : 1.0f); }),
+        procedural(img::translate("core", "Grille"), 16, 16, [](uint32_t x, uint32_t y) { return g(x == 0 || y == 0 ? 0.55f : 1.0f); }),
     };
     std::vector<Pattern> textures = {
-        procedural("Briques", 32, 16, [](uint32_t x, uint32_t y) -> std::array<float, 3> {
+        procedural(img::translate("core", "Briques"), 32, 16, [](uint32_t x, uint32_t y) -> std::array<float, 3> {
             const uint32_t row = y / 8;
             const uint32_t xo = (x + (row % 2 == 1 ? 8 : 0)) % 16;
             const bool mortar = y % 8 == 7 || xo == 15;
@@ -64,13 +65,13 @@ std::vector<PatternGroup> builtinPatterns()
             if (mortar) return {0.78f + n, 0.76f + n, 0.72f + n};
             return {0.62f + n, 0.27f + n * 0.5f, 0.2f};
         }),
-        procedural("Tissage", 16, 16, [](uint32_t x, uint32_t y) -> std::array<float, 3> {
+        procedural(img::translate("core", "Tissage"), 16, 16, [](uint32_t x, uint32_t y) -> std::array<float, 3> {
             const bool over = ((x / 4) + (y / 4)) % 2 == 0;
             const float t = over ? static_cast<float>(y % 4) / 3.0f : static_cast<float>(x % 4) / 3.0f;
             const float v = 0.55f + 0.35f * (1.0f - std::abs(2.0f * t - 1.0f));
             return {v, v * 0.92f, v * 0.8f};
         }),
-        procedural("Grain de papier", 64, 64, [](uint32_t x, uint32_t y) {
+        procedural(img::translate("core", "Grain de papier"), 64, 64, [](uint32_t x, uint32_t y) {
             // Deux octaves de bruit de valeurs lissé (se raccorde à 64 px)
             const auto oct = [x, y](uint32_t cell, uint32_t seed) {
                 const uint32_t cx = x / cell, cy = y / cell, n = 64 / cell;
@@ -85,7 +86,7 @@ std::vector<PatternGroup> builtinPatterns()
             return g(0.78f + 0.14f * oct(8, 1) + 0.08f * oct(2, 2));
         }),
     };
-    return {{"Géométriques", std::move(geometric)}, {"Textures", std::move(textures)}};
+    return {{img::translate("core", "Géométriques"), std::move(geometric)}, {img::translate("core", "Textures"), std::move(textures)}};
 }
 
 Rect fillPattern(Plane& layer, Rect area, const Pattern& pattern, const Mask& selection, const FillOptions& options, bool gray)

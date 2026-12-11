@@ -2,6 +2,7 @@
 
 #include "document.h"
 #include "geometry.h"
+#include "translate.h"
 
 #include <algorithm>
 #include <cmath>
@@ -65,7 +66,7 @@ std::optional<std::string> positionLocked(const Document& doc, const std::vector
     if (doc.hasSelection()) return std::nullopt;
     for (int i : layers) {
         const Layer& l = doc.layer(i);
-        if ((l.locks & (LockPosition | LockAll)) && !l.background) return "Le calque « " + l.name + " » est verrouillé.";
+        if ((l.locks & (LockPosition | LockAll)) && !l.background) return img::arg(img::translate("core", "Le calque « %1 » est verrouillé."), l.name);
     }
     return std::nullopt;
 }
@@ -75,7 +76,7 @@ AlignResult applyMoves(Document& doc, const std::vector<std::tuple<int, int, int
 {
     for (const auto& [i, dx, dy] : moves)
         if ((dx || dy) && ((doc.layer(i).locks & (LockPosition | LockAll)) || doc.layer(i).background))
-            return {false, "Le calque « " + doc.layer(i).name + " » est verrouillé.", 0};
+            return {false, img::arg(img::translate("core", "Le calque « %1 » est verrouillé."), doc.layer(i).name), 0};
     AlignResult r{true, {}, 0};
     for (const auto& [i, dx, dy] : moves)
         if (dx || dy) {
@@ -100,7 +101,7 @@ AlignResult alignLayers(Document& doc, const std::vector<int>& layers, AlignEdge
 {
     if (const auto refusal = positionLocked(doc, layers)) return {false, *refusal, 0};
     const auto list = items(doc, layers);
-    if (list.empty()) return {false, "Les calques choisis n'ont pas de contenu à aligner.", 0};
+    if (list.empty()) return {false, img::translate("core", "Les calques choisis n'ont pas de contenu à aligner."), 0};
     Rect target;
     bool fromSelection = false;
     if (doc.hasSelection() && !doc.selection().bounds().empty()) {
@@ -130,7 +131,7 @@ AlignResult distributeLayers(Document& doc, const std::vector<int>& layers, int 
 {
     if (const auto refusal = positionLocked(doc, layers)) return {false, *refusal, 0};
     auto list = items(doc, layers);
-    if (list.size() < 3) return {false, "La répartition demande au moins trois calques avec un contenu.", 0};
+    if (list.size() < 3) return {false, img::translate("core", "La répartition demande au moins trois calques avec un contenu."), 0};
     const size_t n = list.size();
     std::vector<std::tuple<int, int, int>> moves;
     if (kind >= 6) {

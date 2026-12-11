@@ -14,6 +14,7 @@
 #include "core/layermask.h"
 #include "core/stack.h"
 #include "core/pathexport.h"
+#include "i18n.h"
 #include "core/lutexport.h"
 
 #include "newdocdialog.h"
@@ -191,9 +192,12 @@ const QStringList kBuiltinWorkspaces = {QStringLiteral("essentials"), QStringLit
                                         QStringLiteral("pixelArt"), QStringLiteral("graphicAndWeb"), QStringLiteral("motion")};
 constexpr int kLayoutVersion = 12; // à augmenter quand les panneaux changent : l'ancienne disposition est ignorée
 
-// Arborescence des menus de Photoshop, en français (tools/gen_menus.py).
+// Arborescence des menus de Photoshop, en français et en anglais (tools/gen_menus.py).
 struct MenuEntry {
-    const char *path, *label, *shortcut, *id;
+    const char *pathFr, *labelFr, *shortcut, *id, *pathEn, *labelEn;
+    // Chemin et libellé dans la langue de l'interface
+    QString path() const { return QString::fromUtf8(i18n::english() ? pathEn : pathFr); }
+    const char* label() const { return i18n::english() ? labelEn : labelFr; }
 };
 const MenuEntry kMenus[] = {
 #include "menucatalog.inc"
@@ -2742,12 +2746,12 @@ void MainWindow::createMenus()
     };
 
     for (const MenuEntry& e : kMenus) {
-        QMenu* menu = menuFor(QString::fromUtf8(e.path));
-        if (qstrcmp(e.label, "---") == 0) {
+        QMenu* menu = menuFor(e.path());
+        if (qstrcmp(e.label(), "---") == 0) {
             menu->addSeparator();
             continue;
         }
-        const QString id = QLatin1String(e.id), label = QString::fromUtf8(e.label);
+        const QString id = QLatin1String(e.id), label = QString::fromUtf8(e.label());
         // Une commande présente dans deux menus (Raccourcis clavier…) est la même action
         if (QAction* twice = commands_.value(id)) {
             menu->addAction(twice);
@@ -6880,7 +6884,7 @@ std::vector<SearchEntry> MainWindow::searchEntries()
         seen.insert(id);
         SearchEntry e;
         e.title = a->text().remove(QLatin1Char('&'));
-        e.where = QString::fromUtf8(m.path).replace(QLatin1Char('/'), QStringLiteral(" › "));
+        e.where = m.path().replace(QLatin1Char('/'), QStringLiteral(" › "));
         e.shortcut = a->shortcut().toString(QKeySequence::NativeText);
         e.icon = a->icon();
         e.enabled = a->isEnabled();
@@ -6978,13 +6982,13 @@ void MainWindow::editShortcuts(int tab)
 {
     std::vector<ShortcutEntry> entries;
     for (const MenuEntry& e : kMenus) {
-        if (qstrcmp(e.label, "---") == 0) continue;
+        if (qstrcmp(e.label(), "---") == 0) continue;
         const QString id = QLatin1String(e.id);
         QAction* a = commands_.value(id);
         if (!a) continue;
         const QString keys = done_.contains(id) ? a->shortcut().toString(QKeySequence::PortableText)
                                                 : QKeySequence(a->text().section(QLatin1Char('\t'), 1), QKeySequence::NativeText).toString(QKeySequence::PortableText);
-        entries.push_back({id, QString::fromUtf8(e.path), labels_.value(id), defaultKeys_.value(id), keys, a->property(ColorMenu::kHidden).toBool(),
+        entries.push_back({id, e.path(), labels_.value(id), defaultKeys_.value(id), keys, a->property(ColorMenu::kHidden).toBool(),
                            a->property(ColorMenu::kColor).toInt()});
     }
     const auto result = askShortcuts(this, entries, tab);

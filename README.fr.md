@@ -7,7 +7,19 @@
 réactive ; l'avancement est suivi dans [todo.md](todo.md).
 
 La ressemblance avec Photoshop est une priorité : les panneaux, les options et les outils sont organisés
-comme dans Photoshop.
+comme dans Photoshop. L'interface existe en français et en anglais, avec le vocabulaire de la version
+correspondante de Photoshop.
+
+## Téléchargement
+
+Les versions prêtes à l'emploi sont sur la page [Releases](https://github.com/Antidote1911/imagine/releases) :
+
+- **Linux** : `Imagine-<version>-linux-x86_64.AppImage` — le rendre exécutable (`chmod +x`) puis le lancer.
+- **Windows** : `Imagine-<version>-windows-x64.zip` — le décompresser où l'on veut et lancer `imagine.exe`.
+
+Au premier lancement, la langue suit celle du système (le français si le système est en français, sinon
+l'anglais) ; elle se change dans Edition › Préférences › Interface › Langue de l'interface (au prochain
+lancement).
 
 ## État (version 0.1)
 
@@ -233,6 +245,11 @@ sudo cmake --install build
 
 Sous Arch Linux, `packaging/arch/PKGBUILD` construit le paquet `imagine-git` depuis ce dépôt
 (`cd packaging/arch && makepkg -si`).
+
+Traductions : les sources sont écrites en français ; `translations/imagine_en.ts` contient la version
+anglaise (Qt Linguist). Après un changement des textes de l'interface, lancer
+`lupdate -source-language fr_FR -locations none -no-obsolete src -ts translations/imagine_en.ts` puis remplir les nouvelles entrées. `IMAGINE_LANG=en` ou
+`IMAGINE_LANG=fr` impose une langue sans toucher aux préférences.
 
 Sans carte graphique utilisable, l'affichage passe seul en mode logiciel ; la case « Utiliser le processeur graphique » des préférences (Performances) ou `IMAGINE_SOFTWARE=1` le force.
 

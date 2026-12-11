@@ -1706,8 +1706,10 @@ de Photoshop, à relire avec un vrai Photoshop français sous les yeux).
 - [ ] Ligne de commande et pilotage externe (PhotoCraft : `photocraft-cli` et serveur MCP)
 - [ ] Modules d'extension
 - [ ] Impression
-- [ ] Traductions (PhotoCraft : 12 langues)
-- [ ] Windows et macOS
+- [x] Traductions : français (langue des sources) et anglais (`translations/imagine_en.ts`), choix dans
+      Préférences › Interface ; les autres langues de PhotoCraft (12) restent à faire
+- [x] Windows : archive construite par `.github/workflows/release.yml` (MSYS2, MinGW) ; macOS reste à faire
+- [ ] macOS
 
 ## 6. Où faire mieux que PhotoCraft
 

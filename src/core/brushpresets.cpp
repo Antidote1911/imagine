@@ -1,5 +1,7 @@
 #include "brushpresets.h"
 
+#include "translate.h"
+
 namespace img {
 
 namespace {
@@ -14,7 +16,7 @@ BrushDynamic pressure(float minimum = 0)
 
 std::vector<BrushPreset> build()
 {
-    const std::string general = "Formes générales";
+    const std::string general = img::translate("core", "Formes générales");
     BrushSettings base;
     base.pressureSize = false;
     base.spacing = 0.25f;
@@ -37,39 +39,39 @@ std::vector<BrushPreset> build()
         return b;
     };
     std::vector<BrushPreset> out;
-    const auto round = [&](const char* name, const BrushSettings& b) { out.push_back({name, general, b, false, false}); };
-    const auto plain = [&](const char* name, const BrushSettings& b) { out.push_back({name, general, b, true, false}); };
+    const auto round = [&](std::string name, const BrushSettings& b) { out.push_back({std::move(name), general, b, false, false}); };
+    const auto plain = [&](std::string name, const BrushSettings& b) { out.push_back({std::move(name), general, b, true, false}); };
     // Les paires de Photoshop d'abord : simple, taille selon la pression, opacité, opacité et flux
-    round("Rond flou", with(base, 45, 0));
-    round("Rond dur", with(hard, 30, 1));
-    round("Rond flou Taille selon la pression", sizeDyn(with(base, 45, 0)));
-    round("Rond dur Taille selon la pression", sizeDyn(with(hard, 30, 1)));
-    round("Rond flou Opacité selon la pression", transfer(with(base, 45, 0), pressure(), {}));
-    round("Rond dur Opacité selon la pression", transfer(with(hard, 30, 1), pressure(), {}));
-    round("Rond flou Opacité et flux selon la pression", transfer(with(base, 45, 0), pressure(), pressure(0.2f)));
-    round("Rond dur Opacité et flux selon la pression", transfer(with(hard, 30, 0.9f), pressure(), pressure(0.2f)));
+    round(img::translate("core", "Rond flou"), with(base, 45, 0));
+    round(img::translate("core", "Rond dur"), with(hard, 30, 1));
+    round(img::translate("core", "Rond flou Taille selon la pression"), sizeDyn(with(base, 45, 0)));
+    round(img::translate("core", "Rond dur Taille selon la pression"), sizeDyn(with(hard, 30, 1)));
+    round(img::translate("core", "Rond flou Opacité selon la pression"), transfer(with(base, 45, 0), pressure(), {}));
+    round(img::translate("core", "Rond dur Opacité selon la pression"), transfer(with(hard, 30, 1), pressure(), {}));
+    round(img::translate("core", "Rond flou Opacité et flux selon la pression"), transfer(with(base, 45, 0), pressure(), pressure(0.2f)));
+    round(img::translate("core", "Rond dur Opacité et flux selon la pression"), transfer(with(hard, 30, 0.9f), pressure(), pressure(0.2f)));
     // Formes propres à PhotoCraft, rangées après
-    round("Rond dur fin", with(hard, 5, 1));
+    round(img::translate("core", "Rond dur fin"), with(hard, 5, 1));
     BrushSettings large = with(base, 300, 0);
     large.spacing = 0.15f;
-    round("Rond flou grand", large);
+    round(img::translate("core", "Rond flou grand"), large);
     BrushSettings air = with(base, 80, 0);
     air.flow = 0.1f;
     air.spacing = 0.1f;
     air.buildUp = true;
     air.buildUpRate = 25;
-    plain("Aérographe flou", air);
+    plain(img::translate("core", "Aérographe flou"), air);
     BrushSettings airFlow = with(base, 120, 0);
     airFlow.flow = 0.15f;
     airFlow.spacing = 0.1f;
     airFlow.buildUp = true;
     airFlow.buildUpRate = 30;
-    plain("Aérographe Flux selon la pression", transfer(airFlow, {}, pressure()));
+    plain(img::translate("core", "Aérographe Flux selon la pression"), transfer(airFlow, {}, pressure()));
     BrushSettings flat = with(base, 28, 1);
     flat.roundness = 0.2f;
     flat.angle = 45;
     flat.spacing = 0.05f;
-    plain("Calligraphie plate", flat);
+    plain(img::translate("core", "Calligraphie plate"), flat);
     return out;
 }
 
@@ -83,7 +85,7 @@ const std::vector<BrushPreset>& builtinBrushPresets()
 
 const std::vector<std::string>& brushPresetGroups()
 {
-    static const std::vector<std::string> groups = {"Formes générales"};
+    static const std::vector<std::string> groups = {img::translate("core", "Formes générales")};
     return groups;
 }
 

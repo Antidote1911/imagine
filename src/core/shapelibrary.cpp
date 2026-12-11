@@ -3,6 +3,7 @@
 #include <charconv>
 
 #include "shapes.h"
+#include "translate.h"
 
 #include <cmath>
 #include <cstdio>
@@ -218,55 +219,55 @@ std::string shapeToText(const Path& path)
 
 std::vector<ShapeGroup> builtinShapes()
 {
-    const auto mk = [](std::vector<std::pair<const char*, std::string>> list) {
+    const auto mk = [](std::vector<std::pair<std::string, std::string>> list) {
         std::vector<ShapePreset> out;
         for (auto& [n, src] : list)
-            if (auto p = parseShape(src)) out.push_back({n, std::move(*p)});
+            if (auto p = parseShape(src)) out.push_back({std::move(n), std::move(*p)});
         return out;
     };
     return {
-        {"Symboles",
-         mk({{"Cœur", "M 50 92 C 20 70 0 52 0 30 C 0 12 14 0 28 0 C 40 0 47 8 50 16 C 53 8 60 0 72 0 C 86 0 100 12 100 30 C 100 52 80 70 50 92 Z"},
-             {"Étoile", star(5, 0.4, 0)},
-             {"Étoile à six branches", star(6, 0.55, 0)},
-             {"Éclat", star(16, 0.72, 0)},
-             {"Coche", "M 5 55 L 20 40 L 38 58 L 82 12 L 97 27 L 38 88 Z"},
-             {"Croix", "M 20 5 L 50 35 L 80 5 L 95 20 L 65 50 L 95 80 L 80 95 L 50 65 L 20 95 L 5 80 L 35 50 L 5 20 Z"},
-             {"Plus", "M 38 0 L 62 0 L 62 38 L 100 38 L 100 62 L 62 62 L 62 100 L 38 100 L 38 62 L 0 62 L 0 38 L 38 38 Z"},
-             {"Anneau", "O 50 50 50 ! O 50 50 32"},
-             {"Éclair", "M 58 0 L 18 56 L 44 56 L 34 100 L 82 38 L 55 38 L 70 0 Z"},
-             {"Losange", "M 50 0 L 90 50 L 50 100 L 10 50 Z"}})},
-        {"Flèches",
-         mk({{"Flèche droite", "M 0 35 L 55 35 L 55 15 L 100 50 L 55 85 L 55 65 L 0 65 Z"},
-             {"Flèche gauche", "M 100 35 L 45 35 L 45 15 L 0 50 L 45 85 L 45 65 L 100 65 Z"},
-             {"Flèche haut", "M 35 100 L 35 45 L 15 45 L 50 0 L 85 45 L 65 45 L 65 100 Z"},
-             {"Flèche bas", "M 35 0 L 35 55 L 15 55 L 50 100 L 85 55 L 65 55 L 65 0 Z"},
-             {"Double flèche", "M 0 50 L 25 20 L 25 38 L 75 38 L 75 20 L 100 50 L 75 80 L 75 62 L 25 62 L 25 80 Z"},
-             {"Chevron", "M 10 0 L 45 0 L 95 50 L 45 100 L 10 100 L 60 50 Z"},
-             {"Flèche courbe", "M 8 92 C 8 45 35 22 68 22 L 68 4 L 98 34 L 68 64 L 68 44 C 48 44 30 58 30 92 Z"}})},
-        {"Bulles",
-         mk({{"Bulle", "M 15 5 L 85 5 C 93 5 100 12 100 20 L 100 60 C 100 68 93 75 85 75 L 45 75 L 20 98 L 25 75 L 15 75 C 7 75 0 68 0 60 L 0 20 C 0 12 7 5 15 5 Z"},
-             {"Bulle ronde", "M 50 5 C 78 5 100 22 100 42 C 100 62 78 79 50 79 C 44 79 38 78 33 77 L 12 95 L 18 72 C 7 65 0 54 0 42 C 0 22 22 5 50 5 Z"},
-             {"Bulle de pensée", "M 50 5 C 78 5 100 20 100 38 C 100 56 78 71 50 71 C 22 71 0 56 0 38 C 0 20 22 5 50 5 Z O 22 82 8 O 9 95 5"},
-             {"Bulle de cri", shout()}})},
-        {"Nature",
-         mk({{"Feuille", "M 50 0 C 80 20 95 50 80 75 C 72 88 60 92 53 92 L 53 100 L 47 100 L 47 92 C 40 92 28 88 20 75 C 5 50 20 20 50 0 Z ! M 48.5 22 L 51.5 22 "
+        {img::translate("core", "Symboles"),
+         mk({{img::translate("core", "Cœur"), "M 50 92 C 20 70 0 52 0 30 C 0 12 14 0 28 0 C 40 0 47 8 50 16 C 53 8 60 0 72 0 C 86 0 100 12 100 30 C 100 52 80 70 50 92 Z"},
+             {img::translate("core", "Étoile"), star(5, 0.4, 0)},
+             {img::translate("core", "Étoile à six branches"), star(6, 0.55, 0)},
+             {img::translate("core", "Éclat"), star(16, 0.72, 0)},
+             {img::translate("core", "Coche"), "M 5 55 L 20 40 L 38 58 L 82 12 L 97 27 L 38 88 Z"},
+             {img::translate("core", "Croix"), "M 20 5 L 50 35 L 80 5 L 95 20 L 65 50 L 95 80 L 80 95 L 50 65 L 20 95 L 5 80 L 35 50 L 5 20 Z"},
+             {img::translate("core", "Plus"), "M 38 0 L 62 0 L 62 38 L 100 38 L 100 62 L 62 62 L 62 100 L 38 100 L 38 62 L 0 62 L 0 38 L 38 38 Z"},
+             {img::translate("core", "Anneau"), "O 50 50 50 ! O 50 50 32"},
+             {img::translate("core", "Éclair"), "M 58 0 L 18 56 L 44 56 L 34 100 L 82 38 L 55 38 L 70 0 Z"},
+             {img::translate("core", "Losange"), "M 50 0 L 90 50 L 50 100 L 10 50 Z"}})},
+        {img::translate("core", "Flèches"),
+         mk({{img::translate("core", "Flèche droite"), "M 0 35 L 55 35 L 55 15 L 100 50 L 55 85 L 55 65 L 0 65 Z"},
+             {img::translate("core", "Flèche gauche"), "M 100 35 L 45 35 L 45 15 L 0 50 L 45 85 L 45 65 L 100 65 Z"},
+             {img::translate("core", "Flèche haut"), "M 35 100 L 35 45 L 15 45 L 50 0 L 85 45 L 65 45 L 65 100 Z"},
+             {img::translate("core", "Flèche bas"), "M 35 0 L 35 55 L 15 55 L 50 100 L 85 55 L 65 55 L 65 0 Z"},
+             {img::translate("core", "Double flèche"), "M 0 50 L 25 20 L 25 38 L 75 38 L 75 20 L 100 50 L 75 80 L 75 62 L 25 62 L 25 80 Z"},
+             {img::translate("core", "Chevron"), "M 10 0 L 45 0 L 95 50 L 45 100 L 10 100 L 60 50 Z"},
+             {img::translate("core", "Flèche courbe"), "M 8 92 C 8 45 35 22 68 22 L 68 4 L 98 34 L 68 64 L 68 44 C 48 44 30 58 30 92 Z"}})},
+        {img::translate("core", "Bulles"),
+         mk({{img::translate("core", "Bulle"), "M 15 5 L 85 5 C 93 5 100 12 100 20 L 100 60 C 100 68 93 75 85 75 L 45 75 L 20 98 L 25 75 L 15 75 C 7 75 0 68 0 60 L 0 20 C 0 12 7 5 15 5 Z"},
+             {img::translate("core", "Bulle ronde"), "M 50 5 C 78 5 100 22 100 42 C 100 62 78 79 50 79 C 44 79 38 78 33 77 L 12 95 L 18 72 C 7 65 0 54 0 42 C 0 22 22 5 50 5 Z"},
+             {img::translate("core", "Bulle de pensée"), "M 50 5 C 78 5 100 20 100 38 C 100 56 78 71 50 71 C 22 71 0 56 0 38 C 0 20 22 5 50 5 Z O 22 82 8 O 9 95 5"},
+             {img::translate("core", "Bulle de cri"), shout()}})},
+        {img::translate("core", "Nature"),
+         mk({{img::translate("core", "Feuille"), "M 50 0 C 80 20 95 50 80 75 C 72 88 60 92 53 92 L 53 100 L 47 100 L 47 92 C 40 92 28 88 20 75 C 5 50 20 20 50 0 Z ! M 48.5 22 L 51.5 22 "
                          "L 51.5 88 L 48.5 88 Z"},
-             {"Soleil", sun()},
-             {"Croissant de lune", "O 45 50 45 ! O 66 40 38"},
-             {"Nuage", "M 25 80 C 10 80 0 70 0 58 C 0 46 10 37 22 37 C 24 20 38 10 54 10 C 70 10 82 20 85 34 C 95 35 100 45 100 57 C 100 70 90 80 78 80 Z"},
-             {"Goutte", "M 50 0 C 60 25 85 45 85 68 C 85 87 69 100 50 100 C 31 100 15 87 15 68 C 15 45 40 25 50 0 Z"},
-             {"Fleur", flower()},
-             {"Arbre", "M 50 0 L 85 45 L 68 45 L 92 75 L 56 75 L 56 100 L 44 100 L 44 75 L 8 75 L 32 45 L 15 45 Z"}})},
-        {"Animaux",
-         mk({{"Poisson", "M 0 50 C 15 25 45 15 70 32 L 96 12 L 88 50 L 96 88 L 70 68 C 45 85 15 75 0 50 Z ! O 20 45 4"},
-             {"Chat", "M 15 10 L 35 30 C 45 27 55 27 65 30 L 85 10 L 88 50 C 92 75 72 95 50 95 C 28 95 8 75 12 50 Z ! O 36 58 6 ! O 64 58 6"},
-             {"Oiseau", "M 0 40 C 15 30 35 32 50 50 C 65 32 85 30 100 40 C 85 40 65 48 50 70 C 35 48 15 40 0 40 Z"},
-             {"Papillon", "M 50 30 C 40 5 5 0 5 25 C 5 45 30 50 45 50 C 25 55 10 75 25 90 C 38 100 48 80 50 65 C 52 80 62 100 75 90 C 90 75 75 55 55 50 C 70 50 95 "
+             {img::translate("core", "Soleil"), sun()},
+             {img::translate("core", "Croissant de lune"), "O 45 50 45 ! O 66 40 38"},
+             {img::translate("core", "Nuage"), "M 25 80 C 10 80 0 70 0 58 C 0 46 10 37 22 37 C 24 20 38 10 54 10 C 70 10 82 20 85 34 C 95 35 100 45 100 57 C 100 70 90 80 78 80 Z"},
+             {img::translate("core", "Goutte"), "M 50 0 C 60 25 85 45 85 68 C 85 87 69 100 50 100 C 31 100 15 87 15 68 C 15 45 40 25 50 0 Z"},
+             {img::translate("core", "Fleur"), flower()},
+             {img::translate("core", "Arbre"), "M 50 0 L 85 45 L 68 45 L 92 75 L 56 75 L 56 100 L 44 100 L 44 75 L 8 75 L 32 45 L 15 45 Z"}})},
+        {img::translate("core", "Animaux"),
+         mk({{img::translate("core", "Poisson"), "M 0 50 C 15 25 45 15 70 32 L 96 12 L 88 50 L 96 88 L 70 68 C 45 85 15 75 0 50 Z ! O 20 45 4"},
+             {img::translate("core", "Chat"), "M 15 10 L 35 30 C 45 27 55 27 65 30 L 85 10 L 88 50 C 92 75 72 95 50 95 C 28 95 8 75 12 50 Z ! O 36 58 6 ! O 64 58 6"},
+             {img::translate("core", "Oiseau"), "M 0 40 C 15 30 35 32 50 50 C 65 32 85 30 100 40 C 85 40 65 48 50 70 C 35 48 15 40 0 40 Z"},
+             {img::translate("core", "Papillon"), "M 50 30 C 40 5 5 0 5 25 C 5 45 30 50 45 50 C 25 55 10 75 25 90 C 38 100 48 80 50 65 C 52 80 62 100 75 90 C 90 75 75 55 55 50 C 70 50 95 "
                           "45 95 25 C 95 0 60 5 50 30 Z"},
-             {"Empreinte", "M 50 50 C 68 50 82 66 82 80 C 82 92 70 96 60 94 C 55 93 52 91 50 91 C 48 91 45 93 40 94 C 30 96 18 92 18 80 C 18 66 32 50 50 50 Z O 18 "
+             {img::translate("core", "Empreinte"), "M 50 50 C 68 50 82 66 82 80 C 82 92 70 96 60 94 C 55 93 52 91 50 91 C 48 91 45 93 40 94 C 30 96 18 92 18 80 C 18 66 32 50 50 50 Z O 18 "
                            "42 10 O 37 22 11 O 63 22 11 O 82 42 10"},
-             {"Lapin", "O 50 72 26 M 34 52 C 22 30 24 2 34 2 C 44 2 46 30 44 50 Z M 66 52 C 78 30 76 2 66 2 C 56 2 54 30 56 50 Z"}})},
+             {img::translate("core", "Lapin"), "O 50 72 26 M 34 52 C 22 30 24 2 34 2 C 44 2 46 30 44 50 Z M 66 52 C 78 30 76 2 66 2 C 56 2 54 30 56 50 Z"}})},
     };
 }
 

@@ -85,6 +85,8 @@
 #include "toolbardialog.h"
 #include <QTreeWidget>
 #include "contactsheet.h"
+#include "i18n.h"
+#include "core/translate.h"
 #include <QInputDialog>
 #include "colorpanel.h"
 #include <QContextMenuEvent>
@@ -93,6 +95,7 @@
 #include <QWheelEvent>
 #include <QImageReader>
 #include <QTimer>
+#include <QTranslator>
 #include <QKeySequence>
 #include <QLabel>
 #include <QWheelEvent>
@@ -10331,6 +10334,53 @@ private slots:
         const QString css = QGuiApplication::clipboard()->text();
         QVERIFY(css.startsWith(QStringLiteral(".Calque_1 {\n  background-image: url(\"Calque 1.png\");")));
         QVERIFY(css.contains(QStringLiteral("left: 5px;\n  top: 6px;\n  width: 20px;\n  height: 10px;\n  z-index: 2;")));
+    }
+
+    void interfaceLanguage()
+    {
+        // Traduction anglaise compilée dans la ressource :/i18n (translations/imagine_en.ts)
+        QTranslator english;
+        QVERIFY(english.load(QStringLiteral(":/i18n/imagine_en.qm")));
+        QCOMPARE(english.translate("Preferences", "Langue de l'interface :"), QStringLiteral("UI Language:"));
+        // Textes du cœur, traduits par la fonction installée au démarrage (contexte « core »)
+        QCoreApplication::installTranslator(&english);
+        img::setTranslator([](const char* context, const char* text) { return QCoreApplication::translate(context, text).toStdString(); });
+        QCOMPARE(QString::fromStdString(img::translate("core", "Ombre portée")), QStringLiteral("Drop Shadow"));
+        QCoreApplication::removeTranslator(&english);
+        QCOMPARE(QString::fromStdString(img::translate("core", "Ombre portée")), QStringLiteral("Ombre portée"));
+        img::setTranslator(nullptr);
+
+        // Menus en anglais : libellés de la version anglaise de Photoshop
+        i18n::setLanguage(QStringLiteral("en"));
+        {
+            MainWindow w;
+            QCOMPARE(w.command(QStringLiteral("file.new"))->text(), QStringLiteral("New…"));
+            QCOMPARE(w.command(QStringLiteral("layer.mergeVisible"))->text(), QStringLiteral("Merge Visible"));
+        }
+        i18n::setLanguage(QStringLiteral("fr"));
+        MainWindow w;
+        QCOMPARE(w.command(QStringLiteral("file.new"))->text(), QStringLiteral("Nouveau…"));
+
+        // Préférences › Interface : la langue choisie est enregistrée pour le prochain lancement
+        QSettings().remove(QStringLiteral("prefs"));
+        bool done = false;
+        QTimer::singleShot(0, [&] {
+            auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dlg);
+            const auto close = qScopeGuard([dlg] { if (dlg->isVisible()) dlg->reject(); });
+            auto* language = dlg->findChild<QComboBox*>(QStringLiteral("prefsLanguage"));
+            QVERIFY(language && language->isEnabled() && language->isVisible());
+            QCOMPARE(language->count(), 2);
+            language->setCurrentIndex(language->findData(QStringLiteral("en")));
+            done = true;
+            dlg->accept();
+        });
+        w.command(QStringLiteral("edit.preferences.interface"))->trigger();
+        QVERIFY(done);
+        QCOMPARE(QSettings().value(QStringLiteral("prefs/language")).toString(), QStringLiteral("en"));
+        QCOMPARE(i18n::savedLanguage(), QStringLiteral("en"));
+        QCOMPARE(i18n::language(), QStringLiteral("fr")); // au prochain lancement seulement
+        QSettings().remove(QStringLiteral("prefs"));
     }
 
     void exportPreferences()

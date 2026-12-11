@@ -1,5 +1,7 @@
 #include "gradientpresets.h"
 
+#include "translate.h"
+
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -96,7 +98,7 @@ std::vector<GradientPreset> family(const std::string& prefix, size_t count, floa
 std::vector<GradientPreset> grayFamily(size_t count, const Seed& seed)
 {
     std::vector<GradientPreset> out;
-    for (size_t i = 0; i < seed.size(); ++i) out.push_back(seeded(numbered("Gris", i), seed[i]));
+    for (size_t i = 0; i < seed.size(); ++i) out.push_back(seeded(numbered(img::translate("core", "Gris"), i), seed[i]));
     for (size_t i = out.size(); i < count; ++i) {
         const float a = std::clamp(0.05f + 0.35f * (static_cast<float>(i % 6) / 5.0f), 0.0f, 1.0f);
         const float b = std::clamp(0.55f + 0.4f * (static_cast<float>((i * 3) % 5) / 4.0f), 0.0f, 1.0f);
@@ -107,7 +109,7 @@ std::vector<GradientPreset> grayFamily(size_t count, const Seed& seed)
         case 1: stops = {A, M, B}; break;
         default: stops = {B, A, B};
         }
-        out.push_back(fromRgbs(numbered("Gris", i), stops));
+        out.push_back(fromRgbs(numbered(img::translate("core", "Gris"), i), stops));
     }
     return out;
 }
@@ -124,7 +126,7 @@ std::vector<GradientPreset> cloudFamily(size_t count)
         case 2: stops = {hsl(195, 0.2f, 0.70f), hsl(205, 0.35f, 0.55f), hsl(215, 0.15f, 0.92f)}; break;
         default: stops = {hsl(210, 0.4f, 0.30f + 0.15f * t), hsl(200, 0.25f, 0.65f), hsl(190, 0.1f, 0.88f), hsl(220, 0.05f, 0.98f)};
         }
-        out.push_back(fromRgbs(numbered("Nuage", i), stops));
+        out.push_back(fromRgbs(numbered(img::translate("core", "Nuage"), i), stops));
     }
     return out;
 }
@@ -147,7 +149,7 @@ std::vector<GradientPreset> iridescentFamily(size_t count)
             break;
         default: stops = {hsl(shift + 30, sat, 0.55f), hsl(shift + 180, sat * 0.85f, 0.4f)};
         }
-        out.push_back(fromRgbs(numbered("Irisé", i), stops));
+        out.push_back(fromRgbs(numbered(img::translate("core", "Irisé"), i), stops));
     }
     return out;
 }
@@ -163,7 +165,7 @@ std::vector<GradientPreset> pastelsFamily(size_t count)
         case 1: stops = {hsl(h, 0.4f, 0.75f), hsl(h + 40, 0.35f, 0.85f), hsl(h + 70, 0.25f, 0.93f)}; break;
         default: stops = {hsl(h + 10, 0.28f, 0.88f), hsl(h + 55, 0.32f, 0.78f), hsl(h + 100, 0.22f, 0.94f)};
         }
-        out.push_back(fromRgbs(numbered("Pastel", i), stops));
+        out.push_back(fromRgbs(numbered(img::translate("core", "Pastel"), i), stops));
     }
     return out;
 }
@@ -173,35 +175,35 @@ std::vector<GradientPreset> pastelsFamily(size_t count)
 std::vector<GradientGroup> builtinGradients()
 {
     using S = GradientPreset::Source;
-    GradientPreset fgBg{"Premier plan vers arrière-plan", {{0, S::Foreground, {}}, {1, S::Background, {}}}, {}};
-    GradientPreset fgTransparent{"Premier plan vers transparent", {{0, S::Foreground, {}}, {1, S::Foreground, {}}}, {{0.0f, 1.0f}, {1.0f, 0.0f}}};
+    GradientPreset fgBg{img::translate("core", "Premier plan vers arrière-plan"), {{0, S::Foreground, {}}, {1, S::Background, {}}}, {}};
+    GradientPreset fgTransparent{img::translate("core", "Premier plan vers transparent"), {{0, S::Foreground, {}}, {1, S::Foreground, {}}}, {{0.0f, 1.0f}, {1.0f, 0.0f}}};
     return {
-        {"Basiques", {fgBg, fgTransparent, fromHex("Noir, Blanc", {"#000000", "#ffffff"})}},
-        {"Bleus", family("Bleu", 32, 195, 250,
+        {img::translate("core", "Basiques"), {fgBg, fgTransparent, fromHex(img::translate("core", "Noir, Blanc"), {"#000000", "#ffffff"})}},
+        {img::translate("core", "Bleus"), family(img::translate("core", "Bleu"), 32, 195, 250,
                          {{"#0b3d91", "#4fa3e0"}, {"#1c2a5a", "#3f6fd8", "#a8d4ff"}, {"#00b4d8", "#03045e"}, {"#5ec8f2", "#e6f6ff"},
                           {"#253b80", "#20b2aa"}, {"#89c2ff", "#1d4ed8", "#0a1a40"}})},
-        {"Violets", family("Violet", 23, 265, 310,
+        {img::translate("core", "Violets"), family(img::translate("core", "Violet"), 23, 265, 310,
                            {{"#3c096c", "#c77dff"}, {"#5a189a", "#e0aaff"}, {"#240046", "#7b2cbf", "#f3d9ff"}, {"#9d4edd", "#4361ee"},
                             {"#6a0572", "#ab83a1"}, {"#2d0b59", "#ff6fd8"}})},
-        {"Roses", family("Rose", 17, 320, 350,
+        {img::translate("core", "Roses"), family(img::translate("core", "Rose"), 17, 320, 350,
                          {{"#ff4d8d", "#ffd1e1"}, {"#c9184a", "#ff8fab"}, {"#ff70a6", "#ffd670"}, {"#8e2c5a", "#f7a1c4", "#fff0f5"},
                           {"#ff5fa2", "#a855f7"}, {"#ffc2d6", "#ff2e63"}})},
-        {"Rouges", family("Rouge", 7, 0, 18,
+        {img::translate("core", "Rouges"), family(img::translate("core", "Rouge"), 7, 0, 18,
                           {{"#7f0000", "#ff3b30"}, {"#d00000", "#ffba08"}, {"#370617", "#9d0208", "#f48c06"}, {"#e5383b", "#f5f3f4"},
                            {"#a4161a", "#0b090a"}, {"#ff595e", "#ffca3a"}})},
-        {"Oranges", family("Orange", 13, 20, 42,
+        {img::translate("core", "Oranges"), family(img::translate("core", "Orange"), 13, 20, 42,
                            {{"#ff6d00", "#ffd60a"}, {"#e85d04", "#ffba08"}, {"#9c3d0b", "#ff9e40", "#fff1d6"}, {"#ff7b00", "#ff0054"},
                             {"#fb8500", "#023047"}, {"#ffb703", "#fb5607"}})},
-        {"Verts", family("Vert", 31, 95, 160,
+        {img::translate("core", "Verts"), family(img::translate("core", "Vert"), 31, 95, 160,
                          {{"#004b23", "#70e000"}, {"#2d6a4f", "#b7e4c7"}, {"#1b4332", "#40916c", "#d8f3dc"}, {"#38b000", "#ccff33"},
                           {"#0b6e4f", "#08a0a8"}, {"#606c38", "#dda15e"}})},
-        {"Gris", grayFamily(14, {{"#212529", "#f8f9fa"}, {"#495057", "#dee2e6"}, {"#000000", "#6c757d", "#ffffff"}, {"#343a40", "#adb5bd", "#343a40"},
+        {img::translate("core", "Gris"), grayFamily(14, {{"#212529", "#f8f9fa"}, {"#495057", "#dee2e6"}, {"#000000", "#6c757d", "#ffffff"}, {"#343a40", "#adb5bd", "#343a40"},
                                  {"#8d99ae", "#2b2d42"}, {"#e9ecef", "#ced4da", "#868e96"}})},
-        {"Nuages", cloudFamily(8)},
-        {"Irisés", iridescentFamily(22)},
-        {"Pastels", pastelsFamily(9)},
-        {"Neutres", {fromHex("Blanc cassé_01", {"#f7f4ef", "#e8e2d6"}), fromHex("Blanc cassé_02", {"#f2efe8", "#d9d2c5", "#faf8f4"}),
-                     fromHex("Sable_01", {"#c4a882", "#e8d5b7"}), fromHex("Sable_02", {"#a89070", "#d4c4a8", "#f0e6d2"})}},
+        {img::translate("core", "Nuages"), cloudFamily(8)},
+        {img::translate("core", "Irisés"), iridescentFamily(22)},
+        {img::translate("core", "Pastels"), pastelsFamily(9)},
+        {img::translate("core", "Neutres"), {fromHex(numbered(img::translate("core", "Blanc cassé"), 0), {"#f7f4ef", "#e8e2d6"}), fromHex(numbered(img::translate("core", "Blanc cassé"), 1), {"#f2efe8", "#d9d2c5", "#faf8f4"}),
+                     fromHex(numbered(img::translate("core", "Sable"), 0), {"#c4a882", "#e8d5b7"}), fromHex(numbered(img::translate("core", "Sable"), 1), {"#a89070", "#d4c4a8", "#f0e6d2"})}},
     };
 }
 

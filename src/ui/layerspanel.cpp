@@ -518,7 +518,7 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
         return c;
     };
     QStringList effects;
-    for (int k = 0; k < int(img::FxKind::Count); ++k) effects << QString::fromUtf8(img::effectName(static_cast<img::FxKind>(k)));
+    for (int k = 0; k < int(img::FxKind::Count); ++k) effects << QString::fromStdString(img::effectName(static_cast<img::FxKind>(k)));
     effectFilter_ = valueCombo(effects);
     modeFilter_ = new QComboBox;
     fillBlendModes(modeFilter_);
@@ -982,7 +982,7 @@ void LayersPanel::rebuild()
             };
             addRow(tr("Effets"), -2, l.style->enabled);
             for (size_t k = 0; k < l.style->items.size(); ++k)
-                addRow(QString::fromUtf8(img::effectName(l.style->items[k].kind)), static_cast<int>(k), l.style->items[k].enabled);
+                addRow(QString::fromStdString(img::effectName(l.style->items[k].kind)), static_cast<int>(k), l.style->items[k].enabled);
         }
     }
     // Le calque actif peut être dans un groupe fermé : aucune ligne n'est alors courante

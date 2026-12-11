@@ -1,5 +1,6 @@
 // Tests du cœur (sans Qt) : tuiles, fusion, pinceau, historique, calques déplacés, sélection, format de fichier, remplissages, pyramide
 // d'affichage, géométrie.
+#include "core/translate.h"
 #include "core/lutexport.h"
 #include "core/pathexport.h"
 #include "core/stack.h"
@@ -6285,8 +6286,20 @@ static void testMaskDensityFeather()
     }
 }
 
+static void testTranslate()
+{
+    // Sans traducteur installé, le texte français reste ; %1, %2 sont remplacés dans l'ordre
+    CHECK(img::translate("core", "Ombre portée") == "Ombre portée");
+    CHECK(img::arg(img::arg("Le calque « %1 » a %2 masques (%1)", "Fond"), "2") == "Le calque « Fond » a 2 masques (Fond)");
+    CHECK(img::arg("sans paramètre", "x") == "sans paramètre");
+    img::setTranslator([](const char*, const char* text) { return std::string(text) == "Oui" ? std::string("Yes") : std::string(text); });
+    CHECK(img::translate("core", "Oui") == "Yes");
+    img::setTranslator(nullptr);
+}
+
 int main()
 {
+    testTranslate();
     testMeasurementLog();
     testMeasureFeatures();
     testColorLookupExport();

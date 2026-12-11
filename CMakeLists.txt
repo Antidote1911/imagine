@@ -23,6 +23,7 @@ find_package(ZLIB REQUIRED) # compression des tuiles du format .imagine
 find_package(Threads REQUIRED)
 add_library(imagine_core STATIC
     src/core/types.h
+    src/core/translate.h src/core/translate.cpp
     src/core/tilebuffer.h src/core/tilebuffer.cpp
     src/core/blend.h      src/core/blend.cpp
     src/core/layer.h
@@ -109,7 +110,7 @@ endif()
 
 # ---------------------------------------------------------------- Qt
 set(QT_NO_PRIVATE_MODULE_WARNING ON) # ADS utilise Qt6::GuiPrivate sous Linux
-find_package(Qt6 6.5 REQUIRED COMPONENTS Widgets Svg OpenGL OpenGLWidgets PrintSupport)
+find_package(Qt6 6.5 REQUIRED COMPONENTS Widgets Svg OpenGL OpenGLWidgets PrintSupport LinguistTools)
 if(UNIX AND NOT APPLE)
     find_package(Qt6 REQUIRED COMPONENTS GuiPrivate) # demandé par ADS sous Linux
 endif()
@@ -173,6 +174,7 @@ add_library(imagine_ui STATIC
     src/ui/glview.h       src/ui/glview.cpp
     src/ui/imagedialogs.h src/ui/imagedialogs.cpp
     src/ui/preferences.h src/ui/preferences.cpp
+    src/ui/i18n.h src/ui/i18n.cpp
     src/ui/shortcutsdialog.h src/ui/shortcutsdialog.cpp
     src/ui/canvaswidget.h src/ui/canvaswidget.cpp
     src/ui/layerspanel.h  src/ui/layerspanel.cpp src/ui/layercolors.h
@@ -212,6 +214,8 @@ target_link_libraries(imagine_ui PUBLIC imagine_core Qt6::Widgets Qt6::Svg Qt6::
 file(GLOB IMAGINE_ICONS CONFIGURE_DEPENDS resources/icons/*.svg)
 qt_add_resources(imagine_ui "icons" PREFIX "/icons" BASE resources/icons FILES ${IMAGINE_ICONS})
 # Icône de l'application (papillon, dessinée pour Imagine)
+# Traduction anglaise de l'interface (les sources sont en français) : ressource :/i18n/imagine_en.qm
+qt_add_translations(imagine_ui TS_FILES translations/imagine_en.ts RESOURCE_PREFIX "/i18n" LUPDATE_OPTIONS -source-language fr_FR -locations none)
 qt_add_resources(imagine_ui "appicon" PREFIX "/app" BASE resources FILES resources/imagine.svg)
 # Flèches et croix des listes, champs et onglets, en couleur fixe pour les feuilles de style (icônes Lucide)
 qt_add_resources(imagine_ui "theme" PREFIX "/theme" BASE resources/theme FILES

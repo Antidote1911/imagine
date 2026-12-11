@@ -82,7 +82,7 @@ void MeasurementLogPanel::refresh()
     table_->setColumnCount(static_cast<int>(cols.size()));
     table_->setRowCount(static_cast<int>(log_->rows.size()));
     QStringList headers;
-    for (img::DataPoint p : cols) headers << QString::fromUtf8(img::dataPointName(p));
+    for (img::DataPoint p : cols) headers << QString::fromStdString(img::dataPointName(p));
     table_->setHorizontalHeaderLabels(headers);
     for (int r = 0; r < static_cast<int>(log_->rows.size()); ++r) {
         const img::LogRow& row = log_->rows[static_cast<size_t>(r)];

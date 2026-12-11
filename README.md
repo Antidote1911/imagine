@@ -7,12 +7,22 @@ A layer-based image editor written in C++ 20 and Qt 6. Panels can be docked and 
 interface; progress is tracked in [todo.md](todo.md) (in French).
 
 Looking like Photoshop is a priority: panels, options and tools are laid out as they are in Photoshop.
-The interface is in French for now.
+The interface is available in English and French, with the vocabulary of the matching version of Photoshop.
+
+## Download
+
+Ready-to-use builds are on the [Releases](https://github.com/Antidote1911/imagine/releases) page:
+
+- **Linux**: `Imagine-<version>-linux-x86_64.AppImage` — make it executable (`chmod +x`) and run it.
+- **Windows**: `Imagine-<version>-windows-x64.zip` — unzip it anywhere and run `imagine.exe`.
+
+The language follows the system on first launch (French if the system is in French, English otherwise);
+change it in Edit › Preferences › Interface › UI Language (takes effect on the next launch).
 
 ## Status (version 0.1)
 
 - Interface laid out like Photoshop: options bar, toolbar (all 71 tools, 17 of them working), complete
-  menus in French (commands not done yet are greyed out), panels of the "Essentials" workspace with the column of
+  menus in English or French (commands not done yet are greyed out), panels of the "Essentials" workspace with the column of
   panels collapsed to icons; PhotoCraft's look: its own title bar holding the menus, flat fields, drop shadow
   under the image
 - Tabbed documents, layers with opacity, visibility and all 27 Photoshop blend modes; each layer has its own position and
@@ -218,6 +228,11 @@ sudo cmake --install build
 
 On Arch Linux, `packaging/arch/PKGBUILD` builds the `imagine-git` package from this repository
 (`cd packaging/arch && makepkg -si`).
+
+Translations: the sources are written in French; `translations/imagine_en.ts` holds the English version
+(Qt Linguist). After changing interface texts, run `lupdate -source-language fr_FR -locations none -no-obsolete src -ts translations/imagine_en.ts` and
+fill in the new entries. `IMAGINE_LANG=en` or `IMAGINE_LANG=fr` forces a language without touching the
+preferences.
 
 Without a usable GPU the display falls back to software on its own; the "Use Graphics Processor" box of the preferences (Performance) or `IMAGINE_SOFTWARE=1` forces it.
 

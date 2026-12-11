@@ -28,10 +28,10 @@ bool askWarpText(QWidget* parent, img::TextContent& t, const std::function<void(
     auto* style = new QComboBox;
     style->setObjectName(QStringLiteral("warpTextStyle"));
     style->addItem(QObject::tr("Aucun"), 0);
-    const char* names[15] = {QT_TR_NOOP("Arc"),           QT_TR_NOOP("Arc inférieur"),       QT_TR_NOOP("Arc supérieur"), QT_TR_NOOP("Arche"),
-                             QT_TR_NOOP("Renflement"),    QT_TR_NOOP("Coquille inférieure"), QT_TR_NOOP("Coquille supérieure"),
-                             QT_TR_NOOP("Drapeau"),       QT_TR_NOOP("Onde"),                QT_TR_NOOP("Poisson"),      QT_TR_NOOP("Montée"),
-                             QT_TR_NOOP("Œil de poisson"), QT_TR_NOOP("Gonflement"),         QT_TR_NOOP("Compression"),  QT_TR_NOOP("Torsion")};
+    const char* names[15] = {QT_TRANSLATE_NOOP("QObject", "Arc"),           QT_TRANSLATE_NOOP("QObject", "Arc inférieur"),       QT_TRANSLATE_NOOP("QObject", "Arc supérieur"), QT_TRANSLATE_NOOP("QObject", "Arche"),
+                             QT_TRANSLATE_NOOP("QObject", "Renflement"),    QT_TRANSLATE_NOOP("QObject", "Coquille inférieure"), QT_TRANSLATE_NOOP("QObject", "Coquille supérieure"),
+                             QT_TRANSLATE_NOOP("QObject", "Drapeau"),       QT_TRANSLATE_NOOP("QObject", "Onde"),                QT_TRANSLATE_NOOP("QObject", "Poisson"),      QT_TRANSLATE_NOOP("QObject", "Montée"),
+                             QT_TRANSLATE_NOOP("QObject", "Œil de poisson"), QT_TRANSLATE_NOOP("QObject", "Gonflement"),         QT_TRANSLATE_NOOP("QObject", "Compression"),  QT_TRANSLATE_NOOP("QObject", "Torsion")};
     for (int k = 0; k < 15; ++k) style->addItem(QObject::tr(names[k]), k + 2);
     style->setCurrentIndex(std::max(0, style->findData(int(t.warped() ? t.warpStyle : 0))));
     styleRow->addWidget(style, 1);

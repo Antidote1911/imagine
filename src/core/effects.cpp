@@ -1,5 +1,7 @@
 #include "effects.h"
 
+#include "translate.h"
+
 #include <algorithm>
 #include <deque>
 #include <cmath>
@@ -552,15 +554,33 @@ bool antiAliasedGeometry(float size, float spread)
     return r <= 0 && bw > 1;
 }
 
+// Contours prédéfinis de Photoshop, dans l'ordre de son sélecteur (le nom français de contours.inc sert de repère)
+struct ContourPreset {
+    const char* name;
+    const char* key;
+    CurvePoints points;
+};
+const std::vector<ContourPreset>& contourPresets()
+{
+    static const std::vector<ContourPreset> presets = {
+#include "contours.inc"
+    };
+    return presets;
+}
+constexpr size_t kGaussianContour = 5, kRingContour = 7;
+
+// Contour prédéfini reconnu à ses points : son nom suit la langue de l'interface
+bool isPreset(const FxContour& c, size_t i) { return c.points == contourPresets()[i].points; }
+
 // Décalage d'un tiers de pixel des effets lissés au contour Gaussienne (mesuré sur Photoshop par PhotoCraft)
 float aaShift(bool on, const FxContour& c, float size, float spread)
 {
-    return on && c.name == "Gaussienne" && antiAliasedGeometry(size, spread) ? -1.f / 3 : 0.f;
+    return on && isPreset(c, kGaussianContour) && antiAliasedGeometry(size, spread) ? -1.f / 3 : 0.f;
 }
 
 float satinAaShift(bool on, const FxContour& c, float size)
 {
-    return on && (c.name == "Gaussienne" || c.name == "Anneau") && antiAliasedGeometry(size, 0) ? -1.f / 3 : 0.f;
+    return on && (isPreset(c, kGaussianContour) || isPreset(c, kRingContour)) && antiAliasedGeometry(size, 0) ? -1.f / 3 : 0.f;
 }
 
 Map shadowMap(const Map& shape, const Effect& s, const GlobalLight& light, bool inner, int ox, int oy)
@@ -970,36 +990,44 @@ void toPremul(const Px& c, uint8_t* p)
 
 std::vector<FxContour> builtinContours()
 {
-    struct Preset {
-        const char* name;
-        const char* key;
-        CurvePoints points;
+    // Noms montrés, dans l'ordre de contours.inc
+    const std::string names[] = {
+        img::translate("core", "Linéaire"),
+        img::translate("core", "Cône"),
+        img::translate("core", "Cône - Inversé"),
+        img::translate("core", "Creux - Profond"),
+        img::translate("core", "Creux - Peu profond"),
+        img::translate("core", "Gaussienne"),
+        img::translate("core", "Demi-cercle"),
+        img::translate("core", "Anneau"),
+        img::translate("core", "Anneau - Double"),
+        img::translate("core", "Pente - Descendante"),
+        img::translate("core", "Paliers arrondis"),
+        img::translate("core", "Dents de scie 1"),
     };
-    static const std::vector<Preset> presets = {
-#include "contours.inc"
-    };
+    const std::vector<ContourPreset>& presets = contourPresets();
     std::vector<FxContour> out;
-    for (const Preset& p : presets) out.push_back({p.name, p.points, true});
+    for (size_t i = 0; i < presets.size(); ++i) out.push_back({i < std::size(names) ? names[i] : presets[i].name, presets[i].points, true});
     out.front().corners = false; // Linéaire
     return out;
 }
 
-const char* effectName(FxKind k)
+std::string effectName(FxKind k)
 {
     switch (k) {
-    case FxKind::DropShadow: return "Ombre portée";
-    case FxKind::InnerShadow: return "Ombre interne";
-    case FxKind::OuterGlow: return "Lueur externe";
-    case FxKind::InnerGlow: return "Lueur interne";
-    case FxKind::Stroke: return "Contour";
-    case FxKind::ColorOverlay: return "Incrustation couleur";
-    case FxKind::GradientOverlay: return "Incrustation en dégradé";
-    case FxKind::PatternOverlay: return "Incrustation de motif";
-    case FxKind::Satin: return "Satin";
-    case FxKind::BevelEmboss: return "Biseautage et estampage";
+    case FxKind::DropShadow: return img::translate("core", "Ombre portée");
+    case FxKind::InnerShadow: return img::translate("core", "Ombre interne");
+    case FxKind::OuterGlow: return img::translate("core", "Lueur externe");
+    case FxKind::InnerGlow: return img::translate("core", "Lueur interne");
+    case FxKind::Stroke: return img::translate("core", "Contour");
+    case FxKind::ColorOverlay: return img::translate("core", "Incrustation couleur");
+    case FxKind::GradientOverlay: return img::translate("core", "Incrustation en dégradé");
+    case FxKind::PatternOverlay: return img::translate("core", "Incrustation de motif");
+    case FxKind::Satin: return img::translate("core", "Satin");
+    case FxKind::BevelEmboss: return img::translate("core", "Biseautage et estampage");
     case FxKind::Count: break;
     }
-    return "";
+    return {};
 }
 
 Effect defaultEffect(FxKind kind)

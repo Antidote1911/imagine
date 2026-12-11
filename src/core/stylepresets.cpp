@@ -1,6 +1,7 @@
 #include "stylepresets.h"
 
 #include "layer.h"
+#include "translate.h"
 
 #include <cstring>
 #include <memory>
@@ -50,60 +51,60 @@ std::vector<StyleGroup> builtinStyles()
 {
     using K = FxKind;
     std::vector<StyleGroup> groups;
-    groups.push_back({"Bases",
+    groups.push_back({img::translate("core", "Bases"),
                       {
-                          preset("Style par défaut (aucun)", {}),
-                          preset("Ombre portée", {fx(K::DropShadow, [](Effect& e) { e.distance = 6, e.size = 8, e.opacity = .6f; })}),
-                          preset("Ombre douce", {fx(K::DropShadow, [](Effect& e) { e.distance = 2, e.size = 16, e.opacity = .45f; })}),
-                          preset("Contour noir", {fx(K::Stroke, [](Effect& e) { e.size = 3, e.color = hex(0x000000), e.position = StrokePosition::Outside; })}),
-                          preset("Contour blanc", {fx(K::Stroke, [](Effect& e) { e.size = 3, e.color = hex(0xffffff), e.position = StrokePosition::Outside; })}),
-                          preset("Ombre interne", {fx(K::InnerShadow, [](Effect& e) { e.distance = 4, e.size = 6, e.opacity = .55f; })}),
-                          preset("Lueur externe", {fx(K::OuterGlow, [](Effect& e) { e.size = 14, e.color = hex(0xffe9a8), e.opacity = .8f; })}),
-                          preset("Estampage", {fx(K::BevelEmboss, [](Effect& e) { e.style = BevelStyle::Emboss, e.size = 4, e.depth = 1.2f; })}),
+                          preset(img::translate("core", "Style par défaut (aucun)"), {}),
+                          preset(img::translate("core", "Ombre portée"), {fx(K::DropShadow, [](Effect& e) { e.distance = 6, e.size = 8, e.opacity = .6f; })}),
+                          preset(img::translate("core", "Ombre douce"), {fx(K::DropShadow, [](Effect& e) { e.distance = 2, e.size = 16, e.opacity = .45f; })}),
+                          preset(img::translate("core", "Contour noir"), {fx(K::Stroke, [](Effect& e) { e.size = 3, e.color = hex(0x000000), e.position = StrokePosition::Outside; })}),
+                          preset(img::translate("core", "Contour blanc"), {fx(K::Stroke, [](Effect& e) { e.size = 3, e.color = hex(0xffffff), e.position = StrokePosition::Outside; })}),
+                          preset(img::translate("core", "Ombre interne"), {fx(K::InnerShadow, [](Effect& e) { e.distance = 4, e.size = 6, e.opacity = .55f; })}),
+                          preset(img::translate("core", "Lueur externe"), {fx(K::OuterGlow, [](Effect& e) { e.size = 14, e.color = hex(0xffe9a8), e.opacity = .8f; })}),
+                          preset(img::translate("core", "Estampage"), {fx(K::BevelEmboss, [](Effect& e) { e.style = BevelStyle::Emboss, e.size = 4, e.depth = 1.2f; })}),
                       }});
-    const auto neon = [&](const char* name, uint32_t light, uint32_t inner, uint32_t outer) {
-        return preset(name, {fx(K::ColorOverlay, [&](Effect& e) { e.color = hex(light); }),
+    const auto neon = [&](std::string name, uint32_t light, uint32_t inner, uint32_t outer) {
+        return preset(std::move(name), {fx(K::ColorOverlay, [&](Effect& e) { e.color = hex(light); }),
                              fx(K::InnerGlow, [&](Effect& e) { e.color = hex(inner), e.size = 6, e.opacity = .9f, e.blend = BlendMode::Normal; }),
                              fx(K::OuterGlow, [&](Effect& e) { e.color = hex(outer), e.size = 22, e.opacity = .9f; })});
     };
     groups.push_back(
-        {"Effets de texte",
+        {img::translate("core", "Effets de texte"),
          {
-             neon("Néon bleu", 0xd8f4ff, 0x3fb6ff, 0x1e90ff),
-             neon("Néon rose", 0xffe1f3, 0xff4fb4, 0xff2d95),
-             preset("Chrome", {gradientOverlay(0x3a3f47, 0xf4f6f8, 90),
+             neon(img::translate("core", "Néon bleu"), 0xd8f4ff, 0x3fb6ff, 0x1e90ff),
+             neon(img::translate("core", "Néon rose"), 0xffe1f3, 0xff4fb4, 0xff2d95),
+             preset(img::translate("core", "Chrome"), {gradientOverlay(0x3a3f47, 0xf4f6f8, 90),
                                fx(K::BevelEmboss, [](Effect& e) { e.style = BevelStyle::InnerBevel, e.size = 6, e.depth = 2.5f, e.soften = 1; }),
                                fx(K::Stroke, [](Effect& e) { e.size = 1, e.color = hex(0x2a2d33), e.position = StrokePosition::Outside; })}),
-             preset("Or", {gradientOverlay(0x8a5a12, 0xffe08a, 90), fx(K::BevelEmboss, [](Effect& e) { e.style = BevelStyle::InnerBevel, e.size = 5, e.depth = 1.8f; }),
+             preset(img::translate("core", "Or"), {gradientOverlay(0x8a5a12, 0xffe08a, 90), fx(K::BevelEmboss, [](Effect& e) { e.style = BevelStyle::InnerBevel, e.size = 5, e.depth = 1.8f; }),
                            fx(K::DropShadow, [](Effect& e) { e.distance = 3, e.size = 5, e.opacity = .5f; })}),
-             preset("Contour bande dessinée",
+             preset(img::translate("core", "Contour bande dessinée"),
                     {fx(K::ColorOverlay, [](Effect& e) { e.color = hex(0xffd23f); }),
                      fx(K::Stroke, [](Effect& e) { e.size = 4, e.color = hex(0x111111), e.position = StrokePosition::Outside; }),
                      fx(K::DropShadow, [](Effect& e) { e.distance = 6, e.size = 0, e.opacity = 1, angle(e, 135); })}),
-             preset("Typographie en creux",
+             preset(img::translate("core", "Typographie en creux"),
                     {fx(K::ColorOverlay, [](Effect& e) { e.color = hex(0x5b6168); }),
                      fx(K::InnerShadow, [](Effect& e) { e.distance = 2, e.size = 2, e.opacity = .7f; }),
                      fx(K::DropShadow, [](Effect& e) { e.distance = 1, e.size = 0, e.color = hex(0xffffff), e.opacity = .6f, e.blend = BlendMode::Screen, angle(e, 90); })}),
-             preset("Évidé", {fx(K::Stroke, [](Effect& e) { e.size = 2, e.color = hex(0x222222), e.position = StrokePosition::Inside; })}, uint8_t(0)),
+             preset(img::translate("core", "Évidé"), {fx(K::Stroke, [](Effect& e) { e.size = 2, e.color = hex(0x222222), e.position = StrokePosition::Inside; })}, uint8_t(0)),
          }});
     groups.push_back(
-        {"Boutons",
+        {img::translate("core", "Boutons"),
          {
-             preset("Verre", {gradientOverlay(0x2b6cb0, 0x90cdf4, 90),
+             preset(img::translate("core", "Verre"), {gradientOverlay(0x2b6cb0, 0x90cdf4, 90),
                               fx(K::InnerGlow, [](Effect& e) { e.color = hex(0xffffff), e.size = 6, e.opacity = .45f, e.blend = BlendMode::Screen; }),
                               fx(K::BevelEmboss, [](Effect& e) { e.style = BevelStyle::InnerBevel, e.size = 8, e.depth = 1, e.soften = 4; }),
                               fx(K::DropShadow, [](Effect& e) { e.distance = 3, e.size = 8, e.opacity = .4f; })}),
-             preset("Gel vert", {gradientOverlay(0x1f7a3a, 0x7be495, 90), fx(K::InnerShadow, [](Effect& e) { e.distance = 2, e.size = 5, e.opacity = .35f; }),
+             preset(img::translate("core", "Gel vert"), {gradientOverlay(0x1f7a3a, 0x7be495, 90), fx(K::InnerShadow, [](Effect& e) { e.distance = 2, e.size = 5, e.opacity = .35f; }),
                                  fx(K::BevelEmboss, [](Effect& e) { e.style = BevelStyle::InnerBevel, e.size = 10, e.depth = 1.5f, e.soften = 6; })}),
-             preset("Enfoncé", {fx(K::ColorOverlay, [](Effect& e) { e.color = hex(0xd7dbe0); }),
+             preset(img::translate("core", "Enfoncé"), {fx(K::ColorOverlay, [](Effect& e) { e.color = hex(0xd7dbe0); }),
                                 fx(K::InnerShadow, [](Effect& e) { e.distance = 3, e.size = 6, e.opacity = .6f; }),
                                 fx(K::Stroke, [](Effect& e) { e.size = 1, e.color = hex(0x9aa1a9), e.position = StrokePosition::Inside; })}),
-             preset("Pilule rouge", {gradientOverlay(0x9b1c1c, 0xf87171, 90),
+             preset(img::translate("core", "Pilule rouge"), {gradientOverlay(0x9b1c1c, 0xf87171, 90),
                                      fx(K::BevelEmboss, [](Effect& e) { e.style = BevelStyle::PillowEmboss, e.size = 6, e.depth = 1.2f; }),
                                      fx(K::DropShadow, [](Effect& e) { e.distance = 2, e.size = 4, e.opacity = .45f; })}),
-             preset("Ombre plate", {fx(K::ColorOverlay, [](Effect& e) { e.color = hex(0x3b82f6); }),
+             preset(img::translate("core", "Ombre plate"), {fx(K::ColorOverlay, [](Effect& e) { e.color = hex(0x3b82f6); }),
                                     fx(K::DropShadow, [](Effect& e) { e.distance = 5, e.size = 0, e.opacity = .35f, angle(e, 90); })}),
-             preset("Satin prune", {fx(K::ColorOverlay, [](Effect& e) { e.color = hex(0x7e3a8c); }),
+             preset(img::translate("core", "Satin prune"), {fx(K::ColorOverlay, [](Effect& e) { e.color = hex(0x7e3a8c); }),
                                     fx(K::Satin, [](Effect& e) { e.color = hex(0x1b0420), e.opacity = .55f, e.size = 18, e.distance = 14; }),
                                     fx(K::BevelEmboss, [](Effect& e) { e.style = BevelStyle::InnerBevel, e.size = 4, e.depth = .8f; })}),
          }});

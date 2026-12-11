@@ -23,10 +23,6 @@
 
 namespace {
 
-QString tr(const char* text)
-{
-    return QCoreApplication::translate("ShortcutsDialog", text);
-}
 
 constexpr int kEntryRole = Qt::UserRole + 1; // index de l'entrée ; -1 pour un menu
 
@@ -82,31 +78,31 @@ public:
 std::optional<std::vector<ShortcutEntry>> askShortcuts(QWidget* parent, std::vector<ShortcutEntry> entries, int tab)
 {
     QDialog dlg(parent);
-    dlg.setWindowTitle(tr("Raccourcis clavier et menus"));
+    dlg.setWindowTitle(QCoreApplication::translate("ShortcutsDialog", "Raccourcis clavier et menus"));
     dlg.resize(860, 600);
     auto* tabs = new QTabWidget;
     auto* keysTab = new QWidget;
-    tabs->addTab(keysTab, tr("Raccourcis clavier"));
+    tabs->addTab(keysTab, QCoreApplication::translate("ShortcutsDialog", "Raccourcis clavier"));
     auto* menusTab = new QWidget;
     menusTab->setObjectName(QStringLiteral("menusTab"));
-    tabs->addTab(menusTab, tr("Menus"));
+    tabs->addTab(menusTab, QCoreApplication::translate("ShortcutsDialog", "Menus"));
 
     // Haut : ensemble et type de raccourcis (seuls les menus de l'application sont faits)
     auto* set = new QComboBox;
-    set->addItem(tr("Imagine par défaut"));
+    set->addItem(QCoreApplication::translate("ShortcutsDialog", "Imagine par défaut"));
     set->setEnabled(false);
     auto* kind = new QComboBox;
-    kind->addItems({tr("Menus de l'application"), tr("Menus des panneaux"), tr("Outils"), tr("Espaces de travail")});
+    kind->addItems({QCoreApplication::translate("ShortcutsDialog", "Menus de l'application"), QCoreApplication::translate("ShortcutsDialog", "Menus des panneaux"), QCoreApplication::translate("ShortcutsDialog", "Outils"), QCoreApplication::translate("ShortcutsDialog", "Espaces de travail")});
     for (int k = 1; k < kind->count(); ++k)
         if (auto* m = qobject_cast<QStandardItemModel*>(kind->model())) m->item(k)->setEnabled(false);
     auto* top = new QFormLayout;
-    top->addRow(tr("Ensemble :"), set);
-    top->addRow(tr("Raccourcis pour :"), kind);
+    top->addRow(QCoreApplication::translate("ShortcutsDialog", "Ensemble :"), set);
+    top->addRow(QCoreApplication::translate("ShortcutsDialog", "Raccourcis pour :"), kind);
 
     auto* tree = new QTreeWidget;
     tree->setObjectName(QStringLiteral("shortcutsTree"));
     tree->setColumnCount(2);
-    tree->setHeaderLabels({tr("Commande de l'application"), tr("Raccourci")});
+    tree->setHeaderLabels({QCoreApplication::translate("ShortcutsDialog", "Commande de l'application"), QCoreApplication::translate("ShortcutsDialog", "Raccourci")});
     tree->header()->setSectionResizeMode(0, QHeaderView::Stretch);
     tree->header()->resizeSection(1, 200);
     tree->setItemDelegate(new KeyDelegate(tree));
@@ -156,7 +152,7 @@ std::optional<std::vector<ShortcutEntry>> askShortcuts(QWidget* parent, std::vec
                 const QSignalBlocker b(tree);
                 o->setText(1, QString());
             }
-            warning->setText(tr("« %1 » était déjà utilisé par %2 : il lui a été retiré.").arg(shown(keys), where(other)));
+            warning->setText(QCoreApplication::translate("ShortcutsDialog", "« %1 » était déjà utilisé par %2 : il lui a été retiré.").arg(shown(keys), where(other)));
         }
         for (ShortcutEntry& same : entries) // même commande dans un autre menu
             if (same.id == e.id) same.keys = keys;
@@ -164,14 +160,14 @@ std::optional<std::vector<ShortcutEntry>> askShortcuts(QWidget* parent, std::vec
 
     // Boutons de droite
     auto* buttons = new QDialogButtonBox(Qt::Vertical);
-    buttons->addButton(QDialogButtonBox::Ok)->setText(tr("OK"));
-    buttons->addButton(QDialogButtonBox::Cancel)->setText(tr("Annuler"));
+    buttons->addButton(QDialogButtonBox::Ok)->setText(QCoreApplication::translate("ShortcutsDialog", "OK"));
+    buttons->addButton(QDialogButtonBox::Cancel)->setText(QCoreApplication::translate("ShortcutsDialog", "Annuler"));
     auto* side = new QVBoxLayout;
-    auto* useDefault = new QPushButton(tr("Utiliser par défaut"));
-    auto* add = new QPushButton(tr("Ajouter un raccourci"));
+    auto* useDefault = new QPushButton(QCoreApplication::translate("ShortcutsDialog", "Utiliser par défaut"));
+    auto* add = new QPushButton(QCoreApplication::translate("ShortcutsDialog", "Ajouter un raccourci"));
     add->setEnabled(false); // un seul raccourci par commande pour l'instant
-    auto* remove = new QPushButton(tr("Supprimer le raccourci"));
-    auto* summarize = new QPushButton(tr("Résumer…"));
+    auto* remove = new QPushButton(QCoreApplication::translate("ShortcutsDialog", "Supprimer le raccourci"));
+    auto* summarize = new QPushButton(QCoreApplication::translate("ShortcutsDialog", "Résumer…"));
     summarize->setEnabled(false);
     for (QPushButton* b : {useDefault, add, remove, summarize}) side->addWidget(b);
     side->addStretch();
@@ -196,18 +192,18 @@ std::optional<std::vector<ShortcutEntry>> askShortcuts(QWidget* parent, std::vec
 
     // Onglet Menus : visibilité et couleur de chaque commande
     auto* menuSet = new QComboBox;
-    menuSet->addItem(tr("Imagine par défaut"));
+    menuSet->addItem(QCoreApplication::translate("ShortcutsDialog", "Imagine par défaut"));
     menuSet->setEnabled(false);
     auto* menuKind = new QComboBox;
-    menuKind->addItems({tr("Menus de l'application"), tr("Menus des panneaux")});
+    menuKind->addItems({QCoreApplication::translate("ShortcutsDialog", "Menus de l'application"), QCoreApplication::translate("ShortcutsDialog", "Menus des panneaux")});
     if (auto* m = qobject_cast<QStandardItemModel*>(menuKind->model())) m->item(1)->setEnabled(false);
     auto* menuTop = new QFormLayout;
-    menuTop->addRow(tr("Ensemble :"), menuSet);
-    menuTop->addRow(tr("Menu pour :"), menuKind);
+    menuTop->addRow(QCoreApplication::translate("ShortcutsDialog", "Ensemble :"), menuSet);
+    menuTop->addRow(QCoreApplication::translate("ShortcutsDialog", "Menu pour :"), menuKind);
     auto* menuTree = new QTreeWidget;
     menuTree->setObjectName(QStringLiteral("menusTree"));
     menuTree->setColumnCount(3);
-    menuTree->setHeaderLabels({tr("Commande de menu de l'application"), tr("Visibilité"), tr("Couleur")});
+    menuTree->setHeaderLabels({QCoreApplication::translate("ShortcutsDialog", "Commande de menu de l'application"), QCoreApplication::translate("ShortcutsDialog", "Visibilité"), QCoreApplication::translate("ShortcutsDialog", "Couleur")});
     menuTree->header()->setSectionResizeMode(0, QHeaderView::Stretch);
     menuTree->header()->resizeSection(1, 90);
     menuTree->header()->resizeSection(2, 140);
@@ -249,7 +245,7 @@ std::optional<std::vector<ShortcutEntry>> askShortcuts(QWidget* parent, std::vec
     auto* menusLayout = new QVBoxLayout(menusTab);
     menusLayout->addLayout(menuTop);
     menusLayout->addWidget(menuTree, 1);
-    auto* menusNote = new QLabel(tr("Pour masquer une commande, décochez sa case Visibilité. Les commandes masquées réapparaissent par "
+    auto* menusNote = new QLabel(QCoreApplication::translate("ShortcutsDialog", "Pour masquer une commande, décochez sa case Visibilité. Les commandes masquées réapparaissent par "
                                     "« Afficher tous les éléments de menu » au bas de leur menu."));
     menusNote->setWordWrap(true);
     menusLayout->addWidget(menusNote);

@@ -1,4 +1,5 @@
 #include "preferences.h"
+#include "i18n.h"
 #include "colorpicker.h"
 
 #include <QButtonGroup>
@@ -24,10 +25,6 @@
 
 namespace {
 
-QString tr(const char* text)
-{
-    return QCoreApplication::translate("Preferences", text);
-}
 
 // Pages de Photoshop : identifiant de la commande de menu, titre
 struct Page {
@@ -98,7 +95,7 @@ QGroupBox* group(const QString& title, QLayout* content)
 // Page dont aucun réglage n'est encore fait
 QWidget* notYet()
 {
-    auto* l = new QLabel(tr("Les réglages de cette page ne sont pas encore disponibles."));
+    auto* l = new QLabel(QCoreApplication::translate("Preferences", "Les réglages de cette page ne sont pas encore disponibles."));
     l->setEnabled(false);
     return page({l});
 }
@@ -122,6 +119,7 @@ Preferences Preferences::load()
     p.quickCopyright = s.value(QStringLiteral("prefs/quickCopyright"), p.quickCopyright).toBool();
     p.quickSrgb = s.value(QStringLiteral("prefs/quickSrgb"), p.quickSrgb).toBool();
     p.useGpu = s.value(QStringLiteral("prefs/useGpu"), p.useGpu).toBool();
+    p.language = i18n::savedLanguage();
     p.guideColor = s.value(QStringLiteral("prefs/guideColor"), p.guideColor).value<QColor>();
     p.guideStyle = std::clamp(s.value(QStringLiteral("prefs/guideStyle"), p.guideStyle).toInt(), 0, 1);
     p.gridColor = s.value(QStringLiteral("prefs/gridColor"), p.gridColor).value<QColor>();
@@ -151,6 +149,8 @@ void Preferences::save() const
     s.setValue(QStringLiteral("prefs/quickCopyright"), quickCopyright);
     s.setValue(QStringLiteral("prefs/quickSrgb"), quickSrgb);
     s.setValue(QStringLiteral("prefs/useGpu"), useGpu);
+    // Langue : n'est enregistrée qu'une fois choisie (sinon elle suit le système)
+    if (language != i18n::savedLanguage() || s.contains(QStringLiteral("prefs/language"))) s.setValue(QStringLiteral("prefs/language"), language);
     s.setValue(QStringLiteral("prefs/guideColor"), guideColor);
     s.setValue(QStringLiteral("prefs/guideStyle"), guideStyle);
     s.setValue(QStringLiteral("prefs/gridColor"), gridColor);
@@ -181,7 +181,7 @@ QStringList preferencePageIds()
 bool askPreferences(QWidget* parent, Preferences& prefs, int start)
 {
     QDialog dlg(parent);
-    dlg.setWindowTitle(tr("Préférences"));
+    dlg.setWindowTitle(QCoreApplication::translate("Preferences", "Préférences"));
     dlg.resize(880, 520);
     auto* list = new QListWidget;
     list->setFixedWidth(300);
@@ -189,58 +189,67 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start)
 
     // Général
     bool reset = prefs.resetOnQuit;
-    auto* resetButton = new QPushButton(tr("Réinitialiser les préférences à la fermeture"));
+    auto* resetButton = new QPushButton(QCoreApplication::translate("Preferences", "Réinitialiser les préférences à la fermeture"));
     QObject::connect(resetButton, &QPushButton::clicked, &dlg, [&] {
-        if (QMessageBox::question(&dlg, tr("Préférences"), tr("Les préférences seront réinitialisées à la fermeture d'Imagine. Continuer ?")) ==
+        if (QMessageBox::question(&dlg, QCoreApplication::translate("Preferences", "Préférences"), QCoreApplication::translate("Preferences", "Les préférences seront réinitialisées à la fermeture d'Imagine. Continuer ?")) ==
             QMessageBox::Yes)
             reset = true;
     });
     auto* general = new QFormLayout;
-    general->addRow(tr("Sélecteur de couleurs :"), greyedCombo({tr("Adobe")}));
-    general->addRow(tr("Sélecteur de couleurs HUD :"), greyedCombo({tr("Bande de teinte")}));
-    general->addRow(tr("Interpolation de l'image :"), greyedCombo({tr("Bicubique automatique")}));
+    general->addRow(QCoreApplication::translate("Preferences", "Sélecteur de couleurs :"), greyedCombo({QCoreApplication::translate("Preferences", "Adobe")}));
+    general->addRow(QCoreApplication::translate("Preferences", "Sélecteur de couleurs HUD :"), greyedCombo({QCoreApplication::translate("Preferences", "Bande de teinte")}));
+    general->addRow(QCoreApplication::translate("Preferences", "Interpolation de l'image :"), greyedCombo({QCoreApplication::translate("Preferences", "Bicubique automatique")}));
     auto* generalOptions = new QVBoxLayout;
-    generalOptions->addWidget(check(tr("Mettre à jour automatiquement les documents ouverts"), false, false));
-    generalOptions->addWidget(check(tr("Signal sonore à la fin"), false, false));
-    generalOptions->addWidget(check(tr("Exporter le presse-papiers"), true, false));
-    generalOptions->addWidget(check(tr("Utiliser Maj pour changer d'outil"), true, false));
-    generalOptions->addWidget(check(tr("Redimensionner l'image lors du placement"), true, false));
+    generalOptions->addWidget(check(QCoreApplication::translate("Preferences", "Mettre à jour automatiquement les documents ouverts"), false, false));
+    generalOptions->addWidget(check(QCoreApplication::translate("Preferences", "Signal sonore à la fin"), false, false));
+    generalOptions->addWidget(check(QCoreApplication::translate("Preferences", "Exporter le presse-papiers"), true, false));
+    generalOptions->addWidget(check(QCoreApplication::translate("Preferences", "Utiliser Maj pour changer d'outil"), true, false));
+    generalOptions->addWidget(check(QCoreApplication::translate("Preferences", "Redimensionner l'image lors du placement"), true, false));
     generalOptions->addWidget(resetButton);
-    stack->addWidget(page({group(QString(), general), group(tr("Options"), generalOptions)}));
+    stack->addWidget(page({group(QString(), general), group(QCoreApplication::translate("Preferences", "Options"), generalOptions)}));
 
     stack->addWidget(notYet()); // Intégrations IA
 
     // Interface
     auto* look = new QFormLayout;
-    look->addRow(tr("Thème de couleur :"), greyedCombo({tr("Sombre")}));
-    look->addRow(tr("Langue de l'interface :"), greyedCombo({tr("Français")}));
-    look->addRow(tr("Taille du texte de l'interface :"), greyedCombo({tr("Petite")}));
-    stack->addWidget(page({group(tr("Apparence"), look)}));
+    look->addRow(QCoreApplication::translate("Preferences", "Thème de couleur :"), greyedCombo({QCoreApplication::translate("Preferences", "Sombre")}));
+    // Langue de l'interface, chacune dans sa propre langue, comme dans Photoshop
+    auto* language = new QComboBox;
+    language->setObjectName(QStringLiteral("prefsLanguage"));
+    language->addItem(QStringLiteral("English"), QStringLiteral("en"));
+    language->addItem(QStringLiteral("Français"), QStringLiteral("fr"));
+    language->setCurrentIndex(std::max(0, language->findData(prefs.language)));
+    look->addRow(QCoreApplication::translate("Preferences", "Langue de l'interface :"), language);
+    look->addRow(QCoreApplication::translate("Preferences", "Taille du texte de l'interface :"), greyedCombo({QCoreApplication::translate("Preferences", "Petite")}));
+    auto* languageNote = new QLabel(QCoreApplication::translate("Preferences", "Les changements prendront effet au prochain lancement d'Imagine."));
+    languageNote->setWordWrap(true);
+    look->addRow(QString(), languageNote);
+    stack->addWidget(page({group(QCoreApplication::translate("Preferences", "Apparence"), look)}));
 
     stack->addWidget(notYet()); // Espace de travail
 
     // Outils
-    auto* tooltips = check(tr("Afficher les info-bulles"), prefs.showTooltips);
-    auto* wheel = check(tr("Zoom avec la molette de défilement"), prefs.wheelZooms);
+    auto* tooltips = check(QCoreApplication::translate("Preferences", "Afficher les info-bulles"), prefs.showTooltips);
+    auto* wheel = check(QCoreApplication::translate("Preferences", "Zoom avec la molette de défilement"), prefs.wheelZooms);
     auto* tools = new QVBoxLayout;
     tools->addWidget(tooltips);
-    tools->addWidget(check(tr("Activer les gestes"), false, false));
-    tools->addWidget(check(tr("Zoom animé"), true, false));
-    tools->addWidget(check(tr("Le zoom redimensionne les fenêtres"), false, false));
+    tools->addWidget(check(QCoreApplication::translate("Preferences", "Activer les gestes"), false, false));
+    tools->addWidget(check(QCoreApplication::translate("Preferences", "Zoom animé"), true, false));
+    tools->addWidget(check(QCoreApplication::translate("Preferences", "Le zoom redimensionne les fenêtres"), false, false));
     tools->addWidget(wheel);
-    tools->addWidget(check(tr("Zoomer sur le point cliqué"), true, false));
-    tools->addWidget(check(tr("Activer le zoom par glissement"), true, false));
-    stack->addWidget(page({group(tr("Options"), tools)}));
+    tools->addWidget(check(QCoreApplication::translate("Preferences", "Zoomer sur le point cliqué"), true, false));
+    tools->addWidget(check(QCoreApplication::translate("Preferences", "Activer le zoom par glissement"), true, false));
+    stack->addWidget(page({group(QCoreApplication::translate("Preferences", "Options"), tools)}));
 
     stack->addWidget(notYet()); // Journal de l'historique
 
     // Gestion des fichiers
     auto* recent = spin(0, 100, prefs.recentFiles);
-    recent->setSuffix(tr(" fichiers"));
+    recent->setSuffix(QCoreApplication::translate("Preferences", " fichiers"));
     auto* files = new QFormLayout;
-    files->addRow(tr("Extension de fichier :"), greyedCombo({tr("Minuscules")}));
-    files->addRow(tr("La liste des fichiers récents contient :"), recent);
-    stack->addWidget(page({group(tr("Options d'enregistrement des fichiers"), files)}));
+    files->addRow(QCoreApplication::translate("Preferences", "Extension de fichier :"), greyedCombo({QCoreApplication::translate("Preferences", "Minuscules")}));
+    files->addRow(QCoreApplication::translate("Preferences", "La liste des fichiers récents contient :"), recent);
+    stack->addWidget(page({group(QCoreApplication::translate("Preferences", "Options d'enregistrement des fichiers"), files)}));
 
     // Exportation
     auto* quickFormat = new QComboBox;
@@ -248,13 +257,13 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start)
     quickFormat->addItems({QStringLiteral("PNG"), QStringLiteral("JPG"), QStringLiteral("GIF"), QStringLiteral("SVG")});
     if (auto* model = qobject_cast<QStandardItemModel*>(quickFormat->model())) model->item(3)->setEnabled(false);
     quickFormat->setCurrentIndex(prefs.quickFormat);
-    auto* quickTransparency = check(tr("Transparence"), prefs.quickTransparency);
-    auto* quickSmaller = check(tr("Fichier plus petit (8 bits)"), prefs.quickSmaller);
+    auto* quickTransparency = check(QCoreApplication::translate("Preferences", "Transparence"), prefs.quickTransparency);
+    auto* quickSmaller = check(QCoreApplication::translate("Preferences", "Fichier plus petit (8 bits)"), prefs.quickSmaller);
     auto* quickQuality = spin(1, 100, prefs.quickQuality);
     quickQuality->setObjectName(QStringLiteral("prefsQuickQuality"));
-    auto* quickQualityLabel = new QLabel(tr("Qualité :"));
+    auto* quickQualityLabel = new QLabel(QCoreApplication::translate("Preferences", "Qualité :"));
     auto* formatRow = new QHBoxLayout;
-    formatRow->addWidget(new QLabel(tr("Format d'exportation rapide :")));
+    formatRow->addWidget(new QLabel(QCoreApplication::translate("Preferences", "Format d'exportation rapide :")));
     formatRow->addWidget(quickFormat);
     formatRow->addWidget(quickTransparency);
     formatRow->addWidget(quickSmaller);
@@ -270,65 +279,65 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start)
     };
     QObject::connect(quickFormat, &QComboBox::currentIndexChanged, &dlg, formatShown);
     formatShown();
-    auto* askLocation = new QRadioButton(tr("Demander où exporter à chaque fois"));
-    auto* assetsLocation = new QRadioButton(tr("Exporter les fichiers dans un dossier de ressources à côté du document actuel"));
+    auto* askLocation = new QRadioButton(QCoreApplication::translate("Preferences", "Demander où exporter à chaque fois"));
+    auto* assetsLocation = new QRadioButton(QCoreApplication::translate("Preferences", "Exporter les fichiers dans un dossier de ressources à côté du document actuel"));
     assetsLocation->setObjectName(QStringLiteral("prefsQuickAssets"));
     (prefs.quickAskLocation ? askLocation : assetsLocation)->setChecked(true);
     auto* locationGroup = new QButtonGroup(&dlg);
     locationGroup->addButton(askLocation);
     locationGroup->addButton(assetsLocation);
-    auto* noMetadata = new QRadioButton(tr("Aucune"));
-    auto* copyrightMetadata = new QRadioButton(tr("Copyright et coordonnées"));
+    auto* noMetadata = new QRadioButton(QCoreApplication::translate("Preferences", "Aucune"));
+    auto* copyrightMetadata = new QRadioButton(QCoreApplication::translate("Preferences", "Copyright et coordonnées"));
     (prefs.quickCopyright ? copyrightMetadata : noMetadata)->setChecked(true);
     auto* metadataGroup = new QButtonGroup(&dlg);
     metadataGroup->addButton(noMetadata);
     metadataGroup->addButton(copyrightMetadata);
-    auto* quickSrgb = check(tr("Convertir en sRVB"), prefs.quickSrgb);
+    auto* quickSrgb = check(QCoreApplication::translate("Preferences", "Convertir en sRVB"), prefs.quickSrgb);
     auto* quick = new QVBoxLayout;
     quick->addLayout(formatRow);
-    quick->addWidget(new QLabel(tr("Emplacement d'exportation rapide :")));
+    quick->addWidget(new QLabel(QCoreApplication::translate("Preferences", "Emplacement d'exportation rapide :")));
     quick->addWidget(askLocation);
     quick->addWidget(assetsLocation);
-    quick->addWidget(new QLabel(tr("Métadonnées d'exportation rapide :")));
+    quick->addWidget(new QLabel(QCoreApplication::translate("Preferences", "Métadonnées d'exportation rapide :")));
     quick->addWidget(noMetadata);
     quick->addWidget(copyrightMetadata);
-    quick->addWidget(new QLabel(tr("Espace colorimétrique d'exportation rapide :")));
+    quick->addWidget(new QLabel(QCoreApplication::translate("Preferences", "Espace colorimétrique d'exportation rapide :")));
     quick->addWidget(quickSrgb);
     auto* exportAs = new QVBoxLayout;
-    exportAs->addWidget(check(tr("Utiliser l'ancienne fonction « Exporter sous »"), false, false));
-    stack->addWidget(page({group(tr("Exportation rapide"), quick), group(tr("Exporter sous"), exportAs)}));
+    exportAs->addWidget(check(QCoreApplication::translate("Preferences", "Utiliser l'ancienne fonction « Exporter sous »"), false, false));
+    stack->addWidget(page({group(QCoreApplication::translate("Preferences", "Exportation rapide"), quick), group(QCoreApplication::translate("Preferences", "Exporter sous"), exportAs)}));
 
     // Performances
     auto* history = spin(1, 1000, prefs.historyStates);
     auto* cache = new QFormLayout;
-    cache->addRow(tr("États d'historique :"), history);
-    auto* gpu = check(tr("Utiliser le processeur graphique"), prefs.useGpu);
+    cache->addRow(QCoreApplication::translate("Preferences", "États d'historique :"), history);
+    auto* gpu = check(QCoreApplication::translate("Preferences", "Utiliser le processeur graphique"), prefs.useGpu);
     auto* gpuBox = new QVBoxLayout;
     gpuBox->addWidget(gpu);
-    auto* gpuNote = new QLabel(tr("Prend effet au prochain lancement d'Imagine."));
+    auto* gpuNote = new QLabel(QCoreApplication::translate("Preferences", "Prend effet au prochain lancement d'Imagine."));
     gpuNote->setEnabled(false);
     gpuBox->addWidget(gpuNote);
-    stack->addWidget(page({group(tr("Historique et cache"), cache), group(tr("Paramètres du processeur graphique"), gpuBox)}));
+    stack->addWidget(page({group(QCoreApplication::translate("Preferences", "Historique et cache"), cache), group(QCoreApplication::translate("Preferences", "Paramètres du processeur graphique"), gpuBox)}));
 
     stack->addWidget(notYet()); // Disques de travail
 
     // Curseurs
     auto* cursors = new QFormLayout;
-    cursors->addRow(tr("Curseurs de peinture :"), greyedCombo({tr("Pointe normale")}));
-    cursors->addRow(tr("Autres curseurs :"), greyedCombo({tr("Standard")}));
+    cursors->addRow(QCoreApplication::translate("Preferences", "Curseurs de peinture :"), greyedCombo({QCoreApplication::translate("Preferences", "Pointe normale")}));
+    cursors->addRow(QCoreApplication::translate("Preferences", "Autres curseurs :"), greyedCombo({QCoreApplication::translate("Preferences", "Standard")}));
     stack->addWidget(page({group(QString(), cursors)}));
 
     // Transparence et couleurs non imprimables
     auto* grid = new QFormLayout;
-    grid->addRow(tr("Taille de la grille :"), greyedCombo({tr("Moyenne")}));
-    grid->addRow(tr("Couleurs de la grille :"), greyedCombo({tr("Clair")}));
-    stack->addWidget(page({group(tr("Paramètres de transparence"), grid)}));
+    grid->addRow(QCoreApplication::translate("Preferences", "Taille de la grille :"), greyedCombo({QCoreApplication::translate("Preferences", "Moyenne")}));
+    grid->addRow(QCoreApplication::translate("Preferences", "Couleurs de la grille :"), greyedCombo({QCoreApplication::translate("Preferences", "Clair")}));
+    stack->addWidget(page({group(QCoreApplication::translate("Preferences", "Paramètres de transparence"), grid)}));
 
     // Unités et règles
     auto* units = new QFormLayout;
-    units->addRow(tr("Règles :"), greyedCombo({tr("Pixels")}));
-    units->addRow(tr("Texte :"), greyedCombo({tr("Points")}));
-    stack->addWidget(page({group(tr("Unités"), units)}));
+    units->addRow(QCoreApplication::translate("Preferences", "Règles :"), greyedCombo({QCoreApplication::translate("Preferences", "Pixels")}));
+    units->addRow(QCoreApplication::translate("Preferences", "Texte :"), greyedCombo({QCoreApplication::translate("Preferences", "Points")}));
+    stack->addWidget(page({group(QCoreApplication::translate("Preferences", "Unités"), units)}));
 
     // Repères, grille et tranches, dans la disposition de Photoshop
     struct Named {
@@ -350,7 +359,7 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start)
         auto* c = new QComboBox;
         c->setObjectName(QLatin1String(objName));
         for (const Named& n : named) c->addItem(QCoreApplication::translate("Preferences", n.name), n.color);
-        c->addItem(tr("Personnalisée…"));
+        c->addItem(QCoreApplication::translate("Preferences", "Personnalisée…"));
         int found = -1;
         for (int i = 0; i < static_cast<int>(std::size(named)); ++i)
             if (named[i].color == target) found = i;
@@ -361,32 +370,32 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start)
                 target = c->itemData(i).value<QColor>();
                 return;
             }
-            const QColor picked = ColorPickerDialog::getColor(target, &dlg, tr("Couleur"));
+            const QColor picked = ColorPickerDialog::getColor(target, &dlg, QCoreApplication::translate("Preferences", "Couleur"));
             if (picked.isValid()) target = picked;
             c->setItemData(i, target);
         });
         return c;
     };
     auto* guides = new QFormLayout;
-    guides->addRow(tr("Couleur :"), colorCombo(prefs.guideColor, "guideColor"));
+    guides->addRow(QCoreApplication::translate("Preferences", "Couleur :"), colorCombo(prefs.guideColor, "guideColor"));
     auto* guideStyle = new QComboBox;
-    guideStyle->addItems({tr("Lignes"), tr("Tirets")});
+    guideStyle->addItems({QCoreApplication::translate("Preferences", "Lignes"), QCoreApplication::translate("Preferences", "Tirets")});
     guideStyle->setCurrentIndex(prefs.guideStyle);
     QObject::connect(guideStyle, &QComboBox::currentIndexChanged, &dlg, [&prefs](int i) { prefs.guideStyle = i; });
-    guides->addRow(tr("Style :"), guideStyle);
+    guides->addRow(QCoreApplication::translate("Preferences", "Style :"), guideStyle);
     auto* artboard = new QFormLayout;
-    artboard->addRow(tr("Couleur :"), greyedCombo({tr("Bleu clair")}));
-    artboard->addRow(tr("Style :"), greyedCombo({tr("Lignes")}));
+    artboard->addRow(QCoreApplication::translate("Preferences", "Couleur :"), greyedCombo({QCoreApplication::translate("Preferences", "Bleu clair")}));
+    artboard->addRow(QCoreApplication::translate("Preferences", "Style :"), greyedCombo({QCoreApplication::translate("Preferences", "Lignes")}));
     auto* smart = new QFormLayout;
-    smart->addRow(tr("Couleur :"), colorCombo(prefs.smartGuideColor, "smartGuideColor"));
+    smart->addRow(QCoreApplication::translate("Preferences", "Couleur :"), colorCombo(prefs.smartGuideColor, "smartGuideColor"));
     auto* grid2 = new QFormLayout;
-    grid2->addRow(tr("Couleur :"), colorCombo(prefs.gridColor, "gridColor"));
+    grid2->addRow(QCoreApplication::translate("Preferences", "Couleur :"), colorCombo(prefs.gridColor, "gridColor"));
     auto* gridStyle = new QComboBox;
     gridStyle->setObjectName(QStringLiteral("gridStyle"));
-    gridStyle->addItems({tr("Lignes"), tr("Tirets"), tr("Points")});
+    gridStyle->addItems({QCoreApplication::translate("Preferences", "Lignes"), QCoreApplication::translate("Preferences", "Tirets"), QCoreApplication::translate("Preferences", "Points")});
     gridStyle->setCurrentIndex(prefs.gridStyle);
     QObject::connect(gridStyle, &QComboBox::currentIndexChanged, &dlg, [&prefs](int i) { prefs.gridStyle = i; });
-    grid2->addRow(tr("Style :"), gridStyle);
+    grid2->addRow(QCoreApplication::translate("Preferences", "Style :"), gridStyle);
     auto* everyRow = new QHBoxLayout;
     auto* every = new QDoubleSpinBox;
     every->setObjectName(QStringLiteral("gridEvery"));
@@ -396,23 +405,23 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start)
     QObject::connect(every, &QDoubleSpinBox::valueChanged, &dlg, [&prefs](double v) { prefs.gridEvery = v; });
     auto* unit = new QComboBox;
     unit->setObjectName(QStringLiteral("gridUnit"));
-    unit->addItems({tr("Pixels"), tr("Pouces"), tr("Centimètres"), tr("Millimètres"), tr("Points"), tr("Picas"), tr("Pourcentage")});
+    unit->addItems({QCoreApplication::translate("Preferences", "Pixels"), QCoreApplication::translate("Preferences", "Pouces"), QCoreApplication::translate("Preferences", "Centimètres"), QCoreApplication::translate("Preferences", "Millimètres"), QCoreApplication::translate("Preferences", "Points"), QCoreApplication::translate("Preferences", "Picas"), QCoreApplication::translate("Preferences", "Pourcentage")});
     unit->setCurrentIndex(prefs.gridUnit);
     QObject::connect(unit, &QComboBox::currentIndexChanged, &dlg, [&prefs](int i) { prefs.gridUnit = i; });
     everyRow->addWidget(every);
     everyRow->addWidget(unit);
-    grid2->addRow(tr("Pas :"), everyRow);
+    grid2->addRow(QCoreApplication::translate("Preferences", "Pas :"), everyRow);
     QSpinBox* subdivisions = spin(1, 100, prefs.subdivisions);
     subdivisions->setObjectName(QStringLiteral("gridSubdivisions"));
     QObject::connect(subdivisions, &QSpinBox::valueChanged, &dlg, [&prefs](int v) { prefs.subdivisions = v; });
-    grid2->addRow(tr("Subdivisions :"), subdivisions);
+    grid2->addRow(QCoreApplication::translate("Preferences", "Subdivisions :"), subdivisions);
     auto* slices = new QFormLayout;
-    slices->addRow(tr("Couleur des lignes :"), colorCombo(prefs.sliceColor, "sliceColor"));
-    QCheckBox* numbers = check(tr("Afficher les numéros des tranches"), prefs.showSliceNumbers);
+    slices->addRow(QCoreApplication::translate("Preferences", "Couleur des lignes :"), colorCombo(prefs.sliceColor, "sliceColor"));
+    QCheckBox* numbers = check(QCoreApplication::translate("Preferences", "Afficher les numéros des tranches"), prefs.showSliceNumbers);
     QObject::connect(numbers, &QCheckBox::toggled, &dlg, [&prefs](bool on) { prefs.showSliceNumbers = on; });
     slices->addRow(numbers);
-    stack->addWidget(page({group(tr("Repères de la zone de travail"), guides), group(tr("Repères de plan de travail"), artboard),
-                           group(tr("Repères commentés"), smart), group(tr("Grille"), grid2), group(tr("Tranches"), slices)}));
+    stack->addWidget(page({group(QCoreApplication::translate("Preferences", "Repères de la zone de travail"), guides), group(QCoreApplication::translate("Preferences", "Repères de plan de travail"), artboard),
+                           group(QCoreApplication::translate("Preferences", "Repères commentés"), smart), group(QCoreApplication::translate("Preferences", "Grille"), grid2), group(QCoreApplication::translate("Preferences", "Tranches"), slices)}));
 
     for (int k = 14; k < static_cast<int>(std::size(kPages)); ++k) stack->addWidget(notYet());
     for (const Page& p : kPages) list->addItem(QCoreApplication::translate("Preferences", p.title));
@@ -422,9 +431,9 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start)
     // Boutons de droite, comme dans Photoshop : OK, Annuler, Précédent, Suivant
     auto* buttons = new QDialogButtonBox(Qt::Vertical);
     buttons->addButton(QDialogButtonBox::Ok);
-    buttons->addButton(QDialogButtonBox::Cancel)->setText(tr("Annuler"));
-    QPushButton* previous = buttons->addButton(tr("Précédent"), QDialogButtonBox::ActionRole);
-    QPushButton* next = buttons->addButton(tr("Suivant"), QDialogButtonBox::ActionRole);
+    buttons->addButton(QDialogButtonBox::Cancel)->setText(QCoreApplication::translate("Preferences", "Annuler"));
+    QPushButton* previous = buttons->addButton(QCoreApplication::translate("Preferences", "Précédent"), QDialogButtonBox::ActionRole);
+    QPushButton* next = buttons->addButton(QCoreApplication::translate("Preferences", "Suivant"), QDialogButtonBox::ActionRole);
     QObject::connect(previous, &QPushButton::clicked, list, [list] { list->setCurrentRow(std::max(0, list->currentRow() - 1)); });
     QObject::connect(next, &QPushButton::clicked, list, [list] { list->setCurrentRow(std::min(list->count() - 1, list->currentRow() + 1)); });
     QObject::connect(buttons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
@@ -448,5 +457,6 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start)
     prefs.quickCopyright = copyrightMetadata->isChecked();
     prefs.quickSrgb = quickSrgb->isChecked();
     prefs.useGpu = gpu->isChecked();
+    prefs.language = language->currentData().toString();
     return true;
 }
