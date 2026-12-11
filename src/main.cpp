@@ -24,7 +24,9 @@ int main(int argc, char** argv)
     QApplication::setApplicationVersion(QStringLiteral(IMAGINE_VERSION));
     // Lien avec le fichier .desktop installé (icône et nom dans la barre des tâches sous Wayland)
     QGuiApplication::setDesktopFileName(QStringLiteral("io.github.antidote1911.Imagine"));
-    QApplication::setWindowIcon(QIcon(QStringLiteral(":/app/imagine.svg")));
+    QIcon icon;
+    for (int size : {16, 32, 48, 64, 128, 256, 512}) icon.addFile(QStringLiteral(":/app/imagine-%1.png").arg(size), QSize(size, size));
+    QApplication::setWindowIcon(icon);
     QImageReader::setAllocationLimit(4096); // Mo : les grandes photos dépassent la limite par défaut de Qt
 
     i18n::install(app); // langue choisie dans Préférences › Interface (sinon celle du système)

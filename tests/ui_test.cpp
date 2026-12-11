@@ -127,11 +127,29 @@ private slots:
 
     void appIcon()
     {
-        // Icône de l'application (papillon) : présente dans les ressources et lisible
-        const QIcon icon(QStringLiteral(":/app/imagine.svg"));
-        QVERIFY(!icon.isNull());
-        const QImage img = icon.pixmap(64, 64).toImage();
-        QVERIFY(!img.isNull() && img.pixelColor(32, 40).alpha() > 0);
+        // Icône de l'application (papillon) : toutes ses tailles dans les ressources, coins transparents
+        for (int size : {16, 32, 48, 64, 128, 256, 512}) {
+            const QImage img(QStringLiteral(":/app/imagine-%1.png").arg(size));
+            QCOMPARE(img.size(), QSize(size, size));
+            QCOMPARE(img.pixelColor(0, 0).alpha(), 0);
+            QVERIFY(img.pixelColor(size / 2, size / 2).alpha() > 0);
+        }
+        // La boîte « A propos d'Imagine » montre l'icône
+        MainWindow w;
+        bool shown = false;
+        QTimer::singleShot(0, [&] {
+            auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+            QVERIFY(box);
+            const auto close = qScopeGuard([box] { if (box->isVisible()) box->reject(); });
+            QCOMPARE(box->objectName(), QStringLiteral("aboutBox"));
+            QCOMPARE(box->iconPixmap().size(), QSize(96, 96));
+            shown = true;
+        });
+        for (QAction* menu : w.menuBar()->actions())
+            if (menu->menu() && menu->menu()->title() == QStringLiteral("Aide"))
+                for (QAction* a : menu->menu()->actions())
+                    if (a->text().startsWith(QStringLiteral("A propos"))) a->trigger();
+        QVERIFY(shown);
     }
 
     void paintUndoLayers()

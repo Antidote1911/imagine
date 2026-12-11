@@ -1,3 +1,5 @@
+<p align="center"><img src="resources/app/imagine-128.png" width="128" height="128" alt="Imagine icon"></p>
+
 # Imagine
 
 [Version française](README.fr.md)
@@ -8,6 +10,8 @@ interface; progress is tracked in [todo.md](todo.md) (in French).
 
 Looking like Photoshop is a priority: panels, options and tools are laid out as they are in Photoshop.
 The interface is available in English and French, with the vocabulary of the matching version of Photoshop.
+
+![Imagine with an image open](docs/screenshot-en.png)
 
 ## Download
 

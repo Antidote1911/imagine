@@ -112,7 +112,8 @@ endif()
 set(QT_NO_PRIVATE_MODULE_WARNING ON) # ADS utilise Qt6::GuiPrivate sous Linux
 find_package(Qt6 6.5 REQUIRED COMPONENTS Widgets Svg OpenGL OpenGLWidgets PrintSupport LinguistTools)
 if(UNIX AND NOT APPLE)
-    find_package(Qt6 REQUIRED COMPONENTS GuiPrivate) # demandé par ADS sous Linux
+    # Demandé par ADS sous Linux ; paquet séparé depuis Qt 6.9 (avant, Qt6::GuiPrivate vient avec Qt6::Gui)
+    find_package(Qt6 QUIET COMPONENTS GuiPrivate)
 endif()
 qt_standard_project_setup()
 
@@ -213,10 +214,13 @@ target_link_libraries(imagine_ui PUBLIC imagine_core Qt6::Widgets Qt6::Svg Qt6::
 # Icônes Lucide (licence ISC, licenses/LICENSE-lucide.txt)
 file(GLOB IMAGINE_ICONS CONFIGURE_DEPENDS resources/icons/*.svg)
 qt_add_resources(imagine_ui "icons" PREFIX "/icons" BASE resources/icons FILES ${IMAGINE_ICONS})
-# Icône de l'application (papillon, dessinée pour Imagine)
 # Traduction anglaise de l'interface (les sources sont en français) : ressource :/i18n/imagine_en.qm
 qt_add_translations(imagine_ui TS_FILES translations/imagine_en.ts RESOURCE_PREFIX "/i18n" LUPDATE_OPTIONS -source-language fr_FR -locations none)
-qt_add_resources(imagine_ui "appicon" PREFIX "/app" BASE resources FILES resources/imagine.svg)
+# Icône de l'application (papillon) : tailles tirées de resources/imagine.png
+set(IMAGINE_ICON_SIZES 16 32 48 64 128 256 512)
+list(TRANSFORM IMAGINE_ICON_SIZES PREPEND resources/app/imagine- OUTPUT_VARIABLE IMAGINE_APP_ICONS)
+list(TRANSFORM IMAGINE_APP_ICONS APPEND .png)
+qt_add_resources(imagine_ui "appicon" PREFIX "/app" BASE resources/app FILES ${IMAGINE_APP_ICONS})
 # Flèches et croix des listes, champs et onglets, en couleur fixe pour les feuilles de style (icônes Lucide)
 qt_add_resources(imagine_ui "theme" PREFIX "/theme" BASE resources/theme FILES
     resources/theme/chevron-down.svg resources/theme/chevron-up.svg resources/theme/x.svg resources/theme/x-hover.svg)
@@ -224,7 +228,11 @@ if(NOT MSVC)
     target_compile_options(imagine_ui PRIVATE -Wall -Wextra)
 endif()
 
-qt_add_executable(imagine WIN32 src/main.cpp)
+if(WIN32)
+    qt_add_executable(imagine WIN32 src/main.cpp resources/imagine.rc) # icône du programme (imagine.ico)
+else()
+    qt_add_executable(imagine src/main.cpp)
+endif()
 target_link_libraries(imagine PRIVATE imagine_ui)
 target_compile_definitions(imagine PRIVATE IMAGINE_VERSION="${PROJECT_VERSION}")
 
@@ -245,8 +253,10 @@ if(UNIX AND NOT APPLE)
     install(FILES packaging/linux/${IMAGINE_APP_ID}.metainfo.xml DESTINATION ${CMAKE_INSTALL_DATADIR}/metainfo)
     install(FILES packaging/linux/${IMAGINE_APP_ID}.mime.xml DESTINATION ${CMAKE_INSTALL_DATADIR}/mime/packages
             RENAME ${IMAGINE_APP_ID}.xml)
-    install(FILES resources/imagine.svg DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps
-            RENAME ${IMAGINE_APP_ID}.svg)
+    foreach(size 16 32 48 64 128 256 512)
+        install(FILES resources/app/imagine-${size}.png DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/${size}x${size}/apps
+                RENAME ${IMAGINE_APP_ID}.png)
+    endforeach()
     install(FILES LICENSE-MIT LICENSE-APACHE NOTICE licenses/LICENSE-lucide.txt
             DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/imagine)
 endif()

@@ -1,3 +1,5 @@
+<p align="center"><img src="resources/app/imagine-128.png" width="128" height="128" alt="Icône d'Imagine"></p>
+
 # Imagine
 
 [English version](README.md)
@@ -9,6 +11,8 @@ réactive ; l'avancement est suivi dans [todo.md](todo.md).
 La ressemblance avec Photoshop est une priorité : les panneaux, les options et les outils sont organisés
 comme dans Photoshop. L'interface existe en français et en anglais, avec le vocabulaire de la version
 correspondante de Photoshop.
+
+![Imagine avec une image ouverte](docs/screenshot-fr.png)
 
 ## Téléchargement
 

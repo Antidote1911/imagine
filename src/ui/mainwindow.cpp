@@ -81,6 +81,7 @@
 #include <DockManager.h>
 #include <DockWidget.h>
 
+#include <QDockWidget>
 #include <QApplication>
 #include <QDoubleSpinBox>
 #include <QDesktopServices>
@@ -2837,9 +2838,14 @@ void MainWindow::createMenus()
 
     QMenu* help = menuBar_->addMenu(tr("Aide"));
     help->addAction(tr("A propos d'Imagine…"), this, [this] {
-        QMessageBox::about(this, tr("A propos d'Imagine"),
-                           tr("Imagine %1\n\nEditeur d'images à calques, en C++ et Qt.\n\nAffichage : %2")
-                               .arg(QApplication::applicationVersion(), GlView::available() ? tr("carte graphique (OpenGL)") : tr("logiciel")));
+        // Boîte avec l'icône de l'application (papillon)
+        QMessageBox box(this);
+        box.setObjectName(QStringLiteral("aboutBox"));
+        box.setWindowTitle(tr("A propos d'Imagine"));
+        box.setIconPixmap(QIcon(QStringLiteral(":/app/imagine-256.png")).pixmap(96, 96));
+        box.setText(tr("Imagine %1\n\nEditeur d'images à calques, en C++ et Qt.\n\nAffichage : %2")
+                        .arg(QApplication::applicationVersion(), GlView::available() ? tr("carte graphique (OpenGL)") : tr("logiciel")));
+        box.exec();
     });
 }
 
