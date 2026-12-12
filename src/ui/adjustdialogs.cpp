@@ -220,7 +220,7 @@ AdjustDialog::AdjustDialog(QWidget* parent, Session* session, const QString& tit
     buttons_->addWidget(preview_);
     outer->addLayout(buttons_);
     connect(preview_, &QCheckBox::toggled, this, [this](bool on) {
-        if (on) changed();
+        if (on || ownPreview_) changed();
         else session_->hidePreview();
     });
     if (embedded_) {
@@ -292,6 +292,10 @@ void AdjustDialog::setAdjustment(std::function<img::Adjustment()> build)
 void AdjustDialog::refresh()
 {
     pending_ = false;
+    if (ownPreview_) {
+        ownPreview_(preview_->isChecked());
+        return;
+    }
     if (embedded_) {
         const int i = layerIndex();
         if (i < 0 || !adjustment_) return;
@@ -308,8 +312,23 @@ void AdjustDialog::refresh()
     if (build_ && preview_->isChecked()) session_->previewFilter(build_());
 }
 
-bool AdjustDialog::run(const QString& label)
+void AdjustDialog::setOwnPreview(QWidget* view, std::function<void(bool)> refresh)
 {
+    ownPreview_ = std::move(refresh);
+    auto* outer = static_cast<QBoxLayout*>(layout());
+    outer->insertWidget(0, view, 1);
+    // La vue prend la place en plus ; les réglages restent groupés en haut
+    outer->setStretchFactor(form_, 0);
+    form_->setColumnMinimumWidth(1, 60);
+    form_->setRowStretch(rows_, 1);
+}
+
+bool AdjustDialog::run(const QString& label, bool layerCopy)
+{
+    if (ownPreview_) {
+        ownPreview_(true);
+        return exec() == QDialog::Accepted;
+    }
     if (embedded_) {
         // Le calque garde son réglage ; la boîte reste dans le panneau
         applied_ = committed_ = initial_ ? img::encodeAdjustment(*initial_) : std::vector<uint8_t>{};
@@ -331,8 +350,8 @@ bool AdjustDialog::run(const QString& label)
     }
     if (build_) session_->previewFilter(build_());
     const bool ok = exec() == QDialog::Accepted;
-    if (ok && build_) session_->previewFilter(build_()); // « Aperçu » décochée : le résultat est calculé à OK
-    session_->endPreview(ok, label);
+    if (ok && build_ && (!layerCopy || pending_ || !preview_->isChecked())) session_->previewFilter(build_());
+    session_->endPreview(ok, label, layerCopy);
     return ok;
 }
 

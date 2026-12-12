@@ -24,7 +24,9 @@ struct LastFilter {
     QString name;
     std::function<void(img::FloatImage&, int, int, int, int)> fn;
     // Module externe : l'erreur de sa dernière exécution (alors l'état d'historique est retiré)
-    std::shared_ptr<std::optional<img::plugin::Error>> pluginError;
+    std::shared_ptr<std::optional<img::plugin::Error>> pluginError{};
+    bool layerCopy = false;
+    int overlap = -1; // module externe : contexte utile autour de la sélection (-1 : toute l'image)
 };
 
 // Module externe WebAssembly : son calcul avec ces paramètres (canvas : taille du document) ; une erreur est
@@ -34,12 +36,12 @@ std::function<void(img::FloatImage&, int, int, int, int)> pluginFilterFn(std::sh
 // Filtre d'un module externe : en cas d'erreur, la cible garde ses pixels et la zone rendue est vide (aucun état
 // d'historique)
 Session::Filter makePluginFilter(Session* session, std::function<void(img::FloatImage&, int, int, int, int)> fn,
-                                 std::shared_ptr<std::optional<img::plugin::Error>> error);
+                                 std::shared_ptr<std::optional<img::plugin::Error>> error, bool layerCopy = false, int overlap = -1);
 // Nom du module dans le menu Filtre et l'historique (« … » à la fin quand il a des réglages)
 QString pluginMenuName(const img::plugin::Plugin& plugin);
 // Valeurs retenues des réglages du module (comme les filtres de Photoshop)
 img::json::Value pluginRememberedParams(const img::plugin::Plugin& plugin);
-// Boîte générée d'après le manifeste (aperçu en direct) ; à OK, rend le filtre appliqué
+// Boîte générée d'après le manifeste, avec son aperçu (PluginPreview) ; à OK, rend le filtre appliqué
 std::optional<LastFilter> runPluginFilter(QWidget* parent, Session* session, std::shared_ptr<img::plugin::Plugin> plugin);
 
 // Boîtes de dialogue ; à OK, rendent le filtre appliqué (pour « Dernier filtre »)

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(Imagine VERSION 0.1.0 LANGUAGES CXX)
+project(Imagine VERSION 0.2.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -157,6 +157,7 @@ add_library(imagine_ui STATIC
     src/ui/panelicons.h   src/ui/panelicons.cpp
     src/ui/adjustdialogs.h src/ui/adjustdialogs.cpp src/ui/adjusticon.h src/ui/imagepick.h src/ui/imagepick.cpp
     src/ui/filterdialogs.h src/ui/filterdialogs.cpp
+    src/ui/pluginpreview.h src/ui/pluginpreview.cpp
     src/ui/renderdialogs.h src/ui/renderdialogs.cpp
     src/ui/liquifydialog.h src/ui/liquifydialog.cpp
     src/ui/lensdialog.h src/ui/lensdialog.cpp

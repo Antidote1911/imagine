@@ -6309,6 +6309,127 @@ static std::vector<uint8_t> readFixture(const char* name)
     return std::vector<uint8_t>(std::istreambuf_iterator<char>(f), {});
 }
 
+static void testBeautyRetouch()
+{
+    using namespace img::plugin;
+    Error e;
+    CHECK(!Manifest::parse(R"({"kind":"filter","name":"X","id":"x","imagineLayerCopy":"true"})", &e));
+    const auto bytes = readFixture("../../examples/plugins/beauty-retouch-c/beauty-retouch.wasm");
+    const auto plugin = Plugin::load(bytes, Limits{}, &e);
+    CHECK(plugin && plugin->manifest().layerCopy);
+    if (!plugin) return;
+    // Mémoire déclarée par le module : plus de bandes en parallèle dans le même budget
+    CHECK(plugin->memoryBytes() == 64u << 20);
+    Limits tight;
+    tight.maxMemoryBytes = 32u << 20;
+    const auto limited = Plugin::load(bytes, tight, &e);
+    CHECK(limited && limited->memoryBytes() == tight.maxMemoryBytes);
+    const auto undeclared = Plugin::load(readFixture("invert.wasm"), Limits{}, &e);
+    CHECK(undeclared && undeclared->memoryBytes() == Limits{}.maxMemoryBytes);
+
+    constexpr int w = 277, h = 63;
+    img::FloatImage face(w * h * 4);
+    for (int y = 0; y < h; ++y) {
+        for (int x = 0; x < w; ++x) {
+            float* p = &face[(y * w + x) * 4];
+            // Trois carnations, grain fin alterné et petite rougeur à cheval sur deux bandes.
+            const float light = y < 21 ? 0.35f : y < 42 ? 0.65f : 1.f;
+            const float grain = (x + y) % 2 ? 0.018f : -0.018f;
+            p[0] = 0.79f * light + grain;
+            p[1] = 0.55f * light + grain;
+            p[2] = 0.43f * light + grain;
+            p[3] = y == 0 ? 0 : y == 1 ? 0.4f : 1.f;
+            if (x >= 254 && x <= 258) p[0] += 0.08f;
+            if (x < 15) std::swap(p[0], p[2]);
+        }
+    }
+    const auto render = [&](const char* json) {
+        img::FloatImage out = face;
+        CHECK(plugin->apply(out, w, h, 0, 0, w, h, *img::json::parse(json), &e));
+        return out;
+    };
+    const auto off = R"({"lissage_fin":0,"lissage_moyen":0,"lissage_large":0,"corriger_les_rougeurs":0})";
+    CHECK(render(off) == face);
+    const auto red = render(R"({"lissage_fin":0,"lissage_moyen":0,"lissage_large":0,"corriger_les_rougeurs":100})");
+    const auto smooth = render(R"({"lissage_fin":100,"lissage_moyen":100,"lissage_large":100,"corriger_les_rougeurs":0})");
+    const auto textured = render(R"({"lissage_fin":0,"lissage_moyen":100,"lissage_large":100,"corriger_les_rougeurs":0})");
+    const auto unmasked = render(R"({"cibler_la_peau":false,"lissage_fin":100})");
+    const auto mask = render(R"({"affichage":"Masque de peau"})");
+    const auto narrow = render(R"({"affichage":"Masque de peau","teinte_de_peau":50,"plage_de_teintes":0})");
+    const auto hard = render(R"({"affichage":"Masque de peau","adoucissement_du_masque":0})");
+    for (int y : {10, 31, 52}) {
+        const int spot = 4 * (y*w + 256), cheek = 4 * (y*w + 100), blue = 4 * (y*w + 6);
+        CHECK(red[spot] < face[spot] - 0.015f);
+        CHECK(std::abs((red[spot] - face[spot]) + 2*(red[spot+1] - face[spot+1]) + (red[spot+2] - face[spot+2])) < 1e-5f);
+        CHECK(std::abs(textured[cheek] - textured[cheek+4]) > std::abs(smooth[cheek] - smooth[cheek+4]) + 0.01f);
+        CHECK(smooth[blue] == face[blue] && std::abs(unmasked[blue] - face[blue]) > 0.001f);
+        CHECK(mask[cheek] > 0.95f && mask[cheek] == mask[cheek+2] && mask[blue] == 0 && narrow[cheek] < 0.05f);
+        // Bord du masque (x = 15) : net sans adoucissement, progressif avec
+        const int edge = 4 * (y*w + 15);
+        CHECK(hard[edge-4] == 0 && hard[edge] > 0.9f && mask[edge-4] > 0.2f && mask[edge] < 0.8f);
+    }
+    bool sameAlpha = true;
+    for (size_t i = 3; i < face.size(); i += 4) sameAlpha &= smooth[i] == face[i] && mask[i] == face[i];
+    CHECK(sameAlpha);
+    CHECK(std::equal(smooth.begin(), smooth.begin() + 4*w, face.begin()));
+
+    // Les deux découpages doivent rendre exactement les mêmes pixels, jusque dans les marges.
+    Limits smaller;
+    smaller.bandSize = 48;
+    const auto tiled = Plugin::load(bytes, smaller, &e);
+    const char* widest = R"({"rayon":10,"adoucissement_du_masque":12,"corriger_les_brillances":100,"seuil":100})";
+    auto actual = face;
+    CHECK(tiled && tiled->apply(actual, w, h, 0, 0, w, h, *img::json::parse(widest), &e));
+    CHECK(actual == render(widest));
+
+    // Contour, plaque large et reflet sur une peau unie.
+    constexpr int n = 160;
+    const auto scene = [&](auto tint) {
+        img::FloatImage out(n * n * 4);
+        for (int y = 0; y < n; ++y)
+            for (int x = 0; x < n; ++x) {
+                const std::array<float, 3> c = tint(x, y);
+                std::copy(c.begin(), c.end(), &out[(y * n + x) * 4]);
+                out[(y * n + x) * 4 + 3] = 1;
+            }
+        return out;
+    };
+    const auto apply = [&](img::FloatImage in, const char* json) {
+        CHECK(plugin->apply(in, n, n, 0, 0, n, n, *img::json::parse(json), &e));
+        return in;
+    };
+    const auto at = [&](const img::FloatImage& im, int x, int y) { return &im[(y * n + x) * 4]; };
+    const std::array<float, 3> tone{0.75f, 0.56f, 0.45f};
+
+    // Une ombre franche reste franche ; un seuil plus haut l'entame davantage.
+    const auto step = scene([&](int x, int) { const float k = x < 80 ? 1.f : 0.7f; return std::array{tone[0]*k, tone[1]*k, tone[2]*k}; });
+    const auto contrast = [&](const img::FloatImage& im) { return at(im, 79, 80)[1] - at(im, 80, 80)[1]; };
+    const char* strict = R"({"lissage_fin":100,"lissage_moyen":100,"lissage_large":100,"seuil":0})";
+    const char* loose = R"({"lissage_fin":100,"lissage_moyen":100,"lissage_large":100,"seuil":100})";
+    CHECK(contrast(apply(step, strict)) > 0.95f * contrast(step));
+    CHECK(contrast(apply(step, loose)) < contrast(apply(step, strict)) - 0.01f);
+
+    // Une plaque sombre de 17 pixels résiste au lissage fin et cède au lissage large.
+    const auto blotch = scene([&](int x, int y) {
+        const float k = std::abs(x - 80) <= 8 && std::abs(y - 80) <= 8 ? 0.95f : 1.f;
+        return std::array{tone[0]*k, tone[1]*k, tone[2]*k};
+    });
+    const auto gap = [&](const img::FloatImage& im) { return at(im, 120, 80)[1] - at(im, 80, 80)[1]; };
+    CHECK(gap(apply(blotch, R"({"lissage_fin":100,"lissage_moyen":0,"lissage_large":0})")) > 0.95f * gap(blotch));
+    CHECK(gap(apply(blotch, R"({"lissage_fin":0,"lissage_moyen":0,"lissage_large":100})")) < 0.6f * gap(blotch));
+
+    // Le reflet s'assombrit et reprend la teinte de la peau ; autour de lui rien ne change.
+    const auto glossy = scene([&](int x, int y) {
+        const float s = (x - 80) * (x - 80) + (y - 80) * (y - 80) <= 25 ? 0.8f : 0.f;
+        return std::array{tone[0] + s*(1 - tone[0]), tone[1] + s*(1 - tone[1]), tone[2] + s*(1 - tone[2])};
+    });
+    const auto matte = apply(glossy, R"({"lissage_fin":0,"lissage_moyen":0,"lissage_large":0,"corriger_les_rougeurs":0,"corriger_les_brillances":100})");
+    CHECK(at(matte, 80, 80)[1] < at(glossy, 80, 80)[1] - 0.15f);
+    CHECK(at(matte, 80, 80)[1] >= tone[1]);
+    CHECK(at(matte, 80, 80)[0] - at(matte, 80, 80)[2] > 0.2f);
+    CHECK(std::abs(at(matte, 100, 80)[1] - tone[1]) < 0.002f);
+}
+
 // Modules externes WebAssembly (ABI v1 de PhotoCraft) : JSON, manifeste, l'exemple Invert de PhotoCraft, et les
 // modules hostiles (boucles sans fin, bombes de mémoire, accès hors limites, mauvais manifestes…), qui doivent
 // tous échouer par une erreur, vite
@@ -6624,6 +6745,7 @@ int main()
     testHistoryLimit();
     testBackground();
     testPlugins();
+    testBeautyRetouch();
     if (failures) {
         std::printf("%d échec(s)\n", failures);
         return 1;

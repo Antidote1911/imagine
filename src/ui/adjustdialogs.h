@@ -110,6 +110,9 @@ public:
     QBoxLayout* buttons() const { return buttons_; }
     void setAdjustment(std::function<img::Adjustment()> build);
     void setFilter(std::function<Session::Filter()> build) { build_ = std::move(build); }
+    // Aperçu dans la boîte, à gauche des réglages, au lieu de l'aperçu sur le document ; refresh est appelé à chaque
+    // changement avec l'état de la case Aperçu. run() ne touche alors pas au document.
+    void setOwnPreview(QWidget* view, std::function<void(bool shown)> refresh);
     // Champ numérique avec son curseur dessous, sur deux lignes de la grille ; rend le champ
     class QDoubleSpinBox* addSlider(const QString& label, double min, double max, double value, int decimals = 0);
     // Ligne suivante de la grille : un libellé et sa commande, ou une commande sur toute la largeur
@@ -117,7 +120,7 @@ public:
     void addRow(QWidget* wide);
     void changed();
     // Ouvre la boîte ; à OK, le réglage est gardé sous ce nom d'historique
-    bool run(const QString& label);
+    bool run(const QString& label, bool layerCopy = false);
     // Réglages de départ : ceux du calque de réglage modifié, sinon ceux de Photoshop
     img::Adjustment start(img::Adjustment::Kind kind) const;
     bool editingLayer() const { return layer_ >= 0; }
@@ -167,6 +170,7 @@ private:
     QBoxLayout* buttons_;
     QCheckBox* preview_;
     std::function<Session::Filter()> build_;
+    std::function<void(bool)> ownPreview_;
     bool pending_ = false;
     int rows_ = 0;
 };

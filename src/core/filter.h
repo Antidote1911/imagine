@@ -19,9 +19,10 @@ using FloatImage = std::vector<float>; // RGBA non prémultiplié, 4 flottants p
 
 // Applique fn aux pixels du calque dans le document (zone docBounds), puis garde le résultat dosé par la
 // sélection ; keepAlpha (pixels transparents verrouillés, masque de fusion) garde l'alpha d'avant. Rend la
-// zone modifiée (dans le document).
+// zone modifiée (dans le document). Avec skipUnchanged, un résultat identique en 8 bits conserve les tuiles
+// originales et rend une zone vide.
 Rect applyFilter(Plane& layer, const Rect& docBounds, const Mask& selection, bool keepAlpha,
-                 const std::function<void(FloatImage& px, int w, int h, int x0, int y0)>& fn);
+                 const std::function<void(FloatImage& px, int w, int h, int x0, int y0)>& fn, bool skipUnchanged = false);
 
 // Noyau du flou gaussien de rayon radius (son écart type) : en dessous de 1, la largeur est choisie pour que
 // la variance soit exactement radius² (PhotoCraft, gaussian_blur_kernel)

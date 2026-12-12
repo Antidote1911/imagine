@@ -10,6 +10,7 @@
 #include "filter.h"
 #include "json.h"
 
+#include <atomic>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -56,9 +57,14 @@ struct Manifest {
     std::string id, name, version, author, description;
     std::vector<ParamSpec> params; // dans l'ordre de la boîte
     int overlap = 0;
+    bool layerCopy = false; // extension Imagine : conserver le calque source
     bool canvasArea = false; // area: "canvas" (sinon "content")
 
     static std::optional<Manifest> parse(std::string_view text, Error* error);
+    // Aperçu sur une copie réduite (règle de PhotoCraft) : la réduction permise la plus proche de wanted (0 à 1), pour
+    // qu'aucune longueur « px » ne passe sous son minimum, et les réglages avec ces longueurs mises à l'échelle
+    double previewScale(const json::Value& params, double wanted) const;
+    json::Value scaled(const json::Value& params, double scale) const;
     // Valeurs de l'utilisateur vérifiées : défaut pour une valeur absente, nombres ramenés dans min..max (entiers
     // arrondis), mauvais type ou choix inconnu : erreur
     std::optional<json::Value> resolve(const json::Value& params, Error* error) const;
@@ -81,14 +87,17 @@ public:
     const Manifest& manifest() const { return manifest_; }
     const std::string& id() const { return manifest_.id; }
     size_t size() const { return size_; }
+    size_t memoryBytes() const { return memoryBytes_; }
     const std::string& source() const { return source_; } // fichier d'origine
     void setSource(std::string path) { source_ = std::move(path); }
     const Limits& limits() const { return limits_; }
 
     // Applique le filtre à px (RVBA non prémultiplié, w × h, coin (x0, y0) dans le document), par bandes en
     // parallèle ; canvasW × canvasH : taille du document. Les valeurs non finies gardent l'ancienne valeur, tout
-    // est ramené entre 0 et 1 (document 8 bits). En cas d'erreur, px n'est pas modifié.
-    bool apply(FloatImage& px, int w, int h, int x0, int y0, int canvasW, int canvasH, const json::Value& params, Error* error) const;
+    // est ramené entre 0 et 1 (document 8 bits). En cas d'erreur, px n'est pas modifié. Avec clip (dans px), seule
+    // cette zone est calculée, le reste sert de contexte. cancel arrête le calcul entre deux bandes (rend faux).
+    bool apply(FloatImage& px, int w, int h, int x0, int y0, int canvasW, int canvasH, const json::Value& params, Error* error,
+               const Rect* clip = nullptr, const std::atomic<bool>* cancel = nullptr) const;
 
     struct Module; // module chargé par WAMR (plugin.cpp)
 
@@ -97,6 +106,7 @@ private:
     Manifest manifest_;
     Limits limits_;
     size_t size_ = 0;
+    size_t memoryBytes_ = 0; // mémoire linéaire au plus, par instance : la limite, ou moins si le module le déclare
     std::string source_;
     std::unique_ptr<Module> module_;
 };

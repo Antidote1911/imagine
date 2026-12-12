@@ -20,7 +20,9 @@ Les deux dossiers sont lus au lancement et à chaque changement de la préféren
 fichier qui n'est pas un module valide est sauté et nommé dans la barre d'état. Les filtres installés sont dans
 **Filtre › Modules externes**, en bas du menu Filtre, par ordre alphabétique, au-dessus de « Installer un module
 externe… » (comme PhotoCraft). Un filtre à réglages ouvre une boîte construite
-d'après son manifeste, avec l'aperçu en direct sur l'image ; ses valeurs sont retenues. Filtre › Dernier filtre
+d'après son manifeste ; ses valeurs sont retenues. Son aperçu montre le calque : molette pour zoomer, glisser pour
+se déplacer, **Ajuster**, **100 %**, et une ligne **Avant/après** à tirer à gauche ou à droite (double-clic : au
+milieu). Il ne calcule que la zone visible, à la résolution affichée ; le document change à OK. Filtre › Dernier filtre
 refait aussi un module externe.
 
 ## Le bac à sable
@@ -35,6 +37,9 @@ Les modules tournent dans [WAMR](https://github.com/bytecodealliance/wasm-micro-
 | Instructions | 50 M par appel + 4 000 par échantillon pour `pc_filter` (au plus 2³¹ − 1 par appel, compteur de WAMR) |
 | Durée | 60 s par exécution, vérifiée entre les bandes |
 | Pile d'appels | 256 Kio de pile de l'interpréteur |
+
+Imagine traite autant de bandes à la fois que le budget de 2 Gio en contient : un module qui déclare un maximum de
+mémoire plus petit (`-Wl,--max-memory=…` avec wasm-ld) utilise donc plus de cœurs (4 au plus sans déclaration).
 
 Chaque bande (256 × 256 pixels plus les marges) tourne dans une instance neuve. Pièges, budgets épuisés,
 manifestes invalides, pointeurs hors limites et codes de retour non nuls deviennent un message d'erreur ; le
@@ -61,10 +66,17 @@ règles que PhotoCraft). En bref : `id` (1 à 64 caractères `A-Z a-z 0-9 . _ -`
 `"filter"`, `params` dans l'ordre de la boîte (`number`, `int`, `bool`, `choice`, avec `unit: "px"` pour une
 longueur), `overlap` (0 à 256 pixels de contexte autour de chaque bande), `area` (`"content"` ou `"canvas"`). Les
 pixels arrivent en flottants petit-boutistes, RVBA (alpha non prémultiplié), entre 0 et 1 ; `params` reçoit les
-valeurs vérifiées en JSON, plus `_image` (position et taille de la bande dans le document).
+valeurs vérifiées en JSON, plus `_image` (position et taille de la bande dans le document). Quand l'aperçu est
+réduit, les réglages `unit: "px"` et `_image` sont réduits d'autant (entiers arrondis, bornés par `min..max`) ; un
+`min` positif limite la réduction. OK donne toujours les valeurs choisies.
+
+L’extension facultative du manifeste `"imagineLayerCopy": true` demande à Imagine de conserver la source et de
+placer le résultat sur une copie du calque de pixels, en un état d’historique. Elle cible la couche composite
+RVB. Les hôtes ABI v1 qui ignorent cette extension appliquent le filtre selon leurs règles habituelles.
 
 ## Exemples
 
+- [Retouche beauté](../examples/plugins/beauty-retouch-c) fournit le module prêt à installer, ses sources en C et un guide des réglages et des techniques étudiées.
 - [`examples/plugins/posterize-c`](../examples/plugins/posterize-c) : un module en C sans bibliothèque standard,
   avec les quatre types de réglages ; `./build.sh` le construit avec `clang --target=wasm32`.
 - `examples/plugins/invert-rs` de PhotoCraft (Rust, `no_std`) ; sa version construite, `tests/fixtures/invert.wasm`,

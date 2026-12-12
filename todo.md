@@ -1737,7 +1737,8 @@ de Photoshop, à relire avec un vrai Photoshop français sous les yeux).
           manifeste de PhotoCraft (id, nom nettoyé et imprimable, paramètres `number`/`int`/`bool`/`choice` dans
           l'ordre, `unit: "px"`, `overlap` ≤ 256, `area`) ; valeurs vérifiées (défaut, bornes, entiers arrondis)
     - [x] Isolation : aucun import (module refusé, l'import nommé), budget d'instructions (50 M par appel + 4 000 par
-          échantillon), 512 Mio par instance (mémoire initiale plus grande refusée), 2 Gio par exécution, 60 s par
+          échantillon), 512 Mio par instance (mémoire initiale plus grande refusée), 2 Gio par exécution
+          (le maximum déclaré par le module fixe le nombre de bandes en parallèle), 60 s par
           exécution, pile de 256 Kio, instance neuve par bande, fonction de démarrage appelée par l'hôte sous budget ;
           toute erreur laisse le document intact, sans état d'historique ; type du fichier nommé (PE, ELF, Mach-O, zip)
     - [x] Pixels RVBA `f32` (`format` = 8 | alpha | RVB), bandes de 256 px en parallèle avec la marge `overlap` (bords
@@ -1745,16 +1746,21 @@ de Photoshop, à relire avec un vrai Photoshop français sous les yeux).
           appliquée par l'hôte
     - [x] Interface : sous-menu Filtre › Modules externes en bas du menu Filtre, comme PhotoCraft (modules par nom,
           « … » quand il y a des réglages, puis « Installer un module externe… » qui vérifie et copie le module dans le
-          dossier d'Imagine, et « Afficher le dossier des modules externes »), boîte générée depuis le manifeste avec aperçu en direct et valeurs retenues, Dernier filtre ;
+          dossier d'Imagine, et « Afficher le dossier des modules externes »), boîte générée depuis le manifeste avec valeurs retenues et grand
+          aperçu (`src/ui/pluginpreview.cpp` : zoom, déplacement, séparateur avant/après ; zone visible seule, à la
+          résolution affichée, dans un fil à part, longueurs `px` réduites d'autant comme PhotoCraft), Dernier filtre ;
+          avec une sélection, seuls sa zone et le contexte `overlap` sont calculés ;
           dossier d'Imagine et Préférences › Modules externes › Dossier de modules externes supplémentaires (relu au
           changement), fichiers refusés nommés dans la barre d'état
+    - [x] Retouche beauté (`examples/plugins/beauty-retouch-c`) : lissage fin, moyen et large par
+          filtre guidé, seuil, rougeurs, brillances, masque de peau réglable (teinte, plage, adoucissement) et affichable ;
+          sortie sur copie par le manifeste, en un état d’historique. À faire : préréglages, boîte en sections.
     - [x] Tests : l'exemple Invert de PhotoCraft (`tests/fixtures/invert.wasm`), l'exemple Postérisation d'Imagine
           (`examples/plugins/posterize-c`, en C), modules hostiles assemblés par `tests/wasmbuilder.h`
     - [ ] Écarts : la durée n'est vérifiée qu'entre les bandes (WAMR sans gestion des fils ne peut pas arrêter un
           appel en cours ; le budget d'instructions borne chaque bande) ; budget d'instructions plafonné à 2³¹ − 1
           par appel (compteur 32 bits de WAMR) ; une cible masque ou couche alpha arrive en RVBA (PhotoCraft : une
-          couche de gris) ; pas d'aperçu réduit, donc pas de mise à l'échelle des réglages `px` (l'aperçu d'Imagine
-          est en pleine résolution) ; pas de filtres dynamiques ni d'actions (absents d'Imagine)
+          couche de gris) ; l'aperçu montre le calque seul, dans la boîte et non sur le document ; pas de filtres dynamiques ni d'actions (absents d'Imagine)
   - [ ] **2. Filtres Filter Factory** : interpréteur du langage de formules (`r g b a x y ctl(n)`…) et extraction
         de la formule des `.8bf` produits par Filter Factory, sans exécuter leur code (comme FilterFoundry).
         Multiplateforme et sans risque.

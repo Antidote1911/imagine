@@ -5303,17 +5303,17 @@ void MainWindow::filterDialog(const std::function<std::optional<LastFilter>(QWid
 }
 
 void MainWindow::quickFilter(const QString& name, std::function<void(img::FloatImage&, int, int, int, int)> fn,
-                             std::shared_ptr<std::optional<img::plugin::Error>> pluginError)
+                             std::shared_ptr<std::optional<img::plugin::Error>> pluginError, bool layerCopy, int overlap)
 {
     Session* s = idleSession();
-    if (!s || !s->canAdjust()) return;
+    if (!s || !s->canAdjust(layerCopy)) return;
     const int before = s->history().index();
     QApplication::setOverrideCursor(Qt::WaitCursor);
-    const bool ok = s->applyFilterNow(pluginError ? makePluginFilter(s, fn, pluginError) : makeFilter(s, fn), name);
+    const bool ok = s->applyFilterNow(pluginError ? makePluginFilter(s, fn, pluginError, layerCopy, overlap) : makeFilter(s, fn), name, layerCopy);
     QApplication::restoreOverrideCursor();
     if (pluginError && pluginFailed(s, before, pluginError)) return;
     if (ok) {
-        lastFilter_ = LastFilter{name, std::move(fn), pluginError};
+        lastFilter_ = LastFilter{name, std::move(fn), pluginError, layerCopy, overlap};
         updateActions();
     }
 }
@@ -5400,7 +5400,8 @@ void MainWindow::fillPluginMenu()
         QString tip = QString::fromStdString(p->manifest().description);
         if (!p->manifest().author.empty()) tip += (tip.isEmpty() ? QString() : QStringLiteral("\n")) + QString::fromStdString(p->manifest().author);
         a->setToolTip(tip);
-        a->setEnabled(s && s->canAdjust());
+        a->setProperty("layerCopy", p->manifest().layerCopy);
+        a->setEnabled(s && s->canAdjust(p->manifest().layerCopy));
         const QString id = QString::fromStdString(p->id());
         connect(a, &QAction::triggered, this, [this, id] { runPlugin(id); });
         pluginMenu_->insertAction(before, a);
@@ -5449,11 +5450,12 @@ void MainWindow::runPlugin(const QString& id)
         return;
     }
     Session* s = idleSession();
-    if (!s || !s->canAdjust()) return;
+    if (!s || !s->canAdjust(plugin->manifest().layerCopy)) return;
     if (plugin->manifest().params.empty()) { // sans réglage : appliqué tout de suite
         const QSize canvas(s->doc().width(), s->doc().height());
         auto error = std::make_shared<std::optional<img::plugin::Error>>();
-        quickFilter(pluginMenuName(*plugin), pluginFilterFn(plugin, img::json::Value::object(), canvas, error), error);
+        quickFilter(pluginMenuName(*plugin), pluginFilterFn(plugin, img::json::Value::object(), canvas, error), error, plugin->manifest().layerCopy,
+                    plugin->manifest().overlap);
         return;
     }
     const int before = s->history().index();
@@ -5480,7 +5482,7 @@ void MainWindow::repeatFilter()
 {
     if (!lastFilter_) return;
     const LastFilter last = *lastFilter_;
-    quickFilter(last.name, last.fn, last.pluginError);
+    quickFilter(last.name, last.fn, last.pluginError, last.layerCopy, last.overlap);
 }
 
 namespace {
@@ -6163,8 +6165,8 @@ void MainWindow::updateActions()
                            "filter.pixelate.colorHalftone", "filter.distort.shear", "filter.distort.zigZag",
                            "filter.blur.smartBlur", "filter.sharpen.smartSharpen", "filter.render.fibers", "filter.stylize.tiles"})
         commands_[QLatin1String(id)]->setEnabled(s && s->canAdjust());
-    commands_[QStringLiteral("filter.lastFilter")]->setEnabled(s && s->canAdjust() && lastFilter_);
-    for (QAction* a : pluginActions_) a->setEnabled(s && s->canAdjust());
+    commands_[QStringLiteral("filter.lastFilter")]->setEnabled(s && lastFilter_ && s->canAdjust(lastFilter_->layerCopy));
+    for (QAction* a : pluginActions_) a->setEnabled(s && s->canAdjust(a->property("layerCopy").toBool()));
     {
         const img::Layer* active = s ? s->doc().activeLayer() : nullptr;
         bool anyFill = false;

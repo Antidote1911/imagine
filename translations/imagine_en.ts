@@ -12364,6 +12364,26 @@ Do you want to continue?</translation>
         <source>Distorsion verticale :</source>
         <translation>Vertical Distortion:</translation>
     </message>
+    <message>
+        <source>Zoom arrière</source>
+        <translation>Zoom Out</translation>
+    </message>
+    <message>
+        <source>Zoom avant</source>
+        <translation>Zoom In</translation>
+    </message>
+    <message>
+        <source>Ajuster</source>
+        <translation>Fit</translation>
+    </message>
+    <message>
+        <source>Avant/après</source>
+        <translation>Before/After</translation>
+    </message>
+    <message>
+        <source>Tirer la ligne verticale pour comparer ; double-clic : au milieu</source>
+        <translation>Drag the vertical line to compare; double-click: back to the middle</translation>
+    </message>
 </context>
 <context>
     <name>SearchDialog</name>
@@ -14387,6 +14407,10 @@ Data points must be set before measurements can be recorded.</translation>
         <translation>`overlap` %1 exceeds %2</translation>
     </message>
     <message>
+        <source>« imagineLayerCopy » doit être un booléen</source>
+        <translation>`imagineLayerCopy` must be a boolean</translation>
+    </message>
+    <message>
         <source>« area » doit être « content » ou « canvas »</source>
         <translation>`area` must be “content” or “canvas”</translation>
     </message>
@@ -14576,6 +14600,21 @@ Data points must be set before measurements can be recorded.</translation>
     <message>
         <source>fichier.png</source>
         <translation>file.png</translation>
+    </message>
+</context>
+<context>
+    <name>PluginPreview</name>
+    <message>
+        <source>Avant</source>
+        <translation>Before</translation>
+    </message>
+    <message>
+        <source>Après</source>
+        <translation>After</translation>
+    </message>
+    <message>
+        <source>Calcul…</source>
+        <translation>Computing…</translation>
     </message>
 </context>
 </TS>

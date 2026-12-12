@@ -1637,7 +1637,7 @@ void tiles(FloatImage& px, int w, int h, int count, float maxOffset, TileFill fi
 }
 
 Rect applyFilter(Plane& layer, const Rect& docBounds, const Mask& selection, bool keepAlpha,
-                 const std::function<void(FloatImage& px, int w, int h, int x0, int y0)>& fn)
+                 const std::function<void(FloatImage& px, int w, int h, int x0, int y0)>& fn, bool skipUnchanged)
 {
     // Le calque dans le document : les filtres de voisinage lisent toute l'image, la sélection dose le résultat
     const Rect area = docBounds.translated(-layer.x, -layer.y);
@@ -1646,15 +1646,20 @@ Rect applyFilter(Plane& layer, const Rect& docBounds, const Mask& selection, boo
     std::vector<uint8_t> raw(n * 4);
     layer.pixels.readRect(area, raw.data(), static_cast<std::ptrdiff_t>(area.w) * 4);
     FloatImage px(n * 4);
-    for (size_t i = 0; i < n; ++i) {
-        const float a = raw[i * 4 + 3] / 255.0f;
-        for (int c = 0; c < 3; ++c) px[i * 4 + c] = a > 0 ? std::min(1.0f, raw[i * 4 + c] / 255.0f / a) : 0.0f;
-        px[i * 4 + 3] = a;
-    }
+    parallelFor(static_cast<size_t>(area.h), [&](size_t y) {
+        for (size_t i = y * area.w, end = i + area.w; i < end; ++i) {
+            const float a = raw[i * 4 + 3] / 255.0f;
+            for (int c = 0; c < 3; ++c) px[i * 4 + c] = a > 0 ? std::min(1.0f, raw[i * 4 + c] / 255.0f / a) : 0.0f;
+            px[i * 4 + 3] = a;
+        }
+    });
     fn(px, area.w, area.h, docBounds.x, docBounds.y);
+    std::atomic<bool> anyChange{false};
     const bool masked = !selection.empty();
-    std::vector<uint8_t> cover(static_cast<size_t>(area.w), 255);
-    for (int y = 0; y < area.h; ++y) {
+    parallelFor(static_cast<size_t>(area.h), [&](size_t row) {
+        const int y = static_cast<int>(row);
+        bool changed = false;
+        std::vector<uint8_t> cover(static_cast<size_t>(area.w), 255);
         if (masked) selection.readRow(docBounds.y + y, docBounds.x, area.w, cover.data());
         for (int x = 0; x < area.w; ++x) {
             const size_t i = static_cast<size_t>(y) * area.w + x;
@@ -1663,9 +1668,15 @@ Rect applyFilter(Plane& layer, const Rect& docBounds, const Mask& selection, boo
             uint8_t res[4] = {toByte(px[i * 4] * a), toByte(px[i * 4 + 1] * a), toByte(px[i * 4 + 2] * a), toByte(a)};
             const unsigned s = cover[static_cast<size_t>(x)];
             if (s == 0) continue;
-            for (int c = 0; c < 4; ++c) o[c] = s == 255 ? res[c] : static_cast<uint8_t>((res[c] * s + o[c] * (255 - s) + 127) / 255);
+            for (int c = 0; c < 4; ++c) {
+                const uint8_t value = s == 255 ? res[c] : static_cast<uint8_t>((res[c] * s + o[c] * (255 - s) + 127) / 255);
+                changed |= value != o[c];
+                o[c] = value;
+            }
         }
-    }
+        if (changed) anyChange = true;
+    });
+    if (skipUnchanged && !anyChange) return {};
     layer.pixels.writeRect(area, raw.data(), static_cast<std::ptrdiff_t>(area.w) * 4);
     layer.pixels.pruneEmpty();
     return docBounds;

@@ -16,7 +16,9 @@ Imagine runs **filter plug-ins written in WebAssembly**, with the same interface
 Both folders are read at startup and whenever the preference changes (not recursively). A file that is not a
 valid plug-in is skipped and named in the status bar. Installed filters appear in **Filter › Plug-ins**, at
 the bottom of the Filter menu, sorted by name, above Install Plug-in… (as in PhotoCraft). A filter with parameters opens a dialog generated from its manifest,
-with a live preview on the image; its values are remembered. Filter › Last Filter repeats a plug-in too.
+and its values are remembered. Its preview shows the layer: wheel to zoom, drag to pan, **Fit**, **100 %**, and a
+**Before/After** line to drag left or right (double-click: back to the middle). Only the visible area is computed, at
+the displayed resolution; the document changes on OK. Filter › Last Filter repeats a plug-in too.
 
 ## The sandbox
 
@@ -30,6 +32,9 @@ Plug-ins run in [WAMR](https://github.com/bytecodealliance/wasm-micro-runtime) (
 | Instructions | 50 M per call + 4,000 per sample for `pc_filter` (at most 2³¹ − 1 per call, WAMR's counter) |
 | Run time | 60 s per run, checked between bands |
 | Call stack | 256 KiB of interpreter stack |
+
+Imagine runs as many bands at once as fit in the 2 GiB budget, so a module that declares a smaller memory maximum
+(`-Wl,--max-memory=…` with wasm-ld) uses more cores (at most 4 without a declaration).
 
 Every band (256 × 256 pixels plus the margins) runs in a fresh instance. Traps, exhausted budgets, bad
 manifests, out-of-range pointers and non-zero return codes become an error message; the document is left
@@ -101,8 +106,17 @@ included. In Imagine they are always RGBA (straight alpha): `channels` = 4 and
 
 `x, y` is the document position of the buffer's top-left sample (margins included).
 
+When the preview runs on a reduced copy, `unit: "px"` values and `_image` are divided by the same reduction (ints
+rounded, kept within `min..max`), as in PhotoCraft; a positive `min` limits the reduction. OK always gives the values
+as chosen.
+
+The optional manifest field `"imagineLayerCopy": true` asks Imagine to keep the original and place the
+result on a separate pixel layer in one history step. It targets the RGB composite. ABI v1 hosts that ignore
+this extension use their usual filter output behaviour.
+
 ## Examples
 
+- [Beauty retouch](../examples/plugins/beauty-retouch-c) includes the ready-to-install `beauty-retouch.wasm`, C source and build script. Three-scale smoothing, edge threshold, redness, shine and the skin mask can be adjusted.
 - [`examples/plugins/posterize-c`](../examples/plugins/posterize-c): a plug-in in C without the standard
   library, with the four kinds of parameters; `./build.sh` builds it with `clang --target=wasm32`.
 - PhotoCraft's `examples/plugins/invert-rs` (Rust, `no_std`); its build, `tests/fixtures/invert.wasm`, is used by

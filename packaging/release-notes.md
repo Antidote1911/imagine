@@ -1,32 +1,39 @@
-First public release of Imagine, a layer-based image editor in C++ 20 and Qt 6 whose interface is laid out like Photoshop.
+Imagine 0.2.0 adds WebAssembly plug-ins, a skin retouching filter and the complete Zoom tool.
 
 [Version française plus bas](#français)
 
 ## Downloads
 
-- **Linux** — `Imagine-0.1.0-linux-x86_64.AppImage`: `chmod +x Imagine-0.1.0-linux-x86_64.AppImage`, then run it.
-- **Windows** — `Imagine-0.1.0-windows-x64.zip`: unzip it anywhere and run `imagine.exe`.
+- **Linux** — `Imagine-0.2.0-linux-x86_64.AppImage`: `chmod +x Imagine-0.2.0-linux-x86_64.AppImage`, then run it.
+- **Windows** — `Imagine-0.2.0-windows-x64.zip`: unzip it anywhere and run `imagine.exe`.
+- **Beauty retouch plug-in** — `beauty-retouch.wasm`: in Imagine, Filter › Plug-ins › Install Plug-in…
 - **Arch Linux** — `packaging/arch/PKGBUILD` builds the `imagine-git` package from the repository.
 
-## Highlights
+## What's new
 
-- Photoshop layout: options bar, toolbar with all 71 tools (68 working), complete menus (538 of 673 commands working, the rest greyed out in place), panels of the "Essentials" workspace.
-- Layers, groups, masks, vector masks, clipping masks, layer styles, adjustment and fill layers, text layers, shapes and paths.
-- Selections (marquee, lasso, magnetic lasso, magic wand, quick and object selection, Color Range, Select Subject…), Select › Modify, Quick Mask.
-- Painting and retouching: brushes with presets, mixer brush, healing and clone tools, history brushes, gradients, Content-Aware Fill.
-- Image › Adjustments and the Filter menu (blur, sharpen, noise, distort, stylize, render, Liquify, Lens Correction, Blur Gallery…).
-- GPU display (OpenGL) with automatic software fallback.
-- Native layered format `.imagine`; opens and exports the common image formats.
-- Interface in English and French: it follows the system language on first launch and can be changed in Edit › Preferences › Interface.
+- **WebAssembly plug-ins**: filters run in a sandbox, with the same interface as PhotoCraft (the same `.wasm` files work in both). Install them from Filter › Plug-ins. See [docs/plugins.md](https://github.com/Antidote1911/imagine/blob/v0.2.0/docs/plugins.md).
+- **Plug-in preview**: zoom, pan and drag a Before/After line. Only the visible area is computed, in the background, so large images stay responsive.
+- **Beauty retouch** plug-in: fine, medium and large skin smoothing, redness and shine correction, adjustable skin mask. The result goes on a separate layer.
+- **Zoom tool**: scrubby zoom, zoom marquee, continuous zoom, Zoom All Windows, Resize Windows to Fit, Fill Screen, temporary zoom shortcuts and the matching preferences.
+- Menus taller than the screen now scroll.
+- Fixed: dragging document tabs.
 
-Known gaps are listed in [todo.md](https://github.com/Antidote1911/imagine/blob/master/todo.md) (in French).
+Known gaps are listed in [todo.md](https://github.com/Antidote1911/imagine/blob/v0.2.0/todo.md) (in French).
 
 ## Français
 
-Première version publique d'Imagine, éditeur d'images à calques en C++ 20 et Qt 6, à l'interface organisée comme celle de Photoshop.
+Imagine 0.2.0 apporte les modules externes WebAssembly, un filtre de retouche de la peau et l'outil Zoom complet.
 
-- **Linux** : `Imagine-0.1.0-linux-x86_64.AppImage` — le rendre exécutable (`chmod +x`) puis le lancer.
-- **Windows** : `Imagine-0.1.0-windows-x64.zip` — le décompresser où l'on veut et lancer `imagine.exe`.
+- **Linux** : `Imagine-0.2.0-linux-x86_64.AppImage` — le rendre exécutable (`chmod +x`) puis le lancer.
+- **Windows** : `Imagine-0.2.0-windows-x64.zip` — le décompresser où l'on veut et lancer `imagine.exe`.
+- **Module Retouche beauté** : `beauty-retouch.wasm` — dans Imagine, Filtre › Modules externes › Installer un module externe…
 - **Arch Linux** : `packaging/arch/PKGBUILD` construit le paquet `imagine-git` depuis le dépôt.
 
-L'interface existe en français et en anglais : au premier lancement elle suit la langue du système ; on la change dans Edition › Préférences › Interface. Les écarts connus avec Photoshop sont notés dans `todo.md`.
+### Nouveautés
+
+- **Modules externes WebAssembly** : des filtres exécutés dans un bac à sable, avec la même interface que PhotoCraft (les mêmes fichiers `.wasm` marchent dans les deux). Voir [docs/plugins.fr.md](https://github.com/Antidote1911/imagine/blob/v0.2.0/docs/plugins.fr.md).
+- **Aperçu des modules** : zoom, déplacement et ligne avant/après à tirer. Seule la zone visible est calculée, en arrière-plan : les grandes images restent fluides.
+- **Retouche beauté** : lissage fin, moyen et large, rougeurs, brillances, masque de peau réglable. Le résultat va sur un calque séparé.
+- **Outil Zoom** : zoom dynamique, rectangle de zoom, zoom continu, zoom de toutes les fenêtres, ajustement des fenêtres, Plein écran, raccourcis temporaires et préférences associées.
+- Les menus plus hauts que l'écran défilent.
+- Corrigé : le déplacement des onglets de documents.

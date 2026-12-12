@@ -357,7 +357,8 @@ public:
 
 private:
     void quickFilter(const QString& name, std::function<void(img::FloatImage&, int, int, int, int)> fn,
-                     std::shared_ptr<std::optional<img::plugin::Error>> pluginError = nullptr);
+                     std::shared_ptr<std::optional<img::plugin::Error>> pluginError = nullptr, bool layerCopy = false,
+                     int overlap = -1);
     // Modules externes WebAssembly : chargés du dossier d'Imagine et du dossier supplémentaire des préférences,
     // en bas du menu Filtre
 public:

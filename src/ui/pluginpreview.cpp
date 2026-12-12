@@ -1,0 +1,490 @@
+#include "pluginpreview.h"
+
+#include "session.h"
+
+#include "core/document.h"
+#include "core/parallel.h"
+
+#include <QMouseEvent>
+#include <QPainter>
+#include <QPainterPath>
+#include <QWheelEvent>
+
+#include <algorithm>
+#include <cmath>
+
+namespace {
+
+constexpr double kInteractiveMs = 120; // au-delà, un calcul plus grossier est montré d'abord
+
+// Moyenne de 2 × 2 pixels (prémultipliés) ; au bord, le dernier pixel compte double
+QImage halved(const QImage& in)
+{
+    const int w = (in.width() + 1) / 2, h = (in.height() + 1) / 2;
+    QImage out(w, h, QImage::Format_RGBA8888_Premultiplied);
+    uint8_t* dst = out.bits();
+    const uint8_t* src = in.constBits();
+    const auto dstStride = out.bytesPerLine(), srcStride = in.bytesPerLine();
+    img::parallelFor(static_cast<size_t>(h), [&](size_t row) {
+        const int y = static_cast<int>(row);
+        const uint8_t* a = src + 2 * y * srcStride;
+        const uint8_t* b = src + std::min(2 * y + 1, in.height() - 1) * srcStride;
+        uint8_t* o = dst + y * dstStride;
+        for (int x = 0; x < w; ++x) {
+            const int l = 8 * x, r = 4 * std::min(2 * x + 1, in.width() - 1);
+            for (int c = 0; c < 4; ++c) o[4 * x + c] = static_cast<uint8_t>((a[l + c] + a[r + c] + b[l + c] + b[r + c] + 2) / 4);
+        }
+    });
+    return out;
+}
+
+img::Rect intersect(const img::Rect& a, const img::Rect& b)
+{
+    const int x0 = std::max(a.x, b.x), y0 = std::max(a.y, b.y), x1 = std::min(a.right(), b.right()), y1 = std::min(a.bottom(), b.bottom());
+    return x0 < x1 && y0 < y1 ? img::Rect{x0, y0, x1 - x0, y1 - y0} : img::Rect{};
+}
+
+} // namespace
+
+PluginPreview::PluginPreview(Session* session, std::shared_ptr<img::plugin::Plugin> plugin)
+    : plugin_(std::move(plugin)), bounds_(session->doc().bounds()), selection_(session->doc().selection()), keepAlpha_(session->filterKeepsAlpha())
+{
+    setObjectName(QStringLiteral("pluginPreview"));
+    setMouseTracking(true);
+    setMinimumSize(420, 320);
+    setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
+    setAttribute(Qt::WA_OpaquePaintEvent);
+    const img::Plane* target = session->paintTarget();
+    QImage full(bounds_.w, bounds_.h, QImage::Format_RGBA8888_Premultiplied);
+    target->pixels.readRect(bounds_.translated(-target->x, -target->y), full.bits(), full.bytesPerLine());
+    levels_.push_back(std::move(full));
+    while (std::max(levels_.back().width(), levels_.back().height()) > 256) levels_.push_back(halved(levels_.back()));
+
+    refine_.setSingleShot(true);
+    refine_.setInterval(60);
+    connect(&refine_, &QTimer::timeout, this, &PluginPreview::next);
+    busy_.setSingleShot(true);
+    busy_.setInterval(300);
+    connect(&busy_, &QTimer::timeout, this, [this] {
+        showBusy_ = true;
+        update();
+    });
+}
+
+PluginPreview::~PluginPreview()
+{
+    if (!job_) return;
+    job_->cancel = true;
+    job_->thread.join();
+}
+
+// ---------------------------------------------------------------- vue
+
+double PluginPreview::zoom() const { return scale_ * devicePixelRatioF(); }
+
+QRectF PluginPreview::docRect() const { return {origin_, QSizeF(bounds_.w, bounds_.h) * scale_}; }
+
+QRectF PluginPreview::viewRect(const img::Rect& r, int level) const
+{
+    const double s = scale_ * (1 << level);
+    return {origin_ + QPointF(r.x, r.y) * s, QSizeF(r.w, r.h) * s};
+}
+
+void PluginPreview::fit()
+{
+    if (bounds_.empty() || width() < 30 || height() < 30) return;
+    scale_ = std::min({(width() - 20.0) / bounds_.w, (height() - 20.0) / bounds_.h, 1.0 / devicePixelRatioF()});
+    origin_ = QPointF((width() - bounds_.w * scale_) / 2, (height() - bounds_.h * scale_) / 2);
+    fitted_ = true;
+    moved();
+}
+
+void PluginPreview::zoomAt(QPointF at, double factor)
+{
+    const QPointF doc = toDoc(at);
+    scale_ = std::clamp(scale_ * factor, 0.01, 32.0);
+    origin_ = at - doc * scale_;
+    fitted_ = false;
+    moved();
+}
+
+void PluginPreview::zoomTo(double scale) { zoomAt(QPointF(width() / 2.0, height() / 2.0), scale / zoom()); }
+
+// Après un zoom ou un déplacement : l'image ne sort jamais entièrement de la vue
+void PluginPreview::moved()
+{
+    const double w = bounds_.w * scale_, h = bounds_.h * scale_, keep = 60;
+    origin_.setX(std::clamp(origin_.x(), keep - w, std::max(keep - w, width() - keep)));
+    origin_.setY(std::clamp(origin_.y(), keep - h, std::max(keep - h, height() - keep)));
+    update();
+    emit zoomChanged();
+    request();
+}
+
+void PluginPreview::setSplit(double fraction)
+{
+    split_ = std::clamp(fraction, 0.0, 1.0);
+    update();
+}
+
+void PluginPreview::setCompared(bool on)
+{
+    compared_ = on;
+    update();
+}
+
+void PluginPreview::setEffectShown(bool on)
+{
+    effect_ = on;
+    update();
+    if (on) request();
+}
+
+void PluginPreview::setParams(const img::json::Value& params)
+{
+    params_ = params;
+    ++revision_;
+    request();
+}
+
+QColor PluginPreview::resultAt(QPoint doc) const
+{
+    const int level = result_ ? result_->level : 0;
+    const QPoint at(doc.x() >> level, doc.y() >> level);
+    if (result_ && !result_->image.isNull()) {
+        const img::Rect& a = result_->area;
+        if (at.x() >= a.x && at.y() >= a.y && at.x() < a.right() && at.y() < a.bottom()) return result_->image.pixelColor(at.x() - a.x, at.y() - a.y);
+    }
+    return levels_[static_cast<size_t>(level)].pixelColor(at);
+}
+
+// ---------------------------------------------------------------- calcul
+
+// Le niveau réduit le plus proche de la résolution affichée (au plus 2 fois moins fin en surface), sans faire
+// passer une longueur « px » sous son minimum
+int PluginPreview::targetLevel() const
+{
+    const double wanted = plugin_->manifest().previewScale(params_, std::min(1.0, zoom() * 0.7));
+    int level = 0;
+    while (level + 1 < static_cast<int>(levels_.size()) && 1.0 / (2 << level) >= wanted) ++level;
+    return level;
+}
+
+// La partie visible et sélectionnée, agrandie de grow fois la vue de chaque côté, dans l'image réduite
+img::Rect PluginPreview::wantedArea(int level, double grow) const
+{
+    const QPointF margin(width() * grow, height() * grow);
+    const QPointF a = toDoc(QPointF(0, 0) - margin), b = toDoc(QPointF(width(), height()) + margin);
+    const double s = 1.0 / (1 << level);
+    const auto reduced = [s](double x0, double y0, double x1, double y1) {
+        const int x = static_cast<int>(std::floor(x0 * s)), y = static_cast<int>(std::floor(y0 * s));
+        return img::Rect{x, y, static_cast<int>(std::ceil(x1 * s)) - x, static_cast<int>(std::ceil(y1 * s)) - y};
+    };
+    const QImage& im = levels_[static_cast<size_t>(level)];
+    img::Rect area = intersect(reduced(a.x(), a.y(), b.x(), b.y()), {0, 0, im.width(), im.height()});
+    if (!selection_.empty()) {
+        const img::Rect sel = selection_.bounds();
+        area = intersect(area, reduced(sel.x - bounds_.x, sel.y - bounds_.y, sel.right() - bounds_.x, sel.bottom() - bounds_.y));
+    }
+    return area;
+}
+
+bool PluginPreview::covers(int level, const img::Rect& area) const
+{
+    if (!result_ || result_->revision != revision_ || result_->level > level) return false;
+    const img::Rect& r = result_->area;
+    const int k = level - result_->level;
+    return area.empty() || ((area.x << k) >= r.x && (area.y << k) >= r.y && std::min(area.right() << k, levels_[static_cast<size_t>(result_->level)].width()) <= r.right()
+                            && std::min(area.bottom() << k, levels_[static_cast<size_t>(result_->level)].height()) <= r.bottom());
+}
+
+void PluginPreview::request()
+{
+    if (!effect_ || width() < 30 || params_.isNull()) return;
+    wanted_ = true;
+    refine_.stop();
+    if (job_) {
+        // Un affinage cède la place ; un calcul interactif, court, va au bout pour que l'image suive le curseur
+        if (job_->refining) job_->cancel = true;
+        return;
+    }
+    next();
+}
+
+void PluginPreview::next()
+{
+    if (job_) return;
+    const int target = targetLevel();
+    if (wanted_) {
+        wanted_ = false;
+        if (covers(target, wantedArea(target, 0))) {
+            update();
+            return;
+        }
+        int level = target;
+        const double minimum = plugin_->manifest().previewScale(params_, 0);
+        const auto expected = [&](int l) {
+            const img::Rect a = wantedArea(l, 0);
+            return static_cast<double>(a.w) * a.h * 1e-6 * msPerMegapixel_;
+        };
+        while (level < target + 2 && level + 1 < static_cast<int>(levels_.size()) && 1.0 / (2 << level) >= minimum && expected(level) > kInteractiveMs) ++level;
+        start(level, wantedArea(level, 0), false);
+        return;
+    }
+    // Au repos : la pleine finesse, et un peu plus que la vue pour que les déplacements soient immédiats
+    const img::Rect area = wantedArea(target, 0.2);
+    if (!covers(target, area)) start(target, area, true);
+}
+
+void PluginPreview::start(int level, const img::Rect& area, bool refining)
+{
+    job_ = std::make_unique<Job>();
+    job_->refining = refining;
+    if (!busy_.isActive() && !showBusy_) busy_.start();
+    Job* job = job_.get();
+    job->thread = std::thread([this, job, level, area, params = params_, revision = revision_] {
+        QElapsedTimer clock;
+        clock.start();
+        Result r = compute(level, area, params, job->cancel);
+        r.revision = revision;
+        r.ms = static_cast<double>(clock.nsecsElapsed()) * 1e-6;
+        // Livré au fil de l'interface ; la vue détruite entre-temps, l'événement l'est aussi
+        QMetaObject::invokeMethod(this, [this, r = std::move(r)]() mutable { finish(std::move(r)); }, Qt::QueuedConnection);
+    });
+}
+
+void PluginPreview::finish(Result r)
+{
+    const bool cancelled = job_->cancel;
+    job_->thread.join();
+    job_.reset();
+    if (!cancelled) {
+        error_ = r.error;
+        const double mpx = static_cast<double>(r.area.w) * r.area.h * 1e-6;
+        if (r.ok && mpx > 0.05) msPerMegapixel_ = r.ms / mpx;
+        if (!r.ok) r.image = {}; // l'original ; l'erreur est écrite sur la vue
+        result_ = std::move(r);
+    }
+    if (!wanted_) {
+        // Pas d'affinage après une erreur : il échouerait aussi
+        if (!error_) refine_.start();
+        const int target = targetLevel();
+        if (error_ || covers(target, wantedArea(target, 0))) {
+            busy_.stop();
+            showBusy_ = false;
+        }
+    }
+    update();
+    if (wanted_) next();
+}
+
+// Dans le fil de calcul : ne lit que des membres fixés à la construction
+PluginPreview::Result PluginPreview::compute(int level, img::Rect area, const img::json::Value& params, const std::atomic<bool>& cancel) const
+{
+    Result out;
+    out.level = level;
+    out.area = area;
+    if (area.empty()) {
+        out.ok = true;
+        return out;
+    }
+    const QImage& source = levels_[static_cast<size_t>(level)];
+    const img::plugin::Manifest& m = plugin_->manifest();
+    const img::Rect context = intersect({area.x - m.overlap, area.y - m.overlap, area.w + 2 * m.overlap, area.h + 2 * m.overlap},
+                                        {0, 0, source.width(), source.height()});
+    img::FloatImage px(static_cast<size_t>(context.w) * static_cast<size_t>(context.h) * 4);
+    img::parallelFor(static_cast<size_t>(context.h), [&](size_t y) {
+        const uint8_t* in = source.constScanLine(context.y + static_cast<int>(y)) + 4 * context.x;
+        float* o = &px[y * static_cast<size_t>(context.w) * 4];
+        for (int x = 0; x < context.w; ++x, in += 4, o += 4) {
+            const float a = in[3] / 255.0f;
+            for (int c = 0; c < 3; ++c) o[c] = a > 0 ? std::min(1.0f, in[c] / 255.0f / a) : 0.0f;
+            o[3] = a;
+        }
+    });
+    const double scale = 1.0 / (1 << level);
+    const img::Rect clip = area.translated(-context.x, -context.y);
+    img::plugin::Error e;
+    if (!plugin_->apply(px, context.w, context.h, context.x, context.y, source.width(), source.height(), m.scaled(params, scale), &e, &clip, &cancel)) {
+        out.error = e;
+        return out;
+    }
+    // Comme img::applyFilter : alpha gardé si la transparence est verrouillée, résultat dosé par la sélection
+    out.image = QImage(area.w, area.h, QImage::Format_RGBA8888_Premultiplied);
+    uint8_t* bits = out.image.bits();
+    const auto stride = out.image.bytesPerLine();
+    img::parallelFor(static_cast<size_t>(area.h), [&](size_t y) {
+        const int row = area.y + static_cast<int>(y);
+        const uint8_t* in = source.constScanLine(row) + 4 * area.x;
+        const float* p = &px[(static_cast<size_t>(clip.y) + y) * static_cast<size_t>(context.w) * 4 + static_cast<size_t>(clip.x) * 4];
+        uint8_t* o = bits + static_cast<std::ptrdiff_t>(y) * stride;
+        std::vector<uint8_t> cover;
+        if (!selection_.empty()) {
+            cover.resize(static_cast<size_t>(area.w) << level);
+            selection_.readRow(bounds_.y + (row << level), bounds_.x + (area.x << level), static_cast<int>(cover.size()), cover.data());
+        }
+        for (int x = 0; x < area.w; ++x, in += 4, p += 4, o += 4) {
+            const float a = keepAlpha_ ? in[3] / 255.0f : std::clamp(p[3], 0.0f, 1.0f);
+            const float s = cover.empty() ? 1.0f : cover[static_cast<size_t>(x) << level] / 255.0f;
+            for (int c = 0; c < 4; ++c) {
+                const float v = 255 * (c == 3 ? a : p[c] * a);
+                o[c] = static_cast<uint8_t>(in[c] + (v - in[c]) * s + 0.5f);
+            }
+        }
+    });
+    out.ok = true;
+    return out;
+}
+
+// ---------------------------------------------------------------- dessin
+
+void PluginPreview::drawSide(QPainter& p, const QRectF& clip, bool after) const
+{
+    if (clip.isEmpty()) return;
+    p.save();
+    p.setClipRect(clip);
+    // Damier sous la transparence
+    const int c = 8;
+    const QRect tiles = clip.toAlignedRect();
+    for (int y = tiles.top() / c; y <= tiles.bottom() / c; ++y)
+        for (int x = tiles.left() / c; x <= tiles.right() / c; ++x) p.fillRect(x * c, y * c, c, c, ((x + y) & 1) ? QColor(204, 204, 204) : Qt::white);
+    p.setRenderHint(QPainter::SmoothPixmapTransform, zoom() < 2);
+
+    const bool drawResult = after && result_ && !result_->image.isNull();
+    const QRectF where = drawResult ? viewRect(result_->area, result_->level) : QRectF();
+    if (!drawResult || !where.contains(clip)) {
+        p.save();
+        if (drawResult) {
+            QPainterPath around;
+            around.addRect(clip);
+            QPainterPath hole;
+            hole.addRect(where);
+            p.setClipPath(around.subtracted(hole));
+        }
+        const int level = targetLevel();
+        const QImage& im = levels_[static_cast<size_t>(level)];
+        // Seule la partie visible passe au peintre
+        const double s = 1.0 / (scale_ * (1 << level));
+        const QRectF seen((clip.topLeft() - origin_) * s, clip.size() * s);
+        const img::Rect part = intersect({static_cast<int>(std::floor(seen.left())) - 1, static_cast<int>(std::floor(seen.top())) - 1,
+                                          static_cast<int>(std::ceil(seen.width())) + 3, static_cast<int>(std::ceil(seen.height())) + 3},
+                                         {0, 0, im.width(), im.height()});
+        p.drawImage(viewRect(part, level), im, QRectF(part.x, part.y, part.w, part.h));
+        p.restore();
+    }
+    if (drawResult) p.drawImage(where, result_->image);
+    p.restore();
+}
+
+void PluginPreview::paintEvent(QPaintEvent*)
+{
+    QPainter p(this);
+    p.fillRect(rect(), QColor(40, 40, 40));
+    const QRectF image = docRect().intersected(QRectF(rect()));
+    const bool divided = effect_ && compared_;
+    const double x = std::round(split_ * width());
+    if (!divided) {
+        drawSide(p, image, effect_);
+    } else {
+        drawSide(p, image.intersected(QRectF(0, 0, x, height())), false);
+        drawSide(p, image.intersected(QRectF(x, 0, width() - x, height())), true);
+    }
+    const auto tag = [&](const QString& text, double left, double top) {
+        const QRectF box(left, top, p.fontMetrics().horizontalAdvance(text) + 14, p.fontMetrics().height() + 6);
+        p.setPen(Qt::NoPen);
+        p.setBrush(QColor(0, 0, 0, 150));
+        p.drawRoundedRect(box, 4, 4);
+        p.setPen(Qt::white);
+        p.drawText(box, Qt::AlignCenter, text);
+    };
+    const auto widthOf = [&](const QString& text) { return p.fontMetrics().horizontalAdvance(text) + 14; };
+    p.setRenderHint(QPainter::Antialiasing);
+    if (divided) {
+        const QString before = tr("Avant"), after = tr("Après");
+        if (x > widthOf(before) + 24) tag(before, x - widthOf(before) - 12, 8);
+        if (width() - x > widthOf(after) + 24) tag(after, x + 12, 8);
+        p.setPen(QPen(QColor(0, 0, 0, 120), 3));
+        p.drawLine(QPointF(x, 0), QPointF(x, height()));
+        p.setPen(QPen(Qt::white, 1.5));
+        p.drawLine(QPointF(x, 0), QPointF(x, height()));
+        // Poignée : deux flèches
+        const QPointF grip(std::clamp(x, 13.0, width() - 13.0), height() / 2.0);
+        p.setPen(QPen(QColor(0, 0, 0, 120), 1));
+        p.setBrush(Qt::white);
+        p.drawEllipse(grip, 12, 12);
+        p.setPen(QPen(QColor(50, 50, 50), 2, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        for (const int side : {-1, 1}) {
+            const QPointF tip = grip + QPointF(7 * side, 0);
+            p.drawLine(tip, tip + QPointF(-4 * side, -4));
+            p.drawLine(tip, tip + QPointF(-4 * side, 4));
+        }
+    }
+    if (effect_ && error_) {
+        const QString text = QString::fromStdString(error_->text());
+        const QRectF box = QRectF(rect()).adjusted(20, height() - 70, -20, -10);
+        p.setPen(Qt::NoPen);
+        p.setBrush(QColor(120, 20, 20, 220));
+        p.drawRoundedRect(box, 4, 4);
+        p.setPen(Qt::white);
+        p.drawText(box.adjusted(8, 4, -8, -4), Qt::AlignCenter | Qt::TextWordWrap, text);
+    } else if (effect_ && showBusy_) {
+        tag(tr("Calcul…"), 8, height() - p.fontMetrics().height() - 14);
+    }
+}
+
+// ---------------------------------------------------------------- gestes
+
+void PluginPreview::resizeEvent(QResizeEvent*)
+{
+    if (fitted_) fit();
+    else moved();
+}
+
+bool PluginPreview::onSplit(QPointF p) const
+{
+    if (!effect_ || !compared_) return false;
+    const double x = split_ * width();
+    if (std::abs(p.x() - x) <= 6) return true;
+    return QLineF(p, QPointF(std::clamp(x, 13.0, width() - 13.0), height() / 2.0)).length() <= 14;
+}
+
+void PluginPreview::mousePressEvent(QMouseEvent* e)
+{
+    if (e->button() != Qt::LeftButton && e->button() != Qt::MiddleButton) return;
+    from_ = e->position();
+    drag_ = e->button() == Qt::LeftButton && onSplit(from_) ? Drag::Split : Drag::Pan;
+    setCursor(drag_ == Drag::Split ? Qt::SplitHCursor : Qt::ClosedHandCursor);
+}
+
+void PluginPreview::mouseMoveEvent(QMouseEvent* e)
+{
+    switch (drag_) {
+    case Drag::None: setCursor(onSplit(e->position()) ? Qt::SplitHCursor : Qt::OpenHandCursor); break;
+    case Drag::Split: setSplit(e->position().x() / std::max(1, width())); break;
+    case Drag::Pan:
+        origin_ += e->position() - from_;
+        from_ = e->position();
+        fitted_ = false;
+        moved();
+        break;
+    }
+}
+
+void PluginPreview::mouseReleaseEvent(QMouseEvent* e)
+{
+    drag_ = Drag::None;
+    setCursor(onSplit(e->position()) ? Qt::SplitHCursor : Qt::OpenHandCursor);
+}
+
+// Sur le séparateur : il revient au milieu
+void PluginPreview::mouseDoubleClickEvent(QMouseEvent* e)
+{
+    if (e->button() == Qt::LeftButton && onSplit(e->position())) setSplit(0.5);
+    else mousePressEvent(e);
+}
+
+void PluginPreview::wheelEvent(QWheelEvent* e)
+{
+    if (e->angleDelta().y() != 0) zoomAt(e->position(), std::pow(1.25, e->angleDelta().y() / 120.0));
+    e->accept();
+}

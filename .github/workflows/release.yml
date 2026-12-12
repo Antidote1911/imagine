@@ -110,4 +110,6 @@ jobs:
         with:
           name: Imagine ${{ github.ref_name }}
           body_path: packaging/release-notes.md
-          files: artifacts/*
+          files: |
+            artifacts/*
+            examples/plugins/beauty-retouch-c/beauty-retouch.wasm

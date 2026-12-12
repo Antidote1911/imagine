@@ -468,7 +468,7 @@ public:
     bool changeActiveText(const std::function<img::TextContent(const img::TextContent&)>& f, const QString& label);
     bool convertTextToShape();
     // Image › Réglages sur le calque actif ou son masque, dosés par la sélection
-    bool canAdjust() const;
+    bool canAdjust(bool layerCopy = false) const;
     bool adjust(const img::Adjustment& adj, const QString& label);
     // Image › Ton, Contraste, Couleur automatiques : Niveaux calculés sur la cible (dans la sélection)
     bool autoAdjust(img::AutoLevels kind);
@@ -499,13 +499,13 @@ public:
     // voisinage comme Tons foncés/Tons clairs
     using Filter = std::function<img::Rect(img::Plane&, const img::Rect&, const img::Mask&)>;
     // Filtre appliqué tout de suite à la cible (calque ou masque), un état d'historique
-    bool applyFilterNow(const Filter& filter, const QString& label);
+    bool applyFilterNow(const Filter& filter, const QString& label, bool layerCopy = false);
     void previewFilter(const Filter& filter);
     void hidePreview(); // « Aperçu » décochée : les pixels d'avant, l'aperçu reste ouvert
     // Virage HDR : l'image est aplatie le temps de la boîte (sans état d'historique) ; annulée, elle revient
     void beginFlatPreview();
     void endFlatPreview(bool keep);
-    void endPreview(bool keep, const QString& label);
+    bool endPreview(bool keep, const QString& label, bool layerCopy = false);
     bool previewing() const { return preview_.has_value(); }
     bool bucketFill(QPoint at, img::Rgba8 color, int tolerance, bool contiguous, bool antialias, bool allLayers, const img::FillOptions& options,
                     const img::Pattern* pattern = nullptr);

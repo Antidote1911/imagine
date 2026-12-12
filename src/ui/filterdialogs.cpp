@@ -1,11 +1,14 @@
 #include "filterdialogs.h"
 
 #include "adjustdialogs.h"
+#include "icons.h"
+#include "pluginpreview.h"
 #include "shapepicker.h"
 
 #include "core/channels.h"
 #include "core/layermask.h"
 
+#include <QApplication>
 #include <QButtonGroup>
 #include <QCheckBox>
 #include <QColor>
@@ -16,15 +19,18 @@
 #include <QGridLayout>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QLocale>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
 #include <QPushButton>
 #include <QRadioButton>
 #include <QRandomGenerator>
+#include <QScreen>
 #include <QSettings>
 #include <QSignalBlocker>
 #include <QSlider>
+#include <QToolButton>
 #include <QVBoxLayout>
 
 #include <algorithm>
@@ -1870,12 +1876,20 @@ std::function<void(img::FloatImage&, int, int, int, int)> pluginFilterFn(std::sh
 }
 
 Session::Filter makePluginFilter(Session* session, std::function<void(img::FloatImage&, int, int, int, int)> fn,
-                                 std::shared_ptr<std::optional<img::plugin::Error>> error)
+                                 std::shared_ptr<std::optional<img::plugin::Error>> error, bool layerCopy, int overlap)
 {
     const bool keepAlpha = session->filterKeepsAlpha();
-    return [keepAlpha, fn = std::move(fn), error](img::Plane& plane, const img::Rect& doc, const img::Mask& sel) {
+    return [keepAlpha, fn = std::move(fn), error, layerCopy, overlap](img::Plane& plane, const img::Rect& whole, const img::Mask& sel) {
+        img::Rect doc = whole;
+        if (overlap >= 0 && !sel.empty()) {
+            // Seule la sélection change : elle et le contexte que le module déclare suffisent
+            const img::Rect b = sel.bounds();
+            const int x0 = std::max(whole.x, b.x - overlap), y0 = std::max(whole.y, b.y - overlap);
+            doc = {x0, y0, std::min(whole.right(), b.right() + overlap) - x0, std::min(whole.bottom(), b.bottom() + overlap) - y0};
+            if (doc.w <= 0 || doc.h <= 0) return img::Rect{};
+        }
         const auto before = plane.pixels; // tuiles partagées : sans copie des pixels
-        const img::Rect changed = img::applyFilter(plane, doc, sel, keepAlpha, fn);
+        const img::Rect changed = img::applyFilter(plane, doc, sel, keepAlpha, fn, layerCopy);
         if (error && error->has_value()) {
             plane.pixels = before;
             return img::Rect{};
@@ -1962,12 +1976,66 @@ std::optional<LastFilter> runPluginFilter(QWidget* parent, Session* session, std
         for (const auto& r : readers) r(out);
         return out;
     };
+    // L'aperçu et ses commandes : zoom, taille réelle, ajuster, séparateur avant/après
+    auto* left = new QWidget;
+    auto* column = new QVBoxLayout(left);
+    column->setContentsMargins(0, 0, 6, 0);
+    auto* view = new PluginPreview(session, plugin);
+    column->addWidget(view, 1);
+    auto* bar = new QHBoxLayout;
+    const auto button = [&](const char* icon, const QString& tip, std::function<void()> act) {
+        auto* b = new QToolButton;
+        b->setIcon(icons::get(QString::fromLatin1(icon)));
+        b->setToolTip(tip);
+        b->setAutoRaise(true);
+        QObject::connect(b, &QToolButton::clicked, view, act);
+        bar->addWidget(b);
+    };
+    const auto middle = [view] { return QPointF(view->width() / 2.0, view->height() / 2.0); };
+    button("zoom-out", QObject::tr("Zoom arrière"), [=] { view->zoomAt(middle(), 0.8); });
+    auto* percent = new QLabel;
+    percent->setObjectName(QStringLiteral("pluginZoom"));
+    percent->setAlignment(Qt::AlignCenter);
+    percent->setMinimumWidth(percent->fontMetrics().horizontalAdvance(QStringLiteral("3200,0 %")));
+    bar->addWidget(percent);
+    button("zoom-in", QObject::tr("Zoom avant"), [=] { view->zoomAt(middle(), 1.25); });
+    const auto showZoom = [=] { percent->setText(QLocale().toString(view->zoom() * 100, 'f', view->zoom() < 0.1 ? 1 : 0) + QStringLiteral(" %")); };
+    QObject::connect(view, &PluginPreview::zoomChanged, percent, showZoom);
+    for (const bool actual : {false, true}) {
+        auto* b = new QPushButton(actual ? QStringLiteral("100 %") : QObject::tr("Ajuster"));
+        b->setObjectName(actual ? QStringLiteral("pluginActual") : QStringLiteral("pluginFit"));
+        b->setAutoDefault(false);
+        QObject::connect(b, &QPushButton::clicked, view, [=] { actual ? view->zoomTo(1) : view->fit(); });
+        bar->addWidget(b);
+    }
+    bar->addStretch(1);
+    auto* compare = new QCheckBox(QObject::tr("Avant/après"));
+    compare->setObjectName(QStringLiteral("pluginCompare"));
+    compare->setToolTip(QObject::tr("Tirer la ligne verticale pour comparer ; double-clic : au milieu"));
+    compare->setChecked(QSettings().value(QStringLiteral("plugins/compare"), true).toBool());
+    view->setCompared(compare->isChecked());
+    QObject::connect(compare, &QCheckBox::toggled, view, [view](bool on) {
+        view->setCompared(on);
+        QSettings().setValue(QStringLiteral("plugins/compare"), on);
+    });
+    bar->addWidget(compare);
+    column->addLayout(bar);
+    dlg.setOwnPreview(left, [view, &current](bool shown) {
+        view->setEffectShown(shown);
+        view->setParams(current());
+    });
+    const QSize room = parent && parent->screen() ? parent->screen()->availableSize() : QSize(1280, 800);
+    dlg.resize(std::min(1180, room.width() * 9 / 10), std::max(dlg.sizeHint().height(), std::min(760, room.height() * 85 / 100)));
+
     const QSize canvas(session->doc().width(), session->doc().height());
     auto error = std::make_shared<std::optional<img::plugin::Error>>();
     const QString name = pluginMenuName(*plugin);
-    dlg.setFilter([session, plugin, canvas, error, &current] { return makePluginFilter(session, pluginFilterFn(plugin, current(), canvas, error), error); });
     if (!dlg.run(name)) return std::nullopt;
     const img::json::Value params = current();
     QSettings().setValue(QStringLiteral("plugins/params/") + QString::fromStdString(plugin->id()), QString::fromStdString(params.dump()));
-    return LastFilter{name, pluginFilterFn(plugin, params, canvas, error), error};
+    LastFilter done{name, pluginFilterFn(plugin, params, canvas, error), error, m.layerCopy, m.overlap};
+    QApplication::setOverrideCursor(Qt::WaitCursor);
+    session->applyFilterNow(makePluginFilter(session, done.fn, error, m.layerCopy, m.overlap), name, m.layerCopy);
+    QApplication::restoreOverrideCursor();
+    return done;
 }

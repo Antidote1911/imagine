@@ -396,6 +396,10 @@ std::optional<Manifest> Manifest::parse(std::string_view text, Error* error)
         if (v->toNumber() > kMaxOverlap) return bad(img::arg(img::arg(img::translate("core", "« overlap » %1 dépasse %2"), std::to_string(static_cast<long long>(v->toNumber()))), std::to_string(kMaxOverlap)));
         m.overlap = static_cast<int>(v->toNumber());
     }
+    if (const auto* v = doc->find("imagineLayerCopy")) {
+        if (!v->isBool()) return bad(img::translate("core", "« imagineLayerCopy » doit être un booléen"));
+        m.layerCopy = v->toBool();
+    }
     if (const json::Value* v = doc->find("area"); v && !v->isNull()) {
         if (!v->isString() || (v->toString() != "content" && v->toString() != "canvas")) return bad(img::translate("core", "« area » doit être « content » ou « canvas »"));
         m.canvasArea = v->toString() == "canvas";
@@ -473,6 +477,28 @@ std::optional<Manifest> Manifest::parse(std::string_view text, Error* error)
     if (m.version.size() > 32 || m.description.size() > 1024 || m.author.size() > 128)
         return bad(img::translate("core", "« version », « description » ou « author » est trop long"));
     return m;
+}
+
+double Manifest::previewScale(const json::Value& given, double wanted) const
+{
+    for (const ParamSpec& p : params) {
+        const json::Value* v = given.find(p.name);
+        if (!p.pixels || p.min <= 0) continue;
+        const double value = v && v->isNumber() ? v->toNumber() : p.def;
+        if (value > 0) wanted = std::max(wanted, p.min / value);
+    }
+    return std::min(1.0, wanted);
+}
+
+json::Value Manifest::scaled(const json::Value& given, double scale) const
+{
+    json::Value out = given;
+    for (const ParamSpec& p : params) {
+        if (!p.pixels) continue;
+        const json::Value* v = given.find(p.name);
+        out.set(p.name, (v && v->isNumber() ? v->toNumber() : p.def) * scale); // arrondi et borné par resolve
+    }
+    return out;
 }
 
 std::optional<json::Value> Manifest::resolve(const json::Value& given, Error* error) const
@@ -707,6 +733,8 @@ std::shared_ptr<Plugin> Plugin::load(const std::vector<uint8_t>& source, const L
     // Les autres exportations doivent exister, avec les bons types
     if (!exported(in, "pc_alloc", {WASM_I32}, {WASM_I32}, error)) return nullptr;
     if (!exported(in, "pc_filter", {WASM_I32, WASM_I32, WASM_I32, WASM_I32, WASM_I32, WASM_I32, WASM_I32, WASM_I32}, {WASM_I32}, error)) return nullptr;
+    // Maximum déclaré par le module, déjà ramené à la limite par WAMR : il décide du nombre de bandes en parallèle
+    p->memoryBytes_ = std::min<size_t>(limits.maxMemoryBytes, static_cast<size_t>(wasm_memory_get_max_page_count(wasm_runtime_get_default_memory(in.inst))) * 65536);
     return p;
 }
 
@@ -720,7 +748,8 @@ struct BandJob {
 
 } // namespace
 
-bool Plugin::apply(FloatImage& px, int w, int h, int x0, int y0, int canvasW, int canvasH, const json::Value& params, Error* error) const
+bool Plugin::apply(FloatImage& px, int w, int h, int x0, int y0, int canvasW, int canvasH, const json::Value& params, Error* error,
+                   const Rect* clip, const std::atomic<bool>* cancel) const
 {
     const std::optional<json::Value> resolved = manifest_.resolve(params, error);
     if (!resolved) return false;
@@ -741,6 +770,10 @@ bool Plugin::apply(FloatImage& px, int w, int h, int x0, int y0, int canvasW, in
         if (ax0 >= ax1) return true; // calque vide : rien à faire
         ax0 = std::max(0, ax0 - ov), ay0 = std::max(0, ay0 - ov), ax1 = std::min(w, ax1 + ov), ay1 = std::min(h, ay1 + ov);
     }
+    if (clip) {
+        ax0 = std::max(ax0, clip->x), ay0 = std::max(ay0, clip->y), ax1 = std::min(ax1, clip->right()), ay1 = std::min(ay1, clip->bottom());
+        if (ax0 >= ax1 || ay0 >= ay1) return true;
+    }
     const int side = std::max(16, limits_.bandSize);
     std::vector<BandJob> bands;
     for (int y = ay0; y < ay1; y += side)
@@ -755,6 +788,7 @@ bool Plugin::apply(FloatImage& px, int w, int h, int x0, int y0, int canvasW, in
     Deadline deadline(limits_.wallTimeMs);
     const auto runBand = [&](const BandJob& b) -> bool {
         Error e;
+        if (cancel && *cancel) deadline.abort(makeError(Error::Kind::Failed, "annulé")); // jamais montré
         if (!deadline.check(&e)) return false;
         const int ix = b.x - ov, iy = b.y - ov, iw = b.w + 2 * ov, ih = b.h + 2 * ov;
         const size_t samples = static_cast<size_t>(iw) * ih * 4;
@@ -838,7 +872,7 @@ bool Plugin::apply(FloatImage& px, int w, int h, int x0, int y0, int canvasW, in
     };
 
     // Quelques bandes à la fois : une par cœur, et pas plus d'instances que le budget de mémoire n'en tient
-    const size_t fit = std::max<size_t>(1, limits_.maxTotalMemoryBytes / std::max<size_t>(1, limits_.maxMemoryBytes));
+    const size_t fit = std::max<size_t>(1, limits_.maxTotalMemoryBytes / std::max<size_t>(1, memoryBytes_));
     const size_t threads = std::clamp<size_t>(std::min<size_t>(std::max(1u, std::thread::hardware_concurrency()), fit), 1, bands.size());
     std::atomic<size_t> next{0};
     const auto work = [&] {

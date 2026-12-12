@@ -239,8 +239,9 @@ lancement).
 - Modules externes WebAssembly (filtres), avec l'interface de PhotoCraft (ABI v1 : le même `.wasm` marche dans les
   deux), exécutés dans un bac à sable (interpréteur WAMR : aucun import, budgets d'instructions, de mémoire et de
   temps) : Filtre › Modules externes (Installer un module externe…, Afficher le dossier des modules externes), boîte
-  construite d'après le manifeste avec aperçu en direct, Edition › Préférences › Modules externes › Dossier de
+  construite d'après le manifeste avec aperçu navigable et séparateur avant/après, Edition › Préférences › Modules externes › Dossier de
   modules externes supplémentaires. Voir [docs/plugins.fr.md](docs/plugins.fr.md)
+- Le module [Retouche beauté](examples/plugins/beauty-retouch-c) corrige le teint, les rougeurs et les brillances sur une copie du calque : lissage fin, moyen et large, masque de peau réglable et affichable.
 - Les menus plus hauts que l'écran défilent (flèches en haut et en bas) au lieu de dépasser en bas
 - Format à calques `.imagine` (calques, positions, masques, sélection)
 - Ouverture des formats lus par Qt ; enregistrement en PNG, JPEG, WebP, TIFF, BMP (image aplatie)

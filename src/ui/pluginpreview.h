@@ -1,0 +1,111 @@
+// Grand aperçu d'un module externe, dans sa boîte : zoom, déplacement et séparateur avant/après.
+//
+// Seule la zone visible est calculée, à la résolution affichée (copie réduite, longueurs « px » réduites
+// d'autant), dans un fil à part : la boîte reste fluide quelle que soit la taille du document. Pendant qu'un
+// réglage change, un calcul plus grossier est montré si la machine ne suit pas, puis affiné.
+#pragma once
+
+#include "core/mask.h"
+#include "core/plugin.h"
+
+#include <QElapsedTimer>
+#include <QImage>
+#include <QTimer>
+#include <QWidget>
+
+#include <atomic>
+#include <memory>
+#include <optional>
+#include <thread>
+#include <vector>
+
+class Session;
+
+class PluginPreview : public QWidget {
+    Q_OBJECT
+public:
+    PluginPreview(Session* session, std::shared_ptr<img::plugin::Plugin> plugin);
+    ~PluginPreview() override;
+
+    void setParams(const img::json::Value& params);
+    void setEffectShown(bool on); // case Aperçu
+    void setCompared(bool on);    // séparateur avant/après ; sans lui, tout l'aperçu montre le résultat
+
+    void fit();
+    void zoomTo(double scale); // autour du centre ; 1 : un pixel du document par pixel de l'écran
+    void zoomAt(QPointF at, double factor);
+    double zoom() const; // en pixels de l'écran
+    double split() const { return split_; }
+    void setSplit(double fraction);
+
+    // Pour les tests : calculs finis, dernière erreur, couleur du résultat en un point du document
+    bool settled() const { return !job_ && !wanted_ && !refine_.isActive(); }
+    const std::optional<img::plugin::Error>& error() const { return error_; }
+    QColor resultAt(QPoint doc) const;
+
+signals:
+    void zoomChanged();
+
+protected:
+    void paintEvent(QPaintEvent*) override;
+    void resizeEvent(QResizeEvent*) override;
+    void mousePressEvent(QMouseEvent*) override;
+    void mouseMoveEvent(QMouseEvent*) override;
+    void mouseReleaseEvent(QMouseEvent*) override;
+    void mouseDoubleClickEvent(QMouseEvent*) override;
+    void wheelEvent(QWheelEvent*) override;
+
+private:
+    struct Result {
+        QImage image;
+        int level = 0;
+        img::Rect area; // dans l'image réduite de ce niveau
+        uint64_t revision = 0;
+        bool ok = false;
+        std::optional<img::plugin::Error> error;
+        double ms = 0;
+    };
+    struct Job {
+        std::thread thread;
+        std::atomic<bool> cancel{false};
+        bool refining = false;
+    };
+
+    QPointF toDoc(QPointF v) const { return (v - origin_) / scale_; }
+    QRectF docRect() const;
+    QRectF viewRect(const img::Rect& r, int level) const;
+    int targetLevel() const;
+    img::Rect wantedArea(int level, double grow) const;
+    bool covers(int level, const img::Rect& area) const;
+    void request(); // la vue ou les réglages ont changé
+    void next();
+    void start(int level, const img::Rect& area, bool refining);
+    void finish(Result r);
+    Result compute(int level, img::Rect area, const img::json::Value& params, const std::atomic<bool>& cancel) const;
+    void moved();
+    bool onSplit(QPointF p) const;
+    void drawSide(QPainter& p, const QRectF& clip, bool after) const;
+
+    std::shared_ptr<img::plugin::Plugin> plugin_;
+    img::json::Value params_;
+    std::vector<QImage> levels_; // le calque cible, réduit de 2 en 2 (RVBA prémultiplié)
+    img::Rect bounds_;
+    img::Mask selection_;
+    bool keepAlpha_ = false;
+
+    double scale_ = 1; // pixels de la vue par pixel du document
+    QPointF origin_;
+    bool fitted_ = true, effect_ = true, compared_ = true;
+    double split_ = 0.5;
+    enum class Drag { None, Pan, Split } drag_ = Drag::None;
+    QPointF from_;
+
+    uint64_t revision_ = 1; // des réglages
+    std::optional<Result> result_;
+    std::optional<img::plugin::Error> error_;
+    std::unique_ptr<Job> job_;
+    bool wanted_ = false;
+    QTimer refine_, busy_;
+    bool showBusy_ = false;
+    double msPerMegapixel_ = 120; // mesuré à chaque calcul
+};

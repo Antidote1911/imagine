@@ -219,8 +219,9 @@ change it in Edit › Preferences › Interface › UI Language (takes effect on
   and scrolling on large images
 - WebAssembly filter plug-ins, with PhotoCraft's interface (ABI v1: the same `.wasm` works in both), run in a
   sandbox (WAMR interpreter: no imports, instruction, memory and time budgets): Filter › Plug-ins (Install
-  Plug-in…, Show Plug-ins Folder), dialog generated from the manifest with live preview, Edit › Preferences ›
+  Plug-in…, Show Plug-ins Folder), dialog generated from the manifest with a zoomable before/after preview, Edit › Preferences ›
   Plug-ins › Additional Plug-ins Folder. See [docs/plugins.md](docs/plugins.md)
+- The [beauty retouch plug-in](examples/plugins/beauty-retouch-c) evens out skin tone, local redness and shine on a separate layer: fine, medium and large smoothing, adjustable skin mask that can be displayed.
 - Menus taller than the screen scroll (arrows at the top and bottom) instead of running off the bottom
 - Layered file format `.imagine` (layers, positions, masks, selection)
 - Opens the formats Qt can read; saves PNG, JPEG, WebP, TIFF, BMP (flattened image)

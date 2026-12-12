@@ -21,6 +21,8 @@
 #include "canvaswidget.h"
 #include "layerspanel.h"
 #include "mainwindow.h"
+#include "filterdialogs.h"
+#include "pluginpreview.h"
 #include "brushsettingspanel.h"
 #include "brushespanel.h"
 #include "clonesourcepanel.h"
@@ -8319,6 +8321,169 @@ private slots:
         menu.close();
     }
 
+    void beautyRetouchLayer()
+    {
+        const QString dir = QStringLiteral(IMAGINE_TEST_FIXTURES "/../../examples/plugins/beauty-retouch-c");
+        QSettings().setValue(QStringLiteral("prefs/extraPluginsOn"), true);
+        QSettings().setValue(QStringLiteral("prefs/extraPluginsFolder"), dir);
+        const auto restore = qScopeGuard([] {
+            QSettings().remove(QStringLiteral("prefs/extraPluginsOn"));
+            QSettings().remove(QStringLiteral("prefs/extraPluginsFolder"));
+            QSettings().remove(QStringLiteral("plugins/params/org.imagine.beauty-retouch"));
+            img::plugin::registry::clear();
+        });
+        MainWindow w;
+        Session* s = w.newDocument(40, 30, false)->session();
+        img::Document& doc = s->doc();
+        doc.layer(0).pixels.fillRect(doc.bounds(), {100, 75, 58, 128});
+        const img::Rgba8 red{113, 70, 56, 128};
+        doc.layer(0).pixels.fillRect({10, 12, 2, 2}, red);
+        doc.layer(0).pixels.fillRect({24, 12, 2, 2}, red);
+        doc.setSelection(img::Mask::rect(40, 30, {5, 5, 15, 20}));
+        doc.layer(0).mask.emplace(210);
+        s->commit(QStringLiteral("Portrait"));
+        const int initial = s->history().index();
+        const auto source = doc.layer(0).pixels;
+        const QString id = QStringLiteral("org.imagine.beauty-retouch");
+        QVERIFY(img::plugin::registry::get(id.toStdString()));
+        auto run = [&](bool accept, bool neutral) {
+            QTimer::singleShot(0, [=] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                const auto close = qScopeGuard([dlg] { if (dlg->isVisible()) dlg->reject(); });
+                const QList<QDoubleSpinBox*> tones{dlg->findChild<QDoubleSpinBox*>(QStringLiteral("plugin_lissage_fin")),
+                                                   dlg->findChild<QDoubleSpinBox*>(QStringLiteral("plugin_lissage_moyen")),
+                                                   dlg->findChild<QDoubleSpinBox*>(QStringLiteral("plugin_lissage_large"))};
+                auto* redness = dlg->findChild<QDoubleSpinBox*>(QStringLiteral("plugin_corriger_les_rougeurs"));
+                QVERIFY(!tones.contains(nullptr) && redness);
+                QVERIFY(dlg->findChild<QComboBox*>(QStringLiteral("plugin_affichage")));
+                for (QDoubleSpinBox* tone : tones) tone->setValue(neutral ? 0 : 60);
+                redness->setValue(neutral ? 0 : 100);
+                if (accept) dlg->accept();
+                else dlg->reject();
+            });
+            w.runPlugin(id);
+        };
+        run(false, false);
+        run(true, true);
+        QCOMPARE(doc.layerCount(), 1);
+        QCOMPARE(s->history().index(), initial);
+        QVERIFY(doc.layer(0).pixels.sameTiles(source));
+        run(true, false);
+        QCOMPARE(doc.layerCount(), 2);
+        QCOMPARE(doc.active(), 1);
+        QCOMPARE(s->history().index(), initial + 1);
+        QVERIFY(doc.layer(0).pixels.sameTiles(source));
+        QVERIFY(!doc.layer(0).visible && doc.layer(1).visible);
+        QVERIFY(doc.layer(1).mask && doc.layer(1).mask->outside() == 210);
+        const auto corrected = doc.layer(1).pixels.pixel(10, 12);
+        QVERIFY(corrected.r < red.r && corrected.a == red.a);
+        QCOMPARE(doc.layer(1).pixels.pixel(24, 12), red);
+        const auto saved = img::encodeDocument(doc);
+        img::Document reopened;
+        std::string error;
+        QVERIFY(img::decodeDocument(saved.data(), saved.size(), reopened, error));
+        QCOMPARE(reopened.layerCount(), 2);
+        QCOMPARE(reopened.layer(0).pixels.pixel(10, 12), red);
+        QCOMPARE(reopened.layer(1).pixels.pixel(10, 12), corrected);
+        s->undo();
+        QCOMPARE(doc.layerCount(), 1);
+        QVERIFY(doc.layer(0).visible);
+        w.command(QStringLiteral("filter.lastFilter"))->trigger();
+        QCOMPARE(doc.layerCount(), 2);
+        QCOMPARE(doc.layer(1).pixels.pixel(10, 12), corrected);
+        QVERIFY(doc.layer(0).pixels.sameTiles(source));
+    }
+
+    // Aperçu des modules externes : zone visible calculée à la résolution affichée, zoom, déplacement, séparateur
+    void pluginPreview()
+    {
+        img::plugin::Error e;
+        const auto plugin = img::plugin::registry::loadFile(IMAGINE_TEST_FIXTURES "/../../examples/plugins/beauty-retouch-c/beauty-retouch.wasm", {}, &e);
+        QVERIFY2(plugin, e.message.c_str());
+        const auto params = [](const char* text) { return *img::json::parse(text); };
+
+        // Longueurs « px » à l'échelle de l'aperçu, jamais sous un minimum positif
+        const auto bounded = img::plugin::Manifest::parse(
+            R"({"id":"a","name":"A","kind":"filter","params":{"r":{"type":"int","min":2,"max":40,"default":8,"unit":"px"},"n":{"type":"int","min":1,"max":9,"default":3}}})", &e);
+        QVERIFY(bounded);
+        QCOMPARE(bounded->previewScale(params("{}"), 0.1), 0.25);
+        QCOMPARE(bounded->previewScale(params(R"({"r":40})"), 0.1), 0.1);
+        QCOMPARE(bounded->scaled(params(R"({"r":40,"n":3})"), 0.25).find("r")->toNumber(), 10.0);
+        QCOMPARE(bounded->scaled(params(R"({"r":40,"n":3})"), 0.25).find("n")->toNumber(), 3.0);
+
+        MainWindow w;
+        Session* s = w.newDocument(3000, 2000, false)->session();
+        img::Document& doc = s->doc();
+        doc.layer(0).pixels.fillRect(doc.bounds(), {200, 150, 120, 255});
+        doc.layer(0).pixels.fillRect({1000, 900, 40, 40}, {190, 142, 114, 255}); // plaque plus sombre
+        doc.setSelection(img::Mask::rect(3000, 2000, {500, 0, 1500, 2000}));
+        s->commit(QStringLiteral("Portrait"));
+        const auto source = doc.layer(0).pixels;
+
+        PluginPreview view(s, plugin);
+        view.resize(620, 420);
+        view.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&view));
+        const char* mask = R"({"affichage":"Masque de peau"})";
+        view.setParams(params(mask));
+        QTRY_VERIFY(view.settled());
+        QVERIFY(!view.error());
+        QCOMPARE(view.zoom(), 0.2);
+        // Le masque de peau est blanc dans la sélection, l'image est intacte dehors et dans le document
+        QCOMPARE(view.resultAt({1500, 1000}), QColor(255, 255, 255));
+        QCOMPARE(view.resultAt({200, 1000}), QColor(200, 150, 120));
+        QVERIFY(doc.layer(0).pixels.sameTiles(source));
+
+        // Séparateur au milieu : avant à gauche, après à droite
+        const auto at = [&](QPoint p) { return view.grab().toImage().pixelColor(p * view.devicePixelRatioF()); };
+        QCOMPARE(at({250, 100}), QColor(200, 150, 120));
+        QCOMPARE(at({360, 100}), QColor(255, 255, 255));
+        const QPoint grip(310, 210);
+        QTest::mousePress(&view, Qt::LeftButton, {}, grip);
+        QTest::mouseMove(&view, QPoint(155, 210));
+        QTest::mouseRelease(&view, Qt::LeftButton, {}, QPoint(155, 210));
+        QCOMPARE(view.split(), 0.25);
+        QCOMPARE(at({250, 100}), QColor(255, 255, 255));
+        QTest::mouseDClick(&view, Qt::LeftButton, {}, QPoint(155, 100));
+        QCOMPARE(view.split(), 0.5);
+        view.setCompared(false);
+        QCOMPARE(at({250, 100}), QColor(255, 255, 255));
+        view.setEffectShown(false);
+        QCOMPARE(at({360, 100}), QColor(200, 150, 120));
+        view.setEffectShown(true);
+
+        // À 100 %, l'aperçu rend les pixels qu'OK appliquera ; un déplacement calcule la nouvelle zone
+        const char* smooth = R"({"lissage_large":100,"lissage_moyen":100,"rayon":10})";
+        view.setParams(params(smooth));
+        view.zoomTo(1);
+        QTRY_VERIFY(view.settled());
+        QTest::mousePress(&view, Qt::LeftButton, {}, QPoint(50, 50));
+        QTest::mouseMove(&view, QPoint(530, 130));
+        QTest::mouseRelease(&view, Qt::LeftButton, {}, QPoint(530, 130));
+        QTRY_VERIFY(view.settled());
+        auto error = std::make_shared<std::optional<img::plugin::Error>>();
+        auto fn = pluginFilterFn(plugin, params(smooth), QSize(3000, 2000), error);
+        img::Plane whole = doc.layer(0), cropped = doc.layer(0);
+        makePluginFilter(s, fn, error, true)(whole, doc.bounds(), doc.selection());
+        makePluginFilter(s, fn, error, true, plugin->manifest().overlap)(cropped, doc.bounds(), doc.selection());
+        for (const QPoint p : {QPoint(1002, 920), QPoint(1020, 920), QPoint(995, 899), QPoint(1100, 920)}) {
+            const auto px = whole.pixels.pixel(p.x(), p.y());
+            QCOMPARE(view.resultAt(p), QColor(px.r, px.g, px.b));
+            QCOMPARE(cropped.pixels.pixel(p.x(), p.y()), px); // sélection : même résultat sans calculer toute l'image
+        }
+        QVERIFY(whole.pixels.pixel(1002, 920) != source.pixel(1002, 920));
+
+        // Fermer pendant un calcul est sans danger
+        for (int i = 0; i < 5; ++i) {
+            PluginPreview closing(s, plugin);
+            closing.resize(600, 400);
+            closing.show();
+            closing.setParams(params(smooth));
+            QCoreApplication::processEvents();
+        }
+    }
+
     void wasmPlugins()
     {
         // Dossier de modules externes supplémentaires (Préférences › Modules externes) : Invert de PhotoCraft,
@@ -8418,8 +8583,10 @@ private slots:
             QCOMPARE(levels->value(), 4.0);
             QCOMPARE(channels->count(), 4);
             levels->setValue(2);
-            QTest::qWait(50);
-            QCOMPARE(d.layer(0).pixels.pixel(5, 5), (img::Rgba8{0, 0, 255, 255})); // aperçu
+            auto* view = box->findChild<PluginPreview*>();
+            QVERIFY(view);
+            QTRY_VERIFY(view->settled() && view->resultAt({5, 5}) == QColor(0, 0, 255));
+            QCOMPARE(d.layer(0).pixels.pixel(5, 5), (img::Rgba8{60, 120, 200, 255})); // le document attend OK
             seen = true;
             box->accept();
         });

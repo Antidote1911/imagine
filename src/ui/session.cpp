@@ -3955,9 +3955,10 @@ void Session::selectFromLayer(int i, bool fromMask, img::Mask::Op op)
 
 // ---------------------------------------------------------------- verrous
 
-bool Session::canAdjust() const
+bool Session::canAdjust(bool layerCopy) const
 {
     const img::Layer* layer = doc_.activeLayer();
+    if (layerCopy) return layer && layer->hasPixels() && !layer->text && !grayTarget() && colorTarget() == 7 && !targetLocked();
     if (alphaTarget() >= 0) return true;
     return layer && !layer->group && (layer->hasPixels() || grayTarget()) && !targetLocked();
 }
@@ -4450,9 +4451,13 @@ bool Session::filterKeepsAlpha() const
     return grayTarget() || !layer || layer->transparencyLocked();
 }
 
-bool Session::applyFilterNow(const Filter& filter, const QString& label)
+bool Session::applyFilterNow(const Filter& filter, const QString& label, bool layerCopy)
 {
-    if (!canAdjust()) return false;
+    if (!canAdjust(layerCopy)) return false;
+    if (layerCopy) {
+        previewFilter(filter);
+        return endPreview(true, label, true);
+    }
     return painted(filter(*paintTarget(), doc_.bounds(), doc_.selection()), label);
 }
 
@@ -4481,7 +4486,7 @@ void Session::previewFilter(const Filter& filter)
     else target.pixels = preview_->pixels; // repart des pixels d'avant (tuiles partagées : sans copie)
     const img::Rect changed = filter(target, doc_.bounds(), doc_.selection());
     emit pixelsChanged(toQRect(preview_->shown.united(changed)));
-    preview_->shown = preview_->shown.united(changed);
+    preview_->shown = changed;
 }
 
 void Session::beginFlatPreview()
@@ -4511,18 +4516,32 @@ void Session::hidePreview()
     emit pixelsChanged(toQRect(preview_->shown));
 }
 
-void Session::endPreview(bool keep, const QString& label)
+bool Session::endPreview(bool keep, const QString& label, bool layerCopy)
 {
-    if (!preview_) return;
+    if (!preview_) return false;
     const img::Rect shown = preview_->shown;
-    if (!keep) {
+    if (!keep || shown.empty()) {
         paintTarget()->pixels = preview_->pixels;
         preview_.reset();
         emit pixelsChanged(toQRect(shown));
-        return;
+        return false;
+    }
+    if (layerCopy) {
+        const int source = doc_.active();
+        const int copy = doc_.duplicateLayer(source);
+        img::Layer& original = doc_.layer(source);
+        original.pixels = std::move(preview_->pixels);
+        // Une seule version visible pour ne pas cumuler transparence, masques et styles.
+        // Un arrière-plan opaque et ordinaire peut rester visible pour doser la copie.
+        if (!original.background || original.style || !original.advanced.isDefault() || original.opacity != 255
+            || original.fillOpacity != 255 || original.mask || original.vmask || original.blend != img::BlendMode::Normal)
+            original.visible = false;
+        QString name = label;
+        if (name.endsWith(QStringLiteral("…"))) name.chop(1);
+        doc_.layer(copy).name = name.toStdString();
     }
     preview_.reset();
-    painted(shown, label);
+    return painted(shown, label);
 }
 
 bool Session::targetLocked() const
