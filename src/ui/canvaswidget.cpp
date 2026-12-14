@@ -1036,6 +1036,20 @@ void CanvasWidget::fitLayersToWindow()
     for (int i : doc.selectedLayers())
         if (doc.layer(i).hasPixels()) box = box.united(img::contentBounds(doc.layer(i)).intersected(doc.bounds()));
     if (box.empty()) return fitToWindow();
+    fitRectToWindow(box);
+}
+
+void CanvasWidget::fitArtboardToWindow()
+{
+    // Affichage › Ajuster le plan de travail à l'écran : le plan du calque actif
+    const img::Document& doc = session_->doc();
+    const int b = img::artboardOf(doc, doc.active());
+    if (b < 0) return;
+    fitRectToWindow(doc.layer(b).artboard->rect);
+}
+
+void CanvasWidget::fitRectToWindow(const img::Rect& box)
+{
     const double margin = 24;
     zoom_ = std::clamp(std::min((width() - margin) / box.w, (height() - margin) / box.h), kMinZoom, kMaxZoom);
     offset_ = QPointF(std::round(width() / 2.0 - (box.x + box.w / 2.0) * zoom_), std::round(height() / 2.0 - (box.y + box.h / 2.0) * zoom_));

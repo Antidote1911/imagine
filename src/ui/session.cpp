@@ -2439,6 +2439,23 @@ bool Session::changeActiveText(const std::function<img::TextContent(const img::T
     return true;
 }
 
+bool Session::editTextStyles(const std::function<bool(img::Document&)>& f, const QString& label)
+{
+    std::vector<std::shared_ptr<const img::TextContent>> before;
+    for (const img::Layer& l : doc_.layers()) before.push_back(l.text);
+    if (!f(doc_)) return false;
+    for (int i = 0; i < doc_.layerCount() && i < static_cast<int>(before.size()); ++i) {
+        img::Layer& l = doc_.layer(i);
+        if (!l.text || l.text == before[static_cast<size_t>(i)] || !before[static_cast<size_t>(i)]) continue;
+        const img::TextContent t = *l.text;
+        l.text = before[static_cast<size_t>(i)]; // le nom du calque suit le texte d'avant
+        setLayerText(i, t);
+    }
+    emit layersChanged();
+    commit(label);
+    return true;
+}
+
 bool Session::convertTextToShape()
 {
     img::Layer* l = doc_.activeLayer();

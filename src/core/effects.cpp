@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <deque>
+#include <memory>
 #include <cmath>
 #include <cstring>
 #include <limits>
@@ -984,6 +985,16 @@ void toPremul(const Px& c, uint8_t* p)
     p[3] = static_cast<uint8_t>(std::lround(a * 255));
 }
 
+// Les cartes des effets sur une zone (voir EffectMaps)
+struct Maps : EffectMaps {
+    Rect area;
+    std::vector<Effect> effects; // effets actifs, dégradés cuits
+    Map shape;
+    std::vector<std::vector<Map>> per;
+    std::vector<BevelPaint> bevelPaint;
+    std::vector<float> din, dout, doutExact; // distances au bord des contours
+};
+
 } // namespace
 
 // ---------------------------------------------------------------- interface
@@ -1123,21 +1134,20 @@ int effectsMargin(const LayerStyle& s)
     return static_cast<int>(std::ceil(std::clamp(m, 0.f, kMaxReach))) + 2;
 }
 
-void compositeWithEffects(const LayerStyle& style, const GlobalLight& light, BlendMode layerBlend, uint8_t opacity8, uint8_t fill8, const uint8_t* content, Rect big,
-                          Rect frame, Rect canvas, uint8_t* out, std::ptrdiff_t stride, Rect r, const uint8_t* shapeOverride, bool blendInterior)
+std::shared_ptr<const EffectMaps> computeEffectMaps(const LayerStyle& style, const GlobalLight& light, const uint8_t* content, Rect big, Rect frame,
+                                                    const uint8_t* shapeOverride)
 {
+    auto M = std::make_shared<Maps>();
+    M->area = big;
     const int w = big.w, h = big.h;
-    if (w <= 0 || h <= 0 || r.empty()) return;
-    const float fillOpacity = fill8 / 255.f, layerOpacity = opacity8 / 255.f;
-    std::vector<const Effect*> items;
+    if (w <= 0 || h <= 0) return M;
     // Un dégradé avec méthode, lissage ou milieux est cuit une fois ici (copie de l'effet), en arrêts serrés
-    std::deque<Effect> baked;
     for (const Effect& e : style.items) {
         if (!e.enabled) continue;
         const FillContent& g = e.gradient;
         const bool plainMids = std::all_of(g.midpoints.begin(), g.midpoints.end(), [](float m) { return std::abs(m - 0.5f) < 1e-3f; });
         if (g.method == GradientMethod::Classic && g.smoothness <= 0 && plainMids) {
-            items.push_back(&e);
+            M->effects.push_back(e);
             continue;
         }
         Effect c = e;
@@ -1145,28 +1155,26 @@ void compositeWithEffects(const LayerStyle& style, const GlobalLight& light, Ble
         c.gradient.midpoints.clear();
         c.gradient.smoothness = 0;
         c.gradient.method = GradientMethod::Classic;
-        baked.push_back(std::move(c));
-        items.push_back(&baked.back());
+        M->effects.push_back(std::move(c));
     }
-    // Les effets d'un même type : le premier de la liste est au-dessus, on peint donc depuis la fin
-    const auto rev = [&](auto f) {
-        for (size_t k = items.size(); k-- > 0;) f(*items[k], k);
-    };
+    std::vector<const Effect*> items;
+    for (const Effect& e : M->effects) items.push_back(&e);
     const PatternPlace place{static_cast<float>(frame.x), static_cast<float>(frame.y), 1};
 
     // Forme : l'alpha du contenu
-    Map shape(w, h, 0);
-    Buf contentBuf(big);
+    M->shape = Map(w, h, 0);
+    Map& shape = M->shape;
     for (int y = 0; y < h; ++y)
         for (int x = 0; x < w; ++x) {
             const size_t i = static_cast<size_t>(y) * w + x;
-            contentBuf.px[i] = toStraight(content + i * 4);
-            shape.v[i] = shapeOverride ? shapeOverride[i] / 255.f : contentBuf.px[i][3];
+            shape.v[i] = shapeOverride ? shapeOverride[i] / 255.f : toStraight(content + i * 4)[3];
         }
 
     // Cartes de chaque effet
-    std::vector<std::vector<Map>> per(items.size());
-    std::vector<BevelPaint> bevelPaint(items.size(), BevelPaint::Inner);
+    M->per.resize(items.size());
+    M->bevelPaint.assign(items.size(), BevelPaint::Inner);
+    auto& per = M->per;
+    auto& bevelPaint = M->bevelPaint;
     for (size_t k = 0; k < items.size(); ++k) {
         const Effect& e = *items[k];
         switch (e.kind) {
@@ -1222,6 +1230,42 @@ void compositeWithEffects(const LayerStyle& style, const GlobalLight& light, Ble
         default: break;
         }
     }
+    // Contours : distances au bord
+    std::vector<const Effect*> strokes;
+    for (const Effect* e : items)
+        if (e->kind == FxKind::Stroke) strokes.push_back(e);
+    std::vector<float>&din = M->din, &dout = M->dout, &doutExact = M->doutExact;
+    if (!strokes.empty()) {
+        din = strokeInsideDistance(shape);
+        bool chamfer = false, exact = false;
+        for (const Effect* s : strokes)
+            if (const float ow = strokeWidths(*s).second; ow > 0) (strokeOutsideExact(ow) ? exact : chamfer) = true;
+        if (chamfer) dout = distOutside(shape, Metric::Chamfer);
+        if (exact) doutExact = distOutside(shape, Metric::Euclidean);
+    }
+    return M;
+}
+
+void paintEffects(const EffectMaps& maps, const LayerStyle& style, BlendMode layerBlend, uint8_t opacity8, uint8_t fill8, const uint8_t* content, Rect frame,
+                  Rect canvas, uint8_t* out, std::ptrdiff_t stride, Rect r, bool shapeOverride, bool blendInterior)
+{
+    const Maps& M = static_cast<const Maps&>(maps);
+    const Rect big = M.area;
+    const int w = big.w, h = big.h;
+    if (w <= 0 || h <= 0 || r.empty()) return;
+    const float fillOpacity = fill8 / 255.f, layerOpacity = opacity8 / 255.f;
+    std::vector<const Effect*> items;
+    for (const Effect& e : M.effects) items.push_back(&e);
+    // Les effets d'un même type : le premier de la liste est au-dessus, on peint donc depuis la fin
+    const auto rev = [&](auto f) {
+        for (size_t k = items.size(); k-- > 0;) f(*items[k], k);
+    };
+    const PatternPlace place{static_cast<float>(frame.x), static_cast<float>(frame.y), 1};
+    const Map& shape = M.shape;
+    const auto& per = M.per;
+    const auto& bevelPaint = M.bevelPaint;
+    Buf contentBuf(big);
+    for (size_t i = 0; i < contentBuf.px.size(); ++i) contentBuf.px[i] = toStraight(content + i * 4);
 
     // Ce qui est dessous, sur big
     Buf before(r), work(big);
@@ -1292,19 +1336,11 @@ void compositeWithEffects(const LayerStyle& style, const GlobalLight& light, Ble
         if (e.kind == FxKind::InnerShadow) paintColor(lay, relativeToShape(per[k][0], shape), e.color, e.blend, e.opacity);
     });
 
-    // Contours : distances au bord
+    // Contours (distances au bord prises dans les cartes)
     std::vector<const Effect*> strokes;
     for (const Effect* e : items)
         if (e->kind == FxKind::Stroke) strokes.push_back(e);
-    std::vector<float> din, dout, doutExact;
-    if (!strokes.empty()) {
-        din = strokeInsideDistance(shape);
-        bool chamfer = false, exact = false;
-        for (const Effect* s : strokes)
-            if (const float ow = strokeWidths(*s).second; ow > 0) (strokeOutsideExact(ow) ? exact : chamfer) = true;
-        if (chamfer) dout = distOutside(shape, Metric::Chamfer);
-        if (exact) doutExact = distOutside(shape, Metric::Euclidean);
-    }
+    const std::vector<float>&din = M.din, &dout = M.dout, &doutExact = M.doutExact;
     // Un contour en dégradé aligné sur le calque s'étend sur le cadre agrandi de sa largeur extérieure
     const auto strokeFrame = [&](const Effect& st) {
         const int grow = std::max(static_cast<int>(std::ceil(std::min(strokeWidths(st).second, kMaxReach))) - 1, 0);
@@ -1422,6 +1458,52 @@ void compositeWithEffects(const LayerStyle& style, const GlobalLight& light, Ble
             else o = mixPremul(a, b, layerOpacity);
             toPremul(o, out + y * stride + x * 4);
         }
+}
+
+void compositeWithEffects(const LayerStyle& style, const GlobalLight& light, BlendMode layerBlend, uint8_t opacity8, uint8_t fill8, const uint8_t* content, Rect big,
+                          Rect frame, Rect canvas, uint8_t* out, std::ptrdiff_t stride, Rect r, const uint8_t* shapeOverride, bool blendInterior)
+{
+    if (big.w <= 0 || big.h <= 0 || r.empty()) return;
+    const auto maps = computeEffectMaps(style, light, content, big, frame, shapeOverride);
+    paintEffects(*maps, style, layerBlend, opacity8, fill8, content, frame, canvas, out, stride, r, shapeOverride != nullptr, blendInterior);
+}
+
+std::shared_ptr<const EffectMaps> cropEffectMaps(const EffectMaps& maps, Rect r)
+{
+    const Maps& M = static_cast<const Maps&>(maps);
+    auto C = std::make_shared<Maps>();
+    C->area = r;
+    C->effects = M.effects;
+    C->bevelPaint = M.bevelPaint;
+    const auto cropMap = [&](const Map& m) {
+        Map o(r.w, r.h, 0);
+        if (m.v.empty()) return o;
+        for (int y = 0; y < r.h; ++y)
+            for (int x = 0; x < r.w; ++x) o.v[static_cast<size_t>(y) * r.w + x] = m.get(r.x - M.area.x + x, r.y - M.area.y + y);
+        return o;
+    };
+    // Distances : hors de la zone, loin de tout
+    const auto cropDist = [&](const std::vector<float>& d) {
+        std::vector<float> o;
+        if (d.empty()) return o;
+        o.assign(static_cast<size_t>(r.w) * r.h, 1e9f);
+        for (int y = 0; y < r.h; ++y)
+            for (int x = 0; x < r.w; ++x) {
+                const int sx = r.x - M.area.x + x, sy = r.y - M.area.y + y;
+                if (sx >= 0 && sy >= 0 && sx < M.area.w && sy < M.area.h) o[static_cast<size_t>(y) * r.w + x] = d[static_cast<size_t>(sy) * M.area.w + sx];
+            }
+        return o;
+    };
+    C->shape = cropMap(M.shape);
+    for (const auto& list : M.per) {
+        std::vector<Map> out;
+        for (const Map& m : list) out.push_back(cropMap(m));
+        C->per.push_back(std::move(out));
+    }
+    C->din = cropDist(M.din);
+    C->dout = cropDist(M.dout);
+    C->doutExact = cropDist(M.doutExact);
+    return C;
 }
 
 LayerStyle scaleStyle(LayerStyle s, float f)

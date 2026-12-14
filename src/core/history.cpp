@@ -57,7 +57,7 @@ const std::vector<Layer>* History::layersAt(int index) const
 void History::push(const Document& doc, std::string label)
 {
     states_.resize(static_cast<size_t>(index_ + 1));
-    states_.push_back({std::move(label), doc.layers(), doc.active(), doc.selection(), doc.width(), doc.height(), doc.countGroups, doc.activeCountGroup, doc.notes, doc.paths, doc.activePath, doc.slices, doc.guides, doc.light, doc.channels, doc.resolution, doc.scale});
+    states_.push_back({std::move(label), doc.layers(), doc.active(), doc.selection(), doc.width(), doc.height(), doc.countGroups, doc.activeCountGroup, doc.notes, doc.paths, doc.activePath, doc.slices, doc.guides, doc.light, doc.channels, doc.resolution, doc.scale, doc.comps, doc.textStyles});
     index_ = count() - 1;
     trim();
 }
@@ -128,6 +128,8 @@ void History::revert(Document& doc) const
     doc.light = s.light;
     doc.resolution = s.resolution;
     doc.scale = s.scale;
+    doc.comps = s.comps;
+    doc.textStyles = s.textStyles;
     restoreChannels(doc, s.channels);
 }
 
@@ -148,6 +150,8 @@ bool History::jumpTo(int index, Document& doc)
     doc.light = s.light;
     doc.resolution = s.resolution;
     doc.scale = s.scale;
+    doc.comps = s.comps;
+    doc.textStyles = s.textStyles;
     restoreChannels(doc, s.channels);
     return true;
 }

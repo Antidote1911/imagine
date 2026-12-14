@@ -5,7 +5,9 @@
 #include "translate.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
+#include <string_view>
 
 namespace img {
 
@@ -176,6 +178,79 @@ int artboardFromLayers(Document& doc, std::string name, int w, int h, Artboard b
     doc.setActive(g);
     fitCanvasToArtboards(doc);
     return doc.active();
+}
+
+std::vector<uint8_t> renderArtboard(const Document& doc, int b, bool overlapping, bool background)
+{
+    if (b < 0 || b >= doc.layerCount() || !doc.layer(b).artboard) return {};
+    const Rect rect = doc.layer(b).artboard->rect;
+    Document one = doc;
+    // Au premier niveau, seuls restent le plan (et, avec les chevauchements, les plans visibles au-dessus de lui)
+    for (int k : one.childrenOf(-1)) {
+        Layer& l = one.layer(k);
+        const bool keep = k == b || (overlapping && k > b && l.artboard && l.visible);
+        if (!keep) l.visible = false;
+        if (k == b) l.visible = true;
+        if (keep && !background && l.artboard && l.artboard->background == Artboard::Background::White)
+            l.artboard->background = Artboard::Background::Transparent;
+    }
+    std::vector<uint8_t> out(static_cast<std::size_t>(rect.w) * rect.h * 4);
+    // Une partie du plan peut sortir du canevas : le document est rendu sur le rectangle du plan, agrandi au besoin
+    const Rect inDoc = rect.intersected(one.bounds());
+    if (inDoc == rect) {
+        one.composite(rect, out.data(), static_cast<std::ptrdiff_t>(rect.w) * 4);
+        return out;
+    }
+    Rect all = one.bounds().united(rect);
+    cropDocument(one, all, false);
+    one.composite(rect.translated(-all.x, -all.y), out.data(), static_cast<std::ptrdiff_t>(rect.w) * 4);
+    return out;
+}
+
+std::vector<std::string> artboardFileNames(const Document& doc, const std::vector<int>& boards, const std::string& prefix, bool spaceToDash)
+{
+    std::vector<std::string> names;
+    std::vector<std::string> taken; // en minuscules
+    const auto lower = [](std::string t) {
+        for (char& c : t) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        return t;
+    };
+    for (int b : boards) {
+        std::string name = prefix + doc.layer(b).name;
+        for (char& c : name) {
+            if (c == ' ' && spaceToDash) c = '-';
+            else if (std::string_view("/\\:*?\"<>|").find(c) != std::string_view::npos || static_cast<unsigned char>(c) < 32) c = '_';
+        }
+        if (name.empty()) name = "_";
+        std::string unique = name;
+        for (int k = 2; std::find(taken.begin(), taken.end(), lower(unique)) != taken.end(); ++k) unique = name + "-" + std::to_string(k);
+        taken.push_back(lower(unique));
+        names.push_back(unique);
+    }
+    return names;
+}
+
+namespace {
+bool guideIn(const Guide& g, const Rect& r)
+{
+    return g.vertical ? g.position > r.x && g.position < r.x + r.w : g.position > r.y && g.position < r.y + r.h;
+}
+} // namespace
+
+bool isArtboardGuide(const Document& doc, const Guide& g)
+{
+    for (const Layer& l : doc.layers())
+        if (l.artboard && guideIn(g, l.artboard->rect)) return true;
+    return false;
+}
+
+std::vector<Guide> withoutArtboardGuides(const Document& doc, int b)
+{
+    std::vector<Guide> kept;
+    const bool board = b >= 0 && b < doc.layerCount() && doc.layer(b).artboard;
+    for (const Guide& g : doc.guides)
+        if (!board || !guideIn(g, doc.layer(b).artboard->rect)) kept.push_back(g);
+    return kept;
 }
 
 std::string nextArtboardName(const Document& doc, const std::string& base)

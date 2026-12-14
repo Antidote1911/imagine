@@ -10,6 +10,8 @@ struct ViewExtras {
     // Affichage › Afficher : Grille de pixels (au-delà de 500 %), Contours de la sélection, Contours du calque
     bool pixelGrid = true, selectionEdges = true, layerEdges = false;
     bool smartGuides = true; // Repères commentés, actifs par défaut comme dans Photoshop
-    bool artboardNames = true; // Noms des plans de travail
+    bool artboardNames = true;
+    // Repères de la zone de travail et repères de plan de travail (ceux qui tombent dans un plan, règle de PhotoCraft)
+    bool canvasGuides = true, artboardGuides = true; // Noms des plans de travail
     Preferences prefs;
 };

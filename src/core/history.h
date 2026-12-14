@@ -73,6 +73,8 @@ private:
         std::vector<AlphaChannel> channels;
         double resolution = 72.0;
         MeasurementScale scale;
+        LayerComps comps;
+        TextStyles textStyles;
     };
     void trim();
 

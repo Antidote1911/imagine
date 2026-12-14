@@ -80,6 +80,9 @@ public:
     void fillScreen(); // « Plein écran » de l'outil Zoom ou Main : l'image couvre toute la vue
     void panBy(QPointF screenDelta); // défilement, en pixels de l'écran (« Défilement de toutes les fenêtres »)
     void fitLayersToWindow(); // Affichage › Ajuster le ou les calques à l'écran : les calques sélectionnés
+    void fitArtboardToWindow(); // Affichage › Ajuster le plan de travail à l'écran
+    bool guideShown(const img::Guide& g) const; // repère de la zone de travail ou de plan de travail affiché
+    void fitRectToWindow(const img::Rect& box); // le rectangle du document au centre, au plus grand zoom qui le montre
     void toolChanged();
     // Outil Recadrage : cadre en cours (tout le document tant qu'il n'a pas été modifié)
     QRect cropRect() const { return cropEdited_ ? crop_ : session_->docRect(); }

@@ -486,6 +486,9 @@ public:
     // Menu Texte, sur le calque de texte actif : un nouveau texte (lissage, orientation, conversion), ou
     // « Convertir en forme » (le calque devient un calque de forme de la couleur du texte)
     bool changeActiveText(const std::function<img::TextContent(const img::TextContent&)>& f, const QString& label);
+    // Styles de caractères et de paragraphes : f change les styles du document et le texte des calques ; les
+    // calques de texte touchés sont redessinés, puis un état d'historique
+    bool editTextStyles(const std::function<bool(img::Document&)>& f, const QString& label);
     bool convertTextToShape();
     // Image › Réglages sur le calque actif ou son masque, dosés par la sélection
     bool canAdjust(bool layerCopy = false) const;

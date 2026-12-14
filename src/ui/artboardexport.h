@@ -1,0 +1,60 @@
+// Fichier › Exportation › Plans de travail vers fichiers… et Plans de travail vers PDF… : les boîtes de Photoshop,
+// l'export selon les règles de PhotoCraft (core/artboard.h : renderArtboard, artboardFileNames ; core/pdfexport.h).
+#pragma once
+
+#include <QColor>
+#include <QFont>
+#include <QImage>
+#include <QString>
+#include <QStringList>
+#include <cstdint>
+#include <vector>
+
+class QWidget;
+class Session;
+
+// « Options de nom » de « Inclure le nom du plan de travail »
+struct ArtboardNameOptions {
+    bool enabled = false;
+    QString family = QStringLiteral("Arial");
+    double size = 12; // en points
+    QColor text = Qt::black;
+    QColor extension = Qt::white; // « Extension de la zone de travail »
+};
+
+struct ArtboardExportOptions {
+    QString dir, prefix;
+    bool selectedOnly = false; // Exporter les plans de travail sélectionnés
+    bool overlapping = true;   // Inclure les zones de chevauchement (sinon : Contenu de plan de travail uniquement)
+    bool background = true;    // Inclure l'arrière-plan dans l'exportation
+    QString format = QStringLiteral("png"); // bmp, jpg, pdf, tif, png
+    int quality = 10;          // JPEG et PDF : 0 à 12, l'échelle de Photoshop
+    bool zip = false;          // PDF : codage ZIP (sans perte) au lieu de JPEG
+    bool perArtboard = false;  // PDF : un document par plan de travail (sinon un document à plusieurs pages)
+    ArtboardNameOptions name;
+};
+
+// Les plans de travail exportés : tous, ou ceux des calques sélectionnés ; du bas vers le haut du panneau Calques
+std::vector<int> exportedArtboards(const Session* s, bool selectedOnly);
+// Le plan b tel qu'il est écrit dans son fichier (fond, chevauchements, bordure du nom)
+QImage artboardImage(const Session* s, int b, const ArtboardExportOptions& o);
+// Écrit les fichiers ; renvoie leurs chemins (vide et error rempli en cas d'échec)
+QStringList exportArtboardsToFiles(const Session* s, const ArtboardExportOptions& o, QString* error);
+QStringList exportArtboardsToPdf(const Session* s, const ArtboardExportOptions& o, QString* error);
+
+// Fichier › Exportation › Compositions de calques vers fichiers… (PhotoCraft) : un fichier par composition,
+// « <préfixe>_<rang>_<nom>[_<commentaire>].<ext> » ; comps vide : toutes
+struct LayerCompExportOptions {
+    QString dir, prefix, format = QStringLiteral("png");
+    bool index = true;
+    std::vector<uint32_t> comps;
+    int quality = 8;
+};
+QImage layerCompImage(const Session* s, uint32_t comp);
+QStringList exportLayerCompsToFiles(const Session* s, const LayerCompExportOptions& o, QString* error);
+// selected : la composition choisie dans le panneau (0 : aucune)
+bool runLayerCompsToFiles(QWidget* parent, Session* s, uint32_t selected);
+
+// Les boîtes ; faux si annulées ou en échec
+bool runArtboardsToFiles(QWidget* parent, Session* s);
+bool runArtboardsToPdf(QWidget* parent, Session* s);

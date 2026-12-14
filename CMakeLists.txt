@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(Imagine VERSION 0.3.0 LANGUAGES CXX)
+project(Imagine VERSION 0.4.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -68,6 +68,10 @@ add_library(imagine_core STATIC
     src/core/plugin.h     src/core/plugin.cpp
     src/core/filterfactory.h src/core/filterfactory.cpp
     src/core/frame.h src/core/frame.cpp
+    src/core/pdfexport.h src/core/pdfexport.cpp
+    src/core/layercomps.h src/core/layercomps.cpp
+    src/core/textstyles.h src/core/textstyles.cpp
+    src/core/actions.h src/core/actions.cpp
     src/core/artboard.h src/core/artboard.cpp
     src/core/retouch.h    src/core/retouch.cpp
     src/core/heal.h       src/core/heal.cpp
@@ -167,6 +171,9 @@ add_library(imagine_ui STATIC
     src/ui/lensbatch.h src/ui/lensbatch.cpp
     src/ui/exportdialog.h src/ui/exportdialog.cpp
     src/ui/printdialog.h src/ui/printdialog.cpp
+    src/ui/artboardexport.h src/ui/artboardexport.cpp
+    src/ui/layercompspanel.h src/ui/layercompspanel.cpp
+    src/ui/textstylespanel.h src/ui/textstylespanel.cpp
     src/ui/fileinfodialog.h src/ui/fileinfodialog.cpp
     src/ui/findreplace.h src/ui/findreplace.cpp
     src/ui/searchdialog.h src/ui/searchdialog.cpp

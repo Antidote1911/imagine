@@ -7,6 +7,8 @@
 #include <QStatusBar>
 #include <QTemporaryDir>
 #include "blendcombo.h"
+#include "layercompspanel.h"
+#include "textstylespanel.h"
 #include "exportdialog.h"
 #include "lensbatch.h"
 #include "lensdialog.h"
@@ -3646,7 +3648,7 @@ private slots:
 
     void missingFontsAndDefaults()
     {
-        QSettings().remove(QStringLiteral("type/defaultStyles"));
+        QSettings().remove(QStringLiteral("type/defaultTextStyles"));
         MainWindow w;
         w.show();
         QVERIFY(w.newDocument(400, 300, true));
@@ -3709,19 +3711,24 @@ private slots:
             },
             QStringLiteral("Réglages"));
         QApplication::processEvents();
+        // Enregistrer les styles de texte par défaut : les styles du document (Photoshop) ; un nouveau document les
+        // reçoit, Charger les ajoute au document actif
         QAction* load = w.command(QStringLiteral("type.loadDefaultTypeStyles"));
         QVERIFY(!load->isEnabled());
+        s->editTextStyles([&](img::Document& d) { return img::createTextStyle(d, false, "Grand", *d.layer(a).text); }, QStringLiteral("Style"));
         w.command(QStringLiteral("type.saveDefaultTypeStyles"))->trigger();
-        s->setActiveLayer(b);
         QApplication::processEvents();
         QVERIFY(load->isEnabled());
+        CanvasWidget* other = w.newDocument(100, 100, true);
+        QVERIFY(img::findTextStyle(other->session()->doc().textStyles, false, "Grand"));
+        QCOMPARE(img::findTextStyle(other->session()->doc().textStyles, false, "Grand")->settings.size, 48.f);
+        Session* os = other->session();
+        os->editTextStyles([&](img::Document& d) { return img::deleteTextStyle(d, false, "Grand"); }, QStringLiteral("Supprimer"));
+        QVERIFY(!img::findTextStyle(os->doc().textStyles, false, "Grand"));
+        QApplication::processEvents();
         load->trigger();
-        const img::TextContent& loaded = *s->doc().layer(b).text;
-        QCOMPARE(loaded.size, 48.f);
-        QCOMPARE(loaded.tracking, 120);
-        QVERIFY(loaded.align == img::TextContent::Align::Center);
-        QCOMPARE(loaded.text, std::string("Absente")); // le texte reste
-        QSettings().remove(QStringLiteral("type/defaultStyles"));
+        QVERIFY(img::findTextStyle(os->doc().textStyles, false, "Grand"));
+        QSettings().remove(QStringLiteral("type/defaultTextStyles"));
     }
 
     void warpText()
@@ -8451,6 +8458,319 @@ private slots:
             QApplication::processEvents();
             w.grab().save(out + QStringLiteral("/outil-plan-de-travail.png"));
         }
+    }
+
+    void textStylesPanels()
+    {
+        MainWindow w;
+        w.resize(1600, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        QVERIFY(w.newDocument(400, 300, true));
+        Session* s = w.currentSession();
+        img::TextContent t;
+        t.text = "Titre";
+        t.size = 40;
+        t.styles = img::TextContent::Underline;
+        t.m = {1, 0, 0, 1, 20, 60};
+        const int a = s->newTextLayer(t);
+        t.text = "Corps";
+        t.size = 12;
+        t.styles = 0;
+        t.m = {1, 0, 0, 1, 20, 160};
+        const int b = s->newTextLayer(t);
+        // Texte › Panneaux › Panneau Styles de caractères : ouvert
+        w.command(QStringLiteral("type.panels.characterStyles"))->trigger();
+        QTRY_VERIFY(w.command(QStringLiteral("window.panel.characterStyles"))->isChecked());
+        TextStylesPanel* chars = nullptr;
+        for (QWidget* x : QApplication::allWidgets())
+            if (auto* p = qobject_cast<TextStylesPanel*>(x); p && p->list()->objectName() == QStringLiteral("characterStylesList")) chars = p;
+        QVERIFY(chars);
+        QCOMPARE(chars->list()->count(), 1); // Aucun
+        // Créer un style d'après le titre
+        s->setActiveLayer(a);
+        chars->findChild<QToolButton*>(QStringLiteral("styleNew"))->click();
+        QCOMPARE(s->doc().textStyles.character.size(), size_t(1));
+        QCOMPARE(s->history().label(s->history().index()), QStringLiteral("Nouveau style de caractère"));
+        QCOMPARE(chars->list()->count(), 2);
+        QCOMPARE(chars->list()->item(1)->text(), QStringLiteral("Style de caractère 1"));
+        // Un clic l'applique au calque de texte actif : le corps prend la taille et le soulignement
+        s->setActiveLayer(b);
+        QApplication::processEvents();
+        emit chars->list()->itemClicked(chars->list()->item(1));
+        QCOMPARE(s->doc().layer(b).text->size, 40.f);
+        QVERIFY(s->doc().layer(b).text->has(img::TextContent::Underline));
+        QCOMPARE(s->doc().layer(b).text->charStyle, std::string("Style de caractère 1"));
+        QCOMPARE(s->doc().layer(b).text->text, std::string("Corps"));
+        // Un remplacement : « + », puis Effacer le remplacement
+        s->changeActiveText(
+            [](img::TextContent x) {
+                x.size = 20;
+                return x;
+            },
+            QStringLiteral("Taille"));
+        QApplication::processEvents();
+        QCOMPARE(chars->list()->currentItem()->text(), QStringLiteral("Style de caractère 1+"));
+        chars->findChild<QToolButton*>(QStringLiteral("styleClearOverride"))->click();
+        QCOMPARE(s->doc().layer(b).text->size, 40.f);
+        QCOMPARE(chars->list()->currentItem()->text(), QStringLiteral("Style de caractère 1"));
+        // Options du style (double clic) : renommer, changer la taille ; les calques suivent
+        QTimer::singleShot(0, &w, [] {
+            if (auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget())) {
+                dlg->findChild<QLineEdit*>(QStringLiteral("styleName"))->setText(QStringLiteral("Grand"));
+                dlg->findChild<QDoubleSpinBox*>(QStringLiteral("styleSize"))->setValue(50);
+                dlg->accept();
+            }
+        });
+        emit chars->list()->itemDoubleClicked(chars->list()->item(1));
+        QCOMPARE(s->doc().layer(b).text->charStyle, std::string("Grand"));
+        QCOMPARE(s->doc().layer(b).text->size, 50.f);
+        QCOMPARE(s->doc().layer(a).text->size, 40.f); // le titre n'utilisait pas le style
+        // Annuler : le nom et la taille reviennent
+        s->undo();
+        QCOMPARE(s->doc().layer(b).text->charStyle, std::string("Style de caractère 1"));
+        // Styles de paragraphes : le style de base en tête, un nouveau style centré
+        TextStylesPanel* paras = nullptr;
+        for (QWidget* x : QApplication::allWidgets())
+            if (auto* p = qobject_cast<TextStylesPanel*>(x); p && p->list()->objectName() == QStringLiteral("paragraphStylesList")) paras = p;
+        QVERIFY(paras);
+        paras->setSession(s);
+        QCOMPARE(paras->list()->item(0)->text(), QStringLiteral("Style de paragraphe de base"));
+        s->changeActiveText(
+            [](img::TextContent x) {
+                x.align = img::TextContent::Align::Center;
+                return x;
+            },
+            QStringLiteral("Centrer"));
+        QApplication::processEvents();
+        QCOMPARE(paras->list()->currentItem()->text(), QStringLiteral("Style de paragraphe de base+"));
+        paras->findChild<QToolButton*>(QStringLiteral("styleNew"))->click();
+        s->setActiveLayer(a);
+        QApplication::processEvents();
+        emit paras->list()->itemClicked(paras->list()->item(1));
+        QVERIFY(s->doc().layer(a).text->align == img::TextContent::Align::Center);
+        // Supprimer le style : le calque garde ses réglages
+        paras->list()->setCurrentRow(1);
+        paras->findChild<QToolButton*>(QStringLiteral("styleDelete"))->click();
+        QVERIFY(s->doc().textStyles.paragraph.empty());
+        QVERIFY(s->doc().layer(a).text->align == img::TextContent::Align::Center && s->doc().layer(a).text->paraStyle.empty());
+    }
+
+    void layerComps()
+    {
+        MainWindow w;
+        w.resize(1600, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(200, 100, true);
+        QTRY_VERIFY(canvas->width() > 50);
+        Session* s = canvas->session();
+        img::Document& d = s->doc();
+        auto* panel = w.findChild<LayerCompsPanel*>();
+        QVERIFY(panel);
+        QCOMPARE(panel->list()->count(), 1); // Dernier état du document
+        QVERIFY(!w.command(QStringLiteral("file.export.layerCompsToFiles"))->isEnabled());
+        s->newLayer(QStringLiteral("Rouge"), 0, img::BlendMode::Normal, 100, false, std::nullopt);
+        const int red = d.active();
+        d.layer(red).pixels.fillRect({10, 10, 20, 20}, {255, 0, 0, 255});
+        s->notifyPixels(QRect(0, 0, 200, 100));
+        s->commit(QStringLiteral("Remplir"));
+        const auto accept = [&](std::function<void(QDialog*)> set = {}) {
+            QTimer::singleShot(0, &w, [set] {
+                if (auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget())) {
+                    if (set) set(dlg);
+                    dlg->accept();
+                }
+            });
+        };
+        // Créer une composition de calques : la boîte, le nom proposé
+        accept([](QDialog* dlg) {
+            QCOMPARE(dlg->objectName(), QStringLiteral("layerCompOptionsDialog"));
+            QCOMPARE(dlg->findChild<QLineEdit*>(QStringLiteral("compName"))->text(), QStringLiteral("Composition de calques 1"));
+            dlg->findChild<QPlainTextEdit*>(QStringLiteral("compComment"))->setPlainText(QStringLiteral("visible"));
+        });
+        panel->findChild<QToolButton*>(QStringLiteral("compNew"))->click();
+        QCOMPARE(d.comps.list.size(), size_t(1));
+        QCOMPARE(s->history().label(s->history().index()), QStringLiteral("Nouvelle composition de calques"));
+        QCOMPARE(panel->list()->count(), 2);
+        QVERIFY(w.command(QStringLiteral("file.export.layerCompsToFiles"))->isEnabled());
+        // Deuxième disposition : le calque caché et déplacé
+        s->setLayerVisible(red, false);
+        d.moveLayerBy(red, 50, 0);
+        s->commit(QStringLiteral("Déplacer"));
+        accept();
+        panel->newComp();
+        QCOMPARE(d.comps.list.size(), size_t(2));
+        // Appliquer la précédente (boucle), puis la suivante
+        panel->findChild<QToolButton*>(QStringLiteral("compPrevious"))->click();
+        QVERIFY(d.layer(red).visible);
+        QCOMPARE(img::contentBounds(d.layer(red)).x, 10);
+        QCOMPARE(d.comps.lastApplied, d.comps.list[0].id);
+        QCOMPARE(s->history().label(s->history().index()), QStringLiteral("Appliquer la composition de calques"));
+        panel->findChild<QToolButton*>(QStringLiteral("compNext"))->click();
+        QVERIFY(!d.layer(red).visible);
+        QCOMPARE(img::contentBounds(d.layer(red)).x, 60);
+        // La case de gauche d'une ligne applique sa composition
+        QListWidget* list = panel->list();
+        QTest::mouseClick(list->viewport(), Qt::LeftButton, {}, list->visualItemRect(list->item(1)).center() - QPoint(list->visualItemRect(list->item(1)).width() / 2 - 8, 0));
+        QVERIFY(d.layer(red).visible);
+        QCOMPARE(d.comps.lastApplied, d.comps.list[0].id);
+        // Annuler : la composition suivante revient
+        s->undo();
+        QVERIFY(!d.layer(red).visible);
+        // Mettre à jour la visibilité de la composition choisie
+        list->setCurrentRow(1);
+        s->setLayerVisible(red, true);
+        panel->findChild<QToolButton*>(QStringLiteral("compUpdateVisibility"))->click();
+        QCOMPARE(s->history().label(s->history().index()), QStringLiteral("Mettre à jour la visibilité"));
+
+        // Compositions de calques vers fichiers : un PNG par composition, rang et commentaire dans le nom
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const uint32_t applied = d.comps.lastApplied;
+        const bool shown = d.layer(red).visible;
+        QTimer closer;
+        connect(&closer, &QTimer::timeout, &w, [] {
+            if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) box->accept();
+        });
+        closer.start(20);
+        accept([&](QDialog* dlg) {
+            QCOMPARE(dlg->objectName(), QStringLiteral("layerCompsToFilesDialog"));
+            dlg->findChild<QLineEdit*>(QStringLiteral("compsDir"))->setText(dir.path());
+            dlg->findChild<QLineEdit*>(QStringLiteral("compsPrefix"))->setText(QStringLiteral("doc"));
+            auto* type = dlg->findChild<QComboBox*>(QStringLiteral("compsType"));
+            type->setCurrentIndex(type->findData(QStringLiteral("png")));
+        });
+        w.command(QStringLiteral("file.export.layerCompsToFiles"))->trigger();
+        closer.stop();
+        const QImage first(dir.filePath(QStringLiteral("doc_0000_Composition-de-calques-1_visible.png")));
+        const QImage second(dir.filePath(QStringLiteral("doc_0001_Composition-de-calques-2.png")));
+        QCOMPARE(first.size(), QSize(200, 100));
+        QCOMPARE(first.pixelColor(15, 15), QColor(Qt::red));
+        QCOMPARE(second.pixelColor(15, 15), QColor(Qt::white)); // calque caché dans la deuxième
+        // Le document ouvert n'a pas changé
+        QCOMPARE(d.comps.lastApplied, applied);
+        QCOMPARE(d.layer(red).visible, shown);
+        // Supprimer
+        list->setCurrentRow(2);
+        panel->findChild<QToolButton*>(QStringLiteral("compDelete"))->click();
+        QCOMPARE(d.comps.list.size(), size_t(1));
+    }
+
+    void artboardExport()
+    {
+        MainWindow w;
+        w.resize(1600, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(200, 100, true);
+        QTRY_VERIFY(canvas->width() > 50);
+        Session* s = canvas->session();
+        img::Document& d = s->doc();
+        QVERIFY(!w.command(QStringLiteral("file.export.artboardsToFiles"))->isEnabled()); // pas de plan
+        QVERIFY(!w.command(QStringLiteral("file.export.artboardsToPdf"))->isEnabled());
+        QVERIFY(!w.command(QStringLiteral("view.fitArtboardOnScreen"))->isEnabled());
+        // Deux plans, le second au-dessus et noir
+        const auto run = [&](const char* id, std::function<void(QDialog*)> set = {}) {
+            QTimer::singleShot(0, &w, [set] {
+                if (auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget())) {
+                    if (set) set(dlg);
+                    dlg->accept();
+                }
+            });
+            w.command(QLatin1String(id))->trigger();
+        };
+        run("layer.new.artboard");
+        run("layer.new.artboard", [](QDialog* dlg) {
+            dlg->findChild<QComboBox*>(QStringLiteral("artboardDialogBackground"))->setCurrentIndex(1); // Noir
+        });
+        QVERIFY(w.command(QStringLiteral("file.export.artboardsToFiles"))->isEnabled());
+        QVERIFY(w.command(QStringLiteral("view.fitArtboardOnScreen"))->isEnabled());
+        // Affichage › Ajuster le plan de travail à l'écran : le plan actif (le second, à droite) au centre de la vue
+        w.command(QStringLiteral("view.fitArtboardOnScreen"))->trigger();
+        const img::Rect r = d.layer(d.active()).artboard->rect;
+        const QPointF centre = canvas->fromDoc(QPointF(r.x + r.w / 2.0, r.y + r.h / 2.0));
+        // (à quelques pixels près : la hauteur de la vue peut changer après le zoom)
+        QVERIFY(std::abs(centre.x() - canvas->width() / 2.0) < 10 && std::abs(centre.y() - canvas->height() / 2.0) < 10);
+        QVERIFY(canvas->zoom() > 4); // le plan de 200 × 100 remplit la vue
+
+        // Repères de plan de travail : un repère dans le second plan (300..500), un hors des plans
+        s->setGuides({{true, 350, {}}, {true, 250, {}}}, QStringLiteral("Repères"));
+        QVERIFY(canvas->guideShown(d.guides[0]) && canvas->guideShown(d.guides[1]));
+        w.command(QStringLiteral("view.show.artboardGuides"))->setChecked(false);
+        QVERIFY(!canvas->guideShown(d.guides[0]) && canvas->guideShown(d.guides[1]));
+        w.command(QStringLiteral("view.show.canvasGuides"))->setChecked(false);
+        QVERIFY(!canvas->guideShown(d.guides[1]));
+        w.command(QStringLiteral("view.show.all"))->trigger();
+        QVERIFY(canvas->guideShown(d.guides[0]) && canvas->guideShown(d.guides[1]));
+        // Effacer les repères du plan de travail sélectionné
+        QVERIFY(w.command(QStringLiteral("view.clearSelectedArtboardGuides"))->isEnabled());
+        w.command(QStringLiteral("view.clearSelectedArtboardGuides"))->trigger();
+        QCOMPARE(d.guides.size(), size_t(1));
+        QCOMPARE(d.guides[0].position, 250.0);
+        QVERIFY(!w.command(QStringLiteral("view.clearSelectedArtboardGuides"))->isEnabled());
+
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        // Le message de fin de l'export se ferme tout seul
+        QTimer closer;
+        connect(&closer, &QTimer::timeout, &w, [] {
+            if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) box->accept();
+        });
+        closer.start(20);
+        // Plans de travail vers fichiers… : PNG-24, un fichier par plan, « <préfixe><nom> » avec des tirets
+        run("file.export.artboardsToFiles", [&](QDialog* dlg) {
+            QCOMPARE(dlg->objectName(), QStringLiteral("artboardsToFilesDialog"));
+            dlg->findChild<QLineEdit*>(QStringLiteral("artboardsDir"))->setText(dir.path());
+            dlg->findChild<QLineEdit*>(QStringLiteral("artboardsPrefix"))->setText(QStringLiteral("doc_"));
+            auto* type = dlg->findChild<QComboBox*>(QStringLiteral("artboardsType"));
+            type->setCurrentIndex(type->findData(QStringLiteral("png")));
+            dlg->findChild<QCheckBox*>(QStringLiteral("artboardsSelected"))->setChecked(false);
+            dlg->findChild<QRadioButton*>(QStringLiteral("artboardsContentOnly"))->setChecked(true);
+        });
+        const QImage first(dir.filePath(QStringLiteral("doc_Plan-de-travail-1.png")));
+        const QImage second(dir.filePath(QStringLiteral("doc_Plan-de-travail-2.png")));
+        QCOMPARE(first.size(), QSize(200, 100));
+        QCOMPARE(first.pixelColor(10, 10), QColor(Qt::white));
+        QCOMPARE(second.pixelColor(10, 10), QColor(Qt::black));
+        // Exporter les plans de travail sélectionnés, sans l'arrière-plan, avec le nom du plan
+        run("file.export.artboardsToFiles", [&](QDialog* dlg) {
+            dlg->findChild<QLineEdit*>(QStringLiteral("artboardsDir"))->setText(dir.path());
+            dlg->findChild<QLineEdit*>(QStringLiteral("artboardsPrefix"))->setText(QStringLiteral("sel_"));
+            dlg->findChild<QCheckBox*>(QStringLiteral("artboardsSelected"))->setChecked(true);
+            dlg->findChild<QCheckBox*>(QStringLiteral("artboardsBackground"))->setChecked(false);
+            dlg->findChild<QCheckBox*>(QStringLiteral("artboardsName"))->setChecked(true);
+        });
+        QVERIFY(!QFileInfo::exists(dir.filePath(QStringLiteral("sel_Plan-de-travail-1.png"))));
+        const QImage named(dir.filePath(QStringLiteral("sel_Plan-de-travail-2.png")));
+        QCOMPARE(named.size(), QSize(200 + 2 * 15, 100 + 2 * 15)); // bordure de (200 + 100) / 20 px
+        QCOMPARE(named.pixelColor(2, named.height() - 2), QColor(Qt::white)); // extension blanche
+        QCOMPARE(named.pixelColor(20, 20), QColor(Qt::black)); // fond noir gardé
+        // Plans de travail vers PDF… : un document à plusieurs pages, puis un par plan
+        run("file.export.artboardsToPdf", [&](QDialog* dlg) {
+            QCOMPARE(dlg->objectName(), QStringLiteral("artboardsToPdfDialog"));
+            dlg->findChild<QLineEdit*>(QStringLiteral("artboardsDir"))->setText(dir.path());
+            dlg->findChild<QLineEdit*>(QStringLiteral("artboardsPrefix"))->setText(QStringLiteral("livre"));
+            dlg->findChild<QCheckBox*>(QStringLiteral("artboardsSelected"))->setChecked(false);
+            dlg->findChild<QRadioButton*>(QStringLiteral("artboardsMultiPage"))->setChecked(true);
+        });
+        QFile pdf(dir.filePath(QStringLiteral("livre.pdf")));
+        QVERIFY(pdf.open(QIODevice::ReadOnly));
+        const QByteArray bytes = pdf.readAll();
+        QVERIFY(bytes.startsWith("%PDF") && bytes.contains("/Count 2") && bytes.contains("/DCTDecode"));
+        run("file.export.artboardsToPdf", [&](QDialog* dlg) {
+            dlg->findChild<QLineEdit*>(QStringLiteral("artboardsDir"))->setText(dir.path());
+            dlg->findChild<QLineEdit*>(QStringLiteral("artboardsPrefix"))->setText(QStringLiteral("p "));
+            dlg->findChild<QRadioButton*>(QStringLiteral("artboardsPerArtboard"))->setChecked(true);
+            auto* enc = dlg->findChild<QComboBox*>(QStringLiteral("artboardsEncoding"));
+            enc->setCurrentIndex(enc->findData(true)); // ZIP
+        });
+        QFile one(dir.filePath(QStringLiteral("p Plan de travail 1.pdf")));
+        QVERIFY(one.open(QIODevice::ReadOnly));
+        const QByteArray onePdf = one.readAll();
+        QVERIFY(onePdf.contains("/Count 1") && onePdf.contains("/FlateDecode") && !onePdf.contains("/DCTDecode"));
+        QVERIFY(QFileInfo::exists(dir.filePath(QStringLiteral("p Plan de travail 2.pdf"))));
+        closer.stop();
     }
 
     void artboardAndFrameCommands()

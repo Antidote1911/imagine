@@ -1,0 +1,659 @@
+#include "artboardexport.h"
+
+#include "colorpicker.h"
+#include "core/artboard.h"
+#include "core/document.h"
+#include "core/layercomps.h"
+#include "core/pdfexport.h"
+#include "session.h"
+
+#include <QApplication>
+#include <QBuffer>
+#include <QButtonGroup>
+#include <QCheckBox>
+#include <QComboBox>
+#include <QCoreApplication>
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QDir>
+#include <QDoubleSpinBox>
+#include <QFileDialog>
+#include <QFileInfo>
+#include <QFontComboBox>
+#include <QFormLayout>
+#include <QHBoxLayout>
+#include <QImageWriter>
+#include <QLabel>
+#include <QLineEdit>
+#include <QMessageBox>
+#include <QPainter>
+#include <QPainterPath>
+#include <QPushButton>
+#include <QRadioButton>
+#include <QSettings>
+#include <QSpinBox>
+#include <QStandardItemModel>
+#include <QVBoxLayout>
+
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+
+namespace {
+
+// Le contexte de traduction des textes de ce fichier
+struct ArtboardExport {
+    Q_DECLARE_TR_FUNCTIONS(ArtboardExport)
+};
+
+// Le nom du document sans extension : préfixe par défaut, comme Photoshop
+QString documentStem(const Session* s)
+{
+    const QString base = s->path().isEmpty() ? s->title() : QFileInfo(s->path()).completeBaseName();
+    return base.isEmpty() ? QStringLiteral("Imagine") : base;
+}
+
+// Une image de Qt sans transparence, sur du blanc (BMP, JPEG)
+QImage overWhite(const QImage& image)
+{
+    QImage flat(image.size(), QImage::Format_RGB32);
+    flat.fill(Qt::white);
+    QPainter p(&flat);
+    p.drawImage(0, 0, image);
+    return flat;
+}
+
+// La qualité JPEG de Photoshop (0 à 12) pour l'encodeur de Qt (0 à 100)
+int qtQuality(int quality) { return std::clamp(static_cast<int>(std::lround(quality * 100.0 / 12.0)), 1, 100); }
+
+// Inclure le nom du plan de travail (PhotoCraft) : une bordure de (l + h) / 20 px de chaque côté, de la couleur
+// « Extension de la zone de travail », et le nom dans la bordure du haut, son encre alignée sur le bord gauche du
+// plan et centrée dans la hauteur de la bordure ; ce qui dépasse la bordure est coupé
+QImage withNameBorder(const QImage& board, const QString& name, const ArtboardNameOptions& o, double dpi)
+{
+    const int b = static_cast<int>(std::lround((board.width() + board.height()) / 20.0));
+    QImage out(board.width() + 2 * b, board.height() + 2 * b, QImage::Format_ARGB32_Premultiplied);
+    out.fill(o.extension);
+    QPainter p(&out);
+    p.setCompositionMode(QPainter::CompositionMode_Source);
+    p.fillRect(b, b, board.width(), board.height(), Qt::transparent);
+    p.setCompositionMode(QPainter::CompositionMode_SourceOver);
+    p.drawImage(b, b, board);
+    QFont font(o.family);
+    font.setPixelSize(std::max(1, static_cast<int>(std::lround(o.size * dpi / 72.0))));
+    QPainterPath text;
+    text.addText(0, 0, font, name);
+    const QRectF ink = text.boundingRect();
+    if (!ink.isEmpty()) {
+        p.setRenderHint(QPainter::Antialiasing);
+        p.setClipRect(0, 0, out.width(), b);
+        p.translate(std::round(b - ink.left()), std::round(b / 2.0 - (ink.top() + ink.bottom()) / 2.0));
+        p.fillPath(text, o.text);
+    }
+    p.end();
+    return out;
+}
+
+// Un nom de fichier sûr (le préfixe d'un document à plusieurs pages)
+QString portable(QString name)
+{
+    for (QChar& c : name)
+        if (QStringLiteral("/\\:*?\"<>|").contains(c) || c.unicode() < 32) c = QLatin1Char('_');
+    return name.isEmpty() ? QStringLiteral("_") : name;
+}
+
+img::PdfPage pdfPage(const QImage& image, const ArtboardExportOptions& o, bool keepAlpha)
+{
+    const QImage rgba = image.convertToFormat(QImage::Format_RGBA8888);
+    img::PdfPage page;
+    page.width = rgba.width();
+    page.height = rgba.height();
+    const auto count = static_cast<std::size_t>(page.width) * static_cast<std::size_t>(page.height);
+    std::vector<uint8_t> alpha(count);
+    bool translucent = false;
+    QImage rgb(rgba.size(), QImage::Format_RGB888);
+    for (int y = 0; y < rgba.height(); ++y) {
+        const uchar* src = rgba.constScanLine(y);
+        uchar* dst = rgb.scanLine(y);
+        for (int x = 0; x < rgba.width(); ++x) {
+            const uchar a = src[x * 4 + 3];
+            alpha[static_cast<std::size_t>(y) * static_cast<std::size_t>(page.width) + static_cast<std::size_t>(x)] = a;
+            translucent = translucent || a < 255;
+            // Sans masque : sur du blanc
+            for (int c = 0; c < 3; ++c)
+                dst[x * 3 + c] = keepAlpha ? src[x * 4 + c] : static_cast<uchar>((src[x * 4 + c] * a + 255 * (255 - a) + 127) / 255);
+        }
+    }
+    if (keepAlpha && translucent) page.alpha = std::move(alpha);
+    if (o.zip) {
+        page.rgb.resize(count * 3);
+        for (int y = 0; y < rgb.height(); ++y)
+            std::memcpy(page.rgb.data() + static_cast<std::size_t>(y) * static_cast<std::size_t>(page.width) * 3, rgb.constScanLine(y),
+                        static_cast<std::size_t>(page.width) * 3);
+    } else {
+        QBuffer buffer;
+        buffer.open(QIODevice::WriteOnly);
+        QImageWriter writer(&buffer, "jpeg");
+        writer.setQuality(qtQuality(o.quality));
+        writer.write(rgb);
+        page.jpeg = buffer.data().toStdString();
+    }
+    return page;
+}
+
+} // namespace
+
+std::vector<int> exportedArtboards(const Session* s, bool selectedOnly)
+{
+    const img::Document& doc = s->doc();
+    std::vector<int> boards;
+    if (selectedOnly) {
+        for (int i : doc.selectedLayers())
+            if (const int b = img::artboardOf(doc, i); b >= 0 && std::find(boards.begin(), boards.end(), b) == boards.end()) boards.push_back(b);
+        std::sort(boards.begin(), boards.end());
+    } else {
+        for (int k : doc.childrenOf(-1))
+            if (doc.layer(k).artboard) boards.push_back(k);
+    }
+    return boards;
+}
+
+QImage artboardImage(const Session* s, int b, const ArtboardExportOptions& o)
+{
+    const img::Document& doc = s->doc();
+    const std::vector<uint8_t> px = img::renderArtboard(doc, b, o.overlapping, o.background);
+    if (px.empty()) return {};
+    const img::Rect r = doc.layer(b).artboard->rect;
+    QImage image(r.w, r.h, QImage::Format_RGBA8888_Premultiplied);
+    for (int y = 0; y < r.h; ++y)
+        std::memcpy(image.scanLine(y), px.data() + static_cast<std::size_t>(y) * static_cast<std::size_t>(r.w) * 4, static_cast<std::size_t>(r.w) * 4);
+    if (o.name.enabled) image = withNameBorder(image, QString::fromStdString(doc.layer(b).name), o.name, doc.resolution);
+    return image;
+}
+
+QStringList exportArtboardsToFiles(const Session* s, const ArtboardExportOptions& o, QString* error)
+{
+    if (o.format == QLatin1String("pdf")) { // PDF : un seul document à plusieurs pages, « <préfixe>.pdf »
+        ArtboardExportOptions pdf = o;
+        pdf.perArtboard = false;
+        return exportArtboardsToPdf(s, pdf, error);
+    }
+    const std::vector<int> boards = exportedArtboards(s, o.selectedOnly);
+    const bool flat = o.format == QLatin1String("jpg") || o.format == QLatin1String("bmp");
+    const std::vector<std::string> names = img::artboardFileNames(s->doc(), boards, o.prefix.toStdString(), true);
+    QStringList files;
+    for (std::size_t k = 0; k < boards.size(); ++k) {
+        QImage image = artboardImage(s, boards[k], o);
+        image = flat ? overWhite(image) : image.convertToFormat(QImage::Format_RGBA8888);
+        const QString path = o.dir + QLatin1Char('/') + QString::fromStdString(names[k]) + QLatin1Char('.') + o.format;
+        QImageWriter writer(path, o.format.toLatin1());
+        if (o.format == QLatin1String("jpg")) writer.setQuality(qtQuality(o.quality));
+        if (!writer.write(image)) {
+            if (error) *error = ArtboardExport::tr("« %1 » n'a pas pu être exporté :\n%2").arg(QFileInfo(path).fileName(), writer.errorString());
+            return {};
+        }
+        files << path;
+    }
+    return files;
+}
+
+QStringList exportArtboardsToPdf(const Session* s, const ArtboardExportOptions& o, QString* error)
+{
+    const std::vector<int> boards = exportedArtboards(s, o.selectedOnly);
+    // Inclure l'arrière-plan décoché : la page reçoit un masque doux, transparente là où le plan est vide
+    std::vector<img::PdfPage> pages;
+    for (int b : boards) pages.push_back(pdfPage(artboardImage(s, b, o), o, !o.background));
+    QStringList files;
+    const auto write = [&](const QString& path, const std::vector<img::PdfPage>& some, const QString& title) {
+        if (!img::writeImagePdf(QDir::toNativeSeparators(path).toStdString(), some, title.toStdString())) {
+            if (error) *error = ArtboardExport::tr("« %1 » n'a pas pu être exporté.").arg(QFileInfo(path).fileName());
+            return false;
+        }
+        files << path;
+        return true;
+    };
+    if (pages.empty()) return files;
+    if (o.perArtboard) {
+        const std::vector<std::string> names = img::artboardFileNames(s->doc(), boards, o.prefix.toStdString(), false);
+        for (std::size_t k = 0; k < boards.size(); ++k)
+            if (!write(o.dir + QLatin1Char('/') + QString::fromStdString(names[k]) + QStringLiteral(".pdf"), {pages[k]},
+                       QString::fromStdString(s->doc().layer(boards[k]).name)))
+                return {};
+    } else {
+        const QString stem = o.prefix.isEmpty() ? documentStem(s) : o.prefix;
+        if (!write(o.dir + QLatin1Char('/') + portable(stem) + QStringLiteral(".pdf"), pages, documentStem(s))) return {};
+    }
+    return files;
+}
+
+namespace {
+
+// La partie commune des deux boîtes : Destination, Préfixe, Exporter les plans de travail sélectionnés,
+// Inclure les zones de chevauchement / Contenu de plan de travail uniquement, Inclure l'arrière-plan
+struct CommonFields {
+    QLineEdit* dest = nullptr;
+    QLineEdit* prefix = nullptr;
+    QCheckBox* selected = nullptr;
+    QRadioButton* overlapping = nullptr;
+    QRadioButton* contentOnly = nullptr;
+    QCheckBox* background = nullptr;
+    QCheckBox* name = nullptr;
+    ArtboardNameOptions nameOptions;
+
+    void build(QDialog& dlg, QFormLayout* form, Session* s, const QString& key)
+    {
+        QSettings settings;
+        auto* destRow = new QHBoxLayout;
+        dest = new QLineEdit(settings.value(key + QStringLiteral("Dir"), s->path().isEmpty() ? QDir::homePath() : QFileInfo(s->path()).path()).toString());
+        dest->setObjectName(QStringLiteral("artboardsDir"));
+        auto* browse = new QPushButton(ArtboardExport::tr("Parcourir…"));
+        destRow->addWidget(dest, 1);
+        destRow->addWidget(browse);
+        QObject::connect(browse, &QPushButton::clicked, &dlg, [this, &dlg] {
+            const QString d = QFileDialog::getExistingDirectory(&dlg, ArtboardExport::tr("Destination"), dest->text());
+            if (!d.isEmpty()) dest->setText(d);
+        });
+        prefix = new QLineEdit(documentStem(s));
+        prefix->setObjectName(QStringLiteral("artboardsPrefix"));
+        selected = new QCheckBox(ArtboardExport::tr("Exporter les plans de travail sélectionnés"));
+        selected->setObjectName(QStringLiteral("artboardsSelected"));
+        selected->setEnabled(!exportedArtboards(s, true).empty());
+        overlapping = new QRadioButton(ArtboardExport::tr("Inclure les zones de chevauchement"));
+        overlapping->setObjectName(QStringLiteral("artboardsOverlapping"));
+        contentOnly = new QRadioButton(ArtboardExport::tr("Contenu de plan de travail uniquement"));
+        contentOnly->setObjectName(QStringLiteral("artboardsContentOnly"));
+        (settings.value(key + QStringLiteral("ContentOnly"), false).toBool() ? contentOnly : overlapping)->setChecked(true);
+        auto* group = new QButtonGroup(&dlg);
+        group->addButton(overlapping);
+        group->addButton(contentOnly);
+        background = new QCheckBox(ArtboardExport::tr("Inclure l'arrière-plan dans l'exportation"));
+        background->setObjectName(QStringLiteral("artboardsBackground"));
+        background->setChecked(settings.value(key + QStringLiteral("Background"), true).toBool());
+        form->addRow(ArtboardExport::tr("Destination :"), destRow);
+        form->addRow(ArtboardExport::tr("Préfixe du nom de fichier :"), prefix);
+        form->addRow(QString(), selected);
+        form->addRow(QString(), overlapping);
+        form->addRow(QString(), contentOnly);
+        form->addRow(ArtboardExport::tr("Exporter :"), background);
+    }
+
+    // Inclure le nom du plan de travail, avec ses Options de nom…
+    void buildName(QDialog& dlg, QFormLayout* form)
+    {
+        auto* row = new QHBoxLayout;
+        name = new QCheckBox(ArtboardExport::tr("Inclure le nom du plan de travail"));
+        name->setObjectName(QStringLiteral("artboardsName"));
+        auto* options = new QPushButton(ArtboardExport::tr("Options de nom…"));
+        options->setObjectName(QStringLiteral("artboardsNameOptions"));
+        options->setEnabled(false);
+        QObject::connect(name, &QCheckBox::toggled, options, &QWidget::setEnabled);
+        row->addWidget(name);
+        row->addWidget(options);
+        row->addStretch(1);
+        form->addRow(QString(), row);
+        QObject::connect(options, &QPushButton::clicked, &dlg, [this, &dlg] { editNameOptions(&dlg); });
+    }
+
+    void editNameOptions(QWidget* parent)
+    {
+        // La boîte « Options de nom » : Police, Taille, Couleur du texte, Extension de la zone de travail
+        QDialog box(parent);
+        box.setObjectName(QStringLiteral("artboardNameOptionsDialog"));
+        box.setWindowTitle(ArtboardExport::tr("Options de nom"));
+        auto* form = new QFormLayout(&box);
+        auto* family = new QFontComboBox;
+        family->setCurrentFont(QFont(nameOptions.family));
+        auto* size = new QDoubleSpinBox;
+        size->setRange(0.1, 1296);
+        size->setDecimals(1);
+        size->setSuffix(ArtboardExport::tr(" pt"));
+        size->setValue(nameOptions.size);
+        const auto colorChoice = [&box](QColor& color, const QString& title) {
+            auto* combo = new QComboBox;
+            combo->addItems({ArtboardExport::tr("Blanc"), ArtboardExport::tr("Noir"), ArtboardExport::tr("Autre…")});
+            combo->setCurrentIndex(color == Qt::white ? 0 : color == Qt::black ? 1 : 2);
+            QObject::connect(combo, &QComboBox::activated, &box, [&color, &box, combo, title](int k) {
+                if (k == 0) color = Qt::white;
+                else if (k == 1) color = Qt::black;
+                else if (const QColor c = ColorPickerDialog::getColor(color, &box, title); c.isValid()) color = c;
+                combo->setCurrentIndex(color == Qt::white ? 0 : color == Qt::black ? 1 : 2);
+            });
+            return combo;
+        };
+        ArtboardNameOptions edited = nameOptions;
+        form->addRow(ArtboardExport::tr("Police :"), family);
+        form->addRow(ArtboardExport::tr("Taille :"), size);
+        form->addRow(ArtboardExport::tr("Couleur du texte :"), colorChoice(edited.text, ArtboardExport::tr("Sélecteur de couleurs (couleur du texte)")));
+        form->addRow(ArtboardExport::tr("Extension de la zone de travail :"),
+                     colorChoice(edited.extension, ArtboardExport::tr("Sélecteur de couleurs (couleur de l'extension de la zone de travail)")));
+        auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+        form->addRow(buttons);
+        QObject::connect(buttons, &QDialogButtonBox::accepted, &box, &QDialog::accept);
+        QObject::connect(buttons, &QDialogButtonBox::rejected, &box, &QDialog::reject);
+        if (box.exec() != QDialog::Accepted) return;
+        edited.family = family->currentFont().family();
+        edited.size = size->value();
+        nameOptions = edited;
+    }
+
+    ArtboardExportOptions options() const
+    {
+        ArtboardExportOptions o;
+        o.dir = dest->text();
+        o.prefix = prefix->text();
+        o.selectedOnly = selected->isChecked();
+        o.overlapping = overlapping->isChecked();
+        o.background = background->isChecked();
+        o.name = nameOptions;
+        o.name.enabled = name && name->isChecked();
+        return o;
+    }
+
+    bool checkDir(QWidget* parent) const
+    {
+        const QString dir = dest->text();
+        if (QDir(dir).exists() || (!dir.isEmpty() && QDir().mkpath(dir))) return true;
+        QMessageBox::warning(parent, ArtboardExport::tr("Exportation impossible"), ArtboardExport::tr("Le dossier « %1 » n'existe pas.").arg(dir));
+        return false;
+    }
+
+    void save(const QString& key) const
+    {
+        QSettings settings;
+        settings.setValue(key + QStringLiteral("Dir"), dest->text());
+        settings.setValue(key + QStringLiteral("ContentOnly"), contentOnly->isChecked());
+        settings.setValue(key + QStringLiteral("Background"), background->isChecked());
+    }
+};
+
+QSpinBox* qualityBox(int value)
+{
+    auto* quality = new QSpinBox;
+    quality->setObjectName(QStringLiteral("artboardsQuality"));
+    quality->setRange(0, 12);
+    quality->setValue(value);
+    return quality;
+}
+
+QDialogButtonBox* runButtons(QDialog& dlg)
+{
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Cancel);
+    buttons->addButton(ArtboardExport::tr("Exécuter"), QDialogButtonBox::AcceptRole);
+    QObject::connect(buttons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
+    QObject::connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+    return buttons;
+}
+
+} // namespace
+
+bool runArtboardsToFiles(QWidget* parent, Session* s)
+{
+    if (exportedArtboards(s, false).empty()) return false;
+    // La boîte de Photoshop : Destination, Préfixe du nom de fichier, Exporter les plans de travail sélectionnés,
+    // Inclure les zones de chevauchement ou Contenu de plan de travail uniquement, Inclure l'arrière-plan,
+    // Type de fichier et ses options, Inclure le profil ICC, Inclure le nom du plan de travail
+    QDialog dlg(parent);
+    dlg.setObjectName(QStringLiteral("artboardsToFilesDialog"));
+    dlg.setWindowTitle(ArtboardExport::tr("Plans de travail vers fichiers"));
+    auto* form = new QFormLayout(&dlg);
+    CommonFields common;
+    const QString key = QStringLiteral("export/artboards");
+    common.build(dlg, form, s, key);
+    QSettings settings;
+    auto* type = new QComboBox;
+    type->setObjectName(QStringLiteral("artboardsType"));
+    // Les types de Photoshop, dans son ordre ; ceux qu'Imagine n'écrit pas encore sont grisés
+    const std::pair<const char*, const char*> types[] = {{"BMP", "bmp"},    {"JPEG", "jpg"}, {"PDF", "pdf"},  {"PSD", ""},
+                                                         {"Targa", ""},     {"TIFF", "tif"}, {"PNG-8", ""},   {"PNG-24", "png"}};
+    for (const auto& [label, ext] : types) type->addItem(QLatin1String(label), QLatin1String(ext));
+    if (auto* model = qobject_cast<QStandardItemModel*>(type->model()))
+        for (int k = 0; k < type->count(); ++k)
+            if (type->itemData(k).toString().isEmpty()) model->item(k)->setEnabled(false);
+    type->setCurrentIndex(std::max(0, type->findData(settings.value(key + QStringLiteral("Type"), QStringLiteral("png")).toString())));
+    auto* quality = qualityBox(settings.value(key + QStringLiteral("Quality"), 8).toInt());
+    auto* qualityLabel = new QLabel(ArtboardExport::tr("Qualité :"));
+    const auto syncQuality = [=] {
+        const QString f = type->currentData().toString();
+        quality->setEnabled(f == QLatin1String("jpg") || f == QLatin1String("pdf"));
+        qualityLabel->setEnabled(quality->isEnabled());
+    };
+    QObject::connect(type, &QComboBox::currentIndexChanged, &dlg, syncQuality);
+    syncQuality();
+    auto* icc = new QCheckBox(ArtboardExport::tr("Inclure le profil ICC"));
+    icc->setEnabled(false); // pas de gestion des couleurs
+    form->addRow(ArtboardExport::tr("Type de fichier :"), type);
+    form->addRow(qualityLabel, quality);
+    form->addRow(QString(), icc);
+    common.buildName(dlg, form);
+    form->addRow(runButtons(dlg));
+    if (dlg.exec() != QDialog::Accepted || !common.checkDir(parent)) return false;
+    common.save(key);
+    settings.setValue(key + QStringLiteral("Type"), type->currentData());
+    settings.setValue(key + QStringLiteral("Quality"), quality->value());
+    ArtboardExportOptions o = common.options();
+    o.format = type->currentData().toString();
+    o.quality = quality->value();
+    QApplication::setOverrideCursor(Qt::WaitCursor);
+    QString error;
+    const QStringList files = exportArtboardsToFiles(s, o, &error);
+    QApplication::restoreOverrideCursor();
+    if (!error.isEmpty()) {
+        QMessageBox::warning(parent, ArtboardExport::tr("Exportation impossible"), error);
+        return false;
+    }
+    QMessageBox::information(parent, ArtboardExport::tr("Plans de travail vers fichiers"),
+                             ArtboardExport::tr("Le script Plans de travail vers fichiers a abouti (%n fichier(s)).", nullptr,
+                                                         static_cast<int>(files.size())));
+    return true;
+}
+
+bool runArtboardsToPdf(QWidget* parent, Session* s)
+{
+    if (exportedArtboards(s, false).empty()) return false;
+    // La boîte de Photoshop : les réglages communs, puis Document à plusieurs pages ou Un document par plan de
+    // travail, Codage (ZIP ou JPEG et sa qualité), Inclure le profil ICC, Inclure le nom du plan de travail
+    QDialog dlg(parent);
+    dlg.setObjectName(QStringLiteral("artboardsToPdfDialog"));
+    dlg.setWindowTitle(ArtboardExport::tr("Plans de travail vers PDF"));
+    auto* form = new QFormLayout(&dlg);
+    CommonFields common;
+    const QString key = QStringLiteral("export/artboardsPdf");
+    common.build(dlg, form, s, key);
+    QSettings settings;
+    auto* multi = new QRadioButton(ArtboardExport::tr("Document à plusieurs pages"));
+    multi->setObjectName(QStringLiteral("artboardsMultiPage"));
+    auto* perBoard = new QRadioButton(ArtboardExport::tr("Un document par plan de travail"));
+    perBoard->setObjectName(QStringLiteral("artboardsPerArtboard"));
+    (settings.value(key + QStringLiteral("PerArtboard"), false).toBool() ? perBoard : multi)->setChecked(true);
+    auto* docGroup = new QButtonGroup(&dlg);
+    docGroup->addButton(multi);
+    docGroup->addButton(perBoard);
+    auto* encoding = new QComboBox;
+    encoding->setObjectName(QStringLiteral("artboardsEncoding"));
+    encoding->addItem(ArtboardExport::tr("ZIP"), true);
+    encoding->addItem(ArtboardExport::tr("JPEG"), false);
+    encoding->setCurrentIndex(settings.value(key + QStringLiteral("Zip"), false).toBool() ? 0 : 1);
+    auto* quality = qualityBox(settings.value(key + QStringLiteral("Quality"), 10).toInt());
+    auto* qualityLabel = new QLabel(ArtboardExport::tr("Qualité :"));
+    const auto syncQuality = [=] {
+        quality->setEnabled(!encoding->currentData().toBool());
+        qualityLabel->setEnabled(quality->isEnabled());
+    };
+    QObject::connect(encoding, &QComboBox::currentIndexChanged, &dlg, syncQuality);
+    syncQuality();
+    auto* icc = new QCheckBox(ArtboardExport::tr("Inclure le profil ICC"));
+    icc->setEnabled(false); // pas de gestion des couleurs
+    form->addRow(ArtboardExport::tr("Document :"), multi);
+    form->addRow(QString(), perBoard);
+    form->addRow(ArtboardExport::tr("Codage :"), encoding);
+    form->addRow(qualityLabel, quality);
+    form->addRow(QString(), icc);
+    common.buildName(dlg, form);
+    form->addRow(runButtons(dlg));
+    if (dlg.exec() != QDialog::Accepted || !common.checkDir(parent)) return false;
+    common.save(key);
+    settings.setValue(key + QStringLiteral("PerArtboard"), perBoard->isChecked());
+    settings.setValue(key + QStringLiteral("Zip"), encoding->currentData().toBool());
+    settings.setValue(key + QStringLiteral("Quality"), quality->value());
+    ArtboardExportOptions o = common.options();
+    o.format = QStringLiteral("pdf");
+    o.perArtboard = perBoard->isChecked();
+    o.zip = encoding->currentData().toBool();
+    o.quality = quality->value();
+    QApplication::setOverrideCursor(Qt::WaitCursor);
+    QString error;
+    const QStringList files = exportArtboardsToPdf(s, o, &error);
+    QApplication::restoreOverrideCursor();
+    if (!error.isEmpty()) {
+        QMessageBox::warning(parent, ArtboardExport::tr("Exportation impossible"), error);
+        return false;
+    }
+    QMessageBox::information(parent, ArtboardExport::tr("Plans de travail vers PDF"),
+                             ArtboardExport::tr("Le script Plans de travail vers PDF a abouti (%n fichier(s)).", nullptr,
+                                                         static_cast<int>(files.size())));
+    return true;
+}
+
+QImage layerCompImage(const Session* s, uint32_t comp)
+{
+    // Le document tel que la composition le montre (une copie : le document ouvert ne change pas)
+    const img::LayerComp* c = s->doc().comps.find(comp);
+    if (!c) return {};
+    img::Document copy = s->doc();
+    img::applyCompStates(copy, *c, false);
+    QImage image(copy.width(), copy.height(), QImage::Format_RGBA8888_Premultiplied);
+    copy.composite(copy.bounds(), image.bits(), image.bytesPerLine());
+    return image;
+}
+
+QStringList exportLayerCompsToFiles(const Session* s, const LayerCompExportOptions& o, QString* error)
+{
+    const img::LayerComps& comps = s->doc().comps;
+    const bool flat = o.format == QLatin1String("jpg") || o.format == QLatin1String("bmp");
+    QStringList files;
+    std::vector<std::string> names;
+    for (size_t k = 0; k < comps.list.size(); ++k) {
+        const img::LayerComp& c = comps.list[k];
+        if (!o.comps.empty() && std::find(o.comps.begin(), o.comps.end(), c.id) == o.comps.end()) continue;
+        const std::string name = img::compFileName(o.prefix.toStdString(), o.index ? static_cast<int>(k) : -1, c.name, c.comment,
+                                                   o.format.toStdString(), o.format == QLatin1String("png"));
+        // Sans rang, deux compositions du même nom donneraient le même fichier : rien n'est écrit (PhotoCraft)
+        if (std::find(names.begin(), names.end(), name) != names.end()) {
+            if (error) *error = ArtboardExport::tr("Deux compositions de calques donnent le même nom de fichier « %1 ».").arg(QString::fromStdString(name));
+            return {};
+        }
+        names.push_back(name);
+    }
+    size_t n = 0;
+    for (size_t k = 0; k < comps.list.size(); ++k) {
+        const img::LayerComp& c = comps.list[k];
+        if (!o.comps.empty() && std::find(o.comps.begin(), o.comps.end(), c.id) == o.comps.end()) continue;
+        const QString path = o.dir + QLatin1Char('/') + QString::fromStdString(names[n++]);
+        QImage image = layerCompImage(s, c.id);
+        if (o.format == QLatin1String("pdf")) {
+            ArtboardExportOptions pdf;
+            pdf.quality = o.quality;
+            if (!img::writeImagePdf(QDir::toNativeSeparators(path).toStdString(), {pdfPage(image, pdf, false)}, c.name)) {
+                if (error) *error = ArtboardExport::tr("« %1 » n'a pas pu être exporté.").arg(QFileInfo(path).fileName());
+                return {};
+            }
+        } else {
+            image = flat ? overWhite(image) : image.convertToFormat(QImage::Format_RGBA8888);
+            QImageWriter writer(path, o.format.toLatin1());
+            if (o.format == QLatin1String("jpg")) writer.setQuality(qtQuality(o.quality));
+            if (!writer.write(image)) {
+                if (error) *error = ArtboardExport::tr("« %1 » n'a pas pu être exporté :\n%2").arg(QFileInfo(path).fileName(), writer.errorString());
+                return {};
+            }
+        }
+        files << path;
+    }
+    return files;
+}
+
+bool runLayerCompsToFiles(QWidget* parent, Session* s, uint32_t selected)
+{
+    if (s->doc().comps.list.empty()) return false;
+    // La boîte de Photoshop : Destination, Préfixe du nom de fichier, Sélection uniquement, Index, Type de fichier,
+    // Inclure le profil ICC, Qualité
+    QDialog dlg(parent);
+    dlg.setObjectName(QStringLiteral("layerCompsToFilesDialog"));
+    dlg.setWindowTitle(ArtboardExport::tr("Compositions de calques vers fichiers"));
+    auto* form = new QFormLayout(&dlg);
+    QSettings settings;
+    const QString key = QStringLiteral("export/layerComps");
+    auto* destRow = new QHBoxLayout;
+    auto* dest = new QLineEdit(settings.value(key + QStringLiteral("Dir"), s->path().isEmpty() ? QDir::homePath() : QFileInfo(s->path()).path()).toString());
+    dest->setObjectName(QStringLiteral("compsDir"));
+    auto* browse = new QPushButton(ArtboardExport::tr("Parcourir…"));
+    destRow->addWidget(dest, 1);
+    destRow->addWidget(browse);
+    QObject::connect(browse, &QPushButton::clicked, &dlg, [dest, &dlg] {
+        const QString d = QFileDialog::getExistingDirectory(&dlg, ArtboardExport::tr("Destination"), dest->text());
+        if (!d.isEmpty()) dest->setText(d);
+    });
+    auto* prefix = new QLineEdit(documentStem(s));
+    prefix->setObjectName(QStringLiteral("compsPrefix"));
+    auto* selectedOnly = new QCheckBox(ArtboardExport::tr("Sélection uniquement"));
+    selectedOnly->setObjectName(QStringLiteral("compsSelectedOnly"));
+    selectedOnly->setEnabled(selected != 0);
+    auto* index = new QCheckBox(ArtboardExport::tr("Index"));
+    index->setObjectName(QStringLiteral("compsIndex"));
+    index->setChecked(true);
+    auto* type = new QComboBox;
+    type->setObjectName(QStringLiteral("compsType"));
+    const std::pair<const char*, const char*> types[] = {{"BMP", "bmp"},    {"JPEG", "jpg"}, {"PDF", "pdf"},  {"PSD", ""},
+                                                         {"Targa", ""},     {"TIFF", "tif"}, {"PNG-8", ""},   {"PNG-24", "png"}};
+    for (const auto& [label, ext] : types) type->addItem(QLatin1String(label), QLatin1String(ext));
+    if (auto* model = qobject_cast<QStandardItemModel*>(type->model()))
+        for (int k = 0; k < type->count(); ++k)
+            if (type->itemData(k).toString().isEmpty()) model->item(k)->setEnabled(false);
+    type->setCurrentIndex(std::max(0, type->findData(settings.value(key + QStringLiteral("Type"), QStringLiteral("png")).toString())));
+    auto* quality = qualityBox(settings.value(key + QStringLiteral("Quality"), 8).toInt());
+    auto* qualityLabel = new QLabel(ArtboardExport::tr("Qualité :"));
+    const auto syncQuality = [=] {
+        const QString f = type->currentData().toString();
+        quality->setEnabled(f == QLatin1String("jpg") || f == QLatin1String("pdf"));
+        qualityLabel->setEnabled(quality->isEnabled());
+    };
+    QObject::connect(type, &QComboBox::currentIndexChanged, &dlg, syncQuality);
+    syncQuality();
+    auto* icc = new QCheckBox(ArtboardExport::tr("Inclure le profil ICC"));
+    icc->setEnabled(false); // pas de gestion des couleurs
+    form->addRow(ArtboardExport::tr("Destination :"), destRow);
+    form->addRow(ArtboardExport::tr("Préfixe du nom de fichier :"), prefix);
+    form->addRow(QString(), selectedOnly);
+    form->addRow(QString(), index);
+    form->addRow(ArtboardExport::tr("Type de fichier :"), type);
+    form->addRow(qualityLabel, quality);
+    form->addRow(QString(), icc);
+    form->addRow(runButtons(dlg));
+    if (dlg.exec() != QDialog::Accepted) return false;
+    const QString dir = dest->text();
+    if (!QDir(dir).exists() && (dir.isEmpty() || !QDir().mkpath(dir))) {
+        QMessageBox::warning(parent, ArtboardExport::tr("Exportation impossible"), ArtboardExport::tr("Le dossier « %1 » n'existe pas.").arg(dir));
+        return false;
+    }
+    settings.setValue(key + QStringLiteral("Dir"), dir);
+    settings.setValue(key + QStringLiteral("Type"), type->currentData());
+    settings.setValue(key + QStringLiteral("Quality"), quality->value());
+    LayerCompExportOptions o;
+    o.dir = dir;
+    o.prefix = prefix->text();
+    o.format = type->currentData().toString();
+    o.index = index->isChecked();
+    o.quality = quality->value();
+    if (selectedOnly->isChecked() && selected) o.comps = {selected};
+    QApplication::setOverrideCursor(Qt::WaitCursor);
+    QString error;
+    const QStringList files = exportLayerCompsToFiles(s, o, &error);
+    QApplication::restoreOverrideCursor();
+    if (!error.isEmpty()) {
+        QMessageBox::warning(parent, ArtboardExport::tr("Exportation impossible"), error);
+        return false;
+    }
+    QMessageBox::information(parent, ArtboardExport::tr("Compositions de calques vers fichiers"),
+                             ArtboardExport::tr("Le script Compositions de calques vers fichiers a abouti (%n fichier(s)).", nullptr,
+                                                static_cast<int>(files.size())));
+    return true;
+}

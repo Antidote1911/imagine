@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <climits>
 #include <unordered_map>
+#include <future>
 #include <mutex>
 #include <cmath>
 #include <utility>
@@ -959,22 +960,24 @@ size_t Document::compositeChild(const std::vector<int>& children, size_t k, Rect
         }
         return k;
     }
-    // Base avec un style : le groupe d'écrêtage est le contenu du style, calculé sur le rectangle agrandi
+    // Base avec un style : le groupe d'écrêtage est le contenu du style
     const bool styled = l.style && l.style->active() && !l.adjustment;
-    const Rect target = r;
     if (styled) {
-        const int m = 2 * effectsMargin(*l.style);
-        r = {r.x - m, r.y - m, r.w + 2 * m, r.h + 2 * m};
+        const int use = 3 & ~hiddenMasks(l);
+        compositeStyled(
+            i,
+            [&](Rect area, uint8_t* buf) {
+                const std::ptrdiff_t at = static_cast<std::ptrdiff_t>(area.w) * 4;
+                drawLayer(i, area, buf, at, 255, BlendMode::Normal, false, use);
+                clipAtop(buf, at, area);
+            },
+            true, l.blend, l.opacity, out, stride, r);
+        return k;
     }
     const std::ptrdiff_t ts = static_cast<std::ptrdiff_t>(r.w) * 4;
     std::vector<uint8_t> base(static_cast<size_t>(r.w) * r.h * 4, 0);
-    drawLayer(i, r, base.data(), ts, 255, BlendMode::Normal, !styled, styled ? 3 & ~hiddenMasks(l) : 3);
+    drawLayer(i, r, base.data(), ts, 255, BlendMode::Normal, true, 3);
     clipAtop(base.data(), ts, r);
-    if (styled) {
-        compositeStyled(i, base.data(), r, l.blend, l.opacity, out, stride, target);
-        r = target;
-        return k;
-    }
     for (int y = 0; y < r.h; ++y) blendRow(out + y * stride, base.data() + y * ts, r.w, l.opacity, l.blend == BlendMode::PassThrough ? BlendMode::Normal : l.blend, r.x, r.y + y);
     return k;
 }
@@ -1241,27 +1244,108 @@ int Document::hiddenMasks(const Layer& l) const
     return m;
 }
 
-void Document::compositeStyled(int i, const uint8_t* content, Rect big, BlendMode blend, uint8_t opacity, uint8_t* out, std::ptrdiff_t stride, Rect r) const
+namespace {
+
+// Cartes des effets d'un calque, gardées d'une tuile à l'autre : le style, la zone et le contenu du calque sur elle
+struct StyleMapsEntry {
+    uint64_t uid = 0;
+    bool clipBase = false;
+    Rect area, frame;
+    std::vector<uint8_t> style, content, shape;
+    std::shared_future<std::shared_ptr<const EffectMaps>> maps;
+};
+
+} // namespace
+
+void Document::compositeStyled(int i, const std::function<void(Rect, uint8_t*)>& render, bool clipBase, BlendMode blend, uint8_t opacity, uint8_t* out,
+                               std::ptrdiff_t stride, Rect r) const
 {
     // Règles de PhotoCraft : sans « Les calques transparents définissent la forme », les effets couvrent tout le
     // calque (ses masques) ; un masque qui masque les effets s'applique au calque et à ses effets finis
     const Layer& l = layers_[static_cast<size_t>(i)];
     const int hidden = hiddenMasks(l);
-    std::vector<uint8_t> shape;
-    if (!l.advanced.transparencyShapes) {
-        shape.assign(static_cast<size_t>(big.w) * big.h, 255);
-        MaskRows masks(l, big, bounds(), 3 & ~hidden);
-        for (int y = 0; y < big.h; ++y)
-            if (const uint8_t* m = masks.row(big.y + y)) std::memcpy(shape.data() + static_cast<size_t>(y) * big.w, m, static_cast<size_t>(big.w));
-    }
+    const bool overrideShape = !l.advanced.transparencyShapes;
+    const auto shapeOn = [&](Rect area) {
+        std::vector<uint8_t> shape;
+        if (!overrideShape) return shape;
+        shape.assign(static_cast<size_t>(area.w) * area.h, 255);
+        MaskRows masks(l, area, bounds(), 3 & ~hidden);
+        for (int y = 0; y < area.h; ++y)
+            if (const uint8_t* m = masks.row(area.y + y)) std::memcpy(shape.data() + static_cast<size_t>(y) * area.w, m, static_cast<size_t>(area.w));
+        return shape;
+    };
     const std::ptrdiff_t ts = static_cast<std::ptrdiff_t>(r.w) * 4;
     std::vector<uint8_t> before;
     if (hidden) {
         before.resize(static_cast<size_t>(r.w) * r.h * 4);
         for (int y = 0; y < r.h; ++y) std::memcpy(before.data() + y * ts, out + y * stride, static_cast<size_t>(ts));
     }
-    compositeWithEffects(*l.style, light, blend == BlendMode::PassThrough ? BlendMode::Normal : blend, opacity, l.fillOpacity, content, big, styleFrame(i), bounds(), out,
-                         stride, r, shape.empty() ? nullptr : shape.data(), l.advanced.blendInterior);
+    const BlendMode mode = blend == BlendMode::PassThrough ? BlendMode::Normal : blend;
+    const Rect frame = styleFrame(i);
+
+    // Les effets d'un pixel viennent de la forme à moins de m pixels de lui : calculés sur la tuile agrandie de m,
+    // ou, quand le calque tient dans moins que cela, une fois sur le calque agrandi de m et gardés pour les tuiles
+    // suivantes (sans quoi chaque tuile refait les ombres, lueurs et distances de tout le voisinage)
+    const int m = 2 * effectsMargin(*l.style);
+    const Rect big{r.x - m, r.y - m, r.w + 2 * m, r.h + 2 * m};
+    const Rect extent = overrideShape || frame.empty() ? bounds() : frame;
+    const Rect area{extent.x - m, extent.y - m, extent.w + 2 * m, extent.h + 2 * m};
+    if (static_cast<int64_t>(area.w) * area.h <= static_cast<int64_t>(big.w) * big.h || area.intersected(r).empty()) {
+        std::vector<uint8_t> content(static_cast<size_t>(big.w) * big.h * 4, 0);
+        render(big, content.data());
+        const std::vector<uint8_t> shape = shapeOn(big);
+        compositeWithEffects(*l.style, light, mode, opacity, l.fillOpacity, content.data(), big, frame, bounds(), out, stride, r,
+                             shape.empty() ? nullptr : shape.data(), l.advanced.blendInterior);
+    } else {
+        std::vector<uint8_t> content(static_cast<size_t>(area.w) * area.h * 4, 0);
+        render(area, content.data());
+        std::vector<uint8_t> shape = shapeOn(area), style = encodeStyle(*l.style, &light);
+        static std::mutex lock;
+        static std::vector<std::shared_ptr<StyleMapsEntry>> cache;
+        std::shared_future<std::shared_ptr<const EffectMaps>> maps;
+        std::promise<std::shared_ptr<const EffectMaps>> made;
+        bool compute = false;
+        {
+            const std::lock_guard g(lock);
+            for (const auto& e : cache)
+                if (e->uid == l.uid && e->clipBase == clipBase && e->area == area && e->frame == frame && e->style == style && e->shape == shape &&
+                    e->content == content) {
+                    maps = e->maps;
+                    break;
+                }
+            if (!maps.valid()) {
+                auto e = std::make_shared<StyleMapsEntry>();
+                *e = {l.uid, clipBase, area, frame, style, content, shape, made.get_future().share()};
+                maps = e->maps;
+                // Une entrée par calque, et peu de calques : la mémoire d'une grande zone compte
+                std::erase_if(cache, [&](const auto& c) { return c->uid == l.uid && c->clipBase == clipBase; });
+                if (cache.size() >= 6) cache.erase(cache.begin());
+                cache.push_back(std::move(e));
+                compute = true;
+            }
+        }
+        if (compute) {
+            // Cette tuile calcule ; les autres l'attendent
+            try {
+                made.set_value(computeEffectMaps(*l.style, light, content.data(), area, frame, shape.empty() ? nullptr : shape.data()));
+            } catch (...) {
+                made.set_exception(std::current_exception());
+            }
+        }
+        const auto tile = cropEffectMaps(*maps.get(), r);
+        std::vector<uint8_t> local(static_cast<size_t>(r.w) * r.h * 4);
+        for (int y = 0; y < r.h; ++y) {
+            const int sy = r.y - area.y + y;
+            uint8_t* d = local.data() + static_cast<size_t>(y) * r.w * 4;
+            std::fill(d, d + static_cast<size_t>(r.w) * 4, 0);
+            if (sy < 0 || sy >= area.h) continue;
+            for (int x = 0; x < r.w; ++x) {
+                const int sx = r.x - area.x + x;
+                if (sx >= 0 && sx < area.w) std::memcpy(d + x * 4, content.data() + (static_cast<size_t>(sy) * area.w + sx) * 4, 4);
+            }
+        }
+        paintEffects(*tile, *l.style, mode, opacity, l.fillOpacity, local.data(), frame, bounds(), out, stride, r, overrideShape, l.advanced.blendInterior);
+    }
     if (!hidden) return;
     MaskRows hide(l, r, bounds(), hidden);
     for (int y = 0; y < r.h; ++y) {
@@ -1281,11 +1365,10 @@ void Document::drawLayer(int i, Rect r, uint8_t* out, std::ptrdiff_t stride, uin
         if (sl.style && sl.style->active() && !sl.adjustment) {
             // Style de calque : le contenu du calque (masques compris, sauf ceux qui masquent les effets) sur le
             // rectangle agrandi, puis ses effets
-            const int m = 2 * effectsMargin(*sl.style);
-            const Rect big{r.x - m, r.y - m, r.w + 2 * m, r.h + 2 * m};
-            std::vector<uint8_t> content(static_cast<size_t>(big.w) * big.h * 4, 0);
-            drawLayer(i, big, content.data(), static_cast<std::ptrdiff_t>(big.w) * 4, 255, BlendMode::Normal, false, 3 & ~hiddenMasks(sl));
-            compositeStyled(i, content.data(), big, blend, opacity, out, stride, r);
+            const int use = 3 & ~hiddenMasks(sl);
+            compositeStyled(
+                i, [&](Rect area, uint8_t* buf) { drawLayer(i, area, buf, static_cast<std::ptrdiff_t>(area.w) * 4, 255, BlendMode::Normal, false, use); }, false, blend,
+                opacity, out, stride, r);
             return;
         }
     }

@@ -162,6 +162,8 @@ lancement).
 - Edition › Rechercher (Ctrl+F : commandes de menu et outils, accents et casse ignorés)
 - Edition › Rechercher et remplacer du texte (tous les calques ou ceux choisis, vers l'avant ou l'arrière, casse, mot entier, accents)
 - Sélecteur de couleurs de Photoshop (carré et bande pour T, S, L, L, a, b, R, V, B ; champs TSL, Lab, RVB, CMJN et hexadécimal ; Couleurs Web uniquement)
+- Panneaux Styles de caractères et Styles de paragraphes : créer, appliquer, remplacements (« + »), effacer le
+  remplacement, redéfinir, options, supprimer ; les styles sont gardés dans le document
 - Texte › Remplacer et résoudre les polices manquantes, enregistrer et charger les styles de texte par défaut
 - Texte › Déformer le texte : les quinze styles, horizontal ou vertical, inflexion et distorsions, avec aperçu
 - Texte › OpenType : ligatures, variantes, lettres ornées, ordinaux, fractions, chiffres, jeux stylistiques
@@ -207,6 +209,13 @@ lancement).
 - Calque › Supprimer › Calques masqués
 - Image › Appliquer une image et Opérations (nouvelle couche, nouveau document ou sélection)
 - Fichier › Exportation › Calques vers fichiers (BMP, JPEG, TIFF, PNG-24 ; calques visibles uniquement, rognage)
+- Fichier › Exportation › Plans de travail vers fichiers (BMP, JPEG, PDF, TIFF, PNG-24) et vers PDF (un document à
+  plusieurs pages ou un par plan, codage ZIP ou JPEG) : zones de chevauchement, arrière-plan, nom du plan dans une
+  bordure ; Affichage › Ajuster le plan de travail à l'écran, Afficher › Repères de plan de travail, Effacer les
+  repères du plan de travail sélectionné
+- Panneau Compositions de calques : visibilité, position et apparence des calques retenues et rétablies, dernier état
+  du document, mise à jour par propriété, avertissement des calques supprimés ; Fichier › Exportation › Compositions
+  de calques vers fichiers
 - Calque › Disposition › Inverser ; Calque › Exportation rapide au format PNG (le calque seul, rogné)
 - Image › Dupliquer ; Calque › Renommer le calque ; Calque › Cache (Supprimer la frange, Retirer le cache noir, Retirer le cache blanc)
 - Edition › Contour (intérieur, centre ou extérieur, mode et opacité)

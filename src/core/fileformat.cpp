@@ -420,6 +420,59 @@ std::vector<uint8_t> encodeDocument(const Document& doc)
         }
         w.endChunk(c);
     }
+    // Compositions de calques (une ancienne version ignore le bloc) : les calques par leur rang dans le fichier ;
+    // un calque supprimé depuis n'est pas écrit
+    if (!doc.comps.list.empty() || doc.comps.lastState) {
+        c = w.beginChunk("LCMP");
+        const auto str = [&](const std::string& t) {
+            w.u32(static_cast<uint32_t>(t.size()));
+            w.bytes(t.data(), t.size());
+        };
+        const auto comp = [&](const LayerComp& k) {
+            w.u32(k.id);
+            str(k.name);
+            str(k.comment);
+            w.u8(static_cast<uint8_t>((k.visibility ? 1 : 0) | (k.position ? 2 : 0) | (k.appearance ? 4 : 0)));
+            std::vector<std::pair<int, const CompLayerState*>> kept;
+            for (const CompLayerState& st : k.states)
+                for (int i = 0; i < doc.layerCount(); ++i)
+                    if (doc.layer(i).uid == st.layer) kept.push_back({i, &st});
+            w.u32(static_cast<uint32_t>(kept.size()));
+            for (const auto& [i, st] : kept) {
+                w.u32(static_cast<uint32_t>(i));
+                w.u8(static_cast<uint8_t>((st->visible ? 1 : 0) | (st->visible.value_or(false) ? 2 : 0) | (st->position ? 4 : 0) |
+                                          (st->appearance ? 8 : 0) | (st->appearance && st->appearance->style ? 16 : 0)));
+                w.i32(st->position ? st->position->first : 0);
+                w.i32(st->position ? st->position->second : 0);
+                if (st->appearance) {
+                    const char* key = "norm";
+                    for (const BlendKey& b : kBlendKeys)
+                        if (b.mode == st->appearance->blend) key = b.key;
+                    w.bytes(key, 4);
+                    w.u8(st->appearance->opacity);
+                    w.u8(st->appearance->fillOpacity);
+                    if (st->appearance->style) {
+                        const std::vector<uint8_t> bytes = encodeStyle(*st->appearance->style);
+                        w.u32(static_cast<uint32_t>(bytes.size()));
+                        w.bytes(bytes.data(), bytes.size());
+                    }
+                }
+            }
+        };
+        w.u32(static_cast<uint32_t>(doc.comps.list.size()));
+        for (const LayerComp& k : doc.comps.list) comp(k);
+        w.u32(doc.comps.lastApplied);
+        w.u8(doc.comps.lastState ? 1 : 0);
+        if (doc.comps.lastState) comp(*doc.comps.lastState);
+        w.endChunk(c);
+    }
+    // Styles de caractères et de paragraphes (une ancienne version ignore le bloc)
+    if (!doc.textStyles.empty()) {
+        c = w.beginChunk("TSTY");
+        const std::vector<uint8_t> bytes = encodeTextStyles(doc.textStyles);
+        w.bytes(bytes.data(), bytes.size());
+        w.endChunk(c);
+    }
     // Repères (une ancienne version ignore le bloc) : orientation, position (double), couleur propre
     if (!doc.guides.empty()) {
         c = w.beginChunk("GUID");
@@ -557,6 +610,8 @@ bool decodeDocument(const uint8_t* data, size_t size, Document& doc, std::string
     std::vector<Note> notes;
     std::vector<Slice> slices;
     std::vector<Guide> guides;
+    LayerComps comps;
+    TextStyles textStyles;
     std::vector<AlphaChannel> channels;
     GlobalLight light;
     double resolution = 72.0;
@@ -829,6 +884,69 @@ bool decodeDocument(const uint8_t* data, size_t size, Document& doc, std::string
             }
             if (!c.ok()) return fail(img::translate("core", "Le fichier est endommagé (couche illisible)."));
             channels.push_back(std::move(ch));
+        } else if (is("TSTY")) {
+            const auto styles = decodeTextStyles(c.take(c.left()), static_cast<size_t>(len));
+            if (!styles) return fail(img::translate("core", "Le fichier est endommagé (styles de texte illisibles)."));
+            textStyles = *styles;
+        } else if (is("LCMP")) {
+            // Les calques sont désignés par leur rang : relus quand tous les calques le sont (à la fin)
+            const auto str = [&](std::string& t) {
+                const uint32_t n = c.u32();
+                const uint8_t* b = c.take(n);
+                if (b) t.assign(reinterpret_cast<const char*>(b), n);
+            };
+            const auto comp = [&](LayerComp& k) {
+                k.id = c.u32();
+                str(k.name);
+                str(k.comment);
+                const uint8_t f = c.u8();
+                k.visibility = f & 1;
+                k.position = f & 2;
+                k.appearance = f & 4;
+                const uint32_t n = c.u32();
+                if (n > c.left() / 13) return false;
+                for (uint32_t j = 0; j < n && c.ok(); ++j) {
+                    CompLayerState st;
+                    st.layer = c.u32(); // rang, changé en uid à la fin
+                    const uint8_t g = c.u8();
+                    const int x = c.i32(), y = c.i32();
+                    if (g & 1) st.visible = (g & 2) != 0;
+                    if (g & 4) st.position = std::pair{x, y};
+                    if (g & 8) {
+                        CompAppearance a;
+                        const uint8_t* key = c.take(4);
+                        if (key)
+                            for (const BlendKey& b : kBlendKeys)
+                                if (std::memcmp(key, b.key, 4) == 0) a.blend = b.mode;
+                        a.opacity = c.u8();
+                        a.fillOpacity = c.u8();
+                        if (g & 16) {
+                            const uint32_t len = c.u32();
+                            const uint8_t* bytes = c.take(len);
+                            const auto style = bytes ? decodeStyle(bytes, len) : std::nullopt;
+                            if (!style) return false;
+                            a.style = std::make_shared<const LayerStyle>(*style);
+                        }
+                        st.appearance = std::move(a);
+                    }
+                    k.states.push_back(std::move(st));
+                }
+                return c.ok();
+            };
+            const uint32_t n = c.u32();
+            if (n > c.left() / 17) return fail(img::translate("core", "Le fichier est endommagé (compositions de calques illisibles)."));
+            for (uint32_t j = 0; j < n; ++j) {
+                LayerComp k;
+                if (!comp(k)) return fail(img::translate("core", "Le fichier est endommagé (compositions de calques illisibles)."));
+                comps.list.push_back(std::move(k));
+            }
+            comps.lastApplied = c.u32();
+            if (c.u8()) {
+                LayerComp k;
+                if (!comp(k)) return fail(img::translate("core", "Le fichier est endommagé (compositions de calques illisibles)."));
+                comps.lastState = std::move(k);
+            }
+            if (!c.ok()) return fail(img::translate("core", "Le fichier est endommagé (compositions de calques illisibles)."));
         } else if (is("GUID")) {
             const uint32_t n = c.u32();
             if (n > c.left() / 13) return fail(img::translate("core", "Le fichier est endommagé (repères illisibles)."));
@@ -944,6 +1062,18 @@ bool decodeDocument(const uint8_t* data, size_t size, Document& doc, std::string
     doc.notes = std::move(notes);
     doc.slices = std::move(slices);
     doc.guides = std::move(guides);
+    // Compositions : les rangs des calques deviennent leurs uid ; un rang hors des calques est oublié
+    for (LayerComp* k : [&] {
+             std::vector<LayerComp*> all;
+             for (LayerComp& x : comps.list) all.push_back(&x);
+             if (comps.lastState) all.push_back(&*comps.lastState);
+             return all;
+         }()) {
+        std::erase_if(k->states, [&](const CompLayerState& st) { return st.layer >= static_cast<uint64_t>(doc.layerCount()); });
+        for (CompLayerState& st : k->states) st.layer = doc.layer(static_cast<int>(st.layer)).uid;
+    }
+    doc.comps = std::move(comps);
+    doc.textStyles = std::move(textStyles);
     doc.channels = std::move(channels);
     doc.light = light;
     doc.resolution = resolution;

@@ -8,6 +8,9 @@
 #include "core/filterfactory.h"
 #include "core/artboard.h"
 #include "core/frame.h"
+#include "core/pdfexport.h"
+#include "core/layercomps.h"
+#include "core/actions.h"
 #include <chrono>
 #include <filesystem>
 #include <fstream>
@@ -5258,6 +5261,85 @@ static void testStyleLayers()
     CHECK(worst <= 3);
 }
 
+// Grand style sur un grand calque : la fusion par tuiles (cartes des effets gardées d'une tuile à l'autre) donne
+// l'image calculée d'un bloc, et vite (Ombre portée très loin et très floue : l'interface se figeait)
+// Panneau Actions : ensembles, actions et étapes gardés en JSON ; noms par défaut ; fichiers d'un traitement par lots
+static void testActionsModel()
+{
+    ActionSet set{"Actions par défaut", {}};
+    Action a;
+    a.name = "Inverser et flouter";
+    a.functionKey = 5;
+    a.shift = true;
+    a.color = 2;
+    a.steps.push_back({"image.adjustments.invert", "Négatif", true, false, false, {}});
+    a.steps.push_back({"filter.blur.gaussianBlur", "Flou gaussien", false, true, true, {"4,5", "« x »"}});
+    set.actions.push_back(a);
+    const std::vector<ActionSet> sets{set, ActionSet{"Vide", {}}};
+    const auto back = actionsFromJson(actionsToJson(sets));
+    CHECK(back && *back == sets);
+    CHECK(!actionsFromJson("{}"));
+    CHECK(!actionsFromJson("pas du json"));
+    CHECK(!actionsFromJson(R"({"imagineActions":1,"sets":[{"name":"a","actions":[{"name":"b","steps":[{"label":"sans commande"}]}]}]})"));
+    CHECK(nextActionName({"Action 1", "Action 3"}, "Action") == "Action 2");
+    CHECK(nextActionName({}, "Ensemble") == "Ensemble 1");
+
+    namespace fs = std::filesystem;
+    const fs::path dir = fs::temp_directory_path() / "imagine_batch_test";
+    fs::remove_all(dir);
+    fs::create_directories(dir / "sous");
+    for (const char* f : {"b.png", "a.JPG", "notes.txt", "sous/c.png"}) std::ofstream(dir / f) << "x";
+    const auto flat = batchFiles(dir.string(), false, {"png", "jpg"});
+    CHECK(flat.size() == 2 && fs::path(flat[0]).filename() == "a.JPG" && fs::path(flat[1]).filename() == "b.png");
+    CHECK(batchFiles(dir.string(), true, {"png", "jpg"}).size() == 3);
+    CHECK(batchFiles((dir / "absent").string(), true, {"png"}).empty());
+    fs::remove_all(dir);
+    CHECK(batchFileName("photo", 0, "jpg") == "photo.jpg");
+    CHECK(batchFileName("photo", 3, "png") == "photo_3.png");
+}
+
+static void testStyleTiles()
+{
+    Document d(1500, 1100);
+    d.addLayer("fond");
+    d.layer(0).pixels.fillRect(d.bounds(), {255, 255, 255, 255});
+    d.addLayer("forme");
+    d.layer(1).pixels.fillRect({250, 200, 1000, 700}, {40, 90, 200, 255});
+    d.layer(1).pixels.fillRect({500, 400, 300, 200}, {0, 0, 0, 0}); // un trou : effets intérieurs et contours dedans
+    LayerStyle st;
+    Effect shadow = defaultEffect(FxKind::DropShadow);
+    shadow.distance = 300;
+    shadow.size = 200;
+    shadow.spread = 0.2f;
+    Effect glow = defaultEffect(FxKind::OuterGlow);
+    glow.size = 120;
+    Effect inner = defaultEffect(FxKind::InnerShadow);
+    inner.size = 60;
+    inner.distance = 40;
+    Effect stroke = defaultEffect(FxKind::Stroke);
+    stroke.size = 25;
+    Effect bevel = defaultEffect(FxKind::BevelEmboss);
+    bevel.size = 30;
+    st.items = {shadow, glow, inner, stroke, bevel};
+    d.layer(1).style = std::make_shared<const LayerStyle>(st);
+    const size_t n = static_cast<size_t>(d.width()) * d.height() * 4;
+    std::vector<uint8_t> whole(n), tiled(n);
+    d.composite(d.bounds(), whole.data(), static_cast<std::ptrdiff_t>(d.width()) * 4);
+    const auto t0 = std::chrono::steady_clock::now();
+    for (int y = 0; y < d.height(); y += kTile)
+        for (int x = 0; x < d.width(); x += kTile) {
+            const Rect r = Rect{x, y, kTile, kTile}.intersected(d.bounds());
+            d.composite(r, tiled.data() + (static_cast<size_t>(y) * d.width() + x) * 4, static_cast<std::ptrdiff_t>(d.width()) * 4);
+        }
+    const double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+    int worst = 0;
+    for (size_t i = 0; i < n; ++i) worst = std::max(worst, std::abs(whole[i] - tiled[i]));
+    if (worst > 1) std::fprintf(stderr, "style par tuiles : écart %d\n", worst);
+    CHECK(worst <= 1);
+    if (secs > 20) std::fprintf(stderr, "style par tuiles : %.1f s\n", secs);
+    CHECK(secs < 20);
+}
+
 static void testLayerStyles()
 {
     // Document de la mesure de PhotoCraft (#14950) : fond blanc, calque orange x 100..299, y 75..224
@@ -6993,6 +7075,202 @@ void testArtboards()
     CHECK(back.layer(c).artboard && back.layer(c).artboard->background == Artboard::Background::Black && back.layer(b).artboard->rect.x == 40);
 }
 
+void testArtboardExport()
+{
+    // Deux plans qui se chevauchent : A (blanc, 0..40) et B au-dessus (noir, 30..70)
+    Document d(100, 50);
+    const int a = makeArtboard(d, {0, 0, 40, 40}, Artboard{}, "Plan A", false);
+    Artboard black;
+    black.background = Artboard::Background::Black;
+    const int b = makeArtboard(d, {30, 0, 40, 40}, black, "Plan B", false);
+    CHECK(a >= 0 && b > a);
+    const auto px = [](const std::vector<uint8_t>& v, int w, int x, int y) { return v[(static_cast<std::size_t>(y) * w + x) * 4]; };
+    const auto alphaAt = [](const std::vector<uint8_t>& v, int w, int x, int y) { return v[(static_cast<std::size_t>(y) * w + x) * 4 + 3]; };
+    // Contenu de plan de travail uniquement : le plan A reste blanc là où B le chevauche
+    std::vector<uint8_t> only = renderArtboard(d, a, false, true);
+    CHECK(only.size() == 40u * 40 * 4 && px(only, 40, 35, 5) == 255 && alphaAt(only, 40, 35, 5) == 255);
+    // Inclure les zones de chevauchement : le plan B, au-dessus, recouvre A
+    std::vector<uint8_t> over = renderArtboard(d, a, true, true);
+    CHECK(px(over, 40, 35, 5) == 0 && px(over, 40, 5, 5) == 255);
+    // Un plan au-dessous ne recouvre pas : B reste noir partout
+    std::vector<uint8_t> bOver = renderArtboard(d, b, true, true);
+    CHECK(px(bOver, 40, 2, 5) == 0 && alphaAt(bOver, 40, 2, 5) == 255);
+    // Sans l'arrière-plan : le fond blanc disparaît (transparent), le noir reste
+    std::vector<uint8_t> clear = renderArtboard(d, a, false, false);
+    CHECK(alphaAt(clear, 40, 5, 5) == 0);
+    CHECK(alphaAt(renderArtboard(d, b, false, false), 40, 5, 5) == 255);
+    // Un plan hors du canevas se rend entier
+    const int c = makeArtboard(d, {-30, 60, 20, 10}, Artboard{}, "Plan C", false);
+    std::vector<uint8_t> out = renderArtboard(d, c, false, true);
+    CHECK(out.size() == 20u * 10 * 4 && px(out, 20, 0, 0) == 255 && px(out, 20, 19, 9) == 255);
+    CHECK(renderArtboard(d, 0, false, true).empty() == !d.layer(0).artboard);
+
+    // Noms des fichiers : préfixe sans séparateur, espaces en « - », caractères interdits, doublons
+    d.layer(b).name = "plan a";
+    d.layer(c).name = "Plan/C";
+    const std::vector<std::string> names = artboardFileNames(d, {a, b, c}, "doc", true);
+    CHECK(names.size() == 3 && names[0] == "docPlan-A" && names[1] == "docplan-a-2" && names[2] == "docPlan_C");
+    CHECK(artboardFileNames(d, {a}, "", false)[0] == "Plan A");
+
+    // PDF d'images : une page par image, JPEG ou ZIP, masque doux
+    PdfPage zip;
+    zip.width = 2;
+    zip.height = 1;
+    zip.rgb = {255, 0, 0, 0, 0, 255};
+    zip.alpha = {255, 0};
+    PdfPage jpeg;
+    jpeg.width = 4;
+    jpeg.height = 3;
+    jpeg.jpeg = "\xFF\xD8 jpeg";
+    const std::string pdf = imagePdf({zip, jpeg}, "Été");
+    CHECK(pdf.rfind("%PDF-1.4", 0) == 0 && pdf.find("/Count 2") != std::string::npos);
+    CHECK(pdf.find("/MediaBox [0 0 2 1]") != std::string::npos && pdf.find("/MediaBox [0 0 4 3]") != std::string::npos);
+    CHECK(pdf.find("/FlateDecode") != std::string::npos && pdf.find("/DCTDecode") != std::string::npos);
+    CHECK(pdf.find("/SMask") != std::string::npos && pdf.find("/Title <FEFF00C9007400E9>") != std::string::npos);
+    CHECK(pdf.find("%%EOF") != std::string::npos);
+    // La table des renvois pointe sur les objets
+    const std::size_t xref = std::stoul(pdf.substr(pdf.rfind("startxref\n") + 10));
+    CHECK(pdf.compare(xref, 4, "xref") == 0);
+    const std::size_t first = std::stoul(pdf.substr(xref + pdf.substr(xref).find(" f \n") + 4, 10));
+    CHECK(pdf.compare(first, 8, "1 0 obj\n") == 0);
+    // Repères de plan de travail : ceux qui passent dans un plan ; effacer ceux du plan choisi
+    Document gd(100, 50);
+    const int ga = makeArtboard(gd, {0, 0, 40, 40}, Artboard{}, "Plan A", false);
+    makeArtboard(gd, {30, 0, 40, 40}, Artboard{}, "Plan B", false);
+    gd.guides = {{true, 10, {}}, {true, 40, {}}, {false, 20, {}}, {true, 90, {}}, {false, 45, {}}};
+    CHECK(isArtboardGuide(gd, gd.guides[0]) && !isArtboardGuide(gd, gd.guides[3]) && !isArtboardGuide(gd, gd.guides[4]));
+    CHECK(isArtboardGuide(gd, gd.guides[1])); // 40 : bord de A, mais dans B
+    const std::vector<Guide> kept = withoutArtboardGuides(gd, ga);
+    CHECK(kept.size() == 3 && kept[0].position == 40 && kept[1].position == 90 && kept[2].position == 45);
+    CHECK(withoutArtboardGuides(gd, -1).size() == 5);
+    PdfPage bad;
+    bad.width = 2;
+    bad.height = 2;
+    CHECK(imagePdf({bad}).empty() && imagePdf({}).empty());
+}
+
+void testLayerComps()
+{
+    Document d(100, 50);
+    d.addLayer("Fond");
+    const int a = d.addLayer("A");
+    d.layer(a).pixels.fillRect({10, 10, 10, 10}, {255, 0, 0, 255});
+    const int b = d.addLayer("B");
+    d.layer(b).pixels.fillRect({50, 10, 10, 10}, {0, 0, 255, 255});
+    CHECK(nextLayerCompName(d, "Composition de calques") == "Composition de calques 1");
+    const uint32_t c1 = newLayerComp(d, "Un", "", true, true, true);
+    CHECK(c1 != 0 && d.comps.lastApplied == c1 && d.comps.list.size() == 1);
+    CHECK(nextLayerCompName(d, "Un") == "Un 1");
+    // Deuxième disposition : A caché, B déplacé et en Produit
+    d.layer(a).visible = false;
+    d.moveLayerBy(b, 20, 5);
+    d.layer(b).blend = BlendMode::Multiply;
+    d.layer(b).opacity = 128;
+    const uint32_t c2 = newLayerComp(d, "Deux", "commentaire", true, true, true);
+    // Appliquer la première : tout revient
+    CHECK(applyLayerComp(d, c1));
+    CHECK(d.layer(a).visible && contentBounds(d.layer(b)).x == 50 && d.layer(b).blend == BlendMode::Normal && d.layer(b).opacity == 255);
+    CHECK(d.comps.lastApplied == c1 && d.comps.lastState); // dernier état : la disposition « Deux » (pas encore appliquée)
+    // Suivante, en boucle
+    CHECK(stepLayerComp(d, 1) && d.comps.lastApplied == c2 && !d.layer(a).visible && contentBounds(d.layer(b)).x == 70);
+    CHECK(stepLayerComp(d, 1) && d.comps.lastApplied == c1);
+    CHECK(stepLayerComp(d, -1) && d.comps.lastApplied == c2);
+    // Une composition qui ne retient que la visibilité ne déplace rien
+    d.comps.find(c1)->position = false;
+    CHECK(applyLayerComp(d, c1) && d.layer(a).visible && contentBounds(d.layer(b)).x == 70);
+    // Dernier état du document : celui d'avant l'application, la composition n'est plus appliquée
+    d.layer(a).visible = false; // une modification : le dernier état sera repris
+    CHECK(applyLayerComp(d, c1) && d.layer(a).visible);
+    CHECK(restoreLastDocumentState(d) && !d.layer(a).visible && d.comps.lastApplied == 0);
+    // Mettre à jour la position seule
+    d.moveLayerBy(b, 5, 0);
+    CHECK(updateLayerComp(d, c2, 2));
+    const CompLayerState* st = d.comps.find(c2)->state(d.layer(b).uid);
+    CHECK(st && st->position && st->position->first == 75 && st->appearance && st->appearance->blend == BlendMode::Multiply);
+    // Dupliquer, avertissements, supprimer
+    const uint32_t c3 = duplicateLayerComp(d, c2, " copie");
+    CHECK(c3 && d.comps.list.size() == 3 && d.comps.list[2].name == "Deux copie");
+    const uint64_t uidA = d.layer(a).uid;
+    (void)uidA;
+    // Enregistrement : les compositions et leurs calques sont relus
+    std::string error;
+    Document back(1, 1);
+    const std::vector<uint8_t> bytes = encodeDocument(d);
+    CHECK(decodeDocument(bytes.data(), bytes.size(), back, error));
+    CHECK(back.comps.list.size() == 3 && back.comps.list[1].name == "Deux" && back.comps.list[1].comment == "commentaire");
+    CHECK(back.comps.list[0].visibility && !back.comps.list[0].position && back.comps.lastState.has_value());
+    const CompLayerState* bs = back.comps.list[1].state(back.layer(b).uid);
+    CHECK(bs && bs->position && bs->position->first == 75 && bs->appearance && bs->appearance->opacity == 128 && bs->visible == true);
+    CHECK(missingLayers(back, back.comps.list[1]) == 0);
+    // Un calque supprimé : avertissement, puis effacé
+    d.removeLayer(a);
+    CHECK(missingLayers(d, *d.comps.find(c2)) == 1);
+    CHECK(clearCompWarnings(d, c2) && missingLayers(d, *d.comps.find(c2)) == 0 && missingLayers(d, *d.comps.find(c3)) == 1);
+    CHECK(clearCompWarnings(d, 0) && missingLayers(d, *d.comps.find(c3)) == 0);
+    CHECK(deleteLayerComp(d, c2) && d.comps.list.size() == 2 && !deleteLayerComp(d, c2));
+
+    // Noms des fichiers de Compositions de calques vers fichiers
+    CHECK(compFileName("doc", 0, "Ma compo", "", "png", true) == "doc_0000_Ma-compo.png");
+    CHECK(compFileName("doc", 12, "Ma compo", "un mot", "jpg", false) == "doc_0012_Ma compo_un mot.jpg");
+    CHECK(compFileName("doc", -1, "a/b", "  ", "tif", false) == "doc_a_b.tif");
+    const std::string longName = compFileName("p", 1, "nom", std::string(400, 'c'), "png", true);
+    CHECK(longName.size() == 255 && longName.rfind("p_0001_nom_cc", 0) == 0 && longName.ends_with(".png"));
+}
+
+void testTextStyles()
+{
+    Document d(100, 50);
+    d.addLayer("Fond");
+    const int t1 = d.addLayer("Titre");
+    TextContent a;
+    a.text = "Titre";
+    a.size = 30;
+    a.styles = TextContent::Underline;
+    a.align = TextContent::Align::Center;
+    d.layer(t1).text = std::make_shared<const TextContent>(a);
+    const int t2 = d.addLayer("Corps");
+    TextContent b;
+    b.text = "Corps";
+    d.layer(t2).text = std::make_shared<const TextContent>(b);
+    // Créer un style d'après le titre, l'appliquer au corps
+    CHECK(nextTextStyleName(d.textStyles, false, "Style de caractère") == "Style de caractère 1");
+    CHECK(createTextStyle(d, false, "Grand", a) && !createTextStyle(d, false, "Grand", a));
+    CHECK(applyTextStyle(d, false, "Grand", {t2}));
+    CHECK(d.layer(t2).text->size == 30 && d.layer(t2).text->has(TextContent::Underline) && d.layer(t2).text->charStyle == "Grand");
+    CHECK(d.layer(t2).text->text == "Corps" && d.layer(t2).text->align == TextContent::Align::Left); // le paragraphe ne change pas
+    CHECK(!textStyleOverridden(d.textStyles, *d.layer(t2).text, false));
+    // Un remplacement : le « + »
+    TextContent over = *d.layer(t2).text;
+    over.size = 20;
+    d.layer(t2).text = std::make_shared<const TextContent>(over);
+    CHECK(textStyleOverridden(d.textStyles, *d.layer(t2).text, false));
+    // Effacer le remplacement
+    CHECK(applyTextStyle(d, false, "Grand", {t2}) && d.layer(t2).text->size == 30);
+    // Redéfinir : les calques qui l'utilisent suivent
+    over.size = 40;
+    CHECK(redefineTextStyle(d, false, "Grand", over) && d.layer(t2).text->size == 40);
+    // Options : nouveau nom suivi par les calques
+    TextStyle renamed = *findTextStyle(d.textStyles, false, "Grand");
+    renamed.name = "Énorme";
+    renamed.settings.size = 50;
+    CHECK(setTextStyle(d, false, "Grand", renamed) && d.layer(t2).text->charStyle == "Énorme" && d.layer(t2).text->size == 50);
+    // Style de paragraphe, et le style de paragraphe de base
+    CHECK(createTextStyle(d, true, "Centré", a));
+    CHECK(applyTextStyle(d, true, "Centré", {t2}) && d.layer(t2).text->align == TextContent::Align::Center && d.layer(t2).text->size == 50);
+    CHECK(!textStyleOverridden(d.textStyles, *d.layer(t2).text, true));
+    CHECK(textStyleOverridden(d.textStyles, *d.layer(t1).text, true)); // centré : diffère du style de base
+    CHECK(applyTextStyle(d, true, "", {t1}) && d.layer(t1).text->align == TextContent::Align::Left);
+    // Enregistrement : styles et associations relus
+    std::string error;
+    Document back(1, 1);
+    const std::vector<uint8_t> bytes = encodeDocument(d);
+    CHECK(decodeDocument(bytes.data(), bytes.size(), back, error));
+    CHECK(back.textStyles == d.textStyles && back.layer(t2).text->charStyle == "Énorme" && back.layer(t2).text->paraStyle == "Centré");
+    // Supprimer : le calque garde ses réglages, sans style
+    CHECK(deleteTextStyle(d, false, "Énorme") && d.layer(t2).text->charStyle.empty() && d.layer(t2).text->size == 50);
+    CHECK(!deleteTextStyle(d, false, "Énorme"));
+}
+
 void testArtboardAndFrameCommands()
 {
     // Plan de travail d'après un groupe : à l'étendue de ses calques visibles, en premier niveau
@@ -7092,6 +7370,8 @@ int main()
     testAlign();
     testGuides();
     testLayerStyles();
+    testStyleTiles();
+    testActionsModel();
     testStyleLayers();
     testStylePresets();
     testChannels();
@@ -7178,6 +7458,9 @@ int main()
     testFrames();
     testArtboards();
     testArtboardAndFrameCommands();
+    testArtboardExport();
+    testLayerComps();
+    testTextStyles();
     testBeautyRetouch();
     if (failures) {
         std::printf("%d échec(s)\n", failures);

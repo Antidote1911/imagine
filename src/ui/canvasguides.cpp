@@ -5,6 +5,7 @@
 #include "canvaswidget.h"
 
 #include "session.h"
+#include "core/artboard.h"
 #include "core/geometry.h"
 
 #include <QPainter>
@@ -39,12 +40,19 @@ int CanvasWidget::rulerAt(QPointF pos) const
     return top ? 1 : left ? 2 : 0;
 }
 
+bool CanvasWidget::guideShown(const img::Guide& g) const
+{
+    // Repères de la zone de travail ou de plan de travail, selon Affichage › Afficher
+    return img::isArtboardGuide(session_->doc(), g) ? extras_.artboardGuides : extras_.canvasGuides;
+}
+
 int CanvasWidget::guideAt(QPointF pos) const
 {
     if (!extras_.guides) return -1;
     const auto& guides = session_->doc().guides;
     for (int i = static_cast<int>(guides.size()) - 1; i >= 0; --i) {
         const img::Guide& g = guides[static_cast<size_t>(i)];
+        if (!guideShown(g)) continue;
         const QPointF s = fromDoc(QPointF(g.position, g.position));
         if (std::abs((g.vertical ? pos.x() - s.x() : pos.y() - s.y())) <= kGuideHit) return i;
     }
@@ -166,7 +174,7 @@ std::optional<double> CanvasWidget::snapValue(double v, bool vertical, int kinds
     const double extent = vertical ? doc.width() : doc.height();
     if ((kinds & SnapGuides) && extras_.snapGuides && extras_.guides)
         for (const img::Guide& g : doc.guides)
-            if (g.vertical == vertical) consider(g.position);
+            if (g.vertical == vertical && guideShown(g)) consider(g.position);
     if ((kinds & SnapGrid) && extras_.snapGrid && extras_.grid) {
         const double step = extras_.prefs.gridPixels(extent) / std::max(1, extras_.prefs.subdivisions);
         consider(std::round(v / step) * step);
@@ -348,6 +356,7 @@ void CanvasWidget::paintGuides(QPainter& p)
     if (extras_.guides)
         for (size_t i = 0; i < guides.size(); ++i) {
             const img::Guide& g = guides[i];
+            if (!guideShown(g)) continue;
             QColor c = g.color ? QColor(g.color->r, g.color->g, g.color->b) : extras_.prefs.guideColor;
             // Repère choisi : plus sombre, comme dans Photoshop
             if (std::find(selectedGuides_.begin(), selectedGuides_.end(), static_cast<int>(i)) != selectedGuides_.end()) c = c.darker(170);

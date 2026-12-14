@@ -1,0 +1,298 @@
+#include "layercomps.h"
+
+#include "document.h"
+#include "geometry.h"
+
+#include <algorithm>
+#include <numeric>
+
+namespace img {
+
+bool CompAppearance::operator==(const CompAppearance& o) const
+{
+    // Le style se compare par objet : chaque modification d'un style en crée un nouveau
+    return blend == o.blend && opacity == o.opacity && fillOpacity == o.fillOpacity && style == o.style;
+}
+
+const CompLayerState* LayerComp::state(uint64_t uid) const
+{
+    for (const CompLayerState& s : states)
+        if (s.layer == uid) return &s;
+    return nullptr;
+}
+
+const LayerComp* LayerComps::find(uint32_t id) const
+{
+    for (const LayerComp& c : list)
+        if (c.id == id) return &c;
+    return nullptr;
+}
+
+LayerComp* LayerComps::find(uint32_t id)
+{
+    for (LayerComp& c : list)
+        if (c.id == id) return &c;
+    return nullptr;
+}
+
+int LayerComps::indexOf(uint32_t id) const
+{
+    for (size_t k = 0; k < list.size(); ++k)
+        if (list[k].id == id) return static_cast<int>(k);
+    return -1;
+}
+
+std::optional<std::pair<int, int>> compPosition(const Layer& l)
+{
+    if (l.artboard) return std::pair{l.artboard->rect.x, l.artboard->rect.y};
+    if (l.group || l.adjustment || l.fill) return std::nullopt;
+    const Rect r = contentBounds(l);
+    if (r.empty()) return std::nullopt;
+    return std::pair{r.x, r.y};
+}
+
+std::vector<CompLayerState> captureStates(const Document& doc)
+{
+    std::vector<CompLayerState> states;
+    for (const Layer& l : doc.layers())
+        states.push_back({l.uid, l.visible, compPosition(l), CompAppearance{l.blend, l.opacity, l.fillOpacity, l.style}});
+    return states;
+}
+
+namespace {
+
+uint32_t nextCompId(const LayerComps& comps)
+{
+    uint32_t id = 1;
+    for (const LayerComp& c : comps.list) id = std::max(id, c.id + 1);
+    while (id == 0 || comps.find(id)) ++id;
+    return id;
+}
+
+int indexOfUid(const Document& doc, uint64_t uid)
+{
+    for (int i = 0; i < doc.layerCount(); ++i)
+        if (doc.layer(i).uid == uid) return i;
+    return -1;
+}
+
+// La disposition actuelle correspond-elle encore à la composition appliquée en dernier ? (ce qu'elle rétablit)
+bool matchesLastComp(const Document& doc, const std::vector<CompLayerState>& now)
+{
+    const LayerComp* comp = doc.comps.find(doc.comps.lastApplied);
+    if (!comp || now.size() != comp->states.size()) return false;
+    for (const CompLayerState& live : now) {
+        const CompLayerState* saved = comp->state(live.layer);
+        if (!saved) return false;
+        if (comp->visibility && saved->visible && saved->visible != live.visible) return false;
+        if (comp->position && saved->position && saved->position != live.position) return false;
+        if (comp->appearance && saved->appearance && saved->appearance != live.appearance) return false;
+    }
+    return true;
+}
+
+} // namespace
+
+std::string nextLayerCompName(const Document& doc, const std::string& base)
+{
+    for (size_t n = 1;; ++n) {
+        const std::string name = base + " " + std::to_string(n);
+        if (std::none_of(doc.comps.list.begin(), doc.comps.list.end(), [&](const LayerComp& c) { return c.name == name; })) return name;
+    }
+}
+
+uint32_t newLayerComp(Document& doc, std::string name, std::string comment, bool visibility, bool position, bool appearance)
+{
+    LayerComp c;
+    c.id = nextCompId(doc.comps);
+    c.name = std::move(name);
+    c.comment = std::move(comment);
+    c.visibility = visibility;
+    c.position = position;
+    c.appearance = appearance;
+    c.states = captureStates(doc);
+    doc.comps.list.push_back(std::move(c));
+    doc.comps.lastApplied = doc.comps.list.back().id;
+    return doc.comps.lastApplied;
+}
+
+void applyCompStates(Document& doc, const LayerComp& comp, bool all)
+{
+    const bool vis = all || comp.visibility, pos = all || comp.position, app = all || comp.appearance;
+    // Les parents avant les enfants : un plan déplacé emporte ses calques, placés ensuite à leur position
+    std::vector<int> order(static_cast<size_t>(doc.layerCount()));
+    std::iota(order.begin(), order.end(), 0);
+    std::stable_sort(order.begin(), order.end(), [&](int a, int b) { return doc.layer(a).depth < doc.layer(b).depth; });
+    std::vector<uint64_t> uids;
+    for (int i : order) uids.push_back(doc.layer(i).uid);
+    for (uint64_t uid : uids) {
+        const CompLayerState* st = comp.state(uid);
+        const int i = indexOfUid(doc, uid);
+        if (!st || i < 0) continue;
+        if (pos && st->position) {
+            const auto now = compPosition(doc.layer(i));
+            if (now && *now != *st->position) doc.moveLayerBy(i, st->position->first - now->first, st->position->second - now->second);
+        }
+        Layer& l = doc.layer(i);
+        if (vis && st->visible) l.visible = *st->visible;
+        if (app && st->appearance) {
+            l.blend = st->appearance->blend;
+            l.opacity = st->appearance->opacity;
+            l.fillOpacity = st->appearance->fillOpacity;
+            l.style = st->appearance->style;
+        }
+    }
+}
+
+bool applyLayerComp(Document& doc, uint32_t id)
+{
+    const LayerComp* found = doc.comps.find(id);
+    if (!found) return false;
+    const LayerComp comp = *found;
+    // Le dernier état du document : la disposition d'avant, sauf si elle est encore celle de la composition
+    // appliquée en dernier (on passe d'une composition à l'autre sans rien changer) ; pris au moins une fois
+    std::vector<CompLayerState> states = captureStates(doc);
+    if (!doc.comps.lastState || !matchesLastComp(doc, states)) {
+        LayerComp last;
+        last.id = 0;
+        last.name = "Last Document State";
+        last.states = std::move(states);
+        doc.comps.lastState = std::move(last);
+    }
+    applyCompStates(doc, comp, false);
+    doc.comps.lastApplied = id;
+    return true;
+}
+
+bool stepLayerComp(Document& doc, int delta)
+{
+    const int n = static_cast<int>(doc.comps.list.size());
+    if (n == 0) return false;
+    const int cur = doc.comps.indexOf(doc.comps.lastApplied);
+    const int next = cur >= 0 ? ((cur + delta) % n + n) % n : (delta > 0 ? 0 : n - 1);
+    return applyLayerComp(doc, doc.comps.list[static_cast<size_t>(next)].id);
+}
+
+bool restoreLastDocumentState(Document& doc)
+{
+    if (!doc.comps.lastState) return false;
+    const LayerComp last = *doc.comps.lastState;
+    applyCompStates(doc, last, true);
+    doc.comps.lastApplied = 0;
+    return true;
+}
+
+bool updateLayerComp(Document& doc, uint32_t id, int what)
+{
+    LayerComp* c = doc.comps.find(id);
+    if (!c) return false;
+    const std::vector<CompLayerState> now = captureStates(doc);
+    if (what == 0) {
+        c->states = now;
+        return true;
+    }
+    // Une seule propriété : rafraîchie sur tous les calques, les autres gardées comme retenues
+    std::vector<CompLayerState> states;
+    for (const CompLayerState& n : now) {
+        CompLayerState st = c->state(n.layer) ? *c->state(n.layer) : CompLayerState{n.layer, std::nullopt, std::nullopt, std::nullopt};
+        if (what == 1) st.visible = n.visible;
+        else if (what == 2) st.position = n.position;
+        else st.appearance = n.appearance;
+        states.push_back(std::move(st));
+    }
+    c->states = std::move(states);
+    return true;
+}
+
+bool deleteLayerComp(Document& doc, uint32_t id)
+{
+    const int k = doc.comps.indexOf(id);
+    if (k < 0) return false;
+    doc.comps.list.erase(doc.comps.list.begin() + k);
+    if (doc.comps.lastApplied == id) doc.comps.lastApplied = 0;
+    return true;
+}
+
+uint32_t duplicateLayerComp(Document& doc, uint32_t id, const std::string& copySuffix)
+{
+    const int k = doc.comps.indexOf(id);
+    if (k < 0) return 0;
+    LayerComp c = doc.comps.list[static_cast<size_t>(k)];
+    c.id = nextCompId(doc.comps);
+    c.name += copySuffix;
+    doc.comps.list.insert(doc.comps.list.begin() + k + 1, std::move(c));
+    return doc.comps.list[static_cast<size_t>(k) + 1].id;
+}
+
+int missingLayers(const Document& doc, const LayerComp& comp)
+{
+    int n = 0;
+    for (const CompLayerState& s : comp.states) n += indexOfUid(doc, s.layer) < 0;
+    return n;
+}
+
+bool clearCompWarnings(Document& doc, uint32_t id)
+{
+    bool changed = false;
+    for (LayerComp& c : doc.comps.list) {
+        if (id != 0 && c.id != id) continue;
+        const size_t before = c.states.size();
+        std::erase_if(c.states, [&](const CompLayerState& s) { return indexOfUid(doc, s.layer) < 0; });
+        changed = changed || c.states.size() != before;
+    }
+    return changed;
+}
+
+namespace {
+
+std::string sanitize(const std::string& text, bool spaceToDash)
+{
+    std::string out = text;
+    for (char& c : out) {
+        if (c == ' ' && spaceToDash) c = '-';
+        else if (std::string_view("/\\:*?\"<>|").find(c) != std::string_view::npos || static_cast<unsigned char>(c) < 32) c = '_';
+    }
+    return out;
+}
+
+// Le début de text qui tient en max octets, sans couper un caractère, sans espaces à la fin
+std::string clipBytes(const std::string& text, size_t max)
+{
+    if (text.size() <= max) return text;
+    size_t n = max;
+    while (n > 0 && (static_cast<unsigned char>(text[n]) & 0xC0) == 0x80) --n;
+    std::string out = text.substr(0, n);
+    while (!out.empty() && out.back() == ' ') out.pop_back();
+    return out;
+}
+
+} // namespace
+
+std::string compFileName(const std::string& prefix, int index, const std::string& name, const std::string& comment, const std::string& ext,
+                         bool spaceToDash)
+{
+    constexpr size_t kMax = 255;
+    std::string idx;
+    if (index >= 0) {
+        idx = std::to_string(index);
+        idx = "_" + std::string(idx.size() < 4 ? 4 - idx.size() : 0, '0') + idx;
+    }
+    std::string p = sanitize(prefix, spaceToDash), n = sanitize(name, spaceToDash);
+    std::string c = comment.find_first_not_of(" \t\r\n") == std::string::npos ? std::string() : sanitize(comment, spaceToDash);
+    const auto total = [&] { return p.size() + idx.size() + 1 + n.size() + (c.empty() ? 0 : 1 + c.size()) + 1 + ext.size(); };
+    if (total() > kMax && !c.empty()) {
+        const size_t over = total() - kMax;
+        c = over >= c.size() ? std::string() : clipBytes(c, c.size() - over);
+    }
+    if (total() > kMax) {
+        const size_t over = total() - kMax;
+        n = over >= n.size() ? std::string() : clipBytes(n, n.size() - over);
+    }
+    if (total() > kMax) {
+        const size_t over = total() - kMax;
+        p = over >= p.size() ? std::string() : clipBytes(p, p.size() - over);
+    }
+    return p + idx + "_" + n + (c.empty() ? std::string() : "_" + c) + "." + ext;
+}
+
+} // namespace img

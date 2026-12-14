@@ -120,6 +120,18 @@ void compositeWithEffects(const LayerStyle& style, const GlobalLight& light, Ble
                           Rect big, Rect frame, Rect canvas, uint8_t* out, std::ptrdiff_t stride, Rect r, const uint8_t* shape = nullptr,
                           bool blendInterior = false);
 
+// Le même calcul en deux temps, pour les tuiles : les cartes des effets (forme, ombres, lueurs, biseaux, distances des
+// contours), coûteuses, calculées une fois sur une zone (le calque et la portée de ses effets), puis découpées au
+// rectangle d'une tuile et peintes sur lui ; content (et shape) sur la zone des cartes passées à paintEffects
+struct EffectMaps {
+    virtual ~EffectMaps() = default;
+};
+std::shared_ptr<const EffectMaps> computeEffectMaps(const LayerStyle& style, const GlobalLight& light, const uint8_t* content, Rect area, Rect frame,
+                                                    const uint8_t* shape = nullptr);
+std::shared_ptr<const EffectMaps> cropEffectMaps(const EffectMaps& maps, Rect r);
+void paintEffects(const EffectMaps& maps, const LayerStyle& style, BlendMode layerBlend, uint8_t opacity, uint8_t fill, const uint8_t* content, Rect frame,
+                  Rect canvas, uint8_t* out, std::ptrdiff_t stride, Rect r, bool shapeOverride = false, bool blendInterior = false);
+
 // Enregistrement dans le fichier natif
 std::vector<uint8_t> encodeStyle(const LayerStyle& s, const GlobalLight* light = nullptr);
 std::optional<LayerStyle> decodeStyle(const uint8_t* data, size_t size);

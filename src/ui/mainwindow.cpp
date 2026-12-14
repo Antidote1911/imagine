@@ -12,6 +12,9 @@
 #include "colormenu.h"
 #include "toolbardialog.h"
 #include "core/artboard.h"
+#include "artboardexport.h"
+#include "layercompspanel.h"
+#include "textstylespanel.h"
 #include "core/frame.h"
 #include "core/layermask.h"
 #include "core/stack.h"
@@ -206,7 +209,7 @@ constexpr int kMaxSide = 30000;
 // Espaces de travail prédéfinis, dans l'ordre du menu Fenêtre › Espace de travail
 const QStringList kBuiltinWorkspaces = {QStringLiteral("essentials"), QStringLiteral("photography"), QStringLiteral("painting"),
                                         QStringLiteral("pixelArt"), QStringLiteral("graphicAndWeb"), QStringLiteral("motion")};
-constexpr int kLayoutVersion = 13; // à augmenter quand les panneaux changent : l'ancienne disposition est ignorée
+constexpr int kLayoutVersion = 14; // à augmenter quand les panneaux changent : l'ancienne disposition est ignorée
 
 // Arborescence des menus de Photoshop, en français et en anglais (tools/gen_menus.py).
 struct MenuEntry {
@@ -218,6 +221,14 @@ struct MenuEntry {
 const MenuEntry kMenus[] = {
 #include "menucatalog.inc"
 };
+
+// Les styles de texte par défaut (Texte › Enregistrer les styles de texte par défaut)
+std::optional<img::TextStyles> defaultTextStyles()
+{
+    const QByteArray b = QSettings().value(QStringLiteral("type/defaultTextStyles")).toByteArray();
+    if (b.isEmpty()) return std::nullopt;
+    return img::decodeTextStyles(reinterpret_cast<const uint8_t*>(b.constData()), static_cast<size_t>(b.size()));
+}
 
 QWidget* notYet()
 {
@@ -809,7 +820,8 @@ void MainWindow::createDocks()
                            {QStringLiteral("info"), tr("Informations"), QStringLiteral("info"), infoPanel_ = new InfoPanel}});
     panelIcons_->addGroup({{QStringLiteral("history"), tr("Historique"), QStringLiteral("history"), historyPanel_},
                            {QStringLiteral("actions"), tr("Actions"), QStringLiteral("play"), notYet()},
-                           {QStringLiteral("layerComps"), tr("Compositions de calques"), QStringLiteral("copy"), notYet()}});
+                           {QStringLiteral("layerComps"), tr("Compositions de calques"), QStringLiteral("copy"),
+                            layerCompsPanel_ = new LayerCompsPanel}});
     // Formes et Paramètres de forme : la forme de l'outil actif ; le panneau suit l'outil et la barre d'options
     brushSettingsPanel_ = new BrushSettingsPanel(&tools_);
     connect(brushSettingsPanel_, &BrushSettingsPanel::changed, this, [this] {
@@ -1009,6 +1021,17 @@ void MainWindow::createDocks()
     ads::CDockWidget* glyphsDock = dock("glyphs", tr("Glyphes"), glyphsPanel_);
     dm_->addDockWidgetFloating(glyphsDock);
     glyphsDock->toggleView(false);
+    // Styles de caractères et de paragraphes : fermés dans « Les indispensables »
+    characterStylesPanel_ = new TextStylesPanel(&tools_, false);
+    paragraphStylesPanel_ = new TextStylesPanel(&tools_, true);
+    for (TextStylesPanel* p : {characterStylesPanel_, paragraphStylesPanel_})
+        connect(p, &TextStylesPanel::toolTextChanged, this, [this] { syncTextOptions(); });
+    ads::CDockWidget* charStylesDock = dock("characterStyles", tr("Styles de caractères"), characterStylesPanel_);
+    dm_->addDockWidgetFloating(charStylesDock);
+    charStylesDock->toggleView(false);
+    ads::CDockWidget* paraStylesDock = dock("paragraphStyles", tr("Styles de paragraphes"), paragraphStylesPanel_);
+    dm_->addDockWidgetFloating(paraStylesDock);
+    paraStylesDock->toggleView(false);
     ads::CDockWidget* notes = dock("notes", tr("Annotations"), notesPanel_);
     dm_->addDockWidgetFloating(notes);
     notes->toggleView(false);
@@ -1294,7 +1317,8 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
         {QStringLiteral("view.snapTo.none"), {[this] { setSnapTargets(false); }}},
         {QStringLiteral("view.show.all"), {[this] {
              // Afficher › Tout : tous les extras affichés
-             for (const char* id : {"view.show.grid", "view.show.guides", "view.show.canvasGuides", "view.show.count", "view.show.slices",
+             for (const char* id : {"view.show.grid", "view.show.guides", "view.show.canvasGuides", "view.show.artboardGuides", "view.show.count",
+                                    "view.show.slices",
                                     "view.show.notes", "view.show.targetPath", "view.show.artboardNames"})
                  commands_[QLatin1String(id)]->setChecked(true);
          }}},
@@ -1674,6 +1698,26 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
         {QStringLiteral("image.duplicate"), {[this] { duplicateImage(); }}},
         {QStringLiteral("file.automate.cropAndStraightenPhotos"), {[this] { cropAndStraightenPhotos(); }}},
         {QStringLiteral("file.export.layersToFiles"), {[this] { layersToFiles(); }}},
+        {QStringLiteral("file.export.artboardsToFiles"), {[this] {
+             if (Session* s = idleSession()) runArtboardsToFiles(this, s);
+         }}},
+        {QStringLiteral("file.export.layerCompsToFiles"), {[this] {
+             if (Session* s = idleSession()) runLayerCompsToFiles(this, s, layerCompsPanel_->selectedComp());
+         }}},
+        {QStringLiteral("file.export.artboardsToPdf"), {[this] {
+             if (Session* s = idleSession()) runArtboardsToPdf(this, s);
+         }}},
+        {QStringLiteral("view.clearSelectedArtboardGuides"), {[this] {
+             // Affichage › Repères › Effacer les repères du plan de travail sélectionné (PhotoCraft)
+             Session* s = idleSession();
+             if (!s) return;
+             const int b = img::artboardOf(s->doc(), s->doc().active());
+             std::vector<img::Guide> kept = img::withoutArtboardGuides(s->doc(), b);
+             if (kept.size() != s->doc().guides.size()) s->setGuides(std::move(kept), tr("Effacer les repères du plan de travail sélectionné"));
+         }}},
+        {QStringLiteral("view.fitArtboardOnScreen"), {[this] {
+             if (CanvasWidget* c = currentCanvas()) c->fitArtboardToWindow();
+         }}},
         {QStringLiteral("image.applyImage"), {[this] { applyImageDialog(); }}},
         {QStringLiteral("image.calculations"), {[this] { calculationsDialog(); }}},
         {QStringLiteral("select.colorRange"), {[this] {
@@ -1967,6 +2011,16 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
              d->toggleView(d->isClosed());
          },
                                                 false}},
+        {QStringLiteral("type.panels.characterStyles"), {[this] {
+             ads::CDockWidget* d = docks_[QStringLiteral("characterStyles")];
+             d->toggleView(d->isClosed());
+         },
+                                                         false}},
+        {QStringLiteral("type.panels.paragraphStyles"), {[this] {
+             ads::CDockWidget* d = docks_[QStringLiteral("paragraphStyles")];
+             d->toggleView(d->isClosed());
+         },
+                                                         false}},
         {QStringLiteral("type.panels.paragraph"), {[this] {
              ads::CDockWidget* d = docks_[QStringLiteral("paragraph")];
              d->toggleView(d->isClosed());
@@ -2072,32 +2126,33 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
                  for (int r = 0; r < missing.size(); ++r) map.insert(missing[r].toStdString(), boxes[size_t(r)]->currentFont().family().toStdString());
                  replaceFonts(map, tr("Remplacer les polices"));
              }});
-    // Texte › Enregistrer / Charger les styles de texte par défaut : les réglages de caractère et de paragraphe du
-    // calque de texte actif, gardés dans les préférences (comme Photoshop, d'une session à l'autre)
+    // Texte › Enregistrer / Charger les styles de texte par défaut (Photoshop) : les styles de caractères et de
+    // paragraphes du document, gardés dans les préférences ; un nouveau document les reçoit
     h.insert(QStringLiteral("type.saveDefaultTypeStyles"), {[this] {
                  Session* s = idleSession();
-                 const img::Layer* l = s ? s->doc().activeLayer() : nullptr;
-                 if (!l || !l->text) return;
-                 img::TextContent d;
-                 d.takeCharacter(*l->text);
-                 d.takeParagraph(*l->text);
-                 const std::vector<uint8_t> bytes = img::encodeText(d);
-                 QSettings().setValue(QStringLiteral("type/defaultStyles"), QByteArray(reinterpret_cast<const char*>(bytes.data()), qsizetype(bytes.size())));
+                 if (!s) return;
+                 const std::vector<uint8_t> bytes = img::encodeTextStyles(s->doc().textStyles);
+                 QSettings().setValue(QStringLiteral("type/defaultTextStyles"), QByteArray(reinterpret_cast<const char*>(bytes.data()), qsizetype(bytes.size())));
                  updateActions();
              }});
     h.insert(QStringLiteral("type.loadDefaultTypeStyles"), {[this] {
-                 const QByteArray b = QSettings().value(QStringLiteral("type/defaultStyles")).toByteArray();
-                 const auto d = img::decodeText(reinterpret_cast<const uint8_t*>(b.constData()), size_t(b.size()));
+                 const auto d = defaultTextStyles();
                  Session* s = idleSession();
                  if (!d || !s) return;
-                 s->changeActiveText(
-                     [&d](img::TextContent t) {
-                         t.takeCharacter(*d);
-                         t.takeParagraph(*d);
-                         return t;
+                 // Les styles par défaut s'ajoutent ; un style du même nom est remplacé et ses calques le suivent
+                 s->editTextStyles(
+                     [&d](img::Document& doc) {
+                         const img::TextStyles before = doc.textStyles;
+                         for (const bool paragraph : {false, true})
+                             for (const img::TextStyle& st : paragraph ? d->paragraph : d->character) {
+                                 if (img::findTextStyle(doc.textStyles, paragraph, st.name)) img::setTextStyle(doc, paragraph, st.name, st);
+                                 else (paragraph ? doc.textStyles.paragraph : doc.textStyles.character).push_back(st);
+                             }
+                         img::TextStyle basic{std::string(), d->basicParagraph};
+                         img::setTextStyle(doc, true, std::string(), basic);
+                         return !(doc.textStyles == before);
                      },
                      tr("Charger les styles de texte par défaut"));
-                 syncTextOptions();
              }});
     // Texte › Déformer le texte… : sur le calque de texte actif, avec aperçu en direct
     h.insert(QStringLiteral("type.warpText"), {[this] {
@@ -2764,6 +2819,8 @@ void MainWindow::createMenus()
         {QStringLiteral("window.panel.character"), docks_[QStringLiteral("character")]->toggleViewAction()},
         {QStringLiteral("window.panel.paragraph"), docks_[QStringLiteral("paragraph")]->toggleViewAction()},
         {QStringLiteral("window.panel.glyphs"), docks_[QStringLiteral("glyphs")]->toggleViewAction()},
+        {QStringLiteral("window.panel.characterStyles"), docks_[QStringLiteral("characterStyles")]->toggleViewAction()},
+        {QStringLiteral("window.panel.paragraphStyles"), docks_[QStringLiteral("paragraphStyles")]->toggleViewAction()},
         {QStringLiteral("window.panel.measurementLog"), docks_[QStringLiteral("measurementLog")]->toggleViewAction()},
         {QStringLiteral("window.panel.shapes"), docks_[QStringLiteral("shapes")]->toggleViewAction()},
         {QStringLiteral("window.panel.cloneSource"), docks_[QStringLiteral("cloneSource")]->toggleViewAction()},
@@ -2813,6 +2870,7 @@ void MainWindow::createMenus()
         toggle("view.show.grid", &viewExtras_.grid);
         toggle("view.show.guides", &viewExtras_.guides);
         toggle("view.show.canvasGuides", &canvasGuides_);
+        toggle("view.show.artboardGuides", &artboardGuides_);
         toggle("view.lockGuides", &viewExtras_.lockGuides);
         toggle("view.snap", &viewExtras_.snap);
         toggle("view.snapTo.guides", &viewExtras_.snapGuides);
@@ -3168,7 +3226,9 @@ void MainWindow::applyExtras()
     ViewExtras e = viewExtras_;
     e.prefs = prefs_;
     // Extras (Ctrl+H) cache les repères, la grille, les tranches, les annotations, le comptage et le tracé cible
-    e.guides = viewExtras_.guides && canvasGuides_ && extrasOn_;
+    e.guides = viewExtras_.guides && (canvasGuides_ || artboardGuides_) && extrasOn_;
+    e.canvasGuides = canvasGuides_;
+    e.artboardGuides = artboardGuides_;
     e.grid = viewExtras_.grid && extrasOn_;
     e.pixelGrid = viewExtras_.pixelGrid && extrasOn_;
     e.selectionEdges = viewExtras_.selectionEdges && extrasOn_;
@@ -3712,7 +3772,9 @@ CanvasWidget* MainWindow::addCanvas(Session* session)
     {
         ViewExtras e = viewExtras_;
         e.prefs = prefs_;
-        e.guides = viewExtras_.guides && canvasGuides_ && extrasOn_;
+        e.guides = viewExtras_.guides && (canvasGuides_ || artboardGuides_) && extrasOn_;
+        e.canvasGuides = canvasGuides_;
+        e.artboardGuides = artboardGuides_;
         e.grid = viewExtras_.grid && extrasOn_;
         canvas->setExtras(e);
     }
@@ -3794,6 +3856,7 @@ CanvasWidget* MainWindow::newDocument(int width, int height, bool whiteBackgroun
     } else {
         doc.addLayer(tr("Calque 1").toStdString());
     }
+    if (const auto styles = defaultTextStyles()) doc.textStyles = *styles; // Texte › Enregistrer les styles de texte par défaut
     auto* session = new Session(std::move(doc), tr("Nouveau"));
     session->setUntitledName(tr("Sans titre %1").arg(++untitledCounter_));
     return addCanvas(session);
@@ -5254,6 +5317,9 @@ void MainWindow::currentChanged()
     navigatorPanel_->setCanvas(currentCanvas());
     histogramPanel_->setSession(s);
     notesPanel_->setSession(s);
+    layerCompsPanel_->setSession(s);
+    characterStylesPanel_->setSession(s);
+    paragraphStylesPanel_->setSession(s);
     pathsPanel_->setSession(s);
     optionsBar_->showCount(s ? &s->doc() : nullptr);
     syncArtboardOptions();
@@ -6451,8 +6517,8 @@ void MainWindow::updateActions()
         const bool missing = !missingFonts(s).isEmpty();
         commands_[QStringLiteral("type.replaceAllMissingFonts")]->setEnabled(missing);
         commands_[QStringLiteral("type.resolveMissingFonts")]->setEnabled(missing);
-        commands_[QStringLiteral("type.saveDefaultTypeStyles")]->setEnabled(text);
-        commands_[QStringLiteral("type.loadDefaultTypeStyles")]->setEnabled(text && QSettings().contains(QStringLiteral("type/defaultStyles")));
+        commands_[QStringLiteral("type.saveDefaultTypeStyles")]->setEnabled(s);
+        commands_[QStringLiteral("type.loadDefaultTypeStyles")]->setEnabled(s && defaultTextStyles().has_value());
         for (QToolButton* b : optionsBar_->findChildren<QToolButton*>(QStringLiteral("textWarp"))) b->setEnabled(text || (currentCanvas() && currentCanvas()->isEditingText()));
         // Affichage › Format des pixels : le préréglage du document actif ; Correction grisée pour des pixels carrés
         {
@@ -6571,6 +6637,12 @@ void MainWindow::updateActions()
         commands_[QStringLiteral("layer.new.frameFromLayers")]->setEnabled(unframed);
         commands_[QStringLiteral("layer.frame.convert")]->setEnabled(layer && (layer->shape || layer->text) && d && img::frameOf(*d, d->active()) < 0);
         commands_[QStringLiteral("view.show.artboardNames")]->setEnabled(boards);
+        commands_[QStringLiteral("file.export.artboardsToFiles")]->setEnabled(boards);
+        commands_[QStringLiteral("file.export.layerCompsToFiles")]->setEnabled(d && !d->comps.list.empty());
+        commands_[QStringLiteral("file.export.artboardsToPdf")]->setEnabled(boards);
+        commands_[QStringLiteral("view.fitArtboardOnScreen")]->setEnabled(d && img::artboardOf(*d, d->active()) >= 0);
+        commands_[QStringLiteral("view.clearSelectedArtboardGuides")]->setEnabled(
+            d && img::withoutArtboardGuides(*d, img::artboardOf(*d, d->active())).size() != d->guides.size());
     }
     commands_[QStringLiteral("layer.new.backgroundFromLayer")]->setEnabled(s && !s->doc().hasBackground() && layer && !layer->group);
     for (const char* id : {"layer.layerMask.delete", "layer.layerMask.apply", "layer.layerMask.enabled", "layer.layerMask.linked"})

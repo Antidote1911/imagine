@@ -7,10 +7,12 @@
 
 #include <string>
 #include <utility>
+#include <vector>
 
 namespace img {
 
 class Document;
+struct Guide;
 
 // Tailles prédéfinies de la barre d'options (celles de PhotoCraft) : nom, largeur, hauteur
 struct ArtboardPreset {
@@ -41,6 +43,20 @@ int artboardFromGroup(Document& doc, int g, Artboard board);
 // Calque › Nouveau › Plan de travail d'après des calques… : les calques choisis (hors plans de travail) vont dans un
 // nouveau plan, à leur étendue ou de la taille w × h centrée sur eux (0 : leur étendue) ; -1 en cas d'échec
 int artboardFromLayers(Document& doc, std::string name, int w, int h, Artboard board);
+// Fichier › Exportation › Plans de travail vers fichiers… et vers PDF : le plan b seul, à sa taille. overlapping :
+// avec les plans visibles au-dessus de lui qui le chevauchent (sinon son seul contenu) ; background faux : un fond
+// blanc est laissé de côté (le reste du plan est alors transparent), comme PhotoCraft. Pixels RVBA prémultipliés,
+// ligne après ligne, à la taille du plan
+std::vector<uint8_t> renderArtboard(const Document& doc, int b, bool overlapping, bool background);
+// Les noms des fichiers d'export des plans boards (dans cet ordre) : « <préfixe><nom du plan> », sans séparateur ni
+// numéro (PhotoCraft) ; spaceToDash : les espaces deviennent « - » (PNG, JPEG, BMP, Targa, TIFF) ; les caractères
+// qu'un nom de fichier ne peut pas porter deviennent « _ » ; un nom déjà pris par un plan précédent, sans tenir
+// compte de la casse, reçoit « -2 », « -3 »…
+std::vector<std::string> artboardFileNames(const Document& doc, const std::vector<int>& boards, const std::string& prefix, bool spaceToDash);
+// Repère de plan de travail (PhotoCraft) : un repère qui passe à l'intérieur d'un plan (strictement entre ses bords)
+bool isArtboardGuide(const Document& doc, const Guide& g);
+// Effacer les repères du plan de travail sélectionné : les repères du document sans ceux du plan b
+std::vector<Guide> withoutArtboardGuides(const Document& doc, int b);
 // « Plan de travail n » : le premier numéro libre
 std::string nextArtboardName(const Document& doc, const std::string& base);
 

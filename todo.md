@@ -11,7 +11,7 @@ l'avancement. On commence par la base (section 0), puis on remonte la liste.
 - `[x]` fait dans Imagine, `[ ]` à faire.
 - Inventaire tiré du dépôt `storytold/photocraft` : catalogue des menus (670 commandes), liste des outils
   (71), tables de formats, `docs/gaps.md`.
-- Avancement : menus 545/676, outils 71/71.
+- Avancement : menus 556/676, outils 71/71.
 
 ## 0. La base
 
@@ -293,9 +293,8 @@ Fait :
       Enregistrer… grisés ; mise en page et taille des légendes reprises de PhotoCraft
 - [ ] Colonne d'icônes : un panneau sorti n'y revient pas par glisser-déposer (Photoshop l'accepte) ; il y
       revient quand on le ferme, alors que Photoshop le fait disparaître de l'espace de travail
-- [ ] Panneaux : pas de bouton « Réduire en icônes » (double flèche) en tête des colonnes ; Actions,
-      Compositions de calques et Formes sont vides (« Pas encore
-      disponible ») ; la barre d'état reste au bas de la fenêtre, alors que Photoshop et PhotoCraft la mettent au
+- [ ] Panneaux : pas de bouton « Réduire en icônes » (double flèche) en tête des colonnes ; le panneau
+      Actions est vide (« Pas encore disponible ») ; la barre d'état reste au bas de la fenêtre, alors que Photoshop et PhotoCraft la mettent au
       bas de la zone du document
 
 - [ ] Masques de fusion : pendant la transformation d'un masque délié seul, l'aperçu montre la partie qui bouge en
@@ -456,8 +455,7 @@ Fait :
       poignées pour le redimensionner à la souris (la taille se règle dans la barre) ; un clic dans un plan le
       déplace au lieu de passer à l'outil Déplacement sur une partie vide ; le fond ne se choisit pas encore (blanc ; le
       panneau Propriétés du plan manque) ; un plan est fusionné comme un groupe isolé, pas en passe-transmission ; le
-      dehors des plans n'est pas gris comme le plan de montage de Photoshop ; Fichier › Exportation › Plans de
-      travail… reste grisé ; la duplication d'un plan à côté de l'original n'est pas faite
+      dehors des plans n'est pas gris comme le plan de montage de Photoshop ; la duplication d'un plan à côté de l'original n'est pas faite
 - [ ] Outil Image (règles de PhotoCraft) : Imagine n'a pas d'objets dynamiques, l'image d'un cadre reste un calque
       de pixels (de texte, de forme…) ; plusieurs calques pris dans un cadre forment un
       groupe (Photoshop en fait un objet dynamique) ; « Convertir en cadre » donne à un texte un cadre rectangulaire
@@ -701,6 +699,19 @@ Fait :
       remplissages et outils de peinture
 - [ ] Calques vers fichiers : types BMP, JPEG, TIFF et PNG-24 seulement (PDF, PSD, Targa et PNG-8 grisés),
       sans options de format (qualité JPEG, compression TIFF) ni profil ICC
+- [ ] Styles de caractères et de paragraphes : un style s'applique à tout le calque de texte (Imagine n'a pas de
+      mise en forme par plage) ; un style de paragraphe ne retient que les réglages du panneau Paragraphe (Photoshop y
+      met aussi les formats de caractères) ; « Aucun » garde la mise en forme du calque ; les boîtes d'options n'ont
+      qu'une page (pas de couleur ni de fonctions OpenType) ; pas de menu de panneau ; libellés traduits de l'anglais
+- [ ] Compositions de calques (règles de PhotoCraft) : la case « Sélection de compositions de calques d'objets
+      dynamiques » est grisée (pas d'objets dynamiques) ; le menu du panneau s'ouvre par clic droit (pas de bouton de
+      menu en tête du panneau) ; Compositions de calques vers fichiers écrit BMP, JPEG, PDF, TIFF et PNG-24 (PSD, Targa
+      et PNG-8 grisés, pas de profil ICC) ; libellés français traduits de l'anglais, pas relevés sur un Photoshop
+      français
+- [ ] Plans de travail vers fichiers et vers PDF (règles de PhotoCraft) : types BMP, JPEG, PDF, TIFF et PNG-24
+      (PSD, Targa et PNG-8 grisés), sans profil ICC (case grisée) ; les Options de nom n'ont pas de choix de style de
+      police ; les plans qui chevauchent sont fusionnés dans l'image (PhotoCraft les écrit en groupes dans un PSD) ;
+      libellés français des deux boîtes traduits de l'anglais, pas relevés sur un Photoshop français
 - [ ] Appliquer une image et Opérations : pas de Masque (case présente et grisée) ; sources limitées aux
       calques de pixels et aux documents ouverts de même taille ; Appliquer une image cible le calque, pas
       une couche ni un masque
@@ -875,10 +886,10 @@ de Photoshop, à relire avec un vrai Photoshop français sous les yeux).
 - [x] Exporter sous… — `Ctrl+Alt+Shift+W`
 - [x] Préférences d'exportation…
 - [ ] Enregistrer pour le web (hérité)… — `Ctrl+Alt+Shift+S`
-- [ ] Plans de travail vers fichiers…
-- [ ] Plans de travail vers PDF…
+- [x] Plans de travail vers fichiers…
+- [x] Plans de travail vers PDF…
 - [x] Calques vers fichiers…
-- [ ] Compositions de calques vers fichiers…
+- [x] Compositions de calques vers fichiers…
 - [x] Tables de correspondance des couleurs…
 - [ ] Ensembles de données sous forme de fichiers…
 - [x] Tracés vers Illustrator…
@@ -1324,8 +1335,8 @@ de Photoshop, à relire avec un vrai Photoshop français sous les yeux).
 - [x] Panneau Caractère
 - [x] Panneau Paragraphe
 - [x] Panneau Glyphes
-- [ ] Panneau Styles de caractères
-- [ ] Panneau Styles de paragraphes
+- [x] Panneau Styles de caractères
+- [x] Panneau Styles de paragraphes
 
 **Lissage**
 
@@ -1581,7 +1592,7 @@ de Photoshop, à relire avec un vrai Photoshop français sous les yeux).
 - [x] Zoom arrière — `Ctrl+-`
 - [x] Taille écran — `Ctrl+0`
 - [x] Ajuster le ou les calques à l'écran
-- [ ] Ajuster le plan de travail à l'écran
+- [x] Ajuster le plan de travail à l'écran
 - [x] 100 % — `Ctrl+1`
 - [x] 200 %
 - [x] Taille d'impression
@@ -1621,7 +1632,7 @@ de Photoshop, à relire avec un vrai Photoshop français sous les yeux).
 - [x] Grille — `Ctrl+'`
 - [x] Repères — `Ctrl+;`
 - [x] Repères de la zone de travail
-- [ ] Repères de plan de travail
+- [x] Repères de plan de travail
 - [x] Noms des plans de travail
 - [x] Comptage
 - [x] Repères commentés
@@ -1650,7 +1661,7 @@ de Photoshop, à relire avec un vrai Photoshop français sous les yeux).
 - [x] Verrouiller les repères — `Ctrl+Alt+;`
 - [x] Effacer les repères
 - [x] Effacer les repères sélectionnés
-- [ ] Effacer les repères du plan de travail sélectionné
+- [x] Effacer les repères du plan de travail sélectionné
 - [x] Effacer les repères de la zone de travail
 - [x] Nouveau repère…
 - [x] Nouvelle disposition de repères…
@@ -1708,7 +1719,7 @@ Entre Affichage et Fenêtre, comme dans Photoshop depuis la version 22 (absent d
 - [x] Formes
 - [x] Couches
 - [x] Caractère
-- [ ] Styles de caractères
+- [x] Styles de caractères
 - [x] Source de duplication
 - [x] Couleur — `F6`
 - [x] Glyphes
@@ -1716,14 +1727,14 @@ Entre Affichage et Fenêtre, comme dans Photoshop depuis la version 22 (absent d
 - [x] Histogramme
 - [x] Historique
 - [x] Informations — `F8`
-- [ ] Compositions de calques
+- [x] Compositions de calques
 - [x] Calques — `F7`
 - [x] Journal des mesures
 - [x] Touches de modification
 - [x] Navigation
 - [x] Annotations
 - [x] Paragraphe
-- [ ] Styles de paragraphes
+- [x] Styles de paragraphes
 - [x] Tracés
 - [x] Motifs
 - [x] Propriétés

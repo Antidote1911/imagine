@@ -67,6 +67,9 @@ struct TextContent {
     float indentLeft = 0, indentRight = 0, indentFirst = 0; // retraits en points
     float spaceBefore = 0, spaceAfter = 0;                  // espace avant et après un paragraphe, en points
     bool hyphenate = false;                                 // Césure
+    // Panneaux Styles de caractères et de paragraphes : le nom des styles du calque (vide : Aucun ; style de
+    // paragraphe de base)
+    std::string charStyle, paraStyle;
     bool has(Style s) const { return styles & s; }
     // Réglages de caractère (police, corps, couleur, lissage et ceux du panneau Caractère) repris de o
     void takeCharacter(const TextContent& o)

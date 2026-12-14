@@ -33,6 +33,200 @@
     </message>
 </context>
 <context>
+    <name>ArtboardExport</name>
+    <message>
+        <source>« %1 » n&apos;a pas pu être exporté :
+%2</source>
+        <translation>&quot;%1&quot; could not be exported:
+%2</translation>
+    </message>
+    <message>
+        <source>« %1 » n&apos;a pas pu être exporté.</source>
+        <translation>&quot;%1&quot; could not be exported.</translation>
+    </message>
+    <message>
+        <source>Parcourir…</source>
+        <translation>Browse…</translation>
+    </message>
+    <message>
+        <source>Destination</source>
+        <translation>Destination</translation>
+    </message>
+    <message>
+        <source>Exporter les plans de travail sélectionnés</source>
+        <translation>Export Selected Artboards</translation>
+    </message>
+    <message>
+        <source>Inclure les zones de chevauchement</source>
+        <translation>Include Overlapping Areas</translation>
+    </message>
+    <message>
+        <source>Contenu de plan de travail uniquement</source>
+        <translation>Artboard Content Only</translation>
+    </message>
+    <message>
+        <source>Inclure l&apos;arrière-plan dans l&apos;exportation</source>
+        <translation>Include Background in Export</translation>
+    </message>
+    <message>
+        <source>Destination :</source>
+        <translation>Destination:</translation>
+    </message>
+    <message>
+        <source>Préfixe du nom de fichier :</source>
+        <translation>File Name Prefix:</translation>
+    </message>
+    <message>
+        <source>Exporter :</source>
+        <translation>Export:</translation>
+    </message>
+    <message>
+        <source>Inclure le nom du plan de travail</source>
+        <translation>Include Artboard Name</translation>
+    </message>
+    <message>
+        <source>Options de nom…</source>
+        <translation>Name Options…</translation>
+    </message>
+    <message>
+        <source>Options de nom</source>
+        <translation>Name Options</translation>
+    </message>
+    <message>
+        <source> pt</source>
+        <translation> pt</translation>
+    </message>
+    <message>
+        <source>Blanc</source>
+        <translation>White</translation>
+    </message>
+    <message>
+        <source>Noir</source>
+        <translation>Black</translation>
+    </message>
+    <message>
+        <source>Autre…</source>
+        <translation>Other…</translation>
+    </message>
+    <message>
+        <source>Police :</source>
+        <translation>Font:</translation>
+    </message>
+    <message>
+        <source>Taille :</source>
+        <translation>Size:</translation>
+    </message>
+    <message>
+        <source>Couleur du texte :</source>
+        <translation>Text Color:</translation>
+    </message>
+    <message>
+        <source>Sélecteur de couleurs (couleur du texte)</source>
+        <translation>Color Picker (Text Color)</translation>
+    </message>
+    <message>
+        <source>Extension de la zone de travail :</source>
+        <translation>Canvas Extension:</translation>
+    </message>
+    <message>
+        <source>Sélecteur de couleurs (couleur de l&apos;extension de la zone de travail)</source>
+        <translation>Color Picker (Canvas Extension Color)</translation>
+    </message>
+    <message>
+        <source>Exportation impossible</source>
+        <translation>Export Failed</translation>
+    </message>
+    <message>
+        <source>Le dossier « %1 » n&apos;existe pas.</source>
+        <translation>The folder &quot;%1&quot; does not exist.</translation>
+    </message>
+    <message>
+        <source>Exécuter</source>
+        <translation>Run</translation>
+    </message>
+    <message>
+        <source>Plans de travail vers fichiers</source>
+        <translation>Artboards to Files</translation>
+    </message>
+    <message>
+        <source>Qualité :</source>
+        <translation>Quality:</translation>
+    </message>
+    <message>
+        <source>Inclure le profil ICC</source>
+        <translation>Include ICC Profile</translation>
+    </message>
+    <message>
+        <source>Type de fichier :</source>
+        <translation>File Type:</translation>
+    </message>
+    <message numerus="yes">
+        <source>Le script Plans de travail vers fichiers a abouti (%n fichier(s)).</source>
+        <translation>
+            <numerusform>Artboards to Files was successful (%n file).</numerusform>
+            <numerusform>Artboards to Files was successful (%n files).</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Plans de travail vers PDF</source>
+        <translation>Artboards to PDF</translation>
+    </message>
+    <message>
+        <source>Document à plusieurs pages</source>
+        <translation>Multi-Page Document</translation>
+    </message>
+    <message>
+        <source>Un document par plan de travail</source>
+        <translation>Document Per Artboard</translation>
+    </message>
+    <message>
+        <source>ZIP</source>
+        <translation>ZIP</translation>
+    </message>
+    <message>
+        <source>JPEG</source>
+        <translation>JPEG</translation>
+    </message>
+    <message>
+        <source>Document :</source>
+        <translation>Document:</translation>
+    </message>
+    <message>
+        <source>Codage :</source>
+        <translation>Encoding:</translation>
+    </message>
+    <message numerus="yes">
+        <source>Le script Plans de travail vers PDF a abouti (%n fichier(s)).</source>
+        <translation>
+            <numerusform>Artboards to PDF was successful (%n file).</numerusform>
+            <numerusform>Artboards to PDF was successful (%n files).</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Deux compositions de calques donnent le même nom de fichier « %1 ».</source>
+        <translation>Two layer comps give the same file name &quot;%1&quot;.</translation>
+    </message>
+    <message>
+        <source>Compositions de calques vers fichiers</source>
+        <translation>Layer Comps to Files</translation>
+    </message>
+    <message>
+        <source>Sélection uniquement</source>
+        <translation>Selection Only</translation>
+    </message>
+    <message>
+        <source>Index</source>
+        <translation>Index</translation>
+    </message>
+    <message numerus="yes">
+        <source>Le script Compositions de calques vers fichiers a abouti (%n fichier(s)).</source>
+        <translation>
+            <numerusform>Layer Comps to Files was successful (%n file).</numerusform>
+            <numerusform>Layer Comps to Files was successful (%n files).</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
     <name>BlendModes</name>
     <message>
         <source>Normal</source>
@@ -2763,6 +2957,133 @@ or drop a file in the window.</translation>
     </message>
 </context>
 <context>
+    <name>LayerCompsPanel</name>
+    <message>
+        <source>Mettre à jour la visibilité</source>
+        <translation>Update Visibility</translation>
+    </message>
+    <message>
+        <source>Mettre à jour la position</source>
+        <translation>Update Position</translation>
+    </message>
+    <message>
+        <source>Mettre à jour l&apos;apparence (style de calque)</source>
+        <translation>Update Appearance (Layer Style)</translation>
+    </message>
+    <message>
+        <source>Appliquer la composition de calques précédente</source>
+        <translation>Apply Previous Layer Comp</translation>
+    </message>
+    <message>
+        <source>Appliquer la composition de calques suivante</source>
+        <translation>Apply Next Layer Comp</translation>
+    </message>
+    <message>
+        <source>Mettre à jour la composition de calques</source>
+        <translation>Update Layer Comp</translation>
+    </message>
+    <message>
+        <source>Créer une composition de calques</source>
+        <translation>Create New Layer Comp</translation>
+    </message>
+    <message>
+        <source>Supprimer la composition de calques</source>
+        <translation>Delete Layer Comp</translation>
+    </message>
+    <message>
+        <source>Cette composition ne peut pas être entièrement rétablie : des calques ont été supprimés.</source>
+        <translation>This layer comp cannot be fully restored: some layers were deleted.</translation>
+    </message>
+    <message>
+        <source>Dernier état du document</source>
+        <translation>Last Document State</translation>
+    </message>
+    <message>
+        <source>Nom :</source>
+        <translation>Name:</translation>
+    </message>
+    <message>
+        <source>Appliquer aux calques :</source>
+        <translation>Apply To Layers:</translation>
+    </message>
+    <message>
+        <source>Visibilité</source>
+        <translation>Visibility</translation>
+    </message>
+    <message>
+        <source>Position</source>
+        <translation>Position</translation>
+    </message>
+    <message>
+        <source>Apparence (style de calque)</source>
+        <translation>Appearance (Layer Style)</translation>
+    </message>
+    <message>
+        <source>Sélection de compositions de calques d&apos;objets dynamiques</source>
+        <translation>Smart Object&apos;s Layer Comp Selection</translation>
+    </message>
+    <message>
+        <source>Commentaire :</source>
+        <translation>Comment:</translation>
+    </message>
+    <message>
+        <source>Composition de calques</source>
+        <translation>Layer Comp</translation>
+    </message>
+    <message>
+        <source>Nouvelle composition de calques</source>
+        <translation>New Layer Comp</translation>
+    </message>
+    <message>
+        <source>Rétablir le dernier état du document</source>
+        <translation>Restore Last Document State</translation>
+    </message>
+    <message>
+        <source>Appliquer la composition de calques</source>
+        <translation>Apply Layer Comp</translation>
+    </message>
+    <message>
+        <source>Mettre à jour l&apos;apparence</source>
+        <translation>Update Appearance</translation>
+    </message>
+    <message>
+        <source> copie</source>
+        <translation> copy</translation>
+    </message>
+    <message>
+        <source>Dupliquer la composition de calques</source>
+        <translation>Duplicate Layer Comp</translation>
+    </message>
+    <message>
+        <source>Options de composition de calques</source>
+        <translation>Layer Comp Options</translation>
+    </message>
+    <message>
+        <source>Effacer l&apos;avertissement de composition de calques</source>
+        <translation>Clear Layer Comp Warning</translation>
+    </message>
+    <message>
+        <source>Effacer tous les avertissements de composition de calques</source>
+        <translation>Clear All Layer Comp Warnings</translation>
+    </message>
+    <message>
+        <source>Nouvelle composition de calques…</source>
+        <translation>New Layer Comp…</translation>
+    </message>
+    <message>
+        <source>Composition de calques suivante</source>
+        <translation>Next Layer Comp</translation>
+    </message>
+    <message>
+        <source>Composition de calques précédente</source>
+        <translation>Previous Layer Comp</translation>
+    </message>
+    <message>
+        <source>Options de composition de calques…</source>
+        <translation>Layer Comp Options…</translation>
+    </message>
+</context>
+<context>
     <name>LayerStyleDialog</name>
     <message>
         <source>Style de calque</source>
@@ -4189,6 +4510,14 @@ or drop a file in the window.</translation>
         <translation>Glyphs</translation>
     </message>
     <message>
+        <source>Styles de caractères</source>
+        <translation>Character Styles</translation>
+    </message>
+    <message>
+        <source>Styles de paragraphes</source>
+        <translation>Paragraph Styles</translation>
+    </message>
+    <message>
         <source>Annotations</source>
         <translation>Notes</translation>
     </message>
@@ -4480,6 +4809,10 @@ or drop a file in the window.</translation>
     <message>
         <source>Effacer</source>
         <translation>Clear</translation>
+    </message>
+    <message>
+        <source>Effacer les repères du plan de travail sélectionné</source>
+        <translation>Clear Selected Artboard Guides</translation>
     </message>
     <message>
         <source>Aucun pixel n&apos;est sélectionné.</source>
@@ -13594,6 +13927,225 @@ Do you want to continue?</translation>
     </message>
 </context>
 <context>
+    <name>TextStylesPanel</name>
+    <message>
+        <source>Effacer le remplacement</source>
+        <translation>Clear Override</translation>
+    </message>
+    <message>
+        <source>Redéfinir le style de paragraphe en fusionnant les remplacements</source>
+        <translation>Redefine Paragraph Style by Merging Overrides</translation>
+    </message>
+    <message>
+        <source>Redéfinir le style de caractère en fusionnant les remplacements</source>
+        <translation>Redefine Character Style by Merging Overrides</translation>
+    </message>
+    <message>
+        <source>Créer un style de paragraphe</source>
+        <translation>Create New Paragraph Style</translation>
+    </message>
+    <message>
+        <source>Créer un style de caractère</source>
+        <translation>Create New Character Style</translation>
+    </message>
+    <message>
+        <source>Supprimer le style de paragraphe</source>
+        <translation>Delete Paragraph Style</translation>
+    </message>
+    <message>
+        <source>Supprimer le style de caractère</source>
+        <translation>Delete Character Style</translation>
+    </message>
+    <message>
+        <source>Style de paragraphe de base</source>
+        <translation>Basic Paragraph</translation>
+    </message>
+    <message>
+        <source>Aucun</source>
+        <translation>None</translation>
+    </message>
+    <message>
+        <source>Appliquer le style de paragraphe</source>
+        <translation>Apply Paragraph Style</translation>
+    </message>
+    <message>
+        <source>Appliquer le style de caractère</source>
+        <translation>Apply Character Style</translation>
+    </message>
+    <message>
+        <source>Redéfinir le style de paragraphe</source>
+        <translation>Redefine Paragraph Style</translation>
+    </message>
+    <message>
+        <source>Redéfinir le style de caractère</source>
+        <translation>Redefine Character Style</translation>
+    </message>
+    <message>
+        <source>Style de paragraphe</source>
+        <translation>Paragraph Style</translation>
+    </message>
+    <message>
+        <source>Style de caractère</source>
+        <translation>Character Style</translation>
+    </message>
+    <message>
+        <source>Nouveau style de paragraphe</source>
+        <translation>New Paragraph Style</translation>
+    </message>
+    <message>
+        <source>Nouveau style de caractère</source>
+        <translation>New Character Style</translation>
+    </message>
+    <message>
+        <source>Options de style de paragraphe</source>
+        <translation>Paragraph Style Options</translation>
+    </message>
+    <message>
+        <source>Options de style de caractère</source>
+        <translation>Character Style Options</translation>
+    </message>
+    <message>
+        <source>Nom du style :</source>
+        <translation>Style Name:</translation>
+    </message>
+    <message>
+        <source> pt</source>
+        <translation> pt</translation>
+    </message>
+    <message>
+        <source>(Auto)</source>
+        <translation>(Auto)</translation>
+    </message>
+    <message>
+        <source>Faux gras</source>
+        <translation>Faux Bold</translation>
+    </message>
+    <message>
+        <source>Faux italique</source>
+        <translation>Faux Italic</translation>
+    </message>
+    <message>
+        <source>Capitales</source>
+        <translation>All Caps</translation>
+    </message>
+    <message>
+        <source>Petites capitales</source>
+        <translation>Small Caps</translation>
+    </message>
+    <message>
+        <source>Exposant</source>
+        <translation>Superscript</translation>
+    </message>
+    <message>
+        <source>Indice</source>
+        <translation>Subscript</translation>
+    </message>
+    <message>
+        <source>Souligné</source>
+        <translation>Underline</translation>
+    </message>
+    <message>
+        <source>Barré</source>
+        <translation>Strikethrough</translation>
+    </message>
+    <message>
+        <source>Famille de polices :</source>
+        <translation>Font Family:</translation>
+    </message>
+    <message>
+        <source>Style de police :</source>
+        <translation>Font Style:</translation>
+    </message>
+    <message>
+        <source>Taille :</source>
+        <translation>Size:</translation>
+    </message>
+    <message>
+        <source>Interlignage :</source>
+        <translation>Leading:</translation>
+    </message>
+    <message>
+        <source>Approche :</source>
+        <translation>Tracking:</translation>
+    </message>
+    <message>
+        <source>Échelle verticale :</source>
+        <translation>Vertical Scale:</translation>
+    </message>
+    <message>
+        <source>Échelle horizontale :</source>
+        <translation>Horizontal Scale:</translation>
+    </message>
+    <message>
+        <source>Décalage vertical :</source>
+        <translation>Baseline Shift:</translation>
+    </message>
+    <message>
+        <source>Gauche</source>
+        <translation>Left</translation>
+    </message>
+    <message>
+        <source>Centre</source>
+        <translation>Center</translation>
+    </message>
+    <message>
+        <source>Droite</source>
+        <translation>Right</translation>
+    </message>
+    <message>
+        <source>Aucune</source>
+        <translation>None</translation>
+    </message>
+    <message>
+        <source>Justifier, dernière ligne à gauche</source>
+        <translation>Justify Last Left</translation>
+    </message>
+    <message>
+        <source>Justifier, dernière ligne centrée</source>
+        <translation>Justify Last Centered</translation>
+    </message>
+    <message>
+        <source>Justifier, dernière ligne à droite</source>
+        <translation>Justify Last Right</translation>
+    </message>
+    <message>
+        <source>Tout justifier</source>
+        <translation>Justify All</translation>
+    </message>
+    <message>
+        <source>Césure</source>
+        <translation>Hyphenate</translation>
+    </message>
+    <message>
+        <source>Alignement :</source>
+        <translation>Alignment:</translation>
+    </message>
+    <message>
+        <source>Justification :</source>
+        <translation>Justification:</translation>
+    </message>
+    <message>
+        <source>Retrait de la marge gauche :</source>
+        <translation>Indent Left Margin:</translation>
+    </message>
+    <message>
+        <source>Retrait de la marge droite :</source>
+        <translation>Indent Right Margin:</translation>
+    </message>
+    <message>
+        <source>Retrait de première ligne :</source>
+        <translation>Indent First Line:</translation>
+    </message>
+    <message>
+        <source>Espace avant :</source>
+        <translation>Space Before:</translation>
+    </message>
+    <message>
+        <source>Espace après :</source>
+        <translation>Space After:</translation>
+    </message>
+</context>
+<context>
     <name>ToolBox</name>
     <message>
         <source>Outils</source>
@@ -14121,6 +14673,14 @@ Do you want to continue?</translation>
     <message>
         <source>Le fichier est endommagé (couche illisible).</source>
         <translation>The file is damaged (unreadable channel).</translation>
+    </message>
+    <message>
+        <source>Le fichier est endommagé (styles de texte illisibles).</source>
+        <translation>The file is damaged (unreadable text styles).</translation>
+    </message>
+    <message>
+        <source>Le fichier est endommagé (compositions de calques illisibles).</source>
+        <translation>The file is damaged (unreadable layer comps).</translation>
     </message>
     <message>
         <source>Le fichier est endommagé (repères illisibles).</source>

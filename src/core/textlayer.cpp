@@ -67,7 +67,7 @@ void putS(std::vector<uint8_t>& o, const std::string& s)
 std::vector<uint8_t> encodeText(const TextContent& t)
 {
     std::vector<uint8_t> o;
-    put32(o, 5); // version (2 : réglages du panneau Caractère à la fin ; 3 : puis ceux du panneau Paragraphe ; 4 : OpenType ; 5 : déformation)
+    put32(o, 6); // version (2 : réglages du panneau Caractère à la fin ; 3 : puis ceux du panneau Paragraphe ; 4 : OpenType ; 5 : déformation ; 6 : styles)
     putS(o, t.text);
     putS(o, t.family);
     putS(o, t.style);
@@ -94,6 +94,8 @@ std::vector<uint8_t> encodeText(const TextContent& t)
     o.push_back(t.warpStyle);
     o.push_back(t.warpVertical ? 1 : 0);
     for (float v : {t.warpBend, t.warpHDistort, t.warpVDistort}) putF(o, v);
+    putS(o, t.charStyle);
+    putS(o, t.paraStyle);
     return o;
 }
 
@@ -137,7 +139,7 @@ std::optional<TextContent> decodeText(const uint8_t* p, size_t size)
         return s;
     };
     const uint32_t version = u32();
-    if (version < 1 || version > 5) return std::nullopt;
+    if (version < 1 || version > 6) return std::nullopt;
     TextContent t;
     t.text = str();
     t.family = str();
@@ -177,6 +179,10 @@ std::optional<TextContent> decodeText(const uint8_t* p, size_t size)
         if (t.warpStyle == 1 || t.warpStyle > 16) t.warpStyle = 0; // pas de déformation personnalisée sur un texte
         t.warpVertical = u8() != 0;
         for (float* v : {&t.warpBend, &t.warpHDistort, &t.warpVDistort}) *v = std::clamp(f32(), -100.f, 100.f);
+    }
+    if (version >= 6) {
+        t.charStyle = str();
+        t.paraStyle = str();
     }
     if (!ok || t.size <= 0 || t.size > 10000) return std::nullopt;
     return t;

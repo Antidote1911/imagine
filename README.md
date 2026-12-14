@@ -146,6 +146,8 @@ change it in Edit › Preferences › Interface › UI Language (takes effect on
 - Edit › Search (Ctrl+F: menu commands and tools, accents and case ignored)
 - Edit › Find and Replace Text (all layers or the selected ones, forward or backward, match case, whole word, ignore accents)
 - Photoshop's Color Picker (field and slider for H, S, B, L, a, b, R, G, B; HSB, Lab, RGB, CMYK and hex fields; Only Web Colors)
+- Character Styles and Paragraph Styles panels: create, apply, overrides ("+"), clear override, redefine, options,
+  delete; the styles are kept in the document
 - Type › Replace All Missing Fonts, Resolve Missing Fonts, Save and Load Default Type Styles
 - Type › Warp Text: the fifteen styles, horizontal or vertical, bend and distortions, with live preview
 - Type › OpenType: ligatures, alternates, swash, ordinals, fractions, numerals, stylistic sets
@@ -191,6 +193,11 @@ change it in Edit › Preferences › Interface › UI Language (takes effect on
 - Layer › Delete › Hidden Layers
 - Image › Apply Image and Calculations (new channel, new document or selection)
 - File › Export › Layers to Files (BMP, JPEG, TIFF, PNG-24; visible layers only, trim)
+- File › Export › Artboards to Files (BMP, JPEG, PDF, TIFF, PNG-24) and Artboards to PDF (one multi-page document or
+  one per artboard, ZIP or JPEG encoding): overlapping areas, background, artboard name in a border; View › Fit
+  Artboard on Screen, Show › Artboard Guides, Clear Selected Artboard Guides
+- Layer Comps panel: layer visibility, position and appearance recorded and restored, Last Document State, update one
+  property, warning for deleted layers; File › Export › Layer Comps to Files
 - Layer › Arrange › Reverse; Layer › Quick Export as PNG (the layer alone, trimmed)
 - Image › Duplicate; Layer › Rename Layer; Layer › Matting (Defringe, Remove Black Matte, Remove White Matte)
 - Edit › Stroke (inside, center or outside, mode and opacity)

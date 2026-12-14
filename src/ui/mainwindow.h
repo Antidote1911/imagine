@@ -43,6 +43,8 @@ class QMenuBar;
 class TitleBar;
 class PanelIcons;
 class NotesPanel;
+class LayerCompsPanel;
+class TextStylesPanel;
 class QLabel;
 class QStackedWidget;
 class QTabWidget;
@@ -281,9 +283,12 @@ private:
     class StylePicker* stylesPanel_ = nullptr;
     class ChannelsPanel* channelsPanel_ = nullptr;   // Affichage › Extras
     bool canvasGuides_ = true; // Affichage › Afficher › Repères de la zone de travail
+    bool artboardGuides_ = true; // Affichage › Afficher › Repères de plan de travail
     ViewExtras viewExtras_;
     bool showTargetPath_ = true; // Affichage › Afficher › Tracé cible
     NotesPanel* notesPanel_ = nullptr;
+    LayerCompsPanel* layerCompsPanel_ = nullptr;
+    TextStylesPanel *characterStylesPanel_ = nullptr, *paragraphStylesPanel_ = nullptr;
     PathsPanel* pathsPanel_ = nullptr;
     // Dernières valeurs des boîtes de dialogue des tracés
     PathSelectionChoice pathSelection_;
