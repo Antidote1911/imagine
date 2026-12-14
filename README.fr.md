@@ -72,6 +72,14 @@ lancement).
 - Déplacement basé sur le contenu : glisser une sélection ; sa place d'origine est remplie d'après son
   entourage (Déplacer) ou gardée (Etendre)
 - Pinceau mélangeur (`B`) : une peinture humide qui ramasse et mêle les couleurs du calque
+- Plan de travail (`V`) : tracer des plans de travail (ou les poser d'un clic, aux tailles prédéfinies) qui
+  découpent leurs calques et peignent leur fond ; le canevas s'agrandit pour les contenir ; glisser un plan le déplace
+  avec son contenu
+- Outil Image (`K`) : tracer un cadre (rectangle, ellipse, triangle, polygone, forme personnalisée, avec contour) ;
+  tracé sur un calque, il en fait son image découpée par la forme ; glisser dans un cadre déplace son image
+- Pinceau de réglage (`B`) : peindre un réglage (Niveaux, Courbes, Exposition…) là où on le veut ; le trait crée
+  le calque de réglage et peint son masque (Ajouter, Soustraire), « Choisir un objet » le pose sur un objet d'un clic,
+  Incrustation montre les zones peintes
 - Pinceau de sélection (`L`) : un trait de forme peint la sélection (Alt soustrait)
 - Forme d'historique artistique (`Y`) : des touches orientées peignent l'état d'historique source, en huit styles
 - Lasso magnétique (`L`) : le contour se colle aux bords de l'image en suivant le pointeur

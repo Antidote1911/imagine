@@ -15,6 +15,7 @@
 #include "core/fill.h"
 #include "core/pattern.h"
 #include "core/retouch.h"
+#include "core/adjust.h"
 
 #include <QColor>
 #include <QPointer>
@@ -64,6 +65,23 @@ struct ToolInfo {
 };
 
 const ToolInfo& toolInfo(Tool tool);
+// Liste « Réglage » du Pinceau de réglage, dans l'ordre de Photoshop (séparateurs après Grain, Exposition et
+// Correction sélective) ; sans réglage d'Imagine, l'entrée est grisée (Lumière, Couleur et vibrance par la Vibrance)
+struct AdjustmentBrushEntry {
+    const char* label; // à traduire dans le contexte « Tools »
+    std::optional<img::Adjustment::Kind> kind;
+    bool separatorAfter = false;
+};
+const std::vector<AdjustmentBrushEntry>& adjustmentBrushEntries();
+// Rang de l'entrée d'un réglage, ou -1
+int adjustmentBrushEntryOf(img::Adjustment::Kind kind);
+// Un calque de réglage de la liste devenu actif y choisit son réglage, une fois par calque (règle de PhotoCraft) ;
+// rend vrai si l'entrée a changé
+struct ToolState;
+namespace img {
+struct Layer;
+}
+bool followAdjustmentLayer(ToolState& tools, const img::Layer* active);
 QString toolName(Tool tool);
 // Groupes de la barre d'outils : un bouton par groupe, les autres outils du groupe dans son menu.
 const std::vector<std::vector<Tool>>& toolGroups();
@@ -359,6 +377,27 @@ struct ToolState {
         return t == Tool::Rectangle || t == Tool::EllipseShape || t == Tool::Triangle || t == Tool::Polygon || t == Tool::Star || t == Tool::Line ||
                t == Tool::CustomShape;
     }
+    // Outil Image (cadres), réglages de la barre d'options (ordre et valeurs de PhotoCraft) : forme des nouveaux cadres
+    // (0 Rectangle, 1 Ellipse, 2 Triangle, 3 Polygone, 4 Forme personnalisée), rayon des coins, côtés et étoile du
+    // polygone, forme personnalisée et contour (aucun par défaut ; 1 px, centré)
+    struct FrameSettings {
+        int shape = 0;
+        double radius = 0;
+        ShapeSettings s = [] {
+            ShapeSettings t;
+            t.strokeAlign = img::StrokeAlign::Center;
+            return t;
+        }();
+    } frame;
+    static Tool frameShapeTool(int shape);
+    // Outil Plan de travail : taille du prochain plan (celle de « iPhone 8/7/6 » au départ, comme PhotoCraft), mode
+    // « Ajouter un nouveau plan de travail » (un clic pose un plan), et la taille du plan choisi, que la barre montre
+    struct ArtboardSettings {
+        int width = 750, height = 1334;
+        bool adding = false;
+        std::optional<QSize> board;
+    } artboard;
+    ShapeSettings frameShapeSettings() const; // réglages de forme du cadre, rayon compris
     // Forme de l'outil tool dans le rectangle (x, y, w, h) ; le Trait va de (x, y) à (x + w, y + h)
     static img::Path shapePath(Tool tool, const ShapeSettings& s, double x, double y, double w, double h);
     // Outils Texte : réglages de la barre d'options (police, style, taille, lissage, alignement) pour le texte
@@ -389,6 +428,14 @@ struct ToolState {
         bool transformControls = false;
     } move;
     // Pinceau de sélection : sa propre forme (200 px, nette, opacité 100 %, comme PhotoCraft) et Ajouter/Soustraire
+    // Outil Pinceau de réglage (Photoshop 2025) : le réglage choisi (rang dans adjustmentBrushEntries()), Ajouter ou
+    // Soustraire, la forme (100 px, dureté 0 %, relevés par PhotoCraft), « Choisir un objet » (une fois), Incrustation
+    struct AdjustmentBrushSettings {
+        img::BrushSettings brush{.size = 100, .hardness = 0};
+        int entry = 4; // Niveaux : Lumière, que Photoshop choisit d'abord, n'est pas fait
+        bool subtract = false, chooseObject = false, overlay = false;
+        uint64_t followed = 0; // calque déjà suivi par la liste (identifiant), pour qu'un choix fait ensuite tienne
+    } adjustmentBrush;
     struct SelectionBrushSettings {
         img::BrushSettings brush{.size = 200, .hardness = 1};
         bool subtract = false;
@@ -420,6 +467,7 @@ struct ToolState {
     bool painting() const
     {
         return tool == Tool::Brush || tool == Tool::Pencil || tool == Tool::Eraser || tool == Tool::CloneStamp || tool == Tool::PatternStamp || tool == Tool::HistoryBrush ||
+               tool == Tool::AdjustmentBrush ||
                tool == Tool::ArtHistoryBrush || tool == Tool::MixerBrush ||
                tool == Tool::Healing || tool == Tool::SpotHealing || tool == Tool::Remove ||
                retouching();
@@ -442,6 +490,7 @@ struct ToolState {
         if (tool == Tool::PatternStamp) return patternStamp;
         if (tool == Tool::QuickSelection) return quick.brush;
         if (tool == Tool::SelectionBrush) return selectionBrush.brush;
+        if (tool == Tool::AdjustmentBrush) return adjustmentBrush.brush;
         return tool == Tool::Eraser ? eraser : tool == Tool::Pencil ? pencil : brush;
     }
 };

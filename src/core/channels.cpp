@@ -14,11 +14,17 @@ const LayerMask* viewedMask(const Document& doc)
     const Layer* l = doc.activeLayer();
     return l && l->mask ? &*l->mask : nullptr;
 }
+const LayerMask* tintedMask(const Document& doc)
+{
+    if (!doc.maskTint) return nullptr;
+    const Layer* l = doc.activeLayer();
+    return l && l->adjustment && l->mask ? &*l->mask : nullptr;
+}
 } // namespace
 
 bool viewIsPlain(const Document& doc)
 {
-    if (viewedMask(doc)) return false;
+    if (viewedMask(doc) || tintedMask(doc)) return false;
     if (!doc.colorShown[0] || !doc.colorShown[1] || !doc.colorShown[2]) return false;
     for (const AlphaChannel& c : doc.channels)
         if (c.visible) return false;
@@ -86,6 +92,23 @@ void compositeView(const Document& doc, Rect r, uint8_t* out, std::ptrdiff_t str
                 if (!a) continue;
                 const int keep = 255 - a;
                 for (int k = 0; k < 3; ++k) p[k] = static_cast<uint8_t>((doc.maskOverlayColor[static_cast<size_t>(k)] * a + p[k] * keep + 127) / 255);
+                p[3] = static_cast<uint8_t>((255 * a + p[3] * keep + 127) / 255);
+            }
+        }
+    }
+    // Pinceau de réglage, « Incrustation » : magenta à 50 % là où le masque révèle le réglage
+    if (const LayerMask* m = tintedMask(doc)) {
+        std::vector<uint8_t> mrow(static_cast<size_t>(r.w));
+        for (int y = 0; y < r.h; ++y) {
+            readMaskRow(*m, r.x, r.y + y, r.w, mrow.data());
+            uint8_t* p = out + y * stride;
+            for (int x = 0; x < r.w; ++x, p += 4) {
+                const int a = (mrow[static_cast<size_t>(x)] + 1) / 2;
+                if (!a) continue;
+                const int keep = 255 - a;
+                p[0] = static_cast<uint8_t>((255 * a + p[0] * keep + 127) / 255);
+                p[1] = static_cast<uint8_t>((p[1] * keep + 127) / 255);
+                p[2] = static_cast<uint8_t>((255 * a + p[2] * keep + 127) / 255);
                 p[3] = static_cast<uint8_t>((255 * a + p[3] * keep + 127) / 255);
             }
         }

@@ -176,6 +176,10 @@ ChannelHistograms layerHistograms(const Plane& layer, const Rect& area);
 Adjustment autoLevels(const ChannelHistograms& h, const AutoOptions& o);
 // Le même réglage en Courbes : par couche, les deux extrémités et, si le gamma bouge, le point du milieu
 Adjustment levelsToCurves(const Adjustment& levels);
+// Outil Pinceau de réglage : le réglage d'un calque qu'il crée, déjà visible (valeurs relevées par PhotoCraft sur
+// Photoshop, pas les valeurs neutres de Calque › Nouveau calque de réglage). La Correspondance de la couleur part sans
+// table : le look intégré de Photoshop n'est pas à nous
+Adjustment adjustmentBrushStart(Adjustment::Kind kind);
 
 // Egaliser : histogramme des trois couches (pondéré par la sélection si fromSelection), courbe cumulée
 // appliquée à toute la zone choisie (la sélection, ou tout le calque si wholeLayer)

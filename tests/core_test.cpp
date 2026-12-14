@@ -6,6 +6,8 @@
 #include "wasmbuilder.h"
 #include "ffbuilder.h"
 #include "core/filterfactory.h"
+#include "core/artboard.h"
+#include "core/frame.h"
 #include <chrono>
 #include <filesystem>
 #include <fstream>
@@ -6865,6 +6867,132 @@ static void testFilterFactory()
     }
 }
 
+void testAdjustmentBrush()
+{
+    // Valeurs de départ des calques du Pinceau de réglage (relevées par PhotoCraft) : déjà visibles
+    using K = Adjustment::Kind;
+    const Adjustment lv = adjustmentBrushStart(K::Levels);
+    CHECK(lv.kind == K::Levels && std::abs(lv.levelsMaster.inBlack * 255 - 20) < 1e-3f && std::abs(lv.levelsMaster.inWhite * 255 - 220) < 1e-3f);
+    const Adjustment cv = adjustmentBrushStart(K::Curves);
+    CHECK(cv.curveMaster.size() == 3 && std::abs(cv.curveMaster[1].second * 255 - 191) < 1e-3f);
+    CHECK(adjustmentBrushStart(K::Exposure).exposure == 1 && adjustmentBrushStart(K::Vibrance).vibrance == 100);
+    CHECK(adjustmentBrushStart(K::HueSaturation).saturation == 30);
+    CHECK((adjustmentBrushStart(K::ColorBalance).balance[1] == std::array<float, 3>{20, -15, 15}));
+    CHECK(adjustmentBrushStart(K::ChannelMixer).mixer[0][0] == 0.8f && adjustmentBrushStart(K::SelectiveColor).selective[0][1] == 100);
+    CHECK(adjustmentBrushStart(K::Posterize).levels == 4 && adjustmentBrushStart(K::Threshold).threshold == 128);
+    // Niveaux de départ : un gris moyen change
+    {
+        Plane p;
+        p.pixels.fillRect({0, 0, 1, 1}, {100, 100, 100, 255});
+        applyAdjustment(p, {0, 0, 1, 1}, lv, Mask{});
+        CHECK(p.pixels.pixel(0, 0).r != 100);
+    }
+
+    // Incrustation : magenta à 50 % là où le masque du calque de réglage actif révèle le réglage
+    Document d(20, 10);
+    d.addLayer("Fond");
+    d.layer(0).pixels.fillRect({0, 0, 20, 10}, {0, 0, 0, 255});
+    const int adj = d.addLayer("Niveaux 1");
+    d.layer(adj).adjustment = std::make_shared<const Adjustment>(Adjustment{.kind = K::Invert});
+    d.layer(adj).mask = LayerMask(0);
+    d.layer(adj).mask->pixels.fillRect({10, 0, 10, 10}, {255, 255, 255, 255});
+    d.setActive(adj);
+    CHECK(viewIsPlain(d));
+    d.maskTint = true;
+    CHECK(!viewIsPlain(d));
+    std::vector<uint8_t> out(20 * 10 * 4);
+    compositeView(d, d.bounds(), out.data(), 20 * 4);
+    CHECK(out[0] == 0 && out[1] == 0 && out[2] == 0);                   // masqué : l'image seule (noir)
+    const uint8_t* shown = &out[15 * 4];                                 // révélé : le négatif (blanc) teinté de magenta
+    CHECK(shown[0] == 255 && shown[1] == 127 && shown[2] == 255 && shown[3] == 255);
+    d.setActive(0); // un calque de pixels actif : pas d'incrustation
+    CHECK(viewIsPlain(d));
+}
+
+void testFrames()
+{
+    // Cadre autour d'un calque : le calque devient son image, découpée par la forme du cadre
+    Document d(40, 20);
+    d.addLayer("Fond");
+    d.layer(0).pixels.fillRect({0, 0, 40, 20}, {255, 255, 255, 255});
+    const int red = d.addLayer("Rouge");
+    d.layer(red).pixels.fillRect({0, 0, 40, 20}, {255, 0, 0, 255});
+    const int f = makeFrame(d, rectShape(10, 5, 10, 10), std::nullopt, "Cadre Rouge", red);
+    CHECK(f == 2 && d.active() == 2 && d.layer(f).frame && d.layer(f).group && !d.layer(f).expanded);
+    CHECK(d.layer(red).depth == 1 && frameContent(d, f) == red && frameOf(d, red) == f && frameOf(d, 0) == -1);
+    CHECK(d.validTree());
+    std::vector<uint8_t> px(4);
+    d.composite({12, 8, 1, 1}, px.data(), 4);
+    CHECK(px[0] == 255 && px[1] == 0); // dans le cadre : l'image
+    d.composite({2, 2, 1, 1}, px.data(), 4);
+    CHECK(px[0] == 255 && px[1] == 255); // hors du cadre : le fond
+    CHECK(frameAt(d, 12, 8) == f && frameAt(d, 2, 2) == -1);
+    // Un nouveau calque, l'image active, va au-dessus du cadre et non dedans
+    d.setActive(red);
+    const int above = d.addLayer("Calque 2");
+    CHECK(above == 3 && d.layer(above).depth == 0 && frameContent(d, f) == red);
+    d.removeLayer(above);
+    // Cadre vide avec un contour : le contour seul, au-dessus du calque actif
+    d.setActive(0);
+    ShapeStroke st;
+    st.width = 2;
+    st.color = {0, 0, 1};
+    st.align = StrokeAlign::Inside;
+    const int e = makeFrame(d, rectShape(30, 5, 8, 8), st, "Cadre 1");
+    CHECK(e == 1 && frameContent(d, e) == -1 && d.layer(e).depth == 0);
+    d.composite({30, 8, 1, 1}, px.data(), 4);
+    CHECK(px[2] == 255 && px[0] == 0); // le bord : le contour bleu
+    d.composite({34, 9, 1, 1}, px.data(), 4);
+    CHECK(px[0] == 255 && px[1] == 255 && px[2] == 255); // l'intérieur d'un cadre vide : transparent
+    // Supprimer les calques vides garde le cadre vide
+    deleteEmptyLayers(d);
+    CHECK(d.layerCount() == 4 && d.layer(e).frame);
+    // Enregistrement : le cadre et son contour sont relus
+    const std::vector<uint8_t> bytes = encodeDocument(d);
+    Document back(1, 1);
+    std::string error;
+    CHECK(decodeDocument(bytes.data(), bytes.size(), back, error));
+    CHECK(back.layerCount() == 4 && back.layer(e).frame && back.layer(e).stroke && back.layer(3).frame && !back.layer(0).frame);
+}
+
+void testArtboards()
+{
+    // Premier plan de travail sur un document à Arrière-plan : il prend l'Arrière-plan (devenu « Calque 0 »)
+    Document d(40, 30);
+    d.addLayer("Arrière-plan");
+    d.layer(0).background = true;
+    d.layer(0).pixels.fillRect({0, 0, 40, 30}, {255, 0, 0, 255});
+    const int b = makeArtboard(d, {5, 5, 20, 10}, Artboard{}, "Plan de travail 1", true);
+    CHECK(b == 1 && d.layerCount() == 2 && d.layer(b).artboard && d.layer(b).group);
+    CHECK(!d.layer(0).background && d.layer(0).depth == 1 && d.layer(0).name == "Calque 0" && artboardOf(d, 0) == b);
+    CHECK(d.validTree() && d.width() == 40 && d.height() == 30);
+    std::vector<uint8_t> px(4);
+    d.composite({10, 10, 1, 1}, px.data(), 4);
+    CHECK(px[0] == 255 && px[1] == 0 && px[3] == 255); // dans le plan : son calque
+    d.composite({30, 20, 1, 1}, px.data(), 4);
+    CHECK(px[3] == 0); // hors du plan : rien
+    CHECK(artboardAt(d, 10, 10) == b && artboardAt(d, 30, 20) == -1);
+    // Un plan vide au fond noir, à gauche du canevas : tout le document se décale pour le montrer
+    Artboard black;
+    black.background = Artboard::Background::Black;
+    const int c = makeArtboard(d, {-30, 0, 20, 10}, black, nextArtboardName(d, "Plan de travail"), true);
+    CHECK(d.layer(c).name == "Plan de travail 2" && d.width() == 70 && d.height() == 30);
+    CHECK(d.layer(c).artboard->rect == (Rect{0, 0, 20, 10}) && d.layer(b).artboard->rect == (Rect{35, 5, 20, 10}));
+    d.composite({5, 5, 1, 1}, px.data(), 4);
+    CHECK(px[0] == 0 && px[3] == 255); // le fond noir
+    d.composite({40, 10, 1, 1}, px.data(), 4);
+    CHECK(px[0] == 255 && px[3] == 255); // le calque a suivi le décalage
+    // Déplacer le plan déplace son contenu et son rectangle
+    d.moveLayerBy(b, 5, 0);
+    CHECK(d.layer(b).artboard->rect.x == 40);
+    // Enregistrement
+    const std::vector<uint8_t> bytes = encodeDocument(d);
+    Document back(1, 1);
+    std::string error;
+    CHECK(decodeDocument(bytes.data(), bytes.size(), back, error));
+    CHECK(back.layer(c).artboard && back.layer(c).artboard->background == Artboard::Background::Black && back.layer(b).artboard->rect.x == 40);
+}
+
 int main()
 {
     testTranslate();
@@ -6981,6 +7109,9 @@ int main()
     testBackground();
     testPlugins();
     testFilterFactory();
+    testAdjustmentBrush();
+    testFrames();
+    testArtboards();
     testBeautyRetouch();
     if (failures) {
         std::printf("%d échec(s)\n", failures);

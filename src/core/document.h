@@ -113,6 +113,9 @@ public:
     // les masques du document (règle de PhotoCraft ; gardées dans le fichier, hors de l'historique)
     std::array<uint8_t, 3> maskOverlayColor{255, 0, 0};
     uint8_t maskOverlayOpacity = 50;
+    // Outil Pinceau de réglage, « Incrustation » : les zones que le masque du calque de réglage actif révèle, teintées
+    // de magenta à 50 % (règle de PhotoCraft) ; affichage seulement, hors du fichier
+    bool maskTint = false;
     GlobalLight light; // Éclairage global des styles de calque
     double resolution = 72.0; // pixels par pouce (Taille de l'image, Nouveau document)
     MeasurementScale scale;   // Image › Analyse › Définir l'échelle de mesure (dans l'historique et le fichier)

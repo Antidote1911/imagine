@@ -41,7 +41,7 @@ constexpr int kLinkWidth = 12;
 constexpr int kLockRole = Qt::UserRole + 4; // bits de img::Lock
 constexpr int kLockWidth = 22;
 constexpr int kDepthRole = Qt::UserRole + 5;    // profondeur dans les groupes
-constexpr int kGroupRole = Qt::UserRole + 6;    // 0 : calque ; 1 : groupe fermé ; 2 : groupe ouvert
+constexpr int kGroupRole = Qt::UserRole + 6;    // 0 : calque ; 1 : groupe fermé ; 2 : groupe ouvert ; 3 : cadre
 constexpr int kSelectedRole = Qt::UserRole + 7; // sélectionné avec le calque actif
 constexpr int kShownRole = Qt::UserRole + 8;    // faux : un groupe parent est masqué (œil estompé)
 constexpr int kBackgroundRole = Qt::UserRole + 9; // calque Arrière-plan
@@ -54,6 +54,7 @@ constexpr int kColorRole = Qt::UserRole + 15;     // couleur du calque (0 : aucu
 constexpr int kLinkedRole = Qt::UserRole + 16;    // lié à un calque sélectionné : chaînon en bout de ligne
 constexpr int kFxRole = Qt::UserRole + 14;        // calque avec style : 1 liste fermée, 2 ouverte
 constexpr int kTextRole = Qt::UserRole + 17;      // calque de texte
+constexpr int kArtboardRole = Qt::UserRole + 18;  // plan de travail
 constexpr int kFxWidth = 34;
 constexpr int kClipIndent = 16;
 constexpr int kIndent = 16, kArrowWidth = 16, kFolderW = 24;
@@ -283,11 +284,13 @@ public:
         const bool mask = hasMask(index);
         const int state = index.data(kMaskStateRole).toInt();
         if (isGroup(index)) { // triangle et dossier
+            // Un cadre est une seule ligne, sans triangle, avec l'icône de l'outil Image (comme Photoshop)
+            const bool frame = index.data(kGroupRole).toInt() == 3;
             const QRect a = arrowBox(r, index);
             const QString arrow = index.data(kGroupRole).toInt() == 2 ? QStringLiteral("chevron-down") : QStringLiteral("chevron-right");
-            p->drawPixmap(a.center().x() - 6, a.center().y() - 6, icons::pixmap(arrow, 12, QColor(0xd2, 0xd2, 0xd6)));
+            if (!frame) p->drawPixmap(a.center().x() - 6, a.center().y() - 6, icons::pixmap(arrow, 12, QColor(0xd2, 0xd2, 0xd6)));
             const QRect f = layerBox(r, index);
-            p->drawPixmap(f.center().x() - 9, f.center().y() - 9, icons::pixmap(QStringLiteral("folder"), 18, QColor(0xd2, 0xd2, 0xd6)));
+            p->drawPixmap(f.center().x() - 9, f.center().y() - 9, icons::pixmap(frame || index.data(kArtboardRole).toBool() ? QStringLiteral("frame") : QStringLiteral("folder"), 18, QColor(0xd2, 0xd2, 0xd6)));
             if (mask && selected && !(state & 4)) { // le groupe est la cible (et non son masque)
                 p->setPen(Qt::white);
                 p->drawRect(f.adjusted(-1, 3, 0, -4));
@@ -945,6 +948,7 @@ void LayersPanel::rebuild()
         item->setData(kBackgroundRole, l.background);
         item->setData(kAdjustmentRole, l.adjustment != nullptr || l.fill != nullptr);
         item->setData(kTextRole, l.text != nullptr);
+        item->setData(kArtboardRole, l.artboard.has_value());
         item->setData(kDepthRole, filtering() ? 0 : l.depth); // liste filtrée : à plat
         {
             const auto siblings = doc.childrenOf(doc.parentOf(i));
@@ -952,7 +956,7 @@ void LayersPanel::rebuild()
             const bool base = !l.clipped && at != siblings.end() && at + 1 != siblings.end() && doc.layer(*(at + 1)).clipped;
             item->setData(kClipRole, l.clipped && at != siblings.begin() ? 1 : base ? 2 : 0);
         }
-        item->setData(kGroupRole, l.group ? (l.expanded ? 2 : 1) : 0);
+        item->setData(kGroupRole, l.frame ? 3 : l.group ? (l.expanded ? 2 : 1) : 0);
         item->setData(kSelectedRole, i != doc.active() && doc.isSelected(i));
         item->setData(kShownRole, doc.parentOf(i) < 0 || doc.shown(doc.parentOf(i)));
         item->setData(kColorRole, int(l.color));
@@ -1140,6 +1144,7 @@ void LayersPanel::clicked(int row, Click what)
         return;
     }
     if (what == Click::Expand) {
+        if (session_->doc().layer(i).frame) return; // un cadre ne s'ouvre pas
         session_->setGroupExpanded(i, !session_->doc().layers()[static_cast<size_t>(i)].expanded);
         return;
     }

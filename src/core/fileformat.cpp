@@ -224,7 +224,7 @@ std::vector<uint8_t> encodeDocument(const Document& doc)
             w.compressed(t->px.data(), t->px.size());
         }
         w.u8(l.locks); // ajoutés en fin de bloc : une version plus ancienne les ignore
-        w.u8(static_cast<uint8_t>((l.group ? 1 : 0) | (l.expanded ? 2 : 0) | (l.background ? 4 : 0) | (l.clipped ? 8 : 0)));
+        w.u8(static_cast<uint8_t>((l.group ? 1 : 0) | (l.expanded ? 2 : 0) | (l.background ? 4 : 0) | (l.clipped ? 8 : 0) | (l.frame ? 16 : 0)));
         w.u32(static_cast<uint32_t>(l.depth));
         w.u8(l.fillOpacity);
         w.u8(l.color);
@@ -286,6 +286,20 @@ std::vector<uint8_t> encodeDocument(const Document& doc)
             c = w.beginChunk("LSTK");
             const std::vector<uint8_t> bytes = encodeStroke(*l.stroke);
             w.bytes(bytes.data(), bytes.size());
+            w.endChunk(c);
+        }
+        // Plan de travail du groupe qui précède : rectangle, fond, couleur « Autre »
+        if (l.artboard) {
+            c = w.beginChunk("LART");
+            w.i32(l.artboard->rect.x);
+            w.i32(l.artboard->rect.y);
+            w.i32(l.artboard->rect.w);
+            w.i32(l.artboard->rect.h);
+            w.u8(static_cast<uint8_t>(l.artboard->background));
+            w.u8(l.artboard->color.r);
+            w.u8(l.artboard->color.g);
+            w.u8(l.artboard->color.b);
+            w.u8(l.artboard->color.a);
             w.endChunk(c);
         }
         // Style du calque qui précède (une ancienne version ignore le bloc)
@@ -612,6 +626,7 @@ bool decodeDocument(const uint8_t* data, size_t size, Document& doc, std::string
                 l.expanded = flags & 2;
                 l.background = flags & 4;
                 l.clipped = flags & 8;
+                l.frame = l.group && (flags & 16);
                 const uint32_t depth = c.u32();
                 if (depth > 1000) return fail(img::translate("core", "Le fichier est endommagé (imbrication des groupes invalide)."));
                 l.depth = static_cast<int>(depth);
@@ -684,6 +699,18 @@ bool decodeDocument(const uint8_t* data, size_t size, Document& doc, std::string
             const auto stroke = decodeStroke(c.take(c.left()), static_cast<size_t>(len));
             if (!stroke) return fail(img::translate("core", "Le fichier est endommagé (contour de forme illisible)."));
             layers.back().stroke = *stroke;
+        } else if (is("LART")) {
+            if (layers.empty() || !layers.back().group) return fail(img::translate("core", "Le fichier est endommagé (plan de travail sans groupe)."));
+            Artboard a;
+            a.rect.x = c.i32();
+            a.rect.y = c.i32();
+            a.rect.w = c.i32();
+            a.rect.h = c.i32();
+            a.background = static_cast<Artboard::Background>(std::min<uint8_t>(c.u8(), 3));
+            a.color = {c.u8(), c.u8(), c.u8(), c.u8()};
+            if (!c.ok() || a.rect.w <= 0 || a.rect.h <= 0 || a.rect.w > kMaxDocumentSide || a.rect.h > kMaxDocumentSide)
+                return fail(img::translate("core", "Le fichier est endommagé (plan de travail illisible)."));
+            layers.back().artboard = a;
         } else if (is("LADV")) {
             if (layers.empty()) return fail(img::translate("core", "Le fichier est endommagé (options de fusion sans calque)."));
             AdvancedBlending a;

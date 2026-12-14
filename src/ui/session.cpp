@@ -1,4 +1,7 @@
 #include "session.h"
+
+#include "core/artboard.h"
+#include "core/frame.h"
 #include "core/align.h"
 #include "core/objectselect.h"
 #include "textrender.h"
@@ -723,6 +726,8 @@ void Session::setActiveLayer(int i)
     if (doc_.maskView) {
         doc_.maskView = 0; // et l'affichage, l'image
         emit pixelsChanged(docRect());
+    } else if (doc_.maskTint) {
+        emit pixelsChanged(docRect()); // l'incrustation du Pinceau de réglage suit le calque actif
     }
     syncLayerPath();
     emit layersChanged();
@@ -3968,6 +3973,101 @@ int Session::newAdjustmentLayer(const img::Adjustment& adj, const QString& name,
 {
     return newContentLayer([&adj](img::Layer& l) { l.adjustment = std::make_shared<const img::Adjustment>(adj); }, name, kindName, mode,
                            opacityPercent, commitNow);
+}
+
+int Session::newAdjustmentBrushLayer(const img::Adjustment& adj, const QString& name, const QString& kindName)
+{
+    const bool selected = doc_.hasSelection();
+    const int at = newAdjustmentLayer(adj, name, kindName, img::BlendMode::Normal, 100, false);
+    if (!selected) {
+        doc_.layer(at).mask = img::LayerMask(0); // rien n'est révélé avant le trait
+        emit pixelsChanged(docRect());
+    }
+    return at;
+}
+
+bool Session::adjustmentBrushObject(std::optional<QPointF> point, QRect rect, const img::Adjustment& adj, const QString& name, bool intoActive,
+                                    bool subtract)
+{
+    const int w = doc_.width(), h = doc_.height();
+    const std::optional<img::QuickRegion> region =
+        point ? img::objectAt(smartSampler(doc_, true), w, h, static_cast<float>(point->x()), static_cast<float>(point->y()))
+              : img::objectSelect(smartSampler(doc_, true), w, h, toRect(rect.intersected(docRect())));
+    if (!region) {
+        commit(tr("Pinceau de réglage"));
+        return false;
+    }
+    int at = doc_.active();
+    if (!intoActive) {
+        // Au-dessus du calque actif ; la sélection reste où elle est
+        at = doc_.addLayer(name.toStdString());
+        img::Layer& l = doc_.layer(at);
+        l.adjustment = std::make_shared<const img::Adjustment>(adj);
+        l.mask = img::LayerMask(0);
+        editingMask_ = true;
+    }
+    img::LayerMask& m = *doc_.layer(at).mask;
+    const img::Rect b = region->bounds.intersected(doc_.bounds());
+    std::vector<uint8_t> px(static_cast<size_t>(b.w) * b.h * 4);
+    const img::Rect local = b.translated(-m.x, -m.y);
+    m.pixels.readRect(local, px.data(), static_cast<std::ptrdiff_t>(b.w) * 4);
+    const uint8_t v = subtract ? 0 : 255;
+    for (int y = 0; y < b.h; ++y)
+        for (int x = 0; x < b.w; ++x) {
+            const int rx = b.x + x - region->bounds.x, ry = b.y + y - region->bounds.y;
+            if (region->coverage[static_cast<size_t>(ry) * region->bounds.w + rx] < 128) continue; // bord net, comme Photoshop
+            uint8_t* p = &px[(static_cast<size_t>(y) * b.w + x) * 4];
+            p[0] = p[1] = p[2] = v;
+            p[3] = 255;
+        }
+    m.pixels.writeRect(local, px.data(), static_cast<std::ptrdiff_t>(b.w) * 4);
+    emit layersChanged();
+    emit pixelsChanged(QRect(b.x, b.y, b.w, b.h));
+    commit(intoActive ? tr("Pinceau de réglage") : tr("Nouveau calque de réglage"));
+    return true;
+}
+
+int Session::makeArtboard(const QRect& r, const QString& name)
+{
+    const QSize before = docRect().size();
+    const int b = img::makeArtboard(doc_, toRect(r), img::Artboard{}, name.toStdString(), true);
+    const int shown = doc_.active();
+    editingMask_ = false;
+    geometryChanged(before, tr("Nouveau plan de travail"));
+    return b == shown ? b : shown;
+}
+
+void Session::setArtboardRect(int i, const QRect& r)
+{
+    if (i < 0 || i >= doc_.layerCount() || !doc_.layer(i).artboard || r.isEmpty() || toRect(r) == doc_.layer(i).artboard->rect) return;
+    const QSize before = docRect().size();
+    doc_.layer(i).artboard->rect = toRect(r);
+    img::fitCanvasToArtboards(doc_);
+    geometryChanged(before, tr("Modifier le plan de travail"));
+}
+
+void Session::fitArtboards(const QString& label)
+{
+    const QSize before = docRect().size();
+    img::fitCanvasToArtboards(doc_);
+    geometryChanged(before, label);
+}
+
+int Session::makeFrame(const img::Path& outline, std::optional<img::ShapeStroke> stroke, const QString& name, int content)
+{
+    const int f = img::makeFrame(doc_, outline, std::move(stroke), name.toStdString(), content);
+    editingMask_ = false;
+    emit pixelsChanged(docRect());
+    emit layersChanged();
+    commit(tr("Nouveau cadre"));
+    return f;
+}
+
+void Session::setMaskTint(bool on)
+{
+    if (doc_.maskTint == on) return;
+    doc_.maskTint = on;
+    emit pixelsChanged(docRect());
 }
 
 int Session::newFillLayer(const img::FillContent& fill, const QString& name, const QString& kindName, img::BlendMode mode, int opacityPercent,

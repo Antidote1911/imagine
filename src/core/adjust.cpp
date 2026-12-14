@@ -1186,6 +1186,25 @@ Adjustment autoLevels(const Plane& layer, const Rect& area, AutoLevels kind)
     return autoLevels(layerHistograms(layer, area), AutoOptions{.algorithm = kind});
 }
 
+Adjustment adjustmentBrushStart(Adjustment::Kind kind)
+{
+    using K = Adjustment::Kind;
+    Adjustment a{.kind = kind};
+    switch (kind) {
+    case K::Levels: a.levelsMaster = {20 / 255.0f, 220 / 255.0f, 1, 0, 1}; break;
+    case K::Curves: a.curveMaster = {{0.0f, 0.0f}, {127 / 255.0f, 191 / 255.0f}, {1.0f, 1.0f}}; break;
+    case K::Exposure: a.exposure = 1; break;
+    case K::Vibrance: a.vibrance = 100; break;
+    case K::HueSaturation: a.saturation = 30; break;
+    case K::ColorBalance: a.balance[1] = {20, -15, 15}; break; // tons moyens
+    case K::ChannelMixer: a.mixer[0] = {0.8f, 0.1f, 0.1f, 0.05f}; break;
+    case K::SelectiveColor: a.selective[0] = {-20, 100, -60, 40}; break; // Rouges, méthode relative
+    default: break; // Noir et blanc, Filtre photo (Réchauffement 85, 25 %), Isohélie (4), Seuil (128), Courbe de transfert
+                    // (noir vers blanc), Négatif : les valeurs par défaut
+    }
+    return a;
+}
+
 Adjustment levelsToCurves(const Adjustment& levels)
 {
     Adjustment a{.kind = Adjustment::Kind::Curves};

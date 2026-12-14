@@ -90,8 +90,14 @@ namespace {
 std::pair<int, int> insertionPoint(const std::vector<Layer>& layers, int active)
 {
     if (layers.empty()) return {0, 0};
+    // Un calque pris dans un cadre compte pour son cadre : le nouveau calque va au-dessus du cadre
+    for (int k = active + 1; k < static_cast<int>(layers.size()) && layers[static_cast<size_t>(active)].depth > 0; ++k)
+        if (layers[static_cast<size_t>(k)].depth < layers[static_cast<size_t>(active)].depth) {
+            if (layers[static_cast<size_t>(k)].frame) return insertionPoint(layers, k);
+            break;
+        }
     const Layer& a = layers[static_cast<size_t>(active)];
-    if (a.group && a.expanded) return {active, a.depth + 1};
+    if (a.group && a.expanded && !a.frame) return {active, a.depth + 1};
     return {active + 1, a.depth};
 }
 } // namespace
@@ -627,6 +633,7 @@ void Document::moveLayerBy(int i, int dx, int dy)
             l.mask->y += dy;
         }
         if (l.vmask && l.vmask->linked) translatePath(l.vmask->path, dx, dy);
+        if (l.artboard) l.artboard->rect = l.artboard->rect.translated(dx, dy);
         if (l.text) {
             TextContent t = *l.text;
             t.m[4] += dx;
@@ -730,6 +737,8 @@ bool Document::hasContent(Rect r) const
                         if (c.pixels.tile(tx, ty)) return true;
             }
         }
+        // Le fond d'un plan de travail remplit son rectangle
+        if (l.artboard && l.artboard->fill().a && !r.intersected(l.artboard->rect).empty()) return true;
         if (l.group) continue;
         const Rect local = r.translated(-l.x, -l.y);
         for (int ty = floorDiv(local.y, kTile); ty <= floorDiv(local.bottom() - 1, kTile); ++ty)
@@ -1330,6 +1339,26 @@ void Document::drawLayer(int i, Rect r, uint8_t* out, std::ptrdiff_t stride, uin
         return;
     }
 
+    if (l.group && l.artboard) {
+        // Plan de travail : son fond, puis ses calques, le tout découpé à son rectangle
+        const Rect in = r.intersected(l.artboard->rect);
+        if (in.empty()) return;
+        const std::ptrdiff_t ts = static_cast<std::ptrdiff_t>(in.w) * 4;
+        std::vector<uint8_t> tmp(static_cast<size_t>(in.w) * in.h * 4, 0);
+        const Rgba8 bg = l.artboard->fill();
+        if (bg.a)
+            for (size_t k = 0; k < tmp.size(); k += 4) tmp[k] = bg.r, tmp[k + 1] = bg.g, tmp[k + 2] = bg.b, tmp[k + 3] = bg.a;
+        {
+            const IsolatedScope scope(true);
+            compositeInto(i, in, tmp.data(), ts);
+        }
+        for (int y = 0; y < in.h; ++y) {
+            uint8_t* t = tmp.data() + y * ts;
+            blendRow(out + (in.y - r.y + y) * stride + (in.x - r.x) * 4, t, in.w, opacity, blend == BlendMode::PassThrough ? BlendMode::Normal : blend, in.x,
+                     in.y + y);
+        }
+        return;
+    }
     if (l.group) {
         const std::ptrdiff_t ts = static_cast<std::ptrdiff_t>(r.w) * 4;
         if (blend == BlendMode::PassThrough && opacity == 255 && !rows.any()) {
@@ -1357,6 +1386,21 @@ void Document::drawLayer(int i, Rect r, uint8_t* out, std::ptrdiff_t stride, uin
                     for (int x = 0; x < r.w; ++x)
                         for (int k = 0; k < 4; ++k) t[x * 4 + k] = mul255(t[x * 4 + k], values[x]);
                 blendRow(o, t, r.w, opacity, blend, r.x, r.y + y);
+            }
+        }
+        // Cadre : son contour par-dessus son image, le long de sa forme (PhotoCraft)
+        if (l.frame && l.stroke && l.vmask && l.vmask->enabled && l.stroke->width > 0 && l.stroke->opacity > 0) {
+            const ShapeStroke& st = *l.stroke;
+            const std::vector<float> cov = strokeCoverage(l.vmask->path, st, r);
+            std::vector<uint8_t> row(static_cast<size_t>(r.w) * 4);
+            for (int y = 0; y < r.h; ++y) {
+                for (int x = 0; x < r.w; ++x) {
+                    const float a = cov[static_cast<size_t>(y) * static_cast<size_t>(r.w) + static_cast<size_t>(x)] * st.opacity;
+                    uint8_t* m = row.data() + static_cast<size_t>(x) * 4;
+                    m[3] = static_cast<uint8_t>(std::lround(std::clamp(a, 0.0f, 1.0f) * 255));
+                    for (int k = 0; k < 3; ++k) m[k] = mul255(static_cast<unsigned>(std::lround(std::clamp(st.color[static_cast<size_t>(k)], 0.0f, 1.0f) * 255)), m[3]);
+                }
+                blendRow(out + y * stride, row.data(), r.w, opacity, BlendMode::Normal, r.x, r.y + y);
             }
         }
         return;
@@ -1507,7 +1551,7 @@ int deleteEmptyLayers(Document& doc)
         if (!doc.isGroup(i)) continue;
         bool all = true;
         for (int c : doc.childrenOf(i)) all = all && empty[static_cast<size_t>(c)];
-        empty[static_cast<size_t>(i)] = all;
+        empty[static_cast<size_t>(i)] = all && !doc.layer(i).frame; // un cadre vide attend son image : il reste
     }
     const uint64_t activeUid = doc.activeLayer() ? doc.activeLayer()->uid : 0;
     int removed = 0;
@@ -1557,6 +1601,21 @@ void mapDocumentPoints(Document& doc, const std::function<std::pair<double, doub
             if (swaps) g.vertical = !g.vertical;
             g.position = g.vertical ? mx : my;
         }
+    }
+    // Plans de travail : comme les tranches, le rectangle qui contient l'image des quatre coins
+    for (int i = 0; i < doc.layerCount(); ++i) {
+        if (!doc.layer(i).artboard) continue;
+        Rect& b = doc.layer(i).artboard->rect;
+        double x0 = 1e300, y0 = 1e300, x1 = -1e300, y1 = -1e300;
+        for (const auto& [cx, cy] : {std::pair<double, double>{b.x, b.y}, {b.x + b.w, b.y}, {b.x, b.y + b.h}, {b.x + b.w, b.y + b.h}}) {
+            const auto [mx, my] = f(cx, cy);
+            x0 = std::min(x0, mx);
+            y0 = std::min(y0, my);
+            x1 = std::max(x1, mx);
+            y1 = std::max(y1, my);
+        }
+        const int ix = static_cast<int>(std::lround(x0)), iy = static_cast<int>(std::lround(y0));
+        b = {ix, iy, std::max(1, static_cast<int>(std::lround(x1)) - ix), std::max(1, static_cast<int>(std::lround(y1)) - iy)};
     }
     // Tranches : le rectangle qui contient l'image des quatre coins, arrondi aux pixels
     for (Slice& s : doc.slices) {

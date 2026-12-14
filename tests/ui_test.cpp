@@ -17,6 +17,8 @@
 #include "searchdialog.h"
 #include "historypanel.h"
 #include "imageprocessor.h"
+#include "core/artboard.h"
+#include "core/frame.h"
 #include "core/gif.h"
 #include "newdocdialog.h"
 #include "canvaswidget.h"
@@ -238,8 +240,8 @@ private slots:
         QCOMPARE(canvas->zoom(), 2.0);
         QTest::mouseClick(canvas, Qt::LeftButton, Qt::AltModifier, canvas->rect().center());
         QCOMPARE(canvas->zoom(), 1.0);
-        w.setTool(Tool::Frame); // outil pas encore fait : refusé
-        QCOMPARE(w.tools().tool, Tool::Zoom);
+        // Tous les outils de Photoshop sont faits
+        for (int t = 0; t < static_cast<int>(Tool::Count); ++t) QVERIFY2(toolInfo(static_cast<Tool>(t)).done, qPrintable(toolName(static_cast<Tool>(t))));
 
         // Raccourcis des outils
         QTest::keyClick(&w, Qt::Key_B);
@@ -8135,6 +8137,319 @@ private slots:
         QVERIFY(w.tools().mixerState.reservoir && (*w.tools().mixerState.reservoir)[0] > 0.99f);
         stroke(120, 180);
         QVERIFY(d.layer(0).pixels.pixel(150, 30) == (img::Rgba8{255, 0, 0, 255}));
+    }
+
+    void adjustmentBrush()
+    {
+        MainWindow w;
+        w.resize(1600, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(160, 80, true);
+        QTRY_VERIFY(canvas->width() > 50);
+        Session* s = canvas->session();
+        img::Document& d = s->doc();
+        d.layer(0).pixels.fillRect({0, 0, 160, 80}, {100, 100, 100, 255});
+        d.layer(0).pixels.fillRect({110, 20, 30, 30}, {220, 30, 30, 255}); // un objet rouge pour « Choisir un objet »
+        s->notifyPixels(QRect(0, 0, 160, 80));
+        s->commit(QStringLiteral("Remplir"));
+        const auto at = [&](double x, double y) { return canvas->fromDoc({x, y}).toPoint(); };
+        const auto stroke = [&](double x0, double x1, double y) {
+            QTest::mousePress(canvas, Qt::LeftButton, {}, at(x0, y));
+            for (double x = x0 + 3; x <= x1; x += 3) {
+                QMouseEvent move(QEvent::MouseMove, QPointF(at(x, y)), canvas->mapToGlobal(QPointF(at(x, y))), Qt::NoButton, Qt::LeftButton, {});
+                QApplication::sendEvent(canvas, &move);
+            }
+            QTest::mouseRelease(canvas, Qt::LeftButton, {}, at(x1, y));
+        };
+        const auto label = [&] { return s->history().label(s->history().index()); };
+        const auto maskAt = [&](int layer, int x, int y) { return d.layer(layer).mask->value(x, y); };
+
+        // L'outil est fait, dans le groupe du pinceau ; sa barre d'options : la liste des réglages de Photoshop (Lumière,
+        // Clarté et Grain grisés), Niveaux au départ, Ajouter coché
+        QVERIFY(toolInfo(Tool::AdjustmentBrush).done);
+        w.setTool(Tool::AdjustmentBrush);
+        auto* kind = w.findChild<QComboBox*>(QStringLiteral("adjustmentBrushKind"));
+        QVERIFY(kind && kind->isVisible());
+        QCOMPARE(kind->count(), 18 + 3);
+        auto* model = qobject_cast<QStandardItemModel*>(kind->model());
+        QVERIFY(model && !model->item(0)->isEnabled() && model->item(1)->isEnabled() && !model->item(2)->isEnabled());
+        QCOMPARE(kind->currentText(), QStringLiteral("Niveaux"));
+        auto* add = w.findChild<QToolButton*>(QStringLiteral("adjustmentBrushAdd"));
+        auto* subtract = w.findChild<QToolButton*>(QStringLiteral("adjustmentBrushSubtract"));
+        QVERIFY(add && subtract && add->isChecked() && !subtract->isChecked());
+        QCOMPARE(w.tools().adjustmentBrush.brush.size, 100.0f);
+        w.tools().adjustmentBrush.brush = {.size = 10, .hardness = 1};
+        w.tools().adjustmentBrush.brush.smoothing.amount = 0;
+
+        // Premier trait : un calque « Niveaux 1 » au-dessus, son masque noir sauf le trait (blanc), masque ciblé
+        stroke(10, 60, 20);
+        QCOMPARE(d.layerCount(), 2);
+        QCOMPARE(d.layer(1).name, std::string("Niveaux 1"));
+        QVERIFY(d.layer(1).adjustment && d.layer(1).adjustment->kind == img::Adjustment::Kind::Levels && d.layer(1).mask);
+        QCOMPARE(d.active(), 1);
+        QVERIFY(s->editingMask());
+        QCOMPARE(label(), QStringLiteral("Nouveau calque de réglage"));
+        QCOMPARE(maskAt(1, 30, 20), uint8_t(255));
+        QCOMPARE(maskAt(1, 30, 60), uint8_t(0));
+        QCOMPARE(w.tools().foreground, QColor(Qt::white));
+        std::vector<uint8_t> px(4);
+        d.composite({30, 20, 1, 1}, px.data(), 4);
+        QVERIFY(px[0] != 100); // le réglage de départ se voit sous le trait
+        d.composite({30, 60, 1, 1}, px.data(), 4);
+        QCOMPARE(px[0], uint8_t(100));
+        // Deuxième trait : le même calque, état « Pinceau de réglage »
+        stroke(10, 60, 50);
+        QCOMPARE(d.layerCount(), 2);
+        QCOMPARE(label(), QStringLiteral("Pinceau de réglage"));
+        QCOMPARE(maskAt(1, 30, 50), uint8_t(255));
+        // Soustraire : noir sur blanc, le trait retire le réglage
+        subtract->click();
+        QCOMPARE(w.tools().foreground, QColor(Qt::black));
+        stroke(10, 60, 20);
+        QCOMPARE(maskAt(1, 30, 20), uint8_t(0));
+        add->click();
+        QVERIFY(s->history().index() > 0);
+        s->undo();
+        QCOMPARE(maskAt(1, 30, 20), uint8_t(255));
+
+        // Un autre réglage : un nouveau calque « Courbes 1 » ; la liste suit ensuite le calque actif
+        kind->setCurrentIndex(kind->findText(QStringLiteral("Courbes")));
+        QCOMPARE(w.tools().adjustmentBrush.entry, 5);
+        stroke(10, 40, 70);
+        QCOMPARE(d.layerCount(), 3);
+        QCOMPARE(d.layer(2).name, std::string("Courbes 1"));
+        QVERIFY(d.layer(2).adjustment->kind == img::Adjustment::Kind::Curves);
+        s->setActiveLayer(1);
+        QCOMPARE(kind->currentText(), QStringLiteral("Niveaux"));
+        // Incrustation : les zones révélées du masque actif teintées (affichage seulement)
+        auto* overlay = w.findChild<QCheckBox*>(QStringLiteral("adjustmentBrushOverlay"));
+        QVERIFY(overlay);
+        overlay->setChecked(true);
+        QVERIFY(d.maskTint && !img::viewIsPlain(d));
+        if (const QString out = qEnvironmentVariable("IMAGINE_CAPTURES"); !out.isEmpty()) {
+            QApplication::processEvents();
+            w.grab().save(out + QStringLiteral("/pinceau-de-reglage.png"));
+        }
+        overlay->setChecked(false);
+        QVERIFY(!d.maskTint);
+
+        // Avec une sélection : elle devient le masque du nouveau calque et disparaît
+        kind->setCurrentIndex(kind->findText(QStringLiteral("Négatif")));
+        s->combineSelection(img::Mask::rect(160, 80, {0, 0, 20, 80}), img::Mask::Op::Replace, QStringLiteral("Rectangle de sélection"));
+        stroke(70, 90, 70);
+        const int neg = d.active();
+        QVERIFY(d.layer(neg).adjustment->kind == img::Adjustment::Kind::Invert);
+        QVERIFY(!d.hasSelection());
+        QCOMPARE(maskAt(neg, 5, 40), uint8_t(255));  // la sélection
+        QCOMPARE(maskAt(neg, 80, 70), uint8_t(255)); // le trait
+        QCOMPARE(maskAt(neg, 50, 40), uint8_t(0));
+
+        // Choisir un objet : un clic sur l'objet rouge le met dans le masque d'un nouveau calque, à bord net ; le bouton
+        // revient ensuite
+        kind->setCurrentIndex(kind->findText(QStringLiteral("Exposition")));
+        auto* choose = w.findChild<QToolButton*>(QStringLiteral("adjustmentBrushChooseObject"));
+        QVERIFY(choose);
+        choose->click();
+        QVERIFY(w.tools().adjustmentBrush.chooseObject);
+        const int before = d.layerCount();
+        QTest::mouseClick(canvas, Qt::LeftButton, {}, at(125, 35));
+        QCOMPARE(d.layerCount(), before + 1);
+        const int obj = d.active();
+        QVERIFY(d.layer(obj).adjustment->kind == img::Adjustment::Kind::Exposure);
+        QCOMPARE(maskAt(obj, 125, 35), uint8_t(255));
+        QCOMPARE(maskAt(obj, 20, 10), uint8_t(0));
+        QCOMPARE(label(), QStringLiteral("Nouveau calque de réglage"));
+        QVERIFY(!w.tools().adjustmentBrush.chooseObject && !choose->isChecked());
+    }
+
+    void frameTool()
+    {
+        MainWindow w;
+        w.resize(1600, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(160, 80, true);
+        QTRY_VERIFY(canvas->width() > 50);
+        Session* s = canvas->session();
+        img::Document& d = s->doc();
+        const auto at = [&](double x, double y) { return canvas->fromDoc({x, y}).toPoint(); };
+        const auto drag = [&](QPointF a, QPointF b, Qt::KeyboardModifiers mods = {}) {
+            QTest::mousePress(canvas, Qt::LeftButton, mods, at(a.x(), a.y()));
+            for (int k = 1; k <= 4; ++k) {
+                const QPointF p = a + (b - a) * (k / 4.0);
+                QMouseEvent move(QEvent::MouseMove, QPointF(at(p.x(), p.y())), canvas->mapToGlobal(QPointF(at(p.x(), p.y()))), Qt::NoButton, Qt::LeftButton, mods);
+                QApplication::sendEvent(canvas, &move);
+            }
+            QTest::mouseRelease(canvas, Qt::LeftButton, mods, at(b.x(), b.y()));
+        };
+        const auto label = [&] { return s->history().label(s->history().index()); };
+
+        QVERIFY(toolInfo(Tool::Frame).done);
+        w.setTool(Tool::Frame);
+        // Barre d'options : Rectangle choisi ; côtés et rapport d'étoile pour le seul Polygone
+        auto* rect = w.findChild<QToolButton*>(QStringLiteral("frameShape0"));
+        auto* poly = w.findChild<QToolButton*>(QStringLiteral("frameShape3"));
+        auto* sides = w.findChild<QSpinBox*>(QStringLiteral("frameSides"));
+        auto* radius = w.findChild<QDoubleSpinBox*>(QStringLiteral("frameRadius"));
+        QVERIFY(rect && poly && sides && radius && rect->isVisible() && rect->isChecked());
+        QVERIFY(!sides->isVisible() && radius->isVisible());
+        poly->click();
+        QCOMPARE(w.tools().frame.shape, 3);
+        QVERIFY(sides->isVisible());
+        w.findChild<QToolButton*>(QStringLiteral("frameShape1"))->click();
+        QVERIFY(!radius->isVisible());
+        rect->click();
+
+        // Sur l'Arrière-plan : un cadre vide « Cadre 1 », au-dessus
+        drag({10, 10}, {50, 40});
+        QCOMPARE(d.layerCount(), 2);
+        QVERIFY(d.layer(1).frame && d.layer(1).group);
+        QCOMPARE(d.layer(1).name, std::string("Cadre 1"));
+        QCOMPARE(img::frameContent(d, 1), -1);
+        QCOMPARE(label(), QStringLiteral("Nouveau cadre"));
+        // Glisser dans un cadre vide : le cadre se déplace
+        drag({30, 25}, {40, 25});
+        QCOMPARE(label(), QStringLiteral("Déplacement"));
+        QVERIFY(img::frameAt(d, 55, 25) == 1 && img::frameAt(d, 15, 25) == -1);
+
+        // Sur un calque de pixels : il devient l'image du cadre, découpée par sa forme
+        s->setActiveLayer(0);
+        const int px = d.addLayer("Rouge");
+        d.layer(px).pixels.fillRect({0, 0, 160, 80}, {255, 0, 0, 255});
+        s->notifyPixels(QRect(0, 0, 160, 80));
+        s->commit(QStringLiteral("Calque"));
+        s->setActiveLayer(px);
+        drag({100, 20}, {140, 60});
+        const int f = d.active();
+        QVERIFY(d.layer(f).frame);
+        QCOMPARE(d.layer(f).name, std::string("Cadre Rouge"));
+        QCOMPARE(img::frameContent(d, f), px);
+        std::vector<uint8_t> c(4);
+        d.composite({120, 40, 1, 1}, c.data(), 4);
+        QCOMPARE(c[1], uint8_t(0)); // l'image rouge dans le cadre
+        d.composite({80, 70, 1, 1}, c.data(), 4);
+        QCOMPARE(c[1], uint8_t(255)); // hors du cadre : le blanc du fond
+        // Glisser dans un cadre plein : l'image seule se déplace et devient active
+        const int x0 = d.layer(px).x;
+        drag({120, 40}, {130, 40});
+        QCOMPARE(d.layer(px).x, x0 + 10);
+        QCOMPARE(d.active(), px);
+        QVERIFY(img::frameAt(d, 120, 40) == f);
+        // Un clic dans le cadre le choisit
+        QTest::mouseClick(canvas, Qt::LeftButton, {}, at(110, 30));
+        QCOMPARE(d.active(), f);
+        // Le contour de la barre d'options va aux nouveaux cadres
+        w.tools().frame.s.stroke = Qt::blue;
+        w.tools().frame.s.strokeWidth = 4;
+        s->setActiveLayer(0);
+        drag({60, 50}, {90, 75});
+        QVERIFY(d.activeLayer()->frame && d.activeLayer()->stroke);
+        QCOMPARE(d.activeLayer()->stroke->width, 4.0f);
+        if (const QString out = qEnvironmentVariable("IMAGINE_CAPTURES"); !out.isEmpty()) {
+            QApplication::processEvents();
+            w.grab().save(out + QStringLiteral("/outil-image.png"));
+        }
+        // Annuler retire le cadre
+        const int n = d.layerCount();
+        s->undo();
+        QCOMPARE(d.layerCount(), n - 1);
+    }
+
+    void artboardTool()
+    {
+        MainWindow w;
+        w.resize(1600, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(200, 100, true);
+        QTRY_VERIFY(canvas->width() > 50);
+        Session* s = canvas->session();
+        img::Document& d = s->doc();
+        canvas->zoomTo(1.0, QPointF(canvas->rect().center()));
+        const auto at = [&](double x, double y) { return canvas->fromDoc({x, y}).toPoint(); };
+        const auto drag = [&](QPointF a, QPointF b) {
+            QTest::mousePress(canvas, Qt::LeftButton, {}, at(a.x(), a.y()));
+            for (int k = 1; k <= 4; ++k) {
+                const QPointF p = a + (b - a) * (k / 4.0);
+                QMouseEvent move(QEvent::MouseMove, QPointF(at(p.x(), p.y())), canvas->mapToGlobal(QPointF(at(p.x(), p.y()))), Qt::NoButton, Qt::LeftButton, {});
+                QApplication::sendEvent(canvas, &move);
+            }
+            QTest::mouseRelease(canvas, Qt::LeftButton, {}, at(b.x(), b.y()));
+        };
+        const auto label = [&] { return s->history().label(s->history().index()); };
+
+        QVERIFY(toolInfo(Tool::Artboard).done);
+        w.setTool(Tool::Artboard);
+        auto* preset = w.findChild<QComboBox*>(QStringLiteral("artboardPreset"));
+        auto* width = w.findChild<QSpinBox*>(QStringLiteral("artboardWidth"));
+        auto* height = w.findChild<QSpinBox*>(QStringLiteral("artboardHeight"));
+        auto* add = w.findChild<QToolButton*>(QStringLiteral("artboardAdd"));
+        QVERIFY(preset && width && height && add && preset->isVisible());
+        QCOMPARE(preset->currentText(), QStringLiteral("iPhone 8/7/6")); // la taille du prochain plan
+        QCOMPARE(width->value(), 750);
+
+        // Tracer un plan : il prend l'Arrière-plan, devenu « Calque 0 »
+        drag({20, 10}, {120, 70});
+        QCOMPARE(d.layerCount(), 2);
+        const int b = d.active();
+        QVERIFY(d.layer(b).artboard);
+        QCOMPARE(d.layer(b).name, std::string("Plan de travail 1"));
+        QCOMPARE(d.layer(b).artboard->rect, (img::Rect{20, 10, 100, 60}));
+        QVERIFY(!d.layer(0).background && img::artboardOf(d, 0) == b);
+        QCOMPARE(label(), QStringLiteral("Nouveau plan de travail"));
+        // La barre montre la taille du plan choisi ; la changer le redimensionne
+        QCOMPARE(width->value(), 100);
+        QCOMPARE(preset->currentText(), QStringLiteral("Personnalisé"));
+        height->setValue(80);
+        emit height->editingFinished();
+        QCOMPARE(d.layer(b).artboard->rect, (img::Rect{20, 10, 100, 80}));
+        QCOMPARE(label(), QStringLiteral("Modifier le plan de travail"));
+        w.findChild<QToolButton*>(QStringLiteral("artboardLandscape"))->click();
+        QCOMPARE(d.layer(b).artboard->rect, (img::Rect{20, 10, 100, 80})); // déjà en paysage
+        w.findChild<QToolButton*>(QStringLiteral("artboardPortrait"))->click();
+        QCOMPARE(d.layer(b).artboard->rect, (img::Rect{20, 10, 80, 100}));
+        // Plus haut que le canevas : le canevas s'agrandit
+        QCOMPARE(d.height(), 110);
+
+        // Glisser dans un plan le déplace avec son contenu ; au-delà du bord, le canevas suit
+        const int x0 = d.layer(0).x;
+        drag({50, 50}, {150, 50});
+        QCOMPARE(d.layer(b).artboard->rect.x, 120);
+        QCOMPARE(d.layer(0).x, x0 + 100);
+        QCOMPARE(d.width(), 200);
+        QCOMPARE(label(), QStringLiteral("Déplacement"));
+        drag({150, 50}, {190, 50});
+        QCOMPARE(d.width(), 240);
+
+        // « Ajouter un nouveau plan de travail » : un clic pose un plan de la taille de la barre (sans plan choisi)
+        s->undo();
+        s->undo();
+        s->undo();
+        s->undo();
+        s->undo();
+        s->undo();
+        QCOMPARE(d.layerCount(), 1); // tout annulé
+        QVERIFY(d.layer(0).background);
+        preset->setCurrentIndex(preset->findText(QStringLiteral("Android 1080p")));
+        QCOMPARE(w.tools().artboard.width, 360);
+        add->click();
+        QVERIFY(w.tools().artboard.adding);
+        QTest::mouseClick(canvas, Qt::LeftButton, {}, at(10, 10));
+        const int p = d.active();
+        QVERIFY(d.layer(p).artboard);
+        QCOMPARE(d.layer(p).artboard->rect, (img::Rect{10, 10, 360, 640}));
+        QCOMPARE(d.width(), 370);
+        QCOMPARE(d.height(), 650);
+        add->click();
+        // Les options de l'engrenage sont là, grisées
+        auto* gear = w.findChild<QToolButton*>(QStringLiteral("artboardOptions"));
+        QVERIFY(gear && gear->menu() && gear->menu()->actions().size() == 4 && !gear->menu()->actions().front()->isEnabled());
+        if (const QString out = qEnvironmentVariable("IMAGINE_CAPTURES"); !out.isEmpty()) {
+            canvas->fitToWindow();
+            QApplication::processEvents();
+            w.grab().save(out + QStringLiteral("/outil-plan-de-travail.png"));
+        }
     }
 
     void artHistoryBrush()

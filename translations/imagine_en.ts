@@ -467,6 +467,10 @@
         <translation>Source point set.</translation>
     </message>
     <message>
+        <source>Plan de travail</source>
+        <translation>Artboard</translation>
+    </message>
+    <message>
         <source>Impossible d&apos;utiliser cet outil : les pixels du calque sont verrouillés.</source>
         <translation>Cannot use this tool: the layer pixels are locked.</translation>
     </message>
@@ -573,6 +577,26 @@
     <message>
         <source>Impossible d&apos;utiliser %1, car l&apos;état d&apos;historique ne contient pas de calque correspondant.</source>
         <translation>Cannot use %1 because the history state does not contain a matching layer.</translation>
+    </message>
+    <message>
+        <source>Cadre %1</source>
+        <translation>%1 Frame</translation>
+    </message>
+    <message>
+        <source>Cadre</source>
+        <translation>Frame</translation>
+    </message>
+    <message>
+        <source>Pinceau de réglage</source>
+        <translation>Adjustment Brush</translation>
+    </message>
+    <message>
+        <source>Nouveau calque de réglage</source>
+        <translation>New Adjustment Layer</translation>
+    </message>
+    <message>
+        <source>Impossible de trouver un objet à sélectionner. Le contraste des bords est peut-être insuffisant, ou l&apos;objet est trop petit.</source>
+        <translation>Couldn&apos;t find an object to select. There might not be enough edge contrast, or the object might be too small.</translation>
     </message>
     <message>
         <source>Déplacer l&apos;annotation</source>
@@ -8069,6 +8093,102 @@ Do you want to continue?</translation>
         <translation>Mix:</translation>
     </message>
     <message>
+        <source>Rendre portrait</source>
+        <translation>Make Portrait</translation>
+    </message>
+    <message>
+        <source>Rendre paysage</source>
+        <translation>Make Landscape</translation>
+    </message>
+    <message>
+        <source>Ajouter un nouveau plan de travail</source>
+        <translation>Add New Artboard</translation>
+    </message>
+    <message>
+        <source>Définir d&apos;autres options du plan de travail</source>
+        <translation>Set additional artboard options</translation>
+    </message>
+    <message>
+        <source>Imbrication automatique des calques</source>
+        <translation>Auto-nest Layers</translation>
+    </message>
+    <message>
+        <source>Taille automatique de la zone de travail</source>
+        <translation>Auto-size Canvas</translation>
+    </message>
+    <message>
+        <source>Conserver la position relative pendant la réorganisation des calques</source>
+        <translation>Keep Relative Position During Layer Reordering</translation>
+    </message>
+    <message>
+        <source>Ajuster la zone de travail à l&apos;enregistrement</source>
+        <translation>Shrinkwrap Canvas on Save</translation>
+    </message>
+    <message>
+        <source>Utiliser la souris pour créer un nouveau cadre rectangulaire</source>
+        <translation>Use the mouse to create a new rectangular Frame</translation>
+    </message>
+    <message>
+        <source>Utiliser la souris pour créer un nouveau cadre elliptique</source>
+        <translation>Use the mouse to create a new elliptical Frame</translation>
+    </message>
+    <message>
+        <source>Utiliser la souris pour créer un nouveau cadre triangulaire</source>
+        <translation>Use the mouse to create a new triangular Frame</translation>
+    </message>
+    <message>
+        <source>Utiliser la souris pour créer un nouveau cadre polygonal</source>
+        <translation>Use the mouse to create a new polygonal Frame</translation>
+    </message>
+    <message>
+        <source>Utiliser la souris pour créer un nouveau cadre personnalisé</source>
+        <translation>Use the mouse to create a new custom Frame</translation>
+    </message>
+    <message>
+        <source>Rayon :</source>
+        <translation>Radius:</translation>
+    </message>
+    <message>
+        <source>Rapport d&apos;étoile :</source>
+        <translation>Star Ratio:</translation>
+    </message>
+    <message>
+        <source>Définir le type de contour du cadre</source>
+        <translation>Set Frame stroke type</translation>
+    </message>
+    <message>
+        <source>Définir l&apos;épaisseur du contour du cadre</source>
+        <translation>Set Frame stroke width</translation>
+    </message>
+    <message>
+        <source>Définir le type d&apos;alignement du contour</source>
+        <translation>Set align type for stroke</translation>
+    </message>
+    <message>
+        <source>Réglage :</source>
+        <translation>Adjustment:</translation>
+    </message>
+    <message>
+        <source>Soustraire des zones du masque pour retirer le réglage de certaines zones de l&apos;image</source>
+        <translation>Subtract from mask areas to remove adjustment from areas of the image</translation>
+    </message>
+    <message>
+        <source>Ajouter des zones au masque pour appliquer le réglage à davantage de zones de l&apos;image</source>
+        <translation>Add to mask areas to apply adjustment to more of the image</translation>
+    </message>
+    <message>
+        <source>Choisir un objet et lui appliquer le réglage</source>
+        <translation>Choose an object and have the adjustment applied to it</translation>
+    </message>
+    <message>
+        <source>Incrustation</source>
+        <translation>Overlay</translation>
+    </message>
+    <message>
+        <source>Afficher ou masquer les zones peintes du masque</source>
+        <translation>Show or hide the painted mask areas</translation>
+    </message>
+    <message>
         <source>Ajouter</source>
         <translation>Add</translation>
     </message>
@@ -13154,6 +13274,26 @@ Do you want to continue?</translation>
         <translation>Unlink Layer Mask</translation>
     </message>
     <message>
+        <source>Pinceau de réglage</source>
+        <translation>Adjustment Brush</translation>
+    </message>
+    <message>
+        <source>Nouveau calque de réglage</source>
+        <translation>New Adjustment Layer</translation>
+    </message>
+    <message>
+        <source>Nouveau plan de travail</source>
+        <translation>New Artboard</translation>
+    </message>
+    <message>
+        <source>Modifier le plan de travail</source>
+        <translation>Edit Artboard</translation>
+    </message>
+    <message>
+        <source>Nouveau cadre</source>
+        <translation>New Frame</translation>
+    </message>
+    <message>
         <source>Annuler le masque d&apos;écrêtage</source>
         <translation>Release Clipping Mask</translation>
     </message>
@@ -13514,6 +13654,81 @@ Do you want to continue?</translation>
     </message>
 </context>
 <context>
+    <name>Tools</name>
+    <message>
+        <source>Lumière</source>
+        <translation>Light</translation>
+    </message>
+    <message>
+        <source>Couleur et vibrance</source>
+        <translation>Color and vibrance</translation>
+    </message>
+    <message>
+        <source>Clarté et suppression de la brume</source>
+        <translation>Clarity and dehaze</translation>
+    </message>
+    <message>
+        <source>Grain</source>
+        <translation>Grain</translation>
+    </message>
+    <message>
+        <source>Niveaux</source>
+        <translation>Levels</translation>
+    </message>
+    <message>
+        <source>Courbes</source>
+        <translation>Curves</translation>
+    </message>
+    <message>
+        <source>Exposition</source>
+        <translation>Exposure</translation>
+    </message>
+    <message>
+        <source>Teinte/Saturation</source>
+        <translation>Hue/Saturation</translation>
+    </message>
+    <message>
+        <source>Balance des couleurs</source>
+        <translation>Color Balance</translation>
+    </message>
+    <message>
+        <source>Noir et blanc</source>
+        <translation>Black &amp; White</translation>
+    </message>
+    <message>
+        <source>Filtre photo</source>
+        <translation>Photo Filter</translation>
+    </message>
+    <message>
+        <source>Mélangeur de couches</source>
+        <translation>Channel Mixer</translation>
+    </message>
+    <message>
+        <source>Correspondance de couleurs</source>
+        <translation>Color Lookup</translation>
+    </message>
+    <message>
+        <source>Correction sélective</source>
+        <translation>Selective Color</translation>
+    </message>
+    <message>
+        <source>Négatif</source>
+        <translation>Invert</translation>
+    </message>
+    <message>
+        <source>Isohélie</source>
+        <translation>Posterize</translation>
+    </message>
+    <message>
+        <source>Seuil</source>
+        <translation>Threshold</translation>
+    </message>
+    <message>
+        <source>Courbe de transfert de dégradé</source>
+        <translation>Gradient Map</translation>
+    </message>
+</context>
+<context>
     <name>core</name>
     <message>
         <source>domaine autre que 0..1</source>
@@ -13798,6 +14013,14 @@ Do you want to continue?</translation>
     <message>
         <source>Le fichier est endommagé (contour de forme illisible).</source>
         <translation>The file is damaged (unreadable shape stroke).</translation>
+    </message>
+    <message>
+        <source>Le fichier est endommagé (plan de travail sans groupe).</source>
+        <translation>The file is damaged (artboard without a group).</translation>
+    </message>
+    <message>
+        <source>Le fichier est endommagé (plan de travail illisible).</source>
+        <translation>The file is damaged (unreadable artboard).</translation>
     </message>
     <message>
         <source>Le fichier est endommagé (options de fusion sans calque).</source>
@@ -14732,6 +14955,10 @@ Data points must be set before measurements can be recorded.</translation>
     <message>
         <source>%1 ne peut pas être lu</source>
         <translation>%1 cannot be read</translation>
+    </message>
+    <message>
+        <source>Calque 0</source>
+        <translation>Layer 0</translation>
     </message>
 </context>
 <context>

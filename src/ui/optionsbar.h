@@ -63,6 +63,8 @@ signals:
     void symmetryRequested(int mode);  // menu Symétrie : un img::SymmetryMode, ou -1 pour la désactiver
     void mergeComponentsRequested(); // menu des opérations de tracé : Fusionner les composants de forme
     void changed();
+    void artboardSizeChosen(int width, int height); // taille du plan choisi, ou du prochain
+    void colorsChanged(); // couleurs de premier plan et d'arrière-plan posées par une option (Pinceau de réglage)
     void zoomActualRequested();
     void fitOnScreenRequested();
     void fillScreenRequested(); // « Plein écran » des outils Zoom et Main
@@ -195,6 +197,11 @@ private:
     QWidget* countPage();
     QWidget* selectionBrushPage();
     QWidget* mixerPage();
+    QWidget* adjustmentBrushPage();
+    QWidget* framePage();
+    QWidget* artboardPage();
+    void refreshArtboardPage();
+    void refreshFramePage();
     QWidget* perspectivePage();
     QWidget* notePage();
     QWidget* quickSelectPage();
@@ -371,6 +378,23 @@ private:
     QWidget* count_ = nullptr;
     QWidget* selectionBrush_ = nullptr;
     QWidget* mixerPage_ = nullptr;
+    QWidget* adjBrushPage_ = nullptr; // Pinceau de réglage
+    QWidget* framePage_ = nullptr;    // outil Image
+    QWidget* artboardPage_ = nullptr; // outil Plan de travail
+    QComboBox* artboardPreset_ = nullptr;
+    QSpinBox *artboardWidth_ = nullptr, *artboardHeight_ = nullptr;
+    QToolButton* artboardAdd_ = nullptr;
+    QToolButton* frameShapes_[5] = {};
+    QWidget *frameSidesBox_ = nullptr, *frameRadiusBox_ = nullptr, *frameStarBox_ = nullptr, *frameCustomBox_ = nullptr;
+    QSpinBox *frameSides_ = nullptr, *frameStar_ = nullptr;
+    QDoubleSpinBox *frameRadius_ = nullptr, *frameStrokeWidth_ = nullptr;
+    QToolButton *frameCustom_ = nullptr, *frameStroke_ = nullptr;
+    QComboBox* frameStrokeAlign_ = nullptr;
+    QComboBox* adjBrushKind_ = nullptr;
+    QToolButton *adjBrushOps_[2] = {}, *adjBrushPreset_ = nullptr, *adjBrushPressureSize_ = nullptr, *adjBrushChoose_ = nullptr;
+    QSlider *adjBrushSize_ = nullptr, *adjBrushHardness_ = nullptr;
+    QCheckBox* adjBrushOverlay_ = nullptr;
+    QSpinBox *adjBrushOpacity_ = nullptr, *adjBrushFlow_ = nullptr;
     QToolButton *mixerPreset_ = nullptr, *mixerLoad_ = nullptr, *mixerLoadAfter_ = nullptr, *mixerCleanAfter_ = nullptr;
     QSlider *mixerSize_ = nullptr, *mixerHardness_ = nullptr;
     QSpinBox *mixerWet_ = nullptr, *mixerCharge_ = nullptr, *mixerMix_ = nullptr, *mixerFlow_ = nullptr;

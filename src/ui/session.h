@@ -318,6 +318,23 @@ public:
     int newAdjustmentLayer(const img::Adjustment& adj, const QString& name, const QString& kindName,
                            img::BlendMode mode = img::BlendMode::Normal, int opacityPercent = 100, bool commitNow = true);
     void setLayerAdjustment(int i, const img::Adjustment& adj);
+    // Outil Pinceau de réglage (règles de PhotoCraft) : le calque de réglage qu'un trait crée au-dessus du calque actif,
+    // son masque d'après la sélection (retirée) ou noir, masque ciblé ; sans état d'historique (le trait le garde)
+    int newAdjustmentBrushLayer(const img::Adjustment& adj, const QString& name, const QString& kindName);
+    // « Choisir un objet » : l'objet sous le point (clic) ou dans le rectangle, trouvé sur l'image fusionnée, passe dans
+    // le masque (255, ou 0 avec Soustraire) du calque de réglage actif (intoActive) ou d'un nouveau calque (masque noir,
+    // sélection laissée) ; sans objet trouvé, un état « Pinceau de réglage » sans changement, comme Photoshop
+    bool adjustmentBrushObject(std::optional<QPointF> point, QRect rect, const img::Adjustment& adj, const QString& name, bool intoActive,
+                               bool subtract);
+    // Incrustation du Pinceau de réglage (affichage seulement)
+    void setMaskTint(bool on);
+    // Outil Image : un nouveau cadre de forme outline, autour du calque content (-1 : vide) ; état « Nouveau cadre »
+    // Outil Plan de travail : nouveau plan (état « Nouveau plan de travail »), nouveau rectangle d'un plan (son contenu
+    // reste en place), et canevas agrandi pour contenir les plans après un déplacement (état label)
+    int makeArtboard(const QRect& r, const QString& name);
+    void setArtboardRect(int i, const QRect& r);
+    void fitArtboards(const QString& label);
+    int makeFrame(const img::Path& outline, std::optional<img::ShapeStroke> stroke, const QString& name, int content);
     // Abandonne ce qui n'a pas été gardé dans l'historique (calque de remplissage annulé)
     void revert();
     // Sans commitNow, l'état « Nouveau calque … » est gardé par commit() après la boîte, ou abandonné par revert()

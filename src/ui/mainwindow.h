@@ -188,7 +188,8 @@ private:
     void distributeLayers(int kind);
     void setTextVertical(bool vertical);
     void syncTextOptions(); // la couleur de premier plan ou d'arrière-plan a changé
-    void syncShapeOptions(); // outil de forme et calque de forme actif : son fond et son contour dans la barre
+    void syncShapeOptions();
+    void syncArtboardOptions(); // outil de forme et calque de forme actif : son fond et son contour dans la barre
     void brushChanged();  // les réglages de l'outil ont changé
 
     void newDialog();

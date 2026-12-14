@@ -1,6 +1,9 @@
 #include "core/geometry.h"
 #include "canvaswidget.h"
 
+#include "core/artboard.h"
+#include "core/frame.h"
+
 #include "core/heal.h"
 
 #include "blendcombo.h"
@@ -631,6 +634,14 @@ void CanvasWidget::paintOverlayUnrotated(QPainter& p, const QRect& exposed)
         p.drawRect(QRectF(fromDoc(objStart_), fromDoc(objEnd_)).normalized());
         p.restore();
     }
+    if (drag_ == Drag::AdjustObject && std::abs(objEnd_.x() - objStart_.x()) >= 2 && std::abs(objEnd_.y() - objStart_.y()) >= 2) {
+        // « Choisir un objet » du Pinceau de réglage : le rectangle en pointillés
+        p.save();
+        p.setPen(QPen(Qt::black, 1, Qt::DashLine));
+        p.setBrush(Qt::NoBrush);
+        p.drawRect(QRectF(fromDoc(objStart_), fromDoc(objEnd_)).normalized());
+        p.restore();
+    }
     if (drag_ == Drag::ObjectSelect) {
         // Forme de la Sélection d'objet en cours : rectangle ou lasso en pointillés
         p.save();
@@ -843,6 +854,7 @@ void CanvasWidget::updateCursorShape()
 void CanvasWidget::toolChanged()
 {
     if (text_) commitText(); // changer d'outil valide le texte en cours, comme dans Photoshop
+    session_->setMaskTint(tools_->tool == Tool::AdjustmentBrush && tools_->adjustmentBrush.overlay);
     if (tools_->tool != Tool::Crop) cropEdited_ = false; // quitter l'outil abandonne le cadre en cours
     if (tools_->tool != Tool::PerspectiveCrop) {
         pquad_.reset();
@@ -1219,6 +1231,50 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
         pathPress(pos, docPos, mods);
         return;
     }
+    if (tools_->tool == Tool::Artboard) {
+        // Outil Plan de travail (règles de PhotoCraft) : « Ajouter un nouveau plan de travail » pose un plan de la taille
+        // de la barre au point cliqué ; dans un plan, le choisir et le glisser le déplace avec son contenu ; ailleurs,
+        // tracer un nouveau plan
+        if (tools_->artboard.adding) {
+            const QPoint at(static_cast<int>(std::floor(docPos.x())), static_cast<int>(std::floor(docPos.y())));
+            const QSize size = tools_->artboard.board.value_or(QSize(tools_->artboard.width, tools_->artboard.height));
+            session_->makeArtboard(QRect(at, size), QString::fromStdString(img::nextArtboardName(session_->doc(), tr("Plan de travail").toStdString())));
+            emit toolOptionsChanged();
+            return;
+        }
+        const int b = img::artboardAt(session_->doc(), docPos.x(), docPos.y());
+        if (b >= 0) {
+            session_->setActiveLayer(b);
+            frameMove_ = b;
+            frameMoved_ = {};
+            pressDoc_ = docPos;
+            drag_ = Drag::FrameMove;
+            emit toolOptionsChanged();
+            return;
+        }
+        shapeStart_ = shapeEnd_ = docPos;
+        shapeMods_ = mods;
+        drag_ = Drag::Shape;
+        return;
+    }
+    if (tools_->tool == Tool::Frame) {
+        // Outil Image : dans un cadre, le choisir ; le glisser déplace son image (ou le cadre vide). Ailleurs, tracer
+        // un nouveau cadre (règles de PhotoCraft)
+        const int f = img::frameAt(session_->doc(), docPos.x(), docPos.y());
+        if (f >= 0) {
+            session_->setActiveLayer(f);
+            frameMove_ = img::frameContent(session_->doc(), f);
+            if (frameMove_ < 0) frameMove_ = f;
+            frameMoved_ = {};
+            pressDoc_ = docPos;
+            drag_ = Drag::FrameMove;
+            return;
+        }
+        shapeStart_ = shapeEnd_ = snapPoint(docPos);
+        shapeMods_ = mods;
+        drag_ = Drag::Shape;
+        return;
+    }
     if (ToolState::shapeTool(tools_->tool)) {
         shapeStart_ = shapeEnd_ = snapPoint(docPos);
         shapeMods_ = mods;
@@ -1346,6 +1402,16 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
         return;
     }
 
+    if (tools_->tool == Tool::AdjustmentBrush) {
+        // Pinceau de réglage : « Choisir un objet » prend un clic ou un rectangle ; sinon le trait peint le masque d'un
+        // calque de réglage (le suivant du même réglage, ou un nouveau)
+        if (tools_->adjustmentBrush.chooseObject) {
+            objStart_ = objEnd_ = toDoc(pos);
+            drag_ = Drag::AdjustObject;
+            return;
+        }
+        if (!adjustmentBrushPrepare()) return;
+    }
     img::Layer* layer = session_->doc().activeLayer();
     if (!layer) return;
     // Un groupe n'a pas de pixels à peindre
@@ -1632,7 +1698,8 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
         return;
     }
     const bool art = tools_->tool == Tool::ArtHistoryBrush && !eraserTip;
-    strokeLabel_ = art ? tr("Forme d'historique artistique")
+    strokeLabel_ = tools_->tool == Tool::AdjustmentBrush ? adjustmentLabel_
+                   : art ? tr("Forme d'historique artistique")
                    : tools_->tool == Tool::HistoryBrush && !eraserTip ? tr("Forme d'historique")
                    : tools_->tool == Tool::PatternStamp && !eraserTip ? tr("Tampon de motif")
                    : strokeErases_ ? tr("Gomme")
@@ -1726,6 +1793,162 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
     if (brush.buildUp) airTimer_.start();
 }
 
+namespace {
+QString numberedLayerName(const img::Document& doc, const QString& base);
+}
+
+void CanvasWidget::commitFrame(const img::Path& outline)
+{
+    if (outline.empty()) return;
+    const img::Document& d = session_->doc();
+    // Le calque actif devient l'image du cadre s'il a des pixels sous sa forme (calque de pixels, de texte, de forme ou de
+    // remplissage, hors Arrière-plan et calque déjà pris dans un cadre) ; sinon le cadre est vide (PhotoCraft)
+    int content = -1;
+    const int a = d.active();
+    if (const img::Layer* l = d.activeLayer(); l && !l->group && !l->adjustment && !l->background && img::frameOf(d, a) < 0 && !l->pixelsLocked()) {
+        const auto cb = outline.controlBounds();
+        if (cb) {
+            const img::Rect box{static_cast<int>(std::floor((*cb)[0])), static_cast<int>(std::floor((*cb)[1])),
+                                static_cast<int>(std::ceil((*cb)[2]) - std::floor((*cb)[0])), static_cast<int>(std::ceil((*cb)[3]) - std::floor((*cb)[1]))};
+            const img::Rect lb = l->fill ? d.bounds() : l->bounds();
+            if (!box.intersected(lb).empty()) content = a;
+        }
+    }
+    const QString name = content >= 0 ? tr("Cadre %1").arg(QString::fromStdString(d.layer(content).name)) : numberedLayerName(d, tr("Cadre"));
+    session_->makeFrame(outline, ToolState::shapeStroke(tools_->frame.s), name, content);
+}
+
+void CanvasWidget::paintArtboards(QPainter& p)
+{
+    // Plans de travail : leur bord fin et leur nom au-dessus, avec tous les outils (Affichage › Afficher › Noms des plans
+    // de travail est coché au départ dans Photoshop) ; le plan choisi de l'outil Plan de travail, en bleu
+    const img::Document& d = session_->doc();
+    const int chosen = tools_->tool == Tool::Artboard || tools_->tool == Tool::Move ? img::artboardOf(d, d.active()) : -1;
+    p.save();
+    QFont f = p.font();
+    f.setPointSizeF(std::max(7.0, f.pointSizeF() * 0.9));
+    p.setFont(f);
+    for (int i = 0; i < d.layerCount(); ++i) {
+        const img::Layer& l = d.layer(i);
+        if (!l.artboard || !l.visible) continue;
+        const img::Rect& b = l.artboard->rect;
+        const QRectF r(fromDoc(QPointF(b.x, b.y)), fromDoc(QPointF(b.right(), b.bottom())));
+        p.setBrush(Qt::NoBrush);
+        p.setPen(QPen(i == chosen ? QColor(0, 120, 215) : QColor(110, 110, 110), 1));
+        p.drawRect(r.adjusted(-0.5, -0.5, 0.5, 0.5));
+        p.setPen(i == chosen ? QColor(230, 230, 230) : QColor(170, 170, 170));
+        p.drawText(QPointF(r.left(), r.top() - 5), QString::fromStdString(l.name));
+    }
+    p.restore();
+}
+
+void CanvasWidget::paintFramePlaceholders(QPainter& p)
+{
+    paintArtboards(p);
+    // Un cadre vide se voit par son rectangle et ses diagonales, avec tous les outils (PhotoCraft) ; le cadre choisi
+    // de l'outil Image, par sa forme
+    const img::Document& d = session_->doc();
+    p.save();
+    p.setRenderHint(QPainter::Antialiasing, true);
+    for (int i = 0; i < d.layerCount(); ++i) {
+        const img::Layer& l = d.layer(i);
+        if (!l.frame || !l.vmask || !d.shown(i)) continue;
+        const bool chosen = tools_->tool == Tool::Frame && (i == d.active() || img::frameOf(d, d.active()) == i);
+        if (img::frameContent(d, i) < 0) {
+            if (const auto cb = l.vmask->path.controlBounds()) {
+                const QRectF r(fromDoc(QPointF((*cb)[0], (*cb)[1])), fromDoc(QPointF((*cb)[2], (*cb)[3])));
+                p.setPen(QPen(QColor(128, 128, 128), 1));
+                p.setBrush(Qt::NoBrush);
+                p.drawRect(r);
+                p.drawLine(r.topLeft(), r.bottomRight());
+                p.drawLine(r.topRight(), r.bottomLeft());
+            }
+        }
+        if (chosen) {
+            p.setPen(QPen(QColor(0, 120, 215), 1));
+            p.setBrush(Qt::NoBrush);
+            for (const img::Subpath& s : l.vmask->path.subpaths) {
+                QPolygonF poly;
+                for (const img::PathPoint& q : img::flatten(s, 0.25 / std::max(zoom_, 0.01))) poly << fromDoc(QPointF(q.x, q.y));
+                p.drawPolygon(poly);
+            }
+        }
+    }
+    p.restore();
+}
+
+namespace {
+// « base n » : le premier numéro libre parmi les calques (« Niveaux 1 », « Niveaux 2 »…), comme Photoshop
+QString numberedLayerName(const img::Document& doc, const QString& base)
+{
+    int n = 1;
+    for (const img::Layer& l : doc.layers()) {
+        const QString name = QString::fromStdString(l.name);
+        bool ok = false;
+        if (name.startsWith(base + QLatin1Char(' '))) {
+            const int v = name.mid(base.size() + 1).toInt(&ok);
+            if (ok) n = std::max(n, v + 1);
+        }
+    }
+    return QStringLiteral("%1 %2").arg(base).arg(n);
+}
+} // namespace
+
+bool CanvasWidget::adjustmentBrushPrepare()
+{
+    auto& ab = tools_->adjustmentBrush;
+    if (followAdjustmentLayer(*tools_, session_->doc().activeLayer())) emit toolOptionsChanged();
+    const auto& entries = adjustmentBrushEntries();
+    if (ab.entry < 0 || ab.entry >= static_cast<int>(entries.size()) || !entries[static_cast<size_t>(ab.entry)].kind) return false;
+    const AdjustmentBrushEntry& e = entries[static_cast<size_t>(ab.entry)];
+    // Ajouter peint en blanc sur noir, Soustraire en noir sur blanc (couleurs de l'outil, comme Photoshop)
+    tools_->foreground = ab.subtract ? QColor(Qt::black) : QColor(Qt::white);
+    tools_->background = ab.subtract ? QColor(Qt::white) : QColor(Qt::black);
+    emit toolColorsChanged();
+    ab.brush.mode = img::BlendMode::Normal;
+    const img::Layer* active = session_->doc().activeLayer();
+    if (active && active->adjustment && active->adjustment->kind == *e.kind && active->mask) {
+        session_->setEditingMask(true);
+        adjustmentLabel_ = tr("Pinceau de réglage");
+    } else {
+        const QString base = QCoreApplication::translate("Tools", e.label);
+        session_->newAdjustmentBrushLayer(img::adjustmentBrushStart(*e.kind), numberedLayerName(session_->doc(), base), base);
+        adjustmentLabel_ = tr("Nouveau calque de réglage");
+    }
+    ab.followed = session_->doc().activeLayer() ? session_->doc().activeLayer()->uid : 0;
+    return true;
+}
+
+void CanvasWidget::finishAdjustObject()
+{
+    auto& ab = tools_->adjustmentBrush;
+    if (followAdjustmentLayer(*tools_, session_->doc().activeLayer())) emit toolOptionsChanged();
+    const auto& entries = adjustmentBrushEntries();
+    if (ab.entry < 0 || ab.entry >= static_cast<int>(entries.size()) || !entries[static_cast<size_t>(ab.entry)].kind) return;
+    const AdjustmentBrushEntry& e = entries[static_cast<size_t>(ab.entry)];
+    // Un clic (moins de 2 pixels dans un sens) cherche l'objet sous le point, un rectangle celui qu'il contient
+    const QRectF r = QRectF(objStart_, objEnd_).normalized();
+    const bool rect = r.width() >= 2 && r.height() >= 2;
+    const QRect box(QPoint(static_cast<int>(std::floor(r.left())), static_cast<int>(std::floor(r.top()))),
+                    QPoint(static_cast<int>(std::ceil(r.right())) - 1, static_cast<int>(std::ceil(r.bottom())) - 1));
+    const img::Layer* active = session_->doc().activeLayer();
+    const bool into = active && active->adjustment && active->adjustment->kind == *e.kind && active->mask;
+    const QString base = QCoreApplication::translate("Tools", e.label);
+    const bool found = session_->adjustmentBrushObject(rect ? std::nullopt : std::optional<QPointF>(objEnd_), box, img::adjustmentBrushStart(*e.kind),
+                                                       numberedLayerName(session_->doc(), base), into, ab.subtract);
+    if (found) {
+        // Un objet appliqué : le bouton revient (il ne sert qu'une fois), le masque est ciblé avec les couleurs du trait
+        ab.chooseObject = false;
+        tools_->foreground = ab.subtract ? QColor(Qt::black) : QColor(Qt::white);
+        tools_->background = ab.subtract ? QColor(Qt::white) : QColor(Qt::black);
+        ab.followed = session_->doc().activeLayer() ? session_->doc().activeLayer()->uid : 0;
+        emit toolColorsChanged();
+        emit toolOptionsChanged();
+    } else if (rect) {
+        emit message(tr("Impossible de trouver un objet à sélectionner. Le contraste des bords est peut-être insuffisant, ou l'objet est trop petit."));
+    }
+}
+
 // Lissage des outils qui le proposent dans la barre d'options (pinceau, crayon, gomme, tampon de motif, mélangeur)
 const img::SmoothingSettings* CanvasWidget::strokeSmoothing() const
 {
@@ -1779,6 +2002,10 @@ void CanvasWidget::pointerMove(QPointF pos, double pressure, Qt::KeyboardModifie
     case Drag::Slice: sliceMove(pos); break;
     case Drag::Guide: guideMove(pos, mods); break;
     case Drag::RedEye:
+        objEnd_ = toDoc(pos);
+        update();
+        break;
+    case Drag::AdjustObject:
         objEnd_ = toDoc(pos);
         update();
         break;
@@ -1848,6 +2075,18 @@ void CanvasWidget::pointerMove(QPointF pos, double pressure, Qt::KeyboardModifie
     case Drag::Freeform:
         pathDrag(toDoc(pos), mods);
         break;
+    case Drag::FrameMove: {
+        // Pas entiers ; le calque déplacé devient actif le temps du glisser
+        const QPointF d = toDoc(pos) - pressDoc_;
+        QPoint to(static_cast<int>(std::lround(d.x())), static_cast<int>(std::lround(d.y())));
+        if (mods & Qt::ShiftModifier) (std::abs(to.x()) >= std::abs(to.y()) ? to.ry() : to.rx()) = 0; // Maj : un seul axe
+        if (to != frameMoved_) {
+            if (session_->doc().active() != frameMove_) session_->setActiveLayer(frameMove_);
+            session_->moveActiveLayerBy(to.x() - frameMoved_.x(), to.y() - frameMoved_.y());
+            frameMoved_ = to;
+        }
+        break;
+    }
     case Drag::Shape:
         if (spaceDown_) shapeStart_ += snapPoint(toDoc(pos)) - shapeEnd_; // la forme entière se déplace
         shapeEnd_ = snapPoint(toDoc(pos));
@@ -1988,6 +2227,12 @@ void CanvasWidget::pointerRelease()
         update();
         return;
     }
+    if (drag_ == Drag::AdjustObject) {
+        drag_ = Drag::None;
+        finishAdjustObject();
+        update();
+        return;
+    }
     if (drag_ == Drag::PathEdit || drag_ == Drag::Freeform) {
         pathRelease();
         return;
@@ -1997,6 +2242,35 @@ void CanvasWidget::pointerRelease()
     if (!smartGuides_.empty()) {
         smartGuides_.clear();
         update();
+    }
+    if (was == Drag::FrameMove) {
+        // Un glisser : état « Déplacement », l'image déplacée reste active ; un clic garde le cadre choisi
+        if (!frameMoved_.isNull()) {
+            // Un plan de travail déplacé agrandit le canevas s'il en sort
+            if (tools_->tool == Tool::Artboard) session_->fitArtboards(tr("Déplacement"));
+            else session_->commit(tr("Déplacement"));
+        }
+        frameMove_ = -1;
+        update();
+        return;
+    }
+    if (was == Drag::Shape && tools_->tool == Tool::Artboard) {
+        // Le rectangle tracé, en pixels entiers ; un glisser trop court ne fait rien
+        const QRectF r = QRectF(shapeStart_, shapeEnd_).normalized();
+        const QRect px(QPoint(static_cast<int>(std::lround(r.left())), static_cast<int>(std::lround(r.top()))),
+                       QPoint(static_cast<int>(std::lround(r.right())) - 1, static_cast<int>(std::lround(r.bottom())) - 1));
+        if (px.width() >= 1 && px.height() >= 1 && QLineF(fromDoc(shapeStart_), fromDoc(shapeEnd_)).length() >= 3) {
+            session_->makeArtboard(px, QString::fromStdString(img::nextArtboardName(session_->doc(), tr("Plan de travail").toStdString())));
+            emit toolOptionsChanged();
+        }
+        update();
+        return;
+    }
+    if (was == Drag::Shape && tools_->tool == Tool::Frame) {
+        // Un glisser trop court ne fait rien (PhotoCraft)
+        if (QLineF(fromDoc(shapeStart_), fromDoc(shapeEnd_)).length() >= 3) commitFrame(draggedShape());
+        update();
+        return;
     }
     if (was == Drag::Shape) {
         // Un clic sans glisser ouvre la boîte « Créer un rectangle »… comme dans Photoshop
@@ -4291,12 +4565,16 @@ img::Path CanvasWidget::draggedShape() const
         }
         return ToolState::shapePath(Tool::Line, tools_->shape, a.x(), a.y(), b.x() - a.x(), b.y() - a.y());
     }
+    // L'outil Image trace la forme choisie dans sa barre d'options, l'outil Plan de travail un rectangle
+    const bool frame = tools_->tool == Tool::Frame;
+    const Tool tool = frame ? ToolState::frameShapeTool(tools_->frame.shape) : tools_->tool == Tool::Artboard ? Tool::Rectangle : tools_->tool;
+    const ToolState::ShapeSettings settings = frame ? tools_->frameShapeSettings() : tools_->tool == Tool::Artboard ? ToolState::ShapeSettings{} : tools_->shape;
     double w = b.x() - a.x(), h = b.y() - a.y();
     if (shift) {
         // Maj : carré, cercle ; pour une forme personnalisée, ses propres proportions
         double aspect = 1;
-        if (tools_->tool == Tool::CustomShape)
-            if (const auto cb = ToolState::customShape(tools_->shape).path.controlBounds(); cb && (*cb)[3] > (*cb)[1])
+        if (tool == Tool::CustomShape)
+            if (const auto cb = ToolState::customShape(settings).path.controlBounds(); cb && (*cb)[3] > (*cb)[1])
                 aspect = ((*cb)[2] - (*cb)[0]) / ((*cb)[3] - (*cb)[1]);
         const double side = std::max(std::abs(w) / aspect, std::abs(h));
         w = std::copysign(side * aspect, w == 0 ? 1.0 : w);
@@ -4319,7 +4597,7 @@ img::Path CanvasWidget::draggedShape() const
         y += h;
         h = -h;
     }
-    return ToolState::shapePath(tools_->tool, tools_->shape, x, y, w, h);
+    return ToolState::shapePath(tool, settings, x, y, w, h);
 }
 
 void CanvasWidget::commitShape(const img::Path& shape)
@@ -4358,6 +4636,7 @@ void CanvasWidget::commitShape(const img::Path& shape)
 
 void CanvasWidget::paintPaths(QPainter& p)
 {
+    paintFramePlaceholders(p);
     if (drag_ == Drag::Shape) {
         // Aperçu de la forme en cours : son contour
         p.save();

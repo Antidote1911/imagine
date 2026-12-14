@@ -1,5 +1,6 @@
 #include "toolstate.h"
 
+#include "core/layer.h"
 #include "core/shapes.h"
 
 #include <cmath>
@@ -14,7 +15,7 @@ namespace {
 #define T(text) QT_TRANSLATE_NOOP("Tools", text)
 const std::array kTools{
     ToolInfo{Tool::Move, T("Outil Déplacement"), "move", 'V', true},
-    ToolInfo{Tool::Artboard, T("Outil Plan de travail"), "frame", 'V', false},
+    ToolInfo{Tool::Artboard, T("Outil Plan de travail"), "frame", 'V', true},
     ToolInfo{Tool::RectMarquee, T("Outil Rectangle de sélection"), "square-dashed", 'M', true},
     ToolInfo{Tool::EllipseMarquee, T("Outil Ellipse de sélection"), "circle-dashed", 'M', true},
     ToolInfo{Tool::SingleRowMarquee, T("Outil Rectangle de sélection 1 rangée"), "grip-horizontal", 0, true},
@@ -30,7 +31,7 @@ const std::array kTools{
     ToolInfo{Tool::PerspectiveCrop, T("Outil Correction de perspective par recadrage"), "ratio", 'C', true},
     ToolInfo{Tool::Slice, T("Outil Tranche"), "slice", 'C', true},
     ToolInfo{Tool::SliceSelect, T("Outil Sélection de tranche"), "slice", 'C', true},
-    ToolInfo{Tool::Frame, T("Outil Image"), "frame", 'K', false},
+    ToolInfo{Tool::Frame, T("Outil Image"), "frame", 'K', true},
     ToolInfo{Tool::Eyedropper, T("Outil Pipette"), "pipette", 'I', true},
     ToolInfo{Tool::ColorSampler, T("Outil Echantillonnage de couleur"), "crosshair", 'I', true},
     ToolInfo{Tool::Ruler, T("Outil Règle"), "ruler", 'I', true},
@@ -46,7 +47,7 @@ const std::array kTools{
     ToolInfo{Tool::Pencil, T("Outil Crayon"), "pencil", 'B', true},
     ToolInfo{Tool::ColorReplacement, T("Outil Remplacement de couleur"), "palette", 'B', true},
     ToolInfo{Tool::MixerBrush, T("Outil Pinceau mélangeur"), "paintbrush", 'B', true},
-    ToolInfo{Tool::AdjustmentBrush, T("Outil Pinceau de réglage"), "sliders-horizontal", 'B', false},
+    ToolInfo{Tool::AdjustmentBrush, T("Outil Pinceau de réglage"), "sliders-horizontal", 'B', true},
     ToolInfo{Tool::CloneStamp, T("Outil Tampon de duplication"), "stamp", 'S', true},
     ToolInfo{Tool::PatternStamp, T("Outil Tampon de motif"), "stamp", 'S', true},
     ToolInfo{Tool::HistoryBrush, T("Outil Forme d'historique"), "history", 'Y', true},
@@ -92,6 +93,53 @@ const std::array kTools{
 const ToolInfo& toolInfo(Tool tool)
 {
     return *std::find_if(kTools.begin(), kTools.end(), [tool](const ToolInfo& i) { return i.tool == tool; });
+}
+
+const std::vector<AdjustmentBrushEntry>& adjustmentBrushEntries()
+{
+    using K = img::Adjustment::Kind;
+    static const std::vector<AdjustmentBrushEntry> entries = {
+        {QT_TRANSLATE_NOOP("Tools", "Lumière"), std::nullopt},
+        {QT_TRANSLATE_NOOP("Tools", "Couleur et vibrance"), K::Vibrance},
+        {QT_TRANSLATE_NOOP("Tools", "Clarté et suppression de la brume"), std::nullopt},
+        {QT_TRANSLATE_NOOP("Tools", "Grain"), std::nullopt, true},
+        {QT_TRANSLATE_NOOP("Tools", "Niveaux"), K::Levels},
+        {QT_TRANSLATE_NOOP("Tools", "Courbes"), K::Curves},
+        {QT_TRANSLATE_NOOP("Tools", "Exposition"), K::Exposure, true},
+        {QT_TRANSLATE_NOOP("Tools", "Teinte/Saturation"), K::HueSaturation},
+        {QT_TRANSLATE_NOOP("Tools", "Balance des couleurs"), K::ColorBalance},
+        {QT_TRANSLATE_NOOP("Tools", "Noir et blanc"), K::BlackWhite},
+        {QT_TRANSLATE_NOOP("Tools", "Filtre photo"), K::PhotoFilter},
+        {QT_TRANSLATE_NOOP("Tools", "Mélangeur de couches"), K::ChannelMixer},
+        {QT_TRANSLATE_NOOP("Tools", "Correspondance de couleurs"), K::ColorLookup},
+        {QT_TRANSLATE_NOOP("Tools", "Correction sélective"), K::SelectiveColor, true},
+        {QT_TRANSLATE_NOOP("Tools", "Négatif"), K::Invert},
+        {QT_TRANSLATE_NOOP("Tools", "Isohélie"), K::Posterize},
+        {QT_TRANSLATE_NOOP("Tools", "Seuil"), K::Threshold},
+        {QT_TRANSLATE_NOOP("Tools", "Courbe de transfert de dégradé"), K::GradientMap},
+    };
+    return entries;
+}
+
+int adjustmentBrushEntryOf(img::Adjustment::Kind kind)
+{
+    const auto& e = adjustmentBrushEntries();
+    for (size_t i = 0; i < e.size(); ++i)
+        if (e[i].kind == kind) return static_cast<int>(i);
+    return -1;
+}
+
+bool followAdjustmentLayer(ToolState& tools, const img::Layer* active)
+{
+    const uint64_t uid = active ? active->uid : 0;
+    auto& ab = tools.adjustmentBrush;
+    if (ab.followed == uid) return false;
+    ab.followed = uid;
+    if (!active || !active->adjustment) return false;
+    const int entry = adjustmentBrushEntryOf(active->adjustment->kind);
+    if (entry < 0 || entry == ab.entry) return false;
+    ab.entry = entry;
+    return true;
 }
 
 QString toolName(Tool tool)
@@ -270,6 +318,26 @@ img::Path ToolState::shapePath(Tool tool, const ShapeSettings& s, double x, doub
                               s.arrowConcavity);
     default: return {};
     }
+}
+
+Tool ToolState::frameShapeTool(int shape)
+{
+    switch (shape) {
+    case 1: return Tool::EllipseShape;
+    case 2: return Tool::Triangle;
+    case 3: return Tool::Polygon;
+    case 4: return Tool::CustomShape;
+    default: return Tool::Rectangle;
+    }
+}
+
+ToolState::ShapeSettings ToolState::frameShapeSettings() const
+{
+    // Un seul rayon pour les trois formes qui s'arrondissent (Rectangle, Triangle, Polygone), comme PhotoCraft
+    ShapeSettings s = frame.s;
+    s.radii = {frame.radius, frame.radius, frame.radius, frame.radius};
+    s.triangleRadius = s.polygonRadius = frame.radius;
+    return s;
 }
 
 QString ToolState::shapeBaseName(Tool tool)

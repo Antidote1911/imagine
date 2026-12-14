@@ -124,6 +124,28 @@ struct AdvancedBlending {
     bool operator==(const AdvancedBlending&) const = default;
 };
 
+// Plan de travail (outil Plan de travail) : groupe de premier niveau qui découpe ses calques à son rectangle et peint son
+// fond dessous (modèle de PhotoCraft, crates/doc/src/comps.rs)
+struct Artboard {
+    enum class Background : uint8_t { White, Black, Transparent, Custom };
+    Rect rect;
+    Background background = Background::White;
+    Rgba8 color{255, 255, 255, 255}; // fond « Autre » (non prémultiplié)
+    bool operator==(const Artboard&) const = default;
+    // Couleur du fond, prémultipliée (alpha 0 : transparent)
+    Rgba8 fill() const
+    {
+        switch (background) {
+        case Background::White: return {255, 255, 255, 255};
+        case Background::Black: return {0, 0, 0, 255};
+        case Background::Transparent: return {0, 0, 0, 0};
+        case Background::Custom: break;
+        }
+        const auto pm = [&](uint8_t c) { return static_cast<uint8_t>((c * color.a + 127) / 255); };
+        return {pm(color.r), pm(color.g), pm(color.b), color.a};
+    }
+};
+
 // Calque de pixels. La copie est légère (tuiles partagées) et garde l'identifiant.
 struct Layer : Plane {
     uint64_t uid = newLayerUid();
@@ -144,6 +166,10 @@ struct Layer : Plane {
     // Groupe : entrée sans pixels de la pile ; ses enfants sont les calques juste en dessous (Document).
     bool group = false;
     bool expanded = true; // groupe ouvert dans le panneau Calques
+    // Cadre (outil Image) : groupe fermé dont le masque vectoriel est la forme du cadre et le seul enfant son image ;
+    // stroke est alors le contour du cadre (core/frame.h)
+    bool frame = false;
+    std::optional<Artboard> artboard; // plan de travail : ce groupe en est un (core/artboard.h)
     int depth = 0;        // 0 : niveau supérieur ; un enfant a la profondeur de son groupe plus un
     bool selected = false; // sélectionné avec le calque actif dans le panneau Calques (pas enregistré)
     // Calque « Arrière-plan » de Photoshop : toujours en bas de la pile, opaque, en mode Normal, sans masque

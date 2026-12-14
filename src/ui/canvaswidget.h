@@ -205,6 +205,7 @@ signals:
     void transformChanged(); // début, fin ou nouvelles valeurs de la transformation manuelle
     void rulerChanged();
     void toolOptionsChanged(); // un réglage d'outil a changé sans passer par la barre d'options
+    void toolColorsChanged();  // couleurs de premier plan et d'arrière-plan posées par un outil (Pinceau de réglage)
 
 protected:
     void paintEvent(QPaintEvent*) override;
@@ -222,7 +223,7 @@ protected:
     void leaveEvent(QEvent*) override;
 
 private:
-    enum class Drag { None, RedEye, Pan, Zoom, Paint, Pick, Marquee, Lasso, MoveLayer, MoveSelected, MoveOutline, Gradient, Crop, Perspective, PathEdit, Freeform, Transform, Ruler, Patch, Rotate, Sampler, Quick, Count, Note, SelectBrush, Shape, TextBox, TextSelect, ObjectSelect, Slice, Guide };
+    enum class Drag { None, RedEye, Pan, Zoom, Paint, Pick, Marquee, Lasso, MoveLayer, MoveSelected, MoveOutline, Gradient, Crop, Perspective, PathEdit, Freeform, Transform, Ruler, Patch, Rotate, Sampler, Quick, Count, Note, SelectBrush, Shape, TextBox, TextSelect, ObjectSelect, Slice, Guide, AdjustObject, FrameMove };
     // Règles, repères, grille et magnétisme (canvasguides.cpp)
     enum SnapKind { SnapGuides = 1, SnapGrid = 2, SnapLayers = 4, SnapSlices = 8, SnapBounds = 16, SnapAll = 31 };
     int guideDrag_ = -1;      // repère glissé ; -1 : nouveau repère tiré d'une règle
@@ -231,6 +232,17 @@ private:
     std::vector<int> selectedGuides_;
     int snapSkipLayer_ = -1;  // calque déplacé : pas d'aimantation à lui-même
     img::Rect moveBounds_;    // contenu du calque déplacé, à l'appui
+    // Pinceau de réglage : le calque à peindre (celui de réglage actif du même réglage, ou un nouveau), ses couleurs ;
+    // faux si le réglage n'est pas fait. finishAdjustObject : « Choisir un objet » au relâchement
+    bool adjustmentBrushPrepare();
+    // Outil Image : le cadre tracé, autour du calque actif s'il a une image sous la forme ; cadres vides en pointillés
+    void commitFrame(const img::Path& outline);
+    void paintFramePlaceholders(QPainter& p);
+    void paintArtboards(QPainter& p);
+    int frameMove_ = -1;  // calque que le glisser de l'outil Image déplace
+    QPoint frameMoved_;   // déplacement déjà fait (pixels)
+    void finishAdjustObject();
+    QString adjustmentLabel_; // état d'historique du trait : « Nouveau calque de réglage » ou « Pinceau de réglage »
     int rulerAt(QPointF pos) const; // 0 : aucune, 1 : en haut, 2 : à gauche, 3 : le coin
     int guideAt(QPointF pos) const;
     bool guidePress(QPointF pos, Qt::KeyboardModifiers mods);

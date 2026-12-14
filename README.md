@@ -64,6 +64,13 @@ change it in Edit › Preferences › Interface › UI Language (takes effect on
   (its default type) and the Patch tool
 - Content-Aware Move: drag a selection; its old place is filled from its surroundings (Move) or kept (Extend)
 - Mixer Brush (`B`): wet paint that picks up and blends the layer's colours
+- Artboard tool (`V`): draw artboards (or place them with a click, in preset sizes) that clip their layers and paint
+  their background; the canvas grows to hold them; dragging an artboard moves it with its contents
+- Frame tool (`K`): draw a frame (rectangle, ellipse, triangle, polygon, custom shape, with a stroke); drawn over a
+  layer, it takes that layer as its image, clipped to the shape; dragging inside a frame moves its image
+- Adjustment Brush (`B`): paint an adjustment (Levels, Curves, Exposure…) where you want it; the stroke makes the
+  adjustment layer and paints its mask (Add, Subtract), "Choose an object" applies it to an object in one click,
+  Overlay shows the painted areas
 - Selection Brush (`L`): a brush stroke paints the selection (Alt subtracts)
 - Art History Brush (`Y`): oriented dabs paint the source history state in eight styles
 - Magnetic Lasso (`L`): the border snaps to the image's edges as the pointer moves

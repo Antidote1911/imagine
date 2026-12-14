@@ -11,6 +11,7 @@
 #include "documentarea.h"
 #include "colormenu.h"
 #include "toolbardialog.h"
+#include "core/artboard.h"
 #include "core/layermask.h"
 #include "core/stack.h"
 #include "core/pathexport.h"
@@ -388,6 +389,19 @@ void MainWindow::createBars()
     connect(toolBox_->colorWell(), &ColorWell::changed, this, &MainWindow::colorsChanged);
     connect(toolBox_->quickMaskButton(), &QToolButton::clicked, this, [this] { commands_[QStringLiteral("select.editInQuickMaskMode")]->trigger(); });
     connect(optionsBar_, &OptionsBar::changed, this, &MainWindow::brushChanged);
+    connect(optionsBar_, &OptionsBar::colorsChanged, this, &MainWindow::colorsChanged);
+    // Outil Plan de travail : la taille va au plan choisi (son coin haut gauche reste), sinon au prochain plan
+    connect(optionsBar_, &OptionsBar::artboardSizeChosen, this, [this](int width, int height) {
+        CanvasWidget* c = currentCanvas();
+        const int b = c ? img::artboardOf(c->session()->doc(), c->session()->doc().active()) : -1;
+        if (b < 0) {
+            tools_.artboard.width = width;
+            tools_.artboard.height = height;
+            return;
+        }
+        const img::Rect r = c->session()->doc().layer(b).artboard->rect;
+        c->session()->setArtboardRect(b, QRect(r.x, r.y, width, height));
+    });
     connect(optionsBar_, &OptionsBar::zoomActualRequested, this, [this] {
         if (CanvasWidget* c = currentCanvas()) c->zoomActual();
     });
@@ -3347,8 +3361,22 @@ void MainWindow::setTextVertical(bool vertical)
         s->changeActiveText([vertical](img::TextContent t) { t.vertical = vertical; return t; }, tr("Modifier le calque de texte"));
 }
 
+void MainWindow::syncArtboardOptions()
+{
+    // La barre de l'outil Plan de travail montre la taille du plan choisi (celui du calque actif)
+    std::optional<QSize> board;
+    if (CanvasWidget* c = currentCanvas()) {
+        const img::Document& d = c->session()->doc();
+        if (const int b = img::artboardOf(d, d.active()); b >= 0) board = QSize(d.layer(b).artboard->rect.w, d.layer(b).artboard->rect.h);
+    }
+    if (board == tools_.artboard.board) return;
+    tools_.artboard.board = board;
+    if (tools_.tool == Tool::Artboard) optionsBar_->refresh();
+}
+
 void MainWindow::syncShapeOptions()
 {
+    syncArtboardOptions();
     // Comme Photoshop : avec un outil de forme, la barre d'options montre le fond et le contour du calque de forme
     // choisi (les formes suivantes les prennent)
     static constexpr Tool shapeTools[] = {Tool::Rectangle, Tool::EllipseShape, Tool::Triangle, Tool::Polygon, Tool::Star, Tool::Line, Tool::CustomShape};
@@ -3570,7 +3598,10 @@ CanvasWidget* MainWindow::addCanvas(Session* session)
         if (canvas != currentCanvas()) return;
         syncTextOptions();
         syncShapeOptions();
+        // Pinceau de réglage : la liste suit le calque de réglage devenu actif
+        if (tools_.tool == Tool::AdjustmentBrush && followAdjustmentLayer(tools_, canvas->session()->doc().activeLayer())) optionsBar_->refresh();
     });
+    connect(canvas, &CanvasWidget::toolColorsChanged, this, &MainWindow::colorsChanged);
     connect(canvas, &CanvasWidget::textEditChanged, this, [this, canvas] {
         if (canvas != currentCanvas()) return;
         optionsBar_->setTextEditing(canvas->isEditingText());
@@ -5154,6 +5185,7 @@ void MainWindow::currentChanged()
     notesPanel_->setSession(s);
     pathsPanel_->setSession(s);
     optionsBar_->showCount(s ? &s->doc() : nullptr);
+    syncArtboardOptions();
     updateProperties();
     if (CanvasWidget* c = currentCanvas()) c->toolChanged();
     updateWindowTitle();

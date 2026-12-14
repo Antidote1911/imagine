@@ -11,7 +11,7 @@ l'avancement. On commence par la base (section 0), puis on remonte la liste.
 - `[x]` fait dans Imagine, `[ ]` à faire.
 - Inventaire tiré du dépôt `storytold/photocraft` : catalogue des menus (670 commandes), liste des outils
   (71), tables de formats, `docs/gaps.md`.
-- Avancement : menus 539/676, outils 68/71.
+- Avancement : menus 539/676, outils 71/71.
 
 ## 0. La base
 
@@ -451,6 +451,23 @@ Fait :
       points ; la Plume libre ajuste ses courbes par la méthode de Schneider (PhotoCraft place ses points autrement)
 - [ ] Correction de perspective par recadrage (règles de PhotoCraft) : la Résolution et son unité sont grisées
       (Imagine n'a pas de résolution) ; pas de magnétisme sur les bords
+- [ ] Outil Plan de travail (règles de PhotoCraft) : les quatre options de l'engrenage sont grisées (pas
+      d'imbrication automatique des calques glissés dans un plan) ; pas de boutons « + » autour du plan choisi, pas de
+      poignées pour le redimensionner à la souris (la taille se règle dans la barre) ; un clic dans un plan le
+      déplace au lieu de passer à l'outil Déplacement sur une partie vide ; le fond ne se choisit pas encore (blanc ; le
+      panneau Propriétés du plan manque) ; un plan est fusionné comme un groupe isolé, pas en passe-transmission ; le
+      dehors des plans n'est pas gris comme le plan de montage de Photoshop ; les commandes Calque › Nouveau › Plan de
+      travail…, Fichier › Exportation › Plans de travail… et Affichage › Afficher › Noms des plans de travail restent
+      grisées ; Duplication d'un plan à côté de l'original non faite
+- [ ] Outil Image (règles de PhotoCraft) : Imagine n'a pas d'objets dynamiques, l'image d'un cadre reste un calque
+      de pixels (de texte, de forme…) ; « Cadre d'après des calques… » et « Convertir en cadre » restent grisés ;
+      pas de panneau Propriétés du cadre (le groupe s'y montre), pas de choix entre le cadre et son image (cible
+      Cadre / Contenu / Les deux), pas d'ajustement de l'image au cadre, pas de dépôt d'image dans un cadre vide ; le
+      nom d'un cadre autour d'un calque (« Cadre Rouge ») n'est pas relevé sur un Photoshop français
+- [ ] Pinceau de réglage (règles de PhotoCraft) : Lumière, « Clarté et suppression de la brume » et Grain grisés
+      (Imagine n'a pas ces réglages) ; « Couleur et vibrance » est la Vibrance (sans température ni teinte) ; la
+      Correspondance de la couleur part sans table (le look intégré de Photoshop n'est pas à nous) ; « Choisir un
+      objet » ne teinte pas l'objet survolé avant le clic ; pas de barre des tâches contextuelle
 - [ ] Pinceau mélangeur (règles de PhotoCraft) : Alt + clic charge une couleur unie, pas l'image de la forme ;
       les combinaisons (Sec, Humide…), « Charger uniquement les couleurs unies » et l'aérographe sont
       grisés ; pas de pression de la tablette
@@ -725,7 +742,7 @@ Fait :
 **Déplacement et sélection**
 
 - [x] Déplacement (Move) — `V`
-- [ ] Plan de travail (Artboard) — `V`
+- [x] Plan de travail (Artboard) — `V`
 - [x] Rectangle de sélection (RectMarquee) — `M`
 - [x] Ellipse de sélection (EllipseMarquee) — `M`
 - [x] Rangée unique (SingleRowMarquee)
@@ -744,7 +761,7 @@ Fait :
 - [x] Correction de perspective par recadrage (PerspectiveCrop) — `C`
 - [x] Tranche (Slice) — `C`
 - [x] Sélection de tranche (SliceSelect) — `C`
-- [ ] Image (cadre) (Frame) — `K`
+- [x] Image (cadre) (Frame) — `K`
 
 **Mesure**
 
@@ -770,7 +787,7 @@ Fait :
 - [x] Densité − (Dodge) — `O`
 - [x] Densité + (Burn) — `O`
 - [x] Éponge (Sponge) — `O`
-- [ ] Pinceau de réglage (AdjustmentBrush)
+- [x] Pinceau de réglage (AdjustmentBrush) — `B`
 
 **Peinture**
 

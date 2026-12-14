@@ -7,7 +7,7 @@
 //   LAYR  (un par calque, de bas en haut) u32 longueur du nom, nom UTF-8, u8 visible, u8 opacité,
 //         4 octets de mode de fusion (les clés de PSD : « norm », « mul »…), i32 x, i32 y, u32 nombre de tuiles,
 //         puis par tuile : i32 tx, i32 ty, u32 taille compressée, pixels RGBA prémultipliés compressés (zlib)
-//         puis u8 verrous (bits de img::Lock), u8 groupe (1 : groupe, 2 : ouvert, 4 : arrière-plan), u32 profondeur (0 : niveau
+//         puis u8 verrous (bits de img::Lock), u8 groupe (1 : groupe, 2 : ouvert, 4 : arrière-plan, 8 : écrêté, 16 : cadre), u32 profondeur (0 : niveau
 //         supérieur ; les enfants d'un groupe sont les calques juste en dessous, d'une profondeur de plus)
 //   LMSK  (après le LAYR d'un calque qui a un masque de fusion) u8 valeur hors masque, u8 activé, u8 lié,
 //         i32 x, i32 y, u32 nombre de tuiles, puis par tuile : i32 tx, i32 ty, u32 taille, gris zlib (256 × 256)

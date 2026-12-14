@@ -21,7 +21,7 @@ bool hasBrush(Tool t)
     case Tool::Brush: case Tool::Pencil: case Tool::Eraser: case Tool::CloneStamp: case Tool::Healing: case Tool::SpotHealing:
     case Tool::Remove: case Tool::HistoryBrush: case Tool::ArtHistoryBrush: case Tool::MixerBrush: case Tool::PatternStamp:
     case Tool::QuickSelection: case Tool::SelectionBrush: case Tool::Blur: case Tool::Sharpen: case Tool::Smudge: case Tool::Dodge:
-    case Tool::Burn: case Tool::Sponge: case Tool::ColorReplacement: case Tool::BackgroundEraser:
+    case Tool::Burn: case Tool::Sponge: case Tool::ColorReplacement: case Tool::BackgroundEraser: case Tool::AdjustmentBrush:
         return true;
     default:
         return false;
