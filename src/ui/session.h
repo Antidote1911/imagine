@@ -332,6 +332,9 @@ public:
     // Outil Plan de travail : nouveau plan (état « Nouveau plan de travail »), nouveau rectangle d'un plan (son contenu
     // reste en place), et canevas agrandi pour contenir les plans après un déplacement (état label)
     int makeArtboard(const QRect& r, const QString& name);
+    // Une modification de la pile qui peut agrandir le canevas (plans de travail, cadres) : edit rend faux si rien n'a
+    // été fait ; sinon un état d'historique label
+    bool editLayers(const std::function<bool(img::Document&)>& edit, const QString& label);
     void setArtboardRect(int i, const QRect& r);
     void fitArtboards(const QString& label);
     int makeFrame(const img::Path& outline, std::optional<img::ShapeStroke> stroke, const QString& name, int content);

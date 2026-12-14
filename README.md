@@ -65,9 +65,11 @@ change it in Edit › Preferences › Interface › UI Language (takes effect on
 - Content-Aware Move: drag a selection; its old place is filled from its surroundings (Move) or kept (Extend)
 - Mixer Brush (`B`): wet paint that picks up and blends the layer's colours
 - Artboard tool (`V`): draw artboards (or place them with a click, in preset sizes) that clip their layers and paint
-  their background; the canvas grows to hold them; dragging an artboard moves it with its contents
+  their background; the canvas grows to hold them; dragging an artboard moves it with its contents; Layer › New ›
+  Artboard…, Artboard from Group and Artboard from Layers…
 - Frame tool (`K`): draw a frame (rectangle, ellipse, triangle, polygon, custom shape, with a stroke); drawn over a
-  layer, it takes that layer as its image, clipped to the shape; dragging inside a frame moves its image
+  layer, it takes that layer as its image, clipped to the shape; dragging inside a frame moves its image; Layer ›
+  New › Frame from Layers… and Convert to Frame
 - Adjustment Brush (`B`): paint an adjustment (Levels, Curves, Exposure…) where you want it; the stroke makes the
   adjustment layer and paints its mask (Add, Subtract), "Choose an object" applies it to an object in one click,
   Overlay shows the painted areas

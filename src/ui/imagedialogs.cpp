@@ -2,7 +2,10 @@
 #include "newdocdialog.h"
 #include "layercolors.h"
 
+#include "core/artboard.h"
+#include "core/fileformat.h"
 #include "core/selectmodify.h"
+#include "colorpicker.h"
 #include "blendcombo.h"
 #include "icons.h"
 
@@ -521,6 +524,96 @@ std::optional<GroupChoice> askNameModeOpacity(QWidget* parent, const QString& ti
 std::optional<GroupChoice> askNewGroup(QWidget* parent, const QString& name, bool fromLayers)
 {
     return askNameModeOpacity(parent, fromLayers ? QCoreApplication::translate("ImageDialogs", "Nouveau groupe d'après des calques") : QCoreApplication::translate("ImageDialogs", "Nouveau groupe"), name, true);
+}
+
+std::optional<ArtboardChoice> askArtboard(QWidget* parent, const QString& title, const QString& name, QSize size)
+{
+    QDialog dlg(parent);
+    dlg.setObjectName(QStringLiteral("artboardDialog"));
+    dlg.setWindowTitle(title);
+    auto* form = new QFormLayout(&dlg);
+    auto* nameEdit = new QLineEdit(name);
+    nameEdit->setObjectName(QStringLiteral("artboardName"));
+    form->addRow(QCoreApplication::translate("ImageDialogs", "Nom :"), nameEdit);
+    auto* preset = new QComboBox;
+    preset->setObjectName(QStringLiteral("artboardDialogPreset"));
+    preset->addItem(QCoreApplication::translate("ImageDialogs", "Personnalisé"), -1);
+    for (size_t k = 0; k < img::artboardPresets().size(); ++k) preset->addItem(QString::fromUtf8(img::artboardPresets()[k].name), static_cast<int>(k));
+    form->addRow(QCoreApplication::translate("ImageDialogs", "Définir le plan de travail sur le paramètre prédéfini :"), preset);
+    const auto side = [](const QString& objectName, int v) {
+        auto* sp = new QSpinBox;
+        sp->setObjectName(objectName);
+        sp->setRange(1, img::kMaxDocumentSide);
+        sp->setSuffix(QStringLiteral(" px"));
+        sp->setValue(v);
+        return sp;
+    };
+    auto* width = side(QStringLiteral("artboardDialogWidth"), size.width());
+    auto* height = side(QStringLiteral("artboardDialogHeight"), size.height());
+    form->addRow(QCoreApplication::translate("ImageDialogs", "Largeur :"), width);
+    form->addRow(QCoreApplication::translate("ImageDialogs", "Hauteur :"), height);
+    auto* background = new QComboBox;
+    background->setObjectName(QStringLiteral("artboardDialogBackground"));
+    background->addItems({QCoreApplication::translate("ImageDialogs", "Blanc"), QCoreApplication::translate("ImageDialogs", "Noir"), QCoreApplication::translate("ImageDialogs", "Transparent"), QCoreApplication::translate("ImageDialogs", "Autre…")});
+    form->addRow(QCoreApplication::translate("ImageDialogs", "Fond du plan de travail :"), background);
+    QColor other(Qt::white);
+    QObject::connect(background, &QComboBox::activated, &dlg, [&](int i) {
+        if (i != 3) return;
+        const QColor c = ColorPickerDialog::getColor(other, &dlg, QCoreApplication::translate("ImageDialogs", "Sélecteur de couleurs (couleur du fond du plan de travail)"));
+        if (c.isValid()) other = c;
+    });
+    QObject::connect(preset, &QComboBox::currentIndexChanged, &dlg, [&] {
+        const int k = preset->currentData().toInt();
+        if (k < 0) return;
+        width->setValue(img::artboardPresets()[static_cast<size_t>(k)].width);
+        height->setValue(img::artboardPresets()[static_cast<size_t>(k)].height);
+    });
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+    QObject::connect(buttons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
+    QObject::connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+    form->addRow(buttons);
+    if (dlg.exec() != QDialog::Accepted) return std::nullopt;
+    ArtboardChoice c;
+    c.name = nameEdit->text().trimmed().isEmpty() ? name : nameEdit->text().trimmed();
+    c.width = width->value();
+    c.height = height->value();
+    c.board.background = static_cast<img::Artboard::Background>(background->currentIndex());
+    c.board.color = {static_cast<uint8_t>(other.red()), static_cast<uint8_t>(other.green()), static_cast<uint8_t>(other.blue()), 255};
+    return c;
+}
+
+std::optional<FrameChoice> askFrame(QWidget* parent, const QString& name, QSizeF size)
+{
+    QDialog dlg(parent);
+    dlg.setObjectName(QStringLiteral("frameDialog"));
+    dlg.setWindowTitle(QCoreApplication::translate("ImageDialogs", "Ajouter un cadre au calque"));
+    auto* form = new QFormLayout(&dlg);
+    auto* nameEdit = new QLineEdit(name);
+    nameEdit->setObjectName(QStringLiteral("frameName"));
+    form->addRow(QCoreApplication::translate("ImageDialogs", "Nom :"), nameEdit);
+    const auto side = [](const QString& objectName, double v) {
+        auto* sp = new QDoubleSpinBox;
+        sp->setObjectName(objectName);
+        sp->setRange(4, 32000);
+        sp->setDecimals(0);
+        sp->setSuffix(QStringLiteral(" px"));
+        sp->setValue(std::clamp(v, 4.0, 32000.0));
+        return sp;
+    };
+    auto* width = side(QStringLiteral("frameWidth"), size.width());
+    auto* height = side(QStringLiteral("frameHeight"), size.height());
+    form->addRow(QCoreApplication::translate("ImageDialogs", "Largeur :"), width);
+    form->addRow(QCoreApplication::translate("ImageDialogs", "Hauteur :"), height);
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+    QObject::connect(buttons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
+    QObject::connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+    form->addRow(buttons);
+    if (dlg.exec() != QDialog::Accepted) return std::nullopt;
+    FrameChoice c;
+    c.name = nameEdit->text().trimmed().isEmpty() ? name : nameEdit->text().trimmed();
+    c.width = width->value();
+    c.height = height->value();
+    return c;
 }
 
 std::optional<GroupChoice> askNewLayer(QWidget* parent, const QString& name, int full)

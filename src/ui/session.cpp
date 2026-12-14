@@ -4037,6 +4037,15 @@ int Session::makeArtboard(const QRect& r, const QString& name)
     return b == shown ? b : shown;
 }
 
+bool Session::editLayers(const std::function<bool(img::Document&)>& edit, const QString& label)
+{
+    const QSize before = docRect().size();
+    if (!edit(doc_)) return false;
+    editingMask_ = false;
+    geometryChanged(before, label);
+    return true;
+}
+
 void Session::setArtboardRect(int i, const QRect& r)
 {
     if (i < 0 || i >= doc_.layerCount() || !doc_.layer(i).artboard || r.isEmpty() || toRect(r) == doc_.layer(i).artboard->rect) return;

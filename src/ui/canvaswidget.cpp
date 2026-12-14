@@ -1836,6 +1836,7 @@ void CanvasWidget::paintArtboards(QPainter& p)
         p.setBrush(Qt::NoBrush);
         p.setPen(QPen(i == chosen ? QColor(0, 120, 215) : QColor(110, 110, 110), 1));
         p.drawRect(r.adjusted(-0.5, -0.5, 0.5, 0.5));
+        if (!extras_.artboardNames) continue; // Affichage › Afficher › Noms des plans de travail
         p.setPen(i == chosen ? QColor(230, 230, 230) : QColor(170, 170, 170));
         p.drawText(QPointF(r.left(), r.top() - 5), QString::fromStdString(l.name));
     }

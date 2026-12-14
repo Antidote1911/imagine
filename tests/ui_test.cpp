@@ -19,6 +19,7 @@
 #include "imageprocessor.h"
 #include "core/artboard.h"
 #include "core/frame.h"
+#include "core/shapes.h"
 #include "core/gif.h"
 #include "newdocdialog.h"
 #include "canvaswidget.h"
@@ -8450,6 +8451,89 @@ private slots:
             QApplication::processEvents();
             w.grab().save(out + QStringLiteral("/outil-plan-de-travail.png"));
         }
+    }
+
+    void artboardAndFrameCommands()
+    {
+        MainWindow w;
+        w.resize(1600, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(200, 100, true);
+        QTRY_VERIFY(canvas->width() > 50);
+        Session* s = canvas->session();
+        img::Document& d = s->doc();
+        const auto label = [&] { return s->history().label(s->history().index()); };
+        // Valide la boîte ouverte par la commande, après set (réglages)
+        const auto run = [&](const char* id, std::function<void(QDialog*)> set = {}) {
+            QTimer::singleShot(0, &w, [set] {
+                if (auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget())) {
+                    if (set) set(dlg);
+                    dlg->accept();
+                }
+            });
+            w.command(QLatin1String(id))->trigger();
+        };
+        QVERIFY(!w.command(QStringLiteral("view.show.artboardNames"))->isEnabled()); // pas de plan
+        QVERIFY(!w.command(QStringLiteral("layer.frame.convert"))->isEnabled());
+        QVERIFY(!w.command(QStringLiteral("layer.new.artboardFromGroup"))->isEnabled());
+
+        // Calque › Nouveau › Plan de travail… : la taille du canevas à l'origine, puis à droite du premier
+        run("layer.new.artboard");
+        QCOMPARE(d.layerCount(), 2);
+        QVERIFY(d.layer(1).artboard && d.layer(1).artboard->rect == (img::Rect{0, 0, 200, 100}));
+        QCOMPARE(label(), QStringLiteral("Nouveau plan de travail"));
+        QVERIFY(w.command(QStringLiteral("view.show.artboardNames"))->isEnabled());
+        run("layer.new.artboard", [](QDialog* dlg) {
+            dlg->findChild<QComboBox*>(QStringLiteral("artboardDialogPreset"))->setCurrentIndex(4); // Android 1080p
+            dlg->findChild<QComboBox*>(QStringLiteral("artboardDialogBackground"))->setCurrentIndex(1); // Noir
+        });
+        const int second = d.active();
+        QCOMPARE(d.layer(second).name, std::string("Plan de travail 2"));
+        QVERIFY(d.layer(second).artboard->rect == (img::Rect{300, 0, 360, 640}) && d.layer(second).artboard->background == img::Artboard::Background::Black);
+        QCOMPARE(d.width(), 660);
+        s->undo();
+        s->undo();
+        QCOMPARE(d.layerCount(), 1);
+
+        // Plan de travail d'après un groupe
+        s->setActiveLayer(0);
+        s->newLayer(QStringLiteral("Calque 1"), 0, img::BlendMode::Normal, 100, false, std::nullopt);
+        const int px = d.active();
+        d.layer(px).pixels.fillRect({20, 20, 40, 30}, {255, 0, 0, 255});
+        s->notifyPixels(QRect(0, 0, 200, 100));
+        s->commit(QStringLiteral("Remplir"));
+        s->groupSelected(QStringLiteral("Groupe 1"), img::BlendMode::PassThrough, 100);
+        QVERIFY(w.command(QStringLiteral("layer.new.artboardFromGroup"))->isEnabled());
+        w.command(QStringLiteral("layer.new.artboardFromGroup"))->trigger();
+        QVERIFY(d.activeLayer()->artboard && d.activeLayer()->artboard->rect == (img::Rect{20, 20, 40, 30}));
+        QCOMPARE(label(), QStringLiteral("Plan de travail d'après un groupe"));
+        s->undo();
+        s->undo();
+
+        // Cadre d'après des calques : le calque devient l'image d'un cadre de taille choisie
+        s->setActiveLayer(px);
+        run("layer.new.frameFromLayers", [](QDialog* dlg) { dlg->findChild<QDoubleSpinBox*>(QStringLiteral("frameWidth"))->setValue(20); });
+        const int f = d.active();
+        QVERIFY(d.layer(f).frame && img::frameContent(d, f) == px);
+        QCOMPARE(d.layer(f).name, std::string("Cadre 1"));
+        QCOMPARE(label(), QStringLiteral("Ajouter un cadre aux calques"));
+        const auto cb = d.layer(f).vmask->path.controlBounds();
+        QVERIFY(cb && (*cb)[0] == 30 && (*cb)[2] == 50);
+        s->undo();
+
+        // Convertir en cadre : un calque de forme devient un cadre vide de sa forme
+        s->setActiveLayer(px);
+        s->newShapeLayer(img::ellipseShape(100, 10, 50, 40), img::Rgba8{0, 0, 255, 255}, QStringLiteral("Ellipse"));
+        QVERIFY(w.command(QStringLiteral("layer.frame.convert"))->isEnabled());
+        run("layer.frame.convert");
+        QVERIFY(d.activeLayer()->frame && !d.activeLayer()->shape);
+        QCOMPARE(d.activeLayer()->name, std::string("Ellipse 1"));
+        QCOMPARE(label(), QStringLiteral("Convertir en cadre"));
+
+        // Affichage › Afficher › Noms des plans de travail
+        QAction* names = w.command(QStringLiteral("view.show.artboardNames"));
+        QVERIFY(names->isCheckable() && names->isChecked());
     }
 
     void artHistoryBrush()

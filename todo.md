@@ -11,7 +11,7 @@ l'avancement. On commence par la base (section 0), puis on remonte la liste.
 - `[x]` fait dans Imagine, `[ ]` à faire.
 - Inventaire tiré du dépôt `storytold/photocraft` : catalogue des menus (670 commandes), liste des outils
   (71), tables de formats, `docs/gaps.md`.
-- Avancement : menus 539/676, outils 71/71.
+- Avancement : menus 545/676, outils 71/71.
 
 ## 0. La base
 
@@ -456,11 +456,12 @@ Fait :
       poignées pour le redimensionner à la souris (la taille se règle dans la barre) ; un clic dans un plan le
       déplace au lieu de passer à l'outil Déplacement sur une partie vide ; le fond ne se choisit pas encore (blanc ; le
       panneau Propriétés du plan manque) ; un plan est fusionné comme un groupe isolé, pas en passe-transmission ; le
-      dehors des plans n'est pas gris comme le plan de montage de Photoshop ; les commandes Calque › Nouveau › Plan de
-      travail…, Fichier › Exportation › Plans de travail… et Affichage › Afficher › Noms des plans de travail restent
-      grisées ; Duplication d'un plan à côté de l'original non faite
+      dehors des plans n'est pas gris comme le plan de montage de Photoshop ; Fichier › Exportation › Plans de
+      travail… reste grisé ; la duplication d'un plan à côté de l'original n'est pas faite
 - [ ] Outil Image (règles de PhotoCraft) : Imagine n'a pas d'objets dynamiques, l'image d'un cadre reste un calque
-      de pixels (de texte, de forme…) ; « Cadre d'après des calques… » et « Convertir en cadre » restent grisés ;
+      de pixels (de texte, de forme…) ; plusieurs calques pris dans un cadre forment un
+      groupe (Photoshop en fait un objet dynamique) ; « Convertir en cadre » donne à un texte un cadre rectangulaire
+      (pas la forme de ses lettres) ;
       pas de panneau Propriétés du cadre (le groupe s'y montre), pas de choix entre le cadre et son image (cible
       Cadre / Contenu / Les deux), pas d'ajustement de l'image au cadre, pas de dépôt d'image dans un cadre vide ; le
       nom d'un cadre autour d'un calque (« Cadre Rouge ») n'est pas relevé sur un Photoshop français
@@ -1106,11 +1107,11 @@ de Photoshop, à relire avec un vrai Photoshop français sous les yeux).
 - [x] Arrière-plan d'après un calque
 - [x] Groupe…
 - [x] Groupe d'après des calques…
-- [ ] Plan de travail…
-- [ ] Plan de travail d'après un groupe
-- [ ] Plan de travail d'après des calques…
-- [ ] Cadre d'après des calques…
-- [ ] Convertir en cadre
+- [x] Plan de travail…
+- [x] Plan de travail d'après un groupe
+- [x] Plan de travail d'après des calques…
+- [x] Cadre d'après des calques…
+- [x] Convertir en cadre
 - [x] Calque par Copier — `Ctrl+J`
 - [x] Calque par Couper — `Ctrl+Shift+J`
 - [x] Copier CSS
@@ -1621,7 +1622,7 @@ de Photoshop, à relire avec un vrai Photoshop français sous les yeux).
 - [x] Repères — `Ctrl+;`
 - [x] Repères de la zone de travail
 - [ ] Repères de plan de travail
-- [ ] Noms des plans de travail
+- [x] Noms des plans de travail
 - [x] Comptage
 - [x] Repères commentés
 - [x] Tranches

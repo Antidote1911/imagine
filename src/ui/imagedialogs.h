@@ -8,6 +8,7 @@
 #include "core/blend.h"
 
 #include "core/geometry.h"
+#include "core/layer.h"
 
 #include <QRect>
 
@@ -68,6 +69,22 @@ struct GroupChoice {
 // Couleur neutre d'un mode (celle qui ne change rien), et son nom ; rien pour les modes qui n'en ont pas
 std::optional<std::pair<img::Rgba8, QString>> neutralColor(img::BlendMode mode);
 std::optional<GroupChoice> askNewGroup(QWidget* parent, const QString& name, bool fromLayers);
+
+// Calque › Nouveau › Plan de travail… et Plan de travail d'après des calques… : nom, taille prédéfinie, largeur,
+// hauteur et fond du plan (réglages de PhotoCraft)
+struct ArtboardChoice {
+    QString name;
+    int width = 0, height = 0;
+    img::Artboard board; // le fond
+};
+std::optional<ArtboardChoice> askArtboard(QWidget* parent, const QString& title, const QString& name, QSize size);
+// Calque › Nouveau › Cadre d'après des calques… et Convertir en cadre : « Ajouter un cadre au calque », nom, largeur et
+// hauteur (4 à 32 000 px, comme PhotoCraft)
+struct FrameChoice {
+    QString name;
+    double width = 0, height = 0;
+};
+std::optional<FrameChoice> askFrame(QWidget* parent, const QString& name, QSizeF size);
 // Calque › Nouveau › Calque d'après l'arrière-plan… : la boîte « Nouveau calque » (nom, couleur, mode, opacité).
 // full : 1 avec « Utiliser le calque précédent pour créer un masque d'écrêtage » (calques de réglage et de
 // remplissage) ; 2 la boîte de Calque › Nouveau › Calque… (masque d'écrêtage, couleur neutre)

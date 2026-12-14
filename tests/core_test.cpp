@@ -6993,6 +6993,71 @@ void testArtboards()
     CHECK(back.layer(c).artboard && back.layer(c).artboard->background == Artboard::Background::Black && back.layer(b).artboard->rect.x == 40);
 }
 
+void testArtboardAndFrameCommands()
+{
+    // Plan de travail d'après un groupe : à l'étendue de ses calques visibles, en premier niveau
+    Document d(100, 50);
+    d.addLayer("Fond");
+    d.layer(0).pixels.fillRect({0, 0, 100, 50}, {255, 255, 255, 255});
+    const int a = d.addLayer("A");
+    d.layer(a).pixels.fillRect({10, 10, 20, 10}, {255, 0, 0, 255});
+    const int g = d.groupLayers(a, a, "Groupe 1");
+    CHECK(g == 2);
+    d.layer(g).blend = BlendMode::Multiply;
+    CHECK(artboardFromGroup(d, g, Artboard{}) == g);
+    CHECK(d.layer(g).artboard && d.layer(g).artboard->rect == (Rect{10, 10, 20, 10}) && d.layer(g).blend == BlendMode::PassThrough);
+    CHECK(artboardFromGroup(d, g, Artboard{}) == -1); // déjà un plan
+    // Un nouveau plan va à droite du plus à droite, 100 px plus loin
+    CHECK(newArtboardRect(d, 30, 40) == (Rect{130, 10, 30, 40}));
+    // Plan de travail d'après des calques : taille choisie, centrée sur les calques
+    const int inside = d.addLayer("Dans le plan"); // un plan ouvert et actif reçoit le nouveau calque
+    CHECK(artboardOf(d, inside) == inside + 1);
+    d.removeLayer(inside);
+    d.setActive(0);
+    const int b = d.addLayer("B");
+    d.layer(b).pixels.fillRect({60, 20, 10, 10}, {0, 0, 255, 255});
+    const int c = artboardFromLayers(d, "Plan de travail 2", 20, 0, Artboard{});
+    CHECK(c >= 0 && d.layer(c).artboard && d.layer(c).artboard->rect == (Rect{55, 20, 20, 10}) && d.layer(c).depth == 0);
+    CHECK(artboardOf(d, c - 1) == c && d.validTree());
+
+    // Cadre d'après des calques : un calque devient l'image d'un cadre à son étendue
+    Document e(100, 50);
+    e.addLayer("Fond");
+    const int r = e.addLayer("Rouge");
+    e.layer(r).pixels.fillRect({20, 10, 30, 20}, {255, 0, 0, 255});
+    const int f = frameFromLayers(e, "Cadre 1", 0, 0);
+    CHECK(f >= 0 && e.layer(f).frame && frameContent(e, f) == r);
+    auto cb = e.layer(f).vmask->path.controlBounds();
+    CHECK(cb && (*cb)[0] == 20 && (*cb)[2] == 50);
+    // Plusieurs calques : associés en un groupe, image du cadre de taille choisie centrée
+    Document m(100, 50);
+    m.addLayer("Fond");
+    const int p1 = m.addLayer("P1");
+    m.layer(p1).pixels.fillRect({0, 0, 10, 10}, {255, 0, 0, 255});
+    const int p2 = m.addLayer("P2");
+    m.layer(p2).pixels.fillRect({30, 30, 10, 10}, {0, 255, 0, 255});
+    m.setLayerSelected(p1, true);
+    const int mf = frameFromLayers(m, "Cadre 1", 20, 20);
+    CHECK(mf >= 0 && m.layer(mf).frame && m.validTree());
+    const int img = frameContent(m, mf);
+    CHECK(img >= 0 && m.layer(img).group && m.layer(img).name == "P2" && m.childrenOf(img).size() == 2);
+    cb = m.layer(mf).vmask->path.controlBounds();
+    CHECK(cb && (*cb)[0] == 10 && (*cb)[1] == 10 && (*cb)[2] == 30);
+    // Convertir en cadre : un calque de forme devient un cadre vide de sa forme, à la taille choisie
+    Document s(100, 50);
+    s.addLayer("Fond");
+    const int sh = s.addLayer("Ellipse 1");
+    s.layer(sh).shape = true;
+    s.layer(sh).fill = std::make_shared<const FillContent>();
+    s.layer(sh).vmask = VectorMask{};
+    s.layer(sh).vmask->path = ellipseShape(10, 10, 20, 10);
+    CHECK(convertToFrame(s, sh, "Ellipse 1", 40, 0) == sh);
+    CHECK(s.layer(sh).frame && s.layer(sh).group && !s.layer(sh).shape && !s.layer(sh).fill && frameContent(s, sh) == -1);
+    cb = s.layer(sh).vmask->path.controlBounds();
+    CHECK(cb && std::abs((*cb)[0]) < 1e-9 && std::abs((*cb)[2] - 40) < 1e-9 && std::abs((*cb)[1] - 10) < 1e-9);
+    CHECK(convertToFrame(s, 0, "x", 0, 0) == -1);
+}
+
 int main()
 {
     testTranslate();
@@ -7112,6 +7177,7 @@ int main()
     testAdjustmentBrush();
     testFrames();
     testArtboards();
+    testArtboardAndFrameCommands();
     testBeautyRetouch();
     if (failures) {
         std::printf("%d échec(s)\n", failures);

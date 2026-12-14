@@ -2369,6 +2369,30 @@ or drop a file in the window.</translation>
         <translation>New Group</translation>
     </message>
     <message>
+        <source>Personnalisé</source>
+        <translation>Custom</translation>
+    </message>
+    <message>
+        <source>Définir le plan de travail sur le paramètre prédéfini :</source>
+        <translation>Set Artboard to Preset:</translation>
+    </message>
+    <message>
+        <source>Transparent</source>
+        <translation>Transparent</translation>
+    </message>
+    <message>
+        <source>Fond du plan de travail :</source>
+        <translation>Artboard Background:</translation>
+    </message>
+    <message>
+        <source>Sélecteur de couleurs (couleur du fond du plan de travail)</source>
+        <translation>Color Picker (Artboard Background Color)</translation>
+    </message>
+    <message>
+        <source>Ajouter un cadre au calque</source>
+        <translation>Add Frame to Layer</translation>
+    </message>
+    <message>
         <source>Nouveau calque</source>
         <translation>New Layer</translation>
     </message>
@@ -4526,6 +4550,34 @@ or drop a file in the window.</translation>
         <translation>Radius:</translation>
     </message>
     <message>
+        <source>Plan de travail</source>
+        <translation>Artboard</translation>
+    </message>
+    <message>
+        <source>Nouveau plan de travail</source>
+        <translation>New Artboard</translation>
+    </message>
+    <message>
+        <source>Plan de travail d&apos;après un groupe</source>
+        <translation>Artboard From Layer Group</translation>
+    </message>
+    <message>
+        <source>Plan de travail d&apos;après des calques</source>
+        <translation>Artboard from Layers</translation>
+    </message>
+    <message>
+        <source>Nouveau plan de travail d&apos;après des calques</source>
+        <translation>New Artboard From Layers</translation>
+    </message>
+    <message>
+        <source>Ajouter un cadre aux calques</source>
+        <translation>Add Frame to Layers</translation>
+    </message>
+    <message>
+        <source>Convertir en cadre</source>
+        <translation>Convert to Frame</translation>
+    </message>
+    <message>
         <source>Calque 0</source>
         <translation>Layer 0</translation>
     </message>
@@ -5457,6 +5509,10 @@ Do you want to continue?</translation>
     <message>
         <source>Aucun module externe installé</source>
         <translation>No Plug-ins Installed</translation>
+    </message>
+    <message>
+        <source>Cadre</source>
+        <translation>Frame</translation>
     </message>
     <message>
         <source>%1 : copie impossible dans %2</source>

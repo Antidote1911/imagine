@@ -12,6 +12,7 @@
 #include "colormenu.h"
 #include "toolbardialog.h"
 #include "core/artboard.h"
+#include "core/frame.h"
 #include "core/layermask.h"
 #include "core/stack.h"
 #include "core/pathexport.h"
@@ -1294,7 +1295,7 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
         {QStringLiteral("view.show.all"), {[this] {
              // Afficher › Tout : tous les extras affichés
              for (const char* id : {"view.show.grid", "view.show.guides", "view.show.canvasGuides", "view.show.count", "view.show.slices",
-                                    "view.show.notes", "view.show.targetPath"})
+                                    "view.show.notes", "view.show.targetPath", "view.show.artboardNames"})
                  commands_[QLatin1String(id)]->setChecked(true);
          }}},
         {QStringLiteral("view.show.showExtrasOptions"), {[this] {
@@ -1837,6 +1838,74 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
                  s->groupSelected(g->name, g->mode, g->opacity);
                  s->amendLayerColor(g->color);
              }
+         }}},
+        {QStringLiteral("layer.new.artboard"), {[this] {
+             // Calque › Nouveau › Plan de travail… : à la taille du canevas, à droite du dernier plan (PhotoCraft)
+             Session* s = idleSession();
+             if (!s) return;
+             const img::Document& d = s->doc();
+             const QString name = QString::fromStdString(img::nextArtboardName(d, tr("Plan de travail").toStdString()));
+             const auto c = askArtboard(this, tr("Nouveau plan de travail"), name, QSize(d.width(), d.height()));
+             if (!c) return;
+             const std::string n = c->name.toStdString();
+             s->editLayers([&](img::Document& doc) {
+                 img::makeArtboard(doc, img::newArtboardRect(doc, c->width, c->height), c->board, n, false);
+                 return true;
+             }, tr("Nouveau plan de travail"));
+         }}},
+        {QStringLiteral("layer.new.artboardFromGroup"), {[this] {
+             if (Session* s = idleSession())
+                 s->editLayers([](img::Document& doc) { return img::artboardFromGroup(doc, doc.active(), img::Artboard{}) >= 0; },
+                               tr("Plan de travail d'après un groupe"));
+         }}},
+        {QStringLiteral("layer.new.artboardFromLayers"), {[this] {
+             Session* s = idleSession();
+             if (!s) return;
+             const img::Document& d = s->doc();
+             img::Rect b;
+             for (int k : d.selectedBlocks()) b = b.united(img::shownBounds(d, k));
+             if (b.empty()) b = d.bounds();
+             const QString name = QString::fromStdString(img::nextArtboardName(d, tr("Plan de travail").toStdString()));
+             const auto c = askArtboard(this, tr("Plan de travail d'après des calques"), name, QSize(b.w, b.h));
+             if (!c) return;
+             const std::string n = c->name.toStdString();
+             s->editLayers([&](img::Document& doc) { return img::artboardFromLayers(doc, n, c->width, c->height, c->board) >= 0; },
+                           tr("Nouveau plan de travail d'après des calques"));
+         }}},
+        {QStringLiteral("layer.new.frameFromLayers"), {[this] {
+             Session* s = idleSession();
+             if (!s) return;
+             const img::Document& d = s->doc();
+             img::Rect b;
+             for (int k : d.selectedBlocks()) b = b.united(img::shownBounds(d, k));
+             if (b.empty()) b = d.bounds();
+             // « Cadre n » : le premier numéro libre
+             int n = 1;
+             const auto used = [&](int k) {
+                 return std::any_of(d.layers().begin(), d.layers().end(), [&](const img::Layer& l) { return QString::fromStdString(l.name) == tr("Cadre") + QLatin1Char(' ') + QString::number(k); });
+             };
+             while (used(n)) ++n;
+             const auto c = askFrame(this, tr("Cadre") + QLatin1Char(' ') + QString::number(n), QSizeF(b.w, b.h));
+             if (!c) return;
+             const std::string name = c->name.toStdString();
+             s->editLayers([&](img::Document& doc) { return img::frameFromLayers(doc, name, c->width, c->height) >= 0; },
+                           tr("Ajouter un cadre aux calques"));
+         }}},
+        {QStringLiteral("layer.frame.convert"), {[this] {
+             Session* s = idleSession();
+             const img::Layer* l = s ? s->doc().activeLayer() : nullptr;
+             if (!l || !(l->shape || l->text)) return;
+             QSizeF size(100, 100);
+             if (l->shape && l->vmask) {
+                 if (const auto cb = l->vmask->path.controlBounds()) size = QSizeF((*cb)[2] - (*cb)[0], (*cb)[3] - (*cb)[1]);
+             } else if (const img::Rect r = img::contentBounds(*l); !r.empty()) {
+                 size = QSizeF(r.w, r.h);
+             }
+             const auto c = askFrame(this, QString::fromStdString(l->name), size);
+             if (!c) return;
+             const std::string name = c->name.toStdString();
+             s->editLayers([&](img::Document& doc) { return img::convertToFrame(doc, doc.active(), name, c->width, c->height) >= 0; },
+                           tr("Convertir en cadre"));
          }}},
         {QStringLiteral("layer.new.layerFromBackground"), {[this] {
              Session* s = idleSession();
@@ -2755,6 +2824,7 @@ void MainWindow::createMenus()
         toggle("view.show.selectionEdges", &viewExtras_.selectionEdges);
         toggle("view.show.layerEdges", &viewExtras_.layerEdges);
         toggle("view.show.smartGuides", &viewExtras_.smartGuides);
+        toggle("view.show.artboardNames", &viewExtras_.artboardNames);
     }
     // Affichage › Afficher › Tranches
     {
@@ -3103,6 +3173,7 @@ void MainWindow::applyExtras()
     e.pixelGrid = viewExtras_.pixelGrid && extrasOn_;
     e.selectionEdges = viewExtras_.selectionEdges && extrasOn_;
     e.layerEdges = viewExtras_.layerEdges && extrasOn_;
+    e.artboardNames = viewExtras_.artboardNames && extrasOn_;
     for (CanvasWidget* c : findChildren<CanvasWidget*>()) {
         c->setExtras(e);
         c->setShowSlices(showSlices_ && extrasOn_);
@@ -6481,6 +6552,26 @@ void MainWindow::updateActions()
     for (const char* id : {"layer.layerMask.revealSelection", "layer.layerMask.hideSelection"})
         commands_[QLatin1String(id)]->setEnabled(layer && !mask && selected);
     commands_[QStringLiteral("layer.new.layerFromBackground")]->setEnabled(background);
+    // Plans de travail et cadres (conditions de PhotoCraft)
+    {
+        const img::Document* d = s ? &s->doc() : nullptr;
+        bool freeLayers = d != nullptr, unframed = d != nullptr, boards = false;
+        if (d) {
+            const std::vector<int> blocks = d->selectedBlocks();
+            freeLayers = unframed = !blocks.empty();
+            for (int k : blocks) {
+                freeLayers = freeLayers && img::artboardOf(*d, k) < 0 && !d->layer(k).background;
+                unframed = unframed && img::frameOf(*d, k) < 0 && !d->layer(k).artboard;
+            }
+            for (const img::Layer& l : d->layers()) boards = boards || l.artboard;
+        }
+        commands_[QStringLiteral("layer.new.artboard")]->setEnabled(d);
+        commands_[QStringLiteral("layer.new.artboardFromGroup")]->setEnabled(layer && layer->group && !layer->artboard && !layer->frame);
+        commands_[QStringLiteral("layer.new.artboardFromLayers")]->setEnabled(freeLayers);
+        commands_[QStringLiteral("layer.new.frameFromLayers")]->setEnabled(unframed);
+        commands_[QStringLiteral("layer.frame.convert")]->setEnabled(layer && (layer->shape || layer->text) && d && img::frameOf(*d, d->active()) < 0);
+        commands_[QStringLiteral("view.show.artboardNames")]->setEnabled(boards);
+    }
     commands_[QStringLiteral("layer.new.backgroundFromLayer")]->setEnabled(s && !s->doc().hasBackground() && layer && !layer->group);
     for (const char* id : {"layer.layerMask.delete", "layer.layerMask.apply", "layer.layerMask.enabled", "layer.layerMask.linked"})
         commands_[QLatin1String(id)]->setEnabled(mask);

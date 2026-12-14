@@ -76,6 +76,108 @@ int artboardOf(const Document& doc, int i)
     return -1;
 }
 
+Rect shownBounds(const Document& doc, int i)
+{
+    const Layer& l = doc.layer(i);
+    if (l.group) {
+        Rect r;
+        for (int c : doc.childrenOf(i))
+            if (doc.layer(c).visible) r = r.united(shownBounds(doc, c));
+        return r;
+    }
+    if (l.adjustment) return {};
+    if (l.vmask)
+        if (const auto cb = l.vmask->path.controlBounds()) {
+            const int x0 = static_cast<int>(std::floor((*cb)[0])), y0 = static_cast<int>(std::floor((*cb)[1]));
+            return {x0, y0, std::max(1, static_cast<int>(std::ceil((*cb)[2])) - x0), std::max(1, static_cast<int>(std::ceil((*cb)[3])) - y0)};
+        }
+    if (l.fill) return doc.bounds();
+    return contentBounds(l);
+}
+
+Rect newArtboardRect(const Document& doc, int w, int h)
+{
+    bool any = false;
+    int right = 0, top = 0;
+    for (const Layer& l : doc.layers())
+        if (l.artboard) {
+            right = any ? std::max(right, l.artboard->rect.right()) : l.artboard->rect.right();
+            top = any ? std::min(top, l.artboard->rect.y) : l.artboard->rect.y;
+            any = true;
+        }
+    return any ? Rect{right + 100, top, w, h} : Rect{0, 0, w, h};
+}
+
+int artboardFromGroup(Document& doc, int g, Artboard board)
+{
+    if (g < 0 || g >= doc.layerCount() || !doc.layer(g).group || doc.layer(g).artboard || doc.layer(g).frame) return -1;
+    // Un groupe imbriqué sort au premier niveau, juste au-dessus de son ancêtre de premier niveau
+    if (doc.depth(g) > 0) {
+        int top = g;
+        while (doc.parentOf(top) >= 0) top = doc.parentOf(top);
+        const int count = g - doc.subtreeStart(g) + 1;
+        const int at = top + 1 - count;
+        if ((g = doc.moveSubtree(g, at, 0)) < 0) return -1;
+    }
+    Rect rect;
+    if (doc.layer(g).visible) rect = shownBounds(doc, g);
+    if (rect.empty()) {
+        // Sans contenu : le canevas, ou la place à droite du plan le plus haut
+        rect = doc.bounds();
+        for (int k = doc.layerCount() - 1; k >= 0; --k)
+            if (k != g && doc.layer(k).artboard) {
+                const Rect& b = doc.layer(k).artboard->rect;
+                rect = {b.right() + 100, b.y, b.w, b.h};
+                break;
+            }
+    }
+    Layer& l = doc.layer(g);
+    board.rect = rect;
+    l.artboard = board;
+    l.expanded = true;
+    l.blend = BlendMode::PassThrough;
+    l.opacity = 255;
+    doc.setActive(g);
+    fitCanvasToArtboards(doc);
+    return doc.active();
+}
+
+int artboardFromLayers(Document& doc, std::string name, int w, int h, Artboard board)
+{
+    const std::vector<int> blocks = doc.selectedBlocks();
+    if (blocks.empty()) return -1;
+    Rect bounds;
+    for (int b : blocks) {
+        if (artboardOf(doc, b) >= 0 || doc.layer(b).background) return -1;
+        bounds = bounds.united(shownBounds(doc, b));
+    }
+    if (bounds.empty()) bounds = doc.bounds();
+    // Une taille choisie est centrée sur les calques, la demi-pixel arrondie à droite et en bas (PhotoCraft)
+    const auto centred = [](int start, int span, int len) { return static_cast<int>(std::floor((2.0 * start + span - len + 1) / 2)); };
+    const int bw = w > 0 ? w : bounds.w, bh = h > 0 ? h : bounds.h;
+    board.rect = {centred(bounds.x, bounds.w, bw), centred(bounds.y, bounds.h, bh), bw, bh};
+    std::vector<Layer> before = doc.layers();
+    const int active = doc.active();
+    int g = doc.groupSelected(std::move(name));
+    if (g < 0) return -1;
+    // Un plan de travail est toujours au premier niveau
+    if (doc.depth(g) > 0) {
+        int top = g;
+        while (doc.parentOf(top) >= 0) top = doc.parentOf(top);
+        g = doc.moveSubtree(g, top + 1 - (g - doc.subtreeStart(g) + 1), 0);
+        if (g < 0) {
+            doc.restore(std::move(before), active, doc.selection());
+            return -1;
+        }
+    }
+    Layer& l = doc.layer(g);
+    l.artboard = board;
+    l.expanded = true;
+    doc.setActive(g);
+    fitCanvasToArtboards(doc);
+    return doc.active();
+}
+
 std::string nextArtboardName(const Document& doc, const std::string& base)
 {
     for (int n = 1;; ++n) {
