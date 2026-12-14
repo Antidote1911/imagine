@@ -30,8 +30,10 @@ public:
 
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
+    void showEvent(QShowEvent* e) override;
 
 private:
+    bool stale_ = false; // compte à refaire quand le panneau se montrera
     void updateStats();
     int levelAt(double x) const;
 

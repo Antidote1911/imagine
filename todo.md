@@ -11,7 +11,7 @@ l'avancement. On commence par la base (section 0), puis on remonte la liste.
 - `[x]` fait dans Imagine, `[ ]` à faire.
 - Inventaire tiré du dépôt `storytold/photocraft` : catalogue des menus (670 commandes), liste des outils
   (71), tables de formats, `docs/gaps.md`.
-- Avancement : menus 556/676, outils 71/71.
+- Avancement : menus 557/676, outils 71/71.
 
 ## 0. La base
 
@@ -293,8 +293,7 @@ Fait :
       Enregistrer… grisés ; mise en page et taille des légendes reprises de PhotoCraft
 - [ ] Colonne d'icônes : un panneau sorti n'y revient pas par glisser-déposer (Photoshop l'accepte) ; il y
       revient quand on le ferme, alors que Photoshop le fait disparaître de l'espace de travail
-- [ ] Panneaux : pas de bouton « Réduire en icônes » (double flèche) en tête des colonnes ; le panneau
-      Actions est vide (« Pas encore disponible ») ; la barre d'état reste au bas de la fenêtre, alors que Photoshop et PhotoCraft la mettent au
+- [ ] Panneaux : pas de bouton « Réduire en icônes » (double flèche) en tête des colonnes ; la barre d'état reste au bas de la fenêtre, alors que Photoshop et PhotoCraft la mettent au
       bas de la zone du document
 
 - [ ] Masques de fusion : pendant la transformation d'un masque délié seul, l'aperçu montre la partie qui bouge en
@@ -699,6 +698,15 @@ Fait :
       remplissages et outils de peinture
 - [ ] Calques vers fichiers : types BMP, JPEG, TIFF et PNG-24 seulement (PDF, PSD, Targa et PNG-8 grisés),
       sans options de format (qualité JPEG, compression TIFF) ni profil ICC
+- [ ] Panneau Actions : seules les commandes de menu s'enregistrent (avec les réglages de leur boîte, relevés champ
+      par champ) ; pas les opérations des panneaux (Calques, Couches, Tracés…), ni les tracés des outils (« Permettre
+      l'enregistrement d'outil » et « Insérer des tracés » grisés), ni les boîtes de fichier (Enregistrer sous…
+      redemande le fichier à la lecture). Les actions s'enregistrent en JSON (`*.json`), pas au format `.atn` de
+      Photoshop, qui n'est pas lu. L'ensemble « Actions par défaut » est vide et les bibliothèques (Commandes,
+      Cadres, Effets d'image…) sont grisées : leurs actions sont faites d'opérations qu'Imagine n'enregistre pas
+      encore. Touches de fonction F2 à F12 (avec Maj, Ctrl) prioritaires sur les raccourcis des menus, sans
+      avertissement quand la touche sert déjà ; « Interrompre pour l'annotation audio » grisé (pas d'annotations
+      audio)
 - [ ] Styles de caractères et de paragraphes : un style s'applique à tout le calque de texte (Imagine n'a pas de
       mise en forme par plage) ; un style de paragraphe ne retient que les réglages du panneau Paragraphe (Photoshop y
       met aussi les formats de caractères) ; « Aucun » garde la mise en forme du calque ; les boîtes d'options n'ont
@@ -1713,7 +1721,7 @@ Entre Affichage et Fenêtre, comme dans Photoshop depuis la version 22 (absent d
 - [x] Supprimer l'espace de travail…
 - [x] Raccourcis clavier… — `Ctrl+Alt+Shift+K`
 - [x] Verrouiller l'espace de travail
-- [ ] Actions — `Alt+F9`
+- [x] Actions — `Alt+F9`
 - [x] Réglages
 - [x] Paramètres de forme — `F5`
 - [x] Formes
@@ -1771,7 +1779,8 @@ Entre Affichage et Fenêtre, comme dans Photoshop depuis la version 22 (absent d
       de droite à gauche
 - [ ] Espaces de travail dédiés : Sélectionner et masquer, Fluidité, Galerie de filtres, Galerie d'effets de
       flou, Point de fuite, Remplissage d'après le contenu
-- [ ] Automatisation : actions (enregistrement, lecture, `.atn`), traitement par lot, processeur d'images, scripts
+- [ ] Automatisation : actions (enregistrement et lecture des commandes de menu : fait ; `.atn` : à faire), traitement
+      par lot, processeur d'images, scripts
 - [ ] Ligne de commande et pilotage externe (PhotoCraft : `photocraft-cli` et serveur MCP)
 - [ ] Modules d'extension (plan ci-dessous, dans l'ordre)
   - [x] **1. Filtres WebAssembly, interface de PhotoCraft (ABI v1)** : les mêmes `.wasm` marchent dans les deux

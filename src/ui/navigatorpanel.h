@@ -27,8 +27,10 @@ public:
 
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
+    void showEvent(QShowEvent* e) override;
 
 private:
+    bool stale_ = false; // vignette à refaire quand le panneau se montrera
     void refreshThumbnail();
     void syncZoom();
 

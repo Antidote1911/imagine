@@ -5272,8 +5272,8 @@ static void testActionsModel()
     a.functionKey = 5;
     a.shift = true;
     a.color = 2;
-    a.steps.push_back({"image.adjustments.invert", "Négatif", true, false, false, {}});
-    a.steps.push_back({"filter.blur.gaussianBlur", "Flou gaussien", false, true, true, {"4,5", "« x »"}});
+    a.steps.push_back({"image.adjustments.invert", "Négatif", true, false, false, {}, {}});
+    a.steps.push_back({"filter.blur.gaussianBlur", "Flou gaussien", false, true, true, {"4,5", "« x »"}, {"Rayon : 4,5 pixels"}});
     set.actions.push_back(a);
     const std::vector<ActionSet> sets{set, ActionSet{"Vide", {}}};
     const auto back = actionsFromJson(actionsToJson(sets));
@@ -5338,6 +5338,30 @@ static void testStyleTiles()
     CHECK(worst <= 1);
     if (secs > 20) std::fprintf(stderr, "style par tuiles : %.1f s\n", secs);
     CHECK(secs < 20);
+
+    // Les cartes gardées suivent ce qui change : le style, l'éclairage global, les pixels (comparés à une copie du
+    // document, rendue d'un bloc)
+    const auto same = [&](const Document& doc) {
+        std::vector<uint8_t> a(n), b(n);
+        for (int y = 0; y < doc.height(); y += kTile)
+            for (int x = 0; x < doc.width(); x += kTile) {
+                const Rect r = Rect{x, y, kTile, kTile}.intersected(doc.bounds());
+                doc.composite(r, a.data() + (static_cast<size_t>(y) * doc.width() + x) * 4, static_cast<std::ptrdiff_t>(doc.width()) * 4);
+            }
+        Document copy = doc;
+        copy.layer(1).uid = newLayerUid(); // pas de cartes gardées pour la copie
+        copy.composite(copy.bounds(), b.data(), static_cast<std::ptrdiff_t>(copy.width()) * 4);
+        int diff = 0;
+        for (size_t i = 0; i < n; ++i) diff = std::max(diff, std::abs(a[i] - b[i]));
+        return diff <= 1;
+    };
+    st.items[0].distance = 120;
+    d.layer(1).style = std::make_shared<const LayerStyle>(st);
+    CHECK(same(d));
+    d.light.angle = 30;
+    CHECK(same(d));
+    d.layer(1).pixels.fillRect({300, 250, 100, 100}, {0, 0, 0, 0});
+    CHECK(same(d));
 }
 
 static void testLayerStyles()

@@ -69,7 +69,11 @@ NavigatorPanel::NavigatorPanel(QWidget* parent) : QWidget(parent)
     timer_ = new QTimer(this);
     timer_->setSingleShot(true);
     timer_->setInterval(150);
-    connect(timer_, &QTimer::timeout, this, &NavigatorPanel::refreshThumbnail);
+    // Panneau caché : la vignette attend qu'il se montre
+    connect(timer_, &QTimer::timeout, this, [this] {
+        if (canvas_ && !isVisible()) stale_ = true;
+        else refreshThumbnail();
+    });
     connect(slider_, &QSlider::valueChanged, this, [this](int value) {
         if (syncing_ || !canvas_) return;
         canvas_->zoomTo(zoomFromSlider(value), QRectF(canvas_->rect()).center());
@@ -111,8 +115,15 @@ void NavigatorPanel::setCanvas(CanvasWidget* canvas)
     proxy_->update();
 }
 
+void NavigatorPanel::showEvent(QShowEvent* e)
+{
+    QWidget::showEvent(e);
+    if (stale_) refreshThumbnail();
+}
+
 void NavigatorPanel::refreshThumbnail()
 {
+    stale_ = false;
     thumb_ = canvas_ ? canvas_->session()->thumbnail(kThumbSide) : QImage();
     proxy_->update();
 }

@@ -198,6 +198,9 @@ change it in Edit › Preferences › Interface › UI Language (takes effect on
   Artboard on Screen, Show › Artboard Guides, Clear Selected Artboard Guides
 - Layer Comps panel: layer visibility, position and appearance recorded and restored, Last Document State, update one
   property, warning for deleted layers; File › Export › Layer Comps to Files
+- Actions panel: records menu commands with their dialog settings, plays them back (accelerated, step by step, with a
+  pause), steps and dialogs turned on or off, stops, Insert Menu Item, function keys, Button Mode, sets saved and
+  loaded
 - Layer › Arrange › Reverse; Layer › Quick Export as PNG (the layer alone, trimmed)
 - Image › Duplicate; Layer › Rename Layer; Layer › Matting (Defringe, Remove Black Matte, Remove White Matte)
 - Edit › Stroke (inside, center or outside, mode and opacity)

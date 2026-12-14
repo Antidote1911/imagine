@@ -9,6 +9,7 @@
 #include "blendcombo.h"
 #include "layercompspanel.h"
 #include "textstylespanel.h"
+#include "actionspanel.h"
 #include "exportdialog.h"
 #include "lensbatch.h"
 #include "lensdialog.h"
@@ -8554,6 +8555,206 @@ private slots:
         paras->findChild<QToolButton*>(QStringLiteral("styleDelete"))->click();
         QVERIFY(s->doc().textStyles.paragraph.empty());
         QVERIFY(s->doc().layer(a).text->align == img::TextContent::Align::Center && s->doc().layer(a).text->paraStyle.empty());
+    }
+
+    void actionsPanel()
+    {
+        MainWindow w;
+        w.resize(1600, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(64, 64, true);
+        QTRY_VERIFY(canvas->width() > 30);
+        Session* s = canvas->session();
+        img::Document& d = s->doc();
+        d.layer(0).pixels.fillRect({16, 16, 32, 32}, {255, 0, 0, 255});
+        s->notifyPixels(QRect(0, 0, 64, 64));
+        s->commit(QStringLiteral("Remplir"));
+        ActionsPanel* panel = nullptr;
+        for (QWidget* x : QApplication::allWidgets())
+            if (auto* p = qobject_cast<ActionsPanel*>(x); p && p->window() == &w) panel = p;
+        if (!panel) panel = w.findChild<ActionsPanel*>();
+        QVERIFY(panel);
+        QVERIFY(w.command(QStringLiteral("window.panel.actions"))->isEnabled());
+        panel->resetActions(false);
+        QCOMPARE(panel->sets().size(), size_t(1));
+        QCOMPARE(QString::fromStdString(panel->sets()[0].name), QStringLiteral("Actions par défaut"));
+        const auto modal = [&](std::function<void(QDialog*)> set, bool ok = true) {
+            QTimer::singleShot(0, &w, [set, ok] {
+                if (auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget())) {
+                    if (set) set(dlg);
+                    if (ok) dlg->accept();
+                    else dlg->reject();
+                }
+            });
+        };
+        const auto pixels = [&] {
+            std::vector<img::Rgba8> v;
+            for (int y = 0; y < 64; y += 3)
+                for (int x = 0; x < 64; x += 3) v.push_back(d.layer(0).pixelAt(x, y));
+            return v;
+        };
+        const auto original = pixels();
+
+        // Nouvelle action : la boîte (nom proposé, touche F3), puis l'enregistrement commence
+        panel->select({0, -1, -1});
+        modal([](QDialog* dlg) {
+            QCOMPARE(dlg->objectName(), QStringLiteral("newActionDialog"));
+            QCOMPARE(dlg->findChild<QLineEdit*>(QStringLiteral("actionName"))->text(), QStringLiteral("Action 1"));
+            dlg->findChild<QLineEdit*>(QStringLiteral("actionName"))->setText(QStringLiteral("Négatif flou"));
+            auto* key = dlg->findChild<QComboBox*>(QStringLiteral("actionKey"));
+            key->setCurrentIndex(key->findText(QStringLiteral("F3")));
+            dlg->findChild<QComboBox*>(QStringLiteral("actionColor"))->setCurrentIndex(1);
+        });
+        QVERIFY(panel->newAction());
+        QVERIFY(panel->recording());
+        const img::Action& action = panel->sets()[0].actions.at(0);
+        QCOMPARE(QString::fromStdString(action.name), QStringLiteral("Négatif flou"));
+        QCOMPARE(action.functionKey, 3);
+        // Une commande sans boîte, une avec (Rayon 3), une annulée, une d'affichage : deux étapes
+        w.command(QStringLiteral("image.adjustments.invert"))->trigger();
+        modal([](QDialog* dlg) { dlg->findChild<QDoubleSpinBox*>()->setValue(3); });
+        w.command(QStringLiteral("filter.blur.gaussianBlur"))->trigger();
+        modal({}, false);
+        w.command(QStringLiteral("filter.blur.gaussianBlur"))->trigger();
+        w.command(QStringLiteral("view.zoomIn"))->trigger();
+        panel->findChild<QToolButton*>(QStringLiteral("actionStop"))->click();
+        QVERIFY(!panel->recording());
+        QCOMPARE(action.steps.size(), size_t(2));
+        QCOMPARE(QString::fromStdString(action.steps[0].command), QStringLiteral("image.adjustments.invert"));
+        QVERIFY(!action.steps[0].hasDialog);
+        QCOMPARE(QString::fromStdString(action.steps[1].command), QStringLiteral("filter.blur.gaussianBlur"));
+        QVERIFY(action.steps[1].hasDialog && !action.steps[1].dialog);
+        QVERIFY(!action.steps[1].values.empty());
+        QVERIFY(!action.steps[1].details.empty() && QString::fromStdString(action.steps[1].details[0]).startsWith(QStringLiteral("Rayon : 3")));
+        const auto expected = pixels();
+        QVERIFY(expected != original);
+
+        // Lecture : le flou reprend son rayon enregistré, sans ouvrir de boîte à valider
+        const auto back = [&] {
+            while (s->history().index() > 0 && s->history().label(s->history().index()) != QStringLiteral("Remplir")) s->undo();
+            QCOMPARE(pixels(), original);
+        };
+        back();
+        modal([](QDialog* dlg) { dlg->findChild<QDoubleSpinBox*>()->setValue(12); }); // un autre rayon retenu
+        w.command(QStringLiteral("filter.blur.gaussianBlur"))->trigger();
+        back();
+        panel->select({0, 0, -1});
+        panel->play();
+        QCOMPARE(pixels(), expected);
+        // Lecture par la touche de fonction
+        back();
+        w.activateWindow();
+        if (QTest::qWaitForWindowActive(&w)) {
+            QTest::keyClick(canvas, Qt::Key_F3);
+            QTRY_COMPARE(pixels(), expected);
+            back();
+        }
+        // Commande de boîte de dialogue activée : la boîte s'ouvre avec le rayon enregistré, et attend
+        panel->toggleDialog({0, 0, 1});
+        QVERIFY(panel->sets()[0].actions[0].steps[1].dialog);
+        double shown = 0;
+        modal([&](QDialog* dlg) { shown = dlg->findChild<QDoubleSpinBox*>()->value(); });
+        panel->playAction(0, 0);
+        QCOMPARE(shown, 3.0);
+        QCOMPARE(pixels(), expected);
+        back();
+        panel->toggleDialog({0, 0, 1});
+        // Étape désactivée : sautée
+        panel->toggleEnabled({0, 0, 1});
+        panel->playAction(0, 0);
+        QVERIFY(pixels() != expected);
+        back();
+        panel->toggleEnabled({0, 0, 1});
+
+        // Point d'arrêt après le négatif : sans poursuite, la suite n'est pas jouée
+        panel->select({0, 0, 0});
+        modal([](QDialog* dlg) {
+            QCOMPARE(dlg->objectName(), QStringLiteral("insertStopDialog"));
+            dlg->findChild<QPlainTextEdit*>(QStringLiteral("stopMessage"))->setPlainText(QStringLiteral("Vérifier"));
+        });
+        QVERIFY(panel->insertStop());
+        QCOMPARE(panel->sets()[0].actions[0].steps.size(), size_t(3));
+        QString message;
+        panel->stopMessage = [&](const QString& m, bool allow) {
+            message = m;
+            return allow;
+        };
+        panel->playAction(0, 0);
+        QCOMPARE(message, QStringLiteral("Vérifier"));
+        QVERIFY(pixels() != expected && pixels() != original); // le négatif seul
+        back();
+        panel->select({0, 0, 1});
+        panel->deleteSelected();
+        QCOMPARE(panel->sets()[0].actions[0].steps.size(), size_t(2));
+
+        // Commande indisponible : la question Continuer / Arrêter
+        panel->sets()[0].actions[0].steps.insert(panel->sets()[0].actions[0].steps.begin(), img::ActionStep{"commande.inconnue", "Inconnue", true, false, false, {}, {}});
+        QString error;
+        panel->askContinue = [&](const QString& m) {
+            error = m;
+            return false;
+        };
+        panel->playAction(0, 0);
+        QVERIFY(error.contains(QStringLiteral("Inconnue")));
+        QCOMPARE(pixels(), original);
+        panel->askContinue = [](const QString&) { return true; };
+        panel->playAction(0, 0);
+        QCOMPARE(pixels(), expected);
+        back();
+        panel->sets()[0].actions[0].steps.erase(panel->sets()[0].actions[0].steps.begin());
+
+        // Insérer une commande de menu : la commande choisie est relevée, pas exécutée
+        panel->select({0, 0, -1});
+        panel->insertMenuItem();
+        auto* insert = panel->findChild<QDialog*>(QStringLiteral("insertMenuItemDialog"));
+        QVERIFY(insert);
+        w.command(QStringLiteral("image.adjustments.invert"))->trigger();
+        QCOMPARE(pixels(), original);
+        QVERIFY(insert->findChild<QLabel*>(QStringLiteral("insertMenuItemLabel"))->text().contains(QStringLiteral("Négatif")));
+        insert->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
+        QCOMPARE(panel->sets()[0].actions[0].steps.size(), size_t(3));
+        QVERIFY(panel->sets()[0].actions[0].steps[2].dialog);
+        panel->select({0, 0, 2});
+        panel->deleteSelected();
+
+        // Mode Bouton : un bouton par action, qui la joue
+        panel->setButtonMode(true);
+        QPushButton* b = nullptr;
+        for (QPushButton* x : panel->findChildren<QPushButton*>(QStringLiteral("actionButton")))
+            if (x->text().startsWith(QStringLiteral("Négatif flou"))) b = x;
+        QVERIFY(b);
+        b->click();
+        QCOMPARE(pixels(), expected);
+        back();
+        panel->setButtonMode(false);
+
+        // Capture du panneau pour l'œil : action ouverte, étape avec son détail
+        if (const QString shots = qEnvironmentVariable("IMAGINE_CAPTURES"); !shots.isEmpty()) {
+            w.command(QStringLiteral("window.panel.actions"))->trigger();
+            panel->select({0, 0, 1});
+            panel->tree()->expandAll();
+            QTest::qWait(100);
+            panel->grab().save(shots + QStringLiteral("/actions.png"));
+        }
+        // Dupliquer, enregistrer et charger, puis relire les réglages gardés
+        panel->select({0, 0, -1});
+        panel->duplicateSelected();
+        QCOMPARE(panel->sets()[0].actions.size(), size_t(2));
+        QCOMPARE(panel->sets()[0].actions[1].functionKey, 0);
+        const QString file = QDir::temp().filePath(QStringLiteral("imagine_actions_test.json"));
+        QVERIFY(panel->saveActions(file, 0));
+        QVERIFY(panel->loadActions(file, false));
+        QCOMPARE(panel->sets().size(), size_t(2));
+        QCOMPARE(panel->sets()[1], panel->sets()[0]);
+        QFile::remove(file);
+        {
+            ActionsPanel again;
+            QCOMPARE(again.sets(), panel->sets());
+        }
+        panel->clearAll();
+        QVERIFY(panel->sets().empty());
+        panel->resetActions(false);
     }
 
     void layerComps()

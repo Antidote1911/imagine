@@ -173,6 +173,7 @@ add_library(imagine_ui STATIC
     src/ui/printdialog.h src/ui/printdialog.cpp
     src/ui/artboardexport.h src/ui/artboardexport.cpp
     src/ui/layercompspanel.h src/ui/layercompspanel.cpp
+    src/ui/actionspanel.h src/ui/actionspanel.cpp
     src/ui/textstylespanel.h src/ui/textstylespanel.cpp
     src/ui/fileinfodialog.h src/ui/fileinfodialog.cpp
     src/ui/findreplace.h src/ui/findreplace.cpp

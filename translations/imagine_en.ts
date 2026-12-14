@@ -2,6 +2,345 @@
 <!DOCTYPE TS>
 <TS version="2.1" language="en_US" sourcelanguage="fr_FR">
 <context>
+    <name>ActionsPanel</name>
+    <message>
+        <source>Aucune</source>
+        <translation>None</translation>
+    </message>
+    <message>
+        <source>Rouge</source>
+        <translation>Red</translation>
+    </message>
+    <message>
+        <source>Orange</source>
+        <translation>Orange</translation>
+    </message>
+    <message>
+        <source>Jaune</source>
+        <translation>Yellow</translation>
+    </message>
+    <message>
+        <source>Vert</source>
+        <translation>Green</translation>
+    </message>
+    <message>
+        <source>Bleu</source>
+        <translation>Blue</translation>
+    </message>
+    <message>
+        <source>Violet</source>
+        <translation>Violet</translation>
+    </message>
+    <message>
+        <source>Gris</source>
+        <translation>Gray</translation>
+    </message>
+    <message>
+        <source>Options d&apos;ensemble</source>
+        <translation>Set Options</translation>
+    </message>
+    <message>
+        <source>Nom :</source>
+        <translation>Name:</translation>
+    </message>
+    <message>
+        <source>Arrêter l&apos;exécution/l&apos;enregistrement</source>
+        <translation>Stop playing/recording</translation>
+    </message>
+    <message>
+        <source>Commencer l&apos;enregistrement</source>
+        <translation>Begin recording</translation>
+    </message>
+    <message>
+        <source>Exécuter la sélection</source>
+        <translation>Play selection</translation>
+    </message>
+    <message>
+        <source>Créer un ensemble</source>
+        <translation>Create new set</translation>
+    </message>
+    <message>
+        <source>Créer une action</source>
+        <translation>Create new action</translation>
+    </message>
+    <message>
+        <source>Supprimer</source>
+        <translation>Delete</translation>
+    </message>
+    <message>
+        <source>Actions par défaut</source>
+        <translation>Default Actions</translation>
+    </message>
+    <message>
+        <source>Nouvel ensemble</source>
+        <translation>New Set</translation>
+    </message>
+    <message>
+        <source>Ensemble</source>
+        <translation>Set</translation>
+    </message>
+    <message>
+        <source>Nouvelle action</source>
+        <translation>New Action</translation>
+    </message>
+    <message>
+        <source>Options d&apos;action</source>
+        <translation>Action Options</translation>
+    </message>
+    <message>
+        <source>Ensemble :</source>
+        <translation>Set:</translation>
+    </message>
+    <message>
+        <source>Maj</source>
+        <translation>Shift</translation>
+    </message>
+    <message>
+        <source>Ctrl</source>
+        <translation>Ctrl</translation>
+    </message>
+    <message>
+        <source>Touche de fonction :</source>
+        <translation>Function Key:</translation>
+    </message>
+    <message>
+        <source>Couleur :</source>
+        <translation>Color:</translation>
+    </message>
+    <message>
+        <source>Enregistrer</source>
+        <translation>Record</translation>
+    </message>
+    <message>
+        <source>OK</source>
+        <translation>OK</translation>
+    </message>
+    <message>
+        <source>Action</source>
+        <translation>Action</translation>
+    </message>
+    <message>
+        <source>Options d&apos;exécution</source>
+        <translation>Playback Options</translation>
+    </message>
+    <message>
+        <source>Performances</source>
+        <translation>Performance</translation>
+    </message>
+    <message>
+        <source>Accélérée</source>
+        <translation>Accelerated</translation>
+    </message>
+    <message>
+        <source>Pas à pas</source>
+        <translation>Step by Step</translation>
+    </message>
+    <message>
+        <source>Pause de :</source>
+        <translation>Pause For:</translation>
+    </message>
+    <message>
+        <source>secondes</source>
+        <translation>seconds</translation>
+    </message>
+    <message>
+        <source>Interrompre pour l&apos;annotation audio</source>
+        <translation>Pause For Audio Annotation</translation>
+    </message>
+    <message>
+        <source>Commande : %1</source>
+        <translation>Command: %1</translation>
+    </message>
+    <message>
+        <source>activé</source>
+        <translation>on</translation>
+    </message>
+    <message>
+        <source>désactivé</source>
+        <translation>off</translation>
+    </message>
+    <message>
+        <source>Actions</source>
+        <translation>Actions</translation>
+    </message>
+    <message>
+        <source>Continuer</source>
+        <translation>Continue</translation>
+    </message>
+    <message>
+        <source>Arrêter</source>
+        <translation>Stop</translation>
+    </message>
+    <message>
+        <source>La commande « %1 » n&apos;est pas disponible actuellement.</source>
+        <translation>The command “%1” is not currently available.</translation>
+    </message>
+    <message>
+        <source> copie</source>
+        <translation> copy</translation>
+    </message>
+    <message>
+        <source>Insérer une commande de menu</source>
+        <translation>Insert Menu Item</translation>
+    </message>
+    <message>
+        <source>Commande : Aucune sélection</source>
+        <translation>Menu Item: None Selected</translation>
+    </message>
+    <message>
+        <source>Pour enregistrer une commande de menu, choisissez-la à l&apos;aide de la souris.</source>
+        <translation>To record a menu item, select a menu item using the mouse.</translation>
+    </message>
+    <message>
+        <source>Enregistrer un point d&apos;arrêt</source>
+        <translation>Record Stop</translation>
+    </message>
+    <message>
+        <source>Message :</source>
+        <translation>Message:</translation>
+    </message>
+    <message>
+        <source>Autoriser la poursuite</source>
+        <translation>Allow Continue</translation>
+    </message>
+    <message>
+        <source>Message : %1</source>
+        <translation>Message: %1</translation>
+    </message>
+    <message>
+        <source>Avec poursuite</source>
+        <translation>With Continue</translation>
+    </message>
+    <message>
+        <source>Mode Bouton</source>
+        <translation>Button Mode</translation>
+    </message>
+    <message>
+        <source>Nouvelle action…</source>
+        <translation>New Action…</translation>
+    </message>
+    <message>
+        <source>Nouvel ensemble…</source>
+        <translation>New Set…</translation>
+    </message>
+    <message>
+        <source>Enregistrer à nouveau…</source>
+        <translation>Record Again…</translation>
+    </message>
+    <message>
+        <source>Insérer une commande de menu…</source>
+        <translation>Insert Menu Item…</translation>
+    </message>
+    <message>
+        <source>Insérer un point d&apos;arrêt…</source>
+        <translation>Insert Stop…</translation>
+    </message>
+    <message>
+        <source>Options d&apos;action…</source>
+        <translation>Action Options…</translation>
+    </message>
+    <message>
+        <source>Options d&apos;exécution…</source>
+        <translation>Playback Options…</translation>
+    </message>
+    <message>
+        <source>Charger des actions…</source>
+        <translation>Load Actions…</translation>
+    </message>
+    <message>
+        <source>Remplacer les actions…</source>
+        <translation>Replace Actions…</translation>
+    </message>
+    <message>
+        <source>Enregistrer des actions…</source>
+        <translation>Save Actions…</translation>
+    </message>
+    <message>
+        <source>Dupliquer</source>
+        <translation>Duplicate</translation>
+    </message>
+    <message>
+        <source>Exécuter</source>
+        <translation>Play</translation>
+    </message>
+    <message>
+        <source>Insérer des tracés</source>
+        <translation>Insert Path</translation>
+    </message>
+    <message>
+        <source>Permettre l&apos;enregistrement d&apos;outil</source>
+        <translation>Allow Tool Recording</translation>
+    </message>
+    <message>
+        <source>Effacer toutes les actions</source>
+        <translation>Clear All Actions</translation>
+    </message>
+    <message>
+        <source>Supprimer toutes les actions ?</source>
+        <translation>Delete all actions?</translation>
+    </message>
+    <message>
+        <source>Réinitialiser les actions</source>
+        <translation>Reset Actions</translation>
+    </message>
+    <message>
+        <source>Remplacer les actions actuelles par les actions par défaut ?</source>
+        <translation>Replace current actions with the default actions?</translation>
+    </message>
+    <message>
+        <source>Ajouter</source>
+        <translation>Append</translation>
+    </message>
+    <message>
+        <source>Actions Imagine (*.json)</source>
+        <translation>Imagine Actions (*.json)</translation>
+    </message>
+    <message>
+        <source>Charger</source>
+        <translation>Load</translation>
+    </message>
+    <message>
+        <source>Ce fichier ne contient pas d&apos;actions lisibles.</source>
+        <translation>This file contains no readable actions.</translation>
+    </message>
+    <message>
+        <source>Remplacer</source>
+        <translation>Replace</translation>
+    </message>
+    <message>
+        <source>Impossible d&apos;enregistrer les actions.</source>
+        <translation>The actions could not be saved.</translation>
+    </message>
+    <message>
+        <source>Commandes</source>
+        <translation>Commands</translation>
+    </message>
+    <message>
+        <source>Cadres</source>
+        <translation>Frames</translation>
+    </message>
+    <message>
+        <source>Effets d&apos;image</source>
+        <translation>Image Effects</translation>
+    </message>
+    <message>
+        <source>Effets de texte</source>
+        <translation>Text Effects</translation>
+    </message>
+    <message>
+        <source>Production</source>
+        <translation>Production</translation>
+    </message>
+    <message>
+        <source>Textures</source>
+        <translation>Textures</translation>
+    </message>
+    <message>
+        <source>Actions vidéo</source>
+        <translation>Video Actions</translation>
+    </message>
+</context>
+<context>
     <name>AdjustDialog</name>
     <message>
         <source>Prélever dans l&apos;image pour définir le point noir</source>
@@ -4276,10 +4615,6 @@ or drop a file in the window.</translation>
     <message>
         <source>Imagine (*.imagine);;PNG (*.png);;JPEG (*.jpg *.jpeg);;WebP (*.webp);;TIFF (*.tif *.tiff);;BMP (*.bmp)</source>
         <translation>Imagine (*.imagine);;PNG (*.png);;JPEG (*.jpg *.jpeg);;WebP (*.webp);;TIFF (*.tif *.tiff);;BMP (*.bmp)</translation>
-    </message>
-    <message>
-        <source>Pas encore disponible</source>
-        <translation>Not available yet</translation>
     </message>
     <message>
         <source>Tailles du document</source>

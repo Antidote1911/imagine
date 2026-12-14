@@ -234,9 +234,9 @@ private:
     void drawLayer(int i, Rect r, uint8_t* out, std::ptrdiff_t stride, uint8_t opacity, BlendMode blend, bool withStyle = true, int maskUse = 3) const;
     // Le calque i (contenu déjà dessiné sur big, sans les masques qui masquent les effets) et ses effets dans out
     // Calque i avec son style dans out sur r ; render(zone, tampon) donne son contenu (masques compris, sauf ceux
-    // qui masquent les effets ; calques écrêtés compris pour une base d'écrêtage) sur une zone
-    void compositeStyled(int i, const std::function<void(Rect, uint8_t*)>& render, bool clipBase, BlendMode blend, uint8_t opacity, uint8_t* out,
-                         std::ptrdiff_t stride, Rect r) const;
+    // qui masquent les effets ; clipRun, ses calques écrêtés, compris pour une base d'écrêtage) sur une zone
+    void compositeStyled(int i, const std::function<void(Rect, uint8_t*)>& render, const std::vector<int>& clipRun, BlendMode blend, uint8_t opacity,
+                         uint8_t* out, std::ptrdiff_t stride, Rect r) const;
     int hiddenMasks(const Layer& l) const; // masques qui masquent les effets (1 : de fusion, 2 : vectoriel)
     // Cadre des pixels non transparents d'un calque (ou des calques d'un groupe), pour les styles de calque
     Rect styleFrame(int i) const;

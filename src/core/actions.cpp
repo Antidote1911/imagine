@@ -19,6 +19,8 @@ std::string actionsToJson(const std::vector<ActionSet>& sets)
             for (const ActionStep& s : a.steps) {
                 Value::Array values;
                 for (const std::string& v : s.values) values.emplace_back(v);
+                Value::Array details;
+                for (const std::string& v : s.details) details.emplace_back(v);
                 Value step = Value::object();
                 step.set("command", s.command);
                 step.set("label", s.label);
@@ -26,6 +28,7 @@ std::string actionsToJson(const std::vector<ActionSet>& sets)
                 step.set("dialog", s.dialog);
                 step.set("hasDialog", s.hasDialog);
                 step.set("values", Value::array(std::move(values)));
+                step.set("details", Value::array(std::move(details)));
                 steps.push_back(std::move(step));
             }
             Value action = Value::object();
@@ -92,6 +95,8 @@ std::optional<std::vector<ActionSet>> actionsFromJson(const std::string& text)
                         step.hasDialog = flag(st, "hasDialog", false);
                         if (const Value* values = st.find("values"); values && values->isArray())
                             for (const Value& v : values->items()) step.values.push_back(v.isString() ? v.toString() : std::string());
+                        if (const Value* details = st.find("details"); details && details->isArray())
+                            for (const Value& v : details->items()) step.details.push_back(v.isString() ? v.toString() : std::string());
                         if (step.command.empty()) return std::nullopt;
                         action.steps.push_back(std::move(step));
                     }

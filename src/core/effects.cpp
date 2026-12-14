@@ -1,5 +1,6 @@
 #include "effects.h"
 
+#include "parallel.h"
 #include "translate.h"
 
 #include <algorithm>
@@ -188,14 +189,18 @@ void tentLine(const float* src, float* dst, size_t n, float bw)
 void tent(Map& m, float w)
 {
     if (tentKernel(w).first == 0 || m.v.empty()) return;
+    // Lignes puis colonnes, réparties sur les cœurs (chaque ligne, chaque colonne est indépendante)
     std::vector<float> a(m.v.size());
-    for (int y = 0; y < m.h; ++y) tentLine(m.v.data() + static_cast<size_t>(y) * m.w, a.data() + static_cast<size_t>(y) * m.w, static_cast<size_t>(m.w), w);
-    std::vector<float> col(static_cast<size_t>(m.h)), res(static_cast<size_t>(m.h));
-    for (int x = 0; x < m.w; ++x) {
-        for (int y = 0; y < m.h; ++y) col[static_cast<size_t>(y)] = a[static_cast<size_t>(y) * m.w + x];
-        tentLine(col.data(), res.data(), col.size(), w);
-        for (int y = 0; y < m.h; ++y) m.v[static_cast<size_t>(y) * m.w + x] = res[static_cast<size_t>(y)];
-    }
+    parallelFor(static_cast<size_t>(m.h), [&](size_t y) { tentLine(m.v.data() + y * m.w, a.data() + y * m.w, static_cast<size_t>(m.w), w); });
+    constexpr size_t kCols = 16;
+    parallelFor((static_cast<size_t>(m.w) + kCols - 1) / kCols, [&](size_t chunk) {
+        std::vector<float> col(static_cast<size_t>(m.h)), res(static_cast<size_t>(m.h));
+        for (size_t x = chunk * kCols; x < std::min((chunk + 1) * kCols, static_cast<size_t>(m.w)); ++x) {
+            for (int y = 0; y < m.h; ++y) col[static_cast<size_t>(y)] = a[static_cast<size_t>(y) * m.w + x];
+            tentLine(col.data(), res.data(), col.size(), w);
+            for (int y = 0; y < m.h; ++y) m.v[static_cast<size_t>(y) * m.w + x] = res[static_cast<size_t>(y)];
+        }
+    });
 }
 
 void blur(Map& m, float size)

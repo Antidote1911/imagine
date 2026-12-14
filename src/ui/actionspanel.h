@@ -1,0 +1,129 @@
+// Panneau Actions (Fenêtre › Actions), comme celui de Photoshop : les ensembles, leurs actions et les étapes de
+// chaque action (core/actions.h). La colonne de gauche active ou désactive une étape, la suivante sa commande de
+// boîte de dialogue ; en bas Arrêter, Commencer l'enregistrement, Exécuter la sélection, Créer un ensemble, Créer
+// une action, Supprimer. Le menu du panneau (clic droit) reprend celui de Photoshop, Mode Bouton compris.
+//
+// Enregistrement : la fenêtre principale annonce chaque commande de menu lancée (beginCommand / endCommand) ; une
+// boîte de dialogue ouverte par la commande est relevée quand on la valide (ses champs, dans leur ordre), et une
+// commande annulée n'est pas enregistrée. Lecture : chaque étape relance sa commande ; sa boîte reçoit les réglages
+// relevés et se valide seule, sauf si la commande de boîte de dialogue de l'étape est activée.
+#pragma once
+
+#include "core/actions.h"
+
+#include <QPointer>
+#include <QSet>
+#include <QWidget>
+#include <functional>
+
+class QDialog;
+class QLabel;
+class QStackedWidget;
+class QToolButton;
+class QTreeWidget;
+class QTreeWidgetItem;
+class QGridLayout;
+
+class ActionsPanel : public QWidget {
+    Q_OBJECT
+public:
+    explicit ActionsPanel(QWidget* parent = nullptr);
+    ~ActionsPanel() override;
+
+    // Fournis par la fenêtre principale : lancer une commande de menu (faux si elle n'existe pas ou est grisée)
+    std::function<bool(const QString& id)> runCommand;
+    // Réponse à une erreur pendant la lecture (vrai : continuer) ; par défaut une boîte Continuer / Arrêter
+    std::function<bool(const QString& message)> askContinue;
+    // Étape « Arrêter » pendant la lecture (vrai : continuer) ; par défaut une boîte avec le message
+    std::function<bool(const QString& message, bool allowContinue)> stopMessage;
+
+    // Annonces de la fenêtre principale autour d'une commande de menu ; beginCommand rend faux si la commande ne doit
+    // pas s'exécuter (Insérer une commande de menu… la relève seulement)
+    bool beginCommand(const QString& id, const QString& label);
+    void endCommand();
+
+    QTreeWidget* tree() const { return tree_; }
+    std::vector<img::ActionSet>& sets() { return sets_; }
+    bool recording() const { return recording_; }
+    bool playing() const { return playing_; }
+    bool buttonMode() const { return buttonMode_; }
+
+    // Sélection : ensemble, action, étape (-1 : aucune)
+    struct Pos {
+        int set = -1, action = -1, step = -1;
+    };
+    Pos selected() const;
+    void select(Pos p);
+
+    // Les commandes du panneau et de son menu
+    bool newSet();               // boîte « Nouvel ensemble »
+    bool newAction();            // boîte « Nouvelle action », puis l'enregistrement commence
+    void startRecording();
+    void stop();
+    void play();                 // la sélection : un ensemble, une action, ou une action depuis une étape
+    void playAction(int set, int action, int fromStep = 0);
+    void deleteSelected();
+    void duplicateSelected();
+    bool actionOptions();        // boîte « Options d'action »
+    bool playbackOptions();      // boîte « Options d'exécution »
+    void insertMenuItem();       // boîte « Insérer une commande de menu »
+    bool insertStop();           // boîte « Enregistrer un point d'arrêt »
+    void clearAll();
+    void resetActions(bool append);
+    bool loadActions(const QString& path, bool replace);
+    bool saveActions(const QString& path, int set) const;
+    void setButtonMode(bool on);
+    void toggleEnabled(Pos p);
+    void toggleDialog(Pos p);
+
+    enum class Speed { Accelerated, StepByStep, Pause };
+    Speed speed() const { return speed_; }
+    int pauseSeconds() const { return pauseSeconds_; }
+
+    static std::vector<img::ActionSet> defaultSets();
+    // Relevé et réglage des champs d'une boîte (ordre de création ; boutons à cocher, listes, champs numériques, textes)
+    static void captureDialog(QDialog* d, std::vector<std::string>& values, std::vector<std::string>& details);
+    static void applyDialog(QDialog* d, const std::vector<std::string>& values);
+
+signals:
+    void recordingChanged(bool on);
+
+protected:
+    bool eventFilter(QObject* watched, QEvent* event) override;
+
+private:
+    void refresh();
+    void refreshButtons();
+    void save() const;
+    void showMenu(const QPoint& pos);
+    bool editAction(img::Action& a, int* set, bool isNew);
+    int playStep(const img::ActionStep& s); // 0 : suite, 1 : arrêt demandé, 2 : erreur arrêtée
+    void stepAdded();
+    QTreeWidgetItem* itemFor(Pos p) const;
+    void updateShortcutFilter();
+
+    std::vector<img::ActionSet> sets_;
+    QTreeWidget* tree_ = nullptr;
+    QStackedWidget* pages_ = nullptr;
+    QWidget* buttonsPage_ = nullptr;
+    QGridLayout* buttonsGrid_ = nullptr;
+    QToolButton *stop_ = nullptr, *record_ = nullptr, *play_ = nullptr, *newSet_ = nullptr, *newAction_ = nullptr, *delete_ = nullptr;
+    QWidget* bottom_ = nullptr;
+    bool recording_ = false, playing_ = false, stopRequested_ = false, buttonMode_ = false, rerecord_ = false;
+    Pos recordAt_;           // action enregistrée, et l'étape après laquelle on insère (-1 : à la fin)
+    int depth_ = 0;          // commandes imbriquées : seule la première est enregistrée
+    bool pendingRecord_ = false;
+    img::ActionStep pending_;
+    bool pendingCancelled_ = false;
+    QPointer<QDialog> watchedDialog_;
+    // Lecture d'une étape : réglages à poser sur la première boîte ouverte
+    bool applyPending_ = false, applyInteractive_ = false;
+    std::vector<std::string> applyValues_;
+    // Insérer une commande de menu… : la boîte attend une commande
+    QPointer<QDialog> insertDialog_;
+    QLabel* insertLabel_ = nullptr;
+    QString insertId_, insertText_;
+    Speed speed_ = Speed::Accelerated;
+    int pauseSeconds_ = 1;
+    QSet<QString> expanded_; // lignes ouvertes (ensembles et actions), gardées d'une mise à jour à l'autre
+};

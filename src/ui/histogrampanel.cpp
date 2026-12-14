@@ -1,5 +1,7 @@
 #include "histogrampanel.h"
 
+#include "core/parallel.h"
+
 #include "session.h"
 
 #include <QComboBox>
@@ -68,7 +70,11 @@ HistogramPanel::HistogramPanel(QWidget* parent) : QWidget(parent)
     timer_ = new QTimer(this);
     timer_->setSingleShot(true);
     timer_->setInterval(250);
-    connect(timer_, &QTimer::timeout, this, &HistogramPanel::refreshNow);
+    // Panneau caché (replié en icône, onglet derrière un autre) : le compte attend qu'il se montre
+    connect(timer_, &QTimer::timeout, this, [this] {
+        if (session_ && !isVisible()) stale_ = true;
+        else refreshNow();
+    });
     connect(channel_, &QComboBox::currentIndexChanged, this, [this] {
         updateStats();
         graph_->update();
@@ -91,6 +97,12 @@ void HistogramPanel::setSession(Session* session)
     refreshNow();
 }
 
+void HistogramPanel::showEvent(QShowEvent* e)
+{
+    QWidget::showEvent(e);
+    if (stale_) refreshNow();
+}
+
 void HistogramPanel::setChannel(int index)
 {
     channel_->setCurrentIndex(index);
@@ -104,6 +116,7 @@ void HistogramPanel::setSource(int index)
 void HistogramPanel::refreshNow()
 {
     timer_->stop();
+    stale_ = false;
     hist_ = {};
     if (session_) {
         const img::Document& doc = session_->doc();
@@ -112,17 +125,26 @@ void HistogramPanel::refreshNow()
         // « Composite de réglage » (pas encore fait) compte comme l'image entière
         const bool masked = doc.hasSelection();
         const img::Rect area = masked ? doc.selection().bounds().intersected(doc.bounds()) : doc.bounds();
+        // Bandes de 64 lignes comptées en parallèle, puis réunies
         const int band = 64;
-        std::vector<uint8_t> rows(static_cast<size_t>(std::max(area.w, 1)) * band * 4), cover(static_cast<size_t>(std::max(area.w, 1)));
-        for (int y0 = area.y; y0 < area.bottom(); y0 += band) {
+        const int bands = area.h > 0 ? (area.h + band - 1) / band : 0;
+        std::vector<img::Histogram> parts(static_cast<size_t>(bands));
+        img::parallelFor(static_cast<size_t>(bands), [&](size_t k) {
+            const int y0 = area.y + static_cast<int>(k) * band;
             const int bh = std::min(band, area.bottom() - y0);
+            std::vector<uint8_t> rows(static_cast<size_t>(std::max(area.w, 1)) * bh * 4), cover(static_cast<size_t>(std::max(area.w, 1)));
             const img::Rect r{area.x, y0, area.w, bh};
             if (layerOnly) layer->pixels.readRect(r.translated(-layer->x, -layer->y), rows.data(), area.w * 4);
             else doc.composite(r, rows.data(), area.w * 4);
             for (int y = 0; y < bh; ++y) {
                 if (masked) doc.selection().readRow(y0 + y, area.x, area.w, cover.data());
-                img::addToHistogram(hist_, &rows[static_cast<size_t>(y) * area.w * 4], area.w, masked ? cover.data() : nullptr);
+                img::addToHistogram(parts[k], &rows[static_cast<size_t>(y) * area.w * 4], area.w, masked ? cover.data() : nullptr);
             }
+        });
+        for (const img::Histogram& h : parts) {
+            for (size_t c = 0; c < h.bins.size(); ++c)
+                for (size_t b = 0; b < 256; ++b) hist_.bins[c][b] += h.bins[c][b];
+            hist_.pixels += h.pixels;
         }
     }
     updateStats();

@@ -14,6 +14,7 @@
 #include "core/artboard.h"
 #include "artboardexport.h"
 #include "layercompspanel.h"
+#include "actionspanel.h"
 #include "textstylespanel.h"
 #include "core/frame.h"
 #include "core/layermask.h"
@@ -230,13 +231,27 @@ std::optional<img::TextStyles> defaultTextStyles()
     return img::decodeTextStyles(reinterpret_cast<const uint8_t*>(b.constData()), static_cast<size_t>(b.size()));
 }
 
-QWidget* notYet()
+// Panneau Actions : les commandes qui s'enregistrent (celles qui agissent sur l'image ou le document ; pas
+// l'affichage, les panneaux, l'espace de travail ni l'aide, que Photoshop n'enregistre pas non plus)
+bool actionRecordable(const QString& id)
 {
-    auto* l = new QLabel(QCoreApplication::translate("MainWindow", "Pas encore disponible"));
-    l->setAlignment(Qt::AlignCenter);
-    l->setEnabled(false);
-    return l;
+    for (const char* prefix : {"view.", "window.", "workspace.", "help.", "file.openRecent.", "edit.preferences.", "plugins."})
+        if (id.startsWith(QLatin1String(prefix))) return false;
+    for (const char* other : {"edit.undo", "edit.redo", "edit.stepForward", "edit.stepBackward", "file.exit", "edit.keyboardShortcuts", "edit.menus",
+                              "edit.toolbar", "file.close", "file.closeAll", "file.closeOthers"})
+        if (id == QLatin1String(other)) return false;
+    return true;
 }
+
+// Libellé d'une commande dans le panneau Actions : son texte de menu, sans « & » ni points de suspension
+QString actionLabel(const QAction* a)
+{
+    QString t = a->text();
+    t.remove(QLatin1Char('&'));
+    while (t.endsWith(QChar(0x2026)) || t.endsWith(QLatin1Char('.'))) t.chop(1);
+    return t.trimmed();
+}
+
 // Fenêtres flottantes d'ADS rattachées à la fenêtre principale (fenêtre parente : xdg_toplevel.set_parent
 // sous Wayland, WM_TRANSIENT_FOR sous X11), comme les panneaux flottants de Photoshop : elles restent devant
 // elle, sans entrée dans la barre des tâches. ADS les crée sans parent (cmake/patch-qtads.cmake) et ne les
@@ -819,7 +834,7 @@ void MainWindow::createDocks()
                            {QStringLiteral("histogram"), tr("Histogramme"), QStringLiteral("chart-line"), histogramPanel_ = new HistogramPanel},
                            {QStringLiteral("info"), tr("Informations"), QStringLiteral("info"), infoPanel_ = new InfoPanel}});
     panelIcons_->addGroup({{QStringLiteral("history"), tr("Historique"), QStringLiteral("history"), historyPanel_},
-                           {QStringLiteral("actions"), tr("Actions"), QStringLiteral("play"), notYet()},
+                           {QStringLiteral("actions"), tr("Actions"), QStringLiteral("play"), actionsPanel_ = new ActionsPanel},
                            {QStringLiteral("layerComps"), tr("Compositions de calques"), QStringLiteral("copy"),
                             layerCompsPanel_ = new LayerCompsPanel}});
     // Formes et Paramètres de forme : la forme de l'outil actif ; le panneau suit l'outil et la barre d'options
@@ -3047,7 +3062,18 @@ void MainWindow::createMenus()
         const bool id_keeps_text = id.startsWith(QLatin1String("view.")) || id.startsWith(QLatin1String("type.antiAlias.")) || id.startsWith(QLatin1String("window.")) ||
                                    id.startsWith(QLatin1String("type.openType.")) ||
                                    id == QLatin1String("type.pasteLoremIpsum");
-        connect(a, &QAction::triggered, this, [this, run = h->run, keepsTransform, id_keeps_text, undo = id == QLatin1String("edit.undo")] {
+        const bool recordable = actionRecordable(id);
+        connect(a, &QAction::triggered, this, [this, a, id, recordable, run = h->run, keepsTransform, id_keeps_text, undo = id == QLatin1String("edit.undo")] {
+            // Panneau Actions : la commande est enregistrée (ou seulement relevée par Insérer une commande de menu…)
+            const bool announced = recordable && actionsPanel_;
+            if (announced && !actionsPanel_->beginCommand(id, actionLabel(a))) return;
+            const struct End {
+                ActionsPanel* panel;
+                ~End()
+                {
+                    if (panel) panel->endCommand();
+                }
+            } end{announced ? actionsPanel_ : nullptr};
             CanvasWidget* c = currentCanvas();
             if (c && c->isEditingText() && !id_keeps_text) {
                 // Comme dans Photoshop, une commande valide le texte en cours ; Annuler l'abandonne
@@ -3075,6 +3101,14 @@ void MainWindow::createMenus()
     }
 
     applyMenuCustomization();
+    // Panneau Actions : une étape relance sa commande de menu
+    actionsPanel_->runCommand = [this](const QString& id) {
+        updateActions();
+        QAction* a = commands_.value(id);
+        if (!a || !a->isEnabled() || !done_.contains(id)) return false;
+        a->trigger();
+        return true;
+    };
     {
         auto* group = new QActionGroup(this);
         for (const char* id : kFontPreviewIds) {

@@ -1,5 +1,7 @@
 #include "session.h"
 
+#include "core/parallel.h"
+
 #include "core/artboard.h"
 #include "core/frame.h"
 #include "core/align.h"
@@ -16,6 +18,7 @@
 #include "core/applyimage.h"
 
 #include <algorithm>
+#include <mutex>
 
 #include <cmath>
 
@@ -303,22 +306,34 @@ QImage Session::thumbnail(int maxSide) const
     // Moyenne des pixels de chaque case de la vignette, bande par bande
     std::vector<double> acc(static_cast<size_t>(tw) * th * 4, 0.0);
     std::vector<int> count(static_cast<size_t>(tw) * th, 0);
+    // Bandes fusionnées en parallèle ; chacune ajoute ses lignes de vignette sous le verrou
     const int band = 64;
-    std::vector<uint8_t> row(static_cast<size_t>(w) * band * 4);
-    for (int y0 = 0; y0 < h; y0 += band) {
-        const int bh = std::min(band, h - y0);
+    const int bands = (h + band - 1) / band;
+    std::mutex lock;
+    img::parallelFor(static_cast<size_t>(bands), [&](size_t k) {
+        const int y0 = static_cast<int>(k) * band, bh = std::min(band, h - y0);
+        std::vector<uint8_t> row(static_cast<size_t>(w) * bh * 4);
         doc_.composite({0, y0, w, bh}, row.data(), w * 4);
+        const int ty0 = std::min(th - 1, static_cast<int>(y0 * scale)), ty1 = std::min(th - 1, static_cast<int>((y0 + bh - 1) * scale));
+        const size_t first = static_cast<size_t>(ty0) * tw, cells = static_cast<size_t>(ty1 - ty0 + 1) * tw;
+        std::vector<double> a(cells * 4, 0.0);
+        std::vector<int> n(cells, 0);
         for (int y = 0; y < bh; ++y) {
             const int ty = std::min(th - 1, static_cast<int>((y0 + y) * scale));
             const uint8_t* src = &row[static_cast<size_t>(y) * w * 4];
             for (int x = 0; x < w; ++x) {
                 const int tx = std::min(tw - 1, static_cast<int>(x * scale));
-                const size_t o = static_cast<size_t>(ty) * tw + tx;
-                for (int c = 0; c < 4; ++c) acc[o * 4 + c] += src[x * 4 + c];
-                ++count[o];
+                const size_t o = static_cast<size_t>(ty) * tw + tx - first;
+                for (int c = 0; c < 4; ++c) a[o * 4 + c] += src[x * 4 + c];
+                ++n[o];
             }
         }
-    }
+        const std::lock_guard g(lock);
+        for (size_t o = 0; o < cells; ++o) {
+            for (int c = 0; c < 4; ++c) acc[(first + o) * 4 + c] += a[o * 4 + c];
+            count[first + o] += n[o];
+        }
+    });
     QImage out(tw, th, QImage::Format_RGBA8888_Premultiplied);
     for (int y = 0; y < th; ++y) {
         uchar* line = out.scanLine(y);

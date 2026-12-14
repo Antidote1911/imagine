@@ -1,0 +1,1172 @@
+#include "actionspanel.h"
+
+#include "icons.h"
+
+#include <QAbstractSpinBox>
+#include <algorithm>
+#include <QApplication>
+#include <QButtonGroup>
+#include <QCheckBox>
+#include <QComboBox>
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QDoubleSpinBox>
+#include <QElapsedTimer>
+#include <QEventLoop>
+#include <QFile>
+#include <QFileDialog>
+#include <QFileInfo>
+#include <QFormLayout>
+#include <QGridLayout>
+#include <QGroupBox>
+#include <QHBoxLayout>
+#include <QHeaderView>
+#include <QKeyEvent>
+#include <QLabel>
+#include <QLineEdit>
+#include <QMenu>
+#include <QMessageBox>
+#include <QMouseEvent>
+#include <QPainter>
+#include <QPlainTextEdit>
+#include <QPushButton>
+#include <QRadioButton>
+#include <QScrollArea>
+#include <QSettings>
+#include <QSlider>
+#include <QSpinBox>
+#include <QStackedWidget>
+#include <QTimer>
+#include <QToolButton>
+#include <QTreeWidget>
+#include <QVBoxLayout>
+
+namespace {
+
+constexpr int kSetRole = Qt::UserRole + 1, kActionRole = Qt::UserRole + 2, kStepRole = Qt::UserRole + 3;
+constexpr int kColCheck = 0, kColDialog = 1, kColName = 2;
+constexpr int kMaxKey = 12; // touches de fonction F2 à F12, comme Photoshop
+
+QString fromStd(const std::string& s) { return QString::fromStdString(s); }
+std::string toStd(const QString& s) { return s.toStdString(); }
+
+// Couleurs du mode Bouton (Options d'action › Couleur), dans l'ordre de Photoshop
+QColor buttonColor(int c)
+{
+    static const QColor colors[] = {QColor(), QColor(0xd2, 0x5b, 0x5b), QColor(0xe0, 0x8f, 0x4a), QColor(0xd8, 0xc4, 0x4a),
+                                    QColor(0x6a, 0xb0, 0x5f), QColor(0x5a, 0x8f, 0xd0), QColor(0x9a, 0x6c, 0xc8), QColor(0x8c, 0x8c, 0x8c)};
+    return c > 0 && c < 8 ? colors[c] : QColor();
+}
+
+QStringList colorNames()
+{
+    return {ActionsPanel::tr("Aucune"), ActionsPanel::tr("Rouge"), ActionsPanel::tr("Orange"), ActionsPanel::tr("Jaune"),
+            ActionsPanel::tr("Vert"),   ActionsPanel::tr("Bleu"),  ActionsPanel::tr("Violet"), ActionsPanel::tr("Gris")};
+}
+
+QString keyText(const img::Action& a)
+{
+    if (a.functionKey <= 0) return {};
+    QString k;
+    if (a.ctrl) k += QStringLiteral("Ctrl+");
+    if (a.shift) k += QStringLiteral("Maj+");
+    return k + QStringLiteral("F%1").arg(a.functionKey);
+}
+
+// Libellé d'un champ de boîte : étiquette d'un formulaire, compagnon d'une étiquette, ou étiquette à sa gauche dans
+// une grille
+QString labelFor(QDialog* d, QWidget* w)
+{
+    for (QLabel* l : d->findChildren<QLabel*>())
+        if (l->buddy() == w) return l->text();
+    const std::function<QString(QLayout*)> search = [&](QLayout* layout) -> QString {
+        if (!layout) return {};
+        if (auto* form = qobject_cast<QFormLayout*>(layout))
+            if (QWidget* label = form->labelForField(w))
+                if (auto* l = qobject_cast<QLabel*>(label)) return l->text();
+        if (auto* grid = qobject_cast<QGridLayout*>(layout)) {
+            const int i = grid->indexOf(w);
+            if (i >= 0) {
+                int row, col, rs, cs;
+                grid->getItemPosition(i, &row, &col, &rs, &cs);
+                for (int c = col - 1; c >= 0; --c)
+                    if (QLayoutItem* it = grid->itemAtPosition(row, c))
+                        if (auto* l = qobject_cast<QLabel*>(it->widget())) return l->text();
+            }
+        }
+        for (int i = 0; i < layout->count(); ++i)
+            if (QLayout* sub = layout->itemAt(i)->layout())
+                if (QString t = search(sub); !t.isEmpty()) return t;
+        return {};
+    };
+    for (QWidget* p = w->parentWidget(); p; p = p == d ? nullptr : p->parentWidget())
+        if (QString t = search(p->layout()); !t.isEmpty()) return t;
+    return {};
+}
+
+QString cleanLabel(QString t)
+{
+    t.remove(QLatin1Char('&'));
+    t = t.trimmed();
+    while (t.endsWith(QLatin1Char(':'))) t.chop(1);
+    return t.trimmed();
+}
+
+// Les champs relevés d'une boîte, dans l'ordre de leur création
+QList<QWidget*> dialogFields(QDialog* d)
+{
+    QList<QWidget*> out;
+    for (QWidget* w : d->findChildren<QWidget*>()) {
+        if (qobject_cast<QAbstractSpinBox*>(w)) {
+            if (w->property("value").isValid()) out << w;
+        } else if (qobject_cast<QComboBox*>(w) || qobject_cast<QSlider*>(w) || qobject_cast<QPlainTextEdit*>(w)) {
+            out << w;
+        } else if (auto* b = qobject_cast<QAbstractButton*>(w)) {
+            if (b->isCheckable() && !qobject_cast<QToolButton*>(b)) out << w;
+        } else if (auto* l = qobject_cast<QLineEdit*>(w)) {
+            if (!qobject_cast<QAbstractSpinBox*>(l->parentWidget()) && !qobject_cast<QComboBox*>(l->parentWidget())) out << w;
+        }
+    }
+    return out;
+}
+
+// Le bouton OK d'une boîte (sinon accept)
+void acceptDialog(QDialog* d)
+{
+    for (QDialogButtonBox* box : d->findChildren<QDialogButtonBox*>())
+        if (QPushButton* ok = box->button(QDialogButtonBox::Ok)) {
+            if (ok->isEnabled()) ok->click();
+            return;
+        }
+    d->accept();
+}
+
+// Une icône teintée (colonne de gauche : rouge quand une partie seulement est active)
+QIcon tinted(const QString& name, const QColor& color) { return QIcon(icons::pixmap(name, 16, color)); }
+
+class ActionTree : public QTreeWidget {
+public:
+    std::function<void(QTreeWidgetItem*, int)> toggled;
+
+protected:
+    void mousePressEvent(QMouseEvent* e) override
+    {
+        QTreeWidgetItem* item = itemAt(e->position().toPoint());
+        const int col = columnAt(static_cast<int>(e->position().x()));
+        if (item && e->button() == Qt::LeftButton && (col == kColCheck || col == kColDialog) && toggled) {
+            setCurrentItem(item);
+            toggled(item, col);
+            return;
+        }
+        QTreeWidget::mousePressEvent(e);
+    }
+};
+
+} // namespace
+
+ActionsPanel::ActionsPanel(QWidget* parent) : QWidget(parent)
+{
+    auto* layout = new QVBoxLayout(this);
+    layout->setContentsMargins(4, 4, 4, 4);
+    pages_ = new QStackedWidget;
+    layout->addWidget(pages_, 1);
+
+    auto* tree = new ActionTree;
+    tree_ = tree;
+    tree_->setObjectName(QStringLiteral("actionsTree"));
+    tree_->setColumnCount(3);
+    tree_->setHeaderHidden(true);
+    tree_->setTreePosition(kColName);
+    tree_->setRootIsDecorated(true);
+    tree_->setIconSize(QSize(14, 14));
+    tree_->header()->setStretchLastSection(true);
+    tree_->header()->setSectionResizeMode(kColCheck, QHeaderView::Fixed);
+    tree_->header()->setSectionResizeMode(kColDialog, QHeaderView::Fixed);
+    tree_->header()->resizeSection(kColCheck, 22);
+    tree_->header()->resizeSection(kColDialog, 22);
+    tree_->setContextMenuPolicy(Qt::CustomContextMenu);
+    tree_->setSelectionMode(QAbstractItemView::SingleSelection);
+    pages_->addWidget(tree_);
+    tree->toggled = [this](QTreeWidgetItem* item, int col) {
+        const Pos p{item->data(0, kSetRole).toInt(), item->data(0, kActionRole).toInt(), item->data(0, kStepRole).toInt()};
+        if (col == kColCheck) toggleEnabled(p);
+        else toggleDialog(p);
+    };
+    connect(tree_, &QTreeWidget::customContextMenuRequested, this, &ActionsPanel::showMenu);
+    connect(tree_, &QTreeWidget::itemDoubleClicked, this, [this](QTreeWidgetItem* item, int) {
+        // Double clic sur une action : ses options ; sur un ensemble : son nom
+        const Pos p = selected();
+        if (item->data(0, kStepRole).toInt() >= 0) return;
+        if (p.action >= 0) {
+            actionOptions();
+        } else if (p.set >= 0) {
+            QDialog dlg(this);
+            dlg.setObjectName(QStringLiteral("actionSetOptionsDialog"));
+            dlg.setWindowTitle(tr("Options d'ensemble"));
+            auto* form = new QFormLayout(&dlg);
+            auto* name = new QLineEdit(fromStd(sets_[static_cast<size_t>(p.set)].name));
+            name->setObjectName(QStringLiteral("actionSetName"));
+            form->addRow(tr("Nom :"), name);
+            auto* box = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+            form->addRow(box);
+            connect(box, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
+            connect(box, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+            if (dlg.exec() == QDialog::Accepted && !name->text().trimmed().isEmpty()) {
+                sets_[static_cast<size_t>(p.set)].name = toStd(name->text().trimmed());
+                save();
+                refresh();
+            }
+        }
+    });
+    connect(tree_, &QTreeWidget::itemExpanded, this, [this](QTreeWidgetItem* item) {
+        expanded_.insert(QStringLiteral("%1:%2").arg(item->data(0, kSetRole).toInt()).arg(item->data(0, kActionRole).toInt()));
+    });
+    connect(tree_, &QTreeWidget::itemCollapsed, this, [this](QTreeWidgetItem* item) {
+        expanded_.remove(QStringLiteral("%1:%2").arg(item->data(0, kSetRole).toInt()).arg(item->data(0, kActionRole).toInt()));
+    });
+    connect(tree_, &QTreeWidget::currentItemChanged, this, [this] { refreshButtons(); });
+
+    // Mode Bouton : une grille de boutons, un par action
+    auto* scroll = new QScrollArea;
+    scroll->setWidgetResizable(true);
+    buttonsPage_ = new QWidget;
+    buttonsPage_->setObjectName(QStringLiteral("actionsButtons"));
+    buttonsGrid_ = new QGridLayout(buttonsPage_);
+    buttonsGrid_->setContentsMargins(2, 2, 2, 2);
+    buttonsGrid_->setSpacing(2);
+    scroll->setWidget(buttonsPage_);
+    scroll->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(scroll, &QScrollArea::customContextMenuRequested, this, [this, scroll](const QPoint& pos) { showMenu(tree_->mapFromGlobal(scroll->mapToGlobal(pos))); });
+    pages_->addWidget(scroll);
+
+    bottom_ = new QWidget;
+    auto* row = new QHBoxLayout(bottom_);
+    row->setContentsMargins(0, 0, 0, 0);
+    row->setSpacing(0);
+    const auto button = [this, row](const char* name, const char* icon, const QString& tip) {
+        auto* b = new QToolButton;
+        b->setObjectName(QLatin1String(name));
+        b->setIcon(icons::get(QLatin1String(icon)));
+        b->setToolTip(tip);
+        b->setAutoRaise(true);
+        row->addWidget(b);
+        return b;
+    };
+    row->addStretch();
+    stop_ = button("actionStop", "square", tr("Arrêter l'exécution/l'enregistrement"));
+    record_ = button("actionRecord", "circle", tr("Commencer l'enregistrement"));
+    play_ = button("actionPlay", "play", tr("Exécuter la sélection"));
+    newSet_ = button("actionNewSet", "folder-plus", tr("Créer un ensemble"));
+    newAction_ = button("actionNew", "plus", tr("Créer une action"));
+    delete_ = button("actionDelete", "trash-2", tr("Supprimer"));
+    connect(stop_, &QToolButton::clicked, this, &ActionsPanel::stop);
+    connect(record_, &QToolButton::clicked, this, &ActionsPanel::startRecording);
+    connect(play_, &QToolButton::clicked, this, &ActionsPanel::play);
+    connect(newSet_, &QToolButton::clicked, this, &ActionsPanel::newSet);
+    connect(newAction_, &QToolButton::clicked, this, &ActionsPanel::newAction);
+    connect(delete_, &QToolButton::clicked, this, &ActionsPanel::deleteSelected);
+    layout->addWidget(bottom_);
+
+    QSettings st;
+    const QByteArray data = st.value(QStringLiteral("actions/sets")).toByteArray();
+    if (auto loaded = data.isEmpty() ? std::nullopt : img::actionsFromJson(data.toStdString())) sets_ = std::move(*loaded);
+    else sets_ = defaultSets();
+    speed_ = static_cast<Speed>(std::clamp(st.value(QStringLiteral("actions/speed"), 0).toInt(), 0, 2));
+    pauseSeconds_ = std::clamp(st.value(QStringLiteral("actions/pause"), 1).toInt(), 1, 60);
+    buttonMode_ = st.value(QStringLiteral("actions/buttonMode"), false).toBool();
+    if (!sets_.empty()) expanded_.insert(QStringLiteral("0:-1"));
+    refresh();
+    setButtonMode(buttonMode_);
+    qApp->installEventFilter(this);
+}
+
+ActionsPanel::~ActionsPanel()
+{
+    if (qApp) qApp->removeEventFilter(this);
+}
+
+std::vector<img::ActionSet> ActionsPanel::defaultSets()
+{
+    // Les actions par défaut de Photoshop sont faites de commandes qu'Imagine n'enregistre pas encore (calques,
+    // sélections, tracés) : l'ensemble est présent, vide
+    return {img::ActionSet{toStd(tr("Actions par défaut")), {}}};
+}
+
+void ActionsPanel::save() const
+{
+    QSettings().setValue(QStringLiteral("actions/sets"), QByteArray::fromStdString(img::actionsToJson(sets_)));
+}
+
+ActionsPanel::Pos ActionsPanel::selected() const
+{
+    const QTreeWidgetItem* item = tree_->currentItem();
+    if (!item) return {};
+    return {item->data(0, kSetRole).toInt(), item->data(0, kActionRole).toInt(), item->data(0, kStepRole).toInt()};
+}
+
+QTreeWidgetItem* ActionsPanel::itemFor(Pos p) const
+{
+    if (p.set < 0 || p.set >= tree_->topLevelItemCount()) return nullptr;
+    QTreeWidgetItem* item = tree_->topLevelItem(p.set);
+    if (p.action < 0) return item;
+    if (p.action >= item->childCount()) return nullptr;
+    item = item->child(p.action);
+    if (p.step < 0) return item;
+    return p.step < item->childCount() ? item->child(p.step) : nullptr;
+}
+
+void ActionsPanel::select(Pos p)
+{
+    if (QTreeWidgetItem* item = itemFor(p)) {
+        for (QTreeWidgetItem* up = item->parent(); up; up = up->parent()) up->setExpanded(true);
+        tree_->setCurrentItem(item);
+    }
+}
+
+void ActionsPanel::refresh()
+{
+    const Pos keep = selected();
+    const QSignalBlocker block(tree_);
+    tree_->clear();
+    const QColor normal = palette().color(QPalette::WindowText), red(0xd0, 0x40, 0x40);
+    const auto checkIcon = [&](int on, int total) {
+        if (on == 0) return QIcon();
+        return tinted(QStringLiteral("check"), on == total ? normal : red);
+    };
+    const auto dialogIcon = [&](int on, int total) {
+        if (on == 0) return QIcon();
+        return tinted(QStringLiteral("app-window"), on == total ? normal : red);
+    };
+    for (size_t si = 0; si < sets_.size(); ++si) {
+        const img::ActionSet& set = sets_[si];
+        auto* setItem = new QTreeWidgetItem(tree_);
+        setItem->setText(kColName, fromStd(set.name));
+        setItem->setIcon(kColName, icons::get(QStringLiteral("folder")));
+        setItem->setData(0, kSetRole, static_cast<int>(si));
+        setItem->setData(0, kActionRole, -1);
+        setItem->setData(0, kStepRole, -1);
+        int setOn = 0, setTotal = 0, setDlgOn = 0, setDlgTotal = 0;
+        for (size_t ai = 0; ai < set.actions.size(); ++ai) {
+            const img::Action& a = set.actions[ai];
+            auto* actionItem = new QTreeWidgetItem(setItem);
+            QString name = fromStd(a.name);
+            if (const QString k = keyText(a); !k.isEmpty()) name += QStringLiteral("  ") + k;
+            actionItem->setText(kColName, name);
+            actionItem->setData(0, kSetRole, static_cast<int>(si));
+            actionItem->setData(0, kActionRole, static_cast<int>(ai));
+            actionItem->setData(0, kStepRole, -1);
+            int on = 0, dlgOn = 0, dlgTotal = 0;
+            for (size_t k = 0; k < a.steps.size(); ++k) {
+                const img::ActionStep& s = a.steps[k];
+                auto* stepItem = new QTreeWidgetItem(actionItem);
+                stepItem->setText(kColName, fromStd(s.label));
+                stepItem->setData(0, kSetRole, static_cast<int>(si));
+                stepItem->setData(0, kActionRole, static_cast<int>(ai));
+                stepItem->setData(0, kStepRole, static_cast<int>(k));
+                stepItem->setIcon(kColCheck, checkIcon(s.enabled ? 1 : 0, 1));
+                if (s.hasDialog) stepItem->setIcon(kColDialog, dialogIcon(s.dialog ? 1 : 0, 1));
+                for (const std::string& d : s.details) {
+                    auto* detail = new QTreeWidgetItem(stepItem);
+                    detail->setText(kColName, fromStd(d));
+                    detail->setFlags(Qt::ItemIsEnabled);
+                    detail->setData(0, kSetRole, static_cast<int>(si));
+                    detail->setData(0, kActionRole, static_cast<int>(ai));
+                    detail->setData(0, kStepRole, static_cast<int>(k));
+                }
+                on += s.enabled;
+                if (s.hasDialog) {
+                    ++dlgTotal;
+                    dlgOn += s.dialog;
+                }
+            }
+            actionItem->setIcon(kColCheck, checkIcon(a.steps.empty() ? 1 : on, a.steps.empty() ? 1 : static_cast<int>(a.steps.size())));
+            actionItem->setIcon(kColDialog, dialogIcon(dlgOn, dlgTotal));
+            actionItem->setExpanded(expanded_.contains(QStringLiteral("%1:%2").arg(si).arg(ai)));
+            setOn += a.steps.empty() || on == static_cast<int>(a.steps.size());
+            ++setTotal;
+            setDlgOn += dlgOn;
+            setDlgTotal += dlgTotal;
+        }
+        setItem->setIcon(kColCheck, checkIcon(set.actions.empty() ? 1 : setOn, set.actions.empty() ? 1 : setTotal));
+        setItem->setIcon(kColDialog, dialogIcon(setDlgOn, setDlgTotal));
+        setItem->setExpanded(expanded_.contains(QStringLiteral("%1:-1").arg(si)));
+    }
+    select(keep);
+
+    // Mode Bouton : deux colonnes de boutons, aux couleurs des actions
+    while (QLayoutItem* it = buttonsGrid_->takeAt(0)) {
+        delete it->widget();
+        delete it;
+    }
+    int n = 0;
+    for (size_t si = 0; si < sets_.size(); ++si)
+        for (size_t ai = 0; ai < sets_[si].actions.size(); ++ai) {
+            const img::Action& a = sets_[si].actions[ai];
+            auto* b = new QPushButton(fromStd(a.name) + (keyText(a).isEmpty() ? QString() : QStringLiteral("  ") + keyText(a)));
+            b->setObjectName(QStringLiteral("actionButton"));
+            if (const QColor c = buttonColor(a.color); c.isValid())
+                b->setStyleSheet(QStringLiteral("QPushButton { background: %1; color: black; }").arg(c.name()));
+            connect(b, &QPushButton::clicked, this, [this, si, ai] { playAction(static_cast<int>(si), static_cast<int>(ai)); });
+            buttonsGrid_->addWidget(b, n / 2, n % 2);
+            ++n;
+        }
+    buttonsGrid_->setRowStretch(n / 2 + 1, 1);
+    refreshButtons();
+}
+
+void ActionsPanel::refreshButtons()
+{
+    const Pos p = selected();
+    stop_->setEnabled(recording_ || playing_);
+    record_->setEnabled(!recording_ && !playing_ && p.action >= 0);
+    record_->setIcon(recording_ ? QIcon(icons::pixmap(QStringLiteral("circle-dot"), 16, QColor(0xe0, 0x30, 0x30))) : icons::get(QStringLiteral("circle")));
+    play_->setEnabled(!recording_ && !playing_ && p.set >= 0);
+    newSet_->setEnabled(!recording_ && !playing_);
+    newAction_->setEnabled(!recording_ && !playing_);
+    delete_->setEnabled(!recording_ && !playing_ && p.set >= 0);
+}
+
+void ActionsPanel::setButtonMode(bool on)
+{
+    buttonMode_ = on;
+    QSettings().setValue(QStringLiteral("actions/buttonMode"), on);
+    pages_->setCurrentIndex(on ? 1 : 0);
+    bottom_->setVisible(!on);
+}
+
+// ---------------------------------------------------------------- création et options
+
+bool ActionsPanel::newSet()
+{
+    std::vector<std::string> names;
+    for (const img::ActionSet& s : sets_) names.push_back(s.name);
+    QDialog dlg(this);
+    dlg.setObjectName(QStringLiteral("newActionSetDialog"));
+    dlg.setWindowTitle(tr("Nouvel ensemble"));
+    auto* form = new QFormLayout(&dlg);
+    auto* name = new QLineEdit(fromStd(img::nextActionName(names, toStd(tr("Ensemble")))));
+    name->setObjectName(QStringLiteral("actionSetName"));
+    form->addRow(tr("Nom :"), name);
+    auto* box = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+    form->addRow(box);
+    connect(box, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
+    connect(box, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+    if (dlg.exec() != QDialog::Accepted) return false;
+    sets_.push_back({toStd(name->text().trimmed().isEmpty() ? tr("Ensemble") : name->text().trimmed()), {}});
+    save();
+    refresh();
+    select({static_cast<int>(sets_.size()) - 1, -1, -1});
+    return true;
+}
+
+bool ActionsPanel::editAction(img::Action& a, int* set, bool isNew)
+{
+    QDialog dlg(this);
+    dlg.setObjectName(isNew ? QStringLiteral("newActionDialog") : QStringLiteral("actionOptionsDialog"));
+    dlg.setWindowTitle(isNew ? tr("Nouvelle action") : tr("Options d'action"));
+    auto* form = new QFormLayout(&dlg);
+    auto* name = new QLineEdit(fromStd(a.name));
+    name->setObjectName(QStringLiteral("actionName"));
+    form->addRow(tr("Nom :"), name);
+    QComboBox* setBox = nullptr;
+    if (set) {
+        setBox = new QComboBox;
+        setBox->setObjectName(QStringLiteral("actionSet"));
+        for (const img::ActionSet& s : sets_) setBox->addItem(fromStd(s.name));
+        setBox->setCurrentIndex(std::max(*set, 0));
+        form->addRow(tr("Ensemble :"), setBox);
+    }
+    auto* keys = new QHBoxLayout;
+    auto* key = new QComboBox;
+    key->setObjectName(QStringLiteral("actionKey"));
+    key->addItem(tr("Aucune"), 0);
+    for (int f = 2; f <= kMaxKey; ++f) key->addItem(QStringLiteral("F%1").arg(f), f);
+    key->setCurrentIndex(std::max(0, key->findData(a.functionKey)));
+    auto* shift = new QCheckBox(tr("Maj"));
+    shift->setObjectName(QStringLiteral("actionShift"));
+    shift->setChecked(a.shift);
+    auto* ctrl = new QCheckBox(tr("Ctrl"));
+    ctrl->setObjectName(QStringLiteral("actionCtrl"));
+    ctrl->setChecked(a.ctrl);
+    keys->addWidget(key);
+    keys->addWidget(shift);
+    keys->addWidget(ctrl);
+    const auto keyChanged = [key, shift, ctrl] {
+        shift->setEnabled(key->currentData().toInt() > 0);
+        ctrl->setEnabled(key->currentData().toInt() > 0);
+    };
+    connect(key, &QComboBox::currentIndexChanged, &dlg, keyChanged);
+    keyChanged();
+    form->addRow(tr("Touche de fonction :"), keys);
+    auto* color = new QComboBox;
+    color->setObjectName(QStringLiteral("actionColor"));
+    const QStringList colors = colorNames();
+    for (int c = 0; c < colors.size(); ++c) {
+        QPixmap swatch(12, 12);
+        swatch.fill(c == 0 ? Qt::transparent : buttonColor(c));
+        color->addItem(QIcon(swatch), colors[c]);
+    }
+    color->setCurrentIndex(std::clamp(a.color, 0, 7));
+    form->addRow(tr("Couleur :"), color);
+    auto* box = new QDialogButtonBox;
+    box->addButton(isNew ? tr("Enregistrer") : tr("OK"), QDialogButtonBox::AcceptRole)->setObjectName(QStringLiteral("actionDialogOk"));
+    box->addButton(QDialogButtonBox::Cancel);
+    form->addRow(box);
+    connect(box, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
+    connect(box, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+    if (dlg.exec() != QDialog::Accepted) return false;
+    a.name = toStd(name->text().trimmed().isEmpty() ? tr("Action") : name->text().trimmed());
+    a.functionKey = key->currentData().toInt();
+    a.shift = a.functionKey > 0 && shift->isChecked();
+    a.ctrl = a.functionKey > 0 && ctrl->isChecked();
+    a.color = color->currentIndex();
+    if (set && setBox) *set = setBox->currentIndex();
+    return true;
+}
+
+bool ActionsPanel::newAction()
+{
+    if (sets_.empty()) sets_ = defaultSets();
+    Pos p = selected();
+    int set = std::clamp(p.set, 0, static_cast<int>(sets_.size()) - 1);
+    std::vector<std::string> names;
+    for (const img::Action& a : sets_[static_cast<size_t>(set)].actions) names.push_back(a.name);
+    img::Action a;
+    a.name = img::nextActionName(names, toStd(tr("Action")));
+    if (!editAction(a, &set, true)) return false;
+    auto& actions = sets_[static_cast<size_t>(set)].actions;
+    // Sous l'action choisie, sinon à la fin de l'ensemble
+    const int at = p.set == set && p.action >= 0 ? p.action + 1 : static_cast<int>(actions.size());
+    actions.insert(actions.begin() + at, std::move(a));
+    expanded_.insert(QStringLiteral("%1:-1").arg(set));
+    expanded_.insert(QStringLiteral("%1:%2").arg(set).arg(at));
+    save();
+    refresh();
+    select({set, at, -1});
+    startRecording();
+    return true;
+}
+
+bool ActionsPanel::actionOptions()
+{
+    const Pos p = selected();
+    if (p.action < 0) return false;
+    img::Action a = sets_[static_cast<size_t>(p.set)].actions[static_cast<size_t>(p.action)];
+    if (!editAction(a, nullptr, false)) return false;
+    sets_[static_cast<size_t>(p.set)].actions[static_cast<size_t>(p.action)] = std::move(a);
+    save();
+    refresh();
+    return true;
+}
+
+bool ActionsPanel::playbackOptions()
+{
+    QDialog dlg(this);
+    dlg.setObjectName(QStringLiteral("playbackOptionsDialog"));
+    dlg.setWindowTitle(tr("Options d'exécution"));
+    auto* v = new QVBoxLayout(&dlg);
+    auto* group = new QGroupBox(tr("Performances"));
+    auto* g = new QVBoxLayout(group);
+    auto* fast = new QRadioButton(tr("Accélérée"));
+    fast->setObjectName(QStringLiteral("playbackAccelerated"));
+    auto* step = new QRadioButton(tr("Pas à pas"));
+    step->setObjectName(QStringLiteral("playbackStep"));
+    auto* pauseRow = new QHBoxLayout;
+    auto* pause = new QRadioButton(tr("Pause de :"));
+    pause->setObjectName(QStringLiteral("playbackPause"));
+    auto* secs = new QSpinBox;
+    secs->setObjectName(QStringLiteral("playbackSeconds"));
+    secs->setRange(1, 60);
+    secs->setValue(pauseSeconds_);
+    pauseRow->addWidget(pause);
+    pauseRow->addWidget(secs);
+    pauseRow->addWidget(new QLabel(tr("secondes")));
+    pauseRow->addStretch();
+    g->addWidget(fast);
+    g->addWidget(step);
+    g->addLayout(pauseRow);
+    (speed_ == Speed::Accelerated ? fast : speed_ == Speed::StepByStep ? step : pause)->setChecked(true);
+    v->addWidget(group);
+    auto* audio = new QCheckBox(tr("Interrompre pour l'annotation audio"));
+    audio->setEnabled(false); // Imagine n'a pas d'annotations audio
+    v->addWidget(audio);
+    auto* box = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+    v->addWidget(box);
+    connect(box, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
+    connect(box, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+    if (dlg.exec() != QDialog::Accepted) return false;
+    speed_ = fast->isChecked() ? Speed::Accelerated : step->isChecked() ? Speed::StepByStep : Speed::Pause;
+    pauseSeconds_ = secs->value();
+    QSettings st;
+    st.setValue(QStringLiteral("actions/speed"), static_cast<int>(speed_));
+    st.setValue(QStringLiteral("actions/pause"), pauseSeconds_);
+    return true;
+}
+
+// ---------------------------------------------------------------- enregistrement
+
+void ActionsPanel::startRecording()
+{
+    const Pos p = selected();
+    if (p.action < 0 || recording_ || playing_) return;
+    recordAt_ = p;
+    recording_ = true;
+    refreshButtons();
+    emit recordingChanged(true);
+}
+
+void ActionsPanel::stop()
+{
+    if (playing_) stopRequested_ = true;
+    if (recording_) {
+        recording_ = false;
+        emit recordingChanged(false);
+    }
+    refreshButtons();
+}
+
+bool ActionsPanel::beginCommand(const QString& id, const QString& label)
+{
+    if (insertDialog_ && depth_ == 0) {
+        // Insérer une commande de menu… : la commande est relevée, pas exécutée
+        insertId_ = id;
+        insertText_ = label;
+        if (insertLabel_) insertLabel_->setText(tr("Commande : %1").arg(label));
+        return false;
+    }
+    ++depth_;
+    if (depth_ == 1 && ((recording_ && !playing_) || rerecord_)) {
+        pendingRecord_ = true;
+        pending_ = img::ActionStep{};
+        pending_.command = toStd(id);
+        pending_.label = toStd(label);
+        pendingCancelled_ = false;
+    }
+    return true;
+}
+
+void ActionsPanel::endCommand()
+{
+    if (depth_ == 0) return;
+    if (--depth_ > 0 || !pendingRecord_) return;
+    pendingRecord_ = false;
+    watchedDialog_.clear();
+    if (pendingCancelled_ || !recording_ || rerecord_) return;
+    img::Action& a = sets_[static_cast<size_t>(recordAt_.set)].actions[static_cast<size_t>(recordAt_.action)];
+    const int at = recordAt_.step >= 0 ? std::min(recordAt_.step + 1, static_cast<int>(a.steps.size())) : static_cast<int>(a.steps.size());
+    a.steps.insert(a.steps.begin() + at, pending_);
+    if (recordAt_.step >= 0) recordAt_.step = at;
+    stepAdded();
+}
+
+void ActionsPanel::stepAdded()
+{
+    expanded_.insert(QStringLiteral("%1:%2").arg(recordAt_.set).arg(recordAt_.action));
+    save();
+    refresh();
+}
+
+void ActionsPanel::captureDialog(QDialog* d, std::vector<std::string>& values, std::vector<std::string>& details)
+{
+    values.clear();
+    details.clear();
+    const QString yes = tr("activé"), no = tr("désactivé");
+    for (QWidget* w : dialogFields(d)) {
+        QString value, shown;
+        QString label = cleanLabel(labelFor(d, w));
+        if (auto* s = qobject_cast<QAbstractSpinBox*>(w)) {
+            value = QStringLiteral("s:") + s->property("value").toString();
+            shown = s->text().trimmed();
+        } else if (auto* c = qobject_cast<QComboBox*>(w)) {
+            value = QStringLiteral("c:%1").arg(c->currentIndex());
+            if (c->isEditable()) value += QLatin1Char('\n') + c->currentText();
+            shown = c->currentText();
+        } else if (auto* sl = qobject_cast<QSlider*>(w)) {
+            value = QStringLiteral("r:%1").arg(sl->value());
+            shown = QString::number(sl->value());
+        } else if (auto* p = qobject_cast<QPlainTextEdit*>(w)) {
+            value = QStringLiteral("p:") + p->toPlainText();
+            shown = p->toPlainText();
+        } else if (auto* b = qobject_cast<QAbstractButton*>(w)) {
+            value = QStringLiteral("b:") + (b->isChecked() ? QLatin1Char('1') : QLatin1Char('0'));
+            if (label.isEmpty()) label = cleanLabel(b->text());
+            shown = qobject_cast<QRadioButton*>(b) ? QString() : b->isChecked() ? yes : no;
+            if (qobject_cast<QRadioButton*>(b) && !b->isChecked()) label.clear(); // seul le bouton choisi se lit
+        } else if (auto* l = qobject_cast<QLineEdit*>(w)) {
+            value = QStringLiteral("l:") + l->text();
+            shown = l->text();
+        }
+        values.push_back(toStd(value));
+        // Le détail lisible : champs visibles et actifs, avec un libellé
+        if (!w->isVisibleTo(d) || !w->isEnabled() || label.isEmpty()) continue;
+        // La case Aperçu des boîtes n'est pas un réglage (Photoshop ne la montre pas)
+        if (qobject_cast<QCheckBox*>(w) && (label == QStringLiteral("Aperçu") || label == QLatin1String("Preview"))) continue;
+        details.push_back(toStd(shown.isEmpty() ? label : label + QStringLiteral(" : ") + shown));
+    }
+}
+
+void ActionsPanel::applyDialog(QDialog* d, const std::vector<std::string>& values)
+{
+    const QList<QWidget*> fields = dialogFields(d);
+    for (int i = 0; i < fields.size() && i < static_cast<int>(values.size()); ++i) {
+        QWidget* w = fields[i];
+        const QString v = fromStd(values[static_cast<size_t>(i)]);
+        if (v.size() < 2 || v[1] != QLatin1Char(':')) return;
+        const QChar kind = v[0];
+        const QString x = v.mid(2);
+        if (auto* s = qobject_cast<QAbstractSpinBox*>(w)) {
+            if (kind != QLatin1Char('s')) return;
+            if (qobject_cast<QDoubleSpinBox*>(s)) s->setProperty("value", x.toDouble());
+            else s->setProperty("value", x.toInt());
+        } else if (auto* c = qobject_cast<QComboBox*>(w)) {
+            if (kind != QLatin1Char('c')) return;
+            const int nl = x.indexOf(QLatin1Char('\n'));
+            c->setCurrentIndex(std::clamp((nl < 0 ? x : x.left(nl)).toInt(), -1, c->count() - 1));
+            if (nl >= 0 && c->isEditable()) c->setCurrentText(x.mid(nl + 1));
+        } else if (auto* sl = qobject_cast<QSlider*>(w)) {
+            if (kind != QLatin1Char('r')) return;
+            sl->setValue(x.toInt());
+        } else if (auto* p = qobject_cast<QPlainTextEdit*>(w)) {
+            if (kind != QLatin1Char('p')) return;
+            p->setPlainText(x);
+        } else if (auto* b = qobject_cast<QAbstractButton*>(w)) {
+            if (kind != QLatin1Char('b')) return;
+            // Un bouton d'un groupe exclusif ne se décoche pas seul : on coche celui qui l'était
+            if (x == QLatin1String("1") && !b->isChecked()) b->click();
+            else if (x == QLatin1String("0") && b->isChecked() && !(b->autoExclusive() || b->group())) b->click();
+        } else if (auto* l = qobject_cast<QLineEdit*>(w)) {
+            if (kind != QLatin1Char('l')) return;
+            l->setText(x);
+        }
+    }
+}
+
+bool ActionsPanel::eventFilter(QObject* watched, QEvent* event)
+{
+    if (event->type() == QEvent::Show) {
+        auto* d = qobject_cast<QDialog*>(watched);
+        if (d && d != insertDialog_ && !qobject_cast<QFileDialog*>(d) && !qobject_cast<QMessageBox*>(d) && !isAncestorOf(d)) {
+            if (pendingRecord_ && depth_ == 1 && !watchedDialog_) {
+                // Enregistrement : la boîte de la commande, relevée quand on la valide
+                watchedDialog_ = d;
+                pending_.hasDialog = true;
+                pending_.values.clear();
+                pending_.details.clear();
+                connect(d, &QDialog::accepted, this, [this, d] {
+                    if (pendingRecord_ && watchedDialog_ == d) captureDialog(d, pending_.values, pending_.details);
+                });
+                connect(d, &QDialog::rejected, this, [this, d] {
+                    if (pendingRecord_ && watchedDialog_ == d) pendingCancelled_ = true;
+                });
+            }
+            if (applyPending_) {
+                // Lecture : la boîte reçoit les réglages enregistrés, puis se valide seule
+                applyPending_ = false;
+                const std::vector<std::string> values = applyValues_;
+                const bool interactive = applyInteractive_;
+                QPointer<QDialog> dp(d);
+                QTimer::singleShot(0, d, [dp, values, interactive] {
+                    if (!dp) return;
+                    applyDialog(dp, values);
+                    if (!interactive) acceptDialog(dp);
+                });
+            }
+        }
+    }
+    // Touches de fonction des actions (avant les raccourcis des menus, comme dans Photoshop)
+    if ((event->type() == QEvent::ShortcutOverride || event->type() == QEvent::KeyPress) && !playing_ && !recording_ && !QApplication::activeModalWidget() &&
+        QApplication::activeWindow()) {
+        auto* k = static_cast<QKeyEvent*>(event);
+        const int key = k->key();
+        if (key >= Qt::Key_F2 && key <= Qt::Key_F12) {
+            const int f = key - Qt::Key_F1 + 1;
+            const bool shift = k->modifiers() & Qt::ShiftModifier, ctrl = k->modifiers() & Qt::ControlModifier;
+            for (size_t si = 0; si < sets_.size(); ++si)
+                for (size_t ai = 0; ai < sets_[si].actions.size(); ++ai) {
+                    const img::Action& a = sets_[si].actions[ai];
+                    if (a.functionKey != f || a.shift != shift || a.ctrl != ctrl) continue;
+                    event->accept();
+                    if (event->type() == QEvent::KeyPress && !k->isAutoRepeat()) {
+                        const int s = static_cast<int>(si), ac = static_cast<int>(ai);
+                        QTimer::singleShot(0, this, [this, s, ac] { playAction(s, ac); });
+                    }
+                    return true;
+                }
+        }
+    }
+    return QWidget::eventFilter(watched, event);
+}
+
+// ---------------------------------------------------------------- lecture
+
+int ActionsPanel::playStep(const img::ActionStep& s)
+{
+    if (s.command == img::kActionStopCommand) {
+        const bool allow = !s.values.empty() && s.values[0] == "1";
+        const QString message = s.values.size() > 1 ? fromStd(s.values[1]) : QString();
+        if (stopMessage) return stopMessage(message, allow) ? 0 : 1;
+        QMessageBox box(QMessageBox::Information, tr("Actions"), message, QMessageBox::NoButton, this);
+        box.setObjectName(QStringLiteral("actionStopMessage"));
+        QPushButton* cont = allow ? box.addButton(tr("Continuer"), QMessageBox::AcceptRole) : nullptr;
+        box.addButton(tr("Arrêter"), QMessageBox::RejectRole);
+        box.exec();
+        return cont && box.clickedButton() == cont ? 0 : 1;
+    }
+    applyPending_ = s.hasDialog || s.dialog;
+    applyValues_ = s.values;
+    applyInteractive_ = s.dialog;
+    const bool ran = runCommand && runCommand(fromStd(s.command));
+    applyPending_ = false;
+    if (ran) return 0;
+    const QString message = tr("La commande « %1 » n'est pas disponible actuellement.").arg(fromStd(s.label));
+    if (askContinue) return askContinue(message) ? 0 : 2;
+    QMessageBox box(QMessageBox::Warning, tr("Actions"), message, QMessageBox::NoButton, this);
+    box.setObjectName(QStringLiteral("actionErrorMessage"));
+    QPushButton* cont = box.addButton(tr("Continuer"), QMessageBox::AcceptRole);
+    box.addButton(tr("Arrêter"), QMessageBox::RejectRole);
+    box.exec();
+    return box.clickedButton() == cont ? 0 : 2;
+}
+
+void ActionsPanel::playAction(int set, int action, int fromStep)
+{
+    if (playing_ || recording_ || set < 0 || set >= static_cast<int>(sets_.size())) return;
+    const img::ActionSet& st = sets_[static_cast<size_t>(set)];
+    if (action < 0 || action >= static_cast<int>(st.actions.size())) return;
+    const img::Action a = st.actions[static_cast<size_t>(action)]; // copie : une étape peut modifier le panneau
+    playing_ = true;
+    stopRequested_ = false;
+    refreshButtons();
+    for (size_t k = static_cast<size_t>(std::max(fromStep, 0)); k < a.steps.size() && !stopRequested_; ++k) {
+        const img::ActionStep& s = a.steps[k];
+        if (!s.enabled) continue;
+        if (speed_ != Speed::Accelerated) {
+            // Pas à pas : l'étape en cours est choisie dans le panneau, et l'écran se redessine entre deux étapes
+            select({set, action, static_cast<int>(k)});
+            QElapsedTimer t;
+            t.start();
+            const int wait = speed_ == Speed::Pause ? pauseSeconds_ * 1000 : 0;
+            do QApplication::processEvents(QEventLoop::AllEvents, 50);
+            while (t.elapsed() < wait && !stopRequested_);
+            if (stopRequested_) break;
+        }
+        if (playStep(s) != 0) {
+            // Arrêt : l'étape suivante est choisie, pour reprendre de là avec Exécuter
+            select({set, action, static_cast<int>(std::min(k + 1, a.steps.size() - 1))});
+            break;
+        }
+    }
+    playing_ = false;
+    stopRequested_ = false;
+    refreshButtons();
+}
+
+void ActionsPanel::play()
+{
+    const Pos p = selected();
+    if (p.set < 0) return;
+    if (p.action < 0) {
+        // Un ensemble : toutes ses actions
+        for (int a = 0; a < static_cast<int>(sets_[static_cast<size_t>(p.set)].actions.size()); ++a) playAction(p.set, a);
+        return;
+    }
+    playAction(p.set, p.action, std::max(p.step, 0));
+}
+
+// ---------------------------------------------------------------- modifications
+
+void ActionsPanel::toggleEnabled(Pos p)
+{
+    if (p.set < 0) return;
+    img::ActionSet& set = sets_[static_cast<size_t>(p.set)];
+    if (p.action < 0) {
+        bool all = true;
+        for (const img::Action& a : set.actions)
+            for (const img::ActionStep& s : a.steps) all = all && s.enabled;
+        for (img::Action& a : set.actions)
+            for (img::ActionStep& s : a.steps) s.enabled = !all;
+    } else if (p.step < 0) {
+        img::Action& a = set.actions[static_cast<size_t>(p.action)];
+        const bool all = std::all_of(a.steps.begin(), a.steps.end(), [](const img::ActionStep& s) { return s.enabled; });
+        for (img::ActionStep& s : a.steps) s.enabled = !all;
+    } else {
+        img::ActionStep& s = set.actions[static_cast<size_t>(p.action)].steps[static_cast<size_t>(p.step)];
+        s.enabled = !s.enabled;
+    }
+    save();
+    refresh();
+}
+
+void ActionsPanel::toggleDialog(Pos p)
+{
+    if (p.set < 0) return;
+    img::ActionSet& set = sets_[static_cast<size_t>(p.set)];
+    std::vector<img::ActionStep*> steps;
+    if (p.action < 0) {
+        for (img::Action& a : set.actions)
+            for (img::ActionStep& s : a.steps) steps.push_back(&s);
+    } else if (p.step < 0) {
+        for (img::ActionStep& s : set.actions[static_cast<size_t>(p.action)].steps) steps.push_back(&s);
+    } else {
+        steps.push_back(&set.actions[static_cast<size_t>(p.action)].steps[static_cast<size_t>(p.step)]);
+    }
+    std::erase_if(steps, [](const img::ActionStep* s) { return !s->hasDialog; });
+    if (steps.empty()) return;
+    const bool all = std::all_of(steps.begin(), steps.end(), [](const img::ActionStep* s) { return s->dialog; });
+    for (img::ActionStep* s : steps) s->dialog = !all;
+    save();
+    refresh();
+}
+
+void ActionsPanel::deleteSelected()
+{
+    const Pos p = selected();
+    if (p.set < 0 || recording_ || playing_) return;
+    img::ActionSet& set = sets_[static_cast<size_t>(p.set)];
+    if (p.action < 0) {
+        sets_.erase(sets_.begin() + p.set);
+        select({std::min(p.set, static_cast<int>(sets_.size()) - 1), -1, -1});
+    } else if (p.step < 0) {
+        set.actions.erase(set.actions.begin() + p.action);
+    } else {
+        auto& steps = set.actions[static_cast<size_t>(p.action)].steps;
+        steps.erase(steps.begin() + p.step);
+    }
+    save();
+    refresh();
+}
+
+void ActionsPanel::duplicateSelected()
+{
+    const Pos p = selected();
+    if (p.set < 0 || recording_ || playing_) return;
+    if (p.action < 0) {
+        img::ActionSet copy = sets_[static_cast<size_t>(p.set)];
+        copy.name += toStd(tr(" copie"));
+        sets_.insert(sets_.begin() + p.set + 1, std::move(copy));
+        save();
+        refresh();
+        select({p.set + 1, -1, -1});
+        return;
+    }
+    img::ActionSet& set = sets_[static_cast<size_t>(p.set)];
+    if (p.step < 0) {
+        img::Action copy = set.actions[static_cast<size_t>(p.action)];
+        copy.name += toStd(tr(" copie"));
+        copy.functionKey = 0; // une touche ne lance qu'une action
+        copy.shift = copy.ctrl = false;
+        set.actions.insert(set.actions.begin() + p.action + 1, std::move(copy));
+        save();
+        refresh();
+        select({p.set, p.action + 1, -1});
+        return;
+    }
+    auto& steps = set.actions[static_cast<size_t>(p.action)].steps;
+    steps.insert(steps.begin() + p.step + 1, steps[static_cast<size_t>(p.step)]);
+    save();
+    refresh();
+    select({p.set, p.action, p.step + 1});
+}
+
+void ActionsPanel::insertMenuItem()
+{
+    const Pos p = selected();
+    if (p.action < 0 || insertDialog_) return;
+    auto* dlg = new QDialog(this);
+    dlg->setAttribute(Qt::WA_DeleteOnClose);
+    dlg->setObjectName(QStringLiteral("insertMenuItemDialog"));
+    dlg->setWindowTitle(tr("Insérer une commande de menu"));
+    auto* v = new QVBoxLayout(dlg);
+    insertLabel_ = new QLabel(tr("Commande : Aucune sélection"));
+    insertLabel_->setObjectName(QStringLiteral("insertMenuItemLabel"));
+    v->addWidget(insertLabel_);
+    v->addWidget(new QLabel(tr("Pour enregistrer une commande de menu, choisissez-la à l'aide de la souris.")));
+    auto* box = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+    v->addWidget(box);
+    insertId_.clear();
+    insertText_.clear();
+    connect(box, &QDialogButtonBox::rejected, dlg, &QDialog::reject);
+    connect(box, &QDialogButtonBox::accepted, dlg, [this, dlg, p] {
+        if (!insertId_.isEmpty()) {
+            img::ActionStep s;
+            s.command = toStd(insertId_);
+            s.label = toStd(insertText_);
+            // Une commande insérée ouvre sa boîte à la lecture, comme dans Photoshop
+            s.hasDialog = true;
+            s.dialog = true;
+            auto& steps = sets_[static_cast<size_t>(p.set)].actions[static_cast<size_t>(p.action)].steps;
+            const int at = p.step >= 0 ? p.step + 1 : static_cast<int>(steps.size());
+            steps.insert(steps.begin() + at, s);
+            recordAt_ = p;
+            stepAdded();
+            select({p.set, p.action, at});
+        }
+        dlg->accept();
+    });
+    // Fermée, la boîte ne relève plus les commandes (elle n'est détruite qu'ensuite)
+    connect(dlg, &QDialog::finished, this, [this] {
+        insertDialog_.clear();
+        insertLabel_ = nullptr;
+    });
+    insertDialog_ = dlg;
+    dlg->show();
+}
+
+bool ActionsPanel::insertStop()
+{
+    const Pos p = selected();
+    if (p.action < 0) return false;
+    QDialog dlg(this);
+    dlg.setObjectName(QStringLiteral("insertStopDialog"));
+    dlg.setWindowTitle(tr("Enregistrer un point d'arrêt"));
+    auto* v = new QVBoxLayout(&dlg);
+    v->addWidget(new QLabel(tr("Message :")));
+    auto* message = new QPlainTextEdit;
+    message->setObjectName(QStringLiteral("stopMessage"));
+    v->addWidget(message);
+    auto* allow = new QCheckBox(tr("Autoriser la poursuite"));
+    allow->setObjectName(QStringLiteral("stopAllowContinue"));
+    v->addWidget(allow);
+    auto* box = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+    v->addWidget(box);
+    connect(box, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
+    connect(box, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+    if (dlg.exec() != QDialog::Accepted) return false;
+    img::ActionStep s;
+    s.command = img::kActionStopCommand;
+    s.label = toStd(tr("Arrêter"));
+    s.values = {allow->isChecked() ? "1" : "0", toStd(message->toPlainText())};
+    s.details = {toStd(tr("Message : %1").arg(message->toPlainText()))};
+    if (allow->isChecked()) s.details.push_back(toStd(tr("Avec poursuite")));
+    auto& steps = sets_[static_cast<size_t>(p.set)].actions[static_cast<size_t>(p.action)].steps;
+    const int at = p.step >= 0 ? p.step + 1 : static_cast<int>(steps.size());
+    steps.insert(steps.begin() + at, s);
+    recordAt_ = p;
+    stepAdded();
+    select({p.set, p.action, at});
+    return true;
+}
+
+void ActionsPanel::clearAll()
+{
+    sets_.clear();
+    save();
+    refresh();
+}
+
+void ActionsPanel::resetActions(bool append)
+{
+    std::vector<img::ActionSet> d = defaultSets();
+    if (!append) sets_.clear();
+    sets_.insert(sets_.end(), d.begin(), d.end());
+    save();
+    refresh();
+}
+
+bool ActionsPanel::loadActions(const QString& path, bool replace)
+{
+    QFile f(path);
+    if (!f.open(QIODevice::ReadOnly)) return false;
+    auto loaded = img::actionsFromJson(f.readAll().toStdString());
+    if (!loaded) return false;
+    if (replace) sets_.clear();
+    sets_.insert(sets_.end(), loaded->begin(), loaded->end());
+    save();
+    refresh();
+    return true;
+}
+
+bool ActionsPanel::saveActions(const QString& path, int set) const
+{
+    if (set < 0 || set >= static_cast<int>(sets_.size())) return false;
+    QFile f(path);
+    if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate)) return false;
+    const std::string text = img::actionsToJson({sets_[static_cast<size_t>(set)]});
+    return f.write(text.data(), static_cast<qint64>(text.size())) == static_cast<qint64>(text.size());
+}
+
+// ---------------------------------------------------------------- menu du panneau
+
+void ActionsPanel::showMenu(const QPoint& pos)
+{
+    const Pos p = selected();
+    const bool idle = !recording_ && !playing_;
+    QMenu menu(this);
+    menu.setObjectName(QStringLiteral("actionsMenu"));
+    QAction* mode = menu.addAction(tr("Mode Bouton"), this, [this] { setButtonMode(!buttonMode_); });
+    mode->setCheckable(true);
+    mode->setChecked(buttonMode_);
+    menu.addSeparator();
+    menu.addAction(tr("Nouvelle action…"), this, &ActionsPanel::newAction)->setEnabled(idle);
+    menu.addAction(tr("Nouvel ensemble…"), this, &ActionsPanel::newSet)->setEnabled(idle);
+    menu.addAction(tr("Dupliquer"), this, &ActionsPanel::duplicateSelected)->setEnabled(idle && p.set >= 0);
+    menu.addAction(tr("Supprimer"), this, &ActionsPanel::deleteSelected)->setEnabled(idle && p.set >= 0);
+    menu.addAction(tr("Exécuter"), this, &ActionsPanel::play)->setEnabled(idle && p.set >= 0);
+    menu.addSeparator();
+    menu.addAction(tr("Commencer l'enregistrement"), this, &ActionsPanel::startRecording)->setEnabled(idle && p.action >= 0);
+    // Enregistrer à nouveau… : rejoue l'action en ouvrant chaque boîte, et garde les nouveaux réglages
+    menu.addAction(tr("Enregistrer à nouveau…"), this, [this, p] {
+        if (p.action < 0) return;
+        img::Action& a = sets_[static_cast<size_t>(p.set)].actions[static_cast<size_t>(p.action)];
+        playing_ = rerecord_ = true;
+        refreshButtons();
+        for (img::ActionStep& s : a.steps) {
+            if (!s.enabled || !s.hasDialog || s.command == img::kActionStopCommand) continue;
+            // La boîte s'ouvre avec les anciens réglages et attend ; ses nouveaux réglages remplacent les anciens
+            applyPending_ = true;
+            applyInteractive_ = true;
+            applyValues_ = s.values;
+            const bool ran = runCommand && runCommand(fromStd(s.command));
+            applyPending_ = false;
+            if (!ran || pendingCancelled_) break;
+            if (!pending_.values.empty()) {
+                s.values = pending_.values;
+                s.details = pending_.details;
+            }
+        }
+        playing_ = rerecord_ = false;
+        save();
+        refresh();
+    })->setEnabled(idle && p.action >= 0);
+    menu.addAction(tr("Insérer une commande de menu…"), this, &ActionsPanel::insertMenuItem)->setEnabled(p.action >= 0 && !playing_);
+    menu.addAction(tr("Insérer un point d'arrêt…"), this, &ActionsPanel::insertStop)->setEnabled(p.action >= 0 && !playing_);
+    menu.addAction(tr("Insérer des tracés"))->setEnabled(false); // tracés : pas encore enregistrés
+    menu.addSeparator();
+    menu.addAction(tr("Options d'action…"), this, &ActionsPanel::actionOptions)->setEnabled(idle && p.action >= 0);
+    menu.addAction(tr("Options d'exécution…"), this, &ActionsPanel::playbackOptions);
+    menu.addSeparator();
+    QAction* tools = menu.addAction(tr("Permettre l'enregistrement d'outil"));
+    tools->setCheckable(true);
+    tools->setEnabled(false); // les tracés des outils ne sont pas enregistrés
+    menu.addSeparator();
+    menu.addAction(tr("Effacer toutes les actions"), this, [this] {
+        if (QMessageBox::question(this, tr("Actions"), tr("Supprimer toutes les actions ?"), QMessageBox::Ok | QMessageBox::Cancel) == QMessageBox::Ok) clearAll();
+    })->setEnabled(idle);
+    menu.addAction(tr("Réinitialiser les actions"), this, [this] {
+        QMessageBox box(QMessageBox::Question, tr("Actions"), tr("Remplacer les actions actuelles par les actions par défaut ?"), QMessageBox::NoButton, this);
+        QPushButton* ok = box.addButton(tr("OK"), QMessageBox::AcceptRole);
+        box.addButton(QMessageBox::Cancel);
+        QPushButton* add = box.addButton(tr("Ajouter"), QMessageBox::ActionRole);
+        box.exec();
+        if (box.clickedButton() == ok) resetActions(false);
+        else if (box.clickedButton() == add) resetActions(true);
+    })->setEnabled(idle);
+    const QString filter = tr("Actions Imagine (*.json)");
+    menu.addAction(tr("Charger des actions…"), this, [this, filter] {
+        const QString path = QFileDialog::getOpenFileName(this, tr("Charger"), {}, filter);
+        if (!path.isEmpty() && !loadActions(path, false)) QMessageBox::warning(this, tr("Actions"), tr("Ce fichier ne contient pas d'actions lisibles."));
+    })->setEnabled(idle);
+    menu.addAction(tr("Remplacer les actions…"), this, [this, filter] {
+        const QString path = QFileDialog::getOpenFileName(this, tr("Remplacer"), {}, filter);
+        if (!path.isEmpty() && !loadActions(path, true)) QMessageBox::warning(this, tr("Actions"), tr("Ce fichier ne contient pas d'actions lisibles."));
+    })->setEnabled(idle);
+    menu.addAction(tr("Enregistrer des actions…"), this, [this, p, filter] {
+        const QString path = QFileDialog::getSaveFileName(this, tr("Enregistrer"), fromStd(sets_[static_cast<size_t>(p.set)].name) + QStringLiteral(".json"), filter);
+        if (!path.isEmpty() && !saveActions(path, p.set)) QMessageBox::warning(this, tr("Actions"), tr("Impossible d'enregistrer les actions."));
+    })->setEnabled(idle && p.set >= 0 && p.action < 0);
+    menu.addSeparator();
+    // Bibliothèques d'actions de Photoshop : leurs actions sont faites de commandes pas encore enregistrées
+    for (const QString& lib : {tr("Commandes"), tr("Cadres"), tr("Effets d'image"), tr("Effets de texte"), tr("Production"), tr("Textures"), tr("Actions vidéo")})
+        menu.addAction(lib)->setEnabled(false);
+    menu.exec(tree_->viewport()->mapToGlobal(pos));
+}

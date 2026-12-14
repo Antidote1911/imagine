@@ -10,13 +10,17 @@
 
 namespace img {
 
+// Étape « Arrêter » (Insérer un point d'arrêt…) : values[0] vaut « 1 » si on peut continuer, values[1] est le message
+inline constexpr const char* kActionStopCommand = "actions.stop";
+
 struct ActionStep {
     std::string command;             // identifiant de la commande (« image.adjustments.invert »)
     std::string label;               // libellé affiché (« Inverser »)
     bool enabled = true;             // case de la colonne de gauche
     bool dialog = false;             // commande de boîte de dialogue : la boîte s'ouvre à la lecture
     bool hasDialog = false;          // la commande a ouvert une boîte à l'enregistrement
-    std::vector<std::string> values; // réglages de la boîte, dans l'ordre de ses champs
+    std::vector<std::string> values;  // réglages de la boîte, dans l'ordre de ses champs
+    std::vector<std::string> details; // les mêmes, lisibles (« Rayon : 4,5 pixels »), sous l'étape dans le panneau
     bool operator==(const ActionStep&) const = default;
 };
 

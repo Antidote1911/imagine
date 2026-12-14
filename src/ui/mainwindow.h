@@ -44,6 +44,7 @@ class TitleBar;
 class PanelIcons;
 class NotesPanel;
 class LayerCompsPanel;
+class ActionsPanel;
 class TextStylesPanel;
 class QLabel;
 class QStackedWidget;
@@ -288,6 +289,7 @@ private:
     bool showTargetPath_ = true; // Affichage › Afficher › Tracé cible
     NotesPanel* notesPanel_ = nullptr;
     LayerCompsPanel* layerCompsPanel_ = nullptr;
+    ActionsPanel* actionsPanel_ = nullptr;
     TextStylesPanel *characterStylesPanel_ = nullptr, *paragraphStylesPanel_ = nullptr;
     PathsPanel* pathsPanel_ = nullptr;
     // Dernières valeurs des boîtes de dialogue des tracés
