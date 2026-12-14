@@ -828,18 +828,19 @@ int ActionsPanel::playStep(const img::ActionStep& s)
     return box.clickedButton() == cont ? 0 : 2;
 }
 
-void ActionsPanel::playAction(int set, int action, int fromStep)
+bool ActionsPanel::playAction(int set, int action, int fromStep)
 {
-    if (playing_ || recording_ || set < 0 || set >= static_cast<int>(sets_.size())) return;
+    if (playing_ || recording_ || set < 0 || set >= static_cast<int>(sets_.size())) return false;
     const img::ActionSet& st = sets_[static_cast<size_t>(set)];
-    if (action < 0 || action >= static_cast<int>(st.actions.size())) return;
+    if (action < 0 || action >= static_cast<int>(st.actions.size())) return false;
+    bool complete = true;
     const img::Action a = st.actions[static_cast<size_t>(action)]; // copie : une étape peut modifier le panneau
     playing_ = true;
     stopRequested_ = false;
     refreshButtons();
     for (size_t k = static_cast<size_t>(std::max(fromStep, 0)); k < a.steps.size() && !stopRequested_; ++k) {
         const img::ActionStep& s = a.steps[k];
-        if (!s.enabled) continue;
+        if (!s.enabled || (skipStep && skipStep(s))) continue;
         if (speed_ != Speed::Accelerated) {
             // Pas à pas : l'étape en cours est choisie dans le panneau, et l'écran se redessine entre deux étapes
             select({set, action, static_cast<int>(k)});
@@ -851,14 +852,17 @@ void ActionsPanel::playAction(int set, int action, int fromStep)
             if (stopRequested_) break;
         }
         if (playStep(s) != 0) {
+            complete = false;
             // Arrêt : l'étape suivante est choisie, pour reprendre de là avec Exécuter
             select({set, action, static_cast<int>(std::min(k + 1, a.steps.size() - 1))});
             break;
         }
     }
+    complete = complete && !stopRequested_;
     playing_ = false;
     stopRequested_ = false;
     refreshButtons();
+    return complete;
 }
 
 void ActionsPanel::play()

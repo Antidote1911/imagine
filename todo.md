@@ -11,7 +11,7 @@ l'avancement. On commence par la base (section 0), puis on remonte la liste.
 - `[x]` fait dans Imagine, `[ ]` à faire.
 - Inventaire tiré du dépôt `storytold/photocraft` : catalogue des menus (670 commandes), liste des outils
   (71), tables de formats, `docs/gaps.md`.
-- Avancement : menus 557/676, outils 71/71.
+- Avancement : menus 558/676, outils 71/71.
 
 ## 0. La base
 
@@ -320,7 +320,8 @@ Fait :
 - [ ] Modes d'affichage : le message de Photoshop à l'entrée du plein écran manque ; en plein écran, pas de
       panneaux qui apparaissent au bord de l'écran ; avec Tab, pas de panneaux qui apparaissent au bord de la fenêtre
 - [ ] Processeur d'images (règles de PhotoCraft) : seul le JPEG est écrit ; PSD et TIFF sont grisés (pas d'écriture
-      de ces formats), comme « Exécuter l'action », « Ouvrir la première image… », Charger… et Enregistrer…
+      de ces formats), comme « Ouvrir la première image… », Charger… et Enregistrer… ; « Exécuter l'action » joue
+      l'action du panneau Actions sur chaque image, avant le redimensionnement
 - [ ] Chargement des fichiers dans une pile (règles de PhotoCraft) : « Tenter d'aligner automatiquement les images
       sources » et « Créer un objet dynamique après le chargement des calques » sont grisés (pas d'alignement
       automatique ni d'objets dynamiques) ; un fichier à plusieurs calques est aplati
@@ -698,6 +699,11 @@ Fait :
       remplissages et outils de peinture
 - [ ] Calques vers fichiers : types BMP, JPEG, TIFF et PNG-24 seulement (PDF, PSD, Targa et PNG-8 grisés),
       sans options de format (qualité JPEG, compression TIFF) ni profil ICC
+- [ ] Traitement par lots : sources Importer et Bridge grisées (pas de modules d'acquisition ni d'Adobe Bridge) ;
+      « Supprimer les boîtes de dialogue d'options d'ouverture » et « … avertissements de profil colorimétrique »
+      sans effet (Imagine n'en ouvre pas) ; avec la destination Dossier, chaque document est enregistré dans le
+      format de son fichier (celui d'Imagine s'il n'en a pas d'enregistrable), comme une copie, puis fermé. Créer
+      un droplet… reste grisé (il faudrait un petit programme à part)
 - [ ] Panneau Actions : seules les commandes de menu s'enregistrent (avec les réglages de leur boîte, relevés champ
       par champ) ; pas les opérations des panneaux (Calques, Couches, Tracés…), ni les tracés des outils (« Permettre
       l'enregistrement d'outil » et « Insérer des tracés » grisés), ni les boîtes de fichier (Enregistrer sous…
@@ -909,7 +915,7 @@ de Photoshop, à relire avec un vrai Photoshop français sous les yeux).
 
 **Automatisation**
 
-- [ ] Traitement par lots…
+- [x] Traitement par lots…
 - [ ] Créer un droplet…
 - [x] Rogner et redresser les photos
 - [x] Planche contact II…
@@ -1780,7 +1786,7 @@ Entre Affichage et Fenêtre, comme dans Photoshop depuis la version 22 (absent d
 - [ ] Espaces de travail dédiés : Sélectionner et masquer, Fluidité, Galerie de filtres, Galerie d'effets de
       flou, Point de fuite, Remplissage d'après le contenu
 - [ ] Automatisation : actions (enregistrement et lecture des commandes de menu : fait ; `.atn` : à faire), traitement
-      par lot, processeur d'images, scripts
+      par lots (fait), processeur d'images, scripts
 - [ ] Ligne de commande et pilotage externe (PhotoCraft : `photocraft-cli` et serveur MCP)
 - [ ] Modules d'extension (plan ci-dessous, dans l'ordre)
   - [x] **1. Filtres WebAssembly, interface de PhotoCraft (ABI v1)** : les mêmes `.wasm` marchent dans les deux

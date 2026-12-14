@@ -45,6 +45,9 @@ void ImageProcessorSettings::load()
     srgb = s.value(QStringLiteral("srgb"), srgb).toBool();
     copyright = s.value(QStringLiteral("copyright")).toString();
     icc = s.value(QStringLiteral("icc"), icc).toBool();
+    runAction = s.value(QStringLiteral("runAction"), runAction).toBool();
+    actionSet = s.value(QStringLiteral("actionSet"), 0).toInt();
+    action = s.value(QStringLiteral("action"), 0).toInt();
 }
 
 void ImageProcessorSettings::save() const
@@ -65,6 +68,9 @@ void ImageProcessorSettings::save() const
     s.setValue(QStringLiteral("srgb"), srgb);
     s.setValue(QStringLiteral("copyright"), copyright);
     s.setValue(QStringLiteral("icc"), icc);
+    s.setValue(QStringLiteral("runAction"), runAction);
+    s.setValue(QStringLiteral("actionSet"), actionSet);
+    s.setValue(QStringLiteral("action"), action);
 }
 
 int jpegQuality(int q)
@@ -83,7 +89,8 @@ QStringList processorFolderFiles(const QString& dir, bool subfolders)
     return out;
 }
 
-void processImages(const ImageProcessorSettings& st, const std::vector<ProcessorSource>& sources, QStringList& written, QStringList& errors)
+void processImages(const ImageProcessorSettings& st, const std::vector<ProcessorSource>& sources, QStringList& written, QStringList& errors,
+                   const std::function<bool(img::Document&, QString& error)>& runAction)
 {
     if (!st.jpeg) return;
     for (const ProcessorSource& src : sources) {
@@ -101,6 +108,10 @@ void processImages(const ImageProcessorSettings& st, const std::vector<Processor
         img::Document doc;
         QString error;
         if (!src.load(doc, error)) {
+            errors << QStringLiteral("%1 : %2").arg(src.stem, error);
+            continue;
+        }
+        if (st.runAction && runAction && !runAction(doc, error)) {
             errors << QStringLiteral("%1 : %2").arg(src.stem, error);
             continue;
         }
@@ -166,7 +177,8 @@ QSpinBox* pixels(const QString& name)
 
 } // namespace
 
-ImageProcessorDialog::ImageProcessorDialog(QWidget* parent, bool hasOpenImages) : QDialog(parent), hasOpen_(hasOpenImages)
+ImageProcessorDialog::ImageProcessorDialog(QWidget* parent, bool hasOpenImages, const std::vector<img::ActionSet>& sets)
+    : QDialog(parent), hasOpen_(hasOpenImages)
 {
     setWindowTitle(tr("Processeur d'images"));
     ImageProcessorSettings st;
@@ -282,17 +294,36 @@ ImageProcessorDialog::ImageProcessorDialog(QWidget* parent, bool hasOpenImages) 
 
     // 4 : les préférences
     auto* g4 = new QGridLayout;
-    auto* action = new QCheckBox(tr("Exécuter l'action :"));
-    action->setEnabled(false);
-    auto* set = new QComboBox;
-    set->addItem(tr("Actions par défaut"));
-    set->setEnabled(false);
-    auto* act = new QComboBox;
-    act->addItem(tr("Vignette (sélection)"));
-    act->setEnabled(false);
-    g4->addWidget(action, 0, 0);
-    g4->addWidget(set, 0, 1);
-    g4->addWidget(act, 0, 2);
+    // Exécuter l'action : une action du panneau Actions, sur chaque image avant son enregistrement
+    runAction_ = new QCheckBox(tr("Exécuter l'action :"));
+    runAction_->setObjectName(QStringLiteral("ipRunAction"));
+    actionSet_ = new QComboBox;
+    actionSet_->setObjectName(QStringLiteral("ipActionSet"));
+    for (const img::ActionSet& a : sets) actionSet_->addItem(QString::fromStdString(a.name));
+    action_ = new QComboBox;
+    action_->setObjectName(QStringLiteral("ipAction"));
+    std::vector<QStringList> names; // copie : la liste vit plus longtemps que l'argument
+    for (const img::ActionSet& a : sets) {
+        names.emplace_back();
+        for (const img::Action& x : a.actions) names.back() << QString::fromStdString(x.name);
+    }
+    const auto fillActions = [this, names] {
+        action_->clear();
+        const int k = actionSet_->currentIndex();
+        if (k >= 0 && k < static_cast<int>(names.size())) action_->addItems(names[static_cast<size_t>(k)]);
+    };
+    actionSet_->setCurrentIndex(std::clamp(st.actionSet, 0, std::max(0, actionSet_->count() - 1)));
+    fillActions();
+    action_->setCurrentIndex(std::clamp(st.action, 0, std::max(0, action_->count() - 1)));
+    connect(actionSet_, &QComboBox::currentIndexChanged, this, [fillActions, this] {
+        fillActions();
+        updateState();
+    });
+    runAction_->setChecked(st.runAction);
+    connect(runAction_, &QCheckBox::toggled, this, [this] { updateState(); });
+    g4->addWidget(runAction_, 0, 0);
+    g4->addWidget(actionSet_, 0, 1);
+    g4->addWidget(action_, 0, 2);
     g4->addWidget(new QLabel(tr("Informations de copyright :")), 1, 0);
     copyright_ = new QLineEdit(st.copyright);
     copyright_->setObjectName(QStringLiteral("ipCopyright"));
@@ -352,6 +383,10 @@ void ImageProcessorDialog::updateState()
     for (QWidget* w : std::initializer_list<QWidget*>{quality_, jpegResize_, srgb_}) w->setEnabled(jpeg_->isChecked());
     jpegWidth_->setEnabled(jpeg_->isChecked() && jpegResize_->isChecked());
     jpegHeight_->setEnabled(jpeg_->isChecked() && jpegResize_->isChecked());
+    // Exécuter l'action : il faut une action dans le panneau Actions
+    runAction_->setEnabled(actionSet_->count() > 0);
+    actionSet_->setEnabled(runAction_->isEnabled() && runAction_->isChecked());
+    action_->setEnabled(runAction_->isEnabled() && runAction_->isChecked() && action_->count() > 0);
 }
 
 void ImageProcessorDialog::validate()
@@ -395,5 +430,8 @@ ImageProcessorSettings ImageProcessorDialog::settings() const
     st.srgb = srgb_->isChecked();
     st.copyright = copyright_->text();
     st.icc = icc_->isChecked();
+    st.runAction = runAction_->isChecked() && action_->count() > 0;
+    st.actionSet = actionSet_->currentIndex();
+    st.action = action_->currentIndex();
     return st;
 }

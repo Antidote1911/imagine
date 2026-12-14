@@ -5263,7 +5263,7 @@ static void testStyleLayers()
 
 // Grand style sur un grand calque : la fusion par tuiles (cartes des effets gardées d'une tuile à l'autre) donne
 // l'image calculée d'un bloc, et vite (Ombre portée très loin et très floue : l'interface se figeait)
-// Panneau Actions : ensembles, actions et étapes gardés en JSON ; noms par défaut ; fichiers d'un traitement par lots
+// Panneau Actions : ensembles, actions et étapes gardés en JSON ; noms par défaut ; noms des fichiers d'un traitement par lots
 static void testActionsModel()
 {
     ActionSet set{"Actions par défaut", {}};
@@ -5284,18 +5284,20 @@ static void testActionsModel()
     CHECK(nextActionName({"Action 1", "Action 3"}, "Action") == "Action 2");
     CHECK(nextActionName({}, "Ensemble") == "Ensemble 1");
 
-    namespace fs = std::filesystem;
-    const fs::path dir = fs::temp_directory_path() / "imagine_batch_test";
-    fs::remove_all(dir);
-    fs::create_directories(dir / "sous");
-    for (const char* f : {"b.png", "a.JPG", "notes.txt", "sous/c.png"}) std::ofstream(dir / f) << "x";
-    const auto flat = batchFiles(dir.string(), false, {"png", "jpg"});
-    CHECK(flat.size() == 2 && fs::path(flat[0]).filename() == "a.JPG" && fs::path(flat[1]).filename() == "b.png");
-    CHECK(batchFiles(dir.string(), true, {"png", "jpg"}).size() == 3);
-    CHECK(batchFiles((dir / "absent").string(), true, {"png"}).empty());
-    fs::remove_all(dir);
-    CHECK(batchFileName("photo", 0, "jpg") == "photo.jpg");
-    CHECK(batchFileName("photo", 3, "png") == "photo_3.png");
+
+    // Dénomination : [Nom du document][extension] par défaut ; numéros, lettres, dates, texte, caractères interdits
+    using P = BatchNamePart;
+    const BatchDate date{2026, 3, 7};
+    CHECK(batchFileName({P{BatchName::DocName, {}}, P{BatchName::Extension, {}}}, "Photo", ".JPG", 1, date) == "Photo.jpg");
+    CHECK(batchFileName({P{BatchName::DocNameUpper, {}}, P{BatchName::Text, "_"}, P{BatchName::Serial3, {}}, P{BatchName::ExtensionUpper, {}}}, "Photo", ".png", 7,
+                        date) == "PHOTO_007.PNG");
+    CHECK(batchFileName({P{BatchName::LetterLower, {}}}, "x", "", 28, date) == "ab");
+    CHECK(batchFileName({P{BatchName::LetterUpper, {}}}, "x", "", 3, date) == "C");
+    CHECK(batchFileName({P{BatchName::DDMMYY, {}}, P{BatchName::Text, "-"}, P{BatchName::YYYYMMDD, {}}, P{BatchName::Text, "-"}, P{BatchName::MMDD, {}}}, "x", "",
+                        1, date) == "070326-20260307-0307");
+    CHECK(batchFileName({P{BatchName::DocNameLower, {}}, P{BatchName::Text, "a:b?"}}, "Ab", "", 1, date) == "aba_b_");
+    CHECK(batchFileName({P{BatchName::Text, "a:b?"}}, "x", "", 1, date, {false, false, true}) == "a:b?");
+    CHECK(batchFileName({P{BatchName::Text, "a:b?"}}, "x", "", 1, date, {false, true, false}) == "a_b?");
 }
 
 static void testStyleTiles()

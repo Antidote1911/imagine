@@ -45,10 +45,26 @@ std::optional<std::vector<ActionSet>> actionsFromJson(const std::string& text);
 // « <base> n » : le premier numéro libre parmi names
 std::string nextActionName(const std::vector<std::string>& names, const std::string& base);
 
-// Fichier › Automatisation › Traitement par lots… : les fichiers d'un dossier que le traitement ouvre (images
-// reconnues par extension), triés ; recursive : sous-dossiers compris
-std::vector<std::string> batchFiles(const std::string& folder, bool recursive, const std::vector<std::string>& extensions);
-// Nom du fichier de destination : nom du document, numéro de série s'il est donné (« photo_3 »), extension
-std::string batchFileName(const std::string& stem, int serial, const std::string& extension);
+// Fichier › Automatisation › Traitement par lots… : la dénomination des fichiers, faite des éléments des listes de
+// Photoshop, dans leur ordre
+enum class BatchName {
+    DocName, DocNameLower, DocNameUpper, Serial1, Serial2, Serial3, Serial4, LetterLower, LetterUpper,
+    DDMMYY, MMDD, MMDDYY, YYMMDD, YYYYMMDD, YYDDMM, DDMM, Extension, ExtensionUpper, None, Text
+};
+struct BatchNamePart {
+    BatchName kind = BatchName::None;
+    std::string text; // BatchName::Text : le texte saisi
+};
+struct BatchDate {
+    int year = 2000, month = 1, day = 1;
+};
+// Compatibilité des noms (cases Windows, Mac OS, Unix) : les caractères interdits deviennent « _ »
+struct BatchCompat {
+    bool windows = true, mac = false, unixLike = false; // « unix » est une macro de certains compilateurs
+};
+// Nom du fichier : les éléments mis bout à bout (extension : avec son point, « .jpg ») ; serial : numéro de ce
+// document (le premier vaut le n° de série de départ)
+std::string batchFileName(const std::vector<BatchNamePart>& parts, const std::string& stem, const std::string& extension, int serial, BatchDate date,
+                          BatchCompat compat = {});
 
 } // namespace img

@@ -218,7 +218,8 @@ lancement).
   de calques vers fichiers
 - Panneau Actions : enregistrement des commandes de menu et des réglages de leurs boîtes, lecture (accélérée, pas à
   pas, avec pause), étapes et commandes de boîte de dialogue activables, points d'arrêt, Insérer une commande de
-  menu, touches de fonction, mode Bouton, ensembles enregistrés et chargés
+  menu, touches de fonction, mode Bouton, ensembles enregistrés et chargés ; Fichier › Automatisation › Traitement par
+  lots (dossier ou fichiers ouverts, enregistrer et fermer ou dossier, dénomination des fichiers, journal des erreurs)
 - Calque › Disposition › Inverser ; Calque › Exportation rapide au format PNG (le calque seul, rogné)
 - Image › Dupliquer ; Calque › Renommer le calque ; Calque › Cache (Supprimer la frange, Retirer le cache noir, Retirer le cache blanc)
 - Edition › Contour (intérieur, centre ou extérieur, mode et opacité)

@@ -45,6 +45,8 @@ class PanelIcons;
 class NotesPanel;
 class LayerCompsPanel;
 class ActionsPanel;
+struct BatchSettings;
+struct ImageProcessorSettings;
 class TextStylesPanel;
 class QLabel;
 class QStackedWidget;
@@ -70,6 +72,10 @@ public:
     // Fichier › Scripts › Statistiques : la pile réduite à un calque par la statistique choisie (index dans l'ordre
     // du menu Mode d'empilement : Entropie, Aplatissement, Maximum, Moyenne, Médiane…)
     CanvasWidget* imageStatistics(const QStringList& paths, int mode);
+    // Fichier › Automatisation › Traitement par lots… ; rend le nombre de documents traités ; errors reçoit les erreurs
+    int runBatch(const BatchSettings& settings, QStringList* errors = nullptr);
+    // Processeur d'images › Exécuter l'action : l'action choisie, jouée sur une image
+    std::function<bool(img::Document&, QString&)> processorAction(const ImageProcessorSettings& settings);
     static QStringList stackModeNames();
     void applyMenuCustomization(); // commandes masquées et colorées (onglet Menus)
     void setFontPreviewSize(int size); // Texte › Taille de l'aperçu de la police
@@ -122,7 +128,7 @@ public:
     bool exportMeasurements(const QString& path, const std::vector<uint64_t>& ids);
     Session* currentSession() const;
     // copy : « Enregistrer une copie » (le document garde son fichier et son état non enregistré)
-    bool writeFile(CanvasWidget* canvas, const QString& path, bool copy = false);
+    bool writeFile(CanvasWidget* canvas, const QString& path, bool copy = false, QString* failure = nullptr); // failure : la raison, sans boîte
     // Fichier › Exportation › Exportation rapide au format PNG : image fusionnée, transparence gardée
     bool quickExportPng(CanvasWidget* canvas, QString path = {}, bool layer = false); // layer : le calque actif seul, rogné
     ToolState& tools() { return tools_; }
@@ -200,7 +206,7 @@ private:
     bool save(CanvasWidget* canvas);
     bool saveAs(CanvasWidget* canvas);
     bool saveACopy(CanvasWidget* canvas);
-    bool readDocument(const QString& path, img::Document& doc, const QString& format = {}); // format : celui d'Ouvrir sous, sinon d'après le fichier
+    bool readDocument(const QString& path, img::Document& doc, const QString& format = {}, QString* failure = nullptr); // format : celui d'Ouvrir sous, sinon d'après le fichier
     void revert();
     void closeOthers();
     void layerVia(bool cut);

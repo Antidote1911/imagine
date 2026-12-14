@@ -36,6 +36,8 @@ public:
     std::function<bool(const QString& message)> askContinue;
     // Étape « Arrêter » pendant la lecture (vrai : continuer) ; par défaut une boîte avec le message
     std::function<bool(const QString& message, bool allowContinue)> stopMessage;
+    // Étapes sautées pendant la lecture (Traitement par lots : priorité sur « Ouvrir », « Enregistrer sous »)
+    std::function<bool(const img::ActionStep& step)> skipStep;
 
     // Annonces de la fenêtre principale autour d'une commande de menu ; beginCommand rend faux si la commande ne doit
     // pas s'exécuter (Insérer une commande de menu… la relève seulement)
@@ -61,7 +63,7 @@ public:
     void startRecording();
     void stop();
     void play();                 // la sélection : un ensemble, une action, ou une action depuis une étape
-    void playAction(int set, int action, int fromStep = 0);
+    bool playAction(int set, int action, int fromStep = 0); // faux : lecture arrêtée (erreur, arrêt)
     void deleteSelected();
     void duplicateSelected();
     bool actionOptions();        // boîte « Options d'action »

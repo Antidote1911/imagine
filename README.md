@@ -200,7 +200,7 @@ change it in Edit › Preferences › Interface › UI Language (takes effect on
   property, warning for deleted layers; File › Export › Layer Comps to Files
 - Actions panel: records menu commands with their dialog settings, plays them back (accelerated, step by step, with a
   pause), steps and dialogs turned on or off, stops, Insert Menu Item, function keys, Button Mode, sets saved and
-  loaded
+  loaded; File › Automate › Batch (folder or opened files, save and close or folder, file naming, error log)
 - Layer › Arrange › Reverse; Layer › Quick Export as PNG (the layer alone, trimmed)
 - Image › Duplicate; Layer › Rename Layer; Layer › Matting (Defringe, Remove Black Matte, Remove White Matte)
 - Edit › Stroke (inside, center or outside, mode and opacity)

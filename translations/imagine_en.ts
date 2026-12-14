@@ -566,6 +566,221 @@
     </message>
 </context>
 <context>
+    <name>BatchDialog</name>
+    <message>
+        <source>Nom du document</source>
+        <translation>Document Name</translation>
+    </message>
+    <message>
+        <source>nom du document</source>
+        <translation>document name</translation>
+    </message>
+    <message>
+        <source>NOM DU DOCUMENT</source>
+        <translation>DOCUMENT NAME</translation>
+    </message>
+    <message>
+        <source>N° de série à 1 chiffre</source>
+        <translation>1 Digit Serial Number</translation>
+    </message>
+    <message>
+        <source>N° de série à 2 chiffres</source>
+        <translation>2 Digit Serial Number</translation>
+    </message>
+    <message>
+        <source>N° de série à 3 chiffres</source>
+        <translation>3 Digit Serial Number</translation>
+    </message>
+    <message>
+        <source>N° de série à 4 chiffres</source>
+        <translation>4 Digit Serial Number</translation>
+    </message>
+    <message>
+        <source>Lettre de série (a, b, c...)</source>
+        <translation>Serial Letter (a, b, c...)</translation>
+    </message>
+    <message>
+        <source>Lettre de série (A, B, C...)</source>
+        <translation>Serial Letter (A, B, C...)</translation>
+    </message>
+    <message>
+        <source>jjmmaa (date)</source>
+        <translation>ddmmyy (date)</translation>
+    </message>
+    <message>
+        <source>mmjj (date)</source>
+        <translation>mmdd (date)</translation>
+    </message>
+    <message>
+        <source>mmjjaa (date)</source>
+        <translation>mmddyy (date)</translation>
+    </message>
+    <message>
+        <source>aammjj (date)</source>
+        <translation>yymmdd (date)</translation>
+    </message>
+    <message>
+        <source>aaaammjj (date)</source>
+        <translation>yyyymmdd (date)</translation>
+    </message>
+    <message>
+        <source>aajjmm (date)</source>
+        <translation>yyddmm (date)</translation>
+    </message>
+    <message>
+        <source>jjmm (date)</source>
+        <translation>ddmm (date)</translation>
+    </message>
+    <message>
+        <source>extension</source>
+        <translation>extension</translation>
+    </message>
+    <message>
+        <source>EXTENSION</source>
+        <translation>EXTENSION</translation>
+    </message>
+    <message>
+        <source>Aucun</source>
+        <translation>None</translation>
+    </message>
+    <message>
+        <source>Traitement par lots</source>
+        <translation>Batch</translation>
+    </message>
+    <message>
+        <source>Exécuter</source>
+        <translation>Play</translation>
+    </message>
+    <message>
+        <source>Ensemble :</source>
+        <translation>Set:</translation>
+    </message>
+    <message>
+        <source>Action :</source>
+        <translation>Action:</translation>
+    </message>
+    <message>
+        <source>Choisir…</source>
+        <translation>Choose…</translation>
+    </message>
+    <message>
+        <source>Source</source>
+        <translation>Source</translation>
+    </message>
+    <message>
+        <source>Dossier</source>
+        <translation>Folder</translation>
+    </message>
+    <message>
+        <source>Importer</source>
+        <translation>Import</translation>
+    </message>
+    <message>
+        <source>Fichiers ouverts</source>
+        <translation>Opened Files</translation>
+    </message>
+    <message>
+        <source>Bridge</source>
+        <translation>Bridge</translation>
+    </message>
+    <message>
+        <source>Choisir un dossier source</source>
+        <translation>Choose a Source Folder</translation>
+    </message>
+    <message>
+        <source>Priorité sur les instructions « Ouvrir » des actions</source>
+        <translation>Override Action “Open” Commands</translation>
+    </message>
+    <message>
+        <source>Inclure tous les sous-dossiers</source>
+        <translation>Include All Subfolders</translation>
+    </message>
+    <message>
+        <source>Supprimer les boîtes de dialogue d&apos;options d&apos;ouverture de fichiers</source>
+        <translation>Suppress File Open Options Dialogs</translation>
+    </message>
+    <message>
+        <source>Supprimer les avertissements de profil colorimétrique</source>
+        <translation>Suppress Color Profile Warnings</translation>
+    </message>
+    <message>
+        <source>Destination</source>
+        <translation>Destination</translation>
+    </message>
+    <message>
+        <source>Sans</source>
+        <translation>None</translation>
+    </message>
+    <message>
+        <source>Enregistrer et fermer</source>
+        <translation>Save and Close</translation>
+    </message>
+    <message>
+        <source>Choisir un dossier de destination</source>
+        <translation>Choose a Destination Folder</translation>
+    </message>
+    <message>
+        <source>Priorité sur les instructions « Enregistrer sous » des actions</source>
+        <translation>Override Action “Save As” Commands</translation>
+    </message>
+    <message>
+        <source>Dénomination des fichiers</source>
+        <translation>File Naming</translation>
+    </message>
+    <message>
+        <source>N° de série de départ :</source>
+        <translation>Starting Serial #:</translation>
+    </message>
+    <message>
+        <source>Compatibilité :</source>
+        <translation>Compatibility:</translation>
+    </message>
+    <message>
+        <source>Windows</source>
+        <translation>Windows</translation>
+    </message>
+    <message>
+        <source>Mac OS</source>
+        <translation>Mac OS</translation>
+    </message>
+    <message>
+        <source>Unix</source>
+        <translation>Unix</translation>
+    </message>
+    <message>
+        <source>Erreurs</source>
+        <translation>Errors</translation>
+    </message>
+    <message>
+        <source>Arrêter pour les erreurs</source>
+        <translation>Stop for Errors</translation>
+    </message>
+    <message>
+        <source>Consigner les erreurs dans un fichier</source>
+        <translation>Log Errors to File</translation>
+    </message>
+    <message>
+        <source>Enregistrer sous…</source>
+        <translation>Save As…</translation>
+    </message>
+    <message>
+        <source>Enregistrer sous</source>
+        <translation>Save As</translation>
+    </message>
+    <message>
+        <source>Texte (*.txt)</source>
+        <translation>Text (*.txt)</translation>
+    </message>
+    <message>
+        <source>Exemple : %1</source>
+        <translation>Example: %1</translation>
+    </message>
+    <message>
+        <source>MonFichier</source>
+        <translation>MyFile</translation>
+    </message>
+</context>
+<context>
     <name>BlendModes</name>
     <message>
         <source>Normal</source>
@@ -3049,14 +3264,6 @@ or drop a file in the window.</translation>
         <translation>Run Action:</translation>
     </message>
     <message>
-        <source>Actions par défaut</source>
-        <translation>Default Actions</translation>
-    </message>
-    <message>
-        <source>Vignette (sélection)</source>
-        <translation>Thumbnail (selection)</translation>
-    </message>
-    <message>
         <source>Informations de copyright :</source>
         <translation>Copyright Info:</translation>
     </message>
@@ -5070,6 +5277,17 @@ or drop a file in the window.</translation>
         </translation>
     </message>
     <message>
+        <source>Traitement par lots</source>
+        <translation>Batch</translation>
+    </message>
+    <message numerus="yes">
+        <source>Traitement par lots : %n document(s) traité(s).</source>
+        <translation>
+            <numerusform>Batch: %n document processed.</numerusform>
+            <numerusform>Batch: %n documents processed.</numerusform>
+        </translation>
+    </message>
+    <message>
         <source>Correction de l&apos;objectif</source>
         <translation>Lens Correction</translation>
     </message>
@@ -6605,6 +6823,18 @@ Do you want to continue?</translation>
     <message>
         <source>Variance</source>
         <translation>Variance</translation>
+    </message>
+    <message>
+        <source>l&apos;action s&apos;est arrêtée</source>
+        <translation>the action stopped</translation>
+    </message>
+    <message>
+        <source>le document n&apos;a jamais été enregistré</source>
+        <translation>the document has never been saved</translation>
+    </message>
+    <message>
+        <source>le dossier de destination n&apos;a pas pu être créé</source>
+        <translation>the destination folder could not be created</translation>
     </message>
     <message>
         <source>Statistiques</source>

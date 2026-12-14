@@ -4,6 +4,7 @@
 // prend le nom « nom_1.jpg », la qualité de 0 à 12 devient 1 à 100.
 #pragma once
 
+#include "core/actions.h"
 #include "core/document.h"
 
 #include <QDialog>
@@ -33,6 +34,8 @@ struct ImageProcessorSettings {
     bool srgb = true;
     QString copyright;
     bool icc = true;
+    bool runAction = false; // Préférences › Exécuter l'action : ensemble et action du panneau Actions
+    int actionSet = 0, action = 0;
     void load();
     void save() const;
 };
@@ -48,14 +51,16 @@ struct ProcessorSource {
 int jpegQuality(int photoshopQuality);
 // Les fichiers d'image d'un dossier (et de ses sous-dossiers), triés par nom
 QStringList processorFolderFiles(const QString& dir, bool subfolders);
-// Traite les images ; written reçoit les fichiers écrits, errors les échecs (« nom : raison »)
+// Traite les images ; written reçoit les fichiers écrits, errors les échecs (« nom : raison ») ; runAction (avec
+// « Exécuter l'action ») passe chaque image par l'action avant son enregistrement
 void processImages(const ImageProcessorSettings& settings, const std::vector<ProcessorSource>& sources, QStringList& written,
-                   QStringList& errors);
+                   QStringList& errors, const std::function<bool(img::Document&, QString& error)>& runAction = {});
 
 class ImageProcessorDialog : public QDialog {
     Q_OBJECT
 public:
-    ImageProcessorDialog(QWidget* parent, bool hasOpenImages);
+    // sets : les ensembles du panneau Actions (Exécuter l'action)
+    ImageProcessorDialog(QWidget* parent, bool hasOpenImages, const std::vector<img::ActionSet>& sets = {});
     ImageProcessorSettings settings() const;
 
 private:
@@ -66,6 +71,8 @@ private:
     QCheckBox *subfolders_ = nullptr, *keepStructure_ = nullptr, *jpeg_ = nullptr, *jpegResize_ = nullptr, *srgb_ = nullptr, *icc_ = nullptr;
     QSpinBox *quality_ = nullptr, *jpegWidth_ = nullptr, *jpegHeight_ = nullptr;
     QLineEdit* copyright_ = nullptr;
+    QCheckBox* runAction_ = nullptr;
+    class QComboBox *actionSet_ = nullptr, *action_ = nullptr;
     QLabel *inputDir_ = nullptr, *outputDir_ = nullptr;
     QString inputPath_, outputPath_;
 };

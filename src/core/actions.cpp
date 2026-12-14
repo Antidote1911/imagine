@@ -4,7 +4,7 @@
 
 #include <algorithm>
 #include <cctype>
-#include <filesystem>
+#include <string_view>
 
 namespace img {
 
@@ -115,34 +115,62 @@ std::string nextActionName(const std::vector<std::string>& names, const std::str
     }
 }
 
-std::vector<std::string> batchFiles(const std::string& folder, bool recursive, const std::vector<std::string>& extensions)
+std::string batchFileName(const std::vector<BatchNamePart>& parts, const std::string& stem, const std::string& extension, int serial, BatchDate date,
+                          BatchCompat compat)
 {
-    namespace fs = std::filesystem;
-    std::vector<std::string> out;
-    std::error_code ec;
-    const auto take = [&](const fs::directory_entry& e) {
-        if (!e.is_regular_file(ec)) return;
-        std::string ext = e.path().extension().string();
-        if (!ext.empty()) ext.erase(0, 1);
-        std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-        if (std::find(extensions.begin(), extensions.end(), ext) != extensions.end()) out.push_back(e.path().string());
+    const auto two = [](int v) {
+        v = ((v % 100) + 100) % 100;
+        return std::string(1, static_cast<char>('0' + v / 10)) + static_cast<char>('0' + v % 10);
     };
-    if (recursive) {
-        for (fs::recursive_directory_iterator it(folder, fs::directory_options::skip_permission_denied, ec), end; !ec && it != end; it.increment(ec))
-            take(*it);
-    } else {
-        for (fs::directory_iterator it(folder, ec), end; !ec && it != end; it.increment(ec)) take(*it);
+    const auto padded = [](int v, int digits) {
+        std::string s = std::to_string(std::max(v, 0));
+        while (static_cast<int>(s.size()) < digits) s.insert(s.begin(), '0');
+        return s;
+    };
+    // Lettres de série : a, b… z, puis aa, ab… (comme les colonnes d'un tableur)
+    const auto letters = [](int v, char base) {
+        std::string s;
+        for (int n = std::max(v, 1); n > 0; n = (n - 1) / 26) s.insert(s.begin(), static_cast<char>(base + (n - 1) % 26));
+        return s;
+    };
+    const auto lower = [](std::string s) {
+        for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        return s;
+    };
+    const auto upper = [](std::string s) {
+        for (char& c : s) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+        return s;
+    };
+    std::string out;
+    for (const BatchNamePart& p : parts) switch (p.kind) {
+        case BatchName::DocName: out += stem; break;
+        case BatchName::DocNameLower: out += lower(stem); break;
+        case BatchName::DocNameUpper: out += upper(stem); break;
+        case BatchName::Serial1: out += padded(serial, 1); break;
+        case BatchName::Serial2: out += padded(serial, 2); break;
+        case BatchName::Serial3: out += padded(serial, 3); break;
+        case BatchName::Serial4: out += padded(serial, 4); break;
+        case BatchName::LetterLower: out += letters(serial, 'a'); break;
+        case BatchName::LetterUpper: out += letters(serial, 'A'); break;
+        case BatchName::DDMMYY: out += two(date.day) + two(date.month) + two(date.year); break;
+        case BatchName::MMDD: out += two(date.month) + two(date.day); break;
+        case BatchName::MMDDYY: out += two(date.month) + two(date.day) + two(date.year); break;
+        case BatchName::YYMMDD: out += two(date.year) + two(date.month) + two(date.day); break;
+        case BatchName::YYYYMMDD: out += padded(date.year, 4) + two(date.month) + two(date.day); break;
+        case BatchName::YYDDMM: out += two(date.year) + two(date.day) + two(date.month); break;
+        case BatchName::DDMM: out += two(date.day) + two(date.month); break;
+        case BatchName::Extension: out += lower(extension); break;
+        case BatchName::ExtensionUpper: out += upper(extension); break;
+        case BatchName::None: break;
+        case BatchName::Text: out += p.text; break;
+        }
+    for (char& c : out) {
+        const unsigned char u = static_cast<unsigned char>(c);
+        if (u < 32 || (compat.windows && std::string_view("\\/:*?\"<>|").find(c) != std::string_view::npos) || (compat.mac && c == ':') ||
+            (compat.unixLike && c == '/') || c == '/')
+            c = '_';
     }
-    std::sort(out.begin(), out.end());
     return out;
-}
-
-std::string batchFileName(const std::string& stem, int serial, const std::string& extension)
-{
-    // Les règles de nom de Photoshop se réduisent ici au nom du document, suivi d'un numéro de série s'il est donné
-    std::string name = stem;
-    if (serial > 0) name += "_" + std::to_string(serial);
-    return name + "." + extension;
 }
 
 } // namespace img

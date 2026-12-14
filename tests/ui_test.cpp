@@ -10,6 +10,7 @@
 #include "layercompspanel.h"
 #include "textstylespanel.h"
 #include "actionspanel.h"
+#include "batchdialog.h"
 #include "exportdialog.h"
 #include "lensbatch.h"
 #include "lensdialog.h"
@@ -8757,6 +8758,97 @@ private slots:
         panel->resetActions(false);
     }
 
+    void batchProcessing()
+    {
+        MainWindow w;
+        w.resize(1400, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        ActionsPanel* panel = w.findChild<ActionsPanel*>();
+        if (!panel)
+            for (QWidget* x : QApplication::allWidgets())
+                if (auto* p = qobject_cast<ActionsPanel*>(x); p && p->window() == &w) panel = p;
+        QVERIFY(panel);
+        panel->resetActions(false);
+        img::Action invert;
+        invert.name = "Négatif";
+        invert.steps.push_back({"image.adjustments.invert", "Négatif", true, false, false, {}, {}});
+        img::Action broken = invert;
+        broken.name = "Cassée";
+        broken.steps.insert(broken.steps.begin(), img::ActionStep{"commande.inconnue", "Inconnue", true, false, false, {}, {}});
+        panel->sets()[0].actions = {invert, broken};
+
+        QTemporaryDir in, out;
+        QVERIFY(in.isValid() && out.isValid());
+        QImage red(8, 8, QImage::Format_RGB32);
+        red.fill(Qt::red);
+        QVERIFY(red.save(in.filePath(QStringLiteral("b.png"))));
+        QVERIFY(red.save(in.filePath(QStringLiteral("a.png"))));
+        QVERIFY(QFile(in.filePath(QStringLiteral("notes.txt"))).open(QIODevice::WriteOnly));
+
+        // La boîte : Exécuter, Source, Destination, Dénomination ; OK attend un dossier source
+        QTimer::singleShot(0, &w, [&] {
+            auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dlg);
+            QCOMPARE(dlg->objectName(), QStringLiteral("batchDialog"));
+            QCOMPARE(dlg->findChild<QComboBox*>(QStringLiteral("batchAction"))->count(), 2);
+            QCOMPARE(dlg->findChild<QComboBox*>(QStringLiteral("batchSource"))->currentText(), QStringLiteral("Dossier"));
+            QCOMPARE(dlg->findChild<QLabel*>(QStringLiteral("batchExample"))->text(), QStringLiteral("Exemple : MonFichier.gif"));
+            QVERIFY(!dlg->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->isEnabled());
+            dlg->reject();
+        });
+        w.command(QStringLiteral("file.automate.batch"))->trigger();
+
+        // Dossier vers dossier, avec la dénomination : chaque fichier inversé, nommé, fermé
+        BatchSettings st;
+        st.set = 0;
+        st.action = 0;
+        st.inputDir = in.path();
+        st.destination = BatchSettings::Destination::Folder;
+        st.outputDir = out.path();
+        st.naming = {{img::BatchName::DocNameUpper, {}}, {img::BatchName::Text, "_"}, {img::BatchName::Serial2, {}}, {img::BatchName::Extension, {}}};
+        st.startSerial = 4;
+        QStringList errors;
+        QCOMPARE(w.runBatch(st, &errors), 2);
+        QVERIFY(errors.isEmpty());
+        QCOMPARE(w.findChildren<CanvasWidget*>().size(), qsizetype(0));
+        const QImage a(out.filePath(QStringLiteral("A_04.png"))), b(out.filePath(QStringLiteral("B_05.png")));
+        QVERIFY(!a.isNull() && !b.isNull());
+        QCOMPARE(a.pixelColor(3, 3), QColor(0, 255, 255));
+        QCOMPARE(QImage(in.filePath(QStringLiteral("a.png"))).pixelColor(3, 3), QColor(255, 0, 0)); // la source n'est pas touchée
+
+        // Sans destination : les documents restent ouverts, inversés
+        st.destination = BatchSettings::Destination::None;
+        QCOMPARE(w.runBatch(st, &errors), 2);
+        QCOMPARE(w.findChildren<CanvasWidget*>().size(), qsizetype(2));
+        // Fichiers ouverts, Enregistrer et fermer : les fichiers eux-mêmes sont réécrits
+        st.source = BatchSettings::Source::OpenFiles;
+        st.destination = BatchSettings::Destination::SaveAndClose;
+        QCOMPARE(w.runBatch(st, &errors), 2);
+        QCOMPARE(w.findChildren<CanvasWidget*>().size(), qsizetype(0));
+        QCOMPARE(QImage(in.filePath(QStringLiteral("a.png"))).pixelColor(3, 3), QColor(255, 0, 0)); // inversé deux fois
+
+        // Erreurs : arrêter au premier document, ou tout consigner dans un fichier
+        st.source = BatchSettings::Source::Folder;
+        st.destination = BatchSettings::Destination::None;
+        st.action = 1;
+        QCOMPARE(w.runBatch(st, &errors), 0);
+        QCOMPARE(errors.size(), 1);
+        QVERIFY(errors[0].startsWith(QStringLiteral("a.png : ")) && errors[0].contains(QStringLiteral("Inconnue")));
+        for (CanvasWidget* c : w.findChildren<CanvasWidget*>()) c->session()->markSaved(in.filePath(QStringLiteral("a.png")));
+        w.command(QStringLiteral("file.closeAll"))->trigger();
+        st.logErrors = true;
+        st.logFile = out.filePath(QStringLiteral("erreurs.txt"));
+        QCOMPARE(w.runBatch(st, &errors), 2);
+        QCOMPARE(errors.size(), 2);
+        QFile log(st.logFile);
+        QVERIFY(log.open(QIODevice::ReadOnly));
+        QCOMPARE(QString::fromUtf8(log.readAll()).count(QLatin1Char('\n')), 2);
+        for (CanvasWidget* c : w.findChildren<CanvasWidget*>()) c->session()->markSaved(in.filePath(QStringLiteral("a.png")));
+        w.command(QStringLiteral("file.closeAll"))->trigger();
+        panel->resetActions(false);
+    }
+
     void layerComps()
     {
         MainWindow w;
@@ -11979,6 +12071,38 @@ private slots:
         written.clear();
         processImages(st, w.processorSources(st), written, errors);
         QVERIFY(QFileInfo::exists(dir.filePath(QStringLiteral("out/JPEG/a_1.jpg"))));
+        // Exécuter l'action : chaque image passe par l'action (Négatif) avant d'être enregistrée
+        {
+            ActionsPanel* panel = w.findChild<ActionsPanel*>();
+            QVERIFY(panel);
+            panel->resetActions(false);
+            img::Action invert;
+            invert.name = "Négatif";
+            invert.steps.push_back({"image.adjustments.invert", "Négatif", true, false, false, {}, {}});
+            panel->sets()[0].actions = {invert};
+            ImageProcessorSettings acted = st;
+            acted.subfolders = false;
+            acted.jpegResize = false;
+            acted.runAction = true;
+            acted.outputDir = dir.filePath(QStringLiteral("acted"));
+            QDir(dir.path()).mkpath(QStringLiteral("acted"));
+            written.clear();
+            errors.clear();
+            processImages(acted, w.processorSources(acted), written, errors, w.processorAction(acted));
+            QVERIFY2(errors.isEmpty(), qPrintable(errors.join(QLatin1Char('\n'))));
+            QCOMPARE(written.size(), 1);
+            const QImage inverted(dir.filePath(QStringLiteral("acted/JPEG/a.jpg")));
+            QVERIFY(qRed(inverted.pixel(100, 75)) < 15 && qGreen(inverted.pixel(100, 75)) > 240);
+            QCOMPARE(w.findChildren<CanvasWidget*>().size(), qsizetype(0)); // la fenêtre de l'action est refermée
+            // Une action qui échoue : l'image est signalée, pas enregistrée
+            panel->sets()[0].actions[0].steps.insert(panel->sets()[0].actions[0].steps.begin(),
+                                                     img::ActionStep{"commande.inconnue", "Inconnue", true, false, false, {}, {}});
+            written.clear();
+            processImages(acted, w.processorSources(acted), written, errors, w.processorAction(acted));
+            QCOMPARE(written.size(), 0);
+            QCOMPARE(errors.size(), 1);
+            panel->resetActions(false);
+        }
         // Images ouvertes au même emplacement ; un document jamais enregistré est signalé
         w.newDocument(30, 20, true);
         ImageProcessorSettings open;

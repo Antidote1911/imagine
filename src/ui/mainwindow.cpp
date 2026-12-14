@@ -15,6 +15,7 @@
 #include "artboardexport.h"
 #include "layercompspanel.h"
 #include "actionspanel.h"
+#include "batchdialog.h"
 #include "textstylespanel.h"
 #include "core/frame.h"
 #include "core/layermask.h"
@@ -1602,16 +1603,27 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
          }}},
         {QStringLiteral("file.scripts.imageProcessor"), {[this] {
              if (currentCanvas() && !idleSession()) return;
-             ImageProcessorDialog dlg(this, tabs_->count() > 0);
+             ImageProcessorDialog dlg(this, tabs_->count() > 0, actionsPanel_->sets());
              if (dlg.exec() != QDialog::Accepted) return;
              const ImageProcessorSettings st = dlg.settings();
              QStringList written, errors;
              QApplication::setOverrideCursor(Qt::WaitCursor);
-             processImages(st, processorSources(st), written, errors);
+             processImages(st, processorSources(st), written, errors, processorAction(st));
              QApplication::restoreOverrideCursor();
              if (!errors.isEmpty())
                  QMessageBox::warning(this, tr("Processeur d'images"), tr("Certaines images n'ont pas été traitées :\n%1").arg(errors.join(QLatin1Char('\n'))));
              statusBar()->showMessage(tr("Processeur d'images : %n fichier(s) écrit(s).", nullptr, int(written.size())), 6000);
+         }, false}},
+        {QStringLiteral("file.automate.batch"), {[this] {
+             if (currentCanvas() && !idleSession()) return;
+             BatchDialog dlg(this, actionsPanel_->sets(), tabs_->count() > 0);
+             if (dlg.exec() != QDialog::Accepted) return;
+             QStringList errors;
+             const BatchSettings st = dlg.settings();
+             const int done = runBatch(st, &errors);
+             // Arrêter pour les erreurs : l'erreur qui a arrêté le traitement
+             if (!errors.isEmpty() && !st.logErrors) QMessageBox::warning(this, tr("Traitement par lots"), errors.join(QLatin1Char('\n')));
+             statusBar()->showMessage(tr("Traitement par lots : %n document(s) traité(s).", nullptr, done), 6000);
          }, false}},
         {QStringLiteral("file.automate.lensCorrection"), {[this] {
              const auto st = askLensBatch(this);
@@ -3896,10 +3908,11 @@ CanvasWidget* MainWindow::newDocument(int width, int height, bool whiteBackgroun
     return addCanvas(session);
 }
 
-bool MainWindow::readDocument(const QString& path, img::Document& doc, const QString& format)
+bool MainWindow::readDocument(const QString& path, img::Document& doc, const QString& format, QString* failure)
 {
     const auto refuse = [&](const QString& why) {
-        QMessageBox::warning(this, tr("Ouverture impossible"), tr("« %1 » n'a pas pu être ouvert :\n%2").arg(QFileInfo(path).fileName(), why));
+        if (failure) *failure = why;
+        else QMessageBox::warning(this, tr("Ouverture impossible"), tr("« %1 » n'a pas pu être ouvert :\n%2").arg(QFileInfo(path).fileName(), why));
         return false;
     };
     if (format == QLatin1String(kNativeSuffix) || (format.isEmpty() && QFileInfo(path).suffix().toLower() == QLatin1String(kNativeSuffix))) {
@@ -3990,11 +4003,12 @@ void MainWindow::openDialog()
     for (const QString& p : paths) openFile(p);
 }
 
-bool MainWindow::writeFile(CanvasWidget* canvas, const QString& path, bool copy)
+bool MainWindow::writeFile(CanvasWidget* canvas, const QString& path, bool copy, QString* failure)
 {
     Session* s = canvas->session();
     const auto refuse = [&](const QString& why) {
-        QMessageBox::warning(this, tr("Enregistrement impossible"), tr("« %1 » n'a pas pu être enregistré :\n%2").arg(QFileInfo(path).fileName(), why));
+        if (failure) *failure = why;
+        else QMessageBox::warning(this, tr("Enregistrement impossible"), tr("« %1 » n'a pas pu être enregistré :\n%2").arg(QFileInfo(path).fileName(), why));
         return false;
     };
     const QString suffix = QFileInfo(path).suffix().toLower();
@@ -6993,6 +7007,129 @@ QStringList MainWindow::stackModeNames()
 {
     return {tr("Entropie"), tr("Aplatissement"), tr("Maximum"), tr("Moyenne"), tr("Médiane"), tr("Minimum"), tr("Etendue"),
             tr("Asymétrie"), tr("Ecart type"), tr("Somme"), tr("Variance")};
+}
+
+std::function<bool(img::Document&, QString&)> MainWindow::processorAction(const ImageProcessorSettings& st)
+{
+    // L'image passe par une fenêtre de document le temps de l'action, qui joue les commandes de menu sur elle
+    return [this, set = st.actionSet, action = st.action](img::Document& doc, QString& error) {
+        auto* session = new Session(doc, tr("Ouvrir"));
+        CanvasWidget* c = addCanvas(session);
+        tabs_->setCurrentIndex(area_->indexOf(c));
+        const auto oldAsk = actionsPanel_->askContinue;
+        QString failure;
+        actionsPanel_->askContinue = [&failure](const QString& message) {
+            failure = message;
+            return false;
+        };
+        const bool ok = actionsPanel_->playAction(set, action);
+        actionsPanel_->askContinue = oldAsk;
+        if (ok) doc = c->session()->doc();
+        else error = failure.isEmpty() ? tr("l'action s'est arrêtée") : failure;
+        if (const int i = area_->indexOf(c); i >= 0) area_->removeDocument(i);
+        return ok;
+    };
+}
+
+int MainWindow::runBatch(const BatchSettings& st, QStringList* errorsOut)
+{
+    if (!actionsPanel_ || st.set < 0 || st.set >= static_cast<int>(actionsPanel_->sets().size())) return 0;
+    if (st.action < 0 || st.action >= static_cast<int>(actionsPanel_->sets()[static_cast<size_t>(st.set)].actions.size())) return 0;
+    QStringList errors;
+    // Les documents : les fichiers du dossier (ouverts un à un), ou les documents ouverts
+    struct Item {
+        QString path;
+        QPointer<CanvasWidget> canvas;
+    };
+    std::vector<Item> items;
+    if (st.source == BatchSettings::Source::Folder) {
+        for (const QString& path : processorFolderFiles(st.inputDir, st.subfolders)) items.push_back({path, nullptr});
+    } else if (st.source == BatchSettings::Source::OpenFiles) {
+        QSet<Session*> seen;
+        for (int i = 0; i < tabs_->count(); ++i)
+            if (CanvasWidget* c = canvasAt(i); c && !seen.contains(c->session())) {
+                seen.insert(c->session());
+                items.push_back({c->session()->path(), c});
+            }
+    }
+    // Lecture : les priorités sur « Ouvrir » et « Enregistrer sous » sautent ces étapes ; une erreur est notée, et
+    // arrête le traitement sauf si on la consigne dans un fichier
+    QString current;
+    bool stopped = false;
+    const auto oldSkip = actionsPanel_->skipStep;
+    const auto oldAsk = actionsPanel_->askContinue;
+    actionsPanel_->skipStep = [&st](const img::ActionStep& step) {
+        const QString id = QString::fromStdString(step.command);
+        if (st.overrideOpen && st.source == BatchSettings::Source::Folder && (id == QLatin1String("file.open") || id == QLatin1String("file.openAs")))
+            return true;
+        return st.overrideSave && st.destination != BatchSettings::Destination::None &&
+               (id == QLatin1String("file.saveAs") || id == QLatin1String("file.saveACopy") || id == QLatin1String("file.save"));
+    };
+    actionsPanel_->askContinue = [&](const QString& message) {
+        errors << QStringLiteral("%1 : %2").arg(current, message);
+        if (!st.logErrors) stopped = true;
+        return st.logErrors;
+    };
+    const auto fail = [&](const QString& message) {
+        errors << QStringLiteral("%1 : %2").arg(current, message);
+        if (!st.logErrors) stopped = true;
+    };
+    // Fermer sans question : le document est enregistré, ou laissé tel quel par le traitement
+    const auto closeQuietly = [this](CanvasWidget* c) {
+        if (const int i = area_->indexOf(c); i >= 0) area_->removeDocument(i);
+    };
+    const QDate today = QDate::currentDate();
+    int serial = st.startSerial, done = 0;
+    QSet<QString> writable;
+    for (const QByteArray& f : QImageWriter::supportedImageFormats()) writable.insert(QString::fromLatin1(f).toLower());
+    for (Item& item : items) {
+        if (stopped) break;
+        CanvasWidget* c = item.canvas;
+        current = item.path.isEmpty() && c ? c->session()->title() : QFileInfo(item.path).fileName();
+        if (!c) {
+            img::Document doc;
+            QString why;
+            if (!readDocument(item.path, doc, {}, &why)) {
+                fail(why);
+                continue;
+            }
+            auto* session = new Session(std::move(doc), tr("Ouvrir"));
+            session->markSaved(item.path);
+            c = addCanvas(session);
+        }
+        tabs_->setCurrentIndex(area_->indexOf(c));
+        if (!actionsPanel_->playAction(st.set, st.action) && stopped) break;
+        if (st.destination == BatchSettings::Destination::SaveAndClose) {
+            QString why;
+            const QString path = c->session()->path();
+            if (path.isEmpty()) fail(tr("le document n'a jamais été enregistré"));
+            else if (!writeFile(c, path, false, &why)) fail(why);
+            else closeQuietly(c);
+        } else if (st.destination == BatchSettings::Destination::Folder) {
+            // Dénomination des fichiers ; l'extension, celle du fichier (celle d'Imagine s'il n'en a pas d'enregistrable)
+            QString suffix = QFileInfo(item.path).suffix().toLower();
+            if (suffix.isEmpty() || (suffix != QLatin1String(kNativeSuffix) && !writable.contains(suffix))) suffix = QLatin1String(kNativeSuffix);
+            const QString stem = item.path.isEmpty() ? c->session()->title() : QFileInfo(item.path).completeBaseName();
+            QString name = QString::fromStdString(img::batchFileName(st.naming, stem.toStdString(), ("." + suffix).toStdString(), serial++,
+                                                                     {today.year(), today.month(), today.day()}, st.compat));
+            // Sans extension dans la dénomination, le fichier garde la sienne (sinon le format serait inconnu)
+            if (QFileInfo(name).suffix().toLower() != suffix) name += QLatin1Char('.') + suffix;
+            QString why;
+            if (!QDir().mkpath(st.outputDir) || !writeFile(c, QDir(st.outputDir).filePath(name), true, &why))
+                fail(why.isEmpty() ? tr("le dossier de destination n'a pas pu être créé") : why);
+            else closeQuietly(c);
+        }
+        ++done;
+    }
+    actionsPanel_->skipStep = oldSkip;
+    actionsPanel_->askContinue = oldAsk;
+    // Consigner les erreurs dans un fichier
+    if (st.logErrors && !errors.isEmpty() && !st.logFile.isEmpty()) {
+        QFile log(st.logFile);
+        if (log.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text)) log.write((errors.join(QLatin1Char('\n')) + QLatin1Char('\n')).toUtf8());
+    }
+    if (errorsOut) *errorsOut = errors;
+    return done;
 }
 
 CanvasWidget* MainWindow::imageStatistics(const QStringList& paths, int mode)
