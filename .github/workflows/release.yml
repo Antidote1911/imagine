@@ -1,4 +1,4 @@
-# Construction des paquets Linux (AppImage) et Windows (archive zip) ; publication sur GitHub pour une étiquette v*.
+# Construction des paquets Linux (AppImage) et Windows (installateur NSIS et archive zip) ; publication sur GitHub pour une étiquette v*.
 name: Release
 
 on:
@@ -61,7 +61,7 @@ jobs:
           install: git zip
           pacboy: >-
             gcc:p cmake:p ninja:p zlib:p
-            qt6-base:p qt6-svg:p qt6-tools:p qt6-translations:p qt6-imageformats:p
+            qt6-base:p qt6-svg:p qt6-tools:p qt6-translations:p qt6-imageformats:p nsis:p
       - name: Construction
         run: |
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
@@ -89,10 +89,22 @@ jobs:
           cp LICENSE-MIT LICENSE-APACHE NOTICE README.md README.fr.md "$APP/"
           mkdir -p "$APP/licenses" && cp licenses/* "$APP/licenses/"
           cd dist && zip -qr "Imagine-$VERSION-windows-x64.zip" Imagine
+      # Installateur NSIS (pour l'utilisateur, sans élévation ; raccourcis bureau et menu Démarrer), du même dossier
+      - name: Installateur
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          [ "$GITHUB_REF_TYPE" = tag ] || VERSION="$(grep -oP 'project\(Imagine VERSION \K[0-9.]+' CMakeLists.txt)"
+          bash packaging/windows/filelist.sh dist/Imagine build/files.nsh
+          makensis -V2 -DVERSION="$VERSION" -DSRCDIR="$(cygpath -w "$PWD/dist/Imagine")" \
+            -DFILELIST="$(cygpath -w "$PWD/build/files.nsh")" \
+            -DOUTFILE="$(cygpath -w "$PWD/dist/Imagine-$VERSION-windows-x64-setup.exe")" packaging/windows/imagine.nsi
+          test -s "dist/Imagine-$VERSION-windows-x64-setup.exe"
       - uses: actions/upload-artifact@v4
         with:
           name: windows
-          path: dist/*.zip
+          path: |
+            dist/*.zip
+            dist/*-setup.exe
 
   release:
     if: github.ref_type == 'tag'

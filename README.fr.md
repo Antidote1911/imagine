@@ -25,15 +25,17 @@ correspondante de Photoshop.
 Les versions prêtes à l'emploi sont sur la page [Releases](https://github.com/Antidote1911/imagine/releases) :
 
 - **Linux** : `Imagine-<version>-linux-x86_64.AppImage` — le rendre exécutable (`chmod +x`) puis le lancer.
-- **Windows** : `Imagine-<version>-windows-x64.zip` — le décompresser où l'on veut et lancer `imagine.exe`.
+- **Windows** : `Imagine-<version>-windows-x64-setup.exe` — l'installateur (pour l'utilisateur, sans droits
+  d'administrateur ; raccourcis dans le menu Démarrer et sur le bureau, désinstallation depuis Applications installées),
+  ou `Imagine-<version>-windows-x64.zip` — le décompresser où l'on veut et lancer `imagine.exe`.
 
 Au premier lancement, la langue suit celle du système (le français si le système est en français, sinon
 l'anglais) ; elle se change dans Edition › Préférences › Interface › Langue de l'interface (au prochain
 lancement).
 
-## État (version 0.1)
+## État (version 0.3)
 
-- Interface disposée comme Photoshop : barre d'options, barre d'outils (les 71 outils, 17 faits), menus complets
+- Interface disposée comme Photoshop : barre d'options, barre d'outils (les 71 outils de Photoshop, tous faits), menus complets
   en français (commandes non faites grisées), panneaux de l'espace de travail « Les indispensables » avec la
   colonne des panneaux réduits en icônes (une icône ou un onglet tiré hors de la colonne devient un panneau
   ordinaire) ; aspect de PhotoCraft : barre de titre d'Imagine portant les menus,
