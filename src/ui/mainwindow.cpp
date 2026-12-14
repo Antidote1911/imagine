@@ -103,6 +103,8 @@
 #include <QCloseEvent>
 #include <QDialog>
 #include <QDialogButtonBox>
+#include <QHeaderView>
+#include <QTreeWidget>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFormLayout>
@@ -1079,6 +1081,9 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
         // Filtres (règles de PhotoCraft : Flou = flou gaussien 0,6 ; Renforcement, Plus net, Contours plus nets =
         // accentuations fixes ; Flou intérieur = flou de surface 2 / 12)
         {QStringLiteral("filter.lastFilter"), {[this] { repeatFilter(); }}},
+        // Modules externes (« Panneau Modules externes » et « Parcourir les modules externes… » servent aux modules
+        // UXP et à la boutique d'Adobe : grisés)
+        {QStringLiteral("plugins.manage"), {[this] { managePluginsDialog(); }, false}},
         {QStringLiteral("filter.blur.average"), {[this] {
              Session* s = idleSession();
              if (!s) return;
@@ -1594,7 +1599,7 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
         {QStringLiteral("layer.copyCSS"), {[this] {
              // Calque › Copier CSS : le texte va dans le presse-papiers
              if (Session* s = idleSession()) {
-                 const std::string css = img::layerCss(s->doc(), QFontDatabase::systemFont(QFontDatabase::GeneralFont).family().toStdString());
+                 const std::string css = img::layerCss(s->doc(), defaultFontFamily().toStdString());
                  if (css.empty()) return;
                  QGuiApplication::clipboard()->setText(QString::fromStdString(css));
                  statusBar()->showMessage(tr("CSS copiée."), 6000);
@@ -1947,7 +1952,7 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
     h.insert(QStringLiteral("edit.menus"), {[this] { editShortcuts(1); }, false});
     // Texte › Remplacer toutes les polices manquantes : par la police par défaut (règle de PhotoCraft)
     h.insert(QStringLiteral("type.replaceAllMissingFonts"), {[this] {
-                 const QString fallback = QFontDatabase::systemFont(QFontDatabase::GeneralFont).family();
+                 const QString fallback = defaultFontFamily();
                  QMap<std::string, std::string> map;
                  for (const QString& f : missingFonts(currentSession())) map.insert(f.toStdString(), fallback.toStdString());
                  replaceFonts(map, tr("Remplacer toutes les polices manquantes"));
@@ -1969,7 +1974,7 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
                      grid->addWidget(new QLabel(missing[r]), r + 1, 0);
                      auto* box = new QFontComboBox;
                      box->setObjectName(QStringLiteral("resolveFont%1").arg(r));
-                     box->setCurrentFont(QFontDatabase::systemFont(QFontDatabase::GeneralFont));
+                     box->setCurrentFont(QFont(defaultFontFamily()));
                      grid->addWidget(box, r + 1, 1);
                      boxes.push_back(box);
                  }
@@ -5342,12 +5347,19 @@ void MainWindow::loadPlugins(bool force)
     if (!force && key == pluginFolders_) return;
     pluginFolders_ = key;
     img::plugin::registry::clear();
+    disabledPlugins_.clear();
     QStringList failures;
     for (const QString& dir : folders) {
         if (!QFileInfo(dir).isDir()) continue;
         const img::plugin::registry::FolderReport r = img::plugin::registry::loadFolder(dir.toStdString());
         for (const auto& [file, error] : r.failed) failures << QStringLiteral("%1 : %2").arg(QFileInfo(QString::fromStdString(file)).fileName(), QString::fromStdString(error));
     }
+    // Les modules désactivés dans « Gérer les modules externes » sont lus, puis retirés des menus
+    for (const QString& id : QSettings().value(QStringLiteral("plugins/disabled")).toStringList())
+        if (auto p = img::plugin::registry::get(id.toStdString())) {
+            disabledPlugins_.push_back(p);
+            img::plugin::registry::remove(id.toStdString());
+        }
     if (!failures.isEmpty()) statusBar()->showMessage(tr("Modules externes non chargés : %1").arg(failures.join(QStringLiteral(" ; "))), 15000);
     fillPluginMenu();
 }
@@ -5362,23 +5374,10 @@ void MainWindow::fillPluginMenu()
         pluginMenu_ = filterMenu_->addMenu(tr("Modules externes"));
         pluginMenu_->setObjectName(QStringLiteral("pluginMenu"));
         pluginMenu_->setToolTipsVisible(true);
-        pluginMenu_->addSeparator();
-        QAction* install = pluginMenu_->addAction(tr("Installer un module externe…"));
-        install->setObjectName(QStringLiteral("pluginInstall"));
-        connect(install, &QAction::triggered, this, [this] {
-            const QStringList files = QFileDialog::getOpenFileNames(this, tr("Installer un module externe"), QString(),
-                                                                    tr("Modules WebAssembly (*.wasm)"));
-            if (!files.isEmpty()) installPlugins(files);
-        });
-        QAction* folder = pluginMenu_->addAction(tr("Afficher le dossier des modules externes"));
-        folder->setObjectName(QStringLiteral("pluginFolder"));
-        connect(folder, &QAction::triggered, this, [] {
-            QDir().mkpath(pluginsFolder());
-            QDesktopServices::openUrl(QUrl::fromLocalFile(pluginsFolder()));
-        });
-        pluginNone_ = new QAction(tr("Aucun module externe installé"), pluginMenu_);
+        // L'installation est dans Modules externes › Gérer les modules externes…, comme dans Photoshop
+        pluginNone_ = pluginMenu_->addAction(tr("Aucun module externe installé"));
+        pluginNone_->setObjectName(QStringLiteral("pluginNone"));
         pluginNone_->setEnabled(false);
-        pluginMenu_->insertAction(pluginMenu_->actions().first(), pluginNone_);
     }
     if (pluginRevision_ == img::plugin::registry::revision()) return;
     pluginRevision_ = img::plugin::registry::revision();
@@ -5387,26 +5386,62 @@ void MainWindow::fillPluginMenu()
         a->deleteLater();
     }
     pluginActions_.clear();
+    for (QObject* o : ffMenuItems_) {
+        if (auto* menu = qobject_cast<QMenu*>(o)) filterMenu_->removeAction(menu->menuAction());
+        else if (auto* a = qobject_cast<QAction*>(o); a && qobject_cast<QMenu*>(a->parent())) // séparateur dans un sous-menu
+            static_cast<QMenu*>(a->parent())->removeAction(a);
+        o->deleteLater();
+    }
+    ffMenuItems_.clear();
     auto plugins = img::plugin::registry::list();
-    pluginNone_->setVisible(plugins.empty());
     std::sort(plugins.begin(), plugins.end(), [](const auto& a, const auto& b) {
         return QString::fromStdString(a->manifest().name).localeAwareCompare(QString::fromStdString(b->manifest().name)) < 0;
     });
     Session* s = currentSession();
     QAction* before = pluginNone_;
+    // Filtres Filter Factory : un sous-menu par catégorie en bas du menu Filtre, comme dans Photoshop (ajoutés à un
+    // sous-menu de même nom quand il existe)
+    std::map<QString, QMenu*, decltype([](const QString& a, const QString& b) { return a.localeAwareCompare(b) < 0; })> categories;
+    const auto categoryMenu = [&](const QString& name) -> QMenu* {
+        if (auto it = categories.find(name); it != categories.end()) return it->second;
+        QMenu* menu = nullptr;
+        for (QAction* a : filterMenu_->actions())
+            if (a->menu() && a->menu() != pluginMenu_ && !ffMenuItems_.contains(a->menu()) && a->text().remove(QLatin1Char('&')) == name) {
+                menu = a->menu();
+                ffMenuItems_ << menu->addSeparator();
+                break;
+            }
+        if (!menu) {
+            menu = new QMenu(name, filterMenu_);
+            menu->setObjectName(QStringLiteral("ffCategory:") + name);
+            menu->setToolTipsVisible(true);
+            ffMenuItems_ << menu;
+        }
+        categories[name] = menu;
+        return menu;
+    };
+    bool anyWasm = false;
     for (const auto& p : plugins) {
-        auto* a = new QAction(pluginMenuName(*p), pluginMenu_);
+        QMenu* menu = p->filterFactory() ? categoryMenu(QString::fromStdString(p->category())) : pluginMenu_;
+        anyWasm |= !p->filterFactory();
+        auto* a = new QAction(pluginMenuName(*p), menu);
         a->setObjectName(QStringLiteral("plugin:") + QString::fromStdString(p->id()));
         QString tip = QString::fromStdString(p->manifest().description);
-        if (!p->manifest().author.empty()) tip += (tip.isEmpty() ? QString() : QStringLiteral("\n")) + QString::fromStdString(p->manifest().author);
+        if (!p->manifest().author.empty() && !tip.contains(QString::fromStdString(p->manifest().author)))
+            tip += (tip.isEmpty() ? QString() : QStringLiteral("\n")) + QString::fromStdString(p->manifest().author);
         a->setToolTip(tip);
         a->setProperty("layerCopy", p->manifest().layerCopy);
         a->setEnabled(s && s->canAdjust(p->manifest().layerCopy));
         const QString id = QString::fromStdString(p->id());
         connect(a, &QAction::triggered, this, [this, id] { runPlugin(id); });
-        pluginMenu_->insertAction(before, a);
+        if (menu == pluginMenu_) menu->insertAction(before, a);
+        else menu->addAction(a);
         pluginActions_ << a;
     }
+    pluginNone_->setVisible(!anyWasm);
+    // Les nouveaux sous-menus, dans l'ordre alphabétique, avant « Modules externes »
+    for (const auto& [name, menu] : categories)
+        if (ffMenuItems_.contains(menu)) filterMenu_->insertMenu(pluginMenu_->menuAction(), menu);
 }
 
 bool MainWindow::installPlugins(const QStringList& files)
@@ -5439,6 +5474,134 @@ bool MainWindow::installPlugins(const QStringList& files)
     if (!errors.isEmpty()) QMessageBox::warning(this, tr("Modules externes"), errors.join(QLatin1Char('\n')));
     if (!installed.isEmpty()) statusBar()->showMessage(tr("Module externe installé : %1").arg(installed.join(QStringLiteral(", "))), 8000);
     return errors.isEmpty();
+}
+
+std::vector<std::pair<std::shared_ptr<img::plugin::Plugin>, bool>> MainWindow::pluginList() const
+{
+    std::vector<std::pair<std::shared_ptr<img::plugin::Plugin>, bool>> out;
+    for (auto& p : img::plugin::registry::list()) out.emplace_back(p, true);
+    for (const auto& p : disabledPlugins_) out.emplace_back(p, false);
+    std::sort(out.begin(), out.end(), [](const auto& a, const auto& b) {
+        return QString::fromStdString(a.first->manifest().name).localeAwareCompare(QString::fromStdString(b.first->manifest().name)) < 0;
+    });
+    return out;
+}
+
+void MainWindow::setPluginEnabled(const QString& id, bool on)
+{
+    QStringList disabled = QSettings().value(QStringLiteral("plugins/disabled")).toStringList();
+    disabled.removeAll(id);
+    if (!on) disabled << id;
+    if (disabled.isEmpty()) QSettings().remove(QStringLiteral("plugins/disabled"));
+    else QSettings().setValue(QStringLiteral("plugins/disabled"), disabled);
+    loadPlugins(true);
+}
+
+bool MainWindow::uninstallPlugin(const QString& id)
+{
+    for (const auto& [p, on] : pluginList()) {
+        if (QString::fromStdString(p->id()) != id) continue;
+        const QFileInfo file(QString::fromStdString(p->source()));
+        // Seulement depuis le dossier des modules externes d'Imagine : un dossier supplémentaire appartient à l'utilisateur
+        if (file.absolutePath() != QFileInfo(pluginsFolder()).absoluteFilePath() || !QFile::remove(file.absoluteFilePath())) return false;
+        QStringList disabled = QSettings().value(QStringLiteral("plugins/disabled")).toStringList();
+        if (disabled.removeAll(id)) QSettings().setValue(QStringLiteral("plugins/disabled"), disabled);
+        loadPlugins(true);
+        statusBar()->showMessage(tr("Module externe désinstallé : %1").arg(QString::fromStdString(p->manifest().name)), 8000);
+        return true;
+    }
+    return false;
+}
+
+void MainWindow::managePluginsDialog()
+{
+    // Modules externes › Gérer les modules externes… : la liste des modules installés, chacun activé ou non, avec
+    // l'installation et la désinstallation (dans Photoshop, la fenêtre des modules de Creative Cloud)
+    loadPlugins();
+    QDialog dlg(this);
+    dlg.setObjectName(QStringLiteral("managePluginsDialog"));
+    dlg.setWindowTitle(tr("Gérer les modules externes"));
+    dlg.resize(720, 400);
+    auto* v = new QVBoxLayout(&dlg);
+    auto* tree = new QTreeWidget;
+    tree->setObjectName(QStringLiteral("pluginList"));
+    tree->setRootIsDecorated(false);
+    tree->setHeaderLabels({tr("Nom"), tr("Type"), tr("Version"), tr("Auteur"), tr("Fichier")});
+    tree->header()->setSectionResizeMode(0, QHeaderView::Stretch);
+    v->addWidget(tree, 1);
+    auto* empty = new QLabel(tr("Aucun module externe installé. Les filtres WebAssembly (.wasm) et Filter Factory (.8bf, "
+                                ".afs, .pff, .txt) s'installent avec « Installer… »."));
+    empty->setWordWrap(true);
+    v->addWidget(empty);
+    auto* buttons = new QHBoxLayout;
+    auto* install = new QPushButton(tr("Installer…"));
+    install->setObjectName(QStringLiteral("pluginInstall"));
+    auto* uninstall = new QPushButton(tr("Désinstaller"));
+    uninstall->setObjectName(QStringLiteral("pluginUninstall"));
+    auto* folder = new QPushButton(tr("Afficher le dossier"));
+    folder->setObjectName(QStringLiteral("pluginFolder"));
+    auto* close = new QPushButton(tr("Fermer"));
+    buttons->addWidget(install);
+    buttons->addWidget(uninstall);
+    buttons->addWidget(folder);
+    buttons->addStretch();
+    buttons->addWidget(close);
+    v->addLayout(buttons);
+    const QString own = QFileInfo(pluginsFolder()).absoluteFilePath();
+    const auto removable = [own](QTreeWidgetItem* item) { return item && QFileInfo(item->data(4, Qt::UserRole).toString()).absolutePath() == own; };
+    const auto fill = [this, tree, empty, uninstall, removable] {
+        const QSignalBlocker block(tree);
+        const QString current = tree->currentItem() ? tree->currentItem()->data(0, Qt::UserRole).toString() : QString();
+        tree->clear();
+        for (const auto& [p, on] : pluginList()) {
+            const img::plugin::Manifest& m = p->manifest();
+            const QString source = QString::fromStdString(p->source());
+            auto* item = new QTreeWidgetItem(tree, {QString::fromStdString(m.name), p->filterFactory() ? tr("Filter Factory") : tr("WebAssembly"),
+                                                    QString::fromStdString(m.version), QString::fromStdString(m.author), QFileInfo(source).fileName()});
+            item->setData(0, Qt::UserRole, QString::fromStdString(p->id()));
+            item->setData(4, Qt::UserRole, source);
+            item->setToolTip(4, QDir::toNativeSeparators(source));
+            item->setCheckState(0, on ? Qt::Checked : Qt::Unchecked); // activé
+            if (item->data(0, Qt::UserRole).toString() == current) tree->setCurrentItem(item);
+        }
+        empty->setVisible(tree->topLevelItemCount() == 0);
+        uninstall->setEnabled(removable(tree->currentItem()));
+    };
+    fill();
+    connect(tree, &QTreeWidget::currentItemChanged, &dlg, [uninstall, removable](QTreeWidgetItem* item) {
+        uninstall->setEnabled(removable(item));
+        uninstall->setToolTip(item && !removable(item) ? tr("Ce module vient d'un dossier supplémentaire (Préférences › Modules externes) : "
+                                                            "retirez-le de ce dossier")
+                                                       : QString());
+    });
+    connect(tree, &QTreeWidget::itemChanged, &dlg, [this, &dlg, fill](QTreeWidgetItem* item, int column) {
+        if (column != 0) return;
+        setPluginEnabled(item->data(0, Qt::UserRole).toString(), item->checkState(0) == Qt::Checked);
+        QTimer::singleShot(0, &dlg, fill); // pas pendant le signal de l'élément, que fill() détruit
+    });
+    connect(install, &QPushButton::clicked, &dlg, [this, &dlg, fill] {
+        const QStringList files = QFileDialog::getOpenFileNames(&dlg, tr("Installer un module externe"), QString(),
+                                                                tr("Modules WebAssembly et filtres Filter Factory (*.wasm *.8bf *.afs *.pff *.txt)"));
+        if (files.isEmpty()) return;
+        installPlugins(files);
+        fill();
+    });
+    connect(uninstall, &QPushButton::clicked, &dlg, [this, &dlg, tree, fill] {
+        QTreeWidgetItem* item = tree->currentItem();
+        if (!item) return;
+        if (QMessageBox::question(&dlg, tr("Désinstaller"), tr("Désinstaller « %1 » ? Son fichier est supprimé du dossier des modules externes.").arg(item->text(0))) !=
+            QMessageBox::Yes)
+            return;
+        if (!uninstallPlugin(item->data(0, Qt::UserRole).toString()))
+            QMessageBox::warning(&dlg, tr("Modules externes"), tr("%1 ne peut pas être supprimé").arg(item->data(4, Qt::UserRole).toString()));
+        fill();
+    });
+    connect(folder, &QPushButton::clicked, &dlg, [] {
+        QDir().mkpath(pluginsFolder());
+        QDesktopServices::openUrl(QUrl::fromLocalFile(pluginsFolder()));
+    });
+    connect(close, &QPushButton::clicked, &dlg, &QDialog::accept);
+    dlg.exec();
 }
 
 void MainWindow::runPlugin(const QString& id)

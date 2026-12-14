@@ -3,6 +3,7 @@
 #include "colorpicker.h"
 #include "icons.h"
 #include "toolstate.h"
+#include "textrender.h"
 
 #include <QComboBox>
 #include <QDoubleSpinBox>
@@ -245,7 +246,7 @@ void CharacterPanel::refresh()
 {
     syncing_ = true;
     const img::TextContent& t = tools_->text;
-    const QString family = t.family.empty() ? QFontDatabase::systemFont(QFontDatabase::GeneralFont).family() : QString::fromStdString(t.family);
+    const QString family = t.family.empty() ? defaultFontFamily() : QString::fromStdString(t.family);
     if (family_->currentFont().family() != family) family_->setCurrentFont(QFont(family));
     fillStyles();
     if (!t.style.empty()) style_->setCurrentText(QString::fromStdString(t.style));

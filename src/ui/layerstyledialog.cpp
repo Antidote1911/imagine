@@ -691,8 +691,9 @@ void LayerStyleDialog::buildPages()
     };
     // Dégradé : l'aperçu ouvre l'éditeur de dégradé (l'effet suit en direct), la flèche les dégradés prédéfinis,
     // comme Photoshop
+    // Sans grille (g nul), seulement le bouton, que l'appelant place lui-même
     const auto gradientRow = [this, edited](QGridLayout* g) {
-        const int row = g->rowCount();
+        const int row = g ? g->rowCount() : 0;
         auto* b = new QToolButton;
         b->setObjectName(QStringLiteral("effectGradient"));
         b->setIconSize({90, 16});
@@ -705,8 +706,10 @@ void LayerStyleDialog::buildPages()
         action->setDefaultWidget(picker);
         menu->addAction(action);
         b->setMenu(menu);
-        g->addWidget(new QLabel(tr("Dégradé :")), row, 0);
-        g->addWidget(b, row, 1);
+        if (g) {
+            g->addWidget(new QLabel(tr("Dégradé :")), row, 0);
+            g->addWidget(b, row, 1);
+        }
         const auto take = [edited](const img::GradientPreset& p) {
             edited([&](Effect& e) {
                 e.gradient.kind = img::FillContent::Kind::Gradient;
@@ -1125,8 +1128,7 @@ void LayerStyleDialog::buildPages()
             line->addWidget(colorButton([](Effect& e) -> std::array<float, 3>& { return e.color; }));
             line->addSpacing(12);
             line->addWidget(grad);
-            auto* gl = new QGridLayout;
-            QToolButton* gc = gradientRow(gl);
+            QToolButton* gc = gradientRow(nullptr); // sans l'étiquette « Dégradé : », qui restait orpheline
             line->addWidget(gc);
             line->addStretch();
             g->addLayout(line, row, 0, 1, 4);

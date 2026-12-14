@@ -1,5 +1,6 @@
 // Modules externes WebAssembly : l'interface de PhotoCraft (ABI v1, ../photocraft/docs/plugins.md), pour qu'un
-// même fichier .wasm marche dans les deux logiciels.
+// même fichier .wasm marche dans les deux logiciels. Les filtres Filter Factory (.8bf autonomes, réglages .afs) passent
+// par le même registre : leurs formules sont interprétées (core/filterfactory.h), jamais leur code exécuté.
 //
 // Un module est exécuté par WAMR (interpréteur) dans un bac à sable : aucun import (ni WASI, ni fichiers, ni
 // réseau, ni horloge), budget d'instructions, mémoire plafonnée, pile limitée, instance neuve par bande. Toute
@@ -8,8 +9,10 @@
 #pragma once
 
 #include "filter.h"
+#include "filterfactory.h"
 #include "json.h"
 
+#include <array>
 #include <atomic>
 #include <cstdint>
 #include <memory>
@@ -51,6 +54,7 @@ struct ParamSpec {
     bool boolDefault = false;
     std::vector<std::string> options; // Choice
     std::string choiceDefault;        // Choice : vide → la première option
+    std::optional<std::string> label; // texte de la boîte (Filter Factory) ; sans lui, tiré du nom
 };
 
 struct Manifest {
@@ -83,6 +87,12 @@ public:
 
     // Vérifie et charge un module : en-tête, aucun import, pc_abi_version, manifeste, exportations
     static std::shared_ptr<Plugin> load(const std::vector<uint8_t>& bytes, const Limits& limits, Error* error);
+    // Filtre Filter Factory : .8bf autonome (ressource PARM) ou réglages (.afs, .txt, .pff) ; fileName donne
+    // l'identifiant (« ff. » et le nom du fichier sans extension), le titre d'un fichier de réglages et son format
+    static std::shared_ptr<Plugin> loadFilterFactory(const std::vector<uint8_t>& bytes, const std::string& fileName, Error* error);
+    bool filterFactory() const { return ff_ != nullptr; }
+    // Filter Factory : sous-menu du menu Filtre (catégorie du filtre), comme dans Photoshop
+    const std::string& category() const { return category_; }
 
     const Manifest& manifest() const { return manifest_; }
     const std::string& id() const { return manifest_.id; }
@@ -96,8 +106,14 @@ public:
     // parallèle ; canvasW × canvasH : taille du document. Les valeurs non finies gardent l'ancienne valeur, tout
     // est ramené entre 0 et 1 (document 8 bits). En cas d'erreur, px n'est pas modifié. Avec clip (dans px), seule
     // cette zone est calculée, le reste sert de contexte. cancel arrête le calcul entre deux bandes (rend faux).
+    // planes (Filter Factory) : 1 pour un masque ou une couche, 3 pour un calque sans transparence (arrière-plan), 4
+    // sinon ; X × Y est la taille de px (la zone filtrée : la sélection, ou toute la zone de travail).
     bool apply(FloatImage& px, int w, int h, int x0, int y0, int canvasW, int canvasH, const json::Value& params, Error* error,
-               const Rect* clip = nullptr, const std::atomic<bool>* cancel = nullptr) const;
+               const Rect* clip = nullptr, const std::atomic<bool>* cancel = nullptr, int planes = 4) const;
+    // Filter Factory, pour l'aperçu : in est toute la zone filtrée (w × h, RVBA 8 bits non prémultiplié) ; seuls les
+    // pixels (ox + i·step, oy + j·step) sont calculés, dans out (ow × oh × 4), avec les coordonnées de la pleine taille
+    bool applySampled(const uint8_t* in, int w, int h, int planes, const json::Value& params, int ox, int oy, int ow, int oh, int step,
+                      uint8_t* out, Error* error, const std::atomic<bool>* cancel = nullptr) const;
 
     struct Module; // module chargé par WAMR (plugin.cpp)
 
@@ -109,6 +125,10 @@ private:
     size_t memoryBytes_ = 0; // mémoire linéaire au plus, par instance : la limite, ou moins si le module le déclare
     std::string source_;
     std::unique_ptr<Module> module_;
+    std::shared_ptr<const ff::Program> ff_; // filtre Filter Factory (sans module WebAssembly)
+    std::array<int, 8> ffValues_{};         // ses curseurs, pour ceux que la boîte ne montre pas
+    std::string category_;
+    std::optional<std::array<int, 8>> ffControls(const json::Value& params, Error* error) const;
 };
 
 // Les modules installés, pour tout le processus (comme Photoshop) : triés par identifiant ; un module de même
@@ -120,14 +140,15 @@ std::vector<std::shared_ptr<Plugin>> list();
 bool remove(const std::string& id);
 uint64_t revision(); // change à chaque installation ou retrait
 void clear();
-// Lit un fichier .wasm (un fichier ordinaire, sous la taille limite) et le charge
+// Lit un fichier .wasm, ou un filtre Filter Factory (.8bf, .afs, .txt, .pff), et le charge
 std::shared_ptr<Plugin> loadFile(const std::string& path, const Limits& limits, Error* error);
+bool filterFactoryFile(const std::string& path); // d'après l'extension
 struct FolderReport {
     std::vector<std::string> loaded;                          // identifiants installés
     std::vector<std::pair<std::string, std::string>> failed; // (fichier, erreur)
 };
-// Installe tous les *.wasm du dossier (pas les sous-dossiers), dans l'ordre des noms ; un mauvais module est
-// signalé et sauté
+// Installe tous les *.wasm du dossier (pas les sous-dossiers), les .8bf, .afs, .pff et les .txt de Filter Factory,
+// dans l'ordre des noms ; un mauvais module est signalé et sauté
 FolderReport loadFolder(const std::string& dir);
 } // namespace registry
 

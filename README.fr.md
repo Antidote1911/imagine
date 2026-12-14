@@ -238,9 +238,13 @@ lancement).
   plusieurs échelles : zoom et défilement fluides sur les grandes images
 - Modules externes WebAssembly (filtres), avec l'interface de PhotoCraft (ABI v1 : le même `.wasm` marche dans les
   deux), exécutés dans un bac à sable (interpréteur WAMR : aucun import, budgets d'instructions, de mémoire et de
-  temps) : Filtre › Modules externes (Installer un module externe…, Afficher le dossier des modules externes), boîte
+  temps) : Filtre › Modules externes, Modules externes › Gérer les modules
+  externes… (installer, activer, désinstaller), boîte
   construite d'après le manifeste avec aperçu navigable et séparateur avant/après, Edition › Préférences › Modules externes › Dossier de
   modules externes supplémentaires. Voir [docs/plugins.fr.md](docs/plugins.fr.md)
+- Filtres Filter Factory : les formules des filtres `.8bf` produits par Filter Factory d'Adobe (jamais leur code) et
+  des fichiers de réglages `.afs`, interprétées comme Filter Factory 3.0.4 ; un sous-menu de Filtre par catégorie,
+  comme dans Photoshop. Voir [docs/plugins.fr.md](docs/plugins.fr.md#filtres-filter-factory)
 - Le module [Retouche beauté](examples/plugins/beauty-retouch-c) corrige le teint, les rougeurs et les brillances sur une copie du calque : lissage fin, moyen et large, masque de peau réglable et affichable.
 - Les menus plus hauts que l'écran défilent (flèches en haut et en bas) au lieu de dépasser en bas
 - Format à calques `.imagine` (calques, positions, masques, sélection)

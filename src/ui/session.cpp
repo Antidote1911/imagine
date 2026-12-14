@@ -4451,6 +4451,13 @@ bool Session::filterKeepsAlpha() const
     return grayTarget() || !layer || layer->transparencyLocked();
 }
 
+int Session::filterPlanes() const
+{
+    if (grayTarget()) return 1;
+    const img::Layer* layer = doc_.activeLayer();
+    return layer && layer->background ? 3 : 4;
+}
+
 bool Session::applyFilterNow(const Filter& filter, const QString& label, bool layerCopy)
 {
     if (!canAdjust(layerCopy)) return false;

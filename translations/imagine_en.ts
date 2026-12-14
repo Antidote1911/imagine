@@ -5423,20 +5423,12 @@ Do you want to continue?</translation>
         <translation>Plug-ins not loaded: %1</translation>
     </message>
     <message>
-        <source>Installer un module externe…</source>
-        <translation>Install Plug-in…</translation>
-    </message>
-    <message>
         <source>Installer un module externe</source>
         <translation>Install Plug-in</translation>
     </message>
     <message>
-        <source>Modules WebAssembly (*.wasm)</source>
-        <translation>WebAssembly Modules (*.wasm)</translation>
-    </message>
-    <message>
-        <source>Afficher le dossier des modules externes</source>
-        <translation>Show Plug-ins Folder</translation>
+        <source>Modules WebAssembly et filtres Filter Factory (*.wasm *.8bf *.afs *.pff *.txt)</source>
+        <translation>WebAssembly Modules and Filter Factory Filters (*.wasm *.8bf *.afs *.pff *.txt)</translation>
     </message>
     <message>
         <source>Aucun module externe installé</source>
@@ -5449,6 +5441,74 @@ Do you want to continue?</translation>
     <message>
         <source>Module externe installé : %1</source>
         <translation>Plug-in installed: %1</translation>
+    </message>
+    <message>
+        <source>Module externe désinstallé : %1</source>
+        <translation>Plug-in uninstalled: %1</translation>
+    </message>
+    <message>
+        <source>Gérer les modules externes</source>
+        <translation>Manage Plugins</translation>
+    </message>
+    <message>
+        <source>Nom</source>
+        <translation>Name</translation>
+    </message>
+    <message>
+        <source>Type</source>
+        <translation>Type</translation>
+    </message>
+    <message>
+        <source>Version</source>
+        <translation>Version</translation>
+    </message>
+    <message>
+        <source>Auteur</source>
+        <translation>Author</translation>
+    </message>
+    <message>
+        <source>Fichier</source>
+        <translation>File</translation>
+    </message>
+    <message>
+        <source>Aucun module externe installé. Les filtres WebAssembly (.wasm) et Filter Factory (.8bf, .afs, .pff, .txt) s&apos;installent avec « Installer… ».</source>
+        <translation>No plug-ins installed. WebAssembly (.wasm) and Filter Factory (.8bf, .afs, .pff, .txt) filters are installed with “Install…”.</translation>
+    </message>
+    <message>
+        <source>Installer…</source>
+        <translation>Install…</translation>
+    </message>
+    <message>
+        <source>Désinstaller</source>
+        <translation>Uninstall</translation>
+    </message>
+    <message>
+        <source>Afficher le dossier</source>
+        <translation>Show Folder</translation>
+    </message>
+    <message>
+        <source>Fermer</source>
+        <translation>Close</translation>
+    </message>
+    <message>
+        <source>Filter Factory</source>
+        <translation>Filter Factory</translation>
+    </message>
+    <message>
+        <source>WebAssembly</source>
+        <translation>WebAssembly</translation>
+    </message>
+    <message>
+        <source>Ce module vient d&apos;un dossier supplémentaire (Préférences › Modules externes) : retirez-le de ce dossier</source>
+        <translation>This plug-in comes from an additional folder (Preferences › Plug-ins): remove it from that folder</translation>
+    </message>
+    <message>
+        <source>Désinstaller « %1 » ? Son fichier est supprimé du dossier des modules externes.</source>
+        <translation>Uninstall “%1”? Its file is deleted from the plug-ins folder.</translation>
+    </message>
+    <message>
+        <source>%1 ne peut pas être supprimé</source>
+        <translation>%1 cannot be deleted</translation>
     </message>
     <message>
         <source>Nuages par différence</source>
@@ -8255,6 +8315,21 @@ Do you want to continue?</translation>
     <message>
         <source>%1 (%2 × %3 pixels)</source>
         <translation>%1 (%2 × %3 pixels)</translation>
+    </message>
+</context>
+<context>
+    <name>PluginPreview</name>
+    <message>
+        <source>Avant</source>
+        <translation>Before</translation>
+    </message>
+    <message>
+        <source>Après</source>
+        <translation>After</translation>
+    </message>
+    <message>
+        <source>Calcul…</source>
+        <translation>Computing…</translation>
     </message>
 </context>
 <context>
@@ -14547,6 +14622,90 @@ Data points must be set before measurements can be recorded.</translation>
         <translation>memory budget (band too large)</translation>
     </message>
     <message>
+        <source>variable « %1 » inconnue</source>
+        <translation>unknown variable “%1”</translation>
+    </message>
+    <message>
+        <source>nom « %1 » inconnu</source>
+        <translation>unknown name “%1”</translation>
+    </message>
+    <message>
+        <source>caractère « %1 » interdit</source>
+        <translation>disallowed character “%1”</translation>
+    </message>
+    <message>
+        <source>formule vide</source>
+        <translation>empty formula</translation>
+    </message>
+    <message>
+        <source>texte inattendu</source>
+        <translation>unexpected text</translation>
+    </message>
+    <message>
+        <source>« : » attendu</source>
+        <translation>“:” expected</translation>
+    </message>
+    <message>
+        <source>formule trop imbriquée</source>
+        <translation>formula nested too deeply</translation>
+    </message>
+    <message>
+        <source>trop de parenthèses ou d&apos;appels imbriqués</source>
+        <translation>too many nested parentheses or function calls</translation>
+    </message>
+    <message>
+        <source>« ) » attendue</source>
+        <translation>“)” expected</translation>
+    </message>
+    <message>
+        <source>« ( » attendue après « %1 »</source>
+        <translation>“(” expected after “%1”</translation>
+    </message>
+    <message>
+        <source>« %1 » demande %2 arguments</source>
+        <translation>“%1” takes %2 arguments</translation>
+    </message>
+    <message>
+        <source>la formule s&apos;arrête trop tôt</source>
+        <translation>the formula ends too early</translation>
+    </message>
+    <message>
+        <source>ce n&apos;est pas un filtre de Filter Factory (aucune ressource PARM : les modules .8bf compilés ne sont pas pris en charge)</source>
+        <translation>not a Filter Factory filter (no PARM resource: compiled .8bf plug-ins are not supported)</translation>
+    </message>
+    <message>
+        <source>ce n&apos;est pas un fichier de réglages de Filter Factory (« %RGB-1.0 » manquant)</source>
+        <translation>not a Filter Factory settings file (“%RGB-1.0” missing)</translation>
+    </message>
+    <message>
+        <source>une formule dépasse 1 023 caractères</source>
+        <translation>a formula exceeds 1,023 characters</translation>
+    </message>
+    <message>
+        <source>il manque des formules (quatre attendues : R, V, B, A)</source>
+        <translation>formulas are missing (four expected: R, G, B, A)</translation>
+    </message>
+    <message>
+        <source>V</source>
+        <translation>G</translation>
+    </message>
+    <message>
+        <source>formule %1 : plus de 1 023 caractères</source>
+        <translation>formula %1: more than 1,023 characters</translation>
+    </message>
+    <message>
+        <source>formule %1, caractère %2 : %3</source>
+        <translation>formula %1, character %2: %3</translation>
+    </message>
+    <message>
+        <source>Table %1</source>
+        <translation>Map %1</translation>
+    </message>
+    <message>
+        <source>Contrôle %1</source>
+        <translation>Control %1</translation>
+    </message>
+    <message>
         <source>pc_alloc a rendu 0 (mémoire insuffisante)</source>
         <translation>pc_alloc returned 0 (out of memory)</translation>
     </message>
@@ -14600,21 +14759,6 @@ Data points must be set before measurements can be recorded.</translation>
     <message>
         <source>fichier.png</source>
         <translation>file.png</translation>
-    </message>
-</context>
-<context>
-    <name>PluginPreview</name>
-    <message>
-        <source>Avant</source>
-        <translation>Before</translation>
-    </message>
-    <message>
-        <source>Après</source>
-        <translation>After</translation>
-    </message>
-    <message>
-        <source>Calcul…</source>
-        <translation>Computing…</translation>
     </message>
 </context>
 </TS>

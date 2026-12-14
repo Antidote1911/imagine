@@ -1862,12 +1862,18 @@ std::optional<LastFilter> runTiles(QWidget* parent, Session* session, const QCol
 
 // ---------------------------------------------------------------- modules externes WebAssembly
 
+namespace {
+// Couches de la cible (Filter Factory), fixées par makePluginFilter pendant son appel : le calcul se fait dans le même
+// fil, et « Dernier filtre » sur un autre calque prend ainsi celles du nouveau
+thread_local int tlsPlanes = 4;
+} // namespace
+
 std::function<void(img::FloatImage&, int, int, int, int)> pluginFilterFn(std::shared_ptr<img::plugin::Plugin> plugin, img::json::Value params,
                                                                         QSize canvas, std::shared_ptr<std::optional<img::plugin::Error>> error)
 {
     return [plugin = std::move(plugin), params = std::move(params), canvas, error](img::FloatImage& px, int w, int h, int x0, int y0) {
         img::plugin::Error e;
-        if (plugin->apply(px, w, h, x0, y0, canvas.width(), canvas.height(), params, &e)) {
+        if (plugin->apply(px, w, h, x0, y0, canvas.width(), canvas.height(), params, &e, nullptr, nullptr, tlsPlanes)) {
             if (error) error->reset();
         } else if (error) {
             *error = e;
@@ -1879,7 +1885,8 @@ Session::Filter makePluginFilter(Session* session, std::function<void(img::Float
                                  std::shared_ptr<std::optional<img::plugin::Error>> error, bool layerCopy, int overlap)
 {
     const bool keepAlpha = session->filterKeepsAlpha();
-    return [keepAlpha, fn = std::move(fn), error, layerCopy, overlap](img::Plane& plane, const img::Rect& whole, const img::Mask& sel) {
+    const int planes = session->filterPlanes();
+    return [keepAlpha, planes, fn = std::move(fn), error, layerCopy, overlap](img::Plane& plane, const img::Rect& whole, const img::Mask& sel) {
         img::Rect doc = whole;
         if (overlap >= 0 && !sel.empty()) {
             // Seule la sélection change : elle et le contexte que le module déclare suffisent
@@ -1889,7 +1896,9 @@ Session::Filter makePluginFilter(Session* session, std::function<void(img::Float
             if (doc.w <= 0 || doc.h <= 0) return img::Rect{};
         }
         const auto before = plane.pixels; // tuiles partagées : sans copie des pixels
+        tlsPlanes = planes;
         const img::Rect changed = img::applyFilter(plane, doc, sel, keepAlpha, fn, layerCopy);
+        tlsPlanes = 4;
         if (error && error->has_value()) {
             plane.pixels = before;
             return img::Rect{};
@@ -1925,14 +1934,16 @@ std::optional<LastFilter> runPluginFilter(QWidget* parent, Session* session, std
     const img::json::Value start = *m.resolve(pluginRememberedParams(*plugin), nullptr);
     // Une commande par paramètre, dans l'ordre du manifeste
     std::vector<std::function<void(img::json::Value&)>> readers;
-    const auto label = [](const std::string& name) {
-        QString l = QString::fromStdString(name);
-        l.replace(QLatin1Char('_'), QLatin1Char(' '));
-        if (!l.isEmpty()) l[0] = l[0].toUpper();
-        return l + QStringLiteral(" :");
-    };
     for (const img::plugin::ParamSpec& p : m.params) {
         const img::json::Value* v = start.find(p.name);
+        // Le libellé du filtre (Filter Factory, vide pour le second curseur d'une table), sinon tiré du nom
+        const auto label = [&p](const std::string& name) {
+            if (p.label) return p.label->empty() ? QString() : QString::fromStdString(*p.label) + QStringLiteral(" :");
+            QString l = QString::fromStdString(name);
+            l.replace(QLatin1Char('_'), QLatin1Char(' '));
+            if (!l.isEmpty()) l[0] = l[0].toUpper();
+            return l + QStringLiteral(" :");
+        };
         switch (p.type) {
         case img::plugin::ParamSpec::Type::Number:
         case img::plugin::ParamSpec::Type::Int: {

@@ -11,7 +11,7 @@ l'avancement. On commence par la base (section 0), puis on remonte la liste.
 - `[x]` fait dans Imagine, `[ ]` à faire.
 - Inventaire tiré du dépôt `storytold/photocraft` : catalogue des menus (670 commandes), liste des outils
   (71), tables de formats, `docs/gaps.md`.
-- Avancement : menus 538/673, outils 68/71.
+- Avancement : menus 539/676, outils 68/71.
 
 ## 0. La base
 
@@ -72,7 +72,7 @@ Fait :
 - [x] Panneau Couleur (cube de teinte) et panneau Nuancier
 - [x] Panneau Calques : filtre, mode de fusion et opacité, verrous et fond, œil à gauche, vignettes, boutons du
       bas dans l'ordre de Photoshop, glisser pour changer l'ordre
-- [x] Les neuf menus de Photoshop complets, en français, commandes non faites grisées
+- [x] Les dix menus de Photoshop complets (Modules externes compris), en français, commandes non faites grisées
 - [x] Menus plus hauts que l'écran : défilement par flèches en haut et en bas, comme Photoshop (style `MenuScrollStyle`
       et garde de hauteur dans `src/ui/theme.cpp`, car X11 rend au menu toute sa hauteur après l'ouverture)
 - [x] Molette : défilement ; Ctrl + molette : défilement horizontal ; Alt + molette : zoom
@@ -100,6 +100,12 @@ Fait :
 
 Écarts qui restent :
 
+- [ ] Menu Modules externes : libellés français déduits de l'anglais (« Panneau Modules externes », « Parcourir les
+      modules externes… », « Gérer les modules externes… »), pas relevés sur un Photoshop français ; la gestion se fait
+      dans une boîte d'Imagine (Photoshop ouvre l'application Creative Cloud)
+- [ ] Filtres Filter Factory : `rst` différent de Filter Factory (comme FilterFoundry) ; filtres protégés de
+      FilterFoundry (OBFS) non lus ; arguments évalués de gauche à droite ; `cnv` borné au rectangle de la sélection ;
+      aperçu de rnd/put différent du résultat (détail en section 5, modules d'extension)
 - [ ] Outil Zoom : vitesses du zoom dynamique (×2 pour 150 px) et du zoom maintenu (×2 en 0,6 s) choisies à l'œil,
       celles de Photoshop ne sont pas connues ; « Redimensionner les fenêtres » n'agit que sur un document flottant
       (comme Photoshop, rien pour un onglet) ; « Zoomer sur le point cliqué » est désactivé par défaut, comme Photoshop
@@ -812,7 +818,7 @@ Reste aussi, pour chaque outil : sa barre d'options, son menu contextuel, ses to
 Pour le pinceau : formes prédéfinies, forme importée d'une image (`.abr`), texture, forme double, pose du
 pinceau (dynamique de forme, diffusion, dynamique de la couleur, transfert, lissage et symétrie sont faits).
 
-## 3. Menus (671 commandes)
+## 3. Menus (676 commandes)
 
 Toutes les commandes sont dans les menus d'Imagine, dans l'ordre de Photoshop ; celles qui ne sont pas
 faites sont grisées. Les libellés viennent de `tools/menus_fr.tsv` (vocabulaire de la version française
@@ -1632,6 +1638,14 @@ de Photoshop, à relire avec un vrai Photoshop français sous les yeux).
 - [x] Nouvelle disposition de repères…
 - [x] Nouveaux repères d'après la forme
 
+### Menu Modules externes — 3 commandes
+
+Entre Affichage et Fenêtre, comme dans Photoshop depuis la version 22 (absent du catalogue de PhotoCraft).
+
+- [ ] Panneau Modules externes (modules UXP : hors de portée)
+- [ ] Parcourir les modules externes… (boutique d'Adobe : pas d'équivalent)
+- [x] Gérer les modules externes… (liste, activer ou désactiver, installer, désinstaller, afficher le dossier)
+
 ### Menu Fenêtre — 63 commandes
 
 
@@ -1718,6 +1732,7 @@ de Photoshop, à relire avec un vrai Photoshop français sous les yeux).
 | PDF Photoshop | pages en pixels | à faire |
 | Camera Raw (DNG, NEF, ARW, RAF, 3FR…) | partiel | à faire |
 | AVIF, JPEG XL, JPEG 2000, EPS, PCX, CR3 Canon | absents de PhotoCraft | à faire : occasion de faire mieux |
+| Filtres Filter Factory : `.8bf` autonomes, réglages `.afs`, `.txt`, `.pff` | absents de PhotoCraft | formules lues et interprétées (Filtre › catégorie) |
 | Préréglages : `.abr` formes, `.atn` actions, `.asl` styles, `.grd` dégradés, `.aco`/`.ase` nuanciers, `.pat` motifs | partiel | à faire |
 
 ## 5. Autres grands blocs de PhotoCraft
@@ -1745,8 +1760,8 @@ de Photoshop, à relire avec un vrai Photoshop français sous les yeux).
           répétés), zone `content` ou `canvas`, `_image` dans les paramètres ; NaN : ancienne valeur ; sélection
           appliquée par l'hôte
     - [x] Interface : sous-menu Filtre › Modules externes en bas du menu Filtre, comme PhotoCraft (modules par nom,
-          « … » quand il y a des réglages, puis « Installer un module externe… » qui vérifie et copie le module dans le
-          dossier d'Imagine, et « Afficher le dossier des modules externes »), boîte générée depuis le manifeste avec valeurs retenues et grand
+          « … » quand il y a des réglages) ; menu Modules externes › Gérer les modules externes… (installer : vérifie
+          et copie le module dans le dossier d'Imagine ; activer ou désactiver ; désinstaller ; afficher le dossier), boîte générée depuis le manifeste avec valeurs retenues et grand
           aperçu (`src/ui/pluginpreview.cpp` : zoom, déplacement, séparateur avant/après ; zone visible seule, à la
           résolution affichée, dans un fil à part, longueurs `px` réduites d'autant comme PhotoCraft), Dernier filtre ;
           avec une sélection, seuls sa zone et le contexte `overlap` sont calculés ;
@@ -1761,17 +1776,45 @@ de Photoshop, à relire avec un vrai Photoshop français sous les yeux).
           appel en cours ; le budget d'instructions borne chaque bande) ; budget d'instructions plafonné à 2³¹ − 1
           par appel (compteur 32 bits de WAMR) ; une cible masque ou couche alpha arrive en RVBA (PhotoCraft : une
           couche de gris) ; l'aperçu montre le calque seul, dans la boîte et non sur le document ; pas de filtres dynamiques ni d'actions (absents d'Imagine)
-  - [ ] **2. Filtres Filter Factory** : interpréteur du langage de formules (`r g b a x y ctl(n)`…) et extraction
+  - [x] **2. Filtres Filter Factory** : interpréteur du langage de formules (`r g b a x y ctl(n)`…) et extraction
         de la formule des `.8bf` produits par Filter Factory, sans exécuter leur code (comme FilterFoundry).
-        Multiplateforme et sans risque.
+        Cœur sans Qt dans `src/core/filterfactory.cpp`, branché sur le registre des modules (`Plugin::loadFilterFactory`).
+    - [x] Lecture : ressource PARM cherchée dans tout le `.8bf` (Photoshop et Premiere, Windows et Mac OS : chaînes C en
+          Windows-1252 ou Pascal en Mac OS Roman), fichiers de réglages `.afs`, `.txt` (`%RGB-1.0`) et `.pff` (ordre de
+          Premiere) ; dossiers de modules et « Installer un module externe… » les acceptent
+    - [x] Langage de FilterFoundry (parser.y, lexer.l) : priorités, virgule séparateur ou opérateur, `?:`, `//`,
+          hexadécimal, `t` ; entiers de 32 bits, division par zéro : 0 ; variables et fonctions de Filter Factory 3.0.4
+          pour Windows avec ses tables (cos, c2d, c2m) et ses arrondis (rnd, rst, sqr, tan, r2x, rad, d, m, M, i, u, v,
+          get) ; ajouts de FilterFoundry (rmax…, pow, sqrt, src0…)
+    - [x] Menu Filtre : un sous-menu par catégorie en bas du menu (ou le sous-menu existant de ce nom), comme
+          Photoshop ; boîte des curseurs utilisés (noms du filtre ; une table : deux curseurs sous son nom) si le
+          filtre la demande, sinon application directe ; aperçu échantillonné à la pleine taille ; Dernier filtre
+    - [x] Zone et couches comme Photoshop : X × Y = rectangle de la sélection ou zone de travail ; 4 couches pour un
+          calque, 3 pour l'arrière-plan, 1 pour un masque ou une couche alpha ; rnd, rst et put calculés dans l'ordre
+    - [x] Tests : `tests/ffbuilder.h` fabrique des `.8bf` (Windows, Mac OS, Premiere) et des `.afs`
+    - [x] Vérifié sur les cas de test de FilterFoundry (non copiés dans le dépôt, GPL) : 24 des 31 images produites par
+          Filter Factory sont rendues au pixel près ; `factory30.8bf` (Filter Factory 3.0) et les filtres autonomes de
+          FilterFoundry 1.6 et 1.7 sont lus ; les 70 `.afs` valides s'analysent. Trois règles de Filter Factory que
+          FilterFoundry ne suit pas y ont été prises : `?:`, `&&` et `||` évaluent tous leurs opérandes ; `map` d'une
+          courbe descendante compte depuis le haut ; `dmin`, `dmax`, `umin`… valent 0 et 1024 ou 255
+    - [ ] Écarts : `rst` suit FilterFoundry, qui ne reproduit pas Filter Factory (images rst_1 à rst_6 différentes ;
+          l'algorithme n'est pas connu) ; les filtres autonomes protégés de FilterFoundry (ressource OBFS chiffrée) ne
+          sont pas lus ; les arguments d'une fonction sont évalués de gauche à droite (l'ordre de Filter Factory,
+          compilé en C, n'est pas connu ; il ne compte qu'avec put ou rnd dans les arguments) ; `cnv` au bord de la
+          sélection répète le bord du rectangle (Photoshop peut donner les pixels autour) ; avec rnd ou put, l'aperçu
+          échantillonné ne suit pas la même suite que le résultat (comme FilterFoundry) ; un fichier de réglages n'a
+          pas de noms de curseurs (« Contrôle n », « Table n »)
   - [ ] **3. Vrais `.8BF`** (plus tard, Windows d'abord ; Linux par un processus Wine) : hôte dans un processus
         séparé, pixels en mémoire partagée (comme PSFilterPdn pour Paint.NET) ; lecture des PIPL, `FilterRecord`,
         fonctions de rappel, suites PICA ; catégorie PIPL = sous-menu du menu Filtre. Compatibilité partielle : les
         gros modules du commerce vérifient souvent qu'ils tournent dans Photoshop. Vérifier la licence des en-têtes
         du SDK Adobe, ou repartir de la documentation. PhotoCraft ne le fait pas.
   - Hors de portée : panneaux CEP/UXP (applications JavaScript qui demandent l'API de script de Photoshop).
-  - À vérifier : le menu principal « Modules externes » de Photoshop (versions récentes, UXP) manque dans
-    `tools/photoshop_menus.tsv`.
+  - [x] Menu principal « Modules externes » de Photoshop (versions récentes, UXP), entre Affichage et Fenêtre :
+        « Gérer les modules externes… » liste les modules WebAssembly et Filter Factory, les active ou les
+        désactive (retenu), les installe et les désinstalle ; l'installation a quitté le sous-menu Filtre › Modules
+        externes. Écarts : libellés français déduits (pas relevés sur un Photoshop français) ; le panneau et
+        « Parcourir » restent grisés (modules UXP, boutique d'Adobe)
 - [ ] Impression
 - [x] Traductions : français (langue des sources) et anglais (`translations/imagine_en.ts`), choix dans
       Préférences › Interface ; les autres langues de PhotoCraft (12) restent à faire

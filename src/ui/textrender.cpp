@@ -3,6 +3,7 @@
 #include "core/warp.h"
 
 #include <QFontDatabase>
+#include <QFontInfo>
 #include <QFontMetricsF>
 #include <QImage>
 #include <QGlyphRun>
@@ -61,9 +62,14 @@ double shiftOf(const img::TextContent& t)
 
 } // namespace
 
+QString defaultFontFamily()
+{
+    return QFontInfo(QFontDatabase::systemFont(QFontDatabase::GeneralFont)).family();
+}
+
 QFont textFont(const img::TextContent& t)
 {
-    const QString family = t.family.empty() ? QFontDatabase::systemFont(QFontDatabase::GeneralFont).family() : QString::fromStdString(t.family);
+    const QString family = t.family.empty() ? defaultFontFamily() : QString::fromStdString(t.family);
     QFont f = t.style.empty() ? QFont(family) : QFontDatabase::font(family, QString::fromStdString(t.style), 12);
     if (f.family().isEmpty()) f = QFont(family);
     // Corps : échelle verticale, exposant ou indice ; l'échelle horizontale par l'étirement de la police

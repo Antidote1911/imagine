@@ -491,6 +491,8 @@ public:
     void endFade(bool keep);
     // Un filtre garde l'alpha de la cible : masque de fusion, pixels transparents verrouillés, arrière-plan
     bool filterKeepsAlpha() const;
+    // Couches données à un filtre Filter Factory : 1 (masque, couche alpha), 3 (arrière-plan, sans transparence) ou 4
+    int filterPlanes() const;
     bool equalize(bool wholeLayer);
     // Aperçu d'un réglage pendant sa boîte de dialogue : chaque appel repart des pixels d'avant ; endPreview
     // garde le résultat (un état d'historique) ou rend les pixels d'avant

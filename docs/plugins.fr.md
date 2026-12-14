@@ -3,23 +3,29 @@
 [English](plugins.md)
 
 Imagine exécute des **filtres écrits en WebAssembly**, avec la même interface que PhotoCraft (ABI v1) : un
-fichier `.wasm` fait pour l'un marche dans l'autre. Les modules externes natifs de Photoshop (`.8bf`, CEP, UXP)
-ne sont pas pris en charge.
+fichier `.wasm` fait pour l'un marche dans l'autre. Il exécute aussi les formules des [filtres Filter Factory](#filtres-filter-factory)
+(`.8bf`, `.afs`). Les autres modules externes natifs de Photoshop (`.8bf` compilés, CEP, UXP) ne sont pas pris en charge.
 
 ## Installation
 
-- **Filtre › Modules externes › Installer un module externe…** : vérifie le module puis le copie dans le dossier
-  des modules externes d'Imagine (un module de même identifiant est remplacé), ou
-- déposer soi-même les fichiers `*.wasm` dans ce dossier (**Filtre › Modules externes › Afficher le dossier des
-  modules externes** : (`~/.local/share/Imagine/Imagine/plugins`
-  sous Linux, `%APPDATA%\Imagine\Imagine\plugins` sous Windows), ou
+- **Modules externes › Gérer les modules externes… › Installer…** : vérifie le module puis le copie dans le
+  dossier des modules externes d'Imagine (un module de même identifiant est remplacé), ou
+- déposer soi-même les fichiers `*.wasm` dans ce dossier (**Afficher le dossier** dans la même boîte :
+  `~/.local/share/Imagine/Imagine/plugins` sous Linux, `%APPDATA%\Imagine\Imagine\plugins` sous Windows), ou
 - choisir un dossier dans **Edition › Préférences › Modules externes › Dossier de modules externes
   supplémentaires**, comme dans Photoshop.
 
 Les deux dossiers sont lus au lancement et à chaque changement de la préférence (sans les sous-dossiers). Un
 fichier qui n'est pas un module valide est sauté et nommé dans la barre d'état. Les filtres installés sont dans
-**Filtre › Modules externes**, en bas du menu Filtre, par ordre alphabétique, au-dessus de « Installer un module
-externe… » (comme PhotoCraft). Un filtre à réglages ouvre une boîte construite
+**Filtre › Modules externes**, en bas du menu Filtre, par ordre alphabétique (comme PhotoCraft).
+
+**Modules externes › Gérer les modules externes…** (le menu Modules externes de Photoshop, entre Affichage et
+Fenêtre) liste les modules installés : nom, type, version, auteur, fichier. Décocher un module le désactive : il reste
+dans son dossier mais quitte les menus, y compris aux lancements suivants. **Désinstaller** supprime son fichier du
+dossier d'Imagine ; un module d'un dossier supplémentaire se retire de ce dossier. « Panneau Modules externes » et
+« Parcourir les modules externes… », qui servent dans Photoshop aux modules UXP et à la boutique d'Adobe, sont grisés.
+
+Un filtre à réglages ouvre une boîte construite
 d'après son manifeste ; ses valeurs sont retenues. Son aperçu montre le calque : molette pour zoomer, glisser pour
 se déplacer, **Ajuster**, **100 %**, et une ligne **Avant/après** à tirer à gauche ou à droite (double-clic : au
 milieu). Il ne calcule que la zone visible, à la résolution affichée ; le document change à OK. Filtre › Dernier filtre
@@ -73,6 +79,40 @@ réduit, les réglages `unit: "px"` et `_image` sont réduits d'autant (entiers 
 L’extension facultative du manifeste `"imagineLayerCopy": true` demande à Imagine de conserver la source et de
 placer le résultat sur une copie du calque de pixels, en un état d’historique. Elle cible la couche composite
 RVB. Les hôtes ABI v1 qui ignorent cette extension appliquent le filtre selon leurs règles habituelles.
+
+## Filtres Filter Factory
+
+Imagine exécute aussi les filtres faits avec **Filter Factory** d'Adobe (le module à formules livré avec Photoshop 3
+à 5). Seules leurs formules sont lues et interprétées : le code d'un fichier `.8bf` n'est jamais chargé ni exécuté.
+
+- **Filtres `.8bf` produits par Filter Factory** (filtres autonomes « Créer… », pour Windows ou Mac OS, et ceux
+  du Filter Factory de Premiere) : Imagine cherche dans le fichier la ressource PARM qui garde les quatre formules,
+  le titre, la catégorie, le copyright, les noms et valeurs des curseurs. Tout autre `.8bf` (un module compilé) est
+  refusé et nommé dans la barre d'état. Les filtres autonomes enregistrés par FilterFoundry avec protection
+  (données chiffrées) ne sont pas lus.
+- **Fichiers de réglages** `.afs` et `.txt` (première ligne `%RGB-1.0`, huit valeurs de curseurs, puis les quatre
+  formules, chacune terminée par une ligne vide) et `.pff` (Premiere : bleu, vert, rouge, alpha) : le titre est le
+  nom du fichier, la catégorie « Filter Factory », et la boîte montre les curseurs que les formules lisent
+  (Contrôle 0 à 7, Table 0 à 3).
+
+Ils s'installent comme les modules WebAssembly (Gérer les modules externes… › Installer…, dossier des modules externes, dossier
+supplémentaire). Comme dans Photoshop, chaque filtre est dans un sous-menu du menu Filtre au nom de sa catégorie, en
+bas du menu (ou dans le sous-menu existant de ce nom). Un filtre créé avec boîte de réglages montre ses curseurs (une
+table montre ses deux curseurs sous son nom) et le même aperçu que les autres modules ; sinon, il s'applique tout de
+suite avec ses valeurs. Filtre › Dernier filtre le refait.
+
+Le langage suit Filter Factory 3.0.4 pour Windows, avec les tables et les arrondis relevés par FilterFoundry :
+entiers de 32 bits (une division par zéro donne 0), les opérateurs du C avec les priorités de Filter Factory
+(`&& ||` au même niveau, `& ^ |` au suivant ; comme dans Filter Factory, `?:`, `&&` et `||` évaluent toujours tous
+leurs opérandes), `?:`, la virgule, les commentaires `//`, les constantes hexadécimales ;
+les variables `r g b a c i u v x y z X Y Z d D m M R G B A C I U V` ; les fonctions `src rad ctl val map min max abs
+add sub dif rnd mix scl sqr sin cos tan r2x r2y c2d c2m get put cnv rst`. Les ajouts de FilterFoundry sont aussi
+compris (`rmax`, `xmin`…, `pow`, `sqrt`, `src0`, `cnv1`…). X × Y est le rectangle de la sélection, ou toute la zone
+de travail ; un calque donne quatre couches, l'arrière-plan trois (`a` vaut 0 et l'alpha est gardé), un masque de
+fusion ou une couche alpha une seule (le gris, dans `r`). Un filtre qui emploie `rnd`, `rst` ou `put` est calculé
+pixel par pixel dans l'ordre, sur un seul cœur, pour donner chaque fois la même image ; les autres utilisent tous
+les cœurs. `rst` (fonction non documentée) suit FilterFoundry, qui ne reproduit pas exactement Filter Factory. L'aperçu calcule un pixel de la pleine taille par pixel affiché : `x`, `y`, `X`, `Y` et `src` gardent leur
+sens à tous les zooms.
 
 ## Exemples
 

@@ -38,6 +38,13 @@ PhotoCraft (crates/plugins, docs/plugins.md) ; module d'essai tests/fixtures/inv
 examples/plugins/invert-rs de PhotoCraft ; MIT ou Apache 2.0, Copyright (c) 2026 ArtCraft Team and the PhotoCraft
 contributors.
 
+Filtres Filter Factory (src/core/filterfactory.cpp) : les tables de src/core/filterfactory_tables.inc (cosinus, arc
+tangente et distance de Filter Factory 3.0.4 pour Windows) sont reprises de FilterFoundry
+(https://github.com/danielmarschall/filter_foundry, funcs.c), qui les a relevées dans le binaire d'Adobe ;
+FilterFoundry est sous GPL 2 ou ultérieure, Copyright (C) 2003-2009 Toby Thain, (C) 2018-2024 Daniel Marschall.
+La lecture de la ressource PARM, le langage et les fonctions sont écrits pour Imagine et reproduisent le comportement
+de Filter Factory tel que FilterFoundry l'a relevé (PARM.h, read.c, parser.y, lexer.l, node.c, funcs.c, process.c).
+
 Formes prédéfinies (src/core/shapelibrary.cpp) : dessinées pour PhotoCraft (crates/engine-core/src/presets/shapes.rs),
 MIT ou Apache 2.0, Copyright (c) 2026 ArtCraft Team and the PhotoCraft contributors.
 

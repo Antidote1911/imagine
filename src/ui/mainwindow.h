@@ -365,8 +365,15 @@ public:
     static QString pluginsFolder(); // dossier des modules externes d'Imagine (données de l'application)
     void loadPlugins(bool force = false);
     void runPlugin(const QString& id);
-    // Filtre › Modules externes › Installer un module externe… : vérifiés, copiés dans pluginsFolder(), chargés
+    // Modules externes › Gérer les modules externes… › Installer… : vérifiés, copiés dans pluginsFolder(), chargés
     bool installPlugins(const QStringList& files);
+    // Désinstaller : le fichier est retiré du dossier des modules externes d'Imagine (pas d'un dossier supplémentaire)
+    bool uninstallPlugin(const QString& id);
+    // Activé ou désactivé (retenu d'une séance à l'autre) : un module désactivé reste dans son dossier, hors des menus
+    void setPluginEnabled(const QString& id, bool on);
+    // Les modules chargés, puis les désactivés, chacun avec son état
+    std::vector<std::pair<std::shared_ptr<img::plugin::Plugin>, bool>> pluginList() const;
+    void managePluginsDialog();
 private:
     void fillPluginMenu();
     // Après un filtre de module externe : en cas d'erreur, l'état d'historique ajouté est retiré et l'erreur montrée
@@ -375,8 +382,10 @@ private:
     QMenu* pluginMenu_ = nullptr;   // Filtre › Modules externes
     QAction* pluginNone_ = nullptr; // « Aucun module externe installé »
     QList<QAction*> pluginActions_;
+    QList<QObject*> ffMenuItems_;   // filtres Filter Factory : sous-menus de catégorie et séparateurs ajoutés au menu Filtre
     uint64_t pluginRevision_ = UINT64_MAX;
     QString pluginFolders_; // dossiers chargés (pour ne relire qu'au changement)
+    std::vector<std::shared_ptr<img::plugin::Plugin>> disabledPlugins_; // lus mais retirés du registre
     void repeatFilter();
     void renderClouds(bool difference);
     std::optional<LastFilter> lastFilter_;

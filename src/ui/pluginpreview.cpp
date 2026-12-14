@@ -57,6 +57,21 @@ PluginPreview::PluginPreview(Session* session, std::shared_ptr<img::plugin::Plug
     const img::Plane* target = session->paintTarget();
     QImage full(bounds_.w, bounds_.h, QImage::Format_RGBA8888_Premultiplied);
     target->pixels.readRect(bounds_.translated(-target->x, -target->y), full.bits(), full.bytesPerLine());
+    if (plugin_->filterFactory()) {
+        planes_ = session->filterPlanes();
+        ffRect_ = {0, 0, bounds_.w, bounds_.h};
+        if (!selection_.empty()) ffRect_ = intersect(ffRect_, selection_.bounds().translated(-bounds_.x, -bounds_.y));
+        ffInput_.resize(static_cast<size_t>(ffRect_.w) * static_cast<size_t>(ffRect_.h) * 4);
+        img::parallelFor(static_cast<size_t>(ffRect_.h), [&](size_t y) {
+            const uint8_t* in = full.constScanLine(ffRect_.y + static_cast<int>(y)) + 4 * ffRect_.x;
+            uint8_t* o = &ffInput_[y * static_cast<size_t>(ffRect_.w) * 4];
+            for (int x = 0; x < ffRect_.w; ++x, in += 4, o += 4) {
+                const int a = in[3];
+                for (int c = 0; c < 3; ++c) o[c] = a ? static_cast<uint8_t>(std::min(255L, std::lround(in[c] * 255.0 / a))) : 0;
+                o[3] = static_cast<uint8_t>(a);
+            }
+        });
+    }
     levels_.push_back(std::move(full));
     while (std::max(levels_.back().width(), levels_.back().height()) > 256) levels_.push_back(halved(levels_.back()));
 
@@ -290,24 +305,39 @@ PluginPreview::Result PluginPreview::compute(int level, img::Rect area, const im
     }
     const QImage& source = levels_[static_cast<size_t>(level)];
     const img::plugin::Manifest& m = plugin_->manifest();
-    const img::Rect context = intersect({area.x - m.overlap, area.y - m.overlap, area.w + 2 * m.overlap, area.h + 2 * m.overlap},
-                                        {0, 0, source.width(), source.height()});
-    img::FloatImage px(static_cast<size_t>(context.w) * static_cast<size_t>(context.h) * 4);
-    img::parallelFor(static_cast<size_t>(context.h), [&](size_t y) {
-        const uint8_t* in = source.constScanLine(context.y + static_cast<int>(y)) + 4 * context.x;
-        float* o = &px[y * static_cast<size_t>(context.w) * 4];
-        for (int x = 0; x < context.w; ++x, in += 4, o += 4) {
-            const float a = in[3] / 255.0f;
-            for (int c = 0; c < 3; ++c) o[c] = a > 0 ? std::min(1.0f, in[c] / 255.0f / a) : 0.0f;
-            o[3] = a;
-        }
-    });
-    const double scale = 1.0 / (1 << level);
-    const img::Rect clip = area.translated(-context.x, -context.y);
+    img::Rect context, clip;
+    img::FloatImage px;
     img::plugin::Error e;
-    if (!plugin_->apply(px, context.w, context.h, context.x, context.y, source.width(), source.height(), m.scaled(params, scale), &e, &clip, &cancel)) {
-        out.error = e;
-        return out;
+    if (plugin_->filterFactory()) {
+        // Un pixel de la pleine taille par pixel affiché (comme FilterFoundry) : x, y, X, Y et src() gardent leur sens
+        std::vector<uint8_t> o(static_cast<size_t>(area.w) * static_cast<size_t>(area.h) * 4);
+        if (!plugin_->applySampled(ffInput_.data(), ffRect_.w, ffRect_.h, planes_, params, (area.x << level) - ffRect_.x,
+                                   (area.y << level) - ffRect_.y, area.w, area.h, 1 << level, o.data(), &e, &cancel)) {
+            out.error = e;
+            return out;
+        }
+        context = area;
+        clip = {0, 0, area.w, area.h};
+        px.resize(o.size());
+        for (size_t i = 0; i < o.size(); ++i) px[i] = o[i] / 255.0f;
+    } else {
+        context = intersect({area.x - m.overlap, area.y - m.overlap, area.w + 2 * m.overlap, area.h + 2 * m.overlap}, {0, 0, source.width(), source.height()});
+        px.resize(static_cast<size_t>(context.w) * static_cast<size_t>(context.h) * 4);
+        img::parallelFor(static_cast<size_t>(context.h), [&](size_t y) {
+            const uint8_t* in = source.constScanLine(context.y + static_cast<int>(y)) + 4 * context.x;
+            float* o = &px[y * static_cast<size_t>(context.w) * 4];
+            for (int x = 0; x < context.w; ++x, in += 4, o += 4) {
+                const float a = in[3] / 255.0f;
+                for (int c = 0; c < 3; ++c) o[c] = a > 0 ? std::min(1.0f, in[c] / 255.0f / a) : 0.0f;
+                o[3] = a;
+            }
+        });
+        const double scale = 1.0 / (1 << level);
+        clip = area.translated(-context.x, -context.y);
+        if (!plugin_->apply(px, context.w, context.h, context.x, context.y, source.width(), source.height(), m.scaled(params, scale), &e, &clip, &cancel)) {
+            out.error = e;
+            return out;
+        }
     }
     // Comme img::applyFilter : alpha gardé si la transparence est verrouillée, résultat dosé par la sélection
     out.image = QImage(area.w, area.h, QImage::Format_RGBA8888_Premultiplied);

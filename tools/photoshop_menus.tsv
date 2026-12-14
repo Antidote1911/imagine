@@ -746,6 +746,9 @@ View	Clear Slices		view.clearSlices
 View	---		---
 View	Pattern Preview		view.patternPreview
 View	Pixel Art Preview		view.pixelArtPreview
+Plugins	Plugins Panel		plugins.panel
+Plugins	Browse Plugins…		plugins.browse
+Plugins	Manage Plugins…		plugins.manage
 Window/Arrange	Tile All Vertically		window.arrange.tileAllVertically
 Window/Arrange	Tile All Horizontally		window.arrange.tileAllHorizontally
 Window/Arrange	2-up Horizontal		window.arrange.twoUpHorizontal

@@ -218,9 +218,12 @@ change it in Edit › Preferences › Interface › UI Language (takes effect on
 - GPU display (OpenGL), merged image computed in tiles on several cores and at several scales: smooth zoom
   and scrolling on large images
 - WebAssembly filter plug-ins, with PhotoCraft's interface (ABI v1: the same `.wasm` works in both), run in a
-  sandbox (WAMR interpreter: no imports, instruction, memory and time budgets): Filter › Plug-ins (Install
-  Plug-in…, Show Plug-ins Folder), dialog generated from the manifest with a zoomable before/after preview, Edit › Preferences ›
+  sandbox (WAMR interpreter: no imports, instruction, memory and time budgets): Filter › Plug-ins, Plugins ›
+  Manage Plugins… (install, enable, uninstall), dialog generated from the manifest with a zoomable before/after preview, Edit › Preferences ›
   Plug-ins › Additional Plug-ins Folder. See [docs/plugins.md](docs/plugins.md)
+- Filter Factory filters: the formulas of `.8bf` filters made by Adobe's Filter Factory (never their code) and of
+  `.afs` settings files, interpreted as in Filter Factory 3.0.4; one Filter submenu per category, as in Photoshop.
+  See [docs/plugins.md](docs/plugins.md#filter-factory-filters)
 - The [beauty retouch plug-in](examples/plugins/beauty-retouch-c) evens out skin tone, local redness and shine on a separate layer: fine, medium and large smoothing, adjustable skin mask that can be displayed.
 - Menus taller than the screen scroll (arrows at the top and bottom) instead of running off the bottom
 - Layered file format `.imagine` (layers, positions, masks, selection)

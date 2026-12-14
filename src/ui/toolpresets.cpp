@@ -212,7 +212,7 @@ ToolPresetList::ToolPresetList(ToolState* tools, bool compact, QWidget* parent) 
     create->setToolTip(tr("Créer un outil prédéfini"));
     create->setObjectName(QStringLiteral("toolPresetCreate"));
     create->setAutoRaise(true);
-    delete_ = new QToolButton;
+    delete_ = new QToolButton(this); // parent ici : le mode compact ne le place dans aucune mise en page
     delete_->setIcon(icons::get(QStringLiteral("trash-2")));
     delete_->setToolTip(tr("Supprimer l'outil prédéfini"));
     delete_->setObjectName(QStringLiteral("toolPresetDelete"));

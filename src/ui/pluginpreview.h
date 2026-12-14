@@ -92,6 +92,10 @@ private:
     img::Rect bounds_;
     img::Mask selection_;
     bool keepAlpha_ = false;
+    // Filter Factory : la zone filtrée en pleine taille (sélection ou image, dans bounds_), RVBA non prémultiplié
+    std::vector<uint8_t> ffInput_;
+    img::Rect ffRect_;
+    int planes_ = 4;
 
     double scale_ = 1; // pixels de la vue par pixel du document
     QPointF origin_;

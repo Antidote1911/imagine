@@ -749,8 +749,27 @@ struct BandJob {
 } // namespace
 
 bool Plugin::apply(FloatImage& px, int w, int h, int x0, int y0, int canvasW, int canvasH, const json::Value& params, Error* error,
-                   const Rect* clip, const std::atomic<bool>* cancel) const
+                   const Rect* clip, const std::atomic<bool>* cancel, int planes) const
 {
+    if (ff_) {
+        const auto ctl = ffControls(params, error);
+        if (!ctl) return false;
+        if (w <= 0 || h <= 0) return true;
+        const Rect area = clip ? clip->intersected({0, 0, w, h}) : Rect{0, 0, w, h};
+        if (area.empty()) return true;
+        // Le document est en 8 bits : la conversion est exacte
+        std::vector<uint8_t> in(static_cast<size_t>(w) * static_cast<size_t>(h) * 4);
+        for (size_t i = 0; i < in.size(); ++i) in[i] = static_cast<uint8_t>(std::lround(std::clamp(px[i], 0.0f, 1.0f) * 255.0f));
+        std::vector<uint8_t> out(static_cast<size_t>(area.w) * static_cast<size_t>(area.h) * 4);
+        if (!ff_->run(in.data(), w, h, planes, *ctl, area.x, area.y, area.w, area.h, 1, out.data(), cancel))
+            return fail(error, Error::Kind::Failed, "annulé"); // jamais montré
+        for (int y = 0; y < area.h; ++y)
+            for (int x = 0; x < area.w; ++x)
+                for (int c = 0; c < 4; ++c)
+                    px[(static_cast<size_t>(area.y + y) * static_cast<size_t>(w) + static_cast<size_t>(area.x + x)) * 4 + static_cast<size_t>(c)] =
+                        out[(static_cast<size_t>(y) * static_cast<size_t>(area.w) + static_cast<size_t>(x)) * 4 + static_cast<size_t>(c)] / 255.0f;
+        return true;
+    }
     const std::optional<json::Value> resolved = manifest_.resolve(params, error);
     if (!resolved) return false;
     if (w <= 0 || h <= 0) return true;
@@ -894,6 +913,103 @@ bool Plugin::apply(FloatImage& px, int w, int h, int x0, int y0, int canvasW, in
     return true;
 }
 
+// ---------------------------------------------------------------- Filter Factory
+
+namespace {
+
+std::string lowerExtension(const std::string& path)
+{
+    std::string ext = std::filesystem::path(std::u8string(path.begin(), path.end())).extension().string();
+    std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    return ext;
+}
+
+std::string fileStem(const std::string& path)
+{
+    const std::u8string u = std::filesystem::path(std::u8string(path.begin(), path.end())).stem().u8string();
+    return std::string(u.begin(), u.end());
+}
+
+} // namespace
+
+std::shared_ptr<Plugin> Plugin::loadFilterFactory(const std::vector<uint8_t>& bytes, const std::string& fileName, Error* error)
+{
+    const std::string ext = lowerExtension(fileName);
+    std::string why;
+    const std::optional<ff::Parm> parm = ext == ".8bf" ? ff::readPlugin(bytes, &why) : ff::readSettings(bytes, ext == ".pff", &why);
+    if (!parm) {
+        fail(error, Error::Kind::Module, why);
+        return nullptr;
+    }
+    auto program = ff::Program::compile(parm->formula, &why);
+    if (!program) {
+        fail(error, Error::Kind::Module, why);
+        return nullptr;
+    }
+    std::shared_ptr<Plugin> p(new Plugin);
+    p->ff_ = std::move(program);
+    p->ffValues_ = parm->val;
+    p->size_ = bytes.size();
+    Manifest& m = p->manifest_;
+    // Identifiant : « ff. » et le nom du fichier (caractères permis seulement)
+    std::string stem = fileStem(fileName);
+    m.id = "ff.";
+    for (char c : stem) m.id += std::isalnum(static_cast<unsigned char>(c)) || c == '.' || c == '_' || c == '-' ? c : '_';
+    if (m.id.size() > 64) m.id.resize(64);
+    const std::string title = trimName(parm->title);
+    m.name = !parm->settings && printableName(title) ? title : printableName(trimName(stem)) ? trimName(stem) : m.id;
+    m.author = parm->author;
+    m.description = parm->copyright;
+    if (!parm->author.empty() && parm->copyright.find(parm->author) == std::string::npos)
+        m.description += (m.description.empty() ? "" : "\n") + parm->author;
+    m.canvasArea = true; // X × Y : la sélection, ou toute la zone de travail
+    const std::string category = trimName(parm->category);
+    p->category_ = printableName(category) ? category : std::string("Filter Factory");
+    // Les curseurs de la boîte, dans l'ordre : une table (map) montre ses deux curseurs sous son nom
+    std::array<bool, 4> maps = parm->mapUsed;
+    std::array<bool, 8> ctls = parm->ctlUsed;
+    std::array<std::string, 4> mapLabels = parm->mapLabel;
+    std::array<std::string, 8> ctlLabels = parm->ctlLabel;
+    if (parm->settings) { // fichier de réglages : les curseurs que les formules lisent, libellés par défaut
+        maps = p->ff_->mapUsed();
+        ctls = p->ff_->ctlUsed();
+        for (int i = 0; i < 4; ++i) mapLabels[i] = img::arg(img::translate("core", "Table %1"), std::to_string(i));
+        for (int i = 0; i < 8; ++i) ctlLabels[i] = img::arg(img::translate("core", "Contrôle %1"), std::to_string(i));
+    }
+    if (parm->popDialog || parm->settings)
+        for (int i = 0; i < 8; ++i) {
+            const bool inMap = maps[static_cast<size_t>(i / 2)];
+            if (!inMap && !ctls[static_cast<size_t>(i)]) continue;
+            ParamSpec s;
+            s.name = "ctl" + std::to_string(i);
+            s.type = ParamSpec::Type::Int;
+            s.min = 0, s.max = 255, s.def = parm->val[static_cast<size_t>(i)];
+            s.label = inMap ? (i % 2 == 0 ? mapLabels[static_cast<size_t>(i / 2)] : std::string()) : ctlLabels[static_cast<size_t>(i)];
+            m.params.push_back(std::move(s));
+        }
+    return p;
+}
+
+std::optional<std::array<int, 8>> Plugin::ffControls(const json::Value& params, Error* error) const
+{
+    const std::optional<json::Value> resolved = manifest_.resolve(params, error);
+    if (!resolved) return std::nullopt;
+    std::array<int, 8> ctl = ffValues_;
+    for (const ParamSpec& p : manifest_.params)
+        if (const json::Value* v = resolved->find(p.name)) ctl[static_cast<size_t>(std::stoi(p.name.substr(3)))] = static_cast<int>(v->toNumber());
+    return ctl;
+}
+
+bool Plugin::applySampled(const uint8_t* in, int w, int h, int planes, const json::Value& params, int ox, int oy, int ow, int oh, int step,
+                          uint8_t* out, Error* error, const std::atomic<bool>* cancel) const
+{
+    if (!ff_) return fail(error, Error::Kind::Failed, "pas un filtre Filter Factory");
+    const auto ctl = ffControls(params, error);
+    if (!ctl) return false;
+    if (!ff_->run(in, w, h, planes, *ctl, ox, oy, ow, oh, step, out, cancel)) return fail(error, Error::Kind::Failed, "annulé");
+    return true;
+}
+
 // ---------------------------------------------------------------- registre
 
 namespace registry {
@@ -997,9 +1113,15 @@ std::shared_ptr<Plugin> loadFile(const std::string& path, const Limits& limits, 
         fail(error, Error::Kind::Io, img::arg(img::translate("core", "%1 ne peut pas être lu"), path));
         return nullptr;
     }
-    auto plugin = Plugin::load(bytes, limits, error);
+    auto plugin = filterFactoryFile(path) ? Plugin::loadFilterFactory(bytes, path, error) : Plugin::load(bytes, limits, error);
     if (plugin) plugin->setSource(path);
     return plugin;
+}
+
+bool filterFactoryFile(const std::string& path)
+{
+    const std::string ext = lowerExtension(path);
+    return ext == ".8bf" || ext == ".afs" || ext == ".pff" || ext == ".txt";
 }
 
 FolderReport loadFolder(const std::string& dir)
@@ -1011,7 +1133,13 @@ FolderReport loadFolder(const std::string& dir)
     for (fs::directory_iterator it(toPath(dir), ec), end; !ec && it != end; it.increment(ec)) {
         std::string ext = it->path().extension().string();
         std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-        if (ext == ".wasm") files.push_back(it->path());
+        if (ext == ".wasm" || ext == ".8bf" || ext == ".afs" || ext == ".pff") {
+            files.push_back(it->path());
+        } else if (ext == ".txt") { // seulement un fichier de réglages de Filter Factory
+            char head[10] = {};
+            std::ifstream(it->path(), std::ios::binary).read(head, sizeof head);
+            if (ff::looksLikeSettings(std::vector<uint8_t>(head, head + sizeof head))) files.push_back(it->path());
+        }
     }
     std::sort(files.begin(), files.end());
     if (files.size() > 1000) files.resize(1000);

@@ -66,6 +66,7 @@ add_library(imagine_core STATIC
     src/core/filter.h     src/core/filter.cpp
     src/core/json.h       src/core/json.cpp
     src/core/plugin.h     src/core/plugin.cpp
+    src/core/filterfactory.h src/core/filterfactory.cpp
     src/core/retouch.h    src/core/retouch.cpp
     src/core/heal.h       src/core/heal.cpp
     src/core/inpaint.h    src/core/inpaint.cpp

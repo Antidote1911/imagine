@@ -5,6 +5,7 @@
 #include "shapepicker.h"
 
 #include "blendcombo.h"
+#include "textrender.h"
 #include "icons.h"
 
 #include <QBoxLayout>
@@ -3279,7 +3280,7 @@ void OptionsBar::refresh()
     for (const TypePage& p : typePages_) {
         const img::TextContent& t = tools_->text;
         syncing_ = true;
-        const QString family = t.family.empty() ? QFontDatabase::systemFont(QFontDatabase::GeneralFont).family() : QString::fromStdString(t.family);
+        const QString family = t.family.empty() ? defaultFontFamily() : QString::fromStdString(t.family);
         if (p.family->currentFont().family() != family) p.family->setCurrentFont(QFont(family));
         if (p.style->count() == 0 || p.style->property("family").toString() != family) {
             fillTextStyles(p.style, family);

@@ -3,6 +3,7 @@
 #include "wasmbuilder.h"
 #include "theme.h"
 #include "core/plugin.h"
+#include "ffbuilder.h"
 #include <QStatusBar>
 #include <QTemporaryDir>
 #include "blendcombo.h"
@@ -115,6 +116,7 @@
 #include <QKeySequence>
 #include <QLabel>
 #include <QWheelEvent>
+#include <QWidgetAction>
 #include <QFileInfo>
 #include <QTreeWidget>
 #include <QFile>
@@ -182,8 +184,8 @@ private slots:
         QCOMPARE(s->doc().layerCount(), 2);
         QCOMPARE(s->history().count(), 2); // « Nouveau », puis « Nouveau calque »
 
-        // Menus de Photoshop : les neuf menus et Aide ; une commande faite est active, une autre grisée
-        QCOMPARE(w.menuBar()->actions().size(), 10);
+        // Menus de Photoshop : les dix menus (avec Modules externes) et Aide ; une commande faite est active, une autre grisée
+        QCOMPARE(w.menuBar()->actions().size(), 11);
         QCOMPARE(w.menuBar()->actions().first()->text(), QStringLiteral("Fichier"));
         QVERIFY(w.command(QStringLiteral("file.new"))->isEnabled());
         QVERIFY(w.command(QStringLiteral("layer.flattenImage"))->isEnabled());
@@ -2465,6 +2467,11 @@ private slots:
         // Le sélecteur de la barre d'options : actif, avec sa liste
         auto* picker = w.findChild<QToolButton*>(QStringLiteral("toolPresetPicker"));
         QVERIFY(picker && picker->isEnabled() && picker->menu());
+        // Son bouton Supprimer, caché, a un parent (sans quoi il n'était jamais détruit)
+        auto* pickerList = qobject_cast<QWidgetAction*>(picker->menu()->actions().value(0));
+        QVERIFY(pickerList && pickerList->defaultWidget());
+        auto* hiddenDelete = pickerList->defaultWidget()->findChild<QToolButton*>(QStringLiteral("toolPresetDelete"));
+        QVERIFY(hiddenDelete && hiddenDelete->isHidden());
         // Gardés d'une séance à l'autre
         QCOMPARE(QSettings().value(QStringLiteral("toolPresets/list")).toList().size(), 2);
         // Supprimer
@@ -3687,7 +3694,7 @@ private slots:
         QVERIFY(all->isEnabled());
         all->trigger();
         QVERIFY(MainWindow::missingFonts(s).isEmpty());
-        QCOMPARE(QString::fromStdString(s->doc().layer(b).text->family), QFontDatabase::systemFont(QFontDatabase::GeneralFont).family());
+        QCOMPARE(QString::fromStdString(s->doc().layer(b).text->family), defaultFontFamily());
         // Styles de texte par défaut : enregistrés depuis un calque, chargés sur un autre
         s->setActiveLayer(a);
         s->changeActiveText(
@@ -4970,6 +4977,16 @@ private slots:
         const QImage shown = s->render();
         QCOMPARE(shown.pixelColor(5, 5), QColor(100, 100, 100)); // gris 100 sous le point noir : calque caché
         QCOMPARE(shown.pixelColor(30, 5), QColor(255, 255, 0));  // sur du blanc : rouge, vert de dessous
+    }
+
+    void layerStyleDialogFreesWidgets()
+    {
+        // Construire puis détruire la boîte ne laisse aucun widget orphelin (la page des lueurs en laissait un)
+        const qsizetype before = QApplication::allWidgets().size();
+        {
+            LayerStyleDialog dlg(nullptr, LayerStyleDialog::State{}, img::FxKind::OuterGlow, [](const LayerStyleDialog::State&) {});
+        }
+        QCOMPARE(QApplication::allWidgets().size(), before);
     }
 
     void layerStyles()
@@ -8484,6 +8501,145 @@ private slots:
         }
     }
 
+    void filterFactoryPlugins()
+    {
+        // Filtres Filter Factory dans le dossier supplémentaire : un .8bf avec boîte (catégorie « Essais »), un .8bf
+        // sans boîte rangé dans la catégorie « Bruit » (sous-menu de Photoshop qui existe déjà), un .afs
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const auto write = [&](const QString& name, const std::vector<uint8_t>& bytes) {
+            QFile f(dir.filePath(name));
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(reinterpret_cast<const char*>(bytes.data()), static_cast<qint64>(bytes.size()));
+        };
+        ffbuild::Spec boxed;
+        boxed.title = "Décalage";
+        boxed.ctlUsed[0] = true;
+        boxed.ctlLabel[0] = "Quantité";
+        boxed.val[0] = 40;
+        boxed.formula = {"x * 6 + ctl(0) - 40", "a", "255 - b", "a"};
+        write(QStringLiteral("decalage.8bf"), ffbuild::plugin(boxed));
+        ffbuild::Spec quiet;
+        quiet.category = "Bruit";
+        quiet.title = "Rouge plein";
+        quiet.popDialog = false;
+        quiet.formula = {"255", "g", "b", "a"};
+        write(QStringLiteral("rouge.8bf"), ffbuild::plugin(quiet));
+        const std::string afs = ffbuild::settings({}, {"r", "g", "b", "a"});
+        write(QStringLiteral("Identique.afs"), std::vector<uint8_t>(afs.begin(), afs.end()));
+        QSettings().setValue(QStringLiteral("prefs/extraPluginsOn"), true);
+        QSettings().setValue(QStringLiteral("prefs/extraPluginsFolder"), dir.path());
+        QSettings().remove(QStringLiteral("plugins/params"));
+        const auto restore = qScopeGuard([] {
+            QSettings().remove(QStringLiteral("prefs/extraPluginsOn"));
+            QSettings().remove(QStringLiteral("prefs/extraPluginsFolder"));
+            QSettings().remove(QStringLiteral("plugins/params"));
+            img::plugin::registry::clear();
+        });
+
+        MainWindow w;
+        w.resize(1000, 700);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        QCOMPARE(img::plugin::registry::list().size(), size_t(3));
+        CanvasWidget* canvas = w.newDocument(40, 30, true); // arrière-plan : trois couches, sans alpha
+        Session* s = canvas->session();
+        img::Document& d = s->doc();
+        d.layer(0).pixels.fillRect({0, 0, 40, 30}, {60, 120, 200, 255});
+        s->pixelsChanged(QRect(0, 0, 40, 30));
+        s->commit(QStringLiteral("Remplir"));
+        const auto label = [&] { return QString::fromStdString(s->history().label(s->history().index())); };
+
+        // Menu Filtre : un sous-menu par catégorie avant « Modules externes » ; une catégorie qui porte le nom d'un
+        // sous-menu existant s'y ajoute, après un séparateur ; « Modules externes » reste vide
+        QMenu* filterMenu = nullptr;
+        for (QAction* m : w.menuBar()->actions())
+            if (m->menu() && m->menu()->title() == QStringLiteral("Filtre")) filterMenu = m->menu();
+        QVERIFY(filterMenu);
+        emit filterMenu->aboutToShow();
+        auto* pluginMenu = w.findChild<QMenu*>(QStringLiteral("pluginMenu"));
+        QVERIFY(pluginMenu);
+        const QList<QAction*> top = filterMenu->actions();
+        QCOMPARE(top.last()->menu(), pluginMenu);
+        QCOMPARE(top[top.size() - 2]->menu() ? top[top.size() - 2]->menu()->title() : QString(), QStringLiteral("Filter Factory"));
+        QCOMPARE(top[top.size() - 3]->menu() ? top[top.size() - 3]->menu()->title() : QString(), QStringLiteral("Essais"));
+        QVERIFY(top[top.size() - 4]->isSeparator());
+        QMenu* essais = top[top.size() - 3]->menu();
+        QCOMPARE(essais->actions().size(), 1);
+        QAction* boxedItem = essais->actions().first();
+        QCOMPARE(boxedItem->text(), QStringLiteral("Décalage…"));
+        QCOMPARE(boxedItem->toolTip(), QStringLiteral("(c) Imagine\nLes tests"));
+        QVERIFY(top[top.size() - 2]->menu()->findChild<QAction*>(QStringLiteral("plugin:ff.Identique")));
+        QMenu* noise = nullptr;
+        for (QAction* a : top)
+            if (a->menu() && a->menu()->title() == QStringLiteral("Bruit")) noise = a->menu();
+        QVERIFY(noise && noise->actions().size() >= 2);
+        QVERIFY(noise->actions()[noise->actions().size() - 2]->isSeparator());
+        QAction* quietItem = noise->actions().last();
+        QCOMPARE(quietItem->text(), QStringLiteral("Rouge plein"));
+        QVERIFY(pluginMenu->actions().first()->isVisible()); // « Aucun module externe installé »
+        int pluginItems = 0;
+        for (QAction* a : pluginMenu->actions()) pluginItems += a->objectName().startsWith(QStringLiteral("plugin:"));
+        QCOMPARE(pluginItems, 0);
+        emit filterMenu->aboutToShow(); // sans changement : rien n'est refait
+        QCOMPARE(filterMenu->actions().size(), top.size());
+
+        // Sans boîte : appliqué tout de suite ; Dernier filtre le refait
+        quietItem->trigger();
+        QCOMPARE(label(), QStringLiteral("Rouge plein"));
+        QCOMPARE(d.layer(0).pixels.pixel(5, 5), (img::Rgba8{255, 120, 200, 255}));
+        s->undo();
+
+        // Boîte : curseur nommé d'après le filtre ; aperçu échantillonné égal au résultat ; alpha absent (a = 0)
+        d.setSelection(img::Mask::rect(40, 30, {10, 0, 20, 30})); // X = 20, x = 0 au bord gauche de la sélection
+        const auto whenDialog = [](const QString& title, std::function<void(QDialog*)> act) {
+            auto* timer = new QTimer;
+            QObject::connect(timer, &QTimer::timeout, [timer, title, act] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                if (!dlg || dlg->windowTitle() != title) return;
+                timer->stop();
+                timer->deleteLater();
+                act(dlg);
+            });
+            timer->start(10);
+        };
+        bool seen = false;
+        whenDialog(QStringLiteral("Décalage"), [&](QDialog* box) {
+            const auto close = qScopeGuard([box] { if (box->isVisible()) box->reject(); });
+            auto* amount = box->findChild<QDoubleSpinBox*>(QStringLiteral("plugin_ctl0"));
+            QVERIFY(amount);
+            QCOMPARE(amount->value(), 40.0);
+            bool labelled = false;
+            for (QLabel* l : box->findChildren<QLabel*>()) labelled |= l->text() == QStringLiteral("Quantité :");
+            QVERIFY(labelled);
+            amount->setValue(43);
+            auto* view = box->findChild<PluginPreview*>();
+            QVERIFY(view);
+            QTRY_VERIFY(view->settled() && view->resultAt({15, 5}) == QColor(5 * 6 + 3, 0, 55));
+            QCOMPARE(view->resultAt({5, 5}), QColor(60, 120, 200)); // hors de la sélection
+            seen = true;
+            box->accept();
+        });
+        boxedItem->trigger();
+        QVERIFY(seen);
+        QCOMPARE(label(), QStringLiteral("Décalage…"));
+        QCOMPARE(d.layer(0).pixels.pixel(15, 5), (img::Rgba8{33, 0, 55, 255}));
+        QCOMPARE(d.layer(0).pixels.pixel(29, 5), (img::Rgba8{19 * 6 + 3, 0, 55, 255}));
+        QCOMPARE(d.layer(0).pixels.pixel(5, 5), (img::Rgba8{60, 120, 200, 255}));
+        s->undo();
+
+        // Dernier filtre sur un calque transparent : quatre couches (a lu)
+        s->addLayer();
+        QVERIFY(!d.activeLayer()->background);
+        d.activeLayer()->pixels.fillRect({0, 0, 40, 30}, {10, 20, 30, 128});
+        s->commit(QStringLiteral("Remplir"));
+        w.command(QStringLiteral("filter.lastFilter"))->trigger();
+        QCOMPARE(label(), QStringLiteral("Décalage…"));
+        const img::Rgba8 p = d.activeLayer()->pixels.pixel(15, 5); // prémultiplié dans le calque
+        QCOMPARE(int(p.a), 128);
+        QVERIFY(std::abs(int(p.g) - 64) <= 1); // vert : a = 128, prémultiplié par 128 / 255
+    }
+
     void wasmPlugins()
     {
         // Dossier de modules externes supplémentaires (Préférences › Modules externes) : Invert de PhotoCraft,
@@ -8510,8 +8666,11 @@ private slots:
         const auto restore = qScopeGuard([] {
             QSettings().remove(QStringLiteral("prefs/extraPluginsOn"));
             QSettings().remove(QStringLiteral("prefs/extraPluginsFolder"));
+            QSettings().remove(QStringLiteral("plugins/disabled"));
+            QFile::remove(MainWindow::pluginsFolder() + QStringLiteral("/generator.wasm")); // même après un échec
             img::plugin::registry::clear();
         });
+        QFile::remove(MainWindow::pluginsFolder() + QStringLiteral("/generator.wasm"));
 
         MainWindow w;
         w.resize(1000, 700);
@@ -8527,7 +8686,8 @@ private slots:
         s->commit(QStringLiteral("Remplir"));
         const auto label = [&] { return QString::fromStdString(s->history().label(s->history().index())); };
 
-        // En bas du menu Filtre : le sous-menu Modules externes (par nom), puis l'installation d'un module
+        // En bas du menu Filtre : le sous-menu Modules externes (par nom) ; l'installation est dans le menu
+        // Modules externes, comme dans Photoshop
         QMenu* filterMenu = nullptr;
         for (QAction* m : w.menuBar()->actions())
             if (m->menu() && m->menu()->title() == QStringLiteral("Filtre")) filterMenu = m->menu();
@@ -8546,9 +8706,8 @@ private slots:
         QCOMPARE(items[1]->text(), QStringLiteral("Invert (WebAssembly)"));
         QCOMPARE(items[2]->text(), QStringLiteral("Postérisation (WebAssembly)…"));
         QVERIFY(items.last()->isEnabled());
-        QCOMPARE(all.last()->objectName(), QStringLiteral("pluginFolder"));
-        QCOMPARE(all[all.size() - 2]->objectName(), QStringLiteral("pluginInstall"));
-        QVERIFY(all[all.size() - 2]->isEnabled());
+        QCOMPARE(all.last()->objectName(), QStringLiteral("pluginNone"));
+        QVERIFY(!all.last()->isVisible());
         const auto item = [&](int fromEnd) { return items[items.size() - fromEnd]; };
 
         // Sans réglage : appliqué tout de suite, un état d'historique ; Dernier filtre le refait
@@ -8644,7 +8803,76 @@ private slots:
         });
         QVERIFY(!w.installPlugins({dir.filePath(QStringLiteral("bad.wasm"))}));
         QVERIFY(refused);
-        QFile::remove(copied);
+
+        // Menu Modules externes, entre Affichage et Fenêtre comme dans Photoshop : le panneau et la boutique (modules
+        // UXP, Creative Cloud) grisés, « Gérer les modules externes… » actif même sans document
+        QStringList bar;
+        for (QAction* m : w.menuBar()->actions()) bar << m->text().remove(QLatin1Char('&'));
+        const qsizetype pluginsAt = bar.indexOf(QStringLiteral("Modules externes"));
+        QVERIFY(pluginsAt > 0);
+        QCOMPARE(bar[pluginsAt - 1], QStringLiteral("Affichage"));
+        QCOMPARE(bar[pluginsAt + 1], QStringLiteral("Fenêtre"));
+        QVERIFY(!w.command(QStringLiteral("plugins.panel"))->isEnabled());
+        QVERIFY(!w.command(QStringLiteral("plugins.browse"))->isEnabled());
+        QVERIFY(w.command(QStringLiteral("plugins.manage"))->isEnabled());
+        QCOMPARE(w.command(QStringLiteral("plugins.manage"))->text(), QStringLiteral("Gérer les modules externes…"));
+
+        // Gérer les modules externes : la liste, une case Activé par module ; Désinstaller seulement pour un module du
+        // dossier d'Imagine (pas d'un dossier supplémentaire)
+        const QString fromExtra = [&] {
+            for (const auto& p : img::plugin::registry::list())
+                if (QFileInfo(QString::fromStdString(p->source())).fileName() == QStringLiteral("invert.wasm")) return QString::fromStdString(p->id());
+            return QString();
+        }();
+        QVERIFY(!fromExtra.isEmpty());
+        bool managed = false;
+        QTimer::singleShot(0, [&] {
+            auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dlg && dlg->objectName() == QStringLiteral("managePluginsDialog"));
+            const auto close = qScopeGuard([dlg] { dlg->accept(); });
+            QCOMPARE(dlg->windowTitle(), QStringLiteral("Gérer les modules externes"));
+            auto* tree = dlg->findChild<QTreeWidget*>(QStringLiteral("pluginList"));
+            auto* uninstall = dlg->findChild<QPushButton*>(QStringLiteral("pluginUninstall"));
+            QVERIFY(tree && uninstall && dlg->findChild<QPushButton*>(QStringLiteral("pluginInstall")) && dlg->findChild<QPushButton*>(QStringLiteral("pluginFolder")));
+            QCOMPARE(tree->topLevelItemCount(), 4);
+            const auto find = [tree](const QString& id) -> QTreeWidgetItem* {
+                for (int i = 0; i < tree->topLevelItemCount(); ++i)
+                    if (tree->topLevelItem(i)->data(0, Qt::UserRole).toString() == id) return tree->topLevelItem(i);
+                return nullptr;
+            };
+            QTreeWidgetItem* installed = find(QStringLiteral("test.installed"));
+            QVERIFY(installed && installed->checkState(0) == Qt::Checked);
+            QCOMPARE(installed->text(1), QStringLiteral("WebAssembly"));
+            QCOMPARE(installed->text(4), QStringLiteral("generator.wasm"));
+            tree->setCurrentItem(installed);
+            QVERIFY(uninstall->isEnabled());
+            tree->setCurrentItem(find(fromExtra));
+            QVERIFY(!uninstall->isEnabled());
+            // Décocher : retiré du registre (et du menu Filtre), mais toujours dans la liste
+            find(QStringLiteral("test.installed"))->setCheckState(0, Qt::Unchecked);
+            QVERIFY(!img::plugin::registry::get("test.installed"));
+            QTRY_VERIFY(find(QStringLiteral("test.installed")) && find(QStringLiteral("test.installed"))->checkState(0) == Qt::Unchecked);
+            QCOMPARE(tree->topLevelItemCount(), 4);
+            managed = true;
+        });
+        w.command(QStringLiteral("plugins.manage"))->trigger();
+        QVERIFY(managed);
+        // Désactivé : hors du menu Filtre, et le reste au prochain chargement
+        emit filterMenu->aboutToShow();
+        for (QAction* a : pluginMenu->actions()) QVERIFY(a->objectName() != QStringLiteral("plugin:test.installed"));
+        w.loadPlugins(true);
+        QVERIFY(!img::plugin::registry::get("test.installed"));
+        QCOMPARE(w.pluginList().size(), size_t(4));
+        w.setPluginEnabled(QStringLiteral("test.installed"), true);
+        QVERIFY(img::plugin::registry::get("test.installed"));
+        QVERIFY(!QSettings().contains(QStringLiteral("plugins/disabled")));
+        // Désinstaller : le fichier quitte le dossier d'Imagine ; un module d'un dossier supplémentaire est gardé
+        QVERIFY(!w.uninstallPlugin(fromExtra));
+        QVERIFY(QFile::exists(dir.filePath(QStringLiteral("invert.wasm"))));
+        QVERIFY(w.uninstallPlugin(QStringLiteral("test.installed")));
+        QVERIFY(!QFile::exists(copied));
+        QVERIFY(!img::plugin::registry::get("test.installed"));
+        QCOMPARE(img::plugin::registry::list().size(), size_t(3));
     }
 
     void filters()

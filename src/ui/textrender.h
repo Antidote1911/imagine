@@ -15,6 +15,9 @@
 #include <memory>
 #include <vector>
 
+// Famille de la police système, telle qu'elle est installée : sans thème de bureau, Qt nomme « Sans Serif », un alias
+// qu'aucune famille ne porte (une police par défaut qui serait elle-même « manquante »)
+QString defaultFontFamily();
 QFont textFont(const img::TextContent& t);
 
 // Mise en page dans l'espace du texte (avant la matrice du calque)

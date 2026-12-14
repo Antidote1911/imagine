@@ -4,6 +4,8 @@
 #include "core/plugin.h"
 #include "core/json.h"
 #include "wasmbuilder.h"
+#include "ffbuilder.h"
+#include "core/filterfactory.h"
 #include <chrono>
 #include <filesystem>
 #include <fstream>
@@ -6630,6 +6632,239 @@ static void testPlugins()
     }
 }
 
+// Valeur d'une formule sur une image de w × h pixels gris 100 (alpha 200), au pixel (x, y), canal 0
+static int ffValue(const std::string& formula, int x = 0, int y = 0, int w = 1, int h = 1, std::array<int, 8> ctl = {})
+{
+    std::string why;
+    auto prog = img::ff::Program::compile({formula, "g", "b", "a"}, &why);
+    if (!prog) {
+        std::printf("    %s : %s\n", formula.c_str(), why.c_str());
+        return -1000;
+    }
+    std::vector<uint8_t> in(static_cast<size_t>(w) * h * 4);
+    for (size_t i = 0; i < in.size(); ++i) in[i] = i % 4 == 3 ? 200 : 100;
+    uint8_t out[4];
+    prog->run(in.data(), w, h, 4, ctl, x, y, 1, 1, 1, out);
+    return out[0];
+}
+
+static void testFilterFactory()
+{
+    using namespace img::ff;
+    // Priorités et opérations de FilterFoundry (parser.y, node.c)
+    CHECK(ffValue("1 + 2 * 3") == 7);
+    CHECK(ffValue("10 - 2 - 3") == 5);
+    CHECK(ffValue("1 ? 2 : 0 ? 3 : 4") == 2 && ffValue("0 ? 2 : 0 ? 3 : 4") == 4);
+    CHECK(ffValue("1 < 2 == 1") == 1);
+    CHECK(ffValue("(1 | 2) && 0") == 0 && ffValue("1 | 2 && 0") == 0 && ffValue("4 & 6 | 1") == 5);
+    CHECK(ffValue("-2 * -3") == 6 && ffValue("!0 + 1") == 2 && ffValue("~0 + 2") == 1);
+    CHECK(ffValue("7 / 0") == 0 && ffValue("7 % 0") == 0 && ffValue("17 % 5") == 2);
+    CHECK(ffValue("(1, 2) + 3") == 5 && ffValue("max(1, (2, 3))") == 3);
+    CHECK(ffValue("1 << 33") == 2 && ffValue("0x1F") == 31 && ffValue("0xff + 0") == 255);
+    CHECK(ffValue("300") == 255 && ffValue("-5") == 0); // résultat borné entre 0 et 255
+    CHECK(ffValue("t + 9") == 9);                        // le temps de Premiere
+    CHECK(ffValue("2 // commentaire\n + 3") == 5);
+    // Variables : r g b a c du pixel, i u v, X Y Z, D, R…
+    CHECK(ffValue("r") == 100 && ffValue("a") == 200 && ffValue("c") == 100 && ffValue("z + 7") == 7);
+    CHECK(ffValue("i") == (76 * 100 + 150 * 100 + 29 * 100) / 256);
+    CHECK(ffValue("u + 50") == 50 + (-19 * 100 - 37 * 100 + 56 * 100) / 256 && ffValue("v + 50") == 50 + (78 * 100 - 65 * 100 - 13 * 100) / 256);
+    CHECK(ffValue("X * 10 + Y", 0, 0, 7, 3) == 73 && ffValue("Z") == 4 && ffValue("D / 8") == 128 && ffValue("R") == 255);
+    CHECK(ffValue("x * 10 + y", 4, 2, 7, 3) == 42);
+    CHECK(ffValue("rmax") == 255 && ffValue("xmax", 0, 0, 9, 2) == 9 && ffValue("tmax") == 1); // noms de FilterFoundry
+    // Fonctions de Filter Factory 3.0.4 (tables et arrondis)
+    CHECK(ffValue("cos(0) / 4") == 128 && ffValue("sin(256) / 4") == 128 && ffValue("cos(512) + 600") == 87);
+    CHECK(ffValue("cos(-1024) / 4") == 128);
+    CHECK(ffValue("c2d(1, 0)") == 0 && ffValue("c2d(0, 1) / 2") == 128 && ffValue("c2d(1, 1)") == 128 && ffValue("c2d(0, -1) + 300") == 44);
+    CHECK(ffValue("c2d(-1, 0)") == 255); // 512, borné à 255
+    CHECK(ffValue("c2d(-1, 0) / 4") == 128 && ffValue("c2d(-1, -1) + 400") == 16);
+    CHECK(ffValue("c2m(3, 4)") == 5 && ffValue("c2m(-30, 40)") == 50 && ffValue("c2m(0, 0)") == 0);
+    CHECK(ffValue("r2x(0, 100)") == 100 && ffValue("r2y(256, 100)") == 100 && ffValue("r2x(512, 100) + 200") == 100);
+    CHECK(ffValue("sqr(100)") == 10 && ffValue("sqr(2)") == 1 && ffValue("sqr(65536) / 2") == 128);
+    CHECK(ffValue("tan(128) / 8") == 128 && ffValue("tan(-128) + 1100") == 70); // tan(45°) = 1024 ; -1030 : la table de Filter Factory n'est pas symétrique
+    CHECK(ffValue("tan(0)") == 0 && ffValue("tan(256)") == 0);           // cosinus nul : 0
+    CHECK(ffValue("min(3, 9) + max(3, 9) + abs(-4) + dif(2, 7)") == 21);
+    CHECK(ffValue("add(200, 100, 250)") == 250 && ffValue("sub(10, 30, 5)") == 20);
+    CHECK(ffValue("mix(0, 200, 1, 4)") == 150 && ffValue("mix(1, 2, 3, 0)") == 0);
+    CHECK(ffValue("scl(50, 0, 100, 0, 200)") == 100 && ffValue("scl(5, 3, 3, 0, 9)") == 0);
+    CHECK(ffValue("ctl(1)", 0, 0, 1, 1, {0, 77}) == 77 && ffValue("ctl(9) + 3") == 3);
+    CHECK(ffValue("val(0, 0, 100)", 0, 0, 1, 1, {255}) == 100 && ffValue("val(0, 10, 20)", 0, 0, 1, 1, {0}) == 10);
+    // map(i, n) : la courbe des curseurs 2i (haut) et 2i + 1 (bas)
+    CHECK(ffValue("map(0, 50)", 0, 0, 1, 1, {200, 100}) == 0 && ffValue("map(0, 250)", 0, 0, 1, 1, {200, 100}) == 255);
+    CHECK(ffValue("map(0, 150)", 0, 0, 1, 1, {200, 100}) == 127);
+    // Courbe descendante (bas > haut) : comptée depuis le haut, comme l'image map1 de Filter Factory pour Windows
+    CHECK(ffValue("map(0, 66)", 0, 0, 1, 1, {65, 181}) == 253 && ffValue("map(0, 70)", 0, 0, 1, 1, {65, 181}) == 245);
+    // Filter Factory évalue tous les opérandes de ?:, && et || (images conditional_eval de FilterFoundry)
+    CHECK(ffValue("(0 ? put(7, 1) : 0), get(1)") == 7 && ffValue("(1 || put(9, 2)), get(2)") == 9);
+    CHECK(ffValue("(0 && put(5, 3)), get(3)") == 5 && ffValue("1 ? 4 : put(6, 4)") == 4);
+    // Bornes de FilterFoundry, avec les valeurs de Filter Factory
+    CHECK(ffValue("dmax / 8") == 128 && ffValue("dmin + 3") == 3 && ffValue("umin + vmin + 4") == 4 && ffValue("umax") == 255);
+    CHECK(ffValue("put(42, 3), get(3)") == 42 && ffValue("get(300)") == 255 && ffValue("get(-1)") == 0); // hors des cases : i
+    CHECK(ffValue("pow(2, 7)") == 128);
+    // src, rad, cnv : coordonnées bornées à la zone filtrée
+    {
+        auto prog = Program::compile({"src(x + 1, y, 0)", "rad(0, 0, 1)", "cnv(0,0,0,0,2,0,0,0,0,1)", "src(x, y, 7) + 5"}, nullptr);
+        CHECK(prog && !prog->stateful());
+        const uint8_t in[3 * 4] = {10, 20, 30, 255, 40, 50, 60, 255, 70, 80, 90, 255};
+        uint8_t out[3 * 4];
+        CHECK(prog && prog->run(in, 3, 1, 4, {}, 0, 0, 3, 1, 1, out));
+        CHECK(out[0] == 40 && out[4] == 70 && out[8] == 70); // bord répété
+        CHECK(out[1] == 50 && out[5] == 50);                 // rad : le centre (X / 2)
+        CHECK(out[2] == 60 && out[6] == 120 && out[10] == 180);
+        CHECK(out[3] == 5); // couche hors de Z : 0
+    }
+    // d et m : depuis le centre de la zone filtrée
+    CHECK(ffValue("d + 100", 9, 5, 10, 10) == 100 && ffValue("m", 9, 5, 10, 10) == 4 && ffValue("d / 2", 5, 9, 10, 10) == 128);
+    CHECK(ffValue("M", 0, 0, 6, 8) == 5);
+    // rnd : même suite d'une fois à l'autre, dans les bornes ; rst change la graine
+    {
+        auto prog = Program::compile({"rnd(0, 255)", "rnd(10, 20)", "rst(x) + rnd(0, 255)", "a"}, nullptr);
+        CHECK(prog && prog->stateful());
+        std::vector<uint8_t> in(64 * 4, 0), a(in.size()), b(in.size());
+        prog->run(in.data(), 64, 1, 4, {}, 0, 0, 64, 1, 1, a.data());
+        prog->run(in.data(), 64, 1, 4, {}, 0, 0, 64, 1, 1, b.data());
+        CHECK(a == b);
+        bool varied = false, inRange = true;
+        for (int i = 0; i < 64; ++i) {
+            varied |= a[static_cast<size_t>(i) * 4] != a[0];
+            inRange &= a[static_cast<size_t>(i) * 4 + 1] >= 10 && a[static_cast<size_t>(i) * 4 + 1] <= 20;
+        }
+        CHECK(varied && inRange);
+    }
+    // Erreurs : la couche, la position et la cause
+    {
+        std::string why;
+        CHECK(!Program::compile({"r", "g +", "b", "a"}, &why) && why.find("V") != std::string::npos);
+        CHECK(!Program::compile({"r", "g", "foo(1)", "a"}, &why) && why.find("foo") != std::string::npos);
+        CHECK(!Program::compile({"r", "g", "b", "src(1, 2)"}, &why) && why.find("src") != std::string::npos);
+        CHECK(!Program::compile({"r", "g", "b", "e"}, &why));
+        CHECK(!Program::compile({"r", "g", "b", ""}, &why));
+        CHECK(!Program::compile({"1 ? 2", "g", "b", "a"}, &why));
+        CHECK(!Program::compile({"min(1, 2 ? 3, 4 : 5)", "g", "b", "a"}, &why)); // virgule : séparateur d'arguments
+        CHECK(Program::compile({"min(1, (2 ? 3, 4 : 5))", "g", "b", "a"}, &why));
+    }
+    // Curseurs lus par les formules
+    {
+        auto prog = Program::compile({"ctl(2) + val(5, 0, 9)", "map(1, g)", "b", "a"}, nullptr);
+        CHECK(prog && prog->ctlUsed()[2] && prog->ctlUsed()[5] && !prog->ctlUsed()[0] && prog->mapUsed()[1] && !prog->mapUsed()[0]);
+        auto any = Program::compile({"ctl(x)", "g", "b", "a"}, nullptr);
+        CHECK(any && any->ctlUsed()[7]);
+    }
+    // Plans : sans transparence, alpha inchangé et a = 0 ; gris : une couche, copiée dans le vert et le bleu
+    {
+        auto prog = Program::compile({"a + 3", "Z", "b + 1", "0"}, nullptr);
+        const uint8_t in[4] = {9, 8, 7, 130};
+        uint8_t out[4];
+        prog->run(in, 1, 1, 3, {}, 0, 0, 1, 1, 1, out);
+        CHECK(out[0] == 3 && out[1] == 3 && out[2] == 8 && out[3] == 130);
+        prog->run(in, 1, 1, 1, {}, 0, 0, 1, 1, 1, out);
+        CHECK(out[0] == 3 && out[1] == 3 && out[2] == 3 && out[3] == 130);
+    }
+    // Échantillonnage (aperçu) : un pixel sur deux, avec les coordonnées de la pleine taille
+    {
+        auto prog = Program::compile({"x * 10", "y * 10", "X", "a"}, nullptr);
+        std::vector<uint8_t> in(8 * 6 * 4, 255), out(2 * 2 * 4);
+        prog->run(in.data(), 8, 6, 4, {}, 2, 1, 2, 2, 3, out.data());
+        CHECK(out[0] == 20 && out[1] == 10 && out[4] == 50 && out[9] == 40 && out[2] == 8);
+    }
+
+    // Lecture d'un .8bf de Windows, de Mac OS et de Premiere
+    for (int variant = 0; variant < 3; ++variant) {
+        ffbuild::Spec spec;
+        spec.mac = variant == 1;
+        spec.premiere = variant == 2;
+        spec.copyright = "Ligne 1\r\nLigne 2";
+        spec.mapUsed[1] = true;
+        spec.ctlUsed[0] = true;
+        spec.formula = {"255 - r", "ctl(0)", "map(1, b)", "a"};
+        std::string why;
+        const auto parm = readPlugin(ffbuild::plugin(spec), &why);
+        CHECK(parm.has_value());
+        if (!parm) continue;
+        CHECK(parm->title == "Négatif" && parm->author == "Les tests");
+        CHECK(parm->copyright == "Ligne 1\nLigne 2");
+        CHECK(parm->category == (spec.premiere ? "Filter Factory" : "Essais"));
+        CHECK(parm->formula == spec.formula && parm->val == spec.val && parm->popDialog);
+        CHECK(parm->mapUsed[1] && !parm->mapUsed[0] && parm->ctlUsed[0] && !parm->ctlUsed[1]);
+        CHECK(parm->mapLabel[1] == "Table B" && parm->ctlLabel[0] == "Force");
+    }
+    {
+        std::string why;
+        CHECK(!readPlugin({'M', 'Z', 0, 0, 1, 0, 0, 0}, &why) && why.find("PARM") != std::string::npos);
+        std::vector<uint8_t> cut = ffbuild::plugin({});
+        cut.resize(0x1235 + 0x2000); // ressource tronquée
+        CHECK(!readPlugin(cut, &why));
+    }
+    // Fichier de réglages : 8 valeurs bornées, formules sur plusieurs lignes, échappements
+    {
+        const std::string text = "%RGB-1.0\n1\n2\n300\n-4\n5\n6\n7\n8\nr +\n  1\n\ng\n\nb\\\\\n\na\n";
+        const std::vector<uint8_t> bytes(text.begin(), text.end());
+        std::string why;
+        auto parm = readSettings(bytes, false, &why);
+        CHECK(parm && parm->settings && parm->val[2] == 255 && parm->val[3] == 0 && parm->val[7] == 8);
+        CHECK(parm && parm->formula[0] == "r +  1" && parm->formula[1] == "g" && parm->formula[2] == "b\\" && parm->formula[3] == "a");
+        auto pff = readSettings(bytes, true, &why); // Premiere : B, V, R, A
+        CHECK(pff && pff->formula[0] == "b\\" && pff->formula[2] == "r +  1");
+        CHECK(!readSettings({'x', '\n'}, false, &why));
+        const std::string few = "%RGB-1.0\n1\n2\n3\n4\n5\n6\n7\n8\nr\n\ng\n";
+        CHECK(!readSettings(std::vector<uint8_t>(few.begin(), few.end()), false, &why));
+    }
+
+    // Dans le registre des modules : manifeste, curseurs, application
+    {
+        using namespace img::plugin;
+        ffbuild::Spec spec;
+        spec.mapUsed[1] = true; // curseurs 2 et 3
+        spec.ctlUsed[0] = true;
+        spec.ctlUsed[5] = true;
+        spec.formula = {"ctl(0)", "ctl(5) + ctl(7)", "map(1, b)", "a"};
+        Error e;
+        auto p = Plugin::loadFilterFactory(ffbuild::plugin(spec), "/tmp/Mon filtre (v2).8bf", &e);
+        CHECK(p && p->filterFactory());
+        if (p) {
+            const Manifest& m = p->manifest();
+            CHECK(m.id == "ff.Mon_filtre__v2_" && m.name == "Négatif" && p->category() == "Essais" && m.canvasArea && m.overlap == 0);
+            CHECK(m.description == "(c) Imagine\nLes tests");
+            CHECK(m.params.size() == 4 && m.params[0].name == "ctl0" && m.params[0].label == "Force" && m.params[0].def == 10);
+            CHECK(m.params[1].name == "ctl2" && m.params[1].label == "Table B" && m.params[2].name == "ctl3" && m.params[2].label == "");
+            CHECK(m.params[3].name == "ctl5" && m.params[3].label == "C5" && m.params[3].max == 255);
+            FloatImage px(2 * 4, 0.5f);
+            CHECK(p->apply(px, 2, 1, 0, 0, 2, 1, *img::json::parse(R"({"ctl0":51,"ctl5":102})"), &e));
+            CHECK(std::lround(px[0] * 255) == 51 && std::lround(px[1] * 255) == 102 + 80); // ctl(7) : la valeur du filtre
+            CHECK(!p->apply(px, 2, 1, 0, 0, 2, 1, *img::json::parse(R"({"ctl0":"x"})"), &e) && e.kind == Error::Kind::Params);
+            std::vector<uint8_t> in(4 * 4, 0), out(4);
+            CHECK(p->applySampled(in.data(), 2, 2, 4, img::json::Value::object(), 1, 1, 1, 1, 1, out.data(), &e) && out[0] == 10);
+        }
+        spec.popDialog = false; // sans boîte : appliqué avec ses valeurs
+        auto quiet = Plugin::loadFilterFactory(ffbuild::plugin(spec), "q.8bf", &e);
+        CHECK(quiet && quiet->manifest().params.empty());
+        spec.formula[1] = "g +";
+        CHECK(!Plugin::loadFilterFactory(ffbuild::plugin(spec), "bad.8bf", &e) && e.kind == Error::Kind::Module && e.message.find("V") != std::string::npos);
+        const std::string afs = ffbuild::settings({1, 2, 3, 4, 5, 6, 7, 8}, {"ctl(3)", "map(0, g)", "b", "a"});
+        auto s = Plugin::loadFilterFactory(std::vector<uint8_t>(afs.begin(), afs.end()), "dir/Bleu.afs", &e);
+        CHECK(s && s->manifest().name == "Bleu" && s->category() == "Filter Factory" && s->manifest().params.size() == 3);
+        CHECK(s && s->manifest().params[0].name == "ctl0" && s->manifest().params[0].label == "Table 0" && s->manifest().params[2].label == "Contrôle 3");
+    }
+    // Dossier : .8bf, .afs et .txt de Filter Factory installés ; un .8bf compilé signalé ; un autre .txt ignoré
+    {
+        namespace fs = std::filesystem;
+        using namespace img::plugin;
+        const fs::path dir = fs::temp_directory_path() / "imagine-ff-test";
+        fs::remove_all(dir);
+        fs::create_directories(dir);
+        const auto bin = ffbuild::plugin({});
+        std::ofstream(dir / "a.8bf", std::ios::binary).write(reinterpret_cast<const char*>(bin.data()), static_cast<std::streamsize>(bin.size()));
+        std::ofstream(dir / "b.afs", std::ios::binary) << ffbuild::settings({}, {"r", "g", "b", "a"});
+        std::ofstream(dir / "c.txt", std::ios::binary) << ffbuild::settings({}, {"r", "g", "b", "a"});
+        std::ofstream(dir / "d.txt") << "notes";
+        std::ofstream(dir / "e.8bf", std::ios::binary) << "MZ du vrai code";
+        const registry::FolderReport r = registry::loadFolder(dir.string());
+        CHECK(r.loaded.size() == 3 && r.failed.size() == 1 && registry::get("ff.a") && registry::get("ff.c"));
+        CHECK(r.failed.size() == 1 && r.failed[0].first.find("e.8bf") != std::string::npos);
+        registry::clear();
+        fs::remove_all(dir);
+    }
+}
+
 int main()
 {
     testTranslate();
@@ -6745,6 +6980,7 @@ int main()
     testHistoryLimit();
     testBackground();
     testPlugins();
+    testFilterFactory();
     testBeautyRetouch();
     if (failures) {
         std::printf("%d échec(s)\n", failures);
