@@ -765,7 +765,7 @@ public:
     // au-dessus d'un objet dynamique
     bool removeStrokes(const std::vector<img::RemoveArea>& strokes, const RemoveSettings& settings);
     // L'image affichée, figée maintenant (« Échantillonner tous les calques »)
-    std::function<img::Rgba8(int, int)> imageSampler() const;
+    img::PixelSource imageSampler() const;
     img::Plane visibleImage() const; // l'image fusionnée du moment, en coordonnées du document
 
     // Calque « Arrière-plan » (Calque › Nouveau)

@@ -145,6 +145,8 @@ public:
     void setSize(int width, int height);
 
     const std::vector<Layer>& layers() const { return layers_; }
+    // Le calque avec la couleur du document posée sur son tampon (TileBuffer::color)
+    Layer& tagged(Layer& l) const;
     Layer& layer(int i) { return tagged(layers_[static_cast<size_t>(i)]); }
     const Layer& layer(int i) const { return layers_[static_cast<size_t>(i)]; }
     int layerCount() const { return static_cast<int>(layers_.size()); }
@@ -277,8 +279,6 @@ private:
     std::shared_ptr<const EffectMaps> styleMaps(int i, const std::vector<int>& clipRun, Rect frame, Rect r, uint64_t kind,
                                                 const std::function<std::shared_ptr<const EffectMaps>(Rect, Rect)>& make) const;
     std::optional<Rect> styleGradientBox(int i) const; // cadre d'une Incrustation en dégradé alignée sur un calque de pixels
-    // Le calque avec la couleur du document posée sur son tampon (TileBuffer::color)
-    Layer& tagged(Layer& l) const;
     void clearSelected();
     // Groupe d'écrêtage d'un calque avant un déplacement ou une suppression : la base puis ses calques écrêtés (uid)
     struct ClipGroup {

@@ -3203,26 +3203,11 @@ bool Session::contentAwareFill(img::BlendMode mode, float opacity, bool preserve
     return painted(img::contentAwareFill(*paintTarget(), doc_.selection(), doc_.bounds(), mode, opacity, keepAlpha, adapt), label);
 }
 
-img::Plane Session::visibleImage() const
-{
-    img::Plane image;
-    const img::Rect b = doc_.bounds();
-    std::vector<uint8_t> px(static_cast<size_t>(b.w) * b.h * 4);
-    doc_.composite(b, px.data(), static_cast<std::ptrdiff_t>(b.w) * 4);
-    image.pixels.writeRect(b, px.data(), static_cast<std::ptrdiff_t>(b.w) * 4);
-    return image;
-}
+img::Plane Session::visibleImage() const { return img::mergedPlane(doc_); }
 
-std::function<img::Rgba8(int, int)> Session::imageSampler() const
+img::PixelSource Session::imageSampler() const
 {
-    const int w = doc_.width(), h = doc_.height();
-    auto px = std::make_shared<std::vector<uint8_t>>(static_cast<size_t>(w) * h * 4);
-    doc_.composite(doc_.bounds(), px->data(), static_cast<std::ptrdiff_t>(w) * 4);
-    return [px, w, h](int x, int y) {
-        if (x < 0 || y < 0 || x >= w || y >= h) return img::Rgba8{};
-        const uint8_t* p = px->data() + (static_cast<size_t>(y) * w + x) * 4;
-        return img::Rgba8{p[0], p[1], p[2], p[3]};
-    };
+    return img::PixelSource::of(visibleImage());
 }
 
 bool Session::removeStrokes(const std::vector<img::RemoveArea>& strokes, const RemoveSettings& settings)
@@ -3230,17 +3215,18 @@ bool Session::removeStrokes(const std::vector<img::RemoveArea>& strokes, const R
     img::Layer* layer = doc_.activeLayer();
     if (!layer || !paintTarget() || targetLocked()) return false;
     const bool gray = grayTarget();
-    std::function<img::Rgba8(int, int)> sample;
+    img::PixelSource sample;
     if (settings.allLayers && !gray) {
         sample = imageSampler();
     } else {
-        sample = [snap = img::Plane(*paintTarget())](int x, int y) { return snap.pixelAt(x, y); };
+        sample = img::PixelSource::of(*paintTarget());
     }
     const img::Mask selection = doc_.hasSelection() ? doc_.selection() : img::Mask{};
     if (gray || !(settings.newLayer || layer->smart))
         return painted(img::removeStrokes(*paintTarget(), strokes, sample, selection, !gray && layer->transparencyLocked(), doc_.bounds()),
                        toolName(Tool::Remove));
     img::Plane result;
+    if (!doc_.color.format.plainRgb8()) result.pixels.setColor(std::make_shared<const img::DocumentColor>(doc_.color));
     const img::Rect changed = img::removeStrokes(result, strokes, sample, selection, false, doc_.bounds());
     if (changed.empty()) return false;
     // Nom libre : « … », puis « … 1 », « … 2 »

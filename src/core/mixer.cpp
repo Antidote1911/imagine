@@ -1,6 +1,7 @@
 #include "mixer.h"
 
 #include "brush.h"
+#include "paintnative.h"
 
 #include <algorithm>
 #include <cmath>
@@ -159,6 +160,7 @@ Rect MixerStroke::dab(float x, float y)
     hasLast_ = true;
     state_.amount = amount;
     if (area.empty()) return {};
+    if (const std::shared_ptr<const DocumentColor> c = target_.pixels.color()) return dabExact(*c, x, y, area, amount);
 
     const Rect local = area.translated(-target_.x, -target_.y);
     std::vector<uint8_t> buf(static_cast<size_t>(area.w) * static_cast<size_t>(area.h) * 4);
@@ -231,6 +233,95 @@ Rect MixerStroke::dab(float x, float y)
     if (!wrote) return {};
     target_.pixels.writeRect(local, buf.data(), static_cast<std::ptrdiff_t>(area.w) * 4);
     return area;
+}
+
+Rect MixerStroke::dabExact(const DocumentColor& c, float x, float y, Rect area, float amount)
+{
+    const auto n = static_cast<size_t>(c.format.channels()), a = n - 1;
+    const float radius = size_ / 2;
+    const RoundTip tip(x, y, radius, hardness_);
+    const float wet = std::clamp(m_.wet, 0.0f, 1.0f), mix = std::clamp(m_.mix, 0.0f, 1.0f), flow = std::clamp(m_.flow, 0.0f, 1.0f);
+    const auto count = static_cast<size_t>(area.w) * static_cast<size_t>(area.h);
+    const Rect local = area.translated(-target_.x, -target_.y);
+    std::vector<float> buf(count * n), shape(count);
+    readNative(target_.pixels, c, local, buf.data());
+    for (size_t i = 0; i < count; ++i) shape[i] = tip.at(area.x + static_cast<int>(i) % area.w, area.y + static_cast<int>(i) / area.w);
+    // L'état de la forme garde des couleurs en RVB du document (lumière linéaire en 32 bits)
+    const auto native = [&](const std::array<float, 4>& v) { return PaintColor::of(c, {v[0], v[1], v[2], 1.0f}).native; };
+    std::optional<std::array<float, 5>> pickup;
+    if (state_.pickup) pickup = native(*state_.pickup);
+
+    if (wet > 0) {
+        std::vector<float> seen;
+        if (sample_) {
+            seen.resize(count * n);
+            readNative(sample_->pixels, c, area.translated(-sample_->x, -sample_->y), seen.data());
+        }
+        const std::vector<float>& from = sample_ ? seen : buf;
+        std::array<float, 5> acc{};
+        float wsum = 0, asum = 0;
+        for (size_t i = 0; i < count; ++i) {
+            if (shape[i] <= 0) continue;
+            const float* p = &from[i * n];
+            for (size_t k = 0; k < a; ++k) acc[k] += p[k] * shape[i] * p[a];
+            wsum += shape[i];
+            asum += shape[i] * p[a];
+        }
+        if (asum > 1e-6f) {
+            for (size_t k = 0; k < a; ++k) acc[k] /= asum;
+            acc[a] = 1;
+            if (!pickup) pickup = acc;
+            else
+                for (size_t k = 0; k < n; ++k) (*pickup)[k] += (acc[k] - (*pickup)[k]) * kMixerPickupRate * wet * asum / std::max(wsum, 1e-6f);
+            state_.pickup = pixelToRgba(c.format, pickup->data(), c.cmyk.get());
+        }
+    }
+    const bool res = state_.reservoir.has_value();
+    const float wr = !res ? 0.0f : !pickup ? amount : amount * (1 - mix * wet);
+    const float wp = pickup ? mix * wet : 0.0f;
+    if (wr + wp <= 1e-6f || flow <= 0) return {};
+    const std::array<float, 5> loaded = res ? native(*state_.reservoir) : std::array<float, 5>{};
+    const PixelFormat f = c.format;
+    bool wrote = false;
+    for (int ty = floorDiv(local.y, kTile); ty <= floorDiv(local.bottom() - 1, kTile); ++ty)
+        for (int tx = floorDiv(local.x, kTile); tx <= floorDiv(local.right() - 1, kTile); ++tx) {
+            const Rect part = local.intersected({tx * kTile, ty * kTile, kTile, kTile});
+            std::optional<NativeTileWriter> writer;
+            for (int ly = part.y; ly < part.bottom(); ++ly)
+                for (int lx = part.x; lx < part.right(); ++lx) {
+                    const size_t i = static_cast<size_t>(ly - local.y) * static_cast<size_t>(area.w) + static_cast<size_t>(lx - local.x);
+                    if (shape[i] <= 0) continue;
+                    const int px = lx + target_.x, py = ly + target_.y;
+                    float* p = &buf[i * n];
+                    if (lock_ && p[a] <= 0) continue;
+                    float here = wr;
+                    std::array<float, 5> paint = loaded;
+                    if (!state_.tip.empty()) {
+                        // Charge prise sur l'image : chaque pixel dépose la case de la forme qui tombe sur lui
+                        const float u = (static_cast<float>(px) + 0.5f - x) / radius, v = (static_cast<float>(py) + 0.5f - y) / std::max(radius, 0.5f);
+                        std::array<float, 4> cell{};
+                        if (u >= -1 && u < 1 && v >= -1 && v < 1) cell = state_.tip[static_cast<size_t>((v + 1) * 32) * 64 + static_cast<size_t>((u + 1) * 32)];
+                        here = wr * cell[3];
+                        paint = native(cell);
+                    }
+                    const float sum = here + wp;
+                    if (sum <= 1e-6f) continue;
+                    for (size_t k = 0; k < a; ++k) paint[k] = (paint[k] * here + (pickup ? (*pickup)[k] : 0.0f) * wp) / sum;
+                    float k = shape[i] * std::min(sum, 1.0f) * flow;
+                    if (!selection_.empty()) k *= static_cast<float>(selection_.at(px, py)) / 255.0f;
+                    if (k <= 0) continue;
+                    const float under = lock_ ? 1 - k : p[a] * (1 - k), all = lock_ ? 1.0f : k + under;
+                    for (size_t q = 0; q < a; ++q) {
+                        p[q] = (paint[q] * k + p[q] * under) / all;
+                        if (f.sample != SampleType::F32) p[q] = std::clamp(p[q], 0.0f, 1.0f);
+                    }
+                    if (!lock_) p[a] = all;
+                    if (!writer) writer.emplace(target_.pixels, c, tx, ty);
+                    writer->set(lx - tx * kTile, ly - ty * kTile, p);
+                    wrote = true;
+                }
+        }
+    return wrote ? area : Rect{};
 }
 
 } // namespace img

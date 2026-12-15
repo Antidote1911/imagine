@@ -8260,6 +8260,254 @@ static void testExactFilters()
     CHECK(near(exactAt(g.layer(0), g.color, 5, 5)[0], .25f + .5f / 64));
 }
 
+// Les outils de retouche sur les valeurs exactes : 16 bits sans paliers, 32 bits sans borne, encre noire et Lab compris
+static void testExactRetouch()
+{
+    const PixelFormat rgb16{ColorMode::Rgb, SampleType::U16}, rgb32{ColorMode::Rgb, SampleType::F32}, cmyk{ColorMode::Cmyk, SampleType::U16};
+    const PixelFormat lab{ColorMode::Lab, SampleType::U16}, gray{ColorMode::Grayscale, SampleType::U16}, gray8{ColorMode::Grayscale, SampleType::U8};
+    const Rect canvas{0, 0, 48, 48};
+    // b à gauche, a à droite
+    const auto halves = [&](PixelFormat f, std::vector<float> b, std::vector<float> a) {
+        Document d = exactDocument(f, {a}, 48, 48);
+        std::vector<float> half;
+        for (int i = 0; i < 24 * 48; ++i) half.insert(half.end(), b.begin(), b.end());
+        writeNative(d.layer(0).pixels, d.color, {0, 0, 24, 48}, half.data());
+        return d;
+    };
+    BrushSettings brush;
+    brush.size = 16, brush.hardness = 1, brush.spacing = 0.25f;
+    const auto retouch = [&](Document& d, RetouchSettings r, bool drag = true) {
+        RetouchStroke s(d.layer(0), brush, r, canvas);
+        s.begin(20, 24, 1);
+        if (drag) s.lineTo(30, 24, 1);
+    };
+    const auto at = [](const Document& d, int x, int y = 24) { return exactAt(d.layer(0), d.color, x, y); };
+    const auto level = [](float v) { return std::abs(v * 255 - std::round(v * 255)) < .01f; };
+
+    for (const PixelFormat f : {rgb16, rgb32, cmyk, lab, gray}) {
+        const auto n = static_cast<size_t>(f.channels());
+        std::vector<float> b{.301f, .402f, .503f, .604f}, a{.702f, .603f, .404f, .205f};
+        b.resize(n - 1), a.resize(n - 1);
+        b.push_back(1), a.push_back(1);
+        for (const RetouchKind kind : {RetouchKind::Blur, RetouchKind::Sharpen, RetouchKind::Smudge, RetouchKind::Dodge, RetouchKind::Burn, RetouchKind::Sponge, RetouchKind::ColorReplace}) {
+            Document d = halves(f, b, a);
+            const auto left = at(d, 23), right = at(d, 24), far = at(d, 23, 5);
+            RetouchSettings r;
+            r.kind = kind;
+            r.protectDetail = false;
+            r.finger = {200, 60, 40, 255};
+            r.mode = kind == RetouchKind::ColorReplace ? BlendMode::Color : BlendMode::Normal;
+            r.tolerance = .9f;
+            retouch(d, r);
+            const auto l2 = at(d, 23), r2 = at(d, 24);
+            CHECK(at(d, 23, 5) == far && l2[n - 1] == 1); // hors de la forme : au bit près
+            if (n == 2 && (kind == RetouchKind::Sponge || kind == RetouchKind::ColorReplace)) continue; // un gris n'a pas de teinte
+            CHECK(l2 != left || r2 != right);
+            bool fine = false;
+            for (size_t i = 0; i + 1 < n; ++i) fine = fine || !level(l2[i]) || !level(r2[i]);
+            CHECK(fine);
+            if (kind == RetouchKind::Blur)
+                for (size_t i = 0; i + 1 < n; ++i) CHECK((l2[i] - left[i]) * (right[i] - left[i]) > 0); // chaque couche, noir compris
+            if (kind == RetouchKind::Sharpen)
+                for (size_t i = 0; i + 1 < n; ++i) CHECK((l2[i] - left[i]) * (right[i] - left[i]) < 0);
+        }
+    }
+    // Goutte d'eau d'un tampon : noyau 1 2 1, dosé à 50 % ; un écart de moins d'un niveau 8 bits reste
+    {
+        Document d = halves(rgb16, {.5f, .5f, .5f, 1}, {.502f, .5f, .5f, 1});
+        retouch(d, {.kind = RetouchKind::Blur}, false);
+        CHECK(near(at(d, 23)[0], .5f + .002f * .25f * .5f) && near(at(d, 24)[0], .502f - .002f * .25f * .5f));
+    }
+    // 32 bits : une lumière au-delà du blanc y reste
+    {
+        RetouchSettings r;
+        r.kind = RetouchKind::Smudge;
+        Document d = halves(rgb32, {6, 0, 0, 1}, {0, 0, 0, 1});
+        retouch(d, r);
+        CHECK(at(d, 25)[0] > 1.5f);
+        r.kind = RetouchKind::Burn, r.range = ToneRange::Highlights;
+        Document e = halves(rgb32, {3, 2, 1, 1}, {3, 2, 1, 1});
+        retouch(e, r);
+        const auto p = at(e, 24);
+        CHECK(p[0] < 2.9f && p[0] > 1 && near(p[0] / p[2], 3, 1e-3f));
+        // Tons moyens à 50 % : réponse mesurée sur les valeurs linéaires
+        Document m = halves(rgb32, {.25f, 2, 0, 1}, {.25f, 2, 0, 1});
+        retouch(m, {.kind = RetouchKind::Dodge}, false);
+        CHECK(near(at(m, 20)[0], .25f + 1.34f * .5f * .0625f * std::pow(.75f, 1.5f), 1e-4f) && at(m, 20)[1] == 2 && at(m, 20)[2] == 0);
+    }
+    // Gris 8 bits : la réponse mesurée sur une seule couche ; Éponge en Lab : la clarté ne bouge pas
+    {
+        Document g = halves(gray8, {.4f, 1}, {.4f, 1});
+        retouch(g, {.kind = RetouchKind::Dodge}, false);
+        CHECK(near(at(g, 20)[0], singleChannelMidtones(.4f, false), .5f / 255 + 1e-4f));
+        Document l = halves(lab, {.6f, .8f, .3f, 1}, {.6f, .8f, .3f, 1});
+        brush.flow = .5f;
+        retouch(l, {.kind = RetouchKind::Sponge});
+        brush.flow = 1;
+        CHECK(near(at(l, 24)[0], .6f) && at(l, 24)[1] < .79f && at(l, 24)[1] > .51f && at(l, 24)[2] > .31f);
+    }
+    // Gomme d'arrière-plan sur les encres : le côté cliqué s'en va, l'autre, qui n'en diffère que par le noir, reste
+    {
+        Document d = halves(cmyk, {.2f, .3f, .1f, .05f, 1}, {.2f, .3f, .1f, .85f, 1});
+        retouch(d, {.kind = RetouchKind::BackgroundErase, .tolerance = .5f}, false);
+        CHECK(at(d, 20)[4] == 0 && at(d, 26)[4] == 1 && near(at(d, 26)[3], .85f));
+    }
+    // Échantillonner tous les calques : le résultat se pose sur un calque vide, en valeurs exactes
+    {
+        Document d = halves(cmyk, {.2f, .3f, .1f, .05f, 1}, {.2f, .3f, .1f, .85f, 1});
+        d.addLayer("vide");
+        Plane seen;
+        seen.pixels = d.nativePixels(canvas, false);
+        RetouchStroke s(d.layer(1), brush, {.kind = RetouchKind::Blur}, canvas);
+        s.setVisible(seen);
+        s.begin(24, 24, 1);
+        const auto p = exactAt(d.layer(1), d.color, 23, 24);
+        CHECK(p[4] == 1 && near(p[3], .05f + .8f * .125f, 1e-4f) && near(p[0], .2f, 1e-4f));
+        CHECK(exactAt(d.layer(1), d.color, 2, 2)[4] == 0);
+    }
+
+    // Tampon de duplication : les couches mêmes de la source, entre documents du même format ou non
+    {
+        Document d = halves(cmyk, {.123f, .234f, .345f, .456f, 1}, {.9f, .1f, .2f, .05f, 1});
+        const PixelSource from = PixelSource::of(d.layer(0));
+        const auto stamp = [&](Document& to, const PixelSource& read) {
+            BrushStroke s(to.layer(0), brush, {}, false, canvas);
+            s.setSource(read);
+            s.begin(36, 24, 1);
+        };
+        Document same = halves(cmyk, {0, 0, 0, 0, 1}, {0, 0, 0, 0, 1});
+        stamp(same, PixelSource([&](int x, int y) { return from(x - 24, y); }, [&](const DocumentColor& c, int x, int y, float* px) { from.read(c, x - 24, y, px); }));
+        for (int i = 0; i < 4; ++i) CHECK(near(at(same, 36)[i], at(d, 12)[i]));
+        Document other = halves(rgb32, {0, 0, 0, 1}, {0, 0, 0, 1});
+        Document light = halves(rgb16, {.5004f, .25f, .75f, 1}, {.5004f, .25f, .75f, 1});
+        stamp(other, PixelSource::of(light.layer(0)));
+        CHECK(near(at(other, 36)[0], srgbToLinear(.5004f), 1e-4f) && near(at(other, 36)[2], srgbToLinear(.75f), 1e-4f));
+        // Motif impressionniste : toujours une couleur par tampon, posée en 16 bits à l'opacité du trait
+        BrushSettings half = brush;
+        half.opacity = .5f;
+        BrushStroke s(light.layer(0), half, {}, false, canvas);
+        s.setDabColor([](float, float) { return Rgba8{255, 0, 0, 255}; });
+        s.begin(12, 24, 1);
+        CHECK(near(at(light, 12)[0], (1 + .5004f) / 2, 1e-4f) && near(at(light, 12)[1], .125f, 1e-4f) && near(at(light, 40)[0], .5004f));
+    }
+    // Pinceau mélangeur : la brosse ramasse les encres, noir compris
+    {
+        Document d = halves(cmyk, {.1f, .2f, .3f, .7f, 1}, {.6f, .5f, .1f, .05f, 1});
+        MixerState st;
+        const MixerSettings m{.wet = 1, .load = 1, .mix = 1, .flow = 1};
+        MixerStroke s(d.layer(0), nullptr, 10, 1, .25f, m, st, canvas, {}, false);
+        s.begin(10, 24);
+        s.lineTo(32, 24);
+        const auto p = at(d, 28);
+        CHECK(p[3] > .1f && p[3] < .7f && p[0] < .59f && !level(p[3]) && at(d, 28, 4)[3] == at(d, 40, 4)[3]);
+        Document h = halves(rgb32, {4, 1, 0, 1}, {0, 0, 0, 1});
+        MixerState hs;
+        MixerStroke t(h.layer(0), nullptr, 10, 1, .25f, m, hs, canvas, {}, false);
+        t.begin(10, 24);
+        t.lineTo(32, 24);
+        CHECK(at(h, 26)[0] > 1);
+    }
+    // Historique artistique : la source revient avec ses encres
+    {
+        Document src = halves(cmyk, {.123f, .234f, .345f, .456f, 1}, {.123f, .234f, .345f, .456f, 1});
+        Document d = halves(cmyk, {0, 0, 0, 0, 1}, {0, 0, 0, 0, 1});
+        ArtHistorySettings s;
+        s.size = 8, s.hardness = 1, s.style = ArtStyle::TightShort;
+        ArtHistoryStroke stroke(d.layer(0), src.layer(0), s, canvas, {}, false);
+        stroke.begin(10, 24);
+        stroke.add(38, 24);
+        stroke.finish();
+        for (int i = 0; i < 4; ++i) CHECK(near(at(d, 24)[i], at(src, 24)[i], 1e-4f));
+    }
+
+    // Corrections : une tache dans une rampe fine disparaît, la rampe reste plus fine que 1/255
+    for (const PixelFormat f : {rgb16, rgb32, cmyk, lab, gray}) {
+        const auto n = static_cast<size_t>(f.channels());
+        const float gain = f.sample == SampleType::F32 ? 4.f : 1.f; // au-delà du blanc en 32 bits
+        Document d(96, 96);
+        d.color.format = f;
+        d.addLayer("rampe");
+        std::vector<float> clean, px;
+        for (int y = 0; y < 96; ++y)
+            for (int x = 0; x < 96; ++x)
+                for (size_t c = 0; c < n; ++c) clean.push_back(c + 1 == n ? 1.f : gain * (.4f + static_cast<float>(c) * .03f + static_cast<float>(x) * .0007f));
+        px = clean;
+        for (int y = 44; y < 52; ++y)
+            for (int x = 44; x < 52; ++x)
+                for (size_t c = 0; c + 1 < n; ++c) px[(static_cast<size_t>(y) * 96 + static_cast<size_t>(x)) * n + c] = .1f;
+        const Rect all = d.bounds();
+        const auto fresh = [&] { writeNative(d.layer(0).pixels, d.color, all, px.data()); };
+        const auto clear = [&](float tol) {
+            bool ok = true, fine = false;
+            for (int y = 45; y < 51; ++y)
+                for (int x = 45; x < 51; ++x) {
+                    const auto p = at(d, x, y);
+                    for (size_t c = 0; c + 1 < n; ++c) {
+                        ok = ok && near(p[c], clean[(static_cast<size_t>(y) * 96 + static_cast<size_t>(x)) * n + c], tol * gain);
+                        fine = fine || !level(p[c]);
+                    }
+                    ok = ok && p[n - 1] == 1;
+                }
+            return ok && fine && near(at(d, 5, 5)[0], clean[(5 * 96 + 5) * n]);
+        };
+        fresh();
+        const Plane before = d.layer(0);
+        Plane coverage;
+        coverage.pixels.fillRect({41, 41, 14, 14}, {255, 255, 255, 255});
+        const PixelSource own = PixelSource::of(before);
+        const PixelSource shifted([&](int x, int y) { return own(x + 20, y); }, [&](const DocumentColor& c, int x, int y, float* o) { own.read(c, x + 20, y, o); });
+        CHECK(!healStroke(d.layer(0), before, coverage, shifted, BlendMode::Normal, false, false, all).empty());
+        CHECK(clear(.0005f));
+        for (const SpotType type : {SpotType::ContentAware, SpotType::CreateTexture, SpotType::ProximityMatch}) {
+            fresh();
+            CHECK(!spotHeal(d.layer(0), before, coverage, own, type, 14, BlendMode::Normal, false, false, all).empty());
+            CHECK(clear(.02f));
+        }
+        const Mask sel = Mask::rect(96, 96, {41, 41, 14, 14});
+        fresh();
+        CHECK(!patchSelection(d.layer(0), sel, all, 22, 0, false, false).empty());
+        CHECK(clear(.0005f));
+        fresh();
+        CHECK(!patchFromContent(d.layer(0), sel, all, 0, false).empty());
+        CHECK(clear(.02f));
+        fresh();
+        CHECK(!contentAwareFill(d.layer(0), sel, all, BlendMode::Normal, 1, false).empty());
+        CHECK(clear(.02f));
+        fresh();
+        CHECK(!removeStrokes(d.layer(0), {{coverage, false}}, own, {}, false, all).empty());
+        CHECK(clear(.02f));
+        // Déplacement : la tache arrive telle quelle, son ancienne place est remplie
+        fresh();
+        CHECK(!contentAwareMove(d.layer(0), sel, all, {.dx = 25, .dy = 0}, false).empty());
+        CHECK(clear(.03f) && near(at(d, 73, 48)[0], .1f, .01f * gain));
+        // Transparence verrouillée sur un calque vide : rien
+        Document empty(96, 96);
+        empty.color.format = f;
+        empty.addLayer("vide");
+        empty.layer(0).pixels.setColor(d.layer(0).pixels.color());
+        CHECK(healStroke(empty.layer(0), static_cast<const Plane&>(empty.layer(0)), coverage, own, BlendMode::Normal, false, true, all).empty());
+    }
+    // Yeux rouges : le rouge s'en va en 16 bits et en Lab, l'entourage reste au bit près
+    for (const PixelFormat f : {rgb16, lab}) {
+        Document d(40, 40);
+        d.color.format = f;
+        d.addLayer("œil");
+        std::vector<float> px;
+        for (int y = 0; y < 40; ++y)
+            for (int x = 0; x < 40; ++x) {
+                const bool pupil = std::hypot(x - 20, y - 20) < 6;
+                const PaintColor v = PaintColor::of(d.color, pupil ? std::array<float, 4>{.8f, .1f, .1f, 1} : std::array<float, 4>{.701f, .602f, .503f, 1});
+                px.insert(px.end(), v.native.begin(), v.native.begin() + 4);
+            }
+        writeNative(d.layer(0).pixels, d.color, d.bounds(), px.data());
+        const auto skin = at(d, 2, 2);
+        CHECK(!redEye(d.layer(0), d.bounds(), 20, 20, 50, 50).empty());
+        const auto eye = at(d, 20, 20);
+        const std::array<float, 4> c = pixelToRgba(f, eye.data());
+        CHECK(c[0] < .3f && std::abs(c[0] - c[1]) < .1f && at(d, 2, 2) == skin);
+    }
+}
+
 // Les autres filtres sur les couches exactes (règles de PhotoCraft, crates/algo) : encres lues en clarté, luminance commune
 static void testExactFilterModes()
 {
@@ -13296,6 +13544,7 @@ int main()
     testFilterReach();
     testExactFilters();
     testExactFilterModes();
+    testExactRetouch();
     testDisplace();
     testHistoryAmend();
     testPaths();

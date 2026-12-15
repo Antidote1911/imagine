@@ -39,7 +39,7 @@
 namespace {
 constexpr double kMinZoom = 0.01, kMaxZoom = 64;
 
-using PixelReader = std::function<img::Rgba8(int, int)>;
+using PixelReader = img::PixelSource;
 }
 
 // Pixels (prémultipliés) que lit le Tampon de duplication dans le document source, figés maintenant : le calque actif,
@@ -48,8 +48,7 @@ using PixelReader = std::function<img::Rgba8(int, int)>;
 PixelReader cloneReader(Session* src, CloneSample sample, bool ignoreAdjustments)
 {
     if (sample == CloneSample::Current) {
-        const img::Plane snap = *src->paintTarget();
-        return [snap](int x, int y) { return snap.pixelAt(x, y); };
+        return PixelReader::of(*src->paintTarget());
     }
     img::Document doc = src->doc();
     if (sample == CloneSample::CurrentAndBelow) {
@@ -62,14 +61,7 @@ PixelReader cloneReader(Session* src, CloneSample sample, bool ignoreAdjustments
     if (ignoreAdjustments)
         for (int i = 0; i < doc.layerCount(); ++i)
             if (doc.layer(i).isAdjustment()) doc.layer(i).visible = false;
-    const int w = doc.width(), h = doc.height();
-    auto px = std::make_shared<std::vector<uint8_t>>(static_cast<size_t>(w) * h * 4);
-    doc.composite(doc.bounds(), px->data(), static_cast<std::ptrdiff_t>(w) * 4);
-    return [px, w, h](int x, int y) {
-        if (x < 0 || y < 0 || x >= w || y >= h) return img::Rgba8{0, 0, 0, 0};
-        const uint8_t* p = px->data() + (static_cast<size_t>(y) * w + x) * 4;
-        return img::Rgba8{p[0], p[1], p[2], p[3]};
-    };
+    return PixelReader::of(img::mergedPlane(doc));
 }
 
 // Le pixel (x, y) de la destination lit la source en point + M · (centre du pixel − ancre) : sans transformation, un
@@ -79,10 +71,29 @@ PixelReader cloneMapping(PixelReader read, const CloneSlot& slot, QPointF anchor
     const QPointF src = *slot.source;
     if (slot.identity()) {
         const int dx = static_cast<int>(std::lround(anchor.x() - src.x())), dy = static_cast<int>(std::lround(anchor.y() - src.y()));
-        return [read = std::move(read), dx, dy](int x, int y) { return read(x - dx, y - dy); };
+        return {[read, dx, dy](int x, int y) { return read(x - dx, y - dy); },
+                [read, dx, dy](const img::DocumentColor& c, int x, int y, float* px) { read.read(c, x - dx, y - dy, px); }};
     }
     const std::array<double, 4> m = slot.matrix();
-    return [read = std::move(read), m, src, anchor](int x, int y) {
+    const auto exact = [read, m, src, anchor](const img::DocumentColor& c, int x, int y, float* px) {
+        const double ddx = x + 0.5 - anchor.x(), ddy = y + 0.5 - anchor.y();
+        const double sx = src.x() + m[0] * ddx + m[1] * ddy - 0.5, sy = src.y() + m[2] * ddx + m[3] * ddy - 0.5;
+        const int x0 = static_cast<int>(std::floor(sx)), y0 = static_cast<int>(std::floor(sy));
+        const double tx = sx - x0, ty = sy - y0;
+        const int a = c.format.colors();
+        std::fill_n(px, a + 1, 0.0f);
+        for (int k = 0; k < 4; ++k) {
+            const float w = static_cast<float>((k & 1 ? tx : 1 - tx) * (k & 2 ? ty : 1 - ty));
+            float p[5];
+            if (w <= 0) continue;
+            read.read(c, x0 + (k & 1), y0 + (k >> 1), p);
+            for (int i = 0; i < a; ++i) px[i] += p[i] * p[a] * w;
+            px[a] += p[a] * w;
+        }
+        if (px[a] > 0)
+            for (int i = 0; i < a; ++i) px[i] /= px[a];
+    };
+    const auto rgba = [read, m, src, anchor](int x, int y) {
         const double ddx = x + 0.5 - anchor.x(), ddy = y + 0.5 - anchor.y();
         const double sx = src.x() + m[0] * ddx + m[1] * ddy - 0.5, sy = src.y() + m[2] * ddx + m[3] * ddy - 0.5;
         const double fx = std::floor(sx), fy = std::floor(sy);
@@ -95,6 +106,7 @@ PixelReader cloneMapping(PixelReader read, const CloneSlot& slot, QPointF anchor
         };
         return img::Rgba8{mix(p00.r, p10.r, p01.r, p11.r), mix(p00.g, p10.g, p01.g, p11.g), mix(p00.b, p10.b, p01.b, p11.b), mix(p00.a, p10.a, p01.a, p11.a)};
     };
+    return {rgba, exact};
 }
 
 namespace {
@@ -1319,6 +1331,12 @@ QString CanvasWidget::formatRefusal(Tool tool, img::PixelFormat f)
     case Tool::Gradient:
     case Tool::MagicEraser:
     case Tool::MixerBrush: why = indexed ? fromIndexed : bitmap ? fromBitmap : QString(); break;
+    case Tool::Blur: case Tool::Sharpen: case Tool::Smudge: case Tool::Dodge: case Tool::Burn: case Tool::Sponge:
+        why = indexed ? fromIndexed : bitmap ? fromBitmap : QString();
+        break;
+    case Tool::Healing: case Tool::SpotHealing: case Tool::Patch:
+    case Tool::PatternStamp: why = indexed ? fromIndexed : QString(); break; // un motif ne garde pas de table des couleurs
+    case Tool::ArtHistoryBrush: why = bitmap ? fromBitmap : QString(); break; // le reste dépend de l'état source (pointerPress)
     case Tool::PaintBucket: why = bitmap ? fromBitmap : QString(); break;
     case Tool::BackgroundEraser:
         why = indexed ? fromIndexed : bitmap ? fromBitmap : real && (gray || f.mode == Rgb || f.mode == Cmyk || f.mode == Lab) ? fromReal : QString();
@@ -1998,21 +2016,7 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
         }
         const SpotHealSettings& sh = tools_->spotHeal;
         const bool allLayers = sh.allLayers;
-        std::function<img::Rgba8(int, int)> sample;
-        if (allLayers) {
-            const img::Document& doc = session_->doc();
-            const int w = doc.width(), h = doc.height();
-            auto px = std::make_shared<std::vector<uint8_t>>(static_cast<size_t>(w) * h * 4);
-            doc.composite(doc.bounds(), px->data(), static_cast<std::ptrdiff_t>(w) * 4);
-            sample = [px, w, h](int x, int y) {
-                if (x < 0 || y < 0 || x >= w || y >= h) return img::Rgba8{0, 0, 0, 0};
-                const uint8_t* p = px->data() + (static_cast<size_t>(y) * w + x) * 4;
-                return img::Rgba8{p[0], p[1], p[2], p[3]};
-            };
-        } else {
-            const img::Plane snap = *session_->paintTarget();
-            sample = [snap](int x, int y) { return snap.pixelAt(x, y); };
-        }
+        PixelReader sample = allLayers ? session_->imageSampler() : PixelReader::of(*session_->paintTarget());
         img::BrushSettings shape = sh.brush;
         shape.mode = img::BlendMode::Normal;
         heal_.emplace(Heal{*session_->paintTarget(), img::Plane{}, std::move(sample), std::nullopt, true, false});
@@ -2053,7 +2057,7 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
             emit cloneSourceChanged();
         }
         // La source est figée au début du trait : ce qui vient d'être peint n'est pas redupliqué
-        std::function<img::Rgba8(int, int)> source;
+        PixelReader source;
         if (patternSource) {
             // Motif répété depuis l'origine du document (« Aligné ») ou depuis le début du trait
             const int ox = aligned ? 0 : static_cast<int>(std::floor(docPos.x())), oy = aligned ? 0 : static_cast<int>(std::floor(docPos.y()));
@@ -2090,14 +2094,16 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
         // avec « Échantillonner tous les calques »)
         const img::Plane& target = *session_->paintTarget();
         const img::Rgba8 shown = session_->docColor(toRgba8(tools_->foreground));
-        const QColor fg(shown.r, shown.g, shown.b);
-        const std::array<float, 4> fgc{static_cast<float>(fg.redF()), static_cast<float>(fg.greenF()), static_cast<float>(fg.blueF()), 1};
+        // La forme garde des couleurs en RVB du document (lumière linéaire en 32 bits)
+        const img::DocumentColor* exact = target.pixels.color().get();
+        const std::array<float, 3> paint = img::documentRgb(exact, {shown.r / 255.f, shown.g / 255.f, shown.b / 255.f});
+        const std::array<float, 4> fgc{paint[0], paint[1], paint[2], 1};
         if (mods & Qt::AltModifier) {
             const std::optional<img::Plane> seen = tools_->mixerSampleAll ? std::optional(session_->visibleImage()) : std::nullopt;
             const auto read = [from = seen ? &*seen : &target](int x, int y) {
-                const img::Rgba8 p = from->pixelAt(x, y);
-                const float a = static_cast<float>(p.a);
-                return p.a ? std::array<float, 4>{p.r / a, p.g / a, p.b / a, a / 255} : std::array<float, 4>{};
+                std::array<float, 4> p{};
+                img::readRgba(from->pixels, from->pixels.color().get(), {x - from->x, y - from->y, 1, 1}, p.data());
+                return p;
             };
             const img::BrushSettings& b = tools_->mixerBrush;
             if (tools_->mixerState.sample(read, static_cast<float>(docPos.x()), static_cast<float>(docPos.y()), b.size, b.hardness, tools_->mixerSolidOnly, fgc,
@@ -2130,13 +2136,37 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
                                    : tr("Pinceau");
     // Forme d'historique, et gomme avec « Effacer de l'historique » (Alt l'inverse) : le pixel revient vers le même
     // calque (ou son masque) dans l'instantané d'ouverture
-    std::function<img::Rgba8(int, int)> historySource;
+    PixelReader historySource;
     if ((tools_->tool == Tool::HistoryBrush && !eraserTip) || art || (strokeErases_ && tools_->eraseToHistory != bool(mods & Qt::AltModifier))) {
         const img::History& h = session_->history();
         const QString who = strokeErases_ ? tr("la gomme") : art ? tr("la forme d'historique artistique") : tr("la forme d'historique");
         if (h.snapshotWidth() != session_->doc().width() || h.snapshotHeight() != session_->doc().height()) {
             emit message(tr("Impossible d'utiliser %1, car la taille de la zone de travail ne correspond pas à celle de l'état "
                             "d'historique.").arg(who));
+            return;
+        }
+        // Mode et profondeur de l'état source (refus de PhotoCraft, relevés dans Photoshop)
+        const img::PixelFormat now = session_->doc().color.format, then = h.snapshotFormat();
+        const bool otherMode = now.mode != then.mode, pixels = !session_->grayTarget();
+        QString why;
+        if (art) {
+            if (otherMode) why = tr("le mode de couleur actuel ne correspond pas à celui de l'état d'historique");
+            else if (pixels && now.mode == img::ColorMode::Indexed) why = tr("il est impossible de peindre dans le mode de couleur actuel");
+            else if (now.sample == img::SampleType::F32) why = tr("elle ne fonctionne pas avec les images 32 bits par couche (convertissez l'image en 8 ou 16 bits par couche)");
+            else if (now.sample == img::SampleType::U16) why = tr("elle ne fonctionne pas avec les images 16 bits par couche (convertissez l'image en 8 bits par couche)");
+        } else if (strokeErases_) {
+            if (otherMode) {
+                emit refused(tr("Choisissez une source d'historique dans le mode de couleur actuel pour utiliser Effacer de l'historique."));
+                return;
+            }
+        } else if (otherMode && ((then.mode == img::ColorMode::Rgb && now.mode == img::ColorMode::Grayscale && now.sample == then.sample) ||
+                                 now.mode == img::ColorMode::Indexed || now.mode == img::ColorMode::Bitmap)) {
+            why = tr("le mode de couleur actuel ne correspond pas à celui de l'état d'historique");
+        } else if (!otherMode && now.sample != then.sample) {
+            why = tr("la profondeur actuelle ne correspond pas à celle de l'état d'historique");
+        }
+        if (!why.isEmpty()) {
+            emit refused(tr("Impossible d'utiliser %1, car %2.").arg(who, why));
             return;
         }
         const img::Layer* src = h.snapshotLayer(layer->uid);
@@ -2162,7 +2192,7 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
             drag_ = Drag::Paint;
             return;
         }
-        historySource = [snap](int x, int y) { return snap.pixelAt(x, y); };
+        historySource = PixelReader::of(snap);
     }
     // Sur un masque, le pinceau peint le gris de la couleur de premier plan, la gomme celui de l'arrière-plan
     const bool mask = session_->grayTarget();
@@ -3016,7 +3046,10 @@ void CanvasWidget::pointerRelease()
         patchOffset_ = {};
         update();
         if (!off.isNull()) {
-            if (tools_->tool == Tool::ContentAwareMove) {
+            const QString why = session_->grayTarget() ? QString() : formatRefusal(tools_->tool, session_->doc().color.format);
+            if (!why.isEmpty()) {
+                emit refused(why);
+            } else if (tools_->tool == Tool::ContentAwareMove) {
                 QApplication::setOverrideCursor(Qt::WaitCursor);
                 session_->contentAwareMove(off, tools_->patch);
                 QApplication::restoreOverrideCursor();
@@ -3100,14 +3133,9 @@ void CanvasWidget::pointerRelease()
             if (heal_->spot) {
                 const SpotHealSettings& sh = tools_->spotHeal;
                 const img::BlendMode mode = usableMode(sh.brush.mode, session_->targetHasTransparency(), !session_->grayTarget());
-                // Toute la zone du trait (aperçu compris) est réécrite
+                // L'aperçu du trait s'efface, valeurs exactes comprises
                 const img::Rect all = heal_->mask.bounds().intersected(session_->doc().bounds());
-                {
-                    img::Plane& t = *session_->paintTarget();
-                    std::vector<uint8_t> buf(static_cast<size_t>(all.w) * all.h * 4);
-                    heal_->before.pixels.readRect(all.translated(-heal_->before.x, -heal_->before.y), buf.data(), static_cast<std::ptrdiff_t>(all.w) * 4);
-                    t.pixels.writeRect(all.translated(-t.x, -t.y), buf.data(), static_cast<std::ptrdiff_t>(all.w) * 4);
-                }
+                session_->paintTarget()->pixels = heal_->before.pixels;
                 img::spotHeal(*session_->paintTarget(), heal_->before, heal_->mask, heal_->source, sh.type, sh.brush.size, mode, sh.replace, keepAlpha,
                               session_->doc().bounds());
                 session_->notifyPixels(toQRect(all));

@@ -1,5 +1,7 @@
 #include "retouch.h"
 
+#include "retouchkernels.h"
+
 #include <algorithm>
 #include <array>
 #include <optional>
@@ -11,7 +13,7 @@
 
 namespace img {
 
-namespace {
+namespace retouch {
 
 float luma(const float c[3]) { return 0.299f * c[0] + 0.587f * c[1] + 0.114f * c[2]; }
 
@@ -150,11 +152,56 @@ void connectedWeights(std::vector<float>& w, int bw, int bh, int sx, int sy, boo
     w = std::move(best);
 }
 
-constexpr float kProtectSigma = 2.5f;           // Netteté, « Protéger les détails » : flou de référence
-constexpr float kProtectLimit = 6.0f / 255.0f;  // écart maximal d'un passage, approché en douceur
-constexpr float kProtectSpacing = 0.25f;        // espacement des tampons mesurés de Photoshop
+void limitWeights(std::vector<float>& weight, std::vector<float>& reach, int bw, int bh, int sx, int sy, bool barrier)
+{
+    connectedWeights(reach, bw, bh, sx, sy, barrier);
+    for (int y = 0; y < bh; ++y)
+        for (int x = 0; x < bw; ++x) {
+            const size_t i = static_cast<size_t>(y) * bw + x;
+            if (reach[i] <= 0) {
+                weight[i] = 0;
+            } else if (barrier && !(x == sx && y == sy)) {
+                // Pas plus fort que le chemin le plus fort qui y mène depuis un voisin
+                float via = 0;
+                if (x > 0) via = std::max(via, reach[i - 1]);
+                if (x + 1 < bw) via = std::max(via, reach[i + 1]);
+                if (y > 0) via = std::max(via, reach[i - static_cast<size_t>(bw)]);
+                if (y + 1 < bh) via = std::max(via, reach[i + static_cast<size_t>(bw)]);
+                weight[i] = std::min(weight[i], via);
+            }
+        }
+}
 
-} // namespace
+void keepConnected(std::vector<float>& weight, int bw, int bh, int sx, int sy)
+{
+    std::vector<uint8_t> keep(weight.size(), 0);
+    const size_t si = static_cast<size_t>(sy) * bw + sx;
+    if (weight[si] > 0) {
+        std::vector<size_t> stack{si};
+        keep[si] = 1;
+        while (!stack.empty()) {
+            const size_t i = stack.back();
+            stack.pop_back();
+            const int x = static_cast<int>(i % bw), y = static_cast<int>(i / bw);
+            const auto nb = [&](size_t j) {
+                if (!keep[j] && weight[j] > 0) {
+                    keep[j] = 1;
+                    stack.push_back(j);
+                }
+            };
+            if (x > 0) nb(i - 1);
+            if (x + 1 < bw) nb(i + 1);
+            if (y > 0) nb(i - static_cast<size_t>(bw));
+            if (y + 1 < bh) nb(i + static_cast<size_t>(bw));
+        }
+    }
+    for (size_t i = 0; i < weight.size(); ++i)
+        if (!keep[i]) weight[i] = 0;
+}
+
+} // namespace retouch
+
+using namespace retouch;
 
 float toneCurve(float v, float e, ToneRange range, bool burn)
 {
@@ -253,7 +300,7 @@ float spongeSingleChannel(float v, float coverage, bool saturate)
 }
 
 RetouchStroke::RetouchStroke(Plane& layer, const BrushSettings& brush, const RetouchSettings& settings, Rect clip, Mask selection, bool keepAlpha)
-    : layer_(layer), base_(layer.pixels), b_(brush), s_(settings), clip_(clip), selection_(std::move(selection)), keepAlpha_(keepAlpha)
+    : layer_(layer), base_(layer.pixels), b_(brush), s_(settings), clip_(clip), selection_(std::move(selection)), keepAlpha_(keepAlpha), exact_(layer.pixels.color())
 {
     carryRadius_ = static_cast<int>(std::ceil(std::max(b_.size / 2, TipProfile(b_.size / 2, b_.hardness).reach))) + 2;
 }
@@ -399,6 +446,7 @@ Rect RetouchStroke::dab(float cx, float cy, float pressure, bool timed)
             any = any || a > 0;
         }
     if (!any) return {};
+    if (exact_) return dabExact(box, cov, {cx, cy, r, pressure, moved, firstDab, timed});
 
     // Pixels de travail : le tampon et ses voisins (bords du document répétés)
     int halo = 0;
@@ -639,23 +687,7 @@ Rect RetouchStroke::dab(float cx, float cy, float pressure, bool timed)
             }
         if (s_.limits != ReplaceLimits::Discontiguous) {
             const int sx = std::clamp(scx - box.x, 0, bw - 1), sy = std::clamp(scy - box.y, 0, bh - 1);
-            const bool barrier = s_.limits == ReplaceLimits::Contiguous;
-            connectedWeights(reach, bw, bh, sx, sy, barrier);
-            for (int y = 0; y < bh; ++y)
-                for (int x = 0; x < bw; ++x) {
-                    const size_t i = static_cast<size_t>(y) * bw + x;
-                    if (reach[i] <= 0) {
-                        weight[i] = 0;
-                    } else if (barrier && !(x == sx && y == sy)) {
-                        // Pas plus fort que le chemin le plus fort qui y mène depuis un voisin
-                        float via = 0;
-                        if (x > 0) via = std::max(via, reach[i - 1]);
-                        if (x + 1 < bw) via = std::max(via, reach[i + 1]);
-                        if (y > 0) via = std::max(via, reach[i - static_cast<size_t>(bw)]);
-                        if (y + 1 < bh) via = std::max(via, reach[i + static_cast<size_t>(bw)]);
-                        weight[i] = std::min(weight[i], via);
-                    }
-                }
+            limitWeights(weight, reach, bw, bh, sx, sy, s_.limits == ReplaceLimits::Contiguous);
         }
         for (size_t i = 0; i < weight.size(); ++i) {
             const float k = cov[i] * weight[i];
@@ -704,30 +736,7 @@ Rect RetouchStroke::dab(float cx, float cy, float pressure, bool timed)
             }
         if (s_.limits != ReplaceLimits::Discontiguous) {
             // Seule la zone reliée au centre (voisins à 4) est gardée
-            std::vector<uint8_t> keep(weight.size(), 0);
-            const int sx = std::clamp(scx - box.x, 0, bw - 1), sy = std::clamp(scy - box.y, 0, bh - 1);
-            const size_t si = static_cast<size_t>(sy) * bw + sx;
-            if (weight[si] > 0) {
-                std::vector<size_t> stack{si};
-                keep[si] = 1;
-                while (!stack.empty()) {
-                    const size_t i = stack.back();
-                    stack.pop_back();
-                    const int x = static_cast<int>(i % bw), y = static_cast<int>(i / bw);
-                    const auto nb = [&](size_t j) {
-                        if (!keep[j] && weight[j] > 0) {
-                            keep[j] = 1;
-                            stack.push_back(j);
-                        }
-                    };
-                    if (x > 0) nb(i - 1);
-                    if (x + 1 < bw) nb(i + 1);
-                    if (y > 0) nb(i - static_cast<size_t>(bw));
-                    if (y + 1 < bh) nb(i + static_cast<size_t>(bw));
-                }
-            }
-            for (size_t i = 0; i < weight.size(); ++i)
-                if (!keep[i]) weight[i] = 0;
+            keepConnected(weight, bw, bh, std::clamp(scx - box.x, 0, bw - 1), std::clamp(scy - box.y, 0, bh - 1));
         }
         const float fg[3] = {s_.finger.r / 255.0f, s_.finger.g / 255.0f, s_.finger.b / 255.0f};
         for (int y = 0; y < bh; ++y)
@@ -882,7 +891,14 @@ Rect redEye(Plane& layer, Rect clip, int cx, int cy, float pupilSize, float dark
     } else {
         box = {cx - radius, cy - radius, 2 * radius + 1, 2 * radius + 1};
     }
-    if (amount <= 0 || !clip.contains(cx, cy) || layer.pixelAt(cx, cy).a == 0) return {};
+    const std::shared_ptr<const DocumentColor> exact = layer.pixels.color();
+    const auto seen = [&](int x, int y) {
+        if (!exact) return layer.pixelAt(x, y).a > 0;
+        float p[5];
+        readNative(layer.pixels, *exact, {x - layer.x, y - layer.y, 1, 1}, p);
+        return p[exact->format.colors()] > 0;
+    };
+    if (amount <= 0 || !clip.contains(cx, cy) || !seen(cx, cy)) return {};
     // La pupille est mesurée dans un carré plus large : elle peut dépasser de la zone corrigée
     const int half = std::max({kContext, (box.w + 1) / 2, (box.h + 1) / 2}) + 1;
     const Rect area = Rect{cx - half, cy - half, 2 * half + 1, 2 * half + 1}.intersected(clip);
@@ -891,16 +907,19 @@ Rect redEye(Plane& layer, Rect clip, int cx, int cy, float pupilSize, float dark
     std::vector<float> px(n * 4);
     std::vector<uint8_t> hard(n, 0);
     const auto within = [&](int x, int y) { return box.contains(area.x + x, area.y + y); };
+    if (exact) readRgba(layer.pixels, exact.get(), area.translated(-layer.x, -layer.y), px.data());
     bool plainSkin = !drawn && radius >= 12 && box.intersected(clip) == box;
     long best = -1;
     size_t seed = 0;
     for (int y = 0; y < h; ++y)
         for (int x = 0; x < w; ++x) {
             const size_t i = static_cast<size_t>(y) * w + x;
-            const Rgba8 p = layer.pixelAt(area.x + x, area.y + y);
-            const uint8_t q[4] = {p.r, p.g, p.b, p.a};
-            toStraight(q, &px[i * 4]);
-            const bool red = p.a > 0 && isRedEye(&px[i * 4]), skin = red && isSkinTone(&px[i * 4]);
+            if (!exact) {
+                const Rgba8 p = layer.pixelAt(area.x + x, area.y + y);
+                const uint8_t q[4] = {p.r, p.g, p.b, p.a};
+                toStraight(q, &px[i * 4]);
+            }
+            const bool red = px[i * 4 + 3] > 0 && isRedEye(&px[i * 4]), skin = red && isSkinTone(&px[i * 4]);
             if (within(x, y) && !skin) plainSkin = false;
             if (!red || skin) continue;
             hard[i] = 1;
@@ -912,6 +931,12 @@ Rect redEye(Plane& layer, Rect clip, int cx, int cy, float pupilSize, float dark
             }
         }
     Rect changed;
+    std::vector<float> after = exact ? px : std::vector<float>{};
+    // En valeurs exactes, tout s'écrit d'un coup à la fin ; les pixels inchangés gardent les leurs
+    const auto finish = [&] {
+        if (exact && !changed.empty()) writeRgba(layer.pixels, exact.get(), area.translated(-layer.x, -layer.y), after.data(), px.data());
+        return changed;
+    };
     // Couleur d'un pixel (droite, alpha gardé), dosée par la sélection
     const auto write = [&](int x, int y, const float* c) {
         const float* p = &px[(static_cast<size_t>(y) * w + x) * 4];
@@ -919,6 +944,12 @@ Rect redEye(Plane& layer, Rect clip, int cx, int cy, float pupilSize, float dark
         const float k = selection.empty() ? 1.0f : selection.at(area.x + x, area.y + y) / 255.0f;
         if (k <= 0) return;
         const float o[4] = {p[0] + (c[0] - p[0]) * k, p[1] + (c[1] - p[1]) * k, p[2] + (c[2] - p[2]) * k, p[3]};
+        if (exact) {
+            if (std::equal(o, o + 4, p)) return;
+            std::copy_n(o, 4, &after[(static_cast<size_t>(y) * w + x) * 4]);
+            changed = changed.united({area.x + x, area.y + y, 1, 1});
+            return;
+        }
         uint8_t q[4];
         toPremultiplied(o, q);
         const int lx = area.x + x - layer.x, ly = area.y + y - layer.y;
@@ -940,7 +971,7 @@ Rect redEye(Plane& layer, Rect clip, int cx, int cy, float pupilSize, float dark
                 for (int k = 0; k < 3; ++k) c[k] = p[k] + std::clamp((grey - p[k]) * 0.78f, -40 / 255.0f, 40 / 255.0f) * weight;
                 write(x, y, c);
             }
-        return changed;
+        return finish();
     }
     if (best < 0) return {};
     // La zone rouge reliée (voisins à 4) au plus proche du clic ; elle doit avoir la forme d'une pupille : entière,
@@ -984,7 +1015,7 @@ Rect redEye(Plane& layer, Rect clip, int cx, int cy, float pupilSize, float dark
             const float c[3] = {level, level, level};
             write(x, y, c);
         }
-    return changed;
+    return finish();
 }
 
 } // namespace img

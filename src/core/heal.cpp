@@ -1,5 +1,7 @@
 #include "heal.h"
 
+#include "paintnative.h"
+
 #include "inpaint.h"
 
 #include <algorithm>
@@ -157,48 +159,109 @@ std::vector<float> membraneFill(int w, int h, int ch, const std::vector<float>& 
     return out;
 }
 
-Rect healStroke(Plane& layer, const Plane& before, const Plane& coverage, const std::function<Rgba8(int, int)>& source, BlendMode mode, bool replace,
-                bool keepAlpha, Rect clip)
+namespace {
+
+void toStraightF(Rgba8 p, float* o)
 {
-    const Rect covered = tightBounds(coverage, clip);
-    if (covered.empty()) return {};
-    // Deux pixels sans couverture autour : un bord de Dirichlet pour la résolution
-    const Rect g = Rect{covered.x - 2, covered.y - 2, covered.w + 4, covered.h + 4}.intersected(clip);
-    const int w = g.w, h = g.h;
-    const size_t n = static_cast<size_t>(w) * h;
-    const auto straight = [](Rgba8 p, float* o) {
-        const float a = p.a / 255.0f;
-        o[3] = a;
-        for (int c = 0; c < 3; ++c) o[c] = a > 0 ? std::min(1.0f, (c == 0 ? p.r : c == 1 ? p.g : p.b) / 255.0f / a) : 0.0f;
-    };
-    std::vector<float> src(n * 4), dst(n * 4), cov(n);
-    std::vector<uint8_t> mask(n, 0);
-    for (int y = 0; y < h; ++y)
-        for (int x = 0; x < w; ++x) {
-            const size_t i = static_cast<size_t>(y) * w + x;
-            const int X = g.x + x, Y = g.y + y;
-            straight(source(X, Y), &src[i * 4]);
-            straight(before.pixelAt(X, Y), &dst[i * 4]);
-            cov[i] = coverage.pixelAt(X, Y).a / 255.0f;
-            mask[i] = cov[i] > 0 && src[i * 4 + 3] > 0;
-        }
-    std::vector<float> healed = replace ? src : seamlessClone(w, h, 4, src, dst, mask);
+    const float a = p.a / 255.0f;
+    o[3] = a;
+    o[0] = a > 0 ? std::min(1.0f, p.r / 255.0f / a) : 0.0f;
+    o[1] = a > 0 ? std::min(1.0f, p.g / 255.0f / a) : 0.0f;
+    o[2] = a > 0 ? std::min(1.0f, p.b / 255.0f / a) : 0.0f;
+}
+
+// Entiers : de 0 à 1 ; 32 bits : pas de lumière négative ; l'alpha toujours de 0 à 1 (PhotoCraft, clamp_samples)
+void clampPixel(PixelFormat f, float* px)
+{
+    const bool real = f.sample == SampleType::F32;
+    for (int c = 0; c < f.channels(); ++c) px[c] = real && c + 1 < f.channels() ? std::max(px[c], 0.0f) : std::clamp(px[c], 0.0f, 1.0f);
+}
+
+// Ce que les corrections lisent d'un calque : ses couches exactes, ou le RVBA droit de l'image 8 bits
+class Canvas {
+public:
+    explicit Canvas(const Plane& layer) : color_(layer.pixels.color()) {}
+    size_t channels() const { return color_ ? static_cast<size_t>(color_->format.channels()) : 4; }
+    void read(const PixelSource& from, int x, int y, float* o) const
+    {
+        if (color_) from.read(*color_, x, y, o);
+        else toStraightF(from(x, y), o);
+    }
+    void read(const Plane& from, Rect r, float* o) const
+    {
+        if (color_) return readNative(from.pixels, *color_, r.translated(-from.x, -from.y), o);
+        for (int y = r.y; y < r.bottom(); ++y)
+            for (int x = r.x; x < r.right(); ++x, o += 4) toStraightF(from.pixelAt(x, y), o);
+    }
+    // sample, ou le calque lui-même s'il n'y en a pas
+    void read(const PixelSource& sample, const Plane& layer, Rect r, float* o) const
+    {
+        if (!sample) return read(layer, r, o);
+        for (int y = r.y; y < r.bottom(); ++y)
+            for (int x = r.x; x < r.right(); ++x, o += channels()) read(sample, x, y, o);
+    }
+
+private:
+    std::shared_ptr<const DocumentColor> color_;
+};
+
+// Écrit les pixels de g que fn change (px : ceux d'avant) ; rend la zone où l'image a changé
+Rect writePixels(Plane& layer, const DocumentColor& c, Rect g, std::vector<float>& px, const std::function<bool(size_t, float*)>& fn)
+{
+    const auto ch = static_cast<size_t>(c.format.channels());
+    const Rect local = g.translated(-layer.x, -layer.y);
     Rect changed;
-    for (int y = 0; y < h; ++y)
-        for (int x = 0; x < w; ++x) {
-            const size_t i = static_cast<size_t>(y) * w + x;
+    for (int ty = floorDiv(local.y, kTile); ty <= floorDiv(local.bottom() - 1, kTile); ++ty)
+        for (int tx = floorDiv(local.x, kTile); tx <= floorDiv(local.right() - 1, kTile); ++tx) {
+            const Rect part = local.intersected({tx * kTile, ty * kTile, kTile, kTile});
+            std::optional<NativeTileWriter> writer;
+            for (int y = part.y; y < part.bottom(); ++y)
+                for (int x = part.x; x < part.right(); ++x) {
+                    const size_t i = static_cast<size_t>(y - local.y) * static_cast<size_t>(local.w) + static_cast<size_t>(x - local.x);
+                    float* p = &px[i * ch];
+                    float was[5];
+                    std::copy_n(p, ch, was);
+                    if (!fn(i, p) || std::equal(p, p + ch, was)) continue;
+                    if (!writer) writer.emplace(layer.pixels, c, tx, ty);
+                    writer->set(x - tx * kTile, y - ty * kTile, p);
+                    changed = changed.united({x + layer.x, y + layer.y, 1, 1});
+                }
+        }
+    return changed;
+}
+
+// Pose healed (couches du document, alpha droit) sur before selon la couverture, en mode Normal, dans layer ; rend la zone modifiée
+Rect applyCoverage(Plane& layer, const Plane& before, Rect g, const std::vector<float>& healed, const std::vector<float>& cov, bool keepAlpha,
+                   BlendMode mode)
+{
+    Rect changed;
+    if (const std::shared_ptr<const DocumentColor> c = layer.pixels.color()) {
+        // Sur les couches du document, comme une couleur de peinture propre à chaque pixel
+        const auto ch = static_cast<size_t>(c->format.channels());
+        std::vector<float> px(static_cast<size_t>(g.w) * static_cast<size_t>(g.h) * ch);
+        readNative(before.pixels, *c, g.translated(-before.x, -before.y), px.data());
+        return writePixels(layer, *c, g, px, [&](size_t i, float* p) {
+            if (cov[i] <= 0) return false;
+            PaintColor v;
+            std::copy_n(&healed[i * ch], ch, v.native.begin());
+            clampPixel(c->format, v.native.data());
+            paintPixel(*c, p, v, std::min(cov[i], 1.0f), mode, keepAlpha, PaintMix::Brush);
+            return true;
+        });
+    }
+    for (int y = 0; y < g.h; ++y)
+        for (int x = 0; x < g.w; ++x) {
+            const size_t i = static_cast<size_t>(y) * g.w + x;
             if (cov[i] <= 0) continue;
-            float* p = &healed[i * 4];
-            if (src[i * 4 + 3] <= 0) p[0] = p[1] = p[2] = p[3] = 0; // pas de source : rien à poser
             const int X = g.x + x, Y = g.y + y;
             const Rgba8 b = before.pixelAt(X, Y);
             uint8_t d[4] = {b.r, b.g, b.b, b.a}, s[4];
+            const float* p = &healed[i * 4];
             const float a = std::clamp(p[3], 0.0f, 1.0f);
             for (int c = 0; c < 3; ++c) s[c] = static_cast<uint8_t>(std::lround(std::clamp(p[c], 0.0f, 1.0f) * a * 255));
             s[3] = static_cast<uint8_t>(std::lround(a * 255));
             blendRow(d, s, 1, static_cast<uint8_t>(std::lround(std::clamp(cov[i], 0.0f, 1.0f) * 255)), mode, X, Y);
             if (keepAlpha && d[3] != b.a) {
-                // Pixels transparents verrouillés : alpha d'origine, couleur gardée
                 const float k = d[3] > 0 ? static_cast<float>(b.a) / d[3] : 0.0f;
                 for (int c = 0; c < 3; ++c) d[c] = static_cast<uint8_t>(std::min(255.0f, d[c] * k + 0.5f));
                 d[3] = b.a;
@@ -210,6 +273,36 @@ Rect healStroke(Plane& layer, const Plane& before, const Plane& coverage, const 
             changed = changed.united({X, Y, 1, 1});
         }
     return changed;
+}
+
+} // namespace
+
+Rect healStroke(Plane& layer, const Plane& before, const Plane& coverage, const PixelSource& source, BlendMode mode, bool replace,
+                bool keepAlpha, Rect clip)
+{
+    const Rect covered = tightBounds(coverage, clip);
+    if (covered.empty()) return {};
+    // Deux pixels sans couverture autour : un bord de Dirichlet pour la résolution
+    const Rect g = Rect{covered.x - 2, covered.y - 2, covered.w + 4, covered.h + 4}.intersected(clip);
+    const int w = g.w, h = g.h;
+    const size_t n = static_cast<size_t>(w) * h;
+    const Canvas px(layer);
+    const size_t ch = px.channels();
+    std::vector<float> src(n * ch), dst(n * ch), cov(n);
+    std::vector<uint8_t> mask(n, 0);
+    px.read(before, g, dst.data());
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) {
+            const size_t i = static_cast<size_t>(y) * w + x;
+            const int X = g.x + x, Y = g.y + y;
+            px.read(source, X, Y, &src[i * ch]);
+            cov[i] = coverage.pixelAt(X, Y).a / 255.0f;
+            mask[i] = cov[i] > 0 && src[(i + 1) * ch - 1] > 0;
+        }
+    std::vector<float> healed = replace ? src : seamlessClone(w, h, static_cast<int>(ch), src, dst, mask);
+    for (size_t i = 0; i < n; ++i)
+        if (src[(i + 1) * ch - 1] <= 0) std::fill_n(&healed[i * ch], ch, 0.0f); // pas de source : rien à poser
+    return applyCoverage(layer, before, g, healed, cov, keepAlpha, mode);
 }
 
 namespace {
@@ -313,46 +406,6 @@ std::vector<uint8_t> dilate(int w, int h, const std::vector<uint8_t>& m, int r)
                 }
         }
     return out;
-}
-
-void toStraightF(Rgba8 p, float* o)
-{
-    const float a = p.a / 255.0f;
-    o[3] = a;
-    o[0] = a > 0 ? std::min(1.0f, p.r / 255.0f / a) : 0.0f;
-    o[1] = a > 0 ? std::min(1.0f, p.g / 255.0f / a) : 0.0f;
-    o[2] = a > 0 ? std::min(1.0f, p.b / 255.0f / a) : 0.0f;
-}
-
-// Pose healed (RVBA droit) sur before selon la couverture, en mode Normal, dans layer ; rend la zone modifiée
-Rect applyCoverage(Plane& layer, const Plane& before, Rect g, const std::vector<float>& healed, const std::vector<float>& cov, bool keepAlpha,
-                   BlendMode mode)
-{
-    Rect changed;
-    for (int y = 0; y < g.h; ++y)
-        for (int x = 0; x < g.w; ++x) {
-            const size_t i = static_cast<size_t>(y) * g.w + x;
-            if (cov[i] <= 0) continue;
-            const int X = g.x + x, Y = g.y + y;
-            const Rgba8 b = before.pixelAt(X, Y);
-            uint8_t d[4] = {b.r, b.g, b.b, b.a}, s[4];
-            const float* p = &healed[i * 4];
-            const float a = std::clamp(p[3], 0.0f, 1.0f);
-            for (int c = 0; c < 3; ++c) s[c] = static_cast<uint8_t>(std::lround(std::clamp(p[c], 0.0f, 1.0f) * a * 255));
-            s[3] = static_cast<uint8_t>(std::lround(a * 255));
-            blendRow(d, s, 1, static_cast<uint8_t>(std::lround(std::clamp(cov[i], 0.0f, 1.0f) * 255)), mode, X, Y);
-            if (keepAlpha && d[3] != b.a) {
-                const float k = d[3] > 0 ? static_cast<float>(b.a) / d[3] : 0.0f;
-                for (int c = 0; c < 3; ++c) d[c] = static_cast<uint8_t>(std::min(255.0f, d[c] * k + 0.5f));
-                d[3] = b.a;
-            }
-            const int lx = X - layer.x, ly = Y - layer.y;
-            const Rgba8 cur = layer.pixels.pixel(lx, ly);
-            if (cur.r == d[0] && cur.g == d[1] && cur.b == d[2] && cur.a == d[3]) continue;
-            layer.pixels.fillRect({lx, ly, 1, 1}, {d[0], d[1], d[2], d[3]});
-            changed = changed.united({X, Y, 1, 1});
-        }
-    return changed;
 }
 
 } // namespace
@@ -516,7 +569,7 @@ std::vector<float> synthesize(int w, int h, int ch, const std::vector<float>& im
     return out;
 }
 
-Rect spotHeal(Plane& layer, const Plane& before, const Plane& coverage, const std::function<Rgba8(int, int)>& sample, SpotType type, float size,
+Rect spotHeal(Plane& layer, const Plane& before, const Plane& coverage, const PixelSource& sample, SpotType type, float size,
               BlendMode mode, bool replace, bool keepAlpha, Rect canvas)
 {
     const Rect bounds = tightBounds(coverage, canvas);
@@ -526,13 +579,16 @@ Rect spotHeal(Plane& layer, const Plane& before, const Plane& coverage, const st
     const int margin = std::max(win.w, win.h) / 2;
     const int w = win.w, h = win.h;
     const size_t n = static_cast<size_t>(w) * h;
-    std::vector<float> img(n * 4), cov(n, 0.0f);
+    const Canvas px(layer);
+    const size_t ch = px.channels();
+    const int channels = static_cast<int>(ch);
+    std::vector<float> img(n * ch), cov(n, 0.0f);
+    px.read(sample, layer, win, img.data());
     std::vector<uint8_t> hole(n, 0);
     bool any = false;
     for (int y = 0; y < h; ++y)
         for (int x = 0; x < w; ++x) {
             const size_t i = static_cast<size_t>(y) * w + x;
-            toStraightF(sample(win.x + x, win.y + y), &img[i * 4]);
             cov[i] = coverage.pixelAt(win.x + x, win.y + y).a / 255.0f;
             hole[i] = cov[i] > 0;
             any = any || hole[i];
@@ -544,31 +600,31 @@ Rect spotHeal(Plane& layer, const Plane& before, const Plane& coverage, const st
     const std::vector<uint8_t> healMask = dilate(w, h, hole, 1);
     std::vector<float> filled;
     const auto contentAware = [&] {
-        std::vector<float> c = completeContent(w, h, 4, img, domain);
-        return c.empty() ? membraneFill(w, h, 4, img, domain) : c;
+        std::vector<float> c = completeContent(w, h, channels, img, domain);
+        return c.empty() ? membraneFill(w, h, channels, img, domain) : c;
     };
     if (type == SpotType::ContentAware) {
         filled = contentAware();
     } else if (type == SpotType::CreateTexture) {
-        filled = synthesize(w, h, 4, img, domain, static_cast<int>(std::clamp(size / 4, 6.0f, 32.0f)), 0x5eed);
+        filled = synthesize(w, h, channels, img, domain, static_cast<int>(std::clamp(size / 4, 6.0f, 32.0f)), 0x5eed);
     } else {
         // Proximité (sans source convenable : d'après le contenu)
         const int ring = static_cast<int>(std::clamp(size / 8, 3.0f, 16.0f));
         int dx = 0, dy = 0;
-        if (bestOffset(w, h, 4, img, domain, ring, margin, dx, dy)) {
+        if (bestOffset(w, h, channels, img, domain, ring, margin, dx, dy)) {
             filled = img;
             for (int y = 0; y < h; ++y)
                 for (int x = 0; x < w; ++x) {
                     const size_t i = static_cast<size_t>(y) * w + x;
                     if (!domain[i]) continue;
                     const size_t s = static_cast<size_t>(y + dy) * w + (x + dx);
-                    for (int c = 0; c < 4; ++c) filled[i * 4 + c] = img[s * 4 + c];
+                    std::copy_n(&img[s * ch], ch, &filled[i * ch]);
                 }
         } else {
             filled = contentAware();
         }
     }
-    const std::vector<float> healed = replace ? filled : seamlessClone(w, h, 4, filled, img, healMask);
+    const std::vector<float> healed = replace ? filled : seamlessClone(w, h, channels, filled, img, healMask);
     return applyCoverage(layer, before, win, healed, cov, keepAlpha, mode);
 }
 
@@ -585,43 +641,47 @@ Rect patchSelection(Plane& layer, const Mask& selection, Rect canvas, int dx, in
     if (g.empty()) return {};
     const int w = g.w, h = g.h;
     const size_t n = static_cast<size_t>(w) * h;
-    std::vector<float> src(n * 4), dst(n * 4), cov(n);
+    const Canvas px(layer);
+    const size_t ch = px.channels();
+    std::vector<float> src(n * ch), dst(n * ch), cov(n);
     std::vector<uint8_t> mask(n);
     const Plane before = layer;
+    px.read(before, g, dst.data());
+    px.read(before, g.translated(ssx, ssy), src.data());
     for (int y = 0; y < h; ++y)
         for (int x = 0; x < w; ++x) {
             const size_t i = static_cast<size_t>(y) * w + x;
             const int X = g.x + x, Y = g.y + y;
-            toStraightF(before.pixelAt(X, Y), &dst[i * 4]);
-            toStraightF(before.pixelAt(X + ssx, Y + ssy), &src[i * 4]);
             const int mx = X - dsx, my = Y - dsy;
             cov[i] = mx >= 0 && my >= 0 && mx < selection.width() && my < selection.height() ? selection.at(mx, my) / 255.0f : 0.0f;
             mask[i] = cov[i] > 0;
         }
-    const std::vector<float> healed = seamlessClone(w, h, 4, src, dst, mask);
+    const std::vector<float> healed = seamlessClone(w, h, static_cast<int>(ch), src, dst, mask);
     return applyCoverage(layer, before, g, healed, cov, keepAlpha, BlendMode::Normal);
 }
 
-Rect patchFromSource(Plane& layer, const Mask& selection, Rect canvas, const std::function<Rgba8(int, int)>& source, bool keepAlpha)
+Rect patchFromSource(Plane& layer, const Mask& selection, Rect canvas, const PixelSource& source, bool keepAlpha)
 {
     const Rect area = selection.bounds().intersected(canvas);
     if (area.empty()) return {};
     const Rect g = Rect{area.x - 2, area.y - 2, area.w + 4, area.h + 4}.intersected(canvas);
     const int w = g.w, h = g.h;
     const size_t n = static_cast<size_t>(w) * h;
-    std::vector<float> src(n * 4), dst(n * 4), cov(n);
+    const Canvas px(layer);
+    const size_t ch = px.channels();
+    std::vector<float> src(n * ch), dst(n * ch), cov(n);
     std::vector<uint8_t> mask(n);
     const Plane before = layer;
+    px.read(before, g, dst.data());
     for (int y = 0; y < h; ++y)
         for (int x = 0; x < w; ++x) {
             const size_t i = static_cast<size_t>(y) * w + x;
             const int X = g.x + x, Y = g.y + y;
-            toStraightF(before.pixelAt(X, Y), &dst[i * 4]);
-            toStraightF(source(X, Y), &src[i * 4]);
+            px.read(source, X, Y, &src[i * ch]);
             cov[i] = selection.at(X, Y) / 255.0f;
             mask[i] = cov[i] > 0;
         }
-    const std::vector<float> healed = seamlessClone(w, h, 4, src, dst, mask);
+    const std::vector<float> healed = seamlessClone(w, h, static_cast<int>(ch), src, dst, mask);
     return applyCoverage(layer, before, g, healed, cov, keepAlpha, BlendMode::Normal);
 }
 
@@ -634,17 +694,18 @@ Rect contentAwareFill(Plane& layer, const Mask& selection, Rect canvas, BlendMod
     if (!alsoSample.empty()) win = win.united(alsoSample.intersected(canvas));
     const int w = win.w, h = win.h;
     const size_t n = static_cast<size_t>(w) * h;
-    std::vector<float> img(n * 4), cov(n);
+    const Canvas px(layer);
+    std::vector<float> img(n * px.channels()), cov(n);
+    px.read(layer, win, img.data());
     std::vector<uint8_t> hole(n);
     for (int y = 0; y < h; ++y)
         for (int x = 0; x < w; ++x) {
             const size_t i = static_cast<size_t>(y) * w + x;
-            toStraightF(layer.pixelAt(win.x + x, win.y + y), &img[i * 4]);
             const float s = selection.at(win.x + x, win.y + y) / 255.0f;
             hole[i] = s > 0 || (unusable && unusable->at(win.x + x, win.y + y));
             cov[i] = s * std::clamp(opacity, 0.0f, 1.0f);
         }
-    const std::vector<float> filled = fillFromContent(w, h, 4, img, hole, adapt ? ColorFit::standard() : ColorFit{}, 1);
+    const std::vector<float> filled = fillFromContent(w, h, static_cast<int>(px.channels()), img, hole, adapt ? ColorFit::standard() : ColorFit{}, 1);
     const Plane before = layer;
     return applyCoverage(layer, before, win, filled, cov, keepAlpha, mode);
 }
@@ -659,11 +720,27 @@ Rect moveWindow(Rect r, Rect canvas)
     return samplingWindow(r, canvas).intersected(Rect{r.x - 512, r.y - 512, r.w + 1024, r.h + 1024});
 }
 
-// Écrit data (RVBA droit) sur les pixels de mask, à la place de ceux du calque ; weight (0 à 1) : la part remplacée
+// Écrit data (couches du document, alpha droit) sur les pixels de mask, à la place de ceux du calque ; weight (0 à 1) : la part remplacée
 Rect replacePixels(Plane& layer, Rect win, const std::vector<float>& data, const std::vector<uint8_t>& mask, bool keepAlpha,
                    const std::vector<float>* weight = nullptr)
 {
     Rect changed;
+    if (const std::shared_ptr<const DocumentColor> c = layer.pixels.color()) {
+        const auto ch = static_cast<size_t>(c->format.channels());
+        std::vector<float> px(data.size());
+        readNative(layer.pixels, *c, win.translated(-layer.x, -layer.y), px.data());
+        return writePixels(layer, *c, win, px, [&](size_t i, float* p) {
+            if (!mask[i] || (keepAlpha && p[ch - 1] <= 0)) return false;
+            float to[5];
+            std::copy_n(&data[i * ch], ch, to);
+            clampPixel(c->format, to);
+            if (keepAlpha) to[ch - 1] = p[ch - 1];
+            if (weight && (*weight)[i] < 1) mixPixel(*c, p, to, (*weight)[i]);
+            else if (to[ch - 1] > 0) std::copy_n(to, ch, p);
+            else std::fill_n(p, ch, 0.0f);
+            return true;
+        });
+    }
     for (int y = 0; y < win.h; ++y)
         for (int x = 0; x < win.w; ++x) {
             const size_t i = static_cast<size_t>(y) * win.w + x;
@@ -701,40 +778,43 @@ std::vector<uint8_t> erode(int w, int h, const std::vector<uint8_t>& mask, int r
 
 // Décalage de chaque canal du milieu posé : nul jusqu'à Couleur 5 ; au-dessus, une part de l'écart de luminosité entre
 // les deux entourages (moyennes de la couronne ring). Un écart de teinte laisse le milieu tel quel.
-std::array<float, 3> middleShift(const std::vector<float>& from, const std::vector<float>& to, const std::vector<uint8_t>& ring, int color)
+std::array<float, 4> middleShift(size_t ch, const std::vector<float>& from, const std::vector<float>& to, const std::vector<uint8_t>& ring, int color)
 {
-    std::array<double, 3> d{};
+    std::array<double, 4> d{};
     size_t n = 0;
     for (size_t i = 0; i < ring.size(); ++i) {
         if (!ring[i]) continue;
-        for (int c = 0; c < 3; ++c) d[c] += to[i * 4 + c] - from[i * 4 + c];
+        for (size_t c = 0; c + 1 < ch; ++c) d[c] += to[i * ch + c] - from[i * ch + c];
         ++n;
     }
     if (color <= 5 || n == 0) return {};
     for (double& v : d) v /= static_cast<double>(n);
-    const auto [lo, hi] = std::minmax_element(d.begin(), d.end());
+    const auto [lo, hi] = std::minmax_element(d.begin(), d.begin() + static_cast<std::ptrdiff_t>(ch - 1));
     if (*hi - *lo > 8.0 / 255) return {};
     const double weight = std::min(color - 5, 5) / 5.0;
-    return {static_cast<float>(d[0] * weight), static_cast<float>(d[1] * weight), static_cast<float>(d[2] * weight)};
+    std::array<float, 4> shift{};
+    for (size_t c = 0; c + 1 < ch; ++c) shift[c] = static_cast<float>(d[c] * weight);
+    return shift;
 }
 
 } // namespace
 
-Rect patchFromContent(Plane& layer, const Mask& selection, Rect canvas, int color, bool keepAlpha, const std::function<Rgba8(int, int)>& sample)
+Rect patchFromContent(Plane& layer, const Mask& selection, Rect canvas, int color, bool keepAlpha, const PixelSource& sample)
 {
     const Rect area = selection.bounds().intersected(canvas);
     if (area.empty()) return {};
     const Rect win = moveWindow(area, canvas);
     const size_t n = static_cast<size_t>(win.w) * win.h;
-    std::vector<float> img(n * 4);
+    const Canvas px(layer);
+    std::vector<float> img(n * px.channels());
+    px.read(sample, layer, win, img.data());
     std::vector<uint8_t> hole(n);
     for (int y = 0; y < win.h; ++y)
         for (int x = 0; x < win.w; ++x) {
             const size_t i = static_cast<size_t>(y) * win.w + x;
-            toStraightF(sample ? sample(win.x + x, win.y + y) : layer.pixelAt(win.x + x, win.y + y), &img[i * 4]);
             hole[i] = selection.at(win.x + x, win.y + y) > 0;
         }
-    return replacePixels(layer, win, fillFromContent(win.w, win.h, 4, img, hole, ColorFit::amount(color), kMoveSeed), hole, keepAlpha);
+    return replacePixels(layer, win, fillFromContent(win.w, win.h, static_cast<int>(px.channels()), img, hole, ColorFit::amount(color), kMoveSeed), hole, keepAlpha);
 }
 
 int contentMoveBand(int structure, int side)
@@ -745,7 +825,7 @@ int contentMoveBand(int structure, int side)
 }
 
 Rect contentAwareMove(Plane& layer, const Mask& selection, Rect canvas, const ContentMove& move, bool keepAlpha,
-                      const std::function<Rgba8(int, int)>& sample)
+                      const PixelSource& sample)
 {
     const Rect area = selection.bounds().intersected(canvas);
     const Rect dest = area.translated(move.dx, move.dy).intersected(canvas);
@@ -756,10 +836,15 @@ Rect contentAwareMove(Plane& layer, const Mask& selection, Rect canvas, const Co
         for (int x = dest.x; x < dest.right() && !lands; ++x) lands = chosen(x - move.dx, y - move.dy);
     if (!lands) return {};
     const Plane before = layer;
-    const auto read = [&](int x, int y) {
-        if (!canvas.contains(x, y)) return Rgba8{};
-        return sample ? sample(x, y) : before.pixelAt(x, y);
+    const Canvas px(layer);
+    const size_t ch = px.channels(), alpha = ch - 1;
+    const PixelSource from = sample ? sample : PixelSource::of(before);
+    const auto read = [&](int x, int y, float* o) {
+        if (canvas.contains(x, y)) px.read(from, x, y, o);
+        else std::fill_n(o, ch, 0.0f);
     };
+    const std::shared_ptr<const DocumentColor> exact = layer.pixels.color();
+    const float top = exact && exact->format.sample == SampleType::F32 ? std::numeric_limits<float>::max() : 1.0f;
     Rect changed;
     // Le contenu à sa nouvelle place : son milieu est recopié, la bande du bord refaite d'après l'entourage et ce
     // milieu, sans jamais puiser dans l'ancienne place
@@ -767,15 +852,15 @@ Rect contentAwareMove(Plane& layer, const Mask& selection, Rect canvas, const Co
         const Rect win = moveWindow(dest, canvas);
         const int w = win.w, h = win.h;
         const size_t n = static_cast<size_t>(w) * h;
-        std::vector<float> content(n * 4), img(n * 4);
+        std::vector<float> content(n * ch), img(n * ch);
         std::vector<uint8_t> moved(n), allowed(n);
         int bx0 = w, by0 = h, bx1 = 0, by1 = 0;
         for (int y = 0; y < h; ++y)
             for (int x = 0; x < w; ++x) {
                 const size_t i = static_cast<size_t>(y) * w + x;
                 const int X = win.x + x, Y = win.y + y;
-                toStraightF(read(X, Y), &img[i * 4]);
-                toStraightF(read(X - move.dx, Y - move.dy), &content[i * 4]);
+                read(X, Y, &img[i * ch]);
+                read(X - move.dx, Y - move.dy, &content[i * ch]);
                 allowed[i] = !chosen(X, Y);
                 if (!(moved[i] = chosen(X - move.dx, Y - move.dy))) continue;
                 bx0 = std::min(bx0, x), by0 = std::min(by0, y), bx1 = std::max(bx1, x + 1), by1 = std::max(by1, y + 1);
@@ -786,18 +871,18 @@ Rect contentAwareMove(Plane& layer, const Mask& selection, Rect canvas, const Co
         for (size_t i = 0; i < n; ++i) ring[i] = !moved[i];
         const std::vector<uint8_t> away = erode(w, h, ring, 6);
         for (size_t i = 0; i < n; ++i) ring[i] = !away[i] && !moved[i];
-        const std::array<float, 3> shift = middleShift(content, img, ring, move.color);
+        const std::array<float, 4> shift = middleShift(ch, content, img, ring, move.color);
         std::vector<uint8_t> band(n);
         bool any = false;
         for (size_t i = 0; i < n; ++i) {
             band[i] = moved[i] && !core[i];
             any = any || band[i];
             if (!core[i]) continue;
-            for (int c = 0; c < 3; ++c) img[i * 4 + c] = std::clamp(content[i * 4 + c] + shift[c], 0.0f, 1.0f);
-            img[i * 4 + 3] = content[i * 4 + 3];
+            for (size_t c = 0; c < alpha; ++c) img[i * ch + c] = std::clamp(content[i * ch + c] + shift[c], 0.0f, top);
+            img[i * ch + alpha] = content[i * ch + alpha];
         }
         if (any) {
-            const std::vector<float> filled = fillFromContent(w, h, 4, img, band, ColorFit::amount(move.color), kMoveSeed, &allowed);
+            const std::vector<float> filled = fillFromContent(w, h, static_cast<int>(ch), img, band, ColorFit::amount(move.color), kMoveSeed, &allowed);
             // Structure 3 et plus : la bande garde une part du contenu, 8 % par pixel de profondeur
             std::vector<int> depth(n, 0);
             if (move.structure >= 3)
@@ -808,12 +893,12 @@ Rect contentAwareMove(Plane& layer, const Mask& selection, Rect canvas, const Co
                 }
             for (size_t i = 0; i < n; ++i) {
                 if (!band[i]) continue;
-                const float share = std::min(0.08f * static_cast<float>(depth[i]), 1.0f) * content[i * 4 + 3];
-                for (int c = 0; c < 3; ++c) {
-                    const float f = filled[i * 4 + c];
-                    img[i * 4 + c] = std::clamp(f + share * (content[i * 4 + c] + shift[c] - f), 0.0f, 1.0f);
+                const float share = std::min(0.08f * static_cast<float>(depth[i]), 1.0f) * content[i * ch + alpha];
+                for (size_t c = 0; c < alpha; ++c) {
+                    const float f = filled[i * ch + c];
+                    img[i * ch + c] = std::clamp(f + share * (content[i * ch + c] + shift[c] - f), 0.0f, top);
                 }
-                img[i * 4 + 3] = filled[i * 4 + 3];
+                img[i * ch + alpha] = filled[i * ch + alpha];
             }
         }
         changed = replacePixels(layer, win, img, moved, keepAlpha);
@@ -822,7 +907,8 @@ Rect contentAwareMove(Plane& layer, const Mask& selection, Rect canvas, const Co
     // L'ancienne place, là où le contenu n'est pas retombé : remplie sans puiser dans le contenu posé
     const Rect win = moveWindow(area, canvas);
     const size_t n = static_cast<size_t>(win.w) * win.h;
-    std::vector<float> img(n * 4);
+    std::vector<float> img(n * ch), posed(n * ch);
+    px.read(layer, win, posed.data());
     std::vector<uint8_t> hole(n), allowed(n);
     bool any = false;
     for (int y = 0; y < win.h; ++y)
@@ -830,16 +916,17 @@ Rect contentAwareMove(Plane& layer, const Mask& selection, Rect canvas, const Co
             const size_t i = static_cast<size_t>(y) * win.w + x;
             const int X = win.x + x, Y = win.y + y;
             const bool landed = chosen(X - move.dx, Y - move.dy);
-            toStraightF(landed ? layer.pixelAt(X, Y) : read(X, Y), &img[i * 4]);
+            if (landed) std::copy_n(&posed[i * ch], ch, &img[i * ch]);
+            else read(X, Y, &img[i * ch]);
             hole[i] = chosen(X, Y) && !landed;
             allowed[i] = !landed;
             any = any || hole[i];
         }
     if (!any) return changed;
-    return changed.united(replacePixels(layer, win, fillFromContent(win.w, win.h, 4, img, hole, ColorFit::standard(), kMoveSeed, &allowed), hole, keepAlpha));
+    return changed.united(replacePixels(layer, win, fillFromContent(win.w, win.h, static_cast<int>(ch), img, hole, ColorFit::standard(), kMoveSeed, &allowed), hole, keepAlpha));
 }
 
-Rect removeStrokes(Plane& layer, const std::vector<RemoveArea>& strokes, const std::function<Rgba8(int, int)>& sample, const Mask& selection,
+Rect removeStrokes(Plane& layer, const std::vector<RemoveArea>& strokes, const PixelSource& sample, const Mask& selection,
                    bool keepAlpha, Rect canvas)
 {
     Rect bounds;
@@ -851,14 +938,12 @@ Rect removeStrokes(Plane& layer, const std::vector<RemoveArea>& strokes, const s
     const Rect win = Rect{bounds.x - margin, bounds.y - margin, bounds.w + 2 * margin, bounds.h + 2 * margin}.intersected(canvas);
     const int w = win.w, h = win.h;
     const size_t n = static_cast<size_t>(w) * h;
-    std::vector<float> img(n * 4);
+    const Canvas px(layer);
+    const int ch = static_cast<int>(px.channels());
+    std::vector<float> img(n * px.channels());
+    px.read(sample, layer, win, img.data());
     std::vector<uint8_t> hole(n, 0);
     bool any = false;
-    for (int y = 0; y < h; ++y)
-        for (int x = 0; x < w; ++x) {
-            const size_t i = static_cast<size_t>(y) * w + x;
-            toStraightF(sample(win.x + x, win.y + y), &img[i * 4]);
-        }
     const auto stamp = [&](bool subtract, uint8_t value) {
         for (const RemoveArea& s : strokes) {
             if (s.subtract != subtract) continue;
@@ -905,8 +990,8 @@ Rect removeStrokes(Plane& layer, const std::vector<RemoveArea>& strokes, const s
         rest = rest || !hole[i];
     }
     if (!any || !rest) return {}; // rien à changer, ou rien autour pour remplir
-    std::vector<float> filled = completeContent(w, h, 4, img, hole, 0x0052e30e);
-    if (filled.empty()) filled = membraneFill(w, h, 4, img, hole);
+    std::vector<float> filled = completeContent(w, h, ch, img, hole, 0x0052e30e);
+    if (filled.empty()) filled = membraneFill(w, h, ch, img, hole);
     return replacePixels(layer, win, filled, hole, keepAlpha, &weight);
 }
 
