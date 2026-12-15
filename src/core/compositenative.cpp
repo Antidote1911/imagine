@@ -74,7 +74,7 @@ public:
     {
         if (f.kind == FillContent::Kind::Pattern) {
             if (f.patternWidth > 0 && f.patternHeight > 0 && f.patternPixels.size() == static_cast<size_t>(f.patternWidth) * static_cast<size_t>(f.patternHeight) * 4)
-                tile_.emplace(f.patternPixels, f.patternWidth, f.patternHeight, f.scale, f.patternAngle);
+                tile_.emplace(PatternTile::in(&c, f.patternPixels, f.patternExact, f.patternWidth, f.patternHeight, f.scale, f.patternAngle));
             return;
         }
         if (f.kind == FillContent::Kind::Gradient && !f.stops.empty()) {
@@ -95,7 +95,9 @@ public:
                     out(i, Color{}, 0.f);
                     continue;
                 }
-                const Rgb rgb = documentRgb(&c_, {std::min(p[0] / p[3], 1.f), std::min(p[1] / p[3], 1.f), std::min(p[2] / p[3], 1.f)});
+                const bool own = tile_ && tile_->converted();
+                const Rgb rgb = own ? Rgb{p[0] / p[3], p[1] / p[3], p[2] / p[3]}
+                                    : documentRgb(&c_, {std::min(p[0] / p[3], 1.f), std::min(p[1] / p[3], 1.f), std::min(p[2] / p[3], 1.f)});
                 out(i, Color{rgb[0], rgb[1], rgb[2], 0.f}, p[3]);
             }
             return;
@@ -673,7 +675,7 @@ private:
             return std::move(*own);
         };
         const bool whole = !l.advanced.transparencyShapes;
-        const EffectPaint exact{space_, quantum_, [this](const Rgb& c) { return paint(c); }};
+        const EffectPaint exact{space_, quantum_, [this](const Rgb& c) { return paint(c); }, &c_};
         const auto make = [&](Rect area, Rect frame) {
             // La forme seule, par bandes : un calque entier en flottant prendrait trop de mémoire
             std::vector<float> shape(static_cast<size_t>(area.w) * static_cast<size_t>(area.h), 1.f);

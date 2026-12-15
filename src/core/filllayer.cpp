@@ -1,6 +1,7 @@
 #include "filllayer.h"
 
 #include "pattern.h"
+#include "pixelsource.h"
 
 #include <algorithm>
 #include <cmath>
@@ -131,7 +132,7 @@ void renderFillRow(const FillContent& f, Rect frame, int x, int y, int count, ui
             for (int i = 0; i < count; ++i) put(out + i * 4, {1, 1, 1}, 0);
             return;
         }
-        const PatternTile sampler(f.patternPixels, w, h, f.scale, f.patternAngle);
+        const PatternTile sampler = PatternTile::in(nullptr, f.patternPixels, f.patternExact, w, h, f.scale, f.patternAngle);
         const double ox = (f.align ? frame.x : 0) + static_cast<double>(f.patternX), oy = (f.align ? frame.y : 0) + static_cast<double>(f.patternY);
         for (int i = 0; i < count; ++i) {
             const std::array<float, 4> c = sampler.at(x + i + 0.5 - ox, y + 0.5 - oy);
@@ -261,6 +262,12 @@ std::vector<uint8_t> encodeFill(const FillContent& f)
     // Puis la place du motif
     if (pattern)
         for (float v : {f.patternAngle, f.patternX, f.patternY}) f32(o, v);
+    // et ses valeurs exactes
+    if (pattern && f.patternExact) {
+        const std::vector<uint8_t> exact = encodeClip(*f.patternExact);
+        u32(o, static_cast<uint32_t>(exact.size()));
+        o.insert(o.end(), exact.begin(), exact.end());
+    }
     // ou le centre du dégradé
     if (moved)
         for (float v : {f.offsetX, f.offsetY}) f32(o, v);
@@ -370,6 +377,10 @@ std::optional<FillContent> decodeFill(const uint8_t* p, size_t size)
                         c.patternX = std::clamp(x, -1e7f, 1e7f);
                         c.patternY = std::clamp(y, -1e7f, 1e7f);
                         c.align = flags & 4;
+                    }
+                    if (const uint32_t bytes = ok && end - p > 4 ? u() : 0; bytes && bytes <= static_cast<size_t>(end - p)) {
+                        c.patternExact = decodeClip(p, bytes);
+                        if (c.patternExact && (c.patternExact->size.w != c.patternWidth || c.patternExact->size.h != c.patternHeight)) c.patternExact = nullptr;
                     }
                 }
             }

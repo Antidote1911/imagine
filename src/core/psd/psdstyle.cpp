@@ -1,5 +1,9 @@
 #include "psdstyle.h"
 
+#include "psdpixels.h"
+
+#include "../pixelsource.h"
+
 #include <algorithm>
 #include <cmath>
 #include <numeric>
@@ -218,7 +222,7 @@ Pattern findPattern(const Descriptor& d, const Context& c)
     p.name = r->text("Nm  ").value_or("");
     const std::string id = r->text("Idnt").value_or("");
     for (const NamedPattern& n : c.patterns)
-        if (!id.empty() && n.id == id) return {p.name.empty() ? n.pattern.name : p.name, n.pattern.width, n.pattern.height, n.pattern.rgba};
+        if (!id.empty() && n.id == id) return {p.name.empty() ? n.pattern.name : p.name, n.pattern.width, n.pattern.height, n.pattern.rgba, n.pattern.exact};
     for (const NamedPattern& n : c.patterns)
         if (!p.name.empty() && n.pattern.name == p.name) return n.pattern;
     c.warn("Motif « " + p.name + " » absent du fichier.");
@@ -229,7 +233,7 @@ Pattern findPattern(const Descriptor& d, const Context& c)
 std::string patternId(const Pattern& p, Context& c)
 {
     for (const NamedPattern& n : c.patterns)
-        if (n.pattern.name == p.name && n.pattern.width == p.width && n.pattern.height == p.height && n.pattern.rgba == p.rgba) return n.id;
+        if (n.pattern.name == p.name && n.pattern.width == p.width && n.pattern.height == p.height && n.pattern.rgba == p.rgba && sameClip(n.pattern.exact, p.exact)) return n.id;
     uint64_t h[2] = {0xcbf29ce484222325ull, 0x84222325cbf29ce4ull};
     const auto mix = [&](uint8_t b) {
         h[0] = (h[0] ^ b) * 0x100000001b3ull;
@@ -238,6 +242,8 @@ std::string patternId(const Pattern& p, Context& c)
     for (const char ch : p.name) mix(static_cast<uint8_t>(ch));
     mix(static_cast<uint8_t>(p.width));
     for (const uint8_t b : p.rgba) mix(b);
+    if (p.exact)
+        for (const uint8_t b : clipBytes(*p.exact)) mix(b);
     char id[40];
     std::snprintf(id, sizeof id, "%08x-%04x-%04x-%04x-%012llx", static_cast<unsigned>(h[0] >> 32), static_cast<unsigned>(h[0] >> 16 & 0xffff),
                   static_cast<unsigned>(0x4000 | (h[0] & 0x0fff)), static_cast<unsigned>(0x8000 | (h[1] >> 48 & 0x3fff)),
@@ -260,7 +266,7 @@ void placePattern(Descriptor& d, float angle, bool link, float x, float y)
 
 Pattern fillPatternOf(const FillContent& f)
 {
-    return {f.patternName, f.patternWidth, f.patternHeight, f.patternPixels};
+    return {f.patternName, f.patternWidth, f.patternHeight, f.patternPixels, f.patternExact};
 }
 
 } // namespace
@@ -415,6 +421,7 @@ std::optional<FillContent> fillFromDesc(std::string_view key, const Descriptor& 
         f.patternWidth = p.width;
         f.patternHeight = p.height;
         f.patternPixels = std::move(p.rgba);
+        f.patternExact = std::move(p.exact);
         f.scale = percent(d, "Scl ", 1);
         f.patternAngle = num(d, "Angl", 0);
         f.align = d.flag("Algn", true);
@@ -457,7 +464,7 @@ std::pair<std::string, Descriptor> fillToDesc(const FillContent& f, Context& c)
 
 namespace {
 
-NamedPattern parsePattern(View data, const CmykSpace* cmyk, uint64_t& budget)
+NamedPattern parsePattern(View data, const Context& c, uint64_t& budget)
 {
     Reader r(data);
     if (r.u32() != 1) throw PsdError(translate("core", "version de motif inconnue"));
@@ -484,7 +491,7 @@ NamedPattern parsePattern(View data, const CmykSpace* cmyk, uint64_t& budget)
     const size_t n = static_cast<size_t>(w) * static_cast<size_t>(h);
     const size_t colors = mode == 3 || mode == 9 ? 3 : mode == 4 ? 4 : 1;
     int depth = 0;
-    std::vector<std::vector<float>> planes; // 0 à 1
+    std::vector<Bytes> planes; // une valeur par pixel, dans l'ordre d'octets du fichier ; 1 bit : en 8 bits
     for (uint32_t i = 0; i < slots + 2 && v.remaining() >= 4; ++i) {
         if (v.u32() == 0) continue;
         const uint32_t len = v.u32();
@@ -503,55 +510,59 @@ NamedPattern parsePattern(View data, const CmykSpace* cmyk, uint64_t& budget)
         budget -= n * 4;
         const int cw = static_cast<int>(cr - cl), ch = static_cast<int>(cb - ct);
         const Bytes raw = decodePlanes(compression, bytes, cw, ch, 1, d, false);
-        std::vector<float> plane(n, 0.f);
+        const auto bytes1 = static_cast<size_t>(d == 1 ? 1 : d / 8);
+        Bytes plane(n * bytes1, 0);
         Header hd;
         hd.depth = d;
         const size_t row = hd.rowBytes(cw);
-        for (int y = 0; y < ch; ++y)
-            for (int x = 0; x < cw; ++x) {
-                const uint8_t* p = raw.data() + static_cast<size_t>(y) * row;
-                float f = 0;
-                if (d == 1) f = p[x / 8] >> (7 - x % 8) & 1 ? 0.f : 1.f;
-                else if (d == 8) f = static_cast<float>(p[x]) / 255;
-                else if (d == 16) f = static_cast<float>(p[2 * x] << 8 | p[2 * x + 1]) / 65535;
-                else f = std::bit_cast<float>(static_cast<uint32_t>(p[4 * x]) << 24 | static_cast<uint32_t>(p[4 * x + 1]) << 16 |
-                                              static_cast<uint32_t>(p[4 * x + 2]) << 8 | p[4 * x + 3]);
-                plane[static_cast<size_t>(y + ct - top) * static_cast<size_t>(w) + static_cast<size_t>(x + cl - left)] = f;
-            }
+        for (int y = 0; y < ch; ++y) {
+            const uint8_t* p = raw.data() + static_cast<size_t>(y) * row;
+            uint8_t* o = plane.data() + (static_cast<size_t>(y + ct - top) * static_cast<size_t>(w) + static_cast<size_t>(cl - left)) * bytes1;
+            if (d != 1) std::copy_n(p, static_cast<size_t>(cw) * bytes1, o);
+            else
+                for (int x = 0; x < cw; ++x) o[x] = p[x / 8] >> (7 - x % 8) & 1 ? 0 : 255;
+        }
         planes.push_back(std::move(plane));
     }
     if (planes.size() < colors) throw PsdError(translate("core", "motif incomplet"));
     out.pattern.width = width;
     out.pattern.height = height;
-    out.pattern.rgba.resize(n * 4);
-    const PixelFormat cf{mode == 4 ? ColorMode::Cmyk : ColorMode::Lab, SampleType::U8};
-    for (size_t i = 0; i < n; ++i) {
-        Rgb c{};
-        if (mode == 2) {
-            const auto k = static_cast<size_t>(std::lround(planes[0][i] * 255));
-            c = {static_cast<float>(palette[k * 3]) / 255, static_cast<float>(palette[k * 3 + 1]) / 255, static_cast<float>(palette[k * 3 + 2]) / 255};
-        } else if (colors == 1) c = {planes[0][i], planes[0][i], planes[0][i]};
-        else if (mode == 3) c = {planes[0][i], planes[1][i], planes[2][i]};
-        else {
-            float px[5] = {planes[0][i], planes[1][i], planes[2][i], 1, 1};
-            if (mode == 4) {
-                for (size_t k = 0; k < 4; ++k) px[k] = 1 - planes[k][i];
-            }
-            const auto rgba = pixelToRgba(cf, px, cmyk);
-            c = {rgba[0], rgba[1], rgba[2]};
-        }
-        const float a = planes.size() > colors ? std::clamp(planes[colors][i], 0.f, 1.f) : 1.f;
-        const auto alpha = static_cast<uint8_t>(std::lround(a * 255));
-        uint8_t* p = out.pattern.rgba.data() + i * 4;
-        for (size_t k = 0; k < 3; ++k) p[k] = mul255(static_cast<unsigned>(std::lround(std::clamp(c[k], 0.f, 1.f) * 255)), alpha);
-        p[3] = alpha;
+    // Les valeurs du fichier, dans leur mode et leur profondeur ; une palette devient du RVB (PhotoCraft)
+    DocumentColor color;
+    color.format = {mode == 4 ? ColorMode::Cmyk : mode == 9 ? ColorMode::Lab : mode == 3 || mode == 2 ? ColorMode::Rgb : ColorMode::Grayscale,
+                    depth == 16 ? SampleType::U16 : depth == 32 ? SampleType::F32 : SampleType::U8};
+    if (mode == 4) {
+        color.profile = c.profile;
+        color.cmyk = c.cmyk;
     }
+    std::vector<View> views(colors + 1);
+    for (size_t k = 0; k < views.size() && k < planes.size(); ++k) views[k] = planes[k];
+    std::array<Bytes, 3> looked;
+    if (mode == 2) {
+        if (color.format.sample != SampleType::U8) throw PsdError(translate("core", "motif illisible"));
+        views.resize(4);
+        views[3] = views[1];
+        for (size_t k = 0; k < 3; ++k) {
+            looked[k].resize(n);
+            for (size_t i = 0; i < n; ++i) looked[k][i] = palette[static_cast<size_t>(planes[0][i]) * 3 + k];
+            views[k] = looked[k];
+        }
+    }
+    PixelClip clip;
+    clip.size = {0, 0, width, height};
+    const bool plain = color.format.plainRgb8();
+    const auto shared = std::make_shared<const DocumentColor>(std::move(color));
+    if (!plain) clip.plane.pixels.setColor(shared);
+    fillTiles(clip.plane.pixels, *shared, width, height, views);
+    out.pattern.rgba.resize(n * 4);
+    clip.plane.pixels.readRect(clip.size, out.pattern.rgba.data(), static_cast<std::ptrdiff_t>(width) * 4);
+    if (!plain) out.pattern.exact = std::make_shared<const PixelClip>(std::move(clip));
     return out;
 }
 
 } // namespace
 
-std::vector<NamedPattern> parsePatterns(View data, const CmykSpace* cmyk)
+std::vector<NamedPattern> parsePatterns(View data, const Context& c)
 {
     std::vector<NamedPattern> out;
     uint64_t budget = uint64_t(1) << 30;
@@ -560,7 +571,7 @@ std::vector<NamedPattern> parsePatterns(View data, const CmykSpace* cmyk)
         while (r.remaining() >= 4) {
             const uint32_t len = r.u32();
             if (!len) break;
-            out.push_back(parsePattern(r.bytes(len), cmyk, budget));
+            out.push_back(parsePattern(r.bytes(len), c, budget));
             r.skip(std::min<size_t>((4 - len % 4) % 4, r.remaining()));
         }
     } catch (const PsdError&) {
@@ -576,7 +587,24 @@ Bytes writePatterns(std::span<const NamedPattern> patterns)
         if (!p.valid() || p.width > 32767 || p.height > 32767) continue;
         const size_t start = w.begin();
         w.u32(1);
-        w.u32(3); // RVB
+        // Dans son mode et sa profondeur ; un autre mode que gris, RVB, CMJN ou Lab s'écrit en RVB (PhotoCraft)
+        PixelClip rgb;
+        const PixelClip* exact = p.exact.get();
+        std::shared_ptr<const DocumentColor> color = exact ? exact->plane.pixels.color() : nullptr;
+        if (color && color->format.mode != ColorMode::Grayscale && color->format.mode != ColorMode::Rgb && color->format.mode != ColorMode::Cmyk && color->format.mode != ColorMode::Lab) {
+            DocumentColor to;
+            to.format = {ColorMode::Rgb, color->format.sample};
+            color = to.format.plainRgb8() ? nullptr : std::make_shared<const DocumentColor>(std::move(to));
+            if (color) {
+                rgb.plane.pixels.setColor(color);
+                rgb.size = exact->size;
+                pastePixels(rgb.plane, *color, *exact);
+            }
+            exact = color ? &rgb : nullptr;
+        }
+        const ColorMode mode = color ? color->format.mode : ColorMode::Rgb;
+        const int depth = color ? sampleDepth(color->format.sample) : 8;
+        w.u32(mode == ColorMode::Grayscale ? 1 : mode == ColorMode::Cmyk ? 4 : mode == ColorMode::Lab ? 9 : 3);
         w.u16(static_cast<uint16_t>(p.height));
         w.u16(static_cast<uint16_t>(p.width));
         writeUnicode(w, p.name, true);
@@ -593,26 +621,35 @@ Bytes writePatterns(std::span<const NamedPattern> patterns)
         rect();
         constexpr int kSlots = 24;
         w.u32(kSlots);
-        const size_t count = p.rgba.size() / 4;
-        const auto plane = [&](size_t c) {
-            Bytes v(count);
+        std::vector<Bytes> planes;
+        if (exact) {
+            planes = takePlanes(exact->plane.pixels, *color, exact->size);
+        } else {
+            const size_t count = p.rgba.size() / 4;
+            planes.assign(4, Bytes(count));
             for (size_t i = 0; i < count; ++i) {
-                const unsigned a = p.rgba[i * 4 + 3], x = p.rgba[i * 4 + c];
-                v[i] = static_cast<uint8_t>(c == 3 ? a : a ? std::min(255u, (x * 255 + a / 2) / a) : 0);
+                const unsigned a = p.rgba[i * 4 + 3];
+                for (size_t c = 0; c < 3; ++c) planes[c][i] = static_cast<uint8_t>(a ? std::min(255u, (p.rgba[i * 4 + c] * 255u + a / 2) / a) : 0);
+                planes[3][i] = static_cast<uint8_t>(a);
             }
-            const Bytes packed = encodePlanes(Compression::Rle, v, p.width, p.height, 1, 8, false);
+        }
+        const auto plane = [&](const Bytes& v) {
+            // Compressé en 8 bits seulement (PhotoCraft)
+            const bool rle = depth == 8;
+            const Bytes packed = encodePlanes(rle ? Compression::Rle : Compression::Raw, v, p.width, p.height, 1, depth, false);
             w.u32(1);
             w.u32(static_cast<uint32_t>(packed.size() + 23));
-            w.u32(8);
+            w.u32(static_cast<uint32_t>(depth));
             rect();
-            w.u16(8);
-            w.u8(1);
+            w.u16(static_cast<uint16_t>(depth));
+            w.u8(rle ? 1 : 0);
             w.bytes(packed);
         };
-        for (size_t c = 0; c < 3; ++c) plane(c);
-        for (int i = 3; i < kSlots; ++i) w.u32(0);
+        const size_t colors = planes.size() - 1;
+        for (size_t c = 0; c < colors; ++c) plane(planes[c]);
+        for (size_t i = colors; i < static_cast<size_t>(kSlots); ++i) w.u32(0);
         w.u32(0); // pas de masque d'utilisateur
-        plane(3);
+        plane(planes[colors]);
         w.end(body);
         w.end(start);
         w.pad(4, start);

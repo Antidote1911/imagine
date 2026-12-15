@@ -23,6 +23,7 @@ struct Context {
     double dpi = 72;
     ColorMode mode = ColorMode::Rgb;
     std::shared_ptr<const CmykSpace> cmyk;
+    IccProfilePtr profile; // du document
     std::vector<NamedPattern> patterns; // motifs du fichier ; à l'écriture, ceux déjà écrits ou à écrire
     size_t patternsInFile = 0; // à l'écriture : les premiers sont déjà dans les blocs gardés
     std::vector<std::string>* warnings = nullptr;
@@ -52,7 +53,7 @@ std::pair<std::string, Descriptor> fillToDesc(const FillContent& f, Context& c);
 Bytes versionedBytes(const Descriptor& d);
 std::optional<Descriptor> versionedPrefix(View data); // rien si illisible
 
-std::vector<NamedPattern> parsePatterns(View data, const CmykSpace* cmyk); // Patt, Pat2, Pat3 ; s'arrête au premier illisible
+std::vector<NamedPattern> parsePatterns(View data, const Context& c); // Patt, Pat2, Pat3 ; s'arrête au premier illisible
 Bytes writePatterns(std::span<const NamedPattern> patterns);
 
 // lfx2, lmfx et lfxs ; l'ancien lrFX.

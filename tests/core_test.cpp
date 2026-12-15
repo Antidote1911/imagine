@@ -8636,6 +8636,108 @@ static void testExactPatterns()
     CHECK(near(px[0], 100.5f / 255, 1e-4f) && px[3] == 1);
 }
 
+// Le même motif dans un calque de remplissage et une incrustation : ses valeurs arrivent au document, et reviennent des
+// fichiers .imagine et PSD
+static void testExactPatternLayers()
+{
+    const PixelFormat rgb16{ColorMode::Rgb, SampleType::U16}, rgb32{ColorMode::Rgb, SampleType::F32}, cmyk{ColorMode::Cmyk, SampleType::U16};
+    const PixelFormat lab{ColorMode::Lab, SampleType::U16}, gray{ColorMode::Grayscale, SampleType::U16}, ink8{ColorMode::Cmyk, SampleType::U8};
+    const auto motif = [](PixelFormat f, float alpha = 1) {
+        const auto n = static_cast<size_t>(f.channels());
+        std::vector<float> v{.1234f, .2345f, .3456f, .4567f};
+        v.resize(n - 1);
+        v.push_back(alpha);
+        const Document d = exactDocument(f, {v}, 6, 5);
+        Pattern p{"motif", 6, 5, std::vector<uint8_t>(6 * 5 * 4, 255)}; // l'image 8 bits, fausse exprès, ne sert pas
+        p.exact = std::make_shared<const PixelClip>(copyPixels(d.layer(0), d.bounds(), {}));
+        return p;
+    };
+    const auto fillOf = [](const Pattern& p) {
+        FillContent f{.kind = FillContent::Kind::Pattern};
+        f.patternName = p.name, f.patternWidth = p.width, f.patternHeight = p.height, f.patternPixels = p.rgba, f.patternExact = p.exact;
+        return f;
+    };
+    const auto composite = [](const Document& d, int x, int y) {
+        std::array<float, 4> px{};
+        d.compositeNative({x, y, 1, 1}, px.data());
+        return px;
+    };
+    for (const PixelFormat f : {rgb16, rgb32, cmyk, lab, gray, ink8}) {
+        const Pattern p = motif(f);
+        const DocumentColor& own = *p.exact->plane.pixels.color();
+        float px[5];
+        PixelSource::of(p.exact->plane).read(own, 2, 2, px);
+        const std::array<float, 4> want = pixelToRgba(f, px, nullptr);
+        const auto is = [&](const std::array<float, 4>& v) {
+            bool ok = true;
+            for (size_t c = 0; c < 4; ++c) ok = ok && near(v[c], want[c], 2e-4f);
+            return ok;
+        };
+        Document d = exactDocument(f, {std::vector<float>(static_cast<size_t>(f.channels()), 0)}, 16, 16);
+        d.layer(0).fill = std::make_shared<const FillContent>(fillOf(p));
+        CHECK(is(composite(d, 9, 9)));
+        // L'incrustation, sur un calque d'une autre couleur
+        Document s = exactDocument(f, {std::vector<float>(static_cast<size_t>(f.channels()), 1)}, 16, 16);
+        Effect e = defaultEffect(FxKind::PatternOverlay);
+        e.pattern = p;
+        LayerStyle styled{true, {defaultEffect(FxKind::ColorOverlay), e}};
+        styled.items[0].enabled = false;
+        s.layer(0).style = std::make_shared<const LayerStyle>(styled);
+        CHECK(is(composite(s, 9, 9)));
+        e.patternScale = .05f; // lu dans sa copie floutée
+        styled.items[1] = e;
+        s.layer(0).style = std::make_shared<const LayerStyle>(styled);
+        CHECK(is(composite(s, 9, 9)));
+        // .imagine
+        const std::vector<uint8_t> fill = encodeFill(*d.layer(0).fill);
+        const auto back = decodeFill(fill.data(), fill.size());
+        CHECK(back && sameClip(back->patternExact, p.exact) && encodeFill(*back) == fill);
+        const std::vector<uint8_t> style = encodeStyle(*s.layer(0).style);
+        const auto worn = decodeStyle(style.data(), style.size());
+        CHECK(worn && worn->items.size() == 2 && !worn->items[0].pattern.exact && sameClip(worn->items[1].pattern.exact, p.exact));
+        CHECK(worn && worn->items[1].patternScale == .05f);
+        for (size_t cut = 0; cut < fill.size(); cut += 7) decodeFill(fill.data(), cut); // un fichier coupé ne fait rien tomber
+        for (size_t cut = 0; cut < style.size(); cut += 97) decodeStyle(style.data(), cut);
+        // PSD
+        std::string error;
+        std::vector<std::string> warnings;
+        for (Document* out : {&d, &s}) {
+            const auto bytes = writePsd(*out, error, &warnings);
+            Document in(1, 1);
+            CHECK(!bytes.empty() && readPsd(bytes, in, error, &warnings));
+            if (in.layerCount() != 1) {
+                CHECK(false);
+                continue;
+            }
+            const Layer& l = in.layer(0);
+            const auto& read = out == &d ? (l.fill ? l.fill->patternExact : nullptr) : (l.style && !l.style->items.empty() ? l.style->items.back().pattern.exact : nullptr);
+            CHECK(sameClip(read, p.exact));
+        }
+    }
+    // Une copie transparente garde son alpha
+    Document clear = exactDocument(rgb16, {{0, 0, 0, 0}}, 8, 8);
+    clear.layer(0).fill = std::make_shared<const FillContent>(fillOf(motif(rgb16, .25f)));
+    CHECK(near(composite(clear, 3, 3)[3], .25f, 1e-4f) && near(composite(clear, 3, 3)[0], .1234f, 2e-4f));
+    // Un motif 32 bits, en lumière linéaire, se pose en sRVB dans un document 16 bits ; l'inverse aussi
+    Document mixed = exactDocument(rgb16, {{0, 0, 0, 0}}, 8, 8);
+    mixed.layer(0).fill = std::make_shared<const FillContent>(fillOf(motif(rgb32)));
+    CHECK(near(composite(mixed, 3, 3)[1], linearToSrgb(.2345f), 2e-4f));
+    Document light = exactDocument(rgb32, {{0, 0, 0, 0}}, 8, 8);
+    light.layer(0).fill = std::make_shared<const FillContent>(fillOf(motif(rgb16)));
+    CHECK(near(composite(light, 3, 3)[1], srgbToLinear(.2345f), 2e-4f));
+    // Un motif en couleur dans un document en gris : le gris du profil (bleu 69, vert 221, rouge 129, mesurés par PhotoCraft),
+    // en calque de remplissage comme avec Remplir
+    const std::array<std::pair<std::array<uint8_t, 3>, int>, 3> measured{{{{0, 0, 255}, 69}, {{0, 255, 0}, 221}, {{255, 0, 0}, 129}}};
+    for (const auto& [c, level] : measured) {
+        const Pattern p{"couleur", 1, 1, {c[0], c[1], c[2], 255}};
+        Document g = exactDocument({ColorMode::Grayscale, SampleType::U8}, {{0, 0}, {0, 0}}, 8, 8);
+        g.layer(0).fill = std::make_shared<const FillContent>(fillOf(p));
+        CHECK(near(composite(g, 3, 3)[0] * 255, static_cast<float>(level), 2)); // tolérance de PhotoCraft
+        fillPattern(g.layer(1), g.bounds(), p, {}, {});
+        CHECK(near(exactAt(g.layer(1), g.color, 3, 3)[0] * 255, static_cast<float>(level), 2));
+    }
+}
+
 // Les autres filtres sur les couches exactes (règles de PhotoCraft, crates/algo) : encres lues en clarté, luminance commune
 static void testExactFilterModes()
 {
@@ -13675,6 +13777,7 @@ int main()
     testExactRetouch();
     testExactClipMatteSeams();
     testExactPatterns();
+    testExactPatternLayers();
     testDisplace();
     testHistoryAmend();
     testPaths();

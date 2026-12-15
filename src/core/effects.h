@@ -146,6 +146,7 @@ struct EffectPaint {
     BlendSpace space;
     float quantum = 0;
     std::function<std::array<float, 3>(const std::array<float, 3>&)> color;
+    const DocumentColor* document = nullptr; // celui où se peignent les motifs
 };
 std::shared_ptr<const EffectMaps> computeEffectMaps(const LayerStyle& style, const GlobalLight& light, std::vector<float> shape, Rect area, Rect frame,
                                                     const std::function<std::array<float, 3>(const std::array<float, 3>&)>& color, bool raster = true);

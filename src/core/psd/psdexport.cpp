@@ -667,7 +667,9 @@ void Writing::patterns()
 {
     const Context& c = out_.ctx;
     if (c.patterns.size() <= c.patternsInFile) return;
-    out_.globals.push_back({"8BIM", "Patt", share(writePatterns(std::span(c.patterns).subspan(c.patternsInFile)))});
+    const SampleType depth = doc_.color.format.sample;
+    const char* key = depth == SampleType::U8 ? "Patt" : depth == SampleType::U16 ? "Pat2" : "Pat3";
+    out_.globals.push_back({"8BIM", key, share(writePatterns(std::span(c.patterns).subspan(c.patternsInFile)))});
 }
 
 void Writing::run()
@@ -699,11 +701,12 @@ void Writing::run()
     out_.ctx.dpi = doc_.resolution;
     out_.ctx.mode = doc_.color.format.mode;
     out_.ctx.cmyk = doc_.color.cmyk;
+    out_.ctx.profile = doc_.color.profile;
     out_.ctx.warnings = &out_.warnings;
     if (doc_.psd) out_.globals = doc_.psd->blocks;
     for (const Block& b : out_.globals)
         if (b.key == "Patt" || b.key == "Pat2" || b.key == "Pat3")
-            for (NamedPattern& p : parsePatterns(*b.data, out_.ctx.cmyk.get())) out_.ctx.patterns.push_back(std::move(p));
+            for (NamedPattern& p : parsePatterns(*b.data, out_.ctx)) out_.ctx.patterns.push_back(std::move(p));
     out_.ctx.patternsInFile = out_.ctx.patterns.size();
     ids();
     if (flatMode && doc_.channels.empty()) return flat();

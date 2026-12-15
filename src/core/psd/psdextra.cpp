@@ -858,7 +858,7 @@ void readDocumentExtras(Import& in)
     }
     for (const Block& b : in.file.blocks) {
         if (b.key == "Patt" || b.key == "Pat2" || b.key == "Pat3") {
-            for (NamedPattern& p : parsePatterns(*b.data, in.ctx.cmyk.get())) in.ctx.patterns.push_back(std::move(p));
+            for (NamedPattern& p : parsePatterns(*b.data, in.ctx)) in.ctx.patterns.push_back(std::move(p));
         } else if (b.key == "Anno") {
             if (auto notes = parseNotes(*b.data, in.ctx.cmyk.get())) doc.notes = std::move(*notes);
             else in.warn(translate("core", "Les annotations sont illisibles ; elles sont gardées telles quelles."));

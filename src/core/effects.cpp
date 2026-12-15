@@ -1,6 +1,7 @@
 #include "effects.h"
 
 #include "parallel.h"
+#include "pixelsource.h"
 #include "translate.h"
 
 #include <algorithm>
@@ -747,9 +748,9 @@ struct PatternPaint {
     const Pattern& pattern;
     PatternPlace place;
     std::optional<PatternTile> sampler;
-    PatternPaint(const Pattern& p, const PatternPlace& at) : pattern(p), place(at)
+    PatternPaint(const Pattern& p, const PatternPlace& at, const DocumentColor* to = nullptr) : pattern(p), place(at)
     {
-        if (p.valid()) sampler.emplace(p.rgba, p.width, p.height, at.scale, at.angle);
+        if (p.valid()) sampler.emplace(PatternTile::in(to, p.rgba, p.exact, p.width, p.height, at.scale, at.angle));
     }
     Px at(float x, float y) const
     {
@@ -930,11 +931,11 @@ void paintFill(Buf& dst, const Map& m, const Effect& e, FxFill fill, Rect frame,
         return;
     }
     case FxFill::Pattern: {
-        const PatternPaint pattern(e.pattern, place);
+        const PatternPaint pattern(e.pattern, place, exactPaint ? exactPaint->document : nullptr);
         paint(dst, m,
               [&](size_t i) {
                   const Px p = pattern.at(dst.rect.x + static_cast<int>(i % w) + 0.5f, dst.rect.y + static_cast<int>(i / w) + 0.5f);
-                  if (!exactPaint || p[3] <= 0) return p;
+                  if (!exactPaint || p[3] <= 0 || pattern.sampler->converted()) return p;
                   const Rgb c = exactPaint->color({p[0], p[1], p[2]});
                   return Px{c[0], c[1], c[2], p[3]};
               },
@@ -1797,8 +1798,10 @@ std::vector<uint8_t> encodeStyle(const LayerStyle& s, const GlobalLight*)
         w.rgb(e.shadowColor);
         w.contour(e.bevelContourCurve);
     }
-    // Ajout en fin de bloc, que les versions d'avant ignorent : les décalages des motifs, puis leurs angles, s'il y en a
-    const bool turned = std::any_of(s.items.begin(), s.items.end(), [](const Effect& e) { return e.patternAngle != 0; });
+    // Ajout en fin de bloc, que les versions d'avant ignorent : les décalages des motifs, puis leurs angles et leurs valeurs
+    // exactes, s'il y en a
+    const bool exact = std::any_of(s.items.begin(), s.items.end(), [](const Effect& e) { return e.pattern.exact != nullptr; });
+    const bool turned = exact || std::any_of(s.items.begin(), s.items.end(), [](const Effect& e) { return e.patternAngle != 0; });
     if (turned || std::any_of(s.items.begin(), s.items.end(), [](const Effect& e) { return e.phaseX != 0 || e.phaseY != 0; }))
         for (const Effect& e : s.items) {
             w.f32(e.phaseX);
@@ -1806,6 +1809,8 @@ std::vector<uint8_t> encodeStyle(const LayerStyle& s, const GlobalLight*)
         }
     if (turned)
         for (const Effect& e : s.items) w.f32(e.patternAngle);
+    if (exact)
+        for (const Effect& e : s.items) w.bytes(e.pattern.exact ? encodeClip(*e.pattern.exact) : std::vector<uint8_t>{});
     return w.o;
 }
 
@@ -1876,6 +1881,13 @@ std::optional<LayerStyle> decodeStyle(const uint8_t* data, size_t size)
         const float angle = r.f32();
         if (!r.ok) break;
         if (std::isfinite(angle)) e.patternAngle = std::clamp(angle, -180.f, 180.f);
+    }
+    for (Effect& e : s.items) {
+        const std::vector<uint8_t> clip = r.bytes();
+        if (!r.ok) break;
+        if (clip.empty() || !e.pattern.valid()) continue;
+        e.pattern.exact = decodeClip(clip.data(), clip.size());
+        if (e.pattern.exact && (e.pattern.exact->size.w != e.pattern.width || e.pattern.exact->size.h != e.pattern.height)) e.pattern.exact = nullptr;
     }
     return s;
 }

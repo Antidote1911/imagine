@@ -2829,6 +2829,7 @@ void setFillPattern(img::FillContent& f, const img::Pattern& p)
     f.patternWidth = p.width;
     f.patternHeight = p.height;
     f.patternPixels = p.rgba;
+    f.patternExact = p.exact;
 }
 
 bool runPatternFill(QWidget* parent, Session* session, int index, const QString& label)
@@ -2854,7 +2855,7 @@ bool runPatternFill(QWidget* parent, Session* session, int index, const QString&
     menu->addAction(action);
     button->setMenu(menu);
     const auto showPattern = [=] {
-        img::Pattern p{state->patternName, state->patternWidth, state->patternHeight, state->patternPixels};
+        img::Pattern p{state->patternName, state->patternWidth, state->patternHeight, state->patternPixels, state->patternExact};
         button->setIcon(patternIcon(p, button->iconSize()));
         button->setToolTip(QString::fromStdString(p.name));
     };

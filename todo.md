@@ -653,11 +653,12 @@ Fait :
       sans passer par 8 bits ; les autres logiciels reçoivent l'image 8 bits), Échelle basée sur le contenu (coutures sur les
       couches du document ; aperçu en 8 bits), commandes Cache, sur les valeurs exactes du document
 - [x] Motif pris dans un document 16 ou 32 bits, CMJN, Lab ou gris : ses valeurs servent à Remplir, au Pot de peinture, au
-      Tampon de motif, au Correcteur et à la Pièce ; le Tampon de motif accepte en couleurs indexées un motif de même palette
+      Tampon de motif, au Correcteur et à la Pièce, aux calques de remplissage et aux effets (gardées dans `.imagine`, et en
+      PSD dans leur mode et leur profondeur : Patt, Pat2 ou Pat3) ; un motif en couleur prend le gris du profil dans un
+      document en gris 8 ou 16 bits (PhotoCraft) ; le Tampon de motif accepte en couleurs indexées un motif de même palette
 - [ ] Calculs qui passent encore par 8 bits (les pixels changés perdent leur précision, les autres restent exacts) : modules
-      externes (PhotoCraft leur donne les couches du document, en nombre variable) ; motifs des calques de remplissage et des
-      effets (PhotoCraft les lit en RVB flottant ; demande de les garder dans `.imagine` et PSD) ; texte et formes pixellisés,
-      objets dynamiques, forme des effets de calque
+      externes (PhotoCraft leur donne les couches du document, en nombre variable) ; texte et formes
+      pixellisés, objets dynamiques, forme des effets de calque
 - [x] Masques de fusion, masques filtrants, couches alpha et de ton direct à la profondeur du document (16 et 32 bits) :
       fusion, peinture, filtres, transformations, conversions, Appliquer une image et Opérations, `.imagine`, PSD, TIFF. La
       sélection reste en 8 bits à toute profondeur, comme dans PhotoCraft
