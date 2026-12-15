@@ -1,0 +1,96 @@
+# Building Imagine
+
+[Français](building.fr.md) · [Back to the README](../README.md)
+
+[![Build](https://img.shields.io/github/actions/workflow/status/Antidote1911/imagine/release.yml?label=build)](https://github.com/Antidote1911/imagine/actions/workflows/release.yml)
+
+This page is for people who want to compile Imagine or change its code. To just use it, download a
+[ready-to-use build](https://github.com/Antidote1911/imagine/releases/latest).
+
+## Requirements
+
+- CMake 3.24 or newer
+- C and C++ 20 compilers
+- Qt 6.5 or newer
+- zlib
+
+Qt Advanced Docking System (dockable panels) and the WebAssembly Micro Runtime (WAMR, plug-ins) are downloaded at
+configure time.
+
+## Compiling and testing
+
+```sh
+./build.sh                     # builds build/imagine
+./build.sh --test              # builds, then runs the tests
+./build.sh --sanitize --test   # with AddressSanitizer and UndefinedBehaviorSanitizer
+./build/imagine photo.jpg
+```
+
+## Installing system-wide
+
+This installs the program, its desktop entry, its icon, the `.imagine` file type and the AppStream data:
+
+```sh
+cmake -S . -B build -DCMAKE_INSTALL_PREFIX=/usr && cmake --build build
+sudo cmake --install build
+```
+
+On Arch Linux, `packaging/arch/PKGBUILD` builds the `imagine-git` package from this repository:
+
+```sh
+cd packaging/arch && makepkg -si
+```
+
+## Environment variables
+
+| Variable | Effect |
+|---|---|
+| `IMAGINE_LANG=en` or `IMAGINE_LANG=fr` | forces a language without touching the preferences |
+| `IMAGINE_SOFTWARE=1` | forces software display, without the graphics card |
+
+Without a usable graphics card, the display falls back to software on its own. The "Use Graphics Processor" box in
+the preferences (Performance) does the same as `IMAGINE_SOFTWARE=1` when it is unchecked.
+
+## Source layout
+
+| Folder | Contents |
+|---|---|
+| `src/core` | core without Qt: pixel tiles, layers, blend modes, selection, brush, fills, geometry and transforms, history, display pyramid, `.imagine` format |
+| `src/ui` | Qt interface: window, document view (OpenGL or software), panels |
+| `tests` | `core_test` (core) and `ui_test` (interface, off-screen) |
+
+Progress and the differences with Photoshop are tracked in [todo.md](../todo.md) (in French).
+
+## Menus
+
+The menu tree is in `tools/photoshop_menus.tsv`, its French labels in `tools/menus_fr.tsv`. After a change:
+
+```sh
+python3 tools/gen_menus.py
+```
+
+## Translations
+
+The sources are written in French; `translations/imagine_en.ts` holds the English version (Qt Linguist). After
+changing interface texts, run this command, then fill in the new entries:
+
+```sh
+lupdate -source-language fr_FR -locations none -no-obsolete src -ts translations/imagine_en.ts
+```
+
+## Plug-ins
+
+The plug-in interface is described in [plugins.md](plugins.md).
+
+## Licenses of the components
+
+| Component | License |
+|---|---|
+| Qt | LGPL 3 |
+| Qt Advanced Docking System | LGPL 2.1 |
+| zlib | zlib license |
+| WAMR | Apache 2.0 with the LLVM exception ([text](../licenses/LICENSE-wamr.txt)) |
+| Lucide icons | ISC ([text](../licenses/LICENSE-lucide.txt)) |
+| Menu tree, from PhotoCraft's menu catalogue | MIT or Apache 2.0 |
+
+All third-party material is listed in [NOTICE](../NOTICE).

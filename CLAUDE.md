@@ -57,8 +57,10 @@ prudence. Tout écart qui reste est noté dans `todo.md` avec sa raison.
 - `todo.md` est tenu à jour à chaque changement : cocher ce qui est fait (section de la base, outils,
   commandes de menu), mettre à jour la ligne « Avancement », noter tout écart avec Photoshop dans
   « Écarts qui restent ».
-- `README.md` (anglais, version par défaut) et `README.fr.md` (français) suivent l'état du logiciel et les
-  raccourcis ; ils sont mis à jour ensemble.
+- `README.md` (anglais, version par défaut) et `README.fr.md` (français) présentent le logiciel à l'utilisateur
+  final : courts, sans détail technique. Le détail va dans `docs/`, en anglais (`.md`) et en français (`.fr.md`) :
+  `features` (liste des fonctions), `shortcuts` (raccourcis), `plugins` (modules externes), `building`
+  (compilation, sources, traductions). Les deux langues sont mises à jour ensemble.
 
 ## Conventions
 

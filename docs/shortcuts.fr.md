@@ -1,0 +1,81 @@
+# Raccourcis clavier
+
+[English](shortcuts.md) · [Retour au README](../README.fr.md)
+
+Les raccourcis sont ceux de Photoshop. Cette page donne les principaux ; les autres sont affichés à côté de chaque
+commande dans les menus. Ils se changent dans Edition › Raccourcis clavier… (Ctrl+Alt+Maj+K).
+
+## Outils
+
+| Touche | Action |
+|---|---|
+| V, M, L, W | déplacement, rectangle ou ellipse de sélection, lasso, baguette magique (Maj + lettre : outil suivant du groupe) |
+| B, E, G, I, H, Z | pinceau ou crayon, gomme, dégradé ou pot de peinture, pipette, main, zoom |
+| O | densité −, densité + ou éponge |
+| S, Y | tampon de duplication, forme d'historique |
+
+## Peinture et couleur
+
+| Touche | Action |
+|---|---|
+| [ et ] | taille du pinceau |
+| Alt + clic (pinceau) | prélever une couleur |
+| X, D | permuter les couleurs, noir et blanc |
+| F5 | panneau Paramètres de forme |
+| Maj+F5 ; Alt ou Ctrl + Retour arrière | remplir ; remplir avec la couleur de premier plan ou d'arrière-plan |
+
+## Affichage
+
+| Touche | Action |
+|---|---|
+| Espace ou bouton du milieu | déplacer la vue |
+| Molette | défilement ; avec Ctrl : horizontal ; avec Alt : zoom |
+| Ctrl + Espace, Alt + Espace (clic ou glisser) | zoom avant, zoom arrière, quel que soit l'outil |
+| R ; Maj (glisser), Échap | rotation de l'affichage ; par pas de 15°, retour à l'affichage droit |
+| Tab, Maj+Tab | masquer ou montrer les panneaux, les outils et la barre d'options ; les panneaux seuls |
+
+## Sélections
+
+| Touche | Action |
+|---|---|
+| Ctrl+A, Ctrl+D, Ctrl+Maj+D, Ctrl+Maj+I, Maj+F6 | tout sélectionner, désélectionner, resélectionner, intervertir, contour progressif |
+| Maj, Alt, Maj + Alt à l'appui (sélection) | ajouter, soustraire, intersection |
+| Maj, Alt pendant le tracé (sélection) | carré ou cercle, à partir du centre |
+| Entrée, Échap, Retour arrière (lasso polygonal) | fermer, abandonner, retirer le dernier point |
+
+## Édition, transformation et recadrage
+
+| Touche | Action |
+|---|---|
+| Ctrl+Z, Ctrl+Maj+Z | annuler, rétablir |
+| Ctrl+Alt+Z | basculer vers le dernier état de l'historique |
+| Ctrl+X, Ctrl+C, Ctrl+Maj+C, Ctrl+V, Ctrl+Maj+V, Suppr | couper, copier, copier avec fusion, coller, coller en place, effacer |
+| Flèches (déplacement) | 1 px ; avec Maj : 10 px |
+| Ctrl+T, Ctrl+Maj+T | transformation manuelle, répéter la dernière transformation |
+| Maj, Alt, Ctrl (transformation) | inverser les proportions ou pas de 15°, depuis le centre, inclinaison sur un côté |
+| Entrée ou double-clic, Échap, flèches (transformation) | valider, annuler, déplacer de 1 px (10 avec Maj) |
+| C ; Entrée ou double-clic, Échap (recadrage) | outil Recadrage ; valider, annuler |
+
+## Image et réglages
+
+| Touche | Action |
+|---|---|
+| Ctrl+Alt+I, Ctrl+Alt+C | taille de l'image, taille de la zone de travail |
+| Ctrl+L, Ctrl+M, Ctrl+U, Ctrl+B, Ctrl+Alt+Maj+B | niveaux, courbes, teinte/saturation, balance des couleurs, noir et blanc |
+| Ctrl+I, Ctrl+Maj+U | négatif, désaturation |
+
+## Calques
+
+| Touche | Action |
+|---|---|
+| Clic, Maj + clic, Ctrl + clic sur une vignette (panneau Calques) | cibler le calque ou son masque, désactiver le masque, récupérer la sélection |
+| Ctrl + clic, Maj + clic sur une ligne (panneau Calques) | ajouter un calque à la sélection, sélectionner une plage |
+| Ctrl+G, Ctrl+Maj+G, Ctrl+E | associer les calques, dissocier, fusionner (avec le calque inférieur, le groupe ou les calques sélectionnés) |
+| Ctrl+/ | verrouiller les calques |
+
+## Documents et préférences
+
+| Touche | Action |
+|---|---|
+| Ctrl+Alt+P, Ctrl+Alt+S, F12 | fermer les autres documents, enregistrer une copie, version précédente |
+| Ctrl+K, Ctrl+Alt+Maj+K | préférences, raccourcis clavier |

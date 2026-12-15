@@ -1,0 +1,81 @@
+# Keyboard shortcuts
+
+[Français](shortcuts.fr.md) · [Back to the README](../README.md)
+
+The shortcuts are the same as in Photoshop. This page lists the main ones; the others are shown next to each command
+in the menus. You can change them in Edit › Keyboard Shortcuts… (Ctrl+Alt+Shift+K).
+
+## Tools
+
+| Key | Action |
+|---|---|
+| V, M, L, W | move, rectangular or elliptical marquee, lasso, magic wand (Shift + letter: next tool of the group) |
+| B, E, G, I, H, Z | brush or pencil, eraser, gradient or paint bucket, eyedropper, hand, zoom |
+| O | dodge, burn or sponge |
+| S, Y | clone stamp, history brush |
+
+## Painting and color
+
+| Key | Action |
+|---|---|
+| [ and ] | brush size |
+| Alt + click (brush) | pick a color |
+| X, D | swap colors, black and white |
+| F5 | Brush Settings panel |
+| Shift+F5; Alt or Ctrl + Backspace | fill; fill with the foreground or background color |
+
+## View
+
+| Key | Action |
+|---|---|
+| Space or middle button | pan the view |
+| Wheel | scroll; with Ctrl: horizontal; with Alt: zoom |
+| Ctrl+Space, Alt+Space (click or drag) | zoom in, zoom out, whatever the tool |
+| R; Shift (drag), Esc | rotate view; 15° steps, reset |
+| Tab, Shift+Tab | hide or show the panels, tools and options bar; the panels only |
+
+## Selections
+
+| Key | Action |
+|---|---|
+| Ctrl+A, Ctrl+D, Ctrl+Shift+D, Ctrl+Shift+I, Shift+F6 | select all, deselect, reselect, inverse, feather |
+| Shift, Alt, Shift + Alt when pressing (selection) | add, subtract, intersect |
+| Shift, Alt while dragging (selection) | square or circle, from the center |
+| Enter, Esc, Backspace (polygonal lasso) | close, cancel, remove the last point |
+
+## Editing, transforming and cropping
+
+| Key | Action |
+|---|---|
+| Ctrl+Z, Ctrl+Shift+Z | undo, redo |
+| Ctrl+Alt+Z | toggle the last history state |
+| Ctrl+X, Ctrl+C, Ctrl+Shift+C, Ctrl+V, Ctrl+Shift+V, Del | cut, copy, copy merged, paste, paste in place, clear |
+| Arrows (move) | 1 px; with Shift: 10 px |
+| Ctrl+T, Ctrl+Shift+T | free transform, repeat the last transform |
+| Shift, Alt, Ctrl (free transform) | toggle proportions or 15° steps, from the center, skew on a side handle |
+| Enter or double-click, Esc, arrows (free transform) | commit, cancel, move by 1 px (10 with Shift) |
+| C; Enter or double-click, Esc (crop) | crop tool; commit, cancel |
+
+## Image and adjustments
+
+| Key | Action |
+|---|---|
+| Ctrl+Alt+I, Ctrl+Alt+C | image size, canvas size |
+| Ctrl+L, Ctrl+M, Ctrl+U, Ctrl+B, Ctrl+Alt+Shift+B | levels, curves, hue/saturation, color balance, black & white |
+| Ctrl+I, Ctrl+Shift+U | invert, desaturate |
+
+## Layers
+
+| Key | Action |
+|---|---|
+| Click, Shift + click, Ctrl + click on a thumbnail (Layers panel) | target the layer or its mask, disable the mask, load as selection |
+| Ctrl + click, Shift + click on a row (Layers panel) | add a layer to the selection, select a range |
+| Ctrl+G, Ctrl+Shift+G, Ctrl+E | group layers, ungroup, merge (layer down, group, or selected layers) |
+| Ctrl+/ | lock layers |
+
+## Documents and settings
+
+| Key | Action |
+|---|---|
+| Ctrl+Alt+P, Ctrl+Alt+S, F12 | close the other documents, save a copy, revert to the saved file |
+| Ctrl+K, Ctrl+Alt+Shift+K | preferences, keyboard shortcuts |

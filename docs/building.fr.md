@@ -1,0 +1,98 @@
+# Compiler Imagine
+
+[English](building.md) · [Retour au README](../README.fr.md)
+
+[![Build](https://img.shields.io/github/actions/workflow/status/Antidote1911/imagine/release.yml?label=build)](https://github.com/Antidote1911/imagine/actions/workflows/release.yml)
+
+Cette page s'adresse à ceux qui veulent compiler Imagine ou modifier son code. Pour simplement l'utiliser,
+télécharger une [version prête à l'emploi](https://github.com/Antidote1911/imagine/releases/latest).
+
+## Ce qu'il faut
+
+- CMake 3.24 ou plus récent
+- des compilateurs C et C++ 20
+- Qt 6.5 ou plus récent
+- zlib
+
+Qt Advanced Docking System (panneaux ancrables) et WebAssembly Micro Runtime (WAMR, modules externes) sont
+téléchargés à la configuration.
+
+## Compiler et tester
+
+```sh
+./build.sh                     # produit build/imagine
+./build.sh --test              # compile puis lance les tests
+./build.sh --sanitize --test   # avec AddressSanitizer et UndefinedBehaviorSanitizer
+./build/imagine photo.jpg
+```
+
+## Installer sur le système
+
+Ces commandes installent le programme, son entrée de menu, son icône, le type de fichier `.imagine` et les données
+AppStream :
+
+```sh
+cmake -S . -B build -DCMAKE_INSTALL_PREFIX=/usr && cmake --build build
+sudo cmake --install build
+```
+
+Sous Arch Linux, `packaging/arch/PKGBUILD` construit le paquet `imagine-git` depuis ce dépôt :
+
+```sh
+cd packaging/arch && makepkg -si
+```
+
+## Variables d'environnement
+
+| Variable | Effet |
+|---|---|
+| `IMAGINE_LANG=en` ou `IMAGINE_LANG=fr` | impose une langue sans toucher aux préférences |
+| `IMAGINE_SOFTWARE=1` | force l'affichage logiciel, sans la carte graphique |
+
+Sans carte graphique utilisable, l'affichage passe seul en mode logiciel. La case « Utiliser le processeur
+graphique » des préférences (Performances), décochée, fait la même chose que `IMAGINE_SOFTWARE=1`.
+
+## Organisation des sources
+
+| Dossier | Contenu |
+|---|---|
+| `src/core` | cœur sans Qt : tuiles de pixels, calques, modes de fusion, sélection, pinceau, remplissages, géométrie et transformations, historique, pyramide d'affichage, format `.imagine` |
+| `src/ui` | interface Qt : fenêtre, vue du document (OpenGL ou logiciel), panneaux |
+| `tests` | `core_test` (cœur) et `ui_test` (interface, hors écran) |
+
+L'avancement et les écarts avec Photoshop sont suivis dans [todo.md](../todo.md).
+
+## Menus
+
+L'arborescence des menus est dans `tools/photoshop_menus.tsv`, ses libellés français dans `tools/menus_fr.tsv`.
+Après une modification :
+
+```sh
+python3 tools/gen_menus.py
+```
+
+## Traductions
+
+Les sources sont écrites en français ; `translations/imagine_en.ts` contient la version anglaise (Qt Linguist).
+Après un changement des textes de l'interface, lancer cette commande puis remplir les nouvelles entrées :
+
+```sh
+lupdate -source-language fr_FR -locations none -no-obsolete src -ts translations/imagine_en.ts
+```
+
+## Modules externes
+
+L'interface des modules externes est décrite dans [plugins.fr.md](plugins.fr.md).
+
+## Licences des composants
+
+| Composant | Licence |
+|---|---|
+| Qt | LGPL 3 |
+| Qt Advanced Docking System | LGPL 2.1 |
+| zlib | licence zlib |
+| WAMR | Apache 2.0 avec l'exception LLVM ([texte](../licenses/LICENSE-wamr.txt)) |
+| Icônes Lucide | ISC ([texte](../licenses/LICENSE-lucide.txt)) |
+| Arborescence des menus, tirée du catalogue de PhotoCraft | MIT ou Apache 2.0 |
+
+Tous les éléments tiers sont listés dans [NOTICE](../NOTICE).

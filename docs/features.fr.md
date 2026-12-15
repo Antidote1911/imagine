@@ -1,0 +1,324 @@
+# Fonctions
+
+[English](features.md) · [Retour au README](../README.fr.md)
+
+La liste détaillée de ce que fait Imagine, par thème. Les commandes de menu pas encore faites sont visibles mais
+grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans [todo.md](../todo.md).
+
+## Interface et espaces de travail
+
+- Interface disposée comme Photoshop : barre d'options, barre d'outils (les 71 outils de Photoshop, tous faits), menus complets
+  en français (commandes non faites grisées), panneaux de l'espace de travail « Les indispensables » avec la
+  colonne des panneaux réduits en icônes (une icône ou un onglet tiré hors de la colonne devient un panneau
+  ordinaire) ; aspect de PhotoCraft : barre de titre d'Imagine portant les menus,
+  champs plats, ombre portée sous l'image
+- Espaces de travail : Les indispensables, Photographie, Peinture, Pixel art, Graphisme et Web, Animation ; chacun garde ses modifications jusqu'à Réinitialiser ; nouveau, supprimer, verrouiller
+- Boîte Nouveau document disposée comme celle de Photoshop (catégories et préréglages, tailles récentes et presse-papiers, unités, orientation, résolution, contenu de l'arrière-plan)
+- Edition › Rechercher (Ctrl+F : commandes de menu et outils, accents et casse ignorés)
+- Edition › Menus : commandes de menu masquées ou colorées
+- Edition › Barre d'outils : groupes réordonnés, outils mis de côté dans les outils supplémentaires (bouton « … »)
+- Les menus plus hauts que l'écran défilent (flèches en haut et en bas) au lieu de dépasser en bas
+- Barre d'état : champ de zoom modifiable et menu des informations du document (tailles, dimensions, outil actif, nombre de calques…)
+- Menus du clic droit : panneau Calques (calque, groupe, plusieurs calques, vignette, masque, masque vectoriel, effets), image (selon l'outil), onglet du document
+- Réglages des outils gardés d'un lancement à l'autre : outil actif, couleurs, formes (avec pointe et dynamiques)
+- Panneau et sélecteur Outils prédéfinis : un outil et ses options (et sa couleur au besoin) sous un nom
+- Panneau Touches de modification : Maj, Ctrl et Alt gardés enfoncés pour le tactile et le stylet sur l'image
+- Fichiers récents, préférences (info-bulles, zoom à la molette, zoom animé, le zoom redimensionne les fenêtres,
+  zoomer sur le point cliqué, longueur de la liste des fichiers récents,
+  états d'historique, processeur graphique), raccourcis clavier modifiables (Edition › Raccourcis clavier…)
+- Historique (50 états par défaut)
+- Edition › Purger (Annuler, Presse-papiers, Historiques, Tout)
+
+## Documents, affichage et navigation
+
+- Outil Zoom : paliers de Photoshop au clic, zoom dynamique (glisser à gauche ou à droite), rectangle de zoom (sans zoom
+  dynamique, ou avec Maj), zoom continu bouton maintenu, Zoom toutes fenêtres, Redimensionner les fenêtres (documents
+  flottants), Plein écran ; Main : Défilement de toutes les fenêtres (ou Maj) ; double-clic sur l'outil Zoom : 100 %,
+  sur la Main : taille écran
+- Affichage › Mode d'affichage : standard, plein écran avec barre de menus, plein écran (`F`, `Maj+F`)
+- Affichage › Taille réelle, Taille d'impression, Ajuster le ou les calques à l'écran ; Afficher › Grille de pixels, Contours de la sélection, Contours du calque
+- Fenêtre › Disposition : documents en mosaïque (2 à 6 vignettes, tout en mosaïque), en cascade ou flottants
+- Fenêtre › Disposition : faire correspondre le zoom, la position, la rotation ou tout entre les documents ouverts
+- Fenêtre › Disposition › Nouvelle fenêtre : une deuxième vue du même document (zoom, défilement et rotation propres)
+- Panneau Navigation : vignette et cadre de la vue, champ et curseur du zoom
+- Affichage › Symétrie axe horizontal : la vue d'un document en miroir, sans changer ses pixels
+- Affichage › Format des pixels : préréglages de Photoshop et facteur personnalisé, avec correction
+- Affichage › Aperçu du motif (le document répété tout autour, les déplacements bouclent aux bords de la zone de travail, règle de PhotoCraft) et Aperçu pixel art (pixels nets à tous les zooms)
+- Affichage › Format d'épreuve et Couleurs d'épreuve (`Ctrl+Y`) : plaques CMJN, RVB Macintosh hérité, daltonisme (protanopie, deutéranopie), par fenêtre (règles de PhotoCraft)
+- Affichage par la carte graphique (OpenGL), image fusionnée calculée par tuiles sur plusieurs cœurs et à
+  plusieurs échelles : zoom et défilement fluides sur les grandes images
+
+## Règles, repères, mesures et informations
+
+- Règles (`Ctrl+R`), repères (tirés des règles, Nouveau repère, Nouvelle disposition de repères, Nouveaux repères d'après la forme, verrouiller, effacer, modifier les repères sélectionnés), grille (`Ctrl+'`), Extras (`Ctrl+H`) et magnétisme (`Ctrl+Maj+;`) sur les repères, la grille, les calques, les tranches et les limites du document
+- Affichage › Afficher › Repères commentés pendant le déplacement d'un calque
+- Panneau Informations (F8) : couleur sous le pointeur, position, taille de la sélection et du document ; outil
+  Échantillonnage de couleur (dix points au plus, gardés avec le document) ; chaque lecture et chaque point a son
+  mode (couleurs réelles, niveaux de gris, RVB, Web, TSL, CMJN, Lab, total d'encre, opacité)
+- Panneau Histogramme : couches, source, statistiques, niveau sous le pointeur
+- Règle : ligne de mesure et rapporteur (Alt), gardés avec le document, valeurs dans la barre d'options (en pixels ou dans les unités de
+  l'échelle de mesure), « Redresser le calque » (Alt : sans recadrer)
+- Image › Analyse (règles de PhotoCraft) : Définir l'échelle de mesure, Sélectionner des points de données,
+  Enregistrer les mesures (sélection : surface, périmètre, circularité, valeurs de gris par élément 8-connexe ;
+  règle : longueur et angle ; comptage), panneau Journal des mesures avec export CSV, Placer le marqueur d'échelle
+- Outil Comptage (`I`) : repères numérotés par groupes, gardés dans le document et l'historique
+- Outil Annotation (`I`) et panneau Annotations : notes avec auteur et couleur, gardées dans le document
+
+## Calques et groupes
+
+- Documents en onglets, calques avec opacité, visibilité et les 27 modes de fusion de Photoshop ; chaque calque a sa position
+  et garde ce qui sort du document (outil Déplacement)
+- Calque « Arrière-plan » verrouillé comme dans Photoshop (opaque, toujours en bas ; il devient un calque par
+  un clic sur son cadenas ou un double-clic)
+- Groupes de calques (passe-transmission ou isolés, avec masque), ouverts ou fermés dans le panneau Calques ;
+  verrous (pixels transparents, pixels de l'image, position, tout) ; plusieurs calques sélectionnés à la fois
+  (Ctrl + clic, Maj + clic) pour les associer, les fusionner, les supprimer ou les déplacer
+- Boîte Nouveau calque (masque d'écrêtage, couleur, mode, opacité, remplissage neutre) ; couleurs des calques (clic droit sur l'œil)
+- Calque › Masquer les calques, Lier les calques (les calques liés se déplacent ensemble), Sélectionner les calques liés
+- Filtre du panneau Calques (type, nom, effet, mode, attribut, couleur, sélectionné) ; Sélection › Rechercher les calques, Isoler les calques
+- Outil Déplacement : sélection automatique (calque ou groupe, Ctrl pour un clic), options de transformation, boutons d'alignement et de répartition ; Calque › Alignement et Calque › Répartition
+- Outil Déplacement avec une sélection : il déplace les pixels sélectionnés (Alt les duplique, les flèches les décalent) ; sans sélection, Alt + glisser duplique le calque et Maj + clic en sélection automatique ajoute un calque à la sélection
+- Calque › Disposition › Inverser ; Calque › Exportation rapide au format PNG (le calque seul, rogné)
+- Image › Dupliquer ; Calque › Renommer le calque ; Calque › Cache (Supprimer la frange, Retirer le cache noir, Retirer le cache blanc)
+- Calque › Supprimer › Calques masqués
+- Panneau Compositions de calques : visibilité, position et apparence des calques retenues et rétablies, dernier état
+  du document, mise à jour par propriété, avertissement des calques supprimés ; Fichier › Exportation › Compositions
+  de calques vers fichiers
+
+## Masques, fusion et styles de calque
+
+- Masques de fusion : tout faire apparaître ou masquer, d'après la sélection ou la transparence, appliquer,
+  supprimer, activer, lier ; ils se peignent au pinceau, à la gomme, au pot de peinture, au dégradé et par Remplir
+- Affichage du masque de fusion : Alt + clic sur sa vignette le montre seul, `\` en surimpression rouge ; « Options du
+  masque de fusion… » règle la couleur et l'opacité de la surimpression
+- Masques vectoriels : Calque › Masque vectoriel (Tout faire apparaître, Tout masquer, Tracé sélectionné, Supprimer, Activer, Lier) et Calque › Pixellisation › Forme, Fond et Masque vectoriel
+- Masques d'écrêtage (Ctrl+Alt+G, Alt + clic sur la ligne entre deux calques, « Utiliser le calque précédent pour créer un masque d'écrêtage » ; un calque de réglage peut servir de base) ; opacité de fond
+- Fusion avancée : couches, masquage (aucun, faible, fort), fusion conditionnelle avec curseurs scindés, et les cinq options de groupe (effets intérieurs, calques écrêtés, forme définie par la transparence, masques qui masquent les effets)
+- Styles de calque : ombre portée, ombre interne, lueurs externe et interne, biseautage et estampage, satin, incrustations couleur, en dégradé et de motif, contour ; boîte Style de calque avec aperçu en direct, éclairage global, copier/coller/effacer le style, mise à l'échelle des effets, masquer tous les effets, pixelliser le style, créer des calques d'après les effets ; « fx » et liste des effets dans le panneau Calques ; panneau Styles (styles prédéfinis, Nouveau style)
+- Fichier › Scripts › Aplatir tous les effets de calque
+
+## Calques de réglage et de remplissage
+
+- Calques de réglage : les 16 de Photoshop (Calque › Nouveau calque de réglage et bouton du panneau Calques),
+  avec masque, opacité et mode de fusion ; réglés en direct dans le panneau Propriétés (écrêter au calque, état
+  précédent maintenu, valeurs par défaut, visibilité, supprimer) ; enregistrés dans `.imagine`
+- Panneau Réglages : un clic ajoute un calque de réglage
+- Panneau Propriétés : document (taille et orientation de la zone de travail, règles, grilles, repères), calque
+  (Transformer L/H/X/Y, Aligner et répartir, Actions rapides), masque de fusion et masque vectoriel (Densité, Contour progressif, Affiner, boutons du masque)
+- Pinceau de réglage (`B`) : peindre un réglage (Niveaux, Courbes, Exposition…) là où on le veut ; le trait crée
+  le calque de réglage et peint son masque (Ajouter, Soustraire), « Choisir un objet » le pose sur un objet d'un clic,
+  Incrustation montre les zones peintes
+- Calques de remplissage : Couleur unie et Dégradé (cinq styles, angle, échelle, aligner sur le calque) ;
+  Calque › Pixellisation
+
+## Objets dynamiques et filtres dynamiques
+
+- Objets dynamiques incorporés ou liés : Calque › Objets dynamiques (convertir, Nouvel objet dynamique par Copier,
+  Modifier le contenu dans son propre onglet, Remplacer et Exporter le contenu, Rééditer le lien, Mettre à jour le
+  contenu modifié, Incorporer, Convertir en objet lié, Convertir en calques, Réinitialiser la transformation, Mode
+  d'empilement), Fichier › Ouvrir en tant qu'objet dynamique, Importer et incorporer, Importer et lier ;
+  transformations sans perte (toujours recalculées depuis le contenu), contenu partagé par les copies, fichier lié
+  modifié mis à jour au retour dans Imagine ; badge et filtre Objet dynamique du panneau Calques ; Statistiques,
+  Chargement des fichiers dans une pile, les cadres et l'Assemblage s'en servent
+- Filtres dynamiques : une commande du menu Filtre appliquée à un objet dynamique devient un filtre dynamique, refait
+  à chaque rendu ; lignes du panneau Calques (masque filtrant, chaque filtre avec son œil, double-clic pour le
+  modifier ou modifier ses options de fusion), Calque › Filtre dynamique (désactiver, masque filtrant, Options de
+  fusion, effacer), Filtre › Dernier filtre ; enregistrés avec leurs réglages
+
+## Plans de travail, cadres et tranches
+
+- Plan de travail (`V`) : tracer des plans de travail (ou les poser d'un clic, aux tailles prédéfinies) qui
+  découpent leurs calques et peignent leur fond ; le canevas s'agrandit pour les contenir ; glisser un plan le déplace
+  avec son contenu ; Calque › Nouveau › Plan de travail…, d'après un groupe ou d'après des calques
+- Outil Image (`K`) : tracer un cadre (rectangle, ellipse, triangle, polygone, forme personnalisée, avec contour) ;
+  tracé sur un calque, il en fait son image découpée par la forme ; glisser dans un cadre déplace son image ;
+  Calque › Nouveau › Cadre d'après des calques… et Convertir en cadre
+- Tranches (`C`) : outils Tranche et Sélection de tranche (tracer, choisir, déplacer, redimensionner, ordre, promouvoir, diviser, aligner et répartir, Options de tranche), tranches d'après un calque, Affichage › Verrouiller les tranches et Effacer les tranches ; les tranches sont enregistrées dans les fichiers `.imagine`
+
+## Sélections
+
+- Sélections : rectangle, ellipse, rangée, colonne, lasso, lasso polygonal, baguette magique ; ajouter,
+  soustraire, intersection ; contour progressif ; tout sélectionner, désélectionner, resélectionner, intervertir ;
+  Sélection › Modifier (cadre, lisser, dilater, contracter, contour progressif), étendre, généraliser ; le
+  pinceau et la gomme respectent la sélection
+- Outils de sélection : glisser à l'intérieur de la sélection ou les flèches déplacent son contour ; la barre d'espace pendant le tracé déplace la forme ; Alt au relâchement du lasso passe aux segments droits
+- Sélection › Transformer la sélection
+- Lasso magnétique (`L`) : le contour se colle aux bords de l'image en suivant le pointeur
+- Outil Sélection rapide (`W`) : la sélection s'étend jusqu'aux bords de l'image depuis un trait de forme
+- Sélection d'objet (`W`) : un rectangle ou un lasso autour de l'objet, ou un clic dessus (outil de recherche d'objets) ; Sélection › Sujet et les boutons « Sélectionner le sujet » trouvent l'objet le plus saillant (méthode de PhotoCraft : GrabCut et saillance) ; Calque › Masquer tous les objets en fait le masque de fusion du calque
+- Pinceau de sélection (`L`) : un trait de forme peint la sélection (Alt soustrait)
+- Mode Masque (`Q`, bouton de la barre d'outils) : la sélection se peint en surimpression rouge
+- Sélection › Plage de couleurs (couleurs échantillonnées en Lab, familles de teintes, tons, tons chair ; groupes de couleurs localisés)
+- Sélection › Ciel : le ciel bleu, couvert ou de coucher de soleil, aussi vu entre les branches (méthode de PhotoCraft)
+- Sélection › Zone de mise au point… : les parties nettes de l'image, avec Plage de mise au point, Bruit d'image, Adoucir le contour et les six sorties de Photoshop (méthode de PhotoCraft)
+- Sélection › Convertir en forme : le contour de la sélection devient un calque de forme rempli de la couleur de premier plan (règle de PhotoCraft)
+
+## Couches et opérations
+
+- Panneau Couches : RVB, Rouge, Vert, Bleu et couches alpha (`Ctrl+2` à `Ctrl+9`), une couche seule ou en surimpression colorée, peinture dans une couche, Mémoriser et Récupérer la sélection, Options de couche
+- Image › Appliquer une image et Opérations (nouvelle couche, nouveau document ou sélection)
+
+## Peinture
+
+- Pinceau et gomme (taille, dureté, opacité, flux), pression du stylet sur la taille et l'opacité, pipette, main, zoom
+- Crayon (bord net, effacement automatique) ; gomme en mode pinceau, crayon ou pavé
+- Aérographe (accumulation pointeur immobile)
+- Symétrie de peinture (verticale, horizontale, double axe, diagonale, radiale, mandala)
+- Lissage du trait (pourcentage, Mode Corde tendue, Rattrapage du trait, Rattrapage à la fin du trait, Ajuster pour le zoom)
+- Panneau Formes avec les formes prédéfinies générales ; Edition › Définir une forme prédéfinie fait une pointe de la sélection
+- Panneau Paramètres de forme (F5) : angle, arrondi et retournements de la pointe, Dynamique de forme, Diffusion, Dynamique de la couleur et Transfert, avec un aperçu du trait
+- Modes de peinture comme dans Photoshop : tous les modes de fusion pour le pinceau, le pot de peinture, le
+  dégradé et Remplir, avec « Derrière » et « Effacer »
+- Pinceau mélangeur (`B`) : une peinture humide qui ramasse et mêle les couleurs du calque
+- Forme d'historique artistique (`Y`) : des touches orientées peignent l'état d'historique source, en huit styles
+- Motifs : panneau Motifs, Edition › Utiliser comme motif, Remplir et Pot de peinture avec un motif, outil
+  Tampon de motif (`S`), source « Motif » du Correcteur, calque de remplissage Motif
+- Panneau Dégradés et sélecteur de dégradé : dégradés prédéfinis en groupes, arrêts de couleur et d'opacité
+- Sélecteur de couleurs de Photoshop (carré et bande pour T, S, L, L, a, b, R, V, B ; champs TSL, Lab, RVB, CMJN et hexadécimal ; Couleurs Web uniquement)
+
+## Retouche
+
+- Outils de retouche (règles de PhotoCraft, mesurées sur Photoshop) : Goutte d'eau, Netteté (Protéger les
+  détails), Doigt (peinture au doigt), Densité − et + (plage, exposition, Protéger les tons), Eponge
+  (désaturer ou saturer, Vibrance), Remplacement de couleur et Gomme d'arrière-plan (échantillonnage, limites, tolérance) ; Alt
+  échange Densité − et +, Goutte d'eau et Netteté
+- Supprimer : peindre sur un objet (ou l'entourer) le remplace par son entourage
+- Correcteur localisé : le trait est rempli d'après son entourage (contenu pris en compte, création de texture
+  ou correspondance de l'approximation) et fondu dans l'image
+- Correcteur : Alt + clic pose la source (commune avec le Tampon de duplication) ; la texture dupliquée prend
+  la couleur et l'éclairage autour du trait (fusion de Poisson, reprise de PhotoCraft) ; mode Remplacer,
+  Aligné, Echantillon
+- Pièce : sélection au lasso, puis glisser la sélection pour la réparer avec un autre endroit (Source) ou
+  la dupliquer là (Destination), fondue dans l'image
+- Œil rouge : un clic sur une pupille rouge, ou un rectangle tracé autour de l'œil (taille de la pupille, quantité d'obscurcissement)
+- Tampon de duplication (Alt + clic pose la source ; Aligné ; échantillon : calque actif, calque actif et
+  inférieurs, tous les calques) et panneau Source de duplication : cinq sources, même dans un autre document,
+  décalage, échelle, angle, symétries et incrustation de la source
+- Forme d'historique et « Effacer de l'historique » de la gomme, depuis le document tel qu'il a été ouvert
+- Gomme magique (tolérance, pixels contigus, tous les calques, opacité ; l'arrière-plan devient « Calque 0 »)
+- Contenu pris en compte (correspondance de pièces à plusieurs échelles, sur le modèle de PhotoCraft) :
+  Edition › Remplir › Contenu pris en compte, Correcteur localisé (son type par défaut) et outil Pièce
+- Déplacement basé sur le contenu : glisser une sélection ; sa place d'origine est remplie d'après son
+  entourage (Déplacer) ou gardée (Etendre)
+
+## Édition, recadrage et transformation
+
+- Couper, copier, coller (presse-papiers du système), coller en place, coller dedans et dehors, effacer ; remplir, pot de peinture, dégradé
+- Edition › Contour (intérieur, centre ou extérieur, mode et opacité)
+- Edition › Atténuer (opacité et mode du dernier filtre, réglage, remplissage ou trait)
+- Outil Recadrage, taille de l'image, taille de la zone de travail, rogner, tout faire apparaître, rotation et
+  symétrie de l'image ou d'un calque
+- Outil Correction de perspective par recadrage (`C`) : un cadre tracé ou quatre coins cliqués, chaque coin se déplace, Entrée redresse le quadrilatère
+- Taille de l'image avec résolution, unités physiques et case Rééchantillonnage
+- Transformation manuelle (échelle, rotation, inclinaison, déplacement) d'un calque ou de la sélection, avec
+  répétition ; rotation paramétrée de l'image
+- Edition › Transformation › Torsion et Perspective (Ctrl sur un coin pour le tirer librement)
+- Edition › Transformation › Déformation : grille de Bézier fractionnable, grilles 3 × 3 à 5 × 5 et les quinze styles
+- Edition › Déformation de la marionnette : des épingles sur un maillage posé sur les pixels opaques du calque,
+  déformé le plus rigidement possible (Rigide, Normal, Distorsion), avec Densité, Extension, Afficher le maillage,
+  profondeur des épingles et rotation fixe (Alt + glisser) ; Alt + clic supprime une épingle, Ctrl+Z revient sur
+  les épingles, Entrée applique ; Affichage › Afficher › Filet montre ou masque le maillage, et Affichage › Afficher ›
+  Modifier les épingles masque les épingles de la Galerie d'effets de flou
+- Edition › Déformation de perspective : en mode Disposition, tracer des plans qui suivent la perspective de l'image
+  (un coin lâché près du coin d'un autre plan s'y aimante et les lie) ; en mode Déformation, glisser les coins et
+  l'image suit ; redressement automatique des arêtes presque verticales et presque horizontales, Maj + clic pour
+  redresser une arête
+- Edition › Echelle basée sur le contenu (coutures, avec Quantité, couche alpha ou tons chair à protéger)
+
+## Réglages
+
+- Image › Réglages avec aperçu en direct : Luminosité/Contraste, Niveaux, Courbes, Exposition, Vibrance, Teinte/Saturation,
+  Balance des couleurs, Noir et blanc, Filtre photo, Mélangeur de couches, Courbe de transfert de dégradé,
+  Correction sélective, Tons foncés/Tons clairs, Correspondance de couleurs (.cube), Virage HDR,
+  Correspondance de la couleur, Remplacement de couleur, Négatif, Isohélie,
+  Seuil, Désaturation, Egaliser (formules mesurées sur Photoshop, reprises de PhotoCraft) ; pipettes de point noir, gris et
+  blanc de Niveaux et Courbes, qui prélèvent sur l'image, depuis la boîte comme depuis le panneau Propriétés ;
+  Auto et Options de correction automatique des couleurs (algorithme, tons moyens neutres, couleurs cibles et
+  écrêtage) ; Auto de Noir et blanc ; Remplacement de couleur avec ajout et soustraction d'échantillons et
+  couleurs localisées ; Courbes au crayon (dessin, Maj pour un segment droit, Lisser, retour aux points) ;
+  Tab et Maj + Tab masquent les panneaux ; contour des calques de forme (couleur, épaisseur, trait plein, tirets ou points, intérieur, centre ou
+  extérieur, extrémités et angles) ; éditeur de dégradé (paramètres prédéfinis, lissage, arrêts de couleur et d'opacité,
+  milieux) et méthodes Perceptive, Linéaire, Classique et Lisse, pour l'outil Dégradé, la Courbe de transfert de
+  dégradé, les calques de remplissage Dégradé et l'incrustation de dégradé
+- Ton, Contraste et Couleur automatiques ; Fusionner les calques visibles ; Sélection › Tous les calques
+
+## Filtres et modules externes
+
+- Menu Filtre avec aperçu en direct (règles de PhotoCraft) : Moyenne, Flou, Plus flou, flous par moyenne,
+  gaussien, directionnel, radial, de surface, optimisé, de forme et de l'objectif ; Galerie d'effets de flou (profondeur de
+  champ, diaphragme, inclinaison-décalage, tracé, rotation) ; Ajout de bruit, Flou intérieur, Antipoussière,
+  Médiane, Réduction du bruit ; Renforcement, Plus net, Contours plus nets, Accentuation, Netteté optimisée ; Tourbillon,
+  Contraction, Sphérisation, Ondulation, Onde, Coordonnées polaires, Dispersion, Cisaillement, Zigzag ; Facettes,
+  Fragmentation, Mosaïque, Demi-teintes couleur, Cristallisation, Mezzo-tinto, Pointillisme ; Nuages, Nuages
+  par différence, Fibres, Halo, Eclairage ; Diffusion, Estampage, Tracé des contours, Solarisation, Carrelage, Courbes de niveau,
+  Soufflerie, Peinture à l'huile, Extrusion ; Passe-haut, Minimum, Maximum, Translation, Personnalisé, TSL/TSI ; Désentrelacement, Couleurs
+  NTSC ; Dernier filtre (Ctrl+Alt+F)
+- Galerie de filtres : les 47 filtres de la galerie de Photoshop (Artistiques, Contours, Distorsion, Esquisse,
+  Esthétiques, Textures) empilés en calques d'effet (œil, nouveau, supprimer, glisser pour changer l'ordre), avec
+  vignettes et aperçu zoomable ; aussi en filtre dynamique
+- Filtre › Fluidité (`Ctrl+Maj+X`) : déformation avant, reconstruction, lissage, tourbillon, contraction, dilatation, décalage à gauche, masques de blocage et de libération, options du masque, maillage visible, enregistré et rechargé, arrière-plan (calculs de PhotoCraft)
+- Filtre › Correction de l'objectif (`Ctrl+Maj+R`) : outils Suppression de la déformation, Redressement, Déplacement de la grille ; déformation, aberration chromatique, vignetage, perspective, angle, échelle, mise à l'échelle auto, modes de contour, profils d'objectif génériques (modèle de PhotoCraft)
+- Filtre › Rendu › Flamme, Cadre photo et Arbre (rendus de PhotoCraft)
+- Modules externes WebAssembly (filtres), avec l'interface de PhotoCraft (ABI v1 : le même `.wasm` marche dans les
+  deux), exécutés dans un bac à sable (interpréteur WAMR : aucun import, budgets d'instructions, de mémoire et de
+  temps) : Filtre › Modules externes, Modules externes › Gérer les modules
+  externes… (installer, activer, désinstaller), boîte
+  construite d'après le manifeste avec aperçu navigable et séparateur avant/après, Edition › Préférences › Modules externes › Dossier de
+  modules externes supplémentaires. Voir [docs/plugins.fr.md](plugins.fr.md)
+- Filtres Filter Factory : les formules des filtres `.8bf` produits par Filter Factory d'Adobe (jamais leur code) et
+  des fichiers de réglages `.afs`, interprétées comme Filter Factory 3.0.4 ; un sous-menu de Filtre par catégorie,
+  comme dans Photoshop. Voir [docs/plugins.fr.md](plugins.fr.md#filtres-filter-factory)
+- Le module [Retouche beauté](../examples/plugins/beauty-retouch-c) corrige le teint, les rougeurs et les brillances sur une copie du calque : lissage fin, moyen et large, masque de peau réglable et affichable.
+
+## Texte
+
+- Texte : outils Texte horizontal et vertical et les deux Masques de texte (`T`) : un clic pose un texte de point, un glisser un cadre de paragraphe ; police, style, taille, lissage, alignement et couleur dans la barre d'options et dans la barre des tâches contextuelle qui flotte sous le texte saisi (police, corps, couleur, alignement, texte déformé ; déplacée par sa poignée, position épinglée ou réinitialisée, Fenêtre › Barre des tâches contextuelle) ; Ctrl + Entrée valide, Échap annule ; les calques de texte restent modifiables après une taille d'image ou une transformation ; menu Texte : lissage, orientation, Créer un tracé de travail, Convertir en forme, conversion point/paragraphe, Pixelliser le calque de texte
+- Double-clic sur la vignette d'un calque de texte, ou sur un texte avec l'outil Déplacement, pour le modifier ; barres de défilement du document
+- Panneau Caractère : interlignage, approche, crénage, échelles, décalage de la ligne de base, faux gras et italique, capitales, exposant, indice, souligné, barré
+- Panneau Paragraphe : les sept alignements (justifications comprises), retraits, espace avant et après
+- Panneaux Styles de caractères et Styles de paragraphes : créer, appliquer, remplacements (« + »), effacer le
+  remplacement, redéfinir, options, supprimer ; les styles sont gardés dans le document
+- Panneau Glyphes : les caractères de la police par catégorie, glyphes récents, double-clic pour insérer
+- Texte › OpenType : ligatures, variantes, lettres ornées, ordinaux, fractions, chiffres, jeux stylistiques
+- Texte › Déformer le texte : les quinze styles, horizontal ou vertical, inflexion et distorsions, avec aperçu
+- Edition › Rechercher et remplacer du texte (tous les calques ou ceux choisis, vers l'avant ou l'arrière, casse, mot entier, accents)
+- Texte › Remplacer et résoudre les polices manquantes, enregistrer et charger les styles de texte par défaut
+- Texte › Taille de l'aperçu de la police : un exemple de chaque police dans la liste des polices
+
+## Tracés et formes
+
+- Tracés : Plume, Plume libre et Plume de courbure (`P`), ajout, suppression et conversion de point d'ancrage, sélection de tracé et sélection directe (`A`) ; panneau Tracés (tracé de travail, tracés enregistrés, fond, contour, sélection avec Ctrl + Entrée, tracé de travail d'après la sélection) ; les tracés suivent le recadrage, la taille de l'image et les rotations
+- Formes : Rectangle, Ellipse, Triangle, Polygone (et étoiles), Étoile, Trait (avec pointes de flèche) et Forme personnalisée (34 formes prédéfinies reprises de PhotoCraft, panneau Formes, Edition › Créer une forme personnalisée) (`U`), en mode Forme (calques de forme), Tracé ou Pixels ; Maj pour les carrés, cercles et traits à 45°, Alt pour partir du centre, un clic ouvre « Créer un rectangle » ; les calques de forme se modifient avec les outils de tracé et la transformation manuelle
+- Calque › Combiner les formes (réunir, soustraire, intersection, exclusion, fusionner les composants)
+
+## Automatisation
+
+- Panneau Actions : enregistrement des commandes de menu et des réglages de leurs boîtes, lecture (accélérée, pas à
+  pas, avec pause), étapes et commandes de boîte de dialogue activables, points d'arrêt, Insérer une commande de
+  menu, touches de fonction, mode Bouton, ensembles enregistrés et chargés ; Fichier › Automatisation › Traitement par
+  lots (dossier ou fichiers ouverts, enregistrer et fermer ou dossier, dénomination des fichiers, journal des erreurs)
+- Fichier › Scripts › Processeur d'images (JPEG dans un sous-dossier « JPEG », ajustement facultatif, copyright)
+- Fichier › Scripts › Chargement des fichiers dans une pile (un calque par fichier, le premier en haut)
+- Fichier › Scripts › Statistiques (médiane, moyenne, maximum… d'une pile d'images)
+- Fichier › Automatisation › Planche contact II (dossier, fichiers ou documents ouverts ; légendes en calques de texte ; aplatissement au choix)
+- Fichier › Automatisation › Rogner et redresser les photos (chaque photo d'un scan s'ouvre droite dans son document)
+- Fichier › Automatisation › Correction de l'objectif : corrige un dossier d'images, le profil générique choisi d'après la focale EXIF (règles de PhotoCraft)
+
+## Fichiers, exportation et impression
+
+- Format à calques `.imagine` (calques, positions, masques, sélection)
+- Ouverture des formats lus par Qt ; enregistrement en PNG, JPEG, WebP, TIFF, BMP (image aplatie)
+- Fichier › Ouvrir sous (le format choisi dans la boîte, quelle que soit l'extension) et Fichier › Automatisation › Adapter l'image
+- Fichier › Assemblage (un dossier avec le document et son dossier Links)
+- Fichier › Informations (Élémentaire : titre, auteur, description, mots-clés, copyright ; gardées en XMP dans les PNG)
+- Fichier › Exportation › Exporter sous et Calque › Exporter sous (PNG, JPG, GIF ; taille de l'image et de la zone de travail, Tout mettre à l'échelle avec suffixes)
+- Fichier › Exportation › Préférences d'exportation (format, qualité, emplacement dans un dossier `nom-assets`, métadonnées de l'exportation rapide)
+- Fichier › Exportation › Calques vers fichiers (BMP, JPEG, TIFF, PNG-24 ; calques visibles uniquement, rognage)
+- Fichier › Exportation › Plans de travail vers fichiers (BMP, JPEG, PDF, TIFF, PNG-24) et vers PDF (un document à
+  plusieurs pages ou un par plan, codage ZIP ou JPEG) : zones de chevauchement, arrière-plan, nom du plan dans une
+  bordure ; Affichage › Ajuster le plan de travail à l'écran, Afficher › Repères de plan de travail, Effacer les
+  repères du plan de travail sélectionné
+- Fichier › Exportation › Tables de correspondance des couleurs (.CUBE, d'après les calques de réglage)
+- Fichier › Exportation › Tracés vers Illustrator (.ai)
+- Calque › Copier CSS (classe, fond, opacité, position, taille et z-index comme les écrit Photoshop)
+- Fichier › Imprimer et Imprimer une copie (position, mise à l'échelle du support, repères de coupe et de montage, étiquettes, émulsion vers le bas, négatif ; imprimante ou PDF)

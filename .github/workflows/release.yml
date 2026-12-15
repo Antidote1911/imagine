@@ -89,6 +89,17 @@ jobs:
           # HTTPS (Aide › Rechercher les mises à jour) : un module TLS de Qt doit accompagner l'exécutable
           compgen -G "$APP/tls/q*backend*.dll" || { echo "module TLS de Qt absent" >&2; exit 1; }
           cp LICENSE-MIT LICENSE-APACHE NOTICE README.md README.fr.md "$APP/"
+          # README livrés sans docs/ : les liens relatifs deviennent des adresses GitHub de cette version (images en
+          # brut) ; ceux vers les fichiers livrés à côté (README, licences, NOTICE) restent locaux
+          REF="$GITHUB_SHA"; [ "$GITHUB_REF_TYPE" != tag ] || REF="$GITHUB_REF_NAME"
+          BLOB="https://github.com/$GITHUB_REPOSITORY/blob/$REF"
+          RAW="https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$REF"
+          sed -E -i \
+            -e "s~(!\[[^]]*\]\()([^):#][^):]*\))~\1$RAW/\2~g" \
+            -e "s~(src=\")([^\":]+\")~\1$RAW/\2~g" \
+            -e "s~(\]\()([^):#][^):]*\))~\1$BLOB/\2~g" \
+            -e "s~\]\($BLOB/((README|LICENSE|NOTICE)[^)/]*\))~](\1~g" \
+            "$APP/README.md" "$APP/README.fr.md"
           mkdir -p "$APP/licenses" && cp licenses/* "$APP/licenses/"
           cd dist && zip -qr "Imagine-$VERSION-windows-x64.zip" Imagine
       # Installateur NSIS (pour l'utilisateur, sans élévation ; raccourcis bureau et menu Démarrer), du même dossier
