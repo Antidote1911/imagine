@@ -228,6 +228,7 @@ OptionsBar::OptionsBar(ToolState* tools, QWidget* parent) : QToolBar(tr("Options
     for (Tool t : {Tool::Type, Tool::VerticalType, Tool::VerticalTypeMask, Tool::HorizontalTypeMask}) stack_->addWidget(typePage(t));
     stack_->addWidget(transform_ = transformPage());
     stack_->addWidget(warp_ = warpPage());
+    stack_->addWidget(puppet_ = puppetPage());
     stack_->addWidget(bucket_ = bucketPage());
     stack_->addWidget(magicEraser_ = magicEraserPage());
     stack_->addWidget(redEye_ = redEyePage());
@@ -2266,6 +2267,92 @@ QWidget* OptionsBar::warpPage()
     return w;
 }
 
+// Déformation de la marionnette, dans l'ordre de Photoshop : Mode, Densité, Extension, Afficher le maillage,
+// Profondeur des épingles, Rotation ; puis Supprimer toutes les épingles, Annuler, Valider
+QWidget* OptionsBar::puppetPage()
+{
+    auto* w = new QWidget;
+    QHBoxLayout* l = row(w);
+    l->addWidget(new QLabel(tr("Mode :")));
+    puppetMode_ = new QComboBox;
+    puppetMode_->setObjectName(QStringLiteral("puppetMode"));
+    puppetMode_->addItems({tr("Rigide"), tr("Normal"), tr("Distorsion")});
+    l->addWidget(puppetMode_);
+    l->addWidget(new QLabel(tr("Densité :")));
+    puppetDensity_ = new QComboBox;
+    puppetDensity_->setObjectName(QStringLiteral("puppetDensity"));
+    puppetDensity_->addItems({tr("Moins de points"), tr("Normal"), tr("Plus de points")});
+    l->addWidget(puppetDensity_);
+    l->addWidget(new QLabel(tr("Extension :")));
+    puppetExpansion_ = new QSpinBox;
+    puppetExpansion_->setObjectName(QStringLiteral("puppetExpansion"));
+    puppetExpansion_->setRange(-200, 200);
+    puppetExpansion_->setSuffix(tr(" px"));
+    puppetExpansion_->setFixedWidth(72);
+    puppetExpansion_->setKeyboardTracking(false);
+    l->addWidget(puppetExpansion_);
+    puppetMesh_ = new QCheckBox(tr("Afficher le maillage"));
+    puppetMesh_->setObjectName(QStringLiteral("puppetShowMesh"));
+    l->addWidget(puppetMesh_);
+    l->addWidget(separator());
+    l->addWidget(new QLabel(tr("Profondeur des épingles :")));
+    puppetUp_ = iconButton("arrow-up-to-line", tr("Placer l'épingle au premier plan"), true);
+    puppetUp_->setObjectName(QStringLiteral("puppetDepthUp"));
+    puppetDown_ = iconButton("arrow-down-to-line", tr("Placer l'épingle à l'arrière-plan"), true);
+    puppetDown_->setObjectName(QStringLiteral("puppetDepthDown"));
+    l->addWidget(puppetUp_);
+    l->addWidget(puppetDown_);
+    l->addWidget(separator());
+    l->addWidget(new QLabel(tr("Rotation :")));
+    puppetRotation_ = new QComboBox;
+    puppetRotation_->setObjectName(QStringLiteral("puppetRotation"));
+    puppetRotation_->addItems({tr("Auto"), tr("Fixe")});
+    l->addWidget(puppetRotation_);
+    puppetAngle_ = new QDoubleSpinBox;
+    puppetAngle_->setObjectName(QStringLiteral("puppetAngle"));
+    puppetAngle_->setRange(-180, 180);
+    puppetAngle_->setDecimals(0);
+    puppetAngle_->setSuffix(QStringLiteral(" °"));
+    puppetAngle_->setWrapping(true);
+    puppetAngle_->setFixedWidth(68);
+    puppetAngle_->setKeyboardTracking(false);
+    l->addWidget(puppetAngle_);
+    l->addStretch();
+    QToolButton* reset = iconButton("rotate-ccw", tr("Supprimer toutes les épingles"), true);
+    reset->setObjectName(QStringLiteral("puppetRemoveAll"));
+    QToolButton* cancel = iconButton("ban", tr("Annuler la déformation de la marionnette (Echap)"), true);
+    QToolButton* commit = iconButton("check", tr("Valider la déformation de la marionnette (Entrée)"), true);
+    cancel->setObjectName(QStringLiteral("puppetCancel"));
+    commit->setObjectName(QStringLiteral("puppetCommit"));
+    l->addWidget(reset);
+    l->addWidget(cancel);
+    l->addWidget(commit);
+    connect(reset, &QToolButton::clicked, this, &OptionsBar::puppetRemoveAllRequested);
+    connect(cancel, &QToolButton::clicked, this, &OptionsBar::transformCancelRequested);
+    connect(commit, &QToolButton::clicked, this, &OptionsBar::transformCommitRequested);
+    connect(puppetUp_, &QToolButton::clicked, this, [this] { emit puppetDepthRequested(1); });
+    connect(puppetDown_, &QToolButton::clicked, this, [this] { emit puppetDepthRequested(-1); });
+    const auto options = [this] {
+        if (syncing_ || !tools_->transform.puppet) return;
+        TransformState::Puppet& p = *tools_->transform.puppet;
+        p.warp.mode = static_cast<img::PuppetMode>(puppetMode_->currentIndex());
+        p.warp.density = static_cast<img::PuppetDensity>(puppetDensity_->currentIndex());
+        p.warp.expansion = puppetExpansion_->value();
+        p.showMesh = puppetMesh_->isChecked();
+        emit puppetEdited();
+    };
+    connect(puppetMode_, &QComboBox::currentIndexChanged, this, options);
+    connect(puppetDensity_, &QComboBox::currentIndexChanged, this, options);
+    connect(puppetExpansion_, &QSpinBox::valueChanged, this, options);
+    connect(puppetMesh_, &QCheckBox::toggled, this, options);
+    const auto rotation = [this] {
+        if (!syncing_) emit puppetRotationRequested(puppetRotation_->currentIndex() == 1, puppetAngle_->value());
+    };
+    connect(puppetRotation_, &QComboBox::currentIndexChanged, this, rotation);
+    connect(puppetAngle_, &QDoubleSpinBox::valueChanged, this, rotation);
+    return w;
+}
+
 QWidget* OptionsBar::bucketPage()
 {
     auto* w = new QWidget;
@@ -3938,8 +4025,30 @@ void OptionsBar::refresh()
             warpSplit_[i]->setEnabled(!preset);
         }
     }
+    if (t.puppet && puppetMode_) {
+        const TransformState::Puppet& p = *t.puppet;
+        puppetMode_->setCurrentIndex(static_cast<int>(p.warp.mode));
+        puppetDensity_->setCurrentIndex(static_cast<int>(p.warp.density));
+        puppetExpansion_->setValue(static_cast<int>(std::lround(p.warp.expansion)));
+        puppetMesh_->setChecked(p.showMesh);
+        // Profondeur et rotation : pour les épingles choisies ; l'angle d'une rotation fixe est celui de la première
+        const bool chosen = !p.selected.empty();
+        puppetUp_->setEnabled(chosen);
+        puppetDown_->setEnabled(chosen);
+        puppetRotation_->setEnabled(chosen);
+        const img::PuppetPin* first = chosen && static_cast<size_t>(p.selected.front()) < p.warp.pins.size() ? &p.warp.pins[static_cast<size_t>(p.selected.front())] : nullptr;
+        const bool fixed = first && first->rotate;
+        puppetRotation_->setCurrentIndex(fixed ? 1 : 0);
+        puppetAngle_->setEnabled(fixed);
+        puppetAngle_->setValue(fixed ? std::remainder(*first->rotate, 360.0) : 0);
+    }
     syncing_ = false;
 
+    if (t.active && t.puppet) {
+        stack_->setCurrentWidget(puppet_);
+        toolIcon_->setIcon(icons::get(QStringLiteral("pin")));
+        return;
+    }
     if (t.active && t.warp) {
         stack_->setCurrentWidget(warp_);
         toolIcon_->setIcon(icons::get(QStringLiteral("spline")));

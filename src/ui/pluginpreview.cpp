@@ -46,6 +46,8 @@ img::Rect intersect(const img::Rect& a, const img::Rect& b)
 
 } // namespace
 
+PluginPreview::PluginPreview(Session* session, Process process) : PluginPreview(session, nullptr) { process_ = std::move(process); }
+
 PluginPreview::PluginPreview(Session* session, std::shared_ptr<img::plugin::Plugin> plugin)
     : plugin_(std::move(plugin)), bounds_(session->doc().bounds()), selection_(session->doc().selection()), keepAlpha_(session->filterKeepsAlpha())
 {
@@ -57,7 +59,7 @@ PluginPreview::PluginPreview(Session* session, std::shared_ptr<img::plugin::Plug
     const img::Plane* target = session->paintTarget();
     QImage full(bounds_.w, bounds_.h, QImage::Format_RGBA8888_Premultiplied);
     target->pixels.readRect(bounds_.translated(-target->x, -target->y), full.bits(), full.bytesPerLine());
-    if (plugin_->filterFactory()) {
+    if (plugin_ && plugin_->filterFactory()) {
         planes_ = session->filterPlanes();
         ffRect_ = {0, 0, bounds_.w, bounds_.h};
         if (!selection_.empty()) ffRect_ = intersect(ffRect_, selection_.bounds().translated(-bounds_.x, -bounds_.y));
@@ -179,6 +181,7 @@ QColor PluginPreview::resultAt(QPoint doc) const
 // passer une longueur « px » sous son minimum
 int PluginPreview::targetLevel() const
 {
+    if (!plugin_) return 0; // calcul fourni : en pleine taille
     const double wanted = plugin_->manifest().previewScale(params_, std::min(1.0, zoom() * 0.7));
     int level = 0;
     while (level + 1 < static_cast<int>(levels_.size()) && 1.0 / (2 << level) >= wanted) ++level;
@@ -237,7 +240,7 @@ void PluginPreview::next()
             return;
         }
         int level = target;
-        const double minimum = plugin_->manifest().previewScale(params_, 0);
+        const double minimum = plugin_ ? plugin_->manifest().previewScale(params_, 0) : 1.0;
         const auto expected = [&](int l) {
             const img::Rect a = wantedArea(l, 0);
             return static_cast<double>(a.w) * a.h * 1e-6 * msPerMegapixel_;
@@ -304,11 +307,30 @@ PluginPreview::Result PluginPreview::compute(int level, img::Rect area, const im
         return out;
     }
     const QImage& source = levels_[static_cast<size_t>(level)];
-    const img::plugin::Manifest& m = plugin_->manifest();
     img::Rect context, clip;
     img::FloatImage px;
     img::plugin::Error e;
-    if (plugin_->filterFactory()) {
+    const auto read = [&] {
+        px.resize(static_cast<size_t>(context.w) * static_cast<size_t>(context.h) * 4);
+        img::parallelFor(static_cast<size_t>(context.h), [&](size_t y) {
+            const uint8_t* in = source.constScanLine(context.y + static_cast<int>(y)) + 4 * context.x;
+            float* o = &px[y * static_cast<size_t>(context.w) * 4];
+            for (int x = 0; x < context.w; ++x, in += 4, o += 4) {
+                const float a = in[3] / 255.0f;
+                for (int c = 0; c < 3; ++c) o[c] = a > 0 ? std::min(1.0f, in[c] / 255.0f / a) : 0.0f;
+                o[3] = a;
+            }
+        });
+    };
+    if (!plugin_) {
+        const int overlap = process_.overlap ? std::max(0, process_.overlap(params)) : 0;
+        const auto grow = [](int v, int by) { return static_cast<int>(std::clamp<long>(static_cast<long>(v) + by, -(1L << 28), 1L << 28)); };
+        context = intersect({grow(area.x, -overlap), grow(area.y, -overlap), grow(area.w, 2 * overlap), grow(area.h, 2 * overlap)},
+                            {0, 0, source.width(), source.height()});
+        read();
+        clip = area.translated(-context.x, -context.y);
+        process_.apply(px, context.translated(bounds_.x, bounds_.y), params);
+    } else if (plugin_->filterFactory()) {
         // Un pixel de la pleine taille par pixel affiché (comme FilterFoundry) : x, y, X, Y et src() gardent leur sens
         std::vector<uint8_t> o(static_cast<size_t>(area.w) * static_cast<size_t>(area.h) * 4);
         if (!plugin_->applySampled(ffInput_.data(), ffRect_.w, ffRect_.h, planes_, params, (area.x << level) - ffRect_.x,
@@ -321,17 +343,9 @@ PluginPreview::Result PluginPreview::compute(int level, img::Rect area, const im
         px.resize(o.size());
         for (size_t i = 0; i < o.size(); ++i) px[i] = o[i] / 255.0f;
     } else {
+        const img::plugin::Manifest& m = plugin_->manifest();
         context = intersect({area.x - m.overlap, area.y - m.overlap, area.w + 2 * m.overlap, area.h + 2 * m.overlap}, {0, 0, source.width(), source.height()});
-        px.resize(static_cast<size_t>(context.w) * static_cast<size_t>(context.h) * 4);
-        img::parallelFor(static_cast<size_t>(context.h), [&](size_t y) {
-            const uint8_t* in = source.constScanLine(context.y + static_cast<int>(y)) + 4 * context.x;
-            float* o = &px[y * static_cast<size_t>(context.w) * 4];
-            for (int x = 0; x < context.w; ++x, in += 4, o += 4) {
-                const float a = in[3] / 255.0f;
-                for (int c = 0; c < 3; ++c) o[c] = a > 0 ? std::min(1.0f, in[c] / 255.0f / a) : 0.0f;
-                o[3] = a;
-            }
-        });
+        read();
         const double scale = 1.0 / (1 << level);
         clip = area.translated(-context.x, -context.y);
         if (!plugin_->apply(px, context.w, context.h, context.x, context.y, source.width(), source.height(), m.scaled(params, scale), &e, &clip, &cancel)) {

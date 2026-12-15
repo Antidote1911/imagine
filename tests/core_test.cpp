@@ -51,6 +51,8 @@
 #include "core/document.h"
 #include "core/fileformat.h"
 #include "core/filter.h"
+#include "core/filtergallery.h"
+#include "core/puppet.h"
 #include "core/retouch.h"
 #include "core/fill.h"
 #include "core/fill.h"
@@ -7066,6 +7068,243 @@ void testFrames()
 
 // Filtres dynamiques : appliqués à chaque rendu dans l'ordre, dosés par leurs options de fusion et par le masque
 // filtrant, qui suit l'objet ; enregistrés avec leurs réglages (le calcul est rendu par l'interface)
+void testPuppetWarp()
+{
+    // Une barre horizontale opaque de 200 × 40 sur fond transparent
+    img::Layer bar;
+    bar.pixels.fillRect({100, 180, 200, 40}, {200, 60, 30, 255});
+    const auto alphaAt = [](const img::Layer& l, int x, int y) { return l.pixelAt(x, y).a; };
+    const img::PuppetMesh mesh = img::buildPuppetMesh(bar, img::PuppetDensity::Normal, 2);
+    CHECK(!mesh.tris.empty() && mesh.verts.size() > 20);
+    CHECK(std::abs(mesh.spacing - 204.0 / 20) < 1e-9); // 20 pas en travers du plus grand côté, extension comprise
+    // Le maillage suit la barre agrandie de l'extension
+    for (const auto& v : mesh.verts) CHECK(v[0] > 95 && v[0] < 305 && v[1] > 175 && v[1] < 225);
+    const img::PuppetMesh fewer = img::buildPuppetMesh(bar, img::PuppetDensity::Fewer, 2), more = img::buildPuppetMesh(bar, img::PuppetDensity::More, 2);
+    CHECK(fewer.verts.size() < mesh.verts.size() && mesh.verts.size() < more.verts.size());
+    // Une extension négative plus grande que la barre ne laisse aucun maillage ; le calque reste tel quel
+    CHECK(img::buildPuppetMesh(bar, img::PuppetDensity::Normal, -30).tris.empty());
+
+    // Sans épingle déplacée : les pixels ne bougent pas
+    img::PuppetWarp w;
+    w.pins = {{{110, 200}, {110, 200}}, {{290, 200}, {290, 200}}};
+    CHECK(w.isIdentity());
+    {
+        const img::Layer same = img::puppetWarpedLayer(bar, w, img::Resample::Bilinear);
+        for (int x = 100; x < 300; x += 7)
+            for (int y = 180; y < 220; y += 5) CHECK(alphaAt(same, x, y) == 255 && same.pixelAt(x, y).r == 200);
+        CHECK(alphaAt(same, 95, 200) == 0 && alphaAt(same, 200, 230) == 0);
+    }
+    // L'épingle de droite descend de 60 px, celle de gauche reste : le bout droit suit, le bout gauche ne bouge pas
+    w.pins[1].dst = {290, 260};
+    CHECK(!w.isIdentity());
+    const img::Layer bent = img::puppetWarpedLayer(bar, w, img::Resample::Bilinear);
+    CHECK(alphaAt(bent, 290, 260) == 255 && alphaAt(bent, 290, 200) == 0);
+    CHECK(alphaAt(bent, 110, 200) == 255 && alphaAt(bent, 110, 170) == 0);
+    // Le milieu passe entre les deux, sans déchirure
+    CHECK(alphaAt(bent, 200, 230) == 255);
+    // Rigide, Normal, Distorsion : trois formes différentes, toutes passant par les épingles
+    for (img::PuppetMode m : {img::PuppetMode::Rigid, img::PuppetMode::Distort}) {
+        img::PuppetWarp v = w;
+        v.mode = m;
+        const img::Layer other = img::puppetWarpedLayer(bar, v, img::Resample::Bilinear);
+        CHECK(alphaAt(other, 290, 260) == 255 && alphaAt(other, 110, 200) == 255);
+        int differ = 0;
+        for (int y = 150; y < 300; ++y)
+            for (int x = 90; x < 320; ++x) differ += std::abs(int(other.pixelAt(x, y).a) - int(bent.pixelAt(x, y).a)) > 64;
+        CHECK(differ > 20);
+    }
+
+    // Une seule épingle, à rotation fixe de 90° : la barre tourne autour d'elle et devient verticale
+    img::PuppetWarp turn;
+    turn.pins = {{{200, 200}, {200, 200}, 90.0}};
+    CHECK(!turn.isIdentity());
+    const img::Layer turned = img::puppetWarpedLayer(bar, turn, img::Resample::Bilinear);
+    CHECK(alphaAt(turned, 200, 280) == 255 && alphaAt(turned, 200, 120) == 255);
+    CHECK(alphaAt(turned, 280, 200) == 0 && alphaAt(turned, 120, 200) == 0);
+
+    // Deux morceaux : celui qui n'a pas d'épingle reste en place
+    img::Layer two = bar;
+    two.pixels.fillRect({100, 300, 40, 40}, {10, 200, 10, 255});
+    img::PuppetWarp moveBar;
+    moveBar.pins = {{{110, 200}, {110, 200}}, {{290, 200}, {290, 140}}};
+    const img::Layer movedTwo = img::puppetWarpedLayer(two, moveBar, img::Resample::Bilinear);
+    CHECK(alphaAt(movedTwo, 120, 320) == 255 && movedTwo.pixelAt(120, 320).g == 200);
+    CHECK(alphaAt(movedTwo, 290, 140) == 255);
+
+    // Profondeur : là où le maillage se replie, les triangles de l'épingle la plus profonde passent devant
+    {
+        std::vector<std::array<double, 2>> src{{110, 200}, {290, 200}};
+        img::PuppetSolver solver(mesh, src, {false, false});
+        const auto order = solver.drawOrder({0, 1}, src);
+        CHECK(order.size() == mesh.tris.size());
+        // Les derniers triangles dessinés sont du côté de l'épingle de profondeur 1 (à droite)
+        const auto centroid = [&](int t) {
+            double cx = 0;
+            for (int i : mesh.tris[static_cast<size_t>(t)]) cx += mesh.verts[static_cast<size_t>(i)][0] / 3;
+            return cx;
+        };
+        CHECK(centroid(order.back()) > 200 && centroid(order.front()) < 200);
+        const auto flat = solver.drawOrder({0, 0}, src);
+        CHECK(std::is_sorted(flat.begin(), flat.end()));
+    }
+
+    // Le masque de fusion lié suit la déformation : un masque noir sous le bout droit descend avec lui
+    {
+        img::LayerMask m;
+        m.pixels.fillRect({270, 180, 30, 40}, {0, 0, 0, 255});
+        std::vector<std::array<double, 2>> src{{110, 200}, {290, 200}}, dst{{110, 200}, {290, 260}};
+        img::PuppetSolver solver(mesh, src, {false, false});
+        const auto deformed = solver.solve(dst, {std::nullopt, std::nullopt}, img::PuppetMode::Normal, img::kPuppetIterations);
+        img::puppetWarpLayerMask(m, solver.mesh(), deformed, solver.drawOrder({0, 0}, src), img::Resample::Bilinear);
+        CHECK(m.value(290, 260) < 20);  // le noir est arrivé
+        CHECK(m.value(285, 195) > 235); // la place quittée redevient blanche
+        CHECK(m.value(50, 50) == 255);  // hors du maillage, rien ne change
+    }
+}
+
+void testFilterGallery()
+{
+    namespace g = img::gallery;
+    // Les 47 filtres de Photoshop, six dossiers, dans l'ordre de la galerie
+    CHECK(g::filters().size() == 47);
+    CHECK(g::filters().front().key == "coloredPencil" && g::filters().back().key == "texturizer");
+    int perCategory[6] = {};
+    for (const g::Filter& f : g::filters()) ++perCategory[f.category];
+    CHECK(perCategory[0] == 15 && perCategory[1] == 8 && perCategory[2] == 3 && perCategory[3] == 14 && perCategory[4] == 1 && perCategory[5] == 6);
+    // Valeurs par défaut et bornes
+    g::Effect pencil = g::makeEffect(g::find("coloredPencil"));
+    CHECK(pencil.get("pencilWidth") == 4 && pencil.get("strokePressure") == 8 && pencil.get("paperBrightness") == 25);
+    pencil.set("pencilWidth", 99);
+    CHECK(pencil.get("pencilWidth") == 24);
+    g::Effect pastels = g::makeEffect(g::find("roughPastels"));
+    CHECK(pastels.choice("texture") == "canvas" && pastels.choice("light") == "bottom" && !pastels.flag("invert"));
+    pastels.set("texture", 2);
+    CHECK(pastels.choice("texture") == "burlap");
+
+    // Une image : dégradé et disque, pour que chaque filtre ait de quoi travailler
+    const int w = 64, h = 48;
+    img::FloatImage src(static_cast<size_t>(w * h * 4));
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) {
+            float* p = &src[static_cast<size_t>((y * w + x) * 4)];
+            const bool disc = (x - 30) * (x - 30) + (y - 24) * (y - 24) < 150;
+            p[0] = disc ? 0.9f : x / 63.0f;
+            p[1] = disc ? 0.2f : y / 47.0f;
+            p[2] = disc ? 0.1f : 0.5f;
+            p[3] = x < 4 ? 0.5f : 1.0f;
+        }
+    const img::Rect bounds{0, 0, w, h};
+    for (size_t f = 0; f < g::filters().size(); ++f) {
+        img::FloatImage px = src;
+        g::apply({g::makeEffect(static_cast<int>(f))}, px, w, h, 0, 0, bounds);
+        bool changed = false, finite = true, alphaKept = true;
+        for (size_t i = 0; i < px.size(); ++i) {
+            finite &= std::isfinite(px[i]) && px[i] >= 0 && px[i] <= 1;
+            if (i % 4 == 3) alphaKept &= px[i] == src[i];
+            else changed |= std::abs(px[i] - src[i]) > 1e-3f;
+        }
+        if (!changed || !finite || !alphaKept) std::fprintf(stderr, "  galerie : %s\n", g::filters()[f].key.c_str());
+        CHECK(changed && finite && alphaKept);
+    }
+    // Un calque d'effet masqué ne fait rien ; deux effets s'appliquent l'un après l'autre
+    {
+        img::FloatImage px = src;
+        g::Effect hidden = g::makeEffect(g::find("stamp"));
+        hidden.visible = false;
+        g::apply({hidden}, px, w, h, 0, 0, bounds);
+        CHECK(px == src);
+        // Dans l'ordre : Tampon en dernier ne laisse que l'encre et le papier ; en premier, le grain s'y ajoute
+        img::FloatImage a = src, b = src;
+        g::apply({g::makeEffect(g::find("filmGrain")), g::makeEffect(g::find("stamp"))}, a, w, h, 0, 0, bounds);
+        g::apply({g::makeEffect(g::find("stamp")), g::makeEffect(g::find("filmGrain"))}, b, w, h, 0, 0, bounds);
+        const auto inkOrPaper = [](const img::FloatImage& im) {
+            for (size_t i = 0; i < im.size(); i += 4)
+                if (!(im[i] == im[i + 1] && im[i + 1] == im[i + 2] && (im[i] == 0 || im[i] == 1))) return false;
+            return true;
+        };
+        CHECK(inkOrPaper(a) && !inkOrPaper(b));
+    }
+    // Tampon : seulement l'encre (premier plan) et le papier (arrière-plan)
+    {
+        img::FloatImage px = src;
+        g::Effect stamp = g::makeEffect(g::find("stamp"));
+        stamp.foreground = {1, 0, 0};
+        stamp.background = {0, 0, 1};
+        g::apply({stamp}, px, w, h, 0, 0, bounds);
+        bool twoColours = true;
+        for (size_t i = 0; i < px.size(); i += 4)
+            twoColours &= (px[i] == 1 && px[i + 1] == 0 && px[i + 2] == 0) || (px[i] == 0 && px[i + 1] == 0 && px[i + 2] == 1);
+        CHECK(twoColours);
+    }
+    // Le résultat dépend de la position dans le document, pas de la fenêtre calculée : une partie, avec sa portée
+    // autour, donne les mêmes pixels que l'image entière
+    {
+        const std::vector<g::Effect> stack{g::makeEffect(g::find("spatter")), g::makeEffect(g::find("craquelure"))};
+        const int r = g::reach(stack);
+        CHECK(r > 0 && r < 40);
+        img::FloatImage whole = src;
+        g::apply(stack, whole, w, h, 0, 0, bounds);
+        const int px0 = 20, py0 = 10, pw = 20, ph = 16;
+        const int cx0 = std::max(0, px0 - r), cy0 = std::max(0, py0 - r), cx1 = std::min(w, px0 + pw + r), cy1 = std::min(h, py0 + ph + r);
+        const int cw = cx1 - cx0, ch = cy1 - cy0;
+        img::FloatImage part(static_cast<size_t>(cw * ch * 4));
+        for (int y = 0; y < ch; ++y)
+            std::copy_n(&src[static_cast<size_t>(((cy0 + y) * w + cx0) * 4)], cw * 4, &part[static_cast<size_t>(y * cw * 4)]);
+        g::apply(stack, part, cw, ch, cx0, cy0, bounds);
+        float worst = 0;
+        for (int y = py0; y < py0 + ph; ++y)
+            for (int x = px0; x < px0 + pw; ++x)
+                for (int c = 0; c < 3; ++c)
+                    worst = std::max(worst, std::abs(whole[static_cast<size_t>((y * w + x) * 4 + c)] - part[static_cast<size_t>(((y - cy0) * cw + x - cx0) * 4 + c)]));
+        CHECK(worst < 1e-4f);
+        // Découpage lit toute l'image
+        CHECK(g::reach({g::makeEffect(g::find("cutout"))}) >= 1 << 20);
+    }
+    // Découpage : un carré de 6 pixels reste à Simplicité 0 et se fond dans le fond à 10 ; le fond prend sa couleur
+    // moyenne
+    {
+        const int s = 32;
+        img::FloatImage px(static_cast<size_t>(s * s * 4));
+        for (int i = 0; i < s * s; ++i) {
+            const int x = i % s, y = i / s;
+            const bool square = x >= 11 && x < 17 && y >= 11 && y < 17;
+            const float v = square ? 0.9f : 0.2f + ((x * 7 + y * 13) % 5) * 0.01f;
+            for (int c = 0; c < 3; ++c) px[static_cast<size_t>(i * 4 + c)] = v;
+            px[static_cast<size_t>(i * 4 + 3)] = 1;
+        }
+        const auto cut = [&](float simplicity) {
+            img::FloatImage out = px;
+            g::Effect e = g::makeEffect(g::find("cutout"));
+            e.set("numberOfLevels", 6);
+            e.set("edgeSimplicity", simplicity);
+            g::apply({e}, out, s, s, 0, 0, {0, 0, s, s});
+            return out;
+        };
+        const img::FloatImage kept = cut(0), merged = cut(10);
+        CHECK(kept[static_cast<size_t>((14 * s + 14) * 4)] > 0.8f);
+        CHECK(merged[static_cast<size_t>((14 * s + 14) * 4)] < 0.4f);
+        // Le fond, de tons voisins, devient uni
+        CHECK(std::abs(kept[0] - kept[static_cast<size_t>((s * s - 1) * 4)]) < 1e-5f);
+    }
+    // Texte : la pile revient telle quelle ; un texte abîmé est refusé
+    {
+        g::Effect a = g::makeEffect(g::find("neonGlow"));
+        a.set("glowSize", -7);
+        a.color = {1, 0.5f, 0.25f};
+        g::Effect b = g::makeEffect(g::find("grain"));
+        b.set("grainType", 3);
+        b.visible = false;
+        b.foreground = {0.1f, 0.2f, 0.3f};
+        std::vector<g::Effect> back;
+        CHECK(g::decode(g::encode({a, b}), back) && back.size() == 2);
+        CHECK(back[0].filter == a.filter && back[0].get("glowSize") == -7 && back[0].color == a.color);
+        CHECK(back[1].choice("grainType") == "clumped" && !back[1].visible && back[1].foreground == b.foreground);
+        CHECK(g::decode("", back) && back.empty());
+        CHECK(!g::decode("inconnu;x=1", back));
+        CHECK(!g::decode("stamp;smoothness=abc", back));
+    }
+}
+
 void testSmartFilters()
 {
     Document d(40, 30);
@@ -7710,6 +7949,8 @@ int main()
     testFrames();
     testSmartObjects();
     testSmartFilters();
+    testFilterGallery();
+    testPuppetWarp();
     testArtboards();
     testArtboardAndFrameCommands();
     testArtboardExport();

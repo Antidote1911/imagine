@@ -12,6 +12,7 @@
 #include "core/transform.h"
 #include "core/perspective.h"
 #include "core/warp.h"
+#include "core/puppet.h"
 #include "core/fill.h"
 #include "core/pattern.h"
 #include "core/retouch.h"
@@ -257,6 +258,16 @@ struct TransformState {
     int warpGrid = 0;
     std::optional<img::WarpSplit> pendingSplit;
     void makeWarp(); // passe en déformation, depuis la transformation du moment
+
+    // Edition › Déformation de la marionnette : les épingles et les options de la barre ; épingles choisies ; pas
+    // annulables propres à la déformation (Ctrl+Z et Ctrl+Maj+Z pendant qu'elle est ouverte, comme dans Photoshop)
+    struct Puppet {
+        img::PuppetWarp warp;
+        bool showMesh = true;
+        std::vector<int> selected;
+        std::vector<std::vector<img::PuppetPin>> undo, redo;
+    };
+    std::optional<Puppet> puppet;
 
     // Echelle basée sur le contenu : seules la taille et la position changent ; Quantité (%), Protéger (couche
     // alpha, -1 : Sans), Protéger les tons chair

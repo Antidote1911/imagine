@@ -217,6 +217,33 @@ Layer transformedLayer(const Layer& source, const Affine& m, Resample method)
     return out;
 }
 
+namespace {
+
+// Remplit le triangle (a, p, c) de buf (zone dst) : coordonnées source [0], [1], d'arrivée [2], [3]
+void fillTriangle(const Source& s, Resample method, const Rect& dst, std::vector<uint8_t>& buf, const std::array<double, 4>& a,
+                  const std::array<double, 4>& p, const std::array<double, 4>& c)
+{
+    const double den = (p[3] - c[3]) * (a[2] - c[2]) + (c[2] - p[2]) * (a[3] - c[3]);
+    if (std::abs(den) < 1e-12) return;
+    const int tx0 = std::max(dst.x, static_cast<int>(std::floor(std::min({a[2], p[2], c[2]})))),
+              tx1 = std::min(dst.right() - 1, static_cast<int>(std::ceil(std::max({a[2], p[2], c[2]}))));
+    const int ty0 = std::max(dst.y, static_cast<int>(std::floor(std::min({a[3], p[3], c[3]})))),
+              ty1 = std::min(dst.bottom() - 1, static_cast<int>(std::ceil(std::max({a[3], p[3], c[3]}))));
+    for (int y = ty0; y <= ty1; ++y)
+        for (int x = tx0; x <= tx1; ++x) {
+            const double px = x + 0.5, py = y + 0.5;
+            const double l0 = ((p[3] - c[3]) * (px - c[2]) + (c[2] - p[2]) * (py - c[3])) / den;
+            const double l1 = ((c[3] - a[3]) * (px - c[2]) + (a[2] - c[2]) * (py - c[3])) / den;
+            const double l2 = 1 - l0 - l1;
+            constexpr double e = -1e-9;
+            if (l0 < e || l1 < e || l2 < e) continue;
+            uint8_t* o = buf.data() + (static_cast<size_t>(y - dst.y) * static_cast<size_t>(dst.w) + static_cast<size_t>(x - dst.x)) * 4;
+            sample(s, method, l0 * a[0] + l1 * p[0] + l2 * c[0], l0 * a[1] + l1 * p[1] + l2 * c[1], o);
+        }
+}
+
+} // namespace
+
 Layer forwardWarpedLayer(const Layer& source, std::array<double, 4> box, const std::function<std::pair<double, double>(double, double)>& f,
                          Resample method, double cell)
 {
@@ -255,25 +282,7 @@ Layer forwardWarpedLayer(const Layer& source, std::array<double, 4> box, const s
                    static_cast<int>(std::ceil(std::clamp(oy1, -kLimit, kLimit)) - std::floor(std::clamp(oy0, -kLimit, kLimit))) + 1};
     if (dst.empty()) return out;
     std::vector<uint8_t> buf(static_cast<size_t>(dst.w) * static_cast<size_t>(dst.h) * 4, 0);
-    const auto fill = [&](const std::array<double, 4>& a, const std::array<double, 4>& p, const std::array<double, 4>& c) {
-        const double den = (p[3] - c[3]) * (a[2] - c[2]) + (c[2] - p[2]) * (a[3] - c[3]);
-        if (std::abs(den) < 1e-12) return;
-        const int tx0 = std::max(dst.x, static_cast<int>(std::floor(std::min({a[2], p[2], c[2]})))),
-                  tx1 = std::min(dst.right() - 1, static_cast<int>(std::ceil(std::max({a[2], p[2], c[2]}))));
-        const int ty0 = std::max(dst.y, static_cast<int>(std::floor(std::min({a[3], p[3], c[3]})))),
-                  ty1 = std::min(dst.bottom() - 1, static_cast<int>(std::ceil(std::max({a[3], p[3], c[3]}))));
-        for (int y = ty0; y <= ty1; ++y)
-            for (int x = tx0; x <= tx1; ++x) {
-                const double px = x + 0.5, py = y + 0.5;
-                const double l0 = ((p[3] - c[3]) * (px - c[2]) + (c[2] - p[2]) * (py - c[3])) / den;
-                const double l1 = ((c[3] - a[3]) * (px - c[2]) + (a[2] - c[2]) * (py - c[3])) / den;
-                const double l2 = 1 - l0 - l1;
-                constexpr double e = -1e-9;
-                if (l0 < e || l1 < e || l2 < e) continue;
-                uint8_t* o = buf.data() + (static_cast<size_t>(y - dst.y) * static_cast<size_t>(dst.w) + static_cast<size_t>(x - dst.x)) * 4;
-                sample(s, method, l0 * a[0] + l1 * p[0] + l2 * c[0], l0 * a[1] + l1 * p[1] + l2 * c[1], o);
-            }
-    };
+    const auto fill = [&](const std::array<double, 4>& a, const std::array<double, 4>& p, const std::array<double, 4>& c) { fillTriangle(s, method, dst, buf, a, p, c); };
     // Rangée par rangée, dans l'ordre : une rangée qui en recouvre une autre passe dessus
     for (int j = 0; j < ny; ++j)
         for (int i = 0; i < nx; ++i) {
@@ -281,6 +290,39 @@ Layer forwardWarpedLayer(const Layer& source, std::array<double, 4> box, const s
             fill(at(i, j), at(i + 1, j), at(i + 1, j + 1));
             fill(at(i, j), at(i + 1, j + 1), at(i, j + 1));
         }
+    out.pixels.writeRect(dst, buf.data(), static_cast<std::ptrdiff_t>(dst.w) * 4);
+    out.pixels.pruneEmpty();
+    return out;
+}
+
+Layer meshWarpedLayer(const Layer& source, const std::vector<std::array<double, 4>>& verts, const std::vector<std::array<int, 3>>& tris,
+                      Resample method)
+{
+    Layer out = source;
+    out.mask.reset();
+    out.pixels.clear();
+    out.x = out.y = 0;
+    const Rect b = contentBounds(source);
+    if (b.empty() || verts.empty() || tris.empty()) return out;
+    Source s;
+    s.x = b.x, s.y = b.y, s.w = b.w, s.h = b.h;
+    s.px.resize(static_cast<size_t>(b.w) * b.h * 4);
+    source.pixels.readRect(b.translated(-source.x, -source.y), s.px.data(), static_cast<std::ptrdiff_t>(b.w) * 4);
+    double ox0 = 1e300, oy0 = 1e300, ox1 = -1e300, oy1 = -1e300;
+    for (const auto& v : verts) {
+        if (!std::isfinite(v[2]) || !std::isfinite(v[3])) return out;
+        ox0 = std::min(ox0, v[2]), oy0 = std::min(oy0, v[3]), ox1 = std::max(ox1, v[2]), oy1 = std::max(oy1, v[3]);
+    }
+    constexpr double kLimit = 1 << 15;
+    const Rect dst{static_cast<int>(std::floor(std::clamp(ox0, -kLimit, kLimit))), static_cast<int>(std::floor(std::clamp(oy0, -kLimit, kLimit))),
+                   static_cast<int>(std::ceil(std::clamp(ox1, -kLimit, kLimit)) - std::floor(std::clamp(ox0, -kLimit, kLimit))) + 1,
+                   static_cast<int>(std::ceil(std::clamp(oy1, -kLimit, kLimit)) - std::floor(std::clamp(oy0, -kLimit, kLimit))) + 1};
+    if (dst.empty()) return out;
+    std::vector<uint8_t> buf(static_cast<size_t>(dst.w) * static_cast<size_t>(dst.h) * 4, 0);
+    for (const auto& t : tris) {
+        if (t[0] < 0 || t[1] < 0 || t[2] < 0 || std::max({t[0], t[1], t[2]}) >= static_cast<int>(verts.size())) continue;
+        fillTriangle(s, method, dst, buf, verts[static_cast<size_t>(t[0])], verts[static_cast<size_t>(t[1])], verts[static_cast<size_t>(t[2])]);
+    }
     out.pixels.writeRect(dst, buf.data(), static_cast<std::ptrdiff_t>(dst.w) * 4);
     out.pixels.pruneEmpty();
     return out;

@@ -61,6 +61,11 @@ Layer warpedLayer(const Layer& source, Rect dst, const std::function<std::pair<d
 // source (interpolation affine des coordonnées dans le triangle). Les plis se recouvrent dans l'ordre des rangées.
 Layer forwardWarpedLayer(const Layer& source, std::array<double, 4> box, const std::function<std::pair<double, double>(double, double)>& f,
                          Resample method, double cell = 4);
+// Image d'un calque par un maillage de triangles : chaque sommet va de (x, y) source à (x, y) d'arrivée
+// (verts : sx, sy, dx, dy, coordonnées du document) ; les triangles sont remplis dans l'ordre donné, les suivants
+// par-dessus, en échantillonnant la source. Hors des triangles, rien.
+Layer meshWarpedLayer(const Layer& source, const std::vector<std::array<double, 4>>& verts, const std::vector<std::array<int, 3>>& tris,
+                      Resample method);
 // Fusionne source sur dest en mode Normal (alpha prémultiplié), à leurs positions dans le document.
 void compositeOver(Layer& dest, const Layer& source);
 

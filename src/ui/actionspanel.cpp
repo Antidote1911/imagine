@@ -116,7 +116,14 @@ QString cleanLabel(QString t)
 QList<QWidget*> dialogFields(QDialog* d)
 {
     QList<QWidget*> out;
+    // Commandes refaites d'après un champ caché qui garde tout l'état (Galerie de filtres) : pas des champs
+    const auto skipped = [d](QWidget* w) {
+        for (QWidget* p = w; p && p != d; p = p->parentWidget())
+            if (p->property("actionSkip").toBool()) return true;
+        return false;
+    };
     for (QWidget* w : d->findChildren<QWidget*>()) {
+        if (skipped(w)) continue;
         if (qobject_cast<QAbstractSpinBox*>(w)) {
             if (w->property("value").isValid()) out << w;
         } else if (qobject_cast<QComboBox*>(w) || qobject_cast<QSlider*>(w) || qobject_cast<QPlainTextEdit*>(w)) {

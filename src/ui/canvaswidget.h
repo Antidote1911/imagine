@@ -147,6 +147,20 @@ public:
     // Edition › Transformation › Fractionner… : arme le fractionnement (placé au clic suivant) ; Supprimer le
     // fractionnement retire celui du dernier point cliqué, sinon celui du milieu
     void warpSplit(img::WarpSplit how);
+    // Edition › Déformation de la marionnette (canvaspuppet.cpp) : false si le calque actif ne s'y prête pas ou
+    // n'a aucun pixel assez opaque. Les épingles et les options sont dans ToolState::transform.puppet.
+    bool beginPuppetWarp();
+    bool isPuppetWarping() const;
+    void puppetOptionsChanged();              // mode, densité, extension ou maillage changés dans la barre d'options
+    void puppetRemoveAll();                   // Supprimer toutes les épingles
+    void puppetRemoveSelected();              // Suppr
+    void puppetDepth(int delta);              // profondeur des épingles choisies
+    void puppetSetRotation(std::optional<double> degrees); // rotation des épingles choisies (rien : automatique)
+    bool puppetUndo();                        // Ctrl+Z pendant la déformation : l'état des épingles d'avant
+    bool puppetRedo();
+    void puppetNudge(QPointF d);              // flèches : déplace les épingles choisies
+    void puppetSetPins(std::vector<img::PuppetPin> pins, std::vector<int> selected); // un pas annulable
+    const img::PuppetMesh& puppetMesh() const { return puppetMesh_; }
 
     // Redessiner : la vue OpenGL, quand elle existe, est redessinée en entier
     void update();
@@ -230,7 +244,7 @@ protected:
     void leaveEvent(QEvent*) override;
 
 private:
-    enum class Drag { None, RedEye, Pan, Zoom, Paint, Pick, Marquee, Lasso, MoveLayer, MoveSelected, MoveOutline, Gradient, Crop, Perspective, PathEdit, Freeform, Transform, Ruler, Patch, Rotate, Sampler, Quick, Count, Note, SelectBrush, Shape, TextBox, TextSelect, ObjectSelect, Slice, Guide, AdjustObject, FrameMove };
+    enum class Drag { None, RedEye, Pan, Zoom, Paint, Pick, Marquee, Lasso, MoveLayer, MoveSelected, MoveOutline, Gradient, Crop, Perspective, PathEdit, Freeform, Transform, Ruler, Patch, Rotate, Sampler, Quick, Count, Note, SelectBrush, Shape, TextBox, TextSelect, ObjectSelect, Slice, Guide, AdjustObject, FrameMove, Puppet };
     // Règles, repères, grille et magnétisme (canvasguides.cpp)
     enum SnapKind { SnapGuides = 1, SnapGrid = 2, SnapLayers = 4, SnapSlices = 8, SnapBounds = 16, SnapAll = 31 };
     int guideDrag_ = -1;      // repère glissé ; -1 : nouveau repère tiré d'une règle
@@ -453,6 +467,31 @@ private:
     QImage casPreview_; // aperçu de l'échelle basée sur le contenu
     QString casPreviewKey_;
     std::pair<double, double> warpGrab_{0.5, 0.5}; // point de la grille saisi (coordonnées normalisées)
+    // Déformation de la marionnette : maillage (et sa densité, son extension), résolution préparée pour les
+    // épingles posées, sommets déformés, ordre de dessin, aperçu ; glissement en cours
+    img::PuppetMesh puppetMesh_;
+    std::optional<std::pair<int, double>> puppetMeshKey_;
+    std::optional<img::PuppetSolver> puppetSolver_;
+    std::vector<std::array<double, 2>> puppetSolverSrc_;
+    std::vector<bool> puppetSolverFixed_;
+    std::vector<std::array<double, 2>> puppetDeformed_;
+    std::vector<int> puppetOrder_;
+    QImage puppetPreview_;
+    QRectF puppetPreviewRect_;
+    double puppetPreviewScale_ = 0;
+    std::vector<img::PuppetPin> puppetDragStart_;
+    QPointF puppetDragFrom_;
+    bool puppetRotating_ = false;
+    double puppetRotateFrom_ = 0;
+    void puppetSolve();
+    void puppetEdited(const std::vector<img::PuppetPin>& before);
+    int puppetPinAt(QPointF pos) const;
+    std::optional<std::array<double, 2>> puppetRestPoint(QPointF doc) const;
+    bool puppetPress(QPointF pos, Qt::KeyboardModifiers mods);
+    void puppetMove(QPointF pos, Qt::KeyboardModifiers mods);
+    void puppetRelease();
+    void paintPuppet(QPainter& p, const QTransform& view);
+    QCursor puppetCursor(QPointF pos) const;
     std::optional<img::P2> warpClick_;              // dernier clic sur la grille (document)
     QCursor transformCursor(int part) const;
     void pick(QPointF pos);

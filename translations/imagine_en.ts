@@ -1454,6 +1454,10 @@
         <source>Ajouter une forme</source>
         <translation>Add Shape</translation>
     </message>
+    <message>
+        <source>Impossible d&apos;utiliser la déformation de la marionnette : aucun pixel opaque à cette densité et à cette extension.</source>
+        <translation>Could not use Puppet Warp: no opaque pixels at this density and expansion.</translation>
+    </message>
 </context>
 <context>
     <name>CaptionButton</name>
@@ -2443,6 +2447,649 @@ or drop a file in the window.</translation>
     <message>
         <source>Annuler</source>
         <translation>Cancel</translation>
+    </message>
+</context>
+<context>
+    <name>FilterGallery</name>
+    <message>
+        <source>Crayon de couleur</source>
+        <translation>Colored Pencil</translation>
+    </message>
+    <message>
+        <source>Découpage</source>
+        <translation>Cutout</translation>
+    </message>
+    <message>
+        <source>Pinceau à sec</source>
+        <translation>Dry Brush</translation>
+    </message>
+    <message>
+        <source>Grain photo</source>
+        <translation>Film Grain</translation>
+    </message>
+    <message>
+        <source>Fresque</source>
+        <translation>Fresco</translation>
+    </message>
+    <message>
+        <source>Néon</source>
+        <translation>Neon Glow</translation>
+    </message>
+    <message>
+        <source>Barbouillage</source>
+        <translation>Paint Daubs</translation>
+    </message>
+    <message>
+        <source>Couteau à palette</source>
+        <translation>Palette Knife</translation>
+    </message>
+    <message>
+        <source>Emballage plastique</source>
+        <translation>Plastic Wrap</translation>
+    </message>
+    <message>
+        <source>Contour postérisé</source>
+        <translation>Poster Edges</translation>
+    </message>
+    <message>
+        <source>Pastels</source>
+        <translation>Rough Pastels</translation>
+    </message>
+    <message>
+        <source>Etalement</source>
+        <translation>Smudge Stick</translation>
+    </message>
+    <message>
+        <source>Eponge</source>
+        <translation>Sponge</translation>
+    </message>
+    <message>
+        <source>Sous-couche</source>
+        <translation>Underpainting</translation>
+    </message>
+    <message>
+        <source>Aquarelle</source>
+        <translation>Watercolor</translation>
+    </message>
+    <message>
+        <source>Contour accentué</source>
+        <translation>Accented Edges</translation>
+    </message>
+    <message>
+        <source>Diagonales</source>
+        <translation>Angled Strokes</translation>
+    </message>
+    <message>
+        <source>Croisillons</source>
+        <translation>Crosshatch</translation>
+    </message>
+    <message>
+        <source>Noir/Blanc</source>
+        <translation>Dark Strokes</translation>
+    </message>
+    <message>
+        <source>Contour encré</source>
+        <translation>Ink Outlines</translation>
+    </message>
+    <message>
+        <source>Effet pointilliste</source>
+        <translation>Spatter</translation>
+    </message>
+    <message>
+        <source>Aérographe</source>
+        <translation>Sprayed Strokes</translation>
+    </message>
+    <message>
+        <source>Sumi-e</source>
+        <translation>Sumi-e</translation>
+    </message>
+    <message>
+        <source>Lueur diffuse</source>
+        <translation>Diffuse Glow</translation>
+    </message>
+    <message>
+        <source>Verre</source>
+        <translation>Glass</translation>
+    </message>
+    <message>
+        <source>Océan</source>
+        <translation>Ocean Ripple</translation>
+    </message>
+    <message>
+        <source>Bas-relief</source>
+        <translation>Bas Relief</translation>
+    </message>
+    <message>
+        <source>Craie/Fusain</source>
+        <translation>Chalk &amp; Charcoal</translation>
+    </message>
+    <message>
+        <source>Fusain</source>
+        <translation>Charcoal</translation>
+    </message>
+    <message>
+        <source>Chrome</source>
+        <translation>Chrome</translation>
+    </message>
+    <message>
+        <source>Crayon Conté</source>
+        <translation>Conté Crayon</translation>
+    </message>
+    <message>
+        <source>Plume calligraphique</source>
+        <translation>Graphic Pen</translation>
+    </message>
+    <message>
+        <source>Motif de demi-teintes</source>
+        <translation>Halftone Pattern</translation>
+    </message>
+    <message>
+        <source>Papier gaufré</source>
+        <translation>Note Paper</translation>
+    </message>
+    <message>
+        <source>Photocopie</source>
+        <translation>Photocopy</translation>
+    </message>
+    <message>
+        <source>Plâtre</source>
+        <translation>Plaster</translation>
+    </message>
+    <message>
+        <source>Réticulation</source>
+        <translation>Reticulation</translation>
+    </message>
+    <message>
+        <source>Tampon</source>
+        <translation>Stamp</translation>
+    </message>
+    <message>
+        <source>Contour déchiré</source>
+        <translation>Torn Edges</translation>
+    </message>
+    <message>
+        <source>Papier humide</source>
+        <translation>Water Paper</translation>
+    </message>
+    <message>
+        <source>Contour lumineux</source>
+        <translation>Glowing Edges</translation>
+    </message>
+    <message>
+        <source>Craquelure</source>
+        <translation>Craquelure</translation>
+    </message>
+    <message>
+        <source>Grain</source>
+        <translation>Grain</translation>
+    </message>
+    <message>
+        <source>Effet mosaïque</source>
+        <translation>Mosaic Tiles</translation>
+    </message>
+    <message>
+        <source>Patchwork</source>
+        <translation>Patchwork</translation>
+    </message>
+    <message>
+        <source>Vitrail</source>
+        <translation>Stained Glass</translation>
+    </message>
+    <message>
+        <source>Placage de texture</source>
+        <translation>Texturizer</translation>
+    </message>
+    <message>
+        <source>Artistiques</source>
+        <translation>Artistic</translation>
+    </message>
+    <message>
+        <source>Contours</source>
+        <translation>Brush Strokes</translation>
+    </message>
+    <message>
+        <source>Distorsion</source>
+        <translation>Distort</translation>
+    </message>
+    <message>
+        <source>Esquisse</source>
+        <translation>Sketch</translation>
+    </message>
+    <message>
+        <source>Esthétiques</source>
+        <translation>Stylize</translation>
+    </message>
+    <message>
+        <source>Textures</source>
+        <translation>Texture</translation>
+    </message>
+    <message>
+        <source>Épaisseur du crayon</source>
+        <translation>Pencil Width</translation>
+    </message>
+    <message>
+        <source>Pression du trait</source>
+        <translation>Stroke Pressure</translation>
+    </message>
+    <message>
+        <source>Luminosité du papier</source>
+        <translation>Paper Brightness</translation>
+    </message>
+    <message>
+        <source>Nombre de niveaux</source>
+        <translation>Number of Levels</translation>
+    </message>
+    <message>
+        <source>Simplicité des contours</source>
+        <translation>Edge Simplicity</translation>
+    </message>
+    <message>
+        <source>Fidélité des contours</source>
+        <translation>Edge Fidelity</translation>
+    </message>
+    <message>
+        <source>Taille du pinceau</source>
+        <translation>Brush Size</translation>
+    </message>
+    <message>
+        <source>Détail</source>
+        <translation>Detail</translation>
+    </message>
+    <message>
+        <source>Texture</source>
+        <translation>Texture</translation>
+    </message>
+    <message>
+        <source>Zone de lumière</source>
+        <translation>Highlight Area</translation>
+    </message>
+    <message>
+        <source>Intensité</source>
+        <translation>Intensity</translation>
+    </message>
+    <message>
+        <source>Taille de la lueur</source>
+        <translation>Glow Size</translation>
+    </message>
+    <message>
+        <source>Luminosité de la lueur</source>
+        <translation>Glow Brightness</translation>
+    </message>
+    <message>
+        <source>Netteté</source>
+        <translation>Sharpness</translation>
+    </message>
+    <message>
+        <source>Type de pinceau</source>
+        <translation>Brush Type</translation>
+    </message>
+    <message>
+        <source>Taille du trait</source>
+        <translation>Stroke Size</translation>
+    </message>
+    <message>
+        <source>Détail du trait</source>
+        <translation>Stroke Detail</translation>
+    </message>
+    <message>
+        <source>Adoucissement</source>
+        <translation>Softness</translation>
+    </message>
+    <message>
+        <source>Intensité des tons clairs</source>
+        <translation>Light Intensity</translation>
+    </message>
+    <message>
+        <source>Lissage</source>
+        <translation>Smoothness</translation>
+    </message>
+    <message>
+        <source>Épaisseur des contours</source>
+        <translation>Edge Thickness</translation>
+    </message>
+    <message>
+        <source>Intensité des contours</source>
+        <translation>Edge Intensity</translation>
+    </message>
+    <message>
+        <source>Postérisation</source>
+        <translation>Posterization</translation>
+    </message>
+    <message>
+        <source>Longueur du trait</source>
+        <translation>Stroke Length</translation>
+    </message>
+    <message>
+        <source>Mise à l&apos;échelle</source>
+        <translation>Scaling</translation>
+    </message>
+    <message>
+        <source>Relief</source>
+        <translation>Relief</translation>
+    </message>
+    <message>
+        <source>Lumière</source>
+        <translation>Light</translation>
+    </message>
+    <message>
+        <source>Inverser</source>
+        <translation>Invert</translation>
+    </message>
+    <message>
+        <source>Définition</source>
+        <translation>Definition</translation>
+    </message>
+    <message>
+        <source>Couverture de la texture</source>
+        <translation>Texture Coverage</translation>
+    </message>
+    <message>
+        <source>Intensité des ombres</source>
+        <translation>Shadow Intensity</translation>
+    </message>
+    <message>
+        <source>Largeur des contours</source>
+        <translation>Edge Width</translation>
+    </message>
+    <message>
+        <source>Luminosité des contours</source>
+        <translation>Edge Brightness</translation>
+    </message>
+    <message>
+        <source>Équilibre de la direction</source>
+        <translation>Direction Balance</translation>
+    </message>
+    <message>
+        <source>Équilibre</source>
+        <translation>Balance</translation>
+    </message>
+    <message>
+        <source>Intensité du noir</source>
+        <translation>Black Intensity</translation>
+    </message>
+    <message>
+        <source>Intensité du blanc</source>
+        <translation>White Intensity</translation>
+    </message>
+    <message>
+        <source>Intensité des tons foncés</source>
+        <translation>Dark Intensity</translation>
+    </message>
+    <message>
+        <source>Intensité de la lumière</source>
+        <translation>Light Intensity</translation>
+    </message>
+    <message>
+        <source>Rayon de pulvérisation</source>
+        <translation>Spray Radius</translation>
+    </message>
+    <message>
+        <source>Direction du trait</source>
+        <translation>Stroke Direction</translation>
+    </message>
+    <message>
+        <source>Largeur du trait</source>
+        <translation>Stroke Width</translation>
+    </message>
+    <message>
+        <source>Contraste</source>
+        <translation>Contrast</translation>
+    </message>
+    <message>
+        <source>Granularité</source>
+        <translation>Graininess</translation>
+    </message>
+    <message>
+        <source>Intensité de la lueur</source>
+        <translation>Glow Amount</translation>
+    </message>
+    <message>
+        <source>Atténuation</source>
+        <translation>Clear Amount</translation>
+    </message>
+    <message>
+        <source>Taille des ondulations</source>
+        <translation>Ripple Size</translation>
+    </message>
+    <message>
+        <source>Amplitude des ondulations</source>
+        <translation>Ripple Magnitude</translation>
+    </message>
+    <message>
+        <source>Zone de fusain</source>
+        <translation>Charcoal Area</translation>
+    </message>
+    <message>
+        <source>Zone de craie</source>
+        <translation>Chalk Area</translation>
+    </message>
+    <message>
+        <source>Épaisseur du fusain</source>
+        <translation>Charcoal Thickness</translation>
+    </message>
+    <message>
+        <source>Équilibre clair/foncé</source>
+        <translation>Light/Dark Balance</translation>
+    </message>
+    <message>
+        <source>Niveau du premier plan</source>
+        <translation>Foreground Level</translation>
+    </message>
+    <message>
+        <source>Niveau de l&apos;arrière-plan</source>
+        <translation>Background Level</translation>
+    </message>
+    <message>
+        <source>Taille</source>
+        <translation>Size</translation>
+    </message>
+    <message>
+        <source>Type de motif</source>
+        <translation>Pattern Type</translation>
+    </message>
+    <message>
+        <source>Équilibre de l&apos;image</source>
+        <translation>Image Balance</translation>
+    </message>
+    <message>
+        <source>Obscurité</source>
+        <translation>Darkness</translation>
+    </message>
+    <message>
+        <source>Densité</source>
+        <translation>Density</translation>
+    </message>
+    <message>
+        <source>Longueur des fibres</source>
+        <translation>Fiber Length</translation>
+    </message>
+    <message>
+        <source>Luminosité</source>
+        <translation>Brightness</translation>
+    </message>
+    <message>
+        <source>Espacement des craquelures</source>
+        <translation>Crack Spacing</translation>
+    </message>
+    <message>
+        <source>Profondeur des craquelures</source>
+        <translation>Crack Depth</translation>
+    </message>
+    <message>
+        <source>Luminosité des craquelures</source>
+        <translation>Crack Brightness</translation>
+    </message>
+    <message>
+        <source>Type de grain</source>
+        <translation>Grain Type</translation>
+    </message>
+    <message>
+        <source>Taille des carreaux</source>
+        <translation>Tile Size</translation>
+    </message>
+    <message>
+        <source>Largeur des joints</source>
+        <translation>Grout Width</translation>
+    </message>
+    <message>
+        <source>Éclaircir les joints</source>
+        <translation>Lighten Grout</translation>
+    </message>
+    <message>
+        <source>Taille des carrés</source>
+        <translation>Square Size</translation>
+    </message>
+    <message>
+        <source>Taille des cellules</source>
+        <translation>Cell Size</translation>
+    </message>
+    <message>
+        <source>Épaisseur de la bordure</source>
+        <translation>Border Thickness</translation>
+    </message>
+    <message>
+        <source>Simple</source>
+        <translation>Simple</translation>
+    </message>
+    <message>
+        <source>Rugueux clair</source>
+        <translation>Light Rough</translation>
+    </message>
+    <message>
+        <source>Rugueux foncé</source>
+        <translation>Dark Rough</translation>
+    </message>
+    <message>
+        <source>Large net</source>
+        <translation>Wide Sharp</translation>
+    </message>
+    <message>
+        <source>Large flou</source>
+        <translation>Wide Blurry</translation>
+    </message>
+    <message>
+        <source>Scintillement</source>
+        <translation>Sparkle</translation>
+    </message>
+    <message>
+        <source>Toile</source>
+        <translation>Canvas</translation>
+    </message>
+    <message>
+        <source>Brique</source>
+        <translation>Brick</translation>
+    </message>
+    <message>
+        <source>Toile de jute</source>
+        <translation>Burlap</translation>
+    </message>
+    <message>
+        <source>Grès</source>
+        <translation>Sandstone</translation>
+    </message>
+    <message>
+        <source>Givré</source>
+        <translation>Frosted</translation>
+    </message>
+    <message>
+        <source>Blocs</source>
+        <translation>Blocks</translation>
+    </message>
+    <message>
+        <source>Petite lentille</source>
+        <translation>Tiny Lens</translation>
+    </message>
+    <message>
+        <source>Bas</source>
+        <translation>Bottom</translation>
+    </message>
+    <message>
+        <source>Bas gauche</source>
+        <translation>Bottom Left</translation>
+    </message>
+    <message>
+        <source>Gauche</source>
+        <translation>Left</translation>
+    </message>
+    <message>
+        <source>Haut gauche</source>
+        <translation>Top Left</translation>
+    </message>
+    <message>
+        <source>Haut</source>
+        <translation>Top</translation>
+    </message>
+    <message>
+        <source>Haut droite</source>
+        <translation>Top Right</translation>
+    </message>
+    <message>
+        <source>Droite</source>
+        <translation>Right</translation>
+    </message>
+    <message>
+        <source>Bas droite</source>
+        <translation>Bottom Right</translation>
+    </message>
+    <message>
+        <source>Diagonale droite</source>
+        <translation>Right Diagonal</translation>
+    </message>
+    <message>
+        <source>Horizontale</source>
+        <translation>Horizontal</translation>
+    </message>
+    <message>
+        <source>Diagonale gauche</source>
+        <translation>Left Diagonal</translation>
+    </message>
+    <message>
+        <source>Verticale</source>
+        <translation>Vertical</translation>
+    </message>
+    <message>
+        <source>Point</source>
+        <translation>Dot</translation>
+    </message>
+    <message>
+        <source>Cercle</source>
+        <translation>Circle</translation>
+    </message>
+    <message>
+        <source>Ligne</source>
+        <translation>Line</translation>
+    </message>
+    <message>
+        <source>Normal</source>
+        <translation>Normal</translation>
+    </message>
+    <message>
+        <source>Doux</source>
+        <translation>Soft</translation>
+    </message>
+    <message>
+        <source>Pluie</source>
+        <translation>Sprinkles</translation>
+    </message>
+    <message>
+        <source>Aggloméré</source>
+        <translation>Clumped</translation>
+    </message>
+    <message>
+        <source>Contrasté</source>
+        <translation>Contrasty</translation>
+    </message>
+    <message>
+        <source>Agrandi</source>
+        <translation>Enlarged</translation>
+    </message>
+    <message>
+        <source>Pointillé</source>
+        <translation>Stippled</translation>
+    </message>
+    <message>
+        <source>Moucheté</source>
+        <translation>Speckle</translation>
     </message>
 </context>
 <context>
@@ -9133,6 +9780,70 @@ Do you want to continue?</translation>
         <translation>Bend:</translation>
     </message>
     <message>
+        <source>Rigide</source>
+        <translation>Rigid</translation>
+    </message>
+    <message>
+        <source>Distorsion</source>
+        <translation>Distort</translation>
+    </message>
+    <message>
+        <source>Densité :</source>
+        <translation>Density:</translation>
+    </message>
+    <message>
+        <source>Moins de points</source>
+        <translation>Fewer Points</translation>
+    </message>
+    <message>
+        <source>Plus de points</source>
+        <translation>More Points</translation>
+    </message>
+    <message>
+        <source>Extension :</source>
+        <translation>Expansion:</translation>
+    </message>
+    <message>
+        <source>Afficher le maillage</source>
+        <translation>Show Mesh</translation>
+    </message>
+    <message>
+        <source>Profondeur des épingles :</source>
+        <translation>Pin Depth:</translation>
+    </message>
+    <message>
+        <source>Placer l&apos;épingle au premier plan</source>
+        <translation>Set pin forward</translation>
+    </message>
+    <message>
+        <source>Placer l&apos;épingle à l&apos;arrière-plan</source>
+        <translation>Set pin backward</translation>
+    </message>
+    <message>
+        <source>Rotation :</source>
+        <translation>Rotation:</translation>
+    </message>
+    <message>
+        <source>Auto</source>
+        <translation>Auto</translation>
+    </message>
+    <message>
+        <source>Fixe</source>
+        <translation>Fixed</translation>
+    </message>
+    <message>
+        <source>Supprimer toutes les épingles</source>
+        <translation>Remove all pins</translation>
+    </message>
+    <message>
+        <source>Annuler la déformation de la marionnette (Echap)</source>
+        <translation>Cancel Puppet Warp (Esc)</translation>
+    </message>
+    <message>
+        <source>Valider la déformation de la marionnette (Entrée)</source>
+        <translation>Commit Puppet Warp (Enter)</translation>
+    </message>
+    <message>
         <source>Premier plan</source>
         <translation>Foreground</translation>
     </message>
@@ -14452,6 +15163,10 @@ Do you want to continue?</translation>
     <message>
         <source>Déformation</source>
         <translation>Warp</translation>
+    </message>
+    <message>
+        <source>Déformation de la marionnette</source>
+        <translation>Puppet Warp</translation>
     </message>
     <message>
         <source>Echelle basée sur le contenu</source>

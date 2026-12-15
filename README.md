@@ -32,7 +32,7 @@ Ready-to-use builds are on the [Releases](https://github.com/Antidote1911/imagin
 The language follows the system on first launch (French if the system is in French, English otherwise);
 change it in Edit › Preferences › Interface › UI Language (takes effect on the next launch).
 
-## Status (version 0.4)
+## Status (version 0.6)
 
 - Interface laid out like Photoshop: options bar, toolbar (all 71 Photoshop tools, all working), complete
   menus in English or French (commands not done yet are greyed out), panels of the "Essentials" workspace with the column of
@@ -122,6 +122,9 @@ change it in Edit › Preferences › Interface › UI Language (takes effect on
   ZigZag; Facet, Fragment, Mosaic, Color Halftone, Crystallize, Mezzotint, Pointillize; Clouds, Difference
   Clouds, Fibers, Lens Flare, Lighting Effects; Diffuse, Emboss, Find Edges, Solarize, Tiles, Trace Contour, Wind, Oil Paint, Extrude; High Pass, Minimum, Maximum,
   Offset, Custom, HSB/HSL; De-Interlace, NTSC Colors; Last Filter (Ctrl+Alt+F)
+- Filter Gallery: the 47 filters of Photoshop's gallery (Artistic, Brush Strokes, Distort, Sketch, Stylize,
+  Texture) stacked as effect layers (eye, new, delete, drag to reorder), with thumbnails and a zoomable preview;
+  also as a smart filter
 - Adjustment layers: the 16 of Photoshop (Layer › New Adjustment Layer and the Layers panel button), with mask,
   opacity and blend mode; edited live in the Properties panel (clip to layer, hold for previous state, reset, visibility,
   delete); saved in `.imagine`
@@ -179,6 +182,9 @@ change it in Edit › Preferences › Interface › UI Language (takes effect on
 - File › Print and Print One Copy (position, scale to media, crop and registration marks, labels, emulsion down, negative; printer or PDF)
 - File › Export › Export As and Layer › Export As (PNG, JPG, GIF; image and canvas size, Scale All with suffixes)
 - Edit › Content-Aware Scale (seam carving, with Amount, an alpha channel or skin tones to protect)
+- Edit › Puppet Warp: pins on a mesh over the layer's opaque pixels, deformed as rigidly as possible (Rigid,
+  Normal, Distort), with Density, Expansion, Show Mesh, pin depth and fixed rotation (Alt-drag); Alt-click
+  removes a pin, Ctrl+Z steps back through the pins, Enter applies
 - File › Automate › Crop and Straighten Photos (each photo of a scan opens upright in its own document)
 - Edit › Transform › Warp: Bézier grid with splits, 3 × 3 to 5 × 5 grids and the fifteen warp styles
 - View › Screen Mode: standard, full screen with menu bar, full screen (`F`, `Shift+F`)

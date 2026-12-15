@@ -19,6 +19,7 @@
 #include "textstylespanel.h"
 #include "typetaskbar.h"
 #include "updater.h"
+#include "filtergallery.h"
 #include "core/frame.h"
 #include "core/smartobject.h"
 #include "core/layermask.h"
@@ -542,6 +543,18 @@ void MainWindow::createBars()
     });
     connect(optionsBar_, &OptionsBar::warpEdited, this, [this] {
         if (CanvasWidget* c = currentCanvas()) c->warpChanged();
+    });
+    connect(optionsBar_, &OptionsBar::puppetEdited, this, [this] {
+        if (CanvasWidget* c = currentCanvas()) c->puppetOptionsChanged();
+    });
+    connect(optionsBar_, &OptionsBar::puppetRemoveAllRequested, this, [this] {
+        if (CanvasWidget* c = currentCanvas()) c->puppetRemoveAll();
+    });
+    connect(optionsBar_, &OptionsBar::puppetDepthRequested, this, [this](int delta) {
+        if (CanvasWidget* c = currentCanvas()) c->puppetDepth(delta);
+    });
+    connect(optionsBar_, &OptionsBar::puppetRotationRequested, this, [this](bool fixed, double degrees) {
+        if (CanvasWidget* c = currentCanvas()) c->puppetSetRotation(fixed ? std::optional<double>(degrees) : std::nullopt);
     });
     connect(optionsBar_, &OptionsBar::cropCommitRequested, this, [this] {
         if (CanvasWidget* c = currentCanvas()) c->commitCrop();
@@ -1281,6 +1294,14 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
              }
          }}},
         {QStringLiteral("filter.render.differenceClouds"), {[this] { renderClouds(true); }}},
+        {QStringLiteral("filter.filterGallery"), {[this] {
+             Session* s = idleSession();
+             if (!s || !s->canAdjust()) return;
+             if (auto done = runFilterGallery(this, s, tools_.foreground, tools_.background)) {
+                 lastFilter_ = std::move(done);
+                 updateActions();
+             }
+         }}},
         {QStringLiteral("filter.stylize.emboss"), {[this] { filterDialog(runEmboss); }}},
         {QStringLiteral("filter.stylize.findEdges"), {[this] { quickFilter(tr("Tracé des contours"), [](img::FloatImage& px, int w, int h, int, int) { img::findEdges(px, w, h); }); }}},
         {QStringLiteral("filter.stylize.solarize"), {[this] { quickFilter(tr("Solarisation"), [](img::FloatImage& px, int w, int h, int, int) { img::solarize(px, w, h); }); }}},
@@ -1844,6 +1865,12 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
         {QStringLiteral("edit.transform.perspective"), {[this] { startTransform(int(CanvasWidget::TransformMode::Perspective)); }}},
         {QStringLiteral("edit.transform.warp"), {[this] { startTransform(int(CanvasWidget::TransformMode::Warp)); }}},
         {QStringLiteral("edit.contentAwareScale"), {[this] { startContentAwareScale(); }}},
+        {QStringLiteral("edit.puppetWarp"), {[this] {
+             CanvasWidget* c = currentCanvas();
+             Session* s = idleSession();
+             if (!c || !s || c->isStroking() || !s->canPuppetWarp()) return;
+             c->beginPuppetWarp();
+         }}},
         {QStringLiteral("edit.transform.splitWarpHorizontally"), {[this] { splitWarp(int(img::WarpSplit::Horizontal)); }}},
         {QStringLiteral("edit.transform.splitWarpVertically"), {[this] { splitWarp(int(img::WarpSplit::Vertical)); }}},
         {QStringLiteral("edit.transform.splitWarpCrosswise"), {[this] { splitWarp(int(img::WarpSplit::Crosswise)); }}},
@@ -3219,6 +3246,12 @@ void MainWindow::createMenus()
                     return;
                 }
                 c->commitText();
+            }
+            if (c && c->isPuppetWarping() && (undo || id == QLatin1String("edit.redo"))) {
+                // Déformation de la marionnette : Annuler et Rétablir reprennent les épingles (Photoshop)
+                if (undo) c->puppetUndo();
+                else c->puppetRedo();
+                return;
             }
             if (c && c->isTransforming() && !keepsTransform) {
                 // Comme dans Photoshop, Annuler pendant la transformation l'abandonne
@@ -6710,6 +6743,11 @@ void MainWindow::updateActions()
     for (QAction* a : std::as_const(documentActions_)) a->setEnabled(s != nullptr);
     commands_[QStringLiteral("edit.undo")]->setEnabled(s && s->history().canUndo());
     commands_[QStringLiteral("edit.redo")]->setEnabled(s && s->history().canRedo());
+    // Déformation de la marionnette : Annuler et Rétablir portent sur les épingles
+    if (CanvasWidget* c = currentCanvas(); c && c->isPuppetWarping() && tools_.transform.puppet) {
+        commands_[QStringLiteral("edit.undo")]->setEnabled(!tools_.transform.puppet->undo.empty());
+        commands_[QStringLiteral("edit.redo")]->setEnabled(!tools_.transform.puppet->redo.empty());
+    }
     commands_[QStringLiteral("edit.toggleLastState")]->setEnabled(s && (s->history().canUndo() || s->canToggleBack()));
     commands_[QStringLiteral("file.revert")]->setEnabled(s && !s->path().isEmpty() && s->isModified());
     commands_[QStringLiteral("file.closeOthers")]->setEnabled(tabs_->count() > 1);
@@ -7144,6 +7182,8 @@ void MainWindow::updateActions()
         for (const char* id : {"edit.transform.distort", "edit.transform.perspective", "edit.transform.warp", "edit.transform.splitWarpHorizontally",
                                "edit.transform.splitWarpVertically", "edit.transform.splitWarpCrosswise", "edit.transform.removeWarpSplit"})
             commands_[QLatin1String(id)]->setEnabled(false);
+    // Déformation de la marionnette : un calque de pixels seul, ni arrière-plan ni verrouillé (PhotoCraft)
+    if (QAction* a = commands_.value(QStringLiteral("edit.puppetWarp"))) a->setEnabled(s && s->canPuppetWarp());
     // Echelle basée sur le contenu : un calque de pixels seulement (PhotoCraft)
     if (layer && (layer->shape || layer->text || layer->smart)) commands_[QStringLiteral("edit.contentAwareScale")]->setEnabled(false);
     // Supprimer le fractionnement : seulement pendant une déformation fractionnée

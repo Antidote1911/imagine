@@ -14,6 +14,7 @@
 #include <QWidget>
 
 #include <atomic>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <thread>
@@ -24,7 +25,14 @@ class Session;
 class PluginPreview : public QWidget {
     Q_OBJECT
 public:
+    // Calcul fourni par l'appelant (Galerie de filtres) : toujours en pleine taille. px : la zone context (RVBA non
+    // prémultiplié ; coordonnées du document) ; overlap : les pixels lus autour de la zone montrée.
+    struct Process {
+        std::function<void(img::FloatImage& px, const img::Rect& context, const img::json::Value& params)> apply;
+        std::function<int(const img::json::Value& params)> overlap;
+    };
     PluginPreview(Session* session, std::shared_ptr<img::plugin::Plugin> plugin);
+    PluginPreview(Session* session, Process process);
     ~PluginPreview() override;
 
     void setParams(const img::json::Value& params);
@@ -87,6 +95,7 @@ private:
     void drawSide(QPainter& p, const QRectF& clip, bool after) const;
 
     std::shared_ptr<img::plugin::Plugin> plugin_;
+    Process process_;
     img::json::Value params_;
     std::vector<QImage> levels_; // le calque cible, réduit de 2 en 2 (RVBA prémultiplié)
     img::Rect bounds_;

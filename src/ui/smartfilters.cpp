@@ -111,7 +111,7 @@ bool MainWindow::smartFilterAllowed(const QString& id) const
                                       QStringLiteral("filter.render.pictureFrame"), QStringLiteral("filter.render.tree"),
                                       QStringLiteral("filter.distort.displace"),  QStringLiteral("filter.vanishingPoint"),
                                       QStringLiteral("filter.lensCorrection"),    QStringLiteral("filter.adaptiveWideAngle"),
-                                      QStringLiteral("filter.filterGallery"),     QStringLiteral("filter.cameraRawFilter"),
+                                      QStringLiteral("filter.cameraRawFilter"),
                                       QStringLiteral("filter.neuralFilters")};
     if (excluded.contains(id) || id.startsWith(QLatin1String("filter.blurGallery."))) return false;
     return true;

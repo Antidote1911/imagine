@@ -3501,6 +3501,58 @@ void Session::endTransformWarp(const img::Warp& w, img::Resample method, const Q
     commit(name);
 }
 
+bool Session::canPuppetWarp() const
+{
+    const img::Layer* l = doc_.activeLayer();
+    if (!l || floating_ || l->background || l->group || l->text || l->shape || l->fill || l->adjustment || l->smart || l->frame) return false;
+    if (positionLockedByUser(*l) || l->pixelsLocked() || (editingMask() && l->mask) || doc_.selectedBlocks().size() > 1) return false;
+    return !img::contentBounds(*l).empty();
+}
+
+void Session::endTransformPuppet(const img::PuppetWarp& w, img::Resample method)
+{
+    if (!floating_) return;
+    Floating f = std::move(*floating_);
+    floating_.reset();
+    img::Layer& layer = doc_.layer(f.layer);
+    const QRect before = toQRect(layer.bounds()).united(f.rect);
+    layer = f.original;
+    img::PuppetMesh mesh = img::buildPuppetMesh(f.source, w.density, w.expansion);
+    if (w.isIdentity() || mesh.tris.empty()) {
+        emit pixelsChanged(before);
+        emit selectionChanged();
+        return;
+    }
+    std::vector<std::array<double, 2>> src, dst;
+    std::vector<bool> fixed;
+    std::vector<std::optional<double>> rot;
+    std::vector<int> depths;
+    for (const img::PuppetPin& p : w.pins) {
+        src.push_back(p.src);
+        dst.push_back(p.dst);
+        fixed.push_back(p.rotate.has_value());
+        rot.push_back(p.rotate);
+        depths.push_back(p.depth);
+    }
+    const img::PuppetSolver solver(std::move(mesh), src, fixed);
+    const auto deformed = solver.solve(dst, rot, w.mode, img::kPuppetIterations);
+    const auto order = solver.drawOrder(depths, src);
+    const img::Layer moved = img::meshWarpedLayer(f.source, img::puppetVertices(solver.mesh(), deformed), img::puppetTriangles(solver.mesh(), order), method);
+    if (f.selection.empty()) {
+        layer.pixels = moved.pixels;
+        layer.x = moved.x;
+        layer.y = moved.y;
+        if (layer.mask && layer.mask->linked) img::puppetWarpLayerMask(*layer.mask, solver.mesh(), deformed, order, method); // le masque lié suit
+    } else {
+        // Les pixels sélectionnés seuls ; la sélection reste où elle est (PhotoCraft)
+        img::clearPixels(layer, f.selection.bounds(), f.selection);
+        img::compositeOver(layer, moved);
+    }
+    emit pixelsChanged(before.united(toQRect(moved.bounds())).united(toQRect(layer.bounds())));
+    emit selectionChanged();
+    commit(tr("Déformation de la marionnette"));
+}
+
 void Session::endContentAwareScale(QRect dst, float amount, int protectChannel, bool skinTones, img::Rgba8 background)
 {
     if (!floating_) return;

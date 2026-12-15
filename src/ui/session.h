@@ -9,6 +9,7 @@
 #include "core/brush.h"
 #include "core/perspective.h"
 #include "core/warp.h"
+#include "core/puppet.h"
 #include "core/seamcarve.h"
 #include "core/renderart.h"
 #include "core/fill.h"
@@ -687,6 +688,12 @@ public:
     // Torsion et Perspective : les pixels (ou la forme, ou le contour) passent par l'homographie
     void endTransformProjective(const img::Homography& h, img::Resample method, const QString& label = {});
     void endTransformWarp(const img::Warp& w, img::Resample method, const QString& label = {});
+    // Déformation de la marionnette : les pixels flottants (la sélection, sinon le calque) passent par le maillage ;
+    // le masque de fusion lié suit
+    const img::Layer& floatingSource() const { return floating_->source; }
+    void endTransformPuppet(const img::PuppetWarp& w, img::Resample method);
+    // Le calque actif peut-il passer par la marionnette (un calque de pixels, ni arrière-plan ni verrouillé)
+    bool canPuppetWarp() const;
     // Edition › Echelle basée sur le contenu (règles de PhotoCraft) : les pixels flottants (la sélection, sinon
     // le contenu du calque) passent à dst par coutures ; leur place est vidée comme par Effacer (la couleur
     // d'arrière-plan sur l'arrière-plan). protectChannel : une couche alpha du document, ou -1

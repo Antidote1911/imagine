@@ -105,6 +105,11 @@ signals:
     void warpToggleRequested();      // bouton « Passer du mode Transformation manuelle au mode Déformation »
     void warpGridRequested(int n);   // Grille : 0 par défaut, 3 à 5
     void warpEdited();               // style, valeurs ou fractionnement armé changés dans la barre
+    // Déformation de la marionnette : options changées (dans ToolState::transform.puppet), boutons de la barre
+    void puppetEdited();
+    void puppetRemoveAllRequested();
+    void puppetDepthRequested(int delta);
+    void puppetRotationRequested(bool fixed, double degrees);
     void transformCancelRequested();
     void straightenRequested(bool keepSize); // Règle : « Redresser le calque » (Alt : sans recadrer)
     void rulerClearRequested();
@@ -316,6 +321,13 @@ private:
     QToolButton* casSkin_ = nullptr;
     // Déformation
     QWidget* warp_ = nullptr;
+    QWidget* puppet_ = nullptr;
+    QComboBox *puppetMode_ = nullptr, *puppetDensity_ = nullptr, *puppetRotation_ = nullptr;
+    QSpinBox* puppetExpansion_ = nullptr;
+    QCheckBox* puppetMesh_ = nullptr;
+    QDoubleSpinBox* puppetAngle_ = nullptr;
+    QToolButton *puppetUp_ = nullptr, *puppetDown_ = nullptr;
+    QWidget* puppetPage();
     std::array<QToolButton*, 3> warpSplit_{}; // transversalement, verticalement, horizontalement
     QComboBox *warpGrid_ = nullptr, *warpStyle_ = nullptr;
     QToolButton* warpVertical_ = nullptr;

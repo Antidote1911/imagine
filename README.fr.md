@@ -35,7 +35,7 @@ Au premier lancement, la langue suit celle du système (le français si le syst�
 l'anglais) ; elle se change dans Edition › Préférences › Interface › Langue de l'interface (au prochain
 lancement).
 
-## État (version 0.4)
+## État (version 0.6)
 
 - Interface disposée comme Photoshop : barre d'options, barre d'outils (les 71 outils de Photoshop, tous faits), menus complets
   en français (commandes non faites grisées), panneaux de l'espace de travail « Les indispensables » avec la
@@ -137,6 +137,9 @@ lancement).
   par différence, Fibres, Halo, Eclairage ; Diffusion, Estampage, Tracé des contours, Solarisation, Carrelage, Courbes de niveau,
   Soufflerie, Peinture à l'huile, Extrusion ; Passe-haut, Minimum, Maximum, Translation, Personnalisé, TSL/TSI ; Désentrelacement, Couleurs
   NTSC ; Dernier filtre (Ctrl+Alt+F)
+- Galerie de filtres : les 47 filtres de la galerie de Photoshop (Artistiques, Contours, Distorsion, Esquisse,
+  Esthétiques, Textures) empilés en calques d'effet (œil, nouveau, supprimer, glisser pour changer l'ordre), avec
+  vignettes et aperçu zoomable ; aussi en filtre dynamique
 - Calques de réglage : les 16 de Photoshop (Calque › Nouveau calque de réglage et bouton du panneau Calques),
   avec masque, opacité et mode de fusion ; réglés en direct dans le panneau Propriétés (écrêter au calque, état
   précédent maintenu, valeurs par défaut, visibilité, supprimer) ; enregistrés dans `.imagine`
@@ -196,6 +199,10 @@ lancement).
 - Fichier › Imprimer et Imprimer une copie (position, mise à l'échelle du support, repères de coupe et de montage, étiquettes, émulsion vers le bas, négatif ; imprimante ou PDF)
 - Fichier › Exportation › Exporter sous et Calque › Exporter sous (PNG, JPG, GIF ; taille de l'image et de la zone de travail, Tout mettre à l'échelle avec suffixes)
 - Edition › Echelle basée sur le contenu (coutures, avec Quantité, couche alpha ou tons chair à protéger)
+- Edition › Déformation de la marionnette : des épingles sur un maillage posé sur les pixels opaques du calque,
+  déformé le plus rigidement possible (Rigide, Normal, Distorsion), avec Densité, Extension, Afficher le maillage,
+  profondeur des épingles et rotation fixe (Alt + glisser) ; Alt + clic supprime une épingle, Ctrl+Z revient sur
+  les épingles, Entrée applique
 - Fichier › Automatisation › Rogner et redresser les photos (chaque photo d'un scan s'ouvre droite dans son document)
 - Edition › Transformation › Déformation : grille de Bézier fractionnable, grilles 3 × 3 à 5 × 5 et les quinze styles
 - Affichage › Mode d'affichage : standard, plein écran avec barre de menus, plein écran (`F`, `Maj+F`)

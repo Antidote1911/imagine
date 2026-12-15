@@ -8571,6 +8571,128 @@ private slots:
         QVERIFY(!w.tools().adjustmentBrush.chooseObject && !choose->isChecked());
     }
 
+    void puppetWarp()
+    {
+        QSettings().remove(QStringLiteral("puppet"));
+        MainWindow w;
+        w.resize(1600, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(300, 200, true); // un arrière-plan blanc
+        QTRY_VERIFY(canvas->width() > 50);
+        Session* s = canvas->session();
+        const auto cmd = [&](const char* id) { return w.command(QLatin1String(id)); };
+        const auto label = [&] { return s->history().label(s->history().index()); };
+        const auto at = [&](double x, double y) { return canvas->fromDoc({x, y}).toPoint(); };
+        const auto drag = [&](QPointF a, QPointF b, Qt::KeyboardModifiers mods = {}) {
+            QTest::mousePress(canvas, Qt::LeftButton, mods, at(a.x(), a.y()));
+            for (int k = 1; k <= 4; ++k) {
+                const QPointF p = a + (b - a) * (k / 4.0);
+                QMouseEvent move(QEvent::MouseMove, QPointF(at(p.x(), p.y())), canvas->mapToGlobal(QPointF(at(p.x(), p.y()))), Qt::NoButton, Qt::LeftButton, mods);
+                QApplication::sendEvent(canvas, &move);
+            }
+            QTest::mouseRelease(canvas, Qt::LeftButton, mods, at(b.x(), b.y()));
+        };
+        const auto click = [&](double x, double y, Qt::KeyboardModifiers mods = {}) { QTest::mouseClick(canvas, Qt::LeftButton, mods, at(x, y)); };
+        // Sur l'arrière-plan : grisée (PhotoCraft) ; sur un calque de pixels : active
+        QVERIFY(s->activeIsBackground());
+        QVERIFY(!cmd("edit.puppetWarp")->isEnabled());
+        s->editLayers(
+            [](img::Document& d) {
+                const int i = d.addLayer("Barre");
+                d.layer(i).pixels.fillRect({50, 80, 200, 40}, {200, 60, 30, 255});
+                return true;
+            },
+            QStringLiteral("Test"));
+        const int layer = s->doc().active();
+        QVERIFY(cmd("edit.puppetWarp")->isEnabled());
+        const QImage before = s->render();
+
+        // La barre d'options de Photoshop : Mode, Densité, Extension, Afficher le maillage, profondeur, rotation
+        cmd("edit.puppetWarp")->trigger();
+        QVERIFY(canvas->isPuppetWarping());
+        QVERIFY(!canvas->puppetMesh().tris.empty());
+        auto* mode = w.findChild<QComboBox*>(QStringLiteral("puppetMode"));
+        auto* density = w.findChild<QComboBox*>(QStringLiteral("puppetDensity"));
+        auto* expansion = w.findChild<QSpinBox*>(QStringLiteral("puppetExpansion"));
+        auto* mesh = w.findChild<QCheckBox*>(QStringLiteral("puppetShowMesh"));
+        auto* rotation = w.findChild<QComboBox*>(QStringLiteral("puppetRotation"));
+        QVERIFY(mode && density && expansion && mesh && rotation);
+        QTRY_VERIFY(mode->isVisible());
+        QCOMPARE(mode->currentText(), QStringLiteral("Normal"));
+        QCOMPARE(density->currentText(), QStringLiteral("Normal"));
+        QCOMPARE(expansion->value(), 2);
+        QVERIFY(mesh->isChecked());
+        QVERIFY(!rotation->isEnabled()); // aucune épingle choisie
+
+        // Deux épingles aux bouts ; un clic hors du maillage n'en pose pas
+        const auto& pins = [&]() -> const std::vector<img::PuppetPin>& { return w.tools().transform.puppet->warp.pins; };
+        click(60, 100);
+        click(240, 100);
+        click(150, 20);
+        QCOMPARE(pins().size(), size_t(2));
+        QCOMPARE(w.tools().transform.puppet->selected, std::vector<int>{});
+        // Glisser l'épingle de droite vers le bas : le bout droit suit ; elle reste choisie
+        drag({240, 100}, {240, 160});
+        QCOMPARE(pins()[1].dst[1], 160.0);
+        QCOMPARE(w.tools().transform.puppet->selected, std::vector<int>{1});
+        QVERIFY(rotation->isEnabled());
+        // Ctrl+Z reprend le glissement, Ctrl+Maj+Z le refait ; l'historique du document ne bouge pas
+        cmd("edit.undo")->trigger();
+        QVERIFY(canvas->isPuppetWarping());
+        QCOMPARE(pins()[1].dst[1], 100.0);
+        cmd("edit.redo")->trigger();
+        QCOMPARE(pins()[1].dst[1], 160.0);
+        // Rotation fixe de l'épingle choisie, puis de nouveau automatique
+        rotation->setCurrentIndex(1);
+        QVERIFY(pins()[1].rotate.has_value());
+        rotation->setCurrentIndex(0);
+        QVERIFY(!pins()[1].rotate.has_value());
+        // Profondeur : au premier plan
+        w.findChild<QToolButton*>(QStringLiteral("puppetDepthUp"))->click();
+        QCOMPARE(pins()[1].depth, 1);
+        // Densité : un autre maillage
+        const size_t normalVerts = canvas->puppetMesh().verts.size();
+        density->setCurrentIndex(2);
+        QVERIFY(canvas->puppetMesh().verts.size() > normalVerts);
+        density->setCurrentIndex(1);
+        // Une épingle de plus, supprimée par Alt + clic ; Maj + clic en choisit plusieurs ; Suppr les retire
+        click(90, 100);
+        QCOMPARE(pins().size(), size_t(3));
+        click(90, 100, Qt::AltModifier);
+        QCOMPARE(pins().size(), size_t(2));
+        click(60, 100);
+        QTest::keyClick(canvas, Qt::Key_Right);
+        QCOMPARE(pins()[0].dst[0], 61.0);
+        QTest::keyClick(canvas, Qt::Key_Left);
+        if (const QString dirPath = qEnvironmentVariable("IMAGINE_CAPTURES"); !dirPath.isEmpty()) w.grab().save(dirPath + QStringLiteral("/marionnette.png"));
+
+        // Entrée : un seul état « Déformation de la marionnette » ; le bout droit est descendu
+        QTest::keyClick(canvas, Qt::Key_Return);
+        QVERIFY(!canvas->isPuppetWarping());
+        QCOMPARE(label(), QStringLiteral("Déformation de la marionnette"));
+        const img::Layer& bar = s->doc().layer(layer);
+        QCOMPARE(bar.pixelAt(240, 160).a, uint8_t(255));
+        QCOMPARE(bar.pixelAt(240, 100).a, uint8_t(0));
+        QCOMPARE(bar.pixelAt(60, 100).a, uint8_t(255));
+        // Les options restent pour la fois suivante
+        QCOMPARE(QSettings().value(QStringLiteral("puppet/density")).toInt(), 1);
+        s->undo();
+        QCOMPARE(s->render(), before);
+
+        // Échap : rien ne change ; Supprimer toutes les épingles vide la liste
+        cmd("edit.puppetWarp")->trigger();
+        click(60, 100);
+        drag({60, 100}, {60, 40});
+        w.findChild<QToolButton*>(QStringLiteral("puppetRemoveAll"))->click();
+        QVERIFY(pins().empty());
+        QTest::keyClick(canvas, Qt::Key_Escape);
+        QVERIFY(!canvas->isPuppetWarping());
+        QCOMPARE(s->render(), before);
+        QCOMPARE(label(), QStringLiteral("Test"));
+        QSettings().remove(QStringLiteral("puppet"));
+    }
+
     void frameTool()
     {
         MainWindow w;
@@ -9145,6 +9267,154 @@ private slots:
         for (CanvasWidget* c : w.findChildren<CanvasWidget*>()) c->session()->markSaved(in.filePath(QStringLiteral("a.png")));
         w.command(QStringLiteral("file.closeAll"))->trigger();
         panel->resetActions(false);
+    }
+
+    void filterGallery()
+    {
+        QSettings().remove(QStringLiteral("filter/gallery"));
+        MainWindow w;
+        w.resize(1400, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        CanvasWidget* canvas = w.newDocument(120, 80, true);
+        Session* s = canvas->session();
+        s->editLayers(
+            [](img::Document& d) {
+                const int i = d.addLayer("Motif");
+                d.layer(i).pixels.fillRect({0, 0, 120, 80}, {40, 60, 200, 255});
+                d.layer(i).pixels.fillRect({20, 15, 50, 40}, {250, 210, 40, 255});
+                return true;
+            },
+            QStringLiteral("Test"));
+        const auto cmd = [&](const char* id) { return w.command(QLatin1String(id)); };
+        const auto label = [](Session* x) { return x->history().label(x->history().index()); };
+        QVERIFY(cmd("filter.filterGallery")->isEnabled());
+        const QImage before = s->render();
+        const auto modal = [&](std::function<void(QDialog*)> set, bool ok = true) {
+            QTimer::singleShot(0, &w, [set, ok] {
+                if (auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget())) {
+                    if (set) set(dlg);
+                    if (ok) dlg->accept();
+                    else dlg->reject();
+                }
+            });
+        };
+        const auto state = [](QDialog* dlg) { return dlg->findChild<QLineEdit*>(QStringLiteral("galleryState"))->text(); };
+        const auto choose = [](QDialog* dlg, const QString& name) {
+            auto* box = dlg->findChild<QComboBox*>(QStringLiteral("galleryFilter"));
+            const int i = box->findText(name);
+            QVERIFY(i >= 0);
+            box->setCurrentIndex(i);
+            emit box->activated(i);
+        };
+
+        // La fenêtre de Photoshop : six dossiers, tous les filtres par ordre alphabétique, le Crayon de couleur la
+        // première fois, ses réglages ; un seul calque d'effet, qu'on ne peut pas supprimer
+        modal([&](QDialog* dlg) {
+            QTest::qWait(50); // la vue passe à 100 %, comme dans Photoshop
+            QCOMPARE(dlg->windowTitle(), QStringLiteral("Crayon de couleur (100 %)"));
+            QCOMPARE(dlg->findChild<QComboBox*>(QStringLiteral("galleryZoom"))->currentText(), QStringLiteral("100 %"));
+            QStringList folders;
+            for (int c = 0; c < 6; ++c) folders << dlg->findChild<QToolButton*>(QStringLiteral("galleryFolder%1").arg(c))->text();
+            QCOMPARE(folders, (QStringList{QStringLiteral("Artistiques"), QStringLiteral("Contours"), QStringLiteral("Distorsion"),
+                                            QStringLiteral("Esquisse"), QStringLiteral("Esthétiques"), QStringLiteral("Textures")}));
+            QCOMPARE(dlg->findChild<QListWidget*>(QStringLiteral("galleryList0"))->count(), 15);
+            QCOMPARE(dlg->findChild<QListWidget*>(QStringLiteral("galleryList3"))->count(), 14);
+            QVERIFY(dlg->findChild<QToolButton*>(QStringLiteral("galleryFolder0"))->isChecked()); // le dossier du filtre
+            auto* box = dlg->findChild<QComboBox*>(QStringLiteral("galleryFilter"));
+            QCOMPARE(box->count(), 47);
+            QCOMPARE(box->itemText(0), QStringLiteral("Aérographe"));
+            QCOMPARE(box->currentText(), QStringLiteral("Crayon de couleur"));
+            QCOMPARE(dlg->findChild<QSpinBox*>(QStringLiteral("gallery_pencilWidth"))->value(), 4);
+            QVERIFY(!dlg->findChild<QToolButton*>(QStringLiteral("galleryDeleteEffect"))->isEnabled());
+            QVERIFY(!dlg->findChild<QCheckBox*>(QStringLiteral("preview"))->isVisible());
+        }, false);
+        cmd("filter.filterGallery")->trigger();
+        QCOMPARE(s->render(), before); // annulé
+
+        // Tampon, puis un nouveau calque d'effet changé en Grain (vignette du dossier Textures), masqué puis montré
+        modal([&](QDialog* dlg) {
+            choose(dlg, QStringLiteral("Tampon"));
+            QVERIFY(dlg->windowTitle().startsWith(QStringLiteral("Tampon (")));
+            QVERIFY(dlg->findChild<QSpinBox*>(QStringLiteral("gallery_lightDarkBalance")));
+            dlg->findChild<QToolButton*>(QStringLiteral("galleryNewEffect"))->click();
+            auto* effects = dlg->findChild<QListWidget*>(QStringLiteral("galleryEffects"));
+            QCOMPARE(effects->count(), 2);
+            QCOMPARE(effects->currentRow(), 0); // le nouveau, en haut
+            QVERIFY(dlg->findChild<QToolButton*>(QStringLiteral("galleryDeleteEffect"))->isEnabled());
+            auto* textures = dlg->findChild<QListWidget*>(QStringLiteral("galleryList5"));
+            QListWidgetItem* grain = textures->findItems(QStringLiteral("Grain"), Qt::MatchExactly).value(0);
+            QVERIFY(grain);
+            emit textures->itemClicked(grain);
+            QCOMPARE(effects->item(0)->text(), QStringLiteral("Grain"));
+            QCOMPARE(effects->item(1)->text(), QStringLiteral("Tampon"));
+            QVERIFY(dlg->findChild<QToolButton*>(QStringLiteral("galleryFolder5"))->isChecked());
+            dlg->findChild<QSpinBox*>(QStringLiteral("gallery_intensity"))->setValue(70);
+            QVERIFY(state(dlg).contains(QStringLiteral("grain;intensity=70")));
+            // L'œil : un clic à gauche de la ligne masque l'effet, un second le montre
+            const QRect r = effects->visualItemRect(effects->item(1));
+            QTest::mouseClick(effects->viewport(), Qt::LeftButton, {}, QPoint(r.left() + 4, r.center().y()));
+            QVERIFY(state(dlg).contains(QStringLiteral("visible=0")));
+            QTest::mouseClick(effects->viewport(), Qt::LeftButton, {}, QPoint(r.left() + 4, r.center().y()));
+            QVERIFY(!state(dlg).contains(QStringLiteral("visible=0")));
+            // Ordre de la pile : Tampon puis Grain
+            QVERIFY(state(dlg).indexOf(QStringLiteral("stamp")) < state(dlg).indexOf(QStringLiteral("grain")));
+        });
+        cmd("filter.filterGallery")->trigger();
+        QCOMPARE(label(s), QStringLiteral("Galerie de filtres"));
+        const QImage filtered = s->render();
+        QVERIFY(filtered != before);
+        // Les réglages sont gardés pour la fois suivante
+        QVERIFY(QSettings().value(QStringLiteral("filter/gallery")).toString().contains(QStringLiteral("grain;intensity=70")));
+        modal([&](QDialog* dlg) {
+            QCOMPARE(dlg->findChild<QListWidget*>(QStringLiteral("galleryEffects"))->count(), 2);
+            QCOMPARE(dlg->findChild<QComboBox*>(QStringLiteral("galleryFilter"))->currentText(), QStringLiteral("Grain"));
+            // Supprimer le calque d'effet choisi
+            dlg->findChild<QToolButton*>(QStringLiteral("galleryDeleteEffect"))->click();
+            QCOMPARE(dlg->findChild<QListWidget*>(QStringLiteral("galleryEffects"))->count(), 1);
+        }, false);
+        cmd("filter.filterGallery")->trigger();
+        QCOMPARE(s->render(), filtered);
+
+        // Dernier filtre : la même pile
+        QVERIFY(cmd("filter.lastFilter")->isEnabled());
+        cmd("filter.lastFilter")->trigger();
+        QVERIFY(s->render() != filtered);
+        s->undo();
+        QCOMPARE(s->render(), filtered);
+        s->undo();
+        QCOMPARE(s->render(), before);
+
+        // Filtre dynamique : la pile est gardée avec lui et refaite à l'ouverture du fichier
+        cmd("layer.smartObjects.convertToSmartObject")->trigger();
+        const int layer = s->doc().active();
+        QVERIFY(s->doc().layer(layer).smart);
+        modal([&](QDialog* dlg) { choose(dlg, QStringLiteral("Contour lumineux")); });
+        cmd("filter.filterGallery")->trigger();
+        const img::Layer& smart = s->doc().layer(layer);
+        QCOMPARE(smart.smart->filters.size(), size_t(1));
+        QCOMPARE(QString::fromStdString(smart.smart->filters[0].name), QStringLiteral("Galerie de filtres"));
+        const auto& values = smart.smart->filters[0].values;
+        QVERIFY(std::any_of(values.begin(), values.end(), [](const std::string& v) { return v.starts_with("l:") && v.find("glowingEdges") != std::string::npos; }));
+        const QImage glowing = s->render();
+        QVERIFY(glowing != before);
+        const QString saved = dir.filePath(QStringLiteral("galerie.imagine"));
+        QVERIFY(w.writeFile(canvas, saved));
+        QVERIFY(w.openFile(saved));
+        Session* reopened = w.currentSession();
+        QVERIFY(reopened != s);
+        QCOMPARE(reopened->render(), glowing);
+        reopened->markSaved(saved);
+        QSettings().remove(QStringLiteral("filter/gallery"));
+        if (const QString dirPath = qEnvironmentVariable("IMAGINE_CAPTURES"); !dirPath.isEmpty()) {
+            modal([&](QDialog* dlg) {
+                QTest::qWait(400);
+                dlg->grab().save(dirPath + QStringLiteral("/galerie-de-filtres.png"));
+            }, false);
+            cmd("filter.filterGallery")->trigger();
+        }
     }
 
     void smartFilters()

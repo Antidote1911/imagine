@@ -1,0 +1,719 @@
+#include "filtergallery.h"
+
+#include "adjustdialogs.h"
+#include "icons.h"
+#include "pluginpreview.h"
+#include "session.h"
+
+#include "core/document.h"
+#include "core/filtergallery.h"
+
+#include <QApplication>
+#include <QCheckBox>
+#include <QCollator>
+#include <QColorDialog>
+#include <QComboBox>
+#include <QCoreApplication>
+#include <QGridLayout>
+#include <QHBoxLayout>
+#include <QLabel>
+#include <QLineEdit>
+#include <QListWidget>
+#include <QLocale>
+#include <QMouseEvent>
+#include <QPainter>
+#include <QPushButton>
+#include <QScreen>
+#include <QScrollArea>
+#include <QSettings>
+#include <QSignalBlocker>
+#include <QSlider>
+#include <QSpinBox>
+#include <QTimer>
+#include <QToolButton>
+#include <QVBoxLayout>
+
+#include <algorithm>
+#include <cmath>
+#include <memory>
+#include <numeric>
+
+namespace g = img::gallery;
+
+namespace {
+
+// Noms de la version française de Photoshop, dans l'ordre de img::gallery::filters()
+const char* const kFilterNames[47] = {
+    QT_TRANSLATE_NOOP("FilterGallery", "Crayon de couleur"), QT_TRANSLATE_NOOP("FilterGallery", "Découpage"),
+    QT_TRANSLATE_NOOP("FilterGallery", "Pinceau à sec"), QT_TRANSLATE_NOOP("FilterGallery", "Grain photo"),
+    QT_TRANSLATE_NOOP("FilterGallery", "Fresque"), QT_TRANSLATE_NOOP("FilterGallery", "Néon"),
+    QT_TRANSLATE_NOOP("FilterGallery", "Barbouillage"), QT_TRANSLATE_NOOP("FilterGallery", "Couteau à palette"),
+    QT_TRANSLATE_NOOP("FilterGallery", "Emballage plastique"), QT_TRANSLATE_NOOP("FilterGallery", "Contour postérisé"),
+    QT_TRANSLATE_NOOP("FilterGallery", "Pastels"), QT_TRANSLATE_NOOP("FilterGallery", "Etalement"),
+    QT_TRANSLATE_NOOP("FilterGallery", "Eponge"), QT_TRANSLATE_NOOP("FilterGallery", "Sous-couche"),
+    QT_TRANSLATE_NOOP("FilterGallery", "Aquarelle"), QT_TRANSLATE_NOOP("FilterGallery", "Contour accentué"),
+    QT_TRANSLATE_NOOP("FilterGallery", "Diagonales"), QT_TRANSLATE_NOOP("FilterGallery", "Croisillons"),
+    QT_TRANSLATE_NOOP("FilterGallery", "Noir/Blanc"), QT_TRANSLATE_NOOP("FilterGallery", "Contour encré"),
+    QT_TRANSLATE_NOOP("FilterGallery", "Effet pointilliste"), QT_TRANSLATE_NOOP("FilterGallery", "Aérographe"),
+    QT_TRANSLATE_NOOP("FilterGallery", "Sumi-e"), QT_TRANSLATE_NOOP("FilterGallery", "Lueur diffuse"),
+    QT_TRANSLATE_NOOP("FilterGallery", "Verre"), QT_TRANSLATE_NOOP("FilterGallery", "Océan"),
+    QT_TRANSLATE_NOOP("FilterGallery", "Bas-relief"), QT_TRANSLATE_NOOP("FilterGallery", "Craie/Fusain"),
+    QT_TRANSLATE_NOOP("FilterGallery", "Fusain"), QT_TRANSLATE_NOOP("FilterGallery", "Chrome"),
+    QT_TRANSLATE_NOOP("FilterGallery", "Crayon Conté"), QT_TRANSLATE_NOOP("FilterGallery", "Plume calligraphique"),
+    QT_TRANSLATE_NOOP("FilterGallery", "Motif de demi-teintes"), QT_TRANSLATE_NOOP("FilterGallery", "Papier gaufré"),
+    QT_TRANSLATE_NOOP("FilterGallery", "Photocopie"), QT_TRANSLATE_NOOP("FilterGallery", "Plâtre"),
+    QT_TRANSLATE_NOOP("FilterGallery", "Réticulation"), QT_TRANSLATE_NOOP("FilterGallery", "Tampon"),
+    QT_TRANSLATE_NOOP("FilterGallery", "Contour déchiré"), QT_TRANSLATE_NOOP("FilterGallery", "Papier humide"),
+    QT_TRANSLATE_NOOP("FilterGallery", "Contour lumineux"), QT_TRANSLATE_NOOP("FilterGallery", "Craquelure"),
+    QT_TRANSLATE_NOOP("FilterGallery", "Grain"), QT_TRANSLATE_NOOP("FilterGallery", "Effet mosaïque"),
+    QT_TRANSLATE_NOOP("FilterGallery", "Patchwork"), QT_TRANSLATE_NOOP("FilterGallery", "Vitrail"),
+    QT_TRANSLATE_NOOP("FilterGallery", "Placage de texture")};
+
+const char* const kCategoryNames[6] = {QT_TRANSLATE_NOOP("FilterGallery", "Artistiques"), QT_TRANSLATE_NOOP("FilterGallery", "Contours"),
+                                       QT_TRANSLATE_NOOP("FilterGallery", "Distorsion"),  QT_TRANSLATE_NOOP("FilterGallery", "Esquisse"),
+                                       QT_TRANSLATE_NOOP("FilterGallery", "Esthétiques"), QT_TRANSLATE_NOOP("FilterGallery", "Textures")};
+
+// Libellés des réglages (clé du réglage, ou « filtre.clé » quand un filtre le nomme autrement)
+struct Label {
+    const char* key;
+    const char* text;
+};
+const Label kLabels[] = {
+    {"pencilWidth", QT_TRANSLATE_NOOP("FilterGallery", "Épaisseur du crayon")},
+    {"strokePressure", QT_TRANSLATE_NOOP("FilterGallery", "Pression du trait")},
+    {"paperBrightness", QT_TRANSLATE_NOOP("FilterGallery", "Luminosité du papier")},
+    {"numberOfLevels", QT_TRANSLATE_NOOP("FilterGallery", "Nombre de niveaux")},
+    {"edgeSimplicity", QT_TRANSLATE_NOOP("FilterGallery", "Simplicité des contours")},
+    {"edgeFidelity", QT_TRANSLATE_NOOP("FilterGallery", "Fidélité des contours")},
+    {"brushSize", QT_TRANSLATE_NOOP("FilterGallery", "Taille du pinceau")},
+    {"brushDetail", QT_TRANSLATE_NOOP("FilterGallery", "Détail")},
+    {"texture", QT_TRANSLATE_NOOP("FilterGallery", "Texture")},
+    {"grain", QT_TRANSLATE_NOOP("FilterGallery", "Grain")},
+    {"highlightArea", QT_TRANSLATE_NOOP("FilterGallery", "Zone de lumière")},
+    {"intensity", QT_TRANSLATE_NOOP("FilterGallery", "Intensité")},
+    {"glowSize", QT_TRANSLATE_NOOP("FilterGallery", "Taille de la lueur")},
+    {"glowBrightness", QT_TRANSLATE_NOOP("FilterGallery", "Luminosité de la lueur")},
+    {"sharpness", QT_TRANSLATE_NOOP("FilterGallery", "Netteté")},
+    {"brushType", QT_TRANSLATE_NOOP("FilterGallery", "Type de pinceau")},
+    {"strokeSize", QT_TRANSLATE_NOOP("FilterGallery", "Taille du trait")},
+    {"strokeDetail", QT_TRANSLATE_NOOP("FilterGallery", "Détail du trait")},
+    {"softness", QT_TRANSLATE_NOOP("FilterGallery", "Adoucissement")},
+    {"highlightStrength", QT_TRANSLATE_NOOP("FilterGallery", "Intensité des tons clairs")},
+    {"detail", QT_TRANSLATE_NOOP("FilterGallery", "Détail")},
+    {"smoothness", QT_TRANSLATE_NOOP("FilterGallery", "Lissage")},
+    {"edgeThickness", QT_TRANSLATE_NOOP("FilterGallery", "Épaisseur des contours")},
+    {"edgeIntensity", QT_TRANSLATE_NOOP("FilterGallery", "Intensité des contours")},
+    {"posterization", QT_TRANSLATE_NOOP("FilterGallery", "Postérisation")},
+    {"strokeLength", QT_TRANSLATE_NOOP("FilterGallery", "Longueur du trait")},
+    {"scaling", QT_TRANSLATE_NOOP("FilterGallery", "Mise à l'échelle")},
+    {"relief", QT_TRANSLATE_NOOP("FilterGallery", "Relief")},
+    {"light", QT_TRANSLATE_NOOP("FilterGallery", "Lumière")},
+    {"invert", QT_TRANSLATE_NOOP("FilterGallery", "Inverser")},
+    {"definition", QT_TRANSLATE_NOOP("FilterGallery", "Définition")},
+    {"textureCoverage", QT_TRANSLATE_NOOP("FilterGallery", "Couverture de la texture")},
+    {"shadowIntensity", QT_TRANSLATE_NOOP("FilterGallery", "Intensité des ombres")},
+    {"edgeWidth", QT_TRANSLATE_NOOP("FilterGallery", "Largeur des contours")},
+    {"edgeBrightness", QT_TRANSLATE_NOOP("FilterGallery", "Luminosité des contours")},
+    {"directionBalance", QT_TRANSLATE_NOOP("FilterGallery", "Équilibre de la direction")},
+    {"strength", QT_TRANSLATE_NOOP("FilterGallery", "Intensité")},
+    {"balance", QT_TRANSLATE_NOOP("FilterGallery", "Équilibre")},
+    {"blackIntensity", QT_TRANSLATE_NOOP("FilterGallery", "Intensité du noir")},
+    {"whiteIntensity", QT_TRANSLATE_NOOP("FilterGallery", "Intensité du blanc")},
+    {"darkIntensity", QT_TRANSLATE_NOOP("FilterGallery", "Intensité des tons foncés")},
+    {"lightIntensity", QT_TRANSLATE_NOOP("FilterGallery", "Intensité des tons clairs")},
+    {"stainedGlass.lightIntensity", QT_TRANSLATE_NOOP("FilterGallery", "Intensité de la lumière")},
+    {"sprayRadius", QT_TRANSLATE_NOOP("FilterGallery", "Rayon de pulvérisation")},
+    {"strokeDirection", QT_TRANSLATE_NOOP("FilterGallery", "Direction du trait")},
+    {"strokeWidth", QT_TRANSLATE_NOOP("FilterGallery", "Largeur du trait")},
+    {"contrast", QT_TRANSLATE_NOOP("FilterGallery", "Contraste")},
+    {"graininess", QT_TRANSLATE_NOOP("FilterGallery", "Granularité")},
+    {"glowAmount", QT_TRANSLATE_NOOP("FilterGallery", "Intensité de la lueur")},
+    {"clearAmount", QT_TRANSLATE_NOOP("FilterGallery", "Atténuation")},
+    {"distortion", QT_TRANSLATE_NOOP("FilterGallery", "Distorsion")},
+    {"rippleSize", QT_TRANSLATE_NOOP("FilterGallery", "Taille des ondulations")},
+    {"rippleMagnitude", QT_TRANSLATE_NOOP("FilterGallery", "Amplitude des ondulations")},
+    {"charcoalArea", QT_TRANSLATE_NOOP("FilterGallery", "Zone de fusain")},
+    {"chalkArea", QT_TRANSLATE_NOOP("FilterGallery", "Zone de craie")},
+    {"charcoalThickness", QT_TRANSLATE_NOOP("FilterGallery", "Épaisseur du fusain")},
+    {"lightDarkBalance", QT_TRANSLATE_NOOP("FilterGallery", "Équilibre clair/foncé")},
+    {"foregroundLevel", QT_TRANSLATE_NOOP("FilterGallery", "Niveau du premier plan")},
+    {"backgroundLevel", QT_TRANSLATE_NOOP("FilterGallery", "Niveau de l'arrière-plan")},
+    {"size", QT_TRANSLATE_NOOP("FilterGallery", "Taille")},
+    {"patternType", QT_TRANSLATE_NOOP("FilterGallery", "Type de motif")},
+    {"imageBalance", QT_TRANSLATE_NOOP("FilterGallery", "Équilibre de l'image")},
+    {"darkness", QT_TRANSLATE_NOOP("FilterGallery", "Obscurité")},
+    {"density", QT_TRANSLATE_NOOP("FilterGallery", "Densité")},
+    {"fiberLength", QT_TRANSLATE_NOOP("FilterGallery", "Longueur des fibres")},
+    {"brightness", QT_TRANSLATE_NOOP("FilterGallery", "Luminosité")},
+    {"crackSpacing", QT_TRANSLATE_NOOP("FilterGallery", "Espacement des craquelures")},
+    {"crackDepth", QT_TRANSLATE_NOOP("FilterGallery", "Profondeur des craquelures")},
+    {"crackBrightness", QT_TRANSLATE_NOOP("FilterGallery", "Luminosité des craquelures")},
+    {"grainType", QT_TRANSLATE_NOOP("FilterGallery", "Type de grain")},
+    {"tileSize", QT_TRANSLATE_NOOP("FilterGallery", "Taille des carreaux")},
+    {"groutWidth", QT_TRANSLATE_NOOP("FilterGallery", "Largeur des joints")},
+    {"lightenGrout", QT_TRANSLATE_NOOP("FilterGallery", "Éclaircir les joints")},
+    {"squareSize", QT_TRANSLATE_NOOP("FilterGallery", "Taille des carrés")},
+    {"cellSize", QT_TRANSLATE_NOOP("FilterGallery", "Taille des cellules")},
+    {"borderThickness", QT_TRANSLATE_NOOP("FilterGallery", "Épaisseur de la bordure")},
+};
+
+// Libellés des choix
+const Label kChoices[] = {
+    {"simple", QT_TRANSLATE_NOOP("FilterGallery", "Simple")},
+    {"lightRough", QT_TRANSLATE_NOOP("FilterGallery", "Rugueux clair")},
+    {"darkRough", QT_TRANSLATE_NOOP("FilterGallery", "Rugueux foncé")},
+    {"wideSharp", QT_TRANSLATE_NOOP("FilterGallery", "Large net")},
+    {"wideBlurry", QT_TRANSLATE_NOOP("FilterGallery", "Large flou")},
+    {"sparkle", QT_TRANSLATE_NOOP("FilterGallery", "Scintillement")},
+    {"canvas", QT_TRANSLATE_NOOP("FilterGallery", "Toile")},
+    {"brick", QT_TRANSLATE_NOOP("FilterGallery", "Brique")},
+    {"burlap", QT_TRANSLATE_NOOP("FilterGallery", "Toile de jute")},
+    {"sandstone", QT_TRANSLATE_NOOP("FilterGallery", "Grès")},
+    {"frosted", QT_TRANSLATE_NOOP("FilterGallery", "Givré")},
+    {"blocks", QT_TRANSLATE_NOOP("FilterGallery", "Blocs")},
+    {"tinyLens", QT_TRANSLATE_NOOP("FilterGallery", "Petite lentille")},
+    {"bottom", QT_TRANSLATE_NOOP("FilterGallery", "Bas")},
+    {"bottomLeft", QT_TRANSLATE_NOOP("FilterGallery", "Bas gauche")},
+    {"left", QT_TRANSLATE_NOOP("FilterGallery", "Gauche")},
+    {"topLeft", QT_TRANSLATE_NOOP("FilterGallery", "Haut gauche")},
+    {"top", QT_TRANSLATE_NOOP("FilterGallery", "Haut")},
+    {"topRight", QT_TRANSLATE_NOOP("FilterGallery", "Haut droite")},
+    {"right", QT_TRANSLATE_NOOP("FilterGallery", "Droite")},
+    {"bottomRight", QT_TRANSLATE_NOOP("FilterGallery", "Bas droite")},
+    {"rightDiagonal", QT_TRANSLATE_NOOP("FilterGallery", "Diagonale droite")},
+    {"horizontal", QT_TRANSLATE_NOOP("FilterGallery", "Horizontale")},
+    {"leftDiagonal", QT_TRANSLATE_NOOP("FilterGallery", "Diagonale gauche")},
+    {"vertical", QT_TRANSLATE_NOOP("FilterGallery", "Verticale")},
+    {"dot", QT_TRANSLATE_NOOP("FilterGallery", "Point")},
+    {"circle", QT_TRANSLATE_NOOP("FilterGallery", "Cercle")},
+    {"line", QT_TRANSLATE_NOOP("FilterGallery", "Ligne")},
+    {"regular", QT_TRANSLATE_NOOP("FilterGallery", "Normal")},
+    {"soft", QT_TRANSLATE_NOOP("FilterGallery", "Doux")},
+    {"sprinkles", QT_TRANSLATE_NOOP("FilterGallery", "Pluie")},
+    {"clumped", QT_TRANSLATE_NOOP("FilterGallery", "Aggloméré")},
+    {"contrasty", QT_TRANSLATE_NOOP("FilterGallery", "Contrasté")},
+    {"enlarged", QT_TRANSLATE_NOOP("FilterGallery", "Agrandi")},
+    {"stippled", QT_TRANSLATE_NOOP("FilterGallery", "Pointillé")},
+    {"speckle", QT_TRANSLATE_NOOP("FilterGallery", "Moucheté")},
+};
+
+QString tr(const char* text) { return QCoreApplication::translate("FilterGallery", text); }
+
+QString paramLabel(int filter, const std::string& key)
+{
+    const std::string scoped = g::filters()[static_cast<size_t>(filter)].key + '.' + key;
+    for (const Label& l : kLabels)
+        if (scoped == l.key) return tr(l.text);
+    for (const Label& l : kLabels)
+        if (key == l.key) return tr(l.text);
+    return QString::fromStdString(key);
+}
+
+QString choiceLabel(const std::string& key)
+{
+    for (const Label& l : kChoices)
+        if (key == l.key) return tr(l.text);
+    return QString::fromStdString(key);
+}
+
+std::array<float, 3> rgb(const QColor& c) { return {static_cast<float>(c.redF()), static_cast<float>(c.greenF()), static_cast<float>(c.blueF())}; }
+QColor qcolor(const std::array<float, 3>& c) { return QColor::fromRgbF(c[0], c[1], c[2]); }
+
+// L'état de la boîte : la pile (du premier effet appliqué au dernier) et le calque d'effet choisi
+struct State {
+    std::vector<g::Effect> stack;
+    int current = 0;
+};
+
+QString encodeState(const State& s) { return QString::number(s.current) + QLatin1Char('#') + QString::fromStdString(g::encode(s.stack)); }
+
+bool decodeState(const QString& text, State& s)
+{
+    const int hash = text.indexOf(QLatin1Char('#'));
+    if (hash < 0) return false;
+    State out;
+    bool ok = false;
+    out.current = text.left(hash).toInt(&ok);
+    if (!ok || !g::decode(text.mid(hash + 1).toStdString(), out.stack) || out.stack.empty()) return false;
+    out.current = std::clamp(out.current, 0, static_cast<int>(out.stack.size()) - 1);
+    s = std::move(out);
+    return true;
+}
+
+// Vignette d'un filtre : le calque réduit, passé par le filtre avec ses réglages par défaut
+QImage thumbnail(const QImage& small, int filter, const QColor& fg, const QColor& bg)
+{
+    const int w = small.width(), h = small.height();
+    img::FloatImage px(static_cast<size_t>(w) * static_cast<size_t>(h) * 4);
+    for (int y = 0; y < h; ++y) {
+        const uchar* in = small.constScanLine(y);
+        for (int x = 0; x < w * 4; ++x) px[static_cast<size_t>(y * w * 4 + x)] = in[x] / 255.0f;
+    }
+    g::Effect e = g::makeEffect(filter);
+    e.foreground = rgb(fg);
+    e.background = rgb(bg);
+    g::apply({e}, px, w, h, 0, 0, {0, 0, w, h});
+    QImage out(w, h, QImage::Format_RGBA8888);
+    for (int y = 0; y < h; ++y) {
+        uchar* o = out.scanLine(y);
+        for (int x = 0; x < w * 4; ++x) o[x] = static_cast<uchar>(std::lround(std::clamp(px[static_cast<size_t>(y * w * 4 + x)], 0.0f, 1.0f) * 255));
+    }
+    return out;
+}
+
+// Liste des calques d'effet : un clic sur l'œil masque ou montre l'effet
+class EffectList : public QListWidget {
+public:
+    std::function<void(int row)> toggled;
+    using QListWidget::QListWidget;
+
+protected:
+    void mousePressEvent(QMouseEvent* e) override
+    {
+        if (QListWidgetItem* item = itemAt(e->position().toPoint()); item && e->position().x() < visualItemRect(item).left() + iconSize().width() + 8) {
+            if (toggled) toggled(row(item));
+            e->accept();
+            return;
+        }
+        QListWidget::mousePressEvent(e);
+    }
+};
+
+} // namespace
+
+QString galleryFilterName(int filter) { return filter >= 0 && filter < 47 ? tr(kFilterNames[filter]) : QString(); }
+QString galleryCategoryName(int category) { return category >= 0 && category < 6 ? tr(kCategoryNames[category]) : QString(); }
+
+std::optional<LastFilter> runFilterGallery(QWidget* parent, Session* session, const QColor& foreground, const QColor& background)
+{
+    const QString name = tr(QT_TRANSLATE_NOOP("FilterGallery", "Galerie de filtres"));
+    AdjustDialog dlg(parent, session, name);
+    dlg.setObjectName(QStringLiteral("filterGallery"));
+    auto state = std::make_shared<State>();
+    // La pile de la fois précédente (Photoshop la garde), aux couleurs de premier plan et d'arrière-plan du moment
+    if (!decodeState(QSettings().value(QStringLiteral("filter/gallery")).toString(), *state)) state->stack = {g::makeEffect(0)};
+    for (g::Effect& e : state->stack) {
+        e.foreground = rgb(foreground);
+        e.background = rgb(background);
+    }
+    const img::Rect docBounds = session->doc().bounds();
+
+    // Tout l'état tient dans ce champ caché : les actions et les filtres dynamiques le relèvent et le rejouent
+    auto* field = new QLineEdit(&dlg);
+    field->setObjectName(QStringLiteral("galleryState"));
+    field->hide();
+
+    // ---- Aperçu
+    PluginPreview::Process process;
+    process.apply = [docBounds](img::FloatImage& px, const img::Rect& context, const img::json::Value& params) {
+        State s;
+        if (decodeState(QString::fromStdString(params.toString()), s)) g::apply(s.stack, px, context.w, context.h, context.x, context.y, docBounds);
+    };
+    process.overlap = [](const img::json::Value& params) {
+        State s;
+        return decodeState(QString::fromStdString(params.toString()), s) ? g::reach(s.stack) : 0;
+    };
+    auto* left = new QWidget;
+    auto* column = new QVBoxLayout(left);
+    column->setContentsMargins(0, 0, 6, 0);
+    auto* view = new PluginPreview(session, process);
+    view->setObjectName(QStringLiteral("galleryPreview"));
+    view->setCompared(false);
+    column->addWidget(view, 1);
+    auto* zoomBar = new QHBoxLayout;
+    const auto zoomButton = [&](const char* icon, const QString& tip) {
+        auto* b = new QToolButton;
+        b->setIcon(icons::get(QString::fromLatin1(icon)));
+        b->setToolTip(tip);
+        b->setAutoRaise(true);
+        zoomBar->addWidget(b);
+        return b;
+    };
+    QToolButton* zoomOut = zoomButton("zoom-out", tr(QT_TRANSLATE_NOOP("FilterGallery", "Zoom arrière")));
+    QToolButton* zoomIn = zoomButton("zoom-in", tr(QT_TRANSLATE_NOOP("FilterGallery", "Zoom avant")));
+    auto* zoomBox = new QComboBox;
+    zoomBox->setObjectName(QStringLiteral("galleryZoom"));
+    zoomBox->setProperty("actionSkip", true);
+    zoomBox->addItem(tr(QT_TRANSLATE_NOOP("FilterGallery", "Adapter à l'écran")), 0.0);
+    for (const double z : {6.25, 12.5, 25.0, 33.33, 50.0, 66.67, 100.0, 200.0, 300.0, 400.0, 800.0, 1600.0})
+        zoomBox->addItem(QLocale().toString(z, 'f', z == std::floor(z) ? 0 : 2) + QStringLiteral(" %"), z / 100);
+    // Le champ montre le zoom de la vue ; la liste propose les valeurs habituelles
+    zoomBox->setEditable(true);
+    zoomBox->lineEdit()->setReadOnly(true);
+    zoomBox->setMinimumContentsLength(14);
+    QObject::connect(view, &PluginPreview::zoomChanged, zoomBox, [view, zoomBox] {
+        const double z = view->zoom() * 100;
+        zoomBox->setEditText(QLocale().toString(z, 'f', std::abs(z - std::round(z)) < 0.05 ? 0 : 1) + QStringLiteral(" %"));
+    });
+    zoomBar->addWidget(zoomBox);
+    zoomBar->addStretch(1);
+    column->addLayout(zoomBar);
+    const auto middle = [view] { return QPointF(view->width() / 2.0, view->height() / 2.0); };
+    QObject::connect(zoomOut, &QToolButton::clicked, view, [=] { view->zoomAt(middle(), 0.8); });
+    QObject::connect(zoomIn, &QToolButton::clicked, view, [=] { view->zoomAt(middle(), 1.25); });
+    QObject::connect(zoomBox, &QComboBox::activated, view, [=](int i) {
+        const double z = zoomBox->itemData(i).toDouble();
+        if (z <= 0) view->fit();
+        else view->zoomTo(z);
+    });
+
+    // ---- Dossiers de filtres
+    auto* folders = new QWidget;
+    folders->setObjectName(QStringLiteral("galleryFolders"));
+    folders->setProperty("actionSkip", true);
+    auto* folderColumn = new QVBoxLayout(folders);
+    folderColumn->setContentsMargins(0, 0, 0, 0);
+    folderColumn->setSpacing(2);
+    const QSize thumbSize(80, 56);
+    QImage small;
+    {
+        QImage full = session->render().convertToFormat(QImage::Format_RGBA8888);
+        if (!full.isNull()) {
+            small = full.scaled(thumbSize * 2, Qt::KeepAspectRatioByExpanding, Qt::SmoothTransformation);
+            small = small.copy((small.width() - thumbSize.width() * 2) / 2, (small.height() - thumbSize.height() * 2) / 2, thumbSize.width() * 2,
+                               thumbSize.height() * 2);
+        }
+    }
+    std::array<QListWidget*, 6> lists{};
+    std::array<QToolButton*, 6> headers{};
+    for (int c = 0; c < 6; ++c) {
+        auto* header = new QToolButton;
+        header->setObjectName(QStringLiteral("galleryFolder%1").arg(c));
+        header->setText(galleryCategoryName(c));
+        header->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+        header->setAutoRaise(true);
+        header->setCheckable(true);
+        header->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+        auto* list = new QListWidget;
+        list->setObjectName(QStringLiteral("galleryList%1").arg(c));
+        list->setViewMode(QListView::IconMode);
+        list->setIconSize(thumbSize);
+        list->setGridSize(thumbSize + QSize(16, 30));
+        list->setResizeMode(QListView::Adjust);
+        list->setMovement(QListView::Static);
+        list->setWordWrap(true);
+        list->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        list->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        list->setFrameShape(QFrame::NoFrame);
+        for (int f = 0; f < static_cast<int>(g::filters().size()); ++f) {
+            if (g::filters()[static_cast<size_t>(f)].category != c) continue;
+            QPixmap pix(thumbSize);
+            if (!small.isNull()) pix = QPixmap::fromImage(thumbnail(small, f, foreground, background).scaled(thumbSize, Qt::IgnoreAspectRatio, Qt::SmoothTransformation));
+            else pix.fill(Qt::gray);
+            auto* item = new QListWidgetItem(QIcon(pix), galleryFilterName(f));
+            item->setData(Qt::UserRole, f);
+            item->setToolTip(galleryFilterName(f));
+            list->addItem(item);
+        }
+        const int rows = (list->count() + 2) / 3;
+        list->setFixedHeight(rows * list->gridSize().height() + 4);
+        list->setMinimumWidth(3 * list->gridSize().width() + 8);
+        list->setVisible(false);
+        QObject::connect(header, &QToolButton::toggled, list, [header, list](bool on) {
+            header->setIcon(icons::get(on ? QStringLiteral("chevron-down") : QStringLiteral("chevron-right")));
+            list->setVisible(on);
+        });
+        header->setIcon(icons::get(QStringLiteral("chevron-right")));
+        folderColumn->addWidget(header);
+        folderColumn->addWidget(list);
+        lists[static_cast<size_t>(c)] = list;
+        headers[static_cast<size_t>(c)] = header;
+    }
+    folderColumn->addStretch(1);
+    auto* folderScroll = new QScrollArea;
+    folderScroll->setObjectName(QStringLiteral("galleryFolderArea"));
+    folderScroll->setWidget(folders);
+    folderScroll->setWidgetResizable(true);
+    folderScroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    folderScroll->setMinimumWidth(lists[0]->minimumWidth() + 24);
+
+    // ---- Colonne de droite : OK et Annuler, le filtre, ses réglages, les calques d'effet
+    auto* right = new QWidget;
+    right->setProperty("actionSkip", true);
+    right->setMinimumWidth(260);
+    auto* rightColumn = new QVBoxLayout(right);
+    rightColumn->setContentsMargins(0, 0, 0, 0);
+    // Les boutons de la boîte passent en haut de cette colonne, comme dans Photoshop ; pas de case Aperçu
+    auto* topRow = new QHBoxLayout;
+    auto* okCancel = new QVBoxLayout;
+    while (dlg.buttons()->count() > 0) {
+        QLayoutItem* item = dlg.buttons()->takeAt(0);
+        if (QWidget* w = item->widget()) {
+            if (qobject_cast<QCheckBox*>(w)) w->hide();
+            else okCancel->addWidget(w);
+        }
+        delete item;
+    }
+    // Masquer ou montrer les dossiers de filtres
+    auto* foldersToggle = new QToolButton;
+    foldersToggle->setObjectName(QStringLiteral("galleryFoldersToggle"));
+    foldersToggle->setIcon(icons::get(QStringLiteral("chevron-left")));
+    foldersToggle->setToolTip(tr(QT_TRANSLATE_NOOP("FilterGallery", "Afficher/masquer les vignettes des filtres")));
+    foldersToggle->setAutoRaise(true);
+    QObject::connect(foldersToggle, &QToolButton::clicked, folderScroll, [folderScroll, foldersToggle] {
+        folderScroll->setVisible(!folderScroll->isVisible());
+        foldersToggle->setIcon(icons::get(folderScroll->isVisible() ? QStringLiteral("chevron-left") : QStringLiteral("chevron-right")));
+    });
+    topRow->addWidget(foldersToggle, 0, Qt::AlignTop);
+    topRow->addStretch(1);
+    topRow->addLayout(okCancel);
+    rightColumn->addLayout(topRow);
+    // Tous les filtres, par ordre alphabétique
+    auto* filterBox = new QComboBox;
+    filterBox->setObjectName(QStringLiteral("galleryFilter"));
+    {
+        std::vector<int> order(g::filters().size());
+        std::iota(order.begin(), order.end(), 0);
+        QCollator collator;
+        std::sort(order.begin(), order.end(), [&](int a, int b) { return collator.compare(galleryFilterName(a), galleryFilterName(b)) < 0; });
+        for (int f : order) filterBox->addItem(galleryFilterName(f), f);
+    }
+    rightColumn->addWidget(filterBox);
+    auto* settings = new QWidget;
+    settings->setObjectName(QStringLiteral("gallerySettings"));
+    auto* grid = new QGridLayout(settings);
+    grid->setContentsMargins(0, 6, 0, 6);
+    grid->setColumnStretch(0, 1);
+    rightColumn->addWidget(settings);
+    rightColumn->addStretch(1);
+    auto* effects = new EffectList;
+    effects->setObjectName(QStringLiteral("galleryEffects"));
+    effects->setIconSize(QSize(16, 16));
+    effects->setDragDropMode(QAbstractItemView::InternalMove);
+    effects->setDefaultDropAction(Qt::MoveAction);
+    effects->setMinimumHeight(140);
+    rightColumn->addWidget(effects);
+    auto* effectButtons = new QHBoxLayout;
+    effectButtons->addStretch(1);
+    auto* addEffect = new QToolButton;
+    addEffect->setObjectName(QStringLiteral("galleryNewEffect"));
+    addEffect->setIcon(icons::get(QStringLiteral("square-plus")));
+    addEffect->setToolTip(tr(QT_TRANSLATE_NOOP("FilterGallery", "Nouveau calque d'effet")));
+    addEffect->setAutoRaise(true);
+    auto* deleteEffect = new QToolButton;
+    deleteEffect->setObjectName(QStringLiteral("galleryDeleteEffect"));
+    deleteEffect->setIcon(icons::get(QStringLiteral("trash-2")));
+    deleteEffect->setToolTip(tr(QT_TRANSLATE_NOOP("FilterGallery", "Supprimer le calque d'effet")));
+    deleteEffect->setAutoRaise(true);
+    effectButtons->addWidget(addEffect);
+    effectButtons->addWidget(deleteEffect);
+    rightColumn->addLayout(effectButtons);
+
+    auto* body = new QWidget;
+    auto* bodyRow = new QHBoxLayout(body);
+    bodyRow->setContentsMargins(0, 0, 0, 0);
+    bodyRow->addWidget(folderScroll);
+    bodyRow->addWidget(right);
+    dlg.addRow(body);
+
+    // ---- Synchronisation
+    auto rebuilding = std::make_shared<bool>(false);
+    std::function<void()> refreshAll;
+    const auto title = [&dlg, view, state] {
+        const double z = view->zoom() * 100;
+        dlg.setWindowTitle(QStringLiteral("%1 (%2 %)").arg(galleryFilterName(state->stack[static_cast<size_t>(state->current)].filter),
+                                                           QLocale().toString(z, 'f', z < 10 ? 1 : 0)));
+    };
+    // Après chaque changement : le champ caché, l'aperçu, le titre
+    const auto changed = [=] {
+        const QString text = encodeState(*state);
+        {
+            const QSignalBlocker block(field);
+            field->setText(text);
+        }
+        view->setParams(img::json::Value(text.toStdString()));
+        title();
+    };
+    QObject::connect(view, &PluginPreview::zoomChanged, &dlg, title);
+    // Réglages du filtre du calque d'effet choisi
+    const auto buildSettings = [=]() {
+        while (QLayoutItem* item = grid->takeAt(0)) {
+            if (item->widget()) item->widget()->deleteLater();
+            delete item;
+        }
+        g::Effect& e = state->stack[static_cast<size_t>(state->current)];
+        const g::Filter& f = g::filters()[static_cast<size_t>(e.filter)];
+        int row = 0;
+        for (const g::Param& p : f.params) {
+            const std::string key = p.key;
+            if (p.kind == g::ParamKind::Range) {
+                auto* spin = new QSpinBox;
+                spin->setObjectName(QStringLiteral("gallery_") + QString::fromStdString(key));
+                spin->setRange(static_cast<int>(p.min), static_cast<int>(p.max));
+                spin->setValue(static_cast<int>(std::lround(e.get(key))));
+                auto* slider = new QSlider(Qt::Horizontal);
+                slider->setRange(spin->minimum(), spin->maximum());
+                slider->setValue(spin->value());
+                QObject::connect(slider, &QSlider::valueChanged, spin, &QSpinBox::setValue);
+                QObject::connect(spin, &QSpinBox::valueChanged, slider, [=](int v) {
+                    {
+                        const QSignalBlocker b(slider);
+                        slider->setValue(v);
+                    }
+                    state->stack[static_cast<size_t>(state->current)].set(key, static_cast<float>(v));
+                    changed();
+                });
+                grid->addWidget(new QLabel(paramLabel(e.filter, key)), row, 0);
+                grid->addWidget(spin, row++, 1);
+                grid->addWidget(slider, row++, 0, 1, 2);
+            } else if (p.kind == g::ParamKind::Choice) {
+                auto* box = new QComboBox;
+                box->setObjectName(QStringLiteral("gallery_") + QString::fromStdString(key));
+                for (const std::string& c : p.choices) box->addItem(choiceLabel(c));
+                box->setCurrentIndex(static_cast<int>(e.get(key)));
+                QObject::connect(box, &QComboBox::currentIndexChanged, box, [=](int i) {
+                    state->stack[static_cast<size_t>(state->current)].set(key, static_cast<float>(i));
+                    changed();
+                });
+                grid->addWidget(new QLabel(paramLabel(e.filter, key)), row, 0);
+                grid->addWidget(box, row++, 1);
+            } else {
+                auto* check = new QCheckBox(paramLabel(e.filter, key));
+                check->setObjectName(QStringLiteral("gallery_") + QString::fromStdString(key));
+                check->setChecked(e.flag(key));
+                QObject::connect(check, &QCheckBox::toggled, check, [=](bool on) {
+                    state->stack[static_cast<size_t>(state->current)].set(key, on ? 1.0f : 0.0f);
+                    changed();
+                });
+                grid->addWidget(check, row++, 0, 1, 2);
+            }
+        }
+        if (f.glow) {
+            auto* swatch = new QPushButton;
+            swatch->setObjectName(QStringLiteral("gallery_glowColor"));
+            swatch->setFixedSize(40, 20);
+            swatch->setAutoDefault(false);
+            const auto paint = [swatch](const QColor& c) { swatch->setStyleSheet(QStringLiteral("background: %1; border: 1px solid #888;").arg(c.name())); };
+            paint(qcolor(e.color));
+            QObject::connect(swatch, &QPushButton::clicked, swatch, [=] {
+                g::Effect& cur = state->stack[static_cast<size_t>(state->current)];
+                const QColor c = QColorDialog::getColor(qcolor(cur.color), swatch, paramLabel(cur.filter, "glowColor"));
+                if (!c.isValid()) return;
+                cur.color = rgb(c);
+                paint(c);
+                changed();
+            });
+            grid->addWidget(new QLabel(tr(QT_TRANSLATE_NOOP("FilterGallery", "Couleur de la lueur"))), row, 0);
+            grid->addWidget(swatch, row++, 1, Qt::AlignLeft);
+        }
+    };
+    // Liste des calques d'effet : le dernier appliqué en haut
+    const auto buildEffects = [=] {
+        const QSignalBlocker block(effects);
+        effects->clear();
+        const int n = static_cast<int>(state->stack.size());
+        for (int row = 0; row < n; ++row) {
+            const int i = n - 1 - row;
+            const g::Effect& e = state->stack[static_cast<size_t>(i)];
+            auto* item = new QListWidgetItem(icons::get(e.visible ? QStringLiteral("eye") : QStringLiteral("eye-off")), galleryFilterName(e.filter));
+            item->setData(Qt::UserRole, i);
+            item->setFlags(item->flags() | Qt::ItemIsDragEnabled);
+            effects->addItem(item);
+        }
+        effects->setCurrentRow(n - 1 - state->current);
+        deleteEffect->setEnabled(n > 1);
+    };
+    const auto selectThumbnail = [=] {
+        const int f = state->stack[static_cast<size_t>(state->current)].filter;
+        for (int c = 0; c < 6; ++c) {
+            QListWidget* list = lists[static_cast<size_t>(c)];
+            const QSignalBlocker block(list);
+            list->clearSelection();
+            for (int r = 0; r < list->count(); ++r)
+                if (list->item(r)->data(Qt::UserRole).toInt() == f) {
+                    list->setCurrentRow(r);
+                    headers[static_cast<size_t>(c)]->setChecked(true);
+                }
+        }
+        const QSignalBlocker block(filterBox);
+        filterBox->setCurrentIndex(filterBox->findData(f));
+    };
+    refreshAll = [=] {
+        *rebuilding = true;
+        buildSettings();
+        buildEffects();
+        selectThumbnail();
+        *rebuilding = false;
+        changed();
+    };
+    // Choisir un filtre (vignette ou liste) : il remplace celui du calque d'effet choisi, à ses réglages par défaut
+    const auto chooseFilter = [=](int f) {
+        g::Effect& e = state->stack[static_cast<size_t>(state->current)];
+        if (e.filter == f) return;
+        g::Effect next = g::makeEffect(f);
+        next.foreground = e.foreground;
+        next.background = e.background;
+        next.visible = e.visible;
+        e = std::move(next);
+        refreshAll();
+    };
+    for (QListWidget* list : lists)
+        QObject::connect(list, &QListWidget::itemClicked, list, [=](QListWidgetItem* item) { chooseFilter(item->data(Qt::UserRole).toInt()); });
+    QObject::connect(filterBox, &QComboBox::activated, filterBox, [=](int i) { chooseFilter(filterBox->itemData(i).toInt()); });
+    QObject::connect(effects, &QListWidget::currentRowChanged, effects, [=](int row) {
+        if (*rebuilding || row < 0) return;
+        state->current = static_cast<int>(state->stack.size()) - 1 - row;
+        refreshAll();
+    });
+    effects->toggled = [=](int row) {
+        g::Effect& e = state->stack[state->stack.size() - 1 - static_cast<size_t>(row)];
+        e.visible = !e.visible;
+        refreshAll();
+    };
+    // Glisser un calque d'effet : la pile suit l'ordre de la liste
+    QObject::connect(effects->model(), &QAbstractItemModel::rowsMoved, effects, [=] {
+        QTimer::singleShot(0, effects, [=] {
+            std::vector<g::Effect> order;
+            int current = state->current;
+            const int n = effects->count();
+            for (int row = n - 1; row >= 0; --row) {
+                const int was = effects->item(row)->data(Qt::UserRole).toInt();
+                if (was == state->current) current = static_cast<int>(order.size());
+                order.push_back(state->stack[static_cast<size_t>(was)]);
+            }
+            if (order.size() != state->stack.size()) return;
+            state->stack = std::move(order);
+            state->current = current;
+            refreshAll();
+        });
+    });
+    // Nouveau calque d'effet : une copie du calque choisi, au-dessus de lui
+    QObject::connect(addEffect, &QToolButton::clicked, addEffect, [=] {
+        const g::Effect copy = state->stack[static_cast<size_t>(state->current)];
+        state->stack.insert(state->stack.begin() + state->current + 1, copy);
+        ++state->current;
+        refreshAll();
+    });
+    QObject::connect(deleteEffect, &QToolButton::clicked, deleteEffect, [=] {
+        if (state->stack.size() < 2) return;
+        state->stack.erase(state->stack.begin() + state->current);
+        state->current = std::max(0, state->current - 1);
+        refreshAll();
+    });
+    // Rejoué (action, filtre dynamique) : tout l'état d'après le champ
+    QObject::connect(field, &QLineEdit::textChanged, field, [=](const QString& text) {
+        State s;
+        if (!decodeState(text, s)) return;
+        *state = std::move(s);
+        refreshAll();
+    });
+
+    dlg.setOwnPreview(left, [view, state](bool shown) {
+        view->setEffectShown(shown);
+        view->setParams(img::json::Value(encodeState(*state).toStdString()));
+    });
+    refreshAll();
+    const QSize room = parent && parent->screen() ? parent->screen()->availableSize() : QSize(1280, 800);
+    dlg.resize(std::min(1280, room.width() * 9 / 10), std::min(820, room.height() * 85 / 100));
+    // Ouverte à 100 %, comme Photoshop
+    QTimer::singleShot(0, view, [view] { view->zoomTo(1); });
+
+    if (!dlg.run(name)) return std::nullopt;
+    QSettings().setValue(QStringLiteral("filter/gallery"), encodeState(*state));
+    const std::vector<g::Effect> stack = state->stack;
+    LastFilter done{name, [stack, docBounds](img::FloatImage& px, int w, int h, int x0, int y0) { g::apply(stack, px, w, h, x0, y0, docBounds); }};
+    QApplication::setOverrideCursor(Qt::WaitCursor);
+    session->applyFilterNow(makeFilter(session, done.fn), name);
+    QApplication::restoreOverrideCursor();
+    return done;
+}

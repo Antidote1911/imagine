@@ -11,7 +11,7 @@ l'avancement. On commence par la base (section 0), puis on remonte la liste.
 - `[x]` fait dans Imagine, `[ ]` à faire.
 - Inventaire tiré du dépôt `storytold/photocraft` : catalogue des menus (670 commandes), liste des outils
   (71), tables de formats, `docs/gaps.md`.
-- Avancement : menus 598/676, outils 71/71.
+- Avancement : menus 600/676, outils 71/71.
 
 ## 0. La base
 
@@ -764,6 +764,20 @@ Fait :
       toute image lisible sert de carte (Photoshop n'accepte que les PSD)
 - [ ] Flou de l'objectif : l'aperçu « Plus précis » est grisé ; pas de clic dans l'aperçu pour choisir la distance
       focale
+- [ ] Déformation de la marionnette (calculs de PhotoCraft : maillage et ARAP) : grisée sur un objet dynamique
+      (Photoshop l'applique en filtre dynamique), un calque de texte, de forme ou de remplissage (Photoshop propose
+      de pixelliser) et sur l'arrière-plan (PhotoCraft) ; avec une sélection, seuls les pixels sélectionnés se
+      déforment et la sélection reste en place ; le masque vectoriel ne suit pas ; pas de touche H pour masquer les
+      épingles ; l'angle d'une épingle en rotation automatique n'est pas affiché ; les bulles des boutons de
+      profondeur sont traduites de l'anglais, sans relevé sur un Photoshop français
+- [ ] Galerie de filtres (calculs de PhotoCraft, ses approximations des rendus de Photoshop) : Découpage remplit
+      les zones de leur couleur moyenne et adoucit leurs bords (filtre de majorité) au lieu de tracer leurs
+      contours en polygones comme PhotoCraft ; les noms des filtres viennent d'une table de traduction de
+      Photoshop CC, et les libellés des réglages et de leurs choix sont traduits de l'anglais, sans relevé sur un
+      Photoshop français ; « Charger une texture… » (Placage de texture, Sous-couche, Pastels, Crayon Conté, Verre)
+      manque ; les vignettes sont faites avec l'image ouverte (Photoshop montre des images d'exemple) ; la première
+      fois, la galerie s'ouvre sur Crayon de couleur ; la préférence « Afficher tous les groupes et noms de la
+      Galerie de filtres » reste grisée
 - [ ] Galerie d'effets de flou : une boîte avec une vignette au lieu de l'espace de travail de Photoshop ; une
       épingle par flou ; Distorsion, Flou centré, Modifier les formes de flou, les effets bokeh, de mouvement et le
       bruit sont grisés ; la transition de l'inclinaison-décalage et le contour progressif du diaphragme gardent
@@ -988,7 +1002,7 @@ de Photoshop, à relire avec un vrai Photoshop français sous les yeux).
 - [x] Contour…
 - [ ] Remplissage d'après le contenu…
 - [x] Echelle basée sur le contenu — `Ctrl+Alt+Shift+C`
-- [ ] Déformation de la marionnette
+- [x] Déformation de la marionnette
 - [ ] Déformation de perspective
 - [x] Transformation manuelle — `Ctrl+T`
 - [ ] Alignement automatique des calques…
@@ -1503,7 +1517,7 @@ de Photoshop, à relire avec un vrai Photoshop français sous les yeux).
 
 - [x] Dernier filtre — `Ctrl+Alt+F`
 - [x] Convertir pour les filtres dynamiques
-- [ ] Galerie de filtres…
+- [x] Galerie de filtres…
 - [ ] Filtre de développement RAW… — `Ctrl+Shift+A`
 - [ ] Grand-angle adaptatif… — `Ctrl+Alt+Shift+A`
 - [x] Correction de l'objectif… — `Ctrl+Shift+R`
