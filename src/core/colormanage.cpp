@@ -381,6 +381,14 @@ std::array<float, 3> fromSrgb(const DocumentColor& c, const std::array<float, 3>
     return {unit(v[0]), unit(v[1]), unit(v[2])};
 }
 
+std::shared_ptr<const ColorTransform> patternGrayTransform(const DocumentColor& c)
+{
+    if (c.format.mode != ColorMode::Grayscale || c.format.coverage || c.format.sample == SampleType::F32 || colorSettings().gray != "dot-gain-20-compat" ||
+        !sameColors(documentProfile(c), IccProfile::builtin("dot-gain-20-compat")))
+        return nullptr;
+    return ColorTransform::make(IccProfile::builtin("srgb"), IccProfile::builtin("sgray"));
+}
+
 Rgba8 swatchInDocument(const DocumentColor& c, Rgba8 color)
 {
     if (c.format.plainRgb8() || inkKept(c, color)) return color; // déjà passée dans le document : elle ne bouge plus

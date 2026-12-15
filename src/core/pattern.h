@@ -42,6 +42,11 @@ public:
     PatternTile(const std::vector<uint8_t>& rgba, int width, int height, double scale, double angle = 0);
     // Le même sur ch couches flottantes prémultipliées (alpha en dernier)
     PatternTile(std::shared_ptr<const std::vector<float>> px, int ch, int width, int height, double scale, double angle = 0);
+    // Le motif tel qu'il se peint dans un document (nullptr : RVB 8 bits) : ses valeurs exactes s'il en a. rgba est gardé par l'appelant
+    static PatternTile in(const DocumentColor* to, const std::vector<uint8_t>& rgba, const std::shared_ptr<const PixelClip>& exact, int width, int height, double scale,
+                          double angle = 0);
+    // Les couleurs lues sont-elles déjà celles du document (documentRgb) ? Sinon, ce sont celles de rgba, en sRVB
+    bool converted() const { return deep_ != nullptr; }
     // Couleur prémultipliée (0 à 1) au point (x, y) compté depuis l'origine du motif, en pixels du document
     std::array<float, 4> at(double x, double y) const;
     void sample(double x, double y, float* out) const; // toutes les couches
@@ -63,6 +68,10 @@ private:
 struct PatternPlacement {
     double x = 0, y = 0, scale = 1, angle = 0;
 };
+// Les couleurs du motif dans les tampons du document to (nullptr : sRVB), prémultipliées, gardées pour les lectures suivantes ;
+// rgba sert à un motif sans valeurs exactes. Les encres d'un document CMJN et le gris d'un document en gris y sont déjà pris
+std::shared_ptr<const std::vector<float>> patternColors(const std::vector<uint8_t>& rgba, const std::shared_ptr<const PixelClip>& exact, int width, int height,
+                                                        const DocumentColor* to);
 class PatternSampler {
 public:
     // c : format du document peint ; read() y donne le motif, en valeurs exactes s'il en a

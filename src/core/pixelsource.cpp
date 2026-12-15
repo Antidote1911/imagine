@@ -53,6 +53,92 @@ PixelClip copyPixels(const Plane& image, Rect r, const Mask& selection)
     return clip;
 }
 
+std::vector<uint8_t> clipBytes(const PixelClip& clip)
+{
+    const std::shared_ptr<const DocumentColor> c = clip.plane.pixels.color();
+    if (!c || clip.empty()) return {};
+    const auto bytes = static_cast<size_t>(c->format.pixelBytes()), w = static_cast<size_t>(clip.size.w);
+    std::vector<uint8_t> out(w * static_cast<size_t>(clip.size.h) * bytes, 0);
+    for (int ty = 0; ty * kTile < clip.size.h; ++ty)
+        for (int tx = 0; tx * kTile < clip.size.w; ++tx) {
+            const std::shared_ptr<const NativePixels> t = nativeOf(clip.plane.pixels, tx, ty, *c);
+            if (!t) continue;
+            const Rect r = Rect{tx * kTile, ty * kTile, kTile, kTile}.intersected(clip.size);
+            for (int y = 0; y < r.h; ++y)
+                std::copy_n(t->at(0, y), static_cast<size_t>(r.w) * bytes, &out[(static_cast<size_t>(r.y + y) * w + static_cast<size_t>(r.x)) * bytes]);
+        }
+    return out;
+}
+
+static void put32(std::vector<uint8_t>& o, size_t v)
+{
+    for (int k = 0; k < 4; ++k) o.push_back(static_cast<uint8_t>(v >> (8 * k)));
+}
+
+std::vector<uint8_t> encodeClip(const PixelClip& clip)
+{
+    const std::shared_ptr<const DocumentColor> c = clip.plane.pixels.color();
+    if (!c || clip.empty()) return {};
+    std::vector<uint8_t> o;
+    put32(o, 1); // version
+    o.push_back(static_cast<uint8_t>(c->format.mode));
+    o.push_back(static_cast<uint8_t>(c->format.sample));
+    put32(o, static_cast<size_t>(clip.size.w));
+    put32(o, static_cast<size_t>(clip.size.h));
+    // Le profil dit la couleur des encres ; les autres modes s'en passent
+    const bool profile = c->format.mode == ColorMode::Cmyk && c->profile;
+    put32(o, profile ? c->profile->bytes().size() : 0);
+    if (profile) o.insert(o.end(), c->profile->bytes().begin(), c->profile->bytes().end());
+    const std::vector<uint8_t> px = clipBytes(clip);
+    o.insert(o.end(), px.begin(), px.end());
+    return o;
+}
+
+std::shared_ptr<const PixelClip> decodeClip(const uint8_t* p, size_t size)
+{
+    constexpr size_t kHead = 18;
+    if (size < kHead) return nullptr;
+    const auto get32 = [](const uint8_t* q) {
+        return static_cast<uint32_t>(q[0]) | static_cast<uint32_t>(q[1]) << 8 | static_cast<uint32_t>(q[2]) << 16 | static_cast<uint32_t>(q[3]) << 24;
+    };
+    const uint32_t w = get32(p + 6), h = get32(p + 10), icc = get32(p + 14);
+    if (get32(p) != 1 || p[4] > static_cast<uint8_t>(ColorMode::Duotone) || p[5] > static_cast<uint8_t>(SampleType::F32) || !w || !h || w > 30000 || h > 30000)
+        return nullptr;
+    DocumentColor c;
+    c.format = {static_cast<ColorMode>(p[4]), static_cast<SampleType>(p[5])};
+    const size_t row = static_cast<size_t>(w) * static_cast<size_t>(c.format.pixelBytes());
+    if (icc > size - kHead || size - kHead - icc != row * h) return nullptr;
+    p += kHead;
+    if (icc) {
+        IccProfilePtr profile = IccProfile::parse({p, p + icc});
+        if (!profile || profile->space() != IccSpace::Cmyk) return nullptr;
+        c.setProfile(std::move(profile));
+    }
+    p += icc;
+    auto clip = std::make_shared<PixelClip>();
+    clip->size = {0, 0, static_cast<int>(w), static_cast<int>(h)};
+    const auto color = std::make_shared<const DocumentColor>(std::move(c));
+    clip->plane.pixels.setColor(color);
+    const auto bytes = static_cast<size_t>(color->format.pixelBytes());
+    for (int ty = 0; ty * kTile < clip->size.h; ++ty)
+        for (int tx = 0; tx * kTile < clip->size.w; ++tx) {
+            const Rect r = Rect{tx * kTile, ty * kTile, kTile, kTile}.intersected(clip->size);
+            auto t = std::make_shared<NativePixels>(color->format);
+            for (int y = 0; y < r.h; ++y)
+                std::copy_n(p + static_cast<size_t>(r.y + y) * row + static_cast<size_t>(r.x) * bytes, static_cast<size_t>(r.w) * bytes, t->at(0, y));
+            clip->plane.pixels.setTile(tx, ty, tileFromNative(std::move(t), *color));
+        }
+    return clip;
+}
+
+bool sameClip(const std::shared_ptr<const PixelClip>& a, const std::shared_ptr<const PixelClip>& b)
+{
+    if (a == b) return true;
+    if (!a || !b || a->size.w != b->size.w || a->size.h != b->size.h) return false;
+    const auto ca = a->plane.pixels.color(), cb = b->plane.pixels.color();
+    return ca && cb && ca->format == cb->format && clipBytes(*a) == clipBytes(*b);
+}
+
 void pastePixels(Plane& layer, const DocumentColor& c, const PixelClip& clip)
 {
     const PixelSource from = PixelSource::of(clip.plane);

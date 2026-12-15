@@ -18397,6 +18397,34 @@ private slots:
         w.setTool(Tool::PatternStamp);
         auto& t = w.tools();
         t.pattern = *pattern;
+        const auto whenDialog = [](const QString& title, std::function<void(QDialog*)> act) {
+            auto* timer = new QTimer;
+            QObject::connect(timer, &QTimer::timeout, [timer, title, act] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                if (!dlg || dlg->windowTitle() != title) return;
+                timer->stop();
+                timer->deleteLater();
+                act(dlg);
+            });
+            timer->start(10);
+        };
+        // Calque › Nouveau calque de remplissage › Motif : les mêmes valeurs
+        whenDialog(QStringLiteral("Nouveau calque"), [&](QDialog* dlg) {
+            whenDialog(QStringLiteral("Remplissage de motif"), [](QDialog* box) { box->accept(); });
+            dlg->accept();
+        });
+        w.command(QStringLiteral("layer.newFillLayer.pattern"))->trigger();
+        QCOMPARE(s->doc().layerCount(), 2);
+        QVERIFY(s->doc().layer(1).fill && img::sameClip(s->doc().layer(1).fill->patternExact, pattern->exact));
+        const auto mixed = [&] {
+            std::array<float, 4> v{};
+            s->doc().compositeNative({30, 20, 1, 1}, v.data());
+            return v;
+        };
+        const std::array<float, 4> want = img::pixelToRgba(s->doc().color.format, ink.data(), s->doc().color.cmyk.get());
+        for (size_t c = 0; c < 4; ++c) QVERIFY(std::abs(mixed()[c] - want[c]) < 1e-3f);
+        s->undo();
+        QCOMPARE(s->doc().layerCount(), 1);
         t.patternStampPattern = *pattern;
         t.patternStamp.size = 16;
         t.patternStamp.hardness = 1;

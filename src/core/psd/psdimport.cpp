@@ -661,6 +661,7 @@ bool readPsd(std::span<const uint8_t> data, Document& doc, std::string& error, s
         in.ctx.height = file.header.height;
         in.ctx.mode = d.color.format.mode;
         in.ctx.cmyk = d.color.cmyk;
+        in.ctx.profile = d.color.profile;
         in.ctx.warnings = &notes;
         readDocumentExtras(in);
         Reading reading(in);

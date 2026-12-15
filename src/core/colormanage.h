@@ -47,6 +47,9 @@ bool differsFromWorking(const DocumentColor& c);
 std::array<float, 3> fromSrgb(const DocumentColor& c, const std::array<float, 3>& rgb);
 // Couleur de premier plan ou d'arrière-plan telle qu'un document la peint : sa couleur imprimable (gris, CMJN, Lab)
 Rgba8 swatchInDocument(const DocumentColor& c, Rgba8 color);
+// Du sRVB au gris d'un document 8 ou 16 bits dans l'espace de gris par défaut, à la courbe du sRVB : ce que prennent les
+// motifs en couleur (PhotoCraft, PatternSpace::ProfileGray) ; nullptr ailleurs
+std::shared_ptr<const ColorTransform> patternGrayTransform(const DocumentColor& c);
 
 // ---------------------------------------------------------------- ouverture
 enum class OpenAction : uint8_t { Preserve, Convert, Discard, AssignWorking };

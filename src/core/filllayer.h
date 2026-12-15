@@ -9,12 +9,15 @@
 
 #include <array>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <string>
 #include <utility>
 #include <vector>
 
 namespace img {
+
+struct PixelClip;
 
 enum class GradientType : uint8_t { Linear, Radial, Angle, Reflected, Diamond };
 
@@ -44,6 +47,7 @@ struct FillContent {
     std::string patternName{};
     int patternWidth = 0, patternHeight = 0; // NOLINT
     std::vector<uint8_t> patternPixels{};
+    std::shared_ptr<const PixelClip> patternExact{}; // ses valeurs exactes (Pattern::exact)
 };
 
 // Le dégradé prend les arrêts, la transparence et le lissage d'un dégradé prédéfini, et l'inverse

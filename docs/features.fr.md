@@ -59,8 +59,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   couche ; Table des couleurs ; les valeurs exactes sont gardées dans le document, pas seulement une copie RVB, masques de
   fusion et couches alpha compris
 - Fusion, réglages, transformations, remplissages, dégradés, pinceau, gomme, outils de retouche et filtres sont
-  calculés dans le mode et la profondeur du document. Les modules externes et les motifs des calques de
-  remplissage et des effets passent encore par 8 bits : voir
+  calculés dans le mode et la profondeur du document. Les modules externes, le texte et les formes
+  pixellisés et les objets dynamiques passent encore par 8 bits : voir
   [todo.md](../todo.md)
 - Comme dans PhotoCraft, les commandes sans objet dans un mode ou une profondeur sont grisées
 - Profils ICC : Edition › Couleurs (`Ctrl+Maj+K`), Attribuer un profil, Convertir en profil ; questions à l'ouverture quand

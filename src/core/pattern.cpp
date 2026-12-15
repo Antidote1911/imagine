@@ -1,7 +1,9 @@
 #include "pattern.h"
 
+#include "colormanage.h"
 #include "layermask.h"
 #include "paintnative.h"
+#include "parallel.h"
 #include "pixelsource.h"
 #include "translate.h"
 
@@ -35,12 +37,21 @@ PatternSampler::PatternSampler(Pattern pattern, const PatternPlacement& place, c
     if (!c || !pattern_.valid()) return;
     ch_ = c->format.channels();
     const auto n = static_cast<size_t>(ch_);
+    // Un motif en couleur dans un document en gris : le gris de son profil
+    const bool gray = patternGrayTransform(*c) && !(pattern_.exact && pattern_.exact->plane.pixels.color()->format.mode == c->format.mode);
+    const auto grays = gray ? patternColors(pattern_.rgba, pattern_.exact, pattern_.width, pattern_.height, c) : nullptr;
     const PixelSource from = pattern_.exact ? PixelSource::of(pattern_.exact->plane) : PixelSource([this](int x, int y) { return pattern_.at(x, y); });
     const int ox = pattern_.exact ? pattern_.exact->plane.x : 0, oy = pattern_.exact ? pattern_.exact->plane.y : 0;
     auto px = std::make_shared<std::vector<float>>(static_cast<size_t>(pattern_.width) * static_cast<size_t>(pattern_.height) * n);
     float* o = px->data();
     for (int y = 0; y < pattern_.height; ++y)
         for (int x = 0; x < pattern_.width; ++x, o += n) {
+            if (grays) {
+                const float* g = &(*grays)[(static_cast<size_t>(y) * static_cast<size_t>(pattern_.width) + static_cast<size_t>(x)) * 4];
+                o[0] = g[0];
+                o[1] = g[3];
+                continue;
+            }
             from.read(*c, ox + x, oy + y, o);
             for (size_t k = 0; k + 1 < n; ++k) o[k] *= o[n - 1];
         }
@@ -195,6 +206,25 @@ std::shared_ptr<const std::vector<float>> blurredPattern(const std::vector<uint8
     return out;
 }
 
+std::shared_ptr<const std::vector<float>> blurredPattern(const std::shared_ptr<const std::vector<float>>& px, int w, int h, size_t ch, int k)
+{
+    struct Entry {
+        std::weak_ptr<const std::vector<float>> px;
+        int k;
+        std::shared_ptr<const std::vector<float>> blurred;
+    };
+    static std::mutex lock;
+    static std::vector<Entry> cache;
+    const std::lock_guard guard(lock);
+    std::erase_if(cache, [](const Entry& e) { return e.px.expired(); });
+    for (const Entry& e : cache)
+        if (e.k == k && e.px.lock() == px) return e.blurred;
+    const auto out = blurPeriodic(*px, w, h, ch, k);
+    if (cache.size() >= 4) cache.erase(cache.begin());
+    cache.push_back({px, k, out});
+    return out;
+}
+
 } // namespace
 
 PatternTile::PatternTile(const std::vector<uint8_t>& rgba, int width, int height, double scale, double angle) : rgba_(&rgba), w_(width), h_(height)
@@ -205,7 +235,90 @@ PatternTile::PatternTile(const std::vector<uint8_t>& rgba, int width, int height
 PatternTile::PatternTile(std::shared_ptr<const std::vector<float>> px, int ch, int width, int height, double scale, double angle)
     : deep_(std::move(px)), ch_(ch), w_(width), h_(height)
 {
-    if (const int k = prepare(scale, angle)) blurred_ = blurPeriodic(*deep_, width, height, static_cast<size_t>(ch), k);
+    if (const int k = prepare(scale, angle)) blurred_ = blurredPattern(deep_, width, height, static_cast<size_t>(ch), k);
+}
+
+PatternTile PatternTile::in(const DocumentColor* to, const std::vector<uint8_t>& rgba, const std::shared_ptr<const PixelClip>& exact, int width, int height, double scale,
+                            double angle)
+{
+    // Un motif 8 bits ne change de couleurs qu'en CMJN et en gris
+    if (!exact && !(to && (to->format.mode == ColorMode::Cmyk || patternGrayTransform(*to)))) return {rgba, width, height, scale, angle};
+    return {patternColors(rgba, exact, width, height, to), 4, width, height, scale, angle};
+}
+
+std::shared_ptr<const std::vector<float>> patternColors(const std::vector<uint8_t>& rgba, const std::shared_ptr<const PixelClip>& exact, int width, int height,
+                                                        const DocumentColor* to)
+{
+    struct Entry {
+        std::weak_ptr<const PixelClip> exact;
+        std::vector<uint8_t> rgba; // motif sans valeurs exactes
+        int width;
+        PixelFormat format;
+        std::shared_ptr<const CmykSpace> cmyk;
+        std::shared_ptr<const ColorTransform> gray;
+        std::shared_ptr<const std::vector<float>> colors;
+    };
+    static std::mutex lock;
+    static std::vector<Entry> cache;
+    constexpr size_t kMaxValues = size_t{96} << 20; // 384 Mio ; la dernière est toujours gardée
+    const PixelFormat format = to ? to->format : PixelFormat{};
+    const std::shared_ptr<const CmykSpace> cmyk = to && format.mode == ColorMode::Cmyk ? to->cmyk : nullptr;
+    const std::shared_ptr<const ColorTransform> gray = to ? patternGrayTransform(*to) : nullptr;
+    const std::lock_guard guard(lock);
+    std::erase_if(cache, [](const Entry& e) { return e.rgba.empty() && e.exact.expired(); });
+    for (const Entry& e : cache)
+        if (e.width == width && e.format == format && e.cmyk == cmyk && e.gray == gray && (exact ? e.exact.lock() == exact : !e.rgba.empty() && e.rgba == rgba)) return e.colors;
+
+    const auto own = exact ? exact->plane.pixels.color() : nullptr;
+    const bool was = own && linearLight(own->format), now = linearLight(format);
+    const bool convert = to && !(own && own->format.mode == format.mode);
+    auto colors = std::make_shared<std::vector<float>>(static_cast<size_t>(width) * static_cast<size_t>(height) * 4, 0.f);
+    const std::vector<uint8_t> native = exact ? clipBytes(*exact) : std::vector<uint8_t>{};
+    parallelFor(static_cast<size_t>(height), [&](size_t y) {
+        std::array<float, 4> last{-1, -1, -1, -1}, lastOut{}; // des pixels voisins se ressemblent
+        for (size_t x = 0; x < static_cast<size_t>(width); ++x) {
+            const size_t i = y * static_cast<size_t>(width) + x;
+            std::array<float, 4> v;
+            if (own) {
+                float px[5] = {};
+                const uint8_t* p = native.data() + i * static_cast<size_t>(own->format.pixelBytes());
+                for (int k = 0; k < own->format.channels(); ++k) px[k] = readSample(p, own->format.sample, k);
+                v = pixelToRgba(own->format, px, own->cmyk.get());
+            } else {
+                const uint8_t* p = rgba.data() + i * 4;
+                const float a = p[3];
+                v = {a > 0 ? std::min(p[0] / a, 1.f) : 0, a > 0 ? std::min(p[1] / a, 1.f) : 0, a > 0 ? std::min(p[2] / a, 1.f) : 0, a / 255.f};
+            }
+            if (v[3] <= 0) continue;
+            if (v != last) {
+                last = v;
+                std::array<float, 3> c{v[0], v[1], v[2]};
+                if (was && !(now && !convert))
+                    for (float& f : c) f = linearToSrgb(std::max(f, 0.f));
+                if (convert && gray) {
+                    float g = 0;
+                    gray->exact(c.data(), &g);
+                    c[0] = c[1] = c[2] = std::clamp(g, 0.f, 1.f);
+                } else if (convert && format.mode == ColorMode::Cmyk) {
+                    c = cmykToRgb(rgbToCmyk(c, cmyk.get()), cmyk.get());
+                } else if (convert) {
+                    c = documentRgb(to, c);
+                } else if (now && !was) {
+                    for (float& f : c) f = srgbToLinear(f);
+                }
+                lastOut = {c[0] * v[3], c[1] * v[3], c[2] * v[3], v[3]};
+            }
+            std::copy_n(lastOut.begin(), 4, &(*colors)[i * 4]);
+        }
+    });
+    size_t total = colors->size();
+    for (const Entry& e : cache) total += e.colors->size();
+    while (!cache.empty() && (total > kMaxValues || cache.size() >= 16)) {
+        total -= cache.front().colors->size();
+        cache.erase(cache.begin());
+    }
+    cache.push_back({exact, exact ? std::vector<uint8_t>{} : rgba, width, format, cmyk, gray, colors});
+    return colors;
 }
 
 int PatternTile::prepare(double scale, double angle)
@@ -314,7 +427,7 @@ std::vector<PatternGroup> builtinPatterns()
 Rect fillPattern(Plane& layer, Rect area, const Pattern& pattern, const Mask& selection, const FillOptions& options, bool gray)
 {
     if (!pattern.valid()) return {};
-    if (const std::shared_ptr<const DocumentColor> c = layer.pixels.color(); c && pattern.exact) {
+    if (const std::shared_ptr<const DocumentColor> c = layer.pixels.color(); c && (pattern.exact || patternGrayTransform(*c))) {
         const PatternSampler sampler(pattern, {}, c.get());
         return paintRowsExact(layer, area, selection, options, PaintMix::Fill, [&](int y, int x, int n, PaintColor* out) {
             for (int i = 0; i < n; ++i, ++out) {

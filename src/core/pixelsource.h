@@ -59,6 +59,11 @@ struct PixelClip {
 };
 // La zone r (document) de l'image, son alpha multiplié par la sélection
 PixelClip copyPixels(const Plane& image, Rect r, const Mask& selection);
+// Les valeurs brutes de la copie, ligne par ligne, et son enregistrement (format, profil CMJN, valeurs)
+std::vector<uint8_t> clipBytes(const PixelClip& clip);
+std::vector<uint8_t> encodeClip(const PixelClip& clip);
+std::shared_ptr<const PixelClip> decodeClip(const uint8_t* data, size_t size);
+bool sameClip(const std::shared_ptr<const PixelClip>& a, const std::shared_ptr<const PixelClip>& b); // mêmes valeurs
 // Pose la copie depuis l'origine du calque, dans le format c
 void pastePixels(Plane& layer, const DocumentColor& c, const PixelClip& clip);
 
