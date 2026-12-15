@@ -31,6 +31,9 @@
 #include <functional>
 #include <memory>
 
+namespace updater {
+struct Release;
+}
 namespace ads {
 class CDockManager;
 class CDockWidget;
@@ -114,6 +117,9 @@ public:
     void setSmartFilterVisible(int layer, int index, bool visible); // index −1 : tous les filtres
     void deleteSmartFilter(int layer, int index);
     void resolveSmartFilters(Session* s); // filtres lus dans un fichier : leur calcul reconstruit
+    // Mises à jour (version Windows) : la dernière release de GitHub, puis son installation
+    void checkForUpdates(bool manual);
+    void installUpdate(const updater::Release& release);
     static QStringList stackModeNames();
     void applyMenuCustomization(); // commandes masquées et colorées (onglet Menus)
     void setFontPreviewSize(int size); // Texte › Taille de l'aperçu de la police

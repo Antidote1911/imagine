@@ -18,6 +18,7 @@
 #include "batchdialog.h"
 #include "textstylespanel.h"
 #include "typetaskbar.h"
+#include "updater.h"
 #include "core/frame.h"
 #include "core/smartobject.h"
 #include "core/layermask.h"
@@ -146,6 +147,10 @@
 #include <QDataStream>
 #include <QOpenGLWidget>
 #include <QPainter>
+#include <QAbstractButton>
+#include <QDateTime>
+#include <QProcess>
+#include <QPushButton>
 #include <QRegularExpression>
 #include <QSettings>
 #include <QTextEdit>
@@ -3321,6 +3326,112 @@ void MainWindow::createMenus()
         }
         box.exec();
     });
+#ifdef Q_OS_WIN
+    // Mises à jour : seulement la version Windows (sous Linux, le gestionnaire de paquets ou l'AppImage s'en chargent)
+    help->addSeparator();
+    help->addAction(tr("Rechercher les mises à jour…"), this, [this] { checkForUpdates(true); });
+    QAction* autoUpdate = help->addAction(tr("Rechercher les mises à jour au démarrage"));
+    autoUpdate->setCheckable(true);
+    autoUpdate->setChecked(QSettings().value(QStringLiteral("update/auto"), true).toBool());
+    connect(autoUpdate, &QAction::toggled, this, [](bool on) { QSettings().setValue(QStringLiteral("update/auto"), on); });
+    // Fichiers remplacés par la mise à jour précédente et archive téléchargée : supprimés une fois redémarré
+    updater::removeReplacedFiles(QCoreApplication::applicationDirPath());
+    QDir(updater::workDirectory()).removeRecursively();
+    // Au plus une vérification par jour, quelques secondes après l'ouverture
+    const QDateTime last = QSettings().value(QStringLiteral("update/lastCheck")).toDateTime();
+    if (autoUpdate->isChecked() && (!last.isValid() || last.secsTo(QDateTime::currentDateTimeUtc()) > 24 * 3600))
+        QTimer::singleShot(5000, this, [this] { checkForUpdates(false); });
+#endif
+}
+
+void MainWindow::checkForUpdates(bool manual)
+{
+    auto* checker = new updater::Checker(this);
+    connect(checker, &updater::Checker::available, this, [this, checker, manual](const updater::Release& r) {
+        checker->deleteLater();
+        QSettings().setValue(QStringLiteral("update/lastCheck"), QDateTime::currentDateTimeUtc());
+        if (!manual && QSettings().value(QStringLiteral("update/ignored")).toString() == r.version) return;
+        QMessageBox box(QMessageBox::Information, tr("Mise à jour"),
+                        tr("Imagine %1 est disponible (version installée : %2).").arg(r.version, QCoreApplication::applicationVersion()),
+                        QMessageBox::NoButton, this);
+        box.setObjectName(QStringLiteral("updateBox"));
+        box.setInformativeText(tr("« Installer » télécharge la nouvelle version, remplace celle-ci puis redémarre Imagine."));
+        if (!r.notes.isEmpty()) box.setDetailedText(r.notes);
+        QAbstractButton* install = box.addButton(tr("Installer"), QMessageBox::AcceptRole);
+        QAbstractButton* page = box.addButton(tr("Voir la version"), QMessageBox::HelpRole);
+        QAbstractButton* ignore = box.addButton(tr("Ignorer cette version"), QMessageBox::DestructiveRole);
+        box.addButton(tr("Plus tard"), QMessageBox::RejectRole);
+        box.setDefaultButton(qobject_cast<QPushButton*>(install));
+        box.exec();
+        if (box.clickedButton() == install) installUpdate(r);
+        else if (box.clickedButton() == page) QDesktopServices::openUrl(QUrl(r.pageUrl));
+        else if (box.clickedButton() == ignore) QSettings().setValue(QStringLiteral("update/ignored"), r.version);
+    });
+    connect(checker, &updater::Checker::upToDate, this, [this, checker, manual](const QString& latest) {
+        checker->deleteLater();
+        QSettings().setValue(QStringLiteral("update/lastCheck"), QDateTime::currentDateTimeUtc());
+        if (manual)
+            QMessageBox::information(this, tr("Mise à jour"),
+                                     tr("Imagine est à jour (version %1, dernière publiée : %2).").arg(QCoreApplication::applicationVersion(), latest));
+    });
+    connect(checker, &updater::Checker::failed, this, [this, checker, manual](const QString& error) {
+        checker->deleteLater();
+        if (manual) QMessageBox::warning(this, tr("Mise à jour"), tr("Impossible de vérifier les mises à jour : %1").arg(error));
+    });
+    checker->check();
+}
+
+void MainWindow::installUpdate(const updater::Release& release)
+{
+    const QString appDir = QCoreApplication::applicationDirPath();
+    // Chemin pris avant le remplacement : sous Windows, celui du programme suit son renommage
+    const QString exe = QCoreApplication::applicationFilePath();
+    QString error;
+    // Version installée par l'installateur : le nouvel installateur, lancé en mode silencieux, attend la fermeture
+    // d'Imagine, remplace les fichiers et le relance
+    if (updater::installedBySetup() && !release.setup.url.isEmpty()) {
+        const auto setup = updater::download(release, release.setup, this, &error);
+        if (!setup) {
+            if (!error.isEmpty()) QMessageBox::warning(this, tr("Mise à jour"), error);
+            return;
+        }
+        if (!close()) return; // fermeture refusée (document non enregistré…) : rien n'est installé
+        if (!updater::runSetup(*setup, &error)) QMessageBox::warning(nullptr, tr("Mise à jour"), error);
+        QCoreApplication::quit();
+        return;
+    }
+    // Version portable (zip) ; un dossier en lecture seule (Program Files…) : la page de la version à la place
+    {
+        QFile probe(QDir(appDir).filePath(QStringLiteral(".imagine-write-test")));
+        const bool writable = probe.open(QIODevice::WriteOnly);
+        probe.remove();
+        if (!writable) {
+            if (QMessageBox::question(this, tr("Mise à jour"),
+                                      tr("Le dossier d'Imagine (%1) est en lecture seule : la mise à jour ne peut pas l'installer. "
+                                         "Ouvrir la page de téléchargement ?")
+                                          .arg(QDir::toNativeSeparators(appDir))) == QMessageBox::Yes)
+                QDesktopServices::openUrl(QUrl(release.pageUrl));
+            return;
+        }
+    }
+    const auto zip = updater::download(release, release.zip, this, &error);
+    const auto extracted = zip ? updater::extract(*zip, this, &error) : std::nullopt;
+    if (!extracted) {
+        if (!error.isEmpty()) QMessageBox::warning(this, tr("Mise à jour"), error);
+        return;
+    }
+    if (!updater::replaceInstallation(*extracted, appDir, &error)) {
+        QMessageBox::warning(this, tr("Mise à jour"), tr("Installation annulée, rien n'a été modifié : %1").arg(error));
+        return;
+    }
+    QDir(updater::workDirectory()).removeRecursively();
+    // Les nouveaux fichiers sont en place ; l'ancien programme continue jusqu'à sa fermeture
+    if (!close()) {
+        QMessageBox::information(this, tr("Mise à jour"), tr("Imagine %1 est installé : il sera utilisé au prochain démarrage.").arg(release.version));
+        return;
+    }
+    QProcess::startDetached(exe, {}, appDir);
+    QCoreApplication::quit();
 }
 
 void MainWindow::askDeleteNote(int index)

@@ -86,6 +86,8 @@ jobs:
                 [ -e "$APP/$(basename "$dll")" ] || cp "$dll" "$APP/"
               done
           done
+          # HTTPS (Aide › Rechercher les mises à jour) : un module TLS de Qt doit accompagner l'exécutable
+          compgen -G "$APP/tls/q*backend*.dll" || { echo "module TLS de Qt absent" >&2; exit 1; }
           cp LICENSE-MIT LICENSE-APACHE NOTICE README.md README.fr.md "$APP/"
           mkdir -p "$APP/licenses" && cp licenses/* "$APP/licenses/"
           cd dist && zip -qr "Imagine-$VERSION-windows-x64.zip" Imagine

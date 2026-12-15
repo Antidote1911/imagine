@@ -3,9 +3,11 @@
 ; absolus.)
 ; Installation pour l'utilisateur seul, dans %LOCALAPPDATA%\Programs\Imagine : aucune élévation. Raccourcis sur le
 ; bureau et dans le menu Démarrer ; entrée dans « Applications installées » pour la désinstallation.
+; Mise à jour lancée par Imagine (setup.exe /S /UPDATE) : silencieuse, elle attend la fermeture d'Imagine, garde les
+; raccourcis choisis la première fois et relance Imagine à la fin.
 ;
 ; filelist.sh <dossier Imagine de l'archive> files.nsh
-; makensis -DVERSION=0.4.0 -DSRCDIR=<dossier Imagine> -DFILELIST=files.nsh -DOUTFILE=<setup.exe> imagine.nsi
+; makensis -DVERSION=0.5.0 -DSRCDIR=<dossier Imagine> -DFILELIST=files.nsh -DOUTFILE=<setup.exe> imagine.nsi
 
 !ifndef VERSION | SRCDIR | OUTFILE | FILELIST
   !error "Définir VERSION, SRCDIR, FILELIST et OUTFILE (-DVERSION=… -DSRCDIR=… -DFILELIST=… -DOUTFILE=…)"
@@ -39,6 +41,7 @@ VIAddVersionKey /LANG=0 "LegalCopyright" "MIT OR Apache-2.0"
 !include "MUI2.nsh"
 !include "FileFunc.nsh"
 !include "LogicLib.nsh"
+!include "Sections.nsh"
 
 !define MUI_ICON "./../../resources/imagine.ico"
 !define MUI_UNICON "./../../resources/imagine.ico"
@@ -67,9 +70,13 @@ LangString SecDesktop ${LANG_FRENCH} "Raccourci sur le bureau"
 LangString Description ${LANG_ENGLISH} "Layered image editor"
 LangString Description ${LANG_FRENCH} "Éditeur d'images à calques"
 
-; Attend que imagine.exe ne soit plus utilisé (fichier ouvrable en écriture), puis demande à l'utilisateur.
+Var Update
+
+; Attend que imagine.exe ne soit plus utilisé (fichier ouvrable en écriture) : 60 s au plus (le temps qu'Imagine se
+; ferme après avoir lancé sa mise à jour), puis demande à l'utilisateur.
 !macro WaitForExitBody
   IfFileExists "$INSTDIR\${EXE}" 0 done
+  StrCpy $1 0
   loop:
     ClearErrors
     FileOpen $0 "$INSTDIR\${EXE}" a
@@ -77,8 +84,16 @@ LangString Description ${LANG_FRENCH} "Éditeur d'images à calques"
       FileClose $0
       Goto done
     ${EndIf}
-    MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "$(WaitClose)" /SD IDCANCEL IDRETRY loop
+    IntOp $1 $1 + 1
+    ${If} $1 < 120
+      Sleep 500
+      Goto loop
+    ${EndIf}
+    MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "$(WaitClose)" /SD IDCANCEL IDRETRY retry
     Abort
+  retry:
+    StrCpy $1 0
+    Goto loop
   done:
 !macroend
 Function WaitForExit
@@ -94,6 +109,7 @@ Section "!$(SecApp)" SecApp
   Call WaitForExit
   ; Version précédente : ses DLL (leurs noms changent avec Qt) et les fichiers qu'elle avait installés.
   Delete "$INSTDIR\*.dll"
+  Delete "$INSTDIR\*.imagine-old*"
   !insertmacro RemoveInstalledFiles
 
   SetOutPath "$INSTDIR"
@@ -104,6 +120,9 @@ Section "!$(SecApp)" SecApp
     File /r "${SRCDIR}/*.*"
   !endif
   WriteUninstaller "$INSTDIR\uninstall.exe"
+  ; Raccourcis : refaits par leurs sections, s'ils sont choisis
+  Delete "$SMPROGRAMS\${APP}.lnk"
+  Delete "$DESKTOP\${APP}.lnk"
 
   WriteRegStr HKCU "${REGKEY}" "InstallDir" "$INSTDIR"
   WriteRegStr HKCU "${UNINSTKEY}" "DisplayName" "${APP}"
@@ -130,6 +149,46 @@ Section "$(SecDesktop)" SecDesktop
   SetShellVarContext current
   CreateShortcut "$DESKTOP\${APP}.lnk" "$INSTDIR\${EXE}" "" "$INSTDIR\${EXE}" 0 SW_SHOWNORMAL "" "$(Description)"
 SectionEnd
+
+; Dernière section : retient les choix de raccourcis, puis relance Imagine après une mise à jour lancée par lui
+Section "-Finish"
+  ${If} ${SectionIsSelected} ${SecStart}
+    WriteRegDWORD HKCU "${REGKEY}" "StartMenu" 1
+  ${Else}
+    WriteRegDWORD HKCU "${REGKEY}" "StartMenu" 0
+  ${EndIf}
+  ${If} ${SectionIsSelected} ${SecDesktop}
+    WriteRegDWORD HKCU "${REGKEY}" "Desktop" 1
+  ${Else}
+    WriteRegDWORD HKCU "${REGKEY}" "Desktop" 0
+  ${EndIf}
+  ${If} $Update == 1
+    Exec '"$INSTDIR\${EXE}"'
+  ${EndIf}
+SectionEnd
+
+; Après les sections : .onInit lit leurs numéros (SecStart, SecDesktop)
+Function .onInit
+  ${GetParameters} $0
+  ClearErrors
+  ${GetOptions} $0 "/UPDATE" $1
+  ${IfNot} ${Errors}
+    StrCpy $Update 1
+  ${EndIf}
+  ; Raccourcis : les choix de l'installation précédente (une mise à jour silencieuse les garde)
+  ClearErrors
+  ReadRegDWORD $0 HKCU "${REGKEY}" "StartMenu"
+  ${IfNot} ${Errors}
+  ${AndIf} $0 == 0
+    SectionSetFlags ${SecStart} 0
+  ${EndIf}
+  ClearErrors
+  ReadRegDWORD $0 HKCU "${REGKEY}" "Desktop"
+  ${IfNot} ${Errors}
+  ${AndIf} $0 == 0
+    SectionSetFlags ${SecDesktop} 0
+  ${EndIf}
+FunctionEnd
 
 Section "Uninstall"
   SetShellVarContext current

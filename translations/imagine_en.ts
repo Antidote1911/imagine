@@ -5806,6 +5806,62 @@ Keyboard shortcuts, menus and the toolbar are optional.</translation>
         <translation>on (%1)</translation>
     </message>
     <message>
+        <source>Rechercher les mises à jour…</source>
+        <translation>Check for Updates…</translation>
+    </message>
+    <message>
+        <source>Rechercher les mises à jour au démarrage</source>
+        <translation>Check for Updates at Startup</translation>
+    </message>
+    <message>
+        <source>Mise à jour</source>
+        <translation>Update</translation>
+    </message>
+    <message>
+        <source>Imagine %1 est disponible (version installée : %2).</source>
+        <translation>Imagine %1 is available (installed version: %2).</translation>
+    </message>
+    <message>
+        <source>« Installer » télécharge la nouvelle version, remplace celle-ci puis redémarre Imagine.</source>
+        <translation>“Install” downloads the new version, replaces this one, then restarts Imagine.</translation>
+    </message>
+    <message>
+        <source>Installer</source>
+        <translation>Install</translation>
+    </message>
+    <message>
+        <source>Voir la version</source>
+        <translation>View Release</translation>
+    </message>
+    <message>
+        <source>Ignorer cette version</source>
+        <translation>Skip This Version</translation>
+    </message>
+    <message>
+        <source>Plus tard</source>
+        <translation>Later</translation>
+    </message>
+    <message>
+        <source>Imagine est à jour (version %1, dernière publiée : %2).</source>
+        <translation>Imagine is up to date (version %1, latest release: %2).</translation>
+    </message>
+    <message>
+        <source>Impossible de vérifier les mises à jour : %1</source>
+        <translation>Unable to check for updates: %1</translation>
+    </message>
+    <message>
+        <source>Le dossier d&apos;Imagine (%1) est en lecture seule : la mise à jour ne peut pas l&apos;installer. Ouvrir la page de téléchargement ?</source>
+        <translation>Imagine&apos;s folder (%1) is read-only: the update cannot be installed there. Open the download page?</translation>
+    </message>
+    <message>
+        <source>Installation annulée, rien n&apos;a été modifié : %1</source>
+        <translation>Installation canceled, nothing was changed: %1</translation>
+    </message>
+    <message>
+        <source>Imagine %1 est installé : il sera utilisé au prochain démarrage.</source>
+        <translation>Imagine %1 is installed: it will be used at the next start.</translation>
+    </message>
+    <message>
         <source>Supprimer l&apos;annotation</source>
         <translation>Delete Note</translation>
     </message>
@@ -16524,6 +16580,81 @@ Data points must be set before measurements can be recorded.</translation>
     <message>
         <source>fichier.png</source>
         <translation>file.png</translation>
+    </message>
+</context>
+<context>
+    <name>updater</name>
+    <message>
+        <source>Réponse de GitHub illisible.</source>
+        <translation>Unreadable response from GitHub.</translation>
+    </message>
+    <message>
+        <source>Impossible de créer le dossier de %1.</source>
+        <translation>Unable to create the folder of %1.</translation>
+    </message>
+    <message>
+        <source>Impossible de remplacer %1.</source>
+        <translation>Unable to replace %1.</translation>
+    </message>
+    <message>
+        <source>Impossible de copier %1.</source>
+        <translation>Unable to copy %1.</translation>
+    </message>
+    <message>
+        <source>La version %1 n&apos;a pas de fichier pour Windows.</source>
+        <translation>Release %1 has no file for Windows.</translation>
+    </message>
+    <message>
+        <source>GitHub ne donne pas l&apos;empreinte du fichier : installation refusée.</source>
+        <translation>GitHub does not give the file checksum: installation refused.</translation>
+    </message>
+    <message>
+        <source>Dossier temporaire inaccessible.</source>
+        <translation>Temporary folder unavailable.</translation>
+    </message>
+    <message>
+        <source>Impossible d&apos;écrire %1.</source>
+        <translation>Unable to write %1.</translation>
+    </message>
+    <message>
+        <source>Téléchargement d&apos;Imagine %1…</source>
+        <translation>Downloading Imagine %1…</translation>
+    </message>
+    <message>
+        <source>Annuler</source>
+        <translation>Cancel</translation>
+    </message>
+    <message>
+        <source>Mise à jour</source>
+        <translation>Update</translation>
+    </message>
+    <message>
+        <source>Téléchargement interrompu : %1</source>
+        <translation>Download interrupted: %1</translation>
+    </message>
+    <message>
+        <source>Le fichier téléchargé ne correspond pas à son empreinte SHA-256 : installation refusée.</source>
+        <translation>The downloaded file does not match its SHA-256 checksum: installation refused.</translation>
+    </message>
+    <message>
+        <source>tar.exe introuvable : impossible d&apos;extraire l&apos;archive.</source>
+        <translation>tar.exe not found: unable to extract the archive.</translation>
+    </message>
+    <message>
+        <source>Extraction…</source>
+        <translation>Extracting…</translation>
+    </message>
+    <message>
+        <source>Extraction de l&apos;archive impossible : %1</source>
+        <translation>Unable to extract the archive: %1</translation>
+    </message>
+    <message>
+        <source>L&apos;archive ne contient pas %1.</source>
+        <translation>The archive does not contain %1.</translation>
+    </message>
+    <message>
+        <source>Impossible de lancer l&apos;installateur %1.</source>
+        <translation>Unable to start the installer %1.</translation>
     </message>
 </context>
 </TS>

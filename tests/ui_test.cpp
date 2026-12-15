@@ -30,6 +30,7 @@
 #include "newdocdialog.h"
 #include "canvaswidget.h"
 #include "layerspanel.h"
+#include "updater.h"
 #include "mainwindow.h"
 #include "filterdialogs.h"
 #include "pluginpreview.h"
@@ -7694,6 +7695,65 @@ private slots:
         });
         cmd("layer.layerContentOptions")->trigger();
         QVERIFY(opened);
+    }
+
+    void windowsUpdates()
+    {
+        // Mise à jour de la version Windows (logique commune, testée partout) : versions, lecture de la release,
+        // remplacement des fichiers avec retour en arrière
+        QVERIFY(updater::isNewer(QStringLiteral("v0.5.10"), QStringLiteral("0.5.9")));
+        QVERIFY(!updater::isNewer(QStringLiteral("v0.5.9"), QStringLiteral("0.5.9")));
+        QVERIFY(!updater::isNewer(QStringLiteral("0.4"), QStringLiteral("0.5.9")));
+        QVERIFY(!updater::isNewer(QStringLiteral("nightly"), QStringLiteral("0.5.9")));
+        QString error;
+        const auto r = updater::parseRelease(QByteArray(
+            "{\"tag_name\":\"v1.2.3\",\"html_url\":\"https://example.org/r\",\"body\":\"notes\",\"assets\":["
+            "{\"name\":\"Imagine-1.2.3-linux-x86_64.AppImage\",\"browser_download_url\":\"https://example.org/a\",\"size\":1,\"digest\":\"sha256:00\"},"
+            "{\"name\":\"Imagine-1.2.3-windows-x64.zip\",\"browser_download_url\":\"https://example.org/w\",\"size\":42,\"digest\":\"sha256:ABCD\"},"
+            "{\"name\":\"Imagine-1.2.3-windows-x64-setup.exe\",\"browser_download_url\":\"https://example.org/s\",\"size\":7},"
+            "{\"name\":\"beauty-retouch.wasm\",\"browser_download_url\":\"https://example.org/p\",\"size\":3}]}"),
+                                             &error);
+        QVERIFY(r);
+        QCOMPARE(r->version, QStringLiteral("1.2.3"));
+        QCOMPARE(r->zip.url, QStringLiteral("https://example.org/w"));
+        QCOMPARE(r->zip.size, 42);
+        QCOMPARE(r->zip.sha256, QStringLiteral("abcd"));
+        QCOMPARE(r->setup.url, QStringLiteral("https://example.org/s"));
+        QVERIFY(r->setup.sha256.isEmpty());
+        QCOMPARE(r->pageUrl, QStringLiteral("https://example.org/r"));
+        QCOMPARE(r->notes, QStringLiteral("notes"));
+        QVERIFY(!updater::installedBySetup());
+        QVERIFY(!updater::parseRelease("{}", &error) && !error.isEmpty());
+        // Sans empreinte SHA-256, le téléchargement est refusé avant tout accès au réseau
+        QVERIFY(!updater::download(*r, r->setup, nullptr, &error) && error.contains(QStringLiteral("empreinte")));
+
+        QTemporaryDir from, to;
+        QVERIFY(from.isValid() && to.isValid());
+        const auto write = [](const QString& path, const QByteArray& data) {
+            QDir().mkpath(QFileInfo(path).absolutePath());
+            QFile f(path);
+            return f.open(QIODevice::WriteOnly) && f.write(data) == data.size();
+        };
+        const auto read = [](const QString& path) {
+            QFile f(path);
+            return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray("<absent>");
+        };
+        const QDir src(from.path()), dst(to.path());
+        QVERIFY(write(src.filePath("imagine.exe"), "new") && write(src.filePath("tls/p.dll"), "new p") &&
+                write(dst.filePath("imagine.exe"), "old") && write(dst.filePath("keep.txt"), "keep"));
+        QVERIFY(updater::replaceInstallation(from.path(), to.path(), &error));
+        QCOMPARE(read(dst.filePath("imagine.exe")), QByteArray("new"));
+        QCOMPARE(read(dst.filePath("tls/p.dll")), QByteArray("new p"));
+        QCOMPARE(read(dst.filePath("keep.txt")), QByteArray("keep"));
+        QCOMPARE(read(dst.filePath(QStringLiteral("imagine.exe") + updater::OldSuffix)), QByteArray("old"));
+        updater::removeReplacedFiles(to.path());
+        QVERIFY(!QFileInfo::exists(dst.filePath(QStringLiteral("imagine.exe") + updater::OldSuffix)));
+        // Échec en cours de route (un fichier occupe la place d'un dossier) : tout est remis comme avant
+        QVERIFY(write(src.filePath("imagine.exe"), "newer") && write(src.filePath("keep.txt/inside"), "x"));
+        QVERIFY(!updater::replaceInstallation(from.path(), to.path(), &error) && !error.isEmpty());
+        QCOMPARE(read(dst.filePath("imagine.exe")), QByteArray("new"));
+        QCOMPARE(read(dst.filePath("keep.txt")), QByteArray("keep"));
+        QVERIFY(!QFileInfo::exists(dst.filePath(QStringLiteral("imagine.exe") + updater::OldSuffix)));
     }
 
     void tooltipColors()

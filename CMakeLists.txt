@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(Imagine VERSION 0.4.0 LANGUAGES CXX)
+project(Imagine VERSION 0.5.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -133,7 +133,7 @@ endif()
 
 # ---------------------------------------------------------------- Qt
 set(QT_NO_PRIVATE_MODULE_WARNING ON) # ADS utilise Qt6::GuiPrivate sous Linux
-find_package(Qt6 6.5 REQUIRED COMPONENTS Widgets Svg OpenGL OpenGLWidgets PrintSupport LinguistTools)
+find_package(Qt6 6.5 REQUIRED COMPONENTS Widgets Svg OpenGL OpenGLWidgets PrintSupport Network LinguistTools)
 if(UNIX AND NOT APPLE)
     # Demandé par ADS sous Linux ; paquet séparé depuis Qt 6.9 (avant, Qt6::GuiPrivate vient avec Qt6::Gui)
     find_package(Qt6 QUIET COMPONENTS GuiPrivate)
@@ -177,6 +177,7 @@ add_library(imagine_ui STATIC
     src/ui/actionspanel.h src/ui/actionspanel.cpp
     src/ui/batchdialog.h src/ui/batchdialog.cpp
     src/ui/smartlink.h src/ui/smartobjects.cpp src/ui/smartfilters.cpp
+    src/ui/updater.h src/ui/updater.cpp
     src/ui/textstylespanel.h src/ui/textstylespanel.cpp
     src/ui/fileinfodialog.h src/ui/fileinfodialog.cpp
     src/ui/findreplace.h src/ui/findreplace.cpp
@@ -241,7 +242,7 @@ add_library(imagine_ui STATIC
     src/ui/mainwindow.h   src/ui/mainwindow.cpp
 )
 target_include_directories(imagine_ui PUBLIC src/ui)
-target_link_libraries(imagine_ui PUBLIC imagine_core Qt6::Widgets Qt6::Svg Qt6::OpenGL Qt6::OpenGLWidgets Qt6::PrintSupport ads::qtadvanceddocking-qt6)
+target_link_libraries(imagine_ui PUBLIC imagine_core Qt6::Widgets Qt6::Svg Qt6::OpenGL Qt6::OpenGLWidgets Qt6::PrintSupport Qt6::Network ads::qtadvanceddocking-qt6)
 # Icônes Lucide (licence ISC, licenses/LICENSE-lucide.txt)
 file(GLOB IMAGINE_ICONS CONFIGURE_DEPENDS resources/icons/*.svg)
 qt_add_resources(imagine_ui "icons" PREFIX "/icons" BASE resources/icons FILES ${IMAGINE_ICONS})

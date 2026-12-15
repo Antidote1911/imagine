@@ -26,12 +26,13 @@ Ready-to-use builds are on the [Releases](https://github.com/Antidote1911/imagin
 - **Linux**: `Imagine-<version>-linux-x86_64.AppImage` — make it executable (`chmod +x`) and run it.
 - **Windows**: `Imagine-<version>-windows-x64-setup.exe` — the installer (for the current user, no administrator rights;
   Start menu and desktop shortcuts, uninstall from Installed apps), or `Imagine-<version>-windows-x64.zip` — unzip it
-  anywhere and run `imagine.exe`.
+  anywhere and run `imagine.exe`. On Windows, Imagine checks GitHub for a new version once a day (Help › Check for
+  Updates…): « Install » downloads it, checks its SHA-256 checksum, installs it and restarts Imagine.
 
 The language follows the system on first launch (French if the system is in French, English otherwise);
 change it in Edit › Preferences › Interface › UI Language (takes effect on the next launch).
 
-## Status (version 0.3)
+## Status (version 0.4)
 
 - Interface laid out like Photoshop: options bar, toolbar (all 71 Photoshop tools, all working), complete
   menus in English or French (commands not done yet are greyed out), panels of the "Essentials" workspace with the column of
