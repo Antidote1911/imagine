@@ -6334,7 +6334,8 @@ private slots:
                 auto* edges = d->findChild<QCheckBox*>(QStringLiteral("extras_layerEdges"));
                 QVERIFY(grid && edges);
                 QCOMPARE(grid->isChecked(), gridBefore);
-                QVERIFY(!d->findChild<QCheckBox*>(QStringLiteral("extras_mesh"))->isEnabled()); // Filet : pas encore fait
+                QVERIFY(d->findChild<QCheckBox*>(QStringLiteral("extras_mesh"))->isEnabled()); // Filet : fait
+                QVERIFY(!d->findChild<QCheckBox*>(QStringLiteral("extras_brushPreview"))->isEnabled()); // pas encore fait
                 grid->setChecked(!gridBefore);
                 edges->setChecked(!edgesBefore);
                 seen = true;
@@ -8656,6 +8657,14 @@ private slots:
         density->setCurrentIndex(2);
         QVERIFY(canvas->puppetMesh().verts.size() > normalVerts);
         density->setCurrentIndex(1);
+        // Affichage › Afficher › Filet et la case « Afficher le maillage » vont ensemble
+        QAction* meshCmd = cmd("view.show.mesh");
+        QVERIFY(meshCmd->isEnabled() && meshCmd->isChecked());
+        meshCmd->trigger();
+        QVERIFY(!w.tools().transform.puppet->showMesh);
+        QTRY_VERIFY(!mesh->isChecked());
+        mesh->setChecked(true);
+        QVERIFY(meshCmd->isChecked() && w.tools().transform.puppet->showMesh);
         // Une épingle de plus, supprimée par Alt + clic ; Maj + clic en choisit plusieurs ; Suppr les retire
         click(90, 100);
         QCOMPARE(pins().size(), size_t(3));
@@ -11129,6 +11138,31 @@ private slots:
                 for (int x = 0; x < 40 && !changed; ++x) changed = before.pixel(x, y) != d.layer(0).pixels.pixel(x, y);
             QVERIFY2(changed, id);
             s->undo();
+        }
+        // Affichage › Afficher › Modifier les épingles : décochée, l'épingle de la Galerie d'effets de flou n'est plus
+        // dessinée et un clic ne la déplace pas ; le réglage est retenu
+        {
+            QAction* editPins = w.command(QStringLiteral("view.show.editPins"));
+            QVERIFY(editPins->isEnabled() && editPins->isChecked());
+            const auto placerShot = [&](bool click) {
+                QImage shot;
+                whenDialog(QStringLiteral("Galerie d'effets de flou"), [&shot, click](QDialog* box) {
+                    auto* placer = box->findChild<QWidget*>(QStringLiteral("galleryPlacer"));
+                    if (click) QTest::mouseClick(placer, Qt::LeftButton, {}, QPoint(5, 5));
+                    shot = placer->grab().toImage();
+                    box->reject();
+                });
+                w.command(QStringLiteral("filter.blurGallery.fieldBlur"))->trigger();
+                return shot;
+            };
+            const QImage shown = placerShot(false);
+            editPins->trigger();
+            QVERIFY(!QSettings().value(QStringLiteral("view/editPins")).toBool());
+            const QImage hidden = placerShot(false);
+            QVERIFY(!shown.isNull() && shown != hidden);
+            QCOMPARE(placerShot(true), hidden); // le clic ne place pas d'épingle (rien n'est dessiné non plus)
+            editPins->trigger();
+            QCOMPARE(placerShot(false), shown);
         }
         // Dispersion : une carte rouge pleine (255) décale tout vers la gauche (on lit 10 % × 128 ≈ 13 px à droite) ;
         // un fichier illisible est refusé

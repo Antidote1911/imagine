@@ -11,7 +11,7 @@ l'avancement. On commence par la base (section 0), puis on remonte la liste.
 - `[x]` fait dans Imagine, `[ ]` à faire.
 - Inventaire tiré du dépôt `storytold/photocraft` : catalogue des menus (670 commandes), liste des outils
   (71), tables de formats, `docs/gaps.md`.
-- Avancement : menus 601/676, outils 71/71.
+- Avancement : menus 603/676, outils 71/71.
 
 ## 0. La base
 
@@ -1699,8 +1699,8 @@ de Photoshop, à relire avec un vrai Photoshop français sous les yeux).
 - [x] Annotations
 - [x] Grille de pixels
 - [ ] Aperçu de la forme
-- [ ] Filet
-- [ ] Modifier les épingles
+- [x] Filet
+- [x] Modifier les épingles
 - [x] Tout
 - [x] Options d'affichage des extras…
 

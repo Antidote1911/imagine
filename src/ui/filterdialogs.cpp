@@ -1089,7 +1089,9 @@ public:
     {
         setObjectName(QStringLiteral("galleryPlacer"));
         setFixedSize(image_.isNull() ? QSize(360, 240) : image_.size());
-        setCursor(Qt::CrossCursor);
+        // Affichage › Afficher › Modifier les épingles : décochée, les épingles ne sont ni dessinées ni déplaçables
+        pins_ = QSettings().value(QStringLiteral("view/editPins"), true).toBool();
+        setCursor(pins_ ? Qt::CrossCursor : Qt::ArrowCursor);
     }
 
 protected:
@@ -1099,6 +1101,7 @@ protected:
         p.setRenderHint(QPainter::Antialiasing);
         p.fillRect(rect(), Qt::black);
         p.drawImage(0, 0, image_);
+        if (!pins_) return;
         p.setPen(QPen(Qt::white, 1));
         const double ss = std::min(width(), height());
         const auto at = [this](float x, float y) { return QPointF(x * width(), y * height()); };
@@ -1153,16 +1156,18 @@ protected:
     }
     void mousePressEvent(QMouseEvent* e) override
     {
+        if (!pins_) return;
         press_ = frac(e->position());
         if (s_->current == 3 && !(e->modifiers() & Qt::ShiftModifier)) s_->path.points = {{press_[0], press_[1]}, {press_[0], press_[1]}};
         place(e);
     }
     void mouseMoveEvent(QMouseEvent* e) override
     {
-        if (e->buttons() & Qt::LeftButton) place(e);
+        if (pins_ && (e->buttons() & Qt::LeftButton)) place(e);
     }
 
 private:
+    bool pins_ = true;
     std::array<float, 2> frac(QPointF p) const
     {
         return {std::clamp(static_cast<float>(p.x() / width()), 0.0f, 1.0f), std::clamp(static_cast<float>(p.y() / height()), 0.0f, 1.0f)};

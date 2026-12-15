@@ -546,6 +546,11 @@ void MainWindow::createBars()
     });
     connect(optionsBar_, &OptionsBar::puppetEdited, this, [this] {
         if (CanvasWidget* c = currentCanvas()) c->puppetOptionsChanged();
+        // La case « Afficher le maillage » et Affichage › Afficher › Filet restent d'accord
+        if (QAction* a = command(QStringLiteral("view.show.mesh")); a && tools_.transform.puppet) {
+            const QSignalBlocker block(a);
+            a->setChecked(tools_.transform.puppet->showMesh);
+        }
     });
     connect(optionsBar_, &OptionsBar::puppetRemoveAllRequested, this, [this] {
         if (CanvasWidget* c = currentCanvas()) c->puppetRemoveAll();
@@ -3031,6 +3036,29 @@ void MainWindow::createMenus()
             for (CanvasWidget* c : findChildren<CanvasWidget*>()) c->setShowNotes(on);
         });
         panels.insert(QStringLiteral("view.show.notes"), a);
+    }
+    // Affichage › Afficher › Filet : le maillage de la déformation de la marionnette, la même chose que la case
+    // « Afficher le maillage » de sa barre d'options (réglage retenu)
+    {
+        auto* a = new QAction(this);
+        a->setCheckable(true);
+        a->setChecked(QSettings().value(QStringLiteral("puppet/showMesh"), true).toBool());
+        connect(a, &QAction::toggled, this, [this](bool on) {
+            QSettings().setValue(QStringLiteral("puppet/showMesh"), on);
+            if (tools_.transform.puppet && tools_.transform.puppet->showMesh != on) {
+                tools_.transform.puppet->showMesh = on;
+                if (CanvasWidget* c = currentCanvas()) c->puppetOptionsChanged();
+            }
+        });
+        panels.insert(QStringLiteral("view.show.mesh"), a);
+    }
+    // Affichage › Afficher › Modifier les épingles : les épingles de la Galerie d'effets de flou (réglage retenu)
+    {
+        auto* a = new QAction(this);
+        a->setCheckable(true);
+        a->setChecked(QSettings().value(QStringLiteral("view/editPins"), true).toBool());
+        connect(a, &QAction::toggled, this, [](bool on) { QSettings().setValue(QStringLiteral("view/editPins"), on); });
+        panels.insert(QStringLiteral("view.show.editPins"), a);
     }
     // Affichage › Extras, Règles, Afficher › Grille / Repères, Verrouiller les repères, Magnétisme et ses cibles :
     // cases à cocher, appliquées à toutes les vues par applyExtras()

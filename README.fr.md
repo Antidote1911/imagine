@@ -35,7 +35,7 @@ Au premier lancement, la langue suit celle du système (le français si le syst�
 l'anglais) ; elle se change dans Edition › Préférences › Interface › Langue de l'interface (au prochain
 lancement).
 
-## État (version 0.7)
+## État (version 0.8)
 
 - Interface disposée comme Photoshop : barre d'options, barre d'outils (les 71 outils de Photoshop, tous faits), menus complets
   en français (commandes non faites grisées), panneaux de l'espace de travail « Les indispensables » avec la
@@ -202,7 +202,8 @@ lancement).
 - Edition › Déformation de la marionnette : des épingles sur un maillage posé sur les pixels opaques du calque,
   déformé le plus rigidement possible (Rigide, Normal, Distorsion), avec Densité, Extension, Afficher le maillage,
   profondeur des épingles et rotation fixe (Alt + glisser) ; Alt + clic supprime une épingle, Ctrl+Z revient sur
-  les épingles, Entrée applique
+  les épingles, Entrée applique ; Affichage › Afficher › Filet montre ou masque le maillage, et Affichage › Afficher ›
+  Modifier les épingles masque les épingles de la Galerie d'effets de flou
 - Edition › Déformation de perspective : en mode Disposition, tracer des plans qui suivent la perspective de l'image
   (un coin lâché près du coin d'un autre plan s'y aimante et les lie) ; en mode Déformation, glisser les coins et
   l'image suit ; redressement automatique des arêtes presque verticales et presque horizontales, Maj + clic pour
