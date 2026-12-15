@@ -32,7 +32,7 @@ Ready-to-use builds are on the [Releases](https://github.com/Antidote1911/imagin
 The language follows the system on first launch (French if the system is in French, English otherwise);
 change it in Edit › Preferences › Interface › UI Language (takes effect on the next launch).
 
-## Status (version 0.6)
+## Status (version 0.7)
 
 - Interface laid out like Photoshop: options bar, toolbar (all 71 Photoshop tools, all working), complete
   menus in English or French (commands not done yet are greyed out), panels of the "Essentials" workspace with the column of
@@ -185,6 +185,9 @@ change it in Edit › Preferences › Interface › UI Language (takes effect on
 - Edit › Puppet Warp: pins on a mesh over the layer's opaque pixels, deformed as rigidly as possible (Rigid,
   Normal, Distort), with Density, Expansion, Show Mesh, pin depth and fixed rotation (Alt-drag); Alt-click
   removes a pin, Ctrl+Z steps back through the pins, Enter applies
+- Edit › Perspective Warp: in Layout mode, draw planes along the image's perspective (a corner dropped near another
+  plane's corner snaps and links them); in Warp mode, drag the corners and the image follows; automatic
+  straightening of near-vertical and near-horizontal edges, Shift-click to straighten one edge
 - File › Automate › Crop and Straighten Photos (each photo of a scan opens upright in its own document)
 - Edit › Transform › Warp: Bézier grid with splits, 3 × 3 to 5 × 5 grids and the fifteen warp styles
 - View › Screen Mode: standard, full screen with menu bar, full screen (`F`, `Shift+F`)

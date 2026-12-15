@@ -556,6 +556,19 @@ void MainWindow::createBars()
     connect(optionsBar_, &OptionsBar::puppetRotationRequested, this, [this](bool fixed, double degrees) {
         if (CanvasWidget* c = currentCanvas()) c->puppetSetRotation(fixed ? std::optional<double>(degrees) : std::nullopt);
     });
+    connect(optionsBar_, &OptionsBar::perspectiveModeRequested, this, [this](bool warping) {
+        if (CanvasWidget* c = currentCanvas()) c->perspectiveSetMode(warping);
+    });
+    connect(optionsBar_, &OptionsBar::perspectiveStraightenRequested, this, [this](int how) {
+        if (CanvasWidget* c = currentCanvas()) c->perspectiveStraighten(how == 0 ? img::Straighten::Vertical : how == 1 ? img::Straighten::Horizontal : img::Straighten::Auto);
+    });
+    connect(optionsBar_, &OptionsBar::perspectiveResetRequested, this, [this] {
+        CanvasWidget* c = currentCanvas();
+        if (!c || !c->isPerspectiveWarping()) return;
+        std::vector<img::PerspectivePlane> planes = tools_.transform.perspective->planes;
+        for (auto& p : planes) p.dst = p.src; // Supprimer la déformation : les plans reprennent leur disposition
+        c->perspectiveSetPlanes(std::move(planes), tools_.transform.perspective->selected);
+    });
     connect(optionsBar_, &OptionsBar::cropCommitRequested, this, [this] {
         if (CanvasWidget* c = currentCanvas()) c->commitCrop();
     });
@@ -1870,6 +1883,12 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
              Session* s = idleSession();
              if (!c || !s || c->isStroking() || !s->canPuppetWarp()) return;
              c->beginPuppetWarp();
+         }}},
+        {QStringLiteral("edit.perspectiveWarp"), {[this] {
+             CanvasWidget* c = currentCanvas();
+             Session* s = idleSession();
+             if (!c || !s || c->isStroking() || !s->canPuppetWarp()) return;
+             c->beginPerspectiveWarp();
          }}},
         {QStringLiteral("edit.transform.splitWarpHorizontally"), {[this] { splitWarp(int(img::WarpSplit::Horizontal)); }}},
         {QStringLiteral("edit.transform.splitWarpVertically"), {[this] { splitWarp(int(img::WarpSplit::Vertical)); }}},
@@ -3251,6 +3270,12 @@ void MainWindow::createMenus()
                 // Déformation de la marionnette : Annuler et Rétablir reprennent les épingles (Photoshop)
                 if (undo) c->puppetUndo();
                 else c->puppetRedo();
+                return;
+            }
+            if (c && c->isPerspectiveWarping() && (undo || id == QLatin1String("edit.redo"))) {
+                // Déformation de perspective : de même pour les plans
+                if (undo) c->perspectiveUndo();
+                else c->perspectiveRedo();
                 return;
             }
             if (c && c->isTransforming() && !keepsTransform) {
@@ -6748,6 +6773,10 @@ void MainWindow::updateActions()
         commands_[QStringLiteral("edit.undo")]->setEnabled(!tools_.transform.puppet->undo.empty());
         commands_[QStringLiteral("edit.redo")]->setEnabled(!tools_.transform.puppet->redo.empty());
     }
+    if (CanvasWidget* c = currentCanvas(); c && c->isPerspectiveWarping() && tools_.transform.perspective) {
+        commands_[QStringLiteral("edit.undo")]->setEnabled(!tools_.transform.perspective->undo.empty());
+        commands_[QStringLiteral("edit.redo")]->setEnabled(!tools_.transform.perspective->redo.empty());
+    }
     commands_[QStringLiteral("edit.toggleLastState")]->setEnabled(s && (s->history().canUndo() || s->canToggleBack()));
     commands_[QStringLiteral("file.revert")]->setEnabled(s && !s->path().isEmpty() && s->isModified());
     commands_[QStringLiteral("file.closeOthers")]->setEnabled(tabs_->count() > 1);
@@ -7184,6 +7213,7 @@ void MainWindow::updateActions()
             commands_[QLatin1String(id)]->setEnabled(false);
     // Déformation de la marionnette : un calque de pixels seul, ni arrière-plan ni verrouillé (PhotoCraft)
     if (QAction* a = commands_.value(QStringLiteral("edit.puppetWarp"))) a->setEnabled(s && s->canPuppetWarp());
+    if (QAction* a = commands_.value(QStringLiteral("edit.perspectiveWarp"))) a->setEnabled(s && s->canPuppetWarp());
     // Echelle basée sur le contenu : un calque de pixels seulement (PhotoCraft)
     if (layer && (layer->shape || layer->text || layer->smart)) commands_[QStringLiteral("edit.contentAwareScale")]->setEnabled(false);
     // Supprimer le fractionnement : seulement pendant une déformation fractionnée

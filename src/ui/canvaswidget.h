@@ -161,6 +161,15 @@ public:
     void puppetNudge(QPointF d);              // flèches : déplace les épingles choisies
     void puppetSetPins(std::vector<img::PuppetPin> pins, std::vector<int> selected); // un pas annulable
     const img::PuppetMesh& puppetMesh() const { return puppetMesh_; }
+    // Edition › Déformation de perspective (canvasperspective.cpp) : plans et mode dans ToolState::transform.perspective
+    bool beginPerspectiveWarp();
+    bool isPerspectiveWarping() const;
+    void perspectiveSetMode(bool warping);    // Disposition (false) ou Déformation (true)
+    void perspectiveStraighten(img::Straighten how);
+    void perspectiveRemoveSelected();         // Suppr en mode Disposition
+    bool perspectiveUndo();
+    bool perspectiveRedo();
+    void perspectiveSetPlanes(std::vector<img::PerspectivePlane> planes, int selected); // un pas annulable
 
     // Redessiner : la vue OpenGL, quand elle existe, est redessinée en entier
     void update();
@@ -244,7 +253,7 @@ protected:
     void leaveEvent(QEvent*) override;
 
 private:
-    enum class Drag { None, RedEye, Pan, Zoom, Paint, Pick, Marquee, Lasso, MoveLayer, MoveSelected, MoveOutline, Gradient, Crop, Perspective, PathEdit, Freeform, Transform, Ruler, Patch, Rotate, Sampler, Quick, Count, Note, SelectBrush, Shape, TextBox, TextSelect, ObjectSelect, Slice, Guide, AdjustObject, FrameMove, Puppet };
+    enum class Drag { None, RedEye, Pan, Zoom, Paint, Pick, Marquee, Lasso, MoveLayer, MoveSelected, MoveOutline, Gradient, Crop, Perspective, PathEdit, Freeform, Transform, Ruler, Patch, Rotate, Sampler, Quick, Count, Note, SelectBrush, Shape, TextBox, TextSelect, ObjectSelect, Slice, Guide, AdjustObject, FrameMove, Puppet, PerspectiveWarp };
     // Règles, repères, grille et magnétisme (canvasguides.cpp)
     enum SnapKind { SnapGuides = 1, SnapGrid = 2, SnapLayers = 4, SnapSlices = 8, SnapBounds = 16, SnapAll = 31 };
     int guideDrag_ = -1;      // repère glissé ; -1 : nouveau repère tiré d'une règle
@@ -492,6 +501,20 @@ private:
     void puppetRelease();
     void paintPuppet(QPainter& p, const QTransform& view);
     QCursor puppetCursor(QPointF pos) const;
+    QImage perspectivePreview_;
+    QRectF perspectivePreviewRect_;
+    double perspectivePreviewScale_ = 0;
+    std::vector<img::PerspectivePlane> perspectiveDragStart_;
+    QPointF perspectiveFrom_;
+    std::pair<int, int> perspectiveCorner_{-1, -1};
+    int perspectivePlane_ = -1;
+    bool perspectiveNew_ = false;
+    std::pair<int, int> perspectiveCornerAt(QPointF pos) const;
+    int perspectivePlaneAt(QPointF doc) const;
+    bool perspectivePress(QPointF pos, Qt::KeyboardModifiers mods);
+    void perspectiveMove(QPointF pos, Qt::KeyboardModifiers mods);
+    void perspectiveRelease();
+    void paintPerspective(QPainter& p, const QTransform& view);
     std::optional<img::P2> warpClick_;              // dernier clic sur la grille (document)
     QCursor transformCursor(int part) const;
     void pick(QPointF pos);

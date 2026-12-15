@@ -8693,6 +8693,130 @@ private slots:
         QSettings().remove(QStringLiteral("puppet"));
     }
 
+    void perspectiveWarp()
+    {
+        MainWindow w;
+        w.resize(1600, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(300, 200, true);
+        QTRY_VERIFY(canvas->width() > 50);
+        Session* s = canvas->session();
+        const auto cmd = [&](const char* id) { return w.command(QLatin1String(id)); };
+        const auto label = [&] { return s->history().label(s->history().index()); };
+        const auto at = [&](double x, double y) { return canvas->fromDoc({x, y}).toPoint(); };
+        const auto drag = [&](QPointF a, QPointF b, Qt::KeyboardModifiers mods = {}) {
+            QTest::mousePress(canvas, Qt::LeftButton, mods, at(a.x(), a.y()));
+            for (int k = 1; k <= 4; ++k) {
+                const QPointF p = a + (b - a) * (k / 4.0);
+                QMouseEvent move(QEvent::MouseMove, QPointF(at(p.x(), p.y())), canvas->mapToGlobal(QPointF(at(p.x(), p.y()))), Qt::NoButton, Qt::LeftButton, mods);
+                QApplication::sendEvent(canvas, &move);
+            }
+            QTest::mouseRelease(canvas, Qt::LeftButton, mods, at(b.x(), b.y()));
+        };
+        // Grisée sur l'arrière-plan, comme la marionnette ; active sur un calque de pixels
+        QVERIFY(!cmd("edit.perspectiveWarp")->isEnabled());
+        s->editLayers(
+            [](img::Document& d) {
+                const int i = d.addLayer("Bloc");
+                d.layer(i).pixels.fillRect({0, 0, 200, 100}, {40, 90, 200, 255});
+                return true;
+            },
+            QStringLiteral("Test"));
+        const int layer = s->doc().active();
+        QVERIFY(cmd("edit.perspectiveWarp")->isEnabled());
+        const QImage before = s->render();
+
+        // Disposition : la barre d'options montre Disposition enfoncé, Déformation grisé tant qu'il n'y a pas de plan
+        cmd("edit.perspectiveWarp")->trigger();
+        QVERIFY(canvas->isPerspectiveWarping());
+        auto* layout = w.findChild<QToolButton*>(QStringLiteral("perspectiveLayout"));
+        auto* warp = w.findChild<QToolButton*>(QStringLiteral("perspectiveWarp"));
+        auto* straightV = w.findChild<QToolButton*>(QStringLiteral("perspectiveStraighten0"));
+        auto* reset = w.findChild<QToolButton*>(QStringLiteral("perspectiveReset"));
+        QVERIFY(layout && warp && straightV && reset);
+        QTRY_VERIFY(layout->isVisible());
+        QVERIFY(layout->isChecked() && !warp->isChecked() && !warp->isEnabled() && !straightV->isVisible());
+        const auto& planes = [&]() -> const std::vector<img::PerspectivePlane>& { return w.tools().transform.perspective->planes; };
+
+        // Deux plans : le second tracé contre le premier, son coin s'aimante ; un simple clic ne trace rien
+        drag({0, 0}, {100, 100});
+        QCOMPARE(planes().size(), size_t(1));
+        drag({130, 0}, {200, 100});
+        QCOMPARE(planes().size(), size_t(2));
+        QCOMPARE(img::linkedCorners(planes()).size(), size_t(8));
+        // Ses coins de gauche glissés près de ceux du premier plan s'y aimantent : les plans sont liés
+        drag({130, 0}, {102, 1});
+        drag({130, 100}, {101, 102});
+        QCOMPARE(planes()[1].src[0], (std::array<double, 2>{100, 0}));
+        QCOMPARE(planes()[1].src[3], (std::array<double, 2>{100, 100}));
+        QCOMPARE(img::linkedCorners(planes()).size(), size_t(6));
+        QTest::mouseClick(canvas, Qt::LeftButton, {}, at(250, 150));
+        QCOMPARE(planes().size(), size_t(2));
+        // Ctrl+Z reprend les plans, Ctrl+Maj+Z les rend, sans toucher à l'historique du document
+        QVERIFY(cmd("edit.undo")->isEnabled());
+        cmd("edit.undo")->trigger();
+        QVERIFY(canvas->isPerspectiveWarping());
+        QCOMPARE(planes()[1].src[3], (std::array<double, 2>{130, 100}));
+        cmd("edit.redo")->trigger();
+        QCOMPARE(planes()[1].src[3], (std::array<double, 2>{100, 100}));
+        QCOMPARE(label(), QStringLiteral("Test"));
+        // Un clic dans un plan le choisit ; Suppr le retire, Ctrl+Z le rend
+        QCOMPARE(w.tools().transform.perspective->selected, -1); // le clic hors des plans a vidé le choix
+        QTest::mouseClick(canvas, Qt::LeftButton, {}, at(150, 50));
+        QCOMPARE(w.tools().transform.perspective->selected, 1);
+        QTest::keyClick(canvas, Qt::Key_Delete);
+        QCOMPARE(planes().size(), size_t(1));
+        cmd("edit.undo")->trigger();
+        QCOMPARE(planes().size(), size_t(2));
+
+        // Déformation : le coin commun descend, les deux plans le suivent ; l'aperçu suit
+        warp->click();
+        QVERIFY(w.tools().transform.perspective->warping && warp->isChecked() && straightV->isVisible());
+        QVERIFY(!reset->isEnabled());
+        drag({100, 100}, {120, 140});
+        QCOMPARE(planes()[0].dst[2], (std::array<double, 2>{120, 140}));
+        QCOMPARE(planes()[1].dst[3], (std::array<double, 2>{120, 140}));
+        QCOMPARE(planes()[0].src[2], (std::array<double, 2>{100, 100})); // la disposition ne bouge pas
+        QVERIFY(reset->isEnabled());
+        // Redresser les verticales : l'arête commune redevient verticale
+        straightV->click();
+        QCOMPARE(planes()[0].dst[1][0], planes()[0].dst[2][0]);
+        // Maj + clic sur l'arête du bas du premier plan : elle devient horizontale
+        const auto bottom = [&] { return QPointF((planes()[0].dst[2][0] + planes()[0].dst[3][0]) / 2, (planes()[0].dst[2][1] + planes()[0].dst[3][1]) / 2); };
+        QTest::mouseClick(canvas, Qt::LeftButton, Qt::ShiftModifier, at(bottom().x(), bottom().y()));
+        QCOMPARE(planes()[0].dst[2][1], planes()[0].dst[3][1]);
+        // Supprimer la déformation : les plans reprennent leur disposition ; Ctrl+Z revient
+        reset->click();
+        QVERIFY(img::perspectiveIdentity(planes()));
+        cmd("edit.undo")->trigger();
+        QVERIFY(!img::perspectiveIdentity(planes()));
+        if (const QString dirPath = qEnvironmentVariable("IMAGINE_CAPTURES"); !dirPath.isEmpty()) w.grab().save(dirPath + QStringLiteral("/perspective.png"));
+
+        // Entrée : un seul état « Déformation de perspective » ; le bas du bloc est descendu
+        QTest::keyClick(canvas, Qt::Key_Return);
+        QVERIFY(!canvas->isPerspectiveWarping());
+        QCOMPARE(label(), QStringLiteral("Déformation de perspective"));
+        // Le bas du premier plan est passé de y = 100 à y = 120 (coin commun descendu, puis arête redressée)
+        QCOMPARE(s->doc().layer(layer).pixelAt(50, 115).a, uint8_t(255));
+        QCOMPARE(s->doc().layer(layer).pixelAt(50, 125).a, uint8_t(0));
+        QVERIFY(s->render() != before);
+        cmd("edit.undo")->trigger();
+        QCOMPARE(s->render(), before);
+
+        // Echap : rien ne change ; un plan sans déformation ne crée pas d'état
+        cmd("edit.perspectiveWarp")->trigger();
+        drag({0, 0}, {200, 100});
+        QTest::keyClick(canvas, Qt::Key_Escape);
+        QVERIFY(!canvas->isPerspectiveWarping());
+        QCOMPARE(label(), QStringLiteral("Test"));
+        cmd("edit.perspectiveWarp")->trigger();
+        drag({0, 0}, {200, 100});
+        QTest::keyClick(canvas, Qt::Key_Return);
+        QCOMPARE(label(), QStringLiteral("Test"));
+        QCOMPARE(s->render(), before);
+    }
+
     void frameTool()
     {
         MainWindow w;

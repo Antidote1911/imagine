@@ -110,6 +110,11 @@ signals:
     void puppetRemoveAllRequested();
     void puppetDepthRequested(int delta);
     void puppetRotationRequested(bool fixed, double degrees);
+    // Déformation de perspective : mode Disposition (false) ou Déformation (true), redressement (0 vertical,
+    // 1 horizontal, 2 les deux), Supprimer la déformation
+    void perspectiveModeRequested(bool warping);
+    void perspectiveStraightenRequested(int how);
+    void perspectiveResetRequested();
     void transformCancelRequested();
     void straightenRequested(bool keepSize); // Règle : « Redresser le calque » (Alt : sans recadrer)
     void rulerClearRequested();
@@ -328,6 +333,11 @@ private:
     QDoubleSpinBox* puppetAngle_ = nullptr;
     QToolButton *puppetUp_ = nullptr, *puppetDown_ = nullptr;
     QWidget* puppetPage();
+    QWidget* perspectiveWarpPage_ = nullptr;
+    QToolButton *perspectiveLayout_ = nullptr, *perspectiveWarp_ = nullptr;
+    QList<QToolButton*> perspectiveStraighten_;
+    QToolButton* perspectiveReset_ = nullptr;
+    QWidget* perspectiveWarpPage();
     std::array<QToolButton*, 3> warpSplit_{}; // transversalement, verticalement, horizontalement
     QComboBox *warpGrid_ = nullptr, *warpStyle_ = nullptr;
     QToolButton* warpVertical_ = nullptr;

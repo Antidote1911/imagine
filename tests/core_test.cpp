@@ -53,6 +53,7 @@
 #include "core/filter.h"
 #include "core/filtergallery.h"
 #include "core/puppet.h"
+#include "core/perspectivewarp.h"
 #include "core/retouch.h"
 #include "core/fill.h"
 #include "core/fill.h"
@@ -7162,6 +7163,75 @@ void testPuppetWarp()
     }
 }
 
+void testPerspectiveWarp()
+{
+    using img::PerspectivePlane;
+    const img::Quad left{{{0, 0}, {100, 0}, {100, 100}, {0, 100}}}, right{{{100.3, 0}, {200, 0}, {200, 100}, {100.2, 100}}};
+    // Deux plans qui partagent une arête : leurs coins à moins d'un demi-pixel sont liés
+    std::vector<PerspectivePlane> planes{PerspectivePlane::identity(left), PerspectivePlane::identity(right)};
+    const auto groups = img::linkedCorners(planes);
+    CHECK(groups.size() == 6);
+    CHECK(img::perspectiveIdentity(planes));
+    // Rien n'a bougé : l'identité, dedans comme dehors
+    {
+        const auto m = img::PerspectiveMap::make(planes);
+        CHECK(m.has_value());
+        for (const auto& [x, y] : {std::pair{10.0, 20.0}, std::pair{150.0, 50.0}, std::pair{-30.0, 120.0}}) {
+            const auto [mx, my] = m->map(x, y);
+            CHECK(std::abs(mx - x) < 1e-6 && std::abs(my - y) < 1e-6);
+        }
+    }
+    // Un plan seul : exactement l'homographie de ses coins
+    {
+        PerspectivePlane p = PerspectivePlane::identity(left);
+        p.dst = {{{10, 0}, {90, 10}, {100, 100}, {0, 90}}};
+        const auto m = img::PerspectiveMap::make({p});
+        const auto [x0, y0] = m->map(0, 0);
+        const auto [x2, y2] = m->map(100, 100);
+        CHECK(std::abs(x0 - 10) < 1e-6 && std::abs(y0) < 1e-6 && std::abs(x2 - 100) < 1e-6 && std::abs(y2 - 100) < 1e-6);
+    }
+    // Deux plans : le coin partagé bouge, les deux plans le suivent ; l'arête commune reste continue
+    {
+        std::vector<PerspectivePlane> two = planes;
+        two[0].dst[1] = {110, -10};
+        img::unifyPlanes(two);
+        CHECK(two[1].dst[0] == two[0].dst[1]); // coin lié : une seule arrivée
+        const auto m = img::PerspectiveMap::make(two);
+        for (double t : {0.1, 0.35, 0.6, 0.9}) {
+            const auto a = m->map(100 - 1e-7, 100 * t), b = m->map(100.25 + 1e-7, 100 * t);
+            CHECK(std::hypot(a.first - b.first, a.second - b.second) < 0.6);
+        }
+    }
+    // Redresser : une arête d'arrivée presque horizontale devient horizontale, une presque verticale devient verticale
+    {
+        PerspectivePlane p = PerspectivePlane::identity(left);
+        p.dst = {{{0, 0}, {100, 8}, {104, 100}, {0, 96}}};
+        std::vector<PerspectivePlane> h{p}, v{p}, both{p};
+        img::straightenPlanes(h, img::Straighten::Horizontal);
+        CHECK(h[0].dst[0][1] == h[0].dst[1][1] && h[0].dst[2][1] == h[0].dst[3][1] && h[0].dst[1][0] != h[0].dst[2][0]);
+        img::straightenPlanes(v, img::Straighten::Vertical);
+        CHECK(v[0].dst[1][0] == v[0].dst[2][0] && v[0].dst[0][1] != v[0].dst[1][1]);
+        img::straightenPlanes(both, img::Straighten::Auto);
+        CHECK(both[0].dst[0][1] == both[0].dst[1][1] && both[0].dst[1][0] == both[0].dst[2][0]);
+    }
+    // Un quadrilatère dégénéré : pas d'application
+    CHECK(!img::PerspectiveMap::make({PerspectivePlane::identity({{{0, 0}, {0, 0}, {0, 0}, {0, 0}}})}).has_value());
+    CHECK(!img::PerspectiveMap::make({}).has_value());
+
+    // Les pixels suivent ; le masque lié aussi
+    img::Layer l;
+    l.pixels.fillRect({20, 20, 60, 60}, {10, 120, 230, 255});
+    PerspectivePlane p = PerspectivePlane::identity(left);
+    p.dst = {{{30, 0}, {130, 0}, {130, 100}, {30, 100}}}; // tout glisse de 30 px vers la droite
+    const auto m = img::PerspectiveMap::make({p});
+    const img::Layer moved = img::perspectiveWarpedLayer(l, *m, img::Resample::Bilinear);
+    CHECK(moved.pixelAt(25, 50).a == 0 && moved.pixelAt(55, 50).a == 255 && moved.pixelAt(105, 50).a == 255 && moved.pixelAt(112, 50).a == 0);
+    img::LayerMask mask;
+    mask.pixels.fillRect({20, 20, 10, 10}, {0, 0, 0, 255});
+    img::perspectiveWarpLayerMask(mask, *m, img::Resample::Bilinear);
+    CHECK(mask.value(55, 25) == 0 && mask.value(25, 25) == 255);
+}
+
 void testFilterGallery()
 {
     namespace g = img::gallery;
@@ -7951,6 +8021,7 @@ int main()
     testSmartFilters();
     testFilterGallery();
     testPuppetWarp();
+    testPerspectiveWarp();
     testArtboards();
     testArtboardAndFrameCommands();
     testArtboardExport();

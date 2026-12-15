@@ -11,7 +11,7 @@ l'avancement. On commence par la base (section 0), puis on remonte la liste.
 - `[x]` fait dans Imagine, `[ ]` à faire.
 - Inventaire tiré du dépôt `storytold/photocraft` : catalogue des menus (670 commandes), liste des outils
   (71), tables de formats, `docs/gaps.md`.
-- Avancement : menus 600/676, outils 71/71.
+- Avancement : menus 601/676, outils 71/71.
 
 ## 0. La base
 
@@ -764,6 +764,11 @@ Fait :
       toute image lisible sert de carte (Photoshop n'accepte que les PSD)
 - [ ] Flou de l'objectif : l'aperçu « Plus précis » est grisé ; pas de clic dans l'aperçu pour choisir la distance
       focale
+- [ ] Déformation de perspective (calculs de PhotoCraft : une homographie par plan, raccord aux arêtes partagées) :
+      grisée sur un objet dynamique (Photoshop l'applique en filtre dynamique), un calque de texte, de forme ou de
+      remplissage et sur l'arrière-plan, comme la marionnette ; le masque vectoriel ne suit pas ; pas de poignées sur
+      les arêtes en mode Disposition ni de message d'aide animé ; les plans ne se déplacent pas aux flèches ; les
+      bulles des trois boutons de redressement sont traduites de l'anglais, sans relevé sur un Photoshop français
 - [ ] Déformation de la marionnette (calculs de PhotoCraft : maillage et ARAP) : grisée sur un objet dynamique
       (Photoshop l'applique en filtre dynamique), un calque de texte, de forme ou de remplissage (Photoshop propose
       de pixelliser) et sur l'arrière-plan (PhotoCraft) ; avec une sélection, seuls les pixels sélectionnés se
@@ -1003,7 +1008,7 @@ de Photoshop, à relire avec un vrai Photoshop français sous les yeux).
 - [ ] Remplissage d'après le contenu…
 - [x] Echelle basée sur le contenu — `Ctrl+Alt+Shift+C`
 - [x] Déformation de la marionnette
-- [ ] Déformation de perspective
+- [x] Déformation de perspective
 - [x] Transformation manuelle — `Ctrl+T`
 - [ ] Alignement automatique des calques…
 - [ ] Fusion automatique des calques…

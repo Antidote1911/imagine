@@ -1458,6 +1458,10 @@
         <source>Impossible d&apos;utiliser la déformation de la marionnette : aucun pixel opaque à cette densité et à cette extension.</source>
         <translation>Could not use Puppet Warp: no opaque pixels at this density and expansion.</translation>
     </message>
+    <message>
+        <source>Tracez des plans qui suivent les lignes de l&apos;image, puis passez en mode Déformation.</source>
+        <translation>Draw planes that follow the lines of the image, then switch to Warp mode.</translation>
+    </message>
 </context>
 <context>
     <name>CaptionButton</name>
@@ -9780,6 +9784,38 @@ Do you want to continue?</translation>
         <translation>Bend:</translation>
     </message>
     <message>
+        <source>Disposition</source>
+        <translation>Layout</translation>
+    </message>
+    <message>
+        <source>Déformation</source>
+        <translation>Warp</translation>
+    </message>
+    <message>
+        <source>Redresser automatiquement les segments proches de la verticale</source>
+        <translation>Automatically straighten near vertical line segments</translation>
+    </message>
+    <message>
+        <source>Redresser automatiquement les segments proches de l&apos;horizontale</source>
+        <translation>Automatically level near horizontal line segments</translation>
+    </message>
+    <message>
+        <source>Redresser automatiquement les segments proches de la verticale et de l&apos;horizontale</source>
+        <translation>Automatically straighten and level near vertical and horizontal line segments</translation>
+    </message>
+    <message>
+        <source>Supprimer la déformation</source>
+        <translation>Remove warp</translation>
+    </message>
+    <message>
+        <source>Annuler la déformation de perspective (Echap)</source>
+        <translation>Cancel Perspective Warp (Esc)</translation>
+    </message>
+    <message>
+        <source>Valider la déformation de perspective (Entrée)</source>
+        <translation>Commit Perspective Warp (Enter)</translation>
+    </message>
+    <message>
         <source>Rigide</source>
         <translation>Rigid</translation>
     </message>
@@ -15167,6 +15203,10 @@ Do you want to continue?</translation>
     <message>
         <source>Déformation de la marionnette</source>
         <translation>Puppet Warp</translation>
+    </message>
+    <message>
+        <source>Déformation de perspective</source>
+        <translation>Perspective Warp</translation>
     </message>
     <message>
         <source>Echelle basée sur le contenu</source>

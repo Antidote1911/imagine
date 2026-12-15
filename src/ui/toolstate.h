@@ -13,6 +13,7 @@
 #include "core/perspective.h"
 #include "core/warp.h"
 #include "core/puppet.h"
+#include "core/perspectivewarp.h"
 #include "core/fill.h"
 #include "core/pattern.h"
 #include "core/retouch.h"
@@ -268,6 +269,15 @@ struct TransformState {
         std::vector<std::vector<img::PuppetPin>> undo, redo;
     };
     std::optional<Puppet> puppet;
+    // Edition › Déformation de perspective : les plans, le mode (Disposition ou Déformation), le plan choisi, et les
+    // pas annulables propres à la déformation
+    struct PerspectiveWarp {
+        std::vector<img::PerspectivePlane> planes;
+        bool warping = false;
+        int selected = -1;
+        std::vector<std::vector<img::PerspectivePlane>> undo, redo;
+    };
+    std::optional<PerspectiveWarp> perspective;
 
     // Echelle basée sur le contenu : seules la taille et la position changent ; Quantité (%), Protéger (couche
     // alpha, -1 : Sans), Protéger les tons chair

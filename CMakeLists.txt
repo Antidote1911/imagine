@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(Imagine VERSION 0.6.0 LANGUAGES CXX)
+project(Imagine VERSION 0.7.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -66,6 +66,7 @@ add_library(imagine_core STATIC
     src/core/filter.h     src/core/filter.cpp
     src/core/filtergallery.h src/core/filtergallery.cpp
     src/core/puppet.h src/core/puppet.cpp
+    src/core/perspectivewarp.h src/core/perspectivewarp.cpp
     src/core/json.h       src/core/json.cpp
     src/core/plugin.h     src/core/plugin.cpp
     src/core/filterfactory.h src/core/filterfactory.cpp
@@ -235,7 +236,7 @@ add_library(imagine_ui STATIC
     src/ui/textrender.h src/ui/textrender.cpp
     src/ui/canvastext.cpp
     src/ui/canvasslices.cpp
-    src/ui/canvasguides.cpp src/ui/canvaspuppet.cpp
+    src/ui/canvasguides.cpp src/ui/canvaspuppet.cpp src/ui/canvasperspective.cpp
     src/ui/slicedialogs.h src/ui/slicedialogs.cpp
     src/ui/guidedialogs.h src/ui/guidedialogs.cpp
     src/ui/layerstyledialog.h src/ui/layerstyledialog.cpp

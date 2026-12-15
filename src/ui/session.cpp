@@ -3553,6 +3553,35 @@ void Session::endTransformPuppet(const img::PuppetWarp& w, img::Resample method)
     commit(tr("Déformation de la marionnette"));
 }
 
+void Session::endTransformPerspective(const std::vector<img::PerspectivePlane>& planes, img::Resample method)
+{
+    if (!floating_) return;
+    Floating f = std::move(*floating_);
+    floating_.reset();
+    img::Layer& layer = doc_.layer(f.layer);
+    const QRect before = toQRect(layer.bounds()).united(f.rect);
+    layer = f.original;
+    const auto map = img::PerspectiveMap::make(planes);
+    if (!map || img::perspectiveIdentity(planes)) {
+        emit pixelsChanged(before);
+        emit selectionChanged();
+        return;
+    }
+    const img::Layer moved = img::perspectiveWarpedLayer(f.source, *map, method);
+    if (f.selection.empty()) {
+        layer.pixels = moved.pixels;
+        layer.x = moved.x;
+        layer.y = moved.y;
+        if (layer.mask && layer.mask->linked) img::perspectiveWarpLayerMask(*layer.mask, *map, method); // le masque lié suit
+    } else {
+        img::clearPixels(layer, f.selection.bounds(), f.selection);
+        img::compositeOver(layer, moved);
+    }
+    emit pixelsChanged(before.united(toQRect(moved.bounds())).united(toQRect(layer.bounds())));
+    emit selectionChanged();
+    commit(tr("Déformation de perspective"));
+}
+
 void Session::endContentAwareScale(QRect dst, float amount, int protectChannel, bool skinTones, img::Rgba8 background)
 {
     if (!floating_) return;

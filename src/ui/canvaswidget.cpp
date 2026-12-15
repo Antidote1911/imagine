@@ -829,6 +829,8 @@ void CanvasWidget::updateCursorShape()
     else if (spaceDown_ || tools_->tool == Tool::Hand) setCursor(Qt::OpenHandCursor);
     else if (isPuppetWarping()) {
         if (drag_ == Drag::None) setCursor(puppetCursor(lastPos_));
+    } else if (isPerspectiveWarping()) {
+        if (drag_ == Drag::None) setCursor(perspectiveCornerAt(lastPos_).first >= 0 ? Qt::SizeAllCursor : Qt::CrossCursor);
     } else if (isTransforming()) {
         if (drag_ == Drag::None) setCursor(transformCursor(hover_ ? transformPartAt(lastPos_) : TransformMove));
     } else if (tools_->tool == Tool::Move) setCursor(QCursor(icons::pixmap(QStringLiteral("move"), 22, Qt::white), 11, 11));
@@ -1107,6 +1109,10 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
     // Déformation de la marionnette : le clic est pour les épingles, quel que soit l'outil
     if (isPuppetWarping()) {
         if (puppetPress(pos, mods)) drag_ = Drag::Puppet;
+        return;
+    }
+    if (isPerspectiveWarping()) { // Déformation de perspective : le clic est pour les plans
+        if (perspectivePress(pos, mods)) drag_ = Drag::PerspectiveWarp;
         return;
     }
 
@@ -2140,6 +2146,7 @@ void CanvasWidget::pointerMove(QPointF pos, double pressure, Qt::KeyboardModifie
         dragTransform(toDoc(pos), mods);
         break;
     case Drag::Puppet: puppetMove(pos, mods); break;
+    case Drag::PerspectiveWarp: perspectiveMove(pos, mods); break;
     case Drag::Lasso:
         currentDoc_ = toDoc(pos);
         if (path_.empty() || path_.back() != currentDoc_) path_.push_back(currentDoc_);
@@ -2263,6 +2270,11 @@ void CanvasWidget::pointerRelease()
     if (drag_ == Drag::Puppet) {
         drag_ = Drag::None;
         if (isPuppetWarping()) puppetRelease();
+        return;
+    }
+    if (drag_ == Drag::PerspectiveWarp) {
+        drag_ = Drag::None;
+        if (isPerspectiveWarping()) perspectiveRelease();
         return;
     }
     const Drag was = drag_;
@@ -3082,6 +3094,12 @@ void CanvasWidget::commitTransform()
         session_->endTransformPuppet(w, t.method);
         puppetSolver_.reset();
         puppetPreview_ = QImage();
+    } else if (t.perspective) {
+        const std::vector<img::PerspectivePlane> planes = t.perspective->planes;
+        t.perspective.reset();
+        if (drag_ == Drag::PerspectiveWarp) drag_ = Drag::None;
+        session_->endTransformPerspective(planes, t.method);
+        perspectivePreview_ = QImage();
     } else if (t.contentAware) {
         const QRect dst = QRectF(t.map(t.box.topLeft()), t.map(t.box.bottomRight())).normalized().toRect();
         const QColor bg = tools_->background;
@@ -3117,9 +3135,11 @@ void CanvasWidget::commitTransform()
 void CanvasWidget::cancelTransform()
 {
     if (!isTransforming()) return;
-    if (drag_ == Drag::Transform || drag_ == Drag::Puppet) drag_ = Drag::None;
+    if (drag_ == Drag::Transform || drag_ == Drag::Puppet || drag_ == Drag::PerspectiveWarp) drag_ = Drag::None;
     tools_->transform.active = false;
     tools_->transform.puppet.reset();
+    tools_->transform.perspective.reset();
+    perspectivePreview_ = QImage();
     puppetSolver_.reset();
     puppetPreview_ = QImage();
     session_->endTransform(nullptr, tools_->transform.method);
@@ -3556,6 +3576,10 @@ void CanvasWidget::paintTransform(QPainter& p)
         paintPuppet(p, QTransform::fromScale(zoom_, zoom_) * QTransform::fromTranslate(offset_.x(), offset_.y()));
         return;
     }
+    if (t.perspective) {
+        paintPerspective(p, QTransform::fromScale(zoom_, zoom_) * QTransform::fromTranslate(offset_.x(), offset_.y()));
+        return;
+    }
     if (t.warp) {
         paintWarp(p, QTransform::fromScale(zoom_, zoom_) * QTransform::fromTranslate(offset_.x(), offset_.y()));
         return;
@@ -3632,7 +3656,7 @@ bool CanvasWidget::event(QEvent* e)
     if (e->type() == QEvent::ShortcutOverride && isTransforming()) {
         const int key = static_cast<QKeyEvent*>(e)->key();
         if (key == Qt::Key_Return || key == Qt::Key_Enter || key == Qt::Key_Escape || key == Qt::Key_Left || key == Qt::Key_Right ||
-            key == Qt::Key_Up || key == Qt::Key_Down || (isPuppetWarping() && (key == Qt::Key_Delete || key == Qt::Key_Backspace))) {
+            key == Qt::Key_Up || key == Qt::Key_Down || ((isPuppetWarping() || isPerspectiveWarping()) && (key == Qt::Key_Delete || key == Qt::Key_Backspace))) {
             e->accept();
             return true;
         }
@@ -3859,7 +3883,7 @@ void CanvasWidget::mouseDoubleClickEvent(QMouseEvent* e)
             return;
         }
     }
-    if (isPuppetWarping()) { // marionnette : un double-clic est un clic de plus (Photoshop ne valide pas)
+    if (isPuppetWarping() || isPerspectiveWarping()) { // un double-clic est un clic de plus (Photoshop ne valide pas)
         pointerPress(unrotate(e->position()), 1.0, e->button(), e->modifiers(), false);
         return;
     }
@@ -3945,6 +3969,16 @@ void CanvasWidget::keyPressEvent(QKeyEvent* e)
         updateCursorShape();
         update();
         return;
+    }
+    if (isPerspectiveWarping() && drag_ == Drag::None) {
+        switch (e->key()) {
+        case Qt::Key_Return:
+        case Qt::Key_Enter: commitTransform(); return;
+        case Qt::Key_Escape: cancelTransform(); return;
+        case Qt::Key_Delete:
+        case Qt::Key_Backspace: perspectiveRemoveSelected(); return;
+        default: return; // pas de flèches : les plans ne se déplacent qu'à la souris
+        }
     }
     if (isPuppetWarping() && drag_ == Drag::None) {
         const double step = (e->modifiers() & Qt::ShiftModifier) ? 10 : 1;

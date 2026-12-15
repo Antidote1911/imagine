@@ -10,6 +10,7 @@
 #include "core/perspective.h"
 #include "core/warp.h"
 #include "core/puppet.h"
+#include "core/perspectivewarp.h"
 #include "core/seamcarve.h"
 #include "core/renderart.h"
 #include "core/fill.h"
@@ -692,8 +693,10 @@ public:
     // le masque de fusion lié suit
     const img::Layer& floatingSource() const { return floating_->source; }
     void endTransformPuppet(const img::PuppetWarp& w, img::Resample method);
-    // Le calque actif peut-il passer par la marionnette (un calque de pixels, ni arrière-plan ni verrouillé)
+    // Le calque actif peut-il passer par la marionnette ou la déformation de perspective (un calque de pixels seul,
+    // ni arrière-plan ni verrouillé)
     bool canPuppetWarp() const;
+    void endTransformPerspective(const std::vector<img::PerspectivePlane>& planes, img::Resample method);
     // Edition › Echelle basée sur le contenu (règles de PhotoCraft) : les pixels flottants (la sélection, sinon
     // le contenu du calque) passent à dst par coutures ; leur place est vidée comme par Effacer (la couleur
     // d'arrière-plan sur l'arrière-plan). protectChannel : une couche alpha du document, ou -1

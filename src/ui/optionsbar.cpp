@@ -12,6 +12,7 @@
 #include "icons.h"
 
 #include <QBoxLayout>
+#include <QButtonGroup>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QStandardItemModel>
@@ -229,6 +230,7 @@ OptionsBar::OptionsBar(ToolState* tools, QWidget* parent) : QToolBar(tr("Options
     stack_->addWidget(transform_ = transformPage());
     stack_->addWidget(warp_ = warpPage());
     stack_->addWidget(puppet_ = puppetPage());
+    stack_->addWidget(perspectiveWarpPage_ = perspectiveWarpPage());
     stack_->addWidget(bucket_ = bucketPage());
     stack_->addWidget(magicEraser_ = magicEraserPage());
     stack_->addWidget(redEye_ = redEyePage());
@@ -2269,6 +2271,56 @@ QWidget* OptionsBar::warpPage()
 
 // Déformation de la marionnette, dans l'ordre de Photoshop : Mode, Densité, Extension, Afficher le maillage,
 // Profondeur des épingles, Rotation ; puis Supprimer toutes les épingles, Annuler, Valider
+// Edition › Déformation de perspective : Disposition et Déformation (boutons de texte, l'un enfoncé), puis en mode
+// Déformation les trois redressements automatiques, Supprimer la déformation, Annuler et Valider
+QWidget* OptionsBar::perspectiveWarpPage()
+{
+    auto* w = new QWidget;
+    QHBoxLayout* l = row(w);
+    auto* group = new QButtonGroup(w);
+    const auto modeButton = [&](const QString& text, const char* name) {
+        auto* b = new QToolButton;
+        b->setText(text);
+        b->setObjectName(QLatin1String(name));
+        b->setCheckable(true);
+        b->setAutoRaise(true);
+        group->addButton(b);
+        l->addWidget(b);
+        return b;
+    };
+    perspectiveLayout_ = modeButton(tr("Disposition"), "perspectiveLayout");
+    perspectiveWarp_ = modeButton(tr("Déformation"), "perspectiveWarp");
+    l->addWidget(separator());
+    const std::array<std::pair<const char*, QString>, 3> straighten{{
+        {"align-center-vertical", tr("Redresser automatiquement les segments proches de la verticale")},
+        {"align-center-horizontal", tr("Redresser automatiquement les segments proches de l'horizontale")},
+        {"grid-2x2", tr("Redresser automatiquement les segments proches de la verticale et de l'horizontale")},
+    }};
+    for (int i = 0; i < 3; ++i) {
+        QToolButton* b = iconButton(straighten[static_cast<size_t>(i)].first, straighten[static_cast<size_t>(i)].second, true);
+        b->setObjectName(QStringLiteral("perspectiveStraighten%1").arg(i));
+        connect(b, &QToolButton::clicked, this, [this, i] { emit perspectiveStraightenRequested(i); });
+        perspectiveStraighten_ << b;
+        l->addWidget(b);
+    }
+    l->addStretch();
+    perspectiveReset_ = iconButton("rotate-ccw", tr("Supprimer la déformation"), true);
+    perspectiveReset_->setObjectName(QStringLiteral("perspectiveReset"));
+    QToolButton* cancel = iconButton("ban", tr("Annuler la déformation de perspective (Echap)"), true);
+    QToolButton* commit = iconButton("check", tr("Valider la déformation de perspective (Entrée)"), true);
+    cancel->setObjectName(QStringLiteral("perspectiveCancel"));
+    commit->setObjectName(QStringLiteral("perspectiveCommit"));
+    l->addWidget(perspectiveReset_);
+    l->addWidget(cancel);
+    l->addWidget(commit);
+    connect(perspectiveLayout_, &QToolButton::clicked, this, [this] { emit perspectiveModeRequested(false); });
+    connect(perspectiveWarp_, &QToolButton::clicked, this, [this] { emit perspectiveModeRequested(true); });
+    connect(perspectiveReset_, &QToolButton::clicked, this, &OptionsBar::perspectiveResetRequested);
+    connect(cancel, &QToolButton::clicked, this, &OptionsBar::transformCancelRequested);
+    connect(commit, &QToolButton::clicked, this, &OptionsBar::transformCommitRequested);
+    return w;
+}
+
 QWidget* OptionsBar::puppetPage()
 {
     auto* w = new QWidget;
@@ -4042,8 +4094,21 @@ void OptionsBar::refresh()
         puppetAngle_->setEnabled(fixed);
         puppetAngle_->setValue(fixed ? std::remainder(*first->rotate, 360.0) : 0);
     }
+    if (t.perspective && perspectiveLayout_) {
+        const TransformState::PerspectiveWarp& pw = *t.perspective;
+        perspectiveLayout_->setChecked(!pw.warping);
+        perspectiveWarp_->setChecked(pw.warping);
+        perspectiveWarp_->setEnabled(!pw.planes.empty()); // il faut un plan pour déformer
+        for (QToolButton* b : std::as_const(perspectiveStraighten_)) b->setVisible(pw.warping);
+        perspectiveReset_->setEnabled(pw.warping && !img::perspectiveIdentity(pw.planes));
+    }
     syncing_ = false;
 
+    if (t.active && t.perspective) {
+        stack_->setCurrentWidget(perspectiveWarpPage_);
+        toolIcon_->setIcon(icons::get(QStringLiteral("grid-2x2")));
+        return;
+    }
     if (t.active && t.puppet) {
         stack_->setCurrentWidget(puppet_);
         toolIcon_->setIcon(icons::get(QStringLiteral("pin")));
