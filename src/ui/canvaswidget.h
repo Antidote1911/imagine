@@ -434,6 +434,7 @@ private:
     enum class Refusal { Hidden, Locked, Group, SourceGroup, TargetGroup, Content };
     void refuse(Tool tool, Refusal why);
     static QString formatRefusal(Tool tool, img::PixelFormat f);
+    bool ownPalette() const;
     // Sélection d'objet : glisser en cours (document), points du lasso, mode de sélection au départ
     QPointF objStart_, objEnd_;
     std::vector<QPointF> objPoints_;

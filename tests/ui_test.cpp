@@ -18306,6 +18306,121 @@ private slots:
         s->setUnsaved(false);
     }
 
+    // Copier puis Coller, d'un document 16 bits CMJN à l'autre et sur place : les encres mêmes ; une image venue
+    // d'ailleurs entre-temps n'est pas confondue avec la copie
+    void pasteKeepsDepth()
+    {
+        MainWindow w;
+        const auto inks = [&](float first) {
+            Session* s = w.newDocument(40, 30, false)->session();
+            w.command(QStringLiteral("image.mode.cmyk"))->trigger();
+            w.command(QStringLiteral("image.mode.bits16"))->trigger();
+            std::vector<float> px;
+            for (int i = 0; i < 40 * 30; ++i) px.insert(px.end(), {first, .2345f, .3456f, .4567f, 1.f});
+            img::writeNative(s->doc().layer(0).pixels, s->doc().color, s->doc().bounds(), px.data());
+            s->pixelsChanged(QRect(0, 0, 40, 30));
+            s->commit(QStringLiteral("Image"));
+            return s;
+        };
+        const auto at = [](Session* s, int x, int y) {
+            std::array<float, 5> v{};
+            const img::Layer& l = *s->doc().activeLayer();
+            img::readNative(l.pixels, s->doc().color, {x - l.x, y - l.y, 1, 1}, v.data());
+            return v;
+        };
+        Session* a = inks(.1234f);
+        a->doc().setSelection(img::Mask::rect(40, 30, {5, 6, 12, 10}));
+        emit a->selectionChanged();
+        w.command(QStringLiteral("edit.copy"))->trigger();
+        const auto from = at(a, 8, 8);
+        w.command(QStringLiteral("edit.pasteSpecial.pasteInPlace"))->trigger();
+        QCOMPARE(a->doc().layerCount(), 2);
+        QVERIFY(at(a, 8, 8) == from && at(a, 2, 2)[4] == 0);
+        Session* b = inks(.9f);
+        w.command(QStringLiteral("edit.pasteSpecial.pasteInPlace"))->trigger();
+        QCOMPARE(b->doc().layerCount(), 2);
+        QVERIFY(at(b, 8, 8) == from);
+        // Copier avec fusion
+        b->doc().setSelection(img::Mask::rect(40, 30, {5, 6, 12, 10}));
+        emit b->selectionChanged();
+        w.command(QStringLiteral("edit.copyMerged"))->trigger();
+        w.command(QStringLiteral("edit.pasteSpecial.pasteInPlace"))->trigger();
+        for (size_t c = 0; c < 5; ++c) QVERIFY(std::abs(at(b, 8, 8)[c] - from[c]) < 2e-5f);
+        // Le presse-papiers change : l'image du système est collée
+        QImage white(12, 10, QImage::Format_ARGB32);
+        white.fill(Qt::white);
+        QApplication::clipboard()->setImage(white);
+        w.command(QStringLiteral("edit.paste"))->trigger();
+        const img::Layer& l = *b->doc().activeLayer();
+        QVERIFY(at(b, l.x + 4, l.y + 4)[3] < .02f);
+    }
+
+    // Utiliser comme motif, dans un document CMJN 16 bits : Remplir, le Tampon de motif et la Pièce rendent ses encres. Un
+    // motif pris dans une image en couleurs indexées se tamponne dans une image de même palette, et pas les autres
+    void patternKeepsDepth()
+    {
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(60, 40, false);
+        QTRY_VERIFY(canvas->width() > 50);
+        Session* s = canvas->session();
+        w.command(QStringLiteral("image.mode.cmyk"))->trigger();
+        w.command(QStringLiteral("image.mode.bits16"))->trigger();
+        const auto paint = [&](std::array<float, 5> ink) {
+            std::vector<float> px;
+            for (int i = 0; i < 60 * 40; ++i) px.insert(px.end(), ink.begin(), ink.end());
+            img::writeNative(s->doc().layer(0).pixels, s->doc().color, s->doc().bounds(), px.data());
+            s->pixelsChanged(QRect(0, 0, 60, 40));
+            s->commit(QStringLiteral("Image"));
+        };
+        const auto at = [&](int x, int y) {
+            std::array<float, 5> v{};
+            img::readNative(s->doc().layer(0).pixels, s->doc().color, {x, y, 1, 1}, v.data());
+            return v;
+        };
+        const auto same = [](const std::array<float, 5>& a, const std::array<float, 5>& b) {
+            for (size_t c = 0; c < 5; ++c)
+                if (std::abs(a[c] - b[c]) > 3e-5f) return false;
+            return true;
+        };
+        const std::array<float, 5> ink{.1234f, .2345f, .3456f, .4567f, 1}, other{.7f, .1f, .2f, .05f, 1};
+        paint(ink);
+        const std::optional<img::Pattern> pattern = s->patternFromImage();
+        QVERIFY(pattern && pattern->exact && !pattern->table);
+        paint(other);
+        s->fill({}, {}, QStringLiteral("Remplir"), &*pattern);
+        QVERIFY(same(at(30, 20), ink));
+        s->undo();
+        QVERIFY(same(at(30, 20), other));
+        w.setTool(Tool::PatternStamp);
+        auto& t = w.tools();
+        t.pattern = *pattern;
+        t.patternStampPattern = *pattern;
+        t.patternStamp.size = 16;
+        t.patternStamp.hardness = 1;
+        const auto click = [&](int x, int y) { QTest::mouseClick(canvas, Qt::LeftButton, {}, canvas->fromDoc({x + .5, y + .5}).toPoint()); };
+        click(30, 20);
+        QVERIFY(same(at(30, 20), ink) && same(at(3, 3), other));
+        s->undo();
+
+        // Couleurs indexées
+        QSignalSpy refused(canvas, &CanvasWidget::refused);
+        disconnect(canvas, &CanvasWidget::refused, &w, nullptr);
+        auto table = std::make_shared<img::ColorTable>();
+        table->colors = {{0, 0, 0}, {255, 255, 255}};
+        s->doc().color = img::DocumentColor{.format = {img::ColorMode::Indexed, img::SampleType::U8}};
+        s->doc().color.table = table;
+        click(30, 20);
+        QCOMPARE(refused.count(), 1);
+        img::Pattern own{"à moi", 1, 1, {255, 255, 255, 255}};
+        own.table = std::make_shared<const img::ColorTable>(*table);
+        t.patternStampPattern = own;
+        click(30, 20);
+        QCOMPARE(refused.count(), 1);
+    }
+
     // Tous les outils de retouche, à la souris, hors du RVB 8 bits : des valeurs plus fines que 1/255, et rien d'autre de touché
     void retouchKeepsDepth()
     {

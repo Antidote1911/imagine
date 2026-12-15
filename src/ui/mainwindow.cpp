@@ -5239,6 +5239,18 @@ static std::vector<int> chosenComponents(const CanvasWidget* c, Tool tool)
     return c && (tool == Tool::PathSelection || tool == Tool::DirectSelection) ? c->selectedComponents() : std::vector<int>();
 }
 
+// Valeurs exactes de la dernière copie (16 et 32 bits, CMJN, Lab, gris), communes aux fenêtres d'Imagine
+struct ExactClip {
+    img::PixelClip pixels;
+    int id = 0;
+};
+static ExactClip& exactClip()
+{
+    static ExactClip clip;
+    return clip;
+}
+static QByteArray clipTag() { return QByteArray::number(QCoreApplication::applicationPid()) + '-' + QByteArray::number(exactClip().id); }
+
 void MainWindow::copy(bool merged)
 {
     Session* s = currentSession();
@@ -5255,7 +5267,9 @@ void MainWindow::copy(bool merged)
     // L'image (alpha droit, pour les autres logiciels) et sa position, que seul Imagine relit
     auto* data = new QMimeData;
     data->setImageData(image.convertToFormat(QImage::Format_ARGB32));
-    data->setData(QLatin1String(kOriginMime), QByteArray::number(origin.x()) + ' ' + QByteArray::number(origin.y()));
+    // Le troisième nombre dit quelles valeurs exactes vont avec l'image, si le presse-papiers n'a pas changé depuis
+    exactClip() = {s->copyExact(merged), exactClip().id + 1};
+    data->setData(QLatin1String(kOriginMime), QByteArray::number(origin.x()) + ' ' + QByteArray::number(origin.y()) + ' ' + clipTag());
     QApplication::clipboard()->setMimeData(data);
 }
 
@@ -5283,7 +5297,7 @@ void MainWindow::paste(bool inPlace, int into)
     QPoint at;
     const QMimeData* data = QApplication::clipboard()->mimeData();
     const QList<QByteArray> origin = data ? data->data(QLatin1String(kOriginMime)).split(' ') : QList<QByteArray>();
-    if (inPlace && origin.size() == 2) {
+    if (inPlace && origin.size() >= 2) {
         at = QPoint(origin[0].toInt(), origin[1].toInt()); // l'image vient d'Imagine : elle retrouve sa place
     } else {
         // Centrée sur la sélection s'il y en a une, sinon sur la partie visible du document
@@ -5293,7 +5307,7 @@ void MainWindow::paste(bool inPlace, int into)
         at = QPoint(static_cast<int>(std::lround(target.center().x() - image.width() / 2.0)),
                     static_cast<int>(std::lround(target.center().y() - image.height() / 2.0)));
     }
-    s->pasteImage(image, at, into);
+    s->pasteImage(image, at, into, origin.size() == 3 && origin[2] == clipTag() ? &exactClip().pixels : nullptr);
 }
 
 void MainWindow::layerVia(bool cut)
@@ -6914,6 +6928,7 @@ void MainWindow::purge(int what)
     if (what == 1 || what == 3) {
         styleClipboard_.reset();
         if (const QMimeData* m = QApplication::clipboard()->mimeData(); m && m->hasImage()) QApplication::clipboard()->clear();
+        exactClip().pixels = {};
     }
     if (what == 2 || what == 3)
         for (int i = 0; i < tabs_->count(); ++i)

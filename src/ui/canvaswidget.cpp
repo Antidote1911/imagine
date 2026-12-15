@@ -1317,6 +1317,13 @@ void CanvasWidget::refuse(Tool tool, Refusal why)
     else emit refused(text);
 }
 
+// Le motif du tampon vient d'une image en couleurs indexées de la même palette (PhotoCraft)
+bool CanvasWidget::ownPalette() const
+{
+    const auto &mine = session_->doc().color.table, &its = tools_->stampPattern().table;
+    return mine && its && mine->colors == its->colors;
+}
+
 // Refus de PhotoCraft selon le mode et la profondeur du document ; vide : l'outil travaille
 QString CanvasWidget::formatRefusal(Tool tool, img::PixelFormat f)
 {
@@ -1888,7 +1895,7 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
         return;
     }
     if ((tools_->painting() || fills) && !session_->grayTarget())
-        if (const QString why = formatRefusal(tools_->tool, session_->doc().color.format); !why.isEmpty()) {
+        if (const QString why = formatRefusal(tools_->tool, session_->doc().color.format); !why.isEmpty() && !(tools_->tool == Tool::PatternStamp && ownPalette())) {
             emit refused(why);
             return;
         }
@@ -2061,7 +2068,7 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
         if (patternSource) {
             // Motif répété depuis l'origine du document (« Aligné ») ou depuis le début du trait
             const int ox = aligned ? 0 : static_cast<int>(std::floor(docPos.x())), oy = aligned ? 0 : static_cast<int>(std::floor(docPos.y()));
-            source = [pattern = tools_->pattern, ox, oy](int x, int y) { return pattern.at(x - ox, y - oy); };
+            source = img::patternSource(tools_->pattern, {.x = static_cast<double>(ox), .y = static_cast<double>(oy)}, session_->paintTarget()->pixels.color(), session_->grayTarget());
         } else {
             source = cloneMapping(cloneReader(sourceSession, sample, healing ? tools_->heal.ignoreAdjustments : c.ignoreAdjustments), slot, *slot.source + off);
         }
@@ -2248,14 +2255,25 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
             place.x = img::patternStrokeOrigin(std::floor(docPos.x()), pattern.width);
             place.y = img::patternStrokeOrigin(std::floor(docPos.y()), pattern.height);
         }
-        const auto paintOf = [mask](img::Rgba8 c) {
-            if (!mask || c.a == 0) return c;
-            const auto un = [&c](uint8_t v) { return static_cast<uint8_t>(std::min(255, (v * 255 + c.a / 2) / c.a)); };
-            return img::maskGray({un(c.r), un(c.g), un(c.b), 255});
-        };
-        auto sampler = std::make_shared<img::PatternSampler>(pattern, place);
-        if (tools_->patternImpressionist) stroke_->setDabColor([sampler, paintOf](float x, float y) { return paintOf(sampler->dabColor(x, y)); });
-        else stroke_->setSource([sampler, paintOf](int x, int y) { return paintOf(sampler->at(x, y)); });
+        const std::shared_ptr<const img::DocumentColor> exact = session_->paintTarget()->pixels.color();
+        if (tools_->patternImpressionist) {
+            // Un masque prend le gris du motif, opaque
+            const auto sampler = std::make_shared<const img::PatternSampler>(pattern, place, exact.get());
+            const auto paintOf = [mask](img::Rgba8 c) {
+                if (!mask || c.a == 0) return c;
+                const auto un = [&c](uint8_t v) { return static_cast<uint8_t>(std::min(255, (v * 255 + c.a / 2) / c.a)); };
+                return img::maskGray({un(c.r), un(c.g), un(c.b), 255});
+            };
+            img::BrushStroke::ExactDabColor deep;
+            if (exact)
+                deep = [sampler, mask, alpha = exact->format.colors()](float x, float y, float* px) {
+                    sampler->dabRead(x, y, px);
+                    if (mask && px[alpha] > 0) px[alpha] = 1;
+                };
+            stroke_->setDabColor([sampler, paintOf](float x, float y) { return paintOf(sampler->dabColor(x, y)); }, deep);
+        } else {
+            stroke_->setSource(img::patternSource(pattern, place, exact, mask));
+        }
     }
     drag_ = Drag::Paint;
     session_->notifyPixels(toQRect(stroke_->begin(static_cast<float>(docPos.x()), static_cast<float>(docPos.y()), static_cast<float>(pressure))));

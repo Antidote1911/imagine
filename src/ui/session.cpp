@@ -2488,6 +2488,16 @@ QImage Session::copyImage(bool merged, QPoint* topLeft) const
     return out;
 }
 
+img::PixelClip Session::copyExact(bool merged) const
+{
+    if (doc_.color.format.plainRgb8() || doc_.layers().empty() || !doc_.hasSelection()) return {};
+    const img::Rect r = doc_.selection().bounds();
+    if (merged) return img::copyPixels(visibleImage(), r, doc_.selection());
+    if (grayTarget()) return img::copyPixels(*const_cast<Session*>(this)->paintTarget(), r, doc_.selection());
+    img::Layer layer = doc_.layers()[static_cast<size_t>(doc_.active())];
+    return img::copyPixels(doc_.tagged(layer), r, doc_.selection());
+}
+
 bool Session::painted(const img::Rect& changed, const QString& label)
 {
     if (changed.empty()) return false;
@@ -2510,7 +2520,7 @@ bool Session::clearSelected(const QString& label, img::Rgba8 background)
     return painted(img::clearPixels(*layer, doc_.bounds(), doc_.selection(), true), label);
 }
 
-void Session::pasteImage(const QImage& image, QPoint topLeft, int into)
+void Session::pasteImage(const QImage& image, QPoint topLeft, int into, const img::PixelClip* exact)
 {
     if (image.isNull()) return;
     const QImage rgba = image.convertToFormat(QImage::Format_RGBA8888_Premultiplied);
@@ -2518,7 +2528,8 @@ void Session::pasteImage(const QImage& image, QPoint topLeft, int into)
     img::Layer& layer = doc_.layer(at);
     layer.x = topLeft.x();
     layer.y = topLeft.y();
-    layer.pixels.writeRect({0, 0, rgba.width(), rgba.height()}, rgba.constBits(), rgba.bytesPerLine());
+    if (exact && !exact->empty() && !doc_.color.format.plainRgb8()) img::pastePixels(layer, doc_.color, *exact);
+    else layer.pixels.writeRect({0, 0, rgba.width(), rgba.height()}, rgba.constBits(), rgba.bytesPerLine());
     if (into != 0 && doc_.hasSelection()) {
         layer.mask = img::maskFromSelection(doc_.selection(), into > 0);
         layer.mask->linked = false; // comme dans Photoshop : l'image se déplace sous le masque
@@ -2898,6 +2909,8 @@ std::optional<img::Pattern> Session::patternFromImage() const
     }
     img::Pattern p{{}, r.w, r.h, std::vector<uint8_t>(static_cast<size_t>(r.w) * r.h * 4)};
     doc_.composite(r, p.rgba.data(), static_cast<std::ptrdiff_t>(r.w) * 4);
+    if (!doc_.color.format.plainRgb8()) p.exact = std::make_shared<const img::PixelClip>(img::copyPixels(visibleImage(), r, {}));
+    if (doc_.color.format.mode == img::ColorMode::Indexed) p.table = doc_.color.table;
     return p;
 }
 
@@ -3314,7 +3327,7 @@ bool Session::patchWithPattern(const img::Pattern& pattern)
     img::Layer* layer = doc_.activeLayer();
     if (!layer || !doc_.hasSelection() || targetLocked() || !pattern.valid()) return false;
     const bool keepAlpha = !grayTarget() && layer->transparencyLocked();
-    return painted(img::patchFromSource(*paintTarget(), doc_.selection(), doc_.bounds(), [&pattern](int x, int y) { return pattern.at(x, y); }, keepAlpha),
+    return painted(img::patchFromSource(*paintTarget(), doc_.selection(), doc_.bounds(), img::patternSource(pattern, {}, paintTarget()->pixels.color(), grayTarget()), keepAlpha),
                    tr("Pièce"));
 }
 
@@ -4046,11 +4059,15 @@ void Session::endContentAwareScale(QRect dst, float amount, int protectChannel, 
         protect = img::selectionFromChannel(doc_.channels[static_cast<size_t>(protectChannel)], doc_.width(), doc_.height());
         o.protect = &protect;
     }
-    const std::vector<uint8_t> px = img::contentAwareScaled(layer, region, dst.width(), dst.height(), o);
+    const std::shared_ptr<const img::DocumentColor> exact = layer.pixels.color();
+    const std::vector<uint8_t> px = exact ? std::vector<uint8_t>() : img::contentAwareScaled(layer, region, dst.width(), dst.height(), o);
+    const std::vector<float> deep = exact ? img::contentAwareScaledExact(layer, *exact, region, dst.width(), dst.height(), o) : std::vector<float>();
     // La place laissée est vidée comme par Effacer : transparente, ou la couleur d'arrière-plan sur l'arrière-plan
     if (layer.background) layer.pixels.fillRect(region.translated(-layer.x, -layer.y), background);
     else img::clearPixels(layer, region, img::Mask::rect(doc_.width(), doc_.height(), region));
-    layer.pixels.writeRect(toRect(dst).translated(-layer.x, -layer.y), px.data(), static_cast<std::ptrdiff_t>(dst.width()) * 4);
+    const img::Rect to = toRect(dst).translated(-layer.x, -layer.y);
+    if (exact) img::writeNative(layer.pixels, *exact, to, deep.data());
+    else layer.pixels.writeRect(to, px.data(), static_cast<std::ptrdiff_t>(dst.width()) * 4);
     layer.pixels.pruneEmpty();
     if (!f.selection.empty()) doc_.setSelection(img::Mask::rect(doc_.width(), doc_.height(), toRect(dst).intersected(doc_.bounds())));
     emit pixelsChanged(before.united(dst));

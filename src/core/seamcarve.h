@@ -15,6 +15,7 @@
 namespace img {
 
 class Mask;
+struct DocumentColor;
 struct Layer;
 
 // Images en nombres de 0 … 1, w × h × ch, rangées serrées ; protect : une valeur par pixel, ou vide
@@ -32,5 +33,8 @@ struct ContentAwareOptions {
 };
 // Les pixels de region (document) du calque, mis à la taille de dst par coutures ; prémultipliés, dst.w × dst.h
 std::vector<uint8_t> contentAwareScaled(const Layer& layer, Rect region, int newW, int newH, const ContentAwareOptions& o);
+// Le même sur les valeurs exactes d'un document 16 ou 32 bits, CMJN, Lab ou gris : c.format.channels() valeurs par pixel,
+// alpha droit ; les coutures se cherchent sur les couches du document
+std::vector<float> contentAwareScaledExact(const Layer& layer, const DocumentColor& c, Rect region, int newW, int newH, const ContentAwareOptions& o);
 
 } // namespace img

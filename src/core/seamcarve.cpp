@@ -3,10 +3,13 @@
 
 #include "layer.h"
 #include "mask.h"
+#include "nativepixels.h"
 #include "parallel.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <functional>
 #include <limits>
 
 namespace img {
@@ -253,15 +256,14 @@ std::vector<float> skinMask(int w, int h, int ch, const std::vector<float>& img)
     return m;
 }
 
-std::vector<uint8_t> contentAwareScaled(const Layer& layer, Rect region, int newW, int newH, const ContentAwareOptions& o)
+namespace {
+// Coutures et mise à l'échelle simple, mêlées selon la Quantité ; img : prémultiplié. rgb : couleurs droites des pixels
+// (3 valeurs), pour les tons chair
+std::vector<float> scaled(Rect region, int ch, const std::vector<float>& img, const std::function<void(size_t, float*)>& rgb, int newW, int newH,
+                          const ContentAwareOptions& o)
 {
     const int w = region.w, h = region.h;
-    if (w <= 0 || h <= 0 || newW <= 0 || newH <= 0) return {};
     const size_t n = static_cast<size_t>(w) * static_cast<size_t>(h);
-    std::vector<uint8_t> raw(n * 4);
-    layer.pixels.readRect(region.translated(-layer.x, -layer.y), raw.data(), static_cast<std::ptrdiff_t>(w) * 4);
-    std::vector<float> img(n * 4);
-    for (size_t i = 0; i < n * 4; ++i) img[i] = raw[i] / 255.0f;
     std::vector<float> protect;
     if (o.protect && !o.protect->empty()) {
         protect.assign(n, 0);
@@ -273,10 +275,7 @@ std::vector<uint8_t> contentAwareScaled(const Layer& layer, Rect region, int new
     }
     if (o.skinTones) { // tons chair sur les couleurs droites
         std::vector<float> straight(n * 3);
-        for (size_t i = 0; i < n; ++i) {
-            const float a = img[i * 4 + 3];
-            for (size_t c = 0; c < 3; ++c) straight[i * 3 + c] = a > 0 ? std::min(1.0f, img[i * 4 + c] / a) : 0.0f;
-        }
+        for (size_t i = 0; i < n; ++i) rgb(i, &straight[i * 3]);
         const std::vector<float> skin = skinMask(w, h, 3, straight);
         if (protect.empty()) protect = skin;
         else
@@ -284,13 +283,55 @@ std::vector<uint8_t> contentAwareScaled(const Layer& layer, Rect region, int new
     }
     const float amount = std::isfinite(o.amount) ? std::clamp(o.amount, 0.0f, 1.0f) : 1.0f;
     std::vector<float> carved, plain;
-    if (amount > 0) carved = carve(w, h, 4, img, protect, newW, newH);
-    if (amount < 1) plain = resizeBilinear(w, h, 4, img, newW, newH);
+    if (amount > 0) carved = carve(w, h, ch, img, protect, newW, newH);
+    if (amount < 1) plain = resizeBilinear(w, h, ch, img, newW, newH);
+    if (carved.empty()) return plain;
+    for (size_t i = 0; i < plain.size(); ++i) carved[i] = plain[i] + (carved[i] - plain[i]) * amount;
+    return carved;
+}
+} // namespace
+
+std::vector<float> contentAwareScaledExact(const Layer& layer, const DocumentColor& c, Rect region, int newW, int newH, const ContentAwareOptions& o)
+{
+    if (region.empty() || newW <= 0 || newH <= 0) return {};
+    const auto ch = static_cast<size_t>(c.format.channels()), a = ch - 1;
+    std::vector<float> img(static_cast<size_t>(region.w) * static_cast<size_t>(region.h) * ch);
+    readNative(layer.pixels, c, region.translated(-layer.x, -layer.y), img.data());
+    const std::vector<float> straight = o.skinTones ? img : std::vector<float>{};
+    for (size_t i = 0; i < img.size(); i += ch)
+        for (size_t k = 0; k < a; ++k) img[i + k] *= img[i + a];
+    std::vector<float> out = scaled(region, static_cast<int>(ch), img, [&](size_t i, float* rgb) {
+        std::array<float, 4> v = pixelToRgba(c.format, &straight[i * ch], c.cmyk.get());
+        for (size_t k = 0; k < 3; ++k) rgb[k] = linearLight(c.format) ? linearToSrgb(std::max(v[k], 0.f)) : v[k];
+    }, newW, newH, o);
+    const bool real = c.format.sample == SampleType::F32;
+    for (size_t i = 0; i < out.size(); i += ch) {
+        const float alpha = out[i + a] = std::clamp(out[i + a], 0.f, 1.f);
+        for (size_t k = 0; k < a; ++k) {
+            const float v = alpha > 0 ? out[i + k] / alpha : 0.f;
+            out[i + k] = real ? v : std::clamp(v, 0.f, 1.f);
+        }
+    }
+    return out;
+}
+
+std::vector<uint8_t> contentAwareScaled(const Layer& layer, Rect region, int newW, int newH, const ContentAwareOptions& o)
+{
+    const int w = region.w, h = region.h;
+    if (w <= 0 || h <= 0 || newW <= 0 || newH <= 0) return {};
+    const size_t n = static_cast<size_t>(w) * static_cast<size_t>(h);
+    std::vector<uint8_t> raw(n * 4);
+    layer.pixels.readRect(region.translated(-layer.x, -layer.y), raw.data(), static_cast<std::ptrdiff_t>(w) * 4);
+    std::vector<float> img(n * 4);
+    for (size_t i = 0; i < n * 4; ++i) img[i] = raw[i] / 255.0f;
+    const std::vector<float> result = scaled(region, 4, img, [&](size_t i, float* rgb) {
+        const float a = img[i * 4 + 3];
+        for (size_t c = 0; c < 3; ++c) rgb[c] = a > 0 ? std::min(1.0f, img[i * 4 + c] / a) : 0.0f;
+    }, newW, newH, o);
     const size_t m = static_cast<size_t>(newW) * static_cast<size_t>(newH) * 4;
     std::vector<uint8_t> out(m);
     for (size_t i = 0; i < m; ++i) {
-        float v = carved.empty() ? plain[i] : plain.empty() ? carved[i] : plain[i] + (carved[i] - plain[i]) * amount;
-        out[i] = static_cast<uint8_t>(std::lround(std::clamp(v, 0.0f, 1.0f) * 255));
+        out[i] = static_cast<uint8_t>(std::lround(std::clamp(result[i], 0.0f, 1.0f) * 255));
     }
     // Rester prémultiplié : aucune couleur au-dessus de son alpha
     for (size_t i = 0; i < m; i += 4)

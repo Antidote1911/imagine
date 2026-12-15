@@ -604,8 +604,9 @@ bool measuredThinTip(float size, float roundness, float angle)
 }
 } // namespace
 
-void BrushStroke::setDabColor(std::function<Rgba8(float, float)> color)
+void BrushStroke::setDabColor(std::function<Rgba8(float cx, float cy)> color, ExactDabColor exact)
 {
+    exactDab_ = std::move(exact);
     dabColor_ = std::move(color);
     work_ = base_;
 }
@@ -638,7 +639,8 @@ void BrushStroke::paintExact(float* px, int x, int y, float k, const Rgba8& colo
 Rect BrushStroke::dab(const Dab& dd)
 {
     const Rgba8 single = dabColor_ ? dabColor_(dd.x, dd.y) : Rgba8{};
-    const PaintColor singleExact = exact_ && dabColor_ ? PaintColor::fromProxy(*exact_, single) : PaintColor{};
+    PaintColor singleExact = exact_ && dabColor_ ? PaintColor::fromProxy(*exact_, single) : PaintColor{};
+    if (exact_ && dabColor_ && exactDab_) exactDab_(dd.x, dd.y, singleExact.native.data());
     float cx = dd.x, cy = dd.y;
     float r = dd.radius;
     float flow = dd.flow;

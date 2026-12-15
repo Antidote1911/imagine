@@ -6,16 +6,24 @@
 
 #include <array>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
 
 namespace img {
 
+class PixelSource;
+struct PixelClip;
+struct DocumentColor;
+struct ColorTable;
+
 struct Pattern {
     std::string name;
     int width = 0, height = 0;
     std::vector<uint8_t> rgba; // prémultiplié, width × height
+    std::shared_ptr<const PixelClip> exact{};  // ses valeurs, pris dans un document d'un autre format que le RVB 8 bits
+    std::shared_ptr<const ColorTable> table{}; // palette du document en couleurs indexées d'où il vient
     Rgba8 at(int x, int y) const; // répété à l'infini
     bool valid() const { return width > 0 && height > 0 && rgba.size() == static_cast<size_t>(width) * height * 4; }
 };
@@ -32,14 +40,19 @@ struct PatternGroup {
 class PatternTile {
 public:
     PatternTile(const std::vector<uint8_t>& rgba, int width, int height, double scale, double angle = 0);
+    // Le même sur ch couches flottantes prémultipliées (alpha en dernier)
+    PatternTile(std::shared_ptr<const std::vector<float>> px, int ch, int width, int height, double scale, double angle = 0);
     // Couleur prémultipliée (0 à 1) au point (x, y) compté depuis l'origine du motif, en pixels du document
     std::array<float, 4> at(double x, double y) const;
+    void sample(double x, double y, float* out) const; // toutes les couches
     std::pair<double, double> map(double x, double y) const; // du document au motif
 
 private:
-    std::array<float, 4> tap(double x, double y) const;
-    const std::vector<uint8_t>& rgba_; // gardé par l'appelant
-    int w_, h_, taps_ = 1;
+    void tap(double x, double y, float* out) const;
+    int prepare(double scale, double angle); // côté du flou à appliquer avant lecture, 0 : aucun
+    const std::vector<uint8_t>* rgba_ = nullptr; // gardé par l'appelant
+    std::shared_ptr<const std::vector<float>> deep_;
+    int ch_ = 4, w_, h_, taps_ = 1;
     double inverse_ = 1, cos_ = 1, sin_ = 0;
     std::shared_ptr<const std::vector<float>> blurred_;
 };
@@ -52,17 +65,26 @@ struct PatternPlacement {
 };
 class PatternSampler {
 public:
-    PatternSampler(Pattern pattern, const PatternPlacement& place);
+    // c : format du document peint ; read() y donne le motif, en valeurs exactes s'il en a
+    PatternSampler(Pattern pattern, const PatternPlacement& place, const DocumentColor* c = nullptr);
     PatternSampler(const PatternSampler&) = delete;
     PatternSampler& operator=(const PatternSampler&) = delete;
     Rgba8 at(int x, int y) const;            // pixel (x, y) du document
+    void read(int x, int y, float* px) const; // couches de c, alpha droit
+    void dabRead(float cx, float cy, float* px) const;
     Rgba8 dabColor(float cx, float cy) const; // Impressionniste : le pixel du motif en haut à gauche du centre d'un tampon
 private:
     Pattern pattern_;
     PatternTile tile_; // lit pattern_
     PatternPlacement place_;
     bool exact_ = false;
+    std::shared_ptr<const std::vector<float>> deep_; // dans le format de c, prémultiplié
+    int ch_ = 0;
+    std::optional<PatternTile> deepTile_;
+    void pixel(int x, int y, float* px) const;
 };
+// Le motif comme source d'un pinceau ou d'une correction ; gray : sur un masque, son gris, opaque
+PixelSource patternSource(const Pattern& pattern, const PatternPlacement& place, const std::shared_ptr<const DocumentColor>& c, bool gray = false);
 // Origine d'un trait non aligné du Tampon de motif, d'après son premier point et la taille du motif (mesure de PhotoCraft)
 double patternStrokeOrigin(double first, int edge);
 

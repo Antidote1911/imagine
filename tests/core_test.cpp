@@ -8509,6 +8509,133 @@ static void testExactRetouch()
     }
 }
 
+// Copier et Coller, Cache et Échelle basée sur le contenu sur les valeurs exactes
+static void testExactClipMatteSeams()
+{
+    const PixelFormat rgb16{ColorMode::Rgb, SampleType::U16}, rgb32{ColorMode::Rgb, SampleType::F32}, cmyk{ColorMode::Cmyk, SampleType::U16};
+    const PixelFormat lab{ColorMode::Lab, SampleType::U16}, gray{ColorMode::Grayscale, SampleType::U16};
+    for (const PixelFormat f : {rgb16, rgb32, cmyk, lab, gray}) {
+        const auto n = static_cast<size_t>(f.channels());
+        std::vector<float> ink{.1234f, .2345f, .3456f, .4567f};
+        ink.resize(n - 1);
+        ink.push_back(1);
+        Document d = exactDocument(f, {ink}, 24, 24);
+        // Copie d'un rectangle à demi sélectionné, collée dans un autre document du même format : les mêmes valeurs
+        std::vector<uint8_t> half(24 * 24, 128);
+        const Mask sel = Mask::fromBytes(24, 24, half.data(), 24);
+        const PixelClip clip = copyPixels(d.layer(0), {4, 5, 10, 8}, sel);
+        CHECK(clip.size == (Rect{0, 0, 10, 8}) && clip.plane.x == 4 && clip.plane.y == 5);
+        Document to(24, 24);
+        to.color.format = f;
+        to.addLayer("collé");
+        pastePixels(to.layer(0), to.color, clip);
+        const auto p = exactAt(to.layer(0), to.color, 9, 7);
+        for (size_t c = 0; c + 1 < n; ++c) CHECK(near(p[c], ink[c]));
+        CHECK(near(p[n - 1], 128 / 255.f) && exactAt(to.layer(0), to.color, 10, 7)[n - 1] == 0);
+        // Vers un autre format : par le RVB, sans passer par 8 bits
+        Document deep(24, 24);
+        deep.color.format = rgb16;
+        deep.addLayer("collé");
+        pastePixels(deep.layer(0), deep.color, clip);
+        std::array<float, 4> want = pixelToRgba(f, ink.data());
+        if (f == rgb32)
+            for (size_t c = 0; c < 3; ++c) want[c] = linearToSrgb(want[c]);
+        for (size_t c = 0; c < 3; ++c) CHECK(near(exactAt(deep.layer(0), deep.color, 9, 7)[c], want[c], 1e-4f));
+
+        // Échelle : un aplat reste un aplat, à la valeur près ; une rampe garde son sens et sa finesse
+        for (const float amount : {1.f, .5f}) {
+            const std::vector<float> flat = contentAwareScaledExact(d.layer(0), d.color, d.bounds(), 17, 30, {.amount = amount, .skinTones = true});
+            CHECK(flat.size() == 17 * 30 * n);
+            for (size_t i = 0; i < flat.size(); ++i) CHECK(near(flat[i], ink[i % n], 1e-4f));
+        }
+    }
+    // 32 bits : une lumière de 5 traverse la mise à l'échelle
+    Document hdr = exactDocument(rgb32, {{5, 2, .5f, 1}}, 12, 12);
+    const std::vector<float> wide = contentAwareScaledExact(hdr.layer(0), hdr.color, hdr.bounds(), 18, 12, {});
+    CHECK(near(wide[0], 5, 1e-3f) && near(wide[17 * 4], 5, 1e-3f));
+
+    // Retirer le cache : la couleur vraie, plus fine que 1/255
+    Document m = exactDocument(rgb16, {{.3003f, .1501f, 0, .6f}}, 4, 4);
+    removeMatte(m.layer(0), Matte::Black, {});
+    CHECK(near(exactAt(m.layer(0), m.color, 1, 1)[0], .3003f / .6f, 5e-5f) && near(exactAt(m.layer(0), m.color, 1, 1)[3], .6f));
+    // Supprimer la frange d'un carré d'encres : le bord prend la couleur de l'intérieur
+    Document e(16, 16);
+    e.color.format = cmyk;
+    e.addLayer("carré");
+    const auto square = [&](Rect r, std::vector<float> v) {
+        std::vector<float> px;
+        for (int i = 0; i < r.w * r.h; ++i) px.insert(px.end(), v.begin(), v.end());
+        writeNative(e.layer(0).pixels, e.color, r, px.data());
+    };
+    square({2, 2, 12, 12}, {0, 0, 0, 0, 1});
+    square({3, 3, 10, 10}, {.2f, .4f, .1f, 0, 1});
+    const auto inside = exactAt(e.layer(0), e.color, 8, 8);
+    const std::array<float, 4> core = pixelToRgba(cmyk, inside.data());
+    defringe(e.layer(0), 1, {});
+    const std::array<float, 4> edge = pixelToRgba(cmyk, exactAt(e.layer(0), e.color, 2, 8).data());
+    for (size_t c = 0; c < 3; ++c) CHECK(near(edge[c], core[c], 2e-3f));
+    CHECK(exactAt(e.layer(0), e.color, 8, 8) == inside); // l'intérieur au bit près
+}
+
+// Motifs pris dans un document 16 ou 32 bits, CMJN, Lab ou gris : Remplir et le Tampon de motif gardent ses valeurs
+static void testExactPatterns()
+{
+    const PixelFormat rgb16{ColorMode::Rgb, SampleType::U16}, rgb32{ColorMode::Rgb, SampleType::F32}, cmyk{ColorMode::Cmyk, SampleType::U16};
+    const PixelFormat lab{ColorMode::Lab, SampleType::U16}, gray{ColorMode::Grayscale, SampleType::U16};
+    for (const PixelFormat f : {rgb16, rgb32, cmyk, lab, gray}) {
+        const auto n = static_cast<size_t>(f.channels());
+        std::vector<float> a{.1234f, .2345f, .3456f, .4567f}, b{.6543f, .5432f, .4321f, .0123f};
+        a.resize(n - 1), b.resize(n - 1);
+        a.push_back(1), b.push_back(1);
+        // Motif de 4 × 4 : deux colonnes de a, deux de b, pris ailleurs qu'à l'origine
+        Document d = exactDocument(f, {b}, 12, 12);
+        std::vector<float> left;
+        for (int i = 0; i < 2 * 12; ++i) left.insert(left.end(), a.begin(), a.end());
+        writeNative(d.layer(0).pixels, d.color, {4, 0, 2, 12}, left.data());
+        Pattern p{"motif", 4, 4, std::vector<uint8_t>(4 * 4 * 4, 255)}; // l'image 8 bits, fausse exprès, ne sert pas
+        p.exact = std::make_shared<const PixelClip>(copyPixels(d.layer(0), {4, 4, 4, 4}, {}));
+        const auto is = [&](const Document& doc, int x, int y, const std::vector<float>& want, float tol = 2e-5f) {
+            const auto v = exactAt(doc.layer(0), doc.color, x, y);
+            bool ok = true;
+            for (size_t c = 0; c < n; ++c) ok = ok && near(v[c], want[c], tol);
+            return ok;
+        };
+        Document filled = exactDocument(f, {std::vector<float>(n, 0)}, 16, 16);
+        fillPattern(filled.layer(0), filled.bounds(), p, {}, {});
+        CHECK(is(filled, 0, 0, a) && is(filled, 5, 9, a) && is(filled, 2, 3, b) && is(filled, 15, 15, b));
+        // Tampon : à l'échelle 1, puis doublé, puis réduit à la moyenne des deux couleurs
+        const auto stamped = [&](const PatternPlacement& place) {
+            Document to = exactDocument(f, {b}, 32, 32);
+            BrushSettings brush;
+            brush.size = 20, brush.hardness = 1;
+            BrushStroke s(to.layer(0), brush, {}, false, to.bounds());
+            s.setSource(patternSource(p, place, to.layer(0).pixels.color()));
+            s.begin(16, 16, 1);
+            return to;
+        };
+        const Document one = stamped({});
+        CHECK(is(one, 16, 16, a) && is(one, 18, 16, b) && is(one, 13, 14, a));
+        const Document twice = stamped({.scale = 2});
+        CHECK(is(twice, 17, 16, a) && is(twice, 18, 16, a) && is(twice, 21, 16, b));
+        std::vector<float> mean(n);
+        for (size_t c = 0; c < n; ++c) mean[c] = (a[c] + b[c]) / 2;
+        for (const double scale : {.25, .02}) CHECK(is(stamped({.scale = scale}), 16, 16, mean, 2e-2f));
+        // Impressionniste : la couleur d'un pixel du motif
+        const PatternSampler sampler(p, {}, &d.color);
+        float px[5];
+        sampler.dabRead(5, 5, px);
+        const std::vector<float> dab(px, px + n);
+        for (size_t c = 0; c < n; ++c) CHECK(near(dab[c], a[c]) || near(dab[c], b[c]));
+    }
+    // Sans valeurs exactes, un motif réduit garde quand même des moyennes plus fines que 1/255 en 16 bits
+    Pattern plain{"gris", 2, 1, {100, 100, 100, 255, 101, 101, 101, 255}};
+    Document d = exactDocument(rgb16, {{0, 0, 0, 1}}, 8, 8);
+    const PixelSource s = patternSource(plain, {.scale = .5}, d.layer(0).pixels.color());
+    float px[5];
+    s.read(d.color, 3, 3, px);
+    CHECK(near(px[0], 100.5f / 255, 1e-4f) && px[3] == 1);
+}
+
 // Les autres filtres sur les couches exactes (règles de PhotoCraft, crates/algo) : encres lues en clarté, luminance commune
 static void testExactFilterModes()
 {
@@ -13546,6 +13673,8 @@ int main()
     testExactFilters();
     testExactFilterModes();
     testExactRetouch();
+    testExactClipMatteSeams();
+    testExactPatterns();
     testDisplace();
     testHistoryAmend();
     testPaths();
