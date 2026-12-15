@@ -1,5 +1,8 @@
 #include "optionsbar.h"
+#include "session.h"
+#include "valuescrub.h"
 
+#include "scaledslider.h"
 #include "core/artboard.h"
 #include "core/fileformat.h"
 #include "core/brushpresets.h"
@@ -22,14 +25,19 @@
 #include <QAbstractItemView>
 #include <QStyledItemDelegate>
 #include <QFontDatabase>
+#include <QInputDialog>
 #include <QLocale>
+#include <QSettings>
 #include <QGuiApplication>
 #include <QLabel>
 #include <QFormLayout>
 #include <QLineEdit>
+#include <QScopedValueRollback>
 #include <QRadioButton>
 #include <QMenu>
+#include <QMessageBox>
 #include <QPainter>
+#include <QPainterPath>
 #include <QPushButton>
 #include <QSlider>
 #include <QSpinBox>
@@ -121,6 +129,16 @@ QComboBox* fixedCombo(const QStringList& items)
     return c;
 }
 
+// Petit champ d'un niveau entier (Structure, Couleur, Diffusion)
+QSpinBox* levelBox(const char* name, int low, int high, const QString& tip)
+{
+    auto* box = new QSpinBox;
+    box->setObjectName(QLatin1String(name));
+    box->setRange(low, high);
+    box->setToolTip(tip);
+    return box;
+}
+
 QCheckBox* fixedCheck(const QString& text)
 {
     auto* c = new QCheckBox(text);
@@ -129,6 +147,13 @@ QCheckBox* fixedCheck(const QString& text)
 }
 
 // Aperçu d'un dégradé de a vers b, pour les boutons de forme et le sélecteur de dégradé.
+QIcon swatchIcon(const QColor& color)
+{
+    QPixmap swatch(14, 14);
+    swatch.fill(color);
+    return swatch;
+}
+
 QIcon gradientIcon(img::GradientType type, const QColor& a, const QColor& b, QSize size)
 {
     QImage im(size, QImage::Format_RGB32);
@@ -171,11 +196,11 @@ OptionsBar::OptionsBar(ToolState* tools, QWidget* parent) : QToolBar(tr("Options
         // Sélecteur d'outils prédéfinis : la liste du panneau Outils prédéfinis, « Outil actif seulement » coché
         auto* menu = new QMenu(toolIcon_);
         toolPresets_ = new ToolPresetList(tools_, true);
-        toolPresets_->setMinimumSize(300, 260);
         toolPresets_->currentOnly()->setChecked(true);
         auto* action = new QWidgetAction(menu);
         action->setDefaultWidget(toolPresets_);
         menu->addAction(action);
+        connect(toolPresets_, &ToolPresetList::resized, action, [this, action] { action->setData(toolPresets_->size()); }); // le menu suit
         connect(menu, &QMenu::aboutToShow, toolPresets_, &ToolPresetList::refresh);
         connect(toolPresets_, &ToolPresetList::chosen, this, [this, menu](int index) {
             menu->close();
@@ -186,6 +211,14 @@ OptionsBar::OptionsBar(ToolState* tools, QWidget* parent) : QToolBar(tr("Options
             emit toolPresetCreateRequested();
         });
         toolIcon_->setMenu(menu);
+        // Clic droit : Réinitialiser l'outil, Réinitialiser tous les outils (PhotoCraft, tool_reset.rs)
+        toolIcon_->setContextMenuPolicy(Qt::CustomContextMenu);
+        connect(toolIcon_, &QToolButton::customContextMenuRequested, this, [this](QPoint p) {
+            QMenu resetMenu(this);
+            connect(resetMenu.addAction(tr("Réinitialiser l'outil")), &QAction::triggered, this, [this] { resetTools(false); });
+            connect(resetMenu.addAction(tr("Réinitialiser tous les outils")), &QAction::triggered, this, [this] { askResetTools(); });
+            resetMenu.exec(toolIcon_->mapToGlobal(p));
+        });
     }
     addWidget(toolIcon_);
     addWidget(separator());
@@ -287,7 +320,7 @@ QToolButton* OptionsBar::cloneSourceButton()
 
 QToolButton* OptionsBar::symmetryButton()
 {
-    QToolButton* b = iconButton("flip-horizontal-2", tr("Définir les options de symétrie pour la peinture"), true);
+    QToolButton* b = iconButton("flip-horizontal-2", tr("Définir les options de symétrie de peinture"), true);
     b->setObjectName(QStringLiteral("symmetry"));
     b->setPopupMode(QToolButton::InstantPopup);
     b->setCheckable(true);
@@ -296,11 +329,11 @@ QToolButton* OptionsBar::symmetryButton()
     const struct {
         QString text;
         int mode;
-    } items[] = {{tr("Verticale"), static_cast<int>(img::SymmetryMode::Vertical)}, {tr("Horizontale"), static_cast<int>(img::SymmetryMode::Horizontal)},
-                 {tr("Double axe"), static_cast<int>(img::SymmetryMode::Dual)},      {tr("Diagonale"), static_cast<int>(img::SymmetryMode::Diagonal)},
+    } items[] = {{tr("Vertical"), static_cast<int>(img::SymmetryMode::Vertical)}, {tr("Horizontal"), static_cast<int>(img::SymmetryMode::Horizontal)},
+                 {tr("Deux axes"), static_cast<int>(img::SymmetryMode::Dual)},      {tr("Diagonale"), static_cast<int>(img::SymmetryMode::Diagonal)},
                  {tr("Ondulation"), -2},                                              {tr("Cercle"), -2},
                  {tr("Spirale"), -2},                                                 {tr("Lignes parallèles"), -2},
-                 {tr("Radiale"), static_cast<int>(img::SymmetryMode::Radial)},      {tr("Mandala"), static_cast<int>(img::SymmetryMode::Mandala)}};
+                 {tr("Radial"), static_cast<int>(img::SymmetryMode::Radial)},      {tr("Mandala"), static_cast<int>(img::SymmetryMode::Mandala)}};
     for (const auto& item : items) {
         QAction* a = menu->addAction(item.text);
         a->setEnabled(item.mode >= 0);
@@ -345,7 +378,7 @@ QToolButton* OptionsBar::pressureOpacityButton(std::function<img::BrushSettings*
 
 QToolButton* OptionsBar::airbrushButton(std::function<img::BrushSettings*()> settings)
 {
-    QToolButton* b = iconButton("spray-can", tr("Activer l'effet de style aérographe"), true);
+    QToolButton* b = iconButton("spray-can", tr("Activer les effets d'accumulation façon aérographe"), true);
     b->setObjectName(QStringLiteral("airbrush"));
     b->setCheckable(true);
     connect(b, &QToolButton::toggled, this, [this, settings](bool on) {
@@ -360,6 +393,27 @@ QToolButton* OptionsBar::airbrushButton(std::function<img::BrushSettings*()> set
         syncing_ = was;
     });
     return b;
+}
+
+// « Angle » de la forme : celui du panneau Paramètres de forme, en degrés entiers
+QSpinBox* OptionsBar::angleField(std::function<img::BrushSettings*()> settings)
+{
+    auto* angle = new QSpinBox;
+    angle->setObjectName(QStringLiteral("brushAngle"));
+    angle->setRange(-180, 180);
+    angle->setSuffix(QStringLiteral("°"));
+    angle->setToolTip(tr("Définir l'angle de la forme"));
+    angle->setFixedWidth(58);
+    connect(angle, &QSpinBox::valueChanged, this, [this, settings](int value) {
+        if (syncing_) return;
+        settings()->angle = static_cast<float>(value);
+        emit changed();
+    });
+    styleSyncs_.push_back([angle, settings] {
+        const QSignalBlocker block(angle);
+        angle->setValue(static_cast<int>(std::lround(settings()->angle)));
+    });
+    return angle;
 }
 
 void OptionsBar::smoothingControls(QHBoxLayout* l, const QString& objectName, std::function<img::BrushSettings*()> settings)
@@ -383,10 +437,10 @@ void OptionsBar::smoothingControls(QHBoxLayout* l, const QString& objectName, st
         });
         return a;
     };
-    QAction* pulled = option(tr("Mode Corde tendue"), &img::SmoothingSettings::pulledString);
+    QAction* pulled = option(tr("Mode corde tendue"), &img::SmoothingSettings::pulledString);
     QAction* catchUp = option(tr("Rattrapage du trait"), &img::SmoothingSettings::catchUp);
-    QAction* onEnd = option(tr("Rattrapage à la fin du trait"), &img::SmoothingSettings::catchUpOnEnd);
-    QAction* zoom = option(tr("Ajuster pour le zoom"), &img::SmoothingSettings::adjustForZoom);
+    QAction* onEnd = option(tr("Rattraper en fin de trait"), &img::SmoothingSettings::catchUpOnEnd);
+    QAction* zoom = option(tr("Adapter au zoom"), &img::SmoothingSettings::adjustForZoom);
     options->setMenu(menu);
     l->addWidget(options);
     connect(amount, &QSpinBox::valueChanged, this, [this, settings](int v) {
@@ -423,13 +477,13 @@ QWidget* OptionsBar::brushPage(BrushPage& page, img::BrushSettings* settings, To
     l->addWidget(new QLabel(tr("Mode :")));
     if (eraser) {
         page.eraserMode = new QComboBox;
-        page.eraserMode->addItems({tr("Pinceau"), tr("Crayon"), tr("Pavé")});
+        page.eraserMode->addItems({tr("Pinceau"), tr("Crayon"), tr("Carré")});
         l->addWidget(page.eraserMode);
     } else if (art) {
         // Modes de Photoshop pour cet outil ; seul Normal est fait (règle de PhotoCraft)
         page.mode = new QComboBox;
         const std::pair<QString, img::BlendMode> modes[] = {{tr("Normal"), img::BlendMode::Normal},   {tr("Obscurcir"), img::BlendMode::Darken},
-                                                            {tr("Eclaircir"), img::BlendMode::Lighten}, {tr("Teinte"), img::BlendMode::Hue},
+                                                            {tr("Éclaircir"), img::BlendMode::Lighten}, {tr("Teinte"), img::BlendMode::Hue},
                                                             {tr("Saturation"), img::BlendMode::Saturation}, {tr("Couleur"), img::BlendMode::Color},
                                                             {tr("Luminosité"), img::BlendMode::Luminosity}};
         for (const auto& [label, mode] : modes) page.mode->addItem(label, static_cast<int>(mode));
@@ -438,7 +492,7 @@ QWidget* OptionsBar::brushPage(BrushPage& page, img::BrushSettings* settings, To
         l->addWidget(page.mode);
     } else {
         page.mode = new QComboBox;
-        fillBlendModes(page.mode, !history, !history); // la Forme d'historique n'a ni Derrière ni Effacer
+        fillBlendModes(page.mode, true, !history); // la Forme d'historique a Derrière, pas Effacer (PhotoCraft)
         l->addWidget(page.mode);
     }
     l->addWidget(new QLabel(tr("Opacité :")));
@@ -454,12 +508,12 @@ QWidget* OptionsBar::brushPage(BrushPage& page, img::BrushSettings* settings, To
         page.artStyle = new QComboBox;
         page.artStyle->setObjectName(QStringLiteral("artStyle"));
         const QString styles[] = {tr("Serré court"), tr("Serré moyen"), tr("Serré long"), tr("Lâche moyen"), tr("Lâche long"),
-                                  tr("Tamponné"),    tr("Serré bouclé"), tr("Serré bouclé long"), tr("Lâche bouclé"), tr("Lâche bouclé long")};
+                                  tr("Touche"),    tr("Boucle serrée"), tr("Boucle serrée longue"), tr("Boucle lâche"), tr("Boucle lâche longue")};
         for (const QString& st : styles) page.artStyle->addItem(st);
         if (auto* model = qobject_cast<QStandardItemModel*>(page.artStyle->model()))
             for (int i = 0; i < model->rowCount(); ++i) model->item(i)->setEnabled(img::artStyleDone(static_cast<img::ArtStyle>(i)));
         l->addWidget(page.artStyle);
-        l->addWidget(new QLabel(tr("Zone :")));
+        l->addWidget(new QLabel(tr("Aire :")));
         page.artArea = new QSpinBox;
         page.artArea->setRange(0, 500);
         page.artArea->setSuffix(tr(" px"));
@@ -467,34 +521,49 @@ QWidget* OptionsBar::brushPage(BrushPage& page, img::BrushSettings* settings, To
         l->addWidget(page.artArea);
         l->addWidget(new QLabel(tr("Tolérance :")));
         l->addWidget(page.artTolerance = percent(0));
+        l->addWidget(angleField([settings] { return settings; }));
     } else if (!pencil) {
         l->addWidget(new QLabel(tr("Flux :")));
         l->addWidget(page.flow);
         l->addWidget(airbrushButton([settings] { return settings; }));
+        if (stamp || history) l->addWidget(angleField([settings] { return settings; }));
     } else {
         page.flow->setParent(w); // garde le flux à 100 %, sans le montrer
         page.flow->hide();
     }
-    if (!history) {
+    if (!history && !stamp) { // PhotoCraft : ni lissage ni symétrie dans la barre du Tampon de motif
         l->addWidget(new QLabel(tr("Lissage :")));
         smoothingControls(l, QStringLiteral("smoothing"), [settings] { return settings; });
     }
+    if (tool == Tool::Brush || pencil) l->addWidget(angleField([settings] { return settings; }));
     if (eraser) l->addWidget(page.eraseHistory = new QCheckBox(tr("Effacer de l'historique")));
     if (stamp) {
-        // Tampon de motif : sélecteur de motif, « Aligné », « Impressionniste » (pas encore fait)
-        l->addWidget(patternButton());
+        // Tampon de motif : sélecteur de motif, « Aligné », « Impressionniste », Echelle et Angle du motif
+        l->addWidget(patternButton(true));
         l->addWidget(page.aligned = new QCheckBox(tr("Aligné")));
-        l->addWidget(fixedCheck(tr("Impressionniste")));
+        page.aligned->setToolTip(tr("Utiliser le même décalage pour chaque trait"));
+        l->addWidget(page.impressionist = new QCheckBox(tr("Impressionniste")));
+        page.impressionist->setObjectName(QStringLiteral("patternImpressionist"));
+        page.impressionist->setToolTip(tr("Rendre le motif par touches de peinture, pour un effet impressionniste"));
+        l->addWidget(new QLabel(tr("Échelle :")));
+        l->addWidget(page.patternScale = new QSpinBox);
+        page.patternScale->setObjectName(QStringLiteral("patternScale"));
+        page.patternScale->setRange(1, 1000);
+        page.patternScale->setSuffix(QStringLiteral(" %"));
+        l->addWidget(new QLabel(tr("Angle :")));
+        l->addWidget(page.patternAngle = new QSpinBox);
+        page.patternAngle->setObjectName(QStringLiteral("patternAngle"));
+        page.patternAngle->setRange(-180, 180);
+        page.patternAngle->setSuffix(QStringLiteral("°"));
+        page.patternAngle->setToolTip(tr("Angle du motif"));
+        page.patternScale->setFixedWidth(66);
+        page.patternAngle->setFixedWidth(58);
     }
     if (pencil) l->addWidget(page.autoErase = new QCheckBox(tr("Effacement automatique")));
     page.pressureSize = iconButton("pen", tr("Toujours utiliser la pression pour la taille"), true);
     page.pressureSize->setCheckable(true);
     l->addWidget(page.pressureSize);
-    if (!history) {
-        // Symétrie : pinceau, crayon et gomme seulement
-        if (tool == Tool::Brush || pencil || eraser) l->addWidget(symmetryButton());
-        else l->addWidget(iconButton("flip-horizontal-2", tr("Définir les options de symétrie pour la peinture"), false));
-    }
+    if (tool == Tool::Brush || pencil || eraser) l->addWidget(symmetryButton());
     l->addStretch();
 
     const auto apply = [this, &page] {
@@ -514,7 +583,12 @@ QWidget* OptionsBar::brushPage(BrushPage& page, img::BrushSettings* settings, To
         }
         if (page.autoErase) tools_->autoErase = page.autoErase->isChecked();
         if (page.eraseHistory) tools_->eraseToHistory = page.eraseHistory->isChecked();
-        if (page.aligned) tools_->patternAligned = page.aligned->isChecked();
+        if (page.aligned) {
+            tools_->patternAligned = page.aligned->isChecked();
+            tools_->patternImpressionist = page.impressionist->isChecked();
+            tools_->patternScale = page.patternScale->value();
+            tools_->patternAngle = page.patternAngle->value();
+        }
         if (page.artStyle) {
             tools_->artStyle = static_cast<img::ArtStyle>(page.artStyle->currentIndex());
             tools_->artArea = page.artArea->value();
@@ -532,7 +606,10 @@ QWidget* OptionsBar::brushPage(BrushPage& page, img::BrushSettings* settings, To
     if (page.eraserMode) connect(page.eraserMode, &QComboBox::currentIndexChanged, this, apply);
     if (page.autoErase) connect(page.autoErase, &QCheckBox::toggled, this, apply);
     if (page.eraseHistory) connect(page.eraseHistory, &QCheckBox::toggled, this, apply);
-    if (page.aligned) connect(page.aligned, &QCheckBox::toggled, this, apply);
+    if (page.aligned) {
+        for (QCheckBox* c : {page.aligned, page.impressionist}) connect(c, &QCheckBox::toggled, this, apply);
+        for (QSpinBox* s : {page.patternScale, page.patternAngle}) connect(s, &QSpinBox::valueChanged, this, apply);
+    }
     if (page.artStyle) {
         connect(page.artStyle, &QComboBox::currentIndexChanged, this, apply);
         connect(page.artArea, &QSpinBox::valueChanged, this, apply);
@@ -550,13 +627,7 @@ void OptionsBar::retouchPage(RetouchPage& page, Tool tool)
     l->addWidget(page.preset);
     l->addWidget(brushSettingsButton());
     const auto angle = [&] {
-        // « Angle » de la forme : pas encore fait
-        auto* a = new QSpinBox;
-        a->setRange(-180, 180);
-        a->setSuffix(QStringLiteral("°"));
-        a->setEnabled(false);
-        a->setToolTip(tr("Définir l'angle de la forme"));
-        l->addWidget(a);
+        l->addWidget(angleField([this, tool] { return &tools_->retouchSettings(tool).brush; }));
     };
     const bool focus = tool == Tool::Blur || tool == Tool::Sharpen || tool == Tool::Smudge;
     if (focus) {
@@ -564,15 +635,15 @@ void OptionsBar::retouchPage(RetouchPage& page, Tool tool)
         l->addWidget(new QLabel(tr("Mode :")));
         page.mode = new QComboBox;
         const std::pair<QString, img::BlendMode> modes[] = {{tr("Normal"), img::BlendMode::Normal},   {tr("Obscurcir"), img::BlendMode::Darken},
-                                                            {tr("Eclaircir"), img::BlendMode::Lighten}, {tr("Teinte"), img::BlendMode::Hue},
+                                                            {tr("Éclaircir"), img::BlendMode::Lighten}, {tr("Teinte"), img::BlendMode::Hue},
                                                             {tr("Saturation"), img::BlendMode::Saturation}, {tr("Couleur"), img::BlendMode::Color},
                                                             {tr("Luminosité"), img::BlendMode::Luminosity}};
         for (const auto& [label, mode] : modes) page.mode->addItem(label, static_cast<int>(mode));
         l->addWidget(page.mode);
         l->addWidget(new QLabel(tr("Intensité :")));
         l->addWidget(page.strength = percent(50));
-        angle();
-        l->addWidget(fixedCheck(tr("Échantillonner tous les calques")));
+        if (tool != Tool::Blur) angle(); // PhotoCraft : pas d'Angle pour la Goutte d'eau
+        l->addWidget(page.allLayers = new QCheckBox(tr("Échantillonner tous les calques")));
         if (tool == Tool::Sharpen) l->addWidget(page.protect = new QCheckBox(tr("Protéger les détails")));
         if (tool == Tool::Smudge) l->addWidget(page.finger = new QCheckBox(tr("Peinture au doigt")));
     } else if (tool == Tool::ColorReplacement || tool == Tool::BackgroundEraser) {
@@ -592,9 +663,9 @@ void OptionsBar::retouchPage(RetouchPage& page, Tool tool)
         const struct {
             const char* icon;
             QString tip;
-        } samplings[3] = {{"pipette", tr("Echantillonnage : continu")},
-                          {"circle-dot", tr("Echantillonnage : une fois")},
-                          {"square", tr("Echantillonnage : pastille d'arrière-plan")}};
+        } samplings[3] = {{"pipette", tr("Échantillonnage : continu")},
+                          {"circle-dot", tr("Échantillonnage : une fois")},
+                          {"square", tr("Échantillonnage : nuance d'arrière-plan")}};
         for (int i = 0; i < 3; ++i) {
             page.sampling[i] = iconButton(samplings[i].icon, samplings[i].tip, true);
             page.sampling[i]->setCheckable(true);
@@ -603,14 +674,27 @@ void OptionsBar::retouchPage(RetouchPage& page, Tool tool)
         }
         l->addWidget(new QLabel(tr("Limites :")));
         page.limits = new QComboBox;
-        page.limits->addItems({tr("Discontiguës"), tr("Contiguës"), tr("Rechercher les contours")});
+        page.limits->addItems({tr("Non contigu"), tr("Contigu"), tr("Détecter les contours")});
         l->addWidget(page.limits);
         l->addWidget(new QLabel(tr("Tolérance :")));
         l->addWidget(page.tolerance = percent(eraser ? 50 : 30));
+        if (eraser) angle(); // avant « Protéger » pour la gomme, après « Lissage » pour le remplacement
+        // Dans le sélecteur de formes : la tolérance peut suivre la pression du stylet (PhotoCraft, bg_eraser_popup)
+        auto* control = new QWidget;
+        QHBoxLayout* cl = row(control);
+        cl->addWidget(new QLabel(tr("Tolérance :")));
+        cl->addWidget(page.toleranceControl = new QComboBox);
+        page.toleranceControl->setObjectName(QStringLiteral("toleranceControl"));
+        page.toleranceControl->addItems({tr("Désactivé"), tr("Pression du stylet")});
+        cl->addStretch();
+        auto* action = new QWidgetAction(page.preset->menu());
+        action->setDefaultWidget(control);
+        page.preset->menu()->addAction(action);
         if (eraser) {
             l->addWidget(page.protectFg = new QCheckBox(tr("Protéger la couleur de premier plan")));
         } else {
             l->addWidget(page.antialias = new QCheckBox(tr("Lissage")));
+            angle();
         }
     } else if (tool == Tool::Sponge) {
         l->addWidget(new QLabel(tr("Mode :")));
@@ -619,17 +703,17 @@ void OptionsBar::retouchPage(RetouchPage& page, Tool tool)
         l->addWidget(page.spongeMode);
         l->addWidget(new QLabel(tr("Flux :")));
         l->addWidget(page.flow = percent(50));
-        l->addWidget(iconButton("spray-can", tr("Activer l'effet de style aérographe"), false));
         angle();
         l->addWidget(page.vibrance = new QCheckBox(tr("Vibrance")));
     } else {
         l->addWidget(new QLabel(tr("Plage :")));
         page.range = new QComboBox;
-        page.range->addItems({tr("Tons foncés"), tr("Tons moyens"), tr("Tons clairs")});
+        page.range->addItems({tr("Ombres"), tr("Tons moyens"), tr("Hautes lumières")});
         l->addWidget(page.range);
         l->addWidget(new QLabel(tr("Exposition :")));
         l->addWidget(page.exposure = percent(50));
-        l->addWidget(iconButton("spray-can", tr("Activer l'effet de style aérographe"), false));
+        // L'aérographe de Densité − éclaircit tant que le pointeur reste immobile ; PhotoCraft n'en a pas pour Densité +
+        if (tool == Tool::Dodge) l->addWidget(airbrushButton([this] { return &tools_->retouchSettings(Tool::Dodge).brush; }));
         angle();
         l->addWidget(page.protectTones = new QCheckBox(tr("Protéger les tons")));
     }
@@ -648,6 +732,7 @@ void OptionsBar::retouchPage(RetouchPage& page, Tool tool)
         if (page.strength) r.retouch.strength = page.strength->value() / 100.0f;
         if (page.protect) r.retouch.protectDetail = page.protect->isChecked();
         if (page.finger) r.retouch.fingerPainting = page.finger->isChecked();
+        if (page.allLayers) r.allLayers = page.allLayers->isChecked();
         if (page.spongeMode) r.retouch.saturate = page.spongeMode->currentIndex() == 1;
         if (page.flow) r.brush.flow = page.flow->value() / 100.0f;
         if (page.vibrance) r.retouch.vibrance = page.vibrance->isChecked();
@@ -656,6 +741,7 @@ void OptionsBar::retouchPage(RetouchPage& page, Tool tool)
         if (page.protectTones) r.retouch.protectTones = page.protectTones->isChecked();
         if (page.limits) r.retouch.limits = static_cast<img::ReplaceLimits>(page.limits->currentIndex());
         if (page.tolerance) r.retouch.tolerance = page.tolerance->value() / 100.0f;
+        if (page.toleranceControl) r.retouch.pressureTolerance = page.toleranceControl->currentIndex() == 1;
         if (page.antialias) r.retouch.antialias = page.antialias->isChecked();
         if (page.protectFg) r.retouch.protectForeground = page.protectFg->isChecked();
         for (int i = 0; i < 3; ++i)
@@ -668,11 +754,11 @@ void OptionsBar::retouchPage(RetouchPage& page, Tool tool)
     connect(page.pressureSize, &QToolButton::toggled, this, apply);
     for (QToolButton* b : page.sampling)
         if (b) connect(b, &QToolButton::toggled, this, apply);
-    for (QComboBox* c : {page.mode, page.spongeMode, page.range, page.limits})
+    for (QComboBox* c : {page.mode, page.spongeMode, page.range, page.limits, page.toleranceControl})
         if (c) connect(c, &QComboBox::currentIndexChanged, this, apply);
     for (QSpinBox* s : {page.strength, page.flow, page.exposure, page.tolerance})
         if (s) connect(s, &QSpinBox::valueChanged, this, apply);
-    for (QCheckBox* c : {page.protect, page.finger, page.vibrance, page.protectTones, page.antialias, page.protectFg})
+    for (QCheckBox* c : {page.protect, page.finger, page.allLayers, page.vibrance, page.protectTones, page.antialias, page.protectFg})
         if (c) connect(c, &QCheckBox::toggled, this, apply);
 }
 
@@ -687,6 +773,7 @@ void OptionsBar::syncRetouch(RetouchPage& page)
     if (page.strength) page.strength->setValue(static_cast<int>(std::lround(r.retouch.strength * 100)));
     if (page.protect) page.protect->setChecked(r.retouch.protectDetail);
     if (page.finger) page.finger->setChecked(r.retouch.fingerPainting);
+    if (page.allLayers) page.allLayers->setChecked(r.allLayers);
     if (page.spongeMode) page.spongeMode->setCurrentIndex(r.retouch.saturate ? 1 : 0);
     if (page.flow) page.flow->setValue(static_cast<int>(std::lround(r.brush.flow * 100)));
     if (page.vibrance) page.vibrance->setChecked(r.retouch.vibrance);
@@ -695,6 +782,7 @@ void OptionsBar::syncRetouch(RetouchPage& page)
     if (page.protectTones) page.protectTones->setChecked(r.retouch.protectTones);
     if (page.limits) page.limits->setCurrentIndex(static_cast<int>(r.retouch.limits));
     if (page.tolerance) page.tolerance->setValue(static_cast<int>(std::lround(r.retouch.tolerance * 100)));
+    if (page.toleranceControl) page.toleranceControl->setCurrentIndex(r.retouch.pressureTolerance ? 1 : 0);
     if (page.antialias) page.antialias->setChecked(r.retouch.antialias);
     if (page.protectFg) page.protectFg->setChecked(r.retouch.protectForeground);
     if (page.sampling[0]) page.sampling[static_cast<int>(r.retouch.sampling)]->setChecked(true);
@@ -710,6 +798,11 @@ bool OptionsBar::popupBrushPreset(QPoint globalPos)
     return false;
 }
 
+void OptionsBar::popupShapePicker(QPoint globalPos)
+{
+    if (auto* b = findChild<QToolButton*>(QStringLiteral("customShapeButton"))) b->menu()->popup(globalPos);
+}
+
 // Sélecteur de forme prédéfinie : aperçu de la taille, menu avec Taille et Dureté
 QToolButton* OptionsBar::presetButton(QSlider** size, QSlider** hardness)
 {
@@ -721,7 +814,7 @@ QToolButton* OptionsBar::presetButton(QSlider** size, QSlider** hardness)
     auto* popup = new QWidget;
     auto* grid = new QGridLayout(popup);
     const auto slider = [&](int rowIndex, const QString& label, int min, int max, const QString& suffix) {
-        auto* s = new QSlider(Qt::Horizontal);
+        auto* s = new ScaledSlider(max == 5000 ? TrackScale::BrushSize : TrackScale::Linear);
         auto* spin = new QSpinBox;
         s->setRange(min, max);
         s->setMinimumWidth(220);
@@ -745,7 +838,61 @@ QToolButton* OptionsBar::presetButton(QSlider** size, QSlider** hardness)
     fillBrushPresetList(list, 120, 30);
     connect(&BrushLibrary::instance(), &BrushLibrary::changed, list, [list] { fillBrushPresetList(list, 120, 30); });
     grid->addWidget(list, 4, 0, 1, 2);
+    // Sans liste pour les outils à forme ronde : Pas, Angle, Arrondi et pilotage de la taille (PhotoCraft #11910, #11931,
+    // #12107, #12928) ; le Pinceau de sélection n'a que la taille et la dureté
+    auto* compact = new QWidget;
+    compact->setObjectName(QStringLiteral("compactBrush"));
+    auto* rows = new QFormLayout(compact);
+    rows->setContentsMargins(0, 0, 0, 0);
+    const auto number = [&](const char* name, const QString& label, int min, int max, const QString& suffix) {
+        auto* box = new QSpinBox;
+        box->setObjectName(QLatin1String(name));
+        box->setRange(min, max);
+        box->setSuffix(suffix);
+        rows->addRow(label, box);
+        return box;
+    };
+    QSpinBox* spacing = number("compactSpacing", tr("Pas :"), 1, 1000, QStringLiteral(" %"));
+    QSpinBox* angle = number("compactAngle", tr("Angle :"), -180, 180, QStringLiteral("°"));
+    QSpinBox* roundness = number("compactRoundness", tr("Arrondi :"), 1, 100, QStringLiteral(" %"));
+    auto* control = new QComboBox;
+    control->setObjectName(QStringLiteral("compactSize"));
+    control->addItem(tr("Désactivé"), static_cast<int>(img::BrushControl::Off));
+    control->addItem(tr("Pression de la plume"), static_cast<int>(img::BrushControl::PenPressure));
+    control->addItem(tr("Molette du stylet"), static_cast<int>(img::BrushControl::StylusWheel));
+    rows->addRow(tr("Taille :"), control);
+    grid->addWidget(compact, 5, 0, 1, 2);
     auto* menu = new QMenu(preset);
+    const auto edit = [this](auto change) {
+        return [this, change] {
+            if (syncing_) return;
+            change(tools_->activeBrush());
+            refresh();
+            emit changed();
+        };
+    };
+    connect(spacing, &QSpinBox::valueChanged, this, edit([spacing](img::BrushSettings& b) { b.spacing = static_cast<float>(spacing->value()) / 100; }));
+    connect(angle, &QSpinBox::valueChanged, this, edit([angle](img::BrushSettings& b) { b.angle = static_cast<float>(angle->value()); }));
+    connect(roundness, &QSpinBox::valueChanged, this, edit([roundness](img::BrushSettings& b) { b.roundness = static_cast<float>(roundness->value()) / 100; }));
+    connect(control, &QComboBox::currentIndexChanged, this, edit([control](img::BrushSettings& b) {
+        b.shapeDynamics.size.control = static_cast<img::BrushControl>(control->currentData().toInt());
+        if (b.shapeDynamics.size.control != img::BrushControl::Off) b.shapeDynamics.enabled = true;
+    }));
+    connect(menu, &QMenu::aboutToShow, list, [=, this] {
+        const Tool t = tools_->tool;
+        const bool small = t == Tool::Healing || t == Tool::QuickSelection || t == Tool::BackgroundEraser || t == Tool::ColorReplacement;
+        list->setVisible(!small && t != Tool::SelectionBrush);
+        compact->setVisible(small);
+        markBrushPreset(list, tools_->brushPreset());
+        const QScopedValueRollback<bool> hold(syncing_, true);
+        const img::BrushSettings& b = tools_->activeBrush();
+        spacing->setValue(static_cast<int>(std::lround(b.spacing * 100)));
+        angle->setValue(static_cast<int>(std::lround(b.angle)));
+        roundness->setValue(static_cast<int>(std::lround(b.roundness * 100)));
+        const int at = b.shapeDynamics.enabled ? control->findData(static_cast<int>(b.shapeDynamics.size.control)) : 0;
+        control->setCurrentIndex(std::max(0, at));
+        popup->adjustSize();
+    });
     connect(list, &QTreeWidget::itemClicked, this, [this, menu](QTreeWidgetItem* item) {
         const QVariant index = item->data(0, Qt::UserRole);
         if (!index.isValid()) return;
@@ -756,6 +903,9 @@ QToolButton* OptionsBar::presetButton(QSlider** size, QSlider** hardness)
     action->setDefaultWidget(popup);
     menu->addAction(action);
     preset->setMenu(menu);
+    // Entrée dans un champ valide et ferme le sélecteur (PhotoCraft b5f21008fa)
+    for (QSpinBox* box : popup->findChildren<QSpinBox*>())
+        connect(box->findChild<QLineEdit*>(), &QLineEdit::returnPressed, menu, &QMenu::close);
     return preset;
 }
 
@@ -787,59 +937,83 @@ void OptionsBar::selectPage(SelectPage& page, SelectKind kind)
         // Déplacement basé sur le contenu, dans l'ordre de Photoshop
         l->addWidget(new QLabel(tr("Mode :")));
         l->addWidget(contentMoveMode_ = new QComboBox);
-        contentMoveMode_->addItems({tr("Déplacer"), tr("Etendre")});
-        for (const auto& [label, max, value] : {std::tuple{tr("Structure :"), 7, 4}, std::tuple{tr("Couleur :"), 10, 0}}) {
-            l->addWidget(new QLabel(label));
-            auto* field = new QSpinBox;
-            field->setRange(label == tr("Structure :") ? 1 : 0, max);
-            field->setValue(value);
-            field->setEnabled(false); // pas encore fait
-            l->addWidget(field);
-        }
-        l->addWidget(fixedCheck(tr("Échantillonner tous les calques")));
-        l->addWidget(fixedCheck(tr("Transformer en cas de dépôt")));
+        contentMoveMode_->addItems({tr("Déplacement"), tr("Extension")});
+        l->addWidget(new QLabel(tr("Structure :")));
+        l->addWidget(moveStructure_ = levelBox("moveStructure", 1, 7, tr("Régler la fidélité à la structure de la source")));
+        l->addWidget(new QLabel(tr("Couleur :")));
+        l->addWidget(moveColor_ = levelBox("moveColor", 0, 10, tr("Régler à quel point la couleur de la source peut être modifiée")));
+        l->addWidget(moveAll_ = new QCheckBox(tr("Échantillonner tous les calques")));
+        l->addWidget(fixedCheck(tr("Transformer au dépôt")));
         l->addStretch();
-        connect(contentMoveMode_, &QComboBox::currentIndexChanged, this, [this](int i) {
+        const auto apply = [this] {
             if (syncing_) return;
-            tools_->patch.extend = i == 1;
+            PatchSettings& p = tools_->patch;
+            p.extend = contentMoveMode_->currentIndex() == 1;
+            p.structure = moveStructure_->value();
+            p.color = moveColor_->value();
+            p.moveAllLayers = moveAll_->isChecked();
             emit changed();
-        });
+        };
+        connect(contentMoveMode_, &QComboBox::currentIndexChanged, this, apply);
+        connect(moveStructure_, &QSpinBox::valueChanged, this, apply);
+        connect(moveColor_, &QSpinBox::valueChanged, this, apply);
+        connect(moveAll_, &QCheckBox::toggled, this, apply);
         return;
     }
     if (kind == SelectKind::Patch) {
-        // Outil Pièce, dans l'ordre de Photoshop
+        // Outil Pièce, dans l'ordre de Photoshop : la sorte de pièce, puis ses réglages
         l->addWidget(new QLabel(tr("Pièce :")));
-        auto* kindCombo = new QComboBox;
-        kindCombo->addItems({tr("Normal"), tr("Contenu pris en compte")});
-        l->addWidget(patchKind_ = kindCombo);
-        l->addWidget(patchSource_ = new QRadioButton(tr("Source")));
-        l->addWidget(patchDestination_ = new QRadioButton(tr("Destination")));
-        l->addWidget(fixedCheck(tr("Transparent")));
+        l->addWidget(patchKind_ = new QComboBox);
+        patchKind_->addItems({tr("Normal"), tr("Selon le contenu")});
+        patchKind_->setToolTip(tr("Choisir un mode de pièce"));
+        l->addWidget(patchNormal_ = new QWidget);
+        QHBoxLayout* n = row(patchNormal_);
+        n->setContentsMargins(0, 0, 0, 0);
+        n->addWidget(patchSource_ = new QRadioButton(tr("Source")));
+        n->addWidget(patchDestination_ = new QRadioButton(tr("Destination")));
+        patchSource_->setToolTip(tr("Réparer la source avec la destination"));
+        patchDestination_->setToolTip(tr("Réparer la destination avec la source"));
+        n->addWidget(patchTransparent_ = new QCheckBox(tr("Transparent")));
+        patchTransparent_->setObjectName(QStringLiteral("patchTransparent"));
         // « Utiliser le motif » répare la sélection avec le motif du sélecteur voisin, comme dans Photoshop
         auto* pattern = new QPushButton(tr("Utiliser le motif"));
         pattern->setObjectName(QStringLiteral("usePattern"));
-        l->addWidget(pattern);
-        l->addWidget(patternButton());
+        pattern->setToolTip(tr("Remplir la zone sélectionnée avec le motif et la réparer"));
+        n->addWidget(pattern);
+        QToolButton* swatch = patternButton();
+        n->addWidget(swatch);
+        patchNeedsSelection_ = {pattern, swatch};
+        setHasSelection(false);
         connect(pattern, &QPushButton::clicked, this, &OptionsBar::usePatternRequested);
-        l->addWidget(new QLabel(tr("Diffusion :")));
-        auto* diffusion = new QSpinBox;
-        diffusion->setRange(1, 7);
-        diffusion->setValue(5);
-        diffusion->setEnabled(false);
-        l->addWidget(diffusion);
+        n->addWidget(new QLabel(tr("Diffusion :")));
+        n->addWidget(patchDiffusion_ = levelBox("patchDiffusion", 1, 7, tr("Régler le degré de diffusion")));
+        l->addWidget(patchContent_ = new QWidget);
+        QHBoxLayout* c = row(patchContent_);
+        c->setContentsMargins(0, 0, 0, 0);
+        c->addWidget(new QLabel(tr("Structure :")));
+        c->addWidget(patchStructure_ = levelBox("patchStructure", 1, 7, tr("Régler à quel point la pièce garde les bords et la texture")));
+        c->addWidget(new QLabel(tr("Couleur :")));
+        c->addWidget(patchColor_ = levelBox("patchColor", 0, 10, tr("Régler à quel point la couleur de la pièce s'adapte à son entourage")));
+        c->addWidget(patchAll_ = new QCheckBox(tr("Échantillonner tous les calques")));
         l->addStretch();
-        connect(kindCombo, &QComboBox::currentIndexChanged, this, [this](int i) {
+        const auto apply = [this] {
             if (syncing_) return;
-            tools_->patch.contentAware = i == 1;
-            patchSource_->setEnabled(i == 0);
-            patchDestination_->setEnabled(i == 0);
+            PatchSettings& p = tools_->patch;
+            p.contentAware = patchKind_->currentIndex() == 1;
+            p.destination = patchDestination_->isChecked();
+            p.transparent = patchTransparent_->isChecked();
+            p.diffusion = patchDiffusion_->value();
+            p.patchStructure = patchStructure_->value();
+            p.patchColor = patchColor_->value();
+            p.patchAllLayers = patchAll_->isChecked();
+            patchNormal_->setVisible(!p.contentAware);
+            patchContent_->setVisible(p.contentAware);
             emit changed();
-        });
-        connect(patchDestination_, &QRadioButton::toggled, this, [this](bool on) {
-            if (syncing_) return;
-            tools_->patch.destination = on;
-            emit changed();
-        });
+        };
+        connect(patchKind_, &QComboBox::currentIndexChanged, this, apply);
+        connect(patchDestination_, &QRadioButton::toggled, this, apply);
+        for (QCheckBox* b : {patchTransparent_, patchAll_}) connect(b, &QCheckBox::toggled, this, apply);
+        for (QSpinBox* b : {patchDiffusion_, patchStructure_, patchColor_}) connect(b, &QSpinBox::valueChanged, this, apply);
         return;
     }
     if (kind == SelectKind::Object) {
@@ -855,7 +1029,8 @@ void OptionsBar::selectPage(SelectPage& page, SelectKind kind)
         objectMode_->addItems({tr("Rectangle"), tr("Lasso")});
         l->addWidget(objectMode_);
         l->addWidget(objectAllLayers_ = new QCheckBox(tr("Échantillonner tous les calques")));
-        l->addWidget(fixedCheck(tr("Contour net")));
+        l->addWidget(objectHardEdge_ = new QCheckBox(tr("Contour net")));
+        objectHardEdge_->setObjectName(QStringLiteral("objectHardEdge"));
         l->addWidget(objectSubtract_ = new QCheckBox(tr("Soustraction d'objet")));
         l->addWidget(separator());
         auto* subject = new QPushButton(tr("Sélectionner le sujet"));
@@ -873,19 +1048,20 @@ void OptionsBar::selectPage(SelectPage& page, SelectKind kind)
             o.lasso = objectMode_->currentIndex() == 1;
             o.allLayers = objectAllLayers_->isChecked();
             o.subtract = objectSubtract_->isChecked();
+            o.hardEdge = objectHardEdge_->isChecked();
             emit changed();
         };
         connect(objectMode_, &QComboBox::currentIndexChanged, this, apply);
-        for (QCheckBox* c : {objectFinder_, objectAllLayers_, objectSubtract_}) connect(c, &QCheckBox::toggled, this, apply);
+        for (QCheckBox* c : {objectFinder_, objectAllLayers_, objectSubtract_, objectHardEdge_}) connect(c, &QCheckBox::toggled, this, apply);
         return;
     }
     if (kind == SelectKind::Wand) {
         // Baguette magique, dans l'ordre de Photoshop
-        l->addWidget(new QLabel(tr("Taille d'échantillonnage :")));
+        l->addWidget(new QLabel(tr("Taille de l'échantillon :")));
         wandSample_ = new QComboBox;
-        const std::pair<QString, int> sizes[] = {{tr("Echantillon ponctuel"), 1}, {tr("Moyenne 3 x 3"), 3},    {tr("Moyenne 5 x 5"), 5},
-                                                 {tr("Moyenne 11 x 11"), 11},     {tr("Moyenne 31 x 31"), 31}, {tr("Moyenne 51 x 51"), 51},
-                                                 {tr("Moyenne 101 x 101"), 101}};
+        const std::pair<QString, int> sizes[] = {{tr("Échantillon ponctuel"), 1}, {tr("Moyenne 3 × 3"), 3},    {tr("Moyenne 5 × 5"), 5},
+                                                 {tr("Moyenne 11 × 11"), 11},     {tr("Moyenne 31 × 31"), 31}, {tr("Moyenne 51 × 51"), 51},
+                                                 {tr("Moyenne 101 × 101"), 101}};
         for (const auto& [label, size] : sizes) wandSample_->addItem(label, size);
         l->addWidget(wandSample_);
         l->addWidget(separator());
@@ -921,7 +1097,7 @@ void OptionsBar::selectPage(SelectPage& page, SelectKind kind)
         for (QCheckBox* c : {page.antialias, wandContiguous_, wandAllLayers_}) connect(c, &QCheckBox::toggled, this, apply);
         return;
     }
-    l->addWidget(new QLabel(tr("Contour progressif :")));
+    l->addWidget(new QLabel(tr("Adoucissement :")));
     auto* feather = page.feather = new QSpinBox;
     feather->setRange(0, 1000);
     feather->setSuffix(tr(" px"));
@@ -1073,7 +1249,7 @@ void OptionsBar::pathAlignButtons(QHBoxLayout* l)
     menu->addSeparator();
     menu->addSection(tr("Aligner sur :"));
     auto* toSelection = menu->addAction(tr("Sélection"));
-    auto* toCanvas = menu->addAction(tr("Zone de travail"));
+    auto* toCanvas = menu->addAction(tr("Canevas"));
     toSelection->setObjectName(QStringLiteral("pathAlignToSelection"));
     toCanvas->setObjectName(QStringLiteral("pathAlignToCanvas"));
     for (QAction* a : {toSelection, toCanvas}) a->setCheckable(true);
@@ -1124,7 +1300,7 @@ void OptionsBar::pathOptionsRows(QFormLayout* form)
         chip.fill(c);
         color->addItem(QIcon(chip), name, c);
     }
-    color->addItem(tr("Personnalisée…"));
+    color->addItem(tr("Personnalisé…"));
     const auto select = [this, color] {
         const QSignalBlocker b(color);
         const int i = color->findData(tools_->pathColor);
@@ -1154,15 +1330,18 @@ QToolButton* OptionsBar::pathOpButton()
     b->setPopupMode(QToolButton::InstantPopup);
     auto* menu = new QMenu(b);
     const std::tuple<const char*, QString, img::PathOp> ops[] = {{"square-plus", tr("Combiner les formes"), img::PathOp::Combine},
-                                                                 {"square-minus", tr("Soustraire la forme de devant"), img::PathOp::Subtract},
-                                                                 {"squares-intersect", tr("Intersection des zones de forme"), img::PathOp::Intersect},
-                                                                 {"squares-exclude", tr("Exclure les zones de chevauchement"), img::PathOp::Exclude}};
+                                                                 {"square-minus", tr("Soustraire la forme de premier plan"), img::PathOp::Subtract},
+                                                                 {"squares-intersect", tr("Intersection des zones de formes"), img::PathOp::Intersect},
+                                                                 {"squares-exclude", tr("Exclure les formes superposées"), img::PathOp::Exclude}};
     for (const auto& [icon, label, op] : ops) {
         const img::PathOp o = op;
         const char* ic = icon;
         QAction* a = menu->addAction(icons::get(QLatin1String(icon)), label, this, [this, b, o, ic] {
-            tools_->pathOp = o;
-            b->setIcon(icons::get(QLatin1String(ic)));
+            // Sélection de tracé avec des composants choisis : eux seuls changent, l'outil garde son opération
+            if (tools_->tool != Tool::PathSelection || !componentsChosen || !componentsChosen()) {
+                tools_->pathOp = o;
+                b->setIcon(icons::get(QLatin1String(ic)));
+            }
             emit pathOpChosen(o);
         });
         a->setObjectName(QStringLiteral("pathOp%1").arg(static_cast<int>(op)));
@@ -1230,7 +1409,7 @@ QWidget* OptionsBar::penPage(Tool tool)
         fit->setSuffix(tr(" pixels"));
         fit->setValue(tools_->curveFit);
         connect(fit, &QDoubleSpinBox::valueChanged, this, [this](double v) { tools_->curveFit = v; });
-        form->addRow(tr("Courbe d'ajustement :"), fit);
+        form->addRow(tr("Ajustement de courbe :"), fit);
     } else {
         auto* rubber = new QCheckBox(tr("Élastique"));
         rubber->setObjectName(QStringLiteral("rubberBand"));
@@ -1244,7 +1423,7 @@ QWidget* OptionsBar::penPage(Tool tool)
     gear->setMenu(menu);
     l->addWidget(gear);
     if (tool == Tool::Pen) {
-        auto* autoAdd = new QCheckBox(tr("Ajout/suppression auto"));
+        auto* autoAdd = new QCheckBox(tr("Ajout/suppr. auto"));
         autoAdd->setObjectName(QStringLiteral("autoAddDelete"));
         autoAdd->setChecked(tools_->autoAddDelete);
         connect(autoAdd, &QCheckBox::toggled, this, [this](bool on) { tools_->autoAddDelete = on; });
@@ -1269,6 +1448,21 @@ void OptionsBar::fillTextStyles(QComboBox* style, const QString& family)
     style->addItems(styles);
 }
 
+QString OptionsBar::textSizeText() const
+{
+    return tools_->mixedText(img::CharPatch::Size) ? QString() : tr("%1 pt").arg(QLocale().toString(static_cast<double>(tools_->text.size), 'g', 4));
+}
+
+// Orientation du texte : la barre en I, debout pour le texte horizontal, couchée pour le texte vertical
+static QIcon textOrientationIcon(bool vertical)
+{
+    const QIcon icon = icons::get(QStringLiteral("type-orientation-vertical"));
+    if (vertical) return icon;
+    QIcon turned;
+    for (const QIcon::Mode mode : {QIcon::Normal, QIcon::Disabled}) turned.addPixmap(icon.pixmap(QSize(40, 40), 1.0, mode).transformed(QTransform().rotate(90)), mode);
+    return turned;
+}
+
 QWidget* OptionsBar::typePage(Tool tool)
 {
     // Ordre de Photoshop : orientation, police, style, taille, lissage, alignement, couleur, texte déformé,
@@ -1277,7 +1471,7 @@ QWidget* OptionsBar::typePage(Tool tool)
     QHBoxLayout* l = row(w);
     TypePage page;
     page.vertical = tool == Tool::VerticalType || tool == Tool::VerticalTypeMask;
-    QToolButton* orient = iconButton("arrow-down-up", tr("Changer l'orientation du texte"), true);
+    QToolButton* orient = page.orient = iconButton("type-orientation-vertical", tr("Changer l'orientation du texte"), true);
     orient->setObjectName(QStringLiteral("textOrientation"));
     connect(orient, &QToolButton::clicked, this, &OptionsBar::textOrientationRequested);
     l->addWidget(orient);
@@ -1302,13 +1496,14 @@ QWidget* OptionsBar::typePage(Tool tool)
     page.size->setEditable(true);
     for (int v : {6, 8, 9, 10, 11, 12, 14, 18, 24, 30, 36, 48, 60, 72}) page.size->addItem(tr("%1 pt").arg(v));
     page.size->setFixedWidth(80);
+    ValueScrub::makeScrubbable(page.size, 0.01, 1296);
     l->addWidget(page.size);
     auto* aa = new QLabel(QStringLiteral("<i>a</i>a"));
     l->addWidget(aa);
     page.antialias = new QComboBox;
     page.antialias->setObjectName(QStringLiteral("textAntialias"));
     page.antialias->setToolTip(tr("Définir la méthode de lissage"));
-    page.antialias->addItems({tr("Sans"), tr("Net"), tr("Précis"), tr("Fort"), tr("Léger"), tr("Windows LCD"), tr("Windows")}); // libellés du menu Texte › Lissage
+    page.antialias->addItems({tr("Aucun"), tr("Net"), tr("Vif"), tr("Fort"), tr("Doux"), tr("LCD Windows"), tr("Windows")}); // libellés du menu Texte › Lissage
     l->addWidget(page.antialias);
     // Alignement : à gauche, au centre, à droite (en haut, au centre, en bas pour le texte vertical)
     const char* alignIcons[3] = {"text-align-start", "text-align-center", "text-align-end"};
@@ -1332,10 +1527,9 @@ QWidget* OptionsBar::typePage(Tool tool)
     page.color->setFixedSize(24, 20);
     page.color->setToolTip(tr("Définir la couleur du texte"));
     connect(page.color, &QToolButton::clicked, this, [this] {
-        const QColor now = QColor::fromRgbF(tools_->text.color[0], tools_->text.color[1], tools_->text.color[2]);
-        const QColor c = ColorPickerDialog::getColor(now, this, tr("Sélecteur de couleurs (couleur du texte)"));
+        const QColor c = ColorPickerDialog::getColor(tools_->textColor(), this, tr("Sélecteur de couleurs (Couleur du texte)"));
         if (!c.isValid()) return;
-        tools_->text.color = {static_cast<float>(c.redF()), static_cast<float>(c.greenF()), static_cast<float>(c.blueF())};
+        tools_->setTextColor(c);
         refresh();
         emit textOptionsChanged();
     });
@@ -1357,30 +1551,36 @@ QWidget* OptionsBar::typePage(Tool tool)
     l->addWidget(page.cancel);
     l->addWidget(page.commit);
     // Réglages : la police, son style, sa taille, le lissage
-    connect(page.family, &QFontComboBox::currentFontChanged, this, [this, style = page.style](const QFont& f) {
-        if (syncing_) return;
-        tools_->text.family = f.family().toStdString();
-        fillTextStyles(style, f.family());
-        // Le style garde son nom s'il existe dans la nouvelle famille, sinon le premier (normal)
-        const int keep = style->findText(QString::fromStdString(tools_->text.style));
-        const int regular = std::max(0, style->findText(QStringLiteral("Regular")));
-        tools_->text.style = style->itemText(keep >= 0 ? keep : regular).toStdString();
+    const auto chooseFamily = [this](const QString& family) {
+        tools_->setTextFamily(family);
         refresh();
         emit textOptionsChanged();
+    };
+    connect(page.family, &QFontComboBox::currentFontChanged, this, [this, chooseFamily](const QFont& f) {
+        if (!syncing_) chooseFamily(f.family());
+    });
+    // Polices différentes : choisir celle du premier caractère ne change pas la police de la liste
+    connect(page.family, &QFontComboBox::activated, this, [this, chooseFamily, box = page.family] {
+        if (tools_->mixedText(img::CharPatch::Family)) chooseFamily(box->currentText());
     });
     connect(page.style, &QComboBox::currentTextChanged, this, [this](const QString& st) {
         if (syncing_ || st.isEmpty()) return;
-        tools_->text.style = st.toStdString();
+        tools_->setTextStyle(st);
+        emit textOptionsChanged();
+    });
+    connect(page.style, &QComboBox::activated, this, [this, box = page.style] {
+        if (!tools_->mixedText(img::CharPatch::FontStyle)) return;
+        tools_->setTextStyle(box->currentText());
         emit textOptionsChanged();
     });
     const auto applySize = [this, size = page.size] {
-        if (syncing_) return;
+        if (syncing_ || size->currentText() == textSizeText()) return;
         QString t = size->currentText();
         t.remove(QStringLiteral("pt")).replace(QLatin1Char(','), QLatin1Char('.'));
         bool ok = false;
         const double v = t.trimmed().toDouble(&ok);
         if (!ok || v <= 0) return refresh();
-        tools_->text.size = static_cast<float>(std::clamp(v, 0.01, 1296.0)); // Photoshop : 0,01 à 1 296 pt
+        tools_->setTextSize(v);
         refresh();
         emit textOptionsChanged();
     };
@@ -1509,13 +1709,13 @@ void OptionsBar::shapeAppearanceRow(ShapePage& page)
     page.shapeOnly = new QWidget;
     auto* so = new QHBoxLayout(page.shapeOnly);
     so->setContentsMargins(0, 0, 0, 0);
-    so->addWidget(new QLabel(tr("Fond :")));
+    so->addWidget(new QLabel(tr("Remplissage :")));
     page.fill = new QToolButton;
     page.fill->setObjectName(QStringLiteral("shapeFill"));
     page.fill->setFixedSize(24, 20);
-    page.fill->setToolTip(tr("Définir le type de fond de la forme"));
+    page.fill->setToolTip(tr("Définir le type de remplissage de la forme"));
     connect(page.fill, &QToolButton::clicked, this, [this] {
-        const QColor c = ColorPickerDialog::getColor(tools_->shape.fill.isValid() ? tools_->shape.fill : tools_->foreground, this, tr("Sélecteur de couleurs (couleur de fond)"));
+        const QColor c = ColorPickerDialog::getColor(tools_->shape.fill.isValid() ? tools_->shape.fill : tools_->foreground, this, tr("Sélecteur de couleurs (Couleur de remplissage)"));
         if (!c.isValid()) return;
         tools_->shape.fill = c;
         refresh();
@@ -1538,7 +1738,7 @@ void OptionsBar::shapeAppearanceRow(ShapePage& page)
         });
         menu->addAction(tr("Couleur…"), this, [this] {
             const QColor start = tools_->shape.stroke.isValid() ? tools_->shape.stroke : QColor(Qt::black);
-            const QColor c = ColorPickerDialog::getColor(start, this, tr("Sélecteur de couleurs (couleur du contour)"));
+            const QColor c = ColorPickerDialog::getColor(start, this, tr("Sélecteur de couleurs (Couleur du contour)"));
             if (!c.isValid()) return;
             tools_->shape.stroke = c;
             refresh();
@@ -1574,7 +1774,7 @@ void OptionsBar::shapeAppearanceRow(ShapePage& page)
         auto* presets = new QComboBox;
         presets->setObjectName(QStringLiteral("strokeDash"));
         presets->addItems({tr("Trait plein"), tr("Tirets"), tr("Points")});
-        form->addRow(new QLabel(tr("Options de contour")));
+        form->addRow(new QLabel(tr("Options du contour")));
         form->addRow(presets);
         auto* align = new QComboBox;
         align->setObjectName(QStringLiteral("strokeAlign"));
@@ -1582,11 +1782,11 @@ void OptionsBar::shapeAppearanceRow(ShapePage& page)
         form->addRow(tr("Aligner :"), align);
         auto* caps = new QComboBox;
         caps->setObjectName(QStringLiteral("strokeCap"));
-        caps->addItems({tr("Plates"), tr("Arrondies"), tr("Carrées")});
+        caps->addItems({tr("Plates"), tr("Arrondi"), tr("Carré")});
         form->addRow(tr("Extrémités :"), caps);
         auto* joins = new QComboBox;
         joins->setObjectName(QStringLiteral("strokeJoin"));
-        joins->addItems({tr("Onglet"), tr("Arrondis"), tr("Biseautés")});
+        joins->addItems({tr("Pointe"), tr("Arrondi"), tr("Biseau")});
         form->addRow(tr("Angles :"), joins);
         auto* more = new QPushButton(tr("Plus d'options…"));
         more->setEnabled(false); // pas encore fait : tirets et espaces personnalisés
@@ -1694,6 +1894,26 @@ void OptionsBar::refreshShapeAppearance(const ShapePage& p)
     p.strokeType->setText(QString::fromUtf8(dashText[std::clamp(s.strokeDash, 0, 2)]));
 }
 
+void OptionsBar::askResetTools()
+{
+    if (QMessageBox::warning(this, QStringLiteral("Imagine"), tr("Rétablir les valeurs par défaut de tous les outils ?"), QMessageBox::Ok | QMessageBox::Cancel) == QMessageBox::Ok)
+        resetTools(true);
+}
+
+// « Utiliser le motif » et son sélecteur : grisés sans sélection (PhotoCraft #12126)
+void OptionsBar::setHasSelection(bool has)
+{
+    for (QWidget* w : patchNeedsSelection_) w->setEnabled(has);
+}
+
+void OptionsBar::resetTools(bool all)
+{
+    if (all) resetAllTools(*tools_);
+    else resetTool(*tools_, tools_->tool);
+    refresh();
+    emit changed();
+}
+
 void OptionsBar::setShapeSize(std::optional<QSizeF> size)
 {
     if (shapeSize_ == size) return;
@@ -1736,9 +1956,9 @@ QWidget* OptionsBar::shapePage(Tool tool)
         refresh();
     })->setObjectName(QStringLiteral("shapeNewLayer"));
     const std::tuple<const char*, QString, img::PathOp> ops[] = {{"square-plus", tr("Combiner les formes"), img::PathOp::Combine},
-                                                                 {"square-minus", tr("Soustraire la forme de devant"), img::PathOp::Subtract},
-                                                                 {"squares-intersect", tr("Intersection des zones de forme"), img::PathOp::Intersect},
-                                                                 {"squares-exclude", tr("Exclure les zones de chevauchement"), img::PathOp::Exclude}};
+                                                                 {"square-minus", tr("Soustraire la forme de premier plan"), img::PathOp::Subtract},
+                                                                 {"squares-intersect", tr("Intersection des zones de formes"), img::PathOp::Intersect},
+                                                                 {"squares-exclude", tr("Exclure les formes superposées"), img::PathOp::Exclude}};
     for (const auto& [icon, label, op] : ops) {
         const img::PathOp o = op;
         menu->addAction(icons::get(QLatin1String(icon)), label, this, [this, o] {
@@ -1783,9 +2003,39 @@ QWidget* OptionsBar::shapePage(Tool tool)
         el->addWidget(page.arrowStart);
         el->addWidget(page.arrowEnd);
         form->addRow(QString(), ends);
-        form->addRow(tr("Largeur :"), page.arrowWidth = spin(QStringLiteral("arrowWidth"), 10, 1000, tr(" %")));
-        form->addRow(tr("Longueur :"), page.arrowLength = spin(QStringLiteral("arrowLength"), 10, 5000, tr(" %")));
+        form->addRow(tr("Largeur :"), page.arrowWidth = spin(QStringLiteral("arrowWidth"), 1, 5000, tr(" px")));
+        form->addRow(tr("Longueur :"), page.arrowLength = spin(QStringLiteral("arrowLength"), 1, 5000, tr(" px")));
         form->addRow(tr("Concavité :"), page.arrowConcavity = spin(QStringLiteral("arrowConcavity"), -50, 50, tr(" %")));
+    } else if (tool == Tool::Rectangle) {
+        page.constraint = new QButtonGroup(box);
+        const auto choice = [&](int id, const QString& label, const char* name, QDoubleSpinBox** width, QDoubleSpinBox** height, double max, int decimals) {
+            auto* radio = new QRadioButton(label);
+            radio->setObjectName(QLatin1String(name));
+            page.constraint->addButton(radio, id);
+            if (!width) {
+                form->addRow(radio);
+                return;
+            }
+            auto* sides = new QWidget;
+            auto* sl = new QHBoxLayout(sides);
+            sl->setContentsMargins(0, 0, 0, 0);
+            for (auto [field, text, side] : {std::tuple(width, tr("L :"), "Width"), std::tuple(height, tr("H :"), "Height")}) {
+                *field = spin(QLatin1String(name) + QLatin1String(side), 0, max, decimals ? QString() : tr(" px"));
+                (*field)->setDecimals(decimals);
+                sl->addWidget(new QLabel(text));
+                sl->addWidget(*field);
+            }
+            form->addRow(radio, sides);
+        };
+        choice(0, tr("Sans contrainte"), "rectUnconstrained", nullptr, nullptr, 0, 0);
+        choice(1, tr("Carré"), "rectSquare", nullptr, nullptr, 0, 0);
+        choice(2, tr("Taille fixe"), "rectFixed", &page.fixedWidth, &page.fixedHeight, 300000, 0);
+        choice(3, tr("Proportionnel"), "rectRatio", &page.ratioWidth, &page.ratioHeight, 99999, 3);
+        page.fromCenter = new QCheckBox(tr("À partir du centre"));
+        page.fromCenter->setObjectName(QStringLiteral("rectFromCenter"));
+        form->addRow(page.fromCenter);
+        connect(page.constraint, &QButtonGroup::idClicked, this, [this] { readShapePages(); });
+        connect(page.fromCenter, &QCheckBox::toggled, this, [this] { readShapePages(); });
     } else if (tool == Tool::Polygon) {
         form->addRow(tr("Indentation des côtés en étoile :"), page.starIndent = spin(QStringLiteral("starIndent"), 0, 99, tr(" %")));
     }
@@ -1873,6 +2123,14 @@ void OptionsBar::readShapePages()
         if (p.sides) (p.tool == Tool::Star ? s.starPoints : s.sides) = p.sides->value();
         if (p.starIndent) s.starIndent = p.starIndent->value();
         if (p.weight) s.weight = p.weight->value();
+        if (p.constraint) {
+            s.constraint = static_cast<ToolState::ShapeSettings::Constraint>(std::max(0, p.constraint->checkedId()));
+            s.fixedWidth = p.fixedWidth->value();
+            s.fixedHeight = p.fixedHeight->value();
+            s.ratioWidth = p.ratioWidth->value();
+            s.ratioHeight = p.ratioHeight->value();
+            s.fromCenter = p.fromCenter->isChecked();
+        }
         if (p.arrowStart) {
             s.arrowStart = p.arrowStart->isChecked();
             s.arrowEnd = p.arrowEnd->isChecked();
@@ -1891,7 +2149,7 @@ QWidget* OptionsBar::pathSelectPage()
 {
     auto* w = new QWidget;
     QHBoxLayout* l = row(w);
-    l->addWidget(new QLabel(tr("Sélectionner :")));
+    l->addWidget(new QLabel(tr("Sélection :")));
     l->addWidget(fixedCombo({tr("Calques actifs"), tr("Tous les calques")}));
     l->addWidget(pathOpButton());
     pathAlignButtons(l);
@@ -1915,9 +2173,24 @@ QWidget* OptionsBar::movePage()
     moveAutoKind_->setObjectName(QStringLiteral("moveAutoKind"));
     moveAutoKind_->addItems({tr("Calque"), tr("Groupe")});
     l->addWidget(moveAutoKind_);
-    moveControls_ = new QCheckBox(tr("Options de transf."));
+    moveControls_ = new QCheckBox(tr("Afficher les contrôles de transformation"));
     moveControls_->setObjectName(QStringLiteral("moveTransformControls"));
     l->addWidget(moveControls_);
+    auto* moveGear = iconButton("settings", tr("Options"), true);
+    moveGear->setPopupMode(QToolButton::InstantPopup);
+    auto* moveMenu = new QMenu(moveGear);
+    const auto gearItem = [&](const QString& label, const char* name, bool ToolState::MoveSettings::* field) {
+        QAction* a = moveMenu->addAction(label);
+        a->setObjectName(QLatin1String(name));
+        a->setCheckable(true);
+        a->setChecked(true);
+        connect(a, &QAction::toggled, this, [this, field](bool on) { tools_->move.*field = on; });
+        connect(moveMenu, &QMenu::aboutToShow, a, [this, a, field] { a->setChecked(tools_->move.*field); });
+    };
+    gearItem(tr("Afficher les limites du calque au survol"), "moveHoverBounds", &ToolState::MoveSettings::hoverBounds);
+    gearItem(tr("Développer le groupe de calques au clic"), "moveExpandGroup", &ToolState::MoveSettings::expandGroup);
+    gearItem(tr("Afficher les limites au survol depuis Calques"), "moveLayersHover", &ToolState::MoveSettings::layersHover);
+    moveGear->setMenu(moveMenu);
     connect(moveAuto_, &QCheckBox::toggled, this, [this](bool on) {
         if (syncing_) return;
         tools_->move.autoSelect = on;
@@ -1963,6 +2236,7 @@ QWidget* OptionsBar::movePage()
     }
     l->addWidget(separator());
     l->addWidget(iconButton("layers", tr("Alignement automatique des calques"), false));
+    l->addWidget(moveGear);
     l->addStretch();
     return w;
 }
@@ -1971,28 +2245,199 @@ QWidget* OptionsBar::cropPage()
 {
     auto* w = new QWidget;
     QHBoxLayout* l = row(w);
-    l->addWidget(fixedCombo({tr("Rapport"), tr("L x H x Résolution"), tr("Rapport d'origine"), tr("1 : 1 (carré)"), tr("4 : 5 (8 : 10)"), tr("16 : 9")}));
-    for (int i = 0; i < 2; ++i) {
-        auto* field = new QSpinBox;
-        field->setFixedWidth(56);
-        field->setEnabled(false); // pas encore fait
-        l->addWidget(field);
-    }
+    cropPreset_ = new QComboBox;
+    cropPreset_->setObjectName(QStringLiteral("cropPreset"));
+    cropPreset_->setToolTip(tr("Choisir un paramètre prédéfini de proportions ou de taille"));
+    cropPreset_->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    cropPreset_->setMinimumContentsLength(14);
+    cropPreset_->view()->setMinimumWidth(240);
+    l->addWidget(cropPreset_);
+    connect(cropPreset_, &QComboBox::activated, this, &OptionsBar::cropPresetChosen);
+    const auto field = [&](const char* name, const QString& tip, int width, auto edited) {
+        auto* f = new QLineEdit;
+        f->setObjectName(QLatin1String(name));
+        f->setToolTip(tip);
+        f->setFixedWidth(width);
+        connect(f, &QLineEdit::editingFinished, this, [this, f, edited] {
+            if (syncing_ || !f->isModified()) return;
+            const CropSettings before = tools_->crop;
+            edited(f->text());
+            f->setModified(false);
+            syncCrop();
+            if (!before.samePreset(tools_->crop) || before.ratio != tools_->crop.ratio) emit cropRefitRequested();
+        });
+        l->addWidget(f);
+        return f;
+    };
+    const auto side = [this](int i) {
+        return [this, i](const QString& text) {
+            CropSettings& c = tools_->crop;
+            if (c.ratio == CropSettings::Size) {
+                CropLength& target = i == 0 ? c.width : c.height;
+                const CropLength typed = CropSettings::parseLength(text, target.unit);
+                if (typed.value > 0 || text.trimmed().isEmpty()) target = typed;
+            } else {
+                if (c.ratio == CropSettings::Original && cropDocument) c.sideWidth = cropDocument().first.width(), c.sideHeight = cropDocument().first.height();
+                bool ok = false;
+                const double v = QString(text).replace(QLatin1Char(','), QLatin1Char('.')).toDouble(&ok);
+                if (ok || text.trimmed().isEmpty()) c.setSide(i, v);
+            }
+        };
+    };
+    cropWidth_ = field("cropWidth", tr("Largeur"), 64, side(0));
+    QToolButton* swap = iconButton("arrow-left-right", tr("Permute la hauteur et la largeur"), true);
+    swap->setObjectName(QStringLiteral("cropSwap"));
+    l->addWidget(swap);
+    connect(swap, &QToolButton::clicked, this, [this] {
+        tools_->crop.swapFields();
+        syncCrop();
+        emit cropRefitRequested();
+    });
+    cropHeight_ = field("cropHeight", tr("Hauteur"), 64, side(1));
+    cropResolution_ = field("cropResolution", tr("Résolution"), 48, [this](const QString& text) {
+        bool ok = false;
+        const double v = QString(text).replace(QLatin1Char(','), QLatin1Char('.')).toDouble(&ok);
+        if (text.trimmed().isEmpty()) tools_->crop.resolution = 0;
+        else if (ok && v > 0 && v <= 10000) tools_->crop.resolution = std::round(v * 100) / 100;
+    });
+    cropUnit_ = new QComboBox;
+    cropUnit_->setObjectName(QStringLiteral("cropUnit"));
+    cropUnit_->setToolTip(tr("Unité de résolution"));
+    cropUnit_->addItems({QStringLiteral("px/in"), QStringLiteral("px/cm")});
+    l->addWidget(cropUnit_);
+    connect(cropUnit_, &QComboBox::activated, this, [this](int i) {
+        tools_->crop.perCentimeter = i == 1;
+        emit cropRefitRequested();
+    });
     auto* clear = new QPushButton(tr("Effacer"));
-    clear->setEnabled(false);
+    clear->setObjectName(QStringLiteral("cropClear"));
     l->addWidget(clear);
-    l->addWidget(iconButton("ruler", tr("Désincliner l'image en traçant une ligne dessus"), false));
-    l->addWidget(iconButton("grid-2x2", tr("Définir les options d'incrustation de l'outil Recadrage"), false));
-    l->addWidget(iconButton("settings", tr("Définir d'autres options de recadrage"), false));
-    l->addWidget(cropDelete_ = new QCheckBox(tr("Supprimer les pixels rognés")));
-    l->addWidget(fixedCombo({tr("Remplissage : Arrière-plan (par défaut)"), tr("Remplissage génératif"), tr("Remplissage d'après le contenu")}));
+    connect(clear, &QPushButton::clicked, this, [this] {
+        tools_->crop.clear();
+        syncCrop();
+        emit cropRefitRequested();
+    });
+    l->addWidget(cropStraighten_ = iconButton("ruler", tr("Redresser l'image en traçant une ligne dessus"), true));
+    cropStraighten_->setObjectName(QStringLiteral("cropStraighten"));
+    cropStraighten_->setCheckable(true);
+    connect(cropStraighten_, &QToolButton::toggled, this, [this](bool on) {
+        if (syncing_) return;
+        tools_->crop.straighten = on;
+        emit changed();
+    });
+    // Incrustation : les six compositions, quand les montrer, O et Maj+O
+    l->addWidget(cropGuides_ = iconButton("grid-2x2", tr("Définir les options de superposition de l'outil Recadrage"), true));
+    cropGuides_->setObjectName(QStringLiteral("cropGuides"));
+    cropGuides_->setPopupMode(QToolButton::InstantPopup);
+    auto* guides = new QMenu(cropGuides_);
+    cropGuides_->setMenu(guides);
+    connect(guides, &QMenu::aboutToShow, this, [this, guides] {
+        guides->clear();
+        CropSettings& c = tools_->crop;
+        const auto radio = [&](const QString& label, bool on, auto pick) {
+            QAction* a = guides->addAction(label);
+            a->setCheckable(true);
+            a->setChecked(on);
+            connect(a, &QAction::triggered, this, [this, pick] {
+                pick();
+                emit changed();
+            });
+        };
+        const QString names[6] = {tr("Règle des tiers"), tr("Grille"), tr("Diagonale"), tr("Triangle"), tr("Nombre d'or"), tr("Spirale d'or")};
+        for (int i = 0; i < 6; ++i) radio(names[i], static_cast<int>(c.guide) == i, [this, i] { tools_->crop.guide = static_cast<img::CropGuide>(i); });
+        guides->addSeparator();
+        const QString shows[3] = {tr("Afficher automatiquement la superposition"), tr("Toujours afficher la superposition"), tr("Ne jamais afficher la superposition")};
+        for (int i = 0; i < 3; ++i) radio(shows[i], c.guideShow == i, [this, i] { tools_->crop.guideShow = static_cast<CropSettings::Show>(i); });
+        guides->addSeparator();
+        connect(guides->addAction(tr("Changer de superposition") + QStringLiteral("\tO")), &QAction::triggered, this, [this] {
+            tools_->crop.guide = static_cast<img::CropGuide>((static_cast<int>(tools_->crop.guide) + 1) % 6);
+            emit changed();
+        });
+        QAction* turn = guides->addAction(tr("Changer d'orientation") + QStringLiteral("\tMaj+O"));
+        turn->setEnabled(img::cropGuideOrientations(c.guide) > 1);
+        connect(turn, &QAction::triggered, this, [this] {
+            tools_->crop.orientation = (tools_->crop.orientation + 1) % 8;
+            emit changed();
+        });
+    });
+    QToolButton* gear = iconButton("settings", tr("Définir d'autres options de recadrage"), true);
+    gear->setObjectName(QStringLiteral("cropGear"));
+    gear->setPopupMode(QToolButton::InstantPopup);
+    auto* options = new QMenu(gear);
+    gear->setMenu(options);
+    connect(options, &QMenu::aboutToShow, this, [this, options] {
+        options->clear();
+        const auto check = [&](const QString& label, bool CropSettings::* flag, bool enabled) {
+            QAction* a = options->addAction(label);
+            a->setCheckable(true);
+            a->setChecked(tools_->crop.*flag);
+            a->setEnabled(enabled);
+            connect(a, &QAction::toggled, this, [this, flag](bool on) {
+                tools_->crop.*flag = on;
+                emit changed();
+            });
+        };
+        const bool on = tools_->crop.shield, custom = tools_->crop.shieldColor.isValid();
+        check(tr("Afficher la zone recadrée"), &CropSettings::showCropped, true);
+        options->addSeparator();
+        check(tr("Activer le masque de recadrage"), &CropSettings::shield, true);
+        QAction* match = options->addAction(tr("Couleur : identique à la zone de travail"));
+        QAction* own = options->addAction(tr("Couleur personnalisée…"));
+        for (QAction* a : {match, own}) a->setCheckable(true), a->setEnabled(on);
+        match->setChecked(!custom);
+        own->setChecked(custom);
+        connect(match, &QAction::triggered, this, [this] {
+            tools_->crop.shieldColor = QColor();
+            emit changed();
+        });
+        connect(own, &QAction::triggered, this, [this] {
+            const QColor c = ColorPickerDialog::getColor(tools_->crop.shieldColor.isValid() ? tools_->crop.shieldColor : QColor(Qt::black), this,
+                                                    tr("Sélecteur de couleurs (Couleur du masque de recadrage)"));
+            if (c.isValid()) tools_->crop.shieldColor = c;
+            emit changed();
+        });
+        auto* row = new QWidget;
+        auto* line = new QHBoxLayout(row);
+        line->setContentsMargins(28, 2, 8, 2);
+        line->addWidget(new QLabel(tr("Opacité :")));
+        QSpinBox* opacity = percent(tools_->crop.shieldOpacity, on);
+        opacity->setObjectName(QStringLiteral("cropShieldOpacity"));
+        opacity->setMinimum(0);
+        line->addWidget(opacity);
+        connect(opacity, &QSpinBox::valueChanged, this, [this](int v) {
+            tools_->crop.shieldOpacity = v;
+            emit changed();
+        });
+        auto* action = new QWidgetAction(options);
+        action->setDefaultWidget(row);
+        options->addAction(action);
+        check(tr("Réglage automatique de l'opacité"), &CropSettings::autoOpacity, on);
+    });
+    l->addWidget(gear);
+    l->addWidget(cropDelete_ = new QCheckBox(tr("Supprimer les pixels recadrés")));
+    cropFill_ = new QComboBox;
+    cropFill_->setObjectName(QStringLiteral("cropFill"));
+    cropFill_->setToolTip(tr("Remplissage"));
+    cropFill_->addItems({QString(), tr("Remplissage d'après le contenu")});
+    l->addWidget(cropFill_);
+    connect(cropFill_, &QComboBox::activated, this, [this](int i) { tools_->crop.contentAware = i == 1; });
     connect(cropDelete_, &QCheckBox::toggled, this, [this](bool on) {
         if (syncing_) return;
         tools_->cropDelete = on;
+        syncCrop();
         emit changed();
     });
     l->addStretch();
     // À droite : annuler et valider le recadrage en cours
+    QToolButton* reset = iconButton("undo-2", tr("Réinitialiser le cadre de recadrage, la rotation de l'image et les proportions"), true);
+    reset->setObjectName(QStringLiteral("cropReset"));
+    connect(reset, &QToolButton::clicked, this, [this] {
+        tools_->crop.ratio = CropSettings::Free;
+        tools_->crop.sideWidth = tools_->crop.sideHeight = 0;
+        syncCrop();
+        emit cropResetRequested();
+    });
+    l->addWidget(reset);
     QToolButton* cancel = iconButton("ban", tr("Annuler l'opération de recadrage en cours"), true);
     QToolButton* commit = iconButton("check", tr("Valider l'opération de recadrage en cours"), true);
     connect(cancel, &QToolButton::clicked, this, &OptionsBar::cropCancelRequested);
@@ -2002,6 +2447,121 @@ QWidget* OptionsBar::cropPage()
     return w;
 }
 
+QList<QStringList> OptionsBar::cropUserPresets() const
+{
+    QList<QStringList> out;
+    for (const QVariant& v : QSettings().value(QStringLiteral("crop/presets")).toList())
+        if (const QStringList p = v.toStringList(); p.size() == 10) out << p;
+    return out;
+}
+
+// Ordre de PhotoCraft : Proportions, L x H x Résolution, les proportions, les tailles, les réglages gardés, Image de premier
+// plan, puis Nouveau et Supprimer. Chaque ligne porte son numéro en donnée (100 + i : réglage gardé i).
+void OptionsBar::syncCrop()
+{
+    const bool was = syncing_;
+    syncing_ = true;
+    const CropSettings& c = tools_->crop;
+    const std::vector<CropSettings>& presets = CropSettings::presets();
+    const QList<QStringList> saved = cropUserPresets();
+    cropPreset_->clear();
+    const auto line = [&](const QString& text, int id) { cropPreset_->addItem(text, id); };
+    line(tr("Proportions"), 0);
+    line(tr("L x H x Résolution"), 50);
+    const QString ratios[6] = {tr("Proportions d'origine"), tr("1 : 1 (carré)"), tr("4 : 5 (8 : 10)"), tr("5 : 7"), tr("2 : 3 (4 : 6)"), tr("16 : 9")};
+    for (int i = 0; i < 6; ++i) line(ratios[i], i + 1);
+    cropPreset_->insertSeparator(cropPreset_->count());
+    for (size_t i = 7; i < presets.size(); ++i) line(presets[i].presetName(), static_cast<int>(i));
+    for (qsizetype i = 0; i < saved.size(); ++i) line(saved[i][0], 100 + static_cast<int>(i));
+    cropPreset_->insertSeparator(cropPreset_->count());
+    line(tr("Image de premier plan"), 60);
+    line(tr("Nouveau paramètre prédéfini de recadrage…"), 61);
+    line(tr("Supprimer le paramètre prédéfini de recadrage…"), 62);
+    int chosen = c.ratio == CropSettings::Size ? 50 : 0;
+    for (size_t i = 0; i < presets.size(); ++i)
+        if (c.samePreset(presets[i])) chosen = static_cast<int>(i);
+    for (qsizetype i = 0; i < saved.size(); ++i) {
+        CropSettings p;
+        p.load(saved[i].mid(1));
+        if (c.samePreset(p)) chosen = 100 + static_cast<int>(i);
+    }
+    cropPreset_->setCurrentIndex(cropPreset_->findData(chosen));
+    const bool sized = c.ratio == CropSettings::Size;
+    const auto number = [](double v) { return v > 0 ? QString::number(v, 'g', 9) : QString(); };
+    QSizeF sides(c.sideWidth, c.sideHeight);
+    if (c.ratio == CropSettings::Original && cropDocument) sides = cropDocument().first;
+    cropWidth_->setText(sized ? CropSettings::lengthText(c.width) : number(sides.width()));
+    cropHeight_->setText(sized ? CropSettings::lengthText(c.height) : number(sides.height()));
+    cropResolution_->setText(number(c.resolution));
+    cropUnit_->setCurrentIndex(c.perCentimeter ? 1 : 0);
+    for (QWidget* w : {static_cast<QWidget*>(cropResolution_), static_cast<QWidget*>(cropUnit_)}) w->setVisible(sized);
+    cropStraighten_->setChecked(c.straighten);
+    cropFill_->setItemText(0, tools_->cropDelete && cropBackground_ ? tr("Arrière-plan (par défaut)") : tr("Transparent (par défaut)"));
+    if (auto* model = qobject_cast<QStandardItemModel*>(cropFill_->model())) {
+        model->item(1)->setEnabled(cropRefusal_.isEmpty());
+        model->item(1)->setToolTip(cropRefusal_);
+    }
+    cropFill_->setCurrentIndex(c.contentAware && cropRefusal_.isEmpty() ? 1 : 0);
+    syncing_ = was;
+}
+
+void OptionsBar::setCropState(bool background, const QString& refusal)
+{
+    if (background == cropBackground_ && refusal == cropRefusal_) return;
+    cropBackground_ = background;
+    cropRefusal_ = refusal;
+    if (cropPreset_) syncCrop();
+}
+
+void OptionsBar::cropPresetChosen(int index)
+{
+    const int id = cropPreset_->itemData(index).toInt();
+    CropSettings& c = tools_->crop;
+    const std::vector<CropSettings>& presets = CropSettings::presets();
+    QList<QStringList> saved = cropUserPresets();
+    const auto store = [&] {
+        QVariantList list;
+        for (const QStringList& p : std::as_const(saved)) list << p;
+        QSettings().setValue(QStringLiteral("crop/presets"), list);
+    };
+    if (id == 50) {
+        c.ratio = CropSettings::Size;
+    } else if (id == 60) {
+        if (cropDocument) c.frontImage(cropDocument().first, cropDocument().second);
+    } else if (id == 61) {
+        const QString suggested = c.presetName();
+        bool ok = false;
+        const QString name = suggested.isEmpty() ? QString()
+                                                 : QInputDialog::getText(this, tr("Nouveau paramètre prédéfini de recadrage"), tr("Nom :"), QLineEdit::Normal, suggested, &ok).trimmed().left(255);
+        if (ok && !name.isEmpty()) {
+            saved << (QStringList{name} + c.save());
+            store();
+        }
+        syncCrop();
+        return;
+    } else if (id == 62) {
+        QStringList names;
+        for (const QStringList& p : std::as_const(saved)) names << p[0];
+        bool ok = false;
+        const QString name = names.isEmpty() ? QString() : QInputDialog::getItem(this, tr("Supprimer le paramètre prédéfini de recadrage"), tr("Nom :"), names, 0, false, &ok);
+        if (ok) {
+            saved.removeAt(names.indexOf(name));
+            store();
+        }
+        syncCrop();
+        return;
+    } else if (id >= 100) {
+        if (id - 100 < saved.size()) c.load(saved[id - 100].mid(1));
+    } else {
+        const CropSettings& p = presets[static_cast<size_t>(std::clamp(id, 0, static_cast<int>(presets.size()) - 1))];
+        c.ratio = p.ratio;
+        c.sideWidth = p.sideWidth, c.sideHeight = p.sideHeight;
+        if (p.ratio == CropSettings::Size) c.width = p.width, c.height = p.height, c.resolution = p.resolution, c.perCentimeter = false;
+    }
+    syncCrop();
+    emit cropRefitRequested();
+}
+
 // Pendant une transformation manuelle, la barre montre ses valeurs à la place des réglages de l'outil :
 // point de référence, X, Y, L, lien, H, angle, inclinaisons, interpolation, déformation, annuler, valider.
 QWidget* OptionsBar::transformPage()
@@ -2009,7 +2569,7 @@ QWidget* OptionsBar::transformPage()
     auto* w = new QWidget;
     QHBoxLayout* l = row(w);
     l->setSpacing(3); // page chargée : elle doit tenir dans une fenêtre de 1200 px
-    l->addWidget(iconButton("grid-2x2", tr("Emplacement du point de référence"), false));
+    l->addWidget(iconButton("grid-2x2", tr("Position du point de référence"), false));
     l->addWidget(fixedCheck(QString()));
     const auto field = [&](const QString& label, const QString& suffix, double lo, double hi, int decimals, int width) {
         if (!label.isEmpty()) l->addWidget(new QLabel(label));
@@ -2055,7 +2615,7 @@ QWidget* OptionsBar::transformPage()
     transformMethod_->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
     transformMethod_->setMinimumContentsLength(14);
     l->addWidget(transformMethod_);
-    QToolButton* toWarp = iconButton("spline", tr("Passer du mode Transformation manuelle au mode Déformation"), true);
+    QToolButton* toWarp = iconButton("spline", tr("Basculer entre les modes transformation libre et déformation"), true);
     toWarp->setObjectName(QStringLiteral("toWarp"));
     connect(toWarp, &QToolButton::clicked, this, &OptionsBar::warpToggleRequested);
     l->addWidget(toWarp);
@@ -2071,7 +2631,7 @@ QWidget* OptionsBar::transformPage()
     auto* protectLabel = new QLabel(tr("Protéger :"));
     casProtect_ = new QComboBox;
     casProtect_->setObjectName(QStringLiteral("casProtect"));
-    casProtect_->addItem(tr("Sans"), -1);
+    casProtect_->addItem(tr("Aucun"), -1);
     casSkin_ = iconButton("user", tr("Protéger les tons chair"), true);
     casSkin_->setCheckable(true);
     casSkin_->setObjectName(QStringLiteral("casSkin"));
@@ -2090,7 +2650,7 @@ QWidget* OptionsBar::transformPage()
     connect(casProtect_, &QComboBox::currentIndexChanged, this, casEdited);
     connect(casSkin_, &QToolButton::toggled, this, casEdited);
     l->addStretch();
-    QToolButton* cancel = iconButton("ban", tr("Annuler la transformation (Echap)"), true);
+    QToolButton* cancel = iconButton("ban", tr("Annuler la transformation (Échap)"), true);
     QToolButton* commit = iconButton("check", tr("Valider la transformation (Entrée)"), true);
     connect(cancel, &QToolButton::clicked, this, &OptionsBar::transformCancelRequested);
     connect(commit, &QToolButton::clicked, this, &OptionsBar::transformCommitRequested);
@@ -2138,7 +2698,7 @@ void OptionsBar::setAlphaChannels(const QStringList& names)
 {
     syncing_ = true;
     casProtect_->clear();
-    casProtect_->addItem(tr("Sans"), -1);
+    casProtect_->addItem(tr("Aucun"), -1);
     for (int i = 0; i < names.size(); ++i) casProtect_->addItem(names[i], i);
     syncing_ = false;
     refresh();
@@ -2146,17 +2706,44 @@ void OptionsBar::setAlphaChannels(const QStringList& names)
 
 // Déformation (Edition › Transformation › Déformation), dans l'ordre de Photoshop : Fractionner, Grille, le style
 // et ses valeurs, puis le retour à la transformation manuelle, Annuler et Valider.
+// Icône d'un style de déformation : une grille 3 × 3 passée par le style à 50 % d'inflexion (PhotoCraft #12500)
+static QIcon warpIcon(img::WarpStyle style)
+{
+    img::Warp w;
+    w.style = style;
+    if (style != img::WarpStyle::Custom) w.bend = 50;
+    QPainterPath lines;
+    for (int i = 0; i <= 3; ++i)
+        for (const bool across : {true, false})
+            for (int k = 0; k <= 8; ++k) {
+                const auto [x, y] = style == img::WarpStyle::Custom ? std::pair(across ? k / 8.0 : i / 3.0, across ? i / 3.0 : k / 8.0)
+                                                                    : w.map(across ? k / 8.0 : i / 3.0, across ? i / 3.0 : k / 8.0);
+                if (k == 0) lines.moveTo(x, y);
+                else lines.lineTo(x, y);
+            }
+    QPixmap pm(32, 32);
+    pm.setDevicePixelRatio(2);
+    pm.fill(Qt::transparent);
+    QPainter p(&pm);
+    p.setRenderHint(QPainter::Antialiasing);
+    p.setPen(QPen(QColor(220, 220, 220), 1));
+    const QRectF box = lines.boundingRect();
+    const double s = 14 / std::max(box.width(), box.height());
+    p.drawPath((QTransform::fromTranslate(-box.center().x(), -box.center().y()) * QTransform::fromScale(s, s) * QTransform::fromTranslate(8, 8)).map(lines));
+    return pm;
+}
+
 QWidget* OptionsBar::warpPage()
 {
     auto* w = new QWidget;
     QHBoxLayout* l = row(w);
     l->setSpacing(3);
-    l->addWidget(iconButton("grid-2x2", tr("Emplacement du point de référence"), false));
+    l->addWidget(iconButton("grid-2x2", tr("Position du point de référence"), false));
     l->addWidget(fixedCheck(QString()));
-    l->addWidget(new QLabel(tr("Fractionner :")));
-    const std::array<std::pair<const char*, QString>, 3> splits{{{"grid-2x2", tr("Fractionner la déformation transversalement")},
-                                                                 {"columns-2", tr("Fractionner la déformation verticalement")},
-                                                                 {"rows-2", tr("Fractionner la déformation horizontalement")}}};
+    l->addWidget(new QLabel(tr("Division :")));
+    const std::array<std::pair<const char*, QString>, 3> splits{{{"grid-2x2", tr("Diviser la déformation transversalement")},
+                                                                 {"columns-2", tr("Diviser la déformation verticalement")},
+                                                                 {"rows-2", tr("Diviser la déformation horizontalement")}}};
     for (size_t i = 0; i < 3; ++i) {
         warpSplit_[i] = iconButton(splits[i].first, splits[i].second, true);
         warpSplit_[i]->setCheckable(true);
@@ -2175,10 +2762,10 @@ QWidget* OptionsBar::warpPage()
     warpGrid_ = new QComboBox;
     warpGrid_->setObjectName(QStringLiteral("warpGrid"));
     warpGrid_->addItem(tr("Par défaut"), 0);
-    warpGrid_->addItem(tr("3 x 3"), 3);
-    warpGrid_->addItem(tr("4 x 4"), 4);
-    warpGrid_->addItem(tr("5 x 5"), 5);
-    warpGrid_->addItem(tr("Personnalisée…"), -1);
+    warpGrid_->addItem(tr("3 × 3"), 3);
+    warpGrid_->addItem(tr("4 × 4"), 4);
+    warpGrid_->addItem(tr("5 × 5"), 5);
+    warpGrid_->addItem(tr("Personnalisé…"), -1);
     if (auto* model = qobject_cast<QStandardItemModel*>(warpGrid_->model())) model->item(4)->setEnabled(false);
     l->addWidget(warpGrid_);
     connect(warpGrid_, &QComboBox::currentIndexChanged, this, [this] {
@@ -2187,8 +2774,7 @@ QWidget* OptionsBar::warpPage()
     l->addWidget(new QLabel(tr("Déformation :")));
     warpStyle_ = new QComboBox;
     warpStyle_->setObjectName(QStringLiteral("warpStyle"));
-    warpStyle_->addItem(tr("Personnalisée"), static_cast<int>(img::WarpStyle::Custom));
-    warpStyle_->insertSeparator(1);
+    warpStyle_->addItem(warpIcon(img::WarpStyle::Custom), tr("Personnalisé"), static_cast<int>(img::WarpStyle::Custom));
     const std::array<std::pair<img::WarpStyle, QString>, 15> styles{{{img::WarpStyle::Arc, tr("Arc")},
                                                                     {img::WarpStyle::ArcLower, tr("Arc inférieur")},
                                                                     {img::WarpStyle::ArcUpper, tr("Arc supérieur")},
@@ -2197,14 +2783,18 @@ QWidget* OptionsBar::warpPage()
                                                                     {img::WarpStyle::ShellLower, tr("Coquille inférieure")},
                                                                     {img::WarpStyle::ShellUpper, tr("Coquille supérieure")},
                                                                     {img::WarpStyle::Flag, tr("Drapeau")},
-                                                                    {img::WarpStyle::Wave, tr("Onde")},
+                                                                    {img::WarpStyle::Wave, tr("Vague")},
                                                                     {img::WarpStyle::Fish, tr("Poisson")},
                                                                     {img::WarpStyle::Rise, tr("Montée")},
-                                                                    {img::WarpStyle::Fisheye, tr("Œil de poisson")},
+                                                                    {img::WarpStyle::Fisheye, tr("Fisheye")},
                                                                     {img::WarpStyle::Inflate, tr("Gonflement")},
                                                                     {img::WarpStyle::Squeeze, tr("Compression")},
                                                                     {img::WarpStyle::Twist, tr("Torsion")}}};
-    for (const auto& [style, name] : styles) warpStyle_->addItem(name, static_cast<int>(style));
+    for (const auto& [style, name] : styles) {
+        if (style == img::WarpStyle::Arc || style == img::WarpStyle::Arch || style == img::WarpStyle::Flag || style == img::WarpStyle::Fisheye)
+            warpStyle_->insertSeparator(warpStyle_->count());
+        warpStyle_->addItem(warpIcon(style), name, static_cast<int>(style));
+    }
     warpStyle_->insertSeparator(warpStyle_->count());
     warpStyle_->addItem(tr("Cylindre"), -1);
     if (auto* model = qobject_cast<QStandardItemModel*>(warpStyle_->model())) model->item(warpStyle_->count() - 1)->setEnabled(false);
@@ -2228,7 +2818,7 @@ QWidget* OptionsBar::warpPage()
     warpH_ = field(tr("H :"));
     warpV_ = field(tr("V :"));
     l->addStretch();
-    QToolButton* back = iconButton("spline", tr("Passer du mode Transformation manuelle au mode Déformation"), true);
+    QToolButton* back = iconButton("spline", tr("Basculer entre les modes transformation libre et déformation"), true);
     back->setCheckable(true);
     back->setChecked(true);
     back->setObjectName(QStringLiteral("toFreeTransform"));
@@ -2237,7 +2827,7 @@ QWidget* OptionsBar::warpPage()
         emit warpToggleRequested();
     });
     l->addWidget(back);
-    QToolButton* cancel = iconButton("ban", tr("Annuler la transformation (Echap)"), true);
+    QToolButton* cancel = iconButton("ban", tr("Annuler la transformation (Échap)"), true);
     QToolButton* commit = iconButton("check", tr("Valider la transformation (Entrée)"), true);
     connect(cancel, &QToolButton::clicked, this, &OptionsBar::transformCancelRequested);
     connect(commit, &QToolButton::clicked, this, &OptionsBar::transformCommitRequested);
@@ -2289,7 +2879,7 @@ QWidget* OptionsBar::perspectiveWarpPage()
         return b;
     };
     perspectiveLayout_ = modeButton(tr("Disposition"), "perspectiveLayout");
-    perspectiveWarp_ = modeButton(tr("Déformation"), "perspectiveWarp");
+    perspectiveWarp_ = modeButton(tr("Déformer"), "perspectiveWarp");
     l->addWidget(separator());
     const std::array<std::pair<const char*, QString>, 3> straighten{{
         {"align-center-vertical", tr("Redresser automatiquement les segments proches de la verticale")},
@@ -2306,7 +2896,7 @@ QWidget* OptionsBar::perspectiveWarpPage()
     l->addStretch();
     perspectiveReset_ = iconButton("rotate-ccw", tr("Supprimer la déformation"), true);
     perspectiveReset_->setObjectName(QStringLiteral("perspectiveReset"));
-    QToolButton* cancel = iconButton("ban", tr("Annuler la déformation de perspective (Echap)"), true);
+    QToolButton* cancel = iconButton("ban", tr("Annuler la déformation de perspective (Échap)"), true);
     QToolButton* commit = iconButton("check", tr("Valider la déformation de perspective (Entrée)"), true);
     cancel->setObjectName(QStringLiteral("perspectiveCancel"));
     commit->setObjectName(QStringLiteral("perspectiveCommit"));
@@ -2328,14 +2918,14 @@ QWidget* OptionsBar::puppetPage()
     l->addWidget(new QLabel(tr("Mode :")));
     puppetMode_ = new QComboBox;
     puppetMode_->setObjectName(QStringLiteral("puppetMode"));
-    puppetMode_->addItems({tr("Rigide"), tr("Normal"), tr("Distorsion")});
+    puppetMode_->addItems({tr("Rigide"), tr("Normal"), tr("Déformation")});
     l->addWidget(puppetMode_);
     l->addWidget(new QLabel(tr("Densité :")));
     puppetDensity_ = new QComboBox;
     puppetDensity_->setObjectName(QStringLiteral("puppetDensity"));
     puppetDensity_->addItems({tr("Moins de points"), tr("Normal"), tr("Plus de points")});
     l->addWidget(puppetDensity_);
-    l->addWidget(new QLabel(tr("Extension :")));
+    l->addWidget(new QLabel(tr("Expansion :")));
     puppetExpansion_ = new QSpinBox;
     puppetExpansion_->setObjectName(QStringLiteral("puppetExpansion"));
     puppetExpansion_->setRange(-200, 200);
@@ -2347,7 +2937,7 @@ QWidget* OptionsBar::puppetPage()
     puppetMesh_->setObjectName(QStringLiteral("puppetShowMesh"));
     l->addWidget(puppetMesh_);
     l->addWidget(separator());
-    l->addWidget(new QLabel(tr("Profondeur des épingles :")));
+    l->addWidget(new QLabel(tr("Profondeur de l'épingle :")));
     puppetUp_ = iconButton("arrow-up-to-line", tr("Placer l'épingle au premier plan"), true);
     puppetUp_->setObjectName(QStringLiteral("puppetDepthUp"));
     puppetDown_ = iconButton("arrow-down-to-line", tr("Placer l'épingle à l'arrière-plan"), true);
@@ -2372,7 +2962,7 @@ QWidget* OptionsBar::puppetPage()
     l->addStretch();
     QToolButton* reset = iconButton("rotate-ccw", tr("Supprimer toutes les épingles"), true);
     reset->setObjectName(QStringLiteral("puppetRemoveAll"));
-    QToolButton* cancel = iconButton("ban", tr("Annuler la déformation de la marionnette (Echap)"), true);
+    QToolButton* cancel = iconButton("ban", tr("Annuler la déformation de la marionnette (Échap)"), true);
     QToolButton* commit = iconButton("check", tr("Valider la déformation de la marionnette (Entrée)"), true);
     cancel->setObjectName(QStringLiteral("puppetCancel"));
     commit->setObjectName(QStringLiteral("puppetCommit"));
@@ -2414,6 +3004,7 @@ QWidget* OptionsBar::bucketPage()
     bucketSource_->addItems({tr("Premier plan"), tr("Motif")});
     bucketSource_->setObjectName(QStringLiteral("bucketSource"));
     l->addWidget(bucketPattern_ = patternButton());
+    bucketPattern_->setObjectName(QStringLiteral("bucketPattern"));
     l->addWidget(separator());
     l->addWidget(new QLabel(tr("Mode :")));
     l->addWidget(bucketMode_ = new QComboBox);
@@ -2434,7 +3025,7 @@ QWidget* OptionsBar::bucketPage()
         if (syncing_) return;
         BucketSettings& b = tools_->bucket;
         b.usePattern = bucketSource_->currentIndex() == 1;
-        bucketPattern_->setVisible(b.usePattern);
+        bucketPattern_->setEnabled(b.usePattern); // toujours montré (PhotoCraft #12532)
         b.mode = blendModeOf(bucketMode_);
         b.opacity = bucketOpacity_->value();
         b.tolerance = bucketTolerance_->value();
@@ -2474,20 +3065,18 @@ QWidget* OptionsBar::rulerPage()
     l->addStretch();
     connect(straighten_, &QPushButton::clicked, this, [this] { emit straightenRequested(QGuiApplication::keyboardModifiers() & Qt::AltModifier); });
     connect(rulerClear_, &QPushButton::clicked, this, &OptionsBar::rulerClearRequested);
-    setRuler(false, 0, 0, 0, 0, 0, 0, {});
+    setRuler({});
     return w;
 }
 
 bool OptionsBar::rulerUsesScale() const { return rulerScale_ && rulerScale_->isChecked(); }
 
-void OptionsBar::setRuler(bool shown, double x, double y, double w, double h, double angle, double l1, std::optional<double> l2, const QString& unit)
+void OptionsBar::setRuler(const QStringList& values)
 {
     if (!rulerValues_[0]) return;
-    const auto px = [&unit](double v) { return QStringLiteral("%1 %2").arg(QString::number(v, 'f', unit == QLatin1String("px") ? 1 : 2), unit); };
-    const QString values[7] = {px(x), px(y), px(w), px(h), QStringLiteral("%1°").arg(QString::number(angle, 'f', 1)), px(l1), l2 ? px(*l2) : QString()};
-    for (int i = 0; i < 7; ++i) rulerValues_[i]->setText(shown ? values[i] : QString());
-    straighten_->setEnabled(shown);
-    rulerClear_->setEnabled(shown);
+    for (int i = 0; i < 7; ++i) rulerValues_[i]->setText(values.value(i));
+    straighten_->setEnabled(!values.isEmpty());
+    rulerClear_->setEnabled(!values.isEmpty());
 }
 
 QWidget* OptionsBar::cloneStampPage()
@@ -2500,7 +3089,7 @@ QWidget* OptionsBar::cloneStampPage()
     l->addWidget(cloneSourceButton());
     l->addWidget(new QLabel(tr("Mode :")));
     l->addWidget(cloneMode_ = new QComboBox);
-    fillBlendModes(cloneMode_, false, false);
+    fillBlendModes(cloneMode_, true, false); // Derrière, pas Effacer (PhotoCraft)
     l->addWidget(new QLabel(tr("Opacité :")));
     l->addWidget(cloneOpacity_ = percent(100));
     l->addWidget(pressureOpacityButton([this] { return &tools_->clone.brush; }));
@@ -2508,9 +3097,9 @@ QWidget* OptionsBar::cloneStampPage()
     l->addWidget(cloneFlow_ = percent(100));
     l->addWidget(airbrushButton([this] { return &tools_->clone.brush; }));
     l->addWidget(cloneAligned_ = new QCheckBox(tr("Aligné")));
-    l->addWidget(new QLabel(tr("Echantillon :")));
+    l->addWidget(new QLabel(tr("Échantillon :")));
     l->addWidget(cloneSample_ = new QComboBox);
-    cloneSample_->addItems({tr("Calque actif"), tr("Calque actif et inférieurs"), tr("Tous les calques")});
+    cloneSample_->addItems({tr("Calque actif"), tr("Actif et inférieurs"), tr("Tous les calques")});
     l->addWidget(cloneIgnoreAdjustments_ = iconButton("ban", tr("Ignorer les calques de réglage lors de la duplication"), true));
     cloneIgnoreAdjustments_->setCheckable(true);
     cloneIgnoreAdjustments_->setObjectName(QStringLiteral("cloneIgnoreAdjustments"));
@@ -2550,24 +3139,63 @@ QWidget* OptionsBar::cloneStampPage()
 
 QWidget* OptionsBar::removePage()
 {
-    // Dans l'ordre de Photoshop : forme, pression pour la taille, Échantillonner tous les calques, Supprimer après
-    // chaque trait, mode IA générative
+    // Dans l'ordre de PhotoCraft : forme, pression pour la taille, ajouter ou soustraire, mode IA générative,
+    // Échantillonner tous les calques, Supprimer après chaque trait, Créer un nouveau calque, Incrustation, puis la
+    // réponse aux traits en attente
     auto* w = new QWidget;
     QHBoxLayout* l = row(w);
     l->addWidget(removePreset_ = presetButton(&removeSize_, &removeHardness_));
     removePressure_ = iconButton("pen", tr("Toujours utiliser la pression pour la taille"), true);
     removePressure_->setCheckable(true);
     l->addWidget(removePressure_);
-    l->addWidget(removeAll_ = new QCheckBox(tr("Échantillonner tous les calques")));
-    auto* each = new QCheckBox(tr("Supprimer après chaque trait"));
-    each->setChecked(true);
-    each->setEnabled(false); // les traits ne s'accumulent pas encore
-    l->addWidget(each);
+    QToolButton* add = iconButton("plus", tr("Ajouter à la zone peinte"), true);
+    add->setObjectName(QStringLiteral("removeAdd"));
+    removeSubtract_ = iconButton("minus", tr("Soustraire de la zone peinte"), true);
+    removeSubtract_->setObjectName(QStringLiteral("removeSubtract"));
+    for (QToolButton* b : {add, removeSubtract_}) {
+        b->setCheckable(true);
+        b->setAutoExclusive(true);
+        l->addWidget(b);
+    }
+    add->setChecked(true);
+    removeAdd_ = add;
+    l->addWidget(separator());
     auto* generative = new QComboBox;
     generative->addItems({tr("Mode IA générative : désactivé")});
-    generative->setEnabled(false);
+    generative->setEnabled(false); // PhotoCraft n'a pas non plus de remplissage génératif
     l->addWidget(generative);
+    l->addWidget(removeAll_ = new QCheckBox(tr("Échantillonner tous les calques")));
+    l->addWidget(removeEach_ = new QCheckBox(tr("Supprimer après chaque trait")));
+    removeEach_->setObjectName(QStringLiteral("removeEach"));
+    removeEach_->setToolTip(tr("Supprimer la zone après un seul trait"));
+    l->addWidget(removeNewLayer_ = new QCheckBox(tr("Créer un nouveau calque")));
+    removeNewLayer_->setObjectName(QStringLiteral("removeNewLayer"));
+    removeNewLayer_->setToolTip(tr("Créer un nouveau calque avec le résultat"));
+    l->addWidget(separator());
+    auto* gear = iconButton("settings", tr("Définir des options supplémentaires"), true);
+    gear->setPopupMode(QToolButton::InstantPopup);
+    auto* menu = new QMenu(gear);
+    auto* popup = new QWidget;
+    auto* form = new QFormLayout(popup);
+    form->addRow(new QLabel(tr("Options d'incrustation")));
+    form->addRow(tr("Couleur :"), removeColor_ = new QToolButton);
+    removeColor_->setObjectName(QStringLiteral("removeOverlayColor"));
+    form->addRow(tr("Opacité :"), removeOpacity_ = percent(50));
+    removeOpacity_->setObjectName(QStringLiteral("removeOverlayOpacity"));
+    auto* action = new QWidgetAction(menu);
+    action->setDefaultWidget(popup);
+    menu->addAction(action);
+    gear->setMenu(menu);
+    l->addWidget(gear);
     l->addStretch();
+    removeCancel_ = iconButton("ban", tr("Réinitialiser tous les traits"), false);
+    removeApply_ = iconButton("check", tr("Appliquer aux traits en cours"), false);
+    removeCancel_->setObjectName(QStringLiteral("removeCancel"));
+    removeApply_->setObjectName(QStringLiteral("removeApply"));
+    l->addWidget(removeCancel_);
+    l->addWidget(removeApply_);
+    connect(removeCancel_, &QToolButton::clicked, this, [this] { emit removeAnswered(false); });
+    connect(removeApply_, &QToolButton::clicked, this, [this] { emit removeAnswered(true); });
     const auto apply = [this] {
         if (syncing_) return;
         RemoveSettings& r = tools_->remove;
@@ -2575,14 +3203,34 @@ QWidget* OptionsBar::removePage()
         r.brush.hardness = removeHardness_->value() / 100.0f;
         r.brush.pressureSize = removePressure_->isChecked();
         r.allLayers = removeAll_->isChecked();
+        r.afterEach = removeEach_->isChecked();
+        r.newLayer = removeNewLayer_->isChecked();
+        r.subtract = removeSubtract_->isChecked();
+        r.overlayOpacity = removeOpacity_->value();
         removePreset_->setText(QString::number(removeSize_->value()));
         emit changed();
     };
+    connect(removeColor_, &QToolButton::clicked, this, [this, apply] {
+        const QColor c = ColorPickerDialog::getColor(tools_->remove.overlay, this, tr("Sélecteur de couleurs"));
+        if (!c.isValid()) return;
+        tools_->remove.overlay = c;
+        removeColor_->setIcon(swatchIcon(c));
+        apply();
+    });
     connect(removeSize_, &QSlider::valueChanged, this, apply);
     connect(removeHardness_, &QSlider::valueChanged, this, apply);
-    connect(removePressure_, &QToolButton::toggled, this, apply);
-    connect(removeAll_, &QCheckBox::toggled, this, apply);
+    for (QToolButton* b : {removePressure_, removeSubtract_}) connect(b, &QToolButton::toggled, this, apply);
+    for (QCheckBox* b : {removeAll_, removeEach_, removeNewLayer_}) connect(b, &QCheckBox::toggled, this, apply);
+    connect(removeOpacity_, &QSpinBox::valueChanged, this, apply);
     return w;
+}
+
+// Des traits de l'outil Retirer attendent : ✓ et ⊘ répondent, la case ne change plus
+void OptionsBar::setRemoveWaiting(bool waiting)
+{
+    removeApply_->setEnabled(waiting);
+    removeCancel_->setEnabled(waiting);
+    removeEach_->setEnabled(!waiting);
 }
 
 QWidget* OptionsBar::spotHealingPage()
@@ -2595,14 +3243,14 @@ QWidget* OptionsBar::spotHealingPage()
     l->addWidget(spotMode_ = new QComboBox);
     const std::pair<QString, img::BlendMode> modes[] = {{tr("Normal"), img::BlendMode::Normal},       {tr("Produit"), img::BlendMode::Multiply},
                                                         {tr("Superposition"), img::BlendMode::Screen}, {tr("Obscurcir"), img::BlendMode::Darken},
-                                                        {tr("Eclaircir"), img::BlendMode::Lighten},    {tr("Couleur"), img::BlendMode::Color},
+                                                        {tr("Éclaircir"), img::BlendMode::Lighten},    {tr("Couleur"), img::BlendMode::Color},
                                                         {tr("Luminosité"), img::BlendMode::Luminosity}};
     for (const auto& [label, mode] : modes) {
         spotMode_->addItem(label, static_cast<int>(mode));
         if (mode == img::BlendMode::Normal) spotMode_->addItem(tr("Remplacer"), -1);
     }
     l->addWidget(new QLabel(tr("Type :")));
-    const QString types[3] = {tr("Contenu pris en compte"), tr("Création de texture"), tr("Correspondance de l'approximation")};
+    const QString types[3] = {tr("Selon le contenu"), tr("Créer une texture"), tr("Correspondance de proximité")};
     for (int i = 0; i < 3; ++i) {
         spotTypes_[i] = new QRadioButton(types[i]);
         l->addWidget(spotTypes_[i]);
@@ -2638,7 +3286,7 @@ QWidget* OptionsBar::spotHealingPage()
 
 QWidget* OptionsBar::healingPage()
 {
-    // Dans l'ordre de Photoshop : forme, Mode (avec « Remplacer »), Source, Aligné, Echantillon, Diffusion
+    // Dans l'ordre de Photoshop : forme, Mode (avec « Remplacer »), Source, Aligné, Echantillon, Angle
     auto* w = new QWidget;
     QHBoxLayout* l = row(w);
     l->addWidget(healPreset_ = presetButton(&healSize_, &healHardness_));
@@ -2648,14 +3296,14 @@ QWidget* OptionsBar::healingPage()
     // Les modes du Correcteur dans Photoshop
     const std::pair<QString, img::BlendMode> modes[] = {{tr("Normal"), img::BlendMode::Normal},       {tr("Produit"), img::BlendMode::Multiply},
                                                         {tr("Superposition"), img::BlendMode::Screen}, {tr("Obscurcir"), img::BlendMode::Darken},
-                                                        {tr("Eclaircir"), img::BlendMode::Lighten},    {tr("Couleur"), img::BlendMode::Color},
+                                                        {tr("Éclaircir"), img::BlendMode::Lighten},    {tr("Couleur"), img::BlendMode::Color},
                                                         {tr("Luminosité"), img::BlendMode::Luminosity}};
     for (const auto& [label, mode] : modes) {
         healMode_->addItem(label, static_cast<int>(mode));
         if (mode == img::BlendMode::Normal) healMode_->addItem(tr("Remplacer"), -1); // juste après Normal
     }
     l->addWidget(new QLabel(tr("Source :")));
-    auto* sampled = sampledSource_ = new QRadioButton(tr("Echantillonnée"));
+    auto* sampled = sampledSource_ = new QRadioButton(tr("Échantillonnée"));
     sampled->setChecked(true);
     healPatternSource_ = new QRadioButton(tr("Motif"));
     healPatternSource_->setObjectName(QStringLiteral("healPatternSource"));
@@ -2663,20 +3311,15 @@ QWidget* OptionsBar::healingPage()
     l->addWidget(healPatternSource_);
     l->addWidget(healPattern_ = patternButton());
     l->addWidget(healAligned_ = new QCheckBox(tr("Aligné")));
-    l->addWidget(new QLabel(tr("Echantillon :")));
+    l->addWidget(new QLabel(tr("Échantillon :")));
     l->addWidget(healSample_ = new QComboBox);
-    healSample_->addItems({tr("Calque actif"), tr("Calque actif et inférieurs"), tr("Tous les calques")});
+    healSample_->addItems({tr("Calque actif"), tr("Actif et inférieurs"), tr("Tous les calques")});
     l->addWidget(healIgnoreAdjustments_ = iconButton("ban", tr("Ignorer les calques de réglage lors de la correction"), true));
     healIgnoreAdjustments_->setCheckable(true);
     healPressure_ = iconButton("pen", tr("Toujours utiliser la pression pour la taille"), true);
     healPressure_->setCheckable(true);
+    l->addWidget(angleField([this] { return &tools_->heal.brush; }));
     l->addWidget(healPressure_);
-    l->addWidget(new QLabel(tr("Diffusion :")));
-    auto* diffusion = new QSpinBox;
-    diffusion->setRange(1, 7);
-    diffusion->setValue(5);
-    diffusion->setEnabled(false);
-    l->addWidget(diffusion);
     l->addStretch();
     const auto apply = [this] {
         if (syncing_) return;
@@ -2716,7 +3359,7 @@ QWidget* OptionsBar::redEyePage()
     l->addWidget(new QLabel(tr("Taille de la pupille :")));
     l->addWidget(redEyePupil_ = percent(50));
     redEyePupil_->setMinimum(1);
-    l->addWidget(new QLabel(tr("Quantité d'obscurcissement :")));
+    l->addWidget(new QLabel(tr("Quantité d'assombrissement :")));
     l->addWidget(redEyeDarken_ = percent(50));
     redEyeDarken_->setMinimum(1);
     l->addStretch();
@@ -2766,7 +3409,7 @@ QWidget* OptionsBar::magicEraserPage()
 }
 
 // Sélecteur de motif : la vignette du motif choisi ; un clic ouvre les motifs
-QToolButton* OptionsBar::patternButton()
+QToolButton* OptionsBar::patternButton(bool stamp)
 {
     auto* button = new QToolButton;
     button->setIconSize(QSize(24, 24));
@@ -2779,13 +3422,14 @@ QToolButton* OptionsBar::patternButton()
     action->setDefaultWidget(picker);
     menu->addAction(action);
     button->setMenu(menu);
-    connect(picker, &PatternPicker::chosen, this, [this, menu](const img::Pattern& pattern) {
-        tools_->pattern = pattern;
+    connect(picker, &PatternPicker::chosen, this, [this, menu, stamp](const img::Pattern& pattern) {
+        if (stamp) tools_->patternStampPattern = pattern;
+        else tools_->pattern = pattern;
         menu->close();
         refresh();
         emit changed();
     });
-    patternButtons_.push_back(button);
+    patternButtons_.push_back({button, stamp});
     return button;
 }
 
@@ -2795,24 +3439,26 @@ QWidget* OptionsBar::notePage()
     auto* w = new QWidget;
     QHBoxLayout* l = row(w);
     l->addWidget(new QLabel(tr("Auteur :")));
-    auto* author = new QLineEdit;
-    author->setObjectName(QStringLiteral("noteAuthor"));
-    author->setFixedWidth(160);
-    author->setText(tools_->noteAuthor);
-    connect(author, &QLineEdit::textEdited, this, [this](const QString& t) { tools_->noteAuthor = t; });
-    l->addWidget(author);
+    noteAuthor_ = new QLineEdit;
+    noteAuthor_->setObjectName(QStringLiteral("noteAuthor"));
+    noteAuthor_->setFixedWidth(160);
+    noteAuthor_->setText(tools_->noteAuthor);
+    // Une note choisie : Entrée lui donne l'auteur tapé ; sinon, c'est celui des prochaines notes
+    connect(noteAuthor_, &QLineEdit::textEdited, this, [this](const QString& t) { (tools_->noteShown ? tools_->noteShown->author : tools_->noteAuthor) = t; });
+    connect(noteAuthor_, &QLineEdit::returnPressed, this, [this] {
+        if (tools_->noteShown) emit noteAuthorEdited(noteAuthor_->text());
+    });
+    l->addWidget(noteAuthor_);
     l->addWidget(new QLabel(tr("Couleur :")));
     noteColor_ = new QToolButton;
-    noteColor_->setToolTip(tr("Couleur de l'annotation"));
+    noteColor_->setToolTip(tr("Couleur de la note"));
     noteColor_->setFixedSize(22, 22);
     connect(noteColor_, &QToolButton::clicked, this, [this] {
-        const QColor c = ColorPickerDialog::getColor(tools_->noteColor, this, tr("Couleur de l'annotation"));
-        if (!c.isValid()) return;
-        tools_->noteColor = c;
-        refresh();
+        const QColor c = ColorPickerDialog::getColor(tools_->noteShown ? tools_->noteShown->color : tools_->noteColor, this, tr("Couleur de la note"));
+        if (c.isValid()) pickNoteColor(c);
     });
     l->addWidget(noteColor_);
-    auto* clear = new QPushButton(tr("Effacer tout"));
+    auto* clear = new QPushButton(tr("Tout effacer"));
     clear->setObjectName(QStringLiteral("notesClearAll"));
     connect(clear, &QPushButton::clicked, this, &OptionsBar::notesClearAllRequested);
     l->addWidget(clear);
@@ -2821,6 +3467,36 @@ QWidget* OptionsBar::notePage()
     l->addWidget(panel);
     l->addStretch();
     return w;
+}
+
+// La note choisie change de couleur ; sans elle, c'est la couleur des prochaines notes
+void OptionsBar::pickNoteColor(const QColor& color)
+{
+    if (tools_->noteShown) {
+        tools_->noteShown->color = color;
+        emit noteColorEdited(color);
+    } else {
+        tools_->noteColor = color;
+    }
+    refresh();
+}
+
+// La note choisie montre son auteur et sa couleur ; nullptr rend les réglages de l'outil
+void OptionsBar::showNote(const img::Note* note)
+{
+    if (!noteAuthor_) return;
+    if (note) tools_->noteShown = ToolState::ShownNote{QString::fromStdString(note->author), QColor(note->color.r, note->color.g, note->color.b)};
+    else tools_->noteShown.reset();
+    const QString author = note ? tools_->noteShown->author : tools_->noteAuthor;
+    if (noteAuthor_->text() != author) noteAuthor_->setText(author);
+    refreshNoteColor();
+}
+
+void OptionsBar::refreshNoteColor()
+{
+    if (!noteColor_) return;
+    const QColor c = tools_->noteShown ? tools_->noteShown->color : tools_->noteColor;
+    noteColor_->setStyleSheet(QStringLiteral("background: %1; border: 1px solid #222;").arg(c.name()));
 }
 
 // Outil Comptage, dans l'ordre de Photoshop : Nombre, groupe, visibilité, nouveau groupe, suppression, Effacer,
@@ -2848,10 +3524,10 @@ QWidget* OptionsBar::countPage()
     countColor_->setFixedSize(22, 22);
     l->addWidget(countColor_);
     l->addWidget(separator());
-    l->addWidget(new QLabel(tr("Taille du repère :")));
+    l->addWidget(new QLabel(tr("Taille du marqueur :")));
     l->addWidget(countMarker_ = new QSpinBox);
     countMarker_->setRange(1, 10);
-    l->addWidget(new QLabel(tr("Taille de l'étiquette :")));
+    l->addWidget(new QLabel(tr("Taille des libellés :")));
     l->addWidget(countLabel_ = new QSpinBox);
     countLabel_->setRange(8, 72);
     countLabel_->setSuffix(tr(" pt"));
@@ -2882,7 +3558,7 @@ void OptionsBar::showCount(const img::Document* doc)
     if (!countTotal_) return;
     const QSignalBlocker b1(countGroup_), b2(countMarker_), b3(countLabel_);
     countGroup_->clear();
-    const img::CountGroup fresh;
+    const img::CountGroup fresh = Session::countDefaults();
     const img::CountGroup* g = &fresh;
     int total = 0;
     if (doc && !doc->countGroups.empty()) {
@@ -2933,7 +3609,10 @@ QWidget* OptionsBar::mixerPage()
     auto* menu = new QMenu(mixerLoad_);
     QAction* load = menu->addAction(tr("Charger la forme"));
     QAction* clean = menu->addAction(tr("Nettoyer la forme"));
-    menu->addAction(tr("Charger uniquement les couleurs unies"))->setEnabled(false); // pas encore fait
+    QAction* solid = menu->addAction(tr("Charger uniquement les couleurs unies"));
+    solid->setCheckable(true);
+    connect(solid, &QAction::toggled, this, [this](bool on) { tools_->mixerSolidOnly = on; });
+    styleSyncs_.push_back([this, solid] { solid->setChecked(tools_->mixerSolidOnly); });
     mixerLoad_->setMenu(menu);
     connect(load, &QAction::triggered, this, [this] {
         const QColor fg = tools_->foreground;
@@ -2942,7 +3621,9 @@ QWidget* OptionsBar::mixerPage()
         refresh();
     });
     connect(clean, &QAction::triggered, this, [this] {
-        tools_->mixerState.clean();
+        const QColor fg = tools_->foreground;
+        tools_->mixerState.cleanBrush();
+        tools_->mixerState.color = {static_cast<float>(fg.redF()), static_cast<float>(fg.greenF()), static_cast<float>(fg.blueF()), 1};
         refresh();
     });
     l->addWidget(mixerLoad_);
@@ -2952,7 +3633,47 @@ QWidget* OptionsBar::mixerPage()
         b->setCheckable(true);
         l->addWidget(b);
     }
-    l->addWidget(fixedCombo({tr("Personnalisé")}));
+    // Combinaisons utiles : Humidité, Charge et Mélange d'un coup (le Flux reste)
+    const struct {
+        QString name;
+        int wet = -1, load = 0, mix = 0;
+    } combinations[13] = {{tr("Personnalisé")},
+                          {tr("Sec"), 0, 50, 0},
+                          {tr("Sec, charge légère"), 0, 5, 0},
+                          {tr("Sec, charge importante"), 0, 100, 0},
+                          {tr("Humide"), 10, 5, 50},
+                          {tr("Humide, mélange léger"), 10, 5, 0},
+                          {tr("Humide, mélange important"), 10, 5, 100},
+                          {tr("Mouillé"), 50, 50, 50},
+                          {tr("Mouillé, mélange léger"), 50, 50, 0},
+                          {tr("Mouillé, mélange important"), 50, 50, 100},
+                          {tr("Très mouillé"), 100, 50, 50},
+                          {tr("Très mouillé, mélange léger"), 100, 50, 0},
+                          {tr("Très mouillé, mélange important"), 100, 50, 100}};
+    auto* combination = new QComboBox;
+    combination->setObjectName(QStringLiteral("mixerCombination"));
+    combination->setToolTip(tr("Combinaisons utiles du pinceau mélangeur"));
+    for (int i = 0; i < 13; ++i) {
+        if (i % 3 == 1) combination->insertSeparator(combination->count());
+        combination->addItem(combinations[i].name, QVariant::fromValue(QList<int>{i, combinations[i].wet, combinations[i].load, combinations[i].mix}));
+    }
+    connect(combination, &QComboBox::activated, this, [this, combination](int row) {
+        const auto v = combination->itemData(row).value<QList<int>>();
+        if (v.size() != 4) return;
+        tools_->mixerCombination = v[0];
+        if (v[1] >= 0) {
+            tools_->mixer.wet = v[1] / 100.0f;
+            tools_->mixer.load = v[2] / 100.0f;
+            tools_->mixer.mix = v[3] / 100.0f;
+        }
+        refresh();
+        emit changed();
+    });
+    styleSyncs_.push_back([this, combination] {
+        const int n = std::clamp(tools_->mixerCombination, 0, 12);
+        combination->setCurrentIndex(n + (n + 2) / 3); // les séparateurs comptent
+    });
+    l->addWidget(combination);
     const auto field = [&](const QString& label, const char* name) {
         l->addWidget(new QLabel(label));
         QSpinBox* spin = percent(50);
@@ -2962,14 +3683,12 @@ QWidget* OptionsBar::mixerPage()
     };
     mixerWet_ = field(tr("Humidité :"), "mixerWet");
     mixerCharge_ = field(tr("Charge :"), "mixerCharge");
-    mixerCharge_->setMinimum(1);
     mixerMix_ = field(tr("Mélange :"), "mixerMix");
     mixerFlow_ = field(tr("Flux :"), "mixerFlow");
-    l->addWidget(iconButton("spray-can", tr("Activer l'effet de style aérographe"), false));
+    for (QSpinBox* s : {mixerWet_, mixerCharge_, mixerMix_, mixerFlow_}) s->setMinimum(0);
     l->addWidget(new QLabel(tr("Lissage :")));
     smoothingControls(l, QStringLiteral("smoothing"), [this] { return &tools_->mixerBrush; });
     l->addWidget(mixerSampleAll_ = new QCheckBox(tr("Échantillonner tous les calques")));
-    l->addWidget(iconButton("pen", tr("Toujours utiliser la pression pour la taille"), false));
     l->addStretch();
     const auto apply = [this] {
         if (syncing_) return;
@@ -3016,14 +3735,14 @@ QWidget* OptionsBar::artboardPage()
     l->addWidget(artboardWidth_ = side(QStringLiteral("artboardWidth")));
     l->addWidget(new QLabel(tr("H :")));
     l->addWidget(artboardHeight_ = side(QStringLiteral("artboardHeight")));
-    auto* portrait = iconButton("rectangle-vertical", tr("Rendre portrait"), true);
+    auto* portrait = iconButton("rectangle-vertical", tr("Format portrait"), true);
     portrait->setObjectName(QStringLiteral("artboardPortrait"));
-    auto* landscape = iconButton("rectangle-horizontal", tr("Rendre paysage"), true);
+    auto* landscape = iconButton("rectangle-horizontal", tr("Format paysage"), true);
     landscape->setObjectName(QStringLiteral("artboardLandscape"));
     l->addWidget(portrait);
     l->addWidget(landscape);
     l->addWidget(separator());
-    artboardAdd_ = iconButton("square-plus", tr("Ajouter un nouveau plan de travail"), true);
+    artboardAdd_ = iconButton("square-plus", tr("Ajouter un plan de travail"), true);
     artboardAdd_->setObjectName(QStringLiteral("artboardAdd"));
     artboardAdd_->setCheckable(true);
     l->addWidget(artboardAdd_);
@@ -3033,9 +3752,9 @@ QWidget* OptionsBar::artboardPage()
     gear->setObjectName(QStringLiteral("artboardOptions"));
     gear->setPopupMode(QToolButton::InstantPopup);
     auto* menu = new QMenu(gear);
-    for (const QString& label : {tr("Imbrication automatique des calques"), tr("Taille automatique de la zone de travail"),
-                                 tr("Conserver la position relative pendant la réorganisation des calques"),
-                                 tr("Ajuster la zone de travail à l'enregistrement")}) {
+    for (const QString& label : {tr("Imbriquer les calques automatiquement"), tr("Redimensionner le canevas automatiquement"),
+                                 tr("Conserver la position relative lors de la réorganisation des calques"),
+                                 tr("Réduire le canevas au contenu à l'enregistrement")}) {
         QAction* a = menu->addAction(label);
         a->setCheckable(true);
         a->setChecked(true);
@@ -3138,7 +3857,7 @@ QWidget* OptionsBar::framePage()
     frameStar_->setObjectName(QStringLiteral("frameStarRatio"));
     frameStar_->setRange(1, 100);
     frameStar_->setSuffix(tr(" %"));
-    l->addWidget(frameStarBox_ = box(new QLabel(tr("Rapport d'étoile :")), frameStar_));
+    l->addWidget(frameStarBox_ = box(new QLabel(tr("Proportion de l'étoile :")), frameStar_));
     frameCustom_ = new QToolButton;
     frameCustom_->setObjectName(QStringLiteral("frameCustomShape"));
     frameCustom_->setIconSize({28, 28});
@@ -3174,7 +3893,7 @@ QWidget* OptionsBar::framePage()
         });
         menu->addAction(tr("Couleur…"), this, [this] {
             const QColor start = tools_->frame.s.stroke.isValid() ? tools_->frame.s.stroke : QColor(Qt::black);
-            const QColor c = ColorPickerDialog::getColor(start, this, tr("Sélecteur de couleurs (couleur du contour)"));
+            const QColor c = ColorPickerDialog::getColor(start, this, tr("Sélecteur de couleurs (Couleur du contour)"));
             if (!c.isValid()) return;
             tools_->frame.s.stroke = c;
             refreshFramePage();
@@ -3350,7 +4069,7 @@ QWidget* OptionsBar::selectionBrushPage()
     auto* w = new QWidget;
     QHBoxLayout* l = row(w);
     const char* icons[2] = {"square-plus", "square-minus"};
-    const QString tips[2] = {tr("Ajouter"), tr("Soustraire")};
+    const QString tips[2] = {tr("Ajouter"), tr("Soustraction")};
     for (int i = 0; i < 2; ++i) {
         QToolButton* b = selBrushOps_[i] = iconButton(icons[i], tips[i], true);
         b->setCheckable(true);
@@ -3414,15 +4133,7 @@ QWidget* OptionsBar::quickSelectPage()
     QSlider* hardness = nullptr;
     l->addWidget(quickPreset_ = presetButton(&quickSize_, &hardness));
     hardness->setEnabled(false); // la forme de la sélection rapide est toujours dure
-    {
-        // « Angle » de la forme : pas encore fait
-        auto* angle = new QSpinBox;
-        angle->setRange(-180, 180);
-        angle->setSuffix(QStringLiteral("°"));
-        angle->setEnabled(false);
-        angle->setToolTip(tr("Définir l'angle de la forme"));
-        l->addWidget(angle);
-    }
+    l->addWidget(angleField([this] { return &tools_->quick.brush; }));
     l->addWidget(separator());
     l->addWidget(quickAllLayers_ = new QCheckBox(tr("Échantillonner tous les calques")));
     l->addWidget(fixedCheck(tr("Accentuation automatique")));
@@ -3481,7 +4192,7 @@ QWidget* OptionsBar::gradientPage()
     });
     l->addWidget(gradientPreview_);
     l->addWidget(separator());
-    const QString names[5] = {tr("Dégradé linéaire"), tr("Dégradé radial"), tr("Dégradé incliné"), tr("Dégradé réfléchi"), tr("Dégradé en losange")};
+    const QString names[5] = {tr("Dégradé linéaire"), tr("Dégradé radial"), tr("Dégradé angulaire"), tr("Dégradé réfléchi"), tr("Dégradé en losange")};
     for (int i = 0; i < 5; ++i) {
         QToolButton* b = gradientTypes_[i] = new QToolButton;
         b->setIcon(gradientIcon(static_cast<img::GradientType>(i), Qt::black, Qt::white, QSize(18, 18)));
@@ -3502,8 +4213,8 @@ QWidget* OptionsBar::gradientPage()
     fillBlendModes(gradientMode_, true, false);
     l->addWidget(new QLabel(tr("Opacité :")));
     l->addWidget(gradientOpacity_ = percent(100));
-    l->addWidget(gradientReverse_ = new QCheckBox(tr("Inverser")));
-    l->addWidget(gradientDither_ = new QCheckBox(tr("Simuler")));
+    l->addWidget(gradientReverse_ = new QCheckBox(tr("Inverser l'ordre")));
+    l->addWidget(gradientDither_ = new QCheckBox(tr("Tramage")));
     l->addWidget(gradientTransparency_ = new QCheckBox(tr("Transparence")));
     gradientTransparency_->setObjectName(QStringLiteral("gradientTransparency"));
     l->addStretch();
@@ -3531,9 +4242,9 @@ QWidget* OptionsBar::gradientPage()
 QComboBox* OptionsBar::sampleSizeCombo()
 {
     auto* combo = new QComboBox;
-    const std::pair<QString, int> sizes[] = {{tr("Echantillon ponctuel"), 1}, {tr("Moyenne 3 x 3"), 3},    {tr("Moyenne 5 x 5"), 5},
-                                             {tr("Moyenne 11 x 11"), 11},     {tr("Moyenne 31 x 31"), 31}, {tr("Moyenne 51 x 51"), 51},
-                                             {tr("Moyenne 101 x 101"), 101}};
+    const std::pair<QString, int> sizes[] = {{tr("Échantillon ponctuel"), 1}, {tr("Moyenne 3 × 3"), 3},    {tr("Moyenne 5 × 5"), 5},
+                                             {tr("Moyenne 11 × 11"), 11},     {tr("Moyenne 31 × 31"), 31}, {tr("Moyenne 51 × 51"), 51},
+                                             {tr("Moyenne 101 × 101"), 101}};
     for (const auto& [label, size] : sizes) combo->addItem(label, size);
     connect(combo, &QComboBox::currentIndexChanged, this, [this, combo] {
         if (syncing_) return;
@@ -3547,9 +4258,9 @@ QWidget* OptionsBar::colorSamplerPage()
 {
     auto* w = new QWidget;
     QHBoxLayout* l = row(w);
-    l->addWidget(new QLabel(tr("Taille d'échantillonnage :")));
+    l->addWidget(new QLabel(tr("Taille de l'échantillon :")));
     l->addWidget(samplerSize_ = sampleSizeCombo());
-    auto* clear = new QPushButton(tr("Effacer tout"));
+    auto* clear = new QPushButton(tr("Tout effacer"));
     connect(clear, &QPushButton::clicked, this, &OptionsBar::clearSamplersRequested);
     l->addWidget(clear);
     l->addStretch();
@@ -3562,9 +4273,9 @@ QWidget* OptionsBar::eyedropperPage()
     QHBoxLayout* l = row(w);
     l->addWidget(new QLabel(tr("Taille :")));
     l->addWidget(eyedropperSize_ = sampleSizeCombo());
-    l->addWidget(new QLabel(tr("Echantillon :")));
+    l->addWidget(new QLabel(tr("Échantillon :")));
     l->addWidget(fixedCombo({tr("Tous les calques")}));
-    l->addWidget(fixedCheck(tr("Afficher le cercle d'échantillonnage")));
+    l->addWidget(fixedCheck(tr("Afficher l'anneau d'échantillonnage")));
     l->addStretch();
     return w;
 }
@@ -3640,13 +4351,13 @@ QWidget* OptionsBar::viewPage(bool zoomTool)
     if (zoomTool) {
         check(tr("Redimensionner les fenêtres"), "zoomResizeWindows", &ToolState::zoomResizeWindows);
         check(tr("Zoom toutes fenêtres"), "zoomAllWindows", &ToolState::zoomAllWindows);
-        check(tr("Zoom dynamique"), "zoomScrubby", &ToolState::zoomScrubby);
+        check(tr("Zoom par glissement"), "zoomScrubby", &ToolState::zoomScrubby);
     } else {
-        check(tr("Défilement de toutes les fenêtres"), "handScrollAll", &ToolState::handScrollAll);
+        check(tr("Faire défiler toutes les fenêtres"), "handScrollAll", &ToolState::handScrollAll);
     }
     auto* actual = new QPushButton(QStringLiteral("100 %"));
-    auto* fit = new QPushButton(tr("Taille écran"));
-    auto* fill = new QPushButton(tr("Plein écran"));
+    auto* fit = new QPushButton(tr("Adapter à l'écran"));
+    auto* fill = new QPushButton(tr("Remplir l'écran"));
     connect(actual, &QPushButton::clicked, this, &OptionsBar::zoomActualRequested);
     connect(fit, &QPushButton::clicked, this, &OptionsBar::fitOnScreenRequested);
     connect(fill, &QPushButton::clicked, this, &OptionsBar::fillScreenRequested);
@@ -3675,7 +4386,12 @@ void OptionsBar::syncBrush(BrushPage& page)
     }
     if (page.autoErase) page.autoErase->setChecked(tools_->autoErase);
     if (page.eraseHistory) page.eraseHistory->setChecked(tools_->eraseToHistory);
-    if (page.aligned) page.aligned->setChecked(tools_->patternAligned);
+    if (page.aligned) {
+        page.aligned->setChecked(tools_->patternAligned);
+        page.impressionist->setChecked(tools_->patternImpressionist);
+        page.patternScale->setValue(tools_->patternScale);
+        page.patternAngle->setValue(tools_->patternAngle);
+    }
     if (page.artStyle) {
         page.artStyle->setCurrentIndex(static_cast<int>(tools_->artStyle));
         page.artArea->setValue(tools_->artArea);
@@ -3683,12 +4399,20 @@ void OptionsBar::syncBrush(BrushPage& page)
     }
 }
 
-void OptionsBar::setPaintTarget(bool transparency, bool colour)
+void OptionsBar::setPaintTarget(bool transparency, bool colour, const std::vector<img::BlendMode>& greyedGradient)
 {
     setPaintModesEnabled(brush_.mode, transparency, colour);
     setPaintModesEnabled(pencil_.mode, transparency, colour);
+    setPaintModesEnabled(history_.mode, transparency, colour);
+    setPaintModesEnabled(cloneMode_, transparency, colour);
     setPaintModesEnabled(bucketMode_, transparency, true);
     setPaintModesEnabled(gradientMode_, transparency, true);
+    {
+        // Le réglage reste celui de l'utilisateur ; un mode refusé par ce document se montre et se peint Normal
+        const QSignalBlocker block(gradientMode_);
+        selectBlendMode(gradientMode_, tools_->gradient.mode);
+        greyBlendModes(gradientMode_, greyedGradient);
+    }
 }
 
 // Style, L et H d'un rectangle tracé, dans l'ordre de Photoshop : Style, L, bouton d'échange, H. Les champs
@@ -3777,6 +4501,8 @@ void OptionsBar::refresh()
         syncing_ = true;
         const QString family = t.family.empty() ? defaultFontFamily() : QString::fromStdString(t.family);
         if (p.family->currentFont().family() != family) p.family->setCurrentFont(QFont(family));
+        if (const QString shown = tools_->mixedText(img::CharPatch::Family) ? QString() : family; p.family->currentText() != shown) p.family->setEditText(shown);
+        p.orient->setIcon(textOrientationIcon(tools_->textIsDefault ? p.vertical : t.vertical));
         if (p.style->count() == 0 || p.style->property("family").toString() != family) {
             fillTextStyles(p.style, family);
             p.style->setProperty("family", family);
@@ -3788,7 +4514,7 @@ void OptionsBar::refresh()
         }
         {
             const QSignalBlocker b(p.size);
-            p.size->setEditText(tr("%1 pt").arg(QLocale().toString(static_cast<double>(t.size), 'g', 4)));
+            p.size->setEditText(textSizeText());
         }
         {
             const QSignalBlocker b(p.antialias);
@@ -3797,6 +4523,7 @@ void OptionsBar::refresh()
         for (int i = 0; i < 3; ++i) p.align[i]->setChecked(static_cast<int>(t.align) == i);
         const QColor c = QColor::fromRgbF(t.color[0], t.color[1], t.color[2]);
         p.color->setStyleSheet(QStringLiteral("QToolButton { background: %1; border: 1px solid #222; }").arg(c.name()));
+        p.color->setText(tools_->mixedText(img::CharPatch::Color) ? QStringLiteral("?") : QString()); // couleurs différentes
         p.cancel->setVisible(textEditing_);
         p.commit->setVisible(textEditing_);
         syncing_ = false;
@@ -3854,6 +4581,17 @@ void OptionsBar::refresh()
         if (p.weight) {
             const QSignalBlocker b(p.weight);
             p.weight->setValue(s.weight);
+        }
+        if (p.constraint) {
+            p.constraint->button(s.constraint)->setChecked(true);
+            const std::pair<QDoubleSpinBox*, double> fields[4] = {{p.fixedWidth, s.fixedWidth}, {p.fixedHeight, s.fixedHeight}, {p.ratioWidth, s.ratioWidth}, {p.ratioHeight, s.ratioHeight}};
+            for (const auto& [field, value] : fields) {
+                const QSignalBlocker b(field);
+                field->setValue(value);
+                field->setEnabled(s.constraint == (field == p.fixedWidth || field == p.fixedHeight ? ToolState::ShapeSettings::FixedSize : ToolState::ShapeSettings::Proportional));
+            }
+            const QSignalBlocker b(p.fromCenter);
+            p.fromCenter->setChecked(s.fromCenter);
         }
         if (p.arrowStart) {
             const QSignalBlocker c1(p.arrowStart), c2(p.arrowEnd), c3(p.arrowWidth), c4(p.arrowLength), c5(p.arrowConcavity);
@@ -3919,8 +4657,7 @@ void OptionsBar::refresh()
         selBrushOpacity_->setValue(static_cast<int>(std::lround(sb.opacity * 100)));
         selBrushPreset_->setText(QString::number(selBrushSize_->value()));
     }
-    if (noteColor_)
-        noteColor_->setStyleSheet(QStringLiteral("background: %1; border: 1px solid #222;").arg(tools_->noteColor.name()));
+    refreshNoteColor();
     syncing_ = true;
     for (RetouchPage& page : retouch_) syncRetouch(page);
     syncBrush(brush_);
@@ -3938,10 +4675,19 @@ void OptionsBar::refresh()
     objectMode_->setCurrentIndex(tools_->object.lasso ? 1 : 0);
     objectAllLayers_->setChecked(tools_->object.allLayers);
     objectSubtract_->setChecked(tools_->object.subtract);
+    objectHardEdge_->setChecked(tools_->object.hardEdge);
     (tools_->patch.destination ? patchDestination_ : patchSource_)->setChecked(true);
     patchKind_->setCurrentIndex(tools_->patch.contentAware ? 1 : 0);
-    patchSource_->setEnabled(!tools_->patch.contentAware);
-    patchDestination_->setEnabled(!tools_->patch.contentAware);
+    patchNormal_->setVisible(!tools_->patch.contentAware);
+    patchContent_->setVisible(tools_->patch.contentAware);
+    patchTransparent_->setChecked(tools_->patch.transparent);
+    patchDiffusion_->setValue(tools_->patch.diffusion);
+    patchStructure_->setValue(tools_->patch.patchStructure);
+    patchColor_->setValue(tools_->patch.patchColor);
+    patchAll_->setChecked(tools_->patch.patchAllLayers);
+    moveStructure_->setValue(tools_->patch.structure);
+    moveColor_->setValue(tools_->patch.color);
+    moveAll_->setChecked(tools_->patch.moveAllLayers);
     // Réglages propres à l'outil actif (la page des rectangles sert aux quatre outils du groupe)
     const SelectionToolSettings& own = tools_->selectionSettings();
     for (SelectPage* page : {&marquee_, &lasso_, &magnetic_}) {
@@ -3961,6 +4707,7 @@ void OptionsBar::refresh()
     // Comme dans Photoshop : le lissage ne concerne pas les rectangles
     marquee_.antialias->setEnabled(tools_->tool == Tool::EllipseMarquee);
     cropDelete_->setChecked(tools_->cropDelete);
+    if (tools_->tool == Tool::Crop) syncCrop();
     const BucketSettings& b = tools_->bucket;
     selectBlendMode(bucketMode_, b.mode);
     bucketOpacity_->setValue(b.opacity);
@@ -3989,6 +4736,11 @@ void OptionsBar::refresh()
         removeHardness_->setValue(static_cast<int>(std::lround(r.brush.hardness * 100)));
         removePressure_->setChecked(r.brush.pressureSize);
         removeAll_->setChecked(r.allLayers);
+        removeEach_->setChecked(r.afterEach);
+        removeNewLayer_->setChecked(r.newLayer);
+        (r.subtract ? removeSubtract_ : removeAdd_)->setChecked(true);
+        removeColor_->setIcon(swatchIcon(r.overlay));
+        removeOpacity_->setValue(r.overlayOpacity);
         removePreset_->setText(QString::number(removeSize_->value()));
     }
     {
@@ -4036,10 +4788,11 @@ void OptionsBar::refresh()
         quickAllLayers_->setChecked(q.allLayers);
     }
     bucketSource_->setCurrentIndex(tools_->bucket.usePattern ? 1 : 0);
-    bucketPattern_->setVisible(tools_->bucket.usePattern);
-    for (QToolButton* b : patternButtons_) {
-        b->setIcon(patternIcon(tools_->pattern, b->iconSize()));
-        b->setToolTip(QString::fromStdString(tools_->pattern.name));
+    bucketPattern_->setEnabled(tools_->bucket.usePattern);
+    for (const auto& [b, stamp] : patternButtons_) {
+        const img::Pattern& p = stamp ? tools_->stampPattern() : tools_->pattern;
+        b->setIcon(patternIcon(p, b->iconSize()));
+        b->setToolTip(tr("%1 (%2 x %3 pixels)").arg(QString::fromStdString(p.name), QString::number(p.width), QString::number(p.height)));
     }
     gradientPreview_->setIcon(gradientPresetIcon(tools_->gradientStops(), QSize(72, 16)));
     gradientPreview_->setToolTip(tr("Cliquez pour modifier le dégradé (%1)").arg(QString::fromStdString(tools_->gradient.preset.name)));

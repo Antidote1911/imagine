@@ -6,12 +6,21 @@
 #include "textrender.h"
 
 #include <QCheckBox>
+#include <QCoreApplication>
+#include <QDateTime>
+#include <QFile>
+#include <QLocale>
+#include <QMessageBox>
+#include <QXmlStreamReader>
+#include <QXmlStreamWriter>
 #include <QComboBox>
 #include <QDialogButtonBox>
 #include <QDoubleSpinBox>
+#include <QDir>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFontComboBox>
+#include <QFontDatabase>
 #include <QFormLayout>
 #include <QGridLayout>
 #include <QGroupBox>
@@ -52,7 +61,8 @@ ContactSheetSettings ContactSheetSettings::load()
     s.rotate = get("rotate", s.rotate).toBool();
     s.caption = get("caption", s.caption).toBool();
     s.font = get("font", s.font).toString();
-    s.fontSize = get("fontSize", s.fontSize).toDouble();
+    s.fontStyle = get("fontStyle", s.fontStyle).toString();
+    s.fontSize = std::clamp(get("fontSize", s.fontSize).toDouble(), 4.0, 72.0);
     return s;
 }
 
@@ -78,6 +88,7 @@ void ContactSheetSettings::save() const
     set("rotate", rotate);
     set("caption", caption);
     set("font", font);
+    set("fontStyle", fontStyle);
     set("fontSize", fontSize);
 }
 
@@ -89,6 +100,155 @@ double ContactSheetSettings::toPixels(double v) const
     case 3: return v;
     default: return v * resolution;
     }
+}
+
+std::pair<double, double> ContactSheetSettings::sizeRange(int units)
+{
+    switch (units) {
+    case 0: return {0.333, 96.667};
+    case 3: return {100, 29000};
+    default: return {0, 300000};
+    }
+}
+
+ContactSheetSettings ContactSheetSettings::inUnits(int to) const
+{
+    ContactSheetSettings out = *this;
+    out.units = to;
+    const double perUnit = out.toPixels(1);
+    const auto convert = [&](double v) {
+        const double px = v > 0 ? toPixels(v) : 100;
+        return to == 3 ? std::round(px) : px / perUnit;
+    };
+    out.width = convert(width);
+    out.height = convert(height);
+    out.vertical = toPixels(vertical) / perUnit;
+    out.horizontal = toPixels(horizontal) / perUnit;
+    return out;
+}
+
+namespace {
+const char* const kSheetRoot = "ContactSheetIISettings";
+const char* const kSheetUnits[] = {"inches", "cm", "inches", "pixels"};
+// Au plus 15 chiffres significatifs, un point, sans zéros de fin
+QString sheetNumber(double v) { return QString::number(v, 'g', 15); }
+QString yesNo(bool b) { return b ? QStringLiteral("true") : QStringLiteral("false"); }
+} // namespace
+
+QString ContactSheetSettings::toXml() const
+{
+    const ContactSheetSettings s = units == 2 ? inUnits(0) : *this; // le fichier n'a pas de millimètres
+    QString out;
+    QXmlStreamWriter x(&out);
+    x.setAutoFormatting(true);
+    x.setAutoFormattingIndent(2);
+    x.writeStartDocument();
+    x.writeStartElement(QLatin1String(kSheetRoot));
+    x.writeEmptyElement(QStringLiteral("source"));
+    x.writeAttribute(QStringLiteral("imageSource"), QStringLiteral("Folder"));
+    x.writeAttribute(QStringLiteral("path"), s.folder);
+    x.writeAttribute(QStringLiteral("includeSubfolders"), yesNo(s.subfolders));
+    x.writeAttribute(QStringLiteral("groupImages"), yesNo(s.groupByFolder));
+    x.writeEmptyElement(QStringLiteral("document"));
+    x.writeAttribute(QStringLiteral("units"), QLatin1String(kSheetUnits[std::clamp(s.units, 0, 3)]));
+    x.writeAttribute(QStringLiteral("width"), sheetNumber(s.width));
+    x.writeAttribute(QStringLiteral("height"), sheetNumber(s.height));
+    x.writeAttribute(QStringLiteral("resolution"), sheetNumber(s.resolution));
+    x.writeAttribute(QStringLiteral("resUnits"), QStringLiteral("pixels/inch"));
+    x.writeAttribute(QStringLiteral("mode"), QStringLiteral("RGB Color"));
+    x.writeAttribute(QStringLiteral("bitDepth"), QStringLiteral("8-bit"));
+    x.writeAttribute(QStringLiteral("colorProfile"), QStringLiteral("sRGB IEC61966-2.1"));
+    x.writeAttribute(QStringLiteral("flattenLayers"), yesNo(s.flatten));
+    x.writeEmptyElement(QStringLiteral("thumbnail"));
+    x.writeAttribute(QStringLiteral("place"), s.acrossFirst ? QStringLiteral("across first") : QStringLiteral("down first"));
+    x.writeAttribute(QStringLiteral("cols"), QString::number(s.columns));
+    x.writeAttribute(QStringLiteral("rows"), QString::number(s.rows));
+    x.writeAttribute(QStringLiteral("bestFit"), yesNo(s.rotate));
+    x.writeAttribute(QStringLiteral("useAutospacing"), yesNo(s.autoSpacing));
+    // L'espacement : en pouces, à 72 pixels par pouce quelle que soit la résolution
+    x.writeAttribute(QStringLiteral("horz"), QString::number(s.toPixels(s.horizontal) / 72, 'f', 3) + QStringLiteral(" in"));
+    x.writeAttribute(QStringLiteral("vert"), QString::number(s.toPixels(s.vertical) / 72, 'f', 3) + QStringLiteral(" in"));
+    x.writeStartElement(QStringLiteral("caption"));
+    x.writeAttribute(QStringLiteral("enabled"), yesNo(s.caption));
+    x.writeEmptyElement(QStringLiteral("font"));
+    x.writeAttribute(QStringLiteral("name"), s.font);
+    if (!s.fontStyle.isEmpty()) x.writeAttribute(QStringLiteral("style"), s.fontStyle);
+    x.writeAttribute(QStringLiteral("size"), sheetNumber(s.fontSize));
+    x.writeEndElement();
+    x.writeTextElement(QStringLiteral("date"), QDateTime::currentDateTimeUtc().toString(QStringLiteral("yyyy-MM-ddTHH:mm:ss")));
+    x.writeTextElement(QStringLiteral("version"), QCoreApplication::applicationVersion());
+    x.writeTextElement(QStringLiteral("locale"), QLocale().name());
+    x.writeEndElement();
+    x.writeEndDocument();
+    return out;
+}
+
+std::optional<ContactSheetSettings> ContactSheetSettings::fromXml(const QString& xml, const ContactSheetSettings& current)
+{
+    QXmlStreamReader x(xml);
+    if (!x.readNextStartElement() || x.name() != QLatin1String(kSheetRoot)) return std::nullopt;
+    ContactSheetSettings s = current;
+    QString horizontal, vertical;
+    while (!x.atEnd()) {
+        if (x.readNext() != QXmlStreamReader::StartElement) continue;
+        const QXmlStreamAttributes a = x.attributes();
+        const auto text = [&](const char* key) { return a.value(QLatin1String(key)).toString(); };
+        const auto number = [&](const char* key, auto& to, double low, double high, double factor = 1) {
+            bool ok = false;
+            const double v = text(key).toDouble(&ok) * factor;
+            if (ok && std::isfinite(v) && v >= low && v <= high) to = static_cast<std::remove_reference_t<decltype(to)>>(v);
+            return ok;
+        };
+        const auto flag = [&](const char* key, bool& to) {
+            const QString v = text(key);
+            if (v == QLatin1String("true")) to = true;
+            else if (v == QLatin1String("false")) to = false;
+        };
+        if (x.name() == QLatin1String("source")) {
+            if (text("imageSource") == QLatin1String("Folder")) s.source = 1, s.folder = text("path");
+            flag("includeSubfolders", s.subfolders);
+            flag("groupImages", s.groupByFolder);
+        } else if (x.name() == QLatin1String("document")) {
+            // Une largeur ne veut rien dire sans son unité : les trois ensemble
+            const QString unit = text("units");
+            const int u = unit == QLatin1String("inches") ? 0 : unit == QLatin1String("cm") ? 1 : unit == QLatin1String("pixels") ? 3 : -1;
+            bool w = false, h = false;
+            const double width = text("width").toDouble(&w), height = text("height").toDouble(&h);
+            if (u >= 0 && w && h) {
+                const auto [low, high] = sizeRange(u);
+                s.units = u;
+                s.width = std::clamp(width, low, high);
+                s.height = std::clamp(height, low, high);
+            }
+            number("resolution", s.resolution, 35, 1200, text("resUnits") == QLatin1String("pixels/cm") ? 2.54 : 1);
+            flag("flattenLayers", s.flatten);
+        } else if (x.name() == QLatin1String("thumbnail")) {
+            if (const QString place = text("place"); place == QLatin1String("across first") || place == QLatin1String("down first")) s.acrossFirst = place.startsWith(QLatin1Char('a'));
+            number("cols", s.columns, 1, 100);
+            number("rows", s.rows, 1, 100);
+            flag("bestFit", s.rotate);
+            flag("useAutospacing", s.autoSpacing);
+            horizontal = text("horz");
+            vertical = text("vert");
+        } else if (x.name() == QLatin1String("caption")) {
+            flag("enabled", s.caption);
+        } else if (x.name() == QLatin1String("font")) {
+            if (QFontDatabase::families().contains(text("name"))) s.font = text("name"), s.fontStyle = text("style");
+            number("size", s.fontSize, 4, 72);
+        }
+    }
+    if (x.hasError()) return std::nullopt;
+    // « 0.111 in » à 72 pixels par pouce (8 pixels), ou « 20 px »
+    const double perUnit = s.toPixels(1);
+    for (auto [from, to] : {std::pair{horizontal, &s.horizontal}, std::pair{vertical, &s.vertical}}) {
+        const QStringList parts = from.trimmed().split(QLatin1Char(' '));
+        bool ok = false;
+        const double v = parts.value(0).toDouble(&ok);
+        if (!ok || parts.size() != 2) continue;
+        if (parts[1] == QLatin1String("in")) *to = std::round(v * 72) / perUnit;
+        else if (parts[1] == QLatin1String("px")) *to = std::round(v) / perUnit;
+    }
+    return s;
 }
 
 // ---------------------------------------------------------------- mise en page (règle de PhotoCraft)
@@ -103,18 +263,18 @@ std::pair<double, double> ContactSheetLayout::cell(int k) const
 ContactSheetLayout contactSheetLayout(const ContactSheetSettings& s)
 {
     ContactSheetLayout l;
-    const double res = std::clamp(s.resolution, 1.0, 10000.0);
+    const double res = std::clamp(s.resolution, 35.0, 1200.0);
     ContactSheetSettings px = s;
     px.resolution = res;
-    l.width = static_cast<int>(std::clamp(std::round(px.toPixels(s.width)), 16.0, 30000.0));
-    l.height = static_cast<int>(std::clamp(std::round(px.toPixels(s.height)), 16.0, 30000.0));
+    l.width = static_cast<int>(std::clamp(std::round(px.toPixels(s.width)), 100.0, 29000.0));
+    l.height = static_cast<int>(std::clamp(std::round(px.toPixels(s.height)), 100.0, 29000.0));
     l.columns = std::clamp(s.columns, 1, 100);
     l.rows = std::clamp(s.rows, 1, 100);
     l.acrossFirst = s.acrossFirst;
     const double gap = std::max(std::min(l.width, l.height) * 0.014, 2.0);
     l.hs = s.autoSpacing ? gap : std::max(0.0, px.toPixels(s.horizontal));
     l.vs = s.autoSpacing ? gap : std::max(0.0, px.toPixels(s.vertical));
-    l.captionH = s.caption ? s.fontSize * res / 72.0 * 1.5 : 0.0;
+    l.captionH = s.caption ? std::clamp(s.fontSize, 4.0, 72.0) * res / 72.0 * 1.5 : 0.0;
     l.cellW = std::max((l.width - (l.columns + 1) * l.hs) / l.columns, 1.0);
     l.cellH = std::max((l.height - (l.rows + 1) * l.vs) / l.rows, 1.0);
     l.boxH = std::max(l.cellH - l.captionH, 1.0);
@@ -168,7 +328,8 @@ std::vector<img::Document> makeContactSheets(const std::vector<ContactSheetSourc
                     img::TextContent t;
                     t.text = src.stem.toStdString();
                     t.family = s.font.toStdString();
-                    t.size = static_cast<float>(s.fontSize * s.resolution / 72.0);
+                    t.style = s.fontStyle.toStdString();
+                    t.size = static_cast<float>(std::clamp(s.fontSize, 4.0, 72.0) * s.resolution / 72.0);
                     t.align = img::TextContent::Align::Center;
                     t.m = {1, 0, 0, 1, x0 + l.cellW / 2.0, y0 + l.boxH + l.captionH * 0.72};
                     const int ti = page.addLayer(t.layerName());
@@ -257,9 +418,11 @@ ContactSheetDialog::ContactSheetDialog(const ContactSheetSettings& initial, bool
         spin->setValue(v);
         return spin;
     };
-    auto* width = number("sheetWidth", settings_.width, 30000, 2);
-    auto* height = number("sheetHeight", settings_.height, 30000, 2);
-    auto* resolution = number("sheetResolution", settings_.resolution, 10000, 1);
+    auto* width = number("sheetWidth", settings_.width, 300000, 2);
+    auto* height = number("sheetHeight", settings_.height, 300000, 2);
+    auto* resolution = number("sheetResolution", settings_.resolution, 1200, 1);
+    resolution->setMinimum(35);
+    units->setObjectName(QStringLiteral("sheetUnits"));
     dl->addRow(tr("Largeur :"), width);
     dl->addRow(tr("Hauteur :"), height);
     auto* resRow = new QHBoxLayout;
@@ -335,8 +498,23 @@ ContactSheetDialog::ContactSheetDialog(const ContactSheetSettings& initial, bool
     auto* font = new QFontComboBox;
     if (!settings_.font.isEmpty()) font->setCurrentFont(QFont(settings_.font));
     cl->addRow(tr("Police :"), font);
+    // Les styles de la police choisie ; un style qu'elle n'a pas devient Regular, sinon son premier (PhotoCraft)
+    auto* style = new QComboBox;
+    style->setObjectName(QStringLiteral("sheetFontStyle"));
+    font->setObjectName(QStringLiteral("sheetFont"));
+    const auto fillStyles = [font, style](const QString& wanted) {
+        style->clear();
+        style->addItems(QFontDatabase::styles(font->currentFont().family()));
+        if (style->count() == 0) style->addItem(QStringLiteral("Regular"));
+        const int keep = style->findText(wanted);
+        style->setCurrentIndex(keep >= 0 ? keep : std::max(0, style->findText(QStringLiteral("Regular"))));
+    };
+    fillStyles(settings_.fontStyle);
+    connect(font, &QFontComboBox::currentFontChanged, this, [fillStyles, style] { fillStyles(style->currentText()); });
+    cl->addRow(tr("Style :"), style);
     auto* size = new QDoubleSpinBox;
-    size->setRange(1, 1296);
+    size->setObjectName(QStringLiteral("sheetFontSize"));
+    size->setRange(4, 72);
     size->setValue(settings_.fontSize);
     size->setSuffix(tr(" pt"));
     cl->addRow(tr("Taille de police :"), size);
@@ -350,28 +528,37 @@ ContactSheetDialog::ContactSheetDialog(const ContactSheetSettings& initial, bool
     auto* loadButton = new QPushButton(tr("Charger…"));
     auto* saveButton = new QPushButton(tr("Enregistrer…"));
     auto* reset = new QPushButton(tr("Réinitialiser"));
-    loadButton->setEnabled(false); // pas encore fait
-    saveButton->setEnabled(false);
     for (QPushButton* b : {ok, cancel, loadButton, saveButton, reset}) right->addWidget(b);
     right->addStretch();
     main->addLayout(right);
     connect(cancel, &QPushButton::clicked, this, &QDialog::reject);
-    connect(reset, &QPushButton::clicked, this, [=] {
-        const ContactSheetSettings d;
-        units->setCurrentIndex(d.units);
-        width->setValue(d.width);
-        height->setValue(d.height);
-        resolution->setValue(d.resolution);
-        flatten->setChecked(d.flatten);
-        place->setCurrentIndex(0);
-        autoSpacing->setChecked(d.autoSpacing);
-        columns->setValue(d.columns);
-        rows->setValue(d.rows);
-        rotate->setChecked(d.rotate);
-        caption->setChecked(d.caption);
-        size->setValue(d.fontSize);
+    // Changer d'unité garde la taille de la page
+    const auto holdSize = [=](int u) {
+        const auto [low, high] = ContactSheetSettings::sizeRange(u);
+        for (QDoubleSpinBox* f : {width, height}) {
+            f->setDecimals(u == 3 ? 0 : 3);
+            f->setRange(low, high);
+        }
+    };
+    const auto shownUnits = std::make_shared<int>(units->currentIndex());
+    holdSize(*shownUnits);
+    connect(units, &QComboBox::currentIndexChanged, this, [=](int u) {
+        ContactSheetSettings s;
+        s.units = *shownUnits;
+        s.resolution = resolution->value();
+        s.width = width->value();
+        s.height = height->value();
+        s.vertical = vertical->value();
+        s.horizontal = horizontal->value();
+        s = s.inUnits(u);
+        *shownUnits = u;
+        holdSize(u);
+        width->setValue(s.width);
+        height->setValue(s.height);
+        vertical->setValue(s.vertical);
+        horizontal->setValue(s.horizontal);
     });
-    connect(ok, &QPushButton::clicked, this, [=, this] {
+    gather_ = [=, this] {
         settings_.source = use->currentIndex();
         settings_.subfolders = subfolders->isChecked();
         settings_.groupByFolder = group->isChecked();
@@ -389,7 +576,71 @@ ContactSheetDialog::ContactSheetDialog(const ContactSheetSettings& initial, bool
         settings_.rotate = rotate->isChecked();
         settings_.caption = caption->isChecked();
         settings_.font = font->currentFont().family();
+        settings_.fontStyle = style->currentText();
         settings_.fontSize = size->value();
+    };
+    fill_ = [=, this] {
+        use->setCurrentIndex(std::clamp(settings_.source, 0, 2));
+        subfolders->setChecked(settings_.subfolders);
+        group->setChecked(settings_.groupByFolder);
+        const ContactSheetSettings s = settings_;
+        units->setCurrentIndex(std::clamp(s.units, 0, 3));
+        resolution->setValue(s.resolution);
+        width->setValue(s.width);
+        height->setValue(s.height);
+        vertical->setValue(s.vertical);
+        horizontal->setValue(s.horizontal);
+        flatten->setChecked(s.flatten);
+        place->setCurrentIndex(s.acrossFirst ? 0 : 1);
+        autoSpacing->setChecked(s.autoSpacing);
+        columns->setValue(s.columns);
+        rows->setValue(s.rows);
+        rotate->setChecked(s.rotate);
+        caption->setChecked(s.caption);
+        if (!s.font.isEmpty()) font->setCurrentFont(QFont(s.font));
+        fillStyles(s.fontStyle);
+        size->setValue(s.fontSize);
+        refreshSource();
+    };
+    connect(reset, &QPushButton::clicked, this, [this] {
+        QMessageBox box(QMessageBox::Question, tr("Alerte de script"), tr("Rétablir les réglages par défaut ?"), QMessageBox::NoButton, this);
+        QPushButton* yes = box.addButton(tr("Oui"), QMessageBox::AcceptRole);
+        box.addButton(tr("Non"), QMessageBox::RejectRole);
+        box.exec();
+        if (box.clickedButton() == yes) show(ContactSheetSettings());
+    });
+    const QString filter = tr("Réglages de planche contact (*.xml)");
+    connect(loadButton, &QPushButton::clicked, this, [this, filter] {
+        const QString path = QFileDialog::getOpenFileName(this, tr("Charger"), QSettings().value(QStringLiteral("files/lastDir")).toString(), filter);
+        if (path.isEmpty()) return;
+        QFile f(path);
+        gather_();
+        const auto read = f.open(QIODevice::ReadOnly) && f.size() <= (1 << 20) ? ContactSheetSettings::fromXml(QString::fromUtf8(f.readAll()), settings_) : std::nullopt;
+        if (read) show(*read);
+        else QMessageBox::warning(this, windowTitle(), tr("« %1 » n'est pas un fichier de réglages de Planche contact II.").arg(QFileInfo(path).fileName()));
+    });
+    connect(saveButton, &QPushButton::clicked, this, [this, filter] {
+        QString path = QFileDialog::getSaveFileName(this, tr("Enregistrer"), QDir(QSettings().value(QStringLiteral("files/lastDir")).toString()).filePath(tr("Planche contact II.xml")), filter);
+        if (path.isEmpty()) return;
+        if (QFileInfo(path).suffix().isEmpty()) path += QStringLiteral(".xml");
+        gather_();
+        QFile f(path);
+        if (!f.open(QIODevice::WriteOnly) || f.write(settings_.toXml().toUtf8()) < 0)
+            QMessageBox::warning(this, windowTitle(), tr("« %1 » n'a pas pu être écrit :\n%2").arg(QFileInfo(path).fileName(), f.errorString()));
+    });
+    connect(ok, &QPushButton::clicked, this, [this] {
+        gather_();
+        // Sans dossier, la boîte reste ouverte avec ses valeurs (PhotoCraft #13692)
+        if (settings_.source == 1 && settings_.folder.isEmpty()) {
+            QMessageBox::warning(this, windowTitle(), tr("Sélectionnez un dossier d'images"));
+            return;
+        }
         accept();
     });
+}
+
+void ContactSheetDialog::show(const ContactSheetSettings& s)
+{
+    settings_ = s;
+    fill_();
 }

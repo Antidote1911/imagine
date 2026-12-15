@@ -1,12 +1,8 @@
-// Affichage › Format d'épreuve et Couleurs d'épreuve (Ctrl+Y) : ce que la vue simule, appliqué à l'affichage seulement
-// (règles de PhotoCraft, crates/engine-core/src/proof_sim.rs). Imagine n'a pas de gestion des couleurs : le document et
-// l'écran sont en sRGB, et le CMJN de travail est la séparation simple du panneau Informations (pas le profil de
-// Photoshop).
+// Affichage › Format d'épreuve : les simulations qui ne sont pas une simple conversion de profil (règles de PhotoCraft,
+// crates/engine-core/src/proof_sim.rs). core/colormanage.h les compose avec les profils du document et de l'écran.
 #pragma once
 
 #include <array>
-#include <cstddef>
-#include <cstdint>
 
 namespace img {
 
@@ -22,11 +18,11 @@ enum class ProofKind {
     MonitorRgb,    // RVB moniteur
     Protanopia,    // Daltonisme (Viénot, Brettel et Mollon 1999)
     Deuteranopia,
+    Custom,        // Personnalisé… : un profil au choix
 };
 
-// Une couleur droite (0 à 255) telle que l'épreuve la montre
-std::array<uint8_t, 3> proofColor(ProofKind kind, uint8_t r, uint8_t g, uint8_t b);
-// Pixels RVBA prémultipliés, w × h, réécrits par l'épreuve
-void proofPixels(ProofKind kind, uint8_t* rgba, int w, int h, std::ptrdiff_t stride);
+// Une couleur sRVB (0 à 1) telle que la voit un dichromate, ou telle qu'un écran Macintosh de gamma 1,8 la montrait
+std::array<float, 3> dichromat(const std::array<float, 3>& rgb, bool protanopia);
+std::array<float, 3> legacyMac(const std::array<float, 3>& rgb);
 
 } // namespace img

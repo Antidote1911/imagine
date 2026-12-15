@@ -8,11 +8,14 @@
 #include "blend.h"
 #include "layer.h"
 #include "mask.h"
+#include "nativepixels.h"
 
 #include <array>
 #include <vector>
 
 namespace img {
+
+class Document;
 
 struct ApplyBlend {
     enum class Kind { Mode, Add, Subtract };
@@ -27,7 +30,28 @@ std::array<float, 3> applyBlend(const ApplyBlend& b, const std::array<float, 3>&
 
 // source : width × height pixels (le document), ligne par ligne. Rend la zone modifiée.
 Rect applyImage(Plane& layer, const Rect& area, const Mask& selection, const std::vector<std::array<float, 3>>& source, int width,
-                const ApplyBlend& b, float opacity, bool preserveTransparency);
+                const ApplyBlend& b, float opacity, bool preserveTransparency, const std::vector<float>* weight = nullptr, bool grayTarget = false, bool ink = false);
+// weight : la couche de « Masque… » (0 à 1), qui dose l'effet ; grayTarget : masque de fusion ou couche alpha ; ink : couche
+// de ton direct, qui garde de l'encre et se mêle en ton
+
+// ---------------------------------------------------------------- sources et cibles de tous les modes (PhotoCraft refs.rs)
+// Couche lue dans un document : 0 la composite, 1… les couleurs, puis :
+inline constexpr int kSourceTransparency = 100, kSourceMask = 101, kSourceAlpha = 200; // kSourceAlpha + k : couche alpha k
+struct SourcePlanes {
+    ColorMode mode = ColorMode::Rgb; // du document source : les plans d'une composite en ont les valeurs (encres en CMJN)
+    bool rgb8 = true;
+    std::vector<std::vector<float>> planes; // un par couleur pour une composite, sinon un seul (une encre se lit en ton)
+};
+// layer −1 : Fusionné. Taille du document, 0 à 1.
+SourcePlanes sourcePlanes(const Document& doc, int layer, int channel, bool invert);
+// Les mêmes en une seule couche, comme Opérations et « Masque… » lisent une composite (Gris)
+std::vector<float> grayPlane(const Document& doc, int layer, int channel, bool invert);
+// Plan que reçoit une couche alpha ou un masque : la luminosité d'une composite CMJN, la moyenne des plans d'une autre
+std::vector<float> maskSource(const Document& doc, int layer, int channel, bool invert);
+// Appliquer une image sur un calque dans le format de son document (valeurs exactes) ; en CMJN le mélange se fait en
+// ton. Couleur plus foncée et plus claire prennent le pixel entier (RVB seulement).
+Rect applyImage(Plane& layer, const DocumentColor& color, const Rect& area, const Mask& selection, const SourcePlanes& source, int width,
+                const ApplyBlend& b, float opacity, bool preserveTransparency, const std::vector<float>* weight = nullptr);
 
 // Couche « Gris » d'une couleur sRGB (0 à 1) : luminance Y (sRGB adapté D50, comme le profil Gris gamma 2,2 de
 // Photoshop et la conversion de PhotoCraft) encodée en gamma 2,2
@@ -35,6 +59,7 @@ float grayOf(const std::array<float, 3>& rgb);
 
 // Image › Opérations : source 1 fondue sur la source 2 (deux couches grises de même taille), avec l'opacité ;
 // rend la couche résultat (0 à 1)
-std::vector<float> calculations(const std::vector<float>& source1, const std::vector<float>& source2, const ApplyBlend& b, float opacity);
+std::vector<float> calculations(const std::vector<float>& source1, const std::vector<float>& source2, const ApplyBlend& b, float opacity,
+                                const std::vector<float>* weight = nullptr);
 
 } // namespace img

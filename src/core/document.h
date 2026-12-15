@@ -6,6 +6,7 @@
 #pragma once
 
 #include "measure.h"
+#include "nativepixels.h"
 #include "channels.h"
 #include "effects.h"
 #include "layer.h"
@@ -24,10 +25,16 @@
 
 namespace img {
 
+namespace psd {
+struct DocumentData; // psd/psddata.h
+}
+
 // Cadre d'un calque de remplissage (le document, ou la zone que montre son masque avec « Aligner sur le
 // calque ») ; pixellisation : le calque devient un calque de pixels sur tout le document
 Rect fillFrame(const Layer& l, Rect canvas);
 void rasterizeFill(Layer& l, Rect canvas);
+// Le contenu d'un calque de remplissage sur r, en valeurs normalisées du document (couleurs, puis alpha droit)
+void fillNative(const Layer& l, Rect canvas, const DocumentColor& c, Rect r, float* out);
 // Le masque vectoriel appliqué aux pixels (applyVectorMask), puis le contour d'un calque de forme peint par-dessus
 void rasterizeShapeStroke(Layer& l);
 
@@ -44,11 +51,12 @@ void mapDocumentPoints(Document& doc, const std::function<std::pair<double, doub
 int flattenAllMasks(Document& doc);
 
 // Outil Comptage : un groupe de repères numérotés (couleur, taille du repère 1 à 10 et de l'étiquette 8 à 72, en
-// pixels d'écran), gardé dans le document et dans l'historique, comme dans Photoshop
+// pixels d'écran), gardé dans le document et dans l'historique, comme dans Photoshop. Les valeurs de départ sont celles du premier groupe ; un
+// nouveau groupe reprend ensuite celles de la dernière modification
 struct CountGroup {
     std::string name;
-    Rgba8 color{255, 0, 0, 255};
-    int markerSize = 1, labelSize = 8;
+    Rgba8 color{151, 251, 253, 255};
+    int markerSize = 2, labelSize = 8;
     bool visible = true;
     std::vector<PointF> points;
 };
@@ -97,7 +105,7 @@ public:
     LayerComps comps; // panneau Compositions de calques
     TextStyles textStyles; // panneaux Styles de caractères et de paragraphes
     std::vector<AlphaChannel> channels;              // couches alpha (panneau Couches)
-    std::array<bool, 3> colorShown{true, true, true}; // œil des couches Rouge, Vert, Bleu (affichage seulement)
+    std::array<bool, 4> colorShown{true, true, true, true}; // œil des couches de couleur (Rouge, Vert, Bleu ; CMJN : quatre)
     // Masque de fusion du calque actif à l'affichage (Photoshop) : 0 l'image, 1 le masque seul en gris (Alt + clic
     // sur sa vignette), 2 en surimpression (touche « \ », Alt + Maj + clic)
     int maskView = 0;
@@ -121,9 +129,11 @@ public:
     // de magenta à 50 % (règle de PhotoCraft) ; affichage seulement, hors du fichier
     bool maskTint = false;
     GlobalLight light; // Éclairage global des styles de calque
+    DocumentColor color;      // mode, profondeur, profil ICC (Image › Mode) ; dans l'historique et le fichier
     double resolution = 72.0; // pixels par pouce (Taille de l'image, Nouveau document)
     MeasurementScale scale;   // Image › Analyse › Définir l'échelle de mesure (dans l'historique et le fichier)
     int activeCountGroup = 0;
+    std::shared_ptr<const psd::DocumentData> psd; // document lu dans un PSD : ce qu'imagine n'en comprend pas, réécrit tel quel
     Document(int width, int height) : w_(width), h_(height) {}
 
     int width() const { return w_; }
@@ -135,12 +145,12 @@ public:
     void setSize(int width, int height);
 
     const std::vector<Layer>& layers() const { return layers_; }
-    Layer& layer(int i) { return layers_[static_cast<size_t>(i)]; }
+    Layer& layer(int i) { return tagged(layers_[static_cast<size_t>(i)]); }
     const Layer& layer(int i) const { return layers_[static_cast<size_t>(i)]; }
     int layerCount() const { return static_cast<int>(layers_.size()); }
     int active() const { return active_; }
     void setActive(int i, bool keepSelection = false); // sans keepSelection, seul ce calque est sélectionné
-    Layer* activeLayer() { return layers_.empty() ? nullptr : &layers_[static_cast<size_t>(active_)]; }
+    Layer* activeLayer() { return layers_.empty() ? nullptr : &layer(active_); }
     const Layer* activeLayer() const { return layers_.empty() ? nullptr : &layers_[static_cast<size_t>(active_)]; }
 
     // Nouveau calque transparent au-dessus du calque actif (en haut du groupe si c'est un groupe) ; il devient
@@ -160,7 +170,9 @@ public:
     int duplicateLayer(int i);       // un groupe est copié avec son contenu ; renvoie l'index de la copie
     bool moveLayer(int from, int to); // ancienne forme (pile sans groupe) : le bloc de from arrive en to
     // Déplace le bloc du calque i : son bas arrive à l'index at (compté sans le bloc), son sommet à la
-    // profondeur depth. Renvoie le nouvel index du calque, -1 si rien n'a changé ou si la pile serait invalide.
+    // profondeur depth. Les masques d'écrêtage suivent les règles de PhotoCraft (#2203) : le calque rejoint le groupe
+    // d'écrêtage où il tombe, reste écrêté tant qu'il est posé sur un tel groupe, et une base partie libère les siens ;
+    // ajouter ou supprimer un calque suit les mêmes règles. Renvoie le nouvel index du calque, -1 si rien n'a changé ou si la pile serait invalide.
     int moveSubtree(int i, int at, int depth);
     // En avant (+1) ou en arrière (-1) d'un niveau parmi ses frères ; au bord d'un groupe, le calque en sort.
     bool stepLayer(int i, int delta);
@@ -197,7 +209,17 @@ public:
     bool reverseSelected();
     // Rassemble les blocs sélectionnés sous le plus haut, à sa profondeur, et les met dans un nouveau groupe
     // (Calque › Associer les calques). Renvoie l'index du groupe, -1 en cas d'échec (pile inchangée).
-    int groupSelected(std::string name);
+    // Les calques écrêtés suivent leur base dans le groupe ; un calque écrêté qui y entre sans sa base est libéré. keepLocks
+    // (Groupe d'après des calques) : un calque qui quitte un groupe verrouillé en garde les verrous (PhotoCraft)
+    int groupSelected(std::string name, bool keepLocks = false);
+    void refreshGroupLocks();
+    // « Calque 1 copie », puis « Calque 1 copie 2 » : le premier nom libre ; copy : le mot « copie »
+    std::string copyName(const std::string& name, const std::string& copy) const;
+    // Copie les calques sélectionnés en un bloc au-dessus du plus haut ; les copies deviennent la sélection
+    bool duplicateSelected(const std::string& copy);
+    // Pose des blocs de calques (profondeur comptée depuis 0) au-dessus du calque actif, et les sélectionne ; les liens
+    // des calques deviennent les leurs
+    bool insertLayers(std::vector<Layer> layers);
 
     // Déplace un calque dans le document (ses pixels ne sont pas copiés).
     void moveLayerBy(int i, int dx, int dy); // le masque lié suit
@@ -217,14 +239,57 @@ public:
     // Un calque visible a-t-il des pixels dans le rectangle r ? (faux : l'image fusionnée y est transparente)
     bool hasContent(Rect r) const;
     // Image fusionnée du rectangle r (limité au document), écrite en RGBA prémultiplié dans out.
+    // Un document qui n'est pas en RVB 8 bits est fusionné en virgule flottante (compositeNative), puis arrondi.
     void composite(Rect r, uint8_t* out, std::ptrdiff_t stride) const;
+    // Image fusionnée du rectangle r en RVBA flottant : 4 valeurs par pixel, r.w × r.h pixels qui se suivent, alpha NON
+    // prémultiplié ; transparent hors du document. Espace des couleurs : celui des tampons du document (documentRgb),
+    // c'est-à-dire ses propres valeurs RVB, en lumière linéaire et sans borne en 32 bits ; un gris en R = V = B ; CMJN et
+    // Lab lus en sRVB (0 à 1). Mêmes règles que composite(), aux arrondis près (compositenative.cpp).
+    void compositeNative(Rect r, float* out) const;
+    // La même image dans les couches du document (format.channels() valeurs normalisées par pixel, alpha droit en dernier) :
+    // ce que garde un calque fusionné ou aplati. Les encres CMJN et L, a, b se mélangent sans passer par le RVB quand
+    // PhotoCraft le fait. paper : posée sur du blanc, opaque.
+    void compositeChannels(Rect r, float* out, bool paper) const;
+    // Pixels d'un calque fusionné à partir de ce document (qui n'est pas en RVB 8 bits), au-delà du document compris
+    TileBuffer nativePixels(Rect area, bool paper) const;
+    // Contenu d'un calque en RVBA flottant (comme compositeNative), ses masques compris (maskUse : 1 de fusion, 2
+    // vectoriel), sans son mode, son opacité ni ses effets ; un groupe : ses enfants seuls
+    void layerNative(int i, Rect r, float* out, int maskUse = 3) const;
 
     // Remplace toute la pile et la sélection (historique, lecture d'un fichier). repair : une imbrication
     // de groupes invalide est mise à plat (sinon elle est gardée, et validTree() la signale).
     void restore(std::vector<Layer> layers, int active, Mask selection = {}, bool repair = true);
 
+    // Cadre des pixels non transparents d'un calque (ou des calques d'un groupe), pour les styles de calque
+    Rect styleFrame(int i, bool opaque = false) const; // opaque : ses pixels d'au moins 50 % d'opacité
+
 private:
+    friend class NativeCompositor;
+    // composite() d'un document qui n'est pas en RVB 8 bits
+    void compositeProxy(Rect r, uint8_t* out, std::ptrdiff_t stride) const;
+    // compositeChannels sans la limite du document : in, dans r, est fusionné, le reste est transparent
+    void channelsAt(Rect r, Rect in, float* out, bool paper) const;
+    bool mergeDownNative(int i);
+    // Un document de même taille et de mêmes couleurs, avec ces seuls calques
+    Document with(std::vector<Layer> layers) const;
+    // Cartes des effets du calque i (ses calques écrêtés compris), gardées d'une tuile à l'autre ; nullptr loin de la forme.
+    // kind : 0 en RVB 8 bits, sinon ce dont dépendent les couleurs ; make(zone, cadre) les calcule
+    std::shared_ptr<const EffectMaps> styleMaps(int i, const std::vector<int>& clipRun, Rect frame, Rect r, uint64_t kind,
+                                                const std::function<std::shared_ptr<const EffectMaps>(Rect, Rect)>& make) const;
+    std::optional<Rect> styleGradientBox(int i) const; // cadre d'une Incrustation en dégradé alignée sur un calque de pixels
+    // Le calque avec la couleur du document posée sur son tampon (TileBuffer::color)
+    Layer& tagged(Layer& l) const;
     void clearSelected();
+    // Groupe d'écrêtage d'un calque avant un déplacement ou une suppression : la base puis ses calques écrêtés (uid)
+    struct ClipGroup {
+        bool wasClipped = false; // le calque est l'un des écrêtés (sinon c'est la base)
+        std::vector<uint64_t> members;
+    };
+    int siblingAbove(int i) const; // -1 : le plus haut de son groupe
+    int siblingBelow(int i) const;
+    ClipGroup clipGroupOf(int i) const;
+    void settleClipped(int i, const ClipGroup& before); // i : le calque posé, -1 après une suppression
+    int moveBlock(int i, int at, int newDepth);         // moveSubtree sans les règles d'écrêtage
     void compositeInto(int parent, Rect r, uint8_t* out, std::ptrdiff_t stride) const;
     size_t compositeChild(const std::vector<int>& children, size_t k, Rect r, uint8_t* out, std::ptrdiff_t stride) const;
     void finishAdvanced(int i, Rect r, const uint8_t* before, uint8_t* out, std::ptrdiff_t stride) const;
@@ -237,9 +302,8 @@ private:
     // qui masquent les effets ; clipRun, ses calques écrêtés, compris pour une base d'écrêtage) sur une zone
     void compositeStyled(int i, const std::function<void(Rect, uint8_t*)>& render, const std::vector<int>& clipRun, BlendMode blend, uint8_t opacity,
                          uint8_t* out, std::ptrdiff_t stride, Rect r) const;
+    bool clippedGroupPassesThrough(int i) const;
     int hiddenMasks(const Layer& l) const; // masques qui masquent les effets (1 : de fusion, 2 : vectoriel)
-    // Cadre des pixels non transparents d'un calque (ou des calques d'un groupe), pour les styles de calque
-    Rect styleFrame(int i) const;
     static void applyAdjustmentLayer(const Layer& l, Rect r, uint8_t* out, std::ptrdiff_t stride, Rect canvas = {});
 
     int w_ = 0, h_ = 0;

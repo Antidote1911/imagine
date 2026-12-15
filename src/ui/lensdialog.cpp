@@ -1,12 +1,14 @@
 #include "lensdialog.h"
 
+#include "colorpicker.h"
+
 #include "icons.h"
 
 #include <QApplication>
 #include <QCoreApplication>
 #include <QButtonGroup>
 #include <QCheckBox>
-#include <QColorDialog>
+#include <QColor>
 #include <QComboBox>
 #include <QDialog>
 #include <QDoubleSpinBox>
@@ -395,7 +397,7 @@ LensDialog::LensDialog(QWidget* parent, Session* session) : QDialog(parent), ses
     const auto paintSwatch = [this] { gridColorButton_->setStyleSheet(QStringLiteral("background:%1;border:1px solid #777;").arg(gridColor_.name())); };
     paintSwatch();
     connect(gridColorButton_, &QToolButton::clicked, this, [this, paintSwatch] {
-        const QColor c = QColorDialog::getColor(gridColor_, this, tr("Couleur de la grille"));
+        const QColor c = ColorPickerDialog::getColor(gridColor_, this, tr("Couleur de la grille"));
         if (!c.isValid()) return;
         gridColor_ = c;
         paintSwatch();

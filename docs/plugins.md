@@ -48,7 +48,7 @@ Imagine runs as many bands at once as fit in the 2 GiB budget, so a module that 
 Every band (256 × 256 pixels plus the margins) runs in a fresh instance. Traps, exhausted budgets, bad
 manifests, out-of-range pointers and non-zero return codes become an error message; the document is left
 untouched and no history state is added. Output samples that are NaN or infinite keep their old value; all
-samples are clamped to 0–1 (Imagine documents are 8-bit RGB).
+samples are clamped to 0–1 (Imagine passes 8-bit RGB samples to plug-ins).
 
 A start function is allowed: Imagine calls it itself, with at most 20 M instructions.
 

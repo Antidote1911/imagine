@@ -29,8 +29,9 @@ int Pyramid::levelFor(double zoom) const
     return std::clamp(level, 0, levels() - 1);
 }
 
-void Pyramid::setDisplayFilter(DisplayFilter filter)
+void Pyramid::setDisplayFilter(DisplayFilter filter, Source source)
 {
+    source_ = std::move(source);
     filter_ = std::move(filter);
     invalidate({0, 0, w_, h_});
 }
@@ -123,7 +124,8 @@ void Pyramid::compute(const Document& doc, int level, int tx, int ty, Slot& slot
             return;
         }
         Tile* t = fresh();
-        compositeView(doc, part, t->px.data(), kTile * 4); // affichage : couches montrées (panneau Couches)
+        if (source_ && viewIsPlain(doc)) source_(doc, part, t->px.data(), kTile * 4);
+        else compositeView(doc, part, t->px.data(), kTile * 4); // affichage : couches montrées (panneau Couches)
         if (filter_) filter_(t->px.data(), part.w, part.h, kTile * 4);
         return;
     }

@@ -2,7 +2,7 @@
 
 #include "core/adjust.h"
 #include "colorpanel.h"
-#include "infopanel.h"
+#include "icons.h"
 
 #include <QCheckBox>
 #include <QGridLayout>
@@ -16,6 +16,7 @@
 #include <QRadioButton>
 #include <QRegularExpressionValidator>
 #include <QSpinBox>
+#include <QToolButton>
 #include <QVBoxLayout>
 
 #include <algorithm>
@@ -43,6 +44,25 @@ QColor fromLab(double l, double a, double b)
     const auto c = img::labToSrgb(lab);
     const auto to8 = [](float v) { return static_cast<int>(std::lround(std::clamp(v, 0.0f, 1.0f) * 255)); };
     return QColor(to8(c[0]), to8(c[1]), to8(c[2]));
+}
+
+std::shared_ptr<const img::CmykSpace>& documentInks()
+{
+    static std::shared_ptr<const img::CmykSpace> space;
+    return space;
+}
+const img::CmykSpace* inkSpace() { return documentInks() ? documentInks().get() : img::workingCmyk(); }
+
+std::array<float, 3> floats(const QColor& c) { return {c.redF(), c.greenF(), c.blueF()}; }
+std::array<int, 3> to8(const std::array<float, 3>& c)
+{
+    std::array<int, 3> o;
+    for (size_t i = 0; i < 3; ++i) o[i] = static_cast<int>(std::lround(std::clamp(c[i], 0.f, 1.f) * 255));
+    return o;
+}
+std::array<int, 3> inksToRgb(const std::array<double, 4>& k)
+{
+    return to8(img::cmykToRgb({float(k[0] / 100), float(k[1] / 100), float(k[2] / 100), float(k[3] / 100)}, inkSpace()));
 }
 
 } // namespace
@@ -153,6 +173,28 @@ ColorPickerDialog::ColorPickerDialog(const QColor& initial, QWidget* parent, con
     swatches->addWidget(actuel);
     swatches->addStretch();
     top->addLayout(swatches);
+    // Alertes à côté de l'aperçu : l'icône au-dessus de la couleur la plus proche qui passe ; un clic la prend
+    auto* chips = new QVBoxLayout;
+    chips->setContentsMargins(0, 14, 0, 0);
+    const auto chip = [&](const char* name, const QString& tip, auto nearest) {
+        auto* b = new QToolButton;
+        b->setObjectName(QLatin1String(name));
+        b->setAutoRaise(true);
+        b->setIconSize({16, 34});
+        b->setToolTip(tip);
+        QSizePolicy keep = b->sizePolicy();
+        keep.setRetainSizeWhenHidden(true);
+        b->setSizePolicy(keep);
+        connect(b, &QToolButton::clicked, this, [this, nearest] {
+            if (const auto c = nearest()) setColor(*c);
+        });
+        chips->addWidget(b);
+        return b;
+    };
+    gamutChip_ = chip("pickerGamut", tr("Non imprimable : cliquez pour la couleur imprimable la plus proche"), [this] { return printable(); });
+    webChip_ = chip("pickerNotWeb", tr("Pas une couleur Web : cliquez pour la couleur Web la plus proche"), [this] { return webColor(); });
+    chips->addStretch();
+    top->addLayout(chips);
     top->addSpacing(16);
     auto* buttons = new QVBoxLayout;
     auto* ok = new QPushButton(tr("OK"));
@@ -223,9 +265,8 @@ ColorPickerDialog::ColorPickerDialog(const QColor& initial, QWidget* parent, con
                 rgb_ = {v(6), v(7), v(8)};
                 fromRgb();
             } else {
-                const double k = v(12) / 100.0;
-                const auto ch = [&](int c) { return static_cast<int>(std::lround(255 * (1 - v(c) / 100.0) * (1 - k))); };
-                rgb_ = {ch(9), ch(10), ch(11)};
+                inks_ = {double(v(9)), double(v(10)), double(v(11)), double(v(12))};
+                rgb_ = inksToRgb(inks_);
                 fromRgb();
             }
             refresh();
@@ -254,6 +295,25 @@ ColorPickerDialog::ColorPickerDialog(const QColor& initial, QWidget* parent, con
     right->addStretch();
     radios_[0]->setChecked(true);
     setColor(initial_);
+}
+
+void ColorPickerDialog::setCmyk(std::shared_ptr<const img::CmykSpace> space) { documentInks() = std::move(space); }
+
+std::optional<QColor> ColorPickerDialog::printable() const
+{
+    const auto near = img::printableWarning(floats(color()), inkSpace());
+    if (!near) return std::nullopt;
+    const auto c = to8(*near);
+    return QColor(c[0], c[1], c[2]);
+}
+
+std::optional<QColor> ColorPickerDialog::webColor() const
+{
+    if (web_->isChecked()) return std::nullopt;
+    const auto near = img::notWebSafe(floats(color()));
+    if (!near) return std::nullopt;
+    const auto c = to8(*near);
+    return QColor(c[0], c[1], c[2]);
 }
 
 QColor ColorPickerDialog::color() const { return QColor(rgb_[0], rgb_[1], rgb_[2]); }
@@ -416,7 +476,12 @@ void ColorPickerDialog::refresh()
     syncing_ = true;
     const QColor c = color();
     const auto lab = labOf(c);
-    const auto cmyk = InfoPanel::cmyk(c);
+    if (inksToRgb(inks_) != rgb_) { // sinon : les encres telles que saisies
+        const auto k = img::rgbToCmyk(floats(c), inkSpace());
+        for (size_t i = 0; i < 4; ++i) inks_[i] = double(std::clamp(k[i], 0.f, 1.f)) * 100;
+    }
+    std::array<int, 4> cmyk;
+    for (size_t i = 0; i < 4; ++i) cmyk[i] = static_cast<int>(std::lround(inks_[i]));
     const int values[13] = {static_cast<int>(std::lround(h_)) % 360, static_cast<int>(std::lround(s_ * 100)), static_cast<int>(std::lround(v_ * 100)),
                             static_cast<int>(std::lround(lab[0])), static_cast<int>(std::lround(lab[1])), static_cast<int>(std::lround(lab[2])),
                             rgb_[0], rgb_[1], rgb_[2], cmyk[0], cmyk[1], cmyk[2], cmyk[3]};
@@ -427,6 +492,21 @@ void ColorPickerDialog::refresh()
     field_->update();
     strip_->update();
     newSwatch_->update();
+    const auto chip = [this](QToolButton* b, const QString& icon, const std::optional<QColor>& near) {
+        b->setVisible(near.has_value());
+        if (!near) return;
+        QPixmap px(QSize(16, 34) * devicePixelRatioF());
+        px.setDevicePixelRatio(devicePixelRatioF());
+        px.fill(Qt::transparent);
+        QPainter p(&px);
+        p.drawPixmap(0, 0, icons::pixmap(icon, 16, palette().color(QPalette::WindowText)));
+        p.fillRect(QRect(1, 19, 14, 14), Qt::black);
+        p.fillRect(QRect(2, 20, 12, 12), *near);
+        p.end();
+        b->setIcon(px);
+    };
+    chip(gamutChip_, QStringLiteral("triangle-alert"), printable());
+    chip(webChip_, QStringLiteral("box"), webColor());
     emit currentColorChanged(c);
 }
 

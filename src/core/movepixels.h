@@ -17,6 +17,8 @@ struct LiftedPixels {
     Rect bounds;    // étendue des pixels soulevés
 };
 
+// Les pixels d'un calque dans r (repère du document), dosés par la sélection (vide : tous), à leurs valeurs exactes
+Plane selectedPixels(const Plane& layer, const Mask& selection, Rect r);
 // hole : couleur posée à la place des pixels (arrière-plan, masque, couche alpha) ; sinon ils deviennent
 // transparents
 LiftedPixels liftSelection(const Plane& layer, const Mask& selection, bool duplicate, std::optional<Rgba8> hole, Rect docBounds);

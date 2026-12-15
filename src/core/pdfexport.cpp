@@ -1,5 +1,7 @@
 #include "pdfexport.h"
 
+#include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <fstream>
 #include <zlib.h>
@@ -83,15 +85,27 @@ std::string imagePdf(const std::vector<PdfPage>& pages, const std::string& title
         const int page = 4 + static_cast<int>(p) * perPage, content = page + 1, image = page + 2, mask = page + 3;
         const std::string w = std::to_string(pg.width), h = std::to_string(pg.height);
         begin(page);
-        pdf += "<</Type /Page /Parent 2 0 R /MediaBox [0 0 " + w + " " + h + "] /Resources <</XObject <</Im0 " +
+        // Taille de la page en points, trois décimales au plus
+        const auto points = [&pg](int pixels) {
+            char buf[32];
+            std::snprintf(buf, sizeof buf, "%lld", static_cast<long long>(std::llround(pixels * 72000.0 / std::max(1.0, pg.dpi))));
+            std::string s = buf;
+            if (s.size() < 4) s.insert(0, 4 - s.size(), '0');
+            s.insert(s.size() - 3, 1, '.');
+            while (s.back() == '0') s.pop_back();
+            if (s.back() == '.') s.pop_back();
+            return s;
+        };
+        const std::string pw = points(pg.width), ph = points(pg.height);
+        pdf += "<</Type /Page /Parent 2 0 R /MediaBox [0 0 " + pw + " " + ph + "] /Resources <</XObject <</Im0 " +
                std::to_string(image) + " 0 R>>>> /Contents " + std::to_string(content) + " 0 R>>\nendobj\n";
-        stream(content, "", "q " + w + " 0 0 " + h + " 0 0 cm /Im0 Do Q");
+        stream(content, "", "q " + pw + " 0 0 " + ph + " 0 0 cm /Im0 Do Q");
         std::string dict = " /Type /XObject /Subtype /Image /Width " + w + " /Height " + h + " /ColorSpace /DeviceRGB /BitsPerComponent 8";
         if (masked) dict += " /SMask " + std::to_string(mask) + " 0 R";
         if (!pg.jpeg.empty()) stream(image, dict + " /Filter /DCTDecode", pg.jpeg);
         else stream(image, dict + " /Filter /FlateDecode", deflate(pg.rgb.data(), pg.rgb.size()));
         if (masked)
-            stream(mask, " /Type /XObject /Subtype /Image /Width " + w + " /Height " + h + " /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode",
+            stream(mask, " /Type /XObject /Subtype /Image /Width " + w + " /Height " + h + " /ColorSpace /DeviceGray /BitsPerComponent 8 /Matte [1 1 1] /Filter /FlateDecode",
                    deflate(pg.alpha.data(), pg.alpha.size()));
         else {
             begin(mask); // objet réservé, sans usage : la numérotation reste régulière

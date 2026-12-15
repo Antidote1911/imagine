@@ -4,6 +4,7 @@
 #include "translate.h"
 
 #include <algorithm>
+#include <bit>
 #include <charconv>
 #include <cmath>
 #include <cstdio>
@@ -39,80 +40,119 @@ uint32_t root(std::vector<uint32_t>& parent, uint32_t i)
     return i;
 }
 
+// Élément d'un pixel d'après ses voisins déjà numérotés (none : aucun), réunis
+uint32_t join(std::vector<uint32_t>& parent, std::initializer_list<uint32_t> nb)
+{
+    constexpr uint32_t none = std::numeric_limits<uint32_t>::max();
+    uint32_t best = none;
+    for (uint32_t n : nb)
+        if (n != none) best = std::min(best, root(parent, n));
+    if (best == none) {
+        parent.push_back(static_cast<uint32_t>(parent.size()));
+        return parent.back();
+    }
+    for (uint32_t n : nb)
+        if (n != none) parent[root(parent, n)] = best; // best est la plus petite des racines
+    return best;
+}
+
+// Médiane ; un nombre pair de valeurs rend la plus basse des deux du milieu
 double median(std::vector<uint16_t>& v)
 {
     if (v.empty()) return 0;
-    const size_t mid = v.size() / 2;
-    std::nth_element(v.begin(), v.begin() + static_cast<std::ptrdiff_t>(mid), v.end());
-    double m = v[mid];
-    if (v.size() % 2 == 0) m = (m + *std::max_element(v.begin(), v.begin() + static_cast<std::ptrdiff_t>(mid))) / 2;
-    return m / 65535.0;
+    const auto mid = v.begin() + static_cast<std::ptrdiff_t>((v.size() - 1) / 2);
+    std::nth_element(v.begin(), mid, v.end());
+    return *mid / 65535.0;
+}
+
+// Couleur sRGB (0 à 1) dans le gris de travail de PhotoCraft : luminance (profil sRGB, D50), gamma 1,732
+// (« engraissement 20 % »)
+float workingGray(float r, float g, float b)
+{
+    const auto lin = [](float v) { return v <= 0.04045f ? v / 12.92f : std::pow((v + 0.055f) / 1.055f, 2.4f); };
+    return std::clamp(std::pow(0.2225f * lin(r) + 0.7169f * lin(g) + 0.0606f * lin(b), 1 / 1.732f), 0.f, 1.f);
 }
 
 } // namespace
 
-std::vector<Feature> measureFeatures(const std::vector<bool>& mask, const std::vector<float>& gray, int w, int h, int ox, int oy)
+std::vector<Feature> measureFeatures(const std::vector<bool>& mask, const std::vector<float>& gray, int w, int h, int ox, int oy,
+                                     const std::vector<std::vector<uint8_t>>& levels)
 {
     constexpr uint32_t none = std::numeric_limits<uint32_t>::max();
-    // Composantes 8-connexes en deux passes (union-find)
-    std::vector<uint32_t> label(static_cast<size_t>(w) * h, none), parent;
+    // Éléments 4-connexes en deux passes (union-find) : deux carrés qui se touchent par un coin restent séparés. Les
+    // pixels non sélectionnés forment des régions 8-connexes ; la région 0 est l'extérieur de l'image
+    std::vector<uint32_t> label(static_cast<size_t>(w) * h, none), parent, region(label.size(), none), regionParent{0};
     for (int y = 0; y < h; ++y)
         for (int x = 0; x < w; ++x) {
             const size_t i = static_cast<size_t>(y) * w + x;
-            if (!mask[i]) continue;
-            uint32_t nb[4] = {none, none, none, none};
-            if (x > 0) nb[0] = label[i - 1];
-            if (y > 0) {
-                nb[1] = label[i - w];
-                if (x > 0) nb[2] = label[i - w - 1];
-                if (x + 1 < w) nb[3] = label[i - w + 1];
-            }
-            uint32_t best = none;
-            for (uint32_t n : nb)
-                if (n != none) best = std::min(best, root(parent, n));
-            if (best == none) {
-                best = static_cast<uint32_t>(parent.size());
-                parent.push_back(best);
-            } else {
-                for (uint32_t n : nb)
-                    if (n != none) {
-                        const uint32_t r = root(parent, n);
-                        if (r != best) {
-                            const uint32_t a = std::min(r, best), b = std::max(r, best);
-                            parent[b] = a;
-                            best = a;
-                        }
-                    }
-            }
-            label[i] = best;
+            if (mask[i]) label[i] = join(parent, {x > 0 ? label[i - 1] : none, y > 0 ? label[i - w] : none});
+            else
+                region[i] = join(regionParent, {x == 0 || y == 0 || x + 1 == w || y + 1 == h ? 0 : none, x > 0 ? region[i - 1] : none, y > 0 ? region[i - w] : none,
+                                                x > 0 && y > 0 ? region[i - w - 1] : none, y > 0 && x + 1 < w ? region[i - w + 1] : none});
         }
-    // Numéros compacts, dans l'ordre du premier pixel
-    std::vector<uint32_t> index(parent.size(), none);
-    uint32_t n = 0;
-    for (uint32_t& l : label) {
-        if (l == none) continue;
-        const uint32_t r = root(parent, l);
-        if (index[r] == none) index[r] = n++;
-        l = index[r];
+    for (uint32_t& r : region)
+        if (r != none) r = root(regionParent, r);
+    // Numéros compacts, dans l'ordre du premier pixel ; autour de l'élément : la région du pixel au-dessus de lui
+    std::vector<uint32_t> index(parent.size(), none), around;
+    for (size_t i = 0; i < label.size(); ++i) {
+        if (label[i] == none) continue;
+        const uint32_t r = root(parent, label[i]);
+        if (index[r] == none) {
+            index[r] = static_cast<uint32_t>(around.size());
+            around.push_back(i < static_cast<size_t>(w) ? 0 : region[i - w]);
+        }
+        label[i] = index[r];
     }
+    const uint32_t n = static_cast<uint32_t>(around.size());
     std::vector<Feature> feats(n);
-    // Périmètre : carrés marchants sur la grille des centres des pixels, entourée de pixels non sélectionnés
+    // Périmètre : carrés marchants sur la grille des centres des pixels, entourée de pixels non sélectionnés. Les trous
+    // de l'élément comptent comme pleins : leurs bords n'ajoutent rien. Un coin compte entier (1) quand les coins aux
+    // deux bouts de ses bords droits tournent comme lui (un rectangle), et coupé (√½) sur un bord en escalier
     const auto at = [&](int x, int y) { return x < 0 || y < 0 || x >= w || y >= h ? none : label[static_cast<size_t>(y) * w + x]; };
+    const auto regionAt = [&](int x, int y) { return x < 0 || y < 0 || x >= w || y >= h ? 0u : region[static_cast<size_t>(y) * w + x]; };
+    const auto cell = [&](int x, int y, uint32_t s) {
+        unsigned m = 0;
+        const int px[4] = {x, x + 1, x + 1, x}, py[4] = {y, y, y + 1, y + 1};
+        for (unsigned i = 0; i < 4; ++i)
+            if (at(px[i], py[i]) != none || regionAt(px[i], py[i]) != s) m |= 1u << i;
+        return m;
+    };
+    const auto square = [&](int x, int y, unsigned m, uint32_t s) {
+        constexpr struct {
+            unsigned a, b;
+            int dx, dy;
+        } sides[4] = {{0, 1, 0, -1}, {1, 2, 1, 0}, {3, 2, 0, 1}, {0, 3, -1, 0}};
+        for (const auto& e : sides) {
+            if ((m >> e.a & 1) == (m >> e.b & 1)) continue; // le contour ne passe pas par ce côté
+            unsigned end = 0;
+            int cx = x, cy = y;
+            do {
+                cx += e.dx;
+                cy += e.dy;
+                end = cell(cx, cy, s);
+            } while (end == 0b0011 || end == 0b0110 || end == 0b1100 || end == 0b1001);
+            if (std::popcount(end) != std::popcount(m)) return false;
+        }
+        return true;
+    };
     const double half = std::numbers::sqrt2 / 2;
     for (int y = -1; y < h; ++y)
         for (int x = -1; x < w; ++x) {
             const uint32_t c[4] = {at(x, y), at(x + 1, y), at(x + 1, y + 1), at(x, y + 1)};
-            int inside = 0;
-            for (uint32_t v : c) inside += v != none;
-            double len = 0;
-            if (inside == 1 || inside == 3) len = half;
-            else if (inside == 2) len = (c[0] != none) == (c[2] != none) ? 2 * half : 1.0;
-            if (len > 0)
-                for (uint32_t v : c)
-                    if (v != none) {
-                        feats[v].perimeter += len;
-                        break;
-                    }
+            const uint32_t* f = std::find_if(c, c + 4, [](uint32_t v) { return v != none; });
+            if (f == c + 4) continue;
+            // Deux éléments qui se touchent par un coin : chacun est mesuré comme si l'autre n'était pas là
+            const auto apart = [&](int a, int b) { return c[a] != none && c[b] != none && c[a] != c[b]; };
+            if (apart(0, 2) || apart(1, 3)) {
+                for (unsigned i = 0; i < 4; ++i)
+                    if (c[i] != none) feats[c[i]].perimeter += square(x, y, 1u << i, around[c[i]]) ? 1 : half;
+                continue;
+            }
+            const unsigned m = cell(x, y, around[*f]);
+            double& p = feats[*f].perimeter;
+            if (m == 0b0101 || m == 0b1010) p += 2 * half;
+            else if (std::popcount(m) == 2) p += 1;
+            else if (std::popcount(m) % 2) p += square(x, y, m, around[*f]) ? 1 : half;
         }
     // Surface, cadre et valeurs de gris
     std::vector<double> sums(n, 0);
@@ -120,6 +160,7 @@ std::vector<Feature> measureFeatures(const std::vector<bool>& mask, const std::v
     for (Feature& f : feats) {
         f.grayMin = std::numeric_limits<double>::max();
         f.grayMax = std::numeric_limits<double>::lowest();
+        f.histograms.assign(!levels.empty() ? levels.size() : !gray.empty(), std::vector<uint64_t>(256, 0));
     }
     for (int y = 0; y < h; ++y)
         for (int x = 0; x < w; ++x) {
@@ -134,9 +175,10 @@ std::vector<Feature> measureFeatures(const std::vector<bool>& mask, const std::v
                 f.grayMin = std::min(f.grayMin, g);
                 f.grayMax = std::max(f.grayMax, g);
                 sums[l] += g;
-                f.histogram[static_cast<size_t>(std::lround(std::clamp(g, 0.0, 1.0) * 255))]++;
+                if (levels.empty()) f.histograms[0][static_cast<size_t>(std::lround(std::clamp(g, 0.0, 1.0) * 255))]++;
                 values[l].push_back(static_cast<uint16_t>(std::lround(std::clamp(g, 0.0, 1.0) * 65535)));
             }
+            for (size_t k = 0; k < levels.size(); ++k) f.histograms[k][levels[k][static_cast<size_t>(y) * w + x]]++;
         }
     for (uint32_t i = 0; i < n; ++i) {
         Feature& f = feats[i];
@@ -164,26 +206,30 @@ std::optional<SelectionMeasure> measureSelection(const Document& doc, bool withG
         std::vector<uint8_t> row(static_cast<size_t>(r.w));
         for (int y = 0; y < r.h; ++y) {
             sel.readRow(r.y + y, r.x, r.w, row.data());
-            for (int x = 0; x < r.w; ++x) mask[static_cast<size_t>(y) * r.w + x] = row[static_cast<size_t>(x)] >= 128;
+            for (int x = 0; x < r.w; ++x) mask[static_cast<size_t>(y) * r.w + x] = row[static_cast<size_t>(x)] >= 127;
         }
     }
     std::vector<float> gray;
+    std::vector<std::vector<uint8_t>> levels;
     if (withGray) {
         std::vector<uint8_t> px(count * 4);
         doc.composite(r, px.data(), static_cast<std::ptrdiff_t>(r.w) * 4);
         gray.resize(count);
+        levels.assign(3, std::vector<uint8_t>(count));
         for (size_t i = 0; i < count; ++i) {
             const uint8_t* p = &px[i * 4];
             const float a = p[3] / 255.f;
-            const auto c = [&](int k) { return a > 0 ? std::min(1.f, p[k] / 255.f / a) : 0.f; }; // couleurs non prémultipliées
-            gray[i] = 0.30f * c(0) + 0.59f * c(1) + 0.11f * c(2);
+            const auto c = [&](int k) { return std::min(1.f, p[k] / 255.f / a); }; // couleurs non prémultipliées
+            gray[i] = p[3] ? workingGray(c(0), c(1), c(2)) : 1;
+            for (size_t k = 0; k < 3; ++k) levels[k][i] = static_cast<uint8_t>(std::min(255, p[k] + 255 - p[3])); // sur fond blanc
         }
     }
     SelectionMeasure out;
-    out.features = measureFeatures(mask, gray, r.w, r.h, r.x, r.y);
+    out.features = measureFeatures(mask, gray, r.w, r.h, r.x, r.y, levels);
     if (out.features.empty()) return std::nullopt;
     // Résumé : surfaces et périmètres additionnés, moyenne pondérée par la surface, médiane de tous les pixels
     Feature& s = out.summary;
+    s.histograms.assign(levels.size(), std::vector<uint64_t>(256, 0));
     s.grayMin = std::numeric_limits<double>::max();
     s.grayMax = std::numeric_limits<double>::lowest();
     double weighted = 0;
@@ -194,7 +240,8 @@ std::optional<SelectionMeasure> measureSelection(const Document& doc, bool withG
         s.grayMin = std::min(s.grayMin, f.grayMin);
         s.grayMax = std::max(s.grayMax, f.grayMax);
         weighted += f.grayMean * f.area;
-        for (size_t k = 0; k < 256; ++k) s.histogram[k] += f.histogram[k];
+        for (size_t c = 0; c < s.histograms.size(); ++c)
+            for (size_t k = 0; k < 256; ++k) s.histograms[c][k] += f.histograms[c][k];
     }
     s.grayMean = weighted / std::max(1.0, s.area);
     if (withGray) {
@@ -242,16 +289,15 @@ std::string sourceName(MeasureSource s)
 {
     switch (s) {
     case MeasureSource::Ruler: return img::translate("core", "Outil Règle");
-    case MeasureSource::Count: return img::translate("core", "Outil Comptage");
+    case MeasureSource::Count: return img::translate("core", "Outil Compteur");
     default: return img::translate("core", "Sélection");
     }
 }
 
-void featureValues(LogRow& row, const Feature& f, size_t count, double factor)
+void featureValues(LogRow& row, const Feature& f, double factor)
 {
     auto& v = row.values;
-    v[DataPoint::Count] = static_cast<double>(count);
-    v[DataPoint::Area] = round4(f.area * factor * factor);
+    v[DataPoint::Area] = f.area * factor * factor;
     v[DataPoint::Perimeter] = round4(f.perimeter * factor);
     v[DataPoint::Circularity] = round4(f.circularity());
     v[DataPoint::Height] = round4(f.bounds.h * factor);
@@ -261,7 +307,7 @@ void featureValues(LogRow& row, const Feature& f, size_t count, double factor)
     v[DataPoint::GrayMean] = round4(f.grayMean);
     v[DataPoint::GrayMedian] = round4(f.grayMedian);
     v[DataPoint::IntegratedDensity] = round4(f.area * f.grayMean);
-    v[DataPoint::Histogram] = std::vector<uint64_t>(f.histogram.begin(), f.histogram.end());
+    v[DataPoint::Histogram] = f.histograms;
 }
 
 } // namespace
@@ -325,13 +371,17 @@ double rulerAngle(const RulerLine& r)
 std::string MeasurementLog::record(const Document& doc, const std::string& documentName, const std::string& dateTime,
                                    const std::optional<RulerLine>& ruler, std::optional<MeasureSource> wanted)
 {
-    size_t counted = 0;
-    for (const CountGroup& g : doc.countGroups) counted += g.points.size();
+    size_t counted = 0, visible = 0;
+    for (const CountGroup& g : doc.countGroups) {
+        counted += g.points.size();
+        if (g.visible) visible += g.points.size(); // un groupe masqué n'est pas enregistré
+    }
     MeasureSource source = MeasureSource::Selection;
     if (wanted) source = *wanted;
     else if (!doc.selection().empty()) source = MeasureSource::Selection;
     else if (ruler) source = MeasureSource::Ruler;
     else if (counted > 0) source = MeasureSource::Count;
+    else return img::translate("core", "Aucune sélection, ligne de règle ni repère de comptage à mesurer.");
     // Le numéro n'est pris qu'une fois les lignes faites : une mesure qui échoue n'use pas d'étiquette
     const std::string label = img::arg(source == MeasureSource::Count ? img::translate("core", "Comptage %1") : img::translate("core", "Mesure %1"), std::to_string(nextMeasurement + 1));
     const double factor = doc.scale.factor();
@@ -343,7 +393,7 @@ std::string MeasurementLog::record(const Document& doc, const std::string& docum
         r.values[DataPoint::Source] = sourceName(source);
         r.values[DataPoint::Scale] = doc.scale.describe();
         r.values[DataPoint::ScaleUnits] = doc.scale.units;
-        r.values[DataPoint::ScaleFactor] = factor;
+        r.values[DataPoint::ScaleFactor] = doc.scale.pixelLength / doc.scale.logicalLength; // pixels par unité logique
         return r;
     };
     std::vector<LogRow> made;
@@ -353,27 +403,29 @@ std::string MeasurementLog::record(const Document& doc, const std::string& docum
         for (DataPoint p : {DataPoint::GrayMin, DataPoint::GrayMax, DataPoint::GrayMean, DataPoint::GrayMedian, DataPoint::IntegratedDensity, DataPoint::Histogram})
             gray = gray || enabled(p);
         const auto m = measureSelection(doc, gray);
-        if (!m) return img::translate("core", "La sélection est vide.");
         made.push_back(base(label));
-        featureValues(made.back(), m->summary, m->features.size(), factor);
+        made.back().values[DataPoint::Count] = m ? static_cast<double>(m->features.size()) : 0.0;
+        if (!m) break; // une sélection trop faible pour former un élément : une ligne, sans mesure
+        featureValues(made.back(), m->summary, factor);
         if (m->features.size() > 1)
             for (size_t i = 0; i < m->features.size(); ++i) {
                 made.push_back(base(img::arg(img::translate("core", "Élément %1"), std::to_string(i + 1))));
-                featureValues(made.back(), m->features[i], 1, factor);
+                featureValues(made.back(), m->features[i], factor); // le nombre reste vide
             }
         break;
     }
     case MeasureSource::Ruler: {
         if (!ruler) return img::translate("core", "Il n'y a pas de ligne de règle à mesurer.");
         made.push_back(base(label));
-        made.back().values[DataPoint::Count] = 1.0;
+        if (!ruler->protractor) made.back().values[DataPoint::Count] = 1.0;
         made.back().values[DataPoint::Length] = round4(std::hypot(ruler->end.x - ruler->start.x, ruler->end.y - ruler->start.y) * factor);
         made.back().values[DataPoint::Angle] = round4(rulerAngle(*ruler));
         break;
     }
     case MeasureSource::Count:
+        if (!counted) return img::translate("core", "Il n'y a pas de repère de comptage à mesurer.");
         made.push_back(base(label));
-        made.back().values[DataPoint::Count] = static_cast<double>(counted);
+        made.back().values[DataPoint::Count] = static_cast<double>(visible);
         break;
     }
     // Seuls les points de données choisis et proposés par la source sont gardés ; aucun : l'alerte de Photoshop
@@ -420,10 +472,11 @@ std::string formatMeasure(const MeasureValue& v)
         return s == "-0" ? "0" : s;
     }
     if (const auto* t = std::get_if<std::string>(&v)) return *t;
+    // Histogramme : les niveaux séparés par des espaces, les couches par des points-virgules
     std::string out;
-    for (uint64_t n : std::get<std::vector<uint64_t>>(v)) {
-        if (!out.empty()) out += ' ';
-        out += std::to_string(n);
+    for (const auto& channel : std::get<std::vector<std::vector<uint64_t>>>(v)) {
+        if (!out.empty()) out += "; ";
+        for (size_t i = 0; i < channel.size(); ++i) out += (i ? " " : "") + std::to_string(channel[i]);
     }
     return out;
 }
@@ -487,15 +540,22 @@ std::optional<Rect> scaleBarRect(const Document& doc, double length, double font
 {
     const double px = length / doc.scale.factor(), w = doc.width(), h = doc.height();
     if (!(length > 0) || !std::isfinite(length) || px < 1 || px > w || h < 8) return std::nullopt;
-    const double margin = std::max(2.0, std::round(std::min(w, h) * 0.03));
-    const double barH = std::clamp(std::round(fontPx / 4), 2.0, h / 4);
-    const double textH = showText ? fontPx * 1.25 : 0;
+    const double marginX = std::max(2.0, std::round(w * 0.05)), marginY = std::max(2.0, std::round(h * 0.05));
+    const double barH = std::min(std::max(std::round(fontPx / 4), 4.0), h / 4);
+    const double textH = showText && !textTop ? fontPx * 2.25 : 0;
     // La barre reste sur l'image quand le texte dessous ne tient pas ; une barre presque aussi large que l'image
     // est ramenée depuis le bord droit (règles de PhotoCraft)
-    const double y = std::max(0.0, textTop ? h - margin - barH : h - margin - barH - textH);
-    const double x = std::min(margin, w - px);
+    const double y = std::max(0.0, h - marginY - barH - textH);
+    const double x = std::min(marginX, w - px);
     const int x0 = static_cast<int>(std::lround(x)), y0 = static_cast<int>(std::lround(y));
     return Rect{x0, y0, static_cast<int>(std::lround(x + px)) - x0, static_cast<int>(std::lround(y + barH)) - y0};
+}
+
+double scaleTextBaseline(const Document& doc, const Rect& bar, double fontPx, bool textTop)
+{
+    if (textTop) return bar.y - fontPx * 0.3;
+    const double margin = std::max(2.0, std::round(doc.height() * 0.05));
+    return std::min(bar.bottom() + fontPx * 2, std::max(doc.height() - margin - fontPx * 0.25, bar.bottom() + fontPx));
 }
 
 } // namespace img

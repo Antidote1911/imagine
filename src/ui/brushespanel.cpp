@@ -1,5 +1,6 @@
 #include "brushespanel.h"
 
+#include "scaledslider.h"
 #include "icons.h"
 #include "toolstate.h"
 
@@ -68,7 +69,7 @@ BrushesPanel::BrushesPanel(ToolState* tools, QWidget* parent) : QWidget(parent),
     // Taille, comme en haut du panneau de Photoshop
     auto* row = new QHBoxLayout;
     row->addWidget(new QLabel(tr("Taille :")));
-    sizeSlider_ = new QSlider(Qt::Horizontal);
+    sizeSlider_ = new ScaledSlider(TrackScale::BrushSize);
     sizeSlider_->setRange(1, 5000);
     row->addWidget(sizeSlider_, 1);
     size_ = new QSpinBox;
@@ -92,7 +93,10 @@ BrushesPanel::BrushesPanel(ToolState* tools, QWidget* parent) : QWidget(parent),
     list_->setIconSize(QSize(120, 30));
     list_->setRootIsDecorated(true);
     fillBrushPresetList(list_, 120, 30);
-    connect(&BrushLibrary::instance(), &BrushLibrary::changed, list_, [this] { fillBrushPresetList(list_, 120, 30); });
+    connect(&BrushLibrary::instance(), &BrushLibrary::changed, list_, [this] {
+        fillBrushPresetList(list_, 120, 30);
+        refresh();
+    });
     v->addWidget(list_, 1);
     connect(list_, &QTreeWidget::itemClicked, this, [this](QTreeWidgetItem* item) {
         const QVariant index = item->data(0, Qt::UserRole);
@@ -127,12 +131,13 @@ void BrushesPanel::refresh()
     syncing_ = true;
     size_->setValue(static_cast<int>(std::lround(tools_->activeBrush().size)));
     syncing_ = false;
+    markBrushPreset(list_, tools_->hasBrush() ? tools_->brushPreset() : std::string());
 }
 
 void BrushesPanel::apply(const img::BrushPreset& preset)
 {
-    img::BrushSettings& b = tools_->activeBrush();
-    b = img::pickPreset(preset, b);
+    if (!tools_->hasBrush()) emit brushToolNeeded();
+    tools_->pickBrushPreset(preset);
     refresh();
     emit changed();
 }
@@ -205,8 +210,18 @@ void BrushLibrary::add(img::BrushPreset preset)
     emit changed();
 }
 
-QString BrushLibrary::nextName() const
+QString BrushLibrary::nextName(const QString& document) const
 {
+    if (!document.isEmpty()) {
+        const auto taken = [this](const QString& name) {
+            for (int i = 0; i < count(); ++i)
+                if (QString::fromStdString(at(i)->name).compare(name, Qt::CaseInsensitive) == 0) return true;
+            return false;
+        };
+        QString name = document;
+        for (int n = 2; taken(name); ++n) name = QStringLiteral("%1 %2").arg(document).arg(n);
+        return name;
+    }
     for (int n = 1;; ++n) {
         const QString name = tr("Forme échantillon %1").arg(n);
         bool used = false;
@@ -224,6 +239,18 @@ const img::BrushPreset* BrushLibrary::at(int index) const
     if (static_cast<size_t>(index) < builtin.size()) return &builtin[static_cast<size_t>(index)];
     const size_t u = static_cast<size_t>(index) - builtin.size();
     return u < user_.size() ? &user_[u] : nullptr;
+}
+
+void markBrushPreset(QTreeWidget* list, const std::string& name)
+{
+    const QString text = QString::fromStdString(name);
+    QTreeWidgetItem* found = nullptr;
+    if (!text.isEmpty())
+        for (QTreeWidgetItemIterator it(list); *it && !found; ++it)
+            if ((*it)->data(0, Qt::UserRole).isValid() && (*it)->text(0) == text) found = *it;
+    if (found == list->currentItem() && (found || list->selectedItems().isEmpty())) return;
+    list->setCurrentItem(found);
+    if (!found) list->clearSelection();
 }
 
 void fillBrushPresetList(QTreeWidget* list, int iconWidth, int iconHeight)

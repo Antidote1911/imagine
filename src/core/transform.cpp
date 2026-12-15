@@ -5,9 +5,12 @@
 #include "fill.h"
 #include "layermask.h"
 #include "parallel.h"
+#include "pixelkinds.h"
+#include "projection.h"
 
 #include <algorithm>
 #include <cmath>
+#include <type_traits>
 #include <vector>
 
 namespace img {
@@ -61,50 +64,54 @@ Rect mappedBounds(Rect r, const Affine& m)
 
 namespace {
 
-// Image source contiguë (RGBA prémultiplié), transparente hors de ses bords.
-struct Source {
+// Image source contiguë (prémultipliée), transparente hors de ses bords.
+template <class K> struct Source {
+    using T = typename K::T;
+    K kind;
     int x = 0, y = 0, w = 0, h = 0; // position dans le document
-    std::vector<uint8_t> px;
-    bool clampEdges = false; // hors des bords : le pixel du bord (règle de PhotoCraft), sinon transparent
-    const uint8_t* at(int i, int j) const
+    std::vector<T> px;
+    Source(K k, const Layer& l, Rect b) : kind(k), x(b.x), y(b.y), w(b.w), h(b.h), px(static_cast<size_t>(b.w) * static_cast<size_t>(b.h) * K::n)
     {
-        static const uint8_t none[4] = {0, 0, 0, 0};
-        if (clampEdges && w > 0 && h > 0) {
-            i = std::clamp(i, 0, w - 1);
-            j = std::clamp(j, 0, h - 1);
-        }
+        kind.read(l.pixels, b.translated(-l.x, -l.y), px.data());
+    }
+    const T* at(int i, int j) const
+    {
+        static const T none[K::n] = {};
         if (i < 0 || j < 0 || i >= w || j >= h) return none;
-        return px.data() + (static_cast<size_t>(j) * w + i) * 4;
+        return px.data() + (static_cast<size_t>(j) * w + i) * K::n;
     }
 };
 
+// Cubique de Keys à a = −0,75, le bicubique de Photoshop (mesures de PhotoCraft)
 float cubic(float t)
 {
     t = std::fabs(t);
-    if (t < 1) return (1.5f * t - 2.5f) * t * t + 1;
-    if (t < 2) return ((-0.5f * t + 2.5f) * t - 4) * t + 2;
+    if (t < 1) return (1.25f * t - 2.25f) * t * t + 1;
+    if (t < 2) return (((t - 5) * t + 8) * t - 4) * -0.75f;
     return 0;
 }
 
 // Échantillon au point (sx, sy) de l'image source, en coordonnées de pixels (centre du pixel i : i + 0,5).
-void sample(const Source& s, Resample method, double sx, double sy, uint8_t out[4])
+template <class K> void sample(const Source<K>& s, Resample method, double sx, double sy, typename K::T* out)
 {
+    using T = typename K::T;
+    constexpr int n = K::n;
     const double fx = sx - s.x - 0.5, fy = sy - s.y - 0.5;
     if (method == Resample::Nearest) {
-        const uint8_t* p = s.at(static_cast<int>(std::floor(fx + 0.5)), static_cast<int>(std::floor(fy + 0.5)));
-        std::copy(p, p + 4, out);
+        const T* p = s.at(static_cast<int>(std::floor(fx + 0.5)), static_cast<int>(std::floor(fy + 0.5)));
+        std::copy(p, p + n, out);
         return;
     }
     const int ix = static_cast<int>(std::floor(fx)), iy = static_cast<int>(std::floor(fy));
     const float tx = static_cast<float>(fx - ix), ty = static_cast<float>(fy - iy);
-    float acc[4] = {0, 0, 0, 0};
+    float acc[n] = {};
     if (method == Resample::Bilinear) {
         const float wx[2] = {1 - tx, tx}, wy[2] = {1 - ty, ty};
         for (int j = 0; j < 2; ++j)
             for (int i = 0; i < 2; ++i) {
-                const uint8_t* p = s.at(ix + i, iy + j);
+                const T* p = s.at(ix + i, iy + j);
                 const float w = wx[i] * wy[j];
-                for (int k = 0; k < 4; ++k) acc[k] += w * p[k];
+                for (int k = 0; k < n; ++k) acc[k] += w * p[k];
             }
     } else {
         float wx[4], wy[4];
@@ -114,121 +121,65 @@ void sample(const Source& s, Resample method, double sx, double sy, uint8_t out[
         }
         for (int j = 0; j < 4; ++j)
             for (int i = 0; i < 4; ++i) {
-                const uint8_t* p = s.at(ix + i - 1, iy + j - 1);
+                const T* p = s.at(ix + i - 1, iy + j - 1);
                 const float w = wx[i] * wy[j];
-                for (int k = 0; k < 4; ++k) acc[k] += w * p[k];
+                for (int k = 0; k < n; ++k) acc[k] += w * p[k];
             }
     }
-    const auto toByte = [](float v) { return static_cast<uint8_t>(std::clamp(v + 0.5f, 0.0f, 255.0f)); };
-    out[3] = toByte(acc[3]);
-    for (int k = 0; k < 3; ++k) out[k] = std::min(toByte(acc[k]), out[3]); // une couleur ne dépasse pas l'alpha
-}
-
-// Réduction forte : la source est d'abord ramenée à une taille proche de l'arrivée, sinon l'échantillonnage
-// sauterait des pixels (moirage). Renvoie la transformation qui reste à appliquer.
-Affine prescale(Source& s, const Affine& m, Resample method)
-{
-    if (method == Resample::Nearest) return m;
-    const double scaleX = std::hypot(m.a, m.b), scaleY = std::hypot(m.c, m.d);
-    const int fx = scaleX < 0.5 ? static_cast<int>(std::floor(1 / scaleX)) : 1;
-    const int fy = scaleY < 0.5 ? static_cast<int>(std::floor(1 / scaleY)) : 1;
-    if (fx == 1 && fy == 1) return m;
-    // Moyenne de blocs de fx × fy pixels
-    const int w = (s.w + fx - 1) / fx, h = (s.h + fy - 1) / fy;
-    std::vector<uint8_t> px(static_cast<size_t>(w) * h * 4);
-    parallelFor(static_cast<size_t>(h), [&](size_t row) {
-        const int j = static_cast<int>(row);
-        for (int i = 0; i < w; ++i) {
-            uint32_t acc[4] = {0, 0, 0, 0};
-            for (int v = 0; v < fy; ++v)
-                for (int u = 0; u < fx; ++u) {
-                    const uint8_t* p = s.at(i * fx + u, j * fy + v);
-                    for (int k = 0; k < 4; ++k) acc[k] += p[k];
-                }
-            uint8_t* o = px.data() + (static_cast<size_t>(j) * w + i) * 4;
-            const uint32_t n = static_cast<uint32_t>(fx * fy);
-            for (int k = 0; k < 4; ++k) o[k] = static_cast<uint8_t>((acc[k] + n / 2) / n);
-        }
-    });
-    // Le pixel (i, j) réduit couvre [x + i fx, x + (i + 1) fx] : r ramène les coordonnées réduites à l'origine
-    const Affine r{static_cast<double>(fx), 0, 0, static_cast<double>(fy), static_cast<double>(s.x), static_cast<double>(s.y)};
-    s.px = std::move(px);
-    s.w = w, s.h = h, s.x = 0, s.y = 0;
-    return m * r;
+    if constexpr (std::is_same_v<T, uint8_t>) {
+        const auto toByte = [](float v) { return static_cast<uint8_t>(std::clamp(v + 0.5f, 0.0f, 255.0f)); };
+        out[3] = toByte(acc[3]);
+        // La couleur garde l'alpha d'avant l'écrêtage : un dépassement du bicubique ne l'éclaircit pas
+        const float f = acc[3] > 255 ? 255 / acc[3] : 1;
+        for (int k = 0; k < 3; ++k) out[k] = std::min(toByte(acc[k] * f), out[3]);
+    } else {
+        s.kind.store(acc, 1, out);
+    }
 }
 
 } // namespace
 
-Layer transformedLayer(const Layer& source, const Affine& m, Resample method)
+Resample freeTransformMethod(const TileBuffer& pixels, Resample method)
 {
-    Layer out = source;
-    out.mask.reset(); // le masque se transforme à part (transformMask)
-    out.pixels.clear();
-    out.x = out.y = 0;
-    const Rect b = contentBounds(source);
-    if (b.empty() || !m.invertible()) return out;
+    const DocumentColor* c = pixels.color().get();
+    const bool linear = c && c->format.mode == ColorMode::Rgb && c->format.sample == SampleType::F32;
+    return linear && method != Resample::Nearest ? Resample::Bilinear : method;
+}
 
-    Source s;
-    s.x = b.x, s.y = b.y, s.w = b.w, s.h = b.h;
-    s.px.resize(static_cast<size_t>(b.w) * b.h * 4);
-    source.pixels.readRect(b.translated(-source.x, -source.y), s.px.data(), static_cast<std::ptrdiff_t>(b.w) * 4);
-    const Affine fit = prescale(s, m, method);
-    const Affine inv = fit.inverted();
-    // Bilinéaire et bicubique (règle de PhotoCraft) : les échantillons hors de la source répètent son bord, et le bord
-    // est adouci par la couverture du pixel d'arrivée (son étendue dans la source : footU × footV), si bien que rien
-    // ne déborde du quadrilatère transformé
-    const bool smooth = method != Resample::Nearest;
-    s.clampEdges = smooth;
-    const auto extent = [](double e) { return std::isfinite(e) && e > 1e-12 ? e : 1.0; };
-    const double footU = extent(std::abs(inv.a) + std::abs(inv.c)), footV = extent(std::abs(inv.b) + std::abs(inv.d));
-
-    // Zone d'arrivée, élargie d'un pixel pour le bord adouci
-    Rect dst = mappedBounds({s.x, s.y, s.w, s.h}, fit);
-    if (smooth) dst = {dst.x - 1, dst.y - 1, dst.w + 2, dst.h + 2};
-    // Bandes de la hauteur d'une tuile : la mémoire reste bornée pour les très grandes images
-    std::vector<uint8_t> band(static_cast<size_t>(dst.w) * kTile * 4);
-    for (int y0 = 0; y0 < dst.h; y0 += kTile) {
-        const int rows = std::min(kTile, dst.h - y0);
-        parallelFor(static_cast<size_t>(rows), [&](size_t row) {
-            const int y = dst.y + y0 + static_cast<int>(row);
-            uint8_t* o = band.data() + row * static_cast<size_t>(dst.w) * 4;
-            for (int i = 0; i < dst.w; ++i, o += 4) {
-                const double cx = dst.x + i + 0.5, cy = y + 0.5;
-                const double sx = inv.a * cx + inv.c * cy + inv.tx, sy = inv.b * cx + inv.d * cy + inv.ty;
-                if (smooth) {
-                    const double cu = std::clamp(std::min(sx - s.x, s.x + s.w - sx) / footU + 0.5, 0.0, 1.0);
-                    const double cv = std::clamp(std::min(sy - s.y, s.y + s.h - sy) / footV + 0.5, 0.0, 1.0);
-                    const double c = cu * cv;
-                    if (c <= 0) {
-                        std::fill(o, o + 4, uint8_t(0));
-                        continue;
-                    }
-                    sample(s, method, sx, sy, o);
-                    if (c < 1)
-                        for (int k = 0; k < 4; ++k) o[k] = static_cast<uint8_t>(o[k] * c + 0.5);
-                    continue;
-                }
-                sample(s, method, sx, sy, o);
-            }
-        });
-        out.pixels.writeRect({dst.x, dst.y + y0, dst.w, rows}, band.data(), static_cast<std::ptrdiff_t>(dst.w) * 4);
-    }
-    out.pixels.pruneEmpty();
-    return out;
+Layer transformedLayer(const Layer& source, const Affine& m, Resample method, const Rect& canvas)
+{
+    ProjectionOptions options;
+    if (!canvas.empty()) options.source = options.canvas = canvas;
+    return projectPixels(source, homographyOf(m), method, options);
 }
 
 namespace {
 
-// Remplit le triangle (a, p, c) de buf (zone dst) : coordonnées source [0], [1], d'arrivée [2], [3]
-void fillTriangle(const Source& s, Resample method, const Rect& dst, std::vector<uint8_t>& buf, const std::array<double, 4>& a,
+// Remplit le triangle (a, p, c) de buf (zone dst) : coordonnées source [0], [1], d'arrivée [2], [3]. Où la source
+// rétrécit, chaque pixel moyenne des échantillons bilinéaires sur son étendue dans la source (un par pixel source, 8 au
+// plus par axe) : les traits fins ne crénellent pas (règle de PhotoCraft, crates/algo/src/warp.rs).
+template <class K>
+void fillTriangle(const Source<K>& s, Resample method, const Rect& dst, std::vector<typename K::T>& buf, const std::array<double, 4>& a,
                   const std::array<double, 4>& p, const std::array<double, 4>& c)
 {
+    using T = typename K::T;
+    constexpr int n = K::n;
     const double den = (p[3] - c[3]) * (a[2] - c[2]) + (c[2] - p[2]) * (a[3] - c[3]);
     if (std::abs(den) < 1e-12) return;
     const int tx0 = std::max(dst.x, static_cast<int>(std::floor(std::min({a[2], p[2], c[2]})))),
               tx1 = std::min(dst.right() - 1, static_cast<int>(std::ceil(std::max({a[2], p[2], c[2]}))));
     const int ty0 = std::max(dst.y, static_cast<int>(std::floor(std::min({a[3], p[3], c[3]})))),
               ty1 = std::min(dst.bottom() - 1, static_cast<int>(std::ceil(std::max({a[3], p[3], c[3]}))));
+    // Pas dans la source d'un pixel d'arrivée vers la droite (jx) et vers le bas (jy)
+    constexpr double kMaxSamples = 8;
+    const auto step = [&](double wa, double wp, std::array<double, 2>& j) {
+        for (size_t k = 0; k < 2; ++k) j[k] = (wa * (a[k] - c[k]) + wp * (p[k] - c[k])) / den;
+        const double l = std::hypot(j[0], j[1]);
+        if (l > kMaxSamples) j = {j[0] * kMaxSamples / l, j[1] * kMaxSamples / l};
+        return method == Resample::Nearest ? 1 : static_cast<int>(std::clamp(std::round(l), 1.0, kMaxSamples));
+    };
+    std::array<double, 2> jx{}, jy{};
+    const int nx = step(p[3] - c[3], c[3] - a[3], jx), ny = step(c[2] - p[2], a[2] - c[2], jy);
     for (int y = ty0; y <= ty1; ++y)
         for (int x = tx0; x <= tx1; ++x) {
             const double px = x + 0.5, py = y + 0.5;
@@ -237,8 +188,21 @@ void fillTriangle(const Source& s, Resample method, const Rect& dst, std::vector
             const double l2 = 1 - l0 - l1;
             constexpr double e = -1e-9;
             if (l0 < e || l1 < e || l2 < e) continue;
-            uint8_t* o = buf.data() + (static_cast<size_t>(y - dst.y) * static_cast<size_t>(dst.w) + static_cast<size_t>(x - dst.x)) * 4;
-            sample(s, method, l0 * a[0] + l1 * p[0] + l2 * c[0], l0 * a[1] + l1 * p[1] + l2 * c[1], o);
+            T* o = buf.data() + (static_cast<size_t>(y - dst.y) * static_cast<size_t>(dst.w) + static_cast<size_t>(x - dst.x)) * n;
+            const double sx = l0 * a[0] + l1 * p[0] + l2 * c[0], sy = l0 * a[1] + l1 * p[1] + l2 * c[1];
+            if (nx * ny == 1) {
+                sample(s, method, sx, sy, o);
+                continue;
+            }
+            typename K::Sum acc[n] = {};
+            for (int v = 0; v < ny; ++v)
+                for (int u = 0; u < nx; ++u) {
+                    const double f = (u + 0.5) / nx - 0.5, g = (v + 0.5) / ny - 0.5;
+                    T one[n];
+                    sample(s, Resample::Bilinear, sx + f * jx[0] + g * jy[0], sy + f * jx[1] + g * jy[1], one);
+                    for (int k = 0; k < n; ++k) acc[k] += one[k];
+                }
+            for (int k = 0; k < n; ++k) o[k] = K::mean(acc[k], nx * ny);
         }
 }
 
@@ -253,10 +217,6 @@ Layer forwardWarpedLayer(const Layer& source, std::array<double, 4> box, const s
     out.x = out.y = 0;
     const Rect b = contentBounds(source);
     if (b.empty() || !(box[2] > box[0]) || !(box[3] > box[1])) return out;
-    Source s;
-    s.x = b.x, s.y = b.y, s.w = b.w, s.h = b.h;
-    s.px.resize(static_cast<size_t>(b.w) * b.h * 4);
-    source.pixels.readRect(b.translated(-source.x, -source.y), s.px.data(), static_cast<std::ptrdiff_t>(b.w) * 4);
     // Grille des sommets : la boîte agrandie d'un pixel, assez fine pour suivre les courbes
     const double x0 = box[0] - 1, y0 = box[1] - 1, x1 = box[2] + 1, y1 = box[3] + 1;
     double extent = 0;
@@ -281,16 +241,20 @@ Layer forwardWarpedLayer(const Layer& source, std::array<double, 4> box, const s
                    static_cast<int>(std::ceil(std::clamp(ox1, -kLimit, kLimit)) - std::floor(std::clamp(ox0, -kLimit, kLimit))) + 1,
                    static_cast<int>(std::ceil(std::clamp(oy1, -kLimit, kLimit)) - std::floor(std::clamp(oy0, -kLimit, kLimit))) + 1};
     if (dst.empty()) return out;
-    std::vector<uint8_t> buf(static_cast<size_t>(dst.w) * static_cast<size_t>(dst.h) * 4, 0);
-    const auto fill = [&](const std::array<double, 4>& a, const std::array<double, 4>& p, const std::array<double, 4>& c) { fillTriangle(s, method, dst, buf, a, p, c); };
-    // Rangée par rangée, dans l'ordre : une rangée qui en recouvre une autre passe dessus
-    for (int j = 0; j < ny; ++j)
-        for (int i = 0; i < nx; ++i) {
-            const auto at = [&](int ii, int jj) -> const std::array<double, 4>& { return v[static_cast<size_t>(jj) * static_cast<size_t>(nx + 1) + static_cast<size_t>(ii)]; };
-            fill(at(i, j), at(i + 1, j), at(i + 1, j + 1));
-            fill(at(i, j), at(i + 1, j + 1), at(i, j + 1));
-        }
-    out.pixels.writeRect(dst, buf.data(), static_cast<std::ptrdiff_t>(dst.w) * 4);
+    withPixelKind(source.pixels, [&](auto kind) {
+        using K = decltype(kind);
+        const Source<K> s(kind, source, b);
+        std::vector<typename K::T> buf(static_cast<size_t>(dst.w) * static_cast<size_t>(dst.h) * K::n);
+        const auto fill = [&](const std::array<double, 4>& a, const std::array<double, 4>& p, const std::array<double, 4>& c) { fillTriangle(s, method, dst, buf, a, p, c); };
+        // Rangée par rangée, dans l'ordre : une rangée qui en recouvre une autre passe dessus
+        for (int j = 0; j < ny; ++j)
+            for (int i = 0; i < nx; ++i) {
+                const auto at = [&](int ii, int jj) -> const std::array<double, 4>& { return v[static_cast<size_t>(jj) * static_cast<size_t>(nx + 1) + static_cast<size_t>(ii)]; };
+                fill(at(i, j), at(i + 1, j), at(i + 1, j + 1));
+                fill(at(i, j), at(i + 1, j + 1), at(i, j + 1));
+            }
+        kind.write(out.pixels, dst, buf.data());
+    });
     out.pixels.pruneEmpty();
     return out;
 }
@@ -304,10 +268,6 @@ Layer meshWarpedLayer(const Layer& source, const std::vector<std::array<double, 
     out.x = out.y = 0;
     const Rect b = contentBounds(source);
     if (b.empty() || verts.empty() || tris.empty()) return out;
-    Source s;
-    s.x = b.x, s.y = b.y, s.w = b.w, s.h = b.h;
-    s.px.resize(static_cast<size_t>(b.w) * b.h * 4);
-    source.pixels.readRect(b.translated(-source.x, -source.y), s.px.data(), static_cast<std::ptrdiff_t>(b.w) * 4);
     double ox0 = 1e300, oy0 = 1e300, ox1 = -1e300, oy1 = -1e300;
     for (const auto& v : verts) {
         if (!std::isfinite(v[2]) || !std::isfinite(v[3])) return out;
@@ -318,12 +278,16 @@ Layer meshWarpedLayer(const Layer& source, const std::vector<std::array<double, 
                    static_cast<int>(std::ceil(std::clamp(ox1, -kLimit, kLimit)) - std::floor(std::clamp(ox0, -kLimit, kLimit))) + 1,
                    static_cast<int>(std::ceil(std::clamp(oy1, -kLimit, kLimit)) - std::floor(std::clamp(oy0, -kLimit, kLimit))) + 1};
     if (dst.empty()) return out;
-    std::vector<uint8_t> buf(static_cast<size_t>(dst.w) * static_cast<size_t>(dst.h) * 4, 0);
-    for (const auto& t : tris) {
-        if (t[0] < 0 || t[1] < 0 || t[2] < 0 || std::max({t[0], t[1], t[2]}) >= static_cast<int>(verts.size())) continue;
-        fillTriangle(s, method, dst, buf, verts[static_cast<size_t>(t[0])], verts[static_cast<size_t>(t[1])], verts[static_cast<size_t>(t[2])]);
-    }
-    out.pixels.writeRect(dst, buf.data(), static_cast<std::ptrdiff_t>(dst.w) * 4);
+    withPixelKind(source.pixels, [&](auto kind) {
+        using K = decltype(kind);
+        const Source<K> s(kind, source, b);
+        std::vector<typename K::T> buf(static_cast<size_t>(dst.w) * static_cast<size_t>(dst.h) * K::n);
+        for (const auto& t : tris) {
+            if (t[0] < 0 || t[1] < 0 || t[2] < 0 || std::max({t[0], t[1], t[2]}) >= static_cast<int>(verts.size())) continue;
+            fillTriangle(s, method, dst, buf, verts[static_cast<size_t>(t[0])], verts[static_cast<size_t>(t[1])], verts[static_cast<size_t>(t[2])]);
+        }
+        kind.write(out.pixels, dst, buf.data());
+    });
     out.pixels.pruneEmpty();
     return out;
 }
@@ -336,27 +300,28 @@ Layer warpedLayer(const Layer& source, Rect dst, const std::function<std::pair<d
     out.x = out.y = 0;
     const Rect b = contentBounds(source);
     if (b.empty() || dst.empty()) return out;
-    Source s;
-    s.x = b.x, s.y = b.y, s.w = b.w, s.h = b.h;
-    s.px.resize(static_cast<size_t>(b.w) * b.h * 4);
-    source.pixels.readRect(b.translated(-source.x, -source.y), s.px.data(), static_cast<std::ptrdiff_t>(b.w) * 4);
-    std::vector<uint8_t> band(static_cast<size_t>(dst.w) * kTile * 4);
-    for (int y0 = 0; y0 < dst.h; y0 += kTile) {
-        const int rows = std::min(kTile, dst.h - y0);
-        parallelFor(static_cast<size_t>(rows), [&](size_t row) {
-            const int y = dst.y + y0 + static_cast<int>(row);
-            uint8_t* o = band.data() + row * static_cast<size_t>(dst.w) * 4;
-            for (int i = 0; i < dst.w; ++i, o += 4) {
-                const auto [sx, sy] = inverse(dst.x + i + 0.5, y + 0.5);
-                if (!std::isfinite(sx) || !std::isfinite(sy)) {
-                    std::fill_n(o, 4, uint8_t{0});
-                    continue;
+    withPixelKind(source.pixels, [&](auto kind) {
+        using T = typename decltype(kind)::T;
+        constexpr int n = decltype(kind)::n;
+        const Source<decltype(kind)> s(kind, source, b);
+        std::vector<T> band(static_cast<size_t>(dst.w) * kTile * n);
+        for (int y0 = 0; y0 < dst.h; y0 += kTile) {
+            const int rows = std::min(kTile, dst.h - y0);
+            parallelFor(static_cast<size_t>(rows), [&](size_t row) {
+                const int y = dst.y + y0 + static_cast<int>(row);
+                T* o = band.data() + row * static_cast<size_t>(dst.w) * n;
+                for (int i = 0; i < dst.w; ++i, o += n) {
+                    const auto [sx, sy] = inverse(dst.x + i + 0.5, y + 0.5);
+                    if (!std::isfinite(sx) || !std::isfinite(sy)) {
+                        std::fill_n(o, n, T{});
+                        continue;
+                    }
+                    sample(s, method, sx, sy, o);
                 }
-                sample(s, method, sx, sy, o);
-            }
-        });
-        out.pixels.writeRect({dst.x, dst.y + y0, dst.w, rows}, band.data(), static_cast<std::ptrdiff_t>(dst.w) * 4);
-    }
+            });
+            kind.write(out.pixels, {dst.x, dst.y + y0, dst.w, rows}, band.data());
+        }
+    });
     out.pixels.pruneEmpty();
     return out;
 }
@@ -383,9 +348,9 @@ Mask transformedMask(const Mask& mask, const Affine& m, Resample method, int wid
     return Mask::fromBytes(width, height, out.data(), width);
 }
 
-void transformMask(LayerMask& mask, const Affine& m, Resample method)
+void transformMask(LayerMask& mask, const Affine& m, Resample method, const Rect& canvas)
 {
-    setMaskFromLayer(mask, transformedLayer(maskAsLayer(mask), m, method));
+    setMaskFromLayer(mask, transformedLayer(maskAsLayer(mask), m, method, canvas));
 }
 
 Layer maskPartAsLayer(const LayerMask& mask, const Mask& selection)
@@ -416,10 +381,31 @@ void transformMaskPart(LayerMask& mask, const Mask& selection, const Affine& m, 
     setMaskFromLayer(mask, diff);
 }
 
-void compositeOver(Layer& dest, const Layer& source)
+void compositeOver(Plane& dest, const Plane& source)
 {
     const Rect b = source.bounds();
     if (b.empty()) return;
+    if (const std::shared_ptr<const DocumentColor> c = dest.pixels.color()) {
+        // Sur les couches mêmes du document ; ce que rien ne recouvre garde ses valeurs
+        const auto n = static_cast<size_t>(c->format.channels());
+        std::vector<float> s(static_cast<size_t>(b.w) * kTile * n), d(s.size());
+        for (int y = b.y; y < b.bottom(); y += kTile) {
+            const Rect band{b.x, y, b.w, std::min(kTile, b.bottom() - y)};
+            readNative(source.pixels, *c, band.translated(-source.x, -source.y), s.data());
+            readNative(dest.pixels, *c, band.translated(-dest.x, -dest.y), d.data());
+            const size_t count = static_cast<size_t>(band.w) * static_cast<size_t>(band.h) * n;
+            for (size_t i = 0; i < count; i += n) {
+                const float a = s[i + n - 1];
+                if (!(a > 0)) continue;
+                const float under = d[i + n - 1] * (1 - a), all = a + under;
+                for (size_t k = i; k < i + n - 1; ++k) d[k] = a >= 1 ? s[k] : (s[k] * a + d[k] * under) / all;
+                d[i + n - 1] = all;
+            }
+            writeNative(dest.pixels, *c, band.translated(-dest.x, -dest.y), d.data());
+        }
+        dest.pixels.pruneEmpty();
+        return;
+    }
     std::vector<uint8_t> s(static_cast<size_t>(b.w) * 4), d(static_cast<size_t>(b.w) * 4);
     for (int y = b.y; y < b.bottom(); ++y) {
         source.pixels.readRect({b.x - source.x, y - source.y, b.w, 1}, s.data(), static_cast<std::ptrdiff_t>(b.w) * 4);

@@ -1,0 +1,688 @@
+#include "psdmap.h"
+#include "psdpixels.h"
+
+#include "../adjust.h"
+#include "../artboard.h"
+#include "../smartobject.h"
+#include "../translate.h"
+
+#include <algorithm>
+#include <cmath>
+#include <new>
+#include <unordered_set>
+
+namespace img::psd {
+
+std::string layerNote(const std::string& layer, const std::string& message)
+{
+    return arg(translate("core", "Calque « %1 »"), layer) + " : " + message;
+}
+
+namespace {
+
+constexpr int kMaxGroupDepth = 100;
+
+// Réécrits d'après le calque à chaque enregistrement : inutile de les garder.
+constexpr std::string_view kRegenerated[] = {"luni", "lyid", "lsct", "lsdk", "iOpa", "lspf", "lclr"};
+// Ce qui accompagne un calque sans en être le contenu : un bloc hors de cette liste, sur un calque sans pixels, est un
+// réglage que nous ne connaissons pas.
+constexpr std::string_view kLayerInfo[] = {"luni", "lyid", "lnsr", "lsct", "lsdk", "lspf", "lclr", "iOpa", "clbl", "infx", "knko", "tsly", "lmgm",
+                                           "vmgm", "brst", "shmd", "fxrp", "lfx2", "lfxs", "lmfx", "lrFX", "lyvr", "sn2P", "cust", "CgEd", "vmsk",
+                                           "vsms", "vogk", "vowv", "vstk", "vscg", "artb", "artd", "abdd", "FMsk", "PxSc", "PxSD", "cinf", "ffxi",
+                                           "shpa", "anFX", "SoCo", "GdFl", "PtFl", "TySh", "tySh", "SoLd", "SoLE", "PlLd", "plLd"};
+
+template <class List> bool holds(const List& list, std::string_view key) { return std::find(std::begin(list), std::end(list), key) != std::end(list); }
+
+const Block* firstOf(const LayerRecord& r, std::initializer_list<const char*> keys)
+{
+    for (const char* k : keys)
+        if (const Block* b = r.block(k)) return b;
+    return nullptr;
+}
+
+std::optional<ColorMode> modeOf(Mode m)
+{
+    switch (m) {
+    case Mode::Bitmap: return ColorMode::Bitmap;
+    case Mode::Gray: return ColorMode::Grayscale;
+    case Mode::Indexed: return ColorMode::Indexed;
+    case Mode::Rgb: return ColorMode::Rgb;
+    case Mode::Cmyk: return ColorMode::Cmyk;
+    case Mode::Multichannel: return ColorMode::Multichannel;
+    case Mode::Duotone: return ColorMode::Duotone;
+    case Mode::Lab: return ColorMode::Lab;
+    }
+    return std::nullopt;
+}
+
+// Les calques gardent leur format : les autres modes n'ont qu'une image fusionnée.
+bool layeredMode(const Header& h)
+{
+    return h.depth != 1 && (h.mode == Mode::Gray || h.mode == Mode::Rgb || h.mode == Mode::Cmyk || h.mode == Mode::Lab);
+}
+
+bool mergedNeeded(const File& f)
+{
+    return !layeredMode(f.header) || f.layers.empty() || f.header.channels > f.header.colorChannels() + (mergedHasAlpha(f) ? 1 : 0);
+}
+
+// Mémoire des pixels, d'après les seuls en-têtes : un petit fichier peut annoncer des calques immenses (PhotoCraft,
+// psd_budget). Les motifs ont leur propre plafond (parsePatterns).
+uint64_t estimate(const File& f)
+{
+    const Header& h = f.header;
+    const uint64_t sample = static_cast<uint64_t>(h.depth + 7) / 8;
+    uint64_t kept = 0, work = 0;
+    const auto tiles = [](const Rect& r) {
+        return static_cast<uint64_t>((r.w + kTile - 1) / kTile) * static_cast<uint64_t>((r.h + kTile - 1) / kTile) * kTile * kTile;
+    };
+    const auto colors = static_cast<uint64_t>(std::max(h.colorChannels(), 1));
+    // Une tuile garde son image affichable (4 octets) et, hors du RVB 8 bits, ses valeurs exactes.
+    const uint64_t exact = h.mode == Mode::Rgb && h.depth == 8 ? 0 : (colors + 1) * sample;
+    if (layeredMode(h))
+        for (const LayerRecord& r : f.layers) {
+            const uint64_t px = static_cast<uint64_t>(r.rect.w) * static_cast<uint64_t>(r.rect.h);
+            if (!r.channels.empty()) {
+                kept += tiles(r.rect) * (4 + exact);
+                work = std::max(work, px * (colors + 1) * sample);
+            }
+            if (r.mask) {
+                kept += tiles(r.mask->rect) * 4;
+                if (r.mask->real) kept += tiles(r.mask->real->rect) * 4;
+            }
+        }
+    if (mergedNeeded(f)) {
+        const Rect canvas{0, 0, h.width, h.height};
+        const uint64_t channels = static_cast<uint64_t>(h.channels);
+        const uint64_t extra = channels > colors ? channels - colors : 0;
+        kept += tiles(canvas) * (4 + exact + extra * 4);
+        work = std::max(work, h.rowBytes(h.width) * static_cast<uint64_t>(h.height) * channels);
+    }
+    return kept + work;
+}
+
+class Reading {
+public:
+    Reading(Import& in) : in_(in), h_(in.file.header) {}
+
+    void layers();
+    void merged();
+
+private:
+    Layer layer(const LayerRecord& r);
+    Layer group(const LayerRecord& r);
+    void common(Layer& l, const LayerRecord& r, const std::string& blend);
+    bool pixels(Layer& l, const LayerRecord& r); // faux : couches illisibles ou absentes
+    void pixelMask(Layer& l, const LayerRecord& r);
+    void vectorMask(Layer& l, const LayerRecord& r);
+    void freeze(Layer& l);
+    void extraChannels(const Bytes& planes, size_t plane, int first);
+    void flatPixels(const Bytes& planes, size_t plane);
+    void note(const Layer& l, const char* message) { in_.warn(layerNote(l.name, message)); }
+
+    Import& in_;
+    const Header& h_;
+    bool unreadable_ = false;
+};
+
+bool Reading::pixels(Layer& l, const LayerRecord& r)
+{
+    l.x = r.rect.x;
+    l.y = r.rect.y;
+    if (r.rect.empty()) return true;
+    const int colors = h_.colorChannels();
+    std::vector<Bytes> planes(static_cast<size_t>(colors) + 1);
+    bool any = false;
+    for (int c = 0; c <= colors; ++c) {
+        const Channel* ch = r.channel(c == colors ? -1 : c);
+        if (!ch) continue;
+        any = true;
+        try {
+            planes[static_cast<size_t>(c)] = decodePlanes(ch->compression, ch->data, r.rect.w, r.rect.h, 1, h_.depth, h_.big);
+        } catch (const PsdError&) {
+            note(l, translate("core", "une couche de ses pixels est illisible ; le calque est vide").c_str());
+            return false;
+        }
+    }
+    if (!any) {
+        note(l, translate("core", "ses pixels manquent dans le fichier ; le calque est vide").c_str());
+        return false;
+    }
+    const std::vector<View> views(planes.begin(), planes.end());
+    fillTiles(l.pixels, in_.doc.color, r.rect.w, r.rect.h, views);
+    return true;
+}
+
+void Reading::pixelMask(Layer& l, const LayerRecord& r)
+{
+    if (!r.mask) return;
+    const Channel* own = r.channel(-3);
+    const bool real = r.mask->real && own;
+    const Channel* ch = real ? own : r.channel(-2);
+    if (!ch) return;
+    const Rect rect = real ? r.mask->real->rect : r.mask->rect;
+    const uint8_t flags = real ? r.mask->real->flags : r.mask->flags;
+    LayerMask m(real ? r.mask->real->background : r.mask->background);
+    m.x = rect.x;
+    m.y = rect.y;
+    m.enabled = !(flags & maskflag::Disabled);
+    m.linked = !(flags & maskflag::NotLinked);
+    if (r.mask->userDensity) m.density = *r.mask->userDensity / 255.f;
+    if (r.mask->userFeather && std::isfinite(*r.mask->userFeather)) m.feather = std::clamp(static_cast<float>(*r.mask->userFeather), 0.f, 1000.f);
+    if (!rect.empty()) {
+        try {
+            const Bytes plane = decodePlanes(ch->compression, ch->data, rect.w, rect.h, 1, h_.depth, h_.big);
+            fillMask(m.pixels, rect.w, rect.h, plane, h_.depth);
+        } catch (const PsdError&) {
+            note(l, translate("core", "son masque de fusion est illisible").c_str());
+        }
+    }
+    l.mask = std::move(m);
+}
+
+void Reading::vectorMask(Layer& l, const LayerRecord& r)
+{
+    const Block* b = firstOf(r, {"vsms", "vmsk"});
+    if (!b) return;
+    auto m = parseVectorMask(*b->data, h_.width, h_.height);
+    if (!m) return;
+    if (r.mask) {
+        if (r.mask->vectorDensity) m->density = *r.mask->vectorDensity / 255.f;
+        if (r.mask->vectorFeather && std::isfinite(*r.mask->vectorFeather)) m->feather = std::clamp(static_cast<float>(*r.mask->vectorFeather), 0.f, 1000.f);
+    }
+    l.vmask = std::move(m);
+}
+
+// Verrous : ceux du panneau Calques, et « Empêcher l'imbrication automatique » (bits 8 et 16) qu'imagine n'a pas
+uint8_t locksFrom(uint32_t v)
+{
+    return static_cast<uint8_t>((v & 1 ? LockTransparency : 0) | (v & 2 ? LockPixels : 0) | (v & 4 ? LockPosition : 0) | (v & 0x80000000u ? LockAll : 0));
+}
+
+uint32_t wordOf(const Block* b, uint32_t fallback = 0)
+{
+    if (!b || b->data->size() < 4) return fallback;
+    Reader r(*b->data);
+    return r.u32();
+}
+
+void Reading::common(Layer& l, const LayerRecord& r, const std::string& blend)
+{
+    l.visible = !(r.flags & layerflag::Hidden);
+    l.opacity = r.opacity;
+    if (const Block* b = r.block("iOpa"); b && !b->data->empty()) l.fillOpacity = b->data->front();
+    l.clipped = r.clipping != 0;
+    bool known = true;
+    l.blend = blendFromKey(blend, &known);
+    if (!known) note(l, translate("core", "mode de fusion inconnu, remplacé par Normal").c_str());
+    if (l.blend == BlendMode::PassThrough && !l.group) l.blend = BlendMode::Normal;
+    l.locks = locksFrom(wordOf(r.block("lspf")));
+    if (r.flags & layerflag::TransparencyLocked) l.locks |= LockTransparency;
+    // Étiquettes : l'ordre de Photoshop, puis le nôtre
+    constexpr uint8_t kColors[] = {0, 1, 2, 3, 4, 6, 10, 11, 5, 7, 8, 9};
+    if (const Block* b = r.block("lclr"); b && b->data->size() >= 2) {
+        const int c = (*b->data)[0] << 8 | (*b->data)[1];
+        l.color = c < 12 ? kColors[c] : 0;
+    }
+    // Options de fusion avancées : un octet par bloc
+    const auto flag = [&](const char* key, bool& to) {
+        if (const Block* b = r.block(key); b && !b->data->empty()) to = b->data->front() != 0;
+    };
+    if (const Block* b = r.block("knko"); b && !b->data->empty()) l.advanced.knockout = std::min<uint8_t>(b->data->front(), 2);
+    flag("infx", l.advanced.blendInterior);
+    flag("clbl", l.advanced.blendClipped);
+    flag("tsly", l.advanced.transparencyShapes);
+    flag("lmgm", l.advanced.maskHidesEffects);
+    flag("vmgm", l.advanced.vmaskHidesEffects);
+    if (const Block* b = r.block("brst")) {
+        Reader q(*b->data);
+        while (q.remaining() >= 4)
+            if (const uint32_t c = q.u32(); c < 3) l.advanced.excluded |= static_cast<uint8_t>(1 << c);
+    }
+    for (size_t i = 0; i < 4 && (i + 1) * 8 <= r.ranges.size(); ++i)
+        for (size_t k = 0; k < 2; ++k) {
+            const uint8_t* p = r.ranges.data() + i * 8 + k * 4;
+            BlendRange& b = l.advanced.blendIf[i][k];
+            b.black[0] = std::min(p[0], p[1]), b.black[1] = std::max(p[0], p[1]);
+            b.white[0] = std::min(p[2], p[3]), b.white[1] = std::max(p[2], p[3]);
+        }
+    if (const Block* fx = firstOf(r, {"lmfx", "lfx2", "lfxs"})) {
+        if (auto s = parseEffects(*fx->data, in_.ctx); s && !s->items.empty()) l.style = std::make_shared<const LayerStyle>(std::move(*s));
+    } else if (const Block* old = r.block("lrFX"); old && !l.group) {
+        if (auto s = parseLegacyEffects(*old->data); s && !s->items.empty()) l.style = std::make_shared<const LayerStyle>(std::move(*s));
+    }
+    auto data = std::make_shared<LayerData>();
+    data->id = wordOf(r.block("lyid"));
+    for (const Block& b : r.blocks)
+        if (!holds(kRegenerated, b.key)) data->blocks.push_back(b);
+    data->ranges = r.ranges;
+    l.psd = std::move(data);
+    pixelMask(l, r);
+}
+
+void Reading::freeze(Layer& l)
+{
+    auto d = std::make_shared<LayerData>(*l.psd);
+    d->frozen = true;
+    d->revision = l.pixels.revision();
+    d->x = l.x;
+    d->y = l.y;
+    l.psd = std::move(d);
+}
+
+Layer Reading::layer(const LayerRecord& r)
+{
+    Layer l;
+    l.name = r.unicodeName();
+    common(l, r, r.blend);
+    // Le masque de pixels peut n'être que le rendu du masque vectoriel : il ne compte pas.
+    const bool rendered = r.mask && (r.mask->flags & maskflag::FromVector) && !(r.mask->real && r.channel(-3));
+    const Block* vector = firstOf(r, {"vsms", "vmsk"});
+    const Block* fill = firstOf(r, {"SoCo", "GdFl", "PtFl"});
+    const Block* adjustment = nullptr;
+    for (const std::string_view k : kAdjustmentKeys)
+        if (!adjustment) adjustment = r.block(k);
+
+    if (adjustment) {
+        const Block* cged = r.block("CgEd");
+        if (auto a = parseAdjustment(adjustment->key, *adjustment->data, cged ? cged->data.get() : nullptr, in_.ctx)) {
+            if (a->kind == Adjustment::Kind::Vibrance)
+                if (const auto d = versionedPrefix(*adjustment->data); d && (d->number("temperature", 0) != 0 || d->number("tint", 0) != 0))
+                    note(l, translate("core", "la température et la teinte du réglage Vibrance ne sont pas rendues ; elles restent dans le fichier").c_str());
+            l.adjustment = std::make_shared<const Adjustment>(std::move(*a));
+        } else {
+            note(l, translate("core", "réglage illisible ou inconnu ; le calque est gardé tel quel, sans effet").c_str());
+            freeze(l);
+        }
+        vectorMask(l, r);
+        if (rendered && l.vmask) l.mask.reset();
+        return l;
+    }
+    if (const Block* type = r.block("TySh")) {
+        l.text = readText(in_, *type->data, l.name);
+        pixels(l, r);
+        if (!l.text) note(l, translate("core", "texte illisible ; gardé comme des pixels").c_str());
+        freeze(l);
+        if (rendered) l.mask.reset();
+        vectorMask(l, r);
+        return l;
+    }
+    if (firstOf(r, {"SoLd", "SoLE", "PlLd"})) {
+        pixels(l, r);
+        auto s = readSmart(in_, r, l);
+        freeze(l);
+        if (s) {
+            auto d = std::make_shared<LayerData>(*l.psd);
+            d->smart = s;
+            l.smart = std::move(s);
+            l.psd = std::move(d);
+        }
+        if (rendered) l.mask.reset();
+        vectorMask(l, r);
+        return l;
+    }
+    const Block* content = r.block("vscg");
+    const Block* stroke = r.block("vstk");
+    const bool shape = (vector && (fill || stroke)) || content;
+    if (shape) {
+        std::optional<FillContent> f;
+        if (content && content->data->size() > 4) {
+            const std::string key(content->data->begin(), content->data->begin() + 4);
+            f = parseFill(key, View(*content->data).subspan(4), in_.ctx);
+        }
+        if (!f && fill) f = parseFill(fill->key, *fill->data, in_.ctx);
+        std::optional<StrokeInfo> s;
+        if (stroke) s = parseStroke(*stroke->data, in_.ctx);
+        vectorMask(l, r);
+        if (rendered) l.mask.reset();
+        if (f && l.vmask && !(s && !s->fillEnabled)) {
+            l.shape = true;
+            l.fill = std::make_shared<const FillContent>(std::move(*f));
+            if (s) l.stroke = std::move(s->stroke);
+            return l;
+        }
+        // Une forme sans fond (contour seul) : ses pixels, et ses blocs tant qu'ils ne changent pas.
+        const auto path = std::move(l.vmask);
+        l.vmask.reset();
+        pixels(l, r);
+        freeze(l);
+        note(l, translate("core", "forme sans fond ; gardée comme des pixels").c_str());
+        return l;
+    }
+    if (fill) {
+        if (auto f = parseFill(fill->key, *fill->data, in_.ctx)) {
+            l.fill = std::make_shared<const FillContent>(std::move(*f));
+        } else {
+            note(l, translate("core", "remplissage illisible ; gardé comme des pixels").c_str());
+            pixels(l, r);
+            freeze(l);
+        }
+        vectorMask(l, r);
+        if (rendered && l.vmask) l.mask.reset();
+        return l;
+    }
+    vectorMask(l, r);
+    if (rendered && l.vmask) l.mask.reset();
+    // Marqué comme un réglage, sans pixels, avec un seul bloc qui ne dit rien d'autre : un réglage plus récent que nous.
+    constexpr uint8_t marked = layerflag::Bit4Useful | layerflag::PixelsIrrelevant;
+    if ((r.flags & marked) == marked && r.rect.empty() &&
+        std::count_if(r.blocks.begin(), r.blocks.end(), [](const Block& b) { return !holds(kLayerInfo, b.key); }) == 1) {
+        note(l, translate("core", "réglage illisible ou inconnu ; le calque est gardé tel quel, sans effet").c_str());
+        freeze(l);
+        return l;
+    }
+    pixels(l, r);
+    return l;
+}
+
+Layer Reading::group(const LayerRecord& r)
+{
+    Layer l;
+    l.name = r.unicodeName();
+    l.group = true;
+    l.expanded = r.section() != 2;
+    std::string blend = r.blend;
+    if (const Block* b = firstOf(r, {"lsct", "lsdk"}); b && b->data->size() >= 12) blend.assign(b->data->begin() + 8, b->data->begin() + 12);
+    common(l, r, blend);
+    vectorMask(l, r);
+    const bool rendered = r.mask && (r.mask->flags & maskflag::FromVector) && !(r.mask->real && r.channel(-3));
+    if (rendered && l.vmask) l.mask.reset();
+    if (const Block* b = firstOf(r, {"artb", "artd", "abdd"})) l.artboard = readArtboard(*b->data, in_.ctx);
+    return l;
+}
+
+void Reading::layers()
+{
+    const std::vector<LayerRecord>& records = in_.file.layers;
+    // Un séparateur que rien ne referme n'ouvre pas de groupe.
+    std::vector<bool> closed(records.size(), false);
+    std::vector<size_t> open;
+    int deepest = 0;
+    for (size_t i = 0; i < records.size(); ++i) {
+        const int s = records[i].section();
+        if (s == 3) {
+            open.push_back(i);
+            deepest = std::max(deepest, static_cast<int>(open.size()));
+        } else if ((s == 1 || s == 2) && !open.empty()) {
+            closed[open.back()] = true;
+            open.pop_back();
+        }
+    }
+    if (deepest > kMaxGroupDepth) throw PsdError(translate("core", "groupes trop imbriqués"));
+
+    std::vector<Layer> out;
+    std::vector<uint64_t> uids(records.size(), 0);
+    const Resource* links = in_.file.resource(1026);
+    int depth = 0;
+    for (size_t i = 0; i < records.size(); ++i) {
+        const LayerRecord& r = records[i];
+        const int s = r.section();
+        if (s == 3) {
+            depth += closed[i];
+            continue;
+        }
+        Layer l = s == 1 || s == 2 ? group(r) : layer(r);
+        if (l.group && depth > 0) --depth;
+        l.depth = depth;
+        if (l.artboard && depth > 0) l.artboard.reset(); // toujours au premier niveau
+        if (links && links->data->size() >= i * 2 + 2) l.link = static_cast<uint32_t>((*links->data)[i * 2] << 8 | (*links->data)[i * 2 + 1]);
+        uids[i] = l.uid;
+        out.push_back(std::move(l));
+    }
+    // L'arrière-plan : le calque du bas, sans couche de transparence.
+    if (!out.empty() && !records.empty()) {
+        const LayerRecord& r = records.front();
+        Layer& l = out.front();
+        const bool opaque = !r.channels.empty() && std::all_of(r.channels.begin(), r.channels.end(), [](const Channel& c) { return c.id >= 0; });
+        const bool plain = !l.group && l.hasPixels() && !l.text && !l.smart && !l.clipped && !l.mask && !l.vmask && !l.style;
+        if (opaque && plain && l.depth == 0 && uids.front() == l.uid && r.rect == Rect{0, 0, h_.width, h_.height} && !l.pixels.tiles().empty()) {
+            l.background = true;
+            l.blend = BlendMode::Normal;
+            l.opacity = l.fillOpacity = 255;
+            l.locks = 0;
+        } else if (opaque && plain) {
+            l.locks |= LockTransparency | LockPosition;
+        }
+    }
+    if (out.empty()) return;
+    const int active = static_cast<int>(out.size()) - 1;
+    in_.doc.restore(std::move(out), active);
+    in_.doc.refreshGroupLocks();
+    readLayerExtras(in_);
+}
+
+// Image d'un document sans calque : 1 bit, couleurs indexées, bichromie, multicouche
+void Reading::flatPixels(const Bytes& all, size_t plane)
+{
+    Document& doc = in_.doc;
+    const size_t n = static_cast<size_t>(h_.width) * static_cast<size_t>(h_.height);
+    const View first = View(all).first(plane);
+    std::vector<Bytes> planes;
+    if (h_.mode == Mode::Multichannel) { // l'image est dans ses couches : un arrière-plan vide
+        Layer l;
+        l.name = translate("core", "Arrière-plan");
+        l.background = true;
+        std::vector<Layer> one;
+        one.push_back(std::move(l));
+        return doc.restore(std::move(one), 0);
+    }
+    if (h_.mode == Mode::Indexed) {
+        const ColorTable& t = *doc.color.table;
+        planes.assign(4, Bytes(n));
+        for (size_t i = 0; i < n; ++i) {
+            const uint8_t v = first[i];
+            for (size_t c = 0; c < 3; ++c) planes[c][i] = v < t.colors.size() ? t.colors[v][c] : 0;
+            planes[3][i] = v == t.transparent ? 0 : 255;
+        }
+    } else {
+        planes.emplace_back(n);
+        TileBuffer gray;
+        fillMask(gray, h_.width, h_.height, first, h_.depth);
+        planes[0] = takeMask(gray, {0, 0, h_.width, h_.height}, 8);
+    }
+    Layer l;
+    l.name = translate("core", "Arrière-plan");
+    const std::vector<View> views(planes.begin(), planes.end());
+    fillTiles(l.pixels, doc.color, h_.width, h_.height, views);
+    l.background = !(h_.mode == Mode::Indexed && doc.color.table->transparent >= 0);
+    std::vector<Layer> one;
+    one.push_back(std::move(l));
+    doc.restore(std::move(one), 0);
+}
+
+void Reading::extraChannels(const Bytes& all, size_t plane, int first)
+{
+    const File& f = in_.file;
+    std::vector<std::string> names = channelNames(f);
+    const bool transparency = first > h_.colorChannels();
+    size_t skip = transparency && static_cast<int>(names.size()) == h_.channels - h_.colorChannels() ? 1 : 0;
+    if (h_.mode == Mode::Multichannel) skip = 0;
+    const Resource* quick = f.resource(1022);
+    const int quickAt = quick && quick->data->size() >= 2 ? (*quick->data)[0] << 8 | (*quick->data)[1] : -1;
+    // Options de chaque couche : 13 octets (espace, couleur, opacité, sorte) ; l'ancienne forme n'a pas de version
+    const Resource* info = f.resource(1077);
+    const size_t head = info ? 4 : 0, size = info ? 13 : 14;
+    if (!info) info = f.resource(1007);
+    const Resource *inks = f.resource(1067), *ids = f.resource(1053);
+    const auto alternateInk = [&](int c) -> std::optional<Rgb> {
+        const size_t at = (static_cast<size_t>(c - first) + (transparency ? 1 : 0)) * 4;
+        if (!inks || !ids || inks->data->size() < 4 || ids->data->size() < at + 4) return std::nullopt;
+        Reader id(View(*ids->data).subspan(at)), r(*inks->data);
+        const uint32_t wanted = id.u32();
+        r.u16();
+        const size_t count = std::min<size_t>(r.u16(), (inks->data->size() - 4) / 14);
+        for (size_t i = 0; i < count; ++i) {
+            const uint32_t which = r.u32();
+            const int space = r.u16();
+            std::array<uint16_t, 4> v;
+            for (uint16_t& x : v) x = r.u16();
+            if (which == wanted)
+                if (const auto rgb = legacyColor(space, v, in_.ctx.cmyk.get())) return rgb;
+        }
+        return std::nullopt;
+    };
+    for (int c = first; c < h_.channels; ++c) {
+        const size_t k = static_cast<size_t>(c - first) + skip;
+        AlphaChannel ch;
+        ch.name = k < names.size() && !names[k].empty() ? names[k] : arg(translate("core", "Alpha %1"), std::to_string(c - first + 1));
+        ch.spot = h_.mode == Mode::Multichannel;
+        if (ch.spot) ch.color = {0, 0, 0}, ch.opacity = 0;
+        if (info && info->data->size() >= head + (k + 1) * size) {
+            Reader r(View(*info->data).subspan(head + k * size));
+            const int space = r.u16();
+            std::array<uint16_t, 4> v;
+            for (uint16_t& x : v) x = r.u16();
+            const int opacity = r.u16(), kind = r.u8();
+            const auto rgb = legacyColor(space, v, in_.ctx.cmyk.get());
+            ch.color = rgb ? *rgb : Rgb{v[0] / 65535.f, v[1] / 65535.f, v[2] / 65535.f};
+            for (float& x : ch.color) x = std::clamp(x, 0.f, 1.f);
+            ch.opacity = static_cast<float>(std::min(opacity, 100)) / 100;
+            ch.spot = kind == 2;
+            ch.selectedAreas = kind == 0;
+            // Un espace de couleur que Photoshop ne documente pas : la vraie encre est dans la ressource 1067
+            if (!rgb && ch.spot)
+                if (const auto ink = alternateInk(c)) ch.color = *ink;
+        }
+        ch.visible = ch.spot; // une encre s'imprime
+        ch.quickMask = c == quickAt;
+        // Une encre est rangée à l'envers : zéro là où elle couvre tout.
+        fillMask(ch.plane.pixels, h_.width, h_.height, View(all).subspan(static_cast<size_t>(c) * plane, plane), h_.depth, ch.spot);
+        in_.doc.channels.push_back(std::move(ch));
+    }
+}
+
+void Reading::merged()
+{
+    const File& f = in_.file;
+    if (!mergedNeeded(f)) return;
+    const bool layered = layeredMode(h_);
+    const bool haveLayers = in_.doc.layerCount() > 0;
+    Bytes all;
+    const size_t plane = h_.rowBytes(h_.width) * static_cast<size_t>(h_.height);
+    try {
+        all = decodePlanes(f.mergedCompression, f.merged, h_.width, h_.height, h_.channels, h_.depth, h_.big);
+    } catch (const PsdError& e) {
+        if (!haveLayers) throw;
+        in_.warn(translate("core", "L'image fusionnée est illisible : les couches alpha n'ont pas pu être lues."));
+        return;
+    }
+    const int colors = h_.colorChannels();
+    const int first = colors + (layered && mergedHasAlpha(f) ? 1 : 0);
+    extraChannels(all, plane, std::min(first, h_.channels));
+    if (haveLayers) return;
+    if (!layered) return flatPixels(all, plane);
+    const bool alpha = first > colors;
+    std::vector<View> planes;
+    for (int c = 0; c < first; ++c) planes.push_back(c < h_.channels ? View(all).subspan(static_cast<size_t>(c) * plane, plane) : View());
+    Layer l;
+    l.name = translate("core", "Arrière-plan");
+    fillTiles(l.pixels, in_.doc.color, h_.width, h_.height, planes, alpha);
+    l.background = !alpha;
+    if (alpha) l.name = translate("core", "Calque 0");
+    std::vector<Layer> one;
+    one.push_back(std::move(l));
+    in_.doc.restore(std::move(one), 0);
+}
+
+// Mode, profondeur, profil, palette et encres
+void readColor(Import& in)
+{
+    const Header& h = in.file.header;
+    DocumentColor& color = in.doc.color;
+    const auto mode = modeOf(h.mode);
+    if (!mode) throw PsdError(translate("core", "mode de couleur inconnu"));
+    const bool layered = layeredMode(h);
+    color.format.mode = *mode;
+    color.format.sample = !layered && *mode != ColorMode::Multichannel ? SampleType::U8 : h.depth == 32 ? SampleType::F32 : h.depth == 16 ? SampleType::U16 : SampleType::U8;
+    if (h.depth == 1 && *mode != ColorMode::Bitmap) color.format.mode = ColorMode::Grayscale;
+    if (const Resource* icc = in.file.resource(1039)) {
+        if (auto p = IccProfile::parse(*icc->data)) color.setProfile(std::move(p));
+        else in.warn(translate("core", "Le profil ICC du fichier est illisible."));
+    }
+    if (*mode == ColorMode::Indexed) {
+        const Bytes& m = in.file.colorModeData;
+        if (m.size() < 768) throw PsdError(translate("core", "palette absente"));
+        const auto word = [&](uint16_t id) {
+            const Resource* r = in.file.resource(id);
+            return r && r->data->size() >= 2 ? (*r->data)[0] << 8 | (*r->data)[1] : -1;
+        };
+        const int given = word(1046), count = given < 0 ? 256 : std::clamp(given, 1, 256);
+        auto t = std::make_shared<ColorTable>();
+        for (size_t i = 0; i < static_cast<size_t>(count); ++i) t->colors.push_back({m[i], m[256 + i], m[512 + i]});
+        if (const int i = word(1047); i >= 0 && i < count) t->transparent = i;
+        color.table = std::move(t);
+    } else if (*mode == ColorMode::Duotone) {
+        bool unknown = false;
+        color.duotone = readDuotone(in.file, in.doc.color.cmyk.get(), unknown);
+        if (unknown) in.warn(translate("core", "Les encres de la bichromie sont illisibles : l'image s'affiche en niveaux de gris."));
+    }
+    if (!layered && !in.file.layers.empty())
+        in.warn(translate("core", "Ce mode de couleur n'a pas de calques : seule l'image fusionnée est ouverte."));
+}
+
+} // namespace
+
+uint64_t pixelsNeeded(View data) { return estimate(parseFile(data)); }
+
+bool mergedHasAlpha(const File& f)
+{
+    const int colors = f.header.colorChannels();
+    if (f.header.mode == Mode::Multichannel || f.header.channels <= colors) return false;
+    const bool marked = std::any_of(f.blocks.begin(), f.blocks.end(),
+                                    [](const Block& b) { return b.key == "Mtrn" || b.key == "MTrn" || b.key == "Mt16" || b.key == "Mt32"; });
+    const std::vector<std::string> names = channelNames(f);
+    const bool all = static_cast<int>(names.size()) == f.header.channels - colors;
+    const bool named = !names.empty() && names.front() == "Transparency";
+    if (f.hasLayers) return f.mergedAlpha || marked || (f.header.depth > 8 && all && named);
+    // Sans calque : une image RVBA ordinaire ne nomme pas ses couches.
+    return marked || !all || named;
+}
+
+} // namespace img::psd
+
+namespace img {
+
+bool isPsd(std::span<const uint8_t> data) { return psd::isPsd(data); }
+
+std::string psdXmp(const Document& doc) { return doc.psd ? doc.psd->xmp : std::string(); }
+
+bool readPsd(std::span<const uint8_t> data, Document& doc, std::string& error, std::vector<std::string>* warnings, const PsdReadOptions& options)
+{
+    using namespace psd;
+    std::vector<std::string> notes;
+    try {
+        const File file = parseFile(data);
+        const uint64_t need = estimate(file);
+        if (need > options.pixelBudget) throw PsdError(translate("core", "les pixels du fichier demandent trop de mémoire"));
+        Document d(file.header.width, file.header.height);
+        Import in{file, d, {}, options, notes, options.pixelBudget - need, {}, false, {}, {}};
+        readColor(in);
+        in.ctx.width = file.header.width;
+        in.ctx.height = file.header.height;
+        in.ctx.mode = d.color.format.mode;
+        in.ctx.cmyk = d.color.cmyk;
+        in.ctx.warnings = &notes;
+        readDocumentExtras(in);
+        Reading reading(in);
+        if (!file.layerError.empty())
+            notes.push_back(translate("core", "Les calques du fichier sont illisibles : seule l'image fusionnée est ouverte."));
+        if (layeredMode(file.header)) reading.layers();
+        reading.merged();
+        if (d.layerCount() == 0) throw PsdError(translate("core", "le fichier n'a ni calque ni image lisible"));
+        doc = std::move(d);
+        if (warnings) {
+            for (std::string& s : notes)
+                if (std::find(warnings->begin(), warnings->end(), s) == warnings->end()) warnings->push_back(std::move(s));
+        }
+        return true;
+    } catch (const PsdError& e) {
+        error = arg(translate("core", "Fichier PSD illisible : %1."), translate("core", e.what()));
+    } catch (const std::bad_alloc&) {
+        error = translate("core", "Pas assez de mémoire pour ouvrir ce fichier PSD.");
+    } catch (const std::length_error&) {
+        error = translate("core", "Pas assez de mémoire pour ouvrir ce fichier PSD.");
+    }
+    return false;
+}
+
+} // namespace img

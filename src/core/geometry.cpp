@@ -3,42 +3,31 @@
 #include "smartobject.h"
 
 #include "fill.h"
+#include "filter.h"
 #include "layermask.h"
 #include "parallel.h"
+#include "pixelkinds.h"
 
 #include <cmath>
 #include <cstring>
+#include <limits>
+#include <numbers>
+#include <type_traits>
 
 namespace img {
 
 namespace {
 
 // Image contiguë de c composantes par pixel.
-struct Buffer {
+template <class T> struct Image {
     int w = 0, h = 0, c = 4;
-    std::vector<uint8_t> px;
-    Buffer() = default;
-    Buffer(int width, int height, int channels) : w(width), h(height), c(channels), px(static_cast<size_t>(width) * height * channels) {}
-    uint8_t* at(int x, int y) { return px.data() + (static_cast<size_t>(y) * w + x) * c; }
-    const uint8_t* at(int x, int y) const { return px.data() + (static_cast<size_t>(y) * w + x) * c; }
+    std::vector<T> px;
+    Image() = default;
+    Image(int width, int height, int channels) : w(width), h(height), c(channels), px(static_cast<size_t>(width) * height * channels) {}
+    T* at(int x, int y) { return px.data() + (static_cast<size_t>(y) * w + x) * c; }
+    const T* at(int x, int y) const { return px.data() + (static_cast<size_t>(y) * w + x) * c; }
 };
-
-Buffer readLayer(const Plane& l, Rect docRect)
-{
-    Buffer b(docRect.w, docRect.h, 4);
-    l.pixels.readRect(docRect.translated(-l.x, -l.y), b.px.data(), static_cast<std::ptrdiff_t>(docRect.w) * 4);
-    return b;
-}
-
-// Remplace le contenu du calque par l'image, posée en (x, y) dans le document.
-void writeLayer(Plane& l, const Buffer& b, int x, int y)
-{
-    l.pixels.clear();
-    l.x = x;
-    l.y = y;
-    l.pixels.writeRect({0, 0, b.w, b.h}, b.px.data(), static_cast<std::ptrdiff_t>(b.w) * 4);
-    l.pixels.pruneEmpty();
-}
+using Buffer = Image<uint8_t>;
 
 Buffer readMask(const Mask& m)
 {
@@ -47,26 +36,47 @@ Buffer readMask(const Mask& m)
     return b;
 }
 
-Buffer turned(const Buffer& s, Turn turn)
+// La case de s (w × h) qui vient en (u, v)
+std::pair<int, int> turnedFrom(int w, int h, Turn turn, int u, int v)
+{
+    switch (turn) {
+    case Turn::Rotate180: return {w - 1 - u, h - 1 - v};
+    case Turn::Rotate90Cw: return {v, h - 1 - u};
+    case Turn::Rotate90Ccw: return {w - 1 - v, u};
+    case Turn::FlipHorizontal: return {w - 1 - u, v};
+    case Turn::FlipVertical: return {u, h - 1 - v};
+    }
+    return {u, v};
+}
+
+template <class T> Image<T> turned(const Image<T>& s, Turn turn)
 {
     const bool quarter = turn == Turn::Rotate90Cw || turn == Turn::Rotate90Ccw;
-    Buffer d(quarter ? s.h : s.w, quarter ? s.w : s.h, s.c);
-    const size_t c = static_cast<size_t>(s.c);
+    Image<T> d(quarter ? s.h : s.w, quarter ? s.w : s.h, s.c);
+    const size_t c = static_cast<size_t>(s.c) * sizeof(T);
     parallelFor(static_cast<size_t>(d.h), [&](size_t row) {
         const int v = static_cast<int>(row);
         for (int u = 0; u < d.w; ++u) {
-            int x = u, y = v;
-            switch (turn) {
-            case Turn::Rotate180: x = s.w - 1 - u, y = s.h - 1 - v; break;
-            case Turn::Rotate90Cw: x = v, y = s.h - 1 - u; break;
-            case Turn::Rotate90Ccw: x = s.w - 1 - v, y = u; break;
-            case Turn::FlipHorizontal: x = s.w - 1 - u; break;
-            case Turn::FlipVertical: y = s.h - 1 - v; break;
-            }
+            const auto [x, y] = turnedFrom(s.w, s.h, turn, u, v);
             std::memcpy(d.at(u, v), s.at(x, y), c);
         }
     });
     return d;
+}
+
+// Tourne la partie `from` du calque (dans le document) et en fait tout son contenu, posé en (x, y)
+void turnContent(Plane& l, Rect from, Turn turn, int x, int y)
+{
+    withPixelKind(l.pixels, [&](auto kind) {
+        Image<typename decltype(kind)::T> b(from.w, from.h, kind.n);
+        kind.copyFrom(l.pixels, from.translated(-l.x, -l.y), b.px.data());
+        b = turned(b, turn);
+        l.pixels.clear();
+        l.x = x;
+        l.y = y;
+        kind.copyTo(l.pixels, {0, 0, b.w, b.h}, b.px.data());
+    });
+    l.pixels.pruneEmpty();
 }
 
 // Où arrive le rectangle r quand la transformation envoie le rectangle b sur le rectangle o.
@@ -93,97 +103,182 @@ template <class F> void throughMask(Layer& l, F f)
 
 // ---------------------------------------------------------------- rééchantillonnage
 
-float kernel(Resample method, float x)
+// Filtres de Photoshop, mesurés par PhotoCraft (crates/algo/src/resample.rs) : cubiques de Keys de paramètre a, élargis de
+// stretch pixels de départ ; bilinéaire jamais élargi, remplacé par une moyenne sous la moitié de la taille.
+struct Filter {
+    enum Kind : uint8_t { Nearest, Bilinear, Keys, Lanczos } kind = Nearest;
+    double a = 0, stretch = 1;
+};
+
+Filter keysFilter(Resample method, double scale)
+{
+    const double s = std::clamp(scale, 0.25, 1.0);
+    if (method == Resample::BicubicSmoother) return {Filter::Keys, -0.625 - 0.5 * (1 - s), 1.15 / s};
+    if (method == Resample::BicubicSharper) return {Filter::Keys, -1.0 - 1.6 * (1 - s), 1.05 / s};
+    return {Filter::Keys, -0.75, 1 / s};
+}
+
+double keysWeight(double x, double a)
 {
     x = std::fabs(x);
-    switch (method) {
-    case Resample::Nearest: return x <= 0.5f ? 1.0f : 0.0f;
-    case Resample::Bilinear: return x < 1 ? 1 - x : 0.0f;
-    case Resample::Bicubic: // Catmull-Rom
-        if (x < 1) return (1.5f * x - 2.5f) * x * x + 1;
-        if (x < 2) return ((-0.5f * x + 2.5f) * x - 4) * x + 2;
-        return 0;
-    }
+    if (x < 1) return (a + 2) * x * x * x - (a + 3) * x * x + 1;
+    if (x < 2) return a * (x * x * x - 5 * x * x + 8 * x - 4);
     return 0;
 }
 
-// Pour chaque pixel d'arrivée : le premier pixel source et les poids des suivants.
-struct Taps {
-    std::vector<int> first, count;
-    std::vector<float> weights; // maxCount poids par pixel d'arrivée
-    int maxCount = 0;
+double lanczosWeight(double x)
+{
+    x = std::fabs(x);
+    if (x < 1e-9) return 1;
+    if (x >= 3) return 0;
+    const double px = std::numbers::pi * x;
+    return 3 * std::sin(px) * std::sin(px / 3) / (px * px);
+}
+
+// Pixels de départ [premier, dernier] d'un axe
+struct Span {
+    int first = 0, last = 0;
+    int clamp(int v) const { return std::clamp(v, first, std::max(first, last)); }
 };
 
-// srcOrigin et dstOrigin : position des deux images dans leur document ; scale : taille d'arrivée / de départ.
-Taps makeTaps(Resample method, int srcN, int srcOrigin, int dstN, int dstOrigin, double scale)
+// Les pixels de départ d'un pixel d'arrivée : le premier et les poids des suivants
+struct Taps {
+    int first = 0;
+    std::vector<double> weights;
+};
+
+// Pixels de départ [a, b) couverts par le pixel d'arrivée o
+std::pair<int, int> covered(int o, double scale)
 {
+    const int a = static_cast<int>(std::floor(o / scale + 1e-9));
+    return {a, std::max(a + 1, static_cast<int>(std::floor((o + 1) / scale + 1e-9)))};
+}
+
+// Cubique autour du pixel o : le centre reste sur les pixels de `centers` et se pose au 1/128 de pixel
+Taps cubicTaps(int o, double scale, const Filter& f, Span centers)
+{
+    double u = std::clamp((o + 0.5) / scale - 0.5, double(centers.first), double(std::max(centers.first, centers.last)));
+    u = std::floor(u) + std::round((u - std::floor(u)) * 128) / 128;
     Taps t;
-    // En réduction, le noyau s'élargit pour moyenner tous les pixels couverts (sauf « au plus proche »)
-    const double stretch = method == Resample::Nearest ? 1.0 : std::max(1.0, 1.0 / scale);
-    const double support = (method == Resample::Bicubic ? 2.0 : method == Resample::Bilinear ? 1.0 : 0.5) * stretch;
-    t.maxCount = static_cast<int>(std::ceil(support * 2)) + 2;
-    t.first.resize(static_cast<size_t>(dstN));
-    t.count.resize(static_cast<size_t>(dstN));
-    t.weights.assign(static_cast<size_t>(dstN) * t.maxCount, 0.0f);
-    for (int i = 0; i < dstN; ++i) {
-        const double center = (dstOrigin + i + 0.5) / scale - srcOrigin; // dans l'image de départ
-        float* w = t.weights.data() + static_cast<size_t>(i) * t.maxCount;
-        if (method == Resample::Nearest) {
-            t.first[static_cast<size_t>(i)] = std::clamp(static_cast<int>(std::floor(center)), 0, srcN - 1);
-            t.count[static_cast<size_t>(i)] = 1;
-            w[0] = 1;
-            continue;
-        }
-        const int lo = static_cast<int>(std::floor(center - support)), hi = static_cast<int>(std::ceil(center + support));
-        // Au bord, le pixel du bord est répété : ses poids s'ajoutent
-        const int first = std::clamp(lo, 0, srcN - 1), last = std::clamp(hi, 0, srcN - 1);
-        float sum = 0;
-        for (int j = lo; j <= hi; ++j) {
-            const float k = kernel(method, static_cast<float>((j + 0.5 - center) / stretch));
-            w[std::clamp(j, first, last) - first] += k;
-            sum += k;
-        }
-        if (sum != 0)
-            for (int j = 0; j <= last - first; ++j) w[j] /= sum;
-        t.first[static_cast<size_t>(i)] = first;
-        t.count[static_cast<size_t>(i)] = last - first + 1;
-    }
+    t.first = static_cast<int>(std::floor(u - 2 * f.stretch));
+    const int hi = static_cast<int>(std::ceil(u + 2 * f.stretch));
+    double sum = 0;
+    for (int k = t.first; k <= hi; ++k) sum += t.weights.emplace_back(keysWeight((u - k) / f.stretch, f.a));
+    for (double& w : t.weights) w /= sum;
     return t;
 }
 
-Buffer resampled(const Buffer& s, Resample method, int srcX, int srcY, Rect dst, double sx, double sy)
+// Les poids du pixel d'arrivée o, repliés sur les bords de `edge` (le bord se répète). `edge` contient le contenu et la zone
+// de travail ; ce qui tombe entre les deux est transparent. `centers` : voir resampled()
+Taps tapsFor(int o, double scale, const Filter& f, Span edge, Span centers)
+{
+    Taps out;
+    const auto add = [&](int at, double w) { // at est dans edge
+        if (out.weights.empty()) out.first = at;
+        if (at < out.first) {
+            out.weights.insert(out.weights.begin(), static_cast<size_t>(out.first - at), 0.0);
+            out.first = at;
+        }
+        const size_t k = static_cast<size_t>(at - out.first);
+        if (k >= out.weights.size()) out.weights.resize(k + 1, 0.0);
+        out.weights[k] += w;
+    };
+    // v partagé entre les pixels [a, b), ceux d'au-delà du bord comptant pour le bord
+    const auto spread = [&](int a, int b, double v) {
+        const double each = v / std::max(1, b - a);
+        const int lo = std::max(a, edge.first), hi = std::min(b, edge.last + 1);
+        if (a < edge.first) add(edge.first, each * (std::min(b, edge.first) - a));
+        for (int k = lo; k < hi; ++k) add(k, each);
+        if (b > edge.last + 1) add(edge.clamp(edge.last), each * (b - std::max(a, edge.last + 1)));
+    };
+    if (scale == 1.0) {
+        add(edge.clamp(o), 1);
+    } else if (f.kind == Filter::Nearest) {
+        add(edge.clamp(static_cast<int>(std::floor((o + 0.5) / scale))), 1);
+    } else if (f.kind == Filter::Bilinear && scale < 0.5) {
+        const auto [a, b] = covered(o, scale);
+        spread(a, b, 1);
+    } else if (f.kind == Filter::Bilinear) {
+        double u = std::clamp((o + 0.5) / scale - 0.5, double(edge.first), double(std::max(edge.first, edge.last)));
+        u = std::floor(u) + std::round((u - std::floor(u)) * 128) / 128;
+        const int j = static_cast<int>(std::floor(u));
+        add(edge.clamp(j), 1 - (u - j));
+        add(edge.clamp(j + 1), u - j);
+    } else if (f.kind == Filter::Lanczos) {
+        const double stretch = scale < 1 ? 1 / scale : 1;
+        const double u = std::clamp((o + 0.5) / scale - 0.5, double(edge.first), double(std::max(edge.first, edge.last)));
+        const int lo = static_cast<int>(std::ceil(u - 3 * stretch)), hi = static_cast<int>(std::floor(u + 3 * stretch));
+        double sum = 0;
+        for (int i = lo; i <= hi; ++i) sum += lanczosWeight((i - u) / stretch);
+        for (int i = lo; i <= hi; ++i) add(edge.clamp(i), lanczosWeight((i - u) / stretch) / sum);
+    } else if (scale < 0.25) {
+        // D'abord moyennée à quatre fois la taille d'arrivée, puis filtrée
+        const double inner = 4 * scale;
+        const Span small{static_cast<int>(std::ceil(edge.first * inner - 1e-9)), static_cast<int>(std::ceil((edge.last + 1.0) * inner - 1e-9)) - 1};
+        const Taps t = cubicTaps(o, 0.25, f, small);
+        for (size_t k = 0; k < t.weights.size(); ++k) {
+            const auto [a, b] = covered(small.clamp(t.first + static_cast<int>(k)), inner);
+            spread(a, b, t.weights[k]);
+        }
+    } else {
+        const Taps t = cubicTaps(o, scale, f, centers);
+        for (size_t k = 0; k < t.weights.size(); ++k) add(edge.clamp(t.first + static_cast<int>(k)), t.weights[k]);
+    }
+    return out;
+}
+
+Rect scaledRect(Rect r, double sx, double sy)
+{
+    if (r.empty()) return {};
+    const int x0 = static_cast<int>(std::floor(r.x * sx)), y0 = static_cast<int>(std::floor(r.y * sy));
+    const int x1 = static_cast<int>(std::ceil(r.right() * sx)), y1 = static_cast<int>(std::ceil(r.bottom() * sy));
+    return {x0, y0, std::max(x1 - x0, 1), std::max(y1 - y0, 1)};
+}
+
+// Un passage : s, posée en `at` dans le document de rectangle canvas, réduite ou agrandie autour de l'origine
+template <class K> Image<typename K::T> resizePass(const K& kind, const Image<typename K::T>& s, Rect at, Rect canvas, double sx, double sy, const Filter& f, bool onLayer)
 {
     const int c = s.c;
-    const Taps tx = makeTaps(method, s.w, srcX, dst.w, dst.x, sx), ty = makeTaps(method, s.h, srcY, dst.h, dst.y, sy);
-    const auto toByte = [](float v) { return static_cast<uint8_t>(std::clamp(v + 0.5f, 0.0f, 255.0f)); };
-
-    Buffer mid(dst.w, s.h, c); // largeur d'arrivée, hauteur de départ
-    parallelFor(static_cast<size_t>(s.h), [&](size_t row) {
-        const int y = static_cast<int>(row);
-        for (int x = 0; x < dst.w; ++x) {
-            const float* w = tx.weights.data() + static_cast<size_t>(x) * tx.maxCount;
-            const uint8_t* p = s.at(tx.first[static_cast<size_t>(x)], y);
-            float acc[4] = {0, 0, 0, 0};
-            for (int j = 0; j < tx.count[static_cast<size_t>(x)]; ++j, p += c)
-                for (int k = 0; k < c; ++k) acc[k] += w[j] * static_cast<float>(p[k]);
-            uint8_t* o = mid.at(x, y);
-            for (int k = 0; k < c; ++k) o[k] = toByte(acc[k]);
+    const Rect dst = scaledRect(at, sx, sy), edge = at.united(canvas);
+    const Span ex{edge.x, edge.right() - 1}, ey{edge.y, edge.bottom() - 1};
+    const bool insideX = onLayer && canvas.x < at.x && at.right() < canvas.right(), insideY = onLayer && canvas.y < at.y && at.bottom() < canvas.bottom();
+    const Span cx = insideX ? Span{at.x, at.right() - 1} : ex, cy = insideY ? Span{at.y, at.bottom() - 1} : ey;
+    // Les poids des pixels hors de l'image (transparents) tombent
+    const auto table = [](int from, int n, double scale, const Filter& f, Span edge, Span centers, int origin, int size) {
+        std::vector<Taps> out(static_cast<size_t>(n));
+        for (int i = 0; i < n; ++i) {
+            Taps t = tapsFor(from + i, scale, f, edge, centers);
+            const int lo = std::max(t.first, origin), hi = std::min(t.first + static_cast<int>(t.weights.size()), origin + size);
+            Taps& o = out[static_cast<size_t>(i)];
+            o.first = lo - origin;
+            if (lo < hi) o.weights.assign(t.weights.begin() + (lo - t.first), t.weights.begin() + (hi - t.first));
         }
-    });
+        return out;
+    };
+    const std::vector<Taps> tx = table(dst.x, dst.w, sx, f, ex, cx, at.x, at.w), ty = table(dst.y, dst.h, sy, f, ey, cy, at.y, at.h);
 
-    Buffer out(dst.w, dst.h, c);
+    Image<typename K::T> out(dst.w, dst.h, c);
     parallelFor(static_cast<size_t>(dst.h), [&](size_t row) {
         const int y = static_cast<int>(row);
-        const float* w = ty.weights.data() + static_cast<size_t>(y) * ty.maxCount;
-        const int first = ty.first[static_cast<size_t>(y)], count = ty.count[static_cast<size_t>(y)];
+        std::vector<float> line(static_cast<size_t>(s.w) * static_cast<size_t>(c), 0.0f);
+        const Taps& v = ty[row];
+        for (size_t j = 0; j < v.weights.size(); ++j) {
+            const typename K::T* p = s.at(0, v.first + static_cast<int>(j));
+            const float w = static_cast<float>(v.weights[j]);
+            for (size_t k = 0; k < line.size(); ++k) line[k] += w * static_cast<float>(p[k]);
+        }
         for (int x = 0; x < dst.w; ++x) {
-            float acc[4] = {0, 0, 0, 0};
-            for (int j = 0; j < count; ++j) {
-                const uint8_t* p = mid.at(x, first + j);
-                for (int k = 0; k < c; ++k) acc[k] += w[j] * static_cast<float>(p[k]);
+            const Taps& h = tx[static_cast<size_t>(x)];
+            float acc[K::n] = {};
+            const float* p = line.data() + static_cast<size_t>(h.first) * static_cast<size_t>(c);
+            for (const double weight : h.weights)
+                for (int k = 0; k < c; ++k) acc[k] += static_cast<float>(weight) * *p++;
+            typename K::T* o = out.at(x, y);
+            if constexpr (!std::is_same_v<typename K::T, uint8_t>) {
+                kind.store(acc, 1, o);
+                continue;
             }
-            uint8_t* o = out.at(x, y);
-            for (int k = 0; k < c; ++k) o[k] = toByte(acc[k]);
+            for (int k = 0; k < c; ++k) o[k] = static_cast<uint8_t>(std::clamp(acc[k] + 0.5f, 0.0f, 255.0f));
             // Alpha prémultiplié : une couleur ne dépasse jamais l'alpha (le bicubique peut déborder)
             if (c == 4)
                 for (int k = 0; k < 3; ++k) o[k] = std::min(o[k], o[3]);
@@ -192,16 +287,172 @@ Buffer resampled(const Buffer& s, Resample method, int srcX, int srcY, Rect dst,
     return out;
 }
 
+// Coupe les bords transparents de l'image posée en at
+template <class T> Image<T> trimmed(Image<T> b, Rect& at)
+{
+    const int alpha = b.c - 1;
+    int x0 = b.w, x1 = -1, y0 = b.h, y1 = -1;
+    for (int y = 0; y < b.h; ++y)
+        for (int x = 0; x < b.w; ++x)
+            if (b.at(x, y)[alpha] > 0) x0 = std::min(x0, x), x1 = std::max(x1, x), y0 = std::min(y0, y), y1 = std::max(y1, y);
+    if (x1 < 0 || (x0 == 0 && y0 == 0 && x1 == b.w - 1 && y1 == b.h - 1)) return b;
+    Image<T> o(x1 - x0 + 1, y1 - y0 + 1, b.c);
+    for (int y = 0; y < o.h; ++y) std::memcpy(o.at(0, y), b.at(x0, y0 + y), static_cast<size_t>(o.w) * static_cast<size_t>(b.c) * sizeof(T));
+    at = {at.x + x0, at.y + y0, o.w, o.h};
+    return o;
+}
+
+// Accentuation des couches mêmes du document (droites, puis l'alpha), par groupes de trois comme PhotoCraft
+void unsharpChannels(FloatImage& px, int w, int h, PixelFormat format, float amount, float radius)
+{
+    const size_t n = static_cast<size_t>(format.channels()), colors = n - 1, count = px.size() / n;
+    FloatImage part(count * 4);
+    for (size_t from = 0; from < colors; from += 3) {
+        for (size_t i = 0; i < count; ++i) {
+            for (size_t k = 0; k < 3; ++k) part[i * 4 + k] = px[i * n + std::min(from + k, colors - 1)];
+            part[i * 4 + 3] = px[i * n + colors];
+        }
+        unsharpMask(part, w, h, amount, radius, 0, format.sample == SampleType::F32);
+        for (size_t i = 0; i < count; ++i)
+            for (size_t k = 0; from + k < colors && k < 3; ++k) px[i * n + from + k] = part[i * 4 + k];
+    }
+}
+
+// Garde chaque composante (non prémultipliée) de out, posée en `at`, entre celles des quatre pixels de src autour de sa place
+// de départ : une arête agrandie ne « sonne » pas. Les couleurs des pixels transparents ne comptent pas.
+template <class K> void dering(FloatImage& out, Rect at, const Image<typename K::T>& src, Rect srcAt, Rect canvas, double sx, double sy)
+{
+    constexpr int n = K::n;
+    constexpr float full = std::is_same_v<typename K::T, uint8_t> ? 255.0f : 1.0f;
+    const Rect area = srcAt.united(canvas);
+    const auto pair = [](int o, double scale, int lo, int hi) {
+        const int u = static_cast<int>(std::floor((o + 0.5) / scale - 0.5));
+        return std::pair{std::clamp(u, lo, hi), std::clamp(u + 1, lo, hi)};
+    };
+    parallelFor(static_cast<size_t>(at.h), [&](size_t row) {
+        const auto [y0, y1] = pair(at.y + static_cast<int>(row), sy, area.y, area.bottom() - 1);
+        for (int x = 0; x < at.w; ++x) {
+            const auto [x0, x1] = pair(at.x + x, sx, area.x, area.right() - 1);
+            float lo[n], hi[n];
+            std::fill_n(lo, n, std::numeric_limits<float>::infinity());
+            std::fill_n(hi, n, -std::numeric_limits<float>::infinity());
+            for (const auto& [u, v] : {std::pair{x0, y0}, std::pair{x1, y0}, std::pair{x0, y1}, std::pair{x1, y1}}) {
+                const bool inside = srcAt.contains(u, v);
+                const typename K::T* p = inside ? src.at(u - srcAt.x, v - srcAt.y) : nullptr;
+                const float a = p ? p[n - 1] / full : 0;
+                lo[n - 1] = std::min(lo[n - 1], a), hi[n - 1] = std::max(hi[n - 1], a);
+                for (int k = 0; a > 0 && k < n - 1; ++k) {
+                    const float c = static_cast<float>(p[k]) / static_cast<float>(p[n - 1]);
+                    lo[k] = std::min(lo[k], c), hi[k] = std::max(hi[k], c);
+                }
+            }
+            float* o = &out[(row * static_cast<size_t>(at.w) + static_cast<size_t>(x)) * n];
+            for (int k = 0; k < n; ++k)
+                if (lo[k] <= hi[k]) o[k] = std::clamp(o[k], lo[k], hi[k]);
+        }
+    });
+}
+
+// Conserver les détails : l'accentuation d'un agrandissement. À exactement deux fois la taille, mesurée sur Photoshop, elle est
+// forte et sans halo ; ailleurs, légère (PhotoCraft, #14794)
+template <class K>
+void preserveDetails(const K& kind, Image<typename K::T>& b, Rect at, const Image<typename K::T>& src, Rect srcAt, Rect canvas, double sx, double sy)
+{
+    constexpr size_t n = K::n;
+    constexpr bool bytes = std::is_same_v<typename K::T, uint8_t>;
+    FloatImage px(b.px.size());
+    for (size_t i = 0; i < px.size(); i += n) {
+        const float a = b.px[i + n - 1];
+        px[i + n - 1] = bytes ? a / 255 : a;
+        for (size_t k = 0; k < n - 1; ++k) px[i + k] = a > 0 ? static_cast<float>(b.px[i + k]) / a : 0;
+    }
+    bool measured = sx == 2 && sy == 2; // mesurée en 8 bits seulement
+    if constexpr (!bytes) measured = measured && kind.c->format.sample == SampleType::U8;
+    if (measured) dering<K>(px, at, src, srcAt, canvas, sx, sy);
+    const float amount = measured ? 127 : 30, radius = static_cast<float>(0.6 * std::max(sx, sy));
+    if constexpr (bytes) unsharpMask(px, b.w, b.h, amount, radius, 0);
+    else unsharpChannels(px, b.w, b.h, kind.c->format, amount, radius);
+    if (measured) dering<K>(px, at, src, srcAt, canvas, sx, sy);
+    for (size_t i = 0; i < px.size(); i += n) {
+        if constexpr (bytes) {
+            b.px[i + 3] = static_cast<uint8_t>(std::lround(px[i + 3] * 255));
+            for (size_t k = 0; k < 3; ++k) b.px[i + k] = static_cast<uint8_t>(std::lround(px[i + k] * b.px[i + 3]));
+        } else {
+            float acc[n];
+            for (size_t k = 0; k < n - 1; ++k) acc[k] = px[i + k] * px[i + n - 1];
+            acc[n - 1] = px[i + n - 1];
+            kind.store(acc, 1, b.px.data() + i);
+        }
+    }
+}
+
+// L'image s, posée en `at` dans un document de rectangle canvas, à l'échelle (sx, sy) ; at devient sa place d'arrivée. Autour
+// de s, tout est transparent jusqu'au bord de la zone de travail, qui se répète. Un filtre bicubique est réglé sur l'échelle de
+// la hauteur et sert aux deux axes, le plus réduit d'abord, l'image étant arrondie entre les deux passages.
+// layer : pixels d'un calque ; à exactement la moitié en Bicubique, les échantillons restent alors centrés sur les pixels du
+// calque, qui garde la couverture de ses bords (PhotoCraft 697fcd42df, ce4f47d9c3)
+template <class K> Image<typename K::T> resampled(const K& kind, const Image<typename K::T>& s, Rect& at, Rect canvas, Resample method, double sx, double sy, bool layer)
+{
+    struct Pass {
+        double sx, sy;
+        Filter f;
+    };
+    const bool grows = sx > 1 || sy > 1;
+    if (method == Resample::Automatic) method = grows ? Resample::PreserveDetails : Resample::BicubicSharper;
+    if (method == Resample::PreserveDetails && !grows) method = Resample::BicubicSharper;
+    std::vector<Pass> passes;
+    if (method == Resample::PreserveDetails) {
+        passes = {{sx, sy, {Filter::Lanczos, 0, 1}}};
+    } else if (method == Resample::Nearest || method == Resample::Bilinear) {
+        passes = {{sx, sy, {method == Resample::Nearest ? Filter::Nearest : Filter::Bilinear, 0, 1}}};
+    } else if (method == Resample::BicubicAutomatic && (sx < 1) != (sy < 1) && sx != 1 && sy != 1) {
+        // Un axe grandit, l'autre rétrécit : le second d'abord (plus net), puis le premier (plus lisse)
+        const Filter sharper = keysFilter(Resample::BicubicSharper, std::min(sx, sy)), smoother = keysFilter(Resample::BicubicSmoother, 1);
+        if (sx < 1) passes = {{sx, 1, sharper}, {1, sy, smoother}};
+        else passes = {{1, sy, sharper}, {sx, 1, smoother}};
+    } else {
+        if (method == Resample::BicubicAutomatic) method = sx <= 1 && sy <= 1 ? Resample::BicubicSharper : Resample::BicubicSmoother;
+        const Filter f = keysFilter(method, sy != 1 ? sy : sx);
+        if (sx == 1 || sy == 1) passes = {{sx, sy, f}};
+        else if (sy < sx) passes = {{1, sy, f}, {sx, 1, f}};
+        else passes = {{sx, 1, f}, {1, sy, f}};
+    }
+    bool onLayer = std::is_same_v<K, BytePixels> && layer && method == Resample::Bicubic && sx == 0.5 && sy == 0.5 && canvas.x < at.x && at.right() < canvas.right() &&
+                   canvas.y < at.y && at.bottom() < canvas.bottom();
+    const Rect from = at, area = canvas;
+    Image<typename K::T> cur = s;
+    for (const Pass& p : passes) {
+        cur = resizePass(kind, cur, at, canvas, p.sx, p.sy, p.f, onLayer);
+        at = scaledRect(at, p.sx, p.sy);
+        canvas = scaledRect(canvas, p.sx, p.sy);
+        cur = trimmed(std::move(cur), at);
+    }
+    if (method == Resample::PreserveDetails) {
+        preserveDetails(kind, cur, at, s, from, area, sx, sy);
+        cur = trimmed(std::move(cur), at);
+    }
+    return cur;
+}
+
 } // namespace
 
-Rect contentBounds(const Layer& layer)
+Rect contentBounds(const Plane& layer)
 {
     int x0 = 0, y0 = 0, x1 = -1, y1 = -1;
     bool any = false;
+    const DocumentColor* color = layer.pixels.color().get();
+    std::vector<float> exact(color ? static_cast<size_t>(kTile * color->format.channels()) : 0);
+    std::vector<uint8_t> seen(color ? kTile * 4 : 0);
     for (const auto& [key, t] : layer.pixels.tiles()) {
         const int ox = tileKeyX(key) * kTile, oy = tileKeyY(key) * kTile;
         for (int y = 0; y < kTile; ++y) {
             const uint8_t* row = t->at(0, y);
+            if (color && (row[3] == 0 || row[kTile * 4 - 1] == 0)) { // un alpha exact peut être trop faible pour 8 bits
+                readNative(layer.pixels, *color, {ox, oy + y, kTile, 1}, exact.data());
+                const size_t n = exact.size() / kTile;
+                for (size_t x = 0; x < kTile; ++x) seen[x * 4 + 3] = exact[x * n + n - 1] > 0;
+                row = seen.data();
+            }
             int a = 0, b = kTile - 1;
             while (a < kTile && row[a * 4 + 3] == 0) ++a;
             if (a == kTile) continue;
@@ -244,6 +495,15 @@ void cropDocument(Document& doc, Rect r, bool deletePixels)
     mapDocumentPoints(doc, [&](double x, double y) { return std::pair{x - r.x, y - r.y}; });
 }
 
+void resizeCanvas(Document& doc, Rect r)
+{
+    if (r.empty()) return;
+    const bool shrinks = r.w < doc.width() || r.h < doc.height();
+    cropDocument(doc, r, false);
+    const bool boards = std::any_of(doc.layers().begin(), doc.layers().end(), [](const Layer& l) { return l.artboard.has_value(); });
+    if (Layer* l = shrinks && !boards && doc.hasBackground() ? &doc.layer(0) : nullptr) l->pixels.clip(doc.bounds().translated(-l->x, -l->y));
+}
+
 std::pair<int, int> fitSize(int width, int height, int boxW, int boxH, bool enlarge)
 {
     if (width <= 0 || height <= 0) return {width, height};
@@ -256,33 +516,33 @@ void resizeDocument(Document& doc, int width, int height, Resample method)
 {
     if (width <= 0 || height <= 0 || (width == doc.width() && height == doc.height())) return;
     const double sx = static_cast<double>(width) / doc.width(), sy = static_cast<double>(height) / doc.height();
+    const Rect canvas = doc.bounds();
     std::vector<Layer> layers = doc.layers();
-    const auto resize = [&](Layer& l) {
+    const auto resize = [&](Layer& l, Resample how, bool pixels) {
         // Un objet dynamique est refait depuis son contenu à la nouvelle échelle
         if (transformSmartObject(l, homographyOf(Affine{sx, 0, 0, sy, 0, 0}))) return;
-        const Rect b = contentBounds(l);
-        if (b.empty()) {
+        Rect at = contentBounds(l);
+        if (at.empty()) {
             l.x = l.y = 0;
             return;
         }
-        // Zone d'arrivée : tous les pixels que le contenu touche à la nouvelle échelle
-        const int x0 = static_cast<int>(std::floor(b.x * sx)), y0 = static_cast<int>(std::floor(b.y * sy));
-        const int x1 = static_cast<int>(std::ceil(b.right() * sx)), y1 = static_cast<int>(std::ceil(b.bottom() * sy));
-        const Rect dst{x0, y0, std::max(x1 - x0, 1), std::max(y1 - y0, 1)};
-        writeLayer(l, resampled(readLayer(l, b), method, b.x, b.y, dst, sx, sy), dst.x, dst.y);
+        withPixelKind(l.pixels, [&](auto kind) {
+            Image<typename decltype(kind)::T> from(at.w, at.h, kind.n);
+            kind.read(l.pixels, at.translated(-l.x, -l.y), from.px.data());
+            const auto out = resampled(kind, from, at, canvas, how, sx, sy, pixels);
+            l.pixels.clear();
+            l.x = at.x;
+            l.y = at.y;
+            kind.write(l.pixels, {0, 0, out.w, out.h}, out.px.data());
+        });
+        l.pixels.pruneEmpty();
     };
     for (Layer& l : layers) {
-        resize(l);
-        throughMask(l, resize);
-    }
-    Mask selection;
-    if (doc.hasSelection()) {
-        const Buffer m = resampled(readMask(doc.selection()), method == Resample::Nearest ? Resample::Nearest : Resample::Bilinear, 0, 0,
-                                   {0, 0, width, height}, sx, sy);
-        selection = Mask::fromBytes(width, height, m.px.data(), width);
+        resize(l, method, true);
+        throughMask(l, [&](Layer& d) { resize(d, Resample::Bilinear, false); }); // un masque, toujours en bilinéaire
     }
     doc.setSize(width, height);
-    doc.restore(std::move(layers), doc.active(), std::move(selection));
+    doc.restore(std::move(layers), doc.active(), Mask{}); // la sélection tombe, comme dans Photoshop (PhotoCraft d6475da125)
     mapDocumentPoints(doc, [&](double x, double y) { return std::pair{x * sx, y * sy}; });
 }
 
@@ -308,7 +568,7 @@ void turnDocument(Document& doc, Turn turn)
         const Rect b = contentBounds(l);
         if (b.empty()) return;
         const Rect to = turnedAbout(b, {0, 0, w, h}, {0, 0, nw, nh}, turn);
-        writeLayer(l, turned(readLayer(l, b), turn), to.x, to.y);
+        turnContent(l, b, turn, to.x, to.y);
     };
     for (Layer& l : layers) {
         apply(l);
@@ -355,15 +615,15 @@ void turnLayer(Layer& layer, Turn turn, const Rect* about)
         throughMask(layer, [&](Layer& d) {
             const Rect mb = contentBounds(d);
             if (mb.empty()) return;
-            const Buffer out = turned(readLayer(d, mb), turn);
             if (about) {
                 const int ow = quarterTurn ? about->h : about->w, oh = quarterTurn ? about->w : about->h;
                 const Rect o{about->x + floorDiv(about->w - ow, 2), about->y + floorDiv(about->h - oh, 2), ow, oh};
                 const Rect to = turnedAbout(mb, *about, o, turn);
-                writeLayer(d, out, to.x, to.y);
+                turnContent(d, mb, turn, to.x, to.y);
                 return;
             }
-            writeLayer(d, out, mb.x + floorDiv(mb.w - out.w, 2), mb.y + floorDiv(mb.h - out.h, 2));
+            const int w = quarterTurn ? mb.h : mb.w, h = quarterTurn ? mb.w : mb.h;
+            turnContent(d, mb, turn, mb.x + floorDiv(mb.w - w, 2), mb.y + floorDiv(mb.h - h, 2));
         });
         return;
     }
@@ -428,21 +688,21 @@ void turnLayer(Layer& layer, Turn turn, const Rect* about)
                 const Rect mb = contentBounds(d);
                 if (mb.empty()) return;
                 const Rect to = turnedAbout(mb, b, o, turn);
-                writeLayer(d, turned(readLayer(d, mb), turn), to.x, to.y);
+                turnContent(d, mb, turn, to.x, to.y);
             });
         return;
     }
-    const Buffer out = turned(readLayer(layer, b), turn);
     // Même centre : un quart de tour échange largeur et hauteur autour de lui
-    const Rect o{b.x + floorDiv(b.w - out.w, 2), b.y + floorDiv(b.h - out.h, 2), out.w, out.h};
-    writeLayer(layer, out, o.x, o.y);
+    const int outW = quarter ? b.h : b.w, outH = quarter ? b.w : b.h;
+    const Rect o{b.x + floorDiv(b.w - outW, 2), b.y + floorDiv(b.h - outH, 2), outW, outH};
+    turnContent(layer, b, turn, o.x, o.y);
     // Le masque lié tourne de la même façon, autour du même centre
     if (layer.mask && layer.mask->linked)
         throughMask(layer, [&](Layer& d) {
             const Rect mb = contentBounds(d);
             if (mb.empty()) return;
             const Rect to = turnedAbout(mb, b, o, turn);
-            writeLayer(d, turned(readLayer(d, mb), turn), to.x, to.y);
+            turnContent(d, mb, turn, to.x, to.y);
         });
 }
 

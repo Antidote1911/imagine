@@ -10,6 +10,13 @@ namespace img {
 
 namespace {
 
+// Codage sRGB, dans lequel PhotoCraft (d'après Photoshop) écrit les statistiques d'un document 8 bits
+float encoded(double v)
+{
+    v = std::clamp(v, 0.0, 1.0);
+    return static_cast<float>(v <= 0.0031308 ? v * 12.92 : 1.055 * std::pow(v, 1 / 2.4) - 0.055);
+}
+
 float entropy(const std::vector<float>& v)
 {
     std::array<uint32_t, 256> counts{};
@@ -21,7 +28,7 @@ float entropy(const std::vector<float>& v)
             const float p = static_cast<float>(c) / n;
             h += -p * std::log2(p);
         }
-    return h / std::log2(n);
+    return h;
 }
 
 } // namespace
@@ -46,34 +53,31 @@ float stackValue(std::vector<float>& v, StackStat s)
         if (k % 2) return mid;
         return (*std::max_element(v.begin(), v.begin() + static_cast<std::ptrdiff_t>(k / 2)) + mid) / 2;
     }
-    case StackStat::Entropy: return v.size() < 2 ? 0.0f : entropy(v);
+    case StackStat::Entropy: return v.size() < 2 ? 0.0f : encoded(entropy(v));
     default: break;
     }
-    float mean = 0;
+    if (s == StackStat::Mean) {
+        float sum = 0;
+        for (float x : v) sum += x;
+        return sum / n;
+    }
+    // Statistiques d'échantillon (diviseur n − 1) ; rien avec un seul échantillon ou un écart qui n'est qu'un arrondi
+    const auto [lo, hi] = std::minmax_element(v.begin(), v.end());
+    if (v.size() < 2 || *hi - *lo < 0.25f / 65535) return 0;
+    double mean = 0;
     for (float x : v) mean += x;
     mean /= n;
     const auto moment = [&](int k) {
-        float sum = 0;
-        for (float x : v) {
-            const float d = x - mean;
-            float p = 1;
-            for (int i = 0; i < k; ++i) p *= d;
-            sum += p;
-        }
-        return sum / n;
+        double sum = 0;
+        for (float x : v) sum += std::pow(x - mean, k);
+        return sum / (n - 1);
     };
+    const double var = moment(2);
     switch (s) {
-    case StackStat::Mean: return mean;
-    case StackStat::Variance: return moment(2);
-    case StackStat::StandardDeviation: return std::sqrt(moment(2));
-    case StackStat::Skewness: {
-        const float sd = std::sqrt(moment(2));
-        return sd < 1e-6f ? 0.5f : std::clamp(moment(3) / (sd * sd * sd) / 4.0f + 0.5f, 0.0f, 1.0f);
-    }
-    case StackStat::Kurtosis: {
-        const float var = moment(2);
-        return var < 1e-12f ? 0.0f : std::clamp(moment(4) / (var * var) / 10.0f, 0.0f, 1.0f);
-    }
+    case StackStat::Variance: return encoded(var);
+    case StackStat::StandardDeviation: return encoded(std::sqrt(var));
+    case StackStat::Skewness: return encoded(moment(3) / (var * std::sqrt(var)));
+    case StackStat::Kurtosis: return encoded(moment(4) / (var * var));
     default: return 0;
     }
 }

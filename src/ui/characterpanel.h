@@ -10,13 +10,25 @@ struct ToolState;
 class QComboBox;
 class QDoubleSpinBox;
 class QFontComboBox;
+class QMenu;
 class QToolButton;
+
+namespace img {
+struct TextContent;
+}
 
 class CharacterPanel : public QWidget {
     Q_OBJECT
 public:
     explicit CharacterPanel(ToolState* tools, QWidget* parent = nullptr);
     void refresh(); // les réglages de l'outil Texte dans les champs
+    // Calque de texte ou saisie en cours : le menu du panneau en dépend
+    void setTarget(bool text, bool editing)
+    {
+        text_ = text;
+        editing_ = editing;
+    }
+    void fillMenu(QMenu& menu); // menu du panneau (clic droit), dans l'ordre de PhotoCraft
 
     // Pour les tests
     QComboBox* sizeBox() const { return size_; }
@@ -31,9 +43,17 @@ public:
 
 signals:
     void changed();
+    void orientationRequested();
+
+protected:
+    void contextMenuEvent(QContextMenuEvent* e) override;
 
 private:
     void read(); // les champs dans les réglages de l'outil Texte
+    QString sizeText() const; // tels que les champs les montrent
+    QString leadingText() const;
+    QString kerningText() const;
+    QString trackingText() const;
     void fillStyles();
 
     ToolState* tools_;
@@ -43,5 +63,5 @@ private:
     QToolButton* color_ = nullptr;
     QToolButton* styles_[8] = {};
     QToolButton* openType_[8] = {};
-    bool syncing_ = false;
+    bool syncing_ = false, text_ = false, editing_ = false;
 };

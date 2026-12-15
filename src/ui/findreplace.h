@@ -30,7 +30,7 @@ public:
 private:
     QList<int> layers() const; // calques de texte cherchés, du bas vers le haut
     QList<QPair<int, int>> matches(int layer) const;
-    bool setText(int layer, const QString& text);
+    bool replaceIn(int layer, const QList<QPair<int, int>>& ranges);
 
     Session* session_;
     QLineEdit *find_ = nullptr, *change_ = nullptr;

@@ -3,8 +3,10 @@
 #include "artboard.h"
 #include "document.h"
 #include "geometry.h"
+#include "perspective.h"
 #include "shapes.h"
 #include "smartobject.h"
+#include "transform.h"
 #include "translate.h"
 
 #include <array>
@@ -107,7 +109,10 @@ int frameFromLayers(Document& doc, std::string name, double w, double h)
         if (content < 0) return -1;
     }
     if (bounds.empty()) bounds = doc.bounds();
-    const auto r = resized(bounds.x, bounds.y, bounds.w, bounds.h, w, h);
+    auto r = resized(bounds.x, bounds.y, bounds.w, bounds.h, w, h);
+    // Une taille entière reste sur les pixels, le demi-pixel de centrage arrondi (PhotoCraft)
+    if (r[2] == std::floor(r[2])) r[0] = bounds.x + std::round((bounds.w - r[2]) / 2);
+    if (r[3] == std::floor(r[3])) r[1] = bounds.y + std::round((bounds.h - r[3]) / 2);
     return makeFrame(doc, rectShape(r[0], r[1], r[2], r[3]), std::nullopt, std::move(name), content);
 }
 
@@ -175,6 +180,117 @@ int frameAt(const Document& doc, double x, double y)
         if (!cov.empty() && cov[0] > 0) return i;
     }
     return -1;
+}
+
+int shapeAboveFrame(const Document& doc, int frame, double x, double y)
+{
+    if (frame < 0 || frameContent(doc, frame) >= 0) return -1;
+    const Rect px{static_cast<int>(std::floor(x)), static_cast<int>(std::floor(y)), 1, 1};
+    for (int i = doc.layerCount() - 1; i > frame; --i) {
+        const Layer& l = doc.layer(i);
+        if (!l.shape || !l.vmask || !l.fill || !doc.shown(i) || l.positionLocked()) continue;
+        const std::vector<float> cov = pathCoverage(l.vmask->path, px, false);
+        if (!cov.empty() && cov[0] > 0) return i;
+    }
+    return -1;
+}
+
+bool frameTakesLayer(const Document& doc, int i, Rect box)
+{
+    const Rect b = shownBounds(doc, i);
+    return !b.empty() && !box.intersected(b).empty() && box.w * int64_t{3} >= b.w && box.h * int64_t{3} >= b.h;
+}
+
+bool frameLocked(const Document& doc, int frame)
+{
+    for (int k = frame; k >= 0; k = doc.parentOf(k))
+        if (doc.layer(k).locks & (LockPosition | LockAll)) return true;
+    return false;
+}
+
+bool setFrameRect(Document& doc, int frame, std::array<double, 4> r)
+{
+    Layer& f = doc.layer(frame);
+    const auto cb = f.vmask ? f.vmask->path.controlBounds() : std::nullopt;
+    if (!cb) return false;
+    const auto [x0, y0, x1, y1] = *cb;
+    if (x1 <= x0 || y1 <= y0 || r[2] <= r[0] || r[3] <= r[1] || *cb == r) return false;
+    const double sx = (r[2] - r[0]) / (x1 - x0), sy = (r[3] - r[1]) / (y1 - y0);
+    mapPath(f.vmask->path, [&](double x, double y) { return std::pair{r[0] + (x - x0) * sx, r[1] + (y - y0) * sy}; });
+    return true;
+}
+
+bool fitFrame(Document& doc, int frame, FrameFit how)
+{
+    const int at = frameContent(doc, frame);
+    const auto cb = at >= 0 && doc.layer(frame).vmask ? doc.layer(frame).vmask->path.controlBounds() : std::nullopt;
+    if (!cb) return false;
+    const auto [x0, y0, x1, y1] = *cb;
+    const double fw = x1 - x0, fh = y1 - y0;
+    if (fw <= 0 || fh <= 0) return false;
+    Layer& child = doc.layer(at);
+    // Un objet dynamique compte par la zone de travail de son contenu, marges transparentes comprises
+    const std::optional<Homography> pose = smartPose(child);
+    double bx0 = 0, by0 = 0, bx1 = 0, by1 = 0; // étendue de l'image dans le document
+    if (pose && child.smart->contents) {
+        const double cw = child.smart->contents->width(), ch = child.smart->contents->height();
+        bx0 = by0 = 1e300;
+        bx1 = by1 = -1e300;
+        for (const auto [u, v] : {std::pair{0.0, 0.0}, {cw, 0.0}, {cw, ch}, {0.0, ch}}) {
+            const auto [x, y] = pose->apply(u, v);
+            bx0 = std::min(bx0, x), by0 = std::min(by0, y), bx1 = std::max(bx1, x), by1 = std::max(by1, y);
+        }
+    } else {
+        const Rect b = child.group ? shownBounds(doc, at) : contentBounds(child);
+        bx0 = b.x, by0 = b.y, bx1 = b.right(), by1 = b.bottom();
+    }
+    if (bx1 <= bx0 || by1 <= by0) return false;
+    if (how == FrameFit::FrameToContent) return setFrameRect(doc, frame, {bx0, by0, bx1, by1});
+    const double cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+    if (how == FrameFit::Fill && pose && child.smart->contents) {
+        // Le contenu à l'endroit, à l'échelle qui couvre le cadre
+        const double cw = child.smart->contents->width(), ch = child.smart->contents->height(), k = std::max(fw / cw, fh / ch);
+        const Affine to{k, 0, 0, k, cx - cw * k / 2, cy - ch * k / 2};
+        const auto back = pose->inverted();
+        return back && transformSmartObject(child, homographyOf(to) * *back);
+    }
+    const double k = how == FrameFit::Fill ? std::max(fw / (bx1 - bx0), fh / (by1 - by0)) : 1.0;
+    Affine m{k, 0, 0, k, cx - (bx0 + bx1) / 2 * k, cy - (by0 + by1) / 2 * k};
+    if (how == FrameFit::Center) m.tx = std::round(m.tx), m.ty = std::round(m.ty); // au pixel, sans rééchantillonner
+    if (m.isIdentity()) return false;
+    for (int i = doc.subtreeStart(at); i <= at; ++i) {
+        Layer& l = doc.layer(i);
+        if (l.group) continue;
+        if (l.smart) {
+            transformSmartObject(l, homographyOf(m));
+        } else if (l.shape) {
+            transformVectorMask(l, m);
+            continue;
+        } else if (how == FrameFit::Center) {
+            l.x += static_cast<int>(m.tx), l.y += static_cast<int>(m.ty);
+        } else {
+            const Layer moved = transformedLayer(l, m, Resample::Bicubic);
+            l.pixels = moved.pixels;
+            l.x = moved.x;
+            l.y = moved.y;
+        }
+        if (l.mask && l.mask->linked) transformMask(*l.mask, m, Resample::Bicubic);
+        if (l.vmask && l.vmask->linked) transformVectorMask(l, m);
+    }
+    return true;
+}
+
+int putInFrame(Document& doc, int frame, Layer content)
+{
+    std::vector<Layer> layers = doc.layers();
+    const int from = doc.subtreeStart(frame);
+    content.depth = layers[static_cast<size_t>(frame)].depth + 1;
+    layers.erase(layers.begin() + from, layers.begin() + frame);
+    layers.insert(layers.begin() + from, std::move(content));
+    for (Layer& l : layers) l.selected = false;
+    doc.restore(std::move(layers), from + 1, doc.selection());
+    fitFrame(doc, from + 1, FrameFit::Fill);
+    return from;
 }
 
 } // namespace img

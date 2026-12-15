@@ -4,21 +4,28 @@
 #pragma once
 
 #include "core/layer.h"
+#include "core/layersvg.h"
 #include "core/mask.h"
 #include "core/path.h"
 
 #include <QFont>
+#include <QPainterPath>
 #include <QRectF>
 #include <QString>
 #include <QTextLayout>
 
+#include <array>
 #include <memory>
+#include <optional>
 #include <vector>
 
 // Famille de la police système, telle qu'elle est installée : sans thème de bureau, Qt nomme « Sans Serif », un alias
 // qu'aucune famille ne porte (une police par défaut qui serait elle-même « manquante »)
+struct TextLayoutInfo;
+// Crénage montré entre le caractère start et le suivant, en millièmes de cadratin : celui choisi, sinon celui de la police
+int pairKerning(const TextLayoutInfo& info, const QString& s, int start);
 QString defaultFontFamily();
-QFont textFont(const img::TextContent& t);
+QFont textFont(const img::CharStyle& s, img::TextContent::AntiAlias antialias, bool vertical);
 
 // Mise en page dans l'espace du texte (avant la matrice du calque)
 struct TextLayoutInfo {
@@ -38,14 +45,36 @@ struct TextLayoutInfo {
     bool vertical = false;
     std::vector<std::unique_ptr<QTextLayout>> layouts;
     QString text;
-    QFont font;
-    std::vector<QRectF> glyphs; // vertical : la case de chaque caractère
+    QFont font; // celle du premier caractère
+    // Plages de même style, dans l'ordre ; shift : leur décalage vertical quand il n'est pas celui de tout le texte
+    struct Span {
+        int start = 0, end = 0;
+        img::CharStyle style;
+        QFont font;
+        double shift = 0;
+    };
+    std::vector<Span> spans;
+    const Span& spanAt(int index) const;
+    // Décalage commun à [from, to[ (0 s'il change) ; plage vide : celui du caractère d'avant
+    double shiftOver(int from, int to) const;
+    // Vertical : la case de chaque caractère, et sa place dans le texte (un emoji compte plusieurs unités UTF-16)
+    struct Glyph {
+        QRectF cell;
+        int start = 0, length = 1;
+    };
+    std::vector<Glyph> glyphs;
+    std::vector<Glyph> shownGlyphs() const; // ceux des colonnes affichées
     // Texte de paragraphe : lignes (ou colonnes) qui tiennent dans le cadre ; les suivantes ne sont pas dessinées,
     // comme dans Photoshop
     int shownLines = 0;
 };
 
+// Fin du caractère de l'utilisateur (emoji composé, lettre et ses accents) qui commence en i ; début de celui qui finit en i
+int nextCharacter(const QString& s, int i);
+int previousCharacter(const QString& s, int i);
 std::unique_ptr<TextLayoutInfo> layoutText(const img::TextContent& t);
+// Les lignes affichées du texte et le début de leur ligne de base dans le document (Copier le SVG)
+std::vector<img::SvgTextLine> textLines(const img::TextContent& t);
 // Point d'insertion avant le caractère index : son segment (haut et bas en horizontal, gauche et droite en vertical)
 QLineF caretLine(const TextLayoutInfo& info, int index);
 // Indice le plus proche d'un point de l'espace du texte
@@ -56,6 +85,13 @@ std::vector<QRectF> textRangeRects(const TextLayoutInfo& info, int from, int to)
 void paintText(QPainter& painter, const img::TextContent& t, const TextLayoutInfo& info, const QColor* color = nullptr);
 // Les pixels du calque d'après son texte
 void renderTextLayer(img::Layer& layer);
+// Contours des caractères visibles dans l'espace du texte (sans la déformation), soulignés et barrés compris, chacun
+// dans la couleur de son style (PDF)
+struct TextGlyph {
+    QPainterPath path;
+    std::array<float, 3> color;
+};
+std::vector<TextGlyph> textGlyphs(const TextLayoutInfo& info);
 // Contours des caractères, dans le document (Créer un tracé de travail, Convertir en forme). Dans chaque caractère,
 // le premier contour s'ajoute et les suivants s'excluent : les creux (o, a, e) restent vides
 img::Path textOutline(const img::TextContent& t);
@@ -63,5 +99,10 @@ img::Path textOutline(const img::TextContent& t);
 // (les retours à la ligne automatiques deviennent des retours forcés)
 img::TextContent toParagraphText(const img::TextContent& t);
 img::TextContent toPointText(const img::TextContent& t);
+// Le cadre cache une partie du texte (Convertir en texte de point la supprime)
+bool hidesText(const img::TextContent& t);
+// Cadre que la transformation entoure, dans le document : le cadre d'un texte de paragraphe ; pour un texte de point
+// seul (alone) d'une ligne, sa boîte d'avance et de ligne. Rien : l'encre, comme un calque de pixels (PhotoCraft)
+std::optional<QRectF> textFrame(const img::TextContent& t, bool alone);
 // Masque du texte (outils Masque de texte), à la taille du document
 img::Mask textMask(const img::TextContent& t, int width, int height);

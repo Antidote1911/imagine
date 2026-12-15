@@ -2,8 +2,19 @@
 // annulation, sélections, déplacement d'un calque, format .imagine, presse-papiers, remplissages.
 #include "wasmbuilder.h"
 #include "theme.h"
+#include "colordialogs.h"
+#include "core/pdfimport.h"
+#include "pdfsave.h"
+#include "psdfiles.h"
+#include "artboardexport.h"
+#include "documentarea.h"
+#include <QMimeData>
+#include <QDropEvent>
+#include "core/psd/psdfile.h"
 #include "core/plugin.h"
 #include "ffbuilder.h"
+#include <QColorSpace>
+#include <QGridLayout>
 #include <QStatusBar>
 #include <QTemporaryDir>
 #include "blendcombo.h"
@@ -14,11 +25,14 @@
 #include "typetaskbar.h"
 #include "core/smartobject.h"
 #include "exportdialog.h"
+#include "imageio.h"
+#include <QColorSpace>
 #include "lensbatch.h"
 #include "lensdialog.h"
 #include <numbers>
 #include "printdialog.h"
 #include "fileinfodialog.h"
+#include "glyphalternates.h"
 #include "findreplace.h"
 #include "searchdialog.h"
 #include "historypanel.h"
@@ -38,9 +52,12 @@
 #include "brushespanel.h"
 #include "clonesourcepanel.h"
 #include "toolsettings.h"
+#include "scaledslider.h"
+#include "valuescrub.h"
 #include "toolpresets.h"
 #include "modifierkeyspanel.h"
 #include "channelspanel.h"
+#include "shortcutsdialog.h"
 #include "stylepicker.h"
 #include "notespanel.h"
 #include "pathspanel.h"
@@ -51,6 +68,7 @@
 #include "navigatorpanel.h"
 #include "histogrampanel.h"
 #include "gradientpicker.h"
+#include "colorwell.h"
 #include "patternpicker.h"
 #include "core/guides.h"
 #include "core/fileformat.h"
@@ -69,6 +87,7 @@
 #include "panelicons.h"
 #include "preferences.h"
 #include "optionsbar.h"
+#include "toolbox.h"
 
 #include <QIcon>
 #include <QAction>
@@ -79,6 +98,7 @@
 #include <functional>
 #include <QAbstractButton>
 #include <QShortcut>
+#include <QSignalSpy>
 #include <QSpinBox>
 #include <QStackedWidget>
 #include <QStandardItemModel>
@@ -92,6 +112,7 @@
 #include <QSettings>
 #include <QStandardPaths>
 #include <QScopeGuard>
+#include <QGridLayout>
 #include <QStatusBar>
 #include <QTemporaryDir>
 #include <QBuffer>
@@ -140,6 +161,9 @@
 #include <QFontComboBox>
 #include <QAbstractItemView>
 #include <QPainter>
+#include <QGlyphRun>
+#include <QRawFont>
+#include <QTextLayout>
 #include <QFontDatabase>
 #include <QToolTip>
 #include <QTabWidget>
@@ -153,6 +177,10 @@ private slots:
         MainWindow::keepToolSettings = false;     // chaque fenêtre part des réglages de Photoshop
         QSettings().clear();
     }
+
+    // Chaque essai part de la disposition de départ : les fenêtres fermées l'une après l'autre élargissaient la colonne
+    // des panneaux de quelques pixels à chaque fois, et la vue finissait trop étroite pour viewTiles() et geometry()
+    void cleanup() { QSettings().remove(QStringLiteral("window")); }
 
     void appIcon()
     {
@@ -453,6 +481,7 @@ private slots:
         QCOMPARE(s->render().pixelColor(100, 100), QColor(255, 0, 0));
         QTest::keyClick(&w, Qt::Key_V);
         QCOMPARE(w.tools().tool, Tool::Move);
+        w.tools().move.autoSelect = false; // le calque actif se déplace, où que l'on clique
         const int states = s->history().count();
         QTest::mousePress(canvas, Qt::LeftButton, {}, at(100, 100));
         QTest::mouseMove(canvas, at(150, 120));
@@ -663,6 +692,13 @@ private slots:
         const int after = s->history().count();
         QTest::mouseClick(canvas, Qt::LeftButton, {}, at(10, 10));
         QCOMPARE(s->history().count(), after);
+        // Un clic tremblé (moins de 4 points d'écran) non plus
+        const QPoint shaky = at(50, 50);
+        QTest::mousePress(canvas, Qt::LeftButton, {}, shaky);
+        QMouseEvent tremble(QEvent::MouseMove, QPointF(shaky + QPoint(3, 0)), canvas->mapToGlobal(QPointF(shaky + QPoint(3, 0))), Qt::NoButton, Qt::LeftButton, {});
+        QApplication::sendEvent(canvas, &tremble);
+        QTest::mouseRelease(canvas, Qt::LeftButton, {}, shaky + QPoint(3, 0));
+        QCOMPARE(s->history().count(), after);
 
         const QString shots = qEnvironmentVariable("IMAGINE_CAPTURES");
         if (!shots.isEmpty()) {
@@ -729,9 +765,32 @@ private slots:
         w.tools().wand.sampleSize = 5;
         QTest::mouseClick(canvas, Qt::LeftButton, {}, at(99, 50));
         QVERIFY(!d.hasSelection() || d.selection().empty());
+        // Rien de sélectionné : un avertissement, avec « Ne plus afficher » (PhotoCraft #11781)
+        const auto alert = [&] { return w.findChild<QMessageBox*>(QStringLiteral("wandNoPixels")); };
+        QVERIFY(alert() && alert()->text() == QStringLiteral("Aucun pixel n'est sélectionné.") && !alert()->checkBox()->isChecked());
+        alert()->button(QMessageBox::Ok)->click();
+        QTRY_VERIFY(!alert());
         w.tools().wand.sampleSize = 1;
         QTest::mouseClick(canvas, Qt::LeftButton, {}, at(99, 50));
         QCOMPARE(d.selection().bounds(), (img::Rect{0, 0, 100, 100}));
+        QVERIFY(!alert());
+        // Retirer tout : le même avertissement ; la case cochée le fait taire
+        QTest::mouseClick(canvas, Qt::LeftButton, Qt::AltModifier, at(30, 50));
+        QVERIFY(alert() && !d.hasSelection());
+        alert()->checkBox()->setChecked(true);
+        alert()->button(QMessageBox::Ok)->click();
+        QTRY_VERIFY(!alert());
+        // Sans sélection, Alt en fait une nouvelle ; un clic hors de l'image désélectionne (#11782)
+        QTest::mouseClick(canvas, Qt::LeftButton, Qt::AltModifier, at(30, 50));
+        QCOMPARE(d.selection().bounds(), (img::Rect{0, 0, 100, 100}));
+        QTest::mouseClick(canvas, Qt::LeftButton, Qt::AltModifier, at(30, 50));
+        QVERIFY(!d.hasSelection() && !alert());
+        QTest::mouseClick(canvas, Qt::LeftButton, {}, at(30, 50));
+        QTest::mouseClick(canvas, Qt::LeftButton, Qt::ShiftModifier, at(-10, 50));
+        QVERIFY(d.hasSelection());
+        QTest::mouseClick(canvas, Qt::LeftButton, {}, at(-10, 50));
+        QVERIFY(!d.hasSelection());
+        QSettings().remove(QStringLiteral("magicWand/skipNoPixels"));
 
         const QString shots = qEnvironmentVariable("IMAGINE_CAPTURES");
         if (!shots.isEmpty()) {
@@ -906,6 +965,7 @@ private slots:
         // « Effacer » choisi quand même : sur l'arrière-plan, le pinceau peint en Normal
         w.tools().brush.mode = img::BlendMode::Clear;
         w.tools().brush.size = 10;
+        w.tools().brush.hardness = 1;
         w.tools().foreground = QColor(0, 0, 255);
         QTest::mouseClick(canvas, Qt::LeftButton, {}, at(20, 20));
         QCOMPARE(s->render().pixelColor(20, 20), QColor(0, 0, 255));
@@ -919,6 +979,7 @@ private slots:
         QCOMPARE(d.layer(1).pixels.pixel(60, 60).a, uint8_t(0));
         brush->setCurrentIndex(brush->findText(QStringLiteral("Produit")));
         QCOMPARE(w.tools().brush.mode, img::BlendMode::Multiply);
+        w.tools().brush.hardness = 1; // la barre a repris sa propre dureté en appliquant le mode
         w.tools().foreground = QColor(255, 0, 0);
         QTest::mouseClick(canvas, Qt::LeftButton, {}, at(40, 80));
         const img::Rgba8 p = d.layer(1).pixels.pixel(40, 80);
@@ -1216,8 +1277,8 @@ private slots:
         QCOMPARE(QString::fromStdString(s->history().label(s->history().index())), QStringLiteral("Nouveau calque Couleur unie"));
         QCOMPARE(s->history().count(), states + 1);
 
-        // Dégradé par le bouton du panneau (pas de boîte « Nouveau calque ») : radial, du premier plan (noir) au
-        // blanc ; le centre est noir
+        // Dégradé par le bouton du panneau (pas de boîte « Nouveau calque ») : radial, du premier plan (noir) à la
+        // transparence (PhotoCraft ef3ee0b022) ; le centre est noir, le coin montre le calque bleu
         QToolButton* button = nullptr;
         for (QToolButton* b : w.findChildren<QToolButton*>())
             if (b->toolTip() == QStringLiteral("Créer un calque de remplissage ou de réglage")) button = b;
@@ -1239,24 +1300,33 @@ private slots:
         QCOMPARE(d.layerCount(), 3);
         QVERIFY(d.layer(2).fill && d.layer(2).fill->style == img::GradientType::Radial);
         QCOMPARE(d.layer(2).fill->method, img::GradientMethod::Classic);
-        QVERIFY(shown(20, 15).r < 20 && shown(0, 0).r > 200);
+        QVERIFY(shown(20, 15).b < 20 && shown(0, 0).b > 200);
         QVERIFY(!w.command(QStringLiteral("edit.freeTransform"))->isEnabled());
         // Calque › Pixellisation › Calque : des pixels, même image ; annulé ensuite
         QVERIFY(w.command(QStringLiteral("layer.rasterize.layer"))->isEnabled());
         w.command(QStringLiteral("layer.rasterize.layer"))->trigger();
-        QVERIFY(d.layer(2).hasPixels() && shown(20, 15).r < 20);
+        QVERIFY(d.layer(2).hasPixels() && shown(20, 15).b < 20);
         QVERIFY(!w.command(QStringLiteral("layer.rasterize.layer"))->isEnabled());
         s->undo();
         // Fusion vers le bas
         w.command(QStringLiteral("layer.mergeLayers"))->trigger();
         QCOMPARE(d.layerCount(), 2);
         QVERIFY(d.layer(1).hasPixels()); // les deux remplissages deviennent des pixels
-        QVERIFY(shown(20, 15).r < 20 && shown(0, 0).r > 200);
+        QVERIFY(shown(20, 15).b < 20 && shown(0, 0).b > 200);
         // Motif : la boîte « Remplissage de motif » prend le motif choisi (Grille), à 200 % ; enregistré et relu
         w.tools().pattern = img::builtinPatterns()[0].items[3];
         whenDialog(QStringLiteral("Nouveau calque"), [&](QDialog* dlg) {
             whenDialog(QStringLiteral("Remplissage de motif"), [&](QDialog* box) {
                 box->findChild<QSpinBox*>(QStringLiteral("scale"))->setValue(200);
+                // Angle et « Lier au calque » : le calque suit en direct
+                auto* angle = box->findChild<QDoubleSpinBox*>(QStringLiteral("angle"));
+                auto* link = box->findChild<QCheckBox*>(QStringLiteral("link"));
+                QVERIFY(angle->isEnabled() && link->isEnabled() && link->isChecked());
+                angle->setValue(30);
+                link->setChecked(false);
+                QVERIFY(d.layer(2).fill->patternAngle == 30 && !d.layer(2).fill->align);
+                angle->setValue(0);
+                link->setChecked(true);
                 box->accept();
             });
             dlg->accept();
@@ -1265,10 +1335,11 @@ private slots:
         QCOMPARE(d.layerCount(), 3);
         QCOMPARE(QString::fromStdString(d.layer(2).name), QStringLiteral("Motif 1"));
         QVERIFY(d.layer(2).fill && d.layer(2).fill->kind == img::FillContent::Kind::Pattern);
-        // Grille 16 px à 200 % : lignes de 2 px tous les 32 px (gris 140), blanc ailleurs
-        QCOMPARE(int(shown(1, 10).r), 140);
+        // Grille 16 px à 200 % : lignes de 2 px tous les 32 px, blanc ailleurs ; lecture bilinéaire (PhotoCraft) : trois
+        // quarts de gris 140, un quart de blanc
+        QCOMPARE(int(shown(1, 10).r), 169);
         QCOMPARE(int(shown(10, 10).r), 255);
-        QCOMPARE(int(shown(33, 10).r), 140);
+        QCOMPARE(int(shown(33, 10).r), 169);
         const std::vector<uint8_t> bytes = img::encodeFill(*d.layer(2).fill);
         const auto back = img::decodeFill(bytes.data(), bytes.size());
         QVERIFY(back && back->kind == img::FillContent::Kind::Pattern && back->patternWidth == 16 && back->patternPixels == d.layer(2).fill->patternPixels);
@@ -1304,8 +1375,8 @@ private slots:
         const struct {
             Tool tool;
             const char* name;
-        } tools[] = {{Tool::Blur, "Goutte d'eau"}, {Tool::Sharpen, "Netteté"}, {Tool::Smudge, "Doigt"},
-                     {Tool::Dodge, "Densité -"},   {Tool::Burn, "Densité +"}, {Tool::Sponge, "Eponge"}};
+        } tools[] = {{Tool::Blur, "Flou"}, {Tool::Sharpen, "Netteté"}, {Tool::Smudge, "Doigt"},
+                     {Tool::Dodge, "Éclaircir"},   {Tool::Burn, "Assombrir"}, {Tool::Sponge, "Éponge"}};
         for (const auto& t : tools) {
             w.setTool(t.tool);
             QCOMPARE(w.tools().tool, t.tool);
@@ -1341,13 +1412,13 @@ private slots:
         QCOMPARE(label(), QStringLiteral("Gomme d'arrière-plan"));
         QCOMPARE(d.layer(1).pixels.pixel(150, 50).a, 0);
         s->undo();
-        // Densité − : le gris s'éclaircit ; avec Alt, c'est Densité +
+        // Éclaircir : le gris s'éclaircit ; avec Alt, c'est Assombrir
         w.setTool(Tool::Dodge);
         stroke({}, {150, 30}, {150, 70});
         QVERIFY(d.layer(1).pixels.pixel(150, 50).r > 128);
         s->undo();
         stroke(Qt::AltModifier, {150, 30}, {150, 70});
-        QCOMPARE(label(), QStringLiteral("Densité +"));
+        QCOMPARE(label(), QStringLiteral("Assombrir"));
         QVERIFY(d.layer(1).pixels.pixel(150, 50).r < 128);
         // Eponge sur une couleur : désature
         d.layer(1).pixels.fillRect({0, 0, 50, 100}, {200, 40, 40, 255});
@@ -1591,8 +1662,8 @@ private slots:
         QCOMPARE(mixed.red(), 85);
         QCOMPARE(mixed.blue(), 170);
         QVERIFY(!s->sampleColor({200, 10}, 1));
-        // CMJN du panneau : le rouge pur
-        QCOMPARE(InfoPanel::cmyk(QColor(255, 0, 0)), (std::array<int, 4>{0, 100, 100, 0}));
+        // CMJN du panneau : le rouge pur, par le profil couché intégré (PhotoCraft)
+        QCOMPARE(InfoPanel::cmyk(QColor(255, 0, 0)), (std::array<int, 4>{0, 95, 100, 0}));
         // Le pointeur sur l'image remplit le panneau
         auto* info = w.findChild<InfoPanel*>();
         QVERIFY(info);
@@ -1628,6 +1699,19 @@ private slots:
         QTest::mouseMove(canvas, canvas->fromDoc({80.25, 40.25}).toPoint());
         QTest::mouseRelease(canvas, Qt::LeftButton, {}, canvas->fromDoc({80.25, 40.25}).toPoint());
         QCOMPARE(s->samplers()[1], QPoint(80, 40));
+        // Maj : le point garde sa rangée (ou sa colonne), selon le plus grand écart
+        const auto shiftDrag = [&](QPointF from, QPointF to) {
+            QTest::mousePress(canvas, Qt::LeftButton, Qt::ShiftModifier, canvas->fromDoc(from).toPoint());
+            const QPointF at = canvas->fromDoc(to).toPoint();
+            QMouseEvent move(QEvent::MouseMove, at, canvas->mapToGlobal(at), Qt::NoButton, Qt::LeftButton, Qt::ShiftModifier);
+            QApplication::sendEvent(canvas, &move);
+            QTest::mouseRelease(canvas, Qt::LeftButton, Qt::ShiftModifier, canvas->fromDoc(to).toPoint());
+        };
+        shiftDrag({80.25, 40.25}, {60.25, 50.25});
+        QCOMPARE(s->samplers()[1], QPoint(60, 40));
+        shiftDrag({60.25, 40.25}, {65.25, 60.25});
+        QCOMPARE(s->samplers()[1], QPoint(60, 60));
+        s->setSamplers({QPoint(10, 10), QPoint(80, 40)});
         QTest::mousePress(canvas, Qt::LeftButton, {}, canvas->fromDoc({80.25, 40.25}).toPoint());
         QTest::mouseMove(canvas, canvas->fromDoc({150.25, 40.25}).toPoint());
         QTest::mouseRelease(canvas, Qt::LeftButton, {}, canvas->fromDoc({150.25, 40.25}).toPoint());
@@ -1635,6 +1719,23 @@ private slots:
         QTest::mouseClick(canvas, Qt::LeftButton, Qt::AltModifier, canvas->fromDoc({10.25, 10.25}).toPoint());
         QVERIFY(s->samplers().empty());
         QCOMPARE(s->history().count(), 2); // les échantillons ne sont pas dans l'historique
+        // Pipette : Alt prélève l'arrière-plan ; Maj pose un point, que le glisser emmène sans quitter l'image, ou saisit
+        // celui qui est sous le pointeur ; la couleur de premier plan ne change pas
+        w.setTool(Tool::Eyedropper);
+        w.tools().foreground = Qt::green;
+        QTest::mouseClick(canvas, Qt::LeftButton, Qt::AltModifier, canvas->fromDoc({10.25, 10.25}).toPoint());
+        QCOMPARE(w.tools().background, QColor(255, 0, 0));
+        QTest::mousePress(canvas, Qt::LeftButton, Qt::ShiftModifier, canvas->fromDoc({30.25, 10.25}).toPoint());
+        QTest::mouseMove(canvas, canvas->fromDoc({60.25, 40.25}).toPoint());
+        QTest::mouseMove(canvas, canvas->fromDoc({150.25, 40.25}).toPoint());
+        QTest::mouseRelease(canvas, Qt::LeftButton, {}, canvas->fromDoc({150.25, 40.25}).toPoint());
+        QCOMPARE(s->samplers().size(), size_t(1));
+        QCOMPARE(s->samplers()[0], QPoint(60, 40));
+        QTest::mouseClick(canvas, Qt::LeftButton, Qt::ShiftModifier, canvas->fromDoc({60.25, 40.25}).toPoint());
+        QCOMPARE(s->samplers().size(), size_t(1));
+        QCOMPARE(w.tools().foreground, QColor(Qt::green));
+        s->setSamplers({});
+        w.setTool(Tool::ColorSampler);
         // Gardés dans le fichier (comme dans les PSD) ; ils suivent le recadrage et les rotations
         s->setSamplers({QPoint(10, 20), QPoint(90, 70)});
         {
@@ -1662,7 +1763,10 @@ private slots:
         QApplication::processEvents();
         QCOMPARE(InfoPanel::readout(QColor(255, 128, 0), InfoPanel::Web)[1].second, QStringLiteral("80"));
         QCOMPARE(InfoPanel::readout(QColor(255, 255, 255), InfoPanel::Gray)[0].second, QStringLiteral("0%"));
-        QCOMPARE(InfoPanel::readout(QColor(0, 0, 0), InfoPanel::TotalInk)[0].second, QStringLiteral("100%"));
+        {
+            const auto k = InfoPanel::cmyk(Qt::black);
+            QCOMPARE(InfoPanel::readout(QColor(0, 0, 0), InfoPanel::TotalInk)[0].second, QStringLiteral("%1%").arg(k[0] + k[1] + k[2] + k[3]));
+        }
         QCOMPARE(InfoPanel::readout(QColor(255, 255, 255), InfoPanel::Lab)[0].second, QStringLiteral("100"));
         // Un recadrage garde le mode ; Supprimer (dernière entrée du menu) retire le point
         s->crop(QRect(0, 0, 50, 50), true, QStringLiteral("Recadrage"));
@@ -1687,6 +1791,128 @@ private slots:
         s->setSamplers({});
         // Doc : taille aplatie (50 × 50 après les recadrages)
         QCOMPARE(s->documentSizes().first, qint64(50 * 50 * 3));
+    }
+
+    // Informations et Histogramme dans le mode et la profondeur du document
+    void infoPanelByMode()
+    {
+        const auto values = [](const img::Readout& r, int mode, int depth) {
+            QStringList out;
+            for (const auto& [name, value] : InfoPanel::readout(r, mode, depth)) out << name + value;
+            return out.join(QLatin1Char(' '));
+        };
+        img::DocumentColor c;
+        c.format = {img::ColorMode::Cmyk, img::SampleType::U16};
+        const float ink[] = {0.1f, 0.2f, 0.5f, 0, 1};
+        const img::Readout cmyk = img::readoutOf(c, ink);
+        // Couleurs réelles : celles du mode
+        QCOMPARE(values(cmyk, InfoPanel::Actual, InfoPanel::Bits8), QStringLiteral("C :10% M :20% J :50% N :0%"));
+        QCOMPARE(values(cmyk, InfoPanel::Cmyk, InfoPanel::Bits16), QStringLiteral("C :3277 M :6554 J :16384 N :0"));
+        QCOMPARE(values(cmyk, InfoPanel::TotalInk, InfoPanel::Bits8), QStringLiteral("TE :80%"));
+        c.format = {img::ColorMode::Rgb, img::SampleType::F32};
+        const float light[] = {1.5f, 0.25f, 0, 1};
+        const img::Readout hdr = img::readoutOf(c, light);
+        QCOMPARE(values(hdr, InfoPanel::Actual, InfoPanel::Bits32), QStringLiteral("R :1.5000 V :0.2500 B :0.0000"));
+        QCOMPARE(values(hdr, InfoPanel::Rgb, InfoPanel::Bits8), QStringLiteral("R :255 V :137 B :0"));
+        QCOMPARE(values(img::readoutOfRgb({1, 1, 1}), InfoPanel::Rgb, InfoPanel::Bits16), QStringLiteral("R :32768 V :32768 B :32768"));
+        // « ! » : le bleu pur ne s'imprime pas
+        QVERIFY(values(img::readoutOfRgb({0, 0, 1}), InfoPanel::Cmyk, InfoPanel::Bits8).endsWith(QLatin1Char('!')));
+        QVERIFY(!values(img::readoutOfRgb({0.5f, 0.5f, 0.5f}), InfoPanel::Cmyk, InfoPanel::Bits8).contains(QLatin1Char('!')));
+        c.format = {img::ColorMode::Lab, img::SampleType::U16};
+        const float lab[] = {0.5f, 138 / 255.f, 118 / 255.f, 1};
+        QCOMPARE(values(img::readoutOf(c, lab), InfoPanel::Actual, InfoPanel::Bits8), QStringLiteral("L :50 a :10 b :-10"));
+
+        // Dans la fenêtre : un TIFF CMJN 16 bits
+        img::FlatImage f;
+        QVERIFY(f.allocate(40, 30, {img::ColorMode::Cmyk, img::SampleType::U16}));
+        for (size_t i = 0; i < f.pixels(); ++i)
+            for (int k = 0; k < 5; ++k) img::writeSample(f.at(i), f.format.sample, k, ink[k]);
+        QTemporaryDir dir;
+        const QString path = dir.filePath(QStringLiteral("encres.tif"));
+        {
+            QFile file(path);
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            const auto bytes = img::encodeTiff(f);
+            file.write(reinterpret_cast<const char*>(bytes.data()), qsizetype(bytes.size()));
+        }
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        w.openFile(path);
+        Session* s = w.currentSession();
+        QVERIFY(s);
+        const auto v = s->sampleValues({5, 5}, 3);
+        QVERIFY(v && std::abs(v->cmyk[2] - 0.5f) < 1e-4f && v->printable);
+        s->setSamplers({QPoint(5, 5)});
+        QApplication::processEvents();
+        auto* info = w.findChild<InfoPanel*>();
+        QVERIFY(info->text().contains(QStringLiteral("50%")));
+        info->setDepth(InfoPanel::Bits16);
+        QVERIFY(info->text().contains(QStringLiteral("16384")));
+        info->setDepth(InfoPanel::Bits8);
+        const QString line = info->findChild<QLabel*>(QStringLiteral("infoColor"))->text();
+        QVERIFY2(line.endsWith(QStringLiteral("(CMJN/16 bits)")), qPrintable(line));
+        if (const QString out = qEnvironmentVariable("IMAGINE_CAPTURES"); !out.isEmpty()) {
+            info->resize(260, 330);
+            info->grab().save(out + QStringLiteral("/informations-cmjn.png"));
+        }
+        auto* hist = w.findChild<HistogramPanel*>();
+        hist->refreshNow();
+        auto* channels = hist->findChild<QComboBox*>();
+        QCOMPARE(channels->count(), 7);
+        QCOMPARE(channels->itemText(4), QStringLiteral("Noir"));
+        QCOMPARE(hist->histogram().channel(img::HistChannel::Black)[255], uint32_t(1200));
+        QCOMPARE(hist->histogram().bins[3][127], uint32_t(1200));
+        hist->setChannel(6); // Couleurs
+        hist->grab();
+        QSettings().remove(QStringLiteral("info"));
+    }
+
+    // Un glisser au bord de la vue la fait défiler, sans dépasser l'image (PhotoCraft)
+    void edgeScrolling()
+    {
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(4000, 4000, true);
+        QTRY_VERIFY(canvas->width() > 200);
+        canvas->zoomTo(1, QRectF(canvas->rect()).center());
+        const auto left = [&] { return canvas->toDoc(QPointF(0, 0)).x(); };
+        const QPoint middle = canvas->rect().center();
+        const auto move = [&](QPoint p, Qt::KeyboardModifiers mods = {}) {
+            QMouseEvent e(QEvent::MouseMove, QPointF(p), canvas->mapToGlobal(QPointF(p)), Qt::NoButton, Qt::LeftButton, mods);
+            QApplication::sendEvent(canvas, &e);
+        };
+        const QPoint past(canvas->width() + 18, middle.y() + 60); // loin dans la bande et au-delà
+        w.setTool(Tool::RectMarquee);
+        QTest::mousePress(canvas, Qt::LeftButton, {}, middle);
+        move(middle + QPoint(40, 40));
+        QVERIFY(!canvas->edgeScroll(0.1)); // loin du bord : rien
+        move(past);
+        double before = left();
+        QVERIFY(canvas->edgeScroll(0.01));
+        const double pace = left() - before;
+        QVERIFY(pace > 1.2 && pace <= 24);
+        move(past, Qt::ShiftModifier); // Maj : deux fois plus vite
+        before = left();
+        QVERIFY(canvas->edgeScroll(0.01));
+        QVERIFY(std::abs(left() - before - 2 * pace) < 0.01);
+        // La minuterie continue pointeur immobile, jusqu'au bord de l'image
+        before = left();
+        QTRY_VERIFY(left() > before + 50);
+        for (int i = 0; i < 200; ++i) canvas->edgeScroll(0.1);
+        QVERIFY(!canvas->edgeScroll(0.1));
+        QVERIFY(canvas->toDoc(QPointF(canvas->width(), 0)).x() <= 4030);
+        QTest::mouseRelease(canvas, Qt::LeftButton, {}, past);
+        QVERIFY(canvas->session()->doc().hasSelection());
+        // La Main ne défile pas d'elle-même
+        w.setTool(Tool::Hand);
+        QTest::mousePress(canvas, Qt::LeftButton, {}, middle);
+        move(QPoint(2, middle.y()));
+        QVERIFY(!canvas->edgeScroll(0.1));
+        QTest::mouseRelease(canvas, Qt::LeftButton, {}, QPoint(2, middle.y()));
     }
 
     void zoomTool()
@@ -1791,7 +2017,7 @@ private slots:
         w.setTool(Tool::Zoom);
         auto* fill = [&] {
             for (auto* b : w.findChildren<QPushButton*>())
-                if (b->text() == QStringLiteral("Plein écran") && b->isVisible()) return b;
+                if (b->text() == QStringLiteral("Remplir l'écran") && b->isVisible()) return b;
             return static_cast<QPushButton*>(nullptr);
         }();
         QVERIFY(fill && fill->isEnabled());
@@ -1962,6 +2188,10 @@ private slots:
         }
         panel->choose(0, 2);
         QCOMPARE(QString::fromStdString(w.tools().gradient.preset.name), QStringLiteral("Noir, Blanc"));
+        // Le clic a posé un calque Dégradé sur le calque de pixels (PhotoCraft 959ac1a796) : retiré ici
+        QCOMPARE(s->doc().layerCount(), 2);
+        s->undo();
+        QCOMPARE(s->doc().layerCount(), 1);
         // Le dégradé tracé suit ces arrêts, quelles que soient les couleurs de premier plan et d'arrière-plan
         w.tools().foreground = Qt::red;
         w.tools().background = Qt::green;
@@ -2067,6 +2297,45 @@ private slots:
         QTest::mouseClick(canvas, Qt::LeftButton, {}, at(60.25, 20.25));
         QCOMPARE(int(s->doc().layer(0).pixelAt(60, 20).r), 204);
         QCOMPARE(int(s->doc().layer(0).pixelAt(68, 20).r), 255);
+        // Échelle et Angle du motif, Impressionniste, Angle de la forme (PhotoCraft, barre du Tampon de motif)
+        auto* scale = w.findChild<QSpinBox*>(QStringLiteral("patternScale"));
+        auto* angle = w.findChild<QSpinBox*>(QStringLiteral("patternAngle"));
+        auto* dabs = w.findChild<QCheckBox*>(QStringLiteral("patternImpressionist"));
+        QVERIFY(scale->isVisible() && scale->value() == 100 && scale->minimum() == 1 && scale->maximum() == 1000);
+        QVERIFY(angle->value() == 0 && angle->minimum() == -180 && angle->maximum() == 180 && !dabs->isChecked());
+        w.tools().patternAligned = true;
+        scale->setValue(200); // cases de 16 px
+        w.tools().patternStamp.size = 30;
+        w.tools().patternStamp.hardness = 1;
+        QTest::mouseClick(canvas, Qt::LeftButton, {}, at(20.25, 20.25));
+        QCOMPARE(int(s->doc().layer(0).pixelAt(12, 12).r), 204);
+        QCOMPARE(int(s->doc().layer(0).pixelAt(20, 12).r), 255);
+        QCOMPARE(int(s->doc().layer(0).pixelAt(24, 24).r), 204);
+        scale->setValue(100);
+        dabs->click();
+        w.tools().patternStamp.size = 30; // les champs ont réécrit la forme de la barre
+        w.tools().patternStamp.hardness = 1;
+        QTest::mouseClick(canvas, Qt::LeftButton, {}, at(20.25, 20.25)); // un disque d'une seule couleur
+        for (int x : {10, 14, 20, 28}) QCOMPARE(int(s->doc().layer(0).pixelAt(x, 20).r), 204);
+        int angles = 0;
+        for (QSpinBox* field : w.findChildren<QSpinBox*>(QStringLiteral("brushAngle")))
+            if (field->isVisible()) {
+                ++angles;
+                field->setValue(-30);
+            }
+        QVERIFY(angles == 1 && w.tools().patternStamp.angle == -30.0f);
+        QVERIFY2(w.findChild<QSpinBox*>(QStringLiteral("patternScale"))->parentWidget()->sizeHint().width() < 1155,
+                 qPrintable(QString::number(scale->parentWidget()->sizeHint().width()))); // tient dans une fenêtre de 1200 px
+        for (const auto& [tool, shown] : std::initializer_list<std::pair<Tool, int>>{{Tool::Brush, 1}, {Tool::Pencil, 1}, {Tool::Eraser, 0}, {Tool::CloneStamp, 0},
+                                                                                      {Tool::Healing, 1}, {Tool::HistoryBrush, 1}, {Tool::ArtHistoryBrush, 1}, {Tool::Blur, 0},
+                                                                                      {Tool::Sharpen, 1}, {Tool::Smudge, 1}, {Tool::Dodge, 1}, {Tool::Burn, 1}, {Tool::Sponge, 1},
+                                                                                      {Tool::ColorReplacement, 1}, {Tool::BackgroundEraser, 1}, {Tool::QuickSelection, 1}}) {
+            w.setTool(tool);
+            QCoreApplication::processEvents();
+            int count = 0;
+            for (QSpinBox* field : w.findChildren<QSpinBox*>(QStringLiteral("brushAngle"))) count += field->isVisible();
+            QVERIFY2(count == shown, qPrintable(QStringLiteral("%1 %2").arg(toolName(tool)).arg(count)));
+        }
     }
 
     void quickSelection()
@@ -2213,7 +2482,7 @@ private slots:
         // Un clic pose une note jaune pâle, la choisit et ouvre le panneau Annotations
         QTest::mouseClick(canvas, Qt::LeftButton, {}, at(40, 40));
         QCOMPARE(s->doc().notes.size(), size_t(1));
-        QCOMPARE(s->doc().notes[0].color, (img::Rgba8{255, 255, 130, 255}));
+        QCOMPARE(s->doc().notes[0].color, (img::Rgba8{255, 255, 131, 255}));
         QCOMPARE(QString::fromStdString(s->doc().notes[0].author), QStringLiteral("Alice"));
         QCOMPARE(s->selectedNote(), 0);
         QCOMPARE(s->history().label(s->history().index()), QStringLiteral("Nouvelle annotation"));
@@ -2261,6 +2530,40 @@ private slots:
             // Hors d'une note : seulement « Supprimer toutes les annotations »
             const auto away = w.canvasContextItems({250, 20});
             QVERIFY(!away[0].enabled && !away[2].enabled && away[3].enabled);
+        }
+        // La note choisie montre son auteur et sa couleur ; les changer la change, sans toucher aux réglages de l'outil
+        {
+            auto* bar = w.findChild<OptionsBar*>();
+            auto* author = w.findChild<QLineEdit*>(QStringLiteral("noteAuthor"));
+            QVERIFY(bar && author);
+            const size_t before = s->doc().notes.size();
+            s->selectNote(1);
+            s->selectNote(0);
+            QCOMPARE(author->text(), QStringLiteral("Alice"));
+            author->setFocus();
+            author->selectAll();
+            QTest::keyClicks(author, QStringLiteral("Bob"));
+            QCOMPARE(QString::fromStdString(s->doc().notes[0].author), QStringLiteral("Alice"));
+            QTest::keyClick(author, Qt::Key_Return);
+            QCOMPARE(QString::fromStdString(s->doc().notes[0].author), QStringLiteral("Bob"));
+            QCOMPARE(s->history().label(s->history().index()), QStringLiteral("Auteur de l'annotation"));
+            bar->pickNoteColor(QColor(10, 20, 30));
+            QCOMPARE(s->doc().notes[0].color, (img::Rgba8{10, 20, 30, 255}));
+            QCOMPARE(s->history().label(s->history().index()), QStringLiteral("Couleur de l'annotation"));
+            QCOMPARE(w.tools().noteAuthor, QStringLiteral("Alice"));
+            QCOMPARE(w.tools().noteColor, QColor(255, 255, 131));
+            // Une nouvelle note prend ce que montre la barre
+            QTest::mouseClick(canvas, Qt::LeftButton, {}, at(250, 150));
+            QCOMPARE(s->doc().notes.size(), before + 1);
+            QCOMPARE(QString::fromStdString(s->doc().notes.back().author), QStringLiteral("Bob"));
+            QCOMPARE(s->doc().notes.back().color, (img::Rgba8{10, 20, 30, 255}));
+            // Sans note choisie : les réglages de l'outil
+            s->selectNote(-1);
+            QCOMPARE(author->text(), QStringLiteral("Alice"));
+            bar->pickNoteColor(QColor(1, 2, 3));
+            QCOMPARE(w.tools().noteColor, QColor(1, 2, 3));
+            QCOMPARE(s->doc().notes.back().color, (img::Rgba8{10, 20, 30, 255}));
+            while (s->doc().notes.size() > before) s->undo();
         }
         // Suppr sur la note choisie (outil Annotation) : la question de Photoshop, Non garde la note, Oui la supprime ;
         // les pixels ne bougent pas, même avec une sélection
@@ -2332,10 +2635,15 @@ private slots:
         QCOMPARE(s->countTotal(), 1);
         s->undo();
         QCOMPARE(s->countTotal(), 2);
-        // Nouveau groupe : couleur suivante de Photoshop ; Effacer ne vide que le groupe actif
+        // Nouveau groupe : couleur et tailles de la dernière modification d'un groupe ; Effacer ne vide que le groupe actif
+        QCOMPARE(s->doc().countGroups[0].color, (img::Rgba8{151, 251, 253, 255}));
+        QCOMPARE(s->doc().countGroups[0].markerSize, 2);
+        s->editCountGroup([](img::CountGroup& g) { g.color = {10, 20, 30, 255}; g.markerSize = 5; g.labelSize = 14; }, QStringLiteral("Réglages"));
         s->newCountGroup(QStringLiteral("Arbres"));
         QCOMPARE(s->doc().activeCountGroup, 1);
-        QCOMPARE(s->doc().countGroups[1].color, (img::Rgba8{0, 153, 255, 255}));
+        QCOMPARE(s->doc().countGroups[1].color, (img::Rgba8{10, 20, 30, 255}));
+        QCOMPARE(s->doc().countGroups[1].markerSize, 5);
+        QCOMPARE(s->doc().countGroups[1].labelSize, 14);
         QTest::mouseClick(canvas, Qt::LeftButton, {}, at(100, 60));
         QCOMPARE(s->countTotal(), 3);
         s->clearCount();
@@ -2398,6 +2706,20 @@ private slots:
         t.eraserMode = EraserMode::Block;
         t.clone.aligned = false;
         t.wand.tolerance = 77;
+        // Retouche, Retirer, Pièce, mélangeur… : PhotoCraft garde toutes les options des barres
+        t.retouchSettings(Tool::Burn).brush.size = 33;
+        t.retouchSettings(Tool::Burn).retouch.exposure = 0.25f;
+        t.retouchSettings(Tool::Burn).retouch.range = img::ToneRange::Highlights;
+        t.retouchSettings(Tool::BackgroundEraser).retouch.pressureTolerance = false;
+        t.retouchSettings(Tool::ColorReplacement).retouch.pressureTolerance = true;
+        t.remove.afterEach = false;
+        t.remove.overlay = QColor(1, 2, 3);
+        t.patch.diffusion = 2;
+        t.patternScale = 250;
+        t.mixer.wet = 0.3f;
+        t.bucket.mode = img::BlendMode::Screen;
+        t.selectionTools[Tool::Lasso].feather = 12;
+        t.shape.stroke = QColor();
         QSettings settings;
         saveToolSettings(settings, t);
         ToolState back;
@@ -2417,6 +2739,27 @@ private slots:
         QCOMPARE(back.eraserMode, EraserMode::Block);
         QVERIFY(!back.clone.aligned);
         QCOMPARE(back.wand.tolerance, 77);
+        QCOMPARE(back.retouchSettings(Tool::Burn).brush.size, 33.0f);
+        QCOMPARE(back.retouchSettings(Tool::Burn).retouch.exposure, 0.25f);
+        QCOMPARE(back.retouchSettings(Tool::Burn).retouch.range, img::ToneRange::Highlights);
+        QCOMPARE(back.retouchSettings(Tool::Burn).retouch.kind, defaultRetouch(Tool::Burn).retouch.kind);
+        QVERIFY(defaultRetouch(Tool::BackgroundEraser).retouch.pressureTolerance); // « Pression du stylet » au départ
+        QVERIFY(!back.retouchSettings(Tool::BackgroundEraser).retouch.pressureTolerance);
+        QVERIFY(back.retouchSettings(Tool::ColorReplacement).retouch.pressureTolerance);
+        QVERIFY(!back.remove.afterEach && back.remove.overlay == QColor(1, 2, 3));
+        QCOMPARE(back.patch.diffusion, 2);
+        QCOMPARE(back.patternScale, 250);
+        QCOMPARE(back.mixer.wet, 0.3f);
+        QCOMPARE(back.bucket.mode, img::BlendMode::Screen);
+        QCOMPARE(back.selectionTools[Tool::Lasso].feather, 12);
+        QVERIFY(!back.shape.stroke.isValid());
+        // Une valeur hors bornes est ramenée, une clé absente garde le départ
+        settings.setValue(QStringLiteral("tools/patternScale"), 99999);
+        settings.remove(QStringLiteral("tools/mixerWet"));
+        ToolState bounded;
+        loadToolSettings(settings, bounded);
+        QCOMPARE(bounded.patternScale, 1000);
+        QCOMPARE(bounded.mixer.wet, 0.8f);
         // Par la fenêtre : fermée avec un pinceau de 61 px, la suivante le retrouve
         MainWindow::keepToolSettings = true;
         {
@@ -2498,6 +2841,44 @@ private slots:
         QVERIFY(hiddenDelete && hiddenDelete->isHidden());
         // Gardés d'une séance à l'autre
         QCOMPARE(QSettings().value(QStringLiteral("toolPresets/list")).toList().size(), 2);
+        // Trier par outil : l'ordre de Photoshop puis les noms ; un ajout prend sa place (PhotoCraft 12f7c21dbc)
+        lib.add({QStringLiteral("Recadrage"), Tool::Crop, {}, std::nullopt});
+        lib.add({QStringLiteral("acier"), Tool::Brush, {}, std::nullopt});
+        lib.setSortByTool(true);
+        lib.add({QStringLiteral("Soin"), Tool::Healing, {}, std::nullopt});
+        QStringList order;
+        for (const ToolPreset& p : lib.presets()) order << p.name;
+        QCOMPARE(order, QStringList({QStringLiteral("Soin"), QStringLiteral("Recadrage"), QStringLiteral("acier"), QStringLiteral("Vert doux"), QStringLiteral("Baguette 90")}));
+        {
+            QMenu menu;
+            panel->fillMenu(menu);
+            QCOMPARE(menu.actions().size(), 10);
+            QVERIFY(menu.actions().at(4)->isChecked());
+            menu.actions().at(6)->trigger(); // ceux de l'outil actif
+            QVERIFY(panel->currentOnly()->isChecked());
+            menu.actions().at(5)->trigger();
+        }
+        lib.setSortByTool(false);
+        lib.remove(1);
+        lib.remove(1);
+        lib.remove(0);
+        // Le coin du sélecteur change sa taille, gardée
+        {
+            QWidget* list = pickerList->defaultWidget();
+            picker->menu()->popup(w.mapToGlobal(QPoint(20, 60)));
+            QWidget* grip = list->findChild<QWidget*>(QStringLiteral("toolPresetGrip"));
+            const QSize before = list->size();
+            QTest::mousePress(grip, Qt::LeftButton, {}, QPoint(5, 5));
+            QTest::mouseMove(grip, QPoint(45, 35));
+            QMouseEvent move(QEvent::MouseMove, QPointF(45, 35), grip->mapToGlobal(QPointF(45, 35)), Qt::NoButton, Qt::LeftButton, {});
+            QApplication::sendEvent(grip, &move);
+            QTest::mouseRelease(grip, Qt::LeftButton);
+            QVERIFY(list->width() > before.width() && list->height() > before.height());
+            QVERIFY(picker->menu()->width() >= list->width());
+            QCOMPARE(QSettings().value(QStringLiteral("toolPresets/pickerSize")).toSize(), list->size());
+            picker->menu()->close();
+            QSettings().remove(QStringLiteral("toolPresets/pickerSize"));
+        }
         // Supprimer
         panel->list()->setCurrentRow(0);
         panel->findChild<QToolButton*>(QStringLiteral("toolPresetDelete"))->click();
@@ -2589,6 +2970,7 @@ private slots:
         w.setTool(Tool::Brush);
         w.tools().brush.smoothing.amount = 0;
         w.tools().brush.size = 4;
+        w.tools().brush.hardness = 1;
         w.tools().foreground = QColor(0, 0, 255);
         const QPointF right = canvas->fromDoc({190, 50});
         QTest::mouseClick(canvas, Qt::LeftButton, {}, QPoint(int(canvas->width() - right.x()), int(right.y())));
@@ -2703,11 +3085,72 @@ private slots:
         QTest::mousePress(canvas, Qt::LeftButton, {}, at(99, 38));
         for (int y = 45; y <= 102; y += 5) QTest::mouseMove(canvas, at(99, y));
         QTest::mouseRelease(canvas, Qt::LeftButton, {}, at(99, 102));
-        QCOMPARE(s->history().label(s->history().index()), QStringLiteral("Outil Supprimer"));
+        QCOMPARE(s->history().label(s->history().index()), QStringLiteral("Outil Retirer"));
         const img::Rgba8 p = d.layer(0).pixels.pixel(99, 70);
         QVERIFY(std::abs(p.r - 200) <= 6 && std::abs(p.b - 120) <= 6);
         // Hors du trait, rien n'a changé
         QVERIFY(d.layer(0).pixels.pixel(10, 10) == (img::Rgba8{200, 180, 120, 255}));
+    }
+
+    // « Supprimer après chaque trait » décoché : les traits attendent Entrée ; Alt ou « Soustraire » en retire, Annuler
+    // reprend le dernier, Échap les abandonne ; « Créer un nouveau calque » (PhotoCraft #12543 à #12546, #12549)
+    void removeWaitingStrokes()
+    {
+        MainWindow w;
+        w.resize(1500, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(200, 140, true);
+        QTRY_VERIFY(canvas->width() > 50);
+        Session* s = canvas->session();
+        img::Document& d = s->doc();
+        d.layer(0).pixels.fillRect({0, 0, 200, 140}, {200, 180, 120, 255});
+        for (int x : {40, 100, 160}) d.layer(0).pixels.fillRect({x, 60, 10, 10}, {20, 20, 20, 255});
+        s->notifyPixels(QRect(0, 0, 200, 140));
+        s->commit(QStringLiteral("Pinceau"));
+        w.setTool(Tool::Remove);
+        const auto button = [&](const char* name) { return w.findChild<QAbstractButton*>(QLatin1String(name)); };
+        QVERIFY(button("removeEach")->isChecked() && !button("removeNewLayer")->isChecked() && !button("removeApply")->isEnabled());
+        QCOMPARE(w.findChild<QSpinBox*>(QStringLiteral("removeOverlayOpacity"))->value(), 50);
+        QCOMPARE(w.tools().remove.overlay, QColor(0xEC, 0x5A, 0xAA));
+        w.tools().remove.brush.size = 20;
+        const auto at = [&](double x, double y) { return canvas->fromDoc({x, y}).toPoint(); };
+        const auto dark = [&](int layer, int x) { return d.layer(layer).pixels.pixel(x, 65).r < 60; };
+        const int states = s->history().index();
+        button("removeSubtract")->click();
+        QTest::mouseClick(canvas, Qt::LeftButton, {}, at(45, 65)); // rien à soustraire
+        QCOMPARE(canvas->removeWaiting(), 0);
+        button("removeAdd")->click();
+        button("removeEach")->click();
+        for (int x : {45, 105, 165}) QTest::mouseClick(canvas, Qt::LeftButton, {}, at(x, 65));
+        QVERIFY(canvas->removeWaiting() == 3 && dark(0, 45) && s->history().index() == states);
+        QVERIFY(button("removeApply")->isEnabled() && !button("removeEach")->isEnabled());
+        // L'incrustation teinte la zone peinte, pas l'image
+        QVERIFY(canvas->grab().toImage().pixelColor(at(45, 73)) != canvas->grab().toImage().pixelColor(at(45, 100)));
+        w.command(QStringLiteral("edit.undo"))->trigger(); // le dernier trait
+        QVERIFY(canvas->removeWaiting() == 2 && s->history().index() == states);
+        QTest::mouseClick(canvas, Qt::LeftButton, Qt::AltModifier, at(105, 65)); // Alt : soustrait
+        QCOMPARE(canvas->removeWaiting(), 3);
+        QTest::keyClick(canvas, Qt::Key_Return);
+        QVERIFY(canvas->removeWaiting() == 0 && s->history().index() == states + 1);
+        QVERIFY(!dark(0, 45) && dark(0, 105) && dark(0, 165)); // un seul état ; le soustrait est resté
+        // Échap, puis un changement d'outil, abandonnent les traits
+        QTest::mouseClick(canvas, Qt::LeftButton, {}, at(105, 65));
+        QTest::keyClick(canvas, Qt::Key_Escape);
+        QCOMPARE(canvas->removeWaiting(), 0);
+        QTest::mouseClick(canvas, Qt::LeftButton, {}, at(105, 65));
+        w.setTool(Tool::Brush);
+        QVERIFY(canvas->removeWaiting() == 0 && dark(0, 105));
+        // Sur un nouveau calque : celui du dessous ne change pas
+        w.setTool(Tool::Remove);
+        button("removeEach")->click();
+        button("removeNewLayer")->click();
+        QTest::mouseClick(canvas, Qt::LeftButton, {}, at(105, 65));
+        QCOMPARE(d.layerCount(), 2);
+        QCOMPARE(QString::fromStdString(d.layer(1).name), QStringLiteral("Modifications de l'outil Retirer"));
+        QVERIFY(dark(0, 105) && d.layer(1).pixels.pixel(105, 65).a == 255 && !dark(1, 105) && d.layer(1).pixels.pixel(10, 10).a == 0);
+        s->markSaved(QStringLiteral("/tmp/essai.png"));
+        w.close();
     }
 
     void contentAwareMove()
@@ -2743,6 +3186,38 @@ private slots:
         QTest::mouseMove(canvas, at(145, 55));
         QTest::mouseRelease(canvas, Qt::LeftButton, {}, at(145, 55));
         QVERIFY(d.layer(0).pixels.pixel(45, 55).r > 200 && d.layer(0).pixels.pixel(145, 55).r > 200);
+    }
+
+    void contentMoveAndPatchOptions()
+    {
+        // Champs, plages et valeurs de départ de PhotoCraft (retouch_ui/bar/heal.rs)
+        MainWindow w;
+        w.resize(1400, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        w.newDocument(60, 40, true);
+        const auto box = [&](const char* name) { return w.findChild<QSpinBox*>(QLatin1String(name)); };
+        const auto is = [](const QSpinBox* b, int low, int high, int value) {
+            return b && b->isEnabled() && b->minimum() == low && b->maximum() == high && b->value() == value;
+        };
+        w.setTool(Tool::ContentAwareMove);
+        QVERIFY(is(box("moveStructure"), 1, 7, 4) && is(box("moveColor"), 0, 10, 0));
+        box("moveStructure")->setValue(2);
+        box("moveColor")->setValue(8);
+        QVERIFY(w.tools().patch.structure == 2 && w.tools().patch.color == 8);
+        w.setTool(Tool::Patch);
+        QVERIFY(is(box("patchDiffusion"), 1, 7, 5) && is(box("patchStructure"), 1, 7, 4) && is(box("patchColor"), 0, 10, 0));
+        QVERIFY(box("patchDiffusion")->isVisible() && !box("patchStructure")->isVisible());
+        box("patchDiffusion")->setValue(3);
+        w.findChild<QCheckBox*>(QStringLiteral("patchTransparent"))->setChecked(true);
+        QVERIFY(w.tools().patch.diffusion == 3 && w.tools().patch.transparent);
+        // Selon le contenu : Structure et Couleur remplacent les réglages de la pièce normale
+        w.tools().patch.contentAware = true;
+        w.setTool(Tool::ContentAwareMove);
+        w.setTool(Tool::Patch);
+        QVERIFY(!box("patchDiffusion")->isVisible() && box("patchStructure")->isVisible());
+        box("patchColor")->setValue(6);
+        QVERIFY(w.tools().patch.patchColor == 6 && w.tools().patch.color == 8);
     }
 
     void patchTool()
@@ -2872,6 +3347,22 @@ private slots:
         QVERIFY(withOverlay != without);
         c.overlay.show = true;
         c.overlay.clipped = true;
+        {
+            // Ecrêtée : à travers la pointe, pleine au centre malgré l'opacité de l'outil, douce au bord
+            const img::BrushSettings kept = c.brush;
+            c.brush.size = 30;
+            c.brush.hardness = 0;
+            c.brush.opacity = 0.1f;
+            c.overlay.opacity = 100;
+            const auto seen = [&](double x) { return canvas->grab().toImage().pixelColor(at(x, 30)); };
+            c.overlay.show = false;
+            const QColor middle = seen(84.5), edge = seen(95.5);
+            c.overlay.show = true;
+            const double full = std::abs(seen(82.5).redF() - middle.redF()) + std::abs(seen(82.5).greenF() - middle.greenF());
+            const double soft = std::abs(seen(95.5).redF() - edge.redF()) + std::abs(seen(95.5).greenF() - edge.greenF());
+            QVERIFY2(full > 0.5 && soft > 0.01 && soft < full * 0.9, qPrintable(QStringLiteral("%1 %2").arg(full).arg(soft)));
+            c.brush = kept;
+        }
         // Ignorer les calques de réglage : sous un Négatif, avec « Tous les calques », le rouge reste rouge
         {
             auto* timer = new QTimer;
@@ -2980,7 +3471,461 @@ private slots:
         QTest::mouseClick(canvas, Qt::LeftButton, {}, at(20, 30));
         QCOMPARE(s->history().label(s->history().index()), QStringLiteral("Gomme"));
         QVERIFY(d.layer(0).pixels.pixel(20, 30) == (img::Rgba8{255, 255, 255, 255}));
+        // Aérographe, pointeur immobile : l'état revient de plus en plus, et la pointe lissée rattrape le pointeur sous
+        // « Rattrapage du trait » seulement (PhotoCraft #17807 et 6075d9d2a7) ; sans aérographe, rien
+        const auto held = [&](Tool tool, bool air, bool catchUp) {
+            d.layer(0).pixels.fillRect({0, 0, 100, 60}, {0, 0, 255, 255});
+            s->notifyPixels(QRect(0, 0, 100, 60));
+            w.setTool(tool);
+            img::BrushSettings& b = w.tools().activeBrush();
+            b.size = 20;
+            b.hardness = 1;
+            b.flow = 0.1f;
+            b.buildUp = air;
+            b.smoothing.enabled = true;
+            b.smoothing.amount = 0.5f;
+            b.smoothing.catchUp = catchUp;
+            b.smoothing.pulledString = false;
+            QTest::mousePress(canvas, Qt::LeftButton, {}, at(10, 30));
+            QTest::mouseMove(canvas, at(50, 30));
+            const int before = d.layer(0).pixels.pixel(50, 30).r;
+            QTest::qWait(1200);
+            const int first = d.layer(0).pixels.pixel(50, 30).r;
+            QTest::qWait(500);
+            const int second = d.layer(0).pixels.pixel(50, 30).r;
+            b.smoothing.catchUpOnEnd = false;
+            QTest::mouseRelease(canvas, Qt::LeftButton, {}, at(50, 30));
+            return std::array<int, 3>{before, first, second};
+        };
+        for (const Tool tool : {Tool::HistoryBrush, Tool::Eraser}) {
+            const auto r = held(tool, true, true);
+            QCOMPARE(r[0], 0);
+            QVERIFY2(r[1] > 0 && r[2] > r[1], qPrintable(QStringLiteral("%1 %2").arg(r[1]).arg(r[2])));
+            QCOMPARE(held(tool, true, false)[2], 0);
+        }
         w.tools().eraseToHistory = false;
+    }
+
+    // Mode « Derrière » du Tampon de duplication et de la Forme d'historique : seuls les pixels transparents sont peints
+    void behindCloneAndHistory()
+    {
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(100, 60, false);
+        QTRY_VERIFY(canvas->width() > 50);
+        Session* s = canvas->session();
+        img::Document& d = s->doc();
+        const img::Rgba8 red{255, 0, 0, 255}, blue{0, 0, 255, 255};
+        const auto at = [&](double x, double y) { return canvas->fromDoc({x, y}).toPoint(); };
+        d.layer(0).pixels.fillRect({0, 0, 30, 60}, red);
+        d.layer(0).pixels.fillRect({60, 0, 10, 60}, blue);
+        s->notifyPixels(QRect(0, 0, 100, 60));
+        // La liste du Tampon propose « Derrière », pas « Effacer »
+        w.setTool(Tool::CloneStamp);
+        w.tools().clone.brush.size = 16;
+        w.tools().clone.brush.hardness = 1;
+        w.tools().clone.brush.mode = img::BlendMode::Behind;
+        QTest::mouseClick(canvas, Qt::LeftButton, Qt::AltModifier, at(14, 30));
+        QTest::mouseClick(canvas, Qt::LeftButton, {}, at(60, 30)); // à cheval sur le bleu et le vide
+        QVERIFY(d.layer(0).pixelAt(56, 30) == red);
+        QVERIFY(d.layer(0).pixelAt(63, 30) == blue);
+        w.tools().clone.brush.mode = img::BlendMode::Normal;
+        // Forme d'historique : l'instantané (transparent) ne passe sous rien ; repris d'un état peint, il remplit le vide
+        w.setTool(Tool::HistoryBrush);
+        w.tools().historyBrush.size = 16;
+        w.tools().historyBrush.hardness = 1;
+        w.tools().historyBrush.mode = img::BlendMode::Behind;
+        QTest::mouseClick(canvas, Qt::LeftButton, {}, at(10, 30));
+        QVERIFY(d.layer(0).pixelAt(10, 30) == red); // en mode Normal, il aurait effacé
+        w.tools().historyBrush.mode = img::BlendMode::Normal;
+        QTest::mouseClick(canvas, Qt::LeftButton, {}, at(10, 30));
+        QCOMPARE(int(d.layer(0).pixelAt(10, 30).a), 0);
+        // Pièce : une zone vide est refusée, une zone qui touche un pixel visible ne l'est pas
+        s->combineSelection(img::Mask::rect(100, 60, {80, 10, 10, 10}), img::Mask::Op::Replace, QStringLiteral("Rectangle de sélection"));
+        QVERIFY(s->patchAreaEmpty({}));
+        QVERIFY(!s->patchAreaEmpty({-15, 0}));
+    }
+
+    // Outil Déplacement (PhotoCraft 3509b855ee, f1a96f1c74, 2baad43412, 99cb341cbf) : rectangle de choix de calques, Ctrl
+    // depuis un autre outil, arrière-plan tiré
+    // Survol et limites de l'outil Déplacement (PhotoCraft #11381, #18432, #18433)
+    void moveHoverBounds()
+    {
+        MainWindow w;
+        w.resize(1600, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(64, 64, true);
+        QTRY_VERIFY(canvas->width() > 50);
+        Session* s = canvas->session();
+        const auto hover = [&](double x, double y, Qt::KeyboardModifiers mods = {}) {
+            const QPointF p = canvas->fromDoc({x, y});
+            QMouseEvent move(QEvent::MouseMove, p, canvas->mapToGlobal(p), Qt::NoButton, Qt::NoButton, mods);
+            QEnterEvent enter(p, p, canvas->mapToGlobal(p));
+            QApplication::sendEvent(canvas, &enter);
+            QApplication::sendEvent(canvas, &move);
+        };
+        const auto square = [&](const img::Rect& r) {
+            s->addLayer();
+            s->doc().activeLayer()->pixels.fillRect(r, {255, 0, 0, 255});
+            return s->doc().active();
+        };
+        const int a = square({8, 8, 16, 16}), b = square({0, 0, 32, 32}), top = square({4, 4, 20, 20});
+        w.setTool(Tool::Move);
+        w.tools().move = {};
+        // Le calque actif (en haut) n'est jamais entouré, ni l'arrière-plan
+        hover(10.5, 12);
+        QCOMPARE(canvas->hoverOutline(), QRect());
+        s->setActiveLayer(a);
+        hover(10.6, 12);
+        QCOMPARE(canvas->hoverOutline(), QRect(4, 4, 20, 20));
+        hover(50, 50);
+        QCOMPARE(canvas->hoverOutline(), QRect());
+        // Un calque à la position verrouillée est traversé
+        s->doc().layer(top).locks = img::LockPosition;
+        hover(10.5, 12);
+        QCOMPARE(canvas->hoverOutline(), QRect(0, 0, 32, 32));
+        s->doc().layer(top).locks = 0;
+        hover(10.6, 12);
+        // [ : le calque d'en dessous, qu'un clic prend ; parvenu au calque actif, plus rien
+        QTest::keyClick(&w, Qt::Key_BracketLeft);
+        QCOMPARE(canvas->hoverOutline(), QRect(0, 0, 32, 32));
+        QTest::keyClick(&w, Qt::Key_BracketLeft);
+        QCOMPARE(canvas->hoverOutline(), QRect());
+        hover(16, 16);
+        QCOMPARE(canvas->hoverOutline(), QRect(4, 4, 20, 20));
+        QTest::keyClick(&w, Qt::Key_BracketLeft);
+        QTest::mouseClick(canvas, Qt::LeftButton, {}, canvas->fromDoc({16, 16}).toPoint());
+        QCOMPARE(s->doc().active(), b);
+        // Sans Sélection auto : seulement avec Ctrl, ou avec les contrôles de transformation
+        w.tools().move.autoSelect = false;
+        hover(12, 12);
+        QCOMPARE(canvas->hoverOutline(), QRect());
+        hover(12, 12, Qt::ControlModifier);
+        QCOMPARE(canvas->hoverOutline(), QRect(4, 4, 20, 20));
+        w.tools().move.transformControls = true;
+        hover(12, 12);
+        QCOMPARE(canvas->hoverOutline(), QRect(4, 4, 20, 20));
+        w.tools().move.hoverBounds = false;
+        hover(13, 12);
+        QCOMPARE(canvas->hoverOutline(), QRect());
+        // La ligne survolée du panneau Calques, avec le seul outil Déplacement
+        canvas->setPanelHover(a);
+        QCOMPARE(canvas->hoverOutline(), QRect(8, 8, 16, 16));
+        w.setTool(Tool::Brush);
+        hover(14, 12);
+        QCOMPARE(canvas->hoverOutline(), QRect());
+        canvas->setPanelHover(-1);
+        // Un calque pris dans un groupe fermé l'ouvre, sauf si la roue dentée dit non
+        w.setTool(Tool::Move);
+        w.tools().move = {};
+        s->setActiveLayer(top);
+        w.command(QStringLiteral("layer.groupLayers"))->trigger();
+        const int group = s->doc().parentOf(top);
+        QVERIFY(group >= 0);
+        s->setActiveLayer(a);
+        s->setGroupExpanded(group, false);
+        w.tools().move.expandGroup = false;
+        QTest::mouseClick(canvas, Qt::LeftButton, {}, canvas->fromDoc({10, 10}).toPoint());
+        QCOMPARE(s->doc().active(), top);
+        QVERIFY(!s->doc().layer(group).expanded);
+        s->setActiveLayer(a);
+        w.tools().move.expandGroup = true;
+        QTest::mouseClick(canvas, Qt::LeftButton, {}, canvas->fromDoc({10, 10}).toPoint());
+        QCOMPARE(s->doc().active(), top);
+        QVERIFY(s->doc().layer(group).expanded);
+    }
+
+    void moveLayerMarquee()
+    {
+        MainWindow w;
+        w.resize(1600, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(200, 200, true);
+        QTRY_VERIFY(canvas->width() > 50);
+        Session* s = canvas->session();
+        const auto at = [&](double x, double y) { return canvas->fromDoc({x, y}).toPoint(); };
+        const auto drag = [&](QPointF a, QPointF b, Qt::KeyboardModifiers mods = {}) {
+            QTest::mousePress(canvas, Qt::LeftButton, mods, at(a.x(), a.y()));
+            for (const double t : {0.5, 1.0}) {
+                const QPoint p = at(a.x() + (b.x() - a.x()) * t, a.y() + (b.y() - a.y()) * t);
+                QMouseEvent move(QEvent::MouseMove, QPointF(p), canvas->mapToGlobal(QPointF(p)), Qt::NoButton, Qt::LeftButton, mods);
+                QApplication::sendEvent(canvas, &move);
+            }
+            QTest::mouseRelease(canvas, Qt::LeftButton, mods, at(b.x(), b.y()));
+        };
+        const auto square = [&](int x) {
+            s->addLayer();
+            s->doc().activeLayer()->pixels.fillRect({x, 20, 30, 30}, {255, 0, 0, 255});
+            return s->doc().active();
+        };
+        const int a = square(20), b = square(80), c = square(140);
+        w.setTool(Tool::Move);
+        w.tools().move.autoSelect = true;
+        w.tools().move.transformControls = false;
+        // De l'arrière-plan (verrouillé) : le rectangle choisit les calques qu'il touche, sans rien déplacer ; Maj ajoute
+        const int steps = s->history().index();
+        drag({5, 5}, {90, 30});
+        QCOMPARE(s->doc().selectedLayers(), (std::vector<int>{a, b}));
+        QCOMPARE(s->doc().active(), b);
+        QCOMPARE(s->history().index(), steps);
+        drag({150, 100}, {145, 45}, Qt::ShiftModifier);
+        QCOMPARE(s->doc().selectedLayers(), (std::vector<int>{a, b, c}));
+        s->setActiveLayer(a);
+        s->setActiveLayer(c);
+        drag({5, 190}, {30, 180}); // rien de touché : la sélection reste
+        QCOMPARE(s->doc().selectedLayers(), std::vector<int>{c});
+        // Un calque verrouillé ne se prend pas
+        s->doc().layer(a).locks = img::LockPosition;
+        drag({25, 25}, {90, 30});
+        QCOMPARE(s->doc().selectedLayers(), std::vector<int>{b});
+        s->doc().layer(a).locks = 0;
+        // Ctrl depuis la Règle, le Comptage, l'Annotation et le Pinceau : l'outil Déplacement, avec la Sélection automatique
+        // telle qu'elle est
+        for (const Tool t : {Tool::Ruler, Tool::Count, Tool::Note, Tool::Brush}) {
+            w.setTool(t);
+            s->setActiveLayer(c);
+            w.tools().move.autoSelect = true;
+            const int x = img::contentBounds(s->doc().layer(a)).x;
+            drag({30, 30}, {34, 30}, Qt::ControlModifier);
+            QCOMPARE(s->doc().active(), a);
+            QCOMPARE(img::contentBounds(s->doc().layer(a)).x, x + 4);
+            QVERIFY(!canvas->ruler() && s->doc().notes.empty() && s->doc().countGroups.empty());
+            w.tools().move.autoSelect = false;
+            s->setActiveLayer(c);
+            drag({40, 30}, {36, 30}, Qt::ControlModifier);
+            QCOMPARE(s->doc().active(), c);
+            drag({36, 30}, {40, 30}, Qt::ControlModifier);
+            s->setActiveLayer(a);
+            drag({40, 30}, {36, 30}, Qt::ControlModifier);
+        }
+        // L'arrière-plan tiré : on propose de le convertir
+        w.setTool(Tool::Move);
+        s->setActiveLayer(0);
+        QTimer::singleShot(0, [] {
+            auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+            QVERIFY(box);
+            box->defaultButton()->click();
+        });
+        drag({100, 150}, {110, 150});
+        QVERIFY(!s->doc().layer(0).background);
+        QCOMPARE(QString::fromStdString(s->doc().layer(0).name), QStringLiteral("Calque 0"));
+    }
+
+    // Transformation libre : un calque écrêté le reste pendant la transformation (PhotoCraft 0de5b6f5b9)
+    void transformClippedPreview()
+    {
+        MainWindow w;
+        w.resize(1600, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(200, 200, true);
+        QTRY_VERIFY(canvas->width() > 50);
+        Session* s = canvas->session();
+        const auto square = [&](img::Rect r, img::Rgba8 color) {
+            s->addLayer();
+            s->doc().activeLayer()->pixels.fillRect(r, color);
+            return s->doc().active();
+        };
+        const int base = square({40, 40, 60, 60}, {255, 0, 0, 255});
+        const int top = square({80, 40, 60, 60}, {0, 0, 255, 255});
+        s->doc().layer(top).clipped = true;
+        const auto seen = [&](double x, double y) { return canvas->grab().toImage().pixelColor(canvas->fromDoc({x, y}).toPoint() * canvas->devicePixelRatioF()); };
+        w.setTool(Tool::Move);
+        // Le calque écrêté ne se montre qu'à travers sa base
+        QVERIFY(canvas->beginTransform(CanvasWidget::TransformMode::Free));
+        QCOMPARE(seen(90, 70), QColor(Qt::blue));
+        QCOMPARE(seen(120, 90), QColor(Qt::white));
+        canvas->cancelTransform();
+        // La base emporte le calque écrêté, qui reste en place
+        s->setActiveLayer(base);
+        QVERIFY(canvas->beginTransform(CanvasWidget::TransformMode::Free));
+        QCOMPARE(seen(60, 90), QColor(Qt::red));
+        QCOMPARE(seen(90, 70), QColor(Qt::blue));
+        w.tools().transform.x += 30;
+        canvas->update();
+        QCOMPARE(seen(120, 90), QColor(Qt::blue));
+        QCOMPARE(seen(50, 90), QColor(Qt::white));
+        canvas->cancelTransform();
+    }
+
+    // Entrée et Échap des outils de tracé, copier-coller de composants, menus du canevas (PhotoCraft bca19b7cb8…)
+    void pathKeysAndMenus()
+    {
+        MainWindow w;
+        w.resize(1600, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(200, 200, true);
+        QTRY_VERIFY(canvas->width() > 50);
+        Session* s = canvas->session();
+        const auto at = [&](double x, double y) { return canvas->fromDoc({x, y}).toPoint(); };
+        const auto click = [&](double x, double y, Qt::KeyboardModifiers mods = {}) { QTest::mouseClick(canvas, Qt::LeftButton, mods, at(x, y)); };
+        const auto steps = [&] { return s->history().index(); };
+        const auto find = [&](QPointF p, const QString& label) -> std::optional<MainWindow::ContextItem> {
+            for (const auto& it : w.canvasContextItems(p))
+                if (it.label == label) return it;
+            return std::nullopt;
+        };
+        const auto square = [](double x, double y, double size) {
+            img::Subpath q;
+            q.closed = true;
+            q.knots = {img::Knot::corner(x, y), img::Knot::corner(x + size, y), img::Knot::corner(x + size, y + size), img::Knot::corner(x, y + size)};
+            return q;
+        };
+        // Plume : Échap finit et garde le tracé de travail ; Entrée l'oublie sans état d'historique, et le suivant le remplace
+        w.setTool(Tool::Pen);
+        click(20, 20);
+        click(60, 20);
+        QTest::keyClick(canvas, Qt::Key_Escape);
+        QVERIFY(canvas->penSubpath() == -1 && s->activePath() == 0);
+        int before = steps();
+        QTest::keyClick(canvas, Qt::Key_Return);
+        QVERIFY(s->activePath() == -1 && s->paths().size() == 1 && steps() == before);
+        click(30, 90);
+        click(60, 90);
+        QTest::keyClick(canvas, Qt::Key_Return);
+        QVERIFY(s->activePath() == -1 && s->paths().size() == 1 && s->paths()[0].path.subpaths.size() == 1);
+        QVERIFY(std::abs(s->paths()[0].path.subpaths[0].knots[0].anchor.y - 90) < 1);
+        // Un tracé enregistré reste choisi ; Ajout de point : Échap cache ses points, puis l'oublie
+        s->newPath(QStringLiteral("T"));
+        s->pathAt(0)->subpaths = {square(20, 20, 40), square(100, 100, 40)};
+        s->pathEdited(QStringLiteral("essai"));
+        w.setTool(Tool::AddAnchorPoint);
+        QTest::keyClick(canvas, Qt::Key_Escape);
+        QCOMPARE(s->activePath(), 0);
+        QTest::keyClick(canvas, Qt::Key_Escape);
+        QCOMPARE(s->activePath(), -1);
+        // Suppr sans point choisi : le tracé visé s'en va en un état « Supprimer le tracé », le calque reste (PhotoCraft #13203, #13291)
+        const auto last = [&] { return s->history().label(s->history().index()); };
+        s->setActivePath(0);
+        const int layers = s->doc().layerCount();
+        w.setTool(Tool::Pen);
+        QVERIFY(!canvas->deletableTargetPath()); // un tracé enregistré reste avec la Plume
+        for (const Tool t : {Tool::DirectSelection, Tool::PathSelection}) {
+            s->setActivePath(0);
+            w.setTool(t);
+            before = steps();
+            const size_t count = s->paths().size();
+            QTest::keyClick(canvas, Qt::Key_Delete);
+            QVERIFY(s->paths().size() == count - 1 && s->doc().layerCount() == layers && steps() == before + 1);
+            QCOMPARE(last(), QStringLiteral("Supprimer le tracé"));
+            s->undo();
+            QCOMPARE(s->paths().size(), count);
+        }
+        s->addLayer();
+        s->doc().activeLayer()->vmask = img::VectorMask{};
+        s->doc().activeLayer()->vmask->path.subpaths = {square(20, 20, 40)};
+        s->commit(QStringLiteral("essai"));
+        s->setActivePath(Session::kLayerPath);
+        w.setTool(Tool::PathSelection);
+        QVERIFY(!canvas->deletableTargetPath());
+        w.setTool(Tool::DirectSelection);
+        before = steps();
+        QTest::keyClick(canvas, Qt::Key_Backspace);
+        QVERIFY(!s->doc().activeLayer()->vmask && s->doc().layerCount() == layers + 1 && steps() == before + 1);
+        QCOMPARE(last(), QStringLiteral("Supprimer le tracé"));
+        s->undo();
+        QVERIFY(s->doc().activeLayer()->vmask);
+        s->undo();
+        s->undo();
+        QCOMPARE(s->doc().layerCount(), layers);
+        // Sélection de tracé : clic à l'intérieur ; Échap retire les composants, Entrée oublie aussi le tracé
+        s->setActivePath(0);
+        w.setTool(Tool::PathSelection);
+        click(40, 40);
+        QCOMPARE(canvas->selectedComponents(), std::vector<int>{0});
+        click(120, 120, Qt::ShiftModifier);
+        QCOMPARE(canvas->selectedComponents(), (std::vector<int>{0, 1}));
+        click(40, 40, Qt::ShiftModifier);
+        QCOMPARE(canvas->selectedComponents(), std::vector<int>{1});
+        before = steps();
+        QTest::keyClick(canvas, Qt::Key_Escape);
+        QVERIFY(canvas->selectedComponents().empty() && s->activePath() == 0 && steps() == before);
+        click(120, 120);
+        // Copier prend le composant choisi ; Coller l'ajoute sur place, en un état, et le choisit
+        QVERIFY(w.command(QStringLiteral("edit.copy"))->isEnabled());
+        w.command(QStringLiteral("edit.copy"))->trigger();
+        QTRY_VERIFY(w.command(QStringLiteral("edit.paste"))->isEnabled());
+        w.command(QStringLiteral("edit.paste"))->trigger();
+        QCOMPARE(s->pathAt(0)->subpaths.size(), size_t(3));
+        QVERIFY(s->pathAt(0)->subpaths[2] == s->pathAt(0)->subpaths[1]);
+        QCOMPARE(steps(), before + 1);
+        QCOMPARE(s->history().label(steps()), QStringLiteral("Coller"));
+        QCOMPARE(canvas->selectedComponents(), std::vector<int>{2});
+        QTest::keyClick(canvas, Qt::Key_Return);
+        QVERIFY(canvas->selectedComponents().empty() && s->activePath() == -1);
+        // Sans tracé choisi : dans le tracé de travail, qui garde ses composants
+        w.command(QStringLiteral("edit.paste"))->trigger();
+        QVERIFY(s->paths()[static_cast<size_t>(s->activePath())].work);
+        QCOMPARE(s->pathAt(s->activePath())->subpaths.size(), size_t(2));
+        s->undo();
+        // Menu : un composant choisi se remplit seul
+        s->setActivePath(0);
+        click(40, 40);
+        QVERIFY(!find({40, 40}, QStringLiteral("Remplir le tracé…")));
+        QVERIFY(find({40, 40}, QStringLiteral("Remplir le sous-tracé…"))->enabled);
+        QVERIFY(find({40, 40}, QStringLiteral("Supprimer le tracé"))->enabled);
+        QVERIFY(!find({40, 40}, QStringLiteral("Réunir les formes"))->enabled);
+        QVERIFY(s->fillPath(0, {255, 0, 0, 255}, {}, 0, true, nullptr, canvas->selectedComponents()));
+        QVERIFY(s->doc().layer(0).pixels.pixel(40, 40) == (img::Rgba8{255, 0, 0, 255}));
+        QVERIFY(s->doc().layer(0).pixels.pixel(120, 120) == (img::Rgba8{255, 255, 255, 255}));
+        // Lignes de point des outils Ajout et Plume
+        w.setTool(Tool::DeleteAnchorPoint);
+        QVERIFY(find({20, 20}, QStringLiteral("Supprimer le point d'ancrage")));
+        QVERIFY(!find({80, 80}, QStringLiteral("Supprimer le point d'ancrage")));
+        w.setTool(Tool::Pen);
+        find({40, 20}, QStringLiteral("Ajouter un point d'ancrage"))->run();
+        QCOMPARE(s->pathAt(0)->subpaths[0].knots.size(), size_t(5));
+        // Sélection directe : un rectangle tiré dans le vide choisit les points qu'il contient
+        w.setTool(Tool::DirectSelection);
+        QTest::mousePress(canvas, Qt::LeftButton, {}, at(90, 90));
+        QMouseEvent move(QEvent::MouseMove, QPointF(at(150, 110)), canvas->mapToGlobal(QPointF(at(150, 110))), Qt::NoButton, Qt::LeftButton, {});
+        QApplication::sendEvent(canvas, &move);
+        QTest::mouseRelease(canvas, Qt::LeftButton, {}, at(150, 110));
+        QCOMPARE(canvas->pathSelection(), (std::set<std::pair<int, int>>{{1, 0}, {1, 1}, {2, 0}, {2, 1}}));
+        // Calques de forme : un clic de Sélection de tracé les choisit ; copier puis coller remplissage et contour
+        img::ShapeStroke line;
+        line.width = 3;
+        s->setActivePath(-1);
+        s->newShapeLayer({{square(10, 10, 60), square(30, 30, 20)}}, {255, 0, 0, 255}, QStringLiteral("F1"), line);
+        s->newShapeLayer({{square(120, 20, 40)}}, {0, 0, 255, 255}, QStringLiteral("F2"));
+        const int f1 = s->doc().active() - 1;
+        w.setTool(Tool::PathSelection);
+        click(20, 20);
+        QCOMPARE(s->doc().active(), f1);
+        QCOMPARE(canvas->selectedComponents(), std::vector<int>{0});
+        find({20, 20}, QStringLiteral("Copier le remplissage"))->run();
+        find({20, 20}, QStringLiteral("Copier le contour complet"))->run();
+        find({20, 20}, QStringLiteral("Soustraire la forme du premier plan"))->run();
+        QVERIFY(s->doc().layer(f1).vmask->path.subpaths[1].op == img::PathOp::Subtract);
+        click(140, 40);
+        QCOMPARE(s->doc().active(), f1 + 1);
+        QVERIFY(!find({140, 40}, QStringLiteral("Copier le contour complet"))->enabled);
+        find({140, 40}, QStringLiteral("Coller le remplissage"))->run();
+        find({140, 40}, QStringLiteral("Coller le contour complet"))->run();
+        QVERIFY(s->doc().layer(f1 + 1).fill->color == s->doc().layer(f1).fill->color);
+        QCOMPARE(s->doc().layer(f1 + 1).stroke->width, 3.f);
+        // Outils de forme : le Rectangle n'a pas de menu sur une forme, le Polygone si
+        w.setTool(Tool::Rectangle);
+        QVERIFY(w.canvasContextItems({140, 40}).empty());
+        QVERIFY(find({100, 180}, QStringLiteral("Pixelliser le calque")));
+        w.setTool(Tool::Polygon);
+        QVERIFY(find({140, 40}, QStringLiteral("Créer une sélection…"))->enabled);
+        // Échap sans rien en cours : la vue tournée, puis la sélection ; le Pinceau garde la sélection
+        s->selectAll();
+        canvas->setViewAngle(30);
+        QTest::keyClick(canvas, Qt::Key_Escape);
+        QVERIFY(canvas->viewAngle() == 0 && s->doc().hasSelection());
+        w.setTool(Tool::Brush);
+        QTest::keyClick(canvas, Qt::Key_Escape);
+        QVERIFY(s->doc().hasSelection());
+        w.setTool(Tool::Rectangle);
+        QTest::keyClick(canvas, Qt::Key_Escape);
+        QVERIFY(!s->doc().hasSelection());
     }
 
     void pathTools()
@@ -3120,6 +4065,30 @@ private slots:
         s->combineSelection(img::Mask::rect(d.width(), d.height(), {20, 20, 40, 30}), img::Mask::Op::Replace, QStringLiteral("Rectangle de sélection"));
         QVERIFY(s->fill({255, 0, 0, 255}, img::FillOptions{}, QStringLiteral("Remplir")));
         s->deselect();
+        // Déplacement, Alt + clic droit : le calque sous le pointeur, sans menu (PhotoCraft f347c4c75a)
+        w.setTool(Tool::Move);
+        s->setActiveLayer(0);
+        {
+            const QPoint at = canvas->fromDoc({30, 30}).toPoint();
+            QContextMenuEvent alt(QContextMenuEvent::Mouse, at, canvas->mapToGlobal(at), Qt::AltModifier);
+            QApplication::sendEvent(canvas, &alt);
+        }
+        QCOMPARE(d.active(), layer);
+        // Hors du canevas, un calque qui y a des pixels se choisit ; le fond, non (PhotoCraft cab158ddc1)
+        d.layer(layer).pixels.fillRect({-20, 0, 10, 10}, {0, 255, 0, 255});
+        QCOMPARE(s->layerAt({-15, 5}, false), layer);
+        QCOMPARE(s->layerAt({-30, 5}, false), -1);
+        d.layer(layer).pixels.fillRect({-20, 0, 10, 10}, {0, 0, 0, 0});
+        // Forme personnalisée : le clic droit ouvre le sélecteur de formes au pointeur (PhotoCraft 76638957cf)
+        w.setTool(Tool::CustomShape);
+        {
+            const QPoint at = canvas->fromDoc({30, 30}).toPoint();
+            emit canvas->contextMenuRequested({30, 30}, canvas->mapToGlobal(at));
+            auto* popup = QApplication::activePopupWidget();
+            QVERIFY(popup && popup->findChild<QWidget*>(QStringLiteral("customShapePicker")));
+            popup->close();
+        }
+        w.setTool(Tool::Move);
         using P = LayersPanel::MenuPart;
         const auto labels = [&](const std::vector<MainWindow::ContextItem>& items) {
             w.contextChoice_ = QStringLiteral("\x01"); // aucune entrée de ce nom : le menu n'est pas ouvert
@@ -3235,9 +4204,8 @@ private slots:
         h->setValue(h->value() + 400);
         QCOMPARE(canvas->toDoc({100, 100}).x(), before.x() + 400 / 8.0);
         v->setValue(v->maximum());
-        // En bas de la barre, le bas de l'image est au bas de la vue
-        const int t = canvas->style()->pixelMetric(QStyle::PM_ScrollBarExtent, nullptr, canvas);
-        QCOMPARE(qRound(canvas->fromDoc({0, 300}).y()), canvas->height() - t);
+        // En bas de la barre, il reste 100 pixels d'image en haut de la vue (PhotoCraft 42820ae13a)
+        QCOMPARE(qRound(canvas->fromDoc({0, 300}).y()), 100);
         // La molette fait suivre la barre
         const int hv = v->value();
         QWheelEvent wheel(QPointF(100, 100), canvas->mapToGlobal(QPointF(100, 100)), QPoint(), QPoint(0, 120), Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
@@ -3322,6 +4290,19 @@ private slots:
         w.command(QStringLiteral("view.pixelAspectRatio.custom"))->trigger();
         QCOMPARE(c->viewStretch(), 1.25);
         QVERIFY(!w.command(QStringLiteral("view.pixelAspectRatio.anamorphic2To1"))->isChecked());
+        // Enregistré dans le sous-menu, coché ; il revient d'un clic
+        const auto saved = [&]() -> QAction* {
+            for (QAction* a : w.findChildren<QAction*>())
+                if (a->text() == QStringLiteral("Format des pixels personnalisé (1,25)")) return a;
+            return nullptr;
+        };
+        QVERIFY(saved() && saved()->isChecked());
+        w.command(QStringLiteral("view.pixelAspectRatio.square"))->trigger();
+        QVERIFY(!saved()->isChecked());
+        saved()->trigger();
+        QCOMPARE(c->pixelAspect(), 1.25);
+        QVERIFY(saved()->isChecked());
+        QSettings().remove(QStringLiteral("view/pixelAspects"));
     }
 
     void textAntialiasModes()
@@ -3359,6 +4340,280 @@ private slots:
         QApplication::processEvents();
         QVERIFY(w.command(QStringLiteral("type.antiAlias.windowsLcd"))->isChecked());
         QVERIFY(!w.command(QStringLiteral("type.antiAlias.windows"))->isChecked());
+    }
+
+    // Règles de mise en page du moteur de texte de PhotoCraft
+    void textLayoutRules()
+    {
+        const auto span = [](const TextLayoutInfo& i, size_t l = 0) { return i.lines[l].carets.back() - i.lines[l].carets.front(); };
+        img::TextContent t;
+        t.text = "Hillo";
+        t.size = 200;
+        // Faux gras : chaque caractère avance de 55/2048 de cadratin de plus (59/2048 avec le faux italique)
+        const double plain = span(*layoutText(t));
+        t.styles = img::TextContent::FauxBold;
+        const double bold = span(*layoutText(t));
+        QVERIFY2(std::abs(bold - plain - 5 * 200 * 55.0 / 2048) < 1, qPrintable(QString::number(bold - plain)));
+        t.styles |= img::TextContent::FauxItalic;
+        const double slanted = span(*layoutText(t));
+        QVERIFY2(std::abs(slanted - bold - 5 * 200 * 4.0 / 2048) < 1, qPrintable(QString::number(slanted - bold)));
+        // L'approche passe par l'échelle horizontale, comme les avances
+        t.styles = 0;
+        t.hscale = 50;
+        const double half = span(*layoutText(t));
+        t.tracking = 100;
+        const double tracked = span(*layoutText(t));
+        QVERIFY2(std::abs(tracked - half - 5 * 200 * 0.1 * 0.5) < 1, qPrintable(QString::number(tracked - half)));
+        t.tracking = 0;
+        // Échelle horizontale 0 % : plus de caractères ni d'avance, sans perdre le texte ; un fichier la garde
+        t.hscale = 0;
+        t.text = "a\tb";
+        const auto none = layoutText(t);
+        for (double c : none->lines[0].carets) QVERIFY(std::isfinite(c));
+        QCOMPARE(span(*none), 0.0);
+        QVERIFY(textOutline(t).empty());
+        img::Layer layer;
+        layer.text = std::make_shared<const img::TextContent>(t);
+        renderTextLayer(layer);
+        QVERIFY(!layer.hasPixels() || img::contentBounds(layer).empty());
+        const std::vector<uint8_t> bytes = img::encodeText(t);
+        QCOMPARE(img::decodeText(bytes.data(), bytes.size())->hscale, 0.f);
+        // Cadre : la première ligne pose le haut du « d » contre le bord ; une ligne reste tant que sa base y est
+        t = {};
+        t.size = 35;
+        t.text = "d";
+        t.box = true;
+        t.boxW = 300;
+        t.boxH = 91.3;
+        const double top = (*textOutline(t).controlBounds())[1];
+        QVERIFY2(std::abs(top) < 1, qPrintable(QString::number(top)));
+        t.text = "un\ndeux\ntrois"; // trois lignes de 35 pt dans 91,3 pt (cas de PhotoCraft)
+        t.leading = 31;
+        QCOMPARE(layoutText(t)->shownLines, 3);
+        t.boxH = layoutText(t)->lines[2].base - 1;
+        QCOMPARE(layoutText(t)->shownLines, 2);
+    }
+
+    void textJustification()
+    {
+        // Maj + Entrée termine une ligne sans finir le paragraphe : justifiée, elle remplit le cadre
+        img::TextContent t;
+        t.size = 20;
+        t.box = true;
+        t.boxW = 300;
+        t.boxH = 400;
+        t.spaceAfter = 10;
+        t.justify = img::TextContent::Justify::LastLeft;
+        t.text = "one two\u2028three four";
+        const auto right = [](const TextLayoutInfo& i, size_t l) { return i.lines[l].carets.back(); };
+        auto info = layoutText(t);
+        QCOMPARE(info->lines.size(), size_t(2));
+        QVERIFY2(std::abs(right(*info, 0) - 300) < 1, qPrintable(QString::number(right(*info, 0))));
+        QVERIFY(right(*info, 1) < 200); // la dernière ligne du paragraphe reste telle quelle
+        QVERIFY(std::abs(info->lines[1].base - info->lines[0].base - 24) < 0.01); // pas d'espace de paragraphe
+        // Seuls les espaces grandissent : le premier mot garde sa largeur
+        img::TextContent left = t;
+        left.justify = img::TextContent::Justify::None;
+        const auto ragged = layoutText(left);
+        QVERIFY(std::abs(info->lines[0].carets[3] - ragged->lines[0].carets[3]) < 0.1);
+        // Le retrait de première ligne compte : la ligne finit au bord
+        t.indentFirst = 20;
+        info = layoutText(t);
+        QVERIFY(std::abs(info->lines[0].carets.front() - 20) < 0.1 && std::abs(right(*info, 0) - 300) < 1);
+        t.indentFirst = 0;
+        // Un seul mot : rien à élargir ; dernière ligne à droite, puis tout justifié
+        t.text = "one\u2028three four";
+        QVERIFY(right(*layoutText(t), 0) < 100);
+        t.justify = img::TextContent::Justify::LastRight;
+        QVERIFY(std::abs(right(*layoutText(t), 1) - 300) < 1);
+        t.justify = img::TextContent::Justify::All;
+        QVERIFY(std::abs(right(*layoutText(t), 1) - 300) < 1);
+        // Une ligne coupée par le cadre, puis la dernière
+        t.justify = img::TextContent::Justify::LastLeft;
+        t.boxW = 120;
+        t.text = "un deux trois quatre cinq";
+        info = layoutText(t);
+        QVERIFY(info->lines.size() >= 2);
+        QVERIFY2(std::abs(right(*info, 0) - 120) < 8, qPrintable(QString::number(right(*info, 0)))); // l'espace de fin dépasse
+        QVERIFY(right(*info, info->lines.size() - 1) < 119);
+        // En vertical, le retour forcé change de colonne, sans caractère dessiné
+        t = {};
+        t.vertical = true;
+        t.text = "ab\u2028c";
+        info = layoutText(t);
+        QCOMPARE(info->lines.size(), size_t(2));
+        QCOMPARE(info->glyphs.size(), size_t(3));
+    }
+
+    void textEmojiAndCjk()
+    {
+        // Métrique : largeurs proportionnelles des polices japonaises (palt) ; 0 : cases pleines
+        for (const QString& f : QFontDatabase::families(QFontDatabase::Japanese)) {
+            const QRawFont raw = QRawFont::fromFont(QFont(f));
+            if (!raw.fontTable("GPOS").contains("palt") || !raw.supportsCharacter(QChar(0x3002))) continue;
+            img::TextContent t;
+            t.family = f.toStdString();
+            t.text = "月。日、";
+            t.size = 100;
+            const double metrics = layoutText(t)->lines[0].carets.back();
+            t.kerning = img::TextContent::Kerning::Zero;
+            const double full = layoutText(t)->lines[0].carets.back();
+            QVERIFY2(std::abs(full - 400) < 2 && metrics < full - 50, qPrintable(QStringLiteral("%1 %2 %3").arg(f).arg(metrics).arg(full)));
+            break;
+        }
+        // Un emoji composé est un seul caractère : une case en vertical, dessiné en couleur, aussi en faux gras
+        img::TextContent t;
+        t.text = "a👩‍👧e\u0301";
+        t.size = 60;
+        t.vertical = true;
+        QCOMPARE(layoutText(t)->glyphs.size(), size_t(3));
+        if (!QFontDatabase::families().contains(QStringLiteral("Noto Color Emoji"))) return;
+        for (int k = 0; k < 6; ++k) { // tel quel, faux gras, vertical, déformé, faux italique, sans lissage
+            t = {};
+            t.text = "😀";
+            t.size = 60;
+            t.m = {1, 0, 0, 1, 20, 100};
+            t.vertical = k == 2;
+            if (k == 1) t.styles = img::TextContent::FauxBold;
+            if (k == 3) t.warpStyle = static_cast<uint8_t>(img::WarpStyle::Arc);
+            if (k == 4) t.styles = img::TextContent::FauxItalic;
+            if (k == 5) t.antialias = img::TextContent::AntiAlias::None;
+            img::Layer layer;
+            layer.text = std::make_shared<const img::TextContent>(t);
+            renderTextLayer(layer);
+            const img::Rect b = img::contentBounds(layer);
+            QImage im(std::max(1, b.w), std::max(1, b.h), QImage::Format_RGBA8888_Premultiplied);
+            im.fill(Qt::transparent);
+            if (!b.empty()) layer.pixels.readRect(b.translated(-layer.x, -layer.y), im.bits(), im.bytesPerLine());
+            int yellow = 0;
+            for (int y = 0; y < im.height(); ++y)
+                for (int x = 0; x < im.width(); ++x) {
+                    const QColor c = im.pixelColor(x, y);
+                    yellow += c.red() > 180 && c.green() > 120 && c.blue() < 100;
+                }
+            QVERIFY2(yellow > 300, qPrintable(QStringLiteral("cas %1 : %2").arg(k).arg(yellow)));
+        }
+    }
+
+    // Un style par plage de caractères : mise en page (interlignage le plus grand de la ligne, décalage), couleurs, contours
+    void textStyleRanges()
+    {
+        const auto draw = [](const img::TextContent& t) {
+            img::Layer layer;
+            layer.text = std::make_shared<const img::TextContent>(t);
+            renderTextLayer(layer);
+            QImage im(400, 260, QImage::Format_RGBA8888_Premultiplied);
+            im.fill(Qt::transparent);
+            layer.pixels.readRect(img::Rect{0, 0, 400, 260}.translated(-layer.x, -layer.y), im.bits(), im.bytesPerLine());
+            return im;
+        };
+        const auto count = [](const QImage& im, const std::function<bool(QColor)>& ok) {
+            int n = 0;
+            for (int y = 0; y < im.height(); ++y)
+                for (int x = 0; x < im.width(); ++x) n += ok(im.pixelColor(x, y));
+            return n;
+        };
+        const auto red = [](QColor c) { return c.alpha() > 200 && c.red() > 200 && c.green() < 40 && c.blue() < 40; };
+        const auto black = [](QColor c) { return c.alpha() > 200 && c.red() < 40; };
+        img::TextContent t;
+        t.text = "AVHH\nHH\nHH";
+        t.size = 40;
+        t.m = {1, 0, 0, 1, 20, 60};
+        const auto plain = layoutText(t);
+        const QImage before = draw(t);
+        // Une plage de la même allure : les mêmes pixels (la couleur ne coupe pas le crénage)
+        img::TextContent same = t;
+        same.restyle(1, 2, [](img::CharStyle& s) { s.color = {0, 0, 0.0001f}; });
+        QCOMPARE(layoutText(same)->lines[0].carets, plain->lines[0].carets);
+        QVERIFY(draw(same) == before);
+        // Corps : interlignage automatique de 120 % du plus grand corps de la ligne, posé au-dessus d'elle
+        img::TextContent big = t;
+        big.restyle(6, 7, [](img::CharStyle& s) { s.size = 80; });
+        const auto info = layoutText(big);
+        QCOMPARE(info->lines[0].base, 0.0);
+        QVERIFY(std::abs(info->lines[1].base - 96) < 1e-3 && std::abs(info->lines[2].base - 144) < 1e-3);
+        const double small = info->lines[1].carets[1], large = info->lines[1].carets[2] - small;
+        QVERIFY2(std::abs(large - 2 * small) < 1, qPrintable(QStringLiteral("%1 %2").arg(small).arg(large)));
+        // Couleur, faux gras, faux italique et décalage d'une seule plage
+        for (int k = 0; k < 6; ++k) {
+            img::TextContent one = t;
+            one.text = "HHHH";
+            one.restyle(2, 3, [k](img::CharStyle& s) {
+                s.color = {1, 0, 0};
+                if (k == 1) s.styles = img::CharStyle::FauxBold;
+                if (k == 2) s.styles = img::CharStyle::FauxItalic;
+                if (k == 3) s.baselineShift = 20;
+                if (k == 4) s.styles = img::CharStyle::FauxBold | img::CharStyle::FauxItalic | img::CharStyle::Underline;
+            });
+            if (k == 5) one.warpStyle = static_cast<uint8_t>(img::WarpStyle::Arc);
+            const QImage im = draw(one);
+            const int r = count(im, red), b = count(im, black);
+            QVERIFY2(r > 150 && b > 2 * r * (k == 1 || k == 4 ? 0.5 : 0.8), qPrintable(QStringLiteral("cas %1 : %2 %3").arg(k).arg(r).arg(b)));
+            int top = im.height(), all = im.height();
+            for (int y = im.height() - 1; y >= 0; --y)
+                for (int x = 0; x < im.width(); ++x) {
+                    if (red(im.pixelColor(x, y))) top = y;
+                    if (black(im.pixelColor(x, y))) all = y;
+                }
+            if (k == 0) QVERIFY(std::abs(top - all) <= 1);
+            if (k == 3) QVERIFY2(std::abs(all - top - 20) <= 1, qPrintable(QStringLiteral("%1 %2").arg(top).arg(all)));
+            // Contours : la même place que les pixels
+            const auto bounds = textOutline(one).controlBounds();
+            if (k == 3) QVERIFY(bounds && std::abs((*bounds)[1] - top) <= 2);
+        }
+        // Point d'insertion et sélection au décalage du caractère d'avant
+        img::TextContent up = t;
+        up.text = "HHHH";
+        up.restyle(1, 2, [](img::CharStyle& s) { s.baselineShift = 10; });
+        const auto shifted = layoutText(up);
+        QCOMPARE(caretLine(*shifted, 1).y2() - caretLine(*shifted, 2).y2(), 10.0);
+        QCOMPARE(textRangeRects(*shifted, 1, 2)[0].bottom(), caretLine(*shifted, 2).y2());
+        QCOMPARE(textRangeRects(*shifted, 0, 4)[0].bottom(), caretLine(*shifted, 1).y2());
+        // Crénage manuel : 1/1000 de cadratin après le caractère
+        img::TextContent kern = t;
+        kern.text = "HHHH";
+        const double w = layoutText(kern)->lines[0].carets[4];
+        kern.restyle(1, 2, [](img::CharStyle& s) { s.kern = 500; });
+        QVERIFY2(std::abs(layoutText(kern)->lines[0].carets[4] - w - 20) < 0.1, qPrintable(QString::number(layoutText(kern)->lines[0].carets[4] - w)));
+        // Emoji dans une plage en faux gras, une plage espacée et un texte sans lissage : toujours en couleur
+        if (QFontDatabase::families().contains(QStringLiteral("Noto Color Emoji")))
+            for (int k = 0; k < 4; ++k) {
+                img::TextContent e = t;
+                e.text = "H😀H";
+                e.restyle(1, 5, [k](img::CharStyle& s) {
+                    if (k == 0) s.styles = img::CharStyle::FauxBold;
+                    if (k == 1) s.styles = img::CharStyle::FauxItalic;
+                    if (k == 2) s.tracking = 100;
+                    s.color = {0, 0, 1};
+                });
+                if (k == 3) e.antialias = img::TextContent::AntiAlias::None;
+                const auto l = layoutText(e);
+                const int yellow = count(draw(e), [](QColor c) { return c.red() > 180 && c.green() > 120 && c.blue() < 100; });
+                QVERIFY2(yellow > 200 && l->lines[0].carets[3] - l->lines[0].carets[1] > 35,
+                         qPrintable(QStringLiteral("cas %1 : %2 %3").arg(k).arg(yellow).arg(l->lines[0].carets[3] - l->lines[0].carets[1])));
+            }
+        // Vertical : la colonne prend l'interlignage de son plus grand caractère
+        img::TextContent v = t;
+        v.vertical = true;
+        v.text = "AB\nCD";
+        v.restyle(4, 5, [](img::CharStyle& s) { s.size = 80; });
+        const auto columns = layoutText(v);
+        QVERIFY(std::abs(columns->lines[0].base - columns->lines[1].base - 96) < 1e-3);
+        QVERIFY(columns->glyphs[3].cell.height() > 1.8 * columns->glyphs[2].cell.height());
+        // Conversions : chaque caractère garde son style
+        img::TextContent box = t;
+        box.text = "AAA BBB CCC";
+        box.size = 20;
+        box.box = true;
+        box.boxW = 100;
+        box.boxH = 200;
+        box.restyle(4, 7, [](img::CharStyle& s) { s.color = {1, 0, 0}; });
+        QVERIFY(layoutText(box)->lines.size() > 1);
+        const img::TextContent point = toPointText(box);
+        const size_t at = point.text.find("BBB");
+        QVERIFY(point.text.find('\n') != std::string::npos && point.styleAt(at).color[0] == 1 && point.styleAt(at + 2).color[0] == 1);
+        QVERIFY(point.styleAt(0).color[0] == 0 && point.styleAt(point.text.find('C')).color[0] == 0);
+        QCOMPARE(toParagraphText(point).runs, point.runs);
     }
 
     // Panneau Propriétés d'un calque de forme : section Aspect (fond, contour, épaisseur, type, alignement, extrémités,
@@ -3455,6 +4710,19 @@ private slots:
         b = img::contentBounds(*s->doc().activeLayer());
         QCOMPARE(b.x, 100);
         QCOMPARE(s->history().label(s->history().index()), QStringLiteral("Déplacer"));
+        // Transformation en cours : les champs se lisent sans se modifier (PhotoCraft #17887)
+        const int state = s->history().index();
+        w.command(QStringLiteral("edit.freeTransform"))->trigger();
+        QVERIFY(s->isTransforming() && !p->field(QStringLiteral("x"))->isEnabled() && !p->field(QStringLiteral("width"))->isEnabled());
+        p->field(QStringLiteral("x"))->setValue(5);
+        emit p->field(QStringLiteral("x"))->editingFinished();
+        p->field(QStringLiteral("width"))->setValue(10);
+        emit p->field(QStringLiteral("width"))->editingFinished();
+        w.currentCanvas()->cancelTransform();
+        QVERIFY(!s->isTransforming() && p->field(QStringLiteral("x"))->isEnabled());
+        QCOMPARE(img::contentBounds(*s->doc().activeLayer()), b);
+        QCOMPARE(s->history().index(), state);
+        p->refresh();
         // Sans lien, la hauteur seule
         p->findChild<QToolButton*>(QStringLiteral("transformLink"))->setChecked(false);
         p->field(QStringLiteral("height"))->setValue(10);
@@ -3590,7 +4858,7 @@ private slots:
         QFile f(csv);
         QVERIFY(f.open(QIODevice::ReadOnly));
         QVERIFY(f.readLine().startsWith("Étiquette,Date et heure"));
-        QVERIFY(f.readLine().contains(",50 pixels = 2.0000 cm,cm,0.04,")); // point décimal, quelle que soit la langue
+        QVERIFY(f.readLine().contains(",50 pixels = 2.0000 cm,cm,25,")); // point décimal, quelle que soit la langue
         // Marqueur d'échelle : un groupe avec la barre et le texte, en un état d'historique
         s->doc().setSelection(img::Mask{});
         QTimer::singleShot(0, [] {
@@ -3609,8 +4877,29 @@ private slots:
         QVERIFY(s->doc().layer(s->doc().layerCount() - 2).text);
         const img::Layer& bar = s->doc().layer(s->doc().layerCount() - 3);
         QCOMPARE(bar.name, std::string("Barre d'échelle"));
+        QCOMPARE(bar.depth, 1); // dans le groupe, avec le texte
         const img::Rect b = img::contentBounds(bar);
+        QCOMPARE(s->doc().subtreeStart(s->doc().layerCount() - 1), s->doc().layerCount() - 3); // barre et texte dans le groupe
         QCOMPARE(b.w, 50); // 2 cm à 50 px pour 2 cm
+        // Un second marqueur : la question, puis il remplace le premier en un seul état
+        QTimer::singleShot(0, [] {
+            auto* d = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(d && d->objectName() == QStringLiteral("scaleMarkerDialog"));
+            QTimer::singleShot(0, [] {
+                auto* ask = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+                QVERIFY(ask && ask->buttons().size() == 3);
+                ask->defaultButton()->click();
+            });
+            d->accept();
+        });
+        w.command(QStringLiteral("image.analysis.placeScaleMarker"))->trigger();
+        QCOMPARE(s->history().count(), before + 2);
+        QCOMPARE(s->doc().layerCount(), layers + 3);
+        // Rectangle de sélection sans sélection : rien à enregistrer
+        w.setTool(Tool::RectMarquee);
+        QVERIFY(!w.command(QStringLiteral("image.analysis.recordMeasurements"))->isEnabled() && !w.recordMeasurements());
+        w.setTool(Tool::Move);
+        QVERIFY(w.command(QStringLiteral("image.analysis.recordMeasurements"))->isEnabled());
         // Échelle par défaut
         w.command(QStringLiteral("image.analysis.setMeasurementScale.default"))->trigger();
         QVERIFY(s->doc().scale.isDefault());
@@ -3708,10 +4997,15 @@ private slots:
         resolve->trigger();
         QCOMPARE(QString::fromStdString(s->doc().layer(a).text->family), QStringLiteral("DejaVu Serif"));
         QCOMPARE(s->history().count(), states + 1);
-        // Les deux remplacées : plus de police manquante, les commandes se grisent
+        QCOMPARE(QString::fromStdString(s->doc().layer(a).text->style).toStdString(),
+                 std::string(QFontDatabase::styles(QStringLiteral("DejaVu Serif")).contains(QStringLiteral("Regular")) ? "Regular" : ""));
+        // Les deux remplacées : plus de police manquante, les commandes restent actives et ne changent rien (PhotoCraft e0a9df591a)
         QVERIFY(MainWindow::missingFonts(s).isEmpty());
         QApplication::processEvents();
-        QVERIFY(!all->isEnabled());
+        QVERIFY(all->isEnabled() && resolve->isEnabled());
+        all->trigger();
+        resolve->trigger();
+        QCOMPARE(s->history().count(), states + 1);
         QTRY_COMPARE(alerts(), 0);
         s->undo();
         QApplication::processEvents();
@@ -4024,6 +5318,229 @@ private slots:
         QCOMPARE(s->doc().layer(layer).text->leading, 60.f);
     }
 
+    void duplicateLayerDialog()
+    {
+        MainWindow w;
+        w.show();
+        QVERIFY(w.newDocument(40, 30, true));
+        Session* card = w.currentSession();
+        QVERIFY(w.newDocument(64, 64, true));
+        Session* s = w.currentSession();
+        s->addLayer();
+        s->renameLayer(1, QStringLiteral("Encre"));
+        s->doc().layer(1).pixels.fillRect({50, 50, 10, 10}, {0, 0, 0, 255});
+        const auto answer = [&](const QString& expected, std::function<void(QDialog*)> fill) {
+            QTimer::singleShot(0, &w, [expected, fill] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg && dlg->objectName() == QStringLiteral("duplicateLayerDialog"));
+                QCOMPARE(dlg->findChild<QLineEdit*>(QStringLiteral("duplicateLayerName"))->text(), expected);
+                fill(dlg);
+                dlg->accept();
+            });
+            w.command(QStringLiteral("layer.duplicate"))->trigger();
+        };
+        // Dans le même document, sous le nom tapé
+        const int states = s->history().count();
+        answer(QStringLiteral("Encre copie"), [](QDialog* d) { d->findChild<QLineEdit*>(QStringLiteral("duplicateLayerName"))->setText(QStringLiteral("Ombre")); });
+        QCOMPARE(s->doc().layerCount(), 3);
+        QCOMPARE(s->doc().layer(2).name, std::string("Ombre"));
+        QCOMPARE(s->history().count(), states + 1);
+        s->undo();
+        s->doc().layer(1).pixels.fillRect({50, 50, 10, 10}, {0, 0, 0, 255});
+        // Vers un autre document : le nom du calque, centré quand il tomberait hors du canevas
+        s->setActiveLayer(1);
+        answer(QStringLiteral("Encre copie"), [](QDialog* d) {
+            d->findChild<QComboBox*>(QStringLiteral("duplicateLayerDocument"))->setCurrentIndex(0);
+            QCOMPARE(d->findChild<QLineEdit*>(QStringLiteral("duplicateLayerName"))->text(), QStringLiteral("Encre"));
+        });
+        QCOMPARE(w.currentSession(), card);
+        QCOMPARE(card->doc().layerCount(), 2);
+        QCOMPARE(card->doc().layer(1).name, std::string("Encre"));
+        QCOMPARE(img::contentBounds(card->doc().layer(1)), (img::Rect{15, 10, 10, 10}));
+        // Nouveau document nommé, avec la copie seule
+        answer(QStringLiteral("Encre copie"), [](QDialog* d) {
+            auto* to = d->findChild<QComboBox*>(QStringLiteral("duplicateLayerDocument"));
+            to->setCurrentIndex(to->count() - 1);
+            d->findChild<QLineEdit*>(QStringLiteral("duplicateLayerDocumentName"))->setText(QStringLiteral("Carte"));
+        });
+        Session* fresh = w.currentSession();
+        QVERIFY(fresh != card && fresh != s);
+        QCOMPARE(fresh->title(), QStringLiteral("Carte"));
+        QCOMPARE(fresh->doc().layerCount(), 1);
+        QCOMPARE(fresh->doc().layer(0).name, std::string("Encre"));
+    }
+
+    void gradientsPanelActsOnTheLayer()
+    {
+        MainWindow w;
+        w.show();
+        QVERIFY(w.newDocument(40, 30, true));
+        Session* s = w.currentSession();
+        auto* panel = qobject_cast<GradientPicker*>(w.panel(QStringLiteral("gradients")));
+        QVERIFY(panel);
+        // Arrière-plan : seul l'outil change
+        const int states = s->history().count();
+        panel->choose(0, 0);
+        QCOMPARE(s->history().count(), states);
+        // Calque de pixels : un calque Dégradé écrêté au-dessus ; puis son dégradé est remplacé
+        s->addLayer();
+        panel->choose(0, 0);
+        QCOMPARE(s->doc().layerCount(), 3);
+        QCOMPARE(s->history().count(), states + 2);
+        const img::Layer& l = s->doc().layer(2);
+        QVERIFY(l.fill && l.clipped && l.fill->dither && !l.fill->align);
+        QVERIFY(s->doc().active() == 2);
+        panel->choose(0, 1);
+        QCOMPARE(s->doc().layerCount(), 3);
+        QCOMPARE(s->doc().layer(2).fill->opacity, (std::vector<std::pair<float, float>>{{0.f, 1.f}, {1.f, 0.f}}));
+        // Groupe ouvert : au-dessus de lui
+        s->setActiveLayer(1);
+        s->groupSelected(QStringLiteral("G"));
+        const int g = s->doc().active();
+        panel->choose(0, 0);
+        QCOMPARE(s->doc().active(), g + 1);
+        QVERIFY(s->doc().layer(g + 1).depth == 0 && s->doc().layer(g).expanded);
+        // Calque › Nouveau calque de remplissage › Dégradé : du premier plan à la transparence
+        s->setActiveLayer(0);
+        QTimer::singleShot(0, [] {
+            qobject_cast<QDialog*>(QApplication::activeModalWidget())->accept(); // Nouveau calque
+            QTimer::singleShot(0, [] { qobject_cast<QDialog*>(QApplication::activeModalWidget())->accept(); });
+        });
+        w.command(QStringLiteral("layer.newFillLayer.gradient"))->trigger();
+        const img::Layer& fresh = s->doc().layer(1);
+        QVERIFY(fresh.fill && fresh.fill->opacity.size() == 2 && fresh.fill->opacity.back().second == 0);
+    }
+
+    void backgroundTakesItsIdBack()
+    {
+        img::Document d(20, 20);
+        d.addLayer("Arrière-plan");
+        d.layer(0).background = true;
+        Session s(std::move(d), QStringLiteral("Nouveau"));
+        const uint64_t id = s.doc().layer(0).uid;
+        s.layerFromBackground(QStringLiteral("Calque 0"), img::BlendMode::Normal, 100);
+        const uint64_t layer = s.doc().layer(0).uid;
+        QVERIFY(layer != id);
+        QVERIFY(s.backgroundFromLayer({255, 255, 255, 255}));
+        QCOMPARE(s.doc().layer(0).uid, id);
+        s.undo();
+        QCOMPARE(s.doc().layer(0).uid, layer);
+        QVERIFY(s.backgroundFromLayer({255, 255, 255, 255}));
+        QCOMPARE(s.doc().layer(0).uid, id);
+    }
+
+    void groupLocksReachTheirContent()
+    {
+        MainWindow w;
+        w.show();
+        QVERIFY(w.newDocument(40, 30, true));
+        Session* s = w.currentSession();
+        s->addLayer();
+        s->groupSelected(QStringLiteral("G"));
+        s->setLayerLocks(2, img::LockAll);
+        s->setActiveLayer(1);
+        QVERIFY(s->targetLocked() && s->doc().layer(1).locks == 0);
+        s->undo();
+        s->setActiveLayer(1);
+        QVERIFY(!s->targetLocked());
+        // Dépôts sur les boutons du bas du panneau : dupliquer, grouper
+        auto* panel = w.findChild<LayersPanel*>();
+        const int n = s->doc().layerCount();
+        panel->droppedOnButton(1, QStringLiteral("newLayerButton"), false);
+        QCOMPARE(s->doc().layerCount(), n + 1);
+        s->undo();
+        QSignalSpy spy(panel, &LayersPanel::duplicateDialogRequested);
+        QTimer::singleShot(0, [] { qobject_cast<QDialog*>(QApplication::activeModalWidget())->reject(); });
+        panel->droppedOnButton(1, QStringLiteral("newLayerButton"), true);
+        QCOMPARE(spy.count(), 1);
+        QCOMPARE(s->doc().layerCount(), n);
+    }
+
+    void toolLetters()
+    {
+        MainWindow w;
+        w.show();
+        const auto restore = qScopeGuard([] {
+            std::map<Tool, char> keys;
+            for (const auto& g : toolGroups())
+                for (Tool t : g) keys[t] = toolInfo(t).key;
+            setToolKeys(keys);
+            QSettings().remove(QStringLiteral("toolbar"));
+        });
+        const auto press = [&](const char* key) {
+            // Un QShortcut de la fenêtre, sans dépendre du focus hors écran
+            for (QShortcut* sc : w.findChildren<QShortcut*>())
+                if (sc->key() == QKeySequence(QLatin1String(key))) return emit sc->activated(), true;
+            return false;
+        };
+        // La lettre reprend le dernier outil du groupe, Maj + lettre passe au suivant
+        w.setTool(Tool::Brush);
+        QVERIFY(press("B"));
+        QCOMPARE(w.tools().tool, Tool::Brush);
+        QVERIFY(press("Shift+B"));
+        QCOMPARE(w.tools().tool, Tool::Pencil);
+        // Sans l'obligation de Maj, la lettre seule passe aussi au suivant
+        w.toolBox()->shiftKeyForSwitch = false;
+        QVERIFY(press("B"));
+        QCOMPARE(w.tools().tool, Tool::ColorReplacement);
+        w.toolBox()->shiftKeyForSwitch = true;
+        // Raccourcis clavier, Outils : N à deux lassos, qui la partagent ; D est refusée ; B ôtée au Pinceau par le Flou
+        QTimer::singleShot(0, [] {
+            auto* dlg = QApplication::activeModalWidget();
+            auto* kind = dlg->findChild<QComboBox*>(QStringLiteral("shortcutsKind"));
+            auto* tree = dlg->findChild<QTreeWidget*>(QStringLiteral("shortcutsTree"));
+            kind->setCurrentIndex(2);
+            const auto row = [&](Tool t) {
+                for (int i = 0; i < tree->topLevelItemCount(); ++i)
+                    if (tree->topLevelItem(i)->text(0) == toolName(t)) return tree->topLevelItem(i);
+                return static_cast<QTreeWidgetItem*>(nullptr);
+            };
+            QVERIFY(row(Tool::Lasso) && !row(Tool::Lasso)->isHidden());
+            row(Tool::Lasso)->setText(1, QStringLiteral("N"));
+            row(Tool::PolygonLasso)->setText(1, QStringLiteral("N"));
+            QCOMPARE(row(Tool::Lasso)->text(1), QStringLiteral("N"));
+            row(Tool::Lasso)->setText(1, QStringLiteral("D"));
+            QCOMPARE(row(Tool::Lasso)->text(1), QStringLiteral("N"));
+            row(Tool::Lasso)->setText(1, QStringLiteral("Ctrl+N"));
+            QCOMPARE(row(Tool::Lasso)->text(1), QStringLiteral("N"));
+            row(Tool::Blur)->setText(1, QStringLiteral("B"));
+            QCOMPARE(row(Tool::Brush)->text(1), QString());
+            qobject_cast<QDialog*>(dlg)->accept();
+        });
+        w.command(QStringLiteral("edit.keyboardShortcuts"))->trigger();
+        QCOMPARE(toolKey(Tool::Lasso), 'N');
+        QCOMPARE(toolKey(Tool::Brush), '\0');
+        QVERIFY(press("N"));
+        QCOMPARE(w.tools().tool, Tool::Lasso);
+        QVERIFY(press("Shift+N"));
+        QCOMPARE(w.tools().tool, Tool::PolygonLasso);
+        QVERIFY(press("B"));
+        QCOMPARE(w.tools().tool, Tool::Blur);
+        // Barre d'outils : fichier .tbr, puis une lettre tenue par une commande et un caractère qui n'est pas une lettre
+        QTemporaryDir dir;
+        const QString file = dir.filePath(QStringLiteral("a.tbr"));
+        ToolbarLayout l = ToolbarLayout::defaults();
+        std::erase(l.groups.back(), Tool::Zoom);
+        std::erase_if(l.groups, [](const auto& g) { return g.empty(); });
+        l.extras = {Tool::Zoom};
+        {
+            ToolbarDialog dlg(l, nullptr);
+            dlg.taken.insert('Q', QStringLiteral("Mode Masque"));
+            QVERIFY(!dlg.setLetter(Tool::Move, QStringLiteral("Q")).isEmpty());
+            QVERIFY(!dlg.setLetter(Tool::Move, QStringLiteral("5")).isEmpty());
+            QVERIFY(dlg.setLetter(Tool::Move, QStringLiteral("g")).isEmpty());
+            QCOMPARE(dlg.letters().at(Tool::Move), 'G');
+            QVERIFY(dlg.savePreset(file));
+        }
+        ToolbarDialog dlg(ToolbarLayout::defaults(), nullptr);
+        QVERIFY(dlg.loadPreset(file));
+        QCOMPARE(dlg.toolbarLayout(), l);
+        QCOMPARE(dlg.letters().at(Tool::Move), 'G');
+        QCOMPARE(dlg.letters().at(Tool::PolygonLasso), 'N');
+        QCOMPARE(dlg.letters().at(Tool::Brush), '\0');
+        QVERIFY(!dlg.loadPreset(dir.filePath(QStringLiteral("absent.tbr"))));
+    }
+
     void fontPreviewSize()
     {
         QSettings().remove(QStringLiteral("type/fontPreview"));
@@ -4323,6 +5840,12 @@ private slots:
         }
         // La boîte : Effacer les outils, Restaurer les valeurs par défaut, et la remise en forme après un dépôt
         ToolbarDialog dlg(l, nullptr);
+        {
+            QStringList rows;
+            for (QTreeWidget* list : dlg.findChildren<QTreeWidget*>())
+                for (QTreeWidgetItemIterator it(list); *it; ++it) rows << (*it)->text(0) + QLatin1Char(' ') + (*it)->text(1);
+            QVERIFY(rows.contains(toolName(Tool::SingleRowMarquee) + QStringLiteral(" -"))); // sans lettre : « - »
+        }
         if (const QString out = qEnvironmentVariable("IMAGINE_CAPTURES"); !out.isEmpty()) {
             dlg.show();
             dlg.grab().save(out + QStringLiteral("/barre-outils.png"));
@@ -4396,7 +5919,7 @@ private slots:
         QFile f(file);
         QVERIFY(f.open(QIODevice::ReadOnly));
         const QByteArray text = f.readAll();
-        QVERIFY(text.startsWith("%!PS-Adobe-2.0 EPSF-1.2"));
+        QVERIFY(text.startsWith("%!PS-Adobe-2.0\r%%Creator: Imagine\r%%Title: (t.ai)\r"));
         QVERIFY(text.contains("%%BoundingBox: 0 0 100 50")); // 72 ppp : un pixel, un point
         QVERIFY(text.contains("10.0000 40.0000 m"));
         QVERIFY(w.exportPathsToIllustrator(0, file)); // Limites du document : sans tracé
@@ -4446,6 +5969,75 @@ private slots:
             dlg->reject();
         });
         w.command(QStringLiteral("file.scripts.statistics"))->trigger();
+    }
+
+    // Légendes : styles de la police choisie, corps de 4 à 72 points (PhotoCraft 28e5932a98, 2e91a4ae2d)
+    void contactSheetCaption()
+    {
+        ContactSheetSettings st;
+        st.caption = true;
+        st.resolution = 72;
+        st.fontSize = 200;
+        QCOMPARE(contactSheetLayout(st).captionH, 72 * 1.5);
+        st.fontSize = 1;
+        QCOMPARE(contactSheetLayout(st).captionH, 4 * 1.5);
+        ContactSheetDialog dlg(st, false, nullptr);
+        auto* font = dlg.findChild<QFontComboBox*>(QStringLiteral("sheetFont"));
+        auto* style = dlg.findChild<QComboBox*>(QStringLiteral("sheetFontStyle"));
+        auto* size = dlg.findChild<QDoubleSpinBox*>(QStringLiteral("sheetFontSize"));
+        QVERIFY(font && style && size);
+        QCOMPARE(size->minimum(), 4.0);
+        QCOMPARE(size->maximum(), 72.0);
+        font->setCurrentFont(QFont(QStringLiteral("DejaVu Sans")));
+        const QStringList styles = QFontDatabase::styles(font->currentFont().family());
+        QStringList shown;
+        for (int i = 0; i < style->count(); ++i) shown << style->itemText(i);
+        QCOMPARE(shown, styles.isEmpty() ? QStringList{QStringLiteral("Regular")} : styles);
+    }
+
+    // Planche contact II : bornes, changement d'unité, fichier de réglages, OK sans dossier (PhotoCraft 307b3691f7, 65ce7248c8, #13692, #13698)
+    void contactSheetSettingsFile()
+    {
+        ContactSheetSettings s;
+        s.folder = QStringLiteral("/images/été");
+        s.columns = 4;
+        s.width = 12.5;
+        s.flatten = true;
+        s.fontSize = 9;
+        const QString xml = s.toXml();
+        QVERIFY(xml.contains(QStringLiteral("<ContactSheetIISettings>")) && xml.contains(QStringLiteral("cols=\"4\"")) && xml.contains(QStringLiteral("horz=\"0.058 in\"")));
+        const auto back = ContactSheetSettings::fromXml(xml, ContactSheetSettings());
+        QVERIFY(back);
+        QCOMPARE(back->folder, s.folder);
+        QCOMPARE(back->columns, 4);
+        QCOMPARE(back->width, 12.5);
+        QVERIFY(back->flatten);
+        QCOMPARE(back->fontSize, 9.0);
+        QVERIFY(!ContactSheetSettings::fromXml(QStringLiteral("<autre/>"), s));
+        // Une valeur que le fichier n'a pas, ou illisible, reste celle de la boîte
+        const auto partial = ContactSheetSettings::fromXml(QStringLiteral("<ContactSheetIISettings><thumbnail cols=\"1,5\" rows=\"8\"/></ContactSheetIISettings>"), s);
+        QVERIFY(partial && partial->columns == 4 && partial->rows == 8);
+        ContactSheetDialog dlg(ContactSheetSettings(), false, nullptr);
+        auto* width = dlg.findChild<QDoubleSpinBox*>(QStringLiteral("sheetWidth"));
+        auto* units = dlg.findChild<QComboBox*>(QStringLiteral("sheetUnits"));
+        QCOMPARE(width->maximum(), 96.667);
+        units->setCurrentIndex(1);
+        QCOMPARE(width->value(), 20.32);
+        units->setCurrentIndex(3);
+        QCOMPARE(width->value(), 2400.0);
+        QCOMPARE(width->minimum(), 100.0);
+        // OK sans dossier : l'alerte, et la boîte reste
+        bool alerted = false;
+        QTimer::singleShot(0, [&] {
+            if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
+                alerted = true;
+                box->accept();
+            }
+        });
+        for (QPushButton* b : dlg.findChildren<QPushButton*>())
+            if (b->text() == QStringLiteral("OK")) b->click();
+        QVERIFY(alerted);
+        QCOMPARE(dlg.result(), 0);
     }
 
     void contactSheet()
@@ -4525,7 +6117,10 @@ private slots:
         st.groupByFolder = false;
         QCOMPARE(w.contactSheet(st), 2); // 4 images, 3 par page
         // La boîte rend les réglages choisis
-        ContactSheetDialog dlg(ContactSheetSettings(), true, nullptr);
+        ContactSheetSettings opened;
+        opened.source = 0; // un dossier vide garderait la boîte ouverte
+        opened.flatten = true;
+        ContactSheetDialog dlg(opened, true, nullptr);
         dlg.show();
         dlg.findChild<QSpinBox*>(QStringLiteral("sheetColumns"))->setValue(4);
         dlg.findChild<QCheckBox*>(QStringLiteral("sheetFlatten"))->setChecked(false);
@@ -4587,6 +6182,60 @@ private slots:
         QSettings().remove(QStringLiteral("fitImage"));
     }
 
+    // Une image qui dépasse la vue sur un axe défile sur les deux, jusqu'à 100 pixels visibles (PhotoCraft 42820ae13a)
+    void imageScrollBounds()
+    {
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* c = w.newDocument(4000, 200, true);
+        QTRY_VERIFY(c->width() > 100);
+        const int bar = c->style()->pixelMetric(QStyle::PM_ScrollBarExtent, nullptr, c);
+        c->zoomTo(1.0, QPointF(c->rect().center()));
+        c->centerOn({-9000, -9000});
+        QTRY_COMPARE(c->fromDoc({0, 0}).x(), double(c->width() - bar - 100));
+        QCOMPARE(c->fromDoc({0, 0}).y(), double(c->height() - bar - 100));
+        c->centerOn({9000, 9000});
+        QTRY_COMPARE(c->fromDoc({4000, 200}).x(), 100.0);
+        QCOMPARE(c->fromDoc({4000, 200}).y(), 100.0);
+        // Une image qui tient dans la vue reste centrée
+        c->zoomTo(0.1, QPointF(c->rect().center()));
+        c->centerOn({9000, 9000});
+        QTRY_VERIFY(std::abs(c->fromDoc({2000, 100}).x() - (c->width() - bar) / 2.0) <= 1);
+    }
+
+    // Créer un rectangle : 100 × 100 à chaque fois, et une largeur de 0 ne crée rien (PhotoCraft 409d9424a5)
+    void createRectangleDialog()
+    {
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* c = w.newDocument(400, 300, true);
+        Session* s = w.currentSession();
+        const auto create = [&](double width, double expected) {
+            QTimer::singleShot(0, this, [=] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                auto* field = dlg->findChild<QDoubleSpinBox*>(QStringLiteral("shapeWidth"));
+                QCOMPARE(field->value(), expected);
+                QVERIFY(!dlg->findChild<QCheckBox*>(QStringLiteral("fromCenter"))->isChecked());
+                field->setValue(width);
+                dlg->findChild<QCheckBox*>(QStringLiteral("fromCenter"))->setChecked(true);
+                dlg->accept();
+            });
+            emit c->shapeDialogRequested(QPointF(150, 150));
+        };
+        w.setTool(Tool::Rectangle);
+        const int before = s->doc().layerCount();
+        create(0, 100);
+        QCOMPARE(s->doc().layerCount(), before);
+        create(60, 100);
+        QCOMPARE(s->doc().layerCount(), before + 1);
+        create(0, 100); // pas la dernière taille
+        QCOMPARE(s->doc().layerCount(), before + 1);
+    }
+
     void matchViews()
     {
         MainWindow w;
@@ -4612,6 +6261,19 @@ private slots:
         QVERIFY(std::abs(center.y() - from.y() / 500 * 1000) < 1);
         w.command(QStringLiteral("window.arrange.matchRotation"))->trigger();
         QCOMPARE(a->viewAngle(), 30.0);
+        // Une petite image reste entière dans la vue, au bord le plus proche
+        {
+            CanvasWidget* small = w.newDocument(300, 200, true);
+            QTRY_VERIFY(small->width() > 100);
+            w.findChild<DocumentArea*>()->tabs()->setCurrentIndex(1);
+            b->setViewAngle(0);
+            b->centerOn({3900, 480});
+            w.command(QStringLiteral("window.arrange.matchLocation"))->trigger();
+            QVERIFY(small->fromDoc({0, 0}).x() >= 0 && small->fromDoc({300, 200}).x() <= small->width());
+            QVERIFY(small->fromDoc({0, 0}).y() >= 0 && small->fromDoc({300, 200}).y() <= small->height());
+            QVERIFY(w.closeDocumentView(small));
+            w.findChild<DocumentArea*>()->tabs()->setCurrentIndex(1);
+        }
         // Tout faire correspondre
         b->zoomTo(0.5, QPointF(b->rect().center()));
         b->setViewAngle(0);
@@ -4762,7 +6424,7 @@ private slots:
         QCOMPARE(spin("pickerLabL"), 54); // Lab D50 de Photoshop : 54, 81, 70 à un près
         QVERIFY(std::abs(spin("pickerLabA") - 81) <= 1);
         QVERIFY(std::abs(spin("pickerLabB") - 70) <= 1);
-        QCOMPARE(spin("pickerM"), 100);
+        QCOMPARE(spin("pickerM"), 95); // par le profil couché intégré, comme PhotoCraft
         QCOMPARE(spin("pickerY"), 100);
         // Teinte choisie : le carré va du blanc (en haut à gauche) à la teinte pure (en haut à droite), noir en bas
         QCOMPARE(dlg.colorAtField(0, 0), QColor(255, 255, 255));
@@ -4786,8 +6448,25 @@ private slots:
         emit hex->editingFinished();
         QCOMPARE(dlg.color(), QColor(0x33, 0x66, 0xcc));
         // CMJN saisi
-        dlg.findChild<QSpinBox*>(QStringLiteral("pickerK"))->setValue(100);
-        QCOMPARE(dlg.color(), QColor(0, 0, 0));
+        {
+            // Les encres passent par le profil (PhotoCraft) : C et M restent sous 100 % de noir, et les champs gardent la saisie
+            const int c = spin("pickerC"), m = spin("pickerM");
+            dlg.findChild<QSpinBox*>(QStringLiteral("pickerK"))->setValue(100);
+            QVERIFY(dlg.color().red() <= 2 && dlg.color().green() <= 2 && dlg.color().blue() < 20);
+            QVERIFY(spin("pickerC") == c && spin("pickerM") == m && spin("pickerK") == 100);
+        }
+        // Alertes : hors impression et hors Web, chacune avec la couleur proche, qu'un clic prend
+        dlg.setColor(QColor(0, 0, 255));
+        QVERIFY(dlg.printable() && !dlg.webColor());
+        const QColor near = *dlg.printable();
+        dlg.findChild<QToolButton*>(QStringLiteral("pickerGamut"))->click();
+        QCOMPARE(dlg.color(), near);
+        dlg.setColor(QColor(120, 130, 140));
+        QVERIFY(!dlg.printable());
+        QCOMPARE(dlg.webColor(), std::optional(QColor(102, 153, 153)));
+        dlg.findChild<QToolButton*>(QStringLiteral("pickerNotWeb"))->click();
+        QCOMPARE(dlg.color(), QColor(102, 153, 153));
+        QVERIFY(!dlg.webColor());
         // Bande du rouge : le carré montre bleu (x) et vert (y)
         dlg.setColor(QColor(200, 10, 20));
         dlg.setChannel(ColorPickerDialog::Channel::Red);
@@ -4835,6 +6514,142 @@ private slots:
             if (auto* d = qobject_cast<ColorPickerDialog*>(QApplication::activeModalWidget())) d->reject();
         });
         QVERIFY(!ColorPickerDialog::getColor(Qt::white, nullptr, QString()).isValid());
+    }
+
+    // Panneau Couleur : vues, curseurs par modèle, rampe, alertes, carré modifié
+    void colorPanelModes()
+    {
+        QSettings().remove(QStringLiteral("colorPanel"));
+        ToolState tools;
+        tools.foreground = QColor(200, 100, 50);
+        tools.background = QColor(10, 20, 30);
+        ColorPanel panel(&tools);
+        panel.resize(300, 220);
+        panel.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&panel));
+        const auto spin = [&](int i) { return panel.findChild<QWidget*>(QStringLiteral("colorBody"))->findChild<QSpinBox*>(QStringLiteral("colorChannel%1").arg(i)); };
+        const QString out = qEnvironmentVariable("IMAGINE_CAPTURES");
+        const auto capture = [&](const char* name) {
+            if (!out.isEmpty()) panel.grab().save(out + QStringLiteral("/couleur-%1.png").arg(QLatin1String(name)));
+        };
+        QCOMPARE(panel.mode(), ColorPanel::HueCube);
+        capture("cube");
+        // Chaque vue rend la couleur telle quelle ; ses valeurs y ramènent
+        for (int m = 0; m < ColorPanel::ModeCount; ++m) {
+            panel.setMode(m);
+            QCOMPARE(tools.foreground, QColor(200, 100, 50));
+            QApplication::processEvents();
+            QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+            capture(qPrintable(QString::number(m)));
+        }
+        panel.setMode(ColorPanel::GrayscaleSlider);
+        QCOMPARE(spin(0)->value(), 51); // 1 − (0,299 R + 0,587 V + 0,114 B)
+        panel.setChannel(0, 25);
+        QCOMPARE(tools.foreground, QColor(191, 191, 191));
+        panel.setMode(ColorPanel::CmykSliders);
+        const auto inks = img::rgbToCmyk({1, 0, 0});
+        panel.setColor(QColor(255, 0, 0));
+        for (int i = 0; i < 4; ++i) QCOMPARE(spin(i)->value(), int(std::lround(inks[size_t(i)] * 100)));
+        // Encres gardées telles que saisies
+        spin(0)->setValue(35);
+        spin(3)->setValue(12);
+        QCOMPARE(spin(0)->value(), 35);
+        QCOMPARE(spin(3)->value(), 12);
+        const auto rgb = img::cmykToRgb({0.35f, inks[1], inks[2], 0.12f});
+        QCOMPARE(tools.foreground.green(), int(std::lround(rgb[1] * 255)));
+        // Maj : les autres couches suivent en proportion
+        panel.setMode(ColorPanel::RgbSliders);
+        panel.setColor(QColor(200, 100, 50));
+        const auto anchor = panel.values();
+        panel.setChannel(0, 100, &anchor);
+        QCOMPARE(tools.foreground, QColor(100, 50, 25));
+        panel.setChannel(0, 200, &anchor);
+        QCOMPARE(tools.foreground, QColor(200, 100, 50));
+        // Un glisser sur la piste ; ses deux bouts sont 0 et 255
+        auto* track = panel.findChild<QWidget*>(QStringLiteral("colorBody"))->findChild<QWidget*>(QStringLiteral("colorTrack2"));
+        QApplication::processEvents(); // la vue vient d'être faite : sa place
+        QTest::mouseClick(track, Qt::LeftButton, {}, QPoint(track->width() - 1, 5));
+        QCOMPARE(tools.foreground, QColor(200, 100, 255));
+        // Web : paliers de 51, et l'alerte
+        panel.setMode(ColorPanel::WebSliders);
+        QVERIFY(panel.webColor());
+        auto* web = panel.findChild<QToolButton*>(QStringLiteral("webWarning"));
+        QVERIFY(web->isVisible());
+        web->click();
+        QCOMPARE(tools.foreground, QColor(204, 102, 255));
+        QVERIFY(!web->isVisible());
+        panel.setChannel(0, 60);
+        QCOMPARE(tools.foreground.red(), 51);
+        // Hors impression : la couleur proche
+        panel.setMode(ColorPanel::HueCube);
+        panel.setColor(QColor(0, 0, 255));
+        const auto near = panel.printable();
+        QVERIFY(near);
+        panel.findChild<QToolButton*>(QStringLiteral("gamutWarning"))->click();
+        QCOMPARE(tools.foreground, *near);
+        // Un gris garde la teinte du cube : le carré en bas à gauche, puis en haut à droite
+        panel.setColor(QColor(0, 255, 0));
+        auto* cube = panel.findChild<QWidget*>(QStringLiteral("colorCube"));
+        QApplication::processEvents(); // la vue vient d'être faite : sa place
+        const int side = cube->width() - 28;
+        const auto drag = [cube](QPointF to) {
+            QMouseEvent down(QEvent::MouseButtonPress, {5, 5}, cube->mapToGlobal(QPointF(5, 5)), Qt::LeftButton, Qt::LeftButton, {});
+            QMouseEvent move(QEvent::MouseMove, to, cube->mapToGlobal(to), Qt::NoButton, Qt::LeftButton, {});
+            QMouseEvent up(QEvent::MouseButtonRelease, to, cube->mapToGlobal(to), Qt::LeftButton, Qt::NoButton, {});
+            for (QMouseEvent* e : {&down, &move, &up}) QApplication::sendEvent(cube, e);
+        };
+        drag({-3, -3});
+        QCOMPARE(tools.foreground, QColor(255, 255, 255));
+        drag({side - 1.0, -3});
+        QCOMPARE(tools.foreground, QColor(0, 255, 0));
+        // Roue : rouge à droite de l'anneau
+        panel.setMode(ColorPanel::Wheel);
+        auto* wheel = panel.findChild<QWidget*>(QStringLiteral("colorWheel"));
+        QApplication::processEvents(); // la vue vient d'être faite : sa place
+        const QPointF mid = QRectF(wheel->rect()).center();
+        QTest::mouseClick(wheel, Qt::LeftButton, {}, (mid + QPointF(std::min(wheel->width(), wheel->height()) / 2.0 - 6, 0)).toPoint());
+        QCOMPARE(tools.foreground, QColor(255, 0, 0));
+        // Rampe : blanc en haut du spectre, gris, bouts des couleurs actuelles ; Alt prend pour l'autre carré
+        panel.setMode(ColorPanel::RgbSliders);
+        QCOMPARE(panel.rampColor(0.3, 0), QColor(255, 255, 255));
+        QCOMPARE(panel.rampColor(0, 0.5), QColor(255, 0, 0));
+        panel.setRamp(ColorPanel::CmykSpectrum);
+        QVERIFY(!img::printableWarning({float(panel.rampColor(0.66, 0.5).redF()), float(panel.rampColor(0.66, 0.5).greenF()), float(panel.rampColor(0.66, 0.5).blueF())}, nullptr)
+                || panel.rampColor(0.66, 0.5) != QColor::fromHsvF(0.66f, 1, 1));
+        panel.setRamp(ColorPanel::CurrentColors);
+        QCOMPARE(panel.rampColor(0, 0), QColor(255, 0, 0));
+        QCOMPARE(panel.rampColor(1, 0), QColor(10, 20, 30));
+        panel.setRamp(ColorPanel::GrayscaleRamp);
+        panel.pickRamp(1, 0, true);
+        QCOMPARE(tools.background, QColor(0, 0, 0));
+        panel.setWebSafeRamp(true);
+        QCOMPARE(panel.rampColor(0.49, 0).red() % 51, 0);
+        panel.setWebSafeRamp(false);
+        auto* ramp = panel.findChild<QWidget*>(QStringLiteral("colorRamp"));
+        QApplication::processEvents(); // la vue vient d'être faite : sa place
+        QTest::mouseClick(ramp, Qt::LeftButton, Qt::ShiftModifier, QPoint(3, 3));
+        QCOMPARE(panel.ramp(), ColorPanel::CurrentColors);
+        // Un clic sur le carré d'arrière-plan le donne à modifier
+        auto* well = panel.findChild<ColorWell*>();
+        QTest::mouseClick(well, Qt::LeftButton, {}, QPoint(36, 36));
+        QVERIFY(panel.editsBackground());
+        panel.setChannel(1, 90);
+        QCOMPARE(tools.background, QColor(0, 90, 0));
+        QCOMPARE(tools.foreground, QColor(255, 0, 0));
+        panel.editBackground(false);
+        // Couche alpha ciblée : le curseur N et la rampe de gris, sans changer les réglages
+        panel.setDocument(nullptr, true);
+        QCOMPARE(panel.mode(), ColorPanel::GrayscaleSlider);
+        QCOMPARE(panel.ramp(), ColorPanel::GrayscaleRamp);
+        panel.setDocument(nullptr, false);
+        QCOMPARE(panel.mode(), ColorPanel::RgbSliders);
+        // Profil du document : d'autres encres pour la même couleur
+        panel.setMode(ColorPanel::CmykSliders);
+        panel.setColor(QColor(0, 0, 0));
+        const auto coated = panel.values();
+        panel.setDocument(img::cmykSpaceFor(img::IccProfile::builtin("coated-fogra39")), false);
+        QVERIFY(panel.values() != coated);
+        QSettings().remove(QStringLiteral("colorPanel"));
     }
 
     void panelContextMenus()
@@ -5010,12 +6825,51 @@ private slots:
         QCOMPARE(shown.pixelColor(30, 5), QColor(255, 255, 0));  // sur du blanc : rouge, vert de dessous
     }
 
+    void patternOverlayLinkKeepsPlace()
+    {
+        // PhotoCraft (#14963) : décocher puis recocher « Lier au calque » ne déplace pas le motif
+        MainWindow w;
+        Session* s = w.newDocument(60, 50, true)->session();
+        img::Effect e = img::defaultEffect(img::FxKind::PatternOverlay);
+        e.phaseX = 5, e.phaseY = 3;
+        e.pattern = {"Coin", 8, 8, std::vector<uint8_t>(8 * 8 * 4, 255)};
+        for (int k : {0, 1, 2}) e.pattern.rgba[static_cast<size_t>(k)] = 0;
+        s->editLayers([&](img::Document& d) {
+            const int i = d.addLayer("Forme");
+            d.layer(i).pixels.fillRect({13, 9, 30, 25}, {255, 128, 0, 255});
+            d.layer(i).style = std::make_shared<const img::LayerStyle>(img::LayerStyle{true, {e}});
+            return true;
+        }, QStringLiteral("Test"));
+        const auto effect = [&] { return s->doc().activeLayer()->style->items[0]; };
+        const QImage before = s->render();
+        const auto toggle = [&](int times) {
+            QTimer::singleShot(0, &w, [times] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                for (int k = 0; k < times; ++k) dlg->findChild<QCheckBox*>(QStringLiteral("overlayLink"))->toggle();
+                dlg->accept();
+            });
+            w.command(QStringLiteral("layer.layerStyle.patternOverlay"))->trigger();
+        };
+        toggle(1);
+        QVERIFY(!effect().link);
+        QCOMPARE(effect().phaseX, 18.f);
+        QCOMPARE(effect().phaseY, 12.f);
+        QCOMPARE(s->render(), before);
+        toggle(3);
+        QVERIFY(effect().link);
+        QCOMPARE(effect().phaseX, 5.f);
+        QCOMPARE(s->render(), before);
+    }
+
     void layerStyleDialogFreesWidgets()
     {
         // Construire puis détruire la boîte ne laisse aucun widget orphelin (la page des lueurs en laissait un)
         const qsizetype before = QApplication::allWidgets().size();
         {
             LayerStyleDialog dlg(nullptr, LayerStyleDialog::State{}, img::FxKind::OuterGlow, [](const LayerStyleDialog::State&) {});
+            auto* jitter = dlg.findChild<QDoubleSpinBox*>(QStringLiteral("glowJitter")); // Variation d'une lueur externe
+            QVERIFY(jitter && jitter->isEnabled());
         }
         QCOMPARE(QApplication::allWidgets().size(), before);
     }
@@ -5046,6 +6900,7 @@ private slots:
             auto* distance = dlg->findChild<QDoubleSpinBox*>(QStringLiteral("shadowDistance"));
             QVERIFY(distance);
             distance->setValue(8);
+            dlg->findChild<QDoubleSpinBox*>(QStringLiteral("shadowSize"))->setValue(5);
             dlg->accept();
         });
         w.command(QStringLiteral("layer.layerStyle.dropShadow"))->trigger();
@@ -5053,6 +6908,11 @@ private slots:
         QCOMPARE(d.layer(layer).style->items.size(), size_t(1));
         QCOMPARE(d.layer(layer).style->items[0].kind, img::FxKind::DropShadow);
         QCOMPARE(d.layer(layer).style->items[0].distance, 8.f);
+        {
+            // Une nouvelle ombre portée part du dernier OK ; l'ombre interne garde ses valeurs d'usine
+            LayerStyleDialog again(nullptr, LayerStyleDialog::State{}, img::FxKind::DropShadow, [](const LayerStyleDialog::State&) {});
+            QCOMPARE(again.findChild<QDoubleSpinBox*>(QStringLiteral("shadowDistance"))->value(), 8.0);
+        }
         QCOMPARE(s->history().label(s->history().index()), QStringLiteral("Style de calque"));
         // L'ombre (angle 120° : vers le bas à droite) assombrit le blanc sous le carré
         QVERIFY(s->render().pixelColor(55, 54).red() < 200);
@@ -5110,8 +6970,25 @@ private slots:
         });
         w.command(QStringLiteral("layer.layerStyle.globalLight"))->trigger();
         QCOMPARE(d.light.angle, 0.f);
+        {
+            // Sans document : l'éclairage des prochains nouveaux documents (PhotoCraft 1ebb6513be)
+            MainWindow empty;
+            QAction* light = empty.command(QStringLiteral("layer.layerStyle.globalLight"));
+            QTRY_VERIFY(light->isEnabled());
+            QTimer::singleShot(0, &empty, [] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                dlg->findChild<QDoubleSpinBox*>(QStringLiteral("lightAngle"))->setValue(75);
+                dlg->accept();
+            });
+            light->trigger();
+            QCOMPARE(empty.newDocument(10, 10, true)->session()->doc().light.angle, 75.f);
+            QTRY_VERIFY(!light->isEnabled()); // l'arrière-plan seul n'a pas de style
+            QSettings().remove(QStringLiteral("layerStyle"));
+            empty.currentSession()->markSaved(QString());
+        }
         QVERIFY(s->render().pixelColor(34, 35).red() < 200);
-        QCOMPARE(s->render().pixelColor(55, 54), white);
+        QCOMPARE(s->render().pixelColor(55, 59), white);
         // Pixelliser le style : les effets passent dans les pixels, le style disparaît, l'image ne change pas
         const QImage before = s->render();
         s->setActiveLayer(layer); // l'annulation a rendu le calque actif d'avant
@@ -5191,6 +7068,53 @@ private slots:
             });
             w.command(QStringLiteral("layer.layerStyle.bevelEmboss"))->trigger();
         }
+    }
+
+    // Plusieurs calques renommés d'un coup, numérotés du haut vers le bas (PhotoCraft 99a5ca095a, 8cb949b576) ; un fichier
+    // s'ouvre avec ses listes d'effets fermées (13189b3fd9)
+    void renameLayersAndClosedLists()
+    {
+        MainWindow w;
+        w.resize(1400, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        Session* s = w.newDocument(60, 40, true)->session();
+        img::Document& d = s->doc();
+        s->addLayer();
+        s->addLayer();
+        s->addLayer();
+        const int n = d.layerCount();
+        s->setActiveLayer(n - 2);
+        s->toggleLayerSelected(n - 3);
+        QCOMPARE(int(d.selectedLayers().size()), 2);
+        const QString top = QString::fromStdString(d.layer(n - 1).name);
+        const int states = s->history().count();
+        QTimer::singleShot(0, &w, [] {
+            auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dlg && dlg->windowTitle() == QStringLiteral("Renommer les calques"));
+            dlg->findChild<QLineEdit*>()->setText(QStringLiteral("Image"));
+            const QList<QSpinBox*> spins = dlg->findChildren<QSpinBox*>();
+            QVERIFY(spins.size() == 2 && !spins[0]->isEnabled() && spins[0]->value() == 1 && spins[1]->value() == 3);
+            dlg->findChild<QCheckBox*>()->setChecked(true);
+            QVERIFY(spins[0]->isEnabled());
+            dlg->accept();
+        });
+        w.command(QStringLiteral("layer.renameLayer"))->trigger();
+        QCOMPARE(QString::fromStdString(d.layer(n - 2).name), QStringLiteral("Image 001"));
+        QCOMPARE(QString::fromStdString(d.layer(n - 3).name), QStringLiteral("Image 002"));
+        QCOMPARE(QString::fromStdString(d.layer(n - 1).name), top);
+        QCOMPARE(s->history().count(), states + 1);
+
+        img::LayerStyle st;
+        st.items.push_back(img::defaultEffect(img::FxKind::DropShadow));
+        d.layer(n - 1).style = std::make_shared<const img::LayerStyle>(st);
+        QTemporaryDir dir;
+        const QString path = dir.filePath(QStringLiteral("a.imagine"));
+        QString error;
+        QVERIFY2(s->writeNative(path, error), qPrintable(error));
+        QVERIFY(w.openFile(path));
+        auto* list = w.findChild<LayersPanel*>()->findChild<QListWidget*>();
+        QTRY_COMPARE(list->count(), n); // aucune ligne d'effet
     }
 
     void stylesPanel()
@@ -5880,9 +7804,24 @@ private slots:
         const img::Rgba8 half = d.layer(1).pixelAt(5, 5);
         QVERIFY(half.r >= 127 && half.r <= 128 && half.a >= 127 && half.a <= 128);
         QCOMPARE(QString::fromStdString(s->history().label(s->history().index())), QStringLiteral("Atténuer Remplir"));
-        QTRY_VERIFY(!fade->isEnabled()); // on n'atténue pas une atténuation
+        // Atténuer une atténuation la remplace, à partir du résultat de l'opération (PhotoCraft)
+        QTRY_VERIFY(fade->isEnabled());
+        QCOMPARE(fade->text(), QStringLiteral("Atténuer Remplir…"));
+        const int states = s->history().count();
+        QTimer::singleShot(50, &w, [] {
+            auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dlg);
+            QCOMPARE(dlg->findChild<QSpinBox*>(QStringLiteral("fadeOpacity"))->value(), 50); // la dernière validée
+            dlg->findChild<QSpinBox*>(QStringLiteral("fadeOpacity"))->setValue(80);
+            dlg->accept();
+        });
+        fade->trigger();
+        QCOMPARE(d.layer(1).pixelAt(5, 5).a, uint8_t(204));
+        QCOMPARE(s->history().count(), states);
+        QCOMPARE(QString::fromStdString(s->history().label(s->history().index())), QStringLiteral("Atténuer Remplir"));
         s->undo();
         QCOMPARE(d.layer(1).pixelAt(5, 5), (img::Rgba8{255, 0, 0, 255}));
+        QCOMPARE(QString::fromStdString(s->history().label(s->history().index())), QStringLiteral("Remplir"));
     }
 
     void strokeDialog()
@@ -5967,6 +7906,11 @@ private slots:
             const int at = s->history().index();
             whenDialog(QStringLiteral("Appliquer une image"), [](QDialog* dlg) {
                 dlg->findChild<QComboBox*>(QStringLiteral("applyLayer"))->setCurrentIndex(0); // Fusionné
+                dlg->findChild<QSpinBox*>(QStringLiteral("applyOpacity"))->setValue(60);
+                dlg->findChild<QCheckBox*>(QStringLiteral("applyInvert"))->setChecked(true);
+                auto* source = dlg->findChild<QComboBox*>(QStringLiteral("applySource"));
+                QVERIFY(source->count() > 1);
+                source->setCurrentIndex(source->count() - 1);
                 dlg->accept();
             });
             QTRY_VERIFY(w.command(QStringLiteral("image.applyImage"))->isEnabled());
@@ -5974,6 +7918,45 @@ private slots:
             QCOMPARE(QString::fromStdString(s->history().label(s->history().index())), QStringLiteral("Appliquer une image"));
             QCOMPARE(s->history().index(), at + 1);
             s->undo();
+            // Rouverte : les valeurs du dernier OK et son document source ; Annuler ne retient rien
+            for (int k = 0; k < 2; ++k) {
+                whenDialog(QStringLiteral("Appliquer une image"), [](QDialog* dlg) {
+                    auto* source = dlg->findChild<QComboBox*>(QStringLiteral("applySource"));
+                    QCOMPARE(source->currentIndex(), source->count() - 1);
+                    QCOMPARE(dlg->findChild<QSpinBox*>(QStringLiteral("applyOpacity"))->value(), 60);
+                    QVERIFY(dlg->findChild<QCheckBox*>(QStringLiteral("applyInvert"))->isChecked());
+                    dlg->findChild<QSpinBox*>(QStringLiteral("applyOpacity"))->setValue(10);
+                    dlg->reject();
+                });
+                w.command(QStringLiteral("image.applyImage"))->trigger();
+            }
+            QCOMPARE(s->history().index(), at);
+        }
+        // Le masque de fusion comme cible, dosé par « Masque… » (la moitié gauche du document en couche alpha)
+        {
+            s->setActiveLayer(1);
+            const int at = s->history().index();
+            s->addMask(Session::MaskKind::RevealAll);
+            s->setEditingMask(true);
+            img::Mask half = img::Mask::rect(d.width(), d.height(), {0, 0, d.width() / 2, d.height()});
+            d.channels.push_back({});
+            d.channels.back().name = "Moitié";
+            d.channels.back().plane = img::channelFromSelection(half);
+            whenDialog(QStringLiteral("Appliquer une image"), [](QDialog* dlg) {
+                dlg->findChild<QSpinBox*>(QStringLiteral("applyOpacity"))->setValue(100); // 60 repris du dernier OK
+                dlg->findChild<QCheckBox*>(QStringLiteral("applyInvert"))->setChecked(true);
+                dlg->findChild<QComboBox*>(QStringLiteral("applyChannel"))->setCurrentIndex(4); // Transparence inversée : noir
+                dlg->findChild<QCheckBox*>(QStringLiteral("channelMask"))->setChecked(true);
+                auto* channel = dlg->findChild<QComboBox*>(QStringLiteral("channelMaskChannel"));
+                channel->setCurrentIndex(channel->findText(QStringLiteral("Moitié")));
+                dlg->accept();
+            });
+            QTRY_VERIFY(w.command(QStringLiteral("image.applyImage"))->isEnabled());
+            w.command(QStringLiteral("image.applyImage"))->trigger();
+            QCOMPARE(int(d.layer(1).mask->pixelAt(2, 20).r), 0);
+            QCOMPARE(int(d.layer(1).mask->pixelAt(d.width() - 2, 20).r), 255);
+            while (s->history().index() > at) s->undo();
+            if (!d.channels.empty() && d.channels.back().name == "Moitié") d.channels.pop_back();
         }
         // Image › Opérations… : Gris en Produit sur lui-même, en nouvelle couche puis en sélection
         {
@@ -6139,6 +8122,28 @@ private slots:
         QVERIFY(second && second != first);
         QCOMPARE(second->session(), s); // le même document
         QVERIFY(w.canvasAt(0) == first && w.canvasAt(1) == second);
+        // Juste après la première, à 100 %, la première garde son zoom ; flottante si la première flotte (PhotoCraft)
+        {
+            CanvasWidget* other = w.newDocument(60, 40, true);
+            auto* area = w.findChild<DocumentArea*>();
+            area->tabs()->setCurrentIndex(0);
+            first->zoomTo(3, {});
+            cmd->trigger();
+            CanvasWidget* third = w.currentCanvas();
+            QVERIFY(w.canvasAt(1) == third && w.canvasAt(2) == second && w.canvasAt(3) == other);
+            QTRY_COMPARE(third->zoom(), 1.0);
+            QCOMPARE(first->zoom(), 3.0);
+            w.command(QStringLiteral("window.arrange.floatInWindow"))->trigger();
+            QCOMPARE(area->floatingFrame(third)->size(), QSize(256, 160)); // 80 × 50 agrandi au minimum
+            cmd->trigger();
+            CanvasWidget* fourth = w.currentCanvas();
+            QVERIFY(fourth != third && area->isFloating(fourth));
+            QVERIFY(w.closeDocumentView(fourth) && w.closeDocumentView(third) && w.closeDocumentView(other));
+            area->tabs()->setCurrentIndex(1);
+        }
+        QCOMPARE(DocumentArea::imageFrameSize({500, 300}, {1000, 700}), QSize(500, 300));
+        QCOMPARE(DocumentArea::imageFrameSize({4000, 1000}, {1000, 700}), QSize(1000, 250));
+        QCOMPARE(DocumentArea::imageFrameSize({100, 4000}, {1000, 700}), QSize(240, 700));
         // Une modification se voit dans les deux vues
         s->addLayer();
         img::Layer& l = *s->doc().activeLayer();
@@ -6179,10 +8184,10 @@ private slots:
         QAction* on = w.command(QStringLiteral("view.proofColors"));
         QCOMPARE(on->shortcut(), QKeySequence(QStringLiteral("Ctrl+Y")));
         QVERIFY(!on->isChecked());
-        // Plaque magenta : le rouge est plein de magenta, la plaque s'imprime en noir
+        // Plaque magenta : le rouge est plein de magenta, la plaque s'imprime presque en noir (profil CMJN de travail)
         w.command(QStringLiteral("view.proofSetup.workingMagentaPlate"))->trigger();
         QVERIFY(on->isChecked() && w.command(QStringLiteral("view.proofSetup.workingMagentaPlate"))->isChecked());
-        QCOMPARE(centre(), QColor(0, 0, 0));
+        QVERIFY(centre().red() < 60 && std::abs(centre().red() - centre().green()) < 3 && std::abs(centre().green() - centre().blue()) < 3);
         // Ctrl+Y éteint l'épreuve, le choix reste
         on->trigger();
         QVERIFY(!on->isChecked() && w.command(QStringLiteral("view.proofSetup.workingMagentaPlate"))->isChecked());
@@ -6191,11 +8196,482 @@ private slots:
         w.command(QStringLiteral("view.proofSetup.colorBlindnessProtanopia"))->trigger();
         const QColor p = centre();
         QVERIFY(std::abs(p.red() - p.green()) < 60);
-        QVERIFY(!w.command(QStringLiteral("view.proofSetup.custom"))->isEnabled()); // pas de profils : grisé
+        // Personnalisé… : un profil au choix, coché ensuite
+        QAction* custom = w.command(QStringLiteral("view.proofSetup.custom"));
+        QVERIFY(custom->isEnabled() && !custom->isChecked());
+        QTimer::singleShot(50, &w, [] {
+            auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dlg);
+            auto* profile = dlg->findChild<QComboBox*>(QStringLiteral("profile"));
+            profile->setCurrentIndex(profile->findData(QStringLiteral("sgray")));
+            dlg->accept();
+        });
+        custom->trigger();
+        QVERIFY(custom->isChecked() && on->isChecked());
+        const QColor gray = centre();
+        QVERIFY(std::abs(gray.red() - gray.green()) < 3 && std::abs(gray.green() - gray.blue()) < 3);
+        on->trigger();
+        // Couleurs non imprimables : le rouge pur sort de l'encre, la couleur des Préférences le couvre
+        QAction* gamut = w.command(QStringLiteral("view.gamutWarning"));
+        gamut->trigger();
+        QVERIFY(gamut->isChecked());
+        QCOMPARE(centre(), QColor(128, 128, 128));
+        gamut->trigger();
+        QCOMPARE(centre(), QColor(255, 0, 0));
         // L'épreuve est propre à la fenêtre
         CanvasWidget* other = w.newDocument(50, 50, true);
         QVERIFY(!other->proofColors());
         QTRY_VERIFY(!on->isChecked());
+    }
+
+    // Image › Mode : coches, grisage, questions, une étape d'historique par commande, titre et état
+    void colorModes()
+    {
+        QSettings().remove(QStringLiteral("color"));
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(60, 40, true);
+        Session* s = canvas->session();
+        const auto cmd = [&](const char* id) { return w.command(QStringLiteral("image.mode.") + QLatin1String(id)); };
+        const auto mode = [&] { return s->doc().color.format.mode; };
+        // Répond à la boîte qui s'ouvre, en pressant le bouton de ce texte
+        int asked = 0;
+        const auto answer = [&](std::initializer_list<const char*> buttons) {
+            int wait = 60;
+            for (const char* b : buttons) {
+                QTimer::singleShot(wait, &w, [&asked, text = QString::fromUtf8(b)] {
+                    auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+                    QVERIFY(box);
+                    for (QAbstractButton* a : box->buttons())
+                        if (a->text().remove(QLatin1Char('&')) == text) {
+                            ++asked;
+                            a->click();
+                            return;
+                        }
+                    QWARN(qPrintable(text));
+                    box->reject();
+                });
+                wait += 150;
+            }
+        };
+        QVERIFY(cmd("rgb")->isChecked() && cmd("bits8")->isChecked() && !cmd("cmyk")->isChecked());
+        QVERIFY(!cmd("bitmap")->isEnabled() && !cmd("duotone")->isEnabled() && !cmd("colorTable")->isEnabled());
+        s->addLayer();
+        img::Layer& l = *s->doc().activeLayer();
+        l.pixels.fillRect({-l.x, -l.y, 60, 40}, {20, 200, 240, 255});
+        s->commit(QStringLiteral("x"));
+        const int steps = s->history().count();
+        // 16 bits : pas de question
+        cmd("bits16")->trigger();
+        QCOMPARE(s->doc().color.format.sample, img::SampleType::U16);
+        QCOMPARE(s->history().count(), steps + 1);
+        auto* tabs = w.findChild<QTabBar*>(QStringLiteral("canvasTabs"));
+        if (tabs) QVERIFY(tabs->tabText(tabs->currentIndex()).contains(QStringLiteral("RVB/16")));
+        // Gris : deux calques, donc deux questions ; Annuler à la seconde ne change rien
+        answer({"Ne pas aplatir", "Cancel"});
+        cmd("grayscale")->trigger();
+        QCOMPARE(asked, 2);
+        QCOMPARE(mode(), img::ColorMode::Rgb);
+        answer({"Ne pas aplatir", "Supprimer"});
+        cmd("grayscale")->trigger();
+        QCOMPARE(asked, 4);
+        QCOMPARE(mode(), img::ColorMode::Grayscale);
+        QCOMPARE(s->doc().layerCount(), 2);
+        QCOMPARE(s->history().count(), steps + 2);
+        QVERIFY(cmd("grayscale")->isChecked() && cmd("bitmap")->isEnabled() && cmd("duotone")->isEnabled());
+        s->undo();
+        QCOMPARE(mode(), img::ColorMode::Rgb);
+        QVERIFY(cmd("rgb")->isChecked()); // le menu suit l'historique
+        cmd("bits8")->trigger();
+        for (const char* m : {"cmyk", "lab", "multichannel"}) {
+            cmd(m)->trigger();
+            QVERIFY(cmd(m)->isChecked());
+            s->undo();
+        }
+        // CMJN : la couleur posée est celle que l'encre imprime, dès le trait
+        cmd("cmyk")->trigger();
+        const img::Rgba8 want{0, 255, 0, 255}, ink = s->docColor(want);
+        QVERIFY(ink.r > 20 && ink.g < 240);
+        s->fill(s->docColor(want), {}, QStringLiteral("Remplir"));
+        const img::Rgba8 put = s->doc().activeLayer()->pixelAt(10, 10);
+        QVERIFY(std::abs(put.r - ink.r) <= 1 && std::abs(put.g - ink.g) <= 1 && std::abs(put.b - ink.b) <= 1);
+        QVERIFY(!w.command(QStringLiteral("edit.convertToProfile"))->isCheckable());
+        cmd("lab")->trigger();
+        QVERIFY(!w.command(QStringLiteral("edit.assignProfile"))->isEnabled() && w.command(QStringLiteral("edit.convertToProfile"))->isEnabled());
+        // Changement de mode conditionnel : rien si le mode n'est pas une source, sans question sinon
+        const auto conditional = [&](int source) {
+            QTimer::singleShot(60, &w, [source] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                for (int i = 0; i < 8; ++i) dlg->findChild<QCheckBox*>(QStringLiteral("source%1").arg(i))->setChecked(source < 0 || i == source);
+                auto* to = dlg->findChild<QComboBox*>(QStringLiteral("target"));
+                to->setCurrentIndex(to->findData(static_cast<int>(img::ColorMode::Grayscale)));
+                dlg->accept();
+            });
+            w.command(QStringLiteral("file.automate.conditionalModeChange"))->trigger();
+        };
+        conditional(0);
+        QCOMPARE(mode(), img::ColorMode::Lab);
+        conditional(-1);
+        QCOMPARE(mode(), img::ColorMode::Grayscale);
+        QCOMPARE(asked, 4);
+    }
+
+    // Vibrance ne passe pas en 32 bits : OK le supprime, Annuler ne change rien ; aperçu 32 bits ; fichiers de table
+    void depthQuestions()
+    {
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        Session* s = w.newDocument(40, 30, true)->session();
+        img::Adjustment vibrance;
+        vibrance.kind = img::Adjustment::Kind::Vibrance;
+        s->newAdjustmentLayer(vibrance, QStringLiteral("Vibrance 1"), QStringLiteral("Vibrance"));
+        const int layers = s->doc().layerCount();
+        const auto press = [&](QMessageBox::StandardButton b) {
+            QTimer::singleShot(60, &w, [b] {
+                auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+                QVERIFY(box);
+                box->button(b)->click();
+            });
+            w.command(QStringLiteral("image.mode.bits32"))->trigger();
+        };
+        QAction* preview = w.command(QStringLiteral("view.thirtyTwoBitPreviewOptions"));
+        QVERIFY(!preview->isEnabled());
+        press(QMessageBox::Cancel);
+        QCOMPARE(s->doc().color.format.sample, img::SampleType::U8);
+        press(QMessageBox::Ok);
+        QCOMPARE(s->doc().color.format.sample, img::SampleType::F32);
+        QCOMPARE(s->doc().layerCount(), layers - 1);
+        // L'aperçu est propre à la vue : l'image ne change pas
+        s->fill({100, 100, 100, 255}, {}, QStringLiteral("Remplir"));
+        QVERIFY(preview->isEnabled());
+        const auto centre = [&] {
+            QApplication::processEvents();
+            const QImage im = w.currentCanvas()->grab().toImage();
+            return im.pixelColor(im.width() / 2, im.height() / 2).red();
+        };
+        QVERIFY(std::abs(centre() - 100) <= 1);
+        QTimer::singleShot(60, &w, [] {
+            auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dlg);
+            dlg->findChild<QDoubleSpinBox*>(QStringLiteral("exposure"))->setValue(1);
+            dlg->accept();
+        });
+        preview->trigger();
+        QVERIFY(std::abs(centre() - 137) <= 2); // un diaphragme de plus en lumière linéaire
+        img::ColorTable table;
+        for (int i = 0; i < 5; ++i) table.colors.push_back({static_cast<uint8_t>(i * 40), 7, 200});
+        table.transparent = 2;
+        const auto back = colorui::readTable(colorui::writeAct(table), QStringLiteral("act"));
+        QVERIFY(back && *back == table);
+        QVERIFY(!colorui::readTable("xx", QStringLiteral("act")));
+    }
+
+    // Un document 16 bits, CMJN, gris ou 32 bits se calcule dans ses valeurs, et prend les refus de PhotoCraft
+    void exactPrecision()
+    {
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(60, 40, true);
+        Session* s = canvas->session();
+        const auto cmd = [&](const char* id) { return w.command(QLatin1String(id)); };
+        const auto put = [&](const std::vector<float>& px) {
+            std::vector<float> all;
+            for (int i = 0; i < 60 * 40; ++i) {
+                all.insert(all.end(), px.begin(), px.end());
+                all[all.size() - px.size()] += static_cast<float>(i % 60) * .0003f;
+            }
+            img::Layer& l = *s->doc().activeLayer();
+            img::writeNative(l.pixels, s->doc().color, {-l.x, -l.y, 60, 40}, all.data());
+            s->commit(QStringLiteral("x"));
+            emit s->pixelsChanged(s->docRect());
+        };
+        const auto first = [&](int x) {
+            float px[5] = {};
+            const img::Layer& l = *s->doc().activeLayer();
+            img::readNative(l.pixels, s->doc().color, {x - l.x, 20 - l.y, 1, 1}, px);
+            return px[0];
+        };
+        cmd("image.mode.bits16")->trigger();
+        put({.5f, .25f, .1f, 1});
+        // Une suite de commandes : la rampe de moins d'un niveau de 8 bits reste une rampe
+        cmd("filter.blur.blurMore")->trigger();
+        QVERIFY(std::abs(first(30) - (.5f + 30 * .0003f)) < 2e-5f);
+        cmd("image.adjustments.invert")->trigger();
+        QVERIFY(std::abs(first(30) - (.5f - 30 * .0003f)) < 2e-5f);
+        cmd("edit.transform.flipHorizontal")->trigger();
+        QVERIFY(std::abs(first(30) - (.5f - 29 * .0003f)) < 4e-5f);
+        s->fill({255, 0, 0, 255}, {.5f, img::BlendMode::Normal, false}, QStringLiteral("Remplir"));
+        QVERIFY(std::abs(first(30) - (1.5f - 29 * .0003f) / 2) < 4e-5f);
+        cmd("layer.flattenImage")->trigger();
+        QVERIFY(std::abs(first(30) - (1.5f - 29 * .0003f) / 2) < 4e-5f);
+        // Les pixels d'une sélection, copiés ou transformés, et un style pixellisé gardent leurs valeurs
+        const float kept = first(30);
+        const auto select = [&] {
+            s->doc().setSelection(img::Mask::rect(60, 40, {20, 10, 20, 20}));
+        };
+        select();
+        cmd("layer.new.layerViaCopy")->trigger();
+        QCOMPARE(s->doc().layerCount(), 2);
+        QVERIFY(std::abs(first(30) - kept) < 2e-5f);
+        select();
+        QVERIFY(s->beginTransform());
+        const img::Affine left{1, 0, 0, 1, -5, 0};
+        s->endTransform(&left, img::Resample::Bicubic);
+        QVERIFY(std::abs(first(25) - kept) < 2e-5f);
+        s->undo();
+        select();
+        cmd("layer.new.layerViaCut")->trigger();
+        QCOMPARE(s->doc().layerCount(), 3);
+        QVERIFY(std::abs(first(30) - kept) < 2e-5f);
+        auto style = std::make_shared<img::LayerStyle>();
+        style->items.emplace_back().kind = img::FxKind::DropShadow;
+        s->doc().activeLayer()->style = style;
+        QVERIFY(s->rasterizeStyle());
+        QVERIFY(std::abs(first(30) - kept) < 2e-5f);
+        for (int i = 0; i < 2; ++i) s->undo();
+        cmd("layer.flattenImage")->trigger();
+        // Réglages et modes refusés
+        QVERIFY(cmd("image.adjustments.hueSaturation")->isEnabled() && cmd("image.adjustments.colorLookup")->isEnabled() && cmd("image.adjustments.hdrToning")->isEnabled());
+        cmd("image.mode.cmyk")->trigger();
+        QVERIFY(cmd("image.adjustments.channelMixer")->isEnabled() && !cmd("image.adjustments.colorLookup")->isEnabled() && !cmd("image.adjustments.hdrToning")->isEnabled());
+        s->undo();
+        cmd("image.mode.lab")->trigger();
+        QVERIFY(!cmd("image.adjustments.channelMixer")->isEnabled() && cmd("image.adjustments.hueSaturation")->isEnabled());
+        s->undo();
+        const auto layerModes = [&](const char* id, const char* name, std::initializer_list<img::BlendMode> off, img::BlendMode on) {
+            bool seen = false;
+            QTimer::singleShot(60, &w, [&] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                seen = true;
+                auto* mode = dlg->findChild<QComboBox*>(QLatin1String(name));
+                QVERIFY(mode);
+                auto* model = qobject_cast<QStandardItemModel*>(mode->model());
+                for (const img::BlendMode m : off) QVERIFY(!model->item(mode->findData(static_cast<int>(m)))->isEnabled());
+                QVERIFY(model->item(mode->findData(static_cast<int>(on)))->isEnabled());
+                dlg->reject();
+            });
+            cmd(id)->trigger();
+            QVERIFY(seen);
+        };
+        layerModes("layer.new.layer", "layerMode", {}, img::BlendMode::Screen);
+        cmd("image.mode.bits32")->trigger();
+        QCOMPARE(s->doc().color.format.sample, img::SampleType::F32);
+        layerModes("layer.new.layer", "layerMode", {img::BlendMode::Screen, img::BlendMode::HardMix}, img::BlendMode::Multiply);
+        // Aperçu 32 bits : un ton de 4 se voit blanc, puis gris quand l'exposition baisse
+        put({4, 4, 4, 1});
+        const auto centre = [&] {
+            QApplication::processEvents();
+            const QImage im = canvas->grab().toImage();
+            return im.pixelColor(im.width() / 2, im.height() / 2).green();
+        };
+        QCOMPARE(centre(), 255);
+        img::ViewColor view;
+        view.hdr.exposure = -3;
+        canvas->setViewColor(view);
+        QVERIFY(std::abs(centre() - 188) <= 1);
+        canvas->setViewColor({});
+        // Outils : refusés, avec la raison
+        QSignalSpy spoken(canvas, &CanvasWidget::refused);
+        disconnect(canvas, &CanvasWidget::refused, &w, nullptr); // pas de boîte
+        const auto press = [&](Tool t) {
+            w.tools().tool = t;
+            const qsizetype was = spoken.count();
+            QTest::mouseClick(canvas, Qt::LeftButton, {}, canvas->rect().center());
+            return spoken.count() > was;
+        };
+        QVERIFY(press(Tool::BackgroundEraser) && press(Tool::ColorReplacement));
+        QVERIFY(spoken.last().first().toString().contains(QStringLiteral("32 bits")));
+        s->undo();
+        s->undo();
+        QCOMPARE(s->doc().color.format.sample, img::SampleType::U16);
+        QVERIFY(!press(Tool::BackgroundEraser));
+        s->undo();
+        const auto accept = [&](const char* id) {
+            QTimer::singleShot(60, &w, [] {
+                if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) box->defaultButton() ? box->defaultButton()->click() : box->accept();
+                else if (auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget())) dlg->accept();
+            });
+            cmd(id)->trigger();
+        };
+        accept("image.mode.grayscale");
+        QCOMPARE(s->doc().color.format.mode, img::ColorMode::Grayscale);
+        QVERIFY(!cmd("image.adjustments.hueSaturation")->isEnabled() && !cmd("image.adjustments.channelMixer")->isEnabled() && cmd("image.adjustments.levels")->isEnabled());
+        QVERIFY(press(Tool::RedEye) && press(Tool::ColorReplacement));
+        if (s->doc().color.format.sample != img::SampleType::U8) cmd("image.mode.bits8")->trigger();
+        accept("image.mode.bitmap");
+        QCOMPARE(s->doc().color.format.mode, img::ColorMode::Bitmap);
+        QVERIFY(!cmd("filter.blur.gaussianBlur")->isEnabled() && !cmd("image.adjustments.levels")->isEnabled() && cmd("image.adjustments.invert")->isEnabled());
+        QVERIFY(press(Tool::Gradient) && press(Tool::PaintBucket) && press(Tool::MagicEraser));
+    }
+
+    // Boîtes : Couleurs indexées, Table des couleurs, Bitmap, Bichromie, profils ; l'aperçu ne laisse rien derrière lui
+    void colorModeDialogs()
+    {
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(60, 40, true);
+        Session* s = canvas->session();
+        for (int x = 0; x < 60; ++x) s->doc().layer(0).pixels.fillRect({x, 0, 1, 40}, {static_cast<uint8_t>(x * 4), 90, static_cast<uint8_t>(255 - x * 4), 255});
+        s->commit(QStringLiteral("x"));
+        const QString captures = qEnvironmentVariable("IMAGINE_CAPTURES");
+        const auto run = [&](const QString& id, const std::function<void(QDialog*)>& set, bool ok = true) {
+            bool seen = false;
+            QTimer::singleShot(60, &w, [&] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                seen = true;
+                if (set) set(dlg);
+                QTest::qWait(200); // l'aperçu
+                if (!captures.isEmpty()) dlg->grab().save(captures + QLatin1Char('/') + id + QStringLiteral(".png"));
+                ok ? dlg->accept() : dlg->reject();
+            });
+            w.command(id)->trigger();
+            QVERIFY(seen);
+        };
+        const img::Document before = s->doc();
+        const int steps = s->history().count();
+        run(QStringLiteral("image.mode.indexedColor"), {}, false);
+        QVERIFY(s->doc().color == before.color && s->history().count() == steps && !s->doc().color.table);
+        run(QStringLiteral("image.mode.indexedColor"), [](QDialog* d) { d->findChild<QSpinBox*>(QStringLiteral("colors"))->setValue(8); });
+        QCOMPARE(s->doc().color.format.mode, img::ColorMode::Indexed);
+        QVERIFY(s->doc().color.table && s->doc().color.table->colors.size() <= 8);
+        QCOMPARE(s->history().count(), steps + 1);
+        QVERIFY(w.command(QStringLiteral("image.mode.colorTable"))->isEnabled());
+        run(QStringLiteral("image.mode.colorTable"), [](QDialog* d) {
+            auto* t = d->findChild<QComboBox*>(QStringLiteral("table"));
+            t->setCurrentIndex(t->count() - 1);
+        });
+        QCOMPARE(s->history().count(), steps + 2);
+        QSettings().setValue(QStringLiteral("color/skipDiscard"), true);
+        w.command(QStringLiteral("image.mode.grayscale"))->trigger();
+        QCOMPARE(s->doc().color.format.mode, img::ColorMode::Grayscale);
+        // Bichromie : le document se montre à travers ses encres, ses pixels restent en gris
+        run(QStringLiteral("image.mode.duotone"), [](QDialog* d) { d->findChild<QComboBox*>(QStringLiteral("type"))->setCurrentIndex(1); });
+        QCOMPARE(s->doc().color.format.mode, img::ColorMode::Duotone);
+        QCOMPARE(s->doc().color.duotone->inks.size(), size_t(2));
+        w.command(QStringLiteral("image.mode.grayscale"))->trigger();
+        run(QStringLiteral("image.mode.bitmap"), {});
+        QCOMPARE(s->doc().color.format.mode, img::ColorMode::Bitmap);
+        QVERIFY(!w.command(QStringLiteral("edit.convertToProfile"))->isEnabled());
+        for (int x = 0; x < 60; x += 7) {
+            const img::Rgba8 c = s->doc().layer(0).pixels.pixel(x, 11);
+            QVERIFY(c.r == 0 || c.r == 255);
+        }
+        // Profils : attribuer garde les valeurs, convertir garde l'aspect
+        CanvasWidget* other = w.newDocument(60, 40, true);
+        Session* o = other->session();
+        o->doc().layer(0).pixels.fillRect({0, 0, 60, 40}, {200, 60, 40, 255});
+        o->commit(QStringLiteral("x"));
+        const auto shown = [&] {
+            QApplication::processEvents();
+            const QImage im = other->grab().toImage();
+            return im.pixelColor(im.width() / 2, im.height() / 2);
+        };
+        QCOMPARE(shown(), QColor(200, 60, 40));
+        const auto pick = [](QDialog* d) {
+            if (auto* named = d->findChild<QRadioButton*>(QStringLiteral("named"))) named->setChecked(true);
+            auto* p = d->findChild<QComboBox*>(QStringLiteral("profile"));
+            p->setCurrentIndex(p->findData(QStringLiteral("display-p3")));
+        };
+        run(QStringLiteral("edit.convertToProfile"), pick);
+        QVERIFY(o->doc().color.profile && o->doc().color.profile->description() == "Display P3");
+        QVERIFY(o->doc().layer(0).pixels.pixel(5, 5).r < 195);
+        const QColor kept = shown();
+        QVERIFY(std::abs(kept.red() - 200) < 4 && std::abs(kept.green() - 60) < 4 && std::abs(kept.blue() - 40) < 4);
+        // La vignette (Navigation) passe par la même conversion
+        const QColor thumb = o->thumbnail(30).pixelColor(10, 10);
+        QVERIFY(std::abs(thumb.red() - kept.red()) < 3);
+        o->undo();
+        run(QStringLiteral("edit.assignProfile"), pick);
+        QCOMPARE(o->doc().layer(0).pixels.pixel(5, 5), (img::Rgba8{200, 60, 40, 255}));
+        QVERIFY(shown().red() > 205); // plus vif sur l'écran sRVB
+        QSettings().remove(QStringLiteral("color"));
+    }
+
+    // Edition › Couleurs… : réglages gardés, questions à l'ouverture ; Nouveau document dans un autre mode
+    void colorSettingsAndNew()
+    {
+        const img::ColorSettings was = img::colorSettings();
+        QSettings().remove(QStringLiteral("new"));
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        QTimer::singleShot(60, &w, [] {
+            auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dlg);
+            auto* rgb = dlg->findChild<QComboBox*>(QStringLiteral("workingRgb"));
+            rgb->setCurrentIndex(rgb->findData(QStringLiteral("display-p3")));
+            dlg->findChild<QCheckBox*>(QStringLiteral("askMissing"))->setChecked(true);
+            if (const QString dir = qEnvironmentVariable("IMAGINE_CAPTURES"); !dir.isEmpty()) dlg->grab().save(dir + QStringLiteral("/couleurs.png"));
+            dlg->accept();
+        });
+        w.command(QStringLiteral("edit.colorSettings"))->trigger();
+        QCOMPARE(img::colorSettings().rgb, std::string("display-p3"));
+        img::colorSettings() = was;
+        colorui::loadSettings();
+        QCOMPARE(img::colorSettings().rgb, std::string("display-p3"));
+        QVERIFY(img::colorSettings().askMissing);
+        // Ouvrir un fichier sans profil : la question ; Annuler n'ouvre rien, « Attribuer » pose l'espace de travail
+        QTemporaryDir dir;
+        const QString path = dir.filePath(QStringLiteral("a.png"));
+        QImage im(8, 8, QImage::Format_RGB32);
+        im.fill(Qt::red);
+        im.setColorSpace(QColorSpace());
+        QVERIFY(im.save(path));
+        bool seen = false;
+        const auto open = [&](bool accept) {
+            seen = false;
+            QTimer::singleShot(60, &w, [&, accept] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                seen = true;
+                dlg->findChild<QRadioButton*>(QStringLiteral("open%1").arg(static_cast<int>(img::OpenAction::AssignWorking)))->setChecked(true);
+                accept ? dlg->accept() : dlg->reject();
+            });
+            return w.openFile(path);
+        };
+        QVERIFY(!open(false) && seen);
+        QVERIFY(open(true) && seen);
+        QVERIFY(w.currentCanvas()->session()->doc().color.profile);
+        img::colorSettings() = was;
+        colorui::saveSettings();
+        // Nouveau document : CMJN 16 bits, fond de la couleur imprimable ; Bitmap : 1 bit, pas de transparence
+        const auto create = [&](int mode, int depth, const QString& profile) {
+            QTimer::singleShot(60, &w, [=] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                auto* background = dlg->findChild<QComboBox*>(QStringLiteral("newDocBackground"));
+                background->setCurrentIndex(3);
+                dlg->findChild<QDoubleSpinBox*>(QStringLiteral("newDocWidth"))->setValue(0.2);
+                dlg->findChild<QDoubleSpinBox*>(QStringLiteral("newDocHeight"))->setValue(0.2);
+                dlg->findChild<QComboBox*>(QStringLiteral("newDocMode"))->setCurrentIndex(mode);
+                auto* d = dlg->findChild<QComboBox*>(QStringLiteral("newDocDepth"));
+                QCOMPARE(d->count(), mode == 0 ? 1 : 3);
+                if (mode == 0) QCOMPARE(background->currentIndex(), 0);
+                else background->setCurrentIndex(1);
+                d->setCurrentIndex(depth);
+                auto* p = dlg->findChild<QComboBox*>(QStringLiteral("newDocProfile"));
+                if (!profile.isEmpty()) p->setCurrentIndex(p->findData(profile));
+                dlg->findChild<QPushButton*>(QStringLiteral("newDocCreate"))->click();
+            });
+            w.command(QStringLiteral("file.new"))->trigger();
+            return &w.currentCanvas()->session()->doc();
+        };
+        const img::Document* d = create(3, 1, {});
+        QVERIFY((d->color.format == img::PixelFormat{img::ColorMode::Cmyk, img::SampleType::U16}) && !d->color.profile);
+        QVERIFY(d->layer(0).pixels.pixel(2, 2).r < 60);
+        d = create(0, 0, {});
+        QVERIFY(d->color.format.mode == img::ColorMode::Bitmap && d->layer(0).background);
+        d = create(2, 0, QStringLiteral("adobe-rgb-compat"));
+        QVERIFY(d->color.profile && d->color.format.plainRgb8());
+        QSettings().remove(QStringLiteral("new"));
+        QSettings().remove(QStringLiteral("color"));
     }
 
     void selectionToShape()
@@ -6415,9 +8891,9 @@ private slots:
             } close{d};
             auto* type = d->findChild<QComboBox*>(QStringLiteral("lensBatchFormat"));
             QCOMPARE(type->currentText(), QStringLiteral("PNG"));
-            // PSD : présent, grisé (pas encore d'écriture PSD)
+            // PSD : présent, et possible
             const int psd = type->findText(QStringLiteral("PSD"));
-            QVERIFY(psd >= 0 && !qobject_cast<QStandardItemModel*>(type->model())->item(psd)->isEnabled());
+            QVERIFY(psd >= 0 && qobject_cast<QStandardItemModel*>(type->model())->item(psd)->isEnabled());
             QVERIFY(d->findChild<QCheckBox*>(QStringLiteral("lensBatchMatchBest"))->isChecked());
             QCOMPARE(d->findChild<QLabel*>(QStringLiteral("lensBatchInputPath"))->text(), QDir::toNativeSeparators(in.path()));
             seen = true;
@@ -6835,6 +9311,51 @@ private slots:
         QTest::mouseClick(canvas, Qt::LeftButton, Qt::ShiftModifier, at(95, 40));
         QTest::mouseClick(canvas, Qt::LeftButton, Qt::ShiftModifier, at(160, 70));
         QCOMPARE(canvas->pathSelection().size(), size_t(12));
+        // Opération choisie avec des composants choisis : eux seuls changent (le premier combine toujours), l'outil
+        // garde la sienne ; sans composant choisi, c'est celle de l'outil
+        {
+            auto* subtract = w.findChild<QAction*>(QStringLiteral("pathOp1"));
+            QVERIFY(subtract);
+            const img::PathOp tool = w.tools().pathOp, first = s->pathAt(work)->subpaths[0].op;
+            QVERIFY(tool != img::PathOp::Subtract);
+            subtract->trigger();
+            QVERIFY(s->pathAt(work)->subpaths[0].op == first);
+            QVERIFY(s->pathAt(work)->subpaths[1].op == img::PathOp::Subtract && s->pathAt(work)->subpaths[2].op == img::PathOp::Subtract);
+            QVERIFY(w.tools().pathOp == tool);
+            s->undo();
+            QVERIFY(canvas->pathSelection().empty() || canvas->pathSelection().size() == 12);
+            QTest::mouseClick(canvas, Qt::LeftButton, {}, at(100, 150));
+            QVERIFY(canvas->pathSelection().empty());
+            subtract->trigger();
+            QVERIFY(w.tools().pathOp == img::PathOp::Subtract);
+            w.tools().pathOp = tool;
+            QTest::mouseClick(canvas, Qt::LeftButton, {}, at(20, 10));
+            QTest::mouseClick(canvas, Qt::LeftButton, Qt::ShiftModifier, at(95, 40));
+            QTest::mouseClick(canvas, Qt::LeftButton, Qt::ShiftModifier, at(160, 70));
+        }
+        // Alt + glisser : les copies des sous-tracés choisis se déplacent, en dernier ; les originaux restent
+        const int states = s->history().index() + 1;
+        QTest::mousePress(canvas, Qt::LeftButton, Qt::AltModifier, at(20, 10));
+        QTest::mouseMove(canvas, at(40, 25));
+        QTest::mouseMove(canvas, at(50, 30));
+        QTest::mouseRelease(canvas, Qt::LeftButton, Qt::AltModifier, at(50, 30));
+        QCOMPARE(s->pathAt(work)->subpaths.size(), size_t(6));
+        for (size_t i = 0; i < 3; ++i) {
+            const auto from = img::subpathBounds(s->pathAt(work)->subpaths[i]), to = img::subpathBounds(s->pathAt(work)->subpaths[i + 3]);
+            QCOMPARE(from[0], (std::array{10., 80., 150.}[i]));
+            QVERIFY(std::abs(to[0] - from[0] - 30) < 1 && std::abs(to[1] - from[1] - 20) < 1);
+        }
+        QCOMPARE(canvas->pathSelection().begin()->first, 3);
+        QCOMPARE(QString::fromStdString(s->history().label(s->history().index())), QStringLiteral("Dupliquer le tracé"));
+        QCOMPARE(s->history().count(), states + 1);
+        s->undo();
+        QTest::mouseClick(canvas, Qt::LeftButton, Qt::AltModifier, at(20, 10)); // un simple clic ne copie rien
+        QCOMPARE(s->pathAt(work)->subpaths.size(), size_t(3));
+        QTest::mouseClick(canvas, Qt::LeftButton, {}, at(100, 150));
+        QTest::mouseClick(canvas, Qt::LeftButton, {}, at(20, 10));
+        QTest::mouseClick(canvas, Qt::LeftButton, Qt::ShiftModifier, at(95, 40));
+        QTest::mouseClick(canvas, Qt::LeftButton, Qt::ShiftModifier, at(160, 70));
+        QCOMPARE(canvas->pathSelection().size(), size_t(12));
         QWidget* page = w.findChild<OptionsBar*>()->findChild<QStackedWidget*>()->currentWidget();
         auto* align = page->findChild<QToolButton*>(QStringLiteral("pathAlign"));
         auto* arrange = page->findChild<QToolButton*>(QStringLiteral("pathArrange"));
@@ -6889,6 +9410,7 @@ private slots:
         QVERIFY(!page->findChild<QToolButton*>(QStringLiteral("shapeFill"))->isVisibleTo(page));
         mode->setCurrentIndex(0);
         QVERIFY(w.tools().penShape);
+        w.tools().shape.fill = Qt::red; // fond noir par défaut
         // Mode Forme : Fond, Contour, L et H dans la barre, comme Photoshop
         QVERIFY(page->findChild<QToolButton*>(QStringLiteral("shapeFill"))->isVisibleTo(page));
         QVERIFY(page->findChild<QToolButton*>(QStringLiteral("shapeStroke"))->isVisibleTo(page));
@@ -6990,6 +9512,12 @@ private slots:
         s->doc().setLayerSelected(a, true);
         s->layersChanged();
         QTRY_VERIFY(w.command(QStringLiteral("layer.combineShapes.subtractFrontShape"))->isEnabled());
+        s->doc().setLayerSelected(0, true); // un calque qui n'est pas une forme
+        s->layersChanged();
+        QTRY_VERIFY(!w.command(QStringLiteral("layer.combineShapes.subtractFrontShape"))->isEnabled());
+        s->doc().setLayerSelected(0, false);
+        s->layersChanged();
+        QTRY_VERIFY(w.command(QStringLiteral("layer.combineShapes.subtractFrontShape"))->isEnabled());
         w.command(QStringLiteral("layer.combineShapes.subtractFrontShape"))->trigger();
         QCOMPARE(s->doc().layerCount(), layers - 1);
         QCOMPARE(label(), QStringLiteral("Soustraire la forme du premier plan"));
@@ -7000,12 +9528,13 @@ private slots:
         QCOMPARE(int(top.vmask->path.subpaths[1].op), int(img::PathOp::Subtract));
         QCOMPARE(alpha(20, 20), QColor(0, 0, 255)); // remplissage du calque du haut
         QCOMPARE(alpha(45, 30), QColor(255, 255, 255)); // zone soustraite
-        // Un seul calque : ses composants changent d'opération
-        w.command(QStringLiteral("layer.combineShapes.unite"))->trigger();
+        // Un seul calque : les quatre opérations sont grisées (PhotoCraft) ; la barre d'options change ses composants
+        QTRY_VERIFY(!w.command(QStringLiteral("layer.combineShapes.unite"))->isEnabled());
+        QVERIFY(s->combineShapes(img::PathOp::Combine, QStringLiteral("Réunir les formes")));
         QCOMPARE(int(s->doc().activeLayer()->vmask->path.subpaths[1].op), int(img::PathOp::Combine));
         QCOMPARE(alpha(45, 30), QColor(0, 0, 255));
-        // Fusionner les composants : un seul contour, même surface
-        w.command(QStringLiteral("layer.combineShapes.mergeShapeComponents"))->trigger();
+        // Fusionner les composants (Opérations de tracé, hors du menu Calque comme dans PhotoCraft) : un seul contour, même surface
+        emit w.findChild<OptionsBar*>()->mergeComponentsRequested();
         QCOMPARE(label(), QStringLiteral("Fusionner les composants de forme"));
         QCOMPARE(int(s->doc().activeLayer()->vmask->path.subpaths.size()), 1);
         QCOMPARE(alpha(55, 30), QColor(0, 0, 255));
@@ -7048,6 +9577,31 @@ private slots:
         // Maj+F : le précédent
         QTest::keyClick(&w, Qt::Key_F, Qt::ShiftModifier);
         QCOMPARE(w.screenMode(), 0);
+        // Clic droit hors de l'image : la couleur du tour, une par mode d'écran (PhotoCraft)
+        const auto choose = [&](const QString& label) {
+            w.contextChoice_ = label;
+            emit canvas->contextMenuRequested(QPointF(-5, -5), QPoint());
+            w.contextChoice_.clear();
+        };
+        w.setTool(Tool::Brush);
+        choose(QStringLiteral("Gris clair"));
+        QCOMPARE(canvas->pasteboard(), QColor(184, 184, 184));
+        w.setScreenMode(1);
+        QCOMPARE(canvas->pasteboard(), QColor(40, 40, 40));
+        choose(QStringLiteral("Gris moyen"));
+        QCOMPARE(canvas->pasteboard(), QColor(83, 83, 83));
+        w.setScreenMode(0);
+        QCOMPARE(canvas->pasteboard(), QColor(184, 184, 184));
+        // Un plan de travail a sa propre couleur ; Barre d'espace + F passe à la suivante
+        QVERIFY(canvas->session()->makeArtboard(QRect(0, 0, 50, 40), QStringLiteral("Plan")) >= 0);
+        QCOMPARE(canvas->pasteboard(), QColor(40, 40, 40));
+        QTest::keyPress(canvas, Qt::Key_Space);
+        QTest::keyClick(&w, Qt::Key_F);
+        QTest::keyRelease(canvas, Qt::Key_Space);
+        QCOMPARE(w.screenMode(), 0);
+        QCOMPARE(canvas->pasteboard(), QColor(Qt::black));
+        QCOMPARE(Preferences::load().pasteboard, (std::array<int, 4>{4, 3, 1, 1}));
+        Preferences().save();
     }
 
     void purge()
@@ -7297,12 +9851,33 @@ private slots:
         drag(at(before, 70), at(before + 20, 70));
         QCOMPARE(d.guides[1].position, before);
         w.command(QStringLiteral("view.lockGuides"))->trigger();
-        // Grille : affichée, et le magnétisme s'y aimante (pas de 25 mm à 72 ppi ÷ 4 subdivisions ≈ 17,7 px)
+        // Grille : affichée, et le magnétisme s'y aimante (pas de 2 cm à 72 ppi ÷ 4 subdivisions ≈ 14,2 px, PhotoCraft fd2395f654)
         w.command(QStringLiteral("view.show.grid"))->trigger();
         QVERIFY(canvas->extras().grid);
         w.command(QStringLiteral("view.clearGuides"))->trigger();
-        const QPointF snapped = canvas->snapPoint({36, 36});
-        QVERIFY2(std::abs(snapped.x() - 25.4 / 25.4 * 72 * 25 / 25.4 / 4 * 2) < 0.01, qPrintable(QString::number(snapped.x())));
+        const QPointF snapped = canvas->snapPoint({29, 29});
+        QVERIFY2(std::abs(snapped.x() - 2 / 2.54 * 72 / 4 * 2) < 0.01, qPrintable(QString::number(snapped.x())));
+        // La grille suit la résolution du document ; une longueur entière à l'arrondi près tombe sur le pixel (3f1c418d27)
+        Preferences grid;
+        grid.gridEvery = 1;
+        QCOMPARE(grid.gridPixels(100, 635), 250.0);
+        grid.gridUnit = 3;
+        grid.gridEvery = 12.7;
+        QCOMPARE(grid.gridPixels(100, 96), 48.0);
+        grid.gridUnit = 4;
+        QVERIFY(std::abs(grid.gridPixels(100, 144) - 25.4) < 1e-9);
+        // Traits d'un pixel : principale pleine, subdivision un pixel sur deux, bord gauche plus sombre (e5d168a774)
+        canvas->zoomTo(1.0, QPointF(canvas->rect().center()));
+        {
+            const QImage shot = canvas->grab().toImage();
+            const QPoint o = canvas->fromDoc({0, 0}).toPoint();
+            const int dpr = int(shot.devicePixelRatio());
+            const auto px = [&](int x, int y) { return shot.pixelColor((o.x() + x) * dpr, (o.y() + y) * dpr); };
+            QCOMPARE(px(0, 5), QColor(86, 86, 86));
+            QCOMPARE(px(56, 5), QColor(130, 130, 130)); // 2 cm
+            QCOMPARE(px(56, 6), QColor(130, 130, 130));
+            QVERIFY((px(14, 5) == QColor(195, 195, 195)) != (px(14, 6) == QColor(195, 195, 195)));
+        }
         // Tranches d'après les repères : 1 repère vertical et 1 horizontal → 4 tranches
         s->setGuides({{true, 80, std::nullopt}, {false, 30, std::nullopt}}, QStringLiteral("Repères"));
         w.setTool(Tool::Slice);
@@ -7591,6 +10166,15 @@ private slots:
         // Clic : l'objet sous le pointeur
         QTest::mouseClick(canvas, Qt::LeftButton, {}, at(100, 100));
         QVERIFY(std::abs(covered() - disc) < disc * 0.06);
+        // « Contour net » décoché : un bord plus doux et un peu plus étendu
+        const int sharp = d.selection().bounds().w;
+        auto* hard = w.findChild<QCheckBox*>(QStringLiteral("objectHardEdge"));
+        QVERIFY(hard && hard->isEnabled() && hard->isChecked());
+        hard->click();
+        s->deselect();
+        QTest::mouseClick(canvas, Qt::LeftButton, {}, at(100, 100));
+        QVERIFY(d.selection().bounds().w > sharp && d.selection().at(100, 100) == 255);
+        hard->click();
         // Mode Lasso
         s->deselect();
         w.tools().object.lasso = true;
@@ -7897,6 +10481,825 @@ private slots:
         s->markSaved({});
     }
 
+    // Clavier pendant la saisie ; valeurs des tests de PhotoCraft
+    void typeKeys()
+    {
+        MainWindow w;
+        w.resize(1600, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(640, 360, true);
+        QTRY_VERIFY(canvas->width() > 50);
+        Session* s = canvas->session();
+        img::Document& d = s->doc();
+        w.setTool(Tool::Type);
+        w.tools().text.size = 48;
+        const auto edit = [&](const QString& text, bool box = false) {
+            if (canvas->isEditingText()) canvas->commitText();
+            img::TextContent t = w.tools().text;
+            t.text = text.toStdString();
+            t.m = {1, 0, 0, 1, 50, 60};
+            t.box = box;
+            t.boxW = 145;
+            t.boxH = 270;
+            if (box) t.size = 36;
+            const int at = s->newTextLayer(t);
+            s->commitText(QStringLiteral("t"));
+            return canvas->editTextLayer(at);
+        };
+        const auto key = [&](int from, int k, Qt::KeyboardModifiers m) {
+            canvas->setTextCaret(from);
+            QTest::keyClick(canvas, static_cast<Qt::Key>(k), m);
+            return canvas->textCaret();
+        };
+        const auto ctrl = Qt::ControlModifier;
+        // Ctrl + Droite : le début du mot suivant (3 cas) ; Ctrl + Gauche inchangé
+        QVERIFY(edit(QStringLiteral("ONE TWO THREE\nFOUR FIVE SIX")));
+        QCOMPARE(key(5, Qt::Key_Right, ctrl), 8);
+        QCOMPARE(key(8, Qt::Key_Right, ctrl), 14); // règle de Qt : le premier mot du paragraphe suivant (PhotoCraft : 13)
+        QCOMPARE(key(5, Qt::Key_Right, ctrl | Qt::ShiftModifier), 8);
+        QCOMPARE(key(5, Qt::Key_Left, ctrl), 4);
+        QCOMPARE(key(4, Qt::Key_Left, ctrl), 0);
+        // Ctrl + Haut, Ctrl + Bas : début du paragraphe, du suivant (3c6a46b660)
+        QCOMPARE(key(5, Qt::Key_Up, ctrl), 0);
+        QCOMPARE(key(5, Qt::Key_Down, ctrl), 14);
+        QCOMPARE(key(22, Qt::Key_Up, ctrl), 14);
+        QCOMPARE(key(14, Qt::Key_Up, ctrl), key(14, Qt::Key_Up, {}));
+        QCOMPARE(key(22, Qt::Key_Down, ctrl), key(22, Qt::Key_Down, {}));
+        QVERIFY(edit(QStringLiteral("ONE TWO THREE FOUR FIVE SIX\nNEXT"), true)); // paragraphe de plusieurs lignes : la ligne suivante
+        const int line = key(1, Qt::Key_Down, {});
+        QVERIFY(line > 1 && line < 28);
+        QCOMPARE(key(1, Qt::Key_Down, ctrl), line);
+        // Les voyelles et les tons thaïs restent dans leur mot (454a2c2327)
+        QVERIFY(edit(QStringLiteral("กี่ปี น้ำ")));
+        QCOMPARE(key(5, Qt::Key_Left, ctrl), 0);
+        QCOMPARE(key(9, Qt::Key_Left, ctrl), 6);
+        // Un emoji composé se parcourt et s'efface d'un coup
+        const QString family = QString::fromUtf8("\U0001F468\u200D\U0001F469\u200D\U0001F467");
+        QVERIFY(edit(QStringLiteral("a") + family + QStringLiteral("b")));
+        const int end = 1 + static_cast<int>(family.size());
+        QCOMPARE(key(1, Qt::Key_Right, {}), end);
+        QCOMPARE(key(end, Qt::Key_Left, {}), 1);
+        canvas->setTextCaret(end);
+        QTest::keyClick(canvas, Qt::Key_Backspace);
+        QCOMPARE(canvas->editedText(), QStringLiteral("ab"));
+        // Annuler et Rétablir pendant la saisie, réglages compris (9e14939e10) ; la saisie reste ouverte
+        QTest::keyClick(canvas, Qt::Key_Z, ctrl);
+        QCOMPARE(canvas->editedText(), QStringLiteral("a") + family + QStringLiteral("b"));
+        QVERIFY(w.command(QStringLiteral("edit.redo"))->isEnabled());
+        QTest::keyClick(canvas, Qt::Key_Z, ctrl | Qt::ShiftModifier);
+        QCOMPARE(canvas->editedText(), QStringLiteral("ab"));
+        QVERIFY(canvas->isEditingText() && !w.command(QStringLiteral("edit.redo"))->isEnabled());
+        // Corps au clavier : 1 point, 5 avec Alt, arrêt à 1 et 1 296 (b0bcc8e683)
+        const auto size = [&] { return d.activeLayer()->text->size; };
+        const auto step = [&](float from, Qt::Key k, bool alt) {
+            QTest::keyClick(canvas, Qt::Key_A, ctrl); // au point d'insertion, le corps irait aux caractères tapés ensuite
+            w.tools().text.size = from;
+            canvas->applyTextOptions();
+            QTest::keyClick(canvas, k, ctrl | Qt::ShiftModifier | (alt ? Qt::AltModifier : Qt::NoModifier));
+            return size();
+        };
+        QCOMPARE(step(12, Qt::Key_Period, false), 13.f);
+        QTest::keyClick(canvas, Qt::Key_Z, ctrl);
+        QCOMPARE(size(), 12.f);
+        QCOMPARE(w.tools().text.size, 12.f);
+        QCOMPARE(step(13, Qt::Key_Comma, true), 8.f);
+        QCOMPARE(step(3, Qt::Key_Comma, true), 3.f);
+        QCOMPARE(step(1.5f, Qt::Key_Comma, false), 1.f);
+        QCOMPARE(step(1296, Qt::Key_Period, false), 1296.f);
+        QCOMPARE(step(0.5f, Qt::Key_Comma, false), 0.1f);
+        // Un calque agrandi deux fois montre 24 pt pour 12, et passe à 25 (12,5)
+        canvas->commitText();
+        img::TextContent big = *d.activeLayer()->text;
+        big.size = 12;
+        big.m = {2, 0, 0, 2, 50, 60};
+        s->setLayerText(d.active(), big);
+        s->commitText(QStringLiteral("t"));
+        QCOMPARE(w.tools().text.size, 24.f);
+        QVERIFY(canvas->editTextLayer(d.active()));
+        QTest::keyClick(canvas, Qt::Key_Period, ctrl | Qt::ShiftModifier);
+        QCOMPARE(size(), 12.5f);
+        // Maj + Entrée : retour forcé ; Ctrl + . : annuler la saisie
+        QTest::keyClick(canvas, Qt::Key_Return, Qt::ShiftModifier);
+        QCOMPARE(canvas->editedText(), QString(QChar(QChar::LineSeparator)));
+        QTest::keyClick(canvas, Qt::Key_Period, ctrl);
+        QVERIFY(!canvas->isEditingText());
+        QCOMPARE(d.activeLayer()->text->text, std::string("ab"));
+        QCOMPARE(size(), 12.f);
+    }
+
+    // Panneau Caractère à l'échelle du calque, conversion avec du texte caché, bouton d'orientation
+    void typePanelRules()
+    {
+        MainWindow w;
+        w.resize(1600, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(400, 200, true);
+        Session* s = canvas->session();
+        img::Document& d = s->doc();
+        w.setTool(Tool::Type);
+        const auto orientation = [&]() -> QToolButton* {
+            for (QToolButton* b : w.findChildren<QToolButton*>(QStringLiteral("textOrientation")))
+                if (b->isVisible()) return b;
+            return nullptr;
+        };
+        QApplication::processEvents();
+        QVERIFY(orientation() && !orientation()->isEnabled()); // sans calque de texte (5a2da554dc)
+        QVERIFY(w.command(QStringLiteral("type.resolveMissingFonts"))->isEnabled());
+        img::TextContent t;
+        t.family = w.tools().text.family;
+        t.text = "un deux trois quatre cinq";
+        t.size = 24;
+        t.leading = 30;
+        t.box = true;
+        t.boxW = 80;
+        t.boxH = 40;
+        t.m = {2, 0, 0, 2, 20, 20};
+        s->newTextLayer(t);
+        s->commitText(QStringLiteral("t"));
+        QApplication::processEvents();
+        QVERIFY(orientation()->isEnabled());
+        // Le calque agrandi deux fois montre 48 et 60 pt (f86871389f)
+        CharacterPanel* panel = w.characterPanel();
+        panel->refresh();
+        QCOMPARE(w.tools().text.size, 48.f);
+        QCOMPARE(w.tools().text.leading, 60.f);
+        const auto scales = panel->findChildren<QDoubleSpinBox*>();
+        QDoubleSpinBox *h = nullptr, *v = nullptr;
+        for (QDoubleSpinBox* b : scales) {
+            if (b->objectName() == QLatin1String("textHScale")) h = b;
+            if (b->objectName() == QLatin1String("textVScale")) v = b;
+        }
+        QVERIFY(h && v);
+        // Échelles : 0 % verticale ignorée, sans état ; horizontale gardée ; 0,5 % devient 1 % (54197b45c4)
+        const int states = s->history().count();
+        v->setValue(0);
+        QCOMPARE(s->history().count(), states);
+        QCOMPARE(v->value(), 100.0);
+        h->setValue(0.5);
+        QCOMPARE(d.activeLayer()->text->hscale, 1.f);
+        h->setValue(0);
+        QCOMPARE(d.activeLayer()->text->hscale, 0.f);
+        QCOMPARE(d.activeLayer()->text->size, 24.f); // le reste du calque n'a pas bougé
+        QCOMPARE(d.activeLayer()->text->leading, 30.f);
+        h->setValue(100);
+        // Menu du panneau : l'ordre de PhotoCraft (6db5cb8ad9) ; Réinitialiser prend le corps de l'option de l'outil, divisé par
+        // l'échelle du calque (04fecf9c80)
+        {
+            QMenu menu;
+            panel->fillMenu(menu);
+            QStringList labels;
+            for (QAction* a : menu.actions())
+                if (!a->isSeparator()) labels << a->text();
+            QCOMPARE(labels.size(), 18);
+            QCOMPARE(labels.first(), QStringLiteral("Changer l'orientation du texte"));
+            QCOMPARE(labels[4], QStringLiteral("OpenType"));
+            QCOMPARE(labels[5], QStringLiteral("Faux gras"));
+            QCOMPARE(labels.last(), QStringLiteral("Réinitialiser les caractères"));
+            const auto act = [&](const QString& label) {
+                for (QAction* a : menu.actions())
+                    if (a->text() == label) return a;
+                return static_cast<QAction*>(nullptr);
+            };
+            QVERIFY(!act(QStringLiteral("Sans coupure"))->isEnabled() && act(QStringLiteral("Largeurs fractionnaires"))->isChecked());
+            act(QStringLiteral("Faux gras"))->trigger();
+            QVERIFY(d.activeLayer()->text->has(img::TextContent::FauxBold));
+            act(labels.last())->trigger();
+            QVERIFY(!d.activeLayer()->text->has(img::TextContent::FauxBold));
+            QCOMPARE(d.activeLayer()->text->size, static_cast<float>(w.tools().textDefault.size / d.activeLayer()->text->shownScale()));
+            QCOMPARE(d.activeLayer()->text->leading, 0.f);
+        }
+        // Conversion en texte de point : question, Annuler ne change rien, OK supprime le texte caché (bb45944645)
+        const auto answer = [&](QMessageBox::StandardButton b) {
+            QTimer::singleShot(0, [b] {
+                auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+                QVERIFY(box && box->objectName() == QStringLiteral("pointTextOverflowBox"));
+                box->button(b)->click();
+            });
+            w.command(QStringLiteral("type.convertToPointText"))->trigger();
+        };
+        answer(QMessageBox::Cancel);
+        QVERIFY(d.activeLayer()->text->box);
+        answer(QMessageBox::Ok);
+        QVERIFY(!d.activeLayer()->text->box);
+        QVERIFY(d.activeLayer()->text->text.find("cinq") == std::string::npos && d.activeLayer()->text->text.starts_with("un"));
+    }
+
+    // Boîte de transformation et rotations d'un calque de texte (PhotoCraft f0dc5d1977, f6321efd8d, 1215a9559d)
+    // Réglages d'une sélection, du point d'insertion et de tout le texte ; barre et panneau ; presse-papiers avec styles
+    void typeRangeEditing()
+    {
+        MainWindow w;
+        w.resize(1600, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(640, 360, true);
+        QTRY_VERIFY(canvas->width() > 50);
+        Session* s = canvas->session();
+        img::Document& d = s->doc();
+        w.setTool(Tool::Type);
+        const auto text = [&]() -> const img::TextContent& { return *d.activeLayer()->text; };
+        const auto add = [&](const QString& str, float size) {
+            img::TextContent t = ToolState::startText();
+            t.text = str.toStdString();
+            t.size = size;
+            t.m = {1, 0, 0, 1, 40, 100};
+            const int at = s->newTextLayer(t);
+            s->commitText(QStringLiteral("t"));
+            return at;
+        };
+        const auto select = [&](int from, int to) { // au clavier
+            canvas->setTextCaret(from);
+            for (int i = from; i < to; ++i) QTest::keyClick(canvas, Qt::Key_Right, Qt::ShiftModifier);
+        };
+        const auto key = [&](Qt::Key k, Qt::KeyboardModifiers m) { QTest::keyClick(canvas, k, m); };
+        const auto ctrl = Qt::ControlModifier, shift = Qt::ShiftModifier, alt = Qt::AltModifier;
+        CharacterPanel* panel = w.characterPanel();
+        auto* sizeBox = w.findChild<OptionsBar*>()->findChildren<QComboBox*>(QStringLiteral("textSize")).first();
+        const auto enter = [](QComboBox* box, const QString& v) {
+            box->setEditText(v);
+            QMetaObject::invokeMethod(box->lineEdit(), "editingFinished");
+        };
+
+        // Corps d'une sélection : elle seule ; le point d'insertion montre le caractère d'avant, des corps différents un champ vide
+        const int first = add(QStringLiteral("ABCDEF"), 40);
+        QVERIFY(canvas->editTextLayer(first));
+        select(1, 3);
+        enter(panel->sizeBox(), QStringLiteral("20"));
+        QCOMPARE(text().charRuns().size(), size_t(3));
+        QCOMPARE(text().styleAt(0).size, 40.f);
+        QCOMPARE(text().styleAt(2).size, 20.f);
+        QCOMPARE(text().styleAt(3).size, 40.f);
+        QCOMPARE(sizeBox->currentText(), QStringLiteral("20 pt"));
+        canvas->setTextCaret(1);
+        QCOMPARE(sizeBox->currentText(), QStringLiteral("40 pt"));
+        select(0, 4);
+        QVERIFY(sizeBox->currentText().isEmpty() && panel->sizeBox()->currentText().isEmpty());
+        enter(panel->trackingBox(), QStringLiteral("50")); // un autre réglage laisse les corps
+        QCOMPARE(text().styleAt(2).size, 20.f);
+        QCOMPARE(text().styleAt(2).tracking, 50);
+        QCOMPARE(text().styleAt(4).tracking, 0);
+        enter(sizeBox, QStringLiteral("40")); // la valeur du premier caractère, choisie pour tous
+        QCOMPARE(text().styleAt(2).size, 40.f);
+        key(Qt::Key_Z, ctrl);
+        QCOMPARE(text().styleAt(2).size, 20.f);
+        // La couleur choisie ou de premier plan : aux caractères sélectionnés
+        select(4, 5);
+        w.tools().foreground = QColor(255, 0, 0);
+        emit canvas->toolColorsChanged();
+        QCOMPARE(text().styleAt(4).color[0], 1.f);
+        QCOMPARE(text().styleAt(5).color[0], 0.f);
+        select(0, 6);
+        QCOMPARE(w.tools().textColor(), QColor(Qt::white)); // couleurs différentes : le sélecteur part du blanc
+        // Faux gras : posé, sauf si toute la sélection l'a
+        select(0, 2);
+        key(Qt::Key_B, ctrl | shift);
+        select(1, 4);
+        key(Qt::Key_B, ctrl | shift);
+        QVERIFY(text().styleAt(3).has(img::CharStyle::FauxBold) && !text().styleAt(4).has(img::CharStyle::FauxBold));
+        key(Qt::Key_B, ctrl | shift);
+        QVERIFY(text().styleAt(0).has(img::CharStyle::FauxBold) && !text().styleAt(1).has(img::CharStyle::FauxBold));
+        // Approche (20, 100 avec Ctrl), interlignage et décalage d'une sélection d'une seule valeur : 1 point, 5 avec Ctrl
+        select(4, 6);
+        key(Qt::Key_Right, alt);
+        key(Qt::Key_Right, alt | ctrl);
+        QCOMPARE(text().styleAt(5).tracking, 120);
+        key(Qt::Key_Up, alt | shift);
+        key(Qt::Key_Up, alt | shift | ctrl);
+        QCOMPARE(text().styleAt(5).baselineShift, 6.f);
+        key(Qt::Key_Down, alt);
+        QCOMPARE(text().styleAt(5).leading, 49.f); // l'interlignage automatique de 40 points est 48
+        QCOMPARE(text().styleAt(0).leading, 0.f);
+        key(Qt::Key_Escape, {}); // Échap valide
+        QVERIFY(!canvas->isEditingText());
+        QCOMPARE(text().styleAt(5).tracking, 120);
+
+        // Au point d'insertion : le corps et la police vont aux seuls caractères tapés ensuite
+        const int second = add(QStringLiteral("AVAV"), 30);
+        QVERIFY(canvas->editTextLayer(second));
+        canvas->setTextCaret(2);
+        key(Qt::Key_Greater, ctrl | shift);
+        key(Qt::Key_Greater, ctrl | shift);
+        QVERIFY(text().runs.empty());
+        QCOMPARE(w.tools().text.size, 32.f);
+        QTest::keyClicks(canvas, QStringLiteral("xy"));
+        QCOMPARE(text().text, std::string("AVxyAV"));
+        QCOMPARE(text().styleAt(1).size, 30.f);
+        QCOMPARE(text().styleAt(2).size, 32.f);
+        QCOMPARE(text().styleAt(3).size, 32.f);
+        QCOMPARE(text().styleAt(4).size, 30.f);
+        canvas->setTextCaret(2);
+        key(Qt::Key_Greater, ctrl | shift);
+        canvas->setTextCaret(1); // ailleurs, il est oublié
+        QTest::keyClicks(canvas, QStringLiteral("z"));
+        QCOMPARE(text().styleAt(1).size, 30.f);
+        key(Qt::Key_Backspace, {});
+        // Crénage de la paire, à partir de celui de la police (Inter resserre AV)
+        canvas->setTextCaret(1);
+        const int metric = pairKerning(*layoutText(text()), canvas->editedText(), 0);
+        QVERIFY(metric < -10);
+        key(Qt::Key_Right, alt);
+        QCOMPARE(text().styleAt(0).kern, metric + 20);
+        QCOMPARE(text().styleAt(1).kern, 0);
+        QCOMPARE(panel->kerningBox()->currentText(), QString::number(metric + 20));
+        canvas->setTextCaret(0); // bord du texte : rien
+        key(Qt::Key_Right, alt);
+        QCOMPARE(text().styleAt(0).kern, metric + 20);
+        canvas->commitText();
+
+        // Copier garde les styles ; du texte venu d'ailleurs prend celui du point d'insertion
+        QVERIFY(canvas->editTextLayer(first));
+        select(1, 4);
+        key(Qt::Key_C, ctrl);
+        QCOMPARE(QApplication::clipboard()->text(), QStringLiteral("BCD"));
+        canvas->commitText();
+        QVERIFY(canvas->editTextLayer(second));
+        key(Qt::Key_End, {});
+        key(Qt::Key_V, ctrl);
+        QCOMPARE(text().text, std::string("AVxyAVBCD"));
+        QCOMPARE(text().styleAt(6).size, 20.f);
+        QCOMPARE(text().styleAt(8).size, 40.f);
+        QCOMPARE(text().styleAt(6).tracking, 50);
+        QApplication::clipboard()->setText(QStringLiteral("BCD"));
+        canvas->setTextCaret(1);
+        key(Qt::Key_V, ctrl);
+        QCOMPARE(text().styleAt(2).size, 30.f);
+        canvas->cancelText();
+
+        // Hors de la saisie : un réglage va à tous les calques de texte choisis, et laisse les autres
+        s->setActiveLayer(first);
+        s->toggleLayerSelected(second);
+        panel->verticalScale()->setValue(80);
+        for (int i : {first, second}) {
+            QCOMPARE(d.layer(i).text->styleAt(0).vscale, 80.f);
+            QCOMPARE(d.layer(i).text->styleAt(4).vscale, 80.f);
+        }
+        QCOMPARE(d.layer(first).text->styleAt(2).size, 20.f);
+        QCOMPARE(d.layer(second).text->styleAt(2).size, 32.f);
+
+        // Remplacer garde les styles, et traite un retour forcé comme un caractère (U+2028)
+        const int third = add(QStringLiteral("un chat\u2028le chat"), 20);
+        img::TextContent t = *d.layer(third).text;
+        const size_t cat = t.text.rfind("chat");
+        t.restyle(cat, cat + 4, [](img::CharStyle& c) { c.size = 33; });
+        s->setLayerText(third, t);
+        FindReplaceDialog dlg(nullptr, s);
+        dlg.findChild<QLineEdit*>(QStringLiteral("findWhat"))->setText(QStringLiteral("chat"));
+        dlg.findChild<QLineEdit*>(QStringLiteral("changeTo"))->setText(QStringLiteral("lynx gris"));
+        QCOMPARE(dlg.replaceAll(), 2);
+        QCOMPARE(d.layer(third).text->text, std::string("un lynx gris\u2028le lynx gris"));
+        QCOMPARE(d.layer(third).text->styleAt(d.layer(third).text->text.rfind("gris")).size, 33.f);
+        QCOMPARE(d.layer(third).text->styleAt(4).size, 20.f);
+        s->markSaved({});
+    }
+
+    // Corps automatique d'un nouveau texte, Échap, menu pendant la saisie (valeurs de PhotoCraft)
+    void typeNewTextRules()
+    {
+        MainWindow w;
+        w.resize(1600, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(640, 360, true);
+        QTRY_VERIFY(canvas->width() > 50);
+        Session* s = canvas->session();
+        img::Document& d = s->doc();
+        w.setTool(Tool::Type);
+        for (const auto& [zoom, size] : {std::pair{1.0, 50.f}, {0.5, 100.f}, {2.0, 25.f}, {3.0, 17.f}, {2.0 / 3, 75.f}, {0.3, 167.f}, {32.0, 2.f}, {0.25, 200.f}}) {
+            canvas->zoomTo(zoom / canvas->devicePixelRatioF(), QPointF(canvas->rect().center()));
+            QCOMPARE(canvas->newTextSize(), size);
+            QCOMPARE(w.tools().text.size, size);
+        }
+        canvas->zoomTo(2, QPointF(canvas->rect().center()));
+        w.setTool(Tool::VerticalType); // les autres outils Texte gardent leur corps
+        QCOMPARE(w.tools().text.size, 50.f);
+        w.setTool(Tool::Type);
+        const auto click = [&](QPointF p) { QTest::mouseClick(canvas, Qt::LeftButton, {}, canvas->fromDoc(p).toPoint()); };
+        click({300, 180});
+        QVERIFY(canvas->isEditingText());
+        QCOMPARE(d.activeLayer()->text->size, 25.f);
+        // Texte de substitution, sélectionné : la frappe le remplace
+        QCOMPARE(canvas->editedText(), QStringLiteral("Lorem Ipsum"));
+        QCOMPARE(canvas->textSelection(), std::pair(0, 11));
+        QTest::keyClicks(canvas, QStringLiteral("Un mot"));
+        QCOMPARE(canvas->editedText(), QStringLiteral("Un mot"));
+
+        // Menu : Couper, Copier et Effacer sans sélection sont grisés
+        const auto items = w.canvasContextItems({300, 180});
+        QStringList labels;
+        for (const auto& it : items)
+            if (!it.label.isEmpty() || !it.id.isEmpty()) labels << it.label;
+        QCOMPARE(labels.size(), 18);
+        QCOMPARE(labels.first(), QStringLiteral("Tout sélectionner"));
+        QCOMPARE(labels.mid(1, 4), (QStringList{QStringLiteral("Couper"), QStringLiteral("Copier"), QStringLiteral("Coller"), QStringLiteral("Effacer")}));
+        QCOMPARE(labels[14], QStringLiteral("Faux gras"));
+        const auto item = [&](const QString& label) {
+            for (const auto& it : w.canvasContextItems({300, 180}))
+                if (it.label == label) return it;
+            return MainWindow::ContextItem{};
+        };
+        QVERIFY(!item(QStringLiteral("Copier")).enabled && !item(QStringLiteral("Effacer")).enabled);
+        item(QStringLiteral("Tout sélectionner")).run();
+        QCOMPARE(canvas->textSelection(), std::pair(0, 6));
+        item(QStringLiteral("Faux gras")).run();
+        QVERIFY(d.activeLayer()->text->has(img::CharStyle::FauxBold) && item(QStringLiteral("Faux gras")).checked == 1);
+        item(QStringLiteral("Faux gras")).run();
+        QVERIFY(item(QStringLiteral("Copier")).enabled);
+        item(labels[16]).run(); // Convertir en texte de paragraphe valide d'abord
+        QVERIFY(!canvas->isEditingText() && d.activeLayer()->text->box);
+
+        // Échap : valide ; avec la préférence ôtée, annule
+        QVERIFY(canvas->editTextLayer(d.active()));
+        QTest::keyClicks(canvas, QStringLiteral("Deux"));
+        QTest::keyClick(canvas, Qt::Key_Escape);
+        QCOMPARE(d.activeLayer()->text->text, std::string("Deux"));
+        w.tools().textPrefs.escCommits = false;
+        QVERIFY(canvas->editTextLayer(d.active()));
+        QTest::keyClicks(canvas, QStringLiteral("Trois"));
+        QTest::keyClick(canvas, Qt::Key_Escape);
+        QCOMPARE(d.activeLayer()->text->text, std::string("Deux"));
+        w.tools().textPrefs.escCommits = true;
+
+        // Un corps choisi l'emporte sur le zoom dans ce document ; une approche n'est pas un choix de corps
+        s->setActiveLayer(0);
+        w.tools().text.tracking = 30;
+        emit w.findChild<OptionsBar*>()->textOptionsChanged();
+        QCOMPARE(canvas->newTextSize(), 25.f);
+        w.tools().setTextSize(33);
+        emit w.findChild<OptionsBar*>()->textOptionsChanged();
+        canvas->zoomTo(1, QPointF(canvas->rect().center()));
+        QCOMPARE(canvas->newTextSize(), 33.f);
+        QCOMPARE(w.tools().text.tracking, 30);
+        CanvasWidget* other = w.newDocument(300, 200, true);
+        QCOMPARE(other->newTextSize(), static_cast<float>(std::round(50 / other->zoom() / other->devicePixelRatioF())));
+        other->session()->markSaved({});
+        s->markSaved({});
+    }
+
+    // Ctrl avec un outil Texte (Déplacement momentané, cadre du texte en cours) ; Alt + glisser : la boîte de taille
+    void typeMoveWhileTyping()
+    {
+        MainWindow w;
+        w.resize(1600, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(640, 360, true);
+        QTRY_VERIFY(canvas->width() > 50);
+        Session* s = canvas->session();
+        img::Document& d = s->doc();
+        ViewExtras extras = canvas->extras();
+        extras.snap = false;
+        canvas->setExtras(extras);
+        canvas->zoomTo(1, QPointF(canvas->rect().center()));
+        w.setTool(Tool::Type);
+        const auto drag = [&](QPointF a, QPointF b, Qt::KeyboardModifiers mods) {
+            QTest::mousePress(canvas, Qt::LeftButton, mods, canvas->fromDoc(a).toPoint());
+            for (int i = 1; i <= 4; ++i) {
+                const QPointF p = canvas->fromDoc(a + (b - a) * i / 4.0);
+                QMouseEvent move(QEvent::MouseMove, p, canvas->mapToGlobal(p), Qt::NoButton, Qt::LeftButton, mods);
+                QApplication::sendEvent(canvas, &move);
+            }
+            QTest::mouseRelease(canvas, Qt::LeftButton, mods, canvas->fromDoc(b).toPoint());
+        };
+        img::TextContent t = ToolState::startText();
+        t.text = "HHHH";
+        t.box = true;
+        t.boxW = 160;
+        t.boxH = 60;
+        t.m = {1, 0, 0, 1, 100, 100};
+        const int at = s->newTextLayer(t);
+        s->commitText(QStringLiteral("t"));
+        const auto m = [&] { return d.activeLayer()->text->m; };
+        const auto ctrl = Qt::ControlModifier;
+        // Hors de la saisie : le calque sous le pointeur se déplace, l'outil reste ; flèches de 1 et 10, Alt duplique
+        s->setActiveLayer(0);
+        drag({107, 135}, {117, 140}, ctrl);
+        QVERIFY(!canvas->isEditingText() && w.tools().tool == Tool::Type);
+        QCOMPARE(d.active(), at);
+        QCOMPARE(m(), (std::array<double, 6>{1, 0, 0, 1, 110, 105}));
+        QTest::keyClick(canvas, Qt::Key_Left, ctrl);
+        QTest::keyClick(canvas, Qt::Key_Up, ctrl | Qt::ShiftModifier);
+        QCOMPARE(m()[4], 109.0);
+        QCOMPARE(m()[5], 95.0);
+        const int layers = d.layerCount();
+        QTest::keyClick(canvas, Qt::Key_Right, ctrl | Qt::AltModifier);
+        QCOMPARE(d.layerCount(), layers + 1);
+        QCOMPARE(m()[4], 110.0);
+        s->undo();
+        // Pendant la saisie : un appui à 20 points du cadre le déplace en pixels entiers, un clic ne fait rien, la saisie reste
+        QVERIFY(canvas->editTextLayer(at));
+        const std::array<double, 6> start = m();
+        const QPointF outside(start[4] - 20, start[5] + 30);
+        drag(outside, outside, {});
+        QVERIFY(canvas->isEditingText() && m() == start);
+        drag(outside, outside + QPointF(40, 12), {});
+        QVERIFY(canvas->isEditingText());
+        QCOMPARE(m()[4], start[4] + 40);
+        QCOMPARE(m()[5], start[5] + 12);
+        QTest::keyClick(canvas, Qt::Key_Z, ctrl); // un seul pas
+        QVERIFY(canvas->isEditingText() && m() == start);
+        // Ctrl : la poignée du coin bas droit double la taille ; Maj garde les proportions ; autour, la rotation
+        const QPointF corner(start[4] + 160, start[5] + 60);
+        drag(corner, corner + QPointF(160, 60), ctrl);
+        QVERIFY(std::abs(m()[0] - 2) < 0.02 && std::abs(m()[3] - 2) < 0.04 && std::abs(m()[4] - start[4]) < 0.01);
+        QTest::keyClick(canvas, Qt::Key_Z, ctrl);
+        drag(corner, corner + QPointF(160, 0), ctrl | Qt::ShiftModifier);
+        QVERIFY(std::abs(m()[0] - m()[3]) < 1e-9 && m()[0] > 1.9);
+        QTest::keyClick(canvas, Qt::Key_Z, ctrl);
+        const QPointF centre(start[4] + 80, start[5] + 30);
+        drag(centre + QPointF(95, 0), centre + QPointF(0, 95), ctrl | Qt::ShiftModifier); // un quart de tour horaire
+        QVERIFY(std::abs(m()[0]) < 1e-9 && std::abs(m()[1] - 1) < 1e-9);
+        QTest::keyClick(canvas, Qt::Key_Z, ctrl);
+        // Loin du texte : le clic valide
+        drag({500, 300}, {500, 300}, {});
+        QVERIFY(!canvas->isEditingText());
+
+        // Alt + glisser : la boîte reçoit la taille tracée ; Annuler ne crée rien
+        const auto answer = [&](bool ok, QSizeF expect) {
+            QTimer::singleShot(0, [=] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg && dlg->objectName() == QStringLiteral("paragraphSizeDialog"));
+                const auto fields = dlg->findChildren<QDoubleSpinBox*>();
+                const QSizeF shown(fields[0]->value(), fields[1]->value());
+                fields[0]->setValue(200);
+                ok ? dlg->accept() : dlg->reject();
+                QCOMPARE(shown, expect);
+            });
+        };
+        const int before = d.layerCount();
+        answer(false, {100, 50});
+        drag({300, 200}, {400, 250}, Qt::AltModifier);
+        QVERIFY(!canvas->isEditingText() && d.layerCount() == before);
+        answer(true, {100, 50});
+        drag({300, 200}, {400, 250}, Qt::AltModifier);
+        QVERIFY(canvas->isEditingText());
+        QCOMPARE(d.activeLayer()->text->boxW, 200.0);
+        QCOMPARE(d.activeLayer()->text->boxH, 50.0);
+        QCOMPARE(m()[4], 300.0);
+        canvas->cancelText();
+        // Masque vertical sans sélection : le double, centré sur le départ
+        w.setTool(Tool::VerticalTypeMask);
+        answer(false, {200, 100});
+        drag({300, 200}, {400, 250}, Qt::AltModifier);
+        s->markSaved({});
+    }
+
+    // Variantes de glyphes (337e81de6d) : préférence éteinte au départ ; une seconde après le glisser d'un caractère
+    void typeGlyphAlternates()
+    {
+        const img::TextContent start = ToolState::startText();
+        const auto glyphs = glyphAlternates(start, QStringLiteral("a"));
+        QVERIFY(!glyphs.empty());
+        QSet<quint32> ids;
+        for (const QGlyphRun& g : glyphs) ids.insert(g.glyphIndexes().first());
+        QCOMPARE(ids.size(), qsizetype(glyphs.size())); // sans doublon
+        QVERIFY(glyphAlternates(start, QStringLiteral(" ")).empty());
+
+        MainWindow w;
+        w.resize(1600, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(640, 360, true);
+        QTRY_VERIFY(canvas->width() > 50);
+        Session* s = canvas->session();
+        w.setTool(Tool::Type);
+        img::TextContent t = start;
+        t.text = "aaa";
+        t.size = 100;
+        t.m = {1, 0, 0, 1, 100, 200};
+        const int at = s->newTextLayer(t);
+        s->commitText(QStringLiteral("t"));
+        QVERIFY(canvas->editTextLayer(at));
+        const std::vector<double> carets = layoutText(t)->lines[0].carets;
+        const auto drag = [&](int from, int to) {
+            const auto p = [&](int i) { return canvas->fromDoc({100 + carets[static_cast<size_t>(i)], 180}).toPoint(); };
+            QTest::mousePress(canvas, Qt::LeftButton, {}, p(from));
+            QMouseEvent move(QEvent::MouseMove, QPointF(p(to)), canvas->mapToGlobal(QPointF(p(to))), Qt::NoButton, Qt::LeftButton, {});
+            QApplication::sendEvent(canvas, &move);
+            QTest::mouseRelease(canvas, Qt::LeftButton, {}, p(to));
+        };
+        const auto flyout = [&] { return canvas->findChild<GlyphAlternatesFlyout*>(); };
+        drag(1, 2);
+        QCOMPARE(std::abs(canvas->textSelection().first - canvas->textSelection().second), 1);
+        QTest::qWait(1200);
+        QVERIFY(!flyout()); // préférence éteinte
+        w.tools().textPrefs.alternates = true;
+        drag(0, 2); // deux caractères : rien
+        QTest::qWait(1200);
+        QVERIFY(!flyout());
+        drag(1, 2);
+        QVERIFY(!flyout());
+        QTRY_VERIFY_WITH_TIMEOUT(flyout(), 3000);
+        QCOMPARE(flyout()->count(), static_cast<int>(glyphs.size()));
+        QTest::keyClicks(canvas, QStringLiteral("b")); // le clavier reste au texte ; le volet se ferme
+        QCOMPARE(canvas->editedText(), QStringLiteral("aba"));
+        QVERIFY(!flyout());
+        canvas->cancelText();
+        s->markSaved({});
+    }
+
+    void typeTransformFrame()
+    {
+        MainWindow w;
+        w.show();
+        CanvasWidget* canvas = w.newDocument(400, 300, true);
+        Session* s = canvas->session();
+        img::Document& d = s->doc();
+        img::TextContent t;
+        t.family = "DejaVu Sans";
+        t.text = "Hello";
+        t.m = {1, 0, 0, 1, 60, 100};
+        const auto box = [&] {
+            if (!canvas->beginTransform(CanvasWidget::TransformMode::Free)) return QRectF();
+            const QRectF r = w.tools().transform.box;
+            canvas->cancelTransform();
+            return r;
+        };
+        // Texte de point : la boîte part de l'origine, plus haute que l'encre ; chaque commande répétée revient en place
+        for (int size = 30; size < 40; ++size) {
+            t.size = static_cast<float>(size);
+            s->newTextLayer(t);
+            s->commitText(QStringLiteral("t"));
+            const QRectF frame = box();
+            const img::Rect ink = img::contentBounds(*d.activeLayer());
+            QCOMPARE(frame.left(), 60.0);
+            QVERIFY(frame.height() > ink.h + 4 && frame.contains(QRectF(ink.x, ink.y, ink.w, ink.h)));
+            for (const auto& [turn, times] : {std::pair(img::Turn::FlipHorizontal, 2), std::pair(img::Turn::FlipVertical, 2), std::pair(img::Turn::Rotate180, 2),
+                                              std::pair(img::Turn::Rotate90Cw, 4), std::pair(img::Turn::Rotate90Ccw, 4)}) {
+                for (int k = 0; k < times; ++k) s->turnLayer(turn);
+                for (size_t k = 0; k < 6; ++k) QVERIFY(std::abs(d.activeLayer()->text->m[k] - t.m[k]) < 1e-9);
+                QCOMPARE(box(), frame);
+            }
+        }
+        // Texte de paragraphe : son cadre ; avec deux lignes, un texte de point garde le cadre de son encre
+        t.box = true;
+        t.boxW = 150;
+        t.boxH = 80;
+        s->newTextLayer(t);
+        s->commitText(QStringLiteral("t"));
+        QCOMPARE(box(), QRectF(60, 100, 150, 80));
+        s->turnLayer(img::Turn::Rotate180);
+        QCOMPARE(box(), QRectF(60, 100, 150, 80));
+        t.box = false;
+        t.text = "Hello\nworld";
+        s->newTextLayer(t);
+        s->commitText(QStringLiteral("t"));
+        const img::Rect ink = img::contentBounds(*d.activeLayer());
+        QCOMPARE(box(), QRectF(ink.x, ink.y, ink.w, ink.h));
+    }
+
+    // Le nom provisoire, le cadre des Options de transf. et Propriétés pendant la transformation d'un texte (PhotoCraft)
+    void typeLayerFrameAndName()
+    {
+        MainWindow w;
+        w.resize(1600, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(600, 400, true);
+        Session* s = canvas->session();
+        img::TextContent t;
+        t.family = "DejaVu Sans";
+        t.text = "";
+        const int at = s->newTextLayer(t, true);
+        const std::string first = s->doc().layer(at).name;
+        for (const std::string& typed : {first, first + "!"}) { // taper « Calque 1 » ne rend pas le nom automatique
+            t.text = typed;
+            s->setLayerText(at, t);
+            QCOMPARE(s->doc().layer(at).name, first);
+        }
+        s->nameText(at, QString::fromStdString(first));
+        QCOMPARE(s->doc().layer(at).name, first + "!");
+        s->commitText(QStringLiteral("t"));
+
+        t.text = "gjpqy";
+        t.size = 60;
+        t.box = true;
+        t.boxW = 400;
+        t.boxH = 60;
+        t.m = {1, 0, 0, 1, 100, 100};
+        const int box = s->newTextLayer(t);
+        s->commitText(QStringLiteral("t"));
+        const auto shown = canvas->moveControlsRect();
+        QVERIFY(shown);
+        QCOMPARE(canvas->toDoc(shown->topLeft()).toPoint(), QPoint(100, 100));
+        QCOMPARE(canvas->toDoc(shown->bottomRight()).toPoint(), QPoint(500, 160));
+        auto* panel = w.findChild<PropertiesPanel*>();
+        QTRY_VERIFY(panel->field(QStringLiteral("width")) && panel->field(QStringLiteral("width"))->isEnabled());
+        const double idle = panel->field(QStringLiteral("width"))->value();
+        QVERIFY(canvas->beginTransform());
+        QVERIFY(!panel->field(QStringLiteral("width"))->isEnabled()); // lu seulement dès l'ouverture du cadre (PhotoCraft #17887)
+        QCOMPARE(panel->field(QStringLiteral("width"))->value(), idle);
+        QTest::keyClick(canvas, Qt::Key_Right);
+        QVERIFY(!panel->field(QStringLiteral("width"))->isEnabled());
+        QCOMPARE(panel->field(QStringLiteral("width"))->value(), 400.0);
+        QCOMPARE(panel->field(QStringLiteral("x"))->value(), 101.0);
+        canvas->cancelTransform();
+        QVERIFY(panel->field(QStringLiteral("width"))->isEnabled());
+        QCOMPARE(panel->field(QStringLiteral("width"))->value(), idle);
+        // Un paragraphe vidé garde son cadre, mais il n'y a rien à déplacer
+        t.text.clear();
+        s->setLayerText(box, t);
+        QVERIFY(!canvas->moveControlsRect());
+    }
+
+    // Souris des outils Texte ; valeurs des tests de PhotoCraft
+    void typePointer()
+    {
+        MainWindow w;
+        w.resize(1600, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(400, 300, true);
+        QTRY_VERIFY(canvas->width() > 50);
+        Session* s = canvas->session();
+        img::Document& d = s->doc();
+        w.setTool(Tool::Type);
+        const auto send = [&](QEvent::Type type, double x, double y, Qt::KeyboardModifiers m) {
+            const QPointF p = canvas->fromDoc({x, y});
+            QMouseEvent e(type, p, canvas->mapToGlobal(p), type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton,
+                          type == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton, m);
+            QApplication::sendEvent(canvas, &e);
+        };
+        const auto drag = [&](QPointF a, QPointF b, Qt::KeyboardModifiers m = {}, Qt::KeyboardModifiers moving = {}) {
+            send(QEvent::MouseButtonPress, a.x(), a.y(), m);
+            if (a != b) send(QEvent::MouseMove, b.x(), b.y(), m | moving);
+            send(QEvent::MouseButtonRelease, b.x(), b.y(), m);
+        };
+        const auto add = [&](const char* text, double size, double x, double y) {
+            img::TextContent t;
+            t.family = w.tools().text.family;
+            t.text = text;
+            t.size = static_cast<float>(size);
+            t.m = {1, 0, 0, 1, x, y};
+            const int at = s->newTextLayer(t);
+            s->commitText(QStringLiteral("t"));
+            return at;
+        };
+        // Le texte sous le pointeur l'emporte sur un calque du dessus seulement proche (8635208500)
+        const int low = add("HHHH", 40, 40, 100);
+        const double top = 100 - img::contentBounds(d.layer(low)).h; // haut des capitales
+        const int high = add("HHHH", 20, 40, top - 2); // ses limites passent sous le haut du texte du dessous
+        QCOMPARE(canvas->textLayerUnder({60, 95}), low);
+        QCOMPARE(canvas->textLayerUnder({60, top - 8}), high);
+        QCOMPARE(canvas->textLayerUnder({36, 95}), low); // à 4 points : encore lui
+        QCOMPARE(canvas->textLayerUnder({300, 250}), -1);
+        // Maj + clic sur un texte : un nouveau texte par-dessus ; hors du texte en cours : le valide et en commence un
+        const int count = d.layerCount();
+        drag({60, 95}, {60, 95}, Qt::ShiftModifier);
+        QVERIFY(canvas->isEditingText() && d.layerCount() == count + 1 && canvas->editedText() == QStringLiteral("Lorem Ipsum"));
+        QTest::keyClicks(canvas, QStringLiteral("a"));
+        drag({200.4, 200.6}, {200.4, 200.6}, Qt::ShiftModifier);
+        QCOMPARE(d.layerCount(), count + 2);
+        QVERIFY(canvas->isEditingText());
+        QCOMPARE(d.activeLayer()->text->m[4], 200.0); // au pixel
+        QCOMPARE(d.activeLayer()->text->m[5], 201.0);
+        QTest::keyClicks(canvas, QStringLiteral("b"));
+        drag({300, 250}, {340, 280}, Qt::ShiftModifier); // un glisser ne fait que valider (bd269fa903)
+        QVERIFY(!canvas->isEditingText());
+        QCOMPARE(d.layerCount(), count + 2);
+        // Cadre : arrondi au pixel, au moins 4 points d'écran dans les deux sens
+        w.tools().text.size = 12;
+        ViewExtras extras = canvas->extras();
+        extras.snapLayers = false;
+        canvas->setExtras(extras);
+        drag({220.3, 20.3}, {320.6, 60.1});
+        QVERIFY(d.activeLayer()->text->box);
+        const auto box = [&] {
+            const img::TextContent& t = *d.activeLayer()->text;
+            return QRectF(t.m[4], t.m[5], t.boxW, t.boxH);
+        };
+        QCOMPARE(box(), QRectF(220, 20, 100, 40));
+        canvas->cancelText();
+        // Coin mobile aimanté aux repères, sans arrondi (a289ba2f58) ; Ctrl suspend
+        d.guides = {{true, 150.25, {}}, {false, 244.75, {}}};
+        drag({22.625, 130.625}, {150.25 - 2 / canvas->zoom(), 244.75 - 2 / canvas->zoom()});
+        QCOMPARE(box(), QRectF(22.625, 130.625, 127.625, 114.125));
+        canvas->cancelText();
+        drag({22.625, 130.625}, {148.5, 243.5}, {}, Qt::ControlModifier); // à l'appui, Ctrl serait l'outil Déplacement
+        QCOMPARE(box(), QRectF(23, 131, 126, 113));
+        canvas->cancelText();
+        d.guides.clear();
+        // Masque de texte : Maj à l'appui ajoute, Alt au départ d'un cadre soustrait, sinon remplace (aec6a20478)
+        w.setTool(Tool::HorizontalTypeMask);
+        w.tools().text.size = 40;
+        const auto selected = [&](int x, int y) { return d.selection().at(x, y) > 0; };
+        const auto mask = [&](QPointF a, QPointF b, Qt::KeyboardModifiers m) {
+            s->selectMask(img::Mask::rect(400, 300, {300, 200, 60, 60}), QStringLiteral("s"));
+            drag(a, b, m);
+            QTest::keyClicks(canvas, QStringLiteral("HHH"));
+            canvas->commitText();
+        };
+        mask({40, 200}, {40, 200}, Qt::ShiftModifier);
+        QVERIFY(selected(350, 250) && d.selection().bounds().x < 60);
+        mask({40, 200}, {40, 200}, {});
+        QVERIFY(!selected(350, 250) && d.selection().bounds().x < 60);
+        mask({290, 190}, {390, 280}, Qt::AltModifier);
+        QVERIFY(selected(350, 255) && !selected(50, 190));
+        mask({40, 200}, {40, 200}, Qt::AltModifier);
+        QVERIFY(!selected(350, 250));
+    }
+
     void typeTools()
     {
         MainWindow w;
@@ -7952,7 +11355,7 @@ private slots:
         QCOMPARE(canvas->editedText(), QStringLiteral("Bonjour"));
         const img::Layer* text = d.activeLayer();
         QVERIFY(text->text && text->text->text == "Bonjour" && text->hasPixels());
-        QCOMPARE(QString::fromStdString(text->name), QStringLiteral("Bonjour"));
+        QCOMPARE(QString::fromStdString(text->name), QStringLiteral("Calque 1")); // jusqu'à la validation (PhotoCraft 634163dd5d)
         // Les pixels sont rouges, au-dessus de la ligne de base
         const img::Rect ink = img::contentBounds(*text);
         QVERIFY(ink.x >= 38 && ink.y + ink.h <= 112 && ink.y < 90 && ink.w > 60);
@@ -7960,14 +11363,15 @@ private slots:
         QTest::keyClick(canvas, Qt::Key_Return, Qt::ControlModifier);
         QVERIFY(!canvas->isEditingText());
         QCOMPARE(label(), QStringLiteral("Calque de texte"));
+        QCOMPARE(QString::fromStdString(d.activeLayer()->name), QStringLiteral("Bonjour"));
         QVERIFY(commitButton() && !commitButton()->isVisible());
-        // Un clic sur le texte le reprend ; Échap annule la modification
+        // Un clic sur le texte le reprend ; Ctrl + . annule la modification
         click(60, 90);
         QVERIFY(canvas->isEditingText());
         QTest::keyClick(canvas, Qt::Key_End);
         QTest::keyClicks(canvas, QStringLiteral(" !"));
         QCOMPARE(d.activeLayer()->text->text, std::string("Bonjour !"));
-        QTest::keyClick(canvas, Qt::Key_Escape);
+        QTest::keyClick(canvas, Qt::Key_Period, Qt::ControlModifier);
         QVERIFY(!canvas->isEditingText());
         QCOMPARE(d.activeLayer()->text->text, std::string("Bonjour"));
         // Reprise, Ctrl + A puis frappe : remplace tout ; Entrée : nouvelle ligne ; le bouton ✓ valide
@@ -7979,7 +11383,7 @@ private slots:
         commitButton()->click();
         QCOMPARE(d.activeLayer()->text->text, std::string("Un\nDeux"));
         QCOMPARE(label(), QStringLiteral("Modifier le calque de texte"));
-        QCOMPARE(QString::fromStdString(d.activeLayer()->name), QStringLiteral("Un"));
+        QCOMPARE(QString::fromStdString(d.activeLayer()->name), QStringLiteral("UnDeux"));
         QVERIFY(img::contentBounds(*d.activeLayer()).h > 50); // deux lignes
         // Taille dans la barre d'options : appliquée au calque de texte actif
         QComboBox* size = nullptr;
@@ -8010,7 +11414,7 @@ private slots:
         // Un glisser pose un cadre de texte : les lignes reviennent à la ligne dans le cadre
         click(5, 5); // un clic ailleurs : pas de texte, pas de calque
         QVERIFY(canvas->isEditingText());
-        QTest::keyClick(canvas, Qt::Key_Escape);
+        QTest::keyClick(canvas, Qt::Key_Period, Qt::ControlModifier);
         const int count = d.layerCount();
         QTest::mousePress(canvas, Qt::LeftButton, {}, at(10, 120));
         for (int i = 1; i <= 4; ++i) {
@@ -8078,6 +11482,7 @@ private slots:
         const auto at = [&](double x, double y) { return canvas->fromDoc({x, y}).toPoint(); };
         w.setTool(Tool::Rectangle);
         w.tools().foreground = Qt::red;
+        w.tools().shape.fill = QColor(); // la couleur de premier plan
         auto* bar = w.findChild<OptionsBar*>();
         QWidget* page = bar->findChild<QStackedWidget*>()->currentWidget();
         auto* strokeButton = page->findChild<QToolButton*>(QStringLiteral("shapeStroke"));
@@ -8192,6 +11597,7 @@ private slots:
         // Mode Forme : un calque de forme rouge « Rectangle 1 », de 20,20 à 80,60
         w.setTool(Tool::Rectangle);
         w.tools().foreground = Qt::red;
+        w.tools().shape.fill = QColor(); // la couleur de premier plan
         const int before = d.layerCount();
         drag({20, 20}, {80, 60});
         QCOMPARE(d.layerCount(), before + 1);
@@ -8254,15 +11660,54 @@ private slots:
         w.setTool(Tool::EllipseShape);
         drag({100, 100}, {130, 110}, Qt::ShiftModifier, false);
         const auto cb = d.activeLayer()->vmask->path.controlBounds();
-        QVERIFY(cb && std::abs(((*cb)[2] - (*cb)[0]) - ((*cb)[3] - (*cb)[1])) < 0.5 && std::abs((*cb)[2] - (*cb)[0] - 30) < 0.5);
+        QVERIFY(cb && std::abs(((*cb)[2] - (*cb)[0]) - ((*cb)[3] - (*cb)[1])) < 0.5 && std::abs((*cb)[2] - (*cb)[0] - 10) < 0.5); // le petit côté (PhotoCraft #13222)
         QCOMPARE(QString::fromStdString(d.activeLayer()->name), QStringLiteral("Ellipse 1"));
         drag({100, 100}, {110, 110}, Qt::AltModifier, false);
         const auto cc = d.activeLayer()->vmask->path.controlBounds();
         QVERIFY(cc && std::abs((*cc)[0] - 90) < 0.5 && std::abs((*cc)[2] - 110) < 0.5);
-        // Étoile : cinq branches, dix sommets, « Etoile 1 »
+        // Roue dentée du Rectangle : contraintes et valeurs de PhotoCraft (#13343), en dixièmes
+        {
+            w.setTool(Tool::Rectangle);
+            w.tools().shape.radii = {};
+            auto& set = w.tools().shape;
+            const auto drawn = [&](QPointF a, QPointF b, Qt::KeyboardModifiers mods = {}) {
+                drag(a, b, mods, false);
+                const auto r = *d.activeLayer()->vmask->path.controlBounds();
+                s->undo();
+                return QRectF(QPointF(r[0], r[1]), QPointF(r[2], r[3]));
+            };
+            w.findChild<QAbstractButton*>(QStringLiteral("rectSquare"))->click();
+            QCOMPARE(set.constraint, ToolState::ShapeSettings::Square);
+            QCOMPARE(drawn({40, 30}, {60, 40}), QRectF(40, 30, 10, 10));
+            QCOMPARE(drawn({40, 30}, {20, 25}), QRectF(35, 25, 5, 5));
+            QCOMPARE(drawn({40, 30}, {60, 40}, Qt::ShiftModifier), QRectF(40, 30, 20, 10)); // Maj l'enlève
+            w.findChild<QAbstractButton*>(QStringLiteral("rectFixed"))->click();
+            QCOMPARE(drawn({40, 30}, {60, 40}), QRectF(40, 30, 20, 10)); // champs vides : sans effet
+            w.findChild<QDoubleSpinBox*>(QStringLiteral("rectFixedWidth"))->setValue(12);
+            w.findChild<QDoubleSpinBox*>(QStringLiteral("rectFixedHeight"))->setValue(6);
+            QCOMPARE(drawn({60, 40}, {40, 30}), QRectF(40, 30, 12, 6));
+            w.findChild<QAbstractButton*>(QStringLiteral("rectRatio"))->click();
+            w.findChild<QDoubleSpinBox*>(QStringLiteral("rectRatioWidth"))->setValue(2);
+            QCOMPARE(drawn({40, 30}, {60, 50}), QRectF(40, 30, 20, 10));
+            QCOMPARE(drawn({40, 30}, {20, 10}), QRectF(20, 20, 20, 10));
+            w.findChild<QAbstractButton*>(QStringLiteral("rectUnconstrained"))->click();
+            w.findChild<QCheckBox*>(QStringLiteral("rectFromCenter"))->setChecked(true);
+            QCOMPARE(drawn({40, 30}, {50, 35}), QRectF(30, 25, 20, 10));
+            QCOMPARE(drawn({40, 30}, {50, 35}, Qt::AltModifier), QRectF(40, 30, 10, 5));
+            set.constraint = ToolState::ShapeSettings::Square;
+            QCOMPARE(drawn({40, 30}, {50, 35}), QRectF(35, 25, 10, 10));
+            // Les autres outils n'en tiennent pas compte ; Maj donne un triangle équilatéral (#13350)
+            w.setTool(Tool::Triangle);
+            QCOMPARE(drawn({40, 30}, {60, 40}), QRectF(40, 30, 20, 10));
+            const QRectF tri = drawn({40, 30}, {60, 50}, Qt::ShiftModifier);
+            QVERIFY(std::abs(tri.width() - 10 * std::sqrt(3.0)) < 1e-6 && std::abs(tri.height() - 15) < 1e-6 && tri.top() == 30);
+            set.constraint = ToolState::ShapeSettings::Unconstrained;
+            set.fromCenter = false;
+        }
+        // Étoile : cinq branches, dix sommets, « Étoile 1 »
         w.setTool(Tool::Star);
         drag({100, 20}, {160, 80});
-        QCOMPARE(QString::fromStdString(d.activeLayer()->name), QStringLiteral("Etoile 1"));
+        QCOMPARE(QString::fromStdString(d.activeLayer()->name), QStringLiteral("Étoile 1"));
         QCOMPARE(d.activeLayer()->vmask->path.subpaths[0].knots.size(), size_t(10));
         // Forme personnalisée : la forme choisie dans le panneau Formes, posée dans le cadre du glisser
         {
@@ -8282,6 +11727,33 @@ private slots:
             w.command(QStringLiteral("edit.defineCustomShape"))->trigger();
             QVERIFY(ShapeLibrary::instance().groups().size() >= groups);
             QCOMPARE(QString::fromStdString(ShapeLibrary::instance().groups().back().name), QStringLiteral("Mes formes"));
+            // Grisée pour un calque de forme avec un outil de peinture ; un nom vide est refusé, la boîte reste ;
+            // les espaces restent et le nom est coupé à 240 caractères
+            s->setActivePath(-1);
+            auto* define = w.command(QStringLiteral("edit.defineCustomShape"));
+            QVERIFY(define->isEnabled());
+            w.setTool(Tool::Brush);
+            QVERIFY(!define->isEnabled());
+            w.setTool(Tool::CustomShape);
+            QVERIFY(define->isEnabled());
+            const size_t mine = ShapeLibrary::instance().groups().back().items.size();
+            int alerts = 0;
+            QTimer answer;
+            connect(&answer, &QTimer::timeout, this, [&] {
+                if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
+                    ++alerts;
+                    box->accept();
+                } else if (auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget())) {
+                    dlg->findChild<QLineEdit*>(QStringLiteral("shapeName"))->setText(alerts ? QStringLiteral(" ") + QString(300, QLatin1Char('a')) : QStringLiteral("  "));
+                    dlg->accept();
+                }
+            });
+            answer.start(20);
+            define->trigger();
+            answer.stop();
+            QCOMPARE(alerts, 1);
+            QCOMPARE(ShapeLibrary::instance().groups().back().items.size(), mine + 1);
+            QCOMPARE(QString::fromStdString(ShapeLibrary::instance().groups().back().items.back().name), QStringLiteral(" ") + QString(239, QLatin1Char('a')));
         }
         // Mode Tracé : un tracé de travail, pas de calque
         const int layers = d.layerCount();
@@ -8397,6 +11869,51 @@ private slots:
         QTest::keyClick(canvas, Qt::Key_Escape);
         QVERIFY(!canvas->perspectiveQuad());
         QCOMPARE(d.width(), 200);
+        // Un clic sur un autre outil demande d'abord « Recadrer l'image ? »
+        const auto quad = [&](std::array<QPointF, 4> corners) {
+            for (const QPointF c : corners) QTest::mouseClick(canvas, Qt::LeftButton, {}, at(c.x(), c.y()));
+        };
+        const auto answer = [](const QString& name, const QString& button) {
+            QTimer::singleShot(0, [name, button] {
+                auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+                QVERIFY(box && box->objectName() == name);
+                for (QAbstractButton* b : box->buttons())
+                    if (button.isEmpty() ? box->standardButton(b) == QMessageBox::Cancel : b->text() == button) return b->click();
+                box->reject();
+                QFAIL("bouton absent");
+            });
+        };
+        auto* toolBox = w.findChild<ToolBox*>();
+        QVERIFY(toolBox);
+        const std::array<QPointF, 4> rect{QPointF(50, 50), QPointF(150, 50), QPointF(150, 110), QPointF(50, 110)};
+        quad(rect);
+        answer(QStringLiteral("perspectiveCropBox"), {});
+        emit toolBox->toolClicked(Tool::Brush);
+        QVERIFY(canvas->perspectiveQuad());
+        QCOMPARE(w.tools().tool, Tool::PerspectiveCrop);
+        answer(QStringLiteral("perspectiveCropBox"), QStringLiteral("Ne pas recadrer"));
+        emit toolBox->toolClicked(Tool::Brush);
+        QVERIFY(!canvas->perspectiveQuad());
+        QCOMPARE(w.tools().tool, Tool::Brush);
+        QCOMPARE(d.width(), 200);
+        w.setTool(Tool::PerspectiveCrop);
+        quad(rect);
+        answer(QStringLiteral("perspectiveCropBox"), QStringLiteral("Recadrer"));
+        emit toolBox->toolClicked(Tool::Brush);
+        QCOMPARE(w.tools().tool, Tool::Brush);
+        QCOMPARE(d.width(), 100);
+        s->undo();
+        // Côtés croisés : l'alerte ; Annuler garde le quadrilatère, Ne pas recadrer l'abandonne
+        w.setTool(Tool::PerspectiveCrop);
+        quad({QPointF(50, 50), QPointF(150, 110), QPointF(150, 50), QPointF(50, 110)});
+        QVERIFY(canvas->perspectiveQuad());
+        answer(QStringLiteral("perspectiveInvalidBox"), {});
+        canvas->commitCrop();
+        QVERIFY(canvas->perspectiveQuad());
+        answer(QStringLiteral("perspectiveInvalidBox"), QStringLiteral("Ne pas recadrer"));
+        canvas->commitCrop();
+        QVERIFY(!canvas->perspectiveQuad());
+        QCOMPARE(d.width(), 200);
     }
 
     void mixerBrush()
@@ -8425,9 +11942,10 @@ private slots:
         w.setTool(Tool::MixerBrush);
         QCOMPARE(w.tools().tool, Tool::MixerBrush);
         auto* wet = w.findChild<QSpinBox*>(QStringLiteral("mixerWet"));
-        QVERIFY(wet && wet->isVisible() && wet->value() == 50);
+        QVERIFY(wet && wet->isVisible() && wet->value() == 80);
         w.tools().foreground = Qt::red;
         w.tools().mixerBrush.size = 8;
+        w.tools().mixerBrush.hardness = 1;
         w.tools().mixerBrush.smoothing.amount = 0;
         w.tools().mixer = {.wet = 1, .load = 0.3f, .mix = 0.9f, .flow = 1};
         // Humide : le bleu ramassé est étalé dans le blanc
@@ -8437,15 +11955,31 @@ private slots:
         QVERIFY2(c.b > c.g + 12 && c.g < 242, qPrintable(QStringLiteral("%1 %2 %3").arg(c.r).arg(c.g).arg(c.b)));
         // Alt + clic charge la forme du bleu ; à sec, elle peint ce bleu sur le blanc
         s->undo();
+        const int state = s->history().index();
         QTest::mouseClick(canvas, Qt::LeftButton, Qt::AltModifier, at(40, 30));
+        QCOMPARE(s->history().index(), state + 1); // un état « Pinceau mélangeur », pixels inchangés (PhotoCraft)
         QVERIFY(w.tools().mixerState.reservoir && (*w.tools().mixerState.reservoir)[2] > 0.99f);
         w.tools().mixer = {.wet = 0, .load = 1, .mix = 0, .flow = 1};
         stroke(120, 180);
         QVERIFY(d.layer(0).pixels.pixel(150, 30) == (img::Rgba8{0, 0, 255, 255}));
-        // Après le trait, la forme est nettoyée puis rechargée du premier plan (rouge)
-        QVERIFY(w.tools().mixerState.reservoir && (*w.tools().mixerState.reservoir)[0] > 0.99f);
+        // Après le trait, la charge prise sur l'image revient telle quelle (PhotoCraft, end_stroke) ; une autre couleur de
+        // premier plan la remplace
+        QVERIFY(w.tools().mixerState.reservoir && (*w.tools().mixerState.reservoir)[2] > 0.99f && !w.tools().mixerState.tip.empty());
+        w.tools().foreground = QColor(0, 255, 0);
         stroke(120, 180);
-        QVERIFY(d.layer(0).pixels.pixel(150, 30) == (img::Rgba8{255, 0, 0, 255}));
+        QVERIFY(d.layer(0).pixels.pixel(150, 30) == (img::Rgba8{0, 255, 0, 255}));
+        // Combinaisons utiles : Humidité, Charge et Mélange d'un coup, le Flux reste
+        auto* combination = w.findChild<QComboBox*>(QStringLiteral("mixerCombination"));
+        QVERIFY(combination && combination->isEnabled() && combination->currentText() == QStringLiteral("Personnalisé"));
+        w.tools().mixer.flow = 0.4f;
+        const int row = combination->findText(QStringLiteral("Humide, mélange important"));
+        combination->setCurrentIndex(row);
+        emit combination->activated(row);
+        QCOMPARE(w.tools().mixer.wet, 0.1f);
+        QCOMPARE(w.tools().mixer.load, 0.05f);
+        QCOMPARE(w.tools().mixer.mix, 1.0f);
+        QCOMPARE(w.tools().mixer.flow, 0.4f);
+        QCOMPARE(combination->currentText(), QStringLiteral("Humide, mélange important"));
     }
 
     void adjustmentBrush()
@@ -8561,6 +12095,20 @@ private slots:
         QVERIFY(choose);
         choose->click();
         QVERIFY(w.tools().adjustmentBrush.chooseObject);
+        // Un autre outil éteint le bouton, reprendre le même non ; Alt + clic prélève le gris du masque ciblé
+        w.setTool(Tool::AdjustmentBrush);
+        QVERIFY(w.tools().adjustmentBrush.chooseObject);
+        w.setTool(Tool::Brush);
+        QVERIFY(!w.tools().adjustmentBrush.chooseObject);
+        w.setTool(Tool::AdjustmentBrush);
+        choose->click();
+        const int untouched = s->history().index();
+        w.tools().foreground = Qt::red;
+        QTest::mouseClick(canvas, Qt::LeftButton, Qt::AltModifier, at(50, 40)); // masque noir
+        QCOMPARE(w.tools().foreground, QColor(Qt::black));
+        QTest::mouseClick(canvas, Qt::LeftButton, Qt::AltModifier, at(5, 40)); // masque blanc
+        QCOMPARE(w.tools().foreground, QColor(Qt::white));
+        QVERIFY(w.tools().adjustmentBrush.chooseObject && s->history().index() == untouched);
         const int before = d.layerCount();
         QTest::mouseClick(canvas, Qt::LeftButton, {}, at(125, 35));
         QCOMPARE(d.layerCount(), before + 1);
@@ -8826,6 +12374,68 @@ private slots:
         QCOMPARE(s->render(), before);
     }
 
+    // Cadres : aimantation, verrou, panneau Propriétés, image importée (PhotoCraft fcd2df3089, c12633d9d3, 2de3d3610d)
+    void frameFit()
+    {
+        MainWindow w;
+        w.resize(1600, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(200, 200, true);
+        QTRY_VERIFY(canvas->width() > 50);
+        Session* s = canvas->session();
+        const auto at = [&](double x, double y) { return canvas->fromDoc({x, y}).toPoint(); };
+        const auto drag = [&](QPointF a, QPointF b) {
+            QTest::mousePress(canvas, Qt::LeftButton, {}, at(a.x(), a.y()));
+            for (const double t : {0.5, 1.0}) {
+                const QPoint p = at(a.x() + (b.x() - a.x()) * t, a.y() + (b.y() - a.y()) * t);
+                QMouseEvent move(QEvent::MouseMove, QPointF(p), canvas->mapToGlobal(QPointF(p)), Qt::NoButton, Qt::LeftButton, {});
+                QApplication::sendEvent(canvas, &move);
+            }
+            QTest::mouseRelease(canvas, Qt::LeftButton, {}, at(b.x(), b.y()));
+        };
+        const auto left = [&](int i) { return (*s->doc().layer(i).vmask->path.controlBounds())[0]; };
+        s->addLayer();
+        s->doc().activeLayer()->pixels.fillRect({120, 100, 40, 40}, {0, 0, 255, 255});
+        s->setActiveLayer(0);
+        const int f = s->makeFrame(img::rectShape(20, 20, 40, 20), std::nullopt, QStringLiteral("Cadre 1"), -1);
+        w.setTool(Tool::Frame);
+        // Le bord droit s'aimante au bord gauche du calque (120) ; un clic ne déplace rien
+        const int steps = s->history().index();
+        QTest::mouseClick(canvas, Qt::LeftButton, {}, at(40, 30));
+        QCOMPARE(s->history().index(), steps);
+        drag({40, 30}, {40 + 60 - 2 / canvas->zoom(), 30});
+        QCOMPARE(left(f), 80.0);
+        // Verrouillé : il ne bouge pas
+        s->doc().layer(f).locks = img::LockPosition;
+        drag({100, 30}, {80, 30});
+        QCOMPARE(left(f), 80.0);
+        s->doc().layer(f).locks = 0;
+        // Panneau Propriétés : largeur, et image importée dans le cadre, qu'elle remplit
+        auto* props = qobject_cast<PropertiesPanel*>(w.panel(QStringLiteral("properties")));
+        QVERIFY(props);
+        props->refresh();
+        QCOMPARE(props->kind(), QStringLiteral("Cadre"));
+        props->field(QStringLiteral("frameWidth"))->setValue(60);
+        QCOMPARE((*s->doc().layer(f).vmask->path.controlBounds())[2], 140.0);
+        QTemporaryDir dir;
+        QImage red(30, 30, QImage::Format_ARGB32);
+        red.fill(Qt::red);
+        QVERIFY(red.save(dir.filePath(QStringLiteral("rouge.png"))));
+        w.placeFile(false, dir.filePath(QStringLiteral("rouge.png")));
+        const int c = img::frameContent(s->doc(), f + 1);
+        QCOMPARE(c, f);
+        QCOMPARE(s->doc().active(), c);
+        QVERIFY(!s->isTransforming());
+        QCOMPARE(img::contentBounds(s->doc().layer(c)).w, 60);
+        QCOMPARE(QString::fromStdString(s->doc().layer(f + 1).name), QStringLiteral("Cadre rouge"));
+        props->refresh();
+        QTest::mouseClick(props->findChild<QPushButton*>(QStringLiteral("frameFit1")), Qt::LeftButton);
+        const auto b = *s->doc().layer(f + 1).vmask->path.controlBounds();
+        QCOMPARE(b[3] - b[1], 60.0);
+        QCOMPARE(s->history().label(s->history().index()), QStringLiteral("Adapter le cadre au contenu"));
+    }
+
     void frameTool()
     {
         MainWindow w;
@@ -8879,10 +12489,26 @@ private slots:
         // Sur un calque de pixels : il devient l'image du cadre, découpée par sa forme
         s->setActiveLayer(0);
         const int px = d.addLayer("Rouge");
+        // Un cadre plus petit que le tiers du calque ne le prend pas (PhotoCraft fa5ec2182b)
         d.layer(px).pixels.fillRect({0, 0, 160, 80}, {255, 0, 0, 255});
         s->notifyPixels(QRect(0, 0, 160, 80));
         s->commit(QStringLiteral("Calque"));
         s->setActiveLayer(px);
+        drag({100, 20}, {140, 60});
+        QCOMPARE(img::frameContent(d, d.active()), -1);
+        // Une forme au-dessus de ce cadre vide : c'est elle qui se déplace (PhotoCraft f296693955)
+        const int square = s->newShapeLayer(img::rectShape(110, 30, 10, 10), {0, 0, 255, 255}, QStringLiteral("Rectangle"));
+        drag({115, 35}, {120, 35});
+        QCOMPARE((*d.layer(square).vmask->path.controlBounds())[0], 115.0);
+        QVERIFY(img::frameAt(d, 101, 40) >= 0 && img::frameAt(d, 142, 40) < 0);
+        s->undo();
+        s->undo();
+        s->undo();
+        s->setActiveLayer(px);
+        d.layer(px).pixels.clear();
+        d.layer(px).pixels.fillRect({40, 0, 120, 80}, {255, 0, 0, 255});
+        s->notifyPixels(QRect(0, 0, 160, 80));
+        s->commit(QStringLiteral("Calque"));
         drag({100, 20}, {140, 60});
         const int f = d.active();
         QVERIFY(d.layer(f).frame);
@@ -9130,7 +12756,7 @@ private slots:
         if (!panel) panel = w.findChild<ActionsPanel*>();
         QVERIFY(panel);
         QVERIFY(w.command(QStringLiteral("window.panel.actions"))->isEnabled());
-        panel->resetActions(false);
+        panel->setSets(ActionsPanel::defaultSets());
         QCOMPARE(panel->sets().size(), size_t(1));
         QCOMPARE(QString::fromStdString(panel->sets()[0].name), QStringLiteral("Actions par défaut"));
         const auto modal = [&](std::function<void(QDialog*)> set, bool ok = true) {
@@ -9308,7 +12934,119 @@ private slots:
         }
         panel->clearAll();
         QVERIFY(panel->sets().empty());
+        panel->setSets(ActionsPanel::defaultSets());
+    }
+
+    // « Réinitialiser les actions » : les ensembles de PhotoCraft, numérotés à l'ajout ; toutes leurs actions se jouent
+    // Les ensembles d'actions repliés le restent d'une session à l'autre (PhotoCraft 077f966567)
+    void collapsedActionSets()
+    {
+        MainWindow w;
+        auto* panel = w.findChild<ActionsPanel*>();
+        QVERIFY(panel);
+        panel->setSets({img::ActionSet{"Un", {}}, img::ActionSet{"Deux", {img::Action{}}}});
+        auto* tree = panel->findChild<QTreeWidget*>();
+        QVERIFY(tree->topLevelItem(1)->isExpanded());
+        tree->topLevelItem(1)->setExpanded(false);
+        QCOMPARE(QSettings().value(QStringLiteral("actions/collapsedSets")).toStringList(), QStringList{QStringLiteral("Deux")});
+        MainWindow again;
+        auto* other = again.findChild<ActionsPanel*>()->findChild<QTreeWidget*>();
+        QVERIFY(!other->topLevelItem(1)->isExpanded());
+        // Enregistrer dans l'ensemble l'ouvre le temps de l'enregistrement
+        auto* p2 = again.findChild<ActionsPanel*>();
+        other->setCurrentItem(other->topLevelItem(1)->child(0));
+        other->topLevelItem(1)->setExpanded(false);
+        p2->startRecording();
+        p2->stop();
+        QCOMPARE(QSettings().value(QStringLiteral("actions/collapsedSets")).toStringList(), QStringList{QStringLiteral("Deux")});
+        other->topLevelItem(1)->setExpanded(true);
+        QVERIFY(QSettings().value(QStringLiteral("actions/collapsedSets")).toStringList().isEmpty());
+        panel->setSets(ActionsPanel::defaultSets());
+    }
+
+    void defaultActionLibrary()
+    {
+        MainWindow w;
+        w.resize(1400, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        ActionsPanel* panel = w.findChild<ActionsPanel*>();
+        QVERIFY(panel);
         panel->resetActions(false);
+        QCOMPARE(panel->sets().size(), size_t(5));
+        for (const img::ActionSet& set : panel->sets()) QCOMPARE(set.actions.size(), size_t(6));
+        QCOMPARE(panel->sets()[0].actions[0].steps[0].label, std::string("Négatif"));
+        for (int set = 0; set < 5; ++set)
+            for (int a = 0; a < 6; ++a) {
+                w.newDocument(40, 30, true);
+                w.currentCanvas()->session()->addLayer();
+                panel->askContinue = [&](const QString&) { return false; };
+                QVERIFY2(panel->playAction(set, a), panel->sets()[size_t(set)].actions[size_t(a)].name.c_str());
+                w.currentCanvas()->session()->markSaved(QStringLiteral("a.png"));
+            }
+        panel->askContinue = nullptr;
+        panel->resetActions(true);
+        QCOMPARE(panel->sets().size(), size_t(10));
+        QCOMPARE(panel->sets()[8].name, panel->sets()[3].name + " 2");
+        panel->setSets(ActionsPanel::defaultSets());
+    }
+
+    // Fichiers déposés : ouverts dans l'ordre naturel des noms
+    void droppedFilesInNameOrder()
+    {
+        QCOMPARE(MainWindow::inNameOrder({QStringLiteral("/z/page_10.png"), QStringLiteral("/b/Page_2.png"), QStringLiteral("/a/page_1.png")}),
+                 QStringList({QStringLiteral("/a/page_1.png"), QStringLiteral("/b/Page_2.png"), QStringLiteral("/z/page_10.png")}));
+    }
+
+    // Préférences › Transparence : taille et couleurs du damier, dans la vue et les vignettes
+    // Sans « Ouvrir les documents sous forme d'onglets », un nouveau document flotte (PhotoCraft 42b91e30b8)
+    void openAsFloatingWindows()
+    {
+        QSettings().setValue(QStringLiteral("prefs/openAsTabs"), false);
+        MainWindow w;
+        QSettings().remove(QStringLiteral("prefs/openAsTabs"));
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* area = w.findChild<DocumentArea*>();
+        CanvasWidget* c = w.newDocument(300, 200, true);
+        QVERIFY(area->isFloating(c));
+        QCOMPARE(area->floatingFrame(c)->size(), QSize(300, 200));
+    }
+
+    void checkerboardPreference()
+    {
+        Preferences p;
+        QVERIFY(Checkerboard::from(p) == Checkerboard());
+        p.checkerSize = 3;
+        p.checkerColors = 6;
+        Checkerboard c = Checkerboard::from(p);
+        QCOMPARE(c.cell, 16);
+        QCOMPARE(c.dark, QColor(204, 229, 255));
+        p.checkerColors = Preferences::kCustomCheckerColors;
+        p.checkerDark = QColor(10, 20, 30);
+        c = Checkerboard::from(p);
+        QImage im(12, 12, QImage::Format_RGB32);
+        {
+            QPainter painter(&im);
+            c.paint(painter, im.rect());
+        }
+        QCOMPARE(im.pixelColor(2, 2), QColor(Qt::white));
+        QCOMPARE(im.pixelColor(8, 2), QColor(10, 20, 30));
+        QCOMPARE(im.pixelColor(8, 8), QColor(Qt::white));
+        // La boîte : choisir « Aucune » et « Bleu »
+        Preferences edited;
+        QTimer::singleShot(0, this, [] {
+            auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dlg);
+            dlg->findChild<QComboBox*>(QStringLiteral("checkerSize"))->setCurrentIndex(0);
+            dlg->findChild<QComboBox*>(QStringLiteral("checkerColors"))->setCurrentIndex(6);
+            dlg->accept();
+        });
+        QVERIFY(askPreferences(nullptr, edited, 0));
+        QCOMPARE(edited.checkerSize, 0);
+        QCOMPARE(edited.checkerColors, 6);
+        QCOMPARE(Checkerboard::from(edited).cell, 0);
     }
 
     void batchProcessing()
@@ -9322,7 +13060,7 @@ private slots:
             for (QWidget* x : QApplication::allWidgets())
                 if (auto* p = qobject_cast<ActionsPanel*>(x); p && p->window() == &w) panel = p;
         QVERIFY(panel);
-        panel->resetActions(false);
+        panel->setSets(ActionsPanel::defaultSets());
         img::Action invert;
         invert.name = "Négatif";
         invert.steps.push_back({"image.adjustments.invert", "Négatif", true, false, false, {}, {}});
@@ -9381,6 +13119,18 @@ private slots:
         QCOMPARE(w.findChildren<CanvasWidget*>().size(), qsizetype(0));
         QCOMPARE(QImage(in.filePath(QStringLiteral("a.png"))).pixelColor(3, 3), QColor(255, 0, 0)); // inversé deux fois
 
+        // Fichiers ouverts vers un dossier : un document jamais enregistré reste ouvert (PhotoCraft d80875a64a)
+        {
+            QVERIFY(w.openFile(in.filePath(QStringLiteral("a.png"))));
+            CanvasWidget* fresh = w.newDocument(8, 8, true);
+            st.destination = BatchSettings::Destination::Folder;
+            QCOMPARE(w.runBatch(st, &errors), 2);
+            QCOMPARE(w.findChildren<CanvasWidget*>(), QList<CanvasWidget*>{fresh});
+            fresh->session()->markSaved(in.filePath(QStringLiteral("a.png")));
+        }
+        for (CanvasWidget* c : w.findChildren<CanvasWidget*>()) c->session()->markSaved(in.filePath(QStringLiteral("a.png")));
+        w.command(QStringLiteral("file.closeAll"))->trigger();
+
         // Erreurs : arrêter au premier document, ou tout consigner dans un fichier
         st.source = BatchSettings::Source::Folder;
         st.destination = BatchSettings::Destination::None;
@@ -9388,6 +13138,29 @@ private slots:
         QCOMPARE(w.runBatch(st, &errors), 0);
         QCOMPARE(errors.size(), 1);
         QVERIFY(errors[0].startsWith(QStringLiteral("a.png : ")) && errors[0].contains(QStringLiteral("Inconnue")));
+        for (CanvasWidget* c : w.findChildren<CanvasWidget*>()) c->session()->markSaved(in.filePath(QStringLiteral("a.png")));
+        w.command(QStringLiteral("file.closeAll"))->trigger();
+        // Depuis la boîte, la question : Continuer passe au fichier suivant ; Arrêter demande encore, puis arrête
+        {
+            QStringList asked;
+            QStringList answers = {QStringLiteral("Continuer"), QStringLiteral("Arrêter"), QStringLiteral("Arrêter")};
+            QTimer answer;
+            connect(&answer, &QTimer::timeout, &w, [&] {
+                auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+                if (!box || answers.isEmpty()) return;
+                asked << box->informativeText();
+                for (QAbstractButton* b : box->buttons())
+                    if (b->text() == answers.first()) {
+                        answers.removeFirst();
+                        b->click();
+                        return;
+                    }
+            });
+            answer.start(10);
+            QCOMPARE(w.runBatch(st, &errors, true), 0);
+            QCOMPARE(asked, QStringList({QStringLiteral("a.png"), QStringLiteral("b.png"), QString()}));
+            QCOMPARE(errors.size(), 2);
+        }
         for (CanvasWidget* c : w.findChildren<CanvasWidget*>()) c->session()->markSaved(in.filePath(QStringLiteral("a.png")));
         w.command(QStringLiteral("file.closeAll"))->trigger();
         st.logErrors = true;
@@ -9399,7 +13172,7 @@ private slots:
         QCOMPARE(QString::fromUtf8(log.readAll()).count(QLatin1Char('\n')), 2);
         for (CanvasWidget* c : w.findChildren<CanvasWidget*>()) c->session()->markSaved(in.filePath(QStringLiteral("a.png")));
         w.command(QStringLiteral("file.closeAll"))->trigger();
-        panel->resetActions(false);
+        panel->setSets(ActionsPanel::defaultSets());
     }
 
     void filterGallery()
@@ -9550,6 +13323,130 @@ private slots:
         }
     }
 
+    void filterOnTextLayer()
+    {
+        MainWindow w;
+        Session* s = w.newDocument(80, 40, true)->session();
+        img::TextContent t;
+        t.text = "Test";
+        t.size = 20;
+        t.m = {1, 0, 0, 1, 10, 30};
+        s->setActiveLayer(s->newTextLayer(t));
+        s->commitText(QStringLiteral("Texte"));
+        const auto cmd = [&](const char* id) { return w.command(QLatin1String(id)); };
+        const auto answer = [&w](const QString& label) {
+            QTimer::singleShot(0, &w, [label] {
+                auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+                QVERIFY(box);
+                const auto buttons = box->buttons();
+                for (QAbstractButton* b : buttons)
+                    if (b->text() == label) return b->click();
+                box->reject();
+            });
+        };
+        const auto text = [&] { return s->doc().activeLayer()->text != nullptr; };
+        // Les réglages sont grisés, les filtres actifs : ils proposent de pixelliser (PhotoCraft, rasterize_prompt)
+        QVERIFY(text() && !cmd("image.adjustments.levels")->isEnabled() && cmd("filter.stylize.findEdges")->isEnabled());
+        const int before = s->history().index();
+        answer({});
+        cmd("filter.stylize.findEdges")->trigger();
+        QVERIFY(text());
+        QCOMPARE(s->history().index(), before);
+        answer(QStringLiteral("Pixelliser"));
+        cmd("filter.stylize.findEdges")->trigger();
+        QVERIFY(!text());
+        QCOMPARE(s->history().index(), before + 2); // deux états, comme PhotoCraft
+        s->undo();
+        s->undo();
+        answer(QStringLiteral("Convertir en objet dynamique"));
+        cmd("filter.stylize.findEdges")->trigger();
+        QVERIFY(s->doc().activeLayer()->smart);
+        QCOMPARE(s->doc().activeLayer()->smart->filters.size(), size_t(1));
+    }
+
+    // Calque › Style de calque : les effets du calque sont cochés, même éteints ; ombres : angle et distance au clavier
+    void styleMenuMarks()
+    {
+        MainWindow w;
+        Session* s = w.newDocument(20, 20, true)->session();
+        s->addLayer();
+        const auto cmd = [&](const char* id) { return w.command(QLatin1String(id)); };
+        QVERIFY(cmd("layer.layerStyle.stroke")->isEnabled() && !cmd("layer.layerStyle.stroke")->isChecked());
+        img::Effect e = img::defaultEffect(img::FxKind::Stroke);
+        e.enabled = false;
+        s->editLayers([&](img::Document& d) { d.layer(d.active()).style = std::make_shared<const img::LayerStyle>(img::LayerStyle{true, {e}}); return true; },
+                      QStringLiteral("Style"));
+        QVERIFY(cmd("layer.layerStyle.stroke")->isChecked() && !cmd("layer.layerStyle.satin")->isChecked());
+        // Boîte annulée : la coche revient à l'état du calque
+        QTimer::singleShot(0, &w, [] {
+            auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            for (auto* f : dlg->findChildren<QDoubleSpinBox*>(QStringLiteral("effectAngle")))
+                if (f->maximum() == 360) {
+                    f->setValue(200);
+                    emit f->editingFinished();
+                    QCOMPARE(f->value(), -160.0);
+                    f->setValue(-200);
+                    emit f->editingFinished();
+                    QCOMPARE(f->value(), 160.0);
+                    f->setValue(180);
+                    emit f->editingFinished();
+                    QCOMPARE(f->value(), 180.0);
+                }
+            dlg->reject();
+        });
+        cmd("layer.layerStyle.satin")->trigger();
+        QVERIFY(!cmd("layer.layerStyle.satin")->isChecked() && cmd("layer.layerStyle.stroke")->isChecked());
+    }
+
+    // Un calque de remplissage verrouillé : le message vient à la place de la boîte (PhotoCraft 247a141fef)
+    void lockedFillAlert()
+    {
+        MainWindow w;
+        Session* s = w.newDocument(20, 20, true)->session();
+        img::FillContent f;
+        f.kind = img::FillContent::Kind::Solid;
+        s->newFillLayer(f, QStringLiteral("Couleur 1"), QStringLiteral("Couleur"));
+        s->editLayers([](img::Document& d) { d.layer(d.active()).locks = img::LockPixels; return true; }, QStringLiteral("Verrou"));
+        bool seen = false;
+        QTimer::singleShot(0, &w, [&seen] {
+            auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+            seen = box && box->text().contains(QStringLiteral("verrouillés"));
+            if (auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget())) dlg->reject();
+        });
+        w.command(QStringLiteral("layer.layerContentOptions"))->trigger();
+        QVERIFY(seen);
+    }
+
+    void adjustHiddenOrEmpty()
+    {
+        MainWindow w;
+        Session* s = w.newDocument(20, 20, true)->session();
+        s->addLayer();
+        const auto cmd = [&](const char* id) { return w.command(QLatin1String(id)); };
+        static const char* ids[] = {"image.adjustments.hueSaturation", "image.adjustments.colorLookup", "image.adjustments.channelMixer",
+                                    "image.adjustments.brightnessContrast"};
+        for (const char* id : ids) {
+            QVERIFY(cmd(id)->isEnabled());
+            bool seen = false;
+            QTimer::singleShot(0, &w, [&seen] {
+                if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
+                    seen = box->text().contains(QStringLiteral("est vide"));
+                    box->accept();
+                } else if (auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget())) dlg->reject();
+            });
+            cmd(id)->trigger();
+            QVERIFY2(seen, id);
+        }
+        // Sur un masque de calque : seule Luminosité/Contraste reste
+        s->addMask(Session::MaskKind::RevealAll);
+        s->setEditingMask(true);
+        for (const char* id : ids) QCOMPARE(cmd(id)->isEnabled(), id == ids[3]);
+        s->setEditingMask(false);
+        s->setLayerVisible(s->doc().active(), false);
+        for (const char* id : ids) QVERIFY(!cmd(id)->isEnabled());
+        QVERIFY(cmd("image.adjustments.levels")->isEnabled());
+    }
+
     void smartFilters()
     {
         MainWindow w;
@@ -9623,6 +13520,25 @@ private slots:
         for (int r = 0; r < list->count(); ++r) rows << list->item(r)->text();
         const qsizetype head = rows.indexOf(QStringLiteral("Filtres dynamiques"));
         QVERIFY(head > 0 && rows.value(head - 1) == QStringLiteral("Rouge") && rows.value(head + 1) == QStringLiteral("Flou gaussien"));
+        // La liste des filtres se replie, comme celle des effets ; un document ouvert l'a fermée
+        const auto shown = [&] {
+            QCoreApplication::processEvents();
+            return !list->findItems(QStringLiteral("Filtres dynamiques"), Qt::MatchExactly).isEmpty();
+        };
+        const auto toggle = [&] {
+            const QRect row = list->visualItemRect(list->item(static_cast<int>(head) - 1));
+            QTest::mouseClick(list->viewport(), Qt::LeftButton, {}, QPoint(row.right() - 22 - 6, row.center().y()));
+        };
+        toggle();
+        QVERIFY(!shown());
+        toggle();
+        QVERIFY(shown());
+        panel->collapseEffects(s->doc());
+        panel->setSession(nullptr);
+        panel->setSession(s);
+        QVERIFY(!shown());
+        toggle();
+        QVERIFY(shown());
 
         // Filtre › Dernier filtre : un deuxième filtre, avec les mêmes réglages
         QVERIFY(cmd("filter.lastFilter")->isEnabled());
@@ -9837,7 +13753,7 @@ private slots:
         cmd("layer.smartObjects.newSmartObjectViaCopy")->trigger();
         QVERIFY(active().smart && active().smart->contentsId != id && active().name == "Rouge copie");
 
-        // Exporter le contenu, puis Remplacer le contenu par une image verte : même centre
+        // Exporter le contenu, puis Remplacer le contenu par une image verte : étirée au même cadre
         const QString exported = dir.filePath(QStringLiteral("contenu.png"));
         w.exportSmartContents(exported);
         QCOMPARE(QImage(exported).size(), QSize(8, 6));
@@ -9846,7 +13762,7 @@ private slots:
         QVERIFY(green.save(dir.filePath(QStringLiteral("vert.png"))));
         w.replaceSmartContents(dir.filePath(QStringLiteral("vert.png")));
         QCOMPARE(label(s), QStringLiteral("Remplacer le contenu"));
-        QCOMPARE(img::contentBounds(active()), (img::Rect{12, 11, 4, 4}));
+        QCOMPARE(img::contentBounds(active()), (img::Rect{10, 10, 8, 6}));
         QCOMPARE(active().pixelAt(13, 12).g, uint8_t(255));
 
         // Convertir en objet lié, puis le fichier change : Mettre à jour le contenu modifié le relit
@@ -9901,6 +13817,33 @@ private slots:
         cmd("layer.smartObjects.convertToLayers")->trigger();
         QVERIFY(!active().smart && active().name == "Rouge copie" && active().pixelAt(13, 12).b == 255);
         s->undo();
+        // Avec un filtre dynamique, la question : Annuler ne change rien, Oui retenu garde le filtre sans redemander
+        s->editLayers([](img::Document& d) {
+            return img::editSmartFilters(d.layer(d.active()), d.bounds(), [](img::SmartObject& sm) {
+                img::SmartFilter f;
+                f.name = "Vert";
+                f.fn = [](img::Plane& p, const img::Rect& r, const img::Mask&) { p.pixels.fillRect(r.translated(-p.x, -p.y), {0, 255, 0, 255}); return r; };
+                sm.filters = {f};
+            });
+        }, QStringLiteral("Filtre"));
+        for (const bool yes : {false, true}) {
+            QTimer::singleShot(0, &w, [yes] {
+                auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+                QVERIFY(box && box->objectName() == QStringLiteral("convertToLayersBox"));
+                if (!yes) return box->reject();
+                box->checkBox()->setChecked(true);
+                box->button(QMessageBox::Yes)->click();
+            });
+            cmd("layer.smartObjects.convertToLayers")->trigger();
+            QCOMPARE(!active().smart, yes);
+        }
+        QCOMPARE(active().pixelAt(13, 12), (img::Rgba8{0, 255, 0, 255}));
+        s->undo();
+        cmd("layer.smartObjects.convertToLayers")->trigger();
+        QVERIFY(!active().smart);
+        s->undo();
+        s->undo();
+        for (const char* key : {"dialogs/convertToLayersSkip", "dialogs/convertToLayersKeep"}) QSettings().remove(QLatin1String(key));
         // Pixelliser
         cmd("layer.rasterize.smartObject")->trigger();
         QVERIFY(!active().smart);
@@ -10106,12 +14049,36 @@ private slots:
         QVERIFY(!canvas->guideShown(d.guides[1]));
         w.command(QStringLiteral("view.show.all"))->trigger();
         QVERIFY(canvas->guideShown(d.guides[0]) && canvas->guideShown(d.guides[1]));
+        // Repères commande ses deux sortes (PhotoCraft 0b5b557489) : aucune, la zone de travail, les deux
+        QAction* guides = w.command(QStringLiteral("view.show.guides"));
+        const auto states = [&] { return std::pair(w.command(QStringLiteral("view.show.canvasGuides"))->isChecked(), w.command(QStringLiteral("view.show.artboardGuides"))->isChecked()); };
+        guides->trigger();
+        QVERIFY(states() == std::pair(false, false) && !guides->isChecked());
+        guides->trigger();
+        QVERIFY(states() == std::pair(true, false) && guides->isChecked());
+        guides->trigger();
+        QVERIFY(states() == std::pair(true, true));
+        s->setGuides({{true, 250, {}}}, QStringLiteral("Repères")); // aucun repère de plan : la zone de travail seule
+        guides->trigger();
+        QVERIFY(states() == std::pair(false, true) && !guides->isChecked());
+        guides->trigger();
+        QVERIFY(states() == std::pair(true, true) && guides->isChecked());
+        s->undo();
         // Effacer les repères du plan de travail sélectionné
         QVERIFY(w.command(QStringLiteral("view.clearSelectedArtboardGuides"))->isEnabled());
         w.command(QStringLiteral("view.clearSelectedArtboardGuides"))->trigger();
         QCOMPARE(d.guides.size(), size_t(1));
         QCOMPARE(d.guides[0].position, 250.0);
         QVERIFY(!w.command(QStringLiteral("view.clearSelectedArtboardGuides"))->isEnabled());
+
+        // Exporter sous écrit la réunion des plans, sans le vide que le canevas garde autour
+        {
+            Session wide(d, QStringLiteral("Plans"));
+            wide.doc().setSize(d.width() + 100, d.height() + 40);
+            QImage out;
+            ExportAsDialog(&w, &wide).encoded(1, &out);
+            QCOMPARE(out.size(), QSize(d.width(), d.height()));
+        }
 
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
@@ -10149,7 +14116,7 @@ private slots:
         QCOMPARE(named.size(), QSize(200 + 2 * 15, 100 + 2 * 15)); // bordure de (200 + 100) / 20 px
         QCOMPARE(named.pixelColor(2, named.height() - 2), QColor(Qt::white)); // extension blanche
         QCOMPARE(named.pixelColor(20, 20), QColor(Qt::black)); // fond noir gardé
-        // Plans de travail vers PDF… : un document à plusieurs pages, puis un par plan
+        // Plans de travail en PDF… : un document à plusieurs pages, puis un par plan
         run("file.export.artboardsToPdf", [&](QDialog* dlg) {
             QCOMPARE(dlg->objectName(), QStringLiteral("artboardsToPdfDialog"));
             dlg->findChild<QLineEdit*>(QStringLiteral("artboardsDir"))->setText(dir.path());
@@ -10161,6 +14128,38 @@ private slots:
         QVERIFY(pdf.open(QIODevice::ReadOnly));
         const QByteArray bytes = pdf.readAll();
         QVERIFY(bytes.startsWith("%PDF") && bytes.contains("/Count 2") && bytes.contains("/DCTDecode"));
+        const QByteArray media = "/MediaBox [0 0 " + QByteArray::number(std::round(200 * 72000.0 / d.resolution) / 1000) + ' ';
+        QVERIFY2(bytes.contains(media), media.constData()); // à la résolution du document
+        if (img::pdfImportAvailable()) {
+            // Inverser l'ordre des pages ; une destination absente n'est pas créée et garde la boîte ouverte
+            const QString missing = dir.filePath(QStringLiteral("absent"));
+            run("file.export.artboardsToPdf", [&](QDialog* dlg) {
+                QCOMPARE(dlg->findChild<QDoubleSpinBox*>(QStringLiteral("artboardsQuality"))->value(), 8.0);
+                auto* reverse = dlg->findChild<QCheckBox*>(QStringLiteral("artboardsReverse"));
+                QVERIFY(!reverse->isChecked());
+                reverse->setChecked(true);
+                dlg->findChild<QLineEdit*>(QStringLiteral("artboardsDir"))->setText(missing);
+                dlg->findChild<QLineEdit*>(QStringLiteral("artboardsPrefix"))->setText(QStringLiteral("inverse"));
+                // La boîte revient après le message : cherchée jusqu'à ce qu'elle soit là (lent sous ASan)
+                auto* retry = new QTimer(&w);
+                connect(retry, &QTimer::timeout, &w, [&, retry] {
+                    auto* again = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                    if (!again || again->objectName() != QLatin1String("artboardsToPdfDialog")) return;
+                    retry->stop();
+                    again->findChild<QLineEdit*>(QStringLiteral("artboardsDir"))->setText(dir.path());
+                    again->accept();
+                });
+                retry->start(50);
+            });
+            QVERIFY(!QFileInfo::exists(missing));
+            QVERIFY(w.openFile(dir.filePath(QStringLiteral("inverse.pdf"))));
+            const img::Document& back = w.currentSession()->doc();
+            QCOMPARE(back.layerCount(), 4);
+            const auto red = [&](int board) { return img::renderArtboard(back, board, false, true).at(4 * 50); };
+            QVERIFY(red(1) < 10 && red(3) > 245); // le plan noir d'abord
+            w.closeDocumentView(w.currentCanvas());
+            QCOMPARE(w.currentCanvas(), canvas);
+        }
         run("file.export.artboardsToPdf", [&](QDialog* dlg) {
             dlg->findChild<QLineEdit*>(QStringLiteral("artboardsDir"))->setText(dir.path());
             dlg->findChild<QLineEdit*>(QStringLiteral("artboardsPrefix"))->setText(QStringLiteral("p "));
@@ -10174,6 +14173,331 @@ private slots:
         QVERIFY(onePdf.contains("/Count 1") && onePdf.contains("/FlateDecode") && !onePdf.contains("/DCTDecode"));
         QVERIFY(QFileInfo::exists(dir.filePath(QStringLiteral("p Plan de travail 2.pdf"))));
         closer.stop();
+    }
+
+    // Clic droit pendant une transformation : les rotations d'un quart de tour sont proposées
+    void transformContextMenu()
+    {
+        MainWindow w;
+        w.show();
+        QVERIFY(w.newDocument(100, 60, true));
+        CanvasWidget* canvas = w.currentCanvas();
+        canvas->session()->addLayer();
+        canvas->session()->fill({255, 0, 0, 255}, img::FillOptions{}, QStringLiteral("Remplir"));
+        w.command(QStringLiteral("edit.freeTransform"))->trigger();
+        QVERIFY(canvas->isTransforming());
+        int turns = 0;
+        for (const auto& it : w.canvasContextItems({50, 30}))
+            if (it.label.startsWith(QStringLiteral("Rotation de")) && it.enabled) ++turns;
+        QCOMPARE(turns, 3);
+        canvas->cancelTransform();
+    }
+
+    // PSD et PSB : ouvrir, glisser, importer, enregistrer, et les exports et traitements par lot qui en écrivent
+    void psdFiles()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString fixtures = QStringLiteral(IMAGINE_TEST_FIXTURES "/psd/");
+        const auto parse = [](const QString& path) {
+            QFile f(path);
+            if (!f.open(QIODevice::ReadOnly)) return img::psd::File{};
+            static QByteArray bytes; // le fichier lu pointe dans ses octets
+            bytes = f.readAll();
+            return img::psd::parseFile({reinterpret_cast<const uint8_t*>(bytes.constData()), static_cast<size_t>(bytes.size())});
+        };
+        const auto has = [](const img::psd::File& f, uint16_t id) { return f.resource(id) != nullptr; };
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        // Ouvrir : le contenu décide, même sous un autre nom
+        const QString renamed = dir.filePath(QStringLiteral("sans-nom.dat"));
+        QVERIFY(QFile::copy(fixtures + QStringLiteral("ressources.psd"), renamed));
+        QVERIFY(w.openFile(renamed));
+        Session* s = w.currentSession();
+        QCOMPARE(s->doc().layerCount(), 4);
+        QCOMPARE(int(s->doc().comps.list.size()), 2);
+        const QImage first = s->render();
+        // Informations changées, puis Enregistrer sous, en PSD et en PSB : les calques restent, la vignette est là
+        s->doc().info.title = "Un titre";
+        for (const char* name : {"copie.psd", "copie.psb"}) {
+            const QString path = dir.filePath(QLatin1String(name));
+            QVERIFY(w.writeSessionFile(s, path, true));
+            const auto file = parse(path);
+            QCOMPARE(file.header.big, path.endsWith(QLatin1String("b")));
+            QVERIFY(has(file, 1036) && has(file, 1060));
+            QVERIFY(w.openFile(path));
+            QCOMPARE(w.currentSession()->doc().layerCount(), 4);
+            QCOMPARE(w.currentSession()->doc().info.title, std::string("Un titre"));
+            QCOMPARE(w.currentSession()->render(), first);
+        }
+        // Enregistrer un PSD le récrit à sa place, avec tous ses calques
+        {
+            CanvasWidget* c = qobject_cast<CanvasWidget*>(w.findChild<DocumentArea*>()->documentAt(w.findChild<DocumentArea*>()->count() - 1));
+            QVERIFY(c && c->session()->path().endsWith(QLatin1String("copie.psb")));
+            c->session()->editLayers([](img::Document& d) { d.layer(1).name = "Nouveau nom"; return true; }, QStringLiteral("Test"));
+            QVERIFY(c->session()->isModified());
+            w.command(QStringLiteral("file.save"))->trigger();
+            QVERIFY(!c->session()->isModified());
+            img::Document again(1, 1);
+            QString error;
+            QVERIFY(psdfiles::read(c->session()->path(), again, error));
+            QCOMPARE(again.layer(1).name, std::string("Nouveau nom"));
+        }
+        // Glisser un PSD sur la fenêtre
+        {
+            const int before = w.findChild<DocumentArea*>()->count();
+            QMimeData data;
+            data.setUrls({QUrl::fromLocalFile(fixtures + QStringLiteral("texte_deforme.psd"))});
+            QDragEnterEvent enter(QPoint(50, 50), Qt::CopyAction, &data, Qt::LeftButton, Qt::NoModifier);
+            QApplication::sendEvent(&w, &enter);
+            QVERIFY(enter.isAccepted());
+            QDropEvent drop(QPointF(50, 50), Qt::CopyAction, &data, Qt::LeftButton, Qt::NoModifier);
+            QApplication::sendEvent(&w, &drop);
+            QCOMPARE(w.findChild<DocumentArea*>()->count(), before + 1);
+            QVERIFY(w.currentSession()->doc().layer(1).text);
+        }
+        // Un fichier abîmé : une raison, pas de document
+        {
+            QFile bad(dir.filePath(QStringLiteral("abime.psd")));
+            QVERIFY(bad.open(QIODevice::WriteOnly));
+            bad.write(QByteArray("8BPS\0\1 et puis plus rien", 25));
+            bad.close();
+            img::Document d(1, 1);
+            QString error;
+            QVERIFY(!psdfiles::read(bad.fileName(), d, error) && !error.isEmpty());
+        }
+        // Importer et incorporer un PSD ; l'enregistrer dans un PSD garde l'objet et son contenu
+        {
+            CanvasWidget* c = w.newDocument(300, 200, true);
+            w.placeFile(false, fixtures + QStringLiteral("effet_superpositions.psd"));
+            const img::Layer* placed = c->session()->doc().activeLayer();
+            QVERIFY(placed && placed->smart && placed->smart->contents->layerCount() == 2);
+            const QString path = dir.filePath(QStringLiteral("objet.psd"));
+            QVERIFY(w.writeSessionFile(c->session(), path, true));
+            QVERIFY(w.openFile(path));
+            const img::Layer& back = w.currentSession()->doc().layer(1);
+            QVERIFY(back.smart && back.smart->contents->layerCount() == 2 && back.smart->contents->layer(1).style);
+            // Exporter le contenu en PSD
+            w.currentSession()->setActiveLayer(1);
+            w.exportSmartContents(dir.filePath(QStringLiteral("contenu.psd")));
+            QCOMPARE(int(parse(dir.filePath(QStringLiteral("contenu.psd"))).layers.size()), 2);
+        }
+        // Un filtre dynamique lu dans un PSD prend le nom de sa commande
+        {
+            CanvasWidget* c = w.newDocument(80, 60, true);
+            c->session()->editLayers([](img::Document& d) {
+                img::Document inside(40, 30);
+                inside.addLayer("Contenu");
+                inside.layer(0).pixels.fillRect({10, 8, 20, 14}, {255, 0, 0, 255});
+                std::vector<img::Layer> layers = d.layers();
+                layers.push_back(img::smartLayerFromDocument(inside, "Objet", "objet.png", {}));
+                img::SmartObject sm = *layers.back().smart;
+                img::SmartFilter f;
+                f.command = "filter.blur.gaussianBlur";
+                f.values = {"b:1", "s:2"};
+                sm.filters.push_back(f);
+                layers.back().smart = std::make_shared<const img::SmartObject>(std::move(sm));
+                d.restore(std::move(layers), 1);
+                return true;
+            }, QStringLiteral("Test"));
+            const QString path = dir.filePath(QStringLiteral("filtre.psd"));
+            QVERIFY(w.writeSessionFile(c->session(), path, true));
+            QVERIFY(w.openFile(path));
+            const img::SmartObject& sm = *w.currentSession()->doc().layer(1).smart;
+            QCOMPARE(int(sm.filters.size()), 1);
+            QCOMPARE(QString::fromStdString(sm.filters[0].name), w.command(QStringLiteral("filter.blur.gaussianBlur"))->text().remove(QLatin1Char('&')).remove(QStringLiteral("…")).remove(QStringLiteral("...")));
+            QVERIFY(sm.filters[0].fn);
+        }
+        // Calques vers fichiers : chaque calque dans ses groupes ; rogné, le canevas suit ses pixels
+        {
+            const QString out = dir.filePath(QStringLiteral("calques"));
+            QVERIFY(QDir().mkpath(out));
+            QVERIFY(w.exportLayers(s, out, QStringLiteral("doc"), QStringLiteral("psd"), false, false) == 3);
+            img::Document d(1, 1);
+            QString error;
+            QVERIFY2(psdfiles::read(out + QStringLiteral("/doc_0000s_0000_B.psd"), d, error), qPrintable(error + QDir(out).entryList().join(QLatin1Char(' '))));
+            QVERIFY(d.layerCount() == 2 && d.layer(1).group && d.width() == s->doc().width());
+            const auto trimmed = psdfiles::layerDocument(s->doc(), 1, true);
+            QVERIFY(trimmed && trimmed->width() < s->doc().width() && trimmed->layerCount() == 1);
+        }
+        // Compositions et plans de travail vers fichiers
+        {
+            LayerCompExportOptions o;
+            o.dir = dir.path();
+            o.prefix = QStringLiteral("comp");
+            o.format = QStringLiteral("psd");
+            QString error;
+            const QStringList files = exportLayerCompsToFiles(s, o, &error);
+            QVERIFY2(files.size() == 2, qPrintable(error));
+            QCOMPARE(int(parse(files[0]).layers.size()), 5); // quatre calques, et la fin du groupe
+            img::Document boards(200, 100);
+            for (int k = 0; k < 2; ++k) {
+                const int b = img::makeArtboard(boards, {k * 60, 0, 100, 80}, {}, "Plan " + std::to_string(k + 1), false);
+                boards.setActive(b);
+            }
+            Session session(std::move(boards), QStringLiteral("Test"));
+            ArtboardExportOptions a;
+            a.dir = dir.path();
+            a.prefix = QStringLiteral("p");
+            a.format = QStringLiteral("psd");
+            const QStringList plans = exportArtboardsToFiles(&session, a, &error);
+            QVERIFY2(plans.size() == 2, qPrintable(error));
+            QVERIFY(QFileInfo(plans[0]).fileName() == QLatin1String("pPlan 1.psd")); // les espaces restent
+            img::Document one(1, 1);
+            QVERIFY(psdfiles::read(plans[0], one, error));
+            QVERIFY(one.width() == 100 && one.height() == 80);
+            // Le plan qui le chevauche devient un groupe ordinaire, découpé, sur son fond
+            QVERIFY(one.layer(0).artboard && one.layerCount() == 3 && one.layer(2).group && !one.layer(2).artboard && one.layer(2).mask);
+            QCOMPARE(one.layer(1).name, std::string("Arrière-plan de Plan 2"));
+        }
+        // Processeur d'images et Correction de l'objectif
+        {
+            ImageProcessorSettings st;
+            st.useOpen = false;
+            st.inputDir = dir.filePath(QStringLiteral("calques"));
+            st.jpeg = false;
+            st.psd = true;
+            st.psdResize = true;
+            st.psdWidth = st.psdHeight = 50;
+            QStringList written, errors;
+            processImages(st, w.processorSources(st), written, errors);
+            QVERIFY2(errors.isEmpty() && written.size() == 3, qPrintable(errors.join(QLatin1Char(' '))));
+            QVERIFY(written[0].contains(QLatin1String("/PSD/")));
+            QCOMPARE(std::max(parse(written[0]).header.width, parse(written[0]).header.height), 50);
+            LensBatchSettings lens;
+            lens.input = st.inputDir;
+            lens.output = dir.filePath(QStringLiteral("objectif"));
+            lens.format = QStringLiteral("psd");
+            written.clear();
+            runLensBatch(lens, written, errors);
+            QVERIFY2(errors.isEmpty() && written.size() == 3, qPrintable(errors.join(QLatin1Char(' '))));
+            QVERIFY(psdfiles::matches(written[0]));
+        }
+        // Préférences : ni vignette, ni image fusionnée véritable
+        {
+            Preferences p = Preferences::load();
+            const Preferences saved = p;
+            p.imagePreviews = p.maximizePsd = 1;
+            p.save();
+            QString error;
+            const QString path = dir.filePath(QStringLiteral("sobre.psd"));
+            const bool ok = psdfiles::write(path, s->doc(), error);
+            saved.save();
+            QVERIFY(ok && !has(parse(path), 1036));
+            img::Document d(1, 1);
+            QVERIFY(psdfiles::read(path, d, error) && d.layerCount() == 4);
+        }
+    }
+
+    // Enregistrer en PDF : fond aplati, forme et texte en vecteurs ; la relecture redonne l'image
+    void pdfRoundTrip()
+    {
+        QTemporaryDir dir;
+        MainWindow w;
+        w.show();
+        QVERIFY(w.newDocument(400, 200, true));
+        Session* s = w.currentSession();
+        s->doc().resolution = 300;
+        s->newShapeLayer(img::rectShape(20, 20, 60, 40), {200, 30, 30, 255}, QStringLiteral("Rectangle"));
+        img::TextContent t;
+        t.text = "Été à Nîmes\nligne deux";
+        t.size = 36;
+        t.m = {1, 0, 0, 1, 100, 80};
+        t.styles |= img::TextContent::FauxItalic;
+        s->newTextLayer(t);
+        s->commitText(QStringLiteral("Texte"));
+        const int layers = s->doc().layerCount();
+        const QImage before = s->render();
+        const QString path = dir.filePath(QStringLiteral("doc.pdf"));
+        QVERIFY(w.writeFile(w.currentCanvas(), path));
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        const QByteArray bytes = file.readAll();
+        QVERIFY(bytes.startsWith("%PDF-1.4") && bytes.contains("/MediaBox [0 0 96.00 48.00]") && bytes.contains("<0067>"));
+        QCOMPARE(s->doc().layerCount(), layers); // le document ouvert garde ses calques
+        // Un emoji en couleurs n'a pas de contour : son calque reste en pixels
+        {
+            img::Document emoji(200, 100);
+            img::Layer l;
+            img::TextContent face;
+            face.text = "a\xF0\x9F\x98\x80";
+            face.size = 40;
+            face.m = {1, 0, 0, 1, 20, 60};
+            l.text = std::make_shared<const img::TextContent>(face);
+            renderTextLayer(l);
+            emoji.restore({l}, 0, emoji.selection());
+            bool colored = false;
+            const auto info = layoutText(*l.text);
+            for (const auto& layout : info->layouts)
+                for (const QGlyphRun& run : layout->glyphRuns()) colored = colored || !run.rawFont().fontTable("CBLC").isEmpty();
+            QCOMPARE(documentToPdf(emoji).bytes.contains("<D83DDE00>"), !colored);
+        }
+        // Deux couleurs et deux corps dans un texte : il reste en tracés, chacun dans sa couleur ; un faux gras, en pixels
+        {
+            img::Document two(200, 100);
+            img::Layer l;
+            img::TextContent c;
+            c.text = "ab";
+            c.size = 40;
+            c.color = {1, 0, 0};
+            c.m = {1, 0, 0, 1, 20, 60};
+            img::CharStyle blue = c;
+            blue.color = {0, 0, 1};
+            blue.size = 20;
+            c.runs = {{1, blue}};
+            l.text = std::make_shared<const img::TextContent>(c);
+            auto glyphs = textGlyphs(*layoutText(c));
+            QCOMPARE(glyphs.size(), size_t(2));
+            if (glyphs[0].color != c.color) std::swap(glyphs[0], glyphs[1]); // Qt range les glyphes par police
+            QVERIFY(glyphs.size() == 2 && glyphs[0].color == c.color && glyphs[1].color == blue.color);
+            QVERIFY(glyphs[0].path.boundingRect().height() < 2 * glyphs[1].path.boundingRect().height());
+            renderTextLayer(l);
+            two.restore({l}, 0, two.selection());
+            QVERIFY(documentToPdf(two).bytes.contains("<0062>"));
+            c.runs[0].style.styles |= img::TextContent::FauxBold;
+            two.layer(0).text = std::make_shared<const img::TextContent>(c);
+            QVERIFY(!documentToPdf(two).bytes.contains("<0062>"));
+        }
+        // Un fichier illisible, quelle que soit l'extension
+        QFile broken(dir.filePath(QStringLiteral("postscript.ai")));
+        QVERIFY(broken.open(QIODevice::WriteOnly));
+        broken.write("%!PS-Adobe-3.0");
+        broken.close();
+        QString why;
+        QTimer::singleShot(0, &w, [&why] {
+            if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
+                why = box->text();
+                box->accept();
+            }
+        });
+        QVERIFY(!w.openFile(broken.fileName()) && why.contains(QStringLiteral("PostScript")));
+        // Calques vers fichiers, type PDF
+        QVERIFY(QDir(dir.path()).mkdir(QStringLiteral("calques")));
+        const QString out = dir.filePath(QStringLiteral("calques"));
+        QCOMPARE(w.exportLayers(s, out, QStringLiteral("doc"), QStringLiteral("pdf"), true, false), layers);
+        QCOMPARE(QDir(out).entryList({QStringLiteral("*.pdf")}).size(), layers);
+        if (!img::pdfImportAvailable()) QSKIP("sans PDFium");
+
+        // Le même contenu, même avec l'extension .ai
+        const QString ai = dir.filePath(QStringLiteral("doc.ai"));
+        QVERIFY(QFile::copy(path, ai));
+        QVERIFY(w.openFile(ai));
+        Session* back = w.currentSession();
+        QCOMPARE(back->doc().bounds(), (img::Rect{0, 0, 400, 200}));
+        QCOMPARE(back->doc().resolution, 300.0);
+        QCOMPARE(QString::fromStdString(back->doc().layer(1).name), QStringLiteral("Page 1"));
+        const QImage after = back->render();
+        double sum = 0;
+        long long ink = 0;
+        for (int y = 0; y < 200; ++y)
+            for (int x = 0; x < 400; ++x) {
+                sum += std::abs(qGreen(after.pixel(x, y)) - qGreen(before.pixel(x, y)));
+                ink += 255 - qGreen(before.pixel(x, y));
+            }
+        QCOMPARE(after.pixelColor(50, 40), QColor(200, 30, 30));
+        QVERIFY2(sum < ink * 0.15, qPrintable(QStringLiteral("%1 / %2").arg(sum).arg(ink))); // même contours, lissage différent
     }
 
     void artboardAndFrameCommands()
@@ -10231,6 +14555,15 @@ private slots:
         w.command(QStringLiteral("layer.new.artboardFromGroup"))->trigger();
         QVERIFY(d.activeLayer()->artboard && d.activeLayer()->artboard->rect == (img::Rect{20, 20, 40, 30}));
         QCOMPARE(label(), QStringLiteral("Plan de travail d'après un groupe"));
+        QCOMPARE(w.tools().tool, Tool::Artboard); // l'outil Plan de travail devient l'outil courant (PhotoCraft)
+        // Un calque libre déplacé hors du canevas l'agrandit d'un canevas, dans un document à plans de travail
+        d.setActive(0);
+        d.layer(0).background = false;
+        s->moveActiveLayerBy(50, 0);
+        s->commitMove(QStringLiteral("Déplacement"));
+        QCOMPARE(d.width(), 400);
+        s->undo();
+        QCOMPARE(d.width(), 200);
         s->undo();
         s->undo();
 
@@ -10349,7 +14682,7 @@ private slots:
         s->commit("Pinceau");
         w.setTool(Tool::RedEye);
         QTest::mouseClick(canvas, Qt::LeftButton, {}, canvas->fromDoc({50, 50}).toPoint());
-        QCOMPARE(s->history().label(s->history().index()), QStringLiteral("Outil Œil rouge"));
+        QCOMPARE(s->history().label(s->history().index()), QStringLiteral("Outil Yeux rouges"));
         QVERIFY(s->doc().layer(0).pixels.pixel(50, 50).r < 150);
         // Pas de rouge près du clic (taille de pupille 1 : rayon de 8 px) : aucun état
         w.tools().redEye.pupil = 1;
@@ -10363,7 +14696,7 @@ private slots:
         QTest::mouseMove(canvas, canvas->fromDoc({30, 80}).toPoint());
         QTest::mouseMove(canvas, canvas->fromDoc({30, 95}).toPoint());
         QTest::mouseRelease(canvas, Qt::LeftButton, {}, canvas->fromDoc({30, 95}).toPoint());
-        QCOMPARE(s->history().label(s->history().index()), QStringLiteral("Outil Œil rouge"));
+        QCOMPARE(s->history().label(s->history().index()), QStringLiteral("Outil Yeux rouges"));
         QVERIFY(s->doc().layer(0).pixels.pixel(15, 80).r < 150);
     }
 
@@ -10405,6 +14738,31 @@ private slots:
         s->doc().scale = {10, 1, "mm"};
         auto* l1 = w.findChild<QLabel*>(QStringLiteral("ruler5"));
         QVERIFY(l1->text().endsWith(QStringLiteral(" px")));
+        // Les longueurs sont dans l'unité des règles ; en pixels quand elles sont cachées (PhotoCraft)
+        {
+            auto* x = w.findChild<QLabel*>(QStringLiteral("ruler0"));
+            auto* width = w.findChild<QLabel*>(QStringLiteral("ruler2"));
+            const double length = std::hypot(160.0, 10.0), dpi = s->doc().resolution;
+            QCOMPARE(l1->text(), QString::number(length, 'f', 2) + QStringLiteral(" px"));
+            QCOMPARE(width->text(), QStringLiteral("160 px"));
+            w.setRulerUnit(1);
+            QCOMPARE(width->text(), QStringLiteral("160 px"));
+            w.command(QStringLiteral("view.rulers"))->trigger();
+            QCOMPARE(width->text(), QString::number(160 / dpi, 'f', 3) + QStringLiteral(" in"));
+            QCOMPARE(l1->text(), QString::number(length / dpi, 'f', 3) + QStringLiteral(" in"));
+            w.setRulerUnit(6);
+            QCOMPARE(width->text(), QStringLiteral("80.0 %"));
+            QVERIFY(l1->text().isEmpty() && x->text().endsWith(QStringLiteral(" %")));
+            // Le panneau Informations aussi (menu de ses unités : 0d7b3509b4)
+            auto* info = w.findChild<InfoPanel*>();
+            info->setSelectionSize(QSizeF(50, 20));
+            QVERIFY(info->text().contains(QStringLiteral("25")));
+            info->setPointer({{}, QPointF(50, 20)});
+            QVERIFY(info->text().contains(QStringLiteral("25.0%")));
+            info->setSelectionSize({});
+            w.setRulerUnit(0);
+            w.command(QStringLiteral("view.rulers"))->trigger();
+        }
         w.findChild<QCheckBox*>(QStringLiteral("rulerUseScale"))->setChecked(true);
         QCOMPARE(l1->text(), QStringLiteral("%1 mm").arg(QString::number(std::hypot(160.0, 10.0) / 10, 'f', 2)));
         w.findChild<QCheckBox*>(QStringLiteral("rulerUseScale"))->setChecked(false);
@@ -11124,6 +15482,8 @@ private slots:
             {"filter.pixelate.pointillize", "Pointillisme"},
             {"filter.pixelate.colorHalftone", "Demi-teintes couleur"}, {"filter.distort.zigZag", "Zigzag"},
             {"filter.render.fibers", "Fibres"}};
+        setFilterSeedOverride(1); // un grain au hasard peut ne rien changer à une si petite image
+        const auto random = qScopeGuard([] { setFilterSeedOverride(std::nullopt); });
         for (const auto& [id, title] : boxes) {
             whenDialog(QString::fromUtf8(title), [title](QDialog* box) {
                 if (qEnvironmentVariableIsSet("IMAGINE_CAPTURES"))
@@ -11742,6 +16102,28 @@ private slots:
         s->undo();
         const int states = s->history().count();
 
+        // Teinte/Saturation : « Redéfinir » et le global gardent chacun leurs valeurs et leurs bornes
+        QTimer::singleShot(0, [] {
+            auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dlg);
+            const auto f = dlg->findChildren<QDoubleSpinBox*>();
+            auto* colorize = dlg->findChild<QCheckBox*>(QStringLiteral("colorize"));
+            f[0]->setValue(-40);
+            colorize->click();
+            QCOMPARE(f[0]->value(), 320.0);
+            QCOMPARE(f[1]->value(), 25.0);
+            QCOMPARE(f[0]->maximum(), 360.0);
+            f[0]->setValue(200);
+            colorize->click();
+            QCOMPARE(f[0]->value(), -40.0);
+            QCOMPARE(f[1]->value(), 0.0);
+            colorize->click();
+            QCOMPARE(f[0]->value(), 200.0);
+            dlg->reject();
+        });
+        w.command(QStringLiteral("image.adjustments.hueSaturation"))->trigger();
+        QCOMPARE(s->history().count(), states);
+
         // Isohélie : l'aperçu suit le champ ; Annuler rend les pixels sans état d'historique
         const auto inDialog = [](std::function<void(QDialog*)> act) {
             QTimer::singleShot(0, [act] {
@@ -11899,6 +16281,7 @@ private slots:
             inDialog([&](QDialog* dlg) {
                 auto* luts = dlg->findChild<QComboBox*>(QStringLiteral("luts"));
                 QCOMPARE(luts->count(), 3); // Charger…, séparateur, le fichier
+                QVERIFY(dlg->findChildren<QRadioButton*>().isEmpty()); // la table 3D seule (PhotoCraft)
                 emit luts->activated(2);
                 for (QCheckBox* c : dlg->findChildren<QCheckBox*>())
                     if (c->text() == QStringLiteral("Simuler")) c->setChecked(false);
@@ -11908,6 +16291,8 @@ private slots:
             w.command(QStringLiteral("image.adjustments.colorLookup"))->trigger();
             QCOMPARE(label(), QStringLiteral("Correspondance de couleurs"));
             QCOMPARE(d.layer(0).pixels.pixel(5, 5), (img::Rgba8{55, 155, 255, 255}));
+            QVERIFY(!QSettings().value(QStringLiteral("adjust/lookupDither")).toBool()); // Simuler est retenu
+            QSettings().remove(QStringLiteral("adjust/lookupDither"));
             s->undo();
             QFile::remove(cube);
             QSettings().remove(QStringLiteral("adjust/luts"));
@@ -11955,6 +16340,23 @@ private slots:
             QCOMPARE(d.layer(0).pixels.pixel(5, 5), (img::Rgba8{200, 100, 0, 255}));
             inDialog([&](QDialog* dlg) {
                 shoot(dlg, QStringLiteral("hdr"));
+                // Méthodes : Exposition et gamma ne garde que ces deux réglages, gamma jusqu'à 9,99 ; Égaliser aucun
+                const auto shown = [dlg] {
+                    QStringList names;
+                    for (QDoubleSpinBox* f : dlg->findChildren<QDoubleSpinBox*>())
+                        if (!f->isHidden()) names << f->accessibleName();
+                    return names;
+                };
+                QCOMPARE(shown().size(), 9);
+                auto* method = dlg->findChild<QComboBox*>(QStringLiteral("method"));
+                method->setCurrentIndex(2);
+                QCOMPARE(shown(), (QStringList{QStringLiteral("Gamma :"), QStringLiteral("Exposition :")}));
+                for (QDoubleSpinBox* f : dlg->findChildren<QDoubleSpinBox*>())
+                    if (f->accessibleName() == QStringLiteral("Gamma :")) QCOMPARE(f->maximum(), 9.99);
+                method->setCurrentIndex(1);
+                QVERIFY(shown().isEmpty());
+                method->setCurrentIndex(0);
+                QCOMPARE(shown().size(), 9);
                 dlg->accept();
             });
             w.command(QStringLiteral("image.adjustments.hdrToning"))->trigger();
@@ -12261,6 +16663,7 @@ private slots:
         QCOMPARE(w.tools().brush.shapeDynamics.size.jitter, 0.8f);
         QVERIFY(panel->findChild<QSpinBox*>(QStringLiteral("sizeControlSteps"))->isEnabled());
         // Un autre outil : le panneau relit sa forme (la gomme n'a pas de dynamique)
+        w.tools().eraser.shapeDynamics.enabled = false;
         QTest::keyClick(&w, Qt::Key_E);
         QVERIFY(sections->item(1)->checkState() == Qt::Unchecked);
         QCOMPARE(panel->findChild<QSpinBox*>(QStringLiteral("tipRoundness"))->value(), 100);
@@ -12378,6 +16781,179 @@ private slots:
         w.close();
     }
 
+    // Chaque outil retient sa forme prédéfinie (PhotoCraft #9014) ; , . et Maj les parcourent ; [ ] sans effet sur le pavé ;
+    // ← et → tournent la pointe ; carrés de couleur avec la Pipette ; motifs des barres d'options
+    void brushKeysAndSwatches()
+    {
+        MainWindow w;
+        w.resize(1400, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(200, 200, true);
+        QTRY_VERIFY(canvas->width() > 50);
+        canvas->setFocus();
+        w.setTool(Tool::Brush);
+        auto* panel = w.findChild<BrushesPanel*>();
+        w.command(QStringLiteral("window.panel.brushes"))->trigger();
+        const auto marked = [&] { return panel->list()->currentItem() ? panel->list()->currentItem()->text(0) : QString(); };
+        const auto typed = [&](Qt::Key k, Qt::KeyboardModifiers m = {}) {
+            canvas->setFocus();
+            QTest::keyClick(canvas, k, m);
+        };
+        QCOMPARE(marked(), QString());
+        typed(Qt::Key_Period); // aucune forme choisie : rien
+        QCOMPARE(w.tools().brushPreset(), std::string());
+        QVERIFY(panel->choose(QStringLiteral("Rond flou")));
+        typed(Qt::Key_Period);
+        QCOMPARE(marked(), QStringLiteral("Rond dur"));
+        QCOMPARE(w.tools().brush.hardness, 1.0f);
+        w.setTool(Tool::Eraser);
+        QCOMPARE(marked(), QString());
+        w.setTool(Tool::Brush);
+        QCOMPARE(marked(), QStringLiteral("Rond dur"));
+        typed(Qt::Key_Comma);
+        typed(Qt::Key_Comma); // au bout : rien de plus
+        QCOMPARE(marked(), QStringLiteral("Rond flou"));
+        typed(Qt::Key_Period, Qt::ShiftModifier);
+        QCOMPARE(w.tools().brushPreset(), BrushLibrary::instance().at(BrushLibrary::instance().count() - 1)->name);
+        typed(Qt::Key_Comma, Qt::ShiftModifier);
+        QCOMPARE(marked(), QStringLiteral("Rond flou"));
+        {
+            QSettings settings;
+            saveToolSettings(settings, w.tools());
+            ToolState back;
+            loadToolSettings(settings, back);
+            back.tool = Tool::Brush;
+            QCOMPARE(back.brushPreset(), std::string("Rond flou"));
+        }
+        // ← et → : un degré, quinze avec Maj, de −180 à 180
+        w.tools().brush.angle = 0;
+        typed(Qt::Key_Left);
+        QCOMPARE(w.tools().brush.angle, 1.0f);
+        typed(Qt::Key_Right, Qt::ShiftModifier);
+        QCOMPARE(w.tools().brush.angle, -14.0f);
+        w.tools().brush.angle = 180;
+        typed(Qt::Key_Left);
+        QCOMPARE(w.tools().brush.angle, -179.0f);
+        w.tools().arrowsRotateTip = false;
+        typed(Qt::Key_Left);
+        QCOMPARE(w.tools().brush.angle, -179.0f);
+        w.tools().arrowsRotateTip = true;
+        // Le pavé de la Gomme ignore [ ] et Maj + [ ]
+        w.setTool(Tool::Eraser);
+        w.tools().eraser.size = 40;
+        w.tools().eraser.hardness = 0.5f;
+        w.tools().eraserMode = EraserMode::Block;
+        typed(Qt::Key_BracketRight);
+        typed(Qt::Key_BracketRight, Qt::ShiftModifier);
+        QVERIFY(w.tools().eraser.size == 40 && w.tools().eraser.hardness == 0.5f);
+        w.tools().eraserMode = EraserMode::Brush;
+        typed(Qt::Key_BracketRight);
+        typed(Qt::Key_BracketRight, Qt::ShiftModifier);
+        QVERIFY(w.tools().eraser.size == 45 && w.tools().eraser.hardness == 0.75f);
+        // Paramètres de forme : le flux est grisé pour le Crayon et la Gomme en mode Crayon ou Pavé
+        auto* settings = w.findChild<BrushSettingsPanel*>();
+        auto* flow = settings->findChild<QSpinBox*>(QStringLiteral("flowJitter"));
+        const auto flowOn = [&](Tool tool, EraserMode mode) {
+            w.setTool(tool);
+            w.tools().eraserMode = mode;
+            settings->refresh();
+            return flow->isEnabled();
+        };
+        QVERIFY(flowOn(Tool::Brush, EraserMode::Block) && flowOn(Tool::Eraser, EraserMode::Brush));
+        QVERIFY(!flowOn(Tool::Pencil, EraserMode::Brush) && !flowOn(Tool::Eraser, EraserMode::Pencil) && !flowOn(Tool::Eraser, EraserMode::Block));
+        w.tools().eraserMode = EraserMode::Brush;
+        // Yeux rouges : croix et œil, point actif au centre de la croix
+        w.setTool(Tool::RedEye);
+        QCOMPARE(canvas->cursor().shape(), Qt::BitmapCursor);
+        QCOMPARE(canvas->cursor().hotSpot(), QPoint(7, 7));
+        // Pipette : le carré d'arrière-plan passe au premier plan, celui de premier plan ne change rien
+        w.setTool(Tool::Eyedropper);
+        w.tools().foreground = Qt::red;
+        w.tools().background = Qt::blue;
+        ColorWell* well = nullptr;
+        for (ColorWell* c : w.findChildren<ColorWell*>())
+            if (c->isVisible()) well = c;
+        QVERIFY(well);
+        QTest::mouseClick(well, Qt::LeftButton, {}, QPoint(6, 6));
+        QCOMPARE(w.tools().foreground, QColor(Qt::red));
+        QTest::mouseClick(well, Qt::LeftButton, {}, QPoint(35, 35));
+        QVERIFY(w.tools().foreground == QColor(Qt::blue) && w.tools().background == QColor(Qt::red));
+        // Pot de peinture : le motif reste montré, grisé avec le premier plan ; info-bulle avec la taille
+        w.setTool(Tool::PaintBucket);
+        auto* swatch = w.findChild<QToolButton*>(QStringLiteral("bucketPattern"));
+        auto* source = w.findChild<QComboBox*>(QStringLiteral("bucketSource"));
+        source->setCurrentIndex(0);
+        QVERIFY(swatch->isVisible() && !swatch->isEnabled());
+        source->setCurrentIndex(1);
+        QVERIFY(swatch->isEnabled());
+        const img::Pattern first = img::builtinPatterns()[0].items[0];
+        QCOMPARE(swatch->toolTip(), QStringLiteral("%1 (%2 x %3 pixels)").arg(QString::fromStdString(first.name)).arg(first.width).arg(first.height));
+        source->setCurrentIndex(0);
+        // « Utiliser le motif » : seulement avec une sélection
+        w.setTool(Tool::Patch);
+        auto* use = w.findChild<QPushButton*>(QStringLiteral("usePattern"));
+        QVERIFY(!use->isEnabled());
+        w.command(QStringLiteral("select.all"))->trigger();
+        QVERIFY(use->isEnabled());
+        w.command(QStringLiteral("select.deselect"))->trigger();
+        QVERIFY(!use->isEnabled());
+        // Panneau Motifs avec le Tampon de motif : son motif à lui suit
+        auto* patterns = qobject_cast<PatternPicker*>(w.panel(QStringLiteral("patterns")));
+        QVERIFY(patterns);
+        w.setTool(Tool::PatternStamp);
+        emit patterns->chosen(img::builtinPatterns()[0].items[1]);
+        QCOMPARE(w.tools().stampPattern().name, img::builtinPatterns()[0].items[1].name);
+        w.setTool(Tool::PaintBucket);
+        emit patterns->chosen(first);
+        QCOMPARE(w.tools().stampPattern().name, img::builtinPatterns()[0].items[1].name);
+    }
+
+    // Sélecteur de forme réduit du Correcteur, de la Gomme d'arrière-plan… : Pas, Angle, Arrondi, Taille au lieu de la liste ;
+    // Entrée ferme le sélecteur (PhotoCraft fc0044fb89 #12107, b5f21008fa)
+    void compactBrushPicker()
+    {
+        MainWindow w;
+        w.resize(1400, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        w.newDocument(200, 200, true);
+        const auto open = [&](Tool tool) -> QMenu* {
+            w.setTool(tool);
+            for (QToolButton* b : w.findChildren<QToolButton*>())
+                if (b->isVisible() && b->menu() && b->menu()->findChild<QWidget*>(QStringLiteral("compactBrush"))) {
+                    b->menu()->popup(b->mapToGlobal(QPoint(0, b->height())));
+                    return b->menu();
+                }
+            return nullptr;
+        };
+        for (const auto& [tool, list, compact] : std::initializer_list<std::tuple<Tool, bool, bool>>{{Tool::Brush, true, false},
+                                                                                                      {Tool::Healing, false, true},
+                                                                                                      {Tool::BackgroundEraser, false, true},
+                                                                                                      {Tool::ColorReplacement, false, true},
+                                                                                                      {Tool::QuickSelection, false, true},
+                                                                                                      {Tool::SelectionBrush, false, false}}) {
+            QMenu* menu = open(tool);
+            QVERIFY(menu);
+            QCOMPARE(menu->findChild<QTreeWidget*>()->isVisible(), list);
+            QCOMPARE(menu->findChild<QWidget*>(QStringLiteral("compactBrush"))->isVisible(), compact);
+            menu->close();
+        }
+        QMenu* menu = open(Tool::Healing);
+        img::BrushSettings& b = w.tools().heal.brush;
+        auto* spacing = menu->findChild<QSpinBox*>(QStringLiteral("compactSpacing"));
+        QCOMPARE(spacing->value(), static_cast<int>(std::lround(b.spacing * 100)));
+        spacing->setValue(60);
+        menu->findChild<QSpinBox*>(QStringLiteral("compactAngle"))->setValue(-45);
+        menu->findChild<QSpinBox*>(QStringLiteral("compactRoundness"))->setValue(30);
+        menu->findChild<QComboBox*>(QStringLiteral("compactSize"))->setCurrentIndex(1);
+        QVERIFY(b.spacing == 0.6f && b.angle == -45 && b.roundness == 0.3f);
+        QVERIFY(b.shapeDynamics.enabled && b.shapeDynamics.size.control == img::BrushControl::PenPressure);
+        QVERIFY(menu->isVisible());
+        QTest::keyClick(spacing, Qt::Key_Return);
+        QVERIFY(!menu->isVisible());
+    }
+
     // Edition › Définir une forme prédéfinie… : la sélection devient une pointe (noir = peinture), choisie pour l'outil
     // et ajoutée en fin de liste du panneau Formes
     void defineBrushPreset()
@@ -12402,10 +16978,53 @@ private slots:
         const img::BrushSettings& b = w.tools().brush;
         QVERIFY(b.tip && b.tip->width == 20 && b.tip->height == 20);
         QCOMPARE(b.size, 20.0f);
+        QCOMPARE(b.spacing, 0.10f); // pas d'une forme définie dans PhotoCraft
+        QCOMPARE(BrushLibrary::instance().nextName(QStringLiteral("image.png")), QStringLiteral("image.png"));
+        QCOMPARE(BrushLibrary::instance().nextName(name), name + QStringLiteral(" 2")); // nom déjà pris
         QCOMPARE(QString::fromStdString(BrushLibrary::instance().user().back().name), name);
         auto* panel = w.findChild<BrushesPanel*>();
         QTreeWidgetItem* last = panel->list()->topLevelItem(panel->list()->topLevelItemCount() - 1);
         QCOMPARE(last->text(0), name);
+        // Couche rouge ciblée : un carré rouge n'y compte pas ; couche alpha : elle seule sert ; masque ciblé : grisé
+        s->deselect();
+        s->doc().layer(0).pixels.fillRect({100, 50, 20, 20}, {255, 0, 0, 255});
+        s->notifyPixels(QRect(0, 0, 200, 200));
+        define->trigger();
+        QCOMPARE(w.tools().brush.tip->width, 70);
+        s->selectChannel(0, false);
+        define->trigger();
+        QCOMPARE(w.tools().brush.tip->width, 20);
+        s->selectChannel(1, false);
+        define->trigger();
+        QCOMPARE(w.tools().brush.tip->width, 70);
+        s->selectChannel(-1, false);
+        s->combineSelection(img::Mask::rect(200, 200, {0, 0, 100, 150}), img::Mask::Op::Replace, QStringLiteral("Rectangle"));
+        s->toggleQuickMask();
+        define->trigger();
+        QCOMPARE(w.tools().brush.tip->width, 200); // le noir du mode Masque : hors de la sélection
+        QCOMPARE(w.tools().brush.tip->data[0], uint8_t(0));
+        s->toggleQuickMask();
+        s->deselect();
+        // Outil sans pointe échantillonnée : le Pinceau prend la forme ; Gomme en mode Pavé : mode Pinceau
+        const float healed = w.tools().heal.brush.size;
+        w.setTool(Tool::Healing);
+        define->trigger();
+        QCOMPARE(w.tools().tool, Tool::Brush);
+        QCOMPARE(w.tools().heal.brush.size, healed);
+        w.setTool(Tool::Eraser);
+        w.tools().eraserMode = EraserMode::Block;
+        define->trigger();
+        QCOMPARE(w.tools().tool, Tool::Eraser);
+        QCOMPARE(w.tools().eraserMode, EraserMode::Brush);
+        // Choisir une forme du panneau avec l'outil Main : le Pinceau devient actif ; la Sélection rapide reste
+        w.setTool(Tool::Hand);
+        QVERIFY(panel->choose(name));
+        QCOMPARE(w.tools().tool, Tool::Brush);
+        QCOMPARE(w.tools().brush.tip->width, 20);
+        w.setTool(Tool::QuickSelection);
+        QVERIFY(panel->choose(name));
+        QCOMPARE(w.tools().tool, Tool::QuickSelection);
+        w.setTool(Tool::Brush);
         // Peindre avec : un tampon carré plein
         s->deselect();
         s->addLayer();
@@ -12445,7 +17064,7 @@ private slots:
             if (b->isVisible()) butterfly = b;
         QVERIFY(butterfly && butterfly->isEnabled() && butterfly->menu());
         const QList<QAction*> acts = butterfly->menu()->actions();
-        QCOMPARE(acts[0]->text(), QStringLiteral("Verticale"));
+        QCOMPARE(acts[0]->text(), QStringLiteral("Vertical"));
         QCOMPARE(acts[9]->text(), QStringLiteral("Mandala"));
         QVERIFY(!acts[4]->isEnabled()); // Ondulation : pas encore faite
         acts[0]->trigger();
@@ -12502,7 +17121,7 @@ private slots:
         QVERIFY(options && options->menu());
         const QList<QAction*> acts = options->menu()->actions();
         QCOMPARE(acts.size(), 4);
-        QCOMPARE(acts[0]->text(), QStringLiteral("Mode Corde tendue"));
+        QCOMPARE(acts[0]->text(), QStringLiteral("Mode corde tendue"));
         QVERIFY(!acts[0]->isChecked() && acts[1]->isChecked() && !acts[2]->isChecked() && acts[3]->isChecked());
 
         w.tools().brush.size = 10;
@@ -12535,6 +17154,249 @@ private slots:
         QTest::mouseRelease(canvas, Qt::LeftButton, {}, at(300, 50));
         s->markSaved(QStringLiteral("/tmp/essai.png"));
         w.close();
+    }
+
+    void toolRefusals()
+    {
+        // Un outil qui ne peut pas peindre le dit en se nommant (PhotoCraft, brush_refusal.rs)
+        MainWindow w;
+        w.resize(1400, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(200, 100, true);
+        Session* s = canvas->session();
+        QTRY_VERIFY(canvas->width() > 50);
+        s->addLayer();
+        const auto press = [&](Tool tool) {
+            w.setTool(tool);
+            const QPoint at = canvas->fromDoc({100, 50}).toPoint();
+            const int step = s->history().index();
+            w.statusBar()->clearMessage();
+            QTest::mousePress(canvas, Qt::LeftButton, {}, at);
+            QString text;
+            if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
+                text = QStringLiteral("alerte ") + box->text();
+                box->accept();
+                QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+            } else text = w.statusBar()->currentMessage();
+            QTest::mouseRelease(canvas, Qt::LeftButton, {}, at);
+            return s->history().index() == step ? text : QStringLiteral("peint");
+        };
+        s->setLayerVisible(s->doc().active(), false);
+        QCOMPARE(press(Tool::Brush), QStringLiteral("alerte Impossible d'utiliser l'outil Pinceau, car le calque cible est masqué."));
+        QCOMPARE(press(Tool::PaintBucket), QStringLiteral("alerte Impossible d'utiliser l'outil Pot de peinture, car le calque cible est masqué."));
+        QCOMPARE(press(Tool::Pencil), QStringLiteral("Impossible d'utiliser l'outil Crayon, car le calque cible est masqué."));
+        s->setLayerVisible(s->doc().active(), true);
+        s->doc().activeLayer()->locks = img::LockAll;
+        QCOMPARE(press(Tool::Eraser), QStringLiteral("alerte Impossible d'utiliser l'outil Gomme, car le calque est verrouillé."));
+        s->doc().activeLayer()->locks = 0;
+        s->newGroup(QStringLiteral("Groupe"));
+        QVERIFY(s->doc().activeLayer()->group);
+        QCOMPARE(press(Tool::Dodge), QStringLiteral("alerte Impossible d'utiliser l'outil Éclaircir, car les pixels d'un groupe ne peuvent pas être modifiés sans fusionner le groupe."));
+        QCOMPARE(press(Tool::CloneStamp), QStringLiteral("alerte Impossible d'utiliser l'outil Tampon de clonage, car la source est un groupe."));
+        QCOMPARE(press(Tool::ColorReplacement), QStringLiteral("alerte Impossible d'utiliser l'outil Remplacement de couleur, car la cible est un groupe."));
+        s->markSaved(QStringLiteral("/tmp/essai.png"));
+        w.close();
+    }
+
+    void brushGestures()
+    {
+        // Alt + glisser droit règle la taille et la dureté ; Maj + Alt + clic droit maintenu ouvre le sélecteur de couleurs
+        // (PhotoCraft brush_resize.rs, color_hud.rs)
+        MainWindow w;
+        w.resize(1400, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(400, 300, true);
+        Session* s = canvas->session();
+        QTRY_VERIFY(canvas->width() > 50);
+        const int step = s->history().index();
+        const auto send = [&](QEvent::Type type, QPointF at, Qt::MouseButton button, Qt::KeyboardModifiers mods) {
+            QMouseEvent e(type, at, canvas->mapToGlobal(at), type == QEvent::MouseMove ? Qt::NoButton : button,
+                          type == QEvent::MouseButtonRelease ? Qt::NoButton : button, mods);
+            QApplication::sendEvent(canvas, &e);
+        };
+        const QPointF c = canvas->fromDoc({200, 150});
+        w.setTool(Tool::Eraser);
+        img::BrushSettings& b = w.tools().eraser;
+        b.size = 20;
+        b.hardness = 0;
+        send(QEvent::MouseButtonPress, c, Qt::RightButton, Qt::AltModifier);
+        send(QEvent::MouseMove, c + QPointF(40, 50), Qt::RightButton, Qt::AltModifier);
+        QCOMPARE(b.size, static_cast<float>(std::round(20 + 80 / canvas->zoom())));
+        QCOMPARE(b.hardness, 0.13f); // 0,25 % par point d'écran
+        QVERIFY(canvas->resizeText().contains(QStringLiteral("Dureté : 13 %")));
+        QContextMenuEvent menu(QContextMenuEvent::Mouse, c.toPoint(), canvas->mapToGlobal(c.toPoint()));
+        send(QEvent::MouseButtonRelease, c + QPointF(40, 50), Qt::RightButton, Qt::AltModifier);
+        QApplication::sendEvent(canvas, &menu); // pas de menu ni de liste des formes après le geste
+        QVERIFY(!QApplication::activePopupWidget());
+        const float reached = b.size;
+        send(QEvent::MouseMove, c, Qt::NoButton, Qt::AltModifier);
+        QCOMPARE(b.size, reached);
+        w.tools().eraserMode = EraserMode::Block; // un pavé ne change pas
+        send(QEvent::MouseButtonPress, c, Qt::RightButton, Qt::AltModifier);
+        send(QEvent::MouseMove, c + QPointF(40, 0), Qt::RightButton, Qt::AltModifier);
+        send(QEvent::MouseButtonRelease, c, Qt::RightButton, Qt::AltModifier);
+        QCOMPARE(b.size, reached);
+        w.tools().eraserMode = EraserMode::Brush;
+
+        // Sélecteur : la couleur de départ sous le pointeur ; on choisit en passant dessus
+        w.setTool(Tool::Brush);
+        w.tools().foreground = QColor(0, 0, 255);
+        const Qt::KeyboardModifiers chord = Qt::ShiftModifier | Qt::AltModifier;
+        send(QEvent::MouseButtonPress, c, Qt::RightButton, chord);
+        auto* hud = w.findChild<QWidget*>(QStringLiteral("colorHud"));
+        QVERIFY(hud && hud->isVisible());
+        const auto over = [&](QPoint p) { return QPointF(canvas->mapFrom(&w, hud->pos() + p)); };
+        send(QEvent::MouseMove, over({9, 246}), Qt::RightButton, chord); // en bas à gauche : noir
+        QVERIFY(w.tools().foreground.value() < 5);
+        send(QEvent::MouseMove, over({247, 9}), Qt::RightButton, chord); // en haut à droite : la teinte pure
+        QVERIFY(w.tools().foreground.blue() > 250 && w.tools().foreground.red() < 5);
+        // Espace tenu fige le sélecteur ; relâché, la couleur sous le pointeur est prise
+        QTest::keyPress(canvas, Qt::Key_Space);
+        send(QEvent::MouseMove, over({270, 128}), Qt::RightButton, chord); // milieu de la bande : 180°
+        QVERIFY(w.tools().foreground.blue() > 250 && w.tools().foreground.green() < 5);
+        QTest::keyRelease(canvas, Qt::Key_Space);
+        QVERIFY(w.tools().foreground.green() > 250 && w.tools().foreground.red() < 5);
+        send(QEvent::MouseButtonRelease, over({270, 128}), Qt::RightButton, chord);
+        QVERIFY(!w.findChild<QWidget*>(QStringLiteral("colorHud")));
+        QCOMPARE(s->history().index(), step);
+        // Déplacement : ni sélecteur ni menu
+        w.setTool(Tool::Move);
+        send(QEvent::MouseButtonPress, c, Qt::RightButton, chord);
+        QVERIFY(!w.findChild<QWidget*>(QStringLiteral("colorHud")));
+        send(QEvent::MouseButtonRelease, c, Qt::RightButton, chord);
+        s->markSaved(QStringLiteral("/tmp/essai.png"));
+        w.close();
+    }
+
+    void retouchSmoothing()
+    {
+        // Les outils de retouche prennent le lissage de leur forme (10 %) sans l'afficher ; il suit le chemin, pas le
+        // temps. Les correcteurs et le tampon n'en ont pas (PhotoCraft, has_smoothing et parse_brush_timed).
+        MainWindow w;
+        w.resize(1400, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(400, 200, true);
+        Session* s = canvas->session();
+        QTRY_VERIFY(canvas->width() > 50);
+        const auto at = [&](double x, double y) { return canvas->fromDoc({x, y}).toPoint(); };
+        const auto stroke = [&](Tool tool, float amount) {
+            s->doc().layer(0).pixels.fillRect({0, 0, 400, 200}, {128, 128, 128, 255});
+            s->notifyPixels(QRect(0, 0, 400, 200));
+            w.setTool(tool);
+            img::BrushSettings& b = w.tools().activeBrush();
+            b.size = 10;
+            b.hardness = 1;
+            const float kept = b.smoothing.amount;
+            if (amount >= 0) b.smoothing.amount = amount;
+            QTest::mousePress(canvas, Qt::LeftButton, {}, at(50, 100));
+            QTest::mouseMove(canvas, at(350, 100));
+            QTest::qWait(80); // immobile : rien ne rattrape
+            const int end = s->doc().layer(0).pixels.pixel(345, 100).r;
+            QTest::mouseRelease(canvas, Qt::LeftButton, {}, at(350, 100));
+            b.smoothing.amount = kept;
+            return end;
+        };
+        QCOMPARE(w.tools().retouchSettings(Tool::Burn).brush.smoothing.amount, 0.1f);
+        QVERIFY(stroke(Tool::Burn, 0) < 128);    // sans lissage, jusqu'au bout
+        QCOMPARE(stroke(Tool::Burn, 0.9f), 128); // en retard, et il le reste
+        w.tools().foreground = QColor(0, 0, 255);
+        QVERIFY(stroke(Tool::ColorReplacement, 0.9f) != 128); // aucun lissage
+        s->markSaved(QStringLiteral("/tmp/essai.png"));
+        w.close();
+    }
+
+    // Maj avec un outil de peinture : Maj + clic relie les traits par une droite, Maj en glissant garde un axe ; les
+    // angles d'un trait rapide sont arrondis, sauf case Lissage décochée (règles de PhotoCraft)
+    void shiftStrokesAndCorners()
+    {
+        MainWindow w;
+        w.resize(1400, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(400, 200, true);
+        Session* s = canvas->session();
+        s->addLayer();
+        QTRY_VERIFY(canvas->width() > 50);
+        w.setTool(Tool::Brush);
+        img::BrushSettings& b = w.tools().brush;
+        b.size = 8;
+        b.hardness = 1;
+        b.pressureSize = false;
+        b.shapeDynamics.enabled = false;
+        b.smoothing.amount = 0.6f;
+        w.tools().foreground = QColor(0, 0, 0);
+        const auto at = [&](double x, double y) { return canvas->fromDoc({x, y}).toPoint(); };
+        const auto alpha = [&](int x, int y) { return static_cast<int>(s->doc().layer(1).pixels.pixel(x, y).a); };
+        QTest::mouseClick(canvas, Qt::LeftButton, {}, at(40, 40));
+        const int before = s->history().index();
+        // Maj tenue : la ligne que tracera le clic se voit, de la fin du trait au pointeur (PhotoCraft 4da0746e15)
+        const QPoint end = at(200, 120);
+        QEnterEvent enter(end, end, canvas->mapToGlobal(QPointF(end)));
+        QApplication::sendEvent(canvas, &enter);
+        QTest::mouseMove(canvas, end);
+        QVERIFY(!canvas->linePreview());
+        QTest::keyPress(canvas, Qt::Key_Shift);
+        QVERIFY(canvas->linePreview() && QLineF(canvas->linePreview()->p1(), at(40, 40)).length() < 2 && canvas->linePreview()->p2() == QPointF(end));
+        QTest::keyRelease(canvas, Qt::Key_Shift);
+        QVERIFY(!canvas->linePreview());
+        QCOMPARE(s->history().index(), before);
+        QTest::mouseClick(canvas, Qt::LeftButton, Qt::ShiftModifier, at(200, 120)); // droite, sans lissage, un seul état
+        QVERIFY(alpha(120, 80) == 255 && alpha(200, 120) == 255 && alpha(120, 100) == 0);
+        QCOMPARE(s->history().index(), before + 1);
+        QTest::mouseClick(canvas, Qt::LeftButton, Qt::ShiftModifier, at(300, 120)); // continue de là
+        QVERIFY(alpha(250, 120) == 255);
+        // Maj en glissant : l'axe dominant
+        b.smoothing.amount = 0;
+        QTest::mousePress(canvas, Qt::LeftButton, {}, at(40, 160));
+        for (const QPoint& q : {at(60, 162), at(150, 180)}) {
+            QMouseEvent move(QEvent::MouseMove, q, canvas->mapToGlobal(q), Qt::NoButton, Qt::LeftButton, Qt::ShiftModifier);
+            QApplication::sendEvent(canvas, &move);
+        }
+        QTest::mouseRelease(canvas, Qt::LeftButton, {}, at(150, 180));
+        QVERIFY(alpha(145, 160) == 255 && alpha(145, 178) == 0);
+        // Un virage à angle droit : arrondi (le chemin passe par le point), ou net sans lissage
+        const auto corner = [&](double x) {
+            QTest::mousePress(canvas, Qt::LeftButton, {}, at(x, 20));
+            QTest::mouseMove(canvas, at(x + 40, 20));
+            QTest::mouseMove(canvas, at(x + 40, 60));
+            QTest::mouseRelease(canvas, Qt::LeftButton, {}, at(x + 40, 60));
+            return alpha(static_cast<int>(x) + 20, 14); // le chemin arrondi passe au-dessus de la droite
+        };
+        const int rounded = corner(320);
+        QVERIFY(rounded > 20);
+        b.smoothing.enabled = false;
+        QVERIFY(corner(230) < 8); // le bord lissé de la pointe, sans plus
+        s->markSaved(QStringLiteral("/tmp/essai.png"));
+        w.close();
+    }
+
+    void bucketAllLayersRule()
+    {
+        // « Tous les calques » : la règle du pot sur l'image fusionnée (l'alpha ne compte pas), celle de la baguette avec
+        // le lissage ou les pixels transparents verrouillés (PhotoCraft, paint_bucket_all_layers_rule_tests.rs)
+        const auto filled = [](bool antialias, bool locked) {
+            img::Document doc(121, 256);
+            doc.addLayer("Image");
+            for (int y = 0; y < 256; ++y)
+                for (int x = 0; x < 121; ++x) {
+                    const auto v = static_cast<uint8_t>(((100 + x - 60) * y + 127) / 255);
+                    const uint8_t px[4] = {v, v, v, static_cast<uint8_t>(y)};
+                    doc.layer(doc.active()).pixels.writeRect({x, y, 1, 1}, px, 4);
+                }
+            Session s(std::move(doc), QStringLiteral("Nouveau"));
+            s.addLayer();
+            img::Layer& top = *s.doc().activeLayer();
+            top.pixels.fillRect({0, 0, 121, 256}, {0, 0, 0, 0});
+            if (locked) top.locks |= img::LockTransparency;
+            s.bucketFill(QPoint(60, 200), {0, 255, 0, 255}, 32, false, antialias, true, {});
+            return std::pair{static_cast<int>(top.pixels.pixel(60, 120).a), static_cast<int>(top.pixels.pixel(60, 190).a)};
+        };
+        QCOMPARE(filled(false, false), (std::pair{255, 255}));
+        QCOMPARE(filled(true, false), (std::pair{0, 255}));
+        QCOMPARE(filled(false, true), (std::pair{0, 0}));
     }
 
     void pencilAndEraserModes()
@@ -12580,6 +17442,15 @@ private slots:
         // ... parti d'ailleurs, il peint le premier plan
         QTest::mouseClick(canvas, Qt::LeftButton, {}, at(70.5, 70.5));
         QCOMPARE(s->render().pixelColor(70, 70), QColor(0, 0, 255));
+        // Maj + clic : la ligne garde la couleur du premier trait, bien qu'elle parte d'un pixel qu'il vient de peindre ; une
+        // couleur changée commence une nouvelle suite (PhotoCraft f24fbcc0a2 #20494, b92a870733)
+        QTest::mouseClick(canvas, Qt::LeftButton, Qt::ShiftModifier, at(70.5, 85.5));
+        QCOMPARE(s->render().pixelColor(70, 80), QColor(0, 0, 255));
+        QTest::mouseClick(canvas, Qt::LeftButton, Qt::ShiftModifier, at(85.5, 85.5));
+        QCOMPARE(s->render().pixelColor(80, 85), QColor(0, 0, 255));
+        w.tools().background = QColor(0, 255, 0);
+        QTest::mouseClick(canvas, Qt::LeftButton, Qt::ShiftModifier, at(85.5, 70.5));
+        QCOMPARE(s->render().pixelColor(85, 76), QColor(0, 255, 0));
 
         // Gomme en mode Pavé : carré de 16 pixels d'écran, opacité grisée
         d.layer(1).pixels.fillRect({0, 0, 100, 100}, {255, 0, 0, 255});
@@ -12587,9 +17458,9 @@ private slots:
         w.setTool(Tool::Eraser);
         QComboBox* mode = nullptr;
         for (QComboBox* c : w.findChild<OptionsBar*>()->findChildren<QComboBox*>())
-            if (c->isVisible() && c->findText(QStringLiteral("Pavé")) >= 0) mode = c;
+            if (c->isVisible() && c->findText(QStringLiteral("Carré")) >= 0) mode = c;
         QVERIFY(mode);
-        mode->setCurrentIndex(mode->findText(QStringLiteral("Pavé")));
+        mode->setCurrentIndex(mode->findText(QStringLiteral("Carré")));
         QCOMPARE(w.tools().eraserMode, EraserMode::Block);
         w.tools().eraser.opacity = 0.2f; // ignorée par le pavé
         QTest::mouseClick(canvas, Qt::LeftButton, {}, at(50, 50));
@@ -12622,6 +17493,24 @@ private slots:
     }
 
     // La vue ne demande à la pyramide que les tuiles visibles, au niveau qui correspond au zoom.
+    // D'un lancement à l'autre, la colonne des panneaux garde sa largeur
+    void panelWidthsKept()
+    {
+        QSettings().remove(QStringLiteral("window"));
+        int first = 0;
+        for (int k = 0; k < 4; ++k) {
+            MainWindow w;
+            w.resize(1400, 900);
+            w.show();
+            QVERIFY(QTest::qWaitForWindowExposed(&w));
+            CanvasWidget* canvas = w.newDocument(400, 300, true);
+            QTest::qWait(50);
+            if (!k) first = canvas->width();
+            QCOMPARE(canvas->width(), first);
+            QVERIFY(w.close());
+        }
+    }
+
     void viewTiles()
     {
         MainWindow w;
@@ -12666,6 +17555,7 @@ private slots:
         const uint64_t nearBefore = versionAt(near), farBefore = versionAt(far);
         QVERIFY(nearBefore != 0 && farBefore != 0);
         w.tools().brush.size = 10;
+        w.tools().brush.hardness = 1;
         QTest::mouseClick(canvas, Qt::LeftButton, {}, canvas->rect().center());
         QVERIFY(versionAt(near) != nearBefore);
         QCOMPARE(versionAt(far), farBefore);
@@ -12676,6 +17566,161 @@ private slots:
 
         s->markSaved(QStringLiteral("/tmp/essai.png"));
         w.close();
+    }
+
+    // Outil Recadrage : proportions, L x H x Résolution, redressement, rotation, pas du cadre, incrustation, remplissage
+    // (valeurs de PhotoCraft 14198a29e5, draw/src/ui/crop et crop_ui)
+    void cropOptions()
+    {
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(400, 300, true);
+        canvas->session()->addLayer();
+        QTRY_VERIFY(canvas->width() > 500);
+        Session* s = canvas->session();
+        w.tools().background = QColor(255, 0, 0);
+        const auto at = [&](double x, double y) { return canvas->fromDoc({x, y}).toPoint(); };
+        const auto drag = [&](QPoint from, QPoint to, Qt::KeyboardModifiers mods = {}) {
+            QTest::mousePress(canvas, Qt::LeftButton, mods, from);
+            for (const QPoint p : {(from + to) / 2, to}) {
+                QMouseEvent move(QEvent::MouseMove, QPointF(p), canvas->mapToGlobal(QPointF(p)), Qt::NoButton, Qt::LeftButton, mods);
+                QApplication::sendEvent(canvas, &move);
+            }
+            QTest::mouseRelease(canvas, Qt::LeftButton, mods, to);
+        };
+        const auto label = [&] { return QString::fromStdString(s->history().label(s->history().index())); };
+        const int states = s->history().index();
+        w.setTool(Tool::Crop);
+        auto* preset = w.findChild<QComboBox*>(QStringLiteral("cropPreset"));
+        auto* width = w.findChild<QLineEdit*>(QStringLiteral("cropWidth"));
+        auto* height = w.findChild<QLineEdit*>(QStringLiteral("cropHeight"));
+        auto* straighten = w.findChild<QToolButton*>(QStringLiteral("cropStraighten"));
+        QVERIFY(preset && width && height && straighten);
+        const auto choose = [&](const QString& text) {
+            const int i = preset->findText(text);
+            QVERIFY2(i >= 0, qPrintable(text));
+            preset->setCurrentIndex(i);
+            emit preset->activated(i);
+        };
+        const auto type = [&](QLineEdit* field, const QString& text) {
+            field->selectAll();
+            QTest::keyClicks(field, text);
+            QTest::keyClick(field, Qt::Key_Return);
+        };
+
+        // Proportions : le cadre de départ s'y ajuste sans devenir un recadrage en attente ; Entrée n'y fait rien
+        choose(QStringLiteral("1 : 1 (carré)"));
+        QCOMPARE(canvas->cropRect(), QRect(50, 0, 300, 300));
+        QVERIFY(!canvas->cropPending());
+        QCOMPARE(width->text(), QStringLiteral("1"));
+        canvas->setFocus();
+        QTest::keyClick(canvas, Qt::Key_Return);
+        QCOMPARE(s->history().index(), states);
+        // Dans le cadre de départ, un glissement trace un cadre ; la plus grande étendue l'emporte
+        drag(at(100, 100), at(150, 120));
+        QCOMPARE(canvas->cropRect(), QRect(100, 100, 50, 50));
+        drag(at(150, 150), at(200, 160));
+        QCOMPARE(canvas->cropRect(), QRect(100, 100, 100, 100));
+        // Annuler et Rétablir portent sur les pas du cadre
+        w.command(QStringLiteral("edit.undo"))->trigger();
+        QCOMPARE(canvas->cropRect(), QRect(100, 100, 50, 50));
+        w.command(QStringLiteral("edit.undo"))->trigger();
+        QVERIFY(!canvas->cropPending());
+        w.command(QStringLiteral("edit.redo"))->trigger();
+        QCOMPARE(canvas->cropRect(), QRect(100, 100, 50, 50));
+        QCOMPARE(s->history().index(), states);
+        // Proportions tapées, permutées par X et par le bouton
+        type(width, QStringLiteral("2"));
+        QCOMPARE(canvas->cropRect(), QRect(100, 113, 50, 25));
+        canvas->setFocus();
+        QTest::keyClick(canvas, Qt::Key_X);
+        QCOMPARE(canvas->cropRect(), QRect(113, 100, 25, 50));
+        QCOMPARE(height->text(), QStringLiteral("2"));
+        // O change d'incrustation, Maj+O d'orientation (celles qui en ont plusieurs), H cache la zone recadrée
+        for (int i = 0; i < 3; ++i) QTest::keyClick(canvas, Qt::Key_O);
+        QTest::keyClick(canvas, Qt::Key_O, Qt::ShiftModifier);
+        QCOMPARE(w.tools().crop.guide, img::CropGuide::Triangle);
+        QCOMPARE(w.tools().crop.orientation, 1);
+        QTest::keyClick(canvas, Qt::Key_H);
+        QVERIFY(!w.tools().crop.showCropped);
+        const QColor outside = canvas->grab().toImage().pixelColor(at(350, 250));
+        QCOMPARE(outside, canvas->pasteboard());
+        QTest::keyClick(canvas, Qt::Key_H);
+        QCOMPARE(w.tools().tool, Tool::Crop);
+
+        // L x H x Résolution : le cadre est en attente, puis l'image est rééchantillonnée
+        QTest::keyClick(canvas, Qt::Key_Escape);
+        choose(QStringLiteral("4 x 5 in 300 ppp"));
+        QCOMPARE(width->text(), QStringLiteral("4 in"));
+        QCOMPARE(canvas->cropRect(), QRect(80, 0, 240, 300));
+        QVERIFY(canvas->cropPending());
+        canvas->setFocus();
+        QTest::keyClick(canvas, Qt::Key_Return);
+        QCOMPARE(s->docRect().size(), QSize(1200, 1500));
+        QCOMPARE(s->doc().resolution, 300.0);
+        QCOMPARE(label(), QStringLiteral("Recadrer"));
+        s->undo();
+        QCOMPARE(s->docRect().size(), QSize(400, 300));
+        w.command(QStringLiteral("view.actualPixels"))->trigger();
+        choose(QStringLiteral("16 : 9"));
+        QCOMPARE(canvas->cropRect(), QRect(0, 38, 400, 225));
+        w.findChild<QToolButton*>(QStringLiteral("cropReset"))->click(); // Réinitialiser : proportions et cadre
+        QCOMPARE(canvas->cropRect(), QRect(0, 0, 400, 300));
+        choose(QStringLiteral("Proportions"));
+        QVERIFY(!canvas->cropPending());
+
+        QCOMPARE(s->doc().layerCount(), 2);
+        // Redresser : le cadre s'incline et prend la plus grande place dans l'image
+        straighten->click();
+        drag(at(100, 100), at(300, 120));
+        QVERIFY(!straighten->isChecked());
+        const img::CropFrame level = canvas->cropFrame();
+        if (!qEnvironmentVariable("IMAGINE_CAPTURES").isEmpty()) w.grab().save(qEnvironmentVariable("IMAGINE_CAPTURES") + QStringLiteral("/recadrage-options.png"));
+        QVERIFY(std::abs(level.angle - 5.71) < 0.3 && level.width() < 400 && std::abs(level.width() / level.height() - 4.0 / 3) < 1e-6);
+        QTest::keyClick(canvas, Qt::Key_Return);
+        QCOMPARE(s->docRect().size(), QSize(static_cast<int>(std::lround(level.width())), static_cast<int>(std::lround(level.height()))));
+        QCOMPARE(s->render().pixelColor(1, 1), QColor(255, 255, 255)); // aucun coin découvert
+        s->undo();
+        // Hors du cadre, on le tourne ; Maj accroche à 15°
+        drag(at(350, 150), at(250, 200)); // trace un cadre
+        drag(at(370, 175), at(368, 193), Qt::ShiftModifier);
+        QCOMPARE(canvas->cropFrame().angle, 15.0);
+        QTest::keyClick(canvas, Qt::Key_Escape);
+        QCOMPARE(canvas->cropFrame().angle, 0.0);
+
+        // Agrandi à gauche : la couleur d'arrière-plan, ou d'après le contenu
+        auto* fill = w.findChild<QComboBox*>(QStringLiteral("cropFill"));
+        for (const bool aware : {false, true}) {
+            fill->setCurrentIndex(aware ? 1 : 0);
+            emit fill->activated(aware ? 1 : 0);
+            drag(at(0, 150), at(-20, 150));
+            const QRect grown = canvas->cropRect(); // au pixel d'écran près
+            QVERIFY2(std::abs(grown.left() + 20) <= 1 && grown.right() == 399 && grown.height() == 300, qPrintable(QStringLiteral("%1 %2 %3 x %4").arg(grown.x()).arg(grown.y()).arg(grown.width()).arg(grown.height())));
+            QTest::keyClick(canvas, Qt::Key_Return);
+            QCOMPARE(s->docRect().size(), grown.size());
+            QCOMPARE(s->render().pixelColor(5, 150), aware ? QColor(255, 255, 255) : QColor(255, 0, 0));
+            QCOMPARE(label(), aware ? QStringLiteral("Recadrage d'après le contenu") : QStringLiteral("Recadrer"));
+            s->undo();
+        }
+        w.tools().crop.contentAware = false;
+        // Sans « Supprimer les pixels recadrés », l'arrière-plan devient un calque ; changer d'outil applique le cadre
+        w.tools().cropDelete = false;
+        drag(at(400, 300), at(200, 150));
+        w.setTool(Tool::Move);
+        QCOMPARE(s->docRect().size(), QSize(200, 150));
+        QVERIFY(!s->doc().hasBackground());
+        s->undo();
+        // Le cadre de départ suit la sélection, que le recadrage retire
+        w.tools().cropDelete = true;
+        s->selectMask(img::Mask::rect(400, 300, {30, 40, 100, 60}), QStringLiteral("Sélection"));
+        w.setTool(Tool::Crop);
+        QCOMPARE(canvas->cropRect(), QRect(30, 40, 100, 60));
+        canvas->setFocus();
+        QTest::keyClick(canvas, Qt::Key_Return);
+        QCOMPARE(s->docRect().size(), QSize(100, 60));
+        QVERIFY(!s->doc().hasSelection());
     }
 
     void geometry()
@@ -12805,6 +17850,8 @@ private slots:
         s->undo();
         // En pourcentage, relative : +50 % en largeur donne 600 × 300
         accept([](QDialog* dlg) {
+            // La couleur du dernier OK est reprise (PhotoCraft cac9f222f1)
+            QCOMPARE(dlg->findChild<QComboBox*>(QStringLiteral("canvasColor"))->currentText(), QStringLiteral("Noir"));
             dlg->findChild<QComboBox*>(QStringLiteral("canvasUnit"))->setCurrentIndex(0);
             QCOMPARE(dlg->findChild<QDoubleSpinBox*>(QStringLiteral("canvasWidth"))->value(), 100.0);
             for (QCheckBox* c : dlg->findChildren<QCheckBox*>())
@@ -12818,6 +17865,12 @@ private slots:
         accept([&w](QDialog* dlg) {
             const QList<QDoubleSpinBox*> fields{dlg->findChild<QDoubleSpinBox*>(QStringLiteral("canvasWidth")),
                                                 dlg->findChild<QDoubleSpinBox*>(QStringLiteral("canvasHeight"))};
+            // L'unité et « Relative » du dernier OK aussi
+            QCOMPARE(dlg->findChild<QComboBox*>(QStringLiteral("canvasUnit"))->currentIndex(), 0);
+            auto* relative = dlg->findChild<QCheckBox*>(QStringLiteral("canvasRelative"));
+            QVERIFY(relative->isChecked());
+            relative->setChecked(false);
+            dlg->findChild<QComboBox*>(QStringLiteral("canvasUnit"))->setCurrentIndex(1);
             fields[0]->setValue(100);
             fields[1]->setValue(80);
             dlg->findChild<QButtonGroup*>()->button(0)->click();
@@ -12846,13 +17899,14 @@ private slots:
         QVERIFY(w.command(QStringLiteral("image.crop"))->isEnabled());
         run("image.crop");
         QCOMPARE(size(), QSize(200, 100));
-        QVERIFY(s->doc().hasSelection());
+        QVERIFY(!s->doc().hasSelection()); // le recadrage la retire (PhotoCraft, image_cmds.rs)
         QCOMPARE(s->render().pixelColor(5, 5), red);
         QCOMPARE(s->render().pixelColor(25, 25), white);
         s->undo();
         s->deselect();
 
-        // Outil Recadrage (touche C) : le cadre couvre d'abord tout le document
+        // Outil Recadrage (touche C) : le cadre couvre d'abord tout le document (à 100 %, pour viser au pixel)
+        run("view.actualPixels");
         QTest::keyClick(&w, Qt::Key_C);
         QCOMPARE(w.tools().tool, Tool::Crop);
         QCOMPARE(canvas->cropRect(), QRect(0, 0, 400, 300));
@@ -12945,7 +17999,7 @@ private slots:
         QTest::keyClick(canvas, Qt::Key_Return);
         QCOMPARE(int(alpha(110, 101)), 0);   // le haut s'est resserré
         QCOMPARE(int(alpha(150, 101)), 255);
-        QCOMPARE(int(alpha(102, 198)), 255); // le bas reste large
+        QCOMPARE(int(alpha(104, 195)), 255); // le bas reste large (le bord réduit par la perspective est adouci)
         // Répéter rejoue la même forme
         s->undo();
         w.command(QStringLiteral("edit.transform.again"))->trigger();
@@ -12982,6 +18036,15 @@ private slots:
         QVERIFY(canvas->isTransforming() && t.warp && t.warp->mesh && t.warp->mesh->points.size() == 16);
         auto* style = w.findChild<QComboBox*>(QStringLiteral("warpStyle"));
         QVERIFY(style && style->isVisible());
+        // Cinq groupes séparés, une icône par style, et Personnalisé en tête (PhotoCraft #12500)
+        {
+            QStringList groups;
+            for (int i = 1; i < style->count(); ++i)
+                if (style->itemData(i - 1, Qt::AccessibleDescriptionRole).toString() == QLatin1String("separator")) groups << style->itemText(i);
+            QCOMPARE(groups, QStringList({QStringLiteral("Arc"), QStringLiteral("Arche"), QStringLiteral("Drapeau"), QStringLiteral("Fisheye"), QStringLiteral("Cylindre")}));
+            QCOMPARE(style->itemText(0), QStringLiteral("Personnalisé"));
+            QVERIFY(style->itemIcon(0).pixmap(16).toImage() != style->itemIcon(2).pixmap(16).toImage());
+        }
         QVERIFY(!w.command(QStringLiteral("edit.transform.removeWarpSplit"))->isEnabled());
         // Le coin haut droit tiré de (200, 100) à (240, 80)
         drag(at(200, 100), at(240, 80));
@@ -13162,6 +18225,140 @@ private slots:
         QTest::keyClick(canvas, Qt::Key_Escape);
     }
 
+    static img::Rgba8 mergedAt(const img::Document& d, int x, int y)
+    {
+        uint8_t p[4];
+        d.composite({x, y, 1, 1}, p, 4);
+        return {p[0], p[1], p[2], p[3]};
+    }
+
+    // Ouvrir et enregistrer sans perdre le mode, la profondeur, la densité ni le profil ; exports : sRVB et profil
+    void imageFilesKeepDepth()
+    {
+        using img::ColorMode;
+        using img::SampleType;
+        QTemporaryDir dir;
+        const QString root = dir.path();
+        const auto flat = [](ColorMode mode, SampleType sample, bool alpha, const char* icc) {
+            img::FlatImage f;
+            f.allocate(40, 30, {mode, sample});
+            f.alpha = alpha;
+            f.dpi = 150;
+            for (size_t i = 0; i < f.pixels(); ++i) {
+                for (int c = 0; c < f.format.colors(); ++c) img::writeSample(f.at(i), sample, c, static_cast<float>((i * static_cast<size_t>(3 + c * 2)) % 1200) / 1199.f);
+                img::writeSample(f.at(i), sample, f.format.colors(), alpha && i % 3 ? 0.5f : 1.f);
+            }
+            if (icc) f.icc = img::IccProfile::builtin(icc)->bytes();
+            return f;
+        };
+        struct Case {
+            const char* file;
+            ColorMode mode;
+            SampleType sample;
+            bool alpha;
+            const char* icc;
+        };
+        const Case cases[] = {{"rgb16.png", ColorMode::Rgb, SampleType::U16, false, "adobe-rgb-compat"}, {"rgba16.png", ColorMode::Rgb, SampleType::U16, true, "display-p3"},
+                              {"rgb8.png", ColorMode::Rgb, SampleType::U8, false, "srgb"},                {"gray16.png", ColorMode::Grayscale, SampleType::U16, false, "gray-gamma-2.2"},
+                              {"gray8.png", ColorMode::Grayscale, SampleType::U8, false, "sgray"},       {"graya16.png", ColorMode::Grayscale, SampleType::U16, true, "dot-gain-20-compat"},
+                              {"graya8.png", ColorMode::Grayscale, SampleType::U8, true, "sgray"},       {"cmyk16.tif", ColorMode::Cmyk, SampleType::U16, true, "coated-fogra39"},
+                              {"lab16.tif", ColorMode::Lab, SampleType::U8, false, nullptr},             {"rgb32.tif", ColorMode::Rgb, SampleType::F32, true, "linear-srgb"},
+                              {"rgb32.exr", ColorMode::Rgb, SampleType::F32, true, "linear-srgb"},       {"gray32.exr", ColorMode::Grayscale, SampleType::F32, false, "linear-gray"}};
+        QString error;
+        for (const Case& c : cases) {
+            const img::FlatImage f = flat(c.mode, c.sample, c.alpha, c.icc);
+            const img::Document doc = img::documentFromFlat(f, "Arrière-plan", "Calque 0");
+            const QString path = root + QLatin1Char('/') + QLatin1String(c.file);
+            const QByteArray bytes = imageio::write(doc, QFileInfo(path).suffix(), {}, error);
+            QVERIFY2(!bytes.isEmpty(), qPrintable(error));
+            QFile out(path);
+            QVERIFY(out.open(QIODevice::WriteOnly) && out.write(bytes) == bytes.size());
+            out.close();
+            img::Document back;
+            QVERIFY2(imageio::read(path, {}, back, error), qPrintable(error));
+            QVERIFY2(back.color.format == f.format, c.file);
+            if (c.icc) QVERIFY2(back.color.profile && back.color.profile->bytes() == f.icc, c.file);
+            if (!path.endsWith(QLatin1String(".exr"))) QVERIFY2(std::abs(back.resolution - 150) < 0.02, c.file);
+            QCOMPARE(back.layer(0).background, !c.alpha);
+            if (!f.format.plainRgb8()) QVERIFY2(img::flatFromDocument(back).px == f.px, c.file);
+            else QCOMPARE(mergedAt(back, 7, 5), mergedAt(doc, 7, 5));
+        }
+        // Une image 8 bits sans profil s'ouvre comme avant, en RVB 8 bits sans profil
+        QImage plain(20, 10, QImage::Format_RGB32);
+        plain.fill(QColor(10, 200, 30));
+        QVERIFY(plain.save(root + QStringLiteral("/plain.png")));
+        img::Document doc;
+        QVERIFY(imageio::read(root + QStringLiteral("/plain.png"), {}, doc, error));
+        QVERIFY(doc.color == img::DocumentColor{} && doc.layer(0).background && mergedAt(doc, 3, 3).g == 200);
+        // JPEG gris et CMJN
+        const auto write = [&](const img::Document& d, const QString& name) {
+            QFile out(root + QLatin1Char('/') + name);
+            const QByteArray b = imageio::write(d, QFileInfo(name).suffix(), {100}, error);
+            return !b.isEmpty() && out.open(QIODevice::WriteOnly) && out.write(b) == b.size();
+        };
+        const auto smooth = [](ColorMode mode, const char* icc) {
+            img::FlatImage f;
+            f.allocate(32, 32, {mode, SampleType::U8});
+            for (size_t i = 0; i < f.pixels(); ++i)
+                for (int c = 0; c < f.format.channels(); ++c) f.at(i)[c] = c == f.format.colors() ? 255 : static_cast<uint8_t>(20 + 40 * c + i / 32 * 2);
+            f.icc = img::IccProfile::builtin(icc)->bytes();
+            return f;
+        };
+        for (const auto& [mode, icc, name] : {std::tuple{ColorMode::Grayscale, "gray-gamma-2.2", "gray.jpg"}, std::tuple{ColorMode::Cmyk, "coated-cmyk", "cmyk.jpg"}}) {
+#if QT_VERSION < QT_VERSION_CHECK(6, 8, 0)
+            if (mode == ColorMode::Cmyk) continue;
+#endif
+            const img::FlatImage f = smooth(mode, icc);
+            QVERIFY2(write(img::documentFromFlat(f, "a", "b"), QLatin1String(name)), qPrintable(error));
+            QVERIFY(imageio::read(root + QLatin1Char('/') + QLatin1String(name), {}, doc, error));
+            QVERIFY2(doc.color.format == f.format && doc.color.profile && doc.color.profile->bytes() == f.icc, name);
+            const img::FlatImage g = img::flatFromDocument(doc);
+            int most = 0;
+            for (size_t i = 0; i < f.px.size(); ++i) most = std::max(most, std::abs(f.px[i] - g.px[i]));
+            QVERIFY2(most <= 3, qPrintable(QString::number(most)));
+        }
+        // Palette : couleurs indexées, la table gardée à l'enregistrement en PNG, GIF et BMP
+        QImage indexed(8, 4, QImage::Format_Indexed8);
+        indexed.setColorTable({qRgb(255, 0, 0), qRgb(0, 0, 255), qRgba(0, 0, 0, 0)});
+        indexed.fill(1);
+        indexed.setPixel(0, 0, 2);
+        indexed.setPixel(1, 0, 0);
+        QVERIFY(indexed.save(root + QStringLiteral("/p.png")));
+        QVERIFY(imageio::read(root + QStringLiteral("/p.png"), {}, doc, error));
+        QVERIFY(doc.color.format.mode == ColorMode::Indexed && doc.color.table && doc.color.table->transparent == 2 && !doc.layer(0).background);
+        for (const char* name : {"q.png", "q.gif", "q.bmp"}) {
+            QVERIFY2(write(doc, QLatin1String(name)), qPrintable(error));
+            img::Document again;
+            QVERIFY(imageio::read(root + QLatin1Char('/') + QLatin1String(name), {}, again, error));
+            QVERIFY2(again.color.format.mode == ColorMode::Indexed && again.color.table->colors[1] == (std::array<uint8_t, 3>{0, 0, 255}), name);
+            QCOMPARE(mergedAt(again, 1, 0).r, uint8_t(255));
+            QCOMPARE(mergedAt(again, 0, 0).a, uint8_t(QLatin1String(name) == QLatin1String("q.bmp") ? 255 : 0));
+        }
+
+        // Exporter sous : Convertir en sRVB change les nombres, Incorporer le profil met le bon
+        img::FlatImage wide = flat(ColorMode::Rgb, SampleType::U8, false, "adobe-rgb-compat");
+        for (size_t i = 0; i < wide.pixels(); ++i) {
+            const uint8_t px[4] = {100, 200, 60, 255};
+            std::memcpy(wide.at(i), px, 4);
+        }
+        Session s(img::documentFromFlat(wide, "a", "b"), QStringLiteral("Ouvrir"));
+        QSettings().remove(QStringLiteral("exportAs"));
+        ExportAsDialog dlg(nullptr, &s);
+        auto* srgb = dlg.findChild<QCheckBox*>(QStringLiteral("exportSrgb"));
+        auto* embed = dlg.findChild<QCheckBox*>(QStringLiteral("exportEmbed"));
+        QVERIFY(srgb->isEnabled() && srgb->isChecked() && embed->isEnabled() && !embed->isChecked());
+        const auto exported = [&] { return QImage::fromData(dlg.encoded(1)); };
+        const QRgb converted = exported().pixel(3, 3);
+        QVERIFY(qRed(converted) < 60 && qGreen(converted) >= 200); // plus saturé en sRVB
+        QVERIFY(exported().colorSpace().iccProfile().isEmpty());
+        embed->setChecked(true);
+        QCOMPARE(exported().colorSpace().iccProfile(), QByteArray(reinterpret_cast<const char*>(img::IccProfile::builtin("srgb")->bytes().data()), qsizetype(img::IccProfile::builtin("srgb")->bytes().size())));
+        srgb->setChecked(false);
+        QCOMPARE(exported().pixel(3, 3), qRgb(100, 200, 60));
+        QCOMPARE(exported().colorSpace().iccProfile(), QByteArray(reinterpret_cast<const char*>(wide.icc.data()), qsizetype(wide.icc.size())));
+        QSettings().remove(QStringLiteral("exportAs"));
+    }
+
     void imageProcessor()
     {
         QCOMPARE(jpegQuality(0), 1);
@@ -13210,7 +18407,7 @@ private slots:
         {
             ActionsPanel* panel = w.findChild<ActionsPanel*>();
             QVERIFY(panel);
-            panel->resetActions(false);
+            panel->setSets(ActionsPanel::defaultSets());
             img::Action invert;
             invert.name = "Négatif";
             invert.steps.push_back({"image.adjustments.invert", "Négatif", true, false, false, {}, {}});
@@ -13236,7 +18433,7 @@ private slots:
             processImages(acted, w.processorSources(acted), written, errors, w.processorAction(acted));
             QCOMPARE(written.size(), 0);
             QCOMPARE(errors.size(), 1);
-            panel->resetActions(false);
+            panel->setSets(ActionsPanel::defaultSets());
         }
         // Images ouvertes au même emplacement ; un document jamais enregistré est signalé
         w.newDocument(30, 20, true);
@@ -13262,6 +18459,77 @@ private slots:
         });
         w.command(QStringLiteral("file.scripts.imageProcessor"))->trigger();
         QVERIFY(done);
+    }
+
+    // Chaque document garde son filtre de calques ; un nouveau document commence sans filtre (PhotoCraft #11554)
+    void layerFilterPerDocument()
+    {
+        MainWindow w;
+        w.newDocument(10, 10, true);
+        auto* panel = w.findChild<LayersPanel*>();
+        panel->setFilter(LayersPanel::Filter::Color);
+        CanvasWidget* second = w.newDocument(10, 10, true);
+        QCOMPARE(panel->filter(), LayersPanel::Filter::Kind);
+        panel->kindButton(2)->setChecked(true);
+        auto* tabs = w.findChild<QTabWidget*>();
+        QVERIFY(tabs && tabs->count() == 2);
+        tabs->setCurrentIndex(0);
+        QCOMPARE(panel->filter(), LayersPanel::Filter::Color);
+        QVERIFY(!panel->kindButton(2)->isChecked());
+        tabs->setCurrentWidget(second);
+        tabs->setCurrentIndex(1);
+        QVERIFY(panel->filter() == LayersPanel::Filter::Kind && panel->kindButton(2)->isChecked());
+    }
+
+    // Fichier ouvert : ses listes d'effets sont fermées ; Charger les fichiers dans une pile : Ajouter les fichiers
+    // ouverts ne prend que les documents enregistrés et inchangés, Trier par nom (PhotoCraft #16942, #14001, #14002)
+    void collapsedEffectsAndStackList()
+    {
+        QTemporaryDir dir;
+        MainWindow w;
+        QStringList paths;
+        for (const char* name : {"b.imagine", "a.imagine"}) {
+            CanvasWidget* c = w.newDocument(10, 10, true);
+            c->session()->addLayer();
+            c->session()->editLayers([](img::Document& d) {
+                d.layer(d.active()).style = std::make_shared<const img::LayerStyle>(img::LayerStyle{true, {img::defaultEffect(img::FxKind::Stroke)}});
+                return true;
+            }, QStringLiteral("Style"));
+            paths << dir.filePath(QLatin1String(name));
+            QVERIFY(w.writeFile(c, paths.back()));
+            c->session()->markSaved(paths.back());
+        }
+        auto* list = w.findChild<LayersPanel*>()->findChild<QListWidget*>();
+        QCoreApplication::processEvents();
+        const int open = list->count();
+        QVERIFY(w.openFile(paths.back()));
+        QCoreApplication::processEvents();
+        QCOMPARE(list->count(), open - 2); // sans « Effets » ni « Contour »
+        w.newDocument(10, 10, true); // jamais enregistré
+        bool alert = false;
+        QStringList before, after;
+        QTimer::singleShot(0, &w, [&] {
+            auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            auto* files = dlg->findChild<QListWidget*>();
+            QPushButton* ok = dlg->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok);
+            auto* sort = dlg->findChild<QPushButton*>(QStringLiteral("stackSort"));
+            QVERIFY(!ok->isEnabled() && !sort->isEnabled());
+            QTimer::singleShot(0, dlg, [&] {
+                auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+                alert = box && box->text().contains(QStringLiteral("enregistrés"));
+                if (box) box->accept();
+            });
+            dlg->findChild<QPushButton*>(QStringLiteral("stackAddOpen"))->click();
+            for (int i = 0; i < files->count(); ++i) before << files->item(i)->text();
+            QVERIFY(ok->isEnabled() && sort->isEnabled());
+            sort->click();
+            for (int i = 0; i < files->count(); ++i) after << files->item(i)->text();
+            dlg->reject();
+        });
+        w.command(QStringLiteral("file.scripts.loadFilesIntoStack"))->trigger();
+        QVERIFY(alert);
+        QCOMPARE(before, (QStringList{QStringLiteral("b.imagine"), QStringLiteral("a.imagine")}));
+        QCOMPARE(after, (QStringList{QStringLiteral("a.imagine"), QStringLiteral("b.imagine")}));
     }
 
     void loadFilesIntoStack()
@@ -13312,12 +18580,19 @@ private slots:
         CanvasWidget* canvas = w.newDocument(40, 30, true);
         QVERIFY(w.writeFile(canvas, dir.filePath(QStringLiteral("affiche.imagine"))));
         QVERIFY(w.command(QStringLiteral("file.package"))->isEnabled());
-        // Un dossier « affiche » avec le document et Links ; un second assemblage prend « affiche 2 »
+        // Un dossier « affiche » avec le document et Links ; un second assemblage demande, puis remplace tout le dossier
         QVERIFY(w.packageTo(canvas, dir.path()));
         QVERIFY(QFileInfo(dir.filePath(QStringLiteral("affiche/affiche.imagine"))).isFile());
         QVERIFY(QFileInfo(dir.filePath(QStringLiteral("affiche/Links"))).isDir());
-        QVERIFY(w.packageTo(canvas, dir.path()));
-        QVERIFY(QFileInfo(dir.filePath(QStringLiteral("affiche 2/affiche.imagine"))).isFile());
+        QVERIFY(QFile::copy(dir.filePath(QStringLiteral("affiche/affiche.imagine")), dir.filePath(QStringLiteral("affiche/ancien.imagine"))));
+        QTimer::singleShot(0, [] {
+            if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) box->button(QMessageBox::Cancel)->click();
+        });
+        QVERIFY(!w.packageTo(canvas, dir.path()));
+        QVERIFY(QFileInfo::exists(dir.filePath(QStringLiteral("affiche/ancien.imagine"))));
+        QVERIFY(w.packageTo(canvas, dir.path(), true));
+        QVERIFY(!QFileInfo::exists(dir.filePath(QStringLiteral("affiche/ancien.imagine"))));
+        QCOMPARE(QDir(dir.path()).entryList(QDir::Dirs | QDir::Hidden | QDir::NoDotAndDotDot), QStringList{QStringLiteral("affiche")});
         // Le document assemblé se rouvre
         QVERIFY(w.openFile(dir.filePath(QStringLiteral("affiche/affiche.imagine"))));
         QCOMPARE(w.currentCanvas()->session()->doc().width(), 40);
@@ -13329,10 +18604,10 @@ private slots:
         QCOMPARE(w.currentCanvas(), canvas);
         w.placeFile(true, dir.filePath(QStringLiteral("logo.png")));
         canvas->commitTransform();
-        QVERIFY(w.packageTo(canvas, dir.path()));
-        const QString copy = QFileInfo(dir.filePath(QStringLiteral("affiche 3/Links/logo.png"))).absoluteFilePath();
+        QVERIFY(w.packageTo(canvas, dir.path(), true));
+        const QString copy = QFileInfo(dir.filePath(QStringLiteral("affiche/Links/logo.png"))).absoluteFilePath();
         QVERIFY(QFileInfo(copy).isFile());
-        QVERIFY(w.openFile(dir.filePath(QStringLiteral("affiche 3/affiche.imagine"))));
+        QVERIFY(w.openFile(dir.filePath(QStringLiteral("affiche/affiche.imagine"))));
         const img::Layer* placed = w.currentCanvas()->session()->doc().activeLayer();
         QVERIFY(placed->smart && placed->smart->linkedPath == copy.toStdString() && linkState(*placed->smart) == LinkState::UpToDate);
     }
@@ -13470,6 +18745,70 @@ private slots:
         QVERIFY(css.contains(QStringLiteral("left: 5px;\n  top: 6px;\n  width: 20px;\n  height: 10px;\n  z-index: 2;")));
     }
 
+    void copySvg()
+    {
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        Session* s = w.newDocument(400, 300, true)->session();
+        QAction* copy = w.command(QStringLiteral("layer.copySvg"));
+        img::TextContent t;
+        t.text = "Deux mots\nfin";
+        t.size = 24;
+        t.color = {30 / 255.0f, 144 / 255.0f, 1};
+        t.m = {1, 0, 0, 1, 20, 60};
+        QVERIFY(s->newTextLayer(t) >= 0);
+        QTRY_VERIFY(copy->isEnabled());
+        QGuiApplication::clipboard()->clear();
+        copy->trigger();
+        const QString svg = QGuiApplication::clipboard()->text();
+        QVERIFY2(svg.startsWith(QStringLiteral("<svg xmlns=\"http://www.w3.org/2000/svg\"")) && svg.endsWith(QStringLiteral("</svg>")), qPrintable(svg));
+        // PhotoCraft : le corps en pixels, la couleur sur un <tspan> par ligne, les espaces en &#32;
+        QVERIFY2(svg.contains(QStringLiteral("<text kerning=\"auto\" font-family=\"")) && svg.contains(QStringLiteral(" font-size=\"24px\" ")), qPrintable(svg));
+        QVERIFY2(svg.contains(QStringLiteral("<tspan fill=\"#1e90ff\">Deux&#32;mots</tspan><tspan x=\"")), qPrintable(svg));
+        QVERIFY2(svg.contains(QStringLiteral(" fill=\"#1e90ff\">fin</tspan></text>\n</svg>")), qPrintable(svg));
+    }
+
+    // Menus : PhotoCraft range « Compositions de calques dans des fichiers » avant « Calques dans des fichiers », ne met plus
+    // « Fusionner les composants » dans Combiner les formes, et nomme autrement les raccourcis dans Espace de travail
+    void menuRowsOfPhotoCraft()
+    {
+        MainWindow w;
+        const auto rows = [&](const QString& menuTitle) {
+            QStringList out;
+            for (QMenu* m : w.findChildren<QMenu*>())
+                if (m->title() == menuTitle)
+                    for (QAction* a : m->actions()) out << (a->isSeparator() ? QStringLiteral("-") : a->text());
+            return out;
+        };
+        const QStringList exports = rows(QStringLiteral("Exportation"));
+        const int comps = int(exports.indexOf(w.command(QStringLiteral("file.export.layerCompsToFiles"))->text()));
+        QVERIFY(comps > 0);
+        QCOMPARE(exports.value(comps + 1), w.command(QStringLiteral("file.export.layersToFiles"))->text());
+        QCOMPARE(exports.value(comps + 2), w.command(QStringLiteral("file.export.colorLookupTables"))->text());
+        QCOMPARE(rows(QStringLiteral("Combiner les formes")).size(), 4);
+        const QStringList workspace = rows(QStringLiteral("Espace de travail"));
+        QVERIFY(workspace.contains(QStringLiteral("Raccourcis clavier et menus…")));
+        QCOMPARE(w.command(QStringLiteral("edit.keyboardShortcuts"))->text(), QStringLiteral("Raccourcis clavier…"));
+    }
+
+    // Raccourcis (PhotoCraft 9eeb32f2e1, 822bc27156) et pas de la grille
+    void shortcutRules()
+    {
+        QVERIFY(menuKeysAllowed(QStringLiteral("Ctrl+K")) && menuKeysAllowed(QStringLiteral("Shift+F5")) && menuKeysAllowed(QString()));
+        QVERIFY(!menuKeysAllowed(QStringLiteral("J")) && !menuKeysAllowed(QStringLiteral("Alt+Shift+J")));
+        const QString page = shortcutsSummary({{QStringLiteral("a"), QStringLiteral("Filtre <x>/Flou"), QStringLiteral("Gaussien & co"), {}, QStringLiteral("Ctrl+G")},
+                                               {QStringLiteral("b"), QStringLiteral("Vide"), QStringLiteral("Rien"), {}, {}}});
+        QVERIFY(page.contains(QStringLiteral("<h2>Filtre &lt;x&gt;</h2>")) && page.contains(QStringLiteral("<td>Gaussien &amp; co</td>")) &&
+                !page.contains(QStringLiteral("Rien")));
+        // Grille : 2 cm par défaut, au pixel entier quand la longueur en fait un (PhotoCraft 3afe450fdf)
+        Preferences p;
+        QCOMPARE(p.gridPixels(1000, 635), 500.0);
+        p.gridUnit = 6;
+        QCOMPARE(p.gridPixels(1000, 72), 20.0);
+    }
+
     void interfaceLanguage()
     {
         // Traduction anglaise compilée dans la ressource :/i18n (translations/imagine_en.ts)
@@ -13530,7 +18869,7 @@ private slots:
         const QString doc = dir.filePath(QStringLiteral("photo.imagine"));
         QVERIFY(w.writeFile(canvas, doc));
         QAction* quick = w.command(QStringLiteral("file.export.quickExportAsPng"));
-        QCOMPARE(quick->text(), QStringLiteral("Exportation rapide au format PNG"));
+        QCOMPARE(quick->text(), QStringLiteral("Exportation rapide au format PNG…")); // elle demande l'emplacement
         // Fichier › Exportation › Préférences d'exportation : la page Exportation ; JPG, dossier de ressources
         bool done = false;
         QTimer::singleShot(0, [&] {
@@ -13553,6 +18892,13 @@ private slots:
         const QImage jpg(dir.filePath(QStringLiteral("photo-assets/photo.jpg")));
         QVERIFY(!jpg.isNull());
         QCOMPARE(jpg.size(), QSize(30, 20));
+        // Document jamais enregistré : « Documents-assets » à côté du dossier Documents (PhotoCraft 51bd15c504)
+        w.newDocument(12, 8, true);
+        const QFileInfo docs(QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation));
+        const QString unsaved = docs.path() + QLatin1Char('/') + docs.fileName() + QStringLiteral("-assets/") + w.currentSession()->title() + QStringLiteral(".jpg");
+        quick->trigger();
+        QCOMPARE(QImage(unsaved).size(), QSize(12, 8));
+        QFile::remove(unsaved);
         QSettings().remove(QStringLiteral("prefs"));
         (void)s;
     }
@@ -13720,7 +19066,7 @@ private slots:
             if (const QString shots = qEnvironmentVariable("IMAGINE_CAPTURES"); !shots.isEmpty())
                 dlg->grab().save(shots + QStringLiteral("/exporter-sous.png"));
             // PNG avec transparence, à 50 %
-            dlg->findChild<QSpinBox*>(QStringLiteral("exportScale"))->setValue(50);
+            dlg->findChild<QDoubleSpinBox*>(QStringLiteral("exportScale"))->setValue(50);
             QCOMPARE(dlg->findChild<QSpinBox*>(QStringLiteral("exportWidth"))->value(), 40);
             QVERIFY(dlg->exportTo(dir.filePath(QStringLiteral("a.png"))));
             QImage png(dir.filePath(QStringLiteral("a.png")));
@@ -13730,7 +19076,8 @@ private slots:
             // JPG : pas de transparence, fond blanc
             auto* format = dlg->findChild<QComboBox*>(QStringLiteral("exportFormat"));
             format->setCurrentIndex(format->findData(QStringLiteral("jpg")));
-            QVERIFY(dlg->findChild<QSpinBox*>(QStringLiteral("exportQuality"))->isVisible());
+            auto* quality = dlg->findChild<QSpinBox*>(QStringLiteral("exportQuality"));
+            QVERIFY(quality->isVisible() && quality->maximum() == 7 && quality->value() == 6); // crans de Photoshop
             QVERIFY(dlg->exportTo(dir.filePath(QStringLiteral("b"))));
             QImage jpg(dir.filePath(QStringLiteral("b.jpg")));
             QVERIFY(!jpg.isNull() && QColor(jpg.pixel(35, 15)).lightness() > 240);
@@ -13753,7 +19100,7 @@ private slots:
             QVERIFY(dlg->exportTo(dir.path()));
             const QString base = s->title();
             QCOMPARE(QImage(dir.filePath(base + QStringLiteral(".png"))).width(), 40);
-            QCOMPARE(QImage(dir.filePath(base + QStringLiteral("@2x.png"))).width(), 80);
+            QCOMPARE(QImage(dir.filePath(base + QStringLiteral("@0.5x.png"))).width(), 20); // l'ordre d'ajout de Photoshop
             done = true;
         });
         w.command(QStringLiteral("file.export.exportAs"))->trigger();
@@ -13772,6 +19119,59 @@ private slots:
         w.command(QStringLiteral("layer.exportAs"))->trigger();
         QVERIFY(done);
         QCOMPARE(QSettings().value(QStringLiteral("exportAs/format")).toString(), QStringLiteral("png"));
+    }
+
+    // Exporter sous : échelles prédéfinies, avertissement d'une taille arrondie ou bornée ; plusieurs calques dans un dossier ;
+    // les pixels vides du PNG d'un calque sont blancs et transparents (PhotoCraft ccf5caeb88, 50c932a044, #14803, #14808)
+    void exportLayersAndScales()
+    {
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        Session* s = w.newDocument(80, 61, false)->session();
+        s->doc().layer(0).name = "Logo";
+        s->doc().layer(0).pixels.fillRect({0, 0, 40, 61}, {255, 0, 0, 255});
+        s->doc().addLayer("logo");
+        s->doc().layer(1).pixels.fillRect({10, 10, 10, 10}, {0, 255, 0, 255});
+        s->doc().layer(1).pixels.fillRect({30, 30, 10, 10}, {0, 255, 0, 255});
+        s->doc().addLayer("a/b");
+        s->commit(QStringLiteral("Calques"));
+        for (int i = 0; i < 3; ++i) s->doc().setLayerSelected(i, true);
+        const auto assets = s->selectedAssets(); // le calque vide saute
+        QCOMPARE(assets.size(), size_t(2));
+        QCOMPARE(assets[0].name, QStringLiteral("logo"));
+        QCOMPARE(assets[1].name, QStringLiteral("Logo-1"));
+        QSettings().remove(QStringLiteral("exportAs"));
+        QTemporaryDir dir;
+        {
+            ExportAsDialog dlg(&w, s, true);
+            auto* scale = dlg.findChild<QDoubleSpinBox*>(QStringLiteral("exportScale"));
+            auto* width = dlg.findChild<QSpinBox*>(QStringLiteral("exportWidth"));
+            auto* warning = dlg.findChild<QLabel*>(QStringLiteral("exportSizeWarning"));
+            QCOMPARE(width->value(), 30);
+            QVERIFY(warning->isHidden());
+            const QList<QAction*> presets = dlg.findChild<QToolButton*>(QStringLiteral("exportScalePresets"))->menu()->actions();
+            QCOMPARE(presets.size(), 12);
+            presets[1]->trigger(); // 25 % de 30 : 7,5 arrondi
+            QCOMPARE(scale->value(), 25.0);
+            QVERIFY(!warning->isHidden());
+            presets[8]->trigger();
+            QCOMPARE(width->value(), 60);
+            QVERIFY(warning->isHidden());
+            QCOMPARE(width->maximum(), 2250); // 7500 %
+            QVERIFY(dlg.exportTo(dir.path()));
+        }
+        const QImage top(dir.filePath(QStringLiteral("logo.png"))), under(dir.filePath(QStringLiteral("Logo-1.png")));
+        QCOMPARE(top.size(), QSize(60, 60));
+        QCOMPARE(under.size(), QSize(80, 122)); // chacun à 200 % de sa taille
+        QCOMPARE(top.convertToFormat(QImage::Format_ARGB32).pixel(45, 5), qRgba(255, 255, 255, 0));
+        // Exportation rapide : un fichier qui existe est gardé
+        QVERIFY(w.quickExportPng(w.currentCanvas(), dir.path(), true));
+        QCOMPARE(QImage(dir.filePath(QStringLiteral("logo.png"))).size(), QSize(60, 60));
+        QCOMPARE(QImage(dir.filePath(QStringLiteral("logo-2.png"))).size(), QSize(30, 30));
+        QCOMPARE(QImage(dir.filePath(QStringLiteral("Logo-1-1.png"))).size(), QSize(40, 61));
+        s->markSaved(QStringLiteral("a.png"));
     }
 
     void freeTransform()
@@ -13814,6 +19214,18 @@ private slots:
         QCOMPARE(t.box, QRectF(100, 100, 60, 20));
         QCOMPARE(QPointF(t.x, t.y), QPointF(130, 110));
         QVERIFY(!w.findChild<LayersPanel*>()->isEnabled());
+
+        // Un clic loin de la boîte (plus de 200 pixels d'écran) valide ; plus près, il tourne (PhotoCraft abea9f6488)
+        canvas->zoomTo(1.0, QPointF(canvas->rect().center()));
+        canvas->zoomTo(4.0, QPointF(at(130, 110)));
+        QTest::mousePress(canvas, Qt::LeftButton, {}, at(170, 110));
+        QTest::mouseRelease(canvas, Qt::LeftButton, {}, at(170, 110));
+        QVERIFY(canvas->isTransforming());
+        QTest::mouseClick(canvas, Qt::LeftButton, {}, at(130, 110 + 10 + 60));
+        QVERIFY(!canvas->isTransforming());
+        canvas->fitToWindow();
+        QTest::keyClick(&w, Qt::Key_T, Qt::ControlModifier);
+        QVERIFY(canvas->isTransforming());
 
         // Poignée du coin bas droit tirée de (160, 120) à (220, 140) : proportions conservées (bouton lien)
         drag(at(160, 120), at(220, 140));
@@ -14059,6 +19471,280 @@ private slots:
         CanvasWidget* other = w.newDocument(50, 50, true);
         QCOMPARE(int(other->session()->doc().maskOverlayOpacity), 70);
         QSettings().remove(QStringLiteral("masks"));
+    }
+
+    // Image au profil d'un autre espace : la question de Couleurs… ; convertie, ou gardée avec son profil
+    void imageProfileQuestion()
+    {
+        img::FlatImage f;
+        f.allocate(8, 8, {img::ColorMode::Rgb, img::SampleType::U16});
+        for (size_t i = 0; i < f.pixels(); ++i)
+            for (int c = 0; c < 4; ++c) img::writeSample(f.at(i), f.format.sample, c, c == 3 ? 1.f : c == 1 ? 0.8f : 0.2f);
+        const img::IccProfilePtr wide = img::IccProfile::builtin("adobe-rgb-compat");
+        QVERIFY(wide);
+        f.icc = wide->bytes();
+        QTemporaryDir dir;
+        const QString path = dir.filePath(QStringLiteral("large.tif"));
+        {
+            QFile file(path);
+            const std::vector<uint8_t> tiff = img::encodeTiff(f);
+            QVERIFY(file.open(QIODevice::WriteOnly) && file.write(reinterpret_cast<const char*>(tiff.data()), qint64(tiff.size())) == qint64(tiff.size()));
+        }
+        MainWindow w;
+        for (const bool convert : {true, false}) {
+            QTimer::singleShot(0, [convert] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg && dlg->windowTitle() == QStringLiteral("Non-concordance du profil incorporé"));
+                dlg->findChild<QRadioButton*>(QStringLiteral("open%1").arg(int(convert ? img::OpenAction::Convert : img::OpenAction::Preserve)))->setChecked(true);
+                dlg->accept();
+            });
+            QVERIFY(w.openFile(path));
+            const img::Document& d = w.currentSession()->doc();
+            QCOMPARE(d.color.format.sample, img::SampleType::U16);
+            QVERIFY(d.color.profile);
+            QCOMPARE(d.color.profile->hash() == wide->hash(), !convert);
+            float px[4];
+            img::readNative(d.layer(0).pixels, d.color, {2, 2, 1, 1}, px);
+            QCOMPARE(std::abs(px[0] - 0.2f) < 1e-4f, !convert); // convertie : d'autres nombres, la même couleur
+        }
+    }
+
+    // Listes de couches des réglages et des options de fusion : celles du mode et de la cible
+    void channelLists()
+    {
+        MainWindow w;
+        Session* s = w.newDocument(30, 20, true)->session();
+        s->doc().layer(0).pixels.fillRect({0, 0, 30, 20}, {100, 100, 100, 255});
+        s->commit(QStringLiteral("Remplir"));
+        const auto list = [&](const char* id, const QString& name, bool accept = false) {
+            QStringList out;
+            QTimer::singleShot(0, [&, accept] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                auto* box = dlg->findChild<QComboBox*>(name);
+                QVERIFY(box);
+                for (int i = 0; i < box->count(); ++i) out << box->itemText(i);
+                if (accept) {
+                    const QList<QSpinBox*> fields = dlg->findChildren<QSpinBox*>();
+                    for (QSpinBox* f : fields)
+                        if (f->maximum() == 253) f->setValue(50); // noir d'entrée
+                }
+                accept ? dlg->accept() : dlg->reject();
+            });
+            w.command(QLatin1String(id))->trigger();
+            return out;
+        };
+        const QString channel = QStringLiteral("channel");
+        const QStringList rgb{QStringLiteral("RVB"), QStringLiteral("Rouge"), QStringLiteral("Vert"), QStringLiteral("Bleu")};
+        QCOMPARE(list("image.adjustments.levels", channel), rgb);
+        s->selectChannel(1, false); // Vert seul : sa couche, et lui seul change
+        QCOMPARE(list("image.adjustments.curves", channel), QStringList{QStringLiteral("Vert")});
+        QCOMPARE(list("image.adjustments.levels", channel, true), QStringList{QStringLiteral("Vert")});
+        const img::Rgba8 p = s->doc().layer(0).pixels.pixel(5, 5);
+        QVERIFY(p.r == 100 && p.b == 100 && p.g < 70);
+        s->selectChannel(2, true); // Vert et Bleu
+        QCOMPARE(list("image.adjustments.levels", channel), (QStringList{QStringLiteral("VB"), QStringLiteral("Vert"), QStringLiteral("Bleu")}));
+        s->doc().channels.push_back({});
+        s->doc().channels.back().name = "Ciel";
+        s->selectChannel(3, false);
+        QCOMPARE(list("image.adjustments.levels", channel), QStringList{QStringLiteral("Ciel")});
+        s->selectChannel(-1, false);
+        s->addLayer();
+        const QString blendIf = QStringLiteral("styleBlendIfChannel");
+        QCOMPARE(list("layer.layerStyle.blendingOptions", blendIf), (QStringList{QStringLiteral("Gris"), QStringLiteral("Rouge"), QStringLiteral("Vert"), QStringLiteral("Bleu")}));
+        QVERIFY(w.command(QStringLiteral("image.adjustments.channelMixer"))->isEnabled());
+        for (const auto& [mode, names] : {std::pair{img::ColorMode::Cmyk, QStringList{QStringLiteral("C"), QStringLiteral("M"), QStringLiteral("J"), QStringLiteral("N")}},
+                                          std::pair{img::ColorMode::Lab, QStringList{QStringLiteral("L"), QStringLiteral("a"), QStringLiteral("b")}},
+                                          std::pair{img::ColorMode::Grayscale, QStringList{QStringLiteral("Gris")}}}) {
+            LayerStyleDialog::State state;
+            state.mode = mode;
+            LayerStyleDialog dlg(nullptr, state, std::nullopt, [](const LayerStyleDialog::State&) {});
+            QStringList shown;
+            for (int k = 0; auto* b = dlg.findChild<QCheckBox*>(QStringLiteral("styleChannel%1").arg(k)); ++k) {
+                shown << b->text();
+                QCOMPARE(b->isEnabled(), mode == img::ColorMode::Grayscale);
+            }
+            QCOMPARE(shown, names);
+            QCOMPARE(dlg.findChild<QComboBox*>(blendIf)->count(), mode == img::ColorMode::Grayscale ? 1 : int(names.size()) + 1);
+        }
+        while (s->doc().layerCount() > 1) s->undo();
+        QTimer::singleShot(0, [] { // « Supprimer les informations de couleur ? »
+            auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+            QVERIFY(box);
+            for (QAbstractButton* b : box->buttons())
+                if (b->text().remove(QLatin1Char('&')) == QStringLiteral("Supprimer")) return b->click();
+            box->reject();
+        });
+        w.command(QStringLiteral("image.mode.grayscale"))->trigger();
+        QTRY_COMPARE(s->doc().color.format.mode, img::ColorMode::Grayscale);
+        QCOMPARE(list("image.adjustments.curves", channel), QStringList{QStringLiteral("Gris")});
+        QVERIFY(!w.command(QStringLiteral("image.adjustments.channelMixer"))->isEnabled());
+    }
+
+    // Appliquer une image et Opérations d'un document CMJN 16 bits : ses couches, ses valeurs ; nouveau document Multicouche
+    void applyImageByMode()
+    {
+        MainWindow w;
+        w.newDocument(30, 20, true); // 8 bits : pas une source
+        img::FlatImage f;
+        f.allocate(30, 20, {img::ColorMode::Cmyk, img::SampleType::U16});
+        for (size_t i = 0; i < f.pixels(); ++i)
+            for (int c = 0; c < 5; ++c) img::writeSample(f.at(i), f.format.sample, c, c == 4 ? 1.f : c == 3 ? 0.5f : 0.2f);
+        QTemporaryDir dir;
+        {
+            QFile file(dir.filePath(QStringLiteral("encres.tif")));
+            const std::vector<uint8_t> tiff = img::encodeTiff(f);
+            QVERIFY(file.open(QIODevice::WriteOnly) && file.write(reinterpret_cast<const char*>(tiff.data()), qint64(tiff.size())) == qint64(tiff.size()));
+        }
+        QVERIFY(w.openFile(dir.filePath(QStringLiteral("encres.tif"))));
+        Session* s = w.currentSession();
+        QVERIFY(s->doc().color.format == f.format);
+        const auto texts = [](QComboBox* box) {
+            QStringList out;
+            for (int i = 0; i < box->count(); ++i) out << box->itemText(i);
+            return out;
+        };
+        const auto next = [](const std::function<void(QDialog*)>& f) {
+            QTimer::singleShot(0, [f] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                f(dlg);
+                dlg->accept();
+            });
+        };
+        const QStringList inks{QStringLiteral("Cyan"), QStringLiteral("Magenta"), QStringLiteral("Jaune"), QStringLiteral("Noir"), QStringLiteral("Transparence")};
+        next([&](QDialog* dlg) {
+            QCOMPARE(dlg->findChild<QComboBox*>(QStringLiteral("applySource"))->count(), 1);
+            auto* channel = dlg->findChild<QComboBox*>(QStringLiteral("applyChannel"));
+            QCOMPARE(texts(channel), QStringList{QStringLiteral("CMJN")} + inks);
+            channel->setCurrentIndex(4);
+            auto* mode = dlg->findChild<QComboBox*>(QStringLiteral("applyMode"));
+            QCOMPARE(mode->findData(int(img::BlendMode::DarkerColor)), -1);
+            mode->setCurrentIndex(mode->findData(int(img::BlendMode::Multiply)));
+            dlg->findChild<QSpinBox*>(QStringLiteral("applyOpacity"))->setValue(50);
+            dlg->findChild<QSpinBox*>(QStringLiteral("applyOpacity"))->setValue(100); // l'aperçu ne s'ajoute pas à lui-même
+            dlg->findChild<QCheckBox*>(QStringLiteral("applyInvert"))->setChecked(false);
+        });
+        w.command(QStringLiteral("image.applyImage"))->trigger();
+        float px[5];
+        img::readNative(s->doc().layer(0).pixels, s->doc().color, {5, 5, 1, 1}, px);
+        QVERIFY2(std::abs(px[0] - 0.6f) < 1e-4f && std::abs(px[3] - 0.75f) < 1e-4f, qPrintable(QStringLiteral("%1 %2").arg(px[0]).arg(px[3])));
+        next([&](QDialog* dlg) {
+            auto* channel = dlg->findChild<QComboBox*>(QStringLiteral("calcChannel1"));
+            QCOMPARE(texts(channel), QStringList{QStringLiteral("Gris")} + inks);
+            channel->setCurrentIndex(1);
+            dlg->findChild<QComboBox*>(QStringLiteral("calcChannel2"))->setCurrentIndex(4);
+            dlg->findChild<QComboBox*>(QStringLiteral("calcResult"))->setCurrentIndex(1);
+        });
+        w.command(QStringLiteral("image.calculations"))->trigger();
+        const img::Document& d = w.currentSession()->doc();
+        QCOMPARE(d.color.format.mode, img::ColorMode::Multichannel);
+        QCOMPARE(d.channels.size(), size_t(1));
+        QCOMPARE(d.channels[0].name, std::string("Alpha 1"));
+        QVERIFY(std::abs(int(d.channels[0].plane.pixelAt(3, 3).r) - 230) <= 1); // encre : 1 − 0,4 × 0,25
+        QCOMPARE(w.currentSession()->alphaTarget(), 0);
+    }
+
+    // Panneau Couches d'un document CMJN 16 bits ; Nouvelle couche de ton direct, Diviser et Fusionner les couches
+    void channelsByMode()
+    {
+        MainWindow w;
+        w.newDocument(60, 40, true);
+        img::FlatImage f;
+        f.allocate(60, 40, {img::ColorMode::Cmyk, img::SampleType::U16});
+        for (size_t i = 0; i < f.pixels(); ++i)
+            for (int c = 0; c < 5; ++c) img::writeSample(f.at(i), f.format.sample, c, c == 4 ? 1.f : 0.1f * float(c + 1));
+        QTemporaryDir dir;
+        {
+            QFile file(dir.filePath(QStringLiteral("encres")));
+            const std::vector<uint8_t> tiff = img::encodeTiff(f);
+            QVERIFY(file.open(QIODevice::WriteOnly) && file.write(reinterpret_cast<const char*>(tiff.data()), qint64(tiff.size())) == qint64(tiff.size()));
+        }
+        QVERIFY(w.openFile(dir.filePath(QStringLiteral("encres"))));
+        CanvasWidget* canvas = nullptr;
+        for (CanvasWidget* c : w.findChildren<CanvasWidget*>())
+            if (c->session()->doc().color.format == f.format) canvas = c;
+        QVERIFY(canvas);
+        Session* s = canvas->session();
+        ChannelsPanel* panel = nullptr;
+        for (QWidget* x : QApplication::allWidgets())
+            if (x->objectName() == QStringLiteral("channelsPanel")) panel = qobject_cast<ChannelsPanel*>(x);
+        QVERIFY(panel);
+        auto* list = panel->findChild<QListWidget*>(QStringLiteral("channelList"));
+        const auto names = [&] {
+            QStringList out;
+            for (int i = 0; i < list->count(); ++i) out << list->item(i)->text();
+            return out;
+        };
+        QTRY_COMPARE(names(), (QStringList{QStringLiteral("CMJN"), QStringLiteral("Cyan"), QStringLiteral("Magenta"), QStringLiteral("Jaune"), QStringLiteral("Noir")}));
+        QVERIFY(s->allColorsTargeted());
+        // Le noir seul ciblé : remplir ne change que lui
+        panel->click(4, {});
+        QCOMPARE(int(s->colorTarget()), 8);
+        QVERIFY(s->doc().colorShown[3] && !s->doc().colorShown[0]);
+        QVERIFY(s->fill({0, 0, 0, 255}, {}, QStringLiteral("Remplir")));
+        float px[5];
+        img::readNative(s->doc().layer(0).pixels, s->doc().color, {5, 5, 1, 1}, px);
+        QVERIFY(std::abs(px[0] - 0.1f) < 1e-4f && std::abs(px[2] - 0.3f) < 1e-4f && px[3] > 0.6f);
+        s->undo();
+        panel->click(0, {});
+        // Ton direct : l'encre de la sélection ; la composite reste la cible
+        s->combineSelection(img::Mask::rect(60, 40, {0, 0, 30, 40}), img::Mask::Op::Replace, QStringLiteral("Rectangle de sélection"));
+        QSettings().remove(QStringLiteral("channels"));
+        QTimer::singleShot(0, [] {
+            auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dlg && dlg->objectName() == QStringLiteral("newSpotChannel"));
+            QCOMPARE(dlg->findChild<QLineEdit*>(QStringLiteral("channelName"))->text(), QStringLiteral("Ton direct 1"));
+            dlg->findChild<QSpinBox*>(QStringLiteral("channelOpacity"))->setValue(30);
+            dlg->accept();
+        });
+        emit panel->newSpotRequested();
+        QCOMPARE(s->doc().channels.size(), size_t(1));
+        QVERIFY(s->doc().channels[0].spot && s->doc().channels[0].visible && s->allColorsTargeted());
+        QCOMPARE(s->doc().channels[0].opacity, 0.3f);
+        QTRY_COMPARE(names().last(), QStringLiteral("Ton direct 1"));
+        // Peindre du noir dans l'encre en met, du blanc l'enlève
+        s->deselect();
+        panel->click(5, {});
+        QVERIFY(s->spotTarget());
+        QVERIFY(s->fill({255, 255, 255, 255}, {}, QStringLiteral("Remplir")));
+        QCOMPARE(int(s->doc().channels[0].plane.value(5, 5)), 0);
+        s->undo();
+        panel->click(0, {});
+        // Diviser : un document gris par encre et par couche, l'original fermé
+        const int open = w.findChildren<CanvasWidget*>().size();
+        QVERIFY(img::canSplit(s->doc()));
+        QPointer<CanvasWidget> original = canvas;
+        emit panel->splitRequested();
+        QTRY_VERIFY(!original);
+        QList<CanvasWidget*> grays;
+        QStringList titles;
+        for (CanvasWidget* c : w.findChildren<CanvasWidget*>())
+            if (c->session()->doc().color.format == (img::PixelFormat{img::ColorMode::Grayscale, img::SampleType::U16})) grays << c, titles << c->session()->title();
+        QCOMPARE(int(grays.size()), 5);
+        QCOMPARE(w.findChildren<CanvasWidget*>().size(), open + 4);
+        titles.sort();
+        QCOMPARE(titles, (QStringList{QStringLiteral("encres_C"), QStringLiteral("encres_J"), QStringLiteral("encres_M"), QStringLiteral("encres_N"), QStringLiteral("encres_Ton direct 1")}));
+        QTRY_COMPARE(names(), QStringList{QStringLiteral("Gris")});
+        // Fusionner en RVB : les trois premiers, deux choix identiques refusés
+        QTimer::singleShot(0, [] {
+            auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dlg && dlg->objectName() == QStringLiteral("mergeChannels"));
+            auto* mode = dlg->findChild<QComboBox*>(QStringLiteral("mergeMode"));
+            QCOMPARE(mode->count(), 3);
+            auto* second = dlg->findChild<QComboBox*>(QStringLiteral("mergeChannel2"));
+            auto* ok = dlg->findChild<QPushButton*>();
+            second->setCurrentIndex(0);
+            QVERIFY(!ok->isEnabled());
+            second->setCurrentIndex(1);
+            QVERIFY(ok->isEnabled());
+            dlg->accept();
+        });
+        emit panel->mergeRequested();
+        QTRY_COMPARE(names(), (QStringList{QStringLiteral("RVB"), QStringLiteral("Rouge"), QStringLiteral("Vert"), QStringLiteral("Bleu")}));
+        QCOMPARE(w.findChildren<CanvasWidget*>().size(), open + 4 - 3 + 1);
+        for (CanvasWidget* c : w.findChildren<CanvasWidget*>()) c->session()->setUnsaved(false);
+        QSettings().remove(QStringLiteral("channels"));
     }
 
     // Transformation manuelle et masque (règles de PhotoCraft) : un masque délié ciblé se transforme seul ; un masque
@@ -14492,7 +20178,10 @@ private slots:
         QVERIFY(d.activeLayer()->group && d.activeLayer()->blend == img::BlendMode::PassThrough);
         QCOMPARE(w.command(QStringLiteral("layer.groupLayers"))->shortcut(), QKeySequence(QStringLiteral("Ctrl+G")));
         QCOMPARE(pixel(50, 50), QColor(255, 0, 0));
-        // Le panneau montre le groupe, avec son contenu en retrait, et le mode Passe-transmission
+        // Fermé quand il prend plusieurs calques (PhotoCraft #18492) ; ouvert, le panneau montre son contenu en retrait, et
+        // le mode Passe-transmission
+        QTRY_COMPARE(list->count(), 2);
+        s->setGroupExpanded(d.active(), true);
         QTRY_COMPARE(list->count(), 4);
         QCOMPARE(list->item(0)->text(), QStringLiteral("Groupe 1"));
         QComboBox* blend = nullptr;
@@ -14712,6 +20401,27 @@ private slots:
                 QTreeWidgetItem* merge = nullptr;
                 for (QTreeWidgetItem* it : tree->findItems(QStringLiteral("Fusionner les calques"), Qt::MatchExactly | Qt::MatchRecursive)) merge = it;
                 QVERIFY(merge);
+                // Une commande de menu refuse une touche sans Ctrl ni touche F (PhotoCraft 9eeb32f2e1)
+                const QString before = merge->text(1);
+                merge->setText(1, QStringLiteral("J"));
+                QCOMPARE(merge->text(1), before);
+                // Onglet Menus : tous les mots, dans n'importe quel ordre
+                auto* menus = dlg->findChild<QTreeWidget*>(QStringLiteral("menusTree"));
+                dlg->findChild<QLineEdit*>(QStringLiteral("menusSearch"))->setText(QStringLiteral("calques fusionner"));
+                QStringList found;
+                for (QTreeWidgetItemIterator it(menus, QTreeWidgetItemIterator::NoChildren); *it; ++it)
+                    if (!(*it)->isHidden()) found << (*it)->text(0);
+                QVERIFY(found.contains(QStringLiteral("Fusionner les calques")) && !found.contains(QStringLiteral("Copier")));
+                // Respecter la casse : « calques » trouve encore, « fusionner » sans majuscule non
+                const auto listed = [&] {
+                    int n = 0;
+                    for (QTreeWidgetItemIterator it(menus, QTreeWidgetItemIterator::NoChildren); *it; ++it) n += !(*it)->isHidden();
+                    return n;
+                };
+                dlg->findChild<QCheckBox*>(QStringLiteral("menusMatchCase"))->setChecked(true);
+                QVERIFY(listed() < found.size());
+                dlg->findChild<QCheckBox*>(QStringLiteral("menusMatchCase"))->setChecked(false);
+                QCOMPARE(listed(), int(found.size()));
                 merge->setText(1, QKeySequence(QStringLiteral("Ctrl+K")).toString(QKeySequence::NativeText));
                 QVERIFY(dlg->findChildren<QLabel*>().size() > 0);
                 bool warned = false;
@@ -14726,8 +20436,8 @@ private slots:
             w.command(QStringLiteral("edit.keyboardShortcuts"))->trigger();
             QCOMPARE(w.command(QStringLiteral("layer.mergeLayers"))->shortcut(), QKeySequence(QStringLiteral("Ctrl+K")));
             QVERIFY(w.command(QStringLiteral("edit.preferences.general"))->shortcut().isEmpty());
-            // La commande « Raccourcis clavier… » des menus Edition et Fenêtre est une seule action
-            QCOMPARE(w.command(QStringLiteral("edit.keyboardShortcuts"))->associatedObjects().size() >= 2, true);
+            // Édition : la commande ; Fenêtre › Espace de travail : une ligne à elle, au libellé de PhotoCraft (menuRowsOfPhotoCraft)
+            QVERIFY(w.command(QStringLiteral("edit.keyboardShortcuts"))->associatedObjects().size() >= 1);
             for (CanvasWidget* c : w.findChildren<CanvasWidget*>()) c->session()->markSaved(QStringLiteral("/tmp/essai.png"));
             w.close();
         }
@@ -14907,6 +20617,166 @@ private slots:
         QCOMPARE(empty->session()->doc().layer(0).name, std::string("Calque 1"));
         for (CanvasWidget* c : w.findChildren<CanvasWidget*>()) c->session()->markSaved(QStringLiteral("/tmp/essai.png"));
         w.close();
+    }
+
+    // Noms et réglages de départ des outils : ceux de PhotoCraft
+    void photocraftTools()
+    {
+        QCOMPARE(toolShortName(Tool::CloneStamp), QStringLiteral("Tampon de clonage"));
+        const ToolState t;
+        QCOMPARE(t.brush.size, 13.f);
+        QCOMPARE(t.brush.hardness, 0.f);
+        QCOMPARE(t.pencil.size, 1.f);
+        QCOMPARE(t.eraser.hardness, 1.f);
+        QCOMPARE(t.clone.brush.size, 21.f);
+        QCOMPARE(t.mixer.wet, 0.8f);
+        QVERIFY(t.move.autoSelect);
+        QCOMPARE(t.shape.fill, QColor(Qt::black));
+        QCOMPARE(ToolState::startText().size, 50.f);
+        // Réinitialiser l'outil ne touche que lui ; tous les outils : ni l'outil actif, ni les couleurs
+        ToolState u;
+        u.tool = Tool::Eraser;
+        u.brush.size = 80;
+        u.eraser.size = 90;
+        u.foreground = Qt::green;
+        resetTool(u, Tool::Brush);
+        QCOMPARE(u.brush.size, 13.f);
+        QCOMPARE(u.eraser.size, 90.f);
+        // Ce que PhotoCraft garde : la pression de la Gomme, Structure et Couleur de la Pièce, le Mode du Déplacement basé
+        // sur le contenu ; le Tampon de motif reprend le premier motif sans toucher au motif commun
+        u.eraser.pressureOpacity = true;
+        u.eraser.pressureSize = !ToolState().eraser.pressureSize;
+        u.clone.brush.pressureOpacity = true;
+        resetTool(u, Tool::Eraser);
+        resetTool(u, Tool::CloneStamp);
+        QVERIFY(u.eraser.size == 13 && u.eraser.pressureOpacity && u.eraser.pressureSize != ToolState().eraser.pressureSize && !u.clone.brush.pressureOpacity);
+        u.patch.patchStructure = 7, u.patch.patchColor = 9, u.patch.diffusion = 2, u.patch.extend = true, u.patch.structure = 6;
+        resetTool(u, Tool::Patch);
+        resetTool(u, Tool::ContentAwareMove);
+        QVERIFY(u.patch.patchStructure == 7 && u.patch.patchColor == 9 && u.patch.diffusion == 5 && u.patch.extend && u.patch.structure == 4);
+        u.pattern = img::builtinPatterns()[0].items[1];
+        resetTool(u, Tool::PatternStamp);
+        QVERIFY(u.stampPattern().name == img::builtinPatterns()[0].items[0].name && u.pattern.name == img::builtinPatterns()[0].items[1].name);
+        resetAllTools(u);
+        QVERIFY(u.patch.patchStructure == 4 && !u.patch.extend && !u.eraser.pressureOpacity);
+        QCOMPARE(u.eraser.size, 13.f);
+        QCOMPARE(u.tool, Tool::Eraser);
+        QCOMPARE(u.foreground, QColor(Qt::green));
+        // Réglages d'avant la version 2 : une forme restée à l'ancien départ prend le nouveau, une forme réglée reste
+        QSettings settings;
+        ToolState old;
+        old.clone.brush = {.size = 50, .hardness = 0};
+        old.historyBrush = {.size = 70, .hardness = 0};
+        saveToolSettings(settings, old);
+        settings.setValue(QStringLiteral("tools/version"), 1);
+        ToolState back;
+        loadToolSettings(settings, back);
+        QCOMPARE(back.clone.brush.size, 21.f);
+        QCOMPARE(back.historyBrush.size, 70.f);
+        settings.remove(QStringLiteral("tools"));
+    }
+
+    // Curseurs : piste logarithmique, cubique ou de taille de forme ; un clic sur la piste y amène la valeur
+    void scaledSliders()
+    {
+        QCOMPARE(trackScaleFor(1, 100), TrackScale::Linear);
+        QCOMPARE(trackScaleFor(0.1, 1000), TrackScale::Log);
+        QCOMPARE(trackScaleFor(0, 5000), TrackScale::Linear);
+        for (TrackScale scale : {TrackScale::Linear, TrackScale::Log, TrackScale::Cube, TrackScale::BrushSize})
+            for (double v : {1.0, 2.0, 13.0, 300.0, 2500.0, 5000.0}) {
+                const double at = trackPosition(scale, v, 1, 5000);
+                QVERIFY(at >= 0 && at <= 1);
+                QVERIFY2(std::abs(trackValue(scale, at, 1, 5000) - v) < 0.01 * v, qPrintable(QString::number(v)));
+            }
+        QVERIFY(trackPosition(TrackScale::BrushSize, 100, 1, 5000) > 0.2); // les petites tailles ont leur place
+        ScaledSlider slider(TrackScale::Log);
+        slider.setRange(1, 1000);
+        slider.resize(300, 24);
+        slider.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&slider));
+        QTest::mouseClick(&slider, Qt::LeftButton, {}, QPoint(150, 12));
+        QVERIFY2(slider.value() > 20 && slider.value() < 50, qPrintable(QString::number(slider.value()))); // √1000 ≈ 32
+        // Distance de l'ombre portée : la piste s'arrête à 300 px
+        LayerStyleDialog dlg(nullptr, LayerStyleDialog::State{}, img::FxKind::DropShadow, [](const LayerStyleDialog::State&) {});
+        auto* distance = dlg.findChild<QDoubleSpinBox*>(QStringLiteral("shadowDistance"));
+        QVERIFY(distance);
+        int tracks = 0;
+        for (QSlider* s : distance->parentWidget()->findChildren<QSlider*>()) {
+            QVERIFY(s->maximum() <= 360);
+            tracks += s->maximum() == 300;
+        }
+        QVERIFY(tracks >= 1);
+    }
+
+    // Glisser sur un champ, son libellé ou son unité change la valeur ; Maj, Alt, Échap ; un clic met en édition
+    void valueScrub()
+    {
+        ValueScrub::install();
+        QWidget box;
+        auto* grid = new QGridLayout(&box);
+        auto* caption = new QLabel(QStringLiteral("Distance"));
+        auto* spin = new QSpinBox;
+        spin->setRange(0, 200);
+        spin->setValue(50);
+        auto* unit = new QLabel(QStringLiteral("px"));
+        grid->addWidget(caption, 0, 0);
+        grid->addWidget(new QSlider(Qt::Horizontal), 0, 1);
+        grid->addWidget(spin, 0, 2);
+        grid->addWidget(unit, 0, 3);
+        auto* combo = new QComboBox;
+        combo->setEditable(true);
+        combo->setEditText(QStringLiteral("12 pt"));
+        grid->addWidget(combo, 1, 2);
+        auto* plain = new QLabel(QStringLiteral("Rien"));
+        grid->addWidget(plain, 2, 0);
+        box.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&box));
+        QCOMPARE(ValueScrub::fieldOf(caption), static_cast<QWidget*>(spin));
+        QCOMPARE(ValueScrub::fieldOf(unit), static_cast<QWidget*>(spin));
+        QVERIFY(!ValueScrub::fieldOf(plain));
+        const auto drag = [](QWidget* w, int dx, Qt::KeyboardModifiers mods = {}, bool release = true) {
+            const QPoint from(8, w->height() / 2);
+            QTest::mousePress(w, Qt::LeftButton, mods, from);
+            for (int k = 1; k <= 2; ++k) {
+                const QPointF to = from + QPoint(dx * k / 2, 0);
+                QMouseEvent move(QEvent::MouseMove, to, w->mapToGlobal(to), Qt::NoButton, Qt::LeftButton, mods);
+                QApplication::sendEvent(w, &move);
+            }
+            if (release) QTest::mouseRelease(w, Qt::LeftButton, mods, from + QPoint(dx, 0));
+        };
+        auto* line = spin->findChild<QLineEdit*>();
+        drag(line, 20);
+        QCOMPARE(spin->value(), 70);
+        drag(caption, -10);
+        QCOMPARE(spin->value(), 60);
+        drag(unit, 10, Qt::ShiftModifier);
+        QCOMPARE(spin->value(), 160);
+        drag(unit, 100); // arrêté à la plage
+        QCOMPARE(spin->value(), 200);
+        drag(caption, -100, Qt::AltModifier);
+        QCOMPARE(spin->value(), 190);
+        drag(caption, -50, {}, false);
+        QCOMPARE(spin->value(), 140);
+        QTest::keyClick(&box, Qt::Key_Escape);
+        QCOMPARE(spin->value(), 190);
+        QTest::mouseRelease(caption, Qt::LeftButton);
+        // Une liste modifiable : seulement si elle a donné sa plage ; l'unité reste
+        auto* size = combo->lineEdit();
+        drag(size, 6);
+        QCOMPARE(combo->currentText(), QStringLiteral("12 pt"));
+        size->clearFocus();
+        ValueScrub::makeScrubbable(combo, 1, 1296);
+        drag(size, 6);
+        QCOMPARE(combo->currentText(), QStringLiteral("18 pt"));
+        // Un clic met en édition : glisser y choisit du texte sans changer la valeur
+        QTest::mouseClick(line, Qt::LeftButton, {}, QPoint(8, line->height() / 2));
+        drag(line, 20);
+        QCOMPARE(spin->value(), 190);
+        // Pas d'un pixel : un centième sur une plage courte
+        QDoubleSpinBox gamma;
+        gamma.setRange(0.1, 9.99);
+        gamma.setSingleStep(0.1);
+        QCOMPARE(ValueScrub::stepOf(&gamma), 0.01);
     }
 
 };

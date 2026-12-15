@@ -75,11 +75,13 @@ TypeTaskBar::TypeTaskBar(ToolState* tools, QWidget* parent) : QFrame(parent), to
     l->addWidget(family_);
     connect(family_, &QFontComboBox::currentFontChanged, this, [this](const QFont& f) {
         if (syncing_) return;
-        tools_->text.family = f.family().toStdString();
-        // Le style garde son nom s'il existe dans la nouvelle famille, sinon le style normal
-        const QStringList styles = QFontDatabase::styles(f.family());
-        if (!styles.contains(QString::fromStdString(tools_->text.style)))
-            tools_->text.style = (styles.contains(QStringLiteral("Regular")) || styles.isEmpty() ? QStringLiteral("Regular") : styles.first()).toStdString();
+        tools_->setTextFamily(f.family());
+        emit changed();
+    });
+    // Polices différentes : choisir celle du premier caractère ne change pas la police de la liste
+    connect(family_, &QFontComboBox::activated, this, [this] {
+        if (!tools_->mixedText(img::CharPatch::Family)) return;
+        tools_->setTextFamily(family_->currentText());
         emit changed();
     });
 
@@ -87,7 +89,8 @@ TypeTaskBar::TypeTaskBar(ToolState* tools, QWidget* parent) : QFrame(parent), to
     size_ = new QDoubleSpinBox;
     size_->setObjectName(QStringLiteral("typeTaskBarSize"));
     size_->setToolTip(tr("Définir le corps de la police"));
-    size_->setRange(0.01, 1296); // bornes de Photoshop
+    size_->setRange(0, 1296); // 0,01 à 1 296 dans Photoshop ; 0 : des corps différents, le champ est vide
+    size_->setSpecialValueText(QStringLiteral(" "));
     size_->setDecimals(1);
     size_->setSuffix(tr(" pt"));
     size_->setButtonSymbols(QAbstractSpinBox::NoButtons);
@@ -95,8 +98,8 @@ TypeTaskBar::TypeTaskBar(ToolState* tools, QWidget* parent) : QFrame(parent), to
     size_->setFixedWidth(78);
     l->addWidget(size_);
     connect(size_, &QDoubleSpinBox::valueChanged, this, [this](double v) {
-        if (syncing_) return;
-        tools_->text.size = static_cast<float>(v);
+        if (syncing_ || v <= 0) return; // 0 : champ vide
+        tools_->setTextSize(v);
         emit changed();
     });
     l->addWidget(divider());
@@ -108,10 +111,9 @@ TypeTaskBar::TypeTaskBar(ToolState* tools, QWidget* parent) : QFrame(parent), to
     color_->setFixedSize(26, 22);
     l->addWidget(color_);
     connect(color_, &QToolButton::clicked, this, [this] {
-        const QColor now = QColor::fromRgbF(tools_->text.color[0], tools_->text.color[1], tools_->text.color[2]);
-        const QColor c = ColorPickerDialog::getColor(now, window(), tr("Sélecteur de couleurs (couleur du texte)"));
+        const QColor c = ColorPickerDialog::getColor(tools_->textColor(), window(), tr("Sélecteur de couleurs (couleur du texte)"));
         if (!c.isValid()) return;
-        tools_->text.color = {static_cast<float>(c.redF()), static_cast<float>(c.greenF()), static_cast<float>(c.blueF())};
+        tools_->setTextColor(c);
         refresh();
         emit changed();
     });
@@ -170,11 +172,16 @@ void TypeTaskBar::refresh()
     const img::TextContent& t = tools_->text;
     syncing_ = true;
     const QString family = t.family.empty() ? defaultFontFamily() : QString::fromStdString(t.family);
-    if (!family_->hasFocus() && family_->currentFont().family() != family) family_->setCurrentFont(QFont(family));
-    if (!size_->hasFocus() && std::abs(size_->value() - t.size) > 1e-3) size_->setValue(t.size);
+    if (!family_->hasFocus()) {
+        if (family_->currentFont().family() != family) family_->setCurrentFont(QFont(family));
+        if (const QString shown = tools_->mixedText(img::CharPatch::Family) ? QString() : family; family_->currentText() != shown) family_->setEditText(shown);
+    }
+    const double size = tools_->mixedText(img::CharPatch::Size) ? 0 : t.size;
+    if (!size_->hasFocus() && std::abs(size_->value() - size) > 1e-3) size_->setValue(size);
     const QColor c = QColor::fromRgbF(t.color[0], t.color[1], t.color[2]);
     const QString sheet = QStringLiteral("QToolButton { background: %1; border: 1px solid #222; border-radius: 2px; }").arg(c.name());
     if (color_->styleSheet() != sheet) color_->setStyleSheet(sheet);
+    color_->setText(tools_->mixedText(img::CharPatch::Color) ? QStringLiteral("?") : QString()); // couleurs différentes
     // Texte vertical : en haut, au centre, en bas
     const bool vertical = t.vertical || tools_->tool == Tool::VerticalType || tools_->tool == Tool::VerticalTypeMask;
     const QString tips[3] = {vertical ? tr("Aligner le texte en haut") : tr("Aligner le texte à gauche"), tr("Centrer le texte"),

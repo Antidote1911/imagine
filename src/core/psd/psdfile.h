@@ -1,0 +1,130 @@
+#pragma once
+
+#include "psdio.h"
+
+#include "../types.h"
+
+#include <memory>
+#include <optional>
+
+// Structures d'un fichier PSD ou PSB, sans rien savoir de Document : sections, enregistrements de
+// calques, blocs étiquetés, plans compressés. La correspondance est dans psdimport.cpp et psdexport.cpp.
+namespace img::psd {
+
+enum class Mode : uint16_t { Bitmap = 0, Gray = 1, Indexed = 2, Rgb = 3, Cmyk = 4, Multichannel = 7, Duotone = 8, Lab = 9 };
+
+constexpr int kMaxSide = 300000; // au-delà, aucun lecteur ne suit
+constexpr int kMaxPsdSide = 30000; // plus grand : PSB obligatoire
+constexpr int kMaxChannels = 56;
+
+struct Header {
+    bool big = false; // PSB
+    int channels = 0, width = 0, height = 0, depth = 8;
+    Mode mode = Mode::Rgb;
+    int colorChannels() const; // 0 pour le multicanal
+    size_t rowBytes(int width) const { return (static_cast<size_t>(width) * static_cast<size_t>(depth) + 7) / 8; }
+};
+
+using SharedBytes = std::shared_ptr<const Bytes>;
+
+struct Resource {
+    bool operator==(const Resource&) const = default;
+    uint16_t id = 0;
+    Bytes name; // Mac Roman, tel quel
+    SharedBytes data;
+};
+
+struct Block {
+    bool operator==(const Block&) const = default;
+    std::string sig = "8BIM", key;
+    SharedBytes data;
+};
+SharedBytes share(Bytes b);
+const Block* findBlock(const std::vector<Block>& blocks, std::string_view key);
+
+enum class Compression : uint16_t { Raw = 0, Rle = 1, Zip = 2, ZipPrediction = 3 };
+
+struct Channel {
+    int id = 0;
+    uint16_t compression = 0;
+    View data; // dans le fichier lu, ou dans « own »
+    Bytes own;
+    Channel() = default;
+    Channel(Channel&&) = default;
+    Channel& operator=(Channel&&) = default;
+    Channel(const Channel&) = delete; // « data » pointerait dans l'original
+    Channel& operator=(const Channel&) = delete;
+};
+
+struct MaskRecord {
+    Rect rect;
+    uint8_t background = 255;
+    uint8_t flags = 0;
+    // Masque de pixels d'un calque qui a aussi un masque vectoriel : son rectangle et ses réglages à lui.
+    struct Real {
+        Rect rect;
+        uint8_t background = 255, flags = 0;
+    };
+    std::optional<Real> real;
+    std::optional<uint8_t> userDensity, vectorDensity;
+    std::optional<double> userFeather, vectorFeather;
+};
+namespace maskflag {
+enum : uint8_t { NotLinked = 1, Disabled = 2, Invert = 4, FromVector = 8, Parameters = 16 };
+}
+namespace layerflag {
+enum : uint8_t { TransparencyLocked = 1, Hidden = 2, Bit4Useful = 8, PixelsIrrelevant = 16 };
+}
+
+struct LayerRecord {
+    Rect rect;
+    std::vector<Channel> channels;
+    std::string blend = "norm";
+    uint8_t opacity = 255, clipping = 0, flags = layerflag::Bit4Useful;
+    std::optional<MaskRecord> mask;
+    Bytes ranges;
+    Bytes name; // Mac Roman
+    std::vector<Block> blocks;
+
+    const Block* block(std::string_view key) const { return findBlock(blocks, key); }
+    const Channel* channel(int id) const;
+    std::string unicodeName() const;
+    // lsct ou lsdk : 0 calque, 1 groupe ouvert, 2 fermé, 3 fin de groupe.
+    int section() const;
+};
+
+struct File {
+    Header header;
+    Bytes colorModeData;
+    std::vector<Resource> resources;
+    bool hasLayers = false;
+    bool mergedAlpha = false;
+    std::vector<LayerRecord> layers; // du bas vers le haut
+    std::string layerError; // calques présents mais illisibles
+    Bytes globalMask;
+    std::vector<Block> blocks; // globaux, sans ceux des calques
+    uint16_t mergedCompression = 0;
+    View merged;
+    Bytes mergedOwn;
+
+    const Resource* resource(uint16_t id) const;
+    const Block* block(std::string_view key) const { return findBlock(blocks, key); }
+};
+
+bool isPsd(View data);
+// Lance PsdError si l'en-tête ou une section est illisible ; des calques illisibles laissent l'image fusionnée.
+File parseFile(View data);
+Bytes writeFile(const File& f);
+
+// Plans décompressés : gros-boutiste, rangées serrées, « planes » plans à la suite.
+Bytes decodePlanes(uint16_t compression, View data, int width, int height, int planes, int depth, bool big);
+Bytes encodePlanes(Compression c, View raw, int width, int height, int planes, int depth, bool big);
+Channel encodeChannel(int id, Compression c, View raw, int width, int height, int depth, bool big);
+
+Bytes deflateBytes(View raw);
+Bytes inflateBytes(View data, size_t expected);
+
+// Clés dont la longueur fait 64 bits dans un PSB.
+bool longLength(std::string_view key);
+
+} // namespace img::psd

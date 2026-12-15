@@ -1,5 +1,6 @@
 #include "brushsettingspanel.h"
 
+#include "scaledslider.h"
 #include "toolstate.h"
 
 #include <QCheckBox>
@@ -165,7 +166,7 @@ QWidget* BrushSettingsPanel::slider(const QString& objectName, const QString& la
     spin->setKeyboardTracking(false);
     row->addWidget(spin);
     g->addLayout(row);
-    auto* s = new QSlider(Qt::Horizontal);
+    auto* s = new ScaledSlider(max == 5000 ? TrackScale::BrushSize : TrackScale::Linear);
     s->setRange(min, max);
     g->addWidget(s);
     connect(s, &QSlider::valueChanged, spin, &QSpinBox::setValue);
@@ -380,11 +381,19 @@ QWidget* BrushSettingsPanel::transferPage()
     v->addWidget(slider(QStringLiteral("opacityMinimum"), tr("Minimum"), 0, 100, QStringLiteral(" %"),
                         [pct](const img::BrushSettings& b) { return pct(b.transfer.opacity.minimum); },
                         [](img::BrushSettings& b, int x) { b.transfer.opacity.minimum = static_cast<float>(x) / 100.0f; }));
-    v->addWidget(slider(QStringLiteral("flowJitter"), tr("Variation du flux"), 0, 100, QStringLiteral(" %"),
+    // Le Crayon et la Gomme en mode Crayon ou Pavé n'ont pas de flux : le groupe est grisé (PhotoCraft bae20359b5)
+    auto* flow = new QWidget;
+    auto* f = new QVBoxLayout(flow);
+    f->setContentsMargins(0, 0, 0, 0);
+    readers_.push_back([this, flow] {
+        flow->setEnabled(tools_->tool != Tool::Pencil && !(tools_->tool == Tool::Eraser && tools_->eraserMode != EraserMode::Brush));
+    });
+    v->addWidget(flow);
+    f->addWidget(slider(QStringLiteral("flowJitter"), tr("Variation du flux"), 0, 100, QStringLiteral(" %"),
                         [pct](const img::BrushSettings& b) { return pct(b.transfer.flow.jitter); },
                         [](img::BrushSettings& b, int x) { b.transfer.flow.jitter = static_cast<float>(x) / 100.0f; }));
-    v->addWidget(control(QStringLiteral("flowControl"), false, [](img::BrushSettings& b) -> img::BrushDynamic& { return b.transfer.flow; }));
-    v->addWidget(slider(QStringLiteral("flowMinimum"), tr("Minimum"), 0, 100, QStringLiteral(" %"),
+    f->addWidget(control(QStringLiteral("flowControl"), false, [](img::BrushSettings& b) -> img::BrushDynamic& { return b.transfer.flow; }));
+    f->addWidget(slider(QStringLiteral("flowMinimum"), tr("Minimum"), 0, 100, QStringLiteral(" %"),
                         [pct](const img::BrushSettings& b) { return pct(b.transfer.flow.minimum); },
                         [](img::BrushSettings& b, int x) { b.transfer.flow.minimum = static_cast<float>(x) / 100.0f; }));
     v->addStretch(1);

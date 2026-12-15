@@ -12,6 +12,8 @@
 #include <QPointer>
 #include <QWidget>
 
+#include <vector>
+
 class QListWidget;
 class QListWidgetItem;
 class QToolButton;
@@ -22,9 +24,13 @@ class ChannelsPanel : public QWidget {
 public:
     explicit ChannelsPanel(QWidget* parent = nullptr);
     void setSession(Session* session);
-    void click(int row, Qt::KeyboardModifiers mods); // pour les tests ; ligne 0 : RVB
+    void click(int row, Qt::KeyboardModifiers mods); // pour les tests ; ligne 0 : la composite
 
 signals:
+    void newSpotRequested();
+    void mergeSpotRequested(int channel);
+    void splitRequested(); // Diviser les couches
+    void mergeRequested(); // Fusionner les couches…
     void optionsRequested(int channel); // couche alpha : boîte Options de couche
     void maskOptionsRequested();        // ligne du masque : Options d'affichage du masque de fusion
     void deleteMaskRequested();         // ligne du masque : Supprimer la couche (comme supprimer le masque)
@@ -38,14 +44,11 @@ private:
     void rebuild();
     void scheduleRebuild();
     void updateThumbnails();
-    // −1 composite, 0..2 couleurs, kMask la ligne du masque de fusion, 3 + k alpha
+    // −1 composite, 0.. les couleurs, kMask la ligne du masque de fusion, img::alphaBase + k la couche alpha k
     static constexpr int kMask = -10;
-    int channelOfRow(int row) const
-    {
-        if (row < 4) return row - 1;
-        if (maskRow_) return row == 4 ? kMask : row - 2;
-        return row - 1;
-    }
+    int channelOfRow(int row) const { return row >= 0 && row < static_cast<int>(rows_.size()) ? rows_[static_cast<size_t>(row)] : -2; }
+    int alphaOf(int channel) const; // numéro de la couche alpha ; −1 : ce n'en est pas une
+    std::vector<int> rows_;
     bool maskRow_ = false;
 
     QPointer<Session> session_;

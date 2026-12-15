@@ -35,14 +35,18 @@ Rect mappedBounds(Rect r, const Affine& m);
 // Image du contenu du calque par m, rééchantillonnée ; le calque garde ses propriétés (nom, mode…) mais pas
 // son masque, qui se transforme avec transformMask().
 // Le pixel (i, j) du document est l'image du carré [i, i + 1] × [j, j + 1] : m agit sur ces coordonnées.
-Layer transformedLayer(const Layer& source, const Affine& m, Resample method);
+// canvas : la zone de travail d'où vient le calque (contenu d'un objet dynamique) ; un bord opaque qui la touche reste
+// opaque une fois réduit.
+Layer transformedLayer(const Layer& source, const Affine& m, Resample method, const Rect& canvas = {});
+// Transformation manuelle : le filtre qui sert à ces pixels. En RVB 32 bits, les filtres bicubiques donnent le bilinéaire.
+Resample freeTransformMethod(const TileBuffer& pixels, Resample method);
 // La même chose pour une sélection, dans un document de width × height.
 Mask transformedMask(const Mask& mask, const Affine& m, Resample method, int width, int height);
 // Image › Rotation de l'image › Paramétrée : tout le document tourne de degrees (sens horaire) autour de son
 // centre, et la zone de travail s'agrandit pour contenir l'image entière.
 void rotateDocument(Document& doc, double degrees, Resample method);
 // Transforme un masque de fusion (même convention que transformedLayer).
-void transformMask(LayerMask& mask, const Affine& m, Resample method);
+void transformMask(LayerMask& mask, const Affine& m, Resample method, const Rect& canvas = {});
 // Seule la partie sélectionnée du masque se transforme ; le reste reste en place, et la place quittée prend la valeur
 // du masque hors de ses tuiles (règle de PhotoCraft)
 void transformMaskPart(LayerMask& mask, const Mask& selection, const Affine& m, Resample method);
@@ -67,6 +71,6 @@ Layer forwardWarpedLayer(const Layer& source, std::array<double, 4> box, const s
 Layer meshWarpedLayer(const Layer& source, const std::vector<std::array<double, 4>>& verts, const std::vector<std::array<int, 3>>& tris,
                       Resample method);
 // Fusionne source sur dest en mode Normal (alpha prémultiplié), à leurs positions dans le document.
-void compositeOver(Layer& dest, const Layer& source);
+void compositeOver(Plane& dest, const Plane& source);
 
 } // namespace img

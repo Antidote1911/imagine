@@ -2,11 +2,14 @@
 
 #include "imageprocessor.h"
 #include "session.h"
+#include "psdfiles.h"
 
 #include "core/exif.h"
 #include "core/lens.h"
+#include "imageio.h"
 
 #include <QCheckBox>
+#include <QColorSpace>
 #include <QComboBox>
 #include <QDialog>
 #include <QDialogButtonBox>
@@ -17,13 +20,10 @@
 #include <QFormLayout>
 #include <QGroupBox>
 #include <QHBoxLayout>
-#include <QImageReader>
-#include <QImageWriter>
 #include <QLabel>
 #include <QPainter>
 #include <QPushButton>
 #include <QSettings>
-#include <QStandardItemModel>
 #include <QVBoxLayout>
 
 #include <algorithm>
@@ -31,16 +31,12 @@
 
 namespace {
 
-// Types de fichier de PhotoCraft, dans son ordre ; PSD n'a pas encore d'écriture dans Imagine, et TIFF dépend du
-// module d'images de Qt installé
+// Types de fichier de PhotoCraft, dans son ordre
 struct FileType {
     const char* id;
     const char* label;
-    const char* writer; // nom du format pour QImageWriter (vide : pas d'écriture)
 };
-constexpr FileType kTypes[] = {{"jpg", "JPEG", "jpeg"}, {"png", "PNG", "png"}, {"psd", "PSD", ""}, {"tif", "TIFF", "tiff"}};
-
-bool writable(const FileType& t) { return *t.writer && QImageWriter::supportedImageFormats().contains(QByteArray(t.writer)); }
+constexpr FileType kTypes[] = {{"jpg", "JPEG"}, {"png", "PNG"}, {"psd", "PSD"}, {"tif", "TIFF"}};
 
 QImage loadFlat(const QString& path, QString& error)
 {
@@ -51,11 +47,12 @@ QImage loadFlat(const QString& path, QString& error)
         doc.composite(doc.bounds(), image.bits(), image.bytesPerLine());
         return image;
     }
-    QImageReader reader(path);
-    reader.setAutoTransform(true);
-    QImage image = reader.read();
-    if (image.isNull()) error = reader.errorString();
-    return image.convertToFormat(QImage::Format_RGBA8888_Premultiplied);
+    img::Document doc;
+    if (!(psdfiles::matches(path) ? psdfiles::read(path, doc, error) : imageio::read(path, {}, doc, error))) return {};
+    QImage image(doc.width(), doc.height(), QImage::Format_RGBA8888_Premultiplied);
+    doc.composite(doc.bounds(), image.bits(), image.bytesPerLine());
+    imageio::tag(image, imageio::shownProfile(doc)); // le profil suit l'image jusqu'au fichier écrit
+    return image;
 }
 
 } // namespace
@@ -128,24 +125,26 @@ void runLensBatch(const LensBatchSettings& st, QStringList& written, QStringList
             for (int y = 0; y < h; ++y) std::memcpy(out.scanLine(y), res.data() + static_cast<size_t>(y) * w * 4, static_cast<size_t>(w) * 4);
         }
         QString ext = st.format;
-        QImage toWrite = out.convertToFormat(QImage::Format_RGBA8888);
-        int quality = -1;
-        if (ext == QLatin1String("jpg")) {
-            // Sans transparence : fond blanc
-            QImage opaque(out.size(), QImage::Format_RGB32);
-            opaque.fill(Qt::white);
-            QPainter(&opaque).drawImage(0, 0, out);
-            toWrite = opaque;
-            quality = jpegQuality(12);
-        }
         const QString target = QDir(st.output).filePath(stem + QLatin1Char('.') + ext);
-        QByteArray format = ext.toLatin1();
-        for (const FileType& t : kTypes)
-            if (ext == QLatin1String(t.id)) format = t.writer;
-        QImageWriter writer(target, format);
-        if (quality > 0) writer.setQuality(quality);
-        if (!writer.write(toWrite)) {
-            errors << QStringLiteral("%1 : %2").arg(info.fileName(), writer.errorString());
+        // Le profil d'origine ; l'image corrigée est en 8 bits par couche
+        const std::vector<uint8_t> profile = [&] {
+            const QByteArray b = source.colorSpace().iccProfile();
+            return std::vector<uint8_t>(b.begin(), b.end());
+        }();
+        if (ext == QLatin1String("psd")) {
+            img::Document doc = Session::documentFromImage(out);
+            if (!profile.empty()) doc.color.setProfile(img::IccProfile::parse(profile));
+            if (psdfiles::write(target, doc, error)) written << target;
+            else errors << QStringLiteral("%1 : %2").arg(info.fileName(), error);
+            continue;
+        }
+        imageio::WriteOptions w2;
+        w2.quality = jpegQuality(12);
+        w2.embed = !profile.empty(); // une image sans profil le reste
+        const QByteArray bytes = imageio::writeImage(out, profile.empty() ? nullptr : img::IccProfile::parse(profile), ext, w2, error);
+        QFile file(target);
+        if (bytes.isEmpty() || !file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size()) {
+            errors << QStringLiteral("%1 : %2").arg(info.fileName(), bytes.isEmpty() ? error : file.errorString());
             continue;
         }
         written << target;
@@ -192,11 +191,9 @@ std::optional<LensBatchSettings> askLensBatch(QWidget* parent)
     auto* type = new QComboBox;
     type->setObjectName(QStringLiteral("lensBatchFormat"));
     for (const FileType& t : kTypes) type->addItem(QString::fromLatin1(t.label), QString::fromLatin1(t.id));
-    if (auto* model = qobject_cast<QStandardItemModel*>(type->model()))
-        for (int i = 0; i < type->count(); ++i) model->item(i)->setEnabled(writable(kTypes[i]));
-    // Sans le choix retenu : TIFF (le plus proche du PSD de PhotoCraft), sinon PNG
+    // Sans choix retenu : PSD, comme PhotoCraft
     int current = type->findData(st.format);
-    if (current < 0 || !writable(kTypes[current])) current = writable(kTypes[3]) ? 3 : 1;
+    if (current < 0) current = 2;
     type->setCurrentIndex(current);
     typeRow->addWidget(type);
     typeRow->addStretch();

@@ -6,6 +6,7 @@
 #include "gradientpresets.h"
 #include "layer.h"
 #include "mask.h"
+#include "paintnative.h"
 
 #include <functional>
 #include <vector>
@@ -28,16 +29,25 @@ using RowSource = std::function<void(int y, int x, int n, uint8_t* premultiplied
 // Fusionne la source dans le calque sur la zone area du document. Renvoie le rectangle modifié.
 Rect paintRows(Plane& layer, Rect area, const Mask& selection, const FillOptions& options, const RowSource& source);
 
+// La même chose sur les valeurs exactes d'un calque (layer.pixels.color() posée) ; la source est appelée de plusieurs fils à la
+// fois. solid : toute la source vaut cette couleur.
+using ExactSource = std::function<void(int y, int x, int n, PaintColor* out)>;
+Rect paintRowsExact(Plane& layer, Rect area, const Mask& selection, const FillOptions& options, PaintMix mix, const ExactSource& source,
+                    const PaintColor* solid = nullptr);
+
 // color : alpha droit (non prémultiplié).
 Rect fillColor(Plane& layer, Rect area, Rgba8 color, const Mask& selection, const FillOptions& options);
 
 // Edition › Atténuer : le calque après (after) dosé sur le calque avant (before), comme Photoshop : en Normal,
 // un mélange des deux (transparence comprise) ; dans les autres modes, after fondu sur before avec ce mode.
+// selection : celle de l'opération, qui dose alors le mode ; les pixels qu'elle n'a pas touchés restent tels quels.
 // Écrit dans out (position de before) ; rend la zone modifiée.
-Rect fadePixels(Plane& out, const Plane& before, const Plane& after, uint8_t opacity, BlendMode mode);
+Rect fadePixels(Plane& out, const Plane& before, const Plane& after, uint8_t opacity, BlendMode mode, const Mask& selection = {});
 
 // Efface les pixels du calque dans la sélection (« Effacer »).
-Rect clearPixels(Plane& layer, Rect area, const Mask& selection);
+// coverage : chaque pixel perd la valeur de la sélection, jusqu'à tout son alpha (Effacer, Couper, Déplacer et
+// Transformation manuelle de PhotoCraft : une sélection faite des pixels les prend entiers).
+Rect clearPixels(Plane& layer, Rect area, const Mask& selection, bool coverage = false);
 
 // Région du pot de peinture dans une image RGBA prémultipliée de w × h : les pixels dont la couleur est à
 // moins de tolerance (0 à 255, plus grand écart d'une composante) de celle du point de départ ; contiguous :
@@ -84,6 +94,7 @@ float gradientPosition(GradientType type, PointF p0, PointF p1, float x, float y
 Rect fillGradient(Plane& layer, Rect area, PointF p0, PointF p1, const GradientOptions& options, const Mask& selection);
 
 // Multiplie les pixels (RGBA prémultiplié, rectangle r du document) par la sélection.
-void maskPixels(uint8_t* rgba, Rect r, std::ptrdiff_t stride, const Mask& selection);
+// coverage : l'alpha devient min(alpha, sélection), ce que clearPixels(…, true) retire.
+void maskPixels(uint8_t* rgba, Rect r, std::ptrdiff_t stride, const Mask& selection, bool coverage = false);
 
 } // namespace img

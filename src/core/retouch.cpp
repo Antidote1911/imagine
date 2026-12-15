@@ -4,6 +4,7 @@
 #include <array>
 #include <optional>
 #include <limits>
+#include <numbers>
 #include <queue>
 #include <cmath>
 #include <cstring>
@@ -254,26 +255,70 @@ float spongeSingleChannel(float v, float coverage, bool saturate)
 RetouchStroke::RetouchStroke(Plane& layer, const BrushSettings& brush, const RetouchSettings& settings, Rect clip, Mask selection, bool keepAlpha)
     : layer_(layer), base_(layer.pixels), b_(brush), s_(settings), clip_(clip), selection_(std::move(selection)), keepAlpha_(keepAlpha)
 {
-    carryRadius_ = static_cast<int>(std::ceil(b_.size / 2)) + 2;
+    carryRadius_ = static_cast<int>(std::ceil(std::max(b_.size / 2, TipProfile(b_.size / 2, b_.hardness).reach))) + 2;
 }
 
 float RetouchStroke::radiusFor(float pressure) const { return std::max(0.5f, b_.size * 0.5f * (b_.pressureSize ? pressure : 1.0f)); }
 float RetouchStroke::stepFor(float pressure) const { return std::max(0.5f, 2 * radiusFor(pressure) * b_.spacing); }
 
+// Gomme d'arrière-plan, pression la plus légère : un trait dont aucune pointe n'atteint un demi-pixel n'efface rien ;
+// la première pointe assez large rejoue les points en attente (PhotoCraft, background_eraser_stroke)
+bool RetouchStroke::tooThin(float x, float y, float pressure, Rect& replayed)
+{
+    if (!held_) return false;
+    if (b_.size * (b_.pressureSize ? pressure : 1.0f) < 0.5f) {
+        thin_.push_back({x, y, pressure});
+        return true;
+    }
+    held_ = false;
+    for (size_t i = 0; i < thin_.size(); ++i) replayed = replayed.united(i == 0 ? begin(thin_[i][0], thin_[i][1], thin_[i][2]) : lineTo(thin_[i][0], thin_[i][1], thin_[i][2]));
+    thin_.clear();
+    return false;
+}
+
 Rect RetouchStroke::begin(float x, float y, float pressure)
 {
+    const bool held = s_.kind == RetouchKind::BackgroundErase && b_.size * (b_.pressureSize ? pressure : 1.0f) < 0.5f && first_ && thin_.empty() && !held_;
+    if (held) {
+        held_ = true;
+        thin_.push_back({x, y, pressure});
+        return {};
+    }
     x_ = x;
     y_ = y;
     p_ = pressure;
-    next_ = stepFor(pressure);
-    return dab(x, y, pressure);
+    next_ = s_.kind == RetouchKind::BackgroundErase && s_.limits == ReplaceLimits::Contiguous ? std::max(1.0f, b_.size * (b_.pressureSize ? pressure : 1.0f)) * b_.spacing
+                                                                                             : stepFor(pressure);
+    Rect dirty = dab(x, y, pressure);
+    if (s_.kind == RetouchKind::Dodge && b_.buildUp) dirty = dirty.united(dab(x, y, pressure));
+    return dirty;
+}
+
+// Gomme d'arrière-plan, limites « Contigu » : les tampons restent sur la grille de l'espacement, mais un tampon trop
+// près du précédent (moins d'une demi-pointe) est sauté (PhotoCraft, BackgroundEraserSpacing)
+Rect RetouchStroke::eraserLine(float dx, float dy, float dist, float pressure)
+{
+    Rect dirty;
+    double pos = next_;
+    const double end = dist + std::max(static_cast<double>(dist) * 1e-6, 1e-5);
+    while (pos <= end) {
+        const float t = static_cast<float>(std::min(pos / dist, 1.0)), p = p_ + (pressure - p_) * t;
+        const float x = x_ + dx * t, y = y_ + dy * t;
+        if (std::hypot(x - lastX_, y - lastY_) * (1 + 1e-5f) >= lastRadius_) dirty = dirty.united(dab(x, y, p));
+        pos += std::max(1e-4, static_cast<double>(std::max(1.0f, b_.size * (b_.pressureSize ? p : 1.0f))) * std::max(b_.spacing, 0.01f));
+    }
+    next_ = static_cast<float>(pos - dist);
+    return dirty;
 }
 
 Rect RetouchStroke::lineTo(float x, float y, float pressure)
 {
-    const float dx = x - x_, dy = y - y_, dist = std::hypot(dx, dy);
     Rect dirty;
-    if (dist > 0) {
+    if (tooThin(x, y, pressure, dirty)) return {};
+    const float dx = x - x_, dy = y - y_, dist = std::hypot(dx, dy);
+    if (dist > 0 && s_.kind == RetouchKind::BackgroundErase && s_.limits == ReplaceLimits::Contiguous) {
+        dirty = dirty.united(eraserLine(dx, dy, dist, pressure));
+    } else if (dist > 0) {
         float pos = next_;
         while (pos <= dist) {
             const float t = pos / dist, p = p_ + (pressure - p_) * t;
@@ -288,13 +333,42 @@ Rect RetouchStroke::lineTo(float x, float y, float pressure)
     return dirty;
 }
 
-Rect RetouchStroke::dab(float cx, float cy, float pressure)
+Rect RetouchStroke::advanceTime(double ms)
+{
+    const double dt = ms - time_, iv = 1000.0 / std::max(0.1, static_cast<double>(b_.buildUpRate));
+    time_ = std::max(time_, ms);
+    if (s_.kind != RetouchKind::Dodge || !b_.buildUp || !(dt > 0) || !std::isfinite(dt)) return {};
+    if (dt > iv * 512) {
+        // Une longue attente ne rejoue pas tout son retard
+        timeAcc_ = 0;
+        return dab(x_, y_, p_, true);
+    }
+    Rect dirty;
+    for (timeAcc_ += dt; timeAcc_ >= iv; timeAcc_ -= iv) dirty = dirty.united(dab(x_, y_, p_, true));
+    return dirty;
+}
+
+Rect RetouchStroke::dab(float cx, float cy, float pressure, bool timed)
 {
     const float r = radiusFor(pressure);
-    const float inner = r * std::clamp(b_.hardness, 0.0f, 1.0f);
-    const Rect box = Rect{static_cast<int>(std::floor(cx - r - 1)), static_cast<int>(std::floor(cy - r - 1)), static_cast<int>(std::ceil(2 * r + 3)),
-                          static_cast<int>(std::ceil(2 * r + 3))}
+    // Forme : angle, arrondi et pointe échantillonnée des Paramètres de forme
+    const float tipAngle = b_.angle * std::numbers::pi_v<float> / 180 * (!b_.tip && b_.flipX != b_.flipY ? -1.0f : 1.0f);
+    const float ca = std::cos(tipAngle), sa = std::sin(tipAngle), round = std::clamp(b_.roundness, 0.01f, 1.0f);
+    const RoundTip tip(cx, cy, r, b_.hardness, tipAngle, round);
+    const int wide = static_cast<int>(std::ceil(r * 1.4143f)) + 1; // une pointe tournée déborde du cercle
+    const Rect box = (b_.tip ? Rect{static_cast<int>(std::floor(cx)) - wide, static_cast<int>(std::floor(cy)) - wide, 2 * wide + 1, 2 * wide + 1} : tip.box())
                          .intersected(clip_);
+    const auto tipAt = [&](int x, int y) {
+        if (!b_.tip) return tip.at(x, y);
+        const float fx = static_cast<float>(x) + 0.5f - cx, fy = static_cast<float>(y) + 0.5f - cy;
+        const float scale = static_cast<float>(std::max(b_.tip->width, b_.tip->height)) / (2 * r);
+        const float u = (fx * ca - fy * sa) * (b_.flipX ? -scale : scale), v = (fx * sa + fy * ca) / round * (b_.flipY ? -scale : scale);
+        const float tx = u + static_cast<float>(b_.tip->width) / 2, ty = v + static_cast<float>(b_.tip->height) / 2;
+        if (tx < -1 || ty < -1 || tx > static_cast<float>(b_.tip->width) + 1 || ty > static_cast<float>(b_.tip->height) + 1) return 0.0f;
+        return b_.tip->at(tx, ty);
+    };
+    Plane& from = seen_ ? *seen_ : layer_; // ce que les tampons lisent
+    lastRadius_ = r;
     const bool firstDab = first_;
     const float moved = std::hypot(cx - lastX_, cy - lastY_);
     first_ = false;
@@ -303,7 +377,7 @@ Rect RetouchStroke::dab(float cx, float cy, float pressure)
     if (box.empty()) return {};
     const int ox = layer_.x, oy = layer_.y;
     const auto readPx = [&](const TileBuffer& t, int x, int y, float* o) {
-        const Rgba8 p = t.pixel(x - ox, y - oy);
+        const Rgba8 p = t.pixel(x - from.x, y - from.y);
         const uint8_t q[4] = {p.r, p.g, p.b, p.a};
         toStraight(q, o);
     };
@@ -315,16 +389,12 @@ Rect RetouchStroke::dab(float cx, float cy, float pressure)
     bool any = false;
     for (int y = 0; y < bh; ++y)
         for (int x = 0; x < bw; ++x) {
-            const float fx = box.x + x + 0.5f - cx, fy = box.y + y + 0.5f - cy;
-            const float d = std::sqrt(fx * fx + fy * fy);
-            float a = std::clamp(r + 0.5f - d, 0.0f, 1.0f);
+            float a = tipAt(box.x + x, box.y + y);
             if (a <= 0) continue;
-            if (d > inner && r > inner) {
-                const float t = 1 - (d - inner) / (r - inner);
-                if (t <= 0) continue;
-                a *= t * t * (3 - 2 * t);
+            if (!selection_.empty()) {
+                const uint8_t sel = selection_.at(box.x + x, box.y + y);
+                a *= seen_ ? static_cast<float>(sel > 0) : sel / 255.0f; // sur l'image visible, elle dose le dépôt final
             }
-            if (!selection_.empty()) a *= selection_.at(box.x + x, box.y + y) / 255.0f;
             cov[static_cast<size_t>(y) * bw + x] = a * flow;
             any = any || a > 0;
         }
@@ -339,7 +409,7 @@ Rect RetouchStroke::dab(float cx, float cy, float pressure)
     const int aw = area.w, ah = area.h;
     std::vector<float> work(static_cast<size_t>(aw) * ah * 4);
     for (int y = 0; y < ah; ++y)
-        for (int x = 0; x < aw; ++x) readPx(layer_.pixels, area.x + x, area.y + y, &work[(static_cast<size_t>(y) * aw + x) * 4]);
+        for (int x = 0; x < aw; ++x) readPx(from.pixels, area.x + x, area.y + y, &work[(static_cast<size_t>(y) * aw + x) * 4]);
     const auto at = [&](int x, int y) -> float* {
         x = std::clamp(x, area.x, area.right() - 1);
         y = std::clamp(y, area.y, area.bottom() - 1);
@@ -364,16 +434,30 @@ Rect RetouchStroke::dab(float cx, float cy, float pressure)
                 if (!cell) cell = std::make_unique<std::vector<float>>(kTile * kTile, 0.0f);
                 float& prev = (*cell)[static_cast<size_t>(ly - floorDiv(ly, kTile) * kTile) * kTile + (lx - floorDiv(lx, kTile) * kTile)];
                 const float nk = prev + k * (1 - prev);
-                if (nk <= prev) continue;
+                float* px = &out[(static_cast<size_t>(y) * bw + x) * 4];
+                const auto toned = [&](const float* o, float t[3]) {
+                    for (int c = 0; c < 3; ++c) t[c] = o[c];
+                    if (s_.singleChannel && s_.range == ToneRange::Midtones && s_.protectTones && std::abs(s_.exposure - 0.5f) < 1e-4f)
+                        t[0] = t[1] = t[2] = singleChannelMidtones(o[0], burn);
+                    else
+                        dodgeBurn(t, s_.exposure, s_.range, burn, s_.protectTones);
+                };
+                float t[3];
+                if (nk <= prev || nk >= 1 - 1e-6f) {
+                    if (nk <= prev || prev >= 1 - 1e-6f) {
+                        // Le trait a déjà ici tout son effet : seul un tampon de l'aérographe, pointeur immobile, éclaircit
+                        // encore, depuis le pixel courant (PhotoCraft, tone_stroke)
+                        if (!timed) continue;
+                        prev = 1;
+                        toned(px, t);
+                        for (int c = 0; c < 3; ++c) px[c] += (t[c] - px[c]) * k;
+                        continue;
+                    }
+                }
                 prev = nk;
                 float o[4];
                 backdrop(box.x + x, box.y + y, o);
-                float t[3] = {o[0], o[1], o[2]};
-                if (s_.singleChannel && s_.range == ToneRange::Midtones && s_.protectTones && std::abs(s_.exposure - 0.5f) < 1e-4f)
-                    t[0] = t[1] = t[2] = singleChannelMidtones(o[0], burn);
-                else
-                    dodgeBurn(t, s_.exposure, s_.range, burn, s_.protectTones);
-                float* px = &out[(static_cast<size_t>(y) * bw + x) * 4];
+                toned(o, t);
                 for (int c = 0; c < 3; ++c) px[c] = o[c] + (t[c] - o[c]) * nk;
                 px[3] = o[3];
             }
@@ -416,7 +500,28 @@ Rect RetouchStroke::dab(float cx, float cy, float pressure)
                 if (sum[3] > 1e-6f)
                     for (int c = 0; c < 3; ++c) blurred[c] = sum[c] / sum[3];
                 float* px = &out[(static_cast<size_t>(y) * bw + x) * 4];
-                mixPremultiplied(px, blurred, k);
+                if (s_.mode == BlendMode::Normal) {
+                    mixPremultiplied(px, blurred, k);
+                    continue;
+                }
+                // Mode : la couleur floutée se combine au pixel courant comme une couleur de peinture ; l'alpha se
+                // floute comme en Normal (PhotoCraft, blur_mode_pixel)
+                float b[3] = {blurred[0], blurred[1], blurred[2]};
+                if (px[3] > 0 && s_.mode == BlendMode::Darken) {
+                    for (int c = 0; c < 3; ++c) b[c] = std::min(px[c], blurred[c]);
+                } else if (px[3] > 0 && s_.mode == BlendMode::Lighten) {
+                    for (int c = 0; c < 3; ++c) b[c] = std::max(px[c], blurred[c]);
+                } else if (px[3] > 0) {
+                    blendRgb(s_.mode, px, blurred, b);
+                }
+                const float da = px[3], sa = blurred[3], oa = da * (1 - k) + sa * k;
+                bool same = true;
+                for (int c = 0; c < 3; ++c) {
+                    b[c] = b[c] * da + blurred[c] * (1 - da);
+                    same = same && std::abs(b[c] - px[c]) <= 0.5f / 255; // blendRgb arrondit à 8 bits
+                }
+                for (int c = 0; c < 3 && !same; ++c) px[c] = oa > 0 ? (px[c] * da * (1 - k) + b[c] * sa * k) / oa : px[c] * (1 - k) + blurred[c] * k;
+                px[3] = oa;
             }
         break;
     case RetouchKind::Sharpen:
@@ -487,16 +592,16 @@ Rect RetouchStroke::dab(float cx, float cy, float pressure)
         // Echantillon d'avant le trait sous le point chaud (rien sur un pixel transparent), une fois, ou la
         // couleur d'arrière-plan
         const int scx = static_cast<int>(std::floor(cx)), scy = static_cast<int>(std::floor(cy));
-        std::optional<std::array<float, 3>> sampled;
-        const auto hotspot = [&]() -> std::optional<std::array<float, 3>> {
+        std::optional<std::array<float, 4>> sampled;
+        const auto hotspot = [&]() -> std::optional<std::array<float, 4>> {
             if (!clip_.contains(scx, scy)) return std::nullopt;
             float p[4];
             backdrop(scx, scy, p);
             if (p[3] <= 0) return std::nullopt;
-            return std::array<float, 3>{p[0], p[1], p[2]};
+            return std::array<float, 4>{p[0], p[1], p[2], p[3]};
         };
         if (s_.sampling == ReplaceSampling::BackgroundSwatch) {
-            sampled = std::array<float, 3>{s_.swatch.r / 255.0f, s_.swatch.g / 255.0f, s_.swatch.b / 255.0f};
+            sampled = std::array<float, 4>{s_.swatch.r / 255.0f, s_.swatch.g / 255.0f, s_.swatch.b / 255.0f, 1.0f};
         } else if (s_.sampling == ReplaceSampling::Once) {
             if (!onceTaken_) {
                 once_ = hotspot();
@@ -507,7 +612,10 @@ Rect RetouchStroke::dab(float cx, float cy, float pressure)
             sampled = hotspot();
         }
         if (!sampled) break;
-        float tol = std::clamp(s_.tolerance, 0.0f, 1.0f);
+        float tol = std::clamp(s_.tolerance, 0.0f, 1.0f) * (s_.pressureTolerance ? std::clamp(pressure, 0.0f, 1.0f) : 1.0f);
+        // Point chaud semi-transparent : un pixel plus de deux fois plus opaque que l'échantillon s'en écarte d'autant
+        const float sampleAlpha = s_.protectForeground ? 1.0f : (*sampled)[3];
+        const auto matchDistance = [&](const float* c) { return std::max(spreadDistance(c, sampled->data()), c[3] - 2 * sampleAlpha); };
         if (s_.protectForeground) {
             // La tolérance se resserre jusqu'à la couleur de premier plan, qui est gardée
             const float fg[3] = {s_.finger.r / 255.0f, s_.finger.g / 255.0f, s_.finger.b / 255.0f};
@@ -525,9 +633,9 @@ Rect RetouchStroke::dab(float cx, float cy, float pressure)
                 float o[4];
                 backdrop(box.x + x, box.y + y, o);
                 if (o[3] <= 0) continue;
-                reach[i] = gradedWeight(spreadDistance(o, sampled->data()), tol);
+                reach[i] = gradedWeight(matchDistance(o), tol);
                 const float* c = &out[i * 4];
-                if (c[3] > 0) weight[i] = gradedWeight(spreadDistance(c, sampled->data()), tol);
+                if (c[3] > 0) weight[i] = gradedWeight(matchDistance(c), tol);
             }
         if (s_.limits != ReplaceLimits::Discontiguous) {
             const int sx = std::clamp(scx - box.x, 0, bw - 1), sy = std::clamp(scy - box.y, 0, bh - 1);
@@ -568,20 +676,20 @@ Rect RetouchStroke::dab(float cx, float cy, float pressure)
         // Echantillon : sous le centre du tampon à chaque tampon, une fois au début, ou la couleur d'arrière-plan
         const int scx = std::clamp(static_cast<int>(std::floor(cx)), clip_.x, clip_.right() - 1);
         const int scy = std::clamp(static_cast<int>(std::floor(cy)), clip_.y, clip_.bottom() - 1);
-        std::array<float, 3> sample{};
+        std::array<float, 4> sample{};
         if (s_.sampling == ReplaceSampling::BackgroundSwatch) {
-            sample = {s_.swatch.r / 255.0f, s_.swatch.g / 255.0f, s_.swatch.b / 255.0f};
+            sample = {s_.swatch.r / 255.0f, s_.swatch.g / 255.0f, s_.swatch.b / 255.0f, 1.0f};
         } else if (s_.sampling == ReplaceSampling::Once && once_) {
             sample = *once_;
         } else {
             float p[4];
             backdrop(scx, scy, p);
-            sample = {p[0], p[1], p[2]};
+            sample = {p[0], p[1], p[2], p[3]};
             if (s_.sampling == ReplaceSampling::Once) once_ = sample;
         }
         // Poids de correspondance d'après les pixels d'avant le trait : doux sur toute la tolérance (exposant
         // mesuré 1,15) avec Lissage, sauf « Rechercher les contours »
-        const float tol = std::clamp(s_.tolerance, 0.0f, 1.0f);
+        const float tol = std::clamp(s_.tolerance, 0.0f, 1.0f) * (s_.pressureTolerance ? std::clamp(pressure, 0.0f, 1.0f) : 1.0f);
         const bool soft = s_.antialias && s_.limits != ReplaceLimits::FindEdges;
         std::vector<float> weight(static_cast<size_t>(bw) * bh, 0.0f);
         for (int y = 0; y < bh; ++y)
@@ -649,7 +757,7 @@ Rect RetouchStroke::dab(float cx, float cy, float pressure)
                         c[0] = s_.finger.r / 255.0f * a, c[1] = s_.finger.g / 255.0f * a, c[2] = s_.finger.b / 255.0f * a, c[3] = a;
                     } else {
                         float p[4];
-                        readPx(layer_.pixels, std::clamp(ccx + qx - R, clip_.x, clip_.right() - 1), std::clamp(ccy + qy - R, clip_.y, clip_.bottom() - 1), p);
+                        readPx(from.pixels, std::clamp(ccx + qx - R, clip_.x, clip_.right() - 1), std::clamp(ccy + qy - R, clip_.y, clip_.bottom() - 1), p);
                         for (int k = 0; k < 3; ++k) c[k] = p[k] * p[3];
                         c[3] = p[3];
                     }
@@ -686,7 +794,7 @@ Rect RetouchStroke::dab(float cx, float cy, float pressure)
                 if (x < clip_.x || x >= clip_.right()) continue;
                 float p[4];
                 if (box.contains(x, y)) std::memcpy(p, &out[(static_cast<size_t>(y - box.y) * bw + (x - box.x)) * 4], sizeof p);
-                else readPx(layer_.pixels, x, y, p);
+                else readPx(from.pixels, x, y, p);
                 float* c = &carry_[(static_cast<size_t>(qy) * side + qx) * 4];
                 for (int k = 0; k < 3; ++k) c[k] = c[k] * keep + p[k] * p[3] * (1 - keep);
                 c[3] = c[3] * keep + p[3] * (1 - keep);
@@ -697,7 +805,7 @@ Rect RetouchStroke::dab(float cx, float cy, float pressure)
     }
 
     // Mode des outils de netteté : fusion avec le pixel d'avant le trait
-    if ((s_.kind == RetouchKind::Blur || s_.kind == RetouchKind::Sharpen) && s_.mode != BlendMode::Normal)
+    if (s_.kind == RetouchKind::Sharpen && s_.mode != BlendMode::Normal)
         for (int y = 0; y < bh; ++y)
             for (int x = 0; x < bw; ++x) {
                 if (cov[static_cast<size_t>(y) * bw + x] <= 0) continue;
@@ -711,10 +819,22 @@ Rect RetouchStroke::dab(float cx, float cy, float pressure)
         for (int x = 0; x < bw; ++x) {
             if (cov[static_cast<size_t>(y) * bw + x] <= 0) continue;
             float* px = &out[(static_cast<size_t>(y) * bw + x) * 4];
-            if (keepAlpha_) px[3] = at(box.x + x, box.y + y)[3];
+            if (keepAlpha_ && !seen_) px[3] = at(box.x + x, box.y + y)[3];
             uint8_t q[4];
             toPremultiplied(px, q);
             const int lx = box.x + x - ox, ly = box.y + y - oy;
+            if (seen_) {
+                const int sx = box.x + x - from.x, sy = box.y + y - from.y, stx = floorDiv(sx, kTile), sty = floorDiv(sy, kTile);
+                std::memcpy(from.pixels.writable(stx, sty).at(sx - stx * kTile, sy - sty * kTile), q, 4);
+                const Rgba8 o = own_.pixel(lx, ly);
+                const uint8_t was[4] = {o.r, o.g, o.b, o.a};
+                if (keepAlpha_) {
+                    px[3] = o.a / 255.0f;
+                    toPremultiplied(px, q);
+                }
+                const float w = selection_.empty() ? 1.0f : selection_.at(box.x + x, box.y + y) / 255.0f;
+                for (int c = 0; c < 4; ++c) q[c] = static_cast<uint8_t>(std::lround(was[c] + (q[c] - was[c]) * w));
+            }
             const int tx = floorDiv(lx, kTile), ty = floorDiv(ly, kTile);
             const Rgba8 cur = layer_.pixels.pixel(lx, ly);
             if (cur.r == q[0] && cur.g == q[1] && cur.b == q[2] && cur.a == q[3]) continue;
@@ -745,122 +865,124 @@ bool isRedEye(const float* p)
 
 } // namespace
 
+// Teint chaud et peu rouge, hors de la pupille
+static bool isSkinTone(const float* p) { return p[1] > p[2] && p[0] - p[1] <= 0.25f; }
+
 Rect redEye(Plane& layer, Rect clip, int cx, int cy, float pupilSize, float darken, const Mask& selection, bool keepClear, Rect box)
 {
-    const float radius = std::clamp(4 + 1.2f * std::clamp(pupilSize, 1.0f, 100.0f), 8.0f, 128.0f);
-    const float amount = std::clamp(darken, 0.0f, 100.0f) / 100;
-    constexpr float kSigma = 0.8f;
-    const int halo = 1 + static_cast<int>(std::ceil(kSigma * 3)) + 1;
-    const int ext = static_cast<int>(std::ceil(radius)) + halo;
-    Rect area;
-    if (!box.empty()) {
-        constexpr int kMaxSide = 512;
+    constexpr int kContext = 64, kMaxHalf = 254;
+    const float amount = std::clamp(darken, 0.0f, 100.0f) / 100, pupil = std::clamp(pupilSize, 1.0f, 100.0f) / 100;
+    const int radius = std::min(std::min(clip.w, clip.h) / 8, kMaxHalf);
+    const bool drawn = !box.empty();
+    if (drawn) {
         cx = box.x + box.w / 2;
         cy = box.y + box.h / 2;
-        if (box.w > kMaxSide) box = {cx - kMaxSide / 2, box.y, kMaxSide, box.h};
-        if (box.h > kMaxSide) box = {box.x, cy - kMaxSide / 2, box.w, kMaxSide};
-        area = Rect{box.x - halo, box.y - halo, box.w + 2 * halo, box.h + 2 * halo}.intersected(clip);
+        if (box.w > 2 * kMaxHalf) box = {cx - kMaxHalf, box.y, 2 * kMaxHalf, box.h};
+        if (box.h > 2 * kMaxHalf) box = {box.x, cy - kMaxHalf, box.w, 2 * kMaxHalf};
     } else {
-        area = Rect{cx - ext, cy - ext, 2 * ext + 1, 2 * ext + 1}.intersected(clip);
+        box = {cx - radius, cy - radius, 2 * radius + 1, 2 * radius + 1};
     }
-    if (area.empty()) return {};
+    if (amount <= 0 || !clip.contains(cx, cy) || layer.pixelAt(cx, cy).a == 0) return {};
+    // La pupille est mesurée dans un carré plus large : elle peut dépasser de la zone corrigée
+    const int half = std::max({kContext, (box.w + 1) / 2, (box.h + 1) / 2}) + 1;
+    const Rect area = Rect{cx - half, cy - half, 2 * half + 1, 2 * half + 1}.intersected(clip);
     const int w = area.w, h = area.h;
     const size_t n = static_cast<size_t>(w) * h;
     std::vector<float> px(n * 4);
-    for (int y = 0; y < h; ++y)
-        for (int x = 0; x < w; ++x) {
-            const Rgba8 p = layer.pixelAt(area.x + x, area.y + y);
-            const uint8_t q[4] = {p.r, p.g, p.b, p.a};
-            toStraight(q, &px[(static_cast<size_t>(y) * w + x) * 4]);
-        }
-    const auto within = [&](int x, int y) {
-        if (!box.empty()) return box.contains(area.x + x, area.y + y);
-        return std::hypot(static_cast<float>(area.x + x - cx), static_cast<float>(area.y + y - cy)) <= radius;
-    };
-    // Pixels rouges dans le rayon, puis la zone reliée (voisins à 4) au plus proche du clic
     std::vector<uint8_t> hard(n, 0);
+    const auto within = [&](int x, int y) { return box.contains(area.x + x, area.y + y); };
+    bool plainSkin = !drawn && radius >= 12 && box.intersected(clip) == box;
     long best = -1;
     size_t seed = 0;
     for (int y = 0; y < h; ++y)
         for (int x = 0; x < w; ++x) {
             const size_t i = static_cast<size_t>(y) * w + x;
-            if (!within(x, y) || !isRedEye(&px[i * 4])) continue;
+            const Rgba8 p = layer.pixelAt(area.x + x, area.y + y);
+            const uint8_t q[4] = {p.r, p.g, p.b, p.a};
+            toStraight(q, &px[i * 4]);
+            const bool red = p.a > 0 && isRedEye(&px[i * 4]), skin = red && isSkinTone(&px[i * 4]);
+            if (within(x, y) && !skin) plainSkin = false;
+            if (!red || skin) continue;
             hard[i] = 1;
+            if (!within(x, y)) continue;
             const long dx = area.x + x - cx, dy = area.y + y - cy, d2 = dx * dx + dy * dy;
             if (best < 0 || d2 < best) {
                 best = d2;
                 seed = i;
             }
         }
+    Rect changed;
+    // Couleur d'un pixel (droite, alpha gardé), dosée par la sélection
+    const auto write = [&](int x, int y, const float* c) {
+        const float* p = &px[(static_cast<size_t>(y) * w + x) * 4];
+        if (keepClear && p[3] <= 0) return;
+        const float k = selection.empty() ? 1.0f : selection.at(area.x + x, area.y + y) / 255.0f;
+        if (k <= 0) return;
+        const float o[4] = {p[0] + (c[0] - p[0]) * k, p[1] + (c[1] - p[1]) * k, p[2] + (c[2] - p[2]) * k, p[3]};
+        uint8_t q[4];
+        toPremultiplied(o, q);
+        const int lx = area.x + x - layer.x, ly = area.y + y - layer.y;
+        const Rgba8 cur = layer.pixels.pixel(lx, ly);
+        if (cur.r == q[0] && cur.g == q[1] && cur.b == q[2] && cur.a == q[3]) return;
+        const int tx = floorDiv(lx, kTile), ty = floorDiv(ly, kTile);
+        std::memcpy(layer.pixels.writable(tx, ty).at(lx - tx * kTile, ly - ty * kTile), q, 4);
+        changed = changed.united({area.x + x, area.y + y, 1, 1});
+    };
+    if (plainSkin) {
+        // Rien que de la peau autour du clic : elle est un peu désaturée, en s'éteignant vers le bord
+        for (int y = 0; y < h; ++y)
+            for (int x = 0; x < w; ++x) {
+                const float* p = &px[(static_cast<size_t>(y) * w + x) * 4];
+                const float t = std::hypot(static_cast<float>(area.x + x - cx), static_cast<float>(area.y + y - cy)) / static_cast<float>(radius);
+                if (t >= 1) continue;
+                const float grey = luma(p), weight = std::exp(-2.5f * t * t);
+                float c[3];
+                for (int k = 0; k < 3; ++k) c[k] = p[k] + std::clamp((grey - p[k]) * 0.78f, -40 / 255.0f, 40 / 255.0f) * weight;
+                write(x, y, c);
+            }
+        return changed;
+    }
     if (best < 0) return {};
+    // La zone rouge reliée (voisins à 4) au plus proche du clic ; elle doit avoir la forme d'une pupille : entière,
+    // pas plus de trois fois plus longue que large, et remplie au quart
     std::vector<uint8_t> keep(n, 0);
     std::vector<size_t> stack{seed};
+    size_t count = 0;
+    int x0 = w, y0 = h, x1 = -1, y1 = -1;
+    double sx = 0, sy = 0, redness = 0;
     while (!stack.empty()) {
         const size_t i = stack.back();
         stack.pop_back();
         if (keep[i] || !hard[i]) continue;
         keep[i] = 1;
         const int x = static_cast<int>(i % w), y = static_cast<int>(i / w);
-        if (x > 0) stack.push_back(i - 1);
-        if (x + 1 < w) stack.push_back(i + 1);
-        if (y > 0) stack.push_back(i - static_cast<size_t>(w));
-        if (y + 1 < h) stack.push_back(i + static_cast<size_t>(w));
+        if (x == 0 || y == 0 || x + 1 == w || y + 1 == h) return {};
+        if (std::max(std::abs(area.x + x - cx), std::abs(area.y + y - cy)) > half - 2) return {};
+        x0 = std::min(x0, x), x1 = std::max(x1, x), y0 = std::min(y0, y), y1 = std::max(y1, y);
+        ++count;
+        sx += x + 0.5;
+        sy += y + 0.5;
+        const float* p = &px[i * 4];
+        redness += std::clamp((p[0] - std::max(p[1], p[2])) / p[0], 0.0f, 1.0f);
+        for (const size_t j : {i - 1, i + 1, i - static_cast<size_t>(w), i + static_cast<size_t>(w)}) stack.push_back(j);
     }
-    // Réduite d'un pixel (voisinage 3 × 3), puis flou gaussien de sigma 0,8 (bords répétés)
-    std::vector<float> soft(n, 0.0f);
-    for (int y = 0; y < h; ++y)
-        for (int x = 0; x < w; ++x) {
-            bool on = true;
-            for (int dy = -1; dy <= 1 && on; ++dy)
-                for (int dx = -1; dx <= 1 && on; ++dx) {
-                    const int xx = x + dx, yy = y + dy;
-                    on = xx >= 0 && yy >= 0 && xx < w && yy < h && keep[static_cast<size_t>(yy) * w + xx];
-                }
-            soft[static_cast<size_t>(y) * w + x] = on ? 1.0f : 0.0f;
-        }
-    const int r = static_cast<int>(std::ceil(kSigma * 3));
-    std::vector<float> k;
-    float sum = 0;
-    for (int i = -r; i <= r; ++i) {
-        k.push_back(std::exp(-static_cast<float>(i * i) / (2 * kSigma * kSigma)));
-        sum += k.back();
-    }
-    for (float& v : k) v /= sum;
-    std::vector<float> tmp(n);
-    for (int y = 0; y < h; ++y)
-        for (int x = 0; x < w; ++x) {
-            float a = 0;
-            for (int i = -r; i <= r; ++i) a += soft[static_cast<size_t>(y) * w + std::clamp(x + i, 0, w - 1)] * k[static_cast<size_t>(i + r)];
-            tmp[static_cast<size_t>(y) * w + x] = a;
-        }
-    for (int y = 0; y < h; ++y)
-        for (int x = 0; x < w; ++x) {
-            float a = 0;
-            for (int i = -r; i <= r; ++i) a += tmp[static_cast<size_t>(std::clamp(y + i, 0, h - 1)) * w + x] * k[static_cast<size_t>(i + r)];
-            soft[static_cast<size_t>(y) * w + x] = a;
-        }
-    // Rouge ramené vers la moyenne du vert et du bleu, puis l'ensemble assombri
-    Rect changed;
-    for (int y = 0; y < h; ++y)
-        for (int x = 0; x < w; ++x) {
+    const double along = std::max(x1 - x0, y1 - y0) + 1, across = std::min(x1 - x0, y1 - y0) + 1, total = static_cast<double>(count);
+    if (along > 3 * across || total < 0.25 * along * across) return {};
+    // Gris neutre, assombri vers le centre : la taille élargit le cœur sombre, la quantité le fonce
+    const float radiusOf = std::max(static_cast<float>(std::sqrt(total / std::numbers::pi)), 0.5f);
+    const float core = std::max(radiusOf * (0.3f + 0.95f * pupil), 0.5f);
+    const float depth = 0.13f + 0.81f * (1 - (1 - amount) * (1 - amount));
+    const float amp = depth * (0.75f + 0.5f * pupil) * std::clamp(static_cast<float>(redness / total) / 0.8f, 0.0f, 1.0f);
+    const float mx = static_cast<float>(sx / total), my = static_cast<float>(sy / total);
+    for (int y = y0; y <= y1; ++y)
+        for (int x = x0; x <= x1; ++x) {
             const size_t i = static_cast<size_t>(y) * w + x;
-            float* p = &px[i * 4];
-            if (!within(x, y) || redEyeLuma(p) >= 0.92f) continue;
-            if (keepClear && p[3] <= 0) continue;
-            float t = std::clamp(soft[i], 0.0f, 1.0f) * amount;
-            if (!selection.empty()) t *= selection.at(area.x + x, area.y + y) / 255.0f;
-            if (t <= 1e-4f) continue;
-            const float neut = (p[1] + p[2]) / 2;
-            const float scale = 1 - 0.45f * t;
-            const float o[4] = {(p[0] + (neut - p[0]) * t) * scale, p[1] * scale, p[2] * scale, p[3]};
-            uint8_t q[4];
-            toPremultiplied(o, q);
-            const int lx = area.x + x - layer.x, ly = area.y + y - layer.y;
-            const Rgba8 cur = layer.pixels.pixel(lx, ly);
-            if (cur.r == q[0] && cur.g == q[1] && cur.b == q[2] && cur.a == q[3]) continue;
-            const int tx = floorDiv(lx, kTile), ty = floorDiv(ly, kTile);
-            std::memcpy(layer.pixels.writable(tx, ty).at(lx - tx * kTile, ly - ty * kTile), q, 4);
-            changed = changed.united({area.x + x, area.y + y, 1, 1});
+            if (!keep[i] || !within(x, y)) continue;
+            const float* p = &px[i * 4];
+            const float d = std::hypot(static_cast<float>(x) + 0.5f - mx, static_cast<float>(y) + 0.5f - my) / core;
+            const float level = (0.2126f * p[0] + 0.3937f * (p[1] + p[2])) * (1 - std::clamp(amp * std::exp(-d * d * d), 0.0f, 0.97f));
+            const float c[3] = {level, level, level};
+            write(x, y, c);
         }
     return changed;
 }

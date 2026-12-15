@@ -5,18 +5,23 @@
 
 #include "canvaswidget.h"
 #include "documentarea.h"
+#include "psdfiles.h"
 #include "session.h"
 
+#include "core/pdfimport.h"
+#include "core/frame.h"
 #include "core/geometry.h"
 #include "core/smartobject.h"
+#include "imageio.h"
 
 #include <QApplication>
+#include <QCheckBox>
 #include <QDesktopServices>
 #include <QDir>
 #include <QFileDialog>
 #include <QFileInfo>
-#include <QImageReader>
 #include <QMessageBox>
+#include <QPushButton>
 #include <QSettings>
 #include <QStatusBar>
 #include <QUrl>
@@ -31,7 +36,9 @@ constexpr const char* kNative = "imagine";
 QString openFilters()
 {
     QStringList patterns{QStringLiteral("*.") + QLatin1String(kNative)};
-    for (const QByteArray& f : QImageReader::supportedImageFormats()) patterns << QStringLiteral("*.") + QString::fromLatin1(f);
+    patterns << psdfiles::patterns();
+    for (const QString& f : imageio::readableSuffixes()) patterns << QStringLiteral("*.") + f;
+    if (img::pdfImportAvailable()) patterns << QStringLiteral("*.pdf") << QStringLiteral("*.ai");
     return QCoreApplication::translate("MainWindow", "Images (%1);;Tous les fichiers (*)").arg(patterns.join(QLatin1Char(' ')));
 }
 
@@ -212,7 +219,7 @@ void MainWindow::exportSmartContents(const QString& given)
     if (name.isEmpty()) name = QString::fromStdString(l->name) + QLatin1Char('.') + QLatin1String(kNative);
     const QString path = !given.isEmpty() ? given
                          : QFileDialog::getSaveFileName(this, tr("Exporter le contenu"), lastDir() + QLatin1Char('/') + name,
-                                                        tr("Imagine (*.imagine);;PNG (*.png);;JPEG (*.jpg *.jpeg);;WebP (*.webp);;TIFF (*.tif *.tiff);;BMP (*.bmp)"));
+                                                        tr("Imagine (*.imagine);;Photoshop (*.psd);;Format de document volumineux (*.psb);;PNG (*.png);;JPEG (*.jpg *.jpeg);;WebP (*.webp);;TIFF (*.tif *.tiff);;BMP (*.bmp)"));
     if (path.isEmpty()) return;
     Session contents(*l->smart->contents, tr("Ouvrir"));
     if (writeSessionFile(&contents, path, true)) statusBar()->showMessage(tr("Contenu exporté."), 6000);
@@ -222,7 +229,35 @@ void MainWindow::convertSmartToLayers()
 {
     Session* s = idleSession();
     if (!activeSmart(s)) return;
-    if (!s->editLayers([](img::Document& d) { return img::convertSmartToLayers(d, d.active()) >= 0; }, tr("Convertir l'objet dynamique en calques")))
+    bool keep = false;
+    if (!s->doc().activeLayer()->smart->filters.empty()) {
+        // Photoshop demande s'il faut garder les filtres dynamiques ; la réponse peut être retenue
+        QSettings settings;
+        const QString skipKey = QStringLiteral("dialogs/convertToLayersSkip"), keepKey = QStringLiteral("dialogs/convertToLayersKeep");
+        keep = settings.value(keepKey, true).toBool();
+        if (!settings.value(skipKey).toBool()) {
+            QMessageBox box(QMessageBox::Question, tr("Convertir en calques"),
+                            tr("Conserver les filtres dynamiques ? Oui les applique aux pixels des calques convertis ; Non les supprime."), QMessageBox::Yes | QMessageBox::No, this);
+            box.setObjectName(QStringLiteral("convertToLayersBox"));
+            box.button(QMessageBox::Yes)->setText(tr("Oui"));
+            box.button(QMessageBox::No)->setText(tr("Non"));
+            box.setDefaultButton(QMessageBox::Yes);
+            box.addButton(tr("Annuler"), QMessageBox::RejectRole);
+            auto* skip = new QCheckBox(tr("Ne plus afficher"));
+            box.setCheckBox(skip);
+            const int answer = box.exec();
+            if (answer != QMessageBox::Yes && answer != QMessageBox::No) return;
+            keep = answer == QMessageBox::Yes;
+            if (skip->isChecked()) {
+                settings.setValue(skipKey, true);
+                settings.setValue(keepKey, keep);
+            }
+        }
+    }
+    int lost = 0;
+    if (s->editLayers([&](img::Document& d) { return img::convertSelectedSmartToLayers(d, keep, &lost); }, tr("Convertir l'objet dynamique en calques"))) {
+        if (keep && lost > 0) statusBar()->showMessage(tr("Converti en calques. Filtres dynamiques impossibles à conserver, supprimés : %1").arg(lost), 8000);
+    } else
         QMessageBox::information(this, tr("Imagine"),
                                  tr("Impossible de convertir en calques un objet dynamique déformé : pixellisez-le (Calque › Objets dynamiques › Pixellisation)."));
 }
@@ -232,7 +267,7 @@ void MainWindow::resetSmartTransform()
     Session* s = idleSession();
     const img::Layer* l = activeSmart(s);
     if (!l) return;
-    if (l->locks & (img::LockPosition | img::LockAll)) {
+    if (l->allLocks() & (img::LockPosition | img::LockAll)) {
         QMessageBox::information(this, tr("Imagine"), tr("Impossible : la position du calque « %1 » est verrouillée.").arg(QString::fromStdString(l->name)));
         return;
     }
@@ -288,6 +323,30 @@ void MainWindow::placeFile(bool linked, const QString& given)
     const img::Layer placed = img::smartLayerFromDocument(*c, name, QFileInfo(path).fileName().toStdString(), placement,
                                                           linked ? QFileInfo(path).absoluteFilePath().toStdString() : std::string(),
                                                           linked ? linkedFileStamp(path) : 0);
+    // Dans le cadre choisi : l'image le remplit, sans transformation ; un cadre vide entièrement verrouillé la laisse à côté,
+    // sauf si c'est un groupe qui le verrouille (PhotoCraft)
+    if (int f = img::frameOf(s->doc(), s->doc().active()); f >= 0) {
+        const img::Document& doc = s->doc();
+        const bool beside = !linked && (doc.layer(f).locks & img::LockAll) && img::frameContent(doc, f) < 0 && !(doc.parentOf(f) >= 0 && img::frameLocked(doc, doc.parentOf(f)));
+        if (!beside) {
+            if (img::frameLocked(doc, f)) {
+                QMessageBox::warning(this, tr("Imagine"), tr("Le cadre est verrouillé."));
+                return;
+            }
+            const bool filled = img::frameContent(doc, f) >= 0;
+            s->editLayers(
+                [&](img::Document& d) {
+                    const int at = img::putInFrame(d, f, placed);
+                    if (!linked) {
+                        d.layer(at + 1).name = tr("Cadre %1").arg(QString::fromStdString(name)).toStdString();
+                        d.setActive(at);
+                    }
+                    return true;
+                },
+                linked ? tr("Importer et lier") : filled ? tr("Remplacer le contenu du cadre") : tr("Importer et incorporer"));
+            return;
+        }
+    }
     const int before = s->history().index();
     s->editLayers(
         [&](img::Document& d) {
@@ -434,7 +493,7 @@ void MainWindow::convertToLinked(const QString& given)
     if (name.isEmpty()) name = QString::fromStdString(l->name) + QLatin1Char('.') + QLatin1String(kNative);
     QString path = !given.isEmpty() ? given
                    : QFileDialog::getSaveFileName(this, tr("Convertir en objet lié"), lastDir() + QLatin1Char('/') + name,
-                                                  tr("Imagine (*.imagine);;PNG (*.png);;JPEG (*.jpg *.jpeg);;WebP (*.webp);;TIFF (*.tif *.tiff);;BMP (*.bmp)"));
+                                                  tr("Imagine (*.imagine);;Photoshop (*.psd);;Format de document volumineux (*.psb);;PNG (*.png);;JPEG (*.jpg *.jpeg);;WebP (*.webp);;TIFF (*.tif *.tiff);;BMP (*.bmp)"));
     if (path.isEmpty()) return;
     if (QFileInfo(path).suffix().isEmpty()) path += QLatin1Char('.') + QLatin1String(kNative);
     Session contents(*l->smart->contents, tr("Ouvrir"));

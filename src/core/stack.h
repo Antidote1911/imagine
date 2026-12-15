@@ -1,8 +1,8 @@
 // Statistiques d'une pile d'images (Fichier › Scripts › Statistiques, modes d'empilement) : pour chaque pixel et
 // chaque couche, une statistique sur les images de la pile. Règles de PhotoCraft (crates/algo/src/stack.rs) :
-// seuls les échantillons visibles comptent, le résultat est opaque là où l'un d'eux l'est ; moments de population ;
-// asymétrie ramenée de −2..2 à 0..1, aplatissement de 0..10 à 0..1 ; entropie de Shannon des valeurs 8 bits
-// rapportée à log2(N).
+// seuls les échantillons visibles comptent, le résultat est opaque là où l'un d'eux l'est ; variance, écart type,
+// asymétrie et aplatissement d'échantillon (diviseur N − 1) et entropie de Shannon des valeurs 8 bits (en bits),
+// bornés à 0..1 puis codés par la courbe sRGB.
 #pragma once
 
 #include <cstddef>

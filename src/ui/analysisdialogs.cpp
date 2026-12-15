@@ -158,7 +158,7 @@ bool askDataPoints(QWidget* parent, std::array<bool, img::kDataPointCount>& poin
     {
         auto* inner = new QGridLayout;
         group(QObject::tr("Outil Règle"), {DataPoint::Count, DataPoint::Length, DataPoint::Angle}, inner, 0, 0);
-        group(QObject::tr("Outil Comptage"), {DataPoint::Count}, inner, 1, 0);
+        group(QObject::tr("Outil Compteur"), {DataPoint::Count}, inner, 1, 0);
         right->addLayout(inner);
     }
     left->addLayout(grid);

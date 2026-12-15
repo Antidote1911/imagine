@@ -1,5 +1,8 @@
 #include "document.h"
 
+#include "pixelkinds.h"
+#include "blendnative.h"
+
 #include "fill.h"
 
 #include "layermask.h"
@@ -8,6 +11,8 @@
 
 #include <cstring>
 #include <algorithm>
+#include <iterator>
+#include <map>
 #include <climits>
 #include <unordered_map>
 #include <future>
@@ -37,6 +42,88 @@ void Document::clearSelected()
     for (Layer& l : layers_) l.selected = false;
 }
 
+void Document::refreshGroupLocks()
+{
+    // Du haut vers le bas : un groupe vient avant son contenu
+    for (int i = layerCount() - 1; i >= 0; --i) {
+        const int p = parentOf(i);
+        layers_[static_cast<size_t>(i)].groupLocks = p < 0 ? 0 : layers_[static_cast<size_t>(p)].allLocks();
+    }
+}
+
+std::string Document::copyName(const std::string& name, const std::string& copy) const
+{
+    const std::string mark = " " + copy;
+    std::string root = name;
+    if (const size_t at = name.rfind(mark); at != std::string::npos) {
+        const std::string rest = name.substr(at + mark.size());
+        if (rest.empty() || (rest.size() > 1 && rest[0] == ' ' && rest.find_first_not_of("0123456789", 1) == std::string::npos)) root = name.substr(0, at);
+    }
+    const auto used = [this](const std::string& n) { return std::any_of(layers_.begin(), layers_.end(), [&](const Layer& l) { return l.name == n; }); };
+    std::string out = root + mark;
+    for (int n = 2; used(out); ++n) out = root + mark + " " + std::to_string(n);
+    return out;
+}
+
+bool Document::insertLayers(std::vector<Layer> copies)
+{
+    if (copies.empty()) return false;
+    // Un lien entre plusieurs des calques devient un lien à eux ; un calque seul de son lien le perd
+    std::map<uint32_t, int> links;
+    uint32_t next = 1;
+    for (const Layer& l : layers_) next = std::max(next, l.link + 1);
+    for (const Layer& l : copies)
+        if (l.link) ++links[l.link];
+    std::map<uint32_t, uint32_t> fresh;
+    for (const auto& [link, n] : links) fresh[link] = n > 1 ? next++ : 0;
+    const std::vector<Layer> before = layers_;
+    const int beforeActive = active_;
+    const int top = layers_.empty() ? -1 : active_, base = layers_.empty() ? 0 : depth(top);
+    clearSelected();
+    for (Layer& l : copies) {
+        l.background = false;
+        l.uid = newLayerUid();
+        if (l.link) l.link = fresh[l.link];
+        l.selected = l.depth == 0;
+        l.depth += base;
+    }
+    const int n = static_cast<int>(copies.size());
+    layers_.insert(layers_.begin() + top + 1, std::make_move_iterator(copies.begin()), std::make_move_iterator(copies.end()));
+    active_ = top + n;
+    if (!validTree()) {
+        layers_ = before;
+        active_ = beforeActive;
+        return false;
+    }
+    return true;
+}
+
+bool Document::duplicateSelected(const std::string& copy)
+{
+    const std::vector<int> blocks = selectedBlocks();
+    if (blocks.empty()) return false;
+    std::vector<Layer> copies;
+    uint32_t link = 0; // un calque copié seul garde son lien
+    for (const int i : blocks) {
+        for (int k = subtreeStart(i); k <= i; ++k) {
+            copies.push_back(layers_[static_cast<size_t>(k)]);
+            copies.back().depth -= depth(i);
+        }
+        Layer& l = copies.back();
+        l.name = copyName(l.name, copy);
+        if (l.background) l.locks = 0;
+        if (blocks.size() == 1 && !l.group) link = l.link;
+    }
+    const int active = active_;
+    active_ = blocks.back();
+    if (!insertLayers(std::move(copies))) {
+        active_ = active;
+        return false;
+    }
+    if (link) layers_[static_cast<size_t>(active_)].link = link;
+    return true;
+}
+
 std::vector<int> Document::selectedLayers() const
 {
     std::vector<int> out;
@@ -56,13 +143,34 @@ std::vector<int> Document::selectedBlocks() const
     return out;
 }
 
-int Document::groupSelected(std::string name)
+int Document::groupSelected(std::string name, bool keepLocks)
 {
     if (selectedBlocks().empty()) return -1;
     const std::vector<Layer> before = layers_;
     const int beforeActive = active_;
     // Le calque actif garde sa marque pendant que les blocs bougent
     layers_[static_cast<size_t>(active_)].selected = true;
+    // Une base emmène les calques qui lui sont écrêtés ; un calque écrêté sans sa base est libéré (PhotoCraft)
+    for (int i : selectedBlocks()) {
+        Layer& l = layers_[static_cast<size_t>(i)];
+        if (!l.clipped)
+            for (int k = siblingAbove(i); k >= 0 && layers_[static_cast<size_t>(k)].clipped; k = siblingAbove(k)) layers_[static_cast<size_t>(k)].selected = true;
+    }
+    std::vector<int> released;
+    for (int i : selectedBlocks()) {
+        int base = i;
+        while (base >= 0 && layers_[static_cast<size_t>(base)].clipped) base = siblingBelow(base);
+        if (base < 0 || !layers_[static_cast<size_t>(base)].selected) released.push_back(i);
+    }
+    for (int i : released) layers_[static_cast<size_t>(i)].clipped = false;
+    if (keepLocks) {
+        const std::vector<int> blocks = selectedBlocks();
+        std::vector<int> kept; // groupes où le nouveau groupe va naître
+        for (int p = parentOf(blocks.back()); p >= 0; p = parentOf(p)) kept.push_back(p);
+        for (const int i : blocks)
+            for (int p = parentOf(i); p >= 0 && std::find(kept.begin(), kept.end(), p) == kept.end(); p = parentOf(p))
+                layer(i).locks |= layer(p).locks;
+    }
     const auto restore = [&] {
         layers_ = before;
         active_ = beforeActive;
@@ -76,7 +184,7 @@ int Document::groupSelected(std::string name)
         while (k >= 0 && depth(b[static_cast<size_t>(k)]) == d && b[static_cast<size_t>(k)] == subtreeStart(b[static_cast<size_t>(k + 1)]) - 1) --k;
         if (k < 0) break;
         const int i = b[static_cast<size_t>(k)], count = i - subtreeStart(i) + 1;
-        if (moveSubtree(i, subtreeStart(b[static_cast<size_t>(k + 1)]) - count, d) < 0) return restore();
+        if (moveBlock(i, subtreeStart(b[static_cast<size_t>(k + 1)]) - count, d) < 0) return restore();
     }
     const std::vector<int> b = selectedBlocks();
     const int g = groupLayers(subtreeStart(b.front()), b.back(), std::move(name));
@@ -112,7 +220,61 @@ int Document::addLayer(std::string name)
     clearSelected();
     layers_.insert(layers_.begin() + at, std::move(l));
     active_ = at;
+    settleClipped(at, {});
     return at;
+}
+
+int Document::siblingAbove(int i) const
+{
+    const int d = depth(i);
+    for (int k = i + 1; k < layerCount() && depth(k) >= d; ++k)
+        if (depth(k) == d) return k;
+    return -1;
+}
+
+int Document::siblingBelow(int i) const
+{
+    const int s = subtreeStart(i);
+    return s > 0 && depth(s - 1) == depth(i) ? s - 1 : -1;
+}
+
+Document::ClipGroup Document::clipGroupOf(int i) const
+{
+    ClipGroup g;
+    int base = i;
+    while (base >= 0 && layers_[static_cast<size_t>(base)].clipped) base = siblingBelow(base);
+    if (base < 0) return g;
+    g.wasClipped = base != i;
+    g.members.push_back(layers_[static_cast<size_t>(base)].uid);
+    for (int k = siblingAbove(base); k >= 0 && layers_[static_cast<size_t>(k)].clipped; k = siblingAbove(k))
+        g.members.push_back(layers_[static_cast<size_t>(k)].uid);
+    return g;
+}
+
+void Document::settleClipped(int i, const ClipGroup& before)
+{
+    const auto in = [&](int k) { return std::find(before.members.begin(), before.members.end(), layers_[static_cast<size_t>(k)].uid) != before.members.end(); };
+    if (i >= 0) {
+        Layer& l = layers_[static_cast<size_t>(i)];
+        const int above = siblingAbove(i), below = siblingBelow(i);
+        const bool joins = above >= 0 && layers_[static_cast<size_t>(above)].clipped;
+        const bool stays = before.wasClipped && below >= 0 && (layers_[static_cast<size_t>(below)].clipped || in(below));
+        l.clipped = !l.background && (joins || stays);
+    }
+    // La base est partie : ceux qui lui étaient écrêtés sont libérés
+    if (!before.members.empty() && !before.wasClipped)
+        for (int k = 0; k < layerCount(); ++k)
+            if (k != i && in(k)) layers_[static_cast<size_t>(k)].clipped = false;
+    // Toute la suite écrêtée du bas d'un groupe, sans rien dessous
+    std::vector<char> freed(layers_.size(), 0);
+    for (int k = 0; k < layerCount(); ++k) {
+        Layer& l = layers_[static_cast<size_t>(k)];
+        if (!l.clipped) continue;
+        const int below = siblingBelow(k);
+        if (below >= 0 && !freed[static_cast<size_t>(below)]) continue;
+        l.clipped = false;
+        freed[static_cast<size_t>(k)] = 1;
+    }
 }
 
 int Document::createStyleLayers(int i)
@@ -141,6 +303,7 @@ int Document::createStyleLayers(int i)
         // Le calque seul, son fond à 0 (ses pixels disparaissent, l'effet reste), l'effet en Normal à 100 %
         Document tmp(width(), height());
         tmp.light = light;
+        tmp.color = color;
         tmp.addLayer("fx");
         Layer alone = src;
         alone.visible = true;
@@ -163,12 +326,16 @@ int Document::createStyleLayers(int i)
         one.items = {e1};
         alone.style = std::make_shared<const LayerStyle>(std::move(one));
         tmp.layers_[0] = std::move(alone);
-        std::fill(buf.begin(), buf.end(), uint8_t(0));
-        tmp.compositeInto(-1, area, buf.data(), static_cast<std::ptrdiff_t>(area.w) * 4);
         Layer nl;
         nl.name = img::arg(img::arg(img::translate("core", "%1 de %2"), effectName(e.kind)), src.name);
-        nl.pixels.writeRect(area, buf.data(), static_cast<std::ptrdiff_t>(area.w) * 4);
-        nl.pixels.pruneEmpty();
+        if (color.format.plainRgb8()) {
+            std::fill(buf.begin(), buf.end(), uint8_t(0));
+            tmp.compositeInto(-1, area, buf.data(), static_cast<std::ptrdiff_t>(area.w) * 4);
+            nl.pixels.writeRect(area, buf.data(), static_cast<std::ptrdiff_t>(area.w) * 4);
+            nl.pixels.pruneEmpty();
+        } else {
+            nl.pixels = tmp.nativePixels(area, false);
+        }
         nl.blend = e.blend;
         nl.opacity = static_cast<uint8_t>(std::lround(std::clamp(e.opacity, 0.f, 1.f) * 255));
         nl.depth = src.depth;
@@ -234,10 +401,12 @@ bool Document::removeLayer(int i)
     if (i < 0 || i >= layerCount()) return false;
     const int s = subtreeStart(i);
     if (i - s + 1 >= layerCount()) return false; // il reste toujours un calque
+    const ClipGroup before = clipGroupOf(i);
     layers_.erase(layers_.begin() + s, layers_.begin() + i + 1);
     // Le calque qui était au-dessus du bloc devient actif (ou le plus haut s'il n'y en avait pas)
     active_ = std::clamp(s, 0, layerCount() - 1);
     clearSelected();
+    settleClipped(-1, before);
     return true;
 }
 
@@ -264,6 +433,15 @@ bool Document::moveLayer(int from, int to)
 }
 
 int Document::moveSubtree(int i, int at, int newDepth)
+{
+    if (i < 0 || i >= layerCount()) return -1;
+    const ClipGroup before = clipGroupOf(i);
+    const int to = moveBlock(i, at, newDepth);
+    if (to >= 0) settleClipped(to, before);
+    return to;
+}
+
+int Document::moveBlock(int i, int at, int newDepth)
 {
     if (i < 0 || i >= layerCount() || newDepth < 0) return -1;
     const int s = subtreeStart(i), count = i - s + 1;
@@ -462,9 +640,85 @@ bool Document::canMergeDown(int i) const
     return (down.hasPixels() || down.fill) && depth(i - 1) == depth(i);
 }
 
+Document Document::with(std::vector<Layer> layers) const
+{
+    Document d(w_, h_);
+    d.color = color;
+    d.light = light;
+    d.layers_ = std::move(layers);
+    d.active_ = 0;
+    return d;
+}
+
+namespace {
+
+// Ce que peignent des calques, effets et contours compris, au-delà du document aussi
+Rect paintedBounds(const std::vector<Layer>& layers, Rect canvas)
+{
+    Rect area;
+    int margin = 0;
+    for (const Layer& l : layers) {
+        if (!l.visible) continue;
+        if (l.style && l.style->active()) margin = std::max(margin, effectsMargin(*l.style));
+        if (l.artboard) area = area.united(l.artboard->rect);
+        if (l.stroke && l.vmask)
+            if (const auto b = l.vmask->path.controlBounds()) {
+                const float m = strokeReach(*l.stroke);
+                const int x = static_cast<int>(std::floor((*b)[0] - m)), y = static_cast<int>(std::floor((*b)[1] - m));
+                area = area.united({x, y, static_cast<int>(std::ceil((*b)[2] + m)) - x, static_cast<int>(std::ceil((*b)[3] + m)) - y});
+            }
+        if (!l.group && !l.adjustment) area = area.united(l.fill ? canvas : l.bounds());
+    }
+    return area.empty() ? area : Rect{area.x - margin, area.y - margin, area.w + 2 * margin, area.h + 2 * margin};
+}
+
+} // namespace
+
+// Fusion vers le bas d'un document qui n'est pas en RVB 8 bits (PhotoCraft, merge_down et merged_group) : les calques
+// passent par le compositeur natif ; le style du calque du dessous reste appliqué au résultat
+bool Document::mergeDownNative(int i)
+{
+    const bool group = isGroup(i);
+    const int from = group ? subtreeStart(i) : i - 1;
+    std::vector<Layer> part(layers_.begin() + from, layers_.begin() + i + 1);
+    const int d = depth(i);
+    for (Layer& l : part) l.depth -= d;
+    Layer merged;
+    Layer& base = group ? part.back() : part.front();
+    merged.name = base.name;
+    merged.depth = d;
+    merged.visible = base.visible;
+    merged.locks = base.locks;
+    merged.color = base.color;
+    merged.clipped = group ? base.clipped : base.clipped && part.back().clipped;
+    merged.blend = base.blend == BlendMode::PassThrough ? BlendMode::Normal : base.blend;
+    merged.background = base.background;
+    merged.opacity = base.opacity;
+    base.opacity = 255;
+    if (group) {
+        merged.mask = base.mask;
+        base.mask.reset();
+    } else {
+        merged.fillOpacity = base.fillOpacity;
+        base.fillOpacity = 255;
+        merged.style = base.style;
+        base.style.reset();
+    }
+    base.visible = true;
+    base.clipped = false;
+    if (group) base.blend = BlendMode::Normal;
+    const Rect area = paintedBounds(part, bounds());
+    merged.pixels = with(std::move(part)).nativePixels(merged.background ? area.intersected(bounds()) : area, false);
+    layers_.erase(layers_.begin() + from, layers_.begin() + i + 1);
+    layers_.insert(layers_.begin() + from, std::move(merged));
+    active_ = from;
+    return true;
+}
+
 bool Document::mergeDown(int i)
 {
     if (!canMergeDown(i)) return false;
+    if (!color.format.plainRgb8()) return mergeDownNative(i);
     if (isGroup(i)) {
         // Le groupe devient un calque : son contenu fusionné (comme un groupe isolé), avec son masque
         const int s = subtreeStart(i);
@@ -556,6 +810,14 @@ void Document::flatten(std::string name)
     // Ce qui dépasse du document est perdu, comme dans Photoshop.
     Layer flat;
     flat.name = std::move(name);
+    if (!color.format.plainRgb8()) {
+        flat.pixels = nativePixels(bounds(), true);
+        flat.background = true;
+        layers_.clear();
+        layers_.push_back(std::move(flat));
+        active_ = 0;
+        return;
+    }
     std::vector<uint8_t> buf(static_cast<size_t>(kTile) * kTile * 4);
     for (int ty = 0; ty * kTile < h_; ++ty) {
         for (int tx = 0; tx * kTile < w_; ++tx) {
@@ -592,8 +854,10 @@ bool Document::mergeVisible()
     merged.locks = base.locks;
     merged.color = base.color;
     merged.background = base.background;
+    const bool native = !color.format.plainRgb8();
+    if (native) merged.pixels = nativePixels(bounds(), merged.background);
     std::vector<uint8_t> buf(static_cast<size_t>(kTile) * kTile * 4);
-    for (int ty = 0; ty * kTile < h_; ++ty)
+    for (int ty = 0; ty * kTile < h_ && !native; ++ty)
         for (int tx = 0; tx * kTile < w_; ++tx) {
             const Rect part = Rect{tx * kTile, ty * kTile, kTile, kTile}.intersected(bounds());
             std::fill(buf.begin(), buf.end(), uint8_t(0));
@@ -601,7 +865,7 @@ bool Document::mergeVisible()
             merged.pixels.writeRect(part, buf.data(), kTile * 4);
         }
     merged.pixels.pruneEmpty();
-    if (merged.background) fillBehind(merged, bounds(), {255, 255, 255, 255});
+    if (merged.background && !native) fillBehind(merged, bounds(), {255, 255, 255, 255});
     // Les entrées affichées partent (groupes compris) ; les masquées restent, remontées hors des groupes partis
     std::vector<Layer> out;
     int active = 0;
@@ -654,18 +918,20 @@ bool wrapPlane(Plane& p, Rect canvas, int dx, int dy)
     const int ox = ((dx % W) + W) % W, oy = ((dy % H) + H) % H;
     if (ox == 0 && oy == 0) return false;
     const Rect area = canvas.translated(-p.x, -p.y);
-    const size_t stride = static_cast<size_t>(W) * 4;
-    std::vector<uint8_t> in(stride * static_cast<size_t>(H)), out(in.size());
-    p.pixels.readRect(area, in.data(), static_cast<std::ptrdiff_t>(stride));
-    for (int y = 0; y < H; ++y) {
-        const int ty = (y + oy) % H;
-        const uint8_t* src = in.data() + static_cast<size_t>(y) * stride;
-        uint8_t* dst = out.data() + static_cast<size_t>(ty) * stride;
-        // Deux morceaux par ligne : [0, W − ox) va en ox, le reste revient au début
-        std::memcpy(dst + static_cast<size_t>(ox) * 4, src, static_cast<size_t>(W - ox) * 4);
-        std::memcpy(dst, src + static_cast<size_t>(W - ox) * 4, static_cast<size_t>(ox) * 4);
-    }
-    p.pixels.writeRect(area, out.data(), static_cast<std::ptrdiff_t>(stride));
+    withPixelKind(p.pixels, [&](auto kind) {
+        using T = typename decltype(kind)::T;
+        const size_t n = kind.n, stride = static_cast<size_t>(W) * n, left = static_cast<size_t>(W - ox) * n;
+        std::vector<T> in(stride * static_cast<size_t>(H)), out(in.size());
+        kind.copyFrom(p.pixels, area, in.data());
+        for (int y = 0; y < H; ++y) {
+            const T* src = in.data() + static_cast<size_t>(y) * stride;
+            T* dst = out.data() + static_cast<size_t>((y + oy) % H) * stride;
+            // Deux morceaux par ligne : [0, W − ox) va en ox, le reste revient au début
+            std::copy_n(src, left, dst + (stride - left));
+            std::copy_n(src + left, stride - left, dst);
+        }
+        kind.copyTo(p.pixels, area, out.data());
+    });
     p.pixels.pruneEmpty();
     return true;
 }
@@ -757,9 +1023,14 @@ void Document::composite(Rect r, uint8_t* out, std::ptrdiff_t stride) const
     const Rect full = r;
     r = r.intersected(bounds());
     if (r.empty()) return;
+    if (!color.format.plainRgb8() && color.format.mode != ColorMode::Multichannel) {
+        compositeProxy(r, out + (r.y - full.y) * stride + static_cast<std::ptrdiff_t>(r.x - full.x) * 4, stride);
+        return;
+    }
     uint8_t* origin = out + (r.y - full.y) * stride + static_cast<std::ptrdiff_t>(r.x - full.x) * 4;
     for (int y = 0; y < r.h; ++y) std::memset(origin + y * stride, 0, static_cast<size_t>(r.w) * 4);
     compositeInto(-1, r, origin, stride);
+    if (color.format.mode == ColorMode::Multichannel) printInks(*this, r, origin, stride, false); // l'image est dans ses couches
 }
 
 namespace {
@@ -767,6 +1038,8 @@ namespace {
 // sans son masque, puis les calques écrêtés (clip), puis le résultat reposé avec le mode, l'opacité et les
 // masques du réglage. Défini plus bas.
 void adjustClipBase(const Layer& l, Rect r, uint8_t* out, std::ptrdiff_t stride, Rect canvas, const std::function<void(uint8_t*, std::ptrdiff_t)>& clip);
+// Valeurs combinées des masques d'un calque sur r, ligne par ligne (vide : aucun masque). Défini plus bas.
+std::vector<uint8_t> layerMaskValues(const Layer& l, Rect r, Rect canvas);
 } // namespace
 
 // Fusionne dans out (le rectangle r du document, déjà initialisé) les enfants du groupe parent, du bas vers
@@ -886,6 +1159,24 @@ void Document::finishAdvanced(int i, Rect r, const uint8_t* before, uint8_t* out
     }
 }
 
+// Groupe écrêté dont les enfants agissent sur la base : en passe-transmission, avec un réglage à l'intérieur, et rien de ce
+// qui isole aussi un groupe non écrêté (PhotoCraft, clipped_group_passes_through)
+bool Document::clippedGroupPassesThrough(int i) const
+{
+    const Layer& l = layers_[static_cast<size_t>(i)];
+    if (!l.group || l.artboard || l.frame || l.blend != BlendMode::PassThrough || l.fillOpacity < 255 || (l.style && l.style->active()) ||
+        l.advanced.blendIfActive())
+        return false;
+    const std::function<bool(int)> holdsAdjustment = [&](int g) {
+        const std::vector<int> inside = childrenOf(g);
+        return std::any_of(inside.begin(), inside.end(), [&](int c) {
+            const Layer& cl = layers_[static_cast<size_t>(c)];
+            return cl.visible && (cl.adjustment || (cl.group && cl.blend == BlendMode::PassThrough && holdsAdjustment(c)));
+        });
+    };
+    return holdsAdjustment(i);
+}
+
 // Un enfant de la pile (children[k]) et ses calques écrêtés ; rend l'indice du dernier traité
 size_t Document::compositeChild(const std::vector<int>& children, size_t k, Rect r, uint8_t* out, std::ptrdiff_t stride) const
 {
@@ -901,34 +1192,56 @@ size_t Document::compositeChild(const std::vector<int>& children, size_t k, Rect
     const size_t first = k + 1;
     k = end - 1;
     if (!l.visible || l.opacity == 0) return k; // base masquée : ses calques écrêtés aussi
-    // Chaque calque écrêté posé sur buf en gardant son alpha (PhotoCraft, composite_atop)
+    // Chaque calque écrêté posé sur buf, pris comme opaque, en gardant son alpha (PhotoCraft, composite_atop)
     const auto clipAtop = [&](uint8_t* buf, std::ptrdiff_t ts, Rect area) {
-        std::vector<uint8_t> src(static_cast<size_t>(area.w) * area.h * 4);
-        std::vector<uint8_t> opaque(static_cast<size_t>(area.w) * 4);
+        const size_t pixels = static_cast<size_t>(area.w) * static_cast<size_t>(area.h);
+        std::vector<uint8_t> opaque(pixels * 4), src, before;
         for (size_t c = first; c < end; ++c) {
             const int ci = children[c];
             const Layer& cl = layers_[static_cast<size_t>(ci)];
             if (!cl.visible || cl.opacity == 0) continue;
-            if (cl.adjustment) {
+            const bool limited = cl.advanced.excluded || cl.advanced.blendIfActive();
+            if (cl.adjustment && !limited) {
                 applyAdjustmentLayer(cl, area, buf, ts, bounds());
                 continue;
             }
-            std::fill(src.begin(), src.end(), 0);
-            drawLayer(ci, area, src.data(), ts, 255, BlendMode::Normal);
-            for (int y = 0; y < area.h; ++y) {
-                uint8_t* b = buf + y * ts;
-                for (int x = 0; x < area.w; ++x) {
-                    const unsigned a = b[x * 4 + 3];
-                    for (int ch = 0; ch < 3; ++ch)
-                        opaque[static_cast<size_t>(x) * 4 + ch] = a ? static_cast<uint8_t>(std::min(255u, (b[x * 4 + ch] * 255u + a / 2) / a)) : 0;
-                    opaque[static_cast<size_t>(x) * 4 + 3] = 255;
+            for (size_t p = 0; p < pixels; ++p) {
+                const uint8_t* b = buf + p * 4;
+                const unsigned alpha = b[3];
+                for (size_t ch = 0; ch < 3; ++ch) opaque[p * 4 + ch] = alpha ? static_cast<uint8_t>(std::min(255u, (b[ch] * 255u + alpha / 2) / alpha)) : 0;
+                opaque[p * 4 + 3] = 255;
+            }
+            if (limited) before = opaque;
+            if (cl.adjustment) {
+                applyAdjustmentLayer(cl, area, opaque.data(), ts, bounds());
+            } else if (clippedGroupPassesThrough(ci)) {
+                // Groupe en passe-transmission qui contient un réglage : ses enfants agissent sur la base, puis
+                // l'opacité et les masques du groupe dosent le résultat (PhotoCraft, #12612)
+                src = opaque;
+                {
+                    const IsolatedScope scope(true);
+                    compositeInto(ci, area, src.data(), ts);
                 }
-                blendRow(opaque.data(), src.data() + y * ts, area.w, cl.opacity, cl.blend, area.x, area.y + y);
-                for (int x = 0; x < area.w; ++x) {
-                    const uint8_t a = b[x * 4 + 3];
-                    if (a == 0) continue;
-                    for (int ch = 0; ch < 3; ++ch) b[x * 4 + ch] = mul255(opaque[static_cast<size_t>(x) * 4 + ch], a);
+                const std::vector<uint8_t> masks = layerMaskValues(cl, area, bounds());
+                for (size_t p = 0; p < pixels; ++p) {
+                    const unsigned f = mul255(cl.opacity, masks.empty() ? 255u : masks[p]), keep = 255 - mul255(f, src[p * 4 + 3]);
+                    for (size_t ch = 0; ch < 3; ++ch)
+                        opaque[p * 4 + ch] = static_cast<uint8_t>(std::min(255u, unsigned(mul255(opaque[p * 4 + ch], keep)) + mul255(src[p * 4 + ch], f)));
                 }
+            } else if ((cl.style && cl.style->active()) || (!cl.advanced.transparencyShapes && fillIsSpecial(cl.blend))) {
+                // Ses effets se fondent sur la base ; un mode spécial sans « Les calques transparents définissent la
+                // forme » y prend l'alpha du calque comme opacité de fond : comme le même calque non écrêté
+                drawLayer(ci, area, opaque.data(), ts, cl.opacity, cl.blend);
+            } else {
+                src.assign(pixels * 4, 0);
+                drawLayer(ci, area, src.data(), ts, 255, BlendMode::Normal);
+                for (int y = 0; y < area.h; ++y) blendRow(opaque.data() + y * ts, src.data() + y * ts, area.w, cl.opacity, cl.blend, area.x, area.y + y);
+            }
+            if (limited) finishAdvanced(ci, area, before.data(), opaque.data(), ts);
+            for (size_t p = 0; p < pixels; ++p) {
+                uint8_t* b = buf + p * 4;
+                if (b[3] == 0) continue;
+                for (size_t ch = 0; ch < 3; ++ch) b[ch] = mul255(opaque[p * 4 + ch], b[3]);
             }
         }
     };
@@ -1017,6 +1330,18 @@ private:
     const LayerMask* pixel_ = nullptr;
     std::vector<uint8_t> vector_, values_;
 };
+
+std::vector<uint8_t> layerMaskValues(const Layer& l, Rect r, Rect canvas)
+{
+    MaskRows rows(l, r, canvas);
+    if (!rows.any()) return {};
+    std::vector<uint8_t> out;
+    for (int y = 0; y < r.h; ++y) {
+        const uint8_t* m = rows.row(r.y + y);
+        out.insert(out.end(), m, m + r.w);
+    }
+    return out;
+}
 
 // Un calque de réglage appliqué à out, dosé par son opacité et ses masques
 void adjustWithMasks(const Layer& l, MaskRows& masks, Rect r, uint8_t* out, std::ptrdiff_t stride)
@@ -1143,12 +1468,11 @@ void Document::knockout(int i, Rect r, const uint8_t* target, uint8_t* out, std:
     }
 }
 
-std::vector<uint8_t> vectorMaskCoverage(const VectorMask& m, Rect r, Rect canvas)
+std::vector<float> vectorMaskCoverageExact(const VectorMask& m, Rect r, Rect canvas)
 {
-    std::vector<uint8_t> out(static_cast<size_t>(std::max(r.w, 0)) * static_cast<size_t>(std::max(r.h, 0)));
+    std::vector<float> out(static_cast<size_t>(std::max(r.w, 0)) * static_cast<size_t>(std::max(r.h, 0)));
     const float d = std::isfinite(m.density) ? std::clamp(m.density, 0.f, 1.f) : 1.f;
     const auto dens = [d](float v) { return 1.f - d * (1.f - v); };
-    const auto toByte = [](float v) { return static_cast<uint8_t>(std::lround(std::clamp(v, 0.f, 1.f) * 255.f)); };
     // Couverture du tracé (inversée au besoin) puis densité, sur le rectangle a
     const auto cover = [&](Rect a) {
         std::vector<float> c;
@@ -1164,8 +1488,8 @@ std::vector<uint8_t> vectorMaskCoverage(const VectorMask& m, Rect r, Rect canvas
     if (out.empty()) return out;
     const float sigma = featherSigma(m.feather);
     if (sigma <= 0 || m.path.empty()) {
-        const std::vector<float> c = cover(r);
-        for (size_t i = 0; i < out.size(); ++i) out[i] = toByte(c[i]);
+        out = cover(r);
+        for (float& v : out) v = std::clamp(v, 0.f, 1.f);
         return out;
     }
     // Contour progressif (PhotoCraft, masks::build_mask) : la couverture sur r élargie de la portée du flou, bornée par
@@ -1182,9 +1506,17 @@ std::vector<uint8_t> vectorMaskCoverage(const VectorMask& m, Rect r, Rect canvas
         const int sy = std::clamp(r.y + y, a.y, a.bottom() - 1) - a.y;
         for (int x = 0; x < r.w; ++x) {
             const int sx = std::clamp(r.x + x, a.x, a.right() - 1) - a.x;
-            out[static_cast<size_t>(y) * static_cast<size_t>(r.w) + static_cast<size_t>(x)] = toByte(c[static_cast<size_t>(sy) * static_cast<size_t>(a.w) + static_cast<size_t>(sx)]);
+            out[static_cast<size_t>(y) * static_cast<size_t>(r.w) + static_cast<size_t>(x)] = std::clamp(c[static_cast<size_t>(sy) * static_cast<size_t>(a.w) + static_cast<size_t>(sx)], 0.f, 1.f);
         }
     }
+    return out;
+}
+
+std::vector<uint8_t> vectorMaskCoverage(const VectorMask& m, Rect r, Rect canvas)
+{
+    const std::vector<float> v = vectorMaskCoverageExact(m, r, canvas);
+    std::vector<uint8_t> out(v.size());
+    for (size_t i = 0; i < v.size(); ++i) out[i] = static_cast<uint8_t>(std::lround(v[i] * 255.f));
     return out;
 }
 
@@ -1197,47 +1529,60 @@ int Document::styleMargin() const
     return m;
 }
 
-Rect Document::styleFrame(int i) const
+Rect Document::styleFrame(int i, bool opaque) const
 {
     // Cadre serré des pixels (gardé par identifiant du calque et tuiles, le calcul parcourt tout le calque)
     struct Entry {
         std::vector<const void*> tiles;
         int x, y;
-        Rect frame;
+        Rect frame, opaque;
     };
     static std::mutex lock;
     static std::unordered_map<uint64_t, Entry> cache;
     const Layer& l = layers_[static_cast<size_t>(i)];
     if (l.group) {
+        // Un masque qui révèle tout, sans pixels : les effets du groupe s'étendent sur tout le document, comme dans
+        // Photoshop (PhotoCraft, effects_frame)
+        if (l.mask && l.mask->enabled && l.mask->outside() == 255 && l.mask->pixels.tiles().empty()) return bounds();
         Rect f;
         for (int k = subtreeStart(i); k < i; ++k)
             if (!layers_[static_cast<size_t>(k)].group) f = f.united(styleFrame(k));
         return f.empty() ? bounds() : f;
     }
     if (l.fill) return fillFrame(l, bounds());
+    // Le cadre à demi opaque ne vaut que pour un calque de pixels (PhotoCraft gradient_overlay_frame_in)
     std::vector<const void*> tiles;
     for (const auto& [key, t] : l.pixels.tiles()) tiles.push_back(t.get());
     {
         const std::lock_guard g(lock);
-        if (const auto it = cache.find(l.uid); it != cache.end() && it->second.tiles == tiles && it->second.x == l.x && it->second.y == l.y) return it->second.frame;
+        if (const auto it = cache.find(l.uid); it != cache.end() && it->second.tiles == tiles && it->second.x == l.x && it->second.y == l.y) return opaque ? it->second.opaque : it->second.frame;
     }
-    int x0 = INT32_MAX, y0 = INT32_MAX, x1 = INT32_MIN, y1 = INT32_MIN;
+    // Les pixels visibles, et ceux d'au moins la moitié de l'opacité
+    struct Box {
+        int x0 = INT32_MAX, y0 = INT32_MAX, x1 = INT32_MIN, y1 = INT32_MIN;
+        void add(int x, int y)
+        {
+            x0 = std::min(x0, x);
+            x1 = std::max(x1, x + 1);
+            y0 = std::min(y0, y);
+            y1 = std::max(y1, y + 1);
+        }
+        Rect rect(const Layer& at) const { return x0 > x1 ? Rect{} : Rect{x0 + at.x, y0 + at.y, x1 - x0, y1 - y0}; }
+    } visible, half;
     for (const auto& [key, t] : l.pixels.tiles()) {
         const int ox = tileKeyX(key) * kTile, oy = tileKeyY(key) * kTile;
         for (int y = 0; y < kTile; ++y)
             for (int x = 0; x < kTile; ++x)
-                if (t->at(x, y)[3]) {
-                    x0 = std::min(x0, ox + x);
-                    x1 = std::max(x1, ox + x + 1);
-                    y0 = std::min(y0, oy + y);
-                    y1 = std::max(y1, oy + y + 1);
+                if (const uint8_t a = t->at(x, y)[3]) {
+                    visible.add(ox + x, oy + y);
+                    if (a >= 128) half.add(ox + x, oy + y);
                 }
     }
-    const Rect f = x0 > x1 ? Rect{} : Rect{x0 + l.x, y0 + l.y, x1 - x0, y1 - y0};
+    const Rect f = visible.rect(l), solid = half.rect(l);
     const std::lock_guard g(lock);
     if (cache.size() > 4096) cache.clear();
-    cache[l.uid] = {std::move(tiles), l.x, l.y, f};
-    return f;
+    cache[l.uid] = {std::move(tiles), l.x, l.y, f, solid};
+    return opaque ? solid : f;
 }
 
 int Document::hiddenMasks(const Layer& l) const
@@ -1321,7 +1666,7 @@ LayerSig layerSig(const Layer& l)
 // Cartes des effets d'un calque, gardées d'une tuile à l'autre : le style, la zone et l'empreinte des calques qui
 // font son contenu (le calque, ses enfants, ses calques écrêtés)
 struct StyleMapsEntry {
-    uint64_t uid = 0;
+    uint64_t uid = 0, kind = 0;
     bool clipBase = false;
     Rect area, frame, canvas;
     std::vector<uint8_t> style;
@@ -1331,10 +1676,79 @@ struct StyleMapsEntry {
 
 } // namespace
 
+std::optional<Rect> Document::styleGradientBox(int i) const
+{
+    // Une Incrustation en dégradé alignée sur un calque de pixels s'étend sur ses pixels d'au moins 50 % d'opacité
+    // (PhotoCraft, gradient_overlay_frame_in)
+    const Layer& l = layers_[static_cast<size_t>(i)];
+    if (l.group || l.fill || l.text || l.smart || !l.advanced.transparencyShapes || color.format.sample == SampleType::F32) return std::nullopt;
+    const Rect solid = styleFrame(i, true);
+    return solid.empty() ? std::nullopt : std::optional<Rect>(solid);
+}
+
+std::shared_ptr<const EffectMaps> Document::styleMaps(int i, const std::vector<int>& clipRun, Rect frame, Rect r, uint64_t kind,
+                                                      const std::function<std::shared_ptr<const EffectMaps>(Rect, Rect)>& make) const
+{
+    const Layer& l = layers_[static_cast<size_t>(i)];
+    const bool clipBase = !clipRun.empty(), overrideShape = !l.advanced.transparencyShapes;
+    // Les effets d'un pixel viennent de la forme à moins de leur portée : ils sont calculés une fois sur le calque
+    // agrandi de cette portée et gardés pour les rectangles suivants (sans quoi chaque tuile refait les ombres,
+    // lueurs et distances de tout son voisinage)
+    // La zone des cartes : la forme et la portée des effets (effectsMargin compte déjà deux pixels de plus)
+    const Rect extent = overrideShape || frame.empty() ? bounds() : frame;
+    const int reach = effectsMargin(*l.style);
+    const Rect area{extent.x - reach, extent.y - reach, extent.w + 2 * reach, extent.h + 2 * reach};
+    // Loin de la forme, le style ne peint rien (le calque y est transparent, ses effets ne l'atteignent pas)
+    if (area.intersected(r).empty()) return nullptr;
+    // L'empreinte des calques du contenu : sans redessiner la zone, on sait si les cartes gardées valent encore
+    std::vector<LayerSig> layers;
+    const auto addSubtree = [&](int k) {
+        for (int j = subtreeStart(k); j <= k; ++j) layers.push_back(layerSig(layers_[static_cast<size_t>(j)]));
+    };
+    addSubtree(i);
+    for (int c : clipRun) addSubtree(c);
+    // Le style et l'éclairage global (encodeStyle ne l'écrit pas)
+    std::vector<uint8_t> style = encodeStyle(*l.style);
+    const std::vector<uint8_t> lit = encodeLight(light);
+    style.insert(style.end(), lit.begin(), lit.end());
+    static std::mutex lock;
+    static std::vector<std::shared_ptr<StyleMapsEntry>> cache;
+    std::shared_future<std::shared_ptr<const EffectMaps>> maps;
+    std::promise<std::shared_ptr<const EffectMaps>> made;
+    bool compute = false;
+    {
+        const std::lock_guard g(lock);
+        for (const auto& e : cache)
+            if (e->uid == l.uid && e->kind == kind && e->clipBase == clipBase && e->area == area && e->frame == frame && e->canvas == bounds() && e->style == style &&
+                e->layers == layers) {
+                maps = e->maps;
+                break;
+            }
+        if (!maps.valid()) {
+            auto e = std::make_shared<StyleMapsEntry>();
+            *e = {l.uid, kind, clipBase, area, frame, bounds(), style, std::move(layers), made.get_future().share()};
+            maps = e->maps;
+            // Une entrée par calque, et peu de calques : la mémoire d'une grande zone compte
+            std::erase_if(cache, [&](const auto& c) { return c->uid == l.uid && c->kind == kind && c->clipBase == clipBase; });
+            if (cache.size() >= 6) cache.erase(cache.begin());
+            cache.push_back(std::move(e));
+            compute = true;
+        }
+    }
+    if (compute) {
+        // Cette tuile calcule ; les autres l'attendent
+        try {
+            made.set_value(make(area, frame));
+        } catch (...) {
+            made.set_exception(std::current_exception());
+        }
+    }
+    return maps.get();
+}
+
 void Document::compositeStyled(int i, const std::function<void(Rect, uint8_t*)>& render, const std::vector<int>& clipRun, BlendMode blend, uint8_t opacity,
                                uint8_t* out, std::ptrdiff_t stride, Rect r) const
 {
-    const bool clipBase = !clipRun.empty();
     // Règles de PhotoCraft : sans « Les calques transparents définissent la forme », les effets couvrent tout le
     // calque (ses masques) ; un masque qui masque les effets s'applique au calque et à ses effets finis
     const Layer& l = layers_[static_cast<size_t>(i)];
@@ -1357,66 +1771,17 @@ void Document::compositeStyled(int i, const std::function<void(Rect, uint8_t*)>&
     }
     const BlendMode mode = blend == BlendMode::PassThrough ? BlendMode::Normal : blend;
     const Rect frame = styleFrame(i);
-
-    // Les effets d'un pixel viennent de la forme à moins de leur portée : ils sont calculés une fois sur le calque
-    // agrandi de cette portée et gardés pour les rectangles suivants (sans quoi chaque tuile refait les ombres,
-    // lueurs et distances de tout son voisinage)
-    // La zone des cartes : la forme et la portée des effets (effectsMargin compte déjà deux pixels de plus)
-    const Rect extent = overrideShape || frame.empty() ? bounds() : frame;
-    const int reach = effectsMargin(*l.style);
-    const Rect area{extent.x - reach, extent.y - reach, extent.w + 2 * reach, extent.h + 2 * reach};
-    // Loin de la forme, le style ne peint rien (le calque y est transparent, ses effets ne l'atteignent pas)
-    if (!area.intersected(r).empty()) {
-        // L'empreinte des calques du contenu : sans redessiner la zone, on sait si les cartes gardées valent encore
-        std::vector<LayerSig> layers;
-        const auto addSubtree = [&](int k) {
-            for (int j = subtreeStart(k); j <= k; ++j) layers.push_back(layerSig(layers_[static_cast<size_t>(j)]));
-        };
-        addSubtree(i);
-        for (int c : clipRun) addSubtree(c);
-        // Le style et l'éclairage global (encodeStyle ne l'écrit pas)
-        std::vector<uint8_t> style = encodeStyle(*l.style);
-        const std::vector<uint8_t> lit = encodeLight(light);
-        style.insert(style.end(), lit.begin(), lit.end());
-        static std::mutex lock;
-        static std::vector<std::shared_ptr<StyleMapsEntry>> cache;
-        std::shared_future<std::shared_ptr<const EffectMaps>> maps;
-        std::promise<std::shared_ptr<const EffectMaps>> made;
-        bool compute = false;
-        {
-            const std::lock_guard g(lock);
-            for (const auto& e : cache)
-                if (e->uid == l.uid && e->clipBase == clipBase && e->area == area && e->frame == frame && e->canvas == bounds() && e->style == style &&
-                    e->layers == layers) {
-                    maps = e->maps;
-                    break;
-                }
-            if (!maps.valid()) {
-                auto e = std::make_shared<StyleMapsEntry>();
-                *e = {l.uid, clipBase, area, frame, bounds(), style, std::move(layers), made.get_future().share()};
-                maps = e->maps;
-                // Une entrée par calque, et peu de calques : la mémoire d'une grande zone compte
-                std::erase_if(cache, [&](const auto& c) { return c->uid == l.uid && c->clipBase == clipBase; });
-                if (cache.size() >= 6) cache.erase(cache.begin());
-                cache.push_back(std::move(e));
-                compute = true;
-            }
-        }
-        if (compute) {
-            // Cette tuile calcule ; les autres l'attendent
-            try {
-                std::vector<uint8_t> content(static_cast<size_t>(area.w) * area.h * 4, 0);
-                render(area, content.data());
-                const std::vector<uint8_t> shape = shapeOn(area);
-                made.set_value(computeEffectMaps(*l.style, light, content.data(), area, frame, shape.empty() ? nullptr : shape.data()));
-            } catch (...) {
-                made.set_exception(std::current_exception());
-            }
-        }
-        const auto tile = cropEffectMaps(*maps.get(), r);
+    const auto make = [&](Rect area, Rect on) {
+        std::vector<uint8_t> content(static_cast<size_t>(area.w) * area.h * 4, 0);
+        render(area, content.data());
+        const std::vector<uint8_t> shape = shapeOn(area);
+        return computeEffectMaps(*l.style, light, content.data(), area, on, shape.empty() ? nullptr : shape.data());
+    };
+    if (const auto maps = styleMaps(i, clipRun, frame, r, 0, make)) {
+        const auto tile = cropEffectMaps(*maps, r);
         std::vector<uint8_t> local(static_cast<size_t>(r.w) * r.h * 4, 0);
         render(r, local.data());
-        paintEffects(*tile, *l.style, mode, opacity, l.fillOpacity, local.data(), frame, bounds(), out, stride, r, overrideShape, l.advanced.blendInterior);
+        paintEffects(*tile, *l.style, mode, opacity, l.fillOpacity, local.data(), frame, bounds(), out, stride, r, overrideShape, l.advanced.blendInterior, styleGradientBox(i));
     }
     if (!hidden) return;
     MaskRows hide(l, r, bounds(), hidden);
@@ -1596,10 +1961,38 @@ void Document::drawLayer(int i, Rect r, uint8_t* out, std::ptrdiff_t stride, uin
     }
 }
 
+Layer& Document::tagged(Layer& l) const
+{
+    const std::shared_ptr<const DocumentColor>& had = l.pixels.color();
+    if (color.format.plainRgb8()) {
+        if (had) l.pixels.setColor(nullptr);
+        return l;
+    }
+    if (had && *had == color) return l;
+    // La même description pour tous les calques
+    for (const Layer& o : layers_)
+        if (o.pixels.color() && *o.pixels.color() == color) {
+            l.pixels.setColor(o.pixels.color());
+            return l;
+        }
+    l.pixels.setColor(std::make_shared<const DocumentColor>(color));
+    return l;
+}
+
 Rect fillFrame(const Layer& l, Rect canvas)
 {
     // « Aligner sur le calque » : la zone que montre un masque qui cache tout le reste (PhotoCraft, fill_frame)
-    if (!l.fill || !l.fill->align || !l.mask || !l.mask->enabled || l.mask->outside() != 0) return canvas;
+    if (!l.fill || !l.fill->align) return canvas;
+    // et le cadre du tracé d'un masque vectoriel ou d'une forme
+    const auto withPath = [&l](Rect frame) {
+        if (!l.vmask || !l.vmask->enabled || l.vmask->inverted) return frame;
+        const auto c = l.vmask->path.controlBounds();
+        if (!c) return frame;
+        const int x0 = static_cast<int>(std::floor((*c)[0])), y0 = static_cast<int>(std::floor((*c)[1]));
+        const Rect b = Rect{x0, y0, static_cast<int>(std::ceil((*c)[2])) - x0, static_cast<int>(std::ceil((*c)[3])) - y0}.intersected(frame);
+        return b.empty() ? frame : b;
+    };
+    if (!l.mask || !l.mask->enabled || l.mask->outside() != 0) return withPath(canvas);
     Rect b;
     for (const auto& [key, t] : l.mask->pixels.tiles()) {
         const int x0 = tileKeyX(key) * kTile + l.mask->x, y0 = tileKeyY(key) * kTile + l.mask->y;
@@ -1615,7 +2008,7 @@ Rect fillFrame(const Layer& l, Rect canvas)
         if (maxX >= 0) b = b.united({x0 + minX, y0 + minY, maxX - minX + 1, maxY - minY + 1});
     }
     b = b.intersected(canvas);
-    return b.empty() ? canvas : b;
+    return withPath(b.empty() ? canvas : b);
 }
 
 void rasterizeShapeStroke(Layer& l)
@@ -1632,6 +2025,17 @@ void rasterizeShapeStroke(Layer& l)
     const int x0 = static_cast<int>(std::floor((*cb)[0] - reach)), y0 = static_cast<int>(std::floor((*cb)[1] - reach));
     const Rect b{x0, y0, static_cast<int>(std::ceil((*cb)[2] + reach)) - x0, static_cast<int>(std::ceil((*cb)[3] + reach)) - y0};
     const std::vector<float> cov = strokeCoverage(vm->path, st, b);
+    if (const std::shared_ptr<const DocumentColor> c = l.pixels.color()) {
+        const std::array<float, 3> v = documentRgb(c.get(), {std::clamp(st.color[0], 0.f, 1.f), std::clamp(st.color[1], 0.f, 1.f), std::clamp(st.color[2], 0.f, 1.f)});
+        const Rect local = b.translated(-l.x, -l.y);
+        std::vector<PxF> px(cov.size());
+        readRgba(l.pixels, c.get(), local, px.front().data());
+        const std::vector<PxF> before = px;
+        for (size_t i = 0; i < px.size(); ++i)
+            if (const float a = std::clamp(cov[i] * st.opacity, 0.f, 1.f); a > 0.f) px[i] = compositeExact(BlendMode::Normal, px[i], {v[0], v[1], v[2], a}, 1.f, BlendSpace::of(c->format));
+        writeRgba(l.pixels, c.get(), local, px.front().data(), before.front().data());
+        return;
+    }
     Layer paint;
     std::vector<uint8_t> row(static_cast<size_t>(b.w) * 4);
     for (int y = 0; y < b.h; ++y) {
@@ -1651,8 +2055,21 @@ void rasterizeFill(Layer& l, Rect canvas)
     if (!l.fill) return;
     const Rect frame = fillFrame(l, canvas);
     std::vector<uint8_t> row(static_cast<size_t>(canvas.w) * 4);
+    const std::shared_ptr<const DocumentColor> c = l.pixels.color();
     l.pixels = TileBuffer();
     l.x = l.y = 0;
+    if (c) {
+        l.pixels.setColor(c);
+        std::vector<float> px;
+        for (int y = canvas.y; y < canvas.bottom(); y += kTile) {
+            const Rect band = Rect{canvas.x, y, canvas.w, kTile}.intersected(canvas);
+            px.resize(static_cast<size_t>(band.w) * static_cast<size_t>(band.h) * static_cast<size_t>(c->format.channels()));
+            fillNative(l, canvas, *c, band, px.data());
+            writeNative(l.pixels, *c, band, px.data());
+        }
+        l.fill.reset();
+        return;
+    }
     for (int y = canvas.y; y < canvas.bottom(); ++y) {
         renderFillRow(*l.fill, frame, canvas.x, y, canvas.w, row.data());
         l.pixels.writeRect({canvas.x, y, canvas.w, 1}, row.data(), canvas.w * 4);

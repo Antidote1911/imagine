@@ -6,87 +6,89 @@
 #include <cmath>
 
 #include <QCoreApplication>
+#include <QFontDatabase>
+#include <QGuiApplication>
+#include <QSettings>
 
 #include <algorithm>
 #include <array>
 
 namespace {
 
-#define T(text) QT_TRANSLATE_NOOP("Tools", text)
+// Noms du catalogue français de PhotoCraft. QT_TRANSLATE_NOOP en toutes lettres : lupdate ne suit pas une macro
 const std::array kTools{
-    ToolInfo{Tool::Move, T("Outil Déplacement"), "move", 'V', true},
-    ToolInfo{Tool::Artboard, T("Outil Plan de travail"), "frame", 'V', true},
-    ToolInfo{Tool::RectMarquee, T("Outil Rectangle de sélection"), "square-dashed", 'M', true},
-    ToolInfo{Tool::EllipseMarquee, T("Outil Ellipse de sélection"), "circle-dashed", 'M', true},
-    ToolInfo{Tool::SingleRowMarquee, T("Outil Rectangle de sélection 1 rangée"), "grip-horizontal", 0, true},
-    ToolInfo{Tool::SingleColumnMarquee, T("Outil Rectangle de sélection 1 colonne"), "grip-vertical", 0, true},
-    ToolInfo{Tool::Lasso, T("Outil Lasso"), "lasso", 'L', true},
-    ToolInfo{Tool::PolygonLasso, T("Outil Lasso polygonal"), "pentagon", 'L', true},
-    ToolInfo{Tool::MagneticLasso, T("Outil Lasso magnétique"), "magnet", 'L', true},
-    ToolInfo{Tool::SelectionBrush, T("Outil Pinceau de sélection"), "lasso-select", 'L', true},
-    ToolInfo{Tool::ObjectSelection, T("Outil Sélection d'objet"), "square-dashed-mouse-pointer", 'W', true},
-    ToolInfo{Tool::QuickSelection, T("Outil Sélection rapide"), "scan", 'W', true},
-    ToolInfo{Tool::MagicWand, T("Outil Baguette magique"), "wand", 'W', true},
-    ToolInfo{Tool::Crop, T("Outil Recadrage"), "crop", 'C', true},
-    ToolInfo{Tool::PerspectiveCrop, T("Outil Correction de perspective par recadrage"), "ratio", 'C', true},
-    ToolInfo{Tool::Slice, T("Outil Tranche"), "slice", 'C', true},
-    ToolInfo{Tool::SliceSelect, T("Outil Sélection de tranche"), "slice", 'C', true},
-    ToolInfo{Tool::Frame, T("Outil Image"), "frame", 'K', true},
-    ToolInfo{Tool::Eyedropper, T("Outil Pipette"), "pipette", 'I', true},
-    ToolInfo{Tool::ColorSampler, T("Outil Echantillonnage de couleur"), "crosshair", 'I', true},
-    ToolInfo{Tool::Ruler, T("Outil Règle"), "ruler", 'I', true},
-    ToolInfo{Tool::Note, T("Outil Annotation"), "sticky-note", 'I', true},
-    ToolInfo{Tool::Count, T("Outil Comptage"), "hash", 'I', true},
-    ToolInfo{Tool::SpotHealing, T("Outil Correcteur localisé"), "bandage", 'J', true},
-    ToolInfo{Tool::Remove, T("Outil Supprimer"), "sparkles", 'J', true},
-    ToolInfo{Tool::Healing, T("Outil Correcteur"), "bandage", 'J', true},
-    ToolInfo{Tool::Patch, T("Outil Pièce"), "puzzle", 'J', true},
-    ToolInfo{Tool::ContentAwareMove, T("Outil Déplacement basé sur le contenu"), "move-diagonal", 'J', true},
-    ToolInfo{Tool::RedEye, T("Outil Œil rouge"), "eye", 'J', true},
-    ToolInfo{Tool::Brush, T("Outil Pinceau"), "brush", 'B', true},
-    ToolInfo{Tool::Pencil, T("Outil Crayon"), "pencil", 'B', true},
-    ToolInfo{Tool::ColorReplacement, T("Outil Remplacement de couleur"), "palette", 'B', true},
-    ToolInfo{Tool::MixerBrush, T("Outil Pinceau mélangeur"), "paintbrush", 'B', true},
-    ToolInfo{Tool::AdjustmentBrush, T("Outil Pinceau de réglage"), "sliders-horizontal", 'B', true},
-    ToolInfo{Tool::CloneStamp, T("Outil Tampon de duplication"), "stamp", 'S', true},
-    ToolInfo{Tool::PatternStamp, T("Outil Tampon de motif"), "stamp", 'S', true},
-    ToolInfo{Tool::HistoryBrush, T("Outil Forme d'historique"), "history", 'Y', true},
-    ToolInfo{Tool::ArtHistoryBrush, T("Outil Forme d'historique artistique"), "history", 'Y', true},
-    ToolInfo{Tool::Eraser, T("Outil Gomme"), "eraser", 'E', true},
-    ToolInfo{Tool::BackgroundEraser, T("Outil Gomme d'arrière-plan"), "eraser", 'E', true},
-    ToolInfo{Tool::MagicEraser, T("Outil Gomme magique"), "eraser", 'E', true},
-    ToolInfo{Tool::Gradient, T("Outil Dégradé"), "blend", 'G', true},
-    ToolInfo{Tool::PaintBucket, T("Outil Pot de peinture"), "paint-bucket", 'G', true},
-    ToolInfo{Tool::Blur, T("Outil Goutte d'eau"), "droplet", 0, true},
-    ToolInfo{Tool::Sharpen, T("Outil Netteté"), "triangle", 0, true},
-    ToolInfo{Tool::Smudge, T("Outil Doigt"), "pointer", 0, true},
-    ToolInfo{Tool::Dodge, T("Outil Densité -"), "sun", 'O', true},
-    ToolInfo{Tool::Burn, T("Outil Densité +"), "flame", 'O', true},
-    ToolInfo{Tool::Sponge, T("Outil Eponge"), "droplets", 'O', true},
-    ToolInfo{Tool::Pen, T("Outil Plume"), "pen-tool", 'P', true},
-    ToolInfo{Tool::FreeformPen, T("Outil Plume libre"), "pen-line", 'P', true},
-    ToolInfo{Tool::CurvaturePen, T("Outil Plume de courbure"), "spline", 'P', true},
-    ToolInfo{Tool::AddAnchorPoint, T("Outil Ajout de point d'ancrage"), "plus", 0, true},
-    ToolInfo{Tool::DeleteAnchorPoint, T("Outil Suppression de point d'ancrage"), "minus", 0, true},
-    ToolInfo{Tool::ConvertPoint, T("Outil Conversion de point"), "chevron-up", 0, true},
-    ToolInfo{Tool::Type, T("Outil Texte horizontal"), "type", 'T', true},
-    ToolInfo{Tool::VerticalType, T("Outil Texte vertical"), "type", 'T', true},
-    ToolInfo{Tool::VerticalTypeMask, T("Outil Masque de texte vertical"), "type-outline", 'T', true},
-    ToolInfo{Tool::HorizontalTypeMask, T("Outil Masque de texte horizontal"), "type-outline", 'T', true},
-    ToolInfo{Tool::PathSelection, T("Outil Sélection de tracé"), "mouse-pointer-2", 'A', true},
-    ToolInfo{Tool::DirectSelection, T("Outil Sélection directe"), "mouse-pointer", 'A', true},
-    ToolInfo{Tool::Rectangle, T("Outil Rectangle"), "square", 'U', true},
-    ToolInfo{Tool::EllipseShape, T("Outil Ellipse"), "circle", 'U', true},
-    ToolInfo{Tool::Triangle, T("Outil Triangle"), "triangle", 'U', true},
-    ToolInfo{Tool::Polygon, T("Outil Polygone"), "hexagon", 'U', true},
-    ToolInfo{Tool::Star, T("Outil Etoile"), "star", 'U', true},
-    ToolInfo{Tool::Line, T("Outil Trait"), "slash", 'U', true},
-    ToolInfo{Tool::CustomShape, T("Outil Forme personnalisée"), "shapes", 'U', true},
-    ToolInfo{Tool::Hand, T("Outil Main"), "hand", 'H', true},
-    ToolInfo{Tool::RotateView, T("Outil Rotation de l'affichage"), "rotate-cw", 'R', true},
-    ToolInfo{Tool::Zoom, T("Outil Zoom"), "search", 'Z', true},
+    ToolInfo{Tool::Move, QT_TRANSLATE_NOOP("Tools", "Outil Déplacement"), "move", 'V', true},
+    ToolInfo{Tool::Artboard, QT_TRANSLATE_NOOP("Tools", "Outil Plan de travail"), "frame", 'V', true},
+    ToolInfo{Tool::RectMarquee, QT_TRANSLATE_NOOP("Tools", "Outil Sélection rectangulaire"), "square-dashed", 'M', true},
+    ToolInfo{Tool::EllipseMarquee, QT_TRANSLATE_NOOP("Tools", "Outil Sélection elliptique"), "circle-dashed", 'M', true},
+    ToolInfo{Tool::SingleRowMarquee, QT_TRANSLATE_NOOP("Tools", "Outil Sélection de ligne unique"), "grip-horizontal", 0, true},
+    ToolInfo{Tool::SingleColumnMarquee, QT_TRANSLATE_NOOP("Tools", "Outil Sélection de colonne unique"), "grip-vertical", 0, true},
+    ToolInfo{Tool::Lasso, QT_TRANSLATE_NOOP("Tools", "Outil Lasso"), "lasso", 'L', true},
+    ToolInfo{Tool::PolygonLasso, QT_TRANSLATE_NOOP("Tools", "Outil Lasso polygonal"), "pentagon", 'L', true},
+    ToolInfo{Tool::MagneticLasso, QT_TRANSLATE_NOOP("Tools", "Outil Lasso magnétique"), "magnet", 'L', true},
+    ToolInfo{Tool::SelectionBrush, QT_TRANSLATE_NOOP("Tools", "Outil Pinceau de sélection"), "lasso-select", 'L', true},
+    ToolInfo{Tool::ObjectSelection, QT_TRANSLATE_NOOP("Tools", "Outil Sélection d'objet"), "square-dashed-mouse-pointer", 'W', true},
+    ToolInfo{Tool::QuickSelection, QT_TRANSLATE_NOOP("Tools", "Outil Sélection rapide"), "scan", 'W', true},
+    ToolInfo{Tool::MagicWand, QT_TRANSLATE_NOOP("Tools", "Outil Baguette magique"), "wand", 'W', true},
+    ToolInfo{Tool::Crop, QT_TRANSLATE_NOOP("Tools", "Outil Recadrage"), "crop", 'C', true},
+    ToolInfo{Tool::PerspectiveCrop, QT_TRANSLATE_NOOP("Tools", "Outil Recadrage perspective"), "ratio", 'C', true},
+    ToolInfo{Tool::Slice, QT_TRANSLATE_NOOP("Tools", "Outil Tranche"), "slice", 'C', true},
+    ToolInfo{Tool::SliceSelect, QT_TRANSLATE_NOOP("Tools", "Outil Sélection de tranche"), "slice", 'C', true},
+    ToolInfo{Tool::Frame, QT_TRANSLATE_NOOP("Tools", "Outil Cadre"), "frame", 'K', true},
+    ToolInfo{Tool::Eyedropper, QT_TRANSLATE_NOOP("Tools", "Outil Pipette"), "pipette", 'I', true},
+    ToolInfo{Tool::ColorSampler, QT_TRANSLATE_NOOP("Tools", "Outil de prélèvement de couleur"), "crosshair", 'I', true},
+    ToolInfo{Tool::Ruler, QT_TRANSLATE_NOOP("Tools", "Outil Règle"), "ruler", 'I', true},
+    ToolInfo{Tool::Note, QT_TRANSLATE_NOOP("Tools", "Outil Note"), "sticky-note", 'I', true},
+    ToolInfo{Tool::Count, QT_TRANSLATE_NOOP("Tools", "Outil Compteur"), "hash", 'I', true},
+    ToolInfo{Tool::SpotHealing, QT_TRANSLATE_NOOP("Tools", "Outil Correcteur localisé"), "bandage", 'J', true},
+    ToolInfo{Tool::Remove, QT_TRANSLATE_NOOP("Tools", "Outil Retirer"), "sparkles", 'J', true},
+    ToolInfo{Tool::Healing, QT_TRANSLATE_NOOP("Tools", "Outil Pinceau correcteur"), "bandage", 'J', true},
+    ToolInfo{Tool::Patch, QT_TRANSLATE_NOOP("Tools", "Outil Pièce"), "puzzle", 'J', true},
+    ToolInfo{Tool::ContentAwareMove, QT_TRANSLATE_NOOP("Tools", "Outil Déplacement selon le contenu"), "move-diagonal", 'J', true},
+    ToolInfo{Tool::RedEye, QT_TRANSLATE_NOOP("Tools", "Outil Yeux rouges"), "eye", 'J', true},
+    ToolInfo{Tool::Brush, QT_TRANSLATE_NOOP("Tools", "Outil Pinceau"), "brush", 'B', true},
+    ToolInfo{Tool::Pencil, QT_TRANSLATE_NOOP("Tools", "Outil Crayon"), "pencil", 'B', true},
+    ToolInfo{Tool::ColorReplacement, QT_TRANSLATE_NOOP("Tools", "Outil Remplacement de couleur"), "palette", 'B', true},
+    ToolInfo{Tool::MixerBrush, QT_TRANSLATE_NOOP("Tools", "Outil Pinceau mélangeur"), "paintbrush", 'B', true},
+    ToolInfo{Tool::AdjustmentBrush, QT_TRANSLATE_NOOP("Tools", "Outil Pinceau de réglage"), "sliders-horizontal", 0, true},
+    ToolInfo{Tool::CloneStamp, QT_TRANSLATE_NOOP("Tools", "Outil Tampon de clonage"), "stamp", 'S', true},
+    ToolInfo{Tool::PatternStamp, QT_TRANSLATE_NOOP("Tools", "Outil Tampon de motif"), "stamp", 'S', true},
+    ToolInfo{Tool::HistoryBrush, QT_TRANSLATE_NOOP("Tools", "Outil Pinceau d'historique"), "history", 'Y', true},
+    ToolInfo{Tool::ArtHistoryBrush, QT_TRANSLATE_NOOP("Tools", "Outil Pinceau d'historique artistique"), "history", 'Y', true},
+    ToolInfo{Tool::Eraser, QT_TRANSLATE_NOOP("Tools", "Outil Gomme"), "eraser", 'E', true},
+    ToolInfo{Tool::BackgroundEraser, QT_TRANSLATE_NOOP("Tools", "Outil Gomme d'arrière-plan"), "eraser", 'E', true},
+    ToolInfo{Tool::MagicEraser, QT_TRANSLATE_NOOP("Tools", "Outil Gomme magique"), "eraser", 'E', true},
+    ToolInfo{Tool::Gradient, QT_TRANSLATE_NOOP("Tools", "Outil Dégradé"), "blend", 'G', true},
+    ToolInfo{Tool::PaintBucket, QT_TRANSLATE_NOOP("Tools", "Outil Pot de peinture"), "paint-bucket", 'G', true},
+    ToolInfo{Tool::Blur, QT_TRANSLATE_NOOP("Tools", "Outil Flou"), "droplet", 0, true},
+    ToolInfo{Tool::Sharpen, QT_TRANSLATE_NOOP("Tools", "Outil Netteté"), "triangle", 0, true},
+    ToolInfo{Tool::Smudge, QT_TRANSLATE_NOOP("Tools", "Outil Doigt"), "pointer", 0, true},
+    ToolInfo{Tool::Dodge, QT_TRANSLATE_NOOP("Tools", "Outil Éclaircir"), "sun", 'O', true},
+    ToolInfo{Tool::Burn, QT_TRANSLATE_NOOP("Tools", "Outil Assombrir"), "flame", 'O', true},
+    ToolInfo{Tool::Sponge, QT_TRANSLATE_NOOP("Tools", "Outil Éponge"), "droplets", 'O', true},
+    ToolInfo{Tool::Pen, QT_TRANSLATE_NOOP("Tools", "Outil Plume"), "pen-tool", 'P', true},
+    ToolInfo{Tool::FreeformPen, QT_TRANSLATE_NOOP("Tools", "Outil Plume libre"), "pen-line", 'P', true},
+    ToolInfo{Tool::CurvaturePen, QT_TRANSLATE_NOOP("Tools", "Outil Plume de courbure"), "spline", 'P', true},
+    ToolInfo{Tool::AddAnchorPoint, QT_TRANSLATE_NOOP("Tools", "Outil Ajout de point d'ancrage"), "plus", 0, true},
+    ToolInfo{Tool::DeleteAnchorPoint, QT_TRANSLATE_NOOP("Tools", "Outil Suppression de point d'ancrage"), "minus", 0, true},
+    ToolInfo{Tool::ConvertPoint, QT_TRANSLATE_NOOP("Tools", "Outil Conversion de point"), "chevron-up", 0, true},
+    ToolInfo{Tool::Type, QT_TRANSLATE_NOOP("Tools", "Outil Texte horizontal"), "type", 'T', true},
+    ToolInfo{Tool::VerticalType, QT_TRANSLATE_NOOP("Tools", "Outil Texte vertical"), "type", 'T', true},
+    ToolInfo{Tool::VerticalTypeMask, QT_TRANSLATE_NOOP("Tools", "Outil Masque de texte vertical"), "type-outline", 'T', true},
+    ToolInfo{Tool::HorizontalTypeMask, QT_TRANSLATE_NOOP("Tools", "Outil Masque de texte horizontal"), "type-outline", 'T', true},
+    ToolInfo{Tool::PathSelection, QT_TRANSLATE_NOOP("Tools", "Outil Sélection de tracé"), "mouse-pointer-2", 'A', true},
+    ToolInfo{Tool::DirectSelection, QT_TRANSLATE_NOOP("Tools", "Outil Sélection directe"), "mouse-pointer", 'A', true},
+    ToolInfo{Tool::Rectangle, QT_TRANSLATE_NOOP("Tools", "Outil Rectangle"), "square", 'U', true},
+    ToolInfo{Tool::EllipseShape, QT_TRANSLATE_NOOP("Tools", "Outil Ellipse"), "circle", 'U', true},
+    ToolInfo{Tool::Triangle, QT_TRANSLATE_NOOP("Tools", "Outil Triangle"), "triangle", 'U', true},
+    ToolInfo{Tool::Polygon, QT_TRANSLATE_NOOP("Tools", "Outil Polygone"), "hexagon", 'U', true},
+    ToolInfo{Tool::Star, QT_TRANSLATE_NOOP("Tools", "Outil Étoile"), "star", 'U', true},
+    ToolInfo{Tool::Line, QT_TRANSLATE_NOOP("Tools", "Outil Trait"), "slash", 'U', true},
+    ToolInfo{Tool::CustomShape, QT_TRANSLATE_NOOP("Tools", "Outil Forme personnalisée"), "shapes", 'U', true},
+    ToolInfo{Tool::Hand, QT_TRANSLATE_NOOP("Tools", "Outil Main"), "hand", 'H', true},
+    ToolInfo{Tool::RotateView, QT_TRANSLATE_NOOP("Tools", "Outil Rotation de la vue"), "rotate-cw", 'R', true},
+    ToolInfo{Tool::Zoom, QT_TRANSLATE_NOOP("Tools", "Outil Zoom"), "search", 'Z', true},
 };
-#undef T
 
 } // namespace
 
@@ -142,9 +144,112 @@ bool followAdjustmentLayer(ToolState& tools, const img::Layer* active)
     return true;
 }
 
+namespace {
+std::map<Tool, char>& ownKeys()
+{
+    static std::map<Tool, char> keys = [] {
+        std::map<Tool, char> out;
+        const QVariantMap saved = QSettings().value(QStringLiteral("toolbar/letters")).toMap();
+        for (const ToolInfo& i : kTools)
+            if (const auto it = saved.constFind(QString::number(static_cast<int>(i.tool))); it != saved.constEnd()) {
+                const QString s = it->toString();
+                out[i.tool] = s.isEmpty() ? 0 : s[0].toLatin1();
+            }
+        return out;
+    }();
+    return keys;
+}
+} // namespace
+
+char toolKey(Tool tool)
+{
+    const auto& keys = ownKeys();
+    const auto it = keys.find(tool);
+    return it == keys.end() ? toolInfo(tool).key : it->second;
+}
+
+void setToolKeys(const std::map<Tool, char>& changes)
+{
+    std::map<Tool, char>& keys = ownKeys();
+    for (const auto& [tool, key] : changes) {
+        if (key == toolInfo(tool).key) keys.erase(tool);
+        else keys[tool] = key;
+    }
+    QVariantMap saved;
+    for (const auto& [tool, key] : keys) saved.insert(QString::number(static_cast<int>(tool)), key ? QString(QLatin1Char(key)) : QString());
+    QSettings s;
+    if (saved.isEmpty()) s.remove(QStringLiteral("toolbar/letters"));
+    else s.setValue(QStringLiteral("toolbar/letters"), saved);
+}
+
+QString fixedLetterCommand(char key)
+{
+    if (key == 'D') return QCoreApplication::translate("Tools", "Couleurs par défaut");
+    if (key == 'X') return QCoreApplication::translate("Tools", "Permuter les couleurs");
+    if (key == 'F') return QCoreApplication::translate("Tools", "Mode d'affichage");
+    return {};
+}
+
+bool sameToolGroup(Tool a, Tool b)
+{
+    for (const auto& g : toolGroups())
+        if (std::find(g.begin(), g.end(), a) != g.end()) return std::find(g.begin(), g.end(), b) != g.end();
+    return false;
+}
+
+namespace {
+constexpr std::pair<Tool, const char*> kFileKeys[] = {
+    {Tool::Move, "arwT"}, {Tool::Artboard, "ArtT"}, {Tool::RectMarquee, "rgmt"}, {Tool::EllipseMarquee, "elmt"},
+    {Tool::SingleRowMarquee, "srmt"}, {Tool::SingleColumnMarquee, "scmt"}, {Tool::Lasso, "laso"},
+    {Tool::PolygonLasso, "pgon"}, {Tool::MagneticLasso, "mlas"}, {Tool::SelectionBrush, "slbr"},
+    {Tool::ObjectSelection, "mgla"}, {Tool::QuickSelection, "qksl"}, {Tool::MagicWand, "wand"},
+    {Tool::Crop, "crop"}, {Tool::PerspectiveCrop, "pcrp"}, {Tool::Slice, "SlcT"}, {Tool::SliceSelect, "SlST"},
+    {Tool::Frame, "FpoT"}, {Tool::Eyedropper, "eyed"}, {Tool::ColorSampler, "cols"}, {Tool::Ruler, "meaT"},
+    {Tool::Note, "TxtA"}, {Tool::Count, "coun"}, {Tool::SpotHealing, "sphB"}, {Tool::Remove, "caft"},
+    {Tool::Healing, "stmm"}, {Tool::Patch, "ptch"}, {Tool::ContentAwareMove, "rcmp"}, {Tool::RedEye, "rdey"},
+    {Tool::Brush, "pntb"}, {Tool::Pencil, "penc"}, {Tool::ColorReplacement, "crbt"}, {Tool::MixerBrush, "wetb"},
+    {Tool::AdjustmentBrush, "adjb"}, {Tool::CloneStamp, "stam"}, {Tool::PatternStamp, "stmp"},
+    {Tool::HistoryBrush, "hstB"}, {Tool::ArtHistoryBrush, "ahbt"}, {Tool::Eraser, "eras"},
+    {Tool::BackgroundEraser, "sera"}, {Tool::MagicEraser, "mera"}, {Tool::Gradient, "bndT"},
+    {Tool::PaintBucket, "buck"}, {Tool::Blur, "blur"}, {Tool::Sharpen, "shar"}, {Tool::Smudge, "smud"},
+    {Tool::Dodge, "dodg"}, {Tool::Burn, "burn"}, {Tool::Sponge, "dsat"}, {Tool::Pen, "penT"},
+    {Tool::FreeformPen, "mpen"}, {Tool::CurvaturePen, "cpen"}, {Tool::AddAnchorPoint, "aknt"},
+    {Tool::DeleteAnchorPoint, "dknt"}, {Tool::ConvertPoint, "cknt"}, {Tool::Type, "txBx"},
+    {Tool::VerticalType, "txBV"}, {Tool::VerticalTypeMask, "vtyS"}, {Tool::HorizontalTypeMask, "typS"},
+    {Tool::PathSelection, "pcsT"}, {Tool::DirectSelection, "ptha"}, {Tool::Rectangle, "Rect"},
+    {Tool::EllipseShape, "Elps"}, {Tool::Triangle, "TrSh"}, {Tool::Polygon, "Poly"}, {Tool::Star, "Star"},
+    {Tool::Line, "linT"}, {Tool::CustomShape, "CuSh"}, {Tool::Hand, "hand"}, {Tool::RotateView, "rott"},
+    {Tool::Zoom, "zoom"},
+};
+} // namespace
+
+const char* toolFileKey(Tool tool)
+{
+    for (const auto& [t, key] : kFileKeys)
+        if (t == tool) return key;
+    return "";
+}
+
+std::optional<Tool> toolOfFileKey(const std::string& key)
+{
+    for (const auto& [t, k] : kFileKeys)
+        if (key == k) return t;
+    return std::nullopt;
+}
+
 QString toolName(Tool tool)
 {
     return QCoreApplication::translate("Tools", toolInfo(tool).name);
+}
+
+// « Outil Pinceau » ou « Brush Tool » : le mot « outil » est devant ou derrière selon la langue
+QString toolShortName(Tool tool)
+{
+    QString name = toolName(tool);
+    if (name.startsWith(QLatin1String("Outil "))) name.remove(0, 6);
+    else if (name.endsWith(QLatin1String(" Tool"))) name.chop(5);
+    if (!name.isEmpty()) name[0] = name[0].toUpper();
+    return name;
 }
 
 const std::vector<std::vector<Tool>>& toolGroups()
@@ -159,12 +264,13 @@ const std::vector<std::vector<Tool>>& toolGroups()
         {Frame},
         {Eyedropper, ColorSampler, Ruler, Note, Count},
         {SpotHealing, Remove, Healing, Patch, ContentAwareMove, RedEye},
-        {Brush, Pencil, ColorReplacement, MixerBrush, AdjustmentBrush},
+        {Brush, Pencil, ColorReplacement, MixerBrush},
         {CloneStamp, PatternStamp},
         {HistoryBrush, ArtHistoryBrush},
         {Eraser, BackgroundEraser, MagicEraser},
         {Gradient, PaintBucket},
         {Blur, Sharpen, Smudge},
+        {AdjustmentBrush},
         {Dodge, Burn, Sponge},
         {Pen, FreeformPen, CurvaturePen, AddAnchorPoint, DeleteAnchorPoint, ConvertPoint},
         {Type, VerticalType, VerticalTypeMask, HorizontalTypeMask},
@@ -269,27 +375,37 @@ QPointF TransformState::map(QPointF p) const
     return {a.a * p.x() + a.c * p.y() + a.tx, a.b * p.x() + a.d * p.y() + a.ty};
 }
 
+// Formes et réglages de départ de PhotoCraft (tool_options.rs)
 RetouchToolSettings defaultRetouch(Tool tool)
 {
     RetouchToolSettings r;
     switch (tool) {
-    case Tool::Blur: r.retouch.kind = img::RetouchKind::Blur; break;
-    case Tool::Sharpen: r.retouch.kind = img::RetouchKind::Sharpen; break;
-    case Tool::Smudge: r.retouch.kind = img::RetouchKind::Smudge; break;
+    case Tool::Blur:
+    case Tool::Sharpen:
+        r.retouch.kind = tool == Tool::Blur ? img::RetouchKind::Blur : img::RetouchKind::Sharpen;
+        r.brush = startBrush(20, 1);
+        r.brush.spacing = 0.1f;
+        break;
+    case Tool::Smudge:
+        r.retouch.kind = img::RetouchKind::Smudge;
+        r.brush = startBrush(13, 0);
+        break;
     case Tool::Dodge: r.retouch.kind = img::RetouchKind::Dodge; break;
     case Tool::Burn: r.retouch.kind = img::RetouchKind::Burn; break;
     case Tool::BackgroundEraser:
         r.retouch.kind = img::RetouchKind::BackgroundErase;
         r.retouch.tolerance = 0.5f;
-        r.brush.hardness = 1;
+        r.retouch.pressureTolerance = true; // PhotoCraft : bg_tolerance_control « penPressure »
+        r.brush = startBrush(13, 1);
         break;
     case Tool::ColorReplacement:
         r.retouch.kind = img::RetouchKind::ColorReplace;
-        r.retouch.mode = img::BlendMode::Color; // « Couleur », comme dans Photoshop
+        r.retouch.mode = img::BlendMode::Color;
+        r.brush = penBrush(13, 1);
         break;
     case Tool::Sponge:
         r.retouch.kind = img::RetouchKind::Sponge;
-        r.brush.flow = 0.5f; // « Flux » 50 %, comme dans Photoshop
+        r.brush.flow = 0.5f;
         break;
     default: break;
     }
@@ -306,16 +422,16 @@ img::Path ToolState::shapePath(Tool tool, const ShapeSettings& s, double x, doub
         const double ratio = s.starIndent > 0 ? 1 - std::clamp(s.starIndent, 1.0, 99.0) / 100 : 1;
         const bool star = ratio < 1;
         // Une étoile n'arrondit que ses pointes, comme dans Photoshop (règle de PhotoCraft)
-        return img::roundCorners(img::polygonShape(std::min(x, x + w), std::min(y, y + h), std::abs(w), std::abs(h), s.sides, ratio), s.polygonRadius,
-                                 [star](size_t i) { return !star || i % 2 == 0; });
+        const img::Path p = s.polygonInscribed ? img::polygonShape(std::min(x, x + w), std::min(y, y + h), std::abs(w), std::abs(h), s.sides, ratio)
+                                               : img::polygonInBox(x, y, w, h, s.sides, ratio);
+        return img::roundCorners(p, s.polygonRadius, [star](size_t i) { return !star || i % 2 == 0; });
     }
     case Tool::Star: // règle de PhotoCraft : rayon intérieur à 0,5, seules les pointes s'arrondissent
         return img::roundCorners(img::polygonShape(std::min(x, x + w), std::min(y, y + h), std::abs(w), std::abs(h), std::clamp(s.starPoints, 3, 20), 0.5),
                                  s.radii[0], [](size_t i) { return i % 2 == 0; });
     case Tool::CustomShape: return img::fitPath(customShape(s).path, std::min(x, x + w), std::min(y, y + h), std::abs(w), std::abs(h), false);
     case Tool::Line:
-        return img::lineShape({x, y}, {x + w, y + h}, s.weight, s.arrowStart, s.arrowEnd, s.arrowWidth / 100 * s.weight, s.arrowLength / 100 * s.weight,
-                              s.arrowConcavity);
+        return img::lineShape({x, y}, {x + w, y + h}, s.weight, s.arrowStart, s.arrowEnd, s.arrowWidth, s.arrowLength, s.arrowConcavity);
     default: return {};
     }
 }
@@ -337,6 +453,7 @@ ToolState::ShapeSettings ToolState::frameShapeSettings() const
     ShapeSettings s = frame.s;
     s.radii = {frame.radius, frame.radius, frame.radius, frame.radius};
     s.triangleRadius = s.polygonRadius = frame.radius;
+    s.polygonInscribed = true;
     return s;
 }
 
@@ -347,9 +464,132 @@ QString ToolState::shapeBaseName(Tool tool)
     case Tool::EllipseShape: return QCoreApplication::translate("ToolState", "Ellipse");
     case Tool::Triangle: return QCoreApplication::translate("ToolState", "Triangle");
     case Tool::Polygon: return QCoreApplication::translate("ToolState", "Polygone");
-    case Tool::Star: return QCoreApplication::translate("ToolState", "Etoile");
+    case Tool::Star: return QCoreApplication::translate("ToolState", "Étoile");
     case Tool::Line: return QCoreApplication::translate("ToolState", "Trait");
     default: return QCoreApplication::translate("ToolState", "Forme");
+    }
+}
+
+img::TextContent ToolState::startText()
+{
+    img::TextContent t;
+    if (qGuiApp && QFontDatabase::hasFamily(QStringLiteral("Inter"))) {
+        t.family = "Inter";
+        t.style = "Regular";
+    }
+    t.size = 50;
+    return t;
+}
+
+void ToolState::showText(const img::TextContent& t, size_t from, size_t to)
+{
+    const double s = t.shownScale();
+    const std::string sheet = text.charStyle;
+    text.runs.clear();
+    text.firstStyle() = t.styleAt(from);
+    text.charStyle = sheet;
+    text.size = static_cast<float>(text.size * s);
+    text.leading = static_cast<float>(text.leading * s);
+    text.antialias = t.antialias;
+    text.takeParagraph(t);
+    textMixed = t.mixed(from, to);
+    // Une bascule n'est enfoncée que si tous les caractères l'ont
+    text.styles &= static_cast<uint8_t>(~textMixed.styles);
+    text.openType &= ~textMixed.openType;
+    text.stylisticSets &= ~textMixed.stylisticSets;
+    textShown = text;
+    textChosen = 0;
+    resetText = false;
+    textIsDefault = false;
+}
+
+void ToolState::showTextDefaults(float size)
+{
+    text = textDefault;
+    text.size = size;
+    text.color = {static_cast<float>(foreground.redF()), static_cast<float>(foreground.greenF()), static_cast<float>(foreground.blueF())};
+    textMixed = {};
+    textShown = text;
+    textChosen = 0;
+    resetText = false;
+    textIsDefault = true;
+}
+
+namespace {
+
+// Style de la famille : le même nom, sinon Regular, sinon le premier
+std::string styleIn(const QStringList& styles, const std::string& style)
+{
+    if (styles.contains(QString::fromStdString(style))) return style;
+    return styles.isEmpty() || styles.contains(QStringLiteral("Regular")) ? "Regular" : styles.first().toStdString();
+}
+
+} // namespace
+
+void ToolState::setTextFamily(const QString& family)
+{
+    text.family = family.toStdString();
+    text.style = styleIn(QFontDatabase::styles(family), text.style);
+    chooseText(img::CharPatch::Family);
+}
+
+void ToolState::setTextStyle(const QString& style)
+{
+    text.style = style.toStdString();
+    chooseText(img::CharPatch::FontStyle);
+}
+
+void ToolState::setTextSize(double size)
+{
+    text.size = static_cast<float>(std::clamp(size, 0.01, 1296.0)); // Photoshop : 0,01 à 1 296 pt
+    chooseText(img::CharPatch::Size);
+}
+
+QColor ToolState::textColor() const
+{
+    return mixedText(img::CharPatch::Color) ? QColor(Qt::white) : QColor::fromRgbF(text.color[0], text.color[1], text.color[2]);
+}
+
+void ToolState::setTextColor(const QColor& c)
+{
+    text.color = {static_cast<float>(c.redF()), static_cast<float>(c.greenF()), static_cast<float>(c.blueF())};
+    chooseText(img::CharPatch::Color);
+}
+
+img::CharPatch ToolState::textChange() const
+{
+    img::CharPatch p = img::CharPatch::between(textShown, text);
+    p.fields |= textChosen;
+    if (resetText) p = img::CharPatch::all(text);
+    p.value = text;
+    return p;
+}
+
+void ToolState::applyTextChange(img::TextContent& t, size_t from, size_t to) const
+{
+    img::CharPatch p = textChange();
+    p.fields &= ~img::CharPatch::Sheet;
+    const QStringList styles = p.fields & img::CharPatch::Family ? QFontDatabase::styles(QString::fromStdString(p.value.family)) : QStringList();
+    if (!p.empty())
+        t.restyle(from, to, [&, s = t.shownScale()](img::CharStyle& c) {
+            p.apply(c, s);
+            if (!styles.isEmpty()) c.style = styleIn(styles, c.style); // chaque plage garde son style s'il existe
+        });
+    t.takeParagraphChange(textShown, text);
+}
+
+void ToolState::keepTextChange(uint32_t fields)
+{
+    img::CharPatch p = textChange();
+    p.fields &= fields;
+    if (fields != ~0u) p.styles = 0, p.openType = p.stylisticSets = 0;
+    p.apply(textDefault);
+    if (fields == ~0u) {
+        textDefault.takeParagraphChange(textShown, text);
+        if (text.paraStyle != textShown.paraStyle) textDefault.paraStyle = text.paraStyle;
+    } else {
+        if (text.align != textShown.align) textDefault.align = text.align;
+        if (text.justify != textShown.justify) textDefault.justify = text.justify;
     }
 }
 
@@ -384,4 +624,156 @@ std::array<double, 4> CloneSlot::matrix() const
     const double f[4] = {c * sx, -s * sy, s * sx, c * sy};
     const double det = f[0] * f[3] - f[1] * f[2];
     return {f[3] / det, -f[1] / det, -f[2] / det, f[0] / det};
+}
+
+// ---------------------------------------------------------------- outil Recadrage
+
+namespace {
+const char* const kLengthUnits[6] = {"px", "in", "cm", "mm", "pt", "pc"};
+QString trimmed(double value, int decimals)
+{
+    QString t = QString::number(value, 'f', decimals);
+    while (t.contains(QLatin1Char('.')) && (t.endsWith(QLatin1Char('0')) || t.endsWith(QLatin1Char('.')))) {
+        const bool point = t.endsWith(QLatin1Char('.'));
+        t.chop(1);
+        if (point) break;
+    }
+    return t;
+}
+double lengthPixels(const CropLength& l, double dpi)
+{
+    const double perUnit[6] = {1, dpi, dpi / 2.54, dpi / 25.4, dpi / 72, dpi / 6};
+    return l.value * perUnit[std::clamp(l.unit, 0, 5)];
+}
+double side3(double v) { return std::round(v * 1000) / 1000; }
+} // namespace
+
+std::optional<CropSettings::Target> CropSettings::target(double dpi) const
+{
+    if (ratio != Size || width.value <= 0 || height.value <= 0) return std::nullopt;
+    const double ppi = resolution * (perCentimeter ? 2.54 : 1), at = ppi > 0 ? ppi : dpi;
+    return Target{lengthPixels(width, at), lengthPixels(height, at), ppi};
+}
+
+double CropSettings::ratioOf(QSize document, double dpi) const
+{
+    switch (ratio) {
+    case Free: return 0;
+    case Original: return document.isEmpty() ? 0 : double(document.width()) / document.height();
+    case Sides: return sideHeight > 0 ? sideWidth / sideHeight : 0;
+    case Size: break;
+    }
+    const auto t = target(dpi);
+    return t ? t->width / t->height : 0;
+}
+
+void CropSettings::setSide(int side, double value)
+{
+    (side == 0 ? sideWidth : sideHeight) = value > 0 ? side3(std::clamp(value, 1.0, 300000.0)) : 0;
+    ratio = sideWidth > 0 && sideHeight > 0 ? Sides : Free;
+}
+
+void CropSettings::clear()
+{
+    if (ratio == Size) width = height = {}, resolution = 0;
+    else ratio = Free, sideWidth = sideHeight = 0;
+}
+
+void CropSettings::swapFields()
+{
+    if (ratio == Size) std::swap(width, height);
+    else std::swap(sideWidth, sideHeight);
+}
+
+bool CropSettings::swap(QSize document)
+{
+    if (ratio == Free) return false;
+    if (ratio == Original) sideWidth = document.width(), sideHeight = document.height(), ratio = Sides;
+    swapFields();
+    return true;
+}
+
+void CropSettings::frontImage(QSize document, double dpi)
+{
+    ratio = Size;
+    width = {double(document.width()), 0}, height = {double(document.height()), 0};
+    resolution = std::round((perCentimeter ? dpi / 2.54 : dpi) * 100) / 100;
+}
+
+CropLength CropSettings::parseLength(const QString& text, int unit)
+{
+    QString t = text.trimmed().toLower();
+    if (t.endsWith(QLatin1String("po"))) t = t.chopped(2) + QLatin1String("in");
+    for (int u = 0; u < 6; ++u)
+        if (t.endsWith(QLatin1String(kLengthUnits[u]))) {
+            unit = u;
+            t.chop(2);
+            break;
+        }
+    bool ok = false;
+    const double v = t.trimmed().replace(QLatin1Char(','), QLatin1Char('.')).toDouble(&ok);
+    if (!ok || !std::isfinite(v) || v > 1e9) return {};
+    return {std::max(v, 0.01), unit};
+}
+
+QString CropSettings::lengthText(const CropLength& l)
+{
+    return l.value > 0 ? trimmed(l.value, 3) + QLatin1Char(' ') + QLatin1String(kLengthUnits[std::clamp(l.unit, 0, 5)]) : QString();
+}
+
+QString CropSettings::presetName() const
+{
+    if (ratio == Sides) return trimmed(sideWidth, 3) + QStringLiteral(" : ") + trimmed(sideHeight, 3);
+    if (ratio != Size || width.value <= 0 || height.value <= 0) return {};
+    QString name = (width.unit == height.unit ? trimmed(width.value, 3) : lengthText(width)) + QStringLiteral(" x ") + lengthText(height);
+    if (resolution > 0) name += QLatin1Char(' ') + trimmed(resolution, 2) + (perCentimeter ? QStringLiteral(" px/cm") : QLatin1Char(' ') + QCoreApplication::translate("CropSettings", "ppp"));
+    return name;
+}
+
+QStringList CropSettings::save() const
+{
+    QStringList out{QString::number(ratio)};
+    for (const double v : {sideWidth, sideHeight, width.value, double(width.unit), height.value, double(height.unit), resolution, double(perCentimeter)})
+        out << QString::number(v, 'g', 12);
+    return out;
+}
+
+void CropSettings::load(const QStringList& f)
+{
+    if (f.size() != 9) return;
+    const auto number = [&](int i, double hi) { return std::clamp(f[i].toDouble(), 0.0, hi); };
+    ratio = static_cast<Ratio>(static_cast<int>(number(0, 3)));
+    sideWidth = number(1, 300000), sideHeight = number(2, 300000);
+    if (ratio == Size) {
+        width = {number(3, 1e9), static_cast<int>(number(4, 5))}, height = {number(5, 1e9), static_cast<int>(number(6, 5))};
+        resolution = number(7, 1e9), perCentimeter = number(8, 1) > 0;
+    }
+    if (ratio == Sides && (sideWidth <= 0 || sideHeight <= 0)) ratio = Free;
+}
+
+bool CropSettings::samePreset(const CropSettings& o) const
+{
+    if (ratio != o.ratio) return false;
+    if (ratio == Sides) return sideWidth == o.sideWidth && sideHeight == o.sideHeight;
+    return ratio != Size || (width == o.width && height == o.height && resolution == o.resolution && perCentimeter == o.perCentimeter);
+}
+
+const std::vector<CropSettings>& CropSettings::presets()
+{
+    static const std::vector<CropSettings> list = [] {
+        std::vector<CropSettings> v(2);
+        v[1].ratio = Original;
+        for (const auto& [w, h] : {std::pair{1, 1}, {4, 5}, {5, 7}, {2, 3}, {16, 9}}) {
+            CropSettings& c = v.emplace_back();
+            c.setSide(0, w), c.setSide(1, h);
+        }
+        const struct { double w, h; int unit; double dpi; } sizes[8] = {{4, 5, 1, 300}, {8.5, 11, 1, 300}, {1024, 768, 0, 92}, {1280, 800, 0, 113},
+                                                                        {1366, 768, 0, 135}, {4, 6, 1, 300}, {5, 7, 1, 300}, {8, 10, 1, 300}};
+        for (const auto& s : sizes) {
+            CropSettings& c = v.emplace_back();
+            c.ratio = Size, c.width = {s.w, s.unit}, c.height = {s.h, s.unit}, c.resolution = s.dpi;
+        }
+        return v;
+    }();
+    return list;
 }

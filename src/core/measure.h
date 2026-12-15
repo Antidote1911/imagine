@@ -1,8 +1,10 @@
 // Image › Analyse (portage de PhotoCraft, crates/engine-core/src/cmd/analysis_cmds.rs) : échelle de mesure et
-// mesures d'une sélection. La sélection (couverture ≥ 50 %) est découpée en éléments 8-connexes ; surface : nombre de
-// pixels ; périmètre : longueur du contour des carrés marchants sur la grille des centres des pixels (exact le long
-// des bords droits, √2 par pas en diagonale) ; circularité 4π·surface/périmètre² ; valeurs de gris : luminosité
-// (0,30 R + 0,59 G + 0,11 B) de l'image fusionnée, de 0 à 255 ; densité intégrée : surface × moyenne.
+// mesures d'une sélection. La sélection (couverture d'au moins 127 sur 255) est découpée en éléments 4-connexes ;
+// surface : nombre de pixels ; périmètre : longueur du contour extérieur des carrés marchants sur la grille des
+// centres des pixels, sans les bords des trous (exact le long des bords droits et aux coins d'un rectangle, √2 par
+// pas en diagonale) ; circularité 4π·surface/périmètre² ; valeurs de gris : l'image fusionnée convertie dans le gris
+// de travail (blanc là où elle est transparente), de 0 à 255 ; densité intégrée : surface × moyenne ; histogramme : un
+// par couche, sur fond blanc.
 #pragma once
 
 #include "types.h"
@@ -33,7 +35,7 @@ struct Feature {
     double area = 0, perimeter = 0;
     Rect bounds{};
     double grayMin = 0, grayMax = 0, grayMean = 0, grayMedian = 0;
-    std::array<uint64_t, 256> histogram{};
+    std::vector<std::vector<uint64_t>> histograms; // 256 niveaux par couche (rouge, vert, bleu), ou par gris seul
     double circularity() const;
 };
 
@@ -45,8 +47,10 @@ struct SelectionMeasure {
 };
 std::optional<SelectionMeasure> measureSelection(const Document& doc, bool gray);
 
-// Éléments d'un masque w × h (vrai : sélectionné) mesurés sur gray (0 … 1, ou vide) ; origin décale les cadres
-std::vector<Feature> measureFeatures(const std::vector<bool>& mask, const std::vector<float>& gray, int w, int h, int ox, int oy);
+// Éléments d'un masque w × h (vrai : sélectionné) mesurés sur gray (0 … 1, ou vide) ; (ox, oy) décale les cadres.
+// levels : niveaux de chaque couche (0 à 255), pour un histogramme par couche ; sans lui, celui du gris
+std::vector<Feature> measureFeatures(const std::vector<bool>& mask, const std::vector<float>& gray, int w, int h, int ox, int oy,
+                                     const std::vector<std::vector<uint8_t>>& levels = {});
 
 // ---------------------------------------------------------------- journal des mesures
 
@@ -75,7 +79,7 @@ struct RulerLine {
 // rapporteur, l'angle entre les deux branches (0 … 180)
 double rulerAngle(const RulerLine& r);
 
-using MeasureValue = std::variant<double, std::string, std::vector<uint64_t>>;
+using MeasureValue = std::variant<double, std::string, std::vector<std::vector<uint64_t>>>;
 struct LogRow {
     uint64_t id = 0;
     std::map<DataPoint, MeasureValue> values;
@@ -94,7 +98,7 @@ struct MeasurementLog {
     bool enabled(DataPoint p) const { return dataPoints[static_cast<size_t>(p)]; }
 
     // Image › Analyse › Enregistrer les mesures. source vide : la sélection s'il y en a une, sinon la règle, sinon le
-    // comptage, sinon tout le document. Renvoie un message d'erreur (rien n'est enregistré) ou une chaîne vide.
+    // comptage ; rien d'autre ne se mesure tout seul. source Sélection sans sélection : tout le document. Renvoie un message d'erreur (rien n'est enregistré) ou une chaîne vide.
     std::string record(const Document& doc, const std::string& documentName, const std::string& dateTime,
                        const std::optional<RulerLine>& ruler, std::optional<MeasureSource> source = {});
     // Colonnes qu'a au moins une ligne, dans l'ordre de Photoshop
@@ -112,5 +116,7 @@ double niceScaleLength(const Document& doc);
 // Rectangle de la barre (en bas à gauche, avec une marge) ; fontPx : taille du texte en pixels. Rien si la barre
 // ne tient pas (moins d'un pixel, plus large que l'image, image de moins de 8 pixels de haut)
 std::optional<Rect> scaleBarRect(const Document& doc, double length, double fontPx, bool showText, bool textTop);
+// Ligne de base du texte, au-dessus ou au-dessous de la barre ; elle reste sur l'image quand la place manque
+double scaleTextBaseline(const Document& doc, const Rect& bar, double fontPx, bool textTop);
 
 } // namespace img

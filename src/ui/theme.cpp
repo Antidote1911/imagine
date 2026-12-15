@@ -29,6 +29,8 @@ public:
     int styleHint(StyleHint hint, const QStyleOption* option, const QWidget* widget, QStyleHintReturn* ret) const override
     {
         if (hint == SH_Menu_Scrollable) return 1;
+        // Un clic sur la piste d'un curseur y amène la valeur, comme dans PhotoCraft
+        if (hint == QStyle::SH_Slider_AbsoluteSetButtons) return Qt::LeftButton;
         return QProxyStyle::styleHint(hint, option, widget, ret);
     }
 };

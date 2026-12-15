@@ -7,8 +7,31 @@
 
 namespace img {
 
+float brushSizeStep(float size, bool larger)
+{
+    static const std::vector<float> steps = [] {
+        std::vector<float> v{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 15, 20, 25, 30, 35, 40, 45, 50, 60, 70, 80, 90, 100, 125, 150, 175, 200, 250, 300};
+        for (int n = 400; n <= 5000; n += 100) v.push_back(static_cast<float>(n));
+        return v;
+    }();
+    size = std::round(size);
+    if (larger) {
+        const auto it = std::upper_bound(steps.begin(), steps.end(), size);
+        return it != steps.end() ? *it : steps.back();
+    }
+    const auto it = std::lower_bound(steps.begin(), steps.end(), size);
+    return it != steps.begin() ? *(it - 1) : steps.front();
+}
+
+float brushHardnessStep(float hardness, bool harder)
+{
+    float quarters = hardness * 4;
+    if (std::abs(quarters - std::round(quarters)) < 1e-3f) quarters = std::round(quarters);
+    return std::clamp(harder ? std::floor(quarters) + 1 : std::ceil(quarters) - 1, 0.0f, 4.0f) / 4;
+}
+
 BrushStroke::BrushStroke(Plane& layer, const BrushSettings& settings, Rgba8 color, bool erase, Rect clip, Mask selection)
-    : layer_(layer), base_(layer.pixels), s_(settings), color_(color), erase_(erase), clip_(clip), selection_(std::move(selection))
+    : layer_(layer), base_(layer.pixels), s_(settings), color_(color), erase_(erase), clip_(clip), selection_(std::move(selection)), exact_(layer.pixels.color())
 {
 }
 
@@ -78,6 +101,42 @@ float BrushTip::at(float x, float y) const
     return (top + (bottom - top) * ty) / 255.0f;
 }
 
+BrushResize::BrushResize(double diameter, double level, bool byAxis)
+    : startDiameter_(diameter), startLevel_(std::round(level * 100) / 100), diameter_(diameter), level_(startLevel_), rawDiameter_(diameter),
+      rawLevel_(startLevel_), byAxis_(byAxis)
+{
+}
+
+void BrushResize::move(double x, double y, double zoom)
+{
+    constexpr double kTravel = 400; // points d'écran de 0 à 100 %
+    const auto size = [](double d) { return std::clamp(std::round(d), 1.0, 5000.0); };
+    const auto percent = [](double v) { return std::round(std::clamp(v, 0.0, 1.0) * 100) / 100; };
+    if (!byAxis_) {
+        diameter_ = size(startDiameter_ + 2 * x / zoom);
+        level_ = percent(startLevel_ + y / kTravel);
+        return;
+    }
+    const double dx = x - x_, dy = y - y_;
+    x_ = x;
+    y_ = y;
+    if (dx == 0 && dy == 0) return;
+    if (std::abs(dx) >= 2 * std::abs(dy)) {
+        rawDiameter_ += 2 * dx / zoom;
+        diameter_ = size(rawDiameter_);
+    } else if (std::abs(dy) > 3 * std::abs(dx)) {
+        rawLevel_ = std::clamp(rawLevel_ + dy / kTravel, 0.0, 1.0);
+        level_ = percent(rawLevel_);
+    }
+}
+
+float workingGray(const std::array<float, 3>& rgb)
+{
+    const auto lin = [](float v) { return v <= 0.04045f ? v / 12.92f : std::pow((v + 0.055f) / 1.055f, 2.4f); };
+    const float y = 0.2225f * lin(rgb[0]) + 0.7169f * lin(rgb[1]) + 0.0606f * lin(rgb[2]);
+    return std::clamp(std::pow(std::max(y, 0.0f), 1 / 1.732f), 0.0f, 1.0f);
+}
+
 std::shared_ptr<const BrushTip> makeBrushTip(const std::vector<float>& amount, int width, int height)
 {
     int x0 = width, y0 = height, x1 = 0, y1 = 0;
@@ -140,8 +199,8 @@ float BrushStroke::scalar(const BrushDynamic& d, float pressure, float r) const
     return std::max(v, mn);
 }
 
-// Diamètre avant gigue (base_diameter) : la pression de la barre d'options passe avant le pilotage de la taille
-float BrushStroke::baseDiameter(float pressure) const
+// Diamètre avant gigue (unfloored_base_diameter) : la pression de la barre d'options passe avant le pilotage de la taille
+float BrushStroke::unflooredDiameter(float pressure) const
 {
     float f = 1;
     const ShapeDynamics& sd = s_.shapeDynamics;
@@ -151,6 +210,36 @@ float BrushStroke::baseDiameter(float pressure) const
         f = mn + (1 - mn) * controlValue(sd.size, pressure);
     }
     return s_.size * f;
+}
+
+// Crayon net dont la pression règle la taille : la trace garde une largeur minimale, 3 pixels au plus et la moitié
+// de la taille (PhotoCraft, pencil_pressure_minimum)
+float BrushStroke::baseDiameter(float pressure) const
+{
+    const float d = unflooredDiameter(pressure);
+    const bool byPressure = s_.pressureSize || (s_.shapeDynamics.enabled && s_.shapeDynamics.size.control == BrushControl::PenPressure);
+    if (!byPressure || !s_.aliased || s_.square || s_.hardness < 1 || s_.tip) return d;
+    return std::max(d, std::min({std::ceil(s_.size * 0.5f), 3.0f, s_.size}));
+}
+
+// Plafond d'un tampon net plus fin qu'un pixel ou deux, réduit par la pression : l'aire réelle de la pointe, pour que
+// des tampons répétés n'effacent (Gomme) ou ne restituent (Forme d'historique) pas tout un pixel (PhotoCraft)
+float BrushStroke::smallDabCeiling(float pressure, float baseDiameter, float diameter) const
+{
+    const ShapeDynamics& sd = s_.shapeDynamics;
+    if (pressure >= 1 || s_.hardness < 1 || s_.flow < 1 || s_.aliased || s_.square || s_.transfer.enabled || s_.pressureOpacity || s_.tip) return 1;
+    const bool sizeByPressure = sd.enabled && sd.size.control == BrushControl::PenPressure;
+    if (erase_) {
+        constexpr float kSqrt2 = std::numbers::sqrt2_v<float>;
+        const bool small = (s_.pressureSize || sizeByPressure) && s_.size >= kSqrt2 && baseDiameter < kSqrt2;
+        if (!small || s_.opacity < 1 || s_.buildUp || (s_.smoothing.enabled && s_.smoothing.amount > 0)) return 1;
+        return std::max(baseDiameter, 0.0f) * std::max(baseDiameter, 0.0f) * 0.5f;
+    }
+    if (source_ && replace_) {
+        const bool byPressure = sd.enabled && sd.size.control != BrushControl::Off ? sizeByPressure : s_.pressureSize;
+        if (byPressure && diameter < 2) return std::max(diameter, 0.0f) * std::max(diameter, 0.0f) * 0.25f;
+    }
+    return 1;
 }
 
 float BrushStroke::radiusFor(float pressure) const { return std::max(baseDiameter(pressure) * 0.5f, 0.5f); }
@@ -192,6 +281,7 @@ std::vector<BrushStroke::Dab> BrushStroke::dabsAt(float x, float y, float pressu
         }
         if (!s_.tip && s_.flipX != s_.flipY) angle = -angle; // une pointe ronde retournée : son angle en miroir
         Dab d;
+        d.enlarged = baseD > unflooredDiameter(pressure);
         d.radius = std::max(diameter / 2, 0.5f);
         d.x = x;
         d.y = y;
@@ -219,6 +309,7 @@ std::vector<BrushStroke::Dab> BrushStroke::dabsAt(float x, float y, float pressu
             flow *= scalar(s_.transfer.flow, pressure, r(kFlow));
         }
         if (s_.pressureOpacity) opacity *= std::clamp(pressure, 0.0f, 1.0f);
+        opacity *= smallDabCeiling(pressure, baseD, diameter);
         d.angle = angle * std::numbers::pi_v<float> / 180;
         d.roundness = roundness;
         d.flow = std::clamp(flow, 0.0f, 1.0f);
@@ -254,6 +345,18 @@ std::vector<BrushStroke::Dab> BrushStroke::dabsAt(float x, float y, float pressu
 }
 
 namespace {
+// Cœur et largeur de l'épaule, en fraction du rayon, pour une dureté de 0, 10… 100 % (mesures de PhotoCraft)
+constexpr float kTipShape[11][2] = {{0.00f, 0.664f}, {0.14f, 0.58f}, {0.28f, 0.50f}, {0.40f, 0.44f}, {0.52f, 0.36f}, {0.63f, 0.29f},
+                                    {0.70f, 0.24f},  {0.78f, 0.19f}, {0.84f, 0.15f}, {0.89f, 0.11f}, {1.00f, 0.0f}};
+
+// exp(−u) en six carrés : zéro exact à partir de u = 64
+float softExp(float u)
+{
+    float g = std::clamp(1 - u / 64, 0.0f, 1.0f);
+    for (int i = 0; i < 6; ++i) g *= g;
+    return g;
+}
+
 float smoothStep(float e0, float e1, float x)
 {
     const float t = std::clamp((x - e0) / (e1 - e0), 0.0f, 1.0f);
@@ -272,6 +375,76 @@ float wetCoverage(float coverage, float rn, std::optional<float> hardness)
     return std::min(coverage * (soft + (hard - soft) * *hardness), 1.0f);
 }
 } // namespace
+
+TipProfile::TipProfile(float radius, float hardness)
+{
+    const float h = std::clamp(hardness, 0.0f, 1.0f) * 10;
+    const int i = std::min(static_cast<int>(h), 9);
+    const float t = h - static_cast<float>(i);
+    const float r0 = kTipShape[i][0] + (kTipShape[i + 1][0] - kTipShape[i][0]) * t;
+    const float s = kTipShape[i][1] + (kTipShape[i + 1][1] - kTipShape[i][1]) * t;
+    radius = std::max(radius, 0.0f);
+    const float edge = std::max(std::min(1.2f, 0.3f * radius), 0.25f); // bord lissé : 1,2 pixel, moins pour une petite pointe
+    core = std::max(std::min(r0 * radius, radius - edge), 0.0f);
+    shoulder = std::max(s * radius, edge);
+    reach = core + 2.6f * shoulder;
+}
+
+TipProfile TipProfile::eraserBuildUp(float radius, float hardness)
+{
+    TipProfile p(radius, hardness);
+    if (hardness > 0) return p;
+    p.core = 0;
+    p.shoulder = std::max(0.75f * radius, p.shoulder);
+    p.power = 2.3f;
+    p.reach = p.shoulder * std::pow(6.76f, 1 / p.power);
+    return p;
+}
+
+float TipProfile::falloff(float d) const
+{
+    if (d <= core) return 1;
+    const float x = (d - core) / shoulder;
+    return softExp(power == 2 ? x * x : std::pow(x, power));
+}
+
+RoundTip::RoundTip(float cx, float cy, float radius, float hardness, float angle, float roundness, bool eraserBuildUp)
+    : cx_(cx), cy_(cy), cs_(std::cos(angle)), sn_(std::sin(angle)), ro_(std::min(std::max(roundness, 0.5f / radius), 1.0f)), rm_(std::max(radius * ro_, 0.5f)),
+      profile_(eraserBuildUp ? TipProfile::eraserBuildUp(rm_, hardness) : TipProfile(rm_, hardness)), small_(rm_ < 3)
+{
+}
+
+// Distance au centre, rapportée au petit axe
+float RoundTip::distance(float dx, float dy) const
+{
+    if (ro_ >= 1) return std::sqrt(dx * dx + dy * dy);
+    const float u = (dx * cs_ - dy * sn_) * ro_, v = dx * sn_ + dy * cs_;
+    return std::sqrt(u * u + v * v);
+}
+
+float RoundTip::depth(int x, int y) const
+{
+    return distance(static_cast<float>(x) + 0.5f - cx_, static_cast<float>(y) + 0.5f - cy_) / rm_;
+}
+
+float RoundTip::at(int x, int y) const
+{
+    const float dx = static_cast<float>(x) + 0.5f - cx_, dy = static_cast<float>(y) + 0.5f - cy_;
+    const float d = distance(dx, dy), reach = std::max(profile_.reach, rm_);
+    if (!small_) return d >= reach + 0.5f ? 0.0f : profile_.falloff(d);
+    if (d >= reach + 0.75f) return 0;
+    float sum = 0;
+    for (const float oy : {-0.375f, -0.125f, 0.125f, 0.375f})
+        for (const float ox : {-0.375f, -0.125f, 0.125f, 0.375f}) sum += profile_.falloff(distance(dx + ox, dy + oy));
+    return sum / 16;
+}
+
+Rect RoundTip::box() const
+{
+    const float e = (std::max(profile_.reach, rm_) + 0.75f) / ro_;
+    const int x0 = static_cast<int>(std::floor(cx_ - e)), y0 = static_cast<int>(std::floor(cy_ - e));
+    return {x0, y0, static_cast<int>(std::ceil(cx_ + e)) - x0, static_cast<int>(std::ceil(cy_ + e)) - y0};
+}
 
 // Dureté du profil mesuré : seulement pour une pointe ronde simple, sans dynamique ni réglage qui la change
 std::optional<float> BrushStroke::wetHardness() const
@@ -302,7 +475,57 @@ Rect BrushStroke::step(float x, float y, float pressure)
         }
     }
     ++step_;
+    steppedX_ = x;
+    steppedY_ = y;
     return dirty;
+}
+
+namespace {
+// Centre du pixel (offset 0,5) ou coin (0) qui tient v (PhotoCraft, grid_cell)
+float gridCell(double v, double offset)
+{
+    double w = v - offset + 0.5;
+    if (std::abs(w - std::round(w)) < 1e-5) w = std::round(w);
+    return static_cast<float>(std::floor(w) + offset);
+}
+double gridOffset(float diameter) { return std::max(1L, std::lround(diameter)) % 2 == 1 ? 0.5 : 0.0; }
+} // namespace
+
+// Une petite pointe nette dont les tampons se suivent à un pixel au plus avance pixel par pixel
+bool BrushStroke::pixelGrid() const { return s_.aliased && !s_.square && s_.size * std::max(s_.spacing, 0.01f) <= 1; }
+
+// Un pas par pixel le long du grand axe du segment : un escalier propre, sans angle doublé (PhotoCraft, grid_steps)
+Rect BrushStroke::gridTo(float x, float y, float pressure)
+{
+    const double offset = gridOffset(s_.size);
+    const double dx = x - x_, dy = y - y_;
+    const bool steep = std::abs(dy) > std::abs(dx) * (1 + 1e-6);
+    const double am = steep ? y_ : x_, an = steep ? x_ : y_, dm = steep ? dy : dx, dn = steep ? dx : dy;
+    const double m0 = gridCell(am, offset), m1 = gridCell(am + dm, offset), dir = m1 > m0 ? 1 : -1;
+    Rect dirty;
+    for (int i = 1, n = static_cast<int>(std::abs(m1 - m0)); i <= n; ++i) {
+        const double c = m0 + dir * i, t = (c - am) / dm;
+        const float cn = gridCell(an + dn * t, offset), cm = static_cast<float>(c);
+        const float qx = steep ? cn : cm, qy = steep ? cm : cn, qp = p_ + (pressure - p_) * static_cast<float>(std::clamp(t, 0.0, 1.0));
+        // Un virage peut laisser un petit trou entre deux segments : les pixels manquants sont posés
+        if (cell_ && std::max(std::abs(qx - (*cell_)[0]), std::abs(qy - (*cell_)[1])) <= 16) {
+            float bx = (*cell_)[0], by = (*cell_)[1];
+            while (std::abs(qx - bx) > 1.5f || std::abs(qy - by) > 1.5f) {
+                if (std::abs(qx - bx) > 0.5f) bx += qx > bx ? 1.0f : -1.0f;
+                if (std::abs(qy - by) > 0.5f) by += qy > by ? 1.0f : -1.0f;
+                dirty = dirty.united(step(bx, by, qp));
+            }
+        }
+        dirty = dirty.united(step(qx, qy, qp));
+        cell_ = {qx, qy, qp};
+    }
+    return dirty;
+}
+
+Rect BrushStroke::finish()
+{
+    if (!s_.square || (steppedX_ == x_ && steppedY_ == y_)) return {};
+    return step(x_, y_, p_);
 }
 
 Rect BrushStroke::begin(float x, float y, float pressure)
@@ -311,6 +534,7 @@ Rect BrushStroke::begin(float x, float y, float pressure)
     y_ = y;
     p_ = pressure;
     next_ = stepFor(pressure);
+    if (pixelGrid()) cell_ = {gridCell(x, gridOffset(s_.size)), gridCell(y, gridOffset(s_.size)), pressure};
     Rect dirty = step(x, y, pressure);
     // Aérographe : deux tampons au premier point, un simple clic s'accumule comme dans Photoshop (règle de PhotoCraft)
     if (s_.buildUp) dirty = dirty.united(step(x, y, pressure));
@@ -351,6 +575,10 @@ Rect BrushStroke::lineTo(float x, float y, float pressure)
             hasDirection_ = true;
         }
         float pos = next_;
+        if (pixelGrid()) {
+            dirty = gridTo(x, y, pressure);
+            pos = dist + next_;
+        }
         while (pos <= dist) {
             const float t = pos / dist;
             const float p = p_ + (pressure - p_) * t;
@@ -365,17 +593,56 @@ Rect BrushStroke::lineTo(float x, float y, float pressure)
     return dirty;
 }
 
+namespace {
+// Pointes fines tournées mesurées par PhotoCraft (measured_thin_tip) : 4, 5, 6, 7 et 9 pixels à 30° et 25 %, 5 à 45° et 50 %
+bool measuredThinTip(float size, float roundness, float angle)
+{
+    const auto near = [](float a, float b) { return std::abs(a - b) < 1e-3f; };
+    const float deg = angle * 180 / std::numbers::pi_v<float>;
+    if (near(deg, 45) && near(roundness, 0.5f)) return near(size, 5);
+    return near(deg, 30) && near(roundness, 0.25f) && (near(size, 4) || near(size, 5) || near(size, 6) || near(size, 7) || near(size, 9));
+}
+} // namespace
+
+void BrushStroke::setDabColor(std::function<Rgba8(float, float)> color)
+{
+    dabColor_ = std::move(color);
+    work_ = base_;
+}
+
+// Un pixel du calque de départ, peint à la couverture k du trait (PhotoCraft, Stroke::composite)
+void BrushStroke::paintExact(float* px, int x, int y, float k, const Rgba8& color)
+{
+    const auto n = static_cast<size_t>(exact_->format.channels());
+    const Rgba8 c = source_ ? source_(x, y) : color;
+    if (!painted_ || *painted_ != c) {
+        painted_ = c;
+        paint_ = source_ ? PaintColor::fromProxy(*exact_, c) : PaintColor::fromSrgb(*exact_, {c.r / 255.f, c.g / 255.f, c.b / 255.f, c.a / 255.f});
+    }
+    if (erase_) {
+        px[n - 1] *= 1 - k;
+        if (px[n - 1] <= 0) std::fill_n(px, n, 0.f);
+    } else if (replace_ && source_ && !preserve_ && s_.mode == BlendMode::Normal) {
+        mixPixel(*exact_, px, paint_.native.data(), k);
+    } else {
+        paintPixel(*exact_, px, paint_, k, s_.mode, preserve_, PaintMix::Brush);
+    }
+    // Même bruit d'un demi-niveau que le trait RVB, en 8 bits par couche seulement
+    if (exact_->format.sample == SampleType::U8 && !s_.aliased && !s_.square && px[n - 1] > 0) {
+        const float d = (brushNoise(x, y, 0x646974686572ull ^ s_.seed) - 0.5f) / 255;
+        for (size_t i = 0; i < n; ++i) px[i] = std::clamp(px[i] + d, 0.0f, 1.0f);
+    }
+}
+
 Rect BrushStroke::dab(const Dab& dd)
 {
+    const Rgba8 single = dabColor_ ? dabColor_(dd.x, dd.y) : Rgba8{};
     float cx = dd.x, cy = dd.y;
     float r = dd.radius;
     float flow = dd.flow;
-    float inner = r * std::clamp(s_.hardness, 0.0f, 1.0f); // en deçà : pleine couverture
-    unsigned opacity = static_cast<unsigned>(std::clamp(s_.opacity, 0.0f, 1.0f) * 255.0f + 0.5f);
+    float opacity = std::clamp(s_.opacity, 0.0f, 1.0f);
     // Plafond du tampon (Transfert) : la couverture monte vers lui, sans le dépasser
     const float ceiling = std::clamp(dd.opacity, 0.0f, 1.0f);
-    // Pointe elliptique : les points sont ramenés dans le repère de la pointe (rotation, arrondi)
-    const bool elliptic = dd.roundness < 0.999f;
     const BrushTip* sampled = s_.square ? nullptr : s_.tip.get();
     // Pointe échantillonnée : le grand côté de la pointe fait le diamètre du tampon
     const float tipScale = sampled ? static_cast<float>(std::max(sampled->width, sampled->height)) / (2 * std::max(r, 0.5f)) : 1.0f;
@@ -392,23 +659,36 @@ Rect BrushStroke::dab(const Dab& dd)
         span(cy, by0, by1);
         r = static_cast<float>(e);
         flow = 1;
-        opacity = 255;
+        opacity = 1;
     } else if (s_.aliased) {
-        // Centre sur la grille : au milieu d'un pixel pour un diamètre impair, sur un coin pour un pair
-        const long n = std::max(1L, std::lround(2 * r));
-        const auto snap = [n](float v) { return n % 2 == 1 ? std::floor(v) + 0.5f : std::round(v); };
-        cx = snap(cx);
-        cy = snap(cy);
+        // Centre sur la grille : au milieu d'un pixel pour un diamètre impair, sur un coin pour un pair ; une ellipse
+        // élargie par la largeur minimale se cale séparément sur chaque côté de sa boîte (aliased_dab_center)
+        float w = 2 * r, h = 2 * r;
+        if (dd.enlarged && dd.roundness < 1) {
+            const float k = std::min(std::max(dd.roundness, 0.5f / r), 1.0f);
+            w = 2 * r * std::hypot(ca, k * sa);
+            h = 2 * r * std::hypot(sa, k * ca);
+        }
+        cx = std::lround(std::max(w, 1.0f)) % 2 == 1 ? gridCell(cx, 0.5) : std::round(cx);
+        cy = std::lround(std::max(h, 1.0f)) % 2 == 1 ? gridCell(cy, 0.5) : std::round(cy);
         flow = 1;
-        inner = r;
     }
+    // Axes d'une pointe nette : 2 et 3 pixels restent ronds, une ellipse garde au moins un pixel de large (dab_axes) ;
+    // les pointes fines mesurées par PhotoCraft gardent 3 pixels sur leur petit axe
+    const long across = std::lround(2 * r);
+    const bool tiny = s_.aliased && !sampled && across >= 2 && across <= 3;
+    const float ro = tiny ? 1.0f : std::min(std::max(dd.roundness, 0.5f / r), 1.0f);
+    const float rm = tiny ? r : std::max(r * ro, 0.5f);
+    const bool thin = s_.aliased && !sampled && ro < 1 && r > 1.5f && r * ro < 1.5f && measuredThinTip(2 * r, dd.roundness, dd.angle);
+    const RoundTip round(cx, cy, r, s_.hardness, dd.angle, dd.roundness, erase_ && s_.buildUp);
 
     // Zone du tampon dans le document, puis dans le calque (qui a sa propre position)
-    const float reach = sampled ? r * 1.4143f : r; // une pointe échantillonnée tournée déborde du cercle
-    const Rect box = Rect{static_cast<int>(std::floor(cx - reach - 1)), static_cast<int>(std::floor(cy - reach - 1)),
-                          static_cast<int>(std::ceil(2 * reach + 3)), static_cast<int>(std::ceil(2 * reach + 3))}
+    const float reach = sampled ? r * 1.4143f : std::max(r, 1.5f); // une pointe échantillonnée tournée déborde du cercle
+    const bool soft = !sampled && !s_.square && !s_.aliased;
+    const Rect box = (soft ? round.box() : Rect{static_cast<int>(std::floor(cx - reach - 1)), static_cast<int>(std::floor(cy - reach - 1)),
+                          static_cast<int>(std::ceil(2 * reach + 3)), static_cast<int>(std::ceil(2 * reach + 3))})
                          .intersected(clip_);
-    if (box.empty() || flow <= 0 || opacity == 0) return {};
+    if (box.empty() || flow <= 0 || opacity <= 0) return {};
     const bool masked = !selection_.empty();
     const Rgba8 f = base_.fillValue();
     const uint8_t outside[4] = {f.r, f.g, f.b, f.a};
@@ -421,19 +701,19 @@ Rect BrushStroke::dab(const Dab& dd)
             std::unique_ptr<Coverage>* cov = nullptr; // cherchée à la première couverture seulement
             const Tile* base = base_.tile(tx, ty); // absente : valeur de remplissage (transparent, ou gris d'un masque)
             Tile* out = nullptr; // demandée à la première écriture seulement
+            const bool exact = exact_ && !dabColor_; // Impressionniste : encore sur l'image 8 bits
+            std::optional<NativeTileWriter> writer;
+            const NativePixels* exactBase = nullptr;
+            if (exact) {
+                std::shared_ptr<const NativePixels>& b = exactBase_[tileKey(tx, ty)];
+                if (!b && base) b = nativeOf(base, *exact_);
+                exactBase = b.get();
+            }
 
             for (int y = part.y; y < part.bottom(); ++y) {
                 const float fy = static_cast<float>(y + oy) + 0.5f - cy;
                 for (int x = part.x; x < part.right(); ++x) {
                     const float fx = static_cast<float>(x + ox) + 0.5f - cx;
-                    float d;
-                    if (elliptic) {
-                        // Axe long selon l'angle (y vers le haut), axe court réduit par l'arrondi
-                        const float u = fx * ca - fy * sa, v = fx * sa + fy * ca;
-                        d = std::sqrt(u * u + v * v * invRound * invRound);
-                    } else {
-                        d = std::sqrt(fx * fx + fy * fy);
-                    }
                     float a;
                     if (sampled) {
                         // Repère de la pointe : rotation, arrondi (axe vertical écrasé), retournements
@@ -450,16 +730,13 @@ Rect BrushStroke::dab(const Dab& dd)
                         if (px < bx0 || px >= bx1 || py < by0 || py >= by1) continue;
                         a = 1;
                     } else if (s_.aliased) {
-                        if (d > r) continue; // tout ou rien : le centre du pixel dans le disque
+                        // Tout ou rien : le centre du pixel dans la pointe
+                        const float u = fx * ca - fy * sa, v = fx * sa + fy * ca;
+                        if (thin ? (u / r) * (u / r) + (v / 1.5f) * (v / 1.5f) > 1 : std::sqrt(u * ro * u * ro + v * v) > rm) continue;
                         a = 1;
                     } else {
-                        a = std::clamp(r + 0.5f - d, 0.0f, 1.0f); // bord lissé
+                        a = round.at(x + ox, y + oy);
                         if (a <= 0) continue;
-                        if (d > inner && r > inner) {
-                            const float t = 1 - (d - inner) / (r - inner);
-                            if (t <= 0) continue;
-                            a *= t * t * (3 - 2 * t);
-                        }
                         if (s_.noise && a < 1) {
                             // Bruit : un grain léger et sans biais, plutôt qu'un tramage presque binaire
                             constexpr uint64_t kNoiseSalt = 0x006E6F697365ull;
@@ -469,6 +746,33 @@ Rect BrushStroke::dab(const Dab& dd)
                     }
                     const unsigned sel = masked ? selection_.at(x + ox, y + oy) : 255u;
                     if (sel == 0) continue;
+
+                    if (dabColor_) {
+                        const int lx = x - tx * kTile, ly = y - ty * kTile;
+                        const float k = std::min(a * flow, ceiling);
+                        if (k <= 0 || single.a == 0) continue;
+                        uint8_t* work = work_.writable(tx, ty).at(lx, ly);
+                        const uint8_t src[4] = {single.r, single.g, single.b, single.a};
+                        uint8_t before[4];
+                        std::memcpy(before, work, 4);
+                        if (s_.mode == BlendMode::Normal || s_.mode == BlendMode::Behind) {
+                            const float keep = 1 - k * single.a / 255.0f;
+                            for (int n = 0; n < 4; ++n) work[n] = static_cast<uint8_t>(std::clamp(work[n] * keep + src[n] * k + 0.5f, 0.0f, 255.0f));
+                        } else {
+                            blendRow(work, src, 1, static_cast<unsigned>(k * 255 + 0.5f), s_.mode, x + ox, y + oy);
+                        }
+                        if (preserve_) {
+                            for (int c = 0; c < 3; ++c)
+                                work[c] = work[3] ? static_cast<uint8_t>(std::min<unsigned>(before[3], (work[c] * before[3] + work[3] / 2) / work[3])) : uint8_t(0);
+                            work[3] = before[3];
+                        }
+                        if (!out) out = &layer_.pixels.writable(tx, ty);
+                        const uint8_t* bp = base ? base->at(lx, ly) : outside;
+                        const float w = opacity * static_cast<float>(sel) / 255.0f;
+                        uint8_t* px = out->at(lx, ly);
+                        for (int n = 0; n < 4; ++n) px[n] = static_cast<uint8_t>(static_cast<float>(bp[n]) + (static_cast<float>(work[n]) - static_cast<float>(bp[n])) * w + 0.5f);
+                        continue;
+                    }
 
                     if (!cov) cov = &cov_[tileKey(tx, ty)];
                     if (!*cov) *cov = std::make_unique<Coverage>(Coverage{});
@@ -482,7 +786,7 @@ Rect BrushStroke::dab(const Dab& dd)
                         std::unique_ptr<Coverage>& dt = depth_[tileKey(tx, ty)];
                         if (!dt) dt = std::make_unique<Coverage>(Coverage{});
                         depth = &(*dt)[static_cast<size_t>(ly) * kTile + lx];
-                        const auto dd16 = static_cast<uint16_t>(std::clamp(1 - d / std::max(r, 0.5f), 0.0f, 1.0f) * 65535 + 0.5f);
+                        const auto dd16 = static_cast<uint16_t>(std::clamp(sampled ? a : 1 - round.depth(x + ox, y + oy), 0.0f, 1.0f) * 65535 + 0.5f);
                         if (dd16 > *depth) {
                             *depth = dd16;
                             deeper = true;
@@ -493,12 +797,38 @@ Rect BrushStroke::dab(const Dab& dd)
                     if (nc == c && !deeper) continue;
                     c = nc;
 
+                    float k = static_cast<float>(c) / 65535.0f;
+                    if (depth) k = wetCoverage(k, 1 - static_cast<float>(*depth) / 65535.0f, wetHardness());
+                    k *= opacity * static_cast<float>(sel) / 255.0f;
+                    const bool dissolve = !erase_ && s_.mode == BlendMode::Dissolve; // Fondu : des pixels entiers, tirés par trait
+                    if (dissolve) k = brushNoise(x + ox, y + oy, s_.seed) < k ? 1.0f : 0.0f;
+                    if (exact) {
+                        std::array<float, 5> px{};
+                        if (exactBase) {
+                            const uint8_t* from = exactBase->at(lx, ly);
+                            for (int n = 0; n < exact_->format.channels(); ++n) px[static_cast<size_t>(n)] = readSample(from, exact_->format.sample, n);
+                        }
+                        if (k > 0) paintExact(px.data(), x + ox, y + oy, std::min(k, 1.0f), dd.color);
+                        if (!writer) writer.emplace(layer_.pixels, *exact_, tx, ty);
+                        writer->set(lx, ly, px.data());
+                        continue;
+                    }
                     if (!out) out = &layer_.pixels.writable(tx, ty);
                     uint8_t* px = out->at(lx, ly);
                     const uint8_t* bp = base ? base->at(lx, ly) : outside;
-                    unsigned cov8 = c >> 8;
-                    if (depth) cov8 = static_cast<unsigned>(std::lround(wetCoverage(c / 65535.0f, 1 - *depth / 65535.0f, wetHardness()) * 255));
-                    const unsigned k = mul255(mul255(cov8, opacity), sel);
+                    if (k <= 0) {
+                        std::memcpy(px, bp, 4);
+                        continue;
+                    }
+                    // Tramage de l'arrondi à 8 bits (PhotoCraft, dither8) : un bruit d'un demi-niveau au plus, propre à
+                    // chaque trait ; une valeur entière reste exacte
+                    constexpr uint64_t kDitherSalt = 0x646974686572ull;
+                    const float noise = s_.aliased || s_.square ? 0.0f : std::clamp(brushNoise(x + ox, y + oy, kDitherSalt ^ s_.seed) - 0.5f, -0.499f, 0.499f);
+                    const auto to8 = [noise](float v) { return static_cast<uint8_t>(std::clamp(v + noise + 0.5f, 0.0f, 255.0f)); };
+                    // Vers q (prémultiplié, 0 à 255) selon w
+                    const auto mixTo = [&](const float q[4], float w) {
+                        for (int n = 0; n < 4; ++n) px[n] = to8(static_cast<float>(bp[n]) + (q[n] - static_cast<float>(bp[n])) * w);
+                    };
                     Rgba8 col = dd.color;
                     if (source_) {
                         // Couleur de la source, en alpha droit
@@ -506,9 +836,9 @@ Rect BrushStroke::dab(const Dab& dd)
                         const auto straight = [&p](uint8_t v) { return p.a ? static_cast<uint8_t>(std::min(255, (v * 255 + p.a / 2) / p.a)) : uint8_t(0); };
                         col = {straight(p.r), straight(p.g), straight(p.b), p.a};
                     }
-                    if (!erase_ && s_.mode != BlendMode::Normal) {
+                    if (!erase_ && s_.mode != BlendMode::Normal && !dissolve) {
                         // Autre mode : la couleur, à la couverture du trait, fusionnée sur le calque d'origine
-                        const unsigned sa = mul255(col.a, k);
+                        const unsigned sa = mul255(col.a, to8(k * 255));
                         const uint8_t src[4] = {static_cast<uint8_t>(mul255(col.r, sa)), static_cast<uint8_t>(mul255(col.g, sa)),
                                                 static_cast<uint8_t>(mul255(col.b, sa)), static_cast<uint8_t>(sa)};
                         std::memcpy(px, bp, 4);
@@ -524,32 +854,19 @@ Rect BrushStroke::dab(const Dab& dd)
                         }
                     } else if (preserve_) {
                         // La couleur à l'alpha du pixel, mélangée selon la couverture ; l'alpha ne change pas
-                        const unsigned kk = source_ ? mul255(k, col.a) : k; // une source transparente ne peint rien
-                        const unsigned ba = bp[3], inv = 255 - kk;
-                        px[0] = static_cast<uint8_t>(mul255(mul255(col.r, ba), kk) + mul255(bp[0], inv));
-                        px[1] = static_cast<uint8_t>(mul255(mul255(col.g, ba), kk) + mul255(bp[1], inv));
-                        px[2] = static_cast<uint8_t>(mul255(mul255(col.b, ba), kk) + mul255(bp[2], inv));
-                        px[3] = static_cast<uint8_t>(ba);
+                        const float kk = source_ ? k * static_cast<float>(col.a) / 255.0f : k; // une source transparente ne peint rien
+                        const float ba = static_cast<float>(bp[3]) / 255.0f;
+                        mixTo(std::array<float, 4>{static_cast<float>(col.r) * ba, static_cast<float>(col.g) * ba, static_cast<float>(col.b) * ba, static_cast<float>(bp[3])}.data(), kk);
+                        px[3] = bp[3];
                     } else if (erase_) {
-                        const unsigned inv = 255 - k;
-                        px[0] = mul255(bp[0], inv);
-                        px[1] = mul255(bp[1], inv);
-                        px[2] = mul255(bp[2], inv);
-                        px[3] = mul255(bp[3], inv);
+                        mixTo(std::array<float, 4>{}.data(), k);
                     } else if (replace_ && source_) {
                         // Vers la source, en prémultiplié
                         const Rgba8 p = source_(x + ox, y + oy);
-                        const unsigned inv = 255 - k;
-                        px[0] = static_cast<uint8_t>(mul255(p.r, k) + mul255(bp[0], inv));
-                        px[1] = static_cast<uint8_t>(mul255(p.g, k) + mul255(bp[1], inv));
-                        px[2] = static_cast<uint8_t>(mul255(p.b, k) + mul255(bp[2], inv));
-                        px[3] = static_cast<uint8_t>(mul255(p.a, k) + mul255(bp[3], inv));
+                        mixTo(std::array<float, 4>{static_cast<float>(p.r), static_cast<float>(p.g), static_cast<float>(p.b), static_cast<float>(p.a)}.data(), k);
                     } else {
-                        const unsigned sa = mul255(col.a, k), inv = 255 - sa;
-                        px[0] = static_cast<uint8_t>(mul255(col.r, sa) + mul255(bp[0], inv));
-                        px[1] = static_cast<uint8_t>(mul255(col.g, sa) + mul255(bp[1], inv));
-                        px[2] = static_cast<uint8_t>(mul255(col.b, sa) + mul255(bp[2], inv));
-                        px[3] = static_cast<uint8_t>(sa + mul255(bp[3], inv));
+                        mixTo(std::array<float, 4>{static_cast<float>(col.r), static_cast<float>(col.g), static_cast<float>(col.b), 255.0f}.data(),
+                              k * static_cast<float>(col.a) / 255.0f);
                     }
                 }
             }

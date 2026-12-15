@@ -1,4 +1,5 @@
 #include "characterpanel.h"
+#include "valuescrub.h"
 
 #include "colorpicker.h"
 #include "icons.h"
@@ -11,7 +12,9 @@
 #include <QFontComboBox>
 #include <QFontDatabase>
 #include <QGridLayout>
+#include <QContextMenuEvent>
 #include <QHBoxLayout>
+#include <QMenu>
 #include <QLabel>
 #include <QLineEdit>
 #include <QLocale>
@@ -98,15 +101,23 @@ CharacterPanel::CharacterPanel(ToolState* tools, QWidget* parent) : QWidget(pare
     QStringList leadings{tr("(Auto)")};
     leadings << sizes;
     leading_ = editable(tr("Définir l'interlignage"), leadings, nullptr);
-    kerning_ = editable(tr("Définir le crénage entre deux caractères"), {tr("Métrique"), tr("Optique"), QStringLiteral("0")}, nullptr);
-    kerning_->setEditable(false);
+    kerning_ = editable(tr("Définir le crénage entre deux caractères"),
+                        {tr("Métrique"), tr("Optique"), QStringLiteral("0"), QStringLiteral("-100"), QStringLiteral("-75"), QStringLiteral("-50"), QStringLiteral("-25"),
+                         QStringLiteral("-10"), QStringLiteral("-5"), QStringLiteral("5"), QStringLiteral("10"), QStringLiteral("25"), QStringLiteral("50"),
+                         QStringLiteral("75"), QStringLiteral("100"), QStringLiteral("200")},
+                        nullptr);
     tracking_ = editable(tr("Définir l'approche des caractères sélectionnés"),
                          {QStringLiteral("-100"), QStringLiteral("-75"), QStringLiteral("-50"), QStringLiteral("-25"), QStringLiteral("-10"), QStringLiteral("-5"),
                           QStringLiteral("0"), QStringLiteral("5"), QStringLiteral("10"), QStringLiteral("25"), QStringLiteral("50"), QStringLiteral("75"),
                           QStringLiteral("100"), QStringLiteral("200")},
                          nullptr);
+    ValueScrub::makeScrubbable(size_, 0.01, 1296);
+    ValueScrub::makeScrubbable(leading_, 0.01, 5000);
+    ValueScrub::makeScrubbable(tracking_, -1000, 10000);
     vscale_ = spin(tr("Mise à l'échelle verticale"), 0, 1000, QStringLiteral(" %"), nullptr);
     hscale_ = spin(tr("Mise à l'échelle horizontale"), 0, 1000, QStringLiteral(" %"), nullptr);
+    vscale_->setObjectName(QStringLiteral("textVScale"));
+    hscale_->setObjectName(QStringLiteral("textHScale"));
     shift_ = spin(tr("Définir le décalage vertical de la ligne de base"), -1000, 1000, QStringLiteral(" pt"), nullptr);
     color_ = new QToolButton;
     color_->setObjectName(QStringLiteral("characterColor"));
@@ -214,24 +225,85 @@ CharacterPanel::CharacterPanel(ToolState* tools, QWidget* parent) : QWidget(pare
 
     connect(family_, &QFontComboBox::currentFontChanged, this, [this] {
         if (syncing_) return;
-        fillStyles();
+        tools_->setTextFamily(family_->currentFont().family());
         read();
     });
-    for (QComboBox* c : {style_, kerning_, antialias_}) connect(c, &QComboBox::activated, this, [this] { read(); });
-    for (QComboBox* c : {size_, leading_, tracking_}) {
+    // Polices différentes : choisir celle du premier caractère ne change pas la police de la liste
+    connect(family_, &QFontComboBox::activated, this, [this] {
+        if (!tools_->mixedText(img::CharPatch::Family)) return;
+        tools_->setTextFamily(family_->currentText());
+        read();
+    });
+    connect(style_, &QComboBox::activated, this, [this] {
+        tools_->setTextStyle(style_->currentText());
+        read();
+    });
+    connect(antialias_, &QComboBox::activated, this, [this] { read(); });
+    for (QComboBox* c : {size_, leading_, kerning_, tracking_}) {
         connect(c, &QComboBox::activated, this, [this] { read(); });
         connect(c->lineEdit(), &QLineEdit::editingFinished, this, [this] { read(); });
     }
     for (QDoubleSpinBox* s : {vscale_, hscale_, shift_}) connect(s, &QDoubleSpinBox::valueChanged, this, [this] { read(); });
     connect(color_, &QToolButton::clicked, this, [this] {
-        const img::TextContent& t = tools_->text;
-        const QColor c = ColorPickerDialog::getColor(QColor::fromRgbF(t.color[0], t.color[1], t.color[2]), this, tr("Sélecteur de couleurs (couleur du texte)"));
+        const QColor c = ColorPickerDialog::getColor(tools_->textColor(), this, tr("Sélecteur de couleurs (couleur du texte)"));
         if (!c.isValid()) return;
-        tools_->text.color = {static_cast<float>(c.redF()), static_cast<float>(c.greenF()), static_cast<float>(c.blueF())};
+        tools_->setTextColor(c);
         refresh();
         emit changed();
     });
     refresh();
+}
+
+void CharacterPanel::fillMenu(QMenu& menu)
+{
+    const auto missing = [&menu](const QString& label, bool checked = false) { // rien ne les fait encore, ni dans PhotoCraft
+        QAction* a = menu.addAction(label);
+        a->setEnabled(false);
+        a->setCheckable(checked);
+        a->setChecked(checked);
+    };
+    const auto toggle = [this](QMenu& to, const QString& label, QToolButton* b) {
+        QAction* a = to.addAction(label, this, [b] { b->toggle(); });
+        a->setCheckable(true);
+        a->setChecked(b->isChecked());
+    };
+    menu.addAction(tr("Changer l'orientation du texte"), this, &CharacterPanel::orientationRequested)->setEnabled(text_);
+    missing(tr("Alignement vertical standard des caractères romains"), true);
+    missing(tr("Tate-chu-yoko"));
+    menu.addSeparator();
+    missing(tr("Alignement des caractères"));
+    menu.addSeparator();
+    QMenu* openType = menu.addMenu(tr("OpenType"));
+    for (QToolButton* b : openType_) toggle(*openType, b->toolTip(), b);
+    for (int k = 0; k < 8; ++k) {
+        if (k == 6) menu.addSeparator();
+        toggle(menu, styles_[k]->toolTip(), styles_[k]);
+    }
+    menu.addSeparator();
+    missing(tr("Largeurs fractionnaires"), true);
+    missing(tr("Disposition système"));
+    menu.addSeparator();
+    missing(tr("Sans coupure"));
+    menu.addSeparator();
+    missing(tr("Fonctionnalités du Moyen-Orient"));
+    menu.addSeparator();
+    menu.addAction(tr("Réinitialiser les caractères"), this, [this] {
+        // Tous les réglages de départ ; le corps est celui de l'option de l'outil (PhotoCraft)
+        const img::TextContent start = ToolState::startText();
+        tools_->text.takeCharacter(start);
+        tools_->text.size = tools_->textDefault.size;
+        tools_->chooseText(img::CharPatch::all(start).fields);
+        tools_->resetText = true;
+        refresh();
+        emit changed();
+    })->setEnabled(text_ && !editing_);
+}
+
+void CharacterPanel::contextMenuEvent(QContextMenuEvent* e)
+{
+    QMenu menu(this);
+    fillMenu(menu);
+    menu.exec(e->globalPos());
 }
 
 void CharacterPanel::fillStyles()
@@ -242,21 +314,45 @@ void CharacterPanel::fillStyles()
     if (style_->count() == 0) style_->addItem(QStringLiteral("Regular"));
 }
 
+// Réglages différents d'un caractère à l'autre : champ vide
+QString CharacterPanel::sizeText() const { return tools_->mixedText(img::CharPatch::Size) ? QString() : number(tools_->text.size) + QStringLiteral(" pt"); }
+
+QString CharacterPanel::leadingText() const
+{
+    if (tools_->mixedText(img::CharPatch::Leading)) return {};
+    return tools_->text.leading > 0 ? number(tools_->text.leading) + QStringLiteral(" pt") : tr("(Auto)");
+}
+
+QString CharacterPanel::kerningText() const
+{
+    const img::TextContent& t = tools_->text;
+    if (tools_->mixedText(img::CharPatch::Kern)) return {};
+    return t.kern != 0 ? QString::number(t.kern) : kerning_->itemText(int(t.kerning));
+}
+
+QString CharacterPanel::trackingText() const { return tools_->mixedText(img::CharPatch::Tracking) ? QString() : QString::number(tools_->text.tracking); }
+
 void CharacterPanel::refresh()
 {
     syncing_ = true;
     const img::TextContent& t = tools_->text;
     const QString family = t.family.empty() ? defaultFontFamily() : QString::fromStdString(t.family);
     if (family_->currentFont().family() != family) family_->setCurrentFont(QFont(family));
+    if (const QString shown = tools_->mixedText(img::CharPatch::Family) ? QString() : family; family_->currentText() != shown) family_->setEditText(shown);
     fillStyles();
-    if (!t.style.empty()) style_->setCurrentText(QString::fromStdString(t.style));
-    size_->setEditText(number(t.size) + QStringLiteral(" pt"));
-    leading_->setEditText(t.leading > 0 ? number(t.leading) + QStringLiteral(" pt") : tr("(Auto)"));
-    kerning_->setCurrentIndex(int(t.kerning));
-    tracking_->setEditText(QString::number(t.tracking));
-    vscale_->setValue(t.vscale);
-    hscale_->setValue(t.hscale);
-    shift_->setValue(t.baselineShift);
+    if (tools_->mixedText(img::CharPatch::FontStyle)) style_->setCurrentIndex(-1);
+    else if (!t.style.empty()) style_->setCurrentText(QString::fromStdString(t.style));
+    size_->setEditText(sizeText());
+    leading_->setEditText(leadingText());
+    kerning_->setEditText(kerningText());
+    tracking_->setEditText(trackingText());
+    // Valeurs différentes : la plus petite, montrée par un champ vide
+    for (const auto& [box, field, value] : {std::tuple{vscale_, img::CharPatch::VScale, t.vscale}, {hscale_, img::CharPatch::HScale, t.hscale},
+                                            {shift_, img::CharPatch::Shift, t.baselineShift}}) {
+        const bool mixed = tools_->mixedText(field);
+        box->setSpecialValueText(mixed ? QStringLiteral(" ") : QString());
+        box->setValue(mixed ? box->minimum() : double(value));
+    }
     static constexpr uint8_t bits[8] = {img::TextContent::FauxBold,    img::TextContent::FauxItalic, img::TextContent::AllCaps,   img::TextContent::SmallCaps,
                                         img::TextContent::Superscript, img::TextContent::Subscript,  img::TextContent::Underline, img::TextContent::Strikethrough};
     for (int k = 0; k < 8; ++k) styles_[k]->setChecked(t.styles & bits[k]);
@@ -264,6 +360,7 @@ void CharacterPanel::refresh()
     antialias_->setCurrentIndex(int(t.antialias));
     const QColor c = QColor::fromRgbF(t.color[0], t.color[1], t.color[2]);
     color_->setStyleSheet(QStringLiteral("QToolButton { background: %1; border: 1px solid #1e1e1e; }").arg(c.name()));
+    color_->setText(tools_->mixedText(img::CharPatch::Color) ? QStringLiteral("?") : QString()); // couleurs différentes
     syncing_ = false;
 }
 
@@ -271,16 +368,34 @@ void CharacterPanel::read()
 {
     if (syncing_) return;
     img::TextContent& t = tools_->text;
-    t.family = family_->currentFont().family().toStdString();
-    t.style = style_->currentText().toStdString();
-    if (const double v = valueOf(size_); std::isfinite(v) && v > 0) t.size = static_cast<float>(std::min(v, 1296.0));
+    // Corps et interlignage montrés au centième : un champ laissé tel quel garde sa valeur exacte
+    if (const double v = valueOf(size_); size_->currentText() != sizeText() && std::isfinite(v) && v > 0) tools_->setTextSize(v);
     const double lead = valueOf(leading_);
-    t.leading = std::isfinite(lead) && lead > 0 ? static_cast<float>(std::min(lead, 5000.0)) : 0.f; // texte non numérique : (Auto)
-    t.kerning = static_cast<img::TextContent::Kerning>(std::clamp(kerning_->currentIndex(), 0, 2));
-    if (const double v = valueOf(tracking_); std::isfinite(v)) t.tracking = std::clamp(static_cast<int>(std::lround(v)), -1000, 10000);
-    t.vscale = static_cast<float>(vscale_->value() > 0 ? vscale_->value() : 100);
-    t.hscale = static_cast<float>(hscale_->value() > 0 ? hscale_->value() : 100);
-    t.baselineShift = static_cast<float>(shift_->value());
+    if (leading_->currentText() != leadingText()) {
+        t.leading = std::isfinite(lead) && lead > 0 ? static_cast<float>(std::min(lead, 5000.0)) : 0.f; // texte non numérique : (Auto)
+        tools_->chooseText(img::CharPatch::Leading);
+    }
+    if (kerning_->currentText() != kerningText()) {
+        const double v = valueOf(kerning_);
+        const int named = std::max(0, kerning_->findText(kerning_->currentText().trimmed(), Qt::MatchFixedString));
+        t.kern = std::isfinite(v) ? std::clamp(static_cast<int>(std::lround(v)), -1000, 10000) : 0;
+        t.kerning = std::isfinite(v) ? img::CharStyle::Kerning::Zero : static_cast<img::CharStyle::Kerning>(std::min(named, 1));
+        tools_->chooseText(img::CharPatch::Kern);
+    }
+    if (const double v = valueOf(tracking_); tracking_->currentText() != trackingText() && std::isfinite(v)) {
+        t.tracking = std::clamp(static_cast<int>(std::lround(v)), -1000, 10000);
+        tools_->chooseText(img::CharPatch::Tracking);
+    }
+    // Une échelle verticale de 0 % est ignorée, une horizontale gardée (le texte disparaît) ; entre 0 et 1 % : 1 % (PhotoCraft)
+    const auto edited = [this](const QDoubleSpinBox* box, img::CharPatch::Field field) {
+        if (!tools_->mixedText(field)) return true;
+        if (box->value() == box->minimum()) return false; // champ vide
+        tools_->chooseText(field);
+        return true;
+    };
+    if (edited(vscale_, img::CharPatch::VScale) && vscale_->value() > 0) t.vscale = static_cast<float>(std::max(vscale_->value(), 1.0));
+    if (edited(hscale_, img::CharPatch::HScale)) t.hscale = static_cast<float>(hscale_->value() > 0 ? std::max(hscale_->value(), 1.0) : 0);
+    if (edited(shift_, img::CharPatch::Shift)) t.baselineShift = static_cast<float>(shift_->value());
     static constexpr uint8_t bits[8] = {img::TextContent::FauxBold,    img::TextContent::FauxItalic, img::TextContent::AllCaps,   img::TextContent::SmallCaps,
                                         img::TextContent::Superscript, img::TextContent::Subscript,  img::TextContent::Underline, img::TextContent::Strikethrough};
     t.styles = 0;

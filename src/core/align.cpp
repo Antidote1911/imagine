@@ -66,7 +66,7 @@ std::optional<std::string> positionLocked(const Document& doc, const std::vector
     if (doc.hasSelection()) return std::nullopt;
     for (int i : layers) {
         const Layer& l = doc.layer(i);
-        if ((l.locks & (LockPosition | LockAll)) && !l.background) return img::arg(img::translate("core", "Le calque « %1 » est verrouillé."), l.name);
+        if ((l.allLocks() & (LockPosition | LockAll)) && !l.background) return img::arg(img::translate("core", "Le calque « %1 » est verrouillé."), l.name);
     }
     return std::nullopt;
 }
@@ -75,7 +75,7 @@ std::optional<std::string> positionLocked(const Document& doc, const std::vector
 AlignResult applyMoves(Document& doc, const std::vector<std::tuple<int, int, int>>& moves)
 {
     for (const auto& [i, dx, dy] : moves)
-        if ((dx || dy) && ((doc.layer(i).locks & (LockPosition | LockAll)) || doc.layer(i).background))
+        if ((dx || dy) && ((doc.layer(i).allLocks() & (LockPosition | LockAll)) || doc.layer(i).background))
             return {false, img::arg(img::translate("core", "Le calque « %1 » est verrouillé."), doc.layer(i).name), 0};
     AlignResult r{true, {}, 0};
     for (const auto& [i, dx, dy] : moves)

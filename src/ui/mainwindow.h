@@ -2,6 +2,7 @@
 // documents en onglets et panneaux de l'espace de travail « Les indispensables ».
 #pragma once
 
+#include "core/colormanage.h"
 #include "core/measure.h"
 #include "pathdialogs.h"
 #include "pathspanel.h"
@@ -72,10 +73,12 @@ public:
     explicit MainWindow(QWidget* parent = nullptr);
     ~MainWindow() override;
 
+    void splitChannels(); // menu du panneau Couches
+    void mergeChannels();
     CanvasWidget* newDocument(int width, int height, bool whiteBackground);
     bool openFile(const QString& path, const QString& format = {});
     // Fichier › Assemblage : un dossier « nom » dans dir, avec le document et un dossier Links (fichiers liés)
-    bool packageTo(CanvasWidget* canvas, const QString& dir);
+    bool packageTo(CanvasWidget* canvas, const QString& dir, bool replace = false);
     // Fichier › Scripts › Chargement des fichiers dans une pile : un calque par fichier, le premier en haut
     CanvasWidget* loadFilesIntoStack(const QStringList& paths, bool smartObject = false, std::optional<img::StackStat> stat = {});
     // statistics : la boîte « Statistiques de l'image » (le mode d'empilement en plus)
@@ -84,7 +87,7 @@ public:
     // du menu Mode d'empilement : Entropie, Aplatissement, Maximum, Moyenne, Médiane…)
     CanvasWidget* imageStatistics(const QStringList& paths, int mode);
     // Fichier › Automatisation › Traitement par lots… ; rend le nombre de documents traités ; errors reçoit les erreurs
-    int runBatch(const BatchSettings& settings, QStringList* errors = nullptr);
+    int runBatch(const BatchSettings& settings, QStringList* errors = nullptr, bool interactive = false);
     // Objets dynamiques (smartobjects.cpp)
     void convertToSmartObject();
     void newSmartObjectViaCopy();
@@ -111,6 +114,9 @@ public:
     // Processeur d'images › Exécuter l'action : l'action choisie, jouée sur une image
     std::function<bool(img::Document&, QString&)> processorAction(const ImageProcessorSettings& settings);
     // Filtres dynamiques (smartfilters.cpp)
+    bool filterTakesText(const QString& id) const; // un filtre choisi sur un calque de texte : proposer de le pixelliser
+    bool prepareTextFilter(const QString& id);     // pose la question ; faux : annulé
+    bool refusesEmptyLayer(const QString& id);     // réglage refusé, avec un message, sur un calque de pixels vide
     bool smartFilterAllowed(const QString& id) const; // la commande du menu Filtre peut devenir un filtre dynamique
     void editSmartFilter(int layer, int index);       // double clic : la boîte du filtre, avec ses réglages
     bool smartFilterBlendingOptions(int layer, int index); // index −1 : le filtre du haut
@@ -120,6 +126,7 @@ public:
     // Mises à jour (version Windows) : la dernière release de GitHub, puis son installation
     void checkForUpdates(bool manual);
     void installUpdate(const updater::Release& release);
+    static QStringList inNameOrder(QStringList files); // ordre naturel des noms : page_2 avant page_10
     static QStringList stackModeNames();
     void applyMenuCustomization(); // commandes masquées et colorées (onglet Menus)
     void setFontPreviewSize(int size); // Texte › Taille de l'aperçu de la police
@@ -131,6 +138,7 @@ public:
     bool exportColorLookup(const QString& file, int gridPoints, const QString& description, const QString& copyright);
     // Edition › Barre d'outils… : la disposition choisie, enregistrée
     void setToolbarLayout(const struct ToolbarLayout& layout);
+    void rebuildToolShortcuts(); // d'après toolKey()
     class ToolBox* toolBox() const { return toolBox_; }
     // Fichier › Scripts › Processeur d'images : les sources (images ouvertes ou fichiers du dossier) et le traitement
     std::vector<struct ProcessorSource> processorSources(const struct ImageProcessorSettings& settings);
@@ -144,6 +152,9 @@ public:
     };
     std::vector<ContextItem> layerContextItems(int layer, int part); // part : LayersPanel::MenuPart
     std::vector<ContextItem> canvasContextItems(QPointF docPos);
+    std::vector<ContextItem> textContextItems(CanvasWidget* canvas);                 // pendant la saisie d'un texte
+    std::vector<ContextItem> textLayerContextItems(CanvasWidget* canvas, int layer); // outils Texte, sur un texte validé
+    void textStyleItems(std::vector<ContextItem>& v, CanvasWidget* canvas, bool stylesFirst);
     std::vector<ContextItem> tabContextItems();
     // Ouvre le menu (ou, pour les tests, lance l'entrée contextChoice_ sans l'ouvrir) ; vrai si une entrée a été lancée
     bool execContextMenu(const std::vector<ContextItem>& items, QPoint globalPos, QMenu* extra = nullptr);
@@ -167,6 +178,7 @@ public:
     img::MeasurementLog& measurementLog() { return measureLog_; }
     // Image › Analyse › Enregistrer les mesures ; renvoie false (avec l'alerte) si rien n'est enregistré
     bool recordMeasurements();
+    bool canRecordMeasurements() const;
     void maskDisplayOptions(); // menu du clic droit sur la vignette du masque : Options du masque de fusion…
     // Journal des mesures : les lignes ids (toutes si vide) en CSV dans path
     bool exportMeasurements(const QString& path, const std::vector<uint64_t>& ids);
@@ -181,6 +193,7 @@ public:
     ToolState& tools() { return tools_; }
     void setTool(Tool tool);
     // Action d'une commande du catalogue des menus (« file.new »…), nullptr si elle n'existe pas.
+    void setRulerUnit(int unit); // unité des règles et des longueurs de la Règle, gardée dans les préférences
     QAction* command(const QString& id) const { return commands_.value(id); }
     // Fenêtre › Espace de travail : les espaces prédéfinis (essentials, photography, painting, pixelArt,
     // graphicAndWeb, motion) et ceux de l'utilisateur ; chacun garde ses modifications jusqu'à Réinitialiser
@@ -223,13 +236,22 @@ private:
     void createBars();
     void createMenus();
     QHash<QString, Handler> handlers();
-    CanvasWidget* addCanvas(Session* session);
+    // Commandes de la couleur (colorcommands.cpp) ; ask : les questions de PhotoCraft avant de passer en gris
+    void addColorHandlers(QHash<QString, Handler>& h);
+    void updateColorActions();
+    void changeMode(img::ColorMode mode, bool ask);
+    void changeDepth(img::SampleType depth);
+    std::optional<bool> askLosesAdjustment();
+    img::ViewColor gamutLook(img::ViewColor v) const;
+    void colorSettingsChanged();
+    CanvasWidget* addCanvas(Session* session, const CanvasWidget* after = nullptr);
     void currentChanged();
     void updateActions();
     void updateTabTitle(CanvasWidget* canvas);
     void updateStatus();
     void colorsChanged();
     void setTextAntialias(img::TextContent::AntiAlias aa);
+    void applyTextOptions(const QString& label = {}); // les réglages choisis (ToolState::text), au texte ciblé
     void changeTextFeatures(const std::function<void(img::TextContent&)>& change); // OpenType : réglages et texte ciblé
     void replaceFonts(const QMap<std::string, std::string>& map, const QString& label);
     void selectSubject(bool allLayers);
@@ -237,6 +259,11 @@ private:
     static inline int focusAreaOutput_ = 0; // dernière « Sortie vers » (Photoshop la garde)
     void editSliceOptions(); // Options de tranche de la tranche choisie
     void applyExtras();
+    int pasteboardSlot(const Session* s) const; // case de la couleur autour de l'image (Preferences::pasteboard)
+    void applyPasteboards();
+    void setPasteboardChoice(int choice);
+    bool pasteboardMenuAt(QPointF docPos) const;
+    bool canvasGuidesOnly() const;
     void openLayerStyle(std::optional<img::FxKind> page); // boîte Style de calque du calque actif
     void newStylePreset();                                 // panneau Styles, Créer un style      // règles, repères, grille, magnétisme et Extras vers toutes les vues
     void setSnapTargets(bool on);
@@ -260,6 +287,7 @@ private:
     bool saveAs(CanvasWidget* canvas);
     bool saveACopy(CanvasWidget* canvas);
     bool readDocument(const QString& path, img::Document& doc, const QString& format = {}, QString* failure = nullptr); // format : celui d'Ouvrir sous, sinon d'après le fichier
+    std::optional<bool> readPdf(const QString& path, img::Document& doc, const QString& format, QString* failure);
     void revert();
     void closeOthers();
     void layerVia(bool cut);
@@ -268,6 +296,7 @@ public:
     // Réglages des outils lus au démarrage et enregistrés à la fermeture (les tests l'arrêtent : chaque fenêtre y part
     // des réglages de Photoshop)
     static inline bool keepToolSettings = true;
+    void renameLayersDialog(Session& s);
     void definePattern();
     void defineBrushPreset();
     void chooseToolPreset(int index);  // l'outil et ses options ; sa couleur avec « Inclure la couleur »
@@ -279,13 +308,20 @@ public:
     bool confirmNotes_ = false; // tests : suppression d'annotations sans confirmation
     // « Supprimer cette annotation ? » (Oui, Non, Ne plus afficher), puis la note part en un état d'historique
     void askDeleteNote(int index);
+    void showSelectedNote();
+    const img::Path* customShapePath(Session* s) const;
+    void updateDefineShape();
+    void toolClicked(Tool tool);
+    bool settlePerspectiveCrop(const QString& question);
 private:
     std::vector<QToolButton*> adjustmentButtons_;
     void updateInfo(); // panneau Infos : tout sauf le pointeur
     void updateInfoPointer(std::optional<QPointF> docPos);
     bool closeTab(int index); // false si l'utilisateur annule
     bool closeAll();
-    void resizeBrush(double factor);
+    void resizeBrush(bool larger);
+    void hardenBrush(bool harder);
+    void stepBrushPreset(bool end, bool forward);
 
     // Presse-papiers et remplissages (menu Edition)
     void copy(bool merged);
@@ -307,6 +343,7 @@ private:
     void startContentAwareScale();
     void splitWarp(int how); // CanvasWidget::TransformMode
     void addMask(int kind); // Session::MaskKind
+    void addRulerUnits(QMenu* menu);
     void rulerChanged(); // valeurs de la Règle du document actif dans la barre d'options
     void settleTransforms(CanvasWidget* except = nullptr); // valide les transformations en cours
     void transformStateChanged();
@@ -315,21 +352,24 @@ private:
     // Fichiers récents (Fichier › Ouvrir les fichiers récents)
     void addRecent(const QString& path);
     void fillRecentMenu();
+    void fillPixelAspectMenu(); // formats des pixels enregistrés
     // Préférences et raccourcis clavier
     void openPreferences(int page);
     void applyPreferences();
+    std::vector<class QShortcut*> toolShortcuts_;
     void editShortcuts(int tab = 0); // tab 1 : onglet Menus (Edition › Menus…)
     void setCommandKeys(const QString& id, const QString& keys);
     void deleteLayers(); // un groupe seul : demande s'il part avec son contenu // le calque actif est visible, sinon message
 
     ToolState tools_;
+    QColor textForeground_ = tools_.foreground; // au dernier colorsChanged
     ads::CDockManager* dm_ = nullptr;
     QHash<QString, ads::CDockWidget*> docks_;
     bool showCounts_ = true; // Affichage › Afficher › Comptage
     bool showNotes_ = true; // Affichage › Afficher › Annotations
     bool patternPreview_ = false; // Affichage › Aperçu du motif
     bool pixelArtPreview_ = false; // Affichage › Aperçu pixel art
-    bool showSlices_ = true; // Affichage › Afficher › Tranches
+    bool showSlices_ = false; // Affichage › Afficher › Tranches
     bool extrasOn_ = true;
     // Copier le style de calque : les effets et les Options de fusion (mode, opacités, fusion avancée), comme
     // PhotoCraft
@@ -340,6 +380,8 @@ private:
         img::AdvancedBlending advanced;
     };
     std::optional<CopiedStyle> styleClipboard_;
+    std::shared_ptr<const img::FillContent> fillClipboard_; // « Copier le remplissage » d'une forme
+    std::optional<img::ShapeStroke> strokeClipboard_;       // « Copier le contour complet »
     class StylePicker* stylesPanel_ = nullptr;
     class ChannelsPanel* channelsPanel_ = nullptr;   // Affichage › Extras
     bool canvasGuides_ = true; // Affichage › Afficher › Repères de la zone de travail
@@ -357,7 +399,10 @@ private:
     PathStrokeChoice pathStroke_;
     ShapeSizeChoice shapeSize_; // dernière taille de « Créer un rectangle »…
     double workPathTolerance_ = 2.0;
-    void pathAction(PathsPanel::Action action, bool dialog);
+    void pathAction(PathsPanel::Action action, bool dialog, const std::vector<int>& subs = {}); // subs : composants visés (vide : tout)
+    std::vector<ContextItem> pathContextItems(QPointF docPos);
+    std::vector<ContextItem> shapeContextItems(QPointF docPos);
+    void addShapeRows(std::vector<ContextItem>& v); // opérations, remplissage et contour des formes, Isoler les calques
     bool confirmNotes(const QString& question);
     class DocumentArea* area_ = nullptr;
     QTabWidget* tabs_ = nullptr;
@@ -367,6 +412,7 @@ private:
     PanelIcons* panelIcons_ = nullptr;
     ads::CDockWidget* iconsDock_ = nullptr;
     void fitIconColumn();
+    bool layoutRestored_ = false; // disposition relue (réglages ou espace enregistré), pas celle de départ
     void syncIconPanel(const QString& id);
     void updateIconPanelAction(const QString& id);
     void dragIconPanel(const QString& id, const QPoint& globalPress);
@@ -423,7 +469,7 @@ private:
 public:
 
 private:
-    void quickFilter(const QString& name, std::function<void(img::FloatImage&, int, int, int, int)> fn,
+    void quickFilter(const QString& name, FilterFn fn,
                      std::shared_ptr<std::optional<img::plugin::Error>> pluginError = nullptr, bool layerCopy = false,
                      int overlap = -1);
     // Modules externes WebAssembly : chargés du dossier d'Imagine et du dossier supplémentaire des préférences,
@@ -464,6 +510,7 @@ private:
     bool repeatingSmart_ = false;
     QHash<QString, Session::Filter> smartFilterCache_;
     void runFilterCommand(const QString& id, const std::function<void()>& run);
+    QString filterLabel(const QString& id) const;
     void runSmartFilter(const QString& id, int replace, const std::vector<std::string>& values);
     bool repeatSmartFilter();
     Session::Filter rebuildSmartFilter(Session* s, int layer, const img::SmartFilter& f);
@@ -474,17 +521,20 @@ private:
     void newLayerDialog(); // Calque › Nouveau › Calque… : la boîte Nouveau calque
     void fadeDialog();     // Edition › Atténuer…
     void strokeDialog();   // Edition › Contour…
-    void duplicateImage(); // Image › Dupliquer…
+    void duplicateImage();
+    void duplicateLayerDialog(); // Calque › Dupliquer le calque… // Image › Dupliquer…
     void layersToFiles();  // Fichier › Exportation › Calques vers fichiers…
     void applyImageDialog(); // Image › Appliquer une image…
     void calculationsDialog(); // Image › Opérations…
 public:
     // Calques vers fichiers sans la boîte (tests) : rend le nombre de fichiers écrits, -1 en cas d'erreur
-    int exportLayers(Session* s, const QString& dir, const QString& prefix, const QString& format, bool visibleOnly, bool trim);
+    int exportLayers(Session* s, const QString& dir, const QString& prefix, const QString& format, bool visibleOnly, bool trim, bool icc = true);
 private:
     void editAdjustmentLayer(int index);
     void buildAdjustmentEditor(QWidget* host, int index); // commandes du calque de réglage dans Propriétés
     void newFillLayer(img::FillContent::Kind kind, bool ask);
+    void updatePropertiesTransform();
+    void gradientPresetClicked(const img::GradientPreset& preset); // panneau Dégradés : agit aussi sur le calque actif
     void updateProperties(); // panneau Propriétés : le document, ou le réglage du calque actif
     class QMenu* adjustmentLayerMenu(); // menu du bouton « Créer un calque de remplissage ou de réglage »
     OptionsBar* optionsBar_ = nullptr;
@@ -524,6 +574,7 @@ private:
     QHash<QString, QString> labels_;      // libellé de chaque commande
     QSet<QString> done_;                  // commandes faites (les autres sont grisées)
     QMenu* recentMenu_ = nullptr;
+    QList<QAction*> pixelAspectActions_; // formats des pixels enregistrés
     QObject* tooltipFilter_ = nullptr;    // retire les info-bulles (préférence)
     Preferences prefs_;
     QList<QAction*> documentActions_; // actives seulement quand un document est ouvert
@@ -532,6 +583,7 @@ private:
     int fillContents_ = 0, fillOpacity_ = 100;
     img::BlendMode fillMode_ = img::BlendMode::Normal;
     bool fillPreserve_ = false;
+    bool fillAdapt_ = true; // « Adaptation de la couleur »
     QColor fillCustom_ = Qt::gray;
     // Derniers réglages de la boîte Contour (Photoshop les garde)
     int strokeWidth_ = 1, strokeLocation_ = 1, strokeOpacity_ = 100;

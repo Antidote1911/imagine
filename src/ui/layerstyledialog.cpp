@@ -1,6 +1,8 @@
 #include "layerstyledialog.h"
+#include "channeldialogs.h"
 #include "colorpicker.h"
 
+#include "scaledslider.h"
 #include "blendcombo.h"
 #include "gradienteditor.h"
 #include "gradientpicker.h"
@@ -161,11 +163,43 @@ std::vector<const img::Pattern*> flatPatterns()
 
 } // namespace
 
+// Réglages du dernier OK : un nouvel effet de ces genres part d'eux, comme dans Photoshop (PhotoCraft)
+static std::array<std::optional<Effect>, static_cast<size_t>(FxKind::Count)> lastEffects;
+
+void LayerStyleDialog::keepLastEffects()
+{
+    // Le dernier effet actif ajouté ou changé dans la boîte ; un effet laissé tel quel ne compte pas
+    const auto bytes = [](const Effect& e) { return img::encodeStyle({true, {e}}); };
+    for (const FxKind k : {FxKind::DropShadow, FxKind::GradientOverlay, FxKind::InnerGlow})
+        for (const Effect& e : state_.style.items) {
+            if (e.kind != k || !e.enabled) continue;
+            const auto& was = start_.style.items;
+            if (std::none_of(was.begin(), was.end(), [&](const Effect& o) { return bytes(o) == bytes(e); })) lastEffects[static_cast<size_t>(k)] = e;
+        }
+}
+
+void LayerStyleDialog::markLoaded()
+{
+    for (Effect& e : state_.style.items) e.loaded = e.kind == FxKind::PatternOverlay;
+}
+
+void LayerStyleDialog::setLink(Effect& e, bool on)
+{
+    // Le décalage passe d'un repère à l'autre (calque, document) : le motif reste en place (PhotoCraft, relinked)
+    if (e.loaded && e.link != on) {
+        e.phaseX += on ? -state_.frameX : state_.frameX;
+        e.phaseY += on ? -state_.frameY : state_.frameY;
+    }
+    e.link = on;
+}
+
 LayerStyleDialog::LayerStyleDialog(QWidget* parent, State start, std::optional<FxKind> page, std::function<void(const State&)> preview, bool group)
     : QDialog(parent), state_(std::move(start)), start_(state_), preview_(std::move(preview)), group_(group)
 {
     setWindowTitle(tr("Style de calque"));
+    markLoaded();
     for (int k = 0; k < static_cast<int>(FxKind::Count); ++k) stash_[static_cast<size_t>(k)] = img::defaultEffect(static_cast<FxKind>(k));
+    connect(this, &QDialog::accepted, this, &LayerStyleDialog::keepLastEffects);
 
     auto* root = new QHBoxLayout(this);
     // Colonne de gauche : la liste et ses boutons (fx, monter, descendre, supprimer). « Styles » ouvre la liste
@@ -532,12 +566,12 @@ void LayerStyleDialog::buildPages()
     };
     // Curseur et champ : valeur = champ × scale (pourcentages : scale 0,01)
     const auto slider = [this, edited](QGridLayout* g, const QString& label, double min, double max, const QString& unit, FloatRef ref, double scale = 1,
-                                       const char* name = nullptr) {
+                                       const char* name = nullptr, double typedMax = 0) {
         const int row = g->rowCount();
-        auto* s = new QSlider(Qt::Horizontal);
+        auto* s = new ScaledSlider(TrackScale::Linear);
         s->setRange(static_cast<int>(min), static_cast<int>(max));
         auto* f = new QDoubleSpinBox;
-        f->setRange(min, max);
+        f->setRange(min, std::max(max, typedMax)); // la saisie peut dépasser la piste
         f->setDecimals(0);
         f->setMaximumWidth(70);
         if (name) f->setObjectName(QLatin1String(name));
@@ -614,11 +648,13 @@ void LayerStyleDialog::buildPages()
         return c;
     };
     // Angle : le cadran, le champ et « Utiliser l'éclairage global » (l'angle global change alors pour tous)
-    const auto angleRow = [this, edited](QGridLayout* g, bool global) {
+    // typed : une ombre accepte −360 à 360 au clavier, ramené entre −180 et 180 (200 devient −160, PhotoCraft)
+    const auto angleRow = [this, edited](QGridLayout* g, bool global, bool typed = false) {
         const int row = g->rowCount();
         auto* dial = new AngleDial;
         auto* f = new QDoubleSpinBox;
-        f->setRange(-180, 180);
+        f->setRange(typed ? -360 : -180, typed ? 360 : 180);
+        if (typed) connect(f, &QDoubleSpinBox::editingFinished, f, [f] { f->setValue(f->value() - 360 * std::round(f->value() / 360 * 0.9999)); });
         f->setDecimals(0);
         f->setSuffix(QStringLiteral(" °"));
         f->setObjectName(QStringLiteral("effectAngle"));
@@ -789,6 +825,8 @@ void LayerStyleDialog::buildPages()
     static std::array<std::optional<Effect>, static_cast<size_t>(FxKind::Count)> userDefaults;
     for (size_t k = 0; k < userDefaults.size(); ++k)
         if (userDefaults[k]) stash_[k] = *userDefaults[k];
+    for (size_t k = 0; k < lastEffects.size(); ++k)
+        if (lastEffects[k]) stash_[k] = *lastEffects[k];
     const auto defaults = [this, edited](QVBoxLayout* v) {
         auto* line = new QHBoxLayout;
         auto* set = new QPushButton(tr("Définir par défaut"));
@@ -800,16 +838,25 @@ void LayerStyleDialog::buildPages()
         v->addLayout(line);
         v->addStretch();
         connect(set, &QPushButton::clicked, this, [this] {
-            if (Effect* e = current()) userDefaults[static_cast<size_t>(e->kind)] = *e;
+            if (Effect* e = current()) {
+                userDefaults[static_cast<size_t>(e->kind)] = *e;
+                userDefaults[static_cast<size_t>(e->kind)]->loaded = false;
+            }
         });
         connect(reset, &QPushButton::clicked, this, [this, edited] {
             Effect* e = current();
             if (!e) return;
             const FxKind k = e->kind;
             edited([&](Effect& x) {
-                const bool on = x.enabled;
-                x = userDefaults[static_cast<size_t>(k)].value_or(img::defaultEffect(k));
-                x.enabled = on;
+                const Effect was = x;
+                const std::optional<Effect>& mine = userDefaults[static_cast<size_t>(k)];
+                x = mine.value_or(img::defaultEffect(k));
+                x.enabled = was.enabled;
+                x.loaded = was.loaded;
+                if (mine) return; // le décalage de motif enregistré, déjà dans le repère de sa case Lier
+                const bool link = x.link;
+                x.link = was.link, x.phaseX = was.phaseX, x.phaseY = was.phaseY;
+                setLink(x, link);
             });
             loadPage();
         });
@@ -829,6 +876,7 @@ void LayerStyleDialog::buildPages()
             l.opacity = static_cast<uint8_t>(state_.opacity * 255 / 100);
             img::applyStylePreset(l, preset, add);
             state_.style = l.style ? *l.style : img::LayerStyle{};
+            markLoaded();
             state_.blend = l.blend;
             state_.fill = (l.fillOpacity * 100 + 127) / 255;
             state_.opacity = (l.opacity * 100 + 127) / 255;
@@ -887,13 +935,20 @@ void LayerStyleDialog::buildPages()
         loaders_.push_back([this, mode] { selectBlendMode(mode, state_.blend); });
         QGridLayout* adv = group(v, tr("Fusion avancée"));
         percent(adv, tr("Opacité du fond :"), &state_.fill, "styleFill");
-        // Couches : une couche décochée garde la valeur de dessous
+        // Couches : une couche décochée garde la valeur de dessous. Le mélange se fait en RVB : en CMJN et en Lab, ces
+        // couches et Fusion si n'ont pas d'effet (PhotoCraft les garde sans les appliquer) et sont grisées
+        const QStringList modeChannels = colorChannelNames(state_.mode);
+        const bool oneChannel = modeChannels.size() == 1, limits = oneChannel || state_.mode == img::ColorMode::Rgb;
+        const QString noEffect = tr("Sans effet dans le mode de ce document");
         auto* channels = new QHBoxLayout;
         int bit = 0;
-        for (const QString& c : {tr("R"), tr("V"), tr("B")}) {
-            auto* b = new QCheckBox(c);
+        for (const QString& c : modeChannels) {
+            auto* b = new QCheckBox(oneChannel ? c : state_.mode == img::ColorMode::Lab && bit == 0 ? QStringLiteral("L") : c.left(1));
+            b->setEnabled(limits);
+            if (!limits) b->setToolTip(noEffect);
             b->setObjectName(QStringLiteral("styleChannel%1").arg(bit));
-            const uint8_t mask = static_cast<uint8_t>(1 << bit++);
+            const uint8_t mask = static_cast<uint8_t>(oneChannel ? 7 : 1 << bit);
+            ++bit;
             connect(b, &QCheckBox::toggled, this, [this, mask](bool on) {
                 if (loading_) return;
                 state_.advanced.excluded = on ? (state_.advanced.excluded & ~mask) : (state_.advanced.excluded | mask);
@@ -951,7 +1006,8 @@ void LayerStyleDialog::buildPages()
         QGridLayout* cond = group(v, tr("Fusion conditionnelle"));
         auto* gray = new QComboBox;
         gray->setObjectName(QStringLiteral("styleBlendIfChannel"));
-        gray->addItems({tr("Gris"), tr("Rouge"), tr("Vert"), tr("Bleu")});
+        gray->addItem(tr("Gris"));
+        if (!oneChannel) gray->addItems(modeChannels);
         cond->addWidget(new QLabel(tr("Fusion si :")), 0, 0);
         cond->addWidget(gray, 0, 1);
         BlendIfSlider* sliders[2] = {};
@@ -963,12 +1019,14 @@ void LayerStyleDialog::buildPages()
             });
             sl->setObjectName(side == 0 ? QStringLiteral("styleBlendIfThis") : QStringLiteral("styleBlendIfUnder"));
             sliders[side] = sl;
+            sl->setEnabled(limits);
+            if (!limits) sl->setToolTip(noEffect);
             const int row = cond->rowCount();
             cond->addWidget(new QLabel(side == 0 ? tr("Ce calque :") : tr("Calque sous-jacent :")), row, 0, Qt::AlignTop);
             cond->addWidget(sl, row, 1, 1, 3);
         }
         const auto showChannel = [this, gray, sliders] {
-            const int c = std::max(0, gray->currentIndex());
+            const int c = std::clamp(gray->currentIndex(), 0, 3);
             const QColor colors[4] = {Qt::white, QColor(255, 0, 0), QColor(0, 255, 0), QColor(0, 0, 255)};
             for (int side = 0; side < 2; ++side) {
                 sliders[side]->setColor(colors[c]);
@@ -1100,8 +1158,9 @@ void LayerStyleDialog::buildPages()
         QGridLayout* g = group(v, tr("Structure"));
         modeRow(g, tr("Mode de fusion :"), [](Effect& e) -> img::BlendMode& { return e.blend; }, [](Effect& e) -> std::array<float, 3>& { return e.color; });
         slider(g, tr("Opacité :"), 0, 100, QStringLiteral("%"), [](Effect& e) -> float& { return e.opacity; }, 0.01, drop ? "shadowOpacity" : nullptr);
-        angleRow(g, true);
-        slider(g, tr("Distance :"), 0, 30000, tr("px"), [](Effect& e) -> float& { return e.distance; }, 1, drop ? "shadowDistance" : nullptr);
+        angleRow(g, true, true);
+        // Piste de 0 à 300 px (PhotoCraft) ; au clavier, la distance va jusqu'à 30 000 px, comme dans les fichiers PSD
+        slider(g, tr("Distance :"), 0, 300, tr("px"), [](Effect& e) -> float& { return e.distance; }, 1, drop ? "shadowDistance" : nullptr, 30000);
         slider(g, drop ? tr("Grossi :") : tr("Maigri :"), 0, 100, QStringLiteral("%"), [](Effect& e) -> float& { return e.spread; }, 0.01);
         slider(g, tr("Taille :"), 0, 250, tr("px"), [](Effect& e) -> float& { return e.size; }, 1, drop ? "shadowSize" : nullptr);
         QGridLayout* q = group(v, tr("Qualité"));
@@ -1160,8 +1219,9 @@ void LayerStyleDialog::buildPages()
         QGridLayout* q = group(v, tr("Qualité"));
         contourRow(q, tr("Contour :"), [](Effect& e) -> img::FxContour& { return e.contour; }, [](Effect& e) -> bool& { return e.antiAlias; });
         slider(q, tr("Étendue :"), 1, 100, QStringLiteral("%"), [](Effect& e) -> float& { return e.range; }, 0.01);
-        QDoubleSpinBox* jitter = slider(q, tr("Variation :"), 0, 100, QStringLiteral("%"), [](Effect& e) -> float& { return e.jitter; }, 0.01);
-        jitter->setEnabled(false); // la variation du dégradé n'est pas encore faite
+        QDoubleSpinBox* jitter = slider(q, tr("Variation :"), 0, 100, QStringLiteral("%"), [](Effect& e) -> float& { return e.jitter; }, 0.01,
+                                        inner ? nullptr : "glowJitter");
+        jitter->setEnabled(!inner); // celle d'une lueur interne n'est pas encore faite
         defaults(v);
     }
 
@@ -1219,10 +1279,15 @@ void LayerStyleDialog::buildPages()
         modeRow(g, tr("Mode de fusion :"), [](Effect& e) -> img::BlendMode& { return e.blend; }, nullptr);
         slider(g, tr("Opacité :"), 0, 100, QStringLiteral("%"), [](Effect& e) -> float& { return e.opacity; }, 0.01);
         patternRow(g);
-        QDoubleSpinBox* angle = slider(g, tr("Angle :"), -180, 180, QStringLiteral("°"), [](Effect& e) -> float& { return e.angle; });
-        angle->setEnabled(false); // la rotation du motif n'est pas encore faite
+        slider(g, tr("Angle :"), -180, 180, QStringLiteral("°"), [](Effect& e) -> float& { return e.patternAngle; }, 1, "overlayAngle");
         slider(g, tr("Échelle :"), 1, 1000, QStringLiteral("%"), [](Effect& e) -> float& { return e.patternScale; }, 0.01);
-        g->addWidget(check(tr("Lier au calque"), [](Effect& e) -> bool& { return e.link; }), g->rowCount(), 0, 1, 4);
+        auto* link = new QCheckBox(tr("Lier au calque"));
+        link->setObjectName(QStringLiteral("overlayLink"));
+        connect(link, &QCheckBox::toggled, this, [this, edited](bool on) { edited([&](Effect& e) { setLink(e, on); }); });
+        loaders_.push_back([this, link] {
+            if (Effect* e = current()) link->setChecked(e->link);
+        });
+        g->addWidget(link, g->rowCount(), 0, 1, 4);
         defaults(v);
     }
 }
@@ -1268,7 +1333,9 @@ std::optional<img::GlobalLight> askGlobalLight(QWidget* parent, img::GlobalLight
     QObject::connect(ok, &QPushButton::clicked, &dlg, &QDialog::accept);
     QObject::connect(cancel, &QPushButton::clicked, &dlg, &QDialog::reject);
     const auto read = [&] { return img::GlobalLight{static_cast<float>(angle->value()), static_cast<float>(altitude->value())}; };
-    const auto update = [&] { preview(show->isChecked() ? read() : start); };
+    const auto update = [&] {
+        if (preview) preview(show->isChecked() ? read() : start);
+    };
     dial->moved = [angle](int a) { angle->setValue(a); };
     QObject::connect(angle, &QDoubleSpinBox::valueChanged, &dlg, [&](double v) {
         dial->setAngle(static_cast<int>(v));
@@ -1277,7 +1344,7 @@ std::optional<img::GlobalLight> askGlobalLight(QWidget* parent, img::GlobalLight
     QObject::connect(altitude, &QDoubleSpinBox::valueChanged, &dlg, update);
     QObject::connect(show, &QCheckBox::toggled, &dlg, update);
     const bool accepted = dlg.exec() == QDialog::Accepted;
-    preview(start);
+    if (preview) preview(start);
     if (!accepted) return std::nullopt;
     return read();
 }

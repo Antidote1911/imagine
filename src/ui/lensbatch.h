@@ -12,7 +12,7 @@ class QWidget;
 
 struct LensBatchSettings {
     QString input, output;
-    QString format = QStringLiteral("tif"); // jpg, png, psd, tif
+    QString format = QStringLiteral("psd"); // jpg, png, psd, tif
     bool matchBest = true;                   // Correspondance du meilleur profil (focale EXIF)
     bool distortion = true, ca = false, vignette = false, autoScale = true;
     int edge = 1; // Extension du contour, Transparence, Couleur noire, Couleur blanche

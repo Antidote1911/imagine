@@ -414,9 +414,9 @@ std::vector<bool> fillHolesByModel(const std::vector<bool>& mask, const Work& im
 }
 
 // Retour à la pleine résolution : la bande du bord (les blocs dont un voisin diffère) est recoupée pixel par
-// pixel avec les deux modèles ; un léger lissage adoucit ensuite le bord
-std::optional<QuickRegion> finish(const QuickSampler& sampler, Rect window, int step, const std::vector<bool>& low, int lw, int lh, const Gmm& fg,
-                                  const Gmm& bg)
+// pixel avec les deux modèles (sans modèle, les blocs restent tels quels) ; un léger lissage adoucit ensuite le bord
+std::optional<QuickRegion> finish(const QuickSampler& sampler, Rect window, int step, const std::vector<bool>& low, int lw, int lh, const Gmm* fg,
+                                  const Gmm* bg)
 {
     bool any = false;
     for (bool v : low) any = any || v;
@@ -447,13 +447,13 @@ std::optional<QuickRegion> finish(const QuickSampler& sampler, Rect window, int 
             bool edge = false;
             for (int dy = -1; dy <= 1 && !edge; ++dy)
                 for (int dx = -1; dx <= 1 && !edge; ++dx) edge = lowAt(bx + dx, by + dy) != v;
-            fixed[static_cast<size_t>(y) * r.w + x] = step > 1 && edge ? FREE : v ? HARD_FG : HARD_BG;
+            fixed[static_cast<size_t>(y) * r.w + x] = step > 1 && edge && fg && bg ? FREE : v ? HARD_FG : HARD_BG;
         }
     std::vector<float> cf(full.px.size(), 0), cb(full.px.size(), 0);
     for (size_t i = 0; i < full.px.size(); ++i)
         if (fixed[i] == FREE) {
-            cf[i] = fg.negLog(full.px[i]);
-            cb[i] = bg.negLog(full.px[i]);
+            cf[i] = fg->negLog(full.px[i]);
+            cb[i] = bg->negLog(full.px[i]);
         }
     const std::vector<bool> cut = gridCut(full, cf, cb, fixed, contrastBeta(full));
     // Transparence : jamais l'objet
@@ -570,15 +570,15 @@ std::optional<QuickRegion> objectSelect(const QuickSampler& sampler, int width, 
     for (size_t i = 0; i < trimap.size(); ++i) low[i] = isFg(trimap[i]);
     low = cleanMask(low, im.w, im.h, 0.1f);
     low = fillHolesByModel(low, im, models->first, models->second, 0.05f);
-    return finish(sampler, window, step, low, im.w, im.h, models->first, models->second);
+    return finish(sampler, window, step, low, im.w, im.h, &models->first, &models->second);
 }
 
 namespace {
 
 // Croissance (4 voisins) sur les pixels de couleur proche de la moyenne de la zone et du voisin d'où l'on vient
-std::vector<bool> growSimilar(const std::vector<Rgb>& lab, int w, int h, int sx, int sy, const std::vector<bool>& opaque)
+std::vector<bool> growSimilar(const std::vector<Rgb>& lab, int w, int h, int sx, int sy, const std::vector<bool>& opaque, float edgeStep)
 {
-    constexpr float kMeanDist = 32, kEdgeStep = 10;
+    constexpr float kMeanDist = 32;
     const auto dist = [](const Rgb& a, const Rgb& b) { return std::sqrt(d2(a, b)); };
     std::vector<bool> out(lab.size());
     const size_t s0 = static_cast<size_t>(sy) * w + sx;
@@ -597,7 +597,7 @@ std::vector<bool> growSimilar(const std::vector<Rgb>& lab, int w, int h, int sx,
             const size_t i = static_cast<size_t>(ny) * w + nx;
             if (out[i] || !opaque[i]) continue;
             const Rgb& q = lab[i];
-            if (dist(q, c) <= kEdgeStep && dist(q, mean) <= kMeanDist) {
+            if (dist(q, c) <= edgeStep && dist(q, mean) <= kMeanDist) {
                 out[i] = true;
                 for (int k = 0; k < 3; ++k) sum[static_cast<size_t>(k)] += q[static_cast<size_t>(k)];
                 n += 1;
@@ -626,14 +626,28 @@ std::vector<Rgb> box3(const std::vector<Rgb>& px, int w, int h)
     return out;
 }
 
-std::optional<QuickRegion> objectIn(const QuickSampler& sampler, Rect canvas, int px, int py, int step)
+// Presque toute la zone est de la couleur du point de départ
+bool mostlyOneColour(const std::vector<Rgb>& lab, const std::vector<bool>& grown, const Rgb& seed)
+{
+    size_t n = 0, same = 0;
+    for (size_t i = 0; i < lab.size(); ++i)
+        if (grown[i]) {
+            ++n;
+            same += d2(lab[i], seed) <= 4 * 4;
+        }
+    return same * 10 >= n * 9;
+}
+
+// fine : croissance sur la copie non lissée, avec un pas de bord plus petit, pour un objet uni à peine contrasté
+// (« Choisir un objet ») ; canvas est alors une fenêtre de document
+std::optional<QuickRegion> objectIn(const QuickSampler& sampler, Rect document, Rect canvas, int px, int py, int step, bool fine)
 {
     const Work im = sample(sampler, canvas, step);
     const int w = im.w, h = im.h;
     if (w < 2 || h < 2) return std::nullopt;
     std::vector<bool> opaque(im.px.size());
     for (size_t i = 0; i < opaque.size(); ++i) opaque[i] = im.alpha[i] >= 0.5f;
-    std::vector<Rgb> lab = box3(box3(im.px, w, h), w, h);
+    std::vector<Rgb> lab = fine ? im.px : box3(box3(im.px, w, h), w, h);
     for (Rgb& c : lab) {
         const float rgb[3] = {c[0], c[1], c[2]};
         c = srgbToLab(rgb);
@@ -641,7 +655,8 @@ std::optional<QuickRegion> objectIn(const QuickSampler& sampler, Rect canvas, in
     const int sx = std::min(w - 1, (px - canvas.x) / step), sy = std::min(h - 1, (py - canvas.y) / step);
     const size_t s0 = static_cast<size_t>(sy) * w + sx;
     if (!opaque[s0]) return std::nullopt;
-    const std::vector<bool> grown = growSimilar(lab, w, h, sx, sy, opaque);
+    const std::vector<bool> grown = growSimilar(lab, w, h, sx, sy, opaque, fine ? 5.f : 10.f);
+    if (fine && !mostlyOneColour(lab, grown, lab[s0])) return std::nullopt; // un dégradé n'est pas un objet
     size_t count = 0, boundary = 0;
     int x0 = w, y0 = h, x1 = 0, y1 = 0;
     for (int y = 0; y < h; ++y)
@@ -649,6 +664,10 @@ std::optional<QuickRegion> objectIn(const QuickSampler& sampler, Rect canvas, in
             if (!grown[static_cast<size_t>(y) * w + x]) continue;
             ++count;
             if (x == 0 || x + 1 == w || y == 0 || y + 1 == h) ++boundary;
+            // Coupée par le bord de la fenêtre : ce n'est pas le contour de l'objet
+            if (fine && ((x == 0 && canvas.x > document.x) || (y == 0 && canvas.y > document.y) || (x + 1 == w && canvas.right() < document.right()) ||
+                         (y + 1 == h && canvas.bottom() < document.bottom())))
+                return std::nullopt;
             x0 = std::min(x0, x);
             y0 = std::min(y0, y);
             x1 = std::max(x1, x + 1);
@@ -682,12 +701,10 @@ std::optional<QuickRegion> objectIn(const QuickSampler& sampler, Rect canvas, in
     low = keepSeeded(low, s0, w, h);
     low = cleanMask(low, w, h, 0.1f);
     low = fillHolesByModel(low, im, models->first, models->second, 0.05f);
-    return finish(sampler, canvas, step, low, w, h, models->first, models->second);
+    return finish(sampler, canvas, step, low, w, h, &models->first, &models->second);
 }
 
-} // namespace
-
-std::optional<QuickRegion> objectAt(const QuickSampler& sampler, int width, int height, float x, float y)
+std::optional<QuickRegion> objectAtTuned(const QuickSampler& sampler, int width, int height, float x, float y, bool fine)
 {
     if (width < 4 || height < 4 || !std::isfinite(x) || !std::isfinite(y)) return std::nullopt;
     const int px = static_cast<int>(std::floor(x)), py = static_cast<int>(std::floor(y));
@@ -699,7 +716,7 @@ std::optional<QuickRegion> objectAt(const QuickSampler& sampler, int width, int 
         if (one.empty() || one[0][3] < 0.5f) return std::nullopt;
     }
     int step = scaleFor(canvas, kObjectAtWork);
-    if (auto r = objectIn(sampler, canvas, px, py, step)) return r;
+    if (auto r = objectIn(sampler, canvas, canvas, px, py, step, fine)) return r;
     // Un petit objet se perd dans la copie réduite : recherche plus fine autour du point
     const int side = static_cast<int>(std::sqrt(static_cast<double>(kObjectAtWork)));
     while (step > 1) {
@@ -707,9 +724,16 @@ std::optional<QuickRegion> objectAt(const QuickSampler& sampler, int width, int 
         const int half = side * step / 2;
         const Rect window = Rect{px - half, py - half, 2 * half, 2 * half}.intersected(canvas);
         if (window.w < 4 || window.h < 4) continue;
-        if (auto r = objectIn(sampler, window, px, py, step)) return r;
+        if (auto r = objectIn(sampler, canvas, window, px, py, step, fine)) return r;
     }
     return std::nullopt;
+}
+
+} // namespace
+
+std::optional<QuickRegion> objectAt(const QuickSampler& sampler, int width, int height, float x, float y)
+{
+    return objectAtTuned(sampler, width, height, x, y, false);
 }
 
 namespace {
@@ -814,6 +838,42 @@ std::vector<uint32_t> slic(const std::vector<Rgb>& lab, int w, int h, int target
     }
     count = static_cast<int>(next);
     return out;
+}
+
+float otsu(const std::vector<float>& v);
+
+// De 0 à 1 : combien la classe nette (au-dessus du seuil d'Otsu) tient moins au bord de l'image que la classe floue
+float sharpClassIsSubject(const std::vector<float>& sharp, const std::vector<uint32_t>& labels, const std::vector<float>& wbg)
+{
+    const float t = otsu(sharp);
+    std::array<double, 2> sum{}, n{};
+    for (size_t i = 0; i < sharp.size(); ++i) {
+        const size_t k = sharp[i] >= t;
+        sum[k] += wbg[labels[i]];
+        n[k] += 1;
+    }
+    if (n[0] <= 0 || n[1] <= 0) return 0;
+    return std::clamp(static_cast<float>(sum[0] / n[0] - sum[1] / n[1]) / 0.25f, 0.f, 1.f);
+}
+
+// Mêle la netteté moyenne de chaque superpixel à la saillance out, pour moitié au plus, quand l'image se partage
+// en une partie nette et une partie floue : un sujet net se détache d'un fond flou de mêmes couleurs
+void blendSharpness(std::vector<float>& out, const Work& im, const std::vector<uint32_t>& labels, const std::vector<float>& wbg)
+{
+    const std::vector<float> sharp = focusSharpness(im.px, im.w, im.h, 0);
+    const float split = focusSplit(sharp);
+    if (split <= 0) return;
+    const float share = 0.5f * split * sharpClassIsSubject(sharp, labels, wbg);
+    if (share <= 0) return;
+    std::vector<float> sum(wbg.size(), 0), n(wbg.size(), 0);
+    for (size_t i = 0; i < out.size(); ++i) {
+        sum[labels[i]] += sharp[i];
+        n[labels[i]] += 1;
+    }
+    for (size_t i = 0; i < out.size(); ++i) {
+        const size_t l = labels[i];
+        out[i] = (1 - share) * out[i] + share * sum[l] / std::max(n[l], 1.f) * (1 - 0.5f * wbg[l]);
+    }
 }
 
 // Saillance de chaque pixel, de 0 à 1
@@ -938,6 +998,7 @@ std::vector<float> saliency(const Work& im)
     const float srange = std::max(*smax - *smin, 1e-6f);
     std::vector<float> out(lab.size());
     for (size_t i = 0; i < lab.size(); ++i) out[i] = 0.75f * (s[sp[i]] - *smin) / srange + 0.25f * ft[i] / ftmax;
+    blendSharpness(out, im, sp, wbg);
     const auto [lo, hi] = std::minmax_element(out.begin(), out.end());
     const float lov = *lo, range = std::max(*hi - *lo, 1e-6f);
     for (float& v : out) v = (v - lov) / range;
@@ -1163,7 +1224,7 @@ std::optional<QuickRegion> selectSubject(const QuickSampler& sampler, int width,
     Gmm fg = models->first, bg = models->second;
     if (auto second = backdropPass(im, low)) std::tie(low, fg, bg) = std::move(*second);
     low = fillHolesByModel(low, im, fg, bg, 0.05f, 0.002f);
-    return finish(sampler, canvas, step, low, w, h, fg, bg);
+    return finish(sampler, canvas, step, low, w, h, &fg, &bg);
 }
 
 namespace {
@@ -1295,6 +1356,353 @@ std::vector<bool> cleanMaskHoles(const std::vector<bool>& mask, int w, int h, fl
 }
 
 } // namespace
+
+namespace {
+
+Rgb labOf(const std::array<float, 4>& p) { return rgbToLab65({std::clamp(p[0], 0.f, 1.f), std::clamp(p[1], 0.f, 1.f), std::clamp(p[2], 0.f, 1.f)}); }
+
+float labDist(const Rgb& a, const Rgb& b) { return std::sqrt(d2(a, b)); }
+
+// Écart type
+float spread(const std::vector<float>& v)
+{
+    double sum = 0, sq = 0;
+    for (float x : v) sum += x;
+    const double n = static_cast<double>(std::max<size_t>(v.size(), 1)), m = sum / n;
+    for (float x : v) sq += (x - m) * (x - m);
+    return static_cast<float>(std::sqrt(sq / n));
+}
+
+bool covers(const QuickRegion& r, int x, int y)
+{
+    return r.bounds.contains(x, y) && r.coverage[static_cast<size_t>(y - r.bounds.y) * r.bounds.w + (x - r.bounds.x)] >= 128;
+}
+
+size_t coveredCount(const QuickRegion& r)
+{
+    return static_cast<size_t>(std::count_if(r.coverage.begin(), r.coverage.end(), [](uint8_t v) { return v >= 128; }));
+}
+
+// Les deux zones en une : la plus forte couverture de chaque pixel
+QuickRegion unite(const QuickRegion& a, const QuickRegion& b)
+{
+    QuickRegion out;
+    out.bounds = a.bounds.united(b.bounds);
+    out.coverage.assign(static_cast<size_t>(out.bounds.w) * out.bounds.h, 0);
+    for (const QuickRegion* r : {&a, &b})
+        for (int y = 0; y < r->bounds.h; ++y)
+            for (int x = 0; x < r->bounds.w; ++x) {
+                uint8_t& o = out.coverage[static_cast<size_t>(r->bounds.y - out.bounds.y + y) * out.bounds.w + (r->bounds.x - out.bounds.x + x)];
+                o = std::max(o, r->coverage[static_cast<size_t>(y) * r->bounds.w + x]);
+            }
+    return out;
+}
+
+// Trous fermés de la zone (4 voisins) : numéro du trou de chaque pixel (0 : aucun), et nombre de numéros
+std::pair<std::vector<uint32_t>, size_t> regionHoles(const QuickRegion& r)
+{
+    const int w = r.bounds.w, h = r.bounds.h;
+    std::vector<bool> inv(r.coverage.size());
+    for (size_t i = 0; i < inv.size(); ++i) inv[i] = r.coverage[i] < 128;
+    auto [lab, sizes] = components(inv, w, h, false);
+    std::vector<bool> touches(sizes.size(), false);
+    touches[0] = true;
+    for (int x = 0; x < w; ++x) touches[lab[static_cast<size_t>(x)]] = touches[lab[static_cast<size_t>(h - 1) * w + x]] = true;
+    for (int y = 0; y < h; ++y) touches[lab[static_cast<size_t>(y) * w]] = touches[lab[static_cast<size_t>(y) * w + w - 1]] = true;
+    for (uint32_t& l : lab)
+        if (touches[l]) l = 0;
+    return {std::move(lab), sizes.size()};
+}
+
+QuickRegion fillAllHoles(QuickRegion r)
+{
+    const auto [lab, n] = regionHoles(r);
+    for (size_t i = 0; i < lab.size(); ++i)
+        if (lab[i]) r.coverage[i] = 255;
+    return r;
+}
+
+// Bouche les trous fermés, sauf ceux qui laissent voir la couleur autour de l'objet ou qui sont transparents
+QuickRegion fillHolesButBackdrop(const QuickSampler& sampler, Rect canvas, QuickRegion r)
+{
+    const auto [lab, n] = regionHoles(r);
+    if (std::all_of(lab.begin(), lab.end(), [](uint32_t l) { return l == 0; })) return r;
+    const Rect b = r.bounds;
+    const int margin = std::max(4, static_cast<int>(std::ceil(std::max(b.w, b.h) * 0.05f)));
+    const Rect window = Rect{b.x - margin, b.y - margin, b.w + 2 * margin, b.h + 2 * margin}.intersected(canvas);
+    const int step = scaleFor(window, kObjectAtWork);
+    const Work im = sample(sampler, window, step);
+    // Couleur moyenne de chaque trou ; la case 0 rassemble l'extérieur de l'objet
+    std::vector<std::array<double, 4>> sums(n, {0, 0, 0, 0});
+    std::vector<double> clear(n, 0);
+    for (int oy = 0; oy < im.h; ++oy)
+        for (int ox = 0; ox < im.w; ++ox) {
+            const int cx = window.x + ox * step + step / 2, cy = window.y + oy * step + step / 2;
+            size_t slot = 0;
+            if (b.contains(cx, cy)) {
+                const size_t i = static_cast<size_t>(cy - b.y) * b.w + (cx - b.x);
+                if (!lab[i] && r.coverage[i] >= 128) continue;
+                slot = lab[i];
+            }
+            const size_t k = static_cast<size_t>(oy) * im.w + ox;
+            if (im.alpha[k] < 0.5f) {
+                clear[slot] += 1;
+                continue;
+            }
+            const Rgb c = rgbToLab65(im.px[k]);
+            for (size_t v = 0; v < 3; ++v) sums[slot][v] += c[v];
+            sums[slot][3] += 1;
+        }
+    const auto mean = [&](size_t l) {
+        const auto& s = sums[l];
+        return Rgb{static_cast<float>(s[0] / s[3]), static_cast<float>(s[1] / s[3]), static_cast<float>(s[2] / s[3])};
+    };
+    std::vector<bool> fill(n, false);
+    for (size_t l = 1; l < n; ++l)
+        fill[l] = clear[l] < std::max(1.0, sums[l][3]) && !(sums[l][3] > 0 && sums[0][3] > 0 && labDist(mean(l), mean(0)) <= 12);
+    for (size_t i = 0; i < lab.size(); ++i)
+        if (fill[lab[i]]) r.coverage[i] = 255;
+    return r;
+}
+
+// Un objet autour de r : cherché juste après son bord, tout droit à droite, à gauche, en bas et en haut du point ;
+// il doit couvrir 90 % de r une fois ses trous bouchés (un objet voisin ou recouvert n'en fait pas partie)
+std::optional<QuickRegion> enclosing(const QuickSampler& sampler, Rect canvas, int px, int py, const QuickRegion& r)
+{
+    const int gap = 2 * scaleFor(canvas, kObjectAtWork) + 2;
+    const size_t inner = coveredCount(r);
+    if (!inner) return std::nullopt;
+    std::vector<QuickRegion> seen;
+    std::vector<std::array<float, 4>> misses, one; // couleurs où rien n'a été trouvé : cherchées une seule fois
+    for (const auto& [dx, dy] : {std::pair{1, 0}, std::pair{-1, 0}, std::pair{0, 1}, std::pair{0, -1}}) {
+        int x = px, y = py;
+        while (covers(r, x, y) && canvas.contains(x, y)) x += dx, y += dy;
+        x += dx * gap;
+        y += dy * gap;
+        if (!canvas.contains(x, y) || std::any_of(seen.begin(), seen.end(), [&](const QuickRegion& s) { return covers(s, x, y); })) continue;
+        sampler({x, y, 1, 1}, one);
+        if (one.empty()) continue;
+        const std::array<float, 4> colour = one[0];
+        if (std::any_of(misses.begin(), misses.end(), [&](const std::array<float, 4>& m) {
+                for (size_t c = 0; c < 4; ++c)
+                    if (std::abs(m[c] - colour[c]) > 2 / 255.f) return false;
+                return true;
+            }))
+            continue;
+        std::optional<QuickRegion> g = objectAtTuned(sampler, canvas.w, canvas.h, static_cast<float>(x) + 0.5f, static_cast<float>(y) + 0.5f, false);
+        if (!g) {
+            misses.push_back(colour);
+            continue;
+        }
+        const QuickRegion filled = fillAllHoles(*g);
+        size_t inside = 0;
+        for (size_t i = 0; i < r.coverage.size(); ++i)
+            if (r.coverage[i] >= 128)
+                inside += covers(filled, r.bounds.x + static_cast<int>(i % static_cast<size_t>(r.bounds.w)), r.bounds.y + static_cast<int>(i / static_cast<size_t>(r.bounds.w)));
+        if (static_cast<float>(inside) >= static_cast<float>(inner) * 0.9f && coveredCount(filled) > inner) return g;
+        seen.push_back(std::move(*g));
+    }
+    return std::nullopt;
+}
+
+// Image unie : tous les pixels opaques et proches de la couleur moyenne (copie réduite, puis pleine résolution)
+bool isFlat(const QuickSampler& sampler, Rect canvas)
+{
+    constexpr float kFlat = 3;
+    const Work im = sample(sampler, canvas, scaleFor(canvas, kObjectAtWork));
+    std::array<double, 3> sum{};
+    std::vector<Rgb> lab(im.px.size());
+    for (size_t i = 0; i < lab.size(); ++i) {
+        if (im.alpha[i] < 0.999f) return false;
+        lab[i] = rgbToLab65(im.px[i]);
+        for (size_t c = 0; c < 3; ++c) sum[c] += lab[i][c];
+    }
+    const double n = static_cast<double>(lab.size());
+    const Rgb mean{static_cast<float>(sum[0] / n), static_cast<float>(sum[1] / n), static_cast<float>(sum[2] / n)};
+    for (const Rgb& l : lab)
+        if (labDist(l, mean) > kFlat) return false;
+    std::vector<std::array<float, 4>> strip;
+    std::optional<std::array<float, 4>> last;
+    for (int y = 0; y < canvas.h; y += 64) {
+        sampler({canvas.x, canvas.y + y, canvas.w, std::min(64, canvas.h - y)}, strip);
+        for (const auto& p : strip) {
+            if (last && *last == p) continue;
+            if (p[3] < 0.999f || labDist(labOf(p), mean) > kFlat) return false;
+            last = p;
+        }
+    }
+    return true;
+}
+
+// Zone de même texture autour du point : la texture d'un bloc est l'écart type de sa clarté à pleine résolution,
+// celle d'un pixel la médiane des blocs voisins (un simple bord n'en est pas une) ; rien sur une zone lisse, sur le
+// fond ou sur un éclat
+std::optional<QuickRegion> textureAt(const QuickSampler& sampler, Rect canvas, int px, int py)
+{
+    constexpr float kTextured = 3, kRatio = 2, kMeanDist = 20;
+    constexpr int kRadius = 2;
+    const int step = std::max(3, scaleFor(canvas, kObjectAtWork));
+    const int w = (canvas.w + step - 1) / step, h = (canvas.h + step - 1) / step;
+    if (w < 2 * kRadius + 2 || h < 2 * kRadius + 2) return std::nullopt;
+    const int sx = std::min(w - 1, (px - canvas.x) / step), sy = std::min(h - 1, (py - canvas.y) / step);
+    std::vector<std::array<float, 4>> src;
+    // Un regard autour du point d'abord : une zone lisse s'arrête là
+    const int r = kRadius * step;
+    sampler(Rect{px - r, py - r, 2 * r + step, 2 * r + step}.intersected(canvas), src);
+    std::vector<float> local;
+    for (const auto& p : src)
+        if (p[3] >= 0.5f) local.push_back(labOf(p)[0]);
+    if (local.size() < 4 || spread(local) * 1.5f < kTextured) return std::nullopt;
+
+    const Work im = sample(sampler, canvas, step);
+    std::vector<float> blocks(im.px.size(), 0);
+    for (int by = 0; by < h; ++by) {
+        sampler({canvas.x, canvas.y + by * step, canvas.w, std::min(step, canvas.h - by * step)}, src);
+        std::vector<std::array<double, 3>> acc(static_cast<size_t>(w), {0, 0, 0});
+        for (size_t i = 0; i < src.size(); ++i) {
+            if (src[i][3] < 0.5f) continue;
+            const double l = labOf(src[i])[0];
+            auto& a = acc[i % static_cast<size_t>(canvas.w) / static_cast<size_t>(step)];
+            a[0] += l;
+            a[1] += l * l;
+            a[2] += 1;
+        }
+        for (size_t x = 0; x < acc.size(); ++x) {
+            const auto [s, s2, n] = acc[x];
+            if (n > 0) blocks[static_cast<size_t>(by) * w + x] = static_cast<float>(std::sqrt(std::max(0.0, s2 / n - s / n * (s / n))));
+        }
+    }
+    std::vector<float> texture(blocks.size()), near;
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) {
+            near.clear();
+            for (int yy = std::max(0, y - kRadius); yy < std::min(h, y + kRadius + 1); ++yy)
+                for (int xx = std::max(0, x - kRadius); xx < std::min(w, x + kRadius + 1); ++xx) near.push_back(blocks[static_cast<size_t>(yy) * w + xx]);
+            const auto mid = near.begin() + static_cast<std::ptrdiff_t>(near.size() / 2);
+            std::nth_element(near.begin(), mid, near.end());
+            texture[static_cast<size_t>(y) * w + x] = *mid;
+        }
+    std::vector<Rgb> lab = box3(box3(im.px, w, h), w, h);
+    for (Rgb& c : lab) c = rgbToLab65(c);
+    const size_t seed = static_cast<size_t>(sy) * w + sx;
+    if (im.alpha[seed] < 0.5f || texture[seed] < kTextured) return std::nullopt;
+
+    std::vector<bool> grown(lab.size());
+    grown[seed] = true;
+    std::array<double, 3> csum{lab[seed][0], lab[seed][1], lab[seed][2]};
+    double tsum = texture[seed], n = 1;
+    std::vector<size_t> stack{seed};
+    while (!stack.empty()) {
+        const size_t i = stack.back();
+        stack.pop_back();
+        const int x = static_cast<int>(i % static_cast<size_t>(w)), y = static_cast<int>(i / static_cast<size_t>(w));
+        const Rgb mean{static_cast<float>(csum[0] / n), static_cast<float>(csum[1] / n), static_cast<float>(csum[2] / n)};
+        const float t = static_cast<float>(tsum / n);
+        for (const auto& [nx, ny] : {std::pair{x - 1, y}, std::pair{x + 1, y}, std::pair{x, y - 1}, std::pair{x, y + 1}}) {
+            if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+            const size_t j = static_cast<size_t>(ny) * w + nx;
+            const float tj = texture[j];
+            if (grown[j] || im.alpha[j] < 0.5f || tj < kTextured || tj < t / kRatio || tj > t * kRatio || labDist(lab[j], mean) > kMeanDist) continue;
+            grown[j] = true;
+            for (size_t c = 0; c < 3; ++c) csum[c] += lab[j][c];
+            tsum += tj;
+            n += 1;
+            stack.push_back(j);
+        }
+    }
+    // Une ouverture 3 × 3 coupe les minces traînées ; seul ce qui tient au point est gardé
+    const auto morph = [w, h](const std::vector<bool>& m, bool erode) {
+        std::vector<bool> out(m.size());
+        for (int y = 0; y < h; ++y)
+            for (int x = 0; x < w; ++x) {
+                bool v = erode;
+                for (int yy = std::max(0, y - 1); yy < std::min(h, y + 2); ++yy)
+                    for (int xx = std::max(0, x - 1); xx < std::min(w, x + 2); ++xx)
+                        if (m[static_cast<size_t>(yy) * w + xx] != erode) v = !erode;
+                out[static_cast<size_t>(y) * w + x] = v;
+            }
+        return out;
+    };
+    const std::vector<bool> open = morph(morph(grown, true), false);
+    const auto [parts, sizes] = components(open, w, h, true);
+    std::vector<bool> kept(sizes.size(), false), low(open.size());
+    for (int yy = std::max(0, sy - 1); yy < std::min(h, sy + 2); ++yy)
+        for (int xx = std::max(0, sx - 1); xx < std::min(w, sx + 2); ++xx) kept[parts[static_cast<size_t>(yy) * w + xx]] = true;
+    for (size_t i = 0; i < low.size(); ++i) low[i] = parts[i] && kept[parts[i]];
+    low = cleanMask(low, w, h, 0.1f);
+    size_t count = 0, boundary = 0;
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x)
+            if (low[static_cast<size_t>(y) * w + x]) {
+                ++count;
+                boundary += x == 0 || y == 0 || x + 1 == w || y + 1 == h;
+            }
+    if (boundary * 2 >= static_cast<size_t>(2 * w + 2 * h - 4) || count < 16) return std::nullopt;
+    return finish(sampler, canvas, step, low, w, h, nullptr, nullptr);
+}
+
+} // namespace
+
+std::optional<QuickRegion> chooseObjectAt(const QuickSampler& sampler, int width, int height, float x, float y)
+{
+    if (width < 4 || height < 4 || !std::isfinite(x) || !std::isfinite(y)) return std::nullopt;
+    const Rect canvas{0, 0, width, height};
+    const int px = static_cast<int>(std::floor(x)), py = static_cast<int>(std::floor(y));
+    if (!canvas.contains(px, py)) return std::nullopt;
+    std::vector<std::array<float, 4>> src;
+    sampler({px, py, 1, 1}, src);
+    if (src.empty() || src[0][3] < 0.5f) return std::nullopt;
+    const auto nested = [&](QuickRegion found) {
+        QuickRegion r = fillHolesButBackdrop(sampler, canvas, std::move(found));
+        for (int i = 0; i < 3; ++i) {
+            const std::optional<QuickRegion> outer = enclosing(sampler, canvas, px, py, r);
+            if (!outer) break;
+            r = fillHolesButBackdrop(sampler, canvas, unite(*outer, r));
+        }
+        return r;
+    };
+    if (auto found = objectAtTuned(sampler, width, height, x, y, false)) return nested(std::move(*found));
+    if (isFlat(sampler, canvas)) return QuickRegion{canvas, std::vector<uint8_t>(static_cast<size_t>(width) * height, 255)};
+    if (auto r = textureAt(sampler, canvas, px, py)) return r;
+    // Un objet uni à peine contrasté, dont la croissance lissée déborde : encore une fois avec tous les bords,
+    // seulement sur une zone lisse
+    const int half = 2 * std::max(3, scaleFor(canvas, kObjectAtWork));
+    sampler(Rect{px - half, py - half, 2 * half + 1, 2 * half + 1}.intersected(canvas), src);
+    std::vector<float> local;
+    for (const auto& p : src)
+        if (p[3] >= 0.5f) local.push_back(labOf(p)[0]);
+    if (local.size() < 4 || spread(local) >= 2) return std::nullopt;
+    auto found = objectAtTuned(sampler, width, height, x, y, true);
+    return found ? std::optional(nested(std::move(*found))) : std::nullopt;
+}
+
+float focusSplit(const std::vector<float>& sharp)
+{
+    if (sharp.empty()) return 0;
+    const double n = static_cast<double>(sharp.size());
+    const float t = otsu(sharp);
+    double hi = 0, sumHi = 0, sum = 0, sq = 0;
+    for (float s : sharp) {
+        const double v = std::clamp(s, 0.f, 1.f);
+        sum += v;
+        sq += v * v;
+        if (v >= t) {
+            hi += 1;
+            sumHi += v;
+        }
+    }
+    const double lo = n - hi, frac = hi / n;
+    if (!(frac >= 0.12 && frac <= 0.75)) return 0; // une classe infime (le contour d'une forme unie) n'est pas un sujet
+    const double mean = sum / n, meanHi = sumHi / hi, meanLo = (sum - sumHi) / lo;
+    const double variance = std::max(1e-9, sq / n - mean * mean);
+    const double between = (hi * (meanHi - mean) * (meanHi - mean) + lo * (meanLo - mean) * (meanLo - mean)) / n;
+    return std::clamp(static_cast<float>((between / variance - 0.8) / 0.12), 0.f, 1.f);
+}
+
+std::vector<float> subjectSaliency(const std::vector<std::array<float, 3>>& px, int w, int h)
+{
+    return saliency({w, h, px, std::vector<float>(px.size(), 1)});
+}
 
 std::vector<float> focusSharpness(const std::vector<std::array<float, 3>>& px, int w, int h, float noise)
 {

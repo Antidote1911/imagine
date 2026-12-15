@@ -1,21 +1,28 @@
 # Paquet Arch Linux d'Imagine, construit depuis la branche master du dépôt GitHub.
-# Qt Advanced Docking System est téléchargé comme source et corrigé dans prepare() : la construction
-# n'accède pas au réseau.
+# Qt Advanced Docking System (corrigé dans prepare()), WAMR et PDFium (bibliothèque toute faite, empreinte fixée) sont
+# téléchargés comme sources : la construction n'accède pas au réseau.
 pkgname=imagine-git
-pkgver=0.8.0
+pkgver=0.9.0
 pkgrel=1
 pkgdesc="Layered image editor in C++ 20 and Qt 6, laid out like Photoshop"
 arch=('x86_64' 'aarch64')
 url="https://github.com/Antidote1911/imagine"
 license=('MIT OR Apache-2.0' 'LGPL-2.1-only')
-depends=('qt6-base' 'qt6-svg' 'zlib' 'hicolor-icon-theme' 'shared-mime-info' 'desktop-file-utils')
+depends=('qt6-base' 'qt6-svg' 'zlib' 'lcms2' 'hicolor-icon-theme' 'shared-mime-info' 'desktop-file-utils')
 makedepends=('git' 'cmake' 'ninja')
 checkdepends=('qt6-base')
 provides=('imagine')
 conflicts=('imagine')
 source=("imagine::git+https://github.com/Antidote1911/imagine.git"
-        "qtads::git+https://github.com/githubuser0xFFFF/Qt-Advanced-Docking-System.git#tag=v5.1.1")
-sha256sums=('SKIP' 'SKIP')
+        "qtads::git+https://github.com/githubuser0xFFFF/Qt-Advanced-Docking-System.git#tag=v5.1.1"
+        "wamr::git+https://github.com/bytecodealliance/wasm-micro-runtime.git#tag=WAMR-2.4.6")
+sha256sums=('SKIP' 'SKIP' 'SKIP')
+_pdfium="https://github.com/bblanchon/pdfium-binaries/releases/download/chromium%2F8206"
+source_x86_64=("pdfium-8206-x64.tgz::$_pdfium/pdfium-linux-x64.tgz")
+source_aarch64=("pdfium-8206-arm64.tgz::$_pdfium/pdfium-linux-arm64.tgz")
+sha256sums_x86_64=('d9a0530e58ba813240eb699ad47c1c699e4dd6f967941b4a76ca1e9e61f38d89')
+sha256sums_aarch64=('f45c3e58b3d1a478533ac19fd8a508e19c6bb847a98de6b320c0e51b14628971')
+noextract=("pdfium-8206-x64.tgz" "pdfium-8206-arm64.tgz")
 
 pkgver() {
     cd imagine
@@ -25,6 +32,8 @@ pkgver() {
 }
 
 prepare() {
+    mkdir -p pdfium
+    bsdtar -xf pdfium-8206-*.tgz -C pdfium
     cd qtads
     cmake -P "$srcdir/imagine/cmake/patch-qtads.cmake"
 }
@@ -34,6 +43,8 @@ build() {
         -DCMAKE_BUILD_TYPE=None \
         -DCMAKE_INSTALL_PREFIX=/usr \
         -DFETCHCONTENT_SOURCE_DIR_QTADS="$srcdir/qtads" \
+        -DFETCHCONTENT_SOURCE_DIR_WAMR="$srcdir/wamr" \
+        -DFETCHCONTENT_SOURCE_DIR_PDFIUM="$srcdir/pdfium" \
         -DFETCHCONTENT_FULLY_DISCONNECTED=ON
     cmake --build build
 }

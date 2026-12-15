@@ -4,6 +4,8 @@
 // travail, résolution, mode colorimétrique, contenu de l'arrière-plan, options avancées) ; Créer et Fermer.
 #pragma once
 
+#include "core/color.h"
+
 #include <QColor>
 #include <QSize>
 #include <QString>
@@ -17,6 +19,9 @@ struct NewDocumentSpec {
     int width = 0, height = 0;
     double resolution = 72; // pixels par pouce
     std::optional<QColor> background; // rien : transparent (« Calque 1 ») ; sinon le calque Arrière-plan
+    img::ColorMode mode = img::ColorMode::Rgb;
+    img::SampleType depth = img::SampleType::U8;
+    QString profile; // profil choisi (id ou fichier) ; vide : sans profil, donc l'espace de travail ou aucune gestion
 };
 
 // backgroundColor : la couleur d'arrière-plan des outils ; clipboard : taille de l'image du presse-papiers

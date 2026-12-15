@@ -170,16 +170,16 @@ QWidget* DocumentArea::floatingFrame(const QWidget* view) const
     return nullptr;
 }
 
-void DocumentArea::addDocument(QWidget* view)
+void DocumentArea::addDocument(QWidget* view, const QWidget* after)
 {
-    QWidget* current = documentAt(tabs_->currentIndex());
-    const int index = tabs_->addTab(new Page(view), QString());
+    const QWidget* current = after ? after : documentAt(tabs_->currentIndex());
+    const int index = tabs_->insertTab(after ? indexOf(after) + 1 : tabs_->count(), new Page(view), QString());
     // En mosaïque, le nouveau document rejoint le cadre du document actif (le premier cadre sinon)
     if (!panes_.empty()) {
         QTabWidget* target = panes_.front();
         for (QTabWidget* pane : panes_)
-            if (current && pane->indexOf(current) >= 0) target = pane;
-        target->addTab(view, QString());
+            if (current && pane->indexOf(const_cast<QWidget*>(current)) >= 0) target = pane;
+        target->insertTab(after ? target->indexOf(const_cast<QWidget*>(after)) + 1 : target->count(), view, QString());
     }
     tabs_->setCurrentIndex(index);
     showCurrent();
@@ -396,10 +396,22 @@ void DocumentArea::arrange(Layout layout)
     if (QWidget* v = documentAt(tabs_->currentIndex())) activate(v);
 }
 
-void DocumentArea::placeFloat(FloatFrame* f, int slot)
+QSize DocumentArea::imageFrameSize(QSize image, QSize available)
 {
-    // Moitié de la zone, en escalier depuis le coin supérieur gauche
-    const QSize size(std::max(240, width() / 2), std::max(180, height() / 2));
+    const QSize least(240, 160); // place des commandes de la fenêtre
+    available = available.expandedTo(least);
+    image = image.expandedTo({1, 1});
+    const double up = std::max(double(least.width()) / image.width(), double(least.height()) / image.height());
+    const double down = std::min(double(available.width()) / image.width(), double(available.height()) / image.height());
+    const double scale = std::min(std::max(1.0, up), down);
+    return QSize(static_cast<int>(std::ceil(image.width() * scale)), static_cast<int>(std::ceil(image.height() * scale))).expandedTo(least).boundedTo(available);
+}
+
+void DocumentArea::placeFloat(FloatFrame* f, int slot, bool cascade)
+{
+    // À la taille de l'image à 100 % (la moitié de la zone pour Cascade), en escalier depuis le coin supérieur gauche
+    const QSize image = imageSize && !cascade ? imageSize(f->view) : QSize();
+    const QSize size = image.isEmpty() ? QSize(std::max(240, width() / 2), std::max(180, height() / 2)) : imageFrameSize(image, this->size());
     const int step = 26;
     const int room = std::max(1, std::min((width() - size.width()) / step, (height() - size.height()) / step) + 1);
     const int k = slot % room;
@@ -420,7 +432,7 @@ void DocumentArea::floatDocument(QWidget* view)
     f->title->setText(tabs_->tabText(index));
     f->setToolTip(tabs_->tabToolTip(index));
     connect(f->close, &QToolButton::clicked, this, [this, view] { emit closeRequested(indexOf(view)); });
-    placeFloat(f, static_cast<int>(floats_.size()));
+    placeFloat(f, static_cast<int>(floats_.size()), false);
     floats_.push_back(f);
     view->show();
     f->show();
@@ -455,7 +467,7 @@ void DocumentArea::cascade()
     int slot = 0;
     for (int i : order)
         if (auto* f = static_cast<FloatFrame*>(floatingFrame(documentAt(i)))) {
-            placeFloat(f, slot++);
+            placeFloat(f, slot++, true);
             f->raise();
         }
 }

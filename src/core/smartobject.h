@@ -83,6 +83,8 @@ bool warpSmartObject(Layer& l, const Warp& w);
 bool resetSmartTransform(Layer& l);
 // Le placement est-il déjà à 100 % (un simple déplacement) ?
 bool smartTransformIsIdentity(const Layer& l);
+// Le placement du contenu dans le document en une homographie ; vide s'il passe par une déformation
+std::optional<Homography> smartPose(const Layer& l);
 // L'homographie d'une application affine donnée par l'image de trois points
 Homography homographyOf(const Affine& m);
 
@@ -102,12 +104,15 @@ void setSmartFilterResolver(std::function<std::function<Rect(Plane&, const Rect&
 bool convertToSmartObject(Document& doc, const std::string& backgroundName = "Calque 0");
 // Calque › Objets dynamiques › Convertir en calques : les calques du contenu reviennent dans le document à la place
 // de l'objet, au placement de l'objet ; plusieurs calques vont dans un groupe du nom de l'objet. Un placement
-// autre qu'un déplacement transforme chaque calque. Rend l'index du calque (ou groupe) obtenu, -1 sinon.
-int convertSmartToLayers(Document& doc, int i);
+// autre qu'un déplacement transforme chaque calque. Rend l'index du calque (ou groupe) obtenu, -1 sinon. keepFilters :
+// les filtres dynamiques entrent dans les pixels quand le contenu n'a qu'un calque ; discarded compte les filtres perdus.
+int convertSmartToLayers(Document& doc, int i, bool keepFilters = false, int* discarded = nullptr);
+// La même chose pour tous les objets dynamiques sélectionnés (ou le calque actif), d'un coup ; faux : rien n'a changé
+bool convertSelectedSmartToLayers(Document& doc, bool keepFilters, int* discarded = nullptr);
 // Le contenu c remplace celui de toutes les occurrences de contentsId (Modifier le contenu puis Enregistrer,
-// Remplacer le contenu) ; keepSize : le placement est gardé tel quel (sinon, un nouveau contenu d'une autre taille
-// garde l'échelle et le centre de l'ancien). Rend le nombre d'occurrences changées.
-int replaceSmartContents(Document& doc, uint64_t contentsId, std::shared_ptr<const Document> c, bool keepSize = true);
+// Remplacer le contenu) ; keepPlacement : le placement est gardé tel quel (sinon, un nouveau contenu d'une autre taille
+// est étiré au cadre de l'ancien, qui garde sa position, sa rotation et sa taille). Rend le nombre d'occurrences changées.
+int replaceSmartContents(Document& doc, uint64_t contentsId, std::shared_ptr<const Document> c, bool keepPlacement = true);
 // Un objet dynamique du document entier contents (Ouvrir en tant qu'objet dynamique, Importer et incorporer), nommé
 // name, placé par placement (identité : à 100 %, en (0, 0)) ; linkedPath : objet lié à ce fichier
 Layer smartLayerFromDocument(Document contents, const std::string& name, const std::string& fileName, const Homography& placement = {},

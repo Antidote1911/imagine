@@ -3,6 +3,7 @@
 #pragma once
 
 #include "gradientbake.h"
+#include "gradientpresets.h"
 
 #include "types.h"
 
@@ -24,23 +25,38 @@ struct FillContent {
     std::vector<std::pair<float, std::array<float, 3>>> stops{};      // dégradé : arrêts de couleur
     // Éditeur de dégradé : milieux, Lissage, Méthode (par défaut : Classique sans lissage, comme PhotoCraft)
     std::vector<float> midpoints{};
+    // Arrêts de transparence (position, opacité de 0 à 1) et leurs milieux ; vide : opaque
+    std::vector<std::pair<float, float>> opacity{};
+    std::vector<float> opacityMidpoints{};
     float smoothness = 0;
     GradientMethod method = GradientMethod::Classic;
     GradientType style = GradientType::Linear;
     float angle = 90; // degrés, sens inverse des aiguilles d'une montre (Photoshop : 90°)
     float scale = 1;  // Échelle (1 = 100 %)
+    float offsetX = 0, offsetY = 0; // dégradé : son centre, écarté de celui du cadre (fraction de la largeur, de la hauteur)
     bool reverse = false;
     bool dither = false;
     bool align = true; // « Aligner sur le calque » : le cadre est la zone que montre le masque
-    // Motif : ses pixels (prémultipliés), répétés depuis l'origine du document, à l'échelle scale
+    // Motif : ses pixels (prémultipliés), à l'échelle scale, répétés depuis le coin du calque (align : « Lier au
+    // calque ») ou l'origine du document, décalés de patternX, patternY et tournés de patternAngle degrés (sens inverse
+    // des aiguilles d'une montre)
+    float patternAngle = 0, patternX = 0, patternY = 0;
     std::string patternName{};
     int patternWidth = 0, patternHeight = 0; // NOLINT
     std::vector<uint8_t> patternPixels{};
 };
 
+// Le dégradé prend les arrêts, la transparence et le lissage d'un dégradé prédéfini, et l'inverse
+void setFillGradient(FillContent& f, const GradientPreset& preset, std::array<float, 3> foreground, std::array<float, 3> background);
+GradientPreset fillGradientPreset(const FillContent& f);
+
 // Position (0 à 1) d'un dégradé de remplissage au centre du pixel (x, y), cadre frame (règles de PhotoCraft,
 // mesurées sur Photoshop : extrémités du linéaire et du réfléchi calées sur des pixels entiers)
-float fillGradientPosition(const FillContent& f, Rect frame, float x, float y);
+// overlay : celle d'une Incrustation en dégradé, dont le centre tombe sur un pixel quand la largeur et la hauteur du
+// cadre sont paires
+float fillGradientPosition(const FillContent& f, Rect frame, float x, float y, bool overlay = false);
+// Simuler : l'écart ajouté au pixel (x, y), en niveaux (−0,5 à 0,5)
+float fillDither(int x, int y);
 // Pixels prémultipliés opaques du remplissage sur une ligne du document (count pixels depuis x, y)
 void renderFillRow(const FillContent& f, Rect frame, int x, int y, int count, uint8_t* out);
 

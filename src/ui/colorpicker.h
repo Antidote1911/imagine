@@ -3,14 +3,19 @@
 // uniquement ». Remplace QColorDialog partout dans Imagine.
 #pragma once
 
+#include "core/readout.h"
+
 #include <QDialog>
 
 #include <array>
+#include <memory>
+#include <optional>
 
 class QCheckBox;
 class QLineEdit;
 class QRadioButton;
 class QSpinBox;
+class QToolButton;
 
 class ColorPickerDialog : public QDialog {
     Q_OBJECT
@@ -29,6 +34,11 @@ public:
     void pickStrip(double y);
     QPointF fieldPosition() const;
     double stripPosition() const;
+    // Encres du document ouvert, pour tous les sélecteurs ; nullptr : l'espace de travail
+    static void setCmyk(std::shared_ptr<const img::CmykSpace> space);
+    // Alertes : la couleur proposée, vide sans alerte (hors Web : pas avec « Couleurs Web uniquement »)
+    std::optional<QColor> printable() const;
+    std::optional<QColor> webColor() const;
     // Comme QColorDialog::getColor : une couleur invalide si la boîte est annulée
     static QColor getColor(const QColor& initial, QWidget* parent, const QString& title);
 
@@ -50,6 +60,8 @@ private:
     QWidget *field_ = nullptr, *strip_ = nullptr, *newSwatch_ = nullptr, *oldSwatch_ = nullptr;
     std::array<QSpinBox*, 13> spins_{}; // T S L, L a b, R V B, C M J N
     std::array<QRadioButton*, 9> radios_{};
+    std::array<double, 4> inks_{}; // encres saisies, gardées tant qu'elles donnent la couleur
+    QToolButton *gamutChip_ = nullptr, *webChip_ = nullptr;
     QLineEdit* hex_ = nullptr;
     QCheckBox* web_ = nullptr;
     friend class PickerField;

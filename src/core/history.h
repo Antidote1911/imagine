@@ -75,6 +75,7 @@ private:
         MeasurementScale scale;
         LayerComps comps;
         TextStyles textStyles;
+        DocumentColor color;
     };
     void trim();
 

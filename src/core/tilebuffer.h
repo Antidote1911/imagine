@@ -18,8 +18,15 @@ namespace img {
 
 constexpr int kTile = 256;
 
+struct NativePixels;  // nativepixels.h
+struct DocumentColor; // nativepixels.h
+
 struct Tile {
     std::array<uint8_t, kTile * kTile * 4> px{};
+    // Valeurs exactes d'un document 16 ou 32 bits, CMJN, Lab ou gris (nativepixels.h) ; nullptr : px dit tout.
+    // Elles valent pour les pixels égaux à ceux de nativeProxy (nullptr : pour toute la tuile)
+    std::shared_ptr<const NativePixels> native;
+    std::shared_ptr<const std::array<uint8_t, kTile * kTile * 4>> nativeProxy;
     uint8_t* at(int x, int y) { return px.data() + (static_cast<size_t>(y) * kTile + x) * 4; }
     const uint8_t* at(int x, int y) const { return px.data() + (static_cast<size_t>(y) * kTile + x) * 4; }
 };
@@ -46,6 +53,11 @@ public:
     // Révision du contenu : changée par toute écriture, tirée d'un compteur global. Deux tampons de même révision ont
     // le même contenu (l'un est une copie non modifiée de l'autre) : sert de clé aux caches (masque effectif).
     uint64_t revision() const { return rev_; }
+
+    // Couleur du document, posée sur les tampons de ses calques quand ce document n'est pas en RVB 8 bits (nullptr
+    // sinon, et toujours pour un masque) : un calcul sait ainsi qu'il doit travailler sur les valeurs exactes
+    const std::shared_ptr<const DocumentColor>& color() const { return color_; }
+    void setColor(std::shared_ptr<const DocumentColor> c) { color_ = std::move(c); }
 
     // Tuile en lecture : nullptr si elle est absente (elle vaut alors fillValue() partout).
     const Tile* tile(int tx, int ty) const
@@ -95,6 +107,7 @@ private:
     Map tiles_;
     Rgba8 fill_{};
     uint64_t rev_ = 0;
+    std::shared_ptr<const DocumentColor> color_;
 };
 
 } // namespace img

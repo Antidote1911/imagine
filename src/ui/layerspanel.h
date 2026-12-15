@@ -12,10 +12,16 @@
 // sélection ou l'en retire, Maj + clic sélectionne une plage.
 #pragma once
 
+#include <QHash>
 #include <QPointer>
+#include <QVariant>
 #include <QWidget>
 
 #include <vector>
+
+namespace img {
+class Document;
+}
 
 class QComboBox;
 class QListWidget;
@@ -23,6 +29,7 @@ class QSpinBox;
 class QTimer;
 class QToolButton;
 class Session;
+namespace img { class Document; }
 
 class LayersPanel : public QWidget {
     Q_OBJECT
@@ -60,6 +67,7 @@ public:
     // Couleurs du calque (Pas de couleur, Rouge…) ajoutées à un menu, pour les calques sélectionnés
     void addColorItems(QMenu* menu);
     void collapseAllGroups(); // « Réduire tous les groupes »
+    void collapseEffects(const img::Document& doc); // un fichier s'ouvre avec ses listes d'effets et de filtres fermées
 
     // Filtre de la liste, comme Photoshop : Type (boutons), Nom, Effet, Mode, Attribut, Couleur, Objet dynamique,
     // Sélectionné, Plan de travail ; l'interrupteur à droite active ou désactive le filtrage
@@ -77,8 +85,16 @@ public:
     QComboBox* filterValue(Filter f) const; // liste de l'effet, du mode, de l'attribut ou de la couleur
     int rowCount() const;
 
+    // Suite du dépôt d'un calque sur « Créer un calque », « Créer un groupe » ou « Supprimer le calque »
+    void droppedOnButton(int row, const QString& button, bool alt);
+
+protected:
+    bool eventFilter(QObject* watched, QEvent* event) override; // calques déposés sur les boutons du bas, pointeur sorti de la liste
+
 signals:
+    void layerHovered(int layer); // −1 : le pointeur a quitté la liste
     void editAdjustment(int layer); // Propriétés du calque de réglage
+    void duplicateDialogRequested(); // Alt + dépôt d'un calque sur « Créer un calque »
     void newLayerDialog();          // Alt + clic sur « Créer un calque »
     void editStyle(int layer, int kind); // boîte Style de calque ; kind −1 : Options de fusion
     void editTextRequested(int layer);   // double-clic sur la vignette d'un calque de texte
@@ -118,6 +134,9 @@ private:
     // index de l'effet dans le style
     std::vector<int> effects_;
     void smartFilterMenu(int layer, int code, QPoint globalPos); // clic droit sur une ligne de filtre dynamique
+    QVariantList filterState() const; // chaque document garde son filtre (PhotoCraft #11554)
+    void setFilterState(const QVariantList& state); // vide : Type, rien d'activé
+    QHash<const QObject*, QVariantList> filterStates_;
     std::vector<uint32_t> fxClosed_; // calques dont la liste des effets est fermée (uid)
     QToolButton* fx_ = nullptr;
     bool passes(int layer) const; // le calque passe le filtre

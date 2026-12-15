@@ -3,6 +3,7 @@
 #include "layercolors.h"
 
 #include "core/artboard.h"
+#include "core/blendnative.h"
 #include "core/fileformat.h"
 #include "core/selectmodify.h"
 #include "colorpicker.h"
@@ -25,6 +26,7 @@
 #include <QLabel>
 #include <QLocale>
 #include <QRadioButton>
+#include <QSettings>
 #include <QSpinBox>
 #include <QToolButton>
 
@@ -80,8 +82,12 @@ std::optional<ImageSizeChoice> askImageSize(QWidget* parent, int width, int heig
     resample->setObjectName(QStringLiteral("imageResample"));
     resample->setChecked(true);
     auto* method = new QComboBox;
-    method->addItem(QCoreApplication::translate("ImageDialogs", "Automatique"), static_cast<int>(img::Resample::Bicubic));
+    method->addItem(QCoreApplication::translate("ImageDialogs", "Automatique"), static_cast<int>(img::Resample::Automatic));
+    method->setObjectName(QStringLiteral("imageMethod"));
     method->insertSeparator(1);
+    method->addItem(QCoreApplication::translate("ImageDialogs", "Conserver les détails (agrandissement)"), static_cast<int>(img::Resample::PreserveDetails));
+    method->addItem(QCoreApplication::translate("ImageDialogs", "Bicubique plus lisse (agrandissement)"), static_cast<int>(img::Resample::BicubicSmoother));
+    method->addItem(QCoreApplication::translate("ImageDialogs", "Bicubique plus net (réduction)"), static_cast<int>(img::Resample::BicubicSharper));
     method->addItem(QCoreApplication::translate("ImageDialogs", "Bicubique (dégradés lisses)"), static_cast<int>(img::Resample::Bicubic));
     method->addItem(QCoreApplication::translate("ImageDialogs", "Au plus proche (contours nets)"), static_cast<int>(img::Resample::Nearest));
     method->addItem(QCoreApplication::translate("ImageDialogs", "Bilinéaire"), static_cast<int>(img::Resample::Bilinear));
@@ -229,6 +235,7 @@ std::optional<CanvasChoice> askCanvasSize(QWidget* parent, int width, int height
     grid->addWidget(new QLabel(QCoreApplication::translate("ImageDialogs", "Hauteur :")), 1, 0);
     grid->addWidget(h, 1, 1);
     grid->addWidget(hUnit, 1, 2);
+    relative->setObjectName(QStringLiteral("canvasRelative"));
     grid->addWidget(relative, 2, 1);
     // Position : neuf cases, celle qui est cochée reste fixe et la zone de travail grandit autour
     grid->addWidget(new QLabel(QCoreApplication::translate("ImageDialogs", "Position :")), 3, 0, Qt::AlignTop);
@@ -255,6 +262,7 @@ std::optional<CanvasChoice> askCanvasSize(QWidget* parent, int width, int height
     colorRow->addWidget(new QLabel(QCoreApplication::translate("ImageDialogs", "Couleur d'arrière-plan de la zone de travail :")));
     auto* color = new QComboBox;
     color->addItems({QCoreApplication::translate("ImageDialogs", "Premier plan"), QCoreApplication::translate("ImageDialogs", "Arrière-plan"), QCoreApplication::translate("ImageDialogs", "Blanc"), QCoreApplication::translate("ImageDialogs", "Noir"), QCoreApplication::translate("ImageDialogs", "Gris"), QCoreApplication::translate("ImageDialogs", "Autre…")});
+    color->setObjectName(QStringLiteral("canvasColor"));
     color->setCurrentIndex(static_cast<int>(CanvasColor::Background));
     color->setEnabled(hasBackground); // sans calque Arrière-plan, la zone ajoutée est transparente
     colorRow->addWidget(color);
@@ -307,10 +315,17 @@ std::optional<CanvasChoice> askCanvasSize(QWidget* parent, int width, int height
     };
     QObject::connect(wUnit, &QComboBox::currentIndexChanged, &dlg, unitChanged);
     QObject::connect(hUnit, &QComboBox::currentIndexChanged, &dlg, unitChanged);
-    wUnit->setCurrentIndex(1);
+    // La boîte reprend l'unité, « Relative » et la couleur du dernier OK ; la position repart du centre
+    QSettings settings;
+    wUnit->setCurrentIndex(std::clamp(settings.value(QStringLiteral("canvasSize/unit"), 1).toInt(), 0, wUnit->count() - 1));
+    relative->setChecked(settings.value(QStringLiteral("canvasSize/relative"), false).toBool());
+    color->setCurrentIndex(std::clamp(settings.value(QStringLiteral("canvasSize/color"), color->currentIndex()).toInt(), 0, color->count() - 1));
     show();
 
     if (dlg.exec() != QDialog::Accepted) return std::nullopt;
+    settings.setValue(QStringLiteral("canvasSize/unit"), wUnit->currentIndex());
+    settings.setValue(QStringLiteral("canvasSize/relative"), relative->isChecked());
+    if (hasBackground) settings.setValue(QStringLiteral("canvasSize/color"), color->currentIndex());
     const QSize s = newSize();
     // Case de gauche, du milieu ou de droite : toute la différence va à droite, des deux côtés ou à gauche
     const int col = anchors->checkedId() % 3, row = anchors->checkedId() / 3;
@@ -456,7 +471,7 @@ namespace {
 // Boîte « Nouveau groupe » ou « Nouveau calque » de Photoshop
 // full : 0 nom, couleur, mode, opacité ; 1 avec le masque d'écrêtage (calques de réglage et de remplissage) ; 2 avec
 // aussi la couleur neutre (Calque › Nouveau › Calque…)
-std::optional<GroupChoice> askNameModeOpacity(QWidget* parent, const QString& title, const QString& name, bool group, int full = 0)
+std::optional<GroupChoice> askNameModeOpacity(QWidget* parent, const QString& title, const QString& name, bool group, int full, img::PixelFormat format)
 {
     QDialog dlg(parent);
     dlg.setWindowTitle(title);
@@ -480,6 +495,7 @@ std::optional<GroupChoice> askNameModeOpacity(QWidget* parent, const QString& ti
     fillBlendModes(mode);
     setPassThroughOffered(mode, group);
     selectBlendMode(mode, group ? img::BlendMode::PassThrough : img::BlendMode::Normal);
+    greyBlendModes(mode, group ? img::greyedGroupModes(format) : img::greyedLayerModes(format));
     auto* opacity = new QSpinBox;
     opacity->setRange(0, 100);
     opacity->setValue(100);
@@ -521,9 +537,9 @@ std::optional<GroupChoice> askNameModeOpacity(QWidget* parent, const QString& ti
 }
 } // namespace
 
-std::optional<GroupChoice> askNewGroup(QWidget* parent, const QString& name, bool fromLayers)
+std::optional<GroupChoice> askNewGroup(QWidget* parent, const QString& name, bool fromLayers, img::PixelFormat format)
 {
-    return askNameModeOpacity(parent, fromLayers ? QCoreApplication::translate("ImageDialogs", "Nouveau groupe d'après des calques") : QCoreApplication::translate("ImageDialogs", "Nouveau groupe"), name, true);
+    return askNameModeOpacity(parent, fromLayers ? QCoreApplication::translate("ImageDialogs", "Nouveau groupe d'après des calques") : QCoreApplication::translate("ImageDialogs", "Nouveau groupe"), name, true, 0, format);
 }
 
 std::optional<ArtboardChoice> askArtboard(QWidget* parent, const QString& title, const QString& name, QSize size)
@@ -616,9 +632,9 @@ std::optional<FrameChoice> askFrame(QWidget* parent, const QString& name, QSizeF
     return c;
 }
 
-std::optional<GroupChoice> askNewLayer(QWidget* parent, const QString& name, int full)
+std::optional<GroupChoice> askNewLayer(QWidget* parent, const QString& name, int full, img::PixelFormat format)
 {
-    return askNameModeOpacity(parent, QCoreApplication::translate("ImageDialogs", "Nouveau calque"), name, false, full);
+    return askNameModeOpacity(parent, QCoreApplication::translate("ImageDialogs", "Nouveau calque"), name, false, full, format);
 }
 
 std::optional<std::pair<img::Rgba8, QString>> neutralColor(img::BlendMode mode)

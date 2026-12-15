@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <numbers>
 
 namespace img {
 
@@ -160,6 +161,14 @@ PathPoint segmentPoint(const Subpath& s, size_t seg, double t)
     return {k0 * a.anchor.x + k1 * a.out.x + k2 * b.in.x + k3 * b.anchor.x, k0 * a.anchor.y + k1 * a.out.y + k2 * b.in.y + k3 * b.anchor.y};
 }
 
+PathPoint lockHandle(PathPoint anchor, PathPoint p)
+{
+    const double dx = p.x - anchor.x, dy = p.y - anchor.y, ax = std::abs(dx), ay = std::abs(dy), band = std::numbers::sqrt2 - 1;
+    if (ay <= ax * band) return {p.x, anchor.y};
+    if (ax <= ay * band) return {anchor.x, p.y};
+    return {p.x, anchor.y + std::copysign(ax, dy)};
+}
+
 std::optional<std::pair<size_t, double>> hitSegment(const Subpath& s, PathPoint p, double tol)
 {
     const size_t n = s.knots.size();
@@ -236,6 +245,86 @@ void mapPath(Path& p, const std::function<std::pair<double, double>(double, doub
                 const auto [x, y] = f(pt->x, pt->y);
                 *pt = {x, y};
             }
+}
+
+namespace {
+using Cubic = std::array<PathPoint, 4>;
+using PointMap = std::function<PathPoint(PathPoint)>;
+
+PathPoint between(PathPoint a, PathPoint b, double t) { return {a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t}; }
+double apart(PathPoint a, PathPoint b) { return std::hypot(a.x - b.x, a.y - b.y); }
+
+PathPoint cubicAt(const Cubic& s, double t)
+{
+    const PathPoint ab = between(s[0], s[1], t), bc = between(s[1], s[2], t), cd = between(s[2], s[3], t);
+    return between(between(ab, bc, t), between(bc, cd, t), t);
+}
+
+// Distance de p au segment [a, b], ses bouts compris : un pli qui dépasse un bout compte
+double offSegment(PathPoint p, PathPoint a, PathPoint b)
+{
+    const double len = apart(a, b);
+    if (len < 1e-12) return apart(p, a);
+    const double ux = (b.x - a.x) / len, uy = (b.y - a.y) / len, along = (p.x - a.x) * ux + (p.y - a.y) * uy;
+    return along < 0 ? apart(p, a) : along > len ? apart(p, b) : std::abs((p.x - a.x) * uy - (p.y - a.y) * ux);
+}
+
+void bendCubic(const Cubic& s, const PointMap& f, double tol, int depth, std::vector<Cubic>& out)
+{
+    const Cubic m{f(s[0]), f(s[1]), f(s[2]), f(s[3])};
+    const auto near = [&](double t) { return apart(f(cubicAt(s, t)), cubicAt(m, t)) <= tol; };
+    if (depth == 0 || (near(0.25) && near(0.5) && near(0.75))) {
+        out.push_back(m);
+        return;
+    }
+    const PathPoint ab = between(s[0], s[1], 0.5), bc = between(s[1], s[2], 0.5), cd = between(s[2], s[3], 0.5);
+    const PathPoint abc = between(ab, bc, 0.5), bcd = between(bc, cd, 0.5), mid = between(abc, bcd, 0.5);
+    bendCubic({s[0], ab, abc, mid}, f, tol, depth - 1, out);
+    bendCubic({mid, bcd, cd, s[3]}, f, tol, depth - 1, out);
+}
+} // namespace
+
+void bendPath(Path& p, const std::function<std::pair<double, double>(double, double)>& map, double tol)
+{
+    const PointMap f = [&map](PathPoint q) {
+        const auto [x, y] = map(q.x, q.y);
+        return PathPoint{x, y};
+    };
+    size_t total = 0;
+    for (const Subpath& s : p.subpaths) total += s.knots.size();
+    int depth = 6;
+    while (depth > 0 && (total << depth) > (size_t{1} << 20)) --depth; // la taille du résultat reste bornée
+    for (Subpath& s : p.subpaths) {
+        const size_t n = s.knots.size(), segments = n < 2 ? 0 : s.closed ? n : n - 1;
+        if (segments == 0) {
+            for (Knot& k : s.knots) k.anchor = f(k.anchor), k.in = f(k.in), k.out = f(k.out);
+            continue;
+        }
+        std::vector<std::vector<Cubic>> pieces(segments);
+        for (size_t i = 0; i < segments; ++i) {
+            const Knot &a = s.knots[i], &b = s.knots[(i + 1) % n];
+            Cubic c{a.anchor, a.out, b.in, b.anchor};
+            if (a.out == a.anchor && b.in == b.anchor) {
+                const PathPoint from = f(a.anchor), to = f(b.anchor);
+                const auto straight = [&](double t) { return offSegment(f(between(a.anchor, b.anchor, t)), from, to) <= tol; };
+                if (straight(0.25) && straight(0.5) && straight(0.75)) {
+                    pieces[i] = {{from, from, to, to}};
+                    continue;
+                }
+                c = {a.anchor, between(a.anchor, b.anchor, 1.0 / 3), between(a.anchor, b.anchor, 2.0 / 3), b.anchor};
+            }
+            bendCubic(c, f, tol, depth, pieces[i]);
+        }
+        std::vector<Knot> knots;
+        for (size_t i = 0; i < n; ++i) {
+            const Knot& k = s.knots[i];
+            const std::vector<Cubic>* in = i > 0 ? &pieces[i - 1] : s.closed ? &pieces[n - 1] : nullptr;
+            const std::vector<Cubic>* out = i < segments ? &pieces[i] : nullptr;
+            knots.push_back({f(k.anchor), in ? in->back()[2] : f(k.in), out ? out->front()[1] : f(k.out), k.smooth});
+            for (size_t j = 1; out && j < out->size(); ++j) knots.push_back({(*out)[j][0], (*out)[j - 1][2], (*out)[j][1], true});
+        }
+        s.knots = std::move(knots);
+    }
 }
 
 void translatePath(Path& p, double dx, double dy)

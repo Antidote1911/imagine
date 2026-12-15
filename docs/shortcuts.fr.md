@@ -18,7 +18,12 @@ commande dans les menus. Ils se changent dans Edition › Raccourcis clavier… 
 
 | Touche | Action |
 |---|---|
-| [ et ] | taille du pinceau |
+| [ et ] ; avec Maj | taille du pinceau ; dureté |
+| Alt + glisser du bouton droit | taille et dureté du pinceau |
+| Maj + Alt + clic droit | sélecteur de couleurs sur l'image |
+| , et . | forme prédéfinie précédente, suivante |
+| ← et → (outils de peinture) | tourner la pointe |
+| Maj + clic | segment droit depuis le dernier point |
 | Alt + clic (pinceau) | prélever une couleur |
 | X, D | permuter les couleurs, noir et blanc |
 | F5 | panneau Paramètres de forme |
@@ -32,6 +37,7 @@ commande dans les menus. Ils se changent dans Edition › Raccourcis clavier… 
 | Molette | défilement ; avec Ctrl : horizontal ; avec Alt : zoom |
 | Ctrl + Espace, Alt + Espace (clic ou glisser) | zoom avant, zoom arrière, quel que soit l'outil |
 | R ; Maj (glisser), Échap | rotation de l'affichage ; par pas de 15°, retour à l'affichage droit |
+| Ctrl+Y, Ctrl+Maj+Y | couleurs d'épreuve, couleurs non imprimables |
 | Tab, Maj+Tab | masquer ou montrer les panneaux, les outils et la barre d'options ; les panneaux seuls |
 
 ## Sélections
@@ -55,6 +61,16 @@ commande dans les menus. Ils se changent dans Edition › Raccourcis clavier… 
 | Maj, Alt, Ctrl (transformation) | inverser les proportions ou pas de 15°, depuis le centre, inclinaison sur un côté |
 | Entrée ou double-clic, Échap, flèches (transformation) | valider, annuler, déplacer de 1 px (10 avec Maj) |
 | C ; Entrée ou double-clic, Échap (recadrage) | outil Recadrage ; valider, annuler |
+| O, Maj+O, X, H (cadre de recadrage) | superposition suivante, son orientation ; permuter largeur et hauteur ; montrer ou cacher la zone recadrée |
+
+## Texte et tracés
+
+| Touche | Action |
+|---|---|
+| Ctrl + Entrée ou Échap, Ctrl + . (saisie d'un texte) | valider, annuler |
+| Ctrl (saisie d'un texte) | déplacer ou transformer le cadre |
+| Entrée, Échap (plume) | terminer le tracé, abandonner |
+| Ctrl + glisser (autres outils) | outil Déplacement un instant |
 
 ## Image et réglages
 
@@ -78,4 +94,4 @@ commande dans les menus. Ils se changent dans Edition › Raccourcis clavier… 
 | Touche | Action |
 |---|---|
 | Ctrl+Alt+P, Ctrl+Alt+S, F12 | fermer les autres documents, enregistrer une copie, version précédente |
-| Ctrl+K, Ctrl+Alt+Maj+K | préférences, raccourcis clavier |
+| Ctrl+K, Ctrl+Maj+K, Ctrl+Alt+Maj+K | préférences, couleurs, raccourcis clavier |

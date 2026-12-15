@@ -6,37 +6,25 @@
 
 #include <array>
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace img {
 
-struct TextContent {
-    enum class Align : uint8_t { Left, Center, Right };
-    // Lissage de Photoshop : Sans, Nette, Plus nette, Forte, Lissée
-    enum class AntiAlias : uint8_t { None, Sharp, Crisp, Strong, Smooth, WindowsLcd, Windows }; // ordre du menu Texte › Lissage
-
-    std::string text;   // UTF-8 ; « \n » sépare les paragraphes
+// Style de caractère : les réglages du panneau Caractère, pour une plage du texte
+struct CharStyle {
     std::string family; // famille de police ; vide : celle par défaut
     std::string style;  // style de la police (« Regular », « Bold »…), tel que l'affiche la liste des styles
     float size = 12;    // en points, soit des pixels à 72 ppp
     std::array<float, 3> color{0, 0, 0};
-    Align align = Align::Left;
-    AntiAlias antialias = AntiAlias::Sharp;
-    bool vertical = false;
-    // Texte de paragraphe : un cadre de boxW × boxH (espace du texte, origine en haut à gauche), les lignes y
-    // reviennent à la ligne ; texte de point : l'origine est le début de la ligne de base de la première ligne
-    bool box = false;
-    double boxW = 0, boxH = 0;
-    // Espace du texte → document : x' = m[0]·x + m[2]·y + m[4], y' = m[1]·x + m[3]·y + m[5]
-    std::array<double, 6> m{1, 0, 0, 1, 0, 0};
-
-    // Panneau Caractère, pour tout le calque
-    enum class Kerning : uint8_t { Metrics, Optical, Zero }; // Métrique, Optique, 0
+    enum class Kerning : uint8_t { Metrics, Optical, Zero }; // Métrique, Optique, 0 (ou la valeur kern)
     float leading = 0;         // interlignage en points ; 0 : (Auto), 120 % du corps
     int tracking = 0;          // approche, en millièmes de cadratin
     Kerning kerning = Kerning::Metrics;
+    int kern = 0;              // crénage manuel avant le caractère suivant, en millièmes de cadratin
     float hscale = 100, vscale = 100; // échelles horizontale et verticale, en %
     float baselineShift = 0;   // décalage vertical de la ligne de base, en points (vers le haut)
     enum Style : uint8_t { FauxBold = 1, FauxItalic = 2, AllCaps = 4, SmallCaps = 8, Superscript = 16, Subscript = 32, Underline = 64,
@@ -50,7 +38,55 @@ struct TextContent {
     };
     uint32_t openType = Liga;
     uint32_t stylisticSets = 0; // bit n-1 : jeu stylistique n (ss01…ss20)
+    std::string charStyle;      // style du panneau Styles de caractères (vide : Aucun)
+
+    bool has(Style s) const { return styles & s; }
     bool hasFeature(OpenType f) const { return openType & f; }
+    bool operator==(const CharStyle&) const = default;
+};
+
+// Des réglages de caractère à poser sur une plage : seuls les champs choisis changent, les autres gardent leur valeur
+// propre à chaque caractère
+struct CharPatch {
+    enum Field : uint32_t { Family = 1, FontStyle = 2, Size = 4, Color = 8, Leading = 16, Tracking = 32, Kern = 64, HScale = 128, VScale = 256, Shift = 512, Sheet = 1024 };
+    uint32_t fields = 0;
+    uint8_t styles = 0;         // bits de CharStyle::styles à prendre dans value
+    uint32_t openType = 0, stylisticSets = 0;
+    CharStyle value;
+    bool empty() const { return !fields && !styles && !openType && !stylisticSets; }
+    // scale : celle du calque (TextContent::shownScale), value donnant les tailles montrées
+    void apply(CharStyle& to, double scale = 1) const;
+    // Tous les réglages de value
+    static CharPatch all(const CharStyle& value);
+    // Ce qui diffère de before à after
+    static CharPatch between(const CharStyle& before, const CharStyle& after);
+    void add(const CharPatch& o);
+};
+
+// Un style de caractère différent à partir de l'octet start du texte
+struct CharRun {
+    size_t start = 0;
+    CharStyle style;
+    bool operator==(const CharRun&) const = default;
+};
+
+// Le style hérité (CharStyle) est celui du premier caractère ; runs donne les changements qui suivent
+struct TextContent : CharStyle {
+    enum class Align : uint8_t { Left, Center, Right };
+    // Lissage de Photoshop : Sans, Nette, Plus nette, Forte, Lissée
+    enum class AntiAlias : uint8_t { None, Sharp, Crisp, Strong, Smooth, WindowsLcd, Windows }; // ordre du menu Texte › Lissage
+
+    std::string text; // UTF-8 ; « \n » sépare les paragraphes
+    std::vector<CharRun> runs; // par débuts croissants, chacun dans le texte ; vide : un seul style
+    Align align = Align::Left;
+    AntiAlias antialias = AntiAlias::Sharp;
+    bool vertical = false;
+    // Texte de paragraphe : un cadre de boxW × boxH (espace du texte, origine en haut à gauche), les lignes y
+    // reviennent à la ligne ; texte de point : l'origine est le début de la ligne de base de la première ligne
+    bool box = false;
+    double boxW = 0, boxH = 0;
+    // Espace du texte → document : x' = m[0]·x + m[2]·y + m[4], y' = m[1]·x + m[3]·y + m[5]
+    std::array<double, 6> m{1, 0, 0, 1, 0, 0};
 
     // Texte › Déformer le texte : style (numéro de WarpStyle de warp.h ; 0 : aucun), orientation, inflexion et
     // distorsions en pourcentages (-100 … 100). La déformation s'applique aux contours des caractères, sur la boîte
@@ -67,28 +103,26 @@ struct TextContent {
     float indentLeft = 0, indentRight = 0, indentFirst = 0; // retraits en points
     float spaceBefore = 0, spaceAfter = 0;                  // espace avant et après un paragraphe, en points
     bool hyphenate = false;                                 // Césure
-    // Panneaux Styles de caractères et de paragraphes : le nom des styles du calque (vide : Aucun ; style de
-    // paragraphe de base)
-    std::string charStyle, paraStyle;
-    bool has(Style s) const { return styles & s; }
-    // Réglages de caractère (police, corps, couleur, lissage et ceux du panneau Caractère) repris de o
-    void takeCharacter(const TextContent& o)
-    {
-        family = o.family;
-        style = o.style;
-        size = o.size;
-        color = o.color;
-        antialias = o.antialias;
-        leading = o.leading;
-        tracking = o.tracking;
-        kerning = o.kerning;
-        hscale = o.hscale;
-        vscale = o.vscale;
-        baselineShift = o.baselineShift;
-        styles = o.styles;
-        openType = o.openType;
-        stylisticSets = o.stylisticSets;
-    }
+    std::string paraStyle; // style du panneau Styles de paragraphes (vide : celui de base)
+
+    // Plages de même style : [start, fin de la plage suivante ou du texte[ ; au moins une
+    std::vector<CharRun> charRuns() const;
+    void setCharRuns(std::vector<CharRun> all); // all commence à 0 ; les voisines identiques se rejoignent
+    // Style du caractère qui contient l'octet at ; du dernier, au-delà
+    const CharStyle& styleAt(size_t at) const;
+    CharStyle& firstStyle() { return *this; }
+    const CharStyle& firstStyle() const { return *this; }
+    // fn sur le style de chaque plage qui touche [from, to[ (un texte vide : son style) ; sans bornes, tout le texte
+    void restyle(size_t from, size_t to, const std::function<void(CharStyle&)>& fn);
+    void restyle(const std::function<void(CharStyle&)>& fn) { restyle(0, text.size(), fn); }
+    // Remplace [from, to[ : le nouveau texte prend le style du premier caractère remplacé, sinon de celui d'avant
+    void replaceText(size_t from, size_t to, std::string_view with);
+    // Réglages qui ne sont pas les mêmes partout dans [from, to[
+    CharPatch mixed(size_t from, size_t to) const;
+
+    // Réglages de caractère (police, corps, couleur, lissage et ceux du panneau Caractère) repris de o : un seul style, pour tout
+    // le texte ; les styles de caractères gardent leur nom
+    void takeCharacter(const TextContent& o);
     // Réglages du panneau Paragraphe (alignement compris) repris de o
     void takeParagraph(const TextContent& o)
     {
@@ -101,10 +135,21 @@ struct TextContent {
         spaceAfter = o.spaceAfter;
         hyphenate = o.hyphenate;
     }
+    // Les réglages du panneau Paragraphe et le lissage qui changent de before à after
+    void takeParagraphChange(const TextContent& before, const TextContent& after);
 
     bool operator==(const TextContent&) const = default;
-    // Nom du calque d'après le texte (sa première ligne, raccourcie), comme dans Photoshop
+    // Nom du calque d'après le texte (PhotoCraft) : toutes ses lignes bout à bout, sans leurs espaces de début et de
+    // fin, 63 caractères au plus ; « Calque de texte » sans texte
     std::string layerName() const;
+    // Ce nom vient du texte (aussi par la règle d'avant, la première ligne) : il le suit quand le texte change
+    bool namedByText(const std::string& name) const;
+    // Échelle de la matrice, dont les panneaux multiplient corps et interlignage : le texte agrandi par la
+    // transformation montre la taille qu'on lui voit
+    double shownScale() const;
+    // Réglages de caractère tels que les panneaux les montrent, et leur retour dans ce texte
+    void showCharacterOf(const TextContent& layer);
+    void takeShownCharacter(const TextContent& shown);
     // La transformation a ensuite celle de b (b appliquée après)
     void transform(const std::array<double, 6>& b);
     std::pair<double, double> map(double x, double y) const { return {m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]}; }

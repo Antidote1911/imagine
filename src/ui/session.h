@@ -5,8 +5,10 @@
 
 #include "core/adjust.h"
 #include "core/document.h"
+#include "core/readout.h"
 #include "core/smartobject.h"
 #include "core/brush.h"
+#include "core/frame.h"
 #include "core/perspective.h"
 #include "core/warp.h"
 #include "core/puppet.h"
@@ -14,6 +16,7 @@
 #include "core/seamcarve.h"
 #include "core/renderart.h"
 #include "core/fill.h"
+#include "core/cropframe.h"
 #include "core/geometry.h"
 #include "core/history.h"
 #include "core/layermask.h"
@@ -21,6 +24,7 @@
 #include "core/pattern.h"
 #include "core/transform.h"
 #include "core/movepixels.h"
+#include "core/heal.h"
 
 #include <QColor>
 #include <QImage>
@@ -36,6 +40,9 @@
 
 inline QRect toQRect(const img::Rect& r) { return {r.x, r.y, r.w, r.h}; }
 inline img::Rect toRect(const QRect& r) { return {r.x(), r.y(), r.width(), r.height()}; }
+
+struct PatchSettings;
+struct RemoveSettings;
 
 class Session : public QObject {
     Q_OBJECT
@@ -76,6 +83,8 @@ public:
     // Couleur (alpha droit) moyennée sur un carré de size × size autour du pixel p, rognée au document : image
     // fusionnée, ou seulement le calque actif. Vide hors du document ou sur des pixels transparents.
     std::optional<QColor> sampleColor(QPoint p, int size, bool allLayers = true) const;
+    // La même moyenne de l'image, dans les valeurs du document (panneau Informations)
+    std::optional<img::Readout> sampleValues(QPoint p, int size) const;
     // Pipettes des réglages : l'image avant le réglage, sous le calque de réglage index (ou, index < 0, avec les
     // pixels du calque actif d'avant l'aperçu)
     std::optional<QColor> sampleBeforeAdjustment(QPoint p, int size, int index) const;
@@ -99,6 +108,7 @@ public:
     void removeCount(int group, int index);
     void moveCount(int group, int index, QPointF to, bool commitNow);
     void clearCount(); // repères du groupe actif
+    static img::CountGroup countDefaults(); // couleur et tailles du prochain groupe : celles de la dernière modification
     void newCountGroup(const QString& name);
     void deleteCountGroup();
     void setActiveCountGroup(int group);
@@ -109,6 +119,8 @@ public:
     void selectionBrush(const std::vector<QPointF>& points, float size, float hardness, float opacity, bool subtract);
     int addNote(QPointF at, const QString& author, img::Rgba8 color);
     void setNoteText(int index, const QString& text);
+    void setNoteAuthor(int index, const QString& author);
+    void setNoteColor(int index, img::Rgba8 color);
     void moveNote(int index, QPointF to, bool commitNow);
     void deleteNote(int index);
     void clearNotes();
@@ -121,26 +133,32 @@ public:
     bool canToggleBack() const { return toggledFrom_ == history_.index() + 1 && toggledFrom_ < history_.count(); }
     // Le document entier est remplacé (Version précédente), en un état d'historique
     void replaceDocument(img::Document doc, const QString& label);
+    // Image › Mode et profils : comme replaceDocument ; les couches ciblées redeviennent l'image entière
+    void replaceColors(img::Document doc, const QString& label);
+    // Montre doc sans état d'historique (aperçu d'une boîte ; même taille que le document)
+    void previewDocument(const img::Document& doc);
     void markSaved(const QString& path);
+    void setUnsaved(bool on) { setModified(on); } // document fait d'autres (Diviser, Fusionner les couches), ou fermé sans rien perdre
 
     // Image fusionnée de tout le document (RGBA prémultiplié).
     QImage render() const;
     // Le calque actif seul (avec son masque et ses effets), rogné à ses pixels non transparents ; vide s'il
     // n'a rien de visible. Sert à Calque › Exportation rapide au format PNG.
     QImage renderActiveLayer() const;
-    // Source d'Appliquer une image et d'Opérations : layer -1 « Fusionné » ; channel 0 RVB, 1 Rouge, 2 Vert,
-    // 3 Bleu, 4 Transparence ; une couche seule donne du gris. Couleurs droites, 0 à 1, taille du document.
-    std::vector<std::array<float, 3>> channelSource(int layer, int channel, bool invert) const;
-    // Source d'Opérations : une couche grise ; channel 0 Gris, 1 Rouge, 2 Vert, 3 Bleu, 4 Transparence, 5 + k la
-    // couche alpha k du document
-    std::vector<float> graySource(int layer, int channel, bool invert) const;
+    // Les calques choisis qui ont des pixels, du haut vers le bas, chacun seul et rogné, avec son nom de fichier sans
+    // extension : caractères interdits en « _ », noms égaux numérotés en descendant (« Logo », « Logo-1 »)
+    struct LayerAsset {
+        QString name;
+        QImage image;
+    };
+    std::vector<LayerAsset> selectedAssets() const;
     // Sélection › Plage de couleurs : sur l'image fusionnée ; une sélection active limite le résultat
     // (PhotoCraft, comme Photoshop). Rend faux si rien n'est sélectionné.
     bool colorRangeSelect(const img::ColorRangeOptions& o);
     // Image › Opérations : result 0 nouvelle couche, 2 sélection (le nouveau document est fait par la fenêtre)
     bool applyCalculations(const std::vector<float>& values, int result);
     // Le calque i seul, dans ses groupes (leur opacité et leur mode comptent) ; trim : rogné à ses pixels
-    QImage renderLayerAlone(int i, bool trim) const;
+    QImage renderLayerAlone(int i, bool trim, QPoint* corner = nullptr) const; // corner : place du coin de l'image rognée
     // Fichier › Exportation › Calques vers fichiers (règle de PhotoCraft) : un fichier par calque (pas par
     // groupe), numérotés du haut vers le bas, les calques et les groupes comptés à part à chaque niveau ;
     // nom « préfixe_0000_nom », « préfixe_0000s_0000_nom » dans un groupe. visibleOnly : les calques masqués
@@ -167,7 +185,7 @@ public:
     void redo();
     void jumpTo(int index);
 
-    void setActiveLayer(int i);
+    void setActiveLayer(int i, bool reveal = true); // reveal : ses groupes fermés s'ouvrent dans le panneau Calques
     // Ctrl + clic dans le panneau : ajoute le calque à la sélection ou l'en retire ; Maj + clic : sélectionne
     // tous les calques affichés entre le calque actif et celui-ci (rows : index des lignes du panneau).
     void toggleLayerSelected(int i);
@@ -188,7 +206,9 @@ public:
     // Calque › Supprimer › Calques masqués : les calques et groupes masqués, avec leur contenu
     bool hasHiddenLayers() const;
     void removeHiddenLayers();
-    void duplicateLayer();
+    bool duplicateLayer(const QString& name = QString()); // les calques sélectionnés ; name : celui d'une copie seule
+    // Copie dans ce document les calques sélectionnés d'un autre
+    bool receiveLayers(const img::Document& from, const QString& name);
     // Couleur des calques sélectionnés (clic droit sur l'œil) : « Propriétés du calque »
     void setLayerColor(int color);
     // Couleur du calque actif dans l'état qui vient d'être enregistré (boîtes Nouveau calque, Nouveau groupe…)
@@ -214,7 +234,7 @@ public:
     // Groupes
     QString nextGroupName() const { return tr("Groupe %1").arg(groupCounter_ + 1); }
     void newGroup(const QString& name, img::BlendMode mode = img::BlendMode::PassThrough, int opacity = 100);
-    bool groupSelected(const QString& name, img::BlendMode mode = img::BlendMode::PassThrough, int opacity = 100);
+    bool groupSelected(const QString& name, img::BlendMode mode = img::BlendMode::PassThrough, int opacity = 100, bool fromLayers = false);
     bool ungroupLayers(); // groupe actif : dissous ; calque dans un groupe : il en sort
     void setGroupExpanded(int i, bool on); // n'entre pas dans l'historique
     bool activeIsGroup() const { return !doc_.layers().empty() && doc_.layers()[static_cast<size_t>(doc_.active())].group; }
@@ -223,6 +243,8 @@ public:
     void setLayerVisible(int i, bool visible);
     void setLayerBlend(int i, img::BlendMode mode);
     void renameLayer(int i, const QString& name);
+    // Renommer les calques choisis en un état : number ajoute un numéro de digits chiffres depuis start (« Image 001 »)
+    void renameSelectedLayers(const QString& name, bool number, int start, int digits);
     // L'opacité se règle en direct ; commitLayerOpacity() valide l'action une fois le réglage fini.
     void setLayerOpacity(int i, int percent);
     void setLayerLocks(int i, uint8_t locks); // bits de img::Lock
@@ -257,6 +279,10 @@ public:
     bool setEffectVisible(int i, int effect, bool visible);
     // Le déplacement se fait en direct (outil Déplacement) ; commit() valide l'action une fois fini.
     void moveActiveLayerBy(int dx, int dy);
+    // Fin d'un déplacement : dans un document à plans de travail, un calque libre qui sort du canevas l'agrandit
+    // (PhotoCraft)
+    void commitMove(const QString& label, bool nest = false); // nest : les calques rejoignent le plan de travail sous eux
+    std::vector<int> movedBlocks() const;
     // Affichage › Aperçu du motif : les déplacements font revenir les pixels par le bord opposé
     void setWrapMoves(bool on) { wrapMoves_ = on; }
     bool wrapMoves() const { return wrapMoves_; }
@@ -301,27 +327,38 @@ public:
     // Cible en niveaux de gris : le masque de fusion ou une couche alpha (les couleurs y passent en gris)
     bool grayTarget() const { return editingMask() || alphaTarget() >= 0; }
 
-    // Couches (panneau Couches). c : −1 composite (RVB), 0..2 Rouge, Vert, Bleu, 3 + k couche alpha k.
+    // Couches (panneau Couches). c : −1 composite, 0.. les couleurs du mode, puis img::alphaBase + k la couche
+    // alpha k (3 + k, ou 4 + k en CMJN).
     // Un clic cible la couche et ne montre qu'elle ; add (Maj) l'ajoute aux couches ciblées.
     void selectChannel(int c, bool add);
     // Sélection › Mode Masque (Q) : la sélection devient la couche temporaire « Masque » (surimpression rouge
     // sur ce qui n'est pas sélectionné), cible des outils ; en sortant, la couche redevient la sélection
     bool inQuickMask() const;
     void toggleQuickMask();
-    void setChannelVisible(int c, bool visible); // œil ; −1 : les trois couches de couleur
-    int alphaTarget() const { return alphaTarget_ < static_cast<int>(doc_.channels.size()) ? alphaTarget_ : -1; }
-    uint8_t colorTarget() const { return alphaTarget() >= 0 ? 0 : colorTarget_; } // bits 1 R, 2 V, 4 B
+    void setChannelVisible(int c, bool visible); // œil ; −1 : toutes les couches de couleur
+    // Multicouche n'a pas de composite : à défaut, sa première encre est la cible
+    int alphaTarget() const
+    {
+        if (alphaTarget_ >= 0 && alphaTarget_ < static_cast<int>(doc_.channels.size())) return alphaTarget_;
+        return doc_.channels.empty() || img::hasComposite(doc_) ? -1 : 0;
+    }
+    uint8_t colorTarget() const; // bits 1 R, 2 V, 4 B (Lab : L, a, b ; CMJN : 1 C, 2 M, 4 J, 8 N) ; toutes sans couche choisie
+    bool allColorsTargeted() const { return alphaTarget() < 0 && colorTarget() + 1 == 1 << img::alphaBase(doc_); }
     // Mémoriser la sélection : nouvelle couche (into −1), ou combinée à la couche into
     bool saveSelection(int into, const QString& name, img::Mask::Op op);
     // Récupérer la sélection d'après une couche alpha, ou la transparence ou le masque du calque actif
     enum class SelectionSource { Channel, Transparency, LayerMask };
     bool loadSelection(SelectionSource source, int channel, bool invert, img::Mask::Op op);
     bool newChannel(const QString& name);         // couche noire (rien de sélectionné)
-    bool selectionFromColorChannel(int c, img::Mask::Op op); // Ctrl + clic sur RVB, Rouge, Vert ou Bleu
+    bool selectionFromColorChannel(int c, img::Mask::Op op); // Ctrl + clic sur la composite ou une couleur
     bool duplicateChannel(int k, const QString& name);
     bool deleteChannel(int k);
     bool setChannelOptions(int k, const img::AlphaChannel& options, const QString& label); // nom, couleur, opacité
     QString nextChannelName() const;              // « Alpha 1 », « Alpha 2 »…
+    QString nextSpotName() const;                 // « Ton direct 1 »…
+    // Nouvelle couche de ton direct : l'encre de options là où c'est sélectionné ; la cible ne change pas
+    bool newSpotChannel(const img::AlphaChannel& options);
+    bool mergeSpotChannel(int k); // aplatit l'image avec l'encre de la couche
     // Calque de réglage ou de remplissage : pas de pixels, seulement un masque
     bool activeIsAdjustment() const
     {
@@ -353,6 +390,9 @@ public:
     bool editLayers(const std::function<bool(img::Document&)>& edit, const QString& label);
     void setArtboardRect(int i, const QRect& r);
     void fitArtboards(const QString& label);
+    // Ajuste un cadre et son image (how), ou donne au cadre le rectangle r ; le refus, ou vide
+    QString fitFrame(int frame, img::FrameFit how);
+    QString setFrameRect(int frame, std::array<double, 4> r);
     int makeFrame(const img::Path& outline, std::optional<img::ShapeStroke> stroke, const QString& name, int content);
     // Abandonne ce qui n'a pas été gardé dans l'historique (calque de remplissage annulé)
     void revert();
@@ -384,7 +424,19 @@ public:
     img::Plane* paintTarget(); // le masque ou les pixels du calque actif
     // La cible, avec ses pixels d'avant l'aperçu en cours (copie : tuiles partagées)
     std::optional<img::Plane> paintTargetBeforePreview();
-    img::Rgba8 targetColor(img::Rgba8 straight) const { return editingMask() ? img::maskGray(straight) : straight; }
+    img::Rgba8 targetColor(img::Rgba8 straight) const { return editingMask() || spotTarget() ? targetGray(straight) : grayTarget() ? straight : docColor(straight); }
+    // Gris d'une couleur dans la cible ; une couche de ton direct garde de l'encre : le noir en met, le blanc l'enlève
+    img::Rgba8 targetGray(img::Rgba8 straight) const
+    {
+        img::Rgba8 g = img::maskGray(straight);
+        if (spotTarget()) g.r = g.g = g.b = static_cast<uint8_t>(255 - g.r);
+        return g;
+    }
+    bool spotTarget() const { return alphaTarget() >= 0 && doc_.channels[static_cast<size_t>(alphaTarget())].spot; }
+    // Couleur telle que le document peut la montrer (gris, CMJN, Lab) : celle que pose un outil (règle de PhotoCraft)
+    img::Rgba8 docColor(img::Rgba8 straight) const;
+    std::array<float, 3> docColor(const std::array<float, 3>& c) const;
+    img::TextContent docText(img::TextContent t, const img::TextContent* before = nullptr) const;
     // Ctrl + clic sur une vignette : la sélection devient la transparence du calque i, ou son masque.
     void selectFromLayer(int i, bool fromMask, img::Mask::Op op = img::Mask::Op::Replace);
 
@@ -439,15 +491,19 @@ public:
     // L et H de la barre d'options : le tracé du calque de forme mis à cette taille, depuis son coin haut gauche
     void resizeShape(int i, double width, double height);
     // Calques de texte. newTextLayer ajoute le calque au-dessus du calque actif sans valider : la saisie se fait
-    // par setLayerText (pixels redessinés, nom qui suit le texte tant qu'il n'a pas été changé), puis commitText
+    // par setLayerText (pixels redessinés, nom qui suit le texte tant qu'il n'a pas été changé, « Calque N » pour un texte vide), puis commitText
     // ou cancelText (retour à l'état validé)
-    int newTextLayer(const img::TextContent& t);
+    int newTextLayer(const img::TextContent& t, bool provisionalName = false);
     // Image › Analyse › Définir l'échelle de mesure (un état d'historique)
     void setMeasurementScale(const img::MeasurementScale& scale, const QString& label);
     // Image › Analyse › Placer le marqueur d'échelle : en haut de la pile, un groupe « Marqueur d'échelle de mesure »
     // avec la barre (« Barre d'échelle ») et, si label, le calque de texte ; un seul état d'historique
-    int placeScaleMarker(const img::Rect& bar, img::Rgba8 color, const std::optional<img::TextContent>& label);
+    // replace : les marqueurs déjà posés sont retirés dans le même état
+    int placeScaleMarker(const img::Rect& bar, img::Rgba8 color, const std::optional<img::TextContent>& label, bool replace = false);
+    std::vector<int> scaleMarkers() const; // les groupes des marqueurs d'échelle posés
     void setLayerText(int i, const img::TextContent& t);
+    // Première validation : le nom provisoire « Calque N » laisse la place à celui du texte
+    void nameText(int i, const QString& provisional);
     void commitText(const QString& label);
     void cancelText();
     // Redessine les calques de texte d'après leur texte (après un changement de géométrie)
@@ -457,7 +513,7 @@ public:
     // fusionnés dans le plus haut (ses composants prennent op ; sans op, Fusionner les composants de forme) ;
     // avec un seul, ses composants sauf le premier prennent op (sans op : leurs opérations sont fondues).
     bool combineShapes(std::optional<img::PathOp> op, const QString& label);
-    bool canCombineShapes() const;
+    bool canCombineShapes(bool merge = false) const;
 private:
     img::TileBuffer bakeStyled(const img::Layer& l) const; // le calque et ses effets, en pixels du document
 public:
@@ -487,15 +543,18 @@ public:
     void savePath(int index, const QString& name); // le tracé de travail devient un tracé enregistré
     void renamePath(int index, const QString& name);
     int duplicatePath(int index);
-    void deletePath(int index);
+    void deletePath(int index, const QString& label = {}); // label : le nom de l'état (par défaut selon le tracé)
     QString nextPathName() const; // « Tracé n »
     // Sélection d'après le tracé (« Définir une sélection »)
     bool selectionFromPath(int index, double feather, bool antialias, img::Mask::Op op);
     // « Remplir le tracé » : la zone du tracé, comme Edition › Remplir (feather : rayon de contour progressif)
-    bool fillPath(int index, img::Rgba8 color, const img::FillOptions& options, double feather, bool antialias, const img::Pattern* pattern = nullptr);
+    bool fillPath(int index, img::Rgba8 color, const img::FillOptions& options, double feather, bool antialias, const img::Pattern* pattern = nullptr,
+                  const std::vector<int>& subs = {}); // subs : seuls ces composants (vide : tout le tracé)
     // « Contour du tracé » : la forme de l'outil choisi suit chaque sous-tracé (erase : la gomme) ; simulatePressure :
     // le trait s'affine aux deux bouts
-    bool strokePath(int index, const img::BrushSettings& brush, img::Rgba8 color, bool erase, bool simulatePressure);
+    bool strokePath(int index, const img::BrushSettings& brush, img::Rgba8 color, bool erase, bool simulatePressure, const std::vector<int>& subs = {});
+    // Ajoute des composants au tracé choisi, sinon au tracé de travail ; le premier ajouté, ou −1 si le calque les refuse
+    int pasteComponents(const std::vector<img::Subpath>& subs);
     // Tracé de travail d'après la sélection (tolérance en pixels)
     bool workPathFromSelection(double tolerance);
     bool workPathFromPath(img::Path p, const QString& label); // remplace le tracé de travail
@@ -504,10 +563,13 @@ public:
     bool changeActiveText(const std::function<img::TextContent(const img::TextContent&)>& f, const QString& label);
     // Styles de caractères et de paragraphes : f change les styles du document et le texte des calques ; les
     // calques de texte touchés sont redessinés, puis un état d'historique
+    void addTextStyles(const img::TextStyles& styles); // les styles de caractères que le document n'a pas, sans état d'historique
     bool editTextStyles(const std::function<bool(img::Document&)>& f, const QString& label);
     bool convertTextToShape();
     // Image › Réglages sur le calque actif ou son masque, dosés par la sélection
     bool canAdjust(bool layerCopy = false) const;
+    // Les réglages que Photoshop grise sur un calque de pixels masqué, et sur un masque de calque sauf « onMask »
+    bool canAdjustHidden(bool onMask) const;
     bool adjust(const img::Adjustment& adj, const QString& label);
     // Image › Ton, Contraste, Couleur automatiques : Niveaux calculés sur la cible (dans la sélection)
     bool autoAdjust(img::AutoLevels kind);
@@ -522,6 +584,7 @@ public:
     // réglage, peinture, remplissage) ; rend son libellé. fadePreview() montre le résultat, endFade() le valide
     // (« Atténuer … ») ou rend les pixels de l'état courant.
     std::optional<QString> fadeable() const;
+    int fadeStep() const; // l'état que « Atténuer » dose
     // Edition › Purger › Annuler et Historiques
     bool purgeUndo();
     bool purgeHistory();
@@ -577,8 +640,8 @@ public:
     // Sélection rapide : la trace (pixels du document) d'une forme de diamètre size, combinée selon op
     // Sélection d'objet : l'objet dans le rectangle r (ou dans le lasso, s'il a des points), ou sous le point p.
     // Alt sans « Soustraction d'objet » retire simplement la forme tracée, comme dans Photoshop
-    bool objectSelection(QRect r, const std::vector<QPointF>& lasso, bool allLayers, img::Mask::Op op, bool objectSubtract);
-    bool objectSelectionAt(QPointF p, bool allLayers, img::Mask::Op op);
+    bool objectSelection(QRect r, const std::vector<QPointF>& lasso, bool allLayers, img::Mask::Op op, bool objectSubtract, bool hardEdge = true);
+    bool objectSelectionAt(QPointF p, bool allLayers, img::Mask::Op op, bool hardEdge = true);
     bool selectSubject(bool allLayers); // Sélection › Sujet
     bool maskAllObjects();              // Calque › Masquer tous les objets ; faux si aucun objet
     bool selectSky(); // Sélection › Ciel (sur l'image fusionnée) ; faux si aucun ciel
@@ -586,9 +649,18 @@ public:
     // si rien n'est net
     std::optional<img::Mask> focusAreaMask(float range, float noise, bool soften) const;
     void selectMask(img::Mask mask, const QString& label) { setSelection(std::move(mask), label); } // un état d'historique
+    // Ce que la sélection automatique peut prendre : tout ; ce qui n'est pas entièrement verrouillé (Déplacement donné par
+    // Ctrl) ; ce qui peut bouger (outil Déplacement)
+    enum class LayerPick { Any, Unlocked, Movable };
     // Le calque visible le plus haut qui a un pixel non transparent en p (group : son groupe le plus extérieur) ;
     // -1 s'il n'y en a pas
-    int layerAt(QPoint p, bool group) const;
+    int layerAt(QPoint p, bool group, LayerPick pick = LayerPick::Any) const;
+    // Les calques dont le contenu touche le rectangle deviennent la sélection de calques (add : s'y ajoutent) ; faux si aucun
+    // Calques que la touche [ ou ] parcourt au point p, du haut vers le bas (ni l'arrière-plan ni un calque verrouillé)
+    std::vector<int> layersAt(QPoint p) const;
+    // Limites du contenu visible d'un calque ou d'un groupe (vide pour l'arrière-plan)
+    QRect layerOutline(int i) const;
+    bool selectLayersIn(QRectF area, bool group, bool add, LayerPick pick);
     // Calque › Alignement (0 à 5) et Calque › Répartition (0 à 5, 6 Horizontalement, 7 Verticalement) des calques
     // choisis ; message reçoit le refus
     bool alignLayers(int edge, QString* message = nullptr);
@@ -638,13 +710,28 @@ public:
 
     // Géométrie du document. Toutes émettent sizeChanged() si la taille change.
     // fill : couleur de ce qui s'ajoute au calque Arrière-plan quand la zone de travail grandit
+    // Outil Recadrage et Image › Recadrer (PhotoCraft) : cadre éventuellement incliné, remplissage d'après le contenu, taille
+    // et résolution finales. La sélection disparaît ; sans « Supprimer les pixels rognés », l'arrière-plan devient un calque
+    struct CropOptions {
+        bool deletePixels = true, contentAware = false;
+        QSize target;          // vide : pas de rééchantillonnage
+        double resolution = 0; // 0 : inchangée
+        img::Rgba8 fill{255, 255, 255, 255};
+    };
+    void cropFrame(const img::CropFrame& frame, const CropOptions& options);
+    // Pourquoi « Remplissage d'après le contenu » ne peut pas servir avec le calque actif (vide : il peut)
+    QString contentAwareCropRefusal() const;
     void crop(const QRect& r, bool deletePixels, const QString& label, img::Rgba8 fill = {255, 255, 255, 255});
     // Correction de perspective par recadrage : le quadrilatère q devient la zone de travail width × height ; ce que
     // l'arrière-plan gagne hors de l'image prend la couleur fill
+    // Image › Taille de la zone de travail : r dans l'ancienne zone (les calques gardent ce qui dépasse)
+    void resizeCanvas(const QRect& r, img::Rgba8 fill);
     bool perspectiveCrop(const img::Quad& q, int width, int height, img::Rgba8 fill);
     void resizeImage(int width, int height, img::Resample method, double resolution = 0); // resolution 0 : inchangée
     void turn(img::Turn turn);      // tout le document
     void turnLayer(img::Turn turn); // le calque actif, autour du centre de son contenu
+    // Cadre du calque de texte actif, seul choisi et sans sélection ni masque ; rien : le cadre de ses pixels
+    std::optional<QRectF> loneTextFrame() const;
     bool trim(img::TrimBasis basis, img::TrimSides sides); // false : il ne resterait rien
     void revealAll();
     void rotateImage(double degrees, img::Rgba8 fill = {255, 255, 255, 255}); // Image › Rotation de l'image › Paramétrée
@@ -659,12 +746,20 @@ public:
     bool redEye(QPoint at, int pupil, int darken, QRect box = {}); // box : rectangle tracé autour de l'œil
     // Outil Pièce : la sélection glissée de offset (règle de PhotoCraft) ; en mode destination, une sélection
     // rectangulaire nette suit la pièce
-    bool patch(QPoint offset, bool destination, bool contentAware = false);
+    bool patch(QPoint offset, const PatchSettings& settings);
+    // Aucun pixel visible du calque sous la sélection décalée de offset : la Pièce n'aurait rien à réparer
+    bool patchAreaEmpty(QPoint offset) const;
     // Déplacement basé sur le contenu : la sélection est posée (fondue) à l'endroit visé ; en mode Déplacer, sa
     // place d'origine est remplie d'après le contenu. La sélection suit.
-    bool contentAwareMove(QPoint offset, bool extend);
+    bool contentAwareMove(QPoint offset, const PatchSettings& settings);
     // Edition › Remplir › Contenu pris en compte (il faut une sélection)
-    bool contentAwareFill(img::BlendMode mode, float opacity, bool preserveTransparency, const QString& label);
+    bool contentAwareFill(img::BlendMode mode, float opacity, bool preserveTransparency, const QString& label, bool adapt = true);
+    // Outil Retirer : les traits partent ensemble, en un état ; sur un nouveau calque si c'est demandé, toujours
+    // au-dessus d'un objet dynamique
+    bool removeStrokes(const std::vector<img::RemoveArea>& strokes, const RemoveSettings& settings);
+    // L'image affichée, figée maintenant (« Échantillonner tous les calques »)
+    std::function<img::Rgba8(int, int)> imageSampler() const;
+    img::Plane visibleImage() const; // l'image fusionnée du moment, en coordonnées du document
 
     // Calque « Arrière-plan » (Calque › Nouveau)
     bool activeIsBackground() const { return !doc_.layers().empty() && doc_.layers()[static_cast<size_t>(doc_.active())].background; }
@@ -684,6 +779,10 @@ public:
     bool transformingOutline() const { return floating_ && floating_->outline; }
     const QImage& floatingImage() const { return floating_->image; }
     QRect floatingRect() const { return floating_->rect; }
+    // Le groupe d'écrêtage du calque qui se transforme, pour l'aperçu : sa base, ou les calques écrêtés sur lui (au
+    // document, sans leur mode de fusion)
+    const QImage& floatingClipBase() const { return floating_->clipBase; }
+    const std::vector<QImage>& floatingClipped() const { return floating_->clipped; }
     const img::Layer& floatingLayer() const { return floating_->original; } // opacité et visibilité pour l'aperçu
     void endTransform(const img::Affine* m, img::Resample method, const QString& label = {});
     // Torsion et Perspective : les pixels (ou la forme, ou le contour) passent par l'homographie
@@ -719,11 +818,15 @@ signals:
     void samplersChanged();
 
 private:
+    bool pickable(int i, LayerPick pick) const;
+    bool hitsLayer(int i, QPoint p, LayerPick pick) const;
+    int outerGroup(int i) const;
     bool maskEditPending_ = false; // densité ou contour progressif du masque changés, pas encore validés
     bool vectorMaskEdit_ = false;  // … ceux du masque vectoriel
     int selectedNote_ = -1;
     std::vector<uint32_t> selectedSlices_;
     std::optional<QRect> selectedAuto_;
+    uint64_t backgroundUid_ = 0; // identifiant de l'ancien arrière-plan, pour Arrière-plan d'après un calque
     bool slicesLocked_ = false;
     struct Preview {
         img::TileBuffer pixels; // le calque (ou le masque) avant l'aperçu
@@ -769,8 +872,11 @@ private:
     int layerCounter_ = 0;
     int groupCounter_ = 0;
     bool editingMask_ = false;
+    uint64_t provisionalText_ = 0; // calque dont le nom « Calque N » attend la fin de la saisie
     int alphaTarget_ = -1;     // couche alpha ciblée (panneau Couches)
-    uint8_t colorTarget_ = 7;  // couches de couleur ciblées
+    static constexpr uint8_t kAllColors = 0xff; // quel que soit le nombre de couches du mode
+    uint8_t colorTarget_ = kAllColors; // couches de couleur ciblées
+    void fixChannelView(); // rien de montré : les couches de couleur reviennent (PhotoCraft)
     int newContentLayer(const std::function<void(img::Layer&)>& content, const QString& name, const QString& kindName, img::BlendMode mode,
                         int opacityPercent, bool commitNow);
     img::Mask lastSelection_; // pour « Resélectionner »
@@ -788,12 +894,16 @@ private:
         QRect rect;
         std::vector<int> members;            // groupe ou plusieurs calques : chacun se transforme
         std::vector<img::Layer> originals;   // ces calques avant la transformation
+        QImage clipBase;                     // base d'écrêtage du calque, qui reste en place (vide : calque non écrêté)
+        std::vector<QImage> clipped;         // calques écrêtés sur lui, qui restent en place
     };
+    void renderClipGroup(Floating& f) const;
     bool beginTransformMany(const std::vector<int>& members);
     void endTransformMany(Floating& f, const std::function<void(img::Layer&)>& apply, bool changed, const QString& name);
     std::optional<Floating> floating_;
     std::optional<img::LiftedPixels> lifting_; // pixels sélectionnés en cours de déplacement
     QPoint liftedBy_;
     img::Plane liftedFrom_; // la cible avant le déplacement (rendue si rien n'a bougé)
+    img::Mask liftedSelection_; // la sélection d'avant, reprise par un simple clic
     bool wrapMoves_ = false;
 };

@@ -1,0 +1,36 @@
+// Curseur dont la piste n'est pas proportionnelle à la valeur, comme ceux de PhotoCraft : value() reste la valeur, seule
+// sa place le long de la piste change. Un clic sur la piste y amène la valeur.
+#pragma once
+
+#include <QSlider>
+
+enum class TrackScale {
+    Linear,
+    Log,       // plages où max/min dépasse 500 (règle de PhotoCraft, LOG_SLIDER_RATIO)
+    Cube,      // Contour progressif des masques (Power(3))
+    BrushSize, // taille des formes de 1 à 5000 px : points relevés par PhotoCraft (SIZE_TRACK)
+};
+
+// L'échelle que PhotoCraft donne au curseur d'une plage
+TrackScale trackScaleFor(double min, double max);
+// Place (0 à 1) d'une valeur le long de la piste, et l'inverse
+double trackPosition(TrackScale scale, double value, double min, double max);
+double trackValue(TrackScale scale, double position, double min, double max);
+
+class ScaledSlider : public QSlider {
+    Q_OBJECT
+public:
+    explicit ScaledSlider(TrackScale scale, QWidget* parent = nullptr) : QSlider(Qt::Horizontal, parent), scale_(scale) {}
+    TrackScale scale() const { return scale_; }
+
+protected:
+    void initStyleOption(QStyleOptionSlider* option) const override;
+    void mousePressEvent(QMouseEvent* e) override;
+    void mouseMoveEvent(QMouseEvent* e) override;
+    void mouseReleaseEvent(QMouseEvent* e) override;
+
+private:
+    int valueAt(int x) const;
+    TrackScale scale_;
+    int grab_ = 0; // écart entre le pointeur et le centre du bouton
+};

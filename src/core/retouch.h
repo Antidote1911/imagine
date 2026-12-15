@@ -54,6 +54,8 @@ struct RetouchSettings {
     Rgba8 swatch{255, 255, 255, 255}; // couleur d'arrière-plan (« Pastille d'arrière-plan »)
     // Gomme d'arrière-plan : finger est la couleur de premier plan protégée
     bool protectForeground = false;
+    // Remplacement de couleur et Gomme d'arrière-plan : la tolérance suit la pression du stylet, tampon par tampon
+    bool pressureTolerance = false;
 };
 
 // Fonctions par couleur (RVB droit, 0 à 1), exposées pour les tests
@@ -71,14 +73,29 @@ public:
                   bool keepAlpha = false);
     Rect begin(float x, float y, float pressure);
     Rect lineTo(float x, float y, float pressure);
+    // Densité − à l'aérographe (forme à accumulation) : le temps passe, en ms depuis le début du trait
+    Rect advanceTime(double ms);
+    const BrushSettings& settings() const { return b_; }
+    // « Échantillonner tous les calques » (Goutte d'eau, Netteté, Doigt) : les tampons travaillent sur une copie de
+    // l'image visible (seen, en coordonnées du document) et déposent leur résultat sur le calque, même vide
+    void setVisible(Plane seen)
+    {
+        own_ = base_;
+        base_ = seen.pixels;
+        seen_ = std::move(seen);
+    }
 
 private:
-    Rect dab(float x, float y, float pressure);
+    Rect dab(float x, float y, float pressure, bool timed = false);
+    bool tooThin(float x, float y, float pressure, Rect& replayed);
+    Rect eraserLine(float dx, float dy, float dist, float pressure);
     float radiusFor(float pressure) const;
     float stepFor(float pressure) const;
 
     Plane& layer_;
     TileBuffer base_; // le calque au début du trait
+    std::optional<Plane> seen_;
+    TileBuffer own_; // avec seen_ : le calque au début du trait (base_ est alors l'image visible)
     BrushSettings b_;
     RetouchSettings s_;
     Rect clip_;
@@ -89,16 +106,20 @@ private:
     int carryRadius_ = 0;
     bool first_ = true;
     float x_ = 0, y_ = 0, p_ = 1, next_ = 0;
-    float lastX_ = 0, lastY_ = 0;
-    std::optional<std::array<float, 3>> once_; // échantillonnage « Une fois »
+    float lastX_ = 0, lastY_ = 0, lastRadius_ = 0.5f;
+    std::vector<std::array<float, 3>> thin_; // Gomme d'arrière-plan : points d'avant la première pointe d'un demi-pixel
+    bool held_ = false;                      // ces points attendent encore
+    double time_ = 0, timeAcc_ = 0;          // aérographe
+    std::optional<std::array<float, 4>> once_; // échantillonnage « Une fois »
     bool onceTaken_ = false;
 };
 
-// Outil Œil rouge (règle de PhotoCraft) : autour du clic (rayon 4 + 1,2 × taille de la pupille), la zone rouge
-// reliée la plus proche est réduite d'un pixel, adoucie, puis neutralisée et assombrie selon darken (0 à 100).
+// Outil Yeux rouges (règle de PhotoCraft, algo/src/redeye.rs) : dans un carré autour du clic (un huitième du petit côté
+// du document), la zone rouge reliée la plus proche, si elle a la forme d'une pupille, devient un gris neutre, plus
+// sombre vers son centre ; pupilSize (1 à 100) élargit le cœur sombre, darken (0 à 100) le fonce. Un clic sur de la
+// peau seule la désature un peu ; sur un pixel transparent, rien.
 // selection dose l'effet ; keepClear laisse les pixels transparents. Rend la zone modifiée (vide : rien trouvé).
-// box (non vide) : rectangle tracé autour de l'œil, comme dans Photoshop ; la recherche se fait alors dans ce
-// rectangle (512 pixels de côté au plus, centré), au plus près de son centre, au lieu du disque autour du clic.
+// box (non vide) : rectangle tracé autour de l'œil ; la recherche et la correction s'y limitent.
 Rect redEye(Plane& layer, Rect clip, int cx, int cy, float pupilSize, float darken, const Mask& selection = {}, bool keepClear = false,
             Rect box = {});
 

@@ -7,6 +7,7 @@
 #include <QMouseEvent>
 #include <QLinearGradient>
 
+#include "core/color.h"
 #include "core/blend.h"
 #include "core/effects.h"
 #include "core/pattern.h"
@@ -152,6 +153,8 @@ public:
         int opacity = 100, fill = 100; // pourcentages
         img::GlobalLight light;
         img::AdvancedBlending advanced; // Fusion avancée et Fusion conditionnelle
+        float frameX = 0, frameY = 0;   // coin du calque, d'où part un motif lié
+        img::ColorMode mode = img::ColorMode::Rgb; // du document : ses couches (Couches, Fusion si)
     };
     // page : un type d'effet (le premier de ce type), ou std::nullopt pour « Options de fusion »
     LayerStyleDialog(QWidget* parent, State start, std::optional<img::FxKind> page, std::function<void(const State&)> preview, bool group = false);
@@ -172,6 +175,9 @@ private:
     void changed();          // un réglage a changé : aperçu
     void loadPage();         // remplit les commandes de la page avec l'effet choisi
     img::Effect& ensure();   // l'effet choisi, ajouté (coché) s'il était absent
+    void keepLastEffects();
+    void markLoaded();       // les effets en place : « Lier au calque » ne déplace pas leur motif
+    void setLink(img::Effect& e, bool on);
     void buildPages();
     void updateSwatch();
 

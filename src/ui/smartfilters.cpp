@@ -11,6 +11,7 @@
 #include "filterdialogs.h"
 #include "session.h"
 
+#include "core/geometry.h"
 #include "core/smartobject.h"
 
 #include <QApplication>
@@ -24,6 +25,7 @@
 #include <QHBoxLayout>
 #include <QMessageBox>
 #include <QPointer>
+#include <QPushButton>
 #include <QSettings>
 #include <QSlider>
 #include <QSpinBox>
@@ -99,6 +101,52 @@ QString cacheKey(const img::SmartFilter& f)
 
 } // namespace
 
+bool MainWindow::filterTakesText(const QString& id) const
+{
+    if (!id.startsWith(QLatin1String("filter.")) || id == QLatin1String("filter.convertForSmartFilters")) return false;
+    // Flamme, Cadre et Arbre se dessinent sur leur propre calque
+    if (id == QLatin1String("filter.render.flame") || id == QLatin1String("filter.render.pictureFrame") || id == QLatin1String("filter.render.tree")) return false;
+    const Session* s = currentSession();
+    const img::Layer* l = s ? s->doc().activeLayer() : nullptr;
+    return l && l->text && !s->grayTarget() && !s->targetLocked() && (id != QLatin1String("filter.lastFilter") || lastFilter_);
+}
+
+bool MainWindow::prepareTextFilter(const QString& id)
+{
+    Session* s = idleSession();
+    if (!s) return false;
+    QMessageBox box(QMessageBox::Question, tr("Imagine"),
+                    tr("Ce calque de texte doit être pixellisé avant de poursuivre. Son texte ne sera plus modifiable. Pixelliser le texte ?"), QMessageBox::NoButton, this);
+    QAbstractButton* raster = box.addButton(tr("Pixelliser"), QMessageBox::AcceptRole);
+    // Seulement pour un filtre qui peut devenir dynamique
+    const bool dynamic = id == QLatin1String("filter.lastFilter") ? lastFilter_ && lastFilter_->name == lastFilterName_ && smartFilterAllowed(lastFilterCommand_)
+                                                                 : smartFilterAllowed(id);
+    QAbstractButton* smart = dynamic ? box.addButton(tr("Convertir en objet dynamique"), QMessageBox::ActionRole) : nullptr;
+    box.addButton(QMessageBox::Cancel);
+    box.setDefaultButton(static_cast<QPushButton*>(raster));
+    box.exec();
+    if (box.clickedButton() == raster) return s->rasterizePart(Session::RasterizePart::Text);
+    if (!smart || box.clickedButton() != smart) return false;
+    convertToSmartObject();
+    return s->smartFilterTarget();
+}
+
+bool MainWindow::refusesEmptyLayer(const QString& id)
+{
+    const bool hue = id == QLatin1String("image.adjustments.hueSaturation"), lookup = id == QLatin1String("image.adjustments.colorLookup"),
+               bright = id == QLatin1String("image.adjustments.brightnessContrast"), mixer = id == QLatin1String("image.adjustments.channelMixer");
+    if (!hue && !lookup && !bright && !mixer) return false;
+    const Session* s = currentSession();
+    const img::Layer* l = s ? s->doc().activeLayer() : nullptr;
+    if (!l || !l->hasPixels() || s->grayTarget() || !img::contentBounds(*l).empty()) return false;
+    QMessageBox::warning(this, tr("Imagine"),
+                         hue      ? tr("Impossible d'exécuter la commande Teinte/Saturation : le calque actif est vide.")
+                         : lookup ? tr("Impossible d'exécuter la commande Correspondance de couleurs : le calque actif est vide.")
+                         : bright ? tr("Impossible d'exécuter la commande Luminosité/Contraste : le calque actif est vide.")
+                                  : tr("Impossible d'exécuter la commande Mélangeur de couches : le calque actif est vide."));
+    return true;
+}
+
 bool MainWindow::smartFilterAllowed(const QString& id) const
 {
     if (!id.startsWith(QLatin1String("filter.")) || !commandRuns_.contains(id)) return false;
@@ -126,6 +174,16 @@ std::vector<std::string> MainWindow::smartFilterExtras() const
     return out;
 }
 
+// Le nom d'un filtre dynamique : celui de sa commande, comme dans Photoshop
+QString MainWindow::filterLabel(const QString& id) const
+{
+    QString name = labels_.value(id);
+    name.remove(QLatin1Char('&'));
+    if (name.endsWith(QStringLiteral("…"))) name.chop(1);
+    if (name.endsWith(QStringLiteral("..."))) name.chop(3);
+    return name;
+}
+
 void MainWindow::runSmartFilter(const QString& id, int replace, const std::vector<std::string>& values)
 {
     Session* s = idleSession();
@@ -137,11 +195,7 @@ void MainWindow::runSmartFilter(const QString& id, int replace, const std::vecto
     if (const auto c = extra(values, kBackground)) tools_.background = QColor(fromStd(*c));
     if (const auto seed = extra(values, kSeed)) setFilterSeedOverride(static_cast<uint32_t>(std::stoul(*seed)));
     clearFilterSeed();
-    QString name = labels_.value(id); // le nom du filtre : celui de sa commande, comme dans Photoshop
-    name.remove(QLatin1Char('&'));
-    if (name.endsWith(QStringLiteral("…"))) name.chop(1);
-    if (name.endsWith(QStringLiteral("..."))) name.chop(3);
-    s->beginSmartFilter(id, replace, name);
+    s->beginSmartFilter(id, replace, filterLabel(id));
     s->setSmartFilterValues(smartFilterExtras());
     std::vector<std::string> fields; // champs de la boîte, gardés pour Filtre › Dernier filtre
     {
@@ -222,6 +276,7 @@ void MainWindow::resolveSmartFilters(Session* s)
         if (!missing) continue;
         auto sm = std::make_shared<img::SmartObject>(*l.smart);
         for (img::SmartFilter& f : sm->filters) {
+            if (f.name.empty()) f.name = filterLabel(fromStd(f.command)).toStdString(); // lu dans un PSD
             if (f.fn) continue;
             const QString key = cacheKey(f);
             if (!smartFilterCache_.contains(key)) smartFilterCache_.insert(key, rebuildSmartFilter(s, i, f));

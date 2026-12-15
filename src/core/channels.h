@@ -4,9 +4,12 @@
 #pragma once
 
 #include "layermask.h"
+#include "nativepixels.h"
 
 #include <array>
+#include <optional>
 #include <string>
+#include <vector>
 
 namespace img {
 
@@ -20,9 +23,23 @@ struct AlphaChannel {
     bool selectedAreas = false;         // « La couleur indique : Zones sélectionnées » (sinon zones masquées)
     bool visible = false;               // œil du panneau Couches
     bool quickMask = false;             // couche « Masque » du mode Masque (Sélection › Mode Masque, Q)
+    bool spot = false;                  // ton direct : une encre (color), opacity est sa Densité (0 : transparente)
     bool fromNothing = false;           // mode Masque entré sans sélection : resté blanc, il n'en redonne pas
     bool operator==(const AlphaChannel&) const = default;
 };
+
+// Lignes de couleur du panneau Couches sous la couche composite : 3 (RVB, Lab), 4 (CMJN) ou aucune (gris, bitmap,
+// bichromie et couleurs indexées n'ont que la composite ; Multicouche n'a que ses encres)
+int panelColors(const Document& doc);
+bool hasComposite(const Document& doc); // faux en Multicouche
+// Numéros des couches dans Session et le panneau : −1 composite, 0.. couleurs, puis alphaBase + k la couche alpha k
+int alphaBase(const Document& doc);
+// Toutes les couches de couleur sont-elles montrées ? aucune ?
+bool allColorsShown(const Document& doc);
+int colorsShown(const Document& doc);
+// Valeurs des couches de couleur de l'image, posée sur du blanc, 0 à 1 (panelColors par pixel) : ce que montrent le
+// panneau et l'affichage d'une couche. Une encre se lit en ton (1 : pas d'encre). En 32 bits, valeurs encodées en sRVB.
+void channelTones(const Document& doc, Rect r, float* out);
 
 // Affichage du document selon les couches montrées (œil du panneau Couches) : toutes les couches de couleur,
 // l'image ; une seule, ses valeurs en gris ; deux, l'image sans la troisième. Les couches alpha visibles sont
@@ -32,16 +49,37 @@ struct AlphaChannel {
 void compositeView(const Document& doc, Rect r, uint8_t* out, std::ptrdiff_t stride);
 bool viewIsPlain(const Document& doc); // l'affichage est l'image même
 
+// Les encres du document imprimées sur out (opaque après) : toutes les couches d'un document Multicouche, une couche
+// alpha y comptant pour de l'encre noire là où elle n'est pas sélectionnée ; ailleurs, les tons directs montrés.
+// visibleOnly : seulement les couches dont l'œil est allumé. Règle de PhotoCraft, avec l'engraissement des tons
+// directs de Couleurs… (core/colormanage.h)
+void printInks(const Document& doc, Rect r, uint8_t* out, std::ptrdiff_t stride, bool visibleOnly);
+// Encre imprimée pour une valeur v (0 à 1) avec un engraissement de percent à 50 %
+float dotGain(float v, float percent);
+
 // Peinture dans certaines couches de couleur seulement (panneau Couches : Rouge, Vert ou Bleu ciblés) : les
-// couches non ciblées (bits 1 rouge, 2 vert, 4 bleu) et la transparence reprennent leurs valeurs d'avant.
+// couches non ciblées (bits 1 rouge, 2 vert, 4 bleu ; CMJN : 1, 2, 4, 8) et la transparence reprennent leurs valeurs d'avant.
 // Renvoie la zone changée (vide si rien).
 Rect keepChannels(Layer& now, const Layer& before, uint8_t targets);
+// La même chose sur les valeurs exactes d'un document qui n'est pas en RVB 8 bits (après settle)
+Rect keepChannels(Layer& now, const Layer& before, uint8_t targets, const DocumentColor& color);
 
 // Sélection d'après une couche alpha, et couche d'après une sélection
 Mask selectionFromChannel(const AlphaChannel& c, int width, int height);
 LayerMask channelFromSelection(const Mask& selection);
 // Ctrl + clic sur une couche de couleur : sélection d'après ses valeurs dans l'image (sur blanc là où elle est
-// transparente) ; channel −1 (RVB) : la luminosité (0,3 R + 0,59 V + 0,11 B)
+// transparente, une encre en ton) ; channel −1 (composite) : la luminosité (0,3 R + 0,59 V + 0,11 B)
 Mask selectionFromColorChannel(const Document& doc, int channel);
+
+// ---------------------------------------------------------------- menu du panneau Couches (PhotoCraft spot.rs)
+// Diviser les couches : un document en niveaux de gris par couche de couleur puis par couche alpha, de même
+// profondeur et résolution. Rien si l'image a plus d'un calque ou un groupe (canSplit).
+bool canSplit(const Document& doc);
+std::vector<Document> splitChannels(const Document& doc, const std::string& background);
+// Fusionner les couches : des documents gris de même taille deviennent les couches d'un document mode (RVB, CMJN ou
+// Lab) ; ceux en trop, des couches « alpha n ». Vide s'ils ne conviennent pas.
+std::optional<Document> mergeChannels(const std::vector<const Document*>& sources, ColorMode mode, const std::string& background, const std::string& alpha);
+// Fusionner la couche de ton direct : l'image aplatie avec l'encre de la couche k imprimée dessus
+bool mergeSpotChannel(Document& doc, int k, const std::string& background);
 
 } // namespace img

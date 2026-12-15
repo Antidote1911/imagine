@@ -1,6 +1,8 @@
 #include "channels.h"
 
+#include "colormanage.h"
 #include "document.h"
+#include "imagefile.h"
 
 #include <algorithm>
 #include <cmath>
@@ -22,10 +24,153 @@ const LayerMask* tintedMask(const Document& doc)
 }
 } // namespace
 
+int panelColors(const Document& doc)
+{
+    switch (doc.color.format.mode) {
+    case ColorMode::Rgb:
+    case ColorMode::Lab: return 3;
+    case ColorMode::Cmyk: return 4;
+    default: return 0;
+    }
+}
+bool hasComposite(const Document& doc) { return doc.color.format.mode != ColorMode::Multichannel; }
+int alphaBase(const Document& doc) { return panelColors(doc) == 4 ? 4 : 3; }
+int colorsShown(const Document& doc)
+{
+    int n = 0;
+    for (int k = 0; k < alphaBase(doc); ++k) n += doc.colorShown[static_cast<size_t>(k)];
+    return n;
+}
+bool allColorsShown(const Document& doc) { return colorsShown(doc) == alphaBase(doc); }
+
+void channelTones(const Document& doc, Rect r, float* out)
+{
+    const int n = panelColors(doc);
+    if (!n || r.empty()) return;
+    const size_t count = static_cast<size_t>(r.w) * static_cast<size_t>(r.h);
+    if (doc.color.format.plainRgb8()) {
+        std::vector<uint8_t> px(count * 4);
+        doc.composite(r, px.data(), r.w * 4);
+        for (size_t i = 0; i < count; ++i)
+            for (size_t k = 0; k < 3; ++k) out[i * 3 + k] = static_cast<float>(px[i * 4 + k] + 255 - px[i * 4 + 3]) / 255.f;
+        return;
+    }
+    const auto c = static_cast<size_t>(doc.color.format.channels());
+    std::vector<float> px(count * c);
+    mergedNative(doc, r, px.data());
+    const ColorMode mode = doc.color.format.mode;
+    const bool linear = linearLight(doc.color.format);
+    for (size_t i = 0; i < count; ++i) {
+        const float* p = &px[i * c];
+        const float a = std::clamp(p[c - 1], 0.f, 1.f);
+        for (size_t k = 0; k < static_cast<size_t>(n); ++k) {
+            const float white = mode == ColorMode::Cmyk ? 0.f : mode == ColorMode::Lab && k > 0 ? 128.f / 255.f : 1.f;
+            float v = p[k] * a + white * (1.f - a);
+            if (linear) v = linearToSrgb(std::clamp(v, 0.f, 1.f));
+            out[i * static_cast<size_t>(n) + k] = std::clamp(mode == ColorMode::Cmyk ? 1.f - v : v, 0.f, 1.f);
+        }
+    }
+}
+
+namespace {
+// Les couches de couleur montrées : une seule, son ton en gris ; plusieurs, l'image sans les autres (encre absente,
+// a et b neutres)
+void shownColors(const Document& doc, Rect r, int shown, uint8_t* out, std::ptrdiff_t stride)
+{
+    const auto n = static_cast<size_t>(panelColors(doc));
+    const ColorMode mode = doc.color.format.mode;
+    std::vector<float> tones(static_cast<size_t>(r.w) * static_cast<size_t>(r.h) * n);
+    channelTones(doc, r, tones.data());
+    size_t only = 0;
+    while (only + 1 < n && !doc.colorShown[only]) ++only;
+    const auto level = [](float v) { return static_cast<uint8_t>(std::clamp(v, 0.f, 1.f) * 255.f + 0.5f); };
+    // Les tons de 32 bits sont déjà encodés en sRVB : l'image 8 bits s'en déduit sans repasser par le document
+    const bool direct = mode == ColorMode::Rgb;
+    std::array<float, 5> last{-1.f};
+    Rgba8 color{};
+    const float* t = tones.data();
+    for (int y = 0; y < r.h; ++y) {
+        uint8_t* p = out + y * stride;
+        for (int x = 0; x < r.w; ++x, p += 4, t += n) {
+            if (shown == 1) {
+                p[0] = p[1] = p[2] = level(t[only]);
+            } else if (direct) {
+                for (size_t k = 0; k < 3; ++k) p[k] = doc.colorShown[k] ? level(t[k]) : 0;
+            } else {
+                std::array<float, 5> v{};
+                for (size_t k = 0; k < n; ++k)
+                    v[k] = doc.colorShown[k] ? (mode == ColorMode::Cmyk ? 1.f - t[k] : t[k]) : mode == ColorMode::Lab && k > 0 ? 128.f / 255.f : 0.f;
+                v[n] = 1.f;
+                if (v != last) {
+                    last = v;
+                    color = proxyPixel(doc.color, v.data());
+                }
+                p[0] = color.r, p[1] = color.g, p[2] = color.b;
+            }
+            p[3] = 255;
+        }
+    }
+}
+} // namespace
+
+float dotGain(float v, float percent)
+{
+    v = std::clamp(v, 0.f, 1.f);
+    const float g = std::clamp(percent, 0.f, 49.f) / 100.f;
+    return g <= 0.f ? v : 1.f - std::pow(1.f - v, std::log(0.5f - g) / std::log(0.5f));
+}
+
+void printInks(const Document& doc, Rect r, uint8_t* out, std::ptrdiff_t stride, bool visibleOnly)
+{
+    const bool paper = doc.color.format.mode == ColorMode::Multichannel;
+    std::vector<float> px;
+    std::vector<uint8_t> row(static_cast<size_t>(r.w));
+    for (const AlphaChannel& c : doc.channels) {
+        if ((!c.spot && !paper) || c.quickMask || (visibleOnly && !c.visible)) continue;
+        if (px.empty()) { // sur du papier blanc
+            px.resize(static_cast<size_t>(r.w) * static_cast<size_t>(r.h) * 3);
+            for (int y = 0; y < r.h; ++y) {
+                const uint8_t* p = out + y * stride;
+                float* o = &px[static_cast<size_t>(y) * static_cast<size_t>(r.w) * 3];
+                for (int x = 0; x < r.w; ++x, p += 4)
+                    for (int k = 0; k < 3; ++k) *o++ = static_cast<float>(p[k] + 255 - p[3]) / 255.f;
+            }
+        }
+        std::array<float, 3> ink = c.spot ? c.color : std::array<float, 3>{0, 0, 0};
+        if (c.spot) ink = fromSrgb(doc.color, ink);
+        std::array<std::array<float, 2>, 256> coverage; // encre et couvrance de chaque valeur
+        for (size_t v = 0; v < 256; ++v) {
+            const float d = dotGain(static_cast<float>(c.spot ? v : 255 - v) / 255.f, colorSettings().spotDotGain);
+            coverage[v] = {d, c.spot ? std::clamp(c.opacity, 0.f, 1.f) * d : 0.f};
+        }
+        for (int y = 0; y < r.h; ++y) {
+            readMaskRow(c.plane, r.x, r.y + y, r.w, row.data());
+            float* o = &px[static_cast<size_t>(y) * static_cast<size_t>(r.w) * 3];
+            for (int x = 0; x < r.w; ++x, o += 3) {
+                const auto [d, s] = coverage[row[static_cast<size_t>(x)]];
+                for (size_t k = 0; k < 3; ++k) o[k] = (1.f - s) * o[k] * (1.f - d + d * ink[k]) + s * ink[k];
+            }
+        }
+    }
+    if (px.empty()) {
+        if (paper)
+            for (int y = 0; y < r.h; ++y) std::fill_n(out + y * stride, static_cast<size_t>(r.w) * 4, uint8_t{255});
+        return;
+    }
+    const float* o = px.data();
+    for (int y = 0; y < r.h; ++y) {
+        uint8_t* p = out + y * stride;
+        for (int x = 0; x < r.w; ++x, p += 4) {
+            for (int k = 0; k < 3; ++k) p[k] = static_cast<uint8_t>(std::clamp(*o++, 0.f, 1.f) * 255.f + 0.5f);
+            p[3] = 255;
+        }
+    }
+}
+
 bool viewIsPlain(const Document& doc)
 {
     if (viewedMask(doc) || tintedMask(doc)) return false;
-    if (!doc.colorShown[0] || !doc.colorShown[1] || !doc.colorShown[2]) return false;
+    if (!allColorsShown(doc)) return false;
     for (const AlphaChannel& c : doc.channels)
         if (c.visible) return false;
     return true;
@@ -44,7 +189,8 @@ void compositeView(const Document& doc, Rect r, uint8_t* out, std::ptrdiff_t str
         }
         return;
     }
-    const int shown = doc.colorShown[0] + doc.colorShown[1] + doc.colorShown[2];
+    const bool inks = doc.color.format.mode == ColorMode::Multichannel; // l'image n'est que ses encres
+    const int shown = inks ? 3 : colorsShown(doc), colors = panelColors(doc);
     const AlphaChannel* alone = nullptr;
     if (shown == 0)
         for (const AlphaChannel& c : doc.channels)
@@ -61,24 +207,17 @@ void compositeView(const Document& doc, Rect r, uint8_t* out, std::ptrdiff_t str
             for (int x = 0; x < r.w; ++x, p += 4) p[0] = p[1] = p[2] = row[static_cast<size_t>(x)], p[3] = 255;
         }
     } else {
-        doc.composite(r, out, stride);
-        if (shown < 3) {
-            // Les couches de couleur sur blanc (là où l'image est transparente), comme Photoshop les montre
-            for (int y = 0; y < r.h; ++y) {
-                uint8_t* p = out + y * stride;
-                for (int x = 0; x < r.w; ++x, p += 4) {
-                    int v[3];
-                    for (int k = 0; k < 3; ++k) v[k] = p[k] + 255 - p[3];
-                    if (shown == 1) {
-                        const int k = doc.colorShown[0] ? 0 : doc.colorShown[1] ? 1 : 2;
-                        p[0] = p[1] = p[2] = static_cast<uint8_t>(v[k]);
-                    } else {
-                        for (int k = 0; k < 3; ++k) p[k] = doc.colorShown[k] ? static_cast<uint8_t>(v[k]) : 0;
-                    }
-                    p[3] = 255;
-                }
-            }
+        if (inks) {
+            for (int y = 0; y < r.h; ++y) std::fill_n(out + y * stride, static_cast<size_t>(r.w) * 4, uint8_t{0});
+        } else if (colors && shown > 0 && shown < colors) {
+            shownColors(doc, r, shown, out, stride);
+        } else {
+            doc.composite(r, out, stride);
+            if (shown == 0) // seule une surimpression reste montrée, sur du noir
+                for (int y = 0; y < r.h; ++y)
+                    for (uint8_t *p = out + y * stride, *end = p + r.w * 4; p < end; p += 4) p[0] = p[1] = p[2] = 0, p[3] = 255;
         }
+        printInks(doc, r, out, stride, true);
     }
     // Surimpression du masque de fusion (touche « \ ») : sa couleur sur les zones masquées, comme Photoshop
     if (const LayerMask* m = viewedMask(doc); m && doc.maskView == 2) {
@@ -115,7 +254,7 @@ void compositeView(const Document& doc, Rect r, uint8_t* out, std::ptrdiff_t str
     }
     // Surimpressions : la couleur de la couche, plus ou moins opaque selon ses valeurs
     for (const AlphaChannel& c : doc.channels) {
-        if (!c.visible || &c == alone) continue;
+        if (!c.visible || &c == alone || (c.spot && !alone) || (inks && !c.quickMask)) continue;
         const int cr = static_cast<int>(std::lround(c.color[0] * 255)), cg = static_cast<int>(std::lround(c.color[1] * 255)),
                   cb = static_cast<int>(std::lround(c.color[2] * 255));
         const int op = static_cast<int>(std::lround(std::clamp(c.opacity, 0.f, 1.f) * 255));
@@ -175,13 +314,58 @@ Rect keepChannels(Layer& now, const Layer& before, uint8_t targets)
     return changed.translated(now.x, now.y);
 }
 
+Rect keepChannels(Layer& now, const Layer& before, uint8_t targets, const DocumentColor& color)
+{
+    if (color.format.plainRgb8()) return keepChannels(now, before, targets);
+    const int colors = color.format.colors();
+    const int all = (1 << colors) - 1;
+    if ((targets & all) == all || now.x != before.x || now.y != before.y) return {};
+    std::vector<uint64_t> keys;
+    for (const auto& [k, t] : now.pixels.tiles()) keys.push_back(k);
+    for (const auto& [k, t] : before.pixels.tiles())
+        if (!now.pixels.tile(tileKeyX(k), tileKeyY(k))) keys.push_back(k);
+    Rect changed;
+    const auto bytes = static_cast<size_t>(color.format.pixelBytes()), unit = static_cast<size_t>(sampleBytes(color.format.sample));
+    for (const uint64_t k : keys) {
+        const int tx = tileKeyX(k), ty = tileKeyY(k);
+        const Tile* tn = now.pixels.tile(tx, ty);
+        const Tile* tb = before.pixels.tile(tx, ty);
+        if (tn == tb) continue; // tuile partagée : rien n'a changé
+        if (!tb) { // rien n'y était : la transparence d'avant, donc rien
+            now.pixels.setTile(tx, ty, nullptr);
+        } else {
+            const auto a = nativeOf(tn, color), b = nativeOf(tb, color);
+            auto out = std::make_shared<NativePixels>(*b);
+            if (a)
+                for (size_t i = 0; i < out->px.size(); i += bytes)
+                    for (size_t c = 0; c < static_cast<size_t>(colors); ++c)
+                        if ((targets >> c) & 1) std::copy_n(&a->px[i + c * unit], unit, &out->px[i + c * unit]);
+            now.pixels.setTile(tx, ty, tileFromNative(std::move(out), color));
+        }
+        const Rect r{tx * kTile, ty * kTile, kTile, kTile};
+        changed = changed.empty() ? r : changed.united(r);
+    }
+    now.pixels.pruneEmpty();
+    return changed.translated(now.x, now.y);
+}
+
 Mask selectionFromChannel(const AlphaChannel& c, int width, int height) { return selectionFromMask(c.plane, width, height); }
 
 LayerMask channelFromSelection(const Mask& selection) { return maskFromSelection(selection, true); }
 
 Mask selectionFromColorChannel(const Document& doc, int channel)
 {
-    const int w = doc.width(), h = doc.height();
+    const int w = doc.width(), h = doc.height(), colors = panelColors(doc);
+    if (channel >= 0 && colors && !doc.color.format.plainRgb8()) {
+        const auto n = static_cast<size_t>(colors), at = static_cast<size_t>(std::min(channel, colors - 1));
+        std::vector<float> tones(static_cast<size_t>(w) * n);
+        std::vector<uint8_t> plane(static_cast<size_t>(w) * static_cast<size_t>(h));
+        for (int y = 0; y < h; ++y) {
+            channelTones(doc, {0, y, w, 1}, tones.data());
+            for (size_t x = 0; x < static_cast<size_t>(w); ++x) plane[static_cast<size_t>(y) * static_cast<size_t>(w) + x] = static_cast<uint8_t>(tones[x * n + at] * 255.f + 0.5f);
+        }
+        return Mask::fromBytes(w, h, plane.data(), w);
+    }
     std::vector<uint8_t> rgba(static_cast<size_t>(w) * 4), values(static_cast<size_t>(w) * static_cast<size_t>(h));
     for (int y = 0; y < h; ++y) {
         std::fill(rgba.begin(), rgba.end(), uint8_t(0));
@@ -195,6 +379,138 @@ Mask selectionFromColorChannel(const Document& doc, int channel)
         }
     }
     return Mask::fromBytes(w, h, values.data(), w);
+}
+
+// ---------------------------------------------------------------- Diviser, fusionner
+
+namespace {
+// Plans de couleur de l'image sur du blanc, dans le format du document (une encre en ton)
+std::vector<float> flatNative(const Document& doc)
+{
+    const auto c = static_cast<size_t>(doc.color.format.channels());
+    std::vector<float> px(static_cast<size_t>(doc.width()) * static_cast<size_t>(doc.height()) * c);
+    mergedNative(doc, doc.bounds(), px.data());
+    return px;
+}
+Document grayDocument(const Document& like, const std::vector<float>& values, const std::string& background)
+{
+    FlatImage f;
+    f.allocate(like.width(), like.height(), {ColorMode::Grayscale, like.color.format.sample});
+    f.dpi = like.resolution;
+    for (size_t i = 0; i < f.pixels(); ++i) {
+        writeSample(f.at(i), f.format.sample, 0, std::clamp(values[i], 0.f, 1.f));
+        writeSample(f.at(i), f.format.sample, 1, 1.f);
+    }
+    return documentFromFlat(f, background, background);
+}
+std::vector<float> planeValues(const Document& doc, const LayerMask& m)
+{
+    const auto w = static_cast<size_t>(doc.width());
+    std::vector<float> out(w * static_cast<size_t>(doc.height()));
+    std::vector<uint8_t> row(w);
+    for (int y = 0; y < doc.height(); ++y) {
+        readMaskRow(m, 0, y, doc.width(), row.data());
+        for (size_t x = 0; x < w; ++x) out[static_cast<size_t>(y) * w + x] = static_cast<float>(row[x]) / 255.f;
+    }
+    return out;
+}
+} // namespace
+
+bool canSplit(const Document& doc)
+{
+    if (doc.layerCount() != 1 || doc.layer(0).group) return false;
+    const size_t colors = doc.color.format.mode == ColorMode::Multichannel ? 0 : static_cast<size_t>(doc.color.format.colors());
+    return colors + doc.channels.size() >= 2;
+}
+
+std::vector<Document> splitChannels(const Document& doc, const std::string& background)
+{
+    std::vector<Document> out;
+    if (!canSplit(doc)) return out;
+    if (doc.color.format.mode != ColorMode::Multichannel) {
+        const std::vector<float> px = flatNative(doc);
+        const auto c = static_cast<size_t>(doc.color.format.channels());
+        std::vector<float> plane(px.size() / c);
+        for (size_t k = 0; k + 1 < c; ++k) {
+            for (size_t i = 0; i < plane.size(); ++i) plane[i] = doc.color.format.mode == ColorMode::Cmyk ? 1.f - px[i * c + k] : px[i * c + k];
+            out.push_back(grayDocument(doc, plane, background));
+        }
+    }
+    for (const AlphaChannel& a : doc.channels) out.push_back(grayDocument(doc, planeValues(doc, a.plane), background));
+    return out;
+}
+
+std::optional<Document> mergeChannels(const std::vector<const Document*>& sources, ColorMode mode, const std::string& background, const std::string& alpha)
+{
+    const auto colors = static_cast<size_t>(colorChannels(mode));
+    if ((mode != ColorMode::Rgb && mode != ColorMode::Cmyk && mode != ColorMode::Lab) || sources.size() < colors) return {};
+    const Document& first = *sources[0];
+    for (const Document* d : sources)
+        if (d->width() != first.width() || d->height() != first.height() || d->color.format.mode != ColorMode::Grayscale) return {};
+    FlatImage f;
+    if (!f.allocate(first.width(), first.height(), {mode, first.color.format.sample})) return {};
+    f.dpi = first.resolution;
+    for (size_t k = 0; k < sources.size(); ++k) {
+        const std::vector<float> px = flatNative(*sources[k]);
+        if (k < colors) {
+            for (size_t i = 0; i < f.pixels(); ++i) {
+                const float v = std::clamp(px[i * 2], 0.f, 1.f);
+                writeSample(f.at(i), f.format.sample, static_cast<int>(k), mode == ColorMode::Cmyk ? 1.f - v : v);
+                writeSample(f.at(i), f.format.sample, static_cast<int>(colors), 1.f);
+            }
+        } else {
+            FlatImage::Extra e;
+            e.name = alpha + " " + std::to_string(k - colors + 1);
+            e.a.resize(f.pixels());
+            for (size_t i = 0; i < f.pixels(); ++i) e.a[i] = static_cast<uint8_t>(std::clamp(px[i * 2], 0.f, 1.f) * 255.f + 0.5f);
+            f.extras.push_back(std::move(e));
+        }
+    }
+    return documentFromFlat(f, background, background);
+}
+
+bool mergeSpotChannel(Document& doc, int k, const std::string& background)
+{
+    if (k < 0 || k >= static_cast<int>(doc.channels.size()) || !doc.channels[static_cast<size_t>(k)].spot || !hasComposite(doc)) return false;
+    const AlphaChannel ch = doc.channels[static_cast<size_t>(k)];
+    const std::vector<float> ink = planeValues(doc, ch.plane);
+    // L'encre opaque à 100 % de densité, multipliée (transparente) à 0 % : calculée sur les couleurs montrées. Un pixel
+    // sans encre garde ses valeurs exactes.
+    std::vector<float> px = flatNative(doc);
+    const PixelFormat fmt = doc.color.format;
+    const auto c = static_cast<size_t>(fmt.channels());
+    const bool linear = linearLight(fmt);
+    const float solid = std::clamp(ch.opacity, 0.f, 1.f);
+    FlatImage f;
+    if (!f.allocate(doc.width(), doc.height(), fmt)) return false;
+    for (size_t i = 0; i < f.pixels(); ++i) {
+        float* p = &px[i * c];
+        const float a = std::clamp(p[c - 1], 0.f, 1.f), v = ink[i];
+        for (size_t n = 0; n + 1 < c; ++n) {
+            const float white = fmt.mode == ColorMode::Cmyk ? 0.f : fmt.mode == ColorMode::Lab && n > 0 ? 128.f / 255.f : 1.f;
+            p[n] = p[n] * a + white * (1.f - a);
+        }
+        p[c - 1] = 1.f;
+        if (v > 0) {
+            std::array<float, 4> under = pixelToRgba(fmt, p, doc.color.cmyk.get());
+            for (size_t n = 0; n < 3; ++n) {
+                if (linear) under[n] = linearToSrgb(std::clamp(under[n], 0.f, 1.f));
+                const float over = solid * ch.color[n] + (1.f - solid) * under[n] * ch.color[n];
+                under[n] += (over - under[n]) * v;
+                if (linear) under[n] = srgbToLinear(under[n]);
+            }
+            under[3] = 1.f;
+            pixelFromRgba(fmt, under, p, doc.color.cmyk.get());
+        }
+        for (size_t n = 0; n < c; ++n) writeSample(f.at(i), fmt.sample, static_cast<int>(n), p[n]);
+    }
+    f.dpi = doc.resolution;
+    Document flat = documentFromFlat(f, background, background);
+    Layer& l = flat.layer(0);
+    if (!fmt.plainRgb8()) writeNative(l.pixels, doc.color, doc.bounds(), px.data()); // dans le profil du document
+    doc.restore({flat.layers().begin(), flat.layers().end()}, 0);
+    doc.channels.erase(doc.channels.begin() + k);
+    return true;
 }
 
 } // namespace img

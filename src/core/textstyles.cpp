@@ -11,16 +11,37 @@ namespace {
 
 std::vector<TextStyle>& listOf(TextStyles& s, bool paragraph) { return paragraph ? s.paragraph : s.character; }
 const std::vector<TextStyle>& listOf(const TextStyles& s, bool paragraph) { return paragraph ? s.paragraph : s.character; }
-std::string& nameOf(TextContent& t, bool paragraph) { return paragraph ? t.paraStyle : t.charStyle; }
-const std::string& nameOf(const TextContent& t, bool paragraph) { return paragraph ? t.paraStyle : t.charStyle; }
+
+// Réglages d'un style de caractère, avec son nom
+CharPatch sheetPatch(const TextStyle& s)
+{
+    CharPatch p = CharPatch::all(s.settings);
+    p.value.charStyle = s.name;
+    return p;
+}
 
 // Les calques qui utilisent le style name reprennent ses réglages (et son nouveau nom)
 void reapply(Document& doc, bool paragraph, const std::string& oldName, const std::string& newName)
 {
     for (int i = 0; i < doc.layerCount(); ++i) {
         Layer& l = doc.layer(i);
-        if (!l.text || nameOf(*l.text, paragraph) != oldName) continue;
-        l.text = std::make_shared<const TextContent>(withTextStyle(doc.textStyles, *l.text, paragraph, newName));
+        if (!l.text) continue;
+        if (paragraph) {
+            if (l.text->paraStyle == oldName) l.text = std::make_shared<const TextContent>(withTextStyle(doc.textStyles, *l.text, true, newName));
+            continue;
+        }
+        const TextStyle* s = findTextStyle(doc.textStyles, false, newName);
+        TextContent t = *l.text;
+        bool used = false;
+        t.restyle([&](CharStyle& c) {
+            if (c.charStyle != oldName) return;
+            if (s) sheetPatch(*s).apply(c);
+            else c.charStyle = newName;
+            used = true;
+        });
+        if (!used) continue;
+        if (s) t.antialias = s->settings.antialias;
+        l.text = std::make_shared<const TextContent>(std::move(t));
     }
 }
 
@@ -36,20 +57,32 @@ const TextStyle* findTextStyle(const TextStyles& styles, bool paragraph, const s
 TextContent withTextStyle(const TextStyles& styles, const TextContent& t, bool paragraph, const std::string& name)
 {
     TextContent out = t;
-    nameOf(out, paragraph) = name;
     if (paragraph) {
+        out.paraStyle = name;
         const TextStyle* s = findTextStyle(styles, true, name);
         if (s) out.takeParagraph(s->settings);
         else if (name.empty()) out.takeParagraph(styles.basicParagraph);
-    } else if (const TextStyle* s = findTextStyle(styles, false, name)) {
-        out.takeCharacter(s->settings);
+        return out;
     }
+    const TextStyle* s = findTextStyle(styles, false, name);
+    if (s) out.antialias = s->settings.antialias;
+    return withCharacterStyle(styles, out, name, 0, t.text.size());
+}
+
+TextContent withCharacterStyle(const TextStyles& styles, const TextContent& t, const std::string& name, size_t from, size_t to)
+{
+    TextContent out = t;
+    const TextStyle* s = findTextStyle(styles, false, name);
+    out.restyle(from, to, [&](CharStyle& c) {
+        if (s) sheetPatch(*s).apply(c);
+        else c.charStyle = name;
+    });
     return out;
 }
 
 bool textStyleOverridden(const TextStyles& styles, const TextContent& t, bool paragraph)
 {
-    const std::string& name = nameOf(t, paragraph);
+    const std::string& name = paragraph ? t.paraStyle : t.charStyle;
     if (!paragraph && name.empty()) return false; // Aucun : rien à remplacer
     if (!name.empty() && !findTextStyle(styles, paragraph, name)) return false;
     return !(withTextStyle(styles, t, paragraph, name) == t);
@@ -136,10 +169,13 @@ bool deleteTextStyle(Document& doc, bool paragraph, const std::string& name)
     list.erase(it);
     for (int i = 0; i < doc.layerCount(); ++i) {
         Layer& l = doc.layer(i);
-        if (!l.text || nameOf(*l.text, paragraph) != name) continue;
+        if (!l.text) continue;
         TextContent t = *l.text;
-        nameOf(t, paragraph).clear();
-        l.text = std::make_shared<const TextContent>(std::move(t));
+        if (!paragraph) t.restyle([&](CharStyle& c) {
+            if (c.charStyle == name) c.charStyle.clear();
+        });
+        else if (t.paraStyle == name) t.paraStyle.clear();
+        if (!(t == *l.text)) l.text = std::make_shared<const TextContent>(std::move(t));
     }
     return true;
 }

@@ -8,18 +8,20 @@
 #include <QImage>
 
 #include "core/document.h"
+#include "session.h"
 
 class QCheckBox;
 class QComboBox;
 class QLabel;
+class QDoubleSpinBox;
 class QSpinBox;
 class QVBoxLayout;
-class Session;
 
 class ExportAsDialog : public QDialog {
     Q_OBJECT
 public:
-    // layer : Calque › Exporter sous, le calque actif seul, rogné à ses pixels visibles et nommé d'après lui
+    // layer : Calque › Exporter sous, les calques choisis, chacun seul, rogné à ses pixels visibles et nommé d'après lui ; la
+    // boîte montre le premier, plusieurs vont dans un dossier
     ExportAsDialog(QWidget* parent, Session* session, bool layer = false);
     // Écrit les fichiers : un chemin de fichier pour une seule taille, un dossier pour plusieurs. Rend faux et
     // remplit error en cas d'échec.
@@ -33,14 +35,20 @@ private:
     void updatePreview();
     void resetAll();
     void sizeEdited(bool fromWidth);
-    QImage rendered(double factor) const;
+    QImage rendered(const QImage& source, double factor) const;
+    QByteArray encodedFrom(const QImage& source, double factor, QImage* decoded = nullptr) const;
+    void showSizeWarning(bool on);
 
     Session* session_;
-    QImage source_; // image fusionnée du document
+    QImage source_; // image fusionnée du document, ou premier calque
+    std::vector<Session::LayerAsset> assets_; // Calque › Exporter sous
+    bool pixelSize_ = false; // largeur ou hauteur saisie : chaque calque prend cette taille ; sinon chacun suit l'échelle
+    QLabel* sizeWarning_ = nullptr;
     QComboBox* format_ = nullptr;
     class QRadioButton* copyright_ = nullptr;
     QCheckBox *transparency_ = nullptr, *smaller_ = nullptr, *embed_ = nullptr, *srgb_ = nullptr;
-    QSpinBox *quality_ = nullptr, *width_ = nullptr, *height_ = nullptr, *scale_ = nullptr, *canvasW_ = nullptr, *canvasH_ = nullptr;
+    QDoubleSpinBox* scale_ = nullptr;
+    QSpinBox *quality_ = nullptr, *width_ = nullptr, *height_ = nullptr, *canvasW_ = nullptr, *canvasH_ = nullptr;
     QComboBox* resample_ = nullptr;
     QLabel *preview_ = nullptr, *info_ = nullptr;
     QWidget *pngOptions_ = nullptr, *jpgOptions_ = nullptr;
@@ -53,6 +61,9 @@ private:
 struct ExportEncoding {
     QString format = QStringLiteral("png"); // png, jpg, gif
     bool transparency = true, smaller = false, embed = false;
+    bool srgb = true;           // Convertir en sRVB
+    img::IccProfilePtr profile; // profil des nombres de l'image (nullptr : sRVB)
+    bool layer = false; // PNG d'un calque : les pixels vides sont blancs, 255, 255, 255, 0 (PhotoCraft 50c932a044)
     int quality = 90;
     img::Document::FileInfo metadata; // vide : aucune métadonnée
 };

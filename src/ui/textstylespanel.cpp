@@ -95,7 +95,8 @@ void TextStylesPanel::refresh()
     const img::TextStyles& styles = session_ ? session_->doc().textStyles : empty;
     // Le style du calque de texte actif (sinon celui de l'outil Texte)
     const img::Layer* l = session_ ? session_->doc().activeLayer() : nullptr;
-    const img::TextContent& current = l && l->text ? *l->text : tools_->text;
+    const std::optional<img::TextContent> edited = editing_.text ? editing_.text() : std::nullopt;
+    const img::TextContent& current = edited ? *edited : l && l->text ? *l->text : tools_->text;
     const std::string& used = paragraph_ ? current.paraStyle : current.charStyle;
     const bool overridden = l && l->text && img::textStyleOverridden(styles, current, paragraph_);
     const auto add = [&](const std::string& name, const QString& shown) {
@@ -115,6 +116,7 @@ void TextStylesPanel::refresh()
 
 void TextStylesPanel::applyStyle(const std::string& name)
 {
+    if (editing_.apply && editing_.apply(name)) return refresh();
     const std::vector<int> layers = textLayers();
     if (!session_ || layers.empty()) {
         // Sans calque de texte : le style va aux réglages de l'outil Texte (le prochain texte)
@@ -134,6 +136,7 @@ void TextStylesPanel::clearOverride()
     const std::vector<int> layers = textLayers();
     if (!session_ || layers.empty()) return;
     const img::TextContent& t = *session_->doc().layer(layers.front()).text;
+    if (const auto edited = editing_.text ? editing_.text() : std::nullopt) return applyStyle(paragraph_ ? edited->paraStyle : edited->charStyle);
     const std::string name = paragraph_ ? t.paraStyle : t.charStyle;
     session_->editTextStyles([&](img::Document& d) { return img::applyTextStyle(d, paragraph_, name, layers); }, tr("Effacer le remplacement"));
 }

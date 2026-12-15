@@ -9,8 +9,30 @@
 
 namespace img {
 
+// Adaptation des couleurs d'une pièce recopiée (Image Melding, Darabi et al.) : gain · source + décalage par canal, dans
+// ces limites. Les niveaux sont ceux de PhotoCraft.
+struct ColorFit {
+    float gainLo = 1, gainHi = 1, bias = 0;
+    bool none() const { return gainLo == 1 && gainHi == 1 && bias == 0; }
+    static ColorFit standard() { return {0.9f, 1.1f, 0.04f}; }
+    // « Couleur » de 0 à 10 (Pièce, Déplacement basé sur le contenu) ; 0 : le niveau par défaut
+    static ColorFit amount(int color);
+};
+struct CompleteOptions {
+    uint64_t seed = 1;
+    int radius = 3; // pièces de (2 · rayon + 1)²
+    ColorFit fit;
+    const std::vector<uint8_t>* source = nullptr; // pixels qu'on peut recopier (sinon tout ce qui n'est pas le trou)
+};
+
 // Remplit le trou de img (w × h × ch, flottants) à partir des pixels hors du trou. Vide s'il n'y a aucune pièce
 // entièrement connue à recopier (l'appelant passe alors à un remplissage par membrane).
 std::vector<float> completeContent(int w, int h, int ch, const std::vector<float>& img, const std::vector<uint8_t>& hole, uint64_t seed = 1);
+std::vector<float> completeContent(int w, int h, int ch, const std::vector<float>& img, const std::vector<uint8_t>& hole, const CompleteOptions& options);
+
+// Le remplissage d'après le contenu des commandes : avec l'adaptation par défaut et toute la fenêtre pour source, des
+// pièces de 11 × 11 (elles gardent la phase des bandes) ; membrane s'il n'y a rien à recopier.
+std::vector<float> fillFromContent(int w, int h, int ch, const std::vector<float>& img, const std::vector<uint8_t>& hole, ColorFit fit, uint64_t seed,
+                                   const std::vector<uint8_t>* source = nullptr);
 
 } // namespace img

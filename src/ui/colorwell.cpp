@@ -3,8 +3,10 @@
 
 #include "icons.h"
 
+#include <QHelpEvent>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QToolTip>
 
 ColorWell::ColorWell(ToolState* tools, QWidget* parent) : QWidget(parent), tools_(tools)
 {
@@ -22,12 +24,35 @@ void ColorWell::paintEvent(QPaintEvent*)
     };
     square(backgroundRect(), tools_->background);
     square(foregroundRect(), tools_->foreground);
+    if (editing) {
+        p.setPen(QPen(palette().color(QPalette::Highlight), 2));
+        p.drawRect(editing() ? backgroundRect() : foregroundRect());
+    }
     p.drawPixmap(swapRect().topLeft(), icons::pixmap(QStringLiteral("corner-up-right"), 14, QColor(0xd2, 0xd2, 0xd6)));
     // Couleurs par défaut : petit carré noir sur carré blanc
     const QRect d = defaultRect();
     p.fillRect(QRect(d.x() + 5, d.y() + 5, 8, 8), Qt::white);
     p.fillRect(QRect(d.x() + 1, d.y() + 1, 8, 8), QColor(0xd2, 0xd2, 0xd6));
     p.fillRect(QRect(d.x() + 2, d.y() + 2, 6, 6), Qt::black);
+}
+
+// Avec la Pipette, un clic prélève la couleur du carré au lieu d'ouvrir le sélecteur (PhotoCraft 4a89122baf, #11012)
+bool ColorWell::sampling() const { return tools_->tool == Tool::Eyedropper; }
+
+bool ColorWell::event(QEvent* e)
+{
+    if (e->type() == QEvent::ToolTip) {
+        const QPoint pos = static_cast<QHelpEvent*>(e)->pos();
+        const bool fg = foregroundRect().contains(pos), bg = !fg && backgroundRect().contains(pos);
+        if (fg || bg) {
+            QToolTip::showText(static_cast<QHelpEvent*>(e)->globalPos(),
+                               sampling() ? (fg ? tr("Prélever la couleur de premier plan") : tr("Prélever la couleur d'arrière-plan"))
+                                          : (fg ? tr("Définir la couleur de premier plan") : tr("Définir la couleur d'arrière-plan")),
+                               this);
+            return true;
+        }
+    }
+    return QWidget::event(e);
 }
 
 void ColorWell::mousePressEvent(QMouseEvent* e)
@@ -40,6 +65,17 @@ void ColorWell::mousePressEvent(QMouseEvent* e)
         tools_->background = Qt::white;
     } else if (foregroundRect().contains(pos) || backgroundRect().contains(pos)) {
         const bool fg = foregroundRect().contains(pos);
+        if (sampling()) { // prélevée : l'arrière-plan passe au premier plan, et le premier plan à l'arrière-plan
+            if (fg) return;
+            std::swap(tools_->foreground, tools_->background);
+            update();
+            emit changed();
+            return;
+        }
+        if (editing && editing() == fg) {
+            emit editRequested(!fg);
+            return;
+        }
         QColor& target = fg ? tools_->foreground : tools_->background;
         const QColor c = ColorPickerDialog::getColor(target, window(),
                                                 fg ? tr("Sélecteur de couleurs (couleur de premier plan)")

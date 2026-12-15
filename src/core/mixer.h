@@ -8,7 +8,9 @@
 #include "mask.h"
 
 #include <array>
+#include <functional>
 #include <optional>
+#include <vector>
 
 namespace img {
 
@@ -29,8 +31,14 @@ struct MixerState {
     float amount = 0;                              // part du réservoir qui reste
     std::optional<std::array<float, 4>> pickup;    // couleur ramassée sur le calque
     std::optional<std::array<float, 4>> color;     // couleur de premier plan du dernier chargement
+    bool cleaned = false; // « Nettoyer la forme » l'a vidée : le chargement automatique la laisse vide
+    std::optional<std::array<float, 4>> sampledOver; // couleur de premier plan quand la charge vient de l'image
+    std::vector<std::array<float, 4>> tip; // Alt + clic : l'image sous la forme, 64 × 64 cases (vide : charge unie)
     void load(std::array<float, 4> c)
     {
+        cleaned = false;
+        tip.clear();
+        sampledOver.reset();
         reservoir = c;
         amount = 1;
     }
@@ -39,7 +47,19 @@ struct MixerState {
         reservoir.reset();
         amount = 0;
         pickup.reset();
+        tip.clear();
+        sampledOver.reset();
     }
+    // « Nettoyer la forme » : elle reste vide jusqu'à « Charger la forme » ou une autre couleur (PhotoCraft)
+    void cleanBrush()
+    {
+        clean();
+        cleaned = true;
+    }
+    // Alt + clic : la couleur du point cliqué (« Charger uniquement les couleurs unies »), ou l'image sous la forme ;
+    // read rend un pixel en RVBA droit. Une forme entière vide vide la brosse. Rend faux si rien n'a été pris.
+    bool sample(const std::function<std::array<float, 4>(int, int)>& read, float x, float y, float size, float hardness, bool solid,
+                std::array<float, 4> foreground, bool loadAfter);
     // Début d'un trait : une autre couleur de premier plan recharge la forme
     void beginStroke(std::array<float, 4> c)
     {
@@ -51,8 +71,17 @@ struct MixerState {
     // Fin d'un trait : « Nettoyer » puis « Charger » après chaque trait, comme les boutons de la barre d'options
     void endStroke(std::array<float, 4> c, bool cleanAfter, bool loadAfter)
     {
+        // Une charge prise sur l'image se recharge à l'identique tant que la couleur de premier plan reste la même
+        const bool reload = loadAfter && !cleaned, sampled = reservoir && sampledOver == c;
+        std::vector<std::array<float, 4>> kept;
+        if (reload) kept = std::move(tip);
+        const std::array<float, 4> paint = reservoir && (sampled || !kept.empty()) ? *reservoir : c;
         if (cleanAfter) clean();
-        if (loadAfter) load(c);
+        if (reload) {
+            load(paint);
+            tip = std::move(kept);
+            if (sampled) sampledOver = c;
+        }
         color = c;
     }
 };

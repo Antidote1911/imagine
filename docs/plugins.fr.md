@@ -50,7 +50,7 @@ mémoire plus petit (`-Wl,--max-memory=…` avec wasm-ld) utilise donc plus de c
 Chaque bande (256 × 256 pixels plus les marges) tourne dans une instance neuve. Pièges, budgets épuisés,
 manifestes invalides, pointeurs hors limites et codes de retour non nuls deviennent un message d'erreur ; le
 document n'est pas modifié et aucun état d'historique n'est ajouté. Les échantillons rendus NaN ou infinis gardent
-leur ancienne valeur ; tous sont ramenés entre 0 et 1 (les documents d'Imagine sont en RVB 8 bits).
+leur ancienne valeur ; tous sont ramenés entre 0 et 1 (Imagine leur passe du RVB 8 bits).
 
 Une fonction de démarrage est permise : Imagine l'appelle lui-même, avec 20 M d'instructions au plus.
 

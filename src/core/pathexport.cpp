@@ -1,5 +1,6 @@
 #include "pathexport.h"
 
+#include <algorithm>
 #include <charconv>
 #include <cmath>
 
@@ -15,11 +16,17 @@ std::string num(double v)
     return std::string(buf, r.ptr);
 }
 
+// Dimension d'un cadre, en points : sans décimale pour un nombre entier
+std::string points(double v)
+{
+    return std::abs(v - std::round(v)) < 1e-9 ? std::to_string(std::llround(v)) : num(v);
+}
+
 std::string commentText(const std::string& s)
 {
     std::string out;
     for (char c : s) {
-        if (c == '(' || c == ')') out += '_';                 // les parenthèses fermeraient le titre
+        if (c == '(' || c == ')' || c == '\\') out += '_';    // les parenthèses fermeraient le titre
         else out += static_cast<unsigned char>(c) < 0x20 ? ' ' : c; // pas de caractère de contrôle
     }
     return out;
@@ -31,11 +38,17 @@ std::string pathsToIllustrator(const std::vector<const Path*>& paths, const std:
 {
     const double k = 72.0 / std::max(resolution, 1.0);
     const double w = width * k, h = height * k;
-    std::string s = "%!PS-Adobe-2.0 EPSF-1.2\n%%Creator: Imagine\n";
+    // Mise en page du fichier de référence : commentaires, prologue, état graphique, puis les tracés après « %%Note: »
+    const std::string frame = points(w) + " " + points(h);
+    std::string s = "%!PS-Adobe-2.0\n%%Creator: Imagine\n";
     s += "%%Title: (" + commentText(title) + ")\n";
+    s += "%%DocumentNeededResources: procset Adobe_packedarray 2.0 0\n%%+ procset Adobe_IllustratorA_AI3 1.0 1\n%%ColorUsage: Black&White\n";
     s += "%%BoundingBox: 0 0 " + std::to_string(static_cast<long long>(std::ceil(w))) + " " + std::to_string(static_cast<long long>(std::ceil(h))) + "\n";
-    s += "%%HiResBoundingBox: 0 0 " + num(w) + " " + num(h) + "\n%AI3_Cropmarks: 0 0 " + num(w) + " " + num(h) + "\n";
-    s += "%%DocumentProcessColors: Black\n%%EndComments\n%%EndProlog\n%%BeginSetup\n%%EndSetup\n";
+    s += "%%HiResBoundingBox: 0 0 " + frame + "\n%AI3_Cropmarks: 0 0 " + frame + "\n%%DocumentPreview: None\n%%EndComments\n";
+    s += "%%BeginProlog\n%%IncludeResource: procset Adobe_packedarray 2.0 0\nAdobe_packedarray /initialize get exec\n"
+         "%%IncludeResource: procset Adobe_IllustratorA_AI3 1.0 1\n%%EndProlog\n";
+    s += "%%BeginSetup\nAdobe_IllustratorA_AI3 /initialize get exec\nn\n%%EndSetup\n";
+    s += "0.0 0.0 0.0 1.0 k\n0 i 0 J 0 j 1 w 4 M []0 d\n%%Note:\n";
     const auto pt = [&](const PathPoint& p) { return num(p.x * k) + " " + num(h - p.y * k); };
     for (const Path* path : paths) {
         bool any = false;
@@ -67,7 +80,8 @@ std::string pathsToIllustrator(const std::vector<const Path*>& paths, const std:
         }
         s += "%Adobe_Photoshop_Path_End\n";
     }
-    s += "%%PageTrailer\n%%Trailer\n%%EOF\n";
+    s += "%%Trailer\n%%EOF";
+    std::replace(s.begin(), s.end(), '\n', '\r'); // fins de ligne CR
     return s;
 }
 

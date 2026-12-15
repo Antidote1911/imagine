@@ -1,22 +1,46 @@
 // Outils Texte de la vue : un clic pose un texte de point, un glisser un cadre de texte de paragraphe ; un clic sur
 // un calque de texte le reprend. La frappe, les flèches, Maj, Ctrl + A, le presse-papiers et les touches mortes
-// (méthode de saisie) modifient le texte ; Ctrl + Entrée ou ✓ valident, Échap annule, comme dans Photoshop.
+// (méthode de saisie) modifient le texte ; Ctrl + Entrée, Échap ou ✓ valident, Ctrl + . annule, comme dans PhotoCraft.
 #include "canvaswidget.h"
+#include "glyphalternates.h"
 #include "textrender.h"
 
 #include <QApplication>
 #include <QClipboard>
 #include <QInputMethodEvent>
 #include <QKeyEvent>
+#include <QMimeData>
 #include <QPainter>
+#include <QTextBoundaryFinder>
+#include <QTextLayout>
 
+#include <algorithm>
+#include <array>
 #include <cmath>
 
 namespace {
 
 QTransform matrixOf(const img::TextContent& t) { return QTransform(t.m[0], t.m[1], t.m[2], t.m[3], t.m[4], t.m[5]); }
 
-bool isWordChar(QChar c) { return c.isLetterOrNumber() || c == QLatin1Char('_') || c == QLatin1Char('\''); }
+bool paragraphEnd(QChar c) { return c == QLatin1Char('\n'); }
+
+size_t bytes(const QString& s, qsizetype chars) { return static_cast<size_t>(QStringView(s).left(chars).toUtf8().size()); }
+
+// Texte et ses styles dans le presse-papiers, à côté du texte brut
+const QString kTextMime = QStringLiteral("application/x-imagine-text");
+const QString kTextStylesMime = QStringLiteral("application/x-imagine-textstyles");
+
+// Distance de p au polygone fermé q
+double polygonDistance(const QPolygonF& q, QPointF p)
+{
+    double best = 1e300;
+    for (int k = 0; k < 4; ++k) {
+        const QPointF a = q[k], d = q[(k + 1) % 4] - a;
+        const double n = QPointF::dotProduct(d, d), u = n > 0 ? std::clamp(QPointF::dotProduct(p - a, d) / n, 0.0, 1.0) : 0;
+        best = std::min(best, QLineF(p, a + d * u).length());
+    }
+    return best;
+}
 
 } // namespace
 
@@ -26,11 +50,12 @@ QTransform CanvasWidget::textToWidget() const
     return matrixOf(text_->t) * QTransform(zoom_, 0, 0, zoom_, offset_.x(), offset_.y());
 }
 
-QRectF CanvasWidget::textEditRect() const
+QRectF CanvasWidget::textEditRect() const { return textToWidget().mapRect(textFrameRect()); }
+
+QRectF CanvasWidget::textFrameRect() const
 {
     if (!text_ || !textLayout_) return {};
-    const QTransform m = textToWidget();
-    if (text_->t.box) return m.mapRect(QRectF(0, 0, text_->t.boxW, text_->t.boxH));
+    if (text_->t.box) return QRectF(0, 0, text_->t.boxW, text_->t.boxH);
     // Texte de point : l'union des lignes (des colonnes en texte vertical)
     QRectF r;
     for (const auto& l : textLayout_->lines) {
@@ -39,7 +64,95 @@ QRectF CanvasWidget::textEditRect() const
                                                   : QRectF(a, l.base - l.ascent, b - a, l.ascent + l.descent);
         r = r.united(line);
     }
-    return m.mapRect(r);
+    return r;
+}
+
+bool CanvasWidget::textMoveKeyHeld() const
+{
+    return ToolState::typeTool(tools_->tool) && !spaceDown_ && (QGuiApplication::keyboardModifiers() & Qt::ControlModifier);
+}
+
+namespace {
+
+// Les huit poignées d'un cadre, depuis le coin haut gauche, dans le sens horaire
+std::array<QPointF, 8> frameHandles(const QRectF& r)
+{
+    const QPointF c = r.center();
+    return {r.topLeft(), {c.x(), r.top()}, r.topRight(), {r.right(), c.y()}, r.bottomRight(), {c.x(), r.bottom()}, r.bottomLeft(), {r.left(), c.y()}};
+}
+
+constexpr double kTextMoveReach = 38, kTextRotateReach = 28; // points d'écran autour du cadre (PhotoCraft)
+
+} // namespace
+
+int CanvasWidget::textFramePartAt(QPointF pos) const
+{
+    const QRectF r = textFrameRect();
+    const QTransform m = textToWidget();
+    if (r.isEmpty()) return -1;
+    const std::array<QPointF, 8> handles = frameHandles(r);
+    for (int k : {0, 2, 4, 6, 1, 3, 5, 7}) // les coins d'abord
+        if (QLineF(m.map(handles[static_cast<size_t>(k)]), pos).length() <= 6) return k;
+    const QPolygonF quad = m.map(QPolygonF({r.topLeft(), r.topRight(), r.bottomRight(), r.bottomLeft()}));
+    if (quad.containsPoint(pos, Qt::OddEvenFill)) return 8;
+    return polygonDistance(quad, pos) <= kTextRotateReach ? 9 : -1;
+}
+
+bool CanvasWidget::textFramePress(QPointF pos, bool whole)
+{
+    const img::Layer* l = text_->layer >= 0 ? &session_->doc().layer(text_->layer) : nullptr;
+    if (l && ((l->locks & (img::LockAll | img::LockPosition)) || !session_->doc().shown(text_->layer))) return false;
+    int part = 8;
+    if (whole) {
+        part = textFramePartAt(pos);
+    } else {
+        // Sans Ctrl : un peu hors du texte, sauf pour un masque ou au-dessus d'un autre texte
+        const QRectF r = textFrameRect();
+        const QPolygonF quad = textToWidget().map(QPolygonF({r.topLeft(), r.topRight(), r.bottomRight(), r.bottomLeft()}));
+        if (!l || r.isEmpty() || textLayerAt(toDoc(pos)) >= 0 || polygonDistance(quad, pos) > kTextMoveReach) return false;
+    }
+    if (part < 0) return false;
+    textFrame_ = {part, text_->t.m, toDoc(pos)};
+    drag_ = Drag::TextFrame;
+    return true;
+}
+
+void CanvasWidget::textFrameMove(QPointF pos, Qt::KeyboardModifiers mods)
+{
+    const QPointF p = toDoc(pos);
+    const QRectF r = textFrameRect();
+    const auto& a = textFrame_.start;
+    const QTransform start(a[0], a[1], a[2], a[3], a[4], a[5]);
+    const bool shift = mods & Qt::ShiftModifier;
+    QTransform now = start;
+    if (textFrame_.part == 8) { // en pixels entiers, comme l'outil Déplacement
+        QPointF d = p - textFrame_.press;
+        if (shift) (std::abs(d.x()) > std::abs(d.y()) ? d.ry() : d.rx()) = 0;
+        now = start * QTransform::fromTranslate(std::round(d.x()), std::round(d.y()));
+    } else if (textFrame_.part == 9) {
+        const QPointF c = start.map(r.center());
+        double angle = QLineF(c, textFrame_.press).angleTo(QLineF(c, p));
+        if (shift) angle = std::round(angle / 15) * 15;
+        now = start * QTransform::fromTranslate(-c.x(), -c.y()) * QTransform().rotate(-angle) * QTransform::fromTranslate(c.x(), c.y());
+    } else {
+        // La poignée suit le pointeur, l'opposée (le centre avec Alt) reste ; Maj garde les proportions
+        const std::array<QPointF, 8> handles = frameHandles(r);
+        const QPointF from = handles[static_cast<size_t>(textFrame_.part)];
+        const QPointF anchor = mods & Qt::AltModifier ? r.center() : handles[static_cast<size_t>((textFrame_.part + 4) % 8)];
+        const QPointF to = from + start.inverted().map(p) - start.inverted().map(textFrame_.press), span = from - anchor;
+        double sx = span.x() != 0 ? (to.x() - anchor.x()) / span.x() : 1, sy = span.y() != 0 ? (to.y() - anchor.y()) / span.y() : 1;
+        if (shift) sx = sy = span.x() == 0 ? sy : span.y() == 0 ? sx : std::abs(sx) > std::abs(sy) ? sx : sy;
+        now = QTransform::fromTranslate(-anchor.x(), -anchor.y()) * QTransform::fromScale(sx, sy) * QTransform::fromTranslate(anchor.x(), anchor.y()) * start;
+        // Un cadre écrasé ou démesuré est refusé (PhotoCraft)
+        const QRectF b = now.mapRect(r);
+        if (std::abs(now.determinant()) < 1e-8 || b.width() < 0.05 || b.height() < 0.05 || b.width() * b.height() > 64.0 * 1024 * 1024) return;
+    }
+    const std::array<double, 6> m{now.m11(), now.m12(), now.m21(), now.m22(), now.dx(), now.dy()};
+    if (m == text_->t.m) return;
+    if (!textFrame_.moved) pushTextUndo(); // un seul pas pour tout le geste
+    textFrame_.moved = true;
+    text_->t.m = m;
+    textEdited();
 }
 
 std::pair<const void*, int> CanvasWidget::textEditContext() const
@@ -50,23 +163,55 @@ std::pair<const void*, int> CanvasWidget::textEditContext() const
 
 int CanvasWidget::textLayerAt(QPointF docPos) const
 {
-    // Le calque de texte visible le plus haut sous le point (cadre de paragraphe, ou encre du texte avec une marge)
+    // Le calque du haut qui a une ligne sous le point ; sinon celui dont les limites le contiennent ; sinon le plus
+    // proche, à 6 points d'écran au plus (PhotoCraft)
     const img::Document& doc = session_->doc();
+    int best = -1;
+    double bestD = 1e300;
     for (int i = doc.layerCount() - 1; i >= 0; --i) {
         const img::Layer& l = doc.layer(i);
         if (!l.text || !doc.shown(i)) continue;
-        const auto u = l.text->unmap(docPos.x(), docPos.y());
-        if (!u) continue;
-        const QPointF q(u->first, u->second);
-        if (l.text->box) {
-            if (QRectF(0, 0, l.text->boxW, l.text->boxH).contains(q)) return i;
-            continue;
+        const double d = textDistance(*l.text, &l, docPos);
+        if (d >= 0 && d < bestD) {
+            best = i;
+            bestD = d;
         }
-        const auto info = layoutText(*l.text);
-        const double m = l.text->size * 0.25;
-        if (info->bounds.adjusted(-m, -m, m, m).contains(q)) return i;
     }
-    return -1;
+    return best;
+}
+
+double CanvasWidget::textDistance(const img::TextContent& t, const img::Layer* l, QPointF p) const
+{
+    // 0 : sur une ligne ; 1 : dans les limites du texte ou de ses pixels ; 2 et plus : à côté ; -1 : trop loin
+    double d = 1e300;
+    if (l) {
+        const img::Rect ink = img::contentBounds(*l);
+        if (!ink.empty()) {
+            const double dx = std::max({ink.x - p.x(), 0.0, p.x() - (ink.x + ink.w)}), dy = std::max({ink.y - p.y(), 0.0, p.y() - (ink.y + ink.h)});
+            d = std::hypot(dx, dy);
+        }
+        // Texte déformé : il est dessiné hors de ses lignes, ses pixels comptent à leur place
+        if (t.warped() && l->pixels.pixel(static_cast<int>(std::floor(p.x())), static_cast<int>(std::floor(p.y()))).a > 0) return 0;
+    }
+    if (const auto u = t.unmap(p.x(), p.y())) {
+        const QPointF q(u->first, u->second);
+        const auto info = layoutText(t);
+        QRectF bounds;
+        for (size_t k = 0; k < info->lines.size(); ++k) {
+            if (t.box && static_cast<int>(k) >= info->shownLines) break;
+            const auto& line = info->lines[k];
+            if (line.carets.empty()) continue;
+            const auto [lo, hi] = std::minmax_element(line.carets.begin(), line.carets.end());
+            const QRectF r = info->vertical ? QRectF(line.base - line.ascent, *lo, line.ascent + line.descent, *hi - *lo)
+                                            : QRectF(*lo, line.base - line.ascent, *hi - *lo, line.ascent + line.descent);
+            if (!t.warped() && r.width() > 0 && r.height() > 0 && r.contains(q)) return 0;
+            bounds = bounds.united(r);
+        }
+        if (t.box) bounds = QRectF(0, 0, t.boxW, t.boxH);
+        d = std::min(d, bounds.contains(q) ? 0.0 : polygonDistance(matrixOf(t).map(QPolygonF(bounds)), p));
+    }
+    if (d == 0) return 1;
+    return d * zoom_ <= 6 ? 2 + d : -1;
 }
 
 void CanvasWidget::startText(img::TextContent t, int layer, bool isNew, int caret)
@@ -80,13 +225,7 @@ void CanvasWidget::startText(img::TextContent t, int layer, bool isNew, int care
     e.caret = e.anchor = std::clamp(caret, 0, static_cast<int>(e.s.size()));
     text_ = std::move(e);
     textLayout_ = layoutText(text_->t);
-    // La barre d'options montre les réglages du texte repris
-    tools_->text.family = text_->t.family;
-    tools_->text.style = text_->t.style;
-    tools_->text.size = text_->t.size;
-    tools_->text.align = text_->t.align;
-    tools_->text.antialias = text_->t.antialias;
-    tools_->text.color = text_->t.color;
+    showTextOptions(); // la barre d'options montre les réglages du texte repris
     setAttribute(Qt::WA_InputMethodEnabled, true);
     setFocus();
     QGuiApplication::inputMethod()->update(Qt::ImEnabled);
@@ -99,7 +238,7 @@ void CanvasWidget::startText(img::TextContent t, int layer, bool isNew, int care
 bool CanvasWidget::editTextLayer(int i, std::optional<QPointF> docPos)
 {
     if (i < 0 || i >= session_->doc().layerCount() || !session_->doc().layer(i).text) return false;
-    if (session_->doc().layer(i).locks & img::LockAll) {
+    if (session_->doc().layer(i).allLocks() & img::LockAll) {
         emit message(tr("Impossible de modifier le texte : le calque est verrouillé."));
         return false;
     }
@@ -117,23 +256,31 @@ bool CanvasWidget::editTextLayer(int i, std::optional<QPointF> docPos)
 bool CanvasWidget::textPress(QPointF pos, Qt::KeyboardModifiers mods)
 {
     const QPointF d = toDoc(pos);
+    textMods_ = mods;
+    textAfterCommit_ = textMoved_ = textSnapX_ = textSnapY_ = false;
     if (text_) {
-        // Dans le texte en cours (ou son cadre) : le point d'insertion, Maj étend la sélection
-        const auto u = text_->t.unmap(d.x(), d.y());
-        const double m = text_->t.size * 0.5;
-        const QRectF area = text_->t.box ? QRectF(0, 0, text_->t.boxW, text_->t.boxH).adjusted(-m, -m, m, m) : textLayout_->bounds.adjusted(-m, -m, m, m);
-        if (u && area.contains(QPointF(u->first, u->second))) {
+        if ((mods & Qt::ControlModifier) && textFramePress(pos, true)) return true;
+        // Dans le texte en cours (ou son cadre) : le point d'insertion, Maj étend la sélection. Un autre texte mieux
+        // placé sous le pointeur l'emporte
+        const double own = textDistance(text_->t, text_->layer >= 0 ? &session_->doc().layer(text_->layer) : nullptr, d);
+        const int other = text_->layer >= 0 ? textLayerAt(d) : -1;
+        if (own >= 0 && (other < 0 || other == text_->layer)) {
             textCaretTo(textIndexAt(pos), mods & Qt::ShiftModifier);
             drag_ = Drag::TextSelect;
             return true;
         }
+        if (!(mods & (Qt::ControlModifier | Qt::ShiftModifier)) && textFramePress(pos, false)) return true;
         commitText(); // un clic ailleurs valide le texte, comme dans Photoshop
+        if (tools_->tool != Tool::Type || !(mods & Qt::ShiftModifier)) return true;
+        textAfterCommit_ = true; // Maj + clic : un nouveau texte au relâchement
+        textStart_ = textEnd_ = d;
+        drag_ = Drag::TextBox;
         return true;
     }
-    if (!ToolState::typeMaskTool(tools_->tool)) {
+    if (!ToolState::typeMaskTool(tools_->tool) && !(mods & Qt::ShiftModifier)) { // Maj : un nouveau texte par-dessus l'ancien
         // Un calque de texte sous le pointeur : on le reprend
         if (const int i = textLayerAt(d); i >= 0) {
-            if (session_->doc().layer(i).locks & img::LockAll) {
+            if (session_->doc().layer(i).allLocks() & img::LockAll) {
                 emit message(tr("Impossible de modifier le texte : le calque est verrouillé."));
                 return true;
             }
@@ -151,11 +298,26 @@ bool CanvasWidget::textPress(QPointF pos, Qt::KeyboardModifiers mods)
     return true;
 }
 
-void CanvasWidget::textMove(QPointF pos)
+void CanvasWidget::textMove(QPointF pos, Qt::KeyboardModifiers mods)
 {
     if (drag_ == Drag::TextBox) {
-        textEnd_ = toDoc(pos);
+        // Le coin mobile s'aimante (outil Texte horizontal, sans Alt ; Ctrl suspend) ; un repère placé au départ ou
+        // de l'autre côté ne replie pas le cadre
+        const QPointF raw = toDoc(pos);
+        textEnd_ = raw;
+        textSnapX_ = textSnapY_ = false;
+        if (pos != fromDoc(textStart_)) textMoved_ = true;
+        if (std::abs(raw.x() - textStart_.x()) * zoom_ >= 4 && std::abs(raw.y() - textStart_.y()) * zoom_ >= 4 && tools_->tool == Tool::Type &&
+            !(textMods_ & Qt::AltModifier) && !(mods & Qt::ControlModifier)) {
+            const QPointF to = snapPoint(raw);
+            textSnapX_ = to.x() != raw.x() && (to.x() - textStart_.x()) * (raw.x() - textStart_.x()) > 0;
+            textSnapY_ = to.y() != raw.y() && (to.y() - textStart_.y()) * (raw.y() - textStart_.y()) > 0;
+            if (textSnapX_) textEnd_.setX(to.x());
+            if (textSnapY_) textEnd_.setY(to.y());
+        }
         update();
+    } else if (drag_ == Drag::TextFrame && text_) {
+        textFrameMove(pos, mods);
     } else if (drag_ == Drag::TextSelect && text_) {
         textCaretTo(textIndexAt(pos), true);
     }
@@ -165,27 +327,94 @@ void CanvasWidget::textRelease()
 {
     const Drag was = drag_;
     drag_ = Drag::None;
+    if (was == Drag::TextSelect && text_ && tools_->textPrefs.alternates && text_->caret != text_->anchor &&
+        nextCharacter(text_->s, std::min(text_->caret, text_->anchor)) == std::max(text_->caret, text_->anchor))
+        alternatesTimer_.start(1000);
     if (was != Drag::TextBox) return;
-    // Nouveau texte : un clic pose un texte de point (ligne de base au point cliqué), un glisser un cadre
+    if (textAfterCommit_ && textMoved_) return update();
+    // Un clic pose un texte de point (ligne de base au point cliqué, au pixel), un glisser un cadre, arrondi au pixel
+    // sauf sur un axe aimanté
+    QRectF r = QRectF(textStart_, textEnd_).normalized();
+    if (r.width() * zoom_ < 4 || r.height() * zoom_ < 4) return newText(QRectF());
+    const auto whole = [](double origin, double span, bool snapped) {
+        const double n = std::round(span);
+        return snapped || n == 0 ? std::pair(origin, span) : std::pair(std::round(origin), n);
+    };
+    const auto [x, w] = whole(r.x(), r.width(), textSnapX_);
+    const auto [y, h] = whole(r.y(), r.height(), textSnapY_);
+    const QRectF box(x, y, w, h);
+    if (textMods_ & Qt::AltModifier) {
+        // Alt + glisser : la boîte « Taille du texte de paragraphe ». Masque vertical, vers le bas à droite : sans
+        // sélection, le double de la taille, centré sur le départ
+        if (tools_->tool == Tool::Type) return emit paragraphSizeRequested(box, false);
+        if (tools_->tool == Tool::VerticalTypeMask && textEnd_.x() >= textStart_.x() && textEnd_.y() >= textStart_.y()) {
+            if (session_->doc().hasSelection()) return emit paragraphSizeRequested(QRectF(textStart_, box.size()), false);
+            return emit paragraphSizeRequested(QRectF(textStart_ - QPointF(w, h), QSizeF(2 * w, 2 * h)), true);
+        }
+    }
+    newText(box);
+}
+
+void CanvasWidget::showGlyphAlternates()
+{
+    if (!text_ || !textLayout_ || drag_ != Drag::None || text_->caret == text_->anchor) return;
+    const int at = std::min(text_->caret, text_->anchor);
+    const img::CharStyle& style = textLayout_->spanAt(at).style;
+    std::vector<QGlyphRun> glyphs = glyphAlternates(style, text_->s.mid(at, std::max(text_->caret, text_->anchor) - at));
+    const std::vector<QRectF> cells = textRangeRects(*textLayout_, at, std::max(text_->caret, text_->anchor));
+    if (glyphs.empty() || cells.empty()) return;
+    alternates_ = new GlyphAlternatesFlyout(std::move(glyphs), this);
+    const QRectF cell = viewRotation().mapRect(textToWidget().mapRect(cells.front())); // sous le caractère
+    alternates_->move(std::clamp(static_cast<int>(cell.center().x()) - alternates_->width() / 2, 0, std::max(0, width() - alternates_->width())),
+                      static_cast<int>(std::ceil(cell.bottom())));
+    alternates_->show();
+}
+
+void CanvasWidget::newText(const QRectF& r)
+{
+    if (tools_->textChange().fields & img::CharPatch::Size) textSize_ = tools_->text.size;
+    tools_->keepTextChange();
+    const img::Layer* model = r.isEmpty() ? newTextModel() : nullptr;
+    const float size = model ? static_cast<float>(model->text->size * model->text->shownScale()) : newTextSize();
+    tools_->showTextDefaults(size);
     img::TextContent t = tools_->text;
-    t.text.clear();
-    t.color = {static_cast<float>(tools_->foreground.redF()), static_cast<float>(tools_->foreground.greenF()), static_cast<float>(tools_->foreground.blueF())};
+    if (model) {
+        t.family = model->text->family;
+        t.style = model->text->style;
+    }
     t.vertical = tools_->tool == Tool::VerticalType || tools_->tool == Tool::VerticalTypeMask;
-    const QRectF r = QRectF(textStart_, textEnd_).normalized();
-    if (r.width() * zoom_ >= 4 && r.height() * zoom_ >= 4) {
+    // Texte de substitution, sélectionné : la frappe le remplace. Le Masque vertical commence vide (PhotoCraft)
+    if (tools_->textPrefs.placeholder && tools_->tool != Tool::VerticalTypeMask)
+        t.text = r.isEmpty() ? "Lorem Ipsum"
+                             : "Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. Quis ipsum "
+                               "suspendisse ultrices gravida. Risus commodo viverra maecenas accumsan lacus vel facilisis.";
+    const int end = static_cast<int>(t.text.size());
+    if (!r.isEmpty()) {
         t.box = true;
         t.boxW = r.width();
         t.boxH = r.height();
         t.m = {1, 0, 0, 1, r.x(), r.y()};
     } else {
-        t.m = {1, 0, 0, 1, textStart_.x(), textStart_.y()};
+        t.m = {1, 0, 0, 1, std::round(textStart_.x()), std::round(textStart_.y())};
     }
     if (ToolState::typeMaskTool(tools_->tool)) {
-        startText(std::move(t), -1, true, 0);
+        // Maj à l'appui d'un clic : ajouter à la sélection ; Alt à l'appui d'un glisser : en soustraire ; sinon remplacer
+        const bool shift = textMods_ & Qt::ShiftModifier, alt = textMods_ & Qt::AltModifier;
+        const img::Mask::Op op = r.isEmpty() && shift && !alt                                     ? img::Mask::Op::Add
+                                 : !r.isEmpty() && alt && !shift && session_->doc().hasSelection() ? img::Mask::Op::Subtract
+                                                                                                   : img::Mask::Op::Replace;
+        startText(std::move(t), -1, true, end);
+        text_->op = op;
+        text_->anchor = 0;
+        showTextOptions();
         return;
     }
-    const int at = session_->newTextLayer(t);
-    startText(std::move(t), at, true, 0);
+    const int at = session_->newTextLayer(t, true);
+    const QString name = QString::fromStdString(session_->doc().layer(at).name);
+    startText(std::move(t), at, true, end);
+    text_->firstName = name;
+    text_->anchor = 0;
+    showTextOptions();
 }
 
 int CanvasWidget::textIndexAt(QPointF widgetPos) const
@@ -199,45 +428,193 @@ int CanvasWidget::textIndexAt(QPointF widgetPos) const
 void CanvasWidget::textCaretTo(int index, bool extend)
 {
     if (!text_) return;
-    text_->caret = std::clamp(index, 0, static_cast<int>(text_->s.size()));
+    index = std::clamp(index, 0, static_cast<int>(text_->s.size()));
+    // Jamais au milieu d'un caractère composé (emoji, lettre et ses accents)
+    if (index > 0 && index < text_->s.size())
+        if (const int from = previousCharacter(text_->s, index); nextCharacter(text_->s, from) != index) index = from;
+    closeGlyphAlternates();
+    text_->caret = index;
     if (!extend) text_->anchor = text_->caret;
     caretOn_ = true;
     caretTimer_.start(530);
     QGuiApplication::inputMethod()->update(Qt::ImCursorRectangle);
+    emit textCaretMoved();
     update();
 }
 
 void CanvasWidget::selectTextWord(QPointF widgetPos)
 {
     if (!text_) return;
-    int a = textIndexAt(widgetPos), b = a;
-    const QString& s = text_->s;
-    while (a > 0 && isWordChar(s[a - 1])) --a;
-    while (b < s.size() && isWordChar(s[b])) ++b;
-    text_->anchor = a;
-    textCaretTo(b, true);
+    QTextBoundaryFinder word(QTextBoundaryFinder::Word, text_->s);
+    const int at = textIndexAt(widgetPos);
+    word.setPosition(at);
+    if (!word.isAtBoundary() || at == text_->s.size()) word.toPreviousBoundary();
+    text_->anchor = static_cast<int>(std::max<qsizetype>(word.position(), 0));
+    const qsizetype end = word.toNextBoundary();
+    textCaretTo(end < 0 ? static_cast<int>(text_->s.size()) : static_cast<int>(end), true);
 }
 
 void CanvasWidget::insertText(const QString& s)
 {
     if (!text_) return;
-    text_->undo.emplace_back(text_->s, text_->caret);
+    pushTextUndo();
     const int a = std::min(text_->anchor, text_->caret), b = std::max(text_->anchor, text_->caret);
     QString clean = s;
     clean.replace(QLatin1String("\r\n"), QLatin1String("\n")).replace(QLatin1Char('\r'), QLatin1Char('\n'));
-    text_->s.replace(a, b - a, clean);
-    text_->caret = text_->anchor = a + static_cast<int>(clean.size());
-    textEdited(false);
+    const std::optional<img::CharPatch> pending = pendingStyle() ? text_->pending : std::nullopt;
+    const size_t from = bytes(text_->s, a);
+    replaceText(a, b, clean);
+    const int end = a + static_cast<int>(clean.size());
+    if (pending)
+        text_->t.restyle(from, bytes(text_->s, end), [&, scale = text_->t.shownScale()](img::CharStyle& c) { pending->apply(c, scale); });
+    text_->pending.reset();
+    text_->caret = text_->anchor = end;
+    textEdited();
 }
 
-void CanvasWidget::textEdited(bool undoable)
+void CanvasWidget::insertText(const img::TextContent& styled)
 {
     if (!text_) return;
-    if (undoable) text_->undo.emplace_back(text_->s, text_->caret);
-    text_->t.text = text_->s.toStdString();
+    pushTextUndo();
+    const int a = std::min(text_->anchor, text_->caret), b = std::max(text_->anchor, text_->caret);
+    const size_t from = bytes(text_->s, a);
+    const QString s = QString::fromStdString(styled.text);
+    replaceText(a, b, s);
+    const std::vector<img::CharRun> runs = styled.charRuns();
+    for (size_t i = 0; i < runs.size(); ++i)
+        text_->t.restyle(from + runs[i].start, from + (i + 1 < runs.size() ? runs[i + 1].start : styled.text.size()),
+                         [&](img::CharStyle& c) { c = runs[i].style; });
+    text_->pending.reset();
+    text_->caret = text_->anchor = a + static_cast<int>(s.size());
+    textEdited();
+}
+
+void CanvasWidget::replaceText(int from, int to, const QString& with)
+{
+    text_->t.replaceText(bytes(text_->s, from), bytes(text_->s, to), with.toStdString());
+    text_->s.replace(from, to - from, with);
+}
+
+std::pair<size_t, size_t> CanvasWidget::textBytes() const
+{
+    if (!text_) return {0, 0};
+    return {bytes(text_->s, std::min(text_->anchor, text_->caret)), bytes(text_->s, std::max(text_->anchor, text_->caret))};
+}
+
+void CanvasWidget::setPendingStyle(const img::CharPatch& p)
+{
+    if (pendingStyle()) text_->pending->add(p);
+    else text_->pending = p;
+    text_->pendingAt = text_->caret;
+    emit textCaretMoved();
+}
+
+void CanvasWidget::copyText(bool cut)
+{
+    if (!text_ || text_->caret == text_->anchor) return;
+    const int a = std::min(text_->anchor, text_->caret), b = std::max(text_->anchor, text_->caret);
+    auto* data = new QMimeData;
+    data->setText(text_->s.mid(a, b - a).replace(QChar(QChar::LineSeparator), QLatin1Char('\n')));
+    // Les caractères avec leurs styles, et les styles de caractères du document qu'ils portent
+    const img::TextContent part = selectedText();
+    const std::vector<uint8_t> blob = img::encodeText(part);
+    data->setData(kTextMime, QByteArray(reinterpret_cast<const char*>(blob.data()), static_cast<qsizetype>(blob.size())));
+    img::TextStyles used;
+    for (const img::TextStyle& s : session_->doc().textStyles.character)
+        for (const img::CharRun& r : part.charRuns())
+            if (r.style.charStyle == s.name) {
+                used.character.push_back(s);
+                break;
+            }
+    if (!used.empty()) {
+        const std::vector<uint8_t> sheets = img::encodeTextStyles(used);
+        data->setData(kTextStylesMime, QByteArray(reinterpret_cast<const char*>(sheets.data()), static_cast<qsizetype>(sheets.size())));
+    }
+    QApplication::clipboard()->setMimeData(data);
+    if (cut) insertText(QString());
+}
+
+void CanvasWidget::pasteStyledText()
+{
+    const QMimeData* data = QApplication::clipboard()->mimeData();
+    if (!text_ || !data) return;
+    const QByteArray blob = data->data(kTextMime), sheets = data->data(kTextStylesMime);
+    const auto part = img::decodeText(reinterpret_cast<const uint8_t*>(blob.constData()), static_cast<size_t>(blob.size()));
+    if (!part) return insertText(data->text());
+    if (const auto used = img::decodeTextStyles(reinterpret_cast<const uint8_t*>(sheets.constData()), static_cast<size_t>(sheets.size())))
+        session_->addTextStyles(*used);
+    insertText(*part);
+}
+
+void CanvasWidget::deleteSelectedText()
+{
+    if (text_ && text_->caret != text_->anchor) insertText(QString());
+}
+
+void CanvasWidget::selectAllText()
+{
+    if (!text_) return;
+    text_->anchor = 0;
+    textCaretTo(static_cast<int>(text_->s.size()), true);
+}
+
+void CanvasWidget::pushTextUndo()
+{
+    const bool first = text_->undo.empty() || !text_->redo.empty();
+    text_->undo.push_back({text_->t, text_->caret, text_->anchor});
+    text_->redo.clear();
+    if (first) emit textEditChanged(); // commandes Annuler et Rétablir
+}
+
+void CanvasWidget::textUndo()
+{
+    if (!text_) return;
+    if (text_->undo.empty()) return cancelText();
+    const QString before = text_->s;
+    TextEdit::State last = std::move(text_->undo.back());
+    text_->undo.pop_back();
+    text_->redo.push_back({text_->t, text_->caret, text_->anchor});
+    text_->t = std::move(last.t);
+    text_->s = QString::fromStdString(text_->t.text);
+    if (text_->s != before) {
+        text_->caret = last.caret;
+        text_->anchor = last.anchor;
+    }
+    text_->pending.reset();
+    textEdited();
+    emit textEditChanged();
+}
+
+void CanvasWidget::textRedo()
+{
+    if (!canRedoText()) return;
+    TextEdit::State next = std::move(text_->redo.back());
+    text_->redo.pop_back();
+    text_->undo.push_back({text_->t, text_->caret, text_->anchor});
+    text_->t = std::move(next.t);
+    text_->s = QString::fromStdString(text_->t.text);
+    text_->caret = next.caret;
+    text_->anchor = next.anchor;
+    text_->pending.reset();
+    textEdited();
+    emit textEditChanged();
+}
+
+void CanvasWidget::closeGlyphAlternates()
+{
+    alternatesTimer_.stop();
+    delete alternates_;
+}
+
+void CanvasWidget::textEdited()
+{
+    if (!text_) return;
+    closeGlyphAlternates();
     textLayout_ = layoutText(text_->t);
     if (text_->layer >= 0) session_->setLayerText(text_->layer, text_->t);
     caretOn_ = true;
+    showTextOptions();
+    emit textCaretMoved();
     emit textLayoutChanged();
     caretTimer_.start(530);
     QGuiApplication::inputMethod()->update(Qt::ImCursorRectangle);
@@ -250,16 +627,18 @@ void CanvasWidget::commitText()
     TextEdit e = std::move(*text_);
     text_.reset();
     textLayout_.reset();
+    closeGlyphAlternates();
     caretTimer_.stop();
     setAttribute(Qt::WA_InputMethodEnabled, false);
     if (e.mask) {
         // Masque de texte : la sélection prend la forme du texte
         if (!e.s.isEmpty())
-            session_->combineSelection(textMask(e.t, session_->doc().width(), session_->doc().height()), img::Mask::Op::Replace, tr("Masque de texte"));
+            session_->combineSelection(textMask(e.t, session_->doc().width(), session_->doc().height()), e.op, tr("Masque de texte"));
     } else if (e.s.isEmpty()) {
         if (e.isNew) session_->cancelText(); // rien de tapé : pas de calque
         else session_->commitText(tr("Modifier le calque de texte"));
     } else {
+        if (e.isNew) session_->nameText(e.layer, e.firstName);
         session_->commitText(e.isNew ? tr("Calque de texte") : tr("Modifier le calque de texte"));
     }
     emit textEditChanged();
@@ -272,6 +651,7 @@ void CanvasWidget::cancelText()
     const bool mask = text_->mask;
     text_.reset();
     textLayout_.reset();
+    closeGlyphAlternates();
     caretTimer_.stop();
     setAttribute(Qt::WA_InputMethodEnabled, false);
     if (!mask) session_->cancelText();
@@ -279,33 +659,289 @@ void CanvasWidget::cancelText()
     update();
 }
 
-void CanvasWidget::applyTextOptions()
+bool CanvasWidget::textTarget() const
 {
-    const auto apply = [&](img::TextContent& t) {
-        t.takeCharacter(tools_->text);
-        t.takeParagraph(tools_->text);
-    };
+    if (text_) return true;
+    const img::Layer* l = session_->doc().activeLayer();
+    return l && l->text && !ToolState::typeMaskTool(tools_->tool);
+}
+
+const img::Layer* CanvasWidget::newTextModel() const
+{
+    // Un clic de l'outil Texte : calque de texte de point horizontal actif, hors de tout groupe ; du Masque horizontal :
+    // calque de texte horizontal (PhotoCraft)
+    const img::Document& doc = session_->doc();
+    const img::Layer* l = doc.activeLayer();
+    if (!l || !l->text || l->text->vertical) return nullptr;
+    if (tools_->tool == Tool::HorizontalTypeMask) return l;
+    return tools_->tool == Tool::Type && !l->text->box && doc.parentOf(doc.active()) < 0 ? l : nullptr;
+}
+
+float CanvasWidget::newTextSize() const
+{
+    if (tools_->tool != Tool::Type || !tools_->textPrefs.autoSize) return tools_->textDefault.size;
+    if (textSize_) return *textSize_;
+    // 50 pixels d'écran au zoom de la vue ; un point vaut un pixel, quelle que soit la résolution du document
+    return static_cast<float>(std::clamp(std::round(50 / (zoom_ * devicePixelRatioF())), 1.0, 1296.0));
+}
+
+void CanvasWidget::showTextOptions()
+{
     if (text_) {
-        apply(text_->t);
-        textEdited();
+        auto [from, to] = textBytes();
+        // Sans sélection : le caractère avant le point d'insertion
+        if (from == to && text_->caret > 0) from = bytes(text_->s, previousCharacter(text_->s, text_->caret));
+        tools_->showText(text_->t, from, to);
+        if (const img::CharPatch* p = pendingStyle()) {
+            p->apply(tools_->text);
+            tools_->textShown = tools_->text;
+        }
+    } else if (textTarget()) {
+        const img::TextContent& t = *session_->doc().activeLayer()->text;
+        tools_->showText(t, 0, t.text.size());
+    } else {
+        // Un réglage choisi sans calque de texte est celui de l'outil
+        if (tools_->textIsDefault) {
+            if (tools_->textChange().fields & img::CharPatch::Size) textSize_ = tools_->text.size;
+            tools_->keepTextChange();
+        }
+        tools_->showTextDefaults(newTextSize());
+    }
+}
+
+void CanvasWidget::applyTextOptions(const QString& label)
+{
+    using P = img::CharPatch;
+    const P change = tools_->textChange();
+    if (change.fields & P::Size) textSize_ = tools_->text.size;
+    if (!textTarget()) return showTextOptions();
+    // Police, style, corps et alignement deviennent aussi ceux de l'outil (PhotoCraft)
+    tools_->keepTextChange(P::Family | P::FontStyle | P::Size);
+    if (text_) {
+        img::TextContent t = text_->t;
+        auto [from, to] = textBytes();
+        std::optional<P> pending;
+        if (from == to && !t.text.empty()) {
+            P typed = change;
+            typed.fields &= P::Family | P::FontStyle;
+            typed.styles = 0, typed.openType = typed.stylisticSets = 0;
+            if (typed.fields) {
+                // La police choisie au point d'insertion : aux seuls caractères tapés ensuite
+                pending = typed;
+                tools_->textShown.family = tools_->text.family;
+                tools_->textShown.style = tools_->text.style;
+            }
+            if (change.fields & P::Kern) { // le crénage : à la paire du point d'insertion
+                if (text_->caret > 0)
+                    t.restyle(bytes(text_->s, previousCharacter(text_->s, text_->caret)), from, [&](img::CharStyle& c) {
+                        c.kerning = change.value.kerning;
+                        c.kern = change.value.kern;
+                    });
+                tools_->textShown.kerning = tools_->text.kerning;
+                tools_->textShown.kern = tools_->text.kern;
+            }
+            from = 0, to = t.text.size(); // les autres : à tout le texte
+        }
+        tools_->applyTextChange(t, from, to);
+        if (t != text_->t) {
+            pushTextUndo();
+            text_->t = std::move(t);
+            textEdited();
+        }
+        if (pending) setPendingStyle(*pending);
+        showTextOptions();
         return;
     }
-    // Sans saisie en cours : au calque de texte actif, comme dans Photoshop
-    const img::Layer* l = session_->doc().activeLayer();
-    if (!l || !l->text || !ToolState::typeTool(tools_->tool) || ToolState::typeMaskTool(tools_->tool)) return;
-    img::TextContent t = *l->text;
-    apply(t);
-    if (t == *l->text) return;
-    session_->setLayerText(session_->doc().active(), t);
-    session_->commitText(tr("Modifier le calque de texte"));
+    // Sans saisie en cours : aux calques de texte choisis, comme dans Photoshop
+    const img::Document& doc = session_->doc();
+    std::vector<std::pair<int, img::TextContent>> changed;
+    for (int i = 0; i < doc.layerCount(); ++i) {
+        const std::vector<int> chosen = doc.selectedLayers();
+        if (!doc.layer(i).text || (i != doc.active() && std::find(chosen.begin(), chosen.end(), i) == chosen.end())) continue;
+        img::TextContent t = *doc.layer(i).text;
+        tools_->applyTextChange(t, 0, t.text.size());
+        if (tools_->resetText && (t.size < 0.1f || t.size > 1296)) return showTextOptions(); // refusé, comme dans PhotoCraft
+        if (t != *doc.layer(i).text) changed.emplace_back(i, std::move(t));
+    }
+    if (changed.empty()) return showTextOptions();
+    for (const auto& [i, t] : changed) session_->setLayerText(i, t);
+    session_->commitText(label.isEmpty() ? tr("Modifier le calque de texte") : label);
+    showTextOptions();
 }
+
+void CanvasWidget::editText(const std::function<void(img::TextContent&, size_t, size_t)>& change)
+{
+    if (!text_) return;
+    img::TextContent t = text_->t;
+    const auto [from, to] = textBytes();
+    change(t, from, to);
+    if (t == text_->t) return;
+    pushTextUndo();
+    text_->t = std::move(t);
+    textEdited();
+}
+
+void CanvasWidget::applyTextStyle(bool paragraph, const std::string& name)
+{
+    editText([&](img::TextContent& t, size_t from, size_t to) {
+        if (from == to) from = 0, to = t.text.size();
+        const img::TextStyles& styles = session_->doc().textStyles;
+        t = paragraph ? img::withTextStyle(styles, t, true, name) : img::withCharacterStyle(styles, t, name, from, to);
+    });
+}
+
+img::TextContent CanvasWidget::selectedText() const
+{
+    img::TextContent part = text_->t;
+    auto [from, to] = textBytes();
+    if (from == to && text_->caret > 0) from = bytes(text_->s, previousCharacter(text_->s, text_->caret));
+    part.replaceText(to, part.text.size(), "");
+    part.replaceText(0, from, "");
+    return part;
+}
+
+void CanvasWidget::stepTextSize(int by)
+{
+    if (!text_) return;
+    const auto [from, to] = textBytes();
+    const bool bare = from == to && !text_->s.isEmpty();
+    // Corps montré : ±1 point entre 1 et 1 296 (à partir de 0,1 sous 1 point) ; ±5 (±10 au point d'insertion) sans effet
+    // hors de ces bornes
+    const auto step = [](float size, int n) {
+        const float next = size + static_cast<float>(n);
+        return size < 1 ? std::clamp(next, 0.1f, 1296.f) : std::abs(n) > 1 && (next < 1 || next > 1296) ? size : std::clamp(next, 1.f, 1296.f);
+    };
+    if (bare) {
+        img::CharPatch p;
+        p.fields = img::CharPatch::Size;
+        p.value.size = step(tools_->text.size, std::abs(by) > 1 ? 2 * by : by);
+        textSize_ = p.value.size;
+        setPendingStyle(p);
+        showTextOptions();
+        return;
+    }
+    editText([&](img::TextContent& t, size_t a, size_t b) {
+        t.restyle(a, b, [&, scale = t.shownScale()](img::CharStyle& c) { c.size = static_cast<float>(step(static_cast<float>(c.size * scale), by) / scale); });
+    });
+    textSize_ = tools_->textDefault.size = tools_->text.size;
+}
+
+bool CanvasWidget::textStyleKey(QKeyEvent* e)
+{
+    // Touches de mise en forme de Photoshop, pendant la saisie. Haut et Bas, Gauche et Droite échangent leurs rôles en
+    // texte vertical, où les flèches suivent la colonne
+    using S = img::CharStyle;
+    const Qt::KeyboardModifiers m = e->modifiers() & (Qt::ShiftModifier | Qt::ControlModifier | Qt::AltModifier);
+    const auto [from, to] = textBytes();
+    const bool bare = from == to && !text_->s.isEmpty();
+    if (m == (Qt::ControlModifier | Qt::ShiftModifier)) {
+        uint8_t bit = 0;
+        switch (e->key()) {
+        case Qt::Key_K: bit = S::AllCaps; break;
+        case Qt::Key_U: bit = S::Underline; break;
+        case Qt::Key_B: bit = S::FauxBold; break;
+        case Qt::Key_I: bit = S::FauxItalic; break;
+        case Qt::Key_Slash: bit = S::Strikethrough; break;
+        default: return false;
+        }
+        if (!bare) toggleTextStyle(bit);
+        return true;
+    }
+    if (!(m & Qt::AltModifier)) return false;
+    int key = e->key();
+    if (key != Qt::Key_Up && key != Qt::Key_Down && key != Qt::Key_Left && key != Qt::Key_Right) return false;
+    const bool shift = m & Qt::ShiftModifier, far = m & Qt::ControlModifier;
+    if (text_->t.vertical && !shift) key = key == Qt::Key_Up ? Qt::Key_Left : key == Qt::Key_Down ? Qt::Key_Right : key == Qt::Key_Left ? Qt::Key_Down : Qt::Key_Up;
+    const bool less = key == Qt::Key_Up || key == Qt::Key_Left;
+    if (key == Qt::Key_Left || key == Qt::Key_Right) {
+        if (shift) return false;
+        const int by = (less ? -20 : 20) * (far ? 5 : 1);
+        if (!bare) {
+            editText([by](img::TextContent& t, size_t a, size_t b) {
+                t.restyle(a, b, [by](S& c) { c.tracking = std::clamp(c.tracking + by, -1000, 10000); });
+            });
+            return true;
+        }
+        // Sans sélection : le crénage de la paire, à partir de celui qu'on voit
+        const int at = text_->caret;
+        if (at == 0 || at >= text_->s.size() || paragraphEnd(text_->s[at - 1]) || paragraphEnd(text_->s[at])) return true;
+        const int before = previousCharacter(text_->s, at);
+        const int now = pairKerning(*textLayout_, text_->s, before);
+        editText([&, start = bytes(text_->s, before)](img::TextContent& t, size_t a, size_t) {
+            t.restyle(start, a, [&](S& c) {
+                c.kerning = S::Kerning::Zero;
+                c.kern = std::clamp(now + by, -1000, 10000);
+            });
+        });
+        return true;
+    }
+    // Une sélection d'une seule valeur, en texte horizontal : 1 point (5 avec Ctrl) ; sinon 2 (10)
+    const img::TextContent& t = text_->t;
+    const double scale = t.shownScale();
+    const auto leading = [](const S& c) { return c.leading > 0 ? c.leading : c.size * 1.2f; };
+    bool uniform = !bare && !t.vertical;
+    for (const img::CharRun& r : t.charRuns())
+        if (r.start > from && r.start < to && (shift ? r.style.baselineShift != t.styleAt(from).baselineShift : leading(r.style) != leading(t.styleAt(from)))) uniform = false;
+    const float by = (uniform ? 1.f : 2.f) * (far ? 5 : 1);
+    if (shift) {
+        if (bare) {
+            img::CharPatch p;
+            p.fields = img::CharPatch::Shift;
+            p.value.baselineShift = std::clamp(tools_->text.baselineShift + (less ? 1 : -1) * (far ? 10.f : 1.f), -5000.f, 5000.f);
+            setPendingStyle(p);
+            showTextOptions();
+        } else {
+            editText([&](img::TextContent& to_, size_t a, size_t b) {
+                to_.restyle(a, b, [&](S& c) { c.baselineShift = std::clamp(c.baselineShift + (less ? by : -by), -5000.f, 5000.f); });
+            });
+        }
+    } else if (!bare) {
+        editText([&](img::TextContent& to_, size_t a, size_t b) {
+            to_.restyle(a, b, [&](S& c) { c.leading = static_cast<float>(std::clamp(leading(c) * scale + (less ? -by : by), 0.01, 5000.0) / scale); });
+        });
+    }
+    return true;
+}
+
+void CanvasWidget::toggleTextStyle(uint8_t bit)
+{
+    editText([bit](img::TextContent& t, size_t from, size_t to) {
+        if (from == to) from = 0, to = t.text.size();
+        // Posé, sauf si tous les caractères l'ont
+        bool all = t.styleAt(from).styles & bit;
+        for (const img::CharRun& r : t.runs)
+            if (r.start > from && r.start < to) all = all && (r.style.styles & bit);
+        t.restyle(from, to, [&](img::CharStyle& c) {
+            if (bit == img::CharStyle::AllCaps) c.styles &= static_cast<uint8_t>(~img::CharStyle::SmallCaps);
+            c.styles = static_cast<uint8_t>(all ? c.styles & ~bit : c.styles | bit);
+        });
+    });
+}
+
+namespace {
+
+// Ctrl + Maj + . et Ctrl + Maj + , : +1 et -1 point, 5 avec Alt ; 0 : une autre touche
+int sizeKey(const QKeyEvent* e)
+{
+    const Qt::KeyboardModifiers m = e->modifiers();
+    if (!(m & Qt::ControlModifier) || !(m & Qt::ShiftModifier)) return 0;
+    const int by = m & Qt::AltModifier ? 5 : 1;
+    if (e->key() == Qt::Key_Greater || e->key() == Qt::Key_Period) return by;
+    return e->key() == Qt::Key_Less || e->key() == Qt::Key_Comma ? -by : 0;
+}
+
+} // namespace
 
 bool CanvasWidget::textOverride(QKeyEvent* e) const
 {
     // Pendant la saisie, le clavier va au texte : seuls les raccourcis avec Ctrl autres que ceux du texte passent
     if (!text_) return false;
     const Qt::KeyboardModifiers m = e->modifiers();
+    if (sizeKey(e) != 0) return true;
     if (!(m & Qt::ControlModifier) || (m & Qt::AltModifier)) return true;
+    if (m & Qt::ShiftModifier) // Capitales, Souligné, Faux gras, Faux italique, Barré
+        for (int key : {Qt::Key_K, Qt::Key_U, Qt::Key_B, Qt::Key_I, Qt::Key_Slash})
+            if (e->key() == key) return true;
     switch (e->key()) {
     case Qt::Key_A:
     case Qt::Key_C:
@@ -318,6 +954,9 @@ bool CanvasWidget::textOverride(QKeyEvent* e) const
     case Qt::Key_Right:
     case Qt::Key_Home:
     case Qt::Key_End:
+    case Qt::Key_Up:
+    case Qt::Key_Down:
+    case Qt::Key_Period:
     case Qt::Key_Backspace:
     case Qt::Key_Delete: return true;
     default: return false;
@@ -327,55 +966,51 @@ bool CanvasWidget::textOverride(QKeyEvent* e) const
 bool CanvasWidget::textKey(QKeyEvent* e)
 {
     if (!text_) return false;
+    if (e->key() == Qt::Key_Control) update(); // le cadre de transformation
     const bool shift = e->modifiers() & Qt::ShiftModifier, ctrl = (e->modifiers() & Qt::ControlModifier) && !(e->modifiers() & Qt::AltModifier);
-    QString& s = text_->s;
+    const QString& s = text_->s;
     const int a = std::min(text_->anchor, text_->caret), b = std::max(text_->anchor, text_->caret);
-    const auto wordLeft = [&](int i) {
-        while (i > 0 && !isWordChar(s[i - 1])) --i;
-        while (i > 0 && isWordChar(s[i - 1])) --i;
-        return i;
-    };
-    const auto wordRight = [&](int i) {
-        while (i < s.size() && !isWordChar(s[i])) ++i;
-        while (i < s.size() && isWordChar(s[i])) ++i;
-        return i;
-    };
+    const auto wordLeft = [&](int i) { return QTextLayout(s).previousCursorPosition(i, QTextLayout::SkipWords); };
+    const auto wordRight = [&](int i) { return QTextLayout(s).nextCursorPosition(i, QTextLayout::SkipWords); };
+    if (const int step = sizeKey(e)) {
+        stepTextSize(step);
+        return true;
+    }
+    if (textStyleKey(e)) return true;
     switch (e->key()) {
-    case Qt::Key_Escape: cancelText(); return true;
+    case Qt::Key_Escape: // Ctrl + . annule toujours
+        if (text_->mask || tools_->textPrefs.escCommits) commitText();
+        else cancelText();
+        return true;
     case Qt::Key_Enter: commitText(); return true; // Entrée du pavé numérique : valider
     case Qt::Key_Return:
         if (ctrl) commitText();
-        else insertText(QStringLiteral("\n"));
+        else insertText(shift ? QString(QChar(QChar::LineSeparator)) : QStringLiteral("\n")); // Maj : retour forcé, dans le même paragraphe
         return true;
     case Qt::Key_Backspace:
-        if (a == b && a == 0) return true;
-        text_->undo.emplace_back(s, text_->caret);
-        if (a != b) s.remove(a, b - a);
-        else {
-            const int from = ctrl ? wordLeft(a) : a - 1;
-            s.remove(from, a - from);
-            text_->caret = text_->anchor = from;
-            textEdited(false);
+    case Qt::Key_Delete: {
+        if (a != b) {
+            insertText(QString());
             return true;
         }
-        text_->caret = text_->anchor = a;
-        textEdited(false);
+        const bool back = e->key() == Qt::Key_Backspace;
+        const int to = back ? (ctrl ? wordLeft(a) : previousCharacter(s, a)) : (ctrl ? wordRight(a) : nextCharacter(s, a));
+        if (to == a) return true;
+        pushTextUndo();
+        const bool pending = pendingStyle(); // la police choisie au point d'insertion le suit
+        replaceText(std::min(a, to), std::max(a, to), QString());
+        text_->caret = text_->anchor = std::min(a, to);
+        if (pending) text_->pendingAt = text_->caret;
+        textEdited();
         return true;
-    case Qt::Key_Delete:
-        if (a == b && a >= s.size()) return true;
-        text_->undo.emplace_back(s, text_->caret);
-        if (a != b) s.remove(a, b - a);
-        else s.remove(a, (ctrl ? wordRight(a) : a + 1) - a);
-        text_->caret = text_->anchor = a;
-        textEdited(false);
-        return true;
+    }
     case Qt::Key_Left:
         if (a != b && !shift) textCaretTo(a, false);
-        else textCaretTo(ctrl ? wordLeft(text_->caret) : text_->caret - 1, shift);
+        else textCaretTo(ctrl ? wordLeft(text_->caret) : previousCharacter(s, text_->caret), shift);
         return true;
     case Qt::Key_Right:
         if (a != b && !shift) textCaretTo(b, false);
-        else textCaretTo(ctrl ? wordRight(text_->caret) : text_->caret + 1, shift);
+        else textCaretTo(ctrl ? wordRight(text_->caret) : nextCharacter(s, text_->caret), shift);
         return true;
     case Qt::Key_Home:
     case Qt::Key_End:
@@ -400,9 +1035,20 @@ bool CanvasWidget::textKey(QKeyEvent* e)
         else {
             // Haut, Bas : la ligne voisine (colonne voisine en vertical), au plus près du point d'insertion
             const bool forward = e->key() == Qt::Key_Down;
+            // Ctrl : le début du paragraphe, ou du suivant, quand chacun tient sur une ligne
+            if (ctrl && !shift && !textLayout_->vertical) {
+                const auto whole = [&](const TextLayoutInfo::Line& l) {
+                    return l.end > l.start && (l.start == 0 || paragraphEnd(s[l.start - 1])) && (l.end == s.size() || paragraphEnd(s[l.end]));
+                };
+                const bool here = whole(line) && (forward ? li + 1 < static_cast<int>(lines.size()) && whole(lines[static_cast<size_t>(li) + 1]) : text_->caret > line.start);
+                if (here) {
+                    textCaretTo(forward ? lines[static_cast<size_t>(li) + 1].start : line.start, false);
+                    return true;
+                }
+            }
             const int to = li + (textLayout_->vertical ? (forward ? 0 : 0) : (forward ? 1 : -1));
             if (textLayout_->vertical) { // vertical : Haut et Bas parcourent la colonne
-                textCaretTo(text_->caret + (forward ? 1 : -1), shift);
+                textCaretTo(forward ? nextCharacter(s, text_->caret) : previousCharacter(s, text_->caret), shift);
                 return true;
             }
             if (to < 0 || to >= static_cast<int>(lines.size())) {
@@ -426,25 +1072,15 @@ bool CanvasWidget::textKey(QKeyEvent* e)
     }
     if (ctrl) {
         switch (e->key()) {
-        case Qt::Key_A:
-            text_->anchor = 0;
-            textCaretTo(static_cast<int>(s.size()), true);
-            return true;
+        case Qt::Key_A: selectAllText(); return true;
         case Qt::Key_C:
-        case Qt::Key_X:
-            if (a == b) return true;
-            QApplication::clipboard()->setText(s.mid(a, b - a));
-            if (e->key() == Qt::Key_X) insertText(QString());
-            return true;
-        case Qt::Key_V: insertText(QApplication::clipboard()->text()); return true;
+        case Qt::Key_X: copyText(e->key() == Qt::Key_X); return true;
+        case Qt::Key_V: pasteStyledText(); return true;
         case Qt::Key_Z:
-            if (!text_->undo.empty()) {
-                std::tie(s, text_->caret) = text_->undo.back();
-                text_->undo.pop_back();
-                text_->caret = text_->anchor = std::min(text_->caret, static_cast<int>(s.size()));
-                textEdited(false);
-            }
+            if (shift) textRedo();
+            else textUndo();
             return true;
+        case Qt::Key_Period: cancelText(); return true;
         default: return false;
         }
     }
@@ -524,6 +1160,17 @@ void CanvasWidget::paintTextEdit(QPainter& p)
             if (textLayout_->vertical) p.drawLine(QPointF(l.base + l.descent, l.carets.front()), QPointF(l.base + l.descent, l.carets.back()));
             else p.drawLine(QPointF(l.carets.front(), l.base), QPointF(l.carets.back(), l.base));
         }
+    }
+    if (drag_ == Drag::TextFrame || textMoveKeyHeld()) { // le cadre de transformation
+        thin.setColor(QColor(0, 120, 215));
+        p.setPen(thin);
+        p.setBrush(Qt::NoBrush);
+        const QRectF r = textFrameRect();
+        p.drawRect(r);
+        p.save();
+        p.resetTransform();
+        for (const QPointF& h : frameHandles(r)) p.fillRect(QRectF(viewRotation().map(m.map(h)) - QPointF(3, 3), QSizeF(6, 6)), QColor(0, 120, 215));
+        p.restore();
     }
     // Point d'insertion : trait sombre bordé de clair, visible sur toutes les couleurs
     if (caretOn_ && a == b) {

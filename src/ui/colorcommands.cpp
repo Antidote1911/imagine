@@ -1,0 +1,222 @@
+// Commandes de la couleur : Image › Mode, Edition › Couleurs…, Attribuer un profil, Convertir en profil, Affichage ›
+// Format d'épreuve › Personnalisé…, Couleurs non imprimables, Options d'aperçu 32 bits, et Changement de mode
+// conditionnel. Questions, grisage et coches de PhotoCraft.
+#include "mainwindow.h"
+
+#include "canvaswidget.h"
+#include "colordialogs.h"
+#include "session.h"
+
+#include <QAction>
+#include <QApplication>
+#include <QCheckBox>
+#include <QMessageBox>
+#include <QPushButton>
+#include <QSettings>
+
+using img::ColorMode;
+using img::SampleType;
+
+namespace {
+
+img::Rgba8 rgba(const QColor& c)
+{
+    return {static_cast<uint8_t>(c.red()), static_cast<uint8_t>(c.green()), static_cast<uint8_t>(c.blue()), 255};
+}
+
+struct WaitCursor {
+    WaitCursor() { QApplication::setOverrideCursor(Qt::WaitCursor); }
+    ~WaitCursor() { QApplication::restoreOverrideCursor(); }
+};
+
+} // namespace
+
+// Le réglage Vibrance n'existe qu'en RVB 8 bits : OK le supprime, Aplatir garde son effet. Vide : annulé
+std::optional<bool> MainWindow::askLosesAdjustment()
+{
+    QMessageBox box(QMessageBox::Warning, tr("Imagine"), tr("Le changement de mode va supprimer un calque de réglage. Changer de mode quand même ?"), QMessageBox::Ok | QMessageBox::Cancel, this);
+    const QAbstractButton* flatten = box.addButton(tr("Aplatir"), QMessageBox::ActionRole);
+    const int answer = box.exec();
+    if (box.clickedButton() == flatten) return true;
+    if (answer == QMessageBox::Ok) return false;
+    return std::nullopt;
+}
+
+void MainWindow::changeMode(ColorMode mode, bool ask)
+{
+    Session* s = idleSession();
+    if (!s) return;
+    bool flatten = false;
+    const ColorMode from = s->doc().color.format.mode;
+    const bool loses = from == ColorMode::Rgb || from == ColorMode::Cmyk || from == ColorMode::Lab || from == ColorMode::Indexed;
+    if (ask && mode == ColorMode::Grayscale && loses) {
+        // Couleurs jetées : aplatir d'abord ? puis la question des couleurs, qu'on peut ne plus montrer
+        if (img::losesVibrance(s->doc())) {
+            const std::optional<bool> f = askLosesAdjustment();
+            if (!f) return;
+            flatten = *f;
+        } else if (s->doc().layerCount() > 1) {
+            QMessageBox box(QMessageBox::Warning, tr("Imagine"), tr("Le changement de mode peut changer l'aspect des calques. Aplatir l'image avant de changer de mode ?"), QMessageBox::Cancel, this);
+            QPushButton* yes = box.addButton(tr("Aplatir"), QMessageBox::AcceptRole);
+            const QAbstractButton* no = box.addButton(tr("Ne pas aplatir"), QMessageBox::DestructiveRole);
+            box.setDefaultButton(yes);
+            box.exec();
+            if (box.clickedButton() != yes && box.clickedButton() != no) return;
+            flatten = box.clickedButton() == yes;
+        }
+        if (!QSettings().value(QStringLiteral("color/skipDiscard")).toBool()) {
+            const bool rgb = from == ColorMode::Rgb;
+            QMessageBox box(rgb ? QMessageBox::Question : QMessageBox::Warning, tr("Imagine"),
+                            rgb ? tr("Supprimer les informations de couleur ? Image › Réglages › Noir et blanc permet de mieux maîtriser la conversion.") : tr("Supprimer les informations de couleur ?"),
+                            QMessageBox::Cancel, this);
+            QPushButton* yes = box.addButton(rgb ? tr("Supprimer") : tr("OK"), QMessageBox::AcceptRole);
+            box.setDefaultButton(yes);
+            auto* skip = new QCheckBox(tr("Ne plus afficher"));
+            box.setCheckBox(skip);
+            box.exec();
+            if (box.clickedButton() != yes) return;
+            if (skip->isChecked()) QSettings().setValue(QStringLiteral("color/skipDiscard"), true);
+        }
+    }
+    const WaitCursor wait;
+    img::Document doc = s->doc();
+    if (img::convertMode(doc, mode, flatten, tr("Arrière-plan").toStdString())) s->replaceColors(std::move(doc), tr("Changement de mode"));
+}
+
+void MainWindow::changeDepth(SampleType depth)
+{
+    Session* s = idleSession();
+    if (!s || s->doc().color.format.sample == depth) return;
+    bool flatten = false;
+    if (depth == SampleType::F32 && img::losesVibrance(s->doc())) {
+        const std::optional<bool> f = askLosesAdjustment();
+        if (!f) return;
+        flatten = *f;
+    }
+    const WaitCursor wait;
+    img::Document doc = s->doc();
+    if (img::convertDepth(doc, depth, flatten, tr("Arrière-plan").toStdString(), tr("Calque 1").toStdString())) s->replaceColors(std::move(doc), tr("Nombre de bits par couche"));
+}
+
+void MainWindow::addColorHandlers(QHash<QString, Handler>& h)
+{
+    const auto onSession = [this](bool (*run)(QWidget*, Session*)) {
+        return Handler{[this, run] {
+            if (Session* s = idleSession()) run(this, s);
+        }};
+    };
+    const std::pair<const char*, ColorMode> modes[] = {{"grayscale", ColorMode::Grayscale}, {"rgb", ColorMode::Rgb}, {"cmyk", ColorMode::Cmyk}, {"lab", ColorMode::Lab}};
+    for (const auto& [id, mode] : modes)
+        h.insert(QStringLiteral("image.mode.") + QLatin1String(id), {[this, mode] { changeMode(mode, true); }});
+    const std::pair<const char*, SampleType> depths[] = {{"bits8", SampleType::U8}, {"bits16", SampleType::U16}, {"bits32", SampleType::F32}};
+    for (const auto& [id, depth] : depths) h.insert(QStringLiteral("image.mode.") + QLatin1String(id), {[this, depth] { changeDepth(depth); }});
+    h.insert(QStringLiteral("image.mode.bitmap"), onSession(colorui::runBitmap));
+    h.insert(QStringLiteral("image.mode.duotone"), onSession(colorui::runDuotone));
+    h.insert(QStringLiteral("image.mode.colorTable"), onSession(colorui::runColorTable));
+    h.insert(QStringLiteral("image.mode.indexedColor"), {[this] {
+                 if (Session* s = idleSession()) colorui::runIndexed(this, s, {rgba(tools_.foreground), rgba(tools_.background)});
+             }});
+    h.insert(QStringLiteral("image.mode.multichannel"), {[this] {
+                 Session* s = idleSession();
+                 if (!s) return;
+                 const WaitCursor wait;
+                 img::Document doc = s->doc();
+                 img::convertToMultichannel(doc, {tr("Cyan").toStdString(), tr("Magenta").toStdString(), tr("Jaune").toStdString(), tr("Noir").toStdString(), tr("Alpha").toStdString()}, tr("Arrière-plan").toStdString());
+                 s->replaceColors(std::move(doc), tr("Multicouche"));
+             }});
+    h.insert(QStringLiteral("edit.assignProfile"), onSession(colorui::runAssignProfile));
+    h.insert(QStringLiteral("edit.convertToProfile"), onSession(colorui::runConvertProfile));
+    h.insert(QStringLiteral("edit.colorSettings"), {[this] {
+                 const auto now = colorui::askColorSettings(this);
+                 if (!now || *now == img::colorSettings()) return;
+                 img::colorSettings() = *now;
+                 colorui::saveSettings();
+                 colorSettingsChanged();
+             },
+                                                     false});
+    h.insert(QStringLiteral("view.proofSetup.custom"), {[this] {
+                 CanvasWidget* c = currentCanvas();
+                 if (!c) return;
+                 const auto setup = colorui::askProofSetup(this, c->viewColor().setup);
+                 if (!setup) return;
+                 img::ViewColor v = c->viewColor();
+                 v.setup = *setup;
+                 v.proof = true;
+                 c->setViewColor(v);
+                 updateActions();
+             }});
+    h.insert(QStringLiteral("view.gamutWarning"), {[this] {
+                 CanvasWidget* c = currentCanvas();
+                 if (!c) return;
+                 img::ViewColor v = c->viewColor();
+                 v.gamutWarning = !v.gamutWarning;
+                 c->setViewColor(gamutLook(v));
+                 updateActions();
+             }});
+    h.insert(QStringLiteral("view.thirtyTwoBitPreviewOptions"), {[this] {
+                 CanvasWidget* c = currentCanvas();
+                 if (!c || c->session()->doc().color.format.sample != SampleType::F32) return;
+                 if (const auto hdr = colorui::askHdrPreview(this, c->viewColor().hdr)) {
+                     img::ViewColor v = c->viewColor();
+                     v.hdr = *hdr;
+                     c->setViewColor(v);
+                 }
+             }});
+    h.insert(QStringLiteral("file.automate.conditionalModeChange"), {[this] {
+                 Session* s = idleSession();
+                 if (!s) return;
+                 const auto m = colorui::askConditionalMode(this);
+                 if (m && std::find(m->sources.begin(), m->sources.end(), s->doc().color.format.mode) != m->sources.end()) changeMode(m->target, false); // sans question
+             }});
+}
+
+// La couleur et l'opacité de Préférences › Transparence et couleurs non imprimables
+img::ViewColor MainWindow::gamutLook(img::ViewColor v) const
+{
+    const img::Rgba8 c = rgba(prefs_.gamutColor);
+    v.gamutColor = {c.r, c.g, c.b};
+    v.gamutOpacity = static_cast<float>(prefs_.gamutOpacity) / 100.f;
+    return v;
+}
+
+void MainWindow::colorSettingsChanged()
+{
+    for (CanvasWidget* c : findChildren<CanvasWidget*>()) {
+        c->update();
+        updateTabTitle(c);
+    }
+    updateStatus();
+    updateActions();
+}
+
+void MainWindow::updateColorActions()
+{
+    CanvasWidget* c = currentCanvas();
+    const img::Document* d = c ? &c->session()->doc() : nullptr;
+    const img::PixelFormat f = d ? d->color.format : img::PixelFormat{};
+    const auto set = [&](const QString& id, bool on, bool checked, bool checkable = true) {
+        QAction* a = commands_[id];
+        a->setCheckable(checkable);
+        a->setEnabled(c && on);
+        if (checkable) a->setChecked(c && checked);
+    };
+    const auto in = [&f](std::initializer_list<ColorMode> list) { return std::find(list.begin(), list.end(), f.mode) != list.end(); };
+    using enum ColorMode;
+    const auto mode = [&](const char* id, ColorMode m, bool on) { set(QStringLiteral("image.mode.") + QLatin1String(id), on, f.mode == m); };
+    mode("bitmap", Bitmap, in({Grayscale}));
+    mode("grayscale", Grayscale, true);
+    mode("duotone", Duotone, in({Grayscale, Duotone}));
+    mode("indexedColor", Indexed, in({Rgb, Grayscale, Indexed, Duotone, Cmyk, Lab}));
+    mode("rgb", Rgb, true);
+    mode("cmyk", Cmyk, true);
+    mode("lab", Lab, true);
+    mode("multichannel", Multichannel, in({Rgb, Cmyk, Lab, Grayscale, Duotone}));
+    for (const auto& [id, s] : {std::pair{"bits8", SampleType::U8}, {"bits16", SampleType::U16}, {"bits32", SampleType::F32}})
+        set(QStringLiteral("image.mode.") + QLatin1String(id), true, f.sample == s);
+    set(QStringLiteral("image.mode.colorTable"), f.mode == Indexed && d && d->color.table, false, false);
+    set(QStringLiteral("edit.assignProfile"), !in({Lab, Bitmap, Multichannel}), false, false);
+    set(QStringLiteral("edit.convertToProfile"), !in({Bitmap}), false, false);
+    set(QStringLiteral("view.proofSetup.custom"), true, c && c->proofKind() == img::ProofKind::Custom);
+    set(QStringLiteral("view.gamutWarning"), true, c && c->viewColor().gamutWarning);
+    set(QStringLiteral("view.thirtyTwoBitPreviewOptions"), f.sample == SampleType::F32, false, false);
+}

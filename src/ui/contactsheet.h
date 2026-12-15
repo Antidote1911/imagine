@@ -8,6 +8,8 @@
 #include <QStringList>
 
 #include <functional>
+#include <optional>
+#include <utility>
 #include <vector>
 
 namespace img {
@@ -21,17 +23,24 @@ struct ContactSheetSettings {
     bool subfolders = true, groupByFolder = false;
     int units = 0;                // 0 : pouces, 1 : cm, 2 : mm, 3 : pixels
     double width = 8, height = 10, resolution = 300;
-    bool flatten = true;
+    bool flatten = false;
     bool acrossFirst = true, autoSpacing = true;
     int columns = 5, rows = 6;
     double vertical = 0.014, horizontal = 0.014; // dans l'unité choisie, sans espacement automatique
     bool rotate = false;
     bool caption = true;
-    QString font;
-    double fontSize = 12;         // points
+    QString font, fontStyle;      // style vide : Regular, sinon le premier de la police
+    double fontSize = 12;         // points, de 4 à 72
     static ContactSheetSettings load();
     void save() const;
     double toPixels(double v) const;
+    // Les mêmes dimensions dans une autre unité ; les pixels sont entiers
+    ContactSheetSettings inUnits(int to) const;
+    // Bornes de la largeur et de la hauteur : 100 à 29 000 pixels, 0,333 à 96,667 pouces (PhotoCraft 307b3691f7)
+    static std::pair<double, double> sizeRange(int units);
+    // Le fichier de réglages de Charger… et Enregistrer… (XML de Photoshop) ; fromXml garde la valeur actuelle de ce qui manque
+    QString toXml() const;
+    static std::optional<ContactSheetSettings> fromXml(const QString& xml, const ContactSheetSettings& current);
 };
 
 // Mise en page d'une page : taille, espacements et case de chaque vignette (sans la légende)
@@ -59,7 +68,10 @@ class ContactSheetDialog : public QDialog {
 public:
     ContactSheetDialog(const ContactSheetSettings& settings, bool hasOpenDocuments, QWidget* parent);
     ContactSheetSettings settings() const { return settings_; }
+    void show(const ContactSheetSettings& s); // montre ces réglages
+    using QDialog::show;
 
 private:
+    std::function<void()> gather_, fill_; // champs vers settings_, et l'inverse
     ContactSheetSettings settings_;
 };

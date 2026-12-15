@@ -1,5 +1,10 @@
 #include "fill.h"
 
+#include "nativepixels.h"
+#include "filllayer.h"
+#include "geometry.h"
+#include "parallel.h"
+
 #include <cmath>
 #include <cstring>
 
@@ -22,6 +27,16 @@ Rect usefulArea(Rect area, const Mask& selection)
 
 Rect paintRows(Plane& layer, Rect area, const Mask& selection, const FillOptions& o, const RowSource& source)
 {
+    if (const std::shared_ptr<const DocumentColor> c = layer.pixels.color())
+        return paintRowsExact(layer, area, selection, o, PaintMix::Fill, [&](int y, int x, int n, PaintColor* out) {
+            // Source en 8 bits (motif) : sa couleur droite, dans les valeurs du document
+            std::vector<uint8_t> row(static_cast<size_t>(n) * 4);
+            source(y, x, n, row.data());
+            for (size_t i = 0; i < row.size(); i += 4, ++out) {
+                const uint8_t* p = row.data() + i;
+                *out = i && std::memcmp(p, p - 4, 4) == 0 ? out[-1] : PaintColor::fromProxy(*c, {p[0], p[1], p[2], p[3]});
+            }
+        });
     area = usefulArea(area, selection);
     const uint8_t opacity = toOpacity(o.opacity);
     if (area.empty() || opacity == 0) return {};
@@ -42,6 +57,21 @@ Rect paintRows(Plane& layer, Rect area, const Mask& selection, const FillOptions
                 p[3] = mul255(p[3], sel[i]);
             }
         }
+        BlendMode mode = o.mode;
+        uint8_t strength = opacity;
+        if (mode == BlendMode::Dissolve) {
+            // Fondu : un pixel est peint en entier ou pas du tout, selon un seuil fixe par position ; la force compte
+            // en niveaux de 8 bits (PhotoCraft, dissolve_paints)
+            for (size_t i = 0; i < n; ++i) {
+                uint8_t* p = src.data() + i * 4;
+                const float level = std::floor(std::clamp(o.opacity, 0.0f, 1.0f) * static_cast<float>(p[3]) + 0.5f + 1e-4f);
+                const bool paints = p[3] && std::floor((fillDither(area.x + static_cast<int>(i), y) + 0.5f) * 255) + 1 <= level;
+                for (int c = 0; c < 3; ++c) p[c] = paints ? static_cast<uint8_t>(std::min(255, (p[c] * 255 + p[3] / 2) / p[3])) : uint8_t(0);
+                p[3] = paints ? 255 : 0;
+            }
+            mode = BlendMode::Normal;
+            strength = 255;
+        }
         // La ligne, coupée selon les tuiles du calque (qui a sa propre position)
         const int ly = y - layer.y, ty = floorDiv(ly, kTile);
         const int lx0 = area.x - layer.x, lx1 = lx0 + area.w;
@@ -54,12 +84,12 @@ Rect paintRows(Plane& layer, Rect area, const Mask& selection, const FillOptions
             if (o.preserveTransparency && !layer.pixels.tile(tx, ty)) continue; // rien à conserver : tout est transparent
             uint8_t* dst = layer.pixels.writable(tx, ty).at(a - tx * kTile, ly - ty * kTile);
             if (!o.preserveTransparency) {
-                blendRow(dst, s, b - a, opacity, o.mode, a + layer.x, y);
+                blendRow(dst, s, b - a, strength, mode, a + layer.x, y);
                 continue;
             }
             // Fusion normale, puis retour à l'alpha d'origine : la couleur change, pas la transparence
             std::memcpy(saved.data(), dst, static_cast<size_t>(b - a) * 4);
-            blendRow(dst, s, b - a, opacity, o.mode, a + layer.x, y);
+            blendRow(dst, s, b - a, strength, mode, a + layer.x, y);
             for (int i = 0; i < b - a; ++i) {
                 uint8_t* p = dst + i * 4;
                 const unsigned was = saved[static_cast<size_t>(i) * 4 + 3], now = p[3];
@@ -76,29 +106,150 @@ Rect paintRows(Plane& layer, Rect area, const Mask& selection, const FillOptions
     return area;
 }
 
+Rect paintRowsExact(Plane& layer, Rect area, const Mask& selection, const FillOptions& o, PaintMix mix, const ExactSource& source, const PaintColor* solid)
+{
+    const std::shared_ptr<const DocumentColor> c = layer.pixels.color();
+    area = usefulArea(area, selection);
+    const float opacity = std::clamp(o.opacity, 0.f, 1.f);
+    if (!c || area.empty() || opacity <= 0) return {};
+    const Rect local = area.translated(-layer.x, -layer.y);
+    const auto n = static_cast<size_t>(c->format.channels());
+    const bool dissolve = o.mode == BlendMode::Dissolve;
+    // Une couleur opaque qui remplace tout : les tuiles entières en partagent une seule
+    std::shared_ptr<Tile> whole;
+    if (solid && o.mode == BlendMode::Normal && opacity >= 1 && !o.preserveTransparency && solid->rgba[3] >= 1) {
+        auto flat = std::make_shared<NativePixels>(c->format);
+        for (int i = 0; i < kTile * kTile; ++i)
+            for (size_t k = 0; k < n; ++k) writeSample(flat->at(i % kTile, i / kTile), c->format.sample, static_cast<int>(k), solid->native[k]);
+        whole = tileFromNative(std::move(flat), *c);
+    }
+    std::vector<std::pair<int, int>> keys;
+    for (int ty = floorDiv(local.y, kTile); ty <= floorDiv(local.bottom() - 1, kTile); ++ty)
+        for (int tx = floorDiv(local.x, kTile); tx <= floorDiv(local.right() - 1, kTile); ++tx)
+            if (!(o.preserveTransparency && !layer.pixels.tile(tx, ty))) keys.emplace_back(tx, ty); // rien à conserver : tout est transparent
+    std::vector<std::shared_ptr<Tile>> made(keys.size());
+    parallelFor(keys.size(), [&](size_t at) {
+        const auto [tx, ty] = keys[at];
+        const Rect part = local.intersected({tx * kTile, ty * kTile, kTile, kTile});
+        const auto w = static_cast<size_t>(part.w);
+        std::vector<uint8_t> sel(w * static_cast<size_t>(part.h), 255);
+        if (!selection.empty()) {
+            for (int y = 0; y < part.h; ++y) selection.readRow(part.y + y + layer.y, part.x + layer.x, part.w, sel.data() + static_cast<size_t>(y) * w);
+            if (std::all_of(sel.begin(), sel.end(), [](uint8_t v) { return v == 0; })) return;
+        }
+        if (whole && sel.size() == static_cast<size_t>(kTile) * kTile && std::all_of(sel.begin(), sel.end(), [](uint8_t v) { return v == 255; })) {
+            made[at] = whole;
+            return;
+        }
+        const std::shared_ptr<const NativePixels> old = nativeOf(layer.pixels.tile(tx, ty), *c);
+        auto t = old ? std::make_shared<NativePixels>(*old) : std::make_shared<NativePixels>(c->format);
+        std::vector<PaintColor> src(w);
+        std::array<float, 5> px;
+        bool any = false;
+        for (int y = 0; y < part.h; ++y) {
+            const int dy = part.y + y + layer.y, dx = part.x + layer.x;
+            source(dy, dx, part.w, src.data());
+            uint8_t* p = t->at(part.x - tx * kTile, part.y + y - ty * kTile);
+            for (size_t x = 0; x < w; ++x, p += c->format.pixelBytes()) {
+                PaintColor& s = src[x];
+                float k = static_cast<float>(sel[static_cast<size_t>(y) * w + x]) / 255.f * opacity;
+                if (dissolve) {
+                    // Fondu : un pixel est peint en entier ou pas du tout (PhotoCraft, dissolve_paints)
+                    const float level = std::floor(std::clamp(s.rgba[3] * k, 0.f, 1.f) * 255 + 0.5f + 1e-4f);
+                    if (std::floor((fillDither(dx + static_cast<int>(x), dy) + 0.5f) * 255) + 1 > level) continue;
+                    k = 1;
+                    s.rgba[3] = s.native[n - 1] = 1;
+                }
+                if (k <= 0 || s.rgba[3] <= 0) continue;
+                for (size_t i = 0; i < n; ++i) px[i] = readSample(p, c->format.sample, static_cast<int>(i));
+                paintPixel(*c, px.data(), s, k, o.mode, o.preserveTransparency, mix);
+                for (size_t i = 0; i < n; ++i) writeSample(p, c->format.sample, static_cast<int>(i), px[i]);
+                any = true;
+            }
+        }
+        if (any) made[at] = tileFromNative(std::move(t), *c);
+    });
+    for (size_t i = 0; i < keys.size(); ++i)
+        if (made[i]) layer.pixels.setTile(keys[i].first, keys[i].second, made[i]);
+    return area;
+}
+
 Rect fillColor(Plane& layer, Rect area, Rgba8 c, const Mask& selection, const FillOptions& options)
 {
+    if (const std::shared_ptr<const DocumentColor> doc = layer.pixels.color()) {
+        const PaintColor color = PaintColor::fromSrgb(*doc, {c.r / 255.f, c.g / 255.f, c.b / 255.f, c.a / 255.f});
+        return paintRowsExact(layer, area, selection, options, PaintMix::Fill, [&color](int, int, int n, PaintColor* out) { std::fill_n(out, n, color); }, &color);
+    }
     const uint8_t px[4] = {mul255(c.r, c.a), mul255(c.g, c.a), mul255(c.b, c.a), c.a};
     return paintRows(layer, area, selection, options, [&px](int, int, int n, uint8_t* out) {
         for (int i = 0; i < n; ++i) std::memcpy(out + i * 4, px, 4);
     });
 }
 
-Rect fadePixels(Plane& out, const Plane& before, const Plane& after, uint8_t opacity, BlendMode mode)
+Rect fadePixels(Plane& out, const Plane& before, const Plane& after, uint8_t opacity, BlendMode mode, const Mask& selection)
 {
     out.x = before.x;
     out.y = before.y;
     out.pixels = before.pixels;
     const Rect r = before.bounds().united(after.bounds());
     if (r.empty()) return r;
-    std::vector<uint8_t> b(static_cast<size_t>(r.w) * 4), a(b.size());
+    if (const std::shared_ptr<const DocumentColor> c = before.pixels.color()) {
+        // Sur les couches du document ; un autre mode que Normal passe par le RVB (PhotoCraft, fade_surface_in)
+        const auto n = static_cast<size_t>(c->format.channels());
+        const float k = opacity / 255.0f;
+        std::vector<float> was(static_cast<size_t>(r.w) * kTile * n), now(was.size());
+        std::vector<uint8_t> cover(static_cast<size_t>(r.w), 255);
+        for (int y = r.y; y < r.bottom(); y += kTile) {
+            const Rect band{r.x, y, r.w, std::min(kTile, r.bottom() - y)};
+            readNative(before.pixels, *c, band.translated(-before.x, -before.y), was.data());
+            readNative(after.pixels, *c, band.translated(-after.x, -after.y), now.data());
+            for (int row = 0; row < band.h; ++row) {
+                if (mode != BlendMode::Normal && !selection.empty()) selection.readRow(y + row, r.x, r.w, cover.data());
+                for (int x = 0; x < r.w; ++x) {
+                    const size_t i = (static_cast<size_t>(row) * static_cast<size_t>(r.w) + static_cast<size_t>(x)) * n;
+                    float *b = &was[i], *a = &now[i];
+                    if (std::equal(a, a + n, b) && (mode == BlendMode::Normal || mode == BlendMode::Dissolve)) continue;
+                    if (mode == BlendMode::Normal) mixPixel(*c, b, a, k);
+                    else if (mode == BlendMode::Dissolve) {
+                        if (opacity == 255 || dissolveNoise(r.x + x, y + row) < k) std::copy_n(a, n, b);
+                    } else {
+                        const float s = cover[static_cast<size_t>(x)] ? cover[static_cast<size_t>(x)] / 255.0f : std::equal(a, a + n, b) ? 0.f : 1.f;
+                        if (s <= 0.f) continue;
+                        std::array<float, 5> blended;
+                        std::copy_n(b, n, blended.data());
+                        PaintColor over;
+                        over.rgba = pixelToRgba(c->format, a, c->cmyk.get());
+                        std::copy_n(a, n, over.native.begin());
+                        paintPixel(*c, blended.data(), over, 1, mode, false, PaintMix::Fill);
+                        mixPixel(*c, b, blended.data(), s * k);
+                    }
+                }
+            }
+            writeNative(out.pixels, *c, band.translated(-out.x, -out.y), was.data());
+        }
+        out.pixels.pruneEmpty();
+        return r;
+    }
+    std::vector<uint8_t> b(static_cast<size_t>(r.w) * 4), a(b.size()), blended, sel(static_cast<size_t>(r.w), 255);
     for (int y = r.y; y < r.y + r.h; ++y) {
         before.pixels.readRect({r.x - before.x, y - before.y, r.w, 1}, b.data(), static_cast<std::ptrdiff_t>(b.size()));
         after.pixels.readRect({r.x - after.x, y - after.y, r.w, 1}, a.data(), static_cast<std::ptrdiff_t>(a.size()));
         if (mode == BlendMode::Normal) {
             for (size_t i = 0; i < b.size(); ++i) b[i] = static_cast<uint8_t>((b[i] * (255 - opacity) + a[i] * opacity + 127) / 255);
+        } else if (mode == BlendMode::Dissolve) { // chaque pixel entier, d'un côté ou de l'autre (PhotoCraft)
+            for (int x = 0; x < r.w; ++x)
+                if (opacity == 255 || dissolveNoise(r.x + x, y) < opacity / 255.0f) std::memcpy(b.data() + x * 4, a.data() + x * 4, 4);
         } else {
-            blendRow(b.data(), a.data(), r.w, opacity, mode, r.x, y);
+            // L'effet du mode, pesé par la sélection : ce qu'elle a gardé hors de l'opération ne change pas
+            if (!selection.empty()) selection.readRow(y, r.x, r.w, sel.data());
+            blended = b;
+            blendRow(blended.data(), a.data(), r.w, 255, mode, r.x, y);
+            for (int x = 0; x < r.w; ++x) {
+                uint8_t* p = b.data() + x * 4;
+                const unsigned s = sel[static_cast<size_t>(x)] ? sel[static_cast<size_t>(x)] : std::memcmp(p, a.data() + x * 4, 4) ? 255u : 0u;
+                const unsigned k = s * opacity;
+                for (int c = 0; c < 4; ++c) p[c] = static_cast<uint8_t>((p[c] * (65025u - k) + blended[static_cast<size_t>(x) * 4 + c] * k + 32512u) / 65025u);
+            }
         }
         out.pixels.writeRect({r.x - out.x, y - out.y, r.w, 1}, b.data(), static_cast<std::ptrdiff_t>(b.size()));
     }
@@ -106,11 +257,35 @@ Rect fadePixels(Plane& out, const Plane& before, const Plane& after, uint8_t opa
     return r;
 }
 
-Rect clearPixels(Plane& layer, Rect area, const Mask& selection)
+// Pixel prémultiplié ramené à l'alpha a (au plus le sien), couleur gardée.
+static void scaleAlpha(uint8_t* p, unsigned a)
+{
+    const unsigned was = p[3];
+    if (!was || a >= was) return;
+    for (int c = 0; c < 4; ++c) p[c] = static_cast<uint8_t>((p[c] * a + was / 2) / was);
+}
+
+Rect clearPixels(Plane& layer, Rect area, const Mask& selection, bool coverage)
 {
     area = usefulArea(area, selection).intersected(layer.bounds());
     if (area.empty()) return {};
     const bool masked = !selection.empty();
+    if (const std::shared_ptr<const DocumentColor> c = layer.pixels.color()) {
+        const int n = c->format.channels();
+        mapNativeRows(layer.pixels, *c, area.translated(-layer.x, -layer.y), [&](float* px, int count, int x, int y) {
+            std::vector<uint8_t> s(static_cast<size_t>(count), 255);
+            if (masked) selection.readRow(y + layer.y, x + layer.x, count, s.data());
+            for (int i = 0; i < count; ++i, px += n) {
+                const float k = static_cast<float>(s[static_cast<size_t>(i)]) / 255.f;
+                if (k <= 0) continue;
+                float& a = px[n - 1];
+                a = coverage ? std::max(a - k, 0.f) : a * (1 - k);
+                if (a <= 0) std::fill_n(px, n, 0.f);
+            }
+            return true;
+        });
+        return area;
+    }
     std::vector<uint8_t> sel(static_cast<size_t>(area.w), 255);
     for (int y = area.y; y < area.bottom(); ++y) {
         if (masked) selection.readRow(y, area.x, area.w, sel.data());
@@ -126,6 +301,11 @@ Rect clearPixels(Plane& layer, Rect area, const Mask& selection)
             uint8_t* dst = layer.pixels.writable(tx, ty).at(a - tx * kTile, ly - ty * kTile);
             for (int i = 0; i < b - a; ++i, dst += 4) {
                 const unsigned keep = 255u - s[i];
+                if (coverage && dst[3] && dst[3] < 255) {
+                    const unsigned left = dst[3] > s[i] ? dst[3] - s[i] : 0u;
+                    scaleAlpha(dst, left);
+                    continue;
+                }
                 dst[0] = mul255(dst[0], keep);
                 dst[1] = mul255(dst[1], keep);
                 dst[2] = mul255(dst[2], keep);
@@ -304,6 +484,22 @@ Rect magicErase(Plane& layer, Rect docBounds, const Mask& region, float amount, 
     const Rect box = region.bounds().intersected(docBounds);
     if (box.empty() || amount <= 0) return {};
     const bool masked = !selection.empty();
+    if (const std::shared_ptr<const DocumentColor> c = layer.pixels.color()) {
+        const auto n = static_cast<size_t>(c->format.channels());
+        const PaintColor color = lockColor ? PaintColor::fromSrgb(*c, {lockColor->r / 255.f, lockColor->g / 255.f, lockColor->b / 255.f, 1.f}) : PaintColor{};
+        const TileBuffer before = layer.pixels;
+        mapNativeRows(layer.pixels, *c, box.translated(-layer.x, -layer.y), [&](float* px, int count, int x, int y) {
+            for (int i = 0; i < count; ++i, px += n) {
+                const int dx = x + i + layer.x, dy = y + layer.y;
+                const float k = region.at(dx, dy) / 255.0f * amount * (masked ? selection.at(dx, dy) / 255.0f : 1.0f);
+                if (k <= 0) continue;
+                if (lockColor) paintPixel(*c, px, color, k, BlendMode::Normal, true, PaintMix::Brush);
+                else if (px[n - 1] *= 1 - k; px[n - 1] <= 0) std::fill_n(px, n, 0.f);
+            }
+            return true;
+        });
+        return before.sameTiles(layer.pixels) ? Rect{} : box;
+    }
     Rect dirty;
     for (int y = box.y; y < box.bottom(); ++y)
         for (int x = box.x; x < box.right(); ++x) {
@@ -360,17 +556,31 @@ float gradientPosition(GradientType type, PointF p0, PointF p1, float x, float y
 
 Rect fillGradient(Plane& layer, Rect area, PointF p0, PointF p1, const GradientOptions& o, const Mask& selection)
 {
+    // Lu un pixel en haut à gauche du centre de chaque pixel, comme PhotoCraft (paint_gradient)
     const Rgba8 a = o.reverse ? o.to : o.from, b = o.reverse ? o.from : o.to;
+    if (const std::shared_ptr<const DocumentColor> c = layer.pixels.color()) {
+        // Sans bruit en RVB et en gris 16 bits, où rien ne fait de bandes (PhotoCraft, #17544)
+        const bool dither = o.dither && !(c->format.sample == SampleType::U16 && (c->format.mode == ColorMode::Rgb || c->format.mode == ColorMode::Grayscale));
+        const auto mix = [](uint8_t from, uint8_t to, float t) { return (from + (static_cast<float>(to) - from) * t) / 255.f; };
+        return paintRowsExact(layer, area, selection, o.fill, PaintMix::Gradient, [&](int y, int x, int count, PaintColor* out) {
+            for (int i = 0; i < count; ++i, ++out) {
+                const float t = gradientPosition(o.type, p0, p1, static_cast<float>(x + i) - 0.5f, static_cast<float>(y) - 0.5f);
+                std::array<float, 4> v{mix(a.r, b.r, t), mix(a.g, b.g, t), mix(a.b, b.b, t), mix(a.a, b.a, t)};
+                if (!o.stops.empty()) v = sampleGradient(o.stops, o.reverse ? 1.0f - t : t);
+                const std::array<float, 3> rgb = documentRgb(c.get(), {v[0], v[1], v[2]});
+                std::copy_n(rgb.begin(), 3, v.begin());
+                if (dither)
+                    for (size_t k = 0; k < 3; ++k) v[k] = std::clamp(v[k] + fillDither(x + i, y) / 255.f, 0.f, 1.f);
+                *out = PaintColor::of(*c, v);
+            }
+        });
+    }
     return paintRows(layer, area, selection, o.fill, [&](int y, int x, int n, uint8_t* out) {
         for (int i = 0; i < n; ++i, out += 4) {
-            const float t = gradientPosition(o.type, p0, p1, static_cast<float>(x + i) + 0.5f, static_cast<float>(y) + 0.5f);
-            // Bruit d'un niveau au plus, le même sur les trois couleurs
+            const float t = gradientPosition(o.type, p0, p1, static_cast<float>(x + i) - 0.5f, static_cast<float>(y) - 0.5f);
+            // Bruit d'un niveau au plus, le même sur les trois couleurs (PhotoCraft, dither_noise)
             float noise = 0;
-            if (o.dither) {
-                uint32_t hash = static_cast<uint32_t>(x + i) * 73856093u ^ static_cast<uint32_t>(y) * 19349663u;
-                hash = (hash ^ (hash >> 13)) * 0x5bd1e995u;
-                noise = static_cast<float>((hash >> 16) & 0xff) / 255.0f - 0.5f;
-            }
+            if (o.dither) noise = fillDither(x + i, y);
             if (!o.stops.empty()) {
                 const auto c = sampleGradient(o.stops, o.reverse ? 1.0f - t : t);
                 const float alpha = std::clamp(c[3], 0.0f, 1.0f) * 255.0f;
@@ -392,7 +602,7 @@ Rect fillGradient(Plane& layer, Rect area, PointF p0, PointF p1, const GradientO
     });
 }
 
-void maskPixels(uint8_t* rgba, Rect r, std::ptrdiff_t stride, const Mask& selection)
+void maskPixels(uint8_t* rgba, Rect r, std::ptrdiff_t stride, const Mask& selection, bool coverage)
 {
     if (selection.empty() || r.empty()) return;
     std::vector<uint8_t> sel(static_cast<size_t>(r.w));
@@ -400,6 +610,10 @@ void maskPixels(uint8_t* rgba, Rect r, std::ptrdiff_t stride, const Mask& select
         selection.readRow(r.y + y, r.x, r.w, sel.data());
         uint8_t* p = rgba + y * stride;
         for (int x = 0; x < r.w; ++x, p += 4) {
+            if (coverage) {
+                scaleAlpha(p, sel[static_cast<size_t>(x)]);
+                continue;
+            }
             p[0] = mul255(p[0], sel[static_cast<size_t>(x)]);
             p[1] = mul255(p[1], sel[static_cast<size_t>(x)]);
             p[2] = mul255(p[2], sel[static_cast<size_t>(x)]);
@@ -416,6 +630,25 @@ void fillBehind(Plane& plane, Rect r, Rgba8 color)
 {
     const Rect local = r.translated(-plane.x, -plane.y);
     if (local.empty()) return;
+    if (const std::shared_ptr<const DocumentColor> doc = plane.pixels.color()) {
+        // Valeurs exactes : la couleur du document sous les pixels translucides
+        const auto n = static_cast<size_t>(doc->format.channels());
+        std::vector<float> paper(n), px;
+        nativePixel(*doc, {color.r, color.g, color.b, 255}, paper.data());
+        for (int y = local.y; y < local.bottom(); y += kTile) {
+            const Rect band = Rect{local.x, y, local.w, kTile}.intersected(local);
+            px.resize(static_cast<size_t>(band.w) * static_cast<size_t>(band.h) * n);
+            readNative(plane.pixels, *doc, band, px.data());
+            for (size_t i = 0; i < px.size(); i += n) {
+                const float a = px[i + n - 1];
+                if (a >= 1.f) continue;
+                for (size_t k = 0; k + 1 < n; ++k) px[i + k] = px[i + k] * a + paper[k] * (1 - a);
+                px[i + n - 1] = 1.f;
+            }
+            writeNative(plane.pixels, *doc, band, px.data());
+        }
+        return;
+    }
     const uint8_t c[4] = {color.r, color.g, color.b, 255};
     for (int ty = floorDiv(local.y, kTile); ty <= floorDiv(local.bottom() - 1, kTile); ++ty)
         for (int tx = floorDiv(local.x, kTile); tx <= floorDiv(local.right() - 1, kTile); ++tx) {

@@ -7,6 +7,7 @@
 #include <QPointer>
 #include <QWidget>
 
+#include <functional>
 #include <vector>
 
 class QLabel;
@@ -23,7 +24,7 @@ public:
     explicit DocumentArea(QWidget* parent = nullptr);
     QTabWidget* tabs() const { return tabs_; }
 
-    void addDocument(QWidget* view); // nouvel onglet, placé selon la disposition, et document actif
+    void addDocument(QWidget* view, const QWidget* after = nullptr); // nouvel onglet (juste après « after »), placé selon la disposition, et document actif
     void removeDocument(int index);  // l'onglet et sa vue (supprimée plus tard)
     QWidget* documentAt(int index) const;
     int indexOf(const QWidget* view) const;
@@ -39,6 +40,8 @@ public:
     bool isFloating(const QWidget* view) const;
     QWidget* floatingFrame(const QWidget* view) const;
     int frameCount() const; // cadres de la mosaïque
+    static QSize imageFrameSize(QSize image, QSize available); // taille d'une fenêtre flottante neuve
+    std::function<QSize(const QWidget*)> imageSize; // taille du document d'une vue, en pixels
 
 signals:
     void closeRequested(int index);
@@ -54,7 +57,7 @@ private:
     void buildTiles();          // reconstruit la mosaïque avec les documents qui ne flottent pas
     void showCurrent();
     void activate(QWidget* view);
-    void placeFloat(FloatFrame* f, int slot);
+    void placeFloat(FloatFrame* f, int slot, bool cascade);
     std::vector<QWidget*> tiledDocuments() const; // le document actif d'abord
 
     QTabWidget* tabs_ = nullptr;

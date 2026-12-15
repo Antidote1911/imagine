@@ -2,35 +2,47 @@
 // dialogue a les pages de Photoshop, dans le même ordre ; les réglages pas encore faits sont grisés.
 #pragma once
 
+#include <QRect>
 #include <QString>
 #include <QColor>
 #include <QStringList>
 
+#include <array>
+
+class QPainter;
 class QWidget;
 
 struct Preferences {
     // Général
     bool resetOnQuit = false; // « Réinitialiser les préférences à la fermeture »
+    bool shiftKeyForTools = true; // « Utiliser Maj pour changer d'outil »
     // Espace de travail : « Réduire automatiquement les panneaux d'icônes » (désactivé, comme Photoshop et PhotoCraft)
     bool autoCollapseIconPanels = false;
+    bool openAsTabs = true; // « Ouvrir les documents sous forme d'onglets » ; sinon chacun s'ouvre dans sa fenêtre flottante
     // Outils
     bool showTooltips = true;
     bool wheelZooms = false; // « Zoom avec la molette de défilement »
     bool animatedZoom = true;          // « Zoom animé »
     bool zoomResizesWindows = false;   // « Le zoom redimensionne les fenêtres »
+    bool arrowsRotateTip = true;       // ← et → tournent la pointe de la forme
     bool zoomClickedToCenter = false;  // « Zoomer sur le point cliqué »
     // Modules externes : « Dossier de modules externes supplémentaires » (les *.wasm qu'il contient)
     bool extraPluginsOn = false;
     QString extraPluginsFolder;
     // Gestion des fichiers
     int recentFiles = 20; // « La liste des fichiers récents contient »
+    // Lecture des PDF (PhotoCraft) : résolution en ppp, première et dernière page (0 : toutes)
+    double pdfDpi = 300;
+    int pdfFirstPage = 0, pdfLastPage = 0;
+    // Écriture des PSD et PSB : 0 toujours, 1 jamais, 2 demander (PhotoCraft n'a pas de question : comme toujours)
+    int imagePreviews = 0, maximizePsd = 0;
     // Exportation : exportation rapide (valeurs par défaut de PhotoCraft)
     int quickFormat = 0; // 0 PNG, 1 JPG, 2 GIF
     bool quickTransparency = true;
     bool quickSmaller = false;
     int quickQuality = 85;
     bool quickAskLocation = true; // sinon : un dossier « nom-assets » à côté du document
-    bool quickCopyright = true;   // métadonnées « Copyright et coordonnées »
+    bool quickCopyright = false;  // métadonnées « Copyright et coordonnées »
     bool quickSrgb = true;
     QString quickSuffix() const { return quickFormat == 1 ? QStringLiteral("jpg") : quickFormat == 2 ? QStringLiteral("gif") : QStringLiteral("png"); }
     // Performances
@@ -38,23 +50,57 @@ struct Preferences {
     bool useGpu = true; // prend effet au prochain lancement
     // Interface : langue « fr » ou « en » (prend effet au prochain lancement)
     QString language;
-    // Repères, grille et tranches (valeurs par défaut de Photoshop) ; style : 0 lignes, 1 tirets (grille : 2 points)
+    // Transparence et couleurs non imprimables : le damier (taille : aucune, petite, moyenne, grande ; couleurs : les
+    // huit paires de Photoshop, puis personnalisées)
+    static constexpr int kCustomCheckerColors = 8;
+    int checkerSize = 2, checkerColors = 0;
+    QColor checkerLight{255, 255, 255}, checkerDark{204, 204, 204}; // personnalisées
+    QColor gamutColor{128, 128, 128}; // Affichage › Couleurs non imprimables
+    int gamutOpacity = 100;
+    // Repères, grille et tranches (valeurs par défaut de PhotoCraft) ; style : 0 lignes, 1 tirets (grille : 2 points)
     QColor guideColor{74, 255, 255};
     int guideStyle = 0;
-    QColor gridColor{140, 140, 140};
+    QColor gridColor{130, 130, 130};
     int gridStyle = 0;
-    double gridEvery = 25; // dans gridUnit
-    int gridUnit = 3;      // 0 pixels, 1 pouces, 2 cm, 3 mm, 4 points, 5 picas, 6 pourcentage
+    double gridEvery = 2; // dans gridUnit
+    int gridUnit = 2;      // 0 pixels, 1 pouces, 2 cm, 3 mm, 4 points, 5 picas, 6 pourcentage
     int subdivisions = 4;
-    QColor sliceColor{56, 181, 255};
-    QColor smartGuideColor{255, 0, 255}; // Repères commentés : magenta, comme Photoshop
+    int rulerUnit = 0; // unité des règles, mêmes valeurs que gridUnit
+    QColor sliceColor{74, 132, 255};
+    QColor smartGuideColor{255, 74, 255}; // Repères commentés
     bool showSliceNumbers = true;
-    // Pas de la grille en pixels du document (72 ppi : Imagine n'a pas de résolution ; pourcentage du côté extent)
-    double gridPixels(double extent) const;
+    // Couleur autour de l'image : 0 par défaut, 1 noir, 2 à 4 gris foncé, moyen, clair, 5 personnalisée ; une par mode
+    // d'écran (standard, plein écran avec menus, plein écran), et une pour les documents à plans de travail
+    std::array<int, 4> pasteboard{0, 0, 1, 0};
+    std::array<QColor, 4> pasteboardCustom{QColor(40, 40, 40), QColor(40, 40, 40), QColor(40, 40, 40), QColor(40, 40, 40)};
+    QColor pasteboardColor(int slot) const;
+    // Pas de la grille en pixels d'un document de dpi pixels par pouce (pourcentage : du côté extent)
+    double gridPixels(double extent, double dpi = 72) const;
+    // Texte (valeurs de départ de PhotoCraft)
+    bool textAutoSize = true;     // corps d'un nouveau texte d'après le zoom
+    bool textEscCommits = true;   // Échap valide le texte
+    bool textPlaceholder = true;  // un nouveau calque de texte commence par un texte de substitution
+    bool textAlternates = false;  // volet des variantes de glyphe d'un caractère sélectionné
+    // Pixels du document dans une unité (mêmes valeurs que gridUnit)
+    static double unitPixels(int unit, double extent, double dpi);
+
+    static QStringList unitNames();
+    static int unitDecimals(int unit);
 
     static Preferences load();
     void save() const;
     bool operator==(const Preferences&) const = default;
+};
+
+// Le damier de transparence de la vue et des vignettes, suivant les préférences appliquées
+struct Checkerboard {
+    int cell = 8; // côté d'une case, en pixels d'écran ; 0 : pas de damier, la transparence est blanche
+    QColor light{255, 255, 255}, dark{204, 204, 204};
+    bool operator==(const Checkerboard&) const = default;
+    static Checkerboard from(const Preferences& prefs);
+    static Checkerboard current;
+    // Remplit r, la première case (claire) à son coin ; cases de side pixels
+    void paint(QPainter& p, const QRect& r, int side = 6) const;
 };
 
 // Identifiants des commandes Edition › Préférences, dans l'ordre des pages.

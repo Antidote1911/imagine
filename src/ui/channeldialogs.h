@@ -2,6 +2,7 @@
 // sélection…, et Options de couche (double-clic sur la vignette d'une couche alpha).
 #pragma once
 
+#include "core/applyimage.h"
 #include "core/channels.h"
 #include "core/mask.h"
 
@@ -10,7 +11,9 @@
 #include <QStringList>
 
 #include <optional>
+#include <vector>
 
+class QComboBox;
 class QWidget;
 
 struct SaveSelection {
@@ -29,6 +32,23 @@ struct LoadSelection {
 std::optional<LoadSelection> askLoadSelection(QWidget* parent, const QStringList& sources, bool hasSelection);
 
 std::optional<img::AlphaChannel> askChannelOptions(QWidget* parent, const img::AlphaChannel& start);
+// Nouvelle couche de ton direct… : le nom, la couleur et la densité de l'encre
+std::optional<img::AlphaChannel> askNewSpotChannel(QWidget* parent, const img::AlphaChannel& start);
+
+// Noms des couches de couleur d'un mode (RVB, CMJN, Lab ; un seul nom pour les autres), et de la couche composite
+QStringList colorChannelNames(img::ColorMode mode);
+// Couches d'une source (Appliquer une image, Opérations et leur « Masque… »), chacune avec son numéro de core/applyimage.h ;
+// garde la couche choisie si elle existe encore. layer −1 : Fusionné
+enum class SourceList { Image, Gray, Weight }; // Image : la composite en couleurs ; Gray : en gris ; Weight : sans la transparence
+void fillSourceChannels(QComboBox* box, const img::Document& doc, int layer, SourceList list);
+QString compositeChannelName(img::ColorMode mode);
+
+// Fusionner les couches… : le mode, et le document en niveaux de gris de chaque couche (index dans documents)
+struct MergeChannels {
+    img::ColorMode mode = img::ColorMode::Rgb;
+    std::vector<int> picks;
+};
+std::optional<MergeChannels> askMergeChannels(QWidget* parent, const QStringList& documents);
 
 // Options d'affichage du masque de fusion (menu du clic droit sur sa vignette) : couleur et opacité (%) de la
 // surimpression

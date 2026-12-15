@@ -9,6 +9,7 @@
 #include <QWidget>
 
 #include <optional>
+#include <vector>
 
 class QComboBox;
 class QLabel;
@@ -36,9 +37,13 @@ private:
     bool stale_ = false; // compte à refaire quand le panneau se montrera
     void updateStats();
     int levelAt(double x) const;
+    void listChannels(img::ColorMode mode); // entrées du menu Couche d'un mode
+    const std::array<uint32_t, 256>& shownBins() const;
 
     QPointer<Session> session_;
     img::Histogram hist_;
+    std::vector<int> entries_; // couche de l'histogramme de chaque entrée ; −1 : Couleurs
+    img::ColorMode mode_ = img::ColorMode::Rgb;
     QComboBox *channel_, *source_;
     QWidget* graph_;
     QLabel *mean_, *dev_, *median_, *pixels_, *level_, *count_, *percent_, *cache_;

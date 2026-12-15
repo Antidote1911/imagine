@@ -1,0 +1,85 @@
+// Enregistrement d'un document en PDF (Fichier › Enregistrer sous, Enregistrer une copie), porté de PhotoCraft
+// (crates/io/src/pdf.rs et l'écrivain de craft-pdf) : une page par image aplatie sur du blanc, par-dessus laquelle les
+// calques simples du haut restent des tracés et du texte que l'on peut sélectionner. Le texte visible est fait de
+// contours ; la sélection vient d'une police Type 3 vide avec sa table ToUnicode.
+#pragma once
+
+#include "layer.h"
+
+#include <array>
+#include <cstdint>
+#include <optional>
+#include <set>
+#include <string>
+#include <vector>
+
+namespace img {
+
+struct PdfPathElement {
+    enum class Kind : uint8_t { Move, Line, Cubic, Close };
+    Kind kind = Kind::Close;
+    std::array<double, 6> p{};
+};
+
+struct PdfStroke {
+    std::array<double, 3> color{};
+    double width = 1;
+    int cap = 0, join = 0; // numéros du PDF
+    double miterLimit = 10;
+    std::vector<double> dashes;
+    double dashOffset = 0;
+};
+
+struct PdfPath {
+    std::vector<PdfPathElement> elements;
+    std::optional<std::array<double, 3>> fill;
+    bool evenOdd = false;
+    std::optional<PdfStroke> stroke;
+};
+
+// Un morceau de texte invisible, que l'on peut sélectionner et copier
+struct PdfSelection {
+    std::u32string text;
+    std::array<double, 6> matrix{}; // un caractère : un demi de large, de -0,25 à 1 de haut
+    int line = 0; // les morceaux d'une même ligne vont dans le même objet texte
+};
+
+// Un calque gardé en vecteurs : ses tracés, puis son texte sélectionnable (pixels du document, y vers le bas)
+struct PdfVectorLayer {
+    std::vector<PdfPath> paths;
+    std::vector<PdfSelection> selection;
+};
+
+struct PdfImagePage {
+    int width = 0, height = 0;         // pixels
+    double dpi = 72;                   // la page mesure pixels / dpi × 72 points
+    std::vector<uint8_t> rgb;          // 8 bits, ligne après ligne
+    std::string label;                 // étiquette de page (UTF-8) ; vide : le numéro
+    std::vector<PdfVectorLayer> vectors; // du bas vers le haut
+};
+
+// Police de sélection : au plus 255 caractères différents
+class PdfSelectionFont {
+public:
+    static constexpr size_t kMaxChars = 255;
+    void add(const std::u32string& text) { chars_.insert(text.begin(), text.end()); }
+    size_t size() const { return chars_.size(); }
+    std::optional<std::string> encode(const std::u32string& text) const; // codes en hexadécimal
+    std::array<std::string, 3> objects(size_t first) const;              // police, caractère vide, table ToUnicode
+private:
+    std::set<char32_t> chars_;
+};
+
+std::u32string utf32(const std::string& utf8);
+
+// Le document PDF, ou vide si une page est vide ou si un nombre n'est pas fini. xmp : paquet de métadonnées (vide :
+// aucun)
+std::string documentPdf(const std::vector<PdfImagePage>& pages, const std::string& xmp);
+
+// Un calque dont l'aspect ne dépend que de lui : visible, Normal, à 100 %, sans masque, écrêtage, effet ni fusion
+// avancée. Seuls ces calques peuvent rester en vecteurs, en haut de la pile
+bool pdfPlainLayer(const Layer& l);
+// Calque de forme représentable : un seul sous-tracé fermé, fond uni, contour centré et opaque
+std::optional<PdfPath> pdfShape(const Layer& l);
+
+} // namespace img

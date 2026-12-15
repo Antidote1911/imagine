@@ -21,7 +21,7 @@ const std::vector<ArtboardPreset>& artboardPresets()
     return presets;
 }
 
-int makeArtboard(Document& doc, Rect rect, Artboard board, std::string name, bool takeBackground)
+int makeArtboard(Document& doc, Rect rect, Artboard board, std::string name, bool takeBackground, bool bySteps)
 {
     board.rect = rect;
     bool first = true;
@@ -49,7 +49,8 @@ int makeArtboard(Document& doc, Rect rect, Artboard board, std::string name, boo
     for (Layer& l : layers) l.selected = false;
     const int at = static_cast<int>(layers.size()) - 1;
     doc.restore(std::move(layers), at, doc.selection());
-    fitCanvasToArtboards(doc);
+    if (bySteps) growCanvasBySteps(doc);
+    else fitCanvasToArtboards(doc);
     return at;
 }
 
@@ -61,6 +62,53 @@ std::pair<int, int> fitCanvasToArtboards(Document& doc)
     if (all == doc.bounds()) return {0, 0};
     cropDocument(doc, all, false);
     return {-all.x, -all.y};
+}
+
+Rect artboardArea(const Document& doc)
+{
+    Rect all;
+    for (const Layer& l : doc.layers())
+        if (l.artboard) all = all.united(l.artboard->rect);
+    all = all.intersected(doc.bounds());
+    return all.empty() || all == doc.bounds() ? Rect{} : all;
+}
+
+std::pair<int, int> growCanvasBySteps(Document& doc, const std::vector<Rect>& layers)
+{
+    Rect all = doc.bounds();
+    for (const Layer& l : doc.layers())
+        if (l.artboard) all = all.united(l.artboard->rect);
+    for (const Rect& r : layers) all = all.united(r);
+    const int w = doc.width(), h = doc.height();
+    const int left = all.x < 0 ? std::max(w, -all.x) : 0, right = all.right() > w ? std::max(w, all.right() - w) : 0;
+    const int top = all.y < 0 ? std::max(h, -all.y) : 0, bottom = all.bottom() > h ? std::max(h, all.bottom() - h) : 0;
+    // Au-delà du plus grand canevas, l'étendue exacte
+    if (static_cast<int64_t>(left) + w + right <= 300000 && static_cast<int64_t>(top) + h + bottom <= 300000)
+        all = {-left, -top, left + w + right, top + h + bottom};
+    if (all == doc.bounds()) return {0, 0};
+    cropDocument(doc, all, false);
+    return {-all.x, -all.y};
+}
+
+bool canMakeArtboardFromGroup(const Document& doc)
+{
+    const Layer* a = doc.activeLayer();
+    if (!a || !a->group || a->artboard || a->frame) return false;
+    const std::vector<int> chosen = doc.selectedLayers();
+    return std::count_if(chosen.begin(), chosen.end(), [&](int i) { return doc.layer(i).group && !doc.layer(i).frame; }) <= 1;
+}
+
+bool canMakeArtboardFromLayers(const Document& doc)
+{
+    int board = -1;
+    const std::vector<int> blocks = doc.selectedBlocks();
+    for (int b : blocks) {
+        if (doc.layer(b).artboard || doc.layer(b).background) return false;
+        const int in = artboardOf(doc, b);
+        if (in >= 0 && board >= 0 && in != board) return false;
+        if (in >= 0) board = in;
+    }
+    return !blocks.empty();
 }
 
 int artboardAt(const Document& doc, double x, double y)
@@ -110,9 +158,46 @@ Rect newArtboardRect(const Document& doc, int w, int h)
     return any ? Rect{right + 100, top, w, h} : Rect{0, 0, w, h};
 }
 
+namespace {
+// Les calques moved vont changer de place : un calque écrêté et sa base qui ne partent pas ensemble se séparent
+// (masques d'écrêtage de PhotoCraft)
+void releaseSplitClips(Document& doc, const std::vector<int>& moved)
+{
+    const auto moves = [&](int i) { return std::find(moved.begin(), moved.end(), i) != moved.end(); };
+    std::vector<int> parents{-1};
+    for (int i = 0; i < doc.layerCount(); ++i)
+        if (doc.layer(i).group) parents.push_back(i);
+    for (int p : parents) {
+        int base = -1;
+        for (int k : doc.childrenOf(p)) {
+            if (!doc.layer(k).clipped) base = k;
+            else if (base >= 0 && moves(k) != moves(base)) doc.layer(k).clipped = false;
+        }
+    }
+}
+
+// Les autres calques que prend Plan de travail d'après un groupe, du bas vers le haut : ceux de premier niveau
+// sélectionnés avec lui, sauf l'Arrière-plan ; aucun si le groupe est masqué ou si un autre groupe est choisi
+std::vector<int> selectedWithGroup(const Document& doc, int g)
+{
+    std::vector<int> others;
+    if (!doc.layer(g).visible) return others;
+    for (int i : doc.selectedLayers()) {
+        if (i == g) continue;
+        if (doc.layer(i).group) return {};
+        if (doc.depth(i) == 0 && !doc.layer(i).background) others.push_back(i);
+    }
+    return others;
+}
+} // namespace
+
 int artboardFromGroup(Document& doc, int g, Artboard board)
 {
     if (g < 0 || g >= doc.layerCount() || !doc.layer(g).group || doc.layer(g).artboard || doc.layer(g).frame) return -1;
+    const bool chosen = g == doc.active() || doc.isSelected(g);
+    std::vector<uint64_t> others;
+    if (chosen)
+        for (int i : selectedWithGroup(doc, g)) others.push_back(doc.layer(i).uid);
     // Un groupe imbriqué sort au premier niveau, juste au-dessus de son ancêtre de premier niveau
     if (doc.depth(g) > 0) {
         int top = g;
@@ -123,6 +208,13 @@ int artboardFromGroup(Document& doc, int g, Artboard board)
     }
     Rect rect;
     if (doc.layer(g).visible) rect = shownBounds(doc, g);
+    const auto taken = [&](const Layer& l) { return std::find(others.begin(), others.end(), l.uid) != others.end(); };
+    std::vector<int> moved;
+    for (int i = 0; i < doc.layerCount(); ++i)
+        if (taken(doc.layer(i))) {
+            moved.push_back(i);
+            if (doc.layer(i).visible) rect = rect.united(shownBounds(doc, i));
+        }
     if (rect.empty()) {
         // Sans contenu : le canevas, ou la place à droite du plan le plus haut
         rect = doc.bounds();
@@ -133,6 +225,27 @@ int artboardFromGroup(Document& doc, int g, Artboard board)
                 break;
             }
     }
+    if (!moved.empty()) {
+        releaseSplitClips(doc, moved);
+        // Ceux d'au-dessous du groupe sous ses calques, ceux d'au-dessus par-dessus, dans leur ordre
+        const int start = doc.subtreeStart(g);
+        std::vector<Layer> under, below, inside, above, rest;
+        for (int i = 0; i < doc.layerCount(); ++i) {
+            Layer l = doc.layer(i);
+            if (taken(l)) {
+                l.depth = 1;
+                l.selected = false;
+                (i < g ? below : above).push_back(std::move(l));
+            } else {
+                (i < start ? under : i < g ? inside : rest).push_back(std::move(l));
+            }
+        }
+        for (std::vector<Layer>* part : {&below, &inside, &above, &rest})
+            under.insert(under.end(), std::make_move_iterator(part->begin()), std::make_move_iterator(part->end()));
+        const uint64_t uid = doc.layer(g).uid;
+        g = static_cast<int>(std::find_if(under.begin(), under.end(), [uid](const Layer& l) { return l.uid == uid; }) - under.begin());
+        doc.restore(std::move(under), g, doc.selection());
+    }
     Layer& l = doc.layer(g);
     board.rect = rect;
     l.artboard = board;
@@ -140,18 +253,19 @@ int artboardFromGroup(Document& doc, int g, Artboard board)
     l.blend = BlendMode::PassThrough;
     l.opacity = 255;
     doc.setActive(g);
-    fitCanvasToArtboards(doc);
+    growCanvasBySteps(doc);
     return doc.active();
 }
 
 int artboardFromLayers(Document& doc, std::string name, int w, int h, Artboard board)
 {
+    if (!canMakeArtboardFromLayers(doc)) return -1;
     const std::vector<int> blocks = doc.selectedBlocks();
-    if (blocks.empty()) return -1;
     Rect bounds;
+    bool nested = false;
     for (int b : blocks) {
-        if (artboardOf(doc, b) >= 0 || doc.layer(b).background) return -1;
         bounds = bounds.united(shownBounds(doc, b));
+        nested = nested || artboardOf(doc, b) >= 0;
     }
     if (bounds.empty()) bounds = doc.bounds();
     // Une taille choisie est centrée sur les calques, la demi-pixel arrondie à droite et en bas (PhotoCraft)
@@ -160,17 +274,20 @@ int artboardFromLayers(Document& doc, std::string name, int w, int h, Artboard b
     board.rect = {centred(bounds.x, bounds.w, bw), centred(bounds.y, bounds.h, bh), bw, bh};
     std::vector<Layer> before = doc.layers();
     const int active = doc.active();
+    releaseSplitClips(doc, blocks);
     int g = doc.groupSelected(std::move(name));
-    if (g < 0) return -1;
-    // Un plan de travail est toujours au premier niveau
-    if (doc.depth(g) > 0) {
+    // Un plan de travail est toujours au premier niveau : en haut de la pile, ou à la place du calque le plus haut
+    // choisi (au-dessus du plan qu'il quitte) quand des calques sortent d'un plan de travail (PhotoCraft)
+    if (g >= 0) {
         int top = g;
         while (doc.parentOf(top) >= 0) top = doc.parentOf(top);
-        g = doc.moveSubtree(g, top + 1 - (g - doc.subtreeStart(g) + 1), 0);
-        if (g < 0) {
-            doc.restore(std::move(before), active, doc.selection());
-            return -1;
-        }
+        if (!nested) top = doc.layerCount() - 1;
+        while (top + 1 < doc.layerCount() && doc.layer(top + 1).clipped) ++top;
+        if (top != g) g = doc.moveSubtree(g, top + 1 - (g - doc.subtreeStart(g) + 1), 0);
+    }
+    if (g < 0) {
+        doc.restore(std::move(before), active, doc.selection());
+        return -1;
     }
     Layer& l = doc.layer(g);
     l.artboard = board;
@@ -207,6 +324,56 @@ std::vector<uint8_t> renderArtboard(const Document& doc, int b, bool overlapping
     return out;
 }
 
+Document artboardDocument(const Document& doc, int b, bool overlapping, const std::string& backgroundName)
+{
+    const Rect rect = doc.layer(b).artboard->rect;
+    std::vector<Layer> out;
+    for (int i = doc.subtreeStart(b); i <= b; ++i) out.push_back(doc.layer(i));
+    out.back().visible = true;
+    for (int k : doc.childrenOf(-1)) {
+        const Layer& above = doc.layer(k);
+        if (!overlapping || k <= b || !above.artboard || !above.visible) continue;
+        const Artboard board = *above.artboard;
+        const Rect overlap = board.rect.intersected(rect);
+        if (overlap.empty()) continue;
+        Layer group = above;
+        group.artboard.reset();
+        // Un groupe qui a ses propres réglages les garde, dans un groupe ordinaire : le fond n'en dépend pas
+        const bool plain = group.blend == BlendMode::PassThrough && group.opacity == 255 && group.fillOpacity == 255 && !group.mask && !group.vmask && !group.style;
+        if (board.background != Artboard::Background::Transparent) {
+            Layer fill;
+            fill.name = backgroundName;
+            if (const size_t at = fill.name.find("%1"); at != std::string::npos) fill.name.replace(at, 2, above.name);
+            fill.depth = 1;
+            fill.pixels.fillRect(overlap, board.fill());
+            out.push_back(std::move(fill));
+        }
+        for (int i = doc.subtreeStart(k); i < k; ++i) {
+            out.push_back(doc.layer(i));
+            out.back().depth += plain ? 0 : 1;
+        }
+        Layer outer = group;
+        if (!plain) {
+            group.depth = 1;
+            group.clipped = false;
+            out.push_back(std::move(group));
+            outer = Layer();
+            outer.name = above.name;
+            outer.group = true;
+            outer.blend = BlendMode::PassThrough;
+        }
+        outer.mask.emplace(uint8_t{0}); // ce qui dépasse du plan reste caché
+        outer.mask->pixels.fillRect(board.rect, {255, 255, 255, 255});
+        out.push_back(std::move(outer));
+    }
+    Document one = doc;
+    one.channels.clear();
+    one.comps = {};
+    one.restore(std::move(out), b - doc.subtreeStart(b));
+    cropDocument(one, rect, false);
+    return one;
+}
+
 std::vector<std::string> artboardFileNames(const Document& doc, const std::vector<int>& boards, const std::string& prefix, bool spaceToDash)
 {
     std::vector<std::string> names;
@@ -236,6 +403,92 @@ bool guideIn(const Guide& g, const Rect& r)
     return g.vertical ? g.position > r.x && g.position < r.x + r.w : g.position > r.y && g.position < r.y + r.h;
 }
 } // namespace
+
+bool autoNest(Document& doc, const std::vector<int>& moved)
+{
+    struct Board {
+        int at;
+        Rect rect;
+    };
+    std::vector<Board> boards; // visibles, du haut vers le bas
+    for (int i = doc.layerCount() - 1; i >= 0; --i)
+        if (const Layer& l = doc.layer(i); l.artboard && l.visible) boards.push_back({i, l.artboard->rect});
+    if (std::none_of(doc.layers().begin(), doc.layers().end(), [](const Layer& l) { return l.artboard.has_value(); })) return false;
+    const auto isMoved = [&](int i) { return std::find(moved.begin(), moved.end(), i) != moved.end(); };
+    const auto closed = [&](int b) { return (doc.layer(b).locks & LockAll) != 0; };
+    const auto area = [](const Rect& r) { return r.empty() ? int64_t{0} : static_cast<int64_t>(r.w) * r.h; };
+    const auto byArea = [&](const std::vector<Board>& among, const Rect& b) {
+        int best = -1;
+        int64_t most = 0;
+        for (const Board& x : among)
+            if (const int64_t on = area(x.rect.intersected(b)); on * 10 > area(b) && on > most) best = x.at, most = on;
+        return best;
+    };
+    std::vector<Board> takers; // plans déplacés, qui prennent les calques libres
+    for (const Board& b : boards)
+        if (isMoved(b.at) && !closed(b.at)) takers.push_back(b);
+    const auto lockedAll = [&](int i) {
+        for (int k = i; k >= 0; k = doc.parentOf(k))
+            if (doc.layer(k).locks & LockAll) return true;
+        return false;
+    };
+    std::vector<std::pair<uint64_t, int>> plan; // calque (uid), plan qui le prend (rang, ou −1)
+    for (int i = 0; i < doc.layerCount(); ++i) {
+        const Layer& l = doc.layer(i);
+        const bool own = isMoved(i);
+        if (l.artboard || l.background || (!own && (l.depth > 0 || takers.empty()))) continue;
+        if (own && std::any_of(moved.begin(), moved.end(), [&](int k) { return k > i && doc.subtreeStart(k) <= i; })) continue; // son groupe le porte
+        // Un calque écrêté va où va sa base
+        if (l.clipped) {
+            int base = i - 1;
+            while (base >= 0 && doc.layer(base).depth >= l.depth && (doc.layer(base).depth > l.depth || doc.layer(base).clipped)) --base;
+            if (base >= 0 && doc.layer(base).depth == l.depth) continue;
+        }
+        const Rect b = shownBounds(doc, i);
+        if (b.empty()) continue;
+        const int from = artboardOf(doc, i);
+        int to = -1;
+        if (own) {
+            const bool touches = from >= 0 && !doc.layer(from).artboard->rect.intersected(b).empty();
+            if (touches && !doc.layer(from).visible) continue;
+            const int cx = b.x + b.w / 2, cy = b.y + b.h / 2;
+            const auto under = std::find_if(boards.begin(), boards.end(), [&](const Board& x) { return x.rect.contains(cx, cy); });
+            to = under != boards.end() ? under->at : touches ? from : byArea(boards, b);
+            if (to >= 0 && closed(to)) to = touches ? from : -1;
+        } else {
+            to = byArea(takers, b);
+        }
+        if (to == from) continue;
+        std::vector<int> group{i};
+        for (int k = i + 1; !l.clipped && k < doc.layerCount() && doc.layer(k).depth >= l.depth; ++k) {
+            if (doc.layer(k).depth > l.depth) continue; // l'intérieur d'un groupe écrêté
+            if (!doc.layer(k).clipped) break;
+            group.push_back(k);
+        }
+        if (std::any_of(group.begin(), group.end(), lockedAll)) continue;
+        for (int k : group) plan.emplace_back(doc.layer(k).uid, to >= 0 ? to : -1);
+    }
+    if (plan.empty()) return false;
+    const uint64_t active = doc.activeLayer()->uid;
+    std::vector<std::pair<uint64_t, uint64_t>> byUid;
+    for (const auto& [uid, to] : plan) byUid.emplace_back(uid, to >= 0 ? doc.layer(to).uid : 0);
+    std::vector<Layer> layers = doc.layers();
+    const auto find = [&](uint64_t uid) { return std::find_if(layers.begin(), layers.end(), [&](const Layer& l) { return l.uid == uid; }); };
+    for (const auto& [uid, to] : byUid) {
+        const auto last = find(uid);
+        auto first = last;
+        while (first != layers.begin() && std::prev(first)->depth > last->depth) --first;
+        std::vector<Layer> block(std::make_move_iterator(first), std::make_move_iterator(std::next(last)));
+        layers.erase(first, std::next(last));
+        const auto board = to ? find(to) : layers.end();
+        const int shift = (to ? board->depth + 1 : 0) - block.back().depth;
+        for (Layer& l : block) l.depth += shift;
+        layers.insert(board, std::make_move_iterator(block.begin()), std::make_move_iterator(block.end()));
+    }
+    const int at = static_cast<int>(find(active) - layers.begin());
+    doc.restore(std::move(layers), at, doc.selection());
+    return true;
+}
 
 bool isArtboardGuide(const Document& doc, const Guide& g)
 {

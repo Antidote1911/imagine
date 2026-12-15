@@ -70,9 +70,20 @@ struct Buf {
 
 // ---------------------------------------------------------------- fusion
 
+// Effets d'un document qui n'est pas en RVB 8 bits : ses règles de fusion, pour la durée d'une peinture
+thread_local const EffectPaint* exactPaint = nullptr;
+struct ExactScope {
+    const EffectPaint* saved = exactPaint;
+    explicit ExactScope(const EffectPaint* p) { exactPaint = p; }
+    ~ExactScope() { exactPaint = saved; }
+    ExactScope(const ExactScope&) = delete;
+    ExactScope& operator=(const ExactScope&) = delete;
+};
+
 // La source s (alpha déjà dosé) sur b, dans ce mode (couleurs non prémultipliées, PhotoCraft psblend::composite)
 Px compositePx(BlendMode mode, const Px& b, const Px& s)
 {
+    if (exactPaint) return compositeExact(mode, b, s, 1, exactPaint->space);
     const float as = s[3], ab = b[3];
     if (as <= 0) return b;
     const float ar = as + ab - as * ab;
@@ -374,14 +385,15 @@ Map localCoverage(const Map& s)
 }
 
 // Distance au chanfrein pour les contours intérieurs et centrés
-std::vector<float> strokeInsideDistance(const Map& s)
+// raster : l'intérieur translucide d'un calque de pixels prend aussi le contour
+std::vector<float> strokeInsideDistance(const Map& s, bool raster = true)
 {
     std::vector<float> seeds = localCoverage(s).v;
     for (size_t i = 0; i < seeds.size(); ++i) seeds[i] = !inside(s.v[i]) ? 0.f : seeds[i] < 1 - kInsideEps ? seeds[i] : kChamferInf;
     std::vector<float> d = chamferFrom(std::move(seeds), s.w, s.h);
     for (size_t i = 0; i < d.size(); ++i) {
         const float a = s.v[i];
-        d[i] = !inside(a) ? -0.5f : (a < 1 && d[i] > 1) ? 0.f : d[i] - 0.5f;
+        d[i] = !inside(a) ? -0.5f : (raster && a < 1 && d[i] > 1) ? 0.f : d[i] - 0.5f;
     }
     return d;
 }
@@ -529,9 +541,11 @@ Lut glowPaintLut(const Effect& g, bool inner)
     return out;
 }
 
-// Bruit des effets (curseur Bruit) : moucheture de la couverture (PhotoCraft, mesuré sur Photoshop)
-void addNoise(Map& m, float amount, int x0, int y0)
+// Bruit des effets (curseur Bruit) : moucheture de la couverture (PhotoCraft, mesuré sur Photoshop) ; innerGlow : la
+// lueur interne depuis le bord, dont les pixels gardés s'éclaircissent aussi
+void addNoise(Map& m, float amount, int x0, int y0, bool innerGlow = false)
 {
+    if (innerGlow && amount > 0) amount = std::sqrt(amount);
     if (!std::isfinite(amount) || amount <= 0) return;
     for (int y = 0; y < m.h; ++y)
         for (int x = 0; x < m.w; ++x) {
@@ -543,7 +557,7 @@ void addNoise(Map& m, float amount, int x0, int y0)
                 continue;
             }
             const float kill = std::min(amount * (1 - v) * (0.22f + 0.024f / v), 1.f);
-            v = n < kill ? 0.f : std::clamp(v * (1 + 2 * amount * n), 0.f, 1.f);
+            v = n < kill ? 0.f : std::clamp(v * (1 + amount * (2 * n - (innerGlow ? v : 0.f))), 0.f, 1.f);
         }
 }
 
@@ -607,19 +621,40 @@ Map shadowMap(const Map& shape, const Effect& s, const GlobalLight& light, bool 
     return m;
 }
 
+// Lueur externe Précise : décalage par unité d'alpha manquant dans la forme, pour les seuls réglages mesurés
+float preciseAlphaScale(const Effect& g, bool inner)
+{
+    const bool measured = !inner && g.precise && g.size == 5 && g.spread == 0 && g.range == 0.5f && g.contour.linear() && !g.antiAlias && g.noise == 0 &&
+                          g.fill == FxFill::Color && g.blend == BlendMode::Normal;
+    return measured ? 1.045f : 0.f;
+}
+
+// Part de ce décalage : entière si aucun voisin n'est plus opaque, nulle dès un huitième d'alpha de plus
+float glowAlphaWeight(const Map& shape, int x, int y, float alpha)
+{
+    float hi = alpha;
+    for (int dy = -1; dy <= 1; ++dy)
+        for (int dx = -1; dx <= 1; ++dx) hi = std::max(hi, shape.get(x + dx, y + dy));
+    const float t = std::clamp((hi - alpha) / 0.125f, 0.f, 1.f);
+    return 1 - t * t * (3 - 2 * t);
+}
+
 Map glowMap(const Map& shape, const Effect& g, bool inner, int ox, int oy)
 {
-    const Map src = inner ? shape.mapped([](float a) { return 1 - a; }) : shape;
+    Map src = inner ? shape.mapped([](float a) { return 1 - a; }) : shape;
+    if (const float aa = inner || g.precise ? 0.f : aaShift(g.antiAlias, g.contour, g.size, g.spread); aa < 0) src = src.shifted(aa, aa, 0);
     Map m;
     if (!g.precise && inner && !g.center && g.size == 1 && g.spread == 0) {
         m = src;
         sizeOneBlur(m);
     } else if (g.precise) {
         const std::vector<float> d = inner ? distInside(shape) : distOutside(src, Metric::Euclidean);
-        const float solid = g.size * g.spread, soft = std::max(g.size + 1 - solid, 1e-3f);
+        const float solid = g.size * g.spread, soft = std::max(g.size + 1 - solid, 1e-3f), alphaScale = preciseAlphaScale(g, inner);
         m = Map(shape.w, shape.h, 0);
         for (size_t i = 0; i < d.size(); ++i) {
-            const float di = d[i] + 0.5f;
+            float di = d[i] + 0.5f;
+            if (const float a = shape.v[i]; alphaScale > 0 && di == 0 && a > 0 && a < 1)
+                di = (1 - a) * alphaScale * glowAlphaWeight(shape, static_cast<int>(i % static_cast<size_t>(shape.w)), static_cast<int>(i / static_cast<size_t>(shape.w)), a);
             m.v[i] = di <= solid ? 1.f : 0.5f * std::clamp(1 - (di - solid) / soft, 0.f, 1.f);
         }
     } else {
@@ -630,8 +665,7 @@ Map glowMap(const Map& shape, const Effect& g, bool inner, int ox, int oy)
     }
     m = applyLut(std::move(m), glowPaintLut(g, inner));
     if (inner && g.center) m = m.mapped([](float v) { return 1 - v; });
-    const bool measured = inner && !g.precise && !g.center;
-    addNoise(m, measured && g.noise > 0 ? std::sqrt(g.noise) : g.noise, ox, oy);
+    addNoise(m, g.noise, ox, oy, inner && !g.precise && !g.center);
     if (inner)
         for (size_t i = 0; i < m.v.size(); ++i) m.v[i] *= shape.v[i];
     return m;
@@ -705,19 +739,26 @@ float bevelChiselH(BevelPaint paint, float size, float din, float dout, bool sof
 
 // Contexte des motifs : origine du motif lié au calque
 struct PatternPlace {
-    float ax = 0, ay = 0, scale = 1;
+    float ax = 0, ay = 0, scale = 1, angle = 0;
 };
 
-// Couleur non prémultipliée d'un motif au point (x, y) du document
-Px patternAt(const Pattern& p, const PatternPlace& place, float x, float y)
-{
-    if (!p.valid()) return {0, 0, 0, 0};
-    const float s = std::max(place.scale, 0.01f);
-    const int px = static_cast<int>(std::floor((x - place.ax) / s)), py = static_cast<int>(std::floor((y - place.ay) / s));
-    const Rgba8 c = p.at(px, py);
-    if (c.a == 0) return {0, 0, 0, 0};
-    return {c.r / static_cast<float>(c.a), c.g / static_cast<float>(c.a), c.b / static_cast<float>(c.a), c.a / 255.f};
-}
+// Couleurs non prémultipliées d'un motif, aux points du document
+struct PatternPaint {
+    const Pattern& pattern;
+    PatternPlace place;
+    std::optional<PatternTile> sampler;
+    PatternPaint(const Pattern& p, const PatternPlace& at) : pattern(p), place(at)
+    {
+        if (p.valid()) sampler.emplace(p.rgba, p.width, p.height, at.scale, at.angle);
+    }
+    Px at(float x, float y) const
+    {
+        if (!sampler) return {0, 0, 0, 0};
+        const std::array<float, 4> c = sampler->at(x - place.ax, y - place.ay);
+        if (c[3] <= 0) return {0, 0, 0, 0};
+        return {c[0] / c[3], c[1] / c[3], c[2] / c[3], std::min(c[3], 1.f)};
+    }
+};
 
 Map bevelHeight(const Map& shape, const Effect& b, const BevelGeom& g, Rect rect, const PatternPlace& place)
 {
@@ -745,9 +786,10 @@ Map bevelHeight(const Map& shape, const Effect& b, const BevelGeom& g, Rect rect
     if (b.texture && b.pattern.valid()) {
         const float unit = std::abs(b.depth) > 1e-6f ? std::max(std::abs(g.depth / b.depth), 1e-3f) : std::max(g.width, 1.f);
         const float k = b.textureDepth / unit;
+        const PatternPaint texture(b.pattern, place);
         for (int y = 0; y < h.h; ++y)
             for (int x = 0; x < h.w; ++x) {
-                const Px p = patternAt(b.pattern, place, rect.x + x + 0.5f, rect.y + y + 0.5f);
+                const Px p = texture.at(rect.x + x + 0.5f, rect.y + y + 0.5f);
                 const float l = (0.299f * p[0] + 0.587f * p[1] + 0.114f * p[2]) * p[3];
                 h.v[static_cast<size_t>(y) * h.w + x] += k * (b.textureInvert ? 1 - l : l);
             }
@@ -807,20 +849,38 @@ std::pair<std::vector<Map>, BevelPaint> bevelMaps(const Map& shape, const Effect
 
 // ---------------------------------------------------------------- peinture
 
-// Couleur d'un dégradé à la position t (0 à 1), arrêts de couleur de f
-Rgb gradientColor(const FillContent& f, float t)
-{
-    if (f.stops.empty()) return {t, t, t};
-    if (t <= f.stops.front().first) return f.stops.front().second;
-    for (size_t k = 1; k < f.stops.size(); ++k)
-        if (t <= f.stops[k].first) {
-            const auto& [p0, c0] = f.stops[k - 1];
-            const auto& [p1, c1] = f.stops[k];
-            const float u = p1 > p0 ? (t - p0) / (p1 - p0) : 0;
-            return {c0[0] + (c1[0] - c0[0]) * u, c0[1] + (c1[1] - c0[1]) * u, c0[2] + (c1[2] - c0[2]) * u};
+// Le dégradé d'un effet tel que Photoshop l'affiche : méthode, lissage et milieux appliqués, transparence comprise
+struct EffectRamp {
+    std::vector<std::pair<float, Rgb>> stops;
+    std::vector<std::pair<float, float>> opacity;
+    explicit EffectRamp(const FillContent& f)
+        : stops(bakeGradientColors(f.stops, f.midpoints, f.smoothness, f.method)), opacity(bakeGradientOpacity(f.opacity, f.opacityMidpoints, f.smoothness, f.method))
+    {
+    }
+    Px at(float t) const
+    {
+        Px c{t, t, t, 1};
+        if (!stops.empty()) {
+            const auto [k, u] = find(stops, t);
+            for (size_t i = 0; i < 3; ++i) c[i] = stops[k].second[i] + (stops[k + (u > 0)].second[i] - stops[k].second[i]) * u;
         }
-    return f.stops.back().second;
-}
+        if (!opacity.empty()) {
+            const auto [k, u] = find(opacity, t);
+            c[3] = opacity[k].second + (opacity[k + (u > 0)].second - opacity[k].second) * u;
+        }
+        return c;
+    }
+
+private:
+    // L'arrêt avant t, et la place de t (0 à 1) vers le suivant
+    template <class T> static std::pair<size_t, float> find(const std::vector<std::pair<float, T>>& v, float t)
+    {
+        if (!(t > v.front().first)) return {0, 0};
+        for (size_t k = 1; k < v.size(); ++k)
+            if (t <= v[k].first) return {k - 1, v[k].first > v[k - 1].first ? (t - v[k - 1].first) / (v[k].first - v[k - 1].first) : 0};
+        return {v.size() - 1, 0};
+    }
+};
 
 // color(i) × couverture m dans dst, dans ce mode, à cette opacité
 template <class F> void paint(Buf& dst, const Map& m, F color, BlendMode blend, float opacity)
@@ -848,37 +908,62 @@ void paintColor(Buf& dst, const Map& m, const Rgb& c, BlendMode blend, float opa
 void paintFill(Buf& dst, const Map& m, const Effect& e, FxFill fill, Rect frame, const PatternPlace& place, BlendMode blend, float opacity)
 {
     const int w = std::max(dst.rect.w, 1);
+    const bool overlay = e.kind == FxKind::GradientOverlay;
     switch (fill) {
     case FxFill::Color: paintColor(dst, m, e.color, blend, opacity); return;
-    case FxFill::Gradient:
+    case FxFill::Gradient: {
+        const EffectRamp ramp(e.gradient);
         paint(dst, m,
               [&](size_t i) {
-                  const float x = dst.rect.x + static_cast<int>(i % w) + 0.5f, y = dst.rect.y + static_cast<int>(i / w) + 0.5f;
-                  const Rgb c = gradientColor(e.gradient, fillGradientPosition(e.gradient, frame, x, y));
-                  return Px{c[0], c[1], c[2], 1};
-              },
-              blend, opacity);
-        return;
-    case FxFill::Pattern:
-        paint(dst, m,
-              [&](size_t i) {
-                  return patternAt(e.pattern, place, dst.rect.x + static_cast<int>(i % w) + 0.5f, dst.rect.y + static_cast<int>(i / w) + 0.5f);
+                  const int x = dst.rect.x + static_cast<int>(i % w), y = dst.rect.y + static_cast<int>(i / w);
+                  Px c = ramp.at(fillGradientPosition(e.gradient, frame, x + 0.5f, y + 0.5f, overlay));
+                  if (overlay && e.gradient.dither) { // arrondi aux niveaux, comme un calque de remplissage
+                      const float q = exactPaint ? exactPaint->quantum : 255.f;
+                      for (size_t k = 0; k < 3; ++k) {
+                          const float v = exactPaint ? std::clamp(c[k] + fillDither(x, y) / 255, 0.f, 1.f) * q : std::clamp(c[k] * 255 + fillDither(x, y), 0.f, 255.f);
+                          c[k] = q > 0 ? std::floor(v + 0.5f) / q : std::clamp(c[k] + fillDither(x, y) / 255, 0.f, 1.f);
+                      }
+                  }
+                  return c;
               },
               blend, opacity);
         return;
     }
+    case FxFill::Pattern: {
+        const PatternPaint pattern(e.pattern, place);
+        paint(dst, m,
+              [&](size_t i) {
+                  const Px p = pattern.at(dst.rect.x + static_cast<int>(i % w) + 0.5f, dst.rect.y + static_cast<int>(i / w) + 0.5f);
+                  if (!exactPaint || p[3] <= 0) return p;
+                  const Rgb c = exactPaint->color({p[0], p[1], p[2]});
+                  return Px{c[0], c[1], c[2], p[3]};
+              },
+              blend, opacity);
+        return;
+    }
+    }
 }
 
-// Lueur : un dégradé suit la lueur (position 1 − v), opaque dès la force range²
-void paintGlow(Buf& dst, const Map& m, const Effect& g, Rect frame, const PatternPlace& place)
+// Lueur : un dégradé suit la lueur (position 1 − v), opaque dès la force range² ; celui d'une lueur interne colore
+// toute la forme (whole). Variation d'une lueur externe : chaque pixel déplace sa position, dans le seul cas mesuré par
+// PhotoCraft (mode Normal, ni Grossi ni Bruit, contour linéaire)
+void paintGlow(Buf& dst, const Map& m, const Effect& g, Rect frame, const PatternPlace& place, const Map* whole = nullptr)
 {
     if (g.fill != FxFill::Gradient) return paintFill(dst, m, g, g.fill, frame, place, g.blend, g.opacity);
     const float r = std::isfinite(g.range) ? std::clamp(g.range, 0.01f, 1.f) : 1.f, gain = 1 / (r * r);
-    Map strength = m.mapped([gain](float v) { return std::min(v * gain, 1.f); });
+    const Map strength = whole ? *whole : m.mapped([gain](float v) { return std::min(v * gain, 1.f); });
+    const bool scatter = !whole && g.blend == BlendMode::Normal && g.spread <= 0 && g.noise <= 0 && g.contour.linear() && std::isfinite(g.jitter);
+    const float jitter = scatter ? std::clamp(g.jitter, 0.f, 1.f) : 0.f;
+    const int w = std::max(dst.rect.w, 1);
+    const EffectRamp ramp(g.gradient);
     paint(dst, strength,
           [&](size_t i) {
-              const Rgb c = gradientColor(g.gradient, 1 - std::clamp(m.v[i], 0.f, 1.f));
-              return Px{c[0], c[1], c[2], 1};
+              float t = 1 - std::clamp(m.v[i], 0.f, 1.f);
+              if (jitter > 0) { // axes échangés : le grain ne suit pas celui de Fondu
+                  const float n = dissolveNoise(dst.rect.y + static_cast<int>(i) / w, dst.rect.x + static_cast<int>(i) % w);
+                  t = std::clamp(t + jitter * (2 * n - 1), 0.f, 1.f);
+              }
+              return ramp.at(t);
           },
           g.blend, g.opacity);
 }
@@ -998,6 +1083,7 @@ struct Maps : EffectMaps {
     std::vector<std::vector<Map>> per;
     std::vector<BevelPaint> bevelPaint;
     std::vector<float> din, dout, doutExact; // distances au bord des contours
+    std::optional<Rect> strokeBox;           // rectangle de la forme, masques compris, où s'étend un contour en dégradé (tampons flottants)
 };
 
 } // namespace
@@ -1056,10 +1142,10 @@ Effect defaultEffect(FxKind kind)
     case FxKind::DropShadow:
     case FxKind::InnerShadow:
         e.blend = BlendMode::Multiply;
-        e.opacity = 0.75f;
+        e.opacity = kind == FxKind::DropShadow ? 0.35f : 0.75f;
         e.color = {0, 0, 0};
-        e.distance = 5;
-        e.size = 5;
+        e.distance = kind == FxKind::DropShadow ? 3 : 5;
+        e.size = kind == FxKind::DropShadow ? 7 : 5;
         break;
     case FxKind::OuterGlow:
     case FxKind::InnerGlow:
@@ -1142,6 +1228,15 @@ int effectsMargin(const LayerStyle& s)
 std::shared_ptr<const EffectMaps> computeEffectMaps(const LayerStyle& style, const GlobalLight& light, const uint8_t* content, Rect big, Rect frame,
                                                     const uint8_t* shapeOverride)
 {
+    // Forme : l'alpha du contenu
+    std::vector<float> shape(static_cast<size_t>(std::max(big.w, 0)) * static_cast<size_t>(std::max(big.h, 0)));
+    for (size_t i = 0; i < shape.size(); ++i) shape[i] = shapeOverride ? shapeOverride[i] / 255.f : toStraight(content + i * 4)[3];
+    return computeEffectMaps(style, light, std::move(shape), big, frame, {});
+}
+
+std::shared_ptr<const EffectMaps> computeEffectMaps(const LayerStyle& style, const GlobalLight& light, std::vector<float> shapeOn, Rect big, Rect frame,
+                                                    const std::function<std::array<float, 3>(const std::array<float, 3>&)>& color, bool raster)
+{
     auto M = std::make_shared<Maps>();
     M->area = big;
     const int w = big.w, h = big.h;
@@ -1162,18 +1257,20 @@ std::shared_ptr<const EffectMaps> computeEffectMaps(const LayerStyle& style, con
         c.gradient.method = GradientMethod::Classic;
         M->effects.push_back(std::move(c));
     }
+    if (color)
+        for (Effect& e : M->effects) {
+            e.color = color(e.color);
+            e.shadowColor = color(e.shadowColor);
+            for (auto& stop : e.gradient.stops) stop.second = color(stop.second);
+        }
     std::vector<const Effect*> items;
     for (const Effect& e : M->effects) items.push_back(&e);
     const PatternPlace place{static_cast<float>(frame.x), static_cast<float>(frame.y), 1};
 
-    // Forme : l'alpha du contenu
-    M->shape = Map(w, h, 0);
-    Map& shape = M->shape;
-    for (int y = 0; y < h; ++y)
-        for (int x = 0; x < w; ++x) {
-            const size_t i = static_cast<size_t>(y) * w + x;
-            shape.v[i] = shapeOverride ? shapeOverride[i] / 255.f : toStraight(content + i * 4)[3];
-        }
+    M->shape.w = w;
+    M->shape.h = h;
+    M->shape.v = std::move(shapeOn);
+    const Map& shape = M->shape;
 
     // Cartes de chaque effet
     M->per.resize(items.size());
@@ -1192,6 +1289,8 @@ std::shared_ptr<const EffectMaps> computeEffectMaps(const LayerStyle& style, con
             PatternPlace tex = place;
             tex.scale = e.patternScale;
             if (!e.link) tex.ax = tex.ay = 0;
+            tex.ax += e.phaseX;
+            tex.ay += e.phaseY;
             if (e.style == BevelStyle::StrokeEmboss) {
                 // Estampage du contour : biseau interne de la forme avec ses contours, n'ombrant que les contours
                 std::optional<Map> band;
@@ -1202,7 +1301,7 @@ std::shared_ptr<const EffectMaps> computeEffectMaps(const LayerStyle& style, con
                         const auto [inW, outW] = strokeWidths(*s);
                         if (outW > 0) strokesIn = false;
                         std::vector<float> din, dout;
-                        if (inW > 0) din = strokeInsideDistance(shape);
+                        if (inW > 0) din = strokeInsideDistance(shape, !color);
                         if (outW > 0) dout = distOutside(shape, strokeOutsideExact(outW) ? Metric::Euclidean : Metric::Chamfer);
                         Map b(w, h, 0);
                         for (size_t i = 0; i < b.v.size(); ++i)
@@ -1241,7 +1340,15 @@ std::shared_ptr<const EffectMaps> computeEffectMaps(const LayerStyle& style, con
         if (e->kind == FxKind::Stroke) strokes.push_back(e);
     std::vector<float>&din = M->din, &dout = M->dout, &doutExact = M->doutExact;
     if (!strokes.empty()) {
-        din = strokeInsideDistance(shape);
+        din = strokeInsideDistance(shape, raster);
+        if (color) {
+            int x0 = w, y0 = h, x1 = 0, y1 = 0;
+            for (int y = 0; y < h; ++y)
+                for (int x = 0; x < w; ++x)
+                    if (inside(shape.v[static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x)]))
+                        x0 = std::min(x0, x), y0 = std::min(y0, y), x1 = std::max(x1, x + 1), y1 = std::max(y1, y + 1);
+            M->strokeBox = x1 > x0 ? Rect{big.x + x0, big.y + y0, x1 - x0, y1 - y0} : big;
+        }
         bool chamfer = false, exact = false;
         for (const Effect* s : strokes)
             if (const float ow = strokeWidths(*s).second; ow > 0) (strokeOutsideExact(ow) ? exact : chamfer) = true;
@@ -1251,14 +1358,15 @@ std::shared_ptr<const EffectMaps> computeEffectMaps(const LayerStyle& style, con
     return M;
 }
 
-void paintEffects(const EffectMaps& maps, const LayerStyle& style, BlendMode layerBlend, uint8_t opacity8, uint8_t fill8, const uint8_t* content, Rect frame,
-                  Rect canvas, uint8_t* out, std::ptrdiff_t stride, Rect r, bool shapeOverride, bool blendInterior)
+namespace {
+
+// Le calque (contentBuf, sur la zone des cartes) et ses effets sur before (le dessous, sur r) : rend le résultat sur la zone
+// des cartes, avant l'opacité du calque
+Buf paintOn(const Maps& M, const LayerStyle& style, BlendMode layerBlend, float fillOpacity, const Buf& contentBuf, const Buf& before, Rect frame, Rect canvas, bool shapeOverride,
+            bool blendInterior, std::optional<Rect> gradientBox)
 {
-    const Maps& M = static_cast<const Maps&>(maps);
-    const Rect big = M.area;
+    const Rect big = M.area, r = before.rect;
     const int w = big.w, h = big.h;
-    if (w <= 0 || h <= 0 || r.empty()) return;
-    const float fillOpacity = fill8 / 255.f, layerOpacity = opacity8 / 255.f;
     std::vector<const Effect*> items;
     for (const Effect& e : M.effects) items.push_back(&e);
     // Les effets d'un même type : le premier de la liste est au-dessus, on peint donc depuis la fin
@@ -1269,20 +1377,15 @@ void paintEffects(const EffectMaps& maps, const LayerStyle& style, BlendMode lay
     const Map& shape = M.shape;
     const auto& per = M.per;
     const auto& bevelPaint = M.bevelPaint;
-    Buf contentBuf(big);
-    for (size_t i = 0; i < contentBuf.px.size(); ++i) contentBuf.px[i] = toStraight(content + i * 4);
 
     // Ce qui est dessous, sur big
-    Buf before(r), work(big);
+    Buf work(big);
     for (int y = 0; y < r.h; ++y)
-        for (int x = 0; x < r.w; ++x) {
-            const Px p = toStraight(out + y * stride + x * 4);
-            before.px[static_cast<size_t>(y) * r.w + x] = p;
-            work.px[static_cast<size_t>(y + r.y - big.y) * w + (x + r.x - big.x)] = p;
-        }
+        for (int x = 0; x < r.w; ++x) work.px[static_cast<size_t>(y + r.y - big.y) * w + (x + r.x - big.x)] = before.px[static_cast<size_t>(y) * r.w + x];
 
     // Effets extérieurs : ombres portées, puis lueurs externes
-    const float seeThrough = (layerBlend == BlendMode::Normal || layerBlend == BlendMode::Dissolve || layerBlend == BlendMode::PassThrough) ? 1 - fillOpacity : 1.f;
+    // L'ombre masquée par le calque l'est entièrement dès que le fond est sous 100 %
+    const float seeThrough = (layerBlend == BlendMode::Normal || layerBlend == BlendMode::Dissolve || layerBlend == BlendMode::PassThrough) && fillOpacity >= 1 ? 0.f : 1.f;
     rev([&](const Effect& e, size_t k) {
         if (e.kind != FxKind::DropShadow) return;
         Map m = per[k][0];
@@ -1320,11 +1423,14 @@ void paintEffects(const EffectMaps& maps, const LayerStyle& style, BlendMode lay
         if (e.kind != FxKind::PatternOverlay) return;
         PatternPlace p = place;
         p.scale = e.patternScale;
+        p.angle = e.patternAngle;
         if (!e.link) p.ax = p.ay = 0;
+        p.ax += e.phaseX;
+        p.ay += e.phaseY;
         paintFill(lay, full, e, FxFill::Pattern, frame, p, e.blend, e.opacity);
     });
     rev([&](const Effect& e, size_t) {
-        if (e.kind == FxKind::GradientOverlay) paintFill(lay, full, e, FxFill::Gradient, e.gradient.align ? frame : canvas, place, e.blend, e.opacity);
+        if (e.kind == FxKind::GradientOverlay) paintFill(lay, full, e, FxFill::Gradient, e.gradient.align ? gradientBox.value_or(frame) : canvas, place, e.blend, e.opacity);
     });
     rev([&](const Effect& e, size_t) {
         if (e.kind == FxKind::ColorOverlay) paintColor(lay, full, e.color, e.blend, e.opacity);
@@ -1333,7 +1439,7 @@ void paintEffects(const EffectMaps& maps, const LayerStyle& style, BlendMode lay
         if (e.kind == FxKind::Satin) paintColor(lay, relativeToShape(per[k][0], shape), e.color, e.blend, e.opacity);
     });
     rev([&](const Effect& e, size_t k) {
-        if (e.kind == FxKind::InnerGlow) paintGlow(lay, relativeToShape(per[k][0], shape), e, frame, place);
+        if (e.kind == FxKind::InnerGlow) paintGlow(lay, relativeToShape(per[k][0], shape), e, frame, place, &full);
     });
     if (interiorGroup)
         for (Px& p : lay.px) p[3] *= fillOpacity;
@@ -1349,17 +1455,13 @@ void paintEffects(const EffectMaps& maps, const LayerStyle& style, BlendMode lay
     // Un contour en dégradé aligné sur le calque s'étend sur le cadre agrandi de sa largeur extérieure
     const auto strokeFrame = [&](const Effect& st) {
         const int grow = std::max(static_cast<int>(std::ceil(std::min(strokeWidths(st).second, kMaxReach))) - 1, 0);
-        return Rect{frame.x - grow, frame.y - grow, frame.w + 2 * grow, frame.h + 2 * grow};
+        const Rect box = M.strokeBox.value_or(frame);
+        return Rect{box.x - grow, box.y - grow, box.w + 2 * grow, box.h + 2 * grow};
     };
     const auto paintStroke = [&](Buf& dst, const Map& m, const Effect& st, BlendMode blend, float op, const std::vector<float>* t) {
         if (t) {
-            paint(dst, m,
-                  [&](size_t i) {
-                      const float u = (*t)[i];
-                      const Rgb c = gradientColor(st.gradient, st.gradient.reverse ? 1 - u : u);
-                      return Px{c[0], c[1], c[2], 1};
-                  },
-                  blend, op);
+            const EffectRamp ramp(st.gradient);
+            paint(dst, m, [&](size_t i) { return ramp.at(st.gradient.reverse ? 1 - (*t)[i] : (*t)[i]); }, blend, op);
             return;
         }
         PatternPlace p = place;
@@ -1453,16 +1555,49 @@ void paintEffects(const EffectMaps& maps, const LayerStyle& style, BlendMode lay
     // Estampages : ils ombrent le calque fusionné
     paintBevel(work, BevelPaint::Both, false);
 
-    // Résultat dans out à l'opacité du calque
+    return work;
+}
+
+// Le résultat à l'opacité du calque : put(x, y, pixel) sur r
+template <class F> void mixOpacity(const Buf& before, const Buf& work, BlendMode layerBlend, float layerOpacity, F put)
+{
+    const Rect r = before.rect, big = work.rect;
     for (int y = 0; y < r.h; ++y)
         for (int x = 0; x < r.w; ++x) {
             const Px& a = before.px[static_cast<size_t>(y) * r.w + x];
-            const Px& b = work.px[static_cast<size_t>(y + r.y - big.y) * w + (x + r.x - big.x)];
-            Px o;
-            if (layerBlend == BlendMode::Dissolve) o = dissolveNoise(r.x + x, r.y + y) < layerOpacity ? b : a;
-            else o = mixPremul(a, b, layerOpacity);
-            toPremul(o, out + y * stride + x * 4);
+            const Px& b = work.px[static_cast<size_t>(y + r.y - big.y) * big.w + (x + r.x - big.x)];
+            if (layerBlend == BlendMode::Dissolve) put(x, y, dissolveNoise(r.x + x, r.y + y) < layerOpacity ? b : a);
+            else put(x, y, mixPremul(a, b, layerOpacity));
         }
+}
+
+} // namespace
+
+void paintEffects(const EffectMaps& maps, const LayerStyle& style, BlendMode layerBlend, uint8_t opacity8, uint8_t fill8, const uint8_t* content, Rect frame,
+                  Rect canvas, uint8_t* out, std::ptrdiff_t stride, Rect r, bool shapeOverride, bool blendInterior, std::optional<Rect> gradientBox)
+{
+    const Maps& M = static_cast<const Maps&>(maps);
+    if (M.area.w <= 0 || M.area.h <= 0 || r.empty()) return;
+    const ExactScope plain(nullptr);
+    Buf contentBuf(M.area), before(r);
+    for (size_t i = 0; i < contentBuf.px.size(); ++i) contentBuf.px[i] = toStraight(content + i * 4);
+    for (int y = 0; y < r.h; ++y)
+        for (int x = 0; x < r.w; ++x) before.px[static_cast<size_t>(y) * r.w + x] = toStraight(out + y * stride + x * 4);
+    const Buf work = paintOn(M, style, layerBlend, fill8 / 255.f, contentBuf, before, frame, canvas, shapeOverride, blendInterior, gradientBox);
+    mixOpacity(before, work, layerBlend, opacity8 / 255.f, [&](int x, int y, const Px& o) { toPremul(o, out + y * stride + x * 4); });
+}
+
+void paintEffects(const EffectMaps& maps, const LayerStyle& style, BlendMode layerBlend, float opacity, float fill, const PxF* content, Rect frame, Rect canvas,
+                  PxF* out, Rect r, bool shapeOverride, bool blendInterior, std::optional<Rect> gradientBox, const EffectPaint& exact)
+{
+    const Maps& M = static_cast<const Maps&>(maps);
+    if (M.area.w <= 0 || M.area.h <= 0 || r.empty()) return;
+    const ExactScope scope(&exact);
+    Buf contentBuf(M.area), before(r);
+    std::copy_n(content, contentBuf.px.size(), contentBuf.px.begin());
+    std::copy_n(out, before.px.size(), before.px.begin());
+    const Buf work = paintOn(M, style, layerBlend, fill, contentBuf, before, frame, canvas, shapeOverride, blendInterior, gradientBox);
+    mixOpacity(before, work, layerBlend, opacity, [&](int x, int y, const Px& o) { out[static_cast<size_t>(y) * r.w + x] = o; });
 }
 
 void compositeWithEffects(const LayerStyle& style, const GlobalLight& light, BlendMode layerBlend, uint8_t opacity8, uint8_t fill8, const uint8_t* content, Rect big,
@@ -1480,6 +1615,7 @@ std::shared_ptr<const EffectMaps> cropEffectMaps(const EffectMaps& maps, Rect r)
     C->area = r;
     C->effects = M.effects;
     C->bevelPaint = M.bevelPaint;
+    C->strokeBox = M.strokeBox;
     const auto cropMap = [&](const Map& m) {
         Map o(r.w, r.h, 0);
         if (m.v.empty()) return o;
@@ -1661,6 +1797,15 @@ std::vector<uint8_t> encodeStyle(const LayerStyle& s, const GlobalLight*)
         w.rgb(e.shadowColor);
         w.contour(e.bevelContourCurve);
     }
+    // Ajout en fin de bloc, que les versions d'avant ignorent : les décalages des motifs, puis leurs angles, s'il y en a
+    const bool turned = std::any_of(s.items.begin(), s.items.end(), [](const Effect& e) { return e.patternAngle != 0; });
+    if (turned || std::any_of(s.items.begin(), s.items.end(), [](const Effect& e) { return e.phaseX != 0 || e.phaseY != 0; }))
+        for (const Effect& e : s.items) {
+            w.f32(e.phaseX);
+            w.f32(e.phaseY);
+        }
+    if (turned)
+        for (const Effect& e : s.items) w.f32(e.patternAngle);
     return w.o;
 }
 
@@ -1721,6 +1866,17 @@ std::optional<LayerStyle> decodeStyle(const uint8_t* data, size_t size)
         s.items.push_back(std::move(e));
     }
     if (!r.ok) return std::nullopt;
+    // Fichier d'avant les décalages de motif : rien de plus
+    for (Effect& e : s.items) {
+        const float x = r.f32(), y = r.f32();
+        if (!r.ok) break;
+        if (std::isfinite(x) && std::isfinite(y)) e.phaseX = std::clamp(x, -1e6f, 1e6f), e.phaseY = std::clamp(y, -1e6f, 1e6f);
+    }
+    for (Effect& e : s.items) {
+        const float angle = r.f32();
+        if (!r.ok) break;
+        if (std::isfinite(angle)) e.patternAngle = std::clamp(angle, -180.f, 180.f);
+    }
     return s;
 }
 

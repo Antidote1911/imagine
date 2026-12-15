@@ -1,5 +1,7 @@
 #include "tilebuffer.h"
 
+#include "nativepixels.h"
+
 #include <atomic>
 #include <cstring>
 #include <iterator>
@@ -42,6 +44,8 @@ Tile& TileBuffer::writable(int tx, int ty)
         t = std::make_shared<Tile>();
         if (fill_ != Rgba8{}) setPixels(t->px.data(), static_cast<size_t>(kTile) * kTile, fill_);
     } else if (t.use_count() > 1) t = std::make_shared<Tile>(*t);
+    // L'appelant va changer px : retenir l'image à laquelle les valeurs exactes correspondent
+    if (t->native && !t->nativeProxy) t->nativeProxy = std::make_shared<const std::array<uint8_t, kTile * kTile * 4>>(t->px);
     return *t;
 }
 
@@ -162,6 +166,8 @@ void TileBuffer::pruneEmpty()
             for (size_t i = 3; i < px.size() && empty; i += 4) empty = px[i] == 0;
         else
             for (size_t i = 0; i < px.size() && empty; ++i) empty = px[i] == f[i & 3];
+        if (const NativePixels* n = it->second->native.get(); empty && n && !it->second->nativeProxy) // alpha trop faible pour 8 bits
+            for (int i = 0, a = n->format.colors(); i < kTile * kTile && empty; ++i) empty = readSample(n->at(i % kTile, i / kTile), n->format.sample, a) == 0.f;
         it = empty ? tiles_.erase(it) : std::next(it);
     }
 }

@@ -2,6 +2,8 @@
 // sélection, taille du document, et les points de l'outil Échantillonnage de couleur.
 #pragma once
 
+#include "core/readout.h"
+
 #include <QColor>
 #include <QPointF>
 #include <QWidget>
@@ -13,6 +15,7 @@
 
 class QGridLayout;
 class QLabel;
+class QMenu;
 
 class InfoPanel : public QWidget {
     Q_OBJECT
@@ -20,25 +23,36 @@ public:
     explicit InfoPanel(QWidget* parent = nullptr);
 
     struct Sample {
-        std::optional<QColor> color; // vide : hors de l'image
+        std::optional<img::Readout> color; // vide : hors de l'image
         std::optional<QPointF> position;
     };
     // Pointeur : couleur lue et position dans le document (vides hors de l'image)
     void setPointer(const Sample& s);
     void setSelectionSize(std::optional<QSizeF> size);
+    // Unité des positions et des tailles (celle des règles), pour un document de cette taille et cette résolution
+    void setUnit(int unit, QSizeF document, double dpi);
     // Taille du document aplati et avec ses calques, en octets ; vide sans document
     void setDocumentSizes(std::optional<std::pair<qint64, qint64>> sizes);
-    // Mode d'affichage d'une lecture (menu de Photoshop) : couleurs réelles (RVB ici), d'épreuve (pas d'épreuve :
+    // Mode d'affichage d'une lecture (menu de Photoshop) : couleurs réelles (celles du mode du document), d'épreuve (pas d'épreuve :
     // les réelles), niveaux de gris, RVB, Web (hexadécimal), TSL, CMJN, Lab, total d'encre, opacité
     enum Readout { Actual, Proof, Gray, Rgb, Web, Hsb, Cmyk, Lab, TotalInk, Opacity, ReadoutCount };
     static QString readoutName(int mode);
-    // Noms et valeurs d'une couleur dans un mode (« R : », « 255 »…)
-    static std::vector<std::pair<QString, QString>> readout(const std::optional<QColor>& c, int mode);
+    // Échelle des valeurs (bas du même menu de Photoshop) : 8 bits, 16 bits (0 à 32768), 32 bits (0 à 1)
+    enum Depth { Bits8, Bits16, Bits32, DepthCount };
+    static QString depthName(int depth);
+    void setDepth(int depth); // gardée dans les réglages
+    int depth() const { return depth_; }
+    // Noms et valeurs d'une couleur dans un mode (« R : », « 255 »…) ; « ! » après les encres d'une couleur non
+    // imprimable. Un document 32 bits montre sa lumière linéaire à l'échelle 32 bits.
+    static std::vector<std::pair<QString, QString>> readout(const std::optional<img::Readout>& c, int mode, int depth = Bits8);
+    static std::vector<std::pair<QString, QString>> readout(const QColor& c, int mode);
+    // Profil et profondeur du document : « sRVB … (RVB/8 bits) » ; vide sans document
+    void setDocumentColor(const img::DocumentColor* color);
     // Mode des deux lectures du haut (0, 1), comme le menu de leur pipette
     void setReadoutMode(int k, int mode);
     int readoutMode(int k) const { return modes_[k == 0 ? 0 : 1]; }
     // Points d'échantillonnage : couleur lue et mode de chacun
-    void setSamplers(const std::vector<std::optional<QColor>>& colors, const std::vector<int>& modes = {});
+    void setSamplers(const std::vector<std::optional<img::Readout>>& colors, const std::vector<int>& modes = {});
 
 signals:
     void samplerModeChanged(int index, int mode); // menu du clic droit sur « #n »
@@ -49,7 +63,7 @@ public:
     // Lecture des valeurs, pour les tests : « R : 255 », etc.
     QString text() const;
 
-    // Conversion RVB vers CMJN du panneau, en pourcentages
+    // Encres d'une couleur RVB par le profil CMJN de travail, en pourcentages
     static std::array<int, 4> cmyk(const QColor& c);
     static QString megabytes(qint64 bytes);
 
@@ -57,11 +71,19 @@ private:
     QLabel* cell(QGridLayout* g, int row, int col, const QString& name);
 
     void fillReadouts();
+    QString lengthText(double px, double extent, bool position) const;
 
-    QLabel *x_, *yPos_, *w_, *h_, *doc_;
+    int unit_ = 0;
+    QSizeF document_{1, 1};
+    double dpi_ = 72;
+    QLabel *x_, *yPos_, *w_, *h_, *doc_, *color_;
     QGridLayout* readouts_[2] = {};
     int modes_[2] = {0, 6};
-    std::optional<QColor> pointer_;
+    int depth_ = Bits8;
+    void addDepths(QMenu& menu);
+    std::optional<img::Readout> pointer_;
+    std::vector<std::optional<img::Readout>> samplerColors_;
+    std::vector<int> samplerModes_;
     QWidget* samplers_;
 public:
     int samplerChoice_ = -1; // pour les tests : l'entrée du menu de « #n » à lancer (sans les séparateurs)

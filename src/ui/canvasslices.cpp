@@ -10,10 +10,11 @@
 namespace {
 
 // Couleurs de Photoshop : traits des tranches de la couleur des préférences, numéro sur fond bleu (tranches
-// utilisateur) ou gris (tranches automatiques) ; la tranche choisie est entourée d'orange
+// utilisateur) ou gris (tranches automatiques) ; la tranche choisie est entourée de la couleur inverse
+// (tranche automatique : d'orange)
 const QColor kUserBadge(36, 120, 220);
 const QColor kAutoBadge(128, 128, 128);
-const QColor kSelected(255, 170, 30);
+const QColor kAutoSelected(255, 170, 30);
 
 } // namespace
 
@@ -200,11 +201,12 @@ bool CanvasWidget::sliceDoubleClick(QPointF pos)
 void CanvasWidget::paintSlices(QPainter& p)
 {
     const bool tool = sliceToolActive();
-    if (!tool && (!showSlices_ || session_->doc().slices.empty())) return;
+    if (!tool && !showSlices_) return;
     const std::vector<img::ResolvedSlice> all = session_->resolvedSlices();
     const auto& sel = session_->selectedSlices();
     const std::optional<QRect> selAuto = session_->selectedAutoSlice();
-    const bool hideAuto = tools_->slice.hideAuto;
+    // Sans outil de tranche, la tranche automatique ne se voit que seule, sur tout le canevas (PhotoCraft)
+    const bool hideAuto = tool ? tools_->slice.hideAuto : !session_->doc().slices.empty();
     p.save();
     // Avec un outil de tranche, les tranches non choisies sont estompées, comme dans Photoshop
     if (tool)
@@ -220,7 +222,9 @@ void CanvasWidget::paintSlices(QPainter& p)
         if (hideAuto && !r.id) continue;
         const QRectF sr = sliceScreenRect(toQRect(r.rect));
         QPen pen(extras_.prefs.sliceColor, 1);
-        if (!r.id) pen.setStyle(Qt::DotLine); // tranches automatiques : traits pointillés
+        // Tranches automatiques en tirets, tranches utilisateur un pixel sur deux (PhotoCraft)
+        pen.setCapStyle(Qt::FlatCap);
+        pen.setDashPattern(r.id ? QList<qreal>{1, 1} : QList<qreal>{4, 4});
         p.setPen(pen);
         p.setBrush(Qt::NoBrush);
         p.drawRect(sr.adjusted(0.5, 0.5, -0.5, -0.5));
@@ -235,9 +239,11 @@ void CanvasWidget::paintSlices(QPainter& p)
         }
     }
     // Contour des tranches choisies, et poignées quand une seule est choisie
+    const QColor line = extras_.prefs.sliceColor, kSelected(255 - line.red(), 255 - line.green(), 255 - line.blue());
     p.setPen(QPen(kSelected, 1.5));
     for (const uint32_t id : sel)
         if (const img::Slice* s = session_->slice(id)) p.drawRect(sliceScreenRect(toQRect(s->rect)).adjusted(0.5, 0.5, -0.5, -0.5));
+    p.setPen(QPen(kAutoSelected, 1.5));
     if (selAuto) p.drawRect(sliceScreenRect(*selAuto).adjusted(0.5, 0.5, -0.5, -0.5));
     if (sel.size() == 1 && tool && !session_->slicesLocked())
         if (const img::Slice* s = session_->slice(sel[0])) {

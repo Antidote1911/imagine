@@ -6,6 +6,8 @@
 #include <QSettings>
 
 #include <algorithm>
+#include <cmath>
+#include <type_traits>
 
 namespace {
 
@@ -35,6 +37,217 @@ template<typename T> void read(const QVariantMap& m, const char* key, T& value)
 }
 
 QString colorName(const QColor& c) { return c.name(QColor::HexArgb); }
+
+// Les autres options des barres, une ligne chacune, pour les deux sens : f(clé, valeur) écrit ou relit ; les bornes
+// servent à la relecture. PhotoCraft garde ainsi toute sa structure ToolOptions d'une session à l'autre
+template<typename F> void eachOption(ToolState& t, F&& f)
+{
+    const auto shape = [&](const QString& p, ToolState::ShapeSettings& s) {
+        f(p + QLatin1String("Mode"), s.mode, ToolState::ShapeMode::Shape, ToolState::ShapeMode::Pixels);
+        f(p + QLatin1String("Fill"), s.fill);
+        f(p + QLatin1String("Stroke"), s.stroke);
+        f(p + QLatin1String("StrokeWidth"), s.strokeWidth, 0.0, 1000.0);
+        f(p + QLatin1String("StrokeAlign"), s.strokeAlign, img::StrokeAlign::Inside, img::StrokeAlign::Outside);
+        f(p + QLatin1String("StrokeDash"), s.strokeDash, 0, 2);
+        for (size_t i = 0; i < s.radii.size(); ++i) f(p + QStringLiteral("Radius%1").arg(i), s.radii[i], 0.0, 10000.0);
+        f(p + QLatin1String("TriangleRadius"), s.triangleRadius, 0.0, 10000.0);
+        f(p + QLatin1String("PolygonRadius"), s.polygonRadius, 0.0, 10000.0);
+        f(p + QLatin1String("Sides"), s.sides, 3, 100);
+        f(p + QLatin1String("StarPoints"), s.starPoints, 3, 20);
+        f(p + QLatin1String("StarIndent"), s.starIndent, 0.0, 100.0);
+        f(p + QLatin1String("Weight"), s.weight, 0.0, 10000.0);
+        f(p + QLatin1String("ArrowStart"), s.arrowStart);
+        f(p + QLatin1String("ArrowEnd"), s.arrowEnd);
+        f(p + QLatin1String("ArrowWidth"), s.arrowWidth, 0.0, 10000.0);
+        f(p + QLatin1String("ArrowLength"), s.arrowLength, 0.0, 10000.0);
+        f(p + QLatin1String("ArrowConcavity"), s.arrowConcavity, -100.0, 100.0);
+        f(p + QLatin1String("Opacity"), s.opacity, 1, 100);
+        f(p + QLatin1String("Antialias"), s.antialias);
+    };
+    const auto rect = [&](const QString& p, RectStyle& r) {
+        f(p + QLatin1String("Style"), r.kind, 0, 2);
+        f(p + QLatin1String("RatioW"), r.ratioW, 0.001, 1000.0);
+        f(p + QLatin1String("RatioH"), r.ratioH, 0.001, 1000.0);
+        f(p + QLatin1String("SizeW"), r.sizeW, 1, 300000);
+        f(p + QLatin1String("SizeH"), r.sizeH, 1, 300000);
+    };
+#define OPTION(key, ...) f(QStringLiteral(key), __VA_ARGS__)
+    const auto mode = [&](const QString& key, img::BlendMode& m) { f(key, m, img::BlendMode::Normal, img::BlendMode::Clear); };
+    OPTION("eraseToHistory", t.eraseToHistory);
+    // Outils de retouche, Remplacement de couleur et Gomme d'arrière-plan
+    const std::pair<Tool, const char*> retouch[] = {
+        {Tool::Blur, "blur"}, {Tool::Sharpen, "sharpen"}, {Tool::Smudge, "smudge"}, {Tool::Dodge, "dodge"}, {Tool::Burn, "burn"},
+        {Tool::Sponge, "sponge"}, {Tool::ColorReplacement, "colorReplacement"}, {Tool::BackgroundEraser, "backgroundEraser"}};
+    for (const auto& [tool, name] : retouch) {
+        const QString p = QLatin1String(name);
+        RetouchToolSettings& s = t.retouchSettings(tool);
+        img::RetouchSettings& r = s.retouch;
+        f(p, s.brush);
+        f(p + QLatin1String("AllLayers"), s.allLayers);
+        mode(p + QLatin1String("Mode"), r.mode);
+        f(p + QLatin1String("Strength"), r.strength, 0.01f, 1.0f);
+        f(p + QLatin1String("ProtectDetail"), r.protectDetail);
+        f(p + QLatin1String("FingerPainting"), r.fingerPainting);
+        f(p + QLatin1String("Range"), r.range, img::ToneRange::Shadows, img::ToneRange::Highlights);
+        f(p + QLatin1String("Exposure"), r.exposure, 0.01f, 1.0f);
+        f(p + QLatin1String("ProtectTones"), r.protectTones);
+        f(p + QLatin1String("Saturate"), r.saturate);
+        f(p + QLatin1String("Vibrance"), r.vibrance);
+        f(p + QLatin1String("Sampling"), r.sampling, img::ReplaceSampling::Continuous, img::ReplaceSampling::BackgroundSwatch);
+        f(p + QLatin1String("Limits"), r.limits, img::ReplaceLimits::Discontiguous, img::ReplaceLimits::FindEdges);
+        f(p + QLatin1String("Tolerance"), r.tolerance, 0.0f, 1.0f);
+        f(p + QLatin1String("Antialias"), r.antialias);
+        f(p + QLatin1String("ProtectForeground"), r.protectForeground);
+        f(p + QLatin1String("PressureTolerance"), r.pressureTolerance);
+    }
+    // Tampons, correcteurs, Pièce, Retirer, Yeux rouges
+    OPTION("cloneIgnoreAdjustments", t.clone.ignoreAdjustments);
+    OPTION("cloneOverlay", t.clone.overlay.show);
+    OPTION("cloneOverlayOpacity", t.clone.overlay.opacity, 0, 100);
+    OPTION("cloneOverlayClipped", t.clone.overlay.clipped);
+    OPTION("cloneOverlayAutoHide", t.clone.overlay.autoHide);
+    OPTION("cloneOverlayInvert", t.clone.overlay.invert);
+    OPTION("cloneOverlayBlend", t.clone.overlay.blend, 0, 3);
+    OPTION("patternAligned", t.patternAligned);
+    OPTION("patternImpressionist", t.patternImpressionist);
+    OPTION("patternScale", t.patternScale, 1, 1000);
+    OPTION("patternAngle", t.patternAngle, -180, 180);
+    OPTION("healReplace", t.heal.replace);
+    OPTION("healAligned", t.heal.aligned);
+    OPTION("healPattern", t.heal.usePattern);
+    OPTION("healSample", t.heal.sample, CloneSample::Current, CloneSample::All);
+    OPTION("healIgnoreAdjustments", t.heal.ignoreAdjustments);
+    OPTION("spotHealing", t.spotHeal.brush);
+    OPTION("spotReplace", t.spotHeal.replace);
+    OPTION("spotType", t.spotHeal.type, img::SpotType::ContentAware, img::SpotType::ProximityMatch);
+    OPTION("spotAllLayers", t.spotHeal.allLayers);
+    OPTION("patchContentAware", t.patch.contentAware);
+    OPTION("patchDestination", t.patch.destination);
+    OPTION("patchTransparent", t.patch.transparent);
+    OPTION("patchDiffusion", t.patch.diffusion, 1, 7);
+    OPTION("patchStructure", t.patch.patchStructure, 1, 7);
+    OPTION("patchColor", t.patch.patchColor, 0, 10);
+    OPTION("patchAllLayers", t.patch.patchAllLayers);
+    OPTION("contentMoveExtend", t.patch.extend);
+    OPTION("contentMoveStructure", t.patch.structure, 1, 7);
+    OPTION("contentMoveColor", t.patch.color, 0, 10);
+    OPTION("contentMoveAllLayers", t.patch.moveAllLayers);
+    OPTION("remove", t.remove.brush);
+    OPTION("removeAllLayers", t.remove.allLayers);
+    OPTION("removeAfterEach", t.remove.afterEach);
+    OPTION("removeNewLayer", t.remove.newLayer);
+    OPTION("removeSubtract", t.remove.subtract);
+    OPTION("removeOverlay", t.remove.overlay);
+    OPTION("removeOverlayOpacity", t.remove.overlayOpacity, 0, 100);
+    OPTION("redEyePupil", t.redEye.pupil, 1, 100);
+    OPTION("redEyeDarken", t.redEye.darken, 1, 100);
+    // Gomme magique, Pot de peinture, Dégradé
+    OPTION("magicEraserTolerance", t.magicEraser.tolerance, 0, 255);
+    OPTION("magicEraserAntialias", t.magicEraser.antialias);
+    OPTION("magicEraserContiguous", t.magicEraser.contiguous);
+    OPTION("magicEraserAllLayers", t.magicEraser.allLayers);
+    OPTION("magicEraserOpacity", t.magicEraser.opacity, 1, 100);
+    OPTION("bucketPattern", t.bucket.usePattern);
+    OPTION("bucketAllLayers", t.bucket.allLayers);
+    OPTION("bucketOpacity", t.bucket.opacity, 1, 100);
+    mode(QStringLiteral("bucketMode"), t.bucket.mode);
+    OPTION("gradientType", t.gradient.type, img::GradientType::Linear, img::GradientType::Diamond);
+    OPTION("gradientReverse", t.gradient.reverse);
+    OPTION("gradientDither", t.gradient.dither);
+    OPTION("gradientTransparency", t.gradient.transparency);
+    OPTION("gradientOpacity", t.gradient.opacity, 1, 100);
+    mode(QStringLiteral("gradientMode"), t.gradient.mode);
+    // Pinceau mélangeur et Pinceau d'historique artistique
+    OPTION("mixerWet", t.mixer.wet, 0.0f, 1.0f);
+    OPTION("mixerLoad", t.mixer.load, 0.01f, 1.0f);
+    OPTION("mixerMix", t.mixer.mix, 0.0f, 1.0f);
+    OPTION("mixerFlow", t.mixer.flow, 0.01f, 1.0f);
+    OPTION("mixerLoadAfter", t.mixer.loadAfterStroke);
+    OPTION("mixerCleanAfter", t.mixer.cleanAfterStroke);
+    OPTION("mixerSampleAll", t.mixerSampleAll);
+    OPTION("mixerSolidOnly", t.mixerSolidOnly);
+    OPTION("mixerCombination", t.mixerCombination, 0, 12);
+    OPTION("artStyle", t.artStyle, img::ArtStyle::TightShort, img::ArtStyle::LooseCurlLong);
+    OPTION("artArea", t.artArea, 0, 500);
+    OPTION("artTolerance", t.artTolerance, 0, 100);
+    // Sélection
+    OPTION("wandAntialias", t.wand.antialias);
+    OPTION("wandAllLayers", t.wand.allLayers);
+    OPTION("quickSelection", t.quick.brush);
+    OPTION("quickAllLayers", t.quick.allLayers);
+    OPTION("selectionBrush", t.selectionBrush.brush);
+    OPTION("selectionBrushSubtract", t.selectionBrush.subtract);
+    OPTION("adjustmentBrush", t.adjustmentBrush.brush);
+    OPTION("adjustmentBrushSubtract", t.adjustmentBrush.subtract);
+    OPTION("adjustmentBrushOverlay", t.adjustmentBrush.overlay);
+    OPTION("objectFinder", t.object.finder);
+    OPTION("objectLasso", t.object.lasso);
+    OPTION("objectAllLayers", t.object.allLayers);
+    OPTION("objectSubtract", t.object.subtract);
+    OPTION("magneticWidth", t.magnetic.width, 1, 256);
+    OPTION("magneticContrast", t.magnetic.contrast, 1, 100);
+    OPTION("magneticFrequency", t.magnetic.frequency, 0, 100);
+    for (const auto& [tool, name] : {std::pair{Tool::RectMarquee, "rectMarquee"}, std::pair{Tool::EllipseMarquee, "ellipseMarquee"}, std::pair{Tool::Lasso, "lasso"},
+                                     std::pair{Tool::PolygonLasso, "polygonLasso"}, std::pair{Tool::MagneticLasso, "magneticLasso"}}) {
+        const QString p = QLatin1String(name);
+        SelectionToolSettings& s = t.selectionTools[tool];
+        f(p + QLatin1String("Feather"), s.feather, 0, 1000);
+        f(p + QLatin1String("Antialias"), s.antialias);
+        rect(p, s.style);
+    }
+    rect(QStringLiteral("slice"), t.slice.style);
+    // Déplacement, recadrage, plumes et formes
+    OPTION("moveAutoSelect", t.move.autoSelect);
+    OPTION("moveAutoGroup", t.move.autoGroup);
+    OPTION("moveTransformControls", t.move.transformControls);
+    OPTION("perspectiveWidth", t.perspectiveWidth, 0, 300000);
+    OPTION("perspectiveHeight", t.perspectiveHeight, 0, 300000);
+    OPTION("perspectiveGrid", t.perspectiveGrid);
+    OPTION("penShape", t.penShape);
+    OPTION("penAutoAddDelete", t.autoAddDelete);
+    OPTION("penCurveFit", t.curveFit, 0.5, 10.0);
+    OPTION("penRubberBand", t.rubberBand);
+    OPTION("pathThickness", t.pathThickness, 1, 10);
+    OPTION("pathColor", t.pathColor);
+    shape(QStringLiteral("shape"), t.shape);
+    shape(QStringLiteral("frame"), t.frame.s);
+#undef OPTION
+}
+
+struct OptionWriter {
+    QSettings& s;
+    void operator()(const QString& key, const img::BrushSettings& b) { s.setValue(key, brushToMap(b)); }
+    void operator()(const QString& key, const QColor& c) { s.setValue(key, c.isValid() ? colorName(c) : QStringLiteral("none")); }
+    void operator()(const QString& key, bool b) { s.setValue(key, b); }
+    template<typename T> void operator()(const QString& key, T v, T, T)
+    {
+        if constexpr (std::is_enum_v<T>) s.setValue(key, static_cast<int>(v));
+        else s.setValue(key, v);
+    }
+};
+
+struct OptionReader {
+    const QSettings& s;
+    QVariant value(const QString& key) const { return s.value(QLatin1String("tools/") + key); }
+    void operator()(const QString& key, img::BrushSettings& b) { brushFromMap(value(key).toMap(), b); }
+    void operator()(const QString& key, QColor& c)
+    {
+        const QString name = value(key).toString();
+        if (name == QLatin1String("none")) c = QColor();
+        else if (const QColor read(name); read.isValid()) c = read;
+    }
+    void operator()(const QString& key, bool& b)
+    {
+        if (const QVariant v = value(key); v.isValid()) b = v.toBool();
+    }
+    template<typename T> void operator()(const QString& key, T& v, T low, T high)
+    {
+        const QVariant got = value(key);
+        bool ok = false;
+        const double d = got.toDouble(&ok);
+        if (ok && std::isfinite(d)) v = static_cast<T>(std::clamp(d, static_cast<double>(low), static_cast<double>(high)));
+    }
+};
 
 } // namespace
 
@@ -176,6 +389,7 @@ void brushFromMap(const QVariantMap& m, img::BrushSettings& b)
 void saveToolSettings(QSettings& settings, const ToolState& t)
 {
     settings.beginGroup(QStringLiteral("tools"));
+    settings.setValue(QStringLiteral("version"), 2); // 2 : réglages de départ de PhotoCraft
     settings.setValue(QStringLiteral("tool"), static_cast<int>(t.tool));
     settings.setValue(QStringLiteral("foreground"), colorName(t.foreground));
     settings.setValue(QStringLiteral("background"), colorName(t.background));
@@ -199,11 +413,20 @@ void saveToolSettings(QSettings& settings, const ToolState& t)
     settings.setValue(QStringLiteral("wandContiguous"), t.wand.contiguous);
     settings.setValue(QStringLiteral("wandSampleSize"), t.wand.sampleSize);
     settings.setValue(QStringLiteral("cropDelete"), t.cropDelete);
+    settings.setValue(QStringLiteral("cropPreset"), t.crop.save());
+    settings.setValue(QStringLiteral("cropView"), QVariant::fromValue(QList<int>{static_cast<int>(t.crop.guide), t.crop.guideShow, t.crop.orientation, t.crop.showCropped,
+                                                                                 t.crop.shield, t.crop.autoOpacity, t.crop.shieldOpacity, t.crop.contentAware}));
+    settings.setValue(QStringLiteral("cropShieldColor"), t.crop.shieldColor.isValid() ? t.crop.shieldColor.name() : QString());
     settings.setValue(QStringLiteral("zoomScrubby"), t.zoomScrubby);
     settings.setValue(QStringLiteral("zoomAllWindows"), t.zoomAllWindows);
     settings.setValue(QStringLiteral("zoomResizeWindows"), t.zoomResizeWindows);
     settings.setValue(QStringLiteral("handScrollAll"), t.handScrollAll);
     settings.setValue(QStringLiteral("rotateAll"), t.rotateAll);
+    QVariantMap presets;
+    for (const auto& [tool, name] : t.brushPresets) presets.insert(QString::number(static_cast<int>(tool)), QString::fromStdString(name));
+    settings.setValue(QStringLiteral("brushPresets"), presets);
+    ToolState copy = t; // la table sert dans les deux sens ; un outil de retouche jamais choisi y prend ses départs
+    eachOption(copy, OptionWriter{settings});
     settings.endGroup();
 }
 
@@ -211,24 +434,32 @@ void loadToolSettings(const QSettings& settings, ToolState& t)
 {
     const QString g = QStringLiteral("tools/");
     const auto value = [&](const char* key) { return settings.value(g + QLatin1String(key)); };
-    if (!settings.contains(g + QStringLiteral("tool"))) return; // premier lancement : réglages de Photoshop
+    if (!settings.contains(g + QStringLiteral("tool"))) return; // premier lancement : réglages de départ
+    // Réglages d'avant la version 2 : une forme restée à l'ancien réglage de départ prend le nouveau
+    const bool old = value("version").toInt() < 2;
+    const auto brush = [&](const char* key, img::BrushSettings& b, const img::BrushSettings& before) {
+        const QVariantMap m = value(key).toMap();
+        img::BrushSettings saved = before;
+        brushFromMap(m, saved);
+        if (!old || brushToMap(saved) != brushToMap(before)) brushFromMap(m, b);
+    };
     const int tool = value("tool").toInt();
     if (tool >= 0 && tool <= static_cast<int>(Tool::Zoom)) t.tool = static_cast<Tool>(tool);
     if (const QColor c(value("foreground").toString()); c.isValid()) t.foreground = c;
     if (const QColor c(value("background").toString()); c.isValid()) t.background = c;
-    brushFromMap(value("brush").toMap(), t.brush);
-    brushFromMap(value("pencil").toMap(), t.pencil);
-    brushFromMap(value("eraser").toMap(), t.eraser);
+    brush("brush", t.brush, {});
+    brush("pencil", t.pencil, {.size = 1, .hardness = 1, .aliased = true});
+    brush("eraser", t.eraser, {.smoothing = {.amount = 0}});
     t.eraserMode = static_cast<EraserMode>(std::clamp(value("eraserMode").toInt(), 0, 2));
     t.autoErase = value("autoErase").toBool();
-    brushFromMap(value("cloneStamp").toMap(), t.clone.brush);
+    brush("cloneStamp", t.clone.brush, {.size = 50, .hardness = 0});
     t.clone.aligned = value("cloneAligned").toBool();
     t.clone.sample = static_cast<CloneSample>(std::clamp(value("cloneSample").toInt(), 0, 2));
-    brushFromMap(value("patternStamp").toMap(), t.patternStamp);
-    brushFromMap(value("healing").toMap(), t.heal.brush);
-    brushFromMap(value("historyBrush").toMap(), t.historyBrush);
-    brushFromMap(value("artHistoryBrush").toMap(), t.artHistoryBrush);
-    brushFromMap(value("mixerBrush").toMap(), t.mixerBrush);
+    brush("patternStamp", t.patternStamp, {.size = 50, .hardness = 0});
+    brush("healing", t.heal.brush, {.size = 19, .hardness = 1});
+    brush("historyBrush", t.historyBrush, {.size = 50, .hardness = 0});
+    brush("artHistoryBrush", t.artHistoryBrush, {.size = 20, .hardness = 0});
+    brush("mixerBrush", t.mixerBrush, {.size = 30, .hardness = 1});
     t.bucket.tolerance = std::clamp(value("bucketTolerance").toInt(), 0, 255);
     t.bucket.contiguous = value("bucketContiguous").toBool();
     t.bucket.antialias = value("bucketAntialias").toBool();
@@ -241,4 +472,18 @@ void loadToolSettings(const QSettings& settings, ToolState& t)
     t.handScrollAll = value("handScrollAll").toBool();
     t.rotateAll = value("rotateAll").toBool();
     t.cropDelete = value("cropDelete").toBool();
+    const QVariantMap presets = value("brushPresets").toMap();
+    for (auto it = presets.begin(); it != presets.end(); ++it)
+        if (const int n = it.key().toInt(); n >= 0 && n <= static_cast<int>(Tool::Zoom)) t.brushPresets[static_cast<Tool>(n)] = it.value().toString().toStdString();
+    eachOption(t, OptionReader{settings});
+    t.crop.load(value("cropPreset").toStringList());
+    if (const QList<int> o = value("cropView").value<QList<int>>(); o.size() == 8) {
+        t.crop.guide = static_cast<img::CropGuide>(std::clamp(o[0], 0, 5));
+        t.crop.guideShow = static_cast<CropSettings::Show>(std::clamp(o[1], 0, 2));
+        t.crop.orientation = std::clamp(o[2], 0, 7);
+        t.crop.showCropped = o[3], t.crop.shield = o[4], t.crop.autoOpacity = o[5];
+        t.crop.shieldOpacity = std::clamp(o[6], 0, 100);
+        t.crop.contentAware = o[7];
+    }
+    t.crop.shieldColor = QColor(value("cropShieldColor").toString());
 }

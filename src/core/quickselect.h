@@ -26,6 +26,10 @@ struct QuickRegion {
 std::optional<QuickRegion> quickSelect(const QuickSampler& sampler, int width, int height, const std::vector<std::pair<float, float>>& points,
                                        float size);
 
+// Sélection d'objet sans « Contour net » : l'objet trouvé avec un bord adouci (un pixel de plus à gauche et en haut, deux à
+// droite et en bas), plus large sur les bords en pente. Au bord du document, l'objet reste plein (PhotoCraft).
+QuickRegion softenObjectEdge(const QuickRegion& region, int width, int height);
+
 // Distance euclidienne de chaque pixel au pixel vrai le plus proche (transformée exacte)
 std::vector<float> distanceTransform(const std::vector<bool>& seeds, int w, int h);
 

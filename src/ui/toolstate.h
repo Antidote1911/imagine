@@ -1,4 +1,4 @@
-// Outils (ceux de Photoshop, dans l'ordre de sa barre d'outils) et leur état, partagé par tous les documents.
+// Outils (noms, groupes et réglages de départ de PhotoCraft) et leur état, partagé par tous les documents.
 #pragma once
 
 #include "core/translate.h"
@@ -12,9 +12,11 @@
 #include "core/transform.h"
 #include "core/perspective.h"
 #include "core/warp.h"
+#include "core/cropframe.h"
 #include "core/puppet.h"
 #include "core/perspectivewarp.h"
 #include "core/fill.h"
+#include "core/brushpresets.h"
 #include "core/pattern.h"
 #include "core/retouch.h"
 #include "core/adjust.h"
@@ -27,6 +29,8 @@
 
 #include <array>
 #include <QRectF>
+#include <QSize>
+#include <QStringList>
 #include <QString>
 
 #include <map>
@@ -60,7 +64,7 @@ enum class Tool {
 
 struct ToolInfo {
     Tool tool;
-    const char* name; // nom de la version française de Photoshop
+    const char* name; // nom du catalogue français de PhotoCraft
     const char* icon; // fichier de resources/icons, sans extension
     char key;         // raccourci du groupe, 0 si aucun
     bool done;        // l'outil fonctionne dans Imagine
@@ -85,8 +89,59 @@ struct Layer;
 }
 bool followAdjustmentLayer(ToolState& tools, const img::Layer* active);
 QString toolName(Tool tool);
+// Lettre de l'outil : celle que l'utilisateur lui a donnée (0 : aucune), sinon celle d'origine. Les outils d'une même
+// lettre forment un groupe que Maj + lettre parcourt (règle de PhotoCraft)
+char toolKey(Tool tool);
+// Enregistre des lettres ; celles d'origine ne sont pas gardées
+void setToolKeys(const std::map<Tool, char>& keys);
+// Deux outils du même groupe de la barre d'outils d'origine peuvent partager une lettre
+bool sameToolGroup(Tool a, Tool b);
+// Commande hors des menus qui tient une lettre (D, F, X), ou vide : un outil ne peut pas la prendre
+QString fixedLetterCommand(char key);
+// Fichiers .tbr (Personnaliser la barre d'outils) : la clé de quatre lettres d'un outil, et l'outil d'une clé
+const char* toolFileKey(Tool tool);
+std::optional<Tool> toolOfFileKey(const std::string& key);
+// Le nom sans « Outil » (historique, barre d'état)
+QString toolShortName(Tool tool);
 // Groupes de la barre d'outils : un bouton par groupe, les autres outils du groupe dans son menu.
 const std::vector<std::vector<Tool>>& toolGroups();
+
+// Formes de départ des outils (PhotoCraft, tool_options.rs) : pas de 25 %, et la pression du stylet n'est pas imposée
+// par la barre d'options. penBrush : la taille suit la pression par la dynamique de forme
+inline img::BrushSettings startBrush(float size, float hardness, float smoothing = 0.1f)
+{
+    img::BrushSettings b{.size = size, .hardness = hardness, .spacing = 0.25f, .pressureSize = false};
+    b.smoothing.amount = smoothing;
+    return b;
+}
+inline img::BrushSettings penBrush(float size, float hardness, float smoothing = 0.1f)
+{
+    img::BrushSettings b = startBrush(size, hardness, smoothing);
+    b.shapeDynamics.enabled = true;
+    b.shapeDynamics.size.control = img::BrushControl::PenPressure;
+    b.shapeDynamics.roundness.minimum = 0.25f;
+    return b;
+}
+inline img::BrushSettings mixerStartBrush()
+{
+    img::BrushSettings b = startBrush(35, 0);
+    b.transfer.enabled = true;
+    b.transfer.flow.control = img::BrushControl::PenPressure;
+    return b;
+}
+inline img::BrushSettings pencilStartBrush()
+{
+    img::BrushSettings b = penBrush(1, 1);
+    b.aliased = true;
+    return b;
+}
+// Formes nettes au pas de 10 % (Retirer, pinceaux de sélection et de réglage)
+inline img::BrushSettings denseBrush(float size, float hardness)
+{
+    img::BrushSettings b = startBrush(size, hardness);
+    b.spacing = 0.1f;
+    return b;
+}
 
 // Réglages du pot de peinture et du dégradé (leurs barres d'options).
 struct BucketSettings {
@@ -123,7 +178,7 @@ struct CloneOverlay {
     int blend = 0;          // Normal, Obscurcir, Eclaircir, Différence
 };
 struct CloneSettings {
-    img::BrushSettings brush{.size = 50, .hardness = 0};
+    img::BrushSettings brush = startBrush(21, 0, 0);
     bool aligned = true;
     CloneSample sample = CloneSample::Current;
     bool ignoreAdjustments = false; // « Ignorer les calques de réglage lors de la duplication »
@@ -135,7 +190,7 @@ struct CloneSettings {
 };
 // Correcteur : le point source est celui du Tampon de duplication (panneau Source de duplication commun)
 struct HealSettings {
-    img::BrushSettings brush{.size = 19, .hardness = 1};
+    img::BrushSettings brush = startBrush(19, 1);
     bool replace = false; // mode « Remplacer » : la source sans correction
     bool aligned = false;
     bool usePattern = false; // Source : « Motif » (sinon « Echantillonnée »)
@@ -145,19 +200,32 @@ struct HealSettings {
 };
 // Outil Pièce : « Source » (la sélection est réparée) ou « Destination » (la sélection répare l'endroit visé)
 struct PatchSettings {
-    bool extend = false;       // Déplacement basé sur le contenu : « Etendre » (sinon « Déplacer »)
+    // Déplacement basé sur le contenu : « Etendre » (sinon « Déplacer »), Structure (1 à 7), Couleur (0 à 10)
+    bool extend = false;
+    int structure = 4, color = 0;
+    bool moveAllLayers = false;
     bool contentAware = false; // « Pièce : Contenu pris en compte »
     bool destination = false;
+    // Réglages de la Pièce normale que PhotoCraft garde sans qu'ils changent encore le résultat
     bool transparent = false;
+    int diffusion = 5; // 1 à 7
+    // Pièce selon le contenu : Structure, Couleur, « Échantillonner tous les calques »
+    int patchStructure = 4, patchColor = 0;
+    bool patchAllLayers = true;
 };
-// Outil Supprimer
+// Outil Retirer
 struct RemoveSettings {
-    img::BrushSettings brush{.size = 50, .hardness = 1};
-    bool allLayers = true;
+    img::BrushSettings brush = denseBrush(19, 1);
+    bool allLayers = false;
+    bool afterEach = true;  // « Supprimer après chaque trait » ; sinon les traits attendent Entrée
+    bool newLayer = false;  // « Créer un nouveau calque »
+    bool subtract = false;  // « Soustraire de la zone peinte » (Alt fait de même)
+    QColor overlay{236, 90, 170}; // Incrustation : couleur et opacité (%) de la zone peinte
+    int overlayOpacity = 50;
 };
 // Correcteur localisé
 struct SpotHealSettings {
-    img::BrushSettings brush{.size = 19, .hardness = 1};
+    img::BrushSettings brush = startBrush(19, 1);
     bool replace = false;
     img::SpotType type = img::SpotType::ContentAware;
     bool allLayers = false;
@@ -194,7 +262,7 @@ struct SliceSettings {
 };
 // Sélection rapide : forme de 30 px (Photoshop) ; « Nouvelle sélection » passe à « Ajouter » après le premier trait
 struct QuickSelectSettings {
-    img::BrushSettings brush{.size = 30, .hardness = 1};
+    img::BrushSettings brush = startBrush(30, 1);
     bool allLayers = false;
     img::Mask::Op op = img::Mask::Op::Replace;
 };
@@ -205,6 +273,49 @@ struct ObjectSelectSettings {
     bool lasso = false;
     bool allLayers = false;
     bool subtract = true;
+    bool hardEdge = true; // « Contour net » ; sinon le bord de l'objet est adouci
+};
+// Outil Recadrage (PhotoCraft) : proportions ou L x H x Résolution, incrustation, masque, remplissage
+struct CropLength {
+    double value = 0; // 0 : champ vide
+    int unit = 0;     // px, in, cm, mm, pt, pc (Preferences::unitPixels)
+    bool operator==(const CropLength&) const = default;
+};
+struct CropSettings {
+    enum Ratio { Free, Original, Sides, Size };
+    enum Show { ShowAuto, ShowAlways, ShowNever };
+    struct Target {
+        double width = 0, height = 0; // pixels
+        double resolution = 0;        // 0 : inchangée
+    };
+    Ratio ratio = Free;
+    double sideWidth = 0, sideHeight = 0; // champs des proportions ; un seul rempli : sans contrainte
+    CropLength width, height;             // L x H x Résolution
+    double resolution = 0;                // 0 : celle du document
+    bool perCentimeter = false;
+    bool contentAware = false;
+    img::CropGuide guide = img::CropGuide::Thirds;
+    Show guideShow = ShowAlways;
+    int orientation = 0; // 0 à 7, partagé par le Triangle et la Spirale d'or
+    bool showCropped = true, shield = true, autoOpacity = true;
+    QColor shieldColor; // non valide : la couleur de la zone de travail
+    int shieldOpacity = 75;
+    bool straighten = false; // bouton Redresser enfoncé, le temps d'une ligne
+
+    double ratioOf(QSize document, double dpi) const; // largeur / hauteur tenue par le cadre, 0 : libre
+    std::optional<Target> target(double dpi) const;
+    void setSide(int side, double value);
+    void clear();
+    void swapFields();          // bouton entre les champs
+    bool swap(QSize document);  // touche X ; faux sans proportions
+    void frontImage(QSize document, double dpi);
+    QString presetName() const; // « 4 x 5 in 300 ppp », « 2 : 3 » ; vide s'il n'y a rien à garder
+    static CropLength parseLength(const QString& text, int unit);
+    static QString lengthText(const CropLength& length);
+    QStringList save() const; // réglage prédéfini : proportions et champs
+    void load(const QStringList& fields);
+    static const std::vector<CropSettings>& presets(); // réglages prédéfinis de Photoshop, dans l'ordre du menu
+    bool samePreset(const CropSettings& o) const;
 };
 struct WandSettings {
     int sampleSize = 1; // « Taille d'échantillonnage » : côté du carré moyenné (1 : échantillon ponctuel)
@@ -224,8 +335,9 @@ struct GradientSettings {
 // Outils de retouche (Goutte d'eau, Netteté, Doigt, Densité −, Densité +, Eponge) : chacun garde sa forme et ses
 // réglages, avec les valeurs par défaut de Photoshop
 struct RetouchToolSettings {
-    img::BrushSettings brush{.size = 50, .hardness = 0, .spacing = 0.25f};
+    img::BrushSettings brush = startBrush(65, 0);
     img::RetouchSettings retouch;
+    bool allLayers = false; // « Échantillonner tous les calques » (Goutte d'eau, Netteté, Doigt)
 };
 RetouchToolSettings defaultRetouch(Tool tool);
 
@@ -307,23 +419,28 @@ struct ToolState {
         return stops;
     }
     img::Pattern pattern = img::builtinPatterns()[0].items[0]; // motif choisi (panneau Motifs, sélecteurs)
-    img::BrushSettings patternStamp{.size = 50, .hardness = 0}; // Tampon de motif
-    bool patternAligned = true;
-    img::BrushSettings brush; // chaque outil garde ses réglages, comme dans Photoshop
-    img::BrushSettings eraser{.smoothing = {.amount = 0}}; // gomme : sans lissage au départ (règle de PhotoCraft)
-    img::BrushSettings pencil{.size = 1, .hardness = 1, .aliased = true}; // crayon : 1 px par défaut, comme Photoshop
+    img::BrushSettings patternStamp = startBrush(21, 0, 0); // Tampon de motif
+    // Son motif à lui une fois choisi ou réinitialisé ; sinon le motif commun (PhotoCraft, pattern_stamp_pattern)
+    std::optional<img::Pattern> patternStampPattern;
+    const img::Pattern& stampPattern() const { return patternStampPattern ? *patternStampPattern : pattern; }
+    bool patternAligned = true, patternImpressionist = false;
+    int patternScale = 100, patternAngle = 0; // % (1 à 1000) et degrés (−180 à 180)
+    img::BrushSettings brush = penBrush(13, 0); // chaque outil garde ses réglages
+    img::BrushSettings eraser = penBrush(13, 1, 0); // gomme : sans lissage au départ
+    img::BrushSettings pencil = pencilStartBrush();
     bool autoErase = false;            // crayon : « Effacement automatique »
     // Symétrie de peinture (pinceau, crayon, gomme) : active si présente
     std::optional<img::Symmetry> symmetry;
     bool symmetryTool() const { return tool == Tool::Brush || tool == Tool::Pencil || tool == Tool::Eraser; }
-    img::BrushSettings historyBrush{.size = 50, .hardness = 0}; // Forme d'historique
+    img::BrushSettings historyBrush = penBrush(21, 0, 0); // Pinceau d'historique
     // Pinceau mélangeur : forme, réglages (valeurs de départ de PhotoCraft) et peinture portée entre les traits
-    img::BrushSettings mixerBrush{.size = 30, .hardness = 1};
-    img::MixerSettings mixer;
+    img::BrushSettings mixerBrush = mixerStartBrush();
+    img::MixerSettings mixer{.wet = 0.8f, .load = 0.75f, .mix = 0.9f};
     img::MixerState mixerState;
-    bool mixerSampleAll = false;
-    // Forme d'historique artistique : forme, Style, Zone (px), Tolérance (%)
-    img::BrushSettings artHistoryBrush{.size = 20, .hardness = 0};
+    bool mixerSampleAll = false, mixerSolidOnly = false; // « Charger uniquement les couleurs unies »
+    int mixerCombination = 0;                            // rang dans mixerCombinations() ; 0 : Personnalisé
+    // Pinceau d'historique artistique : forme, Style, Aire (px), Tolérance (%)
+    img::BrushSettings artHistoryBrush = penBrush(21, 0, 0);
     img::ArtStyle artStyle = img::ArtStyle::TightShort;
     int artArea = 50, artTolerance = 0;
     bool eraseToHistory = false;       // gomme : « Effacer de l'historique »
@@ -337,6 +454,7 @@ struct ToolState {
     bool handScrollAll = false;   // outil Main : « Défilement de toutes les fenêtres » (Maj fait de même)
     bool animatedZoom = true;     // Préférences › Outils › « Zoom animé » : bouton maintenu, zoom continu
     bool zoomResizesWindows = false; // Préférences › Outils › « Le zoom redimensionne les fenêtres » (clavier)
+    bool arrowsRotateTip = true;      // Préférences › Outils : ← et → tournent la pointe des outils de peinture
     bool zoomClickedToCenter = false; // Préférences › Outils › « Zoomer sur le point cliqué » : il vient au centre
     bool rotateAll = false; // outil Rotation de l'affichage : « Pivoter toutes les fenêtres »
     bool wheelZooms = false; // Préférences › Outils › « Zoom avec la molette de défilement »
@@ -345,12 +463,13 @@ struct ToolState {
     std::map<Tool, SelectionToolSettings> selectionTools;
     SelectionToolSettings& selectionSettings() { return selectionTools[tool]; }
     bool cropDelete = true; // recadrage : « Supprimer les pixels rognés »
+    CropSettings crop;
     // Correction de perspective par recadrage : L et H du résultat (0 : vides, la taille vient de la perspective),
     // « Afficher la grille »
     int perspectiveWidth = 0, perspectiveHeight = 0;
     // Outils de tracé : opération des nouveaux sous-tracés, « Ajout/suppression auto » (Plume), « Courbe
     // d'ajustement » de la Plume libre (pixels)
-    img::PathOp pathOp = img::PathOp::Combine;
+    img::PathOp pathOp = img::PathOp::Exclude; // PhotoCraft : « Exclure les formes superposées » au départ
     bool autoAddDelete = true;
     double curveFit = 2;
     // Options de tracé (engrenage des plumes et des formes) : épaisseur (1 à 10 px) et couleur d'affichage des tracés
@@ -370,24 +489,30 @@ struct ToolState {
     struct ShapeSettings {
         ShapeMode mode = ShapeMode::Shape;
         bool newLayer = true;     // opération « Nouveau calque » (mode Forme) ; sinon pathOp sur le calque de forme actif
-        QColor fill;              // Fond des calques de forme ; non valide : la couleur de premier plan
-        // Contour des calques de forme (Photoshop : aucun par défaut, 1 px, à l'intérieur, extrémités plates,
-        // angles en onglet) ; stroke non valide : pas de contour
-        QColor stroke;
-        double strokeWidth = 1;
+        QColor fill = Qt::black;  // Fond des calques de forme ; non valide : la couleur de premier plan
+        // Contour des calques de forme (PhotoCraft : blanc, 0 px au départ, donc aucun ; à l'intérieur, extrémités
+        // plates, angles en onglet) ; stroke non valide : pas de contour
+        QColor stroke = Qt::white;
+        double strokeWidth = 0;
         img::StrokeAlign strokeAlign = img::StrokeAlign::Inside;
         img::LineCap strokeCap = img::LineCap::Butt;
         img::LineJoin strokeJoin = img::LineJoin::Miter;
         int strokeDash = 0; // trait plein, tirets, points
         std::array<double, 4> radii{0, 0, 0, 0}; // rayons des coins du rectangle (px)
         double triangleRadius = 0, polygonRadius = 0;
+        bool polygonInscribed = false; // polygone inscrit dans l'ellipse (outil Image), au lieu de remplir le cadre tracé
         int sides = 5;            // Polygone : nombre de côtés
         int starPoints = 5;       // Étoile : nombre de branches (3 à 20), sommets intérieurs à la moitié du rayon
         std::optional<img::ShapePreset> custom; // Forme personnalisée choisie ; vide : la première forme prédéfinie
+        // Roue dentée du Rectangle (PhotoCraft #13343) : sans contrainte, carré, taille fixe (px), proportionnel ; 0 : champ
+        // vide, sans effet. Maj et Alt inversent Carré et À partir du centre
+        enum Constraint { Unconstrained, Square, FixedSize, Proportional } constraint = Unconstrained;
+        double fixedWidth = 0, fixedHeight = 0, ratioWidth = 1, ratioHeight = 1;
+        bool fromCenter = false;
         double starIndent = 0;    // « Indentation des côtés en étoile » (%) ; 0 : polygone
         double weight = 1;        // Trait : épaisseur (px)
         bool arrowStart = false, arrowEnd = false;
-        double arrowWidth = 500, arrowLength = 1000, arrowConcavity = 0; // % de l'épaisseur, concavité en %
+        double arrowWidth = 5, arrowLength = 10, arrowConcavity = 0; // px, concavité en %
         // Mode Pixels
         img::BlendMode blend = img::BlendMode::Normal;
         int opacity = 100;
@@ -398,7 +523,7 @@ struct ToolState {
         return t == Tool::Rectangle || t == Tool::EllipseShape || t == Tool::Triangle || t == Tool::Polygon || t == Tool::Star || t == Tool::Line ||
                t == Tool::CustomShape;
     }
-    // Outil Image (cadres), réglages de la barre d'options (ordre et valeurs de PhotoCraft) : forme des nouveaux cadres
+    // Outil Cadre, réglages de la barre d'options (ordre et valeurs de PhotoCraft) : forme des nouveaux cadres
     // (0 Rectangle, 1 Ellipse, 2 Triangle, 3 Polygone, 4 Forme personnalisée), rayon des coins, côtés et étoile du
     // polygone, forme personnalisée et contour (aucun par défaut ; 1 px, centré)
     struct FrameSettings {
@@ -406,6 +531,9 @@ struct ToolState {
         double radius = 0;
         ShapeSettings s = [] {
             ShapeSettings t;
+            t.stroke = QColor(); // aucun contour
+            t.strokeWidth = 1;
+            t.fill = QColor();
             t.strokeAlign = img::StrokeAlign::Center;
             return t;
         }();
@@ -421,9 +549,34 @@ struct ToolState {
     ShapeSettings frameShapeSettings() const; // réglages de forme du cadre, rayon compris
     // Forme de l'outil tool dans le rectangle (x, y, w, h) ; le Trait va de (x, y) à (x + w, y + h)
     static img::Path shapePath(Tool tool, const ShapeSettings& s, double x, double y, double w, double h);
-    // Outils Texte : réglages de la barre d'options (police, style, taille, lissage, alignement) pour le texte
-    // suivant ; la couleur est celle de premier plan
-    img::TextContent text;
+    // Outils Texte : réglages que montrent la barre d'options et les panneaux, ceux des caractères sélectionnés, du calque
+    // de texte ou de l'outil. Une commande change text ; ce qui diffère alors de textShown est ce que l'utilisateur a choisi
+    img::TextContent text = startText();
+    img::TextContent textShown = text;
+    img::CharPatch textMixed;  // réglages différents d'un caractère montré à l'autre : leur champ reste vide
+    bool resetText = false;    // Réinitialiser les caractères : tous les réglages, même ceux que text montrait déjà
+    uint32_t textChosen = 0;   // champs de textMixed choisis depuis, même à la valeur du premier caractère
+    img::TextContent textDefault = text; // réglages de l'outil, pour un nouveau texte (la couleur est celle de premier plan)
+    bool textIsDefault = true;           // text montre textDefault
+    // Les réglages des caractères [from, to[ de t (octets) ; ceux de l'outil, au corps size
+    void showText(const img::TextContent& t, size_t from, size_t to);
+    void showTextDefaults(float size);
+    bool mixedText(img::CharPatch::Field f) const { return textMixed.fields & ~textChosen & f; }
+    void chooseText(uint32_t fields) { textChosen |= fields; } // CharPatch::Field
+    // La famille choisie ; le style garde son nom s'il y existe, sinon Regular
+    void setTextFamily(const QString& family);
+    void setTextStyle(const QString& style);
+    void setTextSize(double size);
+    QColor textColor() const; // blanc pour des couleurs différentes (départ du sélecteur, PhotoCraft)
+    void setTextColor(const QColor& c);
+    img::CharPatch textChange() const; // ce que l'utilisateur a choisi depuis showText
+    void applyTextChange(img::TextContent& t, size_t from, size_t to) const;
+    void keepTextChange(uint32_t fields = ~0u); // ces réglages choisis deviennent aussi ceux de l'outil
+    // Préférences › Texte (valeurs de départ de PhotoCraft)
+    struct TextPrefs {
+        bool autoSize = true, escCommits = true, placeholder = true, alternates = false;
+    } textPrefs;
+    static img::TextContent startText(); // Inter Regular 50 pt (PhotoCraft) ; police absente : celle du système
     static bool typeTool(Tool t) { return t == Tool::Type || t == Tool::VerticalType || t == Tool::HorizontalTypeMask || t == Tool::VerticalTypeMask; }
     static bool typeMaskTool(Tool t) { return t == Tool::HorizontalTypeMask || t == Tool::VerticalTypeMask; }
     static QString shapeBaseName(Tool tool); // « Rectangle », « Ellipse »… (nom des calques de forme)
@@ -441,33 +594,42 @@ struct ToolState {
     QuickSelectSettings quick;
     ObjectSelectSettings object;
     SliceSettings slice;
-    // Outil Déplacement : « Sélection automatique » (Calque ou Groupe : le groupe le plus extérieur) et « Options de
-    // transf. » (cadre de sélection du calque, dont les poignées lancent la transformation manuelle)
+    // Outil Déplacement : « Sélection auto » (active au départ comme PhotoCraft ; Calque ou Groupe : le groupe le plus extérieur) et « Afficher
+    // les contrôles de transformation » (cadre de sélection du calque, dont les poignées lancent la transformation manuelle)
     struct MoveSettings {
-        bool autoSelect = false;
+        bool autoSelect = true;
         bool autoGroup = false;
         bool transformControls = false;
+        // Roue dentée : limites du calque au survol, groupe fermé ouvert au clic, limites au survol du panneau Calques
+        bool hoverBounds = true, expandGroup = true, layersHover = true;
     } move;
     // Pinceau de sélection : sa propre forme (200 px, nette, opacité 100 %, comme PhotoCraft) et Ajouter/Soustraire
     // Outil Pinceau de réglage (Photoshop 2025) : le réglage choisi (rang dans adjustmentBrushEntries()), Ajouter ou
     // Soustraire, la forme (100 px, dureté 0 %, relevés par PhotoCraft), « Choisir un objet » (une fois), Incrustation
     struct AdjustmentBrushSettings {
-        img::BrushSettings brush{.size = 100, .hardness = 0};
+        img::BrushSettings brush = denseBrush(100, 0);
         int entry = 4; // Niveaux : Lumière, que Photoshop choisit d'abord, n'est pas fait
         bool subtract = false, chooseObject = false, overlay = false;
         uint64_t followed = 0; // calque déjà suivi par la liste (identifiant), pour qu'un choix fait ensuite tienne
     } adjustmentBrush;
     struct SelectionBrushSettings {
-        img::BrushSettings brush{.size = 200, .hardness = 1};
+        img::BrushSettings brush = denseBrush(200, 1);
         bool subtract = false;
     } selectionBrush;
     // Lasso magnétique : Largeur (px), Contraste (%), Fréquence, valeurs par défaut de Photoshop
     struct MagneticLassoSettings {
         int width = 10, contrast = 10, frequency = 57;
     } magnetic;
-    // Outil Annotation : auteur et couleur des nouvelles notes (jaune pâle de Photoshop)
+    // Outil Annotation : auteur et couleur des nouvelles notes (jaune pâle)
     QString noteAuthor;
-    QColor noteColor{255, 255, 130};
+    QColor noteColor{255, 255, 131};
+    // Auteur et couleur de la note choisie, tant qu'elle l'est : la barre les montre et les nouvelles notes les
+    // prennent ; les deux réglages ci-dessus restent à part
+    struct ShownNote {
+        QString author;
+        QColor color;
+    };
+    std::optional<ShownNote> noteShown;
     GradientSettings gradient;
     TransformState transform;
     std::optional<TransformState> lastTransform; // pour Edition › Transformation › Répéter
@@ -493,6 +655,14 @@ struct ToolState {
                tool == Tool::Healing || tool == Tool::SpotHealing || tool == Tool::Remove ||
                retouching();
     }
+    // L'outil a une forme dans la barre d'options (choisir une forme avec un autre outil passe au Pinceau)
+    bool hasBrush() const { return painting() || tool == Tool::QuickSelection || tool == Tool::SelectionBrush; }
+    // Une pointe échantillonnée sert à l'outil ; sinon Définir une forme passe au Pinceau (PhotoCraft #18237)
+    bool takesSampledTip() const
+    {
+        return painting() && tool != Tool::ColorReplacement && tool != Tool::BackgroundEraser && tool != Tool::SpotHealing && tool != Tool::Healing &&
+               tool != Tool::Remove && tool != Tool::AdjustmentBrush;
+    }
     bool marquee() const
     {
         return tool == Tool::RectMarquee || tool == Tool::EllipseMarquee || tool == Tool::SingleRowMarquee || tool == Tool::SingleColumnMarquee;
@@ -513,5 +683,18 @@ struct ToolState {
         if (tool == Tool::SelectionBrush) return selectionBrush.brush;
         if (tool == Tool::AdjustmentBrush) return adjustmentBrush.brush;
         return tool == Tool::Eraser ? eraser : tool == Tool::Pencil ? pencil : brush;
+    }
+    // Forme prédéfinie dont vient la forme de chaque outil : le panneau Formes et le sélecteur la marquent (PhotoCraft #9014)
+    std::map<Tool, std::string> brushPresets;
+    std::string brushPreset() const
+    {
+        const auto it = brushPresets.find(tool);
+        return it == brushPresets.end() ? std::string() : it->second;
+    }
+    void pickBrushPreset(const img::BrushPreset& preset)
+    {
+        img::BrushSettings& b = activeBrush();
+        b = img::pickPreset(preset, b);
+        brushPresets[tool] = preset.name;
     }
 };

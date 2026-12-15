@@ -398,4 +398,99 @@ std::optional<QuickRegion> quickSelect(const QuickSampler& sampler, int width, i
     }
 }
 
+namespace {
+using Coverage = std::function<double(int, int)>;
+
+// Le bord proche de (x, y) avance-t-il d'un pixel d'une ligne à la suivante ? Un bord droit autour du pixel ne compte pas.
+bool slopedEdge(const Coverage& at, int x, int y)
+{
+    bool grid[7][7];
+    for (int r = 0; r < 7; ++r)
+        for (int c = 0; c < 7; ++c) grid[r][c] = at(x + c - 3, y + r - 3) >= 0.5;
+    const auto cell = [&](bool columns, int line, int k) { return columns ? grid[k][line] : grid[line][k]; };
+    for (const bool columns : {false, true}) {
+        bool varies = false, same = true;
+        for (int k = 1; k <= 4; ++k) {
+            varies = varies || cell(columns, 1, k) != cell(columns, 1, 1);
+            for (int line = 2; line <= 4; ++line) same = same && cell(columns, line, k) == cell(columns, 1, k);
+        }
+        if (varies && same) return false;
+    }
+    for (const bool columns : {false, true}) {
+        int previous = -1;
+        bool side = false;
+        for (int line = 0; line < 7; ++line) {
+            const bool first = cell(columns, line, 0);
+            int edge = 0;
+            while (edge < 7 && cell(columns, line, edge) == first) ++edge;
+            for (int k = edge; k < 7; ++k)
+                if (cell(columns, line, k) == first) edge = 7; // plusieurs passages : un trou ou une bande étroite
+            if (edge < 7 && previous >= 0 && side == first && std::abs(previous - edge) == 1) return true;
+            previous = edge < 7 ? edge : -1;
+            side = first;
+        }
+    }
+    return false;
+}
+
+// Part (0 à 1) de la rampe large : entière à côté d'une marche, décroissante entre deux marches d'une pente douce
+double slopeWeight(const Coverage& at, int x, int y)
+{
+    constexpr int reach = 16;
+    if (slopedEdge(at, x, y)) return 1;
+    int best = reach + 1;
+    for (const bool along : {true, false}) { // le bord suit une ligne, ou une colonne
+        const int dx = along ? 1 : 0, dy = along ? 0 : 1;
+        const bool first = at(x - 3 * dy, y - 3 * dx) >= 0.5;
+        bool crosses = false;
+        for (int k = -2; k <= 3; ++k) crosses = crosses || (at(x + k * dy, y + k * dx) >= 0.5) != first;
+        if (!crosses) continue;
+        const auto nearest = [&](int sign) {
+            for (int k = 1; k <= reach; ++k)
+                if (slopedEdge(at, x + sign * k * dx, y + sign * k * dy)) return k;
+            return 0;
+        };
+        const int after = nearest(1), before = after ? nearest(-1) : 0;
+        if (after && before) best = std::min(best, std::min(after, before));
+    }
+    return double(reach + 1 - best) / reach;
+}
+} // namespace
+
+QuickRegion softenObjectEdge(const QuickRegion& region, int width, int height)
+{
+    constexpr double kAcross[4] = {30 / 256.0, 6 / 256.0, 118 / 256.0, 102 / 256.0}, kDown[4] = {29 / 256.0, 11 / 256.0, 99 / 256.0, 117 / 256.0};
+    constexpr double kLow = 0.10, kHigh = 0.55, kSlopeLow = 1 / 1024.0, kSlopeHigh = 0.70;
+    const Rect src = region.bounds;
+    const Rect box = Rect{src.x - 1, src.y - 1, src.w + 3, src.h + 3}.intersected({0, 0, width, height});
+    if (src.empty() || box.empty()) return region;
+    const Coverage at = [&](int x, int y) {
+        x = std::clamp(x, 0, width - 1) - src.x, y = std::clamp(y, 0, height - 1) - src.y;
+        return x < 0 || y < 0 || x >= src.w || y >= src.h ? 0.0 : region.coverage[static_cast<size_t>(y) * src.w + x] / 255.0;
+    };
+    // Passe horizontale, de deux lignes au-dessus de la boîte à une au-dessous
+    std::vector<double> rows(static_cast<size_t>(box.w) * (box.h + 3));
+    for (int y = 0; y < box.h + 3; ++y)
+        for (int x = 0; x < box.w; ++x)
+            for (int k = 0; k < 4; ++k) rows[static_cast<size_t>(y) * box.w + x] += kAcross[k] * at(box.x + x + k - 2, box.y + y - 2);
+    QuickRegion out{box, std::vector<uint8_t>(static_cast<size_t>(box.w) * box.h)};
+    Rect used;
+    for (int y = 0; y < box.h; ++y)
+        for (int x = 0; x < box.w; ++x) {
+            double v = 0;
+            for (int k = 0; k < 4; ++k) v += kDown[k] * rows[static_cast<size_t>(y + k) * box.w + x];
+            double c = std::clamp((v - kLow) / (kHigh - kLow), 0.0, 1.0);
+            if (v > kSlopeLow && v < kSlopeHigh) c += slopeWeight(at, box.x + x, box.y + y) * (std::sqrt((v - kSlopeLow) / (kSlopeHigh - kSlopeLow)) - c);
+            const auto byte = static_cast<uint8_t>(std::lround(c * 255));
+            out.coverage[static_cast<size_t>(y) * box.w + x] = byte;
+            if (byte) used = used.united({x, y, 1, 1});
+        }
+    QuickRegion cut{{box.x + used.x, box.y + used.y, used.w, used.h}, {}};
+    for (int y = used.y; y < used.bottom(); ++y) {
+        const auto row = out.coverage.begin() + static_cast<std::ptrdiff_t>(y) * box.w + used.x;
+        cut.coverage.insert(cut.coverage.end(), row, row + used.w);
+    }
+    return cut;
+}
+
 } // namespace img

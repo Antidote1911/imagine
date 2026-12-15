@@ -12,6 +12,7 @@
 namespace img {
 
 class Document;
+struct Layer;
 
 // Crée le cadre de forme outline, au-dessus du calque content qu'il prend comme image (-1 : cadre vide, placé au-dessus
 // du calque actif) ; le cadre devient le calque actif. Rend son rang.
@@ -28,7 +29,24 @@ int convertToFrame(Document& doc, int i, std::string name, double w, double h);
 int frameContent(const Document& doc, int frame);
 // Le cadre visible le plus haut dont la forme contient le point (x, y) du document, ou -1
 int frameAt(const Document& doc, double x, double y);
+// Le calque de forme visible et déplaçable dont le fond couvre (x, y) au-dessus du cadre vide frame, ou -1 : l'outil
+// Image le déplace alors, pas le cadre (PhotoCraft)
+int shapeAboveFrame(const Document& doc, int frame, double x, double y);
+// Un cadre tracé de la taille box prend le calque i comme image : il le touche et fait au moins le tiers de sa largeur
+// et de sa hauteur (PhotoCraft)
+bool frameTakesLayer(const Document& doc, int i, Rect box);
 // Le cadre qui contient le calque i (lui-même s'il est un cadre), ou -1
 int frameOf(const Document& doc, int i);
+
+// Ajustements d'un cadre et de son image (PhotoCraft) : l'image remplit le cadre en gardant ses proportions ; le cadre prend
+// l'étendue de l'image ; l'image se centre dans le cadre. Faux si le cadre est vide ou son image sans étendue.
+enum class FrameFit { Fill, FrameToContent, Center };
+bool fitFrame(Document& doc, int frame, FrameFit how);
+// content devient l'image du cadre, à la place de celle qu'il avait, et le remplit ; rend son rang
+int putInFrame(Document& doc, int frame, Layer content);
+// Le cadre, ou un groupe qui le contient, a sa position ou tout verrouillé
+bool frameLocked(const Document& doc, int frame);
+// Le cadre et son image passent par l'application affine m (largeur, hauteur et position du cadre seul)
+bool setFrameRect(Document& doc, int frame, std::array<double, 4> rect);
 
 } // namespace img

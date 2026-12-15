@@ -1,5 +1,7 @@
 #include "filtergallery.h"
 
+#include "colorpicker.h"
+
 #include "adjustdialogs.h"
 #include "icons.h"
 #include "pluginpreview.h"
@@ -11,7 +13,7 @@
 #include <QApplication>
 #include <QCheckBox>
 #include <QCollator>
-#include <QColorDialog>
+#include <QColor>
 #include <QComboBox>
 #include <QCoreApplication>
 #include <QGridLayout>
@@ -587,7 +589,7 @@ std::optional<LastFilter> runFilterGallery(QWidget* parent, Session* session, co
             paint(qcolor(e.color));
             QObject::connect(swatch, &QPushButton::clicked, swatch, [=] {
                 g::Effect& cur = state->stack[static_cast<size_t>(state->current)];
-                const QColor c = QColorDialog::getColor(qcolor(cur.color), swatch, paramLabel(cur.filter, "glowColor"));
+                const QColor c = ColorPickerDialog::getColor(qcolor(cur.color), swatch, paramLabel(cur.filter, "glowColor"));
                 if (!c.isValid()) return;
                 cur.color = rgb(c);
                 paint(c);
@@ -711,7 +713,9 @@ std::optional<LastFilter> runFilterGallery(QWidget* parent, Session* session, co
     if (!dlg.run(name)) return std::nullopt;
     QSettings().setValue(QStringLiteral("filter/gallery"), encodeState(*state));
     const std::vector<g::Effect> stack = state->stack;
-    LastFilter done{name, [stack, docBounds](img::FloatImage& px, int w, int h, int x0, int y0) { g::apply(stack, px, w, h, x0, y0, docBounds); }};
+    // Découpage trace ses zones sur tout le document ; les autres filtres suivent le calque hors du document
+    const img::FilterReach reach = g::reach(stack) >= 1 << 20 ? img::FilterReach::Canvas : img::FilterReach::Layer;
+    LastFilter done{name, {[stack, docBounds](img::FloatImage& px, int w, int h, int x0, int y0) { g::apply(stack, px, w, h, x0, y0, docBounds); }, reach}};
     QApplication::setOverrideCursor(Qt::WaitCursor);
     session->applyFilterNow(makeFilter(session, done.fn), name);
     QApplication::restoreOverrideCursor();

@@ -28,6 +28,10 @@ std::optional<Path> parseShape(const std::string& source);
 // Le tracé écrit dans le même langage (sauvegarde des formes personnalisées)
 std::string shapeToText(const Path& path);
 std::vector<ShapeGroup> builtinShapes();
+// Ce qu'Edition › Créer une forme personnalisée refuse : un tracé sans surface (un point, une droite), avec une
+// alerte, et un tracé qui ne fait que soustraire, sans rien dire
+enum class ShapeRefusal { None, Empty, SubtractOnly };
+ShapeRefusal shapeRefusal(const Path& path);
 // Le tracé (son cadre de contrôle) posé sur le rectangle (x, y, w, h) ; keep : proportions gardées, centré
 Path fitPath(const Path& path, double x, double y, double w, double h, bool keep);
 

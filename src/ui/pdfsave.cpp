@@ -1,0 +1,232 @@
+#include "pdfsave.h"
+
+#include "core/artboard.h"
+#include "core/document.h"
+#include "core/pdfwriter.h"
+#include "fileinfodialog.h"
+#include "textrender.h"
+
+#include <QCoreApplication>
+#include <QGlyphRun>
+#include <QPainterPath>
+#include <QRawFont>
+#include <QTextBoundaryFinder>
+#include <QTransform>
+
+#include <algorithm>
+#include <cmath>
+#include <optional>
+#include <set>
+
+namespace {
+
+struct PdfSave {
+    Q_DECLARE_TR_FUNCTIONS(PdfSave)
+};
+
+// Les droits inscrits dans la police (table OS/2, fsType) permettent d'en incorporer les contours, en partie
+bool outlinesPermitted(const QRawFont& font)
+{
+    const QByteArray os2 = font.fontTable("OS/2");
+    if (os2.size() < 10) return false;
+    const auto word = [&](qsizetype at) { return static_cast<unsigned>(static_cast<uchar>(os2[at]) << 8 | static_cast<uchar>(os2[at + 1])); };
+    const unsigned version = word(0), type = word(8), use = type & 0xF;
+    if (version <= 2 ? (use & 2) != 0 : use != 0 && use != 4 && use != 8) return false;
+    return version < 2 || (type & 0x300) == 0; // sous-ensemble interdit, images seulement
+}
+
+// Police en couleurs (emoji) : des images ou des couches que de simples contours perdraient
+bool colorFont(const QRawFont& font)
+{
+    for (const char* table : {"CBLC", "sbix", "COLR", "SVG "})
+        if (!font.fontTable(table).isEmpty()) return true;
+    return false;
+}
+
+// La graisse demandée manque à la police : Qt épaissit les caractères, pas leurs contours
+bool syntheticBold(const QRawFont& font, const QFont& wanted)
+{
+    if (!font.fontTable("fvar").isEmpty() || wanted.weight() < QFont::DemiBold) return false;
+    const QByteArray os2 = font.fontTable("OS/2");
+    return os2.size() >= 6 && (static_cast<uchar>(os2[4]) << 8 | static_cast<uchar>(os2[5])) < 500;
+}
+
+void addPath(std::vector<img::PdfPath>& out, const QPainterPath& path, const std::array<double, 3>& color)
+{
+    using Kind = img::PdfPathElement::Kind;
+    img::PdfPath p;
+    p.fill = color;
+    p.evenOdd = path.fillRule() == Qt::OddEvenFill;
+    for (int i = 0; i < path.elementCount(); ++i) {
+        const QPainterPath::Element e = path.elementAt(i);
+        if (e.isMoveTo()) {
+            if (!p.elements.empty()) p.elements.push_back({Kind::Close, {}});
+            p.elements.push_back({Kind::Move, {e.x, e.y}});
+        } else if (e.isLineTo()) {
+            p.elements.push_back({Kind::Line, {e.x, e.y}});
+        } else if (e.type == QPainterPath::CurveToElement && i + 2 < path.elementCount()) {
+            const QPainterPath::Element b = path.elementAt(i + 1), c = path.elementAt(i + 2);
+            p.elements.push_back({Kind::Cubic, {e.x, e.y, b.x, b.y, c.x, c.y}});
+            i += 2;
+        }
+    }
+    if (p.elements.empty()) return;
+    p.elements.push_back({Kind::Close, {}});
+    out.push_back(std::move(p));
+}
+
+// Calque de texte : ses contours, puis un morceau invisible par caractère ; rien si un contour simple ne peut pas le
+// représenter (texte vertical, déformé, faux gras, police protégée, texte coupé par son cadre)
+std::optional<img::PdfVectorLayer> textVectors(const img::Layer& l)
+{
+    const img::TextContent& t = *l.text;
+    if (l.vmask || t.vertical || t.warped()) return std::nullopt;
+    for (double v : t.m)
+        if (!std::isfinite(v)) return std::nullopt;
+    img::PdfVectorLayer out;
+    const auto info = layoutText(t);
+    if (!info || info->text.isEmpty()) return out;
+    if (info->shownLines < static_cast<int>(info->lines.size())) {
+        const int from = info->shownLines > 0 ? info->lines[static_cast<size_t>(info->shownLines - 1)].end : 0;
+        if (!QStringView(info->text).mid(from).trimmed().isEmpty()) return std::nullopt;
+    }
+    for (const TextLayoutInfo::Span& span : info->spans) {
+        if (span.style.has(img::TextContent::FauxBold)) return std::nullopt;
+        for (float v : span.style.color)
+            if (!(v >= 0 && v <= 1)) return std::nullopt;
+        for (const TextLayoutInfo::Line& line : info->lines) {
+            const int from = std::max(line.start, span.start), to = std::min(line.end, span.end);
+            if (from >= to || !line.layout) continue;
+            const QTextLine drawn = line.layout->lineAt(line.qtLine);
+            for (const QGlyphRun& run : drawn.glyphRuns(from - line.start + drawn.textStart(), to - from))
+                if (!outlinesPermitted(run.rawFont()) || colorFont(run.rawFont()) || syntheticBold(run.rawFont(), span.font)) return std::nullopt;
+        }
+    }
+    const QTransform m(t.m[0], t.m[1], t.m[2], t.m[3], t.m[4], t.m[5]);
+    for (const TextGlyph& g : textGlyphs(*info)) addPath(out.paths, m.map(g.path), {g.color[0], g.color[1], g.color[2]});
+
+    // Un morceau par caractère visible ; il va jusqu'au suivant, ce qui garde les retours à la ligne et les espaces
+    QTextBoundaryFinder cut(QTextBoundaryFinder::Grapheme, info->text);
+    int done = 0;
+    for (int n = 0; n < info->shownLines; ++n) {
+        const TextLayoutInfo::Line& line = info->lines[static_cast<size_t>(n)];
+        const double height = std::max(1.0, line.ascent + line.descent) / 1.25; // la boîte d'un caractère va de -0,25 à 1
+        // (PhotoCraft prend toute la hauteur : les lignes se chevauchent et se mélangent à la copie)
+        for (int i = line.start; i < line.end;) {
+            cut.setPosition(i);
+            int next = static_cast<int>(cut.toNextBoundary());
+            if (next <= i || next > line.end) next = line.end;
+            const auto caret = [&](int at) { return line.carets[std::min(static_cast<size_t>(at - line.start), line.carets.size() - 1)]; };
+            if (line.carets.empty()) return std::nullopt;
+            const double a = caret(i), b = caret(next);
+            const bool lastOne = next >= line.end;
+            const int end = !lastOne ? next : n + 1 < info->shownLines ? info->lines[static_cast<size_t>(n + 1)].start : static_cast<int>(info->text.size());
+            const std::u32string text = QStringView(info->text).mid(done, std::max(end, next) - done).toString().toStdU32String();
+            done = std::max(end, next);
+            const double width = std::abs(b - a) / std::max<double>(1, QStringView(info->text).mid(i, next - i).toUcs4().size());
+            const QPointF origin = m.map(QPointF(std::min(a, b), line.base));
+            out.selection.push_back({text, {t.m[0] * width * 2, t.m[1] * width * 2, -t.m[2] * height, -t.m[3] * height, origin.x(), origin.y()}, n});
+            i = next;
+        }
+    }
+    return out;
+}
+
+// Les pixels prémultipliés d'une page sur du blanc
+std::vector<uint8_t> overWhite(const std::vector<uint8_t>& rgba)
+{
+    std::vector<uint8_t> rgb(rgba.size() / 4 * 3);
+    for (size_t i = 0, o = 0; i + 3 < rgba.size(); i += 4, o += 3)
+        for (size_t c = 0; c < 3; ++c) rgb[o + c] = static_cast<uint8_t>(std::min(255, rgba[i + c] + 255 - rgba[i + 3]));
+    return rgb;
+}
+
+} // namespace
+
+PdfSaveResult documentToPdf(const img::Document& doc)
+{
+    PdfSaveResult r;
+    if (doc.width() <= 0 || doc.height() <= 0) {
+        r.error = PdfSave::tr("Le document est vide.");
+        return r;
+    }
+    r.warnings << PdfSave::tr("Le PDF est aplati : les calques, les masques modifiables et la transparence ne sont pas gardés.");
+    std::vector<img::PdfImagePage> pages;
+    std::vector<int> boards;
+    for (int k : doc.childrenOf(-1))
+        if (doc.layer(k).artboard) boards.push_back(k);
+    if (!boards.empty()) {
+        // Toutes les pages sont en mémoire jusqu'à l'écriture : même limite que PhotoCraft
+        uint64_t bytes = 0, largest = 0;
+        for (int b : boards) {
+            const img::Rect rect = doc.layer(b).artboard->rect;
+            const uint64_t px = static_cast<uint64_t>(std::max(0, rect.w)) * static_cast<uint64_t>(std::max(0, rect.h));
+            bytes += px * 3;
+            largest = std::max(largest, px);
+        }
+        if (bytes + largest * 32 > 1ull << 30) {
+            r.error = PdfSave::tr("Les plans de travail demandent trop de mémoire ; exportez-les en plusieurs fois.");
+            return r;
+        }
+        for (int b : boards) {
+            const img::Layer& l = doc.layer(b);
+            if (l.artboard->rect.empty()) continue;
+            img::PdfImagePage page;
+            page.width = l.artboard->rect.w;
+            page.height = l.artboard->rect.h;
+            page.dpi = doc.resolution;
+            page.rgb = overWhite(img::renderArtboard(doc, b, false, true)); // un plan masqué a aussi sa page
+            page.label = l.name;
+            pages.push_back(std::move(page));
+        }
+        if (pages.empty()) {
+            r.error = PdfSave::tr("Les plans de travail n'ont pas de surface.");
+            return r;
+        }
+        r.warnings << PdfSave::tr("Chaque plan de travail donne une page ; ses textes et ses formes deviennent des pixels.");
+    } else {
+        // Du haut vers le bas, jusqu'au premier calque qui dépend de ce qu'il a dessous
+        img::Document backdrop = doc;
+        std::vector<img::PdfVectorLayer> vectors;
+        std::set<char32_t> characters;
+        for (int i = doc.layerCount() - 1; i >= 0; --i) {
+            const img::Layer& l = doc.layer(i);
+            if (!l.visible && l.depth == 0) { // masqué : avec ses enfants, il ne compte pas
+                while (i > 0 && doc.layer(i - 1).depth > 0) --i;
+                continue;
+            }
+            if (!img::pdfPlainLayer(l)) break;
+            img::PdfVectorLayer v;
+            if (l.text) {
+                std::set<char32_t> all = characters;
+                for (char32_t c : QString::fromStdString(l.text->text).toStdU32String()) all.insert(c);
+                if (all.size() > img::PdfSelectionFont::kMaxChars) break;
+                auto text = textVectors(l);
+                if (!text) break;
+                characters = std::move(all);
+                v = std::move(*text);
+            } else {
+                auto shape = img::pdfShape(l);
+                if (!shape) break;
+                v.paths.push_back(std::move(*shape));
+            }
+            vectors.insert(vectors.begin(), std::move(v));
+            backdrop.layer(i).visible = false;
+        }
+        img::PdfImagePage page;
+        page.width = doc.width();
+        page.height = doc.height();
+        page.dpi = doc.resolution;
+        std::vector<uint8_t> px(static_cast<size_t>(page.width) * static_cast<size_t>(page.height) * 4);
+        backdrop.composite(backdrop.bounds(), px.data(), static_cast<std::ptrdiff_t>(page.width) * 4);
+        page.rgb = overWhite(px);
+        page.vectors = std::move(vectors);
+        pages.push_back(std::move(page));
+    }
+    std::string xmp;
+    if (!doc.info.empty())
+        xmp = "<?xpacket begin=\"\xEF\xBB\xBF\" id=\"W5M0MpCehiHzreSzNTczkc9d\"?>\n" + fileInfoXmp(doc.info).toStdString() + "\n<?xpacket end=\"w\"?>";
+    r.bytes = QByteArray::fromStdString(img::documentPdf(pages, xmp));
+    if (r.bytes.isEmpty()) r.error = PdfSave::tr("Le PDF n'a pas pu être écrit.");
+    return r;
+}

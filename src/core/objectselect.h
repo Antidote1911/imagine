@@ -52,7 +52,15 @@ std::vector<float> focusSharpness(const std::vector<std::array<float, 3>>& px, i
 std::optional<QuickRegion> selectSky(const QuickSampler& sampler, int width, int height, float threshold = 50, float softness = 50);
 // Vraisemblance de ciel d'une couleur seule (0 à 1), pour les tests
 float skyColourPrior(const std::array<float, 3>& p);
+// Partage d'une carte de netteté en une partie nette et une partie floue (0 : aucun, 1 : franc) ; Sujet y mêle alors
+// la netteté à la saillance
+float focusSplit(const std::vector<float>& sharp);
+// Saillance de chaque pixel d'une image RVB (0 à 1), pour les tests
+std::vector<float> subjectSaliency(const std::vector<std::array<float, 3>>& px, int w, int h);
 // L'objet sous le point (x, y) ; rien sur un fond qui touche presque tout le bord de l'image
 std::optional<QuickRegion> objectAt(const QuickSampler& sampler, int width, int height, float x, float y);
+// « Choisir un objet » du Pinceau de réglage : comme objectAt, mais un objet posé dans un autre en fait partie, une
+// zone texturée est un objet, une image unie aussi (tout le document), et un objet uni à peine contrasté se trouve
+std::optional<QuickRegion> chooseObjectAt(const QuickSampler& sampler, int width, int height, float x, float y);
 
 } // namespace img

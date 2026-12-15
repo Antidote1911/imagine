@@ -13,9 +13,11 @@ This page is for people who want to compile Imagine or change its code. To just 
 - C and C++ 20 compilers
 - Qt 6.5 or newer
 - zlib
+- Little CMS 2 (ICC profiles); downloaded and built when the system does not have it
 
 Qt Advanced Docking System (dockable panels) and the WebAssembly Micro Runtime (WAMR, plug-ins) are downloaded at
-configure time.
+configure time, along with PDFium (PDF reading): a prebuilt library with a pinned hash, for Linux x86-64 and ARM64 and
+Windows x86-64. `-DIMAGINE_PDF=OFF` builds without it: Imagine still writes PDF files but no longer opens them.
 
 ## Compiling and testing
 
@@ -89,6 +91,8 @@ The plug-in interface is described in [plugins.md](plugins.md).
 | Qt | LGPL 3 |
 | Qt Advanced Docking System | LGPL 2.1 |
 | zlib | zlib license |
+| Little CMS | MIT ([text](../licenses/LICENSE-lcms2.txt)) |
+| Built-in ICC profiles, from PhotoCraft | CC0 (public domain) |
 | WAMR | Apache 2.0 with the LLVM exception ([text](../licenses/LICENSE-wamr.txt)) |
 | Lucide icons | ISC ([text](../licenses/LICENSE-lucide.txt)) |
 | Menu tree, from PhotoCraft's menu catalogue | MIT or Apache 2.0 |

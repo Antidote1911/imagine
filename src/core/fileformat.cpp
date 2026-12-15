@@ -276,6 +276,113 @@ std::optional<std::string> readString(Reader& c, uint32_t max = 65536)
 
 // Profondeur d'objets dynamiques imbriqués en cours de lecture : un fichier hostile ne fait pas déborder la pile
 thread_local int smartNesting = 0;
+
+// Valeurs exactes d'une tuile rangées pour bien se compresser : par couche et par octet (poids fort d'abord), chaque
+// valeur étant l'écart avec celle d'avant sur la ligne
+std::vector<uint8_t> shuffleNative(const NativePixels& n)
+{
+    const int s = sampleBytes(n.format.sample), ch = n.format.channels(), px = s * ch;
+    std::vector<uint8_t> out(n.px.size());
+    uint8_t* o = out.data();
+    for (int c = 0; c < ch; ++c)
+        for (int b = s - 1; b >= 0; --b)
+            for (int y = 0; y < kTile; ++y) {
+                const uint8_t* in = n.at(0, y) + c * s + b;
+                uint8_t last = 0;
+                for (int x = 0; x < kTile; ++x, in += px) {
+                    *o++ = static_cast<uint8_t>(*in - last);
+                    last = *in;
+                }
+            }
+    return out;
+}
+void unshuffleNative(const std::vector<uint8_t>& in, NativePixels& n)
+{
+    const int s = sampleBytes(n.format.sample), ch = n.format.channels(), px = s * ch;
+    const uint8_t* i = in.data();
+    for (int c = 0; c < ch; ++c)
+        for (int b = s - 1; b >= 0; --b)
+            for (int y = 0; y < kTile; ++y) {
+                uint8_t* o = n.at(0, y) + c * s + b;
+                uint8_t last = 0;
+                for (int x = 0; x < kTile; ++x, o += px) *o = last = static_cast<uint8_t>(last + *i++);
+            }
+}
+
+// Mode, profondeur, profil ICC, palette et encres du document
+void writeColor(Writer& w, const DocumentColor& c)
+{
+    w.u8(static_cast<uint8_t>(c.format.mode));
+    w.u8(static_cast<uint8_t>(c.format.sample));
+    const size_t icc = c.profile ? c.profile->bytes().size() : 0;
+    w.u32(static_cast<uint32_t>(icc));
+    if (icc) w.bytes(c.profile->bytes().data(), icc);
+    w.u32(c.table ? static_cast<uint32_t>(c.table->colors.size()) + 1 : 0); // 0 : pas de palette
+    if (c.table) {
+        for (const auto& e : c.table->colors) w.bytes(e.data(), 3);
+        w.i32(c.table->transparent);
+    }
+    w.u32(c.duotone ? static_cast<uint32_t>(c.duotone->inks.size()) + 1 : 0);
+    if (c.duotone) {
+        for (const DuotoneInk& ink : c.duotone->inks) {
+            writeString(w, ink.name);
+            for (const float v : ink.color) w.f64(v);
+            w.u32(static_cast<uint32_t>(ink.curve.size()));
+            for (const auto& p : ink.curve) {
+                w.f64(p[0]);
+                w.f64(p[1]);
+            }
+        }
+        w.u32(static_cast<uint32_t>(c.duotone->psdRaw.size()));
+        w.bytes(c.duotone->psdRaw.data(), c.duotone->psdRaw.size());
+    }
+}
+bool readColor(Reader& r, DocumentColor& out)
+{
+    const uint8_t mode = r.u8(), sample = r.u8();
+    if (!r.ok() || mode > static_cast<uint8_t>(ColorMode::Duotone) || sample > static_cast<uint8_t>(SampleType::F32)) return false;
+    out.format = {static_cast<ColorMode>(mode), static_cast<SampleType>(sample)};
+    if (const uint32_t icc = r.u32()) {
+        const uint8_t* b = r.take(icc);
+        if (!b) return false;
+        out.setProfile(IccProfile::parse({b, b + icc})); // un profil illisible : document sans profil
+    }
+    if (const uint32_t n = r.u32()) {
+        if (n > 257) return false;
+        ColorTable t;
+        for (uint32_t i = 1; i < n; ++i) {
+            const uint8_t* e = r.take(3);
+            if (!e) return false;
+            t.colors.push_back({e[0], e[1], e[2]});
+        }
+        t.transparent = std::clamp(r.i32(), -1, static_cast<int>(n) - 2);
+        out.table = std::make_shared<const ColorTable>(std::move(t));
+    }
+    if (const uint32_t n = r.u32()) {
+        if (n > 5) return false;
+        Duotone d;
+        for (uint32_t i = 1; i < n; ++i) {
+            DuotoneInk ink;
+            const auto name = readString(r);
+            if (!name) return false;
+            ink.name = *name;
+            for (float& v : ink.color) v = static_cast<float>(r.f64());
+            const uint32_t pts = r.u32();
+            if (pts > 1000) return false;
+            ink.curve.clear();
+            for (uint32_t k = 0; k < pts; ++k) {
+                const double x = r.f64(), y = r.f64();
+                ink.curve.push_back({static_cast<float>(x), static_cast<float>(y)});
+            }
+            d.inks.push_back(std::move(ink));
+        }
+        const uint32_t raw = r.u32();
+        if (const uint8_t* b = r.take(raw)) d.psdRaw.assign(b, b + raw);
+        out.duotone = std::make_shared<const Duotone>(std::move(d));
+    }
+    return r.ok();
+}
+
 } // namespace
 
 std::vector<uint8_t> encodeDocument(const Document& doc)
@@ -293,6 +400,11 @@ std::vector<uint8_t> encodeDocument(const Document& doc)
     w.u32(8);
     w.u32(static_cast<uint32_t>(std::lround(doc.resolution * 1000))); // ajoutée en fin : ignorée par les anciennes versions
     w.endChunk(c);
+    if (!(doc.color == DocumentColor{})) { // une ancienne version ignore le bloc : elle lit l'image 8 bits
+        c = w.beginChunk("COLR");
+        writeColor(w, doc.color);
+        w.endChunk(c);
+    }
 
     for (const Layer& l : doc.layers()) {
         c = w.beginChunk("LAYR");
@@ -325,6 +437,18 @@ std::vector<uint8_t> encodeDocument(const Document& doc)
         w.u8(l.color);
         w.u32(l.link);
         w.endChunk(c);
+        // Valeurs exactes des tuiles du calque qui précède (document 16 ou 32 bits, CMJN, Lab, gris)
+        if (!doc.color.format.plainRgb8() && !keys.empty()) {
+            c = w.beginChunk("LNAT");
+            w.u32(static_cast<uint32_t>(keys.size()));
+            for (uint64_t k : keys) {
+                w.i32(tileKeyX(k));
+                w.i32(tileKeyY(k));
+                const std::vector<uint8_t> raw = shuffleNative(*nativeOf(l.pixels.tile(tileKeyX(k), tileKeyY(k)), doc.color));
+                w.compressed(raw.data(), raw.size());
+            }
+            w.endChunk(c);
+        }
 
         // Masque de fusion du calque qui précède : une seule couche (le gris), tuiles compressées
         if (l.mask) {
@@ -561,7 +685,7 @@ std::vector<uint8_t> encodeDocument(const Document& doc)
         w.bytes(reinterpret_cast<const uint8_t*>(ch.name.data()), ch.name.size());
         for (float v : ch.color) w.u8(static_cast<uint8_t>(std::lround(std::clamp(v, 0.f, 1.f) * 255)));
         w.u8(static_cast<uint8_t>(std::lround(std::clamp(ch.opacity, 0.f, 1.f) * 100)));
-        w.u8(static_cast<uint8_t>((ch.selectedAreas ? 1 : 0) | (ch.visible ? 2 : 0) | (ch.quickMask ? 4 : 0) | (ch.fromNothing ? 8 : 0)));
+        w.u8(static_cast<uint8_t>((ch.selectedAreas ? 1 : 0) | (ch.visible ? 2 : 0) | (ch.quickMask ? 4 : 0) | (ch.fromNothing ? 8 : 0) | (ch.spot ? 16 : 0)));
         w.u8(ch.plane.outside());
         std::vector<uint64_t> keys;
         for (const auto& [k, t] : ch.plane.pixels.tiles()) keys.push_back(k);
@@ -773,6 +897,7 @@ bool decodeDocument(const uint8_t* data, size_t size, Document& doc, std::string
     std::vector<AlphaChannel> channels;
     GlobalLight light;
     double resolution = 72.0;
+    DocumentColor color;
     MeasurementScale scale;
     std::optional<Document::RulerLine> ruler;
     std::array<uint8_t, 3> overlayColor{255, 0, 0}; // options d'affichage du masque de fusion
@@ -804,6 +929,21 @@ bool decodeDocument(const uint8_t* data, size_t size, Document& doc, std::string
                 if (r >= 1000 && r <= 10000000) resolution = r / 1000.0; // de 1 à 10 000 pixels par pouce
             }
             haveHead = true;
+        } else if (is("COLR")) {
+            if (!readColor(c, color)) return fail(img::translate("core", "Le fichier est endommagé (mode de couleur illisible)."));
+        } else if (is("LNAT")) {
+            if (layers.empty()) return fail(img::translate("core", "Le fichier est endommagé (pixels sans calque)."));
+            TileBuffer& px = layers.back().pixels;
+            std::vector<uint8_t> raw(static_cast<size_t>(kTile) * kTile * static_cast<size_t>(color.format.pixelBytes()));
+            const uint32_t tiles = c.u32();
+            for (uint32_t i = 0; i < tiles && c.ok(); ++i) {
+                const int tx = c.i32(), ty = c.i32();
+                if (!c.inflateInto(raw.data(), raw.size())) break;
+                auto n = std::make_shared<NativePixels>(color.format);
+                unshuffleNative(raw, *n);
+                if (px.tile(tx, ty)) px.writable(tx, ty).native = std::move(n);
+            }
+            if (!c.ok()) return fail(img::translate("core", "Le fichier est endommagé (pixels d'un calque illisibles)."));
         } else if (is("LAYR")) {
             if (!haveHead) return fail(img::translate("core", "Le fichier est endommagé (en-tête manquant)."));
             Layer l;
@@ -1111,6 +1251,7 @@ bool decodeDocument(const uint8_t* data, size_t size, Document& doc, std::string
             ch.visible = flags & 2;
             ch.quickMask = flags & 4;
             ch.fromNothing = flags & 8;
+            ch.spot = flags & 16;
             ch.plane = LayerMask(c.u8());
             const uint32_t tiles = c.u32();
             std::vector<uint8_t> gray(static_cast<size_t>(kTile) * kTile);
@@ -1321,6 +1462,7 @@ bool decodeDocument(const uint8_t* data, size_t size, Document& doc, std::string
     doc.channels = std::move(channels);
     doc.light = light;
     doc.resolution = resolution;
+    doc.color = color;
     doc.scale = scale;
     doc.ruler = ruler;
     doc.samplers = std::move(samplers);
