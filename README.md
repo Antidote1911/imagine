@@ -196,6 +196,12 @@ change it in Edit › Preferences › Interface › UI Language (takes effect on
 - File › Export › Artboards to Files (BMP, JPEG, PDF, TIFF, PNG-24) and Artboards to PDF (one multi-page document or
   one per artboard, ZIP or JPEG encoding): overlapping areas, background, artboard name in a border; View › Fit
   Artboard on Screen, Show › Artboard Guides, Clear Selected Artboard Guides
+- Smart Objects, embedded or linked: Layer › Smart Objects (convert, New Smart Object via Copy, Edit Contents in its
+  own tab, Replace and Export Contents, Relink, Update Modified Content, Embed, Convert to Linked, Convert to Layers,
+  Reset Transform, Stack Mode), File › Open as Smart Object, Place Embedded and Place Linked; transforms are lossless
+  (always resampled from the contents), copies share their contents, a linked file that changed is updated when you
+  come back to Imagine; Layers panel badge and Smart Object filter; Statistics, Load Files into Stack, frames and
+  Package use them
 - Layer Comps panel: layer visibility, position and appearance recorded and restored, Last Document State, update one
   property, warning for deleted layers; File › Export › Layer Comps to Files
 - Actions panel: records menu commands with their dialog settings, plays them back (accelerated, step by step, with a
@@ -221,7 +227,7 @@ change it in Edit › Preferences › Interface › UI Language (takes effect on
 - Select › Convert to Shape: the selection outline becomes a shape layer filled with the foreground colour (PhotoCraft's rule)
 - Select › Sky: blue, overcast or sunset sky, also seen through branches (PhotoCraft's method)
 - Select › Focus Area…: the in-focus parts of the image, with In-Focus Range, Image Noise Level, Soften Edge and Photoshop's six outputs (PhotoCraft's method)
-- Type: Horizontal and Vertical Type and the two Type Mask tools (`T`): a click starts point text, a drag a paragraph box; font, style, size, anti-aliasing, alignment and colour in the options bar; Ctrl+Enter commits, Esc cancels; text layers stay editable through resizing and transforms; Type menu: anti-aliasing, orientation, Create Work Path, Convert to Shape, point/paragraph conversion, Rasterize Type Layer
+- Type: Horizontal and Vertical Type and the two Type Mask tools (`T`): a click starts point text, a drag a paragraph box; font, style, size, anti-aliasing, alignment and colour in the options bar and in the floating Contextual Task Bar under the text being typed (font, size, colour, alignment, Warp Text; drag it by its grip, pin or reset its position, Window › Contextual Task Bar); Ctrl+Enter commits, Esc cancels; text layers stay editable through resizing and transforms; Type menu: anti-aliasing, orientation, Create Work Path, Convert to Shape, point/paragraph conversion, Rasterize Type Layer
 - Shapes: Rectangle, Ellipse, Triangle, Polygon (with stars), Star, Line (with arrowheads) and Custom Shape (34 built-in shapes from PhotoCraft, Shapes panel, Edit › Define Custom Shape) (`U`), in Shape mode (shape layers), Path mode or Pixels mode; Shift for squares, circles and 45° lines, Alt to draw from the centre, a click opens « Create Rectangle »; shape layers can be edited with the path tools and transformed with Free Transform
 - Vector masks: Layer › Vector Mask (Reveal All, Hide All, Current Path, Delete, Enable, Link) and Layer › Rasterize › Shape, Fill Content and Vector Mask
 - Perspective Crop tool (`C`): drag a box or click four corners, move each corner, Enter straightens the quad

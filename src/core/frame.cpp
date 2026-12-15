@@ -4,6 +4,7 @@
 #include "document.h"
 #include "geometry.h"
 #include "shapes.h"
+#include "smartobject.h"
 #include "translate.h"
 
 #include <array>
@@ -25,6 +26,13 @@ int makeFrame(Document& doc, Path outline, std::optional<ShapeStroke> stroke, st
     f.vmask->path = std::move(outline);
     f.vmask->linked = true;
     f.stroke = std::move(stroke);
+    if (content >= 0 && content < doc.layerCount() && !doc.layer(content).smart && !doc.layer(content).group) {
+        // Le calque encadré devient un objet dynamique (règle de PhotoCraft) ; un calque vide reste tel quel
+        const int active = doc.active();
+        doc.setActive(content);
+        if (convertToSmartObject(doc)) content = doc.active();
+        else doc.setActive(active);
+    }
     std::vector<Layer> layers = doc.layers();
     int at = 0;
     if (content >= 0 && content < doc.layerCount()) {
@@ -84,8 +92,17 @@ int frameFromLayers(Document& doc, std::string name, double w, double h)
             if (bounds.empty() && !l.group) bounds = {0, 0, 1920, 1080}; // un calque vide (PhotoCraft)
         }
     } else {
-        // Plusieurs calques : associés en un groupe qui prend le nom du plus haut
         for (int b : blocks) bounds = bounds.united(shownBounds(doc, b));
+    }
+    // L'image du cadre est un objet dynamique qui prend le nom du calque le plus haut (règle de PhotoCraft). Quand
+    // tous les calques pris sont masqués, ils sont montrés : un cadre montre ce qu'il encadre.
+    if (std::none_of(blocks.begin(), blocks.end(), [&](int b) { return doc.layer(b).visible; }))
+        for (int b : blocks) doc.layer(b).visible = true;
+    if (convertToSmartObject(doc)) {
+        content = doc.active();
+        doc.layer(content).visible = true;
+    } else if (blocks.size() > 1) {
+        // Rien à montrer (calques vides) : un groupe qui prend le nom du plus haut
         content = doc.groupSelected(doc.layer(blocks.back()).name);
         if (content < 0) return -1;
     }

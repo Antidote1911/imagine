@@ -1,5 +1,7 @@
 #include "session.h"
 
+#include "core/smartobject.h"
+
 #include "core/parallel.h"
 
 #include "core/artboard.h"
@@ -1495,6 +1497,8 @@ QString Session::beginMoveSelected(bool duplicate, img::Rgba8 background)
     if (!doc_.hasSelection() || lifting_) return tr("Aucune sélection.");
     img::Plane* target = paintTarget();
     if (!target) return tr("Impossible de déplacer la sélection : le calque cible n'a pas de pixels.");
+    if (const img::Layer* l = doc_.activeLayer(); l && l->smart && !grayTarget())
+        return tr("Impossible de déplacer la sélection : l'objet dynamique n'est pas directement modifiable.");
     if (targetLocked()) return tr("Impossible de déplacer la sélection : les pixels du calque sont verrouillés.");
     const img::Layer* layer = doc_.activeLayer();
     if (!grayTarget() && layer && (layer->locks & (img::LockPosition | img::LockAll)))
@@ -2937,10 +2941,12 @@ bool Session::straighten(QPointF start, QPointF end, bool crop)
     const QRect old = toQRect(layer->bounds());
     if (plain) {
         unlockBackground(*layer);
-        const img::Layer moved = img::transformedLayer(*layer, m, img::Resample::Bicubic);
-        layer->pixels = moved.pixels;
-        layer->x = moved.x;
-        layer->y = moved.y;
+        if (!img::transformSmartObject(*layer, img::homographyOf(m))) {
+            const img::Layer moved = img::transformedLayer(*layer, m, img::Resample::Bicubic);
+            layer->pixels = moved.pixels;
+            layer->x = moved.x;
+            layer->y = moved.y;
+        }
         if (layer->mask && layer->mask->linked) img::transformMask(*layer->mask, m, img::Resample::Bicubic);
         img::transformVectorMask(*layer, m);
         img::transformText(*layer, m);
@@ -2994,7 +3000,7 @@ bool Session::beginTransform(bool outline)
     Floating f;
     f.layer = doc_.active();
     f.original = *layer;
-    f.selection = doc_.selection();
+    f.selection = layer->smart ? img::Mask() : doc_.selection(); // un objet dynamique se transforme en entier (Photoshop)
     f.source = *layer;
     if (layer->shape && layer->vmask && layer->fill) {
         // Calque de forme : toute la forme se transforme (son tracé) ; l'aperçu est son rendu
@@ -3227,10 +3233,12 @@ void Session::endTransform(const img::Affine* m, img::Resample method, const QSt
                     img::transformVectorMask(l, *m);
                     return;
                 }
-                const img::Layer moved = img::transformedLayer(l, *m, method);
-                l.pixels = moved.pixels;
-                l.x = moved.x;
-                l.y = moved.y;
+                if (!img::transformSmartObject(l, img::homographyOf(*m))) { // un objet dynamique est refait depuis son contenu
+                    const img::Layer moved = img::transformedLayer(l, *m, method);
+                    l.pixels = moved.pixels;
+                    l.x = moved.x;
+                    l.y = moved.y;
+                }
                 if (l.mask && l.mask->linked) img::transformMask(*l.mask, *m, method);
                 img::transformVectorMask(l, *m);
                 img::transformText(l, *m);
@@ -3265,8 +3273,13 @@ void Session::endTransform(const img::Affine* m, img::Resample method, const QSt
         commit(label.isEmpty() ? tr("Transformation manuelle") : label);
         return;
     }
-    const img::Layer moved = img::transformedLayer(f.source, *m, method);
-    if (f.selection.empty()) {
+    const img::Layer moved = layer.smart ? img::Layer() : img::transformedLayer(f.source, *m, method);
+    if (layer.smart) {
+        // Objet dynamique : refait depuis son contenu, le placement suivi de la transformation (sans perte)
+        img::transformSmartObject(layer, img::homographyOf(*m));
+        if (layer.mask && layer.mask->linked) img::transformMask(*layer.mask, *m, method);
+        img::transformVectorMask(layer, *m);
+    } else if (f.selection.empty()) {
         layer.pixels = moved.pixels;
         layer.x = moved.x;
         layer.y = moved.y;
@@ -3281,7 +3294,7 @@ void Session::endTransform(const img::Affine* m, img::Resample method, const QSt
         // La sélection suit les pixels
         doc_.setSelection(img::transformedMask(f.selection, *m, method == img::Resample::Nearest ? method : img::Resample::Bilinear, doc_.width(), doc_.height()));
     }
-    emit pixelsChanged(before.united(toQRect(moved.bounds())));
+    emit pixelsChanged(before.united(toQRect(moved.bounds())).united(toQRect(layer.bounds())));
     emit selectionChanged();
     commit(label.isEmpty() ? tr("Transformation manuelle") : label);
 }
@@ -3313,10 +3326,12 @@ void Session::endTransformProjective(const img::Homography& h, img::Resample met
                     if (l.vmask && l.vmask->linked) img::mapPath(l.vmask->path, map);
                     return;
                 }
-                const img::Layer moved = img::projectedLayer(l, h, method);
-                l.pixels = moved.pixels;
-                l.x = moved.x;
-                l.y = moved.y;
+                if (!img::transformSmartObject(l, h)) {
+                    const img::Layer moved = img::projectedLayer(l, h, method);
+                    l.pixels = moved.pixels;
+                    l.x = moved.x;
+                    l.y = moved.y;
+                }
                 if (l.mask && l.mask->linked) img::projectMask(*l.mask, h, method);
                 if (l.vmask && l.vmask->linked) img::mapPath(l.vmask->path, map);
             },
@@ -3346,8 +3361,12 @@ void Session::endTransformProjective(const img::Homography& h, img::Resample met
         commit(name);
         return;
     }
-    const img::Layer moved = img::projectedLayer(f.source, h, method);
-    if (f.selection.empty()) {
+    const img::Layer moved = layer.smart ? img::Layer() : img::projectedLayer(f.source, h, method);
+    if (layer.smart) {
+        img::transformSmartObject(layer, h);
+        if (layer.mask && layer.mask->linked) img::projectMask(*layer.mask, h, method);
+        if (layer.vmask && layer.vmask->linked) img::mapPath(layer.vmask->path, apply);
+    } else if (f.selection.empty()) {
         layer.pixels = moved.pixels;
         layer.x = moved.x;
         layer.y = moved.y;
@@ -3360,7 +3379,7 @@ void Session::endTransformProjective(const img::Homography& h, img::Resample met
         // La sélection suit les pixels
         doc_.setSelection(img::projectedMask(f.selection, h, method == img::Resample::Nearest ? method : img::Resample::Bilinear, doc_.width(), doc_.height()));
     }
-    emit pixelsChanged(before.united(toQRect(moved.bounds())));
+    emit pixelsChanged(before.united(toQRect(moved.bounds())).united(toQRect(layer.bounds())));
     emit selectionChanged();
     commit(name);
 }
@@ -3392,10 +3411,12 @@ void Session::endTransformWarp(const img::Warp& w, img::Resample method, const Q
                     if (l.vmask && l.vmask->linked) img::mapPath(l.vmask->path, map);
                     return;
                 }
-                const img::Layer moved = img::warpedLayerMesh(l, w, method);
-                l.pixels = moved.pixels;
-                l.x = moved.x;
-                l.y = moved.y;
+                if (!img::warpSmartObject(l, w)) {
+                    const img::Layer moved = img::warpedLayerMesh(l, w, method);
+                    l.pixels = moved.pixels;
+                    l.x = moved.x;
+                    l.y = moved.y;
+                }
                 if (l.mask && l.mask->linked) img::warpLayerMask(*l.mask, w, method);
                 if (l.vmask && l.vmask->linked) img::mapPath(l.vmask->path, map);
             },
@@ -3425,8 +3446,12 @@ void Session::endTransformWarp(const img::Warp& w, img::Resample method, const Q
         commit(name);
         return;
     }
-    const img::Layer moved = img::warpedLayerMesh(f.source, w, method);
-    if (f.selection.empty()) {
+    const img::Layer moved = layer.smart ? img::Layer() : img::warpedLayerMesh(f.source, w, method);
+    if (layer.smart) {
+        img::warpSmartObject(layer, w);
+        if (layer.mask && layer.mask->linked) img::warpLayerMask(*layer.mask, w, method);
+        if (layer.vmask && layer.vmask->linked) img::mapPath(layer.vmask->path, apply);
+    } else if (f.selection.empty()) {
         layer.pixels = moved.pixels;
         layer.x = moved.x;
         layer.y = moved.y;
@@ -3438,7 +3463,7 @@ void Session::endTransformWarp(const img::Warp& w, img::Resample method, const Q
         if (layer.mask && layer.mask->linked) warpPart(*layer.mask); // sa partie sélectionnée suit
         doc_.setSelection(img::warpedMask(f.selection, w, method == img::Resample::Nearest ? method : img::Resample::Bilinear, doc_.width(), doc_.height()));
     }
-    emit pixelsChanged(before.united(toQRect(moved.bounds())));
+    emit pixelsChanged(before.united(toQRect(moved.bounds())).united(toQRect(layer.bounds())));
     emit selectionChanged();
     commit(name);
 }
@@ -3995,8 +4020,10 @@ void Session::selectFromLayer(int i, bool fromMask, img::Mask::Op op)
 bool Session::canAdjust(bool layerCopy) const
 {
     const img::Layer* layer = doc_.activeLayer();
-    if (layerCopy) return layer && layer->hasPixels() && !layer->text && !grayTarget() && colorTarget() == 7 && !targetLocked();
+    if (layerCopy) return layer && layer->hasPixels() && !layer->text && !layer->smart && !grayTarget() && colorTarget() == 7 && !targetLocked();
     if (alphaTarget() >= 0) return true;
+    // Un objet dynamique n'est pas modifiable directement : seul son masque l'est
+    if (layer && layer->smart && !grayTarget()) return false;
     return layer && !layer->group && (layer->hasPixels() || grayTarget()) && !targetLocked();
 }
 
@@ -4143,8 +4170,9 @@ bool Session::rasterize(bool all)
     bool any = false;
     for (int i = 0; i < doc_.layerCount(); ++i) {
         img::Layer& l = doc_.layer(i);
-        if ((!all && i != doc_.active()) || (!l.fill && !l.vmask && !l.text)) continue;
+        if ((!all && i != doc_.active()) || (!l.fill && !l.vmask && !l.text && !l.smart)) continue;
         l.text.reset(); // le texte n'est plus modifiable : ses pixels restent
+        l.smart.reset(); // l'objet dynamique devient ses pixels
         if (l.fill) img::rasterizeFill(l, doc_.bounds());
         img::rasterizeShapeStroke(l); // le masque vectoriel aussi, puis le contour par-dessus, comme dans Photoshop (Pixelliser › Calque)
         any = true;
@@ -4167,6 +4195,11 @@ bool Session::rasterizePart(RasterizePart part)
         if (!l->text) return false;
         l->text.reset();
         label = tr("Pixelliser le calque de texte");
+        break;
+    case RasterizePart::SmartObject: // l'objet dynamique devient ses pixels
+        if (!l->smart) return false;
+        l->smart.reset();
+        label = tr("Pixelliser le calque");
         break;
     case RasterizePart::Shape: // la forme entière devient des pixels
         if (!l->shape) return false;

@@ -19,9 +19,17 @@
 #include <QMainWindow>
 
 #include <QMap>
+#include <QPointer>
+
+#include "smartlink.h"
+#include "core/stack.h"
+#include "typetaskbar.h"
+
+#include <optional>
 #include <QStringList>
 
 #include <functional>
+#include <memory>
 
 namespace ads {
 class CDockManager;
@@ -66,7 +74,7 @@ public:
     // Fichier › Assemblage : un dossier « nom » dans dir, avec le document et un dossier Links (fichiers liés)
     bool packageTo(CanvasWidget* canvas, const QString& dir);
     // Fichier › Scripts › Chargement des fichiers dans une pile : un calque par fichier, le premier en haut
-    CanvasWidget* loadFilesIntoStack(const QStringList& paths);
+    CanvasWidget* loadFilesIntoStack(const QStringList& paths, bool smartObject = false, std::optional<img::StackStat> stat = {});
     // statistics : la boîte « Statistiques de l'image » (le mode d'empilement en plus)
     void loadFilesIntoStackDialog(bool statistics = false);
     // Fichier › Scripts › Statistiques : la pile réduite à un calque par la statistique choisie (index dans l'ordre
@@ -74,6 +82,29 @@ public:
     CanvasWidget* imageStatistics(const QStringList& paths, int mode);
     // Fichier › Automatisation › Traitement par lots… ; rend le nombre de documents traités ; errors reçoit les erreurs
     int runBatch(const BatchSettings& settings, QStringList* errors = nullptr);
+    // Objets dynamiques (smartobjects.cpp)
+    void convertToSmartObject();
+    void newSmartObjectViaCopy();
+    void editSmartContents();
+    bool commitSmartContents(CanvasWidget* canvas);
+    void replaceSmartContents(const QString& path = {});
+    void exportSmartContents(const QString& path = {});
+    void convertSmartToLayers();
+    void resetSmartTransform();
+    void setSmartStackMode(int mode); // -1 : sans
+    void placeFile(bool linked, const QString& path = {}); // path : sans boîte de choix (tests)
+    void openAsSmartObject(const QString& path = {});
+    void updateLinkedContent(bool all);
+    void relinkSmartObject(const QString& path = {});
+    void embedLinked(bool all);
+    void convertToLinked(const QString& path = {});
+    void revealLinkedFile();
+    // Les objets dynamiques liés à path, dans les documents ouverts (sauf except), reprennent le contenu du fichier
+    void refreshLinked(const QString& path, Session* except = nullptr);
+    // Les objets liés d'un document qu'on ouvre reprennent leur fichier s'il a changé
+    void updateModifiedLinks(); // objets liés dont le fichier a changé, dans tous les documents ouverts
+    void refreshLinkedIn(img::Document& doc);
+    std::shared_ptr<const img::Document> readContents(const QString& path, QString* why = nullptr);
     // Processeur d'images › Exécuter l'action : l'action choisie, jouée sur une image
     std::function<bool(img::Document&, QString&)> processorAction(const ImageProcessorSettings& settings);
     static QStringList stackModeNames();
@@ -129,6 +160,9 @@ public:
     Session* currentSession() const;
     // copy : « Enregistrer une copie » (le document garde son fichier et son état non enregistré)
     bool writeFile(CanvasWidget* canvas, const QString& path, bool copy = false, QString* failure = nullptr); // failure : la raison, sans boîte
+    bool writeSessionFile(Session* s, const QString& path, bool copy = false, QString* failure = nullptr);
+    QPointer<CanvasWidget> placing_; // Importer et incorporer : Echap pendant la transformation retire l'objet
+    int placingState_ = -1;
     // Fichier › Exportation › Exportation rapide au format PNG : image fusionnée, transparence gardée
     bool quickExportPng(CanvasWidget* canvas, QString path = {}, bool layer = false); // layer : le calque actif seul, rogné
     ToolState& tools() { return tools_; }
@@ -197,6 +231,12 @@ private:
     void distributeLayers(int kind);
     void setTextVertical(bool vertical);
     void syncTextOptions(); // la couleur de premier plan ou d'arrière-plan a changé
+public:
+    TypeTaskBar* typeTaskBar() const { return typeTaskBar_; }
+    void updateTypeTaskBar(); // montre, cache et place la barre des tâches contextuelle du texte
+private:
+    QPointer<TypeTaskBar> typeTaskBar_; // enfant de la vue en cours, refaite pour une autre vue
+    bool taskBarPinned_ = false;
     void syncShapeOptions();
     void syncArtboardOptions(); // outil de forme et calque de forme actif : son fond et son contour dans la barre
     void brushChanged();  // les réglages de l'outil ont changé

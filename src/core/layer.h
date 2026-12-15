@@ -18,6 +18,7 @@
 namespace img {
 
 struct LayerStyle; // effects.h
+struct SmartObject; // smartobject.h
 
 // Surface de pixels posée dans le document : le pixel (0, 0) du tampon se trouve en (x, y), et le tampon
 // peut dépasser du document. Les outils de peinture travaillent sur une surface : un calque ou son masque.
@@ -163,6 +164,9 @@ struct Layer : Plane {
     std::optional<ShapeStroke> stroke;
     // Calque de texte : son texte modifiable ; ses pixels sont le rendu du texte (fait par l'interface)
     std::shared_ptr<const TextContent> text;
+    // Objet dynamique : son contenu et son placement ; ses pixels sont le rendu du contenu (core/smartobject.h),
+    // partagé entre les états de l'historique (on le remplace, on ne le modifie pas)
+    std::shared_ptr<const SmartObject> smart;
     // Groupe : entrée sans pixels de la pile ; ses enfants sont les calques juste en dessous (Document).
     bool group = false;
     bool expanded = true; // groupe ouvert dans le panneau Calques

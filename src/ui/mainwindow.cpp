@@ -17,7 +17,9 @@
 #include "actionspanel.h"
 #include "batchdialog.h"
 #include "textstylespanel.h"
+#include "typetaskbar.h"
 #include "core/frame.h"
+#include "core/smartobject.h"
 #include "core/layermask.h"
 #include "core/stack.h"
 #include "core/pathexport.h"
@@ -366,8 +368,8 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
             a->setCheckable(true);
             a->setChecked(info == statusInfo_);
             a->setActionGroup(group);
-            // Pas de profondeur 32 bits ni d'objets dynamiques dans Imagine
-            a->setEnabled(info != StatusInfo::Exposure32 && info != StatusInfo::SmartObjects);
+            // Pas de profondeur 32 bits dans Imagine
+            a->setEnabled(info != StatusInfo::Exposure32);
             connect(a, &QAction::triggered, this, [this, info] { setStatusInfo(info); });
         }
         infoButton_->setMenu(menu);
@@ -399,6 +401,10 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
     fitIconColumn();
     connect(QApplication::clipboard(), &QClipboard::dataChanged, this, &MainWindow::updateActions);
     currentChanged();
+    // De retour dans Imagine : les objets liés dont le fichier a changé sont mis à jour (comme Photoshop)
+    connect(qApp, &QGuiApplication::applicationStateChanged, this, [this](Qt::ApplicationState state) {
+        if (state == Qt::ApplicationActive) updateModifiedLinks();
+    });
 }
 
 MainWindow::~MainWindow() = default;
@@ -436,6 +442,8 @@ void MainWindow::createBars()
     connect(optionsBar_, &OptionsBar::transformEdited, this, [this] {
         if (CanvasWidget* c = currentCanvas()) c->update();
     });
+    // Barre des tâches contextuelle du texte : posée sur la vue du document en cours
+    taskBarPinned_ = QSettings().value(QStringLiteral("taskBar/pinned"), false).toBool();
     // Outils Texte
     connect(optionsBar_, &OptionsBar::warpTextRequested, this, [this] { commands_[QStringLiteral("type.warpText")]->trigger(); });
     connect(optionsBar_, &OptionsBar::textOptionsChanged, this, [this] {
@@ -786,6 +794,7 @@ void MainWindow::createDocks()
         });
     }
     connect(layersPanel_, &LayersPanel::editAdjustment, this, &MainWindow::editAdjustmentLayer);
+    connect(layersPanel_, &LayersPanel::editContentsRequested, this, [this](int) { editSmartContents(); });
     connect(layersPanel_, &LayersPanel::editTextRequested, this, [this](int layer) {
         CanvasWidget* c = currentCanvas();
         if (!c || layer < 0 || layer >= c->session()->doc().layerCount() || !c->session()->doc().layer(layer).text) return;
@@ -1962,6 +1971,43 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
              s->editLayers([&](img::Document& doc) { return img::frameFromLayers(doc, name, c->width, c->height) >= 0; },
                            tr("Ajouter un cadre aux calques"));
          }}},
+        // Calque › Objets dynamiques (smartobjects.cpp)
+        {QStringLiteral("layer.smartObjects.convertToSmartObject"), {[this] { convertToSmartObject(); }}},
+        {QStringLiteral("filter.convertForSmartFilters"), {[this] {
+             // L'avertissement de Photoshop, avec « Ne plus afficher »
+             if (!QSettings().value(QStringLiteral("smartObjects/skipFilterNotice")).toBool()) {
+                 QMessageBox box(QMessageBox::Information, tr("Imagine"),
+                                 tr("Pour activer les filtres dynamiques, le calque sélectionné va être converti en objet dynamique."),
+                                 QMessageBox::Ok | QMessageBox::Cancel, this);
+                 auto* skip = new QCheckBox(tr("Ne plus afficher"));
+                 box.setCheckBox(skip);
+                 if (box.exec() != QMessageBox::Ok) return;
+                 if (skip->isChecked()) QSettings().setValue(QStringLiteral("smartObjects/skipFilterNotice"), true);
+             }
+             convertToSmartObject();
+         }}},
+        {QStringLiteral("layer.smartObjects.newSmartObjectViaCopy"), {[this] { newSmartObjectViaCopy(); }}},
+        {QStringLiteral("layer.smartObjects.revealInFinder"), {[this] { revealLinkedFile(); }}},
+        {QStringLiteral("layer.smartObjects.updateModifiedContent"), {[this] { updateLinkedContent(false); }}},
+        {QStringLiteral("layer.smartObjects.updateAllModifiedContent"), {[this] { updateLinkedContent(true); }}},
+        {QStringLiteral("layer.smartObjects.editContents"), {[this] { editSmartContents(); }}},
+        {QStringLiteral("layer.smartObjects.resetTransform"), {[this] { resetSmartTransform(); }}},
+        {QStringLiteral("layer.smartObjects.relinkToFile"), {[this] { relinkSmartObject(); }}},
+        {QStringLiteral("layer.smartObjects.replaceContents"), {[this] { replaceSmartContents(); }}},
+        {QStringLiteral("layer.smartObjects.exportContents"), {[this] { exportSmartContents(); }}},
+        {QStringLiteral("layer.smartObjects.convertToEmbedded"), {[this] { embedLinked(false); }}},
+        {QStringLiteral("layer.smartObjects.embedAllLinked"), {[this] { embedLinked(true); }}},
+        {QStringLiteral("layer.smartObjects.convertToLinked"), {[this] { convertToLinked(); }}},
+        {QStringLiteral("layer.smartObjects.convertToLayers"), {[this] { convertSmartToLayers(); }}},
+        {QStringLiteral("layer.smartObjects.rasterize"), {[this] {
+             if (Session* s = idleSession()) s->rasterizePart(Session::RasterizePart::SmartObject);
+         }}},
+        {QStringLiteral("layer.rasterize.smartObject"), {[this] {
+             if (Session* s = idleSession()) s->rasterizePart(Session::RasterizePart::SmartObject);
+         }}},
+        {QStringLiteral("file.openAsSmartObject"), {[this] { openAsSmartObject(); }, false}},
+        {QStringLiteral("file.placeEmbedded"), {[this] { placeFile(false); }}},
+        {QStringLiteral("file.placeLinked"), {[this] { placeFile(true); }}},
         {QStringLiteral("layer.frame.convert"), {[this] {
              Session* s = idleSession();
              const img::Layer* l = s ? s->doc().activeLayer() : nullptr;
@@ -2855,6 +2901,17 @@ void MainWindow::createMenus()
         {QStringLiteral("window.panel.modifierKeys"), docks_[QStringLiteral("modifierKeys")]->toggleViewAction()},
         {QStringLiteral("window.panel.styles"), docks_[QStringLiteral("styles")]->toggleViewAction()},
         {QStringLiteral("window.panel.options"), optionsBar_->toggleViewAction()},
+        {QStringLiteral("window.panel.contextualTaskBar"), [this] {
+             // Fenêtre › Barre des tâches contextuelle : cochée par défaut, retenue d'un lancement à l'autre
+             auto* a = new QAction(this);
+             a->setCheckable(true);
+             a->setChecked(QSettings().value(QStringLiteral("taskBar/shown"), true).toBool());
+             connect(a, &QAction::toggled, this, [this](bool on) {
+                 QSettings().setValue(QStringLiteral("taskBar/shown"), on);
+                 updateTypeTaskBar();
+             });
+             return a;
+         }()},
         {QStringLiteral("window.panel.tools"), toolBox_->toggleViewAction()},
     };
 
@@ -2943,6 +3000,21 @@ void MainWindow::createMenus()
         panels.insert(QStringLiteral("view.show.targetPath"), a);
     }
 
+    // Calque › Objets dynamiques › Mode d'empilement : un choix coché, celui de l'objet actif
+    {
+        int mode = -1;
+        for (const char* id : {"layer.smartObjects.stackMode.none", "layer.smartObjects.stackMode.entropy", "layer.smartObjects.stackMode.kurtosis",
+                               "layer.smartObjects.stackMode.maximum", "layer.smartObjects.stackMode.mean", "layer.smartObjects.stackMode.median",
+                               "layer.smartObjects.stackMode.minimum", "layer.smartObjects.stackMode.range", "layer.smartObjects.stackMode.skewness",
+                               "layer.smartObjects.stackMode.standardDeviation", "layer.smartObjects.stackMode.summation",
+                               "layer.smartObjects.stackMode.variance"}) {
+            auto* a = new QAction(this);
+            a->setCheckable(true);
+            connect(a, &QAction::triggered, this, [this, mode] { setSmartStackMode(mode); });
+            panels.insert(QLatin1String(id), a);
+            ++mode;
+        }
+    }
     // Affichage › Mode d'affichage : trois choix cochés, un seul à la fois
     {
         int mode = 0;
@@ -3204,6 +3276,7 @@ void MainWindow::setTool(Tool tool)
     syncTextOptions();
     syncShapeOptions();
     optionsBar_->refresh();
+    updateTypeTaskBar();
     if (brushSettingsPanel_) brushSettingsPanel_->refresh();
     if (brushesPanel_) brushesPanel_->refresh();
 }
@@ -3770,6 +3843,14 @@ CanvasWidget* MainWindow::addCanvas(Session* session)
             if (auto* c = canvasAt(i); c && c != canvas) c->panBy(delta);
     });
     connect(canvas, &CanvasWidget::transformChanged, this, &MainWindow::transformStateChanged);
+    // Importer et incorporer : Echap pendant la transformation retire l'objet importé (Photoshop) ; la valider le garde
+    connect(canvas, &CanvasWidget::transformCancelled, this, [this, canvas] {
+        if (placing_ == canvas && canvas->session()->history().index() == placingState_) canvas->session()->undo();
+        placing_ = nullptr;
+    });
+    connect(canvas, &CanvasWidget::transformChanged, this, [this, canvas] {
+        if (placing_ == canvas && !canvas->isTransforming()) placing_ = nullptr;
+    });
     connect(canvas, &CanvasWidget::rulerChanged, this, &MainWindow::rulerChanged);
     connect(session, &Session::layersChanged, canvas, [this, canvas] {
         if (canvas != currentCanvas()) return;
@@ -3783,7 +3864,12 @@ CanvasWidget* MainWindow::addCanvas(Session* session)
         if (canvas != currentCanvas()) return;
         optionsBar_->setTextEditing(canvas->isEditingText());
         updateActions();
+        updateTypeTaskBar();
     });
+    for (auto signal : {&CanvasWidget::textLayoutChanged, &CanvasWidget::viewChanged})
+        connect(canvas, signal, this, [this, canvas] {
+            if (canvas == currentCanvas()) updateTypeTaskBar();
+        });
     connect(canvas, &CanvasWidget::shapeDialogRequested, this, [this, canvas](QPointF at) {
         // Clic sans glisser : la taille dans une boîte de dialogue, la forme posée au point cliqué
         const Tool tool = tools_.tool;
@@ -3961,6 +4047,7 @@ bool MainWindow::openFile(const QString& path, const QString& format)
 {
     img::Document doc;
     if (!readDocument(path, doc, format)) return false;
+    refreshLinkedIn(doc); // les objets dynamiques liés reprennent leur fichier
     auto* session = new Session(std::move(doc), tr("Ouvrir"));
     session->markSaved(path);
     addCanvas(session);
@@ -4005,7 +4092,13 @@ void MainWindow::openDialog()
 
 bool MainWindow::writeFile(CanvasWidget* canvas, const QString& path, bool copy, QString* failure)
 {
-    Session* s = canvas->session();
+    if (!writeSessionFile(canvas->session(), path, copy, failure)) return false;
+    refreshLinked(path, canvas->session()); // les objets dynamiques liés à ce fichier reprennent son contenu
+    return true;
+}
+
+bool MainWindow::writeSessionFile(Session* s, const QString& path, bool copy, QString* failure)
+{
     const auto refuse = [&](const QString& why) {
         if (failure) *failure = why;
         else QMessageBox::warning(this, tr("Enregistrement impossible"), tr("« %1 » n'a pas pu être enregistré :\n%2").arg(QFileInfo(path).fileName(), why));
@@ -4124,6 +4217,8 @@ bool MainWindow::saveACopy(CanvasWidget* canvas)
 bool MainWindow::save(CanvasWidget* canvas)
 {
     if (!canvas) return false;
+    // Le contenu d'un objet dynamique (Modifier le contenu) : enregistrer met à jour l'objet
+    if (canvas->session()->smartContentsId() != 0 && canvas->session()->path().isEmpty()) return commitSmartContents(canvas);
     const QString path = canvas->session()->path();
     const QString suffix = QFileInfo(path).suffix().toLower();
     if (path.isEmpty() || (suffix != QLatin1String(kNativeSuffix) && !QImageWriter::supportedImageFormats().contains(suffix.toLatin1())))
@@ -4214,6 +4309,16 @@ bool MainWindow::canPaint(Session* s)
                                   QMessageBox::Ok | QMessageBox::Cancel) != QMessageBox::Ok)
             return false;
         s->rasterizePart(Session::RasterizePart::Text);
+        layer = s->doc().activeLayer();
+    }
+    if (layer && layer->smart && !s->editingMask()) {
+        // Comme le texte : un objet dynamique doit devenir des pixels avant d'être peint (message de PhotoCraft)
+        if (QMessageBox::question(this, tr("Imagine"),
+                                  tr("Cet objet dynamique doit être pixellisé avant de poursuivre. La commande Modifier le contenu ne sera plus disponible. "
+                                     "Pixelliser l'objet dynamique ?"),
+                                  QMessageBox::Ok | QMessageBox::Cancel) != QMessageBox::Ok)
+            return false;
+        s->rasterizePart(Session::RasterizePart::SmartObject);
         layer = s->doc().activeLayer();
     }
     if (layer && (layer->group || layer->adjustment || layer->fill) && !s->editingMask()) {
@@ -5376,6 +5481,38 @@ void MainWindow::currentChanged()
     updateWindowTitle();
     updateStatus();
     updateActions();
+    updateTypeTaskBar();
+}
+
+void MainWindow::updateTypeTaskBar()
+{
+    CanvasWidget* c = currentCanvas();
+    QAction* toggle = commands_.value(QStringLiteral("window.panel.contextualTaskBar"));
+    // Comme PhotoCraft : un outil Texte, une saisie en cours, la barre activée dans le menu Fenêtre
+    const bool shown = c && toggle && toggle->isChecked() && ToolState::typeTool(tools_.tool) && c->isEditingText() && !c->textEditRect().isEmpty();
+    if (!shown) {
+        if (typeTaskBar_) typeTaskBar_->hide();
+        return;
+    }
+    if (!typeTaskBar_ || typeTaskBar_->parentWidget() != c) {
+        delete typeTaskBar_;
+        typeTaskBar_ = new TypeTaskBar(&tools_, c);
+        typeTaskBar_->setPinned(taskBarPinned_);
+        connect(typeTaskBar_, &TypeTaskBar::warpRequested, this, [this] { commands_[QStringLiteral("type.warpText")]->trigger(); });
+        connect(typeTaskBar_, &TypeTaskBar::changed, this, [this] {
+            optionsBar_->refresh();
+            emit optionsBar_->textOptionsChanged();
+        });
+        connect(typeTaskBar_, &TypeTaskBar::hideRequested, this, [this] { commands_[QStringLiteral("window.panel.contextualTaskBar")]->setChecked(false); });
+        connect(typeTaskBar_, &TypeTaskBar::pinnedChanged, this, [this](bool on) {
+            taskBarPinned_ = on;
+            QSettings().setValue(QStringLiteral("taskBar/pinned"), on);
+        });
+    }
+    typeTaskBar_->refresh();
+    typeTaskBar_->place(c->textEditRect(), c->size(), c->textEditContext());
+    typeTaskBar_->show();
+    typeTaskBar_->raise();
 }
 
 // ---------------------------------------------------------------- menu Image
@@ -6244,7 +6381,7 @@ void MainWindow::startTransform(int mode)
     }
     // Un calque de forme se transforme par son tracé
     const img::Layer* active = c->session()->doc().activeLayer();
-    if (!c->isTransforming() && !(active && active->shape) && !canPaint(c->session())) return;
+    if (!c->isTransforming() && !(active && (active->shape || active->smart)) && !canPaint(c->session())) return;
     // Le verrou de position de l'utilisateur ; l'arrière-plan, lui, devient un calque à la validation
     if (const img::Layer* l = c->session()->doc().activeLayer(); !c->isTransforming() && l && (l->locks & (img::LockPosition | img::LockAll))) {
         QMessageBox::information(this, tr("Imagine"), tr("Impossible de transformer : la position du calque « %1 » est verrouillée.").arg(QString::fromStdString(l->name)));
@@ -6553,7 +6690,37 @@ void MainWindow::updateActions()
         if (s)
             for (const img::Layer& l : s->doc().layers()) anyFill = anyFill || l.fill;
         commands_[QStringLiteral("layer.rasterize.fillContent")]->setEnabled(active && active->fill);
-        commands_[QStringLiteral("layer.rasterize.layer")]->setEnabled(active && (active->fill || active->vmask || active->text));
+        commands_[QStringLiteral("layer.rasterize.layer")]->setEnabled(active && (active->fill || active->vmask || active->text || active->smart));
+        // Objets dynamiques : la plupart des commandes demandent un objet actif ; les objets liés, un objet lié
+        const img::SmartObject* sm = active ? active->smart.get() : nullptr;
+        const bool linked = sm && !sm->linkedPath.empty();
+        bool anyLinked = false;
+        if (s)
+            for (const img::Layer& l : s->doc().layers()) anyLinked = anyLinked || (l.smart && !l.smart->linkedPath.empty());
+        commands_[QStringLiteral("layer.smartObjects.convertToSmartObject")]->setEnabled(active);
+        commands_[QStringLiteral("filter.convertForSmartFilters")]->setEnabled(active && !sm);
+        for (const char* id : {"layer.smartObjects.newSmartObjectViaCopy", "layer.smartObjects.editContents", "layer.smartObjects.resetTransform",
+                               "layer.smartObjects.relinkToFile", "layer.smartObjects.replaceContents", "layer.smartObjects.exportContents",
+                               "layer.smartObjects.convertToLayers", "layer.smartObjects.rasterize", "layer.rasterize.smartObject"})
+            commands_[QLatin1String(id)]->setEnabled(sm);
+        for (const char* id : {"layer.smartObjects.revealInFinder", "layer.smartObjects.updateModifiedContent", "layer.smartObjects.convertToEmbedded"})
+            commands_[QLatin1String(id)]->setEnabled(linked);
+        commands_[QStringLiteral("layer.smartObjects.convertToLinked")]->setEnabled(sm && !linked);
+        commands_[QStringLiteral("layer.smartObjects.embedAllLinked")]->setEnabled(anyLinked);
+        commands_[QStringLiteral("layer.smartObjects.updateAllModifiedContent")]->setEnabled(anyLinked);
+        {
+            int mode = -1;
+            for (const char* id : {"layer.smartObjects.stackMode.none", "layer.smartObjects.stackMode.entropy", "layer.smartObjects.stackMode.kurtosis",
+                                   "layer.smartObjects.stackMode.maximum", "layer.smartObjects.stackMode.mean", "layer.smartObjects.stackMode.median",
+                                   "layer.smartObjects.stackMode.minimum", "layer.smartObjects.stackMode.range", "layer.smartObjects.stackMode.skewness",
+                                   "layer.smartObjects.stackMode.standardDeviation", "layer.smartObjects.stackMode.summation",
+                                   "layer.smartObjects.stackMode.variance"}) {
+                QAction* a = commands_[QLatin1String(id)];
+                a->setEnabled(sm);
+                a->setChecked(sm && (mode < 0 ? !sm->stackMode : sm->stackMode && static_cast<int>(*sm->stackMode) == mode));
+                ++mode;
+            }
+        }
         // Menu Texte : sur le calque de texte actif
         const img::TextContent* text = active ? active->text.get() : nullptr;
         commands_[QStringLiteral("layer.rasterize.type")]->setEnabled(text);
@@ -6747,7 +6914,7 @@ void MainWindow::updateActions()
                                "edit.transform.splitWarpVertically", "edit.transform.splitWarpCrosswise", "edit.transform.removeWarpSplit"})
             commands_[QLatin1String(id)]->setEnabled(false);
     // Echelle basée sur le contenu : un calque de pixels seulement (PhotoCraft)
-    if (layer && (layer->shape || layer->text)) commands_[QStringLiteral("edit.contentAwareScale")]->setEnabled(false);
+    if (layer && (layer->shape || layer->text || layer->smart)) commands_[QStringLiteral("edit.contentAwareScale")]->setEnabled(false);
     // Supprimer le fractionnement : seulement pendant une déformation fractionnée
     if (CanvasWidget* c = currentCanvas(); QAction* a = commands_.value(QStringLiteral("edit.transform.removeWarpSplit"))) {
         const auto& w = tools_.transform.warp;
@@ -6856,7 +7023,18 @@ QString MainWindow::statusInfoText() const
     case StatusInfo::Efficiency: return tr("Efficacité : 100 %");
     case StatusInfo::Timing: return lastDuration_ < 0 ? tr("Durée : —") : tr("%1 s").arg(QLocale().toString(lastDuration_, 'f', 1));
     case StatusInfo::CurrentTool: return toolName(tools_.tool);
-    case StatusInfo::Exposure32: case StatusInfo::SmartObjects: return QString();
+    case StatusInfo::Exposure32: return QString();
+    case StatusInfo::SmartObjects: {
+        // Comme Photoshop : les objets liés dont le fichier manque ou a changé
+        int missing = 0, changed = 0;
+        for (const img::Layer& l : d.layers())
+            if (l.smart) {
+                const LinkState st = linkState(*l.smart);
+                missing += st == LinkState::Missing;
+                changed += st == LinkState::Modified;
+            }
+        return tr("Objets dynamiques : %1 manquant(s), %2 modifié(s)").arg(missing).arg(changed);
+    }
     case StatusInfo::SaveProgress: return tr("Enregistrement : terminé");
     case StatusInfo::LayerCount: return tr("Calques : %1").arg(d.layerCount());
     }
@@ -7138,35 +7316,12 @@ CanvasWidget* MainWindow::imageStatistics(const QStringList& paths, int mode)
                                                img::StackStat::Median, img::StackStat::Minimum, img::StackStat::Range, img::StackStat::Skewness,
                                                img::StackStat::StandardDeviation, img::StackStat::Summation, img::StackStat::Variance};
     if (mode < 0 || mode >= 11) return nullptr;
-    std::vector<std::pair<QString, img::Document>> docs;
-    for (const QString& p : paths) {
-        img::Document d;
-        if (!readDocument(p, d)) return nullptr;
-        docs.emplace_back(QFileInfo(p).fileName(), std::move(d));
-    }
-    if (docs.empty()) return nullptr;
-    // Chaque image dans le coin haut gauche d'une zone à la taille de la plus grande, comme Charger les calques
-    int w = 1, h = 1;
-    for (const auto& [name, d] : docs) w = std::max(w, d.width()), h = std::max(h, d.height());
-    const size_t pixels = static_cast<size_t>(w) * static_cast<size_t>(h);
-    std::vector<std::vector<uint8_t>> frames;
-    for (const auto& [name, d] : docs) {
-        std::vector<uint8_t> frame(pixels * 4, 0);
-        d.composite(d.bounds(), frame.data(), std::ptrdiff_t(w) * 4);
-        frames.push_back(std::move(frame));
-    }
-    const std::vector<uint8_t> result = img::stackCombine(frames, pixels, stats[mode]);
-    img::Document out(w, h);
-    out.resolution = docs.back().second.resolution;
-    // Sans objets dynamiques, la pile devient un calque de pixels nommé d'après la statistique
-    const int i = out.addLayer(stackModeNames()[mode].toStdString());
-    out.layer(i).pixels.writeRect({0, 0, w, h}, result.data(), std::ptrdiff_t(w) * 4);
-    auto* session = new Session(std::move(out), tr("Statistiques"));
-    session->setUntitledName(tr("Sans titre %1").arg(++untitledCounter_));
-    return addCanvas(session);
+    // Comme le script de Photoshop : les fichiers chargés en calques, réunis en un objet dynamique, puis le mode
+    // d'empilement choisi
+    return loadFilesIntoStack(paths, true, stats[mode]);
 }
 
-CanvasWidget* MainWindow::loadFilesIntoStack(const QStringList& paths)
+CanvasWidget* MainWindow::loadFilesIntoStack(const QStringList& paths, bool smartObject, std::optional<img::StackStat> stat)
 {
     std::vector<std::pair<QString, img::Document>> docs;
     for (const QString& p : paths) {
@@ -7187,7 +7342,20 @@ CanvasWidget* MainWindow::loadFilesIntoStack(const QStringList& paths)
         stack.layer(i).pixels.writeRect({0, 0, d.width(), d.height()}, pixels.data(), std::ptrdiff_t(d.width()) * 4);
     }
     stack.setActive(stack.layerCount() - 1);
-    auto* session = new Session(std::move(stack), tr("Charger les calques"));
+    if (smartObject) {
+        // Créer un objet dynamique après le chargement des calques : tous les calques dans un seul objet
+        for (int i = 0; i < stack.layerCount(); ++i) stack.layer(i).selected = true;
+        if (!img::convertToSmartObject(stack)) return nullptr;
+        if (stat) {
+            const int top = stack.active();
+            img::Layer& l = stack.layer(top);
+            auto sm = std::make_shared<img::SmartObject>(*l.smart);
+            sm->stackMode = *stat;
+            l.smart = sm;
+            img::renderSmartObject(l);
+        }
+    }
+    auto* session = new Session(std::move(stack), stat ? tr("Statistiques") : tr("Charger les calques"));
     session->setUntitledName(tr("Sans titre %1").arg(++untitledCounter_));
     return addCanvas(session);
 }
@@ -7235,7 +7403,7 @@ void MainWindow::loadFilesIntoStackDialog(bool statistics)
     auto* align = new QCheckBox(tr("Tenter d'aligner automatiquement les images sources"));
     align->setEnabled(false);
     auto* smart = new QCheckBox(tr("Créer un objet dynamique après le chargement des calques"));
-    smart->setEnabled(false);
+    smart->setObjectName(QStringLiteral("stackSmartObject"));
     main->addWidget(align);
     main->addWidget(smart);
     smart->setVisible(!statistics);
@@ -7281,7 +7449,7 @@ void MainWindow::loadFilesIntoStackDialog(bool statistics)
         QApplication::restoreOverrideCursor();
         return;
     }
-    loadFilesIntoStack(paths);
+    loadFilesIntoStack(paths, smart->isChecked());
 }
 
 std::vector<ProcessorSource> MainWindow::processorSources(const ImageProcessorSettings& st)
@@ -7589,7 +7757,19 @@ std::vector<MainWindow::ContextItem> MainWindow::layerContextItems(int i, int pa
     sep();
     cmd("layer.smartObjects.convertToSmartObject");
     if (multi) cmd("layer.rasterize.layer", tr("Pixelliser les calques"));
-    else if (l.shape) cmd("layer.rasterize.shape", tr("Pixelliser le calque"));
+    else if (l.smart) {
+        // Après Convertir en objet dynamique, l'ordre de Photoshop (relevé par PhotoCraft)
+        cmd("layer.smartObjects.newSmartObjectViaCopy");
+        cmd("layer.smartObjects.editContents");
+        cmd("layer.smartObjects.resetTransform");
+        cmd("layer.smartObjects.replaceContents");
+        cmd("layer.smartObjects.relinkToFile");
+        cmd("layer.smartObjects.exportContents");
+        cmd(l.smart->linkedPath.empty() ? "layer.smartObjects.convertToLinked" : "layer.smartObjects.convertToEmbedded");
+        cmd("layer.smartObjects.convertToLayers");
+        if (common) cmd("layer.maskAllObjects");
+        cmd("layer.rasterize.smartObject", tr("Pixelliser le calque"));
+    } else if (l.shape) cmd("layer.rasterize.shape", tr("Pixelliser le calque"));
     else if (l.fill) cmd("layer.rasterize.fillContent", tr("Pixelliser le calque"));
     else if (!l.text) {
         if (common && !l.adjustment) cmd("layer.maskAllObjects");
@@ -7814,8 +7994,40 @@ bool MainWindow::packageTo(CanvasWidget* canvas, const QString& dir)
         QMessageBox::warning(this, tr("Assemblage impossible"), tr("Le dossier « %1 » n'a pas pu être créé.").arg(base.filePath(folder)));
         return false;
     }
+    // Les fichiers des objets liés sont copiés dans Links ; le document assemblé est lié à ces copies
+    const QDir links(base.filePath(folder + QStringLiteral("/Links")));
+    img::Document doc = s->doc();
+    std::map<std::string, std::pair<std::string, int64_t>> copied; // fichier d'origine → copie, date
+    std::vector<img::Layer> layers = doc.layers();
+    bool relinked = false;
+    for (img::Layer& l : layers) {
+        if (!l.smart || l.smart->linkedPath.empty()) continue;
+        auto it = copied.find(l.smart->linkedPath);
+        if (it == copied.end()) {
+            const QString from = QString::fromStdString(l.smart->linkedPath);
+            if (!QFileInfo::exists(from)) continue; // fichier lié manquant : le lien reste tel quel
+            // Deux fichiers de même nom : « nom 2.ext »…
+            const QFileInfo info(from);
+            QString file = info.fileName();
+            for (int n = 2; links.exists(file); ++n)
+                file = QStringLiteral("%1 %2%3").arg(info.completeBaseName()).arg(n).arg(info.suffix().isEmpty() ? QString() : QLatin1Char('.') + info.suffix());
+            const QString to = links.filePath(file);
+            if (!QFile::copy(from, to)) {
+                QMessageBox::warning(this, tr("Assemblage impossible"), tr("Le fichier lié « %1 » n'a pas pu être copié.").arg(from));
+                return false;
+            }
+            it = copied.emplace(l.smart->linkedPath, std::make_pair(to.toStdString(), linkedFileStamp(to))).first;
+        }
+        auto sm = std::make_shared<img::SmartObject>(*l.smart);
+        sm->linkedPath = it->second.first;
+        sm->linkedStamp = it->second.second;
+        l.smart = sm;
+        relinked = true;
+    }
+    if (relinked) doc.restore(std::move(layers), doc.active(), doc.selection(), false);
     QString error;
-    if (!s->writeNative(base.filePath(folder + QLatin1Char('/') + name + QLatin1Char('.') + QLatin1String(kNativeSuffix)), error)) {
+    Session packaged(std::move(doc), tr("Assemblage"));
+    if (!packaged.writeNative(base.filePath(folder + QLatin1Char('/') + name + QLatin1Char('.') + QLatin1String(kNativeSuffix)), error)) {
         QMessageBox::warning(this, tr("Assemblage impossible"), error);
         return false;
     }

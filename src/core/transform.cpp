@@ -1,5 +1,7 @@
 #include "transform.h"
 
+#include "smartobject.h"
+
 #include "fill.h"
 #include "layermask.h"
 #include "parallel.h"
@@ -403,7 +405,7 @@ void rotateDocument(Document& doc, double degrees, Resample method)
     std::vector<Layer> layers = doc.layers();
     for (Layer& l : layers) {
         std::optional<LayerMask> mask = std::move(l.mask);
-        l = transformedLayer(l, m, method);
+        if (!transformSmartObject(l, homographyOf(m))) l = transformedLayer(l, m, method); // un objet dynamique : depuis son contenu
         if (mask) transformMask(*mask, m, method);
         l.mask = std::move(mask);
     }

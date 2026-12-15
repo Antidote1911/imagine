@@ -1,0 +1,526 @@
+// Calque › Objets dynamiques, Fichier › Importer et incorporer / Importer et lier, Fichier › Ouvrir en tant
+// qu'objet dynamique : les commandes de la fenêtre principale (le modèle est dans core/smartobject.h)
+#include "mainwindow.h"
+#include "layerspanel.h"
+
+#include "canvaswidget.h"
+#include "documentarea.h"
+#include "session.h"
+
+#include "core/geometry.h"
+#include "core/smartobject.h"
+
+#include <QApplication>
+#include <QDesktopServices>
+#include <QDir>
+#include <QFileDialog>
+#include <QFileInfo>
+#include <QImageReader>
+#include <QMessageBox>
+#include <QSettings>
+#include <QStatusBar>
+#include <QUrl>
+
+#include <algorithm>
+
+namespace {
+
+constexpr const char* kNative = "imagine";
+
+// Les fichiers qu'Imagine sait lire (boîtes Ouvrir, Importer, Remplacer le contenu)
+QString openFilters()
+{
+    QStringList patterns{QStringLiteral("*.") + QLatin1String(kNative)};
+    for (const QByteArray& f : QImageReader::supportedImageFormats()) patterns << QStringLiteral("*.") + QString::fromLatin1(f);
+    return QCoreApplication::translate("MainWindow", "Images (%1);;Tous les fichiers (*)").arg(patterns.join(QLatin1Char(' ')));
+}
+
+QString lastDir()
+{
+    return QSettings().value(QStringLiteral("files/lastDir")).toString();
+}
+
+// Le calque actif s'il est un objet dynamique
+const img::Layer* activeSmart(const Session* s)
+{
+    const img::Layer* l = s ? s->doc().activeLayer() : nullptr;
+    return l && l->smart ? l : nullptr;
+}
+
+// Change l'objet dynamique de chaque occurrence de contentsId (copie de l'objet, puis f, puis nouveau rendu si render)
+bool editInstances(img::Document& d, uint64_t contentsId, const std::function<void(img::SmartObject&)>& f, bool render)
+{
+    bool any = false;
+    std::vector<img::Layer> layers = d.layers();
+    for (img::Layer& l : layers) {
+        if (!l.smart || l.smart->contentsId != contentsId) continue;
+        img::SmartObject sm = *l.smart;
+        f(sm);
+        l.smart = std::make_shared<const img::SmartObject>(std::move(sm));
+        if (render) img::renderSmartObject(l);
+        any = true;
+    }
+    if (any) d.restore(std::move(layers), d.active(), d.selection(), false);
+    return any;
+}
+
+} // namespace
+
+int64_t linkedFileStamp(const QString& path)
+{
+    const QFileInfo info(path);
+    return info.exists() ? info.lastModified().toMSecsSinceEpoch() : 0;
+}
+
+LinkState linkState(const img::SmartObject& sm)
+{
+    if (sm.linkedPath.empty()) return LinkState::Embedded;
+    const int64_t now = linkedFileStamp(QString::fromStdString(sm.linkedPath));
+    if (now == 0) return LinkState::Missing;
+    return now == sm.linkedStamp ? LinkState::UpToDate : LinkState::Modified;
+}
+
+std::shared_ptr<const img::Document> MainWindow::readContents(const QString& path, QString* why)
+{
+    img::Document doc;
+    if (!readDocument(path, doc, {}, why)) return nullptr;
+    doc.clearSelection();
+    return std::make_shared<const img::Document>(std::move(doc));
+}
+
+void MainWindow::convertToSmartObject()
+{
+    Session* s = idleSession();
+    if (!s || !s->doc().activeLayer()) return;
+    const std::string background = tr("Calque 0").toStdString();
+    if (!s->editLayers([&](img::Document& d) { return img::convertToSmartObject(d, background); }, tr("Convertir en objet dynamique")))
+        QMessageBox::information(this, tr("Imagine"), tr("Impossible de convertir en objet dynamique : le calque est vide."));
+}
+
+void MainWindow::newSmartObjectViaCopy()
+{
+    Session* s = idleSession();
+    if (!activeSmart(s)) return;
+    const QString copyName = tr("%1 copie").arg(QString::fromStdString(s->doc().activeLayer()->name));
+    s->editLayers(
+        [&](img::Document& d) {
+            const int c = d.duplicateLayer(d.active());
+            if (c < 0) return false;
+            img::Layer& l = d.layer(c);
+            l.name = copyName.toStdString();
+            // Un contenu à lui : le modifier ne change plus l'original (un objet lié devient incorporé, PhotoCraft)
+            img::SmartObject sm = *l.smart;
+            sm.contentsId = img::newContentsId();
+            sm.linkedPath.clear();
+            l.smart = std::make_shared<const img::SmartObject>(std::move(sm));
+            return true;
+        },
+        tr("Nouvel objet dynamique par Copier"));
+}
+
+void MainWindow::editSmartContents()
+{
+    Session* s = idleSession();
+    const img::Layer* l = activeSmart(s);
+    if (!l) return;
+    // Objet lié : son fichier s'ouvre lui-même ; l'enregistrer met à jour les objets liés à lui
+    if (!l->smart->linkedPath.empty()) {
+        const QString path = QString::fromStdString(l->smart->linkedPath);
+        for (int i = 0; i < tabs_->count(); ++i)
+            if (CanvasWidget* c = canvasAt(i); c && QFileInfo(c->session()->path()) == QFileInfo(path)) {
+                tabs_->setCurrentIndex(i);
+                return;
+            }
+        if (!QFileInfo::exists(path)) {
+            QMessageBox::warning(this, tr("Imagine"), tr("Le fichier lié « %1 » est introuvable.").arg(path));
+            return;
+        }
+        openFile(path);
+        return;
+    }
+    // Déjà ouvert : on y revient
+    const uint64_t id = l->smart->contentsId;
+    for (int i = 0; i < tabs_->count(); ++i)
+        if (CanvasWidget* c = canvasAt(i); c && c->session()->smartParent() == s && c->session()->smartContentsId() == id) {
+            tabs_->setCurrentIndex(i);
+            return;
+        }
+    auto* child = new Session(*l->smart->contents, tr("Ouvrir"));
+    child->setUntitledName(QString::fromStdString(l->smart->fileName.empty() ? l->name + "." + kNative : l->smart->fileName));
+    child->setSmartParent(s, id);
+    addCanvas(child);
+}
+
+bool MainWindow::commitSmartContents(CanvasWidget* canvas)
+{
+    Session* child = canvas->session();
+    Session* parent = child->smartParent();
+    img::Document contents = child->doc();
+    contents.clearSelection();
+    auto c = std::make_shared<const img::Document>(std::move(contents));
+    const uint64_t id = child->smartContentsId();
+    if (!parent || !parent->editLayers([&](img::Document& d) { return img::replaceSmartContents(d, id, c) > 0; }, tr("Mettre à jour les objets dynamiques"))) {
+        // Le document d'origine est fermé, ou l'objet n'y est plus : le contenu s'enregistre comme un fichier
+        QMessageBox::information(this, tr("Imagine"), tr("L'objet dynamique d'origine n'existe plus : enregistrez ce contenu dans un fichier."));
+        child->setSmartParent(nullptr, 0);
+        return saveAs(canvas);
+    }
+    child->markSaved({}); // le contenu reste sans fichier, mais n'est plus à enregistrer
+    statusBar()->showMessage(tr("Objet dynamique mis à jour."), 6000);
+    return true;
+}
+
+void MainWindow::replaceSmartContents(const QString& given)
+{
+    Session* s = idleSession();
+    const img::Layer* l = activeSmart(s);
+    if (!l) return;
+    const QString path = given.isEmpty() ? QFileDialog::getOpenFileName(this, tr("Remplacer le fichier"), lastDir(), openFilters()) : given;
+    if (path.isEmpty()) return;
+    QString why;
+    const auto c = readContents(path, &why);
+    if (!c) {
+        QMessageBox::warning(this, tr("Imagine"), tr("« %1 » n'a pas pu être ouvert :\n%2").arg(QFileInfo(path).fileName(), why));
+        return;
+    }
+    const uint64_t id = l->smart->contentsId;
+    const bool linked = !l->smart->linkedPath.empty();
+    const std::string fileName = QFileInfo(path).fileName().toStdString(),
+                      linkedPath = linked ? QFileInfo(path).absoluteFilePath().toStdString() : std::string();
+    const int64_t stamp = linked ? linkedFileStamp(path) : 0;
+    s->editLayers(
+        [&](img::Document& d) {
+            if (img::replaceSmartContents(d, id, c, false) == 0) return false;
+            return editInstances(
+                d, id,
+                [&](img::SmartObject& sm) {
+                    sm.fileName = fileName;
+                    sm.linkedPath = linkedPath;
+                    sm.linkedStamp = stamp;
+                },
+                false);
+        },
+        tr("Remplacer le contenu"));
+}
+
+void MainWindow::exportSmartContents(const QString& given)
+{
+    Session* s = idleSession();
+    const img::Layer* l = activeSmart(s);
+    if (!l) return;
+    QString name = QString::fromStdString(l->smart->fileName);
+    if (name.isEmpty()) name = QString::fromStdString(l->name) + QLatin1Char('.') + QLatin1String(kNative);
+    const QString path = !given.isEmpty() ? given
+                         : QFileDialog::getSaveFileName(this, tr("Exporter le contenu"), lastDir() + QLatin1Char('/') + name,
+                                                        tr("Imagine (*.imagine);;PNG (*.png);;JPEG (*.jpg *.jpeg);;WebP (*.webp);;TIFF (*.tif *.tiff);;BMP (*.bmp)"));
+    if (path.isEmpty()) return;
+    Session contents(*l->smart->contents, tr("Ouvrir"));
+    if (writeSessionFile(&contents, path, true)) statusBar()->showMessage(tr("Contenu exporté."), 6000);
+}
+
+void MainWindow::convertSmartToLayers()
+{
+    Session* s = idleSession();
+    if (!activeSmart(s)) return;
+    if (!s->editLayers([](img::Document& d) { return img::convertSmartToLayers(d, d.active()) >= 0; }, tr("Convertir l'objet dynamique en calques")))
+        QMessageBox::information(this, tr("Imagine"),
+                                 tr("Impossible de convertir en calques un objet dynamique déformé : pixellisez-le (Calque › Objets dynamiques › Pixellisation)."));
+}
+
+void MainWindow::resetSmartTransform()
+{
+    Session* s = idleSession();
+    const img::Layer* l = activeSmart(s);
+    if (!l) return;
+    if (l->locks & (img::LockPosition | img::LockAll)) {
+        QMessageBox::information(this, tr("Imagine"), tr("Impossible : la position du calque « %1 » est verrouillée.").arg(QString::fromStdString(l->name)));
+        return;
+    }
+    // Déjà à 100 % : rien ne change, sans état d'historique (PhotoCraft)
+    if (img::smartTransformIsIdentity(*l)) return;
+    s->editLayers([](img::Document& d) { return img::resetSmartTransform(d.layer(d.active())); }, tr("Réinitialiser les transformations"));
+}
+
+void MainWindow::setSmartStackMode(int mode)
+{
+    Session* s = idleSession();
+    if (!activeSmart(s)) return;
+    const std::optional<img::StackStat> stat = mode < 0 ? std::nullopt : std::optional(static_cast<img::StackStat>(mode));
+    QApplication::setOverrideCursor(Qt::WaitCursor);
+    s->editLayers(
+        [&](img::Document& d) {
+            img::Layer& l = d.layer(d.active());
+            if (l.smart->stackMode == stat) return false;
+            img::SmartObject sm = *l.smart;
+            sm.stackMode = stat;
+            l.smart = std::make_shared<const img::SmartObject>(std::move(sm));
+            img::renderSmartObject(l);
+            return true;
+        },
+        tr("Mode d'empilement"));
+    QApplication::restoreOverrideCursor();
+    updateActions();
+}
+
+void MainWindow::placeFile(bool linked, const QString& given)
+{
+    CanvasWidget* canvas = currentCanvas();
+    Session* s = idleSession();
+    if (!canvas || !s) return;
+    canvas->commitTransform();
+    const QString path =
+        given.isEmpty() ? QFileDialog::getOpenFileName(this, linked ? tr("Importer et lier") : tr("Importer et incorporer"), lastDir(), openFilters()) : given;
+    if (path.isEmpty()) return;
+    QSettings().setValue(QStringLiteral("files/lastDir"), QFileInfo(path).absolutePath());
+    QString why;
+    const auto c = readContents(path, &why);
+    if (!c) {
+        QMessageBox::warning(this, tr("Imagine"), tr("« %1 » n'a pas pu être ouvert :\n%2").arg(QFileInfo(path).fileName(), why));
+        return;
+    }
+    // Centré dans le document, réduit pour y tenir s'il est plus grand (Préférences › Général › Redimensionner l'image
+    // lors du positionnement, activé par défaut dans Photoshop)
+    const int dw = s->doc().width(), dh = s->doc().height(), cw = c->width(), ch = c->height();
+    const double k = std::min({1.0, static_cast<double>(dw) / cw, static_cast<double>(dh) / ch});
+    const double tx = (dw - cw * k) / 2, ty = (dh - ch * k) / 2;
+    const img::Homography placement = img::homographyOf(img::Affine{k, 0, 0, k, k == 1.0 ? std::round(tx) : tx, k == 1.0 ? std::round(ty) : ty});
+    const std::string name = QFileInfo(path).completeBaseName().toStdString();
+    const img::Layer placed = img::smartLayerFromDocument(*c, name, QFileInfo(path).fileName().toStdString(), placement,
+                                                          linked ? QFileInfo(path).absoluteFilePath().toStdString() : std::string(),
+                                                          linked ? linkedFileStamp(path) : 0);
+    const int before = s->history().index();
+    s->editLayers(
+        [&](img::Document& d) {
+            const int i = d.addLayer(name);
+            img::Layer l = placed;
+            l.depth = d.layer(i).depth;
+            d.layer(i) = std::move(l);
+            d.setActive(i);
+            return true;
+        },
+        linked ? tr("Importer et lier") : tr("Importer et incorporer"));
+    // Comme Photoshop : la transformation manuelle s'ouvre ; Echap retire l'objet importé
+    placing_ = canvas;
+    placingState_ = s->history().index();
+    if (s->history().index() == before || !canvas->beginTransform(CanvasWidget::TransformMode::Free)) placing_ = nullptr;
+}
+
+void MainWindow::openAsSmartObject(const QString& given)
+{
+    const QString path = given.isEmpty() ? QFileDialog::getOpenFileName(this, tr("Ouvrir en tant qu'objet dynamique"), lastDir(), openFilters()) : given;
+    if (path.isEmpty()) return;
+    QSettings().setValue(QStringLiteral("files/lastDir"), QFileInfo(path).absolutePath());
+    QString why;
+    const auto c = readContents(path, &why);
+    if (!c) {
+        QMessageBox::warning(this, tr("Ouverture impossible"), tr("« %1 » n'a pas pu être ouvert :\n%2").arg(QFileInfo(path).fileName(), why));
+        return;
+    }
+    // Un document de la taille du fichier, dont le seul calque est l'objet dynamique du nom du fichier
+    img::Document doc(c->width(), c->height());
+    doc.resolution = c->resolution;
+    doc.restore({img::smartLayerFromDocument(*c, QFileInfo(path).completeBaseName().toStdString(), QFileInfo(path).fileName().toStdString())}, 0);
+    auto* session = new Session(std::move(doc), tr("Ouvrir"));
+    // Un document sans titre « nom-1 », le numéro suivant tant qu'un document ouvert porte ce nom (règle de PhotoCraft)
+    const QString stem = QFileInfo(path).completeBaseName();
+    QString name;
+    for (int n = 1;; ++n) {
+        name = QStringLiteral("%1-%2").arg(stem).arg(n);
+        bool used = false;
+        for (int i = 0; i < tabs_->count() && !used; ++i)
+            if (CanvasWidget* other = canvasAt(i)) used = other->session()->title() == name;
+        if (!used) break;
+    }
+    session->setUntitledName(name);
+    addCanvas(session);
+}
+
+void MainWindow::updateLinkedContent(bool all)
+{
+    Session* s = idleSession();
+    if (!s) return;
+    QStringList paths;
+    if (all) {
+        for (const img::Layer& l : s->doc().layers())
+            if (l.smart && !l.smart->linkedPath.empty() && !paths.contains(QString::fromStdString(l.smart->linkedPath)))
+                paths << QString::fromStdString(l.smart->linkedPath);
+    } else if (const img::Layer* l = activeSmart(s); l && !l->smart->linkedPath.empty()) {
+        paths << QString::fromStdString(l->smart->linkedPath);
+    }
+    if (paths.isEmpty()) return;
+    std::vector<std::tuple<std::string, std::shared_ptr<const img::Document>, int64_t>> read;
+    for (const QString& p : paths) {
+        QString why;
+        if (!QFileInfo::exists(p)) {
+            QMessageBox::warning(this, tr("Imagine"), tr("Le fichier lié « %1 » est introuvable.").arg(p));
+            return;
+        }
+        const auto c = readContents(p, &why);
+        if (!c) {
+            QMessageBox::warning(this, tr("Imagine"), tr("Le fichier lié « %1 » n'a pas pu être lu :\n%2").arg(p, why));
+            return;
+        }
+        read.emplace_back(p.toStdString(), c, linkedFileStamp(p));
+    }
+    s->editLayers(
+        [&](img::Document& d) {
+            int n = 0;
+            for (const auto& [p, c, stamp] : read) n += img::relinkSmartObjects(d, p, c, stamp);
+            return n > 0;
+        },
+        all ? tr("Mettre à jour tout le contenu modifié") : tr("Mettre à jour le contenu modifié"));
+}
+
+void MainWindow::relinkSmartObject(const QString& given)
+{
+    Session* s = idleSession();
+    const img::Layer* l = activeSmart(s);
+    if (!l) return;
+    const QString path = given.isEmpty() ? QFileDialog::getOpenFileName(this, tr("Rééditer le lien au fichier"), lastDir(), openFilters()) : given;
+    if (path.isEmpty()) return;
+    QString why;
+    const auto c = readContents(path, &why);
+    if (!c) {
+        QMessageBox::warning(this, tr("Imagine"), tr("« %1 » n'a pas pu être ouvert :\n%2").arg(QFileInfo(path).fileName(), why));
+        return;
+    }
+    const uint64_t id = l->smart->contentsId;
+    const std::string abs = QFileInfo(path).absoluteFilePath().toStdString(), fileName = QFileInfo(path).fileName().toStdString();
+    s->editLayers(
+        [&](img::Document& d) {
+            return editInstances(
+                d, id,
+                [&](img::SmartObject& sm) {
+                    sm.contents = c;
+                    sm.linkedPath = abs;
+                    sm.linkedStamp = linkedFileStamp(path);
+                    sm.fileName = fileName;
+                },
+                true);
+        },
+        tr("Rééditer le lien au fichier"));
+}
+
+void MainWindow::embedLinked(bool all)
+{
+    Session* s = idleSession();
+    if (!s) return;
+    const img::Layer* l = activeSmart(s);
+    if (!all && (!l || l->smart->linkedPath.empty())) return;
+    const uint64_t id = all ? 0 : l->smart->contentsId;
+    s->editLayers(
+        [&](img::Document& d) {
+            bool any = false;
+            std::vector<img::Layer> layers = d.layers();
+            for (img::Layer& x : layers) {
+                if (!x.smart || x.smart->linkedPath.empty() || (!all && x.smart->contentsId != id)) continue;
+                img::SmartObject sm = *x.smart;
+                sm.linkedPath.clear();
+                x.smart = std::make_shared<const img::SmartObject>(std::move(sm));
+                any = true;
+            }
+            if (any) d.restore(std::move(layers), d.active(), d.selection(), false);
+            return any;
+        },
+        all ? tr("Incorporer tous les objets liés") : tr("Incorporer l'objet lié"));
+}
+
+void MainWindow::convertToLinked(const QString& given)
+{
+    Session* s = idleSession();
+    const img::Layer* l = activeSmart(s);
+    if (!l || !l->smart->linkedPath.empty()) return;
+    QString name = QString::fromStdString(l->smart->fileName);
+    if (name.isEmpty()) name = QString::fromStdString(l->name) + QLatin1Char('.') + QLatin1String(kNative);
+    QString path = !given.isEmpty() ? given
+                   : QFileDialog::getSaveFileName(this, tr("Convertir en objet lié"), lastDir() + QLatin1Char('/') + name,
+                                                  tr("Imagine (*.imagine);;PNG (*.png);;JPEG (*.jpg *.jpeg);;WebP (*.webp);;TIFF (*.tif *.tiff);;BMP (*.bmp)"));
+    if (path.isEmpty()) return;
+    if (QFileInfo(path).suffix().isEmpty()) path += QLatin1Char('.') + QLatin1String(kNative);
+    Session contents(*l->smart->contents, tr("Ouvrir"));
+    if (!writeSessionFile(&contents, path, true)) return;
+    const uint64_t id = l->smart->contentsId;
+    const std::string abs = QFileInfo(path).absoluteFilePath().toStdString(), fileName = QFileInfo(path).fileName().toStdString();
+    s->editLayers(
+        [&](img::Document& d) {
+            return editInstances(
+                d, id,
+                [&](img::SmartObject& sm) {
+                    sm.linkedPath = abs;
+                    sm.linkedStamp = linkedFileStamp(path);
+                    sm.fileName = fileName;
+                },
+                false);
+        },
+        tr("Convertir en objet lié"));
+}
+
+void MainWindow::revealLinkedFile()
+{
+    const img::Layer* l = activeSmart(currentSession());
+    if (!l || l->smart->linkedPath.empty()) return;
+    QDesktopServices::openUrl(QUrl::fromLocalFile(QFileInfo(QString::fromStdString(l->smart->linkedPath)).absolutePath()));
+}
+
+void MainWindow::refreshLinked(const QString& path, Session* except)
+{
+    const std::string abs = QFileInfo(path).absoluteFilePath().toStdString();
+    std::shared_ptr<const img::Document> c;
+    QSet<Session*> seen;
+    for (int i = 0; i < tabs_->count(); ++i) {
+        CanvasWidget* canvas = canvasAt(i);
+        if (!canvas || canvas->session() == except || seen.contains(canvas->session())) continue;
+        Session* s = canvas->session();
+        seen.insert(s);
+        const bool uses = std::any_of(s->doc().layers().begin(), s->doc().layers().end(), [&](const img::Layer& l) { return l.smart && l.smart->linkedPath == abs; });
+        if (!uses) continue;
+        if (!c && !(c = readContents(path))) return;
+        const int64_t stamp = linkedFileStamp(path);
+        s->editLayers([&](img::Document& d) { return img::relinkSmartObjects(d, abs, c, stamp) > 0; }, tr("Mettre à jour le contenu modifié"));
+    }
+}
+
+void MainWindow::updateModifiedLinks()
+{
+    QSet<Session*> seen;
+    bool missing = false;
+    for (int i = 0; i < tabs_->count(); ++i) {
+        CanvasWidget* canvas = canvasAt(i);
+        if (!canvas || seen.contains(canvas->session())) continue;
+        Session* s = canvas->session();
+        seen.insert(s);
+        if (canvas->isTransforming()) continue;
+        std::vector<std::string> paths;
+        for (const img::Layer& l : s->doc().layers()) {
+            if (!l.smart) continue;
+            const LinkState st = linkState(*l.smart);
+            missing = missing || st == LinkState::Missing;
+            if (st == LinkState::Modified && std::find(paths.begin(), paths.end(), l.smart->linkedPath) == paths.end()) paths.push_back(l.smart->linkedPath);
+        }
+        for (const std::string& p : paths) {
+            const QString path = QString::fromStdString(p);
+            const auto c = readContents(path);
+            if (!c) continue;
+            const int64_t stamp = linkedFileStamp(path);
+            s->editLayers([&](img::Document& d) { return img::relinkSmartObjects(d, p, c, stamp) > 0; }, tr("Mettre à jour le contenu modifié"));
+        }
+    }
+    // Un fichier lié disparu : le badge du panneau Calques et la barre d'état le montrent
+    if (missing) {
+        layersPanel_->refresh();
+        updateStatus();
+    }
+}
+
+void MainWindow::refreshLinkedIn(img::Document& doc)
+{
+    std::vector<std::string> paths;
+    for (const img::Layer& l : doc.layers())
+        if (l.smart && !l.smart->linkedPath.empty() && std::find(paths.begin(), paths.end(), l.smart->linkedPath) == paths.end())
+            paths.push_back(l.smart->linkedPath);
+    for (const std::string& p : paths) {
+        const QString path = QString::fromStdString(p);
+        if (!QFileInfo::exists(path)) continue; // fichier lié introuvable : l'objet garde son dernier contenu
+        if (const auto c = readContents(path)) img::relinkSmartObjects(doc, p, c, linkedFileStamp(path));
+    }
+}

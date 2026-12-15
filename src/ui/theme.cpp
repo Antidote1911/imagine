@@ -6,6 +6,7 @@
 #include <QProxyStyle>
 #include <QScreen>
 #include <QTimer>
+#include <QToolTip>
 #include <QString>
 #include <QStyleFactory>
 
@@ -93,8 +94,18 @@ void apply(QApplication& app)
     for (QPalette::ColorRole role : {QPalette::WindowText, QPalette::Text, QPalette::ButtonText})
         p.setColor(QPalette::Disabled, role, kDim);
     app.setPalette(p);
+    // Le thème du bureau donne aux bulles leur propre palette (texte noir sous GTK) : celle d'Imagine la remplace
+    QPalette tip = p;
+    for (QPalette::ColorGroup g : {QPalette::Active, QPalette::Inactive, QPalette::Disabled}) {
+        tip.setColor(g, QPalette::ToolTipBase, kWindow);
+        tip.setColor(g, QPalette::ToolTipText, kText);
+        tip.setColor(g, QPalette::Window, kWindow);
+        tip.setColor(g, QPalette::WindowText, kText);
+    }
+    QToolTip::setPalette(tip);
     app.setStyleSheet(QStringLiteral(
-        "QToolTip { border: 1px solid #4a4a4a; padding: 3px; }"
+        // Bulles d'aide : texte clair sur fond sombre, quelles que soient les couleurs du thème du bureau (GTK…)
+        "QToolTip { color: #dedede; background-color: #323232; border: 1px solid #4a4a4a; padding: 3px; }"
         "QToolBar { border: none; spacing: 2px; padding: 3px; }"
         "QToolBar QToolButton { padding: 5px 8px; border-radius: 4px; }"
         "QToolBar QToolButton:hover { background: #424242; }"

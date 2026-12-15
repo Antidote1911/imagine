@@ -1,5 +1,6 @@
 // Tests du cœur (sans Qt) : tuiles, fusion, pinceau, historique, calques déplacés, sélection, format de fichier, remplissages, pyramide
 // d'affichage, géométrie.
+#include "core/smartobject.h"
 #include "core/translate.h"
 #include "core/plugin.h"
 #include "core/json.h"
@@ -7063,6 +7064,126 @@ void testFrames()
     CHECK(back.layerCount() == 4 && back.layer(e).frame && back.layer(e).stroke && back.layer(3).frame && !back.layer(0).frame);
 }
 
+void testSmartObjects()
+{
+    // Convertir en objet dynamique : même image, contenu recadré sur ce qui est visible
+    Document d(40, 30);
+    d.addLayer("Fond");
+    d.layer(0).pixels.fillRect({0, 0, 40, 30}, {255, 255, 255, 255});
+    const int red = d.addLayer("Rouge");
+    d.layer(red).pixels.fillRect({10, 8, 6, 4}, {255, 0, 0, 255});
+    d.layer(red).pixels.fillRect({12, 9, 2, 2}, {0, 0, 255, 255});
+    d.layer(red).opacity = 200;
+    const Rgba8 before = compositeAt(d, 11, 9), inside = compositeAt(d, 12, 9);
+    CHECK(convertToSmartObject(d));
+    CHECK(d.layerCount() == 2 && d.active() == 1);
+    const Layer& so = d.layer(1);
+    CHECK(so.smart && so.smart->contents && so.name == "Rouge" && so.opacity == 200);
+    CHECK(so.smart->contents->width() == 6 && so.smart->contents->height() == 4);
+    CHECK(so.smart->contents->layer(0).opacity == 255); // l'opacité reste sur l'objet
+    CHECK(compositeAt(d, 11, 9) == before && compositeAt(d, 12, 9) == inside);
+    CHECK(smartTransformIsIdentity(so));
+
+    // Transformations sans perte : agrandi puis réduit, l'objet revient exactement
+    const auto original = [&] {
+        std::vector<uint8_t> px(40 * 30 * 4);
+        d.composite(d.bounds(), px.data(), 40 * 4);
+        return px;
+    }();
+    Layer& l = d.layer(1);
+    CHECK(transformSmartObject(l, homographyOf(Affine{3, 0, 0, 3, -20, -16})));
+    CHECK(!smartTransformIsIdentity(l));
+    CHECK(contentBounds(l).w == 18 && contentBounds(l).h == 12);
+    CHECK(transformSmartObject(l, homographyOf(Affine{1.0 / 3, 0, 0, 1.0 / 3, 20.0 / 3, 16.0 / 3})));
+    CHECK(smartTransformIsIdentity(l));
+    {
+        std::vector<uint8_t> px(40 * 30 * 4);
+        d.composite(d.bounds(), px.data(), 40 * 4);
+        CHECK(px == original);
+    }
+    // Un déplacement entier du calque (outil Déplacement) suit dans le placement
+    d.moveLayerBy(1, 5, 2);
+    CHECK(transformSmartObject(l, homographyOf(Affine::translation(1, 1))));
+    CHECK(contentBounds(l).x == 16 && contentBounds(l).y == 11);
+    // Rotation puis Réinitialiser la transformation : 100 %, centrée au même endroit
+    CHECK(transformSmartObject(l, homographyOf(Affine{0, 1, -1, 0, 35, -8})));
+    CHECK(resetSmartTransform(l) && smartTransformIsIdentity(l));
+    CHECK(contentBounds(l).w == 6 && contentBounds(l).h == 4);
+
+    // Les copies partagent le contenu ; le remplacer change toutes les occurrences
+    d.setActive(1);
+    const int copy = d.duplicateLayer(1);
+    CHECK(copy == 2 && d.layer(copy).smart->contents == d.layer(1).smart->contents);
+    Document green(6, 4);
+    green.addLayer("Vert");
+    green.layer(0).pixels.fillRect({0, 0, 6, 4}, {0, 255, 0, 255});
+    CHECK(replaceSmartContents(d, d.layer(1).smart->contentsId, std::make_shared<const Document>(green)) == 2);
+    const Rect cb = contentBounds(d.layer(copy));
+    CHECK(d.layer(copy).pixelAt(cb.x + 1, cb.y + 1).g == 255 && d.layer(1).pixelAt(cb.x + 1, cb.y + 1).g == 255);
+
+    // Enregistrement : objet, placement et contenu partagé relus
+    d.layer(copy).name = "Copie";
+    {
+        Layer& t = d.layer(copy);
+        transformSmartObject(t, homographyOf(Affine{2, 0, 0, 1, -10, 0}));
+    }
+    const std::vector<uint8_t> bytes = encodeDocument(d);
+    Document back(1, 1);
+    std::string error;
+    CHECK(decodeDocument(bytes.data(), bytes.size(), back, error));
+    CHECK(back.layerCount() == 3 && back.layer(1).smart && back.layer(2).smart);
+    CHECK(back.layer(1).smart->contents == back.layer(2).smart->contents);
+    CHECK(back.layer(1).smart->contentsId == back.layer(2).smart->contentsId);
+    CHECK(back.layer(2).smart->steps.size() == d.layer(copy).smart->steps.size());
+    CHECK(back.layer(2).smart->contents->width() == 6);
+    {
+        Layer t = back.layer(2);
+        renderSmartObject(t);
+        CHECK(contentBounds(t) == contentBounds(d.layer(copy)));
+    }
+
+    // Convertir en calques : le calque revient à sa place, avec les propriétés de l'objet
+    Document e(20, 20);
+    e.addLayer("Calque 1");
+    e.layer(0).pixels.fillRect({4, 4, 3, 3}, {10, 20, 30, 255});
+    CHECK(convertToSmartObject(e));
+    e.moveLayerBy(0, 2, 1);
+    CHECK(e.layer(0).smart && convertSmartToLayers(e, 0) == 0);
+    CHECK(!e.layer(0).smart && e.layer(0).name == "Calque 1" && contentBounds(e.layer(0)) == (Rect{6, 5, 3, 3}));
+    CHECK(e.layer(0).pixelAt(7, 6).b == 30);
+
+    // Plusieurs calques : un seul objet, et Convertir en calques les remet dans un groupe du nom de l'objet
+    Document m(20, 20);
+    m.addLayer("A");
+    m.layer(0).pixels.fillRect({0, 0, 4, 4}, {255, 0, 0, 255});
+    m.addLayer("B");
+    m.layer(1).pixels.fillRect({10, 10, 4, 4}, {0, 0, 255, 255});
+    m.setActive(1);
+    m.setLayerSelected(0, true);
+    CHECK(convertToSmartObject(m));
+    CHECK(m.layerCount() == 1 && m.layer(0).name == "B" && m.layer(0).smart->contents->layerCount() == 2);
+    CHECK(m.layer(0).smart->contents->width() == 14 && m.layer(0).smart->contents->height() == 14);
+    // Mode d'empilement : Moyenne des deux calques
+    {
+        SmartObject sm = *m.layer(0).smart;
+        sm.stackMode = StackStat::Maximum;
+        m.layer(0).smart = std::make_shared<const SmartObject>(sm);
+        renderSmartObject(m.layer(0));
+        CHECK(m.layer(0).pixelAt(1, 1).r == 255 && m.layer(0).pixelAt(11, 11).b == 255);
+    }
+    CHECK(convertSmartToLayers(m, 0) == 2);
+    CHECK(m.layerCount() == 3 && m.layer(2).group && m.layer(2).name == "B" && m.layer(0).depth == 1 && m.validTree());
+
+    // L'arrière-plan devient « Calque 0 » ; un calque vide n'est pas converti
+    Document bg(10, 10);
+    bg.addLayer("Arrière-plan");
+    bg.layer(0).background = true;
+    bg.layer(0).pixels.fillRect({0, 0, 10, 10}, {255, 255, 255, 255});
+    CHECK(convertToSmartObject(bg) && bg.layer(0).name == "Calque 0" && !bg.layer(0).background);
+    bg.addLayer("Vide");
+    CHECK(!convertToSmartObject(bg) && bg.layerCount() == 2);
+}
+
 void testArtboards()
 {
     // Premier plan de travail sur un document à Arrière-plan : il prend l'Arrière-plan (devenu « Calque 0 »)
@@ -7330,10 +7451,11 @@ void testArtboardAndFrameCommands()
     const int r = e.addLayer("Rouge");
     e.layer(r).pixels.fillRect({20, 10, 30, 20}, {255, 0, 0, 255});
     const int f = frameFromLayers(e, "Cadre 1", 0, 0);
-    CHECK(f >= 0 && e.layer(f).frame && frameContent(e, f) == r);
+    CHECK(f >= 0 && e.layer(f).frame && frameContent(e, f) == r && e.layer(r).smart && e.layer(r).name == "Rouge");
+    CHECK(e.layer(r).pixelAt(25, 15).r == 255);
     auto cb = e.layer(f).vmask->path.controlBounds();
     CHECK(cb && (*cb)[0] == 20 && (*cb)[2] == 50);
-    // Plusieurs calques : associés en un groupe, image du cadre de taille choisie centrée
+    // Plusieurs calques : réunis en un objet dynamique, image du cadre de taille choisie centrée
     Document m(100, 50);
     m.addLayer("Fond");
     const int p1 = m.addLayer("P1");
@@ -7344,7 +7466,7 @@ void testArtboardAndFrameCommands()
     const int mf = frameFromLayers(m, "Cadre 1", 20, 20);
     CHECK(mf >= 0 && m.layer(mf).frame && m.validTree());
     const int img = frameContent(m, mf);
-    CHECK(img >= 0 && m.layer(img).group && m.layer(img).name == "P2" && m.childrenOf(img).size() == 2);
+    CHECK(img >= 0 && m.layer(img).smart && m.layer(img).name == "P2" && m.layer(img).smart->contents->layerCount() == 2);
     cb = m.layer(mf).vmask->path.controlBounds();
     CHECK(cb && (*cb)[0] == 10 && (*cb)[1] == 10 && (*cb)[2] == 30);
     // Convertir en cadre : un calque de forme devient un cadre vide de sa forme, à la taille choisie
@@ -7482,6 +7604,7 @@ int main()
     testFilterFactory();
     testAdjustmentBrush();
     testFrames();
+    testSmartObjects();
     testArtboards();
     testArtboardAndFrameCommands();
     testArtboardExport();

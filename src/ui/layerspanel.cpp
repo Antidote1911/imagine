@@ -1,4 +1,6 @@
 #include "layerspanel.h"
+
+#include "core/smartobject.h"
 #include "adjusticon.h"
 
 #include "blendcombo.h"
@@ -6,6 +8,7 @@
 #include "imagedialogs.h"
 #include "layercolors.h"
 #include "session.h"
+#include "smartlink.h"
 
 #include "core/effects.h"
 
@@ -55,6 +58,7 @@ constexpr int kLinkedRole = Qt::UserRole + 16;    // lié à un calque sélectio
 constexpr int kFxRole = Qt::UserRole + 14;        // calque avec style : 1 liste fermée, 2 ouverte
 constexpr int kTextRole = Qt::UserRole + 17;      // calque de texte
 constexpr int kArtboardRole = Qt::UserRole + 18;  // plan de travail
+constexpr int kSmartRole = Qt::UserRole + 19;     // objet dynamique : 1 incorporé, 2 lié à jour, 3 lié modifié, 4 lié manquant
 constexpr int kFxWidth = 34;
 constexpr int kClipIndent = 16;
 constexpr int kIndent = 16, kArrowWidth = 16, kFolderW = 24;
@@ -297,6 +301,47 @@ public:
             }
         } else {
             drawThumb(p, layerBox(r, index), index.data(Qt::DecorationRole).value<QPixmap>(), !(state & 4), selected);
+            if (const int smart = index.data(kSmartRole).toInt()) {
+                // Objet dynamique : une page cornée au coin de la vignette, avec un chaînon s'il est lié (Photoshop)
+                const QRect f = layerBox(r, index);
+                const QPointF o(f.right() - 11, f.bottom() - 13);
+                p->save();
+                p->setRenderHint(QPainter::Antialiasing);
+                p->setPen(QPen(QColor(40, 40, 40), 1));
+                p->setBrush(Qt::white);
+                p->drawPolygon(QPolygonF{o, o + QPointF(6, 0), o + QPointF(10, 4), o + QPointF(10, 12), o + QPointF(0, 12)});
+                p->drawPolyline(QPolygonF{o + QPointF(6, 0), o + QPointF(6, 4), o + QPointF(10, 4)});
+                p->setPen(QPen(QColor(40, 40, 40), 1.2));
+                if (smart >= 2) {
+                    p->drawEllipse(o + QPointF(3.5, 8), 1.8, 1.8);
+                    p->drawEllipse(o + QPointF(6.5, 8), 1.8, 1.8);
+                } else {
+                    p->drawLine(o + QPointF(2.5, 7), o + QPointF(7.5, 7));
+                    p->drawLine(o + QPointF(2.5, 9.5), o + QPointF(7.5, 9.5));
+                }
+                if (smart >= 3) {
+                    // Fichier lié modifié (triangle jaune) ou introuvable (point d'interrogation rouge), comme dans Photoshop
+                    const QPointF a(f.left() + 1, f.bottom() - 12);
+                    p->setPen(QPen(QColor(40, 40, 40), 1));
+                    if (smart == 3) {
+                        p->setBrush(QColor(0xf5, 0xc5, 0x18));
+                        p->drawPolygon(QPolygonF{a + QPointF(6, 0), a + QPointF(12, 11), a + QPointF(0, 11)});
+                        p->setPen(QPen(QColor(20, 20, 20), 1.6));
+                        p->drawLine(a + QPointF(6, 3.5), a + QPointF(6, 7));
+                        p->drawPoint(a + QPointF(6, 9));
+                    } else {
+                        p->setBrush(QColor(0xd9, 0x30, 0x25));
+                        p->drawEllipse(QRectF(a, QSizeF(11, 11)));
+                        QFont font = p->font();
+                        font.setPixelSize(9);
+                        font.setBold(true);
+                        p->setFont(font);
+                        p->setPen(Qt::white);
+                        p->drawText(QRectF(a, QSizeF(11, 11)), Qt::AlignCenter, QStringLiteral("?"));
+                    }
+                }
+                p->restore();
+            }
             if (index.data(kMissingFontRole).toBool()) {
                 // Police manquante : triangle d'alerte jaune au coin de la vignette, comme dans Photoshop
                 const QRect f = layerBox(r, index);
@@ -414,6 +459,8 @@ public:
                 what = LayersPanel::Click::Expand;
             } else if (index.data(kTextRole).toBool() && dbl && layerBox(r, index).contains(pos)) {
                 what = LayersPanel::Click::EditText; // comme dans Photoshop : tout le texte sélectionné, en saisie
+            } else if (index.data(kSmartRole).toInt() && dbl && layerBox(r, index).contains(pos)) {
+                what = LayersPanel::Click::EditContents; // comme dans Photoshop : le contenu s'ouvre
             } else if (index.data(kAdjustmentRole).toBool() && e->type() == QEvent::MouseButtonDblClick && layerBox(r, index).contains(pos)) {
                 what = LayersPanel::Click::EditAdjustment;
             } else if (!isGroup(index) && layerBox(r, index).contains(pos)) {
@@ -430,7 +477,7 @@ public:
             }
             if (what) {
                 using C = LayersPanel::Click;
-                if (e->type() == QEvent::MouseButtonPress || *what == C::FromBackground || *what == C::EditAdjustment || *what == C::Style || *what == C::EditText)
+                if (e->type() == QEvent::MouseButtonPress || *what == C::FromBackground || *what == C::EditAdjustment || *what == C::Style || *what == C::EditText || *what == C::EditContents)
                     clicked_(index.row(), *what);
                 // La liste ne change pas sa ligne courante quand le clic sélectionne plusieurs calques ou ouvre un groupe
                 return e->type() == QEvent::MouseButtonDblClick || (*what != C::LayerThumb);
@@ -483,11 +530,8 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
                              tr("Plan de travail")})
         filterKind_->addItem(k);
     filterKind_->setItemIcon(0, icons::get(QStringLiteral("search")));
-    // Pas d'objets dynamiques ni de plans de travail dans Imagine : ces filtres restent grisés
-    if (auto* m = qobject_cast<QStandardItemModel*>(filterKind_->model())) {
-        m->item(int(Filter::SmartObject))->setEnabled(false);
-        m->item(int(Filter::Artboard))->setEnabled(false);
-    }
+    // Le filtre Plan de travail reste grisé
+    if (auto* m = qobject_cast<QStandardItemModel*>(filterKind_->model())) m->item(int(Filter::Artboard))->setEnabled(false);
     filter->addWidget(filterKind_);
     filterPages_ = new QStackedWidget;
     filterPages_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
@@ -530,11 +574,33 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
     attributeFilter_ = valueCombo({tr("Visible"), tr("Invisible"), tr("Verrouillé"), tr("Déverrouillé"), tr("Vide"), tr("Lié"), tr("Écrêté"),
                                    tr("Masque de fusion"), tr("Masque vectoriel"), tr("Effets de calque")});
     colorFilter_ = valueCombo({tr("Aucune couleur"), tr("Rouge"), tr("Orange"), tr("Jaune"), tr("Vert"), tr("Bleu"), tr("Violet"), tr("Gris")});
+    {
+        // Objet dynamique : liés à jour, liés modifiés, liés manquants, incorporés, des bibliothèques (grisé : pas de
+        // bibliothèques Creative Cloud)
+        auto* smart = new QWidget;
+        auto* sl = new QHBoxLayout(smart);
+        sl->setContentsMargins(0, 0, 0, 0);
+        sl->setSpacing(0);
+        const char* icon[5] = {"link", "refresh-cw", "unlink", "file", "library"};
+        const QString tip[5] = {tr("Filtre pour les objets dynamiques liés à jour"), tr("Filtre pour les objets dynamiques liés modifiés"),
+                                tr("Filtre pour les objets dynamiques liés manquants"), tr("Filtre pour les objets dynamiques incorporés"),
+                                tr("Filtre pour les objets dynamiques des bibliothèques")};
+        for (int k = 0; k < 5; ++k) {
+            smartButtons_[k] = smallButton(icon[k], tip[k], true);
+            smartButtons_[k]->setObjectName(QStringLiteral("layerSmartFilter%1").arg(k));
+            smartButtons_[k]->setCheckable(true);
+            smartButtons_[k]->setEnabled(k < 4);
+            connect(smartButtons_[k], &QToolButton::toggled, this, [this] { rebuild(); });
+            sl->addWidget(smartButtons_[k]);
+        }
+        sl->addStretch();
+        filterPages_->addWidget(smart);
+    }
     filterPages_->addWidget(new QWidget); // Sélectionné : rien à régler
     filter->addWidget(filterPages_, 1);
     connect(filterKind_, &QComboBox::currentIndexChanged, this, [this](int k) {
-        // Page du filtre : Type, Nom, Effet, Mode, Attribut, Couleur, puis une page vide
-        static constexpr int page[] = {0, 1, 2, 3, 4, 5, 6, 6, 6};
+        // Page du filtre : Type, Nom, Effet, Mode, Attribut, Couleur, Objet dynamique, puis une page vide
+        static constexpr int page[] = {0, 1, 2, 3, 4, 5, 6, 7, 7};
         filterPages_->setCurrentIndex(page[k]);
         rebuild();
     });
@@ -769,7 +835,7 @@ bool LayersPanel::filtering() const
     switch (filter()) {
     case Filter::Kind: return std::any_of(std::begin(kindButtons_), std::end(kindButtons_), [](QToolButton* b) { return b && b->isChecked(); });
     case Filter::Name: return !nameFilter_->text().isEmpty();
-    case Filter::SmartObject:
+    case Filter::SmartObject: return std::any_of(std::begin(smartButtons_), std::end(smartButtons_), [](QToolButton* b) { return b && b->isChecked(); });
     case Filter::Artboard: return false;
     default: return true;
     }
@@ -782,7 +848,8 @@ bool LayersPanel::passes(int i) const
     switch (filter()) {
     case Filter::Kind: {
         // Un calque passe s'il est d'un des types cochés ; un groupe ne passe jamais
-        const bool kind[5] = {l.hasPixels() && !l.text && !l.shape, l.adjustment != nullptr || l.fill != nullptr, l.text != nullptr, l.shape, false};
+        const bool kind[5] = {l.hasPixels() && !l.text && !l.shape && !l.smart, l.adjustment != nullptr || l.fill != nullptr, l.text != nullptr, l.shape,
+                              l.smart != nullptr};
         for (int k = 0; k < 5; ++k)
             if (kindButtons_[k]->isChecked() && kind[k] && !l.group) return true;
         return false;
@@ -810,6 +877,11 @@ bool LayersPanel::passes(int i) const
         }
     case Filter::Color: return l.color == colorFilter_->currentIndex();
     case Filter::Selected: return doc.isSelected(i);
+    case Filter::SmartObject: {
+        if (!l.smart) return false;
+        static constexpr int button[] = {3, 0, 1, 2}; // incorporé, lié à jour, modifié, manquant
+        return smartButtons_[button[int(linkState(*l.smart))]]->isChecked();
+    }
     default: return true;
     }
 }
@@ -949,6 +1021,7 @@ void LayersPanel::rebuild()
         item->setData(kAdjustmentRole, l.adjustment != nullptr || l.fill != nullptr);
         item->setData(kTextRole, l.text != nullptr);
         item->setData(kArtboardRole, l.artboard.has_value());
+        item->setData(kSmartRole, l.smart ? 1 + int(linkState(*l.smart)) : 0);
         item->setData(kDepthRole, filtering() ? 0 : l.depth); // liste filtrée : à plat
         {
             const auto siblings = doc.childrenOf(doc.parentOf(i));
@@ -1116,6 +1189,11 @@ void LayersPanel::clicked(int row, Click what)
     if (what == Click::EditAdjustment) {
         session_->setActiveLayer(i);
         emit editAdjustment(i);
+        return;
+    }
+    if (what == Click::EditContents) {
+        session_->setActiveLayer(i);
+        emit editContentsRequested(i);
         return;
     }
     if (what == Click::FromBackground) {

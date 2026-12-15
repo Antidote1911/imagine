@@ -1,5 +1,7 @@
 #include "perspective.h"
 
+#include "smartobject.h"
+
 #include "layermask.h"
 #include "parallel.h"
 #include "transform.h"
@@ -143,7 +145,11 @@ bool perspectiveCrop(Document& doc, const Quad& q, int width, int height, Resamp
             continue;
         }
         std::optional<LayerMask> mask = std::move(l.mask);
-        l = warpedLayer(l, dst, inverse, method);
+        if (l.smart) {
+            if (const auto forward = h->inverted()) transformSmartObject(l, *forward);
+        } else {
+            l = warpedLayer(l, dst, inverse, method);
+        }
         if (mask) setMaskFromLayer(*mask, warpedLayer(maskAsLayer(*mask), dst, inverse, method));
         l.mask = std::move(mask);
     }

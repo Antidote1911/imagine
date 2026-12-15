@@ -11,6 +11,8 @@
 #include "textstylespanel.h"
 #include "actionspanel.h"
 #include "batchdialog.h"
+#include "typetaskbar.h"
+#include "core/smartobject.h"
 #include "exportdialog.h"
 #include "lensbatch.h"
 #include "lensdialog.h"
@@ -138,6 +140,7 @@
 #include <QAbstractItemView>
 #include <QPainter>
 #include <QFontDatabase>
+#include <QToolTip>
 #include <QTabWidget>
 
 class UiTest : public QObject {
@@ -4408,7 +4411,9 @@ private slots:
         const img::Document& d = c->session()->doc();
         QCOMPARE(d.width(), 6); // la plus grande image
         QCOMPARE(d.layerCount(), 1);
-        QCOMPARE(QString::fromStdString(d.layer(0).name), QStringLiteral("Médiane"));
+        // Un objet dynamique (nommé d'après le calque du haut, le premier fichier) en mode d'empilement Médiane
+        QCOMPARE(QString::fromStdString(d.layer(0).name), QStringLiteral("0.png"));
+        QVERIFY(d.layer(0).smart && d.layer(0).smart->stackMode == img::StackStat::Median && d.layer(0).smart->contents->layerCount() == 3);
         QCOMPARE(d.layer(0).pixelAt(0, 0), (img::Rgba8{120, 100, 100, 255})); // par couche : rouge 100, 255, 120 → 120 ; vert 100, 0, 100 → 100
         QCOMPARE(d.layer(0).pixelAt(1, 1), (img::Rgba8{110, 100, 100, 255}));
         QCOMPARE(d.layer(0).pixelAt(5, 0), (img::Rgba8{120, 100, 100, 255})); // seule la plus grande image couvre ce pixel
@@ -7598,6 +7603,146 @@ private slots:
         QVERIFY(d.hasSelection());
     }
 
+    void tooltipColors()
+    {
+        // Bulles d'aide : texte clair sur fond sombre, même quand le thème du bureau (GTK) impose les siennes
+        const QString sheet = qApp->styleSheet();
+        const QPalette palette = qApp->palette(), tipPalette = QToolTip::palette();
+        const auto restore = qScopeGuard([&] {
+            qApp->setStyleSheet(sheet);
+            qApp->setPalette(palette);
+            QToolTip::setPalette(tipPalette);
+        });
+        theme::apply(*qApp);
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        QToolTip::showText(w.mapToGlobal(QPoint(100, 100)), QStringLiteral("Essai de bulle"), &w);
+        QWidget* tip = nullptr;
+        QTRY_VERIFY((tip = QApplication::topLevelAt(w.mapToGlobal(QPoint(100, 100)) + QPoint(10, 10)), true));
+        for (QWidget* t : QApplication::topLevelWidgets())
+            if (t->inherits("QTipLabel") && t->isVisible()) tip = t;
+        QVERIFY(tip && tip->inherits("QTipLabel"));
+        const QImage im = tip->grab().toImage();
+        if (const QString shots = qEnvironmentVariable("IMAGINE_CAPTURES"); !shots.isEmpty()) im.save(shots + QStringLiteral("/bulle.png"));
+        // Le fond est sombre ; le pixel le plus clair (le texte) est clair
+        QVERIFY(qGray(im.pixel(im.width() / 2, im.height() - 3)) < 80);
+        int light = 0;
+        for (int y = 0; y < im.height(); ++y)
+            for (int x = 0; x < im.width(); ++x) light = std::max(light, qGray(im.pixel(x, y)));
+        QVERIFY(light > 170);
+        QToolTip::hideText();
+    }
+
+    void typeTaskBar()
+    {
+        QSettings().remove(QStringLiteral("taskBar"));
+        MainWindow w;
+        w.resize(1600, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(300, 200, true);
+        QTRY_VERIFY(canvas->width() > 50);
+        Session* s = canvas->session();
+        const auto at = [&](double x, double y) { return canvas->fromDoc({x, y}).toPoint(); };
+        const auto click = [&](double x, double y) {
+            QTest::mousePress(canvas, Qt::LeftButton, {}, at(x, y));
+            QTest::mouseRelease(canvas, Qt::LeftButton, {}, at(x, y));
+        };
+        QAction* toggle = w.command(QStringLiteral("window.panel.contextualTaskBar"));
+        QVERIFY(toggle && toggle->isEnabled() && toggle->isCheckable() && toggle->isChecked());
+        w.setTool(Tool::Type);
+        w.tools().text.size = 40;
+        QVERIFY(!w.typeTaskBar() || !w.typeTaskBar()->isVisible()); // pas de saisie : pas de barre
+        // Saisie : la barre flotte sous le texte, centrée, dans la vue
+        click(60, 80);
+        QTest::keyClicks(canvas, QStringLiteral("Lorem"));
+        TypeTaskBar* bar = w.typeTaskBar();
+        QVERIFY(bar && bar->isVisible() && bar->parentWidget() == canvas);
+        const QRectF text = canvas->textEditRect();
+        QVERIFY(!text.isEmpty());
+        QVERIFY(bar->geometry().top() >= text.bottom() + 8);
+        QVERIFY(std::abs(bar->geometry().center().x() - text.center().x()) <= 2);
+        QVERIFY(canvas->rect().contains(bar->geometry()));
+        // Les réglages : corps, alignement (au texte saisi et à la barre d'options)
+        auto* size = bar->findChild<QDoubleSpinBox*>(QStringLiteral("typeTaskBarSize"));
+        QVERIFY(size && size->value() == 40 && size->suffix() == QStringLiteral(" pt"));
+        size->setValue(60);
+        QCOMPARE(w.tools().text.size, 60.f);
+        QCOMPARE(s->doc().activeLayer()->text->size, 60.f);
+        bool sized = false;
+        for (QComboBox* c : w.findChildren<QComboBox*>(QStringLiteral("textSize"))) sized = sized || c->currentText() == QStringLiteral("60 pt");
+        QVERIFY(sized);
+        bar->findChild<QToolButton*>(QStringLiteral("typeTaskBarAlign1"))->click();
+        QCOMPARE(s->doc().activeLayer()->text->align, img::TextContent::Align::Center);
+        QVERIFY(bar->findChild<QToolButton*>(QStringLiteral("typeTaskBarAlign1"))->isChecked());
+        auto* family = bar->findChild<QFontComboBox*>(QStringLiteral("typeTaskBarFamily"));
+        QVERIFY(family);
+        for (const QString& f : QFontDatabase::families())
+            if (f != family->currentFont().family() && !QFontDatabase::isPrivateFamily(f)) {
+                family->setCurrentFont(QFont(f));
+                QCOMPARE(QString::fromStdString(s->doc().activeLayer()->text->family), family->currentFont().family());
+                break;
+            }
+        // La barre suit le texte qui s'allonge
+        bar->findChild<QToolButton*>(QStringLiteral("typeTaskBarAlign0"))->click(); // à gauche : le texte s'allonge vers la droite
+        const int before = bar->geometry().center().x();
+        QTest::keyClicks(canvas, QStringLiteral(" ipsum dolor"));
+        QTRY_VERIFY(bar->geometry().center().x() > before);
+        QVERIFY(std::abs(bar->geometry().center().x() - canvas->textEditRect().center().x()) <= 2);
+        // Menu ⋯ : Masquer la barre décoche Fenêtre › Barre des tâches contextuelle ; la recocher la remontre
+        auto* menu = bar->findChild<QMenu*>(QStringLiteral("typeTaskBarMenu"));
+        QVERIFY(menu && menu->actions().size() == 3);
+        QCOMPARE(menu->actions()[0]->text(), QStringLiteral("Masquer la barre"));
+        menu->actions()[0]->trigger();
+        QVERIFY(!toggle->isChecked() && !bar->isVisible());
+        toggle->setChecked(true);
+        QVERIFY(bar->isVisible());
+        // Déplacée par la poignée : gardée pendant la saisie, replacée pour un autre texte
+        bar->dragTo(QPoint(20, 20));
+        QTest::keyClicks(canvas, QStringLiteral(" sit"));
+        QCOMPARE(bar->pos(), QPoint(20, 20));
+        canvas->commitText();
+        QVERIFY(!bar->isVisible());
+        click(60, 170);
+        QVERIFY(canvas->isEditingText() && bar->isVisible());
+        QVERIFY(!bar->moved() && bar->pos() != QPoint(20, 20));
+        // En bas de la vue : la barre passe au-dessus du texte
+        QVERIFY(bar->geometry().bottom() <= canvas->textEditRect().top() || bar->geometry().top() >= canvas->textEditRect().bottom());
+        // Épinglée : la position reste d'un texte à l'autre
+        menu->actions()[2]->trigger();
+        QVERIFY(bar->pinned());
+        bar->dragTo(QPoint(30, 25));
+        canvas->cancelText();
+        click(200, 60);
+        QVERIFY(canvas->isEditingText() && bar->isVisible() && bar->pos() == QPoint(30, 25));
+        // Réinitialiser la position : de nouveau sous le texte, plus épinglée
+        menu->actions()[1]->trigger();
+        QVERIFY(!bar->pinned() && !bar->moved());
+        QTRY_VERIFY(bar->pos() != QPoint(30, 25));
+        if (const QString shots = qEnvironmentVariable("IMAGINE_CAPTURES"); !shots.isEmpty()) {
+            QTest::keyClicks(canvas, QStringLiteral("Lorem ipsum"));
+            QTest::qWait(100);
+            w.grab().save(shots + QStringLiteral("/barre-texte.png"));
+        }
+        // Créer un texte déformé ouvre sa boîte
+        bool warpOpened = false;
+        QTimer::singleShot(0, [&] {
+            if (auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget())) {
+                warpOpened = true;
+                dlg->reject();
+            }
+        });
+        bar->findChild<QToolButton*>(QStringLiteral("typeTaskBarWarp"))->click();
+        QVERIFY(warpOpened);
+        // Un autre outil : plus de barre
+        if (canvas->isEditingText()) canvas->cancelText();
+        w.setTool(Tool::Brush);
+        QVERIFY(!bar->isVisible());
+        QSettings().remove(QStringLiteral("taskBar"));
+        s->markSaved({});
+    }
+
     void typeTools()
     {
         MainWindow w;
@@ -8847,6 +8992,205 @@ private slots:
         for (CanvasWidget* c : w.findChildren<CanvasWidget*>()) c->session()->markSaved(in.filePath(QStringLiteral("a.png")));
         w.command(QStringLiteral("file.closeAll"))->trigger();
         panel->resetActions(false);
+    }
+
+    void smartObjects()
+    {
+        MainWindow w;
+        w.resize(1400, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        CanvasWidget* canvas = w.newDocument(60, 40, true);
+        Session* s = canvas->session();
+        const auto label = [](Session* x) { return x->history().label(x->history().index()); };
+        s->editLayers(
+            [](img::Document& d) {
+                const int i = d.addLayer("Rouge");
+                d.layer(i).pixels.fillRect({10, 10, 8, 6}, {255, 0, 0, 255});
+                return true;
+            },
+            QStringLiteral("Test"));
+        const auto active = [&]() -> const img::Layer& { return *s->doc().activeLayer(); };
+        const auto cmd = [&](const char* id) { return w.command(QLatin1String(id)); };
+        QVERIFY(cmd("layer.smartObjects.convertToSmartObject")->isEnabled() && cmd("filter.convertForSmartFilters")->isEnabled());
+        QVERIFY(!cmd("layer.smartObjects.editContents")->isEnabled() && !cmd("layer.smartObjects.stackMode.mean")->isEnabled());
+
+        // Convertir en objet dynamique : même image, le calque n'est plus modifiable directement
+        cmd("layer.smartObjects.convertToSmartObject")->trigger();
+        QVERIFY(active().smart);
+        QCOMPARE(label(s), QStringLiteral("Convertir en objet dynamique"));
+        QCOMPARE(active().pixelAt(12, 12), (img::Rgba8{255, 0, 0, 255}));
+        QVERIFY(cmd("layer.smartObjects.editContents")->isEnabled() && !cmd("filter.convertForSmartFilters")->isEnabled());
+        QVERIFY(!cmd("image.adjustments.invert")->isEnabled());
+        QVERIFY(cmd("layer.smartObjects.stackMode.none")->isChecked());
+        QVERIFY(!cmd("layer.smartObjects.updateModifiedContent")->isEnabled() && cmd("layer.smartObjects.convertToLinked")->isEnabled());
+        auto* file = w.findChild<QLabel*>(QStringLiteral("propertiesSmartFile"));
+        QVERIFY(file && file->text() == QStringLiteral("Rouge.imagine"));
+
+        // Transformation manuelle sans perte : doublé puis réduit de moitié, l'objet revient au pixel près
+        const QImage before = s->render();
+        {
+            TransformState t;
+            t.box = QRectF(0, 0, 10, 10);
+            t.x = t.y = 5;
+            t.scaleX = t.scaleY = 2;
+            QVERIFY(canvas->repeatTransform(t));
+            QCOMPARE(img::contentBounds(active()).w, 16);
+            t.scaleX = t.scaleY = 0.5;
+            QVERIFY(canvas->repeatTransform(t));
+            QVERIFY(img::smartTransformIsIdentity(active()));
+            QCOMPARE(s->render(), before);
+        }
+
+        // Modifier le contenu : le contenu s'ouvre dans un onglet ; l'enregistrer met l'objet à jour
+        const qsizetype views = w.findChildren<CanvasWidget*>().size();
+        cmd("layer.smartObjects.editContents")->trigger();
+        QCOMPARE(w.findChildren<CanvasWidget*>().size(), views + 1);
+        Session* child = w.currentSession();
+        QVERIFY(child != s && child->smartParent() == s && child->title() == QStringLiteral("Rouge.imagine"));
+        cmd("image.adjustments.invert")->trigger();
+        QVERIFY(child->isModified());
+        cmd("file.save")->trigger();
+        QVERIFY(!child->isModified());
+        QCOMPARE(label(s), QStringLiteral("Mettre à jour les objets dynamiques"));
+        QCOMPARE(active().pixelAt(12, 12), (img::Rgba8{0, 255, 255, 255}));
+        cmd("file.close")->trigger();
+        QCOMPARE(w.currentSession(), s);
+
+        // Mode d'empilement : coché selon l'objet
+        cmd("layer.smartObjects.stackMode.maximum")->trigger();
+        QVERIFY(active().smart->stackMode == img::StackStat::Maximum && cmd("layer.smartObjects.stackMode.maximum")->isChecked());
+        QCOMPARE(label(s), QStringLiteral("Mode d'empilement"));
+        cmd("layer.smartObjects.stackMode.none")->trigger();
+        QVERIFY(!active().smart->stackMode && cmd("layer.smartObjects.stackMode.none")->isChecked());
+
+        // Nouvel objet dynamique par Copier : un contenu à lui
+        const uint64_t id = active().smart->contentsId;
+        cmd("layer.smartObjects.newSmartObjectViaCopy")->trigger();
+        QVERIFY(active().smart && active().smart->contentsId != id && active().name == "Rouge copie");
+
+        // Exporter le contenu, puis Remplacer le contenu par une image verte : même centre
+        const QString exported = dir.filePath(QStringLiteral("contenu.png"));
+        w.exportSmartContents(exported);
+        QCOMPARE(QImage(exported).size(), QSize(8, 6));
+        QImage green(4, 4, QImage::Format_RGB32);
+        green.fill(Qt::green);
+        QVERIFY(green.save(dir.filePath(QStringLiteral("vert.png"))));
+        w.replaceSmartContents(dir.filePath(QStringLiteral("vert.png")));
+        QCOMPARE(label(s), QStringLiteral("Remplacer le contenu"));
+        QCOMPARE(img::contentBounds(active()), (img::Rect{12, 11, 4, 4}));
+        QCOMPARE(active().pixelAt(13, 12).g, uint8_t(255));
+
+        // Convertir en objet lié, puis le fichier change : Mettre à jour le contenu modifié le relit
+        const QString linkPath = dir.filePath(QStringLiteral("lien.png"));
+        w.convertToLinked(linkPath);
+        QVERIFY(!active().smart->linkedPath.empty() && QFileInfo::exists(linkPath));
+        QVERIFY(cmd("layer.smartObjects.updateModifiedContent")->isEnabled() && cmd("layer.smartObjects.embedAllLinked")->isEnabled());
+        QImage blue(4, 4, QImage::Format_RGB32);
+        blue.fill(Qt::blue);
+        QVERIFY(blue.save(linkPath));
+        cmd("layer.smartObjects.updateModifiedContent")->trigger();
+        QCOMPARE(active().pixelAt(13, 12).b, uint8_t(255));
+        QCOMPARE(file->isVisible() ? w.findChild<QLabel*>(QStringLiteral("propertiesSmartFile"))->text() : linkPath, linkPath);
+        // Etat du lien : à jour, modifié (le retour dans l'application le met à jour), manquant ; filtre du panneau Calques
+        auto* panel = w.findChild<LayersPanel*>();
+        QVERIFY(panel);
+        QCOMPARE(linkState(*active().smart), LinkState::UpToDate);
+        panel->setFilterOn(true);
+        panel->setFilter(LayersPanel::Filter::SmartObject);
+        QVERIFY(panel->smartButton(0)->isEnabled() && !panel->smartButton(4)->isEnabled());
+        panel->smartButton(0)->setChecked(true);
+        auto* list = panel->findChild<QListWidget*>();
+        QVERIFY(list);
+        QCOMPARE(list->count(), 1);
+        panel->smartButton(0)->setChecked(false);
+        panel->smartButton(3)->setChecked(true);
+        QCOMPARE(list->count(), 1); // l'objet incorporé « Rouge »
+        panel->smartButton(3)->setChecked(false);
+        panel->setFilterOn(false);
+        QTest::qWait(20);
+        QImage white(4, 4, QImage::Format_RGB32);
+        white.fill(Qt::white);
+        QVERIFY(white.save(linkPath));
+        {
+            QFile f(linkPath);
+            QVERIFY(f.open(QIODevice::ReadWrite) && f.setFileTime(QDateTime::currentDateTime().addSecs(5), QFileDevice::FileModificationTime));
+        }
+        QCOMPARE(linkState(*active().smart), LinkState::Modified);
+        w.updateModifiedLinks();
+        QCOMPARE(linkState(*active().smart), LinkState::UpToDate);
+        QCOMPARE(active().pixelAt(13, 12), (img::Rgba8{255, 255, 255, 255}));
+        QCOMPARE(label(s), QStringLiteral("Mettre à jour le contenu modifié"));
+        QVERIFY(QFile::rename(linkPath, linkPath + QStringLiteral(".bak")));
+        QCOMPARE(linkState(*active().smart), LinkState::Missing);
+        w.setStatusInfo(MainWindow::StatusInfo::SmartObjects);
+        QCOMPARE(w.statusInfoText(), QStringLiteral("Objets dynamiques : 1 manquant(s), 0 modifié(s)"));
+        QVERIFY(QFile::rename(linkPath + QStringLiteral(".bak"), linkPath));
+        cmd("layer.smartObjects.convertToEmbedded")->trigger();
+        QVERIFY(active().smart->linkedPath.empty() && !cmd("layer.smartObjects.embedAllLinked")->isEnabled());
+
+        // Convertir en calques : un calque de pixels à la place de l'objet
+        cmd("layer.smartObjects.convertToLayers")->trigger();
+        QVERIFY(!active().smart && active().name == "Rouge copie" && active().pixelAt(13, 12).b == 255);
+        s->undo();
+        // Pixelliser
+        cmd("layer.rasterize.smartObject")->trigger();
+        QVERIFY(!active().smart);
+        s->undo();
+        QVERIFY(active().smart);
+
+        // Enregistrement : l'objet est relu avec son contenu
+        const QString saved = dir.filePath(QStringLiteral("objets.imagine"));
+        QVERIFY(w.writeFile(canvas, saved));
+        QVERIFY(w.openFile(saved));
+        Session* reopened = w.currentSession();
+        QVERIFY(reopened != s && reopened->doc().activeLayer()->smart && reopened->doc().activeLayer()->smart->contents->width() == 4);
+        cmd("file.close")->trigger();
+        QCOMPARE(w.currentSession(), s);
+
+        // Importer et incorporer : centré, réduit pour tenir ; Echap retire l'objet, Entrée le garde
+        QImage big(200, 100, QImage::Format_RGB32);
+        big.fill(Qt::yellow);
+        const QString bigPath = dir.filePath(QStringLiteral("grand.png"));
+        QVERIFY(big.save(bigPath));
+        const int count = s->doc().layerCount();
+        w.placeFile(false, bigPath);
+        QVERIFY(canvas->isTransforming() && s->doc().layerCount() == count + 1);
+        canvas->cancelTransform();
+        QCOMPARE(s->doc().layerCount(), count);
+        w.placeFile(false, bigPath);
+        canvas->commitTransform();
+        QCOMPARE(s->doc().layerCount(), count + 1);
+        QVERIFY(active().smart && active().name == "grand");
+        // 200 × 100 réduit à 30 % : 60 × 30, centré (le bord adouci peut déborder d'un pixel)
+        QVERIFY(img::contentBounds(active()).x == 0 && std::abs(img::contentBounds(active()).w - 60) <= 1);
+        QVERIFY(std::abs(img::contentBounds(active()).y - 5) <= 1 && std::abs(img::contentBounds(active()).h - 30) <= 1);
+        // Importer et lier : l'objet est lié au fichier
+        w.placeFile(true, bigPath);
+        canvas->commitTransform();
+        QVERIFY(active().smart && active().smart->linkedPath == QFileInfo(bigPath).absoluteFilePath().toStdString());
+        if (const QString shots = qEnvironmentVariable("IMAGINE_CAPTURES"); !shots.isEmpty()) {
+            QTest::qWait(100);
+            w.grab().save(shots + QStringLiteral("/objets-dynamiques.png"));
+        }
+        // Enregistrer le fichier lié met à jour l'objet dans les documents ouverts
+        w.openFile(bigPath);
+        cmd("image.adjustments.invert")->trigger();
+        cmd("file.save")->trigger();
+        QVERIFY(w.currentSession() != s);
+        QCOMPARE(active().pixelAt(30, 20).b, uint8_t(255)); // le jaune inversé : bleu
+        cmd("file.close")->trigger();
+
+        // Ouvrir en tant qu'objet dynamique : un document de la taille du fichier, un seul calque, l'objet
+        w.openAsSmartObject(bigPath);
+        Session* opened = w.currentSession();
+        QVERIFY(opened != s && opened->doc().width() == 200 && opened->doc().layerCount() == 1);
+        QVERIFY(opened->doc().layer(0).smart && opened->doc().layer(0).name == "grand" && opened->title() == QStringLiteral("grand-1"));
+        opened->markSaved({});
+        cmd("file.close")->trigger();
+        s->markSaved({});
     }
 
     void layerComps()
@@ -12156,6 +12500,15 @@ private slots:
         QCOMPARE(int(d.layer(0).pixelAt(50, 5).b), 255);
         QVERIFY(c->session()->path().isEmpty()); // un nouveau document sans titre
         QVERIFY(w.command(QStringLiteral("file.scripts.loadFilesIntoStack"))->isEnabled());
+        // Créer un objet dynamique après le chargement des calques : un seul calque, l'objet avec les deux fichiers
+        c = w.loadFilesIntoStack({dir.filePath(QStringLiteral("rouge.png")), dir.filePath(QStringLiteral("bleu.png"))}, true);
+        QVERIFY(c);
+        const img::Document& e = c->session()->doc();
+        QCOMPARE(e.layerCount(), 1);
+        QVERIFY(e.layer(0).smart && !e.layer(0).smart->stackMode && e.layer(0).smart->contents->layerCount() == 2);
+        QCOMPARE(e.layer(0).name, std::string("rouge.png"));
+        QCOMPARE(int(e.layer(0).pixelAt(5, 5).r), 255);
+        QCOMPARE(int(e.layer(0).pixelAt(50, 5).b), 255);
     }
 
     void package()
@@ -12177,6 +12530,20 @@ private slots:
         // Le document assemblé se rouvre
         QVERIFY(w.openFile(dir.filePath(QStringLiteral("affiche/affiche.imagine"))));
         QCOMPARE(w.currentCanvas()->session()->doc().width(), 40);
+        // Un objet lié : son fichier est copié dans Links, le document assemblé est lié à la copie
+        QImage im(8, 8, QImage::Format_RGB32);
+        im.fill(Qt::red);
+        QVERIFY(im.save(dir.filePath(QStringLiteral("logo.png"))));
+        w.command(QStringLiteral("file.close"))->trigger();
+        QCOMPARE(w.currentCanvas(), canvas);
+        w.placeFile(true, dir.filePath(QStringLiteral("logo.png")));
+        canvas->commitTransform();
+        QVERIFY(w.packageTo(canvas, dir.path()));
+        const QString copy = QFileInfo(dir.filePath(QStringLiteral("affiche 3/Links/logo.png"))).absoluteFilePath();
+        QVERIFY(QFileInfo(copy).isFile());
+        QVERIFY(w.openFile(dir.filePath(QStringLiteral("affiche 3/affiche.imagine"))));
+        const img::Layer* placed = w.currentCanvas()->session()->doc().activeLayer();
+        QVERIFY(placed->smart && placed->smart->linkedPath == copy.toStdString() && linkState(*placed->smart) == LinkState::UpToDate);
     }
 
     void searchCommands()

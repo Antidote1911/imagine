@@ -29,6 +29,7 @@ class LayersPanel : public QWidget {
 public:
     explicit LayersPanel(QWidget* parent = nullptr);
     void setSession(Session* session);
+    void refresh() { rebuild(); } // état venu d'ailleurs (fichier lié disparu)
     // Menu du bouton « Créer un calque de remplissage ou de réglage » (fourni par la fenêtre)
     void setAdjustmentMenu(class QMenu* menu);
     // Menu du bouton « Ajouter un style de calque » (fx)
@@ -46,6 +47,7 @@ public:
                        FxExpand,       // triangle à côté de « fx » : liste des effets ouverte ou fermée
                        ColorMenu,      // clic droit sur l'œil : couleur du calque
                        EditText,       // double-clic sur la vignette d'un calque de texte : saisie du texte
+                       EditContents,   // double-clic sur la vignette d'un objet dynamique : Modifier le contenu
                        MaskAlone,      // Alt + clic sur la vignette du masque : le masque seul, en gris
                        MaskOverlay };  // Alt + Maj + clic : le masque en surimpression
     // Partie d'une ligne sous un clic droit : chacune a son menu, comme dans Photoshop
@@ -66,6 +68,7 @@ public:
     bool isolating() const { return filter() == Filter::Selected && filterOn_; }
     class QLineEdit* nameFilter() const { return nameFilter_; }
     QToolButton* kindButton(int k) const { return kindButtons_[k]; } // pixels, réglage, texte, forme, objet dynamique
+    QToolButton* smartButton(int k) const { return smartButtons_[k]; } // filtre Objet dynamique
     QComboBox* filterValue(Filter f) const; // liste de l'effet, du mode, de l'attribut ou de la couleur
     int rowCount() const;
 
@@ -74,6 +77,7 @@ signals:
     void newLayerDialog();          // Alt + clic sur « Créer un calque »
     void editStyle(int layer, int kind); // boîte Style de calque ; kind −1 : Options de fusion
     void editTextRequested(int layer);   // double-clic sur la vignette d'un calque de texte
+    void editContentsRequested(int layer); // double-clic sur la vignette d'un objet dynamique
     void contextMenuRequested(int layer, LayersPanel::MenuPart part, QPoint globalPos); // layer −1 : hors des lignes
 
 private:
@@ -108,6 +112,7 @@ private:
     QComboBox* filterKind_ = nullptr;
     class QStackedWidget* filterPages_ = nullptr;
     QToolButton* kindButtons_[5] = {};
+    QToolButton* smartButtons_[5] = {}; // liés à jour, liés modifiés, liés manquants, incorporés, bibliothèques
     class QLineEdit* nameFilter_ = nullptr;
     QComboBox *effectFilter_ = nullptr, *modeFilter_ = nullptr, *attributeFilter_ = nullptr, *colorFilter_ = nullptr;
     QToolButton* filterSwitch_ = nullptr;

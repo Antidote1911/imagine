@@ -4207,6 +4207,26 @@ or drop a file in the window.</translation>
         <translation>Gray</translation>
     </message>
     <message>
+        <source>Filtre pour les objets dynamiques liés à jour</source>
+        <translation>Filter for up-to-date linked Smart Objects</translation>
+    </message>
+    <message>
+        <source>Filtre pour les objets dynamiques liés modifiés</source>
+        <translation>Filter for out-of-date linked Smart Objects</translation>
+    </message>
+    <message>
+        <source>Filtre pour les objets dynamiques liés manquants</source>
+        <translation>Filter for missing linked Smart Objects</translation>
+    </message>
+    <message>
+        <source>Filtre pour les objets dynamiques incorporés</source>
+        <translation>Filter for embedded Smart Objects</translation>
+    </message>
+    <message>
+        <source>Filtre pour les objets dynamiques des bibliothèques</source>
+        <translation>Filter for Library Smart Objects</translation>
+    </message>
+    <message>
         <source>Activer/désactiver le filtrage des calques</source>
         <translation>Turn layer filtering on/off</translation>
     </message>
@@ -5460,6 +5480,10 @@ or drop a file in the window.</translation>
         <translation>Add Frame to Layers</translation>
     </message>
     <message>
+        <source>Pour activer les filtres dynamiques, le calque sélectionné va être converti en objet dynamique.</source>
+        <translation>To enable Smart Filters, the selected layer will be converted into a Smart Object.</translation>
+    </message>
+    <message>
         <source>Convertir en cadre</source>
         <translation>Convert to Frame</translation>
     </message>
@@ -6401,6 +6425,10 @@ Do you want to continue?</translation>
         <translation>Frame</translation>
     </message>
     <message>
+        <source>Cet objet dynamique doit être pixellisé avant de poursuivre. La commande Modifier le contenu ne sera plus disponible. Pixelliser l&apos;objet dynamique ?</source>
+        <translation>This smart object must be rasterized before proceeding. Edit Contents will no longer be available. Rasterize the smart object?</translation>
+    </message>
+    <message>
         <source>%1 : copie impossible dans %2</source>
         <translation>%1: cannot copy to %2</translation>
     </message>
@@ -6759,6 +6787,10 @@ Do you want to continue?</translation>
     <message>
         <source>%1 s</source>
         <translation>%1 s</translation>
+    </message>
+    <message>
+        <source>Objets dynamiques : %1 manquant(s), %2 modifié(s)</source>
+        <translation>Smart Objects: %1 missing, %2 changed</translation>
     </message>
     <message>
         <source>Enregistrement : terminé</source>
@@ -7169,6 +7201,10 @@ Do you want to continue?</translation>
         <translation>The folder &quot;%1&quot; could not be created.</translation>
     </message>
     <message>
+        <source>Le fichier lié « %1 » n&apos;a pas pu être copié.</source>
+        <translation>The linked file “%1” could not be copied.</translation>
+    </message>
+    <message>
         <source>Outils</source>
         <translation>Tools</translation>
     </message>
@@ -7187,6 +7223,112 @@ Do you want to continue?</translation>
     <message>
         <source>Impossible d&apos;écrire « %1 ».</source>
         <translation>Cannot write &quot;%1&quot;.</translation>
+    </message>
+    <message>
+        <source>Convertir en objet dynamique</source>
+        <translation>Convert to Smart Object</translation>
+    </message>
+    <message>
+        <source>Impossible de convertir en objet dynamique : le calque est vide.</source>
+        <translation>Could not convert to a Smart Object: the layer is empty.</translation>
+    </message>
+    <message>
+        <source>Nouvel objet dynamique par Copier</source>
+        <translation>New Smart Object via Copy</translation>
+    </message>
+    <message>
+        <source>Le fichier lié « %1 » est introuvable.</source>
+        <translation>The linked file “%1” could not be found.</translation>
+    </message>
+    <message>
+        <source>Mettre à jour les objets dynamiques</source>
+        <translation>Update Smart Objects</translation>
+    </message>
+    <message>
+        <source>L&apos;objet dynamique d&apos;origine n&apos;existe plus : enregistrez ce contenu dans un fichier.</source>
+        <translation>The original Smart Object no longer exists: save these contents to a file.</translation>
+    </message>
+    <message>
+        <source>Objet dynamique mis à jour.</source>
+        <translation>Smart Object updated.</translation>
+    </message>
+    <message>
+        <source>Remplacer le fichier</source>
+        <translation>Replace File</translation>
+    </message>
+    <message>
+        <source>Remplacer le contenu</source>
+        <translation>Replace Contents</translation>
+    </message>
+    <message>
+        <source>Exporter le contenu</source>
+        <translation>Export Contents</translation>
+    </message>
+    <message>
+        <source>Contenu exporté.</source>
+        <translation>Contents exported.</translation>
+    </message>
+    <message>
+        <source>Convertir l&apos;objet dynamique en calques</source>
+        <translation>Convert Smart Object to Layers</translation>
+    </message>
+    <message>
+        <source>Impossible de convertir en calques un objet dynamique déformé : pixellisez-le (Calque › Objets dynamiques › Pixellisation).</source>
+        <translation>A warped Smart Object can’t be converted to layers: rasterize it (Layer › Smart Objects › Rasterize).</translation>
+    </message>
+    <message>
+        <source>Impossible : la position du calque « %1 » est verrouillée.</source>
+        <translation>Could not complete: the position of layer “%1” is locked.</translation>
+    </message>
+    <message>
+        <source>Réinitialiser les transformations</source>
+        <translation>Reset Transforms</translation>
+    </message>
+    <message>
+        <source>Mode d&apos;empilement</source>
+        <translation>Stack Mode</translation>
+    </message>
+    <message>
+        <source>Importer et lier</source>
+        <translation>Place Linked</translation>
+    </message>
+    <message>
+        <source>Importer et incorporer</source>
+        <translation>Place Embedded</translation>
+    </message>
+    <message>
+        <source>Ouvrir en tant qu&apos;objet dynamique</source>
+        <translation>Open as Smart Object</translation>
+    </message>
+    <message>
+        <source>Le fichier lié « %1 » n&apos;a pas pu être lu :
+%2</source>
+        <translation>The linked file “%1” could not be read:
+%2</translation>
+    </message>
+    <message>
+        <source>Mettre à jour tout le contenu modifié</source>
+        <translation>Update All Modified Content</translation>
+    </message>
+    <message>
+        <source>Mettre à jour le contenu modifié</source>
+        <translation>Update Modified Content</translation>
+    </message>
+    <message>
+        <source>Rééditer le lien au fichier</source>
+        <translation>Relink to File</translation>
+    </message>
+    <message>
+        <source>Incorporer tous les objets liés</source>
+        <translation>Embed All Linked</translation>
+    </message>
+    <message>
+        <source>Incorporer l&apos;objet lié</source>
+        <translation>Embed Linked</translation>
+    </message>
+    <message>
+        <source>Convertir en objet lié</source>
+        <translation>Convert to Linked</translation>
     </message>
 </context>
 <context>
@@ -10227,6 +10369,14 @@ Do you want to continue?</translation>
         <translation>Type Layer</translation>
     </message>
     <message>
+        <source>Objet dynamique incorporé</source>
+        <translation>Embedded Smart Object</translation>
+    </message>
+    <message>
+        <source>Objet dynamique lié</source>
+        <translation>Linked Smart Object</translation>
+    </message>
+    <message>
         <source>Calque de pixels</source>
         <translation>Pixel Layer</translation>
     </message>
@@ -10371,6 +10521,10 @@ Do you want to continue?</translation>
         <translation>Edit Fill...</translation>
     </message>
     <message>
+        <source>Contenu</source>
+        <translation>Contents</translation>
+    </message>
+    <message>
         <source>Transformer</source>
         <translation>Transform</translation>
     </message>
@@ -10405,6 +10559,18 @@ Do you want to continue?</translation>
     <message>
         <source>Pixelliser le texte</source>
         <translation>Rasterize Type</translation>
+    </message>
+    <message>
+        <source>Modifier le contenu</source>
+        <translation>Edit Contents</translation>
+    </message>
+    <message>
+        <source>Convertir en calques</source>
+        <translation>Convert to Layers</translation>
+    </message>
+    <message>
+        <source>Pixelliser l&apos;objet dynamique</source>
+        <translation>Rasterize Smart Object</translation>
     </message>
     <message>
         <source>Pixelliser la forme</source>
@@ -13824,6 +13990,10 @@ Do you want to continue?</translation>
         <translation>Cannot move the selection: the target layer has no pixels.</translation>
     </message>
     <message>
+        <source>Impossible de déplacer la sélection : l&apos;objet dynamique n&apos;est pas directement modifiable.</source>
+        <translation>Could not move the selection: the smart object is not directly editable.</translation>
+    </message>
+    <message>
         <source>Impossible de déplacer la sélection : les pixels du calque sont verrouillés.</source>
         <translation>Cannot move the selection: the layer pixels are locked.</translation>
     </message>
@@ -14902,6 +15072,77 @@ Do you want to continue?</translation>
     </message>
 </context>
 <context>
+    <name>TypeTaskBar</name>
+    <message>
+        <source>Barre des tâches contextuelle</source>
+        <translation>Contextual Task Bar</translation>
+    </message>
+    <message>
+        <source>Déplacer la barre</source>
+        <translation>Move the bar</translation>
+    </message>
+    <message>
+        <source>Définir la famille de polices</source>
+        <translation>Set the font family</translation>
+    </message>
+    <message>
+        <source>Définir le corps de la police</source>
+        <translation>Set the font size</translation>
+    </message>
+    <message>
+        <source> pt</source>
+        <translation> pt</translation>
+    </message>
+    <message>
+        <source>Définir la couleur du texte</source>
+        <translation>Set the text color</translation>
+    </message>
+    <message>
+        <source>Sélecteur de couleurs (couleur du texte)</source>
+        <translation>Color Picker (Text Color)</translation>
+    </message>
+    <message>
+        <source>Créer un texte déformé</source>
+        <translation>Create warped text</translation>
+    </message>
+    <message>
+        <source>Plus d&apos;options</source>
+        <translation>More options</translation>
+    </message>
+    <message>
+        <source>Masquer la barre</source>
+        <translation>Hide bar</translation>
+    </message>
+    <message>
+        <source>Réinitialiser la position de la barre</source>
+        <translation>Reset bar position</translation>
+    </message>
+    <message>
+        <source>Épingler la position de la barre</source>
+        <translation>Pin bar position</translation>
+    </message>
+    <message>
+        <source>Aligner le texte en haut</source>
+        <translation>Top align text</translation>
+    </message>
+    <message>
+        <source>Aligner le texte à gauche</source>
+        <translation>Left align text</translation>
+    </message>
+    <message>
+        <source>Centrer le texte</source>
+        <translation>Center text</translation>
+    </message>
+    <message>
+        <source>Aligner le texte en bas</source>
+        <translation>Bottom align text</translation>
+    </message>
+    <message>
+        <source>Aligner le texte à droite</source>
+        <translation>Right align text</translation>
+    </message>
+</context>
+<context>
     <name>core</name>
     <message>
         <source>domaine autre que 0..1</source>
@@ -15214,6 +15455,14 @@ Do you want to continue?</translation>
     <message>
         <source>Le fichier est endommagé (éclairage global illisible).</source>
         <translation>The file is damaged (unreadable global light).</translation>
+    </message>
+    <message>
+        <source>Le fichier est endommagé (objet dynamique sans calque).</source>
+        <translation>The file is damaged (smart object without a layer).</translation>
+    </message>
+    <message>
+        <source>Le fichier est endommagé (objet dynamique illisible).</source>
+        <translation>The file is damaged (unreadable smart object).</translation>
     </message>
     <message>
         <source>Le fichier est endommagé (réglage sans calque).</source>

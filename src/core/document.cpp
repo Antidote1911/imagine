@@ -498,6 +498,8 @@ bool Document::mergeDown(int i)
         const Layer up = layers_[static_cast<size_t>(i)];
         Layer& down = layers_[static_cast<size_t>(i - 1)];
         if (down.fill) rasterizeFill(down, bounds());
+        down.text.reset();
+        down.smart.reset(); // le résultat est un calque de pixels
         applyLayerMask(down, bounds());
         applyVectorMask(down);
         if (up.visible && up.opacity > 0) {
@@ -525,6 +527,7 @@ bool Document::mergeDown(int i)
     applyVectorMask(up);
     applyVectorMask(down);
     down.text.reset(); // le résultat est un calque de pixels
+    down.smart.reset();
     if (up.visible) {
         // Chaque tuile du calque du haut, ligne par ligne, dans les tuiles du calque du bas (les deux
         // calques n'ont pas forcément la même position).

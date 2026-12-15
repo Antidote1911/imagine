@@ -3102,6 +3102,7 @@ void CanvasWidget::cancelTransform()
     session_->endTransform(nullptr, tools_->transform.method);
     updateCursorShape();
     update();
+    emit transformCancelled();
     emit transformChanged();
 }
 

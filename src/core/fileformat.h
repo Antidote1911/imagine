@@ -12,6 +12,11 @@
 //   LMSK  (après le LAYR d'un calque qui a un masque de fusion) u8 valeur hors masque, u8 activé, u8 lié,
 //         i32 x, i32 y, u32 nombre de tuiles, puis par tuile : i32 tx, i32 ty, u32 taille, gris zlib (256 × 256)
 //   LSTY  (après le LAYR d'un calque qui a un style de calque) le style (effects.h, encodeStyle)
+//   LSMO  (après le LAYR d'un objet dynamique) u64 identifiant du contenu, nom du fichier du contenu, chemin lié
+//         (u32 longueur + UTF-8 chacun), u8 rééchantillonnage, u8 mode d'empilement (0 : sans), i32 × 2 origine,
+//         u32 étapes du placement (u8 0 : homographie, 9 f64 ; u8 1 : déformation), puis u8 1 si le contenu a déjà
+//         été écrit pour une occurrence précédente, sinon 0, u64 taille et le contenu (un fichier Imagine complet),
+//         puis i64 date du fichier lié à sa dernière lecture (ms)
 //   LGHT  (éclairage global, s'il n'est pas celui par défaut) f32 angle, f32 altitude
 //   ACHN  (une couche alpha par bloc, dans l'ordre du panneau Couches) u32 longueur, nom UTF-8, u8×3 couleur,
 //         u8 opacité (%), u8 drapeaux (1 zones sélectionnées, 2 visible), u8 valeur hors tuiles, u32 tuiles,

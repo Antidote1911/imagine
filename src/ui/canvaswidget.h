@@ -106,6 +106,8 @@ public:
     QSize perspectiveSize() const;
     // Outils Texte : saisie en cours, dans un calque de texte ou pour un masque de texte
     bool isEditingText() const { return text_.has_value(); }
+    QRectF textEditRect() const;  // étendue du texte en cours de saisie, dans la vue (vide sans saisie)
+    std::pair<const void*, int> textEditContext() const; // le calque de texte saisi : un changement replace la barre des tâches
     void pasteText(const QString& s) { insertText(s); } // Texte › Coller le texte Lorem Ipsum
     QString editedText() const { return text_ ? text_->s : QString(); }
     std::pair<int, int> textSelection() const { return text_ ? std::pair{text_->anchor, text_->caret} : std::pair{0, 0}; }
@@ -202,10 +204,12 @@ signals:
     void panned(QPointF screenDelta); // défilement par la Main avec « Défilement de toutes les fenêtres » ou Maj
     void viewAngleChanged(double degrees);
     void viewChanged(); // zoom, défilement, rotation ou taille de la vue
+    void textLayoutChanged(); // le texte en cours de saisie a changé de forme (la barre des tâches le suit)
     void hoverChanged(std::optional<QPointF> docPos); // position du pointeur dans le document (vide : hors de la vue)
     void colorPicked(const QColor& color);
     void message(const QString& text);
     void transformChanged(); // début, fin ou nouvelles valeurs de la transformation manuelle
+    void transformCancelled(); // la transformation manuelle est annulée (Echap)
     void rulerChanged();
     void toolOptionsChanged(); // un réglage d'outil a changé sans passer par la barre d'options
     void toolColorsChanged();  // couleurs de premier plan et d'arrière-plan posées par un outil (Pinceau de réglage)

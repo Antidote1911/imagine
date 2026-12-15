@@ -11,7 +11,7 @@ l'avancement. On commence par la base (section 0), puis on remonte la liste.
 - `[x]` fait dans Imagine, `[ ]` à faire.
 - Inventaire tiré du dépôt `storytold/photocraft` : catalogue des menus (670 commandes), liste des outils
   (71), tables de formats, `docs/gaps.md`.
-- Avancement : menus 558/676, outils 71/71.
+- Avancement : menus 591/676, outils 71/71.
 
 ## 0. La base
 
@@ -273,8 +273,9 @@ Fait :
       au texte vertical ; langue grisée ; pas d'icônes devant l'interlignage, le crénage et l'approche
 - [ ] Taille de l'aperçu de la police : le texte d'exemple « Exemple » et les tailles en pixels sont des choix
       d'Imagine (ceux de Photoshop et de PhotoCraft n'ont pas été relevés) ; pas de taille « Sans »
-- [ ] Filtre du panneau Calques : les filtres Objet dynamique et Plan de travail sont grisés (ni objets dynamiques ni
-      plans de travail) ; Attribut n'a pas « Options de fusion avancées » ; la liste filtrée est à plat
+- [ ] Filtre du panneau Calques : le filtre Plan de travail est grisé, comme le bouton des objets dynamiques des
+      bibliothèques (pas de bibliothèques Creative Cloud) ; les bulles du filtre Objet dynamique sont traduites de
+      l'anglais ; Attribut n'a pas « Options de fusion avancées » ; la liste filtrée est à plat
 - [ ] Sélection › Désélectionner les calques : grisée, Imagine garde toujours un calque actif
 - [ ] Fenêtre › Disposition : les fenêtres flottantes restent dans la zone des documents (Photoshop les laisse sortir
       de la fenêtre) ; on ne glisse pas encore un onglet hors de sa barre ni d'un cadre à l'autre ; une deuxième
@@ -286,9 +287,7 @@ Fait :
 - [ ] Tables de correspondance des couleurs : format .CUBE seulement (3DL, CSP et Profil ICC grisés) ; seuls
       les calques de réglage visibles du niveau supérieur sont cuits, sans masques, sur une grille 8 bits (règle de
       PhotoCraft ; Photoshop cuit toute la pile)
-- [ ] Statistiques : sans objets dynamiques, la pile devient un calque de pixels nommé d'après le mode
-      (Photoshop crée un objet dynamique en mode d'empilement) ; « Tenter d'aligner automatiquement » grisé ;
-      formules des onze modes reprises de PhotoCraft
+- [ ] Statistiques : « Tenter d'aligner automatiquement » grisé ; formules des onze modes reprises de PhotoCraft
 - [ ] Planche contact II : RVB 8 bits seulement (Mode, Profondeur et Profil grisés) ; Charger… et
       Enregistrer… grisés ; mise en page et taille des légendes reprises de PhotoCraft
 - [ ] Colonne d'icônes : un panneau sorti n'y revient pas par glisser-déposer (Photoshop l'accepte) ; il y
@@ -323,10 +322,10 @@ Fait :
       de ces formats), comme « Ouvrir la première image… », Charger… et Enregistrer… ; « Exécuter l'action » joue
       l'action du panneau Actions sur chaque image, avant le redimensionnement
 - [ ] Chargement des fichiers dans une pile (règles de PhotoCraft) : « Tenter d'aligner automatiquement les images
-      sources » et « Créer un objet dynamique après le chargement des calques » sont grisés (pas d'alignement
-      automatique ni d'objets dynamiques) ; un fichier à plusieurs calques est aplati
-- [ ] Assemblage (règles de PhotoCraft) : le document est écrit au format natif ; le dossier Links reste vide, faute
-      d'objets dynamiques liés dans Imagine
+      sources » est grisé (pas d'alignement automatique) ; un fichier à plusieurs calques est aplati
+- [ ] Assemblage (règles de PhotoCraft) : le document est écrit au format natif ; seuls les objets liés du premier
+      niveau sont copiés dans Links (pas ceux d'un objet incorporé dans un autre) ; un fichier lié manquant garde
+      son lien
 - [ ] Rechercher (`Ctrl+F`) : cherche les commandes de menu et les outils ; les onglets Apprentissage et Stock
       sont grisés (pas de contenu en ligne), les panneaux de réglages et les préréglages ne sont pas cherchés
 - [ ] Rechercher et remplacer du texte (règles de PhotoCraft) : les calques de texte masqués ou verrouillés sont
@@ -456,9 +455,20 @@ Fait :
       déplace au lieu de passer à l'outil Déplacement sur une partie vide ; le fond ne se choisit pas encore (blanc ; le
       panneau Propriétés du plan manque) ; un plan est fusionné comme un groupe isolé, pas en passe-transmission ; le
       dehors des plans n'est pas gris comme le plan de montage de Photoshop ; la duplication d'un plan à côté de l'original n'est pas faite
-- [ ] Outil Image (règles de PhotoCraft) : Imagine n'a pas d'objets dynamiques, l'image d'un cadre reste un calque
-      de pixels (de texte, de forme…) ; plusieurs calques pris dans un cadre forment un
-      groupe (Photoshop en fait un objet dynamique) ; « Convertir en cadre » donne à un texte un cadre rectangulaire
+- [ ] Barre des tâches contextuelle (disposition de PhotoCraft) : seulement pour les outils Texte, pendant la saisie
+      (Photoshop en a aussi pour la sélection, le recadrage, la transformation, les formes…) ; libellés du menu ⋯ et
+      bulles traduits de l'anglais ; la position épinglée vaut pour la vue, pas pour l'écran
+- [ ] Objets dynamiques (règles de PhotoCraft quand celles de Photoshop ne sont pas connues) : pas encore de filtres
+      dynamiques, si bien que filtres et réglages restent grisés sur un objet (Photoshop les applique en filtres
+      dynamiques) ; un objet lié est mis à jour au retour dans Imagine, pas pendant qu'Imagine est au premier plan
+      (pas de surveillance du fichier) ; le cadre de Transformation manuelle reste aligné sur la page, pas sur
+      l'objet tourné, et L et H ne sont pas relatifs à la taille d'origine du contenu ; un objet déformé ne se
+      convertit pas en calques (il faut le pixelliser) ; l'importation réduit toujours un fichier trop grand
+      (préférence « Redimensionner l'image lors du positionnement » non réglable) ; « Ouvrir en tant qu'objet
+      dynamique » nomme le document « nom-1 » (PhotoCraft) ; les objets des bibliothèques Creative Cloud et les
+      fichiers PSB ne sont pas gérés ; le badge du panneau Calques est dessiné, pas l'icône de Photoshop
+- [ ] Outil Image (règles de PhotoCraft) : l'image d'un cadre devient un objet dynamique, sauf un calque vide qui
+      reste tel quel ; « Convertir en cadre » donne à un texte un cadre rectangulaire
       (pas la forme de ses lettres) ;
       pas de panneau Propriétés du cadre (le groupe s'y montre), pas de choix entre le cadre et son image (cible
       Cadre / Contenu / Les deux), pas d'ajustement de l'image au cadre, pas de dépôt d'image dans un cadre vide ; le
@@ -466,7 +476,7 @@ Fait :
 - [ ] Pinceau de réglage (règles de PhotoCraft) : Lumière, « Clarté et suppression de la brume » et Grain grisés
       (Imagine n'a pas ces réglages) ; « Couleur et vibrance » est la Vibrance (sans température ni teinte) ; la
       Correspondance de la couleur part sans table (le look intégré de Photoshop n'est pas à nous) ; « Choisir un
-      objet » ne teinte pas l'objet survolé avant le clic ; pas de barre des tâches contextuelle
+      objet » ne teinte pas l'objet survolé avant le clic ; pas de barre des tâches contextuelle pour cet outil
 - [ ] Pinceau mélangeur (règles de PhotoCraft) : Alt + clic charge une couleur unie, pas l'image de la forme ;
       les combinaisons (Sec, Humide…), « Charger uniquement les couleurs unies » et l'aérographe sont
       grisés ; pas de pression de la tablette
@@ -580,7 +590,8 @@ Fait :
 - [x] Champ de zoom modifiable dans la barre d'état, menu des informations du document (Tailles du document,
       Profil, Dimensions, Échelle de mesure, Tailles du disque de travail, Efficacité, Durée, Outil actif,
       Progression de l'enregistrement, Nombre de calques ; choix gardé)
-- [ ] Barre d'état : « Exposition 32 bits » et « Objets dynamiques » grisés (ni 32 bits ni objets dynamiques) ;
+- [ ] Barre d'état : « Exposition 32 bits » grisé (pas de 32 bits) ; le texte de « Objets dynamiques » est traduit
+      de l'anglais ;
       tailles du document estimées d'après les tuiles des calques ; profil toujours « Non marqué » ; la barre est
       au bas de la fenêtre, pas sous chaque document
 - [ ] Documents détachables et côte à côte (menu Fenêtre › Réorganiser)
@@ -690,7 +701,10 @@ Fait :
 - [x] Styles de calque : ombre portée, ombre interne, lueurs externe et interne, biseau et estampage, satin,
       incrustations couleur, dégradé et motif, contour (formules de PhotoCraft, mesurées sur Photoshop) ; éclairage
       global ; boîte Style de calque ; « fx » et liste des effets dans le panneau Calques ; enregistrés dans le fichier
-- [ ] Objets dynamiques (incorporés, liés) et filtres dynamiques
+- [x] Objets dynamiques incorporés et liés : contenu partagé par les copies, transformations sans perte (suite
+      d'homographies et de déformations reprise depuis le contenu), mode d'empilement, enregistrés dans le fichier
+      (contenu écrit une fois pour toutes ses copies)
+- [ ] Filtres dynamiques
 - [x] Couches alpha et panneau Couches (RVB, Rouge, Vert, Bleu, couches alpha ; Ctrl+2 à Ctrl+9) ; affichage
       d'une couche seule ou en surimpression ; peinture dans une couche ; enregistrées dans le fichier
 - [ ] Couches de ton direct
@@ -718,7 +732,7 @@ Fait :
       met aussi les formats de caractères) ; « Aucun » garde la mise en forme du calque ; les boîtes d'options n'ont
       qu'une page (pas de couleur ni de fonctions OpenType) ; pas de menu de panneau ; libellés traduits de l'anglais
 - [ ] Compositions de calques (règles de PhotoCraft) : la case « Sélection de compositions de calques d'objets
-      dynamiques » est grisée (pas d'objets dynamiques) ; le menu du panneau s'ouvre par clic droit (pas de bouton de
+      dynamiques » est grisée (les objets dynamiques n'ont pas de compositions de calques) ; le menu du panneau s'ouvre par clic droit (pas de bouton de
       menu en tête du panneau) ; Compositions de calques vers fichiers écrit BMP, JPEG, PDF, TIFF et PNG-24 (PSD, Targa
       et PNG-8 grisés, pas de profil ICC) ; libellés français traduits de l'anglais, pas relevés sur un Photoshop
       français
@@ -872,7 +886,7 @@ de Photoshop, à relire avec un vrai Photoshop français sous les yeux).
 - [x] Nouveau… — `Ctrl+N`
 - [x] Ouvrir… — `Ctrl+O`
 - [x] Ouvrir sous… — `Ctrl+Alt+Shift+O`
-- [ ] Ouvrir en tant qu'objet dynamique…
+- [x] Ouvrir en tant qu'objet dynamique…
 
 **Ouvrir les fichiers récents** (sous-menu absent du catalogue de PhotoCraft, ajouté)
 
@@ -886,8 +900,8 @@ de Photoshop, à relire avec un vrai Photoshop français sous les yeux).
 - [x] Enregistrer une copie… — `Ctrl+Alt+S`
 - [x] Version précédente — `F12`
 - [ ] Partager
-- [ ] Importer et incorporer…
-- [ ] Importer et lier…
+- [x] Importer et incorporer…
+- [x] Importer et lier…
 - [x] Assemblage…
 - [x] Informations… — `Ctrl+Alt+Shift+I`
 - [x] Imprimer… — `Ctrl+P`
@@ -1240,36 +1254,36 @@ de Photoshop, à relire avec un vrai Photoshop français sous les yeux).
 
 **Objets dynamiques**
 
-- [ ] Convertir en objet dynamique
-- [ ] Nouvel objet dynamique par Copier
-- [ ] Faire apparaître dans le Finder
-- [ ] Mettre à jour le contenu modifié
-- [ ] Mettre à jour tout le contenu modifié
-- [ ] Modifier le contenu
-- [ ] Réinitialiser la transformation
-- [ ] Rééditer le lien au fichier…
-- [ ] Remplacer le contenu…
-- [ ] Exporter le contenu…
-- [ ] Incorporer l'objet lié
-- [ ] Incorporer tous les objets liés
-- [ ] Convertir en objet lié…
-- [ ] Convertir en calques
-- [ ] Pixellisation
+- [x] Convertir en objet dynamique
+- [x] Nouvel objet dynamique par Copier
+- [x] Faire apparaître dans le Finder
+- [x] Mettre à jour le contenu modifié
+- [x] Mettre à jour tout le contenu modifié
+- [x] Modifier le contenu
+- [x] Réinitialiser la transformation
+- [x] Rééditer le lien au fichier…
+- [x] Remplacer le contenu…
+- [x] Exporter le contenu…
+- [x] Incorporer l'objet lié
+- [x] Incorporer tous les objets liés
+- [x] Convertir en objet lié…
+- [x] Convertir en calques
+- [x] Pixellisation
 
 **Objets dynamiques › Mode d'empilement**
 
-- [ ] Sans
-- [ ] Entropie
-- [ ] Aplatissement
-- [ ] Maximum
-- [ ] Moyenne
-- [ ] Médiane
-- [ ] Minimum
-- [ ] Etendue
-- [ ] Asymétrie
-- [ ] Ecart type
-- [ ] Somme
-- [ ] Variance
+- [x] Sans
+- [x] Entropie
+- [x] Aplatissement
+- [x] Maximum
+- [x] Moyenne
+- [x] Médiane
+- [x] Minimum
+- [x] Etendue
+- [x] Asymétrie
+- [x] Ecart type
+- [x] Somme
+- [x] Variance
 
 **Calques vidéo**
 
@@ -1292,7 +1306,7 @@ de Photoshop, à relire avec un vrai Photoshop français sous les yeux).
 - [x] Forme
 - [x] Fond
 - [x] Masque vectoriel
-- [ ] Objet dynamique
+- [x] Objet dynamique
 - [ ] Vidéo
 - [x] Style de calque
 - [x] Calque
@@ -1476,7 +1490,7 @@ de Photoshop, à relire avec un vrai Photoshop français sous les yeux).
 ### Menu Filtre — 75 commandes
 
 - [x] Dernier filtre — `Ctrl+Alt+F`
-- [ ] Convertir pour les filtres dynamiques
+- [x] Convertir pour les filtres dynamiques
 - [ ] Galerie de filtres…
 - [ ] Filtre de développement RAW… — `Ctrl+Shift+A`
 - [ ] Grand-angle adaptatif… — `Ctrl+Alt+Shift+A`
@@ -1759,7 +1773,7 @@ Entre Affichage et Fenêtre, comme dans Photoshop depuis la version 22 (absent d
 - [x] Outils prédéfinis
 - [x] Options
 - [x] Outils
-- [ ] Barre des tâches contextuelle
+- [x] Barre des tâches contextuelle
 
 ## 4. Formats de fichiers
 

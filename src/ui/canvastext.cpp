@@ -26,6 +26,28 @@ QTransform CanvasWidget::textToWidget() const
     return matrixOf(text_->t) * QTransform(zoom_, 0, 0, zoom_, offset_.x(), offset_.y());
 }
 
+QRectF CanvasWidget::textEditRect() const
+{
+    if (!text_ || !textLayout_) return {};
+    const QTransform m = textToWidget();
+    if (text_->t.box) return m.mapRect(QRectF(0, 0, text_->t.boxW, text_->t.boxH));
+    // Texte de point : l'union des lignes (des colonnes en texte vertical)
+    QRectF r;
+    for (const auto& l : textLayout_->lines) {
+        const double a = l.carets.empty() ? 0 : l.carets.front(), b = l.carets.empty() ? 1 : std::max(l.carets.back(), a + 1);
+        const QRectF line = textLayout_->vertical ? QRectF(l.base - std::max(l.ascent, l.descent), a, 2 * std::max(l.ascent, l.descent), b - a)
+                                                  : QRectF(a, l.base - l.ascent, b - a, l.ascent + l.descent);
+        r = r.united(line);
+    }
+    return m.mapRect(r);
+}
+
+std::pair<const void*, int> CanvasWidget::textEditContext() const
+{
+    if (!text_) return {nullptr, -2};
+    return {session_, text_->layer};
+}
+
 int CanvasWidget::textLayerAt(QPointF docPos) const
 {
     // Le calque de texte visible le plus haut sous le point (cadre de paragraphe, ou encre du texte avec une marge)
@@ -216,6 +238,7 @@ void CanvasWidget::textEdited(bool undoable)
     textLayout_ = layoutText(text_->t);
     if (text_->layer >= 0) session_->setLayerText(text_->layer, text_->t);
     caretOn_ = true;
+    emit textLayoutChanged();
     caretTimer_.start(530);
     QGuiApplication::inputMethod()->update(Qt::ImCursorRectangle);
     update();

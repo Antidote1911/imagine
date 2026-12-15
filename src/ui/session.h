@@ -22,6 +22,7 @@
 #include <QColor>
 #include <QImage>
 #include <QObject>
+#include <QPointer>
 
 #include <array>
 #include <QRect>
@@ -52,6 +53,15 @@ public:
     QString path() const { return path_; }
     QString title() const;
     void setUntitledName(const QString& name) { untitled_ = name; }
+    // Calque › Objets dynamiques › Modifier le contenu : ce document est le contenu contentsId d'un objet dynamique de
+    // parent ; l'enregistrer met à jour les occurrences de l'objet dans parent
+    void setSmartParent(Session* parent, uint64_t contentsId)
+    {
+        smartParent_ = parent;
+        smartContentsId_ = contentsId;
+    }
+    Session* smartParent() const { return smartParent_; }
+    uint64_t smartContentsId() const { return smartContentsId_; }
     bool isModified() const { return modified_; }
     // Fichier › Informations : hors de l'historique, mais le document est à enregistrer
     void setFileInfo(const img::Document::FileInfo& info)
@@ -459,7 +469,7 @@ public:
     void setVectorMaskEnabled(bool on);
     void setVectorMaskLinked(bool on);
     // Calque › Pixellisation › Forme, Fond, Masque vectoriel
-    enum class RasterizePart { Shape, Fill, VectorMask, Text };
+    enum class RasterizePart { Shape, Fill, VectorMask, Text, SmartObject };
     bool rasterizePart(RasterizePart part);
     void setActivePath(int index);
     // Tracé où la Plume dessine : le tracé choisi, sinon un nouveau tracé de travail (qui remplace l'ancien)
@@ -698,6 +708,8 @@ private:
     img::Document doc_;
     img::History history_;
     QString path_, untitled_;
+    QPointer<Session> smartParent_;
+    uint64_t smartContentsId_ = 0;
     bool modified_ = false;
     int layerCounter_ = 0;
     int groupCounter_ = 0;

@@ -1,0 +1,540 @@
+#include "smartobject.h"
+
+#include "geometry.h"
+#include "transform.h"
+
+#include <algorithm>
+#include <atomic>
+#include <cmath>
+#include <mutex>
+
+namespace img {
+
+uint64_t newContentsId()
+{
+    static std::atomic<uint64_t> next{0};
+    return ++next;
+}
+
+Homography homographyOf(const Affine& m)
+{
+    Homography h;
+    h.m = {m.a, m.c, m.tx, m.b, m.d, m.ty, 0, 0, 1};
+    return h;
+}
+
+namespace {
+
+bool isAffine(const Homography& h)
+{
+    return std::abs(h.m[6]) < 1e-12 && std::abs(h.m[7]) < 1e-12 && std::abs(h.m[8] - 1) < 1e-12;
+}
+
+Affine affineOf(const Homography& h)
+{
+    return {h.m[0], h.m[3], h.m[1], h.m[4], h.m[2], h.m[5]};
+}
+
+// Un déplacement entier : (dx, dy)
+std::optional<std::pair<int, int>> wholeShift(const Homography& h)
+{
+    if (!isAffine(h)) return std::nullopt;
+    const auto near = [](double a, double b) { return std::abs(a - b) < 1e-9; };
+    if (!near(h.m[0], 1) || !near(h.m[1], 0) || !near(h.m[3], 0) || !near(h.m[4], 1)) return std::nullopt;
+    const double tx = std::round(h.m[2]), ty = std::round(h.m[5]);
+    if (!near(h.m[2], tx) || !near(h.m[5], ty)) return std::nullopt;
+    return std::pair{static_cast<int>(tx), static_cast<int>(ty)};
+}
+
+// Arrondit le bruit d'un produit (0,1 puis 10 doit redonner exactement 1), pour retomber sur un placement exact
+Homography snapped(Homography h)
+{
+    if (std::abs(h.m[8]) > 1e-12)
+        for (double& v : h.m) v /= h.m[8];
+    for (double& v : h.m)
+        if (std::abs(v - std::round(v)) < 1e-9) v = std::round(v);
+    return h;
+}
+
+void appendStep(std::vector<std::variant<Homography, Warp>>& steps, const Homography& h)
+{
+    if (!steps.empty())
+        if (auto* last = std::get_if<Homography>(&steps.back())) {
+            *last = snapped(h * *last);
+            return;
+        }
+    steps.emplace_back(snapped(h));
+}
+
+// Le décalage entier du calque depuis le dernier rendu rejoint le placement
+SmartObject folded(const Layer& l)
+{
+    SmartObject sm = *l.smart;
+    const int dx = l.x - sm.originX, dy = l.y - sm.originY;
+    if (dx || dy) appendStep(sm.steps, homographyOf(Affine::translation(dx, dy)));
+    sm.originX = l.x;
+    sm.originY = l.y;
+    return sm;
+}
+
+// Pixels de tout le document doc, en un calque (origine (0, 0))
+Layer compositeLayer(const Document& doc)
+{
+    Layer out;
+    const Rect b = doc.bounds();
+    if (b.empty()) return out;
+    // Par bandes de la hauteur d'une tuile : la mémoire reste bornée
+    std::vector<uint8_t> band(static_cast<size_t>(b.w) * kTile * 4);
+    for (int y0 = 0; y0 < b.h; y0 += kTile) {
+        const int rows = std::min(kTile, b.h - y0);
+        doc.composite({0, y0, b.w, rows}, band.data(), static_cast<std::ptrdiff_t>(b.w) * 4);
+        out.pixels.writeRect({0, y0, b.w, rows}, band.data(), static_cast<std::ptrdiff_t>(b.w) * 4);
+    }
+    return out;
+}
+
+// Mode d'empilement : chaque bloc du niveau supérieur (ou de l'unique groupe) rendu seul, puis combinés
+Layer stackLayer(const Document& doc, StackStat stat)
+{
+    std::vector<int> tops = doc.childrenOf(-1);
+    int parentGroup = -1;
+    if (tops.size() == 1 && doc.isGroup(tops.front())) {
+        parentGroup = tops.front();
+        tops = doc.childrenOf(parentGroup);
+    }
+    const int w = doc.width(), h = doc.height();
+    const size_t pixels = static_cast<size_t>(w) * static_cast<size_t>(h);
+    std::vector<std::vector<uint8_t>> frames;
+    for (int t : tops) {
+        const int s = doc.subtreeStart(t);
+        std::vector<Layer> block(doc.layers().begin() + s, doc.layers().begin() + t + 1);
+        const int base = doc.depth(t);
+        for (Layer& l : block) l.depth -= base;
+        Document one = doc;
+        one.restore(std::move(block), t - s);
+        std::vector<uint8_t> px(pixels * 4);
+        one.composite(one.bounds(), px.data(), static_cast<std::ptrdiff_t>(w) * 4);
+        frames.push_back(std::move(px));
+    }
+    Layer out;
+    if (frames.empty()) return out;
+    const std::vector<uint8_t> combined = stackCombine(frames, pixels, stat);
+    out.pixels.writeRect({0, 0, w, h}, combined.data(), static_cast<std::ptrdiff_t>(w) * 4);
+    return out;
+}
+
+struct CacheEntry {
+    std::weak_ptr<const Document> contents;
+    std::optional<StackStat> stack;
+    Layer image;
+};
+std::mutex cacheMutex;
+std::vector<CacheEntry> cache; // le plus récent à la fin
+
+// Tout le calque, avec son masque lié, son masque vectoriel lié et son texte, déplacé de (dx, dy)
+void shiftLayer(Layer& l, int dx, int dy)
+{
+    l.x += dx;
+    l.y += dy;
+    if (l.mask) {
+        l.mask->x += dx;
+        l.mask->y += dy;
+    }
+    if (l.vmask) translatePath(l.vmask->path, dx, dy);
+    if (l.artboard) l.artboard->rect = l.artboard->rect.translated(dx, dy);
+    if (l.text) {
+        TextContent t = *l.text;
+        t.m[4] += dx;
+        t.m[5] += dy;
+        l.text = std::make_shared<const TextContent>(std::move(t));
+    }
+    // Un objet dynamique imbriqué suit par son origine : son placement se décale avec ses pixels
+}
+
+void shiftDocument(Document& doc, int dx, int dy)
+{
+    if (!dx && !dy) return;
+    std::vector<Layer> layers = doc.layers();
+    for (Layer& l : layers) shiftLayer(l, dx, dy);
+    doc.restore(std::move(layers), doc.active(), {}, false);
+}
+
+// Un calque du contenu porté par une transformation du placement (Convertir en calques)
+void transformWhole(Layer& l, const Homography& h)
+{
+    if (l.group) return;
+    if (l.smart) {
+        transformSmartObject(l, h);
+        if (l.mask) projectMask(*l.mask, h, Resample::Bicubic);
+        if (l.vmask) mapPath(l.vmask->path, [&h](double x, double y) { return h.apply(x, y); });
+        return;
+    }
+    if (isAffine(h)) {
+        const Affine m = affineOf(h);
+        if (l.hasPixels()) {
+            const Layer moved = transformedLayer(l, m, Resample::Bicubic);
+            l.pixels = moved.pixels;
+            l.x = moved.x;
+            l.y = moved.y;
+        }
+        if (l.mask) transformMask(*l.mask, m, Resample::Bicubic);
+        if (l.vmask) mapPath(l.vmask->path, [&h](double x, double y) { return h.apply(x, y); });
+        transformText(l, m);
+        if (l.artboard) l.artboard->rect = mappedBounds(l.artboard->rect, m);
+        return;
+    }
+    if (l.hasPixels()) {
+        const Layer moved = projectedLayer(l, h, Resample::Bicubic);
+        l.pixels = moved.pixels;
+        l.x = moved.x;
+        l.y = moved.y;
+    }
+    l.text.reset(); // la perspective ne se garde pas dans un texte : ses pixels restent
+    if (l.mask) projectMask(*l.mask, h, Resample::Bicubic);
+    if (l.vmask) mapPath(l.vmask->path, [&h](double x, double y) { return h.apply(x, y); });
+}
+
+} // namespace
+
+Layer smartContentsImage(const SmartObject& sm)
+{
+    if (!sm.contents) return {};
+    {
+        const std::lock_guard lock(cacheMutex);
+        for (auto it = cache.begin(); it != cache.end(); ++it)
+            if (it->contents.lock() == sm.contents && it->stack == sm.stackMode) {
+                CacheEntry e = std::move(*it);
+                cache.erase(it);
+                cache.push_back(std::move(e));
+                return cache.back().image;
+            }
+    }
+    Layer image = sm.stackMode ? stackLayer(*sm.contents, *sm.stackMode) : compositeLayer(*sm.contents);
+    const std::lock_guard lock(cacheMutex);
+    std::erase_if(cache, [](const CacheEntry& e) { return e.contents.expired(); });
+    cache.push_back({sm.contents, sm.stackMode, image});
+    if (cache.size() > 16) cache.erase(cache.begin());
+    return image;
+}
+
+void renderSmartObject(Layer& l)
+{
+    if (!l.smart) return;
+    SmartObject sm = folded(l);
+    Layer cur = smartContentsImage(sm);
+    for (const auto& step : sm.steps) {
+        if (const auto* h = std::get_if<Homography>(&step)) {
+            if (const auto shift = wholeShift(*h)) {
+                cur.x += shift->first;
+                cur.y += shift->second;
+            } else if (isAffine(*h)) {
+                cur = transformedLayer(cur, affineOf(*h), sm.method);
+            } else {
+                cur = projectedLayer(cur, *h, sm.method);
+            }
+        } else if (const auto* w = std::get_if<Warp>(&step)) {
+            cur = warpedLayerMesh(cur, *w, sm.method);
+        }
+    }
+    l.pixels = cur.pixels;
+    l.x = cur.x;
+    l.y = cur.y;
+    sm.originX = l.x;
+    sm.originY = l.y;
+    l.smart = std::make_shared<const SmartObject>(std::move(sm));
+}
+
+bool transformSmartObject(Layer& l, const Homography& h)
+{
+    if (!l.smart) return false;
+    SmartObject sm = folded(l);
+    appendStep(sm.steps, h);
+    l.smart = std::make_shared<const SmartObject>(std::move(sm));
+    renderSmartObject(l);
+    return true;
+}
+
+bool warpSmartObject(Layer& l, const Warp& w)
+{
+    if (!l.smart) return false;
+    SmartObject sm = folded(l);
+    sm.steps.emplace_back(w);
+    l.smart = std::make_shared<const SmartObject>(std::move(sm));
+    renderSmartObject(l);
+    return true;
+}
+
+bool smartTransformIsIdentity(const Layer& l)
+{
+    if (!l.smart) return true;
+    const SmartObject sm = folded(l);
+    for (const auto& step : sm.steps)
+        if (const auto* h = std::get_if<Homography>(&step); !h || !wholeShift(*h)) return false;
+    return true;
+}
+
+bool resetSmartTransform(Layer& l)
+{
+    if (!l.smart || !l.smart->contents) return false;
+    SmartObject sm = folded(l);
+    const double cw = sm.contents->width(), ch = sm.contents->height();
+    // Le centre des quatre coins du contenu, là où le placement les met (après une déformation : le centre de l'objet)
+    double cx = 0, cy = 0;
+    bool warped = false;
+    for (const auto& step : sm.steps) warped = warped || std::holds_alternative<Warp>(step);
+    if (warped) {
+        const Rect b = contentBounds(l);
+        cx = b.x + b.w / 2.0;
+        cy = b.y + b.h / 2.0;
+    } else {
+        Homography total;
+        for (const auto& step : sm.steps) total = std::get<Homography>(step) * total;
+        for (const auto [u, v] : {std::pair{0.0, 0.0}, {cw, 0.0}, {cw, ch}, {0.0, ch}}) {
+            const auto [px, py] = total.apply(u, v);
+            cx += px / 4;
+            cy += py / 4;
+        }
+    }
+    sm.steps.clear();
+    sm.steps.emplace_back(homographyOf(Affine::translation(std::round(cx - cw / 2), std::round(cy - ch / 2))));
+    l.smart = std::make_shared<const SmartObject>(std::move(sm));
+    // Le rendu repart du contenu : l'origine n'a plus de sens, elle suit le nouveau rendu
+    l.x = l.smart->originX;
+    l.y = l.smart->originY;
+    renderSmartObject(l);
+    return true;
+}
+
+bool convertToSmartObject(Document& doc, const std::string& backgroundName)
+{
+    if (doc.layerCount() == 0) return false;
+    std::vector<int> blocks = doc.selectedBlocks();
+    if (blocks.empty()) blocks = {doc.active()};
+    const int top = blocks.back();
+    const Layer original = doc.layer(top);
+    const bool single = blocks.size() == 1;
+    // Le contenu : les blocs, ramenés au niveau supérieur
+    std::vector<Layer> inner;
+    std::vector<bool> removed(static_cast<size_t>(doc.layerCount()), false);
+    for (int b : blocks) {
+        const int s = doc.subtreeStart(b), base = doc.depth(b);
+        for (int k = s; k <= b; ++k) {
+            Layer c = doc.layer(k);
+            c.depth -= base;
+            c.selected = false;
+            if (c.background && !inner.empty()) c.background = false;
+            inner.push_back(std::move(c));
+            removed[static_cast<size_t>(k)] = true;
+        }
+    }
+    const bool fromBackground = single && original.background;
+    if (single) {
+        Layer& c = inner.back();
+        c.visible = true;
+        c.opacity = 255;
+        c.clipped = false;
+        c.locks = 0;
+        c.color = 0;
+        c.link = 0;
+        if (!(c.group && c.blend == BlendMode::PassThrough)) c.blend = BlendMode::Normal;
+        if (c.background) {
+            c.background = false;
+            c.name = backgroundName;
+        }
+    }
+    Document sub(doc.width(), doc.height());
+    sub.light = doc.light;
+    sub.resolution = doc.resolution;
+    const int count = static_cast<int>(inner.size());
+    sub.restore(std::move(inner), count - 1);
+    // Tout ce que les calques montrent, même hors de la zone de travail, et la portée de leurs styles
+    Rect region = doc.bounds();
+    for (const Layer& l : sub.layers()) {
+        if (l.group) continue;
+        const Rect b = (l.adjustment || l.fill) ? doc.bounds() : contentBounds(l);
+        if (!b.empty()) region = region.united(b);
+    }
+    const int margin = sub.styleMargin();
+    region = {region.x - margin, region.y - margin, region.w + 2 * margin, region.h + 2 * margin};
+    shiftDocument(sub, -region.x, -region.y);
+    sub.setSize(region.w, region.h);
+    Layer image = compositeLayer(sub);
+    const Rect b = contentBounds(image);
+    if (b.empty()) return false;
+    shiftDocument(sub, -b.x, -b.y);
+    sub.setSize(b.w, b.h);
+    const int x = region.x + b.x, y = region.y + b.y;
+
+    Layer out;
+    out.name = fromBackground ? backgroundName : original.name;
+    out.depth = original.depth;
+    if (single) {
+        out.visible = original.visible;
+        out.opacity = original.opacity;
+        out.blend = original.blend == BlendMode::PassThrough ? BlendMode::Normal : original.blend;
+        out.clipped = original.clipped;
+        out.color = original.color;
+        out.link = original.link;
+        if (!fromBackground) out.locks = original.locks;
+    }
+    SmartObject sm;
+    sm.contents = std::make_shared<const Document>(std::move(sub));
+    sm.fileName = out.name + ".imagine";
+    sm.steps.emplace_back(homographyOf(Affine::translation(x, y)));
+    out.smart = std::make_shared<const SmartObject>(std::move(sm));
+    // Les pixels : l'image déjà calculée, recadrée
+    {
+        std::vector<uint8_t> px(static_cast<size_t>(b.w) * static_cast<size_t>(b.h) * 4);
+        image.pixels.readRect(b, px.data(), static_cast<std::ptrdiff_t>(b.w) * 4);
+        out.pixels.writeRect({0, 0, b.w, b.h}, px.data(), static_cast<std::ptrdiff_t>(b.w) * 4);
+        out.x = x;
+        out.y = y;
+        SmartObject s = *out.smart;
+        s.originX = x;
+        s.originY = y;
+        out.smart = std::make_shared<const SmartObject>(std::move(s));
+    }
+    std::vector<Layer> layers;
+    int active = 0;
+    for (int k = 0; k < doc.layerCount(); ++k) {
+        if (!removed[static_cast<size_t>(k)]) layers.push_back(doc.layer(k));
+        if (k == top) {
+            active = static_cast<int>(layers.size());
+            layers.push_back(out);
+        }
+    }
+    for (Layer& l : layers) l.selected = false;
+    doc.restore(std::move(layers), active);
+    return true;
+}
+
+int convertSmartToLayers(Document& doc, int i)
+{
+    if (i < 0 || i >= doc.layerCount() || !doc.layer(i).smart || !doc.layer(i).smart->contents) return -1;
+    const Layer so = doc.layer(i);
+    const SmartObject sm = folded(so);
+    for (const auto& step : sm.steps)
+        if (std::holds_alternative<Warp>(step)) return -1; // une déformation ne se reporte pas sur des calques (PhotoCraft)
+    std::vector<Layer> layers = sm.contents->layers();
+    for (Layer& l : layers) {
+        if (l.background) {
+            l.background = false;
+            l.name = "Calque 0";
+            l.locks = 0;
+        }
+        l.uid = newLayerUid();
+        l.selected = false;
+    }
+    // Au placement de l'objet : un déplacement exact, sinon la transformation de chaque calque
+    Homography total;
+    for (const auto& step : sm.steps) total = std::get<Homography>(step) * total;
+    if (const auto shift = wholeShift(total)) {
+        for (Layer& l : layers) shiftLayer(l, shift->first, shift->second);
+    } else {
+        for (Layer& l : layers) transformWhole(l, total);
+    }
+    // Un seul calque, sans rien sur l'objet qui agisse sur son image : il prend la place de l'objet ; sinon un groupe
+    // du nom de l'objet, qui en garde les propriétés
+    const bool foldable = layers.size() == 1 && !so.mask && !so.vmask && (!so.style) && so.fillOpacity == 255 && so.advanced.isDefault() &&
+                          !layers.front().clipped && layers.front().blend == BlendMode::Normal && layers.front().advanced.isDefault();
+    std::vector<Layer> replacement;
+    if (foldable) {
+        Layer l = std::move(layers.front());
+        l.name = so.name;
+        l.visible = l.visible && so.visible;
+        l.opacity = static_cast<uint8_t>((l.opacity * so.opacity + 127) / 255);
+        l.blend = so.blend;
+        l.clipped = so.clipped;
+        l.locks = so.locks;
+        l.color = so.color;
+        l.link = so.link;
+        l.depth = so.depth;
+        replacement.push_back(std::move(l));
+    } else {
+        Layer g = so;
+        g.uid = newLayerUid();
+        g.smart.reset();
+        g.pixels.clear();
+        g.x = g.y = 0;
+        g.group = true;
+        g.expanded = true;
+        for (Layer& l : layers) {
+            l.depth += so.depth + 1;
+            replacement.push_back(std::move(l));
+        }
+        replacement.push_back(std::move(g));
+    }
+    std::vector<Layer> all = doc.layers();
+    all.erase(all.begin() + i);
+    const int at = i;
+    all.insert(all.begin() + at, replacement.begin(), replacement.end());
+    for (Layer& l : all) l.selected = false;
+    const int result = at + static_cast<int>(replacement.size()) - 1;
+    doc.restore(std::move(all), result);
+    return result;
+}
+
+int replaceSmartContents(Document& doc, uint64_t contentsId, std::shared_ptr<const Document> c, bool keepSize)
+{
+    int changed = 0;
+    std::vector<Layer> layers = doc.layers();
+    for (Layer& l : layers) {
+        if (!l.smart || l.smart->contentsId != contentsId) continue;
+        SmartObject sm = folded(l);
+        if (!keepSize && sm.contents && (sm.contents->width() != c->width() || sm.contents->height() != c->height())) {
+            // Même centre et même échelle : le nouveau contenu prend la place de l'ancien dans le placement
+            const double dx = (sm.contents->width() - c->width()) / 2.0, dy = (sm.contents->height() - c->height()) / 2.0;
+            if (!sm.steps.empty())
+                if (auto* first = std::get_if<Homography>(&sm.steps.front()))
+                    *first = *first * homographyOf(Affine::translation(dx, dy));
+        }
+        sm.contents = c;
+        l.smart = std::make_shared<const SmartObject>(std::move(sm));
+        l.x = l.smart->originX;
+        l.y = l.smart->originY;
+        renderSmartObject(l);
+        ++changed;
+    }
+    if (changed) doc.restore(std::move(layers), doc.active(), doc.selection(), false);
+    return changed;
+}
+
+Layer smartLayerFromDocument(Document contents, const std::string& name, const std::string& fileName, const Homography& placement,
+                             const std::string& linkedPath, int64_t linkedStamp)
+{
+    Layer out;
+    out.name = name;
+    SmartObject sm;
+    contents.clearSelection();
+    sm.contents = std::make_shared<const Document>(std::move(contents));
+    sm.fileName = fileName;
+    sm.linkedPath = linkedPath;
+    sm.linkedStamp = linkedStamp;
+    sm.steps.emplace_back(snapped(placement));
+    out.smart = std::make_shared<const SmartObject>(std::move(sm));
+    out.x = out.smart->originX;
+    out.y = out.smart->originY;
+    renderSmartObject(out);
+    return out;
+}
+
+int relinkSmartObjects(Document& doc, const std::string& path, std::shared_ptr<const Document> c, int64_t stamp)
+{
+    int changed = 0;
+    std::vector<Layer> layers = doc.layers();
+    for (Layer& l : layers) {
+        if (!l.smart || l.smart->linkedPath != path) continue;
+        SmartObject sm = folded(l);
+        sm.contents = c;
+        sm.linkedStamp = stamp;
+        l.smart = std::make_shared<const SmartObject>(std::move(sm));
+        l.x = l.smart->originX;
+        l.y = l.smart->originY;
+        renderSmartObject(l);
+        ++changed;
+    }
+    if (changed) doc.restore(std::move(layers), doc.active(), doc.selection(), false);
+    return changed;
+}
+
+} // namespace img

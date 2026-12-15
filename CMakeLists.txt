@@ -68,6 +68,7 @@ add_library(imagine_core STATIC
     src/core/plugin.h     src/core/plugin.cpp
     src/core/filterfactory.h src/core/filterfactory.cpp
     src/core/frame.h src/core/frame.cpp
+    src/core/smartobject.h src/core/smartobject.cpp
     src/core/pdfexport.h src/core/pdfexport.cpp
     src/core/layercomps.h src/core/layercomps.cpp
     src/core/textstyles.h src/core/textstyles.cpp
@@ -175,6 +176,7 @@ add_library(imagine_ui STATIC
     src/ui/layercompspanel.h src/ui/layercompspanel.cpp
     src/ui/actionspanel.h src/ui/actionspanel.cpp
     src/ui/batchdialog.h src/ui/batchdialog.cpp
+    src/ui/smartlink.h src/ui/smartobjects.cpp
     src/ui/textstylespanel.h src/ui/textstylespanel.cpp
     src/ui/fileinfodialog.h src/ui/fileinfodialog.cpp
     src/ui/findreplace.h src/ui/findreplace.cpp
@@ -198,6 +200,7 @@ add_library(imagine_ui STATIC
     src/ui/blendcombo.h   src/ui/blendcombo.cpp
     src/ui/toolbox.h      src/ui/toolbox.cpp
     src/ui/optionsbar.h   src/ui/optionsbar.cpp
+    src/ui/typetaskbar.h src/ui/typetaskbar.cpp
     src/ui/colorpanel.h   src/ui/colorpanel.cpp
     src/ui/session.h      src/ui/session.cpp
     src/ui/glview.h       src/ui/glview.cpp

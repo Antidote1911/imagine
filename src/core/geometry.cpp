@@ -1,5 +1,7 @@
 #include "geometry.h"
 
+#include "smartobject.h"
+
 #include "fill.h"
 #include "layermask.h"
 #include "parallel.h"
@@ -256,6 +258,8 @@ void resizeDocument(Document& doc, int width, int height, Resample method)
     const double sx = static_cast<double>(width) / doc.width(), sy = static_cast<double>(height) / doc.height();
     std::vector<Layer> layers = doc.layers();
     const auto resize = [&](Layer& l) {
+        // Un objet dynamique est refait depuis son contenu à la nouvelle échelle
+        if (transformSmartObject(l, homographyOf(Affine{sx, 0, 0, sy, 0, 0}))) return;
         const Rect b = contentBounds(l);
         if (b.empty()) {
             l.x = l.y = 0;
@@ -289,6 +293,18 @@ void turnDocument(Document& doc, Turn turn)
     const int nw = quarter ? h : w, nh = quarter ? w : h;
     std::vector<Layer> layers = doc.layers();
     const auto apply = [&](Layer& l) {
+        if (l.smart) { // un objet dynamique tourne par son placement
+            Affine m;
+            switch (turn) {
+            case Turn::Rotate180: m = {-1, 0, 0, -1, double(w), double(h)}; break;
+            case Turn::Rotate90Cw: m = {0, 1, -1, 0, double(h), 0}; break;
+            case Turn::Rotate90Ccw: m = {0, -1, 1, 0, 0, double(w)}; break;
+            case Turn::FlipHorizontal: m = {-1, 0, 0, 1, double(w), 0}; break;
+            case Turn::FlipVertical: m = {1, 0, 0, -1, 0, double(h)}; break;
+            }
+            transformSmartObject(l, homographyOf(m));
+            return;
+        }
         const Rect b = contentBounds(l);
         if (b.empty()) return;
         const Rect to = turnedAbout(b, {0, 0, w, h}, {0, 0, nw, nh}, turn);
@@ -387,6 +403,35 @@ void turnLayer(Layer& layer, Turn turn, const Rect* about)
         }
     }
     if (!layer.hasPixels()) return;
+    if (layer.smart) {
+        // Objet dynamique : la même application, ajoutée à son placement
+        const int ow = quarter ? b.h : b.w, oh = quarter ? b.w : b.h;
+        const double ox = b.x + floorDiv(b.w - ow, 2), oy = b.y + floorDiv(b.h - oh, 2);
+        const auto g = [&](double x, double y) {
+            const double u = x - b.x, v = y - b.y;
+            switch (turn) {
+            case Turn::Rotate180: return std::pair{ox + b.w - u, oy + b.h - v};
+            case Turn::Rotate90Cw: return std::pair{ox + b.h - v, oy + u};
+            case Turn::Rotate90Ccw: return std::pair{ox + v, oy + b.w - u};
+            case Turn::FlipHorizontal: return std::pair{ox + b.w - u, oy + v};
+            case Turn::FlipVertical: return std::pair{ox + u, oy + b.h - v};
+            }
+            return std::pair{x, y};
+        };
+        const auto [x0, y0] = g(0, 0);
+        const auto [x1, y1] = g(1, 0);
+        const auto [x2, y2] = g(0, 1);
+        transformSmartObject(layer, homographyOf(Affine{x1 - x0, y1 - y0, x2 - x0, y2 - y0, x0, y0}));
+        const Rect o{static_cast<int>(ox), static_cast<int>(oy), ow, oh};
+        if (layer.mask && layer.mask->linked)
+            throughMask(layer, [&](Layer& d) {
+                const Rect mb = contentBounds(d);
+                if (mb.empty()) return;
+                const Rect to = turnedAbout(mb, b, o, turn);
+                writeLayer(d, turned(readLayer(d, mb), turn), to.x, to.y);
+            });
+        return;
+    }
     const Buffer out = turned(readLayer(layer, b), turn);
     // Même centre : un quart de tour échange largeur et hauteur autour de lui
     const Rect o{b.x + floorDiv(b.w - out.w, 2), b.y + floorDiv(b.h - out.h, 2), out.w, out.h};

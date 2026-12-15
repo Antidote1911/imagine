@@ -213,6 +213,13 @@ lancement).
   plusieurs pages ou un par plan, codage ZIP ou JPEG) : zones de chevauchement, arrière-plan, nom du plan dans une
   bordure ; Affichage › Ajuster le plan de travail à l'écran, Afficher › Repères de plan de travail, Effacer les
   repères du plan de travail sélectionné
+- Objets dynamiques incorporés ou liés : Calque › Objets dynamiques (convertir, Nouvel objet dynamique par Copier,
+  Modifier le contenu dans son propre onglet, Remplacer et Exporter le contenu, Rééditer le lien, Mettre à jour le
+  contenu modifié, Incorporer, Convertir en objet lié, Convertir en calques, Réinitialiser la transformation, Mode
+  d'empilement), Fichier › Ouvrir en tant qu'objet dynamique, Importer et incorporer, Importer et lier ;
+  transformations sans perte (toujours recalculées depuis le contenu), contenu partagé par les copies, fichier lié
+  modifié mis à jour au retour dans Imagine ; badge et filtre Objet dynamique du panneau Calques ; Statistiques,
+  Chargement des fichiers dans une pile, les cadres et l'Assemblage s'en servent
 - Panneau Compositions de calques : visibilité, position et apparence des calques retenues et rétablies, dernier état
   du document, mise à jour par propriété, avertissement des calques supprimés ; Fichier › Exportation › Compositions
   de calques vers fichiers
@@ -240,7 +247,7 @@ lancement).
 - Sélection › Convertir en forme : le contour de la sélection devient un calque de forme rempli de la couleur de premier plan (règle de PhotoCraft)
 - Sélection › Ciel : le ciel bleu, couvert ou de coucher de soleil, aussi vu entre les branches (méthode de PhotoCraft)
 - Sélection › Zone de mise au point… : les parties nettes de l'image, avec Plage de mise au point, Bruit d'image, Adoucir le contour et les six sorties de Photoshop (méthode de PhotoCraft)
-- Texte : outils Texte horizontal et vertical et les deux Masques de texte (`T`) : un clic pose un texte de point, un glisser un cadre de paragraphe ; police, style, taille, lissage, alignement et couleur dans la barre d'options ; Ctrl + Entrée valide, Échap annule ; les calques de texte restent modifiables après une taille d'image ou une transformation ; menu Texte : lissage, orientation, Créer un tracé de travail, Convertir en forme, conversion point/paragraphe, Pixelliser le calque de texte
+- Texte : outils Texte horizontal et vertical et les deux Masques de texte (`T`) : un clic pose un texte de point, un glisser un cadre de paragraphe ; police, style, taille, lissage, alignement et couleur dans la barre d'options et dans la barre des tâches contextuelle qui flotte sous le texte saisi (police, corps, couleur, alignement, texte déformé ; déplacée par sa poignée, position épinglée ou réinitialisée, Fenêtre › Barre des tâches contextuelle) ; Ctrl + Entrée valide, Échap annule ; les calques de texte restent modifiables après une taille d'image ou une transformation ; menu Texte : lissage, orientation, Créer un tracé de travail, Convertir en forme, conversion point/paragraphe, Pixelliser le calque de texte
 - Formes : Rectangle, Ellipse, Triangle, Polygone (et étoiles), Étoile, Trait (avec pointes de flèche) et Forme personnalisée (34 formes prédéfinies reprises de PhotoCraft, panneau Formes, Edition › Créer une forme personnalisée) (`U`), en mode Forme (calques de forme), Tracé ou Pixels ; Maj pour les carrés, cercles et traits à 45°, Alt pour partir du centre, un clic ouvre « Créer un rectangle » ; les calques de forme se modifient avec les outils de tracé et la transformation manuelle
 - Masques vectoriels : Calque › Masque vectoriel (Tout faire apparaître, Tout masquer, Tracé sélectionné, Supprimer, Activer, Lier) et Calque › Pixellisation › Forme, Fond et Masque vectoriel
 - Outil Correction de perspective par recadrage (`C`) : un cadre tracé ou quatre coins cliqués, chaque coin se déplace, Entrée redresse le quadrilatère

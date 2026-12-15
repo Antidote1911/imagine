@@ -1,10 +1,13 @@
 #include "fileformat.h"
 
+#include "smartobject.h"
+
 #include "translate.h"
 
 #include <zlib.h>
 
 #include <algorithm>
+#include <map>
 #include <bit>
 #include <cstdlib>
 #include <cmath>
@@ -183,6 +186,11 @@ bool readPath(Reader& c, Path& p)
 
 } // namespace
 
+namespace {
+// Profondeur d'objets dynamiques imbriqués en cours de lecture : un fichier hostile ne fait pas déborder la pile
+thread_local int smartNesting = 0;
+} // namespace
+
 std::vector<uint8_t> encodeDocument(const Document& doc)
 {
     Writer w;
@@ -320,6 +328,62 @@ std::vector<uint8_t> encodeDocument(const Document& doc)
             w.u8(a.knockout);
             w.u8(static_cast<uint8_t>((a.blendInterior ? 1 : 0) | (a.blendClipped ? 2 : 0) | (a.transparencyShapes ? 4 : 0) | (a.maskHidesEffects ? 8 : 0) |
                                       (a.vmaskHidesEffects ? 16 : 0)));
+            w.endChunk(c);
+        }
+        // Objet dynamique du calque qui précède : placement, puis le contenu (un document Imagine complet), écrit une
+        // seule fois pour les occurrences qui le partagent
+        if (l.smart) {
+            const SmartObject& sm = *l.smart;
+            c = w.beginChunk("LSMO");
+            w.u64(sm.contentsId);
+            w.u32(static_cast<uint32_t>(sm.fileName.size()));
+            w.bytes(sm.fileName.data(), sm.fileName.size());
+            w.u32(static_cast<uint32_t>(sm.linkedPath.size()));
+            w.bytes(sm.linkedPath.data(), sm.linkedPath.size());
+            w.u8(static_cast<uint8_t>(sm.method));
+            w.u8(sm.stackMode ? static_cast<uint8_t>(static_cast<int>(*sm.stackMode) + 1) : 0);
+            w.i32(sm.originX);
+            w.i32(sm.originY);
+            w.u32(static_cast<uint32_t>(sm.steps.size()));
+            for (const auto& step : sm.steps) {
+                if (const auto* h = std::get_if<Homography>(&step)) {
+                    w.u8(0);
+                    for (double v : h->m) w.f64(v);
+                } else {
+                    const Warp& wp = std::get<Warp>(step);
+                    w.u8(1);
+                    w.u8(static_cast<uint8_t>(wp.style));
+                    w.f64(wp.bend);
+                    w.f64(wp.hDistort);
+                    w.f64(wp.vDistort);
+                    w.u8(wp.vertical ? 1 : 0);
+                    for (double v : wp.bounds) w.f64(v);
+                    w.u8(wp.mesh ? 1 : 0);
+                    if (wp.mesh) {
+                        for (const std::vector<double>* list : {&wp.mesh->us, &wp.mesh->vs}) {
+                            w.u32(static_cast<uint32_t>(list->size()));
+                            for (double v : *list) w.f64(v);
+                        }
+                        w.u32(static_cast<uint32_t>(wp.mesh->points.size()));
+                        for (const P2& pt : wp.mesh->points) {
+                            w.f64(pt[0]);
+                            w.f64(pt[1]);
+                        }
+                    }
+                }
+            }
+            bool written = false;
+            for (const Layer& o : doc.layers()) {
+                if (&o == &l) break;
+                written = written || (o.smart && o.smart->contentsId == sm.contentsId && o.smart->contents == sm.contents);
+            }
+            w.u8(written || !sm.contents ? 1 : 0);
+            if (!written && sm.contents) {
+                const std::vector<uint8_t> bytes = encodeDocument(*sm.contents);
+                w.u64(bytes.size());
+                w.bytes(bytes.data(), bytes.size());
+            }
+            w.u64(static_cast<uint64_t>(sm.linkedStamp));
             w.endChunk(c);
         }
         // Réglage du calque qui précède (calque de réglage)
@@ -604,6 +668,7 @@ bool decodeDocument(const uint8_t* data, size_t size, Document& doc, std::string
     uint32_t expectedLayers = 0;
     bool haveHead = false, ended = false;
     std::vector<Layer> layers;
+    std::map<uint64_t, std::pair<std::shared_ptr<const Document>, uint64_t>> smartContents; // contenu partagé (LSMO)
     Mask selection;
     std::vector<CountGroup> counts;
     int activeCount = 0;
@@ -795,6 +860,77 @@ bool decodeDocument(const uint8_t* data, size_t size, Document& doc, std::string
             const auto l = decodeLight(c.take(c.left()), static_cast<size_t>(len));
             if (!l) return fail(img::translate("core", "Le fichier est endommagé (éclairage global illisible)."));
             light = *l;
+        } else if (is("LSMO")) {
+            if (layers.empty() || layers.back().group) return fail(img::translate("core", "Le fichier est endommagé (objet dynamique sans calque)."));
+            const auto bad = [&] { return fail(img::translate("core", "Le fichier est endommagé (objet dynamique illisible).")); };
+            SmartObject sm;
+            const uint64_t fileId = c.u64();
+            const auto text = [&](std::string& out) {
+                const uint32_t n = c.u32();
+                const uint8_t* b = n <= 65536 ? c.take(n) : nullptr;
+                if (!b) return false;
+                out.assign(reinterpret_cast<const char*>(b), n);
+                return true;
+            };
+            if (!text(sm.fileName) || !text(sm.linkedPath)) return bad();
+            sm.method = static_cast<Resample>(std::min<uint8_t>(c.u8(), 2));
+            if (const uint8_t st = c.u8(); st > 0 && st <= 11) sm.stackMode = static_cast<StackStat>(st - 1);
+            sm.originX = c.i32();
+            sm.originY = c.i32();
+            const uint32_t steps = c.u32();
+            if (steps > 4096) return bad();
+            for (uint32_t k = 0; k < steps && c.ok(); ++k) {
+                const uint8_t kind = c.u8();
+                if (kind == 0) {
+                    Homography h;
+                    for (double& v : h.m) v = c.f64();
+                    sm.steps.emplace_back(h);
+                } else if (kind == 1) {
+                    Warp wp;
+                    wp.style = static_cast<WarpStyle>(c.u8());
+                    wp.bend = c.f64();
+                    wp.hDistort = c.f64();
+                    wp.vDistort = c.f64();
+                    wp.vertical = c.u8() != 0;
+                    for (double& v : wp.bounds) v = c.f64();
+                    if (c.u8()) {
+                        BezierMesh mesh;
+                        for (std::vector<double>* list : {&mesh.us, &mesh.vs}) {
+                            const uint32_t n = c.u32();
+                            if (n < 2 || n > 4096) return bad();
+                            for (uint32_t q = 0; q < n; ++q) list->push_back(c.f64());
+                        }
+                        const uint32_t n = c.u32();
+                        if (n != mesh.nx() * mesh.ny()) return bad();
+                        for (uint32_t q = 0; q < n; ++q) mesh.points.push_back({c.f64(), c.f64()});
+                        wp.mesh = std::move(mesh);
+                    }
+                    sm.steps.emplace_back(std::move(wp));
+                } else {
+                    return bad();
+                }
+            }
+            if (!c.ok()) return bad();
+            if (c.u8() == 1) { // même contenu qu'une occurrence déjà lue
+                const auto it = smartContents.find(fileId);
+                if (it == smartContents.end()) return bad();
+                sm.contents = it->second.first;
+                sm.contentsId = it->second.second;
+            } else {
+                const uint64_t n = c.u64();
+                const uint8_t* b = c.take(n);
+                if (!b || smartNesting >= 16) return bad();
+                ++smartNesting;
+                auto contents = std::make_shared<Document>();
+                std::string why;
+                const bool ok = decodeDocument(b, static_cast<size_t>(n), *contents, why);
+                --smartNesting;
+                if (!ok) return fail(why);
+                sm.contents = std::move(contents);
+                smartContents[fileId] = {sm.contents, sm.contentsId};
+            }
+            if (c.left() >= 8) sm.linkedStamp = static_cast<int64_t>(c.u64());
+            layers.back().smart = std::make_shared<const SmartObject>(std::move(sm));
         } else if (is("LADJ")) {
             if (layers.empty()) return fail(img::translate("core", "Le fichier est endommagé (réglage sans calque)."));
             const auto adj = decodeAdjustment(c.take(c.left()), static_cast<size_t>(len));

@@ -1,4 +1,6 @@
 #include "propertiespanel.h"
+
+#include "core/smartobject.h"
 #include "adjustdialogs.h"
 #include "adjusticon.h"
 #include "colorpicker.h"
@@ -195,6 +197,7 @@ void PropertiesPanel::rebuild()
         else if (l->fill) kindText = tr("Calque de remplissage"), iconName = QStringLiteral("paint-bucket");
         else if (l->group) kindText = tr("Groupe"), iconName = QStringLiteral("folder");
         else if (l->text) kindText = tr("Calque de texte"), iconName = QStringLiteral("type");
+        else if (l->smart) kindText = l->smart->linkedPath.empty() ? tr("Objet dynamique incorporé") : tr("Objet dynamique lié"), iconName = QStringLiteral("image");
         else kindText = tr("Calque de pixels"), iconName = QStringLiteral("image");
         layerBody(v);
     }
@@ -431,6 +434,14 @@ void PropertiesPanel::layerBody(QVBoxLayout* v)
         connect(edit, &QPushButton::clicked, this, [this, index] { emit editAdjustmentRequested(index); });
         sec->addWidget(edit);
     }
+    if (l.smart) {
+        // Objet dynamique : le fichier du contenu (le chemin d'un objet lié), comme dans Photoshop
+        QVBoxLayout* sec = section(v, tr("Contenu"));
+        auto* file = new QLabel(QString::fromStdString(l.smart->linkedPath.empty() ? l.smart->fileName : l.smart->linkedPath));
+        file->setObjectName(QStringLiteral("propertiesSmartFile"));
+        file->setWordWrap(true);
+        sec->addWidget(file);
+    }
     // Transformer : L et H (liés), X et Y, en pixels
     const img::Rect b = img::contentBounds(l);
     if (!l.adjustment && !b.empty()) {
@@ -507,6 +518,10 @@ void PropertiesPanel::layerBody(QVBoxLayout* v)
                    {"type.convertToPointText", QT_TR_NOOP("Convertir en texte de point")},
                    {"type.warpText", QT_TR_NOOP("Créer un texte déformé")},
                    {"type.rasterizeTypeLayer", QT_TR_NOOP("Pixelliser le texte")}};
+    else if (l.smart)
+        actions = {{"layer.smartObjects.editContents", QT_TR_NOOP("Modifier le contenu")},
+                   {"layer.smartObjects.convertToLayers", QT_TR_NOOP("Convertir en calques")},
+                   {"layer.rasterize.smartObject", QT_TR_NOOP("Pixelliser l'objet dynamique")}};
     else if (l.shape)
         actions = {{"layer.rasterize.shape", QT_TR_NOOP("Pixelliser la forme")},
                    {"layer.smartObjects.convertToSmartObject", QT_TR_NOOP("Convertir en objet dynamique")}};
