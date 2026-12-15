@@ -12,6 +12,7 @@
 
 #include <array>
 #include <functional>
+#include <optional>
 #include <vector>
 
 namespace img {
@@ -39,8 +40,21 @@ enum class FilterSamples {
 struct FilterExact {
     FilterSamples samples = FilterSamples::Image;
     // black : l'encre noire (R = V = B, même alpha), vide hors du CMJN
-    std::function<void(FloatImage& px, FloatImage& black, PixelFormat format, int w, int h, int x0, int y0)> together;
+    // Réglée avec Rgb, elle remplace fn : px en RVB du document, sans black
+    std::function<void(FloatImage& px, FloatImage& black, const DocumentColor& c, int w, int h, int x0, int y0)> together;
+    std::optional<ColorMode> viaRgb{}; // le mode où il se calcule en RVB malgré samples
 };
+// Un filtre qui traite chaque couche seule : fn(px, w, h, x0, y0, first), first le numéro de la première des trois couches de
+// px (0, ou 3 pour l'encre noire). light : en CMJN, il reçoit la clarté (1 − encre), comme en RVB
+FilterExact perChannel(std::function<void(FloatImage& px, int w, int h, int x0, int y0, int first)> fn, bool light, std::optional<ColorMode> viaRgb = {});
+// Un filtre qui choisit des pixels selon leur luminance : fn(px, luma, w, h, x0, y0), la même luminance pour toutes les couches
+FilterExact byLuma(std::function<void(FloatImage& px, const std::vector<float>& luma, int w, int h, int x0, int y0)> fn);
+// Une couleur sRVB dans les couches du document (R = V = B en gris ; la quatrième est l'encre noire)
+std::array<float, 4> filterColor(const DocumentColor& c, const std::array<float, 3>& srgb);
+// Luminance de chaque pixel (Rec. 601) : d'une image RVB, ou des couches d'un document
+std::vector<float> filterLuma(const FloatImage& px);
+std::vector<float> filterLuma(const FloatImage& px, const FloatImage& black, const DocumentColor& c);
+
 Rect applyFilter(Plane& layer, const Rect& docBounds, const Mask& selection, bool keepAlpha,
                  const std::function<void(FloatImage& px, int w, int h, int x0, int y0)>& fn, bool skipUnchanged = false,
                  FilterReach reach = FilterReach::Canvas, const FilterExact& exact = {});
@@ -60,10 +74,11 @@ void averageColor(FloatImage& px, int w, int h, const std::vector<uint8_t>* weig
 void unsharpMask(FloatImage& px, int w, int h, float amount, float radius, float threshold, bool unbounded = false);
 // Ajout de bruit : quantité en %, uniforme ou gaussien, monochromatique ; bruit fonction de la position dans le
 // document (x0, y0 : coin de l'image) et de la graine
-void addNoise(FloatImage& px, int w, int h, int x0, int y0, float amount, bool gaussian, bool monochromatic, uint32_t seed);
+void addNoise(FloatImage& px, int w, int h, int x0, int y0, float amount, bool gaussian, bool monochromatic, uint32_t seed, int first = 0);
 // Médiane sur un disque de rayon radius (chaque couche à part) ; avec un seuil (Antipoussière), un pixel ne
 // prend la médiane que s'il s'en écarte de plus de threshold niveaux
-void median(FloatImage& px, int w, int h, int radius, float threshold = -1);
+// exact : sans arrondir à 256 niveaux (document 16 ou 32 bits)
+void median(FloatImage& px, int w, int h, int radius, float threshold = -1, bool exact = false);
 // Flou de surface : moyenne sur un carré de rayon radius, pondérée par max(0, 1 - |v - v0| / t), t = seuil × 2,5
 // (Flou intérieur : rayon 2, seuil 12)
 // exact : sans ranger les valeurs en 256 niveaux (couches 16 et 32 bits)
@@ -113,14 +128,21 @@ void polarCoordinates(FloatImage& px, int w, int h, Rect frame, bool toPolar);  
 // Nuages entre la couleur de premier plan et celle d'arrière-plan (opaques) ; par différence, soustraits des
 // pixels (alpha gardé). Taille des nuages : le quart du plus grand côté de l'image
 void clouds(FloatImage& px, int w, int h, uint32_t seed, bool difference, const float fg[3], const float bg[3]);
-void facet(FloatImage& px, int w, int h);    // Facettes : moyenne du quadrant 3 × 3 le plus uni
+// luma : luminance de chaque pixel (filterLuma)
+void facet(FloatImage& px, const std::vector<float>& luma, int w, int h); // Facettes : moyenne du quadrant 3 × 3 le plus uni
+inline void facet(FloatImage& px, int w, int h) { facet(px, filterLuma(px), w, h); }
 void fragment(FloatImage& px, int w, int h); // Fragmentation : moyenne de quatre copies décalées de 4 pixels
 enum class DiffuseMode { Normal, DarkenOnly, LightenOnly, Anisotropic };
-void diffuse(FloatImage& px, int w, int h, int x0, int y0, DiffuseMode mode, uint32_t seed); // Diffusion
+void diffuse(FloatImage& px, const std::vector<float>& luma, int w, int h, int x0, int y0, DiffuseMode mode, uint32_t seed); // Diffusion
+inline void diffuse(FloatImage& px, int w, int h, int x0, int y0, DiffuseMode mode, uint32_t seed) { diffuse(px, filterLuma(px), w, h, x0, y0, mode, seed); }
 // Courbes de niveau : lignes noires sur blanc là où chaque couche franchit le niveau (côté Inférieur ou Supérieur)
 void traceContour(FloatImage& px, int w, int h, float level, bool upper);
 enum class WindMethod { Wind, Blast, Stagger };
-void wind(FloatImage& px, int w, int h, int x0, int y0, WindMethod method, bool fromRight, uint32_t seed); // Soufflerie
+void wind(FloatImage& px, const std::vector<float>& luma, int w, int h, int x0, int y0, WindMethod method, bool fromRight, uint32_t seed); // Soufflerie
+inline void wind(FloatImage& px, int w, int h, int x0, int y0, WindMethod method, bool fromRight, uint32_t seed)
+{
+    wind(px, filterLuma(px), w, h, x0, y0, method, fromRight, seed);
+}
 
 // Filtre › Esthétiques › Peinture à l'huile (PhotoCraft, crates/algo/src/oil.rs) : lissage le long du champ de
 // directions du tenseur de structure (convolution intégrale de ligne), stries de poils, relief éclairé
@@ -134,6 +156,7 @@ struct OilSpec {
     float shine = 1;        // 0 à 10
 };
 void oilPaint(FloatImage& px, int w, int h, int x0, int y0, const OilSpec& spec);
+void oilPaint(FloatImage& px, FloatImage& black, const DocumentColor& c, int w, int h, int x0, int y0, const OilSpec& spec);
 
 // Filtre › Esthétiques › Extrusion (PhotoCraft, stylize2.rs) : la zone est découpée en cases carrées, poussées
 // vers l'observateur en blocs (faces avant décalées loin du centre, côtés ombrés) ou en pyramides
@@ -147,6 +170,7 @@ struct ExtrudeSpec {
     uint32_t seed = 0;
 };
 void extrude(FloatImage& px, int w, int h, const ExtrudeSpec& spec);
+void extrude(FloatImage& px, FloatImage& black, const DocumentColor& c, int w, int h, const ExtrudeSpec& spec);
 
 // Filtre › Bruit › Réduction du bruit (PhotoCraft, denoise.rs) : lissage de la luminance qui respecte les bords
 // (filtre guidé), lissage de la chrominance guidé par la luminance nettoyée, accentuation des détails
@@ -157,7 +181,8 @@ struct DenoiseSpec {
     float sharpen = 25;      // Accentuer les détails, %
     bool jpeg = false;       // Supprimer l'artefact JPEG
 };
-void reduceNoise(FloatImage& px, int w, int h, int x0, int y0, const DenoiseSpec& spec);
+// lab : px est en Lab, la clarté et les deux chrominances sont déjà séparées
+void reduceNoise(FloatImage& px, int w, int h, int x0, int y0, const DenoiseSpec& spec, bool lab = false);
 
 // Filtre › Rendu › Halo (PhotoCraft, lens_flare.rs, tables mesurées sur Photoshop) : disques, traînées et
 // rayons d'un reflet d'objectif, éclaircissant l'image ; centre en fraction de la zone (0..1), luminosité
@@ -261,9 +286,9 @@ void hsbHsl(FloatImage& px, int w, int h, HsbModel input, HsbModel output); // T
 // Cristallisation : cellules de Voronoï autour de points tirés, chacune de la couleur de son point
 void crystallize(FloatImage& px, int w, int h, int x0, int y0, float cell, uint32_t seed);
 // Pointillisme : points de taille variable sur un fond de la couleur d'arrière-plan
-void pointillize(FloatImage& px, int w, int h, int x0, int y0, float cell, uint32_t seed, const float background[3]);
+void pointillize(FloatImage& px, int w, int h, int x0, int y0, float cell, uint32_t seed, const float background[3], bool ink = false);
 enum class MezzotintType { FineDots, MediumDots, GrainyDots, CoarseDots, ShortLines, MediumLines, LongLines, ShortStrokes, MediumStrokes, LongStrokes };
-void mezzotint(FloatImage& px, int w, int h, int x0, int y0, MezzotintType type, uint32_t seed);
+void mezzotint(FloatImage& px, int w, int h, int x0, int y0, MezzotintType type, uint32_t seed, int first = 0);
 // Demi-teintes couleur : trames tournées (angles des couches en degrés), rayon maximal des points en pixels
 void colorHalftone(FloatImage& px, int w, int h, float maxRadius, const float angles[3], int x0 = 0, int y0 = 0);
 
@@ -273,7 +298,8 @@ void shear(FloatImage& px, int w, int h, Rect frame, std::vector<std::array<floa
 // Filtre › Torsion › Dispersion (PhotoCraft, distort2.rs) : la première couche de la carte (rouge) décale
 // horizontalement, la deuxième (vert) verticalement ; le gris moyen ne décale pas ; 100 % et un contraste
 // plein décalent de 128 px. La carte (mw × mh, RGBA non prémultiplié) est étirée sur le cadre ou juxtaposée.
-void displace(FloatImage& px, int w, int h, Rect frame, float scaleX, float scaleY, bool stretch, bool wrap, const FloatImage& map, int mw, int mh);
+void displace(FloatImage& px, int w, int h, Rect frame, float scaleX, float scaleY, bool stretch, bool wrap, const FloatImage& map, int mw, int mh,
+              bool levels = true); // levels : carte 8 bits, dont le zéro est le niveau 128 ; sinon la moitié
 float shearCurveAt(std::vector<std::array<float, 2>> points, float t); // la courbe du Cisaillement (pour l'afficher)
 enum class ZigZagStyle { AroundCenter, OutFromCenter, PondRipples };
 void zigzag(FloatImage& px, int w, int h, Rect frame, float amount, float ridges, ZigZagStyle style); // Zigzag

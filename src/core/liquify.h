@@ -9,6 +9,7 @@
 // blocage réduit la force de tous les outils.
 #pragma once
 
+#include "filter.h"
 #include "types.h"
 
 #include <array>
@@ -102,6 +103,8 @@ private:
 // répètent ; sinon ce qui vient d'au-delà des bornes est transparent (Photoshop, « Verrouiller les bords » décochée)
 void applyLiquify(Plane& plane, const LiquifyField& field, bool pinEdges = true);
 // Le filtre sur un calque : dosé par la sélection (vide : tout), comme les autres filtres ; rend la zone modifiée
+// Sur une image de flottants (w × h, son coin en x0, y0 du document), sans l'arrondir
+void liquifyStraight(FloatImage& px, int w, int h, int x0, int y0, const LiquifyField& field, bool pinEdges);
 Rect liquifyLayer(Plane& plane, const Mask& selection, const LiquifyField& field, bool pinEdges);
 
 // Aperçu : la source réduite (RGBA prémultiplié, échelle scale, largeur w, hauteur h) vue à travers le champ, en

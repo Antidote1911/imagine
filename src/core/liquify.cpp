@@ -334,15 +334,14 @@ Rect LiquifyField::dab(const LiquifyBrush& b, double cx, double cy, double ddx, 
     return Rect{x0, y0, x1 - x0, y1 - y0}.intersected(bounds_);
 }
 
-void applyLiquify(Plane& plane, const LiquifyField& field, bool pinEdges)
+namespace {
+
+// Les pixels prémultipliés des bornes du champ, déformés : store(sortie, somme) range le résultat d'un pixel
+template <class T, class Store> std::vector<T> warp(const std::vector<T>& src, const LiquifyField& field, bool pinEdges, const Store& store)
 {
     const Rect b = field.bounds();
-    if (b.empty() || field.identity()) return;
     const int w = b.w, h = b.h;
-    // Source : les pixels dans les bornes, avec une marge pour lire hors champ (les bords se répètent)
-    std::vector<uint8_t> src(static_cast<size_t>(w) * static_cast<size_t>(h) * 4);
-    plane.pixels.readRect(b.translated(-plane.x, -plane.y), src.data(), static_cast<std::ptrdiff_t>(w) * 4);
-    std::vector<uint8_t> out = src;
+    std::vector<T> out = src;
     const auto& d = field.displacement();
     const int fw = field.width(), fh = field.height();
     const double cell = field.cell();
@@ -391,16 +390,58 @@ void applyLiquify(Plane& plane, const LiquifyField& field, bool pinEdges)
                     const int rx = ix - 1 + i, ry = iy - 1 + j;
                     if (!pinEdges && (rx < 0 || ry < 0 || rx >= w || ry >= h)) continue; // au-delà : transparent
                     const int sx = std::clamp(rx, 0, w - 1), sy = std::clamp(ry, 0, h - 1);
-                    const uint8_t* s = src.data() + (static_cast<size_t>(sy) * static_cast<size_t>(w) + static_cast<size_t>(sx)) * 4;
+                    const T* s = src.data() + (static_cast<size_t>(sy) * static_cast<size_t>(w) + static_cast<size_t>(sx)) * 4;
                     for (int c = 0; c < 4; ++c) acc[c] += s[c] * k;
                 }
-            uint8_t* o = out.data() + (static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x)) * 4;
-            const double a = std::clamp(acc[3], 0.0, 255.0);
-            o[3] = static_cast<uint8_t>(std::lround(a));
-            for (int c = 0; c < 3; ++c) o[c] = static_cast<uint8_t>(std::lround(std::clamp(acc[c], 0.0, a)));
+            store(out.data() + (static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x)) * 4, acc);
         }
     });
+    return out;
+}
+
+} // namespace
+
+void applyLiquify(Plane& plane, const LiquifyField& field, bool pinEdges)
+{
+    const Rect b = field.bounds();
+    if (b.empty() || field.identity()) return;
+    const int w = b.w, h = b.h;
+    std::vector<uint8_t> src(static_cast<size_t>(w) * static_cast<size_t>(h) * 4);
+    plane.pixels.readRect(b.translated(-plane.x, -plane.y), src.data(), static_cast<std::ptrdiff_t>(w) * 4);
+    const std::vector<uint8_t> out = warp(src, field, pinEdges, [](uint8_t* o, const double* acc) {
+        const double a = std::clamp(acc[3], 0.0, 255.0);
+        o[3] = static_cast<uint8_t>(std::lround(a));
+        for (int c = 0; c < 3; ++c) o[c] = static_cast<uint8_t>(std::lround(std::clamp(acc[c], 0.0, a)));
+    });
     plane.pixels.writeRect(b.translated(-plane.x, -plane.y), out.data(), static_cast<std::ptrdiff_t>(w) * 4);
+}
+
+void liquifyStraight(FloatImage& px, int w, int h, int x0, int y0, const LiquifyField& field, bool pinEdges)
+{
+    const Rect b = field.bounds();
+    const Rect part = b.intersected({x0, y0, w, h});
+    if (part.empty() || field.identity()) return;
+    FloatImage src(static_cast<size_t>(b.w) * static_cast<size_t>(b.h) * 4);
+    const auto at = [](const Rect& r, int x, int y) { return (static_cast<size_t>(y - r.y) * static_cast<size_t>(r.w) + static_cast<size_t>(x - r.x)) * 4; };
+    for (int y = part.y; y < part.bottom(); ++y)
+        for (int x = part.x; x < part.right(); ++x) {
+            const float* p = &px[at({x0, y0, w, h}, x, y)];
+            float* o = &src[at(b, x, y)];
+            for (int c = 0; c < 3; ++c) o[c] = p[c] * p[3];
+            o[3] = p[3];
+        }
+    const FloatImage out = warp(src, field, pinEdges, [](float* o, const double* acc) {
+        for (int c = 0; c < 3; ++c) o[c] = static_cast<float>(acc[c]);
+        o[3] = static_cast<float>(std::clamp(acc[3], 0.0, 1.0));
+    });
+    for (int y = part.y; y < part.bottom(); ++y)
+        for (int x = part.x; x < part.right(); ++x) {
+            const float* p = &out[at(b, x, y)];
+            if (std::equal(p, p + 4, &src[at(b, x, y)])) continue; // pas déplacé : sa valeur reste au bit près
+            float* o = &px[at({x0, y0, w, h}, x, y)];
+            for (int c = 0; c < 3; ++c) o[c] = p[3] > 1e-6f ? p[c] / p[3] : 0.0f;
+            o[3] = p[3];
+        }
 }
 
 void liquifyPreview(const uint8_t* src, int w, int h, double scale, const LiquifyField& field, uint8_t* dst, Rect region, bool pinEdges)
@@ -440,6 +481,10 @@ Rect liquifyLayer(Plane& plane, const Mask& selection, const LiquifyField& field
 {
     const Rect b = field.bounds();
     if (b.empty() || field.identity()) return {};
+    if (plane.pixels.color()) {
+        const auto fn = [&](FloatImage& px, int w, int h, int x0, int y0) { liquifyStraight(px, w, h, x0, y0, field, pinEdges); };
+        return applyFilter(plane, b, selection, false, fn, false, FilterReach::Canvas, {FilterSamples::Channels, {}, {}});
+    }
     const Rect area = b.translated(-plane.x, -plane.y);
     const size_t stride = static_cast<size_t>(b.w) * 4;
     std::vector<uint8_t> before;

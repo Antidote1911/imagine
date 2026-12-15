@@ -1123,23 +1123,6 @@ std::optional<LastFilter> runLiquify(QWidget* parent, Session* session)
     QApplication::restoreOverrideCursor();
     if (!ok) return std::nullopt;
     // Dernier filtre : le même maillage
-    return LastFilter{QObject::tr("Fluidité"), [field, pin](img::FloatImage& px, int w, int h, int x0, int y0) {
-                          img::Plane plane;
-                          plane.x = x0;
-                          plane.y = y0;
-                          std::vector<uint8_t> raw(static_cast<size_t>(w) * static_cast<size_t>(h) * 4);
-                          for (size_t i = 0; i < raw.size() / 4; ++i) {
-                              const float a = std::clamp(px[i * 4 + 3], 0.0f, 1.0f);
-                              for (int c = 0; c < 3; ++c) raw[i * 4 + static_cast<size_t>(c)] = static_cast<uint8_t>(std::lround(std::clamp(px[i * 4 + static_cast<size_t>(c)], 0.0f, 1.0f) * a * 255));
-                              raw[i * 4 + 3] = static_cast<uint8_t>(std::lround(a * 255));
-                          }
-                          plane.pixels.writeRect({0, 0, w, h}, raw.data(), static_cast<std::ptrdiff_t>(w) * 4);
-                          img::applyLiquify(plane, field, pin);
-                          plane.pixels.readRect({0, 0, w, h}, raw.data(), static_cast<std::ptrdiff_t>(w) * 4);
-                          for (size_t i = 0; i < raw.size() / 4; ++i) {
-                              const float a = raw[i * 4 + 3] / 255.0f;
-                              for (int c = 0; c < 3; ++c) px[i * 4 + static_cast<size_t>(c)] = a > 0 ? std::min(1.0f, raw[i * 4 + static_cast<size_t>(c)] / 255.0f / a) : 0.0f;
-                              px[i * 4 + 3] = a;
-                          }
-                      }};
+    return LastFilter{QObject::tr("Fluidité"), {[field, pin](img::FloatImage& px, int w, int h, int x0, int y0) { img::liquifyStraight(px, w, h, x0, y0, field, pin); },
+                                                img::FilterReach::Canvas, {img::FilterSamples::Channels, {}, {}}}};
 }

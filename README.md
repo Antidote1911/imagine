@@ -58,7 +58,7 @@ UI Language, then restart Imagine.
 Imagine is still young. Before you start, note that:
 
 - PSD support is new: keep a copy of your original files. Camera RAW files are not supported yet.
-- CMYK, Lab, 16-bit and 32-bit images can be edited, but some filters and retouching tools still compute in 8 bits.
+- CMYK, Lab, 16-bit and 32-bit images can be edited, but retouching tools and external plug-ins still compute in 8 bits.
 - Commands that are not ready yet are shown greyed out in the menus.
 
 ## Plug-ins

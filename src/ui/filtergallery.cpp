@@ -9,6 +9,7 @@
 
 #include "core/document.h"
 #include "core/filtergallery.h"
+#include "core/nativepixels.h"
 
 #include <QApplication>
 #include <QCheckBox>
@@ -715,7 +716,17 @@ std::optional<LastFilter> runFilterGallery(QWidget* parent, Session* session, co
     const std::vector<g::Effect> stack = state->stack;
     // Découpage trace ses zones sur tout le document ; les autres filtres suivent le calque hors du document
     const img::FilterReach reach = g::reach(stack) >= 1 << 20 ? img::FilterReach::Canvas : img::FilterReach::Layer;
-    LastFilter done{name, {[stack, docBounds](img::FloatImage& px, int w, int h, int x0, int y0) { g::apply(stack, px, w, h, x0, y0, docBounds); }, reach}};
+    LastFilter done{name, {[stack, docBounds](img::FloatImage& px, int w, int h, int x0, int y0) { g::apply(stack, px, w, h, x0, y0, docBounds); }, reach,
+                           {img::FilterSamples::Rgb, [stack, docBounds](img::FloatImage& px, img::FloatImage&, const img::DocumentColor& c, int w, int h, int x0, int y0) {
+                                // Les couleurs choisies, dans la lumière du document (linéaire en 32 bits)
+                                std::vector<g::Effect> effects = stack;
+                                for (g::Effect& e : effects) {
+                                    e.foreground = img::documentRgb(&c, e.foreground);
+                                    e.background = img::documentRgb(&c, e.background);
+                                    e.color = img::documentRgb(&c, e.color);
+                                }
+                                g::apply(effects, px, w, h, x0, y0, docBounds);
+                            }, {}}}};
     QApplication::setOverrideCursor(Qt::WaitCursor);
     session->applyFilterNow(makeFilter(session, done.fn), name);
     QApplication::restoreOverrideCursor();

@@ -1,5 +1,6 @@
 #include "filter.h"
 #include "geometry.h"
+#include "nativepixels.h"
 #include "shapelibrary.h"
 
 #include "parallel.h"
@@ -260,7 +261,7 @@ void unsharpMask(FloatImage& px, int w, int h, float amount, float radius, float
     }
 }
 
-void addNoise(FloatImage& px, int w, int h, int x0, int y0, float amount, bool gaussian, bool mono, uint32_t seed)
+void addNoise(FloatImage& px, int w, int h, int x0, int y0, float amount, bool gaussian, bool mono, uint32_t seed, int first)
 {
     // 100 % couvre ±50 % de l'étendue (uniforme) ; le gaussien prend la même quantité pour environ 2σ
     const float a = std::max(0.0f, amount) / 100 * 0.5f;
@@ -276,14 +277,80 @@ void addNoise(FloatImage& px, int w, int h, int x0, int y0, float amount, bool g
             };
             if (mono) {
                 const float v = value(0);
-                for (int c = 0; c < 3; ++c) p[c] = std::clamp(p[c] + v, 0.0f, 1.0f);
+                for (int c = 0; c < 3; ++c) p[c] += v;
             } else {
-                for (int c = 0; c < 3; ++c) p[c] = std::clamp(p[c] + value(static_cast<uint32_t>(c)), 0.0f, 1.0f);
+                for (int c = 0; c < 3; ++c) p[c] += value(static_cast<uint32_t>(first + c));
             }
         }
 }
 
-void median(FloatImage& px, int w, int h, int radius, float threshold)
+namespace {
+// Médiane à toute profondeur (PhotoCraft, median_ranked) : chaque valeur devient son rang parmi celles de sa couche, et un
+// histogramme des rangs, compté aussi par blocs, glisse d'un pixel à l'autre. half : demi-largeur du disque par ligne
+void medianRanked(FloatImage& px, int w, int h, const std::vector<int>& half, int radius, int mid, float threshold)
+{
+    const size_t n = static_cast<size_t>(w) * static_cast<size_t>(h);
+    const float t = threshold / 255;
+    parallelFor(4, [&](size_t c) {
+        std::vector<float> levels(n);
+        for (size_t i = 0; i < n; ++i) levels[i] = px[i * 4 + c];
+        std::sort(levels.begin(), levels.end());
+        levels.erase(std::unique(levels.begin(), levels.end()), levels.end());
+        if (levels.size() == 1) return;
+        std::vector<uint32_t> rank(n);
+        for (size_t i = 0; i < n; ++i) rank[i] = static_cast<uint32_t>(std::lower_bound(levels.begin(), levels.end(), px[i * 4 + c]) - levels.begin());
+        size_t shift = 1;
+        while ((size_t{1} << (2 * shift)) < levels.size()) ++shift; // blocs d'environ √n rangs
+        const auto at = [&](int x, int y) { return rank[static_cast<size_t>(std::clamp(y, 0, h - 1)) * static_cast<size_t>(w) + static_cast<size_t>(std::clamp(x, 0, w - 1))]; };
+        const size_t strips = static_cast<size_t>(std::min(h, 16));
+        parallelFor(strips, [&](size_t s) {
+            std::vector<int> hist(levels.size()), blocks((levels.size() >> shift) + 1);
+            size_t m = 0; // rang de la médiane, et nombre de valeurs de rang inférieur
+            int below = 0;
+            const auto move = [&](uint32_t k, int by) {
+                hist[k] += by;
+                blocks[k >> shift] += by;
+                if (k < m) below += by;
+            };
+            const int first = static_cast<int>(static_cast<size_t>(h) * s / strips), last = static_cast<int>(static_cast<size_t>(h) * (s + 1) / strips);
+            const size_t size = size_t{1} << shift;
+            for (int y = first; y < last; ++y) {
+                // En serpentin : un seul pas sépare deux pixels, la fenêtre n'est jamais refaite
+                const bool right = (y - first) % 2 == 0;
+                for (int step = 0; step < w; ++step) {
+                    const int x = right ? step : w - 1 - step;
+                    for (int d = -radius; d <= radius; ++d) {
+                        const int hw = half[static_cast<size_t>(d + radius)];
+                        if (step == 0 && y == first) {
+                            for (int dx = -hw; dx <= hw; ++dx) move(at(x + dx, y + d), 1);
+                        } else if (step == 0) {
+                            move(at(x + d, y - 1 - hw), -1);
+                            move(at(x + d, y + hw), 1);
+                        } else {
+                            const int dir = right ? 1 : -1;
+                            move(at(x - dir - dir * hw, y + d), -1);
+                            move(at(x + dir * hw, y + d), 1);
+                        }
+                    }
+                    while (below > mid) {
+                        if ((m & (size - 1)) == 0 && below - blocks[(m >> shift) - 1] > mid) below -= blocks[(m >> shift) - 1], m -= size;
+                        else below -= hist[--m];
+                    }
+                    while (true) {
+                        if ((m & (size - 1)) == 0 && below + blocks[m >> shift] <= mid) below += blocks[m >> shift], m += size;
+                        else if (below + hist[m] <= mid) below += hist[m++];
+                        else break;
+                    }
+                    float& o = px[(static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x)) * 4 + c];
+                    if (threshold < 0 || std::abs(o - levels[m]) > t) o = levels[m];
+                }
+            }
+        });
+    });
+}
+} // namespace
+
+void median(FloatImage& px, int w, int h, int radius, float threshold, bool exact)
 {
     if (w <= 0 || h <= 0 || radius < 1) return;
     // Demi-largeur du disque sur chaque ligne : le plus grand dx avec dx² + dy² <= r² + r (PhotoCraft)
@@ -298,6 +365,10 @@ void median(FloatImage& px, int w, int h, int radius, float threshold)
     int count = 0;
     for (int hw : half) count += 2 * hw + 1;
     const int mid = count / 2;
+    if (exact && std::any_of(px.begin(), px.end(), [](float v) { return v != toByte(v) / 255.0f; })) {
+        medianRanked(px, w, h, half, radius, mid, threshold);
+        return;
+    }
     // Niveaux 8 bits de chaque couche, puis histogramme glissant le long de chaque ligne (Huang)
     std::vector<uint8_t> levels(static_cast<size_t>(w) * h * 4);
     for (size_t i = 0; i < levels.size(); ++i) levels[i] = toByte(px[i]);
@@ -499,7 +570,7 @@ void highPass(FloatImage& px, int w, int h, float radius)
     for (size_t i = 0; i < px.size(); i += 4) {
         if (px[i + 3] <= 0) continue;
         const float a = blurred[i + 3];
-        for (int c = 0; c < 3; ++c) px[i + c] = std::clamp(0.5f + px[i + c] - (a > 1e-7f ? blurred[i + c] / a : 0), 0.0f, 1.0f);
+        for (int c = 0; c < 3; ++c) px[i + c] += 0.5f - (a > 1e-7f ? blurred[i + c] / a : 0);
     }
 }
 
@@ -1021,11 +1092,36 @@ void clouds(FloatImage& px, int w, int h, uint32_t seed, bool difference, const 
     });
 }
 
-void facet(FloatImage& px, int w, int h)
+std::vector<float> filterLuma(const FloatImage& px)
+{
+    std::vector<float> l(px.size() / 4);
+    for (size_t i = 0; i < l.size(); ++i) l[i] = lumaOf(&px[i * 4]);
+    return l;
+}
+
+std::vector<float> filterLuma(const FloatImage& px, const FloatImage& black, const DocumentColor& c)
+{
+    if (!black.empty()) {
+        std::vector<float> l(px.size() / 4);
+        parallelFor(l.size() / 4096 + 1, [&](size_t part) {
+            for (size_t i = part * 4096, end = std::min(l.size(), i + 4096); i < end; ++i) {
+                const float ink[5] = {px[i * 4], px[i * 4 + 1], px[i * 4 + 2], black[i * 4], 1};
+                l[i] = lumaOf(pixelToRgba(c.format, ink, c.cmyk.get()).data());
+            }
+        });
+        return l;
+    }
+    if (c.format.mode == ColorMode::Rgb) return filterLuma(px);
+    std::vector<float> l(px.size() / 4); // gris, et L du Lab
+    for (size_t i = 0; i < l.size(); ++i) l[i] = px[i * 4];
+    return l;
+}
+
+void facet(FloatImage& px, const std::vector<float>& luma, int w, int h)
 {
     if (w <= 0 || h <= 0) return;
     FloatImage res = px;
-    const auto at = [&](int x, int y) { return &px[(static_cast<size_t>(std::clamp(y, 0, h - 1)) * w + std::clamp(x, 0, w - 1)) * 4]; };
+    const auto at = [&](int x, int y) { return static_cast<size_t>(std::clamp(y, 0, h - 1)) * w + std::clamp(x, 0, w - 1); };
     parallelFor(static_cast<size_t>(h), [&](size_t yy) {
         const int y = static_cast<int>(yy);
         for (int x = 0; x < w; ++x) {
@@ -1034,9 +1130,9 @@ void facet(FloatImage& px, int w, int h)
                 float sum[4] = {}, s = 0, s2 = 0;
                 for (int dy = 0; dy <= 2; ++dy)
                     for (int dx = 0; dx <= 2; ++dx) {
-                        const float* p = at(x + qx + dx, y + qy + dy);
-                        for (int c = 0; c < 4; ++c) sum[c] += p[c];
-                        const float l = lumaOf(p);
+                        const size_t i = at(x + qx + dx, y + qy + dy);
+                        for (size_t c = 0; c < 4; ++c) sum[c] += px[i * 4 + c];
+                        const float l = luma[i];
                         s += l;
                         s2 += l * l;
                     }
@@ -1069,11 +1165,12 @@ void fragment(FloatImage& px, int w, int h)
     unpremultiply(px);
 }
 
-void diffuse(FloatImage& px, int w, int h, int x0, int y0, DiffuseMode mode, uint32_t seed)
+void diffuse(FloatImage& px, const std::vector<float>& luma, int w, int h, int x0, int y0, DiffuseMode mode, uint32_t seed)
 {
     if (w <= 0 || h <= 0) return;
     FloatImage res = px;
     const auto at = [&](int x, int y) { return &px[(static_cast<size_t>(std::clamp(y, 0, h - 1)) * w + std::clamp(x, 0, w - 1)) * 4]; };
+    const auto light = [&](int x, int y) { return luma[static_cast<size_t>(std::clamp(y, 0, h - 1)) * w + std::clamp(x, 0, w - 1)]; };
     static constexpr int ring[8][2] = {{1, 0}, {1, 1}, {0, 1}, {-1, 1}, {-1, 0}, {-1, -1}, {0, -1}, {1, -1}};
     for (int y = 0; y < h; ++y)
         for (int x = 0; x < w; ++x) {
@@ -1086,7 +1183,7 @@ void diffuse(FloatImage& px, int w, int h, int x0, int y0, DiffuseMode mode, uin
                 const int start = static_cast<int>(hash01(dxDoc, dyDoc, 3, seed) * 8);
                 for (int k = 0; k < 8; ++k) {
                     const int* d = ring[(start + k) % 8];
-                    const float dist = std::abs(lumaOf(at(x + d[0], y + d[1])) - lumaOf(me));
+                    const float dist = std::abs(light(x + d[0], y + d[1]) - light(x, y));
                     if (dist < best) {
                         best = dist;
                         bx = d[0];
@@ -1100,7 +1197,7 @@ void diffuse(FloatImage& px, int w, int h, int x0, int y0, DiffuseMode mode, uin
             const int dx = static_cast<int>(hash01(dxDoc, dyDoc, 1, seed) * 3) - 1, dy = static_cast<int>(hash01(dxDoc, dyDoc, 2, seed) * 3) - 1;
             const float* nb = at(x + dx, y + dy);
             if (nb[3] <= 0 && me[3] > 0 && mode != DiffuseMode::Normal) continue;
-            const bool take = mode == DiffuseMode::DarkenOnly ? lumaOf(nb) < lumaOf(me) : mode == DiffuseMode::LightenOnly ? lumaOf(nb) > lumaOf(me) : true;
+            const bool take = mode == DiffuseMode::DarkenOnly ? light(x + dx, y + dy) < light(x, y) : mode == DiffuseMode::LightenOnly ? light(x + dx, y + dy) > light(x, y) : true;
             if (take) std::copy(nb, nb + 4, o);
         }
     px = std::move(res);
@@ -1124,11 +1221,12 @@ void traceContour(FloatImage& px, int w, int h, float level, bool upper)
     px = std::move(res);
 }
 
-void wind(FloatImage& px, int w, int h, int x0, int y0, WindMethod method, bool fromRight, uint32_t seed)
+void wind(FloatImage& px, const std::vector<float>& luma, int w, int h, int x0, int y0, WindMethod method, bool fromRight, uint32_t seed)
 {
     if (w <= 0 || h <= 0) return;
     const int lmax = method == WindMethod::Wind ? 16 : method == WindMethod::Blast ? 40 : 12;
     const int d = fromRight ? -1 : 1; // les traînées vont dans le sens du vent
+    const auto light = [&](int x, int y) { return luma[static_cast<size_t>(std::clamp(y, 0, h - 1)) * w + std::clamp(x, 0, w - 1)]; };
     const auto at = [&](int x, int y) { return &px[(static_cast<size_t>(std::clamp(y, 0, h - 1)) * w + std::clamp(x, 0, w - 1)) * 4]; };
     FloatImage res = px;
     parallelFor(static_cast<size_t>(h), [&](size_t yy) {
@@ -1156,7 +1254,7 @@ void wind(FloatImage& px, int w, int h, int x0, int y0, WindMethod method, bool 
                 const float hv = hash01(x0 + sx, docY, 44, seed);
                 const float len = std::max(1.0f, hv * hv * lmax);
                 if (static_cast<float>(k) > len) continue;
-                const float edge = std::min(1.0f, std::abs(lumaOf(at(sx, y)) - lumaOf(at(sx - d, y))) * strength);
+                const float edge = std::min(1.0f, std::abs(light(sx, y) - light(sx - d, y)) * strength);
                 const float wgt = edge * (1 - static_cast<float>(k) / (len + 1));
                 if (wgt > best) {
                     best = wgt;
@@ -1224,9 +1322,9 @@ void ntscColors(FloatImage& px, int, int)
         if (yy - chroma < minV) k = std::min(k, std::max(0.0f, (yy - minV) / chroma));
         if (k >= 1) continue;
         const float i2 = ii * k, q2 = qq * k;
-        p[0] = std::clamp(yy + 0.9563f * i2 + 0.6210f * q2, 0.0f, 1.0f);
-        p[1] = std::clamp(yy - 0.2721f * i2 - 0.6474f * q2, 0.0f, 1.0f);
-        p[2] = std::clamp(yy - 1.1070f * i2 + 1.7046f * q2, 0.0f, 1.0f);
+        p[0] = yy + 0.9563f * i2 + 0.6210f * q2;
+        p[1] = yy - 0.2721f * i2 - 0.6474f * q2;
+        p[2] = yy - 1.1070f * i2 + 1.7046f * q2;
     }
 }
 
@@ -1249,7 +1347,7 @@ void customKernel(FloatImage& px, int w, int h, const std::array<float, 25>& ker
             for (int c = 0; c < 3; ++c) {
                 float sum = 0;
                 for (const Tap& t : taps) sum += px[(static_cast<size_t>(std::clamp(y + t.dy, 0, h - 1)) * w + std::clamp(x + t.dx, 0, w - 1)) * 4 + c] * t.w;
-                res[(static_cast<size_t>(y) * w + x) * 4 + c] = std::clamp(sum / s + off, 0.0f, 1.0f);
+                res[(static_cast<size_t>(y) * w + x) * 4 + c] = sum / s + off;
             }
     });
     px = std::move(res);
@@ -1396,7 +1494,7 @@ void crystallize(FloatImage& px, int w, int h, int x0, int y0, float cell, uint3
         }
 }
 
-void pointillize(FloatImage& px, int w, int h, int x0, int y0, float cell, uint32_t seed, const float background[3])
+void pointillize(FloatImage& px, int w, int h, int x0, int y0, float cell, uint32_t seed, const float background[3], bool ink)
 {
     if (w <= 0 || h <= 0) return;
     cell = std::max(cell, 2.0f);
@@ -1429,7 +1527,7 @@ void pointillize(FloatImage& px, int w, int h, int x0, int y0, float cell, uint3
             if (found) {
                 const int sx = std::clamp(static_cast<int>(std::floor(bx)) - x0, 0, w - 1), sy = std::clamp(static_cast<int>(std::floor(by)) - y0, 0, h - 1);
                 const float* d = &src[(static_cast<size_t>(sy) * w + sx) * 4];
-                const float j = (hash01(gx, gy, 17, seed) - 0.5f) * 0.08f;
+                const float j = (hash01(gx, gy, 17, seed) - 0.5f) * (ink ? -0.08f : 0.08f); // plus d'encre assombrit
                 const float k = std::clamp(bestDepth + 0.5f, 0.0f, 1.0f);
                 for (int c = 0; c < 3; ++c) canvas[c] += (std::clamp(d[c] + j, 0.0f, 1.0f) - canvas[c]) * k;
                 canvas[3] += (d[3] - canvas[3]) * k;
@@ -1439,7 +1537,7 @@ void pointillize(FloatImage& px, int w, int h, int x0, int y0, float cell, uint3
     });
 }
 
-void mezzotint(FloatImage& px, int w, int h, int x0, int y0, MezzotintType type, uint32_t seed)
+void mezzotint(FloatImage& px, int w, int h, int x0, int y0, MezzotintType type, uint32_t seed, int first)
 {
     const auto fdiv = [](int a, int b) { return a >= 0 ? a / b : -((-a + b - 1) / b); };
     const auto threshold = [&](int x, int y, uint32_t c) {
@@ -1469,7 +1567,7 @@ void mezzotint(FloatImage& px, int w, int h, int x0, int y0, MezzotintType type,
     for (int y = 0; y < h; ++y)
         for (int x = 0; x < w; ++x) {
             float* p = &px[(static_cast<size_t>(y) * w + x) * 4];
-            for (int c = 0; c < 3; ++c) p[c] = p[c] > threshold(x0 + x, y0 + y, static_cast<uint32_t>(c)) ? 1.0f : 0.0f;
+            for (int c = 0; c < 3; ++c) p[c] = p[c] > threshold(x0 + x, y0 + y, static_cast<uint32_t>(first + c)) ? 1.0f : 0.0f;
         }
 }
 
@@ -1563,13 +1661,15 @@ void shear(FloatImage& px, int w, int h, Rect frame, std::vector<std::array<floa
     });
 }
 
-void displace(FloatImage& px, int w, int h, Rect frame, float scaleX, float scaleY, bool stretch, bool wrap, const FloatImage& map, int mw, int mh)
+void displace(FloatImage& px, int w, int h, Rect frame, float scaleX, float scaleY, bool stretch, bool wrap, const FloatImage& map, int mw, int mh, bool levels)
 {
     if (mw <= 0 || mh <= 0 || map.size() < static_cast<size_t>(mw) * static_cast<size_t>(mh) * 4) return;
     const float fw = static_cast<float>(std::max(1, frame.w)), fh = static_cast<float>(std::max(1, frame.h));
     // Une carte 8 bits décale de (niveau − 128) / 128 de 128 px : le niveau 128 est le zéro, 255 fait 127 px
     const auto percent = [](float v) { return std::isfinite(v) ? std::clamp(v, -999.0f, 999.0f) / 100 : 0.0f; };
     const float sx = percent(scaleX), sy = percent(scaleY);
+    // Une carte plus profonde n'a pas de niveau 128 : son zéro est la moitié
+    const auto shift = [levels](float v) { return levels ? v * 255 - 128 : (std::clamp(v, 0.0f, 1.0f) - 0.5f) * 256; };
     // Lecture bilinéaire d'une couche de la carte (bords répétés)
     const auto sampleMap = [&](float u, float v, int c) {
         const float fx = u - 0.5f, fy = v - 0.5f;
@@ -1593,7 +1693,7 @@ void displace(FloatImage& px, int w, int h, Rect frame, float scaleX, float scal
             if (u < 0) u += fmw;
             if (v < 0) v += fmh;
         }
-        return {x + (sampleMap(u, v, 0) * 255 - 128) * sx, y + (sampleMap(u, v, 1) * 255 - 128) * sy};
+        return {x + shift(sampleMap(u, v, 0)) * sx, y + shift(sampleMap(u, v, 1)) * sy};
     });
 }
 
@@ -1741,7 +1841,7 @@ void smartSharpen(FloatImage& px, int w, int h, float amount, float radius, floa
         for (int c = 0; c < 3; ++c) {
             const float o = px[i + c], d = o - (a > 1e-7f ? blurred[i + c] / a : 0);
             const float keep = 1 - nr * std::exp(-std::abs(d) * 40); // les faibles écarts (bruit) sont épargnés
-            px[i + c] = std::clamp(o + k * d * keep, 0.0f, 1.0f);
+            px[i + c] = o + k * d * keep;
         }
     }
 }
@@ -1802,7 +1902,7 @@ void applyExact(Plane& layer, const DocumentColor& c, Rect read, Rect written, c
                 const std::function<void(FloatImage&, int, int, int, int)>& fn, const FilterExact& exact)
 {
     const Rect area = read.translated(-layer.x, -layer.y), dest = written.translated(-layer.x, -layer.y);
-    const bool rgb = exact.samples == FilterSamples::Rgb;
+    const bool rgb = exact.samples == FilterSamples::Rgb || exact.viaRgb == c.format.mode;
     const size_t n = static_cast<size_t>(area.w) * static_cast<size_t>(area.h), channels = rgb ? 4 : static_cast<size_t>(c.format.channels());
     const size_t colors = channels - 1;
     std::vector<float> native(n * channels);
@@ -1820,8 +1920,8 @@ void applyExact(Plane& layer, const DocumentColor& c, Rect read, Rect written, c
     };
     FloatImage px = group(0), black;
     if (colors == 4) black = group(3);
-    if (exact.samples == FilterSamples::Together) {
-        exact.together(px, black, c.format, area.w, area.h, read.x, read.y);
+    if (exact.together) {
+        exact.together(px, black, c, area.w, area.h, read.x, read.y);
     } else {
         fn(px, area.w, area.h, read.x, read.y);
         if (!black.empty()) fn(black, area.w, area.h, read.x, read.y);
@@ -1856,6 +1956,40 @@ void applyExact(Plane& layer, const DocumentColor& c, Rect read, Rect written, c
 }
 
 } // namespace
+
+FilterExact perChannel(std::function<void(FloatImage&, int, int, int, int, int)> fn, bool light, std::optional<ColorMode> viaRgb)
+{
+    return {FilterSamples::Together, [fn = std::move(fn), light](FloatImage& px, FloatImage& black, const DocumentColor&, int w, int h, int x0, int y0) {
+                const auto flip = [](FloatImage& p) {
+                    for (size_t i = 0; i < p.size(); i += 4)
+                        for (size_t c = 0; c < 3; ++c) p[i + c] = 1 - p[i + c];
+                };
+                const bool ink = light && !black.empty();
+                if (ink) flip(px), flip(black);
+                fn(px, w, h, x0, y0, 0);
+                if (!black.empty()) fn(black, w, h, x0, y0, 3);
+                if (ink) flip(px), flip(black);
+            }, viaRgb};
+}
+
+FilterExact byLuma(std::function<void(FloatImage&, const std::vector<float>&, int, int, int, int)> fn)
+{
+    return {FilterSamples::Together, [fn = std::move(fn)](FloatImage& px, FloatImage& black, const DocumentColor& c, int w, int h, int x0, int y0) {
+                const std::vector<float> luma = filterLuma(px, black, c);
+                fn(px, luma, w, h, x0, y0);
+                if (!black.empty()) fn(black, luma, w, h, x0, y0);
+            }, {}};
+}
+
+std::array<float, 4> filterColor(const DocumentColor& c, const std::array<float, 3>& srgb)
+{
+    if (const auto ink = keptInk(c, {toByte(srgb[0]), toByte(srgb[1]), toByte(srgb[2]), 255})) return *ink;
+    const std::array<float, 3> v = documentRgb(&c, srgb);
+    float p[5] = {};
+    pixelFromRgba(c.format, {v[0], v[1], v[2], 1}, p, c.cmyk.get());
+    if (c.format.colors() == 1) p[1] = p[2] = p[0];
+    return {p[0], p[1], p[2], p[3]};
+}
 
 Rect applyFilter(Plane& layer, const Rect& docBounds, const Mask& selection, bool keepAlpha,
                  const std::function<void(FloatImage& px, int w, int h, int x0, int y0)>& fn, bool skipUnchanged, FilterReach reach, const FilterExact& exact)
@@ -1898,7 +2032,8 @@ Rect applyFilter(Plane& layer, const Rect& docBounds, const Mask& selection, boo
             const size_t i = static_cast<size_t>(y) * area.w + x;
             uint8_t* o = &raw[i * 4];
             const float a = keepAlpha ? o[3] / 255.0f : std::clamp(px[i * 4 + 3], 0.0f, 1.0f);
-            uint8_t res[4] = {toByte(px[i * 4] * a), toByte(px[i * 4 + 1] * a), toByte(px[i * 4 + 2] * a), toByte(a)};
+            const auto color = [&](size_t c) { return toByte(std::clamp(px[i * 4 + c], 0.0f, 1.0f) * a); }; // les filtres ne bornent pas leurs valeurs
+            uint8_t res[4] = {color(0), color(1), color(2), toByte(a)};
             const unsigned s = cover[static_cast<size_t>(x)];
             if (s == 0) continue;
             for (int c = 0; c < 4; ++c) {
@@ -1931,7 +2066,11 @@ void blurRaw(FloatImage& px, int w, int h, float sigma)
 
 } // namespace
 
-void oilPaint(FloatImage& src, int w, int h, int x0, int y0, const OilSpec& spec)
+namespace {
+
+// ink : l'encre noire d'un document CMJN, dont les quatre couches font ensemble l'intensité et le relief ; lab : seule la
+// clarté est éclairée
+void oilPaintOn(FloatImage& src, FloatImage* ink, bool lab, int w, int h, int x0, int y0, const OilSpec& spec)
 {
     if (w <= 0 || h <= 0) return;
     const size_t n = static_cast<size_t>(w) * static_cast<size_t>(h);
@@ -1939,9 +2078,15 @@ void oilPaint(FloatImage& src, int w, int h, int x0, int y0, const OilSpec& spec
     FloatImage p = src;
     premultiply(p);
     blurRaw(p, w, h, std::clamp(spec.cleanliness, 0.0f, 10.0f) * 0.25f);
+    FloatImage pk;
+    if (ink) {
+        pk = *ink;
+        premultiply(pk);
+        blurRaw(pk, w, h, std::clamp(spec.cleanliness, 0.0f, 10.0f) * 0.25f);
+    }
     // 2. Intensité (moyenne des couches) pour le tenseur de structure
     std::vector<float> lum(n);
-    for (size_t i = 0; i < n; ++i) lum[i] = (p[i * 4] + p[i * 4 + 1] + p[i * 4 + 2]) / 3;
+    for (size_t i = 0; i < n; ++i) lum[i] = ink ? (p[i * 4] + p[i * 4 + 1] + p[i * 4 + 2] + pk[i * 4]) / 4 : (p[i * 4] + p[i * 4 + 1] + p[i * 4 + 2]) / 3;
     // 3. Tenseur de structure lissé (E, F, G)
     FloatImage efg(n * 4, 0.0f);
     for (int y = 1; y < h - 1; ++y)
@@ -1970,9 +2115,9 @@ void oilPaint(FloatImage& src, int w, int h, int x0, int y0, const OilSpec& spec
     const float step = std::max(len / 10, 1.0f);
     const int steps = static_cast<int>(std::ceil(len / step));
     FloatImage col(n * 4);
-    std::vector<float> bristle(n);
+    std::vector<float> bristle(n), colInk(ink ? n : 0);
     const auto roundIndex = [](float v, int count) { return std::clamp(static_cast<int>(std::lround(v)), 0, count - 1); };
-    const auto sample = [&](float x, float y, float* acc, float k) {
+    const auto sample = [&](float x, float y, float* acc, float& accInk, float k) {
         x = std::clamp(x, 0.0f, static_cast<float>(w - 1));
         y = std::clamp(y, 0.0f, static_cast<float>(h - 1));
         const int xa = static_cast<int>(x), ya = static_cast<int>(y);
@@ -1982,13 +2127,14 @@ void oilPaint(FloatImage& src, int w, int h, int x0, int y0, const OilSpec& spec
         const auto at = [&](int xx, int yy) { return (static_cast<size_t>(yy) * static_cast<size_t>(w) + static_cast<size_t>(xx)) * 4; };
         const size_t i00 = at(xa, ya), i10 = at(xb, ya), i01 = at(xa, yb), i11 = at(xb, yb);
         for (size_t c = 0; c < 4; ++c) acc[c] += p[i00 + c] * w00 + p[i10 + c] * w10 + p[i01 + c] * w01 + p[i11 + c] * w11;
+        if (ink) accInk += pk[i00] * w00 + pk[i10] * w10 + pk[i01] * w01 + pk[i11] * w11;
     };
     parallelFor(static_cast<size_t>(h), [&](size_t yy) {
         const int y = static_cast<int>(yy);
         for (int x = 0; x < w; ++x) {
-            float acc[4] = {};
+            float acc[4] = {}, accInk = 0;
             float wsum = 1, nsum = hash01(x0 + x, y0 + y, 71, 0);
-            sample(static_cast<float>(x), static_cast<float>(y), acc, 1);
+            sample(static_cast<float>(x), static_cast<float>(y), acc, accInk, 1);
             for (const float dir : {1.0f, -1.0f}) {
                 float qx = static_cast<float>(x), qy = static_cast<float>(y), px = 0, py = 0;
                 for (int k = 1; k <= steps; ++k) {
@@ -2005,13 +2151,14 @@ void oilPaint(FloatImage& src, int w, int h, int x0, int y0, const OilSpec& spec
                     qx += tx * step;
                     qy += ty * step;
                     const float wk = 1 - static_cast<float>(k) / static_cast<float>(steps + 1);
-                    sample(qx, qy, acc, wk);
+                    sample(qx, qy, acc, accInk, wk);
                     wsum += wk;
                     nsum += wk * hash01(x0 + static_cast<int>(std::lround(qx)), y0 + static_cast<int>(std::lround(qy)), 71, 0);
                 }
             }
             const size_t i = static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x);
             for (size_t c = 0; c < 4; ++c) col[i * 4 + c] = acc[c] / wsum;
+            if (ink) colInk[i] = accInk / wsum;
             bristle[i] = nsum / wsum - 0.5f;
         }
     });
@@ -2024,7 +2171,8 @@ void oilPaint(FloatImage& src, int w, int h, int x0, int y0, const OilSpec& spec
     const float amp = std::clamp(spec.bristleDetail, 0.0f, 10.0f) / 10, shine = std::clamp(spec.shine, 0.0f, 10.0f) / 10;
     const auto height = [&](int x, int y) {
         const size_t i = static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x);
-        return (col[i * 4] + col[i * 4 + 1] + col[i * 4 + 2]) / 3 * 2 + bristle[i] * amp * 6;
+        const float sum = col[i * 4] + col[i * 4 + 1] + col[i * 4 + 2];
+        return (ink ? 1 - (sum + colInk[i]) / 4 : sum / 3) * 2 + bristle[i] * amp * 6;
     };
     const float flatSpec = std::pow(half[2], 40.0f);
     FloatImage out(n * 4);
@@ -2032,10 +2180,11 @@ void oilPaint(FloatImage& src, int w, int h, int x0, int y0, const OilSpec& spec
         const int y = static_cast<int>(yy);
         for (int x = 0; x < w; ++x) {
             const size_t i = static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x);
-            float v[4] = {col[i * 4], col[i * 4 + 1], col[i * 4 + 2], col[i * 4 + 3]};
+            float v[4] = {col[i * 4], col[i * 4 + 1], col[i * 4 + 2], col[i * 4 + 3]}, k = ink ? colInk[i] : 0;
             // Couleur droite ; la peinture change la couleur, pas la couverture : l'alpha du calque reste
             const float alpha = v[3];
             for (int c = 0; c < 3; ++c) v[c] = alpha > 1e-6f ? v[c] / alpha : 0;
+            k = alpha > 1e-6f ? k / alpha : 0;
             v[3] = src[i * 4 + 3];
             if (spec.lighting) {
                 const float hx = height(std::min(x + 1, w - 1), y) - height(std::max(x - 1, 0), y);
@@ -2046,19 +2195,37 @@ void oilPaint(FloatImage& src, int w, int h, int x0, int y0, const OilSpec& spec
                 const float ndh = std::max((nv[0] * half[0] + nv[1] * half[1] + nv[2] * half[2]) / m, 0.0f);
                 const float shade = 1 + (ndl - light[2]) * 1.2f;
                 const float specV = shine * std::max(std::pow(ndh, 40.0f) - flatSpec, 0.0f) * 0.8f;
-                for (int c = 0; c < 3; ++c) v[c] = v[c] * shade + specV;
+                if (ink) {
+                    for (int c = 0; c < 3; ++c) v[c] = 1 - ((1 - v[c]) * shade + specV);
+                    k = 1 - ((1 - k) * shade + specV);
+                } else {
+                    for (int c = 0; c < (lab ? 1 : 3); ++c) v[c] = v[c] * shade + specV;
+                }
             }
-            for (int c = 0; c < 4; ++c) out[i * 4 + static_cast<size_t>(c)] = std::clamp(v[c], 0.0f, 1.0f);
+            for (int c = 0; c < 4; ++c) out[i * 4 + static_cast<size_t>(c)] = v[c];
+            if (ink) (*ink)[i * 4] = (*ink)[i * 4 + 1] = (*ink)[i * 4 + 2] = k;
         }
     });
     src = std::move(out);
+}
+
+} // namespace
+
+void oilPaint(FloatImage& px, int w, int h, int x0, int y0, const OilSpec& spec) { oilPaintOn(px, nullptr, false, w, h, x0, y0, spec); }
+
+void oilPaint(FloatImage& px, FloatImage& black, const DocumentColor& c, int w, int h, int x0, int y0, const OilSpec& spec)
+{
+    oilPaintOn(px, black.empty() ? nullptr : &black, c.format.mode == ColorMode::Lab, w, h, x0, y0, spec);
 }
 
 } // namespace img
 
 namespace img {
 
-void extrude(FloatImage& src, int w, int h, const ExtrudeSpec& spec)
+namespace {
+
+// ink : l'encre noire d'un document CMJN ; c : couleurs du document (nullptr : RVB)
+void extrudeOn(FloatImage& src, FloatImage* ink, const DocumentColor* color, int w, int h, const ExtrudeSpec& spec)
 {
     if (w <= 0 || h <= 0) return;
     const int cs = static_cast<int>(std::lround(std::clamp(spec.size, 2.0f, 255.0f)));
@@ -2070,19 +2237,20 @@ void extrude(FloatImage& src, int w, int h, const ExtrudeSpec& spec)
     // Couleur moyenne (droite) et hauteur de chaque case, échantillonnage clairsemé comme PhotoCraft
     struct Cell {
         float col[4];
-        float height;
+        float ink, height;
     };
     std::vector<Cell> cells(static_cast<size_t>(gw) * static_cast<size_t>(gh));
     parallelFor(cells.size(), [&](size_t i) {
         const int gx = static_cast<int>(i % static_cast<size_t>(gw)), gy = static_cast<int>(i / static_cast<size_t>(gw));
         const int xa = gx * cs, ya = gy * cs, xb = std::min(xa + cs, w), yb = std::min(ya + cs, h);
         const int step = std::max(cs / 8, 1);
-        float acc[4] = {};
+        float acc[4] = {}, accInk = 0;
         float count = 0;
         for (int y = ya; y < yb; y += step)
             for (int x = xa; x < xb; x += step) {
                 const float* p = &src[(static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x)) * 4];
                 for (int c = 0; c < 3; ++c) acc[c] += p[c] * p[3];
+                if (ink) accInk += (*ink)[static_cast<size_t>(p - src.data())] * p[3];
                 acc[3] += p[3];
                 count += 1;
             }
@@ -2090,14 +2258,26 @@ void extrude(FloatImage& src, int w, int h, const ExtrudeSpec& spec)
         for (int c = 0; c < 4; ++c) acc[c] = count > 0 ? acc[c] / count : 0;
         for (int c = 0; c < 3; ++c) cell.col[c] = acc[3] > 1e-6f ? acc[c] / acc[3] : 0;
         cell.col[3] = acc[3];
-        cell.height = spec.levelBased ? std::clamp(0.299f * cell.col[0] + 0.587f * cell.col[1] + 0.114f * cell.col[2], 0.0f, 1.0f)
+        cell.ink = acc[3] > 1e-6f ? accInk / count / acc[3] : 0;
+        const auto light = [&] {
+            if (ink) {
+                const float k[5] = {cell.col[0], cell.col[1], cell.col[2], cell.ink, 1};
+                return lumaOf(pixelToRgba(color->format, k, color->cmyk.get()).data());
+            }
+            return color && color->format.mode != ColorMode::Rgb ? cell.col[0] : lumaOf(cell.col);
+        };
+        cell.height = spec.levelBased ? std::clamp(light(), 0.0f, 1.0f)
                                       : hash01(gx, gy, 21, spec.seed);
     });
     const auto cell = [&](int gx, int gy) -> const Cell& { return cells[static_cast<size_t>(gy) * static_cast<size_t>(gw) + static_cast<size_t>(gx)]; };
     FloatImage out = src;
-    const auto shade = [](float* px, const float* col, float k) {
-        for (int c = 0; c < 3; ++c) px[c] = std::clamp(col[c] * k, 0.0f, 1.0f);
-        px[3] = col[3];
+    // En Lab, seule la clarté s'assombrit (PhotoCraft atténue aussi a et b, ce qui verdit les côtés)
+    const bool lab = color && color->format.mode == ColorMode::Lab;
+    FloatImage outInk = ink ? *ink : FloatImage();
+    const auto shade = [&](float* px, const Cell& cell, float k) {
+        for (int c = 0; c < 3; ++c) px[c] = std::clamp(ink ? 1 - (1 - cell.col[c]) * k : lab && c > 0 ? cell.col[c] : cell.col[c] * k, 0.0f, 1.0f);
+        if (ink) outInk[static_cast<size_t>(px - out.data())] = std::clamp(1 - (1 - cell.ink) * k, 0.0f, 1.0f);
+        px[3] = cell.col[3];
     };
     parallelFor(static_cast<size_t>(h), [&](size_t yy) {
         const int y = static_cast<int>(yy);
@@ -2116,7 +2296,7 @@ void extrude(FloatImage& src, int w, int h, const ExtrudeSpec& spec)
                 const float nx = std::abs(u) >= std::abs(v) ? sign * hgt : 0, ny = std::abs(u) >= std::abs(v) ? 0 : sign * hgt;
                 const float norm = std::sqrt(nx * nx + ny * ny + s * s);
                 const float lambert = std::max((nx * -0.5f + ny * -0.5f + s * 0.70710678f) / norm, 0.0f);
-                shade(px, c.col, 0.35f + 0.9f * lambert);
+                shade(px, c, 0.35f + 0.9f * lambert);
                 continue;
             }
             // Blocs candidats : la case du pixel et les voisines dont la face avant peut l'atteindre
@@ -2165,7 +2345,7 @@ void extrude(FloatImage& src, int w, int h, const ExtrudeSpec& spec)
             const Cell& c = cell(bx, by);
             if (bface == 0) {
                 if (spec.solidFront) {
-                    shade(px, c.col, 1);
+                    shade(px, c, 1);
                 } else {
                     // La texture de l'image, décalée avec la face
                     const float mx = static_cast<float>(bx * cs) + static_cast<float>(cs) / 2, my = static_cast<float>(by * cs) + static_cast<float>(cs) / 2;
@@ -2174,15 +2354,26 @@ void extrude(FloatImage& src, int w, int h, const ExtrudeSpec& spec)
                     const int sy = std::clamp(static_cast<int>(std::floor(fy - (my - bcy) * off)), by * cs, std::min(by * cs + cs, h) - 1);
                     const float* s = &src[(static_cast<size_t>(sy) * static_cast<size_t>(w) + static_cast<size_t>(sx)) * 4];
                     for (int ch = 0; ch < 4; ++ch) px[ch] = s[ch];
+                    if (ink) outInk[static_cast<size_t>(px - out.data())] = (*ink)[static_cast<size_t>(s - src.data())];
                 }
             } else {
                 // Lumière du haut à gauche : les côtés gauche et haut sont éclairés
                 static constexpr float sides[5] = {1, 0.85f, 0.55f, 0.95f, 0.45f};
-                shade(px, c.col, sides[bface]);
+                shade(px, c, sides[bface]);
             }
         }
     });
     src = std::move(out);
+    if (ink) *ink = std::move(outInk);
+}
+
+} // namespace
+
+void extrude(FloatImage& px, int w, int h, const ExtrudeSpec& spec) { extrudeOn(px, nullptr, nullptr, w, h, spec); }
+
+void extrude(FloatImage& px, FloatImage& black, const DocumentColor& c, int w, int h, const ExtrudeSpec& spec)
+{
+    extrudeOn(px, black.empty() ? nullptr : &black, &c, w, h, spec);
 }
 
 } // namespace img
@@ -2236,7 +2427,7 @@ std::vector<float> guideMoments(const std::vector<float>& g, int w, int h, int r
 
 } // namespace
 
-void reduceNoise(FloatImage& px, int w, int h, int x0, int y0, const DenoiseSpec& spec)
+void reduceNoise(FloatImage& px, int w, int h, int x0, int y0, const DenoiseSpec& spec, bool lab)
 {
     const size_t len = static_cast<size_t>(std::max(w, 0)) * static_cast<size_t>(std::max(h, 0));
     const float s = std::clamp(spec.strength, 0.0f, 10.0f) / 10, col = std::clamp(spec.color, 0.0f, 100.0f) / 100,
@@ -2246,6 +2437,10 @@ void reduceNoise(FloatImage& px, int w, int h, int x0, int y0, const DenoiseSpec
     std::vector<float> yv(len), c1(len), c2(len);
     for (size_t i = 0; i < len; ++i) {
         const float r = px[i * 4], g = px[i * 4 + 1], b = px[i * 4 + 2];
+        if (lab) { // déjà séparés
+            yv[i] = r, c1[i] = g, c2[i] = b;
+            continue;
+        }
         const float l = 0.299f * r + 0.587f * g + 0.114f * b;
         yv[i] = l;
         c1[i] = b - l;
@@ -2318,11 +2513,15 @@ void reduceNoise(FloatImage& px, int w, int h, int x0, int y0, const DenoiseSpec
         for (size_t i = 0; i < len; ++i) yv[i] += (yv[i] - bl[i * 4]) * sh * 1.2f;
     }
     for (size_t i = 0; i < len; ++i) {
+        if (lab) {
+            px[i * 4] = yv[i], px[i * 4 + 1] = c1[i], px[i * 4 + 2] = c2[i];
+            continue;
+        }
         const float l = yv[i], b = c1[i] + l, r = c2[i] + l;
         const float g = (l - 0.299f * r - 0.114f * b) / 0.587f;
-        px[i * 4] = std::clamp(r, 0.0f, 1.0f);
-        px[i * 4 + 1] = std::clamp(g, 0.0f, 1.0f);
-        px[i * 4 + 2] = std::clamp(b, 0.0f, 1.0f);
+        px[i * 4] = r;
+        px[i * 4 + 1] = g;
+        px[i * 4 + 2] = b;
     }
 }
 
@@ -2493,7 +2692,7 @@ void lensFlare(FloatImage& px, int w, int h, float brightness, float centerX, fl
             const float l = light[i * 3 + c];
             const float a = std::isfinite(l) ? std::clamp(l, 0.0f, 1.0f) : 0.0f;
             float& v = px[i * 4 + c];
-            v = std::clamp(v + a * std::max(1 - v, 0.0f), 0.0f, 1.0f);
+            v += a * std::max(1 - v, 0.0f); // une valeur 32 bits au-delà du blanc reste
         }
 }
 
@@ -2646,7 +2845,7 @@ void lightingEffects(FloatImage& px, int w, int h, const LightingSpec& spec, Rec
                     spc[k] += s * std::max(inten, 0.0f) * sc;
                 }
             }
-            for (int k = 0; k < 3; ++k) c[k] = std::clamp((base[k] * lit[k] + spc[k]) * expo, 0.0f, 1.0f);
+            for (int k = 0; k < 3; ++k) c[k] = std::max((base[k] * lit[k] + spc[k]) * expo, 0.0f);
         }
     });
 }

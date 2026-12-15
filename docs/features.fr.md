@@ -58,8 +58,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Image › Mode : Bitmap, Niveaux de gris, Bichromie, Couleurs indexées, RVB, CMJN, Lab et Multicouche ; 8, 16 et 32 bits par
   couche ; Table des couleurs ; les valeurs exactes sont gardées dans le document, pas seulement une copie RVB, masques de
   fusion et couches alpha compris
-- Fusion, réglages, transformations, remplissages, dégradés, pinceau, gomme et flous du menu Flou sont calculés dans
-  le mode et la profondeur du document. Les autres filtres et les outils de retouche passent encore par 8 bits : voir
+- Fusion, réglages, transformations, remplissages, dégradés, pinceau, gomme et filtres sont calculés dans le mode et
+  la profondeur du document. Les outils de retouche et les modules externes passent encore par 8 bits : voir
   [todo.md](../todo.md)
 - Comme dans PhotoCraft, les commandes sans objet dans un mode ou une profondeur sont grisées
 - Profils ICC : Edition › Couleurs (`Ctrl+Maj+K`), Attribuer un profil, Convertir en profil ; questions à l'ouverture quand

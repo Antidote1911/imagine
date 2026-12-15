@@ -8260,6 +8260,130 @@ static void testExactFilters()
     CHECK(near(exactAt(g.layer(0), g.color, 5, 5)[0], .25f + .5f / 64));
 }
 
+// Les autres filtres sur les couches exactes (règles de PhotoCraft, crates/algo) : encres lues en clarté, luminance commune
+static void testExactFilterModes()
+{
+    const PixelFormat rgb16{ColorMode::Rgb, SampleType::U16}, rgb32{ColorMode::Rgb, SampleType::F32}, cmyk{ColorMode::Cmyk, SampleType::U16}, lab{ColorMode::Lab, SampleType::U16};
+    const auto run = [](PixelFormat f, std::vector<float> a, std::vector<float> b, const FilterExact& exact, const std::function<void(FloatImage&, int, int, int, int)>& fn = {}) {
+        Document d = exactDocument(f, {a}, 24, 24);
+        std::vector<float> half;
+        for (int i = 0; i < 12 * 24; ++i) half.insert(half.end(), b.begin(), b.end());
+        writeNative(d.layer(0).pixels, d.color, {0, 0, 12, 24}, half.data()); // b à gauche, a à droite
+        applyFilter(d.layer(0), d.bounds(), {}, false, fn, false, FilterReach::Layer, exact);
+        std::vector<std::array<float, 5>> px;
+        for (int x = 0; x < 24; ++x) px.push_back(exactAt(d.layer(0), d.color, x, 12));
+        return px;
+    };
+    const FilterExact channels{FilterSamples::Channels, {}, {}}, rgb{FilterSamples::Rgb, {}, {}};
+    const std::vector<float> dark{.2f, .3f, .4f, .5f, 1}, pale{.1f, .3f, .2f, .05f, 1}; // encres
+
+    // Passe-haut : un écart plus fin que 1/255 en 16 bits ; sans borne en 32 bits
+    const auto high = [](FloatImage& px, int w, int h, int, int) { highPass(px, w, h, 3); };
+    const auto hp = run(rgb16, {.5f, .5f, .5f, 1}, {.501f, .5f, .5f, 1}, channels, high);
+    CHECK(hp[11][0] > .5002f && hp[11][0] < .5005f && hp[12][0] < .4998f && near(hp[11][1], .5f));
+    CHECK(run(rgb32, {0, 0, 0, 1}, {8, 0, 0, 1}, channels, high)[11][0] > 3);
+    // Accentuation des encres, noir compris
+    const auto sharp = run(cmyk, dark, pale, channels, [](FloatImage& px, int w, int h, int, int) { unsharpMask(px, w, h, 100, 1, 0, true); });
+    CHECK(sharp[12][3] > .55f && sharp[12][0] > .205f && near(sharp[12][1], .3f) && near(sharp[20][3], .5f));
+    // Maximum : le blanc du papier gagne, donc le moins d'encre ; les quatre encres suivent
+    const auto most = run(cmyk, dark, pale, perChannel([](FloatImage& px, int w, int h, int, int, int) { minMax(px, w, h, 2, true, false); }, true));
+    CHECK(near(most[13][3], .05f) && near(most[13][0], .1f) && near(most[14][3], .5f) && most[13][4] == 1);
+    // Solarisation : les encres sous 50 % s'inversent ; Tracé des contours : papier blanc, trait d'encre
+    const auto sol = run(cmyk, dark, pale, perChannel([](FloatImage& px, int w, int h, int, int, int) { solarize(px, w, h); }, true));
+    CHECK(near(sol[20][0], .8f) && near(sol[20][3], .5f) && near(sol[2][3], .95f));
+    const auto edges = run(cmyk, dark, pale, perChannel([](FloatImage& px, int w, int h, int, int, int) { findEdges(px, w, h); }, true));
+    CHECK(near(edges[20][0], 0) && near(edges[20][3], 0) && near(edges[12][3], 1) && near(edges[12][1], 0) && near(edges[12][0], .4f, 1e-4f));
+    // Personnalisé : un décalage positif éclaircit, donc retire de l'encre
+    std::array<float, 25> one{};
+    one[12] = 1;
+    const auto shifted = run(cmyk, dark, pale, perChannel([one](FloatImage& px, int w, int h, int, int, int) { customKernel(px, w, h, one, 1, 25.5f); }, true));
+    CHECK(near(shifted[20][0], .1f) && near(shifted[20][3], .4f));
+    // Bruit : chaque encre a le sien ; monochromatique, le même pour toutes
+    const auto noise = [&](bool mono) {
+        return run(cmyk, dark, dark, perChannel([mono](FloatImage& px, int w, int h, int x0, int y0, int first) { addNoise(px, w, h, x0, y0, 10, false, mono, 5, first); }, false))[7];
+    };
+    const auto own = noise(false), same = noise(true);
+    CHECK(!near(own[0] - .2f, own[3] - .5f, 1e-3f) && near(same[0] - .2f, same[3] - .5f) && !near(same[0], .2f, 1e-4f));
+    // Mezzo-tinto : encres pures ; en Lab, par le RVB (les couches a et b ne sont pas des intensités)
+    const FilterExact mezzo = perChannel([](FloatImage& px, int w, int h, int x0, int y0, int first) { mezzotint(px, w, h, x0, y0, MezzotintType::FineDots, 3, first); }, false, ColorMode::Lab);
+    for (const auto& p : run(cmyk, dark, pale, mezzo)) CHECK((p[0] == 0 || p[0] == 1) && (p[3] == 0 || p[3] == 1));
+    for (const auto& p : run(lab, {.5f, .5f, .5f, 1}, {.9f, .5f, .5f, 1}, mezzo)) {
+        const std::array<float, 4> c = pixelToRgba(lab, p.data());
+        for (int k = 0; k < 3; ++k) CHECK(near(c[k], 0, .02f) || near(c[k], 1, .02f));
+    }
+    // Estampage d'encres : un gris neutre du document
+    const std::array<float, 4> mid = filterColor(DocumentColor{.format = cmyk}, {.5f, .5f, .5f});
+    const auto emb = run(cmyk, dark, dark, rgb, [](FloatImage& px, int w, int h, int, int) { emboss(px, w, h, 135, 3, 100); });
+    for (int k = 0; k < 4; ++k) CHECK(near(emb[20][k], mid[k], 1e-3f));
+    // Facettes : toutes les encres prennent le même quadrant, choisi sur la luminance
+    const auto fac = run(cmyk, dark, pale, byLuma([](FloatImage& px, const std::vector<float>& l, int w, int h, int, int) { facet(px, l, w, h); }));
+    CHECK(near(fac[12][3], .5f) && near(fac[12][0], .2f) && near(fac[11][3], .05f) && near(fac[11][2], .2f));
+    // Extrusion : un côté sombre garde a et b en Lab, et prend de l'encre en CMJN
+    ExtrudeSpec ex;
+    ex.pyramids = true, ex.size = 24, ex.depth = 200, ex.levelBased = false, ex.seed = 1;
+    const FilterExact extruded{FilterSamples::Together, [ex](FloatImage& px, FloatImage& black, const DocumentColor& c, int w, int h, int, int) { extrude(px, black, c, w, h, ex); }, {}};
+    const auto el = run(lab, {.5f, .7f, .3f, 1}, {.5f, .7f, .3f, 1}, extruded), ei = run(cmyk, dark, dark, extruded);
+    bool darker = false;
+    for (int x = 0; x < 24; ++x) {
+        CHECK(near(el[x][1], .7f) && near(el[x][2], .3f));
+        darker = darker || (el[x][0] < .49f && ei[x][3] > .51f && ei[x][0] > .21f);
+    }
+    CHECK(darker);
+    // Peinture à l'huile : un aplat reste un aplat, dans tous les modes
+    OilSpec oil;
+    oil.lighting = false;
+    const FilterExact painted{FilterSamples::Together, [oil](FloatImage& px, FloatImage& black, const DocumentColor& c, int w, int h, int x0, int y0) { oilPaint(px, black, c, w, h, x0, y0, oil); }, {}};
+    const auto oi = run(cmyk, dark, dark, painted)[9], ol = run(lab, {.5f, .7f, .3f, 1}, {.5f, .7f, .3f, 1}, painted)[9];
+    CHECK(near(oi[0], .2f, 1e-4f) && near(oi[3], .5f, 1e-4f) && near(ol[1], .7f, 1e-4f));
+    // Réduction du bruit : en Lab, la clarté et la chrominance sont déjà séparées ; un aplat ne bouge pas
+    const DenoiseSpec dn;
+    const FilterExact denoise{FilterSamples::Together, [dn](FloatImage& px, FloatImage&, const DocumentColor& c, int w, int h, int x0, int y0) {
+                                  reduceNoise(px, w, h, x0, y0, dn, c.format.mode == ColorMode::Lab);
+                              }, ColorMode::Cmyk};
+    const auto nl = run(lab, {.5f, .7f, .3f, 1}, {.5f, .7f, .3f, 1}, denoise)[9];
+    CHECK(near(nl[0], .5f, 1e-4f) && near(nl[1], .7f, 1e-4f) && near(nl[2], .3f, 1e-4f));
+    // Médiane : le rang exact, comme un tri direct du disque, au-delà de 256 niveaux
+    FloatImage m(31 * 23 * 4, 1);
+    for (size_t i = 0; i < m.size(); ++i)
+        if (i % 4 != 3) m[i] = .4f + static_cast<float>(i * 7919 % 1013) * 1e-4f;
+    const FloatImage before = m;
+    median(m, 31, 23, 4, -1, true);
+    for (const auto [x, y] : {std::pair{0, 0}, std::pair{30, 0}, std::pair{15, 11}, std::pair{3, 22}, std::pair{30, 22}, std::pair{17, 5}})
+        for (int c = 0; c < 3; ++c) {
+            std::vector<float> disc;
+            for (int dy = -4; dy <= 4; ++dy)
+                for (int dx = -4; dx <= 4; ++dx)
+                    if (dx * dx + dy * dy <= 20) disc.push_back(before[static_cast<size_t>((std::clamp(y + dy, 0, 22) * 31 + std::clamp(x + dx, 0, 30)) * 4 + c)]);
+            std::nth_element(disc.begin(), disc.begin() + static_cast<std::ptrdiff_t>(disc.size() / 2), disc.end());
+            CHECK(m[static_cast<size_t>((y * 31 + x) * 4 + c)] == disc[disc.size() / 2]);
+        }
+    // Halo : une valeur 32 bits au-delà du blanc n'est pas ramenée vers lui
+    for (const auto& p : run(rgb32, {4, 0, 0, 1}, {4, 0, 0, 1}, rgb, [](FloatImage& px, int w, int h, int, int) { lensFlare(px, w, h, 100, .5f, .5f, FlareLens{}); }))
+        CHECK(p[0] == 4 && p[1] >= 0 && p[1] <= 1);
+    // Correction de l'objectif : le vignetage éclaircit les encres et laisse a et b
+    LensCorrection lc;
+    lc.vignetteAmount = 100;
+    const auto li = run(cmyk, dark, dark, lensExact(lc)), ll = run(lab, {.5f, .7f, .3f, 1}, {.5f, .7f, .3f, 1}, lensExact(lc));
+    CHECK(li[0][3] < .49f && li[0][0] < .2f && ll[0][0] > .51f && near(ll[0][1], .7f, 1e-4f) && near(ll[0][2], .3f, 1e-4f));
+    // Fluidité : les pixels déplacés gardent la finesse du document, les autres leur valeur au bit près
+    Document d = exactDocument(rgb16, {{.5f, .5f, .5f, 1}}, 64, 16);
+    std::vector<float> ramp;
+    for (int i = 0; i < 64 * 16; ++i) ramp.insert(ramp.end(), {.5f + static_cast<float>(i % 64) * 1e-4f, .5f, .5f, 1});
+    writeNative(d.layer(0).pixels, d.color, d.bounds(), ramp.data());
+    LiquifyField field(d.bounds(), 2);
+    LiquifyBrush brush;
+    brush.size = 12;
+    field.strokeBegin(brush, 20, 8, 1);
+    field.strokeSegment(brush, 20, 8, 26, 8, 1, 1);
+    const float was = exactAt(d.layer(0), d.color, 60, 8)[0], at24 = exactAt(d.layer(0), d.color, 24, 8)[0];
+    CHECK(!liquifyLayer(d.layer(0), {}, field, true).empty());
+    const float now = exactAt(d.layer(0), d.color, 24, 8)[0];
+    CHECK(exactAt(d.layer(0), d.color, 60, 8)[0] == was && now < at24 - 1e-5f && now > .5f + 1e-3f);
+    // Couleur d'un outil dans le document : encres, gris, lumière linéaire
+    CHECK(near(filterColor(DocumentColor{.format = {ColorMode::Grayscale, SampleType::U16}}, {.5f, .5f, .5f})[2], .5f, 1e-4f));
+    CHECK(near(filterColor(DocumentColor{.format = rgb32}, {.5f, 1, 0})[0], srgbToLinear(.5f), 1e-5f));
+}
+
 static void testFilterReach()
 {
     // Un calque de 30 × 10 qui dépasse de 10 px à gauche et à droite d'un document de 10 × 10 : le flou le suit hors du
@@ -13171,6 +13295,7 @@ int main()
     testLensBlur();
     testFilterReach();
     testExactFilters();
+    testExactFilterModes();
     testDisplace();
     testHistoryAmend();
     testPaths();

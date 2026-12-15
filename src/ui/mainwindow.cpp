@@ -1232,6 +1232,11 @@ void MainWindow::createDocks()
     connect(swatches, &SwatchesPanel::changed, this, &MainWindow::colorsChanged);
 }
 
+namespace {
+// Ce que les filtres sans boîte reçoivent d'un document 16 ou 32 bits, CMJN, Lab ou gris
+const img::FilterExact kChannelFilter{img::FilterSamples::Channels, {}, {}}, kRgbFilter{img::FilterSamples::Rgb, {}, {}};
+} // namespace
+
 QHash<QString, MainWindow::Handler> MainWindow::handlers()
 {
     const auto onSession = [this](void (Session::*slot)()) {
@@ -1293,20 +1298,24 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
                  std::vector<uint8_t> weights(static_cast<size_t>(w) * h);
                  for (int y = 0; y < h; ++y) sel.readRow(y0 + y, x0, w, &weights[static_cast<size_t>(y) * w]);
                  img::averageColor(px, w, h, &weights);
-             }, img::FilterReach::Canvas, {img::FilterSamples::Rgb, {}}});
+             }, img::FilterReach::Canvas, kRgbFilter});
          }}},
-        {QStringLiteral("filter.blur.blur"), {[this] { quickFilter(tr("Flou"), {[](img::FloatImage& px, int w, int h, int, int) { img::gaussianBlur(px, w, h, 0.6f); }, img::FilterReach::Layer, {img::FilterSamples::Channels, {}}}); }}},
-        {QStringLiteral("filter.blur.blurMore"), {[this] { quickFilter(tr("Plus flou"), {[](img::FloatImage& px, int w, int h, int, int) { img::blurMore(px, w, h); }, img::FilterReach::Layer, {img::FilterSamples::Channels, {}}}); }}},
+        {QStringLiteral("filter.blur.blur"), {[this] { quickFilter(tr("Flou"), {[](img::FloatImage& px, int w, int h, int, int) { img::gaussianBlur(px, w, h, 0.6f); }, img::FilterReach::Layer, kChannelFilter}); }}},
+        {QStringLiteral("filter.blur.blurMore"), {[this] { quickFilter(tr("Plus flou"), {[](img::FloatImage& px, int w, int h, int, int) { img::blurMore(px, w, h); }, img::FilterReach::Layer, kChannelFilter}); }}},
         {QStringLiteral("filter.blur.boxBlur"), {[this] { filterDialog(runBoxBlur); }}},
         {QStringLiteral("filter.blur.gaussianBlur"), {[this] { filterDialog(runGaussianBlur); }}},
         {QStringLiteral("filter.blur.surfaceBlur"), {[this] { filterDialog(runSurfaceBlur); }}},
         {QStringLiteral("filter.noise.addNoise"), {[this] { filterDialog(runAddNoise); }}},
-        {QStringLiteral("filter.noise.despeckle"), {[this] { quickFilter(tr("Flou intérieur"), {[](img::FloatImage& px, int w, int h, int, int) { img::surfaceBlur(px, w, h, 2, 12); }, img::FilterReach::Layer}); }}},
+        {QStringLiteral("filter.noise.despeckle"), {[this] { quickFilter(tr("Flou intérieur"), {[](img::FloatImage& px, int w, int h, int, int) { img::surfaceBlur(px, w, h, 2, 12); }, img::FilterReach::Layer,
+             {img::FilterSamples::Together, [](img::FloatImage& px, img::FloatImage& black, const img::DocumentColor& c, int w, int h, int, int) {
+                  for (img::FloatImage* p : {&px, &black})
+                      if (!p->empty()) img::surfaceBlur(*p, w, h, 2, 12, c.format.sample != img::SampleType::U8);
+              }, {}}}); }}},
         {QStringLiteral("filter.noise.dustAndScratches"), {[this] { filterDialog(runDustAndScratches); }}},
         {QStringLiteral("filter.noise.median"), {[this] { filterDialog(runMedian); }}},
-        {QStringLiteral("filter.sharpen.sharpen"), {[this] { quickFilter(tr("Renforcement"), {[](img::FloatImage& px, int w, int h, int, int) { img::unsharpMask(px, w, h, 60, 0.5f, 0); }, img::FilterReach::Layer}); }}},
-        {QStringLiteral("filter.sharpen.sharpenMore"), {[this] { quickFilter(tr("Plus net"), {[](img::FloatImage& px, int w, int h, int, int) { img::unsharpMask(px, w, h, 150, 0.6f, 0); }, img::FilterReach::Layer}); }}},
-        {QStringLiteral("filter.sharpen.sharpenEdges"), {[this] { quickFilter(tr("Contours plus nets"), {[](img::FloatImage& px, int w, int h, int, int) { img::unsharpMask(px, w, h, 100, 0.8f, 6); }, img::FilterReach::Layer}); }}},
+        {QStringLiteral("filter.sharpen.sharpen"), {[this] { quickFilter(tr("Renforcement"), {[](img::FloatImage& px, int w, int h, int, int) { img::unsharpMask(px, w, h, 60, 0.5f, 0, true); }, img::FilterReach::Layer, kChannelFilter}); }}},
+        {QStringLiteral("filter.sharpen.sharpenMore"), {[this] { quickFilter(tr("Plus net"), {[](img::FloatImage& px, int w, int h, int, int) { img::unsharpMask(px, w, h, 150, 0.6f, 0, true); }, img::FilterReach::Layer, kChannelFilter}); }}},
+        {QStringLiteral("filter.sharpen.sharpenEdges"), {[this] { quickFilter(tr("Contours plus nets"), {[](img::FloatImage& px, int w, int h, int, int) { img::unsharpMask(px, w, h, 100, 0.8f, 6, true); }, img::FilterReach::Layer, kChannelFilter}); }}},
         {QStringLiteral("filter.sharpen.unsharpMask"), {[this] { filterDialog(runUnsharpMask); }}},
         {QStringLiteral("filter.other.highPass"), {[this] { filterDialog(runHighPass); }}},
         {QStringLiteral("filter.other.minimum"), {[this] { filterDialog(runMinimum); }}},
@@ -1366,11 +1375,12 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
         {QStringLiteral("filter.blurGallery.tiltShift"), {[this] { filterDialog([](QWidget* p, Session* s) { return runBlurGallery(p, s, 2); }); }}},
         {QStringLiteral("filter.blurGallery.pathBlur"), {[this] { filterDialog([](QWidget* p, Session* s) { return runBlurGallery(p, s, 3); }); }}},
         {QStringLiteral("filter.blurGallery.spinBlur"), {[this] { filterDialog([](QWidget* p, Session* s) { return runBlurGallery(p, s, 4); }); }}},
-        {QStringLiteral("filter.pixelate.facet"), {[this] { quickFilter(tr("Facettes"), {[](img::FloatImage& px, int w, int h, int, int) { img::facet(px, w, h); }, img::FilterReach::Layer}); }}},
-        {QStringLiteral("filter.pixelate.fragment"), {[this] { quickFilter(tr("Fragmentation"), {[](img::FloatImage& px, int w, int h, int, int) { img::fragment(px, w, h); }, img::FilterReach::Layer}); }}},
+        {QStringLiteral("filter.pixelate.facet"), {[this] { quickFilter(tr("Facettes"), {[](img::FloatImage& px, int w, int h, int, int) { img::facet(px, w, h); }, img::FilterReach::Layer,
+             img::byLuma([](img::FloatImage& px, const std::vector<float>& luma, int w, int h, int, int) { img::facet(px, luma, w, h); })}); }}},
+        {QStringLiteral("filter.pixelate.fragment"), {[this] { quickFilter(tr("Fragmentation"), {[](img::FloatImage& px, int w, int h, int, int) { img::fragment(px, w, h); }, img::FilterReach::Layer, kChannelFilter}); }}},
         {QStringLiteral("filter.render.clouds"), {[this] { renderClouds(false); }}},
         {QStringLiteral("filter.video.deInterlace"), {[this] { filterDialog(runDeinterlace); }}},
-        {QStringLiteral("filter.video.ntscColors"), {[this] { quickFilter(tr("Couleurs NTSC"), {[](img::FloatImage& px, int w, int h, int, int) { img::ntscColors(px, w, h); }, img::FilterReach::Layer}); }}},
+        {QStringLiteral("filter.video.ntscColors"), {[this] { quickFilter(tr("Couleurs NTSC"), {[](img::FloatImage& px, int w, int h, int, int) { img::ntscColors(px, w, h); }, img::FilterReach::Layer, kRgbFilter}); }}},
         {QStringLiteral("filter.other.custom"), {[this] { filterDialog(runCustom); }}},
         {QStringLiteral("filter.other.hsbHsl"), {[this] { filterDialog(runHsbHsl); }}},
         {QStringLiteral("filter.pixelate.crystallize"), {[this] { filterDialog(runCrystallize); }}},
@@ -1414,8 +1424,10 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
              }
          }}},
         {QStringLiteral("filter.stylize.emboss"), {[this] { filterDialog(runEmboss); }}},
-        {QStringLiteral("filter.stylize.findEdges"), {[this] { quickFilter(tr("Tracé des contours"), {[](img::FloatImage& px, int w, int h, int, int) { img::findEdges(px, w, h); }, img::FilterReach::Layer}); }}},
-        {QStringLiteral("filter.stylize.solarize"), {[this] { quickFilter(tr("Solarisation"), {[](img::FloatImage& px, int w, int h, int, int) { img::solarize(px, w, h); }, img::FilterReach::Layer}); }}},
+        {QStringLiteral("filter.stylize.findEdges"), {[this] { quickFilter(tr("Tracé des contours"), {[](img::FloatImage& px, int w, int h, int, int) { img::findEdges(px, w, h); }, img::FilterReach::Layer,
+             img::perChannel([](img::FloatImage& px, int w, int h, int, int, int) { img::findEdges(px, w, h); }, true)}); }}},
+        {QStringLiteral("filter.stylize.solarize"), {[this] { quickFilter(tr("Solarisation"), {[](img::FloatImage& px, int w, int h, int, int) { img::solarize(px, w, h); }, img::FilterReach::Layer,
+             img::perChannel([](img::FloatImage& px, int w, int h, int, int, int) { img::solarize(px, w, h); }, true)}); }}},
         {QStringLiteral("image.adjustments.colorLookup"), {[this] { adjustDialog(runColorLookup); }}},
         {QStringLiteral("image.adjustments.hdrToning"), {[this] {
              // Sur toute l'image : grisé avec une sélection (comme Photoshop)
@@ -7261,9 +7273,11 @@ void MainWindow::renderClouds(bool difference)
                                   static_cast<float>(tools_.foreground.blueF())};
     const std::array<float, 3> bg{static_cast<float>(tools_.background.redF()), static_cast<float>(tools_.background.greenF()),
                                   static_cast<float>(tools_.background.blueF())};
-    quickFilter(difference ? tr("Nuages par différence") : tr("Nuages"), [=](img::FloatImage& px, int w, int h, int, int) {
+    quickFilter(difference ? tr("Nuages par différence") : tr("Nuages"), {[=](img::FloatImage& px, int w, int h, int, int) {
         img::clouds(px, w, h, seed, difference, fg.data(), bg.data());
-    });
+    }, img::FilterReach::Canvas, {img::FilterSamples::Rgb, [=](img::FloatImage& px, img::FloatImage&, const img::DocumentColor& c, int w, int h, int, int) {
+        img::clouds(px, w, h, seed, difference, img::documentRgb(&c, fg).data(), img::documentRgb(&c, bg).data());
+    }, {}}});
 }
 
 void MainWindow::repeatFilter()

@@ -482,7 +482,7 @@ void Session::replaceDocument(img::Document doc, const QString& label)
 
 void Session::replaceColors(img::Document doc, const QString& label)
 {
-    colorTarget_ = 7;
+    colorTarget_ = kAllColors;
     alphaTarget_ = -1;
     replaceDocument(std::move(doc), label);
 }

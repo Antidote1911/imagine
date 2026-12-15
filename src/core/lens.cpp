@@ -1,5 +1,6 @@
 #include "lens.h"
 
+#include "nativepixels.h"
 #include "parallel.h"
 #include "translate.h"
 
@@ -143,12 +144,13 @@ double straightenAngle(std::array<double, 2> a, std::array<double, 2> b)
     return -(deg - target);
 }
 
-void lensCorrectPremul(const float* src, int w, int h, const LensCorrection& lc, float* dst)
+void lensCorrectPremul(const float* src, int w, int h, const LensCorrection& lc, float* dst, const LensPixels& pixels)
 {
     const Rect frame{0, 0, w, h};
     const LensMap map(lc, frame);
     const double fx0 = 0, fy0 = 0, fx1 = w, fy1 = h;
-    const float edgeColor = lc.edge == LensEdge::White ? 1.0f : 0.0f;
+    const float gray = lc.edge == LensEdge::White ? 1.0f : 0.0f;
+    const std::array<float, 3> edgeColor = pixels.edge.value_or(std::array{gray, gray, gray});
     const bool solid = lc.edge == LensEdge::Black || lc.edge == LensEdge::White;
     parallelFor(static_cast<size_t>(h), [&](size_t yy) {
         const int y = static_cast<int>(yy);
@@ -156,7 +158,7 @@ void lensCorrectPremul(const float* src, int w, int h, const LensCorrection& lc,
             float* o = dst + (static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x)) * 4;
             const auto s = map.sample(x + 0.5, y + 0.5);
             if (!s) {
-                o[0] = o[1] = o[2] = solid ? edgeColor : 0.0f;
+                for (size_t c = 0; c < 3; ++c) o[c] = solid ? edgeColor[c] : 0.0f;
                 o[3] = solid ? 1.0f : 0.0f;
                 continue;
             }
@@ -179,9 +181,10 @@ void lensCorrectPremul(const float* src, int w, int h, const LensCorrection& lc,
             const float alpha = std::clamp(bicubic(3, s->p), 0.0f, 1.0f);
             float col[3];
             for (int c = 0; c < 3; ++c) {
-                const auto& p = c == 0 ? s->pr : c == 2 ? s->pb : s->p;
+                const auto& p = !pixels.fringes ? s->p : c == 0 ? s->pr : c == 2 ? s->pb : s->p;
                 const float straight = alpha > 1e-6f ? bicubic(c, p) / alpha : 0.0f;
-                col[c] = std::clamp(straight * s->gain, 0.0f, 1.0f);
+                col[c] = pixels.lightnessOnly && c > 0 ? straight : static_cast<float>(straight * s->gain);
+                if (!pixels.unbounded) col[c] = std::clamp(col[c], 0.0f, 1.0f);
             }
             // Poids dans le cadre (bord doux d'un pixel), sauf en extension du contour
             float inside = 1;
@@ -194,7 +197,7 @@ void lensCorrectPremul(const float* src, int w, int h, const LensCorrection& lc,
             if (solid && inside < 1) {
                 // Vers la couleur du contour selon la part hors du cadre
                 const float oa = alpha * inside + (1 - inside);
-                for (float& c : col) c = oa > 1e-6f ? (c * alpha * inside + edgeColor * (1 - inside)) / oa : 0.0f;
+                for (size_t c = 0; c < 3; ++c) col[c] = oa > 1e-6f ? (col[c] * alpha * inside + edgeColor[c] * (1 - inside)) / oa : 0.0f;
                 a = oa;
             }
             for (int c = 0; c < 3; ++c) o[c] = col[c] * a;
@@ -212,7 +215,7 @@ void lensCorrect(const uint8_t* src, int w, int h, const LensCorrection& lc, uin
     for (size_t i = 0; i < n; ++i) dst[i] = static_cast<uint8_t>(std::lround(std::clamp(out[i], 0.0f, 1.0f) * 255));
 }
 
-void lensCorrectStraight(std::vector<float>& px, int w, int h, const LensCorrection& lc)
+void lensCorrectStraight(std::vector<float>& px, int w, int h, const LensCorrection& lc, const LensPixels& pixels)
 {
     if (lc.identity()) return;
     const size_t n = static_cast<size_t>(w) * static_cast<size_t>(h);
@@ -222,12 +225,43 @@ void lensCorrectStraight(std::vector<float>& px, int w, int h, const LensCorrect
         for (int c = 0; c < 3; ++c) in[i * 4 + static_cast<size_t>(c)] = px[i * 4 + static_cast<size_t>(c)] * a;
         in[i * 4 + 3] = a;
     }
-    lensCorrectPremul(in.data(), w, h, lc, out.data());
+    lensCorrectPremul(in.data(), w, h, lc, out.data(), pixels);
     for (size_t i = 0; i < n; ++i) {
         const float a = out[i * 4 + 3];
-        for (int c = 0; c < 3; ++c) px[i * 4 + static_cast<size_t>(c)] = a > 1e-6f ? std::min(1.0f, out[i * 4 + static_cast<size_t>(c)] / a) : 0.0f;
+        for (size_t c = 0; c < 3; ++c) {
+            const float v = a > 1e-6f ? out[i * 4 + c] / a : 0.0f;
+            px[i * 4 + c] = pixels.unbounded ? v : std::min(1.0f, v);
+        }
         px[i * 4 + 3] = a;
     }
+}
+
+FilterExact lensExact(const LensCorrection& lc)
+{
+    return {FilterSamples::Together, [lc](FloatImage& px, FloatImage& black, const DocumentColor& c, int w, int h, int, int) {
+                LensPixels p;
+                p.fringes = c.format.mode == ColorMode::Rgb;
+                p.lightnessOnly = c.format.mode == ColorMode::Lab;
+                p.unbounded = c.format.sample == SampleType::F32;
+                const float gray = lc.edge == LensEdge::White ? 1.0f : 0.0f;
+                std::array<float, 4> edge = filterColor(c, {gray, gray, gray});
+                if (black.empty()) {
+                    p.edge = {edge[0], edge[1], edge[2]};
+                    lensCorrectStraight(px, w, h, lc, p);
+                    return;
+                }
+                // Encres : le vignetage éclaircit ou assombrit 1 − encre
+                const auto flip = [](FloatImage& im) {
+                    for (size_t i = 0; i < im.size(); i += 4)
+                        for (size_t k = 0; k < 3; ++k) im[i + k] = 1 - im[i + k];
+                };
+                flip(px), flip(black);
+                p.edge = {1 - edge[0], 1 - edge[1], 1 - edge[2]};
+                lensCorrectStraight(px, w, h, lc, p);
+                p.edge = {1 - edge[3], 1 - edge[3], 1 - edge[3]};
+                lensCorrectStraight(black, w, h, lc, p);
+                flip(px), flip(black);
+            }, {}};
 }
 
 } // namespace img
