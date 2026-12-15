@@ -1037,12 +1037,12 @@ static void testSmoothingPerSampleAndCorners()
         double worst = 0;
         for (size_t i = 2; i < o.size(); ++i) {
             const double a = std::atan2(o[i - 1].y - o[i - 2].y, o[i - 1].x - o[i - 2].x), b = std::atan2(o[i].y - o[i - 1].y, o[i].x - o[i - 1].x);
-            worst = std::max(worst, std::abs(std::remainder(b - a, 2 * M_PI)) * 180 / M_PI);
+            worst = std::max(worst, std::abs(std::remainder(b - a, 2 * std::numbers::pi)) * 180 / std::numbers::pi);
         }
         return worst;
     };
     std::vector<SmoothPoint> circle;
-    for (int i = 0; i <= 12; ++i) circle.push_back({100 + 60 * std::cos(i * M_PI / 6), 100 + 60 * std::sin(i * M_PI / 6), 1, i * 16.0});
+    for (int i = 0; i <= 12; ++i) circle.push_back({100 + 60 * std::cos(i * std::numbers::pi / 6), 100 + 60 * std::sin(i * std::numbers::pi / 6), 1, i * 16.0});
     CHECK(sharpest(path({.enabled = false, .amount = 0}, circle)) > 29);
     const auto round = path({.amount = 0}, circle);
     CHECK(round.size() > 100 && sharpest(round) < 8);
