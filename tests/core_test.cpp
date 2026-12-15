@@ -8266,6 +8266,7 @@ static void testExactRetouch()
     const PixelFormat rgb16{ColorMode::Rgb, SampleType::U16}, rgb32{ColorMode::Rgb, SampleType::F32}, cmyk{ColorMode::Cmyk, SampleType::U16};
     const PixelFormat lab{ColorMode::Lab, SampleType::U16}, gray{ColorMode::Grayscale, SampleType::U16}, gray8{ColorMode::Grayscale, SampleType::U8};
     const Rect canvas{0, 0, 48, 48};
+    const Mask none; // le mélangeur et l'historique artistique gardent une référence à la sélection
     // b à gauche, a à droite
     const auto halves = [&](PixelFormat f, std::vector<float> b, std::vector<float> a) {
         Document d = exactDocument(f, {a}, 48, 48);
@@ -8395,14 +8396,14 @@ static void testExactRetouch()
         Document d = halves(cmyk, {.1f, .2f, .3f, .7f, 1}, {.6f, .5f, .1f, .05f, 1});
         MixerState st;
         const MixerSettings m{.wet = 1, .load = 1, .mix = 1, .flow = 1};
-        MixerStroke s(d.layer(0), nullptr, 10, 1, .25f, m, st, canvas, {}, false);
+        MixerStroke s(d.layer(0), nullptr, 10, 1, .25f, m, st, canvas, none, false);
         s.begin(10, 24);
         s.lineTo(32, 24);
         const auto p = at(d, 28);
         CHECK(p[3] > .1f && p[3] < .7f && p[0] < .59f && !level(p[3]) && at(d, 28, 4)[3] == at(d, 40, 4)[3]);
         Document h = halves(rgb32, {4, 1, 0, 1}, {0, 0, 0, 1});
         MixerState hs;
-        MixerStroke t(h.layer(0), nullptr, 10, 1, .25f, m, hs, canvas, {}, false);
+        MixerStroke t(h.layer(0), nullptr, 10, 1, .25f, m, hs, canvas, none, false);
         t.begin(10, 24);
         t.lineTo(32, 24);
         CHECK(at(h, 26)[0] > 1);
@@ -8413,7 +8414,7 @@ static void testExactRetouch()
         Document d = halves(cmyk, {0, 0, 0, 0, 1}, {0, 0, 0, 0, 1});
         ArtHistorySettings s;
         s.size = 8, s.hardness = 1, s.style = ArtStyle::TightShort;
-        ArtHistoryStroke stroke(d.layer(0), src.layer(0), s, canvas, {}, false);
+        ArtHistoryStroke stroke(d.layer(0), src.layer(0), s, canvas, none, false);
         stroke.begin(10, 24);
         stroke.add(38, 24);
         stroke.finish();
