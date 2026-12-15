@@ -24,6 +24,9 @@ public:
 
     // La carte graphique est-elle utilisable ? (essai fait une fois ; IMAGINE_SOFTWARE=1 force l'affichage logiciel)
     static bool available();
+    // L'interface graphique utilisée, pour la boîte « A propos » : « OpenGL 4.6 » ou « OpenGL ES 3.2 », et la carte
+    // (« OpenGL 4.6, AMD Radeon RX 7800 XT ») ; vide sans carte graphique
+    static QString description();
 
     size_t textureCount() const { return textures_.size(); }
 

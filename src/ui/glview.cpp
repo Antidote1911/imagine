@@ -7,6 +7,7 @@
 #include <QOffscreenSurface>
 #include <QSettings>
 #include <QOpenGLContext>
+#include <QOpenGLFunctions>
 #include <QPainter>
 
 #include <vector>
@@ -84,6 +85,16 @@ void pushQuad(std::vector<Vertex>& out, const QRectF& dst, const QRectF& uv)
 
 } // namespace
 
+namespace {
+QString& probedDescription()
+{
+    static QString text;
+    return text;
+}
+} // namespace
+
+QString GlView::description() { return available() ? probedDescription() : QString(); }
+
 bool GlView::available()
 {
     static const bool ok = [] {
@@ -97,7 +108,18 @@ bool GlView::available()
         QOffscreenSurface surface;
         surface.setFormat(context.format());
         surface.create();
-        return surface.isValid() && context.makeCurrent(&surface);
+        if (!surface.isValid() || !context.makeCurrent(&surface)) return false;
+        // Version et carte, lues dans le contexte d'essai
+        const QSurfaceFormat f = context.format();
+        QString text = QStringLiteral("%1 %2.%3").arg(context.isOpenGLES() ? QStringLiteral("OpenGL ES") : QStringLiteral("OpenGL"))
+                           .arg(f.majorVersion())
+                           .arg(f.minorVersion());
+        if (QOpenGLFunctions* gl = context.functions())
+            if (const auto* renderer = reinterpret_cast<const char*>(gl->glGetString(GL_RENDERER)); renderer && *renderer)
+                text += QStringLiteral(", ") + QString::fromUtf8(renderer);
+        probedDescription() = text;
+        context.doneCurrent();
+        return true;
     }();
     return ok;
 }

@@ -171,6 +171,19 @@ private slots:
             const auto close = qScopeGuard([box] { if (box->isVisible()) box->reject(); });
             QCOMPARE(box->objectName(), QStringLiteral("aboutBox"));
             QCOMPARE(box->iconPixmap().size(), QSize(96, 96));
+            QVERIFY(box->text().contains(QStringLiteral("Accélération vidéo")) && box->text().contains(QStringLiteral("Antidote1911")));
+            QVERIFY(box->text().contains(QStringLiteral("https://github.com/Antidote1911/imagine")) &&
+                    box->text().contains(QStringLiteral("https://github.com/storytold/photocraft")));
+            auto* label = box->findChild<QLabel*>(QStringLiteral("qt_msgbox_label"));
+            QVERIFY(label && label->openExternalLinks());
+            // Le papillon bat des ailes : l'image change
+            auto* wings = box->findChild<QTimer*>(QStringLiteral("aboutWings"));
+            QVERIFY(wings && wings->isActive());
+            const QImage first = box->iconPixmap().toImage();
+            QTest::qWait(150);
+            QVERIFY(box->iconPixmap().toImage() != first);
+            QCOMPARE(box->iconPixmap().size(), QSize(96, 96));
+            if (const QString dir = qEnvironmentVariable("IMAGINE_CAPTURES"); !dir.isEmpty()) box->grab().save(dir + QStringLiteral("/a-propos.png"));
             shown = true;
         });
         for (QAction* menu : w.menuBar()->actions())
@@ -7601,6 +7614,86 @@ private slots:
         QVERIFY(subject && subject->isEnabled());
         subject->click();
         QVERIFY(d.hasSelection());
+    }
+
+    void maskAllObjects()
+    {
+        MainWindow w;
+        w.resize(1400, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(200, 200, true);
+        Session* s = canvas->session();
+        img::Document& d = s->doc();
+        // Un disque bleu de rayon 30 sur l'arrière-plan blanc
+        {
+            std::vector<uint8_t> px(200 * 200 * 4);
+            for (int y = 0; y < 200; ++y)
+                for (int x = 0; x < 200; ++x) {
+                    const bool in = (x - 100) * (x - 100) + (y - 100) * (y - 100) < 900;
+                    uint8_t* q = &px[static_cast<size_t>(y * 200 + x) * 4];
+                    q[0] = in ? 20 : 255;
+                    q[1] = in ? 40 : 255;
+                    q[2] = in ? 200 : 255;
+                    q[3] = 255;
+                }
+            d.layer(0).pixels.writeRect({0, 0, 200, 200}, px.data(), 800);
+            s->notifyPixels(QRect(0, 0, 200, 200));
+            s->commit(QStringLiteral("Remplir"));
+        }
+        const auto cmd = [&](const char* id) { return w.command(QLatin1String(id)); };
+        QCoreApplication::processEvents();
+        // Masquer tous les objets : l'arrière-plan devient un calque, masqué hors du disque ; la sélection ne change pas
+        QVERIFY(cmd("layer.maskAllObjects")->isEnabled());
+        cmd("layer.maskAllObjects")->trigger();
+        QCOMPARE(s->history().label(s->history().index()), QStringLiteral("Masquer tous les objets"));
+        const img::Layer& l = *d.activeLayer();
+        QVERIFY(!l.background && l.mask && s->editingMask() && !d.hasSelection());
+        QCOMPARE(l.mask->value(100, 100), uint8_t(255));
+        QCOMPARE(l.mask->value(10, 10), uint8_t(0));
+        int shown = 0;
+        for (int y = 0; y < 200; ++y)
+            for (int x = 0; x < 200; ++x) shown += l.mask->value(x, y) > 127;
+        QVERIFY2(std::abs(shown - 2827) < 2827 / 10, qPrintable(QString::number(shown)));
+        s->undo();
+        QVERIFY(d.activeLayer()->background && !d.activeLayer()->mask);
+        // Tout verrouillé : grisé
+        s->editLayers([](img::Document& doc) { return doc.addLayer("Vide") >= 0; }, QStringLiteral("Nouveau calque"));
+        s->setSelectedLock(img::LockAll, true);
+        QCoreApplication::processEvents();
+        QVERIFY(!cmd("layer.maskAllObjects")->isEnabled());
+
+        // Options de contenu de calque… : seulement sur un calque de réglage ou de remplissage, sa boîte
+        QVERIFY(!cmd("layer.layerContentOptions")->isEnabled());
+        img::Adjustment adj;
+        adj.kind = img::Adjustment::Kind::BrightnessContrast;
+        s->newAdjustmentLayer(adj, QStringLiteral("Luminosité/Contraste 1"), QStringLiteral("Luminosité/Contraste"));
+        QCoreApplication::processEvents();
+        QVERIFY(cmd("layer.layerContentOptions")->isEnabled());
+        // Calque de réglage : ses réglages dans le panneau Propriétés, rouvert au premier plan (Photoshop)
+        ads::CDockWidget* properties = nullptr;
+        for (auto* dock : w.findChildren<ads::CDockWidget*>())
+            if (dock->objectName() == QLatin1String("properties")) properties = dock;
+        QVERIFY(properties);
+        properties->toggleView(false);
+        QVERIFY(properties->isClosed());
+        cmd("layer.layerContentOptions")->trigger();
+        QVERIFY(!properties->isClosed());
+        // Calque de remplissage : sa boîte
+        {
+            img::FillContent f;
+            f.kind = img::FillContent::Kind::Solid;
+            s->newFillLayer(f, QStringLiteral("Couleur 1"), QStringLiteral("Couleur"));
+        }
+        bool opened = false;
+        QTimer::singleShot(0, &w, [&opened] {
+            if (auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget())) {
+                opened = true;
+                dlg->reject();
+            }
+        });
+        cmd("layer.layerContentOptions")->trigger();
+        QVERIFY(opened);
     }
 
     void tooltipColors()

@@ -1993,6 +1993,18 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
              convertToSmartObject();
          }}},
         {QStringLiteral("layer.smartObjects.newSmartObjectViaCopy"), {[this] { newSmartObjectViaCopy(); }}},
+        // Calque › Options de contenu de calque… : la boîte du calque de réglage ou de remplissage actif
+        {QStringLiteral("layer.layerContentOptions"), {[this] {
+             if (Session* s = idleSession()) editAdjustmentLayer(s->doc().active());
+         }}},
+        {QStringLiteral("layer.maskAllObjects"), {[this] {
+             Session* s = idleSession();
+             if (!s) return;
+             QApplication::setOverrideCursor(Qt::WaitCursor);
+             const bool found = s->maskAllObjects();
+             QApplication::restoreOverrideCursor();
+             if (!found) QMessageBox::information(this, tr("Imagine"), tr("Aucun objet n'a été trouvé dans le calque."));
+         }}},
         // Calque › Filtre dynamique (smartfilters.cpp) : sur l'objet dynamique actif, le filtre du haut pour les options
         {QStringLiteral("layer.smartFilter.disableSmartFilters"), {[this] {
              if (Session* s = idleSession(); s && s->doc().activeLayer() && s->doc().activeLayer()->smart)
@@ -3261,9 +3273,52 @@ void MainWindow::createMenus()
         QMessageBox box(this);
         box.setObjectName(QStringLiteral("aboutBox"));
         box.setWindowTitle(tr("A propos d'Imagine"));
-        box.setIconPixmap(QIcon(QStringLiteral(":/app/imagine-256.png")).pixmap(96, 96));
-        box.setText(tr("Imagine %1\n\nEditeur d'images à calques, en C++ et Qt.\n\nAffichage : %2")
-                        .arg(QApplication::applicationVersion(), GlView::available() ? tr("carte graphique (OpenGL)") : tr("logiciel")));
+        // Le papillon bat des ailes : chaque moitié de l'image se replie vers le corps (deux battements, puis une pause)
+        const QPixmap butterfly = QIcon(QStringLiteral(":/app/imagine-256.png")).pixmap(96, 96);
+        box.setIconPixmap(butterfly);
+        std::vector<QPixmap> frames;
+        {
+            constexpr int kFlap = 14, kRest = 40; // images d'un battement, puis de la pause (à 30 images par seconde)
+            const qreal dpr = butterfly.devicePixelRatio();
+            const QImage src = butterfly.toImage();
+            const int w = src.width(), h = src.height(), half = w / 2;
+            for (int k = 0; k < 2 * kFlap + kRest; ++k) {
+                const qreal t = k < 2 * kFlap ? static_cast<qreal>(k % kFlap) / kFlap : 0;
+                const qreal open = 0.25 + 0.75 * (0.5 + 0.5 * std::cos(2 * M_PI * t)); // 1 : ailes ouvertes
+                QImage frame(w, h, QImage::Format_ARGB32_Premultiplied);
+                frame.fill(Qt::transparent);
+                QPainter p(&frame);
+                p.setRenderHint(QPainter::SmoothPixmapTransform);
+                const int wing = std::max(1, static_cast<int>(std::lround(half * open)));
+                p.drawImage(QRect(half - wing, 0, wing, h), src, QRect(0, 0, half, h));
+                p.drawImage(QRect(half, 0, wing, h), src, QRect(half, 0, w - half, h));
+                p.end();
+                QPixmap px = QPixmap::fromImage(frame);
+                px.setDevicePixelRatio(dpr);
+                frames.push_back(px);
+            }
+        }
+        auto* wings = new QTimer(&box);
+        wings->setObjectName(QStringLiteral("aboutWings"));
+        wings->setInterval(33);
+        connect(wings, &QTimer::timeout, &box, [&box, frames, k = size_t(0)]() mutable {
+            k = (k + 1) % frames.size();
+            box.setIconPixmap(frames[k]);
+        });
+        wings->start();
+        box.setTextFormat(Qt::RichText);
+        box.setText(tr("<p><b>Imagine %1</b></p>"
+                       "<p>Retouche photo et création d'images, calque par calque.</p>"
+                       "<p>Accélération vidéo : %2</p>"
+                       "<p>© 2026 Antidote1911<br><a href=\"https://github.com/Antidote1911/imagine\">github.com/Antidote1911/imagine</a></p>"
+                       "<p>Merci à PhotoCraft, dont Imagine reprend de nombreuses règles :<br>"
+                       "<a href=\"https://github.com/storytold/photocraft\">github.com/storytold/photocraft</a></p>")
+                        .arg(QApplication::applicationVersion(),
+                             GlView::available() ? tr("activée (%1)").arg(GlView::description().toHtmlEscaped()) : tr("désactivée")));
+        if (auto* label = box.findChild<QLabel*>(QStringLiteral("qt_msgbox_label"))) {
+            label->setOpenExternalLinks(true);
+            label->setTextInteractionFlags(Qt::TextBrowserInteraction);
+        }
         box.exec();
     });
 }
@@ -6748,6 +6803,8 @@ void MainWindow::updateActions()
             for (const img::Layer& l : s->doc().layers()) anyLinked = anyLinked || (l.smart && !l.smart->linkedPath.empty());
         commands_[QStringLiteral("layer.smartObjects.convertToSmartObject")]->setEnabled(active);
         commands_[QStringLiteral("filter.convertForSmartFilters")]->setEnabled(active && !sm);
+        commands_[QStringLiteral("layer.layerContentOptions")]->setEnabled(active && (active->adjustment || active->fill));
+        commands_[QStringLiteral("layer.maskAllObjects")]->setEnabled(active && !(active->locks & img::LockAll));
         {
             // Calque › Filtre dynamique : les libellés suivent l'état, comme dans Photoshop
             const bool filtered = sm && !sm->filters.empty() && !(active->locks & img::LockAll);

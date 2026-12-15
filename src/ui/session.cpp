@@ -2094,6 +2094,24 @@ bool Session::selectSubject(bool allLayers)
     return true;
 }
 
+// Calque › Masquer tous les objets (règle de PhotoCraft) : les objets trouvés dans le calque (l'image fusionnée pour
+// un calque sans pixels) deviennent son masque de fusion, qui remplace l'ancien
+bool Session::maskAllObjects()
+{
+    const img::Layer* active = doc_.activeLayer();
+    if (!active || (active->locks & img::LockAll)) return false;
+    const auto region = img::selectSubject(smartSampler(doc_, false), doc_.width(), doc_.height());
+    if (!region) return false;
+    img::Layer& layer = *doc_.activeLayer();
+    unlockBackground(layer); // l'arrière-plan n'a pas de masque : il devient « Calque 0 »
+    layer.mask = img::maskFromSelection(regionMask(*region, doc_.width(), doc_.height()), true);
+    editingMask_ = true;
+    emit layersChanged();
+    emit pixelsChanged(docRect());
+    commit(tr("Masquer tous les objets"));
+    return true;
+}
+
 bool Session::objectSelectionAt(QPointF p, bool allLayers, img::Mask::Op op)
 {
     const auto region = img::objectAt(smartSampler(doc_, allLayers), doc_.width(), doc_.height(), static_cast<float>(p.x()), static_cast<float>(p.y()));

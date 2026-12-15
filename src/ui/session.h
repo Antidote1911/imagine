@@ -578,6 +578,7 @@ public:
     bool objectSelection(QRect r, const std::vector<QPointF>& lasso, bool allLayers, img::Mask::Op op, bool objectSubtract);
     bool objectSelectionAt(QPointF p, bool allLayers, img::Mask::Op op);
     bool selectSubject(bool allLayers); // Sélection › Sujet
+    bool maskAllObjects();              // Calque › Masquer tous les objets ; faux si aucun objet
     bool selectSky(); // Sélection › Ciel (sur l'image fusionnée) ; faux si aucun ciel
     // Sélection › Zone de mise au point… : la zone nette (range et noise de 0 à 1), adoucie d'un pixel si soften ; vide
     // si rien n'est net

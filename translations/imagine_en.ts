@@ -5536,6 +5536,10 @@ or drop a file in the window.</translation>
         <translation>To enable Smart Filters, the selected layer will be converted into a Smart Object.</translation>
     </message>
     <message>
+        <source>Aucun objet n&apos;a été trouvé dans le calque.</source>
+        <translation>No objects were found in the layer.</translation>
+    </message>
+    <message>
         <source>Supprimer le masque filtrant</source>
         <translation>Delete Filter Mask</translation>
     </message>
@@ -5798,24 +5802,8 @@ Keyboard shortcuts, menus and the toolbar are optional.</translation>
         <translation>About Imagine</translation>
     </message>
     <message>
-        <source>Imagine %1
-
-Editeur d&apos;images à calques, en C++ et Qt.
-
-Affichage : %2</source>
-        <translation>Imagine %1
-
-Layered image editor, in C++ and Qt.
-
-Display: %2</translation>
-    </message>
-    <message>
-        <source>carte graphique (OpenGL)</source>
-        <translation>GPU (OpenGL)</translation>
-    </message>
-    <message>
-        <source>logiciel</source>
-        <translation>software</translation>
+        <source>activée (%1)</source>
+        <translation>on (%1)</translation>
     </message>
     <message>
         <source>Supprimer l&apos;annotation</source>
@@ -6491,6 +6479,14 @@ Do you want to continue?</translation>
     <message>
         <source>Cadre</source>
         <translation>Frame</translation>
+    </message>
+    <message>
+        <source>&lt;p&gt;&lt;b&gt;Imagine %1&lt;/b&gt;&lt;/p&gt;&lt;p&gt;Retouche photo et création d&apos;images, calque par calque.&lt;/p&gt;&lt;p&gt;Accélération vidéo : %2&lt;/p&gt;&lt;p&gt;© 2026 Antidote1911&lt;br&gt;&lt;a href=&quot;https://github.com/Antidote1911/imagine&quot;&gt;github.com/Antidote1911/imagine&lt;/a&gt;&lt;/p&gt;&lt;p&gt;Merci à PhotoCraft, dont Imagine reprend de nombreuses règles :&lt;br&gt;&lt;a href=&quot;https://github.com/storytold/photocraft&quot;&gt;github.com/storytold/photocraft&lt;/a&gt;&lt;/p&gt;</source>
+        <translation>&lt;p&gt;&lt;b&gt;Imagine %1&lt;/b&gt;&lt;/p&gt;&lt;p&gt;Photo editing and image creation, layer by layer.&lt;/p&gt;&lt;p&gt;Video acceleration: %2&lt;/p&gt;&lt;p&gt;© 2026 Antidote1911&lt;br&gt;&lt;a href=&quot;https://github.com/Antidote1911/imagine&quot;&gt;github.com/Antidote1911/imagine&lt;/a&gt;&lt;/p&gt;&lt;p&gt;Thanks to PhotoCraft, whose rules Imagine follows in many places:&lt;br&gt;&lt;a href=&quot;https://github.com/storytold/photocraft&quot;&gt;github.com/storytold/photocraft&lt;/a&gt;&lt;/p&gt;</translation>
+    </message>
+    <message>
+        <source>désactivée</source>
+        <translation>off</translation>
     </message>
     <message>
         <source>Cet objet dynamique doit être pixellisé avant de poursuivre. La commande Modifier le contenu ne sera plus disponible. Pixelliser l&apos;objet dynamique ?</source>
@@ -14196,6 +14192,10 @@ Do you want to continue?</translation>
     <message>
         <source>Sujet</source>
         <translation>Subject</translation>
+    </message>
+    <message>
+        <source>Masquer tous les objets</source>
+        <translation>Mask All Objects</translation>
     </message>
     <message>
         <source>Sélection rapide</source>

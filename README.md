@@ -224,7 +224,7 @@ change it in Edit › Preferences › Interface › UI Language (takes effect on
 - Rulers (`Ctrl+R`), guides (drag from the rulers, New Guide, New Guide Layout, New Guides From Shape, lock, clear, edit selected), grid (`Ctrl+'`), Extras (`Ctrl+H`) and snapping (`Ctrl+Shift+;`) to guides, grid, layers, slices and document bounds
 - Move tool: Auto-Select (layer or group, Ctrl for a single click), Show Transform Controls, align and distribute buttons; Layer › Align and Layer › Distribute
 - Slices (`C`): Slice and Slice Select tools (draw, select, move, resize, stacking order, promote, divide, align and distribute, Slice Options), layer-based slices, View › Lock Slices and Clear Slices; slices are saved in `.imagine` files
-- Object Selection (`W`): drag a rectangle or a lasso around an object, or click it (Object Finder); Select › Subject and the « Select Subject » buttons find the most salient object (PhotoCraft's GrabCut and saliency method)
+- Object Selection (`W`): drag a rectangle or a lasso around an object, or click it (Object Finder); Select › Subject and the « Select Subject » buttons find the most salient object (PhotoCraft's GrabCut and saliency method); Layer › Mask All Objects turns the objects found into the layer mask
 - Window › Arrange › New Window: a second view of the same document (own zoom, scroll and rotation)
 - View › Pattern Preview (the document tiled around itself, moves wrap at the canvas edges, PhotoCraft's rule) and Pixel Art Preview (crisp pixels at every zoom)
 - View › Proof Setup and Proof Colors (`Ctrl+Y`): CMYK plates, Legacy Macintosh RGB, colour blindness (protanopia, deuteranopia), per window (PhotoCraft's rules)

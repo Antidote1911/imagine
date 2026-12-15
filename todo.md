@@ -11,7 +11,7 @@ l'avancement. On commence par la base (section 0), puis on remonte la liste.
 - `[x]` fait dans Imagine, `[ ]` à faire.
 - Inventaire tiré du dépôt `storytold/photocraft` : catalogue des menus (670 commandes), liste des outils
   (71), tables de formats, `docs/gaps.md`.
-- Avancement : menus 596/676, outils 71/71.
+- Avancement : menus 598/676, outils 71/71.
 
 ## 0. La base
 
@@ -277,6 +277,8 @@ Fait :
       bibliothèques (pas de bibliothèques Creative Cloud) ; les bulles du filtre Objet dynamique sont traduites de
       l'anglais ; Attribut n'a pas « Options de fusion avancées » ; la liste filtrée est à plat
 - [ ] Sélection › Désélectionner les calques : grisée, Imagine garde toujours un calque actif
+- [ ] Calque › Masquer tous les objets (règle de PhotoCraft) : un seul masque de fusion, sur le calque actif, avec
+      tous les objets trouvés par la détection du sujet ; il remplace un masque existant
 - [ ] Fenêtre › Disposition : les fenêtres flottantes restent dans la zone des documents (Photoshop les laisse sortir
       de la fenêtre) ; on ne glisse pas encore un onglet hors de sa barre ni d'un cadre à l'autre ; une deuxième
       vue d'un document (Nouvelle fenêtre) n'a pas de suffixe « :2 » dans son titre
@@ -1168,8 +1170,8 @@ de Photoshop, à relire avec un vrai Photoshop français sous les yeux).
 - [x] Exportation rapide au format PNG — `Ctrl+Shift+'`
 - [x] Exporter sous… — `Ctrl+Alt+Shift+'`
 - [x] Renommer le calque…
-- [ ] Options de contenu de calque…
-- [ ] Masquer tous les objets
+- [x] Options de contenu de calque…
+- [x] Masquer tous les objets
 - [x] Créer un masque d'écrêtage — `Ctrl+Alt+G`
 - [x] Nouvelle tranche d'après un calque
 - [x] Associer les calques — `Ctrl+G`
