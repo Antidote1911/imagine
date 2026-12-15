@@ -3,10 +3,11 @@
 Éditeur d'images à calques en C++ 20 et Qt 6 (panneaux : Qt Advanced Docking System). L'avancement et
 l'inventaire des fonctions sont dans `todo.md`.
 
-## Priorité : ressembler à Photoshop
+## Priorité : un portage fidèle de PhotoCraft
 
-La ressemblance avec Photoshop est une priorité du projet, au même rang que le bon fonctionnement.
-L'organisation des panneaux, des options et des outils doit être identique à celle de Photoshop :
+PhotoCraft (clone dans `../photocraft`, en Rust) est la seule référence : Imagine en est le portage en C++ et Qt. Noms
+des outils, réglages de base, plages des curseurs, calculs et boîtes sont les siens, sauf ses bugs. L'organisation, que
+PhotoCraft reprend de Photoshop, reste la même :
 
 - **Outils** : mêmes outils, même ordre dans la barre d'outils, mêmes groupes (outils cachés sous un même
   bouton), mêmes raccourcis clavier, mêmes touches de modification.
@@ -19,10 +20,9 @@ L'organisation des panneaux, des options et des outils doit être identique à c
 - **Boîtes de dialogue** : mêmes réglages, mêmes noms, même ordre.
 - **Vocabulaire** : celui de la version française de Photoshop (calque, masque de fusion, tracé, forme…).
 
-En cas de doute sur une disposition, la référence est Photoshop, pas une idée plus simple ou plus commode.
-Quand le comportement de Photoshop est connu, on fait exactement comme lui ; sinon, solution de repli, on fait
-comme PhotoCraft (clone dans `../photocraft`, en Rust : règles dans `crates/engine-core/src/cmd/`,
-`crates/algo/src/`, `crates/color/src/`). On ne grise pas une fonction et on ne laisse pas un écart par
+En cas de doute, la référence est PhotoCraft (règles dans `crates/engine-core/src/cmd/`, `crates/algo/src/`,
+`crates/color/src/`), pas une idée plus simple ou plus commode. Quand Qt règle déjà un problème que PhotoCraft implante à la main
+(texte, polices, widgets, saisie…), on garde la version de Qt. Dernier commit examiné : 14198a29e5 (0.24.6). On ne grise pas une fonction et on ne laisse pas un écart par
 prudence. Tout écart qui reste est noté dans `todo.md` avec sa raison.
 
 ## Règles de l'interface
@@ -46,6 +46,8 @@ prudence. Tout écart qui reste est noté dans `todo.md` avec sa raison.
 
 - Les pixels sont calculés sur le processeur, par tuiles (`src/core`) : c'est la seule source de vérité pour
   l'enregistrement, la fusion et l'export. La carte graphique sert à l'affichage et aux aperçus en direct.
+- Hors du RVB 8 bits, chaque tuile garde aussi les valeurs exactes du document (`core/nativepixels.h`) : un calcul les
+  modifie par les fonctions `…native`, ou en 8 bits et `Session::commit` ne convertit alors que les pixels changés.
 - La vue lit l'image fusionnée dans une pyramide (`core/pyramid.h`) et la dessine par `GlView` (OpenGL ou
   OpenGL ES 2 : nuanceurs compatibles avec les deux) ou par QPainter en repli. Toute modification de pixels
   passe par `Session::pixelsChanged`, qui invalide les tuiles touchées.

@@ -219,16 +219,20 @@ ActionsPanel::ActionsPanel(QWidget* parent) : QWidget(parent)
             connect(box, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
             connect(box, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
             if (dlg.exec() == QDialog::Accepted && !name->text().trimmed().isEmpty()) {
+                const bool closed = collapsed_.removeAll(fromStd(sets_[static_cast<size_t>(p.set)].name)) > 0;
                 sets_[static_cast<size_t>(p.set)].name = toStd(name->text().trimmed());
                 save();
+                rememberSet(p.set, closed);
                 refresh();
             }
         }
     });
     connect(tree_, &QTreeWidget::itemExpanded, this, [this](QTreeWidgetItem* item) {
+        if (!item->parent()) return rememberSet(item->data(0, kSetRole).toInt(), false);
         expanded_.insert(QStringLiteral("%1:%2").arg(item->data(0, kSetRole).toInt()).arg(item->data(0, kActionRole).toInt()));
     });
     connect(tree_, &QTreeWidget::itemCollapsed, this, [this](QTreeWidgetItem* item) {
+        if (!item->parent()) return rememberSet(item->data(0, kSetRole).toInt(), true);
         expanded_.remove(QStringLiteral("%1:%2").arg(item->data(0, kSetRole).toInt()).arg(item->data(0, kActionRole).toInt()));
     });
     connect(tree_, &QTreeWidget::currentItemChanged, this, [this] { refreshButtons(); });
@@ -281,7 +285,7 @@ ActionsPanel::ActionsPanel(QWidget* parent) : QWidget(parent)
     speed_ = static_cast<Speed>(std::clamp(st.value(QStringLiteral("actions/speed"), 0).toInt(), 0, 2));
     pauseSeconds_ = std::clamp(st.value(QStringLiteral("actions/pause"), 1).toInt(), 1, 60);
     buttonMode_ = st.value(QStringLiteral("actions/buttonMode"), false).toBool();
-    if (!sets_.empty()) expanded_.insert(QStringLiteral("0:-1"));
+    collapsed_ = st.value(QStringLiteral("actions/collapsedSets")).toStringList(); // les ensembles repliés, d'une session à l'autre
     refresh();
     setButtonMode(buttonMode_);
     qApp->installEventFilter(this);
@@ -294,9 +298,74 @@ ActionsPanel::~ActionsPanel()
 
 std::vector<img::ActionSet> ActionsPanel::defaultSets()
 {
-    // Les actions par défaut de Photoshop sont faites de commandes qu'Imagine n'enregistre pas encore (calques,
-    // sélections, tracés) : l'ensemble est présent, vide
     return {img::ActionSet{toStd(tr("Actions par défaut")), {}}};
+}
+
+std::vector<img::ActionSet> ActionsPanel::libraryDefaults() const
+{
+    struct Entry {
+        QString name;
+        std::vector<const char*> commands;
+    };
+    const std::vector<std::pair<QString, std::vector<Entry>>> library = {
+        {tr("Bases"),
+         {{tr("Inverser les couleurs"), {"image.adjustments.invert"}},
+          {tr("Désaturer"), {"image.adjustments.desaturate"}},
+          {tr("Égaliser l'histogramme"), {"image.adjustments.equalize"}},
+          {tr("Tons automatiques"), {"image.autoTone"}},
+          {tr("Contraste automatique"), {"image.autoContrast"}},
+          {tr("Couleur automatique"), {"image.autoColor"}}}},
+        {tr("Symétries et zone de travail"),
+         {{tr("Symétrie gauche-droite de la zone"), {"image.imageRotation.flipCanvasHorizontal"}},
+          {tr("Symétrie haut-bas de la zone"), {"image.imageRotation.flipCanvasVertical"}},
+          {tr("Double symétrie de la zone"), {"image.imageRotation.flipCanvasHorizontal", "image.imageRotation.flipCanvasVertical"}},
+          {tr("Symétrie gauche-droite du calque"), {"edit.transform.flipHorizontal"}},
+          {tr("Symétrie haut-bas du calque"), {"edit.transform.flipVertical"}},
+          {tr("Montrer la zone masquée"), {"image.revealAll"}}}},
+        {tr("Filtres rapides"),
+         {{tr("Adoucir"), {"filter.blur.blur"}},
+          {tr("Adoucir davantage"), {"filter.blur.blurMore"}},
+          {tr("Net"), {"filter.sharpen.sharpen"}},
+          {tr("Très net"), {"filter.sharpen.sharpenMore"}},
+          {tr("Contours nets seulement"), {"filter.sharpen.sharpenEdges"}},
+          {tr("Nettoyer les poussières"), {"filter.noise.despeckle"}}}},
+        {tr("Aspects"),
+         {{tr("Tracé des bords"), {"filter.stylize.findEdges"}},
+          {tr("Tracé des bords inversé"), {"filter.stylize.findEdges", "image.adjustments.invert"}},
+          {tr("Relief"), {"filter.stylize.emboss"}},
+          {tr("Solariser"), {"filter.stylize.solarize"}},
+          {tr("Texture de nuages"), {"filter.render.clouds"}},
+          {tr("Nuages par différence"), {"filter.render.differenceClouds"}}}},
+        {tr("Entretien des calques"),
+         {{tr("Copie du calque"), {"layer.duplicate"}},
+          {tr("Nouveau calque vide"), {"layer.new.layer"}},
+          {tr("Nouveau groupe vide"), {"layer.new.group"}},
+          {tr("Fusionner les calques visibles"), {"layer.mergeVisible"}},
+          {tr("Tout aplatir"), {"layer.flattenImage"}},
+          {tr("Ajouter un masque qui montre tout"), {"layer.layerMask.revealAll"}}}},
+    };
+    const auto opensDialog = [](const std::string& id) {
+        return id == "filter.stylize.emboss" || id == "layer.duplicate" || id == "layer.new.layer" || id == "layer.new.group";
+    };
+    std::vector<img::ActionSet> out;
+    for (const auto& [setName, entries] : library) {
+        img::ActionSet set{toStd(setName), {}};
+        for (const Entry& e : entries) {
+            img::Action a;
+            a.name = toStd(e.name);
+            for (const char* id : e.commands) {
+                img::ActionStep step;
+                step.command = id;
+                const QString label = commandLabel ? commandLabel(QLatin1String(id)) : QString();
+                step.label = label.isEmpty() ? a.name : toStd(QString(label).remove(QStringLiteral("…")));
+                step.hasDialog = opensDialog(step.command); // validée telle quelle à la lecture
+                a.steps.push_back(std::move(step));
+            }
+            set.actions.push_back(std::move(a));
+        }
+        out.push_back(std::move(set));
+    }
+    return out;
 }
 
 void ActionsPanel::save() const
@@ -320,6 +389,17 @@ QTreeWidgetItem* ActionsPanel::itemFor(Pos p) const
     item = item->child(p.action);
     if (p.step < 0) return item;
     return p.step < item->childCount() ? item->child(p.step) : nullptr;
+}
+
+void ActionsPanel::rememberSet(int set, bool collapsed)
+{
+    const QString name = fromStd(sets_[static_cast<size_t>(set)].name);
+    collapsed_.removeAll(name);
+    if (collapsed) collapsed_ << name;
+    QStringList kept; // sans les ensembles supprimés
+    for (const img::ActionSet& s : sets_)
+        if (const QString n = fromStd(s.name); collapsed_.contains(n) && !kept.contains(n)) kept << n;
+    QSettings().setValue(QStringLiteral("actions/collapsedSets"), kept);
 }
 
 void ActionsPanel::select(Pos p)
@@ -396,7 +476,7 @@ void ActionsPanel::refresh()
         }
         setItem->setIcon(kColCheck, checkIcon(set.actions.empty() ? 1 : setOn, set.actions.empty() ? 1 : setTotal));
         setItem->setIcon(kColDialog, dialogIcon(setDlgOn, setDlgTotal));
-        setItem->setExpanded(expanded_.contains(QStringLiteral("%1:-1").arg(si)));
+        setItem->setExpanded(!collapsed_.contains(fromStd(set.name)));
     }
     select(keep);
 
@@ -545,7 +625,7 @@ bool ActionsPanel::newAction()
     // Sous l'action choisie, sinon à la fin de l'ensemble
     const int at = p.set == set && p.action >= 0 ? p.action + 1 : static_cast<int>(actions.size());
     actions.insert(actions.begin() + at, std::move(a));
-    expanded_.insert(QStringLiteral("%1:-1").arg(set));
+    rememberSet(set, false);
     expanded_.insert(QStringLiteral("%1:%2").arg(set).arg(at));
     save();
     refresh();
@@ -618,6 +698,7 @@ void ActionsPanel::startRecording()
     if (p.action < 0 || recording_ || playing_) return;
     recordAt_ = p;
     recording_ = true;
+    collapsed_.removeAll(fromStd(sets_[static_cast<size_t>(p.set)].name)); // ouvert le temps de l'enregistrement
     refreshButtons();
     emit recordingChanged(true);
 }
@@ -627,6 +708,7 @@ void ActionsPanel::stop()
     if (playing_) stopRequested_ = true;
     if (recording_) {
         recording_ = false;
+        collapsed_ = QSettings().value(QStringLiteral("actions/collapsedSets")).toStringList();
         emit recordingChanged(false);
     }
     refreshButtons();
@@ -720,6 +802,7 @@ void ActionsPanel::applyDialog(QDialog* d, const std::vector<std::string>& value
     for (int i = 0; i < fields.size() && i < static_cast<int>(values.size()); ++i) {
         QWidget* w = fields[i];
         const QString v = fromStd(values[static_cast<size_t>(i)]);
+        if (v == QLatin1String("-")) continue; // réglage que le fichier ne dit pas (filtre venu d'un PSD) : le champ reste
         if (v.size() < 2 || v[1] != QLatin1Char(':')) return;
         const QChar kind = v[0];
         const QString x = v.mid(2);
@@ -1069,9 +1152,20 @@ void ActionsPanel::clearAll()
 
 void ActionsPanel::resetActions(bool append)
 {
-    std::vector<img::ActionSet> d = defaultSets();
-    if (!append) sets_.clear();
-    sets_.insert(sets_.end(), d.begin(), d.end());
+    std::vector<img::ActionSet> all = append ? sets_ : std::vector<img::ActionSet>();
+    for (img::ActionSet& set : libraryDefaults()) {
+        // Nom déjà pris : « Aspects 2 »
+        const std::string base = set.name;
+        const auto taken = [&](const std::string& name) { return std::ranges::any_of(all, [&](const img::ActionSet& s) { return s.name == name; }); };
+        for (int n = 2; taken(set.name); ++n) set.name = base + " " + std::to_string(n);
+        all.push_back(std::move(set));
+    }
+    setSets(std::move(all));
+}
+
+void ActionsPanel::setSets(std::vector<img::ActionSet> sets)
+{
+    sets_ = std::move(sets);
     save();
     refresh();
 }

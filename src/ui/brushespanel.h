@@ -21,7 +21,8 @@ public:
     static BrushLibrary& instance();
     const std::vector<img::BrushPreset>& user() const { return user_; }
     void add(img::BrushPreset preset);
-    QString nextName() const; // « Forme échantillon 1 », « Forme échantillon 2 »…
+    // Nom proposé : celui du document enregistré (« Nom 2 »… s'il est pris), sinon « Forme échantillon 1 »…
+    QString nextName(const QString& document = {}) const;
     // Forme numéro index : les formes intégrées, puis celles de l'utilisateur
     const img::BrushPreset* at(int index) const;
     int count() const;
@@ -39,6 +40,9 @@ private:
 // l'utilisateur ; chaque élément porte son numéro (BrushLibrary::at) dans Qt::UserRole
 void fillBrushPresetList(QTreeWidget* list, int iconWidth, int iconHeight);
 
+// Marque dans une de ces listes la forme nommée, ou aucune
+void markBrushPreset(QTreeWidget* list, const std::string& name);
+
 // Vignette d'une forme prédéfinie : la pointe, puis un court trait en S (aussi pour le sélecteur de la barre d'options)
 QPixmap brushPresetThumbnail(const img::BrushSettings& preset, int w, int h);
 
@@ -53,6 +57,7 @@ public:
 
 signals:
     void changed();              // la forme de l'outil a changé
+    void brushToolNeeded();      // forme choisie avec un outil qui n'en a pas : le Pinceau devient actif
     void brushSettingsRequested(); // bouton du panneau Paramètres de forme
 
 private:

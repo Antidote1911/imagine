@@ -1,11 +1,44 @@
 #include "movepixels.h"
 
 #include "fill.h"
+#include "nativepixels.h"
+#include "transform.h"
 
 #include <algorithm>
 #include <vector>
 
 namespace img {
+
+Plane selectedPixels(const Plane& layer, const Mask& selection, Rect b)
+{
+    Plane out;
+    if (b.empty()) return out;
+    if (const auto& color = layer.pixels.color()) {
+        // Valeurs exactes : la sélection ne dose que l'alpha
+        out.pixels.setColor(color);
+        const auto n = static_cast<size_t>(color->format.channels());
+        std::vector<float> px(static_cast<size_t>(b.w) * static_cast<size_t>(b.h) * n);
+        readNative(layer.pixels, *color, b.translated(-layer.x, -layer.y), px.data());
+        std::vector<uint8_t> cover(static_cast<size_t>(b.w));
+        for (int y = 0; y < b.h; ++y) {
+            if (selection.empty()) std::ranges::fill(cover, uint8_t(255));
+            else selection.readRow(b.y + y, b.x, b.w, cover.data());
+            float* o = px.data() + static_cast<size_t>(y) * static_cast<size_t>(b.w) * n;
+            for (size_t x = 0; x < cover.size(); ++x, o += n) {
+                if (cover[x]) o[n - 1] *= cover[x] / 255.f;
+                else std::fill_n(o, n, 0.f);
+            }
+        }
+        writeNative(out.pixels, *color, b, px.data());
+    } else {
+        std::vector<uint8_t> px(static_cast<size_t>(b.w) * b.h * 4);
+        layer.pixels.readRect(b.translated(-layer.x, -layer.y), px.data(), static_cast<std::ptrdiff_t>(b.w) * 4);
+        maskPixels(px.data(), b, static_cast<std::ptrdiff_t>(b.w) * 4, selection, true);
+        out.pixels.writeRect(b, px.data(), static_cast<std::ptrdiff_t>(b.w) * 4);
+    }
+    out.pixels.pruneEmpty();
+    return out;
+}
 
 LiftedPixels liftSelection(const Plane& layer, const Mask& selection, bool duplicate, std::optional<Rgba8> hole, Rect docBounds)
 {
@@ -17,15 +50,11 @@ LiftedPixels liftSelection(const Plane& layer, const Mask& selection, bool dupli
     l.bounds = selection.bounds().intersected(layer.bounds());
     if (l.bounds.empty()) return l;
     const Rect b = l.bounds;
-    std::vector<uint8_t> px(static_cast<size_t>(b.w) * b.h * 4);
-    layer.pixels.readRect(b.translated(-layer.x, -layer.y), px.data(), static_cast<std::ptrdiff_t>(b.w) * 4);
-    maskPixels(px.data(), b, static_cast<std::ptrdiff_t>(b.w) * 4, selection);
-    l.lifted.pixels.writeRect(b, px.data(), static_cast<std::ptrdiff_t>(b.w) * 4);
-    l.lifted.pixels.pruneEmpty();
+    l.lifted = selectedPixels(layer, selection, b);
     l.bounds = l.lifted.bounds().intersected(b);
     if (!duplicate) {
         if (hole) fillColor(l.rest, docBounds, *hole, selection, {});
-        else clearPixels(l.rest, b, selection);
+        else clearPixels(l.rest, b, selection, true);
     }
     return l;
 }
@@ -37,6 +66,13 @@ Rect placeLifted(Plane& out, const LiftedPixels& l, int dx, int dy)
     out.pixels = l.rest.pixels;
     if (l.bounds.empty()) return {};
     const Rect src = l.bounds, dst = src.translated(dx, dy);
+    if (out.pixels.color()) {
+        Plane moved = l.lifted;
+        moved.x += dx;
+        moved.y += dy;
+        compositeOver(out, moved);
+        return src.united(dst);
+    }
     std::vector<uint8_t> top(static_cast<size_t>(src.w) * src.h * 4), under(top.size());
     l.lifted.pixels.readRect(src, top.data(), static_cast<std::ptrdiff_t>(src.w) * 4);
     const Rect local = dst.translated(-out.x, -out.y);

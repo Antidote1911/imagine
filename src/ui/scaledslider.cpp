@@ -1,0 +1,108 @@
+#include "scaledslider.h"
+
+#include <QMouseEvent>
+#include <QStyleOptionSlider>
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <utility>
+
+namespace {
+constexpr int kSteps = 10000; // finesse de la piste pour le style
+// Piste de la taille des formes (position, taille) : droite entre les points, rapports égaux dans la dernière partie
+constexpr std::array<std::pair<double, double>, 6> kSizeTrack{{{0, 1}, {0.25, 51}, {0.5, 100}, {0.75, 197}, {0.875, 437}, {1, 5000}}};
+} // namespace
+
+TrackScale trackScaleFor(double min, double max) { return min > 0 && max / min > 500 ? TrackScale::Log : TrackScale::Linear; }
+
+double trackPosition(TrackScale scale, double value, double min, double max)
+{
+    if (max <= min) return 0;
+    value = std::clamp(value, min, max);
+    const double linear = (value - min) / (max - min);
+    switch (scale) {
+    case TrackScale::Log: return min > 0 ? std::log(value / min) / std::log(max / min) : linear;
+    case TrackScale::Cube: return std::cbrt(linear);
+    case TrackScale::BrushSize:
+        for (size_t i = 1; i < kSizeTrack.size(); ++i) {
+            const auto [t0, v0] = kSizeTrack[i - 1];
+            const auto [t1, v1] = kSizeTrack[i];
+            if (value > v1) continue;
+            const double f = i + 1 == kSizeTrack.size() ? std::log(value / v0) / std::log(v1 / v0) : (value - v0) / (v1 - v0);
+            return t0 + f * (t1 - t0);
+        }
+        return 1;
+    default: return linear;
+    }
+}
+
+double trackValue(TrackScale scale, double t, double min, double max)
+{
+    t = std::clamp(t, 0.0, 1.0);
+    const double linear = min + t * (max - min);
+    switch (scale) {
+    case TrackScale::Log: return min > 0 ? min * std::pow(max / min, t) : linear;
+    case TrackScale::Cube: return min + t * t * t * (max - min);
+    case TrackScale::BrushSize:
+        for (size_t i = 1; i < kSizeTrack.size(); ++i) {
+            const auto [t0, v0] = kSizeTrack[i - 1];
+            const auto [t1, v1] = kSizeTrack[i];
+            if (t > t1) continue;
+            const double f = (t - t0) / (t1 - t0);
+            return i + 1 == kSizeTrack.size() ? v0 * std::pow(v1 / v0, f) : v0 + f * (v1 - v0);
+        }
+        return max;
+    default: return linear;
+    }
+}
+
+void ScaledSlider::initStyleOption(QStyleOptionSlider* option) const
+{
+    QSlider::initStyleOption(option);
+    option->sliderPosition = option->sliderValue = static_cast<int>(std::lround(trackPosition(scale_, sliderPosition(), minimum(), maximum()) * kSteps));
+    option->minimum = 0;
+    option->maximum = kSteps;
+    option->tickInterval = 0;
+}
+
+int ScaledSlider::valueAt(int x) const
+{
+    QStyleOptionSlider opt;
+    initStyleOption(&opt);
+    const QRect groove = style()->subControlRect(QStyle::CC_Slider, &opt, QStyle::SC_SliderGroove, this);
+    const QRect handle = style()->subControlRect(QStyle::CC_Slider, &opt, QStyle::SC_SliderHandle, this);
+    const int span = groove.width() - handle.width();
+    const int at = x - grab_ - groove.left() - handle.width() / 2;
+    const int step = QStyle::sliderValueFromPosition(0, kSteps, at, span, opt.upsideDown);
+    return static_cast<int>(std::lround(trackValue(scale_, static_cast<double>(step) / kSteps, minimum(), maximum())));
+}
+
+void ScaledSlider::mousePressEvent(QMouseEvent* e)
+{
+    if (e->button() != Qt::LeftButton || maximum() <= minimum()) return e->ignore();
+    e->accept();
+    QStyleOptionSlider opt;
+    initStyleOption(&opt);
+    const QRect handle = style()->subControlRect(QStyle::CC_Slider, &opt, QStyle::SC_SliderHandle, this);
+    const int x = e->position().toPoint().x();
+    const bool onHandle = handle.contains(e->position().toPoint());
+    grab_ = onHandle ? x - handle.center().x() : 0;
+    setSliderDown(true);
+    if (!onHandle) setSliderPosition(valueAt(x));
+}
+
+void ScaledSlider::mouseMoveEvent(QMouseEvent* e)
+{
+    if (!isSliderDown()) return e->ignore();
+    e->accept();
+    setSliderPosition(valueAt(e->position().toPoint().x()));
+}
+
+void ScaledSlider::mouseReleaseEvent(QMouseEvent* e)
+{
+    if (!isSliderDown() || e->button() != Qt::LeftButton) return e->ignore();
+    e->accept();
+    setSliderDown(false);
+    update();
+}

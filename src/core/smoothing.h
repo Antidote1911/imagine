@@ -1,6 +1,7 @@
 // Lissage du trait (barre d'options des outils de peinture : Lissage et ses options), comme Photoshop : le pinceau
-// suit le pointeur avec du retard (mode exponentiel, avec rattrapage dans le temps), ou au bout d'une corde tendue.
-// Règles et constantes de PhotoCraft (crates/paint/src/dynamics.rs, Smoother), mesurées sur Photoshop.
+// suit le pointeur avec du retard (mode exponentiel, avec rattrapage dans le temps), ou au bout d'une corde tendue ;
+// les angles d'un trait rapide sont arrondis. Règles et constantes de PhotoCraft (crates/paint/src/dynamics.rs,
+// Smoother et CornerCurve), mesurées sur Photoshop.
 #pragma once
 
 #include <optional>
@@ -23,6 +24,7 @@ struct SmoothPoint {
     double x = 0, y = 0;
     float pressure = 1;
     double time = 0; // millisecondes (0 partout : trait sans horodatage)
+    bool pen = false; // point d'un stylet : chaque point compte, même deux points du même instant
 };
 
 class Smoother {
@@ -42,18 +44,62 @@ public:
     std::optional<SmoothPoint> last() const { return last_; }
 
     static double stringLength(const SmoothingSettings& s, double zoom); // en pixels du document
-    static double pullFor(double amount);                                // fraction parcourue en 16 ms
+    static double pullFor(double amount);                                // fraction parcourue à chaque point du pointeur
 
 private:
     bool active() const { return s_.enabled && s_.amount > 0; }
-    double timedPull(double amount, const SmoothPoint& p, const std::optional<SmoothPoint>& previous, double dt);
 
     SmoothingSettings s_;
     double zoom_;
     std::optional<SmoothPoint> pos_, last_;
     bool timed_ = false;
-    double straightRun_ = 0;
-    std::optional<std::pair<double, double>> runDirection_;
+    // Trait horodaté : le pinceau avance vers le point d'avant le dernier ; dernier déplacement du pointeur, pas de
+    // rattrapage faits depuis, et dernier pas
+    std::optional<SmoothPoint> target_;
+    double movedAt_ = 0, catchUpSteps_ = 0, steppedAt_ = 0;
+};
+
+// Arrondit les angles du chemin du pointeur : une courbe de Catmull-Rom centripète passe par tous les points. L'arc
+// qui mène au dernier point attend le suivant, qui décide de sa direction. straightAtFlips (lissage au-dessus de
+// 0 %) : une portion dont les virages s'opposent aux deux bouts (un zigzag) reste droite.
+class CornerCurve {
+public:
+    explicit CornerCurve(bool straightAtFlips = false) : flips_(straightAtFlips) {}
+    void push(const SmoothPoint& p, std::vector<SmoothPoint>& out);
+    void finish(std::vector<SmoothPoint>& out); // trace l'arc en attente
+    bool pending() const { return pending_; }
+
+private:
+    using Vec = std::pair<double, double>;
+    Vec arc(const SmoothPoint& a, const SmoothPoint& b, const std::optional<std::pair<Vec, double>>& end, std::vector<SmoothPoint>& out) const;
+
+    bool flips_;
+    std::optional<SmoothPoint> prev_, last_;
+    std::optional<Vec> startVelocity_;
+    std::optional<double> startChord_;
+    bool pending_ = false;
+    std::optional<int> turnBefore_, turnPrev_;
+};
+
+// Le chemin du pinceau : le lissage, puis l'arrondi des angles (sauf en Corde tendue, ou case Lissage décochée)
+class StrokeSmoother {
+public:
+    StrokeSmoother(const SmoothingSettings& settings, double zoom);
+    void push(const SmoothPoint& p, std::vector<SmoothPoint>& out);
+    void finish(std::vector<SmoothPoint>& out);
+    // Pointeur arrêté, trait sans horodatage : trace l'arc en attente, sans rattraper le pointeur
+    void settle(std::vector<SmoothPoint>& out)
+    {
+        if (curve_) curve_->finish(out);
+    }
+    // Un pointeur arrêté a-t-il encore quelque chose à tracer (retard, ou arc en attente) ?
+    bool waiting() const { return smoother_.lagging() || (curve_ && curve_->pending()); }
+    const Smoother& smoother() const { return smoother_; }
+
+private:
+    Smoother smoother_;
+    std::optional<CornerCurve> curve_;
+    std::optional<std::pair<double, double>> lastInput_;
 };
 
 } // namespace img

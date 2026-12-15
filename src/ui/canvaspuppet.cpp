@@ -360,7 +360,7 @@ void CanvasWidget::paintPuppet(QPainter& p, const QTransform& view)
         p.setTransform(view);
         p.setOpacity(layer.opacity / 255.0);
         p.setRenderHint(QPainter::SmoothPixmapTransform, true);
-        p.drawImage(puppetPreviewRect_, puppetPreview_);
+        p.drawImage(puppetPreviewRect_, displayed(puppetPreview_));
         p.resetTransform();
         p.setOpacity(1);
     }

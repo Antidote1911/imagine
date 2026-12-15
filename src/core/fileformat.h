@@ -9,6 +9,10 @@
 //         puis par tuile : i32 tx, i32 ty, u32 taille compressée, pixels RGBA prémultipliés compressés (zlib)
 //         puis u8 verrous (bits de img::Lock), u8 groupe (1 : groupe, 2 : ouvert, 4 : arrière-plan, 8 : écrêté, 16 : cadre), u32 profondeur (0 : niveau
 //         supérieur ; les enfants d'un groupe sont les calques juste en dessous, d'une profondeur de plus)
+//   COLR  (avant les calques, si le document n'est pas en RVB 8 bits sans profil) u8 mode, u8 profondeur (color.h), profil
+//         ICC (u32 taille, octets), palette (u32 entrées + 1, RVB, i32 entrée transparente), encres de bichromie
+//   LNAT  (après le LAYR d'un calque de ce document) u32 nombre de tuiles, puis par tuile : i32 tx, i32 ty, u32 taille,
+//         valeurs exactes compressées (par couche et par octet, en écarts sur la ligne)
 //   LMSK  (après le LAYR d'un calque qui a un masque de fusion) u8 valeur hors masque, u8 activé, u8 lié,
 //         i32 x, i32 y, u32 nombre de tuiles, puis par tuile : i32 tx, i32 ty, u32 taille, gris zlib (256 × 256)
 //   LSTY  (après le LAYR d'un calque qui a un style de calque) le style (effects.h, encodeStyle)

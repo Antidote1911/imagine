@@ -1,0 +1,19 @@
+// Fichier › Enregistrer sous… et Enregistrer une copie… au format PDF : le document aplati sur du blanc, à sa taille
+// d'impression ; les calques de forme et de texte simples du haut de la pile restent des tracés, et le texte se
+// sélectionne. Un document qui a des plans de travail donne une page par plan (règles de PhotoCraft).
+#pragma once
+
+#include <QByteArray>
+#include <QString>
+#include <QStringList>
+
+namespace img {
+class Document;
+}
+
+struct PdfSaveResult {
+    QByteArray bytes; // vide : error dit pourquoi
+    QString error;
+    QStringList warnings; // ce que le PDF ne garde pas
+};
+PdfSaveResult documentToPdf(const img::Document& doc);

@@ -22,14 +22,30 @@ struct ArtboardPreset {
 const std::vector<ArtboardPreset>& artboardPresets();
 
 // Nouveau plan de travail en haut de la pile ; takeBackground : le premier plan prend l'Arrière-plan (devenu calque
-// ordinaire) s'il le touche. Le canevas s'agrandit ensuite pour le contenir. Rend son rang.
-int makeArtboard(Document& doc, Rect rect, Artboard board, std::string name, bool takeBackground);
+// ordinaire) s'il le touche. Le canevas s'agrandit ensuite pour le contenir (bySteps : growCanvasBySteps). Rend son rang.
+int makeArtboard(Document& doc, Rect rect, Artboard board, std::string name, bool takeBackground, bool bySteps = false);
 // Agrandit le canevas pour contenir tous les plans de travail ; un plan à gauche ou au-dessus décale tout le document
 // d'autant. Rend le décalage.
 std::pair<int, int> fitCanvasToArtboards(Document& doc);
+// Ce qu'Exporter sous écrit d'un document à plans de travail : leur réunion, dans le canevas (qui ne rétrécit jamais) ;
+// vide sans plan, ou s'ils couvrent déjà le canevas
+Rect artboardArea(const Document& doc);
+// Nouveau plan de travail, plan d'après un groupe et calques déplacés hors des plans (layers, leur étendue) : le canevas
+// s'agrandit, du côté où un plan ou un calque dépasse, d'un canevas entier au moins (PhotoCraft)
+std::pair<int, int> growCanvasBySteps(Document& doc, const std::vector<Rect>& layers = {});
+// Plusieurs groupes sélectionnés grisent Plan de travail d'après un groupe (PhotoCraft)
+bool canMakeArtboardFromGroup(const Document& doc);
+// D'après des calques : ni plan de travail ni Arrière-plan, et des calques d'un seul plan de travail au plus
+bool canMakeArtboardFromLayers(const Document& doc);
 // Le plan de travail le plus haut qui contient le point, ou -1 ; celui qui contient le calque i (lui-même), ou -1
 int artboardAt(const Document& doc, double x, double y);
 int artboardOf(const Document& doc, int i);
+// Après un glisser de l'outil Déplacement (PhotoCraft) : chaque calque déplacé (moved, rangs des blocs) rejoint, en haut de
+// sa pile, le plan visible sous son centre ; sinon il reste dans le sien tant qu'il le touche ; sinon il rejoint celui qui
+// tient plus d'un dixième de sa surface, ou le premier niveau. Un plan déplacé prend les calques libres qu'il couvre de plus
+// d'un dixième. Les calques écrêtés suivent leur base ; Tout verrouiller garde un calque, ou ferme un plan. Vrai si un
+// calque a changé de place.
+bool autoNest(Document& doc, const std::vector<int>& moved);
 // Étendue de ce que montre le calque i (un groupe : ses enfants visibles ; un calque de forme ou de remplissage sans
 // forme : son tracé ou le canevas), vide s'il ne montre rien
 Rect shownBounds(const Document& doc, int i);
@@ -37,17 +53,22 @@ Rect shownBounds(const Document& doc, int i);
 // plus loin, au haut du plan le plus haut), ou à l'origine s'il n'y en a pas (PhotoCraft)
 Rect newArtboardRect(const Document& doc, int w, int h);
 // Calque › Nouveau › Plan de travail d'après un groupe : le groupe g devient un plan de travail de premier niveau, à
-// l'étendue de ses calques visibles (ou du canevas, ou à droite du dernier plan), en mode Normal à 100 % ; -1 si g
-// n'est pas un groupe ordinaire
+// l'étendue de ses calques visibles (ou du canevas, ou à droite du dernier plan), en mode Normal à 100 % ; les autres
+// calques de premier niveau sélectionnés y entrent, au-dessus ou au-dessous des siens, et comptent dans l'étendue
+// (PhotoCraft) ; -1 si g n'est pas un groupe ordinaire
 int artboardFromGroup(Document& doc, int g, Artboard board);
 // Calque › Nouveau › Plan de travail d'après des calques… : les calques choisis (hors plans de travail) vont dans un
 // nouveau plan, à leur étendue ou de la taille w × h centrée sur eux (0 : leur étendue) ; -1 en cas d'échec
 int artboardFromLayers(Document& doc, std::string name, int w, int h, Artboard board);
-// Fichier › Exportation › Plans de travail vers fichiers… et vers PDF : le plan b seul, à sa taille. overlapping :
+// Fichier › Exportation › Plans de travail vers fichiers… et en PDF : le plan b seul, à sa taille. overlapping :
 // avec les plans visibles au-dessus de lui qui le chevauchent (sinon son seul contenu) ; background faux : un fond
 // blanc est laissé de côté (le reste du plan est alors transparent), comme PhotoCraft. Pixels RVBA prémultipliés,
 // ligne après ligne, à la taille du plan
 std::vector<uint8_t> renderArtboard(const Document& doc, int b, bool overlapping, bool background);
+// Le plan b en document à calques, pour un export en PSD (PhotoCraft) : son groupe seul, à l'origine, sans couche, ni
+// sélection, ni composition. overlapping : chaque plan visible au-dessus qui le chevauche devient un groupe ordinaire
+// découpé à son rectangle, sur un calque de son fond (backgroundName, « %1 » : le nom du plan)
+Document artboardDocument(const Document& doc, int b, bool overlapping, const std::string& backgroundName);
 // Les noms des fichiers d'export des plans boards (dans cet ordre) : « <préfixe><nom du plan> », sans séparateur ni
 // numéro (PhotoCraft) ; spaceToDash : les espaces deviennent « - » (PNG, JPEG, BMP, Targa, TIFF) ; les caractères
 // qu'un nom de fichier ne peut pas porter deviennent « _ » ; un nom déjà pris par un plan précédent, sans tenir

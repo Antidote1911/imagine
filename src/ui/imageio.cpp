@@ -1,0 +1,442 @@
+#include "imageio.h"
+
+#include "core/gif.h"
+#include "session.h"
+
+#include <QBuffer>
+#include <QColorSpace>
+#include <QCoreApplication>
+#include <QFile>
+#include <QImageReader>
+#include <QImageWriter>
+
+#include <climits>
+#include <cmath>
+#include <cstring>
+#include <map>
+
+namespace imageio {
+
+namespace {
+QString tr(const char* s) { return QCoreApplication::translate("MainWindow", s); }
+
+std::vector<uint8_t> bytesOf(const QByteArray& b) { return {b.begin(), b.end()}; }
+QByteArray arrayOf(const std::vector<uint8_t>& v) { return QByteArray(reinterpret_cast<const char*>(v.data()), static_cast<qsizetype>(v.size())); }
+
+// Ce que l'en-tête d'un PNG dit et que QImage ne garde pas
+struct PngHead {
+    int type = -1; // 0 gris, 2 RVB, 3 palette, 4 gris et alpha, 6 RVBA
+    int depth = 8;
+    QByteArray icc; // bloc iCCP : QImage refuse le profil gris d'un PNG gris avec transparence, qu'il lit en RVB
+    double dpi = 0;
+};
+PngHead pngHead(const QByteArray& b)
+{
+    PngHead h;
+    if (!b.startsWith("\x89PNG") || b.size() < 33) return h;
+    h.depth = static_cast<uchar>(b[24]);
+    h.type = static_cast<uchar>(b[25]);
+    const auto u32 = [&](qsizetype i) { return (static_cast<quint32>(static_cast<uchar>(b[i])) << 24) | static_cast<quint32>(static_cast<uchar>(b[i + 1]) << 16) | static_cast<quint32>(static_cast<uchar>(b[i + 2]) << 8) | static_cast<uchar>(b[i + 3]); };
+    for (qsizetype at = 8; at + 12 <= b.size();) {
+        const qsizetype n = u32(at);
+        const QByteArray kind = b.mid(at + 4, 4);
+        if (n > b.size() - at - 12 || kind == "IDAT") break;
+        if (kind == "iCCP")
+            if (const qsizetype name = b.indexOf('\0', at + 8); name > 0 && name + 2 < at + 8 + n) // qUncompress attend la taille devant, il s'en passe si elle est fausse
+                h.icc = qUncompress(QByteArray("\0\0\x10\0", 4) + b.mid(name + 2, at + 8 + n - name - 2));
+        if (kind == "pHYs" && n == 9 && b[at + 16] == 1) h.dpi = u32(at + 8) * 0.0254;
+        at += n + 12;
+    }
+    return h;
+}
+
+// Densité d'un JPEG (bloc JFIF) ; 0 : non dite
+double jpegDpi(const QByteArray& b)
+{
+    if (b.size() < 20 || !b.startsWith("\xff\xd8") || std::memcmp(b.constData() + 6, "JFIF", 5) != 0) return 0;
+    const int unit = static_cast<uchar>(b[13]), x = static_cast<uchar>(b[14]) << 8 | static_cast<uchar>(b[15]);
+    return unit == 1 ? x : unit == 2 ? x * 2.54 : 0;
+}
+
+// Profil d'un JPEG, en segments APP2 numérotés : Qt ne l'écrit ni ne le rend pour une image en gris
+constexpr char kIccTag[] = "ICC_PROFILE"; // avec son zéro final
+QByteArray jpegIcc(const QByteArray& b)
+{
+    std::map<int, QByteArray> parts;
+    const auto u8 = [&](qsizetype i) { return static_cast<uchar>(b[i]); };
+    for (qsizetype at = 2; at + 4 <= b.size() && u8(at) == 0xff && u8(at + 1) != 0xda;) {
+        if (u8(at + 1) == 0xff) { // remplissage
+            ++at;
+            continue;
+        }
+        const qsizetype n = u8(at + 2) << 8 | u8(at + 3);
+        if (n < 2 || at + 2 + n > b.size()) break;
+        if (u8(at + 1) == 0xe2 && n > 16 && !std::memcmp(b.constData() + at + 4, kIccTag, 12)) parts[u8(at + 16)] = b.mid(at + 18, n - 16);
+        at += 2 + n;
+    }
+    QByteArray out;
+    for (const auto& [i, part] : parts) out += part;
+    return out;
+}
+QByteArray jpegWithIcc(const QByteArray& b, const QByteArray& icc)
+{
+    constexpr qsizetype most = 65535 - 16;
+    const qsizetype count = (icc.size() + most - 1) / most;
+    if (icc.isEmpty() || count > 255 || b.size() < 6) return b;
+    QByteArray seg;
+    for (qsizetype i = 0; i < count; ++i) {
+        const QByteArray part = icc.mid(i * most, most);
+        const qsizetype n = part.size() + 16;
+        for (const qsizetype v : {qsizetype(0xff), qsizetype(0xe2), n >> 8, n & 255}) seg += static_cast<char>(v);
+        seg += QByteArray(kIccTag, 12);
+        seg += static_cast<char>(i + 1);
+        seg += static_cast<char>(count);
+        seg += part;
+    }
+    // Après le bloc JFIF, qui doit rester le premier
+    const bool jfif = static_cast<uchar>(b[3]) == 0xe0;
+    return QByteArray(b).insert(jfif ? 4 + (static_cast<uchar>(b[4]) << 8 | static_cast<uchar>(b[5])) : 2, seg);
+}
+
+// Image de Qt vers l'image à plat du cœur
+bool flatOf(const QImage& source, img::ColorMode mode, img::FlatImage& out)
+{
+    using img::ColorMode;
+    using img::SampleType;
+    const bool deep = source.depth() > 32 || source.format() == QImage::Format_Grayscale16;
+#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
+    if (source.format() == QImage::Format_CMYK8888) {
+        if (!out.allocate(source.width(), source.height(), {ColorMode::Cmyk, SampleType::U8})) return false;
+        for (int y = 0; y < source.height(); ++y) {
+            const uchar* p = source.constScanLine(y);
+            uint8_t* o = out.at(static_cast<size_t>(y) * static_cast<size_t>(out.width));
+            for (int x = 0; x < source.width(); ++x, p += 4, o += 5) {
+                std::memcpy(o, p, 4);
+                o[4] = 255;
+            }
+        }
+        return true;
+    }
+#endif
+    out.alpha = source.hasAlphaChannel();
+    const QImage im = source.convertToFormat(deep ? QImage::Format_RGBA64 : QImage::Format_RGBA8888);
+    const bool gray = mode == ColorMode::Grayscale;
+    if (im.isNull() || !out.allocate(im.width(), im.height(), {mode, deep ? SampleType::U16 : SampleType::U8})) return false;
+    const size_t unit = deep ? 2 : 1;
+    for (int y = 0; y < im.height(); ++y) {
+        const uchar* p = im.constScanLine(y);
+        uint8_t* o = out.at(static_cast<size_t>(y) * static_cast<size_t>(out.width));
+        for (int x = 0; x < im.width(); ++x, p += 4 * unit) {
+            if (gray) {
+                std::memcpy(o, p, unit);
+                std::memcpy(o + unit, p + 3 * unit, unit);
+                o += 2 * unit;
+            } else {
+                std::memcpy(o, p, 4 * unit);
+                o += 4 * unit;
+            }
+        }
+    }
+    return true;
+}
+
+// L'image à plat, prête pour un écrivain de Qt
+QImage imageOf(const img::FlatImage& f)
+{
+    const bool deep = f.format.sample == img::SampleType::U16;
+    const int w = f.width, h = f.height;
+    const auto row = [&](int y) { return f.at(static_cast<size_t>(y) * static_cast<size_t>(w)); };
+    QImage out;
+#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
+    if (f.format.mode == img::ColorMode::Cmyk) {
+        out = QImage(w, h, QImage::Format_CMYK8888);
+        for (int y = 0; y < h && !out.isNull(); ++y)
+            for (int x = 0; x < w; ++x) std::memcpy(out.scanLine(y) + 4 * x, row(y) + 5 * x, 4);
+    } else
+#endif
+        if (f.format.colors() == 1) {
+        out = QImage(w, h, deep ? QImage::Format_Grayscale16 : QImage::Format_Grayscale8);
+        const size_t unit = deep ? 2 : 1;
+        for (int y = 0; y < h && !out.isNull(); ++y) {
+            uchar* o = out.scanLine(y);
+            const uint8_t* p = row(y);
+            for (int x = 0; x < w; ++x, o += unit, p += 2 * unit) std::memcpy(o, p, unit);
+        }
+    } else if (f.format.mode == img::ColorMode::Indexed && f.table && !f.table->colors.empty() && f.table->colors.size() <= 256) {
+        out = QImage(w, h, QImage::Format_Indexed8);
+        const auto& colors = f.table->colors;
+        QList<QRgb> table;
+        for (size_t i = 0; i < colors.size(); ++i) table << qRgba(colors[i][0], colors[i][1], colors[i][2], static_cast<int>(i) == f.table->transparent ? 0 : 255);
+        out.setColorTable(table);
+        // Couleur la plus proche de la table ; l'entrée transparente ne sert qu'aux pixels transparents (PhotoCraft)
+        uint32_t last = 0;
+        int index = -1;
+        for (int y = 0; y < h && !out.isNull(); ++y)
+            for (int x = 0; x < w; ++x) {
+                const uint8_t* p = row(y) + 4 * x;
+                uint32_t v;
+                std::memcpy(&v, p, 4);
+                if (index < 0 || v != last) {
+                    last = v;
+                    if (p[3] < 128 && f.table->transparent >= 0) {
+                        index = f.table->transparent;
+                    } else {
+                        int best = INT_MAX;
+                        for (size_t i = 0; i < colors.size(); ++i) {
+                            if (static_cast<int>(i) == f.table->transparent) continue;
+                            const int r = p[0] - colors[i][0], g = p[1] - colors[i][1], b = p[2] - colors[i][2], d = r * r + g * g + b * b;
+                            if (d < best) {
+                                best = d;
+                                index = static_cast<int>(i);
+                            }
+                        }
+                        index = std::max(index, 0);
+                    }
+                }
+                out.scanLine(y)[x] = static_cast<uchar>(index);
+            }
+    } else {
+        out = QImage(w, h, deep ? (f.alpha ? QImage::Format_RGBA64 : QImage::Format_RGBX64) : f.alpha ? QImage::Format_RGBA8888 : QImage::Format_RGBX8888);
+        for (int y = 0; y < h && !out.isNull(); ++y) std::memcpy(out.scanLine(y), row(y), static_cast<size_t>(w) * (deep ? 8 : 4));
+    }
+    if (f.dpi > 0) {
+        out.setDotsPerMeterX(static_cast<int>(std::lround(f.dpi / 0.0254)));
+        out.setDotsPerMeterY(out.dotsPerMeterX());
+    }
+    return out;
+}
+} // namespace
+
+QStringList readableSuffixes()
+{
+    QStringList out;
+    for (const QByteArray& f : QImageReader::supportedImageFormats()) out << QString::fromLatin1(f).toLower();
+    for (const char* s : {"tif", "tiff", "exr", "hdr"})
+        if (!out.contains(QLatin1String(s))) out << QString::fromLatin1(s);
+    return out;
+}
+
+QStringList writableSuffixes()
+{
+    QStringList out;
+    for (const QByteArray& f : QImageWriter::supportedImageFormats()) out << QString::fromLatin1(f).toLower();
+    for (const char* s : {"tif", "tiff", "exr", "hdr", "gif"})
+        if (!out.contains(QLatin1String(s))) out << QString::fromLatin1(s);
+    return out;
+}
+
+bool read(const QString& path, const QByteArray& wanted, img::Document& doc, QString& error, QImage* shown, QStringList* warnings)
+{
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly)) {
+        error = file.errorString();
+        return false;
+    }
+    const QByteArray data = file.readAll();
+    const std::string background = Session::tr("Arrière-plan").toStdString(), layer = Session::tr("Calque 0").toStdString();
+    const QByteArray format = wanted.toLower();
+    img::FlatImage flat;
+    const std::vector<uint8_t> head = bytesOf(data.first(std::min<qsizetype>(data.size(), 16)));
+    const bool tiff = format.isEmpty() ? img::isTiff(head) : format == "tif" || format == "tiff";
+    const bool exr = format.isEmpty() ? img::isExr(head) : format == "exr";
+    const bool hdr = format.isEmpty() ? img::isHdr(head) : format == "hdr";
+    if (tiff || exr || hdr) {
+        std::string why;
+        const std::vector<uint8_t> all = bytesOf(data);
+        if (!(tiff ? img::decodeTiff(all, flat, why) : exr ? img::decodeExr(all, flat, why) : img::decodeHdr(all, flat, why))) {
+            error = QString::fromStdString(why);
+            return false;
+        }
+        if (warnings)
+            for (const std::string& w : flat.warnings) *warnings << QString::fromStdString(w);
+        doc = img::documentFromFlat(flat, background, layer);
+        return true;
+    }
+
+    QBuffer buffer;
+    buffer.setData(data);
+    buffer.open(QIODevice::ReadOnly);
+    QImageReader reader(&buffer);
+    if (!format.isEmpty()) { // Ouvrir sous : le format choisi, quelle que soit l'extension
+        reader.setFormat(format);
+        reader.setDecideFormatFromContent(false);
+    }
+    reader.setAutoTransform(true); // orientation EXIF
+    const QImage image = reader.read();
+    if (image.isNull()) {
+        error = reader.errorString();
+        return false;
+    }
+    if (shown) *shown = image;
+    const PngHead png = pngHead(data);
+    const bool jpeg = data.startsWith("\xff\xd8");
+    double dpi = png.type >= 0 ? png.dpi : jpeg ? jpegDpi(data) : 0;
+    // Les autres formats : la densité que Qt a lue, sauf celle qu'il met quand le fichier n'en dit rien
+    if (png.type < 0 && !jpeg && image.dotsPerMeterX() != QImage(1, 1, QImage::Format_RGB32).dotsPerMeterX()) dpi = image.dotsPerMeterX() * 0.0254;
+    const QByteArray icc = jpeg ? jpegIcc(data) : png.type < 0 ? image.colorSpace().iccProfile() : png.icc; // un PNG qui n'a que le bloc « sRGB » est sans profil
+
+    // Palette : couleurs indexées, avec sa table (PhotoCraft)
+    std::shared_ptr<img::ColorTable> table;
+    if (!image.colorTable().isEmpty() && png.type != 0 && !jpeg) {
+        table = std::make_shared<img::ColorTable>();
+        const QList<QRgb> colors = image.colorTable();
+        for (qsizetype i = 0; i < colors.size(); ++i) {
+            table->colors.push_back({static_cast<uint8_t>(qRed(colors[i])), static_cast<uint8_t>(qGreen(colors[i])), static_cast<uint8_t>(qBlue(colors[i]))});
+            if (table->transparent < 0 && !qAlpha(colors[i])) table->transparent = static_cast<int>(i);
+        }
+    } else if (data.startsWith("GIF8")) {
+        int w = 0, h = 0, clear = -1;
+        std::vector<uint8_t> indices;
+        std::vector<img::Rgba8> palette;
+        if (img::decodeGif(bytesOf(data), w, h, indices, palette, clear) && !palette.empty()) {
+            table = std::make_shared<img::ColorTable>();
+            for (const img::Rgba8& c : palette) table->colors.push_back({c.r, c.g, c.b});
+            table->transparent = clear;
+        }
+    }
+    const bool gray = png.type == 0 || png.type == 4 || image.format() == QImage::Format_Grayscale8 || image.format() == QImage::Format_Grayscale16;
+    const img::ColorMode mode = table ? img::ColorMode::Indexed : gray ? img::ColorMode::Grayscale : img::ColorMode::Rgb;
+#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
+    const bool cmyk = image.format() == QImage::Format_CMYK8888;
+#else
+    const bool cmyk = false;
+#endif
+    if (image.depth() <= 32 && !gray && !cmyk && image.format() != QImage::Format_BGR30 && image.format() != QImage::Format_RGB30 && image.format() != QImage::Format_A2RGB30_Premultiplied && image.format() != QImage::Format_A2BGR30_Premultiplied) {
+        doc = Session::documentFromImage(image); // RVB 8 bits : le chemin de toujours
+        doc.color.format.mode = mode;
+        doc.color.table = table;
+        if (!icc.isEmpty())
+            if (const img::IccProfilePtr p = img::IccProfile::parse(bytesOf(icc)); p && p->space() == img::IccSpace::Rgb) doc.color.setProfile(p);
+        if (dpi > 0) doc.resolution = dpi;
+        return true;
+    }
+    if (!flatOf(image, mode, flat)) {
+        error = tr("Image trop grande.");
+        return false;
+    }
+    flat.icc = bytesOf(icc);
+    flat.dpi = dpi;
+    doc = img::documentFromFlat(flat, background, layer);
+    return true;
+}
+
+QByteArray write(const img::Document& doc, const QString& suffix, const WriteOptions& options, QString& error)
+{
+    img::FileTraits t;
+    const bool tiff = suffix == QLatin1String("tif") || suffix == QLatin1String("tiff"), exr = suffix == QLatin1String("exr"), hdr = suffix == QLatin1String("hdr");
+    const bool png = suffix == QLatin1String("png"), jpeg = suffix == QLatin1String("jpg") || suffix == QLatin1String("jpeg"), bmp = suffix == QLatin1String("bmp"), gif = suffix == QLatin1String("gif");
+    if (tiff) t.cmyk = t.lab = t.deep16 = t.deep32 = true;
+    if (exr || hdr) t.linear = true;
+    if (hdr || jpeg || bmp) t.alpha = false;
+    if (png) t.deep16 = true;
+    if (png || bmp || gif) t.palette = true;
+    if (bmp || gif) t.icc = false;
+#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
+    if (jpeg) t.cmyk = true;
+#endif
+    img::FlatImage flat = img::forFile(doc, t);
+    if (!options.embed) flat.icc.clear();
+    if (flat.px.empty()) {
+        error = tr("Image trop grande.");
+        return {};
+    }
+    std::vector<uint8_t> bytes;
+    if (tiff) bytes = img::encodeTiff(flat, options.tiff);
+    if (exr) bytes = img::encodeExr(flat);
+    if (hdr) bytes = img::encodeHdr(flat);
+    if (png && flat.format.colors() == 1 && flat.alpha) bytes = img::encodeGrayAlphaPng(flat);
+    if (tiff || exr || hdr || !bytes.empty()) {
+        if (bytes.empty()) error = tr("Image trop grande.");
+        return arrayOf(bytes);
+    }
+    QImage image = imageOf(flat);
+    if (image.isNull()) {
+        error = tr("Image trop grande.");
+        return {};
+    }
+    if (gif) {
+        if (image.format() != QImage::Format_Indexed8) image = image.convertToFormat(QImage::Format_ARGB32).convertToFormat(QImage::Format_Indexed8, Qt::DiffuseDither);
+        std::vector<img::Rgba8> palette;
+        int clear = -1;
+        for (const QRgb c : image.colorTable()) {
+            if (clear < 0 && qAlpha(c) < 128) clear = static_cast<int>(palette.size());
+            palette.push_back({static_cast<uint8_t>(qRed(c)), static_cast<uint8_t>(qGreen(c)), static_cast<uint8_t>(qBlue(c)), 255});
+        }
+        std::vector<uint8_t> indices;
+        for (int y = 0; y < image.height(); ++y) indices.insert(indices.end(), image.constScanLine(y), image.constScanLine(y) + image.width());
+        return arrayOf(img::encodeGif(image.width(), image.height(), indices, palette, clear));
+    }
+    if (!flat.icc.empty() && !jpeg) tag(image, img::IccProfile::parse(flat.icc));
+    QByteArray out;
+    QBuffer buffer(&out);
+    buffer.open(QIODevice::WriteOnly);
+    QImageWriter writer(&buffer, jpeg ? "jpeg" : suffix.toLatin1());
+    if (jpeg || suffix == QLatin1String("webp")) writer.setQuality(options.quality);
+    if (!options.comment.isEmpty()) writer.setText(QStringLiteral("Copyright"), options.comment);
+    if (!writer.write(image)) {
+        error = writer.errorString();
+        return {};
+    }
+    return jpeg ? jpegWithIcc(out, arrayOf(flat.icc)) : out;
+}
+
+QByteArray writeImage(const QImage& image, const img::IccProfilePtr& profile, const QString& suffix, const WriteOptions& options, QString& error)
+{
+    img::Document doc = Session::documentFromImage(image);
+    if (profile && profile->space() == img::IccSpace::Rgb) doc.color.setProfile(profile);
+    if (profile && profile->space() == img::IccSpace::Gray) { // nombres de gris : le fichier reste en gris
+        doc.color.format.mode = img::ColorMode::Grayscale;
+        doc.color.setProfile(profile);
+        img::settle(doc, nullptr);
+    }
+    return write(doc, suffix, options, error);
+}
+
+img::IccProfilePtr shownProfile(const img::Document& doc)
+{
+    using img::ColorMode;
+    const ColorMode m = doc.color.format.mode;
+    // CMJN, Lab et bichromie sont montrés en sRVB ; le 32 bits linéaire est déjà encodé comme lui
+    if (m == ColorMode::Cmyk || m == ColorMode::Lab || m == ColorMode::Duotone || linearLight(doc.color.format)) return nullptr;
+    if (!doc.color.profile) return nullptr;
+    const img::IccSpace space = doc.color.profile->space();
+    return space == (img::colorChannels(m) == 1 ? img::IccSpace::Gray : img::IccSpace::Rgb) ? doc.color.profile : nullptr;
+}
+
+void convertToSrgb(QImage& image, const img::IccProfilePtr& profile)
+{
+    const img::IccProfilePtr srgb = img::IccProfile::builtin("srgb");
+    if (!profile || profile->hash() == srgb->hash()) return;
+    const bool gray = profile->space() == img::IccSpace::Gray;
+    const img::ColorTransformPtr t = gray ? img::ColorTransform::make(profile, srgb, img::RenderingIntent::RelativeColorimetric, false) : img::ColorTransform::make(profile, srgb, img::RenderingIntent::Perceptual, true);
+    if (!t) return;
+    const bool alpha = image.hasAlphaChannel();
+    image = image.convertToFormat(QImage::Format_RGBA8888);
+    uint32_t last = 0;
+    uint8_t value[3] = {};
+    bool have = false;
+    for (int y = 0; y < image.height(); ++y)
+        for (uchar *p = image.scanLine(y), *end = p + image.width() * 4; p < end; p += 4) {
+            uint32_t v = 0;
+            std::memcpy(&v, p, 3);
+            if (!have || v != last) {
+                const float in[4] = {p[0] / 255.f, p[1] / 255.f, p[2] / 255.f, 0};
+                float out[4] = {};
+                t->fast(in, out);
+                for (int c = 0; c < 3; ++c) value[c] = static_cast<uint8_t>(std::clamp(out[c], 0.f, 1.f) * 255.f + 0.5f);
+                last = v;
+                have = true;
+            }
+            std::memcpy(p, value, 3);
+        }
+    if (!alpha) image.reinterpretAsFormat(QImage::Format_RGBX8888);
+}
+
+void tag(QImage& image, const img::IccProfilePtr& profile)
+{
+    if (!profile) return;
+    const QColorSpace space = QColorSpace::fromIccProfile(arrayOf(profile->bytes()));
+    image.setColorSpace(space);
+}
+
+} // namespace imageio

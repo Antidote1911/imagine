@@ -58,16 +58,19 @@ Préférences › Interface › Langue de l'interface, puis relancez Imagine.
 
 ## Formats de fichiers
 
-- **Ouvrir** : les formats d'image courants, dont PNG, JPEG, WebP, TIFF, BMP et GIF.
-- **Enregistrer votre travail** : le format `.imagine` garde les calques, les masques et les sélections.
-- **Enregistrer une image finie** : PNG, JPEG, WebP, TIFF ou BMP, avec les calques aplatis.
+- **Ouvrir** : les formats d'image courants, dont PNG, JPEG, WebP, TIFF, BMP, GIF, OpenEXR, HDR et PDF, et les fichiers Photoshop (PSD).
+- **Enregistrer votre travail** : le format `.imagine` garde les calques, les masques et les sélections. Vous pouvez aussi
+  enregistrer en PSD.
+- **Enregistrer une image finie** : PNG, JPEG, WebP, TIFF, BMP ou PDF, avec les calques aplatis.
 
 ## Bon à savoir
 
 Imagine est encore jeune. Avant de commencer, notez que :
 
-- les fichiers Photoshop (PSD) et les fichiers RAW des appareils photo ne sont pas encore pris en charge ;
-- les images se modifient en RVB, 8 bits par couche ; les modes CMJN et 16 bits ne sont pas disponibles ;
+- la prise en charge des PSD est récente : gardez une copie de vos fichiers d'origine. Les fichiers RAW des appareils
+  photo ne s'ouvrent pas encore ;
+- les images CMJN, Lab, 16 et 32 bits se modifient, mais certains filtres et outils de retouche calculent encore en
+  8 bits ;
 - les commandes qui ne sont pas encore prêtes apparaissent grisées dans les menus.
 
 ## Modules externes

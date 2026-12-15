@@ -6,20 +6,29 @@
 
 #include <QWidget>
 
+#include <functional>
+
 class ColorWell : public QWidget {
     Q_OBJECT
 public:
     explicit ColorWell(ToolState* tools, QWidget* parent = nullptr);
     QSize sizeHint() const override { return {44, 44}; }
 
+    // Panneau Couleur : rend vrai si l'arrière-plan est la couleur modifiée. Le carré modifié est encadré, un clic sur
+    // l'autre le choisit, un clic sur le carré modifié ouvre le sélecteur. Vide (barre d'outils) : toujours le sélecteur.
+    std::function<bool()> editing;
+
 signals:
     void changed();
+    void editRequested(bool background);
 
 protected:
+    bool event(QEvent*) override;
     void paintEvent(QPaintEvent*) override;
     void mousePressEvent(QMouseEvent*) override;
 
 private:
+    bool sampling() const;
     QRect foregroundRect() const { return {2, 2, 24, 24}; }
     QRect backgroundRect() const { return {16, 16, 24, 24}; }
     QRect swapRect() const { return {28, 0, 14, 14}; }

@@ -72,6 +72,7 @@ public:
     bool insertStop();           // boîte « Enregistrer un point d'arrêt »
     void clearAll();
     void resetActions(bool append);
+    void setSets(std::vector<img::ActionSet> sets); // remplace la liste, l'enregistre et la montre
     bool loadActions(const QString& path, bool replace);
     bool saveActions(const QString& path, int set) const;
     void setButtonMode(bool on);
@@ -82,7 +83,10 @@ public:
     Speed speed() const { return speed_; }
     int pauseSeconds() const { return pauseSeconds_; }
 
-    static std::vector<img::ActionSet> defaultSets();
+    static std::vector<img::ActionSet> defaultSets(); // l'ensemble vide du premier lancement
+    // « Réinitialiser les actions » : les ensembles livrés avec PhotoCraft (sans ses modes de couleurs)
+    std::vector<img::ActionSet> libraryDefaults() const;
+    std::function<QString(const QString& id)> commandLabel; // libellé de menu d'une commande
     // Relevé et réglage des champs d'une boîte (ordre de création ; boutons à cocher, listes, champs numériques, textes)
     static void captureDialog(QDialog* d, std::vector<std::string>& values, std::vector<std::string>& details);
     static void applyDialog(QDialog* d, const std::vector<std::string>& values);
@@ -128,5 +132,7 @@ private:
     QString insertId_, insertText_;
     Speed speed_ = Speed::Accelerated;
     int pauseSeconds_ = 1;
-    QSet<QString> expanded_; // lignes ouvertes (ensembles et actions), gardées d'une mise à jour à l'autre
+    void rememberSet(int set, bool collapsed); // replie ou ouvre un ensemble, et le retient
+    QStringList collapsed_; // noms des ensembles repliés
+    QSet<QString> expanded_; // actions ouvertes, gardées d'une mise à jour à l'autre
 };

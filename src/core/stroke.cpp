@@ -261,8 +261,10 @@ std::vector<float> strokeCoverage(const Path& path, const ShapeStroke& s, Rect r
 {
     std::vector<float> none(static_cast<size_t>(std::max(r.w, 0)) * static_cast<size_t>(std::max(r.h, 0)), 0.0f);
     if (r.empty() || !(s.width > 0) || path.empty()) return none;
-    // Intérieur et Extérieur : un trait deux fois plus large, gardé d'un seul côté du tracé
-    const double h = s.align == StrokeAlign::Center ? s.width / 2.0 : s.width;
+    // Intérieur et Extérieur : un trait deux fois plus large, gardé d'un seul côté du tracé ; un tracé ouvert n'a pas
+    // de côtés, son trait reste centré (PhotoCraft, CompiledShape)
+    const bool sided = s.align != StrokeAlign::Center && std::all_of(path.subpaths.begin(), path.subpaths.end(), [](const Subpath& sp) { return sp.closed; });
+    const double h = sided ? s.width : s.width / 2.0;
     std::vector<double> pattern;
     for (float d : s.dashes) pattern.push_back(std::max(0.0, static_cast<double>(d)) * s.width);
     const bool dashedLine = !pattern.empty() && std::any_of(pattern.begin(), pattern.end(), [](double v) { return v > 0; });
@@ -278,7 +280,7 @@ std::vector<float> strokeCoverage(const Path& path, const ShapeStroke& s, Rect r
         for (const Poly& d : dashed(pts, sp.closed, pattern, s.dashOffset * s.width)) strokePolyline(polys, d, false, h, s);
     }
     std::vector<float> cov = polygonsCoverage(polys, r);
-    if (s.align == StrokeAlign::Center) return cov;
+    if (!sided) return cov;
     const std::vector<float> fill = pathCoverage(path, r);
     for (size_t i = 0; i < cov.size(); ++i) cov[i] *= s.align == StrokeAlign::Inside ? fill[i] : 1 - fill[i];
     return cov;

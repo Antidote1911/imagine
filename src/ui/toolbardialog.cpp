@@ -1,12 +1,21 @@
 #include "toolbardialog.h"
 
 #include "icons.h"
+#include "core/toolbarpreset.h"
 
+#include <QDir>
 #include <QDropEvent>
+#include <QFile>
+#include <QFileDialog>
 #include <QGridLayout>
 #include <QHBoxLayout>
+#include <QHeaderView>
 #include <QLabel>
+#include <QMessageBox>
 #include <QPushButton>
+#include <QSaveFile>
+#include <QSettings>
+#include <QSignalBlocker>
 #include <QTimer>
 #include <QTreeWidget>
 #include <QVBoxLayout>
@@ -18,7 +27,12 @@ class ToolTree : public QTreeWidget {
 public:
     explicit ToolTree(std::function<void()> dropped) : dropped_(std::move(dropped))
     {
+        setColumnCount(2); // l'outil, sa lettre
         setHeaderHidden(true);
+        header()->setStretchLastSection(false);
+        header()->setSectionResizeMode(0, QHeaderView::Stretch);
+        header()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
+        setEditTriggers(QAbstractItemView::NoEditTriggers);
         setDragDropMode(QAbstractItemView::DragDrop);
         setDefaultDropAction(Qt::MoveAction);
         setSelectionMode(QAbstractItemView::ExtendedSelection);
@@ -37,14 +51,13 @@ private:
     std::function<void()> dropped_;
 };
 
-QTreeWidgetItem* toolItem(Tool t)
+QTreeWidgetItem* toolItem(Tool t, char key)
 {
-    auto* item = new QTreeWidgetItem({toolName(t)});
-    const ToolInfo& info = toolInfo(t);
-    item->setIcon(0, icons::get(QLatin1String(info.icon)));
-    if (info.key) item->setText(0, QStringLiteral("%1    %2").arg(toolName(t)).arg(QLatin1Char(info.key)));
+    auto* item = new QTreeWidgetItem({toolName(t), QString(QLatin1Char(key ? key : '-'))}); // « - » : outil sans lettre
+    item->setIcon(0, icons::get(QLatin1String(toolInfo(t).icon)));
+    item->setToolTip(1, ToolbarDialog::tr("Double-cliquez pour modifier la lettre"));
     item->setData(0, Qt::UserRole, static_cast<int>(t));
-    item->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsDragEnabled | Qt::ItemIsDropEnabled);
+    item->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsDragEnabled | Qt::ItemIsDropEnabled | Qt::ItemIsEditable);
     return item;
 }
 
@@ -88,8 +101,38 @@ ToolbarDialog::ToolbarDialog(const ToolbarLayout& layout, QWidget* parent) : QDi
     clear->setObjectName(QStringLiteral("toolbarClear"));
     auto* savePreset = new QPushButton(tr("Enregistrer le paramètre prédéfini…"));
     auto* loadPreset = new QPushButton(tr("Charger le paramètre prédéfini…"));
-    savePreset->setEnabled(false); // pas encore fait
-    loadPreset->setEnabled(false);
+    connect(savePreset, &QPushButton::clicked, this, [this] {
+        const QString dir = QSettings().value(QStringLiteral("toolbar/presetDir")).toString();
+        QString file = QFileDialog::getSaveFileName(this, tr("Enregistrer le paramètre prédéfini"), QDir(dir).filePath(tr("Barre d'outils") + QStringLiteral(".tbr")),
+                                                    tr("Barre d'outils (*.tbr)"));
+        if (file.isEmpty()) return;
+        if (!file.endsWith(QLatin1String(".tbr"), Qt::CaseInsensitive)) file += QStringLiteral(".tbr");
+        QSettings().setValue(QStringLiteral("toolbar/presetDir"), QFileInfo(file).path());
+        if (!this->savePreset(file)) QMessageBox::warning(this, windowTitle(), tr("Impossible d'enregistrer « %1 ».").arg(QFileInfo(file).fileName()));
+    });
+    connect(loadPreset, &QPushButton::clicked, this, [this] {
+        const QString file = QFileDialog::getOpenFileName(this, tr("Charger le paramètre prédéfini"), QSettings().value(QStringLiteral("toolbar/presetDir")).toString(),
+                                                          tr("Barre d'outils (*.tbr)"));
+        if (file.isEmpty()) return;
+        QSettings().setValue(QStringLiteral("toolbar/presetDir"), QFileInfo(file).path());
+        if (!this->loadPreset(file)) QMessageBox::warning(this, windowTitle(), tr("Impossible de lire « %1 ».").arg(QFileInfo(file).fileName()));
+    });
+    for (const auto& group : toolGroups())
+        for (Tool t : group) letters_[t] = toolKey(t);
+    for (QTreeWidget* list : {bar_, extras_}) {
+        connect(list, &QTreeWidget::itemDoubleClicked, list, [list](QTreeWidgetItem* item, int column) {
+            if (column == 1) list->editItem(item, 1);
+        });
+        connect(list, &QTreeWidget::itemChanged, this, [this, list](QTreeWidgetItem* item, int column) {
+            if (column != 1) return;
+            const Tool t = static_cast<Tool>(item->data(0, Qt::UserRole).toInt());
+            const QString text = item->text(1).trimmed();
+            const QString error = text == QLatin1String("-") ? QString() : setLetter(t, text);
+            const QSignalBlocker b(list);
+            item->setText(1, QString(QLatin1Char(letters_[t] ? letters_[t] : '-')));
+            if (!error.isEmpty()) QMessageBox::warning(this, windowTitle(), error);
+        });
+    }
     for (QPushButton* b : {done, cancel, restore, clear, savePreset, loadPreset}) buttons->addWidget(b);
     buttons->addStretch();
     row->addLayout(buttons);
@@ -113,12 +156,12 @@ void ToolbarDialog::setToolbarLayout(const ToolbarLayout& layout)
     extras_->clear();
     for (const auto& group : layout.groups) {
         if (group.empty()) continue;
-        QTreeWidgetItem* top = toolItem(group.front());
-        for (size_t i = 1; i < group.size(); ++i) top->addChild(toolItem(group[i]));
+        QTreeWidgetItem* top = toolItem(group.front(), letters_.at(group.front()));
+        for (size_t i = 1; i < group.size(); ++i) top->addChild(toolItem(group[i], letters_.at(group[i])));
         bar_->addTopLevelItem(top);
         top->setExpanded(true);
     }
-    for (Tool t : layout.extras) extras_->addTopLevelItem(toolItem(t));
+    for (Tool t : layout.extras) extras_->addTopLevelItem(toolItem(t, letters_.at(t)));
 }
 
 ToolbarLayout ToolbarDialog::toolbarLayout() const
@@ -134,3 +177,73 @@ ToolbarLayout ToolbarDialog::toolbarLayout() const
 }
 
 void ToolbarDialog::normalize() { setToolbarLayout(toolbarLayout()); }
+
+QString ToolbarDialog::setLetter(Tool tool, const QString& text)
+{
+    if (text.isEmpty()) {
+        letters_[tool] = 0;
+        return {};
+    }
+    const QChar c = text[0].toUpper();
+    if (text.size() != 1 || c < QLatin1Char('A') || c > QLatin1Char('Z'))
+        return tr("« %1 » n'est pas un raccourci valable. Seules les lettres de A à Z servent aux outils.").arg(text);
+    const char key = c.toLatin1();
+    const QString holder = taken.contains(key) ? taken.value(key) : fixedLetterCommand(key);
+    if (!holder.isEmpty()) return tr("Le raccourci « %1 » est déjà utilisé par %2.").arg(c).arg(holder);
+    letters_[tool] = key;
+    return {};
+}
+
+bool ToolbarDialog::savePreset(const QString& file) const
+{
+    const ToolbarLayout l = toolbarLayout();
+    const auto tool = [this](Tool t) {
+        img::ToolbarPreset::Tool out;
+        std::copy_n(toolFileKey(t), 4, out.key.begin());
+        if (const char key = letters_.at(t)) out.letter = std::string(1, key);
+        return out;
+    };
+    img::ToolbarPreset p;
+    for (const auto& g : l.groups) {
+        auto& group = p.toolbar.emplace_back();
+        for (Tool t : g) group.push_back(tool(t));
+    }
+    for (Tool t : l.extras) p.extras.push_back({tool(t)});
+    const std::vector<uint8_t> bytes = img::encodeToolbarPreset(p);
+    QSaveFile f(file);
+    return f.open(QIODevice::WriteOnly) && f.write(reinterpret_cast<const char*>(bytes.data()), static_cast<qint64>(bytes.size())) == static_cast<qint64>(bytes.size()) && f.commit();
+}
+
+bool ToolbarDialog::loadPreset(const QString& file)
+{
+    QFile f(file);
+    if (!f.open(QIODevice::ReadOnly) || f.size() > static_cast<qint64>(img::kToolbarPresetMax)) return false;
+    const QByteArray bytes = f.readAll();
+    img::ToolbarPreset p;
+    if (!img::decodeToolbarPreset(reinterpret_cast<const uint8_t*>(bytes.constData()), static_cast<size_t>(bytes.size()), p)) return false;
+    // Un outil inconnu est passé, un outil répété garde sa première place ; un raccourci qui n'est pas une lettre laisse
+    // la lettre de l'outil. Les outils que le fichier ne nomme pas vont dans les outils supplémentaires (PhotoCraft)
+    ToolbarLayout l;
+    std::map<Tool, bool> seen;
+    const auto take = [&](const img::ToolbarPreset::Tool& entry, std::vector<Tool>& out) {
+        const auto t = toolOfFileKey(std::string(entry.key.data(), 4));
+        if (!t || seen[*t]) return;
+        seen[*t] = true;
+        out.push_back(*t);
+        if (!entry.letter || entry.letter->empty()) letters_[*t] = 0;
+        else if (const QChar c = QLatin1Char((*entry.letter)[0]); entry.letter->size() == 1 && c.toUpper() >= QLatin1Char('A') && c.toUpper() <= QLatin1Char('Z'))
+            letters_[*t] = c.toUpper().toLatin1();
+    };
+    for (const auto& g : p.toolbar) {
+        std::vector<Tool> group;
+        for (const auto& t : g) take(t, group);
+        if (!group.empty()) l.groups.push_back(std::move(group));
+    }
+    for (const auto& g : p.extras)
+        for (const auto& t : g) take(t, l.extras);
+    for (const auto& group : toolGroups())
+        for (Tool t : group)
+            if (!seen[t]) l.extras.push_back(t);
+    setToolbarLayout(l);
+    return true;
+}

@@ -14,6 +14,7 @@
 #include <QGroupBox>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMessageBox>
 #include <QRadioButton>
 #include <QSpinBox>
 #include <QStandardItemModel>
@@ -61,6 +62,24 @@ std::optional<QString> askPathName(QWidget* parent, const QString& title, const 
     form->addRow(okCancel(dlg));
     if (dlg.exec() != QDialog::Accepted || edit->text().trimmed().isEmpty()) return std::nullopt;
     return edit->text().trimmed();
+}
+
+std::optional<QString> askShapeName(QWidget* parent, const QString& name)
+{
+    QDialog dlg(parent);
+    dlg.setWindowTitle(QObject::tr("Nom de la forme"));
+    auto* form = new QFormLayout(&dlg);
+    auto* edit = new QLineEdit(name);
+    edit->setMaxLength(240);
+    edit->setObjectName(QStringLiteral("shapeName"));
+    edit->selectAll();
+    form->addRow(QObject::tr("Nom :"), edit);
+    form->addRow(okCancel(dlg));
+    while (dlg.exec() == QDialog::Accepted) {
+        if (!edit->text().trimmed().isEmpty()) return edit->text();
+        QMessageBox::warning(&dlg, QObject::tr("Nom de la forme"), QObject::tr("Vous devez donner un nom à la forme."));
+    }
+    return std::nullopt;
 }
 
 std::optional<PathSelectionChoice> askPathSelection(QWidget* parent, const PathSelectionChoice& last, bool hasSelection)
@@ -220,7 +239,7 @@ std::optional<ShapeSizeChoice> askShapeSize(QWidget* parent, int kind, const Sha
         sp->setValue(v);
         return sp;
     };
-    auto* width = field(QStringLiteral("shapeWidth"), last.width, 1, 300000, QObject::tr(" px"));
+    auto* width = field(QStringLiteral("shapeWidth"), last.width, kind == 0 ? 0 : 1, 300000, QObject::tr(" px"));
     auto* height = field(QStringLiteral("shapeHeight"), last.height, 1, 300000, QObject::tr(" px"));
     form->addRow(QObject::tr("Largeur :"), width);
     form->addRow(QObject::tr("Hauteur :"), height);

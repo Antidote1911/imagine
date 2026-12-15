@@ -31,6 +31,8 @@ public:
     explicit PropertiesPanel(CommandLookup commands, QWidget* parent = nullptr);
     void setSession(Session* s); // et rafraîchit
     void refresh();
+    void transformStateChanged(); // champs lus seulement pendant une transformation
+    void setTransformBox(const std::optional<QRectF>& box); // cadre montré à la place des limites, champs grisés
     // Construit dans host les commandes du calque de réglage index (la boîte du réglage, sans OK ni Annuler)
     using AdjustmentEditor = std::function<void(QWidget* host, int index)>;
     void setAdjustmentEditor(AdjustmentEditor e) { adjustmentEditor_ = std::move(e); }
@@ -50,6 +52,7 @@ private:
     void layerBody(QVBoxLayout* v);
     void maskBody(QVBoxLayout* v);
     void vectorMaskSection(QVBoxLayout* v);
+    void frameSection(QVBoxLayout* v, int frame);    // Cadre : taille, position, image, ajustements
     void shapeAppearance(QVBoxLayout* v, int index); // Aspect d'un calque de forme : fond, contour
     void maskSliders(QVBoxLayout* sec, const QString& prefix, float density, float feather, bool enabled,
                      const std::function<void(float, float, bool)>& set);
@@ -66,6 +69,7 @@ private:
     QLabel* icon_ = nullptr;
     bool linked_ = true; // L et H liés
     bool rebuilding_ = false;
+    bool transformBox_ = false;
     AdjustmentEditor adjustmentEditor_;
     QPointer<AdjustDialog> editor_;      // commandes du calque de réglage montré
     QPointer<Session> editorSession_;

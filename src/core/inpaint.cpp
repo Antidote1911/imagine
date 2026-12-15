@@ -1,6 +1,7 @@
 #include "inpaint.h"
 
 #include "heal.h"
+#include "parallel.h"
 
 #include <algorithm>
 #include <cmath>
@@ -10,8 +11,6 @@ namespace img {
 
 namespace {
 
-constexpr int kR = 3;               // rayon des pièces (7 × 7)
-constexpr int kPatch = 2 * kR + 1;
 constexpr int kEmIters = 10, kMinEmIters = 3, kPmIters = 2;
 constexpr int kRefineExtent = 192;  // au-delà, un niveau fin ne fait qu'affiner
 
@@ -33,6 +32,8 @@ struct Level {
     int w = 0, h = 0;
     std::vector<float> img;
     std::vector<uint8_t> hole;
+    std::vector<uint8_t> barred; // connu mais à ne pas recopier (vide : aucun)
+    bool isBarred(size_t i) const { return !barred.empty() && barred[i]; }
 };
 
 struct Box {
@@ -64,6 +65,7 @@ Level downsample(const Level& l, int ch)
     d.h = (l.h + 1) / 2;
     d.img.assign(static_cast<size_t>(d.w) * d.h * ch, 0.0f);
     d.hole.assign(static_cast<size_t>(d.w) * d.h, 0);
+    if (!l.barred.empty()) d.barred.assign(d.hole.size(), 0);
     for (int y = 0; y < d.h; ++y)
         for (int x = 0; x < d.w; ++x) {
             const size_t o = static_cast<size_t>(y) * d.w + x;
@@ -77,6 +79,7 @@ Level downsample(const Level& l, int ch)
                     hole = true;
                     continue;
                 }
+                if (l.isBarred(si)) d.barred[o] = 1;
                 for (int c = 0; c < ch; ++c) d.img[o * ch + c] += l.img[si * ch + c];
                 n += 1;
             }
@@ -87,9 +90,32 @@ Level downsample(const Level& l, int ch)
     return d;
 }
 
+// Au-dessous de cet écart type, une pièce est plate pour fitChannel (environ 5 niveaux sur 255)
+constexpr float kFlat = 0.02f;
+constexpr int kMaxCh = 8;
+
+// Gain et décalage d'un canal d'après les sommes de la cible (t, t²) et de la source (s, s²) sur n pixels
+std::pair<float, float> fitChannel(const ColorFit& a, float n, float st, float stt, float ss, float sss)
+{
+    const float mt = st / n, ms = ss / n;
+    const float vt = std::max(stt / n - mt * mt, 0.0f), vs = std::max(sss / n - ms * ms, 0.0f);
+    float lo = a.gainLo, hi = a.gainHi;
+    // Deux pièces presque plates de couleur voisine : on accorde d'abord les moyennes
+    if (std::max(vt, vs) < kFlat * kFlat && std::abs(mt - ms) <= a.bias && ms > 1e-6f) {
+        const float glo = (mt - a.bias) / ms, ghi = (mt + a.bias) / ms;
+        if (std::max(glo, lo) <= std::min(ghi, hi)) {
+            lo = std::max(glo, lo);
+            hi = std::min(ghi, hi);
+        }
+    }
+    const float g = std::clamp(vs > 1e-10f ? std::sqrt(vt / vs) : 1.0f, lo, hi);
+    return {g, std::clamp(mt - g * ms, -a.bias, a.bias)};
+}
+
 // Solveur d'un niveau : correspondances (NNF) des centres cibles vers des centres sources
 struct Solver {
-    const int w, h, ch;
+    const int w, h, ch, kR, kPatch;
+    const ColorFit fit;
     std::vector<float>& img;
     const std::vector<uint8_t>& hole;
     Box tb;                         // centres cibles possibles (trou agrandi de kR)
@@ -97,20 +123,25 @@ struct Solver {
     std::vector<std::pair<int, int>> sources;
     std::vector<uint8_t> target;    // par case de tb : sa pièce touche le trou
 
-    Solver(int w_, int h_, int ch_, std::vector<float>& img_, const std::vector<uint8_t>& hole_, Box hb)
-        : w(w_), h(h_), ch(ch_), img(img_), hole(hole_)
+    Solver(Level& l, int ch_, Box hb, const CompleteOptions& o)
+        : w(l.w), h(l.h), ch(ch_), kR(o.radius), kPatch(2 * o.radius + 1), fit(o.fit), img(l.img), hole(l.hole)
     {
         tb = {std::max(hb.x0 - kR, 0), std::max(hb.y0 - kR, 0), std::min(hb.x1 + kR, w), std::min(hb.y1 + kR, h)};
-        // Table intégrale du trou
-        std::vector<uint32_t> s(static_cast<size_t>(w + 1) * (h + 1), 0);
-        for (int y = 0; y < h; ++y) {
-            uint32_t row = 0;
-            for (int x = 0; x < w; ++x) {
-                row += hole[static_cast<size_t>(y) * w + x];
-                s[static_cast<size_t>(y + 1) * (w + 1) + x + 1] = s[static_cast<size_t>(y) * (w + 1) + x + 1] + row;
+        // Tables intégrales : le trou, et ce qui ne se recopie pas (le trou et les pixels interdits)
+        const auto integral = [&](auto&& marked) {
+            std::vector<uint32_t> s(static_cast<size_t>(w + 1) * (h + 1), 0);
+            for (int y = 0; y < h; ++y) {
+                uint32_t row = 0;
+                for (int x = 0; x < w; ++x) {
+                    row += marked(static_cast<size_t>(y) * w + x);
+                    s[static_cast<size_t>(y + 1) * (w + 1) + x + 1] = s[static_cast<size_t>(y) * (w + 1) + x + 1] + row;
+                }
             }
-        }
-        const auto count = [&](int x0, int y0, int x1, int y1) {
+            return s;
+        };
+        const std::vector<uint32_t> holes = integral([&](size_t i) { return hole[i] ? 1u : 0u; });
+        const std::vector<uint32_t> uncopied = l.barred.empty() ? holes : integral([&](size_t i) { return hole[i] || l.barred[i] ? 1u : 0u; });
+        const auto count = [&](const std::vector<uint32_t>& s, int x0, int y0, int x1, int y1) {
             x0 = std::max(x0, 0), y0 = std::max(y0, 0), x1 = std::min(x1, w), y1 = std::min(y1, h);
             if (x1 <= x0 || y1 <= y0) return 0u;
             const size_t w1 = static_cast<size_t>(w) + 1;
@@ -119,20 +150,21 @@ struct Solver {
         valid.assign(static_cast<size_t>(w) * h, 0);
         for (int y = kR; y < h - kR; ++y)
             for (int x = kR; x < w - kR; ++x)
-                if (count(x - kR, y - kR, x + kR + 1, y + kR + 1) == 0) {
+                if (count(uncopied, x - kR, y - kR, x + kR + 1, y + kR + 1) == 0) {
                     valid[static_cast<size_t>(y) * w + x] = 1;
                     sources.emplace_back(x, y);
                 }
         target.assign(static_cast<size_t>(tb.width()) * tb.height(), 0);
         for (int y = tb.y0; y < tb.y1; ++y)
             for (int x = tb.x0; x < tb.x1; ++x)
-                target[static_cast<size_t>(y - tb.y0) * tb.width() + (x - tb.x0)] = count(x - kR, y - kR, x + kR + 1, y + kR + 1) > 0;
+                target[static_cast<size_t>(y - tb.y0) * tb.width() + (x - tb.x0)] = count(holes, x - kR, y - kR, x + kR + 1, y + kR + 1) > 0;
     }
 
     // Écart moyen entre la pièce de (tx, ty) et celle de (sx, sy), sur les pixels de la cible dans l'image ;
     // abandon dès que cutoff est dépassé
     float dist(int tx, int ty, int sx, int sy, float cutoff) const
     {
+        if (!fit.none()) return distFitted(tx, ty, sx, sy);
         float e = 0;
         int n = 0;
         for (int dy = -kR; dy <= kR; ++dy) {
@@ -151,53 +183,100 @@ struct Solver {
         return n > 0 ? e / static_cast<float>(n) : std::numeric_limits<float>::infinity();
     }
 
+    // Sommes par canal [t, t², s, s², ts] des deux pièces ; rend le nombre de pixels
+    int moments(int tx, int ty, int sx, int sy, float (&m)[kMaxCh][5]) const
+    {
+        for (auto& c : m) std::fill(std::begin(c), std::end(c), 0.0f);
+        int n = 0;
+        const int x0 = std::max(tx - kR, 0), x1 = std::min(tx + kR + 1, w);
+        for (int y = std::max(ty - kR, 0); y < std::min(ty + kR + 1, h); ++y) {
+            const float* a = &img[(static_cast<size_t>(y) * w + x0) * ch];
+            const float* b = &img[(static_cast<size_t>(sy + y - ty) * w + (sx + x0 - tx)) * ch];
+            for (int x = x0; x < x1; ++x, a += ch, b += ch)
+                for (int c = 0; c < ch; ++c) {
+                    m[c][0] += a[c];
+                    m[c][1] += a[c] * a[c];
+                    m[c][2] += b[c];
+                    m[c][3] += b[c] * b[c];
+                    m[c][4] += a[c] * b[c];
+                }
+            n += x1 - x0;
+        }
+        return n;
+    }
+
+    // Ce qui reste de la cible une fois la source accordée à elle, par échantillon
+    float distFitted(int tx, int ty, int sx, int sy) const
+    {
+        float m[kMaxCh][5];
+        const int n = moments(tx, ty, sx, sy, m);
+        if (n == 0) return std::numeric_limits<float>::infinity();
+        const float nf = static_cast<float>(n);
+        float sum = 0;
+        for (int c = 0; c < ch; ++c) {
+            const auto [g, b] = fitChannel(fit, nf, m[c][0], m[c][1], m[c][2], m[c][3]);
+            sum += m[c][1] + g * g * m[c][3] + nf * b * b - 2 * g * m[c][4] - 2 * b * m[c][0] + 2 * g * b * m[c][2];
+        }
+        return std::max(sum, 0.0f) / (nf * static_cast<float>(ch));
+    }
+
     bool isValid(int x, int y) const { return x >= 0 && y >= 0 && x < w && y < h && valid[static_cast<size_t>(y) * w + x]; }
 
     void costs(const std::vector<std::pair<int, int>>& nnf, std::vector<float>& cost) const
     {
-        for (int y = tb.y0; y < tb.y1; ++y)
+        parallelFor(static_cast<size_t>(tb.height()), [&](size_t row) {
+            const int y = tb.y0 + static_cast<int>(row);
             for (int x = tb.x0; x < tb.x1; ++x) {
-                const size_t k = static_cast<size_t>(y - tb.y0) * tb.width() + (x - tb.x0);
+                const size_t k = row * tb.width() + (x - tb.x0);
                 if (target[k]) cost[k] = dist(x, y, nnf[k].first, nnf[k].second, std::numeric_limits<float>::infinity());
             }
+        });
     }
 
-    // Une passe de PatchMatch : propagation depuis les voisins (sens alterné) puis recherche aléatoire
-    void patchmatch(std::vector<std::pair<int, int>>& nnf, std::vector<float>& cost, int pass, Rng& rng, int radius) const
+    // Une passe de PatchMatch : propagation depuis les voisins (sens alterné) puis recherche aléatoire. Les bandes de
+    // 16 lignes sont indépendantes (chacune a sa suite aléatoire) : même résultat quel que soit le nombre de fils.
+    void patchmatch(std::vector<std::pair<int, int>>& nnf, std::vector<float>& cost, int pass, uint64_t seed, int radius) const
     {
-        const bool fwd = pass % 2 == 0;
-        const int dir = fwd ? 1 : -1;
-        const int ys = fwd ? tb.y0 : tb.y1 - 1, ye = fwd ? tb.y1 : tb.y0 - 1;
-        const int xs = fwd ? tb.x0 : tb.x1 - 1, xe = fwd ? tb.x1 : tb.x0 - 1;
+        constexpr int kBand = 16;
+        const int dir = pass % 2 == 0 ? 1 : -1;
         const int tw = tb.width();
-        for (int y = ys; y != ye; y += dir)
-            for (int x = xs; x != xe; x += dir) {
-                const size_t k = static_cast<size_t>(y - tb.y0) * tw + (x - tb.x0);
-                if (!target[k]) continue;
-                const auto tryMatch = [&](int sx, int sy) {
-                    if (!isValid(sx, sy) || (sx == nnf[k].first && sy == nnf[k].second)) return;
-                    const float d = dist(x, y, sx, sy, cost[k]);
-                    if (d < cost[k]) {
-                        cost[k] = d;
-                        nnf[k] = {sx, sy};
+        const int first = tb.y0 / kBand, bands = (tb.y1 - 1) / kBand - first + 1;
+        parallelFor(static_cast<size_t>(bands), [&](size_t bi) {
+            const int band = first + static_cast<int>(bi);
+            const int by0 = std::max(band * kBand, tb.y0), by1 = std::min((band + 1) * kBand, tb.y1);
+            Rng rng(seed ^ (static_cast<uint64_t>(band) * 0x2545F4914F6CDD1Dull) ^ (static_cast<uint64_t>(pass) << 40));
+            const int ys = dir > 0 ? by0 : by1 - 1, ye = dir > 0 ? by1 : by0 - 1;
+            const int xs = dir > 0 ? tb.x0 : tb.x1 - 1, xe = dir > 0 ? tb.x1 : tb.x0 - 1;
+            for (int y = ys; y != ye; y += dir)
+                for (int x = xs; x != xe; x += dir) {
+                    const size_t k = static_cast<size_t>(y - tb.y0) * tw + (x - tb.x0);
+                    if (!target[k]) continue;
+                    const auto tryMatch = [&](int sx, int sy) {
+                        if (!isValid(sx, sy) || (sx == nnf[k].first && sy == nnf[k].second)) return;
+                        const float d = dist(x, y, sx, sy, cost[k]);
+                        if (d < cost[k]) {
+                            cost[k] = d;
+                            nnf[k] = {sx, sy};
+                        }
+                    };
+                    // Propagation
+                    const int px = x - dir, py = y - dir;
+                    if (px >= tb.x0 && px < tb.x1) {
+                        const size_t kn = static_cast<size_t>(y - tb.y0) * tw + (px - tb.x0);
+                        if (target[kn]) tryMatch(nnf[kn].first + dir, nnf[kn].second);
                     }
-                };
-                // Propagation
-                const int px = x - dir, py = y - dir;
-                if (px >= tb.x0 && px < tb.x1) {
-                    const size_t kn = static_cast<size_t>(y - tb.y0) * tw + (px - tb.x0);
-                    if (target[kn]) tryMatch(nnf[kn].first + dir, nnf[kn].second);
+                    if (py >= by0 && py < by1) {
+                        const size_t kn = static_cast<size_t>(py - tb.y0) * tw + (x - tb.x0);
+                        if (target[kn]) tryMatch(nnf[kn].first, nnf[kn].second + dir);
+                    }
+                    // Recherche aléatoire, rayon divisé par deux à chaque essai
+                    for (int rr = radius; rr >= 1; rr /= 2) {
+                        const auto [bx, by] = nnf[k];
+                        const int sx = bx + rng.range(-rr, rr), sy = by + rng.range(-rr, rr);
+                        tryMatch(sx, sy);
+                    }
                 }
-                if (py >= tb.y0 && py < tb.y1) {
-                    const size_t kn = static_cast<size_t>(py - tb.y0) * tw + (x - tb.x0);
-                    if (target[kn]) tryMatch(nnf[kn].first, nnf[kn].second + dir);
-                }
-                // Recherche aléatoire, rayon divisé par deux à chaque essai
-                for (int rr = radius; rr >= 1; rr /= 2) {
-                    const int sx = nnf[k].first + rng.range(-rr, rr), sy = nnf[k].second + rng.range(-rr, rr);
-                    tryMatch(sx, sy);
-                }
-            }
+        });
     }
 
     // Vote : chaque pixel du trou devient la moyenne, pondérée par la ressemblance, des pixels que lui donnent les
@@ -217,26 +296,38 @@ struct Solver {
         std::vector<float> wt(cost.size(), 0.0f);
         for (size_t k = 0; k < cost.size(); ++k)
             if (target[k] && std::isfinite(cost[k])) wt[k] = std::max(std::exp(-cost[k] / (2 * sigma2)), 1e-8f);
+        // Gain et décalage de chaque pièce, calculés une fois
+        std::vector<std::pair<float, float>> gb;
+        if (!fit.none()) {
+            gb.assign(cost.size() * ch, {1.0f, 0.0f});
+            parallelFor(static_cast<size_t>(tb.height()), [&](size_t row) {
+                for (int tx = 0; tx < tw; ++tx) {
+                    const size_t k = row * tw + tx;
+                    if (wt[k] <= 0) continue;
+                    float m[kMaxCh][5];
+                    const int n = moments(tb.x0 + tx, tb.y0 + static_cast<int>(row), nnf[k].first, nnf[k].second, m);
+                    if (n == 0) continue;
+                    for (int c = 0; c < ch; ++c) gb[k * ch + c] = fitChannel(fit, static_cast<float>(n), m[c][0], m[c][1], m[c][2], m[c][3]);
+                }
+            });
+        }
         const int hw = hb.width(), hh = hb.height();
         std::vector<float> acc(static_cast<size_t>(hw) * hh * ch, 0.0f), wsum(static_cast<size_t>(hw) * hh, 0.0f);
-        for (int ty = tb.y0; ty < tb.y1; ++ty)
-            for (int tx = tb.x0; tx < tb.x1; ++tx) {
-                const size_t k = static_cast<size_t>(ty - tb.y0) * tw + (tx - tb.x0);
-                if (wt[k] <= 0) continue;
-                const auto [sx, sy] = nnf[k];
-                for (int dy = -kR; dy <= kR; ++dy) {
-                    const int y = ty + dy;
-                    if (y < hb.y0 || y >= hb.y1) continue;
-                    for (int dx = -kR; dx <= kR; ++dx) {
-                        const int x = tx + dx;
-                        if (x < hb.x0 || x >= hb.x1 || !hole[static_cast<size_t>(y) * w + x]) continue;
-                        const size_t o = static_cast<size_t>(y - hb.y0) * hw + (x - hb.x0);
-                        const float* s = &img[(static_cast<size_t>(sy + dy) * w + (sx + dx)) * ch];
-                        for (int c = 0; c < ch; ++c) acc[o * ch + c] += wt[k] * s[c];
+        parallelFor(static_cast<size_t>(hh), [&](size_t row) {
+            const int y = hb.y0 + static_cast<int>(row);
+            for (int x = hb.x0; x < hb.x1; ++x) {
+                if (!hole[static_cast<size_t>(y) * w + x]) continue;
+                const size_t o = row * hw + (x - hb.x0);
+                for (int ty = std::max(y - kR, 0); ty <= std::min(y + kR, h - 1); ++ty)
+                    for (int tx = std::max(x - kR, 0); tx <= std::min(x + kR, w - 1); ++tx) {
+                        const size_t k = static_cast<size_t>(ty - tb.y0) * tw + (tx - tb.x0);
+                        if (wt[k] <= 0) continue;
+                        const float* s = &img[(static_cast<size_t>(nnf[k].second + y - ty) * w + (nnf[k].first + x - tx)) * ch];
+                        for (int c = 0; c < ch; ++c) acc[o * ch + c] += wt[k] * (gb.empty() ? s[c] : gb[k * ch + c].first * s[c] + gb[k * ch + c].second);
                         wsum[o] += wt[k];
                     }
-                }
             }
+        });
         for (int y = hb.y0; y < hb.y1; ++y)
             for (int x = hb.x0; x < hb.x1; ++x) {
                 const size_t o = static_cast<size_t>(y - hb.y0) * hw + (x - hb.x0);
@@ -247,12 +338,11 @@ struct Solver {
 };
 
 // Départ du niveau le plus grossier : le trou est rempli de son bord vers l'intérieur, chaque pixel prenant le centre
-// de la pièce source la plus ressemblante sur ses pixels déjà connus
-void onionPeel(Level& l, int ch, Box hb, const std::vector<std::pair<int, int>>& sources, Rng& rng)
+// de la pièce source la plus ressemblante sur ses pixels déjà connus (la première des meilleures)
+void onionPeel(Level& l, int ch, Box hb, const std::vector<std::pair<int, int>>& sources, int kR)
 {
     std::vector<uint8_t> known(l.hole.size());
     for (size_t i = 0; i < known.size(); ++i) known[i] = !l.hole[i];
-    const size_t tries = std::min<size_t>(sources.size(), 400);
     for (;;) {
         std::vector<std::pair<int, int>> front;
         for (int y = hb.y0; y < hb.y1; ++y)
@@ -268,36 +358,34 @@ void onionPeel(Level& l, int ch, Box hb, const std::vector<std::pair<int, int>>&
             }
         if (front.empty()) break;
         std::vector<float> vals(front.size() * ch);
-        for (size_t f = 0; f < front.size(); ++f) {
+        parallelFor(front.size(), [&](size_t f) {
             const auto [x, y] = front[f];
+            // Les pixels connus autour : leur décalage et leurs valeurs, relevés une fois
+            std::vector<std::ptrdiff_t> offs;
+            std::vector<float> vals0;
+            for (int dy = -kR; dy <= kR; ++dy)
+                for (int dx = -kR; dx <= kR; ++dx) {
+                    const int tx = x + dx, ty = y + dy;
+                    if (tx < 0 || ty < 0 || tx >= l.w || ty >= l.h || !known[static_cast<size_t>(ty) * l.w + tx]) continue;
+                    const float* a = &l.img[(static_cast<size_t>(ty) * l.w + tx) * ch];
+                    offs.push_back((static_cast<std::ptrdiff_t>(dy) * l.w + dx) * ch);
+                    vals0.insert(vals0.end(), a, a + ch);
+                }
             float best = std::numeric_limits<float>::infinity();
             std::pair<int, int> pick = sources[0];
-            const auto eval = [&](std::pair<int, int> s) {
+            for (const auto& s : sources) {
+                const float* b = &l.img[(static_cast<size_t>(s.second) * l.w + s.first) * ch];
+                const float* a = vals0.data();
                 float e = 0;
-                int n = 0;
-                for (int dy = -kR; dy <= kR; ++dy)
-                    for (int dx = -kR; dx <= kR; ++dx) {
-                        const int tx = x + dx, ty = y + dy;
-                        if (tx < 0 || ty < 0 || tx >= l.w || ty >= l.h || !known[static_cast<size_t>(ty) * l.w + tx]) continue;
-                        const float* a = &l.img[(static_cast<size_t>(ty) * l.w + tx) * ch];
-                        const float* b = &l.img[(static_cast<size_t>(s.second + dy) * l.w + (s.first + dx)) * ch];
-                        for (int c = 0; c < ch; ++c) e += (a[c] - b[c]) * (a[c] - b[c]);
-                        ++n;
-                    }
-                if (n == 0) return;
-                e /= static_cast<float>(n);
+                for (size_t q = 0; q < offs.size() && e < best; ++q, a += ch)
+                    for (int c = 0; c < ch; ++c) e += (a[c] - b[offs[q] + c]) * (a[c] - b[offs[q] + c]);
                 if (e < best) {
                     best = e;
                     pick = s;
                 }
-            };
-            if (tries == sources.size()) {
-                for (const auto& s : sources) eval(s);
-            } else {
-                for (size_t t = 0; t < tries; ++t) eval(sources[static_cast<size_t>(rng.next() % sources.size())]);
             }
             for (int c = 0; c < ch; ++c) vals[f * ch + c] = l.img[(static_cast<size_t>(pick.second) * l.w + pick.first) * ch + c];
-        }
+        });
         for (size_t f = 0; f < front.size(); ++f) {
             const size_t i = static_cast<size_t>(front[f].second) * l.w + front[f].first;
             for (int c = 0; c < ch; ++c) l.img[i * ch + c] = vals[f * ch + c];
@@ -310,9 +398,50 @@ void onionPeel(Level& l, int ch, Box hb, const std::vector<std::pair<int, int>>&
 
 std::vector<float> completeContent(int w, int h, int ch, const std::vector<float>& img, const std::vector<uint8_t>& hole, uint64_t seed)
 {
-    if (w <= 0 || h <= 0 || ch <= 0) return img;
+    CompleteOptions options;
+    options.seed = seed;
+    return completeContent(w, h, ch, img, hole, options);
+}
+
+ColorFit ColorFit::amount(int color)
+{
+    if (color <= 0) return standard();
+    const float c = static_cast<float>(std::min(color, 10));
+    return {1 - 0.033f * c, 1 + 0.05f * c, 0.04f * c};
+}
+
+std::vector<float> fillFromContent(int w, int h, int ch, const std::vector<float>& img, const std::vector<uint8_t>& hole, ColorFit fit, uint64_t seed,
+                                   const std::vector<uint8_t>* source)
+{
+    CompleteOptions o;
+    o.seed = seed;
+    o.fit = fit;
+    o.source = source;
+    bool whole = true; // toute la fenêtre hors du trou sert de source
+    if (source)
+        for (size_t i = 0; i < hole.size() && whole; ++i) whole = hole[i] || (*source)[i];
+    const ColorFit d = ColorFit::standard();
+    if (whole && fit.gainLo == d.gainLo && fit.gainHi == d.gainHi && fit.bias == d.bias) {
+        o.radius = 5;
+        std::vector<float> out = completeContent(w, h, ch, img, hole, o);
+        if (!out.empty()) return out;
+        o.radius = 3;
+    }
+    std::vector<float> out = completeContent(w, h, ch, img, hole, o);
+    return out.empty() ? membraneFill(w, h, ch, img, hole) : out;
+}
+
+std::vector<float> completeContent(int w, int h, int ch, const std::vector<float>& img, const std::vector<uint8_t>& hole, const CompleteOptions& options)
+{
+    if (w <= 0 || h <= 0 || ch <= 0 || ch > kMaxCh) return img;
+    const uint64_t seed = options.seed;
+    const int kPatch = 2 * options.radius + 1;
     std::vector<Level> levels(1);
-    levels[0] = {w, h, img, hole};
+    levels[0] = {w, h, img, hole, {}};
+    if (options.source) {
+        levels[0].barred.assign(hole.size(), 0);
+        for (size_t i = 0; i < hole.size(); ++i) levels[0].barred[i] = !hole[i] && !(*options.source)[i];
+    }
     Box hb0 = holeBounds(levels[0]);
     if (hb0.empty()) return img;
     // Pyramide : jusqu'à un trou d'environ quatre pièces
@@ -331,7 +460,7 @@ std::vector<float> completeContent(int w, int h, int ch, const std::vector<float
         Level& l = levels[static_cast<size_t>(li)];
         const Box hb = boxes[static_cast<size_t>(li)];
         if (hb.empty()) continue;
-        Solver solver(l.w, l.h, ch, l.img, l.hole, hb);
+        Solver solver(l, ch, hb, options);
         if (solver.sources.empty()) {
             if (li == 0) return {};
             // Rien à recopier à ce niveau : une membrane, puis on passe au niveau plus fin
@@ -342,7 +471,7 @@ std::vector<float> completeContent(int w, int h, int ch, const std::vector<float
         Rng rng(seed ^ (static_cast<uint64_t>(li) << 20));
         const bool coarsest = li == nlev - 1;
         if (coarsest) {
-            onionPeel(l, ch, hb, solver.sources, rng);
+            onionPeel(l, ch, hb, solver.sources, options.radius);
         } else {
             // Pixels du niveau plus grossier
             const Level& c = levels[static_cast<size_t>(li + 1)];
@@ -389,8 +518,7 @@ std::vector<float> completeContent(int w, int h, int ch, const std::vector<float
         for (int it = 0; it < em; ++it) {
             solver.costs(nnf, cost);
             const int radius = refineOnly ? 2 : (coarsest || it == 0) ? fullSearch : std::min(4 * kPatch, fullSearch);
-            Rng pm(seed + static_cast<uint64_t>(li * 1000 + it));
-            for (int pass = 0; pass < pmIters; ++pass) solver.patchmatch(nnf, cost, pass + it * pmIters, pm, radius);
+            for (int pass = 0; pass < pmIters; ++pass) solver.patchmatch(nnf, cost, pass + it * pmIters, seed + static_cast<uint64_t>(li * 1000 + it), radius);
             solver.vote(nnf, cost, hb);
         }
         prevField.assign(nnf.size(), {std::numeric_limits<int>::min(), 0});

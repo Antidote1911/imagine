@@ -1,5 +1,7 @@
 #include "adjust.h"
 
+#include "adjustnative.h"
+
 #include "layer.h"
 #include "parallel.h"
 #include "translate.h"
@@ -250,8 +252,8 @@ float balanceChannel(const std::array<std::array<float, 3>, 3>& tonesIn, bool pr
 }
 
 // Correction sélective : chaque gamme déplace les encres cyan, magenta, jaune (1 − R, V, B) de son pourcentage, plus
-// son noir sur chaque encre, selon l'appartenance de la couleur à la gamme. Relative : proportionnel à l'encre
-// présente ; absolue : à la place qu'a l'encre, min(1, 2 × (1 − encre)) pour ajouter, min(1, 2 × encre) pour retirer.
+// son noir (encre + noir + encre × noir), selon l'appartenance de la couleur à la gamme. Relative : proportionnel à
+// l'encre présente. Une gamme ne retire pas plus d'encre qu'il n'y en a et n'en ajoute pas plus que la place restante.
 void selective(float c[3], bool relative, const std::array<std::array<float, 4>, 9>& adj)
 {
     const float mx = std::max({c[0], c[1], c[2]}), mn = std::min({c[0], c[1], c[2]}), mid = c[0] + c[1] + c[2] - mx - mn;
@@ -271,11 +273,9 @@ void selective(float c[3], bool relative, const std::array<std::array<float, 4>,
         if (w[r] <= 0) continue;
         for (int i = 0; i < 3; ++i) {
             const float ink = 1 - c[i];
-            float d = (adj[r][i] + adj[r][3]) / 100;
-            if (relative) d *= ink;
-            else if (d > 0) d *= std::min(2 * (1 - ink), 1.0f);
-            else d *= std::min(2 * ink, 1.0f);
-            delta[i] += d * w[r];
+            const float a = adj[r][i] / 100, k = adj[r][3] / 100;
+            const float d = (a + k + a * k) * (relative ? ink : 1.0f);
+            delta[i] += std::min(std::max(d, std::min(-ink, 0.0f)), std::max(1 - ink, 0.0f)) * w[r];
         }
     }
     for (int i = 0; i < 3; ++i) c[i] = std::clamp(c[i] - delta[i], 0.0f, 1.0f);
@@ -445,13 +445,18 @@ struct Prepared {
             break;
         case K::Exposure: {
             // En lumière linéaire (gamma 2,2, comme Photoshop pour l'exposition d'un document RVB) :
-            // (lin × 2^exposition + décalage)^(1/gamma)
+            // (lin × 2^exposition + décalage)^(1/gamma) ; retour en gamma 2,2 avec un pied linéaire dans les tons
+            // les plus foncés (mesuré par PhotoCraft dans Photoshop)
             perChannel = true;
             const float m = std::pow(2.0f, a.exposure), g = std::max(a.gamma, 0.01f);
             for (int i = 0; i < 256; ++i) {
+                if (m == 1 && a.offset == 0 && g == 1) {
+                    lut[i] = static_cast<uint8_t>(i);
+                    continue;
+                }
                 float lin = std::max(std::pow(i / 255.0f, 2.2f) * m + a.offset, 0.0f);
                 if (g != 1) lin = std::pow(lin, 1.0f / g);
-                lut[i] = toByte(std::pow(lin, 1.0f / 2.2f));
+                lut[i] = toByte(lin < 2.44e-4f ? lin * 93.4f : std::pow(lin, 1.0f / 2.2f));
             }
             break;
         }
@@ -1064,6 +1069,7 @@ Rgba8 adjustColor(const Adjustment& adj, Rgba8 straight)
 
 Rect applyAdjustment(Plane& layer, const Rect& docBounds, const Adjustment& adj, const Mask& selection)
 {
+    if (layer.pixels.color()) return applyNativeAdjustment(layer, docBounds, adj, selection);
     const Prepared prepared(adj);
     return mapPixels(layer, docBounds, selection, prepared);
 }
@@ -1071,6 +1077,15 @@ Rect applyAdjustment(Plane& layer, const Rect& docBounds, const Adjustment& adj,
 Rect replaceColorRange(Plane& layer, const Rect& docBounds, const Mask& selection, const ColorRangeOptions& range, float hue, float saturation,
                        float lightness)
 {
+    if (layer.pixels.color())
+        return mapRgbaRows(layer, docBounds, selection, [&](float* px, int n, int x, int y) {
+            for (int i = 0; i < n; ++i, px += 4) {
+                if (px[3] <= 0) continue;
+                const std::array<float, 3> c{px[0], px[1], px[2]};
+                const float k = sampledCoverage(c, static_cast<float>(x + i), static_cast<float>(y), range);
+                if (k > 0) std::ranges::copy(shiftColor(c, k, hue, saturation, lightness), px);
+            }
+        });
     return mapPixels(layer, docBounds, selection, [&](Rgba8 p, int x, int y) {
         float c[3] = {p.r / 255.0f, p.g / 255.0f, p.b / 255.0f};
         const float k = sampledCoverage({c[0], c[1], c[2]}, static_cast<float>(x), static_cast<float>(y), range);
@@ -1129,6 +1144,15 @@ ChannelHistograms layerHistograms(const Plane& layer, const Rect& area)
 {
     // Histogramme des couleurs non prémultipliées ; les pixels transparents ne comptent pas
     ChannelHistograms h{};
+    if (const auto& color = layer.pixels.color()) {
+        std::vector<float> line(static_cast<size_t>(std::max(0, area.w)) * 4);
+        for (int y = area.y; y < area.bottom(); ++y) {
+            readRgba(layer.pixels, color.get(), {area.x - layer.x, y - layer.y, area.w, 1}, line.data());
+            for (size_t i = 0; i < line.size(); i += 4)
+                for (size_t c = 0; line[i + 3] > 0 && c < 3; ++c) ++h[c][toByte(line[i + c])];
+        }
+        return h;
+    }
     std::vector<uint8_t> row(static_cast<size_t>(std::max(0, area.w)) * 4);
     for (int y = area.y; y < area.y + area.h; ++y) {
         layer.pixels.readRect({area.x - layer.x, y - layer.y, area.w, 1}, row.data(), static_cast<std::ptrdiff_t>(row.size()));
@@ -1229,8 +1253,17 @@ Rect equalize(Plane& layer, const Rect& docBounds, const Mask& selection, bool w
     const bool masked = !selection.empty();
     std::array<double, 256> hist{};
     const Rect area = layer.bounds().intersected(docBounds);
+    const auto color = layer.pixels.color();
     std::vector<uint8_t> row(static_cast<size_t>(std::max(area.w, 0)) * 4), cover(std::max(area.w, 0), 255);
+    std::vector<float> line(color ? row.size() : 0);
     for (int y = area.y; y < area.bottom(); ++y) {
+        if (color) {
+            readRgba(layer.pixels, color.get(), {area.x - layer.x, y - layer.y, area.w, 1}, line.data());
+            if (masked) selection.readRow(y, area.x, area.w, cover.data());
+            for (size_t i = 0; i < line.size(); i += 4)
+                for (size_t c = 0; line[i + 3] > 0 && cover[i / 4] && c < 3; ++c) hist[toByte(line[i + c])] += 1;
+            continue;
+        }
         layer.pixels.readRect({area.x - layer.x, y - layer.y, area.w, 1}, row.data(), static_cast<std::ptrdiff_t>(row.size()));
         if (masked) selection.readRow(y, area.x, area.w, cover.data());
         for (int x = 0; x < area.w; ++x) {
@@ -1248,12 +1281,19 @@ Rect equalize(Plane& layer, const Rect& docBounds, const Mask& selection, bool w
     }
     if (total == 0) return {};
     std::array<uint8_t, 256> lut{};
+    std::array<float, 256> exact{};
     double acc = 0;
     for (int i = 0; i < 256; ++i) {
         acc += hist[i];
         const double v = total > first ? std::clamp((acc - first) / (total - first), 0.0, 1.0) : i / 255.0;
+        exact[i] = static_cast<float>(v);
         lut[i] = static_cast<uint8_t>(std::lround(v * 255));
     }
+    if (color) // les mêmes 256 classes à toutes les profondeurs, comme Photoshop
+        return mapRgbaRows(layer, docBounds, wholeLayer ? Mask() : selection, [&exact](float* px, int n, int, int) {
+            for (int i = 0; i < n; ++i, px += 4)
+                for (int c = 0; px[3] > 0 && c < 3; ++c) px[c] = exact[toByte(px[c])];
+        });
     const auto fn = [&lut](Rgba8 p) { return Rgba8{lut[p.r], lut[p.g], lut[p.b], p.a}; };
     return mapPixels(layer, docBounds, wholeLayer ? Mask() : selection, fn);
 }
@@ -1591,6 +1631,8 @@ void shadowsHighlightsPixels(std::vector<std::array<float, 4>>& px, int w, int h
 
 Rect shadowsHighlights(Plane& layer, const Rect& docBounds, const ShadowsHighlights& p, const Mask& selection)
 {
+    if (layer.pixels.color())
+        return mapRgbaArea(layer, docBounds, selection, [&p](std::vector<std::array<float, 4>>& px, Rect r) { shadowsHighlightsPixels(px, r.w, r.h, p); });
     // Toute l'image du calque (le voisinage dépasse la sélection), puis le résultat dosé par la sélection
     Rect area = layer.pixels.bounds();
     if (layer.pixels.fillValue().a > 0) area = area.united(docBounds.translated(-layer.x, -layer.y));
@@ -1676,15 +1718,20 @@ std::optional<LabStats> labStats(const Plane& layer, const Rect& docBounds, cons
     const Rect area = layer.bounds().intersected(docBounds);
     if (area.empty()) return std::nullopt;
     double sum[3] = {0, 0, 0}, sq[3] = {0, 0, 0}, wsum = 0;
+    const auto& color = layer.pixels.color();
     std::vector<uint8_t> row(static_cast<size_t>(area.w) * 4), cover(area.w, 255);
+    std::vector<float> line(color ? row.size() : 0);
     for (int y = area.y; y < area.bottom(); ++y) {
-        layer.pixels.readRect({area.x - layer.x, y - layer.y, area.w, 1}, row.data(), static_cast<std::ptrdiff_t>(row.size()));
+        const Rect from{area.x - layer.x, y - layer.y, area.w, 1};
+        if (color) readRgba(layer.pixels, color.get(), from, line.data());
+        else layer.pixels.readRect(from, row.data(), static_cast<std::ptrdiff_t>(row.size()));
         if (selection && !selection->empty()) selection->readRow(y, area.x, area.w, cover.data());
         for (int x = 0; x < area.w; ++x) {
-            const Rgba8 s = unpremultiply({row[x * 4], row[x * 4 + 1], row[x * 4 + 2], row[x * 4 + 3]});
-            const double w = s.a / 255.0 * cover[x] / 255.0;
+            const float* q = line.data() + static_cast<size_t>(x) * 4;
+            const Rgba8 s = color ? Rgba8{} : unpremultiply({row[x * 4], row[x * 4 + 1], row[x * 4 + 2], row[x * 4 + 3]});
+            const double w = (color ? static_cast<double>(q[3]) : s.a / 255.0) * cover[x] / 255.0;
             if (w <= 0) continue;
-            const float c[3] = {s.r / 255.0f, s.g / 255.0f, s.b / 255.0f};
+            const float c[3] = {color ? q[0] : s.r / 255.0f, color ? q[1] : s.g / 255.0f, color ? q[2] : s.b / 255.0f};
             const std::array<float, 3> lab = toLab(c);
             for (int k = 0; k < 3; ++k) {
                 sum[k] += w * lab[k];
@@ -1711,22 +1758,100 @@ Rect matchColor(Plane& layer, const Rect& docBounds, const LabStats& target, con
     float scale[3], dst[3] = {src.mean[0], src.mean[1], src.mean[2]};
     for (int k = 0; k < 3; ++k) scale[k] = target.std[k] > 1e-4f ? src.std[k] / target.std[k] : 1;
     if (o.neutralize) dst[1] = dst[2] = 0;
-    const auto fn = [=](Rgba8 p) -> Rgba8 {
-        const float c[3] = {p.r / 255.0f, p.g / 255.0f, p.b / 255.0f};
+    const auto match = [=](const float c[3]) -> std::array<float, 3> {
         const std::array<float, 3> lab = toLab(c);
         const float out[3] = {std::clamp(((lab[0] - target.mean[0]) * scale[0] + dst[0]) * lum, 0.0f, 100.0f),
                               ((lab[1] - target.mean[1]) * scale[1] + dst[1]) * inten, ((lab[2] - target.mean[2]) * scale[2] + dst[2]) * inten};
         const std::array<float, 3> rgb = fromLab(out);
-        return {toByte(rgb[0] + (c[0] - rgb[0]) * fade), toByte(rgb[1] + (c[1] - rgb[1]) * fade), toByte(rgb[2] + (c[2] - rgb[2]) * fade), p.a};
+        return {rgb[0] + (c[0] - rgb[0]) * fade, rgb[1] + (c[1] - rgb[1]) * fade, rgb[2] + (c[2] - rgb[2]) * fade};
     };
-    return mapPixels(layer, docBounds, selection, fn);
+    if (layer.pixels.color())
+        return mapRgbaRows(layer, docBounds, selection, [&match](float* px, int n, int, int) {
+            for (int i = 0; i < n; ++i, px += 4)
+                if (px[3] > 0) std::ranges::transform(match(px), px, [](float v) { return std::clamp(v, 0.0f, 1.0f); });
+        });
+    return mapPixels(layer, docBounds, selection, [&match](Rgba8 p) -> Rgba8 {
+        const float c[3] = {p.r / 255.0f, p.g / 255.0f, p.b / 255.0f};
+        const std::array<float, 3> o = match(c);
+        return {toByte(o[0]), toByte(o[1]), toByte(o[2]), p.a};
+    });
 }
 
 // ------------------------------------------------------------------ Virage HDR (PhotoCraft, tone.rs)
 
+namespace {
+
+// Les trois méthodes sans voisinage (PhotoCraft, hdr.rs, ajustées sur des mesures de Photoshop)
+void hdrGlobalTone(std::vector<std::array<float, 4>>& px, const HdrToning& p)
+{
+    using Method = HdrToning::Method;
+    const auto linear = [](const std::array<float, 4>& q) {
+        return std::array<float, 3>{srgbToLinear(q[0]), srgbToLinear(q[1]), srgbToLinear(q[2])};
+    };
+    // Par blocs de pixels
+    const auto each = [&px](const auto& fn) {
+        constexpr size_t kChunk = 4096;
+        parallelFor((px.size() + kChunk - 1) / kChunk, [&](size_t k) {
+            for (size_t i = k * kChunk; i < std::min(px.size(), (k + 1) * kChunk); ++i)
+                if (px[i][3] > 0) fn(px[i]);
+        });
+    };
+    const auto luma709 = [](const std::array<float, 3>& c) { return 0.2126f * c[0] + 0.7152f * c[1] + 0.0722f * c[2]; };
+    if (p.method == Method::ExposureGamma || p.method == Method::HighlightCompression) {
+        // Exposition et gamma : (lin × 2^exposition)^gamma par couche ; Compression des tons clairs : lin / (1 + Y)
+        const bool compress = p.method == Method::HighlightCompression;
+        const float k = std::pow(2.0f, p.exposure), g = std::clamp(p.gamma, 0.01f, 9.99f);
+        each([&](std::array<float, 4>& q) {
+            const auto c = linear(q);
+            const float y = luma709(c);
+            for (size_t n = 0; n < 3; ++n) q[n] = linearToSrgb(compress ? c[n] / (1 + y) : std::pow(std::clamp(c[n] * k, 0.0f, 1.0f), g));
+        });
+        return;
+    }
+    // Égaliser l'histogramme : la luminance logarithmique étalée, chaque classe plafonnée au quart du compte moyen
+    constexpr int kBins = 272;
+    constexpr float kFloor = 0.003f; // tout ce qui est plus foncé est noir
+    const auto logLuma = [&](const std::array<float, 4>& q) { return std::log(std::max(luma709(linear(q)), kFloor)); };
+    float lo = std::numeric_limits<float>::max(), hi = std::numeric_limits<float>::lowest();
+    for (const auto& q : px) {
+        if (q[3] <= 0) continue;
+        const float v = logLuma(q);
+        lo = std::min(lo, v);
+        hi = std::max(hi, v);
+    }
+    if (hi - lo <= 1e-6f) return; // un seul ton, ou rien de visible
+    const auto bin = [&](float v) { return static_cast<size_t>(std::min(static_cast<int>(std::clamp((v - lo) / (hi - lo), 0.0f, 1.0f) * (kBins - 1)), kBins - 1)); };
+    std::array<double, kBins> table{};
+    double total = 0;
+    for (const auto& q : px)
+        if (q[3] > 0) {
+            ++table[bin(logLuma(q))];
+            ++total;
+        }
+    double acc = 0;
+    for (double& n : table) {
+        acc += std::min(n, total / kBins / 4);
+        n = acc;
+    }
+    const double first = table[0], range = acc - first;
+    if (range <= 0) return;
+    each([&](std::array<float, 4>& q) {
+        const float target = srgbToLinear(static_cast<float>(std::clamp((table[bin(logLuma(q))] - first) / range, 0.0, 1.0)));
+        const auto c = linear(q);
+        const float y = luma709(c);
+        for (size_t n = 0; n < 3; ++n) q[n] = linearToSrgb(y > 1e-7f ? std::clamp(c[n] / y * target, 0.0f, 1.0f) : target);
+    });
+}
+
+} // namespace
+
 void hdrToningPixels(std::vector<std::array<float, 4>>& px, int w, int h, const HdrToning& p)
 {
     if (px.empty() || px.size() != static_cast<size_t>(w) * h) return;
+    if (p.method != HdrToning::Method::LocalAdaptation) {
+        hdrGlobalTone(px, p);
+        return;
+    }
     constexpr float kEps = 1e-4f;
     std::vector<float> logl(px.size());
     for (size_t i = 0; i < px.size(); ++i) logl[i] = std::log(std::max(luma601(px[i].data()), 0.0f) + kEps);
@@ -1779,6 +1904,8 @@ Rect hdrToning(Plane& layer, const Rect& docBounds, const HdrToning& p)
 {
     const Rect area = docBounds.translated(-layer.x, -layer.y);
     if (area.empty()) return {};
+    if (layer.pixels.color())
+        return mapRgbaArea(layer, docBounds, Mask(), [&p](std::vector<std::array<float, 4>>& px, Rect r) { hdrToningPixels(px, r.w, r.h, p); }, area);
     std::vector<uint8_t> raw(static_cast<size_t>(area.w) * area.h * 4);
     layer.pixels.readRect(area, raw.data(), static_cast<std::ptrdiff_t>(area.w) * 4);
     std::vector<std::array<float, 4>> px(static_cast<size_t>(area.w) * area.h);
@@ -2007,6 +2134,22 @@ constexpr uint32_t kAdjustmentVersion = 1;
 
 } // namespace
 
+void setColorize(Adjustment& a, bool on)
+{
+    if (a.colorize == on) return;
+    const std::array<float, 3> shown = {a.hue, a.saturation, a.lightness};
+    std::array<float, 3> next{};
+    if (a.hueHidden) next = *a.hueHidden;
+    else if (on) next = {a.hue < 0 ? a.hue + 360 : a.hue, std::max(a.saturation, 25.0f), a.lightness};
+    a.hue = next[0];
+    a.saturation = next[1];
+    a.lightness = next[2];
+    a.colorize = on;
+    // Un global resté neutre vaut « aucun »
+    if (on && shown == std::array<float, 3>{}) a.hueHidden.reset();
+    else a.hueHidden = shown;
+}
+
 std::vector<uint8_t> encodeAdjustment(const Adjustment& adj)
 {
     Out o;
@@ -2023,6 +2166,10 @@ std::vector<uint8_t> encodeAdjustment(const Adjustment& adj)
     for (float m : adj.gradientMidpoints) o.w.f(m);
     // Puis les courbes au crayon
     o.w.u32(adj.curvePencil ? 1 : 0);
+    // Puis le jeu caché de Teinte/Saturation
+    o.w.u32(adj.hueHidden ? 1 : 0);
+    if (adj.hueHidden)
+        for (float v : *adj.hueHidden) o.w.f(v);
     return std::move(o.w.out);
 }
 
@@ -2057,6 +2204,10 @@ std::optional<Adjustment> decodeAdjustment(const uint8_t* data, size_t size)
                 a.gradientMidpoints = std::move(mids);
                 in.r = r;
                 if (in.r.end - in.r.p >= 4) a.curvePencil = in.r.u32() == 1;
+                if (in.r.end - in.r.p >= 16 && in.r.u32() == 1) {
+                    const float h = in.r.f(), s = in.r.f(), l = in.r.f();
+                    if (in.r.ok) a.hueHidden = std::array<float, 3>{h, s, l};
+                }
             }
         }
     }

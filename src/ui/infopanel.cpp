@@ -1,6 +1,7 @@
 #include "infopanel.h"
 
 #include "icons.h"
+#include "preferences.h"
 
 #include "core/adjust.h"
 
@@ -42,6 +43,7 @@ InfoPanel::InfoPanel(QWidget* parent) : QWidget(parent)
     auto* colors = new QHBoxLayout;
     colors->setSpacing(8);
     const QSettings settings;
+    depth_ = std::clamp(settings.value(QStringLiteral("info/depth"), int(Bits8)).toInt(), 0, DepthCount - 1);
     for (int k = 0; k < 2; ++k) {
         modes_[k] = std::clamp(settings.value(QStringLiteral("info/readout%1").arg(k + 1), k == 0 ? int(Actual) : int(Cmyk)).toInt(), 0, ReadoutCount - 1);
         auto* column = new QWidget;
@@ -63,6 +65,7 @@ InfoPanel::InfoPanel(QWidget* parent) : QWidget(parent)
                 a->setChecked(m == modes_[k]);
                 if (m == Proof || m == Rgb || m == Lab) menu.addSeparator();
             }
+            addDepths(menu);
             menu.exec(pick->mapToGlobal(QPoint(0, pick->height())));
         });
         g->addWidget(pick, 0, 0, Qt::AlignTop);
@@ -85,6 +88,11 @@ InfoPanel::InfoPanel(QWidget* parent) : QWidget(parent)
     v->addWidget(rule());
     doc_ = new QLabel;
     v->addWidget(doc_);
+    color_ = new QLabel;
+    color_->setObjectName(QStringLiteral("infoColor"));
+    color_->setWordWrap(true);
+    color_->hide();
+    v->addWidget(color_);
     samplers_ = new QWidget;
     auto* sv = new QVBoxLayout(samplers_);
     sv->setContentsMargins(0, 0, 0, 0);
@@ -112,11 +120,10 @@ QLabel* InfoPanel::cell(QGridLayout* g, int row, int col, const QString& name)
 
 std::array<int, 4> InfoPanel::cmyk(const QColor& c)
 {
-    const double r = c.redF(), g = c.greenF(), b = c.blueF();
-    const double k = 1 - std::max({r, g, b});
-    if (k >= 1) return {0, 0, 0, 100};
-    const auto pct = [](double v) { return static_cast<int>(std::lround(std::clamp(v, 0.0, 1.0) * 100)); };
-    return {pct((1 - r - k) / (1 - k)), pct((1 - g - k) / (1 - k)), pct((1 - b - k) / (1 - k)), pct(k)};
+    const auto inks = img::rgbToCmyk({c.redF(), c.greenF(), c.blueF()}, img::workingCmyk());
+    std::array<int, 4> out;
+    for (size_t i = 0; i < 4; ++i) out[i] = static_cast<int>(std::lround(std::clamp(inks[i], 0.f, 1.f) * 100));
+    return out;
 }
 
 QString InfoPanel::megabytes(qint64 bytes)
@@ -134,7 +141,52 @@ void InfoPanel::setReadoutMode(int k, int mode)
     fillReadouts();
 }
 
-// Les noms et les valeurs des deux lectures dans leur mode, puis « 8 bits » dessous
+QString InfoPanel::depthName(int depth)
+{
+    return depth == Bits16 ? tr("16 bits") : depth == Bits32 ? tr("32 bits") : tr("8 bits");
+}
+
+void InfoPanel::setDepth(int depth)
+{
+    depth_ = std::clamp(depth, 0, DepthCount - 1);
+    QSettings().setValue(QStringLiteral("info/depth"), depth_);
+    fillReadouts();
+    setSamplers(std::vector(samplerColors_), std::vector(samplerModes_));
+}
+
+void InfoPanel::addDepths(QMenu& menu)
+{
+    menu.addSeparator();
+    for (int d = 0; d < DepthCount; ++d) {
+        QAction* a = menu.addAction(depthName(d), this, [this, d] { setDepth(d); });
+        a->setCheckable(true);
+        a->setChecked(d == depth_);
+    }
+}
+
+// « sRGB IEC61966-2.1 (RVB/8 bits) », comme la barre d'état de Photoshop
+void InfoPanel::setDocumentColor(const img::DocumentColor* color)
+{
+    color_->setVisible(color);
+    if (!color) return color_->clear();
+    const auto name = [](img::ColorMode m) {
+        switch (m) {
+        case img::ColorMode::Bitmap: return tr("Bitmap");
+        case img::ColorMode::Grayscale: return tr("Gris");
+        case img::ColorMode::Indexed: return tr("Index");
+        case img::ColorMode::Cmyk: return tr("CMJN");
+        case img::ColorMode::Lab: return tr("Lab");
+        case img::ColorMode::Multichannel: return tr("Multicouche");
+        case img::ColorMode::Duotone: return tr("Bichromie");
+        default: return tr("RVB");
+        }
+    };
+    const int bits = color->format.mode == img::ColorMode::Bitmap ? 1 : 8 * img::sampleBytes(color->format.sample);
+    const QString profile = color->profile ? QString::fromStdString(color->profile->description()) : tr("Sans profil");
+    color_->setText(tr("%1 (%2/%3 bits)").arg(profile, name(color->format.mode)).arg(bits));
+}
+
+// Les noms et les valeurs des deux lectures dans leur mode, puis l'échelle dessous
 void InfoPanel::fillReadouts()
 {
     for (int k = 0; k < 2; ++k) {
@@ -149,7 +201,7 @@ void InfoPanel::fillReadouts()
                 w->deleteLater();
             }
         }
-        const auto values = readout(pointer_, modes_[k]);
+        const auto values = readout(pointer_, modes_[k], depth_);
         int row = 0;
         for (const auto& [name, value] : values) {
             g->addWidget(new QLabel(name), row, 1);
@@ -158,30 +210,47 @@ void InfoPanel::fillReadouts()
             g->addWidget(l, row, 2);
             ++row;
         }
-        g->addWidget(new QLabel(tr("8 bits")), row, 1, 1, 2);
+        g->addWidget(new QLabel(depthName(depth_)), row, 1, 1, 2);
         g->setColumnStretch(2, 1);
     }
 }
 
 void InfoPanel::setPointer(const Sample& s)
 {
-    if (s.color != pointer_) {
+    if (s.color || pointer_) {
         pointer_ = s.color;
         fillReadouts();
     }
     if (s.position) {
-        x_->setText(QString::number(static_cast<int>(std::floor(s.position->x()))));
-        yPos_->setText(QString::number(static_cast<int>(std::floor(s.position->y()))));
+        x_->setText(lengthText(s.position->x(), document_.width(), true));
+        yPos_->setText(lengthText(s.position->y(), document_.height(), true));
     } else {
         x_->setText(kDash);
         yPos_->setText(kDash);
     }
 }
 
+void InfoPanel::setUnit(int unit, QSizeF document, double dpi)
+{
+    unit_ = unit;
+    document_ = document;
+    dpi_ = dpi;
+}
+
+QString InfoPanel::lengthText(double px, double extent, bool position) const
+{
+    if (unit_ == 0) return QString::number(position ? static_cast<long long>(std::floor(px)) : std::llround(px));
+    const double v = px / Preferences::unitPixels(unit_, extent, dpi_);
+    if (position) return QString::number(v, 'f', Preferences::unitDecimals(unit_)) + (unit_ == 6 ? QStringLiteral("%") : QString());
+    // Une taille : sans zéros inutiles ni signe de pourcentage (PhotoCraft)
+    const double scale = std::pow(10.0, unit_ == 3 ? 2 : Preferences::unitDecimals(unit_));
+    return QString::number(std::round(v * scale) / scale);
+}
+
 void InfoPanel::setSelectionSize(std::optional<QSizeF> size)
 {
-    w_->setText(size ? QString::number(std::lround(size->width())) : kDash);
-    h_->setText(size ? QString::number(std::lround(size->height())) : kDash);
+    w_->setText(size ? lengthText(size->width(), document_.width(), false) : kDash);
+    h_->setText(size ? lengthText(size->height(), document_.height(), false) : kDash);
 }
 
 void InfoPanel::setDocumentSizes(std::optional<std::pair<qint64, qint64>> sizes)
@@ -206,50 +275,87 @@ QString InfoPanel::readoutName(int mode)
     }
 }
 
-std::vector<std::pair<QString, QString>> InfoPanel::readout(const std::optional<QColor>& c, int mode)
+std::vector<std::pair<QString, QString>> InfoPanel::readout(const QColor& c, int mode)
+{
+    return readout(img::readoutOfRgb({c.redF(), c.greenF(), c.blueF()}, c.alphaF()), mode);
+}
+
+std::vector<std::pair<QString, QString>> InfoPanel::readout(const std::optional<img::Readout>& c, int mode, int depth)
 {
     const auto num = [&](auto get) { return c ? get(*c) : kDash; };
+    const auto real = [](double v) { return QString::number(v, 'f', 4); };
+    // Une part de 0 à 1 : en pourcentage, sur 32768 ou telle quelle
+    const auto part = [=](double v) {
+        if (depth == Bits32) return real(v);
+        v = std::clamp(v, 0.0, 1.0);
+        return depth == Bits16 ? QString::number(std::lround(v * 32768)) : QStringLiteral("%1%").arg(std::lround(v * 100));
+    };
     const auto pct = [](double v) { return QStringLiteral("%1%").arg(std::lround(std::clamp(v, 0.0, 1.0) * 100)); };
+    if (mode == Actual && c) { // les couleurs du mode du document
+        switch (c->format.mode) {
+        case img::ColorMode::Cmyk: mode = Cmyk; break;
+        case img::ColorMode::Lab: mode = Lab; break;
+        case img::ColorMode::Bitmap:
+        case img::ColorMode::Grayscale:
+        case img::ColorMode::Duotone: mode = Gray; break;
+        default: break;
+        }
+    }
     switch (mode) {
     case Gray:
         // Le gris de Photoshop : le pourcentage d'encre noire de la luminosité (0,3 R + 0,59 V + 0,11 B)
-        return {{tr("N :"), num([&](const QColor& q) { return pct(1 - (0.3 * q.redF() + 0.59 * q.greenF() + 0.11 * q.blueF())); })}};
-    case Web:
-        return {{tr("R :"), num([](const QColor& q) { return QStringLiteral("%1").arg(q.red(), 2, 16, QLatin1Char('0')).toUpper(); })},
-                {tr("V :"), num([](const QColor& q) { return QStringLiteral("%1").arg(q.green(), 2, 16, QLatin1Char('0')).toUpper(); })},
-                {tr("B :"), num([](const QColor& q) { return QStringLiteral("%1").arg(q.blue(), 2, 16, QLatin1Char('0')).toUpper(); })}};
-    case Hsb:
-        return {{tr("T :"), num([](const QColor& q) { return QStringLiteral("%1°").arg(std::max(0, q.hsvHue())); })},
-                {tr("S :"), num([&](const QColor& q) { return pct(q.hsvSaturationF()); })},
-                {tr("L :"), num([&](const QColor& q) { return pct(q.valueF()); })}};
+        return {{tr("N :"), num([&](const img::Readout& q) { return part(1.0 - static_cast<double>(q.gray)); })}};
+    case Web: {
+        const auto hex = [&](size_t i) {
+            return num([i](const img::Readout& q) { return QStringLiteral("%1").arg(std::lround(q.rgb[i] * 255), 2, 16, QLatin1Char('0')).toUpper(); });
+        };
+        return {{tr("R :"), hex(0)}, {tr("V :"), hex(1)}, {tr("B :"), hex(2)}};
+    }
+    case Hsb: {
+        const auto color = [](const img::Readout& q) { return QColor::fromRgbF(q.rgb[0], q.rgb[1], q.rgb[2]); };
+        return {{tr("T :"), num([&](const img::Readout& q) { return QStringLiteral("%1°").arg(std::max(0, color(q).hsvHue())); })},
+                {tr("S :"), num([&](const img::Readout& q) { return pct(color(q).hsvSaturationF()); })},
+                {tr("L :"), num([&](const img::Readout& q) { return pct(color(q).valueF()); })}};
+    }
     case Cmyk: {
-        const auto part = [&](int k) { return num([k](const QColor& q) { return QStringLiteral("%1%").arg(cmyk(q)[static_cast<size_t>(k)]); }); };
-        return {{tr("C :"), part(0)}, {tr("M :"), part(1)}, {tr("J :"), part(2)}, {tr("N :"), part(3)}};
+        const auto ink = [&](size_t k) {
+            return num([&, k](const img::Readout& q) { return part(q.cmyk[k]) + (q.printable ? QString() : QStringLiteral("!")); });
+        };
+        return {{tr("C :"), ink(0)}, {tr("M :"), ink(1)}, {tr("J :"), ink(2)}, {tr("N :"), ink(3)}};
     }
     case Lab: {
-        const auto lab = [](const QColor& q) {
-            const float v[3] = {static_cast<float>(q.redF()), static_cast<float>(q.greenF()), static_cast<float>(q.blueF())};
-            return img::srgbToLab(v);
+        const auto lab = [&](size_t k) {
+            return num([&, k](const img::Readout& q) {
+                if (depth == Bits32) return QString::number(q.lab[k], 'f', 2);
+                const double v = depth == Bits16 ? (k == 0 ? q.lab[0] / 100.0 * 32768 : q.lab[k] * 256.0) : q.lab[k];
+                return QString::number(std::lround(v));
+            });
         };
-        return {{tr("L :"), num([&](const QColor& q) { return QString::number(std::lround(lab(q)[0])); })},
-                {tr("a :"), num([&](const QColor& q) { return QString::number(std::lround(lab(q)[1])); })},
-                {tr("b :"), num([&](const QColor& q) { return QString::number(std::lround(lab(q)[2])); })}};
+        return {{tr("L :"), lab(0)}, {tr("a :"), lab(1)}, {tr("b :"), lab(2)}};
     }
     case TotalInk:
-        return {{tr("TE :"), num([](const QColor& q) {
-                     const auto v = cmyk(q);
-                     return QStringLiteral("%1%").arg(v[0] + v[1] + v[2] + v[3]);
+        return {{tr("TE :"), num([](const img::Readout& q) {
+                     long sum = 0;
+                     for (float v : q.cmyk) sum += std::lround(std::clamp(v, 0.f, 1.f) * 100);
+                     return QStringLiteral("%1%").arg(sum);
                  })}};
-    case Opacity: return {{tr("Op :"), num([&](const QColor& q) { return pct(q.alphaF()); })}};
-    default: // couleurs réelles, d'épreuve, RVB
-        return {{tr("R :"), num([](const QColor& q) { return QString::number(q.red()); })},
-                {tr("V :"), num([](const QColor& q) { return QString::number(q.green()); })},
-                {tr("B :"), num([](const QColor& q) { return QString::number(q.blue()); })}};
+    case Opacity: return {{tr("Op :"), num([&](const img::Readout& q) { return pct(q.alpha); })}};
+    default: { // couleurs réelles, d'épreuve, RVB
+        const auto rgb = [&](size_t i) {
+            return num([&, i](const img::Readout& q) {
+                if (depth == Bits32) return real(q.linear[i]);
+                return QString::number(std::lround(q.rgb[i] * (depth == Bits16 ? 32768 : 255)));
+            });
+        };
+        return {{tr("R :"), rgb(0)}, {tr("V :"), rgb(1)}, {tr("B :"), rgb(2)}};
+    }
     }
 }
 
-void InfoPanel::setSamplers(const std::vector<std::optional<QColor>>& colors, const std::vector<int>& modes)
+void InfoPanel::setSamplers(const std::vector<std::optional<img::Readout>>& colors, const std::vector<int>& modes)
 {
+    samplerColors_ = colors;
+    samplerModes_ = modes;
     // Les anciennes cases partent plus tard : le menu d'une d'elles peut être en cours
     while (QLayoutItem* item = samplerGrid_->takeAt(0)) {
         if (QWidget* w = item->widget()) {
@@ -294,7 +400,7 @@ void InfoPanel::setSamplers(const std::vector<std::optional<QColor>>& colors, co
             menu.exec(head->mapToGlobal(pos));
         });
         samplerGrid_->addWidget(head, row, col, 1, 2);
-        const auto values = readout(colors[i], mode);
+        const auto values = readout(colors[i], mode, depth_);
         for (size_t k = 0; k < values.size(); ++k) {
             samplerGrid_->addWidget(new QLabel(values[k].first), row + 1 + static_cast<int>(k), col);
             samplerGrid_->addWidget(new QLabel(values[k].second), row + 1 + static_cast<int>(k), col + 1);

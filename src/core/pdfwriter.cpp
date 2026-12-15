@@ -1,0 +1,301 @@
+#include "pdfwriter.h"
+
+#include "effects.h"
+
+#include <charconv>
+#include <cmath>
+#include <cstdio>
+#include <zlib.h>
+
+namespace img {
+
+namespace {
+
+// Écriture la plus courte qui redonne le même nombre, sans exposant
+std::string num(double v)
+{
+    char buf[400];
+    if (v == 0) v = 0; // pas de « -0 »
+    const auto r = std::to_chars(buf, buf + sizeof buf, v, std::chars_format::fixed);
+    return {buf, r.ptr};
+}
+
+std::string fixed(double v, int decimals)
+{
+    char buf[64];
+    std::snprintf(buf, sizeof buf, "%.*f", decimals, v);
+    for (char& c : buf)
+        if (c == ',') c = '.'; // la virgule d'une langue du système
+    return buf;
+}
+
+std::string deflate(const uint8_t* data, size_t size)
+{
+    uLongf len = compressBound(static_cast<uLong>(size));
+    std::string out(len, '\0');
+    if (compress2(reinterpret_cast<Bytef*>(out.data()), &len, data, static_cast<uLong>(size), 3) != Z_OK) return {};
+    out.resize(len);
+    return out;
+}
+
+std::string utf16Hex(const std::u32string& text)
+{
+    std::string out;
+    char buf[12];
+    for (char32_t c : text) {
+        if (c >= 0x10000) {
+            c -= 0x10000;
+            std::snprintf(buf, sizeof buf, "%04X%04X", static_cast<unsigned>(0xD800 + (c >> 10)), static_cast<unsigned>(0xDC00 + (c & 0x3FF)));
+        } else {
+            std::snprintf(buf, sizeof buf, "%04X", static_cast<unsigned>(c));
+        }
+        out += buf;
+    }
+    return out;
+}
+
+bool finite(const std::vector<PdfVectorLayer>& layers)
+{
+    for (const PdfVectorLayer& l : layers) {
+        for (const PdfPath& p : l.paths) {
+            for (const PdfPathElement& e : p.elements)
+                for (double v : e.p)
+                    if (!std::isfinite(v)) return false;
+            if (p.stroke && (!std::isfinite(p.stroke->width) || !std::isfinite(p.stroke->dashOffset))) return false;
+        }
+        for (const PdfSelection& s : l.selection)
+            for (double v : s.matrix)
+                if (!std::isfinite(v)) return false;
+    }
+    return true;
+}
+
+void color(std::string& out, const std::array<double, 3>& c, const char* op)
+{
+    for (double v : c) out += num(v) + " ";
+    out += op;
+    out += "\n";
+}
+
+void path(std::string& out, const PdfPath& p)
+{
+    if (!p.fill && !p.stroke) return;
+    if (p.fill) color(out, *p.fill, "rg");
+    if (p.stroke) {
+        const PdfStroke& s = *p.stroke;
+        color(out, s.color, "RG");
+        out += num(s.width) + " w " + std::to_string(s.cap) + " J " + std::to_string(s.join) + " j " + num(s.miterLimit) + " M\n[";
+        for (double d : s.dashes) out += num(d) + " ";
+        out += "] " + num(s.dashOffset) + " d\n";
+    }
+    for (const PdfPathElement& e : p.elements) {
+        const int count = e.kind == PdfPathElement::Kind::Cubic ? 6 : e.kind == PdfPathElement::Kind::Close ? 0 : 2;
+        for (int k = 0; k < count; ++k) out += num(e.p[static_cast<size_t>(k)]) + " ";
+        out += e.kind == PdfPathElement::Kind::Move ? "m\n" : e.kind == PdfPathElement::Kind::Line ? "l\n" : count ? "c\n" : "h\n";
+    }
+    out += !p.fill ? "S\n" : p.stroke ? (p.evenOdd ? "B*\n" : "B\n") : (p.evenOdd ? "f*\n" : "f\n");
+}
+
+bool selection(std::string& out, const std::vector<PdfSelection>& spans, const PdfSelectionFont& font)
+{
+    bool open = false;
+    int line = 0;
+    for (const PdfSelection& s : spans) {
+        const auto codes = font.encode(s.text);
+        if (!codes) return false;
+        if (!open || s.line != line) {
+            if (open) out += "ET\n";
+            out += "BT\n3 Tr\n/FSelect 1 Tf\n"; // mode 3 : invisible
+            open = true;
+            line = s.line;
+        }
+        out += "/Span << /ActualText <FEFF" + utf16Hex(s.text) + "> >> BDC\n";
+        for (double v : s.matrix) out += num(v) + " ";
+        out += "Tm\n<" + *codes + "> Tj\nEMC\n";
+    }
+    if (open) out += "ET\n";
+    return true;
+}
+
+} // namespace
+
+std::u32string utf32(const std::string& utf8)
+{
+    std::u32string out;
+    for (size_t i = 0; i < utf8.size();) {
+        const auto c = static_cast<unsigned char>(utf8[i++]);
+        const int n = c >= 0xF0 ? 3 : c >= 0xE0 ? 2 : c >= 0xC0 ? 1 : 0;
+        char32_t cp = n == 3 ? c & 0x07 : n == 2 ? c & 0x0F : n == 1 ? c & 0x1F : c;
+        for (int k = 0; k < n && i < utf8.size(); ++k) cp = (cp << 6) | (static_cast<unsigned char>(utf8[i++]) & 0x3F);
+        out.push_back(cp);
+    }
+    return out;
+}
+
+std::optional<std::string> PdfSelectionFont::encode(const std::u32string& text) const
+{
+    if (chars_.size() > kMaxChars) return std::nullopt;
+    std::string out;
+    char buf[4];
+    for (char32_t c : text) {
+        const auto it = chars_.find(c);
+        if (it == chars_.end()) return std::nullopt;
+        std::snprintf(buf, sizeof buf, "%02X", static_cast<unsigned>(std::distance(chars_.begin(), it) + 1) & 0xFF);
+        out += buf;
+    }
+    return out;
+}
+
+std::array<std::string, 3> PdfSelectionFont::objects(size_t first) const
+{
+    const std::vector<char32_t> chars(chars_.begin(), chars_.end());
+    const size_t count = std::min(chars.size(), kMaxChars);
+    std::string differences, procs, widths;
+    std::string cmap = "/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) "
+                       "/Supplement 0 >> def\n/CMapName /ImagineUnicode def\n/CMapType 2 def\n1 begincodespacerange\n<00> <FF>\nendcodespacerange\n";
+    for (size_t block = 0; block < count; block += 100) {
+        const size_t end = std::min(count, block + 100);
+        cmap += std::to_string(end - block) + " beginbfchar\n";
+        for (size_t k = block; k < end; ++k) {
+            char code[4];
+            std::snprintf(code, sizeof code, "%02X", static_cast<unsigned>(k + 1) & 0xFF);
+            cmap += std::string("<") + code + "> <" + utf16Hex({chars[k]}) + ">\n";
+        }
+        cmap += "endbfchar\n";
+    }
+    cmap += "endcmap\nCMapName currentdict /CMap defineresource pop\nend\nend\n";
+    for (size_t code = 1; code <= count; ++code) {
+        differences += " /c" + std::to_string(code);
+        procs += " /c" + std::to_string(code) + " " + std::to_string(first + 1) + " 0 R";
+    }
+    for (size_t k = 0; k < std::max<size_t>(count, 1); ++k) widths += "500 "; // un demi-cadratin : poppler estime le corps d'une police Type 3 d'après cette largeur
+    const auto stream = [](const std::string& data) { return "<< /Length " + std::to_string(data.size()) + " >>\nstream\n" + data + "endstream"; };
+    return {"<< /Type /Font /Subtype /Type3 /Name /FSelect /FontBBox [0 -250 500 1000] /FontMatrix [0.001 0 0 0.001 0 0] /CharProcs <<" + procs +
+                " >> /Encoding << /Type /Encoding /Differences [1" + differences + "] >> /FirstChar 1 /LastChar " +
+                std::to_string(std::max<size_t>(count, 1)) + " /Widths [" + widths + "] /Resources << >> /ToUnicode " + std::to_string(first + 2) + " 0 R >>",
+            stream("500 0 0 -250 500 1000 d1\n"), stream(cmap)};
+}
+
+std::string documentPdf(const std::vector<PdfImagePage>& pages, const std::string& xmp)
+{
+    if (pages.empty()) return {};
+    PdfSelectionFont font;
+    for (const PdfImagePage& p : pages) {
+        if (p.width <= 0 || p.height <= 0 || p.rgb.size() != static_cast<size_t>(p.width) * static_cast<size_t>(p.height) * 3 || !finite(p.vectors)) return {};
+        for (const PdfVectorLayer& v : p.vectors)
+            for (const PdfSelection& s : v.selection) font.add(s.text);
+    }
+    std::string pdf = "%PDF-1.4\n%\xE2\xE3\xCF\xD3\n";
+    std::vector<size_t> offsets;
+    const auto object = [&](const std::string& body) {
+        offsets.push_back(pdf.size());
+        pdf += std::to_string(offsets.size()) + " 0 obj\n" + body + "\nendobj\n";
+    };
+    // Objets : 1 catalogue, 2 pages, puis page, contenu et image de chaque page ; métadonnées, les trois objets de la
+    // police de sélection, et les étiquettes de pages
+    const size_t after = 3 + pages.size() * 3;
+    const size_t fontObject = after + (xmp.empty() ? 0 : 1);
+    bool labels = false;
+    std::string kids;
+    for (size_t k = 0; k < pages.size(); ++k) {
+        labels = labels || !pages[k].label.empty();
+        kids += (k ? " " : "") + std::to_string(3 + k * 3) + " 0 R";
+    }
+    object("<< /Type /Catalog /Pages 2 0 R" + (xmp.empty() ? std::string() : " /Metadata " + std::to_string(after) + " 0 R") +
+           (labels ? " /PageLabels " + std::to_string(fontObject + 3) + " 0 R" : std::string()) + " >>");
+    object("<< /Type /Pages /Kids [" + kids + "] /Count " + std::to_string(pages.size()) + " >>");
+    for (size_t k = 0; k < pages.size(); ++k) {
+        const PdfImagePage& p = pages[k];
+        const size_t page = 3 + k * 3;
+        const double scale = 72.0 / std::max(1.0, p.dpi), w = p.width * scale, h = p.height * scale;
+        object("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 " + fixed(w, 2) + " " + fixed(h, 2) + "] /Resources << /XObject << /Im0 " +
+               std::to_string(page + 2) + " 0 R >> /Font << /FSelect " + std::to_string(fontObject) + " 0 R >> >> /Contents " + std::to_string(page + 1) +
+               " 0 R >>");
+        // Une page blanche explicite : tous les lecteurs montrent du papier
+        std::string content = "q 1 g 0 0 " + fixed(w, 2) + " " + fixed(h, 2) + " re f Q\n";
+        content += "q " + fixed(w, 3) + " 0 0 " + fixed(h, 3) + " 0.000 0.000 cm /Im0 Do Q\n";
+        if (!p.vectors.empty()) {
+            content += "q\n" + num(scale) + " 0 0 " + num(-scale) + " 0 " + num(h) + " cm\n";
+            for (const PdfVectorLayer& v : p.vectors) {
+                for (const PdfPath& one : v.paths) path(content, one);
+                if (!selection(content, v.selection, font)) return {};
+            }
+            content += "Q\n";
+        }
+        const std::string z = deflate(reinterpret_cast<const uint8_t*>(content.data()), content.size());
+        object("<< /Length " + std::to_string(z.size()) + " /Filter /FlateDecode >>\nstream\n" + z + "\nendstream");
+        const std::string image = deflate(p.rgb.data(), p.rgb.size());
+        object("<< /Type /XObject /Subtype /Image /Width " + std::to_string(p.width) + " /Height " + std::to_string(p.height) +
+               " /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /FlateDecode /Length " + std::to_string(image.size()) + " >>\nstream\n" + image +
+               "\nendstream");
+    }
+    // Sans compression : un lecteur de métadonnées trouve le paquet en parcourant le fichier
+    if (!xmp.empty()) object("<< /Type /Metadata /Subtype /XML /Length " + std::to_string(xmp.size()) + " >>\nstream\n" + xmp + "\nendstream");
+    for (const std::string& body : font.objects(fontObject)) object(body);
+    if (labels) {
+        // Chaque page a son entrée : une étiquette vaut jusqu'à la suivante
+        std::string nums;
+        for (size_t k = 0; k < pages.size(); ++k)
+            nums += (k ? " " : "") + std::to_string(k) + (pages[k].label.empty() ? std::string(" << >>") : " << /P <FEFF" + utf16Hex(utf32(pages[k].label)) + "> >>");
+        object("<< /Nums [" + nums + "] >>");
+    }
+    const size_t xref = pdf.size();
+    const std::string size = std::to_string(offsets.size() + 1);
+    pdf += "xref\n0 " + size + "\n0000000000 65535 f \n";
+    char row[32];
+    for (size_t at : offsets) {
+        std::snprintf(row, sizeof row, "%010zu 00000 n \n", at);
+        pdf += row;
+    }
+    pdf += "trailer\n<< /Size " + size + " /Root 1 0 R >>\nstartxref\n" + std::to_string(xref) + "\n%%EOF\n";
+    return pdf;
+}
+
+bool pdfPlainLayer(const Layer& l)
+{
+    return l.visible && l.blend == BlendMode::Normal && l.opacity == 255 && l.fillOpacity == 255 && !l.clipped && !l.mask &&
+           !(l.style && l.style->enabled && !l.style->items.empty()) && l.advanced.isDefault() && !l.group && l.depth == 0;
+}
+
+std::optional<PdfPath> pdfShape(const Layer& l)
+{
+    if (!l.shape || !l.vmask || !l.vmask->enabled || l.vmask->inverted || l.vmask->density != 1.f || l.vmask->feather != 0.f) return std::nullopt;
+    if (!l.fill && !l.stroke) return std::nullopt;
+    const auto color = [](const std::array<float, 3>& c) -> std::optional<std::array<double, 3>> {
+        for (float v : c)
+            if (!(v >= 0 && v <= 1)) return std::nullopt;
+        return std::array<double, 3>{c[0], c[1], c[2]};
+    };
+    PdfPath out;
+    if (l.fill) {
+        if (l.fill->kind != FillContent::Kind::Solid || !(out.fill = color(l.fill->color))) return std::nullopt;
+    }
+    if (l.stroke) {
+        const ShapeStroke& s = *l.stroke;
+        const auto c = color(s.color);
+        if (s.align != StrokeAlign::Center || s.opacity != 1.f || !(s.width > 0) || !c) return std::nullopt;
+        PdfStroke p;
+        p.color = *c;
+        p.width = s.width;
+        p.cap = static_cast<int>(s.cap);
+        p.join = static_cast<int>(s.join);
+        p.miterLimit = s.miterLimit;
+        for (float d : s.dashes) p.dashes.push_back(d * s.width);
+        p.dashOffset = s.dashOffset * s.width;
+        out.stroke = p;
+    }
+    const Path& path = l.vmask->path;
+    if (path.subpaths.size() != 1) return std::nullopt;
+    const Subpath& sub = path.subpaths[0];
+    if (!sub.closed || sub.knots.size() < 2 || sub.op != PathOp::Combine) return std::nullopt;
+    out.evenOdd = path.rule == FillRule::EvenOdd;
+    out.elements.push_back({PdfPathElement::Kind::Move, {sub.knots[0].anchor.x, sub.knots[0].anchor.y}});
+    for (size_t k = 0; k < sub.knots.size(); ++k) {
+        const Knot &a = sub.knots[k], &b = sub.knots[(k + 1) % sub.knots.size()];
+        out.elements.push_back({PdfPathElement::Kind::Cubic, {a.out.x, a.out.y, b.in.x, b.in.y, b.anchor.x, b.anchor.y}});
+    }
+    out.elements.push_back({PdfPathElement::Kind::Close, {}});
+    return out;
+}
+
+} // namespace img

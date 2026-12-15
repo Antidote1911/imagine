@@ -22,13 +22,16 @@ Path ellipseShape(double x, double y, double w, double h);
 // Polygone régulier inscrit dans l'ellipse du rectangle, premier sommet en haut ; étoile si 0 < starRatio < 1
 // (sommets intérieurs à starRatio du rayon)
 Path polygonShape(double x, double y, double w, double h, int sides, double starRatio);
+// Polygone (ou étoile) étiré pour que son cadre exact soit le rectangle : un sommet au milieu du haut pour un nombre
+// impair de côtés, un côté plat en haut pour un nombre pair (outil Polygone de Photoshop)
+Path polygonInBox(double x, double y, double w, double h, int sides, double starRatio);
 // Triangle dans le rectangle : sommet au milieu du haut, puis les coins du bas
 Path triangleShape(double x, double y, double w, double h);
 // Coins arrondis par des arcs de rayon r tangents aux deux côtés (réduits pour rester dans la moitié de chaque
 // côté) ; rounds choisit les sommets par leur indice
 Path roundCorners(Path p, double r, const std::function<bool(size_t)>& rounds = {});
 // Trait : une barre pleine de weight pixels de a à b ; flèches au début ou à la fin, de largeur et longueur en
-// pixels, concavité de −50 à 50 % de la longueur
+// pixels, concavité de −50 à 50 % de la longueur ; trait et têtes forment un seul contour fermé
 Path lineShape(PathPoint a, PathPoint b, double weight, bool startArrow = false, bool endArrow = false, double width = 0, double length = 0,
                double concavity = 0);
 

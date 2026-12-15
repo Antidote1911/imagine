@@ -18,7 +18,12 @@ in the menus. You can change them in Edit › Keyboard Shortcuts… (Ctrl+Alt+Sh
 
 | Key | Action |
 |---|---|
-| [ and ] | brush size |
+| [ and ]; with Shift | brush size; hardness |
+| Alt + right-drag | brush size and hardness |
+| Shift + Alt + right-click | color picker on the image |
+| , and . | previous, next brush preset |
+| ← and → (painting tools) | rotate the tip |
+| Shift + click | straight line from the last point |
 | Alt + click (brush) | pick a color |
 | X, D | swap colors, black and white |
 | F5 | Brush Settings panel |
@@ -32,6 +37,7 @@ in the menus. You can change them in Edit › Keyboard Shortcuts… (Ctrl+Alt+Sh
 | Wheel | scroll; with Ctrl: horizontal; with Alt: zoom |
 | Ctrl+Space, Alt+Space (click or drag) | zoom in, zoom out, whatever the tool |
 | R; Shift (drag), Esc | rotate view; 15° steps, reset |
+| Ctrl+Y, Ctrl+Shift+Y | proof colors, gamut warning |
 | Tab, Shift+Tab | hide or show the panels, tools and options bar; the panels only |
 
 ## Selections
@@ -55,6 +61,16 @@ in the menus. You can change them in Edit › Keyboard Shortcuts… (Ctrl+Alt+Sh
 | Shift, Alt, Ctrl (free transform) | toggle proportions or 15° steps, from the center, skew on a side handle |
 | Enter or double-click, Esc, arrows (free transform) | commit, cancel, move by 1 px (10 with Shift) |
 | C; Enter or double-click, Esc (crop) | crop tool; commit, cancel |
+| O, Shift+O, X, H (crop box) | next overlay, its orientation; swap width and height; show or hide the cropped area |
+
+## Type and paths
+
+| Key | Action |
+|---|---|
+| Ctrl+Enter or Esc, Ctrl+. (typing) | commit, cancel |
+| Ctrl (typing) | move or transform the box |
+| Enter, Esc (pen) | finish the path, give it up |
+| Ctrl + drag (other tools) | Move tool for a moment |
 
 ## Image and adjustments
 
@@ -78,4 +94,4 @@ in the menus. You can change them in Edit › Keyboard Shortcuts… (Ctrl+Alt+Sh
 | Key | Action |
 |---|---|
 | Ctrl+Alt+P, Ctrl+Alt+S, F12 | close the other documents, save a copy, revert to the saved file |
-| Ctrl+K, Ctrl+Alt+Shift+K | preferences, keyboard shortcuts |
+| Ctrl+K, Ctrl+Shift+K, Ctrl+Alt+Shift+K | preferences, color settings, keyboard shortcuts |

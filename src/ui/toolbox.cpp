@@ -62,7 +62,8 @@ void ToolbarLayout::save() const
 {
     QSettings s;
     if (*this == defaults()) {
-        s.remove(QStringLiteral("toolbar"));
+        s.remove(QStringLiteral("toolbar/groups")); // les lettres des outils restent
+        s.remove(QStringLiteral("toolbar/extras"));
         return;
     }
     const auto text = [](const std::vector<Tool>& tools) {
@@ -159,17 +160,17 @@ void ToolBox::rebuild()
             for (Tool t : members) {
                 const ToolInfo& info = toolInfo(t);
                 QString text = toolName(t);
-                if (info.key) text += QStringLiteral("\t%1").arg(QLatin1Char(info.key));
+                if (const char key = toolKey(t)) text += QStringLiteral("\t%1").arg(QLatin1Char(key));
                 QAction* a = menu->addAction(icons::get(QLatin1String(info.icon)), text);
                 a->setEnabled(info.done);
-                connect(a, &QAction::triggered, this, [this, t] { emit toolSelected(t); });
+                connect(a, &QAction::triggered, this, [this, t] { emit toolClicked(t); });
             }
             button->setMenu(menu);
             button->setPopupMode(QToolButton::DelayedPopup);
             button->setContextMenuPolicy(Qt::CustomContextMenu);
             connect(button, &QToolButton::customContextMenuRequested, button, &QToolButton::showMenu);
         }
-        connect(button, &QToolButton::clicked, this, [this, index] { emit toolSelected(groups_[index].current); });
+        connect(button, &QToolButton::clicked, this, [this, index] { emit toolClicked(groups_[index].current); });
         button->installEventFilter(this);
         showGroupTool(groups_[index], groups_[index].current);
         groupsLayout_->addWidget(button);
@@ -194,7 +195,7 @@ void ToolBox::rebuild()
             const ToolInfo& info = toolInfo(t);
             QAction* a = menu->addAction(icons::get(QLatin1String(info.icon)), toolName(t));
             a->setEnabled(info.done);
-            connect(a, &QAction::triggered, this, [this, t] { emit toolSelected(t); });
+            connect(a, &QAction::triggered, this, [this, t] { emit toolClicked(t); });
         }
     }
     setCurrent(tools_->tool);
@@ -216,7 +217,8 @@ void ToolBox::showGroupTool(Group& g, Tool tool)
     g.current = tool;
     const ToolInfo& info = toolInfo(tool);
     g.button->setIcon(icons::get(QLatin1String(info.icon)));
-    g.button->setToolTip(info.key ? QStringLiteral("%1 (%2)").arg(toolName(tool)).arg(QLatin1Char(info.key)) : toolName(tool));
+    const char key = toolKey(tool);
+    g.button->setToolTip(key ? QStringLiteral("%1 (%2)").arg(toolName(tool)).arg(QLatin1Char(key)) : toolName(tool));
 }
 
 void ToolBox::setCurrent(Tool tool)
@@ -230,15 +232,21 @@ void ToolBox::setCurrent(Tool tool)
 
 void ToolBox::selectByKey(char key, bool cycle)
 {
-    for (Group& g : groups_) {
-        std::vector<Tool> usable;
-        for (Tool t : g.tools)
-            if (toolInfo(t).done && toolInfo(t).key == key) usable.push_back(t);
-        if (usable.empty()) continue;
-        auto it = std::find(usable.begin(), usable.end(), g.current);
-        Tool next = it == usable.end() ? usable.front() : *it;
-        if (it != usable.end() && (cycle || tools_->tool == g.current)) next = *(it + 1 == usable.end() ? usable.begin() : it + 1);
-        emit toolSelected(next);
-        return;
+    // Tous les outils de la lettre, dans l'ordre de la barre puis des outils supplémentaires
+    std::vector<Tool> usable;
+    std::optional<Tool> last;
+    const auto take = [&](const std::vector<Tool>& tools) {
+        for (Tool t : tools)
+            if (toolInfo(t).done && toolKey(t) == key) usable.push_back(t);
+    };
+    for (const Group& g : groups_) {
+        take(g.tools);
+        if (!last && std::find(usable.begin(), usable.end(), g.current) != usable.end()) last = g.current;
     }
+    take(layout_.extras);
+    if (usable.empty()) return;
+    const auto it = std::find(usable.begin(), usable.end(), tools_->tool);
+    Tool next = last.value_or(usable.front());
+    if (it != usable.end()) next = cycle || !shiftKeyForSwitch ? *(it + 1 == usable.end() ? usable.begin() : it + 1) : *it;
+    emit toolSelected(next);
 }

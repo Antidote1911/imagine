@@ -1,0 +1,553 @@
+#include "nativepixels.h"
+
+#include "document.h"
+#include "parallel.h"
+#include "quantize.h"
+
+#include <algorithm>
+#include <atomic>
+#include <cmath>
+#include <cstring>
+#include <unordered_map>
+
+namespace img {
+
+namespace {
+constexpr size_t kPixels = static_cast<size_t>(kTile) * kTile;
+constexpr int kMaxChannels = 5;
+
+float clamp01(float v) { return v > 0.f ? (v < 1.f ? v : 1.f) : 0.f; } // NaN : 0
+
+uint8_t encode8(float v) { return static_cast<uint8_t>(clamp01(v) * 255.f + 0.5f); }
+
+uint32_t word(const uint8_t* p)
+{
+    uint32_t v;
+    std::memcpy(&v, p, 4);
+    return v;
+}
+
+// Lit un pixel normalisé
+void load(const uint8_t* in, PixelFormat f, float* px)
+{
+    for (int i = 0; i < f.channels(); ++i) px[i] = readSample(in, f.sample, i);
+}
+void store(uint8_t* out, PixelFormat f, const float* px)
+{
+    for (int i = 0; i < f.channels(); ++i) writeSample(out, f.sample, i, px[i]);
+}
+
+// px d'une tuile entière d'après ses valeurs exactes
+void fillProxy(Tile& t, const NativePixels& n, const DocumentColor& c)
+{
+    const int bytes = n.format.pixelBytes();
+    const uint8_t* in = n.px.data();
+    const uint8_t* last = nullptr;
+    Rgba8 value{};
+    for (size_t i = 0; i < kPixels; ++i, in += bytes) {
+        if (!last || std::memcmp(in, last, static_cast<size_t>(bytes)) != 0) {
+            float px[kMaxChannels];
+            load(in, n.format, px);
+            value = proxyPixel(c, px);
+            last = in;
+        }
+        uint8_t* o = t.px.data() + i * 4;
+        o[0] = value.r;
+        o[1] = value.g;
+        o[2] = value.b;
+        o[3] = value.a;
+    }
+}
+
+// Dernières couleurs d'outil posées dans un document CMJN (keepInk) : beaucoup d'encres montrent la même couleur d'écran,
+// et la reconvertir n'y ramène pas
+struct Ink {
+    DocumentColor color;
+    Rgba8 shown;
+    std::array<float, 4> v;
+};
+using Inks = std::vector<Ink>;
+std::atomic<std::shared_ptr<const Inks>> keptInks;
+
+const Ink* inkOf(const Inks* list, const DocumentColor& c, const uint8_t* p)
+{
+    if (!list || !p[3]) return nullptr;
+    const int a = p[3], slack = a == 255 ? 0 : (127 + a) / a; // couleur droite d'un bord doux : arrondie par l'alpha
+    const auto near = [&](int i, uint8_t v) { return std::abs((p[i] * 255 + a / 2) / a - v) <= slack; };
+    for (const Ink& k : *list)
+        if (near(0, k.shown.r) && near(1, k.shown.g) && near(2, k.shown.b) && k.color.profile == c.profile) return &k;
+    return nullptr;
+}
+
+// Valeurs de la tuile : celles de old là où px vaut proxy, recalculées ailleurs. settled (s'il est donné) reçoit px
+// tel que ces valeurs le montrent
+std::shared_ptr<NativePixels> derive(const Tile& t, const NativePixels* old, const uint8_t* proxy, const DocumentColor& c, Tile* settled)
+{
+    auto n = old ? std::make_shared<NativePixels>(*old) : std::make_shared<NativePixels>(c.format);
+    const auto bytes = static_cast<size_t>(c.format.pixelBytes());
+    uint32_t seen = 0;
+    uint8_t encoded[kMaxChannels * 4];
+    Rgba8 shown{};
+    bool have = false;
+    const std::shared_ptr<const Inks> inks = c.format.mode == ColorMode::Cmyk ? keptInks.load() : nullptr;
+    for (size_t i = 0; i < kPixels; ++i) {
+        const uint8_t* p = t.px.data() + i * 4;
+        if (proxy ? word(p) == word(proxy + i * 4) : word(p) == 0) continue; // inchangé, ou transparent dans une tuile neuve
+        if (!have || word(p) != seen) {
+            float px[kMaxChannels] = {};
+            nativePixel(c, {p[0], p[1], p[2], p[3]}, px);
+            if (const Ink* k = inkOf(inks.get(), c, p)) std::copy(k->v.begin(), k->v.end(), px);
+            store(encoded, c.format, px);
+            load(encoded, c.format, px);
+            shown = proxyPixel(c, px);
+            seen = word(p);
+            have = true;
+        }
+        std::memcpy(n->px.data() + i * bytes, encoded, bytes);
+        if (settled) {
+            uint8_t* o = settled->px.data() + i * 4;
+            o[0] = shown.r;
+            o[1] = shown.g;
+            o[2] = shown.b;
+            o[3] = shown.a;
+        }
+    }
+    return n;
+}
+
+bool settledIn(const Tile& t, PixelFormat f) { return t.native && t.native->format == f && !t.nativeProxy; }
+} // namespace
+
+// ---------------------------------------------------------------- bichromie
+
+float DuotoneInk::density(float d) const
+{
+    d = clamp01(d);
+    if (curve.empty()) return d;
+    if (curve.size() == 1 || d <= curve.front()[0]) return clamp01(curve.front()[1]);
+    for (size_t i = 1; i < curve.size(); ++i)
+        if (d <= curve[i][0]) {
+            const auto &a = curve[i - 1], &b = curve[i];
+            return clamp01(a[1] + (b[1] - a[1]) * (d - a[0]) / std::max(b[0] - a[0], 1e-6f));
+        }
+    return clamp01(curve.back()[1]);
+}
+
+std::array<float, 3> Duotone::render(float gray) const
+{
+    std::array<float, 3> out{1, 1, 1};
+    for (const DuotoneInk& ink : inks) {
+        const float d = ink.density(1.f - clamp01(gray));
+        for (size_t i = 0; i < 3; ++i) out[i] *= 1.f - d * (1.f - ink.color[i]);
+    }
+    return out;
+}
+
+// ---------------------------------------------------------------- un pixel
+
+Rgba8 proxyPixel(const DocumentColor& c, const float* px)
+{
+    const uint8_t a = encode8(px[c.format.colors()]);
+    if (!a) return {};
+    std::array<float, 4> v = pixelToRgba(c.format, px, c.cmyk.get());
+    if (linearLight(c.format))
+        for (size_t i = 0; i < 3; ++i) v[i] = linearToSrgb(clamp01(v[i]));
+    const auto pm = [a](float x) { return static_cast<uint8_t>((encode8(x) * a + 127) / 255); };
+    return {pm(v[0]), pm(v[1]), pm(v[2]), a};
+}
+
+void nativePixel(const DocumentColor& c, Rgba8 p, float* px)
+{
+    if (!p.a) {
+        std::fill_n(px, c.format.channels(), 0.f);
+        return;
+    }
+    // Les mêmes couleurs droites que le reste du logiciel (arrondies à 8 bits)
+    const auto straight = [&](uint8_t v) { return static_cast<float>(std::min(255, (v * 255 + p.a / 2) / p.a)) / 255.f; };
+    std::array<float, 4> v{straight(p.r), straight(p.g), straight(p.b), static_cast<float>(p.a) / 255.f};
+    if (linearLight(c.format))
+        for (size_t i = 0; i < 3; ++i) v[i] = srgbToLinear(v[i]);
+    pixelFromRgba(c.format, v, px, c.cmyk.get());
+    if (c.format.colors() == 1) { // un gris reste exactement ce gris
+        if (p.r == p.g && p.g == p.b) px[0] = v[0];
+    }
+}
+
+std::optional<std::array<float, 4>> keptInk(const DocumentColor& c, Rgba8 shown)
+{
+    const uint8_t p[4] = {shown.r, shown.g, shown.b, 255};
+    const std::shared_ptr<const Inks> inks = c.format.mode == ColorMode::Cmyk ? keptInks.load() : nullptr;
+    const Ink* k = inkOf(inks.get(), c, p);
+    return k ? std::optional(k->v) : std::nullopt;
+}
+
+bool inkKept(const DocumentColor& c, Rgba8 shown) { return keptInk(c, shown).has_value(); }
+
+void keepInk(const DocumentColor& c, Rgba8 shown, const float* px)
+{
+    if (c.format.mode != ColorMode::Cmyk) return;
+    const std::shared_ptr<const Inks> old = keptInks.load();
+    auto list = std::make_shared<Inks>();
+    list->push_back({c, shown, {px[0], px[1], px[2], px[3]}});
+    if (old)
+        for (const Ink& k : *old)
+            if (list->size() < 8 && !(k.shown == shown && k.color.profile == c.profile)) list->push_back(k);
+    keptInks.store(std::move(list));
+}
+
+// ---------------------------------------------------------------- tuiles
+
+std::shared_ptr<Tile> tileFromNative(std::shared_ptr<const NativePixels> native, const DocumentColor& c)
+{
+    auto t = std::make_shared<Tile>();
+    fillProxy(*t, *native, c);
+    t->native = std::move(native);
+    return t;
+}
+
+std::shared_ptr<const NativePixels> nativeOf(const Tile* t, const DocumentColor& c)
+{
+    if (!t) return nullptr;
+    if (settledIn(*t, c.format)) return t->native;
+    const bool usable = t->native && t->native->format == c.format;
+    return derive(*t, usable ? t->native.get() : nullptr, usable ? t->nativeProxy->data() : nullptr, c, nullptr);
+}
+
+void readNative(const TileBuffer& b, const DocumentColor& c, Rect r, float* out)
+{
+    const int n = c.format.channels();
+    std::fill_n(out, static_cast<size_t>(std::max(0, r.w)) * static_cast<size_t>(std::max(0, r.h)) * static_cast<size_t>(n), 0.f);
+    if (r.empty()) return;
+    for (int ty = floorDiv(r.y, kTile); ty <= floorDiv(r.bottom() - 1, kTile); ++ty)
+        for (int tx = floorDiv(r.x, kTile); tx <= floorDiv(r.right() - 1, kTile); ++tx) {
+            const std::shared_ptr<const NativePixels> t = nativeOf(b.tile(tx, ty), c);
+            if (!t) continue;
+            const Rect part = r.intersected({tx * kTile, ty * kTile, kTile, kTile});
+            for (int y = part.y; y < part.bottom(); ++y) {
+                const uint8_t* in = t->at(part.x - tx * kTile, y - ty * kTile);
+                float* o = out + (static_cast<size_t>(y - r.y) * static_cast<size_t>(r.w) + static_cast<size_t>(part.x - r.x)) * static_cast<size_t>(n);
+                for (int i = 0; i < part.w * n; ++i) o[i] = readSample(in, c.format.sample, i);
+            }
+        }
+}
+
+void writeNative(TileBuffer& b, const DocumentColor& c, Rect r, const float* in)
+{
+    if (r.empty()) return;
+    const int n = c.format.channels();
+    for (int ty = floorDiv(r.y, kTile); ty <= floorDiv(r.bottom() - 1, kTile); ++ty)
+        for (int tx = floorDiv(r.x, kTile); tx <= floorDiv(r.right() - 1, kTile); ++tx) {
+            const Rect part = r.intersected({tx * kTile, ty * kTile, kTile, kTile});
+            const std::shared_ptr<const NativePixels> old = nativeOf(b.tile(tx, ty), c);
+            auto t = old ? std::make_shared<NativePixels>(*old) : std::make_shared<NativePixels>(c.format);
+            for (int y = part.y; y < part.bottom(); ++y) {
+                uint8_t* o = t->at(part.x - tx * kTile, y - ty * kTile);
+                const float* s = in + (static_cast<size_t>(y - r.y) * static_cast<size_t>(r.w) + static_cast<size_t>(part.x - r.x)) * static_cast<size_t>(n);
+                for (int i = 0; i < part.w * n; ++i) writeSample(o, c.format.sample, i, s[i]);
+            }
+            b.setTile(tx, ty, tileFromNative(std::move(t), c));
+        }
+}
+
+void readRgba(const TileBuffer& b, const DocumentColor* c, Rect r, float* out)
+{
+    if (r.empty()) return;
+    const auto w = static_cast<size_t>(r.w);
+    if (!c) {
+        std::vector<uint8_t> row(w * 4);
+        for (int y = 0; y < r.h; ++y) {
+            b.readRect({r.x, r.y + y, r.w, 1}, row.data(), static_cast<std::ptrdiff_t>(row.size()));
+            float* o = out + static_cast<size_t>(y) * w * 4;
+            for (size_t x = 0; x < w; ++x, o += 4) {
+                const uint8_t* p = row.data() + x * 4;
+                const float a = p[3];
+                for (int k = 0; k < 3; ++k) o[k] = p[3] ? std::min(p[k] / a, 1.f) : 0.f;
+                o[3] = a / 255.f;
+            }
+        }
+        return;
+    }
+    const auto n = static_cast<size_t>(c->format.channels());
+    std::fill_n(out, w * static_cast<size_t>(r.h) * 4, 0.f);
+    for (int ty = floorDiv(r.y, kTile); ty <= floorDiv(r.bottom() - 1, kTile); ++ty)
+        for (int tx = floorDiv(r.x, kTile); tx <= floorDiv(r.right() - 1, kTile); ++tx) {
+            const std::shared_ptr<const NativePixels> t = nativeOf(b.tile(tx, ty), *c);
+            if (!t) continue;
+            const Rect part = r.intersected({tx * kTile, ty * kTile, kTile, kTile});
+            const auto bytes = static_cast<size_t>(c->format.pixelBytes());
+            for (int y = part.y; y < part.bottom(); ++y) {
+                const uint8_t* in = t->at(part.x - tx * kTile, y - ty * kTile);
+                float* o = out + (static_cast<size_t>(y - r.y) * w + static_cast<size_t>(part.x - r.x)) * 4;
+                const uint8_t* last = nullptr;
+                for (int x = 0; x < part.w; ++x, in += bytes, o += 4) {
+                    // Deux pixels voisins égaux (aplats) : une seule conversion d'encres ou de Lab
+                    if (last && std::memcmp(in, last, bytes) == 0) {
+                        std::copy_n(o - 4, 4, o);
+                        continue;
+                    }
+                    last = in;
+                    float px[kMaxChannels];
+                    load(in, c->format, px);
+                    if (px[n - 1] == 0.f) continue; // transparent
+                    const std::array<float, 4> v = pixelToRgba(c->format, px, c->cmyk.get());
+                    std::copy_n(v.data(), 4, o);
+                }
+            }
+        }
+}
+
+void writeRgba(TileBuffer& b, const DocumentColor* c, Rect r, const float* in, const float* before)
+{
+    if (r.empty()) return;
+    const auto w = static_cast<size_t>(r.w);
+    for (int ty = floorDiv(r.y, kTile); ty <= floorDiv(r.bottom() - 1, kTile); ++ty)
+        for (int tx = floorDiv(r.x, kTile); tx <= floorDiv(r.right() - 1, kTile); ++tx) {
+            const Rect part = r.intersected({tx * kTile, ty * kTile, kTile, kTile});
+            const auto at = [&](const float* from, int y) { return from + (static_cast<size_t>(y - r.y) * w + static_cast<size_t>(part.x - r.x)) * 4; };
+            const auto count = static_cast<size_t>(part.w) * 4;
+            bool same = before != nullptr;
+            for (int y = part.y; y < part.bottom() && same; ++y) same = std::equal(at(in, y), at(in, y) + count, at(before, y));
+            if (same) continue;
+            if (!b.tile(tx, ty)) { // rien à poser sur du vide
+                bool clear = true;
+                for (int y = part.y; y < part.bottom() && clear; ++y)
+                    for (size_t x = 3; x < count && clear; x += 4) clear = !(at(in, y)[x] > 0.f);
+                if (clear && b.fillValue().a == 0) continue;
+            }
+            if (!c) {
+                Tile& t = b.writable(tx, ty);
+                for (int y = part.y; y < part.bottom(); ++y) {
+                    uint8_t* o = t.at(part.x - tx * kTile, y - ty * kTile);
+                    const float* s = at(in, y);
+                    const float* p = before ? at(before, y) : nullptr;
+                    for (int x = 0; x < part.w; ++x, o += 4, s += 4) {
+                        if (p && std::equal(s, s + 4, p + x * 4)) continue;
+                        const uint8_t a = encode8(s[3]);
+                        for (int k = 0; k < 3; ++k) o[k] = mul255(encode8(s[k]), a);
+                        o[3] = a;
+                    }
+                }
+                continue;
+            }
+            const auto n = static_cast<size_t>(c->format.channels());
+            const auto bytes = static_cast<size_t>(c->format.pixelBytes());
+            const std::shared_ptr<const NativePixels> old = nativeOf(b.tile(tx, ty), *c);
+            auto t = old ? std::make_shared<NativePixels>(*old) : std::make_shared<NativePixels>(c->format);
+            for (int y = part.y; y < part.bottom(); ++y) {
+                uint8_t* o = t->at(part.x - tx * kTile, y - ty * kTile);
+                const float* s = at(in, y);
+                const float* p = before ? at(before, y) : nullptr;
+                const float* last = nullptr;
+                for (int x = 0; x < part.w; ++x, o += bytes, s += 4) {
+                    if (p && std::equal(s, s + 4, p + x * 4)) continue;
+                    if (!(s[3] > 0.f)) { // transparent : le pixel par défaut
+                        std::fill_n(o, bytes, uint8_t(0));
+                        continue;
+                    }
+                    if (last == s - 4 && std::equal(s, s + 4, last)) {
+                        std::memcpy(o, o - bytes, bytes);
+                        last = s;
+                        continue;
+                    }
+                    float px[kMaxChannels] = {};
+                    pixelFromRgba(c->format, {s[0], s[1], s[2], s[3]}, px, c->cmyk.get());
+                    if (n == 2 && s[0] == s[1] && s[1] == s[2]) px[0] = s[0]; // un gris reste exactement ce gris
+                    store(o, c->format, px);
+                    last = s;
+                }
+            }
+            b.setTile(tx, ty, tileFromNative(std::move(t), *c));
+        }
+}
+
+std::array<float, 3> documentRgb(const DocumentColor* c, const std::array<float, 3>& srgb)
+{
+    if (!c) return srgb;
+    std::array<float, 3> v = srgb;
+    if (c->format.colors() == 1 && !(v[0] == v[1] && v[1] == v[2])) v[0] = v[1] = v[2] = rgbToGray(srgb);
+    if (linearLight(c->format))
+        for (float& x : v) x = srgbToLinear(x);
+    return v;
+}
+
+void mapNativeRows(TileBuffer& b, const DocumentColor& c, Rect area, const std::function<bool(float*, int, int, int)>& fn)
+{
+    std::vector<uint64_t> keys;
+    for (const auto& [key, t] : b.tiles())
+        if (!area.intersected({tileKeyX(key) * kTile, tileKeyY(key) * kTile, kTile, kTile}).empty()) keys.push_back(key);
+    std::vector<std::shared_ptr<Tile>> made(keys.size());
+    const int n = c.format.channels();
+    parallelFor(keys.size(), [&](size_t i) {
+        const int tx = tileKeyX(keys[i]), ty = tileKeyY(keys[i]);
+        const Rect part = area.intersected({tx * kTile, ty * kTile, kTile, kTile});
+        auto t = std::make_shared<NativePixels>(*nativeOf(b.tile(tx, ty), c));
+        std::vector<float> row(static_cast<size_t>(part.w * n)), was;
+        bool any = false;
+        for (int y = part.y; y < part.bottom(); ++y) {
+            uint8_t* p = t->at(part.x - tx * kTile, y - ty * kTile);
+            for (int k = 0; k < part.w * n; ++k) row[static_cast<size_t>(k)] = readSample(p, c.format.sample, k);
+            was = row;
+            if (!fn(row.data(), part.w, part.x, y)) continue;
+            for (int k = 0; k < part.w * n; ++k)
+                if (row[static_cast<size_t>(k)] != was[static_cast<size_t>(k)]) {
+                    writeSample(p, c.format.sample, k, row[static_cast<size_t>(k)]);
+                    any = true;
+                }
+        }
+        if (any) made[i] = tileFromNative(std::move(t), c);
+    });
+    for (size_t i = 0; i < keys.size(); ++i)
+        if (made[i]) b.setTile(tileKeyX(keys[i]), tileKeyY(keys[i]), made[i]);
+}
+
+Rect settle(TileBuffer& now, const TileBuffer* before, const DocumentColor& c)
+{
+    Rect changed;
+    if (c.format.plainRgb8()) return changed;
+    std::vector<uint64_t> todo;
+    for (const auto& [key, t] : now.tiles())
+        if (!settledIn(*t, c.format)) todo.push_back(key);
+    if (todo.empty()) return changed;
+    // Une tuile posée à plusieurs places (aplat) n'est calculée qu'une fois et reste partagée
+    std::unordered_map<const Tile*, size_t> first;
+    std::vector<size_t> source(todo.size());
+    for (size_t i = 0; i < todo.size(); ++i) source[i] = first.emplace(now.tiles().at(todo[i]).get(), i).first->second;
+    std::vector<std::shared_ptr<Tile>> made(todo.size());
+    parallelFor(todo.size(), [&](size_t i) {
+        if (source[i] != i) return;
+        const Tile& t = *now.tiles().at(todo[i]);
+        const NativePixels* old = t.native && t.native->format == c.format ? t.native.get() : nullptr;
+        const uint8_t* proxy = old ? t.nativeProxy->data() : nullptr;
+        if (!old && before)
+            if (const Tile* b = before->tile(tileKeyX(todo[i]), tileKeyY(todo[i])); b && settledIn(*b, c.format)) {
+                old = b->native.get();
+                proxy = b->px.data();
+            }
+        auto out = std::make_shared<Tile>();
+        out->px = t.px;
+        out->native = derive(t, old, proxy, c, out.get());
+        made[i] = std::move(out);
+    });
+    for (size_t i = 0; i < todo.size(); ++i) {
+        const int tx = tileKeyX(todo[i]), ty = tileKeyY(todo[i]);
+        const std::shared_ptr<Tile>& t = made[source[i]];
+        if (t->px != now.tile(tx, ty)->px) changed = changed.united({tx * kTile, ty * kTile, kTile, kTile});
+        now.setTile(tx, ty, t);
+    }
+    return changed;
+}
+
+Rect settle(Document& doc, const std::vector<Layer>* before)
+{
+    Rect changed;
+    if (doc.color.format.plainRgb8()) return changed;
+    for (int i = 0; i < doc.layerCount(); ++i) {
+        Layer& l = doc.layer(i);
+        if (!l.hasPixels()) continue;
+        const Layer* was = nullptr;
+        if (before)
+            for (const Layer& b : *before)
+                if (b.uid == l.uid) was = &b;
+        changed = changed.united(settle(l.pixels, was ? &was->pixels : nullptr, doc.color).translated(l.x, l.y));
+    }
+    return changed;
+}
+
+namespace {
+// Refait chaque tuile (une tuile partagée reste partagée si share) : pixel(x, y, entrée, sortie) convertit un pixel
+// opaque ou non, jamais transparent ; x, y : sa place dans le tampon
+template <class F> void remake(TileBuffer& b, const DocumentColor& from, const DocumentColor& to, bool share, const F& pixel)
+{
+    std::unordered_map<const Tile*, size_t> first;
+    std::vector<uint64_t> keys;
+    for (const auto& e : b.tiles()) keys.push_back(e.first);
+    std::vector<size_t> source(keys.size());
+    for (size_t i = 0; i < keys.size(); ++i) source[i] = share ? first.emplace(b.tiles().at(keys[i]).get(), i).first->second : i;
+    std::vector<std::shared_ptr<Tile>> made(keys.size());
+    const PixelFormat f = from.format, g = to.format;
+    parallelFor(keys.size(), [&](size_t i) {
+        if (source[i] != i) return;
+        // Un document 8 bits RVB n'a que son image prémultipliée : nativeOf en tire ses couleurs droites
+        const std::shared_ptr<const NativePixels> in = nativeOf(b.tiles().at(keys[i]).get(), from);
+        auto out = std::make_shared<NativePixels>(g);
+        const auto fb = static_cast<size_t>(f.pixelBytes()), gb = static_cast<size_t>(g.pixelBytes());
+        const uint8_t* last = nullptr;
+        for (size_t p = 0; p < kPixels; ++p) {
+            const uint8_t* s = in->px.data() + p * fb;
+            uint8_t* o = out->px.data() + p * gb;
+            if (share && last && std::memcmp(s, last, fb) == 0) {
+                std::memcpy(o, o - gb, gb);
+                last = s;
+                continue;
+            }
+            last = s;
+            float px[kMaxChannels] = {}, q[kMaxChannels] = {};
+            load(s, f, px);
+            const float alpha = px[f.colors()];
+            if (alpha == 0.f) continue; // transparent : le pixel par défaut
+            pixel(tileKeyX(keys[i]) * kTile + static_cast<int>(p % kTile), tileKeyY(keys[i]) * kTile + static_cast<int>(p / kTile), px, q);
+            q[g.colors()] = alpha;
+            store(o, g, q);
+        }
+        made[i] = tileFromNative(std::move(out), to);
+        if (g.plainRgb8()) made[i]->native.reset(); // les pixels 8 bits suffisent
+    });
+    for (size_t i = 0; i < keys.size(); ++i) b.setTile(tileKeyX(keys[i]), tileKeyY(keys[i]), made[source[i]]);
+}
+} // namespace
+
+void convertNative(TileBuffer& b, const DocumentColor& from, const DocumentColor& to, const PixelMap& map)
+{
+    remake(b, from, to, true, [&map](int, int, const float* in, float* out) { map(in, out); });
+}
+
+void convertNative(TileBuffer& b, const DocumentColor& from, const DocumentColor& to, const ColorTransform* t)
+{
+    if (t) return convertNative(b, from, to, [t](const float* in, float* out) { t->fast(in, out); });
+    const PixelFormat f = from.format, g = to.format;
+    const bool linearIn = linearLight(f), linearOut = linearLight(g);
+    const bool sameModel = colorChannels(f.mode) == colorChannels(g.mode) && (f.mode == ColorMode::Lab) == (g.mode == ColorMode::Lab);
+    const auto cross = [=](float* v, int n) {
+        if (linearIn != linearOut)
+            for (int k = 0; k < n; ++k) v[k] = linearOut ? srgbToLinear(v[k]) : linearToSrgb(std::max(0.f, v[k]));
+    };
+    convertNative(b, from, to, [&, sameModel, cross](const float* in, float* out) {
+        if (sameModel) {
+            std::copy_n(in, f.colors(), out);
+            cross(out, g.colors());
+            return;
+        }
+        std::array<float, 4> v = pixelToRgba(f, in, from.cmyk.get());
+        cross(v.data(), 3);
+        pixelFromRgba(g, v, out, to.cmyk.get());
+    });
+}
+
+void convertDithered(TileBuffer& b, const DocumentColor& from, const DocumentColor& to, const ColorTransform& t, int x0, int y0)
+{
+    remake(b, from, to, false, [&](int x, int y, const float* in, float* out) {
+        t.fast(in, out);
+        // Le bruit, recentré dans ]0, 1[ : une valeur entière ne change pas
+        const double threshold = (static_cast<double>(ditherNoise(x0 + x, y0 + y)) * 65536.0 + 0.5) / 65536.0;
+        for (int k = 0; k < to.format.colors(); ++k) {
+            const double v = clamp01(out[k]) * 255.f, low = std::floor(v);
+            out[k] = static_cast<float>((low + (v - low > threshold ? 1 : 0)) / 255.0);
+        }
+    });
+}
+
+std::array<float, 3> convertColor(const std::array<float, 3>& c, const DocumentColor& from, const DocumentColor& to, const PixelMap& map)
+{
+    std::array<float, 4> v{c[0], c[1], c[2], 1.f};
+    float in[kMaxChannels] = {}, out[kMaxChannels] = {};
+    if (linearLight(from.format))
+        for (size_t i = 0; i < 3; ++i) v[i] = srgbToLinear(v[i]);
+    pixelFromRgba(from.format, v, in, from.cmyk.get());
+    map(in, out);
+    out[to.format.colors()] = 1.f;
+    v = pixelToRgba(to.format, out, to.cmyk.get());
+    for (size_t i = 0; i < 3; ++i) v[i] = clamp01(linearLight(to.format) ? linearToSrgb(clamp01(v[i])) : v[i]);
+    return {v[0], v[1], v[2]};
+}
+
+} // namespace img

@@ -4,6 +4,8 @@
 #include <QCoreApplication>
 #include <QStandardItemModel>
 
+#include <algorithm>
+
 void fillBlendModes(QComboBox* combo, bool behind, bool clear)
 {
     using BM = img::BlendMode;
@@ -68,6 +70,15 @@ void setPaintModesEnabled(QComboBox* combo, bool transparency, bool colour)
         const auto m = static_cast<img::BlendMode>(combo->itemData(i).toInt());
         if (QStandardItem* item = model->item(i)) item->setEnabled(usableMode(m, transparency, colour) == m);
     }
+}
+
+void greyBlendModes(QComboBox* combo, const std::vector<img::BlendMode>& modes)
+{
+    auto* model = qobject_cast<QStandardItemModel*>(combo->model());
+    if (!model) return;
+    for (const img::BlendMode m : modes)
+        if (QStandardItem* item = model->item(combo->findData(static_cast<int>(m)))) item->setEnabled(false);
+    if (std::find(modes.begin(), modes.end(), blendModeOf(combo)) != modes.end()) selectBlendMode(combo, img::BlendMode::Normal);
 }
 
 img::BlendMode blendModeOf(const QComboBox* combo)

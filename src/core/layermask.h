@@ -40,6 +40,8 @@ void featherPlane(std::vector<float>& v, int w, int h, float sigma);
 // borne le flou (le masque continue au-delà avec ses valeurs de bord, comme dans Photoshop). Sans réglage, mêmes
 // valeurs que readMaskRow.
 void readEffectiveMaskRow(const LayerMask& mask, Rect canvas, int x, int y, int n, uint8_t* out);
+// Les mêmes de 0 à 1, sans l'arrondi à 8 bits de la densité et du flou
+void readEffectiveMaskRow(const LayerMask& mask, Rect canvas, int x, int y, int n, float* out);
 
 // Calque d'écart : son alpha vaut l'écart entre le masque et sa valeur hors masque, nul hors du contenu.
 // Les fonctions de géométrie des calques s'appliquent ainsi aux masques ; setMaskFromLayer() revient au masque.

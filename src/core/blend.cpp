@@ -115,6 +115,19 @@ Rgb setSat(const Rgb& c, float s)
     return out;
 }
 
+// Luminosité en niveaux entiers (un demi-niveau exact descend), que comparent Couleur plus sombre et Couleur plus
+// claire : à égalité la base reste (mesuré par PhotoCraft dans Photoshop)
+int levelLum(const Rgb& c, bool bytes)
+{
+    double v[3];
+    for (size_t i = 0; i < 3; ++i) {
+        v[i] = std::clamp(c[i], 0.0f, 1.0f) * 255.0;
+        if (bytes) v[i] = std::floor(v[i] + 0.5); // la source est faite de pixels 8 bits
+    }
+    const int s = static_cast<int>(std::floor((30 * v[0] + 59 * v[1] + 11 * v[2]) * 16 + 0.5));
+    return (s + 50 * 16 - 1) / (100 * 16);
+}
+
 Rgb mixRgb(BlendMode m, const Rgb& cb, const Rgb& cs)
 {
     switch (m) {
@@ -122,10 +135,29 @@ Rgb mixRgb(BlendMode m, const Rgb& cb, const Rgb& cs)
     case BlendMode::Saturation: return setLum(setSat(cb, sat(cs)), lum(cb));
     case BlendMode::Color: return setLum(cs, lum(cb));
     case BlendMode::Luminosity: return setLum(cb, lum(cs));
-    case BlendMode::DarkerColor: return lum(cs) < lum(cb) ? cs : cb;
-    case BlendMode::LighterColor: return lum(cs) > lum(cb) ? cs : cb;
+    case BlendMode::DarkerColor: return levelLum(cs, true) < levelLum(cb, false) ? cs : cb;
+    case BlendMode::LighterColor: return levelLum(cs, true) > levelLum(cb, false) ? cs : cb;
     default: return {mix(m, cb[0], cs[0]), mix(m, cb[1], cs[1]), mix(m, cb[2], cs[2])};
     }
+}
+
+// Luminosité arrondie à un niveau entier de 8 bits (un demi-niveau vers le bas), comptée en seizièmes de niveau
+int levelLum(const Rgb& c)
+{
+    const auto level = [](float v) { return static_cast<double>(std::clamp(v, 0.0f, 1.0f)) * 255; };
+    const double l = 30 * level(c[0]) + 59 * level(c[1]) + 11 * level(c[2]);
+    return (static_cast<int>(std::floor(l * 16 + 0.5)) + 50 * 16 - 1) / (100 * 16);
+}
+
+// Pixels de 8 bits : Couleur plus foncée et plus claire comparent des luminosités entières et gardent la base à égalité ; la
+// source compte comme le pixel de 8 bits le plus proche (règle de PhotoCraft, mesurée sur Photoshop)
+Rgb mixRgb8(BlendMode m, const Rgb& cb, const Rgb& cs)
+{
+    if (m != BlendMode::DarkerColor && m != BlendMode::LighterColor) return mixRgb(m, cb, cs);
+    Rgb near;
+    for (int c = 0; c < 3; ++c) near[c] = std::round(std::clamp(cs[c], 0.0f, 1.0f) * 255) / 255;
+    const int s = levelLum(near), b = levelLum(cb);
+    return (m == BlendMode::DarkerColor ? s < b : s > b) ? cs : cb;
 }
 
 } // namespace
@@ -227,7 +259,7 @@ void blendRow(uint8_t* d, const uint8_t* s, int n, uint8_t opacity, BlendMode mo
             cs[c] = Cs[c] / as;
             cb[c] = ab > 0 ? Cb[c] / ab : 0;
         }
-        const Rgb b = mixRgb(mode, cb, cs);
+        const Rgb b = mixRgb8(mode, cb, cs);
         for (int c = 0; c < 3; ++c) d[c] = toByte(Cs[c] * (1 - ab) + Cb[c] * (1 - as) + as * ab * b[c]);
         d[3] = toByte(as + ab - as * ab);
     }

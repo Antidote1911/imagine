@@ -1,5 +1,6 @@
 #include "preferences.h"
 #include "i18n.h"
+#include "adjustdialogs.h"
 #include "colorpicker.h"
 
 #include <QButtonGroup>
@@ -16,7 +17,9 @@
 #include <QLabel>
 #include <QListWidget>
 #include <QMessageBox>
+#include <QPainter>
 #include <QPushButton>
+#include <QToolButton>
 #include <QRadioButton>
 #include <QSettings>
 #include <QSpinBox>
@@ -109,13 +112,27 @@ Preferences Preferences::load()
     Preferences p;
     p.resetOnQuit = s.value(QStringLiteral("prefs/resetOnQuit"), p.resetOnQuit).toBool();
     p.autoCollapseIconPanels = s.value(QStringLiteral("prefs/autoCollapseIconPanels"), p.autoCollapseIconPanels).toBool();
+    p.shiftKeyForTools = s.value(QStringLiteral("prefs/shiftKeyForTools"), p.shiftKeyForTools).toBool();
+    p.openAsTabs = s.value(QStringLiteral("prefs/openAsTabs"), p.openAsTabs).toBool();
     p.showTooltips = s.value(QStringLiteral("prefs/showTooltips"), p.showTooltips).toBool();
     p.wheelZooms = s.value(QStringLiteral("prefs/wheelZooms"), p.wheelZooms).toBool();
     p.animatedZoom = s.value(QStringLiteral("prefs/animatedZoom"), p.animatedZoom).toBool();
     p.zoomResizesWindows = s.value(QStringLiteral("prefs/zoomResizesWindows"), p.zoomResizesWindows).toBool();
+    p.arrowsRotateTip = s.value(QStringLiteral("prefs/arrowsRotateTip"), p.arrowsRotateTip).toBool();
     p.zoomClickedToCenter = s.value(QStringLiteral("prefs/zoomClickedToCenter"), p.zoomClickedToCenter).toBool();
     p.extraPluginsOn = s.value(QStringLiteral("prefs/extraPluginsOn"), p.extraPluginsOn).toBool();
     p.extraPluginsFolder = s.value(QStringLiteral("prefs/extraPluginsFolder"), p.extraPluginsFolder).toString();
+    p.pdfDpi = std::clamp(s.value(QStringLiteral("prefs/pdfDpi"), p.pdfDpi).toDouble(), 1.0, 2400.0);
+    p.imagePreviews = std::clamp(s.value(QStringLiteral("prefs/imagePreviews"), p.imagePreviews).toInt(), 0, 2);
+    p.maximizePsd = std::clamp(s.value(QStringLiteral("prefs/maximizePsd"), p.maximizePsd).toInt(), 0, 2);
+    p.pdfFirstPage = std::max(0, s.value(QStringLiteral("prefs/pdfFirstPage"), p.pdfFirstPage).toInt());
+    p.pdfLastPage = std::max(0, s.value(QStringLiteral("prefs/pdfLastPage"), p.pdfLastPage).toInt());
+    p.checkerSize = std::clamp(s.value(QStringLiteral("prefs/checkerSize"), p.checkerSize).toInt(), 0, 3);
+    p.checkerColors = std::clamp(s.value(QStringLiteral("prefs/checkerColors"), p.checkerColors).toInt(), 0, kCustomCheckerColors);
+    p.checkerLight = s.value(QStringLiteral("prefs/checkerLight"), p.checkerLight).value<QColor>();
+    p.checkerDark = s.value(QStringLiteral("prefs/checkerDark"), p.checkerDark).value<QColor>();
+    p.gamutColor = s.value(QStringLiteral("prefs/gamutColor"), p.gamutColor).value<QColor>();
+    p.gamutOpacity = std::clamp(s.value(QStringLiteral("prefs/gamutOpacity"), p.gamutOpacity).toInt(), 0, 100);
     p.recentFiles = std::clamp(s.value(QStringLiteral("prefs/recentFiles"), p.recentFiles).toInt(), 0, 100);
     p.historyStates = std::clamp(s.value(QStringLiteral("prefs/historyStates"), p.historyStates).toInt(), 1, 1000);
     p.quickFormat = std::clamp(s.value(QStringLiteral("prefs/quickFormat"), p.quickFormat).toInt(), 0, 2);
@@ -132,11 +149,21 @@ Preferences Preferences::load()
     p.gridColor = s.value(QStringLiteral("prefs/gridColor"), p.gridColor).value<QColor>();
     p.gridStyle = std::clamp(s.value(QStringLiteral("prefs/gridStyle"), p.gridStyle).toInt(), 0, 2);
     p.gridEvery = std::clamp(s.value(QStringLiteral("prefs/gridEvery"), p.gridEvery).toDouble(), 0.001, 100000.0);
+    for (int i = 0; i < 4; ++i) {
+        p.pasteboard[static_cast<size_t>(i)] = std::clamp(s.value(QStringLiteral("prefs/pasteboard%1").arg(i), p.pasteboard[static_cast<size_t>(i)]).toInt(), 0, 5);
+        const QColor custom(s.value(QStringLiteral("prefs/pasteboardCustom%1").arg(i)).toString());
+        if (custom.isValid()) p.pasteboardCustom[static_cast<size_t>(i)] = custom;
+    }
+    p.rulerUnit = std::clamp(s.value(QStringLiteral("prefs/rulerUnit"), p.rulerUnit).toInt(), 0, 6);
     p.gridUnit = std::clamp(s.value(QStringLiteral("prefs/gridUnit"), p.gridUnit).toInt(), 0, 6);
     p.subdivisions = std::clamp(s.value(QStringLiteral("prefs/subdivisions"), p.subdivisions).toInt(), 1, 100);
     p.sliceColor = s.value(QStringLiteral("prefs/sliceColor"), p.sliceColor).value<QColor>();
     p.smartGuideColor = s.value(QStringLiteral("prefs/smartGuideColor"), p.smartGuideColor).value<QColor>();
     p.showSliceNumbers = s.value(QStringLiteral("prefs/showSliceNumbers"), p.showSliceNumbers).toBool();
+    p.textAutoSize = s.value(QStringLiteral("prefs/textAutoSize"), p.textAutoSize).toBool();
+    p.textEscCommits = s.value(QStringLiteral("prefs/textEscCommits"), p.textEscCommits).toBool();
+    p.textPlaceholder = s.value(QStringLiteral("prefs/textPlaceholder"), p.textPlaceholder).toBool();
+    p.textAlternates = s.value(QStringLiteral("prefs/textAlternates"), p.textAlternates).toBool();
     return p;
 }
 
@@ -145,14 +172,22 @@ void Preferences::save() const
     QSettings s;
     s.setValue(QStringLiteral("prefs/resetOnQuit"), resetOnQuit);
     s.setValue(QStringLiteral("prefs/autoCollapseIconPanels"), autoCollapseIconPanels);
+    s.setValue(QStringLiteral("prefs/shiftKeyForTools"), shiftKeyForTools);
+    s.setValue(QStringLiteral("prefs/openAsTabs"), openAsTabs);
     s.setValue(QStringLiteral("prefs/showTooltips"), showTooltips);
     s.setValue(QStringLiteral("prefs/wheelZooms"), wheelZooms);
     s.setValue(QStringLiteral("prefs/animatedZoom"), animatedZoom);
     s.setValue(QStringLiteral("prefs/zoomResizesWindows"), zoomResizesWindows);
+    s.setValue(QStringLiteral("prefs/arrowsRotateTip"), arrowsRotateTip);
     s.setValue(QStringLiteral("prefs/zoomClickedToCenter"), zoomClickedToCenter);
     s.setValue(QStringLiteral("prefs/extraPluginsOn"), extraPluginsOn);
     s.setValue(QStringLiteral("prefs/extraPluginsFolder"), extraPluginsFolder);
     s.setValue(QStringLiteral("prefs/recentFiles"), recentFiles);
+    s.setValue(QStringLiteral("prefs/imagePreviews"), imagePreviews);
+    s.setValue(QStringLiteral("prefs/maximizePsd"), maximizePsd);
+    s.setValue(QStringLiteral("prefs/pdfDpi"), pdfDpi);
+    s.setValue(QStringLiteral("prefs/pdfFirstPage"), pdfFirstPage);
+    s.setValue(QStringLiteral("prefs/pdfLastPage"), pdfLastPage);
     s.setValue(QStringLiteral("prefs/historyStates"), historyStates);
     s.setValue(QStringLiteral("prefs/quickFormat"), quickFormat);
     s.setValue(QStringLiteral("prefs/quickTransparency"), quickTransparency);
@@ -169,19 +204,88 @@ void Preferences::save() const
     s.setValue(QStringLiteral("prefs/gridColor"), gridColor);
     s.setValue(QStringLiteral("prefs/gridStyle"), gridStyle);
     s.setValue(QStringLiteral("prefs/gridEvery"), gridEvery);
+    s.setValue(QStringLiteral("prefs/checkerSize"), checkerSize);
+    s.setValue(QStringLiteral("prefs/checkerColors"), checkerColors);
+    s.setValue(QStringLiteral("prefs/checkerLight"), checkerLight);
+    s.setValue(QStringLiteral("prefs/checkerDark"), checkerDark);
+    s.setValue(QStringLiteral("prefs/gamutColor"), gamutColor);
+    s.setValue(QStringLiteral("prefs/gamutOpacity"), gamutOpacity);
     s.setValue(QStringLiteral("prefs/gridUnit"), gridUnit);
+    s.setValue(QStringLiteral("prefs/rulerUnit"), rulerUnit);
+    for (int i = 0; i < 4; ++i) {
+        s.setValue(QStringLiteral("prefs/pasteboard%1").arg(i), pasteboard[static_cast<size_t>(i)]);
+        s.setValue(QStringLiteral("prefs/pasteboardCustom%1").arg(i), pasteboardCustom[static_cast<size_t>(i)].name());
+    }
     s.setValue(QStringLiteral("prefs/subdivisions"), subdivisions);
     s.setValue(QStringLiteral("prefs/sliceColor"), sliceColor);
     s.setValue(QStringLiteral("prefs/smartGuideColor"), smartGuideColor);
     s.setValue(QStringLiteral("prefs/showSliceNumbers"), showSliceNumbers);
+    s.setValue(QStringLiteral("prefs/textAutoSize"), textAutoSize);
+    s.setValue(QStringLiteral("prefs/textEscCommits"), textEscCommits);
+    s.setValue(QStringLiteral("prefs/textPlaceholder"), textPlaceholder);
+    s.setValue(QStringLiteral("prefs/textAlternates"), textAlternates);
 }
 
-double Preferences::gridPixels(double extent) const
+Checkerboard Checkerboard::current;
+
+Checkerboard Checkerboard::from(const Preferences& prefs)
 {
-    // Longueurs physiques à 72 ppi, comme un document de Photoshop à 72 ppi
-    static const double perUnit[6] = {1, 72, 72 / 2.54, 72 / 25.4, 1, 12};
-    const double px = gridUnit == 6 ? extent * gridEvery / 100 : gridEvery * perUnit[std::clamp(gridUnit, 0, 5)];
-    return std::max(px, 0.5);
+    static const int cells[] = {0, 4, 8, 16};
+    static const QRgb pairs[Preferences::kCustomCheckerColors][2] = {{0xffffff, 0xcccccc}, {0x999999, 0x666666}, {0x666666, 0x333333}, {0xffffff, 0xffcccc},
+                                                                     {0xffffff, 0xffe5cc}, {0xffffff, 0xccffcc}, {0xffffff, 0xcce5ff}, {0xffffff, 0xe5ccff}};
+    Checkerboard c;
+    c.cell = cells[std::clamp(prefs.checkerSize, 0, 3)];
+    if (prefs.checkerColors >= Preferences::kCustomCheckerColors) {
+        c.light = prefs.checkerLight;
+        c.dark = prefs.checkerDark;
+    } else {
+        const auto& pair = pairs[std::max(0, prefs.checkerColors)];
+        c.light = QColor(pair[0]);
+        c.dark = QColor(pair[1]);
+    }
+    return c;
+}
+
+void Checkerboard::paint(QPainter& p, const QRect& r, int side) const
+{
+    p.fillRect(r, cell ? light : QColor(Qt::white));
+    if (!cell) return;
+    for (int y = 0; y < r.height(); y += side)
+        for (int x = (y / side) % 2 ? 0 : side; x < r.width(); x += 2 * side) p.fillRect(QRect(r.x() + x, r.y() + y, side, side) & r, dark);
+}
+
+double Preferences::unitPixels(int unit, double extent, double dpi)
+{
+    const double perUnit[7] = {1, dpi, dpi / 2.54, dpi / 25.4, dpi / 72, 12 * dpi / 72, extent / 100};
+    return perUnit[std::clamp(unit, 0, 6)];
+}
+
+QStringList Preferences::unitNames()
+{
+    return {QCoreApplication::translate("Preferences", "Pixels"), QCoreApplication::translate("Preferences", "Pouces"), QCoreApplication::translate("Preferences", "Centimètres"), QCoreApplication::translate("Preferences", "Millimètres"), QCoreApplication::translate("Preferences", "Points"), QCoreApplication::translate("Preferences", "Picas"), QCoreApplication::translate("Preferences", "Pourcentage")};
+}
+
+QColor Preferences::pasteboardColor(int slot) const
+{
+    const size_t i = static_cast<size_t>(std::clamp(slot, 0, 3));
+    static const int grays[5] = {40, 0, 40, 83, 184};
+    if (pasteboard[i] == 5) return pasteboardCustom[i];
+    const int g = grays[std::clamp(pasteboard[i], 0, 4)];
+    return QColor(g, g, g);
+}
+
+int Preferences::unitDecimals(int unit)
+{
+    static const int decimals[7] = {0, 3, 2, 1, 1, 2, 1};
+    return decimals[std::clamp(unit, 0, 6)];
+}
+
+double Preferences::gridPixels(double extent, double dpi) const
+{
+    const double px = gridEvery * unitPixels(gridUnit, extent, dpi);
+    // 1 cm à 635 ppp fait 250 pixels, pas 249,99999999999997 (PhotoCraft)
+    const double whole = std::round(px);
+    return std::max(std::abs(px - whole) <= std::max(whole, 1.0) * 1e-9 ? whole : px, 0.5);
 }
 
 QStringList preferencePageIds()
@@ -216,7 +320,9 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start)
     generalOptions->addWidget(check(QCoreApplication::translate("Preferences", "Mettre à jour automatiquement les documents ouverts"), false, false));
     generalOptions->addWidget(check(QCoreApplication::translate("Preferences", "Signal sonore à la fin"), false, false));
     generalOptions->addWidget(check(QCoreApplication::translate("Preferences", "Exporter le presse-papiers"), true, false));
-    generalOptions->addWidget(check(QCoreApplication::translate("Preferences", "Utiliser Maj pour changer d'outil"), true, false));
+    auto* shiftTools = check(QCoreApplication::translate("Preferences", "Utiliser Maj pour changer d'outil"), prefs.shiftKeyForTools);
+    shiftTools->setObjectName(QStringLiteral("prefsShiftTools"));
+    generalOptions->addWidget(shiftTools);
     generalOptions->addWidget(check(QCoreApplication::translate("Preferences", "Redimensionner l'image lors du placement"), true, false));
     generalOptions->addWidget(resetButton);
     stack->addWidget(page({group(QString(), general), group(QCoreApplication::translate("Preferences", "Options"), generalOptions)}));
@@ -245,7 +351,9 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start)
     auto* workspace = new QVBoxLayout;
     workspace->addWidget(autoCollapse);
     workspace->addWidget(check(QCoreApplication::translate("Preferences", "Afficher automatiquement les panneaux masqués"), true, false));
-    workspace->addWidget(check(QCoreApplication::translate("Preferences", "Ouvrir les documents sous forme d'onglets"), true, false));
+    auto* openAsTabs = check(QCoreApplication::translate("Preferences", "Ouvrir les documents sous forme d'onglets"), prefs.openAsTabs);
+    openAsTabs->setObjectName(QStringLiteral("prefsOpenAsTabs"));
+    workspace->addWidget(openAsTabs);
     workspace->addWidget(check(QCoreApplication::translate("Preferences", "Activer l'ancrage des fenêtres de document flottantes"), true, false));
     workspace->addWidget(check(QCoreApplication::translate("Preferences", "Grands onglets"), false, false));
     workspace->addWidget(check(QCoreApplication::translate("Preferences", "Activer la barre d'options étroite"), false, false));
@@ -257,6 +365,8 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start)
     auto* animated = check(QCoreApplication::translate("Preferences", "Zoom animé"), prefs.animatedZoom);
     auto* resizes = check(QCoreApplication::translate("Preferences", "Le zoom redimensionne les fenêtres"), prefs.zoomResizesWindows);
     auto* clicked = check(QCoreApplication::translate("Preferences", "Zoomer sur le point cliqué"), prefs.zoomClickedToCenter);
+    auto* arrows = check(QCoreApplication::translate("Preferences", "Les flèches tournent la pointe de la forme"), prefs.arrowsRotateTip);
+    arrows->setObjectName(QStringLiteral("arrowsRotateTip"));
     auto* tools = new QVBoxLayout;
     tools->addWidget(tooltips);
     tools->addWidget(check(QCoreApplication::translate("Preferences", "Activer les gestes"), false, false));
@@ -264,6 +374,7 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start)
     tools->addWidget(resizes);
     tools->addWidget(wheel);
     tools->addWidget(clicked);
+    tools->addWidget(arrows);
     tools->addWidget(check(QCoreApplication::translate("Preferences", "Activer le zoom par glissement"), true, false));
     stack->addWidget(page({group(QCoreApplication::translate("Preferences", "Options"), tools)}));
 
@@ -272,10 +383,40 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start)
     // Gestion des fichiers
     auto* recent = spin(0, 100, prefs.recentFiles);
     recent->setSuffix(QCoreApplication::translate("Preferences", " fichiers"));
+    // Aperçus d'image et compatibilité PSD : les trois choix de PhotoCraft
+    const auto askCombo = [](const QString& name, int value) {
+        auto* c = new QComboBox;
+        c->setObjectName(name);
+        c->addItems({QCoreApplication::translate("Preferences", "Toujours"), QCoreApplication::translate("Preferences", "Jamais"), QCoreApplication::translate("Preferences", "Demander")});
+        c->setCurrentIndex(value);
+        return c;
+    };
+    auto* previews = askCombo(QStringLiteral("prefsImagePreviews"), prefs.imagePreviews);
+    auto* maximize = askCombo(QStringLiteral("prefsMaximizePsd"), prefs.maximizePsd);
     auto* files = new QFormLayout;
+    files->addRow(QCoreApplication::translate("Preferences", "Aperçus d'image :"), previews);
     files->addRow(QCoreApplication::translate("Preferences", "Extension de fichier :"), greyedCombo({QCoreApplication::translate("Preferences", "Minuscules")}));
+    files->addRow(QCoreApplication::translate("Preferences", "Maximiser la compatibilité PSD :"), maximize);
     files->addRow(QCoreApplication::translate("Preferences", "La liste des fichiers récents contient :"), recent);
-    stack->addWidget(page({group(QCoreApplication::translate("Preferences", "Options d'enregistrement des fichiers"), files)}));
+    // Lecture des PDF : PhotoCraft a ces trois réglages dans son fichier de préférences, sans champ
+    auto* pdfDpi = new QDoubleSpinBox;
+    pdfDpi->setObjectName(QStringLiteral("prefsPdfDpi"));
+    pdfDpi->setRange(1, 2400);
+    pdfDpi->setDecimals(0);
+    pdfDpi->setValue(prefs.pdfDpi);
+    pdfDpi->setSuffix(QCoreApplication::translate("Preferences", " ppp"));
+    auto* pdfFirst = spin(0, 9999, prefs.pdfFirstPage);
+    pdfFirst->setObjectName(QStringLiteral("prefsPdfFirstPage"));
+    pdfFirst->setSpecialValueText(QCoreApplication::translate("Preferences", "Première"));
+    auto* pdfLast = spin(0, 9999, prefs.pdfLastPage);
+    pdfLast->setObjectName(QStringLiteral("prefsPdfLastPage"));
+    pdfLast->setSpecialValueText(QCoreApplication::translate("Preferences", "Dernière"));
+    auto* pdf = new QFormLayout;
+    pdf->addRow(QCoreApplication::translate("Preferences", "Résolution :"), pdfDpi);
+    pdf->addRow(QCoreApplication::translate("Preferences", "De la page :"), pdfFirst);
+    pdf->addRow(QCoreApplication::translate("Preferences", "À la page :"), pdfLast);
+    stack->addWidget(page({group(QCoreApplication::translate("Preferences", "Options d'enregistrement des fichiers"), files),
+                           group(QCoreApplication::translate("Preferences", "Ouverture des fichiers PDF"), pdf)}));
 
     // Exportation
     auto* quickFormat = new QComboBox;
@@ -355,13 +496,76 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start)
 
     // Transparence et couleurs non imprimables
     auto* grid = new QFormLayout;
-    grid->addRow(QCoreApplication::translate("Preferences", "Taille de la grille :"), greyedCombo({QCoreApplication::translate("Preferences", "Moyenne")}));
-    grid->addRow(QCoreApplication::translate("Preferences", "Couleurs de la grille :"), greyedCombo({QCoreApplication::translate("Preferences", "Clair")}));
-    stack->addWidget(page({group(QCoreApplication::translate("Preferences", "Paramètres de transparence"), grid)}));
+    auto* checkerSize = new QComboBox;
+    checkerSize->setObjectName(QStringLiteral("checkerSize"));
+    checkerSize->addItems({QCoreApplication::translate("Preferences", "Aucune"), QCoreApplication::translate("Preferences", "Petite"), QCoreApplication::translate("Preferences", "Moyenne"), QCoreApplication::translate("Preferences", "Grande")});
+    checkerSize->setCurrentIndex(prefs.checkerSize);
+    grid->addRow(QCoreApplication::translate("Preferences", "Taille de la grille :"), checkerSize);
+    auto* checkerColors = new QComboBox;
+    checkerColors->setObjectName(QStringLiteral("checkerColors"));
+    checkerColors->addItems({QCoreApplication::translate("Preferences", "Clair"), QCoreApplication::translate("Preferences", "Moyen"), QCoreApplication::translate("Preferences", "Foncé"),
+                             QCoreApplication::translate("Preferences", "Rouge"), QCoreApplication::translate("Preferences", "Orange"), QCoreApplication::translate("Preferences", "Vert"),
+                             QCoreApplication::translate("Preferences", "Bleu"), QCoreApplication::translate("Preferences", "Violet"), QCoreApplication::translate("Preferences", "Personnalisé")});
+    checkerColors->setCurrentIndex(prefs.checkerColors);
+    grid->addRow(QCoreApplication::translate("Preferences", "Couleurs de la grille :"), checkerColors);
+    // Les deux couleurs : un clic les change (et passe à « Personnalisé »)
+    auto* swatches = new QHBoxLayout;
+    auto* preview = new QLabel;
+    QToolButton* swatch[2];
+    const auto showChecker = [&prefs, preview, &swatch, checkerSize, checkerColors] {
+        Preferences p = prefs;
+        p.checkerSize = checkerSize->currentIndex();
+        p.checkerColors = checkerColors->currentIndex();
+        const Checkerboard c = Checkerboard::from(p);
+        swatch[0]->setStyleSheet(QStringLiteral("background:%1;border:1px solid #777;").arg(c.light.name()));
+        swatch[1]->setStyleSheet(QStringLiteral("background:%1;border:1px solid #777;").arg(c.dark.name()));
+        QPixmap pm(96, 64);
+        QPainter painter(&pm);
+        c.paint(painter, pm.rect(), std::max(1, c.cell));
+        painter.end();
+        preview->setPixmap(pm);
+    };
+    for (int i = 0; i < 2; ++i) {
+        swatch[i] = new QToolButton;
+        swatch[i]->setObjectName(QStringLiteral("checkerSwatch%1").arg(i));
+        swatch[i]->setFixedSize(36, 18);
+        swatches->addWidget(swatch[i]);
+        QObject::connect(swatch[i], &QToolButton::clicked, &dlg, [i, &prefs, &dlg, checkerColors, showChecker] {
+            Preferences p = prefs;
+            p.checkerColors = checkerColors->currentIndex();
+            const Checkerboard c = Checkerboard::from(p);
+            const QColor picked = ColorPickerDialog::getColor(i ? c.dark : c.light, &dlg, QCoreApplication::translate("Preferences", "Couleur"));
+            if (!picked.isValid()) return;
+            prefs.checkerLight = i ? c.light : picked;
+            prefs.checkerDark = i ? picked : c.dark;
+            checkerColors->setCurrentIndex(Preferences::kCustomCheckerColors);
+            showChecker();
+        });
+    }
+    swatches->addStretch();
+    grid->addRow(QString(), swatches);
+    grid->addRow(QString(), preview);
+    QObject::connect(checkerSize, &QComboBox::currentIndexChanged, &dlg, [showChecker] { showChecker(); });
+    QObject::connect(checkerColors, &QComboBox::currentIndexChanged, &dlg, [showChecker] { showChecker(); });
+    showChecker();
+    auto* gamut = new QFormLayout;
+    auto* gamutColor = new ColorSwatch(prefs.gamutColor, {});
+    auto* gamutOpacity = spin(0, 100, prefs.gamutOpacity);
+    gamutOpacity->setObjectName(QStringLiteral("gamutOpacity"));
+    gamutOpacity->setSuffix(QStringLiteral(" %"));
+    gamut->addRow(QCoreApplication::translate("Preferences", "Couleur :"), gamutColor);
+    gamut->addRow(QCoreApplication::translate("Preferences", "Opacité :"), gamutOpacity);
+    stack->addWidget(page({group(QCoreApplication::translate("Preferences", "Paramètres de transparence"), grid),
+                           group(QCoreApplication::translate("Preferences", "Couleurs non imprimables"), gamut)}));
 
     // Unités et règles
     auto* units = new QFormLayout;
-    units->addRow(QCoreApplication::translate("Preferences", "Règles :"), greyedCombo({QCoreApplication::translate("Preferences", "Pixels")}));
+    auto* rulerUnit = new QComboBox;
+    rulerUnit->setObjectName(QStringLiteral("rulerUnit"));
+    rulerUnit->addItems(Preferences::unitNames());
+    rulerUnit->setCurrentIndex(prefs.rulerUnit);
+    QObject::connect(rulerUnit, &QComboBox::currentIndexChanged, &dlg, [&prefs](int i) { prefs.rulerUnit = i; });
+    units->addRow(QCoreApplication::translate("Preferences", "Règles :"), rulerUnit);
     units->addRow(QCoreApplication::translate("Preferences", "Texte :"), greyedCombo({QCoreApplication::translate("Preferences", "Points")}));
     stack->addWidget(page({group(QCoreApplication::translate("Preferences", "Unités"), units)}));
 
@@ -431,7 +635,7 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start)
     QObject::connect(every, &QDoubleSpinBox::valueChanged, &dlg, [&prefs](double v) { prefs.gridEvery = v; });
     auto* unit = new QComboBox;
     unit->setObjectName(QStringLiteral("gridUnit"));
-    unit->addItems({QCoreApplication::translate("Preferences", "Pixels"), QCoreApplication::translate("Preferences", "Pouces"), QCoreApplication::translate("Preferences", "Centimètres"), QCoreApplication::translate("Preferences", "Millimètres"), QCoreApplication::translate("Preferences", "Points"), QCoreApplication::translate("Preferences", "Picas"), QCoreApplication::translate("Preferences", "Pourcentage")});
+    unit->addItems(Preferences::unitNames());
     unit->setCurrentIndex(prefs.gridUnit);
     QObject::connect(unit, &QComboBox::currentIndexChanged, &dlg, [&prefs](int i) { prefs.gridUnit = i; });
     everyRow->addWidget(every);
@@ -483,7 +687,27 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start)
     stack->addWidget(page({group(QString(), pluginsBox), group(QCoreApplication::translate("Preferences", "Filtres"), filtersBox),
                            group(QCoreApplication::translate("Preferences", "Panneaux d'extension"), extensions)}));
 
-    for (int k = 15; k < static_cast<int>(std::size(kPages)); ++k) stack->addWidget(notYet());
+    // Texte
+    auto* typeBox = new QVBoxLayout;
+    QCheckBox* textAutoSize = check(QCoreApplication::translate("Preferences", "Définir automatiquement le corps par défaut"), prefs.textAutoSize);
+    textAutoSize->setObjectName(QStringLiteral("prefTextAutoSize"));
+    textAutoSize->setToolTip(QCoreApplication::translate("Preferences", "Calcule le corps de départ d'un nouveau texte d'après la résolution du document et le zoom"));
+    QCheckBox* textEscCommits = check(QCoreApplication::translate("Preferences", "Utiliser la touche Échap pour valider le texte"), prefs.textEscCommits);
+    textEscCommits->setObjectName(QStringLiteral("prefTextEscCommits"));
+    QCheckBox* textPlaceholder = check(QCoreApplication::translate("Preferences", "Remplir les nouveaux calques de texte avec un texte de substitution"), prefs.textPlaceholder);
+    textPlaceholder->setObjectName(QStringLiteral("prefTextPlaceholder"));
+    QCheckBox* textAlternates = check(QCoreApplication::translate("Preferences", "Activer les variantes de glyphes des calques de texte"), prefs.textAlternates);
+    textAlternates->setObjectName(QStringLiteral("prefTextAlternates"));
+    for (QCheckBox* c : {textAutoSize, check(QCoreApplication::translate("Preferences", "Guillemets typographiques"), false, false),
+                         check(QCoreApplication::translate("Preferences", "Protection contre les glyphes manquants"), true, false),
+                         check(QCoreApplication::translate("Preferences", "Afficher les noms de police en anglais"), true, false), textEscCommits, textPlaceholder,
+                         textAlternates})
+        typeBox->addWidget(c);
+    for (const auto& [c, field] : {std::pair{textAutoSize, &Preferences::textAutoSize}, {textEscCommits, &Preferences::textEscCommits},
+                                   {textPlaceholder, &Preferences::textPlaceholder}, {textAlternates, &Preferences::textAlternates}})
+        QObject::connect(c, &QCheckBox::toggled, &dlg, [&prefs, field](bool on) { prefs.*field = on; });
+    stack->addWidget(page({group(QCoreApplication::translate("Preferences", "Options de texte"), typeBox)}));
+    for (int k = 16; k < static_cast<int>(std::size(kPages)); ++k) stack->addWidget(notYet());
     for (const Page& p : kPages) list->addItem(QCoreApplication::translate("Preferences", p.title));
     QObject::connect(list, &QListWidget::currentRowChanged, stack, &QStackedWidget::setCurrentIndex);
     list->setCurrentRow(std::clamp(start, 0, list->count() - 1));
@@ -506,14 +730,26 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start)
     if (dlg.exec() != QDialog::Accepted) return false;
     prefs.resetOnQuit = reset;
     prefs.autoCollapseIconPanels = autoCollapse->isChecked();
+    prefs.shiftKeyForTools = shiftTools->isChecked();
+    prefs.openAsTabs = openAsTabs->isChecked();
     prefs.showTooltips = tooltips->isChecked();
     prefs.wheelZooms = wheel->isChecked();
     prefs.animatedZoom = animated->isChecked();
     prefs.zoomResizesWindows = resizes->isChecked();
     prefs.zoomClickedToCenter = clicked->isChecked();
+    prefs.arrowsRotateTip = arrows->isChecked();
     prefs.extraPluginsOn = extraOn->isChecked() && !chosenFolder.isEmpty();
     prefs.extraPluginsFolder = chosenFolder;
+    prefs.gamutColor = gamutColor->color();
+    prefs.gamutOpacity = gamutOpacity->value();
+    prefs.checkerSize = checkerSize->currentIndex();
+    prefs.checkerColors = checkerColors->currentIndex();
     prefs.recentFiles = recent->value();
+    prefs.imagePreviews = previews->currentIndex();
+    prefs.maximizePsd = maximize->currentIndex();
+    prefs.pdfDpi = pdfDpi->value();
+    prefs.pdfFirstPage = pdfFirst->value();
+    prefs.pdfLastPage = pdfLast->value();
     prefs.historyStates = history->value();
     prefs.quickFormat = std::min(quickFormat->currentIndex(), 2);
     prefs.quickTransparency = quickTransparency->isChecked();

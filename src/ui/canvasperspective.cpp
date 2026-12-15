@@ -326,7 +326,7 @@ void CanvasWidget::paintPerspective(QPainter& p, const QTransform& view)
         p.setTransform(view);
         p.setOpacity(layer.opacity / 255.0);
         p.setRenderHint(QPainter::SmoothPixmapTransform, true);
-        p.drawImage(shownRect, shown);
+        p.drawImage(shownRect, displayed(shown));
         p.resetTransform();
         p.setOpacity(1);
     }

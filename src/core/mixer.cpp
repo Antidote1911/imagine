@@ -1,5 +1,7 @@
 #include "mixer.h"
 
+#include "brush.h"
+
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -13,17 +15,6 @@ constexpr float kSupplyAt1Percent = 390.0f;
 constexpr float kSupplyExponent = 0.2357f;
 constexpr float kDryStep = 0.45f;
 constexpr float kDryFade = 170.0f;
-
-float coverage(float dx, float dy, float radius, float hardness)
-{
-    const float d = std::hypot(dx, dy);
-    if (d >= radius + 0.5f) return 0;
-    const float edge = std::clamp(radius + 0.5f - d, 0.0f, 1.0f);
-    const float inner = radius * std::clamp(hardness, 0.0f, 1.0f);
-    if (d <= inner || radius - inner < 1e-3f) return edge;
-    const float t = std::clamp((d - inner) / (radius - inner), 0.0f, 1.0f);
-    return edge * (1 - t * t * (3 - 2 * t));
-}
 
 // Pixel prémultiplié 8 bits → RVBA droit 0..1
 std::array<float, 4> straight(const uint8_t* p)
@@ -56,6 +47,48 @@ void over(std::array<float, 4>& dst, const std::array<float, 4>& src, float k, b
 }
 
 } // namespace
+
+bool MixerState::sample(const std::function<std::array<float, 4>(int, int)>& read, float x, float y, float size, float hardness, bool solid,
+                        std::array<float, 4> foreground, bool loadAfter)
+{
+    if (solid) {
+        std::array<float, 4> c = read(static_cast<int>(std::floor(x)), static_cast<int>(std::floor(y)));
+        if (c[3] <= 0) return false;
+        c[3] = 1;
+        load(c);
+        sampledOver = color = foreground;
+        return true;
+    }
+    const float radius = std::max(size, 1.0f) / 2;
+    const RoundTip shape(x, y, radius, hardness);
+    std::vector<std::array<float, 4>> image;
+    image.reserve(4096);
+    std::array<float, 4> mean{};
+    for (int row = 0; row < 64; ++row)
+        for (int col = 0; col < 64; ++col) {
+            const int px = static_cast<int>(std::floor(x + ((static_cast<float>(col) + 0.5f) / 32 - 1) * radius));
+            const int py = static_cast<int>(std::floor(y + ((static_cast<float>(row) + 0.5f) / 32 - 1) * radius));
+            std::array<float, 4> c = read(px, py);
+            c[3] *= std::clamp(shape.at(px, py), 0.0f, 1.0f);
+            for (int k = 0; k < 3; ++k) mean[k] += c[k] * c[3];
+            mean[3] += c[3];
+            image.push_back(c);
+        }
+    if (mean[3] <= 0) {
+        if (!loadAfter) return false;
+        clean();
+        tip = std::move(image);
+        color = foreground;
+        return true;
+    }
+    for (int k = 0; k < 3; ++k) mean[k] /= mean[3];
+    mean[3] = 1;
+    load(mean);
+    tip = std::move(image);
+    pickup.reset();
+    color = foreground;
+    return true;
+}
 
 float mixerSupplyLength(float load)
 {
@@ -108,9 +141,8 @@ Rect MixerStroke::lineTo(float x, float y)
 Rect MixerStroke::dab(float x, float y)
 {
     const float radius = size_ / 2;
-    const int x0 = static_cast<int>(std::floor(x - radius - 1)), y0 = static_cast<int>(std::floor(y - radius - 1));
-    const int x1 = static_cast<int>(std::ceil(x + radius + 1)), y1 = static_cast<int>(std::ceil(y + radius + 1));
-    const Rect area = Rect{x0, y0, x1 - x0, y1 - y0}.intersected(bounds_);
+    const RoundTip tip(x, y, radius, hardness_);
+    const Rect area = tip.box().intersected(bounds_);
 
     // Réserve : elle s'épuise avec la distance parcourue (Charge)
     const float before = hasLast_ ? travelled_ : 0.0f;
@@ -137,7 +169,7 @@ Rect MixerStroke::dab(float x, float y)
         float acc[3] = {0, 0, 0}, wsum = 0, asum = 0;
         for (int py = area.y; py < area.bottom(); ++py)
             for (int px = area.x; px < area.right(); ++px) {
-                const float w = coverage(px + 0.5f - x, py + 0.5f - y, radius, hardness_);
+                const float w = tip.at(px, py);
                 if (w <= 0) continue;
                 std::array<float, 4> c;
                 if (sample_) {
@@ -171,16 +203,27 @@ Rect MixerStroke::dab(float x, float y)
     for (int k = 0; k < 3; ++k) paint[k] = ((res ? (*state_.reservoir)[k] : 0.0f) * wr + (pick ? (*state_.pickup)[k] : 0.0f) * wp) / total;
     paint[3] = 1;
     const float dep = std::min(total, 1.0f) * flow;
+    if (dep <= 0) return {};
     bool wrote = false;
     for (int py = area.y; py < area.bottom(); ++py)
         for (int px = area.x; px < area.right(); ++px) {
-            float k = coverage(px + 0.5f - x, py + 0.5f - y, radius, hardness_) * dep;
+            float k = tip.at(px, py) * dep;
             if (k <= 0) continue;
             if (!selection_.empty()) k *= selection_.at(px, py) / 255.0f;
             if (k <= 0) continue;
             uint8_t* p = &buf[(static_cast<size_t>(py - area.y) * static_cast<size_t>(area.w) + static_cast<size_t>(px - area.x)) * 4];
             std::array<float, 4> d = straight(p);
             if (lock_ && d[3] <= 0) continue;
+            if (!state_.tip.empty()) {
+                // Charge prise sur l'image : chaque pixel dépose la case de la forme qui tombe sur lui
+                const float u = (static_cast<float>(px) + 0.5f - x) / radius, v = (static_cast<float>(py) + 0.5f - y) / std::max(radius, 0.5f);
+                std::array<float, 4> cell{};
+                if (u >= -1 && u < 1 && v >= -1 && v < 1) cell = state_.tip[static_cast<size_t>((v + 1) * 32) * 64 + static_cast<size_t>((u + 1) * 32)];
+                const float here = wr * cell[3], sum = here + wp;
+                if (sum <= 1e-6f) continue;
+                for (int c = 0; c < 3; ++c) paint[c] = (cell[c] * here + (pick ? (*state_.pickup)[c] : 0.0f) * wp) / sum;
+                k *= std::min(sum, 1.0f) * flow / dep;
+            }
             over(d, paint, k, lock_);
             store(p, d);
             wrote = true;

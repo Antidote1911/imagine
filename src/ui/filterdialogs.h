@@ -23,13 +23,28 @@ void setFilterSeedOverride(std::optional<uint32_t> seed);
 std::optional<uint32_t> lastFilterSeed();
 void clearFilterSeed();
 
+// Calcul d'un filtre : l'image en flottants et sa place dans le document (w, h, x0, y0), avec ce qu'il lit et change du
+// calque hors du document
+struct FilterFn {
+    std::function<void(img::FloatImage&, int, int, int, int)> fn;
+    img::FilterReach reach = img::FilterReach::Canvas;
+    img::FilterExact exact; // ce qu'il reçoit d'un document qui n'est pas en RVB 8 bits
+    FilterFn() = default;
+    template <class F>
+        requires std::is_invocable_v<F&, img::FloatImage&, int, int, int, int>
+    FilterFn(F f, img::FilterReach r = img::FilterReach::Canvas, img::FilterExact e = {}) : fn(std::move(f)), reach(r), exact(std::move(e))
+    {
+    }
+    void operator()(img::FloatImage& px, int w, int h, int x0, int y0) const { fn(px, w, h, x0, y0); }
+};
+
 // Filtre prêt à appliquer à la cible de la session (alpha gardé selon Session::filterKeepsAlpha)
-Session::Filter makeFilter(Session* session, std::function<void(img::FloatImage&, int w, int h, int x0, int y0)> fn);
+Session::Filter makeFilter(Session* session, FilterFn fn);
 
 // Dernier filtre appliqué (Filtre › Dernier filtre) : son nom et son calcul
 struct LastFilter {
     QString name;
-    std::function<void(img::FloatImage&, int, int, int, int)> fn;
+    FilterFn fn;
     // Module externe : l'erreur de sa dernière exécution (alors l'état d'historique est retiré)
     std::shared_ptr<std::optional<img::plugin::Error>> pluginError{};
     bool layerCopy = false;

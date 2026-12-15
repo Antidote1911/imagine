@@ -1,0 +1,106 @@
+#pragma once
+
+#include "psd.h"
+#include "psddata.h"
+#include "psdstyle.h"
+
+#include "../smartobject.h"
+
+#include <map>
+#include <unordered_map>
+
+// Interne à la lecture et à l'écriture des PSD : ce que se partagent les fichiers de correspondance.
+namespace img::psd {
+
+struct EngineValue;
+struct TextState;
+struct SmartState;
+
+// Contenus incorporés au fichier (lnk2, lnkD, lnk3, lnkE) : nom et octets, par identifiant
+struct LinkedFile {
+    std::string uuid, name;
+    View data; // vide : fichier externe
+    bool external = false;
+};
+
+struct Import {
+    const File& file;
+    Document& doc;
+    Context ctx;
+    const PsdReadOptions& options;
+    std::vector<std::string>& warnings;
+    uint64_t budget = 0; // ce qui reste pour les contenus incorporés
+    std::shared_ptr<const EngineValue> txt2; // bloc Txt2, lu au premier texte
+    bool txt2Read = false;
+    std::vector<LinkedFile> linked;
+    std::map<std::string, std::pair<std::shared_ptr<const Document>, uint64_t>> contents; // déjà lus
+
+    void warn(const std::string& s) { warnings.push_back(s); }
+};
+
+struct Export {
+    const Document& doc;
+    const PsdWriteOptions& options;
+    Context ctx;
+    std::vector<std::string>& warnings;
+    File file;
+    std::unordered_map<uint64_t, uint32_t> ids; // uid d'un calque → son numéro dans le PSD
+    uint32_t nextId = 0;
+    std::vector<Block> globals; // blocs globaux à écrire
+    bool freshComps = false;
+    std::shared_ptr<TextState> texts; // psdtext.cpp
+    std::shared_ptr<SmartState> smart; // psdsmart.cpp
+
+    void warn(const std::string& s) { warnings.push_back(s); }
+};
+
+// « Calque « nom » : message »
+std::string layerNote(const std::string& layer, const std::string& message);
+
+// psdextra.cpp : ressources et blocs du document entier
+void readDocumentExtras(Import& in); // profil, résolution, repères, tracés, notes, comptage, échelle, éclairage
+void readLayerExtras(Import& in); // ce qui renvoie aux calques : compositions, tranches
+std::vector<std::string> channelNames(const File& f);
+bool mergedHasAlpha(const File& f);
+std::optional<Artboard> readArtboard(View data, const Context& c);
+Bytes writeArtboard(const Artboard& a, const std::vector<Guide>& guides, const std::string& preset);
+// Ce que les ressources disent de l'image fusionnée
+struct MergedInfo {
+    bool alpha = false; // elle a une couche de transparence
+    bool real = true;   // elle montre vraiment l'image (compatibilité maximale)
+    std::vector<const AlphaChannel*> extra;
+    int quickMask = -1; // rang de la couche du mode Masque dans le fichier
+    Bytes links;        // ressource 1026 : groupe de liens de chaque enregistrement
+};
+void writeDocumentExtras(Export& out, const MergedInfo& merged); // ressources d'après le document et celles gardées
+bool compsChanged(const Document& doc);
+// shmd d'un calque avec ses réglages de compositions ; vide : pas de bloc
+Bytes layerCompsBlock(const Export& out, const Layer& l, uint32_t id, const Block* shmd);
+std::shared_ptr<const Duotone> readDuotone(const File& f, const CmykSpace* cmyk, bool& unknown);
+Bytes writeDuotone(const Document& doc);
+Bytes hdrToning(); // psdexport.cpp
+
+// psdtext.cpp
+std::shared_ptr<const TextContent> readText(Import& in, View tysh, const std::string& layer);
+// Met à jour les blocs du calque de texte l (TySh) ; faux : écrit comme des pixels
+bool writeText(Export& out, const Layer& l, std::vector<Block>& raw);
+void finishText(Export& out); // bloc Txt2 du document
+
+// Remplace le bloc key, ou l'ajoute à la fin
+void putBlock(std::vector<Block>& blocks, std::string_view key, Bytes data);
+
+// psdsmart.cpp
+// L'objet dynamique du calque l (ses pixels, déjà lus, reçoivent le masque filtrant) ; rien : il reste des pixels
+std::shared_ptr<const SmartObject> readSmart(Import& in, const LayerRecord& rec, Layer& l);
+bool writeSmart(Export& out, const Layer& l, std::vector<Block>& raw);
+void finishSmart(Export& out); // contenus incorporés
+// Les pixels d'un objet dont les filtres passent par un masque : le fichier garde le résultat sans le masque
+const TileBuffer* smartPixels(const Export& out, const Layer& l, int& x, int& y);
+// Mémoire que demanderont les pixels d'un PSD
+uint64_t pixelsNeeded(View data); // psdimport.cpp
+
+// psdfilters.cpp : filtres dynamiques
+SmartFilter filterFromItem(const Descriptor& item);
+std::optional<Descriptor> filterToItem(const SmartFilter& f); // rien : ce filtre ne s'écrit pas en PSD
+
+} // namespace img::psd

@@ -49,16 +49,16 @@ UI Language, then restart Imagine.
 
 ## File formats
 
-- **Open**: common image formats, including PNG, JPEG, WebP, TIFF, BMP and GIF.
-- **Save your work**: the `.imagine` format keeps layers, masks and selections.
-- **Save a finished image**: PNG, JPEG, WebP, TIFF or BMP, with the layers flattened.
+- **Open**: common image formats, including PNG, JPEG, WebP, TIFF, BMP, GIF, OpenEXR, HDR and PDF, and Photoshop files (PSD).
+- **Save your work**: the `.imagine` format keeps layers, masks and selections. You can also save as PSD.
+- **Save a finished image**: PNG, JPEG, WebP, TIFF, BMP or PDF, with the layers flattened.
 
 ## Good to know
 
 Imagine is still young. Before you start, note that:
 
-- Photoshop files (PSD) and camera RAW files are not supported yet.
-- Images are edited in RGB with 8 bits per channel; CMYK and 16-bit modes are not available.
+- PSD support is new: keep a copy of your original files. Camera RAW files are not supported yet.
+- CMYK, Lab, 16-bit and 32-bit images can be edited, but some filters and retouching tools still compute in 8 bits.
 - Commands that are not ready yet are shown greyed out in the menus.
 
 ## Plug-ins

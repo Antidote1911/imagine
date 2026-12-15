@@ -3,7 +3,7 @@
 //
 // - Maillage : le contour de la zone opaque (alpha au-dessus de 5 %), agrandi ou réduit de l'extension, est suivi
 //   sur un champ de distance, simplifié puis découpé en côtés de la longueur du pas ; un réseau triangulaire au même
-//   pas remplit l'intérieur. Le maillage est la triangulation de Delaunay de ces points, côtés du contour retrouvés,
+//   pas remplit l'intérieur. Les parties minces reçoivent des points plus serrés. Le maillage est la triangulation de Delaunay de ces points, côtés du contour retrouvés,
 //   sans les triangles du dehors.
 // - Déformation : énergie ARAP par triangle (Liu et al. 2008) à poids cotangents, minimisée en alternant l'étape
 //   locale (meilleure rotation de chaque triangle) et l'étape globale (un système creux par axe, factorisé une fois

@@ -30,9 +30,10 @@ public:
     explicit ToolBox(ToolState* tools, QWidget* parent = nullptr);
 
     void setCurrent(Tool tool);
-    // Raccourci clavier : prend l'outil courant du groupe de cette lettre ; s'il est déjà actif, ou avec
-    // cycle = true (Maj + lettre), passe à l'outil suivant du groupe.
+    // Raccourci clavier : prend le dernier outil employé parmi ceux de cette lettre ; avec cycle = true (Maj + lettre),
+    // ou s'il est déjà actif quand Maj n'est pas exigée (préférence), passe au suivant.
     void selectByKey(char key, bool cycle);
+    bool shiftKeyForSwitch = true; // Préférences › « Utiliser Maj pour changer d'outil »
     ColorWell* colorWell() const { return well_; }
     QToolButton* quickMaskButton() const { return quickMask_; } // Mode Masque (Q)
     void setToolbarLayout(const ToolbarLayout& layout);
@@ -41,7 +42,8 @@ public:
     QToolButton* extrasButton() const { return extras_; }
 
 signals:
-    void toolSelected(Tool tool);
+    void toolSelected(Tool tool); // au clavier
+    void toolClicked(Tool tool);  // à la souris
     void customizeRequested(); // « Modifier la barre d'outils… » du bouton « … »
     void toolDoubleClicked(Tool tool); // double-clic sur un outil (Zoom : 100 %, Main : taille écran)
 

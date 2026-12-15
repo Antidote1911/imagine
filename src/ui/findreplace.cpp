@@ -156,7 +156,7 @@ QList<int> FindReplaceDialog::layers() const
     QList<int> out;
     for (int i = 0; i < doc.layerCount(); ++i) {
         const img::Layer& l = doc.layer(i);
-        if (!l.text || !doc.shown(i) || (l.locks & img::LockAll)) continue; // masqué ou entièrement verrouillé : sauté
+        if (!l.text || !doc.shown(i) || (l.allLocks() & img::LockAll)) continue; // masqué ou entièrement verrouillé : sauté
         if (!all_->isChecked() && !scope_.contains(i)) continue;
         out.append(i);
     }
@@ -215,10 +215,13 @@ bool FindReplaceDialog::findNext()
     return false;
 }
 
-bool FindReplaceDialog::setText(int layer, const QString& text)
+bool FindReplaceDialog::replaceIn(int layer, const QList<QPair<int, int>>& ranges)
 {
+    // Chaque remplacement prend le style du premier caractère remplacé ; depuis la fin, les places restent justes
     img::TextContent t = *session_->doc().layer(layer).text;
-    t.text = text.toStdString();
+    const QString text = QString::fromStdString(t.text);
+    const auto at = [&text](int i) { return static_cast<size_t>(QStringView(text).left(i).toUtf8().size()); };
+    for (auto it = ranges.rbegin(); it != ranges.rend(); ++it) t.replaceText(at(it->first), at(it->second), change_->text().toStdString());
     session_->setLayerText(layer, t);
     // Un seul état d'historique pour toute la boîte
     if (committed_) session_->amendLast();
@@ -230,13 +233,12 @@ bool FindReplaceDialog::setText(int layer, const QString& text)
 bool FindReplaceDialog::replace()
 {
     if (layer_ < 0) return false;
-    QString text = QString::fromStdString(session_->doc().layer(layer_).text->text);
     // L'occurrence doit être toujours là
     if (!matches(layer_).contains(QPair<int, int>{start_, end_})) return false;
-    text.replace(start_, end_ - start_, change_->text());
+    const QPair<int, int> found{start_, end_};
     end_ = start_ + int(change_->text().size());
     if (!forward_->isChecked()) end_ = start_; // vers l'arrière : on repart du début du remplacement
-    return setText(layer_, text);
+    return replaceIn(layer_, {found});
 }
 
 bool FindReplaceDialog::replaceFind()
@@ -253,9 +255,7 @@ int FindReplaceDialog::replaceAll()
     for (int layer : list) {
         const QList<QPair<int, int>> m = matches(layer);
         if (m.isEmpty()) continue;
-        QString text = QString::fromStdString(session_->doc().layer(layer).text->text);
-        for (auto it = m.rbegin(); it != m.rend(); ++it) text.replace(it->first, it->second - it->first, change_->text());
-        setText(layer, text);
+        replaceIn(layer, m);
         count += int(m.size());
     }
     layer_ = -1;

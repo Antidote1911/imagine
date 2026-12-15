@@ -11,6 +11,10 @@
 #include "documentarea.h"
 #include "colormenu.h"
 #include "toolbardialog.h"
+#include "core/blendnative.h"
+#include "core/pdfimport.h"
+#include "pdfsave.h"
+#include "psdfiles.h"
 #include "core/artboard.h"
 #include "artboardexport.h"
 #include "layercompspanel.h"
@@ -28,6 +32,7 @@
 #include "i18n.h"
 #include "core/lutexport.h"
 
+#include "valuescrub.h"
 #include "newdocdialog.h"
 #include "shapepicker.h"
 #include "textrender.h"
@@ -40,7 +45,10 @@
 #include "blendcombo.h"
 #include "colorrangedialog.h"
 #include "core/applyimage.h"
+#include "core/colormode.h"
+#include "core/imagefile.h"
 #include "canvaswidget.h"
+#include "colordialogs.h"
 #include "colorpanel.h"
 #include "colorwell.h"
 #include "glview.h"
@@ -85,8 +93,10 @@
 #include "imageprocessor.h"
 #include "core/scancrop.h"
 #include "core/layercss.h"
+#include "core/layersvg.h"
 #include "toolbox.h"
 #include "icons.h"
+#include "imageio.h"
 
 #include <DockAreaWidget.h>
 #include <DockContainerWidget.h>
@@ -117,10 +127,13 @@
 #include <QHeaderView>
 #include <QTreeWidget>
 #include <QFileDialog>
+#include <QCollator>
 #include <QFileInfo>
+#include <QTemporaryDir>
 #include <QFormLayout>
 #include <QImageReader>
-#include <QImageWriter>
+#include <QProgressDialog>
+#include <QSaveFile>
 #include <QBuffer>
 #include <QFile>
 #include <QLabel>
@@ -212,9 +225,10 @@ constexpr std::pair<const char*, double> kPixelAspects[] = {
 
 // Formats d'enregistrement : le format d'Imagine garde les calques, les autres enregistrent l'image aplatie.
 const char* kNativeSuffix = "imagine";
+const char* kPathMime = "application/x-imagine-path";     // composants de tracé copiés
 const char* kOriginMime = "application/x-imagine-origin"; // position d'une copie dans son document, pour « Coller en place »
 const char* kSaveFilters = QT_TRANSLATE_NOOP(
-    "MainWindow", "Imagine (*.imagine);;PNG (*.png);;JPEG (*.jpg *.jpeg);;WebP (*.webp);;TIFF (*.tif *.tiff);;BMP (*.bmp)");
+    "MainWindow", "Imagine (*.imagine);;Photoshop (*.psd);;Format de document volumineux (*.psb);;PNG (*.png);;JPEG (*.jpg *.jpeg);;WebP (*.webp);;TIFF (*.tif *.tiff);;BMP (*.bmp);;GIF (*.gif);;OpenEXR (*.exr);;Radiance HDR (*.hdr);;PDF (*.pdf)");
 constexpr int kMaxSide = 30000;
 // Espaces de travail prédéfinis, dans l'ordre du menu Fenêtre › Espace de travail
 const QStringList kBuiltinWorkspaces = {QStringLiteral("essentials"), QStringLiteral("photography"), QStringLiteral("painting"),
@@ -238,6 +252,16 @@ std::optional<img::TextStyles> defaultTextStyles()
     const QByteArray b = QSettings().value(QStringLiteral("type/defaultTextStyles")).toByteArray();
     if (b.isEmpty()) return std::nullopt;
     return img::decodeTextStyles(reinterpret_cast<const uint8_t*>(b.constData()), static_cast<size_t>(b.size()));
+}
+
+// Éclairage global des nouveaux documents : 120° et 30° s'il n'a pas été réglé sans document ouvert
+img::GlobalLight newDocumentLight()
+{
+    img::GlobalLight l;
+    QSettings settings;
+    l.angle = std::clamp(settings.value(QStringLiteral("layerStyle/lightAngle"), l.angle).toFloat(), -180.f, 180.f);
+    l.altitude = std::clamp(settings.value(QStringLiteral("layerStyle/lightAltitude"), l.altitude).toFloat(), 0.f, 90.f);
+    return l;
 }
 
 // Panneau Actions : les commandes qui s'enregistrent (celles qui agissent sur l'image ou le document ; pas
@@ -289,6 +313,8 @@ private:
 
 MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
 {
+    ValueScrub::install();
+    colorui::loadSettings();
     setWindowTitle(QStringLiteral("Imagine"));
     resize(1500, 920);
     // Sans cadre du système : la barre de titre d'Imagine porte les menus, le titre et les boutons (PhotoCraft)
@@ -330,6 +356,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
     createBars();
     createDocks();
     createMenus();
+    rebuildToolShortcuts(); // les touches des commandes sont connues
     applyPreferences();
 
     // Barre d'état comme au bas d'une fenêtre de document de Photoshop : zoom, puis informations
@@ -389,7 +416,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
     defaultDocks_ = dm_->saveState(); // « Les indispensables », base des espaces prédéfinis
     if (settings.value(QStringLiteral("window/layoutVersion")).toInt() == kLayoutVersion) {
         const QByteArray layout = settings.value(QStringLiteral("window/docks")).toByteArray();
-        if (!layout.isEmpty()) dm_->restoreState(layout);
+        layoutRestored_ = !layout.isEmpty() && dm_->restoreState(layout);
         syncIconPanels();
         if (settings.contains(QStringLiteral("window/icons"))) panelIcons_->setShown(settings.value(QStringLiteral("window/icons")).toStringList());
         workspace_ = settings.value(QStringLiteral("workspace/current"), workspace_).toString();
@@ -425,6 +452,7 @@ void MainWindow::createBars()
     addToolBar(Qt::LeftToolBarArea, toolBox_);
 
     connect(toolBox_, &ToolBox::toolSelected, this, &MainWindow::setTool);
+    connect(toolBox_, &ToolBox::toolClicked, this, &MainWindow::toolClicked);
     connect(toolBox_, &ToolBox::customizeRequested, this, [this] { commands_[QStringLiteral("edit.toolbar")]->trigger(); });
     connect(toolBox_->colorWell(), &ColorWell::changed, this, &MainWindow::colorsChanged);
     connect(toolBox_->quickMaskButton(), &QToolButton::clicked, this, [this] { commands_[QStringLiteral("select.editInQuickMaskMode")]->trigger(); });
@@ -453,16 +481,13 @@ void MainWindow::createBars()
     // Outils Texte
     connect(optionsBar_, &OptionsBar::warpTextRequested, this, [this] { commands_[QStringLiteral("type.warpText")]->trigger(); });
     connect(optionsBar_, &OptionsBar::textOptionsChanged, this, [this] {
-        if (characterPanel_) characterPanel_->refresh();
-        if (paragraphPanel_) paragraphPanel_->refresh();
-        CanvasWidget* c = currentCanvas();
-        const img::Layer* l = c ? c->session()->doc().activeLayer() : nullptr;
-        if (c && (c->isEditingText() || (l && l->text && !ToolState::typeMaskTool(tools_.tool)))) {
-            c->applyTextOptions();
+        if (CanvasWidget* c = currentCanvas(); c && c->textTarget()) {
+            applyTextOptions();
             return;
         }
         // Sans texte : la couleur choisie devient la couleur de premier plan, comme dans Photoshop
         const QColor color = QColor::fromRgbF(tools_.text.color[0], tools_.text.color[1], tools_.text.color[2]);
+        applyTextOptions();
         if (color != tools_.foreground) {
             tools_.foreground = color;
             colorsChanged();
@@ -516,18 +541,7 @@ void MainWindow::createBars()
         CanvasWidget* c = currentCanvas();
         if (c) c->commitText();
         const img::Layer* l = c ? c->session()->doc().activeLayer() : nullptr;
-        if (l && l->text && !ToolState::typeMaskTool(tools_.tool)) {
-            setTextVertical(!l->text->vertical);
-            return;
-        }
-        // Sans calque de texte : l'outil de l'autre orientation
-        switch (tools_.tool) {
-        case Tool::Type: setTool(Tool::VerticalType); break;
-        case Tool::VerticalType: setTool(Tool::Type); break;
-        case Tool::HorizontalTypeMask: setTool(Tool::VerticalTypeMask); break;
-        case Tool::VerticalTypeMask: setTool(Tool::HorizontalTypeMask); break;
-        default: break;
-        }
+        if (l && l->text) setTextVertical(!l->text->vertical); // bouton grisé sans calque de texte (PhotoCraft)
     });
     connect(optionsBar_, &OptionsBar::transformCommitRequested, this, [this] {
         if (CanvasWidget* c = currentCanvas()) c->commitTransform();
@@ -593,7 +607,7 @@ void MainWindow::createBars()
         if (!s) return;
         if (CanvasWidget* c = currentCanvas()) c->endPath(); // le tracé en cours de dessin, terminé d'abord
         const QColor fill = tools_.shape.fill.isValid() ? tools_.shape.fill : tools_.foreground;
-        if (s->activePath() == Session::kLayerPath || s->shapeFromPath(s->activePath(), toRgba8(fill), ToolState::shapeStroke(tools_.shape)) < 0)
+        if (s->activePath() == Session::kLayerPath || s->shapeFromPath(s->activePath(), s->docColor(toRgba8(fill)), ToolState::shapeStroke(tools_.shape)) < 0)
             QMessageBox::warning(this, tr("Imagine"), tr("Aucun tracé pour créer une forme : dessinez-en un avec la Plume ou choisissez-en un dans le panneau Tracés."));
     });
     connect(optionsBar_, &OptionsBar::shapeFillChosen, this, [this](const QColor& c) {
@@ -608,11 +622,28 @@ void MainWindow::createBars()
         if (Session* s = currentSession(); s && s->doc().activeLayer() && s->doc().activeLayer()->shape)
             s->setShapeStroke(s->doc().active(), ToolState::shapeStroke(tools_.shape));
     });
+    optionsBar_->componentsChosen = [this] {
+        CanvasWidget* c = currentCanvas();
+        return c && !c->pathSelection().empty();
+    };
     connect(optionsBar_, &OptionsBar::pathOpChosen, this, [this](img::PathOp op) {
         if (CanvasWidget* c = currentCanvas()) c->setSelectedSubpathsOp(op);
     });
     connect(optionsBar_, &OptionsBar::frontImageRequested, this, [this] {
         if (CanvasWidget* c = currentCanvas()) optionsBar_->setPerspectiveSize(c->session()->docRect().size());
+    });
+    optionsBar_->cropDocument = [this] {
+        const Session* s = currentSession();
+        return s ? std::pair{s->docRect().size(), s->doc().resolution} : std::pair{QSize(), 72.0};
+    };
+    connect(optionsBar_, &OptionsBar::cropRefitRequested, this, [this] {
+        if (CanvasWidget* c = currentCanvas()) c->refitCrop();
+    });
+    connect(optionsBar_, &OptionsBar::cropSwapRequested, this, [this] {
+        if (CanvasWidget* c = currentCanvas()) c->swapCrop();
+    });
+    connect(optionsBar_, &OptionsBar::cropResetRequested, this, [this] {
+        if (CanvasWidget* c = currentCanvas()) c->resetCrop();
     });
     connect(optionsBar_, &OptionsBar::cropCancelRequested, this, [this] {
         if (CanvasWidget* c = currentCanvas()) c->cancelCrop();
@@ -686,10 +717,27 @@ void MainWindow::createBars()
         Session* s = currentSession();
         if (s && !s->doc().notes.empty() && confirmNotes(tr("Voulez-vous vraiment supprimer toutes les annotations ?"))) s->clearNotes();
     });
+    connect(optionsBar_, &OptionsBar::noteAuthorEdited, this, [this](const QString& author) {
+        if (Session* s = currentSession()) s->setNoteAuthor(s->selectedNote(), author);
+    });
+    connect(optionsBar_, &OptionsBar::noteColorEdited, this, [this](const QColor& c) {
+        if (Session* s = currentSession())
+            s->setNoteColor(s->selectedNote(), {static_cast<uint8_t>(c.red()), static_cast<uint8_t>(c.green()), static_cast<uint8_t>(c.blue()), 255});
+    });
     connect(optionsBar_, &OptionsBar::notesPanelRequested, this, [this] { docks_[QStringLiteral("notes")]->toggleView(!docks_[QStringLiteral("notes")]->isVisible()); });
+    connect(optionsBar_, &OptionsBar::removeAnswered, this, [this](bool apply) {
+        CanvasWidget* c = currentCanvas();
+        if (!c) return;
+        if (apply) c->commitRemove();
+        else c->cancelRemove();
+    });
     connect(optionsBar_, &OptionsBar::usePatternRequested, this, [this] {
         Session* s = currentSession();
         if (!s || currentCanvas()->isStroking() || !canPaint(s)) return;
+        if (s->patchAreaEmpty({})) {
+            statusBar()->showMessage(tr("Impossible d'utiliser l'outil Pièce : la zone sélectionnée est vide."), 5000);
+            return;
+        }
         QApplication::setOverrideCursor(Qt::WaitCursor);
         s->patchWithPattern(tools_.pattern);
         QApplication::restoreOverrideCursor();
@@ -724,15 +772,7 @@ void MainWindow::createBars()
     });
 
     // Raccourcis des outils : la lettre prend l'outil du groupe, Maj + lettre passe au suivant.
-    QSet<char> keys;
-    for (const auto& group : toolGroups())
-        for (Tool t : group)
-            if (toolInfo(t).done && toolInfo(t).key) keys.insert(toolInfo(t).key);
-    for (char key : std::as_const(keys)) {
-        connect(new QShortcut(QKeySequence(QString(QLatin1Char(key))), this), &QShortcut::activated, this, [this, key] { toolBox_->selectByKey(key, false); });
-        connect(new QShortcut(QKeySequence(QStringLiteral("Shift+%1").arg(QLatin1Char(key))), this), &QShortcut::activated, this,
-                [this, key] { toolBox_->selectByKey(key, true); });
-    }
+    rebuildToolShortcuts();
     // Tab : masquer ou montrer les panneaux, les outils et la barre d'options ; Maj + Tab : les panneaux seuls (Photoshop).
     // Dans un champ ou pendant la saisie d'un texte, la touche garde son rôle
     auto* tab = new QShortcut(QKeySequence(Qt::Key_Tab), this);
@@ -774,10 +814,24 @@ void MainWindow::createBars()
     key("\\", [this] {
         if (Session* s = currentSession(); s && s->hasMask()) s->setMaskView(s->maskView() == 2 ? 0 : 2);
     });
-    key("F", [this] { setScreenMode((screenMode_ + 1) % 3); });
-    key("Shift+F", [this] { setScreenMode((screenMode_ + 2) % 3); });
-    key("[", [this] { resizeBrush(1 / 1.15); });
-    key("]", [this] { resizeBrush(1.15); });
+    // Barre d'espace enfoncée, F passe à la couleur suivante autour de l'image (Photoshop)
+    const auto cycle = [this](int step) {
+        if (CanvasWidget* c = currentCanvas(); c && c->spaceHeld())
+            setPasteboardChoice((prefs_.pasteboard[static_cast<size_t>(pasteboardSlot(c->session()))] + (step > 0 ? 1 : 5)) % 6);
+        else setScreenMode((screenMode_ + (step > 0 ? 1 : 2)) % 3);
+    };
+    key("F", [cycle] { cycle(1); });
+    key("Shift+F", [cycle] { cycle(-1); });
+    key("[", [this] { resizeBrush(false); });
+    key("]", [this] { resizeBrush(true); });
+    // Maj + [ et Maj + ] : la dureté, par quarts ; selon le clavier, le système donne { et }
+    for (const char* k : {"Shift+[", "{"}) key(k, [this] { hardenBrush(false); });
+    for (const char* k : {"Shift+]", "}"}) key(k, [this] { hardenBrush(true); });
+    // « , » et « . » : forme prédéfinie précédente et suivante ; avec Maj, la première et la dernière
+    key(",", [this] { stepBrushPreset(false, false); });
+    key(".", [this] { stepBrushPreset(false, true); });
+    for (const char* k : {"Shift+,", "<"}) key(k, [this] { stepBrushPreset(true, false); });
+    for (const char* k : {"Shift+.", ">"}) key(k, [this] { stepBrushPreset(true, true); });
 }
 
 void MainWindow::createDocks()
@@ -785,6 +839,10 @@ void MainWindow::createDocks()
     // Zone centrale : les documents en onglets, ou un message d'accueil quand rien n'est ouvert.
     area_ = new DocumentArea;
     tabs_ = area_->tabs();
+    area_->imageSize = [](const QWidget* view) {
+        const img::Document& d = static_cast<const CanvasWidget*>(view)->session()->doc();
+        return QSize(d.width(), d.height());
+    };
     tabs_->tabBar()->setContextMenuPolicy(Qt::CustomContextMenu);
     connect(tabs_->tabBar(), &QWidget::customContextMenuRequested, this, [this](QPoint pos) {
         const int index = tabs_->tabBar()->tabAt(pos);
@@ -829,6 +887,9 @@ void MainWindow::createDocks()
             openLayerStyle(kind < 0 ? std::nullopt : std::optional(static_cast<img::FxKind>(kind)));
         });
     }
+    connect(layersPanel_, &LayersPanel::layerHovered, this, [this](int layer) {
+        if (CanvasWidget* c = currentCanvas()) c->setPanelHover(layer);
+    });
     connect(layersPanel_, &LayersPanel::editAdjustment, this, &MainWindow::editAdjustmentLayer);
     connect(layersPanel_, &LayersPanel::editContentsRequested, this, [this](int) { editSmartContents(); });
     connect(layersPanel_, &LayersPanel::editSmartFilterRequested, this, [this](int layer, int k) {
@@ -853,6 +914,7 @@ void MainWindow::createDocks()
         layersPanel_->addColorItems(&colors);
         execContextMenu(items, global, &colors);
     });
+    connect(layersPanel_, &LayersPanel::duplicateDialogRequested, this, [this] { duplicateLayerDialog(); });
     connect(layersPanel_, &LayersPanel::newLayerDialog, this, &MainWindow::newLayerDialog);
     historyPanel_ = new HistoryPanel;
     connect(historyPanel_, &HistoryPanel::commandRequested, this, [this](const QString& id) {
@@ -875,7 +937,7 @@ void MainWindow::createDocks()
                           [this] { return tools_.wand.sampleSize; }});
     connect(propertiesPanel_, &PropertiesPanel::canvasSizeRequested, this, [this](const QRect& r) {
         // Sans avertissement, même si l'image est rognée (règle de PhotoCraft pour ce panneau)
-        if (Session* s = idleSession()) s->crop(r, true, tr("Taille de la zone de travail"), toRgba8(tools_.background));
+        if (Session* s = idleSession()) s->resizeCanvas(r, s->docColor(toRgba8(tools_.background)));
     });
 
     // Espace de travail « Les indispensables », comme PhotoCraft : à droite trois groupes ouverts (Couleur,
@@ -899,8 +961,7 @@ void MainWindow::createDocks()
     connect(optionsBar_, &OptionsBar::brushPresetChosen, this, [this](int index) {
         const img::BrushPreset* preset = BrushLibrary::instance().at(index);
         if (!preset) return;
-        img::BrushSettings& b = tools_.activeBrush();
-        b = img::pickPreset(*preset, b);
+        tools_.pickBrushPreset(*preset);
         optionsBar_->refresh();
         brushChanged();
     });
@@ -914,6 +975,7 @@ void MainWindow::createDocks()
     });
     connect(brushSettingsPanel_, &BrushSettingsPanel::brushesRequested, this, [this] { panelIcons_->open(QStringLiteral("brushes")); });
     brushesPanel_ = new BrushesPanel(&tools_);
+    connect(brushesPanel_, &BrushesPanel::brushToolNeeded, this, [this] { setTool(Tool::Brush); });
     connect(brushesPanel_, &BrushesPanel::changed, this, [this] {
         optionsBar_->refresh();
         brushSettingsPanel_->refresh();
@@ -935,6 +997,7 @@ void MainWindow::createDocks()
     connect(gradientsPanel_, &GradientPicker::chosen, this, [this](const img::GradientPreset& preset) {
         tools_.gradient.preset = preset;
         optionsBar_->refresh();
+        gradientPresetClicked(preset);
     });
     dm_->addDockWidgetTabToArea(dock("gradients", tr("Dégradés"), gradientsPanel_), top);
     // Panneau Motifs : un clic choisit le motif des outils et de la boîte Remplir
@@ -942,6 +1005,7 @@ void MainWindow::createDocks()
     patterns->setObjectName(QStringLiteral("patternsPanel"));
     connect(patterns, &PatternPicker::chosen, this, [this](const img::Pattern& pattern) {
         tools_.pattern = pattern;
+        if (tools_.tool == Tool::PatternStamp) tools_.patternStampPattern = pattern;
         optionsBar_->refresh();
     });
     dm_->addDockWidgetTabToArea(dock("patterns", tr("Motifs"), patterns), top);
@@ -952,6 +1016,12 @@ void MainWindow::createDocks()
     channelsPanel_->setObjectName(QStringLiteral("channelsPanel"));
     connect(channelsPanel_, &ChannelsPanel::maskOptionsRequested, this, &MainWindow::maskDisplayOptions);
     // Menu de « #n » du panneau Informations : mode d'affichage du point, ou Supprimer
+    infoPanel_->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(infoPanel_, &QWidget::customContextMenuRequested, this, [this](QPoint at) {
+        QMenu menu(this);
+        addRulerUnits(&menu);
+        menu.exec(infoPanel_->mapToGlobal(at));
+    });
     connect(infoPanel_, &InfoPanel::samplerModeChanged, this, [this](int i, int mode) {
         if (Session* s = currentSession()) s->setSamplerMode(i, mode);
     });
@@ -970,20 +1040,41 @@ void MainWindow::createDocks()
         if (!s || k < 0 || k >= static_cast<int>(s->doc().channels.size())) return;
         if (const auto o = askChannelOptions(this, s->doc().channels[static_cast<size_t>(k)])) s->setChannelOptions(k, *o, tr("Options de couche"));
     });
+    connect(channelsPanel_, &ChannelsPanel::newSpotRequested, this, [this] {
+        Session* s = idleSession();
+        if (!s) return;
+        // Le nom suivant, et l'encre de la dernière fois (PhotoCraft)
+        QSettings settings;
+        img::AlphaChannel start;
+        start.name = s->nextSpotName().toStdString();
+        const QColor ink(settings.value(QStringLiteral("channels/spotColor"), QStringLiteral("#ff0000")).toString());
+        if (ink.isValid()) start.color = {static_cast<float>(ink.redF()), static_cast<float>(ink.greenF()), static_cast<float>(ink.blueF())};
+        start.opacity = static_cast<float>(std::clamp(settings.value(QStringLiteral("channels/spotSolidity"), 0).toInt(), 0, 100)) / 100.f;
+        const auto got = askNewSpotChannel(this, start);
+        if (!got || !s->newSpotChannel(*got)) return;
+        settings.setValue(QStringLiteral("channels/spotColor"), QColor::fromRgbF(got->color[0], got->color[1], got->color[2]).name());
+        settings.setValue(QStringLiteral("channels/spotSolidity"), static_cast<int>(std::lround(got->opacity * 100)));
+    });
+    connect(channelsPanel_, &ChannelsPanel::mergeSpotRequested, this, [this](int k) {
+        if (Session* s = idleSession()) s->mergeSpotChannel(k);
+    });
+    connect(channelsPanel_, &ChannelsPanel::splitRequested, this, &MainWindow::splitChannels);
+    connect(channelsPanel_, &ChannelsPanel::mergeRequested, this, &MainWindow::mergeChannels);
     dm_->addDockWidgetTabToArea(dock("channels", tr("Couches"), channelsPanel_), bottom);
-    // Ctrl+2 : RVB ; Ctrl+3 à Ctrl+5 : Rouge, Vert, Bleu ; Ctrl+6 à Ctrl+9 : les couches alpha (Photoshop)
+    // Ctrl+2 : la composite ; Ctrl+3 et suivants : les couches de couleur du mode, puis les couches alpha (Photoshop)
     for (int n = 2; n <= 9; ++n) {
         auto* sc = new QShortcut(QKeySequence(QStringLiteral("Ctrl+%1").arg(n)), this);
         connect(sc, &QShortcut::activated, this, [this, n] {
             Session* s = idleSession();
             if (!s) return;
-            const int c = n == 2 ? -1 : n - 3;
-            if (c >= 3 + static_cast<int>(s->doc().channels.size())) return;
-            s->selectChannel(c, false);
+            const int colors = img::panelColors(s->doc()), k = n - 3 - colors;
+            if (n == 2) s->selectChannel(-1, false);
+            else if (n - 3 < colors) s->selectChannel(n - 3, false);
+            else if (k < static_cast<int>(s->doc().channels.size())) s->selectChannel(img::alphaBase(s->doc()) + k, false);
         });
     }
     pathsPanel_ = new PathsPanel;
-    connect(pathsPanel_, &PathsPanel::actionRequested, this, &MainWindow::pathAction);
+    connect(pathsPanel_, &PathsPanel::actionRequested, this, [this](PathsPanel::Action a, bool dialog) { pathAction(a, dialog); });
     dm_->addDockWidgetTabToArea(dock("paths", tr("Tracés"), pathsPanel_), bottom);
     for (const char* front : {"color", "properties", "layers"}) docks_[QLatin1String(front)]->setAsCurrentTab();
     // Les panneaux de la colonne d'icônes ont aussi leur panneau ADS, fermé tant qu'ils restent dans la colonne.
@@ -1021,22 +1112,9 @@ void MainWindow::createDocks()
     characterPanel_ = new CharacterPanel(&tools_);
     paragraphPanel_ = new ParagraphPanel(&tools_);
     // Au texte en cours de saisie, sinon au calque de texte actif (quel que soit l'outil, comme Photoshop)
-    const auto applyText = [this](bool paragraph) {
-        CanvasWidget* c = currentCanvas();
-        if (c && c->isEditingText()) c->applyTextOptions();
-        else if (Session* s = idleSession(); s && s->doc().activeLayer() && s->doc().activeLayer()->text)
-            s->changeActiveText(
-                [this, paragraph](const img::TextContent& t) {
-                    img::TextContent r = t;
-                    if (paragraph) r.takeParagraph(tools_.text);
-                    else r.takeCharacter(tools_.text);
-                    return r;
-                },
-                tr("Modifier le calque de texte"));
-        if (ToolState::typeTool(tools_.tool)) optionsBar_->refresh();
-    };
-    connect(characterPanel_, &CharacterPanel::changed, this, [applyText] { applyText(false); });
-    connect(paragraphPanel_, &ParagraphPanel::changed, this, [applyText] { applyText(true); });
+    connect(characterPanel_, &CharacterPanel::changed, this, [this] { applyTextOptions(); });
+    connect(characterPanel_, &CharacterPanel::orientationRequested, optionsBar_, &OptionsBar::textOrientationRequested);
+    connect(paragraphPanel_, &ParagraphPanel::changed, this, [this] { applyTextOptions(); });
     // Caractère et Paragraphe : un groupe flottant, fermé par défaut, comme dans Photoshop
     ads::CDockWidget* characterDock = dock("character", tr("Caractère"), characterPanel_);
     ads::CDockWidget* paragraphDock = dock("paragraph", tr("Paragraphe"), paragraphPanel_);
@@ -1054,7 +1132,7 @@ void MainWindow::createDocks()
         else if (Session* s = idleSession(); s && s->doc().activeLayer() && s->doc().activeLayer()->text)
             s->changeActiveText(
                 [&ch](img::TextContent t) {
-                    t.text += ch.toStdString();
+                    t.replaceText(t.text.size(), t.text.size(), ch.toStdString());
                     return t;
                 },
                 tr("Insérer un glyphe"));
@@ -1093,6 +1171,18 @@ void MainWindow::createDocks()
     paragraphStylesPanel_ = new TextStylesPanel(&tools_, true);
     for (TextStylesPanel* p : {characterStylesPanel_, paragraphStylesPanel_})
         connect(p, &TextStylesPanel::toolTextChanged, this, [this] { syncTextOptions(); });
+    // Pendant la saisie : aux caractères sélectionnés, ou au paragraphe du texte en cours
+    for (TextStylesPanel* p : {characterStylesPanel_, paragraphStylesPanel_})
+        p->setEditing({[this, p](const std::string& name) {
+                           CanvasWidget* c = currentCanvas();
+                           if (!c || !c->canFormatText()) return false;
+                           c->applyTextStyle(p == paragraphStylesPanel_, name);
+                           return true;
+                       },
+                       [this]() -> std::optional<img::TextContent> {
+                           const CanvasWidget* c = currentCanvas();
+                           return c && c->canFormatText() ? std::optional(c->selectedText()) : std::nullopt;
+                       }});
     ads::CDockWidget* charStylesDock = dock("characterStyles", tr("Styles de caractères"), characterStylesPanel_);
     dm_->addDockWidgetFloating(charStylesDock);
     charStylesDock->toggleView(false);
@@ -1126,6 +1216,7 @@ void MainWindow::createDocks()
     toolPresetsPanel_->setObjectName(QStringLiteral("toolPresetsPanel"));
     connect(toolPresetsPanel_, &ToolPresetList::chosen, this, &MainWindow::chooseToolPreset);
     connect(toolPresetsPanel_, &ToolPresetList::createRequested, this, &MainWindow::createToolPreset);
+    connect(toolPresetsPanel_, &ToolPresetList::resetRequested, this, [this](bool all) { all ? optionsBar_->askResetTools() : optionsBar_->resetTools(false); });
     ads::CDockWidget* presetsDock = dock("toolPresets", tr("Outils prédéfinis"), toolPresetsPanel_);
     dm_->addDockWidgetFloating(presetsDock);
     presetsDock->toggleView(false);
@@ -1194,25 +1285,25 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
              if (!s) return;
              // La moyenne pondérée par la sélection, posée sur la sélection
              const img::Mask sel = s->doc().selection();
-             quickFilter(tr("Moyenne"), [sel](img::FloatImage& px, int w, int h, int x0, int y0) {
+             quickFilter(tr("Moyenne"), {[sel](img::FloatImage& px, int w, int h, int x0, int y0) {
                  if (sel.empty()) return img::averageColor(px, w, h, nullptr);
                  std::vector<uint8_t> weights(static_cast<size_t>(w) * h);
                  for (int y = 0; y < h; ++y) sel.readRow(y0 + y, x0, w, &weights[static_cast<size_t>(y) * w]);
                  img::averageColor(px, w, h, &weights);
-             });
+             }, img::FilterReach::Canvas, {img::FilterSamples::Rgb, {}}});
          }}},
-        {QStringLiteral("filter.blur.blur"), {[this] { quickFilter(tr("Flou"), [](img::FloatImage& px, int w, int h, int, int) { img::gaussianBlur(px, w, h, 0.6f); }); }}},
-        {QStringLiteral("filter.blur.blurMore"), {[this] { quickFilter(tr("Plus flou"), [](img::FloatImage& px, int w, int h, int, int) { img::blurMore(px, w, h); }); }}},
+        {QStringLiteral("filter.blur.blur"), {[this] { quickFilter(tr("Flou"), {[](img::FloatImage& px, int w, int h, int, int) { img::gaussianBlur(px, w, h, 0.6f); }, img::FilterReach::Layer, {img::FilterSamples::Channels, {}}}); }}},
+        {QStringLiteral("filter.blur.blurMore"), {[this] { quickFilter(tr("Plus flou"), {[](img::FloatImage& px, int w, int h, int, int) { img::blurMore(px, w, h); }, img::FilterReach::Layer, {img::FilterSamples::Channels, {}}}); }}},
         {QStringLiteral("filter.blur.boxBlur"), {[this] { filterDialog(runBoxBlur); }}},
         {QStringLiteral("filter.blur.gaussianBlur"), {[this] { filterDialog(runGaussianBlur); }}},
         {QStringLiteral("filter.blur.surfaceBlur"), {[this] { filterDialog(runSurfaceBlur); }}},
         {QStringLiteral("filter.noise.addNoise"), {[this] { filterDialog(runAddNoise); }}},
-        {QStringLiteral("filter.noise.despeckle"), {[this] { quickFilter(tr("Flou intérieur"), [](img::FloatImage& px, int w, int h, int, int) { img::surfaceBlur(px, w, h, 2, 12); }); }}},
+        {QStringLiteral("filter.noise.despeckle"), {[this] { quickFilter(tr("Flou intérieur"), {[](img::FloatImage& px, int w, int h, int, int) { img::surfaceBlur(px, w, h, 2, 12); }, img::FilterReach::Layer}); }}},
         {QStringLiteral("filter.noise.dustAndScratches"), {[this] { filterDialog(runDustAndScratches); }}},
         {QStringLiteral("filter.noise.median"), {[this] { filterDialog(runMedian); }}},
-        {QStringLiteral("filter.sharpen.sharpen"), {[this] { quickFilter(tr("Renforcement"), [](img::FloatImage& px, int w, int h, int, int) { img::unsharpMask(px, w, h, 60, 0.5f, 0); }); }}},
-        {QStringLiteral("filter.sharpen.sharpenMore"), {[this] { quickFilter(tr("Plus net"), [](img::FloatImage& px, int w, int h, int, int) { img::unsharpMask(px, w, h, 150, 0.6f, 0); }); }}},
-        {QStringLiteral("filter.sharpen.sharpenEdges"), {[this] { quickFilter(tr("Contours plus nets"), [](img::FloatImage& px, int w, int h, int, int) { img::unsharpMask(px, w, h, 100, 0.8f, 6); }); }}},
+        {QStringLiteral("filter.sharpen.sharpen"), {[this] { quickFilter(tr("Renforcement"), {[](img::FloatImage& px, int w, int h, int, int) { img::unsharpMask(px, w, h, 60, 0.5f, 0); }, img::FilterReach::Layer}); }}},
+        {QStringLiteral("filter.sharpen.sharpenMore"), {[this] { quickFilter(tr("Plus net"), {[](img::FloatImage& px, int w, int h, int, int) { img::unsharpMask(px, w, h, 150, 0.6f, 0); }, img::FilterReach::Layer}); }}},
+        {QStringLiteral("filter.sharpen.sharpenEdges"), {[this] { quickFilter(tr("Contours plus nets"), {[](img::FloatImage& px, int w, int h, int, int) { img::unsharpMask(px, w, h, 100, 0.8f, 6); }, img::FilterReach::Layer}); }}},
         {QStringLiteral("filter.sharpen.unsharpMask"), {[this] { filterDialog(runUnsharpMask); }}},
         {QStringLiteral("filter.other.highPass"), {[this] { filterDialog(runHighPass); }}},
         {QStringLiteral("filter.other.minimum"), {[this] { filterDialog(runMinimum); }}},
@@ -1256,7 +1347,6 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
         {QStringLiteral("layer.combineShapes.subtractFrontShape"), {[this] { combineShapes(int(img::PathOp::Subtract)); }}},
         {QStringLiteral("layer.combineShapes.intersectShapeAreas"), {[this] { combineShapes(int(img::PathOp::Intersect)); }}},
         {QStringLiteral("layer.combineShapes.excludeOverlappingShapes"), {[this] { combineShapes(int(img::PathOp::Exclude)); }}},
-        {QStringLiteral("layer.combineShapes.mergeShapeComponents"), {[this] { combineShapes(-1); }}},
         {QStringLiteral("edit.purge.undo"), {[this] { purge(0); }}},
         {QStringLiteral("edit.purge.clipboard"), {[this] { purge(1); }}},
         {QStringLiteral("edit.purge.histories"), {[this] { purge(2); }}},
@@ -1265,7 +1355,7 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
         {QStringLiteral("filter.distort.displace"), {[this] {
              if (!idleSession() || !idleSession()->canAdjust()) return;
              const QString path = QFileDialog::getOpenFileName(this, tr("Choisir une carte de déplacement"), QString(),
-                                                               tr("Images (*.png *.jpg *.jpeg *.bmp *.tif *.tiff *.webp *.psd)"));
+                                                               tr("Images (*.png *.jpg *.jpeg *.bmp *.tif *.tiff *.webp *.psd *.psb)"));
              if (!path.isEmpty()) displaceWith(path);
          }}},
         {QStringLiteral("filter.blurGallery.fieldBlur"), {[this] { filterDialog([](QWidget* p, Session* s) { return runBlurGallery(p, s, 0); }); }}},
@@ -1273,11 +1363,11 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
         {QStringLiteral("filter.blurGallery.tiltShift"), {[this] { filterDialog([](QWidget* p, Session* s) { return runBlurGallery(p, s, 2); }); }}},
         {QStringLiteral("filter.blurGallery.pathBlur"), {[this] { filterDialog([](QWidget* p, Session* s) { return runBlurGallery(p, s, 3); }); }}},
         {QStringLiteral("filter.blurGallery.spinBlur"), {[this] { filterDialog([](QWidget* p, Session* s) { return runBlurGallery(p, s, 4); }); }}},
-        {QStringLiteral("filter.pixelate.facet"), {[this] { quickFilter(tr("Facettes"), [](img::FloatImage& px, int w, int h, int, int) { img::facet(px, w, h); }); }}},
-        {QStringLiteral("filter.pixelate.fragment"), {[this] { quickFilter(tr("Fragmentation"), [](img::FloatImage& px, int w, int h, int, int) { img::fragment(px, w, h); }); }}},
+        {QStringLiteral("filter.pixelate.facet"), {[this] { quickFilter(tr("Facettes"), {[](img::FloatImage& px, int w, int h, int, int) { img::facet(px, w, h); }, img::FilterReach::Layer}); }}},
+        {QStringLiteral("filter.pixelate.fragment"), {[this] { quickFilter(tr("Fragmentation"), {[](img::FloatImage& px, int w, int h, int, int) { img::fragment(px, w, h); }, img::FilterReach::Layer}); }}},
         {QStringLiteral("filter.render.clouds"), {[this] { renderClouds(false); }}},
         {QStringLiteral("filter.video.deInterlace"), {[this] { filterDialog(runDeinterlace); }}},
-        {QStringLiteral("filter.video.ntscColors"), {[this] { quickFilter(tr("Couleurs NTSC"), [](img::FloatImage& px, int w, int h, int, int) { img::ntscColors(px, w, h); }); }}},
+        {QStringLiteral("filter.video.ntscColors"), {[this] { quickFilter(tr("Couleurs NTSC"), {[](img::FloatImage& px, int w, int h, int, int) { img::ntscColors(px, w, h); }, img::FilterReach::Layer}); }}},
         {QStringLiteral("filter.other.custom"), {[this] { filterDialog(runCustom); }}},
         {QStringLiteral("filter.other.hsbHsl"), {[this] { filterDialog(runHsbHsl); }}},
         {QStringLiteral("filter.pixelate.crystallize"), {[this] { filterDialog(runCrystallize); }}},
@@ -1321,8 +1411,8 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
              }
          }}},
         {QStringLiteral("filter.stylize.emboss"), {[this] { filterDialog(runEmboss); }}},
-        {QStringLiteral("filter.stylize.findEdges"), {[this] { quickFilter(tr("Tracé des contours"), [](img::FloatImage& px, int w, int h, int, int) { img::findEdges(px, w, h); }); }}},
-        {QStringLiteral("filter.stylize.solarize"), {[this] { quickFilter(tr("Solarisation"), [](img::FloatImage& px, int w, int h, int, int) { img::solarize(px, w, h); }); }}},
+        {QStringLiteral("filter.stylize.findEdges"), {[this] { quickFilter(tr("Tracé des contours"), {[](img::FloatImage& px, int w, int h, int, int) { img::findEdges(px, w, h); }, img::FilterReach::Layer}); }}},
+        {QStringLiteral("filter.stylize.solarize"), {[this] { quickFilter(tr("Solarisation"), {[](img::FloatImage& px, int w, int h, int, int) { img::solarize(px, w, h); }, img::FilterReach::Layer}); }}},
         {QStringLiteral("image.adjustments.colorLookup"), {[this] { adjustDialog(runColorLookup); }}},
         {QStringLiteral("image.adjustments.hdrToning"), {[this] {
              // Sur toute l'image : grisé avec une sélection (comme Photoshop)
@@ -1571,7 +1661,14 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
          }}},
         {QStringLiteral("layer.layerStyle.globalLight"), {[this] {
              Session* s = idleSession();
-             if (!s) return;
+             if (!s) { // sans document : l'éclairage des prochains nouveaux documents (PhotoCraft 1ebb6513be)
+                 if (currentSession()) return;
+                 if (const auto l = askGlobalLight(this, newDocumentLight(), {})) {
+                     QSettings().setValue(QStringLiteral("layerStyle/lightAngle"), l->angle);
+                     QSettings().setValue(QStringLiteral("layerStyle/lightAltitude"), l->altitude);
+                 }
+                 return;
+             }
              if (const auto l = askGlobalLight(this, s->doc().light, [s](img::GlobalLight x) { s->setGlobalLight(x, QString()); }))
                  s->setGlobalLight(*l, tr("Éclairage global"));
          }}},
@@ -1610,7 +1707,22 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
              if (Session* s = idleSession()) s->changeActiveText(toParagraphText, tr("Convertir en texte de paragraphe"));
          }}},
         {QStringLiteral("type.convertToPointText"), {[this] {
-             if (Session* s = idleSession()) s->changeActiveText(toPointText, tr("Convertir en texte de point"));
+             Session* s = idleSession();
+             const img::Layer* l = s ? s->doc().activeLayer() : nullptr;
+             if (!l || !l->text) return;
+             // Le texte qui sort du cadre sera supprimé : on prévient
+             const QString skipKey = QStringLiteral("dialogs/pointTextOverflowSkip");
+             if (hidesText(*l->text) && !QSettings().value(skipKey).toBool()) {
+                 QMessageBox box(QMessageBox::Warning, tr("Convertir en texte de point"),
+                                 tr("Une partie du texte ne tient pas dans son cadre et sera supprimée si vous convertissez en texte de point. Continuer ?"),
+                                 QMessageBox::Ok | QMessageBox::Cancel, this);
+                 box.setObjectName(QStringLiteral("pointTextOverflowBox"));
+                 auto* skip = new QCheckBox(tr("Ne plus afficher"));
+                 box.setCheckBox(skip);
+                 if (box.exec() != QMessageBox::Ok) return;
+                 if (skip->isChecked()) QSettings().setValue(skipKey, true);
+             }
+             s->changeActiveText(toPointText, tr("Convertir en texte de point"));
          }}},
         {QStringLiteral("layer.rasterize.vectorMask"), {[this] { if (Session* s = idleSession()) s->rasterizePart(Session::RasterizePart::VectorMask); }}},
         {QStringLiteral("layer.vectorMask.revealAll"), {[this] { if (Session* s = idleSession()) s->addVectorMask(0); }}},
@@ -1679,7 +1791,7 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
              if (dlg.exec() != QDialog::Accepted) return;
              QStringList errors;
              const BatchSettings st = dlg.settings();
-             const int done = runBatch(st, &errors);
+             const int done = runBatch(st, &errors, true);
              // Arrêter pour les erreurs : l'erreur qui a arrêté le traitement
              if (!errors.isEmpty() && !st.logErrors) QMessageBox::warning(this, tr("Traitement par lots"), errors.join(QLatin1Char('\n')));
              statusBar()->showMessage(tr("Traitement par lots : %n document(s) traité(s).", nullptr, done), 6000);
@@ -1730,6 +1842,15 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
                  statusBar()->showMessage(tr("CSS copiée."), 6000);
              }
          }}},
+        {QStringLiteral("layer.copySvg"), {[this] {
+             // Calque › Copier le SVG : le texte va dans le presse-papiers
+             if (Session* s = idleSession()) {
+                 const std::string svg = img::layerSvg(s->doc(), defaultFontFamily().toStdString(), textLines);
+                 if (svg.empty()) return;
+                 QGuiApplication::clipboard()->setText(QString::fromStdString(svg));
+                 statusBar()->showMessage(tr("SVG copié."), 6000);
+             }
+         }}},
         {QStringLiteral("layer.exportAs"), {[this] {
              if (Session* s = idleSession(); s && runExportAs(this, s, true)) statusBar()->showMessage(tr("Exporté."), 6000);
          }}},
@@ -1777,7 +1898,7 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
                  askDeleteNote(s->selectedNote());
                  return;
              }
-             if (s && !currentCanvas()->isStroking() && canPaint(s)) s->clearSelected(tr("Effacer"), toRgba8(tools_.background));
+             if (s && !currentCanvas()->isStroking() && canPaint(s)) s->clearSelected(tr("Effacer"), s->docColor(toRgba8(tools_.background)));
          }}},
         {QStringLiteral("edit.fill"), {[this] { fillDialog(); }}},
         {QStringLiteral("edit.stroke"), {[this] { strokeDialog(); }}},
@@ -1814,7 +1935,9 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
                  QMessageBox::warning(this, tr("Imagine"), tr("Aucun pixel n'est sélectionné."));
          }}},
         {QStringLiteral("layer.renameLayer"), {[this] {
-             if (!idleSession()) return;
+             Session* s = idleSession();
+             if (!s) return;
+             if (s->doc().selectedLayers().size() > 1) return renameLayersDialog(*s); // un seul : sur place, dans le panneau
              if (QDockWidget* dock = qobject_cast<QDockWidget*>(layersPanel_->parentWidget())) dock->raise();
              layersPanel_->editActiveName();
          }}},
@@ -1832,13 +1955,17 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
         {QStringLiteral("edit.definePattern"), {[this] { definePattern(); }}},
         {QStringLiteral("edit.defineBrushPreset"), {[this] { defineBrushPreset(); }}},
         {QStringLiteral("edit.defineCustomShape"), {[this] {
-             // D'après le tracé choisi (ou la forme du calque de forme actif), comme dans Photoshop
+             // D'après le tracé choisi, sinon la forme ou le masque vectoriel du calque actif
              Session* s = idleSession();
-             const img::Path* p = s ? s->pathAt(s->activePath()) : nullptr;
-             if (!p || p->empty()) return;
-             const auto name = askPathName(this, tr("Nom de la forme"), ShapeLibrary::instance().nextName());
-             if (!name) return;
-             ShapeLibrary::instance().add({name->toStdString(), *p});
+             const img::Path* p = customShapePath(s);
+             if (!p) return;
+             const img::ShapeRefusal refusal = img::shapeRefusal(*p);
+             if (refusal == img::ShapeRefusal::Empty)
+                 QMessageBox::warning(this, tr("Imagine"), tr("Impossible de définir la forme personnalisée : le tracé est vide."));
+             if (refusal != img::ShapeRefusal::None) return;
+             const img::Path path = *p;
+             const auto name = askShapeName(this, ShapeLibrary::instance().nextName());
+             if (name) ShapeLibrary::instance().add({name->toStdString(), path});
          }}},
         {QStringLiteral("image.imageRotation.180"), {[this] { if (Session* s = idleSession()) s->turn(img::Turn::Rotate180); }}},
         {QStringLiteral("image.imageRotation.90cw"), {[this] { if (Session* s = idleSession()) s->turn(img::Turn::Rotate90Cw); }}},
@@ -1963,12 +2090,12 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
         {QStringLiteral("layer.new.layer"), {[this] { newLayerDialog(); }}},
         {QStringLiteral("layer.new.layerViaCopy"), {[this] { layerVia(false); }}},
         {QStringLiteral("layer.new.layerViaCut"), {[this] { layerVia(true); }}},
-        {QStringLiteral("layer.duplicate"), {onSession(&Session::duplicateLayer)}},
+        {QStringLiteral("layer.duplicate"), {[this] { duplicateLayerDialog(); }}},
         {QStringLiteral("layer.delete"), {[this] { deleteLayers(); }}},
         {QStringLiteral("layer.new.group"), {[this] {
              Session* s = idleSession();
              if (!s) return;
-             if (const auto g = askNewGroup(this, s->nextGroupName(), false)) {
+             if (const auto g = askNewGroup(this, s->nextGroupName(), false, s->doc().color.format)) {
                  s->newGroup(g->name, g->mode, g->opacity);
                  s->amendLayerColor(g->color);
              }
@@ -1976,8 +2103,8 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
         {QStringLiteral("layer.new.groupFromLayers"), {[this] {
              Session* s = idleSession();
              if (!s) return;
-             if (const auto g = askNewGroup(this, s->nextGroupName(), true)) {
-                 s->groupSelected(g->name, g->mode, g->opacity);
+             if (const auto g = askNewGroup(this, s->nextGroupName(), true, s->doc().color.format)) {
+                 s->groupSelected(g->name, g->mode, g->opacity, true);
                  s->amendLayerColor(g->color);
              }
          }}},
@@ -1991,14 +2118,15 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
              if (!c) return;
              const std::string n = c->name.toStdString();
              s->editLayers([&](img::Document& doc) {
-                 img::makeArtboard(doc, img::newArtboardRect(doc, c->width, c->height), c->board, n, false);
+                 img::makeArtboard(doc, img::newArtboardRect(doc, c->width, c->height), c->board, n, false, true);
                  return true;
              }, tr("Nouveau plan de travail"));
          }}},
         {QStringLiteral("layer.new.artboardFromGroup"), {[this] {
-             if (Session* s = idleSession())
-                 s->editLayers([](img::Document& doc) { return img::artboardFromGroup(doc, doc.active(), img::Artboard{}) >= 0; },
-                               tr("Plan de travail d'après un groupe"));
+             Session* s = idleSession();
+             if (s && s->editLayers([](img::Document& doc) { return img::artboardFromGroup(doc, doc.active(), img::Artboard{}) >= 0; },
+                                    tr("Plan de travail d'après un groupe")))
+                 setTool(Tool::Artboard); // PhotoCraft : l'outil Plan de travail devient l'outil courant
          }}},
         {QStringLiteral("layer.new.artboardFromLayers"), {[this] {
              Session* s = idleSession();
@@ -2128,13 +2256,13 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
         {QStringLiteral("layer.new.layerFromBackground"), {[this] {
              Session* s = idleSession();
              if (!s || !s->activeIsBackground()) return;
-             if (const auto l = askNewLayer(this, tr("Calque 0"))) {
+             if (const auto l = askNewLayer(this, tr("Calque 0"), 0, s->doc().color.format)) {
                  s->layerFromBackground(l->name, l->mode, l->opacity);
                  s->amendLayerColor(l->color);
              }
          }}},
         {QStringLiteral("layer.new.backgroundFromLayer"), {[this] {
-             if (Session* s = idleSession()) s->backgroundFromLayer(toRgba8(tools_.background));
+             if (Session* s = idleSession()) s->backgroundFromLayer(s->docColor(toRgba8(tools_.background)));
          }}},
         {QStringLiteral("layer.groupLayers"), {[this] {
              if (Session* s = idleSession()) s->groupSelected(s->nextGroupName());
@@ -2169,7 +2297,7 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
              Session* s = idleSession();
              if (!s || !s->doc().hasSelection()) return;
              const img::Path path = img::traceSelection(s->doc().selection(), 2.0);
-             if (s->newShapeLayer(path, toRgba8(tools_.foreground), tr("Forme"), std::nullopt, tr("Convertir en forme")) < 0)
+             if (s->newShapeLayer(path, s->docColor(toRgba8(tools_.foreground)), tr("Forme"), std::nullopt, tr("Convertir en forme")) < 0)
                  statusBar()->showMessage(tr("La sélection n'a pas de contour à convertir."), 5000);
          }}},
         {QStringLiteral("select.sky"), {[this] {
@@ -2377,6 +2505,13 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
                  form->addRow(buttons);
                  if (dlg.exec() != QDialog::Accepted) return;
                  c->setPixelAspect(factor->value(), aspectCorrection_);
+                 if (const QString n = name->text().trimmed(); !n.isEmpty()) { // rejoint le sous-menu (PhotoCraft)
+                     QSettings st;
+                     QVariantMap saved = st.value(QStringLiteral("view/pixelAspects")).toMap();
+                     saved.insert(n, factor->value());
+                     st.setValue(QStringLiteral("view/pixelAspects"), saved);
+                     fillPixelAspectMenu();
+                 }
                  updateActions();
              }});
     // Format d'épreuve : choisir une épreuve allume aussi Couleurs d'épreuve (règle de PhotoCraft)
@@ -2405,9 +2540,12 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
     h.insert(QStringLiteral("window.arrange.newWindowForDocument"), {[this] {
                  CanvasWidget* c = currentCanvas();
                  if (!c) return;
-                 CanvasWidget* view = addCanvas(c->session());
+                 // Juste après la première, à 100 % ; dans sa propre fenêtre si la première flotte (PhotoCraft)
+                 CanvasWidget* view = addCanvas(c->session(), c);
+                 view->openAtActualSize();
+                 if (area_->isFloating(c)) area_->floatDocument(view);
                  view->setViewAngle(c->viewAngle());
-                 view->setProof(c->proofKind(), c->proofColors());
+                 view->setViewColor(c->viewColor());
                  updateActions();
              }});
     h.insert(QStringLiteral("view.pixelArtPreview"), {[this] {
@@ -2449,9 +2587,16 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
     h.insert(QStringLiteral("file.openAs"), {[this] {
                  QStringList filters{tr("Imagine (*)")};
                  QStringList formats{QLatin1String(kNativeSuffix)};
-                 for (const QByteArray& f : QImageReader::supportedImageFormats()) {
-                     filters << QStringLiteral("%1 (*)").arg(QString::fromLatin1(f).toUpper());
-                     formats << QString::fromLatin1(f);
+                 if (img::pdfImportAvailable()) {
+                     filters << QStringLiteral("PDF (*)");
+                     formats << QStringLiteral("pdf");
+                 }
+                 filters << QStringLiteral("Photoshop (*)") << tr("Format de document volumineux (*)");
+                 formats << QStringLiteral("psd") << QStringLiteral("psb");
+                 for (const QString& f : imageio::readableSuffixes()) {
+                     if (f == QLatin1String("pdf") || psdfiles::isSuffix(f)) continue;
+                     filters << QStringLiteral("%1 (*)").arg(f.toUpper());
+                     formats << f;
                  }
                  QFileDialog dlg(this, tr("Ouvrir sous"), QSettings().value(QStringLiteral("files/lastDir")).toString());
                  dlg.setFileMode(QFileDialog::ExistingFile);
@@ -2521,7 +2666,9 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
                  auto* which = new QComboBox;
                  which->setObjectName(QStringLiteral("illustratorPath"));
                  which->addItems(illustratorPathChoices());
-                 which->setCurrentIndex(1);
+                 // Le tracé choisi dans le panneau Tracés, sinon tous
+                 const int row = s->activePath() >= 0 ? 2 + s->activePath() : s->activePath() == Session::kLayerPath && s->hasLayerPath() ? which->count() - 1 : 1;
+                 which->setCurrentIndex(std::min(row, which->count() - 1));
                  form->addRow(tr("Tracé :"), which);
                  auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
                  form->addRow(buttons);
@@ -2550,7 +2697,7 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
                  auto* quality = new QGroupBox(tr("Qualité"));
                  auto* ql = new QFormLayout(quality);
                  auto* grid = new QSpinBox;
-                 grid->setRange(2, 256);
+                 grid->setRange(7, 256);
                  grid->setValue(QSettings().value(QStringLiteral("lut/grid"), 32).toInt());
                  ql->addRow(tr("Points de grille :"), grid);
                  form->addRow(quality);
@@ -2581,7 +2728,12 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
              }});
     h.insert(QStringLiteral("edit.toolbar"), {[this] {
                  ToolbarDialog dlg(toolBox_->toolbarLayout(), this);
-                 if (dlg.exec() == QDialog::Accepted) setToolbarLayout(dlg.toolbarLayout());
+                 for (const QString& id : std::as_const(done_))
+                     if (const QString k = commands_.value(id) ? commands_.value(id)->shortcut().toString(QKeySequence::PortableText) : QString(); k.size() == 1)
+                         dlg.taken.insert(k[0].toLatin1(), labels_.value(id));
+                 if (dlg.exec() != QDialog::Accepted) return;
+                 setToolKeys(dlg.letters());
+                 setToolbarLayout(dlg.toolbarLayout());
              },
                                               false});
     h.insert(QStringLiteral("file.scripts.statistics"), {[this] { loadFilesIntoStackDialog(true); }, false});
@@ -2708,11 +2860,23 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
                      t.color = {v / 255.f, v / 255.f, v / 255.f};
                      // Ligne de base sous la barre (ou au-dessus), au bord gauche de la barre (règle de PhotoCraft)
                      t.m[4] = bar->x;
-                     t.m[5] = o->textTop ? bar->y - fontPx * 0.3 : bar->bottom() + fontPx;
+                     t.m[5] = static_cast<float>(img::scaleTextBaseline(d, *bar, fontPx, o->textTop));
                      label = t;
                  }
-                 s->placeScaleMarker(*bar, {v, v, v, 255}, label);
+                 bool replace = false;
+                 if (!s->scaleMarkers().empty()) {
+                     QMessageBox ask(QMessageBox::Question, QStringLiteral("Imagine"), tr("Supprimer les marqueurs d'échelle existants ?"), QMessageBox::NoButton, this);
+                     QPushButton* remove = ask.addButton(tr("Supprimer"), QMessageBox::AcceptRole);
+                     QPushButton* keep = ask.addButton(tr("Conserver"), QMessageBox::NoRole);
+                     ask.setDefaultButton(remove);
+                     ask.setEscapeButton(ask.addButton(tr("Annuler"), QMessageBox::RejectRole));
+                     ask.exec();
+                     if (ask.clickedButton() != remove && ask.clickedButton() != keep) return;
+                     replace = ask.clickedButton() == remove;
+                 }
+                 s->placeScaleMarker(*bar, {v, v, v, 255}, label, replace);
              }});
+    addColorHandlers(h);
     return h;
 }
 
@@ -2777,6 +2941,7 @@ void MainWindow::matchViews(bool zoom, bool location, bool rotation)
             const QSize size(c->session()->doc().width(), c->session()->doc().height());
             const auto axis = [](double center, int from, int to) { return from == to || from == 0 || to == 0 ? center : center / from * to; };
             c->centerOn({axis(srcCenter.x(), srcSize.width(), size.width()), axis(srcCenter.y(), srcSize.height(), size.height())});
+            c->keepInEdges(); // PhotoCraft
         }
         if (rotation) c->setViewAngle(src->viewAngle());
     }
@@ -2784,12 +2949,12 @@ void MainWindow::matchViews(bool zoom, bool location, bool rotation)
 
 void MainWindow::fitWindowToZoom(CanvasWidget* canvas)
 {
-    QWidget* top = canvas->window();
-    if (top == this || !top->isVisible()) return; // onglet de la fenêtre principale : comme Photoshop, rien ne change
+    QWidget* top = area_->floatingFrame(canvas);
+    if (!top || !top->isVisible()) return; // onglet de la fenêtre principale : comme Photoshop, rien ne change
     const img::Document& doc = canvas->session()->doc();
     const QSize want(static_cast<int>(std::ceil(doc.width() * canvas->zoom())), static_cast<int>(std::ceil(doc.height() * canvas->zoom())));
     QSize size = top->size() + (want - canvas->size());
-    if (QScreen* screen = top->screen()) size = size.boundedTo(screen->availableGeometry().size());
+    size = size.boundedTo(area_->size());
     top->resize(size.expandedTo(top->minimumSizeHint()).expandedTo(QSize(200, 150)));
     // La vue prend sa nouvelle taille un peu plus tard : l'image y est alors recentrée
     QTimer::singleShot(50, canvas, [canvas] {
@@ -2813,7 +2978,7 @@ void MainWindow::applyWorkspaceState(const QVariantList& state)
 {
     if (state.size() < 2) return;
     panelIcons_->close();
-    dm_->restoreState(state[0].toByteArray());
+    layoutRestored_ = dm_->restoreState(state[0].toByteArray());
     syncIconPanels();
     panelIcons_->setShown(state[1].toStringList());
     fitIconColumn();
@@ -2824,6 +2989,7 @@ void MainWindow::applyWorkspacePreset(const QString& id)
     // La disposition « Les indispensables », puis les groupes que l'espace ne montre pas fermés
     panelIcons_->close();
     dm_->restoreState(defaultDocks_);
+    layoutRestored_ = false;
     syncIconPanels();
     const QStringList groups = workspaceGroups(id);
     const std::pair<const char*, std::initializer_list<const char*>> docked[] = {
@@ -3076,7 +3242,21 @@ void MainWindow::createMenus()
         toggle("view.extras", &extrasOn_);
         toggle("view.rulers", &viewExtras_.rulers);
         toggle("view.show.grid", &viewExtras_.grid);
-        toggle("view.show.guides", &viewExtras_.guides);
+        // Repères commande ses deux sortes (PhotoCraft) : les deux, aucune, la zone de travail, les deux… ; dans un document
+        // dont aucun repère n'est d'un plan de travail, la zone de travail seule
+        auto* master = new QAction(this);
+        master->setCheckable(true);
+        master->setChecked(true);
+        panels.insert(QStringLiteral("view.show.guides"), master);
+        connect(master, &QAction::triggered, this, [this] {
+            const bool canvasOnly = canvasGuidesOnly();
+            const bool canvas = canvasGuides_, artboard = artboardGuides_;
+            const bool nextCanvas = canvasOnly ? !canvas : !(canvas && artboard), nextArtboard = canvasOnly ? artboard : canvas && !artboard;
+            commands_[QStringLiteral("view.show.canvasGuides")]->setChecked(nextCanvas);
+            commands_[QStringLiteral("view.show.artboardGuides")]->setChecked(nextArtboard);
+            if (nextCanvas || (!canvasOnly && nextArtboard)) commands_[QStringLiteral("view.extras")]->setChecked(true);
+            updateActions();
+        });
         toggle("view.show.canvasGuides", &canvasGuides_);
         toggle("view.show.artboardGuides", &artboardGuides_);
         toggle("view.lockGuides", &viewExtras_.lockGuides);
@@ -3096,8 +3276,7 @@ void MainWindow::createMenus()
     {
         auto* a = new QAction(this);
         a->setCheckable(true);
-        a->setChecked(true);
-        connect(a, &QAction::toggled, this, [this](bool on) {
+        connect(a, &QAction::toggled, this, [this](bool on) { // décoché au départ (PhotoCraft)
             showSlices_ = on;
             for (CanvasWidget* c : findChildren<CanvasWidget*>()) c->setShowSlices(on);
         });
@@ -3236,7 +3415,8 @@ void MainWindow::createMenus()
         const QString id = QLatin1String(e.id), label = QString::fromUtf8(e.label());
         // Une commande présente dans deux menus (Raccourcis clavier…) est la même action
         if (QAction* twice = commands_.value(id)) {
-            menu->addAction(twice);
+            if (labels_.value(id) == label) menu->addAction(twice);
+            else connect(menu->addAction(label), &QAction::triggered, twice, &QAction::trigger); // autre libellé, sans raccourci (PhotoCraft)
             continue;
         }
         const QString defaults = extraKeys.value(id, QLatin1String(e.shortcut));
@@ -3287,13 +3467,17 @@ void MainWindow::createMenus()
             } end{announced ? actionsPanel_ : nullptr};
             CanvasWidget* c = currentCanvas();
             if (c && c->isEditingText() && !id_keeps_text) {
-                // Comme dans Photoshop, une commande valide le texte en cours ; Annuler l'abandonne
-                if (undo) {
-                    c->cancelText();
+                // Comme dans Photoshop, une commande valide le texte en cours ; Annuler et Rétablir en reprennent les pas
+                if (undo || id == QLatin1String("edit.redo")) {
+                    if (undo) c->textUndo();
+                    else c->textRedo();
                     return;
                 }
                 c->commitText();
             }
+            if (c && undo && c->undoRemove()) return; // traits de l'outil Retirer en attente : le dernier est repris
+            // Recadrage en attente : Annuler et Rétablir reprennent les pas du cadre (PhotoCraft)
+            if (c && (undo || id == QLatin1String("edit.redo")) && c->stepCrop(undo ? -1 : 1)) return;
             if (c && c->isPuppetWarping() && (undo || id == QLatin1String("edit.redo"))) {
                 // Déformation de la marionnette : Annuler et Rétablir reprennent les épingles (Photoshop)
                 if (undo) c->puppetUndo();
@@ -3314,6 +3498,7 @@ void MainWindow::createMenus()
                 }
                 c->commitTransform();
             }
+            if (refusesEmptyLayer(id) || (filterTakesText(id) && !prepareTextFilter(id))) return;
             QElapsedTimer timer;
             timer.start();
             if (filterCommand) runFilterCommand(id, run); // sur un objet dynamique : un filtre dynamique
@@ -3326,6 +3511,7 @@ void MainWindow::createMenus()
 
     applyMenuCustomization();
     // Panneau Actions : une étape relance sa commande de menu
+    actionsPanel_->commandLabel = [this](const QString& id) { return labels_.value(id); };
     actionsPanel_->runCommand = [this](const QString& id) {
         updateActions();
         QAction* a = commands_.value(id);
@@ -3353,6 +3539,7 @@ void MainWindow::createMenus()
     if (QAction* clear = commands_.value(QStringLiteral("file.openRecent.clear")))
         for (QObject* o : clear->associatedObjects())
             if (auto* m = qobject_cast<QMenu*>(o)) recentMenu_ = m;
+    fillPixelAspectMenu();
     if (recentMenu_) {
         connect(recentMenu_, &QMenu::aboutToShow, this, &MainWindow::fillRecentMenu);
         fillRecentMenu();
@@ -3553,21 +3740,78 @@ QWidget* MainWindow::panel(const QString& name) const
     return d ? d->widget() : nullptr;
 }
 
+// Créer une forme personnalisée : un tracé choisi dans le panneau, avec tous les outils ; sinon, celui du calque actif,
+// que les outils de sélection, de peinture et de navigation laissent de côté
+const img::Path* MainWindow::customShapePath(Session* s) const
+{
+    if (!s) return nullptr;
+    const img::Path* p = s->activePath() >= 0 ? s->pathAt(s->activePath()) : nullptr;
+    if (p && !p->empty()) return p;
+    switch (tools_.tool) {
+    case Tool::RectMarquee: case Tool::EllipseMarquee: case Tool::Lasso: case Tool::Brush: case Tool::Eraser:
+    case Tool::Crop: case Tool::Eyedropper: case Tool::Hand: case Tool::Zoom: return nullptr;
+    default: break;
+    }
+    p = s->hasLayerPath() ? s->pathAt(Session::kLayerPath) : nullptr;
+    return p && !p->empty() ? p : nullptr;
+}
+
+void MainWindow::updateDefineShape()
+{
+    if (QAction* a = commands_.value(QStringLiteral("edit.defineCustomShape"))) a->setEnabled(customShapePath(currentSession()) != nullptr);
+}
+
+// Un clic dans la barre d'outils : le quadrilatère du Recadrage de perspective en cours est recadré, abandonné ou gardé
+void MainWindow::toolClicked(Tool tool)
+{
+    if (tool != Tool::PerspectiveCrop && !settlePerspectiveCrop(tr("Recadrer l'image ?"))) {
+        toolBox_->setCurrent(tools_.tool);
+        return;
+    }
+    setTool(tool);
+}
+
+// false : le quadrilatère reste, avec l'outil
+bool MainWindow::settlePerspectiveCrop(const QString& question)
+{
+    CanvasWidget* c = currentCanvas();
+    if (!c || tools_.tool != Tool::PerspectiveCrop || !c->perspectiveQuad()) return true;
+    QMessageBox box(QMessageBox::Question, tr("Imagine"), question, QMessageBox::NoButton, this);
+    box.setObjectName(QStringLiteral("perspectiveCropBox"));
+    auto* crop = box.addButton(tr("Recadrer"), QMessageBox::AcceptRole);
+    auto* drop = box.addButton(tr("Ne pas recadrer"), QMessageBox::DestructiveRole);
+    box.addButton(QMessageBox::Cancel);
+    box.setDefaultButton(crop);
+    box.exec();
+    if (box.clickedButton() == crop) {
+        c->commitCrop();
+        return !c->perspectiveQuad(); // refusé (côtés croisés) : il est encore là
+    }
+    if (box.clickedButton() != drop) return false;
+    c->cancelCrop();
+    return true;
+}
+
 void MainWindow::setTool(Tool tool)
 {
     if (!toolInfo(tool).done) return;
     settleTransforms(); // changer d'outil valide la transformation en cours, comme dans Photoshop
+    if (tool != Tool::AdjustmentBrush) tools_.adjustmentBrush.chooseObject = false; // « Choisir un objet » finit avec l'outil (PhotoCraft #20043)
+    if (CanvasWidget* c = currentCanvas(); c && tool != Tool::Crop && c->cropPending()) c->commitCrop(); // et le cadre de recadrage
     tools_.tool = tool;
     toolBox_->setCurrent(tool);
     if (toolPresetsPanel_ && toolPresetsPanel_->currentOnly()->isChecked()) toolPresetsPanel_->refresh();
     if (statusInfo_ == StatusInfo::CurrentTool) updateStatus();
     if (CanvasWidget* c = currentCanvas()) c->toolChanged();
+    updateDefineShape();
+    rulerChanged();
     syncTextOptions();
     syncShapeOptions();
     optionsBar_->refresh();
     updateTypeTaskBar();
     if (brushSettingsPanel_) brushSettingsPanel_->refresh();
     if (brushesPanel_) brushesPanel_->refresh();
+    commands_[QStringLiteral("image.analysis.recordMeasurements")]->setEnabled(canRecordMeasurements());
 }
 
 void MainWindow::alignLayers(int edge)
@@ -3617,6 +3861,9 @@ void MainWindow::openLayerStyle(std::optional<img::FxKind> page)
     start.fill = (l.fillOpacity * 100 + 127) / 255;
     start.light = s->doc().light;
     start.advanced = l.advanced;
+    const img::Rect frame = s->doc().styleFrame(i);
+    start.frameX = static_cast<float>(frame.x), start.frameY = static_cast<float>(frame.y);
+    start.mode = s->doc().color.format.mode;
     const LayerStyleDialog::State before = start;
     const auto apply = [s, i](const LayerStyleDialog::State& st) { s->setStyleState(i, st.style, st.blend, st.opacity, st.fill, st.light, st.advanced); };
     LayerStyleDialog dlg(this, start, page, apply, l.group);
@@ -3627,6 +3874,14 @@ void MainWindow::openLayerStyle(std::optional<img::FxKind> page)
     } else {
         apply(before);
     }
+    updateActions(); // Qt a basculé la coche de l'effet choisi dans le menu
+}
+
+// Le document a des repères, dont aucun n'est d'un plan de travail
+bool MainWindow::canvasGuidesOnly() const
+{
+    const Session* s = currentSession();
+    return s && !s->doc().guides.empty() && std::ranges::none_of(s->doc().guides, [s](const img::Guide& g) { return img::isArtboardGuide(s->doc(), g); });
 }
 
 void MainWindow::applyExtras()
@@ -3634,7 +3889,7 @@ void MainWindow::applyExtras()
     ViewExtras e = viewExtras_;
     e.prefs = prefs_;
     // Extras (Ctrl+H) cache les repères, la grille, les tranches, les annotations, le comptage et le tracé cible
-    e.guides = viewExtras_.guides && (canvasGuides_ || artboardGuides_) && extrasOn_;
+    e.guides = (canvasGuides_ || artboardGuides_) && extrasOn_;
     e.canvasGuides = canvasGuides_;
     e.artboardGuides = artboardGuides_;
     e.grid = viewExtras_.grid && extrasOn_;
@@ -3649,6 +3904,8 @@ void MainWindow::applyExtras()
         c->setShowCounts(showCounts_ && extrasOn_);
         c->setShowTargetPath(showTargetPath_ && extrasOn_);
     }
+    rulerChanged(); // ses longueurs suivent l'unité des règles
+    updateInfo();
     updateActions();
 }
 
@@ -3839,27 +4096,20 @@ void MainWindow::selectSubject(bool allLayers)
 
 void MainWindow::setTextAntialias(img::TextContent::AntiAlias aa)
 {
-    // Pendant la saisie : au texte en cours ; sinon au calque de texte actif
     tools_.text.antialias = aa;
-    optionsBar_->refresh();
-    if (CanvasWidget* c = currentCanvas(); c && c->isEditingText()) c->applyTextOptions();
-    else if (Session* s = idleSession())
-        s->changeActiveText([aa](img::TextContent t) { t.antialias = aa; return t; }, tr("Modifier le calque de texte"));
+    applyTextOptions();
+}
+
+void MainWindow::applyTextOptions(const QString& label)
+{
+    if (CanvasWidget* c = currentCanvas(); c && !c->isStroking()) c->applyTextOptions(label);
+    syncTextOptions();
 }
 
 void MainWindow::changeTextFeatures(const std::function<void(img::TextContent&)>& change)
 {
-    // Comme le lissage : au texte en cours de saisie, sinon au calque de texte actif
     change(tools_.text);
-    if (CanvasWidget* c = currentCanvas(); c && c->isEditingText()) c->applyTextOptions();
-    else if (Session* s = idleSession())
-        s->changeActiveText(
-            [&change](img::TextContent t) {
-                change(t);
-                return t;
-            },
-            tr("Modifier la fonction OpenType"));
-    if (characterPanel_) characterPanel_->refresh();
+    applyTextOptions(tr("Modifier la fonction OpenType"));
 }
 
 QStringList MainWindow::missingFonts(const Session* s)
@@ -3868,9 +4118,9 @@ QStringList MainWindow::missingFonts(const Session* s)
     QStringList out;
     if (!s) return out;
     for (const img::Layer& l : s->doc().layers()) {
-        if (!l.text || l.text->family.empty()) continue;
-        const QString f = QString::fromStdString(l.text->family);
-        if (!QFontDatabase::hasFamily(f) && !out.contains(f)) out << f;
+        if (!l.text) continue;
+        for (const img::CharRun& r : l.text->charRuns())
+            if (const QString f = QString::fromStdString(r.style.family); !f.isEmpty() && !QFontDatabase::hasFamily(f) && !out.contains(f)) out << f;
     }
     return out;
 }
@@ -3883,10 +4133,15 @@ void MainWindow::replaceFonts(const QMap<std::string, std::string>& map, const Q
     bool any = false;
     for (int i = 0; i < s->doc().layerCount(); ++i) {
         const img::Layer& l = s->doc().layer(i);
-        if (!l.text || !map.contains(l.text->family)) continue;
+        if (!l.text) continue;
         img::TextContent t = *l.text;
-        t.family = map.value(t.family);
-        t.style.clear();
+        t.restyle([&map](img::CharStyle& c) {
+            if (!map.contains(c.family)) return;
+            c.family = map.value(c.family);
+            // Le style Regular de la nouvelle police (PhotoCraft) ; sans lui, celui que Qt lui donne
+            c.style = QFontDatabase::styles(QString::fromStdString(c.family)).contains(QStringLiteral("Regular")) ? "Regular" : "";
+        });
+        if (t == *l.text) continue;
         s->setLayerText(i, t);
         any = true;
     }
@@ -3949,23 +4204,32 @@ void MainWindow::syncTextOptions()
 {
     // Barre d'options des outils Texte : les réglages du calque de texte actif, sinon la couleur de premier plan
     CanvasWidget* c = currentCanvas();
-    if (c && c->isEditingText()) return;
     const img::Layer* l = c ? c->session()->doc().activeLayer() : nullptr;
-    if (l && l->text) {
-        const img::TextContent& t = *l->text;
-        tools_.text.takeCharacter(t);
-        tools_.text.takeParagraph(t);
+    const img::TextContent before = tools_.textShown;
+    const uint32_t mixed = tools_.textMixed.fields;
+    if (c) {
+        c->showTextOptions();
     } else {
-        tools_.text.color = {static_cast<float>(tools_.foreground.redF()), static_cast<float>(tools_.foreground.greenF()), static_cast<float>(tools_.foreground.blueF())};
+        if (tools_.textIsDefault) tools_.keepTextChange();
+        tools_.showTextDefaults(tools_.textDefault.size);
     }
+    // À chaque frappe et à chaque mouvement du point d'insertion : rien à redessiner si rien ne change
+    if (c && c->isEditingText() && before == tools_.textShown && mixed == tools_.textMixed.fields) return;
     if (ToolState::typeTool(tools_.tool)) optionsBar_->refresh();
     if (characterPanel_) characterPanel_->refresh();
     if (paragraphPanel_) paragraphPanel_->refresh();
+    if (characterStylesPanel_ && c && c->isEditingText()) characterStylesPanel_->refresh();
     if (glyphsPanel_ && l && l->text) glyphsPanel_->setFontFamily(QString::fromStdString(l->text->family), QString::fromStdString(l->text->style));
 }
 
 void MainWindow::colorsChanged()
 {
+    // Pendant la saisie, la nouvelle couleur de premier plan va aux caractères sélectionnés (PhotoCraft)
+    if (CanvasWidget* c = currentCanvas(); c && c->canFormatText() && c->textSelection().first != c->textSelection().second && tools_.foreground != textForeground_) {
+        tools_.setTextColor(tools_.foreground);
+        c->applyTextOptions();
+    }
+    textForeground_ = tools_.foreground;
     syncTextOptions();
     toolBox_->colorWell()->update();
     colorPanel_->refresh();
@@ -4009,20 +4273,47 @@ void MainWindow::brushChanged()
     if (brushesPanel_) brushesPanel_->refresh();
 }
 
-void MainWindow::resizeBrush(double factor)
+void MainWindow::stepBrushPreset(bool end, bool forward)
 {
+    if (!tools_.hasBrush()) return;
+    const BrushLibrary& lib = BrushLibrary::instance();
+    int at = -1;
+    for (int i = 0; i < lib.count() && at < 0; ++i)
+        if (lib.at(i)->name == tools_.brushPreset()) at = i;
+    // Précédente et suivante partent de la forme choisie et s'arrêtent aux bouts (PhotoCraft #17633)
+    if (!end && at < 0) return;
+    const int to = end ? (forward ? lib.count() - 1 : 0) : std::clamp(at + (forward ? 1 : -1), 0, lib.count() - 1);
+    if (!end && to == at) return;
+    tools_.pickBrushPreset(*lib.at(to));
+    optionsBar_->refresh();
+    brushChanged();
+}
+
+void MainWindow::resizeBrush(bool larger)
+{
+    // Le pavé de la Gomme ne suit pas la forme : [ ] et Maj + [ ] n'y font rien (PhotoCraft #17695)
+    if (tools_.tool == Tool::Eraser && tools_.eraserMode == EraserMode::Block) return;
     if (tools_.tool == Tool::MagneticLasso) {
         // [ et ] : largeur de détection du lasso magnétique, d'un pixel, comme dans Photoshop
-        tools_.magnetic.width = std::clamp(tools_.magnetic.width + (factor > 1 ? 1 : -1), 1, 256);
+        tools_.magnetic.width = std::clamp(tools_.magnetic.width + (larger ? 1 : -1), 1, 256);
         optionsBar_->refresh();
         return;
     }
+    if (CanvasWidget* c = currentCanvas(); c && c->stepHoverLayer(larger)) return;
     if (!tools_.painting() && tools_.tool != Tool::SelectionBrush && tools_.tool != Tool::QuickSelection) return;
     float& size = tools_.activeBrush().size;
-    const double scaled = size * factor;
-    // Au moins un pixel de variation, pour que les petites tailles bougent aussi
-    const double stepped = factor > 1 ? std::max(scaled, size + 1.0) : std::min(scaled, size - 1.0);
-    size = static_cast<float>(std::clamp(stepped, 1.0, 5000.0));
+    size = img::brushSizeStep(size, larger);
+    optionsBar_->refresh();
+    brushChanged();
+}
+
+void MainWindow::hardenBrush(bool harder)
+{
+    if (!tools_.painting() && tools_.tool != Tool::SelectionBrush) return;
+    if (tools_.tool == Tool::Eraser && tools_.eraserMode == EraserMode::Block) return;
+    if (tools_.activeBrush().tip) return; // une pointe échantillonnée n'a pas de dureté (PhotoCraft #17635)
+    float& hardness = tools_.activeBrush().hardness;
+    hardness = img::brushHardnessStep(hardness, harder);
     optionsBar_->refresh();
     brushChanged();
 }
@@ -4084,7 +4375,7 @@ void MainWindow::maskDisplayOptions()
     settings.setValue(QStringLiteral("masks/overlayOpacity"), got->opacity);
 }
 
-CanvasWidget* MainWindow::addCanvas(Session* session)
+CanvasWidget* MainWindow::addCanvas(Session* session, const CanvasWidget* after)
 {
     // Options d'affichage du masque de fusion : un document sans les siennes prend les dernières choisies (PhotoCraft)
     if (session->doc().maskOverlayColor == std::array<uint8_t, 3>{255, 0, 0} && session->doc().maskOverlayOpacity == 50) {
@@ -4116,6 +4407,7 @@ CanvasWidget* MainWindow::addCanvas(Session* session)
         if (canvas == currentCanvas()) updateStatus(); // tailles du document, nombre de calques
     });
     connect(canvas, &CanvasWidget::zoomChanged, this, [this, canvas] {
+        if (canvas == currentCanvas() && ToolState::typeTool(tools_.tool) && !canvas->textTarget()) syncTextOptions(); // corps d'un nouveau texte
         updateTabTitle(canvas);
         updateStatus();
     });
@@ -4142,6 +4434,11 @@ CanvasWidget* MainWindow::addCanvas(Session* session)
         if (placing_ == canvas && !canvas->isTransforming()) placing_ = nullptr;
     });
     connect(canvas, &CanvasWidget::rulerChanged, this, &MainWindow::rulerChanged);
+    connect(canvas, &CanvasWidget::rulerMenuRequested, this, [this](QPoint at) {
+        QMenu menu(this);
+        addRulerUnits(&menu);
+        menu.exec(at);
+    });
     connect(session, &Session::layersChanged, canvas, [this, canvas] {
         if (canvas != currentCanvas()) return;
         syncTextOptions();
@@ -4150,8 +4447,12 @@ CanvasWidget* MainWindow::addCanvas(Session* session)
         if (tools_.tool == Tool::AdjustmentBrush && followAdjustmentLayer(tools_, canvas->session()->doc().activeLayer())) optionsBar_->refresh();
     });
     connect(canvas, &CanvasWidget::toolColorsChanged, this, &MainWindow::colorsChanged);
+    connect(canvas, &CanvasWidget::textCaretMoved, this, [this, canvas] {
+        if (canvas == currentCanvas()) syncTextOptions();
+    });
     connect(canvas, &CanvasWidget::textEditChanged, this, [this, canvas] {
         if (canvas != currentCanvas()) return;
+        syncTextOptions();
         optionsBar_->setTextEditing(canvas->isEditingText());
         updateActions();
         updateTypeTaskBar();
@@ -4167,12 +4468,14 @@ CanvasWidget* MainWindow::addCanvas(Session* session)
         if (kind < 0) return; // le Trait n'a pas de boîte
         ToolState::ShapeSettings& s = tools_.shape;
         ShapeSizeChoice last = shapeSize_;
+        // Créer un rectangle repart de 100 × 100 à chaque fois ; une largeur de 0 ne crée rien (PhotoCraft)
+        if (kind == 0) last.width = last.height = 100, last.fromCenter = false;
         last.radius = kind == 0 || kind == 4 ? s.radii[0] : kind == 2 ? s.triangleRadius : kind == 3 ? s.polygonRadius : 0;
         last.sides = kind == 4 ? s.starPoints : s.sides;
         last.starIndent = s.starIndent;
         const auto c = askShapeSize(this, kind, last);
-        if (!c) return;
-        shapeSize_ = *c;
+        if (!c || c->width <= 0) return;
+        if (kind != 0) shapeSize_ = *c;
         if (kind == 0 || kind == 4) s.radii = {c->radius, c->radius, c->radius, c->radius};
         if (kind == 4) s.starPoints = c->sides;
         else if (kind == 2) s.triangleRadius = c->radius;
@@ -4185,7 +4488,37 @@ CanvasWidget* MainWindow::addCanvas(Session* session)
         const double x = c->fromCenter ? at.x() - c->width / 2 : at.x(), y = c->fromCenter ? at.y() - c->height / 2 : at.y();
         canvas->commitShape(ToolState::shapePath(tool, s, x, y, c->width, c->height));
     });
+    connect(canvas, &CanvasWidget::paragraphSizeRequested, this, [this, canvas](QRectF box, bool centred) {
+        QDialog dlg(this);
+        dlg.setObjectName(QStringLiteral("paragraphSizeDialog"));
+        dlg.setWindowTitle(tr("Taille du texte de paragraphe"));
+        auto* form = new QFormLayout(&dlg);
+        const auto field = [&](const QString& label, double value) {
+            auto* f = new QDoubleSpinBox;
+            f->setRange(1, 300000);
+            f->setDecimals(1);
+            f->setSuffix(tr(" px"));
+            f->setValue(value);
+            form->addRow(label, f);
+            return f;
+        };
+        QDoubleSpinBox* width = field(tr("Largeur :"), box.width());
+        QDoubleSpinBox* height = field(tr("Hauteur :"), box.height());
+        auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+        connect(buttons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
+        connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+        form->addRow(buttons);
+        width->selectAll();
+        if (dlg.exec() != QDialog::Accepted) return;
+        QRectF r(box.topLeft(), QSizeF(width->value(), height->value()));
+        if (centred) r.moveCenter(box.center());
+        canvas->newParagraph(r);
+    });
     connect(canvas, &CanvasWidget::toolOptionsChanged, optionsBar_, &OptionsBar::refresh);
+    connect(canvas, &CanvasWidget::removeWaitingChanged, this, [this](int strokes) {
+        optionsBar_->setRemoveWaiting(strokes > 0);
+        updateActions();
+    });
     canvas->setShowCounts(showCounts_);
     canvas->setShowNotes(showNotes_);
     canvas->setPatternPreview(patternPreview_);
@@ -4194,7 +4527,7 @@ CanvasWidget* MainWindow::addCanvas(Session* session)
     {
         ViewExtras e = viewExtras_;
         e.prefs = prefs_;
-        e.guides = viewExtras_.guides && (canvasGuides_ || artboardGuides_) && extrasOn_;
+        e.guides = (canvasGuides_ || artboardGuides_) && extrasOn_;
         e.canvasGuides = canvasGuides_;
         e.artboardGuides = artboardGuides_;
         e.grid = viewExtras_.grid && extrasOn_;
@@ -4207,6 +4540,34 @@ CanvasWidget* MainWindow::addCanvas(Session* session)
         if (canvas == currentCanvas()) updateActions();
     });
     connect(canvas, &CanvasWidget::sliceOptionsRequested, this, &MainWindow::editSliceOptions);
+    connect(canvas, &CanvasWidget::pathSelectionChanged, this, [this, canvas] {
+        if (canvas == currentCanvas()) updateActions();
+    });
+    connect(canvas, &CanvasWidget::convertBackgroundRequested, this, [this, canvas] {
+        if (canvas != currentCanvas()) return;
+        QMessageBox box(QMessageBox::Question, tr("Imagine"),
+                        tr("Un Arrière-plan ne peut pas être déplacé ni réorganisé, et son mode de fusion et son opacité ne changent pas. Convertissez-le en "
+                           "calque normal pour le faire."),
+                        QMessageBox::Cancel, this);
+        QPushButton* convert = box.addButton(tr("Convertir en calque normal"), QMessageBox::AcceptRole);
+        box.setDefaultButton(convert);
+        box.exec();
+        if (box.clickedButton() == convert) canvas->session()->layerFromBackground(tr("Calque 0"));
+    });
+    // Baguette magique : un clic qui ne laisse rien de sélectionné le dit (PhotoCraft), avec « Ne plus afficher »
+    connect(canvas, &CanvasWidget::wandFoundNothing, this, [this] {
+        if (QSettings().value(QStringLiteral("magicWand/skipNoPixels")).toBool() || findChild<QMessageBox*>(QStringLiteral("wandNoPixels"))) return;
+        auto* box = new QMessageBox(QMessageBox::Warning, tr("Avertissement"), tr("Aucun pixel n'est sélectionné."), QMessageBox::Ok, this);
+        box->setObjectName(QStringLiteral("wandNoPixels"));
+        box->setAttribute(Qt::WA_DeleteOnClose);
+        auto* skip = new QCheckBox(tr("Ne plus afficher"));
+        box->setCheckBox(skip);
+        connect(box, &QDialog::finished, this, [skip] {
+            if (skip->isChecked()) QSettings().setValue(QStringLiteral("magicWand/skipNoPixels"), true);
+        });
+        box->open();
+    });
+    connect(canvas, &CanvasWidget::standardScreenRequested, this, [this] { setScreenMode(0); });
     connect(canvas, &CanvasWidget::freeTransformRequested, this, [this] { startTransform(int(CanvasWidget::TransformMode::Free)); });
     connect(canvas, &CanvasWidget::editTextRequested, this, [this, canvas](int layer, QPointF at) {
         const img::Document& d = canvas->session()->doc();
@@ -4215,14 +4576,22 @@ CanvasWidget* MainWindow::addCanvas(Session* session)
         canvas->editTextLayer(layer, at);
     });
     connect(canvas, &CanvasWidget::contextMenuRequested, this, [this, canvas](QPointF at, QPoint global) {
-        if (canvas != currentCanvas() || canvas->isEditingText()) return;
+        if (canvas != currentCanvas()) return;
         // Outils de peinture : le sélecteur de formes prédéfinies, comme dans Photoshop
         const Tool t = tools_.tool;
+        if (pasteboardMenuAt(at)) {
+            execContextMenu(canvasContextItems(at), global);
+            return;
+        }
         if (!canvas->isTransforming() && (t == Tool::Brush || t == Tool::Pencil || t == Tool::Eraser || t == Tool::MixerBrush || t == Tool::ColorReplacement
                                           || t == Tool::CloneStamp || t == Tool::PatternStamp || t == Tool::HistoryBrush || t == Tool::ArtHistoryBrush
                                           || t == Tool::BackgroundEraser || t == Tool::Blur || t == Tool::Sharpen || t == Tool::Smudge || t == Tool::Dodge
                                           || t == Tool::Burn || t == Tool::Sponge || t == Tool::SpotHealing || t == Tool::Healing)) {
             optionsBar_->popupBrushPreset(global);
+            return;
+        }
+        if (!canvas->isTransforming() && t == Tool::CustomShape) { // le sélecteur de formes, jamais un menu (PhotoCraft)
+            optionsBar_->popupShapePicker(global);
             return;
         }
         execContextMenu(canvasContextItems(at), global);
@@ -4236,6 +4605,9 @@ CanvasWidget* MainWindow::addCanvas(Session* session)
     connect(canvas, &CanvasWidget::noteCreated, this, [this] {
         docks_[QStringLiteral("notes")]->toggleView(true);
         notesPanel_->editor()->setFocus();
+    });
+    connect(canvas->session(), &Session::notesChanged, canvas, [this, canvas] {
+        if (canvas == currentCanvas()) showSelectedNote();
     });
     connect(canvas->session(), &Session::countsChanged, canvas, [this, canvas] {
         if (canvas == currentCanvas()) optionsBar_->showCount(&canvas->session()->doc());
@@ -4257,21 +4629,92 @@ CanvasWidget* MainWindow::addCanvas(Session* session)
                 if (auto* c = canvasAt(i); c && c != canvas) c->setViewAngle(degrees);
     });
     connect(canvas, &CanvasWidget::message, this, [this](const QString& text) { statusBar()->showMessage(text, 5000); });
-    connect(canvas, &CanvasWidget::colorPicked, this, [this](const QColor& c) {
-        tools_.foreground = c;
+    connect(canvas, &CanvasWidget::brushResized, this, [this] {
+        optionsBar_->refresh();
+        if (brushSettingsPanel_) brushSettingsPanel_->refresh();
+        if (brushesPanel_) brushesPanel_->refresh();
+    });
+    connect(canvas, &CanvasWidget::refused, this, [this](const QString& text) {
+        auto* box = new QMessageBox(QMessageBox::Information, tr("Imagine"), text, QMessageBox::Ok, this);
+        box->setAttribute(Qt::WA_DeleteOnClose);
+        box->open(); // sans boucle : l'appui de la souris se termine
+    });
+    connect(canvas, &CanvasWidget::colorPicked, this, [this](const QColor& c, bool background) {
+        (background ? tools_.background : tools_.foreground) = c;
         colorsChanged();
     });
-    if (screenMode_ == 2) canvas->setPasteboard(Qt::black);
-    area_->addDocument(canvas);
+    canvas->setPasteboard(prefs_.pasteboardColor(pasteboardSlot(session)));
+    area_->addDocument(canvas, after);
+    if (!prefs_.openAsTabs && !after) area_->floatDocument(canvas); // les documents déjà ouverts restent où ils sont (PhotoCraft)
     updateTabTitle(canvas);
     resolveSmartFilters(session); // filtres dynamiques lus dans un fichier : leur calcul
     return canvas;
+}
+
+void MainWindow::splitChannels()
+{
+    Session* s = idleSession();
+    if (!s || !img::canSplit(s->doc())) return;
+    // Noms des nouveaux documents : « photo_R », « photo_Alpha 1 » (PhotoCraft)
+    QStringList names;
+    if (s->doc().color.format.mode != img::ColorMode::Multichannel)
+        for (const QString& n : colorChannelNames(s->doc().color.format.mode == img::ColorMode::Indexed ? img::ColorMode::Rgb : s->doc().color.format.mode)) names << n.left(1).toUpper();
+    for (const img::AlphaChannel& c : s->doc().channels) names << QString::fromStdString(c.name);
+    std::vector<img::Document> docs = img::splitChannels(s->doc(), tr("Arrière-plan").toStdString());
+    const QString base = s->title();
+    // L'original se ferme, sans rien demander : ses couches sont toutes là
+    s->setUnsaved(false);
+    if (!closeDocumentView(currentCanvas())) return;
+    for (size_t k = 0; k < docs.size(); ++k) {
+        auto* session = new Session(std::move(docs[k]), tr("Diviser les couches"));
+        session->setUntitledName(QStringLiteral("%1_%2").arg(base, names.value(static_cast<qsizetype>(k))));
+        session->setUnsaved(true);
+        addCanvas(session);
+    }
+}
+
+void MainWindow::mergeChannels()
+{
+    Session* active = idleSession();
+    if (!active) return;
+    // Les documents ouverts en niveaux de gris de la taille de celui-ci, lui d'abord
+    QList<QPointer<CanvasWidget>> canvases;
+    QStringList names;
+    const auto offer = [&](CanvasWidget* c) {
+        const img::Document& d = c->session()->doc();
+        if (d.color.format.mode != img::ColorMode::Grayscale || d.width() != active->doc().width() || d.height() != active->doc().height()) return;
+        for (const auto& known : canvases)
+            if (known->session() == c->session()) return; // une autre vue du même document
+        canvases << c;
+        names << c->session()->title();
+    };
+    offer(currentCanvas());
+    for (int i = 0; i < area_->count(); ++i)
+        if (CanvasWidget* c = canvasAt(i)) offer(c);
+    const std::optional<MergeChannels> pick = askMergeChannels(this, names);
+    if (!pick) return;
+    std::vector<const img::Document*> sources;
+    for (const int i : pick->picks) {
+        if (!canvases[i]) return; // fermé pendant la boîte
+        sources.push_back(&canvases[i]->session()->doc());
+    }
+    std::optional<img::Document> merged = img::mergeChannels(sources, pick->mode, tr("Arrière-plan").toStdString(), "Alpha");
+    if (!merged) return;
+    for (const int i : pick->picks) {
+        canvases[i]->session()->setUnsaved(false);
+        closeDocumentView(canvases[i]);
+    }
+    auto* session = new Session(std::move(*merged), tr("Fusionner les couches"));
+    session->setUntitledName(tr("Sans titre %1").arg(++untitledCounter_));
+    session->setUnsaved(true);
+    addCanvas(session);
 }
 
 CanvasWidget* MainWindow::newDocument(int width, int height, bool whiteBackground)
 {
     // Comme dans Photoshop : un fond blanc donne le seul calque Arrière-plan, un fond transparent « Calque 1 »
     img::Document doc(width, height);
+    doc.light = newDocumentLight();
     if (whiteBackground) {
         doc.addLayer(tr("Arrière-plan").toStdString());
         doc.layer(0).pixels.fillRect(doc.bounds(), {255, 255, 255, 255});
@@ -4295,18 +4738,72 @@ bool MainWindow::readDocument(const QString& path, img::Document& doc, const QSt
     if (format == QLatin1String(kNativeSuffix) || (format.isEmpty() && QFileInfo(path).suffix().toLower() == QLatin1String(kNativeSuffix))) {
         QString error;
         if (!Session::readNative(path, doc, error)) return refuse(error);
+    } else if (psdfiles::isSuffix(format) || (format.isEmpty() && psdfiles::matches(path))) {
+        QString error;
+        QStringList notes;
+        QApplication::setOverrideCursor(Qt::WaitCursor);
+        const bool ok = psdfiles::read(path, doc, error, &notes);
+        QApplication::restoreOverrideCursor();
+        if (!ok) return refuse(error);
+        if (!notes.isEmpty()) statusBar()->showMessage(notes.join(QStringLiteral(" · ")), 10000);
+    } else if (const std::optional<bool> pdf = readPdf(path, doc, format, failure)) {
+        return *pdf;
     } else {
-        QImageReader reader(path);
-        if (!format.isEmpty()) { // Ouvrir sous : le format choisi, quelle que soit l'extension
-            reader.setFormat(format.toLatin1());
-            reader.setDecideFormatFromContent(false);
-        }
-        reader.setAutoTransform(true); // orientation EXIF
-        const QImage image = reader.read();
-        if (image.isNull()) return refuse(reader.errorString());
-        doc = Session::documentFromImage(image);
+        QString error;
+        QImage image;
+        QStringList notes;
+        if (!imageio::read(path, format.toLatin1(), doc, error, &image, &notes)) return refuse(error);
+        if (!notes.isEmpty()) statusBar()->showMessage(notes.join(QLatin1Char(' ')), 10000);
         doc.info = fileInfoFromFile(path, image);
     }
+    return true;
+}
+
+// Un PDF, ou un fichier Illustrator (.ai) enregistré avec son PDF : une page par plan de travail (core/pdfimport.h), à la
+// résolution et pour les pages choisies dans Préférences › Gestion des fichiers. Rien si le fichier n'en est pas un
+std::optional<bool> MainWindow::readPdf(const QString& path, img::Document& doc, const QString& format, QString* failure)
+{
+    const QString suffix = format.isEmpty() ? QFileInfo(path).suffix().toLower() : format;
+    QFile file(path);
+    const bool opened = file.open(QIODevice::ReadOnly);
+    const bool named = suffix == QLatin1String("pdf") || suffix == QLatin1String("ai");
+    // Le contenu l'emporte sur l'extension, sauf pour « Ouvrir sous » un autre format
+    if (!named && (!format.isEmpty() || !opened || file.peek(5) != "%PDF-")) return std::nullopt;
+    const auto refuse = [&](const QString& why) {
+        if (failure) *failure = why;
+        else QMessageBox::warning(this, tr("Ouverture impossible"), tr("« %1 » n'a pas pu être ouvert :\n%2").arg(QFileInfo(path).fileName(), why));
+        return false;
+    };
+    if (!opened) return refuse(file.errorString());
+    const QByteArray bytes = file.readAll();
+    if (!bytes.startsWith("%PDF-")) {
+        if (!QImageReader(path).canRead())
+            return refuse(suffix == QLatin1String("ai") ? tr("Ce fichier Illustrator est enregistré sans PDF : Imagine ne lit pas le PostScript.")
+                                                        : tr("Ce fichier n'est pas un PDF."));
+        return std::nullopt; // une image mal nommée
+    }
+    img::PdfImportOptions options;
+    options.dpi = prefs_.pdfDpi;
+    options.firstPage = prefs_.pdfFirstPage;
+    options.lastPage = prefs_.pdfLastPage;
+    options.pageName = tr("Page %1").toStdString();
+    QProgressDialog wait(tr("Lecture de « %1 »…").arg(QFileInfo(path).fileName()), tr("Annuler"), 0, 100, this);
+    wait.setWindowModality(Qt::WindowModal);
+    wait.setMinimumDuration(500);
+    img::PdfImportResult r = img::importPdf(reinterpret_cast<const uint8_t*>(bytes.constData()), static_cast<size_t>(bytes.size()), options, [&wait](float t) {
+        wait.setValue(std::min(99, static_cast<int>(t * 100)));
+        return !wait.wasCanceled();
+    });
+    wait.reset();
+    if (r.cancelled) {
+        if (failure) *failure = QString::fromStdString(r.error);
+        return false; // annulé par l'utilisateur : pas de message
+    }
+    if (!r.error.empty()) return refuse(QString::fromStdString(r.error));
+    doc = std::move(r.doc);
+    QStringList notes;
+    for (const std::string& w : r.warnings) notes << QString::fromStdString(w);
+    if (!notes.isEmpty()) statusBar()->showMessage(notes.join(QLatin1Char(' ')), 10000);
     return true;
 }
 
@@ -4338,9 +4835,11 @@ bool MainWindow::openFile(const QString& path, const QString& format)
 {
     img::Document doc;
     if (!readDocument(path, doc, format)) return false;
+    if (!colorui::askOpenProfile(this, QFileInfo(path).fileName(), doc)) return false;
     refreshLinkedIn(doc); // les objets dynamiques liés reprennent leur fichier
     auto* session = new Session(std::move(doc), tr("Ouvrir"));
     session->markSaved(path);
+    layersPanel_->collapseEffects(session->doc());
     addCanvas(session);
     QSettings().setValue(QStringLiteral("files/lastDir"), QFileInfo(path).absolutePath());
     addRecent(path);
@@ -4357,11 +4856,17 @@ void MainWindow::newDialog()
     if (!spec) return;
     img::Document doc(spec->width, spec->height);
     doc.resolution = spec->resolution;
+    doc.light = newDocumentLight();
+    doc.color.format = {spec->mode, spec->depth};
+    if (!spec->profile.isEmpty()) doc.color.setProfile(img::resolveProfile(spec->profile.toStdString()));
     if (spec->background) { // fond coloré : le seul calque Arrière-plan
         doc.addLayer(tr("Arrière-plan").toStdString());
         const QColor& c = *spec->background;
-        doc.layer(0).pixels.fillRect(doc.bounds(), {static_cast<uint8_t>(c.red()), static_cast<uint8_t>(c.green()), static_cast<uint8_t>(c.blue()), 255});
+        img::Rgba8 fill{static_cast<uint8_t>(c.red()), static_cast<uint8_t>(c.green()), static_cast<uint8_t>(c.blue()), 255};
+        if (spec->mode == img::ColorMode::Bitmap) fill = qGray(c.rgb()) >= 128 ? img::Rgba8{255, 255, 255, 255} : img::Rgba8{0, 0, 0, 255}; // noir ou blanc seulement
+        doc.layer(0).pixels.fillRect(doc.bounds(), fill);
         doc.layer(0).background = true;
+        img::settle(doc, nullptr);
     } else {
         doc.addLayer(tr("Calque 1").toStdString());
     }
@@ -4374,7 +4879,9 @@ void MainWindow::newDialog()
 void MainWindow::openDialog()
 {
     QStringList patterns{QStringLiteral("*.") + QLatin1String(kNativeSuffix)};
-    for (const QByteArray& f : QImageReader::supportedImageFormats()) patterns << QStringLiteral("*.") + QString::fromLatin1(f);
+    patterns << psdfiles::patterns();
+    for (const QString& f : imageio::readableSuffixes()) patterns << QStringLiteral("*.") + f;
+    if (img::pdfImportAvailable()) patterns << QStringLiteral("*.pdf") << QStringLiteral("*.ai");
     const QString dir = QSettings().value(QStringLiteral("files/lastDir")).toString();
     const QStringList paths = QFileDialog::getOpenFileNames(this, tr("Ouvrir"), dir,
                                                             tr("Images (%1);;Tous les fichiers (*)").arg(patterns.join(QLatin1Char(' '))));
@@ -4396,6 +4903,16 @@ bool MainWindow::writeSessionFile(Session* s, const QString& path, bool copy, QS
         return false;
     };
     const QString suffix = QFileInfo(path).suffix().toLower();
+    if (suffix == QLatin1String("pdf")) {
+        const PdfSaveResult pdf = documentToPdf(s->doc());
+        if (pdf.bytes.isEmpty()) return refuse(pdf.error);
+        QSaveFile out(path);
+        if (!out.open(QIODevice::WriteOnly) || out.write(pdf.bytes) != pdf.bytes.size() || !out.commit()) return refuse(out.errorString());
+        if (!copy) s->markSaved(path);
+        addRecent(path);
+        statusBar()->showMessage(pdf.warnings.join(QLatin1Char(' ')), 10000);
+        return true;
+    }
     if (suffix == QLatin1String(kNativeSuffix)) {
         QString error;
         if (!s->writeNative(path, error)) return refuse(error);
@@ -4404,30 +4921,26 @@ bool MainWindow::writeSessionFile(Session* s, const QString& path, bool copy, QS
         statusBar()->showMessage(copy ? tr("Copie enregistrée.") : tr("Enregistré."), 6000);
         return true;
     }
-    QImage image = s->render();
-    if (suffix == QLatin1String("jpg") || suffix == QLatin1String("jpeg") || suffix == QLatin1String("bmp")) {
-        // Formats sans transparence : fond blanc
-        QImage opaque(image.size(), QImage::Format_RGB32);
-        opaque.fill(Qt::white);
-        QPainter(&opaque).drawImage(0, 0, image);
-        image = opaque;
-    } else {
-        image = image.convertToFormat(QImage::Format_RGBA8888);
+    if (psdfiles::isSuffix(suffix)) {
+        QString error;
+        QStringList notes;
+        QApplication::setOverrideCursor(Qt::WaitCursor);
+        const bool ok = psdfiles::write(path, s->doc(), error, &notes);
+        QApplication::restoreOverrideCursor();
+        if (!ok) return refuse(error);
+        if (!copy) s->markSaved(path);
+        addRecent(path);
+        // Ce que le format ne garde pas tel quel ; sinon, un enregistrement comme un autre
+        statusBar()->showMessage(!notes.isEmpty() ? notes.join(QStringLiteral(" · ")) : copy ? tr("Copie enregistrée.") : tr("Enregistré."), notes.isEmpty() ? 6000 : 10000);
+        return true;
     }
-    if (suffix == QLatin1String("png") && !s->doc().info.empty()) {
-        // Fichier › Informations : le paquet XMP dans un bloc iTXt
-        QByteArray bytes;
-        QBuffer buffer(&bytes);
-        buffer.open(QIODevice::WriteOnly);
-        QImageWriter writer(&buffer, "png");
-        if (!writer.write(image)) return refuse(writer.errorString());
-        QFile out(path);
-        if (!out.open(QIODevice::WriteOnly) || out.write(pngWithXmp(bytes, s->doc().info)) < 0) return refuse(out.errorString());
-    } else {
-        QImageWriter writer(path);
-        if (suffix == QLatin1String("jpg") || suffix == QLatin1String("jpeg")) writer.setQuality(92);
-        if (!writer.write(image)) return refuse(writer.errorString());
-    }
+    // Le mode, la profondeur et le profil du document, autant que le format les garde (src/ui/imageio.h)
+    QString error;
+    QByteArray bytes = imageio::write(s->doc(), suffix, {}, error);
+    if (bytes.isEmpty()) return refuse(error);
+    if (suffix == QLatin1String("png")) bytes = pngWithXmp(bytes, s->doc().info); // Fichier › Informations, dans un bloc iTXt
+    QSaveFile out(path);
+    if (!out.open(QIODevice::WriteOnly) || out.write(bytes) != bytes.size() || !out.commit()) return refuse(out.errorString());
     const bool flattened = s->doc().layerCount() > 1;
     if (!copy) s->markSaved(path);
     addRecent(path);
@@ -4443,7 +4956,8 @@ bool MainWindow::quickExportPng(CanvasWidget* canvas, QString path, bool layer)
     if (!canvas) return false;
     Session* s = canvas->session();
     // Calque › Exportation rapide : le calque actif seul, rogné, sous son nom, toujours en PNG (PhotoCraft)
-    const QImage image = layer ? s->renderActiveLayer() : s->render();
+    const std::vector<Session::LayerAsset> assets = layer ? s->selectedAssets() : std::vector<Session::LayerAsset>();
+    const QImage image = !layer ? s->render() : assets.empty() ? QImage() : assets.front().image;
     if (layer && image.isNull()) {
         QMessageBox::warning(this, tr("Exportation impossible"), tr("Le calque n'a aucun pixel visible."));
         return false;
@@ -4451,20 +4965,43 @@ bool MainWindow::quickExportPng(CanvasWidget* canvas, QString path, bool layer)
     // Préférences › Exportation : format, qualité, métadonnées, espace colorimétrique, emplacement
     ExportEncoding e;
     e.format = layer ? QStringLiteral("png") : prefs_.quickSuffix();
+    e.layer = layer;
+    e.profile = imageio::shownProfile(s->doc());
     if (!layer) {
         e.transparency = prefs_.quickTransparency;
         e.smaller = prefs_.quickSmaller;
         e.quality = prefs_.quickQuality;
-        e.embed = prefs_.quickSrgb;
+        e.srgb = prefs_.quickSrgb; // et jamais de profil dans le fichier (PhotoCraft)
         if (prefs_.quickCopyright) e.metadata = copyrightAndContact(s->doc().info);
     }
     const QString format = e.format.toUpper();
-    const QString base = layer ? QString::fromStdString(s->doc().activeLayer()->name)
-                         : s->path().isEmpty() ? s->title() : QFileInfo(s->path()).completeBaseName();
-    if (path.isEmpty() && !layer && !prefs_.quickAskLocation && !s->path().isEmpty()) {
-        // Un dossier de ressources « nom-assets » à côté du document, comme Photoshop
-        const QDir dir(QFileInfo(s->path()).path());
-        const QString assets = QFileInfo(s->path()).completeBaseName() + QStringLiteral("-assets");
+    const QString base = layer ? assets.front().name
+                         : s->path().isEmpty() ? QString(s->title()).replace(QRegularExpression(QStringLiteral("[/\\\\:*?\"<>|]")), QStringLiteral("_")) : QFileInfo(s->path()).completeBaseName();
+    if (assets.size() > 1) {
+        // Plusieurs calques : un fichier chacun, sous son nom, dans un dossier ; un fichier qui existe est gardé
+        if (path.isEmpty()) path = QFileDialog::getExistingDirectory(this, tr("Choisir un dossier pour les fichiers exportés"), QSettings().value(QStringLiteral("files/lastDir")).toString());
+        if (path.isEmpty()) return false;
+        QSet<QString> reserved;
+        for (const Session::LayerAsset& a : assets) reserved.insert(a.name.toCaseFolded());
+        for (const Session::LayerAsset& a : assets) {
+            QString name = a.name;
+            for (int n = 1; QFileInfo(QDir(path).filePath(name + QStringLiteral(".png"))).exists() || (n > 1 && reserved.contains(name.toCaseFolded())); ++n)
+                name = QStringLiteral("%1-%2").arg(a.name).arg(n);
+            QFile out(QDir(path).filePath(name + QStringLiteral(".png")));
+            if (!out.open(QIODevice::WriteOnly) || out.write(encodeExport(a.image, e)) < 0) {
+                QMessageBox::warning(this, tr("Exportation impossible"), tr("« %1 » n'a pas pu être exporté :\n%2").arg(QFileInfo(out.fileName()).fileName(), out.errorString()));
+                return false;
+            }
+        }
+        statusBar()->showMessage(tr("%n fichier(s) exporté(s).", nullptr, static_cast<int>(assets.size())), 6000);
+        return true;
+    }
+    if (path.isEmpty() && !layer && !prefs_.quickAskLocation) {
+        // Un dossier de ressources « nom-assets » à côté du document, comme Photoshop ; « Documents-assets » à côté du dossier
+        // Documents pour un document jamais enregistré
+        const QFileInfo near(s->path().isEmpty() ? QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation) : s->path());
+        const QDir dir(near.path());
+        const QString assets = (s->path().isEmpty() ? near.fileName() : near.completeBaseName()) + QStringLiteral("-assets");
         if (dir.mkpath(assets)) path = dir.filePath(assets + QLatin1Char('/') + base + QLatin1Char('.') + e.format);
     }
     if (path.isEmpty()) {
@@ -4490,7 +5027,8 @@ bool MainWindow::saveACopy(CanvasWidget* canvas)
     Session* s = canvas->session();
     const QString dir = s->path().isEmpty() ? QSettings().value(QStringLiteral("files/lastDir")).toString() : QFileInfo(s->path()).path();
     const QString base = s->path().isEmpty() ? s->title() : QFileInfo(s->path()).completeBaseName();
-    const QString suffix = s->path().isEmpty() || s->doc().layerCount() > 1 ? QString::fromLatin1(kNativeSuffix) : QFileInfo(s->path()).suffix().toLower();
+    const QString own = QFileInfo(s->path()).suffix().toLower();
+    const QString suffix = s->path().isEmpty() || (s->doc().layerCount() > 1 && !psdfiles::isSuffix(own)) ? QString::fromLatin1(kNativeSuffix) : own;
     const QString start = dir + QLatin1Char('/') + tr("%1 copie").arg(base) + QLatin1Char('.') + suffix;
     const QStringList filters = tr(kSaveFilters).split(QStringLiteral(";;"));
     QString filter = filters.first();
@@ -4512,7 +5050,7 @@ bool MainWindow::save(CanvasWidget* canvas)
     if (canvas->session()->smartContentsId() != 0 && canvas->session()->path().isEmpty()) return commitSmartContents(canvas);
     const QString path = canvas->session()->path();
     const QString suffix = QFileInfo(path).suffix().toLower();
-    if (path.isEmpty() || (suffix != QLatin1String(kNativeSuffix) && !QImageWriter::supportedImageFormats().contains(suffix.toLatin1())))
+    if (path.isEmpty() || (suffix != QLatin1String(kNativeSuffix) && !psdfiles::isSuffix(suffix) && !imageio::writableSuffixes().contains(suffix)))
         return saveAs(canvas);
     return writeFile(canvas, path);
 }
@@ -4526,7 +5064,7 @@ bool MainWindow::saveAs(CanvasWidget* canvas)
     if (start.isEmpty()) start = QSettings().value(QStringLiteral("files/lastDir")).toString() + QLatin1Char('/') + s->title();
     const QFileInfo info(start);
     QString suffix = info.suffix().toLower();
-    if (s->path().isEmpty() || s->doc().layerCount() > 1) suffix = QLatin1String(kNativeSuffix);
+    if (s->path().isEmpty() || (s->doc().layerCount() > 1 && !psdfiles::isSuffix(suffix))) suffix = QLatin1String(kNativeSuffix);
     if (s->path().isEmpty()) start += QLatin1Char('.') + suffix;
     else start = info.path() + QLatin1Char('/') + info.completeBaseName() + QLatin1Char('.') + suffix;
     const QStringList filters = tr(kSaveFilters).split(QStringLiteral(";;"));
@@ -4555,6 +5093,7 @@ bool MainWindow::closeTab(int index)
 {
     auto* canvas = canvasAt(index);
     if (!canvas) return true;
+    if (canvas == currentCanvas() && !settlePerspectiveCrop(tr("Recadrer l'image avant de fermer ?"))) return false;
     canvas->commitTransform();
     canvas->commitText();
     // Une autre vue du même document reste ouverte : fermer celle-ci ne perd rien
@@ -4629,10 +5168,59 @@ bool MainWindow::canPaint(Session* s)
     return true;
 }
 
+// Composants de tracé dans le presse-papiers
+static QByteArray writeComponents(const img::Path& path, const std::vector<int>& subs)
+{
+    QByteArray bytes;
+    QDataStream out(&bytes, QIODevice::WriteOnly);
+    out << quint32(subs.size());
+    for (size_t n = 0; n < subs.size(); ++n) {
+        const img::Subpath& s = path.subpaths[static_cast<size_t>(subs[n])];
+        // Le premier composant d'un tracé combine toujours, quelle que soit l'opération inscrite
+        out << s.closed << quint8(subs[n] == 0 ? img::PathOp::Combine : s.op) << quint32(s.knots.size());
+        for (const img::Knot& k : s.knots) out << k.smooth << k.anchor.x << k.anchor.y << k.in.x << k.in.y << k.out.x << k.out.y;
+    }
+    return bytes;
+}
+
+static std::vector<img::Subpath> readComponents(const QByteArray& bytes)
+{
+    std::vector<img::Subpath> subs;
+    QDataStream in(bytes);
+    quint32 count = 0;
+    in >> count;
+    for (quint32 n = 0; n < count && in.status() == QDataStream::Ok; ++n) {
+        img::Subpath s;
+        quint8 op = 0;
+        quint32 knots = 0;
+        in >> s.closed >> op >> knots;
+        s.op = static_cast<img::PathOp>(std::min<quint8>(op, quint8(img::PathOp::Exclude)));
+        for (quint32 i = 0; i < knots && in.status() == QDataStream::Ok; ++i) {
+            img::Knot k;
+            in >> k.smooth >> k.anchor.x >> k.anchor.y >> k.in.x >> k.in.y >> k.out.x >> k.out.y;
+            s.knots.push_back(k);
+        }
+        if (in.status() == QDataStream::Ok && !s.knots.empty()) subs.push_back(std::move(s));
+    }
+    return subs;
+}
+
+// Les composants choisis, quand un outil de sélection de tracé les montre
+static std::vector<int> chosenComponents(const CanvasWidget* c, Tool tool)
+{
+    return c && (tool == Tool::PathSelection || tool == Tool::DirectSelection) ? c->selectedComponents() : std::vector<int>();
+}
+
 void MainWindow::copy(bool merged)
 {
     Session* s = currentSession();
     if (!s) return;
+    if (const std::vector<int> subs = chosenComponents(currentCanvas(), tools_.tool); !merged && !subs.empty()) {
+        auto* data = new QMimeData; // des composants de tracé choisis : eux, pas les pixels (PhotoCraft)
+        data->setData(QLatin1String(kPathMime), writeComponents(*s->pathAt(s->activePath()), subs));
+        QApplication::clipboard()->setMimeData(data);
+        return;
+    }
     QPoint origin;
     const QImage image = s->copyImage(merged, &origin);
     if (image.isNull()) return;
@@ -4648,7 +5236,7 @@ void MainWindow::cut()
     Session* s = currentSession();
     if (!s || currentCanvas()->isStroking() || !canPaint(s)) return;
     copy(false);
-    s->clearSelected(tr("Couper"), toRgba8(tools_.background));
+    s->clearSelected(tr("Couper"), s->docColor(toRgba8(tools_.background)));
 }
 
 void MainWindow::paste(bool inPlace, int into)
@@ -4656,6 +5244,12 @@ void MainWindow::paste(bool inPlace, int into)
     CanvasWidget* c = currentCanvas();
     if (!c || c->isStroking()) return;
     Session* s = c->session();
+    if (const QMimeData* m = QApplication::clipboard()->mimeData(); m && into == 0 && m->hasFormat(QLatin1String(kPathMime))) {
+        const std::vector<img::Subpath> subs = readComponents(m->data(QLatin1String(kPathMime)));
+        if (const int first = s->pasteComponents(subs); first >= 0) c->selectComponents(first, static_cast<int>(subs.size()));
+        else if (!subs.empty()) statusBar()->showMessage(tr("Le tracé du calque actif est verrouillé ou masqué."), 4000);
+        return;
+    }
     const QImage image = QApplication::clipboard()->image();
     if (image.isNull()) return;
     QPoint at;
@@ -4678,7 +5272,7 @@ void MainWindow::layerVia(bool cut)
 {
     Session* s = idleSession();
     if (!s) return;
-    if (!s->layerVia(cut, toRgba8(tools_.background)) && (s->doc().hasSelection() || cut))
+    if (!s->layerVia(cut, s->docColor(toRgba8(tools_.background))) && (s->doc().hasSelection() || cut))
         QMessageBox::warning(this, QStringLiteral("Imagine"), tr("Impossible d'exécuter la commande : la zone sélectionnée est vide."));
 }
 
@@ -4686,12 +5280,12 @@ void MainWindow::fillWith(const QColor& color)
 {
     Session* s = currentSession();
     if (!s || currentCanvas()->isStroking() || !canPaint(s)) return;
-    s->fill(toRgba8(color), {}, tr("Remplir"));
+    s->fill(s->docColor(toRgba8(color)), {}, tr("Remplir"));
 }
 
 // Edition › Remplir : contenu, mode, opacité, « Conserver les zones transparentes », comme dans Photoshop.
 // Commandes du panneau Tracés (boutons, menu du panneau, double-clic)
-void MainWindow::pathAction(PathsPanel::Action action, bool dialog)
+void MainWindow::pathAction(PathsPanel::Action action, bool dialog, const std::vector<int>& subs)
 {
     using A = PathsPanel::Action;
     Session* s = idleSession();
@@ -4729,7 +5323,7 @@ void MainWindow::pathAction(PathsPanel::Action action, bool dialog)
         if (named) s->deletePath(index);
         break;
     case A::Selection: {
-        if (!named) return;
+        if (!s->pathAt(index)) return;
         PathSelectionChoice c{0, true, img::Mask::Op::Replace};
         if (dialog) {
             const auto chosen = askPathSelection(this, pathSelection_, s->doc().hasSelection());
@@ -4740,7 +5334,7 @@ void MainWindow::pathAction(PathsPanel::Action action, bool dialog)
         break;
     }
     case A::Fill: {
-        if (!named || !canPaint(s)) return;
+        if (!s->pathAt(index) || !canPaint(s)) return;
         PathFillChoice c;
         if (dialog) {
             const auto chosen = askPathFill(this, pathFill_, s->targetHasTransparency());
@@ -4762,11 +5356,11 @@ void MainWindow::pathAction(PathsPanel::Action action, bool dialog)
         o.mode = c.mode;
         o.opacity = c.opacity / 100.0f;
         o.preserveTransparency = c.preserve;
-        s->fillPath(index, toRgba8(color), o, c.feather, c.antialias, pattern);
+        s->fillPath(index, toRgba8(color), o, c.feather, c.antialias, pattern, subs);
         break;
     }
     case A::Stroke: {
-        if (!named || !canPaint(s)) return;
+        if (!s->pathAt(index) || !canPaint(s)) return;
         PathStrokeChoice c;
         // Le bouton prend l'outil de peinture actif (crayon, gomme), sinon la forme
         c.tool = tools_.tool == Tool::Pencil ? PathStrokeChoice::Pencil : tools_.tool == Tool::Eraser ? PathStrokeChoice::Eraser : PathStrokeChoice::Brush;
@@ -4777,7 +5371,7 @@ void MainWindow::pathAction(PathsPanel::Action action, bool dialog)
         }
         const img::BrushSettings& brush = c.tool == PathStrokeChoice::Pencil ? tools_.pencil : c.tool == PathStrokeChoice::Eraser ? tools_.eraser : tools_.brush;
         const bool erase = c.tool == PathStrokeChoice::Eraser;
-        s->strokePath(index, brush, toRgba8(erase ? tools_.background : tools_.foreground), erase, c.simulatePressure);
+        s->strokePath(index, brush, s->docColor(toRgba8(erase ? tools_.background : tools_.foreground)), erase, c.simulatePressure, subs);
         break;
     }
     case A::WorkPath: {
@@ -4795,26 +5389,56 @@ void MainWindow::pathAction(PathsPanel::Action action, bool dialog)
     }
 }
 
-int MainWindow::exportLayers(Session* s, const QString& dir, const QString& prefix, const QString& format, bool visibleOnly, bool trim)
+int MainWindow::exportLayers(Session* s, const QString& dir, const QString& prefix, const QString& format, bool visibleOnly, bool trim, bool icc)
 {
     int written = 0;
-    const bool jpeg = format == QLatin1String("jpg");
     for (const Session::LayerFile& f : s->layerFileNames(prefix, visibleOnly)) {
         if (s->doc().layer(f.layer).adjustment) continue; // un calque de réglage n'a pas de pixels à lui (PhotoCraft)
+        if (format == QLatin1String("psd")) { // le calque lui-même, dans ses groupes (PhotoCraft)
+            const auto one = psdfiles::layerDocument(s->doc(), f.layer, trim);
+            if (!one) continue;
+            QString why;
+            if (!psdfiles::write(dir + QLatin1Char('/') + f.name + QStringLiteral(".psd"), *one, why)) {
+                QMessageBox::warning(this, tr("Exportation impossible"), tr("« %1 » n'a pas pu être exporté :\n%2").arg(f.name, why));
+                return -1;
+            }
+            ++written;
+            continue;
+        }
         QImage image = s->renderLayerAlone(f.layer, trim);
         if (image.isNull()) continue; // calque vide, rogné à rien
-        image = jpeg || format == QLatin1String("bmp") ? image.convertToFormat(QImage::Format_RGB32) : image.convertToFormat(QImage::Format_RGBA8888);
-        if (jpeg || format == QLatin1String("bmp")) { // pas de transparence : sur du blanc, comme Photoshop
-            QImage flat(image.size(), QImage::Format_RGB32);
-            flat.fill(Qt::white);
-            QPainter p(&flat);
-            p.drawImage(0, 0, s->renderLayerAlone(f.layer, trim));
-            p.end();
-            image = flat;
+        if (format == QLatin1String("pdf")) {
+            // Le calque seul ; un texte ou une forme simple y reste en vecteurs
+            img::Document one = s->doc();
+            img::Layer l = one.layer(f.layer);
+            if (!trim && (l.text || l.shape)) {
+                l.depth = 0;
+                l.visible = true;
+                l.clipped = false;
+                one.restore({std::move(l)}, 0, one.selection());
+            } else {
+                one = Session::documentFromImage(image);
+                one.resolution = s->doc().resolution;
+            }
+            const PdfSaveResult pdf = documentToPdf(one);
+            QFile out(dir + QLatin1Char('/') + f.name + QStringLiteral(".pdf"));
+            if (pdf.bytes.isEmpty() || !out.open(QIODevice::WriteOnly) || out.write(pdf.bytes) != pdf.bytes.size()) {
+                QMessageBox::warning(this, tr("Exportation impossible"),
+                                     tr("« %1 » n'a pas pu être exporté :\n%2").arg(f.name, pdf.bytes.isEmpty() ? pdf.error : out.errorString()));
+                return -1;
+            }
+            ++written;
+            continue;
         }
-        QImageWriter writer(dir + QLatin1Char('/') + f.name + QLatin1Char('.') + format, format.toLatin1());
-        if (!writer.write(image)) {
-            QMessageBox::warning(this, tr("Exportation impossible"), tr("« %1 » n'a pas pu être exporté :\n%2").arg(f.name, writer.errorString()));
+        imageio::WriteOptions o;
+        o.quality = 75;
+        // Le PNG d'un document CMJN, écrit en RVB, ne porte pas de profil (PhotoCraft)
+        o.embed = icc && !(format == QLatin1String("png") && s->doc().color.format.mode == img::ColorMode::Cmyk);
+        QString why;
+        const QByteArray bytes = imageio::writeImage(image, imageio::shownProfile(s->doc()), format, o, why);
+        QFile out(dir + QLatin1Char('/') + f.name + QLatin1Char('.') + format);
+        if (bytes.isEmpty() || !out.open(QIODevice::WriteOnly) || out.write(bytes) != bytes.size()) {
+            QMessageBox::warning(this, tr("Exportation impossible"), tr("« %1 » n'a pas pu être exporté :\n%2").arg(f.name, bytes.isEmpty() ? why : out.errorString()));
             return -1;
         }
         ++written;
@@ -4822,14 +5446,86 @@ int MainWindow::exportLayers(Session* s, const QString& dir, const QString& pref
     return written;
 }
 
+namespace {
+
+// Groupe « Masque… » d'Appliquer une image et d'Opérations : une case, puis Source, Calque, Couche et Inverser ; la
+// couche choisie dose l'effet
+struct ChannelMaskGroup {
+    std::vector<Session*> sources;
+    QCheckBox *on = nullptr, *invert = nullptr;
+    QComboBox *document = nullptr, *layer = nullptr, *channel = nullptr;
+    QWidget* box = nullptr;
+
+    void build(QFormLayout* form, const std::vector<Session*>& docs, const std::function<void()>& changed)
+    {
+        sources = docs;
+        on = new QCheckBox(MainWindow::tr("Masque…"));
+        on->setObjectName(QStringLiteral("channelMask"));
+        box = new QWidget;
+        auto* rows = new QFormLayout(box);
+        rows->setContentsMargins(0, 0, 0, 0);
+        document = new QComboBox;
+        document->setObjectName(QStringLiteral("channelMaskSource"));
+        for (Session* src : sources) document->addItem(src->title());
+        layer = new QComboBox;
+        layer->setObjectName(QStringLiteral("channelMaskLayer"));
+        channel = new QComboBox;
+        channel->setObjectName(QStringLiteral("channelMaskChannel"));
+        invert = new QCheckBox(MainWindow::tr("Inverser"));
+        invert->setObjectName(QStringLiteral("channelMaskInvert"));
+        auto* channelRow = new QHBoxLayout;
+        channelRow->addWidget(channel, 1);
+        channelRow->addWidget(invert);
+        rows->addRow(MainWindow::tr("Source :"), document);
+        rows->addRow(MainWindow::tr("Calque :"), layer);
+        rows->addRow(MainWindow::tr("Couche :"), channelRow);
+        box->hide();
+        form->addRow(QString(), on);
+        form->addRow(QString(), box);
+        refill();
+        QObject::connect(on, &QCheckBox::toggled, box, [this, changed](bool shown) {
+            box->setVisible(shown);
+            changed();
+        });
+        QObject::connect(document, &QComboBox::currentIndexChanged, box, [this, changed] {
+            refill();
+            changed();
+        });
+        for (QComboBox* c : {layer, channel}) QObject::connect(c, &QComboBox::currentIndexChanged, box, changed);
+        QObject::connect(invert, &QCheckBox::toggled, box, changed);
+    }
+    void refill()
+    {
+        const QSignalBlocker a(layer), b(channel);
+        layer->clear();
+        channel->clear();
+        const img::Document& d = sources[static_cast<size_t>(std::max(0, document->currentIndex()))]->doc();
+        if (d.layerCount() > 1 || !d.layer(0).hasPixels()) layer->addItem(MainWindow::tr("Fusionné"), -1);
+        for (int i = d.layerCount() - 1; i >= 0; --i)
+            if (d.layer(i).hasPixels()) layer->addItem(QString::fromStdString(d.layer(i).name), i);
+        fillSourceChannels(channel, d, -1, SourceList::Weight); // pas de Transparence ici (PhotoCraft)
+    }
+    // La couche choisie (0 à 1), ou rien si la case est décochée
+    std::shared_ptr<const std::vector<float>> plane() const
+    {
+        if (!on->isChecked()) return nullptr;
+        const Session* src = sources[static_cast<size_t>(std::max(0, document->currentIndex()))];
+        return std::make_shared<const std::vector<float>>(img::grayPlane(src->doc(), layer->currentData().toInt(), channel->currentData().toInt(), invert->isChecked()));
+    }
+};
+
+} // namespace
+
 void MainWindow::applyImageDialog()
 {
     Session* s = idleSession();
-    if (!s || !canPaint(s) || !s->doc().activeLayer() || !s->doc().activeLayer()->hasPixels()) return;
-    // Les sources : les documents ouverts de la même taille (comme dans Photoshop)
+    if (!s || !canPaint(s) || !s->paintTarget()) return;
+    const bool gray = s->grayTarget(); // masque de fusion ou couche alpha : une seule couche
+    // Les sources : les documents ouverts de la même taille et de la même profondeur (comme dans Photoshop)
+    const img::PixelFormat format = s->doc().color.format;
     std::vector<Session*> sources;
     for (int k = 0; k < tabs_->count(); ++k)
-        if (auto* c = canvasAt(k); c && c->session()->docRect().size() == s->docRect().size())
+        if (auto* c = canvasAt(k); c && c->session()->docRect().size() == s->docRect().size() && c->session()->doc().color.format.sample == format.sample)
             sources.push_back(c->session());
     QDialog dlg(this);
     dlg.setWindowTitle(tr("Appliquer une image"));
@@ -4844,36 +5540,48 @@ void MainWindow::applyImageDialog()
     layer->setObjectName(QStringLiteral("applyLayer"));
     auto* channel = new QComboBox;
     channel->setObjectName(QStringLiteral("applyChannel"));
-    for (const QString& c : {tr("RVB"), tr("Rouge"), tr("Vert"), tr("Bleu"), tr("Transparence")}) channel->addItem(c);
     auto* invert = new QCheckBox(tr("Inverser"));
     invert->setObjectName(QStringLiteral("applyInvert"));
+    const auto fillChannels = [&] {
+        fillSourceChannels(channel, sources[static_cast<size_t>(std::max(0, document->currentIndex()))]->doc(), layer->currentData().toInt(), SourceList::Image);
+    };
     const auto fillLayers = [&] {
+        const QSignalBlocker block(layer);
         layer->clear();
         Session* src = sources[static_cast<size_t>(std::max(0, document->currentIndex()))];
         layer->addItem(tr("Fusionné"), -1);
         for (int i = src->doc().layerCount() - 1; i >= 0; --i)
             if (src->doc().layer(i).hasPixels()) layer->addItem(QString::fromStdString(src->doc().layer(i).name), i);
+        fillChannels();
     };
     fillLayers();
+    connect(layer, &QComboBox::currentIndexChanged, &dlg, fillChannels); // avant l'aperçu, branché plus bas
     sourceForm->addRow(tr("Source :"), document);
     sourceForm->addRow(tr("Calque :"), layer);
     auto* channelRow = new QHBoxLayout;
     channelRow->addWidget(channel, 1);
     channelRow->addWidget(invert);
     sourceForm->addRow(tr("Couche :"), channelRow);
-    auto* target = new QLabel(tr("%1 (%2, RVB)").arg(s->title(), QString::fromStdString(s->doc().activeLayer()->name)));
+    const QString targetName = s->alphaTarget() >= 0 ? QString::fromStdString(s->doc().channels[static_cast<size_t>(s->alphaTarget())].name)
+                               : gray               ? tr("%1, masque de fusion").arg(QString::fromStdString(s->doc().activeLayer()->name))
+                                                    : QStringLiteral("%1, %2").arg(QString::fromStdString(s->doc().activeLayer()->name), compositeChannelName(format.mode));
+    auto* target = new QLabel(QStringLiteral("%1 (%2)").arg(s->title(), targetName));
     auto* blendBox = new QGroupBox;
     auto* blendForm = new QFormLayout(blendBox);
     auto* mode = new QComboBox;
     mode->setObjectName(QStringLiteral("applyMode"));
     fillBlendModes(mode);
-    // Pas de Fondu ni de modes de couleur ; Ajout et Soustraction après Mélange maximal, comme dans Photoshop
+    // Pas de Fondu ni de modes de couleur ; Ajout et Soustraction après Mélange maximal, comme dans Photoshop. Couleur plus
+    // foncée et plus claire comparent des pixels RVB : ni en CMJN ni en Lab, sauf sur une seule couche (PhotoCraft)
+    const bool wholeTarget = !gray && s->allColorsTargeted();
+    const bool wholeRefused = wholeTarget && format.colors() > 1 && format.mode != img::ColorMode::Rgb;
     for (int k = mode->count() - 1; k >= 0; --k) {
         const QVariant d = mode->itemData(k);
         if (!d.isValid()) continue;
         const auto m = static_cast<img::BlendMode>(d.toInt());
         if (m == img::BlendMode::Dissolve || m == img::BlendMode::Hue || m == img::BlendMode::Saturation || m == img::BlendMode::Color ||
-            m == img::BlendMode::Luminosity)
+            m == img::BlendMode::Luminosity ||
+            ((m == img::BlendMode::DarkerColor || m == img::BlendMode::LighterColor) && wholeRefused))
             mode->removeItem(k);
     }
     while (mode->count() && !mode->itemData(mode->count() - 1).isValid()) mode->removeItem(mode->count() - 1);
@@ -4893,9 +5601,10 @@ void MainWindow::applyImageDialog()
     auto* offset = new QSpinBox;
     offset->setRange(-255, 255);
     auto* preserve = new QCheckBox(tr("Conserver la transparence"));
-    preserve->setChecked(s->doc().activeLayer()->transparencyLocked());
-    auto* maskBox = new QCheckBox(tr("Masque…"));
-    maskBox->setEnabled(false); // pas encore fait
+    preserve->setChecked(!gray && s->doc().activeLayer()->transparencyLocked());
+    preserve->setEnabled(!gray);
+    std::function<void()> update;
+    ChannelMaskGroup mask;
     auto* scaleRow = new QHBoxLayout;
     auto* scaleLabel = new QLabel(tr("Échelle :"));
     auto* offsetLabel = new QLabel(tr("Décalage :"));
@@ -4908,7 +5617,7 @@ void MainWindow::applyImageDialog()
     blendForm->addRow(tr("Opacité :"), opacity);
     blendForm->addRow(QString(), scaleRow);
     blendForm->addRow(QString(), preserve);
-    blendForm->addRow(QString(), maskBox);
+    mask.build(blendForm, sources, [&update] { update(); });
     auto* previewBox = new QCheckBox(tr("Aperçu"));
     previewBox->setChecked(true);
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
@@ -4918,6 +5627,33 @@ void MainWindow::applyImageDialog()
     root->addWidget(buttons);
     connect(buttons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+    // Les valeurs du dernier OK reviennent ; le document source seulement sur la même cible (PhotoCraft #14487)
+    static struct {
+        QPointer<Session> target, source;
+        QString layer;
+        int channel = 0, mode = static_cast<int>(img::BlendMode::Multiply), opacity = 100, offset = 0;
+        double scale = 1;
+        bool invert = false, preserve = false, merged = true, used = false;
+    } last;
+    if (last.used) {
+        if (const auto it = std::find(sources.begin(), sources.end(), last.source.data()); last.target == s && it != sources.end()) {
+            document->setCurrentIndex(static_cast<int>(it - sources.begin()));
+            fillLayers();
+        }
+        if (!last.merged)
+            for (int i = 1; i < layer->count(); ++i)
+                if (layer->itemText(i) == last.layer) {
+                    layer->setCurrentIndex(i);
+                    break;
+                }
+        channel->setCurrentIndex(std::max(0, channel->findData(last.channel)));
+        invert->setChecked(last.invert);
+        if (const int i = mode->findData(last.mode); i >= 0) mode->setCurrentIndex(i);
+        opacity->setValue(last.opacity);
+        scale->setValue(last.scale);
+        offset->setValue(last.offset);
+        if (last.preserve) preserve->setChecked(true);
+    }
     const auto blending = [&] {
         img::ApplyBlend b;
         const int d = mode->currentData().toInt();
@@ -4927,18 +5663,39 @@ void MainWindow::applyImageDialog()
         b.offset = static_cast<float>(offset->value());
         return b;
     };
+    std::shared_ptr<const img::SourcePlanes> source;
+    std::optional<std::tuple<const Session*, int, int, bool>> read;
     const auto filter = [&]() -> Session::Filter {
-        Session* src = sources[static_cast<size_t>(std::max(0, document->currentIndex()))];
-        auto planes = std::make_shared<std::vector<std::array<float, 3>>>(src->channelSource(layer->currentData().toInt(), channel->currentIndex(), invert->isChecked()));
-        const img::ApplyBlend b = blending();
+        const Session* src = sources[static_cast<size_t>(std::max(0, document->currentIndex()))];
+        // L'aperçu change le calque, qui peut être sa propre source : elle se lit sans lui, une fois par choix
+        const std::tuple key{src, layer->currentData().toInt(), channel->currentData().toInt(), invert->isChecked()};
+        if (!read || *read != key) {
+            s->hidePreview();
+            const auto& [from, l, c, inverted] = key;
+            source = std::make_shared<const img::SourcePlanes>(gray ? img::SourcePlanes{img::ColorMode::Grayscale, false, {img::maskSource(from->doc(), l, c, inverted)}}
+                                                                    : img::sourcePlanes(from->doc(), l, c, inverted));
+            read = key;
+        }
+        img::ApplyBlend b = blending();
+        if (!wholeTarget && b.mode == img::BlendMode::DarkerColor) b.mode = img::BlendMode::Darken;
+        if (!wholeTarget && b.mode == img::BlendMode::LighterColor) b.mode = img::BlendMode::Lighten;
         const float op = static_cast<float>(opacity->value()) / 100.0f;
-        const bool keep = preserve->isChecked() || s->doc().activeLayer()->transparencyLocked() || s->doc().activeLayer()->background;
+        if (mask.on->isChecked()) s->hidePreview(); // la couche du masque aussi
+        const auto weight = mask.plane();
+        const bool keep = gray || preserve->isChecked() || s->doc().activeLayer()->transparencyLocked() || s->doc().activeLayer()->background;
         const int w = s->doc().width();
-        return [planes, b, op, keep, w](img::Plane& plane, const img::Rect& area, const img::Mask& sel) {
-            return img::applyImage(plane, area, sel, *planes, w, b, op, keep);
+        if (gray) {
+            auto planes = std::make_shared<std::vector<std::array<float, 3>>>(source->planes[0].size());
+            for (size_t i = 0; i < planes->size(); ++i) (*planes)[i].fill(source->planes[0][i]);
+            return [planes, b, op, keep, w, ink = s->spotTarget(), weight](img::Plane& plane, const img::Rect& area, const img::Mask& sel) {
+                return img::applyImage(plane, area, sel, *planes, w, b, op, keep, weight.get(), true, ink);
+            };
+        }
+        return [planes = source, color = s->doc().color, b, op, keep, w, weight](img::Plane& plane, const img::Rect& area, const img::Mask& sel) {
+            return img::applyImage(plane, color, area, sel, *planes, w, b, op, keep, weight.get());
         };
     };
-    const auto update = [&] {
+    update = [&] {
         const bool addSub = mode->currentData().toInt() >= 1000;
         for (QWidget* widget : std::initializer_list<QWidget*>{scaleLabel, scale, offsetLabel, offset}) widget->setVisible(addSub);
         if (previewBox->isChecked()) s->previewFilter(filter());
@@ -4957,6 +5714,18 @@ void MainWindow::applyImageDialog()
     if (dlg.exec() == QDialog::Accepted) {
         s->previewFilter(filter());
         s->endPreview(true, tr("Appliquer une image"));
+        last.target = s;
+        last.source = sources[static_cast<size_t>(std::max(0, document->currentIndex()))];
+        last.merged = layer->currentIndex() <= 0;
+        last.layer = layer->currentText();
+        last.channel = channel->currentData().toInt();
+        last.invert = invert->isChecked();
+        last.mode = mode->currentData().toInt();
+        last.opacity = opacity->value();
+        last.scale = scale->value();
+        last.offset = offset->value();
+        last.preserve = preserve->isChecked();
+        last.used = true;
     } else {
         s->endPreview(false, QString());
     }
@@ -4998,12 +5767,13 @@ void MainWindow::calculationsDialog()
             r.layer->addItem(tr("Fusionné"), -1);
             for (int i = src->doc().layerCount() - 1; i >= 0; --i)
                 if (src->doc().layer(i).hasPixels()) r.layer->addItem(QString::fromStdString(src->doc().layer(i).name), i);
-            r.channel->clear();
-            for (const QString& c : {tr("Gris"), tr("Rouge"), tr("Vert"), tr("Bleu"), tr("Transparence")}) r.channel->addItem(c);
-            for (const img::AlphaChannel& a : src->doc().channels) r.channel->addItem(QString::fromStdString(a.name));
+            fillSourceChannels(r.channel, src->doc(), -1, SourceList::Gray);
         };
         refill();
         connect(r.document, &QComboBox::currentIndexChanged, &dlg, refill);
+        connect(r.layer, &QComboBox::currentIndexChanged, &dlg, [&r, &sources] {
+            fillSourceChannels(r.channel, sources[static_cast<size_t>(std::max(0, r.document->currentIndex()))]->doc(), r.layer->currentIndex() < 0 ? -1 : r.layer->currentData().toInt(), SourceList::Gray);
+        });
         form->addRow(tr("Source :"), r.document);
         form->addRow(tr("Calque :"), r.layer);
         auto* channelRow = new QHBoxLayout;
@@ -5040,8 +5810,7 @@ void MainWindow::calculationsDialog()
     scale->setValue(1);
     auto* offset = new QSpinBox;
     offset->setRange(-255, 255);
-    auto* maskBox = new QCheckBox(tr("Masque…"));
-    maskBox->setEnabled(false); // pas encore fait
+    ChannelMaskGroup mask;
     auto* result = new QComboBox;
     result->setObjectName(QStringLiteral("calcResult"));
     result->addItems({tr("Nouvelle couche"), tr("Nouveau document"), tr("Sélection")});
@@ -5049,7 +5818,7 @@ void MainWindow::calculationsDialog()
     blendForm->addRow(tr("Opacité :"), opacity);
     blendForm->addRow(tr("Échelle :"), scale);
     blendForm->addRow(tr("Décalage :"), offset);
-    blendForm->addRow(QString(), maskBox);
+    mask.build(blendForm, sources, [] {});
     blendForm->addRow(tr("Résultat :"), result);
     root->addWidget(blendBox); // Fusion, Opacité, Masque et Résultat sous les deux sources, comme dans Photoshop
     const auto showScale = [&] {
@@ -5068,7 +5837,7 @@ void MainWindow::calculationsDialog()
     if (dlg.exec() != QDialog::Accepted) return;
     const auto plane = [&](const SourceRow& r) {
         Session* src = sources[static_cast<size_t>(std::max(0, r.document->currentIndex()))];
-        return src->graySource(r.layer->currentData().toInt(), r.channel->currentIndex(), r.invert->isChecked());
+        return img::grayPlane(src->doc(), r.layer->currentData().toInt(), r.channel->currentData().toInt(), r.invert->isChecked());
     };
     img::ApplyBlend b;
     const int d = mode->currentData().toInt();
@@ -5076,26 +5845,24 @@ void MainWindow::calculationsDialog()
     if (d < 1000) b.mode = static_cast<img::BlendMode>(d);
     b.scale = static_cast<float>(scale->value());
     b.offset = static_cast<float>(offset->value());
-    const std::vector<float> values = img::calculations(plane(rows[0]), plane(rows[1]), b, static_cast<float>(opacity->value()) / 100.0f);
+    const std::vector<float> values = img::calculations(plane(rows[0]), plane(rows[1]), b, static_cast<float>(opacity->value()) / 100.0f, mask.plane().get());
     if (result->currentIndex() != 1) {
         s->applyCalculations(values, result->currentIndex());
         return;
     }
-    // Nouveau document : la couche résultat en gris, sur un arrière-plan
-    img::Document doc(s->doc().width(), s->doc().height());
-    doc.addLayer(tr("Arrière-plan").toStdString());
-    doc.layer(0).background = true;
-    const int w = doc.width();
-    std::vector<uint8_t> row(static_cast<size_t>(w) * 4);
-    for (int y = 0; y < doc.height(); ++y) {
-        for (int x = 0; x < w; ++x) {
-            const auto v = static_cast<uint8_t>(std::lround(values[static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x)] * 255.0f));
-            uint8_t* p = row.data() + static_cast<size_t>(x) * 4;
-            p[0] = p[1] = p[2] = v;
-            p[3] = 255;
-        }
-        doc.layer(0).pixels.writeRect({0, y, w, 1}, row.data(), static_cast<std::ptrdiff_t>(row.size()));
+    // Nouveau document : Multicouche, le résultat dans sa couche « Alpha 1 » (PhotoCraft)
+    img::FlatImage flat;
+    if (!flat.allocate(s->doc().width(), s->doc().height(), {img::ColorMode::Grayscale, s->doc().color.format.sample})) return;
+    const bool linear = img::linearLight(flat.format);
+    for (size_t i = 0; i < flat.pixels(); ++i) {
+        img::writeSample(flat.at(i), flat.format.sample, 0, linear ? img::srgbToLinear(values[i]) : values[i]);
+        img::writeSample(flat.at(i), flat.format.sample, 1, 1);
     }
+    flat.dpi = s->doc().resolution;
+    const std::string background = tr("Arrière-plan").toStdString();
+    img::Document doc = img::documentFromFlat(flat, background, background);
+    const std::string name = tr("Alpha %1").arg(1).toStdString();
+    img::convertToMultichannel(doc, {name, name, name, name, name}, background);
     auto* session = new Session(std::move(doc), tr("Opérations"));
     session->setUntitledName(tr("Sans titre %1").arg(++untitledCounter_));
     addCanvas(session);
@@ -5108,7 +5875,7 @@ void MainWindow::layersToFiles()
     // La boîte de Photoshop : Destination, Préfixe du nom de fichier, Calques visibles uniquement, Type de fichier,
     // Inclure le profil ICC, options du format, Rogner les calques
     QDialog dlg(this);
-    dlg.setWindowTitle(tr("Calques vers fichiers"));
+    dlg.setWindowTitle(tr("Exporter les calques vers des fichiers"));
     auto* form = new QFormLayout(&dlg);
     QSettings settings;
     auto* destRow = new QHBoxLayout;
@@ -5130,7 +5897,7 @@ void MainWindow::layersToFiles()
     auto* type = new QComboBox;
     type->setObjectName(QStringLiteral("layersType"));
     // Les types de Photoshop, dans son ordre ; ceux qu'Imagine n'écrit pas encore sont grisés
-    const std::pair<const char*, const char*> types[] = {{"BMP", "bmp"}, {"JPEG", "jpg"}, {"PDF", ""}, {"PSD", ""}, {"Targa", ""},
+    const std::pair<const char*, const char*> types[] = {{"BMP", "bmp"}, {"JPEG", "jpg"}, {"PDF", "pdf"}, {"PSD", "psd"}, {"Targa", ""},
                                                          {"TIFF", "tif"}, {"PNG-8", ""}, {"PNG-24", "png"}};
     for (const auto& [label, ext] : types) type->addItem(QLatin1String(label), QLatin1String(ext));
     if (auto* model = qobject_cast<QStandardItemModel*>(type->model()))
@@ -5138,7 +5905,11 @@ void MainWindow::layersToFiles()
             if (type->itemData(k).toString().isEmpty()) model->item(k)->setEnabled(false);
     type->setCurrentIndex(type->findData(settings.value(QStringLiteral("export/layersType"), QStringLiteral("png")).toString()));
     auto* icc = new QCheckBox(tr("Inclure le profil ICC"));
-    icc->setEnabled(false); // pas de gestion des couleurs
+    icc->setObjectName(QStringLiteral("layersIcc"));
+    icc->setChecked(settings.value(QStringLiteral("export/layersIcc"), true).toBool());
+    const auto syncIcc = [=] { icc->setEnabled(type->currentData().toString() != QLatin1String("pdf")); }; // les PDF n'en portent pas encore
+    connect(type, &QComboBox::currentIndexChanged, &dlg, syncIcc);
+    syncIcc();
     auto* trim = new QCheckBox(tr("Rogner les calques"));
     trim->setObjectName(QStringLiteral("layersTrim"));
     form->addRow(tr("Destination :"), destRow);
@@ -5147,6 +5918,9 @@ void MainWindow::layersToFiles()
     form->addRow(tr("Type de fichier :"), type);
     form->addRow(QString(), icc);
     form->addRow(QString(), trim);
+    auto* help = new QLabel(tr("Indiquez le format et l'emplacement d'enregistrement de chaque calque."));
+    help->setWordWrap(true);
+    form->addRow(help);
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Cancel);
     buttons->addButton(tr("Exécuter"), QDialogButtonBox::AcceptRole);
     form->addRow(buttons);
@@ -5154,14 +5928,17 @@ void MainWindow::layersToFiles()
     connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
     if (dlg.exec() != QDialog::Accepted) return;
     const QString dir = dest->text();
-    if (!QDir(dir).exists() && !QDir().mkpath(dir)) {
-        QMessageBox::warning(this, tr("Exportation impossible"), tr("Le dossier « %1 » n'existe pas.").arg(dir));
+    // Une destination vide ou absente est refusée, jamais créée (PhotoCraft d4309845ab)
+    if (dir.trimmed().isEmpty() || !QDir(dir).exists()) {
+        QMessageBox::warning(this, tr("Exportation impossible"),
+                             dir.trimmed().isEmpty() ? tr("Indiquez une destination.") : tr("Le dossier « %1 » n'existe pas.").arg(dir));
         return;
     }
     settings.setValue(QStringLiteral("export/layersDir"), dir);
     settings.setValue(QStringLiteral("export/layersType"), type->currentData());
+    settings.setValue(QStringLiteral("export/layersIcc"), icc->isChecked());
     QApplication::setOverrideCursor(Qt::WaitCursor);
-    const int n = exportLayers(s, dir, prefix->text(), type->currentData().toString(), visibleOnly->isChecked(), trim->isChecked());
+    const int n = exportLayers(s, dir, prefix->text(), type->currentData().toString(), visibleOnly->isChecked(), trim->isChecked(), icc->isChecked());
     QApplication::restoreOverrideCursor();
     if (n >= 0) QMessageBox::information(this, tr("Calques vers fichiers"), tr("Le script Calques vers fichiers a abouti (%n fichier(s)).", nullptr, n));
 }
@@ -5201,6 +5978,94 @@ void MainWindow::cropAndStraightenPhotos()
         session->setUntitledName(tr("%1 copie %2").arg(source).arg(k + 1));
         addCanvas(session);
     }
+}
+
+void MainWindow::duplicateLayerDialog()
+{
+    Session* s = idleSession();
+    if (!s || !s->doc().activeLayer()) return;
+    const std::vector<int> blocks = s->doc().selectedBlocks();
+    if (blocks.empty()) return;
+    const img::Layer& l = s->doc().layer(blocks.back());
+    const bool several = s->doc().selectedLayers().size() > 1;
+    const QString own = QString::fromStdString(l.name), copy = QString::fromStdString(s->doc().copyName(l.name, Session::tr("copie").toStdString()));
+    QDialog dlg(this);
+    dlg.setObjectName(QStringLiteral("duplicateLayerDialog"));
+    dlg.setWindowTitle(several ? tr("Dupliquer les calques") : l.group ? tr("Dupliquer le groupe") : tr("Dupliquer le calque"));
+    auto* form = new QFormLayout(&dlg);
+    form->addRow(tr("Dupliquer :"), new QLabel(several ? QString() : own));
+    auto* name = new QLineEdit(several ? QString() : copy);
+    name->setObjectName(QStringLiteral("duplicateLayerName"));
+    name->setEnabled(!several); // plusieurs calques gardent leurs noms
+    name->selectAll();
+    form->addRow(tr("En tant que :"), name);
+    auto* box = new QGroupBox(tr("Destination"));
+    auto* to = new QFormLayout(box);
+    auto* document = new QComboBox;
+    document->setObjectName(QStringLiteral("duplicateLayerDocument"));
+    std::vector<QPointer<Session>> targets;
+    for (int k = 0; k < tabs_->count(); ++k)
+        if (auto* c = canvasAt(k); c && c->session()) {
+            targets.emplace_back(c->session());
+            document->addItem(c->session()->title());
+            if (c->session() == s) document->setCurrentIndex(document->count() - 1);
+        }
+    document->addItem(tr("Nouveau"));
+    auto* documentName = new QLineEdit;
+    documentName->setObjectName(QStringLiteral("duplicateLayerDocumentName"));
+    documentName->setEnabled(false);
+    to->addRow(tr("Document :"), document);
+    to->addRow(tr("Nom :"), documentName);
+    form->addRow(box);
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+    form->addRow(buttons);
+    connect(buttons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+    // Vers un autre document, le calque garde son nom ; un nom tapé reste
+    QString proposed = copy;
+    const bool group = l.group;
+    connect(document, &QComboBox::currentIndexChanged, &dlg, [&](int k) {
+        const bool fresh = k == static_cast<int>(targets.size());
+        documentName->setEnabled(fresh);
+        if (fresh) documentName->setFocus();
+        if (several || group || (!name->text().isEmpty() && name->text() != proposed)) return;
+        proposed = !fresh && targets[static_cast<size_t>(k)] == s ? copy : own;
+        name->setText(proposed);
+    });
+    if (dlg.exec() != QDialog::Accepted) return;
+    const QString typed = several ? QString() : name->text();
+    if (document->currentIndex() == static_cast<int>(targets.size())) {
+        img::Document doc = s->doc();
+        doc.clearSelection();
+        // Le document neuf ne garde que les calques copiés
+        std::vector<img::Layer> kept;
+        for (const int i : blocks)
+            for (int k = doc.subtreeStart(i); k <= i; ++k) {
+                kept.push_back(doc.layer(k));
+                img::Layer& c = kept.back();
+                c.depth -= doc.depth(i);
+                c.selected = false;
+                if (c.background) c.locks = 0;
+                c.background = false;
+            }
+        if (!several && !typed.isEmpty()) kept.back().name = typed.toStdString();
+        const int top = static_cast<int>(kept.size()) - 1;
+        doc.comps = {};
+        doc.restore(std::move(kept), top);
+        auto* session = new Session(std::move(doc), tr("Dupliquer le calque"));
+        if (!documentName->text().trimmed().isEmpty()) session->setUntitledName(documentName->text().trimmed());
+        addCanvas(session);
+        return;
+    }
+    const QPointer<Session> target = targets[static_cast<size_t>(document->currentIndex())];
+    if (!target) return;
+    if (target == s) {
+        s->duplicateLayer(typed);
+        return;
+    }
+    if (!target->receiveLayers(s->doc(), typed)) return;
+    for (int k = 0; k < tabs_->count(); ++k)
+        if (auto* c = canvasAt(k); c && c->session() == target) tabs_->setCurrentIndex(k);
 }
 
 void MainWindow::duplicateImage()
@@ -5277,6 +6142,7 @@ void MainWindow::strokeDialog()
     fillBlendModes(mode, true, true);
     setPaintModesEnabled(mode, s->targetHasTransparency(), true);
     selectBlendMode(mode, strokeMode_);
+    greyBlendModes(mode, img::greyedModes(s->doc().color.format));
     auto* opacity = new QSpinBox;
     opacity->setRange(1, 100);
     opacity->setSuffix(QStringLiteral(" %"));
@@ -5346,14 +6212,15 @@ void MainWindow::fillDialog()
     fillBlendModes(mode, true, true); // avec « Derrière » et « Effacer », comme dans Photoshop
     setPaintModesEnabled(mode, s->targetHasTransparency(), true);
     selectBlendMode(mode, fillMode_);
+    greyBlendModes(mode, img::greyedModes(s->doc().color.format));
     auto* opacity = new QSpinBox;
     opacity->setRange(1, 100);
     opacity->setSuffix(QStringLiteral(" %"));
     opacity->setValue(fillOpacity_);
     // Options du contenu pris en compte (visibles avec ce contenu, comme dans Photoshop)
     auto* adapt = new QCheckBox(tr("Adaptation de la couleur"));
-    adapt->setChecked(true);
-    adapt->setEnabled(false); // pas encore faite
+    adapt->setObjectName(QStringLiteral("fillColorAdaptation"));
+    adapt->setChecked(fillAdapt_);
     adapt->setVisible(contents->currentData().toInt() == ContentAware);
     // Options du motif : « Motif personnalisé » (sélecteur), « Script » grisé (pas encore fait)
     img::Pattern pattern = tools_.pattern;
@@ -5406,6 +6273,7 @@ void MainWindow::fillDialog()
     fillMode_ = blendModeOf(mode);
     fillOpacity_ = opacity->value();
     fillPreserve_ = preserve->isChecked();
+    fillAdapt_ = adapt->isChecked();
     fillCustom_ = custom;
     if (fillContents_ == Pattern) tools_.pattern = pattern;
     QColor color;
@@ -5423,7 +6291,7 @@ void MainWindow::fillDialog()
     options.preserveTransparency = fillPreserve_;
     if (fillContents_ == ContentAware) {
         QApplication::setOverrideCursor(Qt::WaitCursor);
-        s->contentAwareFill(options.mode, options.opacity, options.preserveTransparency, tr("Remplir"));
+        s->contentAwareFill(options.mode, options.opacity, options.preserveTransparency, tr("Remplir"), fillAdapt_);
         QApplication::restoreOverrideCursor();
         return;
     }
@@ -5446,31 +6314,45 @@ void MainWindow::defineBrushPreset()
         QMessageBox::warning(this, QStringLiteral("Imagine"), tr("Impossible de définir la forme : elle est trop grande (%1 pixels au plus).").arg(img::kMaxDefinedTip));
         return;
     }
-    const QImage image = s->render();
+    // Couche alpha ou mode Masque ciblé : son gris, l'image est ignorée ; couche de couleur ciblée (la première) : ses
+    // valeurs ; sinon l'image fusionnée, dans le gris de travail (PhotoCraft #18233, #18230)
+    const img::AlphaChannel* plane = s->alphaTarget() >= 0 ? &doc.channels[static_cast<size_t>(s->alphaTarget())] : nullptr;
+    const uint8_t colors = s->colorTarget();
+    const int single = plane || s->allColorsTargeted() || !colors ? -1 : colors & 1 ? 0 : colors & 2 ? 1 : colors & 4 ? 2 : 3;
+    const QImage image = plane ? QImage() : s->render();
     std::vector<float> amount(static_cast<size_t>(area.w) * static_cast<size_t>(area.h), 0.0f);
+    const auto parts = static_cast<size_t>(img::panelColors(doc));
+    std::vector<float> tones(single >= 0 ? amount.size() * parts : 0);
+    if (single >= 0) img::channelTones(doc, area, tones.data());
     for (int y = 0; y < area.h; ++y)
         for (int x = 0; x < area.w; ++x) {
             const int dx = area.x + x, dy = area.y + y;
             const float selected = sel.empty() ? 1.0f : sel.at(dx, dy) / 255.0f;
             if (selected <= 0) continue;
-            const QColor c = image.pixelColor(dx, dy);
-            if (c.alpha() == 0) continue;
-            // Sur fond blanc, puis en gris (poids de la luminance)
-            const auto over = [&c](double v) { return v * c.alphaF() + (1 - c.alphaF()); };
-            const double gray = 0.299 * over(c.redF()) + 0.587 * over(c.greenF()) + 0.114 * over(c.blueF());
-            amount[static_cast<size_t>(y) * static_cast<size_t>(area.w) + static_cast<size_t>(x)] = static_cast<float>((1 - gray) * selected);
+            float gray = 1;
+            if (plane) {
+                gray = static_cast<float>(plane->plane.pixelAt(dx, dy).r) / 255.0f;
+            } else {
+                const QColor c = image.pixelColor(dx, dy);
+                if (c.alpha() == 0) continue;
+                const auto over = [&c](float v) { return v * c.alphaF() + (1 - c.alphaF()); }; // sur fond blanc
+                const std::array<float, 3> rgb{over(c.redF()), over(c.greenF()), over(c.blueF())};
+                gray = single >= 0 ? tones[(static_cast<size_t>(y) * static_cast<size_t>(area.w) + static_cast<size_t>(x)) * parts + static_cast<size_t>(single)] : img::workingGray(rgb);
+            }
+            amount[static_cast<size_t>(y) * static_cast<size_t>(area.w) + static_cast<size_t>(x)] = (1 - gray) * selected;
         }
     auto tip = img::makeBrushTip(amount, area.w, area.h);
     if (!tip) {
-        QMessageBox::warning(this, QStringLiteral("Imagine"), tr("Impossible de définir la forme : les pixels ne contiennent pas de peinture (tout est blanc ou transparent)."));
+        QMessageBox::warning(this, QStringLiteral("Imagine"), tr("Impossible de terminer la commande, car la zone sélectionnée est vide."));
         return;
     }
     img::BrushPreset preset;
     preset.brush.tip = tip;
     preset.brush.size = static_cast<float>(std::max(tip->width, tip->height));
-    preset.brush.spacing = 0.25f;
+    preset.brush.spacing = 0.10f; // pas d'une forme définie dans PhotoCraft
     preset.brush.pressureSize = false;
-    QString name = BrushLibrary::instance().nextName();
+    const QString name0 = s->path().isEmpty() ? QString() : s->title();
+    QString name = BrushLibrary::instance().nextName(name0);
     if (!defineBrushName_.isNull()) { // tests : sans boîte
         name = defineBrushName_;
     } else {
@@ -5491,9 +6373,11 @@ void MainWindow::defineBrushPreset()
         name = edit->text().trimmed();
     }
     preset.name = name.toStdString();
-    // La nouvelle forme devient celle du pinceau, avec sa taille (règle de PhotoCraft)
-    img::BrushSettings& b = tools_.activeBrush();
-    b = img::pickPreset(preset, b);
+    // La nouvelle forme devient celle de l'outil s'il prend une pointe échantillonnée, sinon du Pinceau, avec sa taille ;
+    // la Gomme en mode Pavé passe en mode Pinceau (règles de PhotoCraft, #18237)
+    if (!tools_.takesSampledTip()) setTool(Tool::Brush);
+    if (tools_.tool == Tool::Eraser && tools_.eraserMode == EraserMode::Block) tools_.eraserMode = EraserMode::Brush;
+    tools_.pickBrushPreset(preset);
     BrushLibrary::instance().add(std::move(preset));
     optionsBar_->refresh();
     brushChanged();
@@ -5543,6 +6427,39 @@ void MainWindow::createToolPreset()
     }
     if (withColor && toolPaintsColor(tool)) preset.color = tools_.foreground;
     ToolPresetLibrary::instance().add(std::move(preset));
+}
+
+// Calque › Renommer avec plusieurs calques choisis : un nom pour tous, numérotés à la demande (PhotoCraft rename_layers_ui)
+void MainWindow::renameLayersDialog(Session& s)
+{
+    QDialog dlg(this);
+    dlg.setWindowTitle(tr("Renommer les calques"));
+    auto* form = new QFormLayout(&dlg);
+    const img::Layer* active = s.doc().activeLayer();
+    auto* name = new QLineEdit(active ? QString::fromStdString(active->name) : QString());
+    name->selectAll();
+    auto* number = new QCheckBox(tr("Numéroter les calques"));
+    auto* start = new QSpinBox;
+    start->setRange(0, 999999999);
+    start->setValue(1);
+    auto* digits = new QSpinBox;
+    digits->setRange(1, 9);
+    digits->setValue(3);
+    for (QSpinBox* b : {start, digits}) {
+        b->setEnabled(false);
+        connect(number, &QCheckBox::toggled, b, &QWidget::setEnabled);
+    }
+    form->addRow(tr("Nom :"), name);
+    form->addRow(number);
+    form->addRow(tr("Commencer à :"), start);
+    form->addRow(tr("Chiffres :"), digits);
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+    buttons->button(QDialogButtonBox::Cancel)->setText(tr("Annuler"));
+    connect(buttons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+    connect(name, &QLineEdit::textChanged, buttons, [buttons](const QString& t) { buttons->button(QDialogButtonBox::Ok)->setEnabled(!t.trimmed().isEmpty()); });
+    form->addRow(buttons);
+    if (dlg.exec() == QDialog::Accepted) s.renameSelectedLayers(name->text(), number->isChecked(), start->value(), digits->value());
 }
 
 void MainWindow::definePattern()
@@ -5702,8 +6619,9 @@ void MainWindow::fitIconColumn()
         area->setDockAreaFlag(ads::CDockAreaWidget::HideSingleWidgetTitleBar, true);
         area->setAllowedAreas(ads::OuterDockAreas); // pas de panneau en onglet avec la colonne
         area->setFixedWidth(panelIcons_->width());
-        // La place que le séparateur réserve à la zone (lue dans la disposition enregistrée) peut dépasser sa
-        // largeur fixe : le surplus resterait vide entre la colonne et les panneaux. Il revient à la zone voisine.
+        // ADS pose la zone avant sa largeur fixe : le séparateur lui a donné trop de place, et le surplus resterait vide.
+        // Il revient aux panneaux de droite dans la disposition de départ ; dans une disposition relue, il a été pris à
+        // la vue, à gauche : le donner aux panneaux les élargirait à chaque lancement
         auto* splitter = qobject_cast<QSplitter*>(area->parentWidget());
         if (!splitter || splitter->orientation() != Qt::Horizontal) return;
         QList<int> sizes = splitter->sizes();
@@ -5711,11 +6629,10 @@ void MainWindow::fitIconColumn()
         const int extra = i >= 0 ? sizes[i] - area->width() : 0;
         if (extra <= 0) return;
         sizes[i] -= extra;
-        int next = -1; // la zone visible la plus proche, à droite d'abord
-        for (int k = i + 1; k < sizes.size() && next < 0; ++k)
-            if (sizes[k] > 0) next = k;
-        for (int k = i - 1; k >= 0 && next < 0; --k)
-            if (sizes[k] > 0) next = k;
+        int next = -1; // la zone visible la plus proche, de ce côté d'abord
+        for (const int step : {layoutRestored_ ? -1 : 1, layoutRestored_ ? 1 : -1})
+            for (int k = i + step; k >= 0 && k < sizes.size() && next < 0; k += step)
+                if (sizes[k] > 0) next = k;
         if (next < 0) return;
         sizes[next] += extra;
         splitter->setSizes(sizes);
@@ -5751,6 +6668,14 @@ void MainWindow::updateWindowTitle()
     setWindowTitle(s ? s->title() + (s->isModified() ? QStringLiteral("  \u2022") : QString()) : QStringLiteral("Imagine"));
 }
 
+// L'auteur et la couleur de la note choisie dans la barre de l'outil Annotation
+void MainWindow::showSelectedNote()
+{
+    const Session* s = currentSession();
+    const int i = s ? s->selectedNote() : -1;
+    optionsBar_->showNote(i >= 0 ? &s->doc().notes[static_cast<size_t>(i)] : nullptr);
+}
+
 void MainWindow::currentChanged()
 {
     settleTransforms(currentCanvas()); // la transformation d'un autre document est validée
@@ -5766,6 +6691,7 @@ void MainWindow::currentChanged()
     paragraphStylesPanel_->setSession(s);
     pathsPanel_->setSession(s);
     optionsBar_->showCount(s ? &s->doc() : nullptr);
+    showSelectedNote();
     syncArtboardOptions();
     updateProperties();
     if (CanvasWidget* c = currentCanvas()) c->toolChanged();
@@ -5835,7 +6761,7 @@ void MainWindow::renderArt(bool (*run)(QWidget*, Session*))
 void MainWindow::combineShapes(int op)
 {
     Session* s = idleSession();
-    if (!s || !s->canCombineShapes()) return;
+    if (!s || !s->canCombineShapes(op < 0)) return;
     static const char* labels[] = {"Réunir les formes", "Soustraire la forme du premier plan", "Réunir les formes au niveau du chevauchement",
                                    "Soustraire les formes au niveau du chevauchement"};
     const bool merge = op < 0;
@@ -5871,6 +6797,43 @@ void MainWindow::togglePanels(bool all)
     if (CanvasWidget* c = currentCanvas()) c->setFocus();
 }
 
+int MainWindow::pasteboardSlot(const Session* s) const
+{
+    if (s)
+        for (int i = 0; i < s->doc().layerCount(); ++i)
+            if (s->doc().layer(i).artboard) return 3; // un plan de travail : sa couleur, quel que soit l'écran
+    return screenMode_;
+}
+
+void MainWindow::applyPasteboards()
+{
+    for (int i = 0; i < tabs_->count(); ++i)
+        if (auto* c = canvasAt(i)) c->setPasteboard(prefs_.pasteboardColor(pasteboardSlot(c->session())));
+}
+
+void MainWindow::setPasteboardChoice(int choice)
+{
+    prefs_.pasteboard[static_cast<size_t>(pasteboardSlot(currentSession()))] = choice;
+    prefs_.save();
+    applyPasteboards();
+}
+
+// Hors de l'image, le clic droit donne les couleurs du tour (outils et règle de PhotoCraft)
+bool MainWindow::pasteboardMenuAt(QPointF docPos) const
+{
+    const CanvasWidget* canvas = currentCanvas();
+    if (!canvas || canvas->isTransforming()) return false;
+    const QRectF image(canvas->session()->docRect());
+    if (docPos.x() >= image.left() && docPos.y() >= image.top() && docPos.x() < image.right() && docPos.y() < image.bottom()) return false;
+    switch (tools_.tool) {
+    case Tool::FreeformPen: case Tool::CurvaturePen: case Tool::AddAnchorPoint: case Tool::DeleteAnchorPoint: case Tool::ConvertPoint:
+    case Tool::DirectSelection: case Tool::Pencil: case Tool::ColorReplacement: case Tool::MixerBrush: case Tool::AdjustmentBrush:
+    case Tool::PatternStamp: case Tool::HistoryBrush: case Tool::ArtHistoryBrush: case Tool::BackgroundEraser: case Tool::Sharpen:
+    case Tool::Smudge: case Tool::Burn: case Tool::Sponge: case Tool::Healing: case Tool::SelectionBrush: return false;
+    default: return true;
+    }
+}
+
 void MainWindow::setScreenMode(int mode)
 {
     mode = std::clamp(mode, 0, 2);
@@ -5893,8 +6856,6 @@ void MainWindow::setScreenMode(int mode)
     statusBar()->setVisible(!full);
     // Hors du mode standard, les onglets des documents disparaissent (Ctrl+Tab passe de l'un à l'autre)
     tabs_->tabBar()->setVisible(mode == 0);
-    for (int i = 0; i < tabs_->count(); ++i)
-        if (auto* c = canvasAt(i)) c->setPasteboard(full ? Qt::black : QColor(0x28, 0x28, 0x28));
     if (mode == 0) {
         if (wasMaximized_) showMaximized();
         else showNormal();
@@ -5902,6 +6863,7 @@ void MainWindow::setScreenMode(int mode)
         showFullScreen();
     }
     screenMode_ = mode;
+    applyPasteboards();
     commands_[QStringLiteral("view.screenMode.standard")]->setChecked(mode == 0);
     commands_[QStringLiteral("view.screenMode.fullScreenWithMenuBar")]->setChecked(mode == 1);
     commands_[QStringLiteral("view.screenMode.fullScreen")]->setChecked(mode == 2);
@@ -5952,7 +6914,7 @@ void MainWindow::filterDialog(const std::function<std::optional<LastFilter>(QWid
     }
 }
 
-void MainWindow::quickFilter(const QString& name, std::function<void(img::FloatImage&, int, int, int, int)> fn,
+void MainWindow::quickFilter(const QString& name, FilterFn fn,
                              std::shared_ptr<std::optional<img::plugin::Error>> pluginError, bool layerCopy, int overlap)
 {
     Session* s = idleSession();
@@ -6348,7 +7310,23 @@ const AdjustmentLayerKind* adjustmentLayerKind(img::Adjustment::Kind kind)
 
 void MainWindow::updateProperties()
 {
-    if (propertiesPanel_) propertiesPanel_->setSession(currentSession());
+    if (!propertiesPanel_) return;
+    propertiesPanel_->setSession(currentSession());
+    updatePropertiesTransform();
+}
+
+// Transformation manuelle d'un calque de texte seul : Propriétés montre le cadre modifié, champs grisés (PhotoCraft)
+void MainWindow::updatePropertiesTransform()
+{
+    const CanvasWidget* c = currentCanvas();
+    const TransformState& t = tools_.transform;
+    std::optional<QRectF> box;
+    if (c && c->isTransforming() && c->session()->loneTextFrame() && !t.warp && !t.puppet && !t.perspective && !t.contentAware && !t.isIdentity()) {
+        if (QGuiApplication::mouseButtons() != Qt::NoButton) return; // pendant le glissement, les valeurs d'avant
+        box = QPolygonF({t.map(t.box.topLeft()), t.map(t.box.topRight()), t.map(t.box.bottomRight()), t.map(t.box.bottomLeft())}).boundingRect();
+    }
+    propertiesPanel_->setTransformBox(box);
+    propertiesPanel_->transformStateChanged();
 }
 
 // Panneau Réglages : « Ajouter un réglage », puis les boutons des calques de réglage en trois rangées, dans l'ordre de
@@ -6416,7 +7394,7 @@ void MainWindow::newAdjustmentLayer(img::Adjustment::Kind kind, bool ask)
     int opacity = 100, color = 0;
     bool clip = false;
     if (ask) {
-        const auto choice = askNewLayer(this, name, 1);
+        const auto choice = askNewLayer(this, name, 1, s->doc().color.format);
         if (!choice) return;
         name = choice->name;
         mode = choice->mode;
@@ -6435,6 +7413,39 @@ void MainWindow::newAdjustmentLayer(img::Adjustment::Kind kind, bool ask)
 }
 
 
+void MainWindow::gradientPresetClicked(const img::GradientPreset& preset)
+{
+    // Sur un calque de pixels ou un groupe : un calque Dégradé écrêté au-dessus ; sur un calque Dégradé : son dégradé.
+    // Arrière-plan, calque entièrement verrouillé et autres genres de calque : rien d'autre que l'outil (PhotoCraft #17722)
+    Session* s = currentSession();
+    if (!s || s->previewing() || !s->doc().activeLayer()) return;
+    const int i = s->doc().active();
+    const img::Layer l = s->doc().layer(i);
+    if (l.background || (l.allLocks() & img::LockAll)) return;
+    const auto rgb = [](const QColor& c) { return std::array<float, 3>{static_cast<float>(c.redF()), static_cast<float>(c.greenF()), static_cast<float>(c.blueF())}; };
+    if (l.fill && l.fill->kind == img::FillContent::Kind::Gradient && !l.shape) {
+        img::FillContent f = *l.fill;
+        img::setFillGradient(f, preset, rgb(tools_.foreground), rgb(tools_.background));
+        f.method = img::GradientMethod::Classic;
+        s->setLayerFill(i, f);
+        s->commit(tr("Modifier le dégradé prédéfini"));
+        return;
+    }
+    if (!l.group && !(l.hasPixels() && !l.text && !l.shape && !l.smart && !l.fill && !l.adjustment)) return;
+    img::FillContent f;
+    img::setFillGradient(f, preset, rgb(tools_.foreground), rgb(tools_.background));
+    f.dither = true;
+    f.align = false;
+    if (l.group) s->doc().layer(i).expanded = false; // au-dessus du groupe, pas dedans
+    const int at = s->newFillLayer(f, nextLayerName(s->doc(), tr("Dégradé")), tr("Dégradé"), img::BlendMode::Normal, 100, false);
+    if (l.group) s->doc().layer(i).expanded = l.expanded;
+    if (at < 0) return;
+    s->doc().layer(at).clipped = true;
+    emit s->layersChanged();
+    emit s->pixelsChanged(s->docRect());
+    s->commit(tr("Nouveau calque %1").arg(tr("Dégradé")));
+}
+
 void MainWindow::newFillLayer(img::FillContent::Kind kind, bool ask)
 {
     Session* s = idleSession();
@@ -6446,7 +7457,7 @@ void MainWindow::newFillLayer(img::FillContent::Kind kind, bool ask)
     int opacity = 100, color = 0;
     bool clip = false;
     if (ask) {
-        const auto choice = askNewLayer(this, name, 1);
+        const auto choice = askNewLayer(this, name, 1, s->doc().color.format);
         if (!choice) return;
         name = choice->name;
         mode = choice->mode;
@@ -6455,9 +7466,12 @@ void MainWindow::newFillLayer(img::FillContent::Kind kind, bool ask)
         clip = choice->clip;
     }
     const auto rgb = [](const QColor& c) { return std::array<float, 3>{static_cast<float>(c.redF()), static_cast<float>(c.greenF()), static_cast<float>(c.blueF())}; };
-    // Comme Photoshop : la couleur de premier plan ; le dégradé du premier plan à l'arrière-plan, à 90°
+    // Comme Photoshop : la couleur de premier plan ; le dégradé du premier plan à la transparence, à 90° (PhotoCraft #8708)
     img::FillContent fill{.kind = kind, .color = rgb(tools_.foreground)};
-    if (kind == img::FillContent::Kind::Gradient) fill.stops = {{0.0f, rgb(tools_.foreground)}, {1.0f, rgb(tools_.background)}};
+    if (kind == img::FillContent::Kind::Gradient) {
+        fill.stops = {{0.0f, rgb(tools_.foreground)}, {1.0f, rgb(tools_.foreground)}};
+        fill.opacity = {{0.0f, 1.0f}, {1.0f, 0.0f}};
+    }
     if (kind == img::FillContent::Kind::Pattern) setFillPattern(fill, tools_.pattern); // le motif choisi
     const int at = s->newFillLayer(fill, name, base, mode, opacity, false);
     if (at >= 0) s->doc().layer(at).color = static_cast<uint8_t>(color);
@@ -6481,12 +7495,15 @@ void MainWindow::fadeDialog()
     auto* form = new QFormLayout(&dlg);
     auto* opacityRow = new QHBoxLayout;
     auto* slider = new QSlider(Qt::Horizontal);
+    // La boîte repart de la dernière atténuation validée (PhotoCraft)
+    static int lastOpacity = 100;
+    static img::BlendMode lastMode = img::BlendMode::Normal;
     slider->setRange(0, 100);
-    slider->setValue(100);
+    slider->setValue(lastOpacity);
     auto* opacity = new QSpinBox;
     opacity->setObjectName(QStringLiteral("fadeOpacity"));
     opacity->setRange(0, 100);
-    opacity->setValue(100);
+    opacity->setValue(lastOpacity);
     opacity->setSuffix(QStringLiteral(" %"));
     opacityRow->addWidget(slider, 1);
     opacityRow->addWidget(opacity);
@@ -6495,7 +7512,8 @@ void MainWindow::fadeDialog()
     auto* mode = new QComboBox;
     mode->setObjectName(QStringLiteral("fadeMode"));
     fillBlendModes(mode);
-    selectBlendMode(mode, img::BlendMode::Normal);
+    selectBlendMode(mode, lastMode);
+    greyBlendModes(mode, img::greyedModes(s->doc().color.format));
     auto* preview = new QCheckBox(tr("Aperçu"));
     preview->setChecked(true);
     form->addRow(tr("Opacité :"), opacityRow);
@@ -6512,8 +7530,11 @@ void MainWindow::fadeDialog()
     connect(opacity, &QSpinBox::valueChanged, &dlg, update);
     connect(mode, &QComboBox::currentIndexChanged, &dlg, update);
     connect(preview, &QCheckBox::toggled, &dlg, update);
+    if (lastOpacity != 100 || lastMode != img::BlendMode::Normal) update();
     if (dlg.exec() == QDialog::Accepted) {
-        s->fadePreview(opacity->value(), blendModeOf(mode));
+        lastOpacity = opacity->value();
+        lastMode = blendModeOf(mode);
+        s->fadePreview(lastOpacity, lastMode);
         s->endFade(true);
     } else {
         s->endFade(false);
@@ -6524,7 +7545,7 @@ void MainWindow::newLayerDialog()
 {
     Session* s = idleSession();
     if (!s) return;
-    const auto l = askNewLayer(this, s->nextLayerName(), 2);
+    const auto l = askNewLayer(this, s->nextLayerName(), 2, s->doc().color.format);
     if (!l) return;
     s->newLayer(l->name, l->color, l->mode, l->opacity, l->clip, l->neutral);
 }
@@ -6534,6 +7555,14 @@ void MainWindow::editAdjustmentLayer(int index)
     Session* s = idleSession();
     if (!s || index < 0 || index >= s->doc().layerCount()) return;
     if (const auto& fill = s->doc().layer(index).fill) {
+        // Verrouillé : le message vient avant la boîte, pas à sa validation (PhotoCraft)
+        bool locked = s->doc().layer(index).pixelsLocked();
+        for (int p = s->doc().parentOf(index); p >= 0; p = s->doc().parentOf(p)) locked = locked || (s->doc().layer(p).locks & img::LockAll);
+        if (locked && fill->kind != img::FillContent::Kind::Gradient) {
+            QMessageBox::information(this, tr("Imagine"),
+                                     tr("Impossible : les pixels du calque « %1 » sont verrouillés.").arg(QString::fromStdString(s->doc().layer(index).name)));
+            return;
+        }
         if (fill->kind == img::FillContent::Kind::Solid) runSolidColorFill(this, s, index, tr("Modifier le calque de remplissage"));
         else if (fill->kind == img::FillContent::Kind::Gradient) runGradientFill(this, s, index, tr("Modifier le calque de remplissage"));
         else runPatternFill(this, s, index, tr("Modifier le calque de remplissage"));
@@ -6623,7 +7652,7 @@ void MainWindow::canvasSizeDialog()
                                                  QMessageBox::Ok | QMessageBox::Cancel);
         if (answer != QMessageBox::Ok) return;
     }
-    s->crop(*r, true, tr("Taille de la zone de travail"), toRgba8(fill));
+    s->resizeCanvas(*r, toRgba8(fill));
 }
 
 void MainWindow::trimDialog()
@@ -6639,7 +7668,7 @@ void MainWindow::rotateDialog()
 {
     Session* s = idleSession();
     if (!s) return;
-    if (const auto angle = askRotation(this)) s->rotateImage(*angle, toRgba8(tools_.background));
+    if (const auto angle = askRotation(this)) s->rotateImage(*angle, s->docColor(toRgba8(tools_.background)));
 }
 
 void MainWindow::modifySelection(int kind, const char* key, const QString& title, const QString& label, double min, double max, int decimals,
@@ -6669,7 +7698,7 @@ void MainWindow::startTransform(int mode)
     // Un groupe ou plusieurs calques : tous leurs calques se transforment ; un verrouillé l'empêche
     if (const std::vector<int> many = c->session()->transformMembers(); !c->isTransforming() && !many.empty()) {
         for (int k : many)
-            if (const img::Layer& l = c->session()->doc().layer(k); l.locks & (img::LockPosition | img::LockAll | img::LockPixels)) {
+            if (const img::Layer& l = c->session()->doc().layer(k); l.allLocks() & (img::LockPosition | img::LockAll | img::LockPixels)) {
                 QMessageBox::information(this, tr("Imagine"), tr("Impossible de transformer : le calque « %1 » est verrouillé.").arg(QString::fromStdString(l.name)));
                 return;
             }
@@ -6681,7 +7710,7 @@ void MainWindow::startTransform(int mode)
     const img::Layer* active = c->session()->doc().activeLayer();
     if (!c->isTransforming() && !(active && (active->shape || active->smart)) && !canPaint(c->session())) return;
     // Le verrou de position de l'utilisateur ; l'arrière-plan, lui, devient un calque à la validation
-    if (const img::Layer* l = c->session()->doc().activeLayer(); !c->isTransforming() && l && (l->locks & (img::LockPosition | img::LockAll))) {
+    if (const img::Layer* l = c->session()->doc().activeLayer(); !c->isTransforming() && l && (l->allLocks() & (img::LockPosition | img::LockAll))) {
         QMessageBox::information(this, tr("Imagine"), tr("Impossible de transformer : la position du calque « %1 » est verrouillée.").arg(QString::fromStdString(l->name)));
         return;
     }
@@ -6741,15 +7770,18 @@ void MainWindow::transformStateChanged()
     historyPanel_->setEnabled(!on);
     optionsBar_->refresh();
     updateActions();
+    if (propertiesPanel_) updatePropertiesTransform();
 }
 
-// Image › Recadrer : le document prend le rectangle englobant de la sélection, qui est gardée.
+// Image › Recadrer : le document prend le rectangle englobant de la sélection, qui disparaît (PhotoCraft).
 void MainWindow::cropToSelection()
 {
     Session* s = idleSession();
     if (!s || !s->doc().hasSelection()) return;
     const img::Rect b = s->doc().selection().bounds();
-    s->crop(QRect(b.x, b.y, b.w, b.h), true, tr("Recadrer"));
+    Session::CropOptions o;
+    o.fill = s->docColor(toRgba8(tools_.background));
+    s->cropFrame({double(b.x), double(b.y), double(b.right()), double(b.bottom())}, o);
 }
 
 void MainWindow::updateInfoPointer(std::optional<QPointF> docPos)
@@ -6759,7 +7791,7 @@ void MainWindow::updateInfoPointer(std::optional<QPointF> docPos)
     if (s && docPos) {
         const QPoint px(static_cast<int>(std::floor(docPos->x())), static_cast<int>(std::floor(docPos->y())));
         sample.position = *docPos;
-        sample.color = s->sampleColor(px, tools_.wand.sampleSize);
+        sample.color = s->sampleValues(px, tools_.wand.sampleSize);
     }
     infoPanel_->setPointer(sample);
 }
@@ -6767,13 +7799,19 @@ void MainWindow::updateInfoPointer(std::optional<QPointF> docPos)
 void MainWindow::updateInfo()
 {
     Session* s = currentSession();
+    // Panneau Couleur et sélecteur : les encres du document, et le curseur N pour une couche alpha
+    const std::shared_ptr<const img::CmykSpace> space = s && s->doc().color.format.mode == img::ColorMode::Cmyk ? s->doc().color.cmyk : nullptr;
+    ColorPickerDialog::setCmyk(space);
+    colorPanel_->setDocument(space, s && s->alphaTarget() >= 0 && !s->spotTarget());
     if (!s) {
         infoPanel_->setPointer({});
         infoPanel_->setSelectionSize({});
         infoPanel_->setDocumentSizes({});
         infoPanel_->setSamplers({});
+        infoPanel_->setDocumentColor(nullptr);
         return;
     }
+    infoPanel_->setUnit(prefs_.rulerUnit, QSizeF(s->doc().width(), s->doc().height()), s->doc().resolution);
     if (s->doc().hasSelection()) {
         const img::Rect b = s->doc().selection().bounds();
         infoPanel_->setSelectionSize(QSizeF(b.w, b.h));
@@ -6781,21 +7819,42 @@ void MainWindow::updateInfo()
         infoPanel_->setSelectionSize({});
     }
     infoPanel_->setDocumentSizes(s->documentSizes());
-    std::vector<std::optional<QColor>> colors;
-    for (const QPoint& p : s->samplers()) colors.push_back(s->sampleColor(p, tools_.wand.sampleSize));
+    infoPanel_->setDocumentColor(&s->doc().color);
+    std::vector<std::optional<img::Readout>> colors;
+    for (const QPoint& p : s->samplers()) colors.push_back(s->sampleValues(p, tools_.wand.sampleSize));
     infoPanel_->setSamplers(colors, s->samplerModes());
 }
+
+// Calque › Style de calque : la commande de chaque effet
+static constexpr std::pair<const char*, img::FxKind> kStyleCommands[] = {
+    {"layer.layerStyle.bevelEmboss", img::FxKind::BevelEmboss},         {"layer.layerStyle.stroke", img::FxKind::Stroke},
+    {"layer.layerStyle.innerShadow", img::FxKind::InnerShadow},         {"layer.layerStyle.innerGlow", img::FxKind::InnerGlow},
+    {"layer.layerStyle.satin", img::FxKind::Satin},                     {"layer.layerStyle.colorOverlay", img::FxKind::ColorOverlay},
+    {"layer.layerStyle.gradientOverlay", img::FxKind::GradientOverlay}, {"layer.layerStyle.patternOverlay", img::FxKind::PatternOverlay},
+    {"layer.layerStyle.outerGlow", img::FxKind::OuterGlow},             {"layer.layerStyle.dropShadow", img::FxKind::DropShadow}};
 
 void MainWindow::updateActions()
 {
     rulerChanged();
     updateInfo();
+    applyPasteboards(); // un plan de travail créé ou supprimé
     if (CanvasWidget* c = currentCanvas()) optionsBar_->setViewAngle(c->viewAngle());
     Session* s = currentSession();
-    optionsBar_->setPaintTarget(!s || s->targetHasTransparency(), !s || !s->editingMask());
+    optionsBar_->setHasSelection(s && s->doc().hasSelection());
+    optionsBar_->setPaintTarget(!s || s->targetHasTransparency(), !s || !s->editingMask(), s ? img::greyedLayerModes(s->doc().color.format) : std::vector<img::BlendMode>());
     for (QAction* a : std::as_const(documentActions_)) a->setEnabled(s != nullptr);
     commands_[QStringLiteral("edit.undo")]->setEnabled(s && s->history().canUndo());
+    if (CanvasWidget* c = currentCanvas(); c && c->removeWaiting() > 0) commands_[QStringLiteral("edit.undo")]->setEnabled(true);
     commands_[QStringLiteral("edit.redo")]->setEnabled(s && s->history().canRedo());
+    if (CanvasWidget* c = currentCanvas(); c && c->isEditingText()) { // ... ou sur les pas de la saisie
+        commands_[QStringLiteral("edit.undo")]->setEnabled(true);
+        commands_[QStringLiteral("edit.redo")]->setEnabled(c->canRedoText());
+    }
+    if (CanvasWidget* c = currentCanvas(); c && (c->canStepCrop(-1) || c->canStepCrop(1))) { // ... ou sur le cadre de recadrage
+        commands_[QStringLiteral("edit.undo")]->setEnabled(c->canStepCrop(-1) || s->history().canUndo());
+        commands_[QStringLiteral("edit.redo")]->setEnabled(c->canStepCrop(1) || s->history().canRedo());
+    }
+    optionsBar_->setCropState(s && s->doc().hasBackground(), s ? s->contentAwareCropRefusal() : QString());
     // Déformation de la marionnette : Annuler et Rétablir portent sur les épingles
     if (CanvasWidget* c = currentCanvas(); c && c->isPuppetWarping() && tools_.transform.puppet) {
         commands_[QStringLiteral("edit.undo")]->setEnabled(!tools_.transform.puppet->undo.empty());
@@ -6826,12 +7885,16 @@ void MainWindow::updateActions()
     for (const char* id : {"window.arrange.matchZoom", "window.arrange.matchLocation", "window.arrange.matchRotation", "window.arrange.matchAll"})
         commands_[QLatin1String(id)]->setEnabled(tabs_->count() > 1);
     const bool selected = s && s->doc().hasSelection();
+    commands_[QStringLiteral("image.analysis.recordMeasurements")]->setEnabled(canRecordMeasurements());
     // Comme dans Photoshop : couper, copier et effacer demandent une sélection
     for (const char* id : {"edit.cut", "edit.copy", "edit.copyMerged", "edit.clear"}) commands_[QLatin1String(id)]->setEnabled(selected);
+    if (!chosenComponents(currentCanvas(), tools_.tool).empty()) commands_[QStringLiteral("edit.copy")]->setEnabled(true);
     if (s && tools_.tool == Tool::Note && s->selectedNote() >= 0) commands_[QStringLiteral("edit.clear")]->setEnabled(true);
     const bool clip = s && QApplication::clipboard()->mimeData() && QApplication::clipboard()->mimeData()->hasImage();
-    commands_[QStringLiteral("edit.paste")]->setEnabled(clip);
-    commands_[QStringLiteral("edit.pasteSpecial.pasteInPlace")]->setEnabled(clip);
+    const bool parts = s && QApplication::clipboard()->mimeData() && QApplication::clipboard()->mimeData()->hasFormat(QLatin1String(kPathMime));
+    commands_[QStringLiteral("view.show.guides")]->setChecked(canvasGuides_ || (artboardGuides_ && !canvasGuidesOnly())); // selon ce qui se voit
+    commands_[QStringLiteral("edit.paste")]->setEnabled(clip || parts);
+    commands_[QStringLiteral("edit.pasteSpecial.pasteInPlace")]->setEnabled(clip || parts);
     // Coller dedans et dehors demandent une sélection
     commands_[QStringLiteral("edit.pasteSpecial.pasteInto")]->setEnabled(clip && s && s->doc().hasSelection());
     commands_[QStringLiteral("edit.pasteSpecial.pasteOutside")]->setEnabled(clip && s && s->doc().hasSelection());
@@ -6857,23 +7920,30 @@ void MainWindow::updateActions()
                                "layer.layerStyle.innerGlow", "layer.layerStyle.satin", "layer.layerStyle.colorOverlay", "layer.layerStyle.gradientOverlay",
                                "layer.layerStyle.patternOverlay", "layer.layerStyle.outerGlow", "layer.layerStyle.dropShadow"})
             commands_[QLatin1String(id)]->setEnabled(styleable);
+        // Les effets que le calque a (même éteints) sont cochés dans le menu et sous le bouton fx (PhotoCraft)
+        for (const auto& [id, kind] : kStyleCommands) {
+            QAction* a = commands_[QLatin1String(id)];
+            a->setCheckable(true);
+            a->setChecked(styled && std::any_of(l->style->items.begin(), l->style->items.end(), [k = kind](const img::Effect& e) { return e.kind == k; }));
+        }
         commands_[QStringLiteral("layer.layerStyle.copyLayerStyle")]->setEnabled(styleable);
         commands_[QStringLiteral("layer.layerStyle.pasteLayerStyle")]->setEnabled(styleable && styleClipboard_.has_value());
         commands_[QStringLiteral("layer.layerStyle.clear")]->setEnabled(styled);
         commands_[QStringLiteral("layer.layerStyle.scaleEffects")]->setEnabled(styled);
         commands_[QStringLiteral("layer.rasterize.layerStyle")]->setEnabled(styled && l->hasPixels() && !l->text);
         commands_[QStringLiteral("layer.layerStyle.createLayer")]->setEnabled(styled && l->style->enabled && !l->group);
-        commands_[QStringLiteral("layer.layerStyle.globalLight")]->setEnabled(s != nullptr);
+        commands_[QStringLiteral("layer.layerStyle.globalLight")]->setEnabled(!currentCanvas() || (s && (s->doc().layerCount() > 1 || !s->doc().hasBackground())));
         stylesPanel_->setStyleable(styleable);
         commands_[QStringLiteral("select.saveSelection")]->setEnabled(s && s->doc().hasSelection());
         commands_[QStringLiteral("layer.copyCSS")]->setEnabled(s && img::canCopyCss(s->doc()));
+        commands_[QStringLiteral("layer.copySvg")]->setEnabled(s && img::canCopyCss(s->doc()));
         {
             // Rechercher et remplacer du texte : grisé quand tout le texte du document est verrouillé (PhotoCraft)
             bool anyText = false, editable = false;
             for (int i = 0; s && i < s->doc().layerCount(); ++i)
                 if (const img::Layer& l = s->doc().layer(i); l.text) {
                     anyText = true;
-                    editable = editable || !(l.locks & img::LockAll);
+                    editable = editable || !(l.allLocks() & img::LockAll);
                 }
             commands_[QStringLiteral("edit.findAndReplaceText")]->setEnabled(s && (!anyText || editable));
         }
@@ -6885,11 +7955,13 @@ void MainWindow::updateActions()
         commands_[QStringLiteral("layer.selectLinkedLayers")]->setEnabled(s && s->doc().activeLayer() && s->doc().activeLayer()->link);
         commands_[QStringLiteral("layer.hideLayers")]->setText(s && s->selectedLayersHidden() ? tr("Afficher les calques") : tr("Masquer les calques"));
         commands_[QStringLiteral("edit.stroke")]->setEnabled(s && s->canStroke());
+        // Grisés quand un masque de fusion est la cible (PhotoCraft #18232)
+        for (const char* id : {"edit.defineBrushPreset", "edit.definePattern"}) commands_[QLatin1String(id)]->setEnabled(s && !s->editingMask());
         commands_[QStringLiteral("select.transformSelection")]->setEnabled(s && s->doc().hasSelection() && !s->isTransforming());
         for (const char* id : {"filter.render.flame", "filter.render.pictureFrame", "filter.render.tree"})
             commands_[QLatin1String(id)]->setEnabled(s && !s->isTransforming());
         for (const char* id : {"layer.combineShapes.unite", "layer.combineShapes.subtractFrontShape", "layer.combineShapes.intersectShapeAreas",
-                               "layer.combineShapes.excludeOverlappingShapes", "layer.combineShapes.mergeShapeComponents"})
+                               "layer.combineShapes.excludeOverlappingShapes"})
             commands_[QLatin1String(id)]->setEnabled(s && !s->isTransforming() && s->canCombineShapes());
         {
             bool histories = false;
@@ -6901,7 +7973,7 @@ void MainWindow::updateActions()
             commands_[QStringLiteral("edit.purge.all")]->setEnabled(histories || canPurgeClipboard());
         }
         commands_[QStringLiteral("layer.delete.hiddenLayers")]->setEnabled(s && s->hasHiddenLayers());
-        commands_[QStringLiteral("image.applyImage")]->setEnabled(s && s->doc().activeLayer() && s->doc().activeLayer()->hasPixels() && !s->doc().activeLayer()->group);
+        commands_[QStringLiteral("image.applyImage")]->setEnabled(s && s->doc().activeLayer() && (s->grayTarget() || s->doc().activeLayer()->hasPixels()));
         {
             int blocks = 0;
             if (s)
@@ -6914,7 +7986,9 @@ void MainWindow::updateActions()
         // Atténuer : le nom de la dernière opération, comme dans Photoshop (« Atténuer Flou gaussien… »)
         const std::optional<QString> fade = s ? s->fadeable() : std::nullopt;
         commands_[QStringLiteral("edit.fade")]->setEnabled(fade.has_value());
-        commands_[QStringLiteral("file.export.quickExportAsPng")]->setText(tr("Exportation rapide au format %1").arg(prefs_.quickSuffix().toUpper()));
+        commands_[QStringLiteral("file.export.quickExportAsPng")]->setText(
+            tr("Exportation rapide au format %1").arg(prefs_.quickFormat == 0 && prefs_.quickSmaller ? QStringLiteral("PNG-8") : prefs_.quickSuffix().toUpper()) +
+            (prefs_.quickAskLocation ? QStringLiteral("…") : QString())); // des points quand une boîte s'ouvre
         commands_[QStringLiteral("edit.fade")]->setText(fade ? tr("Atténuer %1…").arg(*fade) : tr("Atténuer…"));
         // Mode Masque : la commande est cochée, le bouton de la barre d'outils aussi
         QAction* quick = commands_[QStringLiteral("select.editInQuickMaskMode")];
@@ -6972,7 +8046,24 @@ void MainWindow::updateActions()
                            "image.adjustments.shadowsHighlights", "image.adjustments.colorLookup",
                            "image.adjustments.replaceColor", "image.adjustments.matchColor"})
         commands_[QLatin1String(id)]->setEnabled(s && s->canAdjust());
-    commands_[QStringLiteral("image.adjustments.hdrToning")]->setEnabled(s && !s->doc().hasSelection());
+    for (const char* id : {"image.adjustments.hueSaturation", "image.adjustments.colorLookup", "image.adjustments.channelMixer", "image.adjustments.brightnessContrast"})
+        commands_[QLatin1String(id)]->setEnabled(s && s->canAdjustHidden(QLatin1String(id) == QLatin1String("image.adjustments.brightnessContrast")));
+    {
+        // Refus de PhotoCraft selon le mode (une couche alpha se règle dans tous)
+        using enum img::ColorMode;
+        const img::PixelFormat f = s ? s->doc().color.format : img::PixelFormat{};
+        const auto refuse = [&](const char* id, std::initializer_list<img::ColorMode> modes) {
+            if (std::find(modes.begin(), modes.end(), f.mode) != modes.end()) commands_[QLatin1String(id)]->setEnabled(false);
+        };
+        if (s && s->alphaTarget() < 0) {
+            if (f.sample != img::SampleType::F32) refuse("image.adjustments.hueSaturation", {Grayscale});
+            refuse("image.adjustments.hueSaturation", {Multichannel});
+        }
+        refuse("image.adjustments.channelMixer", {Grayscale, Lab, Indexed, Multichannel});
+        refuse("image.adjustments.colorLookup", {Grayscale, Indexed, Multichannel, Cmyk, Lab});
+        commands_[QStringLiteral("image.adjustments.hdrToning")]->setEnabled(s && !s->doc().hasSelection());
+        refuse("image.adjustments.hdrToning", {Cmyk, Lab, Indexed});
+    }
     // Filtres : sur des pixels modifiables, comme les réglages
     const bool smartTarget = s && s->smartFilterTarget(); // objet dynamique : les filtres deviennent des filtres dynamiques
     for (const char* id : {"filter.blur.average", "filter.blur.blur", "filter.blur.blurMore", "filter.blur.boxBlur", "filter.stylize.oilPaint", "filter.stylize.extrude", "filter.noise.reduceNoise", "filter.render.lensFlare", "filter.blur.shapeBlur", "filter.render.lightingEffects", "filter.blur.lensBlur", "filter.distort.displace", "filter.blurGallery.fieldBlur", "filter.blurGallery.irisBlur", "filter.blurGallery.tiltShift", "filter.blurGallery.pathBlur", "filter.blurGallery.spinBlur",
@@ -6989,10 +8080,10 @@ void MainWindow::updateActions()
                            "filter.pixelate.crystallize", "filter.pixelate.pointillize", "filter.pixelate.mezzotint",
                            "filter.pixelate.colorHalftone", "filter.distort.shear", "filter.distort.zigZag",
                            "filter.blur.smartBlur", "filter.sharpen.smartSharpen", "filter.render.fibers", "filter.stylize.tiles"})
-        commands_[QLatin1String(id)]->setEnabled(s && (s->canAdjust() || (smartTarget && smartFilterAllowed(QLatin1String(id)))));
+        commands_[QLatin1String(id)]->setEnabled(s && (s->canAdjust() || filterTakesText(QLatin1String(id)) || (smartTarget && smartFilterAllowed(QLatin1String(id)))));
     commands_[QStringLiteral("filter.lastFilter")]->setEnabled(
         s && lastFilter_ &&
-        (smartTarget ? lastFilter_->name == lastFilterName_ && smartFilterAllowed(lastFilterCommand_) : s->canAdjust(lastFilter_->layerCopy)));
+        (filterTakesText(QStringLiteral("filter.lastFilter")) ? true : smartTarget ? lastFilter_->name == lastFilterName_ && smartFilterAllowed(lastFilterCommand_) : s->canAdjust(lastFilter_->layerCopy)));
     for (QAction* a : pluginActions_) a->setEnabled(s && s->canAdjust(a->property("layerCopy").toBool()));
     {
         const img::Layer* active = s ? s->doc().activeLayer() : nullptr;
@@ -7010,10 +8101,10 @@ void MainWindow::updateActions()
         commands_[QStringLiteral("layer.smartObjects.convertToSmartObject")]->setEnabled(active);
         commands_[QStringLiteral("filter.convertForSmartFilters")]->setEnabled(active && !sm);
         commands_[QStringLiteral("layer.layerContentOptions")]->setEnabled(active && (active->adjustment || active->fill));
-        commands_[QStringLiteral("layer.maskAllObjects")]->setEnabled(active && !(active->locks & img::LockAll));
+        commands_[QStringLiteral("layer.maskAllObjects")]->setEnabled(active && !(active->allLocks() & img::LockAll));
         {
             // Calque › Filtre dynamique : les libellés suivent l'état, comme dans Photoshop
-            const bool filtered = sm && !sm->filters.empty() && !(active->locks & img::LockAll);
+            const bool filtered = sm && !sm->filters.empty() && !(active->allLocks() & img::LockAll);
             const bool mask = filtered && sm->filterMask;
             QAction* all = commands_[QStringLiteral("layer.smartFilter.disableSmartFilters")];
             all->setEnabled(filtered);
@@ -7042,7 +8133,7 @@ void MainWindow::updateActions()
                                    "layer.smartObjects.stackMode.standardDeviation", "layer.smartObjects.stackMode.summation",
                                    "layer.smartObjects.stackMode.variance"}) {
                 QAction* a = commands_[QLatin1String(id)];
-                a->setEnabled(sm);
+                a->setEnabled(sm && s->doc().selectedLayers().size() == 1); // un seul calque (PhotoCraft)
                 a->setChecked(sm && (mode < 0 ? !sm->stackMode : sm->stackMode && static_cast<int>(*sm->stackMode) == mode));
                 ++mode;
             }
@@ -7054,13 +8145,16 @@ void MainWindow::updateActions()
         commands_[QStringLiteral("type.convertToParagraphText")]->setEnabled(text && !text->box);
         commands_[QStringLiteral("type.convertToPointText")]->setEnabled(text && text->box);
         commands_[QStringLiteral("type.warpText")]->setEnabled(text);
-        // Polices manquantes : grisé s'il n'y en a pas, comme dans Photoshop
-        const bool missing = !missingFonts(s).isEmpty();
-        commands_[QStringLiteral("type.replaceAllMissingFonts")]->setEnabled(missing);
-        commands_[QStringLiteral("type.resolveMissingFonts")]->setEnabled(missing);
+        // Polices manquantes : sans effet s'il n'y en a pas, mais jamais grisé (PhotoCraft)
+        commands_[QStringLiteral("type.replaceAllMissingFonts")]->setEnabled(s);
+        commands_[QStringLiteral("type.resolveMissingFonts")]->setEnabled(s);
         commands_[QStringLiteral("type.saveDefaultTypeStyles")]->setEnabled(s);
         commands_[QStringLiteral("type.loadDefaultTypeStyles")]->setEnabled(s && defaultTextStyles().has_value());
-        for (QToolButton* b : optionsBar_->findChildren<QToolButton*>(QStringLiteral("textWarp"))) b->setEnabled(text || (currentCanvas() && currentCanvas()->isEditingText()));
+        if (characterPanel_) characterPanel_->setTarget(text, currentCanvas() && currentCanvas()->isEditingText());
+        // Texte déformé et orientation : sur un calque de texte ou le texte en cours
+        for (const char* name : {"textWarp", "textOrientation"})
+            for (QToolButton* b : optionsBar_->findChildren<QToolButton*>(QLatin1String(name)))
+                b->setEnabled(text || (currentCanvas() && currentCanvas()->isEditingText()));
         // Affichage › Format des pixels : le préréglage du document actif ; Correction grisée pour des pixels carrés
         {
             CanvasWidget* c = currentCanvas();
@@ -7069,6 +8163,10 @@ void MainWindow::updateActions()
                 a->setCheckable(true);
                 a->setEnabled(c);
                 a->setChecked(c && std::abs(c->pixelAspect() - ratio) < 1e-4);
+            }
+            for (QAction* a : pixelAspectActions_) {
+                a->setEnabled(c);
+                a->setChecked(c && std::abs(c->pixelAspect() - a->data().toDouble()) < 1e-4);
             }
             commands_[QStringLiteral("view.pixelAspectRatio.custom")]->setEnabled(c);
             static const char* proofIds[] = {"view.proofSetup.workingCmyk", "view.proofSetup.workingCyanPlate", "view.proofSetup.workingMagentaPlate",
@@ -7080,6 +8178,14 @@ void MainWindow::updateActions()
                 a->setCheckable(true);
                 a->setEnabled(c);
                 a->setChecked(c && static_cast<size_t>(c->proofKind()) == k);
+            }
+            updateColorActions();
+            // Un document Bitmap ne prend ni filtre ni réglage, sauf Négatif (PhotoCraft)
+            if (c && c->session()->doc().color.format.mode == img::ColorMode::Bitmap) {
+                for (auto it = commands_.cbegin(); it != commands_.cend(); ++it)
+                    if ((it.key().startsWith(QLatin1String("filter.")) || it.key().startsWith(QLatin1String("image.adjustments."))) && it.key() != QLatin1String("image.adjustments.invert"))
+                        it.value()->setEnabled(false);
+                for (QAction* a : pluginActions_) a->setEnabled(false);
             }
             QAction* proofOn = commands_[QStringLiteral("view.proofColors")];
             proofOn->setCheckable(true);
@@ -7162,19 +8268,16 @@ void MainWindow::updateActions()
     // Plans de travail et cadres (conditions de PhotoCraft)
     {
         const img::Document* d = s ? &s->doc() : nullptr;
-        bool freeLayers = d != nullptr, unframed = d != nullptr, boards = false;
+        bool unframed = d != nullptr, boards = false;
         if (d) {
             const std::vector<int> blocks = d->selectedBlocks();
-            freeLayers = unframed = !blocks.empty();
-            for (int k : blocks) {
-                freeLayers = freeLayers && img::artboardOf(*d, k) < 0 && !d->layer(k).background;
-                unframed = unframed && img::frameOf(*d, k) < 0 && !d->layer(k).artboard;
-            }
+            unframed = !blocks.empty();
+            for (int k : blocks) unframed = unframed && img::frameOf(*d, k) < 0 && !d->layer(k).artboard;
             for (const img::Layer& l : d->layers()) boards = boards || l.artboard;
         }
         commands_[QStringLiteral("layer.new.artboard")]->setEnabled(d);
-        commands_[QStringLiteral("layer.new.artboardFromGroup")]->setEnabled(layer && layer->group && !layer->artboard && !layer->frame);
-        commands_[QStringLiteral("layer.new.artboardFromLayers")]->setEnabled(freeLayers);
+        commands_[QStringLiteral("layer.new.artboardFromGroup")]->setEnabled(d && img::canMakeArtboardFromGroup(*d));
+        commands_[QStringLiteral("layer.new.artboardFromLayers")]->setEnabled(d && img::canMakeArtboardFromLayers(*d));
         commands_[QStringLiteral("layer.new.frameFromLayers")]->setEnabled(unframed);
         commands_[QStringLiteral("layer.frame.convert")]->setEnabled(layer && (layer->shape || layer->text) && d && img::frameOf(*d, d->active()) < 0);
         commands_[QStringLiteral("view.show.artboardNames")]->setEnabled(boards);
@@ -7198,7 +8301,7 @@ void MainWindow::updateActions()
         commands_[QLatin1String(id)]->setEnabled(layer && !vmask && !layer->group);
     commands_[QStringLiteral("layer.vectorMask.currentPath")]->setEnabled(layer && !vmask && !layer->group && s->activePath() >= 0);
     commands_[QStringLiteral("layer.vectorMask.delete")]->setEnabled(vmask && !shape);
-    commands_[QStringLiteral("edit.defineCustomShape")]->setEnabled(s && s->pathAt(s->activePath()) && !s->pathAt(s->activePath())->empty());
+    updateDefineShape();
     commands_[QStringLiteral("layer.vectorMask.enabled")]->setEnabled(vmask && !shape);
     commands_[QStringLiteral("layer.vectorMask.linked")]->setEnabled(vmask);
     commands_[QStringLiteral("layer.vectorMask.enabled")]->setText(vmask && layer->vmask->enabled ? tr("Désactiver le masque vectoriel")
@@ -7269,19 +8372,30 @@ void MainWindow::updateTabTitle(CanvasWidget* canvas)
     if (zoom.endsWith(QLocale().decimalPoint() + QLatin1Char('0'))) zoom.chop(2);
     // Comme dans Photoshop : « (Calque 1, RVB/8) », ou « (Calque 1, Masque de fusion/8) » quand le masque est la cible
     // Couche ciblée dans le panneau Couches : « (Alpha 1/8) », « (Calque 1, Rouge/8) »
-    QString target = s->editingMask() ? tr("Masque de fusion") : tr("RVB");
-    const uint8_t colors = s->colorTarget();
-    if (colors == 1) target = tr("Rouge");
-    else if (colors == 2) target = tr("Vert");
-    else if (colors == 4) target = tr("Bleu");
-    else if (colors == 3) target = tr("RV");
-    else if (colors == 5) target = tr("RB");
-    else if (colors == 6) target = tr("VB");
+    const img::DocumentColor& color = s->doc().color;
+    const int bits = img::sampleBytes(color.format.sample) * 8;
+    QString target = s->editingMask() ? tr("Masque de fusion") : QString();
+    if (s->alphaTarget() < 0 && !s->allColorsTargeted()) { // une couche : son nom ; plusieurs : leurs initiales
+        const QStringList names = colorChannelNames(s->doc().color.format.mode);
+        QStringList some;
+        for (int c = 0; c < names.size(); ++c)
+            if (s->colorTarget() & 1 << c) some << names[c];
+        if (some.size() == 1) target = some[0];
+        else {
+            target.clear();
+            for (const QString& n : some) target += n.left(1).toUpper();
+        }
+    }
+    // « RVB/8 » ; « RVB/8* » : le profil du document n'est pas l'espace de travail
+    if (color.format.mode == img::ColorMode::Multichannel && target.isEmpty() && !s->doc().channels.empty()) target = QString::fromStdString(s->doc().channels.front().name);
+    const bool mask = s->editingMask();
+    target = target.isEmpty() ? colorui::modeAndDepth(color) : QStringLiteral("%1/%2").arg(target).arg(bits);
+    if (!mask && color.format.mode == img::ColorMode::Rgb && color.format.sample != img::SampleType::F32 && img::differsFromWorking(color)) target += QLatin1Char('*');
     const QString modified = s->isModified() ? QStringLiteral(" *") : QString();
     if (const int k = s->alphaTarget(); k >= 0)
-        area_->setTitle(canvas, tr("%1 @ %2 % (%3/8)%4").arg(s->title(), zoom, QString::fromStdString(s->doc().channels[static_cast<size_t>(k)].name), modified), s->path());
+        area_->setTitle(canvas, tr("%1 @ %2 % (%3/%4)%5").arg(s->title(), zoom, QString::fromStdString(s->doc().channels[static_cast<size_t>(k)].name)).arg(bits).arg(modified), s->path());
     else
-        area_->setTitle(canvas, tr("%1 @ %2 % (%3, %4/8)%5").arg(s->title(), zoom, layer ? QString::fromStdString(layer->name) : QString(), target, modified), s->path());
+        area_->setTitle(canvas, tr("%1 @ %2 % (%3, %4)%5").arg(s->title(), zoom, layer ? QString::fromStdString(layer->name) : QString(), target, modified), s->path());
     if (canvas == currentCanvas()) updateWindowTitle();
 }
 
@@ -7318,18 +8432,19 @@ QString MainWindow::statusInfoText() const
     CanvasWidget* c = currentCanvas();
     if (!c) return QString();
     const img::Document& d = c->session()->doc();
-    const double flat = static_cast<double>(d.width()) * d.height() * 3; // RVB 8 bits, aplati
+    const double sample = img::sampleBytes(d.color.format.sample), colors = d.color.format.mode == img::ColorMode::Indexed ? 1 : d.color.format.colors();
+    const double flat = static_cast<double>(d.width()) * d.height() * colors * sample; // aplati
     double layered = 0;
     // Avec les calques : le contenu de chacun dans le document (RVB pour l'arrière-plan, RVBA sinon) et ses masques
     for (int i = 0; i < d.layerCount(); ++i) {
         const img::Layer& l = d.layer(i);
         const img::Rect b = l.bounds().intersected(d.bounds()); // les tuiles du calque (sans parcourir ses pixels)
-        layered += static_cast<double>(b.w) * b.h * (l.background ? 3 : 4);
+        layered += static_cast<double>(b.w) * b.h * (l.background ? colors : colors + 1) * sample;
         if (l.mask) layered += static_cast<double>(d.width()) * d.height();
     }
     switch (statusInfo_) {
     case StatusInfo::DocumentSizes: return tr("Doc : %1/%2").arg(psBytes(flat), psBytes(std::max(flat, layered)));
-    case StatusInfo::DocumentProfile: return tr("Non marqué (RVB/8)");
+    case StatusInfo::DocumentProfile: return QStringLiteral("%1 (%2)").arg(d.color.profile ? QString::fromStdString(d.color.profile->description()) : tr("Non marqué"), colorui::modeAndDepth(d.color));
     case StatusInfo::DocumentDimensions:
         return tr("%1 px x %2 px (%3 ppp)").arg(d.width()).arg(d.height()).arg(QLocale().toString(d.resolution, 'f', d.resolution == std::floor(d.resolution) ? 0 : 2));
     case StatusInfo::MeasurementScale: {
@@ -7404,10 +8519,21 @@ void MainWindow::dragEnterEvent(QDragEnterEvent* e)
     if (e->mimeData()->hasUrls()) e->acceptProposedAction();
 }
 
+QStringList MainWindow::inNameOrder(QStringList files)
+{
+    QCollator order;
+    order.setNumericMode(true);
+    order.setCaseSensitivity(Qt::CaseInsensitive);
+    std::ranges::stable_sort(files, [&](const QString& a, const QString& b) { return order.compare(QFileInfo(a).fileName(), QFileInfo(b).fileName()) < 0; });
+    return files;
+}
+
 void MainWindow::dropEvent(QDropEvent* e)
 {
+    QStringList files;
     for (const QUrl& url : e->mimeData()->urls())
-        if (url.isLocalFile()) openFile(url.toLocalFile());
+        if (url.isLocalFile()) files << url.toLocalFile();
+    for (const QString& file : inNameOrder(files)) openFile(file);
     e->acceptProposedAction();
 }
 
@@ -7422,6 +8548,29 @@ void MainWindow::addRecent(const QString& path)
     list.prepend(full);
     while (list.size() > prefs_.recentFiles) list.removeLast();
     settings.setValue(QStringLiteral("files/recent"), list);
+}
+
+void MainWindow::fillPixelAspectMenu()
+{
+    // Les formats enregistrés, après les préréglages : « Nom (facteur) »
+    QMenu* menu = nullptr;
+    for (QObject* o : commands_.value(QStringLiteral("view.pixelAspectRatio.custom"))->associatedObjects())
+        if (auto* m = qobject_cast<QMenu*>(o)) menu = m;
+    if (!menu) return;
+    qDeleteAll(pixelAspectActions_);
+    pixelAspectActions_.clear();
+    const QVariantMap saved = QSettings().value(QStringLiteral("view/pixelAspects")).toMap();
+    if (!saved.isEmpty()) pixelAspectActions_ << menu->addSeparator();
+    for (auto it = saved.begin(); it != saved.end(); ++it) {
+        const double ratio = it.value().toDouble();
+        QAction* a = menu->addAction(QStringLiteral("%1 (%2)").arg(it.key(), QLocale().toString(ratio, 'g', 6)), this, [this, ratio] {
+            if (CanvasWidget* c = currentCanvas()) c->setPixelAspect(ratio, aspectCorrection_);
+            updateActions();
+        });
+        a->setCheckable(true);
+        a->setData(ratio);
+        pixelAspectActions_ << a;
+    }
 }
 
 void MainWindow::fillRecentMenu()
@@ -7487,7 +8636,7 @@ bool MainWindow::exportPathsToIllustrator(int choice, const QString& file)
     } else if (choice == 2 + static_cast<int>(d.paths.size()) && layerPath) {
         paths.push_back(layerPath);
     }
-    const std::string text = img::pathsToIllustrator(paths, s->title().toStdString(), d.width(), d.height(), d.resolution);
+    const std::string text = img::pathsToIllustrator(paths, QFileInfo(file).fileName().toStdString(), d.width(), d.height(), d.resolution);
     QFile f(file);
     if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate)) return false;
     return f.write(text.data(), static_cast<qint64>(text.size())) == static_cast<qint64>(text.size());
@@ -7504,10 +8653,35 @@ bool MainWindow::exportColorLookup(const QString& file, int gridPoints, const QS
     return f.write(text.data(), static_cast<qint64>(text.size())) == static_cast<qint64>(text.size());
 }
 
+void MainWindow::rebuildToolShortcuts()
+{
+    qDeleteAll(toolShortcuts_);
+    toolShortcuts_.clear();
+    QSet<char> keys;
+    for (const auto& group : toolGroups())
+        for (Tool t : group)
+            if (toolInfo(t).done && toolKey(t)) keys.insert(toolKey(t));
+    // Une touche qu'une autre commande tient déjà lui reste (Maj + F : mode d'affichage)
+    const auto taken = [this](const QKeySequence& k) {
+        return std::any_of(done_.cbegin(), done_.cend(), [&](const QString& id) { return commands_.value(id) && commands_.value(id)->shortcut() == k; });
+    };
+    for (char key : std::as_const(keys)) {
+        if (!fixedLetterCommand(key).isEmpty()) continue;
+        for (const bool shift : {false, true}) {
+            const QKeySequence k((shift ? QStringLiteral("Shift+") : QString()) + QLatin1Char(key));
+            if (taken(k)) continue;
+            auto* sc = new QShortcut(k, this);
+            connect(sc, &QShortcut::activated, this, [this, key, shift] { toolBox_->selectByKey(key, shift); });
+            toolShortcuts_.push_back(sc);
+        }
+    }
+}
+
 void MainWindow::setToolbarLayout(const ToolbarLayout& layout)
 {
     layout.save();
     toolBox_->setToolbarLayout(layout);
+    rebuildToolShortcuts();
 }
 
 QStringList MainWindow::stackModeNames()
@@ -7538,7 +8712,7 @@ std::function<bool(img::Document&, QString&)> MainWindow::processorAction(const 
     };
 }
 
-int MainWindow::runBatch(const BatchSettings& st, QStringList* errorsOut)
+int MainWindow::runBatch(const BatchSettings& st, QStringList* errorsOut, bool interactive)
 {
     if (!actionsPanel_ || st.set < 0 || st.set >= static_cast<int>(actionsPanel_->sets().size())) return 0;
     if (st.action < 0 || st.action >= static_cast<int>(actionsPanel_->sets()[static_cast<size_t>(st.set)].actions.size())) return 0;
@@ -7572,14 +8746,31 @@ int MainWindow::runBatch(const BatchSettings& st, QStringList* errorsOut)
         return st.overrideSave && st.destination != BatchSettings::Destination::None &&
                (id == QLatin1String("file.saveAs") || id == QLatin1String("file.saveACopy") || id == QLatin1String("file.save"));
     };
-    actionsPanel_->askContinue = [&](const QString& message) {
-        errors << QStringLiteral("%1 : %2").arg(current, message);
-        if (!st.logErrors) stopped = true;
-        return st.logErrors;
+    // Arrêter pour les erreurs : Photoshop demande s'il continue avec le fichier suivant, puis confirme l'arrêt
+    // (PhotoCraft d42b6ead46, 6de55939d0) ; sans la boîte (appel direct), la première erreur arrête
+    const auto stops = [&](const QString& message) {
+        if (!interactive) return true;
+        const auto ask = [&](const QString& text, const QString& detail, bool stopByDefault) {
+            QMessageBox box(QMessageBox::Warning, tr("Traitement par lots"), text, QMessageBox::NoButton, this);
+            box.setInformativeText(detail);
+            QPushButton* go = box.addButton(tr("Continuer"), QMessageBox::AcceptRole);
+            QPushButton* stop = box.addButton(tr("Arrêter"), QMessageBox::RejectRole);
+            box.setDefaultButton(stopByDefault ? stop : go);
+            box.setEscapeButton(stop);
+            box.exec();
+            return box.clickedButton() != go;
+        };
+        return ask(message, current, false) && ask(tr("Une commande a été annulée ou arrêtée pendant le traitement par lots. Continuer avec le fichier suivant ou arrêter ?"), QString(), true);
     };
     const auto fail = [&](const QString& message) {
         errors << QStringLiteral("%1 : %2").arg(current, message);
-        if (!st.logErrors) stopped = true;
+        if (!st.logErrors && !stopped) stopped = stops(message);
+    };
+    bool stepFailed = false;
+    actionsPanel_->askContinue = [&](const QString& message) {
+        fail(message);
+        stepFailed = !st.logErrors;
+        return st.logErrors;
     };
     // Fermer sans question : le document est enregistré, ou laissé tel quel par le traitement
     const auto closeQuietly = [this](CanvasWidget* c) {
@@ -7588,7 +8779,8 @@ int MainWindow::runBatch(const BatchSettings& st, QStringList* errorsOut)
     const QDate today = QDate::currentDate();
     int serial = st.startSerial, done = 0;
     QSet<QString> writable;
-    for (const QByteArray& f : QImageWriter::supportedImageFormats()) writable.insert(QString::fromLatin1(f).toLower());
+    for (const QString& f : imageio::writableSuffixes()) writable.insert(f);
+    writable << QStringLiteral("psd") << QStringLiteral("psb");
     for (Item& item : items) {
         if (stopped) break;
         CanvasWidget* c = item.canvas;
@@ -7605,7 +8797,12 @@ int MainWindow::runBatch(const BatchSettings& st, QStringList* errorsOut)
             c = addCanvas(session);
         }
         tabs_->setCurrentIndex(area_->indexOf(c));
+        stepFailed = false;
         if (!actionsPanel_->playAction(st.set, st.action) && stopped) break;
+        if (stepFailed) { // « Continuer » : le fichier en échec n'est pas enregistré ; un document déjà ouvert garde son onglet
+            if (!item.canvas) closeQuietly(c);
+            continue;
+        }
         if (st.destination == BatchSettings::Destination::SaveAndClose) {
             QString why;
             const QString path = c->session()->path();
@@ -7624,7 +8821,7 @@ int MainWindow::runBatch(const BatchSettings& st, QStringList* errorsOut)
             QString why;
             if (!QDir().mkpath(st.outputDir) || !writeFile(c, QDir(st.outputDir).filePath(name), true, &why))
                 fail(why.isEmpty() ? tr("le dossier de destination n'a pas pu être créé") : why);
-            else closeQuietly(c);
+            else if (!item.path.isEmpty()) closeQuietly(c); // un document jamais enregistré reste ouvert (PhotoCraft)
         }
         ++done;
     }
@@ -7725,7 +8922,10 @@ void MainWindow::loadFilesIntoStackDialog(bool statistics)
     auto* browse = new QPushButton(tr("Parcourir…"));
     auto* remove = new QPushButton(tr("Supprimer"));
     auto* opened = new QPushButton(tr("Ajouter les fichiers ouverts"));
-    for (QPushButton* b : {browse, remove, opened}) side->addWidget(b);
+    auto* sort = new QPushButton(tr("Trier par nom"));
+    opened->setObjectName(QStringLiteral("stackAddOpen"));
+    sort->setObjectName(QStringLiteral("stackSort"));
+    for (QPushButton* b : {browse, remove, opened, sort}) side->addWidget(b);
     side->addStretch();
     row->addLayout(side);
     main->addLayout(row, 1);
@@ -7753,18 +8953,39 @@ void MainWindow::loadFilesIntoStackDialog(bool statistics)
             const QString folder = QFileDialog::getExistingDirectory(&dlg, tr("Choisir un dossier"), dir);
             if (folder.isEmpty()) return;
             QStringList patterns;
-            for (const QByteArray& f : QImageReader::supportedImageFormats()) patterns << QStringLiteral("*.") + QString::fromLatin1(f);
+            patterns << psdfiles::patterns();
+            for (const QString& f : imageio::readableSuffixes()) patterns << QStringLiteral("*.") + f;
             patterns << QStringLiteral("*.") + QLatin1String(kNativeSuffix);
             for (const QFileInfo& f : QDir(folder).entryInfoList(patterns, QDir::Files, QDir::Name)) add(f.absoluteFilePath());
         } else {
-            for (const QString& f : QFileDialog::getOpenFileNames(&dlg, tr("Ouvrir"), dir)) add(f);
+            // Les fichiers qui ne sont pas des images sont écartés, s'il reste au moins une image (PhotoCraft)
+            QStringList files = QFileDialog::getOpenFileNames(&dlg, tr("Ouvrir"), dir), images;
+            const QStringList formats = imageio::readableSuffixes();
+            for (const QString& f : files)
+                if (const QString ext = QFileInfo(f).suffix().toLower(); ext == QLatin1String(kNativeSuffix) || psdfiles::isSuffix(ext) || formats.contains(ext)) images << f;
+            for (const QString& f : images.isEmpty() ? files : images) add(f);
         }
     });
     QObject::connect(remove, &QPushButton::clicked, &dlg, [list] { qDeleteAll(list->selectedItems()); });
     QObject::connect(opened, &QPushButton::clicked, &dlg, [&] {
+        // Seulement les documents enregistrés et inchangés depuis ; un message s'il en reste d'autres (PhotoCraft)
+        bool left = false;
         for (int t = 0; t < tabs_->count(); ++t)
-            if (auto* c = canvasAt(t); c && !c->session()->path().isEmpty()) add(c->session()->path());
+            if (auto* c = canvasAt(t)) {
+                if (c->session()->path().isEmpty() || c->session()->isModified()) left = true;
+                else add(c->session()->path());
+            }
+        if (left) QMessageBox::information(&dlg, tr("Imagine"), tr("Les documents doivent être enregistrés avant de pouvoir être fusionnés."));
     });
+    QObject::connect(sort, &QPushButton::clicked, &dlg, [list] { list->sortItems(); });
+    // OK et Trier par nom attendent des fichiers dans la liste
+    const auto refresh = [=] {
+        buttons->button(QDialogButtonBox::Ok)->setEnabled(list->count() > 0);
+        sort->setEnabled(list->count() > 1);
+    };
+    QObject::connect(list->model(), &QAbstractItemModel::rowsInserted, &dlg, refresh);
+    QObject::connect(list->model(), &QAbstractItemModel::rowsRemoved, &dlg, refresh);
+    refresh();
     QObject::connect(buttons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
     QObject::connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
     dlg.resize(560, 380);
@@ -7961,13 +9182,7 @@ std::vector<MainWindow::ContextItem> MainWindow::layerContextItems(int i, int pa
         sep();
         cmd("layer.layerStyle.blendingOptions");
         sep();
-        const std::pair<const char*, img::FxKind> kinds[] = {
-            {"layer.layerStyle.bevelEmboss", img::FxKind::BevelEmboss},       {"layer.layerStyle.stroke", img::FxKind::Stroke},
-            {"layer.layerStyle.innerShadow", img::FxKind::InnerShadow},       {"layer.layerStyle.innerGlow", img::FxKind::InnerGlow},
-            {"layer.layerStyle.satin", img::FxKind::Satin},                   {"layer.layerStyle.colorOverlay", img::FxKind::ColorOverlay},
-            {"layer.layerStyle.gradientOverlay", img::FxKind::GradientOverlay}, {"layer.layerStyle.patternOverlay", img::FxKind::PatternOverlay},
-            {"layer.layerStyle.outerGlow", img::FxKind::OuterGlow},           {"layer.layerStyle.dropShadow", img::FxKind::DropShadow}};
-        for (const auto& [id, kind] : kinds) {
+        for (const auto& [id, kind] : kStyleCommands) {
             const bool has = l.style && std::any_of(l.style->items.begin(), l.style->items.end(), [kind](const img::Effect& e) { return e.kind == kind; });
             v.push_back({QLatin1String(id), QString(), {}, true, has ? 1 : 0});
         }
@@ -7995,7 +9210,7 @@ std::vector<MainWindow::ContextItem> MainWindow::layerContextItems(int i, int pa
     };
     if (multi ? selectionHasGroup : l.group) {
         const bool empty = !multi && d.childrenOf(i).empty();
-        const bool locked = !multi && (l.locks & img::LockAll);
+        const bool locked = !multi && (l.allLocks() & img::LockAll);
         greyed(tr("Nettoyage du calque"));
         sep();
         cmd("layer.new.layer");
@@ -8044,8 +9259,8 @@ std::vector<MainWindow::ContextItem> MainWindow::layerContextItems(int i, int pa
             cmd("layer.layerStyle.clear");
             sep();
         }
-        greyed(tr("Copier le SVG"));
         if (multi || (!empty && l.visible)) cmd("layer.copyCSS");
+        cmd("layer.copySvg");
         return v;
     }
     // Ligne d'un calque (ou de plusieurs calques sans groupe)
@@ -8091,8 +9306,8 @@ std::vector<MainWindow::ContextItem> MainWindow::layerContextItems(int i, int pa
         cmd("layer.smartObjects.newSmartObjectViaCopy");
         cmd("layer.smartObjects.editContents");
         cmd("layer.smartObjects.resetTransform");
-        cmd("layer.smartObjects.replaceContents");
         cmd("layer.smartObjects.relinkToFile");
+        cmd("layer.smartObjects.replaceContents");
         cmd("layer.smartObjects.exportContents");
         cmd(l.smart->linkedPath.empty() ? "layer.smartObjects.convertToLinked" : "layer.smartObjects.convertToEmbedded");
         cmd("layer.smartObjects.convertToLayers");
@@ -8140,7 +9355,221 @@ std::vector<MainWindow::ContextItem> MainWindow::layerContextItems(int i, int pa
     return v;
 }
 
+// Lignes communes aux menus du texte : lissage, Faux gras et Faux italique
+void MainWindow::textStyleItems(std::vector<ContextItem>& v, CanvasWidget* canvas, bool stylesFirst)
+{
+    const auto antialias = [&] {
+        for (const char* id : {"none", "sharp", "crisp", "strong", "smooth", "windowsLcd", "windows"}) {
+            const QAction* a = commands_.value(QStringLiteral("type.antiAlias.") + QLatin1String(id));
+            v.push_back({QString(), a->text(), [this, id] { commands_[QStringLiteral("type.antiAlias.") + QLatin1String(id)]->trigger(); }, true, 0});
+        }
+        const size_t first = v.size() - 7;
+        v[first + static_cast<size_t>(tools_.text.antialias)].checked = 1;
+    };
+    const auto styles = [&] {
+        for (const auto& [label, bit] : {std::pair{tr("Faux gras"), img::CharStyle::FauxBold}, {tr("Faux italique"), img::CharStyle::FauxItalic}})
+            v.push_back({QString(), label, [this, canvas, bit] {
+                             if (canvas->isEditingText()) return canvas->toggleTextStyle(bit);
+                             tools_.text.styles ^= bit;
+                             applyTextOptions();
+                         },
+                         true, tools_.text.styles & bit ? 1 : 0});
+    };
+    if (stylesFirst) styles();
+    else antialias();
+    v.push_back({});
+    if (stylesFirst) antialias();
+    else styles();
+}
+
+// Clic droit pendant la saisie d'un texte (PhotoCraft) ; les commandes du calque entier valident d'abord le texte
+std::vector<MainWindow::ContextItem> MainWindow::textContextItems(CanvasWidget* canvas)
+{
+    std::vector<ContextItem> v;
+    const bool mask = ToolState::typeMaskTool(tools_.tool);
+    const auto [anchor, caret] = canvas->textSelection();
+    const bool selected = anchor != caret;
+    const QMimeData* clip = QApplication::clipboard()->mimeData();
+    const auto sep = [&] { v.push_back({}); };
+    const auto onLayer = [&](const char* id) {
+        QAction* a = commands_[QLatin1String(id)];
+        v.push_back({QString(), a->text(), [canvas, a] {
+                         canvas->commitText();
+                         if (a->isEnabled()) a->trigger();
+                     },
+                     !mask});
+    };
+    const ContextItem all{QString(), tr("Tout sélectionner"), [canvas] { canvas->selectAllText(); }, !canvas->editedText().isEmpty()};
+    if (mask) {
+        v.push_back({QString(), tr("Annuler"), [canvas] { canvas->textUndo(); }});
+    } else {
+        v.push_back(all);
+    }
+    sep();
+    v.push_back({QString(), tr("Couper"), [canvas] { canvas->copyText(true); }, selected});
+    v.push_back({QString(), tr("Copier"), [canvas] { canvas->copyText(false); }, selected});
+    v.push_back({QString(), tr("Coller"), [canvas] { canvas->pasteStyledText(); }, clip && clip->hasText()});
+    if (mask) v.push_back(all);
+    else v.push_back({QString(), tr("Effacer"), [canvas] { canvas->deleteSelectedText(); }, selected});
+    sep();
+    v.push_back({QStringLiteral("edit.checkSpelling"), QString()});
+    onLayer("edit.findAndReplaceText");
+    sep();
+    textStyleItems(v, canvas, mask);
+    sep();
+    const bool box = !mask && canvas->session()->doc().activeLayer() && canvas->session()->doc().activeLayer()->text && canvas->session()->doc().activeLayer()->text->box;
+    if (mask || !box) onLayer("type.convertToParagraphText");
+    if (mask || box) onLayer("type.convertToPointText");
+    if (!mask) sep();
+    onLayer("type.warpText");
+    return v;
+}
+
+// Clic droit des outils Texte sur un texte validé : il devient le calque actif
+std::vector<MainWindow::ContextItem> MainWindow::textLayerContextItems(CanvasWidget* canvas, int layer)
+{
+    Session* s = canvas->session();
+    const std::vector<int> chosen = s->doc().selectedLayers();
+    if (layer != s->doc().active() && std::find(chosen.begin(), chosen.end(), layer) == chosen.end()) s->setActiveLayer(layer);
+    updateActions();
+    std::vector<ContextItem> v;
+    const auto cmd = [&](const char* id) { v.push_back({QLatin1String(id), QString()}); };
+    const auto sep = [&] { v.push_back({}); };
+    v.push_back({QString(), tr("Modifier le texte…"), [canvas, layer] { canvas->editTextLayer(layer); }});
+    sep();
+    cmd("edit.checkSpelling");
+    cmd("edit.findAndReplaceText");
+    sep();
+    cmd("type.rasterizeTypeLayer");
+    cmd("type.createWorkPath");
+    cmd("type.convertToShape");
+    sep();
+    cmd("type.orientation.horizontal");
+    cmd("type.orientation.vertical");
+    sep();
+    textStyleItems(v, canvas, false);
+    sep();
+    cmd(s->doc().layer(layer).text->box ? "type.convertToPointText" : "type.convertToParagraphText");
+    sep();
+    cmd("type.warpText");
+    sep();
+    v.push_back({QStringLiteral("layer.layerStyle.blendingOptions"), tr("Style de calque…")});
+    return v;
+}
+
 // Menu du clic droit dans l'image : celui de Photoshop pour l'outil actif
+// Fin des menus des outils de tracé et de forme (PhotoCraft) : les quatre opérations, le remplissage et le contour des
+// calques de forme, Isoler les calques
+void MainWindow::addShapeRows(std::vector<ContextItem>& v)
+{
+    Session* s = currentSession();
+    const img::Document& d = s->doc();
+    const img::Layer* l = d.activeLayer();
+    const bool shape = l && l->shape && l->vmask;
+    const bool combine = s->canCombineShapes(false) || (shape && d.selectedLayers().size() <= 1 && l->vmask->path.subpaths.size() > 1);
+    const auto op = [&](img::PathOp o, const QString& label) {
+        v.push_back({QString(), label, [s, o, label] { s->combineShapes(o, label); }, combine});
+    };
+    op(img::PathOp::Combine, tr("Réunir les formes"));
+    op(img::PathOp::Subtract, tr("Soustraire la forme du premier plan"));
+    op(img::PathOp::Intersect, tr("Réunir les formes au niveau du chevauchement"));
+    op(img::PathOp::Exclude, tr("Soustraire les formes au niveau du chevauchement"));
+    v.push_back({});
+    const int at = d.active();
+    const bool free = shape && !(l->locks & (img::LockPixels | img::LockAll));
+    v.push_back({QString(), tr("Copier le remplissage"), [this, s, at] { fillClipboard_ = s->doc().layer(at).fill; }, shape && l->fill});
+    v.push_back({QString(), tr("Copier le contour complet"), [this, s, at] { strokeClipboard_ = s->doc().layer(at).stroke; }, shape && l->stroke});
+    v.push_back({});
+    v.push_back({QString(), tr("Coller le remplissage"), [this, s, at] {
+                     s->setLayerFill(at, *fillClipboard_);
+                     s->commit(tr("Coller le remplissage"));
+                 },
+                 free && l->fill && fillClipboard_});
+    v.push_back({QString(), tr("Coller le contour complet"), [this, s, at] { s->setShapeStroke(at, strokeClipboard_); }, free && strokeClipboard_});
+    v.push_back({});
+    v.push_back({QStringLiteral("select.isolateLayers"), {}});
+}
+
+// Menu du clic droit des outils de tracé
+std::vector<MainWindow::ContextItem> MainWindow::pathContextItems(QPointF docPos)
+{
+    CanvasWidget* canvas = currentCanvas();
+    Session* s = canvas->session();
+    const img::Layer* l = s->doc().activeLayer();
+    const img::Path* path = s->pathAt(s->activePath());
+    const bool has = path && !path->empty();
+    const bool pixels = l && l->hasPixels() && !l->text && !l->shape && !l->group;
+    std::vector<ContextItem> v;
+    const Tool tool = tools_.tool;
+    // Outils de points : d'abord le point ou le segment sous le pointeur
+    if (const std::optional<bool> remove = canvas->pointRowAt(docPos))
+        v.push_back({QString(), *remove ? tr("Supprimer le point d'ancrage") : tr("Ajouter un point d'ancrage"), [canvas, docPos] { canvas->editPointAt(docPos); }}), v.push_back({});
+    v.push_back({QStringLiteral("layer.vectorMask.currentPath"), tr("Créer un masque vectoriel")});
+    v.push_back({QString(), tr("Supprimer le tracé"), [this] { pathAction(PathsPanel::Action::Delete, false); }, s->activePath() >= 0});
+    v.push_back({});
+    v.push_back({QStringLiteral("edit.defineCustomShape"), {}});
+    v.push_back({});
+    v.push_back({QString(), tr("Créer une sélection…"), [this] { pathAction(PathsPanel::Action::Selection, true); }, has});
+    v.push_back({QStringLiteral("view.newGuidesFromShape"), {}});
+    const std::vector<int> subs = tool == Tool::PathSelection ? canvas->selectedComponents() : std::vector<int>();
+    const bool one = subs.size() == 1;
+    v.push_back({QString(), subs.empty() ? tr("Remplir le tracé…") : one ? tr("Remplir le sous-tracé…") : tr("Remplir les sous-tracés…"),
+                 [this, subs] { pathAction(PathsPanel::Action::Fill, true, subs); }, has && pixels});
+    v.push_back({QString(), subs.empty() ? tr("Contourner le tracé…") : one ? tr("Contourner le sous-tracé…") : tr("Contourner les sous-tracés…"),
+                 [this, subs] { pathAction(PathsPanel::Action::Stroke, true, subs); }, has && pixels});
+    v.push_back({});
+    // Le calque de forme se transforme avec son tracé ; un tracé seul n'a pas encore de transformation
+    v.push_back({QString(), path ? tr("Transformation libre du tracé") : tr("Transformation manuelle"), [this] { commands_[QStringLiteral("edit.freeTransform")]->trigger(); },
+                 has && s->activePath() == Session::kLayerPath && l->shape && commands_[QStringLiteral("edit.freeTransform")]->isEnabled()});
+    v.push_back({});
+    addShapeRows(v);
+    return v;
+}
+
+// Menu du clic droit des outils Trait, Rectangle, Triangle, Polygone et Étoile : en mode Forme sur un calque de pixels
+// ou de forme, et pour trois d'entre eux en mode Tracé sur le tracé de travail
+std::vector<MainWindow::ContextItem> MainWindow::shapeContextItems(QPointF docPos)
+{
+    CanvasWidget* canvas = currentCanvas();
+    Session* s = canvas->session();
+    const img::Layer* l = s->doc().activeLayer();
+    const Tool tool = tools_.tool;
+    if (!l) return {};
+    const bool pixels = l->hasPixels() && !l->text && !l->shape && !l->group;
+    const int active = s->activePath();
+    const bool asPath = tools_.shape.mode == ToolState::ShapeMode::Path;
+    if (tools_.shape.mode == ToolState::ShapeMode::Shape) {
+        if (!pixels && !l->shape) return {};
+        if (tool == Tool::Rectangle && canvas->shapeLayerAt(docPos) >= 0) return {};
+    } else if (!asPath || !pixels || active < 0 || !s->paths()[static_cast<size_t>(active)].work || tool == Tool::Line || tool == Tool::Star) {
+        return {};
+    }
+    const img::Path* path = s->pathAt(active);
+    const bool has = path && !path->empty(), polygonPath = asPath && tool == Tool::Polygon;
+    std::vector<ContextItem> v;
+    const auto cmd = [&](const char* id, const QString& label = QString()) { v.push_back({QLatin1String(id), label}); };
+    const auto sep = [&] { v.push_back({}); };
+    if (polygonPath) v.push_back({QString(), commands_[QStringLiteral("edit.defineCustomShape")]->text(), {}, false});
+    else cmd("edit.defineCustomShape");
+    sep();
+    cmd("layer.layerStyle.blendingOptions");
+    sep();
+    v.push_back({QString(), tr("Créer une sélection…"), [this] { pathAction(PathsPanel::Action::Selection, true); }, has});
+    cmd("view.newGuidesFromShape");
+    v.push_back({QString(), polygonPath ? tr("Remplir le sous-tracé…") : tr("Remplir le tracé…"), [this] { pathAction(PathsPanel::Action::Fill, true); }, has && pixels && !polygonPath});
+    v.push_back({QString(), polygonPath ? tr("Contourner le sous-tracé…") : tr("Contourner le tracé…"), [this] { pathAction(PathsPanel::Action::Stroke, true); }, has && pixels && !polygonPath});
+    sep();
+    cmd("layer.rasterize.layer", tr("Pixelliser le calque"));
+    cmd("layer.rasterize.layerStyle", tr("Pixelliser le style de calque"));
+    cmd("layer.rasterize.vectorMask", tr("Pixelliser le masque vectoriel"));
+    sep();
+    if (path && !l->shape) v.push_back({QString(), tr("Transformation libre du tracé"), {}, false});
+    else cmd("edit.freeTransform", path ? tr("Transformation libre du tracé") : QString());
+    sep();
+    addShapeRows(v);
+    return v;
+}
+
 std::vector<MainWindow::ContextItem> MainWindow::canvasContextItems(QPointF docPos)
 {
     CanvasWidget* canvas = currentCanvas();
@@ -8152,6 +9581,9 @@ std::vector<MainWindow::ContextItem> MainWindow::canvasContextItems(QPointF docP
     const auto cmd = [&](const char* id, const QString& label = QString()) { v.push_back({QLatin1String(id), label}); };
     const auto sep = [&] { v.push_back({}); };
     const Tool tool = tools_.tool;
+    if (canvas->isEditingText()) return textContextItems(canvas);
+    if (tool == Tool::Type || tool == Tool::VerticalType)
+        if (const int i = canvas->textLayerUnder(docPos); i >= 0) return textLayerContextItems(canvas, i);
     if (canvas->isTransforming()) { // transformation en cours : les modes et les rotations
         cmd("edit.transform.scale", tr("Homothétie"));
         cmd("edit.transform.rotate", tr("Rotation"));
@@ -8167,13 +9599,30 @@ std::vector<MainWindow::ContextItem> MainWindow::canvasContextItems(QPointF docP
         sep();
         v.push_back({QString(), tr("Rotation de 180°"), [this] { commands_[QStringLiteral("edit.transform.rotate180")]->trigger(); },
                      commands_.contains(QStringLiteral("edit.transform.rotate180"))});
-        v.push_back({QString(), tr("Rotation de 90° horaire"), [this] { commands_[QStringLiteral("edit.transform.rotate90CW")]->trigger(); },
-                     commands_.contains(QStringLiteral("edit.transform.rotate90CW"))});
-        v.push_back({QString(), tr("Rotation de 90° antihoraire"), [this] { commands_[QStringLiteral("edit.transform.rotate90CCW")]->trigger(); },
-                     commands_.contains(QStringLiteral("edit.transform.rotate90CCW"))});
+        v.push_back({QString(), tr("Rotation de 90° horaire"), [this] { commands_[QStringLiteral("edit.transform.rotate90Cw")]->trigger(); },
+                     commands_.contains(QStringLiteral("edit.transform.rotate90Cw"))});
+        v.push_back({QString(), tr("Rotation de 90° antihoraire"), [this] { commands_[QStringLiteral("edit.transform.rotate90Ccw")]->trigger(); },
+                     commands_.contains(QStringLiteral("edit.transform.rotate90Ccw"))});
         sep();
         cmd("edit.transform.flipHorizontal", tr("Symétrie axe horizontal"));
         cmd("edit.transform.flipVertical", tr("Symétrie axe vertical"));
+        return v;
+    }
+    if (pasteboardMenuAt(docPos)) {
+        if (tool == Tool::Move) {
+            const bool bar = commands_[QStringLiteral("window.panel.contextualTaskBar")]->isChecked();
+            cmd("window.panel.contextualTaskBar", bar ? tr("Masquer la barre des tâches contextuelle") : tr("Afficher la barre des tâches contextuelle"));
+            sep();
+        }
+        const size_t slot = static_cast<size_t>(pasteboardSlot(s));
+        const QString names[6] = {tr("Par défaut"), tr("Noir"), tr("Gris foncé"), tr("Gris moyen"), tr("Gris clair"), tr("Personnalisée")};
+        for (int i = 0; i < 6; ++i) v.push_back({QString(), names[i], [this, i] { setPasteboardChoice(i); }, true, prefs_.pasteboard[slot] == i ? 1 : 0});
+        v.push_back({QString(), tr("Choisir une couleur personnalisée…"), [this, slot] {
+                         const QColor c = ColorPickerDialog::getColor(prefs_.pasteboardCustom[slot], this, tr("Sélecteur de couleurs (couleur de la zone de travail)"));
+                         if (!c.isValid()) return;
+                         prefs_.pasteboardCustom[slot] = c;
+                         setPasteboardChoice(5);
+                     }});
         return v;
     }
     // Outil Échantillonnage de couleur sur un point : Supprimer, puis son mode d'affichage (Photoshop)
@@ -8216,10 +9665,32 @@ std::vector<MainWindow::ContextItem> MainWindow::canvasContextItems(QPointF docP
                      !d.notes.empty()});
         return v;
     }
+    if (ToolState::pathTool(tool)) return pathContextItems(docPos);
     switch (tool) {
+    case Tool::Line: case Tool::Rectangle: case Tool::Triangle: case Tool::Polygon: case Tool::Star: return shapeContextItems(docPos);
     case Tool::RectMarquee: case Tool::EllipseMarquee: case Tool::SingleRowMarquee: case Tool::SingleColumnMarquee:
     case Tool::Lasso: case Tool::PolygonLasso: case Tool::MagneticLasso: case Tool::ObjectSelection: case Tool::QuickSelection:
-    case Tool::MagicWand: case Tool::SelectionBrush: {
+    case Tool::MagicWand: case Tool::SelectionBrush: case Tool::Type: {
+        if (d.selection().empty() && tool == Tool::Type) { // hors d'un texte : le menu du calque
+            cmd("layer.layerStyle.blendingOptions");
+            sep();
+            cmd("layer.duplicate");
+            cmd("layer.delete", tr("Supprimer le calque"));
+            cmd("layer.new.groupFromLayers");
+            sep();
+            cmd("layer.smartObjects.convertToSmartObject");
+            cmd("layer.smartObjects.convertToLayers");
+            sep();
+            cmd("layer.rasterize.layer", tr("Pixelliser le calque"));
+            cmd("layer.rasterize.layerStyle", tr("Pixelliser le style de calque"));
+            sep();
+            cmd("edit.freeTransform");
+            sep();
+            cmd("select.colorRange");
+            cmd("select.loadSelection");
+            cmd("select.reselect");
+            return v;
+        }
         if (d.selection().empty()) { // sans sélection
             cmd("select.all");
             cmd("select.reselect");
@@ -8249,7 +9720,8 @@ std::vector<MainWindow::ContextItem> MainWindow::canvasContextItems(QPointF docP
         cmd("layer.new.layerViaCut");
         cmd("layer.new.layer");
         sep();
-        cmd("edit.freeTransform");
+        if (tool == Tool::Type && d.activeLayer() && d.activeLayer()->text) v.push_back({QString(), tr("Transformation manuelle"), {}, false}); // grisée, comme dans PhotoCraft
+        else cmd("edit.freeTransform");
         cmd("select.transformSelection");
         sep();
         cmd("edit.fill");
@@ -8310,21 +9782,45 @@ std::vector<MainWindow::ContextItem> MainWindow::tabContextItems()
     return v;
 }
 
-bool MainWindow::packageTo(CanvasWidget* canvas, const QString& dir)
+bool MainWindow::packageTo(CanvasWidget* canvas, const QString& dir, bool replace)
 {
     if (!canvas) return false;
     Session* s = canvas->session();
     const QString name = s->path().isEmpty() ? s->title() : QFileInfo(s->path()).completeBaseName();
     QDir base(dir);
-    // Un dossier qui n'existe pas encore : « nom », sinon « nom 2 », « nom 3 »…
-    QString folder = name;
-    for (int n = 2; base.exists(folder); ++n) folder = QStringLiteral("%1 %2").arg(name).arg(n);
-    if (!base.mkpath(folder + QStringLiteral("/Links"))) {
-        QMessageBox::warning(this, tr("Assemblage impossible"), tr("Le dossier « %1 » n'a pas pu être créé.").arg(base.filePath(folder)));
+    const QString folder = base.filePath(name);
+    const QFileInfo old(folder);
+    if (old.exists() || old.isSymLink()) {
+        if (!old.isDir() || old.isSymLink()) {
+            QMessageBox::warning(this, tr("Assemblage impossible"), tr("« %1 » existe et n'est pas un dossier d'assemblage.").arg(folder));
+            return false;
+        }
+        if (!replace && QMessageBox::question(this, tr("Assemblage"), tr("Le dossier d'assemblage « %1 » existe déjà. Le remplacer ?").arg(folder), QMessageBox::Yes | QMessageBox::Cancel) != QMessageBox::Yes)
+            return false;
+    }
+    // L'assemblage se fait à côté, puis prend la place de l'ancien dossier une fois complet : un échec laisse l'ancien intact, et
+    // un document ouvert depuis cet assemblage garde ses fichiers liés le temps de la copie (PhotoCraft 594e680104, 521653b40b)
+    QTemporaryDir build(base.filePath(QStringLiteral(".assemblage-XXXXXX")));
+    const QString newFolder = build.filePath(QStringLiteral("nouveau")), finalLinks = folder + QStringLiteral("/Links");
+    if (!build.isValid() || !base.mkpath(newFolder + QStringLiteral("/Links"))) {
+        QMessageBox::warning(this, tr("Assemblage impossible"), tr("Le dossier « %1 » n'a pas pu être créé.").arg(folder));
         return false;
     }
     // Les fichiers des objets liés sont copiés dans Links ; le document assemblé est lié à ces copies
-    const QDir links(base.filePath(folder + QStringLiteral("/Links")));
+    const QDir links(newFolder + QStringLiteral("/Links"));
+    // Noms uniques sans tenir compte de la casse ; un fichier déjà dans le dossier Links remplacé garde son nom
+    QHash<QString, QString> taken; // nom en minuscules → fichier d'origine
+    for (const img::Layer& l : s->doc().layers()) {
+        if (!l.smart || l.smart->linkedPath.empty()) continue;
+        const QFileInfo info(QString::fromStdString(l.smart->linkedPath));
+        if (!info.exists() || info.absolutePath() != QFileInfo(finalLinks).absoluteFilePath()) continue;
+        const QString key = info.fileName().toLower();
+        if (taken.contains(key) && taken[key] != info.absoluteFilePath()) {
+            QMessageBox::warning(this, tr("Assemblage impossible"), tr("Le document est lié à « %1 » et « %2 », dont les noms ne diffèrent que par la casse ; liez d'abord l'un d'eux à un autre fichier.").arg(taken[key], info.absoluteFilePath()));
+            return false;
+        }
+        taken.insert(key, info.absoluteFilePath());
+    }
     img::Document doc = s->doc();
     std::map<std::string, std::pair<std::string, int64_t>> copied; // fichier d'origine → copie, date
     std::vector<img::Layer> layers = doc.layers();
@@ -8335,18 +9831,24 @@ bool MainWindow::packageTo(CanvasWidget* canvas, const QString& dir)
         if (it == copied.end()) {
             const QString from = QString::fromStdString(l.smart->linkedPath);
             if (!QFileInfo::exists(from)) continue; // fichier lié manquant : le lien reste tel quel
-            // Deux fichiers de même nom : « nom 2.ext »…
+            // Deux fichiers de même nom : « nom_1.ext »…
             const QFileInfo info(from);
             QString file = info.fileName();
-            for (int n = 2; links.exists(file); ++n)
-                file = QStringLiteral("%1 %2%3").arg(info.completeBaseName()).arg(n).arg(info.suffix().isEmpty() ? QString() : QLatin1Char('.') + info.suffix());
+            const QString origin = info.absoluteFilePath();
+            for (int n = 1; taken.contains(file.toLower()) && taken[file.toLower()] != origin; ++n)
+                file = QStringLiteral("%1_%2%3").arg(info.completeBaseName()).arg(n).arg(info.suffix().isEmpty() ? QString() : QLatin1Char('.') + info.suffix());
+            taken.insert(file.toLower(), origin);
             const QString to = links.filePath(file);
             if (!QFile::copy(from, to)) {
                 QMessageBox::warning(this, tr("Assemblage impossible"), tr("Le fichier lié « %1 » n'a pas pu être copié.").arg(from));
                 return false;
             }
-            it = copied.emplace(l.smart->linkedPath, std::make_pair(to.toStdString(), linkedFileStamp(to))).first;
+            it = copied.emplace(l.smart->linkedPath, std::make_pair((finalLinks + QLatin1Char('/') + file).toStdString(), linkedFileStamp(to))).first;
         }
+        // Un calque nommé d'après son fichier prend le nouveau nom de la copie
+        const std::string before = QFileInfo(QString::fromStdString(l.smart->linkedPath)).completeBaseName().toStdString();
+        const std::string after = QFileInfo(QString::fromStdString(it->second.first)).completeBaseName().toStdString();
+        if (before != after && l.name.starts_with(before)) l.name = after + l.name.substr(before.size());
         auto sm = std::make_shared<img::SmartObject>(*l.smart);
         sm->linkedPath = it->second.first;
         sm->linkedStamp = it->second.second;
@@ -8356,8 +9858,15 @@ bool MainWindow::packageTo(CanvasWidget* canvas, const QString& dir)
     if (relinked) doc.restore(std::move(layers), doc.active(), doc.selection(), false);
     QString error;
     Session packaged(std::move(doc), tr("Assemblage"));
-    if (!packaged.writeNative(base.filePath(folder + QLatin1Char('/') + name + QLatin1Char('.') + QLatin1String(kNativeSuffix)), error)) {
+    if (!packaged.writeNative(newFolder + QLatin1Char('/') + name + QLatin1Char('.') + QLatin1String(kNativeSuffix), error)) {
         QMessageBox::warning(this, tr("Assemblage impossible"), error);
+        return false;
+    }
+    const QString aside = build.filePath(QStringLiteral("ancien")); // supprimé avec le dossier temporaire
+    const bool moved = QFileInfo::exists(folder) && QDir().rename(folder, aside);
+    if (!QDir().rename(newFolder, folder)) {
+        if (moved) QDir().rename(aside, folder);
+        QMessageBox::warning(this, tr("Assemblage impossible"), tr("Le dossier « %1 » n'a pas pu être créé.").arg(folder));
         return false;
     }
     return true;
@@ -8389,7 +9898,7 @@ std::vector<SearchEntry> MainWindow::searchEntries()
             SearchEntry e;
             e.title = toolName(t);
             e.where = tr("Outils");
-            if (info.key) e.shortcut = QString(QLatin1Char(info.key));
+            if (const char key = toolKey(t)) e.shortcut = QString(QLatin1Char(key));
             e.icon = icons::get(QString::fromLatin1(info.icon));
             e.enabled = info.done;
             e.run = [this, t] { setTool(t); };
@@ -8425,10 +9934,21 @@ void MainWindow::applyPreferences()
     img::History::defaultLimit = prefs_.historyStates;
     for (int i = 0; i < tabs_->count(); ++i)
         if (auto* c = canvasAt(i)) c->session()->setHistoryLimit(prefs_.historyStates);
+    if (const Checkerboard checker = Checkerboard::from(prefs_); !(checker == Checkerboard::current)) {
+        Checkerboard::current = checker;
+        for (int i = 0; i < tabs_->count(); ++i)
+            if (auto* c = canvasAt(i)) c->refreshChecker();
+        if (layersPanel_) layersPanel_->refresh();
+    }
+    for (int i = 0; i < tabs_->count(); ++i)
+        if (auto* c = canvasAt(i)) c->setViewColor(gamutLook(c->viewColor()));
     tools_.wheelZooms = prefs_.wheelZooms;
+    toolBox_->shiftKeyForSwitch = prefs_.shiftKeyForTools;
     tools_.animatedZoom = prefs_.animatedZoom;
     tools_.zoomResizesWindows = prefs_.zoomResizesWindows;
     tools_.zoomClickedToCenter = prefs_.zoomClickedToCenter;
+    tools_.textPrefs = {prefs_.textAutoSize, prefs_.textEscCommits, prefs_.textPlaceholder, prefs_.textAlternates};
+    tools_.arrowsRotateTip = prefs_.arrowsRotateTip;
     loadPlugins(); // dossier supplémentaire changé : les modules sont relus
     if (panelIcons_) panelIcons_->setAutoCollapse(prefs_.autoCollapseIconPanels);
     if (!prefs_.showTooltips && !tooltipFilter_) {
@@ -8488,8 +10008,19 @@ void MainWindow::editShortcuts(int tab)
         entries.push_back({id, e.path(), labels_.value(id), defaultKeys_.value(id), keys, a->property(ColorMenu::kHidden).toBool(),
                            a->property(ColorMenu::kColor).toInt()});
     }
+    for (const auto& group : toolGroups())
+        for (Tool t : group) {
+            const auto text = [](char k) { return k ? QString(QLatin1Char(k)) : QString(); };
+            ShortcutEntry e{QStringLiteral("tools.select.%1").arg(static_cast<int>(t)), tr("Outils"), toolName(t), text(toolInfo(t).key), text(toolKey(t))};
+            e.tool = static_cast<int>(t);
+            entries.push_back(e);
+        }
     const auto result = askShortcuts(this, entries, tab);
     if (!result) return;
+    std::map<Tool, char> letters;
+    for (const ShortcutEntry& e : *result)
+        if (e.tool >= 0) letters[static_cast<Tool>(e.tool)] = e.keys.isEmpty() ? 0 : e.keys[0].toLatin1();
+    setToolKeys(letters);
     QSettings settings;
     // Onglet Menus : seules les commandes masquées et colorées sont enregistrées
     QStringList hidden;
@@ -8504,18 +10035,38 @@ void MainWindow::editShortcuts(int tab)
     else settings.setValue(QStringLiteral("menus/colors"), colors);
     applyMenuCustomization();
     for (const ShortcutEntry& e : *result) {
+        if (e.tool >= 0) continue;
         setCommandKeys(e.id, e.keys);
         // Seuls les raccourcis différents de ceux de Photoshop sont enregistrés
         if (e.keys == QKeySequence(e.defaults).toString(QKeySequence::PortableText)) settings.remove(QStringLiteral("shortcuts/") + e.id);
         else settings.setValue(QStringLiteral("shortcuts/") + e.id, e.keys);
+    }
+    setToolbarLayout(toolBox_->toolbarLayout()); // les lettres des outils, leurs menus et leurs info-bulles
+}
+
+void MainWindow::setRulerUnit(int unit)
+{
+    prefs_.rulerUnit = std::clamp(unit, 0, 6);
+    prefs_.save();
+    applyExtras();
+}
+
+void MainWindow::addRulerUnits(QMenu* menu)
+{
+    const QStringList names = Preferences::unitNames();
+    for (int i = 0; i < names.size(); ++i) {
+        QAction* a = menu->addAction(names[i], this, [this, i] { setRulerUnit(i); });
+        a->setCheckable(true);
+        a->setChecked(i == prefs_.rulerUnit);
     }
 }
 
 void MainWindow::rulerChanged()
 {
     CanvasWidget* c = currentCanvas();
+    commands_[QStringLiteral("image.analysis.recordMeasurements")]->setEnabled(canRecordMeasurements());
     if (!c || !c->ruler()) {
-        optionsBar_->setRuler(false, 0, 0, 0, 0, 0, 0, {});
+        optionsBar_->setRuler({});
         return;
     }
     // Comme Photoshop : angle compté depuis l'horizontale, sens antihoraire ; avec le rapporteur, angle entre
@@ -8531,21 +10082,53 @@ void MainWindow::rulerChanged()
         if (angle > 180) angle = 360 - angle;
     }
     // « Utiliser l'échelle de mesure » : longueurs et positions dans les unités logiques du document
-    double f = 1;
-    QString unit = QStringLiteral("px");
-    if (optionsBar_->rulerUsesScale() && c->session()) {
-        const img::MeasurementScale& m = c->session()->doc().scale;
-        f = m.factor();
-        unit = QString::fromStdString(m.units);
+    const img::Document& doc = c->session()->doc();
+    const auto fixed = [](double v, int decimals) {
+        const QString t = QString::number(v, 'f', decimals);
+        return t.toDouble() == 0 ? QString::number(0.0, 'f', decimals) : t; // pas de « -0 »
+    };
+    const auto degrees = [&](double v) { return fixed(v, 1) + QChar(0xB0); };
+    if (optionsBar_->rulerUsesScale()) {
+        const double f = doc.scale.factor();
+        const QString unit = QLatin1Char(' ') + QString::fromStdString(doc.scale.units);
+        const auto scaled = [&](double v) { return fixed(v * f, 2) + unit; };
+        optionsBar_->setRuler({scaled(r.start.x()), scaled(r.start.y()), scaled(dx), scaled(dy), degrees(angle), scaled(std::hypot(dx, dy)), l2 ? scaled(*l2) : QString()});
+        return;
     }
-    if (l2) *l2 *= f;
-    optionsBar_->setRuler(true, r.start.x() * f, r.start.y() * f, dx * f, dy * f, angle, std::hypot(dx, dy) * f, l2, unit);
+    // Sinon dans l'unité des règles ; en pixels quand elles sont cachées
+    static const char* const suffixes[7] = {" px", " in", " cm", " mm", " pt", " pc", " %"};
+    const int u = viewExtras_.rulers ? prefs_.rulerUnit : 0;
+    const auto along = [&](double v, double extent) { return fixed(v / Preferences::unitPixels(u, extent, doc.resolution), Preferences::unitDecimals(u)) + QLatin1String(suffixes[u]); };
+    // Une longueur en biais n'a pas de pourcentage
+    const auto length = [&](double v) {
+        return u == 6 ? QString() : fixed(v / Preferences::unitPixels(u, 0, doc.resolution), u == 0 ? 2 : Preferences::unitDecimals(u)) + QLatin1String(suffixes[u]);
+    };
+    optionsBar_->setRuler({along(r.start.x(), doc.width()), along(r.start.y(), doc.height()), along(dx, doc.width()), along(dy, doc.height()), degrees(angle), length(std::hypot(dx, dy)), l2 ? length(*l2) : QString()});
+}
+
+// Les outils Règle et Compteur enregistrent leurs propres mesures, et le Rectangle de sélection la sélection seule :
+// rien à enregistrer sans elles (règle de PhotoCraft)
+bool MainWindow::canRecordMeasurements() const
+{
+    CanvasWidget* c = currentCanvas();
+    if (!c) return false;
+    const Session* s = c->session();
+    switch (tools_.tool) {
+    case Tool::Ruler: return c->ruler().has_value();
+    case Tool::Count: return s->countTotal() > 0;
+    case Tool::RectMarquee: return s->doc().hasSelection();
+    default: return true;
+    }
 }
 
 bool MainWindow::recordMeasurements()
 {
     Session* s = idleSession();
-    if (!s) return false;
+    if (!s || !canRecordMeasurements()) return false;
+    std::optional<img::MeasureSource> source;
+    if (tools_.tool == Tool::Ruler) source = img::MeasureSource::Ruler;
+    else if (tools_.tool == Tool::Count) source = img::MeasureSource::Count;
+    else if (tools_.tool == Tool::RectMarquee) source = img::MeasureSource::Selection;
     std::optional<img::RulerLine> ruler;
     if (CanvasWidget* c = currentCanvas(); c && c->ruler()) {
         const CanvasWidget::Ruler& r = *c->ruler();
@@ -8553,7 +10136,7 @@ bool MainWindow::recordMeasurements()
         if (r.protractor) ruler->protractor = img::RulerPoint{r.protractor->x(), r.protractor->y()};
     }
     const std::string error = measureLog_.record(s->doc(), s->title().toStdString(),
-                                                 QDateTime::currentDateTime().toString(Qt::ISODate).toStdString(), ruler);
+                                                 QDateTime::currentDateTime().toString(Qt::ISODate).toStdString(), ruler, source);
     if (!error.empty()) {
         QMessageBox::warning(this, tr("Enregistrer les mesures"), QString::fromStdString(error));
         return false;

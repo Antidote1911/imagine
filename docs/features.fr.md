@@ -28,6 +28,11 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   états d'historique, processeur graphique), raccourcis clavier modifiables (Edition › Raccourcis clavier…)
 - Historique (50 états par défaut)
 - Edition › Purger (Annuler, Presse-papiers, Historiques, Tout)
+- Tous les champs en px, %, ° se règlent aussi en glissant : sur leur nom, ou sur la valeur, bouton maintenu (Maj : dix
+  fois plus vite, Alt : dix fois plus fin) ; les bornes et les réglages de départ sont ceux de PhotoCraft
+- Lettres des outils modifiables et partagées dans un groupe ; barres d'outils enregistrées et relues (`.tbr`)
+- Préférences : couleurs et taille du damier de transparence, couleur autour de l'image pour chaque mode d'écran, ouverture
+  des documents en onglets ou en fenêtres flottantes
 
 ## Documents, affichage et navigation
 
@@ -44,9 +49,22 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Affichage › Symétrie axe horizontal : la vue d'un document en miroir, sans changer ses pixels
 - Affichage › Format des pixels : préréglages de Photoshop et facteur personnalisé, avec correction
 - Affichage › Aperçu du motif (le document répété tout autour, les déplacements bouclent aux bords de la zone de travail, règle de PhotoCraft) et Aperçu pixel art (pixels nets à tous les zooms)
-- Affichage › Format d'épreuve et Couleurs d'épreuve (`Ctrl+Y`) : plaques CMJN, RVB Macintosh hérité, daltonisme (protanopie, deutéranopie), par fenêtre (règles de PhotoCraft)
+- Affichage › Format d'épreuve et Couleurs d'épreuve (`Ctrl+Y`) : CMJN de travail ou profil personnalisé, plaques CMJN, RVB Macintosh hérité, daltonisme (protanopie, deutéranopie), par fenêtre (règles de PhotoCraft)
 - Affichage par la carte graphique (OpenGL), image fusionnée calculée par tuiles sur plusieurs cœurs et à
   plusieurs échelles : zoom et défilement fluides sur les grandes images
+
+## Modes de couleur, profondeur et profils
+
+- Image › Mode : Bitmap, Niveaux de gris, Bichromie, Couleurs indexées, RVB, CMJN, Lab et Multicouche ; 8, 16 et 32 bits par
+  couche ; Table des couleurs ; les valeurs exactes sont gardées dans le document, pas seulement une copie RVB
+- Fusion, réglages, transformations, remplissages, dégradés, pinceau, gomme et flous du menu Flou sont calculés dans
+  le mode et la profondeur du document. Les autres filtres et les outils de retouche passent encore par 8 bits : voir
+  [todo.md](../todo.md)
+- Comme dans PhotoCraft, les commandes sans objet dans un mode ou une profondeur sont grisées
+- Profils ICC : Edition › Couleurs (`Ctrl+Maj+K`), Attribuer un profil, Convertir en profil ; questions à l'ouverture quand
+  le profil manque ou diffère ; image affichée par le profil du document et celui de l'écran
+- Affichage › Couleurs non imprimables (`Ctrl+Maj+Y`) et Options d'aperçu 32 bits ; Fichier › Automatisation › Changement de
+  mode conditionnel
 
 ## Règles, repères, mesures et informations
 
@@ -63,6 +81,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   règle : longueur et angle ; comptage), panneau Journal des mesures avec export CSV, Placer le marqueur d'échelle
 - Outil Comptage (`I`) : repères numérotés par groupes, gardés dans le document et l'historique
 - Outil Annotation (`I`) et panneau Annotations : notes avec auteur et couleur, gardées dans le document
+- Règles en sept unités (pixels, pouces, centimètres, millimètres, points, picas, pour cent)
 
 ## Calques et groupes
 
@@ -84,6 +103,10 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Panneau Compositions de calques : visibilité, position et apparence des calques retenues et rétablies, dernier état
   du document, mise à jour par propriété, avertissement des calques supprimés ; Fichier › Exportation › Compositions
   de calques vers fichiers
+- Calque › Dupliquer le calque : nom et document de destination, un ou plusieurs calques
+- Outil Déplacement : un rectangle tiré dans le vide choisit les calques qu'il touche ; Ctrl le prend un instant depuis les
+  autres outils ; les limites du calque s'affichent au survol
+- Les masques d'écrêtage suivent les calques ajoutés, déplacés, associés ou supprimés
 
 ## Masques, fusion et styles de calque
 
@@ -124,6 +147,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   à chaque rendu ; lignes du panneau Calques (masque filtrant, chaque filtre avec son œil, double-clic pour le
   modifier ou modifier ses options de fusion), Calque › Filtre dynamique (désactiver, masque filtrant, Options de
   fusion, effacer), Filtre › Dernier filtre ; enregistrés avec leurs réglages
+- La liste des filtres dynamiques d'un calque se replie dans le panneau Calques
 
 ## Plans de travail, cadres et tranches
 
@@ -134,6 +158,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   tracé sur un calque, il en fait son image découpée par la forme ; glisser dans un cadre déplace son image ;
   Calque › Nouveau › Cadre d'après des calques… et Convertir en cadre
 - Tranches (`C`) : outils Tranche et Sélection de tranche (tracer, choisir, déplacer, redimensionner, ordre, promouvoir, diviser, aligner et répartir, Options de tranche), tranches d'après un calque, Affichage › Verrouiller les tranches et Effacer les tranches ; les tranches sont enregistrées dans les fichiers `.imagine`
+- Cadres : l'image s'ajuste au cadre (remplir le cadre, adapter le cadre au contenu, centrer) ; un calque glissé sur un plan de travail le rejoint
 
 ## Sélections
 
@@ -155,7 +180,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 
 ## Couches et opérations
 
-- Panneau Couches : RVB, Rouge, Vert, Bleu et couches alpha (`Ctrl+2` à `Ctrl+9`), une couche seule ou en surimpression colorée, peinture dans une couche, Mémoriser et Récupérer la sélection, Options de couche
+- Couches de ton direct (Nouvelle couche de ton direct, Fusionner la couche de ton direct), Diviser et Fusionner les couches
+- Panneau Couches : les couches du mode de couleur et les couches alpha (`Ctrl+2` à `Ctrl+9`), une couche seule ou en surimpression colorée, peinture dans une couche, Mémoriser et Récupérer la sélection, Options de couche
 - Image › Appliquer une image et Opérations (nouvelle couche, nouveau document ou sélection)
 
 ## Peinture
@@ -174,7 +200,11 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Motifs : panneau Motifs, Edition › Utiliser comme motif, Remplir et Pot de peinture avec un motif, outil
   Tampon de motif (`S`), source « Motif » du Correcteur, calque de remplissage Motif
 - Panneau Dégradés et sélecteur de dégradé : dégradés prédéfinis en groupes, arrêts de couleur et d'opacité
-- Sélecteur de couleurs de Photoshop (carré et bande pour T, S, L, L, a, b, R, V, B ; champs TSL, Lab, RVB, CMJN et hexadécimal ; Couleurs Web uniquement)
+- Sélecteur de couleurs de Photoshop (carré et bande pour T, S, L, L, a, b, R, V, B ; champs TSL, Lab, RVB, CMJN et hexadécimal ; Couleurs Web uniquement ; alertes de couleur non imprimable ou non Web)
+- Alt + glisser du bouton droit règle la taille et la dureté de la forme ; Maj + Alt + clic droit ouvre un sélecteur de
+  couleurs sur l'image ; Maj tenue montre le segment que tracera le clic
+- Chaque outil retient sa forme prédéfinie ; `,` et `.` passent à la précédente ou à la suivante, ← et → tournent la pointe
+- Pinceau mélangeur : combinaisons toutes prêtes (Sec, Humide, Mouillé…)
 
 ## Retouche
 
@@ -200,13 +230,17 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   Edition › Remplir › Contenu pris en compte, Correcteur localisé (son type par défaut) et outil Pièce
 - Déplacement basé sur le contenu : glisser une sélection ; sa place d'origine est remplie d'après son
   entourage (Déplacer) ou gardée (Etendre)
+- Supprimer : traits en attente, ajouter et soustraire, incrustation réglable, résultat sur un nouveau calque
 
 ## Édition, recadrage et transformation
 
 - Couper, copier, coller (presse-papiers du système), coller en place, coller dedans et dehors, effacer ; remplir, pot de peinture, dégradé
 - Edition › Contour (intérieur, centre ou extérieur, mode et opacité)
 - Edition › Atténuer (opacité et mode du dernier filtre, réglage, remplissage ou trait)
-- Outil Recadrage, taille de l'image, taille de la zone de travail, rogner, tout faire apparaître, rotation et
+- Outil Recadrage : proportions et tailles prédéfinies (et les vôtres), L x H x Résolution, cadre incliné, redressement par
+  une ligne tracée, superpositions (tiers, grille, diagonales, triangle, nombre d'or, spirale d'or), masque réglable, bords
+  remplis d'après le contenu ; Annuler reprend les pas du cadre avant la validation
+- Taille de l'image, taille de la zone de travail, rogner, tout faire apparaître, rotation et
   symétrie de l'image ou d'un calque
 - Outil Correction de perspective par recadrage (`C`) : un cadre tracé ou quatre coins cliqués, chaque coin se déplace, Entrée redresse le quadrilatère
 - Taille de l'image avec résolution, unités physiques et case Rééchantillonnage
@@ -272,7 +306,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 
 ## Texte
 
-- Texte : outils Texte horizontal et vertical et les deux Masques de texte (`T`) : un clic pose un texte de point, un glisser un cadre de paragraphe ; police, style, taille, lissage, alignement et couleur dans la barre d'options et dans la barre des tâches contextuelle qui flotte sous le texte saisi (police, corps, couleur, alignement, texte déformé ; déplacée par sa poignée, position épinglée ou réinitialisée, Fenêtre › Barre des tâches contextuelle) ; Ctrl + Entrée valide, Échap annule ; les calques de texte restent modifiables après une taille d'image ou une transformation ; menu Texte : lissage, orientation, Créer un tracé de travail, Convertir en forme, conversion point/paragraphe, Pixelliser le calque de texte
+- Texte : outils Texte horizontal et vertical et les deux Masques de texte (`T`) : un clic pose un texte de point, un glisser un cadre de paragraphe ; police, style, taille, lissage, alignement et couleur dans la barre d'options et dans la barre des tâches contextuelle qui flotte sous le texte saisi (police, corps, couleur, alignement, texte déformé ; déplacée par sa poignée, position épinglée ou réinitialisée, Fenêtre › Barre des tâches contextuelle) ; Ctrl + Entrée ou Échap valide, Ctrl + . annule ; les calques de texte restent modifiables après une taille d'image ou une transformation ; menu Texte : lissage, orientation, Créer un tracé de travail, Convertir en forme, conversion point/paragraphe, Pixelliser le calque de texte
 - Double-clic sur la vignette d'un calque de texte, ou sur un texte avec l'outil Déplacement, pour le modifier ; barres de défilement du document
 - Panneau Caractère : interlignage, approche, crénage, échelles, décalage de la ligne de base, faux gras et italique, capitales, exposant, indice, souligné, barré
 - Panneau Paragraphe : les sept alignements (justifications comprises), retraits, espace avant et après
@@ -284,6 +318,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Edition › Rechercher et remplacer du texte (tous les calques ou ceux choisis, vers l'avant ou l'arrière, casse, mot entier, accents)
 - Texte › Remplacer et résoudre les polices manquantes, enregistrer et charger les styles de texte par défaut
 - Texte › Taille de l'aperçu de la police : un exemple de chaque police dans la liste des polices
+- Une police, un corps, une couleur ou un style pour chaque plage de caractères d'un même calque
+- Corps automatique, variantes de glyphes proposées sous le caractère choisi, boîte « Taille du texte de paragraphe »
 
 ## Tracés et formes
 
@@ -303,22 +339,33 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Fichier › Automatisation › Planche contact II (dossier, fichiers ou documents ouverts ; légendes en calques de texte ; aplatissement au choix)
 - Fichier › Automatisation › Rogner et redresser les photos (chaque photo d'un scan s'ouvre droite dans son document)
 - Fichier › Automatisation › Correction de l'objectif : corrige un dossier d'images, le profil générique choisi d'après la focale EXIF (règles de PhotoCraft)
+- Panneau Actions : ensemble « Actions par défaut » ; Planche contact II : réglages enregistrés et relus
 
 ## Fichiers, exportation et impression
 
-- Format à calques `.imagine` (calques, positions, masques, sélection)
-- Ouverture des formats lus par Qt ; enregistrement en PNG, JPEG, WebP, TIFF, BMP (image aplatie)
+- Format à calques `.imagine` (calques, positions, masques, sélection, mode de couleur, profondeur et profil)
+- Fichiers Photoshop (PSD et PSB) : ouverts et enregistrés avec leurs calques, groupes, masques, styles, calques de réglage,
+  textes, formes, objets dynamiques, couches et profil
+- Ouverture des formats lus par Qt ; enregistrement en PNG, JPEG, WebP, TIFF, BMP (image aplatie), avec le profil ICC
+- PNG 16 bits ; TIFF en 8, 16 et 32 bits (RVB, niveaux de gris, CMJN, Lab) ; JPEG en niveaux de gris et CMJN ; OpenEXR et
+  Radiance HDR en 32 bits
+- PDF (et fichiers Illustrator `.ai` qui contiennent un PDF) : chaque page devient un plan de travail ; résolution et pages
+  à lire dans Préférences › Gestion des fichiers
+- Enregistrer en PDF : les textes et les formes simples du haut de la pile restent des vecteurs, le texte se sélectionne ;
+  une page par plan de travail
 - Fichier › Ouvrir sous (le format choisi dans la boîte, quelle que soit l'extension) et Fichier › Automatisation › Adapter l'image
 - Fichier › Assemblage (un dossier avec le document et son dossier Links)
 - Fichier › Informations (Élémentaire : titre, auteur, description, mots-clés, copyright ; gardées en XMP dans les PNG)
 - Fichier › Exportation › Exporter sous et Calque › Exporter sous (PNG, JPG, GIF ; taille de l'image et de la zone de travail, Tout mettre à l'échelle avec suffixes)
 - Fichier › Exportation › Préférences d'exportation (format, qualité, emplacement dans un dossier `nom-assets`, métadonnées de l'exportation rapide)
-- Fichier › Exportation › Calques vers fichiers (BMP, JPEG, TIFF, PNG-24 ; calques visibles uniquement, rognage)
-- Fichier › Exportation › Plans de travail vers fichiers (BMP, JPEG, PDF, TIFF, PNG-24) et vers PDF (un document à
-  plusieurs pages ou un par plan, codage ZIP ou JPEG) : zones de chevauchement, arrière-plan, nom du plan dans une
+- Fichier › Exportation › Calques vers fichiers (BMP, JPEG, PDF, PSD, TIFF, PNG-24 ; calques visibles uniquement, rognage)
+- Fichier › Exportation › Plans de travail vers fichiers (BMP, JPEG, PDF, PSD, TIFF, PNG-24) et en PDF (un document à
+  plusieurs pages ou un par plan, ordre des pages inversé, codage ZIP ou JPEG) : zones de chevauchement, arrière-plan, nom du plan dans une
   bordure ; Affichage › Ajuster le plan de travail à l'écran, Afficher › Repères de plan de travail, Effacer les
   repères du plan de travail sélectionné
 - Fichier › Exportation › Tables de correspondance des couleurs (.CUBE, d'après les calques de réglage)
 - Fichier › Exportation › Tracés vers Illustrator (.ai)
 - Calque › Copier CSS (classe, fond, opacité, position, taille et z-index comme les écrit Photoshop)
 - Fichier › Imprimer et Imprimer une copie (position, mise à l'échelle du support, repères de coupe et de montage, étiquettes, émulsion vers le bas, négatif ; imprimante ou PDF)
+- Calque › Copier SVG : le calque ou le groupe en SVG, formes et textes compris
+- PDF : textes à plusieurs styles gardés en vecteurs

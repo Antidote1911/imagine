@@ -6,18 +6,252 @@
 
 namespace img {
 
+namespace {
+
+// Les n premiers caractères (UTF-8 : on ne coupe pas un caractère)
+std::string firstChars(const std::string& s, size_t n)
+{
+    size_t i = 0;
+    for (; i < s.size() && n > 0; --n) {
+        const unsigned char c = static_cast<unsigned char>(s[i]);
+        i += c < 0x80 ? 1 : c < 0xE0 ? 2 : c < 0xF0 ? 3 : 4;
+    }
+    return s.substr(0, i);
+}
+
+constexpr CharPatch::Field kAllFields[] = {CharPatch::Family, CharPatch::FontStyle, CharPatch::Size, CharPatch::Color, CharPatch::Leading, CharPatch::Tracking,
+                                           CharPatch::Kern, CharPatch::HScale, CharPatch::VScale, CharPatch::Shift, CharPatch::Sheet};
+
+bool sameField(const CharStyle& a, const CharStyle& b, CharPatch::Field f)
+{
+    switch (f) {
+    case CharPatch::Family: return a.family == b.family;
+    case CharPatch::FontStyle: return a.style == b.style;
+    case CharPatch::Size: return a.size == b.size;
+    case CharPatch::Color: return a.color == b.color;
+    case CharPatch::Leading: return a.leading == b.leading;
+    case CharPatch::Tracking: return a.tracking == b.tracking;
+    case CharPatch::Kern: return a.kerning == b.kerning && a.kern == b.kern;
+    case CharPatch::HScale: return a.hscale == b.hscale;
+    case CharPatch::VScale: return a.vscale == b.vscale;
+    case CharPatch::Shift: return a.baselineShift == b.baselineShift;
+    case CharPatch::Sheet: return a.charStyle == b.charStyle;
+    }
+    return true;
+}
+
+} // namespace
+
+void CharPatch::apply(CharStyle& to, double scale) const
+{
+    // Une valeur inchangée à l'affichage garde celle du texte, sans l'arrondi des deux conversions
+    const auto back = [scale](float v, float before) { return v == static_cast<float>(before * scale) ? before : static_cast<float>(v / scale); };
+    if (fields & Family) to.family = value.family;
+    if (fields & FontStyle) to.style = value.style;
+    if (fields & Size) to.size = back(value.size, to.size);
+    if (fields & Color) to.color = value.color;
+    if (fields & Leading) to.leading = back(value.leading, to.leading);
+    if (fields & Tracking) to.tracking = value.tracking;
+    if (fields & Kern) {
+        to.kerning = value.kerning;
+        to.kern = value.kern;
+    }
+    if (fields & HScale) to.hscale = value.hscale;
+    if (fields & VScale) to.vscale = value.vscale;
+    if (fields & Shift) to.baselineShift = value.baselineShift;
+    if (fields & Sheet) to.charStyle = value.charStyle;
+    to.styles = static_cast<uint8_t>((to.styles & ~styles) | (value.styles & styles));
+    to.openType = (to.openType & ~openType) | (value.openType & openType);
+    to.stylisticSets = (to.stylisticSets & ~stylisticSets) | (value.stylisticSets & stylisticSets);
+}
+
+CharPatch CharPatch::all(const CharStyle& value)
+{
+    CharPatch p;
+    p.fields = 2 * Sheet - 1;
+    p.styles = 0xff;
+    p.openType = p.stylisticSets = ~0u;
+    p.value = value;
+    return p;
+}
+
+CharPatch CharPatch::between(const CharStyle& before, const CharStyle& after)
+{
+    CharPatch p;
+    for (const Field f : kAllFields)
+        if (!sameField(before, after, f)) p.fields |= f;
+    p.styles = before.styles ^ after.styles;
+    p.openType = before.openType ^ after.openType;
+    p.stylisticSets = before.stylisticSets ^ after.stylisticSets;
+    p.value = after;
+    return p;
+}
+
+void CharPatch::add(const CharPatch& o)
+{
+    o.apply(value);
+    fields |= o.fields;
+    styles |= o.styles;
+    openType |= o.openType;
+    stylisticSets |= o.stylisticSets;
+}
+
+std::vector<CharRun> TextContent::charRuns() const
+{
+    std::vector<CharRun> out{{0, firstStyle()}};
+    for (const CharRun& r : runs)
+        if (r.start > out.back().start && r.start < text.size()) out.push_back(r);
+    return out;
+}
+
+void TextContent::setCharRuns(std::vector<CharRun> all)
+{
+    runs.clear();
+    if (all.empty()) return;
+    firstStyle() = all.front().style;
+    for (size_t i = 1; i < all.size(); ++i) {
+        if (all[i].start >= text.size()) break;
+        if (all[i].style != (runs.empty() ? firstStyle() : runs.back().style)) runs.push_back(std::move(all[i]));
+    }
+}
+
+const CharStyle& TextContent::styleAt(size_t at) const
+{
+    const CharStyle* s = &firstStyle();
+    for (const CharRun& r : runs) {
+        if (r.start > at || r.start >= text.size()) break;
+        s = &r.style;
+    }
+    return *s;
+}
+
+void TextContent::restyle(size_t from, size_t to, const std::function<void(CharStyle&)>& fn)
+{
+    if (text.empty()) {
+        runs.clear();
+        fn(firstStyle());
+        return;
+    }
+    to = std::min(to, text.size());
+    if (from >= to) return;
+    const std::vector<CharRun> old = charRuns();
+    std::vector<CharRun> out;
+    for (size_t i = 0; i < old.size(); ++i) {
+        const size_t a = old[i].start, b = i + 1 < old.size() ? old[i + 1].start : text.size();
+        const size_t ca = std::clamp(from, a, b), cb = std::clamp(to, a, b);
+        if (ca > a) out.push_back(old[i]);
+        if (cb > ca) {
+            out.push_back({ca, old[i].style});
+            fn(out.back().style);
+        }
+        if (b > cb) out.push_back({cb, old[i].style});
+    }
+    setCharRuns(std::move(out));
+}
+
+void TextContent::replaceText(size_t from, size_t to, std::string_view with)
+{
+    from = std::min(from, text.size());
+    to = std::clamp(to, from, text.size());
+    const std::vector<CharRun> old = charRuns();
+    // La plage qui reçoit le nouveau texte
+    const CharStyle host = styleAt(from < to || from == 0 ? from : from - 1);
+    const size_t end = text.size();
+    text.replace(from, to - from, with);
+    std::vector<CharRun> out;
+    for (const CharRun& r : old)
+        if (r.start < from) out.push_back(r);
+    if (!with.empty()) out.push_back({from, host});
+    if (to < end) { // la suite garde ses styles
+        const CharStyle* last = &old.front().style;
+        for (const CharRun& r : old)
+            if (r.start <= to) last = &r.style;
+        out.push_back({from + with.size(), *last});
+        for (const CharRun& r : old)
+            if (r.start > to) out.push_back({r.start - to + from + with.size(), r.style});
+    }
+    if (out.empty()) out.push_back({0, host}); // tout effacé : le style reste pour la frappe suivante
+    out.front().start = 0;
+    setCharRuns(std::move(out));
+}
+
+CharPatch TextContent::mixed(size_t from, size_t to) const
+{
+    CharPatch p;
+    const CharStyle& first = styleAt(from);
+    for (const CharRun& r : runs)
+        if (r.start > from && r.start < std::min(to, text.size())) p.add(CharPatch::between(first, r.style));
+    return p;
+}
+
+void TextContent::takeCharacter(const TextContent& o)
+{
+    const std::string sheet = charStyle;
+    firstStyle() = o.firstStyle();
+    charStyle = sheet;
+    runs.clear();
+    antialias = o.antialias;
+}
+
+void TextContent::takeParagraphChange(const TextContent& before, const TextContent& after)
+{
+    const auto take = [&](auto TextContent::*field) {
+        if (before.*field != after.*field) this->*field = after.*field;
+    };
+    take(&TextContent::align);
+    take(&TextContent::justify);
+    take(&TextContent::indentLeft);
+    take(&TextContent::indentRight);
+    take(&TextContent::indentFirst);
+    take(&TextContent::spaceBefore);
+    take(&TextContent::spaceAfter);
+    take(&TextContent::hyphenate);
+    take(&TextContent::antialias);
+}
+
 std::string TextContent::layerName() const
 {
-    std::string line = text.substr(0, text.find('\n'));
-    // Au plus 30 caractères (UTF-8 : on ne coupe pas un caractère)
-    size_t chars = 0, i = 0;
-    while (i < line.size() && chars < 30) {
-        const unsigned char c = static_cast<unsigned char>(line[i]);
-        i += c < 0x80 ? 1 : c < 0xE0 ? 2 : c < 0xF0 ? 3 : 4;
-        ++chars;
+    std::string all;
+    const std::string forced = "\u2028"; // retour forcé
+    for (size_t at = 0; at <= text.size();) {
+        size_t end = std::min(text.find('\n', at), text.size()), skip = 1;
+        if (const size_t f = text.find(forced, at); f < end) {
+            end = f;
+            skip = forced.size();
+        }
+        const char* blanks = " \t\r";
+        const size_t a = text.find_first_not_of(blanks, at);
+        if (a < end) all += text.substr(a, text.find_last_not_of(blanks, end - 1) + 1 - a);
+        at = end + skip;
     }
-    line = line.substr(0, std::min(i, line.size()));
-    return line;
+    return all.empty() ? "Calque de texte" : firstChars(all, 63);
+}
+
+bool TextContent::namedByText(const std::string& name) const
+{
+    return name == layerName() || name == firstChars(text.substr(0, text.find('\n')), 30);
+}
+
+double TextContent::shownScale() const
+{
+    const double s = std::hypot(m[2], m[3]);
+    return std::isfinite(s) && s > 1e-3 ? s : 1;
+}
+
+void TextContent::showCharacterOf(const TextContent& layer)
+{
+    const double s = layer.shownScale();
+    takeCharacter(layer);
+    size = static_cast<float>(layer.size * s);
+    leading = static_cast<float>(layer.leading * s);
+}
+
+void TextContent::takeShownCharacter(const TextContent& shown)
+{
+    CharPatch p = CharPatch::all(shown);
+    p.fields &= ~CharPatch::Sheet;
+    restyle([&, s = shownScale()](CharStyle& c) { p.apply(c, s); });
+    antialias = shown.antialias;
 }
 
 void TextContent::transform(const std::array<double, 6>& b)
@@ -67,7 +301,11 @@ void putS(std::vector<uint8_t>& o, const std::string& s)
 std::vector<uint8_t> encodeText(const TextContent& t)
 {
     std::vector<uint8_t> o;
-    put32(o, 6); // version (2 : réglages du panneau Caractère à la fin ; 3 : puis ceux du panneau Paragraphe ; 4 : OpenType ; 5 : déformation ; 6 : styles)
+    // version (2 : réglages du panneau Caractère à la fin ; 3 : puis ceux du panneau Paragraphe ; 4 : OpenType ; 5 : déformation ; 6 : styles ;
+    // 7 : crénage manuel et plages). La 7 seulement quand il le faut : un texte d'un seul style reste lisible partout
+    const std::vector<CharRun> all = t.charRuns();
+    const bool ranges = all.size() > 1 || t.kern != 0;
+    put32(o, ranges ? 7 : 6);
     putS(o, t.text);
     putS(o, t.family);
     putS(o, t.style);
@@ -96,6 +334,24 @@ std::vector<uint8_t> encodeText(const TextContent& t)
     for (float v : {t.warpBend, t.warpHDistort, t.warpVDistort}) putF(o, v);
     putS(o, t.charStyle);
     putS(o, t.paraStyle);
+    if (ranges) {
+        put32(o, static_cast<uint32_t>(t.kern));
+        put32(o, static_cast<uint32_t>(all.size() - 1));
+        for (size_t i = 1; i < all.size(); ++i) {
+            const CharStyle& c = all[i].style;
+            put32(o, static_cast<uint32_t>(all[i].start));
+            putS(o, c.family);
+            putS(o, c.style);
+            for (float v : {c.size, c.color[0], c.color[1], c.color[2], c.leading, c.hscale, c.vscale, c.baselineShift}) putF(o, v);
+            put32(o, static_cast<uint32_t>(c.tracking));
+            o.push_back(static_cast<uint8_t>(c.kerning));
+            put32(o, static_cast<uint32_t>(c.kern));
+            o.push_back(c.styles);
+            put32(o, c.openType);
+            put32(o, c.stylisticSets);
+            putS(o, c.charStyle);
+        }
+    }
     return o;
 }
 
@@ -139,7 +395,7 @@ std::optional<TextContent> decodeText(const uint8_t* p, size_t size)
         return s;
     };
     const uint32_t version = u32();
-    if (version < 1 || version > 6) return std::nullopt;
+    if (version < 1 || version > 7) return std::nullopt;
     TextContent t;
     t.text = str();
     t.family = str();
@@ -162,7 +418,6 @@ std::optional<TextContent> decodeText(const uint8_t* p, size_t size)
         t.vscale = std::clamp(f32(), 0.f, 1000.f);
         t.baselineShift = std::clamp(f32(), -10000.f, 10000.f);
         t.styles = u8();
-        if (t.hscale <= 0) t.hscale = 100;
         if (t.vscale <= 0) t.vscale = 100;
     }
     if (version >= 3) {
@@ -183,6 +438,36 @@ std::optional<TextContent> decodeText(const uint8_t* p, size_t size)
     if (version >= 6) {
         t.charStyle = str();
         t.paraStyle = str();
+    }
+    if (version >= 7) {
+        const auto kern = [&] { return std::clamp(static_cast<int32_t>(u32()), -1000, 10000); };
+        t.kern = kern();
+        const uint32_t count = u32();
+        if (!ok || count > static_cast<size_t>(end - p)) return std::nullopt;
+        for (uint32_t i = 0; i < count; ++i) {
+            CharRun r;
+            CharStyle& c = r.style;
+            r.start = u32();
+            c.family = str();
+            c.style = str();
+            c.size = f32();
+            for (float& v : c.color) v = f32();
+            c.leading = std::clamp(f32(), 0.f, 10000.f);
+            c.hscale = std::clamp(f32(), 0.f, 1000.f);
+            c.vscale = std::clamp(f32(), 0.f, 1000.f);
+            if (c.vscale <= 0) c.vscale = 100;
+            c.baselineShift = std::clamp(f32(), -10000.f, 10000.f);
+            c.tracking = kern();
+            c.kerning = static_cast<CharStyle::Kerning>(std::min<uint8_t>(u8(), 2));
+            c.kern = kern();
+            c.styles = u8();
+            c.openType = u32() & 0x1fff;
+            c.stylisticSets = u32() & 0xfffff;
+            c.charStyle = str();
+            const size_t before = t.runs.empty() ? 0 : t.runs.back().start;
+            if (!ok || c.size <= 0 || c.size > 10000 || r.start <= before || r.start >= t.text.size()) return std::nullopt;
+            t.runs.push_back(std::move(r));
+        }
     }
     if (!ok || t.size <= 0 || t.size > 10000) return std::nullopt;
     return t;

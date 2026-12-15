@@ -1,5 +1,6 @@
 #include "layermask.h"
 
+#include "nativepixels.h"
 #include "parallel.h"
 
 #include <algorithm>
@@ -142,6 +143,8 @@ struct Effective {
     Rect area;
     uint8_t def = 255;
     std::vector<uint8_t> v;
+    float exactDef = 1;       // les mêmes, sans l'arrondi à 8 bits (documents 16 et 32 bits)
+    std::vector<float> exact;
 };
 
 std::shared_ptr<const Effective> effectiveMask(const LayerMask& m, Rect canvas)
@@ -165,7 +168,8 @@ std::shared_ptr<const Effective> effectiveMask(const LayerMask& m, Rect canvas)
     e->rev = m.pixels.revision(), e->x = m.x, e->y = m.y, e->density = m.density, e->feather = m.feather, e->outside = m.outside(), e->canvas = canvas;
     const float d = std::clamp(m.density, 0.f, 1.f);
     const auto dens = [d](float v) { return 1.f - d * (1.f - v); };
-    e->def = static_cast<uint8_t>(std::lround(dens(m.outside() / 255.f) * 255.f));
+    e->exactDef = dens(m.outside() / 255.f);
+    e->def = static_cast<uint8_t>(std::lround(e->exactDef * 255.f));
     // Zone où le masque peut différer de sa valeur de dehors : ses tuiles, élargies par le flou, dans la zone de travail
     const float sigma = featherSigma(m.feather);
     BoxPass p;
@@ -187,6 +191,7 @@ std::shared_ptr<const Effective> effectiveMask(const LayerMask& m, Rect canvas)
         e->area = area;
         e->v.resize(plane.size());
         for (size_t i = 0; i < plane.size(); ++i) e->v[i] = static_cast<uint8_t>(std::lround(std::clamp(plane[i], 0.f, 1.f) * 255.f));
+        e->exact = std::move(plane);
     }
     const std::lock_guard<std::mutex> g(lock);
     cache.insert(cache.begin(), e);
@@ -245,12 +250,61 @@ void readEffectiveMaskRow(const LayerMask& mask, Rect canvas, int x, int y, int 
     }
 }
 
+void readEffectiveMaskRow(const LayerMask& mask, Rect canvas, int x, int y, int n, float* out)
+{
+    if (featherSigma(mask.feather) <= 0) {
+        std::vector<uint8_t> row(static_cast<size_t>(std::max(n, 0)));
+        readMaskRow(mask, x, y, n, row.data());
+        const float d = std::clamp(mask.density, 0.f, 1.f);
+        for (int i = 0; i < n; ++i) out[i] = d < 1.f ? 1.f - d * (1.f - row[static_cast<size_t>(i)] / 255.f) : row[static_cast<size_t>(i)] / 255.f;
+        return;
+    }
+    const std::shared_ptr<const Effective> e = effectiveMask(mask, canvas);
+    const Rect& a = e->area;
+    for (int i = 0; i < n; ++i) {
+        const int px = x + i;
+        out[i] = (y >= a.y && y < a.bottom() && px >= a.x && px < a.right()) ? e->exact[static_cast<size_t>(y - a.y) * a.w + (px - a.x)] : e->exactDef;
+    }
+}
+
+namespace {
+// Alpha des pixels exacts du calque × cover(zone du document), par tuile
+void scaleAlpha(Layer& layer, const std::function<std::vector<float>(Rect)>& cover)
+{
+    const std::shared_ptr<const DocumentColor> c = layer.pixels.color();
+    const int n = c->format.channels();
+    std::vector<std::pair<uint64_t, std::vector<float>>> covers;
+    for (const auto& [key, t] : layer.pixels.tiles())
+        covers.emplace_back(key, cover({layer.x + tileKeyX(key) * kTile, layer.y + tileKeyY(key) * kTile, kTile, kTile}));
+    for (const auto& [key, v] : covers) {
+        const Rect tile{tileKeyX(key) * kTile, tileKeyY(key) * kTile, kTile, kTile};
+        mapNativeRows(layer.pixels, *c, tile, [&](float* px, int count, int, int y) {
+            const float* m = v.data() + static_cast<size_t>(y - tile.y) * kTile;
+            for (int x = 0; x < count; ++x, px += n) {
+                px[n - 1] *= m[x];
+                if (px[n - 1] <= 0.f) std::fill_n(px, n, 0.f);
+            }
+            return true;
+        });
+    }
+    layer.pixels.pruneEmpty();
+}
+} // namespace
+
 void applyLayerMask(Layer& layer, Rect canvas)
 {
     if (!layer.mask) return;
     const LayerMask m = std::move(*layer.mask);
     layer.mask.reset();
     if (!m.enabled) return;
+    if (layer.pixels.color()) {
+        scaleAlpha(layer, [&](Rect r) {
+            std::vector<float> v(static_cast<size_t>(r.w) * static_cast<size_t>(r.h));
+            for (int y = 0; y < r.h; ++y) readEffectiveMaskRow(m, canvas, r.x, r.y + y, r.w, v.data() + static_cast<size_t>(y) * static_cast<size_t>(r.w));
+            return v;
+        });
+        return;
+    }
     std::vector<uint8_t> v(kTile);
     std::vector<uint64_t> emptied;
     for (const auto& [key, t] : layer.pixels.tiles()) {
@@ -274,6 +328,10 @@ void applyVectorMask(Layer& layer)
     layer.vmask.reset();
     layer.shape = false;
     if (!m.enabled) return;
+    if (layer.pixels.color()) {
+        scaleAlpha(layer, [&](Rect r) { return vectorMaskCoverageExact(m, r); });
+        return;
+    }
     for (const auto& [key, t] : layer.pixels.tiles()) {
         const int tx = tileKeyX(key), ty = tileKeyY(key);
         const std::vector<uint8_t> v = vectorMaskCoverage(m, {layer.x + tx * kTile, layer.y + ty * kTile, kTile, kTile});
@@ -344,8 +402,10 @@ void setMaskFromLayer(LayerMask& mask, const Layer& diff)
 
 Rgba8 maskGray(Rgba8 c)
 {
-    // Luminosité (Rec. 601), le gris que Photoshop prend pour une couleur peinte sur un masque
-    const unsigned g = (299u * c.r + 587u * c.g + 114u * c.b + 500u) / 1000u;
+    // Niveau de gris de PhotoCraft pour une couleur peinte sur un masque : 0,30 R + 0,59 V + 0,11 B, au plus proche
+    // (au pair quand deux niveaux sont à égale distance)
+    const unsigned v = 30u * c.r + 59u * c.g + 11u * c.b, r = v % 100u;
+    const unsigned g = v / 100u + (r > 50u || (r == 50u && v / 100u % 2u == 1u) ? 1u : 0u);
     return {static_cast<uint8_t>(g), static_cast<uint8_t>(g), static_cast<uint8_t>(g), 255};
 }
 

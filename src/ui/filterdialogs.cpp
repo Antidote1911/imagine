@@ -51,7 +51,9 @@ void remember(const QString& key, const QVariant& value)
     QSettings().setValue(QStringLiteral("filter/") + key, value);
 }
 
-using Fn = std::function<void(img::FloatImage&, int, int, int, int)>;
+using Fn = FilterFn;
+constexpr img::FilterReach kLayer = img::FilterReach::Layer; // le filtre suit le calque hors du document
+const img::FilterExact kChannels{img::FilterSamples::Channels, {}}; // il se calcule sur les couches exactes du document
 
 // Ouvre la boîte (aperçu par fn()) ; à OK, rend le filtre appliqué
 std::optional<LastFilter> runFilter(AdjustDialog& dlg, Session* session, const QString& name, const std::function<Fn()>& fn)
@@ -85,11 +87,11 @@ void setFilterSeedOverride(std::optional<uint32_t> seed) { seedOverride = seed; 
 std::optional<uint32_t> lastFilterSeed() { return seedLast; }
 void clearFilterSeed() { seedLast.reset(); }
 
-Session::Filter makeFilter(Session* session, std::function<void(img::FloatImage&, int, int, int, int)> fn)
+Session::Filter makeFilter(Session* session, FilterFn fn)
 {
     const bool keepAlpha = session->filterKeepsAlpha();
     return [keepAlpha, fn = std::move(fn)](img::Plane& plane, const img::Rect& doc, const img::Mask& sel) {
-        return img::applyFilter(plane, doc, sel, keepAlpha, fn);
+        return img::applyFilter(plane, doc, sel, keepAlpha, fn.fn, false, fn.reach, fn.exact);
     };
 }
 
@@ -99,7 +101,7 @@ std::optional<LastFilter> runGaussianBlur(QWidget* parent, Session* session)
     QDoubleSpinBox* radius = field(dlg, QObject::tr("Rayon :"), 0.1, 1000, remembered(QStringLiteral("gaussianRadius"), 1), 1, QObject::tr("pixels"));
     const auto r = runFilter(dlg, session, QObject::tr("Flou gaussien"), [radius] {
         const float v = static_cast<float>(radius->value());
-        return Fn([v](img::FloatImage& px, int w, int h, int, int) { img::gaussianBlur(px, w, h, v); });
+        return Fn([v](img::FloatImage& px, int w, int h, int, int) { img::gaussianBlur(px, w, h, v); }, kLayer, kChannels);
     });
     if (r) remember(QStringLiteral("gaussianRadius"), radius->value());
     return r;
@@ -111,7 +113,7 @@ std::optional<LastFilter> runBoxBlur(QWidget* parent, Session* session)
     QDoubleSpinBox* radius = field(dlg, QObject::tr("Rayon :"), 1, 2000, remembered(QStringLiteral("boxRadius"), 1), 0, QObject::tr("pixels"));
     const auto r = runFilter(dlg, session, QObject::tr("Flou par moyenne"), [radius] {
         const int v = static_cast<int>(radius->value());
-        return Fn([v](img::FloatImage& px, int w, int h, int, int) { img::boxBlur(px, w, h, v); });
+        return Fn([v](img::FloatImage& px, int w, int h, int, int) { img::boxBlur(px, w, h, v); }, kLayer, kChannels);
     });
     if (r) remember(QStringLiteral("boxRadius"), radius->value());
     return r;
@@ -125,7 +127,11 @@ std::optional<LastFilter> runSurfaceBlur(QWidget* parent, Session* session)
     const auto r = runFilter(dlg, session, QObject::tr("Flou de surface"), [radius, threshold] {
         const int rv = static_cast<int>(radius->value());
         const float t = static_cast<float>(threshold->value());
-        return Fn([rv, t](img::FloatImage& px, int w, int h, int, int) { img::surfaceBlur(px, w, h, rv, t); });
+        return Fn([rv, t](img::FloatImage& px, int w, int h, int, int) { img::surfaceBlur(px, w, h, rv, t); }, kLayer,
+                  {img::FilterSamples::Together, [rv, t](img::FloatImage& px, img::FloatImage& black, img::PixelFormat f, int w, int h, int, int) {
+                       for (img::FloatImage* p : {&px, &black})
+                           if (!p->empty()) img::surfaceBlur(*p, w, h, rv, t, f.sample != img::SampleType::U8);
+                   }});
     });
     if (r) {
         remember(QStringLiteral("surfaceRadius"), radius->value());
@@ -142,7 +148,7 @@ std::optional<LastFilter> runUnsharpMask(QWidget* parent, Session* session)
     QDoubleSpinBox* threshold = field(dlg, QObject::tr("Seuil :"), 0, 255, remembered(QStringLiteral("unsharpThreshold"), 0), 0, QObject::tr("niveaux"));
     const auto r = runFilter(dlg, session, QObject::tr("Accentuation"), [amount, radius, threshold] {
         const float a = static_cast<float>(amount->value()), rv = static_cast<float>(radius->value()), t = static_cast<float>(threshold->value());
-        return Fn([a, rv, t](img::FloatImage& px, int w, int h, int, int) { img::unsharpMask(px, w, h, a, rv, t); });
+        return Fn([a, rv, t](img::FloatImage& px, int w, int h, int, int) { img::unsharpMask(px, w, h, a, rv, t); }, kLayer);
     });
     if (r) {
         remember(QStringLiteral("unsharpAmount"), amount->value());
@@ -174,7 +180,7 @@ std::optional<LastFilter> runAddNoise(QWidget* parent, Session* session)
     const auto r = runFilter(dlg, session, QObject::tr("Ajout de bruit"), [=] {
         const float a = static_cast<float>(amount->value());
         const bool g = gaussian->isChecked(), m = mono->isChecked();
-        return Fn([a, g, m, seed](img::FloatImage& px, int w, int h, int x0, int y0) { img::addNoise(px, w, h, x0, y0, a, g, m, seed); });
+        return Fn([a, g, m, seed](img::FloatImage& px, int w, int h, int x0, int y0) { img::addNoise(px, w, h, x0, y0, a, g, m, seed); }, kLayer);
     });
     if (r) {
         remember(QStringLiteral("noiseAmount"), amount->value());
@@ -190,7 +196,7 @@ std::optional<LastFilter> runMedian(QWidget* parent, Session* session)
     QDoubleSpinBox* radius = field(dlg, QObject::tr("Rayon :"), 1, 500, remembered(QStringLiteral("medianRadius"), 1), 0, QObject::tr("pixels"));
     const auto r = runFilter(dlg, session, QObject::tr("Médiane"), [radius] {
         const int v = static_cast<int>(radius->value());
-        return Fn([v](img::FloatImage& px, int w, int h, int, int) { img::median(px, w, h, v); });
+        return Fn([v](img::FloatImage& px, int w, int h, int, int) { img::median(px, w, h, v); }, kLayer);
     });
     if (r) remember(QStringLiteral("medianRadius"), radius->value());
     return r;
@@ -204,7 +210,7 @@ std::optional<LastFilter> runDustAndScratches(QWidget* parent, Session* session)
     const auto r = runFilter(dlg, session, QObject::tr("Antipoussière"), [radius, threshold] {
         const int rv = static_cast<int>(radius->value());
         const float t = static_cast<float>(threshold->value());
-        return Fn([rv, t](img::FloatImage& px, int w, int h, int, int) { img::median(px, w, h, rv, t); });
+        return Fn([rv, t](img::FloatImage& px, int w, int h, int, int) { img::median(px, w, h, rv, t); }, kLayer);
     });
     if (r) {
         remember(QStringLiteral("dustRadius"), radius->value());
@@ -219,7 +225,7 @@ std::optional<LastFilter> runHighPass(QWidget* parent, Session* session)
     QDoubleSpinBox* radius = field(dlg, QObject::tr("Rayon :"), 0.1, 1000, remembered(QStringLiteral("highPassRadius"), 10), 1, QObject::tr("pixels"));
     const auto r = runFilter(dlg, session, QObject::tr("Passe-haut"), [radius] {
         const float v = static_cast<float>(radius->value());
-        return Fn([v](img::FloatImage& px, int w, int h, int, int) { img::highPass(px, w, h, v); });
+        return Fn([v](img::FloatImage& px, int w, int h, int, int) { img::highPass(px, w, h, v); }, kLayer);
     });
     if (r) remember(QStringLiteral("highPassRadius"), radius->value());
     return r;
@@ -241,7 +247,7 @@ std::optional<LastFilter> runMinMax(QWidget* parent, Session* session, bool maxi
     const auto r = runFilter(dlg, session, name, [radius, preserve, maximum] {
         const float v = static_cast<float>(radius->value());
         const bool round = preserve->currentIndex() == 1;
-        return Fn([v, round, maximum](img::FloatImage& px, int w, int h, int, int) { img::minMax(px, w, h, v, maximum, round); });
+        return Fn([v, round, maximum](img::FloatImage& px, int w, int h, int, int) { img::minMax(px, w, h, v, maximum, round); }, kLayer);
     });
     if (r) {
         remember(key + QStringLiteral("Radius"), radius->value());
@@ -315,7 +321,7 @@ std::optional<LastFilter> runMosaic(QWidget* parent, Session* session)
     QDoubleSpinBox* cell = field(dlg, QObject::tr("Taille de la cellule :"), 2, 200, remembered(QStringLiteral("mosaicCell"), 10), 0, QObject::tr("carré(s)"));
     const auto r = runFilter(dlg, session, QObject::tr("Mosaïque"), [cell] {
         const int v = static_cast<int>(cell->value());
-        return Fn([v](img::FloatImage& px, int w, int h, int x0, int y0) { img::mosaic(px, w, h, x0, y0, v); });
+        return Fn([v](img::FloatImage& px, int w, int h, int x0, int y0) { img::mosaic(px, w, h, x0, y0, v); }, kLayer);
     });
     if (r) remember(QStringLiteral("mosaicCell"), cell->value());
     return r;
@@ -329,7 +335,7 @@ std::optional<LastFilter> runEmboss(QWidget* parent, Session* session)
     QDoubleSpinBox* amount = field(dlg, QObject::tr("Gain :"), 1, 500, remembered(QStringLiteral("embossAmount"), 100), 0, QStringLiteral("%"));
     const auto r = runFilter(dlg, session, QObject::tr("Estampage"), [angle, height, amount] {
         const float a = static_cast<float>(angle->value()), hv = static_cast<float>(height->value()), k = static_cast<float>(amount->value());
-        return Fn([a, hv, k](img::FloatImage& px, int w, int h, int, int) { img::emboss(px, w, h, a, hv, k); });
+        return Fn([a, hv, k](img::FloatImage& px, int w, int h, int, int) { img::emboss(px, w, h, a, hv, k); }, kLayer);
     });
     if (r) {
         remember(QStringLiteral("embossAngle"), angle->value());
@@ -416,7 +422,7 @@ std::optional<LastFilter> runMotionBlur(QWidget* parent, Session* session)
     QDoubleSpinBox* distance = field(dlg, QObject::tr("Distance :"), 1, 2000, remembered(QStringLiteral("motionDistance"), 10), 0, QObject::tr("pixels"));
     const auto r = runFilter(dlg, session, QObject::tr("Flou directionnel"), [angle, distance] {
         const float a = static_cast<float>(angle->value()), d = static_cast<float>(distance->value());
-        return Fn([a, d](img::FloatImage& px, int w, int h, int, int) { img::motionBlur(px, w, h, a, d); });
+        return Fn([a, d](img::FloatImage& px, int w, int h, int, int) { img::motionBlur(px, w, h, a, d); }, kLayer, kChannels);
     });
     if (r) {
         remember(QStringLiteral("motionAngle"), angle->value());
@@ -444,7 +450,7 @@ std::optional<LastFilter> runRadialBlur(QWidget* parent, Session* session)
         const int q = quality.index();
         return Fn([=](img::FloatImage& px, int w, int h, int x0, int y0) {
             img::radialBlur(px, w, h, frame.translated(-x0, -y0), a, m, q, cx, cy);
-        });
+        }, img::FilterReach::Canvas, kChannels);
     });
     if (r) {
         remember(QStringLiteral("radialAmount"), amount->value());
@@ -625,7 +631,7 @@ std::optional<LastFilter> runDiffuse(QWidget* parent, Session* session)
     const uint32_t seed = filterSeed();
     const auto r = runFilter(dlg, session, QObject::tr("Diffusion"), [mode, seed] {
         const auto m = static_cast<img::DiffuseMode>(mode.index());
-        return Fn([m, seed](img::FloatImage& px, int w, int h, int x0, int y0) { img::diffuse(px, w, h, x0, y0, m, seed); });
+        return Fn([m, seed](img::FloatImage& px, int w, int h, int x0, int y0) { img::diffuse(px, w, h, x0, y0, m, seed); }, kLayer);
     });
     if (r) remember(QStringLiteral("diffuseMode"), mode.index());
     return r;
@@ -640,7 +646,7 @@ std::optional<LastFilter> runTraceContour(QWidget* parent, Session* session)
     const auto r = runFilter(dlg, session, QObject::tr("Courbes de niveau"), [level, edge] {
         const float l = static_cast<float>(level->value());
         const bool upper = edge.index() == 1;
-        return Fn([l, upper](img::FloatImage& px, int w, int h, int, int) { img::traceContour(px, w, h, l, upper); });
+        return Fn([l, upper](img::FloatImage& px, int w, int h, int, int) { img::traceContour(px, w, h, l, upper); }, kLayer);
     });
     if (r) {
         remember(QStringLiteral("contourLevel"), level->value());
@@ -660,7 +666,7 @@ std::optional<LastFilter> runWind(QWidget* parent, Session* session)
     const auto r = runFilter(dlg, session, QObject::tr("Soufflerie"), [method, direction, seed] {
         const auto m = static_cast<img::WindMethod>(method.index());
         const bool fromRight = direction.index() == 0;
-        return Fn([m, fromRight, seed](img::FloatImage& px, int w, int h, int x0, int y0) { img::wind(px, w, h, x0, y0, m, fromRight, seed); });
+        return Fn([m, fromRight, seed](img::FloatImage& px, int w, int h, int x0, int y0) { img::wind(px, w, h, x0, y0, m, fromRight, seed); }, kLayer);
     });
     if (r) {
         remember(QStringLiteral("windMethod"), method.index());
@@ -699,7 +705,7 @@ std::optional<LastFilter> runOilPaint(QWidget* parent, Session* session)
         o.lighting = lighting->isChecked();
         o.angle = static_cast<float>(angle->value());
         o.shine = static_cast<float>(shine->value());
-        return Fn([o](img::FloatImage& px, int w, int h, int x0, int y0) { img::oilPaint(px, w, h, x0, y0, o); });
+        return Fn([o](img::FloatImage& px, int w, int h, int x0, int y0) { img::oilPaint(px, w, h, x0, y0, o); }, kLayer);
     });
     if (r) {
         remember(QStringLiteral("oilStylization"), stylization->value());
@@ -785,7 +791,7 @@ std::optional<LastFilter> runReduceNoise(QWidget* parent, Session* session)
         d.color = static_cast<float>(color->value());
         d.sharpen = static_cast<float>(sharpen->value());
         d.jpeg = jpeg->isChecked();
-        return Fn([d](img::FloatImage& px, int w, int h, int x0, int y0) { img::reduceNoise(px, w, h, x0, y0, d); });
+        return Fn([d](img::FloatImage& px, int w, int h, int x0, int y0) { img::reduceNoise(px, w, h, x0, y0, d); }, kLayer);
     });
     if (r) {
         remember(QStringLiteral("denoiseStrength"), strength->value());
@@ -871,9 +877,9 @@ std::optional<LastFilter> runLensFlare(QWidget* parent, Session* session)
         const float b = static_cast<float>(brightness->value());
         const QPointF c = center->center();
         const auto lens = static_cast<img::FlareLens>(std::max(lenses->checkedId(), 0));
-        return Fn([b, c, lens](img::FloatImage& px, int w, int h, int, int) {
-            img::lensFlare(px, w, h, b, static_cast<float>(c.x()), static_cast<float>(c.y()), lens);
-        });
+        return Fn([b, c, lens, canvas = session->doc().bounds()](img::FloatImage& px, int w, int h, int x0, int y0) {
+            img::lensFlare(px, w, h, b, static_cast<float>(c.x()), static_cast<float>(c.y()), lens, canvas.translated(-x0, -y0));
+        }, kLayer);
     });
     if (r) {
         remember(QStringLiteral("flareBrightness"), brightness->value());
@@ -909,7 +915,7 @@ std::optional<LastFilter> runShapeBlur(QWidget* parent, Session* session)
     const auto r = runFilter(dlg, session, QObject::tr("Flou de forme"), [radius, shape] {
         const float rad = static_cast<float>(radius->value());
         const img::Path path = shape->path;
-        return Fn([rad, path](img::FloatImage& px, int w, int h, int, int) { img::shapeBlur(px, w, h, rad, path); });
+        return Fn([rad, path](img::FloatImage& px, int w, int h, int, int) { img::shapeBlur(px, w, h, rad, path); }, kLayer, kChannels);
     });
     if (r) {
         remember(QStringLiteral("shapeBlurRadius"), radius->value());
@@ -1062,7 +1068,9 @@ std::optional<LastFilter> runLightingEffects(QWidget* parent, Session* session)
         spec->texture = static_cast<img::LightingSpec::Texture>(texture->currentIndex());
         spec->height = static_cast<float>(height->value());
         const img::LightingSpec s = *spec;
-        return Fn([s](img::FloatImage& px, int w, int h, int, int) { img::lightingEffects(px, w, h, s); });
+        return Fn([s, canvas = session->doc().bounds()](img::FloatImage& px, int w, int h, int x0, int y0) {
+            img::lightingEffects(px, w, h, s, canvas.translated(-x0, -y0));
+        }, kLayer);
     });
     return r;
 }
@@ -1304,13 +1312,14 @@ std::optional<LastFilter> runBlurGallery(QWidget* parent, Session* session, int 
         s.path.taper = static_cast<float>(taper->value());
         s.spin.blurAngle = static_cast<float>(spinAngle->value());
         // Dans l'ordre du panneau, chacun sur le résultat du précédent
-        return Fn([s](img::FloatImage& px, int w, int h, int, int) {
-            if (s.on[0]) img::fieldBlur(px, w, h, {s.field});
-            if (s.on[1]) img::irisBlur(px, w, h, {s.iris});
-            if (s.on[2]) img::tiltShift(px, w, h, s.tiltBlur, s.tiltX, s.tiltY, s.tiltAngle, s.tiltFocus, s.tiltTransition);
-            if (s.on[3]) img::pathBlur(px, w, h, {s.path});
+        return Fn([s, doc = session->doc().bounds()](img::FloatImage& px, int w, int h, int x0, int y0) {
+            const img::Rect canvas = doc.translated(-x0, -y0);
+            if (s.on[0]) img::fieldBlur(px, w, h, {s.field}, canvas);
+            if (s.on[1]) img::irisBlur(px, w, h, {s.iris}, canvas);
+            if (s.on[2]) img::tiltShift(px, w, h, s.tiltBlur, s.tiltX, s.tiltY, s.tiltAngle, s.tiltFocus, s.tiltTransition, canvas);
+            if (s.on[3]) img::pathBlur(px, w, h, {s.path}, canvas);
             if (s.on[4]) img::spinBlur(px, w, h, {s.spin});
-        });
+        }, s.on[4] ? img::FilterReach::Canvas : kLayer);
     });
     return r;
 }
@@ -1412,7 +1421,10 @@ std::optional<LastFilter> runLensBlur(QWidget* parent, Session* session)
         l.mono = mono->isChecked();
         l.seed = seed;
         const std::shared_ptr<std::vector<float>> map = src >= 2 ? maps[static_cast<size_t>(src - 2)].second : nullptr;
-        return Fn([l, map](img::FloatImage& px, int w, int h, int x0, int y0) { img::lensBlur(px, w, h, x0, y0, l, map.get()); });
+        return Fn([l, map](img::FloatImage& px, int w, int h, int x0, int y0) { img::lensBlur(px, w, h, x0, y0, l, map.get()); }, map ? img::FilterReach::Canvas : kLayer,
+                  {img::FilterSamples::Together, [l, map](img::FloatImage& px, img::FloatImage& black, img::PixelFormat f, int w, int h, int x0, int y0) {
+                       img::lensBlur(px, black, f, w, h, x0, y0, l, map.get());
+                   }});
     });
     if (r) {
         remember(QStringLiteral("lensBlades"), shape->currentIndex() + 3);
@@ -1447,12 +1459,15 @@ std::optional<LastFilter> runDisplace(QWidget* parent, Session* session, const Q
     }
     const int mw = m.width(), mh = m.height();
     const img::Rect frame = frameOf(session);
+    const bool selected = session->doc().hasSelection();
     const auto r = runFilter(dlg, session, QObject::tr("Dispersion"), [=] {
         const float hx = static_cast<float>(sx->value()), hy = static_cast<float>(sy->value());
         const bool stretch = fit.index() == 0, wrap = undefined.index() == 0;
         return Fn([=](img::FloatImage& px, int w, int h, int x0, int y0) {
-            img::displace(px, w, h, frame.translated(-x0, -y0), hx, hy, stretch, wrap, *map, mw, mh);
-        });
+            // Sans sélection, la carte couvre le document et les pixels du calque qui en dépassent
+            const img::Rect over = selected ? frame.translated(-x0, -y0) : img::Rect{0, 0, w, h};
+            img::displace(px, w, h, over, hx, hy, stretch, wrap, *map, mw, mh);
+        }, img::FilterReach::Source);
     });
     if (r) {
         remember(QStringLiteral("displaceX"), sx->value());
@@ -1472,7 +1487,7 @@ std::optional<LastFilter> runDeinterlace(QWidget* parent, Session* session)
                                     static_cast<int>(remembered(QStringLiteral("deinterlaceInterpolate"), 1)));
     const auto r = runFilter(dlg, session, QObject::tr("Désentrelacement"), [eliminate, create] {
         const bool even = eliminate.index() == 1, interpolate = create.index() == 1;
-        return Fn([even, interpolate](img::FloatImage& px, int w, int h, int, int) { img::deinterlace(px, w, h, even, interpolate); });
+        return Fn([even, interpolate](img::FloatImage& px, int w, int h, int, int y0) { img::deinterlace(px, w, h, even, interpolate, y0); }, kLayer);
     });
     if (r) {
         remember(QStringLiteral("deinterlaceEven"), eliminate.index());
@@ -1522,7 +1537,7 @@ std::optional<LastFilter> runCustom(QWidget* parent, Session* session)
         std::array<float, 25> k{};
         for (size_t i = 0; i < 25; ++i) k[i] = static_cast<float>(cells[i]->value());
         const float sc = static_cast<float>(scale->value()), off = static_cast<float>(offset->value());
-        return Fn([k, sc, off](img::FloatImage& px, int w, int h, int, int) { img::customKernel(px, w, h, k, sc, off); });
+        return Fn([k, sc, off](img::FloatImage& px, int w, int h, int, int) { img::customKernel(px, w, h, k, sc, off); }, kLayer);
     });
     if (r) {
         QList<QVariant> list;
@@ -1542,7 +1557,7 @@ std::optional<LastFilter> runHsbHsl(QWidget* parent, Session* session)
     const Choice output = addChoice(dlg, QObject::tr("Ordre des lignes"), models, static_cast<int>(remembered(QStringLiteral("hsbOutput"), 1)));
     const auto r = runFilter(dlg, session, QObject::tr("TSL/TSI"), [input, output] {
         const auto in = static_cast<img::HsbModel>(input.index()), out = static_cast<img::HsbModel>(output.index());
-        return Fn([in, out](img::FloatImage& px, int w, int h, int, int) { img::hsbHsl(px, w, h, in, out); });
+        return Fn([in, out](img::FloatImage& px, int w, int h, int, int) { img::hsbHsl(px, w, h, in, out); }, kLayer);
     });
     if (r) {
         remember(QStringLiteral("hsbInput"), input.index());
@@ -1558,7 +1573,7 @@ std::optional<LastFilter> runCrystallize(QWidget* parent, Session* session)
     const uint32_t seed = filterSeed();
     const auto r = runFilter(dlg, session, QObject::tr("Cristallisation"), [cell, seed] {
         const float c = static_cast<float>(cell->value());
-        return Fn([c, seed](img::FloatImage& px, int w, int h, int x0, int y0) { img::crystallize(px, w, h, x0, y0, c, seed); });
+        return Fn([c, seed](img::FloatImage& px, int w, int h, int x0, int y0) { img::crystallize(px, w, h, x0, y0, c, seed); }, kLayer);
     });
     if (r) remember(QStringLiteral("crystallizeCell"), cell->value());
     return r;
@@ -1572,7 +1587,7 @@ std::optional<LastFilter> runPointillize(QWidget* parent, Session* session, cons
     const std::array<float, 3> bg{static_cast<float>(background.redF()), static_cast<float>(background.greenF()), static_cast<float>(background.blueF())};
     const auto r = runFilter(dlg, session, QObject::tr("Pointillisme"), [cell, seed, bg] {
         const float c = static_cast<float>(cell->value());
-        return Fn([c, seed, bg](img::FloatImage& px, int w, int h, int x0, int y0) { img::pointillize(px, w, h, x0, y0, c, seed, bg.data()); });
+        return Fn([c, seed, bg](img::FloatImage& px, int w, int h, int x0, int y0) { img::pointillize(px, w, h, x0, y0, c, seed, bg.data()); }, kLayer);
     });
     if (r) remember(QStringLiteral("pointillizeCell"), cell->value());
     return r;
@@ -1591,7 +1606,7 @@ std::optional<LastFilter> runMezzotint(QWidget* parent, Session* session)
     const uint32_t seed = filterSeed();
     const auto r = runFilter(dlg, session, QObject::tr("Mezzo-tinto"), [type, seed] {
         const auto t = static_cast<img::MezzotintType>(type->currentIndex());
-        return Fn([t, seed](img::FloatImage& px, int w, int h, int x0, int y0) { img::mezzotint(px, w, h, x0, y0, t, seed); });
+        return Fn([t, seed](img::FloatImage& px, int w, int h, int x0, int y0) { img::mezzotint(px, w, h, x0, y0, t, seed); }, kLayer);
     });
     if (r) remember(QStringLiteral("mezzotintType"), type->currentIndex());
     return r;
@@ -1629,7 +1644,7 @@ std::optional<LastFilter> runColorHalftone(QWidget* parent, Session* session)
     const auto r = runFilter(dlg, session, QObject::tr("Demi-teintes couleur"), [radius, angles] {
         const float rv = static_cast<float>(radius->value());
         const std::array<float, 3> a{static_cast<float>(angles[0]->value()), static_cast<float>(angles[1]->value()), static_cast<float>(angles[2]->value())};
-        return Fn([rv, a](img::FloatImage& px, int w, int h, int, int) { img::colorHalftone(px, w, h, rv, a.data()); });
+        return Fn([rv, a](img::FloatImage& px, int w, int h, int x0, int y0) { img::colorHalftone(px, w, h, rv, a.data(), x0, y0); }, kLayer);
     });
     if (r) {
         remember(QStringLiteral("halftoneRadius"), radius->value());
@@ -1746,7 +1761,7 @@ std::optional<LastFilter> runZigZag(QWidget* parent, Session* session)
 {
     AdjustDialog dlg(parent, session, QObject::tr("Zigzag"));
     QDoubleSpinBox* amount = dlg.addSlider(QObject::tr("Quantité :"), -100, 100, remembered(QStringLiteral("zigzagAmount"), 10), 0);
-    QDoubleSpinBox* ridges = dlg.addSlider(QObject::tr("Replis :"), 1, 20, remembered(QStringLiteral("zigzagRidges"), 5), 0);
+    QDoubleSpinBox* ridges = dlg.addSlider(QObject::tr("Replis :"), 0, 20, remembered(QStringLiteral("zigzagRidges"), 5), 0);
     auto* style = new QComboBox;
     style->addItems({QObject::tr("Autour du centre"), QObject::tr("En partant du centre"), QObject::tr("Ondulations de surface")});
     style->setCurrentIndex(static_cast<int>(remembered(QStringLiteral("zigzagStyle"), 2)));
@@ -1785,7 +1800,10 @@ std::optional<LastFilter> runSmartBlur(QWidget* parent, Session* session)
         const float rv = static_cast<float>(radius->value()), t = static_cast<float>(threshold->value());
         const int q = quality->currentIndex();
         const auto m = static_cast<img::SmartBlurMode>(mode->currentIndex());
-        return Fn([rv, t, q, m](img::FloatImage& px, int w, int h, int, int) { img::smartBlur(px, w, h, rv, t, q, m); });
+        return Fn([rv, t, q, m](img::FloatImage& px, int w, int h, int, int) { img::smartBlur(px, w, h, rv, t, q, m); }, kLayer,
+                  {img::FilterSamples::Together, [rv, t, q, m](img::FloatImage& px, img::FloatImage& black, img::PixelFormat f, int w, int h, int, int) {
+                       img::smartBlur(px, black, f, w, h, rv, t, q, m);
+                   }});
     });
     if (r) {
         remember(QStringLiteral("smartBlurRadius"), radius->value());
@@ -1835,7 +1853,7 @@ std::optional<LastFilter> runSmartSharpen(QWidget* parent, Session* session)
     dlg.addRow(QObject::tr("Supprimer :"), remove);
     const auto r = runFilter(dlg, session, QObject::tr("Netteté optimisée"), [amount, radius, noise] {
         const float a = static_cast<float>(amount->value()), rv = static_cast<float>(radius->value()), n = static_cast<float>(noise->value());
-        return Fn([a, rv, n](img::FloatImage& px, int w, int h, int, int) { img::smartSharpen(px, w, h, a, rv, n); });
+        return Fn([a, rv, n](img::FloatImage& px, int w, int h, int, int) { img::smartSharpen(px, w, h, a, rv, n); }, kLayer);
     });
     if (r) {
         remember(QStringLiteral("smartSharpenAmount"), amount->value());

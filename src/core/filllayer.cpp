@@ -1,5 +1,7 @@
 #include "filllayer.h"
 
+#include "pattern.h"
+
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -26,21 +28,25 @@ struct Layout {
 
 // Linéaire et réfléchi : extrémités ramenées sur la grille des pixels, comme Photoshop (PhotoCraft,
 // fill_layout::gradient_layout)
-Layout layout(const FillContent& f, Rect frame)
+Layout layout(const FillContent& f, Rect frame, bool overlay)
 {
-    Layout out{f.angle, f.scale, 0, 0};
+    Layout out{f.angle, f.scale, f.offsetX, f.offsetY};
     if (f.style != GradientType::Linear && f.style != GradientType::Reflected) return out;
     const double w = std::max(1, frame.w), h = std::max(1, frame.h);
-    const double cx = frame.x + w / 2, cy = frame.y + h / 2;
+    const double cx = frame.x + w / 2 + f.offsetX * w, cy = frame.y + h / 2 + f.offsetY * h;
     const auto chordOf = [w, h](double a) {
         const double s = std::sin(a), c = std::cos(a);
         return std::max(1.0, std::min(w / std::max(std::abs(c), 1e-6), h / std::max(std::abs(s), 1e-6)));
     };
     const double a = f.angle * 3.141592653589793 / 180;
-    const double half = chordOf(a) * std::max(1e-3, double(f.scale)) / 2;
+    // Une incrustation linéaire à l'échelle cale ses extrémités à 100 %, puis réduit ce vecteur entier autour du milieu
+    // calé (PhotoCraft, overlay_gradient_layout)
+    const double scale = std::max(1e-3, double(f.scale));
+    const bool scaled = overlay && f.style == GradientType::Linear && f.scale != 1;
+    const double half = chordOf(a) * (scaled ? 1 : scale) / 2;
     const double dx = std::cos(a) * half, dy = -std::sin(a) * half;
     const auto snap = [](double v) { return std::floor(v + 1e-4); };
-    const double ex = snap(cx + dx), ey = snap(cy + dy);
+    double ex = snap(cx + dx), ey = snap(cy + dy);
     double sx = cx, sy = cy, mx = cx, my = cy;
     if (f.style != GradientType::Reflected) {
         sx = snap(cx - dx);
@@ -48,26 +54,46 @@ Layout layout(const FillContent& f, Rect frame)
         mx = (sx + ex) / 2;
         my = (sy + ey) / 2;
     }
+    if (scaled) {
+        const double hx = std::trunc((ex - mx) * scale), hy = std::trunc((ey - my) * scale);
+        sx = mx - hx;
+        sy = my - hy;
+        ex = mx + hx;
+        ey = my + hy;
+    }
     const double vx = ex - sx, vy = ey - sy, len = std::hypot(vx, vy);
     if (len < 0.5) return out;
     const double a2 = std::atan2(-vy, vx);
     const double span = f.style == GradientType::Reflected ? 2 * len : len;
     out.angle = static_cast<float>(a2 * 180 / 3.141592653589793);
     out.scale = static_cast<float>(span / chordOf(a2));
-    out.ox = static_cast<float>((mx - cx) / w);
-    out.oy = static_cast<float>((my - cy) / h);
+    out.ox = static_cast<float>((mx - (frame.x + w / 2)) / w);
+    out.oy = static_cast<float>((my - (frame.y + h / 2)) / h);
     return out;
 }
 
 } // namespace
 
-float fillGradientPosition(const FillContent& f, Rect frame, float x, float y)
+float fillDither(int x, int y)
 {
-    const Layout L = layout(f, frame);
+    // Bruit fixe par position, sans motif visible (dither_noise de PhotoCraft)
+    uint32_t h = static_cast<uint32_t>(x) * 0x9E3779B1u ^ static_cast<uint32_t>(y) * 0x85EBCA77u;
+    h ^= h >> 15;
+    h *= 0x2C1B3C6Du;
+    h ^= h >> 12;
+    return static_cast<float>(h & 0xFFFF) / 65536.0f - 0.5f;
+}
+
+float fillGradientPosition(const FillContent& f, Rect frame, float x, float y, bool overlay)
+{
+    overlay = overlay && std::max(1, frame.w) % 2 == 0 && std::max(1, frame.h) % 2 == 0;
+    const Layout L = layout(f, frame, overlay);
     const float w = static_cast<float>(std::max(1, frame.w)), h = static_cast<float>(std::max(1, frame.h));
     const float cx = frame.x + w / 2 + L.ox * w, cy = frame.y + h / 2 + L.oy * h;
     const float a = L.angle * kPi / 180, s = std::sin(a), c = std::cos(a);
-    const float dx = x - cx, dy = y - cy;
+    // Radial, angle et losange d'une incrustation lisent eux aussi le coin haut gauche du pixel
+    const bool atCorner = overlay && f.style != GradientType::Linear && f.style != GradientType::Reflected;
+    const float dx = x - cx - (atCorner ? 0.5f : 0), dy = y - cy - (atCorner ? 0.5f : 0);
     const float along = dx * c - dy * s, across = dx * s + dy * c;
     auto [chord, len] = gradientUnits(L.angle, w, h);
     chord *= std::max(1e-3f, L.scale);
@@ -79,7 +105,7 @@ float fillGradientPosition(const FillContent& f, Rect frame, float x, float y)
     case GradientType::Linear: t = (along - corner) / chord + 0.5f; break;
     case GradientType::Reflected: t = std::abs((along - corner) / (chord / 2)); break;
     case GradientType::Radial: t = std::sqrt(dx * dx + dy * dy) / (len / 2); break;
-    case GradientType::Diamond: t = (std::abs(along) + std::abs(across)) / (len / 2); break;
+    case GradientType::Diamond: t = (std::abs(along) + std::abs(across)) / (overlay ? std::max(len / 2 - 1, 0.5f) : len / 2); break;
     case GradientType::Angle: {
         // balayage dans le sens des aiguilles d'une montre depuis l'angle du dégradé
         float u = (a - std::atan2(-dy, dx)) / (2 * kPi);
@@ -99,20 +125,17 @@ void renderFillRow(const FillContent& f, Rect frame, int x, int y, int count, ui
         p[3] = 255;
     };
     if (f.kind == FillContent::Kind::Pattern) {
-        // Motif répété depuis l'origine du document ; échelle : chaque pixel du motif couvre scale pixels (au plus
-        // proche)
+        // Motif répété depuis son origine ; échelle : chaque pixel du motif couvre scale pixels (PhotoCraft, Placement)
         const int w = f.patternWidth, h = f.patternHeight;
         if (w <= 0 || h <= 0 || f.patternPixels.size() != static_cast<size_t>(w) * h * 4) {
             for (int i = 0; i < count; ++i) put(out + i * 4, {1, 1, 1}, 0);
             return;
         }
-        const double s = std::max(0.01, static_cast<double>(f.scale));
-        int py = static_cast<int>(std::floor((y + 0.5) / s)) % h;
-        if (py < 0) py += h;
+        const PatternTile sampler(f.patternPixels, w, h, f.scale, f.patternAngle);
+        const double ox = (f.align ? frame.x : 0) + static_cast<double>(f.patternX), oy = (f.align ? frame.y : 0) + static_cast<double>(f.patternY);
         for (int i = 0; i < count; ++i) {
-            int px = static_cast<int>(std::floor((x + i + 0.5) / s)) % w;
-            if (px < 0) px += w;
-            std::memcpy(out + i * 4, &f.patternPixels[(static_cast<size_t>(py) * w + px) * 4], 4);
+            const std::array<float, 4> c = sampler.at(x + i + 0.5 - ox, y + 0.5 - oy);
+            for (size_t k = 0; k < 4; ++k) out[static_cast<size_t>(i) * 4 + k] = static_cast<uint8_t>(std::clamp(std::lround(c[k] * 255), 0L, 255L));
         }
         return;
     }
@@ -122,9 +145,18 @@ void renderFillRow(const FillContent& f, Rect frame, int x, int y, int count, ui
         for (int i = 0; i < count; ++i) put(out + i * 4, c, 0);
         return;
     }
-    static constexpr int kBayer[4][4] = {{0, 8, 2, 10}, {12, 4, 14, 6}, {3, 11, 1, 9}, {15, 7, 13, 5}};
     // Les arrêts cuits selon la méthode, le lissage et les milieux (tels quels en Classique sans lissage)
     const auto stops = bakeGradientColors(f.stops, f.midpoints, f.smoothness, f.method);
+    const auto alphas = f.opacity.empty() ? std::vector<std::pair<float, float>>{{0.0f, 1.0f}} : bakeGradientOpacity(f.opacity, f.opacityMidpoints, f.smoothness, f.method);
+    const auto alphaAt = [&alphas](float t) {
+        if (t <= alphas.front().first) return alphas.front().second;
+        for (size_t k = 1; k < alphas.size(); ++k)
+            if (t <= alphas[k].first) {
+                const float span = alphas[k].first - alphas[k - 1].first;
+                return alphas[k - 1].second + (alphas[k].second - alphas[k - 1].second) * (span > 0 ? (t - alphas[k - 1].first) / span : 0);
+            }
+        return alphas.back().second;
+    };
     for (int i = 0; i < count; ++i) {
         const float t = fillGradientPosition(f, frame, static_cast<float>(x + i) + 0.5f, static_cast<float>(y) + 0.5f);
         std::array<float, 3> c = stops.back().second;
@@ -140,9 +172,38 @@ void renderFillRow(const FillContent& f, Rect frame, int x, int y, int count, ui
                     break;
                 }
         }
-        const float bias = f.dither ? (kBayer[(y & 3)][((x + i) & 3)] + 0.5f) / 16 - 0.5f : 0;
+        const float bias = f.dither ? fillDither(x + i, y) : 0;
         put(out + i * 4, c, bias);
+        if (f.opacity.empty()) continue;
+        const auto a = static_cast<uint8_t>(std::clamp(std::lround(alphaAt(t) * 255), 0L, 255L));
+        for (int k = 0; k < 4; ++k) out[i * 4 + k] = mul255(out[i * 4 + k], a);
     }
+}
+
+void setFillGradient(FillContent& f, const GradientPreset& preset, std::array<float, 3> foreground, std::array<float, 3> background)
+{
+    f.kind = FillContent::Kind::Gradient;
+    f.stops.clear();
+    for (const auto& c : preset.colors)
+        f.stops.emplace_back(c.location, c.source == GradientPreset::Source::Foreground   ? foreground
+                                         : c.source == GradientPreset::Source::Background ? background
+                                                                                          : c.rgb);
+    f.midpoints = preset.colorMidpoints;
+    const bool opaque = std::all_of(preset.opacity.begin(), preset.opacity.end(), [](const auto& o) { return o.second >= 1; });
+    f.opacity = opaque ? std::vector<std::pair<float, float>>{} : preset.opacity;
+    f.opacityMidpoints = opaque ? std::vector<float>{} : preset.opacityMidpoints;
+    f.smoothness = preset.smoothness;
+}
+
+GradientPreset fillGradientPreset(const FillContent& f)
+{
+    GradientPreset g;
+    for (const auto& [t, c] : f.stops) g.colors.push_back({t, GradientPreset::Source::Rgb, c});
+    g.colorMidpoints = f.midpoints;
+    g.opacity = f.opacity;
+    g.opacityMidpoints = f.opacityMidpoints;
+    g.smoothness = f.smoothness;
+    return g;
 }
 
 namespace {
@@ -185,6 +246,24 @@ std::vector<uint8_t> encodeFill(const FillContent& f)
     f32(o, f.smoothness);
     u32(o, static_cast<uint32_t>(f.midpoints.size()));
     for (float m : f.midpoints) f32(o, m);
+    // Puis les arrêts de transparence et leurs milieux
+    const bool pattern = f.kind == FillContent::Kind::Pattern;
+    const bool moved = f.kind == FillContent::Kind::Gradient && (f.offsetX != 0 || f.offsetY != 0);
+    if (!f.opacity.empty() || pattern || moved) {
+        u32(o, static_cast<uint32_t>(f.opacity.size()));
+        for (const auto& [t, a] : f.opacity) {
+            f32(o, t);
+            f32(o, a);
+        }
+        u32(o, static_cast<uint32_t>(f.opacityMidpoints.size()));
+        for (float m : f.opacityMidpoints) f32(o, m);
+    }
+    // Puis la place du motif
+    if (pattern)
+        for (float v : {f.patternAngle, f.patternX, f.patternY}) f32(o, v);
+    // ou le centre du dégradé
+    if (moved)
+        for (float v : {f.offsetX, f.offsetY}) f32(o, v);
     return o;
 }
 
@@ -254,6 +333,8 @@ std::optional<FillContent> decodeFill(const uint8_t* p, size_t size)
         p += bytes;
     }
     if (!ok) return std::nullopt;
+    const bool pattern = c.kind == FillContent::Kind::Pattern;
+    if (pattern) c.align = false; // fichier d'avant la place du motif : il partait toujours de l'origine du document
     if (end - p >= 12) {
         const uint32_t method = u();
         const float smoothness = f();
@@ -265,6 +346,32 @@ std::optional<FillContent> decodeFill(const uint8_t* p, size_t size)
                 c.method = static_cast<GradientMethod>(method);
                 c.smoothness = std::clamp(smoothness, 0.0f, 1.0f);
                 c.midpoints = std::move(mids);
+            }
+            if (ok && end - p >= 8) {
+                std::vector<std::pair<float, float>> stops;
+                for (uint32_t k = u(); ok && k > 0 && stops.size() < 4096; --k) {
+                    const float t = std::clamp(f(), 0.0f, 1.0f);
+                    stops.emplace_back(t, std::clamp(f(), 0.0f, 1.0f));
+                }
+                std::vector<float> between;
+                for (uint32_t k = u(); ok && k > 0 && between.size() < 4096; --k) between.push_back(std::clamp(f(), 0.05f, 0.95f));
+                if (ok && std::is_sorted(stops.begin(), stops.end(), [](const auto& a, const auto& b) { return a.first < b.first; })) {
+                    c.opacity = std::move(stops);
+                    c.opacityMidpoints = std::move(between);
+                }
+                if (ok && c.kind == FillContent::Kind::Gradient && end - p >= 8) {
+                    const float x = f(), y = f();
+                    if (ok) c.offsetX = std::clamp(x, -100.0f, 100.0f), c.offsetY = std::clamp(y, -100.0f, 100.0f);
+                }
+                if (ok && pattern && end - p >= 12) {
+                    const float angle = f(), x = f(), y = f();
+                    if (ok) {
+                        c.patternAngle = std::clamp(angle, -180.0f, 180.0f);
+                        c.patternX = std::clamp(x, -1e7f, 1e7f);
+                        c.patternY = std::clamp(y, -1e7f, 1e7f);
+                        c.align = flags & 4;
+                    }
+                }
             }
         }
         ok = true; // une fin illisible n'empêche pas le remplissage

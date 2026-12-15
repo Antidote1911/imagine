@@ -1,6 +1,8 @@
 #include "adjustdialogs.h"
+#include "gradientpicker.h"
 #include "colorpicker.h"
 
+#include "scaledslider.h"
 #include "session.h"
 #include "patternpicker.h"
 #include "icons.h"
@@ -245,7 +247,7 @@ QDoubleSpinBox* AdjustDialog::addSlider(const QString& label, double min, double
     field->setRange(min, max);
     field->setValue(value);
     field->setAccessibleName(label);
-    auto* slider = new QSlider(Qt::Horizontal);
+    auto* slider = new ScaledSlider(trackScaleFor(min, max));
     slider->setRange(static_cast<int>(std::lround(min * scale)), static_cast<int>(std::lround(max * scale)));
     slider->setValue(static_cast<int>(std::lround(value * scale)));
     connect(slider, &QSlider::valueChanged, field, [field, scale](int v) { field->setValue(v / scale); });
@@ -265,6 +267,15 @@ void AdjustDialog::addRow(const QString& label, QWidget* field)
 {
     form_->addWidget(new QLabel(label), rows_, 0);
     form_->addWidget(field, rows_++, 1, 1, 2);
+}
+
+void AdjustDialog::showRows(int from, int to, bool on)
+{
+    for (int i = 0; i < form_->count(); ++i) {
+        int row = 0, column = 0, rowSpan = 0, columnSpan = 0;
+        form_->getItemPosition(i, &row, &column, &rowSpan, &columnSpan);
+        if (QWidget* w = form_->itemAt(i)->widget(); w && row >= from && row < to) w->setVisible(on);
+    }
 }
 
 void AdjustDialog::addRow(QWidget* wide)
@@ -946,6 +957,8 @@ bool runHueSaturation(QWidget* parent, Session* session)
     const auto load = [=] {
         loading = true;
         const int r = range->currentIndex();
+        hue->setRange(state->colorize ? 0 : -180, state->colorize ? 360 : 180);
+        saturation->setRange(state->colorize ? 0 : -100, 100);
         hue->setValue(r ? state->ranges[r - 1].hue : state->hue);
         saturation->setValue(r ? state->ranges[r - 1].saturation : state->saturation);
         lightness->setValue(r ? state->ranges[r - 1].lightness : state->lightness);
@@ -964,14 +977,12 @@ bool runHueSaturation(QWidget* parent, Session* session)
     };
     for (QDoubleSpinBox* f : {hue, saturation, lightness}) QObject::connect(f, &QDoubleSpinBox::valueChanged, &dlg, store);
     QObject::connect(range, &QComboBox::currentIndexChanged, &dlg, load);
-    // « Redéfinir » : réglages globaux seulement ; la teinte part de 0 et la saturation de 25 (PhotoCraft)
+    load();
+    // « Redéfinir » : réglages globaux seulement, avec leurs propres valeurs
     QObject::connect(colorize, &QCheckBox::toggled, &dlg, [=, &dlg](bool on) {
-        state->colorize = on;
         range->setCurrentIndex(0);
         range->setEnabled(!on);
-        state->hue = 0;
-        state->saturation = on ? 25 : 0;
-        state->lightness = 0;
+        img::setColorize(*state, on);
         load();
         bars->update();
         dlg.changed();
@@ -980,12 +991,34 @@ bool runHueSaturation(QWidget* parent, Session* session)
     return dlg.run(QObject::tr("Teinte/Saturation"));
 }
 
-// Liste des couches de Niveaux et de Courbes
-QComboBox* channelCombo()
+// Liste des couches de Niveaux et de Courbes ; donnée : 0 la composite, 1 à 3 rouge, vert, bleu. Une cible à une seule
+// couche (gris, masque, couche alpha, couche choisie dans le panneau Couches) est seule dans la liste ; plusieurs couches
+// choisies : leurs initiales, puis chacune (PhotoCraft). CMJN et Lab : ces réglages passent encore par le RVB.
+QComboBox* channelCombo(const Session* s, bool adjustmentLayer)
 {
     auto* c = new QComboBox;
-    c->addItems({QObject::tr("RVB"), QObject::tr("Rouge"), QObject::tr("Vert"), QObject::tr("Bleu")});
     c->setObjectName(QStringLiteral("channel"));
+    const img::Document& d = s->doc();
+    const img::ColorMode mode = d.color.format.mode;
+    if (!adjustmentLayer && s->grayTarget()) {
+        c->addItem(s->alphaTarget() >= 0 ? QString::fromStdString(d.channels[static_cast<size_t>(s->alphaTarget())].name)
+                                         : QObject::tr("%1 Masque").arg(QString::fromStdString(d.activeLayer()->name)), 0);
+        return c;
+    }
+    if (d.color.format.colors() == 1) {
+        c->addItem(QObject::tr("Gris"), 0);
+        return c;
+    }
+    const bool chosen = !adjustmentLayer && mode == img::ColorMode::Rgb && !s->allColorsTargeted();
+    const QStringList names{QObject::tr("Rouge"), QObject::tr("Vert"), QObject::tr("Bleu")};
+    QString initials;
+    for (int k = 0; k < 3; ++k) {
+        if (chosen && !(s->colorTarget() >> k & 1)) continue;
+        c->addItem(names[k], k + 1);
+        initials += names[k].left(1).toUpper();
+    }
+    if (c->count() > 1) c->insertItem(0, chosen ? initials : QObject::tr("RVB"), 0);
+    c->setCurrentIndex(0);
     return c;
 }
 
@@ -1170,7 +1203,7 @@ bool runLevels(QWidget* parent, Session* session)
     auto state = std::make_shared<Adjustment>(dlg.start(Adjustment::Kind::Levels));
     const auto hist = dlg.editingLayer() ? belowHistograms(session, dlg.editedLayer()) : channelHistograms(session);
     dlg.addRow(QObject::tr("Paramètre prédéfini :"), presetCombo());
-    QComboBox* channel = channelCombo();
+    QComboBox* channel = channelCombo(session, dlg.editingLayer());
     dlg.addRow(QObject::tr("Couche :"), channel);
     dlg.addRow(new QLabel(QObject::tr("Niveaux d'entrée :")));
     const Shared<bool> loading(false);
@@ -1184,7 +1217,8 @@ bool runLevels(QWidget* parent, Session* session)
     const Shared<LevelsBar*> input(nullptr);
     const Shared<LevelsBar*> output(nullptr);
     const auto current = [=]() -> img::LevelsChannel& {
-        return channel->currentIndex() == 0 ? state->levelsMaster : state->levelsChannels[channel->currentIndex() - 1];
+        const int k = channel->currentData().toInt();
+        return k == 0 ? state->levelsMaster : state->levelsChannels[static_cast<size_t>(k - 1)];
     };
     // Les champs et les curseurs écrivent la couche affichée
     const auto store = [=, &dlg] {
@@ -1236,7 +1270,7 @@ bool runLevels(QWidget* parent, Session* session)
     dlg.addRow(outRow);
     for (QSpinBox* f : {inBlack, inWhite, outBlack, outWhite}) QObject::connect(f, &QSpinBox::valueChanged, &dlg, store);
     QObject::connect(gamma, &QDoubleSpinBox::valueChanged, &dlg, store);
-    QObject::connect(channel, &QComboBox::currentIndexChanged, &dlg, [=](int i) {
+    QObject::connect(channel, &QComboBox::currentIndexChanged, &dlg, [=] {
         const img::LevelsChannel& c = current();
         loading = true;
         inBlack->setValue(static_cast<int>(std::lround(c.inBlack * 255)));
@@ -1245,7 +1279,7 @@ bool runLevels(QWidget* parent, Session* session)
         outBlack->setValue(static_cast<int>(std::lround(c.outBlack * 255)));
         outWhite->setValue(static_cast<int>(std::lround(c.outWhite * 255)));
         loading = false;
-        input->setHistogram(hist[i]);
+        input->setHistogram(hist[static_cast<size_t>(channel->currentData().toInt())]);
         input->set(static_cast<float>(inBlack->value()), static_cast<float>(inWhite->value()), c.gamma);
         output->set(static_cast<float>(outBlack->value()), static_cast<float>(outWhite->value()), 1);
     });
@@ -1290,13 +1324,14 @@ bool runCurves(QWidget* parent, Session* session)
     auto state = std::make_shared<Adjustment>(dlg.start(Adjustment::Kind::Curves));
     const auto hist = dlg.editingLayer() ? belowHistograms(session, dlg.editedLayer()) : channelHistograms(session);
     dlg.addRow(QObject::tr("Paramètre prédéfini :"), presetCombo());
-    QComboBox* channel = channelCombo();
+    QComboBox* channel = channelCombo(session, dlg.editingLayer());
     dlg.addRow(QObject::tr("Couche :"), channel);
     QSpinBox *outField = levelField(0, 255, 0), *inField = levelField(0, 255, 0);
     const Shared<bool> loading(false);
     const Shared<CurveEditor*> editor(nullptr);
     const auto current = [=]() -> img::CurvePoints& {
-        return channel->currentIndex() == 0 ? state->curveMaster : state->curveChannels[channel->currentIndex() - 1];
+        const int k = channel->currentData().toInt();
+        return k == 0 ? state->curveMaster : state->curveChannels[static_cast<size_t>(k - 1)];
     };
     editor = new CurveEditor([=, &dlg] {
         current() = editor->points();
@@ -1364,9 +1399,10 @@ bool runCurves(QWidget* parent, Session* session)
     auto* clipping = new QCheckBox(QObject::tr("Afficher l'écrêtage"));
     clipping->setEnabled(false); // pas encore fait
     dlg.addRow(clipping);
-    QObject::connect(channel, &QComboBox::currentIndexChanged, &dlg, [=](int i) {
+    QObject::connect(channel, &QComboBox::currentIndexChanged, &dlg, [=] {
+        const int i = channel->currentData().toInt();
         editor->setPoints(current());
-        editor->setHistogram(hist[i], colors[i]);
+        editor->setHistogram(hist[static_cast<size_t>(i)], colors[i]);
         editor->selectionChanged();
     });
     channel->currentIndexChanged(0); // la courbe de départ
@@ -1676,7 +1712,7 @@ bool runPhotoFilter(QWidget* parent, Session* session)
     g->addWidget(byColor, 1, 0);
     g->addWidget(swatch, 1, 1, Qt::AlignLeft);
     dlg.addRow(group);
-    QDoubleSpinBox* density = dlg.addSlider(QObject::tr("Densité :"), 1, 100, std::lround(init.density * 100));
+    QDoubleSpinBox* density = dlg.addSlider(QObject::tr("Densité :"), 0, 100, std::lround(init.density * 100));
     density->setSuffix(QStringLiteral(" %"));
     auto* preserve = new QCheckBox(QObject::tr("Conserver la luminosité"));
     preserve->setChecked(init.preserveLuminosity);
@@ -1777,7 +1813,13 @@ public:
         setFixedHeight(24);
         setCursor(Qt::PointingHandCursor);
     }
-    void setStops(std::vector<std::pair<float, std::array<float, 3>>> stops)
+    void setStops(const std::vector<std::pair<float, std::array<float, 3>>>& opaque)
+    {
+        img::GradientStops stops;
+        for (const auto& [t, c] : opaque) stops.push_back({t, {c[0], c[1], c[2], 1}});
+        setStops(std::move(stops));
+    }
+    void setStops(img::GradientStops stops)
     {
         stops_ = std::move(stops);
         update();
@@ -1788,9 +1830,7 @@ protected:
     {
         QPainter p(this);
         const QRect r = rect().adjusted(0, 0, -1, -1);
-        QLinearGradient g(r.topLeft(), r.topRight());
-        for (const auto& [pos, c] : stops_) g.setColorAt(pos, QColor::fromRgbF(c[0], c[1], c[2]));
-        p.fillRect(r, g);
+        if (!stops_.empty()) p.drawPixmap(r.topLeft(), gradientPresetIcon(stops_, r.size()).pixmap(r.size())); // damier sous la transparence
         p.setPen(QColor(120, 120, 120));
         p.drawRect(r);
     }
@@ -1800,7 +1840,7 @@ protected:
     }
 
 private:
-    std::vector<std::pair<float, std::array<float, 3>>> stops_;
+    img::GradientStops stops_;
     std::function<void()> clicked_;
 };
 
@@ -1976,7 +2016,7 @@ bool runShadowsHighlights(QWidget* parent, Session* session)
         field->setValue(value);
         field->setSuffix(suffix);
         field->setAccessibleName(label);
-        auto* bar = new QSlider(Qt::Horizontal);
+        auto* bar = new ScaledSlider(trackScaleFor(min, max));
         bar->setRange(static_cast<int>(std::lround(min * scale)), static_cast<int>(std::lround(max * scale)));
         bar->setValue(static_cast<int>(std::lround(value * scale)));
         bar->setMinimumWidth(220);
@@ -2073,11 +2113,7 @@ bool runColorLookup(QWidget* parent, Session* session)
     AdjustDialog& dlg = AdjustDialog::create(parent, session, QObject::tr("Correspondance de couleurs"));
     const AdjustDialog::Owner owner(dlg);
     auto state = std::make_shared<Adjustment>(dlg.start(Adjustment::Kind::ColorLookup));
-    if (!dlg.editingLayer()) state->dither = true;
-    auto* group = new QGroupBox;
-    auto* g = new QGridLayout(group);
-    auto* file = new QRadioButton(QObject::tr("Fichier 3DLUT"));
-    file->setChecked(true);
+    if (!dlg.editingLayer()) state->dither = remembered(QStringLiteral("lookupDither"), true).toBool();
     auto* files = new QComboBox;
     files->setObjectName(QStringLiteral("luts"));
     files->setMinimumWidth(240);
@@ -2090,17 +2126,26 @@ bool runColorLookup(QWidget* parent, Session* session)
         files->setCurrentIndex(-1);
     };
     fill();
-    g->addWidget(file, 0, 0);
-    g->addWidget(files, 0, 1);
-    // Les listes d'Adobe (abstraits, liens de périphérique) ne sont pas fournies
-    for (const QString& other : {QObject::tr("Abstrait"), QObject::tr("Lien de périphérique")}) {
-        auto* r = new QRadioButton(other);
-        r->setEnabled(false);
-        auto* c = new QComboBox;
-        c->setEnabled(false);
-        g->addWidget(r, g->rowCount(), 0);
-        g->addWidget(c, g->rowCount() - 1, 1);
+    // La boîte ne montre que la table 3D (PhotoCraft) ; les trois lignes sont celles du calque de réglage
+    auto* group = new QGroupBox;
+    auto* g = new QGridLayout(group);
+    if (dlg.editingLayer()) {
+        auto* file = new QRadioButton(QObject::tr("Fichier 3DLUT"));
+        file->setChecked(true);
+        g->addWidget(file, 0, 0);
+        // Les listes d'Adobe (abstraits, liens de périphérique) ne sont pas fournies
+        for (const QString& other : {QObject::tr("Abstrait"), QObject::tr("Lien de périphérique")}) {
+            auto* r = new QRadioButton(other);
+            r->setEnabled(false);
+            auto* c = new QComboBox;
+            c->setEnabled(false);
+            g->addWidget(r, g->rowCount(), 0);
+            g->addWidget(c, g->rowCount() - 1, 1);
+        }
+    } else {
+        g->addWidget(new QLabel(QObject::tr("Fichier 3DLUT")), 0, 0);
     }
+    g->addWidget(files, 0, 1);
     dlg.addRow(group);
     auto* dither = new QCheckBox(QObject::tr("Simuler"));
     dither->setChecked(state->dither);
@@ -2154,7 +2199,10 @@ bool runColorLookup(QWidget* parent, Session* session)
         load(files->itemData(i).toString());
     });
     dlg.setAdjustment([state] { return *state; });
-    return dlg.run(QObject::tr("Correspondance de couleurs"));
+    const bool direct = !dlg.editingLayer();
+    const bool ok = dlg.run(QObject::tr("Correspondance de couleurs"));
+    if (ok && direct) remember(QStringLiteral("lookupDither"), state->dither); // la table, elle, n'est pas reprise
+    return ok;
 }
 
 namespace {
@@ -2559,12 +2607,11 @@ bool runHdrToning(QWidget* parent, Session* session)
     const img::HdrToning defaults;
     dlg.addRow(QObject::tr("Paramètre prédéfini :"), presetCombo());
     auto* method = new QComboBox;
+    method->setObjectName(QStringLiteral("method"));
     method->addItems({QObject::tr("Adaptation locale"), QObject::tr("Égaliser l'histogramme"), QObject::tr("Exposition et gamma"),
-                      QObject::tr("Compression des tons clairs")});
-    // Seule l'adaptation locale est reprise de PhotoCraft ; les autres méthodes sont grisées
-    for (int i = 1; i < method->count(); ++i)
-        if (auto* model = qobject_cast<QStandardItemModel*>(method->model())) model->item(i)->setEnabled(false);
+                      QObject::tr("Compression des tons clairs")}); // dans l'ordre de HdrToning::Method
     dlg.addRow(QObject::tr("Méthode :"), method);
+    const int glowRows = dlg.rowCount();
     dlg.addRow(new QLabel(QObject::tr("Lueur des contours")));
     QDoubleSpinBox* radius = dlg.addSlider(QObject::tr("Rayon :"), 1, 500, defaults.radius, 2);
     radius->setSuffix(QStringLiteral(" px"));
@@ -2573,8 +2620,10 @@ bool runHdrToning(QWidget* parent, Session* session)
     smooth->setEnabled(false); // pas encore fait
     dlg.addRow(smooth);
     dlg.addRow(new QLabel(QObject::tr("Tonalité et détails")));
-    QDoubleSpinBox* gamma = dlg.addSlider(QObject::tr("Gamma :"), 0.1, 2, defaults.gamma, 2);
+    const int gammaRows = dlg.rowCount();
+    QDoubleSpinBox* gamma = dlg.addSlider(QObject::tr("Gamma :"), 0.01, 9.99, defaults.gamma, 2);
     QDoubleSpinBox* exposure = dlg.addSlider(QObject::tr("Exposition :"), -5, 5, defaults.exposure, 2);
+    const int detailRows = dlg.rowCount();
     QDoubleSpinBox* detail = dlg.addSlider(QObject::tr("Détails :"), -100, 300, defaults.detail);
     detail->setSuffix(QStringLiteral(" %"));
     dlg.addRow(new QLabel(QObject::tr("Avancé")));
@@ -2602,8 +2651,27 @@ bool runHdrToning(QWidget* parent, Session* session)
         dlg.adjustSize();
     });
     dlg.addRow(curveBox);
+    const int noteRow = dlg.rowCount();
+    dlg.addRow(new QLabel(QObject::tr("Cette méthode n'a pas d'option")));
+    // Chaque méthode ne montre que ses réglages : l'adaptation locale tous, Exposition et gamma ces deux-là, les
+    // autres aucun
+    const auto showMethod = [=, &dlg] {
+        const auto m = static_cast<img::HdrToning::Method>(method->currentIndex());
+        const bool local = m == img::HdrToning::Method::LocalAdaptation, both = m == img::HdrToning::Method::ExposureGamma;
+        dlg.showRows(glowRows, gammaRows, local);
+        dlg.showRows(gammaRows, detailRows, local || both);
+        dlg.showRows(detailRows, noteRow, local);
+        dlg.showRows(noteRow, noteRow + 1, !local && !both);
+        dlg.adjustSize();
+    };
+    showMethod();
+    QObject::connect(method, &QComboBox::currentIndexChanged, &dlg, [&dlg, showMethod] {
+        showMethod();
+        dlg.changed();
+    });
     dlg.setFilter([=]() -> Session::Filter {
         img::HdrToning p;
+        p.method = static_cast<img::HdrToning::Method>(method->currentIndex());
         p.radius = static_cast<float>(radius->value());
         p.strength = static_cast<float>(strength->value());
         p.gamma = static_cast<float>(gamma->value());
@@ -2657,25 +2725,16 @@ bool runGradientFill(QWidget* parent, Session* session, int index, const QString
     // L'aperçu ouvre l'éditeur de dégradé ; le calque suit en direct
     const Shared<GradientStrip*> strip(nullptr);
     const auto showStrip = [=] {
-        if (strip) strip->setStops(img::bakeGradientColors(state->stops, state->midpoints, state->smoothness, state->method));
+        if (strip) strip->setStops(img::resolveGradient(img::fillGradientPreset(*state), {}, {}, state->method));
     };
     strip = new GradientStrip([=, &dlg] {
-        img::GradientPreset g;
+        img::GradientPreset g = img::fillGradientPreset(*state);
         g.name = QObject::tr("Personnalisé").toStdString();
-        for (const auto& [t, c] : state->stops) g.colors.push_back({t, img::GradientPreset::Source::Rgb, c});
-        g.colorMidpoints = state->midpoints;
-        g.smoothness = state->smoothness;
         const img::FillContent kept = *state;
         const QColor fg = state->stops.empty() ? QColor(Qt::black) : QColor::fromRgbF(state->stops.front().second[0], state->stops.front().second[1], state->stops.front().second[2]);
         const QColor bg = state->stops.empty() ? QColor(Qt::white) : QColor::fromRgbF(state->stops.back().second[0], state->stops.back().second[1], state->stops.back().second[2]);
         const auto take = [=](const img::GradientPreset& e) {
-            state->stops.clear();
-            for (const auto& c : e.colors)
-                state->stops.emplace_back(c.location, c.source == img::GradientPreset::Source::Foreground   ? toFloats(fg)
-                                                      : c.source == img::GradientPreset::Source::Background ? toFloats(bg)
-                                                                                                            : c.rgb);
-            state->midpoints = e.colorMidpoints;
-            state->smoothness = e.smoothness;
+            img::setFillGradient(*state, e, toFloats(fg), toFloats(bg));
             showStrip();
             session->setLayerFill(index, *state);
         };
@@ -2802,9 +2861,10 @@ bool runPatternFill(QWidget* parent, Session* session, int index, const QString&
     showPattern();
     form->addRow(button);
     auto* angle = new QDoubleSpinBox;
+    angle->setObjectName(QStringLiteral("angle"));
     angle->setRange(-180, 180);
     angle->setSuffix(QStringLiteral(" °"));
-    angle->setEnabled(false); // pas encore fait
+    angle->setValue(state->patternAngle);
     form->addRow(QObject::tr("Angle :"), angle);
     auto* scale = new QSpinBox;
     scale->setObjectName(QStringLiteral("scale"));
@@ -2813,11 +2873,11 @@ bool runPatternFill(QWidget* parent, Session* session, int index, const QString&
     scale->setValue(static_cast<int>(std::lround(state->scale * 100)));
     form->addRow(QObject::tr("Échelle :"), scale);
     auto* link = new QCheckBox(QObject::tr("Lier au calque"));
-    link->setChecked(true);
-    link->setEnabled(false); // le motif reste calé sur l'origine du document : pas encore fait
+    link->setObjectName(QStringLiteral("link"));
+    link->setChecked(state->align);
     form->addRow(link);
     auto* snap = new QPushButton(QObject::tr("Aligner sur l'origine"));
-    snap->setEnabled(false);
+    snap->setObjectName(QStringLiteral("snap"));
     form->addRow(snap);
     auto* buttons = new QVBoxLayout;
     auto* ok = new QPushButton(QObject::tr("OK"));
@@ -2831,8 +2891,16 @@ bool runPatternFill(QWidget* parent, Session* session, int index, const QString&
     QObject::connect(cancel, &QPushButton::clicked, &dlg, &QDialog::reject);
     const auto update = [=] {
         state->scale = scale->value() / 100.0f;
+        state->patternAngle = static_cast<float>(angle->value());
+        state->align = link->isChecked();
         session->setLayerFill(index, *state);
     };
+    QObject::connect(angle, &QDoubleSpinBox::valueChanged, &dlg, update);
+    QObject::connect(link, &QCheckBox::toggled, &dlg, update);
+    QObject::connect(snap, &QPushButton::clicked, &dlg, [=] {
+        state->patternX = state->patternY = 0;
+        update();
+    });
     QObject::connect(picker, &PatternPicker::chosen, &dlg, [=](const img::Pattern& p) {
         setFillPattern(*state, p);
         menu->close();

@@ -19,6 +19,9 @@ namespace img {
 
 struct LayerStyle; // effects.h
 struct SmartObject; // smartobject.h
+namespace psd {
+struct LayerData; // psd/psddata.h
+}
 
 // Surface de pixels posée dans le document : le pixel (0, 0) du tampon se trouve en (x, y), et le tampon
 // peut dépasser du document. Les outils de peinture travaillent sur une surface : un calque ou son masque.
@@ -66,6 +69,8 @@ struct VectorMask {
 // Couverture (0..255) du masque vectoriel sur le rectangle r, ligne par ligne, avec sa densité et son contour
 // progressif ; canvas (s'il n'est pas vide) borne le flou, le masque continuant au-delà avec ses valeurs de bord
 std::vector<uint8_t> vectorMaskCoverage(const VectorMask& m, Rect r, Rect canvas = {});
+// La même de 0 à 1, sans l'arrondi à 8 bits
+std::vector<float> vectorMaskCoverageExact(const VectorMask& m, Rect r, Rect canvas = {});
 
 // Verrous du panneau Calques (bits de Layer::locks).
 enum Lock : uint8_t {
@@ -91,11 +96,12 @@ struct BlendRange {
     uint8_t white[2] = {255, 255};
     bool full() const { return black[0] == 0 && black[1] == 0 && white[0] == 255 && white[1] == 255; }
     bool operator==(const BlendRange&) const = default;
-    float weight(float v) const
+    // levels : document RVB 8 bits, où un point scindé compte ses deux extrémités ; la rampe simple ailleurs
+    float weight(float v, bool levels = true) const
     {
-        const auto ramp = [](float lo, float hi, float x) {
+        const auto ramp = [levels](float lo, float hi, float x) {
             if (hi <= lo) return x >= lo ? 1.f : 0.f;
-            const float t = (x - (lo - 1)) / (hi - (lo - 1));
+            const float end = levels ? lo - 1 : lo, t = (x - end) / (hi - end);
             return t < 0 ? 0.f : t > 1 ? 1.f : t;
         };
         return ramp(black[0], black[1], v) * ramp(255.f - white[1], 255.f - white[0], 255.f - v);
@@ -155,6 +161,7 @@ struct Layer : Plane {
     uint8_t opacity = 255;
     BlendMode blend = BlendMode::Normal;
     uint8_t locks = 0;
+    uint8_t groupLocks = 0; // verrous des groupes qui contiennent le calque, tenus par Document::refreshGroupLocks()
     std::optional<LayerMask> mask;
     std::optional<VectorMask> vmask; // masque vectoriel (le tracé d'un calque de forme)
     // Calque de forme : calque de remplissage dont le masque vectoriel est la forme (Plume et outils de forme
@@ -197,11 +204,13 @@ struct Layer : Plane {
     std::shared_ptr<const LayerStyle> style;
     AdvancedBlending advanced; // Options de fusion › Fusion avancée et Fusion conditionnelle
     bool hasPixels() const { return !group && !adjustment && !fill; }
+    std::shared_ptr<const psd::LayerData> psd; // calque lu dans un PSD : ses blocs d'origine, pour les réécrire
 
     // Le calque « Arrière-plan » a toujours ses pixels transparents et sa position verrouillés
-    bool transparencyLocked() const { return background || (locks & (LockTransparency | LockAll)); }
-    bool pixelsLocked() const { return locks & (LockPixels | LockAll); }
-    bool positionLocked() const { return background || (locks & (LockPosition | LockAll)); }
+    uint8_t allLocks() const { return locks | groupLocks; } // les siens et ceux de ses groupes
+    bool transparencyLocked() const { return background || (allLocks() & (LockTransparency | LockAll)); }
+    bool pixelsLocked() const { return allLocks() & (LockPixels | LockAll); }
+    bool positionLocked() const { return background || (allLocks() & (LockPosition | LockAll)); }
 };
 
 } // namespace img

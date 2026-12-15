@@ -1,0 +1,52 @@
+// Fichiers Photoshop (PSD et PSB) : lecture et écriture d'un document entier, d'après PhotoCraft (crates/psd et
+// crates/io). psdfile : les sections du fichier ; psdimport et psdexport : la correspondance avec Document ; psdstyle,
+// psdadjust, psdvector, psdtext, psdsmart, psdextra : celle de chaque sorte de bloc.
+#pragma once
+
+#include "../document.h"
+
+#include <cstdint>
+#include <functional>
+#include <optional>
+#include <span>
+#include <string>
+#include <vector>
+
+namespace img {
+
+struct PsdReadOptions {
+    // Mémoire que les pixels peuvent prendre, calculée avant d'en décoder un seul (PhotoCraft : 2 Gio)
+    uint64_t pixelBudget = uint64_t{2} << 30;
+    // Contenu d'un objet dynamique qui n'est pas un PSD (JPEG, PNG, PDF…) : lu par l'interface ; rien s'il ne se lit pas
+    std::function<std::optional<Document>(const std::string& name, const std::vector<uint8_t>& bytes)> openContents;
+    int depth = 0; // objets dynamiques emboîtés
+};
+
+struct PsdWriteOptions {
+    bool big = false; // PSB ; pris d'office au-delà de 30 000 pixels ou de 2 Go
+    bool maximizeCompatibility = true; // image fusionnée véritable, sinon une image blanche
+    bool mergedOnWhite = true; // l'image fusionnée transparente est posée sur du blanc, comme dans Photoshop
+    bool layers = true;
+    bool alphaChannels = true;
+    bool spotChannels = true;
+    bool embedProfile = true;
+    struct Thumbnail { // vignette JPEG, pour les explorateurs de fichiers ; faite par l'interface
+        std::vector<uint8_t> jpeg;
+        int width = 0, height = 0;
+    } thumbnail;
+    std::string xmp; // Fichier › Informations ; vide : celui du fichier d'origine
+    int depth = 0;
+};
+
+// Les premiers octets sont-ils ceux d'un PSD ou d'un PSB ?
+bool isPsd(std::span<const uint8_t> data);
+// Faux et error rempli si rien n'est lisible. warnings : ce qui n'a pas été repris tel quel (textes pour l'utilisateur).
+bool readPsd(std::span<const uint8_t> data, Document& doc, std::string& error, std::vector<std::string>* warnings = nullptr,
+             const PsdReadOptions& options = {});
+// Vide et error rempli en cas d'échec.
+std::vector<uint8_t> writePsd(const Document& doc, std::string& error, std::vector<std::string>* warnings = nullptr,
+                              const PsdWriteOptions& options = {});
+// Paquet XMP du fichier d'où vient le document ; vide sinon
+std::string psdXmp(const Document& doc);
+
+} // namespace img

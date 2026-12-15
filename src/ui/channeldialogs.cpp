@@ -1,6 +1,8 @@
 #include "channeldialogs.h"
 #include "colorpicker.h"
 
+#include "core/document.h"
+
 #include <QButtonGroup>
 #include <QCheckBox>
 #include <QComboBox>
@@ -13,10 +15,13 @@
 #include <QPainter>
 #include <QPushButton>
 #include <QRadioButton>
+#include <QSet>
 #include <QSpinBox>
 #include <QToolButton>
 #include <QVBoxLayout>
 
+#include <algorithm>
+#include <array>
 #include <cmath>
 
 namespace {
@@ -135,10 +140,12 @@ std::optional<LoadSelection> askLoadSelection(QWidget* parent, const QStringList
     return LoadSelection{channel->currentIndex(), invert->isChecked(), kOps[group->checkedId()]};
 }
 
-std::optional<img::AlphaChannel> askChannelOptions(QWidget* parent, const img::AlphaChannel& start)
+namespace {
+std::optional<img::AlphaChannel> channelForm(QWidget* parent, const img::AlphaChannel& start, bool newSpot)
 {
     QDialog dlg(parent);
-    dlg.setWindowTitle(QObject::tr("Options de couche"));
+    dlg.setObjectName(newSpot ? QStringLiteral("newSpotChannel") : QStringLiteral("channelOptions"));
+    dlg.setWindowTitle(newSpot ? QObject::tr("Nouvelle couche de ton direct") : QObject::tr("Options de couche"));
     img::AlphaChannel out = start;
     auto* root = new QHBoxLayout(&dlg);
     auto* left = new QVBoxLayout;
@@ -154,13 +161,15 @@ std::optional<img::AlphaChannel> askChannelOptions(QWidget* parent, const img::A
     auto* selected = new QRadioButton(QObject::tr("Zones sélectionnées"));
     selected->setObjectName(QStringLiteral("selectedAreas"));
     auto* spot = new QRadioButton(QObject::tr("Ton direct"));
-    spot->setEnabled(false); // pas de couches de ton direct
-    (start.selectedAreas ? selected : masked)->setChecked(true);
+    spot->setObjectName(QStringLiteral("spotColor"));
+    spot->setEnabled(!start.quickMask);
+    (start.spot ? spot : start.selectedAreas ? selected : masked)->setChecked(true);
     iv->addWidget(masked);
     iv->addWidget(selected);
     iv->addWidget(spot);
     left->addWidget(indicates);
-    auto* colorBox = new QGroupBox(QObject::tr("Couleur"));
+    indicates->setVisible(!newSpot);
+    auto* colorBox = new QGroupBox(newSpot ? QObject::tr("Caractéristiques de l'encre") : QObject::tr("Couleur"));
     auto* ch = new QHBoxLayout(colorBox);
     auto* swatch = new QToolButton;
     swatch->setIconSize({36, 18});
@@ -185,7 +194,11 @@ std::optional<img::AlphaChannel> askChannelOptions(QWidget* parent, const img::A
     opacity->setValue(static_cast<int>(std::lround(start.opacity * 100)));
     opacity->setObjectName(QStringLiteral("channelOpacity"));
     ch->addWidget(swatch);
-    ch->addWidget(new QLabel(QObject::tr("Opacité :")));
+    auto* opacityLabel = new QLabel;
+    const auto label = [opacityLabel, spot, newSpot] { opacityLabel->setText(newSpot || spot->isChecked() ? QObject::tr("Densité :") : QObject::tr("Opacité :")); };
+    label();
+    QObject::connect(spot, &QRadioButton::toggled, &dlg, label);
+    ch->addWidget(opacityLabel);
     ch->addWidget(opacity);
     ch->addStretch();
     left->addWidget(colorBox);
@@ -194,7 +207,116 @@ std::optional<img::AlphaChannel> askChannelOptions(QWidget* parent, const img::A
     if (dlg.exec() != QDialog::Accepted) return std::nullopt;
     if (!name->text().trimmed().isEmpty()) out.name = name->text().trimmed().toStdString();
     out.selectedAreas = selected->isChecked();
+    out.spot = newSpot || spot->isChecked();
     out.opacity = opacity->value() / 100.f;
+    return out;
+}
+} // namespace
+
+std::optional<img::AlphaChannel> askChannelOptions(QWidget* parent, const img::AlphaChannel& start) { return channelForm(parent, start, false); }
+std::optional<img::AlphaChannel> askNewSpotChannel(QWidget* parent, const img::AlphaChannel& start) { return channelForm(parent, start, true); }
+
+QStringList colorChannelNames(img::ColorMode mode)
+{
+    switch (mode) {
+    case img::ColorMode::Cmyk: return {QObject::tr("Cyan"), QObject::tr("Magenta"), QObject::tr("Jaune"), QObject::tr("Noir")};
+    case img::ColorMode::Lab: return {QObject::tr("Clarté"), QStringLiteral("a"), QStringLiteral("b")};
+    case img::ColorMode::Rgb: return {QObject::tr("Rouge"), QObject::tr("Vert"), QObject::tr("Bleu")};
+    default: return {compositeChannelName(mode)};
+    }
+}
+
+QString compositeChannelName(img::ColorMode mode)
+{
+    switch (mode) {
+    case img::ColorMode::Cmyk: return QObject::tr("CMJN");
+    case img::ColorMode::Lab: return QStringLiteral("Lab");
+    case img::ColorMode::Indexed: return QObject::tr("Index");
+    case img::ColorMode::Rgb: return QObject::tr("RVB");
+    case img::ColorMode::Multichannel: return QObject::tr("Multicouche");
+    default: return QObject::tr("Gris");
+    }
+}
+
+void fillSourceChannels(QComboBox* box, const img::Document& doc, int layer, SourceList list)
+{
+    const QSignalBlocker block(box);
+    const QVariant chosen = box->currentData();
+    const img::ColorMode mode = doc.color.format.mode;
+    box->clear();
+    if (mode != img::ColorMode::Multichannel) { // ses seules couches sont ses encres
+        const QStringList names = colorChannelNames(mode);
+        box->addItem(list == SourceList::Image ? compositeChannelName(mode) : QObject::tr("Gris"), 0);
+        for (int k = 0; names.size() > 1 && k < names.size(); ++k) box->addItem(names[k], k + 1);
+        // Une source en gris n'offre que Gris à Appliquer une image (PhotoCraft)
+        if (list != SourceList::Weight && (names.size() > 1 || list == SourceList::Gray)) {
+            if (layer >= 0 && layer < doc.layerCount() && doc.layer(layer).mask) box->addItem(QObject::tr("Masque de fusion"), img::kSourceMask);
+            box->addItem(QObject::tr("Transparence"), img::kSourceTransparency);
+        }
+        if (list == SourceList::Image && names.size() == 1) return;
+    }
+    for (size_t k = 0; k < doc.channels.size(); ++k) box->addItem(QString::fromStdString(doc.channels[k].name), img::kSourceAlpha + static_cast<int>(k));
+    box->setCurrentIndex(std::max(0, box->findData(chosen)));
+}
+
+std::optional<MergeChannels> askMergeChannels(QWidget* parent, const QStringList& documents)
+{
+    QDialog dlg(parent);
+    dlg.setObjectName(QStringLiteral("mergeChannels"));
+    dlg.setWindowTitle(QObject::tr("Fusionner les couches"));
+    auto* root = new QHBoxLayout(&dlg);
+    auto* left = new QVBoxLayout;
+    auto* form = new QGridLayout;
+    auto* mode = new QComboBox;
+    mode->setObjectName(QStringLiteral("mergeMode"));
+    // Seulement les modes que les documents ouverts peuvent remplir
+    for (const auto& [m, name] : {std::pair{img::ColorMode::Rgb, QObject::tr("Couleurs RVB")}, std::pair{img::ColorMode::Cmyk, QObject::tr("Couleurs CMJN")},
+                                  std::pair{img::ColorMode::Lab, QObject::tr("Couleurs Lab")}})
+        if (img::colorChannels(m) <= documents.size()) mode->addItem(name, static_cast<int>(m));
+    form->addWidget(new QLabel(QObject::tr("Mode :")), 0, 0);
+    form->addWidget(mode, 0, 1);
+    std::array<QLabel*, 4> names{};
+    std::array<QComboBox*, 4> picks{};
+    for (int k = 0; k < 4; ++k) {
+        const auto i = static_cast<size_t>(k);
+        form->addWidget(names[i] = new QLabel, k + 1, 0);
+        form->addWidget(picks[i] = new QComboBox, k + 1, 1);
+        picks[i]->setObjectName(QStringLiteral("mergeChannel%1").arg(k + 1));
+        picks[i]->addItems(documents);
+        picks[i]->setCurrentIndex(std::min<int>(k, static_cast<int>(documents.size()) - 1));
+    }
+    left->addLayout(form);
+    auto* why = new QLabel;
+    why->setWordWrap(true);
+    left->addWidget(why);
+    left->addStretch();
+    root->addLayout(left, 1);
+    buttons(dlg, root);
+    auto* ok = dlg.findChild<QPushButton*>();
+    const auto refresh = [&] {
+        const auto m = static_cast<img::ColorMode>(mode->currentData().toInt());
+        const int n = mode->count() ? img::colorChannels(m) : 0;
+        const QStringList channel = colorChannelNames(m);
+        QSet<int> seen;
+        for (int k = 0; k < 4; ++k) {
+            const auto i = static_cast<size_t>(k);
+            names[i]->setVisible(k < n);
+            picks[i]->setVisible(k < n);
+            if (k < n) {
+                names[i]->setText(QObject::tr("%1 :").arg(channel[k]));
+                seen.insert(picks[i]->currentIndex());
+            }
+        }
+        why->setText(!n ? QObject::tr("Pas assez de documents en niveaux de gris pour ce mode.") : seen.size() < n ? QObject::tr("Choisissez un document différent pour chaque couche.") : QString());
+        ok->setEnabled(n && seen.size() == n);
+    };
+    QObject::connect(mode, &QComboBox::currentIndexChanged, &dlg, refresh);
+    for (QComboBox* c : picks) QObject::connect(c, &QComboBox::currentIndexChanged, &dlg, refresh);
+    refresh();
+    if (dlg.exec() != QDialog::Accepted) return std::nullopt;
+    MergeChannels out;
+    out.mode = static_cast<img::ColorMode>(mode->currentData().toInt());
+    for (int k = 0; k < img::colorChannels(out.mode); ++k) out.picks.push_back(picks[static_cast<size_t>(k)]->currentIndex());
     return out;
 }
 

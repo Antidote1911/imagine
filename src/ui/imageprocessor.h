@@ -1,5 +1,5 @@
 // Fichier › Scripts › Processeur d'images… : enregistre une série d'images (les images ouvertes ou celles d'un
-// dossier) au format JPEG, chacune dans un sous-dossier « JPEG » de l'emplacement choisi, avec redimensionnement
+// dossier) aux formats JPEG et PSD, chacune dans un sous-dossier « JPEG » ou « PSD » de l'emplacement choisi, avec redimensionnement
 // facultatif. Règles de PhotoCraft : l'image est ajustée à la boîte sans être agrandie, une sortie qui existe déjà
 // prend le nom « nom_1.jpg », la qualité de 0 à 12 devient 1 à 100.
 #pragma once
@@ -31,7 +31,11 @@ struct ImageProcessorSettings {
     int quality = 5; // 0 à 12
     bool jpegResize = false;
     int jpegWidth = 0, jpegHeight = 0;
+    bool psd = false, psdMaximize = true, psdResize = false;
+    int psdWidth = 0, psdHeight = 0;
     bool srgb = true;
+    bool tiff = false, tiffLzw = false, tiffResize = false; // dans un dossier « TIFF », au format du document
+    int tiffWidth = 0, tiffHeight = 0;
     QString copyright;
     bool icc = true;
     bool runAction = false; // Préférences › Exécuter l'action : ensemble et action du panneau Actions
@@ -68,7 +72,11 @@ private:
     void validate();
     bool hasOpen_;
     QRadioButton *useOpen_ = nullptr, *useFolder_ = nullptr, *sameLocation_ = nullptr, *otherFolder_ = nullptr;
+    QCheckBox *psd_ = nullptr, *psdResize_ = nullptr, *psdMaximize_ = nullptr;
+    QSpinBox *psdWidth_ = nullptr, *psdHeight_ = nullptr;
     QCheckBox *subfolders_ = nullptr, *keepStructure_ = nullptr, *jpeg_ = nullptr, *jpegResize_ = nullptr, *srgb_ = nullptr, *icc_ = nullptr;
+    QCheckBox *tiff_ = nullptr, *tiffLzw_ = nullptr, *tiffResize_ = nullptr;
+    QSpinBox *tiffWidth_ = nullptr, *tiffHeight_ = nullptr;
     QSpinBox *quality_ = nullptr, *jpegWidth_ = nullptr, *jpegHeight_ = nullptr;
     QLineEdit* copyright_ = nullptr;
     QCheckBox* runAction_ = nullptr;

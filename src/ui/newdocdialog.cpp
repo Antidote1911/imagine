@@ -1,4 +1,5 @@
 #include "newdocdialog.h"
+#include "colordialogs.h"
 #include "colorpicker.h"
 
 #include "icons.h"
@@ -238,14 +239,12 @@ std::optional<NewDocumentSpec> askNewDocument(QWidget* parent, const QString& na
     resRow->addWidget(resUnit);
     form->addRow(QCoreApplication::translate("NewDocument", "Résolution"), resRow);
     auto* mode = new QComboBox;
+    mode->setObjectName(QStringLiteral("newDocMode"));
     auto* depth = new QComboBox;
+    depth->setObjectName(QStringLiteral("newDocDepth"));
+    constexpr img::ColorMode kModes[] = {img::ColorMode::Bitmap, img::ColorMode::Grayscale, img::ColorMode::Rgb, img::ColorMode::Cmyk, img::ColorMode::Lab};
     for (const char* m : {"Mode Bitmap", "Niveaux de gris", "Couleurs RVB", "Couleurs CMJN", "Couleurs Lab"}) mode->addItem(QCoreApplication::translate("NewDocument", m));
-    for (const char* d : {"8 bits", "16 bits", "32 bits"}) depth->addItem(QCoreApplication::translate("NewDocument", d));
-    // Seuls le RVB et les 8 bits sont faits : les autres choix restent présents et grisés
-    for (QComboBox* c : {mode, depth})
-        if (auto* model = qobject_cast<QStandardItemModel*>(c->model()))
-            for (int i = 0; i < c->count(); ++i) model->item(i)->setEnabled(c == mode ? i == 2 : i == 0);
-    mode->setCurrentIndex(2);
+    constexpr img::SampleType kDepths[] = {img::SampleType::U8, img::SampleType::U16, img::SampleType::F32};
     auto* modeRow = new QHBoxLayout;
     modeRow->addWidget(mode, 1);
     modeRow->addWidget(depth);
@@ -270,8 +269,8 @@ std::optional<NewDocumentSpec> askNewDocument(QWidget* parent, const QString& na
     auto* af = new QFormLayout(advancedBox);
     af->setContentsMargins(0, 0, 0, 0);
     auto* profile = new QComboBox;
-    profile->addItem(QCoreApplication::translate("NewDocument", "sRGB IEC61966-2.1"));
-    profile->setEnabled(false); // gestion des couleurs : pas encore faite
+    profile->setObjectName(QStringLiteral("newDocProfile"));
+    profile->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
     auto* aspect = new QComboBox;
     aspect->addItem(QCoreApplication::translate("NewDocument", "Pixels carrés"));
     aspect->setEnabled(false);
@@ -304,6 +303,33 @@ std::optional<NewDocumentSpec> askNewDocument(QWidget* parent, const QString& na
     double ppi = settings.value(QStringLiteral("new/resolution"), 300.0).toDouble();
     QColor custom = settings.value(QStringLiteral("new/custom"), QColor(Qt::white)).value<QColor>();
     content->setCurrentIndex(std::clamp(settings.value(QStringLiteral("new/content"), 0).toInt(), 0, 4));
+    // Le Bitmap n'a que 1 bit et pas de transparence ; chaque mode a ses profils, l'espace de travail en tête
+    const QString unmanaged = QStringLiteral("none");
+    const auto fitMode = [&](img::SampleType keep, const QString& chosen) {
+        const img::ColorMode m = kModes[mode->currentIndex()];
+        const bool bitmap = m == img::ColorMode::Bitmap;
+        depth->clear();
+        if (bitmap) depth->addItem(QCoreApplication::translate("NewDocument", "1 bit"), 0);
+        else
+            for (const char* d : {"8 bits", "16 bits", "32 bits"}) depth->addItem(QCoreApplication::translate("NewDocument", d), static_cast<int>(kDepths[depth->count()]));
+        if (!bitmap) depth->setCurrentIndex(std::max(0, depth->findData(static_cast<int>(keep))));
+        if (auto* model = qobject_cast<QStandardItemModel*>(content->model())) model->item(3)->setEnabled(!bitmap);
+        if (bitmap && content->currentIndex() == 3) content->setCurrentIndex(0);
+        profile->clear();
+        const img::IccProfilePtr working = img::workingProfile(m);
+        profile->addItem(working ? QCoreApplication::translate("NewDocument", "Espace de travail : %1").arg(QString::fromStdString(working->description()))
+                                 : QCoreApplication::translate("NewDocument", "Espace de travail"));
+        profile->addItem(QCoreApplication::translate("NewDocument", "Ne pas gérer les couleurs"), unmanaged);
+        const img::IccSpace space = img::spaceOf(m);
+        colorui::addProfiles(profile, colorui::builtinsOf(space), [space](const colorui::InstalledProfile& p) { return p.space == space; });
+        profile->setCurrentIndex(std::max(0, chosen.isEmpty() ? 0 : profile->findData(chosen)));
+    };
+    mode->setCurrentIndex(std::clamp(settings.value(QStringLiteral("new/mode"), 2).toInt(), 0, 4));
+    fitMode(static_cast<img::SampleType>(settings.value(QStringLiteral("new/depth"), 0).toInt()), settings.value(QStringLiteral("new/profile")).toString());
+    QObject::connect(mode, &QComboBox::currentIndexChanged, &dlg, [&] {
+        // Un profil de l'ancien mode ne va pas au nouveau ; « Ne pas gérer les couleurs » va à tous
+        fitMode(static_cast<img::SampleType>(depth->currentData().toInt()), profile->currentData().toString() == unmanaged ? unmanaged : QString());
+    });
     if (settings.contains(QStringLiteral("new/white")) && !settings.contains(QStringLiteral("new/content"))) // réglage d'avant
         content->setCurrentIndex(settings.value(QStringLiteral("new/white")).toBool() ? 0 : 3);
     bool updating = false;
@@ -432,8 +458,14 @@ std::optional<NewDocumentSpec> askNewDocument(QWidget* parent, const QString& na
     settings.setValue(QStringLiteral("new/resolution"), ppi);
     settings.setValue(QStringLiteral("new/content"), content->currentIndex());
     settings.setValue(QStringLiteral("new/custom"), custom);
+    settings.setValue(QStringLiteral("new/mode"), mode->currentIndex());
+    settings.setValue(QStringLiteral("new/depth"), depth->currentData().toInt());
+    settings.setValue(QStringLiteral("new/profile"), profile->currentData().toString());
     addRecent(pxW, pxH, ppi);
     NewDocumentSpec spec;
+    spec.mode = kModes[mode->currentIndex()];
+    spec.depth = static_cast<img::SampleType>(depth->currentData().toInt());
+    if (profile->currentData().toString() != unmanaged) spec.profile = profile->currentData().toString();
     spec.name = nameEdit->text().trimmed().isEmpty() ? name : nameEdit->text().trimmed();
     spec.width = pxW;
     spec.height = pxH;

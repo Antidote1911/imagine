@@ -26,6 +26,11 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   keyboard shortcuts (Edit > Keyboard Shortcuts…)
 - History (50 states by default)
 - Edit › Purge (Undo, Clipboard, Histories, All)
+- Every field in px, %, ° can also be scrubbed: drag on its name, or on the value with the button held (Shift: ten times
+  faster, Alt: ten times finer); ranges and starting values are those of PhotoCraft
+- Tool letters can be changed and are shared within a group; toolbars are saved and loaded (`.tbr`)
+- Preferences: transparency checkerboard colours and size, colour around the image for each screen mode, documents opened
+  as tabs or as floating windows
 
 ## Documents, view and navigation
 
@@ -41,9 +46,20 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - View › Flip Horizontal: mirrors the view of a document without changing its pixels
 - View › Pixel Aspect Ratio: Photoshop's presets and a custom factor, with aspect ratio correction
 - View › Pattern Preview (the document tiled around itself, moves wrap at the canvas edges, PhotoCraft's rule) and Pixel Art Preview (crisp pixels at every zoom)
-- View › Proof Setup and Proof Colors (`Ctrl+Y`): CMYK plates, Legacy Macintosh RGB, colour blindness (protanopia, deuteranopia), per window (PhotoCraft's rules)
+- View › Proof Setup and Proof Colors (`Ctrl+Y`): working CMYK or a custom profile, CMYK plates, Legacy Macintosh RGB, colour blindness (protanopia, deuteranopia), per window (PhotoCraft's rules)
 - GPU display (OpenGL), merged image computed in tiles on several cores and at several scales: smooth zoom
   and scrolling on large images
+
+## Color modes, bit depth and profiles
+
+- Image › Mode: Bitmap, Grayscale, Duotone, Indexed Color, RGB, CMYK, Lab and Multichannel; 8, 16 and 32 bits per channel;
+  Color Table; the exact values are kept in the document, not just an RGB copy
+- Merging, adjustments, transforms, fills, gradients, brush, eraser and the blurs of the Blur menu are computed in the mode
+  and depth of the document. Other filters and retouching tools still go through 8 bits: see [todo.md](../todo.md)
+- As in PhotoCraft, commands that make no sense in a mode or depth are greyed out
+- ICC profiles: Edit › Color Settings (`Ctrl+Shift+K`), Assign Profile, Convert to Profile; questions about missing or
+  mismatched profiles when opening; image shown through the profile of the document and of the screen
+- View › Gamut Warning (`Ctrl+Shift+Y`) and 32-bit Preview Options; File › Automate › Conditional Mode Change
 
 ## Rulers, guides, measuring and information
 
@@ -59,6 +75,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   CSV export, Place Scale Marker
 - Count tool (`I`): numbered markers in count groups, kept in the document and its history
 - Note tool (`I`) and Notes panel: notes with an author and a colour, kept in the document
+- Rulers in seven units (pixels, inches, centimetres, millimetres, points, picas, percent)
 
 ## Layers and groups
 
@@ -79,6 +96,10 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Layer › Delete › Hidden Layers
 - Layer Comps panel: layer visibility, position and appearance recorded and restored, Last Document State, update one
   property, warning for deleted layers; File › Export › Layer Comps to Files
+- Layer › Duplicate Layer: name and destination document, for one or several layers
+- Move tool: a box dragged from an empty area selects the layers it touches; Ctrl borrows the tool from the others; layer
+  bounds are shown on hover
+- Clipping masks follow layers that are added, moved, grouped or deleted
 
 ## Masks, blending and layer styles
 
@@ -117,6 +138,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   Layers panel rows (filter mask, each filter with its eye, double-click to edit it or its Blending Options),
   Layer › Smart Filter (disable, filter mask, Blending Options, clear), Filter › Last Filter; saved with their
   settings
+- A layer's Smart Filter list can be collapsed in the Layers panel
 
 ## Artboards, frames and slices
 
@@ -127,6 +149,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   layer, it takes that layer as its image, clipped to the shape; dragging inside a frame moves its image; Layer ›
   New › Frame from Layers… and Convert to Frame
 - Slices (`C`): Slice and Slice Select tools (draw, select, move, resize, stacking order, promote, divide, align and distribute, Slice Options), layer-based slices, View › Lock Slices and Clear Slices; slices are saved in `.imagine` files
+- Frames: the image fits its frame (fill the frame, fit the frame to its content, center); a layer dragged over an artboard joins it
 
 ## Selections
 
@@ -147,7 +170,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 
 ## Channels and calculations
 
-- Channels panel: RGB, Red, Green, Blue and alpha channels (`Ctrl+2` to `Ctrl+9`), one channel shown alone or as a colored overlay, painting into a channel, Save Selection and Load Selection, Channel Options
+- Spot channels (New Spot Channel, Merge Spot Channel), Split Channels and Merge Channels
+- Channels panel: the channels of the color mode and alpha channels (`Ctrl+2` to `Ctrl+9`), one channel shown alone or as a colored overlay, painting into a channel, Save Selection and Load Selection, Channel Options
 - Image › Apply Image and Calculations (new channel, new document or selection)
 
 ## Painting
@@ -166,7 +190,11 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Patterns: Patterns panel, Edit › Define Pattern, Fill and Paint Bucket with a pattern, Pattern Stamp tool
   (`S`), pattern source of the Healing Brush, Pattern fill layer
 - Gradients panel and gradient picker: gradient presets in groups, with colour and opacity stops
-- Photoshop's Color Picker (field and slider for H, S, B, L, a, b, R, G, B; HSB, Lab, RGB, CMYK and hex fields; Only Web Colors)
+- Photoshop's Color Picker (field and slider for H, S, B, L, a, b, R, G, B; HSB, Lab, RGB, CMYK and hex fields; Only Web Colors; warnings for colors that cannot be printed or are not web colors)
+- Alt + right-drag sets the brush size and hardness; Shift + Alt + right-click opens a colour picker on the image; holding
+  Shift shows the straight line the click will draw
+- Each tool remembers its brush preset; `,` and `.` go to the previous or next one, ← and → rotate the tip
+- Mixer Brush: ready-made combinations (Dry, Moist, Wet…)
 
 ## Retouching
 
@@ -188,13 +216,17 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Content-Aware fill (multi-scale PatchMatch, after PhotoCraft): Edit › Fill › Content-Aware, Spot Healing Brush
   (its default type) and the Patch tool
 - Content-Aware Move: drag a selection; its old place is filled from its surroundings (Move) or kept (Extend)
+- Remove: pending strokes, add and subtract, adjustable overlay, result on a new layer
 
 ## Editing, cropping and transforming
 
 - Cut, copy, paste (system clipboard), paste in place, paste into and outside a selection, clear; fill, paint bucket, gradient
 - Edit › Stroke (inside, center or outside, mode and opacity)
 - Edit › Fade (opacity and mode of the last filter, adjustment, fill or stroke)
-- Crop tool, image size, canvas size, trim, reveal all, rotation and flip of the image or of a layer
+- Crop tool: ratio and size presets (and your own), W x H x Resolution, rotated box, straightening by drawing a line,
+  overlays (thirds, grid, diagonals, triangle, golden ratio, golden spiral), adjustable shield, corners filled by
+  content-aware fill; Undo steps back through the box before committing
+- Image size, canvas size, trim, reveal all, rotation and flip of the image or of a layer
 - Perspective Crop tool (`C`): drag a box or click four corners, move each corner, Enter straightens the quad
 - Image Size with resolution, physical units and the Resample option
 - Free transform (scale, rotate, skew, move) of a layer or of the selection, with repeat; arbitrary image rotation
@@ -249,7 +281,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 
 ## Type
 
-- Type: Horizontal and Vertical Type and the two Type Mask tools (`T`): a click starts point text, a drag a paragraph box; font, style, size, anti-aliasing, alignment and colour in the options bar and in the floating Contextual Task Bar under the text being typed (font, size, colour, alignment, Warp Text; drag it by its grip, pin or reset its position, Window › Contextual Task Bar); Ctrl+Enter commits, Esc cancels; text layers stay editable through resizing and transforms; Type menu: anti-aliasing, orientation, Create Work Path, Convert to Shape, point/paragraph conversion, Rasterize Type Layer
+- Type: Horizontal and Vertical Type and the two Type Mask tools (`T`): a click starts point text, a drag a paragraph box; font, style, size, anti-aliasing, alignment and colour in the options bar and in the floating Contextual Task Bar under the text being typed (font, size, colour, alignment, Warp Text; drag it by its grip, pin or reset its position, Window › Contextual Task Bar); Ctrl+Enter or Esc commits, Ctrl+. cancels; text layers stay editable through resizing and transforms; Type menu: anti-aliasing, orientation, Create Work Path, Convert to Shape, point/paragraph conversion, Rasterize Type Layer
 - Double-click a type layer's thumbnail, or a text with the Move tool, to edit it; scroll bars on the document
 - Character panel: leading, tracking, kerning, scales, baseline shift, faux bold and italic, caps, super/subscript, underline, strikethrough
 - Paragraph panel: the seven alignments (justify included), indents, space before and after
@@ -261,6 +293,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Edit › Find and Replace Text (all layers or the selected ones, forward or backward, match case, whole word, ignore accents)
 - Type › Replace All Missing Fonts, Resolve Missing Fonts, Save and Load Default Type Styles
 - Type › Font Preview Size: a sample of each font in the font list
+- One font, size, colour or style per range of characters in the same layer
+- Auto type size, glyph alternates offered under the selected character, Paragraph Type Size dialog
 
 ## Paths and shapes
 
@@ -279,21 +313,32 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - File › Automate › Contact Sheet II (folder, files or open documents; captions as type layers; optional flattening)
 - File › Automate › Crop and Straighten Photos (each photo of a scan opens upright in its own document)
 - File › Automate › Lens Correction: corrects a folder of images, the generic profile picked from the EXIF focal length (PhotoCraft's rules)
+- Actions panel: “Default Actions” set; Contact Sheet II: settings saved and loaded
 
 ## Files, export and printing
 
-- Layered file format `.imagine` (layers, positions, masks, selection)
-- Opens the formats Qt can read; saves PNG, JPEG, WebP, TIFF, BMP (flattened image)
+- Layered file format `.imagine` (layers, positions, masks, selection, color mode, depth and profile)
+- Photoshop files (PSD and PSB): opened and saved with their layers, groups, masks, layer styles, adjustment layers, type,
+  shapes, Smart Objects, channels and profile
+- Opens the formats Qt can read; saves PNG, JPEG, WebP, TIFF, BMP (flattened image), with the ICC profile
+- 16-bit PNG; TIFF in 8, 16 and 32 bits (RGB, grayscale, CMYK, Lab); grayscale and CMYK JPEG; OpenEXR and Radiance HDR in
+  32 bits
+- PDF (and Illustrator `.ai` files that contain a PDF): each page becomes an artboard; resolution and page range in
+  Preferences › File Handling
+- Save as PDF: plain text and shapes at the top of the stack stay vectors, and the text can be selected; one page per
+  artboard
 - File › Open As (format chosen in the dialog, whatever the extension) and File › Automate › Fit Image
 - File › Package (a folder with the document and its Links folder)
 - File › File Info (Basic: title, author, description, keywords, copyright; kept as XMP in PNG files)
 - File › Export › Export As and Layer › Export As (PNG, JPG, GIF; image and canvas size, Scale All with suffixes)
 - File › Export › Export Preferences (Quick Export format, quality, location in a `name-assets` folder, metadata)
-- File › Export › Layers to Files (BMP, JPEG, TIFF, PNG-24; visible layers only, trim)
-- File › Export › Artboards to Files (BMP, JPEG, PDF, TIFF, PNG-24) and Artboards to PDF (one multi-page document or
-  one per artboard, ZIP or JPEG encoding): overlapping areas, background, artboard name in a border; View › Fit
+- File › Export › Layers to Files (BMP, JPEG, PDF, PSD, TIFF, PNG-24; visible layers only, trim)
+- File › Export › Artboards to Files (BMP, JPEG, PDF, PSD, TIFF, PNG-24) and Artboards to PDF (one multi-page document or
+  one per artboard, reversed page order, ZIP or JPEG encoding): overlapping areas, background, artboard name in a border; View › Fit
   Artboard on Screen, Show › Artboard Guides, Clear Selected Artboard Guides
 - File › Export › Color Lookup Tables (.CUBE, from the adjustment layers)
 - File › Export › Paths to Illustrator (.ai)
 - Layer › Copy CSS (class, background, opacity, position, size and z-index as Photoshop writes them)
 - File › Print and Print One Copy (position, scale to media, crop and registration marks, labels, emulsion down, negative; printer or PDF)
+- Layer › Copy SVG: the layer or group as SVG, shapes and type included
+- PDF: type with several styles stays vector

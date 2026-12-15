@@ -17,6 +17,16 @@ info, play, copy, mountain, chart-column, aperture, camera, target, chevron-left
 
 zlib (https://zlib.net) — licence zlib, liée dynamiquement (compression des fichiers .imagine).
 
+Little CMS 2 (https://www.littlecms.com) — licence MIT, Copyright (c) 2023 Marti Maria Saguer, lié dynamiquement, ou
+construit avec le logiciel si le système ne l'a pas (lecture et évaluation des profils ICC). Voir
+licenses/LICENSE-lcms2.txt.
+
+Couleurs (src/core/color.cpp) : compensation du point noir, tables d'interpolation et formules portées de PhotoCraft
+(crates/color) et de craft-libs (crates/cms, https://github.com/storytold/craft-libs), MIT ou Apache 2.0, Copyright (c)
+2026 ArtCraft Team and the PhotoCraft contributors. Les profils ICC intégrés (resources/icc) ont été produits par cette
+bibliothèque et versés au domaine public (CC0 1.0) ; coated-fogra39 est ajusté sur les données de caractérisation FOGRA39
+(source : Fogra, www.fogra.org).
+
 Catalogue des menus (tools/photoshop_menus.tsv, tools/menus_en.txt, et src/ui/menucatalog.inc qui en
 est produit) — tiré du catalogue des menus de PhotoCraft (https://github.com/storytold/photocraft),
 MIT OR Apache-2.0, Copyright (c) 2026 ArtCraft Team and the PhotoCraft contributors ; les textes de
@@ -139,3 +149,26 @@ the PhotoCraft contributors. Icône folder-plus : Lucide (ISC). Icône flip-vert
 Site web (site/fonts) : polices Gloock (Copyright 2022 The Gloock Project Authors, https://github.com/duartp/gloock) et
 Albert Sans (Copyright 2021 The Albert Sans Project Authors, https://github.com/usted/Albert-Sans), SIL Open Font
 License 1.1. Voir site/fonts/OFL-gloock.txt et site/fonts/OFL-albert-sans.txt. Elles ne font pas partie du logiciel.
+
+PDFium (https://pdfium.googlesource.com/pdfium), version chromium/8206 compilée par pdfium-binaries
+(https://github.com/bblanchon/pdfium-binaries, MIT), téléchargée à la construction et chargée à l'exécution (lecture des
+PDF) — BSD 3 clauses et Apache 2.0, avec ses bibliothèques tierces. Voir licenses/LICENSE-pdfium.txt.
+
+PDF (src/core/pdfwriter.cpp, pdfimport.cpp, src/ui/pdfsave.cpp) : portés de PhotoCraft (crates/io/src/pdf.rs,
+pdf_import.rs et l'écrivain de craft-pdf), MIT ou Apache 2.0, Copyright (c) 2026 ArtCraft Team and the PhotoCraft
+contributors.
+
+Autres calculs et règles portés de PhotoCraft 0.24.6, MIT ou Apache 2.0, Copyright (c) 2026 ArtCraft Team and the PhotoCraft
+contributors : rééchantillonnage des transformations (src/core/projection.cpp, transform.cpp), Copier SVG
+(src/core/layersvg.cpp), tramage des dégradés (src/core/filllayer.cpp), maillage de la marionnette (src/core/puppet.cpp),
+remplissage et déplacement d'après le contenu (src/core/inpaint.cpp, heal.cpp), outils de retouche (src/core/retouch.cpp),
+pinceau mélangeur (src/core/mixer.cpp), fichiers de barre d'outils (src/core/toolbarpreset.cpp), cadre de recadrage (src/core/cropframe.cpp), ajustement des cadres
+(src/core/frame.cpp), plages de style du texte (src/core/textlayer.cpp), sélecteur de couleurs sur l'image
+(src/ui/colorhud.cpp, canvasgestures.cpp), glissement sur les champs (src/ui/valuescrub.cpp).
+Icône type-orientation-vertical.svg (resources/icons) : reprise de PhotoCraft (assets/icons), qui la range parmi ses icônes Lucide (ISC).
+
+Modes de couleur, profondeurs, fichiers (src/core/compositenative.cpp, blendnative.cpp, adjustnative.cpp, paintnative.cpp,
+quantize.cpp, colormanage.cpp, imagefile.cpp, tifffile.cpp, hdrfile.cpp) et fichiers Photoshop (src/core/psd) : portés de
+PhotoCraft (crates/compose, engine-core, io) et de craft-libs (https://github.com/storytold/craft-libs : PSD, TIFF, OpenEXR,
+Radiance HDR), MIT ou Apache 2.0, Copyright (c) 2026 ArtCraft Team, the PhotoCraft contributors and the craft-libs
+contributors. Les fichiers d'essai de tests/fixtures/psd ont été écrits par PhotoCraft.

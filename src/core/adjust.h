@@ -56,6 +56,7 @@ struct Adjustment {
     // Teinte/Saturation : -180..180, -100..100, -100..100 ; « Redéfinir » ; plages de teintes
     float hue = 0, saturation = 0, lightness = 0;
     bool colorize = false;
+    std::optional<std::array<float, 3>> hueHidden{}; // le jeu caché : celui de « Redéfinir », ou le global quand elle est cochée
     std::array<HueRange, 6> ranges = {HueRange::neutral(0), HueRange::neutral(1), HueRange::neutral(2),
                                       HueRange::neutral(3), HueRange::neutral(4), HueRange::neutral(5)};
     // Niveaux et Courbes : le composite RVB, puis rouge, vert, bleu (chaque couche s'applique avant le composite)
@@ -104,6 +105,10 @@ struct Adjustment {
     std::array<float, 3> replaceColor = {0, 0, 0};
     float fuzziness = 40;
 };
+
+// « Redéfinir » cochée ou décochée : le global et « Redéfinir » gardent chacun leurs valeurs (PhotoCraft). La
+// première fois, « Redéfinir » reprend le global : teinte ramenée à 0..360, saturation d'au moins 25.
+void setColorize(Adjustment& a, bool on);
 
 // Fichier .cube (LUT_3D_SIZE) : la table, rouge le plus rapide ; rend un message d'erreur sinon
 struct Lut3d {
@@ -199,7 +204,11 @@ void shadowsHighlightsPixels(std::vector<std::array<float, 4>>& px, int w, int h
 // Virage HDR, méthode Adaptation locale (PhotoCraft) : base floue de la luminance logarithmique compressée vers
 // sa valeur la plus claire (qui devient blanche), détail renforcé, puis exposition, gamma, tons foncés et clairs,
 // courbe de tonalité, vibrance et saturation. Valeurs par défaut de Photoshop.
+// Les autres méthodes : Exposition et gamma (ces deux réglages seulement), Compression des tons clairs et Égaliser
+// l'histogramme (sans réglage).
 struct HdrToning {
+    enum class Method : uint8_t { LocalAdaptation, EqualizeHistogram, ExposureGamma, HighlightCompression };
+    Method method = Method::LocalAdaptation;
     float radius = 7.68f, strength = 0.5296f;            // Lueur des contours : 1..500 px, 0,1..4
     float gamma = 1, exposure = 0, detail = 30;          // 0,01..9,99 ; -5..5 IL ; -100..300 %
     float shadow = 0, highlight = 0;                     // -100..100 %

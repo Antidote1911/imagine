@@ -123,6 +123,35 @@ Path polygonShape(double x, double y, double w, double h, int sides, double star
     return p;
 }
 
+Path polygonInBox(double x, double y, double w, double h, int sides, double starRatio)
+{
+    if (w < 0) {
+        x += w;
+        w = -w;
+    }
+    if (h < 0) {
+        y += h;
+        h = -h;
+    }
+    sides = std::clamp(sides, 3, 100);
+    const bool star = isStar(starRatio);
+    const int count = star ? sides * 2 : sides;
+    const double start = -std::numbers::pi / 2 + (sides % 2 == 0 ? std::numbers::pi / sides : 0);
+    std::vector<PathPoint> pts;
+    double x0 = 2, y0 = 2, x1 = -2, y1 = -2; // cadre de tous les sommets sur le cercle unité, intérieurs compris
+    for (int i = 0; i < count; ++i) {
+        const double a = start + 2 * std::numbers::pi * i / count;
+        const double k = star && i % 2 == 1 ? starRatio : 1.0;
+        const PathPoint p{k * std::cos(a), k * std::sin(a)};
+        x0 = std::min(x0, p.x), x1 = std::max(x1, p.x), y0 = std::min(y0, p.y), y1 = std::max(y1, p.y);
+        pts.push_back(p);
+    }
+    for (PathPoint& p : pts) p = {x + (p.x - x0) * (w / (x1 - x0)), y + (p.y - y0) * (h / (y1 - y0))};
+    Path p;
+    p.subpaths.push_back(polygonSubpath(pts));
+    return p;
+}
+
 Path triangleShape(double x, double y, double w, double h)
 {
     if (w < 0) {
@@ -200,7 +229,8 @@ Path lineShape(PathPoint a, PathPoint b, double weight, bool startArrow, bool en
     const double half = (std::isfinite(width) ? std::max(width, 1.0) : 1.0) / 2;
     const double notch = std::isfinite(concavity) ? std::clamp(concavity, -50.0, 50.0) / 100 : 0;
     const double hw = std::max(weight, 0.1) / 2;
-    const double inner = std::min(size * (1 - notch * (1 - std::min(hw / half, 1.0))), startArrow && endArrow ? distance / 2 : distance);
+    const double reach = size * (1 - notch * (1 - std::min(hw / half, 1.0))), cap = startArrow && endArrow ? distance / 2 : distance;
+    const double inner = std::min(reach, cap);
     const PathPoint shaftA = startArrow ? PathPoint{a.x + ux * inner, a.y + uy * inner} : a;
     const PathPoint shaftB = endArrow ? PathPoint{b.x - ux * inner, b.y - uy * inner} : b;
     const auto side = [&](PathPoint q, double d) { return PathPoint{q.x + vx * d, q.y + vy * d}; };
@@ -210,6 +240,31 @@ Path lineShape(PathPoint a, PathPoint b, double weight, bool startArrow, bool en
         const PathPoint rear{base.x - ux * sign * size * notch, base.y - uy * sign * size * notch};
         return Head{tip, side(base, half), rear, side(base, -half)};
     };
+    // Un seul contour fermé, sans arête à la base des têtes : le contour d'un trait ne suit que l'extérieur. Il faut
+    // que les têtes ne se chevauchent pas et que leur creux reste entre a et b.
+    if (reach <= cap && size * (1 - notch) <= distance) {
+        std::vector<PathPoint> o;
+        const auto add = [&](PathPoint q) { // tête aussi large que le trait : un seul point au raccord
+            if (o.empty() || std::abs(o.back().x - q.x) > 1e-9 || std::abs(o.back().y - q.y) > 1e-9) o.push_back(q);
+        };
+        add(side(shaftA, hw));
+        if (startArrow) {
+            const Head h = head(a, 1);
+            for (size_t i : {1, 0, 3}) add(h[i]);
+        }
+        add(side(shaftA, -hw));
+        add(side(shaftB, -hw));
+        if (endArrow) {
+            const Head h = head(b, -1);
+            for (size_t i : {3, 0, 1}) add(h[i]);
+        }
+        add(side(shaftB, hw));
+        if (std::abs(o.back().x - o.front().x) <= 1e-9 && std::abs(o.back().y - o.front().y) <= 1e-9) o.pop_back();
+        for (PathPoint q : o)
+            if (!std::isfinite(q.x) || !std::isfinite(q.y)) return p;
+        p.subpaths.push_back(polygonSubpath(o));
+        return p;
+    }
     // Une base creusée vers la pointe laisse un coin entre le bout du trait et la tête : le trait le remplit
     const auto wedge = [&](const Head& h, size_t from, size_t to) {
         std::vector<PathPoint> w;

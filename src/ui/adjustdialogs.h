@@ -118,6 +118,8 @@ public:
     // Ligne suivante de la grille : un libellé et sa commande, ou une commande sur toute la largeur
     void addRow(const QString& label, QWidget* field);
     void addRow(QWidget* wide);
+    int rowCount() const { return rows_; } // la prochaine ligne
+    void showRows(int from, int to, bool on); // montre ou cache les lignes from à to − 1
     void changed();
     // Ouvre la boîte ; à OK, le réglage est gardé sous ce nom d'historique
     bool run(const QString& label, bool layerCopy = false);

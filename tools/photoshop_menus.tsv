@@ -25,10 +25,10 @@ File/Export	Save for Web (Legacy)…	Ctrl+Alt+Shift+S	file.export.saveForWebLega
 File/Export	---		---
 File/Export	Artboards to Files…		file.export.artboardsToFiles
 File/Export	Artboards to PDF…		file.export.artboardsToPdf
-File/Export	Layers to Files…		file.export.layersToFiles
 File/Export	Layer Comps to Files…		file.export.layerCompsToFiles
-File/Export	---		---
+File/Export	Layers to Files…		file.export.layersToFiles
 File/Export	Color Lookup Tables…		file.export.colorLookupTables
+File/Export	---		---
 File/Export	Data Sets as Files…		file.export.dataSetsAsFiles
 File/Export	Paths to Illustrator…		file.export.pathsToIllustrator
 File/Export	Render Video…		file.export.renderVideo
@@ -261,6 +261,7 @@ Layer/New	---		---
 Layer/New	Layer Via Copy	Ctrl+J	layer.new.layerViaCopy
 Layer/New	Layer Via Cut	Ctrl+Shift+J	layer.new.layerViaCut
 Layer	Copy CSS		layer.copyCSS
+Layer	Copy SVG		layer.copySvg
 Layer	Duplicate Layer…		layer.duplicate
 Layer/Delete	Layer		layer.delete
 Layer/Delete	Hidden Layers		layer.delete.hiddenLayers
@@ -421,8 +422,6 @@ Layer/Combine Shapes	Unite Shapes		layer.combineShapes.unite
 Layer/Combine Shapes	Subtract Front Shape		layer.combineShapes.subtractFrontShape
 Layer/Combine Shapes	Unite Shapes at Overlap		layer.combineShapes.intersectShapeAreas
 Layer/Combine Shapes	Subtract Shapes at Overlap		layer.combineShapes.excludeOverlappingShapes
-Layer/Combine Shapes	---		---
-Layer/Combine Shapes	Merge Shape Components		layer.combineShapes.mergeShapeComponents
 Layer/Align	Top Edges		layer.align.topEdges
 Layer/Align	Vertical Centers		layer.align.verticalCenters
 Layer/Align	Bottom Edges		layer.align.bottomEdges
@@ -782,7 +781,7 @@ Window/Workspace	Reset Workspace		workspace.reset
 Window/Workspace	New Workspace…		workspace.new
 Window/Workspace	Delete Workspace…		workspace.delete
 Window/Workspace	---		---
-Window/Workspace	Keyboard Shortcuts…	Ctrl+Alt+Shift+K	edit.keyboardShortcuts
+Window/Workspace	Keyboard Shortcuts & Menus…		edit.keyboardShortcuts
 Window/Workspace	Lock Workspace		workspace.lock
 Window	---		---
 Window	Actions	Alt+F9	window.panel.actions

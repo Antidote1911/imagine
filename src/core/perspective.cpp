@@ -4,18 +4,19 @@
 
 #include "layermask.h"
 #include "parallel.h"
+#include "projection.h"
 #include "transform.h"
 
 #include <algorithm>
 #include <cmath>
+#include <tuple>
 
 namespace img {
 
 namespace {
 
-constexpr double kMinForeshortening = 0.005; // variation de profondeur sous laquelle deux côtés sont parallèles
+constexpr double kMinForeshortening = 0.002; // variation de profondeur sous laquelle deux côtés sont parallèles
 constexpr double kMaxEstimateRatio = 4.0;    // écart permis entre l'estimation et le plus long côté
-constexpr double kMaxAspectSwing = 0.1;      // variation des proportions permise pour un pixel d'erreur
 
 std::optional<Homography> squareToQuad(const Quad& q)
 {
@@ -32,8 +33,12 @@ std::optional<Homography> squareToQuad(const Quad& q)
     return Homography{{x1 - x0 + g * x1, x3 - x0 + h * x3, x0, y1 - y0 + g * y1, y3 - y0 + h * y3, y0, g, h, 1}};
 }
 
-// Largeur et proportions du rectangle montré (Zhang et He, « Whiteboard scanning and image enhancement », 2007)
-std::optional<std::pair<double, double>> estimate(const Quad& q, std::array<double, 2> c)
+// Rectangle montré par le quadrilatère (Zhang et He, « Whiteboard scanning and image enhancement », 2007) : width
+// garde assez d'échantillons dans les deux axes à chaque coin, horizontal ne regarde que l'axe horizontal
+struct Estimate {
+    double width, horizontal, aspect;
+};
+std::optional<Estimate> estimate(const Quad& q, std::array<double, 2> c)
 {
     const auto hm = Homography::rectToQuad({0, 0, 1, 1}, q);
     if (!hm) return std::nullopt;
@@ -43,27 +48,14 @@ std::optional<std::pair<double, double>> estimate(const Quad& q, std::array<doub
     const double focal2 = -(ux * vx + uy * vy) / (g * h);
     if (!std::isfinite(focal2) || focal2 <= 0) return std::nullopt;
     const double focal = std::sqrt(focal2);
-    const double aspect = std::hypot(std::hypot(ux, uy), g * focal) / std::hypot(std::hypot(vx, vy), h * focal);
-    const auto scaleAt = [&](double s, double t, std::array<double, 2> p) { return std::hypot(a - p[0] * g, d - p[1] * g) / (1 + g * s + h * t); };
-    const double width = std::max({scaleAt(0, 0, q[0]), scaleAt(1, 0, q[1]), scaleAt(1, 1, q[2]), scaleAt(0, 1, q[3]), 0.0});
-    return std::pair{width, aspect};
-}
-
-// L'estimation, si elle résiste au déplacement d'un pixel de chaque coin
-std::optional<std::pair<double, double>> perspectiveSize(const Quad& q, std::array<double, 2> c)
-{
-    const auto base = estimate(q, c);
-    if (!base) return std::nullopt;
-    const auto [width, aspect] = *base;
-    for (int corner = 0; corner < 4; ++corner)
-        for (int axis = 0; axis < 2; ++axis)
-            for (const double step : {-1.0, 1.0}) {
-                Quad n = q;
-                n[static_cast<size_t>(corner)][static_cast<size_t>(axis)] += step;
-                const auto other = estimate(n, c);
-                if (!other || std::abs(other->second / aspect - 1) > kMaxAspectSwing) return std::nullopt;
-            }
-    return std::pair{width, width / aspect};
+    Estimate r{0, 0, std::hypot(std::hypot(ux, uy), g * focal) / std::hypot(std::hypot(vx, vy), h * focal)};
+    for (const auto& [s, t, p] : {std::tuple{0, 0, q[0]}, {1, 0, q[1]}, {1, 1, q[2]}, {0, 1, q[3]}}) {
+        const double depth = 1 + g * s + h * t;
+        const double horizontal = std::hypot(a - p[0] * g, d - p[1] * g) / depth, vertical = std::hypot(b - p[0] * h, e - p[1] * h) / depth;
+        r.horizontal = std::max(r.horizontal, horizontal);
+        r.width = std::max({r.width, horizontal, vertical * r.aspect});
+    }
+    return r;
 }
 
 } // namespace
@@ -126,18 +118,42 @@ std::pair<double, double> quadFreeSize(const Quad& q, std::array<double, 2> cent
     const auto len = [](std::array<double, 2> a, std::array<double, 2> b) { return std::hypot(b[0] - a[0], b[1] - a[1]); };
     const double edgeW = std::max(len(q[0], q[1]), len(q[3], q[2])), edgeH = std::max(len(q[0], q[3]), len(q[1], q[2]));
     const auto near = [](double v, double edge) { return std::isfinite(v) && v >= edge / kMaxEstimateRatio && v <= edge * kMaxEstimateRatio; };
-    if (const auto s = perspectiveSize(q, center); s && near(s->first, edgeW) && near(s->second, edgeH)) return *s;
+    // Au-delà de quatre fois les plus longs côtés, la taille est ramenée à cette limite, proportions gardées
+    if (const auto s = estimate(q, center); s && near(s->horizontal, edgeW) && near(s->horizontal / s->aspect, edgeH)) {
+        const double width = std::min({s->width, edgeW * kMaxEstimateRatio, edgeH * kMaxEstimateRatio * s->aspect});
+        return {width, width / s->aspect};
+    }
     return {edgeW, edgeH};
 }
 
-bool perspectiveCrop(Document& doc, const Quad& q, int width, int height, Resample method)
+bool perspectiveCrop(Document& doc, const Quad& q, int width, int height, std::optional<Resample> method)
 {
     if (!convexQuadAnyWinding(q) || width < 1 || height < 1) return false;
     // Arrivée → source : le pixel (i, j) du résultat est pris au point H(i + 0,5, j + 0,5) du document
     const auto h = Homography::rectToQuad({0, 0, static_cast<double>(width), static_cast<double>(height)}, q);
     if (!h) return false;
-    const auto inverse = [&](double x, double y) { return h->apply(x, y); };
-    const Rect dst{0, 0, width, height};
+    const auto forward = h->inverted();
+    if (!forward) return false;
+    // Bicubique automatique (la préférence d'origine de Photoshop) : plus lisse quand l'image grandit, plus nette
+    // sinon ; le document entier à sa taille reste tel quel
+    ProjectionOptions options;
+    options.clip = Rect{0, 0, width, height};
+    const Rect canvas = doc.bounds();
+    const double cw = canvas.w, ch = canvas.h;
+    if (!method && !(q == Quad{{{0, 0}, {cw, 0}, {cw, ch}, {0, ch}}} && width == canvas.w && height == canvas.h)) {
+        double area2 = 0;
+        for (size_t i = 0; i < 4; ++i) {
+            const auto &a = q[i], &b = q[(i + 1) % 4];
+            area2 += (a[0] - q[0][0]) * (b[1] - q[0][1]) - (b[0] - q[0][0]) * (a[1] - q[0][1]);
+        }
+        options.keys = static_cast<double>(width) * height > std::abs(area2) / 2 ? ProjectionOptions::Keys::Smoother : ProjectionOptions::Keys::Sharper;
+    }
+    const auto project = [&](const Layer& l) {
+        ProjectionOptions o = options;
+        const Rect b = contentBounds(l);
+        if (b.intersected(canvas) == b) o.canvas = canvas; // rien ne dépasse : le bord de la zone de travail se répète
+        return projectPixels(l, *forward, method.value_or(Resample::Bicubic), o);
+    };
     std::vector<Layer> layers = doc.layers();
     for (Layer& l : layers) {
         if (l.group) {
@@ -146,11 +162,11 @@ bool perspectiveCrop(Document& doc, const Quad& q, int width, int height, Resamp
         }
         std::optional<LayerMask> mask = std::move(l.mask);
         if (l.smart) {
-            if (const auto forward = h->inverted()) transformSmartObject(l, *forward);
+            transformSmartObject(l, *forward);
         } else {
-            l = warpedLayer(l, dst, inverse, method);
+            l = project(l);
         }
-        if (mask) setMaskFromLayer(*mask, warpedLayer(maskAsLayer(*mask), dst, inverse, method));
+        if (mask) setMaskFromLayer(*mask, project(maskAsLayer(*mask)));
         l.mask = std::move(mask);
     }
     // La sélection suit, échantillonnée en bilinéaire
@@ -174,38 +190,13 @@ bool perspectiveCrop(Document& doc, const Quad& q, int width, int height, Resamp
     }
     doc.setSize(width, height);
     doc.restore(std::move(layers), doc.active(), std::move(selection));
-    if (const auto forward = h->inverted()) mapDocumentPoints(doc, [&](double x, double y) { return forward->apply(x, y); });
+    mapDocumentPoints(doc, [&](double x, double y) { return forward->apply(x, y); });
     return true;
 }
 
 Layer projectedLayer(const Layer& source, const Homography& forward, Resample method)
 {
-    const Rect b = contentBounds(source);
-    const auto inverse = forward.inverted();
-    if (b.empty() || !inverse) {
-        Layer out = source;
-        out.mask.reset();
-        out.pixels.clear();
-        out.x = out.y = 0;
-        return out;
-    }
-    // Zone d'arrivée : le cadre des quatre coins, élargi d'un pixel pour le bord adouci
-    double x0 = 1e300, y0 = 1e300, x1 = -1e300, y1 = -1e300;
-    for (const auto& [cx, cy] : {std::pair{b.x, b.y}, std::pair{b.right(), b.y}, std::pair{b.right(), b.bottom()}, std::pair{b.x, b.bottom()}}) {
-        const auto [px, py] = forward.apply(cx, cy);
-        x0 = std::min(x0, px);
-        y0 = std::min(y0, py);
-        x1 = std::max(x1, px);
-        y1 = std::max(y1, py);
-    }
-    // Garde-fou : un quadrilatère dégénéré ne doit pas réclamer une zone démesurée
-    constexpr double kLimit = 1 << 15;
-    x0 = std::clamp(x0, -kLimit, kLimit), x1 = std::clamp(x1, -kLimit, kLimit);
-    y0 = std::clamp(y0, -kLimit, kLimit), y1 = std::clamp(y1, -kLimit, kLimit);
-    const Rect dst{static_cast<int>(std::floor(x0)) - 1, static_cast<int>(std::floor(y0)) - 1, static_cast<int>(std::ceil(x1) - std::floor(x0)) + 2,
-                   static_cast<int>(std::ceil(y1) - std::floor(y0)) + 2};
-    const Homography inv = *inverse;
-    return warpedLayer(source, dst, [inv](double x, double y) { return inv.apply(x, y); }, method);
+    return projectPixels(source, forward, method);
 }
 
 Mask projectedMask(const Mask& mask, const Homography& forward, Resample method, int width, int height)

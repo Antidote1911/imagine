@@ -4,6 +4,8 @@
 
 #include "core/blend.h"
 
+#include <vector>
+
 class QComboBox;
 
 // behind, clear : « Derrière » et « Effacer » après « Fondu », comme dans les listes des outils de peinture et de
@@ -13,6 +15,8 @@ void fillBlendModes(QComboBox* combo, bool behind = false, bool clear = false);
 // transparents verrouillés) « Derrière » et « Effacer » ; sur un masque de fusion, les modes qui demandent de la
 // couleur ou de la transparence.
 void setPaintModesEnabled(QComboBox* combo, bool transparency, bool colour);
+// Grise en plus ces modes, refusés par le format du document (img::greyedModes) ; celui qui était choisi devient Normal
+void greyBlendModes(QComboBox* combo, const std::vector<img::BlendMode>& modes);
 // Le mode à utiliser vraiment : Normal à la place d'un mode grisé.
 img::BlendMode usableMode(img::BlendMode mode, bool transparency, bool colour);
 // Groupe : « Passe-transmission » en tête de liste ; sinon retiré. Pour une liste déjà remplie.

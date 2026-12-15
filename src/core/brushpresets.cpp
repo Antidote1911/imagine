@@ -99,6 +99,7 @@ BrushSettings pickPreset(const BrushPreset& preset, const BrushSettings& current
         b.flow = current.flow;
         b.pressureSize = current.pressureSize;
         b.pressureFlow = current.pressureFlow;
+        b.pressureOpacity = current.pressureOpacity;
     }
     // Ce qui appartient à l'outil : lissage, bord net du crayon, pavé de la gomme, couleur d'arrière-plan
     b.smoothing = current.smoothing;

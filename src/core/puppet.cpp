@@ -7,8 +7,11 @@
 
 #include <algorithm>
 #include <cmath>
+#include <deque>
 #include <limits>
+#include <map>
 #include <numeric>
+#include <queue>
 #include <set>
 #include <unordered_map>
 #include <unordered_set>
@@ -396,6 +399,199 @@ struct Delaunay {
     }
 };
 
+// Points ajoutés au plus dans les parties minces, de chaque sorte (intérieur, côtés du contour)
+constexpr size_t kMaxAdaptivePoints = 2048;
+
+// Ramène les découpes demandées au budget, les restes répartis sur tout le contour
+void limitSubdivisions(std::vector<size_t>& parts)
+{
+    size_t total = 0;
+    for (size_t n : parts) total += n - 1;
+    if (total <= kMaxAdaptivePoints) return;
+    size_t used = 0;
+    struct Rest {
+        size_t remainder;
+        uint64_t spread;
+        size_t i;
+    };
+    std::vector<Rest> rests;
+    rests.reserve(parts.size());
+    for (size_t i = 0; i < parts.size(); ++i) {
+        const size_t scaled = (parts[i] - 1) * kMaxAdaptivePoints;
+        parts[i] = 1 + scaled / total;
+        used += parts[i] - 1;
+        uint64_t spread = 0;
+        for (int b = 0; b < 64; ++b) spread |= ((static_cast<uint64_t>(i) >> b) & 1) << (63 - b);
+        rests.push_back({scaled % total, spread, i});
+    }
+    std::sort(rests.begin(), rests.end(), [](const Rest& a, const Rest& b) { return a.remainder != b.remainder ? a.remainder > b.remainder : a.spread < b.spread; });
+    for (size_t k = 0; k < rests.size() && k < kMaxAdaptivePoints - used; ++k) ++parts[rests[k].i];
+}
+
+// Resserre le maillage où la forme est mince (pas près de tout bord : le tour d'une grande forme garde son pas).
+// L'épaisseur locale est la plus courte corde dans quatre directions, adoucie de proche en proche dans chaque morceau.
+void refineNarrow(Delaunay& dl, std::vector<std::pair<size_t, size_t>>& segs, const Field& field, double spacing, PuppetDensity density)
+{
+    const double minimum = std::min(std::max(2 * field.g, spacing / 32), spacing);
+    if (minimum >= spacing) return;
+    const int bw = static_cast<int>(field.bw), bh = static_cast<int>(field.bh);
+    const auto in = [&](int x, int y) { return x >= 0 && y >= 0 && x < bw && y < bh; };
+    const auto cell = [&](int x, int y) { return static_cast<size_t>(y) * field.bw + static_cast<size_t>(x); };
+    const auto covered = [&](int x, int y) { return field.at(static_cast<size_t>(x), static_cast<size_t>(y)) < 0; };
+    std::vector<double> sizes(field.sd.size(), std::numeric_limits<double>::infinity());
+    constexpr int kChords[4][2] = {{1, 0}, {0, 1}, {1, 1}, {-1, 1}};
+    for (const auto& [dx, dy] : kChords) {
+        const double pitch = field.g * (dx != 0 && dy != 0 ? std::sqrt(2.0) : 1.0);
+        std::vector<size_t> run;
+        const auto finish = [&] {
+            const double width = static_cast<double>(run.size()) * pitch;
+            for (size_t i : run) sizes[i] = std::min(sizes[i], width);
+            run.clear();
+        };
+        for (int sy = 0; sy < bh; ++sy)
+            for (int sx = 0; sx < bw; ++sx) {
+                if (in(sx - dx, sy - dy)) continue;
+                for (int x = sx, y = sy; in(x, y); x += dx, y += dy) {
+                    if (covered(x, y)) run.push_back(cell(x, y));
+                    else finish();
+                }
+                finish();
+            }
+    }
+    const double across = density == PuppetDensity::Fewer ? 2.0 : density == PuppetDensity::More ? 4.0 : 3.0;
+    for (int y = 0; y < bh; ++y)
+        for (int x = 0; x < bw; ++x) {
+            double& s = sizes[cell(x, y)];
+            s = covered(x, y) ? std::clamp(s / across, minimum, spacing) : 0.0;
+        }
+    constexpr int kAround[8][2] = {{-1, -1}, {0, -1}, {1, -1}, {-1, 0}, {1, 0}, {-1, 1}, {0, 1}, {1, 1}};
+    // Case voisine et coût du pas ; jamais par-dessus un coin du dehors, entre deux morceaux séparés
+    const auto neighbour = [&](size_t i, int dx, int dy, size_t& j, double& cost) {
+        const int x = static_cast<int>(i % field.bw), y = static_cast<int>(i / field.bw);
+        if (!in(x + dx, y + dy)) return false;
+        if (dx != 0 && dy != 0 && (!covered(x + dx, y) || !covered(x, y + dy))) return false;
+        j = cell(x + dx, y + dy);
+        cost = 0.5 * field.g * (dx != 0 && dy != 0 ? std::sqrt(2.0) : 1.0);
+        return true;
+    };
+    size_t j = 0;
+    double cost = 0;
+    std::priority_queue<std::pair<double, size_t>> queue;
+    for (size_t i = 0; i < sizes.size(); ++i)
+        for (const auto& [dx, dy] : kAround)
+            if (neighbour(i, dx, dy, j, cost) && sizes[j] > 0 && sizes[j] < sizes[i] - cost) {
+                queue.emplace(sizes[i], i);
+                break;
+            }
+    while (!queue.empty()) {
+        const auto [size, i] = queue.top();
+        queue.pop();
+        if (sizes[i] != size) continue;
+        for (const auto& [dx, dy] : kAround)
+            if (neighbour(i, dx, dy, j, cost) && sizes[j] > 0 && size - cost > sizes[j]) {
+                sizes[j] = size - cost;
+                queue.emplace(sizes[j], j);
+            }
+    }
+    const auto column = [&](double x) { return static_cast<size_t>(std::max((x - field.x0) / field.g, 0.0)); };
+    const auto line = [&](double y) { return static_cast<size_t>(std::max((y - field.y0) / field.g, 0.0)); };
+    // Sur le contour : la case couverte la plus proche, sans prendre la taille d'une grande forme voisine
+    const auto boundarySize = [&](V2 p) {
+        const size_t x = column(p[0]), y = line(p[1]);
+        double size = spacing, closest = std::numeric_limits<double>::infinity();
+        for (size_t by = y > 0 ? y - 1 : 0; by <= std::min(y + 1, field.bh - 1); ++by)
+            for (size_t bx = x > 0 ? x - 1 : 0; bx <= std::min(x + 1, field.bw - 1); ++bx) {
+                const double s = sizes[by * field.bw + bx];
+                const double d = dist2(p, {field.x0 + (static_cast<double>(bx) + 0.5) * field.g, field.y0 + (static_cast<double>(by) + 0.5) * field.g});
+                if (s > 0 && d < closest) size = s, closest = d;
+            }
+        return size;
+    };
+    std::vector<size_t> parts;
+    parts.reserve(segs.size());
+    for (const auto& [a, b] : segs) {
+        const V2 pa = dl.pts[a], pb = dl.pts[b];
+        parts.push_back(static_cast<size_t>(std::clamp(std::ceil(std::sqrt(dist2(pa, pb)) / (1.25 * boundarySize(lerp(pa, pb, 0.5)))), 1.0, 32.0)));
+    }
+    limitSubdivisions(parts);
+    std::vector<std::pair<size_t, size_t>> refined;
+    refined.reserve(segs.size() + kMaxAdaptivePoints);
+    for (size_t s = 0; s < segs.size(); ++s) {
+        const auto [a, b] = segs[s];
+        size_t prev = a;
+        for (size_t k = 1; k < parts[s]; ++k) {
+            const size_t next = dl.insert(lerp(dl.pts[a], dl.pts[b], static_cast<double>(k) / static_cast<double>(parts[s])));
+            if (next == kNone || next == prev || next == b) continue;
+            refined.emplace_back(prev, next);
+            prev = next;
+        }
+        refined.emplace_back(prev, b);
+    }
+    segs = std::move(refined);
+    // Ordre de Morton renversé : les points d'abord dispersés, puis voisins, pour que le budget serve partout
+    const auto spatialOrder = [](size_t x, size_t y) {
+        uint64_t out = 0;
+        for (int bit = 0; bit < 16; ++bit) {
+            out |= ((static_cast<uint64_t>(x) >> bit) & 1) << (63 - 2 * bit);
+            out |= ((static_cast<uint64_t>(y) >> bit) & 1) << (62 - 2 * bit);
+        }
+        return out;
+    };
+    struct Candidate {
+        uint64_t group, spread;
+        V2 p;
+        double size;
+    };
+    std::vector<Candidate> candidates;
+    const double rise = minimum * std::sqrt(3.0) / 2;
+    const size_t rows = static_cast<size_t>(std::ceil(bh * field.g / rise)), cols = static_cast<size_t>(std::ceil(bw * field.g / minimum));
+    for (size_t y = 0; y < rows; ++y)
+        for (size_t x = 0; x < cols; ++x) {
+            const V2 p{field.x0 + (static_cast<double>(x) + 0.5 * static_cast<double>(y % 2)) * minimum, field.y0 + static_cast<double>(y) * rise};
+            const size_t bx = column(p[0]), by = line(p[1]);
+            if (bx >= field.bw || by >= field.bh) continue;
+            const double size = sizes[by * field.bw + bx];
+            if (size <= 0 || size >= 0.95 * spacing || field.value(p) >= -0.5 * size) continue;
+            const size_t gx = static_cast<size_t>(2 * (p[0] - field.x0) / spacing), gy = static_cast<size_t>(2 * (p[1] - field.y0) / spacing);
+            candidates.push_back({spatialOrder(gx, gy), spatialOrder(x, y), p, size});
+        }
+    std::stable_sort(candidates.begin(), candidates.end(),
+                     [](const Candidate& a, const Candidate& b) { return a.group != b.group ? a.group < b.group : a.spread < b.spread; });
+    // Un point par groupe à tour de rôle, à distance des points déjà posés
+    std::deque<std::pair<size_t, size_t>> groups;
+    for (size_t i = 0; i < candidates.size();) {
+        size_t e = i + 1;
+        while (e < candidates.size() && candidates[e].group == candidates[i].group) ++e;
+        groups.emplace_back(i, e);
+        i = e;
+    }
+    const double binSize = std::max(spacing / 4, minimum);
+    const auto bucketX = [&](double x) { return static_cast<int>(std::floor((x - field.x0) / binSize)); };
+    const auto bucketY = [&](double y) { return static_cast<int>(std::floor((y - field.y0) / binSize)); };
+    std::map<std::pair<int, int>, std::vector<V2>> bins;
+    for (size_t i = 3; i < dl.pts.size(); ++i) bins[{bucketX(dl.pts[i][0]), bucketY(dl.pts[i][1])}].push_back(dl.pts[i]);
+    size_t added = 0;
+    while (!groups.empty() && added < kMaxAdaptivePoints) {
+        auto [i, e] = groups.front();
+        groups.pop_front();
+        for (; i < e; ++i) {
+            const Candidate& c = candidates[i];
+            const double separation = 0.85 * c.size;
+            const int reach = static_cast<int>(std::ceil(separation / binSize)), bx = bucketX(c.p[0]), by = bucketY(c.p[1]);
+            bool close = false;
+            for (int y = by - reach; y <= by + reach && !close; ++y)
+                for (int x = bx - reach; x <= bx + reach && !close; ++x)
+                    if (const auto it = bins.find({x, y}); it != bins.end())
+                        close = std::any_of(it->second.begin(), it->second.end(), [&](V2 q) { return dist2(c.p, q) < separation * separation; });
+            if (close || dl.insert(c.p) == kNone) continue;
+            bins[{bx, by}].push_back(c.p);
+            ++added;
+            groups.emplace_back(i + 1, e);
+            break;
+        }
+    }
+}
+
 // Test pair-impair d'un point contre les côtés fermés du contour, rangés par rangées
 struct Inside {
     const std::vector<V2>& pts;
@@ -680,6 +876,7 @@ PuppetMesh buildPuppetMesh(const Layer& source, PuppetDensity density, double ex
             const V2 p{lo[0] + (static_cast<double>(i) + 0.5 * static_cast<double>(j % 2)) * spacing, lo[1] + static_cast<double>(j) * rise};
             if (field.value(p) < -0.5 * spacing) dl.insert(p);
         }
+    refineNarrow(dl, segs, field, spacing, density);
     // Côtés du contour absents de la triangulation : coupés en leur milieu
     size_t budget = segs.size() * 2;
     for (int round = 0; round < 8; ++round) {

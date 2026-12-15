@@ -3,11 +3,13 @@
 #include "fill.h"
 #include "geometry.h"
 #include "parallel.h"
+#include "projection.h"
 #include "transform.h"
 
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <map>
 #include <mutex>
 
 namespace img {
@@ -166,7 +168,7 @@ void shiftDocument(Document& doc, int dx, int dy)
 }
 
 // Un calque du contenu porté par une transformation du placement (Convertir en calques)
-void transformWhole(Layer& l, const Homography& h)
+void transformWhole(Layer& l, const Homography& h, const Rect& canvas)
 {
     if (l.group) return;
     if (l.smart) {
@@ -178,12 +180,12 @@ void transformWhole(Layer& l, const Homography& h)
     if (isAffine(h)) {
         const Affine m = affineOf(h);
         if (l.hasPixels()) {
-            const Layer moved = transformedLayer(l, m, Resample::Bicubic);
+            const Layer moved = transformedLayer(l, m, Resample::Bicubic, canvas);
             l.pixels = moved.pixels;
             l.x = moved.x;
             l.y = moved.y;
         }
-        if (l.mask) transformMask(*l.mask, m, Resample::Bicubic);
+        if (l.mask) transformMask(*l.mask, m, Resample::Bicubic, canvas);
         if (l.vmask) mapPath(l.vmask->path, [&h](double x, double y) { return h.apply(x, y); });
         transformText(l, m);
         if (l.artboard) l.artboard->rect = mappedBounds(l.artboard->rect, m);
@@ -228,18 +230,22 @@ void renderSmartObject(Layer& l)
     if (!l.smart) return;
     SmartObject sm = folded(l);
     Layer cur = smartContentsImage(sm);
+    // Tant que l'image est celle du contenu, ses bords sont ceux de sa zone de travail : opaque jusque-là, elle le reste
+    ProjectionOptions canvas;
+    if (sm.contents) canvas.source = canvas.canvas = sm.contents->bounds();
     for (const auto& step : sm.steps) {
         if (const auto* h = std::get_if<Homography>(&step)) {
             if (const auto shift = wholeShift(*h)) {
                 cur.x += shift->first;
                 cur.y += shift->second;
-            } else if (isAffine(*h)) {
-                cur = transformedLayer(cur, affineOf(*h), sm.method);
+                if (canvas.source) canvas.source = canvas.canvas = canvas.source->translated(shift->first, shift->second);
             } else {
-                cur = projectedLayer(cur, *h, sm.method);
+                cur = projectPixels(cur, *h, sm.method, canvas);
+                canvas = {};
             }
         } else if (const auto* w = std::get_if<Warp>(&step)) {
             cur = warpedLayerMesh(cur, *w, sm.method);
+            canvas = {};
         }
     }
     applySmartFilters(cur, sm);
@@ -346,6 +352,18 @@ bool smartTransformIsIdentity(const Layer& l)
     for (const auto& step : sm.steps)
         if (const auto* h = std::get_if<Homography>(&step); !h || !wholeShift(*h)) return false;
     return true;
+}
+
+std::optional<Homography> smartPose(const Layer& l)
+{
+    if (!l.smart) return std::nullopt;
+    Homography total;
+    for (const auto& step : folded(l).steps) {
+        const auto* h = std::get_if<Homography>(&step);
+        if (!h) return std::nullopt;
+        total = *h * total;
+    }
+    return total;
 }
 
 bool resetSmartTransform(Layer& l)
@@ -483,11 +501,17 @@ bool convertToSmartObject(Document& doc, const std::string& backgroundName)
     return true;
 }
 
-int convertSmartToLayers(Document& doc, int i)
+int convertSmartToLayers(Document& doc, int i, bool keepFilters, int* discarded)
 {
     if (i < 0 || i >= doc.layerCount() || !doc.layer(i).smart || !doc.layer(i).smart->contents) return -1;
     const Layer so = doc.layer(i);
     const SmartObject sm = folded(so);
+    // Garder les filtres : ils entrent dans les pixels d'un contenu d'un seul calque, les autres sont perdus (PhotoCraft)
+    if (keepFilters && !sm.filters.empty() && sm.contents->layerCount() == 1 && !sm.contents->layer(0).group) {
+        if (discarded) *discarded += static_cast<int>(std::count_if(sm.filters.begin(), sm.filters.end(), [&sm](const SmartFilter& f) { return !sm.filtersEnabled || !f.visible; }));
+        doc.layer(i).smart.reset();
+        return i;
+    }
     for (const auto& step : sm.steps)
         if (std::holds_alternative<Warp>(step)) return -1; // une déformation ne se reporte pas sur des calques (PhotoCraft)
     std::vector<Layer> layers = sm.contents->layers();
@@ -500,13 +524,20 @@ int convertSmartToLayers(Document& doc, int i)
         l.uid = newLayerUid();
         l.selected = false;
     }
+    if (discarded) *discarded += static_cast<int>(sm.filters.size());
+    // Les liaisons du contenu ont leurs propres numéros : d'autres, pour ne pas rejoindre celles du document
+    uint32_t free = 0;
+    for (const Layer& l : doc.layers()) free = std::max(free, l.link);
+    std::map<uint32_t, uint32_t> links;
+    for (Layer& l : layers)
+        if (l.link) l.link = links.try_emplace(l.link, free + static_cast<uint32_t>(links.size()) + 1).first->second;
     // Au placement de l'objet : un déplacement exact, sinon la transformation de chaque calque
     Homography total;
     for (const auto& step : sm.steps) total = std::get<Homography>(step) * total;
     if (const auto shift = wholeShift(total)) {
         for (Layer& l : layers) shiftLayer(l, shift->first, shift->second);
     } else {
-        for (Layer& l : layers) transformWhole(l, total);
+        for (Layer& l : layers) transformWhole(l, total, sm.contents->bounds());
     }
     // Un seul calque, sans rien sur l'objet qui agisse sur son image : il prend la place de l'objet ; sinon un groupe
     // du nom de l'objet, qui en garde les propriétés
@@ -549,19 +580,41 @@ int convertSmartToLayers(Document& doc, int i)
     return result;
 }
 
-int replaceSmartContents(Document& doc, uint64_t contentsId, std::shared_ptr<const Document> c, bool keepSize)
+bool convertSelectedSmartToLayers(Document& doc, bool keepFilters, int* discarded)
+{
+    std::vector<int> smart;
+    for (int i : doc.selectedLayers())
+        if (doc.layer(i).smart) smart.push_back(i);
+    if (smart.empty()) smart.push_back(doc.active());
+    std::sort(smart.begin(), smart.end());
+    Document out = doc;
+    // De haut en bas : les rangs des suivants ne changent pas ; le plus haut reste le calque actif
+    int top = -1;
+    for (auto it = smart.rbegin(); it != smart.rend(); ++it) {
+        const int count = out.layerCount();
+        const int at = convertSmartToLayers(out, *it, keepFilters, discarded);
+        if (at < 0) return false;
+        top = top < 0 ? at : top + out.layerCount() - count;
+    }
+    out.setActive(top);
+    doc = std::move(out);
+    return true;
+}
+
+int replaceSmartContents(Document& doc, uint64_t contentsId, std::shared_ptr<const Document> c, bool keepPlacement)
 {
     int changed = 0;
     std::vector<Layer> layers = doc.layers();
     for (Layer& l : layers) {
         if (!l.smart || l.smart->contentsId != contentsId) continue;
         SmartObject sm = folded(l);
-        if (!keepSize && sm.contents && (sm.contents->width() != c->width() || sm.contents->height() != c->height())) {
-            // Même centre et même échelle : le nouveau contenu prend la place de l'ancien dans le placement
-            const double dx = (sm.contents->width() - c->width()) / 2.0, dy = (sm.contents->height() - c->height()) / 2.0;
-            if (!sm.steps.empty())
-                if (auto* first = std::get_if<Homography>(&sm.steps.front()))
-                    *first = *first * homographyOf(Affine::translation(dx, dy));
+        if (!keepPlacement && sm.contents && c->width() > 0 && c->height() > 0 && (sm.contents->width() != c->width() || sm.contents->height() != c->height())) {
+            // Le nouveau contenu remplit exactement le cadre de l'ancien (PhotoCraft, fit_map) : une mise à l'échelle
+            // avant tout le placement, déformations comprises
+            const Homography fit = homographyOf({static_cast<double>(sm.contents->width()) / c->width(), 0, 0, static_cast<double>(sm.contents->height()) / c->height(), 0, 0});
+            auto* first = sm.steps.empty() ? nullptr : std::get_if<Homography>(&sm.steps.front());
+            if (first) *first = snapped(*first * fit);
+            else sm.steps.insert(sm.steps.begin(), fit);
         }
         sm.contents = c;
         l.smart = std::make_shared<const SmartObject>(std::move(sm));

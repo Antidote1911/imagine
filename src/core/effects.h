@@ -10,11 +10,13 @@
 
 #include "adjust.h"
 #include "blend.h"
+#include "blendnative.h"
 #include "filllayer.h"
 #include "pattern.h"
 
 #include <array>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -64,7 +66,11 @@ struct Effect {
     FillContent gradient{};            // dégradé (kind Gradient) : incrustation, contour, lueurs
     Pattern pattern{};                 // motif : incrustation, contour, texture du biseau
     float patternScale = 1;            // Échelle du motif (1 = 100 %)
+    float patternAngle = 0;            // Incrustation de motif : angle du motif, en degrés
     bool link = true;                  // « Lier au calque »
+    // Incrustation de motif : décalage du motif, depuis le coin du calque (lié) ou celui du document
+    float phaseX = 0, phaseY = 0;
+    bool loaded = false;               // boîte Style de calque : effet déjà en place, pas enregistré
     // Contour
     StrokePosition position = StrokePosition::Outside;
     // Satin
@@ -122,7 +128,8 @@ void compositeWithEffects(const LayerStyle& style, const GlobalLight& light, Ble
 
 // Le même calcul en deux temps, pour les tuiles : les cartes des effets (forme, ombres, lueurs, biseaux, distances des
 // contours), coûteuses, calculées une fois sur une zone (le calque et la portée de ses effets), puis découpées au
-// rectangle d'une tuile et peintes sur lui ; content (et shape) sur la zone des cartes passées à paintEffects
+// rectangle d'une tuile et peintes sur lui ; content (et shape) sur la zone des cartes passées à paintEffects.
+// gradientBox : le cadre d'une Incrustation en dégradé alignée sur le calque (frame sans lui)
 struct EffectMaps {
     virtual ~EffectMaps() = default;
 };
@@ -130,7 +137,20 @@ std::shared_ptr<const EffectMaps> computeEffectMaps(const LayerStyle& style, con
                                                     const uint8_t* shape = nullptr);
 std::shared_ptr<const EffectMaps> cropEffectMaps(const EffectMaps& maps, Rect r);
 void paintEffects(const EffectMaps& maps, const LayerStyle& style, BlendMode layerBlend, uint8_t opacity, uint8_t fill, const uint8_t* content, Rect frame,
-                  Rect canvas, uint8_t* out, std::ptrdiff_t stride, Rect r, bool shapeOverride = false, bool blendInterior = false);
+                  Rect canvas, uint8_t* out, std::ptrdiff_t stride, Rect r, bool shapeOverride = false, bool blendInterior = false,
+                  std::optional<Rect> gradientBox = std::nullopt);
+// Les mêmes en virgule flottante, couleurs droites (documents 16 et 32 bits, CMJN, Lab, gris). shape : la forme sur area ;
+// color : une couleur sRVB des effets vers les tampons ; quantum : niveaux d'un dégradé tramé (0 : aucun arrondi) ;
+// raster : calque de pixels (le contour prend aussi son intérieur translucide) ; content : le calque sur r, out : ce qui est dessous sur r, puis le résultat.
+struct EffectPaint {
+    BlendSpace space;
+    float quantum = 0;
+    std::function<std::array<float, 3>(const std::array<float, 3>&)> color;
+};
+std::shared_ptr<const EffectMaps> computeEffectMaps(const LayerStyle& style, const GlobalLight& light, std::vector<float> shape, Rect area, Rect frame,
+                                                    const std::function<std::array<float, 3>(const std::array<float, 3>&)>& color, bool raster = true);
+void paintEffects(const EffectMaps& maps, const LayerStyle& style, BlendMode layerBlend, float opacity, float fill, const PxF* content, Rect frame, Rect canvas,
+                  PxF* out, Rect r, bool shapeOverride, bool blendInterior, std::optional<Rect> gradientBox, const EffectPaint& exact);
 
 // Enregistrement dans le fichier natif
 std::vector<uint8_t> encodeStyle(const LayerStyle& s, const GlobalLight* light = nullptr);

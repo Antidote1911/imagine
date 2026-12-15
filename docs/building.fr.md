@@ -13,9 +13,12 @@ télécharger une [version prête à l'emploi](https://github.com/Antidote1911/i
 - des compilateurs C et C++ 20
 - Qt 6.5 ou plus récent
 - zlib
+- Little CMS 2 (profils ICC) ; téléchargé et construit si le système ne l'a pas
 
 Qt Advanced Docking System (panneaux ancrables) et WebAssembly Micro Runtime (WAMR, modules externes) sont
-téléchargés à la configuration.
+téléchargés à la configuration, ainsi que PDFium (lecture des PDF) : une bibliothèque toute faite, à l'empreinte fixée,
+pour Linux x86-64 et ARM64 et Windows x86-64. `-DIMAGINE_PDF=OFF` compile sans elle : Imagine écrit toujours les PDF mais
+ne les ouvre plus.
 
 ## Compiler et tester
 
@@ -91,6 +94,8 @@ L'interface des modules externes est décrite dans [plugins.fr.md](plugins.fr.md
 | Qt | LGPL 3 |
 | Qt Advanced Docking System | LGPL 2.1 |
 | zlib | licence zlib |
+| Little CMS | MIT ([texte](../licenses/LICENSE-lcms2.txt)) |
+| Profils ICC intégrés, de PhotoCraft | CC0 (domaine public) |
 | WAMR | Apache 2.0 avec l'exception LLVM ([texte](../licenses/LICENSE-wamr.txt)) |
 | Icônes Lucide | ISC ([texte](../licenses/LICENSE-lucide.txt)) |
 | Arborescence des menus, tirée du catalogue de PhotoCraft | MIT ou Apache 2.0 |

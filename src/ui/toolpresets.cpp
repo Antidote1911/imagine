@@ -6,11 +6,17 @@
 #include <QCheckBox>
 #include <QHBoxLayout>
 #include <QListWidget>
+#include <QMenu>
+#include <QMouseEvent>
+#include <QPainter>
+#include <QScreen>
 #include <QSettings>
+#include <QStyleOption>
 #include <QToolButton>
 #include <QVBoxLayout>
 
 #include <algorithm>
+#include <tuple>
 
 namespace {
 
@@ -129,6 +135,113 @@ void applyToolOptions(ToolState& tools, Tool tool, const QVariantMap& m)
     }
 }
 
+void resetTool(ToolState& t, Tool tool)
+{
+    const ToolState d;
+    if (hasBrush(tool)) {
+        // La pression de la barre reste aux outils où PhotoCraft la garde (#17700, #17768, #17825, #18335, #18058)
+        img::BrushSettings& b = brushOf(t, tool);
+        const bool size = b.pressureSize, opacity = b.pressureOpacity;
+        b = brushOf(const_cast<ToolState&>(d), tool);
+        const bool both = tool == Tool::Eraser || tool == Tool::Pencil || tool == Tool::HistoryBrush || tool == Tool::ArtHistoryBrush;
+        if (both || tool == Tool::BackgroundEraser) b.pressureSize = size;
+        if (both) b.pressureOpacity = opacity;
+        t.brushPresets.erase(tool);
+    }
+    const auto selection = [&] {
+        t.selectionTools.erase(tool);
+        t.selectionOp = d.selectionOp;
+    };
+    const auto path = [&] {
+        t.penShape = d.penShape;
+        t.pathOp = d.pathOp;
+    };
+    switch (tool) {
+    case Tool::Move: t.move = d.move; break;
+    case Tool::Artboard: t.artboard.width = d.artboard.width, t.artboard.height = d.artboard.height, t.artboard.adding = false; break;
+    case Tool::RectMarquee: case Tool::EllipseMarquee: case Tool::SingleRowMarquee: case Tool::SingleColumnMarquee:
+    case Tool::Lasso: case Tool::PolygonLasso: selection(); break;
+    case Tool::MagneticLasso: selection(), t.magnetic = d.magnetic; break;
+    case Tool::SelectionBrush: t.selectionBrush = d.selectionBrush; break;
+    case Tool::ObjectSelection: selection(), t.object = d.object; break;
+    case Tool::QuickSelection: t.quick = d.quick; break;
+    case Tool::MagicWand: selection(), t.wand = d.wand; break;
+    case Tool::Crop: t.cropDelete = d.cropDelete, t.crop = d.crop; break;
+    case Tool::PerspectiveCrop:
+        t.perspectiveWidth = d.perspectiveWidth, t.perspectiveHeight = d.perspectiveHeight, t.perspectiveGrid = d.perspectiveGrid;
+        break;
+    case Tool::Slice: case Tool::SliceSelect: t.slice = d.slice; break;
+    case Tool::Frame: t.frame = d.frame; break;
+    case Tool::SpotHealing: t.spotHeal = d.spotHeal; break;
+    case Tool::Remove: t.remove = d.remove; break;
+    case Tool::Healing: {
+        HealSettings h = d.heal;
+        h.offset = t.heal.offset;
+        t.heal = h;
+        break;
+    }
+    case Tool::Patch:
+        t.patch.contentAware = d.patch.contentAware, t.patch.destination = d.patch.destination, t.patch.transparent = d.patch.transparent;
+        t.patch.diffusion = d.patch.diffusion, t.patch.patchAllLayers = d.patch.patchAllLayers; // Structure et Couleur restent (#12127)
+        break;
+    case Tool::ContentAwareMove: // le Mode reste (#12183)
+        t.patch.structure = d.patch.structure, t.patch.color = d.patch.color, t.patch.moveAllLayers = d.patch.moveAllLayers;
+        break;
+    case Tool::RedEye: t.redEye = d.redEye; break;
+    case Tool::Pencil: t.autoErase = d.autoErase; break;
+    case Tool::MixerBrush: t.mixer = d.mixer, t.mixerSampleAll = d.mixerSampleAll; break;
+    case Tool::AdjustmentBrush: {
+        const uint64_t followed = t.adjustmentBrush.followed;
+        t.adjustmentBrush = d.adjustmentBrush;
+        t.adjustmentBrush.followed = followed;
+        break;
+    }
+    case Tool::CloneStamp: t.clone.aligned = d.clone.aligned, t.clone.sample = d.clone.sample; break; // les points sources restent
+    case Tool::PatternStamp: t.patternAligned = d.patternAligned; t.patternImpressionist = d.patternImpressionist; t.patternScale = d.patternScale; t.patternAngle = d.patternAngle;
+        t.patternStampPattern = d.pattern; // le premier motif ; celui du Pot et de Remplir reste (#12868)
+        break;
+    case Tool::ArtHistoryBrush: t.artStyle = d.artStyle, t.artArea = d.artArea, t.artTolerance = d.artTolerance; break;
+    case Tool::Eraser: t.eraserMode = d.eraserMode, t.eraseToHistory = d.eraseToHistory; break;
+    case Tool::MagicEraser: t.magicEraser = d.magicEraser; break;
+    case Tool::Gradient: {
+        const img::GradientPreset chosen = t.gradient.preset;
+        t.gradient = d.gradient;
+        t.gradient.preset = chosen;
+        break;
+    }
+    case Tool::PaintBucket: t.bucket = d.bucket; break;
+    case Tool::Blur: case Tool::Sharpen: case Tool::Smudge: case Tool::Dodge: case Tool::Burn: case Tool::Sponge:
+    case Tool::ColorReplacement: case Tool::BackgroundEraser: t.retouchTools.erase(tool); break;
+    case Tool::Pen: path(), t.autoAddDelete = d.autoAddDelete, t.rubberBand = d.rubberBand, t.pathThickness = d.pathThickness, t.pathColor = d.pathColor; break;
+    case Tool::FreeformPen: path(), t.curveFit = d.curveFit; break;
+    case Tool::CurvaturePen: path(); break;
+    case Tool::Type: case Tool::VerticalType: case Tool::VerticalTypeMask: case Tool::HorizontalTypeMask: t.text = d.text; break;
+    case Tool::Rectangle: case Tool::EllipseShape: case Tool::Triangle: case Tool::Polygon: case Tool::Star: case Tool::Line: case Tool::CustomShape: {
+        const auto custom = t.shape.custom;
+        t.shape = d.shape;
+        t.shape.custom = custom;
+        break;
+    }
+    case Tool::Hand: t.handScrollAll = d.handScrollAll; break;
+    case Tool::RotateView: t.rotateAll = d.rotateAll; break;
+    case Tool::Zoom: t.zoomOut = d.zoomOut, t.zoomScrubby = d.zoomScrubby, t.zoomAllWindows = d.zoomAllWindows, t.zoomResizeWindows = d.zoomResizeWindows; break;
+    default: break;
+    }
+}
+
+void resetAllTools(ToolState& tools)
+{
+    for (const auto& group : toolGroups())
+        for (Tool t : group) resetTool(tools, t);
+    // « Réinitialiser tous les outils » remet aussi ce que « Réinitialiser l'outil » garde
+    const ToolState d;
+    tools.patch = d.patch;
+    tools.patternStampPattern.reset();
+    for (const auto& group : toolGroups())
+        for (Tool t : group)
+            if (hasBrush(t)) brushOf(tools, t) = brushOf(const_cast<ToolState&>(d), t);
+}
+
 // ------------------------------------------------------------------ bibliothèque
 
 ToolPresetLibrary& ToolPresetLibrary::instance()
@@ -137,8 +250,34 @@ ToolPresetLibrary& ToolPresetLibrary::instance()
     return lib;
 }
 
+// L'ordre mesuré de Photoshop pour les outils de sa liste, puis celui de la barre d'outils
+static int toolRank(Tool tool)
+{
+    static const Tool measured[] = {Tool::Healing, Tool::RectMarquee, Tool::MagneticLasso, Tool::Crop, Tool::PaintBucket, Tool::Pen,
+                                    Tool::Type, Tool::VerticalType, Tool::Rectangle, Tool::EllipseShape, Tool::Polygon, Tool::Line,
+                                    Tool::CustomShape, Tool::Gradient, Tool::Brush, Tool::BackgroundEraser};
+    const auto at = std::ranges::find(measured, tool);
+    return at != std::end(measured) ? static_cast<int>(at - std::begin(measured)) : 100 + static_cast<int>(tool);
+}
+
+void ToolPresetLibrary::sort()
+{
+    if (!sorted_) return;
+    std::ranges::stable_sort(presets_, {}, [](const ToolPreset& p) { return std::tuple(toolRank(p.tool), p.name.toLower(), p.name); });
+}
+
+void ToolPresetLibrary::setSortByTool(bool on)
+{
+    if (on == sorted_) return;
+    sorted_ = on;
+    sort();
+    save();
+    emit changed();
+}
+
 ToolPresetLibrary::ToolPresetLibrary()
 {
+    sorted_ = QSettings().value(QStringLiteral("toolPresets/sortByTool"), false).toBool();
     const QVariantList saved = QSettings().value(QStringLiteral("toolPresets/list")).toList();
     for (const QVariant& v : saved) {
         const QVariantMap m = v.toMap();
@@ -149,6 +288,7 @@ ToolPresetLibrary::ToolPresetLibrary()
         if (const QColor c(m.value(QStringLiteral("color")).toString()); c.isValid()) p.color = c;
         presets_.push_back(std::move(p));
     }
+    sort();
 }
 
 void ToolPresetLibrary::save() const
@@ -160,11 +300,13 @@ void ToolPresetLibrary::save() const
         out << m;
     }
     QSettings().setValue(QStringLiteral("toolPresets/list"), out);
+    QSettings().setValue(QStringLiteral("toolPresets/sortByTool"), sorted_);
 }
 
 void ToolPresetLibrary::add(ToolPreset preset)
 {
     presets_.push_back(std::move(preset));
+    sort();
     save();
     emit changed();
 }
@@ -181,6 +323,7 @@ void ToolPresetLibrary::rename(int index, const QString& name)
 {
     if (index < 0 || index >= static_cast<int>(presets_.size()) || name.trimmed().isEmpty()) return;
     presets_[static_cast<size_t>(index)].name = name.trimmed();
+    sort();
     save();
     emit changed();
 }
@@ -195,6 +338,50 @@ QString ToolPresetLibrary::nextName(Tool tool) const
 }
 
 // ------------------------------------------------------------------ liste
+
+namespace {
+
+const QSize kPickerLeast(200, 160);
+
+// Le coin du sélecteur : le glisser change sa taille, gardée pour tous les outils, sans sortir de l'écran (PhotoCraft 5380983500,
+// 7b8e063176). QSizeGrip ne convient pas : c'est le menu qui suit la taille de son contenu
+class Grip : public QWidget {
+public:
+    explicit Grip(ToolPresetList* list) : QWidget(list), list_(list)
+    {
+        setObjectName(QStringLiteral("toolPresetGrip"));
+        setFixedSize(14, 14);
+        setCursor(Qt::SizeFDiagCursor);
+    }
+
+protected:
+    void mousePressEvent(QMouseEvent* e) override { from_ = e->globalPosition().toPoint(), size_ = list_->size(); }
+    void mouseMoveEvent(QMouseEvent* e) override
+    {
+        const QPoint d = e->globalPosition().toPoint() - from_;
+        const QPoint corner = list_->mapToGlobal(QPoint(0, 0));
+        const QRect screen = list_->screen()->availableGeometry();
+        const QSize room(screen.right() - corner.x(), screen.bottom() - corner.y());
+        list_->setFixedSize((size_ + QSize(d.x(), d.y())).boundedTo(room).expandedTo(kPickerLeast));
+        emit list_->resized();
+    }
+    void mouseReleaseEvent(QMouseEvent*) override { QSettings().setValue(QStringLiteral("toolPresets/pickerSize"), list_->size()); }
+    void paintEvent(QPaintEvent*) override
+    {
+        QStyleOptionSizeGrip opt;
+        opt.initFrom(this);
+        opt.corner = Qt::BottomRightCorner;
+        QPainter p(this);
+        style()->drawControl(QStyle::CE_SizeGrip, &opt, &p, this);
+    }
+
+private:
+    ToolPresetList* list_;
+    QPoint from_;
+    QSize size_;
+};
+
+} // namespace
 
 ToolPresetList::ToolPresetList(ToolState* tools, bool compact, QWidget* parent) : QWidget(parent), tools_(tools)
 {
@@ -224,8 +411,12 @@ ToolPresetList::ToolPresetList(ToolState* tools, bool compact, QWidget* parent) 
         top->addWidget(create);
         v->addLayout(top);
         v->addWidget(list_, 1);
-        v->addWidget(currentOnly_);
+        auto* foot = new QHBoxLayout;
+        foot->addWidget(currentOnly_, 1);
+        foot->addWidget(new Grip(this), 0, Qt::AlignRight | Qt::AlignBottom);
+        v->addLayout(foot);
         delete_->hide();
+        setFixedSize(QSettings().value(QStringLiteral("toolPresets/pickerSize"), QSize(300, 260)).toSize().expandedTo(kPickerLeast));
     } else {
         // Panneau : la liste, puis la case et les boutons en bas
         v->addWidget(list_, 1);
@@ -248,8 +439,39 @@ ToolPresetList::ToolPresetList(ToolState* tools, bool compact, QWidget* parent) 
         if (index >= 0 && index < static_cast<int>(presets.size()) && presets[static_cast<size_t>(index)].name != item->text())
             ToolPresetLibrary::instance().rename(index, item->text());
     });
+    if (!compact) {
+        list_->setContextMenuPolicy(Qt::CustomContextMenu);
+        connect(list_, &QListWidget::customContextMenuRequested, this, [this](QPoint p) {
+            QMenu menu(this);
+            fillMenu(menu);
+            menu.exec(list_->viewport()->mapToGlobal(p));
+        });
+    }
     connect(&ToolPresetLibrary::instance(), &ToolPresetLibrary::changed, this, &ToolPresetList::refresh);
     refresh();
+}
+
+void ToolPresetList::fillMenu(QMenu& menu)
+{
+    connect(menu.addAction(tr("Créer un outil prédéfini…")), &QAction::triggered, this, &ToolPresetList::createRequested);
+    menu.addSeparator();
+    QAction* remove = menu.addAction(tr("Supprimer l'outil prédéfini"));
+    remove->setEnabled(list_->currentItem());
+    connect(remove, &QAction::triggered, delete_, &QToolButton::click);
+    menu.addSeparator();
+    QAction* sort = menu.addAction(tr("Trier par outil"));
+    sort->setCheckable(true);
+    sort->setChecked(ToolPresetLibrary::instance().sortByTool());
+    connect(sort, &QAction::toggled, this, [](bool on) { ToolPresetLibrary::instance().setSortByTool(on); });
+    QAction* all = menu.addAction(tr("Afficher tous les outils prédéfinis"));
+    QAction* current = menu.addAction(tr("Afficher les outils prédéfinis de l'outil actif"));
+    for (QAction* a : {all, current}) a->setCheckable(true);
+    (currentOnly_->isChecked() ? current : all)->setChecked(true);
+    connect(all, &QAction::triggered, this, [this] { currentOnly_->setChecked(false); });
+    connect(current, &QAction::triggered, this, [this] { currentOnly_->setChecked(true); });
+    menu.addSeparator();
+    connect(menu.addAction(tr("Réinitialiser l'outil")), &QAction::triggered, this, [this] { emit resetRequested(false); });
+    connect(menu.addAction(tr("Réinitialiser tous les outils")), &QAction::triggered, this, [this] { emit resetRequested(true); });
 }
 
 void ToolPresetList::refresh()

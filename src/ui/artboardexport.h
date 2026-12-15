@@ -1,4 +1,4 @@
-// Fichier › Exportation › Plans de travail vers fichiers… et Plans de travail vers PDF… : les boîtes de Photoshop,
+// Fichier › Exportation › Plans de travail vers fichiers… et Plans de travail en PDF… : les boîtes de Photoshop,
 // l'export selon les règles de PhotoCraft (core/artboard.h : renderArtboard, artboardFileNames ; core/pdfexport.h).
 #pragma once
 
@@ -27,9 +27,12 @@ struct ArtboardExportOptions {
     bool selectedOnly = false; // Exporter les plans de travail sélectionnés
     bool overlapping = true;   // Inclure les zones de chevauchement (sinon : Contenu de plan de travail uniquement)
     bool background = true;    // Inclure l'arrière-plan dans l'exportation
-    QString format = QStringLiteral("png"); // bmp, jpg, pdf, tif, png
-    int quality = 10;          // JPEG et PDF : 0 à 12, l'échelle de Photoshop
+    QString format = QStringLiteral("png"); // bmp, jpg, pdf, psd, tif, png
+    double quality = 8;        // JPEG et PDF : 0 à 12, l'échelle de Photoshop
+    bool icc = true;           // Inclure le profil ICC (hors PDF)
+    double pageDpi = 0;        // PDF : résolution des pages (0 : celle du document)
     bool zip = false;          // PDF : codage ZIP (sans perte) au lieu de JPEG
+    bool reverse = false;      // PDF : Inverser l'ordre des pages
     bool perArtboard = false;  // PDF : un document par plan de travail (sinon un document à plusieurs pages)
     ArtboardNameOptions name;
 };
@@ -48,7 +51,8 @@ struct LayerCompExportOptions {
     QString dir, prefix, format = QStringLiteral("png");
     bool index = true;
     std::vector<uint32_t> comps;
-    int quality = 8;
+    double quality = 8;
+    bool icc = true; // Inclure le profil ICC (hors PDF)
 };
 QImage layerCompImage(const Session* s, uint32_t comp);
 QStringList exportLayerCompsToFiles(const Session* s, const LayerCompExportOptions& o, QString* error);

@@ -1,0 +1,106 @@
+// Gestion des couleurs : Edition › Couleurs… (espaces de travail, règles à l'ouverture, options de conversion), profil
+// d'un document, et affichage géré (du profil du document à celui de l'écran, épreuve, couleurs non imprimables, aperçu
+// 32 bits). Règles de PhotoCraft (crates/engine-core : cmd/color_cmds.rs, display_color.rs, proof_sim.rs).
+#pragma once
+
+#include "nativepixels.h"
+#include "proof.h"
+
+#include <functional>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace img {
+
+// Règle pour un document dont le profil n'est pas celui de l'espace de travail
+enum class ColorPolicy : uint8_t { Preserve, Convert, Off };
+
+struct ColorSettings {
+    // Espaces de travail : nom d'un profil intégré (IccProfile::builtin), ou chemin d'un fichier .icc
+    std::string rgb = "srgb", cmyk = "coated-cmyk", gray = "dot-gain-20-compat";
+    float spotDotGain = 20; // engraissement des tons directs (0 à 49 %)
+    ColorPolicy policyRgb = ColorPolicy::Preserve, policyCmyk = ColorPolicy::Preserve, policyGray = ColorPolicy::Preserve;
+    bool askMismatch = true, askPaste = true, askMissing = false;
+    RenderingIntent intent = RenderingIntent::RelativeColorimetric;
+    bool blackPoint = true, dither = true;
+    std::string monitor = "auto"; // profil de l'écran ; « auto » : sRVB
+    bool operator==(const ColorSettings&) const = default;
+};
+// Réglages de l'application (posés par l'interface depuis ses préférences)
+ColorSettings& colorSettings();
+// Les 13 jeux de réglages nommés, dans l'ordre du menu ; un jeu garde le profil de l'écran
+const std::vector<std::string>& colorPresets();
+ColorSettings colorPreset(const ColorSettings& from, const std::string& name);
+std::string colorPresetOf(const ColorSettings& s); // « Custom » si aucun ne correspond
+
+IccSpace spaceOf(ColorMode m);
+// Profil intégré ou fichier (gardé en mémoire) ; nullptr s'il est illisible
+IccProfilePtr resolveProfile(const std::string& spec);
+IccProfilePtr workingProfile(ColorMode m);
+// Le profil du document s'il convient à son mode (nullptr sinon), et celui dans lequel il est pris
+IccProfilePtr embeddedProfile(const DocumentColor& c);
+IccProfilePtr documentProfile(const DocumentColor& c);
+// Le profil du document diffère en couleur de l'espace de travail (« * » de l'onglet)
+bool differsFromWorking(const DocumentColor& c);
+// Une couleur sRVB dans l'espace de l'image affichable du document
+std::array<float, 3> fromSrgb(const DocumentColor& c, const std::array<float, 3>& rgb);
+// Couleur de premier plan ou d'arrière-plan telle qu'un document la peint : sa couleur imprimable (gris, CMJN, Lab)
+Rgba8 swatchInDocument(const DocumentColor& c, Rgba8 color);
+
+// ---------------------------------------------------------------- ouverture
+enum class OpenAction : uint8_t { Preserve, Convert, Discard, AssignWorking };
+struct OpenQuestion {
+    bool missing = false; // pas de profil ; sinon il diffère de l'espace de travail
+    std::string embedded, working;
+    OpenAction suggested = OpenAction::Preserve;
+};
+std::optional<OpenQuestion> openQuestion(const DocumentColor& c); // vide : rien à demander
+class Document;
+void resolveOpen(Document& doc, OpenAction a);
+void applyOpenPolicy(Document& doc); // sans question : la règle de Couleurs…
+
+// ---------------------------------------------------------------- affichage
+// Affichage › Format d'épreuve
+struct ProofSetup {
+    ProofKind kind = ProofKind::WorkingCmyk;
+    std::string profile; // Personnalisé… ; vide : l'espace de travail du genre d'épreuve
+    RenderingIntent intent = RenderingIntent::RelativeColorimetric;
+    bool blackPoint = true, paper = false; // Simuler la couleur du papier
+    bool operator==(const ProofSetup&) const = default;
+};
+// Affichage › Options d'aperçu 32 bits…
+struct HdrPreview {
+    bool highlights = false; // Compression des tons clairs
+    float exposure = 0, gamma = 1;
+    bool identity() const { return highlights || (exposure == 0.f && gamma == 1.f); }
+    bool operator==(const HdrPreview&) const = default;
+};
+// Ce qu'une vue applique à l'image, en plus de la gestion des couleurs
+struct ViewColor {
+    ProofSetup setup;
+    bool proof = false;        // Couleurs d'épreuve
+    bool gamutWarning = false; // Couleurs non imprimables
+    std::array<uint8_t, 3> gamutColor{128, 128, 128};
+    float gamutOpacity = 1;
+    HdrPreview hdr;
+    bool operator==(const ViewColor&) const = default;
+};
+// Profil de l'écran (Couleurs… › Profil de l'écran)
+IccProfilePtr monitorProfile();
+// Réécrit des pixels RVBA prémultipliés pour l'écran. Vide : rien à faire (document et écran en sRVB), l'image va à
+// l'écran telle quelle.
+using DisplayFilter = std::function<void(uint8_t* rgba, int w, int h, std::ptrdiff_t stride)>;
+DisplayFilter displayFilter(const DocumentColor& c, const ViewColor& view = {});
+
+// L'image du document 32 bits à l'exposition et au gamma de l'aperçu, calculée sur ses valeurs exactes : ce qui dépasse 1
+// redevient visible quand l'exposition baisse. out : comme Document::composite, à passer ensuite au filtre d'une vue sans
+// aperçu 32 bits
+void compositeExposed(const Document& doc, const HdrPreview& hdr, Rect r, uint8_t* out, std::ptrdiff_t stride);
+
+// Écart (ΔE) d'une couleur du document avec ce que le profil CMJN peut en imprimer ; au-delà de kGamutThreshold, elle
+// n'est pas imprimable
+constexpr float kGamutThreshold = 4;
+std::function<float(const std::array<float, 3>&)> gamutDelta(const DocumentColor& c, const ProofSetup& setup);
+
+} // namespace img

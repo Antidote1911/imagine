@@ -1,0 +1,227 @@
+#include "paintnative.h"
+
+#include "blendnative.h"
+
+#include <algorithm>
+#include <cmath>
+#include <limits>
+
+namespace img {
+
+namespace {
+
+using Rgb = std::array<float, 3>;
+
+float lum(const Rgb& c) { return 0.3f * c[0] + 0.59f * c[1] + 0.11f * c[2]; }
+
+// Dégradé sur un document RVB 32 bits : les formules des modes sur les valeurs telles quelles, sans borne (PhotoCraft,
+// blend_unclamped). faux : mode sans règle propre
+bool blendUnclamped(BlendMode m, const Rgb& cb, const Rgb& cs, Rgb& out)
+{
+    const auto setLum = [](const Rgb& c, float l) {
+        const float d = l - lum(c);
+        return Rgb{c[0] + d, c[1] + d, c[2] + d};
+    };
+    const auto sat = [](const Rgb& c) { return std::max({c[0], c[1], c[2]}) - std::min({c[0], c[1], c[2]}); };
+    const auto setSat = [](const Rgb& c, float s) {
+        std::array<size_t, 3> i{0, 1, 2};
+        std::stable_sort(i.begin(), i.end(), [&c](size_t a, size_t b) { return c[a] < c[b]; });
+        Rgb o{0, 0, 0};
+        if (c[i[2]] > c[i[0]]) {
+            o[i[1]] = (c[i[1]] - c[i[0]]) * s / (c[i[2]] - c[i[0]]);
+            o[i[2]] = s;
+        }
+        return o;
+    };
+    const auto each = [&](auto f) {
+        for (size_t i = 0; i < 3; ++i) out[i] = f(cb[i], cs[i]);
+    };
+    switch (m) {
+    case BlendMode::Darken: each([](float b, float s) { return std::min(b, s); }); break;
+    case BlendMode::Lighten: each([](float b, float s) { return std::max(b, s); }); break;
+    case BlendMode::Multiply: each([](float b, float s) { return b * s; }); break;
+    case BlendMode::Difference: each([](float b, float s) { return std::abs(b - s); }); break;
+    case BlendMode::Add: each([](float b, float s) { return b + s; }); break;
+    case BlendMode::Subtract: each([](float b, float s) { return b - s; }); break;
+    case BlendMode::Divide: each([](float b, float s) { return s != 0.f ? b / s : b == 0.f ? 0.f : b * 549755813888.f; }); break; // 2^39
+    case BlendMode::Hue: out = setLum(setSat(cs, sat(cb)), lum(cb)); break;
+    case BlendMode::Saturation: out = setLum(setSat(cb, sat(cs)), lum(cb)); break;
+    case BlendMode::Color: out = setLum(cs, lum(cb)); break;
+    case BlendMode::Luminosity: out = setLum(cb, lum(cs)); break;
+    default: return false;
+    }
+    constexpr float most = std::numeric_limits<float>::max(); // un infini deviendrait NaN au dégradé suivant
+    for (float& v : out) v = std::clamp(v, -most, most);
+    return true;
+}
+
+// Mélange sur les encres (v = 1 − encre) : les modes séparables couche par couche ; Teinte, Saturation et Couleur gardent
+// le noir du dessous, Luminosité celui de la source (PhotoCraft, blend_inks)
+std::array<float, 4> blendInks(BlendMode m, const std::array<float, 4>& cb, const std::array<float, 4>& cs)
+{
+    const Rgb b{cb[0], cb[1], cb[2]}, s{cs[0], cs[1], cs[2]};
+    std::array<float, 4> o{};
+    const auto cmy = [&](float k) {
+        const Rgb v = blendExact(m, b, s, {});
+        o = {v[0], v[1], v[2], k};
+    };
+    switch (m) {
+    case BlendMode::Hue:
+    case BlendMode::Saturation:
+    case BlendMode::Color: cmy(cb[3]); break;
+    case BlendMode::Luminosity: cmy(cs[3]); break;
+    case BlendMode::DarkerColor:
+    case BlendMode::LighterColor: {
+        const float lb = lum(b) * cb[3], ls = lum(s) * cs[3];
+        o = (m == BlendMode::DarkerColor ? ls < lb : ls > lb) ? cs : cb;
+        break;
+    }
+    case BlendMode::HardMix:
+        for (size_t i = 0; i < 4; ++i) o[i] = cb[i] + cs[i] > 1.f + 1e-6f ? 1.f : 0.f;
+        break;
+    default: cmy(blendExact(m, {cb[3], cb[3], cb[3]}, {cs[3], cs[3], cs[3]}, {})[0]);
+    }
+    for (float& v : o) v = std::clamp(v, 0.f, 1.f);
+    return o;
+}
+
+void paintInks(const DocumentColor& c, float* px, const float* src, float k, BlendMode m, bool keepAlpha)
+{
+    const float as = src[4] * k, ab = px[4], levels = c.format.sample == SampleType::U8 ? 255.f : 65535.f;
+    if (as <= 0.f) return;
+    std::array<float, 4> cb, cs;
+    for (size_t i = 0; i < 4; ++i) {
+        cb[i] = 1.f - px[i];
+        cs[i] = 1.f - std::round(std::clamp(src[i], 0.f, 1.f) * levels) / levels;
+    }
+    const std::array<float, 4> b = blendInks(m, cb, cs);
+    const float ao = keepAlpha ? ab : as + ab * (1.f - as);
+    for (size_t i = 0; i < 4; ++i) {
+        const float v = keepAlpha ? (1.f - as) * cb[i] + as * b[i] : ((1.f - as) * ab * cb[i] + (1.f - ab) * as * cs[i] + as * ab * b[i]) / ao;
+        px[i] = std::clamp(1.f - v, 0.f, 1.f);
+    }
+    px[4] = ao;
+}
+
+} // namespace
+
+PaintColor PaintColor::of(const DocumentColor& c, const std::array<float, 4>& v)
+{
+    PaintColor o;
+    o.rgba = v;
+    pixelFromRgba(c.format, v, o.native.data(), c.cmyk.get());
+    if (c.format.colors() == 1 && v[0] == v[1] && v[1] == v[2]) o.native[0] = v[0]; // un gris reste exactement ce gris
+    return o;
+}
+
+PaintColor PaintColor::fromSrgb(const DocumentColor& c, const std::array<float, 4>& srgb)
+{
+    const std::array<float, 3> v = documentRgb(&c, {srgb[0], srgb[1], srgb[2]});
+    PaintColor o = of(c, {v[0], v[1], v[2], srgb[3]});
+    const auto byte = [](float x) { return static_cast<uint8_t>(std::clamp(x, 0.f, 1.f) * 255.f + 0.5f); };
+    if (const auto ink = keptInk(c, {byte(srgb[0]), byte(srgb[1]), byte(srgb[2]), 255})) {
+        std::copy(ink->begin(), ink->end(), o.native.begin());
+        o.picked = true;
+    }
+    return o;
+}
+
+PaintColor PaintColor::fromProxy(const DocumentColor& c, Rgba8 p)
+{
+    if (!p.a) return {};
+    const auto straight = [&p](uint8_t v) { return static_cast<float>(std::min(255, (v * 255 + p.a / 2) / p.a)) / 255.f; };
+    return fromSrgb(c, {straight(p.r), straight(p.g), straight(p.b), static_cast<float>(p.a) / 255.f});
+}
+
+void mixPixel(const DocumentColor& c, float* px, const float* to, float k)
+{
+    const auto a = static_cast<size_t>(c.format.colors());
+    const float ab = px[a], at = to[a], ao = ab + (at - ab) * k;
+    for (size_t i = 0; i < a; ++i) px[i] = ao > 1e-9f ? (px[i] * ab + (to[i] * at - px[i] * ab) * k) / ao : 0.f;
+    px[a] = ao > 1e-9f ? ao : 0.f;
+}
+
+void paintPixel(const DocumentColor& c, float* px, const PaintColor& color, float k, BlendMode mode, bool keepAlpha, PaintMix mix)
+{
+    const auto a = static_cast<size_t>(c.format.colors());
+    const float* src = color.native.data();
+    if (k <= 0.f) return;
+    if (mode == BlendMode::Clear) {
+        if (keepAlpha) return;
+        px[a] *= 1.f - std::min(src[a] * k, 1.f);
+        if (px[a] <= 0.f) std::fill_n(px, a + 1, 0.f);
+        return;
+    }
+    const float as = src[a] * k, ab = px[a];
+    if (as <= 0.f) return;
+    if (keepAlpha && ab <= 0.f) return; // la couleur cachée d'un pixel transparent ne compte pas
+    if (mode == BlendMode::Behind) {
+        if (keepAlpha || ab >= 1.f) return;
+        const float under = as * (1.f - ab), all = ab + under;
+        if (mix == PaintMix::Brush || ab <= 0.f) {
+            for (size_t i = 0; i < a; ++i) px[i] = (px[i] * ab + src[i] * under) / all;
+        } else {
+            PxF d = pixelToRgba(c.format, px, c.cmyk.get());
+            for (size_t i = 0; i < 3; ++i) d[i] = (d[i] * ab + color.rgba[i] * under) / all;
+            const PaintColor mixed = PaintColor::of(c, d);
+            std::copy_n(mixed.native.begin(), a, px);
+        }
+        px[a] = all;
+        return;
+    }
+    const bool normal = mode == BlendMode::Normal || mode == BlendMode::Dissolve || mode == BlendMode::PassThrough;
+    if (normal && as >= 1.f) { // couvre tout : la couleur même, encres comprises
+        std::copy_n(src, a, px);
+        if (!keepAlpha) px[a] = 1.f;
+        return;
+    }
+    if (normal && (mix == PaintMix::Brush || (color.picked && mix == PaintMix::Fill) || c.format.mode == ColorMode::Rgb || a == 1)) {
+        const float all = keepAlpha ? 1.f : as + ab * (1.f - as), under = keepAlpha ? 1.f - as : ab * (1.f - as);
+        for (size_t i = 0; i < a; ++i) px[i] = (src[i] * as + px[i] * under) / all;
+        if (!keepAlpha) px[a] = all;
+        return;
+    }
+    if (mix == PaintMix::Gradient && !normal && c.format.mode == ColorMode::Cmyk && c.format.sample != SampleType::F32) {
+        paintInks(c, px, src, k, mode, keepAlpha);
+        return;
+    }
+    const PxF d = pixelToRgba(c.format, px, c.cmyk.get()), s = mix == PaintMix::Brush ? pixelToRgba(c.format, src, c.cmyk.get()) : color.rgba;
+    const Rgb cb{d[0], d[1], d[2]}, cs{s[0], s[1], s[2]};
+    Rgb b;
+    if (!(mix == PaintMix::Gradient && c.format.mode == ColorMode::Rgb && c.format.sample == SampleType::F32 && blendUnclamped(mode, cb, cs, b)))
+        b = normal ? cs : blendExact(mode, cb, cs, {});
+    PxF o{0, 0, 0, keepAlpha ? ab : as + ab * (1.f - as)};
+    for (size_t i = 0; i < 3; ++i)
+        o[i] = keepAlpha ? (1.f - as) * cb[i] + as * b[i] : ((1.f - as) * ab * cb[i] + (1.f - ab) * as * cs[i] + as * ab * b[i]) / o[3];
+    const PaintColor mixed = PaintColor::of(c, o);
+    std::copy_n(mixed.native.begin(), a, px);
+    px[a] = o[3];
+}
+
+NativeTileWriter::NativeTileWriter(TileBuffer& b, const DocumentColor& c, int tx, int ty) : c_(c)
+{
+    std::shared_ptr<const NativePixels> now = nativeOf(b.tile(tx, ty), c);
+    tile_ = &b.writable(tx, ty);
+    tile_->nativeProxy.reset();
+    if (now != tile_->native) tile_->native = std::move(now);
+    now.reset();
+    // Des valeurs que l'historique partage sont copiées avant d'être changées
+    if (!tile_->native) tile_->native = std::make_shared<NativePixels>(c.format);
+    else if (tile_->native.use_count() > 1) tile_->native = std::make_shared<NativePixels>(*tile_->native);
+    native_ = const_cast<NativePixels*>(tile_->native.get());
+}
+
+void NativeTileWriter::set(int x, int y, const float* px)
+{
+    uint8_t* o = native_->at(x, y);
+    float stored[5];
+    for (int i = 0; i < c_.format.channels(); ++i) {
+        writeSample(o, c_.format.sample, i, px[i]);
+        stored[i] = readSample(o, c_.format.sample, i);
+    }
+    const Rgba8 v = proxyPixel(c_, stored);
+    uint8_t* p = tile_->at(x, y);
+    p[0] = v.r, p[1] = v.g, p[2] = v.b, p[3] = v.a;
+}
+
+} // namespace img

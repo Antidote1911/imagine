@@ -73,6 +73,9 @@ bool distributeSpacing(Path& p, const std::vector<size_t>& subs, bool horizontal
 // rend les nouveaux indices des composants choisis (dans l'ordre de subs)
 std::vector<size_t> arrangeSubpaths(Path& p, const std::vector<size_t>& subs, int how);
 void mapPath(Path& p, const std::function<std::pair<double, double>(double, double)>& f);
+// Par une application courbe (déformation) : chaque segment se coupe en deux, six fois au plus, tant que l'image de ses
+// points de contrôle s'écarte de plus de tol de l'image de la courbe ; un segment droit qui le reste n'est pas coupé
+void bendPath(Path& p, const std::function<std::pair<double, double>(double, double)>& f, double tol = 0.1);
 
 // Points d'un sous-tracé aplati en segments droits (écart à la courbe au plus tol pixels)
 std::vector<PathPoint> flatten(const Subpath& s, double tol = 0.05);
@@ -84,6 +87,9 @@ Mask pathMask(const Path& p, int width, int height, bool antialias = true);
 // Édition des points (Plume, Ajout et Suppression de point d'ancrage)
 // Point de la courbe du segment seg (de knots[seg] à knots[seg + 1]) au paramètre t
 PathPoint segmentPoint(const Subpath& s, size_t seg, double t);
+// Maj sur une tangente tirée seule : l'axe ou la diagonale le plus proche de l'ancrage, en gardant le x de p (règle
+// mesurée de PhotoCraft), ou son y sur la verticale
+PathPoint lockHandle(PathPoint anchor, PathPoint p);
 // Segment le plus proche de p à moins de tol pixels : son numéro et le paramètre t du point le plus proche
 std::optional<std::pair<size_t, double>> hitSegment(const Subpath& s, PathPoint p, double tol);
 // Ajoute un point lisse sur le segment seg au paramètre t, sans changer la courbe (de Casteljau) ; rend son indice

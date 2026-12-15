@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(Imagine VERSION 0.8.0 LANGUAGES CXX)
+project(Imagine VERSION 0.9.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -21,8 +21,37 @@ endif()
 # Pixels en tuiles, calques, modes de fusion, sélection, pinceau, historique, format de fichier.
 find_package(ZLIB REQUIRED) # compression des tuiles du format .imagine
 find_package(Threads REQUIRED)
-# ---------------------------------------------------------------- WAMR (modules externes WebAssembly)
+# ---------------------------------------------------------------- LittleCMS (profils ICC)
+# Celle du système, sinon ses sources, construites ici (Windows)
 include(FetchContent)
+find_path(LCMS2_INCLUDE lcms2.h)
+find_library(LCMS2_LIBRARY NAMES lcms2)
+add_library(imagine_lcms INTERFACE)
+if(LCMS2_INCLUDE AND LCMS2_LIBRARY)
+    target_include_directories(imagine_lcms SYSTEM INTERFACE ${LCMS2_INCLUDE})
+    target_link_libraries(imagine_lcms INTERFACE ${LCMS2_LIBRARY})
+else()
+    FetchContent_Declare(lcms
+        GIT_REPOSITORY https://github.com/mm2/Little-CMS.git
+        GIT_TAG        lcms2.17
+        GIT_SHALLOW    TRUE
+        SOURCE_SUBDIR  do-not-build
+    )
+    FetchContent_MakeAvailable(lcms)
+    enable_language(C)
+    file(GLOB LCMS_SOURCES ${lcms_SOURCE_DIR}/src/*.c)
+    add_library(lcms_static STATIC EXCLUDE_FROM_ALL ${LCMS_SOURCES})
+    target_include_directories(lcms_static SYSTEM PUBLIC ${lcms_SOURCE_DIR}/include)
+    target_link_libraries(imagine_lcms INTERFACE lcms_static)
+endif()
+# Profils ICC intégrés (resources/icc) : mis en tableaux C++ à la construction
+file(GLOB IMAGINE_ICC CONFIGURE_DEPENDS resources/icc/*.icc)
+add_custom_command(OUTPUT ${CMAKE_BINARY_DIR}/iccdata.cpp
+    COMMAND ${CMAKE_COMMAND} -DENTREE=${CMAKE_SOURCE_DIR}/resources/icc -DSORTIE=${CMAKE_BINARY_DIR}/iccdata.cpp
+            -P ${CMAKE_SOURCE_DIR}/cmake/embed-icc.cmake
+    DEPENDS ${IMAGINE_ICC} cmake/embed-icc.cmake VERBATIM)
+
+# ---------------------------------------------------------------- WAMR (modules externes WebAssembly)
 FetchContent_Declare(wamr
     GIT_REPOSITORY https://github.com/bytecodealliance/wasm-micro-runtime.git
     GIT_TAG        WAMR-2.4.6
@@ -33,22 +62,75 @@ FetchContent_MakeAvailable(wamr)
 set(WAMR_SOURCE ${wamr_SOURCE_DIR})
 add_subdirectory(cmake/wamr ${CMAKE_BINARY_DIR}/wamr EXCLUDE_FROM_ALL)
 
+# ---------------------------------------------------------------- PDFium (lecture des PDF)
+# Bibliothèque partagée toute faite (construire PDFium demande les outils de Chromium) ; version et empreintes fixées.
+option(IMAGINE_PDF "Lire les fichiers PDF (PDFium)" ON)
+set(IMAGINE_HAS_PDFIUM OFF)
+if(IMAGINE_PDF)
+    set(PDFIUM_SYSTEM "${CMAKE_SYSTEM_NAME}-${CMAKE_SYSTEM_PROCESSOR}")
+    if(PDFIUM_SYSTEM MATCHES "^Linux-(x86_64|AMD64)$")
+        set(PDFIUM_PLATFORM linux-x64)
+        set(PDFIUM_HASH d9a0530e58ba813240eb699ad47c1c699e4dd6f967941b4a76ca1e9e61f38d89)
+    elseif(PDFIUM_SYSTEM MATCHES "^Linux-(aarch64|arm64)$")
+        set(PDFIUM_PLATFORM linux-arm64)
+        set(PDFIUM_HASH f45c3e58b3d1a478533ac19fd8a508e19c6bb847a98de6b320c0e51b14628971)
+    elseif(PDFIUM_SYSTEM MATCHES "^Windows-(x86_64|AMD64)$")
+        set(PDFIUM_PLATFORM win-x64)
+        set(PDFIUM_HASH 6b24b1d1247e2471ef90042546ec8500bffc3d6948b03c367bc148e87dd45489)
+    endif()
+    if(PDFIUM_PLATFORM)
+        FetchContent_Declare(pdfium
+            URL https://github.com/bblanchon/pdfium-binaries/releases/download/chromium%2F8206/pdfium-${PDFIUM_PLATFORM}.tgz
+            URL_HASH SHA256=${PDFIUM_HASH}
+            DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+            SOURCE_SUBDIR do-not-build
+        )
+        FetchContent_MakeAvailable(pdfium)
+        # Chargée à l'exécution, pas liée (voir src/core/pdfimport.cpp) : seuls les en-têtes servent ici
+        if(WIN32)
+            set(PDFIUM_LIBRARY ${pdfium_SOURCE_DIR}/bin/pdfium.dll)
+        else()
+            set(PDFIUM_LIBRARY ${pdfium_SOURCE_DIR}/lib/libpdfium.so)
+        endif()
+        set(IMAGINE_HAS_PDFIUM ON)
+    else()
+        message(STATUS "PDFium : pas de bibliothèque pour ${PDFIUM_SYSTEM}, la lecture des PDF est absente")
+    endif()
+endif()
+
 add_library(imagine_core STATIC
     src/core/types.h
+    src/core/psd/psd.h src/core/psd/psddata.h src/core/psd/psdmap.h src/core/psd/psdio.h src/core/psd/psdfile.h src/core/psd/descriptor.h
+    src/core/psd/psdstyle.h src/core/psd/psdpixels.h
+    src/core/psd/psdfile.cpp src/core/psd/descriptor.cpp src/core/psd/psdstyle.cpp src/core/psd/psdadjust.cpp
+    src/core/psd/psdvector.cpp src/core/psd/psdpixels.cpp src/core/psd/psdimport.cpp src/core/psd/psdexport.cpp
+    src/core/psd/psdextra.cpp src/core/psd/enginedata.cpp src/core/psd/psdtext.cpp src/core/psd/psdsmart.cpp src/core/psd/psdfilters.cpp
+    src/core/color.h src/core/color.cpp src/core/iccdata.h ${CMAKE_BINARY_DIR}/iccdata.cpp
     src/core/translate.h src/core/translate.cpp
     src/core/tilebuffer.h src/core/tilebuffer.cpp
+    src/core/nativepixels.h src/core/nativepixels.cpp
+    src/core/pixelkinds.h
+    src/core/paintnative.h src/core/paintnative.cpp
+    src/core/readout.h src/core/readout.cpp
+    src/core/imagefile.h src/core/imagefile.cpp src/core/tifffile.cpp src/core/hdrfile.cpp
     src/core/blend.h      src/core/blend.cpp
+    src/core/blendnative.h src/core/blendnative.cpp
     src/core/layer.h
     src/core/mask.h       src/core/mask.cpp
     src/core/selectmodify.h src/core/selectmodify.cpp
     src/core/adjust.h src/core/adjust.cpp
+    src/core/adjustnative.h src/core/adjustnative.cpp
     src/core/document.h   src/core/document.cpp
+    src/core/compositenative.cpp
     src/core/brush.h      src/core/brush.cpp
     src/core/smoothing.h src/core/smoothing.cpp
     src/core/brushpresets.h src/core/brushpresets.cpp
     src/core/symmetry.h src/core/symmetry.cpp
     src/core/liquify.h src/core/liquify.cpp
     src/core/proof.h src/core/proof.cpp
+    src/core/colormanage.h src/core/colormanage.cpp
+    src/core/colormode.h src/core/colormode.cpp
+    src/core/quantize.h src/core/quantize.cpp
     src/core/lens.h src/core/lens.cpp
     src/core/exif.h src/core/exif.cpp
     src/core/fill.h       src/core/fill.cpp
@@ -73,6 +155,8 @@ add_library(imagine_core STATIC
     src/core/frame.h src/core/frame.cpp
     src/core/smartobject.h src/core/smartobject.cpp
     src/core/pdfexport.h src/core/pdfexport.cpp
+    src/core/pdfwriter.h src/core/pdfwriter.cpp
+    src/core/pdfimport.h src/core/pdfimport.cpp
     src/core/layercomps.h src/core/layercomps.cpp
     src/core/textstyles.h src/core/textstyles.cpp
     src/core/actions.h src/core/actions.cpp
@@ -90,13 +174,17 @@ add_library(imagine_core STATIC
     src/core/selectbrush.h src/core/selectbrush.cpp
     src/core/mixer.h src/core/mixer.cpp
     src/core/perspective.h src/core/perspective.cpp
+    src/core/projection.h src/core/projection.cpp
     src/core/warp.h src/core/warp.cpp
+    src/core/cropframe.h src/core/cropframe.cpp
     src/core/scancrop.h src/core/scancrop.cpp
     src/core/seamcarve.h src/core/seamcarve.cpp
     src/core/gif.h src/core/gif.cpp
     src/core/printlayout.h src/core/printlayout.cpp
     src/core/pngtext.h src/core/pngtext.cpp
     src/core/layercss.h src/core/layercss.cpp
+    src/core/layersvg.h src/core/layersvg.cpp
+    src/core/toolbarpreset.h src/core/toolbarpreset.cpp
     src/core/renderart.h src/core/renderart.cpp
     src/core/path.h src/core/path.cpp src/core/pathtrace.cpp
     src/core/shapes.h src/core/shapes.cpp
@@ -117,9 +205,19 @@ add_library(imagine_core STATIC
     src/core/pyramid.h    src/core/pyramid.cpp
 )
 target_include_directories(imagine_core PUBLIC src)
-target_link_libraries(imagine_core PRIVATE ZLIB::ZLIB imagine_wamr PUBLIC Threads::Threads)
+target_link_libraries(imagine_core PRIVATE ZLIB::ZLIB imagine_lcms imagine_wamr PUBLIC Threads::Threads)
 if(NOT MSVC)
     target_compile_options(imagine_core PRIVATE -Wall -Wextra)
+endif()
+
+if(IMAGINE_HAS_PDFIUM)
+    include(GNUInstallDirs)
+    file(RELATIVE_PATH IMAGINE_LIB_FROM_BIN ${CMAKE_INSTALL_FULL_BINDIR} ${CMAKE_INSTALL_FULL_LIBDIR}/imagine)
+    target_compile_definitions(imagine_core PRIVATE IMAGINE_PDFIUM IMAGINE_PDFIUM_DIR="${IMAGINE_LIB_FROM_BIN}")
+    target_include_directories(imagine_core SYSTEM PRIVATE ${pdfium_SOURCE_DIR}/include)
+    target_link_libraries(imagine_core PRIVATE ${CMAKE_DL_LIBS})
+    add_custom_command(TARGET imagine_core POST_BUILD # à côté des programmes
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different ${PDFIUM_LIBRARY} ${CMAKE_BINARY_DIR})
 endif()
 
 if(IMAGINE_BUILD_TESTS)
@@ -165,6 +263,7 @@ target_compile_options(qtadvanceddocking-qt6 PRIVATE -w)
 add_library(imagine_ui STATIC
     src/ui/theme.h        src/ui/theme.cpp
     src/ui/titlebar.h     src/ui/titlebar.cpp
+    src/ui/colordialogs.h src/ui/colordialogs.cpp src/ui/colorcommands.cpp
     src/ui/panelicons.h   src/ui/panelicons.cpp
     src/ui/adjustdialogs.h src/ui/adjustdialogs.cpp src/ui/adjusticon.h src/ui/imagepick.h src/ui/imagepick.cpp
     src/ui/filterdialogs.h src/ui/filterdialogs.cpp
@@ -176,6 +275,8 @@ add_library(imagine_ui STATIC
     src/ui/exportdialog.h src/ui/exportdialog.cpp
     src/ui/printdialog.h src/ui/printdialog.cpp
     src/ui/artboardexport.h src/ui/artboardexport.cpp
+    src/ui/pdfsave.h src/ui/pdfsave.cpp
+    src/ui/psdfiles.h src/ui/psdfiles.cpp
     src/ui/layercompspanel.h src/ui/layercompspanel.cpp
     src/ui/actionspanel.h src/ui/actionspanel.cpp
     src/ui/batchdialog.h src/ui/batchdialog.cpp
@@ -202,12 +303,15 @@ add_library(imagine_ui STATIC
     src/ui/toolstate.h    src/ui/toolstate.cpp
     src/ui/icons.h        src/ui/icons.cpp
     src/ui/colorwell.h    src/ui/colorwell.cpp
+    src/ui/colorhud.h     src/ui/colorhud.cpp
+    src/ui/canvasgestures.cpp
     src/ui/blendcombo.h   src/ui/blendcombo.cpp
     src/ui/toolbox.h      src/ui/toolbox.cpp
     src/ui/optionsbar.h   src/ui/optionsbar.cpp
-    src/ui/typetaskbar.h src/ui/typetaskbar.cpp
+    src/ui/typetaskbar.h src/ui/typetaskbar.cpp src/ui/glyphalternates.h src/ui/glyphalternates.cpp
     src/ui/colorpanel.h   src/ui/colorpanel.cpp
     src/ui/session.h      src/ui/session.cpp
+    src/ui/imageio.h      src/ui/imageio.cpp
     src/ui/glview.h       src/ui/glview.cpp
     src/ui/imagedialogs.h src/ui/imagedialogs.cpp
     src/ui/preferences.h src/ui/preferences.cpp
@@ -223,6 +327,8 @@ add_library(imagine_ui STATIC
     src/ui/clonesourcepanel.h src/ui/clonesourcepanel.cpp
     src/ui/toolsettings.h src/ui/toolsettings.cpp
     src/ui/toolpresets.h src/ui/toolpresets.cpp
+    src/ui/scaledslider.h src/ui/scaledslider.cpp
+    src/ui/valuescrub.h src/ui/valuescrub.cpp
     src/ui/modifierkeyspanel.h src/ui/modifierkeyspanel.cpp
     src/ui/infopanel.h src/ui/infopanel.cpp
     src/ui/pathspanel.h src/ui/pathspanel.cpp
@@ -284,6 +390,10 @@ endif()
 # ---------------------------------------------------------------- installation (Linux)
 include(GNUInstallDirs)
 set(IMAGINE_APP_ID io.github.antidote1911.Imagine)
+if(IMAGINE_HAS_PDFIUM AND UNIX AND NOT APPLE)
+    install(FILES ${PDFIUM_LIBRARY} DESTINATION ${CMAKE_INSTALL_LIBDIR}/imagine PERMISSIONS
+            OWNER_READ OWNER_WRITE OWNER_EXECUTE GROUP_READ GROUP_EXECUTE WORLD_READ WORLD_EXECUTE)
+endif()
 install(TARGETS imagine RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 if(UNIX AND NOT APPLE)
     install(FILES packaging/linux/${IMAGINE_APP_ID}.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
@@ -294,6 +404,6 @@ if(UNIX AND NOT APPLE)
         install(FILES resources/app/imagine-${size}.png DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/${size}x${size}/apps
                 RENAME ${IMAGINE_APP_ID}.png)
     endforeach()
-    install(FILES LICENSE-MIT LICENSE-APACHE NOTICE licenses/LICENSE-lucide.txt licenses/LICENSE-wamr.txt
+    install(FILES LICENSE-MIT LICENSE-APACHE NOTICE licenses/LICENSE-lucide.txt licenses/LICENSE-wamr.txt licenses/LICENSE-pdfium.txt licenses/LICENSE-lcms2.txt
             DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/imagine)
 endif()

@@ -6,15 +6,22 @@
 
 namespace img {
 
-enum class Resample : uint8_t { Nearest, Bilinear, Bicubic };
+// Les trois derniers ne servent qu'à la taille de l'image (Automatique : plus lisse en agrandissant, plus net en réduisant) ;
+// les transformations les prennent pour Bicubique
+// PreserveDetails : Lanczos puis une accentuation si l'image grandit, sinon Bicubique plus net ; Automatic (Taille de l'image) :
+// PreserveDetails si un côté grandit, sinon Bicubique plus net
+enum class Resample : uint8_t { Nearest, Bilinear, Bicubic, BicubicSmoother, BicubicSharper, BicubicAutomatic, PreserveDetails, Automatic };
 enum class Turn : uint8_t { Rotate180, Rotate90Cw, Rotate90Ccw, FlipHorizontal, FlipVertical };
 
 // Rectangle exact des pixels non transparents du calque, dans le document (vide si le calque est vide).
-Rect contentBounds(const Layer& layer);
+Rect contentBounds(const Plane& layer);
 
 // Le document devient le rectangle r (qui peut dépasser du document : la zone de travail s'agrandit).
 // deletePixels : ce qui sort du nouveau document est supprimé des calques, sinon gardé hors champ.
 void cropDocument(Document& doc, Rect r, bool deletePixels);
+// Image › Taille de la zone de travail : les calques gardent leurs pixels hors de la nouvelle zone ; l'arrière-plan y est
+// coupé quand elle est plus petite, sauf dans un document à plans de travail (PhotoCraft).
+void resizeCanvas(Document& doc, Rect r);
 
 // Le document et tous ses calques sont rééchantillonnés à la nouvelle taille.
 void resizeDocument(Document& doc, int width, int height, Resample method);

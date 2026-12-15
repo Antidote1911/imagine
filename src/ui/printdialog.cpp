@@ -421,9 +421,9 @@ PrintDialog::PrintDialog(QWidget* parent, Session* session) : QDialog(parent), s
     });
     connect(bleed, &QPushButton::clicked, this, [this] {
         bool ok = false;
-        const double cm = QInputDialog::getDouble(this, tr("Fond perdu"), tr("Largeur (cm) :"), bleed_ / kCm, 0, 10, 2, &ok);
+        const double mm = QInputDialog::getDouble(this, tr("Fond perdu"), tr("Largeur (mm) :"), bleed_ / kCm * 10, 0, 76.2, 2, &ok); // 3 pouces au plus
         if (!ok) return;
-        bleed_ = cm * kCm;
+        bleed_ = mm / 10 * kCm;
         updatePreview();
     });
     for (QCheckBox* c : {fit_, selection_, cornerCrop_, centerCrop_, registration_, labels_, description_, emulsion_, negative_})

@@ -42,6 +42,7 @@ Mask projectedMask(const Mask& mask, const Homography& forward, Resample method,
 void projectMask(LayerMask& mask, const Homography& forward, Resample method);
 
 // Applique la correction : le document devient width × height. Refusé (false) pour un quadrilatère invalide.
-bool perspectiveCrop(Document& doc, const Quad& q, int width, int height, Resample method = Resample::Bicubic);
+// method vide : Bicubique automatique.
+bool perspectiveCrop(Document& doc, const Quad& q, int width, int height, std::optional<Resample> method = {});
 
 } // namespace img

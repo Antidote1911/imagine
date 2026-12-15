@@ -1,0 +1,528 @@
+#include "colormanage.h"
+
+#include "colormode.h"
+#include "document.h"
+#include "parallel.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+#include <fstream>
+#include <iterator>
+#include <map>
+#include <mutex>
+
+namespace img {
+
+namespace {
+using Vec3 = std::array<float, 3>;
+float unit(float v) { return v > 0.f ? (v < 1.f ? v : 1.f) : 0.f; }
+uint8_t to8(float v) { return static_cast<uint8_t>(unit(v) * 255.f + 0.5f); }
+
+struct Preset {
+    const char *name, *rgb, *cmyk, *gray;
+    float spot;
+    ColorPolicy policies[3]; // RVB, CMJN, gris
+    bool ask[3];             // profil différent, collage, profil manquant
+    RenderingIntent intent;
+};
+const std::vector<Preset>& presetTable()
+{
+    using enum ColorPolicy;
+    constexpr auto REL = RenderingIntent::RelativeColorimetric, PER = RenderingIntent::Perceptual;
+    constexpr ColorPolicy P = Preserve, C = Convert;
+    constexpr const char *S = "srgb", *W = "adobe-rgb-compat", *F = "coated-fogra39", *K = "coated-cmyk", *D = "dot-gain-20-compat", *G = "gray-gamma-2.2";
+    static const std::vector<Preset> t{
+        {"Europe General Purpose 3", S, F, D, 15, {P, P, P}, {false, false, false}, REL},
+        {"Europe Prepress 3", W, F, D, 15, {P, P, P}, {true, true, true}, REL},
+        {"Europe Web/Internet 2", S, F, G, 15, {C, P, P}, {true, true, false}, REL},
+        {"Monitor Color", nullptr, K, G, 20, {Off, Off, Off}, {true, false, false}, REL}, // RVB : le profil de l'écran
+        {"Japan Color for Newspaper", W, K, D, 25, {P, P, P}, {true, true, true}, PER},
+        {"Japan General Purpose 2", S, K, D, 15, {P, P, P}, {false, false, false}, PER},
+        {"Japan Magazine Advertisement Color", W, K, D, 15, {P, P, P}, {true, true, true}, PER},
+        {"Japan Prepress 2", W, K, D, 15, {P, P, P}, {true, true, true}, PER},
+        {"Japan Web/Internet", S, K, G, 15, {C, P, P}, {true, true, false}, PER},
+        {"North America General Purpose 2", S, K, D, 20, {P, P, P}, {false, false, false}, REL},
+        {"North America Newspaper", W, K, D, 25, {P, P, P}, {true, true, true}, PER},
+        {"North America Prepress 2", W, K, D, 20, {P, P, P}, {true, true, true}, REL},
+        {"North America Web/Internet", S, K, G, 20, {C, P, P}, {true, true, false}, REL},
+    };
+    return t;
+}
+
+IccProfilePtr defaultProfile(IccSpace s)
+{
+    return IccProfile::builtin(s == IccSpace::Gray ? "dot-gain-20-compat" : s == IccSpace::Cmyk ? "coated-cmyk" : s == IccSpace::Lab ? "lab-d50" : "srgb");
+}
+
+// Le profil est-il celui que Attribuer un profil donne à un document 32 bits dans l'espace de travail ?
+bool linearHdr(const DocumentColor& c, const IccProfilePtr& embedded, const IccProfilePtr& working)
+{
+    return c.format.sample == SampleType::F32 &&
+           (sameColors(embedded, IccProfile::builtin("linear-srgb")) || sameColors(embedded, linearGray()) || sameColors(embedded, linearVariant(working)));
+}
+
+Vec3 eval(const ColorTransform& t, const Vec3& v) // un profil de gris prend la première valeur
+{
+    float out[4] = {};
+    t.exact(v.data(), out);
+    if (t.outputs() == 1) return {out[0], out[0], out[0]};
+    return {out[0], out[1], out[2]};
+}
+
+// Profil des valeurs de l'image affichable du document
+IccProfilePtr proxyProfile(const DocumentColor& c)
+{
+    const IccSpace s = spaceOf(c.format.mode);
+    const bool linear = linearLight(c.format);
+    if (c.format.mode == ColorMode::Multichannel || (c.duotone && !c.duotone->inks.empty()) || (s != IccSpace::Rgb && s != IccSpace::Gray)) return IccProfile::builtin("srgb");
+    if (s == IccSpace::Gray) return linear ? IccProfile::builtin("sgray") : documentProfile(c);
+    const IccProfilePtr p = documentProfile(c);
+    if (!linear) return p;
+    if (sameColors(p, IccProfile::builtin("linear-srgb"))) return IccProfile::builtin("srgb");
+    const IccProfilePtr encoded = withCurve(p, false, p->description() + " (sRGB-encoded)");
+    return encoded ? encoded : p;
+}
+
+using ColorFn = std::function<Vec3(const Vec3&)>;
+
+// Couleur affichable (0 à 1, droite) vers l'écran : l'épreuve ou la simple conversion ; vide si un profil manque
+ColorFn screenColor(const IccProfilePtr& src, const ViewColor& view, const IccProfilePtr& mon)
+{
+    constexpr auto REL = RenderingIntent::RelativeColorimetric;
+    if (!view.proof) {
+        const auto t = ColorTransform::make(src, mon, REL, true);
+        return t ? ColorFn([t](const Vec3& v) { return eval(*t, v); }) : ColorFn();
+    }
+    const ProofSetup& p = view.setup;
+    const IccProfilePtr srgb = IccProfile::builtin("srgb");
+    switch (p.kind) {
+    case ProofKind::LegacyMacRgb: {
+        const auto t = ColorTransform::make(srgb, mon, REL, true);
+        return t ? ColorFn([t](const Vec3& v) { return eval(*t, legacyMac(v)); }) : ColorFn();
+    }
+    case ProofKind::Protanopia:
+    case ProofKind::Deuteranopia: {
+        const auto in = ColorTransform::make(src, srgb, REL, true), out = ColorTransform::make(srgb, mon, REL, true);
+        if (!in || !out) return {};
+        return [in, out, protan = p.kind == ProofKind::Protanopia](const Vec3& v) { return eval(*out, dichromat(eval(*in, v), protan)); };
+    }
+    case ProofKind::WorkingCmyk:
+    case ProofKind::InternetSrgb:
+    case ProofKind::MonitorRgb:
+    case ProofKind::Custom: {
+        IccProfilePtr device = p.kind == ProofKind::Custom ? resolveProfile(p.profile) : p.kind == ProofKind::WorkingCmyk ? workingProfile(ColorMode::Cmyk) : srgb;
+        if (!device) device = workingProfile(ColorMode::Cmyk);
+        const auto in = ColorTransform::make(src, device, p.intent, p.blackPoint);
+        const auto out = ColorTransform::make(device, mon, p.paper ? RenderingIntent::AbsoluteColorimetric : REL, !p.paper);
+        if (!in || !out) return {};
+        return [in, out](const Vec3& v) {
+            float ink[4] = {}, shown[4] = {};
+            in->exact(v.data(), ink);
+            for (float& i : ink) i = unit(i);
+            out->exact(ink, shown);
+            return Vec3{shown[0], shown[1], shown[2]};
+        };
+    }
+    default: { // plaques
+        const IccProfilePtr device = workingProfile(ColorMode::Cmyk);
+        const auto in = ColorTransform::make(src, device, p.intent, p.blackPoint), out = ColorTransform::make(device, mon, REL, true);
+        if (!in || !out) return {};
+        const int plate = static_cast<int>(p.kind) - static_cast<int>(ProofKind::CyanPlate); // 4 : cyan, magenta et jaune
+        return [in, out, plate](const Vec3& v) {
+            float ink[4] = {}, shown[4] = {};
+            in->exact(v.data(), ink);
+            const float printed[4] = {plate == 4 ? unit(ink[0]) : 0.f, plate == 4 ? unit(ink[1]) : 0.f, plate == 4 ? unit(ink[2]) : 0.f,
+                                      plate == 4 ? 0.f : unit(ink[plate])};
+            out->exact(printed, shown);
+            return Vec3{shown[0], shown[1], shown[2]};
+        };
+    }
+    }
+}
+
+// Applique f(r, v, b) aux pixels, une fois par couleur qui se suit
+template <class F> void mapPixels(uint8_t* rgba, int w, int h, std::ptrdiff_t stride, const F& f)
+{
+    for (int y = 0; y < h; ++y) {
+        uint8_t* p = rgba + y * stride;
+        uint32_t seen = 0;
+        std::array<uint8_t, 4> shown{};
+        for (int x = 0; x < w; ++x, p += 4) {
+            uint32_t key;
+            std::memcpy(&key, p, 4);
+            if (!p[3]) continue;
+            if (key != seen) {
+                const unsigned a = p[3];
+                const auto straight = [a](uint8_t v) { return static_cast<uint8_t>(std::min(255u, (v * 255u + a / 2) / a)); };
+                const std::array<uint8_t, 3> c = f(straight(p[0]), straight(p[1]), straight(p[2]));
+                for (size_t i = 0; i < 3; ++i) shown[i] = static_cast<uint8_t>((c[i] * a + 127) / 255);
+                shown[3] = p[3];
+                seen = key;
+            }
+            std::memcpy(p, shown.data(), 4);
+        }
+    }
+}
+
+struct Cube { // 33³ couleurs de l'écran et part de la couleur d'avertissement
+    static constexpr int n = 33;
+    std::vector<std::array<float, 4>> v;
+    Cube(const ColorFn& color, const std::function<float(const Vec3&)>& delta) : v(static_cast<size_t>(n) * n * n)
+    {
+        parallelFor(static_cast<size_t>(n) * n, [&](size_t row) {
+            for (int k = 0; k < n; ++k) {
+                const Vec3 c{static_cast<float>(k) / (n - 1), static_cast<float>(row % n) / (n - 1), static_cast<float>(row / n) / (n - 1)};
+                const Vec3 o = color(c);
+                v[row * n + static_cast<size_t>(k)] = {unit(o[0]), unit(o[1]), unit(o[2]), delta && delta(c) > kGamutThreshold ? 1.f : 0.f};
+            }
+        });
+    }
+    std::array<float, 4> at(uint8_t r, uint8_t g, uint8_t b) const
+    {
+        const uint8_t in[3] = {r, g, b};
+        size_t base = 0, step[3];
+        float f[3];
+        for (size_t i = 0, stride = 1; i < 3; ++i, stride *= n) {
+            const int p = in[i] * (n - 1), k = std::min(p / 255, n - 2);
+            f[i] = static_cast<float>(p - k * 255) / 255.f;
+            base += static_cast<size_t>(k) * stride;
+            step[i] = stride;
+        }
+        std::array<float, 4> o{};
+        for (int c = 0; c < 8; ++c) {
+            float w = 1;
+            size_t at = base;
+            for (size_t i = 0; i < 3; ++i) {
+                w *= (c >> i) & 1 ? f[i] : 1.f - f[i];
+                at += (c >> i) & 1 ? step[i] : 0;
+            }
+            for (size_t i = 0; i < 4; ++i) o[i] += w * v[at][i];
+        }
+        return o;
+    }
+};
+
+// La couleur d'avertissement posée sur une couleur non imprimable
+std::array<uint8_t, 3> warned(const std::array<float, 4>& c, const ViewColor& view)
+{
+    std::array<uint8_t, 3> o;
+    const float a = c[3] * view.gamutOpacity;
+    for (size_t i = 0; i < 3; ++i) o[i] = to8(c[i] + (static_cast<float>(view.gamutColor[i]) / 255.f - c[i]) * a);
+    return o;
+}
+
+DisplayFilter makeFilter(const DocumentColor& c, const ViewColor& view)
+{
+    const IccProfilePtr mon = monitorProfile(), src = proxyProfile(c);
+    const bool inks = c.duotone && !c.duotone->inks.empty() && c.format.mode == ColorMode::Duotone;
+    const bool gray = src && src->space() == IccSpace::Gray;
+    const bool hdr = c.format.sample == SampleType::F32 && !view.hdr.identity();
+    const ColorFn screen = screenColor(src, view, mon);
+    if (!screen) return {};
+    const ColorFn color = !hdr ? screen : [screen, gain = std::exp2(view.hdr.exposure), g = 1.f / view.hdr.gamma](const Vec3& v) {
+        Vec3 o;
+        for (size_t i = 0; i < 3; ++i) o[i] = linearToSrgb(std::min(std::pow(std::max(srgbToLinear(v[i]) * gain, 0.f), g), 1.f));
+        return screen(o);
+    };
+    std::function<float(const Vec3&)> delta;
+    if (view.gamutWarning) delta = gamutDelta(c, view.setup);
+
+    if (gray || inks) { // 256 gris ; une couleur posée sur l'image (masque) suit la même courbe, couche par couche
+        struct Tables {
+            std::array<std::array<uint8_t, 3>, 256> neutral;
+        };
+        auto t = std::make_shared<Tables>();
+        bool same = !inks;
+        for (int i = 0; i < 256; ++i) {
+            const float g = static_cast<float>(i) / 255.f;
+            const Vec3 v = inks ? c.duotone->render(g) : Vec3{g, g, g}, o = color(v);
+            same = same && std::abs(o[0] - g) <= 0.5f / 255 && std::abs(o[1] - g) <= 0.5f / 255 && std::abs(o[2] - g) <= 0.5f / 255;
+            t->neutral[static_cast<size_t>(i)] = warned({unit(o[0]), unit(o[1]), unit(o[2]), delta && delta(v) > kGamutThreshold ? 1.f : 0.f}, view);
+        }
+        if (same && !view.gamutWarning) return {};
+        return [t, inks](uint8_t* px, int w, int h, std::ptrdiff_t stride) {
+            mapPixels(px, w, h, stride, [&](uint8_t r, uint8_t g, uint8_t b) -> std::array<uint8_t, 3> {
+                if (r == g && g == b) return t->neutral[r];
+                if (inks) return {r, g, b};
+                return {t->neutral[r][0], t->neutral[g][1], t->neutral[b][2]};
+            });
+        };
+    }
+    if (!view.proof && !view.gamutWarning && !hdr) {
+        constexpr int n = 9;
+        bool same = true;
+        for (int i = 0; i < n * n * n && same; ++i) {
+            const Vec3 v{static_cast<float>(i % n) / (n - 1), static_cast<float>(i / n % n) / (n - 1), static_cast<float>(i / n / n) / (n - 1)}, o = color(v);
+            for (size_t k = 0; k < 3; ++k) same = same && std::abs(o[k] - v[k]) <= 0.5f / 255;
+        }
+        if (same) return {};
+        const auto t = ColorTransform::make(src, mon, RenderingIntent::RelativeColorimetric, true);
+        return [t](uint8_t* px, int w, int h, std::ptrdiff_t stride) {
+            mapPixels(px, w, h, stride, [&](uint8_t r, uint8_t g, uint8_t b) -> std::array<uint8_t, 3> {
+                const float in[3] = {static_cast<float>(r) / 255.f, static_cast<float>(g) / 255.f, static_cast<float>(b) / 255.f};
+                float o[4];
+                t->fast(in, o);
+                return {to8(o[0]), to8(o[1]), to8(o[2])};
+            });
+        };
+    }
+    const auto cube = std::make_shared<const Cube>(color, delta);
+    return [cube, view](uint8_t* px, int w, int h, std::ptrdiff_t stride) {
+        mapPixels(px, w, h, stride, [&](uint8_t r, uint8_t g, uint8_t b) { return warned(cube->at(r, g, b), view); });
+    };
+}
+} // namespace
+
+ColorSettings& colorSettings()
+{
+    static ColorSettings s;
+    return s;
+}
+
+const std::vector<std::string>& colorPresets()
+{
+    static const std::vector<std::string> names = [] {
+        std::vector<std::string> v;
+        for (const Preset& p : presetTable()) v.emplace_back(p.name);
+        return v;
+    }();
+    return names;
+}
+
+ColorSettings colorPreset(const ColorSettings& from, const std::string& name)
+{
+    for (const Preset& p : presetTable()) {
+        if (name != p.name) continue;
+        ColorSettings s;
+        s.rgb = p.rgb ? p.rgb : from.monitor.empty() || from.monitor == "auto" ? "srgb" : from.monitor;
+        s.cmyk = p.cmyk;
+        s.gray = p.gray;
+        s.spotDotGain = p.spot;
+        s.policyRgb = p.policies[0], s.policyCmyk = p.policies[1], s.policyGray = p.policies[2];
+        s.askMismatch = p.ask[0], s.askPaste = p.ask[1], s.askMissing = p.ask[2];
+        s.intent = p.intent;
+        s.monitor = from.monitor;
+        return s;
+    }
+    return from;
+}
+
+std::string colorPresetOf(const ColorSettings& s)
+{
+    for (const std::string& n : colorPresets())
+        if (colorPreset(s, n) == s) return n;
+    return "Custom";
+}
+
+IccSpace spaceOf(ColorMode m)
+{
+    switch (m) {
+    case ColorMode::Bitmap:
+    case ColorMode::Grayscale:
+    case ColorMode::Duotone: return IccSpace::Gray;
+    case ColorMode::Cmyk: return IccSpace::Cmyk;
+    case ColorMode::Lab: return IccSpace::Lab;
+    default: return IccSpace::Rgb;
+    }
+}
+
+IccProfilePtr resolveProfile(const std::string& spec)
+{
+    if (IccProfilePtr p = IccProfile::builtin(spec)) return p;
+    static std::mutex lock;
+    static std::map<std::string, IccProfilePtr> files;
+    {
+        const std::lock_guard guard(lock);
+        if (const auto it = files.find(spec); it != files.end()) return it->second;
+    }
+    std::ifstream f(spec, std::ios::binary);
+    if (!f) return nullptr;
+    const IccProfilePtr p = IccProfile::parse({std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>()});
+    const std::lock_guard guard(lock);
+    return files[spec] = p;
+}
+
+IccProfilePtr workingProfile(ColorMode m)
+{
+    const IccSpace s = spaceOf(m);
+    const ColorSettings& c = colorSettings();
+    if (s != IccSpace::Lab)
+        if (IccProfilePtr p = resolveProfile(s == IccSpace::Cmyk ? c.cmyk : s == IccSpace::Gray ? c.gray : c.rgb);
+            p && p->space() == s && (s != IccSpace::Rgb || p->isOutputCapable()))
+            return p;
+    return defaultProfile(s);
+}
+
+IccProfilePtr embeddedProfile(const DocumentColor& c) { return c.profile && c.profile->space() == spaceOf(c.format.mode) ? c.profile : nullptr; }
+
+IccProfilePtr documentProfile(const DocumentColor& c)
+{
+    if (IccProfilePtr p = embeddedProfile(c)) return p;
+    // Sans profil, un document RVB ou en gris est pris dans l'espace de travail
+    if (c.format.mode == ColorMode::Rgb || c.format.mode == ColorMode::Grayscale) return workingProfile(c.format.mode);
+    return defaultProfile(spaceOf(c.format.mode));
+}
+
+bool differsFromWorking(const DocumentColor& c)
+{
+    const IccProfilePtr p = embeddedProfile(c);
+    return p && !sameColors(p, workingProfile(c.format.mode));
+}
+
+std::array<float, 3> fromSrgb(const DocumentColor& c, const std::array<float, 3>& rgb)
+{
+    if (c.format.mode != ColorMode::Rgb || !c.profile) return rgb;
+    const IccProfilePtr own = proxyProfile(c), srgb = IccProfile::builtin("srgb");
+    if (sameColors(own, srgb)) return rgb;
+    const auto t = ColorTransform::make(srgb, own);
+    if (!t) return rgb;
+    const Vec3 v = eval(*t, rgb);
+    return {unit(v[0]), unit(v[1]), unit(v[2])};
+}
+
+Rgba8 swatchInDocument(const DocumentColor& c, Rgba8 color)
+{
+    if (c.format.plainRgb8() || inkKept(c, color)) return color; // déjà passée dans le document : elle ne bouge plus
+    const uint8_t a = color.a;
+    color.a = 255;
+    // Un document en gris prend le gris de la couleur à la courbe du sRVB (PhotoCraft), dans l'espace de gris par défaut ;
+    // un document monochrome 8 bits, à la courbe de gamma 2,2
+    const bool mono = c.format.mode == ColorMode::Duotone && c.format.sample == SampleType::U8 && c.duotone && c.duotone->inks.size() == 1;
+    if ((c.format.mode == ColorMode::Grayscale || mono) && colorSettings().gray == "dot-gain-20-compat" &&
+        sameColors(documentProfile(c), IccProfile::builtin("dot-gain-20-compat")))
+        if (const auto t = ColorTransform::make(IccProfile::builtin("srgb"), IccProfile::builtin(mono ? "gray-gamma-2.2" : "sgray"))) {
+            const Vec3 g = eval(*t, {static_cast<float>(color.r) / 255.f, static_cast<float>(color.g) / 255.f, static_cast<float>(color.b) / 255.f});
+            color.r = color.g = color.b = to8(g[0]);
+        }
+    float px[5] = {};
+    nativePixel(c, color, px);
+    Rgba8 o = proxyPixel(c, px);
+    keepInk(c, o, px);
+    o.a = a;
+    return o;
+}
+
+// ---------------------------------------------------------------- ouverture
+
+std::optional<OpenQuestion> openQuestion(const DocumentColor& c)
+{
+    const IccSpace s = spaceOf(c.format.mode);
+    if (s == IccSpace::Lab) return {};
+    const ColorSettings& set = colorSettings();
+    const IccProfilePtr working = workingProfile(c.format.mode), own = embeddedProfile(c);
+    if (!own) {
+        if (!set.askMissing) return {};
+        return OpenQuestion{true, {}, working->description(), OpenAction::Preserve};
+    }
+    if (!set.askMismatch || sameColors(own, working) || linearHdr(c, own, working)) return {};
+    const ColorPolicy p = s == IccSpace::Cmyk ? set.policyCmyk : s == IccSpace::Gray ? set.policyGray : set.policyRgb;
+    return OpenQuestion{false, own->description(), working->description(),
+                        p == ColorPolicy::Preserve  ? OpenAction::Preserve
+                        : p == ColorPolicy::Convert ? OpenAction::Convert
+                                                    : OpenAction::Discard};
+}
+
+void resolveOpen(Document& doc, OpenAction a)
+{
+    const IccProfilePtr working = workingProfile(doc.color.format.mode);
+    if (a == OpenAction::Convert) convertToProfile(doc, working, {colorSettings().intent, colorSettings().blackPoint, false});
+    if (a == OpenAction::Discard) doc.color.setProfile(nullptr);
+    if (a == OpenAction::AssignWorking) doc.color.setProfile(working);
+}
+
+void applyOpenPolicy(Document& doc)
+{
+    const IccSpace s = spaceOf(doc.color.format.mode);
+    if (s == IccSpace::Lab) return;
+    const ColorSettings& set = colorSettings();
+    const ColorPolicy p = s == IccSpace::Cmyk ? set.policyCmyk : s == IccSpace::Gray ? set.policyGray : set.policyRgb;
+    const IccProfilePtr working = workingProfile(doc.color.format.mode), own = embeddedProfile(doc.color);
+    if (!own) { // un espace de travail qui n'est pas celui par défaut est marqué, pour garder l'aspect
+        if (p != ColorPolicy::Off && working != defaultProfile(s)) doc.color.setProfile(working);
+        return;
+    }
+    if (sameColors(own, working) || linearHdr(doc.color, own, working)) return;
+    if (p == ColorPolicy::Off) resolveOpen(doc, OpenAction::Discard);
+    else if (p == ColorPolicy::Convert || !own->isOutputCapable()) resolveOpen(doc, OpenAction::Convert); // un profil d'entrée seul ne peut pas rester
+}
+
+// ---------------------------------------------------------------- affichage
+
+IccProfilePtr monitorProfile()
+{
+    const std::string& m = colorSettings().monitor;
+    if (!m.empty() && m != "auto")
+        if (IccProfilePtr p = resolveProfile(m); p && p->space() == IccSpace::Rgb && p->isOutputCapable()) return p;
+    return IccProfile::builtin("srgb");
+}
+
+std::function<float(const std::array<float, 3>&)> gamutDelta(const DocumentColor& c, const ProofSetup& setup)
+{
+    constexpr auto REL = RenderingIntent::RelativeColorimetric;
+    const IccProfilePtr src = proxyProfile(c), lab = IccProfile::builtin("lab-d50");
+    IccProfilePtr device = setup.kind == ProofKind::Custom ? resolveProfile(setup.profile)
+                           : setup.kind == ProofKind::InternetSrgb || setup.kind == ProofKind::MonitorRgb ? IccProfile::builtin("srgb")
+                                                                                                          : workingProfile(ColorMode::Cmyk);
+    if (!device) device = workingProfile(ColorMode::Cmyk);
+    const auto direct = ColorTransform::make(src, lab, REL, false), in = ColorTransform::make(src, device, REL, false),
+               out = ColorTransform::make(device, lab, REL, false);
+    if (!direct || !in || !out) return {};
+    return [direct, in, out](const Vec3& v) {
+        float ink[4] = {}, a[3], b[3];
+        direct->exact(v.data(), a);
+        in->exact(v.data(), ink);
+        for (float& i : ink) i = unit(i);
+        out->exact(ink, b);
+        const float l = (a[0] - b[0]) * 100.f, x = (a[1] - b[1]) * 255.f, y = (a[2] - b[2]) * 255.f;
+        return std::sqrt(l * l + x * x + y * y);
+    };
+}
+
+void compositeExposed(const Document& doc, const HdrPreview& hdr, Rect r, uint8_t* out, std::ptrdiff_t stride)
+{
+    if (r.empty()) return;
+    std::vector<float> px(static_cast<size_t>(r.w) * static_cast<size_t>(r.h) * 4);
+    doc.compositeNative(r, px.data());
+    const bool linear = linearLight(doc.color.format);
+    const float gain = std::exp2(hdr.exposure), g = 1.f / hdr.gamma;
+    const float* p = px.data();
+    for (int y = 0; y < r.h; ++y) {
+        uint8_t* o = out + y * stride;
+        for (int x = 0; x < r.w; ++x, p += 4, o += 4) {
+            const int a = to8(p[3]);
+            for (int k = 0; k < 3; ++k) {
+                const float v = linear ? p[k] : srgbToLinear(p[k]);
+                o[k] = static_cast<uint8_t>((to8(linearToSrgb(std::min(std::pow(std::max(v * gain, 0.f), g), 1.f))) * a + 127) / 255);
+            }
+            o[3] = static_cast<uint8_t>(a);
+        }
+    }
+}
+
+DisplayFilter displayFilter(const DocumentColor& c, const ViewColor& view)
+{
+    // Cas courant, sans rien calculer : ni profil, ni simulation, écran et espace de travail en sRVB
+    const ColorSettings& set = colorSettings();
+    const bool plain = !view.proof && !view.gamutWarning;
+    if (plain && c.format.plainRgb8() && !c.profile && set.rgb == "srgb" && (set.monitor.empty() || set.monitor == "auto" || set.monitor == "srgb")) return {};
+    struct Entry {
+        DocumentColor color;
+        ViewColor view;
+        ColorSettings settings;
+        DisplayFilter filter;
+    };
+    static std::mutex lock;
+    static std::vector<Entry> recent; // les vues et vignettes d'un document redemandent le même
+    const std::lock_guard guard(lock);
+    DocumentColor key = c;
+    key.indices.reset();
+    key.table.reset();
+    for (const Entry& e : recent)
+        if (e.color == key && e.view == view && e.settings == set) return e.filter;
+    if (recent.size() >= 12) recent.erase(recent.begin());
+    recent.push_back({key, view, set, makeFilter(c, view)});
+    return recent.back().filter;
+}
+
+} // namespace img

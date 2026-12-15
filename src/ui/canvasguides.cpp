@@ -18,16 +18,27 @@ constexpr int kRuler = 16;      // épaisseur des règles, en pixels d'écran
 constexpr double kSnapPx = 8;   // portée du magnétisme, en pixels d'écran
 constexpr double kGuideHit = 3; // portée d'un repère sous le pointeur
 
-// Pas des graduations : 1, 2, 5 × 10^n pixels du document, au moins 50 pixels d'écran entre deux chiffres
-double rulerStep(double zoom)
+// Pas des graduations : 1, 2, 2,5 ou 5 × 10^n unités (des pixels entiers, donc sans 2,5), au moins 50 pixels
+// d'écran entre deux chiffres
+double rulerStep(double screenPerUnit, bool whole)
 {
-    double step = 1;
+    const double min = 50 / screenPerUnit;
+    double step = whole ? 1 : std::pow(10, std::floor(std::log10(min)) - 1);
     for (int i = 0; i < 40; ++i) {
-        for (const double m : {1.0, 2.0, 5.0})
-            if (step * m * zoom >= 50) return step * m;
+        for (const double m : {1.0, 2.0, 2.5, 5.0})
+            if ((m != 2.5 || !whole) && step * m >= min) return step * m;
         step *= 10;
     }
     return step;
+}
+
+// Décimales des chiffres d'un pas : aucune pour des unités entières, au moins deux sous 1
+int rulerDecimals(double step, bool whole)
+{
+    if (whole) return 0;
+    int d = 0;
+    for (double s = step; d < 6 && std::abs(s - std::round(s)) > 1e-6 * std::max(s, 1.0); s *= 10) ++d;
+    return step < 1 ? std::max(d, 2) : d;
 }
 
 } // namespace
@@ -118,7 +129,10 @@ double CanvasWidget::guidePosition(QPointF docPos, Qt::KeyboardModifiers mods) c
     const bool vertical = guideVerticalNow();
     double v = vertical ? docPos.x() : docPos.y();
     if (mods & Qt::ShiftModifier) {
-        const double step = rulerStep(zoom_) / 10;
+        const int unit = extras_.prefs.rulerUnit;
+        const img::Document& doc = session_->doc();
+        const double px = Preferences::unitPixels(unit, vertical ? doc.width() : doc.height(), doc.resolution);
+        const double step = rulerStep(zoom_ * px, unit == 0) / 10 * px;
         return std::round(v / step) * step;
     }
     v = std::round(v);
@@ -176,7 +190,7 @@ std::optional<double> CanvasWidget::snapValue(double v, bool vertical, int kinds
         for (const img::Guide& g : doc.guides)
             if (g.vertical == vertical && guideShown(g)) consider(g.position);
     if ((kinds & SnapGrid) && extras_.snapGrid && extras_.grid) {
-        const double step = extras_.prefs.gridPixels(extent) / std::max(1, extras_.prefs.subdivisions);
+        const double step = extras_.prefs.gridPixels(extent, session_->doc().resolution) / std::max(1, extras_.prefs.subdivisions);
         consider(std::round(v / step) * step);
     }
     if ((kinds & SnapBounds) && extras_.snapBounds) {
@@ -316,24 +330,54 @@ void CanvasWidget::paintGrid(QPainter& p, const QRect& exposed)
     if (area.isEmpty()) return;
     p.save();
     p.setRenderHint(QPainter::Antialiasing, false);
-    const int sub = std::max(1, extras_.prefs.subdivisions);
-    for (const bool vertical : {true, false}) {
-        const double major = extras_.prefs.gridPixels(vertical ? doc.width() : doc.height());
-        const double step = major / sub;
-        if (step * zoom_ < 4) continue; // trop serré pour être lisible
-        const double len = vertical ? doc.width() : doc.height();
-        for (int k = 0; k * step <= len + 1e-6; ++k) {
-            const bool isMajor = k % sub == 0;
-            QColor c = extras_.prefs.gridColor;
-            if (!isMajor) c.setAlpha(110); // subdivisions plus discrètes
+    // Traits d'un pixel d'écran (PhotoCraft) : Lignes, les principales pleines et les subdivisions un pixel sur deux ;
+    // Tirets, toutes un pixel sur deux ; Points, un pixel à chaque croisement d'une ligne principale. Avec le gris
+    // d'origine, subdivisions plus claires et bords haut et gauche du document plus sombres.
+    const int sub = std::max(1, extras_.prefs.subdivisions), style = extras_.prefs.gridStyle;
+    const bool factory = extras_.prefs.gridColor == Preferences().gridColor;
+    QColor minor = extras_.prefs.gridColor;
+    if (factory && style != 2) minor = QColor(195, 195, 195);
+    else minor.setAlpha(110);
+    const QPointF zero = fromDoc(QPointF(0, 0));
+    const auto cell = [](double origin, double at) { return static_cast<int>(std::lround(origin) + std::floor(at + 1e-6)); };
+    const int left = static_cast<int>(std::floor(area.left())), right = static_cast<int>(std::ceil(area.right())),
+              top = static_cast<int>(std::floor(area.top())), bottom = static_cast<int>(std::ceil(area.bottom()));
+    std::vector<std::pair<int, bool>> at[2]; // verticales puis horizontales : pixel d'écran, ligne principale
+    for (const int axis : {0, 1}) {
+        const double len = axis == 0 ? doc.width() : doc.height();
+        const double step = extras_.prefs.gridPixels(len, doc.resolution) / sub;
+        if (step * sub * zoom_ < 6) continue; // trop serré pour être lisible
+        const bool fine = step * zoom_ >= 6;
+        for (int k = 0; k * step < len; ++k)
+            if (fine || k % sub == 0) at[axis].emplace_back(cell(axis == 0 ? zero.x() : zero.y(), k * step * zoom_), k % sub == 0);
+    }
+    if (style == 2) {
+        for (const auto& [x, mx] : at[0])
+            for (const auto& [y, my] : at[1])
+                if ((mx || my) && x >= left && x < right && y >= top && y < bottom) p.fillRect(x, y, 1, 1, extras_.prefs.gridColor);
+    } else {
+        const auto line = [&](int axis, int pixel, const QColor& c, bool dashed) {
+            if (axis == 0 ? pixel < left || pixel >= right : pixel < top || pixel >= bottom) return;
+            const int from = axis == 0 ? top : left, to = axis == 0 ? bottom : right;
+            if (!dashed) {
+                p.fillRect(axis == 0 ? QRect(pixel, from, 1, to - from) : QRect(from, pixel, to - from, 1), c);
+                return;
+            }
             QPen pen(c, 1);
-            if (extras_.prefs.gridStyle == 1) pen.setStyle(Qt::DashLine);
-            if (extras_.prefs.gridStyle == 2) pen.setStyle(Qt::DotLine);
+            pen.setDashPattern({1, 1});
+            pen.setCapStyle(Qt::FlatCap);
             p.setPen(pen);
-            const QPointF s = fromDoc(QPointF(k * step, k * step));
-            if (vertical) p.drawLine(QPointF(std::round(s.x()) + 0.5, area.top()), QPointF(std::round(s.x()) + 0.5, area.bottom()));
-            else p.drawLine(QPointF(area.left(), std::round(s.y()) + 0.5), QPointF(area.right(), std::round(s.y()) + 0.5));
-        }
+            const double start = from - (from & 1); // calé sur les pixels pairs : le défilement ne le décale pas
+            if (axis == 0) p.drawLine(QPointF(pixel + 0.5, start), QPointF(pixel + 0.5, to));
+            else p.drawLine(QPointF(start, pixel + 0.5), QPointF(to, pixel + 0.5));
+        };
+        for (const bool major : {false, true})
+            for (const int axis : {0, 1})
+                for (const auto& [pixel, isMajor] : at[axis])
+                    if (isMajor == major) line(axis, pixel, major ? extras_.prefs.gridColor : minor, !major || style == 1);
+        if (factory && style == 0)
+            for (const int axis : {0, 1})
+                if (!at[axis].empty()) line(axis, at[axis].front().first, QColor(86, 86, 86), false);
     }
     p.restore();
 }
@@ -378,13 +422,15 @@ void CanvasWidget::paintRulers(QPainter& p)
     QFont f = p.font();
     f.setPixelSize(9);
     p.setFont(f);
-    const double step = rulerStep(zoom_);
+    const int unit = extras_.prefs.rulerUnit;
     for (const bool top : {true, false}) {
         const double lo = top ? toDoc(QPointF(kRuler, 0)).x() : toDoc(QPointF(0, kRuler)).y();
         const double hi = top ? toDoc(QPointF(width(), 0)).x() : toDoc(QPointF(0, height())).y();
-        const double minor = step / 10;
-        for (double v = std::floor(lo / minor) * minor; v <= hi; v += minor) {
-            const double k = std::round(v / minor);
+        const double px = Preferences::unitPixels(unit, top ? session_->doc().width() : session_->doc().height(), session_->doc().resolution);
+        const double step = rulerStep(zoom_ * px, unit == 0), minor = step / 10;
+        const int decimals = rulerDecimals(step, unit == 0);
+        for (double k = std::floor(lo / px / minor); k * minor * px <= hi; ++k) {
+            const double v = k * minor * px;
             const bool major = std::fmod(std::abs(k), 10) < 0.5, half = std::fmod(std::abs(k), 5) < 0.5;
             const double s = top ? fromDoc(QPointF(v, 0)).x() : fromDoc(QPointF(0, v)).y();
             const int len = major ? kRuler : half ? 6 : 3;
@@ -392,7 +438,7 @@ void CanvasWidget::paintRulers(QPainter& p)
             if (top) p.drawLine(QPointF(std::round(s) + 0.5, kRuler - len), QPointF(std::round(s) + 0.5, kRuler));
             else p.drawLine(QPointF(kRuler - len, std::round(s) + 0.5), QPointF(kRuler, std::round(s) + 0.5));
             if (major) {
-                const QString text = QString::number(static_cast<long long>(std::llround(v)));
+                const QString text = QString::number(std::abs(k * minor), 'f', decimals); // une distance à l'origine, sans signe
                 if (top) p.drawText(QPointF(std::round(s) + 3, 9), text);
                 else {
                     // Règle de gauche : chiffres écrits de haut en bas, comme dans Photoshop

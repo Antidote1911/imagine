@@ -1,5 +1,7 @@
 #include "channelspanel.h"
 
+#include "channeldialogs.h"
+#include "colordialogs.h"
 #include "icons.h"
 #include "session.h"
 
@@ -17,6 +19,7 @@
 #include <QToolButton>
 
 #include <algorithm>
+#include <cmath>
 #include <functional>
 
 namespace {
@@ -29,8 +32,9 @@ constexpr int kEyeWidth = 30, kThumbW = 44, kThumbH = 34, kRowHeight = 42;
 
 // Vignettes de l'image : une ligne du document par ligne de vignette (sur blanc là où elle est transparente)
 struct Samples {
-    int w = 0, h = 0;
-    std::vector<uint8_t> rgb; // w × h × 3
+    int w = 0, h = 0, colors = 0;
+    std::vector<uint8_t> rgb;  // w × h × 3
+    std::vector<float> tones;  // w × h × colors : les couches de couleur
 };
 Samples sampleImage(const img::Document& doc)
 {
@@ -38,32 +42,47 @@ Samples sampleImage(const img::Document& doc)
     const double scale = std::min(kThumbW / double(doc.width()), kThumbH / double(doc.height()));
     s.w = std::max(1, int(doc.width() * scale));
     s.h = std::max(1, int(doc.height() * scale));
+    s.colors = img::panelColors(doc);
+    const bool plain = doc.color.format.plainRgb8(); // les tons sont ceux de l'image
+    const auto n = static_cast<size_t>(s.colors);
     s.rgb.resize(static_cast<size_t>(s.w) * s.h * 3);
+    s.tones.resize(static_cast<size_t>(s.w) * s.h * n);
     std::vector<uint8_t> row(static_cast<size_t>(doc.width()) * 4);
+    std::vector<float> tones(static_cast<size_t>(doc.width()) * n);
     for (int y = 0; y < s.h; ++y) {
         std::fill(row.begin(), row.end(), uint8_t(0));
-        doc.composite({0, int((y + 0.5) / scale), doc.width(), 1}, row.data(), doc.width() * 4);
+        const img::Rect line{0, int((y + 0.5) / scale), doc.width(), 1};
+        doc.composite(line, row.data(), doc.width() * 4);
+        if (n && !plain) img::channelTones(doc, line, tones.data());
         for (int x = 0; x < s.w; ++x) {
-            const uint8_t* p = row.data() + static_cast<size_t>(std::min(doc.width() - 1, int((x + 0.5) / scale))) * 4;
-            for (int k = 0; k < 3; ++k) s.rgb[(static_cast<size_t>(y) * s.w + x) * 3 + k] = static_cast<uint8_t>(p[k] + 255 - p[3]);
+            const auto from = static_cast<size_t>(std::min(doc.width() - 1, int((x + 0.5) / scale))), to = static_cast<size_t>(y) * s.w + x;
+            const uint8_t* p = row.data() + from * 4;
+            for (size_t k = 0; k < 3; ++k) s.rgb[to * 3 + k] = static_cast<uint8_t>(p[k] + 255 - p[3]);
+            for (size_t k = 0; k < n; ++k) s.tones[to * n + k] = plain ? s.rgb[to * 3 + k] / 255.f : tones[from * n + k];
         }
     }
     return s;
 }
 
-QPixmap imageThumbnail(const Samples& s, int channel)
+QPixmap imageThumbnail(const Samples& s, int channel, const img::DocumentColor& color)
 {
     QImage im(s.w, s.h, QImage::Format_RGB32);
     for (int y = 0; y < s.h; ++y)
         for (int x = 0; x < s.w; ++x) {
-            const uint8_t* v = s.rgb.data() + (static_cast<size_t>(y) * s.w + x) * 3;
-            im.setPixel(x, y, channel < 0 ? qRgb(v[0], v[1], v[2]) : qRgb(v[channel], v[channel], v[channel]));
+            const size_t at = static_cast<size_t>(y) * s.w + x;
+            const uint8_t* v = s.rgb.data() + at * 3;
+            const int g = channel < 0 ? 0 : static_cast<int>(std::lround(s.tones[at * static_cast<size_t>(s.colors) + static_cast<size_t>(channel)] * 255));
+            im.setPixel(x, y, channel < 0 ? qRgb(v[0], v[1], v[2]) : qRgb(g, g, g));
         }
+    if (channel < 0) { // l'image telle que l'écran la montre (profil du document) ; une couche seule reste ses valeurs
+        im = im.convertToFormat(QImage::Format_RGBA8888_Premultiplied);
+        colorui::toScreen(color, im);
+    }
     return QPixmap::fromImage(im);
 }
 
-// Vignette d'un masque (couche alpha ou masque de fusion) en gris
-QPixmap maskThumbnail(const img::Document& doc, const img::LayerMask& m)
+// Vignette d'un masque (couche alpha ou masque de fusion) en gris ; ink : une encre, sombre là où il y en a
+QPixmap maskThumbnail(const img::Document& doc, const img::LayerMask& m, bool ink = false)
 {
     const double scale = std::min(kThumbW / double(doc.width()), kThumbH / double(doc.height()));
     const int w = std::max(1, int(doc.width() * scale)), h = std::max(1, int(doc.height() * scale));
@@ -72,26 +91,9 @@ QPixmap maskThumbnail(const img::Document& doc, const img::LayerMask& m)
         for (int x = 0; x < w; ++x) {
             uint8_t v = 0;
             img::readMaskRow(m, int((x + 0.5) / scale), int((y + 0.5) / scale), 1, &v);
+            if (ink) v = static_cast<uint8_t>(255 - v);
             im.setPixel(x, y, qRgb(v, v, v));
         }
-    return QPixmap::fromImage(im);
-}
-
-// Vignette d'une couche alpha
-QPixmap channelThumbnail(const img::Document& doc, int channel)
-{
-    const double scale = std::min(kThumbW / double(doc.width()), kThumbH / double(doc.height()));
-    const int w = std::max(1, int(doc.width() * scale)), h = std::max(1, int(doc.height() * scale));
-    QImage im(w, h, QImage::Format_RGB32);
-    if (channel >= 3) {
-        const img::AlphaChannel& c = doc.channels[static_cast<size_t>(channel - 3)];
-        for (int y = 0; y < h; ++y)
-            for (int x = 0; x < w; ++x) {
-                uint8_t v = 0;
-                img::readMaskRow(c.plane, int((x + 0.5) / scale), int((y + 0.5) / scale), 1, &v);
-                im.setPixel(x, y, qRgb(v, v, v));
-            }
-    }
     return QPixmap::fromImage(im);
 }
 
@@ -196,8 +198,8 @@ ChannelsPanel::ChannelsPanel(QWidget* parent) : QWidget(parent)
                 else session_->setChannelVisible(c, !visible);
             } else if (dbl && thumb && c == kMask) {
                 emit maskOptionsRequested();
-            } else if (dbl && thumb && c >= 3) {
-                emit optionsRequested(c - 3);
+            } else if (dbl && thumb && alphaOf(c) >= 0) {
+                emit optionsRequested(alphaOf(c));
             } else if (!dbl) {
                 click(row, mods);
             }
@@ -210,7 +212,7 @@ ChannelsPanel::ChannelsPanel(QWidget* parent) : QWidget(parent)
         if (!session_) return;
         const int row = list_->indexAt(pos).row();
         const int c = row >= 0 ? channelOfRow(row) : -2;
-        const int k = c >= 3 ? c - 3 : -1; // couche alpha
+        const int k = alphaOf(c); // couche alpha ou de ton direct
         const bool mask = c == kMask;
         const QString maskName = mask ? list_->item(row)->text() : QString();
         QMenu menu;
@@ -227,13 +229,21 @@ ChannelsPanel::ChannelsPanel(QWidget* parent) : QWidget(parent)
             else session_->deleteChannel(k);
         })->setEnabled(k >= 0 || mask);
         menu.addSeparator();
-        menu.addAction(tr("Nouvelle couche…"), this, [this] { session_->newChannel(QString()); });
-        menu.addAction(tr("Nouvelle couche de ton direct…"))->setEnabled(false); // pas encore fait
+        menu.addAction(tr("Nouvelle couche…"), this, [this] { session_->newChannel(QString()); })->setEnabled(add_->isEnabled());
+        menu.addAction(tr("Nouvelle couche de ton direct…"), this, [this] { emit newSpotRequested(); })->setEnabled(add_->isEnabled());
         menu.addSeparator();
         menu.addAction(tr("Options de couche…"), this, [this, k, mask] {
             if (mask) emit maskOptionsRequested();
             else emit optionsRequested(k);
         })->setEnabled(k >= 0 || mask);
+        // Fin du menu du panneau de Photoshop
+        menu.addSeparator();
+        const img::Document& doc = session_->doc();
+        const int target = k >= 0 ? k : session_->alphaTarget();
+        menu.addAction(tr("Fusionner la couche de ton direct"), this, [this, target] { emit mergeSpotRequested(target); })
+            ->setEnabled(target >= 0 && doc.channels[static_cast<size_t>(target)].spot && img::hasComposite(doc));
+        menu.addAction(tr("Diviser les couches"), this, [this] { emit splitRequested(); })->setEnabled(img::canSplit(doc) && !session_->inQuickMask());
+        menu.addAction(tr("Fusionner les couches…"), this, [this] { emit mergeRequested(); })->setEnabled(doc.color.format.mode == img::ColorMode::Grayscale);
         if (contextChoice_ >= 0) { // tests : sans ouvrir le menu
             const QList<QAction*> actions = menu.actions();
             QAction* a = actions.value(contextChoice_);
@@ -277,15 +287,16 @@ ChannelsPanel::ChannelsPanel(QWidget* parent) : QWidget(parent)
     connect(list_, &QListWidget::itemChanged, this, [this](QListWidgetItem* item) {
         if (building_ || !session_) return;
         const int c = channelOfRow(list_->row(item));
-        if (c < 3) return;
-        img::AlphaChannel o = session_->doc().channels[static_cast<size_t>(c - 3)];
+        const int k = alphaOf(c);
+        if (k < 0) return;
+        img::AlphaChannel o = session_->doc().channels[static_cast<size_t>(k)];
         const std::string name = item->text().trimmed().toStdString();
         if (name.empty() || name == o.name) {
             rebuild();
             return;
         }
         o.name = name;
-        session_->setChannelOptions(c - 3, o, tr("Options de couche"));
+        session_->setChannelOptions(k, o, tr("Options de couche"));
     });
     rebuild();
 }
@@ -301,6 +312,13 @@ void ChannelsPanel::setSession(Session* session)
             connect(session_, signal, this, &ChannelsPanel::scheduleRebuild);
     }
     rebuild();
+}
+
+int ChannelsPanel::alphaOf(int channel) const
+{
+    if (!session_ || channel < 0) return -1;
+    const int k = channel - img::alphaBase(session_->doc());
+    return k >= 0 && k < static_cast<int>(session_->doc().channels.size()) ? k : -1;
 }
 
 void ChannelsPanel::click(int row, Qt::KeyboardModifiers mods)
@@ -322,23 +340,24 @@ void ChannelsPanel::click(int row, Qt::KeyboardModifiers mods)
         return;
     }
     if (mods & Qt::ControlModifier) {
-        // Ctrl + clic : sélection d'après la couche (RVB : la luminosité ; une couleur : ses valeurs)
+        // Ctrl + clic : sélection d'après la couche (la composite : la luminosité ; une couleur : ses valeurs)
         const img::Mask::Op op = (mods & Qt::ShiftModifier) && (mods & Qt::AltModifier) ? img::Mask::Op::Intersect
                                  : (mods & Qt::ShiftModifier)                           ? img::Mask::Op::Add
                                  : (mods & Qt::AltModifier)                             ? img::Mask::Op::Subtract
                                                                                         : img::Mask::Op::Replace;
-        if (c >= 3) session_->loadSelection(Session::SelectionSource::Channel, c - 3, false, op);
+        if (alphaOf(c) >= 0) session_->loadSelection(Session::SelectionSource::Channel, alphaOf(c), false, op);
         else session_->selectionFromColorChannel(c, op);
         return;
     }
     session_->selectChannel(c, mods & Qt::ShiftModifier);
-    if (c < 3) session_->setEditingMask(false); // le composite ou une couleur : la cible redevient les pixels
+    if (alphaOf(c) < 0) session_->setEditingMask(false); // le composite ou une couleur : la cible redevient les pixels
 }
 
 void ChannelsPanel::rebuild()
 {
     building_ = true;
     list_->clear();
+    rows_.clear();
     const bool on = session_ != nullptr;
     setEnabled(on);
     if (!on) {
@@ -347,23 +366,26 @@ void ChannelsPanel::rebuild()
     }
     const img::Document& doc = session_->doc();
     const uint8_t targets = session_->colorTarget();
+    const int colors = img::panelColors(doc);
+    rows_.clear();
     const img::Layer* active = doc.activeLayer();
     maskRow_ = active && active->mask;
     const bool gray = session_->maskView() == 1, maskTarget = maskRow_ && session_->editingMask() && session_->alphaTarget() < 0;
-    const QStringList names{tr("RVB"), tr("Rouge"), tr("Vert"), tr("Bleu")};
     // Vignettes de l'image : seulement quand le panneau est visible (recalculées à son ouverture)
     const Samples samples = isVisible() ? sampleImage(doc) : Samples{};
-    for (int row = 0; row < 4; ++row) {
-        auto* it = new QListWidgetItem(names[row], list_);
+    const QStringList names = colorChannelNames(doc.color.format.mode);
+    for (int c = img::hasComposite(doc) ? -1 : 0; c < colors; ++c) { // Multicouche : ses encres seules
+        auto* it = new QListWidgetItem(c < 0 ? compositeChannelName(doc.color.format.mode) : names[c], list_);
+        rows_.push_back(c);
         it->setFlags(it->flags() & ~Qt::ItemIsEditable);
-        const int c = row - 1;
-        it->setData(kVisibleRole, !gray && (c < 0 ? doc.colorShown[0] && doc.colorShown[1] && doc.colorShown[2] : doc.colorShown[static_cast<size_t>(c)]));
-        it->setData(kTargetRole, !maskTarget && (c < 0 ? targets == 7 : bool(targets & (1 << c))));
-        it->setData(kShortcutRole, QStringLiteral("Ctrl+%1").arg(row + 2));
-        if (!samples.rgb.empty()) it->setData(Qt::DecorationRole, imageThumbnail(samples, c));
+        it->setData(kVisibleRole, !gray && (c < 0 ? img::allColorsShown(doc) : doc.colorShown[static_cast<size_t>(c)]));
+        it->setData(kTargetRole, !maskTarget && (c < 0 ? session_->allColorsTargeted() : bool(targets & (1 << c))));
+        it->setData(kShortcutRole, QStringLiteral("Ctrl+%1").arg(c + 3));
+        if (!samples.rgb.empty()) it->setData(Qt::DecorationRole, imageThumbnail(samples, c, doc.color));
     }
     if (maskRow_) {
         auto* it = new QListWidgetItem(tr("%1 Masque").arg(QString::fromStdString(active->name)), list_);
+        rows_.push_back(kMask);
         it->setFlags(it->flags() & ~Qt::ItemIsEditable);
         it->setData(kItalicRole, true);
         it->setData(kVisibleRole, session_->maskView() != 0);
@@ -373,14 +395,16 @@ void ChannelsPanel::rebuild()
     for (size_t k = 0; k < doc.channels.size(); ++k) {
         const img::AlphaChannel& a = doc.channels[k];
         auto* it = new QListWidgetItem(QString::fromStdString(a.name), list_);
+        rows_.push_back(img::alphaBase(doc) + static_cast<int>(k));
         it->setFlags(it->flags() | Qt::ItemIsEditable);
         it->setData(kVisibleRole, a.visible);
         it->setData(kTargetRole, session_->alphaTarget() == static_cast<int>(k));
-        if (k < 4) it->setData(kShortcutRole, QStringLiteral("Ctrl+%1").arg(k + 6));
-        it->setData(Qt::DecorationRole, channelThumbnail(doc, 3 + static_cast<int>(k)));
+        if (const int key = colors + 3 + static_cast<int>(k); key <= 9) it->setData(kShortcutRole, QStringLiteral("Ctrl+%1").arg(key));
+        it->setData(Qt::DecorationRole, maskThumbnail(doc, a.plane, a.spot));
     }
     load_->setEnabled(session_->alphaTarget() >= 0 || maskTarget);
     save_->setEnabled(doc.hasSelection());
+    add_->setEnabled(doc.color.format.mode != img::ColorMode::Bitmap); // PhotoCraft : un bitmap n'a pas d'autre couche
     remove_->setEnabled(session_->alphaTarget() >= 0 || maskTarget);
     building_ = false;
 }

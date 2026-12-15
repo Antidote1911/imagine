@@ -15,6 +15,7 @@
 
 class QCheckBox;
 class QListWidget;
+class QMenu;
 class QToolButton;
 
 struct ToolPreset {
@@ -26,6 +27,10 @@ struct ToolPreset {
 
 // Options d'un outil (forme et réglages de sa barre d'options que garde Imagine)
 QVariantMap captureToolOptions(const ToolState& tools, Tool tool);
+// Réglages de départ d'un outil (« Réinitialiser l'outil »), ou de tous ; les couleurs, le motif choisi et l'outil
+// actif restent (règles de PhotoCraft, tool_reset.rs)
+void resetTool(ToolState& tools, Tool tool);
+void resetAllTools(ToolState& tools);
 void applyToolOptions(ToolState& tools, Tool tool, const QVariantMap& options);
 // L'outil a une couleur de peinture (« Inclure la couleur » est proposé)
 bool toolPaintsColor(Tool tool);
@@ -38,6 +43,10 @@ public:
     void add(ToolPreset preset);
     void remove(int index);
     void rename(int index, const QString& name);
+    // « Trier par outil » : la liste suit l'ordre des outils de Photoshop, puis les noms ; un ajout ou un nouveau nom y prend
+    // sa place. Décochée, l'ordre actuel reste (PhotoCraft 12f7c21dbc)
+    bool sortByTool() const { return sorted_; }
+    void setSortByTool(bool on);
     QString nextName(Tool tool) const; // « Pinceau 1 », « Pinceau 2 »…
 
 signals:
@@ -45,6 +54,8 @@ signals:
 
 private:
     ToolPresetLibrary();
+    void sort();
+    bool sorted_ = false;
     void save() const;
     std::vector<ToolPreset> presets_;
 };
@@ -59,9 +70,12 @@ public:
     void refresh();
     QListWidget* list() const { return list_; }
     QCheckBox* currentOnly() const { return currentOnly_; }
+    void fillMenu(QMenu& menu); // le menu du panneau
 
 signals:
     void chosen(int index);    // numéro dans ToolPresetLibrary
+    void resized();            // sélecteur agrandi ou réduit par son coin
+    void resetRequested(bool all); // « Réinitialiser l'outil », « Réinitialiser tous les outils »
     void createRequested();    // « Créer un outil prédéfini »
 
 private:

@@ -1,0 +1,73 @@
+// Boîtes de la couleur : Image › Mode (Bitmap, Bichromie, Couleurs indexées, Table des couleurs), Edition › Couleurs…,
+// Attribuer un profil…, Convertir en profil…, Affichage › Format d'épreuve › Personnalisé… et Options d'aperçu 32 bits…,
+// Fichier › Automatisation › Changement de mode conditionnel… Mêmes réglages et mêmes valeurs que PhotoCraft.
+#pragma once
+
+#include "core/colormanage.h"
+#include "core/colormode.h"
+
+#include <QImage>
+#include <QString>
+
+#include <functional>
+#include <optional>
+#include <vector>
+
+class QComboBox;
+class QWidget;
+class Session;
+
+namespace colorui {
+
+// « RVB », « Niveaux de gris »… : barre de titre et menus
+QString modeName(img::ColorMode m);
+// « RVB/8 », « CMJN/16 », « Index », « Bitmap » (onglet et barre d'état)
+QString modeAndDepth(const img::DocumentColor& c);
+
+// Profils ICC du système et de l'utilisateur, par description
+struct InstalledProfile {
+    QString path, description;
+    img::IccSpace space;
+};
+const std::vector<InstalledProfile>& installedProfiles();
+QString profileLabel(const QString& spec); // la description d'un profil intégré ou d'un fichier
+// Ajoute les profils intégrés (ids) puis ceux du système acceptés par fits ; la donnée est ce que resolveProfile prend
+void addProfiles(QComboBox* box, const std::vector<std::string>& ids, const std::function<bool(const InstalledProfile&)>& fits);
+std::vector<std::string> builtinsOf(img::IccSpace space);
+
+// Réglages de Couleurs… gardés par l'application ; load les pose dans img::colorSettings()
+void loadSettings();
+void saveSettings();
+
+// Couleurs du document vers celles de l'écran, pour une vignette
+void toScreen(const img::DocumentColor& c, QImage& image);
+
+// Boîtes qui convertissent le document : l'aperçu se fait sur le document, OK garde un état d'historique
+struct SwatchColors {
+    img::Rgba8 foreground, background;
+};
+bool runIndexed(QWidget* parent, Session* s, const SwatchColors& colors);
+bool runColorTable(QWidget* parent, Session* s);
+bool runBitmap(QWidget* parent, Session* s);
+bool runDuotone(QWidget* parent, Session* s);
+bool runAssignProfile(QWidget* parent, Session* s);
+bool runConvertProfile(QWidget* parent, Session* s);
+
+// Boîtes de réglages ; vide si l'utilisateur annule
+std::optional<img::ColorSettings> askColorSettings(QWidget* parent);
+std::optional<img::ProofSetup> askProofSetup(QWidget* parent, const img::ProofSetup& now);
+std::optional<img::HdrPreview> askHdrPreview(QWidget* parent, const img::HdrPreview& now);
+struct ConditionalMode {
+    std::vector<img::ColorMode> sources;
+    img::ColorMode target = img::ColorMode::Rgb;
+};
+std::optional<ConditionalMode> askConditionalMode(QWidget* parent);
+
+// Profil manquant ou différent de l'espace de travail à l'ouverture ; faux si l'utilisateur annule
+bool askOpenProfile(QWidget* parent, const QString& name, img::Document& doc);
+
+// Fichier .act (palette de 256 couleurs, 768 ou 772 octets), .aco ou .pal (texte JASC ou RIFF) ; vide s'il est illisible
+std::optional<img::ColorTable> readTable(const QByteArray& bytes, const QString& suffix);
+QByteArray writeAct(const img::ColorTable& table);
+
+} // namespace colorui

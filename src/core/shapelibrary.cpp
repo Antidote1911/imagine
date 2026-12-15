@@ -1,5 +1,7 @@
 #include "shapelibrary.h"
 
+#include <limits>
+#include <algorithm>
 #include <charconv>
 
 #include "shapes.h"
@@ -287,6 +289,38 @@ Path fitPath(const Path& path, double x, double y, double w, double h, bool keep
     const double x0 = (*b)[0], y0 = (*b)[1];
     mapPath(out, [&](double px, double py) { return std::pair{ox + (px - x0) * sx, oy + (py - y0) * sy}; });
     return out;
+}
+
+ShapeRefusal shapeRefusal(const Path& path)
+{
+    const std::vector<Subpath>& subs = path.subpaths;
+    if (subs.empty()) return ShapeRefusal::Empty;
+    const auto all = [&](auto test) { return std::all_of(subs.begin(), subs.end(), test); };
+    if (all([](const Subpath& s) { return s.op == PathOp::Subtract; })) return ShapeRefusal::SubtractOnly;
+    if (all([](const Subpath& s) { return s.closed && s.knots.size() == 2; }) || all([](const Subpath& s) { return s.op == PathOp::Intersect; }))
+        return ShapeRefusal::None;
+    // Sans surface : ancrages et tangentes de tous les segments sur une même droite
+    std::vector<PathPoint> pts;
+    for (const Subpath& s : subs) {
+        const size_t n = s.knots.size(), segments = s.closed ? n : n - std::min<size_t>(n, 1);
+        for (const Knot& k : s.knots) pts.push_back(k.anchor);
+        for (size_t i = 0; i < segments; ++i) {
+            pts.push_back(s.knots[i].out);
+            pts.push_back(s.knots[(i + 1) % n].in);
+        }
+    }
+    if (pts.empty()) return ShapeRefusal::Empty;
+    const PathPoint a = pts[0];
+    PathPoint far = a;
+    double len = 0, magnitude = 0, off = 0;
+    for (const PathPoint& p : pts) {
+        if (!std::isfinite(p.x) || !std::isfinite(p.y)) return ShapeRefusal::Empty;
+        magnitude = std::max({magnitude, std::abs(p.x), std::abs(p.y)});
+        if (const double d = std::hypot(p.x - a.x, p.y - a.y); d > len) len = d, far = p;
+    }
+    if (len > 1e-9)
+        for (const PathPoint& p : pts) off = std::max(off, std::abs((p.x - a.x) * (far.y - a.y) - (p.y - a.y) * (far.x - a.x)) / len);
+    return off <= 64 * std::numeric_limits<double>::epsilon() * (1 + magnitude) ? ShapeRefusal::Empty : ShapeRefusal::None;
 }
 
 } // namespace img

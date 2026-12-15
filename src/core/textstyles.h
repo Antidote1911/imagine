@@ -29,6 +29,8 @@ struct TextStyles {
 const TextStyle* findTextStyle(const TextStyles& styles, bool paragraph, const std::string& name);
 // t avec le style name (vide : Aucun, ou le style de paragraphe de base) ; un nom inconnu ne change que l'association
 TextContent withTextStyle(const TextStyles& styles, const TextContent& t, bool paragraph, const std::string& name);
+// t avec le style de caractère name sur les octets [from, to[ (vide : Aucun, les réglages restent)
+TextContent withCharacterStyle(const TextStyles& styles, const TextContent& t, const std::string& name, size_t from, size_t to);
 // Le calque a-t-il des réglages qui diffèrent de son style (le « + » du panneau) ?
 bool textStyleOverridden(const TextStyles& styles, const TextContent& t, bool paragraph);
 // « <base> n » : le premier numéro libre

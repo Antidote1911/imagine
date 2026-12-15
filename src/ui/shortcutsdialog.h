@@ -18,7 +18,13 @@ struct ShortcutEntry {
     QString keys;     // raccourci actuel (format portable de QKeySequence)
     bool hidden = false; // onglet Menus : commande masquée
     int color = 0;       // onglet Menus : couleur (ColorMenu::colorNames)
+    int tool = -1;       // « Raccourcis pour : Outils » : l'outil (Tool), une lettre de A à Z
 };
+
+// Un raccourci de menu (format portable) contient Ctrl ou une touche de fonction (règle de Photoshop) ; vide : permis
+bool menuKeysAllowed(const QString& keys);
+// « Résumer… » : page HTML des commandes qui ont un raccourci, par menu
+QString shortcutsSummary(const std::vector<ShortcutEntry>& entries);
 
 // Renvoie les entrées avec leurs nouveaux raccourcis, ou rien si l'utilisateur annule.
 // tab : 0 « Raccourcis clavier », 1 « Menus »

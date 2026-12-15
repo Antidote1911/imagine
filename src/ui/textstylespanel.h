@@ -5,7 +5,11 @@
 // Redéfinir le style d'après la sélection, Créer un style, Supprimer le style.
 #pragma once
 
+#include "core/textlayer.h"
+
 #include <QWidget>
+#include <functional>
+#include <optional>
 #include <string>
 
 class QListWidget;
@@ -22,6 +26,13 @@ public:
     TextStylesPanel(ToolState* tools, bool paragraph, QWidget* parent = nullptr);
     void setSession(Session* session);
     void refresh();
+
+    // Texte en cours de saisie : applique le style et rend vrai ; les caractères sélectionnés, dont la liste montre le style
+    struct Editing {
+        std::function<bool(const std::string& name)> apply;
+        std::function<std::optional<img::TextContent>()> text;
+    };
+    void setEditing(Editing e) { editing_ = std::move(e); }
 
     QListWidget* list() const { return list_; }
     void applyStyle(const std::string& name);
@@ -43,6 +54,7 @@ private:
 
     ToolState* tools_;
     bool paragraph_;
+    Editing editing_;
     Session* session_ = nullptr;
     QListWidget* list_ = nullptr;
     QToolButton *clear_ = nullptr, *redefine_ = nullptr, *new_ = nullptr, *delete_ = nullptr;

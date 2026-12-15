@@ -1,6 +1,7 @@
 #include "glview.h"
 
 #include "canvaswidget.h"
+#include "preferences.h"
 
 #include <QGuiApplication>
 #include <QMatrix4x4>
@@ -9,6 +10,7 @@
 #include <QOpenGLContext>
 #include <QOpenGLFunctions>
 #include <QPainter>
+#include <QVector3D>
 
 #include <vector>
 
@@ -40,12 +42,14 @@ void main()
 const char* kCheckerFragment = R"(
 uniform highp vec2 origin;
 uniform highp float cell;
+uniform highp vec3 light;
+uniform highp vec3 dark;
 varying highp vec2 uv;
 void main()
 {
     highp vec2 c = floor((uv - origin) / cell);
     highp float odd = mod(c.x + c.y, 2.0);
-    gl_FragColor = vec4(vec3(mix(1.0, 0.8, odd)), 1.0);
+    gl_FragColor = vec4(mix(light, dark, odd), 1.0);
 }
 )";
 
@@ -221,7 +225,11 @@ void GlView::paintGL()
         checker_.bind();
         checker_.setUniformValue("matrix", matrix);
         checker_.setUniformValue("origin", QVector2D(static_cast<float>(frame.document.x()), static_cast<float>(frame.document.y())));
-        checker_.setUniformValue("cell", 8.0f);
+        const Checkerboard& c = Checkerboard::current;
+        const auto rgb = [](const QColor& k) { return QVector3D(k.redF(), k.greenF(), k.blueF()); };
+        checker_.setUniformValue("cell", static_cast<float>(c.cell ? c.cell : 8));
+        checker_.setUniformValue("light", rgb(c.cell ? c.light : QColor(Qt::white)));
+        checker_.setUniformValue("dark", rgb(c.cell ? c.dark : QColor(Qt::white)));
         glDrawArrays(GL_TRIANGLES, 0, 6);
 
         glEnable(GL_BLEND);

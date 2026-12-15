@@ -46,6 +46,11 @@ Mask selectionBrushStroke(const Mask& old, int width, int height, const std::vec
         stroke.begin(pts[0].x, pts[0].y, 1);
         for (size_t k = 1; k < pts.size(); ++k) stroke.lineTo(pts[k].x, pts[k].y, 1);
     }
+    if (pts.size() == 2) {
+        // Maj + clic : la ligne finit sous le pointeur, même quand le pas des tampons s'arrête avant
+        const double step = std::max(0.1 * b.size, 0.5), rest = std::fmod(std::hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y), step);
+        if (rest > 1.0 / 256 && step - rest > 1.0 / 256) BrushStroke(cover, b, Rgba8{255, 255, 255, 255}, false, canvas).begin(pts[1].x, pts[1].y, 1);
+    }
     std::vector<uint8_t> c(static_cast<size_t>(width) * static_cast<size_t>(height), 0);
     {
         std::vector<uint8_t> row(static_cast<size_t>(width) * 4);

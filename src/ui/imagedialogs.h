@@ -68,7 +68,7 @@ struct GroupChoice {
 };
 // Couleur neutre d'un mode (celle qui ne change rien), et son nom ; rien pour les modes qui n'en ont pas
 std::optional<std::pair<img::Rgba8, QString>> neutralColor(img::BlendMode mode);
-std::optional<GroupChoice> askNewGroup(QWidget* parent, const QString& name, bool fromLayers);
+std::optional<GroupChoice> askNewGroup(QWidget* parent, const QString& name, bool fromLayers, img::PixelFormat format = {});
 
 // Calque › Nouveau › Plan de travail… et Plan de travail d'après des calques… : nom, taille prédéfinie, largeur,
 // hauteur et fond du plan (réglages de PhotoCraft)
@@ -86,9 +86,10 @@ struct FrameChoice {
 };
 std::optional<FrameChoice> askFrame(QWidget* parent, const QString& name, QSizeF size);
 // Calque › Nouveau › Calque d'après l'arrière-plan… : la boîte « Nouveau calque » (nom, couleur, mode, opacité).
+// format : celui du document, dont les modes refusés sont grisés.
 // full : 1 avec « Utiliser le calque précédent pour créer un masque d'écrêtage » (calques de réglage et de
 // remplissage) ; 2 la boîte de Calque › Nouveau › Calque… (masque d'écrêtage, couleur neutre)
-std::optional<GroupChoice> askNewLayer(QWidget* parent, const QString& name, int full = 0);
+std::optional<GroupChoice> askNewLayer(QWidget* parent, const QString& name, int full = 0, img::PixelFormat format = {});
 
 // Supprimer un groupe : true pour le groupe et son contenu, false pour le groupe seul.
 std::optional<bool> askDeleteGroup(QWidget* parent);

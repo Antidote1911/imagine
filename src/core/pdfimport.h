@@ -1,0 +1,38 @@
+// Lecture d'un PDF, ou d'un fichier Illustrator (.ai) qui contient un PDF : les règles de PhotoCraft
+// (crates/io/src/pdf_import.rs). Chaque page est rendue en pixels par PDFium et devient un plan de travail transparent
+// « Page N » ; les plans sont côte à côte, à 80 px l'un de l'autre.
+#pragma once
+
+#include "document.h"
+
+#include <cstdint>
+#include <functional>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace img {
+
+struct PdfImportOptions {
+    double dpi = 300;
+    int firstPage = 0, lastPage = 0; // à partir de 1 ; 0 : la première, la dernière
+    std::string pageName = "Page %1"; // nom d'un plan de travail et de son calque
+};
+
+struct PdfImportResult {
+    Document doc{1, 1};
+    std::string error;                 // vide : lu
+    bool cancelled = false;
+    std::vector<std::string> warnings; // ce qui n'a pas pu être lu tel quel
+};
+
+// Cette version d'Imagine contient le lecteur de PDF
+bool pdfImportAvailable();
+bool isPdf(const uint8_t* data, size_t size);
+// Résolution la plus haute, au plus requested, où chaque page (largeur et hauteur en points) tient dans 8192 px de côté
+// et 64 millions de pixels, et toutes les pages dans 200 millions
+double pdfEffectiveDpi(double requested, const std::vector<std::pair<double, double>>& sizes);
+// progress : avancement de 0 à 1 ; faux arrête la lecture
+PdfImportResult importPdf(const uint8_t* data, size_t size, const PdfImportOptions& options, const std::function<bool(float)>& progress = {});
+
+} // namespace img

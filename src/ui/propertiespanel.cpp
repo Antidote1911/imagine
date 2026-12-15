@@ -1,5 +1,6 @@
 #include "propertiespanel.h"
 
+#include "scaledslider.h"
 #include "core/smartobject.h"
 #include "adjustdialogs.h"
 #include "adjusticon.h"
@@ -8,6 +9,7 @@
 #include "icons.h"
 #include "session.h"
 
+#include "core/frame.h"
 #include "core/geometry.h"
 
 #include <QAction>
@@ -25,6 +27,7 @@
 #include <QSlider>
 #include <QStandardItemModel>
 #include <QToolButton>
+#include <QTimer>
 #include <QVBoxLayout>
 
 #include <cmath>
@@ -91,6 +94,30 @@ void PropertiesPanel::setSession(Session* s)
 }
 
 void PropertiesPanel::refresh() { rebuild(); }
+
+// Une transformation en cours (PhotoCraft) : L, H, X et Y se lisent sans se modifier
+void PropertiesPanel::transformStateChanged()
+{
+    const img::Layer* l = session_ ? session_->doc().activeLayer() : nullptr;
+    if (!l) return;
+    for (const char* name : {"width", "height", "x", "y"})
+        if (QDoubleSpinBox* f = field(QLatin1String(name))) f->setEnabled(!session_->isTransforming() && !l->positionLocked());
+}
+
+void PropertiesPanel::setTransformBox(const std::optional<QRectF>& box)
+{
+    const bool was = std::exchange(transformBox_, box.has_value());
+    if (!box) {
+        if (was) rebuild();
+        return;
+    }
+    const std::pair<const char*, double> values[] = {{"width", box->width()}, {"height", box->height()}, {"x", box->x()}, {"y", box->y()}};
+    for (const auto& [name, value] : values)
+        if (QDoubleSpinBox* f = field(QLatin1String(name))) {
+            f->setValue(value);
+            f->setEnabled(false);
+        }
+}
 
 AdjustDialog* PropertiesPanel::adjustmentEditor() const { return editor_; }
 
@@ -195,6 +222,7 @@ void PropertiesPanel::rebuild()
         if (l->adjustment) kindText = QString::fromStdString(l->name), iconName = adjustmentIcon(l->adjustment->kind);
         else if (l->shape) kindText = tr("Calque de forme"), iconName = QStringLiteral("shapes");
         else if (l->fill) kindText = tr("Calque de remplissage"), iconName = QStringLiteral("paint-bucket");
+        else if (l->frame) kindText = tr("Cadre"), iconName = QStringLiteral("image");
         else if (l->group) kindText = tr("Groupe"), iconName = QStringLiteral("folder");
         else if (l->text) kindText = tr("Calque de texte"), iconName = QStringLiteral("type");
         else if (l->smart) kindText = l->smart->linkedPath.empty() ? tr("Objet dynamique incorporé") : tr("Objet dynamique lié"), iconName = QStringLiteral("image");
@@ -260,12 +288,32 @@ void PropertiesPanel::documentBody(QVBoxLayout* v)
         sec->addWidget(new QLabel(tr("Résolution : %1 pixels/pouce").arg(QLocale().toString(d.resolution, 'g', 6))));
         auto* form = new QGridLayout;
         form->addWidget(new QLabel(tr("Mode")), 0, 0);
-        form->addWidget(combo({tr("Bitmap"), tr("Niveaux de gris"), tr("Bichromie"), tr("Couleurs indexées"), tr("Couleurs RVB"), tr("Couleurs CMJN"),
-                               tr("Couleurs Lab"), tr("Multicouche")},
-                              4, {4}),
-                        0, 1);
+        // Les deux listes lancent les commandes d'Image › Mode, grisées comme elles
+        const auto commandCombo = [&](const QStringList& names, const QStringList& ids, int current) {
+            QComboBox* c = combo(names, current, {});
+            auto* model = qobject_cast<QStandardItemModel*>(c->model());
+            for (int i = 0; i < ids.size(); ++i)
+                if (const QAction* a = commands_ ? commands_(QStringLiteral("image.mode.") + ids[i]) : nullptr; a && a->isEnabled()) model->item(i)->setEnabled(true);
+            connect(c, &QComboBox::activated, this, [this, ids, current](int i) {
+                if (i == current) return;
+                QTimer::singleShot(0, this, [this, id = ids[i]] { // la commande reconstruit le panneau : pas pendant le signal
+                    if (QAction* a = commands_(QStringLiteral("image.mode.") + id)) a->trigger();
+                    refresh();
+                });
+            });
+            return c;
+        };
+        constexpr img::ColorMode kModes[] = {img::ColorMode::Bitmap, img::ColorMode::Grayscale, img::ColorMode::Duotone, img::ColorMode::Indexed, img::ColorMode::Rgb, img::ColorMode::Cmyk, img::ColorMode::Lab, img::ColorMode::Multichannel};
+        const img::PixelFormat format = d.color.format;
+        QComboBox* mode = commandCombo({tr("Bitmap"), tr("Niveaux de gris"), tr("Bichromie"), tr("Couleurs indexées"), tr("Couleurs RVB"), tr("Couleurs CMJN"), tr("Couleurs Lab"), tr("Multicouche")},
+                                       {QStringLiteral("bitmap"), QStringLiteral("grayscale"), QStringLiteral("duotone"), QStringLiteral("indexedColor"), QStringLiteral("rgb"), QStringLiteral("cmyk"), QStringLiteral("lab"), QStringLiteral("multichannel")},
+                                       static_cast<int>(std::find(std::begin(kModes), std::end(kModes), format.mode) - std::begin(kModes)));
+        mode->setObjectName(QStringLiteral("docMode"));
+        form->addWidget(mode, 0, 1);
         form->addWidget(new QLabel(tr("Profondeur")), 1, 0);
-        form->addWidget(combo({tr("8 bits/couche"), tr("16 bits/couche"), tr("32 bits/couche")}, 0, {0}), 1, 1);
+        QComboBox* depth = commandCombo({tr("8 bits/couche"), tr("16 bits/couche"), tr("32 bits/couche")}, {QStringLiteral("bits8"), QStringLiteral("bits16"), QStringLiteral("bits32")}, static_cast<int>(format.sample));
+        depth->setObjectName(QStringLiteral("docDepth"));
+        form->addWidget(depth, 1, 1);
         form->addWidget(new QLabel(tr("Remplissage")), 2, 0);
         QComboBox* fill = combo({tr("Couleur d'arrière-plan")}, 0, {0});
         fill->setEnabled(false);
@@ -296,7 +344,7 @@ void PropertiesPanel::documentBody(QVBoxLayout* v)
 void PropertiesPanel::applyTransform(double nw, double nh, bool widthTyped)
 {
     Session* s = session_;
-    if (!s) return;
+    if (!s || s->isTransforming()) return;
     const img::Layer* l = s->doc().activeLayer();
     if (!l) return;
     const img::Rect b = img::contentBounds(*l);
@@ -442,6 +490,7 @@ void PropertiesPanel::layerBody(QVBoxLayout* v)
         file->setWordWrap(true);
         sec->addWidget(file);
     }
+    if (const int frame = img::frameOf(d, index); frame >= 0) frameSection(v, frame);
     // Transformer : L et H (liés), X et Y, en pixels
     const img::Rect b = img::contentBounds(l);
     if (!l.adjustment && !b.empty()) {
@@ -471,13 +520,13 @@ void PropertiesPanel::layerBody(QVBoxLayout* v)
         grid->addWidget(new QLabel(tr("Y")), 1, 3);
         grid->addWidget(y, 1, 4);
         sec->addLayout(grid);
-        const bool locked = l.positionLocked();
+        const bool locked = l.positionLocked() || session_->isTransforming();
         for (QDoubleSpinBox* f : {w, h, x, y}) f->setEnabled(!locked);
         connect(w, &QDoubleSpinBox::editingFinished, this, [this, w, h] { applyTransform(w->value(), h->value(), true); });
         connect(h, &QDoubleSpinBox::editingFinished, this, [this, w, h] { applyTransform(w->value(), h->value(), false); });
         const auto move = [this, x, y] {
             Session* ss = session_;
-            if (!ss || !ss->doc().activeLayer()) return;
+            if (!ss || ss->isTransforming() || !ss->doc().activeLayer()) return;
             const img::Rect now = img::contentBounds(*ss->doc().activeLayer());
             const int dx = static_cast<int>(std::lround(x->value())) - now.x, dy = static_cast<int>(std::lround(y->value())) - now.y;
             if (dx == 0 && dy == 0) return;
@@ -544,6 +593,50 @@ void PropertiesPanel::layerBody(QVBoxLayout* v)
             ++n;
         }
         sec->addLayout(grid);
+    }
+}
+
+void PropertiesPanel::frameSection(QVBoxLayout* v, int frame)
+{
+    const img::Document& d = session_->doc();
+    const auto cb = d.layer(frame).vmask ? d.layer(frame).vmask->path.controlBounds() : std::nullopt;
+    if (!cb) return;
+    const bool locked = img::frameLocked(d, frame), filled = img::frameContent(d, frame) >= 0;
+    QVBoxLayout* sec = section(v, tr("Cadre"));
+    auto* grid = new QGridLayout;
+    QDoubleSpinBox* f[4] = {lengthField(QStringLiteral("frameWidth"), (*cb)[2] - (*cb)[0], !locked), lengthField(QStringLiteral("frameHeight"), (*cb)[3] - (*cb)[1], !locked),
+                            lengthField(QStringLiteral("frameX"), (*cb)[0], !locked), lengthField(QStringLiteral("frameY"), (*cb)[1], !locked)};
+    const QString names[4] = {tr("L"), tr("H"), tr("X"), tr("Y")};
+    f[0]->setMinimum(1);
+    f[1]->setMinimum(1);
+    for (int i = 0; i < 4; ++i) {
+        grid->addWidget(new QLabel(names[i]), i / 2, i % 2 * 2);
+        grid->addWidget(f[i], i / 2, i % 2 * 2 + 1);
+        connect(f[i], &QDoubleSpinBox::valueChanged, this, [this, frame, i](double value) {
+            const img::Document& doc = session_->doc();
+            if (rebuilding_ || frame >= doc.layerCount() || !doc.layer(frame).frame) return;
+            std::array<double, 4> r = *doc.layer(frame).vmask->path.controlBounds();
+            if (i < 2) r[static_cast<size_t>(i) + 2] = r[static_cast<size_t>(i)] + value;
+            else {
+                const size_t k = static_cast<size_t>(i) - 2;
+                r[k + 2] += value - r[k];
+                r[k] = value;
+            }
+            session_->setFrameRect(frame, r);
+        });
+    }
+    sec->addLayout(grid);
+    commandButton(sec, "file.placeEmbedded", nullptr, filled ? tr("Remplacer l'image…") : tr("Importer une image…"));
+    if (!filled) return;
+    const std::pair<img::FrameFit, QString> fits[] = {{img::FrameFit::Fill, tr("Remplir le cadre proportionnellement")},
+                                                      {img::FrameFit::FrameToContent, tr("Adapter le cadre au contenu")},
+                                                      {img::FrameFit::Center, tr("Centrer le contenu dans le cadre")}};
+    for (const auto& [how, label] : fits) {
+        auto* b = new QPushButton(label);
+        b->setObjectName(QStringLiteral("frameFit%1").arg(int(how)));
+        b->setEnabled(!locked);
+        connect(b, &QPushButton::clicked, this, [this, frame, how = how] { session_->fitFrame(frame, how); });
+        sec->addWidget(b);
     }
 }
 
@@ -685,7 +778,7 @@ void PropertiesPanel::maskSliders(QVBoxLayout* sec, const QString& prefix, float
     for (int k = 0; k < 2; ++k) {
         const Row& r = rows[k];
         grid->addWidget(new QLabel(r.label), k, 0);
-        auto* slider = new QSlider(Qt::Horizontal);
+        auto* slider = new ScaledSlider(k == 1 ? TrackScale::Cube : TrackScale::Linear);
         slider->setObjectName(r.name);
         const double scale = r.decimals ? 10.0 : 1.0; // contour progressif : dixièmes de pixel
         slider->setRange(0, static_cast<int>(r.max * scale));

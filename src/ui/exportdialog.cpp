@@ -1,10 +1,12 @@
 #include "exportdialog.h"
 
+#include "core/artboard.h"
 #include "core/document.h"
 #include "core/geometry.h"
 #include "core/gif.h"
 #include "fileinfodialog.h"
 #include "icons.h"
+#include "imageio.h"
 #include "session.h"
 
 #include <QBuffer>
@@ -25,6 +27,7 @@
 #include <QLineEdit>
 #include <QLocale>
 #include <QMessageBox>
+#include <QMenu>
 #include <QPainter>
 #include <QPushButton>
 #include <QRadioButton>
@@ -42,7 +45,23 @@
 namespace {
 
 // Tailles de « Tout mettre à l'échelle », comme dans Photoshop
-const double kFactors[] = {0.25, 0.33, 0.5, 0.75, 1, 1.5, 2, 3, 4, 5};
+const double kFactors[] = {0.1, 0.25, 0.3, 0.33, 0.5, 0.75, 1, 1.25, 1.5, 2, 3};
+// Qualité JPG de 1 à 7 (6 par défaut) et la qualité de l'encodeur de chaque cran (PhotoCraft 17097270a4)
+constexpr int kJpgQuality[] = {20, 35, 50, 65, 75, 93, 100};
+// Une ancienne qualité sur 100 donne le cran le plus proche
+int jpgStep(int quality)
+{
+    if (quality <= 7) return std::max(quality, 1);
+    int best = 0;
+    for (int i = 1; i < 7; ++i)
+        if (std::abs(kJpgQuality[i] - quality) < std::abs(kJpgQuality[best] - quality)) best = i;
+    return best + 1;
+}
+
+constexpr int kMaxSide = 300000;
+int sideMin(int source) { return std::max(1, int(std::lround(source / 100.0))); }
+int sideMax(int source) { return int(std::clamp(std::floor(source * 75.0), 1.0, double(kMaxSide))); }
+bool roundedSize(double exact) { return std::abs(exact - std::round(exact)) > 1e-6; }
 
 QString factorText(double f) { return QLocale().toString(f, 'g', 3) + QStringLiteral("x"); }
 
@@ -61,10 +80,12 @@ img::Document documentOf(const QImage& image)
 ExportAsDialog::ExportAsDialog(QWidget* parent, Session* session, bool layer) : QDialog(parent), session_(session)
 {
     setWindowTitle(tr("Exporter sous"));
-    source_ = layer ? session->renderActiveLayer() : session->render();
-    base_ = layer && session->doc().activeLayer() ? QString::fromStdString(session->doc().activeLayer()->name)
-            : session->path().isEmpty()            ? session->title()
-                                                   : QFileInfo(session->path()).completeBaseName();
+    if (layer) assets_ = session->selectedAssets();
+    source_ = !layer ? session->render() : assets_.empty() ? QImage() : assets_.front().image;
+    if (const img::Rect r = img::artboardArea(session->doc()); !layer && !r.empty()) source_ = source_.copy(r.x, r.y, r.w, r.h);
+    base_ = !assets_.empty()            ? assets_.front().name
+            : session->path().isEmpty() ? session->title()
+                                        : QFileInfo(session->path()).completeBaseName();
     if (source_.isNull()) source_ = QImage(1, 1, QImage::Format_RGBA8888_Premultiplied), source_.fill(Qt::transparent);
     QSettings settings;
     auto* main = new QHBoxLayout(this);
@@ -114,12 +135,12 @@ ExportAsDialog::ExportAsDialog(QWidget* parent, Session* session, bool layer) : 
         QList<double> used;
         for (auto* c : findChildren<QComboBox*>(QStringLiteral("scaleSize"))) used << c->currentData().toDouble();
         double next = 2;
-        for (double f : {2.0, 3.0, 4.0, 5.0, 1.5, 0.75, 0.5, 0.33, 0.25})
+        for (double f : {0.5, 0.75, 0.25, 2.0, 0.33, 1.5, 0.1, 3.0, 1.25}) // ordre de Photoshop
             if (!used.contains(f)) {
                 next = f;
                 break;
             }
-        addRow(next, QStringLiteral("@") + factorText(next));
+        addRow(next, QStringLiteral("@%1x").arg(next));
     });
     left->addWidget(add, 0, Qt::AlignLeft);
     left->addStretch();
@@ -167,11 +188,10 @@ ExportAsDialog::ExportAsDialog(QWidget* parent, Session* session, bool layer) : 
     jpgLayout->setContentsMargins(0, 0, 0, 0);
     jpgLayout->addWidget(new QLabel(tr("Qualité :")));
     auto* slider = new QSlider(Qt::Horizontal);
-    slider->setRange(1, 100);
+    slider->setRange(1, 7);
     quality_ = new QSpinBox;
     quality_->setObjectName(QStringLiteral("exportQuality"));
-    quality_->setRange(1, 100);
-    quality_->setSuffix(QStringLiteral(" %"));
+    quality_->setRange(1, 7);
     connect(slider, &QSlider::valueChanged, quality_, &QSpinBox::setValue);
     connect(quality_, &QSpinBox::valueChanged, slider, &QSlider::setValue);
     jpgLayout->addWidget(slider, 1);
@@ -191,21 +211,45 @@ ExportAsDialog::ExportAsDialog(QWidget* parent, Session* session, bool layer) : 
     };
     width_ = spin(QStringLiteral("exportWidth"), 1, 300000, tr(" px"));
     height_ = spin(QStringLiteral("exportHeight"), 1, 300000, tr(" px"));
-    scale_ = spin(QStringLiteral("exportScale"), 1, 10000, QStringLiteral(" %"));
+    scale_ = new QDoubleSpinBox;
+    scale_->setObjectName(QStringLiteral("exportScale"));
+    scale_->setRange(1, 7500);
+    scale_->setDecimals(2);
+    scale_->setSuffix(QStringLiteral(" %"));
+    scale_->setKeyboardTracking(false);
     resample_ = new QComboBox;
     resample_->setObjectName(QStringLiteral("exportResample"));
-    resample_->addItem(tr("Bicubique automatique"), static_cast<int>(img::Resample::Bicubic));
-    resample_->addItem(tr("Conserver les détails (agrandissement)"), -1);
-    resample_->addItem(tr("Bicubique plus lisse (agrandissement)"), -1);
-    resample_->addItem(tr("Bicubique plus net (réduction)"), -1);
+    resample_->addItem(tr("Bicubique automatique"), static_cast<int>(img::Resample::BicubicAutomatic));
+    resample_->addItem(tr("Conserver les détails (agrandissement)"), static_cast<int>(img::Resample::PreserveDetails));
+    resample_->addItem(tr("Bicubique plus lisse (agrandissement)"), static_cast<int>(img::Resample::BicubicSmoother));
+    resample_->addItem(tr("Bicubique plus net (réduction)"), static_cast<int>(img::Resample::BicubicSharper));
     resample_->addItem(tr("Bicubique (dégradés plus lisses)"), static_cast<int>(img::Resample::Bicubic));
     resample_->addItem(tr("Au plus proche (contours nets)"), static_cast<int>(img::Resample::Nearest));
     resample_->addItem(tr("Bilinéaire"), static_cast<int>(img::Resample::Bilinear));
-    if (auto* model = qobject_cast<QStandardItemModel*>(resample_->model()))
-        for (int i : {1, 2, 3}) model->item(i)->setEnabled(false);
     sizeForm->addRow(tr("Largeur :"), width_);
     sizeForm->addRow(tr("Hauteur :"), height_);
-    sizeForm->addRow(tr("Echelle :"), scale_);
+    // Les tailles de la liste de Photoshop, et l'avertissement d'une taille arrondie ou bornée (PhotoCraft ccf5caeb88)
+    auto* scaleRow = new QHBoxLayout;
+    auto* presets = new QToolButton;
+    presets->setObjectName(QStringLiteral("exportScalePresets"));
+    presets->setToolTip(tr("Échelles prédéfinies"));
+    presets->setPopupMode(QToolButton::InstantPopup);
+    presets->setArrowType(Qt::DownArrow);
+    auto* presetMenu = new QMenu(presets);
+    for (int p : {10, 25, 33, 50, 75, 100, 125, 150, 200, 300, 400, 500})
+        presetMenu->addAction(QStringLiteral("%1 %").arg(p), this, [this, p] {
+            scale_->setValue(p);
+            if (scale_->value() != p) showSizeWarning(true);
+        });
+    presets->setMenu(presetMenu);
+    sizeWarning_ = new QLabel(QStringLiteral("⚠"));
+    sizeWarning_->setObjectName(QStringLiteral("exportSizeWarning"));
+    sizeWarning_->setStyleSheet(QStringLiteral("color:#e0a030;"));
+    sizeWarning_->setToolTip(tr("Cette taille n'a pas pu être tenue exactement : elle a été arrondie ou limitée. Pour une taille exacte, utilisez Taille de la zone de travail ou mettez le calque à l'échelle."));
+    scaleRow->addWidget(scale_, 1);
+    scaleRow->addWidget(presets);
+    scaleRow->addWidget(sizeWarning_);
+    sizeForm->addRow(tr("Echelle :"), scaleRow);
     sizeForm->addRow(tr("Rééchantillonnage :"), resample_);
     right->addWidget(size);
 
@@ -232,7 +276,7 @@ ExportAsDialog::ExportAsDialog(QWidget* parent, Session* session, bool layer) : 
     auto* color = new QGroupBox(tr("Espace colorimétrique"));
     auto* colorLayout = new QVBoxLayout(color);
     srgb_ = new QCheckBox(tr("Convertir en sRVB"));
-    srgb_->setChecked(true);
+    srgb_->setObjectName(QStringLiteral("exportSrgb"));
     embed_ = new QCheckBox(tr("Incorporer le profil colorimétrique"));
     embed_->setObjectName(QStringLiteral("exportEmbed"));
     colorLayout->addWidget(srgb_);
@@ -251,8 +295,9 @@ ExportAsDialog::ExportAsDialog(QWidget* parent, Session* session, bool layer) : 
     format_->setCurrentIndex(std::max(0, format_->findData(settings.value(QStringLiteral("exportAs/format"), QStringLiteral("png")))));
     transparency_->setChecked(settings.value(QStringLiteral("exportAs/transparency"), true).toBool());
     smaller_->setChecked(settings.value(QStringLiteral("exportAs/smaller"), false).toBool());
-    quality_->setValue(settings.value(QStringLiteral("exportAs/quality"), 90).toInt());
+    quality_->setValue(jpgStep(settings.value(QStringLiteral("exportAs/quality"), 6).toInt()));
     slider->setValue(quality_->value());
+    srgb_->setChecked(settings.value(QStringLiteral("exportAs/srgb"), true).toBool());
     embed_->setChecked(settings.value(QStringLiteral("exportAs/embed"), false).toBool());
     copyright_->setChecked(settings.value(QStringLiteral("exportAs/copyright"), false).toBool());
     resetAll();
@@ -263,7 +308,7 @@ ExportAsDialog::ExportAsDialog(QWidget* parent, Session* session, bool layer) : 
     connect(timer, &QTimer::timeout, this, &ExportAsDialog::updatePreview);
     const auto later = [timer] { timer->start(); };
     connect(format_, &QComboBox::currentIndexChanged, this, later);
-    for (QCheckBox* c : {transparency_, smaller_, embed_}) connect(c, &QCheckBox::toggled, this, later);
+    for (QCheckBox* c : {transparency_, smaller_, srgb_, embed_}) connect(c, &QCheckBox::toggled, this, later);
     connect(quality_, &QSpinBox::valueChanged, this, later);
     connect(resample_, &QComboBox::currentIndexChanged, this, later);
     connect(width_, &QSpinBox::valueChanged, this, [this, later] {
@@ -274,11 +319,14 @@ ExportAsDialog::ExportAsDialog(QWidget* parent, Session* session, bool layer) : 
         sizeEdited(false);
         later();
     });
-    connect(scale_, &QSpinBox::valueChanged, this, [this, later] {
+    connect(scale_, &QDoubleSpinBox::valueChanged, this, [this, later] {
         if (syncing_) return;
         syncing_ = true;
-        width_->setValue(std::max(1, int(std::lround(source_.width() * scale_->value() / 100.0))));
-        height_->setValue(std::max(1, int(std::lround(source_.height() * scale_->value() / 100.0))));
+        pixelSize_ = false;
+        const double w = source_.width() * scale_->value() / 100.0, h = source_.height() * scale_->value() / 100.0;
+        width_->setValue(std::max(1, int(std::lround(w))));
+        height_->setValue(std::max(1, int(std::lround(h))));
+        showSizeWarning(roundedSize(w) || roundedSize(h));
         canvasW_->setValue(width_->value());
         canvasH_->setValue(height_->value());
         syncing_ = false;
@@ -300,7 +348,7 @@ ExportAsDialog::ExportAsDialog(QWidget* parent, Session* session, bool layer) : 
                                                        : QFileInfo(session_->path()).path();
         const auto suffixes = findChildren<QLineEdit*>(QStringLiteral("scaleSuffix"));
         QString target;
-        if (suffixes.size() == 1) {
+        if (suffixes.size() == 1 && assets_.size() <= 1) {
             target = QFileDialog::getSaveFileName(this, tr("Exporter"), dir + QLatin1Char('/') + base + suffixes[0]->text() + QLatin1Char('.') + suffix(),
                                                   QStringLiteral("%1 (*.%2)").arg(format_->currentText(), suffix()));
         } else {
@@ -327,6 +375,12 @@ ExportAsDialog::ExportAsDialog(QWidget* parent, Session* session, bool layer) : 
 void ExportAsDialog::resetAll()
 {
     syncing_ = true;
+    pixelSize_ = false;
+    showSizeWarning(false);
+    // De 1 à 7500 % de l'image, et 300 000 pixels au plus
+    width_->setRange(sideMin(source_.width()), sideMax(source_.width()));
+    height_->setRange(sideMin(source_.height()), sideMax(source_.height()));
+    scale_->setMaximum(std::min(7500.0, std::floor(100.0 * kMaxSide / std::max(source_.width(), source_.height()))));
     width_->setValue(source_.width());
     height_->setValue(source_.height());
     scale_->setValue(100);
@@ -341,29 +395,42 @@ void ExportAsDialog::sizeEdited(bool fromWidth)
 {
     if (syncing_ || source_.isNull()) return;
     syncing_ = true;
+    pixelSize_ = true;
+    // Le côté saisi garde l'autre dans ses bornes : 100 × 10 000 prend au plus 3 000 px de large
+    QSpinBox* edited = fromWidth ? width_ : height_;
+    const int from = fromWidth ? source_.width() : source_.height(), other = fromWidth ? source_.height() : source_.width();
+    const int most = std::max(edited->minimum(), int(std::floor(double(sideMax(other)) * from / other)));
+    const bool limited = edited->value() > most;
+    if (limited) edited->setValue(most);
+    showSizeWarning(limited || roundedSize(double(other) * edited->value() / from));
     const double k = fromWidth ? double(width_->value()) / source_.width() : double(height_->value()) / source_.height();
     if (fromWidth) height_->setValue(std::max(1, int(std::lround(source_.height() * k))));
     else width_->setValue(std::max(1, int(std::lround(source_.width() * k))));
-    scale_->setValue(std::max(1, int(std::lround(k * 100))));
+    scale_->setValue(k * 100);
     canvasW_->setValue(width_->value());
     canvasH_->setValue(height_->value());
     syncing_ = false;
 }
 
+void ExportAsDialog::showSizeWarning(bool on) { sizeWarning_->setVisible(on); }
+
 QString ExportAsDialog::suffix() const { return format_->currentData().toString(); }
 
 // L'image à la taille demandée (× factor), posée au centre de la zone de travail ; sans transparence, sur du blanc
-QImage ExportAsDialog::rendered(double factor) const
+QImage ExportAsDialog::rendered(const QImage& source, double factor) const
 {
-    const int w = std::max(1, int(std::lround(width_->value() * factor))), h = std::max(1, int(std::lround(height_->value() * factor)));
-    const int cw = std::max(1, int(std::lround(canvasW_->value() * factor))), ch = std::max(1, int(std::lround(canvasH_->value() * factor)));
+    // Un autre calque de la sélection : sa propre taille à l'échelle, ou la taille saisie en pixels
+    const bool own = pixelSize_ || source.size() == source_.size();
+    const double iw = own ? width_->value() : std::lround(source.width() * scale_->value() / 100), ih = own ? height_->value() : std::lround(source.height() * scale_->value() / 100);
+    const bool follows = canvasW_->value() == width_->value() && canvasH_->value() == height_->value();
+    const int w = std::max(1, int(std::lround(iw * factor))), h = std::max(1, int(std::lround(ih * factor)));
+    const int cw = follows ? w : std::max(1, int(std::lround(canvasW_->value() * factor))), ch = follows ? h : std::max(1, int(std::lround(canvasH_->value() * factor)));
     QImage scaled;
-    if (w == source_.width() && h == source_.height()) {
-        scaled = source_.convertToFormat(QImage::Format_RGBA8888_Premultiplied);
+    if (w == source.width() && h == source.height()) {
+        scaled = source.convertToFormat(QImage::Format_RGBA8888_Premultiplied);
     } else {
-        img::Document d = documentOf(source_);
-        const int method = resample_->currentData().toInt();
-        img::resizeDocument(d, w, h, method < 0 ? img::Resample::Bicubic : static_cast<img::Resample>(method));
+        img::Document d = documentOf(source);
+        img::resizeDocument(d, w, h, static_cast<img::Resample>(resample_->currentData().toInt()));
         scaled = QImage(w, h, QImage::Format_RGBA8888_Premultiplied);
         scaled.fill(Qt::transparent);
         const img::Layer& l = d.layer(0);
@@ -389,6 +456,12 @@ QByteArray encodeExport(QImage image, const ExportEncoding& e, QImage* decoded)
         QPainter(&opaque).drawImage(0, 0, image);
         image = opaque;
     }
+    img::IccProfilePtr profile = e.profile;
+    if (profile && (e.srgb || (profile->space() == img::IccSpace::Gray && image.hasAlphaChannel()))) { // pas de gris avec transparence ici
+        imageio::convertToSrgb(image, profile);
+        profile = nullptr;
+    }
+    const bool gray = profile && profile->space() == img::IccSpace::Gray;
     QByteArray bytes;
     if (f == QLatin1String("gif")) {
         // 256 couleurs ; les pixels à moins de 50 % d'opacité prennent la couleur transparente
@@ -418,14 +491,18 @@ QByteArray encodeExport(QImage image, const ExportEncoding& e, QImage* decoded)
         buffer.open(QIODevice::WriteOnly);
         QImageWriter writer(&buffer, f == QLatin1String("jpg") ? "jpeg" : "png");
         if (f == QLatin1String("jpg")) {
-            image = image.convertToFormat(QImage::Format_RGB888);
+            image = image.convertToFormat(gray ? QImage::Format_Grayscale8 : QImage::Format_RGB888);
             writer.setQuality(e.quality);
         } else if (e.smaller) {
             image = image.convertToFormat(transparent ? QImage::Format_ARGB32 : QImage::Format_RGB32).convertToFormat(QImage::Format_Indexed8, Qt::DiffuseDither);
         } else {
-            image = image.convertToFormat(transparent ? QImage::Format_RGBA8888 : QImage::Format_RGB888);
+            image = image.convertToFormat(transparent ? QImage::Format_RGBA8888 : gray ? QImage::Format_Grayscale8 : QImage::Format_RGB888);
+            for (int y = 0; e.layer && transparent && y < image.height(); ++y)
+                for (uchar *p = image.scanLine(y), *end = p + image.width() * 4; p < end; p += 4)
+                    if (!p[3]) p[0] = p[1] = p[2] = 255;
         }
-        image.setColorSpace(e.embed ? QColorSpace(QColorSpace::SRgb) : QColorSpace());
+        image.setColorSpace(QColorSpace());
+        if (e.embed) imageio::tag(image, profile ? profile : img::IccProfile::builtin("srgb"));
         // Métadonnées : XMP dans un PNG, le copyright en commentaire dans un JPG
         const bool meta = !e.metadata.empty();
         if (meta && f != QLatin1String("png") && !e.metadata.copyright.empty())
@@ -456,16 +533,21 @@ QByteArray encodeExport(QImage image, const ExportEncoding& e, QImage* decoded)
     return bytes;
 }
 
-QByteArray ExportAsDialog::encoded(double factor, QImage* decoded) const
+QByteArray ExportAsDialog::encoded(double factor, QImage* decoded) const { return encodedFrom(source_, factor, decoded); }
+
+QByteArray ExportAsDialog::encodedFrom(const QImage& source, double factor, QImage* decoded) const
 {
     ExportEncoding e;
+    e.layer = !assets_.empty();
     e.format = suffix();
     e.transparency = transparency_->isChecked();
     e.smaller = smaller_->isChecked();
-    e.quality = quality_->value();
+    e.quality = kJpgQuality[std::clamp(quality_->value(), 1, 7) - 1];
     e.embed = embed_->isChecked();
+    e.srgb = srgb_->isChecked();
+    e.profile = imageio::shownProfile(session_->doc());
     if (copyright_->isChecked()) e.metadata = copyrightAndContact(session_->doc().info); // « Copyright et coordonnées »
-    return encodeExport(rendered(factor), e, decoded);
+    return encodeExport(rendered(source, factor), e, decoded);
 }
 
 void ExportAsDialog::updatePreview()
@@ -496,26 +578,30 @@ bool ExportAsDialog::exportTo(const QString& target, QString* error)
     settings.setValue(QStringLiteral("exportAs/smaller"), smaller_->isChecked());
     settings.setValue(QStringLiteral("exportAs/quality"), quality_->value());
     settings.setValue(QStringLiteral("exportAs/embed"), embed_->isChecked());
+    settings.setValue(QStringLiteral("exportAs/srgb"), srgb_->isChecked());
     settings.setValue(QStringLiteral("exportAs/copyright"), copyright_->isChecked());
     const auto sizes = findChildren<QComboBox*>(QStringLiteral("scaleSize"));
     const auto suffixes = findChildren<QLineEdit*>(QStringLiteral("scaleSuffix"));
-    const QString base = base_;
-    for (int i = 0; i < sizes.size(); ++i) {
-        QString path = target;
-        if (sizes.size() > 1) path = QDir(target).filePath(base + suffixes.value(i)->text() + QLatin1Char('.') + suffix());
-        else if (QFileInfo(path).suffix().isEmpty()) path += QLatin1Char('.') + suffix();
-        QFile out(path);
-        if (!out.open(QIODevice::WriteOnly) || out.write(encoded(sizes[i]->currentData().toDouble())) < 0) {
-            if (error) *error = tr("« %1 » n'a pas pu être écrit :\n%2").arg(QFileInfo(path).fileName(), out.errorString());
-            return false;
+    const std::vector<Session::LayerAsset> sources = assets_.empty() ? std::vector<Session::LayerAsset>{{base_, source_}} : assets_;
+    const bool folder = sizes.size() > 1 || sources.size() > 1;
+    for (const Session::LayerAsset& source : sources)
+        for (int i = 0; i < sizes.size(); ++i) {
+            QString path = target;
+            if (folder) path = QDir(target).filePath(source.name + suffixes.value(i)->text() + QLatin1Char('.') + suffix());
+            else if (QFileInfo(path).suffix().isEmpty()) path += QLatin1Char('.') + suffix();
+            if (folder && QFileInfo(path).isSymLink()) QFile::remove(path); // seul le dossier a été choisi : on n'écrit pas au bout d'un lien
+            QFile out(path);
+            if (!out.open(QIODevice::WriteOnly) || out.write(encodedFrom(source.image, sizes[i]->currentData().toDouble())) < 0) {
+                if (error) *error = tr("« %1 » n'a pas pu être écrit :\n%2").arg(QFileInfo(path).fileName(), out.errorString());
+                return false;
+            }
         }
-    }
     return true;
 }
 
 bool runExportAs(QWidget* parent, Session* session, bool layer)
 {
-    if (layer && session->renderActiveLayer().isNull()) {
+    if (layer && session->selectedAssets().empty()) {
         QMessageBox::warning(parent, QObject::tr("Exportation impossible"), QObject::tr("Le calque n'a aucun pixel visible."));
         return false;
     }
