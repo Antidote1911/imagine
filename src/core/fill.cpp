@@ -141,7 +141,7 @@ Rect paintRowsExact(Plane& layer, Rect area, const Mask& selection, const FillOp
             made[at] = whole;
             return;
         }
-        const std::shared_ptr<const NativePixels> old = nativeOf(layer.pixels.tile(tx, ty), *c);
+        const std::shared_ptr<const NativePixels> old = nativeOf(layer.pixels, tx, ty, *c);
         auto t = old ? std::make_shared<NativePixels>(*old) : std::make_shared<NativePixels>(c->format);
         std::vector<PaintColor> src(w);
         std::array<float, 5> px;

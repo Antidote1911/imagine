@@ -87,6 +87,10 @@
 #include "core/colorrange.h"
 #include "core/adjust.h"
 #include "core/exif.h"
+#include "core/autoalign.h"
+#include "core/direct.h"
+#include "core/focusstack.h"
+#include "core/panorama.h"
 #include "core/lens.h"
 #include "core/liquify.h"
 #include "core/proof.h"
@@ -8813,7 +8817,7 @@ static void testFlatImageFiles()
     CHECK(img::decodeTiff(img::encodeTiff(big, img::TiffCompression::Lzw), again, error) && again.px == big.px);
     // Couches alpha du document : des échantillons de plus
     img::FlatImage extra = flatSample(ColorMode::Rgb, SampleType::U16, true);
-    extra.extras.push_back({"Contour", std::vector<uint8_t>(extra.pixels(), 77)});
+    extra.extras.push_back({"Contour", std::vector<float>(extra.pixels(), 20001 / 65535.f)});
     CHECK(img::decodeTiff(img::encodeTiff(extra), again, error) && again.alpha && again.extras.size() == 1 && again.extras[0].a == extra.extras[0].a && again.px == extra.px);
 
     for (const ColorMode mode : {ColorMode::Rgb, ColorMode::Grayscale})
@@ -8878,7 +8882,7 @@ static void testFlatImageDocument()
             if (!f.format.plainRgb8()) CHECK(back.px == f.px); // un RVB 8 bits passe par l'image prémultipliée
         }
     img::FlatImage opaque = flatSample(ColorMode::Cmyk, SampleType::U16, false);
-    opaque.extras.push_back({{}, std::vector<uint8_t>(opaque.pixels(), 200)});
+    opaque.extras.push_back({{}, std::vector<float>(opaque.pixels(), 200 / 255.f)});
     img::Document d = img::documentFromFlat(opaque, "Arrière-plan", "Calque 0");
     CHECK(d.layer(0).background && d.channels.size() == 1 && d.channels[0].name == "Alpha 1" && d.channels[0].plane.value(5, 5) == 200);
     // CMJN vers un format qui ne le garde pas : sRVB étiqueté, aux valeurs du profil
@@ -10797,6 +10801,13 @@ void testPuppetWarp()
         CHECK(m.value(290, 260) < 20);  // le noir est arrivé
         CHECK(m.value(285, 195) > 235); // la place quittée redevient blanche
         CHECK(m.value(50, 50) == 255);  // hors du maillage, rien ne change
+        // En 16 bits, un gris fin reste le même gris une fois déplacé
+        img::LayerMask fine;
+        img::writeCoverage(fine.pixels, img::SampleType::U16, {240, 160, 80, 80}, std::vector<float>(6400, 12345 / 65535.f).data());
+        img::puppetWarpLayerMask(fine, solver.mesh(), deformed, solver.drawOrder({0, 0}, src), img::Resample::Bilinear);
+        float v = 0;
+        img::readMaskRow(fine, 285, 258, 1, &v);
+        CHECK(std::abs(v - 12345 / 65535.f) < 3.f / 65535);
     }
 }
 
@@ -12283,6 +12294,170 @@ static void testNativePixels()
     CHECK(px[0] == 4.5f && f.layer(0).pixels.pixel(1, 1).r == 255);
 }
 
+// Masques de fusion et couches alpha en 16 et 32 bits : les valeurs fines (hors des niveaux de 1/255) tiennent dans
+// l'affichage, les fichiers, la peinture, les déplacements et les conversions
+static void testCoverageDepth()
+{
+    using namespace img;
+    constexpr int w = 300, h = 40;
+    for (const SampleType sample : {SampleType::U16, SampleType::F32})
+        for (const uint8_t outside : {uint8_t{0}, uint8_t{255}}) {
+            const float eps = sample == SampleType::U16 ? 1.01f / 65535 : 1e-6f;
+            Document d(w, h);
+            d.addLayer("a");
+            d.layer(0).pixels.fillRect(d.bounds(), {255, 255, 255, 255});
+            convertDepth(d, sample, false, "Fond", "Fusion");
+            std::vector<float> ramp(static_cast<size_t>(w) * h);
+            for (size_t i = 0; i < ramp.size(); ++i) ramp[i] = (static_cast<float>(i) + 0.3f) / static_cast<float>(ramp.size());
+            d.layer(0).mask = LayerMask(outside);
+            writeCoverage(d.layer(0).mask->pixels, sample, d.bounds(), ramp.data());
+            AlphaChannel c;
+            c.name = "Alpha 1";
+            c.plane = *d.layer(0).mask;
+            AlphaChannel ink = c;
+            ink.name = "Or";
+            ink.spot = true;
+            d.channels = {c, ink};
+            const auto worst = [&](const LayerMask& m, int dx = 0) {
+                float gap = 0;
+                std::vector<float> row(w);
+                for (int y = 0; y < h; ++y) {
+                    readMaskRow(m, dx, y, w, row.data());
+                    for (int x = 0; x < w; ++x) gap = std::max(gap, std::abs(row[static_cast<size_t>(x)] - ramp[static_cast<size_t>(y * w + x)]));
+                }
+                return gap;
+            };
+            CHECK(worst(*d.layer(0).mask) <= eps);
+            // Fusion : l'alpha de l'image suit le masque exact
+            std::vector<float> merged(static_cast<size_t>(w) * h * 4);
+            d.compositeNative(d.bounds(), merged.data());
+            float gap = 0;
+            for (size_t i = 0; i < ramp.size(); ++i) gap = std::max(gap, std::abs(merged[i * 4 + 3] - ramp[i]));
+            CHECK(gap < 2e-5f);
+            // Fichiers .imagine et PSD
+            Document back;
+            std::string why;
+            const auto bytes = encodeDocument(d);
+            CHECK(decodeDocument(bytes.data(), bytes.size(), back, why));
+            CHECK(back.layer(0).mask && worst(*back.layer(0).mask) <= eps && worst(back.channels[0].plane) <= eps && back.layer(0).mask->outside() == outside);
+            const Document psd = openPsd(savePsd(d));
+            CHECK(psd.layer(0).mask && worst(*psd.layer(0).mask) <= eps);
+            CHECK(psd.channels.size() == 2 && worst(psd.channels[0].plane) <= eps && worst(psd.channels[1].plane) <= eps);
+            // Peinture en 8 bits puis settle : les autres pixels gardent leur valeur
+            Document p = d;
+            const std::vector<Layer> before = p.layers();
+            const uint8_t gray[4] = {100, 100, 100, 255};
+            p.layer(0).mask->pixels.writeRect({5, 5, 1, 1}, gray, 4);
+            p.channels[0].plane.pixels.writeRect({5, 5, 1, 1}, gray, 4);
+            settle(p, &before, &d.channels);
+            float v[3];
+            for (const LayerMask* m : {&*p.layer(0).mask, &p.channels[0].plane}) {
+                readMaskRow(*m, 4, 5, 3, v);
+                CHECK(std::abs(v[0] - ramp[5 * w + 4]) <= eps && std::abs(v[1] - 100 / 255.f) <= eps && std::abs(v[2] - ramp[5 * w + 6]) <= eps);
+            }
+            // Un remplissage à 50 % se fait sur les valeurs mêmes
+            FillOptions half;
+            half.opacity = 0.5f;
+            fillColor(*p.layer(0).mask, {0, 10, w, 1}, {255, 255, 255, 255}, {}, half);
+            readMaskRow(*p.layer(0).mask, 7, 10, 1, v);
+            CHECK(std::abs(v[0] - (ramp[10 * w + 7] + 1) / 2) < 2 * eps + 1e-6f);
+            // et un gris moyen posé hors des tuiles ne dérive pas (pas de gamma, pas de lumière linéaire)
+            fillColor(*p.layer(0).mask, {600, 0, 8, 8}, {128, 128, 128, 255}, {}, {});
+            readMaskRow(*p.layer(0).mask, 607, 3, 2, v);
+            CHECK(std::abs(v[0] - 128 / 255.f) <= eps && v[1] == outside / 255.f);
+            // Pinceau : le bord d'une tuile absente part de la valeur hors masque
+            BrushSettings round;
+            round.size = 9;
+            round.hardness = 1;
+            BrushStroke stroke(*p.layer(0).mask, round, {64, 64, 64, 255}, false, {590, 20, 40, 18});
+            stroke.begin(610, 30, 1);
+            readMaskRow(*p.layer(0).mask, 610, 30, 1, v);
+            CHECK(std::abs(v[0] - 64 / 255.f) < 0.005f);
+            readMaskRow(*p.layer(0).mask, 620, 30, 1, v);
+            CHECK(v[0] == outside / 255.f);
+            // Déplacement par une transformation d'un nombre entier de pixels
+            LayerMask moved = *d.layer(0).mask;
+            transformMask(moved, Affine::translation(13, 0), Resample::Bicubic);
+            CHECK(worst(moved, 13) <= 2 * eps);
+            // Retournements
+            Document turned = d;
+            turnDocument(turned, Turn::FlipHorizontal);
+            turnDocument(turned, Turn::FlipHorizontal);
+            CHECK(worst(*turned.layer(0).mask) <= eps && worst(turned.channels[0].plane) <= eps);
+            // Appliquer le masque : il devient l'alpha ; « D'après la transparence » : l'inverse
+            Document applied = d;
+            applyLayerMask(applied.layer(0));
+            float px[4];
+            readNative(applied.layer(0).pixels, applied.color, {50, 20, 1, 1}, px);
+            CHECK(!applied.layer(0).mask && std::abs(px[3] - ramp[20 * w + 50]) <= 2 * eps);
+            CHECK(worst(maskFromTransparency(applied.layer(0))) <= 3 * eps);
+            // D'une profondeur à l'autre
+            Document other = d;
+            const SampleType to = sample == SampleType::U16 ? SampleType::F32 : SampleType::U16;
+            convertDepth(other, to, false, "Fond", "Fusion");
+            CHECK(worst(*other.layer(0).mask) <= 1.01f / 65535 && worst(other.channels[0].plane) <= 1.01f / 65535);
+            CHECK(other.channels[0].plane.pixels.color() == coverageColor(to));
+            convertDepth(other, SampleType::U8, false, "Fond", "Fusion");
+            CHECK(worst(*other.layer(0).mask) <= 0.501f / 255 && !other.layer(0).mask->pixels.color() && !other.channels[0].plane.pixels.tile(0, 0)->native);
+            // Historique
+            History hist;
+            hist.reset(d, "a");
+            Document e = d;
+            convertDepth(e, SampleType::U8, false, "Fond", "Fusion");
+            hist.push(e, "b");
+            hist.undo(e);
+            CHECK(worst(*e.layer(0).mask) <= eps && worst(e.channels[0].plane) <= eps);
+            // Image › Appliquer une image et Opérations lisent et écrivent les valeurs mêmes
+            CHECK(std::abs(grayPlane(d, 0, kSourceMask, false)[777] - ramp[777]) <= eps);
+            LayerMask target(0);
+            writeCoverage(target.pixels, sample, d.bounds(), std::vector<float>(ramp.size(), 1.f).data());
+            std::vector<std::array<float, 3>> source(ramp.size());
+            for (size_t i = 0; i < source.size(); ++i) source[i].fill(ramp[i]);
+            applyImage(target, d.bounds(), {}, source, w, ApplyBlend{}, 1, true, nullptr, true);
+            CHECK(worst(target) <= eps);
+        }
+    // Un écart trop faible pour 8 bits n'est pas effacé, ni oublié dans un PSD
+    LayerMask faint(255);
+    const std::vector<float> nearly(16, 0.9995f);
+    writeCoverage(faint.pixels, SampleType::U16, {3, 3, 4, 4}, nearly.data());
+    CHECK(!faint.pixels.tiles().empty());
+    const std::vector<float> white(16, 1.f);
+    writeCoverage(faint.pixels, SampleType::U16, {3, 3, 4, 4}, white.data());
+    CHECK(faint.pixels.tiles().empty());
+    // TIFF 16 bits : la couche alpha garde ses valeurs, aller et retour
+    Document t(20, 10);
+    t.addLayer("a");
+    t.layer(0).pixels.fillRect(t.bounds(), {10, 20, 30, 255});
+    convertDepth(t, SampleType::U16, false, "Fond", "Fusion");
+    AlphaChannel a;
+    a.name = "Alpha 1";
+    const std::vector<float> flat(200, 12345 / 65535.f);
+    writeCoverage(a.plane.pixels, SampleType::U16, t.bounds(), flat.data());
+    t.channels = {a};
+    FileTraits tiff;
+    tiff.deep16 = true;
+    FlatImage file;
+    std::string why;
+    CHECK(decodeTiff(encodeTiff(forFile(t, tiff)), file, why) && file.extras.size() == 1 && std::abs(file.extras[0].a[7] - 12345 / 65535.f) < 1e-6f);
+    float v = 0;
+    readMaskRow(documentFromFlat(file, "Fond", "Calque 0").channels[0].plane, 5, 5, 1, &v);
+    CHECK(std::abs(v - 12345 / 65535.f) < 1e-6f);
+    // Multicouche et retour : les encres gardent les 16 bits
+    Document inks(64, 64);
+    inks.addLayer("a");
+    convertDepth(inks, SampleType::U16, false, "Fond", "Fusion");
+    std::vector<float> rgb(64 * 64 * 4, 1.f);
+    for (size_t i = 0; i < 64 * 64; ++i) rgb[i * 4] = rgb[i * 4 + 1] = rgb[i * 4 + 2] = static_cast<float>(i) / 4096.f;
+    writeNative(inks.layer(0).pixels, inks.color, inks.bounds(), rgb.data());
+    convertToMultichannel(inks, {"Cyan", "Magenta", "Jaune", "Noir", "Alpha"}, "Fond");
+    readMaskRow(inks.channels[0].plane, 21, 10, 1, &v);
+    CHECK(std::abs(v - (1 - 661 / 4096.f)) < 2e-5f);
+    convertMode(inks, ColorMode::Rgb, false, "Fond");
+    float px[4];
+    readNative(inks.layer(0).pixels, inks.color, {21, 10, 1, 1}, px);
+    CHECK(std::abs(px[0] - 661 / 4096.f) < 4e-5f);
+}
+
 // compositeNative, compositeChannels, layerNative : les règles du compositeur sur les valeurs exactes
 static void testCompositeNative()
 {
@@ -12573,6 +12748,399 @@ static void testExactPaint()
     CHECK(near(back[1], .9f) && tile.pixel(5, 6) == shown);
 }
 
+// ---------------------------------------------------------------- alignement, panorama, fusion
+
+namespace {
+// Une scène de taches sur un dégradé : assez de détails pour y trouver des points
+std::vector<float> patchScene(int w, int h, uint64_t seed)
+{
+    img::pano::Random rng{seed};
+    std::vector<float> out(size_t(w) * size_t(h));
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) out[size_t(y) * size_t(w) + size_t(x)] = 0.25f + 0.2f * float(x) / float(w);
+    for (int n = std::max(40, w * h / 900); n-- > 0;) {
+        const double cx = double(rng.below(size_t(w))), cy = double(rng.below(size_t(h))), r = 3.0 + double(rng.below(9));
+        const float v = float(rng.below(1000)) / 1000.f;
+        const bool square = rng.below(2) == 0;
+        for (int y = std::max(0, int(cy - r)); y < std::min(h, int(cy + r) + 2); ++y)
+            for (int x = std::max(0, int(cx - r)); x < std::min(w, int(cx + r) + 2); ++x) {
+                const double dx = x - cx, dy = y - cy;
+                if (square ? std::abs(dx) < r && std::abs(dy) < r * 0.6 : std::hypot(dx, dy) < r) out[size_t(y) * size_t(w) + size_t(x)] = v;
+            }
+    }
+    return out;
+}
+// Vue w × h de la scène : map donne le point de la scène que montre un pixel
+template <class F> img::pano::Gray viewOf(const std::vector<float>& scene, int sw, int sh, int w, int h, F map)
+{
+    img::pano::Gray g{w, h, std::vector<float>(size_t(w) * size_t(h)), {}};
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) {
+            const auto [sx, sy] = map(double(x), double(y));
+            if (sx < 0 || sy < 0 || sx > sw - 1 || sy > sh - 1) continue;
+            const int x0 = int(sx), y0 = int(sy), x1 = std::min(x0 + 1, sw - 1), y1 = std::min(y0 + 1, sh - 1);
+            const float tx = float(sx - x0), ty = float(sy - y0);
+            const auto at = [&](int px, int py) { return scene[size_t(py) * size_t(sw) + size_t(px)]; };
+            g.luma[size_t(y) * size_t(w) + size_t(x)] = (at(x0, y0) * (1 - tx) + at(x1, y0) * tx) * (1 - ty) + (at(x0, y1) * (1 - tx) + at(x1, y1) * tx) * ty;
+        }
+    return g;
+}
+// Calque opaque gris d'après la scène : le pixel (x, y) du document prend le point (x + ox, y + oy) ; r : ce qu'il couvre
+void paintScene(img::Layer& l, const std::vector<float>& scene, int sw, img::Rect r, int ox, int oy, float gain = 1)
+{
+    std::vector<uint8_t> row(size_t(r.w) * 4, 255);
+    for (int y = 0; y < r.h; ++y) {
+        for (int x = 0; x < r.w; ++x) {
+            const float v = scene[size_t(r.y + y + oy) * size_t(sw) + size_t(r.x + x + ox)] * gain;
+            for (int c = 0; c < 3; ++c) row[size_t(x) * 4 + size_t(c)] = uint8_t(std::lround(std::clamp(v, 0.f, 1.f) * 255));
+        }
+        l.pixels.writeRect({r.x - l.x, r.y + y - l.y, r.w, 1}, row.data(), std::ptrdiff_t(row.size()));
+    }
+}
+} // namespace
+
+void testPanorama()
+{
+    using namespace img::pano;
+    const int sw = 640, sh = 300, w = 260, h = 220;
+    const std::vector<float> scene = patchScene(sw, sh, 3);
+    // Trois vues décalées, retrouvées au pixel près dans chaque projection plane
+    const std::array<std::pair<double, double>, 3> offs{{{20, 30}, {190, 40}, {360, 25}}};
+    std::vector<Features> feats;
+    for (const auto& o : offs) feats.push_back(detect(viewOf(scene, sw, sh, w, h, [&](double x, double y) { return std::pair{x + o.first, y + o.second}; }), 700));
+    const auto matches = matchPairs(feats);
+    CHECK(matches.size() >= 2);
+    for (const Layout layout : {Layout::Reposition, Layout::Collage, Layout::Perspective, Layout::Auto}) {
+        AlignOptions o;
+        o.layout = layout;
+        o.reference = 1;
+        const auto a = align(feats, matches, o);
+        CHECK(a && a->reference == 1 && a->rms < 1);
+        if (!a) continue;
+        CHECK(a->layout == (layout == Layout::Auto ? Layout::Perspective : layout));
+        for (size_t i = 0; i < 3; ++i) {
+            CHECK(a->placements[i].has_value());
+            if (!a->placements[i]) continue;
+            const auto [u, v] = a->placements[i]->forward(50, 60);
+            CHECK(std::abs(u - (50 + offs[i].first - offs[1].first)) < 1 && std::abs(v - (60 + offs[i].second - offs[1].second)) < 1);
+        }
+    }
+    // Une vue en perspective
+    const img::Homography q{{1.05, 0.03, 180, -0.02, 1, 35, 0.0001, -0.00005, 1}};
+    const std::vector<Features> two{feats[0], detect(viewOf(scene, sw, sh, w, h, [&](double x, double y) { return q.apply(x, y); }), 700)};
+    AlignOptions o;
+    o.layout = Layout::Perspective;
+    o.reference = 0;
+    const auto p = align(two, matchPairs(two), o);
+    CHECK(p && p->placements[1]);
+    if (p && p->placements[1])
+        for (const auto& [x, y] : {std::pair{20., 30.}, {70., 180.}, {40., 100.}}) {
+            const auto [sx, sy] = q.apply(x, y);
+            const auto [u, v] = p->placements[1]->forward(x, y);
+            CHECK(std::abs(u - (sx - 20)) < 1.5 && std::abs(v - (sy - 30)) < 1.5);
+        }
+    // Un appareil qui tourne de 25° : la focale se retrouve, et la projection cylindrique place les vues
+    const double f = 300, turn = 25 * std::numbers::pi / 180;
+    const std::vector<float> wide = patchScene(1400, 500, 9);
+    std::vector<Features> pans;
+    for (int k = -1; k <= 1; ++k)
+        pans.push_back(detect(viewOf(wide, 1400, 500, 320, 240, [&](double x, double y) {
+            const double dx = x - 160, dy = y - 120;
+            return std::pair{700 + f * (std::atan2(dx, f) + k * turn), 250 + f * dy / std::hypot(dx, f)};
+        }), 700));
+    o.layout = Layout::Cylindrical;
+    o.reference = 1;
+    const auto c = align(pans, matchPairs(pans), o);
+    CHECK(c && std::abs(c->focal - f) / f < 0.1 && c->rms < 1.5);
+    if (c && c->placements[2]) CHECK(std::abs(c->placements[2]->forward(160, 120).first - (160 + c->focal * turn)) < 4);
+    // Aller et retour dans les trois projections, distorsion comprise
+    for (const Projection pr : {Projection::Plane, Projection::Cylinder, Projection::Sphere}) {
+        const Placement pl{pr, 400, {200, 150}, 0.05, {{0.98, -0.1, 30, 0.1, 0.98, -12, 0, 0, 1}}};
+        const auto [u, v] = pl.forward(123, 280);
+        const auto back = Inverse(pl)(u, v);
+        CHECK(back && std::abs((*back)[0] - 123) < 1e-6 && std::abs((*back)[1] - 280) < 1e-6);
+        const auto [u2, v2] = pl.scaled(2).forward(246, 560);
+        CHECK(std::abs(u2 - 2 * u) < 1e-6 && std::abs(v2 - 2 * v) < 1e-6);
+    }
+    // Sans rapport : aucune paire
+    const std::vector<Features> strangers{feats[0], detect(viewOf(patchScene(sw, sh, 77), sw, sh, w, h, [](double x, double y) { return std::pair{x, y}; }), 700)};
+    CHECK(matchPairs(strangers).empty());
+    // Gain d'exposition : la seconde image, 30 % plus claire, est ramenée à la première
+    std::vector<Region> regions(2);
+    for (int i = 0; i < 2; ++i) {
+        Region& r = regions[size_t(i)];
+        r = {i * 60, 0, 120, 80, 3, {}, std::vector<float>(120 * 80, 1.f)};
+        for (int y = 0; y < 80; ++y)
+            for (int x = 0; x < 120; ++x)
+                for (int k = 0; k < 3; ++k) r.px.push_back((0.3f + 0.1f * float((x + r.x0) % 17) / 17.f) * (i ? 1.3f : 1.f));
+    }
+    const Photometric photo = photometric(regions, nullptr, true, false);
+    CHECK(std::abs(photo.gains[1][0] / photo.gains[0][0] - 1.3f) < 0.03f);
+    // Raccord : deux images qui se recouvrent de moitié gardent chacune leur côté
+    std::vector<std::vector<float>> luma(2, std::vector<float>(30 * 10, 0.5f));
+    std::vector<std::vector<uint8_t>> cover(2, std::vector<uint8_t>(30 * 10));
+    for (int i = 0; i < 300; ++i) cover[0][size_t(i)] = i % 30 < 20, cover[1][size_t(i)] = i % 30 >= 10;
+    const std::vector<int> labels = seamLabels(30, 10, luma, cover, {0, 1});
+    for (int y = 0; y < 10; ++y) CHECK(labels[size_t(y) * 30] == 0 && labels[size_t(y) * 30 + 29] == 1);
+    // Fusion multibande : deux aplats égaux rendent le même aplat, sans trou
+    for (Region& r : regions) std::fill(r.px.begin(), r.px.end(), 0.4f);
+    std::vector<std::vector<float>> weights(2, std::vector<float>(120 * 80));
+    for (int i = 0; i < 120 * 80; ++i) weights[0][size_t(i)] = i % 120 < 90, weights[1][size_t(i)] = i % 120 >= 30;
+    const auto [px, cov] = multiband(180, 80, regions, weights, blendLevels(180, 80));
+    CHECK(std::ranges::all_of(px, [](float v) { return std::abs(v - 0.4f) < 1e-3f; }) && std::ranges::all_of(cov, [](float v) { return v == 1.f; }));
+}
+
+void testDirectAndFocusStack()
+{
+    using namespace img::pano;
+    // Décalage, échelle et exposition d'une même vue presque superposée
+    const int sw = 420, sh = 340;
+    const std::vector<float> scene = patchScene(sw, sh, 5);
+    const Gray ref = viewOf(scene, sw, sh, 360, 280, [](double x, double y) { return std::pair{x + 30, y + 30}; });
+    Gray moved = viewOf(scene, sw, sh, 360, 280, [](double x, double y) { return std::pair{(x - 180) * 1.01 + 180 + 33.5, (y - 140) * 1.01 + 140 + 28}; });
+    for (float& v : moved.luma) v = v * 0.8f + 0.05f;
+    const Registration r = registerDirect(ref, moved, Motion::Similarity, {});
+    CHECK(r.correlation > 0.95);
+    const auto [u, v] = r.pose.matrix(360, 280).apply(180, 140);
+    CHECK(std::abs(u - 183.5) < 0.5 && std::abs(v - 138) < 0.5 && std::abs(r.pose.v[2] - 1.01) < 0.004);
+    // Deux mises au point : la gauche nette dans l'une, la droite dans l'autre ; la fusion retrouve la scène
+    const int w = 200, h = 160;
+    Gray sharp = viewOf(scene, sw, sh, w, h, [](double x, double y) { return std::pair{x + 50, y + 50}; });
+    for (int i = 0; i < w * h; ++i) sharp.luma[size_t(i)] = sharp.luma[size_t(i)] * 0.8f + ((i % w * 7 + i / w * 13) % 5 == 0 ? 0.1f : 0.f); // du grain partout
+    std::vector<float> soft(sharp.luma.size());
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) {
+            float s = 0;
+            for (int dy = -4; dy <= 4; ++dy)
+                for (int dx = -4; dx <= 4; ++dx) s += sharp.luma[size_t(std::clamp(y + dy, 0, h - 1)) * size_t(w) + size_t(std::clamp(x + dx, 0, w - 1))];
+            soft[size_t(y) * size_t(w) + size_t(x)] = s / 81;
+        }
+    std::vector<std::vector<float>> im(2, sharp.luma);
+    for (size_t i = 0; i < soft.size(); ++i) im[i % size_t(w) < size_t(w) / 2 ? 1 : 0][i] = soft[i];
+    const std::vector<std::vector<float>> alpha(2, std::vector<float>(soft.size(), 1.f));
+    const auto weights = img::stackWeights(w, h, im, alpha);
+    double left = 0, right = 0, error = 0, softError = 0;
+    const std::vector<float> fused = img::fuseStack(w, h, 1, im, im, alpha);
+    for (size_t i = 0; i < soft.size(); ++i) {
+        (i % size_t(w) < size_t(w) / 2 ? left : right) += double(weights[i % size_t(w) < size_t(w) / 2 ? 0 : 1][i]);
+        CHECK(weights[0][i] + weights[1][i] == 1.f);
+        error += std::abs(fused[i] - sharp.luma[i]);
+        softError += std::abs(soft[i] - sharp.luma[i]);
+    }
+    CHECK(left > 0.9 * double(soft.size()) / 2 && right > 0.9 * double(soft.size()) / 2);
+    CHECK(error < 0.15 * softError);
+    // Une petite image n'a pas de pyramide
+    CHECK(img::fuseStack(8, 8, 1, {std::vector<float>(64, 0.5f), std::vector<float>(64, 0.5f)}, {std::vector<float>(64, 0.5f), std::vector<float>(64, 0.5f)},
+                         {std::vector<float>(64, 1.f), std::vector<float>(64, 1.f)})[10] == 0.5f);
+}
+
+void testAutoAlign()
+{
+    const int sw = 640, sh = 400;
+    const std::vector<float> scene = patchScene(sw, sh, 11);
+    // Deux calques plein cadre, le second montre la scène décalée de (90, 12)
+    const auto make = [&] {
+        img::Document d(300, 240);
+        d.addLayer("bas");
+        paintScene(d.layer(0), scene, sw, d.bounds(), 40, 50);
+        d.addLayer("haut");
+        paintScene(d.layer(1), scene, sw, d.bounds(), 130, 62);
+        d.setLayerSelected(0, true);
+        return d;
+    };
+    const auto matches = [&](const img::Document& d, int ox, int oy) { // chaque calque montre la scène à cette place
+        int wrong = 0;
+        for (int i = 0; i < d.layerCount(); ++i)
+            for (int y = 5; y < d.height() - 5; y += 7)
+                for (int x = 5; x < d.width() - 5; x += 7) {
+                    const img::Rgba8 c = d.layer(i).pixelAt(x, y);
+                    if (c.a == 255) wrong += std::abs(int(c.r) - int(std::lround(scene[size_t(y + oy) * size_t(sw) + size_t(x + ox)] * 255))) > 60;
+                }
+        return wrong;
+    };
+    img::AutoAlignOptions o;
+    for (const auto layout : {img::pano::Layout::Reposition, img::pano::Layout::Collage, img::pano::Layout::Perspective, img::pano::Layout::Auto}) {
+        img::Document d = make();
+        o.layout = layout;
+        const auto r = img::autoAlignLayers(d, o, "Calque 0");
+        CHECK(r.ok() && r.unplaced == 0);
+        // Le calque du bas reste en (0, 0) ; la zone de travail s'agrandit jusqu'au bord de l'autre
+        CHECK(std::abs(d.width() - 390) <= 1 && std::abs(d.height() - 252) <= 1);
+        CHECK(matches(d, 40, 50) < 40);
+        CHECK(d.layer(0).pixelAt(299, 239).a == 255 && d.layer(0).pixelAt(301, 100).a == 0 && d.layer(1).pixelAt(95, 20).a == 255);
+    }
+    // La référence est le calque verrouillé ; celui du bas part vers la gauche et tout est ramené en (0, 0), sauf elle
+    o.layout = img::pano::Layout::Reposition;
+    img::Document locked = make();
+    locked.layer(1).locks = img::LockPosition;
+    CHECK(img::autoAlignLayers(locked, o, "Calque 0").ok());
+    CHECK(locked.width() == 300 && locked.height() == 240 && img::contentBounds(locked.layer(1)) == (img::Rect{0, 0, 300, 240}));
+    CHECK(std::abs(img::contentBounds(locked.layer(0)).x + 90) <= 1);
+    // Deux calques verrouillés : refusé, rien ne change
+    locked = make();
+    locked.layer(0).locks = locked.layer(1).locks = img::LockAll;
+    const auto refused = img::autoAlignLayers(locked, o, "Calque 0");
+    CHECK(refused.error == img::AutoAlignResult::Error::Locked && refused.layer == "haut" && img::contentBounds(locked.layer(1)) == locked.bounds());
+    // L'arrière-plan est la référence, et devient « Calque 0 » parce que la zone de travail s'agrandit ; un calque non
+    // sélectionné suit l'origine
+    img::Document bg = make();
+    bg.layer(0).background = true;
+    bg.layer(0).name = "Arrière-plan";
+    bg.addLayer("autre");
+    bg.layer(2).pixels.fillRect({10, 10, 5, 5}, {255, 0, 0, 255});
+    bg.setActive(1);
+    bg.setLayerSelected(0, true);
+    CHECK(img::autoAlignLayers(bg, o, "Calque 0").ok());
+    CHECK(!bg.hasBackground() && bg.layer(0).name == "Calque 0" && bg.layer(2).pixelAt(12, 12).r == 255);
+    // Un masque suit son calque
+    img::Document masked = make();
+    masked.layer(1).mask.emplace(uint8_t(255));
+    masked.layer(1).mask->pixels.fillRect({100, 100, 40, 40}, {0, 0, 0, 255});
+    CHECK(img::autoAlignLayers(masked, o, "Calque 0").ok());
+    CHECK(masked.layer(1).mask->value(210, 132) == 0 && masked.layer(1).mask->value(120, 112) == 255);
+    // Cylindrique : tous les calques sont reprojetés
+    img::Document cyl = make();
+    o.layout = img::pano::Layout::Cylindrical;
+    CHECK(img::autoAlignLayers(cyl, o, "Calque 0").ok() && cyl.layer(0).pixelAt(150, 120).a == 255);
+    // Presque superposés et flous : par intensité
+    img::Document bracket(200, 160);
+    const auto smooth = [](double x, double y) { return 0.5 + 0.2 * std::sin(x / 23) * std::cos(y / 19) + 0.2 * std::sin((x + y) / 31); };
+    for (int k = 0; k < 2; ++k) {
+        bracket.addLayer(k ? "b" : "a");
+        std::vector<float> px(200 * 160);
+        for (int y = 0; y < 160; ++y)
+            for (int x = 0; x < 200; ++x) px[size_t(y) * 200 + size_t(x)] = float(smooth(x + 3 * k, y - 2 * k));
+        paintScene(bracket.layer(k), px, 200, bracket.bounds(), 0, 0);
+    }
+    bracket.setLayerSelected(0, true);
+    o.layout = img::pano::Layout::Auto;
+    CHECK(img::autoAlignLayers(bracket, o, "Calque 0").ok());
+    const img::Rect moved = img::contentBounds(bracket.layer(1));
+    CHECK(std::abs(moved.x - 3) <= 1 && std::abs(moved.y) <= 1 && bracket.width() >= 202);
+    // Sans rapport
+    img::Document strangers(300, 240);
+    strangers.addLayer("a");
+    paintScene(strangers.layer(0), scene, sw, strangers.bounds(), 0, 0);
+    strangers.addLayer("b");
+    paintScene(strangers.layer(1), patchScene(300, 240, 99), 300, strangers.bounds(), 0, 0);
+    strangers.setLayerSelected(0, true);
+    CHECK(img::autoAlignLayers(strangers, o, "Calque 0").error == img::AutoAlignResult::Error::NoDetail);
+    strangers.setActive(0);
+    CHECK(img::autoAlignLayers(strangers, o, "Calque 0").error == img::AutoAlignResult::Error::TooFew);
+}
+
+void testAutoBlend()
+{
+    const int sw = 400, sh = 300;
+    const std::vector<float> scene = patchScene(sw, sh, 21);
+    // Gauche (0 à 240) et droite (160 à 400), la seconde plus claire
+    const auto make = [&](float gain = 1) {
+        img::Document d(sw, sh);
+        d.addLayer("gauche");
+        paintScene(d.layer(0), scene, sw, {0, 0, 240, sh}, 0, 0);
+        d.addLayer("droite");
+        paintScene(d.layer(1), scene, sw, {160, 0, 240, sh}, 0, 0, gain);
+        d.setLayerSelected(0, true);
+        return d;
+    };
+    img::Document d = make(0.8f);
+    CHECK(img::canAutoBlend(d));
+    CHECK(img::autoBlendLayers(d, {false, true}, "Calque 0", "Fusionné").ok());
+    // Un masque par calque, complémentaires, et le calque fusionné actif au-dessus
+    CHECK(d.layerCount() == 3 && d.active() == 2 && d.layer(2).name == "Fusionné 1" && !d.layer(2).mask);
+    CHECK(d.layer(0).mask && d.layer(1).mask);
+    for (int y = 0; y < sh; y += 11) {
+        CHECK(d.layer(0).mask->value(5, y) == 255 && d.layer(1).mask->value(5, y) == 0 && d.layer(0).mask->value(395, y) == 0 && d.layer(1).mask->value(395, y) == 255);
+        for (int x = 160; x < 240; x += 5) CHECK(d.layer(0).mask->value(x, y) + d.layer(1).mask->value(x, y) == 255);
+        CHECK(d.layer(2).pixelAt(200, y).a == 255);
+    }
+    // Sans tons continus : les masques seulement ; l'arrière-plan d'un panorama de deux calques reste sans masque
+    d = make();
+    d.layer(0).background = true;
+    CHECK(img::autoBlendLayers(d, {false, false}, "Calque 0", "Fusionné").ok());
+    CHECK(d.layerCount() == 2 && d.hasBackground() && !d.layer(0).mask && d.layer(1).mask);
+    CHECK(d.layer(1).mask->value(200, 100) == 0 && d.layer(1).mask->value(300, 100) == 255);
+    // Pile de deux images sans fondu : celle du dessous reste entière
+    d = make();
+    CHECK(img::autoBlendLayers(d, {true, false}, "Calque 0", "Fusionné").ok());
+    CHECK(d.layer(0).mask && d.layer(0).mask->value(300, 10) == 255 && d.layer(1).mask->value(50, 10) == 0);
+    d = make();
+    CHECK(img::autoBlendLayers(d, {true, true}, "Calque 0", "Fusionné").ok() && d.layerCount() == 3 && d.layer(2).pixelAt(390, 150).a == 255);
+    // Un groupe simple prête son calque ; texte et objets dynamiques refusent la commande
+    d = make();
+    d.setActive(1);
+    const int g = d.groupLayers(1, 1, "Groupe");
+    d.setActive(g);
+    d.setLayerSelected(0, true);
+    const img::BlendSources from = img::blendSources(d);
+    CHECK(from.layers == (std::vector<int>{0, 1}) && from.entries == (std::vector<int>{0, g}));
+    CHECK(img::autoBlendLayers(d, {false, true}, "Calque 0", "Fusionné").ok());
+    CHECK(d.layer(1).mask && !d.layer(g).mask && d.active() == g + 1 && d.depth(g + 1) == 0 && d.validTree());
+    const int stamp = img::stampEntries(d, {0, g}, "Groupe (fusionné)");
+    CHECK(stamp == g + 1 && d.layer(stamp).pixelAt(5, 5).a == 255 && d.layer(stamp).pixelAt(395, 5).a == 255 && d.selectedLayers() == std::vector<int>{stamp});
+    d = make();
+    d.layer(0).text = std::make_shared<const img::TextContent>();
+    CHECK(!img::canAutoBlend(d));
+    // Les valeurs d'un document de 16 bits restent exactes hors du raccord
+    d = make();
+    CHECK(img::convertDepth(d, img::SampleType::U16, false, "", ""));
+    d.setLayerSelected(0, true);
+    CHECK(img::autoBlendLayers(d, {false, true}, "Calque 0", "Fusionné").ok() && d.layer(2).pixelAt(20, 20).a == 255);
+    CHECK(std::abs(int(d.layer(2).pixelAt(20, 20).r) - int(d.layer(0).pixelAt(20, 20).r)) <= 3);
+}
+
+void testPhotomerge()
+{
+    const int sw = 640, sh = 300;
+    const std::vector<float> scene = patchScene(sw, sh, 31);
+    const auto photo = [&](int ox, int oy, float gain = 1) {
+        img::Document d(260, 220);
+        d.addLayer("photo");
+        paintScene(d.layer(0), scene, sw, d.bounds(), ox, oy, gain);
+        return d;
+    };
+    const auto sources = [&] { return std::vector<img::MergeSource>{{"a.png", photo(20, 30)}, {"b.png", photo(190, 40, 0.9f)}, {"c.png", photo(360, 25)}}; };
+    img::PhotomergeOptions o;
+    img::PhotomergeResult r = img::photomerge(sources(), o, "a.png (fusionné)");
+    CHECK(r.aligned && r.unplaced == 0 && r.doc && r.before);
+    if (!r.doc || !r.before) return;
+    CHECK(std::abs(r.doc->width() - 600) <= 4 && std::abs(r.doc->height() - 235) <= 4);
+    // Le premier fichier en haut, un masque par image ; l'instantané garde les calques alignés sans masque
+    CHECK(r.doc->layerCount() == 3 && r.doc->layer(2).name == "a.png" && r.doc->layer(0).name == "c.png" && r.doc->layer(1).mask);
+    CHECK(!r.before->layer(1).mask && r.before->layer(1).uid == r.doc->layer(1).uid);
+    std::vector<uint8_t> px(size_t(r.doc->width()) * size_t(r.doc->height()) * 4);
+    r.doc->composite(r.doc->bounds(), px.data(), std::ptrdiff_t(r.doc->width()) * 4);
+    int bad = 0;
+    for (int y = 25; y < 210; y += 5)
+        for (int x = 10; x < 590; x += 5) bad += px[(size_t(y) * size_t(r.doc->width()) + size_t(x)) * 4 + 3] != 255;
+    CHECK(bad == 0); // sans trou entre les images
+    // Sans fusion : les calques alignés ; remplissage : un calque de plus, sans pixel transparent
+    o.blend = false;
+    r = img::photomerge(sources(), o, "");
+    CHECK(r.doc && r.doc->layerCount() == 3 && !r.doc->layer(0).mask && !r.before);
+    o.blend = o.fill = o.vignette = true;
+    r = img::photomerge(sources(), o, "a.png (fusionné)");
+    CHECK(r.doc && r.doc->layerCount() == 4 && r.doc->active() == 3 && r.doc->layer(3).name == "a.png (fusionné)" && r.doc->hasSelection());
+    if (r.doc) CHECK(r.doc->layer(3).pixelAt(0, 0).a == 255 && r.doc->layer(3).pixelAt(r.doc->width() - 1, r.doc->height() - 1).a == 255);
+    // Une image étrangère garde son calque en (0, 0)
+    std::vector<img::MergeSource> mixed = sources();
+    img::Document other(100, 80);
+    other.addLayer("x");
+    paintScene(other.layer(0), patchScene(100, 80, 5), 100, other.bounds(), 0, 0);
+    mixed.push_back({"x.png", other});
+    o = {};
+    r = img::photomerge(std::move(mixed), o, "");
+    CHECK(r.aligned && r.unplaced == 1 && r.doc && r.doc->layerCount() == 4 && r.doc->layer(0).name == "x.png" && img::contentBounds(r.doc->layer(0)) == (img::Rect{0, 0, 100, 80}));
+    // Rien ne s'aligne : côte à côte, 10 pixels entre les images
+    r = img::photomerge({{"x.png", other}, {"a.png", photo(20, 30)}}, o, "");
+    CHECK(!r.aligned && r.unplaced == 2 && r.width == 370 && r.height == 220 && r.doc && r.doc->layer(1).name == "x.png" && !r.doc->layer(1).mask);
+    // Une première image CMJN donne un panorama RVB
+    std::vector<img::MergeSource> inks = sources();
+    CHECK(img::convertMode(inks[0].doc, img::ColorMode::Cmyk, false, ""));
+    r = img::photomerge(std::move(inks), o, "");
+    CHECK(r.aligned && r.doc && r.doc->color.format.mode == img::ColorMode::Rgb);
+}
+
 int main()
 {
     testArtboardSelectionRules();
@@ -12713,6 +13281,7 @@ int main()
     testFileFormat();
     testColor();
     testNativePixels();
+    testCoverageDepth();
     testCompositeNative();
     testGreyedModes();
     testExactAdjustments();
@@ -12775,6 +13344,11 @@ int main()
     testPsdEngineAndDescriptors();
     testPsdSmartFilters();
     testBeautyRetouch();
+    testPanorama();
+    testDirectAndFocusStack();
+    testAutoAlign();
+    testAutoBlend();
+    testPhotomerge();
     if (failures) {
         std::printf("%d échec(s)\n", failures);
         return 1;

@@ -1187,24 +1187,25 @@ void puppetWarpLayerMask(LayerMask& mask, const PuppetMesh& mesh, const std::vec
     const Layer warped = meshWarpedLayer(diffIn, moved, tris, method);
     const Rect all = diff.bounds().united(under.bounds()).united(cover.bounds());
     if (all.empty()) return;
-    const size_t n = static_cast<size_t>(all.w) * static_cast<size_t>(all.h) * 4;
-    std::vector<uint8_t> d(n), u(n), c(n), wv(n);
-    const auto read = [&](const Layer& l, std::vector<uint8_t>& out) { l.pixels.readRect(all.translated(-l.x, -l.y), out.data(), static_cast<std::ptrdiff_t>(all.w) * 4); };
-    read(diff, d);
-    read(under, u);
-    read(cover, c);
-    read(warped, wv);
-    std::vector<uint8_t> out(n, 0);
-    for (size_t i = 3; i < n; i += 4) {
-        const double rest = d[i] * (1.0 - u[i] / 255.0); // la place quittée prend la valeur hors masque
-        const double cov = c[i] / 255.0;
-        const double a = wv[i] + rest * (1.0 - cov);
-        out[i] = static_cast<uint8_t>(std::lround(std::clamp(a, 0.0, 255.0)));
+    const size_t n = static_cast<size_t>(all.w) * static_cast<size_t>(all.h);
+    const auto read = [&](const Layer& l) { // l'alpha, exact en 16 et 32 bits
+        std::vector<float> px(n * 4), a(n);
+        readRgba(l.pixels, l.pixels.color().get(), all.translated(-l.x, -l.y), px.data());
+        for (size_t i = 0; i < n; ++i) a[i] = px[i * 4 + 3];
+        return a;
+    };
+    std::vector<float> d = read(diff);
+    const std::vector<float> u = read(under), c = read(cover), wv = read(warped);
+    for (size_t i = 0; i < n; ++i) {
+        const float rest = d[i] * (1 - u[i]); // la place quittée prend la valeur hors masque
+        const float a = std::clamp(wv[i] + rest * (1 - c[i]), 0.f, 1.f);
+        d[i] = mask.outside() == 255 ? 1 - a : a;
     }
-    Layer result;
-    result.pixels.writeRect(all, out.data(), static_cast<std::ptrdiff_t>(all.w) * 4);
-    result.pixels.pruneEmpty();
-    setMaskFromLayer(mask, result);
+    const DocumentColor* color = mask.pixels.color().get();
+    const SampleType depth = color ? color->format.sample : SampleType::U8;
+    mask.pixels.clear();
+    mask.x = mask.y = 0;
+    writeCoverage(mask.pixels, depth, all, d.data());
 }
 
 } // namespace img

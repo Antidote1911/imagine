@@ -172,7 +172,7 @@ void Reading::pixelMask(Layer& l, const LayerRecord& r)
     if (!rect.empty()) {
         try {
             const Bytes plane = decodePlanes(ch->compression, ch->data, rect.w, rect.h, 1, h_.depth, h_.big);
-            fillMask(m.pixels, rect.w, rect.h, plane, h_.depth);
+            fillMask(m.pixels, rect.w, rect.h, plane, h_.depth, false, true);
         } catch (const PsdError&) {
             note(l, translate("core", "son masque de fusion est illisible").c_str());
         }
@@ -546,7 +546,7 @@ void Reading::extraChannels(const Bytes& all, size_t plane, int first)
         ch.visible = ch.spot; // une encre s'imprime
         ch.quickMask = c == quickAt;
         // Une encre est rangée à l'envers : zéro là où elle couvre tout.
-        fillMask(ch.plane.pixels, h_.width, h_.height, View(all).subspan(static_cast<size_t>(c) * plane, plane), h_.depth, ch.spot);
+        fillMask(ch.plane.pixels, h_.width, h_.height, View(all).subspan(static_cast<size_t>(c) * plane, plane), h_.depth, ch.spot, true);
         in_.doc.channels.push_back(std::move(ch));
     }
 }

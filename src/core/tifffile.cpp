@@ -356,7 +356,7 @@ bool decodeTiff(const std::vector<uint8_t>& file, FlatImage& out, std::string& e
     if (static_cast<double>(w) * h * spp * bits / 8 > static_cast<double>(file.size()) * 70000.0 + 65536.0) return fail(translate("core", "Les données du TIFF sont incomplètes."));
     if (!out.allocate(w, h, f)) return fail(translate("core", "Image trop grande."));
     out.alpha = alphaAt >= 0;
-    for (size_t i = 0; i < extraAt.size(); ++i) out.extras.push_back({{}, std::vector<uint8_t>(out.pixels(), 0)});
+    for (size_t i = 0; i < extraAt.size(); ++i) out.extras.push_back({{}, std::vector<float>(out.pixels(), 0.f)});
 
     std::vector<std::array<uint8_t, 3>> table;
     if (palette) {
@@ -477,7 +477,7 @@ bool decodeTiff(const std::vector<uint8_t>& file, FlatImage& out, std::string& e
                             const auto e = std::find(extraAt.begin(), extraAt.end(), channel);
                             if (e != extraAt.end()) {
                                 const double n = std::clamp(v / full, 0.0, 1.0);
-                                out.extras[static_cast<size_t>(e - extraAt.begin())].a[pixel] = static_cast<uint8_t>(std::lround(n * 255.0));
+                                out.extras[static_cast<size_t>(e - extraAt.begin())].a[pixel] = static_cast<float>(n);
                             }
                             continue;
                         } else if (bits < 8) {
@@ -569,11 +569,10 @@ std::vector<uint8_t> encodeTiff(const FlatImage& src, TiffCompression compressio
                     }
                 }
                 for (const FlatImage::Extra& e : image->extras) {
-                    const uint8_t v = e.a[i];
-                    if (bytes == 1) put(v);
-                    else if (bytes == 2) put(v * 257u);
+                    const float x32 = std::clamp(e.a[i], 0.f, 1.f);
+                    if (bytes == 1) put(static_cast<uint32_t>(std::lround(x32 * 255.f)));
+                    else if (bytes == 2) put(static_cast<uint32_t>(std::lround(x32 * 65535.f)));
                     else {
-                        const float x32 = v / 255.f;
                         uint32_t u;
                         std::memcpy(&u, &x32, 4);
                         put(u);

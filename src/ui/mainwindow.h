@@ -80,12 +80,18 @@ public:
     // Fichier › Assemblage : un dossier « nom » dans dir, avec le document et un dossier Links (fichiers liés)
     bool packageTo(CanvasWidget* canvas, const QString& dir, bool replace = false);
     // Fichier › Scripts › Chargement des fichiers dans une pile : un calque par fichier, le premier en haut
-    CanvasWidget* loadFilesIntoStack(const QStringList& paths, bool smartObject = false, std::optional<img::StackStat> stat = {});
+    // align : « Tenter d'aligner automatiquement les images sources »
+    CanvasWidget* loadFilesIntoStack(const QStringList& paths, bool smartObject = false, std::optional<img::StackStat> stat = {}, bool align = false);
+    // Edition › Alignement automatique et Fusion automatique des calques : la boîte, puis le résultat ou sa raison
+    void autoAlignLayers();
+    void autoBlendLayers();
+    // Fichier › Automatisation › Photomerge, dans un nouveau document ; nullptr et error rempli en cas d'échec
+    CanvasWidget* photomerge(const struct PhotomergeChoice& choice, QString& error, QString* warning = nullptr);
     // statistics : la boîte « Statistiques de l'image » (le mode d'empilement en plus)
     void loadFilesIntoStackDialog(bool statistics = false);
     // Fichier › Scripts › Statistiques : la pile réduite à un calque par la statistique choisie (index dans l'ordre
     // du menu Mode d'empilement : Entropie, Aplatissement, Maximum, Moyenne, Médiane…)
-    CanvasWidget* imageStatistics(const QStringList& paths, int mode);
+    CanvasWidget* imageStatistics(const QStringList& paths, int mode, bool align = false);
     // Fichier › Automatisation › Traitement par lots… ; rend le nombre de documents traités ; errors reçoit les erreurs
     int runBatch(const BatchSettings& settings, QStringList* errors = nullptr, bool interactive = false);
     // Objets dynamiques (smartobjects.cpp)
@@ -579,6 +585,7 @@ private:
     Preferences prefs_;
     QList<QAction*> documentActions_; // actives seulement quand un document est ouvert
     int untitledCounter_ = 0;
+    int panoramaCounter_ = 0;
     // Derniers réglages de la boîte Remplir
     int fillContents_ = 0, fillOpacity_ = 100;
     img::BlendMode fillMode_ = img::BlendMode::Normal;

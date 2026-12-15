@@ -21,9 +21,9 @@ struct FlatImage {
     std::shared_ptr<const ColorTable> table;
     struct Extra {
         std::string name; // vide : « Alpha 1 »…
-        std::vector<uint8_t> a;
+        std::vector<float> a; // 0 à 1
     };
-    std::vector<Extra> extras; // couches alpha du fichier, 8 bits
+    std::vector<Extra> extras; // couches alpha du fichier
     std::vector<std::string> warnings;
 
     size_t pixels() const { return static_cast<size_t>(width) * static_cast<size_t>(height); }

@@ -750,7 +750,7 @@ void Session::commit(const QString& label)
     const bool plain = doc_.color.format.plainRgb8();
     if (plain) keepOthers();
     // Document 16 ou 32 bits, CMJN, Lab ou gris : les pixels changés prennent leur valeur exacte dans ce format
-    if (const img::Rect r = img::settle(doc_, history_.layersAt(history_.index())); !r.empty()) emit pixelsChanged(QRect(r.x, r.y, r.w, r.h));
+    if (const img::Rect r = img::settle(doc_, history_.layersAt(history_.index()), history_.channelsAt(history_.index())); !r.empty()) emit pixelsChanged(QRect(r.x, r.y, r.w, r.h));
     if (!plain) keepOthers();
     doc_.refreshGroupLocks();
     img::updateLayerSlices(doc_); // les tranches d'après un calque suivent son contenu
@@ -4378,10 +4378,15 @@ bool Session::setChannelOptions(int k, const img::AlphaChannel& options, const Q
 
 img::Plane* Session::paintTarget()
 {
-    if (const int k = alphaTarget(); k >= 0) return &doc_.channels[static_cast<size_t>(k)].plane; // couche alpha ciblée
+    if (const int k = alphaTarget(); k >= 0) { // couche alpha ciblée
+        img::LayerMask& plane = doc_.channels[static_cast<size_t>(k)].plane;
+        if (const auto& c = img::coverageColor(doc_.color.format.sample); plane.pixels.color() != c) plane.pixels.setColor(c);
+        return &plane;
+    }
     img::Layer* layer = doc_.activeLayer();
     if (!layer) return nullptr;
     if (editingFilterMask()) {
+        filterMaskWork_->pixels.setColor(img::coverageColor(doc_.color.format.sample));
         filterMaskDirty_ = true; // les outils peignent la copie, remise dans l'objet à l'état suivant
         return &*filterMaskWork_;
     }
@@ -4720,6 +4725,52 @@ int Session::makeArtboard(const QRect& r, const QString& name)
     return b == shown ? b : shown;
 }
 
+img::AutoAlignResult Session::autoAlign(const img::AutoAlignOptions& options)
+{
+    const QSize before = docRect().size();
+    const img::AutoAlignResult r = img::autoAlignLayers(doc_, options, tr("Calque 0").toStdString());
+    if (!r.ok()) return r;
+    if (r.dx || r.dy) mapSamplers([&](QPoint p) { return p + QPoint(r.dx, r.dy); });
+    geometryChanged(before, tr("Alignement automatique des calques"));
+    return r;
+}
+
+bool Session::autoBlend(const img::AutoBlendOptions& options, bool fill, QString& error)
+{
+    const std::vector<int> entries = img::blendSources(doc_).entries;
+    if (fill && std::ranges::none_of(entries, [&](int i) { return doc_.layer(i).visible; })) {
+        error = tr("Les calques sélectionnés sont tous masqués.");
+        return false;
+    }
+    const std::string top = entries.empty() ? std::string() : doc_.layer(entries.back()).name;
+    using Error = img::AutoBlendResult::Error;
+    switch (img::autoBlendLayers(doc_, options, tr("Calque 0").toStdString(), tr("Fusionné").toStdString()).error) {
+    case Error::None: break;
+    case Error::Unavailable: error = tr("La fusion automatique demande au moins deux calques de pixels, sans texte ni objet dynamique."); return false;
+    case Error::Empty: error = tr("Les calques sélectionnés sont vides."); return false;
+    case Error::TooLarge: error = tr("Les calques sont trop grands pour être fusionnés."); return false;
+    }
+    editingMask_ = false;
+    const auto show = [this](const QString& label) {
+        emit layersChanged();
+        emit pixelsChanged(docRect());
+        commit(label);
+    };
+    show(tr("Fusion automatique des calques"));
+    if (!fill) return true;
+    const int at = img::stampEntries(doc_, entries, tr("%1 (fusionné)").arg(QString::fromStdString(top)).toStdString());
+    if (at < 0) return true;
+    doc_.setActive(at);
+    show(tr("Estampiller les calques"));
+    commit(tr("Rogner")); // la zone de travail ne change pas, mais l'état est là (PhotoCraft)
+    img::Mask empty = img::selectionFromLayer(doc_.layer(at), doc_.width(), doc_.height());
+    empty.invert();
+    if (empty.empty()) return true;
+    setSelection(std::move(empty), tr("Récupérer la sélection"));
+    contentAwareFill(img::BlendMode::Normal, 1.0f, false, tr("Remplir"));
+    return true;
+}
+
 bool Session::editLayers(const std::function<bool(img::Document&)>& edit, const QString& label)
 {
     const QSize before = docRect().size();
@@ -4862,20 +4913,17 @@ bool Session::rasterizePart(RasterizePart part)
         l->stroke.reset();
         if (vm.enabled) {
             const img::Rect b = doc_.bounds();
-            const std::vector<uint8_t> cov = img::vectorMaskCoverage(vm, b);
+            std::vector<float> cov = img::vectorMaskCoverageExact(vm, b);
             const bool had = l->mask.has_value();
             if (!had) l->mask = img::LayerMask(vm.inverted ? 255 : 0);
-            std::vector<uint8_t> rowPx(static_cast<size_t>(b.w) * 4), cur(static_cast<size_t>(b.w));
-            for (int y = 0; y < b.h; ++y) {
-                if (had) img::readMaskRow(*l->mask, 0, y, b.w, cur.data());
-                for (int x = 0; x < b.w; ++x) {
-                    const uint8_t v = cov[static_cast<size_t>(y) * static_cast<size_t>(b.w) + static_cast<size_t>(x)];
-                    const uint8_t g = had ? img::mul255(cur[static_cast<size_t>(x)], v) : v;
-                    rowPx[static_cast<size_t>(x) * 4] = rowPx[static_cast<size_t>(x) * 4 + 1] = rowPx[static_cast<size_t>(x) * 4 + 2] = g;
-                    rowPx[static_cast<size_t>(x) * 4 + 3] = 255;
+            if (had) {
+                std::vector<float> cur(static_cast<size_t>(b.w));
+                for (int y = 0; y < b.h; ++y) {
+                    img::readMaskRow(*l->mask, 0, y, b.w, cur.data());
+                    for (size_t x = 0; x < cur.size(); ++x) cov[static_cast<size_t>(y) * cur.size() + x] *= cur[x];
                 }
-                l->mask->pixels.writeRect({-l->mask->x, y - l->mask->y, b.w, 1}, rowPx.data(), b.w * 4);
             }
+            img::writeCoverage(l->mask->pixels, doc_.color.format.sample, b.translated(-l->mask->x, -l->mask->y), cov.data());
         }
         label = tr("Pixelliser le masque vectoriel");
         break;
@@ -5668,6 +5716,8 @@ void Session::syncFilterMask()
         if (l.uid != filterMaskLayer_ || !l.smart || !l.smart->filterMask) continue;
         const img::Rect was = l.bounds();
         img::LayerMask m = *filterMaskWork_;
+        img::fitCoverage(m.pixels, doc_.color.format.sample, &l.smart->filterMask->pixels);
+        *filterMaskWork_ = m;
         img::editSmartFilters(l, doc_.bounds(), [&m](img::SmartObject& sm) { sm.filterMask = std::move(m); });
         emit pixelsChanged(toQRect(was.united(l.bounds())));
         emit layersChanged();

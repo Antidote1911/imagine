@@ -166,8 +166,12 @@ void TileBuffer::pruneEmpty()
             for (size_t i = 3; i < px.size() && empty; i += 4) empty = px[i] == 0;
         else
             for (size_t i = 0; i < px.size() && empty; ++i) empty = px[i] == f[i & 3];
-        if (const NativePixels* n = it->second->native.get(); empty && n && !it->second->nativeProxy) // alpha trop faible pour 8 bits
-            for (int i = 0, a = n->format.colors(); i < kTile * kTile && empty; ++i) empty = readSample(n->at(i % kTile, i / kTile), n->format.sample, a) == 0.f;
+        if (const NativePixels* n = it->second->native.get(); empty && n && !it->second->nativeProxy) {
+            if (n->format.coverage) // masque : une valeur trop proche du noir ou du blanc pour 8 bits
+                for (int i = 0; i < kTile * kTile && empty; ++i) empty = readSample(n->px.data(), n->format.sample, i * 2) == fill_.r / 255.f;
+            else // alpha trop faible pour 8 bits
+                for (int i = 0, a = n->format.colors(); i < kTile * kTile && empty; ++i) empty = readSample(n->at(i % kTile, i / kTile), n->format.sample, a) == 0.f;
+        }
         it = empty ? tiles_.erase(it) : std::next(it);
     }
 }

@@ -200,7 +200,7 @@ void paintPixel(const DocumentColor& c, float* px, const PaintColor& color, floa
 
 NativeTileWriter::NativeTileWriter(TileBuffer& b, const DocumentColor& c, int tx, int ty) : c_(c)
 {
-    std::shared_ptr<const NativePixels> now = nativeOf(b.tile(tx, ty), c);
+    std::shared_ptr<const NativePixels> now = nativeOf(b, tx, ty, c);
     tile_ = &b.writable(tx, ty);
     tile_->nativeProxy.reset();
     if (now != tile_->native) tile_->native = std::move(now);

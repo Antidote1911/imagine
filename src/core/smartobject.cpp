@@ -2,6 +2,8 @@
 
 #include "fill.h"
 #include "geometry.h"
+#include "nativepixels.h"
+#include "paintnative.h"
 #include "parallel.h"
 #include "projection.h"
 #include "transform.h"
@@ -297,6 +299,27 @@ void applySmartFilters(Layer& placed, const SmartObject& sm)
     // Masque filtrant : entre les pixels d'avant les filtres (noir) et ceux d'après (blanc)
     const LayerMask& m = *sm.filterMask;
     const Rect area = extent.united(original.bounds());
+    if (const std::shared_ptr<const DocumentColor> c = placed.pixels.color()) { // sur les couches du document
+        const auto n = static_cast<size_t>(c->format.channels()), w = static_cast<size_t>(area.w);
+        std::vector<float> after(w * kTile * n), was(after.size()), k(w);
+        for (int y = area.y; y < area.bottom(); y += kTile) {
+            const Rect band{area.x, y, area.w, std::min(kTile, area.bottom() - y)};
+            readNative(placed.pixels, *c, band.translated(-placed.x, -placed.y), after.data());
+            readNative(original.pixels, *c, band.translated(-original.x, -original.y), was.data());
+            for (int row = 0; row < band.h; ++row) {
+                readMaskRow(m, area.x, y + row, area.w, k.data());
+                for (size_t x = 0; x < w; ++x) {
+                    const size_t i = (static_cast<size_t>(row) * w + x) * n;
+                    if (k[x] >= 1.f) continue;
+                    if (k[x] > 0.f) mixPixel(*c, &was[i], &after[i], k[x]);
+                    std::copy_n(&was[i], n, &after[i]);
+                }
+            }
+            writeNative(placed.pixels, *c, band.translated(-placed.x, -placed.y), after.data());
+        }
+        placed.pixels.pruneEmpty();
+        return;
+    }
     std::vector<uint8_t> done(static_cast<size_t>(area.w) * area.h * 4), before(done.size()), gray(done.size());
     const std::ptrdiff_t stride = static_cast<std::ptrdiff_t>(area.w) * 4;
     placed.pixels.readRect(area.translated(-placed.x, -placed.y), done.data(), stride);

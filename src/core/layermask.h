@@ -27,6 +27,7 @@ Mask selectionFromLayer(const Layer& layer, int width, int height);
 
 // Valeurs du masque sur n pixels de la ligne y du document, à partir de x.
 void readMaskRow(const LayerMask& mask, int x, int y, int n, uint8_t* out);
+void readMaskRow(const LayerMask& mask, int x, int y, int n, float* out); // de 0 à 1, exactes en 16 et 32 bits
 
 // Densité ou contour progressif réglés (panneau Propriétés)
 inline bool maskAdjusted(const LayerMask& m) { return m.density < 1.f || m.feather > 0.f; }

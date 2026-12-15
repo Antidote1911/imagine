@@ -359,6 +359,19 @@ Layer maskPartAsLayer(const LayerMask& mask, const Mask& selection)
     Layer part;
     const Rect b = selection.bounds().intersected(diff.bounds());
     if (b.empty()) return part;
+    if (diff.pixels.color()) {
+        part = diff;
+        part.pixels.clip(b.translated(-diff.x, -diff.y));
+        settle(part.pixels, &diff.pixels, *diff.pixels.color()); // clip écrit l'image : les valeurs reviennent de diff
+        mapNativeRows(part.pixels, *diff.pixels.color(), b.translated(-diff.x, -diff.y), [&](float* px, int n, int x, int y) {
+            std::vector<uint8_t> s(static_cast<size_t>(n));
+            selection.readRow(y + diff.y, x + diff.x, n, s.data());
+            for (int i = 0; i < n; ++i) px[i * 2 + 1] *= static_cast<float>(s[static_cast<size_t>(i)]) / 255.f;
+            return true;
+        });
+        part.pixels.pruneEmpty();
+        return part;
+    }
     std::vector<uint8_t> px(static_cast<size_t>(b.w) * b.h * 4);
     diff.pixels.readRect(b.translated(-diff.x, -diff.y), px.data(), static_cast<std::ptrdiff_t>(b.w) * 4);
     maskPixels(px.data(), b, static_cast<std::ptrdiff_t>(b.w) * 4, selection);

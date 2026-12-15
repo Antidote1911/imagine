@@ -17,7 +17,8 @@ void fillTiles(TileBuffer& out, const DocumentColor& color, int width, int heigh
 std::vector<Bytes> takePlanes(const TileBuffer& in, const DocumentColor& color, Rect r);
 
 // Plan de gris (masque, couche alpha) de profondeur depth.
-void fillMask(TileBuffer& out, int width, int height, View plane, int depth, bool invert = false);
+// exact : les valeurs de 16 ou 32 bits du fichier sont gardées telles quelles
+void fillMask(TileBuffer& out, int width, int height, View plane, int depth, bool invert = false, bool exact = false);
 Bytes takeMask(const TileBuffer& in, Rect r, int depth, bool invert = false);
 // Plus petit rectangle qui contient tout ce qui n'est pas la valeur de remplissage.
 Rect maskBounds(const TileBuffer& in);

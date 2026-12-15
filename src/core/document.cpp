@@ -1963,6 +1963,8 @@ void Document::drawLayer(int i, Rect r, uint8_t* out, std::ptrdiff_t stride, uin
 
 Layer& Document::tagged(Layer& l) const
 {
+    if (l.mask)
+        if (const auto& c = coverageColor(color.format.sample); l.mask->pixels.color() != c) l.mask->pixels.setColor(c);
     const std::shared_ptr<const DocumentColor>& had = l.pixels.color();
     if (color.format.plainRgb8()) {
         if (had) l.pixels.setColor(nullptr);
@@ -1997,14 +1999,17 @@ Rect fillFrame(const Layer& l, Rect canvas)
     for (const auto& [key, t] : l.mask->pixels.tiles()) {
         const int x0 = tileKeyX(key) * kTile + l.mask->x, y0 = tileKeyY(key) * kTile + l.mask->y;
         int minX = kTile, minY = kTile, maxX = -1, maxY = -1;
-        for (int y = 0; y < kTile; ++y)
+        std::array<float, kTile> row;
+        for (int y = 0; y < kTile; ++y) {
+            readCoverage(l.mask->pixels, tileKeyX(key) * kTile, tileKeyY(key) * kTile + y, kTile, row.data());
             for (int x = 0; x < kTile; ++x)
-                if (t->at(x, y)[0]) {
+                if (row[static_cast<size_t>(x)] > 0.f) {
                     minX = std::min(minX, x);
                     maxX = std::max(maxX, x);
                     minY = std::min(minY, y);
                     maxY = std::max(maxY, y);
                 }
+        }
         if (maxX >= 0) b = b.united({x0 + minX, y0 + minY, maxX - minX + 1, maxY - minY + 1});
     }
     b = b.intersected(canvas);

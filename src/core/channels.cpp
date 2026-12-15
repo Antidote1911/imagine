@@ -123,8 +123,7 @@ float dotGain(float v, float percent)
 void printInks(const Document& doc, Rect r, uint8_t* out, std::ptrdiff_t stride, bool visibleOnly)
 {
     const bool paper = doc.color.format.mode == ColorMode::Multichannel;
-    std::vector<float> px;
-    std::vector<uint8_t> row(static_cast<size_t>(r.w));
+    std::vector<float> px, row(static_cast<size_t>(r.w));
     for (const AlphaChannel& c : doc.channels) {
         if ((!c.spot && !paper) || c.quickMask || (visibleOnly && !c.visible)) continue;
         if (px.empty()) { // sur du papier blanc
@@ -147,7 +146,11 @@ void printInks(const Document& doc, Rect r, uint8_t* out, std::ptrdiff_t stride,
             readMaskRow(c.plane, r.x, r.y + y, r.w, row.data());
             float* o = &px[static_cast<size_t>(y) * static_cast<size_t>(r.w) * 3];
             for (int x = 0; x < r.w; ++x, o += 3) {
-                const auto [d, s] = coverage[row[static_cast<size_t>(x)]];
+                // Une valeur 16 ou 32 bits tombe entre deux niveaux
+                const float at = row[static_cast<size_t>(x)] * 255.f;
+                const auto lo = static_cast<size_t>(at), hi = std::min<size_t>(lo + 1, 255);
+                const float t = at - static_cast<float>(lo);
+                const float d = coverage[lo][0] + (coverage[hi][0] - coverage[lo][0]) * t, s = coverage[lo][1] + (coverage[hi][1] - coverage[lo][1]) * t;
                 for (size_t k = 0; k < 3; ++k) o[k] = (1.f - s) * o[k] * (1.f - d + d * ink[k]) + s * ink[k];
             }
         }
@@ -407,11 +410,7 @@ std::vector<float> planeValues(const Document& doc, const LayerMask& m)
 {
     const auto w = static_cast<size_t>(doc.width());
     std::vector<float> out(w * static_cast<size_t>(doc.height()));
-    std::vector<uint8_t> row(w);
-    for (int y = 0; y < doc.height(); ++y) {
-        readMaskRow(m, 0, y, doc.width(), row.data());
-        for (size_t x = 0; x < w; ++x) out[static_cast<size_t>(y) * w + x] = static_cast<float>(row[x]) / 255.f;
-    }
+    for (int y = 0; y < doc.height(); ++y) readMaskRow(m, 0, y, doc.width(), out.data() + static_cast<size_t>(y) * w);
     return out;
 }
 } // namespace
@@ -462,7 +461,7 @@ std::optional<Document> mergeChannels(const std::vector<const Document*>& source
             FlatImage::Extra e;
             e.name = alpha + " " + std::to_string(k - colors + 1);
             e.a.resize(f.pixels());
-            for (size_t i = 0; i < f.pixels(); ++i) e.a[i] = static_cast<uint8_t>(std::clamp(px[i * 2], 0.f, 1.f) * 255.f + 0.5f);
+            for (size_t i = 0; i < f.pixels(); ++i) e.a[i] = std::clamp(px[i * 2], 0.f, 1.f);
             f.extras.push_back(std::move(e));
         }
     }
