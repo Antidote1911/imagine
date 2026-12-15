@@ -1,0 +1,577 @@
+// Tampons de retouche sur les valeurs exactes du document (règles de PhotoCraft, crates/engine-paint/src/cmd/
+// retouch_cmds/dab.rs, crates/paint/src/bg_erase.rs et replace.rs) : Goutte d'eau, Netteté et Doigt travaillent couche par
+// couche ; Densité, Éponge et Remplacement de couleur passent par le RVB, sauf là où une réponse propre au mode est mesurée.
+#include "retouch.h"
+
+#include "blendnative.h"
+#include "paintnative.h"
+#include "retouchkernels.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+#include <optional>
+
+namespace img {
+
+using namespace retouch;
+
+namespace {
+
+using Rgb = std::array<float, 3>;
+
+// Force d'un tampon telle qu'un passage totalise environ e, quel que soit l'espacement
+float perDab(float e, float spacing) { return 1 - std::pow(1 - std::clamp(e, 0.f, 1.f), std::clamp(spacing, 0.01f, 1.f)); }
+
+// Densité, tons moyens à 50 % en RVB 32 bits : mesurée sur les valeurs linéaires, chaque couche pour elle
+float linearMidtones(float v, float e, bool burn)
+{
+    if (!(v > 0 && v < 1)) return v;
+    const float d = 1.34f * std::clamp(e, 0.f, 1.f) * v * v * std::pow(1 - v, 1.5f);
+    return burn ? v - d : v + d;
+}
+
+// Densité en 32 bits : une couleur plus claire que le blanc le reste
+void dodgeBurnFloat(float c[3], float e, ToneRange range, bool burn, bool protect)
+{
+    if (protect && std::max({c[0], c[1], c[2]}) > 1) {
+        if (const float l = luma(c); l > 1e-6f) {
+            const float k = toneCurve(l, e, range, burn) / l;
+            for (int i = 0; i < 3; ++i) c[i] *= k;
+            return;
+        }
+        protect = false;
+    }
+    dodgeBurn(c, e, range, burn, protect);
+}
+
+// Éponge hors du RVB 8 et 16 bits ; hdr : la lumière au-delà du blanc n'est pas ramenée
+void spongePlain(float c[3], float amount, bool saturate, bool vibrance, bool hdr)
+{
+    float a = std::clamp(amount, 0.f, 1.f);
+    if (a <= 0) return;
+    const float lo = std::min({c[0], c[1], c[2]}), hi = std::max({c[0], c[1], c[2]});
+    if (vibrance) {
+        const float s = hi <= 1e-6f ? 0.f : std::clamp((hi - lo) / hi, 0.f, 1.f);
+        a *= saturate ? 1 - s : 0.25f + 0.75f * s;
+    }
+    const float l = luma(c), k = saturate ? 1 + a : 1 - a;
+    for (int i = 0; i < 3; ++i) c[i] = l + (c[i] - l) * k;
+    if (!hdr || hi <= 1) return compressGamut(c, l);
+    const float low = std::min({c[0], c[1], c[2]});
+    if (low < 0 && l - low > 1e-9f)
+        for (int i = 0; i < 3; ++i) c[i] = l + (c[i] - l) * l / (l - low);
+}
+
+float chromaGain(float coverage) { return 1 - 0.2f * std::clamp(coverage, 0.f, 1.f); }
+
+// Désaturer en RVB 32 bits : la saturation des valeurs linéaires baisse dans Oklab
+void spongeOklab(float c[3], float coverage)
+{
+    const float l0 = std::cbrt(0.41222147f * c[0] + 0.53633255f * c[1] + 0.051445995f * c[2]);
+    const float m0 = std::cbrt(0.2119035f * c[0] + 0.6806995f * c[1] + 0.10739696f * c[2]);
+    const float s0 = std::cbrt(0.08830246f * c[0] + 0.28171885f * c[1] + 0.6299787f * c[2]);
+    const float L = 0.21045426f * l0 + 0.7936178f * m0 - 0.004072047f * s0;
+    float a = 1.9779985f * l0 - 2.4285922f * m0 + 0.4505937f * s0, b = 0.025904037f * l0 + 0.78277177f * m0 - 0.80867577f * s0;
+    if (!(std::hypot(a, b) > 1e-6f)) return;
+    a *= chromaGain(coverage), b *= chromaGain(coverage);
+    const auto cube = [](float v) { return v * v * v; };
+    const float l = cube(L + 0.39633778f * a + 0.21580376f * b), m = cube(L - 0.105561346f * a - 0.06385417f * b), s = cube(L - 0.08948418f * a - 1.2914855f * b);
+    c[0] = 4.0767417f * l - 3.3077116f * m + 0.23096993f * s;
+    c[1] = -1.268438f * l + 2.6097574f * m - 0.3413194f * s;
+    c[2] = -0.0041960863f * l - 0.7034186f * m + 1.7076147f * s;
+}
+
+// Les couleurs d'un pixel d'après une couleur RVB du document, son alpha gardé
+void putRgb(const DocumentColor& c, float* px, const float rgb[3])
+{
+    const auto a = static_cast<size_t>(c.format.colors());
+    const PaintColor v = PaintColor::of(c, {rgb[0], rgb[1], rgb[2], px[a]});
+    std::copy_n(v.native.begin(), a, px);
+}
+
+// Vers src à k, en prémultiplié (mix_premultiplied)
+void mixTo(float* dst, const float* src, size_t a, float k)
+{
+    const float da = dst[a], sa = src[a], oa = da * (1 - k) + sa * k;
+    for (size_t i = 0; i < a; ++i) dst[i] = oa > 0 ? (dst[i] * da * (1 - k) + src[i] * sa * k) / oa : dst[i] * (1 - k) + src[i] * k;
+    dst[a] = oa;
+}
+
+// Mode de la barre d'options (Netteté, Doigt) : le résultat fusionné avec le pixel d'avant le trait
+void applyModeExact(const DocumentColor& c, float* px, const float* backdrop, BlendMode mode)
+{
+    const auto a = static_cast<size_t>(c.format.colors());
+    if (mode == BlendMode::Normal || backdrop[a] <= 0) return;
+    const PxF s = pixelToRgba(c.format, px, c.cmyk.get()), b = pixelToRgba(c.format, backdrop, c.cmyk.get());
+    const Rgb o = blendExact(mode, {b[0], b[1], b[2]}, {s[0], s[1], s[2]}, BlendSpace::of(c.format));
+    float v[3];
+    for (size_t i = 0; i < 3; ++i) v[i] = s[i] + (o[i] - s[i]) * backdrop[a];
+    putRgb(c, px, v);
+}
+
+// La valeur telle que le document la garde
+float stored(SampleType s, float v)
+{
+    uint8_t bytes[4] = {};
+    writeSample(bytes, s, 0, v);
+    return readSample(bytes, s, 0);
+}
+
+} // namespace
+
+void RetouchStroke::readWork(Rect r, float* out)
+{
+    const Plane& from = seen_ ? *seen_ : layer_;
+    const auto n = static_cast<size_t>(exact_->format.channels());
+    const Rect local = r.translated(-from.x, -from.y);
+    for (int ty = floorDiv(local.y, kTile); ty <= floorDiv(local.bottom() - 1, kTile); ++ty)
+        for (int tx = floorDiv(local.x, kTile); tx <= floorDiv(local.right() - 1, kTile); ++tx) {
+            const Rect tile{tx * kTile, ty * kTile, kTile, kTile}, part = local.intersected(tile);
+            std::vector<float>& t = work_[tileKey(tx, ty)];
+            if (t.empty()) {
+                t.resize(static_cast<size_t>(kTile) * kTile * n);
+                readNative(from.pixels, *exact_, tile, t.data());
+            }
+            for (int y = part.y; y < part.bottom(); ++y)
+                std::copy_n(&t[(static_cast<size_t>(y - tile.y) * kTile + static_cast<size_t>(part.x - tile.x)) * n], static_cast<size_t>(part.w) * n,
+                            out + (static_cast<size_t>(y - local.y) * static_cast<size_t>(local.w) + static_cast<size_t>(part.x - local.x)) * n);
+        }
+}
+
+void RetouchStroke::writeWork(Rect r, const float* in)
+{
+    const Plane& from = seen_ ? *seen_ : layer_;
+    const auto n = static_cast<size_t>(exact_->format.channels());
+    const Rect local = r.translated(-from.x, -from.y);
+    for (int ty = floorDiv(local.y, kTile); ty <= floorDiv(local.bottom() - 1, kTile); ++ty)
+        for (int tx = floorDiv(local.x, kTile); tx <= floorDiv(local.right() - 1, kTile); ++tx) {
+            const Rect tile{tx * kTile, ty * kTile, kTile, kTile}, part = local.intersected(tile);
+            std::vector<float>& t = work_[tileKey(tx, ty)]; // déjà lue par readWork
+            for (int y = part.y; y < part.bottom(); ++y)
+                std::copy_n(in + (static_cast<size_t>(y - local.y) * static_cast<size_t>(local.w) + static_cast<size_t>(part.x - local.x)) * n,
+                            static_cast<size_t>(part.w) * n, &t[(static_cast<size_t>(y - tile.y) * kTile + static_cast<size_t>(part.x - tile.x)) * n]);
+        }
+}
+
+void RetouchStroke::readBase(Rect r, float* out) const
+{
+    const Plane& from = seen_ ? *seen_ : layer_;
+    readNative(base_, *exact_, r.translated(-from.x, -from.y), out);
+}
+
+Rect RetouchStroke::dabExact(Rect box, const std::vector<float>& cov, const DabAt& at)
+{
+    const DocumentColor& c = *exact_;
+    const PixelFormat f = c.format;
+    const auto n = static_cast<size_t>(f.channels()), a = n - 1;
+    const bool real = f.sample == SampleType::F32, rgbMode = f.mode == ColorMode::Rgb;
+    const int bw = box.w, bh = box.h;
+    const size_t count = cov.size();
+
+    int halo = 0;
+    if (s_.kind == RetouchKind::Blur || s_.kind == RetouchKind::Sharpen) halo = 1;
+    if (s_.kind == RetouchKind::Sharpen && s_.protectDetail) halo = static_cast<int>(std::ceil(kProtectSigma * 3)) + 1;
+    const Rect area = Rect{box.x - halo, box.y - halo, box.w + 2 * halo, box.h + 2 * halo}.intersected(clip_);
+    const int aw = area.w, ah = area.h;
+    std::vector<float> work(static_cast<size_t>(aw) * static_cast<size_t>(ah) * n);
+    readWork(area, work.data());
+    const auto workAt = [&](int x, int y) -> const float* { // coordonnées de la zone, bord répété
+        return &work[(static_cast<size_t>(std::clamp(y, 0, ah - 1)) * static_cast<size_t>(aw) + static_cast<size_t>(std::clamp(x, 0, aw - 1))) * n];
+    };
+    const int hx = box.x - area.x, hy = box.y - area.y;
+    std::vector<float> out(count * n), orig;
+    for (int y = 0; y < bh; ++y) std::copy_n(workAt(hx, hy + y), static_cast<size_t>(bw) * n, &out[static_cast<size_t>(y) * static_cast<size_t>(bw) * n]);
+    const bool moded = s_.mode != BlendMode::Normal && (s_.kind == RetouchKind::Sharpen || s_.kind == RetouchKind::Smudge);
+    const bool tone = s_.kind == RetouchKind::Dodge || s_.kind == RetouchKind::Burn;
+    if (moded || tone || s_.kind == RetouchKind::BackgroundErase || s_.kind == RetouchKind::ColorReplace) {
+        orig.resize(count * n);
+        readBase(box, orig.data());
+    }
+    const auto each = [&](auto fn) {
+        for (int y = 0; y < bh; ++y)
+            for (int x = 0; x < bw; ++x)
+                if (const size_t i = static_cast<size_t>(y) * static_cast<size_t>(bw) + static_cast<size_t>(x); cov[i] > 0) fn(i, x, y, &out[i * n]);
+    };
+    const auto rgba = [&](const float* px) { return pixelToRgba(f, px, c.cmyk.get()); };
+    const int scx = static_cast<int>(std::floor(at.x)), scy = static_cast<int>(std::floor(at.y));
+    const float tolerance = std::clamp(s_.tolerance, 0.f, 1.f) * (s_.pressureTolerance ? std::clamp(at.pressure, 0.f, 1.f) : 1.f);
+    const auto baseAt = [&](int x, int y) {
+        std::array<float, 5> p{};
+        readBase({x, y, 1, 1}, p.data());
+        return p;
+    };
+    const auto swatch = [&](Rgba8 v) { return PaintColor::fromSrgb(c, {v.r / 255.f, v.g / 255.f, v.b / 255.f, 1.f}); };
+
+    switch (s_.kind) {
+    case RetouchKind::Dodge:
+    case RetouchKind::Burn: {
+        const bool burn = s_.kind == RetouchKind::Burn;
+        // Réponses mesurées à 50 % sur les tons moyens : un gris 8 bits, et le RVB 32 bits
+        const bool measured = s_.range == ToneRange::Midtones && s_.protectTones && std::abs(s_.exposure - 0.5f) < 1e-4f;
+        const bool grey = measured && a == 1 && f.sample == SampleType::U8, linear = measured && real && rgbMode;
+        const auto toned = [&](const float* px, float k, float* o) {
+            const PxF v = rgba(px);
+            float t[3] = {v[0], v[1], v[2]};
+            if (grey) t[0] = t[1] = t[2] = singleChannelMidtones(v[0], burn);
+            else if (linear)
+                for (float& q : t) q = linearMidtones(q, s_.exposure, burn);
+            else if (real) dodgeBurnFloat(t, s_.exposure, s_.range, burn, s_.protectTones);
+            else dodgeBurn(t, s_.exposure, s_.range, burn, s_.protectTones);
+            for (size_t i = 0; i < 3; ++i) t[i] = v[i] + (t[i] - v[i]) * k;
+            putRgb(c, o, t);
+        };
+        each([&](size_t i, int x, int y, float* px) {
+            const float k = cov[i];
+            const int lx = box.x + x - layer_.x, ly = box.y + y - layer_.y, tx = floorDiv(lx, kTile), ty = floorDiv(ly, kTile);
+            auto& cell = cov_[tileKey(tx, ty)];
+            if (!cell) cell = std::make_unique<std::vector<float>>(kTile * kTile, 0.f);
+            float& prev = (*cell)[static_cast<size_t>(ly - ty * kTile) * kTile + static_cast<size_t>(lx - tx * kTile)];
+            const float nk = prev + k * (1 - prev);
+            if (nk <= prev || prev >= 1 - 1e-6f) {
+                if (!at.timed) return; // seul l'aérographe, pointeur immobile, dépasse le plafond du trait
+                prev = 1;
+                const std::vector<float> now(px, px + n);
+                toned(now.data(), k, px);
+                return;
+            }
+            prev = nk;
+            std::copy_n(&orig[i * n], n, px);
+            toned(&orig[i * n], nk, px);
+        });
+        break;
+    }
+    case RetouchKind::Sponge: {
+        const bool half = s_.vibrance && std::abs(b_.flow - 0.5f) < 1e-4f; // réglages des réponses mesurées
+        const auto strength = [&](float k) { return at.first ? k : perDab(k, b_.spacing); };
+        const auto onRgb = [&](auto fn) {
+            each([&](size_t i, int, int, float* px) {
+                const PxF v = rgba(px);
+                float t[3] = {v[0], v[1], v[2]};
+                fn(t, cov[i]);
+                putRgb(c, px, t);
+            });
+        };
+        if (half && a == 1 && f.sample == SampleType::U8) {
+            each([&](size_t i, int, int, float* px) { px[0] = spongeSingleChannel(px[0], strength(cov[i]), s_.saturate); });
+        } else if (half && !s_.saturate && rgbMode && real) {
+            onRgb([&](float* t, float k) { spongeOklab(t, strength(k)); });
+        } else if (half && !s_.saturate && f.mode == ColorMode::Lab) {
+            each([&](size_t i, int, int, float* px) {
+                const float g = chromaGain(strength(cov[i]));
+                for (int k = 1; k < 3; ++k) px[k] = ((px[k] * 255 - 128) * g + 128) / 255;
+            });
+        } else if (rgbMode && !real) {
+            onRgb([&](float* t, float k) { spongeRgb(t, k, b_.spacing, s_.saturate, s_.vibrance); });
+        } else if (a > 1) { // un gris n'a pas de saturation
+            onRgb([&](float* t, float k) { spongePlain(t, perDab(k * 0.5f, b_.spacing), s_.saturate, s_.vibrance, real); });
+        }
+        break;
+    }
+    case RetouchKind::Blur:
+        each([&](size_t i, int x, int y, float* px) {
+            const float k = cov[i] * s_.strength;
+            if (k <= 0) return;
+            static constexpr float kW[3] = {0.25f, 0.5f, 0.25f};
+            float b[5] = {};
+            for (int dy = -1; dy <= 1; ++dy)
+                for (int dx = -1; dx <= 1; ++dx) {
+                    const float* p = workAt(hx + x + dx, hy + y + dy);
+                    const float w = kW[dx + 1] * kW[dy + 1];
+                    for (size_t q = 0; q < a; ++q) b[q] += w * p[a] * p[q];
+                    b[a] += w * p[a];
+                }
+            for (size_t q = 0; q < a; ++q) b[q] = b[a] > 1e-6f ? b[q] / b[a] : px[q];
+            if (s_.mode == BlendMode::Normal) return mixTo(px, b, a, k);
+            // Mode : la couleur floutée se combine au pixel comme une couleur de peinture ; l'alpha se floute comme en Normal
+            const PxF d = rgba(px), s = rgba(b);
+            const float da = px[a], sa = b[a], oa = da * (1 - k) + sa * k;
+            const Rgb cb{d[0], d[1], d[2]}, cs{s[0], s[1], s[2]};
+            const Rgb blended = da > 0 ? blendExact(s_.mode, cb, cs, BlendSpace::of(f)) : cs;
+            float t[3];
+            bool same = true;
+            for (size_t q = 0; q < 3; ++q) {
+                const float v = blended[q] * da + cs[q] * (1 - da);
+                same = same && std::abs(v - cb[q]) <= (rgbMode ? 0.f : 1e-6f);
+                t[q] = oa > 0 ? (cb[q] * da * (1 - k) + v * sa * k) / oa : cb[q] * (1 - k) + cs[q] * k;
+            }
+            if (!same) putRgb(c, px, t);
+            px[a] = oa;
+        });
+        break;
+    case RetouchKind::Sharpen: {
+        // L'alpha ne se renforce qu'en 8 bits
+        const auto keep = [&](float* px, const float* was) {
+            if (f.sample != SampleType::U8 || s_.protectDetail) px[a] = was[a];
+            if (!real)
+                for (size_t q = 0; q < n; ++q) px[q] = std::clamp(px[q], 0.f, 1.f);
+        };
+        if (!s_.protectDetail) {
+            each([&](size_t i, int x, int y, float* px) {
+                const float k = cov[i] * s_.strength;
+                if (k <= 0) return;
+                float sum[5] = {};
+                for (int dy = -1; dy <= 1; ++dy)
+                    for (int dx = -1; dx <= 1; ++dx) {
+                        if (!dx && !dy) continue;
+                        const float* p = workAt(hx + x + dx, hy + y + dy);
+                        for (size_t q = 0; q < a; ++q) sum[q] += p[a] * p[q];
+                        sum[a] += p[a];
+                    }
+                const float* own = workAt(hx + x, hy + y);
+                if (sum[a] > 1e-6f)
+                    for (size_t q = 0; q < a; ++q) px[q] += 0.5f * (own[q] - sum[q] / sum[a]) * k;
+                px[a] += 0.5f * (own[a] - sum[a] / 8) * k;
+                keep(px, own);
+            });
+        } else {
+            const float share = at.first ? 1.f : std::clamp(at.moved / (2 * std::max(at.radius, 0.5f) * kProtectSpacing), 0.f, 1.f);
+            const int kr = static_cast<int>(std::ceil(kProtectSigma * 3));
+            std::vector<float> kernel(static_cast<size_t>(2 * kr + 1));
+            float ks = 0;
+            for (int i = -kr; i <= kr; ++i) ks += kernel[static_cast<size_t>(i + kr)] = std::exp(-static_cast<float>(i * i) / (2 * kProtectSigma * kProtectSigma));
+            for (float& v : kernel) v /= ks;
+            std::vector<float> h(work.size(), 0.f);
+            for (int y = 0; y < ah; ++y)
+                for (int x = 0; x < aw; ++x) {
+                    float* o = &h[(static_cast<size_t>(y) * static_cast<size_t>(aw) + static_cast<size_t>(x)) * n];
+                    for (int i = -kr; i <= kr; ++i) {
+                        const float* p = workAt(x + i, y);
+                        const float w = kernel[static_cast<size_t>(i + kr)];
+                        for (size_t q = 0; q < a; ++q) o[q] += w * p[a] * p[q];
+                        o[a] += w * p[a];
+                    }
+                }
+            each([&](size_t i, int x, int y, float* px) {
+                const float k = cov[i] * s_.strength * share;
+                if (k <= 0) return;
+                float bl[5] = {};
+                for (int j = -kr; j <= kr; ++j) {
+                    const float* p = &h[(static_cast<size_t>(std::clamp(hy + y + j, 0, ah - 1)) * static_cast<size_t>(aw) + static_cast<size_t>(hx + x)) * n];
+                    for (size_t q = 0; q < n; ++q) bl[q] += kernel[static_cast<size_t>(j + kr)] * p[q];
+                }
+                if (bl[a] > 1e-6f)
+                    for (size_t q = 0; q < a; ++q) {
+                        const float d = px[q] - bl[q] / bl[a];
+                        px[q] += d * kProtectLimit / (kProtectLimit + std::abs(d)) * k;
+                    }
+                keep(px, workAt(hx + x, hy + y));
+            });
+        }
+        if (moded) each([&](size_t i, int, int, float* px) { applyModeExact(c, px, &orig[i * n], s_.mode); });
+        break;
+    }
+    case RetouchKind::BackgroundErase: {
+        std::array<float, 5> sampled{};
+        bool found = false;
+        const auto hotspot = [&] {
+            if (!clip_.contains(scx, scy)) return false;
+            sampled = baseAt(scx, scy);
+            return sampled[a] > 0;
+        };
+        if (s_.sampling == ReplaceSampling::BackgroundSwatch) {
+            sampled = swatch(s_.swatch).native;
+            sampled[a] = 1;
+            found = true;
+        } else if (s_.sampling == ReplaceSampling::Once) {
+            if (!onceTaken_) {
+                if (hotspot()) onceExact_ = sampled;
+                onceTaken_ = true;
+            }
+            found = onceExact_.has_value();
+            if (found) sampled = *onceExact_;
+        } else {
+            found = hotspot();
+        }
+        if (!found) break;
+        // Écart : plus forte hausse et plus forte baisse des couches du document
+        const auto spread = [a](const float* p, const float* q) {
+            float up = 0, down = 0;
+            for (size_t i = 0; i < a; ++i) up = std::max(up, p[i] - q[i]), down = std::max(down, q[i] - p[i]);
+            return up + down;
+        };
+        const float sampleAlpha = s_.protectForeground || real ? 1.f : sampled[a];
+        const auto distance = [&](const float* p) { return std::max(spread(p, sampled.data()), p[a] - 2 * sampleAlpha); };
+        float tol = tolerance;
+        if (s_.protectForeground) {
+            std::array<float, 5> fg = swatch(s_.finger).native;
+            for (size_t i = 0; i < a; ++i) fg[i] = stored(f.sample, fg[i]);
+            const float limit = spread(sampled.data(), fg.data());
+            if (!(limit > 0)) break;
+            tol = std::min(tol, limit);
+        }
+        std::vector<float> reach(count, 0.f), weight(count, 0.f);
+        each([&](size_t i, int, int, const float* px) {
+            const float* o = &orig[i * n];
+            if (o[a] <= 0) return;
+            reach[i] = gradedWeight(distance(o), tol);
+            if (px[a] > 0) weight[i] = gradedWeight(distance(px), tol);
+        });
+        if (s_.limits != ReplaceLimits::Discontiguous)
+            limitWeights(weight, reach, bw, bh, std::clamp(scx - box.x, 0, bw - 1), std::clamp(scy - box.y, 0, bh - 1), s_.limits == ReplaceLimits::Contiguous);
+        each([&](size_t i, int, int, float* px) {
+            const float k = cov[i] * weight[i];
+            if (k <= 0) return;
+            const float keep = 1 - std::min(k, 1.f);
+            px[a] *= keep;
+            if (px[a] <= 0 || keep <= 0) {
+                std::fill_n(px, n, 0.f);
+                return;
+            }
+            for (size_t q = 0; q < a; ++q) // décontamination : la part enlevée était la couleur échantillonnée
+                px[q] = std::clamp((px[q] - sampled[q] * (1 - keep)) / keep, 0.f, real ? std::max(px[q], 1.f) : 1.f);
+        });
+        break;
+    }
+    case RetouchKind::ColorReplace: {
+        PxF sample;
+        if (s_.sampling == ReplaceSampling::BackgroundSwatch) sample = swatch(s_.swatch).rgba;
+        else if (s_.sampling == ReplaceSampling::Once && once_) sample = *once_;
+        else sample = rgba(baseAt(std::clamp(scx, clip_.x, clip_.right() - 1), std::clamp(scy, clip_.y, clip_.bottom() - 1)).data());
+        if (s_.sampling == ReplaceSampling::Once) once_ = sample;
+        const bool soft = s_.antialias && s_.limits != ReplaceLimits::FindEdges;
+        std::vector<float> weight(count, 0.f);
+        each([&](size_t i, int, int, const float*) {
+            const float* o = &orig[i * n];
+            if (o[a] <= 0) return;
+            const PxF p = rgba(o);
+            const float d = std::max({std::abs(p[0] - sample[0]), std::abs(p[1] - sample[1]), std::abs(p[2] - sample[2])});
+            if (d <= tolerance) weight[i] = soft && tolerance > 0 ? std::clamp(1 - std::pow(d / tolerance, 1.15f), 0.f, 1.f) : 1.f;
+        });
+        if (s_.limits != ReplaceLimits::Discontiguous) keepConnected(weight, bw, bh, std::clamp(scx - box.x, 0, bw - 1), std::clamp(scy - box.y, 0, bh - 1));
+        const PaintColor fg = swatch(s_.finger);
+        // Couleur en 8 bits (mesuré) : en Lab, a et b vont droit vers la couleur ; en CMJN, le mélange se fait sur les
+        // encres et le noir reste
+        const bool own = s_.mode == BlendMode::Color && f.sample == SampleType::U8, lab = own && f.mode == ColorMode::Lab, inks = own && f.mode == ColorMode::Cmyk;
+        const auto recolor = [&](float* px, float k) {
+            if (lab) {
+                for (int q = 1; q < 3; ++q) px[q] += (fg.native[static_cast<size_t>(q)] - px[q]) * k;
+                return;
+            }
+            if (inks) {
+                const Rgb b = blendExact(BlendMode::Color, {1 - px[0], 1 - px[1], 1 - px[2]}, {1 - fg.native[0], 1 - fg.native[1], 1 - fg.native[2]}, {});
+                for (size_t q = 0; q < 3; ++q) px[q] += (std::clamp(1 - b[q], 0.f, 1.f) - px[q]) * k;
+                return;
+            }
+            const PxF v = rgba(px);
+            const Rgb b = blendExact(s_.mode, {v[0], v[1], v[2]}, {fg.rgba[0], fg.rgba[1], fg.rgba[2]}, {});
+            float t[3];
+            for (size_t q = 0; q < 3; ++q) t[q] = v[q] + (b[q] - v[q]) * k;
+            putRgb(c, px, t);
+        };
+        each([&](size_t i, int, int, float* px) {
+            float k = cov[i] * weight[i];
+            if (k <= 0) return;
+            if (!s_.antialias) {
+                // Bord net : un pixel que la forme changerait prend toute la force du tampon
+                float t[5];
+                std::copy_n(px, n, t);
+                recolor(t, k);
+                bool same = true;
+                for (size_t q = 0; q < n; ++q) same = same && stored(f.sample, t[q]) == stored(f.sample, px[q]);
+                if (same) return;
+                k = weight[i];
+            }
+            recolor(px, k);
+        });
+        break;
+    }
+    case RetouchKind::Smudge: smudgeExact(box, cov, at, out); break;
+    }
+
+    // Écriture : la copie de travail garde tout, le calque prend les pixels couverts
+    std::vector<float> was;
+    if (keepAlpha_ && !seen_)
+        each([&](size_t, int x, int y, float* px) { px[a] = workAt(hx + x, hy + y)[a]; });
+    writeWork(box, out.data());
+    const Rect local = box.translated(-layer_.x, -layer_.y);
+    if (seen_) {
+        was.resize(count * n);
+        readNative(own_, c, local, was.data());
+        each([&](size_t i, int x, int y, float* px) {
+            float* o = &was[i * n];
+            if (keepAlpha_) px[a] = o[a];
+            mixPixel(c, o, px, selection_.empty() ? 1.f : static_cast<float>(selection_.at(box.x + x, box.y + y)) / 255.f);
+        });
+    }
+    const std::vector<float>& result = seen_ ? was : out;
+    for (int ty = floorDiv(local.y, kTile); ty <= floorDiv(local.bottom() - 1, kTile); ++ty)
+        for (int tx = floorDiv(local.x, kTile); tx <= floorDiv(local.right() - 1, kTile); ++tx) {
+            const Rect part = local.intersected({tx * kTile, ty * kTile, kTile, kTile});
+            std::optional<NativeTileWriter> writer;
+            for (int y = part.y; y < part.bottom(); ++y)
+                for (int x = part.x; x < part.right(); ++x) {
+                    const size_t i = static_cast<size_t>(y - local.y) * static_cast<size_t>(bw) + static_cast<size_t>(x - local.x);
+                    if (cov[i] <= 0) continue;
+                    const float* px = &result[i * n];
+                    if (!writer) {
+                        if (px[a] <= 0 && !layer_.pixels.tile(tx, ty)) continue; // rien à poser sur du vide
+                        writer.emplace(layer_.pixels, c, tx, ty);
+                    }
+                    writer->set(x - tx * kTile, y - ty * kTile, px);
+                }
+        }
+    return box;
+}
+
+void RetouchStroke::smudgeExact(Rect box, const std::vector<float>& cov, const DabAt& at, std::vector<float>& out)
+{
+    const DocumentColor& c = *exact_;
+    const auto n = static_cast<size_t>(c.format.channels()), a = n - 1;
+    const int R = carryRadius_, side = 2 * R + 1;
+    const int ccx = static_cast<int>(std::floor(at.x)), ccy = static_cast<int>(std::floor(at.y));
+    // Les pixels du carré porté qui sont dans l'image
+    const Rect square = Rect{ccx - R, ccy - R, side, side}.intersected(clip_);
+    if (square.empty()) return;
+    std::vector<float> seen(static_cast<size_t>(square.w) * static_cast<size_t>(square.h) * n);
+    readWork(square, seen.data());
+    const auto seenAt = [&](int x, int y) { return &seen[(static_cast<size_t>(y - square.y) * static_cast<size_t>(square.w) + static_cast<size_t>(x - square.x)) * n]; };
+    if (carry_.empty()) {
+        carry_.resize(static_cast<size_t>(side) * static_cast<size_t>(side) * n);
+        const PaintColor finger = PaintColor::fromSrgb(c, {s_.finger.r / 255.f, s_.finger.g / 255.f, s_.finger.b / 255.f, s_.finger.a / 255.f});
+        for (int qy = 0; qy < side; ++qy)
+            for (int qx = 0; qx < side; ++qx) {
+                const float* p = s_.fingerPainting ? finger.native.data()
+                                                   : seenAt(std::clamp(ccx + qx - R, square.x, square.right() - 1), std::clamp(ccy + qy - R, square.y, square.bottom() - 1));
+                float* q = &carry_[(static_cast<size_t>(qy) * static_cast<size_t>(side) + static_cast<size_t>(qx)) * n];
+                for (size_t k = 0; k < a; ++k) q[k] = p[k] * p[a];
+                q[a] = p[a];
+            }
+    }
+    std::vector<float> orig;
+    if (s_.mode != BlendMode::Normal) {
+        orig.resize(cov.size() * n);
+        readBase(box, orig.data());
+    }
+    for (int y = 0; y < box.h; ++y)
+        for (int x = 0; x < box.w; ++x) {
+            const size_t i = static_cast<size_t>(y) * static_cast<size_t>(box.w) + static_cast<size_t>(x);
+            const int qx = box.x + x - ccx + R, qy = box.y + y - ccy + R;
+            if (cov[i] <= 0 || qx < 0 || qy < 0 || qx >= side || qy >= side) continue;
+            const float* q = &carry_[(static_cast<size_t>(qy) * static_cast<size_t>(side) + static_cast<size_t>(qx)) * n];
+            float src[5] = {};
+            for (size_t k = 0; k < a; ++k) src[k] = q[a] > 1e-6f ? q[k] / q[a] : q[k];
+            src[a] = q[a];
+            float* px = &out[i * n];
+            if (s_.mode == BlendMode::Normal) {
+                mixTo(px, src, a, cov[i] * s_.strength);
+                continue;
+            }
+            float laid[5];
+            std::copy_n(px, n, laid);
+            mixTo(laid, src, a, s_.strength);
+            applyModeExact(c, laid, &orig[i * n], s_.mode);
+            mixTo(px, laid, a, cov[i]);
+        }
+    // Reprise : la couleur portée garde « intensité » d'elle-même
+    const float keep = s_.strength;
+    for (int y = square.y; y < square.bottom(); ++y)
+        for (int x = square.x; x < square.right(); ++x) {
+            const float* p = box.contains(x, y) ? &out[(static_cast<size_t>(y - box.y) * static_cast<size_t>(box.w) + static_cast<size_t>(x - box.x)) * n] : seenAt(x, y);
+            float* q = &carry_[(static_cast<size_t>(y - ccy + R) * static_cast<size_t>(side) + static_cast<size_t>(x - ccx + R)) * n];
+            for (size_t k = 0; k < a; ++k) q[k] = q[k] * keep + p[k] * p[a] * (1 - keep);
+            q[a] = q[a] * keep + p[a] * (1 - keep);
+        }
+}
+
+} // namespace img

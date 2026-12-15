@@ -6,6 +6,7 @@
 
 #include "layer.h"
 #include "mask.h"
+#include "pixelsource.h"
 
 #include <cstdint>
 #include <vector>
@@ -45,6 +46,7 @@ public:
 
 private:
     Rect stamp(const ArtDab& d);
+    Rect stampExact(const ArtDab& d, Rect area, const DocumentColor& c); // sur les couches exactes du document
     Rect placeDab(float x, float y, float tx, float ty);
 
     Plane& target_;
@@ -53,6 +55,7 @@ private:
     Rect bounds_;
     const Mask& selection_;
     bool lock_;
+    PixelSource read_; // la source, dans les valeurs du document peint
     float spacing_ = 1, radius_ = 1;
     float lastX_ = 0, lastY_ = 0, carry_ = 0;
     uint32_t index_ = 0;

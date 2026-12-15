@@ -6,6 +6,7 @@
 
 #include "layer.h"
 #include "mask.h"
+#include "nativepixels.h"
 
 #include <array>
 #include <functional>
@@ -97,6 +98,8 @@ public:
 
 private:
     Rect dab(float x, float y);
+    // Document 16 ou 32 bits, CMJN, Lab ou gris : la touche sur ses couches exactes ; amount : ce qui reste de la charge
+    Rect dabExact(const DocumentColor& c, float x, float y, Rect area, float amount);
 
     Plane& target_;
     const Plane* sample_;

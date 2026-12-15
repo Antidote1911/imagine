@@ -614,10 +614,11 @@ void BrushStroke::setDabColor(std::function<Rgba8(float, float)> color)
 void BrushStroke::paintExact(float* px, int x, int y, float k, const Rgba8& color)
 {
     const auto n = static_cast<size_t>(exact_->format.channels());
-    const Rgba8 c = source_ ? source_(x, y) : color;
-    if (!painted_ || *painted_ != c) {
-        painted_ = c;
-        paint_ = source_ ? PaintColor::fromProxy(*exact_, c) : PaintColor::fromSrgb(*exact_, {c.r / 255.f, c.g / 255.f, c.b / 255.f, c.a / 255.f});
+    if (source_) {
+        source_.read(*exact_, x, y, paint_.native.data()); // le pinceau ne lit que les couches
+    } else if (!painted_ || *painted_ != color) {
+        painted_ = color;
+        paint_ = PaintColor::fromSrgb(*exact_, {color.r / 255.f, color.g / 255.f, color.b / 255.f, color.a / 255.f});
     }
     if (erase_) {
         px[n - 1] *= 1 - k;
@@ -637,6 +638,7 @@ void BrushStroke::paintExact(float* px, int x, int y, float k, const Rgba8& colo
 Rect BrushStroke::dab(const Dab& dd)
 {
     const Rgba8 single = dabColor_ ? dabColor_(dd.x, dd.y) : Rgba8{};
+    const PaintColor singleExact = exact_ && dabColor_ ? PaintColor::fromProxy(*exact_, single) : PaintColor{};
     float cx = dd.x, cy = dd.y;
     float r = dd.radius;
     float flow = dd.flow;
@@ -701,7 +703,7 @@ Rect BrushStroke::dab(const Dab& dd)
             std::unique_ptr<Coverage>* cov = nullptr; // cherchée à la première couverture seulement
             const Tile* base = base_.tile(tx, ty); // absente : valeur de remplissage (transparent, ou gris d'un masque)
             Tile* out = nullptr; // demandée à la première écriture seulement
-            const bool exact = exact_ && !dabColor_; // Impressionniste : encore sur l'image 8 bits
+            const bool exact = exact_ != nullptr;
             std::optional<NativeTileWriter> writer;
             const NativePixels* exactBase = nullptr;
             if (exact) {
@@ -751,6 +753,23 @@ Rect BrushStroke::dab(const Dab& dd)
                         const int lx = x - tx * kTile, ly = y - ty * kTile;
                         const float k = std::min(a * flow, ceiling);
                         if (k <= 0 || single.a == 0) continue;
+                        if (exact) {
+                            const auto n = static_cast<size_t>(exact_->format.channels());
+                            std::vector<float>& t = exactWork_[tileKey(tx, ty)];
+                            if (t.empty()) {
+                                t.resize(static_cast<size_t>(kTile) * kTile * n);
+                                readNative(base_, *exact_, {tx * kTile, ty * kTile, kTile, kTile}, t.data());
+                            }
+                            float* work = &t[(static_cast<size_t>(ly) * kTile + static_cast<size_t>(lx)) * n];
+                            paintPixel(*exact_, work, singleExact, k, s_.mode, preserve_, PaintMix::Brush);
+                            std::array<float, 5> px{};
+                            if (exactBase)
+                                for (size_t i = 0; i < n; ++i) px[i] = readSample(exactBase->at(lx, ly), exact_->format.sample, static_cast<int>(i));
+                            mixPixel(*exact_, px.data(), work, opacity * static_cast<float>(sel) / 255.0f);
+                            if (!writer) writer.emplace(layer_.pixels, *exact_, tx, ty);
+                            writer->set(lx, ly, px.data());
+                            continue;
+                        }
                         uint8_t* work = work_.writable(tx, ty).at(lx, ly);
                         const uint8_t src[4] = {single.r, single.g, single.b, single.a};
                         uint8_t before[4];

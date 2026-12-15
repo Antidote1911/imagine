@@ -70,6 +70,7 @@ void History::push(const Document& doc, std::string label)
 {
     states_.resize(static_cast<size_t>(index_ + 1));
     states_.push_back({std::move(label), doc.layers(), doc.active(), doc.selection(), doc.width(), doc.height(), doc.countGroups, doc.activeCountGroup, doc.notes, doc.paths, doc.activePath, doc.slices, doc.guides, doc.light, doc.channels, doc.resolution, doc.scale, doc.comps, doc.textStyles, doc.color});
+    for (Layer& l : states_.back().layers) doc.tagged(l); // relus tels quels : les formes d'historique y prennent les valeurs exactes
     index_ = count() - 1;
     trim();
 }

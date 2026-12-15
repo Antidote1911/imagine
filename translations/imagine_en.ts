@@ -1482,6 +1482,34 @@
 <context>
     <name>CanvasWidget</name>
     <message>
+        <source>le mode de couleur actuel ne correspond pas à celui de l&apos;état d&apos;historique</source>
+        <translation>the current color mode does not match that of the history state</translation>
+    </message>
+    <message>
+        <source>il est impossible de peindre dans le mode de couleur actuel</source>
+        <translation>it cannot paint in the current color mode</translation>
+    </message>
+    <message>
+        <source>elle ne fonctionne pas avec les images 32 bits par couche (convertissez l&apos;image en 8 ou 16 bits par couche)</source>
+        <translation>it does not work with 32 bit per channel images (convert image to 8 or 16 bit per channel to edit)</translation>
+    </message>
+    <message>
+        <source>elle ne fonctionne pas avec les images 16 bits par couche (convertissez l&apos;image en 8 bits par couche)</source>
+        <translation>it does not work with 16 bit per channel images (convert image to 8 bit per channel to edit)</translation>
+    </message>
+    <message>
+        <source>Choisissez une source d&apos;historique dans le mode de couleur actuel pour utiliser Effacer de l&apos;historique.</source>
+        <translation>Choose a history source in the current color mode to use Erase to History.</translation>
+    </message>
+    <message>
+        <source>la profondeur actuelle ne correspond pas à celle de l&apos;état d&apos;historique</source>
+        <translation>the current bit depth does not match that of the history state</translation>
+    </message>
+    <message>
+        <source>Impossible d&apos;utiliser %1, car %2.</source>
+        <translation>Could not use %1 because %2.</translation>
+    </message>
+    <message>
         <source>Supprimer le repère</source>
         <translation>Delete Guide</translation>
     </message>

@@ -57,6 +57,7 @@ public:
     void setSnapshot(const Document& doc);
     int snapshotWidth() const { return snapshot_.width; }
     int snapshotHeight() const { return snapshot_.height; }
+    PixelFormat snapshotFormat() const { return snapshot_.color.format; }
 
 private:
     struct State {

@@ -1,8 +1,11 @@
 #include "arthistory.h"
 
+#include "paintnative.h"
+
 #include <algorithm>
 #include <cmath>
 #include <numbers>
+#include <optional>
 
 namespace img {
 
@@ -89,6 +92,7 @@ ArtHistoryStroke::ArtHistoryStroke(Plane& target, Plane source, ArtHistorySettin
     const StyleParams p = params(s_.style);
     spacing_ = std::max(s_.size * p.spacing * (0.25f + 0.02f * s_.area), 0.25f);
     radius_ = std::max(s_.size * p.size * 0.5f, 0.5f);
+    read_ = PixelSource::of(source_);
 }
 
 Rect ArtHistoryStroke::placeDab(float x, float y, float tx, float ty)
@@ -155,6 +159,7 @@ Rect ArtHistoryStroke::stamp(const ArtDab& d)
     const int x1 = static_cast<int>(std::ceil(d.x + r)), y1 = static_cast<int>(std::ceil(d.y + r));
     const Rect area = Rect{x0, y0, x1 - x0, y1 - y0}.intersected(bounds_);
     if (area.empty()) return {};
+    if (const std::shared_ptr<const DocumentColor> c = target_.pixels.color()) return stampExact(d, area, *c);
 
     // Tolérance : la différence moyenne entre la source et le calque autour du départ de la touche
     if (s_.tolerance > 0) {
@@ -229,6 +234,93 @@ Rect ArtHistoryStroke::stamp(const ArtDab& d)
     if (!wrote) return {};
     target_.pixels.writeRect(local, buf.data(), static_cast<std::ptrdiff_t>(area.w) * 4);
     return area;
+}
+
+Rect ArtHistoryStroke::stampExact(const ArtDab& d, Rect area, const DocumentColor& c)
+{
+    const auto n = static_cast<size_t>(c.format.channels()), a = n - 1;
+    // Lecture bilinéaire : couleurs droites du document, alpha
+    const auto sampleAt = [&](float sx, float sy) {
+        const float lx = sx - 0.5f, ly = sy - 0.5f;
+        const int x0 = static_cast<int>(std::floor(lx)), y0 = static_cast<int>(std::floor(ly));
+        const float fx = lx - static_cast<float>(x0), fy = ly - static_cast<float>(y0);
+        std::array<float, 5> o{};
+        for (int iy = 0; iy < 2; ++iy)
+            for (int ix = 0; ix < 2; ++ix) {
+                const float w = (ix ? fx : 1 - fx) * (iy ? fy : 1 - fy);
+                if (w <= 0) continue;
+                float p[5];
+                read_.read(c, x0 + ix, y0 + iy, p);
+                for (size_t k = 0; k < a; ++k) o[k] += p[k] * p[a] * w;
+                o[a] += p[a] * w;
+            }
+        if (o[a] > 0)
+            for (size_t k = 0; k < a; ++k) o[k] /= o[a];
+        return o;
+    };
+    // Tolérance : la différence moyenne entre la source et le calque autour du départ de la touche, en RVB
+    if (s_.tolerance > 0) {
+        double sum = 0;
+        int count = 0, transparent = 0;
+        bool colourCounts = false;
+        for (int y = static_cast<int>(std::floor(d.y - kStartRadius)); y <= static_cast<int>(std::floor(d.y + kStartRadius)); ++y)
+            for (int x = static_cast<int>(std::floor(d.x - kStartRadius)); x <= static_cast<int>(std::floor(d.x + kStartRadius)); ++x) {
+                const float cx = static_cast<float>(x) + 0.5f, cy = static_cast<float>(y) + 0.5f;
+                if (std::hypot(cx - d.x, cy - d.y) > kStartRadius) continue;
+                const std::array<float, 5> sp = sampleAt(cx, cy);
+                if (sp[a] <= 0) {
+                    ++transparent;
+                    continue;
+                }
+                float dp[5];
+                readNative(target_.pixels, c, {x - target_.x, y - target_.y, 1, 1}, dp);
+                const std::array<float, 4> sv = pixelToRgba(c.format, sp.data(), c.cmyk.get());
+                const std::array<float, 4> dv = dp[a] > 0 ? pixelToRgba(c.format, dp, c.cmyk.get()) : std::array<float, 4>{};
+                float colour = 0;
+                for (size_t k = 0; k < 3; ++k) colour += (sv[k] - dv[k]) * (sv[k] - dv[k]);
+                colour = std::sqrt(colour) * kToleranceScale;
+                const float alpha = std::abs(sp[a] - dp[a]);
+                colourCounts |= colour > alpha;
+                sum += std::max(colour, alpha);
+                ++count;
+            }
+        const float threshold = s_.tolerance * kToleranceScale;
+        if (count == 0 && transparent > 0) return {};
+        if (count > 0) {
+            const float mean = static_cast<float>(sum / count);
+            if (mean < threshold || (colourCounts && mean == threshold)) return {};
+        }
+    }
+    const float cs = std::cos(d.theta), sn = std::sin(d.theta), k0 = std::clamp(s_.opacity * d.pressure, 0.0f, 1.0f);
+    const Rect local = area.translated(-target_.x, -target_.y);
+    bool wrote = false;
+    for (int ty = floorDiv(local.y, kTile); ty <= floorDiv(local.bottom() - 1, kTile); ++ty)
+        for (int tx = floorDiv(local.x, kTile); tx <= floorDiv(local.right() - 1, kTile); ++tx) {
+            const Rect part = local.intersected({tx * kTile, ty * kTile, kTile, kTile});
+            std::vector<float> px(static_cast<size_t>(part.w) * static_cast<size_t>(part.h) * n);
+            readNative(target_.pixels, c, part, px.data());
+            std::optional<NativeTileWriter> writer;
+            for (int ly = part.y; ly < part.bottom(); ++ly)
+                for (int lx = part.x; lx < part.right(); ++lx) {
+                    const int x = lx + target_.x, y = ly + target_.y;
+                    float k = coverageAt(d, x, y, s_.hardness) * k0;
+                    if (k > 0 && !selection_.empty()) k *= static_cast<float>(selection_.at(x, y)) / 255.0f;
+                    if (k <= 0) continue;
+                    // Lecture tournée : garde la distance au centre de la touche
+                    const float dx = static_cast<float>(x) + 0.5f - d.x, dy = static_cast<float>(y) + 0.5f - d.y;
+                    const std::array<float, 5> sp = sampleAt(d.x + cs * dx + sn * dy, d.y - sn * dx + cs * dy);
+                    if (sp[a] <= 0) continue; // une source transparente laisse le pixel tel quel
+                    float* p = &px[(static_cast<size_t>(ly - part.y) * static_cast<size_t>(part.w) + static_cast<size_t>(lx - part.x)) * n];
+                    if (lock_ && p[a] <= 0) continue;
+                    const float sa = sp[a] * k, under = p[a] * (1 - sa), oa = sa + under;
+                    for (size_t q = 0; q < a; ++q) p[q] = (sp[q] * sa + p[q] * under) / oa;
+                    if (!lock_) p[a] = oa;
+                    if (!writer) writer.emplace(target_.pixels, c, tx, ty);
+                    writer->set(lx - tx * kTile, ly - ty * kTile, p);
+                    wrote = true;
+                }
+        }
+    return wrote ? area : Rect{};
 }
 
 std::vector<ArtDab> placeArtDabs(const std::vector<PointF>& points, const ArtHistorySettings& s)

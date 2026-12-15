@@ -5,6 +5,7 @@
 #include "blend.h"
 #include "layer.h"
 #include "mask.h"
+#include "pixelsource.h"
 
 #include <cstdint>
 #include <functional>
@@ -38,7 +39,7 @@ std::vector<float> synthesize(int w, int h, int ch, const std::vector<float>& im
 // création de texture), puis fusionnée à son entourage par Poisson. sample : l'image lue (calque d'avant le
 // trait, ou toute l'image avec « Échantillonner tous les calques »). Rend la zone modifiée.
 enum class SpotType { ContentAware, CreateTexture, ProximityMatch };
-Rect spotHeal(Plane& layer, const Plane& before, const Plane& coverage, const std::function<Rgba8(int, int)>& sample, SpotType type, float size,
+Rect spotHeal(Plane& layer, const Plane& before, const Plane& coverage, const PixelSource& sample, SpotType type, float size,
               BlendMode mode, bool replace, bool keepAlpha, Rect canvas);
 
 // Edition › Remplir › Contenu pris en compte : la sélection est remplie d'après son entourage (fenêtre
@@ -51,7 +52,7 @@ Rect contentAwareFill(Plane& layer, const Mask& selection, Rect canvas, BlendMod
 
 // Pièce d'après le contenu (règles de PhotoCraft) : la sélection est entièrement remplacée d'après son entourage ;
 // color (0 à 10) : adaptation des couleurs. sample : l'image lue (vide : le calque). Rend la zone modifiée.
-Rect patchFromContent(Plane& layer, const Mask& selection, Rect canvas, int color, bool keepAlpha, const std::function<Rgba8(int, int)>& sample = {});
+Rect patchFromContent(Plane& layer, const Mask& selection, Rect canvas, int color, bool keepAlpha, const PixelSource& sample = {});
 
 // Déplacement basé sur le contenu (règles de PhotoCraft) : le contenu de la sélection est posé à (dx, dy) ; une bande
 // au bord de la sélection est refaite d'après le nouvel entourage, puis (sauf extend) l'ancienne place est remplie.
@@ -63,7 +64,7 @@ struct ContentMove {
     int structure = 4, color = 0;
 };
 Rect contentAwareMove(Plane& layer, const Mask& selection, Rect canvas, const ContentMove& move, bool keepAlpha,
-                      const std::function<Rgba8(int, int)>& sample = {});
+                      const PixelSource& sample = {});
 int contentMoveBand(int structure, int side); // largeur de la bande pour un contenu de side pixels de côté
 
 // Outil Retirer (règles de PhotoCraft) : la zone peinte (et ce qu'un trait refermé entoure), élargie de deux pixels,
@@ -74,7 +75,7 @@ struct RemoveArea {
     Plane mask; // alpha du trait
     bool subtract = false;
 };
-Rect removeStrokes(Plane& layer, const std::vector<RemoveArea>& strokes, const std::function<Rgba8(int, int)>& sample, const Mask& selection,
+Rect removeStrokes(Plane& layer, const std::vector<RemoveArea>& strokes, const PixelSource& sample, const Mask& selection,
                    bool keepAlpha, Rect canvas);
 
 // Outil Pièce (règle de PhotoCraft) : la sélection, glissée de (dx, dy). Source : la zone sélectionnée est réparée
@@ -83,13 +84,13 @@ Rect removeStrokes(Plane& layer, const std::vector<RemoveArea>& strokes, const s
 Rect patchSelection(Plane& layer, const Mask& selection, Rect canvas, int dx, int dy, bool destination, bool keepAlpha);
 // Pièce, « Utiliser le motif » : la sélection est réparée avec source (le motif, lu aux coordonnées du document),
 // clonée sans raccord comme une pièce
-Rect patchFromSource(Plane& layer, const Mask& selection, Rect canvas, const std::function<Rgba8(int, int)>& source, bool keepAlpha);
+Rect patchFromSource(Plane& layer, const Mask& selection, Rect canvas, const PixelSource& source, bool keepAlpha);
 
 // Correcteur (règle de PhotoCraft) : sur la zone couverte par le trait (coverage : alpha du trait peint en blanc,
 // opacité et sélection comprises), la source est clonée sans raccord sur before (le calque d'avant le trait), puis
 // composée sur before selon mode et la couverture. replace : la source telle quelle, sans correction (mode
 // « Remplacer »). keepAlpha : pixels transparents verrouillés. Le résultat est écrit dans layer ; rend la zone.
-Rect healStroke(Plane& layer, const Plane& before, const Plane& coverage, const std::function<Rgba8(int, int)>& source, BlendMode mode, bool replace,
+Rect healStroke(Plane& layer, const Plane& before, const Plane& coverage, const PixelSource& source, BlendMode mode, bool replace,
                 bool keepAlpha, Rect clip);
 
 } // namespace img

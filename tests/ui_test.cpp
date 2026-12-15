@@ -18306,6 +18306,149 @@ private slots:
         s->setUnsaved(false);
     }
 
+    // Tous les outils de retouche, à la souris, hors du RVB 8 bits : des valeurs plus fines que 1/255, et rien d'autre de touché
+    void retouchKeepsDepth()
+    {
+        using img::ColorMode;
+        using img::SampleType;
+        struct Mode {
+            const char* command;
+            const char* depth;
+            ColorMode mode;
+        };
+        constexpr int W = 120, H = 80;
+        for (const Mode& m : {Mode{nullptr, "image.mode.bits16", ColorMode::Rgb}, Mode{nullptr, "image.mode.bits32", ColorMode::Rgb},
+                              Mode{"image.mode.cmyk", "image.mode.bits16", ColorMode::Cmyk}, Mode{"image.mode.lab", "image.mode.bits16", ColorMode::Lab},
+                              Mode{"image.mode.grayscale", "image.mode.bits16", ColorMode::Grayscale}}) {
+            MainWindow w;
+            w.resize(1200, 800);
+            w.show();
+            QVERIFY(QTest::qWaitForWindowExposed(&w));
+            CanvasWidget* canvas = w.newDocument(W, H, false);
+            QTRY_VERIFY(canvas->width() > 50);
+            Session* s = canvas->session();
+            if (m.command) {
+                QTimer::singleShot(50, &w, [] {
+                    if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget()); box && box->defaultButton()) box->defaultButton()->click();
+                });
+                w.command(QLatin1String(m.command))->trigger();
+            }
+            w.command(QLatin1String(m.depth))->trigger();
+            const img::DocumentColor color = s->doc().color;
+            QCOMPARE(color.format.mode, m.mode);
+            const auto n = static_cast<size_t>(color.format.channels());
+            const auto paint = [&](bool flat) {
+                std::vector<float> px(static_cast<size_t>(W * H) * n);
+                for (size_t i = 0; i < px.size(); ++i) {
+                    const size_t x = i / n % W, y = i / n / W, c = i % n;
+                    px[i] = c + 1 == n ? 1.f : flat ? .2f + static_cast<float>(c) * .05f : .15f + static_cast<float>((x * (c + 1) + y * y / 3) % 70) * .01013f;
+                }
+                img::writeNative(s->doc().layer(0).pixels, color, s->doc().bounds(), px.data());
+                s->pixelsChanged(QRect(0, 0, W, H));
+                s->commit(QStringLiteral("Image"));
+            };
+            const auto read = [&] {
+                std::vector<float> v(static_cast<size_t>(W * H) * n);
+                img::readNative(s->doc().layer(0).pixels, color, s->doc().bounds(), v.data());
+                return v;
+            };
+            paint(false);
+            const auto at = [&](QPointF p) { return canvas->fromDoc(p).toPoint(); };
+            const auto stroke = [&](QPointF from, QPointF to, Qt::KeyboardModifiers mods = {}) {
+                QTest::mousePress(canvas, Qt::LeftButton, mods, at(from));
+                QTest::mouseMove(canvas, at((from + to) / 2));
+                QTest::mouseMove(canvas, at(to));
+                QTest::mouseRelease(canvas, Qt::LeftButton, mods, at(to));
+            };
+            // Change des pixels près du trait, finement ; ailleurs, au bit près ; annuler rend tout
+            const auto check = [&](const QString& name, const std::vector<float>& before, int index, bool changes = true) {
+                const QByteArray where = (name + QLatin1Char(' ') + QString::fromLatin1(m.command ? m.command : m.depth)).toUtf8();
+                const std::vector<float> after = read();
+                bool changed = false, fine = false;
+                for (size_t i = 0; i < after.size(); ++i) {
+                    if (after[i] == before[i]) continue;
+                    QVERIFY2(i / n / W > 10 && i / n / W < 70, where.constData());
+                    changed = true;
+                    fine = fine || std::abs(after[i] * 255 - std::round(after[i] * 255)) > .02f;
+                }
+                QVERIFY2(changed == changes && fine == changes, where.constData());
+                while (s->history().index() > index) s->undo();
+                QVERIFY2(read() == before, where.constData());
+            };
+            auto& t = w.tools();
+            t.foreground = QColor(200, 80, 60);
+            const bool grey = n == 2;
+            for (const Tool tool : {Tool::Blur, Tool::Sharpen, Tool::Smudge, Tool::Dodge, Tool::Burn, Tool::Sponge, Tool::ColorReplacement, Tool::BackgroundEraser}) {
+                w.setTool(tool);
+                t.retouchSettings(tool).brush.size = 16;
+                const int index = s->history().index();
+                const std::vector<float> before = read();
+                stroke({40, 40}, {70, 40});
+                // Refusés par Photoshop : Remplacement de couleur en gris et en RVB 32 bits, Gomme d'arrière-plan en 32 bits
+                const bool real = color.format.sample == SampleType::F32;
+                const bool refused = (grey && (tool == Tool::Sponge || tool == Tool::ColorReplacement)) || (real && (tool == Tool::ColorReplacement || tool == Tool::BackgroundEraser));
+                check(toolName(tool), before, index, !refused);
+            }
+            for (const Tool tool : {Tool::CloneStamp, Tool::Healing, Tool::SpotHealing, Tool::MixerBrush, Tool::Remove}) {
+                w.setTool(tool);
+                t.clone.brush.size = t.heal.brush.size = t.spotHeal.brush.size = t.mixerBrush.size = 14;
+                const int index = s->history().index();
+                const std::vector<float> before = read();
+                if (tool == Tool::CloneStamp || tool == Tool::Healing) stroke({30, 30}, {30, 30}, Qt::AltModifier);
+                stroke({60, 42}, {80, 42});
+                check(toolName(tool), before, index);
+            }
+            // Pièce : le contenu sélectionné est réparé d'après l'endroit visé
+            {
+                const int index = s->history().index();
+                const std::vector<float> before = read();
+                s->doc().setSelection(img::Mask::rect(W, H, {30, 30, 16, 16}));
+                QVERIFY(s->patch(QPoint(35, 3), t.patch));
+                check(QStringLiteral("Pièce"), before, index);
+                s->doc().setSelection({});
+            }
+            // Formes d'historique : l'instantané d'ouverture est en RVB 8 bits, refusées comme dans Photoshop
+            QSignalSpy refused(canvas, &CanvasWidget::refused);
+            disconnect(canvas, &CanvasWidget::refused, &w, nullptr); // pas de boîte
+            const std::vector<float> now = read();
+            const int index = s->history().index();
+            for (const Tool tool : {Tool::HistoryBrush, Tool::ArtHistoryBrush}) {
+                w.setTool(tool);
+                stroke({40, 40}, {70, 40});
+                // CMJN et Lab : seule la forme d'historique artistique est refusée (PhotoCraft convertit la source de l'autre)
+                const bool allowed = tool == Tool::HistoryBrush && (m.mode != ColorMode::Rgb);
+                QCOMPARE(refused.count(), allowed ? 0 : 1);
+                QCOMPARE(read() == now, !allowed);
+                refused.clear();
+                while (s->history().index() > index) s->undo();
+            }
+            // Document ouvert tel quel : son propre état d'ouverture revient au bit près
+            QTemporaryDir dir;
+            const QString path = dir.filePath(QStringLiteral("profond.imagine"));
+            QString error;
+            QVERIFY2(s->writeNative(path, error), qPrintable(error));
+            MainWindow again;
+            again.resize(1200, 800);
+            again.show();
+            QVERIFY(QTest::qWaitForWindowExposed(&again));
+            QVERIFY(again.openFile(path));
+            canvas = again.currentCanvas();
+            QTRY_VERIFY(canvas->width() > 50);
+            s = canvas->session();
+            const std::vector<float> opened = read();
+            QVERIFY(opened == now);
+            paint(true);
+            again.setTool(Tool::HistoryBrush);
+            again.tools().historyBrush.size = 20;
+            again.tools().historyBrush.hardness = 1;
+            stroke({40, 40}, {70, 40});
+            const std::vector<float> back = read();
+            const size_t middle = static_cast<size_t>(40 * W + 55) * n;
+            for (size_t c = 0; c < n; ++c)
+                QVERIFY2(back[middle + c] == opened[middle + c], qPrintable(QStringLiteral("%1 %2 : %3, %4").arg(QLatin1String(m.depth)).arg(int(m.mode)).arg(back[middle + c], 0, 'g', 9).arg(opened[middle + c], 0, 'g', 9)));
+        }
+    }
+
     // Chaque filtre calcule sur les valeurs exactes du document : en 16 bits, son résultat ne tombe pas sur les 256 niveaux
     // d'une image 8 bits ; il passe dans tous les modes, sélection douce comprise
     void filtersKeepDepth()

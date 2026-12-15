@@ -9,6 +9,7 @@
 #include "layer.h"
 #include "mask.h"
 #include "paintnative.h"
+#include "pixelsource.h"
 #include "smoothing.h"
 #include "symmetry.h"
 
@@ -197,7 +198,7 @@ public:
     // lu aux coordonnées du document du pixel peint) au lieu de la couleur donnée au constructeur
     // replace (Forme d'historique) : le pixel va vers la source, alpha compris (une source transparente efface)
     // au lieu de recevoir la source par-dessus (Tampon de duplication).
-    void setSource(std::function<Rgba8(int x, int y)> source, bool replace = false)
+    void setSource(PixelSource source, bool replace = false)
     {
         source_ = std::move(source);
         replace_ = replace;
@@ -241,10 +242,11 @@ private:
     bool preserve_ = false;
     Rect clip_;
     Mask selection_;
-    std::function<Rgba8(int, int)> source_;
+    PixelSource source_;
     bool replace_ = false;
     std::function<Rgba8(float, float)> dabColor_;
     TileBuffer work_; // Impressionniste : le calque avec les tampons à pleine opacité
+    std::unordered_map<uint64_t, std::vector<float>> exactWork_; // le même en valeurs exactes
     std::unordered_map<uint64_t, std::unique_ptr<Coverage>> cov_; // par tuile du calque
     // Bords humides : la plus grande profondeur atteinte par un tampon en chaque pixel (1 au centre, 0 au bord)
     std::unordered_map<uint64_t, std::unique_ptr<Coverage>> depth_;

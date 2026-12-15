@@ -167,6 +167,8 @@ add_library(imagine_core STATIC
     src/core/actions.h src/core/actions.cpp
     src/core/artboard.h src/core/artboard.cpp
     src/core/retouch.h    src/core/retouch.cpp
+    src/core/retouchkernels.h src/core/retouchnative.cpp
+    src/core/pixelsource.h src/core/pixelsource.cpp
     src/core/heal.h       src/core/heal.cpp
     src/core/inpaint.h    src/core/inpaint.cpp
     src/core/histogram.h  src/core/histogram.cpp

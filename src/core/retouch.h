@@ -13,6 +13,7 @@
 #include "brush.h"
 #include "layer.h"
 #include "mask.h"
+#include "nativepixels.h"
 
 #include <array>
 #include <memory>
@@ -87,6 +88,17 @@ public:
 
 private:
     Rect dab(float x, float y, float pressure, bool timed = false);
+    // Document 16 ou 32 bits, CMJN, Lab ou gris : le même tampon sur ses valeurs exactes (retouchnative.cpp), dans une
+    // copie de travail flottante gardée pendant tout le trait. cov : couverture de box
+    struct DabAt {
+        float x, y, radius, pressure, moved;
+        bool first, timed;
+    };
+    Rect dabExact(Rect box, const std::vector<float>& cov, const DabAt& at);
+    void smudgeExact(Rect box, const std::vector<float>& cov, const DabAt& at, std::vector<float>& out);
+    void readWork(Rect r, float* out); // coordonnées du document
+    void writeWork(Rect r, const float* in);
+    void readBase(Rect r, float* out) const;
     bool tooThin(float x, float y, float pressure, Rect& replayed);
     Rect eraserLine(float dx, float dy, float dist, float pressure);
     float radiusFor(float pressure) const;
@@ -111,7 +123,10 @@ private:
     bool held_ = false;                      // ces points attendent encore
     double time_ = 0, timeAcc_ = 0;          // aérographe
     std::optional<std::array<float, 4>> once_; // échantillonnage « Une fois »
+    std::optional<std::array<float, 5>> onceExact_; // la même, en couches du document
     bool onceTaken_ = false;
+    std::shared_ptr<const DocumentColor> exact_;
+    std::unordered_map<uint64_t, std::vector<float>> work_; // par tuile : les couches du document puis l'alpha
 };
 
 // Outil Yeux rouges (règle de PhotoCraft, algo/src/redeye.rs) : dans un carré autour du clic (un huitième du petit côté

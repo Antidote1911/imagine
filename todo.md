@@ -642,12 +642,17 @@ Fait :
       les couleurs de premier plan et d'arrière-plan passent en lumière linéaire en 32 bits, et les faces sombres de
       l'Extrusion ne touchent que la clarté en Lab (PhotoCraft prend les valeurs sRVB telles quelles et atténue aussi a et
       b). La carte de Dispersion garde ses 16 bits
+- [x] Outils de retouche sur les valeurs exactes du document (16 et 32 bits, CMJN, Lab, gris ; règles de PhotoCraft) :
+      Goutte d'eau, Netteté, Doigt, Densité, Éponge, Remplacement de couleur, Gomme d'arrière-plan, tampons, formes
+      d'historique, Pinceau mélangeur, Correcteur, Correcteur localisé, Pièce, Déplacement selon le contenu, Retirer, Yeux
+      rouges, Remplir d'après le contenu. Refus selon le mode et la profondeur repris de PhotoCraft (couleurs indexées,
+      Bitmap, état d'historique d'un autre mode ou d'une autre profondeur). Écarts : les modes de la Netteté et du Doigt
+      s'appliquent dans tous les formats (PhotoCraft revient à Normal hors du RVB 8 bits) ; la forme d'historique
+      artistique donne toujours le même texte de refus en 16 bits
 - [ ] Calculs qui passent encore par 8 bits (les pixels changés perdent leur précision, les autres restent exacts) : modules
       externes (PhotoCraft leur donne les couches du document, en nombre variable) ; Copier et Coller, Échelle basée sur le
-      contenu, Remplissage d'après le contenu, motifs ; tampons, correcteurs, Pièce, Déplacement selon le contenu,
-      Suppression, formes d'historique, Doigt, Goutte d'eau, Netteté, Densité, Éponge, Pinceau mélangeur, Remplacement de
-      couleur, Gomme d'arrière-plan ; commandes Cache (franges) ; texte et formes pixellisés, objets dynamiques, forme des
-      effets de calque
+      contenu, motifs (donc Tampon de motif et Pièce avec un motif) ; commandes Cache (franges) ; texte et formes
+      pixellisés, objets dynamiques, forme des effets de calque
 - [x] Masques de fusion, masques filtrants, couches alpha et de ton direct à la profondeur du document (16 et 32 bits) :
       fusion, peinture, filtres, transformations, conversions, Appliquer une image et Opérations, `.imagine`, PSD, TIFF. La
       sélection reste en 8 bits à toute profondeur, comme dans PhotoCraft

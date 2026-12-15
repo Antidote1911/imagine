@@ -776,7 +776,7 @@ private:
     // Correcteur en cours : calque d'avant le trait, couverture du trait, source figée
     struct Heal {
         img::Plane before, mask;
-        std::function<img::Rgba8(int, int)> source; // Correcteur : la source ; Correcteur localisé : l'image lue
+        img::PixelSource source; // Correcteur : la source ; Correcteur localisé : l'image lue
         std::optional<img::BrushStroke> coverage;
         bool spot = false;
         bool remove = false; // outil Retirer : le trait peint mask, montré en incrustation
