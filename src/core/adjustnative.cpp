@@ -450,7 +450,8 @@ NativeAdjustment::NativeAdjustment(const Adjustment& source, const DocumentColor
     const auto adj = std::make_shared<const Adjustment>(source);
     const Adjustment& a = *adj;
     const bool planes = use == Use::InkPlanes;
-    const PixelFormat f = planes ? PixelFormat{ColorMode::Rgb, c.format.sample} : c.format;
+    PixelFormat f = planes ? PixelFormat{ColorMode::Rgb, c.format.sample} : c.format;
+    if (f.coverage) f.sample = SampleType::U16; // un masque 32 bits va de 0 à 1 comme un autre : pas de règle de la lumière
     const bool hdr = f.sample == SampleType::F32;
     const bool lab = f.mode == ColorMode::Lab, cmyk = f.mode == ColorMode::Cmyk;
     // Une commande garde ses courbes continues ; en 16 bits, seuls Isohélie et Seuil suivent la règle du calque

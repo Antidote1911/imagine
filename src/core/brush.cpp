@@ -706,7 +706,7 @@ Rect BrushStroke::dab(const Dab& dd)
             const NativePixels* exactBase = nullptr;
             if (exact) {
                 std::shared_ptr<const NativePixels>& b = exactBase_[tileKey(tx, ty)];
-                if (!b && base) b = nativeOf(base, *exact_);
+                if (!b) b = nativeOf(base_, tx, ty, *exact_);
                 exactBase = b.get();
             }
 

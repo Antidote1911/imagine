@@ -2,6 +2,153 @@
 <!DOCTYPE TS>
 <TS version="2.1" language="en_US" sourcelanguage="fr_FR">
 <context>
+    <name>AlignDialogs</name>
+    <message>
+        <source>Automatique</source>
+        <translation>Auto</translation>
+    </message>
+    <message>
+        <source>Choisit la meilleure projection.</source>
+        <translation>Determine the best projection automatically.</translation>
+    </message>
+    <message>
+        <source>Perspective</source>
+        <translation>Perspective</translation>
+    </message>
+    <message>
+        <source>Autorise seulement une transformation en perspective des images.</source>
+        <translation>Only allow perspective image transform.</translation>
+    </message>
+    <message>
+        <source>Collage</source>
+        <translation>Collage</translation>
+    </message>
+    <message>
+        <source>Autorise la rotation, la mise à l&apos;échelle et le déplacement des images.</source>
+        <translation>Allow image rotation, scale and translation.</translation>
+    </message>
+    <message>
+        <source>Cylindrique</source>
+        <translation>Cylindrical</translation>
+    </message>
+    <message>
+        <source>Autorise seulement une transformation cylindrique des images.</source>
+        <translation>Only allow cylindrical image transform.</translation>
+    </message>
+    <message>
+        <source>Sphérique</source>
+        <translation>Spherical</translation>
+    </message>
+    <message>
+        <source>Autorise seulement une transformation sphérique des images.</source>
+        <translation>Only allow spherical image transform.</translation>
+    </message>
+    <message>
+        <source>Repositionner</source>
+        <translation>Reposition</translation>
+    </message>
+    <message>
+        <source>Autorise seulement le déplacement des images.</source>
+        <translation>Only allow image translation.</translation>
+    </message>
+    <message>
+        <source>Alignement automatique des calques</source>
+        <translation>Auto-Align Layers</translation>
+    </message>
+    <message>
+        <source>Annuler</source>
+        <translation>Cancel</translation>
+    </message>
+    <message>
+        <source>(aucun dossier)</source>
+        <translation>(no folder)</translation>
+    </message>
+    <message>
+        <source>Choisir…</source>
+        <translation>Choose…</translation>
+    </message>
+    <message>
+        <source>Choisir le dossier source</source>
+        <translation>Choose the Source Folder</translation>
+    </message>
+    <message>
+        <source>Correction de la distorsion géométrique</source>
+        <translation>Geometric Distortion Correction</translation>
+    </message>
+    <message>
+        <source>Correction de l&apos;objectif</source>
+        <translation>Lens Correction</translation>
+    </message>
+    <message>
+        <source>Disposition :</source>
+        <translation>Layout:</translation>
+    </message>
+    <message>
+        <source>Distorsion géométrique</source>
+        <translation>Geometric Distortion</translation>
+    </message>
+    <message>
+        <source>Dossier source :</source>
+        <translation>Source Folder:</translation>
+    </message>
+    <message>
+        <source>Empiler les images</source>
+        <translation>Stack Images</translation>
+    </message>
+    <message>
+        <source>Fusion automatique des calques</source>
+        <translation>Auto-Blend Layers</translation>
+    </message>
+    <message>
+        <source>Fusion des images</source>
+        <translation>Blend Images Together</translation>
+    </message>
+    <message>
+        <source>Méthode de fusion</source>
+        <translation>Blend Method</translation>
+    </message>
+    <message>
+        <source>OK</source>
+        <translation>OK</translation>
+    </message>
+    <message>
+        <source>Panorama</source>
+        <translation>Panorama</translation>
+    </message>
+    <message>
+        <source>Photomerge</source>
+        <translation>Photomerge</translation>
+    </message>
+    <message>
+        <source>Projection</source>
+        <translation>Projection</translation>
+    </message>
+    <message>
+        <source>Remplissage des zones transparentes d&apos;après le contenu</source>
+        <translation>Content-Aware Fill Transparent Areas</translation>
+    </message>
+    <message>
+        <source>Suppression du vignetage</source>
+        <translation>Vignette Removal</translation>
+    </message>
+    <message>
+        <source>Tons et couleurs continus</source>
+        <translation>Seamless Tones and Colors</translation>
+    </message>
+    <message>
+        <source>Utiliser les documents ouverts</source>
+        <translation>Use Open Documents</translation>
+    </message>
+    <message>
+        <source>Attention : aucune donnée d&apos;appareil photo détectée. Utilisez le script « Fichier › Scripts › Chargement des fichiers dans une pile… » pour les garder en vue de la suppression du vignetage et de la distorsion géométrique.</source>
+        <translation>Warning: no camera metadata detected. Use the script “File › Scripts › Load Files into Stack…” to keep it for vignette removal and geometric distortion correction.</translation>
+    </message>
+    <message>
+        <source>Attention : la suppression du vignetage est meilleure avec des photos prises par le même appareil, avec le même objectif, la même ouverture, la même résolution, la même orientation, la même focale et la même mise au point.</source>
+        <translation>Warning: vignette removal works best with photos taken with the same camera, lens, aperture, resolution, orientation, focal length and focus.</translation>
+    </message>
+</context>
+<context>
     <name>ActionsPanel</name>
     <message>
         <source>Aucune</source>
@@ -9928,6 +10075,70 @@ Do you want to continue?</translation>
         <source>Supprimer le filtre dynamique</source>
         <translation>Delete Smart Filter</translation>
     </message>
+    <message>
+        <source>Photomerge</source>
+        <translation>Photomerge</translation>
+    </message>
+    <message>
+        <source>Certains calques n&apos;ont pas pu être alignés automatiquement.</source>
+        <translation>Some layers could not be automatically aligned.</translation>
+    </message>
+    <message>
+        <source>Les calques ne montrent aucun vignetage à supprimer.</source>
+        <translation>The layers show no vignetting to remove.</translation>
+    </message>
+    <message>
+        <source>L&apos;alignement automatique demande au moins deux calques de pixels.</source>
+        <translation>Auto-Align needs at least two pixel layers.</translation>
+    </message>
+    <message>
+        <source>L&apos;alignement automatique n&apos;a pas trouvé assez de détails communs entre les calques.</source>
+        <translation>Auto-Align couldn&apos;t find enough matching detail between the layers.</translation>
+    </message>
+    <message>
+        <source>Le calque verrouillé « %1 » ne peut pas être déplacé.</source>
+        <translation>The locked layer “%1” can&apos;t be moved.</translation>
+    </message>
+    <message>
+        <source>Le résultat serait trop grand (%1 × %2 pixels). Essayez une autre projection.</source>
+        <translation>The result would be too large (%1 × %2 pixels). Try another projection.</translation>
+    </message>
+    <message>
+        <source>Alignement automatique des calques</source>
+        <translation>Auto-Align Layers</translation>
+    </message>
+    <message>
+        <source>Fusion automatique des calques</source>
+        <translation>Auto-Blend Layers</translation>
+    </message>
+    <message>
+        <source>Photomerge demande au moins deux images.</source>
+        <translation>Photomerge needs at least two images.</translation>
+    </message>
+    <message>
+        <source>%1 (fusionné)</source>
+        <translation>%1 (merged)</translation>
+    </message>
+    <message>
+        <source>Le panorama serait trop grand (%1 × %2 pixels). Essayez une autre disposition.</source>
+        <translation>The panorama would be too large (%1 × %2 pixels). Try another layout.</translation>
+    </message>
+    <message>
+        <source>Les images n&apos;ont pas pu être alignées, et sont trop grandes pour être posées côte à côte (%1 × %2 pixels).</source>
+        <translation>The images could not be aligned, and are too large to be placed side by side (%1 × %2 pixels).</translation>
+    </message>
+    <message>
+        <source>Déplacement</source>
+        <translation>Move</translation>
+    </message>
+    <message>
+        <source>Panorama sans titre %1</source>
+        <translation>Untitled_Panorama%1</translation>
+    </message>
+    <message>
+        <source>Certaines images n&apos;ont pas pu être alignées automatiquement.</source>
+        <translation>Some images could not be automatically aligned.</translation>
+    </message>
 </context>
 <context>
     <name>MeasurementLogPanel</name>
@@ -17929,6 +18140,46 @@ Do you want to continue?</translation>
     <message>
         <source>Groupe %1</source>
         <translation>Group %1</translation>
+    </message>
+    <message>
+        <source>Alignement automatique des calques</source>
+        <translation>Auto-Align Layers</translation>
+    </message>
+    <message>
+        <source>Les calques sélectionnés sont tous masqués.</source>
+        <translation>The selected layers are all hidden.</translation>
+    </message>
+    <message>
+        <source>Fusionné</source>
+        <translation>Blended</translation>
+    </message>
+    <message>
+        <source>La fusion automatique demande au moins deux calques de pixels, sans texte ni objet dynamique.</source>
+        <translation>Auto-Blend needs at least two pixel layers, with no type or smart object.</translation>
+    </message>
+    <message>
+        <source>Les calques sélectionnés sont vides.</source>
+        <translation>The selected layers are empty.</translation>
+    </message>
+    <message>
+        <source>Les calques sont trop grands pour être fusionnés.</source>
+        <translation>The layers are too large to be blended.</translation>
+    </message>
+    <message>
+        <source>Fusion automatique des calques</source>
+        <translation>Auto-Blend Layers</translation>
+    </message>
+    <message>
+        <source>%1 (fusionné)</source>
+        <translation>%1 (merged)</translation>
+    </message>
+    <message>
+        <source>Estampiller les calques</source>
+        <translation>Stamp Layers</translation>
+    </message>
+    <message>
+        <source>Remplir</source>
+        <translation>Fill</translation>
     </message>
 </context>
 <context>

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(Imagine VERSION 0.9.0 LANGUAGES CXX)
+project(Imagine VERSION 0.10.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -183,6 +183,10 @@ add_library(imagine_core STATIC
     src/core/warp.h src/core/warp.cpp
     src/core/cropframe.h src/core/cropframe.cpp
     src/core/scancrop.h src/core/scancrop.cpp
+    src/core/panorama.h src/core/panorama.cpp
+    src/core/direct.h src/core/direct.cpp
+    src/core/focusstack.h src/core/focusstack.cpp
+    src/core/autoalign.h src/core/autoalign.cpp
     src/core/seamcarve.h src/core/seamcarve.cpp
     src/core/gif.h src/core/gif.cpp
     src/core/printlayout.h src/core/printlayout.cpp
@@ -295,6 +299,7 @@ add_library(imagine_ui STATIC
     src/ui/imageprocessor.h src/ui/imageprocessor.cpp
     src/ui/colorpicker.h src/ui/colorpicker.cpp
     src/ui/contactsheet.h src/ui/contactsheet.cpp
+    src/ui/aligndialogs.h src/ui/aligndialogs.cpp
     src/ui/toolbardialog.h src/ui/toolbardialog.cpp
     src/ui/colormenu.h src/ui/colormenu.cpp
     src/ui/documentarea.h src/ui/documentarea.cpp

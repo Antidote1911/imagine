@@ -70,6 +70,8 @@
 #include "optionsbar.h"
 #include "session.h"
 #include "slicedialogs.h"
+#include "aligndialogs.h"
+#include "core/exif.h"
 #include "guidedialogs.h"
 #include "layerstyledialog.h"
 #include "stylepicker.h"
@@ -523,6 +525,7 @@ void MainWindow::createBars()
         if (Session* s = idleSession()) s->slicesFromGuides();
     });
     connect(optionsBar_, &OptionsBar::alignRequested, this, &MainWindow::alignLayers);
+    connect(optionsBar_, &OptionsBar::autoAlignRequested, this, &MainWindow::autoAlignLayers);
     connect(optionsBar_, &OptionsBar::distributeRequested, this, &MainWindow::distributeLayers);
     connect(optionsBar_, &OptionsBar::subjectRequested, this, [this] {
         // Bouton de la barre d'options : « Échantillonner tous les calques » de l'outil actif
@@ -2010,6 +2013,8 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
         {QStringLiteral("edit.transform.perspective"), {[this] { startTransform(int(CanvasWidget::TransformMode::Perspective)); }}},
         {QStringLiteral("edit.transform.warp"), {[this] { startTransform(int(CanvasWidget::TransformMode::Warp)); }}},
         {QStringLiteral("edit.contentAwareScale"), {[this] { startContentAwareScale(); }}},
+        {QStringLiteral("edit.autoAlignLayers"), {[this] { autoAlignLayers(); }}},
+        {QStringLiteral("edit.autoBlendLayers"), {[this] { autoBlendLayers(); }}},
         {QStringLiteral("edit.puppetWarp"), {[this] {
              CanvasWidget* c = currentCanvas();
              Session* s = idleSession();
@@ -2646,6 +2651,17 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
                  const auto [fw, fh] = img::fitSize(s->doc().width(), s->doc().height(), width->value(), height->value(), !noEnlarge->isChecked());
                  if (fw != s->doc().width() || fh != s->doc().height()) s->resizeImage(fw, fh, img::Resample::Bicubic);
              }});
+    h.insert(QStringLiteral("file.automate.photomerge"), {[this] {
+                 if (!idleSession() && currentCanvas()) return;
+                 const auto choice = askPhotomerge(this, tabs_->count());
+                 if (!choice) return;
+                 QString error, warning;
+                 QApplication::setOverrideCursor(Qt::WaitCursor);
+                 const bool ok = photomerge(*choice, error, &warning);
+                 QApplication::restoreOverrideCursor();
+                 if (!ok || !warning.isEmpty()) QMessageBox::warning(this, tr("Photomerge"), ok ? warning : error);
+             },
+                                                         false});
     h.insert(QStringLiteral("file.automate.contactSheetII"), {[this] {
                  ContactSheetDialog dlg(ContactSheetSettings::load(), tabs_->count() > 0, this);
                  if (dlg.exec() != QDialog::Accepted) return;
@@ -7908,7 +7924,10 @@ void MainWindow::updateActions()
         }
         commands_[QStringLiteral("layer.distribute.horizontally")]->setEnabled(distribute);
         commands_[QStringLiteral("layer.distribute.vertically")]->setEnabled(distribute);
-        optionsBar_->setAlignState(align, distribute);
+        const bool autoAlign = s && img::alignableLayers(s->doc()).size() >= 2;
+        commands_[QStringLiteral("edit.autoAlignLayers")]->setEnabled(autoAlign);
+        commands_[QStringLiteral("edit.autoBlendLayers")]->setEnabled(s && img::canAutoBlend(s->doc()));
+        optionsBar_->setAlignState(align, distribute, autoAlign);
     }
     // Styles de calque
     {
@@ -8836,7 +8855,113 @@ int MainWindow::runBatch(const BatchSettings& st, QStringList* errorsOut, bool i
     return done;
 }
 
-CanvasWidget* MainWindow::imageStatistics(const QStringList& paths, int mode)
+namespace {
+
+// Focale équivalente 24 × 36 médiane des photos qui la donnent
+std::optional<double> medianFocal(const QStringList& paths, bool* camera = nullptr)
+{
+    std::vector<double> focals;
+    for (const QString& path : paths) {
+        QFile f(path);
+        if (path.isEmpty() || !f.open(QIODevice::ReadOnly)) continue;
+        const QByteArray bytes = f.readAll();
+        const img::CameraInfo info = img::readCameraInfo(reinterpret_cast<const uint8_t*>(bytes.constData()), static_cast<size_t>(bytes.size()));
+        if (info.focal35 > 0) focals.push_back(info.focal35);
+        if (camera && !(info.make.empty() && info.model.empty())) *camera = true;
+    }
+    if (focals.empty()) return std::nullopt;
+    std::ranges::sort(focals);
+    return focals[focals.size() / 2];
+}
+
+} // namespace
+
+void MainWindow::autoAlignLayers()
+{
+    Session* s = idleSession();
+    if (!s || img::alignableLayers(s->doc()).size() < 2) return;
+    bool camera = false;
+    const std::optional<double> focal = medianFocal({s->path()}, &camera);
+    auto options = askAutoAlign(this, camera);
+    if (!options) return;
+    options->focal35 = focal;
+    QApplication::setOverrideCursor(Qt::WaitCursor);
+    const img::AutoAlignResult r = s->autoAlign(*options);
+    QApplication::restoreOverrideCursor();
+    using Error = img::AutoAlignResult::Error;
+    QString text;
+    switch (r.error) {
+    case Error::None:
+        if (r.unplaced > 0) text = tr("Certains calques n'ont pas pu être alignés automatiquement.");
+        else if (r.noVignette) text = tr("Les calques ne montrent aucun vignetage à supprimer.");
+        break;
+    case Error::TooFew: text = tr("L'alignement automatique demande au moins deux calques de pixels."); break;
+    case Error::NoDetail: text = tr("L'alignement automatique n'a pas trouvé assez de détails communs entre les calques."); break;
+    case Error::Locked: text = tr("Le calque verrouillé « %1 » ne peut pas être déplacé.").arg(QString::fromStdString(r.layer)); break;
+    case Error::TooLarge: text = tr("Le résultat serait trop grand (%1 × %2 pixels). Essayez une autre projection.").arg(r.width).arg(r.height); break;
+    }
+    if (!text.isEmpty()) QMessageBox::warning(this, tr("Alignement automatique des calques"), text);
+}
+
+void MainWindow::autoBlendLayers()
+{
+    Session* s = idleSession();
+    if (!s || !img::canAutoBlend(s->doc())) return;
+    const auto choice = askAutoBlend(this);
+    if (!choice) return;
+    QApplication::setOverrideCursor(Qt::WaitCursor);
+    QString error;
+    const bool ok = s->autoBlend(choice->options, choice->fill, error);
+    QApplication::restoreOverrideCursor();
+    if (!ok) QMessageBox::warning(this, tr("Fusion automatique des calques"), error);
+}
+
+CanvasWidget* MainWindow::photomerge(const PhotomergeChoice& choice, QString& error, QString* warning)
+{
+    std::vector<img::MergeSource> sources;
+    QStringList paths;
+    if (choice.useOpen) {
+        for (int i = 0; i < tabs_->count(); ++i)
+            if (auto* c = canvasAt(i)) {
+                sources.push_back({c->session()->title().toStdString(), c->session()->doc()});
+                paths << c->session()->path();
+            }
+    } else {
+        for (const QString& path : processorFolderFiles(choice.folder, false)) {
+            img::Document d(1, 1);
+            if (!readDocument(path, d)) continue;
+            sources.push_back({QFileInfo(path).fileName().toStdString(), std::move(d)});
+            paths << path;
+        }
+    }
+    if (sources.size() < 2) {
+        error = tr("Photomerge demande au moins deux images.");
+        return nullptr;
+    }
+    img::PhotomergeOptions options = choice.options;
+    options.focal35 = medianFocal(paths);
+    const QString merged = tr("%1 (fusionné)").arg(QString::fromStdString(sources.front().name));
+    img::PhotomergeResult r = img::photomerge(std::move(sources), options, merged.toStdString());
+    if (!r.doc) {
+        error = r.aligned ? tr("Le panorama serait trop grand (%1 × %2 pixels). Essayez une autre disposition.").arg(r.width).arg(r.height)
+                          : tr("Les images n'ont pas pu être alignées, et sont trop grandes pour être posées côte à côte (%1 × %2 pixels).").arg(r.width).arg(r.height);
+        return nullptr;
+    }
+    // Calques ciblés : tous après une fusion, celui du bas sans elle, le calque rempli s'il existe (PhotoCraft)
+    const bool blended = options.blend && r.aligned;
+    const int last = r.doc->layerCount() - 1;
+    if (!(blended && options.fill)) {
+        r.doc->setActive(blended ? last : 0);
+        for (int i = 0; blended && i <= last; ++i) r.doc->setLayerSelected(i, true);
+    }
+    auto* session = new Session(std::move(*r.doc), !blended ? tr("Déplacement") : options.fill ? tr("Remplir") : tr("Fusion automatique des calques"));
+    if (r.before) session->setSnapshot(*r.before);
+    session->setUntitledName(tr("Panorama sans titre %1").arg(++panoramaCounter_));
+    if (warning && r.unplaced > 0) *warning = tr("Certaines images n'ont pas pu être alignées automatiquement.");
+    return addCanvas(session);
+}
+
+CanvasWidget* MainWindow::imageStatistics(const QStringList& paths, int mode, bool align)
 {
     static constexpr img::StackStat stats[] = {img::StackStat::Entropy, img::StackStat::Kurtosis, img::StackStat::Maximum, img::StackStat::Mean,
                                                img::StackStat::Median, img::StackStat::Minimum, img::StackStat::Range, img::StackStat::Skewness,
@@ -8844,10 +8969,10 @@ CanvasWidget* MainWindow::imageStatistics(const QStringList& paths, int mode)
     if (mode < 0 || mode >= 11) return nullptr;
     // Comme le script de Photoshop : les fichiers chargés en calques, réunis en un objet dynamique, puis le mode
     // d'empilement choisi
-    return loadFilesIntoStack(paths, true, stats[mode]);
+    return loadFilesIntoStack(paths, true, stats[mode], align);
 }
 
-CanvasWidget* MainWindow::loadFilesIntoStack(const QStringList& paths, bool smartObject, std::optional<img::StackStat> stat)
+CanvasWidget* MainWindow::loadFilesIntoStack(const QStringList& paths, bool smartObject, std::optional<img::StackStat> stat, bool align)
 {
     std::vector<std::pair<QString, img::Document>> docs;
     for (const QString& p : paths) {
@@ -8868,6 +8993,16 @@ CanvasWidget* MainWindow::loadFilesIntoStack(const QStringList& paths, bool smar
         stack.layer(i).pixels.writeRect({0, 0, d.width(), d.height()}, pixels.data(), std::ptrdiff_t(d.width()) * 4);
     }
     stack.setActive(stack.layerCount() - 1);
+    if (align && stack.layerCount() > 1) {
+        for (int i = 0; i < stack.layerCount(); ++i) stack.layer(i).selected = true;
+        // La référence est le calque du bas pour deux images, le premier fichier au-delà (PhotoCraft)
+        img::AutoAlignOptions options;
+        options.reference = stack.layerCount() > 2 ? stack.layerCount() - 1 : -1;
+        options.focal35 = medianFocal(paths);
+        if (const img::AutoAlignResult r = img::autoAlignLayers(stack, options, tr("Calque 0").toStdString()); !r.ok() || r.unplaced > 0)
+            statusBar()->showMessage(tr("Certaines images n'ont pas pu être alignées automatiquement."), 6000);
+        if (!smartObject) stack.setActive(stack.layerCount() - 1);
+    }
     if (smartObject) {
         // Créer un objet dynamique après le chargement des calques : tous les calques dans un seul objet
         for (int i = 0; i < stack.layerCount(); ++i) stack.layer(i).selected = true;
@@ -8930,7 +9065,7 @@ void MainWindow::loadFilesIntoStackDialog(bool statistics)
     row->addLayout(side);
     main->addLayout(row, 1);
     auto* align = new QCheckBox(tr("Tenter d'aligner automatiquement les images sources"));
-    align->setEnabled(false);
+    align->setObjectName(QStringLiteral("stackAlign"));
     auto* smart = new QCheckBox(tr("Créer un objet dynamique après le chargement des calques"));
     smart->setObjectName(QStringLiteral("stackSmartObject"));
     main->addWidget(align);
@@ -8995,11 +9130,13 @@ void MainWindow::loadFilesIntoStackDialog(bool statistics)
     if (stackMode) {
         QSettings().setValue(QStringLiteral("statistics/mode"), stackMode->currentIndex());
         QApplication::setOverrideCursor(Qt::WaitCursor);
-        imageStatistics(paths, stackMode->currentIndex());
+        imageStatistics(paths, stackMode->currentIndex(), align->isChecked());
         QApplication::restoreOverrideCursor();
         return;
     }
-    loadFilesIntoStack(paths, smart->isChecked());
+    QApplication::setOverrideCursor(Qt::WaitCursor);
+    loadFilesIntoStack(paths, smart->isChecked(), {}, align->isChecked());
+    QApplication::restoreOverrideCursor();
 }
 
 std::vector<ProcessorSource> MainWindow::processorSources(const ImageProcessorSettings& st)

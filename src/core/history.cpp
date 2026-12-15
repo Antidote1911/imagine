@@ -26,6 +26,13 @@ void History::reset(const Document& doc, std::string label)
     snapshot_ = states_.front();
 }
 
+void History::setSnapshot(const Document& doc)
+{
+    History other;
+    other.reset(doc, snapshot_.label);
+    snapshot_ = std::move(other.snapshot_);
+}
+
 const Layer* History::snapshotLayer(uint64_t uid) const
 {
     for (const Layer& l : snapshot_.layers)
@@ -47,6 +54,11 @@ const Layer* History::layerAt(int index, uint64_t uid) const
     for (const Layer& l : states_[static_cast<size_t>(index)].layers)
         if (l.uid == uid) return &l;
     return nullptr;
+}
+
+const std::vector<AlphaChannel>* History::channelsAt(int index) const
+{
+    return index < 0 || index >= count() ? nullptr : &states_[static_cast<size_t>(index)].channels;
 }
 
 const std::vector<Layer>* History::layersAt(int index) const

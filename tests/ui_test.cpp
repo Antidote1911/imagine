@@ -1,5 +1,6 @@
 // Essai de bout en bout de l'interface (hors écran) : document, trait de pinceau à la souris, calques,
 // annulation, sélections, déplacement d'un calque, format .imagine, presse-papiers, remplissages.
+#include "aligndialogs.h"
 #include "wasmbuilder.h"
 #include "theme.h"
 #include "colordialogs.h"
@@ -18232,6 +18233,79 @@ private slots:
         return {p[0], p[1], p[2], p[3]};
     }
 
+    // Masques de fusion, masques filtrants et couches alpha d'un document 16 bits : peints et filtrés dans leurs valeurs
+    void masksKeepDepth()
+    {
+        MainWindow w;
+        CanvasWidget* canvas = w.newDocument(300, 60, false);
+        Session* s = canvas->session();
+        const auto cmd = [&](const char* id) { return w.command(QLatin1String(id)); };
+        cmd("image.mode.bits16")->trigger();
+        QCOMPARE(s->doc().color.format.sample, img::SampleType::U16);
+        std::vector<float> ramp(300 * 60);
+        for (size_t i = 0; i < ramp.size(); ++i) ramp[i] = (static_cast<float>(i) + 0.4f) / static_cast<float>(ramp.size());
+        const auto value = [](const img::LayerMask& m, int x, int y) {
+            float v = 0;
+            img::readMaskRow(m, x, y, 1, &v);
+            return v;
+        };
+        const auto at = [&](int x, int y) { return ramp[static_cast<size_t>(y * 300 + x)]; };
+        constexpr float eps = 2.01f / 65535;
+        QVERIFY(s->addMask(Session::MaskKind::RevealAll));
+        QVERIFY(s->newChannel(QStringLiteral("Alpha 1")));
+        for (const bool channel : {false, true}) {
+            const auto target = [&]() -> const img::LayerMask& { return channel ? s->doc().channels[0].plane : *s->doc().activeLayer()->mask; };
+            if (channel) s->selectChannel(img::alphaBase(s->doc()), false);
+            else {
+                s->selectChannel(-1, false);
+                s->setEditingMask(true);
+            }
+            QCOMPARE(static_cast<const img::Plane*>(s->paintTarget()), static_cast<const img::Plane*>(&target()));
+            img::writeCoverage(s->paintTarget()->pixels, img::SampleType::U16, s->doc().bounds(), ramp.data());
+            s->commit(QStringLiteral("dégradé"));
+            QVERIFY(std::abs(value(target(), 123, 45) - at(123, 45)) < eps);
+            // Un remplissage ne change que la sélection
+            img::FillOptions half;
+            half.opacity = 0.5f;
+            s->doc().setSelection(img::Mask::rect(300, 60, {10, 10, 20, 20}));
+            QVERIFY(s->fill({0, 0, 0, 255}, half, QStringLiteral("Remplir")));
+            QVERIFY(std::abs(value(target(), 15, 15) - at(15, 15) / 2) < eps);
+            QVERIFY(std::abs(value(target(), 35, 15) - at(35, 15)) < eps);
+            s->undo();
+            QVERIFY(std::abs(value(target(), 15, 15) - at(15, 15)) < eps);
+            // Négatif, puis un flou qui garde une rampe telle quelle loin des bords
+            s->doc().setSelection(img::Mask{});
+            QVERIFY(cmd("image.adjustments.invert")->isEnabled());
+            cmd("image.adjustments.invert")->trigger();
+            QVERIFY(std::abs(value(target(), 123, 45) - (1 - at(123, 45))) < eps);
+            QVERIFY(std::abs(value(target(), 290, 3) - (1 - at(290, 3))) < eps);
+            cmd("filter.blur.blur")->trigger();
+            QVERIFY(std::abs(value(target(), 123, 45) - (1 - at(123, 45))) < 8 * eps);
+            s->undo();
+            s->undo();
+            QVERIFY(std::abs(value(target(), 123, 45) - at(123, 45)) < eps);
+        }
+        // Retour en 8 bits : des masques ordinaires
+        s->selectChannel(-1, false);
+        cmd("image.mode.bits8")->trigger();
+        QVERIFY(!s->doc().activeLayer()->mask->pixels.color() && !s->doc().channels[0].plane.pixels.color());
+        QCOMPARE(int(s->doc().channels[0].plane.value(123, 45)), int(std::lround(at(123, 45) * 255)));
+        s->undo();
+        QVERIFY(std::abs(value(s->doc().channels[0].plane, 123, 45) - at(123, 45)) < eps);
+        // Masque filtrant
+        s->setEditingMask(false);
+        QVERIFY(s->fill({200, 40, 90, 255}, {}, QStringLiteral("Remplir")));
+        cmd("layer.smartObjects.convertToSmartObject")->trigger();
+        cmd("filter.blur.average")->trigger();
+        QVERIFY(s->doc().activeLayer()->smart && s->doc().activeLayer()->smart->filterMask);
+        s->setEditingFilterMask(true);
+        img::FillOptions part;
+        part.opacity = 0.3f;
+        QVERIFY(s->fill({0, 0, 0, 255}, part, QStringLiteral("Remplir")));
+        QVERIFY(std::abs(value(*s->doc().activeLayer()->smart->filterMask, 100, 30) - 0.7f) < eps);
+        s->setUnsaved(false);
+    }
+
     // Ouvrir et enregistrer sans perdre le mode, la profondeur, la densité ni le profil ; exports : sRVB et profil
     void imageFilesKeepDepth()
     {
@@ -18530,6 +18604,125 @@ private slots:
         QVERIFY(alert);
         QCOMPARE(before, (QStringList{QStringLiteral("b.imagine"), QStringLiteral("a.imagine")}));
         QCOMPARE(after, (QStringList{QStringLiteral("a.imagine"), QStringLiteral("b.imagine")}));
+    }
+
+    // Alignement et Fusion automatiques des calques, Photomerge, case d'alignement des piles
+    void alignBlendPhotomerge()
+    {
+        // Une scène de taches, et ses photos décalées
+        QImage scene(640, 300, QImage::Format_RGB32);
+        {
+            uint32_t seed = 12345;
+            const auto next = [&seed](int n) { return int((seed = seed * 1664525u + 1013904223u) >> 8) % n; };
+            QPainter p(&scene);
+            p.fillRect(scene.rect(), QColor(90, 100, 110));
+            p.setPen(Qt::NoPen);
+            for (int i = 0; i < 900; ++i) {
+                p.setBrush(QColor(next(256), next(256), next(256)));
+                const QRect r(next(640), next(300), 4 + next(14), 4 + next(11));
+                if (i % 2) p.drawRect(r);
+                else p.drawEllipse(r);
+            }
+        }
+        QTemporaryDir dir;
+        QStringList paths;
+        for (const QPoint o : {QPoint(20, 30), QPoint(190, 40), QPoint(360, 25)}) {
+            paths << dir.filePath(QStringLiteral("%1.png").arg(char('a' + paths.size())));
+            QVERIFY(scene.copy(QRect(o, QSize(260, 220))).save(paths.last()));
+        }
+        const QString captures = qEnvironmentVariable("IMAGINE_CAPTURES");
+        const auto answer = [&captures](const char* name, std::function<void(QDialog*)> fill) {
+            QTimer::singleShot(0, [=] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                fill(dlg);
+                if (!captures.isEmpty()) dlg->grab().save(captures + QLatin1Char('/') + QLatin1String(name) + QStringLiteral(".png"));
+                dlg->accept();
+            });
+        };
+        for (const char* group : {"autoAlign", "autoBlend", "photomerge"}) QSettings().remove(QLatin1String(group));
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        const auto enabled = [&w](const char* id) { return w.command(QLatin1String(id))->isEnabled(); };
+        QVERIFY(enabled("file.automate.photomerge") && !enabled("edit.autoAlignLayers") && !enabled("edit.autoBlendLayers"));
+        // Pile alignée : le premier fichier (en haut) est la référence dès trois images
+        CanvasWidget* c = w.loadFilesIntoStack(paths, false, {}, true);
+        QVERIFY(c);
+        QVERIFY(std::abs(c->session()->doc().width() - 600) <= 4);
+        QCOMPARE(img::contentBounds(c->session()->doc().layer(2)).x, 0);
+        // Sans la case, les calques restent superposés ; la commande les aligne
+        c = w.loadFilesIntoStack(paths);
+        Session* s = c->session();
+        QCOMPARE(s->doc().width(), 260);
+        auto* button = w.findChild<QToolButton*>(QStringLiteral("moveAutoAlign"));
+        QVERIFY(button && !button->isEnabled() && !enabled("edit.autoAlignLayers"));
+        s->editLayers([](img::Document& d) { for (int i = 0; i < 3; ++i) d.setLayerSelected(i, true); return true; }, QStringLiteral("Test"));
+        w.command(QStringLiteral("edit.autoAlignLayers")); // l'état des commandes suit la sélection
+        QTRY_VERIFY(enabled("edit.autoAlignLayers") && enabled("edit.autoBlendLayers") && button->isEnabled());
+        answer("autoAlign", [](QDialog* d) {
+            auto* vignette = d->findChild<QCheckBox*>(QStringLiteral("autoAlignVignette"));
+            QVERIFY(d->findChild<QRadioButton*>(QStringLiteral("autoAlign_auto"))->isChecked() && vignette->isEnabled());
+            vignette->setChecked(true);
+            QVERIFY(d->findChild<QLabel*>(QStringLiteral("autoAlignNotes"))->text().count(QStringLiteral("Attention")) == 2);
+            d->findChild<QRadioButton*>(QStringLiteral("autoAlign_reposition"))->setChecked(true);
+            QVERIFY(!vignette->isEnabled() && !vignette->isChecked());
+        });
+        button->click();
+        QCOMPARE(QString::fromStdString(s->history().label(s->history().index())), QStringLiteral("Alignement automatique des calques"));
+        QVERIFY(std::abs(s->doc().width() - 600) <= 2);
+        QCOMPARE(QSettings().value(QStringLiteral("autoAlign/projection")).toString(), QStringLiteral("reposition"));
+        // Fusion avec remplissage : chaque étape est un état, la copie fusionnée est seule sélectionnée et sans trou
+        const int states = s->history().count();
+        answer("autoBlend", [](QDialog* d) {
+            QVERIFY(d->findChild<QRadioButton*>(QStringLiteral("autoBlendPanorama"))->isChecked());
+            QVERIFY(d->findChild<QCheckBox*>(QStringLiteral("autoBlendSeamless"))->isChecked());
+            d->findChild<QCheckBox*>(QStringLiteral("autoBlendFill"))->setChecked(true);
+        });
+        w.command(QStringLiteral("edit.autoBlendLayers"))->trigger();
+        QStringList labels;
+        for (int i = states; i < s->history().count(); ++i) labels << QString::fromStdString(s->history().label(i));
+        QCOMPARE(labels, (QStringList{QStringLiteral("Fusion automatique des calques"), QStringLiteral("Estampiller les calques"), QStringLiteral("Rogner"),
+                                      QStringLiteral("Récupérer la sélection"), QStringLiteral("Remplir")}));
+        const img::Document& d = s->doc();
+        QCOMPARE(d.selectedLayers().size(), size_t(1));
+        QCOMPARE(QString::fromStdString(d.activeLayer()->name), QStringLiteral("a.png (fusionné)"));
+        for (const QPoint p : {QPoint(0, 0), QPoint(d.width() - 1, 0), QPoint(0, d.height() - 1), QPoint(d.width() - 1, d.height() - 1)})
+            QCOMPARE(int(d.activeLayer()->pixelAt(p.x(), p.y()).a), 255);
+        // Des calques tous masqués : refusé avant la fusion
+        {
+            MainWindow other;
+            Session* h = other.loadFilesIntoStack(paths)->session();
+            h->editLayers([](img::Document& x) { for (int i = 0; i < 3; ++i) x.setLayerSelected(i, true), x.layer(i).visible = false; return true; }, QStringLiteral("Test"));
+            QString error;
+            const int count = h->history().count();
+            QVERIFY(!h->autoBlend({}, true, error) && !error.isEmpty());
+            QCOMPARE(h->history().count(), count);
+        }
+        // Photomerge : la boîte, le document, l'instantané d'avant la fusion
+        QSettings().setValue(QStringLiteral("photomerge/folder"), dir.path());
+        answer("photomerge", [](QDialog* dlg) {
+            auto* layout = dlg->findChild<QComboBox*>(QStringLiteral("photomergeLayout"));
+            QCOMPARE(layout->count(), 6);
+            QCOMPARE(layout->itemText(4), QStringLiteral("Collage"));
+            layout->setCurrentIndex(5);
+            QVERIFY(dlg->findChild<QCheckBox*>(QStringLiteral("photomergeBlend"))->isChecked());
+        });
+        w.command(QStringLiteral("file.automate.photomerge"))->trigger();
+        s = w.currentSession();
+        QVERIFY(s->title().startsWith(QStringLiteral("Panorama sans titre 1")));
+        QCOMPARE(s->doc().layerCount(), 3);
+        QCOMPARE(s->doc().selectedLayers().size(), size_t(3));
+        QCOMPARE(s->doc().layer(2).name, std::string("a.png"));
+        QVERIFY(s->doc().layer(2).mask);
+        const img::Layer* first = s->history().snapshotLayer(s->doc().layer(2).uid);
+        QVERIFY(first && !first->mask);
+        // Un seul fichier : une raison, pas de document
+        PhotomergeChoice choice;
+        choice.folder = dir.filePath(QStringLiteral("rien"));
+        QString error;
+        QVERIFY(!w.photomerge(choice, error) && !error.isEmpty());
     }
 
     void loadFilesIntoStack()

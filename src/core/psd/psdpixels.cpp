@@ -239,8 +239,21 @@ std::vector<Bytes> takePlanes(const TileBuffer& in, const DocumentColor& color, 
     return out;
 }
 
-void fillMask(TileBuffer& out, int width, int height, View plane, int depth, bool invert)
+void fillMask(TileBuffer& out, int width, int height, View plane, int depth, bool invert, bool exact)
 {
+    if (exact && (depth == 16 || depth == 32)) {
+        std::vector<float> band(static_cast<size_t>(width) * kTile);
+        for (int y = 0; y < height; y += kTile) {
+            const int h = std::min(kTile, height - y);
+            for (size_t i = 0; i < static_cast<size_t>(width) * static_cast<size_t>(h); ++i) {
+                const size_t at = static_cast<size_t>(y) * static_cast<size_t>(width) + i;
+                const float v = depth == 16 ? static_cast<float>(be16(plane.data() + at * 2)) / 65535.f : std::clamp(beF32(plane.data() + at * 4), 0.f, 1.f);
+                band[i] = invert ? 1.f - v : v;
+            }
+            writeCoverage(out, depth == 16 ? SampleType::U16 : SampleType::F32, {0, y, width, h}, band.data());
+        }
+        return;
+    }
     const std::vector<TileSpot> spots = tilesOf(width, height);
     std::vector<std::shared_ptr<Tile>> made(spots.size());
     const uint8_t outside = out.fillValue().r;
@@ -274,15 +287,15 @@ Bytes takeMask(const TileBuffer& in, Rect r, int depth, bool invert)
 {
     const size_t w = static_cast<size_t>(r.w), h = static_cast<size_t>(r.h), bytes = static_cast<size_t>(depth) / 8;
     Bytes out(w * h * bytes);
-    std::vector<uint8_t> row(w * 4);
+    std::vector<float> row(w);
     for (size_t y = 0; y < h; ++y) {
-        in.readRect({r.x, r.y + static_cast<int>(y), r.w, 1}, row.data(), static_cast<std::ptrdiff_t>(row.size()));
+        readCoverage(in, r.x, r.y + static_cast<int>(y), r.w, row.data());
         for (size_t x = 0; x < w; ++x) {
-            const uint8_t v = invert ? 255 - row[x * 4] : row[x * 4];
+            const float v = invert ? 1.f - row[x] : row[x];
             uint8_t* p = out.data() + (y * w + x) * bytes;
-            if (depth == 8) *p = v;
-            else if (depth == 16) put16(p, static_cast<uint16_t>(v * 257));
-            else putF32(p, v / 255.f);
+            if (depth == 8) *p = static_cast<uint8_t>(std::lround(v * 255.f));
+            else if (depth == 16) put16(p, static_cast<uint16_t>(std::lround(v * 65535.f)));
+            else putF32(p, v);
         }
     }
     return out;
@@ -290,16 +303,19 @@ Bytes takeMask(const TileBuffer& in, Rect r, int depth, bool invert)
 
 Rect maskBounds(const TileBuffer& in)
 {
-    const uint8_t outside = in.fillValue().r;
+    const float outside = in.fillValue().r / 255.f;
     Rect all;
+    std::array<float, kTile> row;
     for (const auto& [key, t] : in.tiles()) {
         int x0 = kTile, y0 = kTile, x1 = 0, y1 = 0;
-        for (int y = 0; y < kTile; ++y)
+        for (int y = 0; y < kTile; ++y) {
+            readCoverage(in, tileKeyX(key) * kTile, tileKeyY(key) * kTile + y, kTile, row.data());
             for (int x = 0; x < kTile; ++x)
-                if (t->at(x, y)[0] != outside) {
+                if (row[static_cast<size_t>(x)] != outside) {
                     x0 = std::min(x0, x), x1 = std::max(x1, x + 1);
                     y0 = std::min(y0, y), y1 = std::max(y1, y + 1);
                 }
+        }
         if (x1 > x0) all = all.united({tileKeyX(key) * kTile + x0, tileKeyY(key) * kTile + y0, x1 - x0, y1 - y0});
     }
     return all;

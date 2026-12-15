@@ -1,6 +1,7 @@
 // Un document ouvert : pixels, historique, fichier, et les opérations qui les modifient ensemble.
 #pragma once
 
+#include "core/autoalign.h"
 #include "core/stylepresets.h"
 
 #include "core/adjust.h"
@@ -388,6 +389,12 @@ public:
     // Une modification de la pile qui peut agrandir le canevas (plans de travail, cadres) : edit rend faux si rien n'a
     // été fait ; sinon un état d'historique label
     bool editLayers(const std::function<bool(img::Document&)>& edit, const QString& label);
+    // Edition › Alignement automatique des calques, sur les calques de pixels sélectionnés
+    img::AutoAlignResult autoAlign(const img::AutoAlignOptions& options);
+    // Edition › Fusion automatique des calques ; fill : puis une copie fusionnée des calques, dont les zones
+    // transparentes sont remplies d'après le contenu (chaque étape est un état de l'historique)
+    bool autoBlend(const img::AutoBlendOptions& options, bool fill, QString& error);
+    void setSnapshot(const img::Document& doc) { history_.setSnapshot(doc); }
     void setArtboardRect(int i, const QRect& r);
     void fitArtboards(const QString& label);
     // Ajuste un cadre et son image (how), ou donne au cadre le rectangle r ; le refus, ou vide

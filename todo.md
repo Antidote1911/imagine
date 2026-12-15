@@ -11,7 +11,7 @@ de Qt est gardée. Le détail est dans `CLAUDE.md` ; ce qui manque encore est en
 - `[x]` fait dans Imagine, `[ ]` à faire.
 - Inventaire tiré du dépôt `storytold/photocraft` : catalogue des menus (670 commandes), liste des outils
   (71), tables de formats, `docs/gaps.md`.
-- Avancement : menus 621/675, outils 71/71.
+- Avancement : menus 624/675, outils 71/71.
 
 ## 0. La base
 
@@ -275,7 +275,11 @@ Fait :
 - [ ] Tables de correspondance des couleurs : format .CUBE seulement (3DL, CSP et Profil ICC grisés) ; seuls
       les calques de réglage visibles du niveau supérieur sont cuits, sans masques, sur une grille 8 bits (règle de
       PhotoCraft ; Photoshop cuit toute la pile)
-- [ ] Statistiques : « Tenter d'aligner automatiquement » grisé ; formules des onze modes reprises de PhotoCraft
+- [ ] Statistiques : formules des onze modes reprises de PhotoCraft
+- [ ] Alignement et Fusion automatiques des calques, Photomerge : correspondances vérifiées contre PhotoCraft. « Carte de
+      profondeur » et « Contrôle des halos » ne sont pas dans la boîte (comme PhotoCraft) ; les photos d'un document à
+      calques n'ont plus leurs données EXIF (lues dans son fichier) ; Photomerge n'a pour limite que 30 000 px de côté et
+      600 millions de pixels (PhotoCraft compte aussi la mémoire)
 - [ ] Planche contact II : RVB 8 bits seulement (Mode, Profondeur et Profil grisés) ; mise en page et taille des légendes reprises de PhotoCraft
 - [ ] Colonne d'icônes : un panneau sorti n'y revient pas par glisser-déposer (Photoshop l'accepte) ; il y
       revient quand on le ferme, alors que Photoshop le fait disparaître de l'espace de travail
@@ -305,8 +309,7 @@ Fait :
 - [ ] Processeur d'images (règles de PhotoCraft : JPEG, PSD et TIFF) : « Ouvrir la première image… », Charger… et
       Enregistrer… grisés ; « Exécuter l'action » joue l'action du panneau Actions sur chaque image, avant le
       redimensionnement
-- [ ] Chargement des fichiers dans une pile (règles de PhotoCraft) : « Tenter d'aligner automatiquement les images
-      sources » est grisé (pas d'alignement automatique) ; un fichier à plusieurs calques est aplati
+- [ ] Chargement des fichiers dans une pile (règles de PhotoCraft) : un fichier à plusieurs calques est aplati
 - [ ] Assemblage (règles de PhotoCraft) : le document est écrit au format natif ; seuls les objets liés du premier
       niveau sont copiés dans Links (pas ceux d'un objet incorporé dans un autre) ; un fichier lié manquant garde
       son lien
@@ -573,7 +576,7 @@ Fait :
 - [x] Documents côte à côte et flottants (menu Fenêtre › Disposition)
 - [ ] Trait blanc d'un pixel entre les panneaux et le bord où l'Historique est replié
 - [ ] Libellés des menus à relire avec la version française de Photoshop
-- [ ] Outil Déplacement : « Alignement automatique des calques » grisé. Avec une sélection, les pixels
+- [ ] Outil Déplacement : avec une sélection, les pixels
       déplacés sont posés à chaque mouvement (pas de pixels flottants qu'on peut encore déplacer sans perte au
       bord du calque)
 - [x] Outils de sélection : glisser à l'intérieur de la sélection (mode Nouvelle sélection) ou flèches pour
@@ -638,7 +641,11 @@ Fait :
       motifs ; tampons, correcteurs, Pièce, Déplacement selon le contenu, Suppression, formes d'historique, Doigt, Goutte
       d'eau, Netteté, Densité, Éponge, Pinceau mélangeur, Remplacement de couleur, Gomme d'arrière-plan ; commandes Cache
       (franges) ; texte et formes pixellisés, objets dynamiques, forme des effets de calque
-- [ ] Modes et profondeurs, écarts avec PhotoCraft : masques, sélection, couches alpha et image multicouche en 8 bits ;
+- [x] Masques de fusion, masques filtrants, couches alpha et de ton direct à la profondeur du document (16 et 32 bits) :
+      fusion, peinture, filtres, transformations, conversions, Appliquer une image et Opérations, `.imagine`, PSD, TIFF. La
+      sélection reste en 8 bits à toute profondeur, comme dans PhotoCraft
+- [ ] Modes et profondeurs, écarts avec PhotoCraft : encres d'une image multicouche imprimées à l'écran en 8 bits (leurs
+      valeurs, elles, sont exactes) ;
       couleurs des calques (texte, fond, effets) gardées en sRVB 8 bits, converties au format du document à la fusion ;
       en 32 bits, ces couleurs sont converties de sRVB en linéaire (PhotoCraft peint la valeur brute) ; Vibrance
       fusionnée seulement au premier niveau ; courbes de bichromie par points de 10 % ; Correspondance de couleurs
@@ -959,7 +966,7 @@ de Photoshop, à relire avec un vrai Photoshop français sous les yeux).
 - [x] Adapter l'image…
 - [x] Correction de l'objectif…
 - [ ] Fusion HDR Pro…
-- [ ] Photomerge…
+- [x] Photomerge…
 
 **Scripts**
 
@@ -1001,8 +1008,8 @@ de Photoshop, à relire avec un vrai Photoshop français sous les yeux).
 - [x] Déformation de la marionnette
 - [x] Déformation de perspective
 - [x] Transformation manuelle — `Ctrl+T`
-- [ ] Alignement automatique des calques…
-- [ ] Fusion automatique des calques…
+- [x] Alignement automatique des calques…
+- [x] Fusion automatique des calques…
 - [x] Définir une forme prédéfinie…
 - [x] Utiliser comme motif…
 - [x] Créer une forme personnalisée…
@@ -1816,7 +1823,8 @@ Entre Affichage et Fenêtre, comme dans Photoshop depuis la version 22 (absent d
 | Filtres Filter Factory : `.8bf` autonomes, réglages `.afs`, `.txt`, `.pff` | absents de PhotoCraft | formules lues et interprétées (Filtre › catégorie) |
 | Préréglages : `.abr` formes, `.atn` actions, `.asl` styles, `.grd` dégradés, `.aco`/`.ase` nuanciers, `.pat` motifs | partiel | à faire |
 
-**PSD et PSB, ce qui reste** (vérifié contre PhotoCraft ; jamais ouvert dans Photoshop, ni essayé avec un fichier de Photoshop)
+**PSD et PSB, ce qui reste** (vérifié contre PhotoCraft et, dans les deux sens, avec
+ImageMagick en gris, RVB et CMJN ; jamais ouvert dans Photoshop, ni essayé avec un fichier de Photoshop)
 
 - [ ] Cadres (image dans un cadre)
 - [ ] Lus et gardés dans le PSD, mais sans effet : tables 3DL et LOOK, niveaux, courbes et mélangeur par encre CMJN ou Lab,
@@ -1943,7 +1951,7 @@ boîtes. Les commandes de menu non faites sont les cases vides de la section 3.
 - [ ] Formats : OpenRaster, Krita, GIMP, Paint.NET, Affinity, HEIF, Targa, DDS, QOI, FITS,
       DICOM, DPX, IFF, EPS et Illustrator en PostScript, Camera Raw (tableau de la section 4)
 - [ ] Sélectionner et masquer ; Remplissage d'après le contenu… ; Point de fuite ; Grand-angle adaptatif ; Camera Raw
-- [ ] Alignement et fusion automatiques des calques, Photomerge, Fusion HDR Pro
+- [ ] Fusion HDR Pro
 - [ ] Vidéo et Montage : calques vidéo, panneau Montage, rendu vidéo, animation
 - [ ] Automatisation : scripts (Parcourir, événements), droplets, `.atn`, variables et ensembles de données
 - [ ] Ligne de commande et serveur de pilotage de PhotoCraft

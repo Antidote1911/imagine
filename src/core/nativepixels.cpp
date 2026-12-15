@@ -3,6 +3,7 @@
 #include "document.h"
 #include "parallel.h"
 #include "quantize.h"
+#include "smartobject.h"
 
 #include <algorithm>
 #include <atomic>
@@ -213,6 +214,19 @@ std::shared_ptr<const NativePixels> nativeOf(const Tile* t, const DocumentColor&
     return derive(*t, usable ? t->native.get() : nullptr, usable ? t->nativeProxy->data() : nullptr, c, nullptr);
 }
 
+std::shared_ptr<const NativePixels> nativeOf(const TileBuffer& b, int tx, int ty, const DocumentColor& c)
+{
+    const Tile* t = b.tile(tx, ty);
+    if (t || !b.fillValue().a) return nativeOf(t, c);
+    float px[kMaxChannels] = {};
+    nativePixel(c, b.fillValue(), px);
+    auto n = std::make_shared<NativePixels>(c.format);
+    const auto bytes = static_cast<size_t>(c.format.pixelBytes());
+    store(n->px.data(), c.format, px);
+    for (size_t i = 1; i < kPixels; ++i) std::memcpy(n->px.data() + i * bytes, n->px.data(), bytes);
+    return n;
+}
+
 void readNative(const TileBuffer& b, const DocumentColor& c, Rect r, float* out)
 {
     const int n = c.format.channels();
@@ -220,7 +234,7 @@ void readNative(const TileBuffer& b, const DocumentColor& c, Rect r, float* out)
     if (r.empty()) return;
     for (int ty = floorDiv(r.y, kTile); ty <= floorDiv(r.bottom() - 1, kTile); ++ty)
         for (int tx = floorDiv(r.x, kTile); tx <= floorDiv(r.right() - 1, kTile); ++tx) {
-            const std::shared_ptr<const NativePixels> t = nativeOf(b.tile(tx, ty), c);
+            const std::shared_ptr<const NativePixels> t = nativeOf(b, tx, ty, c);
             if (!t) continue;
             const Rect part = r.intersected({tx * kTile, ty * kTile, kTile, kTile});
             for (int y = part.y; y < part.bottom(); ++y) {
@@ -238,7 +252,7 @@ void writeNative(TileBuffer& b, const DocumentColor& c, Rect r, const float* in)
     for (int ty = floorDiv(r.y, kTile); ty <= floorDiv(r.bottom() - 1, kTile); ++ty)
         for (int tx = floorDiv(r.x, kTile); tx <= floorDiv(r.right() - 1, kTile); ++tx) {
             const Rect part = r.intersected({tx * kTile, ty * kTile, kTile, kTile});
-            const std::shared_ptr<const NativePixels> old = nativeOf(b.tile(tx, ty), c);
+            const std::shared_ptr<const NativePixels> old = nativeOf(b, tx, ty, c);
             auto t = old ? std::make_shared<NativePixels>(*old) : std::make_shared<NativePixels>(c.format);
             for (int y = part.y; y < part.bottom(); ++y) {
                 uint8_t* o = t->at(part.x - tx * kTile, y - ty * kTile);
@@ -271,7 +285,7 @@ void readRgba(const TileBuffer& b, const DocumentColor* c, Rect r, float* out)
     std::fill_n(out, w * static_cast<size_t>(r.h) * 4, 0.f);
     for (int ty = floorDiv(r.y, kTile); ty <= floorDiv(r.bottom() - 1, kTile); ++ty)
         for (int tx = floorDiv(r.x, kTile); tx <= floorDiv(r.right() - 1, kTile); ++tx) {
-            const std::shared_ptr<const NativePixels> t = nativeOf(b.tile(tx, ty), *c);
+            const std::shared_ptr<const NativePixels> t = nativeOf(b, tx, ty, *c);
             if (!t) continue;
             const Rect part = r.intersected({tx * kTile, ty * kTile, kTile, kTile});
             const auto bytes = static_cast<size_t>(c->format.pixelBytes());
@@ -331,7 +345,7 @@ void writeRgba(TileBuffer& b, const DocumentColor* c, Rect r, const float* in, c
             }
             const auto n = static_cast<size_t>(c->format.channels());
             const auto bytes = static_cast<size_t>(c->format.pixelBytes());
-            const std::shared_ptr<const NativePixels> old = nativeOf(b.tile(tx, ty), *c);
+            const std::shared_ptr<const NativePixels> old = nativeOf(b, tx, ty, *c);
             auto t = old ? std::make_shared<NativePixels>(*old) : std::make_shared<NativePixels>(c->format);
             for (int y = part.y; y < part.bottom(); ++y) {
                 uint8_t* o = t->at(part.x - tx * kTile, y - ty * kTile);
@@ -437,9 +451,24 @@ Rect settle(TileBuffer& now, const TileBuffer* before, const DocumentColor& c)
     return changed;
 }
 
-Rect settle(Document& doc, const std::vector<Layer>* before)
+Rect settle(Document& doc, const std::vector<Layer>* before, const std::vector<AlphaChannel>* channels)
 {
     Rect changed;
+    const SampleType depth = doc.color.format.sample;
+    for (int i = 0; i < doc.layerCount(); ++i) {
+        Layer& l = doc.layer(i);
+        fitFilterMask(l, depth);
+        if (!l.mask) continue;
+        const Layer* was = nullptr;
+        if (before)
+            for (const Layer& b : *before)
+                if (b.uid == l.uid && b.mask) was = &b;
+        fitCoverage(l.mask->pixels, depth, was ? &was->mask->pixels : nullptr);
+    }
+    for (size_t k = 0; k < doc.channels.size(); ++k) {
+        AlphaChannel& a = doc.channels[k];
+        fitCoverage(a.plane.pixels, depth, channels && k < channels->size() && (*channels)[k].name == a.name ? &(*channels)[k].plane.pixels : nullptr);
+    }
     if (doc.color.format.plainRgb8()) return changed;
     for (int i = 0; i < doc.layerCount(); ++i) {
         Layer& l = doc.layer(i);
@@ -451,6 +480,92 @@ Rect settle(Document& doc, const std::vector<Layer>* before)
         changed = changed.united(settle(l.pixels, was ? &was->pixels : nullptr, doc.color).translated(l.x, l.y));
     }
     return changed;
+}
+
+const std::shared_ptr<const DocumentColor>& coverageColor(SampleType s)
+{
+    const auto make = [](SampleType t) {
+        DocumentColor c;
+        c.format = {ColorMode::Grayscale, t, true};
+        return std::make_shared<const DocumentColor>(c);
+    };
+    static const std::shared_ptr<const DocumentColor> none, deep = make(SampleType::U16), real = make(SampleType::F32);
+    return s == SampleType::U16 ? deep : s == SampleType::F32 ? real : none;
+}
+
+void fitCoverage(TileBuffer& b, SampleType to, const TileBuffer* before)
+{
+    const std::shared_ptr<const DocumentColor>& c = coverageColor(to);
+    std::vector<uint64_t> keys; // tuiles d'une autre profondeur
+    for (const auto& [key, t] : b.tiles())
+        if (t->native && (!c || t->native->format != c->format)) keys.push_back(key);
+    std::unordered_map<const Tile*, std::shared_ptr<Tile>> made;
+    for (const uint64_t key : keys) {
+        const std::shared_ptr<Tile> t = b.tiles().at(key);
+        std::shared_ptr<Tile>& out = made[t.get()];
+        const std::shared_ptr<const DocumentColor>& from = coverageColor(t->native->format.sample);
+        if (!out && c && from && t->native->format == from->format) {
+            const std::shared_ptr<const NativePixels> in = nativeOf(t.get(), *from);
+            auto n = std::make_shared<NativePixels>(c->format);
+            for (int i = 0; i < static_cast<int>(kPixels) * 2; ++i) writeSample(n->px.data(), to, i, clamp01(readSample(in->px.data(), from->format.sample, i)));
+            out = tileFromNative(std::move(n), *c);
+        } else if (!out) { // en 8 bits, l'image suffit
+            out = std::make_shared<Tile>();
+            out->px = t->px;
+        }
+        b.setTile(tileKeyX(key), tileKeyY(key), out);
+    }
+    if (b.color() != c) b.setColor(c);
+    if (c) settle(b, before, *c);
+}
+
+void fitFilterMask(Layer& l, SampleType to)
+{
+    if (!l.smart || !l.smart->filterMask || l.smart->filterMask->pixels.color() == coverageColor(to)) return;
+    SmartObject sm = *l.smart;
+    fitCoverage(sm.filterMask->pixels, to);
+    l.smart = std::make_shared<const SmartObject>(std::move(sm));
+}
+
+void readCoverage(const TileBuffer& b, int x, int y, int n, float* out)
+{
+    const int ty = floorDiv(y, kTile), row = y - ty * kTile;
+    for (int i = 0; i < n;) {
+        const int tx = floorDiv(x + i, kTile), at = x + i - tx * kTile, count = std::min(n - i, kTile - at);
+        const Tile* t = b.tile(tx, ty);
+        if (!t) std::fill_n(out + i, count, b.fillValue().r / 255.f);
+        else {
+            const uint8_t* p = t->at(at, row);
+            const NativePixels* exact = t->native && t->native->format.coverage ? t->native.get() : nullptr;
+            const uint8_t* proxy = exact && t->nativeProxy ? t->nativeProxy->data() + (p - t->px.data()) : nullptr;
+            const uint8_t* v = exact ? exact->at(at, row) : nullptr;
+            for (int k = 0; k < count; ++k) // un pixel changé depuis n'a que sa valeur 8 bits
+                out[i + k] = v && (!proxy || word(p + k * 4) == word(proxy + k * 4)) ? clamp01(readSample(v, exact->format.sample, k * 2)) : p[k * 4] / 255.f;
+        }
+        i += count;
+    }
+}
+
+void writeCoverage(TileBuffer& b, SampleType to, Rect r, const float* in)
+{
+    if (r.empty()) return;
+    const auto w = static_cast<size_t>(r.w);
+    if (const std::shared_ptr<const DocumentColor>& c = coverageColor(to)) {
+        b.setColor(c);
+        std::vector<float> px(w * kTile * 2, 1.f);
+        for (int y = 0; y < r.h; y += kTile) {
+            const int h = std::min(kTile, r.h - y);
+            for (size_t i = 0; i < w * static_cast<size_t>(h); ++i) px[i * 2] = clamp01(in[static_cast<size_t>(y) * w + i]);
+            writeNative(b, *c, {r.x, r.y + y, r.w, h}, px.data());
+        }
+    } else {
+        std::vector<uint8_t> row(w * 4, 255);
+        for (int y = 0; y < r.h; ++y) {
+            for (size_t x = 0; x < w; ++x) std::fill_n(&row[x * 4], 3, encode8(in[static_cast<size_t>(y) * w + x]));
+            b.writeRect({r.x, r.y + y, r.w, 1}, row.data(), static_cast<std::ptrdiff_t>(row.size()));
+        }
+    }
+    b.pruneEmpty();
 }
 
 namespace {

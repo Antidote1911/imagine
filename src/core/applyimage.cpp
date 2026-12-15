@@ -53,6 +53,21 @@ Rect applyImage(Plane& layer, const Rect& area, const Mask& selection, const std
     // Ajout et Soustraction sans décalage, à pleine force : Photoshop tronque le quotient au niveau entier
     // ((50 + 255) / 2 = 152) quand la source est faite de niveaux entiers (PhotoCraft)
     const bool truncates = b.kind != ApplyBlend::Kind::Mode && b.offset == 0 && !masked && opacity >= 1 && !weight && !grayTarget;
+    if (grayTarget && layer.pixels.color()) { // masque ou couche alpha en 16 ou 32 bits : ses valeurs exactes
+        mapNativeRows(layer.pixels, *layer.pixels.color(), area.translated(-layer.x, -layer.y), [&](float* px, int n, int x, int y) {
+            x += layer.x, y += layer.y;
+            for (int i = 0; i < n; ++i, px += 2) {
+                const size_t at = static_cast<size_t>(y) * static_cast<size_t>(width) + static_cast<size_t>(x + i);
+                const float w = opacity * (masked ? selection.at(x + i, y) / 255.0f : 1.0f) * (weight ? (*weight)[at] : 1.0f);
+                if (w <= 0) continue;
+                const float v = std::clamp(px[0], 0.0f, 1.0f), base = ink ? 1 - v : v;
+                const float out = std::clamp(base + (applyBlend(b, {base, base, base}, source[at])[0] - base) * w, 0.0f, 1.0f);
+                px[0] = ink ? 1 - out : out;
+            }
+            return true;
+        });
+        return area;
+    }
     const auto wholeLevel = [](float v) { return std::abs(v * 255.0 - std::round(v * 255.0)) <= 1e-3; };
     std::vector<uint8_t> row(static_cast<size_t>(area.w) * 4);
     for (int y = area.y; y < area.y + area.h; ++y) {
@@ -145,10 +160,10 @@ SourcePlanes sourcePlanes(const Document& doc, int layer, int channel, bool inve
         const Rect r{0, static_cast<int>(band) * kBand, w, std::min(kBand, h - static_cast<int>(band) * kBand)};
         size_t at = static_cast<size_t>(r.y) * static_cast<size_t>(w);
         if (mask) {
-            std::vector<uint8_t> row(static_cast<size_t>(w));
+            std::vector<float> row(static_cast<size_t>(w));
             for (int y = r.y; y < r.bottom(); ++y) {
                 readMaskRow(*mask, 0, y, w, row.data());
-                for (const uint8_t v : row) out.planes[0][at++] = (ink ? 255 - v : v) / 255.0f;
+                for (const float v : row) out.planes[0][at++] = ink ? 1 - v : v;
             }
             return;
         }

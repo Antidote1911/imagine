@@ -36,6 +36,7 @@ constexpr int sampleBytes(SampleType s) { return s == SampleType::U8 ? 1 : s == 
 struct PixelFormat {
     ColorMode mode = ColorMode::Rgb;
     SampleType sample = SampleType::U8;
+    bool coverage = false; // masque de fusion ou couche alpha : un gris qui n'est pas une couleur (ni gamma, ni lumière linéaire)
     constexpr int colors() const { return colorChannels(mode); }
     constexpr int channels() const { return colors() + 1; }
     constexpr int pixelBytes() const { return channels() * sampleBytes(sample); }

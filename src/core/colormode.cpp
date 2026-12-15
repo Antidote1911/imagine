@@ -59,6 +59,18 @@ void mapColors(Document& doc, const ColorMap& m)
     if (!(doc.textStyles.basicParagraph == TextContent{})) mapText(doc.textStyles.basicParagraph, m);
 }
 
+// Masques et couches alpha à la profondeur du document
+void fitMasks(Document& doc)
+{
+    for (int i = 0; i < doc.layerCount(); ++i)
+    {
+        Layer& l = doc.layer(i);
+        if (l.mask) fitCoverage(l.mask->pixels, doc.color.format.sample);
+        fitFilterMask(l, doc.color.format.sample);
+    }
+    for (AlphaChannel& c : doc.channels) fitCoverage(c.plane.pixels, doc.color.format.sample);
+}
+
 // Pixels et couleurs de tous les calques, d'un format à l'autre ; le document prend to
 void convertAll(Document& doc, const DocumentColor& to, const PixelMap& map)
 {
@@ -67,6 +79,7 @@ void convertAll(Document& doc, const DocumentColor& to, const PixelMap& map)
         if (Layer& l = doc.layer(i); l.hasPixels()) convertNative(l.pixels, from, to, map);
     mapColors(doc, [&](const Vec3& c) { return convertColor(c, from, to, map); });
     doc.color = to;
+    fitMasks(doc);
 }
 
 // Un document d'un seul calque dont les pixels sont l'image même : ses valeurs exactes servent
@@ -166,6 +179,7 @@ void singleNative(Document& doc, const DocumentColor& to, const std::vector<floa
     stack.push_back(std::move(l));
     doc.restore(std::move(stack), 0, doc.selection());
     std::erase_if(doc.channels, [](const AlphaChannel& c) { return c.quickMask; });
+    fitMasks(doc);
 }
 
 template <class F> bool anyAdjustment(const Document& doc, const F& kind)
@@ -339,12 +353,12 @@ bool convertMode(Document& doc, ColorMode wanted, bool flatten, const std::strin
         const bool channels = inks.size() == n;
         std::vector<float> v(static_cast<size_t>(doc.width()) * static_cast<size_t>(doc.height()) * n);
         if (channels) {
-            std::vector<uint8_t> row(static_cast<size_t>(doc.width()));
+            std::vector<float> row(static_cast<size_t>(doc.width()));
             for (size_t k = 0; k < n; ++k)
                 for (int y = 0; y < doc.height(); ++y) {
                     readMaskRow(inks[k].plane, 0, y, doc.width(), row.data());
                     for (size_t x = 0; x < row.size(); ++x) {
-                        const float d = static_cast<float>(row[x]) / 255.f;
+                        const float d = row[x];
                         v[(static_cast<size_t>(y) * row.size() + x) * n + k] = mode == ColorMode::Cmyk ? d : 1.f - d;
                     }
                 }
@@ -624,23 +638,19 @@ void convertToMultichannel(Document& doc, const InkNames& names, const std::stri
     else if (n == 1) list = {{names.black, {0, 0, 0}, 0}};
     else list = {{names.cyan, kCyan, 0}, {names.magenta, kMagenta, 1}, {names.yellow, kYellow, 2}};
     std::vector<AlphaChannel> channels;
-    std::vector<uint8_t> row(static_cast<size_t>(doc.width()) * 4);
+    std::vector<float> density(static_cast<size_t>(doc.width()) * static_cast<size_t>(doc.height()));
     for (const Ink& ink : list) {
         AlphaChannel c;
         c.name = ink.name;
         c.color = ink.color;
         c.opacity = 0; // encre transparente
         c.spot = c.visible = true;
-        for (int y = 0; y < doc.height(); ++y) {
-            for (size_t x = 0; x < row.size() / 4; ++x) {
-                float p = v[(static_cast<size_t>(y) * (row.size() / 4) + x) * n + ink.plane];
-                if (linear) p = linearToSrgb(unit(p));
-                const float d = ink.curve ? ink.curve->density(1.f - p) : mode == ColorMode::Cmyk ? p : 1.f - p;
-                row[x * 4] = row[x * 4 + 1] = row[x * 4 + 2] = to8(d);
-                row[x * 4 + 3] = 255;
-            }
-            c.plane.pixels.writeRect({0, y, doc.width(), 1}, row.data(), static_cast<std::ptrdiff_t>(row.size()));
+        for (size_t i = 0; i < density.size(); ++i) {
+            float p = v[i * n + ink.plane];
+            if (linear) p = linearToSrgb(unit(p));
+            density[i] = ink.curve ? ink.curve->density(1.f - p) : mode == ColorMode::Cmyk ? p : 1.f - p;
         }
+        writeCoverage(c.plane.pixels, doc.color.format.sample, doc.bounds(), density.data());
         channels.push_back(std::move(c));
     }
     for (AlphaChannel& c : doc.channels)

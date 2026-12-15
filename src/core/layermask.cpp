@@ -52,6 +52,25 @@ LayerMask maskFromTransparency(Layer& layer)
     LayerMask m(0);
     m.x = layer.x;
     m.y = layer.y;
+    if (const std::shared_ptr<const DocumentColor> c = layer.pixels.color()) {
+        // Alpha exact, à la profondeur du document
+        const auto n = static_cast<size_t>(c->format.channels());
+        std::vector<uint64_t> keys;
+        for (const auto& [key, t] : layer.pixels.tiles()) keys.push_back(key);
+        std::vector<float> px(static_cast<size_t>(kTile) * kTile * n), v(static_cast<size_t>(kTile) * kTile);
+        for (const uint64_t key : keys) {
+            const Rect r{tileKeyX(key) * kTile, tileKeyY(key) * kTile, kTile, kTile};
+            readNative(layer.pixels, *c, r, px.data());
+            for (size_t i = 0; i < v.size(); ++i) {
+                float& a = px[i * n + n - 1];
+                v[i] = a;
+                if (a > 0.f) a = 1.f;
+            }
+            writeCoverage(m.pixels, c->format.sample, r, v.data());
+            writeNative(layer.pixels, *c, r, px.data());
+        }
+        return m;
+    }
     for (const auto& [key, t] : layer.pixels.tiles()) {
         const int tx = tileKeyX(key), ty = tileKeyY(key);
         auto gray = std::make_shared<Tile>();
@@ -77,6 +96,8 @@ void readMaskRow(const LayerMask& mask, int x, int y, int n, uint8_t* out)
     mask.pixels.readRect({x - mask.x, y - mask.y, n, 1}, row.data(), static_cast<std::ptrdiff_t>(n) * 4);
     for (int i = 0; i < n; ++i) out[i] = row[static_cast<size_t>(i) * 4];
 }
+
+void readMaskRow(const LayerMask& mask, int x, int y, int n, float* out) { readCoverage(mask.pixels, x - mask.x, y - mask.y, n, out); }
 
 namespace {
 
@@ -182,10 +203,10 @@ std::shared_ptr<const Effective> effectiveMask(const LayerMask& m, Rect canvas)
     if (!area.empty() && working <= (512ull << 20)) {
         const int w = area.w, h = area.h;
         std::vector<float> plane(static_cast<size_t>(w) * h);
-        std::vector<uint8_t> row(static_cast<size_t>(w));
         for (int y = 0; y < h; ++y) {
-            readMaskRow(m, area.x, area.y + y, w, row.data());
-            for (int x = 0; x < w; ++x) plane[static_cast<size_t>(y) * w + x] = dens(row[static_cast<size_t>(x)] / 255.f);
+            float* row = plane.data() + static_cast<size_t>(y) * w;
+            readMaskRow(m, area.x, area.y + y, w, row);
+            for (int x = 0; x < w; ++x) row[x] = dens(row[x]);
         }
         featherPlane(plane, w, h, sigma);
         e->area = area;
@@ -253,10 +274,9 @@ void readEffectiveMaskRow(const LayerMask& mask, Rect canvas, int x, int y, int 
 void readEffectiveMaskRow(const LayerMask& mask, Rect canvas, int x, int y, int n, float* out)
 {
     if (featherSigma(mask.feather) <= 0) {
-        std::vector<uint8_t> row(static_cast<size_t>(std::max(n, 0)));
-        readMaskRow(mask, x, y, n, row.data());
-        const float d = std::clamp(mask.density, 0.f, 1.f);
-        for (int i = 0; i < n; ++i) out[i] = d < 1.f ? 1.f - d * (1.f - row[static_cast<size_t>(i)] / 255.f) : row[static_cast<size_t>(i)] / 255.f;
+        readMaskRow(mask, x, y, n, out);
+        if (const float d = std::clamp(mask.density, 0.f, 1.f); d < 1.f)
+            for (int i = 0; i < n; ++i) out[i] = 1.f - d * (1.f - out[i]);
         return;
     }
     const std::shared_ptr<const Effective> e = effectiveMask(mask, canvas);
@@ -373,6 +393,20 @@ Layer maskAsLayer(const LayerMask& mask)
     d.x = mask.x;
     d.y = mask.y;
     const uint8_t out = mask.outside();
+    if (const std::shared_ptr<const DocumentColor> c = mask.pixels.color(); c && c->format.coverage) {
+        d.pixels.setColor(c);
+        for (const auto& [key, t] : mask.pixels.tiles()) {
+            const std::shared_ptr<const NativePixels> in = nativeOf(t.get(), *c);
+            auto diff = std::make_shared<NativePixels>(c->format);
+            for (int i = 0; i < kTile * kTile; ++i) {
+                const float v = std::clamp(readSample(in->px.data(), c->format.sample, i * 2), 0.f, 1.f);
+                writeSample(diff->px.data(), c->format.sample, i * 2 + 1, out == 255 ? 1.f - v : v);
+            }
+            d.pixels.setTile(tileKeyX(key), tileKeyY(key), tileFromNative(std::move(diff), *c));
+        }
+        d.pixels.pruneEmpty();
+        return d;
+    }
     for (const auto& [key, t] : mask.pixels.tiles()) {
         auto diff = std::make_shared<Tile>();
         for (size_t i = 0; i < t->px.size(); i += 4) diff->px[i + 3] = static_cast<uint8_t>(out == 255 ? 255 - t->px[i] : t->px[i]);
@@ -388,6 +422,20 @@ void setMaskFromLayer(LayerMask& mask, const Layer& diff)
     mask.pixels.clear();
     mask.x = diff.x;
     mask.y = diff.y;
+    if (const std::shared_ptr<const DocumentColor> c = mask.pixels.color(); c && c->format.coverage) {
+        for (const auto& [key, t] : diff.pixels.tiles()) {
+            const std::shared_ptr<const NativePixels> in = nativeOf(t.get(), *c);
+            auto gray = std::make_shared<NativePixels>(c->format);
+            for (int i = 0; i < kTile * kTile; ++i) {
+                const float a = std::clamp(readSample(in->px.data(), c->format.sample, i * 2 + 1), 0.f, 1.f);
+                writeSample(gray->px.data(), c->format.sample, i * 2, out == 255 ? 1.f - a : a);
+                writeSample(gray->px.data(), c->format.sample, i * 2 + 1, 1.f);
+            }
+            mask.pixels.setTile(tileKeyX(key), tileKeyY(key), tileFromNative(std::move(gray), *c));
+        }
+        mask.pixels.pruneEmpty();
+        return;
+    }
     for (const auto& [key, t] : diff.pixels.tiles()) {
         auto gray = std::make_shared<Tile>();
         for (size_t i = 0; i < t->px.size(); i += 4) {

@@ -55,7 +55,7 @@ public:
     uint64_t revision() const { return rev_; }
 
     // Couleur du document, posée sur les tampons de ses calques quand ce document n'est pas en RVB 8 bits (nullptr
-    // sinon, et toujours pour un masque) : un calcul sait ainsi qu'il doit travailler sur les valeurs exactes
+    // sinon ; pour un masque ou une couche alpha, coverageColor) : un calcul sait ainsi qu'il doit travailler sur les valeurs exactes
     const std::shared_ptr<const DocumentColor>& color() const { return color_; }
     void setColor(std::shared_ptr<const DocumentColor> c) { color_ = std::move(c); }
 

@@ -275,11 +275,11 @@ void mixPlanes(std::vector<Bytes>& px, const std::vector<Bytes>& base, const Lay
 {
     const size_t step = static_cast<size_t>(depth) / 8, colors = px.size() - 1;
     const bool bounded = depth != 32;
-    std::vector<uint8_t> row(static_cast<size_t>(area.w) * 4);
+    std::vector<float> row(static_cast<size_t>(area.w));
     for (int y = 0; y < area.h; ++y) {
-        mask.pixels.readRect({area.x - mask.x, area.y + y - mask.y, area.w, 1}, row.data(), static_cast<std::ptrdiff_t>(row.size()));
+        readMaskRow(mask, area.x, area.y + y, area.w, row.data());
         for (int x = 0; x < area.w; ++x) {
-            const double k = row[static_cast<size_t>(x) * 4] / 255.0;
+            const double k = row[static_cast<size_t>(x)];
             if (k == 1) continue;
             const size_t i = (static_cast<size_t>(y) * static_cast<size_t>(area.w) + static_cast<size_t>(x)) * step;
             const double f = undo ? 1 / std::max(k, 1.0 / 1024) : k;
@@ -797,10 +797,11 @@ std::shared_ptr<const SmartObject> readSmart(Import& in, const LayerRecord& rec,
         LayerMask mask(255);
         mask.enabled = enabled;
         mask.linked = linked;
+        mask.pixels.setColor(coverageColor(color.format.sample));
         if (!items.empty() && items.front().mask && items.front().depth == static_cast<uint32_t>(depth)) {
             const auto& [r, plane] = *items.front().mask;
             if (!r.empty()) try {
-                    fillMask(mask.pixels, r.w, r.h, decodePlanes(plane.compression, plane.data, r.w, r.h, 1, depth, true), depth);
+                    fillMask(mask.pixels, r.w, r.h, decodePlanes(plane.compression, plane.data, r.w, r.h, 1, depth, true), depth, false, true);
                     mask.x = r.x, mask.y = r.y;
                 } catch (const PsdError&) {
                     in.warn(layerNote(l.name, translate("core", "son masque filtrant est illisible")));

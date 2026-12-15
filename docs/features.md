@@ -53,7 +53,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 ## Color modes, bit depth and profiles
 
 - Image › Mode: Bitmap, Grayscale, Duotone, Indexed Color, RGB, CMYK, Lab and Multichannel; 8, 16 and 32 bits per channel;
-  Color Table; the exact values are kept in the document, not just an RGB copy
+  Color Table; the exact values are kept in the document, not just an RGB copy, layer masks and alpha channels included
 - Merging, adjustments, transforms, fills, gradients, brush, eraser and the blurs of the Blur menu are computed in the mode
   and depth of the document. Other filters and retouching tools still go through 8 bits: see [todo.md](../todo.md)
 - As in PhotoCraft, commands that make no sense in a mode or depth are greyed out
@@ -310,6 +310,10 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - File › Scripts › Image Processor (JPEG into a « JPEG » subfolder, optional fit, copyright)
 - File › Scripts › Load Files into Stack (one layer per file, first file on top)
 - File › Scripts › Statistics (median, mean, maximum… of a stack of images)
+- Edit › Auto-Align Layers: six projections (auto, perspective, collage, cylindrical, spherical, reposition), vignette
+  removal and geometric distortion; Auto-Blend Layers: panorama or image stack (extended focus), seamless tones and
+  colors, fill of transparent areas
+- File › Automate › Photomerge: a panorama from a folder or the open documents
 - File › Automate › Contact Sheet II (folder, files or open documents; captions as type layers; optional flattening)
 - File › Automate › Crop and Straighten Photos (each photo of a scan opens upright in its own document)
 - File › Automate › Lens Correction: corrects a folder of images, the generic profile picked from the EXIF focal length (PhotoCraft's rules)

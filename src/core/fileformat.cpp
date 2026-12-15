@@ -309,6 +309,26 @@ void unshuffleNative(const std::vector<uint8_t>& in, NativePixels& n)
             }
 }
 
+// Valeurs exactes du masque ou de la couche alpha qui précède (document 16 ou 32 bits) ; une ancienne version ignore le
+// bloc et garde l'image 8 bits
+void writeCoverageTiles(Writer& w, const char* name, const TileBuffer& b, SampleType depth)
+{
+    const std::shared_ptr<const DocumentColor>& color = coverageColor(depth);
+    if (!color || b.tiles().empty()) return;
+    std::vector<uint64_t> keys;
+    for (const auto& [k, t] : b.tiles()) keys.push_back(k);
+    std::sort(keys.begin(), keys.end());
+    const size_t c = w.beginChunk(name);
+    w.u32(static_cast<uint32_t>(keys.size()));
+    for (const uint64_t k : keys) {
+        w.i32(tileKeyX(k));
+        w.i32(tileKeyY(k));
+        const std::vector<uint8_t> raw = shuffleNative(*nativeOf(b.tile(tileKeyX(k), tileKeyY(k)), *color));
+        w.compressed(raw.data(), raw.size());
+    }
+    w.endChunk(c);
+}
+
 // Mode, profondeur, profil ICC, palette et encres du document
 void writeColor(Writer& w, const DocumentColor& c)
 {
@@ -456,6 +476,7 @@ std::vector<uint8_t> encodeDocument(const Document& doc)
             c = w.beginChunk("LMSK");
             writeLayerMask(w, m);
             w.endChunk(c);
+            writeCoverageTiles(w, "LMNT", m.pixels, doc.color.format.sample);
         }
         // Masque vectoriel du calque qui précède (forme d'un calque de forme)
         if (l.vmask) {
@@ -601,6 +622,7 @@ std::vector<uint8_t> encodeDocument(const Document& doc)
                 c = w.beginChunk("LSFM");
                 writeLayerMask(w, *sm.filterMask);
                 w.endChunk(c);
+                writeCoverageTiles(w, "LSFN", sm.filterMask->pixels, doc.color.format.sample);
             }
         }
         // Réglage du calque qui précède (calque de réglage)
@@ -700,6 +722,7 @@ std::vector<uint8_t> encodeDocument(const Document& doc)
             w.compressed(gray.data(), gray.size());
         }
         w.endChunk(c);
+        writeCoverageTiles(w, "ACNT", ch.plane.pixels, doc.color.format.sample);
     }
     // Compositions de calques (une ancienne version ignore le bloc) : les calques par leur rang dans le fichier ;
     // un calque supprimé depuis n'est pas écrit
@@ -944,6 +967,25 @@ bool decodeDocument(const uint8_t* data, size_t size, Document& doc, std::string
                 if (px.tile(tx, ty)) px.writable(tx, ty).native = std::move(n);
             }
             if (!c.ok()) return fail(img::translate("core", "Le fichier est endommagé (pixels d'un calque illisibles)."));
+        } else if (is("LMNT") || is("ACNT") || is("LSFN")) {
+            const bool mask = is("LMNT"), filter = is("LSFN");
+            if (filter ? layers.empty() || !layers.back().smart || !layers.back().smart->filterMask : mask ? layers.empty() || !layers.back().mask : channels.empty()) return fail(img::translate("core", "Le fichier est endommagé (masque sans calque)."));
+            SmartObject sm;
+            if (filter) sm = *layers.back().smart;
+            TileBuffer& px = filter ? sm.filterMask->pixels : mask ? layers.back().mask->pixels : channels.back().plane.pixels;
+            px.setColor(coverageColor(color.format.sample));
+            const std::shared_ptr<const DocumentColor>& exact = coverageColor(color.format.sample);
+            const uint32_t tiles = exact ? c.u32() : 0;
+            std::vector<uint8_t> raw(exact ? static_cast<size_t>(kTile) * kTile * static_cast<size_t>(exact->format.pixelBytes()) : 0);
+            for (uint32_t i = 0; i < tiles && c.ok(); ++i) {
+                const int tx = c.i32(), ty = c.i32();
+                if (!c.inflateInto(raw.data(), raw.size())) break;
+                auto n = std::make_shared<NativePixels>(exact->format);
+                unshuffleNative(raw, *n);
+                if (px.tile(tx, ty)) px.setTile(tx, ty, tileFromNative(std::move(n), *exact));
+            }
+            if (!c.ok()) return fail(img::translate("core", "Le fichier est endommagé (masque illisible)."));
+            if (filter) layers.back().smart = std::make_shared<const SmartObject>(std::move(sm));
         } else if (is("LAYR")) {
             if (!haveHead) return fail(img::translate("core", "Le fichier est endommagé (en-tête manquant)."));
             Layer l;

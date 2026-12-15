@@ -50,8 +50,11 @@ public:
     const Layer* currentLayer(uint64_t uid) const; // le calque dans l'état courant de l'historique
     const Layer* layerAt(int index, uint64_t uid) const; // le calque dans l'état index
     const std::vector<Layer>* layersAt(int index) const;
+    const std::vector<AlphaChannel>* channelsAt(int index) const;
     int widthAt(int index) const { return states_[static_cast<size_t>(index)].width; }
     int heightAt(int index) const { return states_[static_cast<size_t>(index)].height; }
+    // Photomerge : l'instantané montre les calques avant leur fusion
+    void setSnapshot(const Document& doc);
     int snapshotWidth() const { return snapshot_.width; }
     int snapshotHeight() const { return snapshot_.height; }
 

@@ -63,7 +63,7 @@ struct DocumentColor {
     }
 };
 // Les documents 32 bits RVB et gris sont en lumière linéaire (règle de PhotoCraft)
-inline bool linearLight(PixelFormat f) { return f.sample == SampleType::F32 && (f.mode == ColorMode::Rgb || f.mode == ColorMode::Grayscale); }
+inline bool linearLight(PixelFormat f) { return f.sample == SampleType::F32 && !f.coverage && (f.mode == ColorMode::Rgb || f.mode == ColorMode::Grayscale); }
 
 // Valeurs exactes d'une tuile : couleurs puis alpha non prémultiplié, entrelacés, dans l'ordre des lignes
 struct NativePixels {
@@ -87,7 +87,10 @@ std::shared_ptr<Tile> tileFromNative(std::shared_ptr<const NativePixels> native,
 // Valeurs exactes d'une tuile, pixels modifiés compris ; nullptr pour une tuile absente
 std::shared_ptr<const NativePixels> nativeOf(const Tile* t, const DocumentColor& c);
 
-// Rectangle en valeurs normalisées (format.channels() par pixel) ; hors des tuiles : transparent
+// La même, d'un tampon : une tuile absente d'un masque a sa valeur de remplissage (nullptr si elle est transparente)
+std::shared_ptr<const NativePixels> nativeOf(const TileBuffer& b, int tx, int ty, const DocumentColor& c);
+
+// Rectangle en valeurs normalisées (format.channels() par pixel) ; hors des tuiles : la valeur de remplissage
 void readNative(const TileBuffer& b, const DocumentColor& c, Rect r, float* out);
 void writeNative(TileBuffer& b, const DocumentColor& c, Rect r, const float* in);
 
@@ -110,8 +113,25 @@ Rect settle(TileBuffer& now, const TileBuffer* before, const DocumentColor& c);
 
 class Document;
 struct Layer;
-// Tous les calques du document ; before : ses calques dans l'état précédent de l'historique (retrouvés par leur uid)
-Rect settle(Document& doc, const std::vector<Layer>* before);
+struct AlphaChannel;
+// Tous les calques du document, leurs masques et les couches alpha ; before, channels : les calques (retrouvés par leur
+// uid) et les couches de l'état précédent de l'historique
+Rect settle(Document& doc, const std::vector<Layer>* before, const std::vector<AlphaChannel>* channels = nullptr);
+
+// ---------------------------------------------------------------- masques de fusion et couches alpha
+// Dans un document 16 ou 32 bits par couche, leurs tuiles gardent aussi des valeurs exactes : un gris (0 caché, 1 visible)
+// et un alpha toujours plein. La sélection, elle, reste en 8 bits (règle de PhotoCraft).
+// Format de ces tuiles ; nullptr en 8 bits, où l'image suffit
+const std::shared_ptr<const DocumentColor>& coverageColor(SampleType s);
+// Met un masque à la profondeur to, d'où qu'il vienne, et donne leurs valeurs exactes à ses pixels changés ; before : le
+// même masque avant la modification
+void fitCoverage(TileBuffer& b, SampleType to, const TileBuffer* before = nullptr);
+// Le même pour le masque filtrant d'un objet dynamique (partagé : recopié s'il change)
+void fitFilterMask(Layer& l, SampleType to);
+// n valeurs de la ligne y à partir de x (coordonnées du tampon), de 0 à 1
+void readCoverage(const TileBuffer& b, int x, int y, int n, float* out);
+// Pose des valeurs, r.w par ligne, à la profondeur to
+void writeCoverage(TileBuffer& b, SampleType to, Rect r, const float* in);
 
 // Convertit un tampon vers un autre format. t : conversion des couleurs d'un profil à l'autre ; nullptr : même mode,
 // seule la profondeur change (avec le passage en lumière linéaire ou son inverse), ou formules sans profil

@@ -40,8 +40,8 @@ bool FlatImage::opaque() const
 void FlatImage::turnUpright(int o)
 {
     if (o < 2 || o > 8) return;
-    const auto turn = [&](std::vector<uint8_t>& data, size_t unit) {
-        std::vector<uint8_t> out(data.size());
+    const auto turn = [&]<class T>(std::vector<T>& data, size_t unit) {
+        std::vector<T> out(data.size());
         const size_t w = static_cast<size_t>(width), h = static_cast<size_t>(height), ow = o >= 5 ? h : w;
         for (size_t y = 0; y < h; ++y)
             for (size_t x = 0; x < w; ++x) {
@@ -56,7 +56,7 @@ void FlatImage::turnUpright(int o)
                 case 7: nx = my, ny = mx; break;
                 case 8: nx = y, ny = mx; break;
                 }
-                std::memcpy(&out[(ny * ow + nx) * unit], &data[(y * w + x) * unit], unit);
+                std::memcpy(&out[(ny * ow + nx) * unit], &data[(y * w + x) * unit], unit * sizeof(T));
             }
         data = std::move(out);
     };
@@ -172,15 +172,7 @@ Document documentFromFlat(const FlatImage& image, const std::string& background,
     for (const FlatImage::Extra& e : image.extras) {
         AlphaChannel c;
         c.name = e.name.empty() ? "Alpha " + std::to_string(++n) : e.name;
-        std::vector<uint8_t> gray(static_cast<size_t>(image.width) * 4);
-        for (int y = 0; y < image.height; ++y) {
-            for (int x = 0; x < image.width; ++x) {
-                const uint8_t v = e.a[static_cast<size_t>(y) * static_cast<size_t>(image.width) + static_cast<size_t>(x)];
-                const uint8_t px[4] = {v, v, v, 255};
-                std::memcpy(&gray[static_cast<size_t>(x) * 4], px, 4);
-            }
-            c.plane.pixels.writeRect({0, y, image.width, 1}, gray.data(), image.width * 4);
-        }
+        writeCoverage(c.plane.pixels, image.format.sample, {0, 0, image.width, image.height}, e.a.data());
         doc.channels.push_back(std::move(c));
     }
     return doc;
@@ -244,12 +236,8 @@ FlatImage flatFromDocument(const Document& doc)
     out.alpha = !out.opaque();
     for (const AlphaChannel& c : doc.channels) {
         if (c.quickMask) continue;
-        FlatImage::Extra e{c.name, std::vector<uint8_t>(out.pixels())};
-        std::vector<uint8_t> row(static_cast<size_t>(out.width) * 4);
-        for (int y = 0; y < out.height; ++y) {
-            c.plane.pixels.readRect({-c.plane.x, y - c.plane.y, out.width, 1}, row.data(), out.width * 4);
-            for (size_t x = 0; x < static_cast<size_t>(out.width); ++x) e.a[static_cast<size_t>(y) * static_cast<size_t>(out.width) + x] = row[x * 4];
-        }
+        FlatImage::Extra e{c.name, std::vector<float>(out.pixels())};
+        for (int y = 0; y < out.height; ++y) readMaskRow(c.plane, 0, y, out.width, &e.a[static_cast<size_t>(y) * static_cast<size_t>(out.width)]);
         out.extras.push_back(std::move(e));
     }
     return out;

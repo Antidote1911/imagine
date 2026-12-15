@@ -56,7 +56,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 ## Modes de couleur, profondeur et profils
 
 - Image › Mode : Bitmap, Niveaux de gris, Bichromie, Couleurs indexées, RVB, CMJN, Lab et Multicouche ; 8, 16 et 32 bits par
-  couche ; Table des couleurs ; les valeurs exactes sont gardées dans le document, pas seulement une copie RVB
+  couche ; Table des couleurs ; les valeurs exactes sont gardées dans le document, pas seulement une copie RVB, masques de
+  fusion et couches alpha compris
 - Fusion, réglages, transformations, remplissages, dégradés, pinceau, gomme et flous du menu Flou sont calculés dans
   le mode et la profondeur du document. Les autres filtres et les outils de retouche passent encore par 8 bits : voir
   [todo.md](../todo.md)
@@ -336,6 +337,10 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Fichier › Scripts › Processeur d'images (JPEG dans un sous-dossier « JPEG », ajustement facultatif, copyright)
 - Fichier › Scripts › Chargement des fichiers dans une pile (un calque par fichier, le premier en haut)
 - Fichier › Scripts › Statistiques (médiane, moyenne, maximum… d'une pile d'images)
+- Édition › Alignement automatique des calques : six projections (automatique, perspective, collage, cylindrique, sphérique,
+  repositionner), suppression du vignetage et distorsion géométrique ; Fusion automatique des calques : panorama ou pile
+  d'images (mise au point étendue), tons et couleurs continus, remplissage des zones transparentes
+- Fichier › Automatisation › Photomerge : un panorama à partir d'un dossier ou des documents ouverts
 - Fichier › Automatisation › Planche contact II (dossier, fichiers ou documents ouverts ; légendes en calques de texte ; aplatissement au choix)
 - Fichier › Automatisation › Rogner et redresser les photos (chaque photo d'un scan s'ouvre droite dans son document)
 - Fichier › Automatisation › Correction de l'objectif : corrige un dossier d'images, le profil générique choisi d'après la focale EXIF (règles de PhotoCraft)

@@ -15,6 +15,8 @@
 //         valeurs exactes compressées (par couche et par octet, en écarts sur la ligne)
 //   LMSK  (après le LAYR d'un calque qui a un masque de fusion) u8 valeur hors masque, u8 activé, u8 lié,
 //         i32 x, i32 y, u32 nombre de tuiles, puis par tuile : i32 tx, i32 ty, u32 taille, gris zlib (256 × 256)
+//   LMNT, LSFN, ACNT  (document 16 ou 32 bits, après le LMSK, le LSFM ou l'ACHN) valeurs exactes du masque, du masque
+//         filtrant ou de la couche alpha, comme LNAT ; la valeur des pixels absents reste celle du bloc qui précède
 //   LSTY  (après le LAYR d'un calque qui a un style de calque) le style (effects.h, encodeStyle)
 //   LSMO  (après le LAYR d'un objet dynamique) u64 identifiant du contenu, nom du fichier du contenu, chemin lié
 //         (u32 longueur + UTF-8 chacun), u8 rééchantillonnage, u8 mode d'empilement (0 : sans), i32 × 2 origine,

@@ -21,7 +21,7 @@ struct BlendSpace {
     bool bytes = false; // RVB 8 bits : Couleur plus foncée et plus claire comparent des niveaux entiers
     static BlendSpace of(PixelFormat f)
     {
-        return {f.mode == ColorMode::Lab, f.sample == SampleType::F32, f.sample == SampleType::U8 && f.mode == ColorMode::Rgb};
+        return {f.mode == ColorMode::Lab, f.sample == SampleType::F32 && !f.coverage, f.sample == SampleType::U8 && f.mode == ColorMode::Rgb};
     }
 };
 

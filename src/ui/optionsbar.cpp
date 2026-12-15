@@ -1682,8 +1682,9 @@ QWidget* OptionsBar::sliceSelectPage()
     return w;
 }
 
-void OptionsBar::setAlignState(bool align, bool distribute)
+void OptionsBar::setAlignState(bool align, bool distribute, bool autoAlign)
 {
+    if (moveAutoAlign_) moveAutoAlign_->setEnabled(autoAlign);
     for (int i = 0; i < 12; ++i)
         if (moveAlign_[i]) moveAlign_[i]->setEnabled(i < 6 ? align : distribute);
 }
@@ -2235,7 +2236,10 @@ QWidget* OptionsBar::movePage()
         l->addWidget(b);
     }
     l->addWidget(separator());
-    l->addWidget(iconButton("layers", tr("Alignement automatique des calques"), false));
+    moveAutoAlign_ = iconButton("layers", tr("Alignement automatique des calques"), true);
+    moveAutoAlign_->setObjectName(QStringLiteral("moveAutoAlign"));
+    connect(moveAutoAlign_, &QToolButton::clicked, this, &OptionsBar::autoAlignRequested);
+    l->addWidget(moveAutoAlign_);
     l->addWidget(moveGear);
     l->addStretch();
     return w;
