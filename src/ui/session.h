@@ -471,7 +471,9 @@ public:
     // Colle l'image sur un nouveau calque, son coin haut gauche à topLeft ; la sélection est retirée.
     // into : Coller dedans (1) ou dehors (−1) : le nouveau calque reçoit un masque de fusion, non lié, qui fait
     // apparaître (ou masque) la sélection ; 0 : Coller
-    void pasteImage(const QImage& image, QPoint topLeft, int into = 0);
+    // exact : les valeurs copiées dans un document d'un autre format que le RVB 8 bits (copyExact, vide sinon)
+    void pasteImage(const QImage& image, QPoint topLeft, int into = 0, const img::PixelClip* exact = nullptr);
+    img::PixelClip copyExact(bool merged) const;
 
     // Remplissages du calque actif, limités à la sélection. false : rien n'a changé.
     // pattern : remplit avec ce motif au lieu de la couleur

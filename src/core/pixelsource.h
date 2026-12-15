@@ -3,6 +3,7 @@
 #pragma once
 
 #include "layer.h"
+#include "mask.h"
 #include "nativepixels.h"
 
 #include <array>
@@ -48,6 +49,18 @@ private:
 
 // L'image fusionnée, en coordonnées du document, avec ses valeurs exactes hors du RVB 8 bits
 Plane mergedPlane(const Document& doc);
+
+// Copier et Coller : les valeurs exactes copiées, à leur place dans le document d'origine ; vide en RVB 8 bits, où
+// l'image suffit
+struct PixelClip {
+    Plane plane;
+    Rect size; // zone copiée, depuis (0, 0) dans plane
+    bool empty() const { return size.empty(); }
+};
+// La zone r (document) de l'image, son alpha multiplié par la sélection
+PixelClip copyPixels(const Plane& image, Rect r, const Mask& selection);
+// Pose la copie depuis l'origine du calque, dans le format c
+void pastePixels(Plane& layer, const DocumentColor& c, const PixelClip& clip);
 
 // Valeurs d'un pixel d'un document (from) vers celles d'un autre, par le RVB
 void convertPixel(const DocumentColor& from, const float* px, const DocumentColor& to, float* out);

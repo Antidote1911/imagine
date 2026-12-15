@@ -1,6 +1,8 @@
 #include "pattern.h"
 
 #include "layermask.h"
+#include "paintnative.h"
+#include "pixelsource.h"
 #include "translate.h"
 
 #include <algorithm>
@@ -26,10 +28,69 @@ double patternStrokeOrigin(double first, int edge)
     return m < 0 ? m + edge : m;
 }
 
-PatternSampler::PatternSampler(Pattern pattern, const PatternPlacement& place)
+PatternSampler::PatternSampler(Pattern pattern, const PatternPlacement& place, const DocumentColor* c)
     : pattern_(std::move(pattern)), tile_(pattern_.rgba, pattern_.width, pattern_.height, pattern_.valid() ? place.scale : 1, place.angle), place_(place)
 {
     exact_ = place_.angle == 0 && place_.scale == 1 && place_.x == std::floor(place_.x) && place_.y == std::floor(place_.y);
+    if (!c || !pattern_.valid()) return;
+    ch_ = c->format.channels();
+    const auto n = static_cast<size_t>(ch_);
+    const PixelSource from = pattern_.exact ? PixelSource::of(pattern_.exact->plane) : PixelSource([this](int x, int y) { return pattern_.at(x, y); });
+    const int ox = pattern_.exact ? pattern_.exact->plane.x : 0, oy = pattern_.exact ? pattern_.exact->plane.y : 0;
+    auto px = std::make_shared<std::vector<float>>(static_cast<size_t>(pattern_.width) * static_cast<size_t>(pattern_.height) * n);
+    float* o = px->data();
+    for (int y = 0; y < pattern_.height; ++y)
+        for (int x = 0; x < pattern_.width; ++x, o += n) {
+            from.read(*c, ox + x, oy + y, o);
+            for (size_t k = 0; k + 1 < n; ++k) o[k] *= o[n - 1];
+        }
+    deep_ = std::move(px);
+    deepTile_.emplace(deep_, ch_, pattern_.width, pattern_.height, place.scale, place.angle);
+}
+
+void PatternSampler::pixel(int x, int y, float* px) const
+{
+    const auto wrap = [](int v, int n) { return static_cast<size_t>(((v % n) + n) % n); };
+    std::copy_n(&(*deep_)[(wrap(y, pattern_.height) * static_cast<size_t>(pattern_.width) + wrap(x, pattern_.width)) * static_cast<size_t>(ch_)], ch_, px);
+}
+
+static void unpremultiply(float* px, int ch)
+{
+    const float a = px[ch - 1];
+    for (int k = 0; k + 1 < ch; ++k) px[k] = a > 0 ? px[k] / a : 0.f;
+}
+
+void PatternSampler::read(int x, int y, float* px) const
+{
+    if (exact_) pixel(x - static_cast<int>(place_.x), y - static_cast<int>(place_.y), px);
+    else deepTile_->sample(x + 0.5 - place_.x, y + 0.5 - place_.y, px);
+    unpremultiply(px, ch_);
+}
+
+void PatternSampler::dabRead(float cx, float cy, float* px) const
+{
+    const auto [u, v] = tile_.map(std::floor(cx) - 0.5 - place_.x, std::floor(cy) - 0.5 - place_.y);
+    pixel(static_cast<int>(std::floor(u)), static_cast<int>(std::floor(v)), px);
+    unpremultiply(px, ch_);
+}
+
+// Sur un masque : le gris de la couleur droite, opaque
+static Rgba8 patternGray(Rgba8 c)
+{
+    if (c.a == 0) return c;
+    const auto un = [&c](uint8_t v) { return static_cast<uint8_t>(std::min(255, (v * 255 + c.a / 2) / c.a)); };
+    return maskGray({un(c.r), un(c.g), un(c.b), 255});
+}
+
+PixelSource patternSource(const Pattern& pattern, const PatternPlacement& place, const std::shared_ptr<const DocumentColor>& c, bool gray)
+{
+    const auto sampler = std::make_shared<const PatternSampler>(pattern, place, c.get());
+    PixelSource::Rgba rgba = [sampler, gray](int x, int y) { return gray ? patternGray(sampler->at(x, y)) : sampler->at(x, y); };
+    if (!c || !pattern.valid()) return PixelSource(std::move(rgba));
+    return {std::move(rgba), [sampler, gray](const DocumentColor& to, int x, int y, float* px) {
+                sampler->read(x, y, px);
+                if (float& a = px[to.format.colors()]; gray && a > 0) a = 1;
+            }};
 }
 
 Rgba8 PatternSampler::at(int x, int y) const
@@ -74,25 +135,45 @@ Pattern procedural(std::string name, int w, int h, const std::function<std::arra
 
 std::array<float, 3> g(float v) { return {v, v, v}; }
 
-// Moyenne de la ligne périodique line (n valeurs RVBA) sur k valeurs centrées, les deux bouts pour moitié
-std::vector<float> periodicBox(const std::vector<float>& line, int k)
+// Moyenne de la ligne périodique line (n pixels de ch couches) sur k valeurs centrées, les deux bouts pour moitié
+std::vector<float> periodicBox(const std::vector<float>& line, int k, size_t ch)
 {
-    const int n = static_cast<int>(line.size() / 4);
+    const int n = static_cast<int>(line.size() / ch);
     std::vector<float> out(line.size());
     std::vector<double> sums(static_cast<size_t>(n) + 1);
     const auto mod = [n](int i) { return static_cast<size_t>(((i % n) + n) % n); };
-    for (size_t c = 0; c < 4; ++c) {
-        for (size_t i = 0; i < static_cast<size_t>(n); ++i) sums[i + 1] = sums[i] + line[i * 4 + c];
+    for (size_t c = 0; c < ch; ++c) {
+        for (size_t i = 0; i < static_cast<size_t>(n); ++i) sums[i + 1] = sums[i] + line[i * ch + c];
         const auto upTo = [&](int i) { return static_cast<double>((i - static_cast<int>(mod(i))) / n) * sums.back() + sums[mod(i)]; };
         for (int i = 0; i < n; ++i) {
-            const double ends = line[mod(i - k / 2) * 4 + c] + line[mod(i + k / 2) * 4 + c];
-            out[static_cast<size_t>(i) * 4 + c] = static_cast<float>((upTo(i + k / 2 + 1) - upTo(i - k / 2) - ends / 2) / k);
+            const double ends = line[mod(i - k / 2) * ch + c] + line[mod(i + k / 2) * ch + c];
+            out[static_cast<size_t>(i) * ch + c] = static_cast<float>((upTo(i + k / 2 + 1) - upTo(i - k / 2) - ends / 2) / k);
         }
     }
     return out;
 }
 
-// Le motif flouté par un carré de k pixels, qui se raccorde ; les dernières copies servent aux lignes et aux tuiles
+// Le motif flouté par un carré de k pixels, qui se raccorde
+std::shared_ptr<const std::vector<float>> blurPeriodic(const std::vector<float>& px, int w, int h, size_t ch, int k)
+{
+    auto out = std::make_shared<std::vector<float>>(px.size());
+    const size_t rows = static_cast<size_t>(h), cols = static_cast<size_t>(w);
+    std::vector<float> line(cols * ch);
+    for (size_t y = 0; y < rows; ++y) {
+        std::copy_n(&px[y * cols * ch], cols * ch, line.data());
+        const std::vector<float> b = periodicBox(line, k, ch);
+        std::copy(b.begin(), b.end(), out->begin() + static_cast<std::ptrdiff_t>(y * cols * ch));
+    }
+    line.resize(rows * ch);
+    for (size_t x = 0; x < cols; ++x) {
+        for (size_t y = 0; y < rows; ++y) std::copy_n(&(*out)[(y * cols + x) * ch], ch, &line[y * ch]);
+        const std::vector<float> b = periodicBox(line, k, ch);
+        for (size_t y = 0; y < rows; ++y) std::copy_n(&b[y * ch], ch, &(*out)[(y * cols + x) * ch]);
+    }
+    return out;
+}
+
+// La même chose pour un motif 8 bits ; les dernières copies servent aux lignes et aux tuiles
 // suivantes
 std::shared_ptr<const std::vector<float>> blurredPattern(const std::vector<uint8_t>& rgba, int w, int h, int k)
 {
@@ -106,20 +187,9 @@ std::shared_ptr<const std::vector<float>> blurredPattern(const std::vector<uint8
     const std::lock_guard guard(lock);
     for (const Entry& e : cache)
         if (e.w == w && e.k == k && e.rgba == rgba) return e.blurred;
-    auto out = std::make_shared<std::vector<float>>(rgba.size());
-    const size_t rows = static_cast<size_t>(h), cols = static_cast<size_t>(w);
-    std::vector<float> line(cols * 4);
-    for (size_t y = 0; y < rows; ++y) {
-        for (size_t i = 0; i < cols * 4; ++i) line[i] = rgba[y * cols * 4 + i] / 255.0f;
-        const std::vector<float> b = periodicBox(line, k);
-        std::copy(b.begin(), b.end(), out->begin() + static_cast<std::ptrdiff_t>(y * cols * 4));
-    }
-    line.resize(rows * 4);
-    for (size_t x = 0; x < cols; ++x) {
-        for (size_t y = 0; y < rows; ++y) std::copy_n(&(*out)[(y * cols + x) * 4], 4, &line[y * 4]);
-        const std::vector<float> b = periodicBox(line, k);
-        for (size_t y = 0; y < rows; ++y) std::copy_n(&b[y * 4], 4, &(*out)[(y * cols + x) * 4]);
-    }
+    std::vector<float> px(rgba.size());
+    for (size_t i = 0; i < px.size(); ++i) px[i] = rgba[i] / 255.0f;
+    const auto out = blurPeriodic(px, w, h, 4, k);
     if (cache.size() >= 4) cache.erase(cache.begin());
     cache.push_back({rgba, w, k, out});
     return out;
@@ -127,19 +197,30 @@ std::shared_ptr<const std::vector<float>> blurredPattern(const std::vector<uint8
 
 } // namespace
 
-PatternTile::PatternTile(const std::vector<uint8_t>& rgba, int width, int height, double scale, double angle)
-    : rgba_(rgba), w_(width), h_(height), inverse_(std::isfinite(scale) && scale > 0 ? 1 / std::max(scale, 1e-6) : 1)
+PatternTile::PatternTile(const std::vector<uint8_t>& rgba, int width, int height, double scale, double angle) : rgba_(&rgba), w_(width), h_(height)
+{
+    if (const int k = prepare(scale, angle)) blurred_ = blurredPattern(rgba, width, height, k);
+}
+
+PatternTile::PatternTile(std::shared_ptr<const std::vector<float>> px, int ch, int width, int height, double scale, double angle)
+    : deep_(std::move(px)), ch_(ch), w_(width), h_(height)
+{
+    if (const int k = prepare(scale, angle)) blurred_ = blurPeriodic(*deep_, width, height, static_cast<size_t>(ch), k);
+}
+
+int PatternTile::prepare(double scale, double angle)
 {
     constexpr int kMaxTaps = 8;
+    inverse_ = std::isfinite(scale) && scale > 0 ? 1 / std::max(scale, 1e-6) : 1;
     cos_ = std::cos(angle * std::numbers::pi / 180);
     sin_ = std::sin(angle * std::numbers::pi / 180);
-    if (inverse_ <= 1 + 1e-7) return;
+    if (inverse_ <= 1 + 1e-7) return 0;
     taps_ = static_cast<int>(std::min(std::ceil(inverse_), static_cast<double>(kMaxTaps)));
-    if (const double spacing = inverse_ / kMaxTaps; spacing > 1) {
-        int k = 2;
-        while (k < spacing) k *= 2;
-        blurred_ = blurredPattern(rgba, width, height, k);
-    }
+    const double spacing = inverse_ / kMaxTaps;
+    if (spacing <= 1) return 0;
+    int k = 2;
+    while (k < spacing) k *= 2;
+    return k;
 }
 
 std::pair<double, double> PatternTile::map(double x, double y) const
@@ -147,8 +228,11 @@ std::pair<double, double> PatternTile::map(double x, double y) const
     return {(x * cos_ - y * sin_) * inverse_, (x * sin_ + y * cos_) * inverse_}; // y descend : la rotation est défaite dans l'autre sens
 }
 
-std::array<float, 4> PatternTile::tap(double x, double y) const
+// Ajoute à out la lecture bilinéaire au point (x, y)
+void PatternTile::tap(double x, double y, float* out) const
 {
+    const std::vector<float>* px = blurred_ ? blurred_.get() : deep_.get();
+    const auto ch = static_cast<size_t>(ch_);
     auto [u, v] = map(x, y);
     u -= 0.5;
     v -= 0.5;
@@ -158,28 +242,29 @@ std::array<float, 4> PatternTile::tap(double x, double y) const
         const double m = std::fmod(i, n);
         return static_cast<size_t>(m < 0 ? m + n : m);
     };
-    std::array<float, 4> out{};
     for (int j = 0; j < 2; ++j)
         for (int i = 0; i < 2; ++i) {
             const float k = (i ? fx : 1 - fx) * (j ? fy : 1 - fy);
             if (k == 0) continue;
-            const size_t at = (mod(y0 + j, h_) * static_cast<size_t>(w_) + mod(x0 + i, w_)) * 4;
-            for (size_t c = 0; c < 4; ++c) out[c] += k * (blurred_ ? (*blurred_)[at + c] : rgba_[at + c] / 255.0f);
+            const size_t at = (mod(y0 + j, h_) * static_cast<size_t>(w_) + mod(x0 + i, w_)) * ch;
+            for (size_t c = 0; c < ch; ++c) out[c] += k * (px ? (*px)[at + c] : (*rgba_)[at + c] / 255.0f);
         }
-    return out;
+}
+
+void PatternTile::sample(double x, double y, float* out) const
+{
+    std::fill_n(out, ch_, 0.0f);
+    if (taps_ == 1) return tap(x, y, out);
+    for (int j = 0; j < taps_; ++j)
+        for (int i = 0; i < taps_; ++i) tap(x + (i + 0.5) / taps_ - 0.5, y + (j + 0.5) / taps_ - 0.5, out);
+    for (int c = 0; c < ch_; ++c) out[c] /= static_cast<float>(taps_ * taps_);
 }
 
 std::array<float, 4> PatternTile::at(double x, double y) const
 {
-    if (taps_ == 1) return tap(x, y);
-    std::array<float, 4> sum{};
-    for (int j = 0; j < taps_; ++j)
-        for (int i = 0; i < taps_; ++i) {
-            const auto q = tap(x + (i + 0.5) / taps_ - 0.5, y + (j + 0.5) / taps_ - 0.5);
-            for (size_t c = 0; c < 4; ++c) sum[c] += q[c];
-        }
-    for (float& c : sum) c /= static_cast<float>(taps_ * taps_);
-    return sum;
+    std::array<float, 4> out;
+    sample(x, y, out.data());
+    return out;
 }
 
 std::vector<PatternGroup> builtinPatterns()
@@ -229,6 +314,16 @@ std::vector<PatternGroup> builtinPatterns()
 Rect fillPattern(Plane& layer, Rect area, const Pattern& pattern, const Mask& selection, const FillOptions& options, bool gray)
 {
     if (!pattern.valid()) return {};
+    if (const std::shared_ptr<const DocumentColor> c = layer.pixels.color(); c && pattern.exact) {
+        const PatternSampler sampler(pattern, {}, c.get());
+        return paintRowsExact(layer, area, selection, options, PaintMix::Fill, [&](int y, int x, int n, PaintColor* out) {
+            for (int i = 0; i < n; ++i, ++out) {
+                sampler.read(x + i, y, out->native.data());
+                if (gray) out->native[static_cast<size_t>(c->format.colors())] = 1;
+                out->rgba = pixelToRgba(c->format, out->native.data(), c->cmyk.get());
+            }
+        });
+    }
     return paintRows(layer, area, selection, options, [&](int y, int x, int n, uint8_t* out) {
         for (int i = 0; i < n; ++i, out += 4) {
             Rgba8 c = pattern.at(x + i, y);

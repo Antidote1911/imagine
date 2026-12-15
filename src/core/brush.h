@@ -205,7 +205,9 @@ public:
     }
     // Tampon de motif, « Impressionniste » : chaque tampon est d'une seule couleur (prémultipliée, d'après son centre),
     // posé par-dessus les précédents ; l'opacité s'applique au trait entier
-    void setDabColor(std::function<Rgba8(float cx, float cy)> color);
+    // exact : la même couleur dans les couches du document peint
+    using ExactDabColor = std::function<void(float cx, float cy, float* px)>;
+    void setDabColor(std::function<Rgba8(float cx, float cy)> color, ExactDabColor exact = {});
 
 private:
     using Coverage = std::array<uint16_t, kTile * kTile>;
@@ -245,6 +247,7 @@ private:
     PixelSource source_;
     bool replace_ = false;
     std::function<Rgba8(float, float)> dabColor_;
+    ExactDabColor exactDab_;
     TileBuffer work_; // Impressionniste : le calque avec les tampons à pleine opacité
     std::unordered_map<uint64_t, std::vector<float>> exactWork_; // le même en valeurs exactes
     std::unordered_map<uint64_t, std::unique_ptr<Coverage>> cov_; // par tuile du calque

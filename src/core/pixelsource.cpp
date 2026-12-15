@@ -31,6 +31,39 @@ Plane mergedPlane(const Document& doc)
     return image;
 }
 
+PixelClip copyPixels(const Plane& image, Rect r, const Mask& selection)
+{
+    PixelClip clip;
+    const std::shared_ptr<const DocumentColor> c = image.pixels.color();
+    if (!c || r.empty()) return clip;
+    const auto n = static_cast<size_t>(c->format.channels());
+    std::vector<float> px(static_cast<size_t>(r.w) * static_cast<size_t>(r.h) * n);
+    readNative(image.pixels, *c, r.translated(-image.x, -image.y), px.data());
+    for (int y = 0; y < r.h && !selection.empty(); ++y)
+        for (int x = 0; x < r.w; ++x) {
+            float* p = &px[(static_cast<size_t>(y) * static_cast<size_t>(r.w) + static_cast<size_t>(x)) * n];
+            p[n - 1] *= static_cast<float>(selection.at(r.x + x, r.y + y)) / 255.f;
+            if (p[n - 1] <= 0.f) std::fill_n(p, n, 0.f);
+        }
+    clip.plane.x = r.x;
+    clip.plane.y = r.y;
+    clip.plane.pixels.setColor(c);
+    writeNative(clip.plane.pixels, *c, {0, 0, r.w, r.h}, px.data());
+    clip.size = {0, 0, r.w, r.h};
+    return clip;
+}
+
+void pastePixels(Plane& layer, const DocumentColor& c, const PixelClip& clip)
+{
+    const PixelSource from = PixelSource::of(clip.plane);
+    const auto n = static_cast<size_t>(c.format.channels());
+    std::vector<float> px(static_cast<size_t>(clip.size.w) * static_cast<size_t>(clip.size.h) * n);
+    for (int y = 0; y < clip.size.h; ++y)
+        for (int x = 0; x < clip.size.w; ++x)
+            from.read(c, clip.plane.x + x, clip.plane.y + y, &px[(static_cast<size_t>(y) * static_cast<size_t>(clip.size.w) + static_cast<size_t>(x)) * n]);
+    writeNative(layer.pixels, c, clip.size, px.data());
+}
+
 PixelSource PixelSource::of(Plane plane)
 {
     const auto image = std::make_shared<const Plane>(std::move(plane));
@@ -56,7 +89,7 @@ PixelSource PixelSource::of(Plane plane)
         }
         if (last->color != &c) {
             last->color = &c;
-            last->same = &c == own.get() || c == *own;
+            last->same = c.format == own->format; // deux documents du même format : les encres mêmes, quel que soit leur profil
         }
         std::fill_n(px, c.format.channels(), 0.f);
         if (!last->tile) return;

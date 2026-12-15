@@ -1,5 +1,7 @@
 #include "matting.h"
 
+#include "nativepixels.h"
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -12,6 +14,11 @@ namespace {
 // Pixels droits (non prémultipliés, 0 à 1) d'un rectangle du calque, et retour
 std::vector<std::array<float, 4>> readStraight(const Plane& layer, const Rect& r)
 {
+    if (const DocumentColor* c = layer.pixels.color().get()) { // valeurs exactes, en RVB du document
+        std::vector<std::array<float, 4>> px(static_cast<size_t>(r.w) * static_cast<size_t>(r.h));
+        readRgba(layer.pixels, c, r.translated(-layer.x, -layer.y), px.front().data());
+        return px;
+    }
     std::vector<uint8_t> raw(static_cast<size_t>(r.w) * static_cast<size_t>(r.h) * 4);
     layer.pixels.readRect({r.x - layer.x, r.y - layer.y, r.w, r.h}, raw.data(), static_cast<std::ptrdiff_t>(r.w) * 4);
     std::vector<std::array<float, 4>> px(static_cast<size_t>(r.w) * static_cast<size_t>(r.h));
@@ -26,6 +33,17 @@ std::vector<std::array<float, 4>> readStraight(const Plane& layer, const Rect& r
 // Écrit les pixels droits dans le calque, dosés par la sélection (vide : partout)
 void writeStraight(Plane& layer, const Rect& r, const std::vector<std::array<float, 4>>& px, const Mask& selection)
 {
+    if (const std::shared_ptr<const DocumentColor> c = layer.pixels.color()) {
+        const std::vector<std::array<float, 4>> before = readStraight(layer, r);
+        std::vector<std::array<float, 4>> out = px;
+        for (size_t i = 0; i < out.size(); ++i) {
+            const int x = r.x + static_cast<int>(i) % r.w, y = r.y + static_cast<int>(i) / r.w;
+            const float k = selection.empty() ? 1.f : static_cast<float>(selection.at(x, y)) / 255.f;
+            for (size_t n = 0; n < 3; ++n) out[i][n] = k >= 1.f ? px[i][n] : before[i][n] + (px[i][n] - before[i][n]) * k;
+        }
+        writeRgba(layer.pixels, c.get(), r.translated(-layer.x, -layer.y), out.front().data(), before.front().data());
+        return;
+    }
     std::vector<uint8_t> raw(static_cast<size_t>(r.w) * static_cast<size_t>(r.h) * 4);
     layer.pixels.readRect({r.x - layer.x, r.y - layer.y, r.w, r.h}, raw.data(), static_cast<std::ptrdiff_t>(r.w) * 4);
     const bool masked = !selection.empty();

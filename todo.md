@@ -649,10 +649,15 @@ Fait :
       Bitmap, état d'historique d'un autre mode ou d'une autre profondeur). Écarts : les modes de la Netteté et du Doigt
       s'appliquent dans tous les formats (PhotoCraft revient à Normal hors du RVB 8 bits) ; la forme d'historique
       artistique donne toujours le même texte de refus en 16 bits
+- [x] Copier, Copier avec fusion et Coller (même entre documents : mêmes valeurs si le format est le même, sinon par le RVB
+      sans passer par 8 bits ; les autres logiciels reçoivent l'image 8 bits), Échelle basée sur le contenu (coutures sur les
+      couches du document ; aperçu en 8 bits), commandes Cache, sur les valeurs exactes du document
+- [x] Motif pris dans un document 16 ou 32 bits, CMJN, Lab ou gris : ses valeurs servent à Remplir, au Pot de peinture, au
+      Tampon de motif, au Correcteur et à la Pièce ; le Tampon de motif accepte en couleurs indexées un motif de même palette
 - [ ] Calculs qui passent encore par 8 bits (les pixels changés perdent leur précision, les autres restent exacts) : modules
-      externes (PhotoCraft leur donne les couches du document, en nombre variable) ; Copier et Coller, Échelle basée sur le
-      contenu, motifs (donc Tampon de motif et Pièce avec un motif) ; commandes Cache (franges) ; texte et formes
-      pixellisés, objets dynamiques, forme des effets de calque
+      externes (PhotoCraft leur donne les couches du document, en nombre variable) ; motifs des calques de remplissage et des
+      effets (PhotoCraft les lit en RVB flottant ; demande de les garder dans `.imagine` et PSD) ; texte et formes pixellisés,
+      objets dynamiques, forme des effets de calque
 - [x] Masques de fusion, masques filtrants, couches alpha et de ton direct à la profondeur du document (16 et 32 bits) :
       fusion, peinture, filtres, transformations, conversions, Appliquer une image et Opérations, `.imagine`, PSD, TIFF. La
       sélection reste en 8 bits à toute profondeur, comme dans PhotoCraft
