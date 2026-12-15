@@ -13,7 +13,7 @@ menus and shortcuts are where you expect them, so if you know Photoshop you can 
 ![Imagine with an image open](docs/screenshot-en.png)
 
 **[Download the latest version](https://github.com/Antidote1911/imagine/releases/latest)** ·
-[All features](docs/features.md) · [Keyboard shortcuts](docs/shortcuts.md) · [Plug-ins](docs/plugins.md)
+[Website](https://antidote1911.github.io/imagine/) · [All features](docs/features.md) · [Keyboard shortcuts](docs/shortcuts.md) · [Plug-ins](docs/plugins.md)
 
 ## What you can do with it
 

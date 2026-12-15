@@ -1,0 +1,80 @@
+<section class="stage" aria-label="Imagine">
+  <div class="art">
+    <div class="adjusted" data-target="hue">
+      <img class="scene" data-target="bg" src="{root}img/scene.webp" alt="" width="1672" height="941">
+      <img class="fly" data-target="fly" src="{root}img/butterfly.webp" alt="" width="1000" height="986" draggable="false">
+    </div>
+    <div class="words">
+      <h1 data-target="type">Imagine</h1>
+      <p class="lead">{t:lead}</p>
+      <p class="actions"><a class="btn" id="cta" data-for="{t:cta_for}" href="#download">{t:cta}</a> <a class="quiet" href="features.html">{t:cta_all}</a></p>
+    </div>
+  </div>
+  <div class="panel" id="layers">
+    <div class="panel-tab">{t:layers}</div>
+    <div class="panel-row" id="row-blend">
+      <select id="blend" aria-label="{t:blend}">
+        <option value="normal">{t:m_normal}</option><option value="multiply">{t:m_multiply}</option><option value="screen">{t:m_screen}</option>
+        <option value="overlay">{t:m_overlay}</option><option value="difference">{t:m_difference}</option><option value="luminosity">{t:m_luminosity}</option>
+      </select>
+    </div>
+    <label class="panel-row" id="row-hue" hidden><span>{t:hue}</span><input id="hue" class="rainbow" type="range" min="-180" max="180" value="0"><output id="hue-v">0</output></label>
+    <label class="panel-row"><span>{t:opacity}</span><input id="opacity" type="range" min="0" max="100" value="100"><output id="opacity-v">100&nbsp;%</output></label>
+    <ul class="stack">
+      <li data-layer="type"><button class="eye" aria-pressed="true" aria-label="{t:show} Imagine">{eye}</button><button class="name"><span class="thumb t">T</span>Imagine</button></li>
+      <li data-layer="hue"><button class="eye" aria-pressed="true" aria-label="{t:show} {t:l_hue}">{eye}</button><button class="name"><span class="thumb h"></span>{t:l_hue}</button></li>
+      <li data-layer="fly" class="on"><button class="eye" aria-pressed="true" aria-label="{t:show} {t:l_fly}">{eye}</button><button class="name"><span class="thumb"><img src="{root}img/butterfly.webp" alt=""></span>{t:l_fly}</button></li>
+      <li data-layer="bg"><button class="eye" aria-pressed="true" aria-label="{t:show} {t:l_bg}">{eye}</button><button class="name"><span class="thumb"><img src="{root}img/scene.webp" alt=""></span><i>{t:l_bg}</i></button></li>
+    </ul>
+    <p class="panel-note">{t:try}</p>
+  </div>
+</section>
+
+<section class="wrap familiar">
+  <div class="intro"><h2>{t:home_h}</h2><p>{t:home_p}</p></div>
+  <img class="shot" src="{root}img/app-{lang}.webp" alt="{t:shot_alt}" width="1680" height="980" loading="lazy">
+  <ul class="counts">
+    <li><b>{tools}</b> {t:n_tools}</li>
+    <li><b>{menus}</b> {t:n_menus}</li>
+    <li><b>27</b> {t:n_modes}</li>
+  </ul>
+</section>
+
+<section class="wrap erase">
+  <div class="intro"><h2>{t:fill_h}</h2><p>{t:fill_p}</p></div>
+  <div class="compare" style="--x:50%">
+    <img src="{root}img/fill-after.webp" alt="{t:after}" width="1672" height="941" loading="lazy">
+    <img class="before" src="{root}img/fill-before.webp" alt="{t:before}" width="1672" height="941" loading="lazy">
+    <span class="tag l">{t:before}</span><span class="tag r">{t:after}</span><span class="bar"></span>
+    <input type="range" min="0" max="100" value="50" aria-label="{t:compare}">
+  </div>
+  <p class="after">{t:fill_more}</p>
+</section>
+
+<section class="wrap effects">
+  <div class="fx-text">
+    <h2>{t:fx_h}</h2><p>{t:fx_p}</p>
+    <div class="fx-list" data-root="{root}" data-alt="{t:fx_alt}">{filters}</div>
+  </div>
+  <figure><img id="fx" src="{root}img/filters/stainedGlass.webp" alt="{t:fx_alt} {t:stainedGlass}" width="1000" height="840" loading="lazy"></figure>
+</section>
+
+<section class="wrap rest">
+  <h2>{t:do_h}</h2>
+  <dl>{features}</dl>
+  <p><a href="features.html">{t:do_all}</a></p>
+</section>
+
+<section class="wrap download" id="download">
+  <div>
+    <h2>{t:dl_h}</h2>
+    <p>{t:dl_p}</p>
+    <ul class="files">
+      <li><a data-asset="-setup.exe" href="{releases}/latest"><b>{t:dl_win}</b><span>{t:dl_win_p}</span><small></small></a></li>
+      <li><a data-asset="x64.zip" href="{releases}/latest"><b>{t:dl_zip}</b><span>{t:dl_zip_p}</span><small></small></a></li>
+      <li><a data-asset=".AppImage" href="{releases}/latest"><b>{t:dl_lin}</b><span>{t:dl_lin_p}</span><small></small></a></li>
+    </ul>
+    <p class="links"><span id="version" data-label="{t:version}"></span><a href="{releases}">{t:dl_old}</a><a href="building.html">{t:dl_src}</a></p>
+  </div>
+  <aside><h3>{t:know_h}</h3><ul><li>{t:k1}</li><li>{t:k2}</li><li>{t:k3}</li></ul></aside>
+</section>

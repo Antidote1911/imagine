@@ -61,6 +61,10 @@ prudence. Tout écart qui reste est noté dans `todo.md` avec sa raison.
   final : courts, sans détail technique. Le détail va dans `docs/`, en anglais (`.md`) et en français (`.fr.md`) :
   `features` (liste des fonctions), `shortcuts` (raccourcis), `plugins` (modules externes), `building`
   (compilation, sources, traductions). Les deux langues sont mises à jour ensemble.
+- Site GitHub Pages : accueil dans `site/` (`home.html`, textes anglais et français dans `texts.json`), documentation
+  tirée de `docs/`, nombres d'outils et de commandes tirés de la ligne « Avancement » de `todo.md`.
+  `python3 tools/build_site.py` (module Python `markdown`) le construit dans `build-site/` et vérifie les liens ;
+  `.github/workflows/pages.yml` le publie à chaque push sur `master`.
 
 ## Conventions
 

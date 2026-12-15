@@ -14,7 +14,7 @@ tout de suite.
 ![Imagine avec une image ouverte](docs/screenshot-fr.png)
 
 **[Télécharger la dernière version](https://github.com/Antidote1911/imagine/releases/latest)** ·
-[Toutes les fonctions](docs/features.fr.md) · [Raccourcis clavier](docs/shortcuts.fr.md) ·
+[Site web](https://antidote1911.github.io/imagine/fr/) · [Toutes les fonctions](docs/features.fr.md) · [Raccourcis clavier](docs/shortcuts.fr.md) ·
 [Modules externes](docs/plugins.fr.md)
 
 ## Ce que vous pouvez faire

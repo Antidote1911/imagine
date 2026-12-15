@@ -135,3 +135,7 @@ Symétrie de peinture (src/core/symmetry.cpp : axes, copies, nombres de segments
 Formes prédéfinies générales (src/core/brushpresets.cpp : réglages et ordre du groupe « Formes générales ») :
 portées de PhotoCraft (crates/paint/src/presets.rs), MIT ou Apache 2.0, Copyright (c) 2026 ArtCraft Team and
 the PhotoCraft contributors. Icône folder-plus : Lucide (ISC). Icône flip-vertical-2 : flip-horizontal-2 de Lucide (ISC), tournée d'un quart de tour.
+
+Site web (site/fonts) : polices Gloock (Copyright 2022 The Gloock Project Authors, https://github.com/duartp/gloock) et
+Albert Sans (Copyright 2021 The Albert Sans Project Authors, https://github.com/usted/Albert-Sans), SIL Open Font
+License 1.1. Voir site/fonts/OFL-gloock.txt et site/fonts/OFL-albert-sans.txt. Elles ne font pas partie du logiciel.
