@@ -220,6 +220,10 @@ lancement).
   transformations sans perte (toujours recalculées depuis le contenu), contenu partagé par les copies, fichier lié
   modifié mis à jour au retour dans Imagine ; badge et filtre Objet dynamique du panneau Calques ; Statistiques,
   Chargement des fichiers dans une pile, les cadres et l'Assemblage s'en servent
+- Filtres dynamiques : une commande du menu Filtre appliquée à un objet dynamique devient un filtre dynamique, refait
+  à chaque rendu ; lignes du panneau Calques (masque filtrant, chaque filtre avec son œil, double-clic pour le
+  modifier ou modifier ses options de fusion), Calque › Filtre dynamique (désactiver, masque filtrant, Options de
+  fusion, effacer), Filtre › Dernier filtre ; enregistrés avec leurs réglages
 - Panneau Compositions de calques : visibilité, position et apparence des calques retenues et rétablies, dernier état
   du document, mise à jour par propriété, avertissement des calques supprimés ; Fichier › Exportation › Compositions
   de calques vers fichiers

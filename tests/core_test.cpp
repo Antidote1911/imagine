@@ -7064,6 +7064,110 @@ void testFrames()
     CHECK(back.layerCount() == 4 && back.layer(e).frame && back.layer(e).stroke && back.layer(3).frame && !back.layer(0).frame);
 }
 
+// Filtres dynamiques : appliqués à chaque rendu dans l'ordre, dosés par leurs options de fusion et par le masque
+// filtrant, qui suit l'objet ; enregistrés avec leurs réglages (le calcul est rendu par l'interface)
+void testSmartFilters()
+{
+    Document d(40, 30);
+    d.addLayer("Fond");
+    const int red = d.addLayer("Rouge");
+    d.layer(red).pixels.fillRect({10, 8, 10, 6}, {200, 0, 0, 255});
+    CHECK(convertToSmartObject(d));
+    Layer& l = d.layer(1);
+    const Rgba8 plain = l.pixelAt(12, 10);
+    // Négatif : 255 − v sur toute la zone de travail
+    const auto invert = [](Plane& p, const Rect& area, const Mask& sel) {
+        return applyFilter(p, area, sel, false, [](FloatImage& px, int w, int h, int, int) {
+            for (size_t i = 0; i < static_cast<size_t>(w) * h; ++i)
+                for (int c = 0; c < 3; ++c) px[i * 4 + c] = 1.f - px[i * 4 + c];
+        });
+    };
+    CHECK(editSmartFilters(l, d.bounds(), [&](SmartObject& sm) {
+        SmartFilter f;
+        f.command = "filter.test.invert";
+        f.name = "Négatif";
+        f.values = {"s:1"};
+        f.fn = invert;
+        sm.filters.push_back(f);
+        sm.filterMask = LayerMask(255);
+    }));
+    CHECK(l.pixelAt(12, 10) == (Rgba8{55, 255, 255, 255}));
+    CHECK(l.pixelAt(0, 0).a == 0); // transparent hors de l'objet : le négatif garde l'alpha
+    // Options de fusion : 0 % rend l'objet sans filtre ; deux négatifs s'annulent
+    editSmartFilters(l, d.bounds(), [](SmartObject& sm) { sm.filters[0].opacity = 0; });
+    CHECK(l.pixelAt(12, 10) == plain);
+    editSmartFilters(l, d.bounds(), [&](SmartObject& sm) {
+        sm.filters[0].opacity = 255;
+        sm.filters.push_back(sm.filters[0]);
+    });
+    CHECK(l.pixelAt(12, 10) == plain);
+    editSmartFilters(l, d.bounds(), [](SmartObject& sm) { sm.filters[1].visible = false; });
+    CHECK(l.pixelAt(12, 10) == (Rgba8{55, 255, 255, 255}));
+    // Désactiver les filtres dynamiques
+    editSmartFilters(l, d.bounds(), [](SmartObject& sm) { sm.filtersEnabled = false; });
+    CHECK(l.pixelAt(12, 10) == plain);
+    editSmartFilters(l, d.bounds(), [](SmartObject& sm) { sm.filtersEnabled = true; });
+    // Masque filtrant : noir à gauche de x = 15, le filtre ne s'applique qu'à droite
+    editSmartFilters(l, d.bounds(), [](SmartObject& sm) { sm.filterMask->pixels.fillRect({0, 0, 15, 30}, {0, 0, 0, 255}); });
+    CHECK(l.pixelAt(12, 10) == plain && l.pixelAt(17, 10) == (Rgba8{55, 255, 255, 255}));
+    editSmartFilters(l, d.bounds(), [](SmartObject& sm) { sm.filterMask->enabled = false; });
+    CHECK(l.pixelAt(12, 10) == (Rgba8{55, 255, 255, 255}));
+    editSmartFilters(l, d.bounds(), [](SmartObject& sm) { sm.filterMask->enabled = true; });
+    // Le masque suit un déplacement de l'objet
+    d.moveLayerBy(1, 3, 0);
+    CHECK(transformSmartObject(l, homographyOf(Affine::translation(0, 0))));
+    CHECK(l.smart->filterMask->x == 3);
+    CHECK(l.pixelAt(15, 10) == plain && l.pixelAt(20, 10) == (Rgba8{55, 255, 255, 255}));
+    // Sans filtre, plus de masque filtrant
+    {
+        Layer copy = l;
+        editSmartFilters(copy, d.bounds(), [](SmartObject& sm) { sm.filters.clear(); });
+        CHECK(!copy.smart->filterMask && copy.pixelAt(20, 10).r == 200);
+    }
+
+    // Enregistrement : commande, nom, réglages, options, masque ; le calcul vient du résolveur de l'interface
+    editSmartFilters(l, d.bounds(), [](SmartObject& sm) {
+        sm.filters[0].blend = BlendMode::Multiply;
+        sm.filters[0].opacity = 128;
+    });
+    const Rgba8 rendered = l.pixelAt(20, 10);
+    const std::vector<uint8_t> bytes = encodeDocument(d);
+    Document r;
+    std::string err;
+    CHECK(decodeDocument(bytes.data(), bytes.size(), r, err));
+    const Layer& back = r.layer(1);
+    CHECK(back.smart && back.smart->filters.size() == 2 && back.smart->filtersEnabled);
+    const SmartFilter& f = back.smart->filters[0];
+    CHECK(f.command == "filter.test.invert" && f.name == "Négatif" && f.values == std::vector<std::string>{"s:1"});
+    CHECK(f.blend == BlendMode::Multiply && f.opacity == 128 && f.visible && !back.smart->filters[1].visible && !f.fn);
+    CHECK(back.smart->filterMask && back.smart->filterMask->x == 3 && back.smart->filterMask->value(5, 5) == 0);
+    CHECK(back.pixelAt(20, 10) == rendered); // les pixels enregistrés sont le rendu
+    int asked = 0;
+    setSmartFilterResolver([&](const SmartFilter& g) -> std::function<Rect(Plane&, const Rect&, const Mask&)> {
+        ++asked;
+        return g.command == "filter.test.invert" ? std::function<Rect(Plane&, const Rect&, const Mask&)>(invert) : nullptr;
+    });
+    Layer again = back;
+    editSmartFilters(again, r.bounds(), [](SmartObject&) {});
+    CHECK(asked > 0 && again.pixelAt(20, 10) == rendered);
+    setSmartFilterResolver(nullptr);
+    // Un fichier abîmé (mode de fusion inconnu) est refusé
+    {
+        std::vector<uint8_t> broken = bytes;
+        const std::string tag = "LSFI";
+        const auto at = std::search(broken.begin(), broken.end(), tag.begin(), tag.end());
+        CHECK(at != broken.end());
+        // filtre 0 : après l'étiquette et la longueur (12), activé (1), zone (16), nombre (4), commande, nom, réglages
+        size_t k = static_cast<size_t>(at - broken.begin()) + 12 + 1 + 16 + 4;
+        k += 4 + std::string("filter.test.invert").size();
+        k += 4 + std::string("Négatif").size();
+        k += 4 + 4 + 3;
+        broken[k] = 250;
+        Document bad;
+        CHECK(!decodeDocument(broken.data(), broken.size(), bad, err));
+    }
+}
+
 void testSmartObjects()
 {
     // Convertir en objet dynamique : même image, contenu recadré sur ce qui est visible
@@ -7605,6 +7709,7 @@ int main()
     testAdjustmentBrush();
     testFrames();
     testSmartObjects();
+    testSmartFilters();
     testArtboards();
     testArtboardAndFrameCommands();
     testArtboardExport();

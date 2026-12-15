@@ -70,6 +70,21 @@ QDoubleSpinBox* field(AdjustDialog& dlg, const QString& label, double min, doubl
 
 } // namespace
 
+namespace {
+std::optional<uint32_t> seedOverride, seedLast;
+}
+
+uint32_t filterSeed()
+{
+    const uint32_t seed = seedOverride ? *seedOverride : QRandomGenerator::global()->generate();
+    seedLast = seed;
+    return seed;
+}
+
+void setFilterSeedOverride(std::optional<uint32_t> seed) { seedOverride = seed; }
+std::optional<uint32_t> lastFilterSeed() { return seedLast; }
+void clearFilterSeed() { seedLast.reset(); }
+
 Session::Filter makeFilter(Session* session, std::function<void(img::FloatImage&, int, int, int, int)> fn)
 {
     const bool keepAlpha = session->filterKeepsAlpha();
@@ -155,7 +170,7 @@ std::optional<LastFilter> runAddNoise(QWidget* parent, Session* session)
     QObject::connect(gaussian, &QRadioButton::toggled, &dlg, &AdjustDialog::changed);
     QObject::connect(mono, &QCheckBox::toggled, &dlg, &AdjustDialog::changed);
     // Un nouveau bruit à chaque application, stable pendant l'aperçu
-    const uint32_t seed = QRandomGenerator::global()->generate();
+    const uint32_t seed = filterSeed();
     const auto r = runFilter(dlg, session, QObject::tr("Ajout de bruit"), [=] {
         const float a = static_cast<float>(amount->value());
         const bool g = gaussian->isChecked(), m = mono->isChecked();
@@ -553,10 +568,10 @@ std::optional<LastFilter> runWave(QWidget* parent, Session* session)
                                   static_cast<int>(remembered(QStringLiteral("waveType"), 0)));
     const Choice undefined = addChoice(dlg, QObject::tr("Zones non définies"), {QObject::tr("Boucler"), QObject::tr("Répéter les pixels de bord")},
                                        static_cast<int>(remembered(QStringLiteral("waveUndefined"), 1)));
-    auto seed = std::make_shared<uint32_t>(QRandomGenerator::global()->generate());
+    auto seed = std::make_shared<uint32_t>(filterSeed());
     auto* randomize = new QPushButton(QObject::tr("Randomiser"));
     QObject::connect(randomize, &QPushButton::clicked, &dlg, [&dlg, seed] {
-        *seed = QRandomGenerator::global()->generate();
+        *seed = filterSeed();
         dlg.changed();
     });
     dlg.buttons()->insertWidget(2, randomize);
@@ -607,7 +622,7 @@ std::optional<LastFilter> runDiffuse(QWidget* parent, Session* session)
     const Choice mode = addChoice(dlg, QObject::tr("Mode"),
                                   {QObject::tr("Normal"), QObject::tr("Obscurcir seulement"), QObject::tr("Eclaircir seulement"), QObject::tr("Anisotrope")},
                                   static_cast<int>(remembered(QStringLiteral("diffuseMode"), 0)));
-    const uint32_t seed = QRandomGenerator::global()->generate();
+    const uint32_t seed = filterSeed();
     const auto r = runFilter(dlg, session, QObject::tr("Diffusion"), [mode, seed] {
         const auto m = static_cast<img::DiffuseMode>(mode.index());
         return Fn([m, seed](img::FloatImage& px, int w, int h, int x0, int y0) { img::diffuse(px, w, h, x0, y0, m, seed); });
@@ -641,7 +656,7 @@ std::optional<LastFilter> runWind(QWidget* parent, Session* session)
                                     static_cast<int>(remembered(QStringLiteral("windMethod"), 0)));
     const Choice direction = addChoice(dlg, QObject::tr("Direction"), {QObject::tr("De la droite"), QObject::tr("De la gauche")},
                                        static_cast<int>(remembered(QStringLiteral("windDirection"), 0)));
-    const uint32_t seed = QRandomGenerator::global()->generate();
+    const uint32_t seed = filterSeed();
     const auto r = runFilter(dlg, session, QObject::tr("Soufflerie"), [method, direction, seed] {
         const auto m = static_cast<img::WindMethod>(method.index());
         const bool fromRight = direction.index() == 0;
@@ -717,7 +732,7 @@ std::optional<LastFilter> runExtrude(QWidget* parent, Session* session)
     dlg.addRow(mask);
     QObject::connect(solid, &QCheckBox::toggled, &dlg, &AdjustDialog::changed);
     QObject::connect(mask, &QCheckBox::toggled, &dlg, &AdjustDialog::changed);
-    const uint32_t seed = QRandomGenerator::global()->generate();
+    const uint32_t seed = filterSeed();
     const auto r = runFilter(dlg, session, QObject::tr("Extrusion"), [=] {
         img::ExtrudeSpec e;
         e.pyramids = type.index() == 1;
@@ -1374,7 +1389,7 @@ std::optional<LastFilter> runLensBlur(QWidget* parent, Session* session)
         QObject::connect(c, &QComboBox::currentIndexChanged, &dlg, &AdjustDialog::changed);
     for (QAbstractButton* b : std::initializer_list<QAbstractButton*>{invert, gaussian, mono})
         QObject::connect(b, &QAbstractButton::toggled, &dlg, &AdjustDialog::changed);
-    const uint32_t seed = QRandomGenerator::global()->generate();
+    const uint32_t seed = filterSeed();
     const auto r = runFilter(dlg, session, QObject::tr("Flou de l'objectif"), [=] {
         img::LensSpec l;
         l.radius = static_cast<float>(radius->value());
@@ -1535,7 +1550,7 @@ std::optional<LastFilter> runCrystallize(QWidget* parent, Session* session)
 {
     AdjustDialog dlg(parent, session, QObject::tr("Cristallisation"));
     QDoubleSpinBox* cell = field(dlg, QObject::tr("Taille de la cellule :"), 3, 300, remembered(QStringLiteral("crystallizeCell"), 10), 0, QString());
-    const uint32_t seed = QRandomGenerator::global()->generate();
+    const uint32_t seed = filterSeed();
     const auto r = runFilter(dlg, session, QObject::tr("Cristallisation"), [cell, seed] {
         const float c = static_cast<float>(cell->value());
         return Fn([c, seed](img::FloatImage& px, int w, int h, int x0, int y0) { img::crystallize(px, w, h, x0, y0, c, seed); });
@@ -1548,7 +1563,7 @@ std::optional<LastFilter> runPointillize(QWidget* parent, Session* session, cons
 {
     AdjustDialog dlg(parent, session, QObject::tr("Pointillisme"));
     QDoubleSpinBox* cell = field(dlg, QObject::tr("Taille de la cellule :"), 3, 300, remembered(QStringLiteral("pointillizeCell"), 5), 0, QString());
-    const uint32_t seed = QRandomGenerator::global()->generate();
+    const uint32_t seed = filterSeed();
     const std::array<float, 3> bg{static_cast<float>(background.redF()), static_cast<float>(background.greenF()), static_cast<float>(background.blueF())};
     const auto r = runFilter(dlg, session, QObject::tr("Pointillisme"), [cell, seed, bg] {
         const float c = static_cast<float>(cell->value());
@@ -1568,7 +1583,7 @@ std::optional<LastFilter> runMezzotint(QWidget* parent, Session* session)
     type->setCurrentIndex(static_cast<int>(remembered(QStringLiteral("mezzotintType"), 0)));
     dlg.addRow(QObject::tr("Type :"), type);
     QObject::connect(type, &QComboBox::currentIndexChanged, &dlg, &AdjustDialog::changed);
-    const uint32_t seed = QRandomGenerator::global()->generate();
+    const uint32_t seed = filterSeed();
     const auto r = runFilter(dlg, session, QObject::tr("Mezzo-tinto"), [type, seed] {
         const auto t = static_cast<img::MezzotintType>(type->currentIndex());
         return Fn([t, seed](img::FloatImage& px, int w, int h, int x0, int y0) { img::mezzotint(px, w, h, x0, y0, t, seed); });
@@ -1781,10 +1796,10 @@ std::optional<LastFilter> runFibers(QWidget* parent, Session* session, const QCo
     AdjustDialog dlg(parent, session, QObject::tr("Fibres"));
     QDoubleSpinBox* variance = dlg.addSlider(QObject::tr("Variance"), 1, 64, remembered(QStringLiteral("fibersVariance"), 16), 0);
     QDoubleSpinBox* strength = dlg.addSlider(QObject::tr("Intensité"), 1, 64, remembered(QStringLiteral("fibersStrength"), 4), 0);
-    auto seed = std::make_shared<uint32_t>(QRandomGenerator::global()->generate());
+    auto seed = std::make_shared<uint32_t>(filterSeed());
     auto* randomize = new QPushButton(QObject::tr("Randomiser"));
     QObject::connect(randomize, &QPushButton::clicked, &dlg, [&dlg, seed] {
-        *seed = QRandomGenerator::global()->generate();
+        *seed = filterSeed();
         dlg.changed();
     });
     dlg.addRow(randomize);
@@ -1843,7 +1858,7 @@ std::optional<LastFilter> runTiles(QWidget* parent, Session* session, const QCol
                                   {QObject::tr("Couleur d'arrière-plan"), QObject::tr("Couleur de premier plan"), QObject::tr("Image inversée"),
                                    QObject::tr("Image d'origine")},
                                   static_cast<int>(remembered(QStringLiteral("tilesFill"), 0)));
-    const uint32_t seed = QRandomGenerator::global()->generate();
+    const uint32_t seed = filterSeed();
     const std::array<float, 3> fg{static_cast<float>(foreground.redF()), static_cast<float>(foreground.greenF()), static_cast<float>(foreground.blueF())};
     const std::array<float, 3> bg{static_cast<float>(background.redF()), static_cast<float>(background.greenF()), static_cast<float>(background.blueF())};
     const auto r = runFilter(dlg, session, QObject::tr("Carrelage"), [=] {

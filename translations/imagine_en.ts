@@ -4295,12 +4295,64 @@ or drop a file in the window.</translation>
         <translation>Delete layer</translation>
     </message>
     <message>
+        <source>Activer les filtres dynamiques</source>
+        <translation>Enable Smart Filters</translation>
+    </message>
+    <message>
+        <source>Désactiver les filtres dynamiques</source>
+        <translation>Disable Smart Filters</translation>
+    </message>
+    <message>
+        <source>Activer le filtre dynamique</source>
+        <translation>Enable Smart Filter</translation>
+    </message>
+    <message>
+        <source>Désactiver le filtre dynamique</source>
+        <translation>Disable Smart Filter</translation>
+    </message>
+    <message>
+        <source>Filtres dynamiques</source>
+        <translation>Smart Filters</translation>
+    </message>
+    <message>
         <source>Effets</source>
         <translation>Effects</translation>
     </message>
     <message>
         <source>Calque 0</source>
         <translation>Layer 0</translation>
+    </message>
+    <message>
+        <source>Activer le masque filtrant</source>
+        <translation>Enable Filter Mask</translation>
+    </message>
+    <message>
+        <source>Désactiver le masque filtrant</source>
+        <translation>Disable Filter Mask</translation>
+    </message>
+    <message>
+        <source>Modifier le filtre dynamique</source>
+        <translation>Edit Smart Filter</translation>
+    </message>
+    <message>
+        <source>Modifier les options de fusion du filtre dynamique</source>
+        <translation>Edit Smart Filter Blending Options</translation>
+    </message>
+    <message>
+        <source>Supprimer le filtre dynamique</source>
+        <translation>Delete Smart Filter</translation>
+    </message>
+    <message>
+        <source>Supprimer le masque filtrant</source>
+        <translation>Delete Filter Mask</translation>
+    </message>
+    <message>
+        <source>Ajouter un masque filtrant</source>
+        <translation>Add Filter Mask</translation>
+    </message>
+    <message>
+        <source>Effacer les filtres dynamiques</source>
+        <translation>Clear Smart Filters</translation>
     </message>
 </context>
 <context>
@@ -5482,6 +5534,22 @@ or drop a file in the window.</translation>
     <message>
         <source>Pour activer les filtres dynamiques, le calque sélectionné va être converti en objet dynamique.</source>
         <translation>To enable Smart Filters, the selected layer will be converted into a Smart Object.</translation>
+    </message>
+    <message>
+        <source>Supprimer le masque filtrant</source>
+        <translation>Delete Filter Mask</translation>
+    </message>
+    <message>
+        <source>Activer le masque filtrant</source>
+        <translation>Enable Filter Mask</translation>
+    </message>
+    <message>
+        <source>Désactiver le masque filtrant</source>
+        <translation>Disable Filter Mask</translation>
+    </message>
+    <message>
+        <source>Effacer les filtres dynamiques</source>
+        <translation>Clear Smart Filters</translation>
     </message>
     <message>
         <source>Convertir en cadre</source>
@@ -6677,6 +6745,14 @@ Do you want to continue?</translation>
         <translation>Fade…</translation>
     </message>
     <message>
+        <source>Activer les filtres dynamiques</source>
+        <translation>Enable Smart Filters</translation>
+    </message>
+    <message>
+        <source>Désactiver les filtres dynamiques</source>
+        <translation>Disable Smart Filters</translation>
+    </message>
+    <message>
         <source>Annuler le masque d&apos;écrêtage</source>
         <translation>Release Clipping Mask</translation>
     </message>
@@ -7329,6 +7405,26 @@ Do you want to continue?</translation>
     <message>
         <source>Convertir en objet lié</source>
         <translation>Convert to Linked</translation>
+    </message>
+    <message>
+        <source>Options de fusion (%1)</source>
+        <translation>Blending Options (%1)</translation>
+    </message>
+    <message>
+        <source>Options de fusion du filtre dynamique</source>
+        <translation>Smart Filter Blending Options</translation>
+    </message>
+    <message>
+        <source>Activer le filtre dynamique</source>
+        <translation>Enable Smart Filter</translation>
+    </message>
+    <message>
+        <source>Désactiver le filtre dynamique</source>
+        <translation>Disable Smart Filter</translation>
+    </message>
+    <message>
+        <source>Supprimer le filtre dynamique</source>
+        <translation>Delete Smart Filter</translation>
     </message>
 </context>
 <context>
@@ -14518,6 +14614,10 @@ Do you want to continue?</translation>
         <translation>Background from Layer</translation>
     </message>
     <message>
+        <source>Modifier le filtre dynamique</source>
+        <translation>Edit Smart Filter</translation>
+    </message>
+    <message>
         <source>Groupe %1</source>
         <translation>Group %1</translation>
     </message>
@@ -15463,6 +15563,14 @@ Do you want to continue?</translation>
     <message>
         <source>Le fichier est endommagé (objet dynamique illisible).</source>
         <translation>The file is damaged (unreadable smart object).</translation>
+    </message>
+    <message>
+        <source>Le fichier est endommagé (filtre dynamique sans objet).</source>
+        <translation>The file is damaged (smart filter without a smart object).</translation>
+    </message>
+    <message>
+        <source>Le fichier est endommagé (filtres dynamiques illisibles).</source>
+        <translation>The file is damaged (unreadable smart filters).</translation>
     </message>
     <message>
         <source>Le fichier est endommagé (réglage sans calque).</source>

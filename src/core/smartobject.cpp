@@ -1,6 +1,8 @@
 #include "smartobject.h"
 
+#include "fill.h"
 #include "geometry.h"
+#include "parallel.h"
 #include "transform.h"
 
 #include <algorithm>
@@ -72,6 +74,10 @@ SmartObject folded(const Layer& l)
     SmartObject sm = *l.smart;
     const int dx = l.x - sm.originX, dy = l.y - sm.originY;
     if (dx || dy) appendStep(sm.steps, homographyOf(Affine::translation(dx, dy)));
+    if ((dx || dy) && sm.filterMask) { // le masque filtrant suit l'objet
+        sm.filterMask->x += dx;
+        sm.filterMask->y += dy;
+    }
     sm.originX = l.x;
     sm.originY = l.y;
     return sm;
@@ -236,12 +242,81 @@ void renderSmartObject(Layer& l)
             cur = warpedLayerMesh(cur, *w, sm.method);
         }
     }
+    applySmartFilters(cur, sm);
     l.pixels = cur.pixels;
     l.x = cur.x;
     l.y = cur.y;
     sm.originX = l.x;
     sm.originY = l.y;
     l.smart = std::make_shared<const SmartObject>(std::move(sm));
+}
+
+namespace {
+std::function<std::function<Rect(Plane&, const Rect&, const Mask&)>(const SmartFilter&)> smartFilterResolver;
+}
+
+void setSmartFilterResolver(std::function<std::function<Rect(Plane&, const Rect&, const Mask&)>(const SmartFilter&)> resolver)
+{
+    smartFilterResolver = std::move(resolver);
+}
+
+void applySmartFilters(Layer& placed, const SmartObject& sm)
+{
+    if (!sm.filtersEnabled) return;
+    const auto fnOf = [](const SmartFilter& f) -> std::function<Rect(Plane&, const Rect&, const Mask&)> {
+        if (f.fn) return f.fn;
+        return smartFilterResolver ? smartFilterResolver(f) : nullptr;
+    };
+    if (std::none_of(sm.filters.begin(), sm.filters.end(), [](const SmartFilter& f) { return f.visible; })) return;
+    Rect extent = contentBounds(placed);
+    if (!sm.filterCanvas.empty()) extent = extent.united(sm.filterCanvas);
+    if (extent.empty()) return;
+    const Plane original = placed; // tuiles partagées : sans copie
+    bool any = false;
+    for (const SmartFilter& f : sm.filters) {
+        if (!f.visible) continue;
+        const auto fn = fnOf(f);
+        if (!fn) continue;
+        any = true;
+        const Plane before = placed;
+        fn(placed, extent, Mask{});
+        if (f.blend != BlendMode::Normal || f.opacity != 255) {
+            // Options de fusion : le résultat fondu sur ce que le filtre a reçu, comme Édition › Atténuer
+            Plane out = before;
+            fadePixels(out, before, placed, f.opacity, f.blend);
+            placed.pixels = out.pixels;
+        }
+    }
+    if (!any || !sm.filterMask || !sm.filterMask->enabled) return;
+    // Masque filtrant : entre les pixels d'avant les filtres (noir) et ceux d'après (blanc)
+    const LayerMask& m = *sm.filterMask;
+    const Rect area = extent.united(original.bounds());
+    std::vector<uint8_t> done(static_cast<size_t>(area.w) * area.h * 4), before(done.size()), gray(done.size());
+    const std::ptrdiff_t stride = static_cast<std::ptrdiff_t>(area.w) * 4;
+    placed.pixels.readRect(area.translated(-placed.x, -placed.y), done.data(), stride);
+    original.pixels.readRect(area.translated(-original.x, -original.y), before.data(), stride);
+    m.pixels.readRect(area.translated(-m.x, -m.y), gray.data(), stride);
+    parallelFor(static_cast<size_t>(area.h), [&](size_t y) {
+        for (size_t i = y * area.w * 4, end = i + area.w * 4; i < end; i += 4) {
+            const int k = gray[i];
+            if (k == 255) continue;
+            for (int c = 0; c < 4; ++c) done[i + c] = static_cast<uint8_t>((before[i + c] * (255 - k) + done[i + c] * k + 127) / 255);
+        }
+    });
+    placed.pixels.writeRect(area.translated(-placed.x, -placed.y), done.data(), stride);
+    placed.pixels.pruneEmpty();
+}
+
+bool editSmartFilters(Layer& l, const Rect& canvas, const std::function<void(SmartObject&)>& edit)
+{
+    if (!l.smart) return false;
+    SmartObject sm = folded(l);
+    edit(sm);
+    if (!canvas.empty()) sm.filterCanvas = canvas;
+    if (sm.filters.empty()) sm.filterMask.reset(); // sans filtre, plus de masque filtrant (Photoshop)
+    l.smart = std::make_shared<const SmartObject>(std::move(sm));
+    renderSmartObject(l);
+    return true;
 }
 
 bool transformSmartObject(Layer& l, const Homography& h)

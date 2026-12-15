@@ -187,6 +187,93 @@ bool readPath(Reader& c, Path& p)
 } // namespace
 
 namespace {
+
+// Corps d'un masque (masque de fusion, masque filtrant) : valeur hors des tuiles, activé, lié, position, tuiles
+// grises compressées, puis densité et contour progressif
+void writeLayerMask(Writer& w, const LayerMask& m)
+{
+    w.u8(m.outside());
+    w.u8(m.enabled ? 1 : 0);
+    w.u8(m.linked ? 1 : 0);
+    w.i32(m.x);
+    w.i32(m.y);
+    std::vector<uint64_t> mkeys;
+    for (const auto& [k, t] : m.pixels.tiles()) mkeys.push_back(k);
+    std::sort(mkeys.begin(), mkeys.end());
+    w.u32(static_cast<uint32_t>(mkeys.size()));
+    std::vector<uint8_t> gray(static_cast<size_t>(kTile) * kTile);
+    for (uint64_t k : mkeys) {
+        w.i32(tileKeyX(k));
+        w.i32(tileKeyY(k));
+        const Tile* t = m.pixels.tile(tileKeyX(k), tileKeyY(k));
+        for (size_t i = 0; i < gray.size(); ++i) gray[i] = t->px[i * 4];
+        w.compressed(gray.data(), gray.size());
+    }
+    // Densité et contour progressif (panneau Propriétés), à la fin : une ancienne version les ignore
+    w.f64(m.density);
+    w.f64(m.feather);
+}
+
+// Lecture d'un masque écrit par writeLayerMask ; why : la raison d'un échec
+bool readLayerMask(Reader& c, LayerMask& out, std::string& why)
+{
+    LayerMask m(c.u8());
+    m.enabled = c.u8() != 0;
+    m.linked = c.u8() != 0;
+    m.x = c.i32();
+    m.y = c.i32();
+    if (std::abs(static_cast<int64_t>(m.x)) > kMaxCoord || std::abs(static_cast<int64_t>(m.y)) > kMaxCoord) {
+        why = img::translate("core", "Le fichier est endommagé (position d'un masque invalide).");
+        return false;
+    }
+    const uint32_t tiles = c.u32();
+    std::vector<uint8_t> gray(static_cast<size_t>(kTile) * kTile);
+    for (uint32_t i = 0; i < tiles && c.ok(); ++i) {
+        const int tx = c.i32(), ty = c.i32();
+        if (std::abs(static_cast<int64_t>(tx)) > kMaxCoord / kTile || std::abs(static_cast<int64_t>(ty)) > kMaxCoord / kTile) {
+            why = img::translate("core", "Le fichier est endommagé (position d'une tuile invalide).");
+            return false;
+        }
+        if (!c.inflateInto(gray.data(), gray.size())) break;
+        auto t = std::make_shared<Tile>();
+        for (size_t k = 0; k < gray.size(); ++k) {
+            t->px[k * 4] = t->px[k * 4 + 1] = t->px[k * 4 + 2] = gray[k];
+            t->px[k * 4 + 3] = 255;
+        }
+        m.pixels.setTile(tx, ty, std::move(t));
+    }
+    if (c.ok() && c.left() >= 16) {
+        const double density = c.f64(), feather = c.f64();
+        if (!(density >= 0 && density <= 1) || !(feather >= 0 && feather <= 1000)) {
+            why = img::translate("core", "Le fichier est endommagé (réglages d'un masque invalides).");
+            return false;
+        }
+        m.density = static_cast<float>(density);
+        m.feather = static_cast<float>(feather);
+    }
+    if (!c.ok()) {
+        why = img::translate("core", "Le fichier est endommagé (masque illisible).");
+        return false;
+    }
+    out = std::move(m);
+    return true;
+}
+
+void writeString(Writer& w, const std::string& s)
+{
+    w.u32(static_cast<uint32_t>(s.size()));
+    w.bytes(s.data(), s.size());
+}
+
+std::optional<std::string> readString(Reader& c, uint32_t max = 65536)
+{
+    const uint32_t n = c.u32();
+    if (!c.ok() || n > max) return std::nullopt;
+    const uint8_t* b = c.take(n);
+    if (!b) return std::nullopt;
+    return std::string(reinterpret_cast<const char*>(b), n);
+}
+
 // Profondeur d'objets dynamiques imbriqués en cours de lecture : un fichier hostile ne fait pas déborder la pile
 thread_local int smartNesting = 0;
 } // namespace
@@ -243,26 +330,7 @@ std::vector<uint8_t> encodeDocument(const Document& doc)
         if (l.mask) {
             const LayerMask& m = *l.mask;
             c = w.beginChunk("LMSK");
-            w.u8(m.outside());
-            w.u8(m.enabled ? 1 : 0);
-            w.u8(m.linked ? 1 : 0);
-            w.i32(m.x);
-            w.i32(m.y);
-            std::vector<uint64_t> mkeys;
-            for (const auto& [k, t] : m.pixels.tiles()) mkeys.push_back(k);
-            std::sort(mkeys.begin(), mkeys.end());
-            w.u32(static_cast<uint32_t>(mkeys.size()));
-            std::vector<uint8_t> gray(static_cast<size_t>(kTile) * kTile);
-            for (uint64_t k : mkeys) {
-                w.i32(tileKeyX(k));
-                w.i32(tileKeyY(k));
-                const Tile* t = m.pixels.tile(tileKeyX(k), tileKeyY(k));
-                for (size_t i = 0; i < gray.size(); ++i) gray[i] = t->px[i * 4];
-                w.compressed(gray.data(), gray.size());
-            }
-            // Densité et contour progressif (panneau Propriétés), à la fin : une ancienne version les ignore
-            w.f64(m.density);
-            w.f64(m.feather);
+            writeLayerMask(w, m);
             w.endChunk(c);
         }
         // Masque vectoriel du calque qui précède (forme d'un calque de forme)
@@ -385,6 +453,31 @@ std::vector<uint8_t> encodeDocument(const Document& doc)
             }
             w.u64(static_cast<uint64_t>(sm.linkedStamp));
             w.endChunk(c);
+            // Filtres dynamiques de l'objet qui précède, puis son masque filtrant
+            if (!sm.filters.empty()) {
+                c = w.beginChunk("LSFI");
+                w.u8(sm.filtersEnabled ? 1 : 0);
+                w.i32(sm.filterCanvas.x);
+                w.i32(sm.filterCanvas.y);
+                w.i32(sm.filterCanvas.w);
+                w.i32(sm.filterCanvas.h);
+                w.u32(static_cast<uint32_t>(sm.filters.size()));
+                for (const SmartFilter& f : sm.filters) {
+                    writeString(w, f.command);
+                    writeString(w, f.name);
+                    w.u32(static_cast<uint32_t>(f.values.size()));
+                    for (const std::string& v : f.values) writeString(w, v);
+                    w.u8(static_cast<uint8_t>(f.blend));
+                    w.u8(f.opacity);
+                    w.u8(f.visible ? 1 : 0);
+                }
+                w.endChunk(c);
+            }
+            if (sm.filterMask) {
+                c = w.beginChunk("LSFM");
+                writeLayerMask(w, *sm.filterMask);
+                w.endChunk(c);
+            }
         }
         // Réglage du calque qui précède (calque de réglage)
         if (l.adjustment) {
@@ -757,35 +850,9 @@ bool decodeDocument(const uint8_t* data, size_t size, Document& doc, std::string
             layers.push_back(std::move(l));
         } else if (is("LMSK")) {
             if (layers.empty()) return fail(img::translate("core", "Le fichier est endommagé (masque sans calque)."));
-            LayerMask m(c.u8());
-            m.enabled = c.u8() != 0;
-            m.linked = c.u8() != 0;
-            m.x = c.i32();
-            m.y = c.i32();
-            if (std::abs(static_cast<int64_t>(m.x)) > kMaxCoord || std::abs(static_cast<int64_t>(m.y)) > kMaxCoord)
-                return fail(img::translate("core", "Le fichier est endommagé (position d'un masque invalide)."));
-            const uint32_t tiles = c.u32();
-            std::vector<uint8_t> gray(static_cast<size_t>(kTile) * kTile);
-            for (uint32_t i = 0; i < tiles && c.ok(); ++i) {
-                const int tx = c.i32(), ty = c.i32();
-                if (std::abs(static_cast<int64_t>(tx)) > kMaxCoord / kTile || std::abs(static_cast<int64_t>(ty)) > kMaxCoord / kTile)
-                    return fail(img::translate("core", "Le fichier est endommagé (position d'une tuile invalide)."));
-                if (!c.inflateInto(gray.data(), gray.size())) break;
-                auto t = std::make_shared<Tile>();
-                for (size_t k = 0; k < gray.size(); ++k) {
-                    t->px[k * 4] = t->px[k * 4 + 1] = t->px[k * 4 + 2] = gray[k];
-                    t->px[k * 4 + 3] = 255;
-                }
-                m.pixels.setTile(tx, ty, std::move(t));
-            }
-            if (c.ok() && c.left() >= 16) {
-                const double density = c.f64(), feather = c.f64();
-                if (!(density >= 0 && density <= 1) || !(feather >= 0 && feather <= 1000))
-                    return fail(img::translate("core", "Le fichier est endommagé (réglages d'un masque invalides)."));
-                m.density = static_cast<float>(density);
-                m.feather = static_cast<float>(feather);
-            }
-            if (!c.ok()) return fail(img::translate("core", "Le fichier est endommagé (masque illisible)."));
+            LayerMask m;
+            std::string why;
+            if (!readLayerMask(c, m, why)) return fail(why);
             layers.back().mask = std::move(m);
         } else if (is("LVMK")) {
             if (layers.empty()) return fail(img::translate("core", "Le fichier est endommagé (masque vectoriel sans calque)."));
@@ -930,6 +997,47 @@ bool decodeDocument(const uint8_t* data, size_t size, Document& doc, std::string
                 smartContents[fileId] = {sm.contents, sm.contentsId};
             }
             if (c.left() >= 8) sm.linkedStamp = static_cast<int64_t>(c.u64());
+            layers.back().smart = std::make_shared<const SmartObject>(std::move(sm));
+        } else if (is("LSFI") || is("LSFM")) {
+            if (layers.empty() || !layers.back().smart) return fail(img::translate("core", "Le fichier est endommagé (filtre dynamique sans objet)."));
+            const auto bad = [&] { return fail(img::translate("core", "Le fichier est endommagé (filtres dynamiques illisibles).")); };
+            SmartObject sm = *layers.back().smart;
+            if (is("LSFM")) {
+                LayerMask m;
+                std::string why;
+                if (!readLayerMask(c, m, why)) return fail(why);
+                sm.filterMask = std::move(m);
+            } else {
+                sm.filtersEnabled = c.u8() != 0;
+                const int fx = c.i32(), fy = c.i32(), fw = c.i32(), fh = c.i32();
+                if (fw < 0 || fh < 0 || fw > kMaxDocumentSide || fh > kMaxDocumentSide || std::abs(static_cast<int64_t>(fx)) > kMaxCoord ||
+                    std::abs(static_cast<int64_t>(fy)) > kMaxCoord)
+                    return bad();
+                sm.filterCanvas = {fx, fy, fw, fh};
+                const uint32_t n = c.u32();
+                if (!c.ok() || n > 1024) return bad();
+                for (uint32_t k = 0; k < n; ++k) {
+                    SmartFilter f;
+                    const auto command = readString(c), name = readString(c);
+                    if (!command || !name) return bad();
+                    f.command = *command;
+                    f.name = *name;
+                    const uint32_t count = c.u32();
+                    if (!c.ok() || count > 4096) return bad();
+                    for (uint32_t q = 0; q < count; ++q) {
+                        const auto v = readString(c);
+                        if (!v) return bad();
+                        f.values.push_back(*v);
+                    }
+                    const uint8_t blend = c.u8();
+                    if (blend >= static_cast<uint8_t>(BlendMode::Count)) return bad();
+                    f.blend = static_cast<BlendMode>(blend);
+                    f.opacity = c.u8();
+                    f.visible = c.u8() != 0;
+                    if (!c.ok()) return bad();
+                    sm.filters.push_back(std::move(f));
+                }
+            }
             layers.back().smart = std::make_shared<const SmartObject>(std::move(sm));
         } else if (is("LADJ")) {
             if (layers.empty()) return fail(img::translate("core", "Le fichier est endommagé (réglage sans calque)."));

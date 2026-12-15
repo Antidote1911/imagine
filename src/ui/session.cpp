@@ -25,6 +25,7 @@
 #include <cmath>
 
 #include "core/fileformat.h"
+#include "core/layermask.h"
 
 #include <QCoreApplication>
 #include <QFile>
@@ -674,6 +675,7 @@ bool Session::purgeHistory()
 
 void Session::commit(const QString& label)
 {
+    syncFilterMask();
     toggledFrom_ = -1;
     purged_ = false;
     // Couches de couleur ciblées (panneau Couches) : les autres reprennent leurs valeurs d'avant
@@ -692,6 +694,16 @@ void Session::commit(const QString& label)
 void Session::afterRestore(QSize before)
 {
     setModified(true);
+    // Masque filtrant en cours de modification : la copie repart de l'état rétabli
+    if (editingFilterMask_) {
+        const img::Layer* l = doc_.activeLayer();
+        filterMaskDirty_ = false;
+        if (l && l->smart && l->smart->filterMask && l->uid == filterMaskLayer_) filterMaskWork_ = *l->smart->filterMask;
+        else {
+            editingFilterMask_ = false;
+            filterMaskWork_.reset();
+        }
+    }
     if (alphaTarget_ >= static_cast<int>(doc_.channels.size())) selectChannel(-1, false);
     // Mode Masque rétabli : sa couche redevient la cible des outils
     for (int k = 0; k < static_cast<int>(doc_.channels.size()); ++k)
@@ -738,8 +750,11 @@ void Session::jumpTo(int index)
 void Session::setActiveLayer(int i)
 {
     if (i == doc_.active() || i < 0 || i >= doc_.layerCount()) return;
+    syncFilterMask();
     doc_.setActive(i);
     editingMask_ = false; // un autre calque : la cible redevient ses pixels
+    editingFilterMask_ = false;
+    filterMaskWork_.reset();
     if (doc_.maskView) {
         doc_.maskView = 0; // et l'affichage, l'image
         emit pixelsChanged(docRect());
@@ -3770,6 +3785,10 @@ img::Plane* Session::paintTarget()
     if (const int k = alphaTarget(); k >= 0) return &doc_.channels[static_cast<size_t>(k)].plane; // couche alpha ciblée
     img::Layer* layer = doc_.activeLayer();
     if (!layer) return nullptr;
+    if (editingFilterMask()) {
+        filterMaskDirty_ = true; // les outils peignent la copie, remise dans l'objet à l'état suivant
+        return &*filterMaskWork_;
+    }
     if (editingMask()) return &*layer->mask;
     if (!layer->hasPixels()) return nullptr; // groupe, calque de réglage ou de remplissage : pas de pixels
     return layer;
@@ -3777,6 +3796,7 @@ img::Plane* Session::paintTarget()
 
 void Session::setEditingMask(bool on)
 {
+    if (editingFilterMask_) setEditingFilterMask(false);
     on = (on || activeIsAdjustment()) && hasMask(); // un calque de réglage n'a que son masque
     // Clic sur la vignette du calque : le masque seul quitte l'écran (Photoshop)
     if (!on && doc_.maskView == 1) {
@@ -4023,7 +4043,7 @@ bool Session::canAdjust(bool layerCopy) const
     if (layerCopy) return layer && layer->hasPixels() && !layer->text && !layer->smart && !grayTarget() && colorTarget() == 7 && !targetLocked();
     if (alphaTarget() >= 0) return true;
     // Un objet dynamique n'est pas modifiable directement : seul son masque l'est
-    if (layer && layer->smart && !grayTarget()) return false;
+    if (layer && layer->smart && !grayTarget()) return capturing_ || (smartFilterPending() && smartFilterTarget());
     return layer && !layer->group && (layer->hasPixels() || grayTarget()) && !targetLocked();
 }
 
@@ -4634,6 +4654,11 @@ int Session::filterPlanes() const
 
 bool Session::applyFilterNow(const Filter& filter, const QString& label, bool layerCopy)
 {
+    if (capturing_) {
+        captured_ = filter;
+        return false;
+    }
+    if (!layerCopy && smartFilterPreview(filter)) return endSmartPreview(true, label);
     if (!canAdjust(layerCopy)) return false;
     if (layerCopy) {
         previewFilter(filter);
@@ -4661,6 +4686,11 @@ void Session::previewAdjustment(const img::Adjustment& adj)
 
 void Session::previewFilter(const Filter& filter)
 {
+    if (capturing_) {
+        captured_ = filter;
+        return;
+    }
+    if (smartFilterPreview(filter)) return;
     if (!canAdjust()) return;
     img::Plane& target = *paintTarget();
     if (!preview_) preview_ = Preview{target.pixels, {}};
@@ -4692,6 +4722,16 @@ void Session::endFlatPreview(bool keep)
 
 void Session::hidePreview()
 {
+    if (smartPreview_) {
+        img::Layer& l = doc_.layer(doc_.active());
+        const img::Rect was = l.bounds();
+        l.smart = smartPreview_->smart;
+        l.pixels = smartPreview_->pixels;
+        l.x = smartPreview_->x;
+        l.y = smartPreview_->y;
+        emit pixelsChanged(toQRect(was.united(l.bounds())));
+        return;
+    }
     if (!preview_) return;
     paintTarget()->pixels = preview_->pixels;
     emit pixelsChanged(toQRect(preview_->shown));
@@ -4699,6 +4739,8 @@ void Session::hidePreview()
 
 bool Session::endPreview(bool keep, const QString& label, bool layerCopy)
 {
+    if (capturing_) return false;
+    if (smartPreview_) return endSmartPreview(keep, label);
     if (!preview_) return false;
     const img::Rect shown = preview_->shown;
     if (!keep || shown.empty()) {
@@ -4838,4 +4880,145 @@ bool Session::backgroundFromLayer(img::Rgba8 fill)
     emit pixelsChanged(docRect());
     commit(tr("Arrière-plan d'après un calque"));
     return true;
+}
+
+// ---------------------------------------------------------------- filtres dynamiques
+
+bool Session::smartFilterTarget() const
+{
+    const img::Layer* l = doc_.activeLayer();
+    return l && l->smart && alphaTarget() < 0 && !editingMask() && !(l->locks & img::LockAll);
+}
+
+void Session::beginSmartFilter(const QString& command, int replace, const QString& name)
+{
+    smartCommand_ = command;
+    smartName_ = name;
+    smartReplace_ = replace;
+    smartValues_.clear();
+}
+
+bool Session::smartFilterPreview(const Filter& filter)
+{
+    if (!smartFilterPending() || !smartFilterTarget()) return false;
+    img::Layer& l = doc_.layer(doc_.active());
+    if (!smartPreview_) smartPreview_ = SmartPreview{l.smart, l.pixels, l.x, l.y, l.bounds()};
+    const img::Rect was = l.bounds();
+    l.smart = smartPreview_->smart;
+    l.pixels = smartPreview_->pixels;
+    l.x = smartPreview_->x;
+    l.y = smartPreview_->y;
+    const int replace = smartReplace_;
+    const std::string command = smartCommand_.toStdString(), name = smartName_.toStdString();
+    const img::Mask& selection = doc_.selection();
+    img::editSmartFilters(l, doc_.bounds(), [&](img::SmartObject& sm) {
+        img::SmartFilter f;
+        f.command = command;
+        f.name = name;
+        f.fn = filter;
+        if (replace >= 0 && replace < static_cast<int>(sm.filters.size())) {
+            img::SmartFilter& old = sm.filters[static_cast<size_t>(replace)];
+            f.name = old.name;
+            f.blend = old.blend;
+            f.opacity = old.opacity;
+            f.visible = true;
+            old = std::move(f);
+            return;
+        }
+        // Premier filtre : le masque filtrant est créé, blanc ou d'après la sélection (Photoshop)
+        if (sm.filters.empty() && !sm.filterMask) sm.filterMask = selection.empty() ? img::LayerMask(255) : img::maskFromSelection(selection, true);
+        sm.filters.push_back(std::move(f));
+    });
+    const img::Rect now = l.bounds();
+    emit pixelsChanged(toQRect(was.united(now).united(smartPreview_->shown)));
+    smartPreview_->shown = now;
+    return true;
+}
+
+bool Session::endSmartPreview(bool keep, const QString& label)
+{
+    const SmartPreview saved = *smartPreview_;
+    smartPreview_.reset();
+    img::Layer& l = doc_.layer(doc_.active());
+    if (!keep) {
+        const img::Rect was = l.bounds();
+        l.smart = saved.smart;
+        l.pixels = saved.pixels;
+        l.x = saved.x;
+        l.y = saved.y;
+        emit pixelsChanged(toQRect(was.united(l.bounds())));
+        return false;
+    }
+    // Le nom et les réglages du filtre, gardés avec lui (sans changer le rendu)
+    auto sm = std::make_shared<img::SmartObject>(*l.smart);
+    const int k = smartReplace_ >= 0 && smartReplace_ < static_cast<int>(sm->filters.size()) ? smartReplace_ : static_cast<int>(sm->filters.size()) - 1;
+    if (k >= 0) {
+        img::SmartFilter& f = sm->filters[static_cast<size_t>(k)];
+        QString name = label;
+        if (name.endsWith(QStringLiteral("…"))) name.chop(1);
+        if (smartReplace_ < 0 && f.name.empty()) f.name = name.toStdString();
+        f.values = smartValues_;
+    }
+    l.smart = std::move(sm);
+    emit layersChanged();
+    commit(smartReplace_ >= 0 ? tr("Modifier le filtre dynamique") : label);
+    return true;
+}
+
+bool Session::editSmartFilters(int i, const QString& label, const std::function<void(img::SmartObject&)>& edit)
+{
+    if (i < 0 || i >= doc_.layerCount() || !doc_.layer(i).smart) return false;
+    syncFilterMask();
+    img::Layer& l = doc_.layer(i);
+    const img::Rect was = l.bounds();
+    img::editSmartFilters(l, doc_.bounds(), edit);
+    if (i == doc_.active() && editingFilterMask_ && !l.smart->filterMask) {
+        editingFilterMask_ = false;
+        filterMaskWork_.reset();
+    }
+    emit pixelsChanged(toQRect(was.united(l.bounds())));
+    emit layersChanged();
+    commit(label);
+    return true;
+}
+
+bool Session::editingFilterMask() const
+{
+    const img::Layer* l = doc_.activeLayer();
+    return editingFilterMask_ && filterMaskWork_ && l && l->smart && l->uid == filterMaskLayer_ && alphaTarget_ < 0;
+}
+
+void Session::setEditingFilterMask(bool on)
+{
+    const img::Layer* l = doc_.activeLayer();
+    on = on && l && l->smart && l->smart->filterMask;
+    if (on == editingFilterMask_) return;
+    syncFilterMask();
+    editingFilterMask_ = on;
+    if (on) {
+        editingMask_ = false;
+        filterMaskWork_ = *l->smart->filterMask;
+        filterMaskLayer_ = l->uid;
+    } else {
+        filterMaskWork_.reset();
+    }
+    filterMaskDirty_ = false;
+    emit layersChanged();
+}
+
+// La copie peinte du masque filtrant remise dans l'objet dynamique, qui refait son rendu
+void Session::syncFilterMask()
+{
+    if (!filterMaskDirty_ || !filterMaskWork_) return;
+    filterMaskDirty_ = false;
+    for (int i = 0; i < doc_.layerCount(); ++i) {
+        img::Layer& l = doc_.layer(i);
+        if (l.uid != filterMaskLayer_ || !l.smart || !l.smart->filterMask) continue;
+        const img::Rect was = l.bounds();
+        img::LayerMask m = *filterMaskWork_;
+        img::editSmartFilters(l, doc_.bounds(), [&m](img::SmartObject& sm) { sm.filterMask = std::move(m); });
+        emit pixelsChanged(toQRect(was.united(l.bounds())));
+        emit layersChanged();
+        return;
+    }
 }

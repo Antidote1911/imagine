@@ -52,7 +52,9 @@ constexpr int kAdjustmentRole = Qt::UserRole + 10; // calque de réglage
 constexpr int kMissingFontRole = Qt::UserRole + 40; // calque de texte dont la police manque (triangle d'alerte)
 constexpr int kClipRole = Qt::UserRole + 11;       // 1 : calque écrêté ; 2 : base d'un masque d'écrêtage
 constexpr int kVMaskRole = Qt::UserRole + 12;      // vignette du masque vectoriel (QPixmap), absente sans lui
-constexpr int kEffectRole = Qt::UserRole + 13;    // −1 : calque ; −2 : « Effets » ; sinon index de l'effet
+constexpr int kEffectRole = Qt::UserRole + 13;    // −1 : calque ; −2 : « Effets » ; −3 : « Filtres dynamiques » ; −10 − k : filtre k ; sinon effet
+constexpr int kFilterMaskRole = Qt::UserRole + 20; // « Filtres dynamiques » : vignette du masque filtrant (QPixmap)
+constexpr int kFilterStateRole = Qt::UserRole + 21; // bits : 1 masque activé, 2 cible des outils
 constexpr int kColorRole = Qt::UserRole + 15;     // couleur du calque (0 : aucune)
 constexpr int kLinkedRole = Qt::UserRole + 16;    // lié à un calque sélectionné : chaînon en bout de ligne
 constexpr int kFxRole = Qt::UserRole + 14;        // calque avec style : 1 liste fermée, 2 ouverte
@@ -212,6 +214,11 @@ public:
     static QRect fxBox(const QRect& row) { return {row.right() - kLockWidth - kFxWidth, row.top(), kFxWidth, row.height()}; }
     static bool isEffect(const QModelIndex& index) { return index.data(kEffectRole).toInt() != -1; }
 public:
+    // « Filtres dynamiques » : la vignette du masque filtrant ; ligne d'un filtre : l'icône de ses options de fusion
+    static QRect filterMaskBox(const QRect& row, const QModelIndex& index) { return {left(row, index) + 22, row.top() + 2, 26, row.height() - 4}; }
+    static QRect filterOptionsBox(const QRect& row) { return {row.right() - 24, row.top(), 22, row.height()}; }
+private:
+public:
     // Partie de la ligne sous pos, pour le menu du clic droit
     static LayersPanel::MenuPart menuPartAt(const QRect& r, const QModelIndex& index, QPoint pos)
     {
@@ -225,8 +232,13 @@ public:
     static QRect nameRect(const QRect& row, const QModelIndex& index)
     {
         if (isEffect(index)) {
-            const int x = left(row, index) + (index.data(kEffectRole).toInt() == -2 ? 22 : 40);
-            return {x, row.top(), row.right() - 4 - x, row.height()};
+            const int code = index.data(kEffectRole).toInt();
+            if (code == -3) {
+                const int x = filterMaskBox(row, index).right() + 8;
+                return {x, row.top(), row.right() - 4 - x, row.height()};
+            }
+            const int x = left(row, index) + (code == -2 ? 22 : 40);
+            return {x, row.top(), row.right() - (code <= -10 ? 26 : 4) - x, row.height()};
         }
         const int x = (hasVectorMask(index) ? vectorMaskBox(row, index) : hasMask(index) ? maskBox(row, index) : layerBox(row, index)).right() + 9;
         const int fx = index.data(kFxRole).toInt() ? kFxWidth : 0;
@@ -243,7 +255,10 @@ public:
         if (target && selected) p->drawRect(r.adjusted(-3, -3, 2, 2));
     }
 
-    QSize sizeHint(const QStyleOptionViewItem&, const QModelIndex& index) const override { return {120, isEffect(index) ? 22 : kRowHeight}; }
+    QSize sizeHint(const QStyleOptionViewItem&, const QModelIndex& index) const override
+    {
+        return {120, !isEffect(index) ? kRowHeight : index.data(kEffectRole).toInt() == -3 ? 30 : 22};
+    }
 
     // Ligne d'effet sous un calque (« Effets », puis un effet par ligne), comme dans Photoshop
     void paintEffect(QPainter* p, const QStyleOptionViewItem& opt, const QModelIndex& index) const
@@ -257,8 +272,29 @@ public:
             p->drawPixmap(r.left() + (kEyeWidth - 14) / 2, r.center().y() - 7,
                           icons::pixmap(QStringLiteral("eye"), 14, index.data(kShownRole).toBool() ? QColor(0xd2, 0xd2, 0xd6) : QColor(0x6a, 0x6a, 0x70)));
         const QRect name = nameRect(r, index);
-        if (index.data(kEffectRole).toInt() == -2) // icône des effets devant « Effets »
+        const int code = index.data(kEffectRole).toInt();
+        if (code == -2) // icône des effets devant « Effets »
             p->drawPixmap(name.left() - 18, r.center().y() - 7, icons::pixmap(QStringLiteral("sparkles"), 14, QColor(0xd2, 0xd2, 0xd6)));
+        if (code == -3) { // vignette du masque filtrant (blanche sans masque), cadre blanc quand elle est la cible
+            const QRect box = filterMaskBox(r, index);
+            const QPixmap thumb = index.data(kFilterMaskRole).value<QPixmap>();
+            const int state = index.data(kFilterStateRole).toInt();
+            if (!thumb.isNull()) {
+                const QPixmap scaled = thumb.scaled(box.size(), Qt::KeepAspectRatio, Qt::SmoothTransformation);
+                const QRect t(box.center().x() - scaled.width() / 2, box.center().y() - scaled.height() / 2, scaled.width(), scaled.height());
+                p->drawPixmap(t.topLeft(), scaled);
+                p->setPen((state & 2) ? Qt::white : QColor(30, 30, 30));
+                p->drawRect(t.adjusted(-1, -1, 0, 0));
+                if (!(state & 1)) { // désactivé : croix rouge, comme un masque de fusion
+                    p->setPen(QPen(QColor(220, 40, 40), 2));
+                    p->drawLine(t.topLeft(), t.bottomRight());
+                    p->drawLine(t.topRight(), t.bottomLeft());
+                }
+            }
+        }
+        if (code <= -10) // options de fusion du filtre
+            p->drawPixmap(filterOptionsBox(r).center().x() - 7, r.center().y() - 7,
+                          icons::pixmap(QStringLiteral("sliders-horizontal"), 14, QColor(0xd2, 0xd2, 0xd6)));
         QFont font = opt.font;
         font.setPointSizeF(font.pointSizeF() * 0.92);
         p->setFont(font);
@@ -438,6 +474,14 @@ public:
             const bool alt = me->modifiers() & Qt::AltModifier;
             const bool dbl = e->type() == QEvent::MouseButtonDblClick;
             if (me->button() != Qt::LeftButton) {
+            } else if (const int code = index.data(kEffectRole).toInt(); code == -3 || code <= -10) {
+                // Filtres dynamiques : vignette du masque filtrant, filtre (sa boîte), icône (options de fusion)
+                if (code == -3 && filterMaskBox(r, index).contains(pos) && e->type() == QEvent::MouseButtonPress)
+                    what = shift ? LayersPanel::Click::FilterMaskToggle : LayersPanel::Click::FilterMask;
+                else if (code <= -10 && dbl)
+                    what = filterOptionsBox(r).contains(pos) ? LayersPanel::Click::SmartFilterOptions : LayersPanel::Click::SmartFilterEdit;
+                else if (e->type() == QEvent::MouseButtonPress)
+                    what = LayersPanel::Click::Row;
             } else if (isEffect(index)) {
                 if (dbl) what = LayersPanel::Click::Style;
                 else if (ctrl || shift) what = ctrl ? LayersPanel::Click::Toggle : LayersPanel::Click::Range;
@@ -673,6 +717,11 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
         const QRect r = list_->visualRect(index);
         if (pos.x() < r.left() + kEyeWidth && index.data(kEffectRole).toInt() == -1) return; // l'œil : menu des couleurs
         const int i = layerIndexOfRow(index.row());
+        if (const int code = index.data(kEffectRole).toInt(); code == -3 || code <= -10) {
+            session_->setActiveLayer(i);
+            smartFilterMenu(i, code, global);
+            return;
+        }
         // Comme dans Photoshop : un calque hors de la sélection devient le calque actif, une sélection de plusieurs
         // calques qui le contient reste
         if (!session_->doc().isSelected(i)) session_->setActiveLayer(i);
@@ -753,6 +802,22 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
         if (!session_) return;
         const int row = list_->row(item);
         const int i = layerIndexOfRow(row);
+        if (const int effect = effects_[static_cast<size_t>(row)]; effect == -3 || effect <= -10) { // œil d'un filtre dynamique, ou de tous
+            const bool on = item->data(kVisibleRole).toBool();
+            const int k = effect == -3 ? -1 : -10 - effect;
+            QTimer::singleShot(0, this, [this, i, k, on] { // pas pendant la mise à jour de la ligne
+                if (!session_ || i >= session_->doc().layerCount() || !session_->doc().layer(i).smart) return;
+                if (k < 0) {
+                    if (session_->doc().layer(i).smart->filtersEnabled != on)
+                        session_->editSmartFilters(i, on ? tr("Activer les filtres dynamiques") : tr("Désactiver les filtres dynamiques"),
+                                                   [on](img::SmartObject& sm) { sm.filtersEnabled = on; });
+                } else if (k < static_cast<int>(session_->doc().layer(i).smart->filters.size())) {
+                    session_->editSmartFilters(i, on ? tr("Activer le filtre dynamique") : tr("Désactiver le filtre dynamique"),
+                                               [k, on](img::SmartObject& sm) { sm.filters[static_cast<size_t>(k)].visible = on; });
+                }
+            });
+            return;
+        }
         if (const int effect = effects_[static_cast<size_t>(row)]; effect != -1) { // œil d'un effet, ou de tous (« Effets »)
             session_->setEffectVisible(i, effect == -2 ? -1 : effect, item->data(kVisibleRole).toBool());
             return;
@@ -1044,6 +1109,32 @@ void LayersPanel::rebuild()
             const bool target = i == doc.active() && session_->editingMask();
             item->setData(kMaskStateRole, (l.mask->enabled ? 1 : 0) | (l.mask->linked ? 2 : 0) | (target ? 4 : 0));
         }
+        if (l.smart && !l.smart->filters.empty()) { // « Filtres dynamiques » (masque filtrant), puis les filtres, le dernier en haut
+            const img::SmartObject& sm = *l.smart;
+            const auto addRow = [&](const QString& text, int code, bool visible, bool shown) {
+                rows_.push_back(i);
+                effects_.push_back(code);
+                auto* e = new QListWidgetItem(text, list_);
+                e->setFlags((e->flags() & ~Qt::ItemIsEditable & ~Qt::ItemIsDragEnabled & ~Qt::ItemIsDropEnabled));
+                e->setData(kEffectRole, code);
+                e->setData(kVisibleRole, visible);
+                e->setData(kShownRole, shown);
+                e->setData(kDepthRole, l.depth);
+                e->setData(kClipRole, 0);
+                e->setData(kSelectedRole, i != doc.active() && doc.isSelected(i));
+                return e;
+            };
+            QListWidgetItem* head = addRow(tr("Filtres dynamiques"), -3, sm.filtersEnabled, true);
+            if (sm.filterMask) {
+                head->setData(kFilterMaskRole, maskThumbnail(*sm.filterMask, doc.width(), doc.height()));
+                const bool target = i == doc.active() && session_->editingFilterMask();
+                head->setData(kFilterStateRole, (sm.filterMask->enabled ? 1 : 0) | (target ? 2 : 0));
+            }
+            for (int k = static_cast<int>(sm.filters.size()) - 1; k >= 0; --k) {
+                const img::SmartFilter& f = sm.filters[static_cast<size_t>(k)];
+                addRow(QString::fromStdString(f.name), -10 - k, f.visible, sm.filtersEnabled);
+            }
+        }
         if (fxOpen) { // « Effets », puis chaque effet avec son œil
             const auto addRow = [&](const QString& text, int effect, bool visible) {
                 rows_.push_back(i);
@@ -1101,6 +1192,11 @@ void LayersPanel::updateThumbnails()
     if (visibleLayers() != layerRows || static_cast<int>(rows_.size()) != list_->count()) return; // une reconstruction est en attente
     const QSignalBlocker block(list_);
     for (int row = 0; row < list_->count(); ++row) {
+        if (effects_[static_cast<size_t>(row)] == -3) {
+            const img::Layer& l = doc.layer(layerIndexOfRow(row));
+            if (l.smart && l.smart->filterMask) list_->item(row)->setData(kFilterMaskRole, maskThumbnail(*l.smart->filterMask, doc.width(), doc.height()));
+            continue;
+        }
         if (effects_[static_cast<size_t>(row)] != -1) continue;
         const img::Layer& l = doc.layer(layerIndexOfRow(row));
         if (!l.group) list_->item(row)->setData(Qt::DecorationRole, thumbnail(l, doc.width(), doc.height()));
@@ -1204,6 +1300,21 @@ void LayersPanel::clicked(int row, Click what)
         }
         return;
     }
+    if (what == Click::FilterMask || what == Click::FilterMaskToggle || what == Click::SmartFilterEdit || what == Click::SmartFilterOptions ||
+        what == Click::Row) {
+        session_->setActiveLayer(i);
+        const int code = effects_[static_cast<size_t>(row)];
+        const img::Layer& l = session_->doc().layer(i);
+        if (!l.smart) return;
+        if (what == Click::FilterMask) session_->setEditingFilterMask(true);
+        else if (what == Click::FilterMaskToggle && l.smart->filterMask) {
+            const bool on = !l.smart->filterMask->enabled;
+            session_->editSmartFilters(i, on ? tr("Activer le masque filtrant") : tr("Désactiver le masque filtrant"),
+                                       [on](img::SmartObject& sm) { sm.filterMask->enabled = on; });
+        } else if (what == Click::SmartFilterEdit) emit editSmartFilterRequested(i, -10 - code);
+        else if (what == Click::SmartFilterOptions) emit smartFilterOptionsRequested(i, -10 - code);
+        return;
+    }
     if (what == Click::Style) {
         session_->setActiveLayer(i);
         const int effect = effects_[static_cast<size_t>(row)];
@@ -1246,4 +1357,70 @@ void LayersPanel::clicked(int row, Click what)
     case Click::Link: session_->setMaskLinked(!(l.mask && l.mask->linked)); break;
     default: break;
     }
+}
+
+// Clic droit sur « Filtres dynamiques » ou sur un filtre : le menu de Photoshop
+void LayersPanel::smartFilterMenu(int layer, int code, QPoint globalPos)
+{
+    if (!session_ || layer < 0 || layer >= session_->doc().layerCount() || !session_->doc().layer(layer).smart) return;
+    const img::SmartObject& sm = *session_->doc().layer(layer).smart;
+    QMenu menu(this);
+    menu.setObjectName(QStringLiteral("smartFilterMenu"));
+    QPointer<Session> s = session_;
+    const auto edit = [s, layer](const QString& label, std::function<void(img::SmartObject&)> fn) {
+        if (s) s->editSmartFilters(layer, label, fn);
+    };
+    if (code <= -10) {
+        const int k = -10 - code;
+        if (k >= static_cast<int>(sm.filters.size())) return;
+        const bool visible = sm.filters[static_cast<size_t>(k)].visible;
+        connect(menu.addAction(tr("Modifier le filtre dynamique")), &QAction::triggered, this, [this, layer, k] { emit editSmartFilterRequested(layer, k); });
+        connect(menu.addAction(tr("Modifier les options de fusion du filtre dynamique")), &QAction::triggered, this,
+                [this, layer, k] { emit smartFilterOptionsRequested(layer, k); });
+        connect(menu.addAction(visible ? tr("Désactiver le filtre dynamique") : tr("Activer le filtre dynamique")), &QAction::triggered, this,
+                [edit, k, visible] {
+                    edit(visible ? tr("Désactiver le filtre dynamique") : tr("Activer le filtre dynamique"),
+                         [k, visible](img::SmartObject& o) { o.filters[static_cast<size_t>(k)].visible = !visible; });
+                });
+        connect(menu.addAction(tr("Supprimer le filtre dynamique")), &QAction::triggered, this, [edit, k] {
+            edit(tr("Supprimer le filtre dynamique"), [k](img::SmartObject& o) { o.filters.erase(o.filters.begin() + k); });
+        });
+    } else {
+        const bool mask = sm.filterMask.has_value(), maskOn = mask && sm.filterMask->enabled;
+        QAction* toggleMask = menu.addAction(maskOn || !mask ? tr("Désactiver le masque filtrant") : tr("Activer le masque filtrant"));
+        toggleMask->setEnabled(mask);
+        connect(toggleMask, &QAction::triggered, this, [edit, maskOn] {
+            edit(maskOn ? tr("Désactiver le masque filtrant") : tr("Activer le masque filtrant"),
+                 [maskOn](img::SmartObject& o) { o.filterMask->enabled = !maskOn; });
+        });
+        QAction* deleteMask = menu.addAction(tr("Supprimer le masque filtrant"));
+        deleteMask->setEnabled(mask);
+        connect(deleteMask, &QAction::triggered, this, [edit] { edit(tr("Supprimer le masque filtrant"), [](img::SmartObject& o) { o.filterMask.reset(); }); });
+        QAction* addMask = menu.addAction(tr("Ajouter un masque filtrant"));
+        addMask->setEnabled(!mask);
+        connect(addMask, &QAction::triggered, this, [edit] {
+            edit(tr("Ajouter un masque filtrant"), [](img::SmartObject& o) { o.filterMask = img::LayerMask(255); });
+        });
+        menu.addSeparator();
+        const bool on = sm.filtersEnabled;
+        connect(menu.addAction(on ? tr("Désactiver les filtres dynamiques") : tr("Activer les filtres dynamiques")), &QAction::triggered, this, [edit, on] {
+            edit(on ? tr("Désactiver les filtres dynamiques") : tr("Activer les filtres dynamiques"), [on](img::SmartObject& o) { o.filtersEnabled = !on; });
+        });
+        connect(menu.addAction(tr("Effacer les filtres dynamiques")), &QAction::triggered, this, [edit] {
+            edit(tr("Effacer les filtres dynamiques"), [](img::SmartObject& o) {
+                o.filters.clear();
+                o.filterMask.reset();
+            });
+        });
+    }
+    if (menuChoice_ >= 0) { // tests : le choix sans ouvrir le menu
+        const QList<QAction*> actions = menu.actions();
+        QList<QAction*> items;
+        for (QAction* a : actions)
+            if (!a->isSeparator()) items << a;
+        const int c = std::exchange(menuChoice_, -1);
+        if (c < items.size() && items[c]->isEnabled()) items[c]->trigger();
+        return;
+    }
+    menu.exec(globalPos);
 }

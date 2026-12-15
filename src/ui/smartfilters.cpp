@@ -1,0 +1,391 @@
+// Filtres dynamiques (Photoshop) : un filtre du menu Filtre appliqué à un objet dynamique s'ajoute à ses filtres
+// dynamiques, refaits à chaque rendu. Ses réglages sont relevés dans sa boîte de dialogue (comme le panneau Actions)
+// et gardés avec lui ; un filtre lu dans un fichier est reconstruit en rejouant sa commande, boîte cachée et
+// validée seule avec ces réglages. Panneau Calques : une ligne « Filtres dynamiques » (le masque filtrant) et une
+// ligne par filtre ; double clic sur un filtre : sa boîte ; sur son icône de réglages : Options de fusion.
+
+#include "mainwindow.h"
+#include "actionspanel.h"
+#include "blendcombo.h"
+#include "canvaswidget.h"
+#include "filterdialogs.h"
+#include "session.h"
+
+#include "core/smartobject.h"
+
+#include <QApplication>
+#include <QCheckBox>
+#include <QComboBox>
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QEvent>
+#include <QFileDialog>
+#include <QFormLayout>
+#include <QHBoxLayout>
+#include <QMessageBox>
+#include <QPointer>
+#include <QSettings>
+#include <QSlider>
+#include <QSpinBox>
+#include <QTimer>
+
+#include <algorithm>
+
+namespace {
+
+QString fromStd(const std::string& s) { return QString::fromStdString(s); }
+
+// Surveille la première boîte de dialogue ouverte par une commande : ses réglages relevés à la validation, ou posés
+// à l'ouverture (values), puis la boîte validée seule (headless, cachée : reconstruction d'un filtre)
+class FilterDialogWatcher : public QObject {
+public:
+    FilterDialogWatcher(std::vector<std::string> values, bool headless, std::function<void(const std::vector<std::string>&)> accepted)
+        : values_(std::move(values)), headless_(headless), accepted_(std::move(accepted))
+    {
+        qApp->installEventFilter(this);
+    }
+    ~FilterDialogWatcher() override { qApp->removeEventFilter(this); }
+
+protected:
+    bool eventFilter(QObject* watched, QEvent* event) override
+    {
+        auto* d = qobject_cast<QDialog*>(watched);
+        if (!d || dialog_ || qobject_cast<QFileDialog*>(d) || qobject_cast<QMessageBox*>(d)) return false;
+        if (event->type() == QEvent::Polish && headless_) d->setAttribute(Qt::WA_DontShowOnScreen);
+        if (event->type() != QEvent::Show) return false;
+        dialog_ = d;
+        connect(d, &QDialog::accepted, this, [this, d] {
+            std::vector<std::string> values, details;
+            ActionsPanel::captureDialog(d, values, details);
+            if (accepted_) accepted_(values);
+        });
+        // Les réglages posés dès l'ouverture ; la boîte cachée est validée juste après
+        if (!values_.empty()) ActionsPanel::applyDialog(d, values_);
+        if (headless_) {
+            QPointer<QDialog> dp(d);
+            QTimer::singleShot(0, d, [dp] {
+                if (dp) ActionsPanel::accept(dp);
+            });
+        }
+        return false;
+    }
+
+private:
+    std::vector<std::string> values_;
+    bool headless_;
+    std::function<void(const std::vector<std::string>&)> accepted_;
+    QPointer<QDialog> dialog_;
+};
+
+// Réglages gardés en plus des champs de la boîte (en fin de liste, ignorés par ActionsPanel::applyDialog) : la
+// graine d'un filtre aléatoire et les couleurs de premier plan et d'arrière-plan
+constexpr const char* kSeed = "x:seed=";
+constexpr const char* kForeground = "x:fg=";
+constexpr const char* kBackground = "x:bg=";
+
+std::optional<std::string> extra(const std::vector<std::string>& values, const char* key)
+{
+    for (const std::string& v : values)
+        if (v.starts_with(key)) return v.substr(std::char_traits<char>::length(key));
+    return std::nullopt;
+}
+
+QString cacheKey(const img::SmartFilter& f)
+{
+    QString key = fromStd(f.command);
+    for (const std::string& v : f.values) key += QChar(0x1f) + fromStd(v);
+    return key;
+}
+
+} // namespace
+
+bool MainWindow::smartFilterAllowed(const QString& id) const
+{
+    if (!id.startsWith(QLatin1String("filter.")) || !commandRuns_.contains(id)) return false;
+    // Réglages hors des champs de la boîte (points posés sur l'image, forme, fichier, maillage) : pas encore gardés
+    // avec le filtre ; Flou de l'objectif n'est pas un filtre dynamique dans Photoshop
+    static const QStringList excluded{QStringLiteral("filter.lastFilter"),        QStringLiteral("filter.convertForSmartFilters"),
+                                      QStringLiteral("filter.liquify"),           QStringLiteral("filter.blur.lensBlur"),
+                                      QStringLiteral("filter.blur.shapeBlur"),    QStringLiteral("filter.render.lightingEffects"),
+                                      QStringLiteral("filter.render.lensFlare"),  QStringLiteral("filter.render.flame"),
+                                      QStringLiteral("filter.render.pictureFrame"), QStringLiteral("filter.render.tree"),
+                                      QStringLiteral("filter.distort.displace"),  QStringLiteral("filter.vanishingPoint"),
+                                      QStringLiteral("filter.lensCorrection"),    QStringLiteral("filter.adaptiveWideAngle"),
+                                      QStringLiteral("filter.filterGallery"),     QStringLiteral("filter.cameraRawFilter"),
+                                      QStringLiteral("filter.neuralFilters")};
+    if (excluded.contains(id) || id.startsWith(QLatin1String("filter.blurGallery."))) return false;
+    return true;
+}
+
+std::vector<std::string> MainWindow::smartFilterExtras() const
+{
+    std::vector<std::string> out;
+    if (const auto seed = lastFilterSeed()) out.push_back(kSeed + std::to_string(*seed));
+    out.push_back(kForeground + tools_.foreground.name(QColor::HexArgb).toStdString());
+    out.push_back(kBackground + tools_.background.name(QColor::HexArgb).toStdString());
+    return out;
+}
+
+void MainWindow::runSmartFilter(const QString& id, int replace, const std::vector<std::string>& values)
+{
+    Session* s = idleSession();
+    const auto run = commandRuns_.value(id);
+    if (!s || !run) return;
+    // Réglages hors de la boîte (couleurs, graine) repris quand on modifie un filtre
+    const QColor fg = tools_.foreground, bg = tools_.background;
+    if (const auto c = extra(values, kForeground)) tools_.foreground = QColor(fromStd(*c));
+    if (const auto c = extra(values, kBackground)) tools_.background = QColor(fromStd(*c));
+    if (const auto seed = extra(values, kSeed)) setFilterSeedOverride(static_cast<uint32_t>(std::stoul(*seed)));
+    clearFilterSeed();
+    QString name = labels_.value(id); // le nom du filtre : celui de sa commande, comme dans Photoshop
+    name.remove(QLatin1Char('&'));
+    if (name.endsWith(QStringLiteral("…"))) name.chop(1);
+    if (name.endsWith(QStringLiteral("..."))) name.chop(3);
+    s->beginSmartFilter(id, replace, name);
+    s->setSmartFilterValues(smartFilterExtras());
+    std::vector<std::string> fields; // champs de la boîte, gardés pour Filtre › Dernier filtre
+    {
+        FilterDialogWatcher watcher(values, false, [this, s, &fields](const std::vector<std::string>& v) {
+            fields = v;
+            std::vector<std::string> all = v;
+            const auto more = smartFilterExtras();
+            all.insert(all.end(), more.begin(), more.end());
+            s->setSmartFilterValues(all);
+        });
+        run();
+    }
+    s->endSmartFilter();
+    setFilterSeedOverride(std::nullopt);
+    tools_.foreground = fg;
+    tools_.background = bg;
+    if (replace < 0 && lastFilter_) {
+        lastFilterName_ = lastFilter_->name;
+        lastFilterCommand_ = id;
+        lastFilterValues_ = fields;
+        const auto more = smartFilterExtras();
+        lastFilterValues_.insert(lastFilterValues_.end(), more.begin(), more.end());
+    }
+    updateActions();
+}
+
+Session::Filter MainWindow::rebuildSmartFilter(Session* s, int layer, const img::SmartFilter& f)
+{
+    const QString id = fromStd(f.command);
+    const auto run = commandRuns_.value(id);
+    if (!run || layer < 0 || layer >= s->doc().layerCount()) return {};
+    // Les réglages retenus des boîtes et le dernier filtre ne changent pas
+    QSettings settings;
+    settings.beginGroup(QStringLiteral("filter"));
+    QHash<QString, QVariant> saved;
+    for (const QString& k : settings.allKeys()) saved.insert(k, settings.value(k));
+    const auto last = lastFilter_;
+    const QColor fg = tools_.foreground, bg = tools_.background;
+    if (const auto c = extra(f.values, kForeground)) tools_.foreground = QColor(fromStd(*c));
+    if (const auto c = extra(f.values, kBackground)) tools_.background = QColor(fromStd(*c));
+    if (const auto seed = extra(f.values, kSeed)) setFilterSeedOverride(static_cast<uint32_t>(std::stoul(*seed)));
+    Session* forced = forcedSession_;
+    forcedSession_ = s;
+    const int active = s->doc().active();
+    if (active != layer) s->setActiveLayer(layer);
+    s->setCapturingFilter(true);
+    {
+        FilterDialogWatcher watcher(f.values, true, nullptr);
+        run();
+    }
+    Session::Filter fn = s->capturedFilter();
+    s->setCapturingFilter(false);
+    if (active != layer) s->setActiveLayer(active);
+    forcedSession_ = forced;
+    setFilterSeedOverride(std::nullopt);
+    tools_.foreground = fg;
+    tools_.background = bg;
+    lastFilter_ = last;
+    settings.remove(QString());
+    for (auto it = saved.cbegin(); it != saved.cend(); ++it) settings.setValue(it.key(), it.value());
+    return fn;
+}
+
+void MainWindow::resolveSmartFilters(Session* s)
+{
+    if (!s) return;
+    // Calcul retrouvé pour un état d'historique sans lui (le document tel qu'il a été ouvert)
+    static bool installed = false;
+    if (!installed) {
+        installed = true;
+        img::setSmartFilterResolver([this](const img::SmartFilter& f) { return smartFilterCache_.value(cacheKey(f)); });
+    }
+    for (int i = 0; i < s->doc().layerCount(); ++i) {
+        const img::Layer& l = s->doc().layer(i);
+        if (!l.smart || l.smart->filters.empty()) continue;
+        bool missing = false;
+        for (const img::SmartFilter& f : l.smart->filters) missing = missing || !f.fn;
+        if (!missing) continue;
+        auto sm = std::make_shared<img::SmartObject>(*l.smart);
+        for (img::SmartFilter& f : sm->filters) {
+            if (f.fn) continue;
+            const QString key = cacheKey(f);
+            if (!smartFilterCache_.contains(key)) smartFilterCache_.insert(key, rebuildSmartFilter(s, i, f));
+            f.fn = smartFilterCache_.value(key);
+        }
+        // Les pixels lus dans le fichier sont déjà le rendu : seul le calcul est ajouté
+        s->doc().layer(i).smart = std::move(sm);
+    }
+}
+
+void MainWindow::editSmartFilter(int layer, int index)
+{
+    Session* s = idleSession();
+    if (!s || layer < 0 || layer >= s->doc().layerCount()) return;
+    const img::Layer& l = s->doc().layer(layer);
+    if (!l.smart || index < 0 || index >= static_cast<int>(l.smart->filters.size())) return;
+    const img::SmartFilter f = l.smart->filters[static_cast<size_t>(index)];
+    const QString id = fromStd(f.command);
+    if (!smartFilterAllowed(id)) return;
+    // Un filtre sans boîte de dialogue (Nuages, Facettes…) n'a rien à modifier
+    if (std::none_of(f.values.begin(), f.values.end(), [](const std::string& v) { return !v.starts_with("x:"); })) return;
+    if (layer != s->doc().active()) s->setActiveLayer(layer);
+    s->setEditingFilterMask(false);
+    s->setEditingMask(false);
+    runSmartFilter(id, index, f.values);
+}
+
+void MainWindow::runFilterCommand(const QString& id, const std::function<void()>& run)
+{
+    Session* s = idleSession();
+    if (s && s->smartFilterTarget() && smartFilterAllowed(id)) {
+        runSmartFilter(id, -1, {});
+        return;
+    }
+    // Filtre ordinaire : sa commande et ses réglages gardés, pour Filtre › Dernier filtre sur un objet dynamique
+    const int before = s ? s->history().index() : -1;
+    clearFilterSeed();
+    std::vector<std::string> fields;
+    {
+        FilterDialogWatcher watcher({}, false, [&fields](const std::vector<std::string>& v) { fields = v; });
+        run();
+    }
+    if (!s || s != idleSession() || s->history().index() == before || !lastFilter_) return;
+    lastFilterCommand_ = id;
+    lastFilterValues_ = fields;
+    const auto more = smartFilterExtras();
+    lastFilterValues_.insert(lastFilterValues_.end(), more.begin(), more.end());
+    lastFilterName_ = lastFilter_->name;
+}
+
+bool MainWindow::repeatSmartFilter()
+{
+    Session* s = idleSession();
+    if (!s || !s->smartFilterTarget() || !lastFilter_) return false;
+    if (lastFilter_->name != lastFilterName_ || !smartFilterAllowed(lastFilterCommand_)) return false;
+    const LastFilter last = *lastFilter_;
+    s->beginSmartFilter(lastFilterCommand_);
+    s->setSmartFilterValues(lastFilterValues_);
+    repeatingSmart_ = true;
+    quickFilter(last.name, last.fn);
+    repeatingSmart_ = false;
+    s->endSmartFilter();
+    return true;
+}
+
+bool MainWindow::smartFilterBlendingOptions(int layer, int index)
+{
+    Session* s = idleSession();
+    if (!s || layer < 0 || layer >= s->doc().layerCount()) return false;
+    img::Layer& l = s->doc().layer(layer);
+    if (!l.smart || l.smart->filters.empty()) return false;
+    if (index < 0 || index >= static_cast<int>(l.smart->filters.size())) index = static_cast<int>(l.smart->filters.size()) - 1;
+    const img::SmartFilter f = l.smart->filters[static_cast<size_t>(index)];
+    // La boîte de Photoshop : « Options de fusion (Flou gaussien) », Mode, Opacité, Aperçu
+    QDialog dlg(this);
+    dlg.setObjectName(QStringLiteral("smartFilterBlending"));
+    dlg.setWindowTitle(tr("Options de fusion (%1)").arg(fromStd(f.name)));
+    auto* form = new QFormLayout(&dlg);
+    auto* mode = new QComboBox;
+    mode->setObjectName(QStringLiteral("smartFilterMode"));
+    fillBlendModes(mode);
+    selectBlendMode(mode, f.blend);
+    auto* opacityRow = new QHBoxLayout;
+    auto* slider = new QSlider(Qt::Horizontal);
+    slider->setRange(0, 100);
+    auto* opacity = new QSpinBox;
+    opacity->setObjectName(QStringLiteral("smartFilterOpacity"));
+    opacity->setRange(0, 100);
+    opacity->setSuffix(QStringLiteral(" %"));
+    opacity->setValue((f.opacity * 100 + 127) / 255);
+    slider->setValue(opacity->value());
+    opacityRow->addWidget(slider, 1);
+    opacityRow->addWidget(opacity);
+    connect(slider, &QSlider::valueChanged, opacity, &QSpinBox::setValue);
+    connect(opacity, &QSpinBox::valueChanged, slider, &QSlider::setValue);
+    auto* preview = new QCheckBox(tr("Aperçu"));
+    preview->setChecked(true);
+    form->addRow(tr("Mode :"), mode);
+    form->addRow(tr("Opacité :"), opacityRow);
+    form->addRow(QString(), preview);
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+    form->addRow(buttons);
+    connect(buttons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+    // Aperçu : l'objet refait avec ces options, sans état d'historique ; Annuler rend l'objet d'avant
+    const auto savedSmart = l.smart;
+    const img::TileBuffer savedPixels = l.pixels;
+    const int savedX = l.x, savedY = l.y;
+    const auto restore = [&] {
+        img::Layer& t = s->doc().layer(layer);
+        const QRect was(t.bounds().x, t.bounds().y, t.bounds().w, t.bounds().h);
+        t.smart = savedSmart;
+        t.pixels = savedPixels;
+        t.x = savedX;
+        t.y = savedY;
+        const img::Rect b = t.bounds();
+        emit s->pixelsChanged(was.united(QRect(b.x, b.y, b.w, b.h)));
+    };
+    const auto settingsOf = [&](img::SmartObject& sm) {
+        img::SmartFilter& g = sm.filters[static_cast<size_t>(index)];
+        g.blend = blendModeOf(mode);
+        g.opacity = static_cast<uint8_t>((opacity->value() * 255 + 50) / 100);
+    };
+    const auto update = [&] {
+        restore();
+        if (!preview->isChecked()) return;
+        img::Layer& t = s->doc().layer(layer);
+        const img::Rect was = t.bounds();
+        img::editSmartFilters(t, s->doc().bounds(), settingsOf);
+        const img::Rect b = was.united(t.bounds());
+        emit s->pixelsChanged(QRect(b.x, b.y, b.w, b.h));
+    };
+    connect(opacity, &QSpinBox::valueChanged, &dlg, update);
+    connect(mode, &QComboBox::currentIndexChanged, &dlg, update);
+    connect(preview, &QCheckBox::toggled, &dlg, update);
+    const bool ok = dlg.exec() == QDialog::Accepted;
+    restore();
+    if (!ok) return false;
+    if (blendModeOf(mode) == f.blend && static_cast<uint8_t>((opacity->value() * 255 + 50) / 100) == f.opacity) return false;
+    return s->editSmartFilters(layer, tr("Options de fusion du filtre dynamique"), settingsOf);
+}
+
+void MainWindow::setSmartFilterVisible(int layer, int index, bool visible)
+{
+    Session* s = idleSession();
+    if (!s || layer < 0 || layer >= s->doc().layerCount() || !s->doc().layer(layer).smart) return;
+    const img::SmartObject& sm = *s->doc().layer(layer).smart;
+    if (index < 0) { // « Filtres dynamiques » : tous
+        if (sm.filtersEnabled == visible) return;
+        s->editSmartFilters(layer, visible ? tr("Activer les filtres dynamiques") : tr("Désactiver les filtres dynamiques"),
+                            [visible](img::SmartObject& o) { o.filtersEnabled = visible; });
+        return;
+    }
+    if (index >= static_cast<int>(sm.filters.size()) || sm.filters[static_cast<size_t>(index)].visible == visible) return;
+    s->editSmartFilters(layer, visible ? tr("Activer le filtre dynamique") : tr("Désactiver le filtre dynamique"),
+                        [index, visible](img::SmartObject& o) { o.filters[static_cast<size_t>(index)].visible = visible; });
+}
+
+void MainWindow::deleteSmartFilter(int layer, int index)
+{
+    Session* s = idleSession();
+    if (!s || layer < 0 || layer >= s->doc().layerCount() || !s->doc().layer(layer).smart) return;
+    if (index < 0 || index >= static_cast<int>(s->doc().layer(layer).smart->filters.size())) return;
+    s->editSmartFilters(layer, tr("Supprimer le filtre dynamique"), [index](img::SmartObject& o) {
+        o.filters.erase(o.filters.begin() + index);
+    });
+}

@@ -202,6 +202,10 @@ change it in Edit › Preferences › Interface › UI Language (takes effect on
   (always resampled from the contents), copies share their contents, a linked file that changed is updated when you
   come back to Imagine; Layers panel badge and Smart Object filter; Statistics, Load Files into Stack, frames and
   Package use them
+- Smart Filters: a Filter menu command applied to a Smart Object becomes a smart filter, redone at each render;
+  Layers panel rows (filter mask, each filter with its eye, double-click to edit it or its Blending Options),
+  Layer › Smart Filter (disable, filter mask, Blending Options, clear), Filter › Last Filter; saved with their
+  settings
 - Layer Comps panel: layer visibility, position and appearance recorded and restored, Last Document State, update one
   property, warning for deleted layers; File › Export › Layer Comps to Files
 - Actions panel: records menu commands with their dialog settings, plays them back (accelerated, step by step, with a

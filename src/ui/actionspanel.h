@@ -86,6 +86,7 @@ public:
     // Relevé et réglage des champs d'une boîte (ordre de création ; boutons à cocher, listes, champs numériques, textes)
     static void captureDialog(QDialog* d, std::vector<std::string>& values, std::vector<std::string>& details);
     static void applyDialog(QDialog* d, const std::vector<std::string>& values);
+    static void accept(QDialog* d); // le bouton OK de la boîte, sinon accept()
 
 signals:
     void recordingChanged(bool on);

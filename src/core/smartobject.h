@@ -8,6 +8,7 @@
 #pragma once
 
 #include "document.h"
+#include "filter.h"
 #include "perspective.h"
 #include "stack.h"
 #include "transform.h"
@@ -22,6 +23,25 @@
 namespace img {
 
 uint64_t newContentsId();
+
+// Filtre dynamique : un filtre du menu Filtre posé sur un objet dynamique, refait à chaque rendu (Photoshop). Les
+// réglages sont ceux de sa boîte de dialogue, relevés dans l'ordre des champs : l'interface reconstruit le calcul
+// (fn) d'après la commande et ces réglages. Options de fusion : le résultat du filtre fondu sur ce qu'il a reçu.
+struct SmartFilter {
+    std::string command;             // commande de menu (« filter.blur.gaussianBlur »)
+    std::string name;                // nom affiché (« Flou gaussien »)
+    std::vector<std::string> values; // réglages de la boîte de dialogue (vide : filtre sans réglage)
+    BlendMode blend = BlendMode::Normal;
+    uint8_t opacity = 255;
+    bool visible = true;
+    // Le calcul, comme une commande du menu Filtre sur un calque : pixels, zone de travail, sélection (vide : tout) ;
+    // vide : filtre ignoré au rendu
+    std::function<Rect(Plane&, const Rect&, const Mask&)> fn;
+    bool sameSettings(const SmartFilter& o) const
+    {
+        return command == o.command && name == o.name && values == o.values && blend == o.blend && opacity == o.opacity && visible == o.visible;
+    }
+};
 
 struct SmartObject {
     std::shared_ptr<const Document> contents;
@@ -38,6 +58,15 @@ struct SmartObject {
     int originX = 0, originY = 0;
     Resample method = Resample::Bicubic;
     std::optional<StackStat> stackMode; // Mode d'empilement : les calques du contenu combinés pixel par pixel
+    // Filtres dynamiques, du premier appliqué au dernier ; tous désactivés par Désactiver les filtres dynamiques
+    std::vector<SmartFilter> filters;
+    bool filtersEnabled = true;
+    // Masque filtrant (coordonnées du document, comme un masque de fusion) : là où il est noir, les filtres ne
+    // s'appliquent pas. Il suit les déplacements entiers de l'objet.
+    std::optional<LayerMask> filterMask;
+    // Zone de travail du document : les filtres travaillent sur elle et sur l'objet (les bords de l'image se
+    // prolongent au-delà, comme pour un calque ; règle de PhotoCraft)
+    Rect filterCanvas;
 };
 
 // Les pixels du contenu (sa zone de travail, l'origine en (0, 0)), ou leur combinaison par le mode d'empilement ;
@@ -56,6 +85,14 @@ bool resetSmartTransform(Layer& l);
 bool smartTransformIsIdentity(const Layer& l);
 // L'homographie d'une application affine donnée par l'image de trois points
 Homography homographyOf(const Affine& m);
+
+// Change les filtres dynamiques (et le masque filtrant) de l'objet dynamique du calque l par edit, puis refait le
+// rendu ; canvas : la zone de travail du document. Faux si le calque n'est pas un objet dynamique.
+bool editSmartFilters(Layer& l, const Rect& canvas, const std::function<void(SmartObject&)>& edit);
+// Les filtres dynamiques de l'objet appliqués aux pixels placés (placed), dosés par le masque filtrant
+void applySmartFilters(Layer& placed, const SmartObject& sm);
+// Calcul d'un filtre dynamique lu dans un fichier (sans fn), donné par l'interface d'après sa commande et ses réglages
+void setSmartFilterResolver(std::function<std::function<Rect(Plane&, const Rect&, const Mask&)>(const SmartFilter&)> resolver);
 
 // Calque › Objets dynamiques › Convertir en objet dynamique : les blocs sélectionnés (ou le calque actif) deviennent
 // un objet dynamique, à la place du plus haut. Un calque seul garde dans le contenu son masque, son style et son

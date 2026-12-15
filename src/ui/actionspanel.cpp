@@ -705,6 +705,8 @@ void ActionsPanel::captureDialog(QDialog* d, std::vector<std::string>& values, s
     }
 }
 
+void ActionsPanel::accept(QDialog* d) { acceptDialog(d); }
+
 void ActionsPanel::applyDialog(QDialog* d, const std::vector<std::string>& values)
 {
     const QList<QWidget*> fields = dialogFields(d);

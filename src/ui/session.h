@@ -5,6 +5,7 @@
 
 #include "core/adjust.h"
 #include "core/document.h"
+#include "core/smartobject.h"
 #include "core/brush.h"
 #include "core/perspective.h"
 #include "core/warp.h"
@@ -291,7 +292,10 @@ public:
     bool setVectorMaskProperties(float density, float feather, bool validate); // même chose, masque vectoriel
     void setMaskLinked(bool on);
     // Un calque de réglage n'a pas de pixels : son masque est toujours la cible
-    bool editingMask() const { return alphaTarget() < 0 && (editingMask_ || activeIsAdjustment()) && hasMask(); }
+    bool editingMask() const { return alphaTarget() < 0 && (((editingMask_ || activeIsAdjustment()) && hasMask()) || editingFilterMask()); }
+    // Masque filtrant (filtres dynamiques) de l'objet dynamique actif, cible des outils et des filtres
+    bool editingFilterMask() const;
+    void setEditingFilterMask(bool on);
     // Cible en niveaux de gris : le masque de fusion ou une couche alpha (les couleurs y passent en gris)
     bool grayTarget() const { return editingMask() || alphaTarget() >= 0; }
 
@@ -541,7 +545,26 @@ public:
     void beginFlatPreview();
     void endFlatPreview(bool keep);
     bool endPreview(bool keep, const QString& label, bool layerCopy = false);
-    bool previewing() const { return preview_.has_value(); }
+    bool previewing() const { return preview_.has_value() || smartPreview_.has_value(); }
+
+    // Filtres dynamiques (Photoshop) : sur un objet dynamique, un filtre du menu Filtre s'ajoute à ses filtres
+    // dynamiques au lieu de changer ses pixels. beginSmartFilter annonce la commande (son identifiant) ; ses
+    // réglages (relevés dans sa boîte) arrivent par setSmartFilterValues avant la validation ; replace : indice du
+    // filtre remplacé (modifier un filtre dynamique), −1 pour en ajouter un.
+    bool smartFilterTarget() const;
+    void beginSmartFilter(const QString& command, int replace = -1, const QString& name = {});
+    void setSmartFilterValues(const std::vector<std::string>& values) { smartValues_ = values; }
+    void endSmartFilter() { smartCommand_.clear(); smartReplace_ = -1; }
+    bool smartFilterPending() const { return !smartCommand_.isEmpty(); }
+    // Reconstruction d'un filtre dynamique lu dans un fichier : l'aperçu ne change rien et garde le filtre ici
+    void setCapturingFilter(bool on)
+    {
+        capturing_ = on;
+        captured_ = {};
+    }
+    const Filter& capturedFilter() const { return captured_; }
+    // Changement des filtres dynamiques d'un objet (calque i), un état d'historique
+    bool editSmartFilters(int i, const QString& label, const std::function<void(img::SmartObject&)>& edit);
     bool bucketFill(QPoint at, img::Rgba8 color, int tolerance, bool contiguous, bool antialias, bool allLayers, const img::FillOptions& options,
                     const img::Pattern* pattern = nullptr);
     // Edition › Utiliser comme motif : l'image fusionnée dans le cadre de la sélection rectangulaire (sinon toute
@@ -697,6 +720,27 @@ private:
     };
     std::optional<img::Document> flatSaved_; // document d'avant l'aplatissement de Virage HDR
     std::optional<Preview> preview_;
+    // Aperçu d'un filtre dynamique : l'objet d'avant
+    struct SmartPreview {
+        std::shared_ptr<const img::SmartObject> smart;
+        img::TileBuffer pixels;
+        int x = 0, y = 0;
+        img::Rect shown;
+    };
+    std::optional<SmartPreview> smartPreview_;
+    QString smartCommand_, smartName_;
+    int smartReplace_ = -1;
+    std::vector<std::string> smartValues_;
+    bool capturing_ = false;
+    Filter captured_;
+    // Masque filtrant en cours de modification : une copie peinte par les outils, remise dans l'objet à chaque état
+    bool editingFilterMask_ = false;
+    std::optional<img::LayerMask> filterMaskWork_;
+    uint32_t filterMaskLayer_ = 0;
+    bool filterMaskDirty_ = false;
+    void syncFilterMask();
+    bool smartFilterPreview(const Filter& filter);
+    bool endSmartPreview(bool keep, const QString& label);
     void afterRestore(QSize before);
     int toggledFrom_ = -1; // état quitté par « Basculer vers le dernier état »
     bool purged_ = false;  // Purger : l'état d'avant n'est plus celui de la dernière action (pas d'Atténuer)

@@ -16,6 +16,13 @@
 
 class QWidget;
 
+// Graine des filtres aléatoires (Ajout de bruit, Nuages…) : une nouvelle à chaque appel, sauf quand un filtre
+// dynamique est reconstruit (setFilterSeedOverride) ; lastFilterSeed rend la dernière donnée, gardée avec le filtre
+uint32_t filterSeed();
+void setFilterSeedOverride(std::optional<uint32_t> seed);
+std::optional<uint32_t> lastFilterSeed();
+void clearFilterSeed();
+
 // Filtre prêt à appliquer à la cible de la session (alpha gardé selon Session::filterKeepsAlpha)
 Session::Filter makeFilter(Session* session, std::function<void(img::FloatImage&, int w, int h, int x0, int y0)> fn);
 

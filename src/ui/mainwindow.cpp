@@ -795,6 +795,12 @@ void MainWindow::createDocks()
     }
     connect(layersPanel_, &LayersPanel::editAdjustment, this, &MainWindow::editAdjustmentLayer);
     connect(layersPanel_, &LayersPanel::editContentsRequested, this, [this](int) { editSmartContents(); });
+    connect(layersPanel_, &LayersPanel::editSmartFilterRequested, this, [this](int layer, int k) {
+        QTimer::singleShot(0, this, [this, layer, k] { editSmartFilter(layer, k); }); // après le double-clic
+    });
+    connect(layersPanel_, &LayersPanel::smartFilterOptionsRequested, this, [this](int layer, int k) {
+        QTimer::singleShot(0, this, [this, layer, k] { smartFilterBlendingOptions(layer, k); });
+    });
     connect(layersPanel_, &LayersPanel::editTextRequested, this, [this](int layer) {
         CanvasWidget* c = currentCanvas();
         if (!c || layer < 0 || layer >= c->session()->doc().layerCount() || !c->session()->doc().layer(layer).text) return;
@@ -1987,6 +1993,33 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
              convertToSmartObject();
          }}},
         {QStringLiteral("layer.smartObjects.newSmartObjectViaCopy"), {[this] { newSmartObjectViaCopy(); }}},
+        // Calque › Filtre dynamique (smartfilters.cpp) : sur l'objet dynamique actif, le filtre du haut pour les options
+        {QStringLiteral("layer.smartFilter.disableSmartFilters"), {[this] {
+             if (Session* s = idleSession(); s && s->doc().activeLayer() && s->doc().activeLayer()->smart)
+                 setSmartFilterVisible(s->doc().active(), -1, !s->doc().activeLayer()->smart->filtersEnabled);
+         }}},
+        {QStringLiteral("layer.smartFilter.deleteFilterMask"), {[this] {
+             if (Session* s = idleSession())
+                 s->editSmartFilters(s->doc().active(), tr("Supprimer le masque filtrant"), [](img::SmartObject& sm) { sm.filterMask.reset(); });
+         }}},
+        {QStringLiteral("layer.smartFilter.disableFilterMask"), {[this] {
+             Session* s = idleSession();
+             const img::Layer* l = s ? s->doc().activeLayer() : nullptr;
+             if (!l || !l->smart || !l->smart->filterMask) return;
+             const bool on = !l->smart->filterMask->enabled;
+             s->editSmartFilters(s->doc().active(), on ? tr("Activer le masque filtrant") : tr("Désactiver le masque filtrant"),
+                                 [on](img::SmartObject& sm) { sm.filterMask->enabled = on; });
+         }}},
+        {QStringLiteral("layer.smartFilter.blendingOptions"), {[this] {
+             if (Session* s = idleSession()) smartFilterBlendingOptions(s->doc().active(), -1);
+         }}},
+        {QStringLiteral("layer.smartFilter.clearSmartFilters"), {[this] {
+             if (Session* s = idleSession())
+                 s->editSmartFilters(s->doc().active(), tr("Effacer les filtres dynamiques"), [](img::SmartObject& sm) {
+                     sm.filters.clear();
+                     sm.filterMask.reset();
+                 });
+         }}},
         {QStringLiteral("layer.smartObjects.revealInFinder"), {[this] { revealLinkedFile(); }}},
         {QStringLiteral("layer.smartObjects.updateModifiedContent"), {[this] { updateLinkedContent(false); }}},
         {QStringLiteral("layer.smartObjects.updateAllModifiedContent"), {[this] { updateLinkedContent(true); }}},
@@ -3137,7 +3170,10 @@ void MainWindow::createMenus()
             continue;
         }
         done_.insert(id);
+        commandRuns_.insert(id, h->run);
         setCommandKeys(id, keys);
+        const bool filterCommand = id.startsWith(QLatin1String("filter.")) && id != QLatin1String("filter.lastFilter") &&
+                                   id != QLatin1String("filter.convertForSmartFilters");
         const bool keepsTransform = id.startsWith(QLatin1String("view.")) || id == QLatin1String("edit.freeTransform") ||
                                     id == QLatin1String("edit.transform.scale") || id == QLatin1String("edit.transform.rotate") ||
                                     id == QLatin1String("edit.transform.skew") || id == QLatin1String("edit.transform.distort") ||
@@ -3147,7 +3183,7 @@ void MainWindow::createMenus()
                                    id.startsWith(QLatin1String("type.openType.")) ||
                                    id == QLatin1String("type.pasteLoremIpsum");
         const bool recordable = actionRecordable(id);
-        connect(a, &QAction::triggered, this, [this, a, id, recordable, run = h->run, keepsTransform, id_keeps_text, undo = id == QLatin1String("edit.undo")] {
+        connect(a, &QAction::triggered, this, [this, a, id, recordable, run = h->run, keepsTransform, id_keeps_text, filterCommand, undo = id == QLatin1String("edit.undo")] {
             // Panneau Actions : la commande est enregistrée (ou seulement relevée par Insérer une commande de menu…)
             const bool announced = recordable && actionsPanel_;
             if (announced && !actionsPanel_->beginCommand(id, actionLabel(a))) return;
@@ -3177,7 +3213,8 @@ void MainWindow::createMenus()
             }
             QElapsedTimer timer;
             timer.start();
-            run();
+            if (filterCommand) runFilterCommand(id, run); // sur un objet dynamique : un filtre dynamique
+            else run();
             lastDuration_ = timer.nsecsElapsed() / 1e9; // pour « Durée » de la barre d'état
             if (statusInfo_ == StatusInfo::Timing) updateStatus();
         });
@@ -3775,6 +3812,7 @@ CanvasWidget* MainWindow::currentCanvas() const
 
 Session* MainWindow::currentSession() const
 {
+    if (forcedSession_) return forcedSession_;
     CanvasWidget* c = currentCanvas();
     return c ? c->session() : nullptr;
 }
@@ -3974,6 +4012,7 @@ CanvasWidget* MainWindow::addCanvas(Session* session)
     if (screenMode_ == 2) canvas->setPasteboard(Qt::black);
     area_->addDocument(canvas);
     updateTabTitle(canvas);
+    resolveSmartFilters(session); // filtres dynamiques lus dans un fichier : leur calcul
     return canvas;
 }
 
@@ -5667,6 +5706,8 @@ void MainWindow::quickFilter(const QString& name, std::function<void(img::FloatI
     Session* s = idleSession();
     if (!s || !s->canAdjust(layerCopy)) return;
     const int before = s->history().index();
+    // Filtre dynamique sans boîte : ses réglages hors champs (graine, couleurs) gardés avec lui
+    if (s->smartFilterPending() && !repeatingSmart_) s->setSmartFilterValues(smartFilterExtras());
     QApplication::setOverrideCursor(Qt::WaitCursor);
     const bool ok = s->applyFilterNow(pluginError ? makePluginFilter(s, fn, pluginError, layerCopy, overlap) : makeFilter(s, fn), name, layerCopy);
     QApplication::restoreOverrideCursor();
@@ -5985,7 +6026,7 @@ void MainWindow::runPlugin(const QString& id)
 void MainWindow::renderClouds(bool difference)
 {
     // Entre la couleur de premier plan et celle d'arrière-plan ; un nouveau motif à chaque fois
-    const uint32_t seed = QRandomGenerator::global()->generate();
+    const uint32_t seed = filterSeed();
     const std::array<float, 3> fg{static_cast<float>(tools_.foreground.redF()), static_cast<float>(tools_.foreground.greenF()),
                                   static_cast<float>(tools_.foreground.blueF())};
     const std::array<float, 3> bg{static_cast<float>(tools_.background.redF()), static_cast<float>(tools_.background.greenF()),
@@ -5998,6 +6039,10 @@ void MainWindow::renderClouds(bool difference)
 void MainWindow::repeatFilter()
 {
     if (!lastFilter_) return;
+    if (Session* s = idleSession(); s && s->smartFilterTarget()) {
+        repeatSmartFilter();
+        return;
+    }
     const LastFilter last = *lastFilter_;
     quickFilter(last.name, last.fn, last.pluginError, last.layerCopy, last.overlap);
 }
@@ -6287,6 +6332,7 @@ QMenu* MainWindow::adjustmentLayerMenu()
 
 Session* MainWindow::idleSession() const
 {
+    if (forcedSession_) return forcedSession_;
     CanvasWidget* c = currentCanvas();
     return c && !c->isStroking() ? c->session() : nullptr;
 }
@@ -6667,6 +6713,7 @@ void MainWindow::updateActions()
         commands_[QLatin1String(id)]->setEnabled(s && s->canAdjust());
     commands_[QStringLiteral("image.adjustments.hdrToning")]->setEnabled(s && !s->doc().hasSelection());
     // Filtres : sur des pixels modifiables, comme les réglages
+    const bool smartTarget = s && s->smartFilterTarget(); // objet dynamique : les filtres deviennent des filtres dynamiques
     for (const char* id : {"filter.blur.average", "filter.blur.blur", "filter.blur.blurMore", "filter.blur.boxBlur", "filter.stylize.oilPaint", "filter.stylize.extrude", "filter.noise.reduceNoise", "filter.render.lensFlare", "filter.blur.shapeBlur", "filter.render.lightingEffects", "filter.blur.lensBlur", "filter.distort.displace", "filter.blurGallery.fieldBlur", "filter.blurGallery.irisBlur", "filter.blurGallery.tiltShift", "filter.blurGallery.pathBlur", "filter.blurGallery.spinBlur",
                            "filter.blur.gaussianBlur", "filter.blur.surfaceBlur", "filter.noise.addNoise", "filter.noise.despeckle",
                            "filter.noise.dustAndScratches", "filter.noise.median", "filter.sharpen.sharpen",
@@ -6681,8 +6728,10 @@ void MainWindow::updateActions()
                            "filter.pixelate.crystallize", "filter.pixelate.pointillize", "filter.pixelate.mezzotint",
                            "filter.pixelate.colorHalftone", "filter.distort.shear", "filter.distort.zigZag",
                            "filter.blur.smartBlur", "filter.sharpen.smartSharpen", "filter.render.fibers", "filter.stylize.tiles"})
-        commands_[QLatin1String(id)]->setEnabled(s && s->canAdjust());
-    commands_[QStringLiteral("filter.lastFilter")]->setEnabled(s && lastFilter_ && s->canAdjust(lastFilter_->layerCopy));
+        commands_[QLatin1String(id)]->setEnabled(s && (s->canAdjust() || (smartTarget && smartFilterAllowed(QLatin1String(id)))));
+    commands_[QStringLiteral("filter.lastFilter")]->setEnabled(
+        s && lastFilter_ &&
+        (smartTarget ? lastFilter_->name == lastFilterName_ && smartFilterAllowed(lastFilterCommand_) : s->canAdjust(lastFilter_->layerCopy)));
     for (QAction* a : pluginActions_) a->setEnabled(s && s->canAdjust(a->property("layerCopy").toBool()));
     {
         const img::Layer* active = s ? s->doc().activeLayer() : nullptr;
@@ -6699,6 +6748,20 @@ void MainWindow::updateActions()
             for (const img::Layer& l : s->doc().layers()) anyLinked = anyLinked || (l.smart && !l.smart->linkedPath.empty());
         commands_[QStringLiteral("layer.smartObjects.convertToSmartObject")]->setEnabled(active);
         commands_[QStringLiteral("filter.convertForSmartFilters")]->setEnabled(active && !sm);
+        {
+            // Calque › Filtre dynamique : les libellés suivent l'état, comme dans Photoshop
+            const bool filtered = sm && !sm->filters.empty() && !(active->locks & img::LockAll);
+            const bool mask = filtered && sm->filterMask;
+            QAction* all = commands_[QStringLiteral("layer.smartFilter.disableSmartFilters")];
+            all->setEnabled(filtered);
+            all->setText(filtered && !sm->filtersEnabled ? tr("Activer les filtres dynamiques") : tr("Désactiver les filtres dynamiques"));
+            QAction* maskOn = commands_[QStringLiteral("layer.smartFilter.disableFilterMask")];
+            maskOn->setEnabled(mask);
+            maskOn->setText(mask && !sm->filterMask->enabled ? tr("Activer le masque filtrant") : tr("Désactiver le masque filtrant"));
+            commands_[QStringLiteral("layer.smartFilter.deleteFilterMask")]->setEnabled(mask);
+            commands_[QStringLiteral("layer.smartFilter.blendingOptions")]->setEnabled(filtered);
+            commands_[QStringLiteral("layer.smartFilter.clearSmartFilters")]->setEnabled(filtered);
+        }
         for (const char* id : {"layer.smartObjects.newSmartObjectViaCopy", "layer.smartObjects.editContents", "layer.smartObjects.resetTransform",
                                "layer.smartObjects.relinkToFile", "layer.smartObjects.replaceContents", "layer.smartObjects.exportContents",
                                "layer.smartObjects.convertToLayers", "layer.smartObjects.rasterize", "layer.rasterize.smartObject"})

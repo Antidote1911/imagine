@@ -8994,6 +8994,216 @@ private slots:
         panel->resetActions(false);
     }
 
+    void smartFilters()
+    {
+        MainWindow w;
+        w.resize(1400, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        CanvasWidget* canvas = w.newDocument(60, 40, true);
+        Session* s = canvas->session();
+        const auto label = [](Session* x) { return x->history().label(x->history().index()); };
+        s->editLayers(
+            [](img::Document& d) {
+                const int i = d.addLayer("Rouge");
+                d.layer(i).pixels.fillRect({10, 10, 20, 12}, {255, 0, 0, 255});
+                return true;
+            },
+            QStringLiteral("Test"));
+        const auto active = [&]() -> const img::Layer& { return *s->doc().activeLayer(); };
+        const auto cmd = [&](const char* id) { return w.command(QLatin1String(id)); };
+        const auto modal = [&](std::function<void(QDialog*)> set, bool ok = true) {
+            QTimer::singleShot(0, &w, [set, ok] {
+                if (auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget())) {
+                    if (set) set(dlg);
+                    if (ok) dlg->accept();
+                    else dlg->reject();
+                }
+            });
+        };
+        const auto radius = [](double r) { return [r](QDialog* dlg) { dlg->findChild<QDoubleSpinBox*>()->setValue(r); }; };
+        QVERIFY(!cmd("layer.smartFilter.clearSmartFilters")->isEnabled());
+        cmd("layer.smartObjects.convertToSmartObject")->trigger();
+        QVERIFY(active().smart);
+        const QImage plain = s->render();
+        const int layer = s->doc().active();
+
+        // Sur un objet dynamique, les filtres du menu Filtre sont actifs (des filtres dynamiques) ; les réglages non
+        QVERIFY(cmd("filter.blur.gaussianBlur")->isEnabled() && cmd("filter.render.clouds")->isEnabled());
+        QVERIFY(!cmd("filter.blur.lensBlur")->isEnabled() && !cmd("image.adjustments.invert")->isEnabled());
+
+        // Annulé : rien ne change
+        modal(radius(3), false);
+        cmd("filter.blur.gaussianBlur")->trigger();
+        QVERIFY(active().smart->filters.empty());
+        QCOMPARE(s->render(), plain);
+
+        // Flou gaussien : un filtre dynamique avec ses réglages et un masque filtrant blanc
+        QSettings().setValue(QStringLiteral("filter/gaussianRadius"), 1.0);
+        modal(radius(3));
+        cmd("filter.blur.gaussianBlur")->trigger();
+        QCOMPARE(label(s), QStringLiteral("Flou gaussien"));
+        QCOMPARE(active().smart->filters.size(), size_t(1));
+        const img::SmartFilter first = active().smart->filters[0];
+        QCOMPARE(QString::fromStdString(first.name), QStringLiteral("Flou gaussien"));
+        QCOMPARE(QString::fromStdString(first.command), QStringLiteral("filter.blur.gaussianBlur"));
+        const auto hasValue = [](const std::vector<std::string>& values, const char* v) { return std::find(values.begin(), values.end(), v) != values.end(); };
+        QVERIFY(hasValue(first.values, "s:3"));
+        QVERIFY(active().smart->filterMask && active().smart->filterMask->value(0, 0) == 255);
+        QVERIFY(active().pixelAt(9, 15).a > 0 && active().pixelAt(9, 15).a < 255); // le bord flou
+        const QImage blurred = s->render();
+        QVERIFY(blurred != plain);
+        QVERIFY(cmd("layer.smartFilter.clearSmartFilters")->isEnabled() && cmd("layer.smartFilter.deleteFilterMask")->isEnabled());
+
+        // Panneau Calques : « Filtres dynamiques » puis le filtre, sous le calque
+        auto* panel = w.findChild<LayersPanel*>();
+        QVERIFY(panel);
+        auto* list = panel->findChild<QListWidget*>();
+        QVERIFY(list);
+        QCoreApplication::processEvents(); // la liste est refaite après l'événement
+        QStringList rows;
+        for (int r = 0; r < list->count(); ++r) rows << list->item(r)->text();
+        const qsizetype head = rows.indexOf(QStringLiteral("Filtres dynamiques"));
+        QVERIFY(head > 0 && rows.value(head - 1) == QStringLiteral("Rouge") && rows.value(head + 1) == QStringLiteral("Flou gaussien"));
+
+        // Filtre › Dernier filtre : un deuxième filtre, avec les mêmes réglages
+        QVERIFY(cmd("filter.lastFilter")->isEnabled());
+        cmd("filter.lastFilter")->trigger();
+        QCOMPARE(active().smart->filters.size(), size_t(2));
+        QVERIFY(active().smart->filters[1].values == first.values);
+        s->undo();
+        QCOMPARE(active().smart->filters.size(), size_t(1));
+        QCOMPARE(s->render(), blurred);
+
+        // Options de fusion : 50 %, l'image entre les deux
+        modal([](QDialog* dlg) {
+            QCOMPARE(dlg->windowTitle(), QStringLiteral("Options de fusion (Flou gaussien)"));
+            dlg->findChild<QSpinBox*>(QStringLiteral("smartFilterOpacity"))->setValue(50);
+        });
+        cmd("layer.smartFilter.blendingOptions")->trigger();
+        QCOMPARE(active().smart->filters[0].opacity, uint8_t(128));
+        const QImage half = s->render();
+        QVERIFY(half != blurred && half != plain);
+        s->undo();
+        QCOMPARE(s->render(), blurred);
+
+        // Désactiver les filtres dynamiques, puis les activer
+        cmd("layer.smartFilter.disableSmartFilters")->trigger();
+        QVERIFY(!active().smart->filtersEnabled);
+        QCOMPARE(s->render(), plain);
+        QCOMPARE(cmd("layer.smartFilter.disableSmartFilters")->text(), QStringLiteral("Activer les filtres dynamiques"));
+        cmd("layer.smartFilter.disableSmartFilters")->trigger();
+        QCOMPARE(s->render(), blurred);
+
+        // Masque filtrant : peint en noir, le filtre ne s'applique plus ; désactivé, il revient
+        s->setEditingFilterMask(true);
+        QVERIFY(s->editingFilterMask() && s->editingMask() && !s->smartFilterTarget());
+        s->paintTarget()->pixels.fillRect({0, 0, 60, 40}, {0, 0, 0, 255});
+        s->commit(QStringLiteral("Pinceau"));
+        QCOMPARE(active().smart->filterMask->value(9, 15), uint8_t(0));
+        QCOMPARE(s->render(), plain);
+        s->setEditingFilterMask(false);
+        cmd("layer.smartFilter.disableFilterMask")->trigger();
+        QVERIFY(!active().smart->filterMask->enabled);
+        QCOMPARE(s->render(), blurred);
+        QCOMPARE(cmd("layer.smartFilter.disableFilterMask")->text(), QStringLiteral("Activer le masque filtrant"));
+        cmd("layer.smartFilter.deleteFilterMask")->trigger();
+        QVERIFY(!active().smart->filterMask && !cmd("layer.smartFilter.deleteFilterMask")->isEnabled());
+        QCOMPARE(s->render(), blurred);
+
+        // Le filtre suit une transformation de l'objet
+        {
+            TransformState t;
+            t.box = QRectF(10, 10, 20, 12);
+            t.x = 10;
+            t.y = 10;
+            t.scaleX = t.scaleY = 1;
+            t.x = 15; // déplacé de 5 px
+            QVERIFY(canvas->repeatTransform(t));
+            QVERIFY(active().smart->filters.size() == 1 && active().pixelAt(14, 15).a > 0 && active().pixelAt(14, 15).a < 255);
+            s->undo();
+            QCOMPARE(s->render(), blurred);
+        }
+
+        // Enregistrement : le filtre est relu, son calcul reconstruit sans toucher aux réglages retenus
+        QSettings().setValue(QStringLiteral("filter/gaussianRadius"), 7.0);
+        const QString saved = dir.filePath(QStringLiteral("filtres.imagine"));
+        QVERIFY(w.writeFile(canvas, saved));
+        QVERIFY(w.openFile(saved));
+        Session* reopened = w.currentSession();
+        QVERIFY(reopened != s);
+        const img::Layer& back = reopened->doc().layer(layer);
+        QVERIFY(back.smart && back.smart->filters.size() == 1 && back.smart->filters[0].fn);
+        QCOMPARE(back.smart->filters[0].values, first.values);
+        QCOMPARE(QSettings().value(QStringLiteral("filter/gaussianRadius")).toDouble(), 7.0);
+        QCOMPARE(reopened->render(), blurred);
+        // Rendu refait par le calcul reconstruit : même image
+        reopened->setActiveLayer(layer);
+        cmd("layer.smartFilter.disableSmartFilters")->trigger();
+        QVERIFY(reopened->render() != blurred);
+        cmd("layer.smartFilter.disableSmartFilters")->trigger();
+        QCOMPARE(reopened->render(), blurred);
+        reopened->markSaved(saved);
+        cmd("file.close")->trigger();
+        QCOMPARE(w.currentSession(), s);
+
+        // Modifier le filtre dynamique (double-clic) : la boîte reprend son rayon, un autre remplace le filtre
+        modal([](QDialog* dlg) {
+            QCOMPARE(dlg->findChild<QDoubleSpinBox*>()->value(), 3.0);
+            dlg->findChild<QDoubleSpinBox*>()->setValue(1);
+        });
+        w.editSmartFilter(layer, 0);
+        QCOMPARE(label(s), QStringLiteral("Modifier le filtre dynamique"));
+        QCOMPARE(active().smart->filters.size(), size_t(1));
+        QVERIFY(hasValue(active().smart->filters[0].values, "s:1"));
+        QVERIFY(s->render() != blurred);
+        s->undo();
+        QCOMPARE(s->render(), blurred);
+
+        // Nuages : sans boîte, sa graine est gardée ; la relecture donne la même image
+        cmd("filter.render.clouds")->trigger();
+        QCOMPARE(active().smart->filters.size(), size_t(2));
+        QVERIFY(std::any_of(active().smart->filters[1].values.begin(), active().smart->filters[1].values.end(),
+                            [](const std::string& v) { return v.starts_with("x:seed="); }));
+        const QImage clouds = s->render();
+        const QString saved2 = dir.filePath(QStringLiteral("nuages.imagine"));
+        QVERIFY(w.writeFile(canvas, saved2));
+        QVERIFY(w.openFile(saved2));
+        Session* again = w.currentSession();
+        again->setActiveLayer(layer);
+        cmd("layer.smartFilter.disableSmartFilters")->trigger();
+        cmd("layer.smartFilter.disableSmartFilters")->trigger();
+        QCOMPARE(again->render(), clouds);
+        again->markSaved(saved2);
+        cmd("file.close")->trigger();
+        QCOMPARE(w.currentSession(), s);
+
+        // Menu du filtre (clic droit) : Supprimer le filtre dynamique ; Effacer les filtres dynamiques
+        panel->menuChoice_ = 3;
+        panel->openSmartFilterMenu(layer, -11);
+        QCOMPARE(label(s), QStringLiteral("Supprimer le filtre dynamique"));
+        QCOMPARE(active().smart->filters.size(), size_t(1));
+        QCOMPARE(s->render(), blurred);
+        cmd("layer.smartFilter.clearSmartFilters")->trigger();
+        QVERIFY(active().smart->filters.empty() && !active().smart->filterMask);
+        QCOMPARE(s->render(), plain);
+        QVERIFY(!cmd("layer.smartFilter.clearSmartFilters")->isEnabled());
+
+        // Une sélection devient le masque filtrant du premier filtre
+        s->combineSelection(img::Mask::rect(60, 40, {0, 0, 20, 40}), img::Mask::Op::Replace, QStringLiteral("Rectangle"));
+        modal(radius(3));
+        cmd("filter.blur.gaussianBlur")->trigger();
+        QCOMPARE(active().smart->filterMask->value(5, 5), uint8_t(255));
+        QCOMPARE(active().smart->filterMask->value(40, 5), uint8_t(0));
+        QCOMPARE(active().pixelAt(30, 15), (img::Rgba8{0, 0, 0, 0})); // à droite, hors du masque : bord net
+        QVERIFY(active().pixelAt(9, 15).a > 0);
+        QCoreApplication::processEvents();
+        if (const QString dirPath = qEnvironmentVariable("IMAGINE_CAPTURES"); !dirPath.isEmpty())
+            w.grab().save(dirPath + QStringLiteral("/filtres-dynamiques.png"));
+    }
+
     void smartObjects()
     {
         MainWindow w;

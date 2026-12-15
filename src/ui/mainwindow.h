@@ -107,6 +107,13 @@ public:
     std::shared_ptr<const img::Document> readContents(const QString& path, QString* why = nullptr);
     // Processeur d'images › Exécuter l'action : l'action choisie, jouée sur une image
     std::function<bool(img::Document&, QString&)> processorAction(const ImageProcessorSettings& settings);
+    // Filtres dynamiques (smartfilters.cpp)
+    bool smartFilterAllowed(const QString& id) const; // la commande du menu Filtre peut devenir un filtre dynamique
+    void editSmartFilter(int layer, int index);       // double clic : la boîte du filtre, avec ses réglages
+    bool smartFilterBlendingOptions(int layer, int index); // index −1 : le filtre du haut
+    void setSmartFilterVisible(int layer, int index, bool visible); // index −1 : tous les filtres
+    void deleteSmartFilter(int layer, int index);
+    void resolveSmartFilters(Session* s); // filtres lus dans un fichier : leur calcul reconstruit
     static QStringList stackModeNames();
     void applyMenuCustomization(); // commandes masquées et colorées (onglet Menus)
     void setFontPreviewSize(int size); // Texte › Taille de l'aperçu de la police
@@ -443,6 +450,18 @@ private:
     void repeatFilter();
     void renderClouds(bool difference);
     std::optional<LastFilter> lastFilter_;
+    // Commandes de menu faites, par identifiant ; la commande du menu Filtre en cours et la dernière (avec ses réglages)
+    QHash<QString, std::function<void()>> commandRuns_;
+    QString lastFilterCommand_, lastFilterName_;
+    std::vector<std::string> lastFilterValues_;
+    Session* forcedSession_ = nullptr; // reconstruction d'un filtre dynamique : la session visée
+    bool repeatingSmart_ = false;
+    QHash<QString, Session::Filter> smartFilterCache_;
+    void runFilterCommand(const QString& id, const std::function<void()>& run);
+    void runSmartFilter(const QString& id, int replace, const std::vector<std::string>& values);
+    bool repeatSmartFilter();
+    Session::Filter rebuildSmartFilter(Session* s, int layer, const img::SmartFilter& f);
+    std::vector<std::string> smartFilterExtras() const;
     // Calques de réglage : création (ask : boîte « Nouveau calque », comme le menu de Photoshop ; sans, comme le
     // bouton du panneau Calques), puis la boîte du réglage sur le nouveau calque ; modification d'un calque
     void newAdjustmentLayer(img::Adjustment::Kind kind, bool ask);

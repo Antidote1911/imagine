@@ -11,7 +11,7 @@ l'avancement. On commence par la base (section 0), puis on remonte la liste.
 - `[x]` fait dans Imagine, `[ ]` à faire.
 - Inventaire tiré du dépôt `storytold/photocraft` : catalogue des menus (670 commandes), liste des outils
   (71), tables de formats, `docs/gaps.md`.
-- Avancement : menus 591/676, outils 71/71.
+- Avancement : menus 596/676, outils 71/71.
 
 ## 0. La base
 
@@ -458,8 +458,8 @@ Fait :
 - [ ] Barre des tâches contextuelle (disposition de PhotoCraft) : seulement pour les outils Texte, pendant la saisie
       (Photoshop en a aussi pour la sélection, le recadrage, la transformation, les formes…) ; libellés du menu ⋯ et
       bulles traduits de l'anglais ; la position épinglée vaut pour la vue, pas pour l'écran
-- [ ] Objets dynamiques (règles de PhotoCraft quand celles de Photoshop ne sont pas connues) : pas encore de filtres
-      dynamiques, si bien que filtres et réglages restent grisés sur un objet (Photoshop les applique en filtres
+- [ ] Objets dynamiques (règles de PhotoCraft quand celles de Photoshop ne sont pas connues) : les réglages du
+      menu Image restent grisés sur un objet (Photoshop applique Tons foncés/Tons clairs et Virage HDR… en filtres
       dynamiques) ; un objet lié est mis à jour au retour dans Imagine, pas pendant qu'Imagine est au premier plan
       (pas de surveillance du fichier) ; le cadre de Transformation manuelle reste aligné sur la page, pas sur
       l'objet tourné, et L et H ne sont pas relatifs à la taille d'origine du contenu ; un objet déformé ne se
@@ -467,6 +467,14 @@ Fait :
       (préférence « Redimensionner l'image lors du positionnement » non réglable) ; « Ouvrir en tant qu'objet
       dynamique » nomme le document « nom-1 » (PhotoCraft) ; les objets des bibliothèques Creative Cloud et les
       fichiers PSB ne sont pas gérés ; le badge du panneau Calques est dessiné, pas l'icône de Photoshop
+- [ ] Filtres dynamiques (règles de PhotoCraft quand celles de Photoshop ne sont pas connues) : les filtres dont
+      les réglages ne sont pas tous dans les champs de leur boîte restent grisés sur un objet dynamique (Fluidité,
+      Galerie de flous, Flou de forme, Effets d'éclairage, Halo, Dispersion, Correction de l'objectif, rendus
+      Flammes, Cadre et Arbre) ; les modules externes ne deviennent pas des filtres dynamiques ; un filtre lu dans
+      un fichier est reconstruit en rejouant sa boîte, cachée ; Fibres garde sa graine de départ, pas celle de
+      « Randomiser » ; le masque filtrant peint n'est appliqué qu'à la fin du trait ; la liste des filtres du
+      panneau Calques ne se replie pas (pas de triangle) ; l'aperçu d'un filtre modifié montre aussi les filtres
+      du dessus ; libellés du menu du clic droit et de la boîte d'options traduits de l'anglais
 - [ ] Outil Image (règles de PhotoCraft) : l'image d'un cadre devient un objet dynamique, sauf un calque vide qui
       reste tel quel ; « Convertir en cadre » donne à un texte un cadre rectangulaire
       (pas la forme de ses lettres) ;
@@ -704,7 +712,9 @@ Fait :
 - [x] Objets dynamiques incorporés et liés : contenu partagé par les copies, transformations sans perte (suite
       d'homographies et de déformations reprise depuis le contenu), mode d'empilement, enregistrés dans le fichier
       (contenu écrit une fois pour toutes ses copies)
-- [ ] Filtres dynamiques
+- [x] Filtres dynamiques : un filtre du menu Filtre sur un objet dynamique s'ajoute à ses filtres, refaits à chaque
+      rendu ; réglages de la boîte gardés (et graine, couleurs), masque filtrant (blanc, ou d'après la sélection),
+      options de fusion, filtres masqués ; enregistrés dans le fichier, calcul reconstruit à l'ouverture
 - [x] Couches alpha et panneau Couches (RVB, Rouge, Vert, Bleu, couches alpha ; Ctrl+2 à Ctrl+9) ; affichage
       d'une couche seule ou en surimpression ; peinture dans une couche ; enregistrées dans le fichier
 - [ ] Couches de ton direct
@@ -1200,11 +1210,11 @@ de Photoshop, à relire avec un vrai Photoshop français sous les yeux).
 
 **Filtre dynamique**
 
-- [ ] Désactiver les filtres dynamiques
-- [ ] Supprimer le masque filtrant
-- [ ] Désactiver le masque filtrant
-- [ ] Options de fusion…
-- [ ] Effacer les filtres dynamiques
+- [x] Désactiver les filtres dynamiques
+- [x] Supprimer le masque filtrant
+- [x] Désactiver le masque filtrant
+- [x] Options de fusion…
+- [x] Effacer les filtres dynamiques
 
 **Nouveau calque de remplissage**
 

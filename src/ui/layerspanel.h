@@ -49,7 +49,12 @@ public:
                        EditText,       // double-clic sur la vignette d'un calque de texte : saisie du texte
                        EditContents,   // double-clic sur la vignette d'un objet dynamique : Modifier le contenu
                        MaskAlone,      // Alt + clic sur la vignette du masque : le masque seul, en gris
-                       MaskOverlay };  // Alt + Maj + clic : le masque en surimpression
+                       MaskOverlay,    // Alt + Maj + clic : le masque en surimpression
+                       FilterMask,     // clic sur la vignette du masque filtrant : il devient la cible
+                       FilterMaskToggle, // Maj + clic : masque filtrant désactivé ou activé
+                       SmartFilterEdit,  // double-clic sur un filtre dynamique : sa boîte
+                       SmartFilterOptions, // double-clic sur son icône de réglages : Options de fusion
+                       Row };          // clic sur une ligne de filtre : le calque devient actif
     // Partie d'une ligne sous un clic droit : chacune a son menu, comme dans Photoshop
     enum class MenuPart { Layer, Thumbnail, Mask, VectorMask, Effects, Empty };
     // Couleurs du calque (Pas de couleur, Rouge…) ajoutées à un menu, pour les calques sélectionnés
@@ -78,6 +83,8 @@ signals:
     void editStyle(int layer, int kind); // boîte Style de calque ; kind −1 : Options de fusion
     void editTextRequested(int layer);   // double-clic sur la vignette d'un calque de texte
     void editContentsRequested(int layer); // double-clic sur la vignette d'un objet dynamique
+    void editSmartFilterRequested(int layer, int index);    // double-clic sur un filtre dynamique
+    void smartFilterOptionsRequested(int layer, int index); // double-clic sur son icône : Options de fusion
     void contextMenuRequested(int layer, LayersPanel::MenuPart part, QPoint globalPos); // layer −1 : hors des lignes
 
 private:
@@ -93,6 +100,8 @@ private:
     QToolButton* link_ = nullptr; // « Lier les calques »
 public:
     int colorChoice_ = -1; // pour les tests : choix du menu des couleurs sans l'ouvrir
+    int menuChoice_ = -1;  // pour les tests : choix du menu des filtres dynamiques sans l'ouvrir
+    void openSmartFilterMenu(int layer, int code) { smartFilterMenu(layer, code, {}); }
 private:
     QComboBox* blend_;
     QSpinBox* opacity_;
@@ -105,7 +114,10 @@ private:
     QToolButton* addMask_ = nullptr;
     QToolButton* addAdjustment_ = nullptr;
     std::vector<int> rows_;      // index du calque de chaque ligne
-    std::vector<int> effects_;   // −1 : ligne du calque ; −2 : « Effets » ; sinon index de l'effet dans le style
+    // −1 : ligne du calque ; −2 : « Effets » ; −3 : « Filtres dynamiques » ; −10 − k : filtre dynamique k ; sinon
+    // index de l'effet dans le style
+    std::vector<int> effects_;
+    void smartFilterMenu(int layer, int code, QPoint globalPos); // clic droit sur une ligne de filtre dynamique
     std::vector<uint32_t> fxClosed_; // calques dont la liste des effets est fermée (uid)
     QToolButton* fx_ = nullptr;
     bool passes(int layer) const; // le calque passe le filtre
