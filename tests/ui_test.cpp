@@ -18306,6 +18306,117 @@ private slots:
         s->setUnsaved(false);
     }
 
+    // Chaque filtre calcule sur les valeurs exactes du document : en 16 bits, son résultat ne tombe pas sur les 256 niveaux
+    // d'une image 8 bits ; il passe dans tous les modes, sélection douce comprise
+    void filtersKeepDepth()
+    {
+        using img::ColorMode;
+        using img::SampleType;
+        setFilterSeedOverride(1);
+        const auto random = qScopeGuard([] { setFilterSeedOverride(std::nullopt); });
+        // Sans boîte (titre vide) ou avec ; false : ses couleurs sont pures par nature
+        struct Filter {
+            const char* id;
+            const char* title;
+            bool fine = true;
+        };
+        const std::vector<Filter> filters = {
+            {"filter.noise.despeckle", ""}, {"filter.sharpen.sharpen", ""}, {"filter.sharpen.sharpenMore", ""}, {"filter.sharpen.sharpenEdges", ""},
+            {"filter.pixelate.facet", ""}, {"filter.pixelate.fragment", ""}, {"filter.video.ntscColors", ""}, {"filter.stylize.findEdges", ""},
+            {"filter.stylize.solarize", ""}, {"filter.render.clouds", ""}, {"filter.render.differenceClouds", ""},
+            {"filter.sharpen.unsharpMask", "Accentuation"}, {"filter.sharpen.smartSharpen", "Netteté optimisée"}, {"filter.other.highPass", "Passe-haut"},
+            {"filter.other.minimum", "Minimum"}, {"filter.other.maximum", "Maximum"}, {"filter.other.custom", "Personnalisé"},
+            {"filter.other.hsbHsl", "Paramètres TSL/TSI"}, {"filter.noise.median", "Médiane"}, {"filter.noise.dustAndScratches", "Antipoussière"},
+            {"filter.noise.addNoise", "Ajout de bruit"}, {"filter.noise.reduceNoise", "Réduction du bruit"}, {"filter.distort.twirl", "Tourbillon"},
+            {"filter.distort.pinch", "Contraction"}, {"filter.distort.spherize", "Sphérisation"}, {"filter.distort.ripple", "Ondulation"},
+            {"filter.distort.wave", "Onde"}, {"filter.distort.polarCoordinates", "Coordonnées polaires"}, {"filter.distort.zigZag", "Zigzag"},
+            {"filter.pixelate.mosaic", "Mosaïque"}, {"filter.pixelate.crystallize", "Cristallisation"}, {"filter.pixelate.pointillize", "Pointillisme"},
+            {"filter.pixelate.mezzotint", "Mezzo-tinto", false}, {"filter.pixelate.colorHalftone", "Demi-teintes couleur"},
+            {"filter.stylize.emboss", "Estampage"}, {"filter.stylize.diffuse", "Diffusion"}, {"filter.stylize.traceContour", "Courbes de niveau", false},
+            {"filter.stylize.wind", "Soufflerie"}, {"filter.stylize.oilPaint", "Peinture à l'huile"}, {"filter.stylize.extrude", "Extrusion"},
+            {"filter.stylize.tiles", "Carrelage", false}, {"filter.render.lensFlare", "Halo"}, {"filter.render.lightingEffects", "Eclairage"},
+            {"filter.render.fibers", "Fibres"}, {"filter.blurGallery.fieldBlur", "Galerie d'effets de flou"}, {"filter.blurGallery.spinBlur", "Galerie d'effets de flou"},
+            {"filter.video.deInterlace", "Désentrelacement"}, {"filter.filterGallery", "Galerie de filtres"}};
+        struct Mode {
+            const char* command;
+            const char* depth;
+            ColorMode mode;
+            SampleType sample;
+        };
+        constexpr int W = 48, H = 32;
+        for (const Mode& m : {Mode{nullptr, "image.mode.bits16", ColorMode::Rgb, SampleType::U16}, Mode{nullptr, "image.mode.bits32", ColorMode::Rgb, SampleType::F32},
+                              Mode{"image.mode.cmyk", "image.mode.bits16", ColorMode::Cmyk, SampleType::U16}, Mode{"image.mode.lab", "image.mode.bits16", ColorMode::Lab, SampleType::U16},
+                              Mode{"image.mode.grayscale", "image.mode.bits16", ColorMode::Grayscale, SampleType::U16}}) {
+            MainWindow w;
+            Session* s = w.newDocument(W, H, false)->session();
+            if (m.command) {
+                QTimer::singleShot(50, &w, [] { // Niveaux de gris demande s'il faut supprimer les couleurs
+                    if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget()); box && box->defaultButton()) box->defaultButton()->click();
+                });
+                w.command(QLatin1String(m.command))->trigger();
+            }
+            w.command(QLatin1String(m.depth))->trigger();
+            const img::DocumentColor color = s->doc().color;
+            QVERIFY(color.format.mode == m.mode && color.format.sample == m.sample);
+            const auto n = static_cast<size_t>(color.format.channels());
+            std::vector<float> px(static_cast<size_t>(W * H) * n);
+            for (size_t i = 0; i < px.size(); ++i) {
+                const size_t x = i / n % W, y = i / n / W, c = i % n;
+                // Des rampes et des bords, différents dans chaque couche, jamais sur un niveau 8 bits
+                px[i] = c + 1 == n ? 1.f : .1f + static_cast<float>((x * (c + 1) + y * 3 + (x > 20 && y > 8 ? 30 : 0)) % 80) * .01013f;
+            }
+            img::writeNative(s->doc().layer(0).pixels, color, s->doc().bounds(), px.data());
+            s->pixelsChanged(QRect(0, 0, W, H));
+            s->commit(QStringLiteral("Image"));
+            const auto read = [&] {
+                std::vector<float> v(px.size());
+                img::readNative(s->doc().layer(0).pixels, color, s->doc().bounds(), v.data());
+                return v;
+            };
+            const std::vector<float> before = read();
+            for (size_t i = 0; i < px.size(); ++i) QVERIFY(std::abs(before[i] - px[i]) < 1e-4f); // toutes les couches sont la cible, noir du CMJN compris
+            for (const Filter& f : filters) {
+                // La sélection laisse la gauche telle quelle
+                if (QLatin1String(f.id) == QLatin1String("filter.stylize.emboss")) s->doc().setSelection(img::Mask::rect(W, H, {8, 0, W - 8, H}));
+                const int state = s->history().index();
+                bool closed = !*f.title;
+                if (*f.title)
+                    QTimer::singleShot(0, &w, [&closed] {
+                        if (auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget())) {
+                            closed = true;
+                            dlg->accept();
+                        }
+                    });
+                QAction* action = w.command(QLatin1String(f.id));
+                QVERIFY2(action && action->isEnabled(), f.id);
+                action->trigger();
+                QVERIFY2(closed, f.id);
+                const std::vector<float> after = read();
+                int fine = 0, changed = 0;
+                for (size_t i = 0; i < after.size(); ++i) {
+                    QVERIFY2(std::isfinite(after[i]), f.id);
+                    if (i % n + 1 == n || after[i] == before[i]) continue;
+                    ++changed;
+                    const double v = m.sample == SampleType::F32 ? img::linearToSrgb(std::max(after[i], 0.f)) * 255.0 : after[i] * 255.0;
+                    fine += std::abs(v - std::round(v)) > 1e-3;
+                }
+                // Les couleurs NTSC ne touchent que les couleurs vives ; le noyau de départ de Personnalisé ne change rien
+                const QLatin1String id(f.id);
+                QVERIFY2(changed > 40 || id == QLatin1String("filter.video.ntscColors") || id == QLatin1String("filter.other.custom"), f.id);
+                if (changed > 40 && f.fine)
+                    QVERIFY2(fine > changed / 5, qPrintable(QStringLiteral("%1 %2 : %3 / %4").arg(QLatin1String(f.id), QLatin1String(m.depth)).arg(fine).arg(changed)));
+                if (s->doc().hasSelection()) {
+                    QVERIFY2(after[0] == before[0] && after[n * 7] == before[n * 7] && changed > 40,
+                             qPrintable(QStringLiteral("%1 %2 : %3 %4 %5").arg(QLatin1String(f.id)).arg(int(m.mode)).arg(double(after[0] - before[0])).arg(double(after[n * 7] - before[n * 7])).arg(changed)));
+                    s->doc().setSelection(img::Mask{});
+                }
+                if (s->history().index() > state) s->undo();
+                QVERIFY2(read() == before, f.id);
+            }
+            s->setUnsaved(false);
+        }
+    }
+
     // Ouvrir et enregistrer sans perdre le mode, la profondeur, la densité ni le profil ; exports : sRVB et profil
     void imageFilesKeepDepth()
     {

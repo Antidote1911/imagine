@@ -676,7 +676,7 @@ std::optional<LastFilter> runLensCorrection(QWidget* parent, Session* session)
     const img::LensCorrection lc = dlg.settings();
     previousCorrection() = lc;
     if (lc.identity()) return std::nullopt;
-    const auto fn = [lc](img::FloatImage& px, int w, int h, int, int) { img::lensCorrectStraight(px, w, h, lc); };
+    const FilterFn fn{[lc](img::FloatImage& px, int w, int h, int, int) { img::lensCorrectStraight(px, w, h, lc); }, img::FilterReach::Canvas, img::lensExact(lc)};
     QApplication::setOverrideCursor(Qt::WaitCursor);
     const bool ok = session->applyFilterNow(makeFilter(session, fn), QObject::tr("Correction de l'objectif"));
     QApplication::restoreOverrideCursor();

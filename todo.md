@@ -635,12 +635,19 @@ Fait :
 - [x] Gestion des couleurs ICC (LittleCMS) : profil du document, de l'écran, conversion, épreuvage à l'écran
 - [x] Calcul dans le mode et la profondeur du document (compositeur, fusion de calques, réglages, transformations,
       remplissages, dégradé, pinceau, gomme, flous), vérifié contre PhotoCraft
-- [ ] Calculs qui passent encore par 8 bits (les pixels changés perdent leur précision, les autres restent exacts) : tous les
-      filtres sauf les flous du menu Flou, Galerie de filtres, Galerie d'effets de flou, Fluidité, Correction de
-      l'objectif, modules externes ; Copier et Coller, Échelle basée sur le contenu, Remplissage d'après le contenu,
-      motifs ; tampons, correcteurs, Pièce, Déplacement selon le contenu, Suppression, formes d'historique, Doigt, Goutte
-      d'eau, Netteté, Densité, Éponge, Pinceau mélangeur, Remplacement de couleur, Gomme d'arrière-plan ; commandes Cache
-      (franges) ; texte et formes pixellisés, objets dynamiques, forme des effets de calque
+- [x] Filtres (menus Filtre, Galerie de filtres, Galerie d'effets de flou, Fluidité, Correction de l'objectif) sur les
+      valeurs exactes du document, avec les règles de PhotoCraft par mode : encres lues en clarté (Minimum, Maximum,
+      Solarisation, Tracé des contours, Courbes de niveau, Personnalisé, Demi-teintes), RVB pour l'Estampage, TSL/TSI, NTSC,
+      les rendus et la Galerie, luminance commune pour Facettes, Diffusion et Soufflerie ; sans borne en 32 bits. Écarts :
+      les couleurs de premier plan et d'arrière-plan passent en lumière linéaire en 32 bits, et les faces sombres de
+      l'Extrusion ne touchent que la clarté en Lab (PhotoCraft prend les valeurs sRVB telles quelles et atténue aussi a et
+      b). La carte de Dispersion garde ses 16 bits
+- [ ] Calculs qui passent encore par 8 bits (les pixels changés perdent leur précision, les autres restent exacts) : modules
+      externes (PhotoCraft leur donne les couches du document, en nombre variable) ; Copier et Coller, Échelle basée sur le
+      contenu, Remplissage d'après le contenu, motifs ; tampons, correcteurs, Pièce, Déplacement selon le contenu,
+      Suppression, formes d'historique, Doigt, Goutte d'eau, Netteté, Densité, Éponge, Pinceau mélangeur, Remplacement de
+      couleur, Gomme d'arrière-plan ; commandes Cache (franges) ; texte et formes pixellisés, objets dynamiques, forme des
+      effets de calque
 - [x] Masques de fusion, masques filtrants, couches alpha et de ton direct à la profondeur du document (16 et 32 bits) :
       fusion, peinture, filtres, transformations, conversions, Appliquer une image et Opérations, `.imagine`, PSD, TIFF. La
       sélection reste en 8 bits à toute profondeur, comme dans PhotoCraft

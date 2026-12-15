@@ -69,8 +69,8 @@ Imagine est encore jeune. Avant de commencer, notez que :
 
 - la prise en charge des PSD est récente : gardez une copie de vos fichiers d'origine. Les fichiers RAW des appareils
   photo ne s'ouvrent pas encore ;
-- les images CMJN, Lab, 16 et 32 bits se modifient, mais certains filtres et outils de retouche calculent encore en
-  8 bits ;
+- les images CMJN, Lab, 16 et 32 bits se modifient, mais les outils de retouche et les modules externes
+  calculent encore en 8 bits ;
 - les commandes qui ne sont pas encore prêtes apparaissent grisées dans les menus.
 
 ## Modules externes

@@ -54,8 +54,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 
 - Image › Mode: Bitmap, Grayscale, Duotone, Indexed Color, RGB, CMYK, Lab and Multichannel; 8, 16 and 32 bits per channel;
   Color Table; the exact values are kept in the document, not just an RGB copy, layer masks and alpha channels included
-- Merging, adjustments, transforms, fills, gradients, brush, eraser and the blurs of the Blur menu are computed in the mode
-  and depth of the document. Other filters and retouching tools still go through 8 bits: see [todo.md](../todo.md)
+- Merging, adjustments, transforms, fills, gradients, brush, eraser and filters are computed in the mode and depth of
+  the document. Retouching tools and external plug-ins still go through 8 bits: see [todo.md](../todo.md)
 - As in PhotoCraft, commands that make no sense in a mode or depth are greyed out
 - ICC profiles: Edit › Color Settings (`Ctrl+Shift+K`), Assign Profile, Convert to Profile; questions about missing or
   mismatched profiles when opening; image shown through the profile of the document and of the screen

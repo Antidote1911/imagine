@@ -11,6 +11,7 @@
 // Chaque pixel de sortie lit la source en bicubique, sur des pixels prémultipliés.
 #pragma once
 
+#include "filter.h"
 #include "types.h"
 
 #include <array>
@@ -73,9 +74,17 @@ double lensAutoScale(const LensCorrection& lc, Rect frame);
 double straightenAngle(std::array<double, 2> a, std::array<double, 2> b);
 
 // Corrige une image RVBA prémultipliée de w × h (le cadre est l'image entière) ; dst a la même taille
-void lensCorrectPremul(const float* src, int w, int h, const LensCorrection& lc, float* dst);
+// Ce que sont les trois couches (PhotoCraft, lens::remap) : les franges de couleur n'existent qu'en RVB, le vignetage du Lab
+// ne touche que la clarté, et les valeurs 32 bits ne sont pas bornées
+struct LensPixels {
+    bool fringes = true, lightnessOnly = false, unbounded = false;
+    std::optional<std::array<float, 3>> edge; // noir ou blanc du contour dans ces couches ; rien : en RVB
+};
+void lensCorrectPremul(const float* src, int w, int h, const LensCorrection& lc, float* dst, const LensPixels& pixels = {});
 void lensCorrect(const uint8_t* src, int w, int h, const LensCorrection& lc, uint8_t* dst);
 // La même sur une image RVBA non prémultipliée (FloatImage des filtres), réécrite en place
-void lensCorrectStraight(std::vector<float>& px, int w, int h, const LensCorrection& lc);
+void lensCorrectStraight(std::vector<float>& px, int w, int h, const LensCorrection& lc, const LensPixels& pixels = {});
+// Sur les couches exactes du document
+FilterExact lensExact(const LensCorrection& lc);
 
 } // namespace img

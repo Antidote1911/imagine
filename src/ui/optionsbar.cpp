@@ -493,6 +493,11 @@ QWidget* OptionsBar::brushPage(BrushPage& page, img::BrushSettings* settings, To
     } else {
         page.mode = new QComboBox;
         fillBlendModes(page.mode, true, !history); // la Forme d'historique a Derrière, pas Effacer (PhotoCraft)
+        if (stamp) { // barre la plus chargée : menu plus étroit que le plus long des modes, dont la liste garde sa largeur
+            page.mode->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+            page.mode->setMinimumContentsLength(9);
+            page.mode->view()->setMinimumWidth(page.mode->view()->sizeHintForColumn(0) + 24);
+        }
         l->addWidget(page.mode);
     }
     l->addWidget(new QLabel(tr("Opacité :")));
