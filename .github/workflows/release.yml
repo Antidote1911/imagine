@@ -19,13 +19,13 @@ jobs:
       - name: Dépendances
         run: |
           sudo apt-get update
-          sudo apt-get install -y ninja-build zlib1g-dev liblcms2-dev libgl-dev libegl-dev libxkbcommon-dev libxcb1-dev \
+          sudo apt-get install -y ninja-build zlib1g-dev libgl-dev libegl-dev libxkbcommon-dev libxcb1-dev \
             libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-render-util0 libxcb-shape0 \
             libxcb-xinerama0 libxkbcommon-x11-0 libfuse2
       - name: Construction
         run: |
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr
-          cmake --build build
+          cmake --build build -- -k 0
       - name: Tests du cœur
         run: ./build/core_test
       - name: AppImage
@@ -65,7 +65,7 @@ jobs:
       - name: Construction
         run: |
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
-          cmake --build build
+          cmake --build build -- -k 0
       - name: Tests du cœur
         run: ./build/core_test.exe
       - name: Archive
