@@ -64,7 +64,7 @@ bool editInstances(img::Document& d, uint64_t contentsId, const std::function<vo
         img::SmartObject sm = *l.smart;
         f(sm);
         l.smart = std::make_shared<const img::SmartObject>(std::move(sm));
-        if (render) img::renderSmartObject(l);
+        if (render) img::renderSmartObject(d.tagged(l));
         any = true;
     }
     if (any) d.restore(std::move(layers), d.active(), d.selection(), false);
@@ -322,7 +322,7 @@ void MainWindow::placeFile(bool linked, const QString& given)
     const std::string name = QFileInfo(path).completeBaseName().toStdString();
     const img::Layer placed = img::smartLayerFromDocument(*c, name, QFileInfo(path).fileName().toStdString(), placement,
                                                           linked ? QFileInfo(path).absoluteFilePath().toStdString() : std::string(),
-                                                          linked ? linkedFileStamp(path) : 0);
+                                                          linked ? linkedFileStamp(path) : 0, &s->doc().color);
     // Dans le cadre choisi : l'image le remplit, sans transformation ; un cadre vide entièrement verrouillé la laisse à côté,
     // sauf si c'est un groupe qui le verrouille (PhotoCraft)
     if (int f = img::frameOf(s->doc(), s->doc().active()); f >= 0) {
@@ -378,7 +378,10 @@ void MainWindow::openAsSmartObject(const QString& given)
     // Un document de la taille du fichier, dont le seul calque est l'objet dynamique du nom du fichier
     img::Document doc(c->width(), c->height());
     doc.resolution = c->resolution;
-    doc.restore({img::smartLayerFromDocument(*c, QFileInfo(path).completeBaseName().toStdString(), QFileInfo(path).fileName().toStdString())}, 0);
+    // Dans le mode, la profondeur et le profil du fichier ; une image indexée, en bichromie ou multicouche, en RVB
+    using img::ColorMode;
+    if (const ColorMode m = c->color.format.mode; m == ColorMode::Rgb || m == ColorMode::Cmyk || m == ColorMode::Lab || m == ColorMode::Grayscale) doc.color = c->color;
+    doc.restore({img::smartLayerFromDocument(*c, QFileInfo(path).completeBaseName().toStdString(), QFileInfo(path).fileName().toStdString(), {}, {}, 0, &doc.color)}, 0);
     auto* session = new Session(std::move(doc), tr("Ouvrir"));
     // Un document sans titre « nom-1 », le numéro suivant tant qu'un document ouvert porte ce nom (règle de PhotoCraft)
     const QString stem = QFileInfo(path).completeBaseName();

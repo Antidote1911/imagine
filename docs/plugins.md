@@ -48,7 +48,7 @@ Imagine runs as many bands at once as fit in the 2 GiB budget, so a module that 
 Every band (256 × 256 pixels plus the margins) runs in a fresh instance. Traps, exhausted budgets, bad
 manifests, out-of-range pointers and non-zero return codes become an error message; the document is left
 untouched and no history state is added. Output samples that are NaN or infinite keep their old value; all
-samples are clamped to 0–1 (Imagine passes 8-bit RGB samples to plug-ins).
+samples are clamped to 0–1, except the colours of a 32-bit document.
 
 A start function is allowed: Imagine calls it itself, with at most 20 M instructions.
 
@@ -101,8 +101,10 @@ conversions; no SIMD, no memory64) with no imports and these exports:
 ### Pixels and parameters
 
 `buf` holds `width × height × channels` little-endian `f32` samples, interleaved, row-major, 0–1, margins
-included. In Imagine they are always RGBA (straight alpha): `channels` = 4 and
-`format` = `8 | 1 << 8 | 3 << 16` (depth 8, alpha, RGB). The selection is applied by the host afterwards.
+included (32-bit documents may hold values above 1). As in PhotoCraft, they are the document's own channels, with no
+conversion: RGBA, CMYK + alpha, Lab + alpha, gray + alpha (straight alpha). A layer mask or an alpha channel is a single
+gray channel without alpha. `format` = `depth | alpha << 8 | mode << 16`: depth 8, 16 or 32; mode numbered as in PSD files
+(1 Grayscale, 3 RGB, 4 CMYK, 7 Multichannel, 8 Duotone, 9 Lab). The selection is applied by the host afterwards.
 
 `params` points at the validated parameters as JSON, plus `_image`:
 
@@ -120,7 +122,7 @@ rounded, kept within `min..max`), as in PhotoCraft; a positive `min` limits the 
 as chosen.
 
 The optional manifest field `"imagineLayerCopy": true` asks Imagine to keep the original and place the
-result on a separate pixel layer in one history step. It targets the RGB composite. ABI v1 hosts that ignore
+result on a separate pixel layer in one history step. It always receives sRGB-coded RGBA, whatever the document's mode. ABI v1 hosts that ignore
 this extension use their usual filter output behaviour.
 
 ## Filter Factory filters

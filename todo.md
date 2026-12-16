@@ -656,9 +656,16 @@ Fait :
       Tampon de motif, au Correcteur et à la Pièce, aux calques de remplissage et aux effets (gardées dans `.imagine`, et en
       PSD dans leur mode et leur profondeur : Patt, Pat2 ou Pat3) ; un motif en couleur prend le gris du profil dans un
       document en gris 8 ou 16 bits (PhotoCraft) ; le Tampon de motif accepte en couleurs indexées un motif de même palette
-- [ ] Calculs qui passent encore par 8 bits (les pixels changés perdent leur précision, les autres restent exacts) : modules
-      externes (PhotoCraft leur donne les couches du document, en nombre variable) ; texte et formes
-      pixellisés, objets dynamiques, forme des effets de calque
+- [x] Texte dans le format du document (couleur exacte, couverture en 16 bits) ; formes et effets de calque : calculés en
+      flottant
+- [x] Objets dynamiques : le contenu garde le mode, la profondeur et le profil du document (il repartait en RVB 8 bits) ;
+      rendu, modes d'empilement, Importer, Convertir en calques et Ouvrir en tant qu'objet dynamique sur les valeurs
+      exactes ; en 32 bits, statistiques d'empilement de PhotoCraft ; Chargement des fichiers dans une pile : mode,
+      profondeur et profil du fichier du bas, 16 bits si un fichier l'est
+- [x] Modules externes WebAssembly : ils reçoivent les couches du document (CMJN, Lab, gris, 16 et 32 bits), une seule pour un
+      masque ou une couche alpha, comme dans PhotoCraft ; avec `imagineLayerCopy`, du RVB dans tous les modes
+- [ ] Calculs qui passent encore par 8 bits (les pixels changés perdent leur précision, les autres restent exacts) : filtres
+      Filter Factory (leurs formules comptent en 256 niveaux) ; image d'un contenu d'objet dynamique en bichromie ou multicouche
 - [x] Masques de fusion, masques filtrants, couches alpha et de ton direct à la profondeur du document (16 et 32 bits) :
       fusion, peinture, filtres, transformations, conversions, Appliquer une image et Opérations, `.imagine`, PSD, TIFF. La
       sélection reste en 8 bits à toute profondeur, comme dans PhotoCraft
@@ -1881,7 +1888,7 @@ ImageMagick en gris, RVB et CMJN ; jamais ouvert dans Photoshop, ni essayé avec
           (le maximum déclaré par le module fixe le nombre de bandes en parallèle), 60 s par
           exécution, pile de 256 Kio, instance neuve par bande, fonction de démarrage appelée par l'hôte sous budget ;
           toute erreur laisse le document intact, sans état d'historique ; type du fichier nommé (PE, ELF, Mach-O, zip)
-    - [x] Pixels RVBA `f32` (`format` = 8 | alpha | RVB), bandes de 256 px en parallèle avec la marge `overlap` (bords
+    - [x] Pixels `f32` dans les couches du document (`format` = profondeur | alpha | mode), bandes de 256 px en parallèle avec la marge `overlap` (bords
           répétés), zone `content` ou `canvas`, `_image` dans les paramètres ; NaN : ancienne valeur ; sélection
           appliquée par l'hôte
     - [x] Interface : sous-menu Filtre › Modules externes en bas du menu Filtre, comme PhotoCraft (modules par nom,
@@ -1899,8 +1906,7 @@ ImageMagick en gris, RVB et CMJN ; jamais ouvert dans Photoshop, ni essayé avec
           (`examples/plugins/posterize-c`, en C), modules hostiles assemblés par `tests/wasmbuilder.h`
     - [ ] Écarts : la durée n'est vérifiée qu'entre les bandes (WAMR sans gestion des fils ne peut pas arrêter un
           appel en cours ; le budget d'instructions borne chaque bande) ; budget d'instructions plafonné à 2³¹ − 1
-          par appel (compteur 32 bits de WAMR) ; une cible masque ou couche alpha arrive en RVBA (PhotoCraft : une
-          couche de gris) ; l'aperçu montre le calque seul, dans la boîte et non sur le document ; pas de filtres dynamiques ni d'actions (absents d'Imagine)
+          par appel (compteur 32 bits de WAMR) ; l'aperçu montre le calque seul, dans la boîte et non sur le document ; pas de filtres dynamiques ni d'actions (absents d'Imagine)
   - [x] **2. Filtres Filter Factory** : interpréteur du langage de formules (`r g b a x y ctl(n)`…) et extraction
         de la formule des `.8bf` produits par Filter Factory, sans exécuter leur code (comme FilterFoundry).
         Cœur sans Qt dans `src/core/filterfactory.cpp`, branché sur le registre des modules (`Plugin::loadFilterFactory`).

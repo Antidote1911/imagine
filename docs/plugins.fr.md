@@ -50,7 +50,7 @@ mémoire plus petit (`-Wl,--max-memory=…` avec wasm-ld) utilise donc plus de c
 Chaque bande (256 × 256 pixels plus les marges) tourne dans une instance neuve. Pièges, budgets épuisés,
 manifestes invalides, pointeurs hors limites et codes de retour non nuls deviennent un message d'erreur ; le
 document n'est pas modifié et aucun état d'historique n'est ajouté. Les échantillons rendus NaN ou infinis gardent
-leur ancienne valeur ; tous sont ramenés entre 0 et 1 (Imagine leur passe du RVB 8 bits).
+leur ancienne valeur ; les autres sont ramenés entre 0 et 1, sauf les couleurs d'un document 32 bits.
 
 Une fonction de démarrage est permise : Imagine l'appelle lui-même, avec 20 M d'instructions au plus.
 
@@ -71,14 +71,15 @@ Le manifeste, les pixels et les paramètres sont décrits dans [la version angla
 règles que PhotoCraft). En bref : `id` (1 à 64 caractères `A-Z a-z 0-9 . _ -`), `name` (libellé du menu), `kind`
 `"filter"`, `params` dans l'ordre de la boîte (`number`, `int`, `bool`, `choice`, avec `unit: "px"` pour une
 longueur), `overlap` (0 à 256 pixels de contexte autour de chaque bande), `area` (`"content"` ou `"canvas"`). Les
-pixels arrivent en flottants petit-boutistes, RVBA (alpha non prémultiplié), entre 0 et 1 ; `params` reçoit les
+pixels arrivent en flottants petit-boutistes, dans les couches mêmes du document (RVB, CMJN, Lab ou gris, puis l'alpha
+non prémultiplié ; une seule couche pour un masque ou une couche alpha), entre 0 et 1 ; `params` reçoit les
 valeurs vérifiées en JSON, plus `_image` (position et taille de la bande dans le document). Quand l'aperçu est
 réduit, les réglages `unit: "px"` et `_image` sont réduits d'autant (entiers arrondis, bornés par `min..max`) ; un
 `min` positif limite la réduction. OK donne toujours les valeurs choisies.
 
 L’extension facultative du manifeste `"imagineLayerCopy": true` demande à Imagine de conserver la source et de
-placer le résultat sur une copie du calque de pixels, en un état d’historique. Elle cible la couche composite
-RVB. Les hôtes ABI v1 qui ignorent cette extension appliquent le filtre selon leurs règles habituelles.
+placer le résultat sur une copie du calque de pixels, en un état d’historique. Le module reçoit alors
+toujours du RVB, quel que soit le mode du document. Les hôtes ABI v1 qui ignorent cette extension appliquent le filtre selon leurs règles habituelles.
 
 ## Filtres Filter Factory
 

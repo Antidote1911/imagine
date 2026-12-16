@@ -1963,21 +1963,45 @@ namespace {
 thread_local int tlsPlanes = 4;
 } // namespace
 
-std::function<void(img::FloatImage&, int, int, int, int)> pluginFilterFn(std::shared_ptr<img::plugin::Plugin> plugin, img::json::Value params,
-                                                                        QSize canvas, std::shared_ptr<std::optional<img::plugin::Error>> error)
+FilterFn pluginFilterFn(std::shared_ptr<img::plugin::Plugin> plugin, img::json::Value params, QSize canvas,
+                        std::shared_ptr<std::optional<img::plugin::Error>> error)
 {
-    return [plugin = std::move(plugin), params = std::move(params), canvas, error](img::FloatImage& px, int w, int h, int x0, int y0) {
+    const auto run = [plugin, params = std::move(params), canvas, error](std::vector<float>& px, img::PixelFormat format, int w, int h, int x0, int y0) {
         img::plugin::Error e;
-        if (plugin->apply(px, w, h, x0, y0, canvas.width(), canvas.height(), params, &e, nullptr, nullptr, tlsPlanes)) {
+        if (plugin->apply(px, w, h, x0, y0, canvas.width(), canvas.height(), params, &e, nullptr, nullptr, tlsPlanes, format)) {
             if (error) error->reset();
         } else if (error) {
             *error = e;
         }
     };
+    FilterFn f([run](img::FloatImage& px, int w, int h, int x0, int y0) { run(px, {}, w, h, x0, y0); });
+    if (plugin->filterFactory()) return f; // ses formules comptent en 256 niveaux
+    if (!plugin->manifest().layerCopy) {
+        f.exact.samples = img::FilterSamples::Together; // les couches du document, comme PhotoCraft
+        f.exact.native = run;
+        return f;
+    }
+    // Extension d'Imagine (copie du calque) : toujours du RVB, codé en sRVB même en 32 bits
+    f.exact.samples = img::FilterSamples::Rgb;
+    f.exact.native = [run](std::vector<float>& px, img::PixelFormat format, int w, int h, int x0, int y0) {
+        const bool linear = img::linearLight(format);
+        const auto each = [&](float (*curve)(float)) {
+            for (size_t i = 0; linear && i < px.size(); i += 4)
+                for (size_t c = 0; c < 3; ++c) px[i + c] = curve(px[i + c]);
+        };
+        const std::vector<float> before = linear ? px : std::vector<float>();
+        each(img::linearToSrgb);
+        const std::vector<float> coded = linear ? px : std::vector<float>();
+        run(px, format, w, h, x0, y0);
+        const std::vector<float> out = linear ? px : std::vector<float>();
+        each(img::srgbToLinear);
+        for (size_t i = 0; i < before.size(); ++i) // un pixel laissé tel quel garde sa valeur, sans l'aller-retour
+            if (out[i] == coded[i]) px[i] = before[i];
+    };
+    return f;
 }
 
-Session::Filter makePluginFilter(Session* session, std::function<void(img::FloatImage&, int, int, int, int)> fn,
-                                 std::shared_ptr<std::optional<img::plugin::Error>> error, bool layerCopy, int overlap)
+Session::Filter makePluginFilter(Session* session, FilterFn fn, std::shared_ptr<std::optional<img::plugin::Error>> error, bool layerCopy, int overlap)
 {
     const bool keepAlpha = session->filterKeepsAlpha();
     const int planes = session->filterPlanes();
@@ -1992,7 +2016,8 @@ Session::Filter makePluginFilter(Session* session, std::function<void(img::Float
         }
         const auto before = plane.pixels; // tuiles partagées : sans copie des pixels
         tlsPlanes = planes;
-        const img::Rect changed = img::applyFilter(plane, doc, sel, keepAlpha, fn, layerCopy);
+        const img::Rect changed = planes == 1 && fn.exact.native ? img::applyCoverageFilter(plane, doc, sel, fn.exact.native)
+                                                                  : img::applyFilter(plane, doc, sel, keepAlpha, fn.fn, layerCopy, fn.reach, fn.exact);
         tlsPlanes = 4;
         if (error && error->has_value()) {
             plane.pixels = before;

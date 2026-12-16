@@ -742,6 +742,21 @@ std::shared_ptr<Plugin> Plugin::load(const std::vector<uint8_t>& source, const L
 
 namespace {
 
+// Le mode d'un document, numéroté et nommé comme dans un PSD (argument format de pc_filter, « mode » de _image)
+std::pair<int, const char*> modeOf(ColorMode m)
+{
+    switch (m) {
+    case ColorMode::Bitmap: return {0, "bitmap"};
+    case ColorMode::Grayscale: return {1, "grayscale"};
+    case ColorMode::Indexed: return {2, "indexed"};
+    case ColorMode::Cmyk: return {4, "cmyk"};
+    case ColorMode::Multichannel: return {7, "multichannel"};
+    case ColorMode::Duotone: return {8, "duotone"};
+    case ColorMode::Lab: return {9, "lab"};
+    default: return {3, "rgb"};
+    }
+}
+
 struct BandJob {
     int x, y, w, h; // bande, dans px (sans les marges)
 };
@@ -749,7 +764,7 @@ struct BandJob {
 } // namespace
 
 bool Plugin::apply(FloatImage& px, int w, int h, int x0, int y0, int canvasW, int canvasH, const json::Value& params, Error* error,
-                   const Rect* clip, const std::atomic<bool>* cancel, int planes) const
+                   const Rect* clip, const std::atomic<bool>* cancel, int planes, PixelFormat format) const
 {
     if (ff_) {
         const auto ctl = ffControls(params, error);
@@ -774,13 +789,17 @@ bool Plugin::apply(FloatImage& px, int w, int h, int x0, int y0, int canvasW, in
     if (!resolved) return false;
     if (w <= 0 || h <= 0) return true;
     const int ov = manifest_.overlap;
+    const bool alpha = !format.coverage, real = format.sample == SampleType::F32 && alpha;
+    const size_t n = alpha ? static_cast<size_t>(format.channels()) : 1;
+    const int depth = format.sample == SampleType::U16 ? 16 : format.sample == SampleType::F32 ? 32 : 8;
+    const std::pair<int, const char*> mode = modeOf(format.mode);
     // Zone écrite : le contenu du calque (pixels non transparents) agrandi de la marge, ou toute l'image
     int ax0 = 0, ay0 = 0, ax1 = w, ay1 = h;
-    if (!manifest_.canvasArea) {
+    if (!manifest_.canvasArea && alpha) {
         ax0 = w, ay0 = h, ax1 = 0, ay1 = 0;
         for (int y = 0; y < h; ++y)
             for (int x = 0; x < w; ++x)
-                if (px[(static_cast<size_t>(y) * w + x) * 4 + 3] > 0) {
+                if (px[(static_cast<size_t>(y) * w + x) * n + n - 1] > 0) {
                     ax0 = std::min(ax0, x);
                     ay0 = std::min(ay0, y);
                     ax1 = std::max(ax1, x + 1);
@@ -799,7 +818,7 @@ bool Plugin::apply(FloatImage& px, int w, int h, int x0, int y0, int canvasW, in
         for (int x = ax0; x < ax1; x += side) bands.push_back({x, y, std::min(side, ax1 - x), std::min(side, ay1 - y)});
     {
         // La bande et ses marges doivent tenir dans la moitié de la mémoire d'une instance
-        const size_t in = static_cast<size_t>(side + 2 * ov) * (side + 2 * ov) * 4 * 4;
+        const size_t in = static_cast<size_t>(side + 2 * ov) * (side + 2 * ov) * n * 4;
         if (in > limits_.maxMemoryBytes / 2) return fail(error, Error::Kind::Limit, img::translate("core", "budget de mémoire (une bande ne tient pas dans la mémoire du module)"));
     }
 
@@ -810,13 +829,13 @@ bool Plugin::apply(FloatImage& px, int w, int h, int x0, int y0, int canvasW, in
         if (cancel && *cancel) deadline.abort(makeError(Error::Kind::Failed, "annulé")); // jamais montré
         if (!deadline.check(&e)) return false;
         const int ix = b.x - ov, iy = b.y - ov, iw = b.w + 2 * ov, ih = b.h + 2 * ov;
-        const size_t samples = static_cast<size_t>(iw) * ih * 4;
+        const size_t samples = static_cast<size_t>(iw) * ih * n;
         FloatImage data(samples);
         for (int y = 0; y < ih; ++y) {
             const int sy = std::clamp(iy + y, 0, h - 1); // bords répétés
             for (int x = 0; x < iw; ++x) {
                 const int sx = std::clamp(ix + x, 0, w - 1);
-                std::memcpy(&data[(static_cast<size_t>(y) * iw + x) * 4], &px[(static_cast<size_t>(sy) * w + sx) * 4], 4 * sizeof(float));
+                std::memcpy(&data[(static_cast<size_t>(y) * iw + x) * n], &px[(static_cast<size_t>(sy) * w + sx) * n], n * sizeof(float));
             }
         }
         json::Value bandParams = *resolved;
@@ -827,10 +846,10 @@ bool Plugin::apply(FloatImage& px, int w, int h, int x0, int y0, int canvasW, in
                                                       {"overlap", ov},
                                                       {"canvasWidth", canvasW},
                                                       {"canvasHeight", canvasH},
-                                                      {"mode", "rgb"},
-                                                      {"depth", 8},
-                                                      {"alpha", true},
-                                                      {"channels", 4}}));
+                                                      {"mode", mode.second},
+                                                      {"depth", depth},
+                                                      {"alpha", alpha},
+                                                      {"channels", static_cast<int>(n)}}));
         const std::string pjson = bandParams.dump();
         const size_t bytes = samples * 4;
         if (bytes > INT32_MAX || bytes + pjson.size() > limits_.maxMemoryBytes) {
@@ -865,8 +884,8 @@ bool Plugin::apply(FloatImage& px, int w, int h, int x0, int y0, int canvasW, in
         std::memcpy(dst, data.data(), bytes); // flottants petit-boutistes, comme la mémoire WebAssembly
         if (!pjson.empty()) std::memcpy(pdst, pjson.data(), pjson.size());
         const uint64_t fuel = limits_.fuelBase + static_cast<uint64_t>(samples) * limits_.fuelPerSample;
-        const std::vector<wasm_val_t> args = {i32(static_cast<int32_t>(ptr)), i32(static_cast<int32_t>(bytes)), i32(iw), i32(ih), i32(4),
-                                              i32(8 | (1 << 8) | (3 << 16)), i32(static_cast<int32_t>(pptr)), i32(static_cast<int32_t>(pjson.size()))};
+        const std::vector<wasm_val_t> args = {i32(static_cast<int32_t>(ptr)), i32(static_cast<int32_t>(bytes)), i32(iw), i32(ih), i32(static_cast<int32_t>(n)),
+                                              i32(depth | (alpha ? 1 << 8 : 0) | (mode.first << 16)), i32(static_cast<int32_t>(pptr)), i32(static_cast<int32_t>(pjson.size()))};
         if (!callWasm(inst, filter, args, &r, fuel, &e)) return failed();
         if (r.of.i32 != 0) {
             e = makeError(Error::Kind::Failed, img::arg(img::translate("core", "pc_filter a rendu le code d'erreur %1"), std::to_string(r.of.i32)));
@@ -878,14 +897,14 @@ bool Plugin::apply(FloatImage& px, int w, int h, int x0, int y0, int canvasW, in
             return failed();
         }
         std::memcpy(data.data(), src, bytes);
-        // Sans les marges ; valeurs non finies : l'ancienne ; document 8 bits : entre 0 et 1
+        // Sans les marges ; valeurs non finies : l'ancienne ; entre 0 et 1, sauf les couleurs en 32 bits
         for (int y = 0; y < b.h; ++y)
             for (int x = 0; x < b.w; ++x)
-                for (int c = 0; c < 4; ++c) {
-                    const size_t di = (static_cast<size_t>(b.y + y) * w + b.x + x) * 4 + c;
-                    float v = data[(static_cast<size_t>(y + ov) * iw + x + ov) * 4 + c];
+                for (size_t c = 0; c < n; ++c) {
+                    const size_t di = (static_cast<size_t>(b.y + y) * w + b.x + x) * n + c;
+                    float v = data[(static_cast<size_t>(y + ov) * iw + x + ov) * n + c];
                     if (!std::isfinite(v)) v = px[di];
-                    out[di] = std::clamp(v, 0.0f, 1.0f);
+                    out[di] = real && c + 1 < n ? v : std::clamp(v, 0.0f, 1.0f);
                 }
         return true;
     };

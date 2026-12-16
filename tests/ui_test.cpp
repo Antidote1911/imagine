@@ -14982,6 +14982,83 @@ private slots:
         }
     }
 
+    // Un module reçoit les couches du document : même résultat dans l'aperçu et à OK
+    void pluginsOnExactValues()
+    {
+        QFile file(QStringLiteral(IMAGINE_TEST_FIXTURES "/invert.wasm"));
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        const QByteArray bytes = file.readAll();
+        img::plugin::Error e;
+        const auto plugin = img::plugin::Plugin::load(std::vector<uint8_t>(bytes.begin(), bytes.end()), {}, &e);
+        QVERIFY(plugin);
+        MainWindow w;
+        CanvasWidget* canvas = w.newDocument(700, 520, false);
+        Session* s = canvas->session();
+        w.command(QStringLiteral("image.mode.cmyk"))->trigger();
+        w.command(QStringLiteral("image.mode.bits16"))->trigger();
+        std::vector<float> px;
+        for (int i = 0; i < 700 * 520; ++i) px.insert(px.end(), {.1234f, .2345f, .3456f, .9f, 1.f});
+        img::writeNative(s->doc().layer(0).pixels, s->doc().color, s->doc().bounds(), px.data());
+        s->pixelsChanged(QRect(0, 0, 700, 520));
+        s->commit(QStringLiteral("Image"));
+        auto error = std::make_shared<std::optional<img::plugin::Error>>();
+        const auto fn = pluginFilterFn(plugin, img::json::Value::object(), QSize(700, 520), error);
+        {
+            PluginPreview view(s, plugin);
+            view.resize(500, 400);
+            view.show();
+            QVERIFY(QTest::qWaitForWindowExposed(&view));
+            view.setParams(img::json::Value::object());
+            QTRY_VERIFY(view.settled());
+            QVERIFY(!view.error());
+            img::Plane whole = s->doc().layer(0);
+            makePluginFilter(s, fn, error)(whole, s->doc().bounds(), s->doc().selection());
+            const auto same = [&](QPoint p) {
+                const QColor shown = view.resultAt(p);
+                const img::Rgba8 want = whole.pixels.pixel(p.x(), p.y());
+                return std::abs(shown.red() - want.r) <= 1 && std::abs(shown.green() - want.g) <= 1 && std::abs(shown.blue() - want.b) <= 1;
+            };
+            QVERIFY(same({300, 200})); // réduit
+            view.zoomTo(1);
+            QTRY_VERIFY(view.settled());
+            QVERIFY(same({350, 260})); // pleine taille
+        }
+        QVERIFY(s->applyFilterNow(makePluginFilter(s, fn, error), QStringLiteral("Invert")));
+        std::array<float, 5> v{};
+        img::readNative(s->doc().layer(0).pixels, s->doc().color, {10, 10, 1, 1}, v.data());
+        const std::array<float, 5> want{.8766f, .7655f, .6544f, .1f, 1.f};
+        for (size_t c = 0; c < 5; ++c) QVERIFY2(std::abs(v[c] - want[c]) < 3e-5f, qPrintable(QString::number(v[c])));
+        // Une copie du calque (extension d'Imagine) reçoit toujours du RVB : Retouche beauté marche en CMJN et en 32 bits
+        QFile beauty(QStringLiteral(IMAGINE_TEST_FIXTURES "/../../examples/plugins/beauty-retouch-c/beauty-retouch.wasm"));
+        QVERIFY(beauty.open(QIODevice::ReadOnly));
+        const QByteArray code = beauty.readAll();
+        const auto retouch = img::plugin::Plugin::load(std::vector<uint8_t>(code.begin(), code.end()), {}, &e);
+        QVERIFY(retouch);
+        const auto skin = pluginFilterFn(retouch, *img::json::parse(R"({"affichage":"Masque de peau"})"), QSize(700, 520), error);
+        for (const img::PixelFormat f : {img::PixelFormat{img::ColorMode::Cmyk, img::SampleType::U16}, img::PixelFormat{img::ColorMode::Rgb, img::SampleType::F32}}) {
+            img::DocumentColor c;
+            c.format = f;
+            img::Plane layer;
+            layer.pixels.setColor(std::make_shared<const img::DocumentColor>(c));
+            const auto tone = img::PaintColor::fromSrgb(c, {200 / 255.f, 150 / 255.f, 120 / 255.f, 1}).native;
+            std::vector<float> tones;
+            for (int i = 0; i < 700 * 520; ++i) tones.insert(tones.end(), tone.begin(), tone.begin() + f.channels());
+            img::writeNative(layer.pixels, c, {0, 0, 700, 520}, tones.data());
+            QVERIFY(!makePluginFilter(s, skin, error, true, retouch->manifest().overlap)(layer, {0, 0, 700, 520}, {}).empty());
+            QVERIFY(!error->has_value());
+            const img::Rgba8 p = layer.pixels.pixel(350, 260); // de la peau : blanc
+            QVERIFY(p.r > 250 && p.g > 250 && p.b > 250);
+        }
+        // Un masque 16 bits : une seule couche, à sa profondeur
+        img::Plane mask;
+        const std::vector<float> gray(700 * 520, .1234f);
+        img::writeCoverage(mask.pixels, img::SampleType::U16, {0, 0, 700, 520}, gray.data());
+        img::applyCoverageFilter(mask, {0, 0, 700, 520}, {}, fn.exact.native);
+        float one = 0;
+        img::readCoverage(mask.pixels, 30, 30, 1, &one);
+        QVERIFY(std::abs(one - .8766f) < 3e-5f);
+    }
+
     void filterFactoryPlugins()
     {
         // Filtres Filter Factory dans le dossier supplémentaire : un .8bf avec boîte (catégorie « Essais »), un .8bf
@@ -18357,6 +18434,71 @@ private slots:
 
     // Utiliser comme motif, dans un document CMJN 16 bits : Remplir, le Tampon de motif et la Pièce rendent ses encres. Un
     // motif pris dans une image en couleurs indexées se tamponne dans une image de même palette, et pas les autres
+    // Texte, objets dynamiques et pile de fichiers hors du RVB 8 bits
+    void exactTextAndSmartObjects()
+    {
+        const auto at = [](const img::Document& d, int i, int x, int y) {
+            std::array<float, 5> v{};
+            const img::Layer& l = d.layer(i);
+            img::readNative(l.pixels, d.color, {x - l.x, y - l.y, 1, 1}, v.data());
+            return v;
+        };
+        using img::ColorMode, img::SampleType;
+        for (const img::PixelFormat f : {img::PixelFormat{ColorMode::Rgb, SampleType::U16}, img::PixelFormat{ColorMode::Rgb, SampleType::F32},
+                                         img::PixelFormat{ColorMode::Cmyk, SampleType::U16}, img::PixelFormat{ColorMode::Grayscale, SampleType::U8}}) {
+            img::Document d(120, 90);
+            d.color.format = f;
+            d.addLayer("texte");
+            img::TextContent t;
+            t.text = "HHH";
+            t.size = 70;
+            t.color = {.1234f, .4321f, .6789f};
+            img::Layer& l = d.layer(0);
+            l.text = std::make_shared<const img::TextContent>(t);
+            renderTextLayer(l);
+            const size_t n = size_t(f.channels());
+            const img::PaintColor want = img::PaintColor::fromSrgb(d.color, {t.color[0], t.color[1], t.color[2], 1});
+            const img::Rect b = img::contentBounds(l);
+            QVERIFY(!b.empty() && l.pixels.color());
+            int full = 0, partial = 0;
+            for (int y = b.y; y < b.y + b.h; ++y)
+                for (int x = b.x; x < b.x + b.w; ++x) {
+                    const auto px = at(d, 0, x, y);
+                    if (px[n - 1] <= .02f) continue;
+                    ++(px[n - 1] > .999f ? full : partial);
+                    for (size_t c = 0; c + 1 < n; ++c) QVERIFY2(std::abs(px[c] - want.native[c]) < (f.sample == SampleType::U8 ? .0021f : 3e-5f), qPrintable(QStringLiteral("%1 %2 %3 a %4").arg(int(f.mode)).arg(px[c]).arg(want.native[c]).arg(px[n - 1]))); // la couleur exacte, bords compris
+                }
+            QVERIFY(full > 50 && partial > 0);
+        }
+        // Un fichier 16 bits porte une pile 8 bits à 16 bits ; l'ouverture en objet dynamique garde le format du fichier
+        QTemporaryDir dir;
+        MainWindow w;
+        CanvasWidget* canvas = w.newDocument(20, 16, false);
+        Session* s = canvas->session();
+        QVERIFY(w.writeFile(canvas, dir.filePath(QStringLiteral("huit.imagine"))));
+        w.command(QStringLiteral("image.mode.bits16"))->trigger();
+        std::vector<float> px;
+        for (int i = 0; i < 20 * 16; ++i) px.insert(px.end(), {.1234f, .2345f, .3456f, 1.f});
+        img::writeNative(s->doc().layer(0).pixels, s->doc().color, s->doc().bounds(), px.data());
+        s->pixelsChanged(QRect(0, 0, 20, 16));
+        s->commit(QStringLiteral("Image"));
+        const QString deep = dir.filePath(QStringLiteral("seize.imagine"));
+        QVERIFY(w.writeFile(canvas, deep));
+        const auto exact = [&](const img::Document& d, int i) {
+            const auto v = at(d, i, 9, 9);
+            return std::abs(v[0] - .1234f) < 3e-5f && std::abs(v[1] - .2345f) < 3e-5f && std::abs(v[2] - .3456f) < 3e-5f;
+        };
+        for (const bool smart : {false, true}) {
+            CanvasWidget* c = w.loadFilesIntoStack({deep, dir.filePath(QStringLiteral("huit.imagine"))}, smart);
+            QVERIFY(c);
+            QVERIFY(c->session()->doc().color.format.sample == SampleType::U16);
+            QVERIFY(exact(c->session()->doc(), smart ? 0 : 1));
+        }
+        w.openAsSmartObject(deep);
+        const img::Document& o = w.currentSession()->doc();
+        QVERIFY(o.layer(0).smart && o.color.format.sample == SampleType::U16 && exact(o, 0));
+    }
+
     void patternKeepsDepth()
     {
         MainWindow w;
