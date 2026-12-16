@@ -9014,12 +9014,18 @@ CanvasWidget* MainWindow::loadFilesIntoStack(const QStringList& paths, bool smar
     for (const auto& [name, d] : docs) w = std::max(w, d.width()), h = std::max(h, d.height());
     img::Document stack(w, h);
     stack.resolution = docs.back().second.resolution;
+    // Le fichier du bas donne le mode, la profondeur et le profil ; un fichier 16 bits porte une pile 8 bits à 16 (PhotoCraft)
+    if (const img::ColorMode m = docs.back().second.color.format.mode;
+        m == img::ColorMode::Rgb || m == img::ColorMode::Cmyk || m == img::ColorMode::Lab || m == img::ColorMode::Grayscale)
+        stack.color = docs.back().second.color;
+    if (stack.color.format.sample == img::SampleType::U8 &&
+        std::any_of(docs.begin(), docs.end(), [](const auto& d) { return d.second.color.format.sample == img::SampleType::U16; }))
+        stack.color.format.sample = img::SampleType::U16;
+    const auto host = stack.color.format.plainRgb8() ? nullptr : std::make_shared<const img::DocumentColor>(stack.color);
     for (auto it = docs.rbegin(); it != docs.rend(); ++it) {
         const img::Document& d = it->second;
-        std::vector<uint8_t> pixels(size_t(d.width()) * size_t(d.height()) * 4);
-        d.composite(d.bounds(), pixels.data(), std::ptrdiff_t(d.width()) * 4);
         const int i = stack.addLayer(it->first.toStdString());
-        stack.layer(i).pixels.writeRect({0, 0, d.width(), d.height()}, pixels.data(), std::ptrdiff_t(d.width()) * 4);
+        stack.layer(i).pixels = img::flattenedFor(d, host);
     }
     stack.setActive(stack.layerCount() - 1);
     if (align && stack.layerCount() > 1) {

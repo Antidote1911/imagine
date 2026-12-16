@@ -43,6 +43,8 @@ struct FilterExact {
     // Réglée avec Rgb, elle remplace fn : px en RVB du document, sans black
     std::function<void(FloatImage& px, FloatImage& black, const DocumentColor& c, int w, int h, int x0, int y0)> together;
     std::optional<ColorMode> viaRgb{}; // le mode où il se calcule en RVB malgré samples
+    // Réglée, elle remplace fn : les couches du document (RVB et alpha avec Rgb) entrelacées, alpha en dernier, format le leur
+    std::function<void(std::vector<float>& px, PixelFormat format, int w, int h, int x0, int y0)> native{};
 };
 // Un filtre qui traite chaque couche seule : fn(px, w, h, x0, y0, first), first le numéro de la première des trois couches de
 // px (0, ou 3 pour l'encre noire). light : en CMJN, il reçoit la clarté (1 − encre), comme en RVB
@@ -58,6 +60,10 @@ std::vector<float> filterLuma(const FloatImage& px, const FloatImage& black, con
 Rect applyFilter(Plane& layer, const Rect& docBounds, const Mask& selection, bool keepAlpha,
                  const std::function<void(FloatImage& px, int w, int h, int x0, int y0)>& fn, bool skipUnchanged = false,
                  FilterReach reach = FilterReach::Canvas, const FilterExact& exact = {});
+
+// Un filtre sur un masque ou une couche alpha, à sa profondeur : native reçoit une seule couche (format.coverage)
+Rect applyCoverageFilter(Plane& mask, const Rect& docBounds, const Mask& selection,
+                         const std::function<void(std::vector<float>& px, PixelFormat format, int w, int h, int x0, int y0)>& native);
 
 // Noyau du flou gaussien de rayon radius (son écart type) : en dessous de 1, la largeur est choisie pour que
 // la variance soit exactement radius² (PhotoCraft, gaussian_blur_kernel)

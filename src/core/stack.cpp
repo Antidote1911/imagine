@@ -33,7 +33,7 @@ float entropy(const std::vector<float>& v)
 
 } // namespace
 
-float stackValue(std::vector<float>& v, StackStat s)
+float stackValue(std::vector<float>& v, StackStat s, bool real)
 {
     if (v.empty()) return 0;
     const float n = static_cast<float>(v.size());
@@ -53,13 +53,31 @@ float stackValue(std::vector<float>& v, StackStat s)
         if (k % 2) return mid;
         return (*std::max_element(v.begin(), v.begin() + static_cast<std::ptrdiff_t>(k / 2)) + mid) / 2;
     }
-    case StackStat::Entropy: return v.size() < 2 ? 0.0f : encoded(entropy(v));
+    case StackStat::Entropy: return v.size() < 2 ? 0.0f : real ? entropy(v) / std::log2(n) : encoded(entropy(v));
     default: break;
     }
     if (s == StackStat::Mean) {
         float sum = 0;
         for (float x : v) sum += x;
         return sum / n;
+    }
+    if (real) {
+        double mean = 0;
+        for (float x : v) mean += x;
+        mean /= n;
+        const auto m = [&](int k) {
+            double sum = 0;
+            for (float x : v) sum += std::pow(x - mean, k);
+            return sum / n;
+        };
+        const double var = m(2), sd = std::sqrt(var);
+        switch (s) {
+        case StackStat::Variance: return static_cast<float>(var);
+        case StackStat::StandardDeviation: return static_cast<float>(sd);
+        case StackStat::Skewness: return sd < 1e-6 ? 0.5f : static_cast<float>(std::clamp(m(3) / (var * sd) / 4 + 0.5, 0.0, 1.0));
+        case StackStat::Kurtosis: return var < 1e-12 ? 0.0f : static_cast<float>(std::clamp(m(4) / (var * var) / 10, 0.0, 1.0));
+        default: return 0;
+        }
     }
     // Statistiques d'échantillon (diviseur n − 1) ; rien avec un seul échantillon ou un écart qui n'est qu'un arrondi
     const auto [lo, hi] = std::minmax_element(v.begin(), v.end());
@@ -102,6 +120,27 @@ std::vector<uint8_t> stackCombine(const std::vector<std::vector<uint8_t>>& frame
             for (int c = 0; c < 3; ++c)
                 out[i * 4 + static_cast<size_t>(c)] = static_cast<uint8_t>(std::lround(std::clamp(stackValue(samples[static_cast<size_t>(c)], stat), 0.0f, 1.0f) * 255.0f));
             out[i * 4 + 3] = 255;
+        }
+    });
+    return out;
+}
+
+std::vector<float> stackCombine(const std::vector<std::vector<float>>& frames, size_t pixels, StackStat stat, bool real)
+{
+    std::vector<float> out(pixels * 4, 0.f);
+    constexpr size_t kChunk = 4096;
+    parallelFor((pixels + kChunk - 1) / kChunk, [&](size_t chunk) {
+        std::array<std::vector<float>, 3> samples;
+        for (auto& s : samples) s.reserve(frames.size());
+        const size_t end = std::min(pixels, (chunk + 1) * kChunk);
+        for (size_t i = chunk * kChunk; i < end; ++i) {
+            for (auto& s : samples) s.clear();
+            for (const auto& f : frames)
+                if (f[i * 4 + 3] > 0)
+                    for (size_t c = 0; c < 3; ++c) samples[c].push_back(f[i * 4 + c]);
+            if (samples[0].empty()) continue;
+            for (size_t c = 0; c < 3; ++c) out[i * 4 + c] = stackValue(samples[c], stat, real);
+            out[i * 4 + 3] = 1;
         }
     });
     return out;

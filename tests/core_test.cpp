@@ -8638,6 +8638,75 @@ static void testExactPatterns()
 
 // Le même motif dans un calque de remplissage et une incrustation : ses valeurs arrivent au document, et reviennent des
 // fichiers .imagine et PSD
+// Objets dynamiques : le contenu garde le format du document, et ses pixels y reviennent sans passer par 8 bits
+static void testExactSmartObjects()
+{
+    const PixelFormat rgb16{ColorMode::Rgb, SampleType::U16}, rgb32{ColorMode::Rgb, SampleType::F32}, cmyk{ColorMode::Cmyk, SampleType::U16};
+    const PixelFormat lab{ColorMode::Lab, SampleType::U16}, gray{ColorMode::Grayscale, SampleType::U16}, ink8{ColorMode::Cmyk, SampleType::U8};
+    for (const PixelFormat f : {rgb16, rgb32, cmyk, lab, gray, ink8}) {
+        std::vector<float> v{.1234f, .2345f, .3456f, .4567f};
+        v.resize(static_cast<size_t>(f.colors()));
+        v.push_back(1);
+        Document d = exactDocument(f, {v}, 12, 10);
+        const DocumentColor color = d.color;
+        const std::array<float, 5> want = exactAt(d.layer(0), color, 5, 5);
+        const auto is = [&](const Document& o, int x, int y) {
+            const std::array<float, 5> px = exactAt(o.layer(0), o.color, x, y);
+            bool ok = true;
+            for (size_t c = 0; c < v.size(); ++c) ok = ok && near(px[c], want[c]);
+            return ok;
+        };
+        CHECK(convertToSmartObject(d));
+        CHECK(d.layer(0).smart && d.layer(0).smart->contents->color == color);
+        CHECK(is(d, 5, 5));
+        // Recalculé, puis en calques
+        renderSmartObject(d.layer(0));
+        CHECK(is(d, 5, 5) && is(d, 11, 9));
+        Document back = d;
+        CHECK(convertSmartToLayers(back, 0) >= 0);
+        CHECK(is(back, 5, 5));
+        // Placé dans un document RVB 8 bits, puis RVB 16 bits : converti, au format de celui-ci
+        const std::shared_ptr<const Document> inner = d.layer(0).smart->contents;
+        Document plain(12, 10);
+        plain.addLayer("o");
+        plain.layer(0) = smartLayerFromDocument(*inner, "o", "o.imagine", {}, {}, 0, &plain.color);
+        CHECK(!plain.layer(0).pixels.color() && plain.layer(0).pixelAt(5, 5).a == 255);
+        Document deep(12, 10);
+        deep.color.format = rgb16;
+        deep.addLayer("o");
+        deep.layer(0) = smartLayerFromDocument(*inner, "o", "o.imagine", {}, {}, 0, &deep.color);
+        CHECK(deep.layer(0).pixels.color() && *deep.layer(0).pixels.color() == deep.color);
+        const std::array<float, 5> shown = exactAt(deep.layer(0), deep.color, 5, 5);
+        const Rgba8 p = plain.layer(0).pixelAt(5, 5);
+        CHECK(near(shown[0], p.r / 255.f, .006f) && near(shown[1], p.g / 255.f, .006f) && near(shown[2], p.b / 255.f, .006f));
+        CHECK(convertSmartToLayers(deep, 0) >= 0); // le calque du contenu prend le format du document
+        const std::array<float, 5> out = exactAt(deep.layer(0), deep.color, 5, 5);
+        CHECK(near(out[0], shown[0], 1e-3f) && near(out[1], shown[1], 1e-3f) && near(out[2], shown[2], 1e-3f));
+    }
+}
+
+// Modes d'empilement hors du RVB 8 bits
+static void testExactStacks()
+{
+    for (const SampleType s : {SampleType::U16, SampleType::F32}) {
+        Document d = exactDocument({ColorMode::Rgb, s}, {{.1f, .2f, .3f, 1}, {.1003f, .4f, .9f, 1}}, 6, 6);
+        d.setLayerSelected(0, true), d.setLayerSelected(1, true);
+        CHECK(convertToSmartObject(d) && d.layerCount() == 1);
+        SmartObject sm = *d.layer(0).smart;
+        sm.stackMode = StackStat::Mean;
+        d.layer(0).smart = std::make_shared<const SmartObject>(sm);
+        renderSmartObject(d.layer(0));
+        const std::array<float, 5> px = exactAt(d.layer(0), d.color, 3, 3);
+        CHECK(near(px[0], .10015f) && near(px[1], .3f) && near(px[2], .6f) && px[3] == 1);
+    }
+    // Les statistiques d'un document 32 bits (population, sans codage)
+    const auto v = [](std::vector<float> x, StackStat s) { return stackValue(x, s, true); };
+    CHECK(near(v({0, 2}, StackStat::Variance), 1) && near(v({0, 4}, StackStat::StandardDeviation), 2));
+    CHECK(near(v({1, 2, 3}, StackStat::Skewness), .5f) && near(v({1, 1}, StackStat::Skewness), .5f));
+    CHECK(near(v({0, 2}, StackStat::Kurtosis), .1f) && v({1, 1}, StackStat::Kurtosis) == 0);
+    CHECK(near(v({2, 5}, StackStat::Summation), 7));
+}
+
 static void testExactPatternLayers()
 {
     const PixelFormat rgb16{ColorMode::Rgb, SampleType::U16}, rgb32{ColorMode::Rgb, SampleType::F32}, cmyk{ColorMode::Cmyk, SampleType::U16};
@@ -10485,6 +10554,24 @@ static void testPlugins()
             p[2] = (x % 5) / 4.0f;
             p[3] = (x + y) % 9 == 0 ? 0.0f : 0.25f + 0.75f * ((x % 4) / 3.0f);
         }
+    // Les couches mêmes du document (PhotoCraft) : encres, gris, Lab, 16 et 32 bits ; un masque n'en a qu'une
+    {
+        const img::json::Value none;
+        for (const PixelFormat f : {PixelFormat{ColorMode::Cmyk, SampleType::U16}, PixelFormat{ColorMode::Grayscale, SampleType::U8},
+                                    PixelFormat{ColorMode::Lab, SampleType::F32}, PixelFormat{ColorMode::Rgb, SampleType::F32}}) {
+            const auto n = static_cast<size_t>(f.channels());
+            std::vector<float> in(static_cast<size_t>(300 * 20) * n, .1234f);
+            for (size_t i = n - 1; i < in.size(); i += n) in[i] = .5f; // l'alpha reste
+            in[0] = 2.5f; // au-dessus du blanc : gardé en 32 bits
+            CHECK(invert->apply(in, 300, 20, 0, 0, 300, 20, none, &e, nullptr, nullptr, 4, f));
+            bool right = in[0] == (f.sample == SampleType::F32 ? -1.5f : 0.f);
+            for (size_t i = n; i < in.size(); ++i) right = right && near(in[i], i % n == n - 1 ? .5f : .8766f);
+            CHECK(right);
+        }
+        std::vector<float> one(300 * 20, .1234f);
+        CHECK(invert->apply(one, 300, 20, 0, 0, 300, 20, none, &e, nullptr, nullptr, 4, {ColorMode::Grayscale, SampleType::U16, true}));
+        CHECK(near(one.front(), .8766f) && near(one.back(), .8766f));
+    }
     img::FloatImage out = px;
     CHECK(invert->apply(out, w, h, 0, 0, w, h, img::json::Value(), &e));
     bool same = true;
@@ -13778,6 +13865,8 @@ int main()
     testExactClipMatteSeams();
     testExactPatterns();
     testExactPatternLayers();
+    testExactSmartObjects();
+    testExactStacks();
     testDisplace();
     testHistoryAmend();
     testPaths();

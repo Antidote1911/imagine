@@ -59,7 +59,7 @@
 "dl_src":["Build it from source","Compiler depuis les sources"],
 "know_h":["Good to know before you start","Bon à savoir avant de commencer"],
 "k1":["Photoshop files (PSD) open and save with their layers. This is new: keep a copy of your originals. Camera RAW files cannot be opened yet.","Les fichiers Photoshop (PSD) s'ouvrent et s'enregistrent avec leurs calques. C'est récent : gardez une copie de vos originaux. Les fichiers RAW des appareils photo ne s'ouvrent pas encore."],
-"k2":["CMYK, Lab, 16-bit and 32-bit images can be edited. Some filters and retouching tools still compute in 8 bits.","Les images CMJN, Lab, 16 et 32 bits se modifient. Certains filtres et outils de retouche calculent encore en 8 bits."],
+"k2":["CMYK, Lab, 16-bit and 32-bit images can be edited. Only Filter Factory filters still compute in 8 bits.","Les images CMJN, Lab, 16 et 32 bits se modifient. Seuls les filtres Filter Factory calculent encore en 8 bits."],
 "k3":["It opens PNG, JPEG, WebP, TIFF, BMP, GIF and PDF. Your layers are kept in the .imagine format.","Il ouvre PNG, JPEG, WebP, TIFF, BMP, GIF et PDF. Vos calques sont gardés dans le format .imagine."],
 "foot":["Free software, under the MIT or Apache 2.0 license.","Logiciel libre, sous licence MIT ou Apache 2.0."],
 "foot_tm":["Photoshop is a trademark of Adobe. Imagine is not affiliated with Adobe.","Photoshop est une marque d'Adobe. Imagine n'est pas lié à Adobe."],

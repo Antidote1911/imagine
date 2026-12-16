@@ -71,8 +71,11 @@ struct SmartObject {
 
 // Les pixels du contenu (sa zone de travail, l'origine en (0, 0)), ou leur combinaison par le mode d'empilement ;
 // gardés en cache pour les rendus suivants
-Layer smartContentsImage(const SmartObject& sm);
-// Recalcule les pixels du calque depuis son contenu et son placement (le décalage entier depuis le dernier rendu
+// host : le format du document qui porte l'objet (nullptr : RVB 8 bits) ; l'image y est convertie
+Layer smartContentsImage(const SmartObject& sm, const std::shared_ptr<const DocumentColor>& host = nullptr);
+// L'image d'un document entier, au format host
+TileBuffer flattenedFor(const Document& doc, const std::shared_ptr<const DocumentColor>& host);
+// Recalcule les pixels du calque, au format que porte leur tampon, depuis son contenu et son placement (le décalage entier depuis le dernier rendu
 // est ajouté au placement)
 void renderSmartObject(Layer& l);
 // Ajoute une transformation au placement et refait le rendu ; faux si le calque n'est pas un objet dynamique
@@ -114,9 +117,9 @@ bool convertSelectedSmartToLayers(Document& doc, bool keepFilters, int* discarde
 // est étiré au cadre de l'ancien, qui garde sa position, sa rotation et sa taille). Rend le nombre d'occurrences changées.
 int replaceSmartContents(Document& doc, uint64_t contentsId, std::shared_ptr<const Document> c, bool keepPlacement = true);
 // Un objet dynamique du document entier contents (Ouvrir en tant qu'objet dynamique, Importer et incorporer), nommé
-// name, placé par placement (identité : à 100 %, en (0, 0)) ; linkedPath : objet lié à ce fichier
+// name, pour un document au format host (nullptr : RVB 8 bits), placé par placement (identité : à 100 %, en (0, 0)) ; linkedPath : objet lié à ce fichier
 Layer smartLayerFromDocument(Document contents, const std::string& name, const std::string& fileName, const Homography& placement = {},
-                             const std::string& linkedPath = {}, int64_t linkedStamp = 0);
+                             const std::string& linkedPath = {}, int64_t linkedStamp = 0, const DocumentColor* host = nullptr);
 // Les objets dynamiques liés au fichier path reprennent le contenu c, lu à la date stamp
 int relinkSmartObjects(Document& doc, const std::string& path, std::shared_ptr<const Document> c, int64_t stamp = 0);
 

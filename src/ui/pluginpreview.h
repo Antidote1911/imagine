@@ -105,6 +105,11 @@ private:
     std::vector<uint8_t> ffInput_;
     img::Rect ffRect_;
     int planes_ = 4;
+    // Document qui n'est pas en RVB 8 bits : le module reçoit ses couches. Niveau 0 lu dans target_, les suivants dans
+    // exact_ (couches entrelacées, alpha non prémultiplié)
+    std::shared_ptr<const img::DocumentColor> color_;
+    img::Plane target_;
+    std::vector<std::vector<float>> exact_;
 
     double scale_ = 1; // pixels de la vue par pixel du document
     QPointF origin_;

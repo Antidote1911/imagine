@@ -1,5 +1,8 @@
 #include "textrender.h"
 
+#include "core/nativepixels.h"
+#include "core/paintnative.h"
+#include "core/parallel.h"
 #include "core/warp.h"
 
 #include <QFontDatabase>
@@ -808,11 +811,29 @@ void applyCoverage(QImage& im, img::TextContent::AntiAlias mode)
     }
 }
 
-// Rendu de t sur une image qui couvre ses pixels dans le document ; origin : son coin
-QImage renderText(const img::TextContent& t, QPoint& origin, const QColor* color = nullptr)
+// La même chose sur une image 16 bits par couche
+void applyCoverage16(QImage& im, img::TextContent::AntiAlias mode)
+{
+    using AA = img::TextContent::AntiAlias;
+    if (mode == AA::None || mode == AA::Smooth) return;
+    const double gamma = mode == AA::Strong ? 0.55 : mode == AA::Crisp ? 1.35 : 2.2;
+    for (int y = 0; y < im.height(); ++y) {
+        auto* p = reinterpret_cast<quint16*>(im.scanLine(y));
+        for (int x = 0; x < im.width(); ++x, p += 4) {
+            if (p[3] == 0 || p[3] == 65535) continue;
+            const double k = std::pow(p[3] / 65535.0, gamma - 1);
+            for (int c = 0; c < 4; ++c) p[c] = static_cast<quint16>(std::clamp(std::lround(p[c] * k), 0L, 65535L));
+        }
+    }
+}
+
+// Rendu de t sur une image qui couvre ses pixels dans le document ; origin : son coin ; deep : 16 bits par couche
+QImage renderText(const img::TextContent& t, QPoint& origin, const QColor* color = nullptr, bool deep = false)
 {
     const auto info = layoutText(t);
     if (info->text.isEmpty() || vanished(*info)) return {};
+    const QImage::Format format = deep ? QImage::Format_RGBA64_Premultiplied : QImage::Format_RGBA8888_Premultiplied;
+    const auto shape = [&](QImage& im) { deep ? applyCoverage16(im, t.antialias) : applyCoverage(im, t.antialias); };
     const QTransform m = matrixOf(t);
     if (const auto w = textWarp(t, *info)) {
         // Texte déformé : les contours des caractères déformés, remplis
@@ -837,7 +858,7 @@ QImage renderText(const img::TextContent& t, QPoint& origin, const QColor* color
         });
         const QRect area = m.mapRect(extent.adjusted(-2 - bold, -2 - bold, 2 + bold, 2 + bold)).toAlignedRect();
         if (area.isEmpty() || static_cast<qint64>(area.width()) * area.height() > 400'000'000LL) return {};
-        QImage im(area.size(), QImage::Format_RGBA8888_Premultiplied);
+        QImage im(area.size(), format);
         im.fill(Qt::transparent);
         QPainter p(&im);
         p.setRenderHint(QPainter::Antialiasing, t.antialias != img::TextContent::AntiAlias::None);
@@ -849,7 +870,7 @@ QImage renderText(const img::TextContent& t, QPoint& origin, const QColor* color
         }
         paintWarpedEmoji(p, *info, *w);
         p.end();
-        applyCoverage(im, t.antialias);
+        shape(im);
         origin = area.topLeft();
         return im;
     }
@@ -858,7 +879,7 @@ QImage renderText(const img::TextContent& t, QPoint& origin, const QColor* color
     const QRectF ink = info->bounds.adjusted(-size * 0.5, -size * 0.25, size * 0.5, size * 0.25);
     const QRect area = m.mapRect(ink).toAlignedRect();
     if (area.isEmpty() || static_cast<qint64>(area.width()) * area.height() > 400'000'000LL) return {};
-    QImage im(area.size(), QImage::Format_RGBA8888_Premultiplied);
+    QImage im(area.size(), format);
     im.setDotsPerMeterX(2835);
     im.setDotsPerMeterY(2835);
     im.fill(Qt::transparent);
@@ -866,9 +887,48 @@ QImage renderText(const img::TextContent& t, QPoint& origin, const QColor* color
     p.setTransform(m * QTransform::fromTranslate(-area.x(), -area.y()));
     paintText(p, t, *info, color);
     p.end();
-    applyCoverage(im, t.antialias);
+    shape(im);
     origin = area.topLeft();
     return im;
+}
+
+// Les pixels du texte dans le format du document : la couverture que Qt a peinte, dans la couleur exacte du caractère
+// (PhotoCraft) ; un mélange de deux couleurs et les emoji gardent les 16 bits de l'image
+void writeText(img::Layer& layer, const img::DocumentColor& c, const QImage& im, QPoint origin)
+{
+    std::vector<std::array<float, 3>> colors{layer.text->color};
+    for (const img::CharRun& r : layer.text->runs)
+        if (std::find(colors.begin(), colors.end(), r.style.color) == colors.end()) colors.push_back(r.style.color);
+    std::vector<img::PaintColor> inks;
+    for (const auto& k : colors) inks.push_back(img::PaintColor::fromSrgb(c, {k[0], k[1], k[2], 1}));
+    const auto n = static_cast<size_t>(c.format.channels());
+    const int w = im.width();
+    std::vector<float> px;
+    for (int top = 0; top < im.height(); top += img::kTile) {
+        const int rows = std::min(img::kTile, im.height() - top);
+        px.assign(static_cast<size_t>(w) * static_cast<size_t>(rows) * n, 0.f);
+        img::parallelFor(static_cast<size_t>(rows), [&](size_t row) {
+            const auto* p = reinterpret_cast<const quint16*>(im.constScanLine(top + static_cast<int>(row)));
+            float* out = &px[row * static_cast<size_t>(w) * n];
+            for (int x = 0; x < w; ++x, p += 4, out += n) {
+                if (!p[3]) continue;
+                const float a = p[3], slack = 400 / a + 1e-3f; // Qt prémultiplie les lettres en 8 bits : son arrondi
+                const std::array<float, 3> v{std::min(p[0] / a, 1.f), std::min(p[1] / a, 1.f), std::min(p[2] / a, 1.f)};
+                size_t best = 0;
+                float off = 2;
+                for (size_t k = 0; k < colors.size(); ++k) {
+                    float d = 0;
+                    for (size_t i = 0; i < 3; ++i) d = std::max(d, std::abs(v[i] - colors[k][i]));
+                    if (d < off) off = d, best = k;
+                }
+                if (off <= slack) std::copy_n(inks[best].native.begin(), n, out);
+                else std::copy_n(img::PaintColor::fromSrgb(c, {v[0], v[1], v[2], 1}).native.begin(), n, out);
+                out[n - 1] = a / 65535.f;
+            }
+        });
+        img::writeNative(layer.pixels, c, {origin.x(), origin.y() + top, w, rows}, px.data());
+    }
+    layer.pixels.pruneEmpty();
 }
 
 } // namespace
@@ -876,11 +936,14 @@ QImage renderText(const img::TextContent& t, QPoint& origin, const QColor* color
 void renderTextLayer(img::Layer& layer)
 {
     if (!layer.text) return;
+    const std::shared_ptr<const img::DocumentColor> c = layer.pixels.color();
     layer.pixels = img::TileBuffer();
+    layer.pixels.setColor(c);
     layer.x = layer.y = 0;
     QPoint o;
-    const QImage im = renderText(*layer.text, o);
+    const QImage im = renderText(*layer.text, o, nullptr, c != nullptr);
     if (im.isNull()) return;
+    if (c) return writeText(layer, *c, im, o);
     layer.pixels.writeRect({o.x(), o.y(), im.width(), im.height()}, im.constBits(), im.bytesPerLine());
     layer.pixels.pruneEmpty();
 }

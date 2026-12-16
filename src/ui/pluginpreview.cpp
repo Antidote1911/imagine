@@ -38,6 +38,32 @@ QImage halved(const QImage& in)
     return out;
 }
 
+// La même moyenne sur les couches d'un document (n par pixel, alpha en dernier, non prémultiplié) ; read(y, rangée) lit une
+// rangée de l'image w × h
+template <class Read> std::vector<float> halvedNative(int w, int h, size_t n, const Read& read)
+{
+    const int ow = (w + 1) / 2, oh = (h + 1) / 2;
+    std::vector<float> out(static_cast<size_t>(ow) * static_cast<size_t>(oh) * n);
+    img::parallelFor(static_cast<size_t>(oh), [&](size_t row) {
+        std::vector<float> two(static_cast<size_t>(w) * n * 2);
+        const int y = static_cast<int>(row) * 2;
+        float* const second = &two[static_cast<size_t>(w) * n];
+        read(y, two.data());
+        read(std::min(y + 1, h - 1), second);
+        float* o = &out[row * static_cast<size_t>(ow) * n];
+        for (int x = 0; x < ow; ++x, o += n) {
+            const size_t l = static_cast<size_t>(2 * x) * n, r = static_cast<size_t>(std::min(2 * x + 1, w - 1)) * n;
+            for (const float* p : {&two[l], &two[r], second + l, second + r}) {
+                for (size_t c = 0; c + 1 < n; ++c) o[c] += p[c] * p[n - 1];
+                o[n - 1] += p[n - 1];
+            }
+            for (size_t c = 0; c + 1 < n; ++c) o[c] = o[n - 1] > 0 ? o[c] / o[n - 1] : 0;
+            o[n - 1] /= 4;
+        }
+    });
+    return out;
+}
+
 img::Rect intersect(const img::Rect& a, const img::Rect& b)
 {
     const int x0 = std::max(a.x, b.x), y0 = std::max(a.y, b.y), x1 = std::min(a.right(), b.right()), y1 = std::min(a.bottom(), b.bottom());
@@ -59,8 +85,10 @@ PluginPreview::PluginPreview(Session* session, std::shared_ptr<img::plugin::Plug
     const img::Plane* target = session->paintTarget();
     QImage full(bounds_.w, bounds_.h, QImage::Format_RGBA8888_Premultiplied);
     target->pixels.readRect(bounds_.translated(-target->x, -target->y), full.bits(), full.bytesPerLine());
+    if (plugin_) planes_ = session->filterPlanes();
+    if (plugin_ && !plugin_->filterFactory() && planes_ > 1 && !plugin_->manifest().layerCopy) color_ = target->pixels.color();
+    if (color_) target_.pixels = target->pixels, target_.x = target->x, target_.y = target->y;
     if (plugin_ && plugin_->filterFactory()) {
-        planes_ = session->filterPlanes();
         ffRect_ = {0, 0, bounds_.w, bounds_.h};
         if (!selection_.empty()) ffRect_ = intersect(ffRect_, selection_.bounds().translated(-bounds_.x, -bounds_.y));
         ffInput_.resize(static_cast<size_t>(ffRect_.w) * static_cast<size_t>(ffRect_.h) * 4);
@@ -75,7 +103,17 @@ PluginPreview::PluginPreview(Session* session, std::shared_ptr<img::plugin::Plug
         });
     }
     levels_.push_back(std::move(full));
-    while (std::max(levels_.back().width(), levels_.back().height()) > 256) levels_.push_back(halved(levels_.back()));
+    while (std::max(levels_.back().width(), levels_.back().height()) > 256) {
+        if (color_) {
+            const auto n = static_cast<size_t>(color_->format.channels());
+            const int w = levels_.back().width(), h = levels_.back().height();
+            exact_.push_back(halvedNative(w, h, n, [&](int y, float* row) {
+                if (exact_.empty()) img::readNative(target_.pixels, *color_, {bounds_.x - target_.x, bounds_.y - target_.y + y, w, 1}, row);
+                else std::copy_n(&exact_.back()[static_cast<size_t>(y) * static_cast<size_t>(w) * n], static_cast<size_t>(w) * n, row);
+            }));
+        }
+        levels_.push_back(halved(levels_.back()));
+    }
 
     refine_.setSingleShot(true);
     refine_.setInterval(60);
@@ -345,12 +383,50 @@ PluginPreview::Result PluginPreview::compute(int level, img::Rect area, const im
     } else {
         const img::plugin::Manifest& m = plugin_->manifest();
         context = intersect({area.x - m.overlap, area.y - m.overlap, area.w + 2 * m.overlap, area.h + 2 * m.overlap}, {0, 0, source.width(), source.height()});
-        read();
+        img::PixelFormat format;
+        const size_t count = static_cast<size_t>(context.w) * static_cast<size_t>(context.h);
+        if (color_) {
+            format = color_->format;
+            const auto n = static_cast<size_t>(format.channels()), w = static_cast<size_t>(context.w);
+            px.resize(count * n);
+            if (level == 0) {
+                img::readNative(target_.pixels, *color_, context.translated(bounds_.x - target_.x, bounds_.y - target_.y), px.data());
+            } else {
+                const std::vector<float>& in = exact_[static_cast<size_t>(level) - 1];
+                for (size_t y = 0; y < static_cast<size_t>(context.h); ++y)
+                    std::copy_n(&in[((static_cast<size_t>(context.y) + y) * static_cast<size_t>(source.width()) + static_cast<size_t>(context.x)) * n], w * n, &px[y * w * n]);
+            }
+        } else {
+            read();
+        }
+        if (planes_ == 1) { // masque, couche alpha : une seule couche
+            format = {img::ColorMode::Grayscale, img::SampleType::U8, true};
+            for (size_t i = 0; i < count; ++i) px[i] = px[i * 4];
+            px.resize(count);
+        }
         const double scale = 1.0 / (1 << level);
         clip = area.translated(-context.x, -context.y);
-        if (!plugin_->apply(px, context.w, context.h, context.x, context.y, source.width(), source.height(), m.scaled(params, scale), &e, &clip, &cancel)) {
+        if (!plugin_->apply(px, context.w, context.h, context.x, context.y, source.width(), source.height(), m.scaled(params, scale), &e, &clip, &cancel, 4, format)) {
             out.error = e;
             return out;
+        }
+        if (color_ || planes_ == 1) { // montré en RVB
+            const img::FloatImage in = std::move(px);
+            px.assign(count * 4, 1.f);
+            const size_t n = in.size() / std::max<size_t>(1, count);
+            img::parallelFor(static_cast<size_t>(context.h), [&](size_t y) {
+                for (size_t i = y * static_cast<size_t>(context.w), end = i + static_cast<size_t>(context.w); i < end; ++i) {
+                    float* o = &px[i * 4];
+                    if (!color_) {
+                        std::fill_n(o, 3, in[i]);
+                        continue;
+                    }
+                    const img::Rgba8 p = img::proxyPixel(*color_, &in[i * n]);
+                    const float v[3] = {float(p.r), float(p.g), float(p.b)};
+                    for (size_t c = 0; c < 3; ++c) o[c] = p.a ? std::min(1.f, v[c] / float(p.a)) : 0.f;
+                    o[3] = p.a / 255.f;
+                }
+            });
         }
     }
     // Comme img::applyFilter : alpha gardé si la transparence est verrouillée, résultat dosé par la sélection

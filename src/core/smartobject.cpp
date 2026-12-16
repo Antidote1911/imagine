@@ -1,10 +1,12 @@
 #include "smartobject.h"
 
+#include "colormanage.h"
 #include "fill.h"
 #include "geometry.h"
 #include "nativepixels.h"
 #include "paintnative.h"
 #include "parallel.h"
+#include "pixelsource.h"
 #include "projection.h"
 #include "transform.h"
 
@@ -87,12 +89,45 @@ SmartObject folded(const Layer& l)
     return sm;
 }
 
+// Les valeurs d'un document de ce format sont son image même ; une bichromie ou une image multicouche se montre par ses encres
+bool keepsExact(const DocumentColor& c)
+{
+    const ColorMode m = c.format.mode;
+    return !c.format.plainRgb8() && (m == ColorMode::Rgb || m == ColorMode::Cmyk || m == ColorMode::Lab || m == ColorMode::Grayscale);
+}
+
+// L'image du contenu (au format from) dans celui du document qui porte l'objet (PhotoCraft, convert_source) : les mêmes
+// valeurs dans le même format ; vers le gris, par les profils ; ailleurs, les formules sans profil
+void toHost(TileBuffer& b, const DocumentColor& from, const std::shared_ptr<const DocumentColor>& host)
+{
+    static const DocumentColor plain;
+    const DocumentColor& to = host ? *host : plain;
+    if (!(from.format == to.format) || (from.format.mode == ColorMode::Cmyk && from.cmyk != to.cmyk)) {
+        if (from.format == to.format) { // mêmes encres, montrées par un autre profil
+            TileBuffer same;
+            same.setColor(host);
+            for (const auto& [key, t] : b.tiles()) same.setTile(tileKeyX(key), tileKeyY(key), tileFromNative(std::make_shared<NativePixels>(*nativeOf(t.get(), from)), to));
+            b = std::move(same);
+        } else {
+            std::shared_ptr<const ColorTransform> t;
+            if (to.format.mode == ColorMode::Grayscale && from.format.mode != ColorMode::Grayscale && !linearLight(from.format) && !linearLight(to.format))
+                t = ColorTransform::make(documentProfile(from), workingProfile(ColorMode::Grayscale));
+            convertNative(b, from, to, t.get());
+        }
+    }
+    b.setColor(to.format.plainRgb8() ? nullptr : host);
+}
+
 // Pixels de tout le document doc, en un calque (origine (0, 0))
 Layer compositeLayer(const Document& doc)
 {
     Layer out;
     const Rect b = doc.bounds();
     if (b.empty()) return out;
+    if (keepsExact(doc.color)) {
+        out.pixels = mergedPlane(doc).pixels;
+        return out;
+    }
     // Par bandes de la hauteur d'une tuile : la mémoire reste bornée
     std::vector<uint8_t> band(static_cast<size_t>(b.w) * kTile * 4);
     for (int y0 = 0; y0 < b.h; y0 += kTile) {
@@ -104,7 +139,8 @@ Layer compositeLayer(const Document& doc)
 }
 
 // Mode d'empilement : chaque bloc du niveau supérieur (ou de l'unique groupe) rendu seul, puis combinés
-Layer stackLayer(const Document& doc, StackStat stat)
+// host : format du document qui porte l'objet, s'il n'est pas en RVB 8 bits ; from reçoit le format du résultat
+Layer stackLayer(const Document& doc, StackStat stat, const DocumentColor* host, DocumentColor& from)
 {
     std::vector<int> tops = doc.childrenOf(-1);
     int parentGroup = -1;
@@ -114,7 +150,11 @@ Layer stackLayer(const Document& doc, StackStat stat)
     }
     const int w = doc.width(), h = doc.height();
     const size_t pixels = static_cast<size_t>(w) * static_cast<size_t>(h);
+    // En 8 bits de bout en bout, sinon en flottant dans les couleurs du contenu
+    const bool exact = keepsExact(doc.color), deep = exact || host;
+    from = exact ? doc.color : DocumentColor{};
     std::vector<std::vector<uint8_t>> frames;
+    std::vector<std::vector<float>> values;
     for (int t : tops) {
         const int s = doc.subtreeStart(t);
         std::vector<Layer> block(doc.layers().begin() + s, doc.layers().begin() + t + 1);
@@ -122,11 +162,41 @@ Layer stackLayer(const Document& doc, StackStat stat)
         for (Layer& l : block) l.depth -= base;
         Document one = doc;
         one.restore(std::move(block), t - s);
+        if (exact) {
+            std::vector<float> v(pixels * 4);
+            one.compositeNative(one.bounds(), v.data());
+            values.push_back(std::move(v));
+            continue;
+        }
         std::vector<uint8_t> px(pixels * 4);
         one.composite(one.bounds(), px.data(), static_cast<std::ptrdiff_t>(w) * 4);
+        if (deep) {
+            std::vector<float> v(px.size());
+            for (size_t i = 0; i < v.size(); i += 4) {
+                const float a = px[i + 3];
+                for (size_t c = 0; c < 3 && a > 0; ++c) v[i + c] = std::min(px[i + c] / a, 1.f);
+                v[i + 3] = a / 255.f;
+            }
+            values.push_back(std::move(v));
+            continue;
+        }
         frames.push_back(std::move(px));
     }
     Layer out;
+    if (deep) {
+        if (values.empty()) return out;
+        const std::vector<float> v = stackCombine(values, pixels, stat, host && host->format.sample == SampleType::F32);
+        if (!exact) from.format.sample = SampleType::U16; // une moyenne d'images 8 bits ne l'est plus
+        const auto n = static_cast<size_t>(from.format.channels());
+        std::vector<float> px(pixels * n);
+        for (size_t i = 0; i < pixels; ++i) {
+            const PaintColor c = PaintColor::of(from, {v[i * 4], v[i * 4 + 1], v[i * 4 + 2], v[i * 4 + 3]});
+            std::copy_n(c.native.begin(), n, &px[i * n]);
+        }
+        out.pixels.setColor(std::make_shared<const DocumentColor>(from));
+        writeNative(out.pixels, from, {0, 0, w, h}, px.data());
+        return out;
+    }
     if (frames.empty()) return out;
     const std::vector<uint8_t> combined = stackCombine(frames, pixels, stat);
     out.pixels.writeRect({0, 0, w, h}, combined.data(), static_cast<std::ptrdiff_t>(w) * 4);
@@ -136,6 +206,7 @@ Layer stackLayer(const Document& doc, StackStat stat)
 struct CacheEntry {
     std::weak_ptr<const Document> contents;
     std::optional<StackStat> stack;
+    std::shared_ptr<const DocumentColor> host;
     Layer image;
 };
 std::mutex cacheMutex;
@@ -206,23 +277,33 @@ void transformWhole(Layer& l, const Homography& h, const Rect& canvas)
 
 } // namespace
 
-Layer smartContentsImage(const SmartObject& sm)
+TileBuffer flattenedFor(const Document& doc, const std::shared_ptr<const DocumentColor>& host)
+{
+    Layer image = compositeLayer(doc);
+    toHost(image.pixels, keepsExact(doc.color) ? doc.color : DocumentColor{}, host);
+    return std::move(image.pixels);
+}
+
+Layer smartContentsImage(const SmartObject& sm, const std::shared_ptr<const DocumentColor>& host)
 {
     if (!sm.contents) return {};
+    const auto sameHost = [&host](const std::shared_ptr<const DocumentColor>& o) { return o == host || (o && host && *o == *host); };
     {
         const std::lock_guard lock(cacheMutex);
         for (auto it = cache.begin(); it != cache.end(); ++it)
-            if (it->contents.lock() == sm.contents && it->stack == sm.stackMode) {
+            if (it->contents.lock() == sm.contents && it->stack == sm.stackMode && sameHost(it->host)) {
                 CacheEntry e = std::move(*it);
                 cache.erase(it);
                 cache.push_back(std::move(e));
                 return cache.back().image;
             }
     }
-    Layer image = sm.stackMode ? stackLayer(*sm.contents, *sm.stackMode) : compositeLayer(*sm.contents);
+    DocumentColor from = keepsExact(sm.contents->color) ? sm.contents->color : DocumentColor{};
+    Layer image = sm.stackMode ? stackLayer(*sm.contents, *sm.stackMode, host.get(), from) : compositeLayer(*sm.contents);
+    toHost(image.pixels, from, host);
     const std::lock_guard lock(cacheMutex);
     std::erase_if(cache, [](const CacheEntry& e) { return e.contents.expired(); });
-    cache.push_back({sm.contents, sm.stackMode, image});
+    cache.push_back({sm.contents, sm.stackMode, host, image});
     if (cache.size() > 16) cache.erase(cache.begin());
     return image;
 }
@@ -231,7 +312,7 @@ void renderSmartObject(Layer& l)
 {
     if (!l.smart) return;
     SmartObject sm = folded(l);
-    Layer cur = smartContentsImage(sm);
+    Layer cur = smartContentsImage(sm, l.pixels.color());
     // Tant que l'image est celle du contenu, ses bords sont ceux de sa zone de travail : opaque jusque-là, elle le reste
     ProjectionOptions canvas;
     if (sm.contents) canvas.source = canvas.canvas = sm.contents->bounds();
@@ -459,6 +540,7 @@ bool convertToSmartObject(Document& doc, const std::string& backgroundName)
         }
     }
     Document sub(doc.width(), doc.height());
+    sub.color = doc.color; // le contenu garde le mode, la profondeur et le profil (PhotoCraft)
     sub.light = doc.light;
     sub.resolution = doc.resolution;
     const int count = static_cast<int>(inner.size());
@@ -500,9 +582,13 @@ bool convertToSmartObject(Document& doc, const std::string& backgroundName)
     out.smart = std::make_shared<const SmartObject>(std::move(sm));
     // Les pixels : l'image déjà calculée, recadrée
     {
-        std::vector<uint8_t> px(static_cast<size_t>(b.w) * static_cast<size_t>(b.h) * 4);
-        image.pixels.readRect(b, px.data(), static_cast<std::ptrdiff_t>(b.w) * 4);
-        out.pixels.writeRect({0, 0, b.w, b.h}, px.data(), static_cast<std::ptrdiff_t>(b.w) * 4);
+        if (image.pixels.color()) {
+            out.pixels = copyPixels(image, b, {}).plane.pixels;
+        } else {
+            std::vector<uint8_t> px(static_cast<size_t>(b.w) * static_cast<size_t>(b.h) * 4);
+            image.pixels.readRect(b, px.data(), static_cast<std::ptrdiff_t>(b.w) * 4);
+            out.pixels.writeRect({0, 0, b.w, b.h}, px.data(), static_cast<std::ptrdiff_t>(b.w) * 4);
+        }
         out.x = x;
         out.y = y;
         SmartObject s = *out.smart;
@@ -561,6 +647,15 @@ int convertSmartToLayers(Document& doc, int i, bool keepFilters, int* discarded)
         for (Layer& l : layers) shiftLayer(l, shift->first, shift->second);
     } else {
         for (Layer& l : layers) transformWhole(l, total, sm.contents->bounds());
+    }
+    // Au format du document, si le contenu en a un autre
+    if (!(sm.contents->color == doc.color)) {
+        const auto host = doc.color.format.plainRgb8() ? nullptr : std::make_shared<const DocumentColor>(doc.color);
+        for (Layer& l : layers) {
+            if (l.pixels.color()) toHost(l.pixels, *l.pixels.color(), host);
+            if (l.mask) fitCoverage(l.mask->pixels, doc.color.format.sample);
+            fitFilterMask(l, doc.color.format.sample);
+        }
     }
     // Un seul calque, sans rien sur l'objet qui agisse sur son image : il prend la place de l'objet ; sinon un groupe
     // du nom de l'objet, qui en garde les propriétés
@@ -630,6 +725,7 @@ int replaceSmartContents(Document& doc, uint64_t contentsId, std::shared_ptr<con
     std::vector<Layer> layers = doc.layers();
     for (Layer& l : layers) {
         if (!l.smart || l.smart->contentsId != contentsId) continue;
+        doc.tagged(l);
         SmartObject sm = folded(l);
         if (!keepPlacement && sm.contents && c->width() > 0 && c->height() > 0 && (sm.contents->width() != c->width() || sm.contents->height() != c->height())) {
             // Le nouveau contenu remplit exactement le cadre de l'ancien (PhotoCraft, fit_map) : une mise à l'échelle
@@ -651,7 +747,7 @@ int replaceSmartContents(Document& doc, uint64_t contentsId, std::shared_ptr<con
 }
 
 Layer smartLayerFromDocument(Document contents, const std::string& name, const std::string& fileName, const Homography& placement,
-                             const std::string& linkedPath, int64_t linkedStamp)
+                             const std::string& linkedPath, int64_t linkedStamp, const DocumentColor* host)
 {
     Layer out;
     out.name = name;
@@ -665,6 +761,7 @@ Layer smartLayerFromDocument(Document contents, const std::string& name, const s
     out.smart = std::make_shared<const SmartObject>(std::move(sm));
     out.x = out.smart->originX;
     out.y = out.smart->originY;
+    if (host && !host->format.plainRgb8()) out.pixels.setColor(std::make_shared<const DocumentColor>(*host));
     renderSmartObject(out);
     return out;
 }
@@ -675,6 +772,7 @@ int relinkSmartObjects(Document& doc, const std::string& path, std::shared_ptr<c
     std::vector<Layer> layers = doc.layers();
     for (Layer& l : layers) {
         if (!l.smart || l.smart->linkedPath != path) continue;
+        doc.tagged(l);
         SmartObject sm = folded(l);
         sm.contents = c;
         sm.linkedStamp = stamp;

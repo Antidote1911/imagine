@@ -103,13 +103,14 @@ public:
     const Limits& limits() const { return limits_; }
 
     // Applique le filtre à px (RVBA non prémultiplié, w × h, coin (x0, y0) dans le document), par bandes en
-    // parallèle ; canvasW × canvasH : taille du document. Les valeurs non finies gardent l'ancienne valeur, tout
-    // est ramené entre 0 et 1 (document 8 bits). En cas d'erreur, px n'est pas modifié. Avec clip (dans px), seule
+    // parallèle ; canvasW × canvasH : taille du document. Les valeurs non finies gardent l'ancienne valeur, les autres
+    // sont ramenées entre 0 et 1 (sauf les couleurs en 32 bits). En cas d'erreur, px n'est pas modifié. Avec clip (dans px), seule
     // cette zone est calculée, le reste sert de contexte. cancel arrête le calcul entre deux bandes (rend faux).
     // planes (Filter Factory) : 1 pour un masque ou une couche, 3 pour un calque sans transparence (arrière-plan), 4
-    // sinon ; X × Y est la taille de px (la zone filtrée : la sélection, ou toute la zone de travail).
+    // sinon ; format (WebAssembly) : celui des couches de px, entrelacées, alpha en dernier ; un masque ou une couche
+    // alpha (coverage) n'en a qu'une. X × Y est la taille de px (la zone filtrée : la sélection, ou toute la zone de travail).
     bool apply(FloatImage& px, int w, int h, int x0, int y0, int canvasW, int canvasH, const json::Value& params, Error* error,
-               const Rect* clip = nullptr, const std::atomic<bool>* cancel = nullptr, int planes = 4) const;
+               const Rect* clip = nullptr, const std::atomic<bool>* cancel = nullptr, int planes = 4, PixelFormat format = {}) const;
     // Filter Factory, pour l'aperçu : in est toute la zone filtrée (w × h, RVBA 8 bits non prémultiplié) ; seuls les
     // pixels (ox + i·step, oy + j·step) sont calculés, dans out (ow × oh × 4), avec les coordonnées de la pleine taille
     bool applySampled(const uint8_t* in, int w, int h, int planes, const json::Value& params, int ox, int oy, int ow, int oh, int step,

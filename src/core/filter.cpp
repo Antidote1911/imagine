@@ -1898,8 +1898,9 @@ namespace {
 
 // applyFilter sur les valeurs exactes du calque (PhotoCraft, algo::apply_tiled_with) : les valeurs d'un document 32 bits
 // ne sont pas bornées, et un pixel non sélectionné garde les siennes
-void applyExact(Plane& layer, const DocumentColor& c, Rect read, Rect written, const Mask& selection, bool keepAlpha,
-                const std::function<void(FloatImage&, int, int, int, int)>& fn, const FilterExact& exact)
+// Faux si skipUnchanged et que rien ne change
+bool applyExact(Plane& layer, const DocumentColor& c, Rect read, Rect written, const Mask& selection, bool keepAlpha,
+                const std::function<void(FloatImage&, int, int, int, int)>& fn, const FilterExact& exact, bool skipUnchanged)
 {
     const Rect area = read.translated(-layer.x, -layer.y), dest = written.translated(-layer.x, -layer.y);
     const bool rgb = exact.samples == FilterSamples::Rgb || exact.viaRgb == c.format.mode;
@@ -1908,7 +1909,7 @@ void applyExact(Plane& layer, const DocumentColor& c, Rect read, Rect written, c
     std::vector<float> native(n * channels);
     if (rgb) readRgba(layer.pixels, &c, area, native.data());
     else readNative(layer.pixels, c, area, native.data());
-    const std::vector<float> before = rgb ? native : std::vector<float>();
+    const std::vector<float> before = rgb || skipUnchanged ? native : std::vector<float>();
     const auto group = [&](size_t first) {
         FloatImage px(n * 4);
         for (size_t i = 0; i < n; ++i) {
@@ -1918,9 +1919,14 @@ void applyExact(Plane& layer, const DocumentColor& c, Rect read, Rect written, c
         }
         return px;
     };
-    FloatImage px = group(0), black;
-    if (colors == 4) black = group(3);
-    if (exact.together) {
+    FloatImage px, black;
+    std::vector<float> all;
+    if (!exact.native) px = group(0);
+    if (!exact.native && colors == 4) black = group(3);
+    if (exact.native) {
+        all = native;
+        exact.native(all, rgb ? PixelFormat{ColorMode::Rgb, c.format.sample} : c.format, area.w, area.h, read.x, read.y);
+    } else if (exact.together) {
         exact.together(px, black, c, area.w, area.h, read.x, read.y);
     } else {
         fn(px, area.w, area.h, read.x, read.y);
@@ -1933,16 +1939,17 @@ void applyExact(Plane& layer, const DocumentColor& c, Rect read, Rect written, c
             if (!cover[static_cast<size_t>(x)]) continue;
             const size_t i = static_cast<size_t>(y) * static_cast<size_t>(area.w) + static_cast<size_t>(x);
             float* o = &native[i * channels];
-            const float k = cover[static_cast<size_t>(x)] / 255.f, oa = o[colors], fa = keepAlpha ? oa : std::clamp(px[i * 4 + 3], 0.f, 1.f);
+            const float k = cover[static_cast<size_t>(x)] / 255.f, oa = o[colors], fa = keepAlpha ? oa : std::clamp(all.empty() ? px[i * 4 + 3] : all[i * channels + colors], 0.f, 1.f);
             const float alpha = oa + (fa - oa) * k;
             for (size_t ch = 0; ch < colors; ++ch) {
-                const float v = ch < 3 ? px[i * 4 + ch] : black[i * 4];
+                const float v = !all.empty() ? all[i * channels + ch] : ch < 3 ? px[i * 4 + ch] : black[i * 4];
                 if (oa == fa) o[ch] += (v - o[ch]) * k;
                 else o[ch] = alpha > 0 ? (o[ch] * oa * (1 - k) + v * fa * k) / alpha : 0;
             }
             o[colors] = alpha;
         }
     }
+    if (skipUnchanged && native == before) return false;
     if (rgb) writeRgba(layer.pixels, &c, area, native.data(), before.data());
     else if (area == dest) writeNative(layer.pixels, c, area, native.data());
     else {
@@ -1953,6 +1960,7 @@ void applyExact(Plane& layer, const DocumentColor& c, Rect read, Rect written, c
         writeNative(layer.pixels, c, dest, part.data());
     }
     layer.pixels.pruneEmpty();
+    return true;
 }
 
 } // namespace
@@ -1991,6 +1999,28 @@ std::array<float, 4> filterColor(const DocumentColor& c, const std::array<float,
     return {p[0], p[1], p[2], p[3]};
 }
 
+Rect applyCoverageFilter(Plane& mask, const Rect& docBounds, const Mask& selection,
+                         const std::function<void(std::vector<float>&, PixelFormat, int, int, int, int)>& native)
+{
+    if (docBounds.empty()) return {};
+    const Rect area = docBounds.translated(-mask.x, -mask.y);
+    const auto w = static_cast<size_t>(area.w), h = static_cast<size_t>(area.h);
+    const SampleType sample = mask.pixels.color() ? mask.pixels.color()->format.sample : SampleType::U8;
+    std::vector<float> before(w * h);
+    for (size_t y = 0; y < h; ++y) readCoverage(mask.pixels, area.x, area.y + static_cast<int>(y), area.w, &before[y * w]);
+    std::vector<float> px = before;
+    native(px, {ColorMode::Grayscale, sample, true}, area.w, area.h, docBounds.x, docBounds.y);
+    if (!selection.empty()) {
+        std::vector<uint8_t> cover(w);
+        for (size_t y = 0; y < h; ++y) {
+            selection.readRow(docBounds.y + static_cast<int>(y), docBounds.x, area.w, cover.data());
+            for (size_t x = 0, i = y * w; x < w; ++x, ++i) px[i] = before[i] + (px[i] - before[i]) * (static_cast<float>(cover[x]) / 255.f);
+        }
+    }
+    writeCoverage(mask.pixels, sample, area, px.data());
+    return docBounds;
+}
+
 Rect applyFilter(Plane& layer, const Rect& docBounds, const Mask& selection, bool keepAlpha,
                  const std::function<void(FloatImage& px, int w, int h, int x0, int y0)>& fn, bool skipUnchanged, FilterReach reach, const FilterExact& exact)
 {
@@ -2004,9 +2034,8 @@ Rect applyFilter(Plane& layer, const Rect& docBounds, const Mask& selection, boo
     }
     const bool masked = !selection.empty();
     const Rect written = reach == FilterReach::Layer && !masked ? read : docBounds;
-    if (const std::shared_ptr<const DocumentColor> c = layer.pixels.color(); c && exact.samples != FilterSamples::Image && !skipUnchanged) {
-        applyExact(layer, *c, read, written, selection, keepAlpha, fn, exact);
-        return written;
+    if (const std::shared_ptr<const DocumentColor> c = layer.pixels.color(); c && exact.samples != FilterSamples::Image) {
+        return applyExact(layer, *c, read, written, selection, keepAlpha, fn, exact, skipUnchanged) ? written : Rect{};
     }
     const Rect area = read.translated(-layer.x, -layer.y);
     const size_t n = static_cast<size_t>(area.w) * area.h;
