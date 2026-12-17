@@ -130,7 +130,7 @@ public:
     // Opération des sous-tracés choisis (barre d'options des outils de tracé)
     void setSelectedSubpathsOp(img::PathOp op);
     // Une forme validée selon le mode de l'outil : calque de forme, tracé ou pixels (glisser ou boîte de dialogue)
-    void commitShape(const img::Path& shape);
+    void commitShape(const img::Path& shape, std::optional<img::LiveShape> live = std::nullopt); // live : la forme dynamique des outils de forme
     QSize perspectiveSize() const;
     // Outils Texte : saisie en cours, dans un calque de texte ou pour un masque de texte
     bool isEditingText() const { return text_.has_value(); }
@@ -522,7 +522,7 @@ private:
     QPointF shapeStart_, shapeEnd_;
     Qt::KeyboardModifiers shapeMods_;
     std::optional<img::PathOp> shapePressOp_; // Maj, Alt, Maj + Alt au début du glisser : Combiner, Soustraire, Intersection
-    img::Path draggedShape() const; // la forme du glisser en cours (Maj : carré, cercle, 45° ; Alt : depuis le centre)
+    img::Path draggedShape(std::optional<img::LiveShape>* live = nullptr) const; // la forme du glisser en cours (Maj : carré, cercle, 45° ; Alt : depuis le centre)
     bool selectBrushSubtract_ = false;
     bool pickBackground_ = false;  // Pipette : la couleur prélevée va à l'arrière-plan
     bool gradientStarted_ = false; // Dégradé : le pointeur s'est éloigné de l'appui

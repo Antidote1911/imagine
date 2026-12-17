@@ -486,11 +486,23 @@ std::vector<uint8_t> encodeDocument(const Document& doc)
             // Densité et contour progressif, à la fin : une ancienne version les ignore
             w.f64(l.vmask->density);
             w.f64(l.vmask->feather);
-            // Forme dynamique, à la fin aussi : genre (1 rectangle, 2 ellipse), cadre et rayons
+            // Forme dynamique, à la fin aussi : genre (1 rectangle, 2 ellipse, 3 triangle, 4 polygone, 5 trait), cadre,
+            // rayons, rayon des sommets, côtés, rapport de l'étoile, cadre rempli, extrémités, épaisseur, pointes
             if (const LiveShape* live = liveShape(*l.vmask)) {
-                w.u8(live->kind == LiveShape::Kind::Rect ? 1 : 2);
+                w.u8(static_cast<uint8_t>(static_cast<int>(live->kind) + 1));
                 for (double v : live->rect) w.f64(v);
                 for (double v : live->radii) w.f64(v);
+                w.f64(live->cornerRadius);
+                w.u32(static_cast<uint32_t>(live->sides));
+                w.f64(live->starRatio);
+                w.u8(live->fillsBox ? 1 : 0);
+                for (double v : live->from) w.f64(v);
+                for (double v : live->to) w.f64(v);
+                w.f64(live->weight);
+                w.u8(static_cast<uint8_t>((live->arrowStart ? 1 : 0) | (live->arrowEnd ? 2 : 0)));
+                w.f64(live->arrowWidth);
+                w.f64(live->arrowLength);
+                w.f64(live->arrowConcavity);
             }
             w.endChunk(c);
         }
@@ -1057,14 +1069,33 @@ bool decodeDocument(const uint8_t* data, size_t size, Document& doc, std::string
                 m.density = static_cast<float>(density);
                 m.feather = static_cast<float>(feather);
             }
-            if (c.left() >= 65) {
+            if (c.left() >= 151) {
                 const uint8_t kind = c.u8();
                 LiveShape live;
-                live.kind = kind == 2 ? LiveShape::Kind::Ellipse : LiveShape::Kind::Rect;
+                live.kind = static_cast<LiveShape::Kind>(std::clamp<int>(kind, 1, 5) - 1);
                 for (double& v : live.rect) v = c.f64();
                 for (double& v : live.radii) v = c.f64();
-                const auto finite = [](const auto& a) { return std::all_of(a.begin(), a.end(), [](double v) { return std::isfinite(v) && v >= -1e7 && v <= 1e7; }); };
-                if ((kind == 1 || kind == 2) && finite(live.rect) && finite(live.radii) && live.rect[2] >= 0 && live.rect[3] >= 0) {
+                live.cornerRadius = c.f64();
+                const uint32_t sides = c.u32();
+                live.starRatio = c.f64();
+                live.fillsBox = c.u8() & 1;
+                for (double& v : live.from) v = c.f64();
+                for (double& v : live.to) v = c.f64();
+                live.weight = c.f64();
+                const uint8_t arrows = c.u8();
+                live.arrowStart = arrows & 1;
+                live.arrowEnd = arrows & 2;
+                live.arrowWidth = c.f64();
+                live.arrowLength = c.f64();
+                live.arrowConcavity = c.f64();
+                live.sides = static_cast<int>(std::min<uint32_t>(sides, 1000));
+                const auto ok = [](double v) { return std::isfinite(v) && v >= -1e7 && v <= 1e7; };
+                const auto all = [&](const auto& a) { return std::all_of(a.begin(), a.end(), ok); };
+                const bool valid = kind >= 1 && kind <= 5 && all(live.rect) && all(live.radii) && all(live.from) && all(live.to) && live.rect[2] >= 0 &&
+                                   live.rect[3] >= 0 && ok(live.cornerRadius) && live.cornerRadius >= 0 && sides >= 3 && sides <= 100 &&
+                                   live.starRatio > 0 && live.starRatio <= 1 && ok(live.weight) && live.weight >= 0 && ok(live.arrowWidth) &&
+                                   ok(live.arrowLength) && ok(live.arrowConcavity) && std::abs(live.arrowConcavity) <= 50;
+                if (valid) {
                     m.live = live;
                     m.liveStamp = m.path;
                 }

@@ -3079,7 +3079,11 @@ void CanvasWidget::pointerRelease()
     if (was == Drag::Shape) {
         // Un clic sans glisser ouvre la boîte « Créer un rectangle »… comme dans Photoshop
         if (QLineF(fromDoc(shapeStart_), fromDoc(shapeEnd_)).length() < 3) emit shapeDialogRequested(shapeStart_);
-        else commitShape(draggedShape());
+        else {
+            std::optional<img::LiveShape> live;
+            const img::Path shape = draggedShape(&live);
+            commitShape(shape, live);
+        }
         update();
         return;
     }
@@ -5994,7 +5998,7 @@ bool CanvasWidget::liveShapeEditAllowed(const QString& title)
 
 // Le tracé choisi : contour bleu de 1 pixel ; avec un outil de tracé, ses ancrages (pleins quand ils sont choisis) et
 // les tangentes des points choisis
-img::Path CanvasWidget::draggedShape() const
+img::Path CanvasWidget::draggedShape(std::optional<img::LiveShape>* live) const
 {
     QPointF a = shapeStart_, b = shapeEnd_;
     const bool shift = shapeMods_ & Qt::ShiftModifier, alt = shapeMods_ & Qt::AltModifier;
@@ -6005,6 +6009,7 @@ img::Path CanvasWidget::draggedShape() const
             const double len = std::hypot(d.x(), d.y()), ang = std::round(std::atan2(d.y(), d.x()) / (M_PI / 4)) * (M_PI / 4);
             b = a + QPointF(len * std::cos(ang), len * std::sin(ang));
         }
+        if (live) *live = ToolState::shapeLive(Tool::Line, tools_->shape, a.x(), a.y(), b.x() - a.x(), b.y() - a.y());
         return ToolState::shapePath(Tool::Line, tools_->shape, a.x(), a.y(), b.x() - a.x(), b.y() - a.y());
     }
     // L'outil Image trace la forme choisie dans sa barre d'options, l'outil Plan de travail un rectangle
@@ -6054,10 +6059,11 @@ img::Path CanvasWidget::draggedShape() const
         h = 0.75 * w;
         w = 2 * half;
     }
+    if (live && !frame && tools_->tool != Tool::Artboard) *live = ToolState::shapeLive(tool, settings, x, y, w, h);
     return ToolState::shapePath(tool, settings, x, y, w, h);
 }
 
-void CanvasWidget::commitShape(const img::Path& shape)
+void CanvasWidget::commitShape(const img::Path& shape, std::optional<img::LiveShape> live)
 {
     if (shape.empty()) return;
     const ToolState::ShapeSettings& s = tools_->shape;
@@ -6069,10 +6075,9 @@ void CanvasWidget::commitShape(const img::Path& shape)
         if (shapePressOp_ && l && l->shape) session_->addToShapeLayer(shape, *shapePressOp_, tr("Ajouter une forme"));
         else if (!s.newLayer && l && l->shape) session_->addToShapeLayer(shape, tools_->pathOp, tr("Ajouter une forme"));
         else {
-            // Rectangle et Ellipse donnent une forme dynamique (PhotoCraft) : ses paramètres restent modifiables
-            std::optional<img::LiveShape> live;
-            if (tools_->tool == Tool::Rectangle) live = img::liveFromPath(img::LiveShape::Kind::Rect, shape, s.radii, 1e-6);
-            else if (tools_->tool == Tool::EllipseShape) live = img::liveFromPath(img::LiveShape::Kind::Ellipse, shape, {}, 1e-6);
+            // Les outils de forme (sauf Forme personnalisée) donnent une forme dynamique (PhotoCraft) : ses paramètres
+            // restent modifiables
+            if (live) live = img::liveIfMatches(*live, shape);
             session_->newShapeLayer(shape, session_->docColor(toRgba8(fill)), base, ToolState::shapeStroke(s), {}, true, live);
         }
         break;

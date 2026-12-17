@@ -11660,6 +11660,24 @@ private slots:
         const img::LiveShape* ellipse = img::liveShape(*s->doc().activeLayer()->vmask);
         QVERIFY(ellipse && ellipse->kind == img::LiveShape::Kind::Ellipse);
         QTRY_VERIFY(w.taskBarKind() != QStringLiteral("shape") || !w.taskBar()->isVisible());
+        // Triangle, Polygone, Étoile, Trait : formes dynamiques aussi
+        const auto kindAfter = [&](Tool tool, QPointF a, QPointF b) {
+            w.setTool(tool);
+            drag(a, b);
+            const img::LiveShape* l = img::liveShape(*s->doc().activeLayer()->vmask);
+            return l ? std::optional(l->kind) : std::nullopt;
+        };
+        QCOMPARE(kindAfter(Tool::Triangle, {20, 20}, {80, 70}), std::optional(img::LiveShape::Kind::Triangle));
+        QCOMPARE(kindAfter(Tool::Star, {20, 20}, {80, 70}), std::optional(img::LiveShape::Kind::Polygon));
+        QCOMPARE(kindAfter(Tool::Line, {20, 150}, {200, 150}), std::optional(img::LiveShape::Kind::Line));
+        QCOMPARE(kindAfter(Tool::Polygon, {200, 20}, {280, 90}), std::optional(img::LiveShape::Kind::Polygon));
+        // Côtés du polygone dans le panneau Propriétés : son propre libellé d'historique
+        props->refresh();
+        auto* sides = props->findChild<QSpinBox*>(QStringLiteral("liveShapeSides"));
+        QVERIFY(sides);
+        sides->setValue(7);
+        QCOMPARE(img::liveShape(*s->doc().activeLayer()->vmask)->sides, 7);
+        QCOMPARE(QString::fromStdString(s->history().label(s->history().index())), QStringLiteral("Modifier les côtés du polygone"));
     }
 
     void contextTaskBars()

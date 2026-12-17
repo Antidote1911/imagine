@@ -1,6 +1,7 @@
 // Formes dynamiques (« live shapes » de Photoshop et de PhotoCraft, crates/doc/src/vector.rs LiveShape et
 // crates/engine-core/src/cmd/vector_cmds/shape.rs) : les paramètres d'où vient le tracé d'un calque de forme, gardés
-// pour le modifier ensuite (panneau Propriétés, barre des tâches). Rectangle aux rayons par coin et ellipse.
+// pour le modifier ensuite (panneau Propriétés, barre des tâches). Rectangle aux rayons par coin, ellipse, triangle,
+// polygone ou étoile, trait avec ou sans pointes de flèche.
 //
 // La forme dynamique vaut tant que le tracé est celui qu'elle a donné (ou sa transformation suivie par
 // mapVectorMask) : toute autre retouche du tracé (outils de tracé, combinaison, déformation) en fait un tracé ordinaire.
@@ -15,10 +16,24 @@
 namespace img {
 
 struct LiveShape {
-    enum class Kind : uint8_t { Rect, Ellipse };
+    // Valeurs gardées dans le format natif (genre + 1)
+    enum class Kind : uint8_t { Rect, Ellipse, Triangle, Polygon, Line };
     Kind kind = Kind::Rect;
-    std::array<double, 4> rect{};  // x, y, largeur, hauteur (positives)
+    std::array<double, 4> rect{};  // x, y, largeur, hauteur (positives) ; pas pour le Trait
     std::array<double, 4> radii{}; // rectangle : haut gauche, haut droit, bas droit, bas gauche
+    // Triangle et polygone : rayon de chaque sommet (étoile : de ses pointes)
+    double cornerRadius = 0;
+    // Polygone ou étoile : côtés (ou branches), rapport du rayon intérieur au rayon extérieur (1 : polygone) ;
+    // fillsBox : étiré pour remplir le cadre (outil Polygone), sinon inscrit dans son ellipse (Étoile, outil Image)
+    int sides = 5;
+    double starRatio = 1;
+    bool fillsBox = true;
+    // Trait : extrémités, épaisseur, pointes de flèche (largeur et longueur en pixels, concavité en %)
+    std::array<double, 2> from{}, to{};
+    double weight = 1;
+    bool arrowStart = false, arrowEnd = false;
+    double arrowWidth = 0, arrowLength = 0, arrowConcavity = 0;
+    bool arrows() const { return kind == Kind::Line && (arrowStart || arrowEnd); }
     bool operator==(const LiveShape&) const = default;
 };
 
@@ -30,9 +45,17 @@ LiveShape liveEllipse(double x, double y, double w, double h);
 // La forme dynamique de l'outil Rectangle (rayons radii) ou Ellipse qui a donné path : nullopt si path n'est pas
 // exactement (à tol près) celui qu'elle donne
 std::optional<LiveShape> liveFromPath(LiveShape::Kind kind, const Path& path, std::array<double, 4> radii = {}, double tol = 1e-9);
+// s si son tracé est path (à tol près), sinon nullopt
+std::optional<LiveShape> liveIfMatches(const LiveShape& s, const Path& path, double tol = 1e-6);
+// Les autres genres d'après les paramètres de leurs outils (cadre x, y, l, h tel que tracé)
+LiveShape liveTriangle(double x, double y, double w, double h, double cornerRadius);
+LiveShape livePolygon(double x, double y, double w, double h, int sides, double starRatio, double cornerRadius, bool fillsBox);
+LiveShape liveLine(std::array<double, 2> from, std::array<double, 2> to, double weight, bool arrowStart = false, bool arrowEnd = false,
+                   double arrowWidth = 0, double arrowLength = 0, double arrowConcavity = 0);
 // Par une transformation affine (a, b, c, d, tx, ty : x' = a·x + c·y + tx, y' = b·x + d·y + ty), règle de PhotoCraft
 // (transform_shape) : translation et échelle positive sur les axes gardent la forme (rayons multipliés par la plus
-// petite échelle) ; symétries et quarts de tour gardent l'ellipse et le rectangle aux rayons égaux ; le reste non
+// petite échelle, épaisseur d'un trait par l'échelle perpendiculaire) ; symétries et quarts de tour gardent l'ellipse,
+// le rectangle aux rayons égaux et le trait ; une rotation quelconque garde le trait à flèches ; le reste non
 std::optional<LiveShape> transformLive(const LiveShape& s, const std::array<double, 6>& m);
 
 } // namespace img

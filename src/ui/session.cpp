@@ -5421,7 +5421,7 @@ void Session::resizeShape(int i, double width, double height)
 {
     if (i < 0 || i >= doc_.layerCount() || !doc_.layer(i).shape || !doc_.layer(i).vmask) return;
     img::Layer& l = doc_.layer(i);
-    if (const img::LiveShape* live = img::liveShape(*l.vmask); live && l.vmask->linked) {
+    if (const img::LiveShape* live = img::liveShape(*l.vmask); live && l.vmask->linked && live->kind != img::LiveShape::Kind::Line) {
         // Forme dynamique : sa largeur et sa hauteur changent, coin haut gauche et rayons gardés (PhotoCraft)
         img::LiveShape n = *live;
         n.rect[2] = std::round(width);
@@ -5447,15 +5447,42 @@ bool Session::editLiveShape(int i, const img::LiveShape& s)
     if (i < 0 || i >= doc_.layerCount() || !doc_.layer(i).shape || !doc_.layer(i).vmask) return false;
     img::Layer& l = doc_.layer(i);
     const img::LiveShape* live = img::liveShape(*l.vmask);
-    if (!live || live->kind != s.kind || s.rect[2] < 1 || s.rect[3] < 1) return false;
+    const bool line = s.kind == img::LiveShape::Kind::Line;
+    if (!live || live->kind != s.kind || (!line && (s.rect[2] < 1 || s.rect[3] < 1))) return false;
     if (*live == s) return true;
     img::LiveShape n = s;
     for (double& r : n.radii) r = std::clamp(r, 0.0, 150000.0);
+    n.cornerRadius = std::clamp(n.cornerRadius, 0.0, 150000.0);
+    n.sides = std::clamp(n.sides, 3, 100);
+    n.starRatio = std::clamp(n.starRatio, 0.01, 1.0);
+    n.weight = std::max(n.weight, 0.0);
+    // Libellés de PhotoCraft (edit_history_name) quand un seul réglage change, sinon « Modifier la forme »
+    img::LiveShape only = *live;
+    QString label = tr("Modifier la forme");
+    const bool polygon = live->kind == img::LiveShape::Kind::Polygon && live->starRatio >= 1;
+    only.cornerRadius = n.cornerRadius;
+    if (only == n && n.cornerRadius != live->cornerRadius) {
+        if (live->kind == img::LiveShape::Kind::Triangle) label = tr("Modifier le triangle arrondi");
+        else if (polygon) label = tr("Modifier le polygone arrondi");
+    }
+    only = *live;
+    only.sides = n.sides;
+    if (only == n && n.sides != live->sides && polygon) label = tr("Modifier les côtés du polygone");
+    const auto arrow = [&](auto field, const QString& name) {
+        img::LiveShape o = *live;
+        o.*field = n.*field;
+        if (o == n && n.*field != live->*field && live->kind == img::LiveShape::Kind::Line) label = name;
+    };
+    arrow(&img::LiveShape::arrowStart, tr("Modifier la pointe de départ"));
+    arrow(&img::LiveShape::arrowEnd, tr("Modifier la pointe d'arrivée"));
+    arrow(&img::LiveShape::arrowWidth, tr("Modifier la largeur des pointes"));
+    arrow(&img::LiveShape::arrowLength, tr("Modifier la longueur des pointes"));
+    arrow(&img::LiveShape::arrowConcavity, tr("Modifier la concavité des pointes"));
     img::setLiveShape(*l.vmask, n);
     emit pixelsChanged(docRect());
     emit pathsChanged();
     emit layersChanged();
-    commit(tr("Modifier la forme"));
+    commit(label);
     return true;
 }
 
