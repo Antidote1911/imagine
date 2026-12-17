@@ -34,6 +34,19 @@
 
 namespace {
 
+// Le cadre de la section Transformer : les pixels du calque, ou pour un calque de forme le cadre de son tracé
+// (PhotoCraft : bounds of the path), arrondi aux pixels qui le contiennent
+img::Rect transformBox(const img::Layer& l)
+{
+    if (l.shape && l.vmask)
+        if (const auto cb = l.vmask->path.controlBounds()) {
+            const int x0 = static_cast<int>(std::floor((*cb)[0])), y0 = static_cast<int>(std::floor((*cb)[1]));
+            const int x1 = static_cast<int>(std::ceil((*cb)[2])), y1 = static_cast<int>(std::ceil((*cb)[3]));
+            return {x0, y0, std::max(1, x1 - x0), std::max(1, y1 - y0)};
+        }
+    return img::contentBounds(l);
+}
+
 QDoubleSpinBox* lengthField(const QString& name, double value, bool enabled = true)
 {
     auto* f = new QDoubleSpinBox;
@@ -347,7 +360,7 @@ void PropertiesPanel::applyTransform(double nw, double nh, bool widthTyped)
     if (!s || s->isTransforming()) return;
     const img::Layer* l = s->doc().activeLayer();
     if (!l) return;
-    const img::Rect b = img::contentBounds(*l);
+    const img::Rect b = transformBox(*l);
     if (b.empty()) return;
     nw = std::max(1.0, nw);
     nh = std::max(1.0, nh);
@@ -492,7 +505,7 @@ void PropertiesPanel::layerBody(QVBoxLayout* v)
     }
     if (const int frame = img::frameOf(d, index); frame >= 0) frameSection(v, frame);
     // Transformer : L et H (liés), X et Y, en pixels
-    const img::Rect b = img::contentBounds(l);
+    const img::Rect b = transformBox(l);
     if (!l.adjustment && !b.empty()) {
         QVBoxLayout* sec = section(v, tr("Transformer"));
         auto* grid = new QGridLayout;
@@ -522,12 +535,51 @@ void PropertiesPanel::layerBody(QVBoxLayout* v)
         sec->addLayout(grid);
         const bool locked = l.positionLocked() || session_->isTransforming();
         for (QDoubleSpinBox* f : {w, h, x, y}) f->setEnabled(!locked);
-        connect(w, &QDoubleSpinBox::editingFinished, this, [this, w, h] { applyTransform(w->value(), h->value(), true); });
-        connect(h, &QDoubleSpinBox::editingFinished, this, [this, w, h] { applyTransform(w->value(), h->value(), false); });
+        const img::LiveShape* live = l.shape && l.vmask ? img::liveShape(*l.vmask) : nullptr;
+        if (const auto line = live ? img::lineFrameSize(*live) : std::nullopt) {
+            // Trait dynamique (PhotoCraft #13265) : L sa longueur, H son épaisseur, à deux décimales et sans lien ;
+            // l'angle, en lecture seule, puis Symétrie axe horizontal et axe vertical
+            for (QDoubleSpinBox* f : {w, h}) {
+                f->setDecimals(2);
+                f->setRange(0.01, 1e6);
+            }
+            {
+                const QSignalBlocker bw(w), bh(h);
+                w->setValue(line->first);
+                h->setValue(line->second);
+            }
+            link->setChecked(false);
+            link->setEnabled(false);
+            auto* angle = new QDoubleSpinBox;
+            angle->setObjectName(QStringLiteral("transformAngle"));
+            angle->setRange(-180, 180);
+            angle->setDecimals(2);
+            angle->setSuffix(QStringLiteral(" °"));
+            angle->setReadOnly(true);
+            angle->setButtonSymbols(QAbstractSpinBox::NoButtons);
+            angle->setValue(img::lineAngle(*live));
+            angle->setToolTip(tr("Angle"));
+            grid->addWidget(new QLabel(tr("Angle")), 2, 0);
+            grid->addWidget(angle, 2, 1);
+            auto* flips = new QHBoxLayout;
+            commandButton(flips, "edit.transform.flipHorizontal", "flip-horizontal-2", tr("Symétrie axe horizontal"));
+            commandButton(flips, "edit.transform.flipVertical", "flip-vertical-2", tr("Symétrie axe vertical"));
+            flips->addStretch(1);
+            grid->addLayout(flips, 2, 3, 1, 2);
+            const int index = d.active();
+            const auto resize = [this, w, h, index] {
+                if (Session* ss = session_; ss && index < ss->doc().layerCount()) ss->resizeLine(index, w->value(), h->value());
+            };
+            connect(w, &QDoubleSpinBox::editingFinished, this, resize);
+            connect(h, &QDoubleSpinBox::editingFinished, this, resize);
+        } else {
+            connect(w, &QDoubleSpinBox::editingFinished, this, [this, w, h] { applyTransform(w->value(), h->value(), true); });
+            connect(h, &QDoubleSpinBox::editingFinished, this, [this, w, h] { applyTransform(w->value(), h->value(), false); });
+        }
         const auto move = [this, x, y] {
             Session* ss = session_;
             if (!ss || ss->isTransforming() || !ss->doc().activeLayer()) return;
-            const img::Rect now = img::contentBounds(*ss->doc().activeLayer());
+            const img::Rect now = transformBox(*ss->doc().activeLayer());
             const int dx = static_cast<int>(std::lround(x->value())) - now.x, dy = static_cast<int>(std::lround(y->value())) - now.y;
             if (dx == 0 && dy == 0) return;
             ss->moveActiveLayerBy(dx, dy);

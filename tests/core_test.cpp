@@ -6669,7 +6669,24 @@ static void testLiveShapes()
     t = img::transformLive(line, {1, 0, 0, 3, 0, 0}); // échelle en travers : l'épaisseur suit
     CHECK(t && t->weight == 12 && t->to == (std::array<double, 2>{100, 30}));
     CHECK(img::transformLive(line, {-1, 0, 0, 1, 0, 0}));
-    CHECK(!img::transformLive(line, {c, sn, -sn, c, 0, 0}));
+    t = img::transformLive(line, {c, sn, -sn, c, 0, 0}); // rotation : le trait reste dynamique
+    CHECK(t && std::abs(t->weight - 4) < 1e-9 && std::abs(t->to[0] - (100 * c - 10 * sn)) < 1e-9);
+    CHECK(!img::transformLive(line, {1, 0.2, 0, 1, 0, 0})); // cisaillement : non
+    // Repère du trait : longueur et épaisseur ; L et H depuis le départ et le bord haut du cadre du trait
+    CHECK(img::lineFrameSize(line) == std::optional(std::pair{100.0, 4.0}));
+    CHECK(img::lineFrameSize(img::liveLine({0, 0}, {100, 0}, 4, false, true, 20, 30, 10)) == std::optional(std::pair{100.0, 20.0}));
+    {
+        const auto fm = img::lineFrameScale(line, 200, 8);
+        CHECK(fm);
+        t = img::transformLive(line, *fm);
+        CHECK(t && std::abs(t->to[0] - 200) < 1e-9 && std::abs(t->from[1] - 12) < 1e-9 && std::abs(t->weight - 8) < 1e-9);
+        const LiveShape diag = img::liveLine({0, 0}, {30, 40}, 2);
+        const auto dm = img::lineFrameScale(diag, 100, 6);
+        t = dm ? img::transformLive(diag, *dm) : std::nullopt;
+        CHECK(t && img::lineFrameSize(*t) && std::abs(img::lineFrameSize(*t)->first - 100) < 1e-9 && std::abs(t->weight - 6) < 1e-9);
+        CHECK(std::abs(img::lineAngle(diag) - std::atan2(40.0, 30.0) * 180 / std::numbers::pi) < 1e-9);
+        CHECK(!img::lineFrameScale(line, 0, 4) && !img::lineFrameScale(tri, 10, 10));
+    }
     const LiveShape arrow = img::liveLine({0, 0}, {100, 0}, 4, false, true, 20, 30, 10);
     t = img::transformLive(arrow, {2 * c, 2 * sn, -sn, c, 0, 0}); // ×2 le long du trait, ×1 en travers
     CHECK(t && std::abs(t->arrowLength - 60) < 1e-9 && std::abs(t->weight - 4) < 1e-9 && std::abs(t->arrowWidth - 20) < 1e-9);

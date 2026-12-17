@@ -5442,6 +5442,25 @@ void Session::resizeShape(int i, double width, double height)
     commit(tr("Modifier le calque de forme"));
 }
 
+bool Session::resizeLine(int i, double length, double thickness)
+{
+    if (i < 0 || i >= doc_.layerCount() || !doc_.layer(i).shape || !doc_.layer(i).vmask) return false;
+    img::Layer& l = doc_.layer(i);
+    const img::LiveShape* live = img::liveShape(*l.vmask);
+    const auto size = live ? img::lineFrameSize(*live) : std::nullopt;
+    const auto m = live ? img::lineFrameScale(*live, length, thickness) : std::nullopt;
+    if (!size || !m) return false;
+    if (std::abs(size->first - length) < 1e-9 && std::abs(size->second - thickness) < 1e-9) return true;
+    const img::Affine a{(*m)[0], (*m)[1], (*m)[2], (*m)[3], (*m)[4], (*m)[5]};
+    img::mapVectorMask(*l.vmask, [&](double x, double y) { return std::pair{a.a * x + a.c * y + a.tx, a.b * x + a.d * y + a.ty}; });
+    emit pixelsChanged(docRect());
+    emit pathsChanged();
+    emit layersChanged();
+    // « Mettre à l'échelle les tracés » quand le trait reste dynamique (PhotoCraft), sinon « Modifier la forme »
+    commit(img::liveShape(*l.vmask) ? tr("Mettre à l'échelle les tracés") : tr("Modifier la forme"));
+    return true;
+}
+
 bool Session::editLiveShape(int i, const img::LiveShape& s)
 {
     if (i < 0 || i >= doc_.layerCount() || !doc_.layer(i).shape || !doc_.layer(i).vmask) return false;

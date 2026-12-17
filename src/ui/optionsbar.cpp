@@ -1852,7 +1852,7 @@ void OptionsBar::shapeAppearanceRow(ShapePage& page)
         const auto typed = [this, wf, hf, link](bool widthTyped) {
             if (syncing_ || !shapeSize_ || shapeSize_->width() <= 0 || shapeSize_->height() <= 0) return;
             double nw = wf->value(), nh = hf->value();
-            if (link->isChecked()) {
+            if (link->isChecked() && !shapeLine_) {
                 if (widthTyped) nh = nw * shapeSize_->height() / shapeSize_->width();
                 else nw = nh * shapeSize_->width() / shapeSize_->height();
             }
@@ -1893,6 +1893,8 @@ void OptionsBar::refreshShapeAppearance(const ShapePage& p)
         const QSignalBlocker b1(p.width), b2(p.height);
         p.width->setEnabled(shapeSize_.has_value());
         p.height->setEnabled(shapeSize_.has_value());
+        for (QDoubleSpinBox* f : {p.width, p.height}) f->setDecimals(shapeLine_ ? 2 : 0);
+        p.keepRatio->setEnabled(!shapeLine_);
         p.width->setValue(shapeSize_ ? shapeSize_->width() : 0);
         p.height->setValue(shapeSize_ ? shapeSize_->height() : 0);
     }
@@ -1920,10 +1922,11 @@ void OptionsBar::resetTools(bool all)
     emit changed();
 }
 
-void OptionsBar::setShapeSize(std::optional<QSizeF> size)
+void OptionsBar::setShapeSize(std::optional<QSizeF> size, bool line)
 {
-    if (shapeSize_ == size) return;
+    if (shapeSize_ == size && shapeLine_ == line) return;
     shapeSize_ = size;
+    shapeLine_ = line;
     refresh();
 }
 
