@@ -1089,6 +1089,9 @@ void MainWindow::createDocks()
     panelRows_.insert(QStringLiteral("actions"), [this](QMenu& m) { actionsPanel_->fillMenu(m); });
     panelRows_.insert(QStringLiteral("history"), [this](QMenu& m) { historyPanel_->fillPanelMenu(m); });
     // Appelées à l'ouverture du menu : les panneaux créés plus loin existent alors
+    panelRows_.insert(QStringLiteral("swatches"), [this](QMenu& m) {
+        if (auto* p = docks_.value(QStringLiteral("swatches")) ? qobject_cast<SwatchesPanel*>(docks_[QStringLiteral("swatches")]->widget()) : nullptr) p->fillMenu(m);
+    });
     panelRows_.insert(QStringLiteral("brushSettings"), [this](QMenu& m) { brushSettingsPanel_->fillMenu(m); });
     panelRows_.insert(QStringLiteral("character"), [this](QMenu& m) { characterPanel_->fillMenu(m); });
     panelRows_.insert(QStringLiteral("toolPresets"), [this](QMenu& m) { toolPresetsPanel_->fillMenu(m); });
@@ -1274,6 +1277,7 @@ void MainWindow::createDocks()
 
     connect(colorPanel_, &ColorPanel::changed, this, &MainWindow::colorsChanged);
     connect(swatches, &SwatchesPanel::changed, this, &MainWindow::colorsChanged);
+    connect(swatches, &SwatchesPanel::message, this, [this](const QString& text) { statusBar()->showMessage(text, 8000); });
 }
 
 namespace {

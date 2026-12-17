@@ -2230,6 +2230,77 @@ private slots:
         QTRY_COMPARE(canvas->session()->thumbnail(64).pixelColor(10, 10), QColor(0, 0, 255));
     }
 
+    void swatchesPanel()
+    {
+        SwatchStore& store = SwatchStore::instance();
+        store.reset();
+        ToolState tools;
+        SwatchesPanel panel(&tools);
+        panel.resize(260, 300);
+        // Nuances par défaut de PhotoCraft, en groupes
+        QVERIFY(store.groups().size() > 1);
+        const int count = panel.swatchCount();
+        QCOMPARE(count, store.count());
+        // Menu du panneau, dans l'ordre de PhotoCraft
+        QMenu menu;
+        panel.fillMenu(menu);
+        QStringList labels;
+        for (QAction* a : menu.actions()) labels << (a->isSeparator() ? QString() : a->text());
+        QCOMPARE(labels, (QStringList{QStringLiteral("Nouvelle nuance…"), QStringLiteral("Nouveau groupe de nuances…"), QString(),
+                                      QStringLiteral("Importer des nuances…"), QStringLiteral("Remplacer les nuances…"),
+                                      QStringLiteral("Exporter les nuances…"), QStringLiteral("Exporter les nuances au format ACT…"),
+                                      QStringLiteral("Exporter les nuances pour l'échange…"), QString(), QStringLiteral("Réinitialiser les nuances")}));
+        if (const QString dir = qEnvironmentVariable("IMAGINE_CAPTURES"); !dir.isEmpty()) {
+            panel.show();
+            QApplication::processEvents();
+            panel.grab().save(dir + QStringLiteral("/nuancier.png"));
+        }
+        // Nouveau groupe : « Groupe » à la fin, choisi ; une nouvelle nuance y va, avec la couleur de premier plan
+        menu.actions()[1]->trigger();
+        const int g = static_cast<int>(store.groups().size()) - 1;
+        QCOMPARE(QString::fromStdString(store.groups().back().name), QStringLiteral("Groupe"));
+        QCOMPARE(panel.selected().group, g);
+        tools.foreground = QColor(10, 200, 30);
+        menu.actions()[0]->trigger();
+        QCOMPARE(store.groups().back().entries.size(), size_t(1));
+        QCOMPARE(SwatchStore::display(store.groups().back().entries[0]), QColor(10, 200, 30));
+        QCOMPARE(panel.selected().index, 0);
+        // Alt + clic : couleur d'arrière-plan
+        auto* grid = panel.findChild<QWidget*>(QStringLiteral("swatchGrid"));
+        QVERIFY(grid);
+        tools.foreground = Qt::black;
+        tools.background = Qt::white;
+        QTest::mouseClick(grid, Qt::LeftButton, Qt::AltModifier, QPoint(4 + 9, 4 + 22 + 9)); // première nuance du premier groupe
+        QCOMPARE(tools.background, SwatchStore::display(store.groups().front().entries.front()));
+        QCOMPARE(tools.foreground, QColor(Qt::black));
+        // Replier le premier groupe : ses nuances quittent la grille
+        panel.setCollapsed(0, true);
+        QTest::mouseClick(grid, Qt::LeftButton, {}, QPoint(4 + 9, 4 + 22 + 9));
+        QCOMPARE(tools.foreground, QColor(Qt::black));
+        panel.setCollapsed(0, false);
+        // Export puis import : les groupes reviennent, renommés pour rester uniques
+        QTemporaryDir dir;
+        const QString ase = dir.filePath(QStringLiteral("n.ase"));
+        QVERIFY(store.exportFile(ase, img::SwatchFormat::Ase).isEmpty());
+        const size_t groups = store.groups().size();
+        QVERIFY(store.importFile(ase, false).isEmpty());
+        QCOMPARE(store.groups().size(), groups * 2);
+        QCOMPARE(QString::fromStdString(store.groups()[groups].name), QString::fromStdString(store.groups()[0].name) + QStringLiteral(" 1"));
+        QCOMPARE(store.count(), (count + 1) * 2);
+        // .act : sans groupes ni noms ; remplacer donne un seul groupe
+        const QString act = dir.filePath(QStringLiteral("n.act"));
+        QStringList notes;
+        QVERIFY(store.exportFile(act, img::SwatchFormat::Act, &notes).isEmpty());
+        QVERIFY(store.importFile(act, true).isEmpty());
+        QCOMPARE(store.groups().size(), size_t(1));
+        // Supprimer un groupe ; Réinitialiser rend les nuances par défaut
+        panel.select({0, -1});
+        panel.deleteSelected();
+        QVERIFY(store.groups().empty());
+        menu.actions().last()->trigger();
+        QCOMPARE(store.count(), count);
+    }
+
     void histogramPanel()
     {
         MainWindow w;
@@ -7138,7 +7209,7 @@ private slots:
         }
         // Ajouter au nuancier : la boîte « Nom du nuancier », puis la nuance au bout du nuancier
         {
-            QSettings().remove(QStringLiteral("swatches"));
+            SwatchStore::instance().reset();
             SwatchesPanel panel(nullptr);
             const int before = panel.swatchCount();
             dlg.findChild<QCheckBox*>(QStringLiteral("pickerWeb"))->setChecked(false);
@@ -7151,8 +7222,11 @@ private slots:
             });
             dlg.findChild<QPushButton*>(QStringLiteral("pickerAddSwatch"))->click();
             QCOMPARE(panel.swatchCount(), before + 1);
-            QCOMPARE(panel.swatch(before), QColor(12, 34, 56));
-            QSettings().remove(QStringLiteral("swatches"));
+            // Dans le premier groupe, à sa fin (PhotoCraft, swatches.add sans groupe)
+            const img::SwatchGroup& first = SwatchStore::instance().groups().front();
+            QCOMPARE(SwatchStore::display(first.entries.back()), QColor(12, 34, 56));
+            QCOMPARE(QString::fromStdString(first.entries.back().name), QStringLiteral("Nuancier 1"));
+            SwatchStore::instance().reset();
         }
         // Annuler rend une couleur invalide, OK la couleur choisie
         QTimer::singleShot(0, [] {

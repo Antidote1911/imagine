@@ -70,7 +70,12 @@ Fait :
 - [x] Couleurs de premier plan et d'arrière-plan en bas de la barre d'outils (X permute, D rétablit)
 - [x] Espace de travail « Les indispensables » : Couleur, Nuancier, Dégradés, Motifs ; Propriétés, Réglages ;
       Calques, Couches, Tracés ; Historique replié sur le bord droit
-- [x] Panneau Couleur (cube de teinte) et panneau Nuancier
+- [x] Panneau Couleur (cube de teinte) et panneau Nuancier : nuances par défaut de PhotoCraft en groupes repliables,
+      carrés jointifs, clic (premier plan), Alt ou Ctrl + clic (arrière-plan), double-clic ou F2 (renommer par une
+      boîte), Suppr ; en bas Créer un groupe, Créer une nuance, Supprimer ; menu : nouvelle nuance, nouveau groupe,
+      importer, remplacer, exporter (.aco, .act, .ase) et réinitialiser ; fichiers .aco, .act, .ase, .gpl (lecture et
+      écriture) et .css (écriture) dans src/core/swatchfile. Écarts : renommer passe par une boîte (PhotoCraft renomme
+      sur place) ; ni glisser-déposer des nuances ni recherche ; la bibliothèque est gardée en .ase dans les réglages
 - [x] Panneau Calques : filtre, mode de fusion et opacité, verrous et fond, œil à gauche, vignettes, boutons du
       bas dans l'ordre de Photoshop, glisser pour changer l'ordre
 - [x] Les dix menus de Photoshop complets (Modules externes compris), en français, commandes non faites grisées
@@ -550,11 +555,10 @@ Fait :
       Groupe d'onglets en tête (#19814), puis les lignes du panneau, puis celles du dock (Faire flotter, Ancrer le
       panneau, Déplacer le panneau vers, Fermer, Fermer le groupe d'onglets, Réduire, Monter et Descendre le groupe,
       Faire flotter le groupe d'onglets). Lignes propres au panneau faites pour Couleur, Actions, Historique, Couches,
-      Caractère, Outils prédéfinis (celles de leur menu du clic droit), Paramètres de forme (Effacer les commandes de
+      Caractère, Outils prédéfinis (celles de leur menu du clic droit), Nuancier, Paramètres de forme (Effacer les commandes de
       forme ; Nouvelle forme prédéfinie grisée comme « Créer une forme », verrous et Texture absents), Calques (ordre de PhotoCraft, Options de filtrage › Afficher les
       filtres), Histogramme (vues et cases) et Informations (Échantillonnages de couleur : cache les points dans la vue
-      et le panneau) ; Tracés, Paragraphe et Compositions n'en ont pas (PhotoCraft) ; à faire pour nuancier (attend
-      les fichiers .aco/.ase et les groupes), dégradés, propriétés, styles, styles de caractères
+      et le panneau) ; Tracés, Paragraphe et Compositions n'en ont pas (PhotoCraft) ; à faire pour dégradés, propriétés, styles, styles de caractères
       et de paragraphes. Écarts du menu Calques : Options de panneau… et Découper les vignettes aux
       limites du calque grisés (réglages des vignettes pas encore faits) ; cas du calque d'index transparent non distingué. Écart : Réduire est grisé (ADS ne réduit pas
       une zone à sa barre d'onglets)
@@ -1878,7 +1882,7 @@ Entre Affichage et Fenêtre, comme dans Photoshop depuis la version 22 (absent d
 | Camera Raw (DNG, NEF, ARW, RAF, 3FR…) | partiel | à faire |
 | AVIF, JPEG XL, JPEG 2000, PCX, CR3 Canon | absents de PhotoCraft | à faire : occasion de faire mieux |
 | Filtres Filter Factory : `.8bf` autonomes, réglages `.afs`, `.txt`, `.pff` | absents de PhotoCraft | formules lues et interprétées (Filtre › catégorie) |
-| Préréglages : `.abr` formes, `.atn` actions, `.asl` styles, `.grd` dégradés, `.aco`/`.ase` nuanciers, `.pat` motifs | partiel | à faire |
+| Préréglages : `.abr` formes, `.atn` actions, `.asl` styles, `.grd` dégradés, `.aco`/`.act`/`.ase`/`.gpl` nuanciers (faits), `.pat` motifs | partiel | à faire |
 
 **PSD et PSB, ce qui reste** (vérifié contre PhotoCraft et, dans les deux sens, avec
 ImageMagick en gris, RVB et CMJN ; jamais ouvert dans Photoshop, ni essayé avec un fichier de Photoshop)
