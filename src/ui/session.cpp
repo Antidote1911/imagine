@@ -1261,6 +1261,28 @@ void Session::moveLayerBlock(int i, int at, int depth)
     commit(tr("Ordre des calques"));
 }
 
+bool Session::moveSelectedBlocks(int ref, bool into, int depth, bool copy)
+{
+    const std::vector<img::Layer> before = doc_.layers();
+    const int active = doc_.active();
+    const uint64_t refUid = ref >= 0 ? doc_.layer(ref).uid : 0;
+    if (copy && !doc_.duplicateSelected(tr("copie").toStdString())) return false;
+    int at = 0;
+    if (refUid) {
+        for (int k = 0; k < doc_.layerCount(); ++k)
+            if (doc_.layer(k).uid == refUid) at = into ? k : k + 1;
+    }
+    if (!doc_.moveBlocks(doc_.selectedBlocks(), at, depth)) {
+        if (copy) doc_.restore(before, active, doc_.selection());
+        emit layersChanged(); // la liste du panneau se remet d'accord
+        return false;
+    }
+    emit layersChanged();
+    emit pixelsChanged(docRect());
+    commit(copy ? (doc_.selectedBlocks().size() > 1 ? tr("Dupliquer les calques") : tr("Dupliquer le calque")) : tr("Ordre des calques"));
+    return true;
+}
+
 void Session::mergeDown()
 {
     QString label = tr("Fusionner avec le calque inférieur");

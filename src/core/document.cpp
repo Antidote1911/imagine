@@ -425,6 +425,66 @@ int Document::duplicateLayer(int i)
     return active_;
 }
 
+bool Document::moveBlocks(std::vector<int> tops, int at, int newDepth)
+{
+    const int n = layerCount();
+    if (tops.empty() || at < 0 || at > n || newDepth < 0) return false;
+    std::sort(tops.begin(), tops.end());
+    std::vector<int> shift(static_cast<size_t>(n), 0);
+    std::vector<char> moved(static_cast<size_t>(n), 0);
+    std::vector<ClipGroup> clips;
+    for (const int top : tops) {
+        if (top < 0 || top >= n) return false;
+        const int s = subtreeStart(top);
+        if (at > s && at <= top) return false; // dans son propre contenu
+        for (int k = s; k <= top; ++k) {
+            if (moved[static_cast<size_t>(k)]) return false; // blocs imbriqués
+            moved[static_cast<size_t>(k)] = 1;
+            shift[static_cast<size_t>(k)] = newDepth - depth(top);
+        }
+        clips.push_back(clipGroupOf(top));
+    }
+    const std::vector<Layer> before = layers_;
+    const int activeBefore = active_;
+    std::vector<Layer> block, rest;
+    int restAt = 0, activeAt = -1;
+    bool activeMoved = false;
+    for (int k = 0; k < n; ++k) {
+        Layer l = layers_[static_cast<size_t>(k)];
+        if (moved[static_cast<size_t>(k)]) {
+            if (k == active_) activeAt = static_cast<int>(block.size()), activeMoved = true;
+            l.depth += shift[static_cast<size_t>(k)];
+            block.push_back(std::move(l));
+        } else {
+            if (k == active_) activeAt = static_cast<int>(rest.size());
+            if (k < at) ++restAt;
+            rest.push_back(std::move(l));
+        }
+    }
+    const int count = static_cast<int>(block.size());
+    rest.insert(rest.begin() + restAt, std::make_move_iterator(block.begin()), std::make_move_iterator(block.end()));
+    bool same = true;
+    for (int k = 0; k < n && same; ++k)
+        same = rest[static_cast<size_t>(k)].uid == layers_[static_cast<size_t>(k)].uid && rest[static_cast<size_t>(k)].depth == layers_[static_cast<size_t>(k)].depth;
+    if (same) return false;
+    std::vector<int> sizes;
+    for (const int top : tops) sizes.push_back(top - subtreeStart(top) + 1);
+    layers_ = std::move(rest);
+    if (!validTree()) {
+        layers_ = before;
+        active_ = activeBefore;
+        return false;
+    }
+    active_ = activeMoved ? restAt + activeAt : activeAt >= restAt ? activeAt + count : activeAt;
+    // Écrêtage : chaque bloc posé suit les règles de moveSubtree, du bas vers le haut
+    int placed = restAt - 1;
+    for (size_t b = 0; b < tops.size(); ++b) {
+        placed += sizes[b];
+        settleClipped(placed, clips[b]);
+    }
+    return true;
+}
+
 bool Document::moveLayer(int from, int to)
 {
     if (from < 0 || from >= layerCount() || to < 0 || to >= layerCount() || from == to) return false;

@@ -22701,6 +22701,24 @@ private slots:
         QTRY_COMPARE(list->item(2)->text(), QStringLiteral("bleu")); // la liste a suivi la pile
         QVERIFY(list->model()->moveRow({}, rowOf(QStringLiteral("bleu")), {}, rowOf(QStringLiteral("Groupe 1")) + 1));
         QTRY_COMPARE(names(), QStringLiteral("Arrière-plan -rouge -bleu Groupe 1/"));
+        // Plusieurs calques sélectionnés glissés ensemble : ils arrivent l'un sur l'autre, en une étape d'historique
+        clickRow(QStringLiteral("rouge"));
+        clickRow(QStringLiteral("bleu"), Qt::ControlModifier);
+        QVERIFY(d.isSelected(1) && d.isSelected(2));
+        const int steps = s->history().index();
+        QVERIFY(list->model()->moveRow({}, rowOf(QStringLiteral("bleu")), {}, rowOf(QStringLiteral("Groupe 1"))));
+        QTRY_COMPARE(names(), QStringLiteral("Arrière-plan Groupe 1/ rouge bleu"));
+        QCOMPARE(s->history().index(), steps + 1);
+        s->undo();
+        QCOMPARE(names(), QStringLiteral("Arrière-plan -rouge -bleu Groupe 1/"));
+        // Alt + glisser : leurs copies, posées sur l'arrière-plan
+        clickRow(QStringLiteral("rouge"));
+        clickRow(QStringLiteral("bleu"), Qt::ControlModifier);
+        QVERIFY(d.isSelected(1) && d.isSelected(2));
+        QVERIFY(s->moveSelectedBlocks(0, false, 0, true));
+        QCOMPARE(names(), QStringLiteral("Arrière-plan rouge copie bleu copie -rouge -bleu Groupe 1/"));
+        s->undo();
+        QTRY_COMPARE(list->item(1)->text(), QStringLiteral("bleu"));
 
         // Dissocier un calque d'un groupe le fait sortir ; dissocier le groupe le dissout
         w.command(QStringLiteral("layer.ungroupLayers"))->trigger();

@@ -2069,7 +2069,9 @@ boîtes. Les commandes de menu non faites sont les cases vides de la section 3.
 
 **Calques, documents et panneaux**
 
-- [ ] Glisser (et Alt + glisser) plusieurs calques dans le panneau Calques ; calques glissés vers une fenêtre flottante
+- [x] Glisser (et Alt + glisser : les copies) plusieurs calques sélectionnés dans le panneau Calques : ils arrivent l'un sur
+      l'autre, dans leur ordre, en une étape d'historique
+- [ ] Calques glissés vers une fenêtre flottante
 - [ ] Masques vectoriels sur les groupes
 - [ ] Fenêtre flottante agrandie de sa rangée d'onglets ; Ajuster et Remplir l'écran qui la redimensionnent
 - [ ] Recherche dans les Préférences ; formats de « Personnaliser l'enregistrement » ; ensembles de raccourcis

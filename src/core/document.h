@@ -182,6 +182,10 @@ public:
     // d'écrêtage où il tombe, reste écrêté tant qu'il est posé sur un tel groupe, et une base partie libère les siens ;
     // ajouter ou supprimer un calque suit les mêmes règles. Renvoie le nouvel index du calque, -1 si rien n'a changé ou si la pile serait invalide.
     int moveSubtree(int i, int at, int depth);
+    // Plusieurs blocs glissés ensemble (panneau Calques) : les blocs des sommets tops arrivent l'un sur l'autre, dans
+    // leur ordre, à l'index at (compté avec les blocs en place ; pas dans l'un d'eux), leurs sommets à la profondeur
+    // depth, avec les règles d'écrêtage de moveSubtree. Faux si rien ne change ou si la pile serait invalide.
+    bool moveBlocks(std::vector<int> tops, int at, int depth);
     // En avant (+1) ou en arrière (-1) d'un niveau parmi ses frères ; au bord d'un groupe, le calque en sort.
     bool stepLayer(int i, int delta);
     bool moveLayerToEdge(int i, bool top); // premier ou arrière-plan, dans son groupe

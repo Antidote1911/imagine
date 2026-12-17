@@ -230,6 +230,10 @@ public:
     void moveLayerToEdge(bool top);
     // Glisser dans le panneau : le bloc du calque i arrive à l'index at (compté sans lui), à la profondeur depth.
     void moveLayerBlock(int i, int at, int depth);
+    // Calques sélectionnés glissés ensemble dans le panneau Calques (Alt : leurs copies) ; la place est celle de
+    // Document::moveBlocks, donnée par le calque de référence ref : sous lui (dans son groupe ouvert, into) ou au-dessus ;
+    // ref < 0 : en bas de la pile
+    bool moveSelectedBlocks(int ref, bool into, int depth, bool copy);
     void mergeDown(); // avec le calque du dessous ; un groupe, ou plusieurs calques sélectionnés, en un calque
 
     // Groupes

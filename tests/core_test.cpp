@@ -2633,6 +2633,16 @@ static void testGroups()
     CHECK(d.moveLayerToEdge(3, false) && names(d) == "bleu fond -rouge G/ ");
     CHECK(d.moveSubtree(0, 1, 1) == 1 && names(d) == "fond -bleu -rouge G/ "); // dans le groupe
     CHECK(d.moveSubtree(1, 0, 3) == -1 && d.validTree()); // profondeur impossible : refusé
+    // Plusieurs blocs glissés ensemble (panneau Calques) : l'un sur l'autre, dans leur ordre, à la place visée
+    {
+        Document m = d;
+        CHECK(m.moveBlocks({0, 2}, 4, 0) && names(m) == "-bleu G/ fond rouge " && m.validTree());
+        CHECK(m.moveBlocks({2, 3}, 0, 0) && names(m) == "fond rouge -bleu G/ ");
+        CHECK(m.moveBlocks({0, 1}, 3, 1) && names(m) == "-bleu -fond -rouge G/ "); // en haut du groupe
+        CHECK(!m.moveBlocks({3}, 2, 0) && !m.moveBlocks({0, 1}, 0, 1) && names(m) == "-bleu -fond -rouge G/ "); // dans son bloc ; rien ne change
+        m.setActive(1);
+        CHECK(m.moveBlocks({1, 2}, 4, 0) && names(m) == "-bleu G/ fond rouge " && m.layer(m.active()).name == "fond");
+    }
 
     // Le groupe se déplace d'un bloc
     CHECK(d.stepLayer(3, -1) && names(d) == "-bleu -rouge G/ fond " && d.active() == 2);
