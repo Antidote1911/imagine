@@ -165,6 +165,7 @@ add_library(imagine_core STATIC
     src/core/layercomps.h src/core/layercomps.cpp
     src/core/textstyles.h src/core/textstyles.cpp
     src/core/actions.h src/core/actions.cpp
+    src/core/swatchfile.h src/core/swatchfile.cpp
     src/core/artboard.h src/core/artboard.cpp
     src/core/retouch.h    src/core/retouch.cpp
     src/core/retouchkernels.h src/core/retouchnative.cpp
