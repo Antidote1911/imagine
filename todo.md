@@ -548,9 +548,11 @@ Fait :
 - [ ] Menus des panneaux (bouton en haut à droite de chaque panneau) : bouton « Menu du panneau » sur chaque zone, avec
       Groupe d'onglets en tête (#19814), puis les lignes du panneau, puis celles du dock (Faire flotter, Ancrer le
       panneau, Déplacer le panneau vers, Fermer, Fermer le groupe d'onglets, Réduire, Monter et Descendre le groupe,
-      Faire flotter le groupe d'onglets). Lignes propres au panneau faites pour Couleur, Actions, Historique, Couches et
-      Tracés (celles de leur menu du clic droit) ; à faire pour nuancier, dégradés, propriétés, caractère,
-      histogramme, informations, compositions, calques, styles et paramètres prédéfinis. Écart : Réduire est grisé (ADS ne réduit pas
+      Faire flotter le groupe d'onglets). Lignes propres au panneau faites pour Couleur, Actions, Historique, Couches,
+      Tracés (celles de leur menu du clic droit) et Calques (ordre de PhotoCraft, Options de filtrage › Afficher les
+      filtres) ; à faire pour nuancier, dégradés, propriétés, caractère, histogramme, informations, compositions,
+      styles et paramètres prédéfinis. Écarts du menu Calques : Options de panneau… et Découper les vignettes aux
+      limites du calque grisés (réglages des vignettes pas encore faits) ; cas du calque d'index transparent non distingué. Écart : Réduire est grisé (ADS ne réduit pas
       une zone à sa barre d'onglets)
 - [x] Menus du clic droit : panneau Calques (ligne d'un calque, d'un groupe, de plusieurs calques, vignette,
       masque, masque vectoriel, effets, zone vide ; ordre relevé par PhotoCraft, couleurs du calque en bas), image

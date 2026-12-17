@@ -67,6 +67,9 @@ public:
     // Couleurs du calque (Pas de couleur, Rouge…) ajoutées à un menu, pour les calques sélectionnés
     void addColorItems(QMenu* menu);
     void collapseAllGroups(); // « Réduire tous les groupes »
+    // Options de filtrage › Afficher les filtres : la ligne du filtre des calques, gardée d'une session à l'autre
+    void setFiltersShown(bool on);
+    bool filtersShown() const;
     void collapseEffects(const img::Document& doc); // un fichier s'ouvre avec ses listes d'effets et de filtres fermées
 
     // Filtre de la liste, comme Photoshop : Type (boutons), Nom, Effet, Mode, Attribut, Couleur, Objet dynamique,
@@ -126,7 +129,7 @@ private:
     QSpinBox* opacity_;
     QSpinBox* fill_ = nullptr; // opacité de fond
     QListWidget* list_;
-    QWidget *header_, *footer_;
+    QWidget *header_, *footer_, *filterRow_;
     QTimer* opacityCommit_;
     QTimer* fillCommit_ = nullptr; // valide le réglage d'opacité une fois qu'il ne bouge plus
     QToolButton* locks_[4] = {}; // pixels transparents, pixels de l'image, position, tout

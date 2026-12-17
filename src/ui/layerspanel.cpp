@@ -24,6 +24,7 @@
 #include <QFontDatabase>
 #include <QMouseEvent>
 #include <QMenu>
+#include <QSettings>
 #include <QPainter>
 #include <QSignalBlocker>
 #include <QSpinBox>
@@ -590,7 +591,10 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
 
     // Ligne 1 : filtre des calques. La liste de gauche choisit le filtre, le milieu change avec lui, l'interrupteur à
     // droite active ou désactive le filtrage.
-    auto* filter = new QHBoxLayout;
+    filterRow_ = new QWidget;
+    filterRow_->setObjectName(QStringLiteral("layerFilterRow"));
+    auto* filter = new QHBoxLayout(filterRow_);
+    filter->setContentsMargins(0, 0, 0, 0);
     filter->setSpacing(2);
     filterKind_ = new QComboBox;
     filterKind_->setObjectName(QStringLiteral("layerFilterKind"));
@@ -678,7 +682,8 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
     filterSwitch_->setChecked(true);
     connect(filterSwitch_, &QToolButton::toggled, this, [this](bool on) { setFilterOn(on); });
     filter->addWidget(filterSwitch_);
-    head->addLayout(filter);
+    head->addWidget(filterRow_);
+    filterRow_->setVisible(QSettings().value(QStringLiteral("layers/showFilters"), true).toBool());
 
     // Ligne 2 : mode de fusion et opacité. Ordre et groupes du menu de Photoshop.
     auto* blendRow = new QHBoxLayout;
@@ -1552,4 +1557,15 @@ void LayersPanel::setRollover(int layer)
 bool LayersPanel::rolloverTinted(int row) const
 {
     return row >= 0 && row < list_->count() && list_->item(row)->data(kRolloverRole).toBool();
+}
+
+void LayersPanel::setFiltersShown(bool on)
+{
+    filterRow_->setVisible(on);
+    QSettings().setValue(QStringLiteral("layers/showFilters"), on);
+}
+
+bool LayersPanel::filtersShown() const
+{
+    return !filterRow_->isHidden();
 }
