@@ -46,6 +46,9 @@ bool redefineTextStyle(Document& doc, bool paragraph, const std::string& name, c
 bool setTextStyle(Document& doc, bool paragraph, const std::string& name, const TextStyle& style);
 // Supprimer : les calques qui l'utilisaient gardent leurs réglages, sans style
 bool deleteTextStyle(Document& doc, bool paragraph, const std::string& name);
+// Dupliquer (PhotoCraft, type.*Style.duplicate) : la copie, nommée copyName (« copyName 1 »… s'il est pris), juste après
+// sa source ; name vide en paragraphe : le style de paragraphe de base. Rend le nom de la copie, vide si name est inconnu.
+std::string duplicateTextStyle(Document& doc, bool paragraph, const std::string& name, const std::string& copyName);
 
 std::vector<uint8_t> encodeTextStyles(const TextStyles& styles);
 std::optional<TextStyles> decodeTextStyles(const uint8_t* data, size_t size);

@@ -17,6 +17,7 @@
 #include <QHBoxLayout>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QMenu>
 #include <QSignalBlocker>
 #include <QToolButton>
 #include <QVBoxLayout>
@@ -306,4 +307,32 @@ bool TextStylesPanel::askOptions(QWidget* parent, bool paragraph, img::TextStyle
     read();
     if (!basic) style.name = name->text().trimmed().toStdString();
     return !style.name.empty() || basic;
+}
+
+void TextStylesPanel::duplicateSelected()
+{
+    const std::string name = selectedName();
+    if (!session_ || (name.empty() && !paragraph_)) return; // « Aucun » ne se duplique pas
+    const QString base = name.empty() ? tr("Style de paragraphe de base") : QString::fromStdString(name);
+    std::string made;
+    session_->editTextStyles([&](img::Document& d) {
+        made = img::duplicateTextStyle(d, paragraph_, name, tr("%1 copie").arg(base).toStdString());
+        return !made.empty();
+    }, tr("Dupliquer le style"));
+    for (int k = 0; k < list_->count(); ++k)
+        if (list_->item(k)->data(kNameRole).toString().toStdString() == made) list_->setCurrentRow(k);
+}
+
+void TextStylesPanel::fillMenu(QMenu& menu)
+{
+    const bool picked = session_ && list_->currentItem() && (!selectedName().empty() || paragraph_);
+    menu.addAction(tr("Effacer le remplacement"), this, &TextStylesPanel::clearOverride)->setEnabled(clear_->isEnabled());
+    menu.addAction(tr("Redéfinir le style"), this, &TextStylesPanel::redefine)->setEnabled(redefine_->isEnabled());
+    menu.addSeparator();
+    menu.addAction(tr("Nouveau style"), this, &TextStylesPanel::createStyle)->setEnabled(new_->isEnabled());
+    menu.addAction(tr("Dupliquer le style"), this, &TextStylesPanel::duplicateSelected)->setEnabled(picked);
+    menu.addAction(tr("Supprimer le style"), this, &TextStylesPanel::deleteSelected)->setEnabled(delete_->isEnabled());
+    menu.addAction(tr("Options de style…"), this, [this] { editOptions(selectedName()); })->setEnabled(picked);
+    // PhotoCraft le montre sans rien faire (son moteur ne sait pas encore quels styles sont inutilisés)
+    menu.addAction(tr("Sélectionner tous les styles inutilisés"))->setEnabled(false);
 }

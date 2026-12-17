@@ -6945,6 +6945,12 @@ static void testTextRanges()
     red.size = 50;
     CHECK(redefineTextStyle(doc, false, "Rouge", red));
     CHECK(doc.layer(0).text->size == 50 && doc.layer(0).text->styleAt(7).size == 24);
+    // Dupliquer : la copie juste après sa source, avec ses réglages ; un nom pris est numéroté
+    CHECK(createTextStyle(doc, false, "Bleu", red) && createTextStyle(doc, false, "Vert", red));
+    CHECK(duplicateTextStyle(doc, false, "Bleu", "Bleu copie") == "Bleu copie");
+    CHECK(doc.textStyles.character[2].name == "Bleu copie" && doc.textStyles.character[2].settings.size == 50);
+    CHECK(duplicateTextStyle(doc, false, "Bleu", "Bleu copie") == "Bleu copie 1");
+    CHECK(duplicateTextStyle(doc, false, "Inconnu", "x").empty());
     CHECK(deleteTextStyle(doc, false, "Rouge") && doc.layer(0).text->charStyle.empty() && doc.layer(0).text->size == 50);
 }
 
