@@ -7,6 +7,10 @@
 #include "optionsbar.h"
 
 #include <QButtonGroup>
+#include <QAbstractItemView>
+#include <QTimer>
+#include <QShortcut>
+#include <QCompleter>
 #include <QCheckBox>
 #include <QDoubleSpinBox>
 #include <QFileDialog>
@@ -105,8 +109,60 @@ QGroupBox* group(const QString& title, QLayout* content)
 QWidget* notYet()
 {
     auto* l = new QLabel(QCoreApplication::translate("Preferences", "Les réglages de cette page ne sont pas encore disponibles."));
+    l->setObjectName(QStringLiteral("prefsNotYet"));
     l->setEnabled(false);
     return page({l});
+}
+
+// Recherche dans les préférences (PhotoCraft #18242) : les libellés des réglages de chaque page (lignes de
+// formulaire, cases, boutons radio, groupes), sans les deux-points ni les raccourcis ; les longues explications et
+// les pages pas encore faites n'en sont pas
+struct SettingHit {
+    QString label;
+    int page = 0;
+};
+
+std::vector<SettingHit> settingLabels(QStackedWidget* stack)
+{
+    std::vector<SettingHit> out;
+    const auto add = [&out](QString text, int page) {
+        text.remove(QLatin1Char('&'));
+        text = text.trimmed();
+        while (text.endsWith(QLatin1Char(':'))) text = text.chopped(1).trimmed();
+        if (text.isEmpty() || text.size() > 60) return;
+        for (const SettingHit& h : out)
+            if (h.page == page && h.label == text) return;
+        out.push_back({text, page});
+    };
+    for (int k = 0; k < stack->count(); ++k) {
+        QWidget* w = stack->widget(k);
+        if (w->findChild<QLabel*>(QStringLiteral("prefsNotYet"))) continue;
+        for (QWidget* c : w->findChildren<QWidget*>()) {
+            if (auto* l = qobject_cast<QLabel*>(c); l && !l->wordWrap() && !l->text().contains(QLatin1Char('<'))) add(l->text(), k);
+            else if (auto* b = qobject_cast<QAbstractButton*>(c); b && (qobject_cast<QCheckBox*>(b) || qobject_cast<QRadioButton*>(b))) add(b->text(), k);
+            else if (auto* g = qobject_cast<QGroupBox*>(c)) add(g->title(), k);
+        }
+    }
+    return out;
+}
+
+// Les réglages proposés pour text : au plus sept, ceux qui commencent par le texte d'abord, chaque part dans l'ordre
+// alphabétique
+std::vector<SettingHit> settingSuggestions(const std::vector<SettingHit>& all, const QString& text)
+{
+    std::vector<SettingHit> starts, inside;
+    const QString t = text.trimmed();
+    if (t.isEmpty()) return {};
+    for (const SettingHit& h : all) {
+        if (h.label.startsWith(t, Qt::CaseInsensitive)) starts.push_back(h);
+        else if (h.label.contains(t, Qt::CaseInsensitive)) inside.push_back(h);
+    }
+    const auto order = [](const SettingHit& a, const SettingHit& b) { return QString::localeAwareCompare(a.label, b.label) < 0; };
+    std::stable_sort(starts.begin(), starts.end(), order);
+    std::stable_sort(inside.begin(), inside.end(), order);
+    starts.insert(starts.end(), inside.begin(), inside.end());
+    if (starts.size() > 7) starts.resize(7);
+    return starts;
 }
 
 } // namespace
@@ -908,10 +964,101 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start)
     QObject::connect(buttons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
     QObject::connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
 
-    auto* row = new QHBoxLayout(&dlg);
+    // Rechercher dans les préférences (PhotoCraft #18242 à #18246) : en haut à droite, 275 px, le focus à l'ouverture.
+    // La saisie ne laisse dans la liste que les pages qui ont un réglage (ou un titre) qui la contient ; les suggestions
+    // proposent « voir tous les résultats » puis au plus sept réglages : un choix montre la page du réglage et garde le
+    // texte saisi. Précédent et Suivant (Alt+P, Alt+N) effacent la recherche et parcourent toutes les pages.
+    auto* search = new QLineEdit;
+    search->setObjectName(QStringLiteral("prefsSearch"));
+    search->setPlaceholderText(QCoreApplication::translate("Preferences", "Rechercher dans les préférences"));
+    search->setClearButtonEnabled(true);
+    search->setFixedWidth(275);
+    const std::vector<SettingHit> settings = settingLabels(stack);
+    auto* suggestions = new QStandardItemModel(search);
+    auto* completer = new QCompleter(suggestions, search);
+    completer->setObjectName(QStringLiteral("prefsSearchSuggestions"));
+    completer->setCompletionMode(QCompleter::UnfilteredPopupCompletion);
+    completer->setWrapAround(false);
+    completer->setCompletionRole(Qt::UserRole + 1); // le texte saisi reste
+    completer->setWidget(search);
+    constexpr int kPageRole = Qt::UserRole + 2; // -1 : voir tous les résultats, -2 : aucun résultat
+    const auto pageMatches = [&settings, list](int k, const QString& t) {
+        if (list->item(k)->text().contains(t, Qt::CaseInsensitive)) return true;
+        return std::any_of(settings.begin(), settings.end(), [&](const SettingHit& h) { return h.page == k && h.label.contains(t, Qt::CaseInsensitive); });
+    };
+    const auto filterPages = [list, pageMatches](const QString& text) {
+        const QString t = text.trimmed();
+        for (int k = 0; k < list->count(); ++k) list->item(k)->setHidden(!t.isEmpty() && !pageMatches(k, t));
+    };
+    const auto showPage = [list](int k) {
+        if (k >= 0 && k < list->count() && !list->item(k)->isHidden()) list->setCurrentRow(k);
+    };
+    QObject::connect(search, &QLineEdit::textEdited, &dlg, [=, &settings](const QString& text) {
+        filterPages(text);
+        suggestions->clear();
+        const QString t = text.trimmed();
+        if (t.isEmpty()) {
+            completer->popup()->hide();
+            return;
+        }
+        const auto add = [&](const QString& label, int page) {
+            auto* item = new QStandardItem(label);
+            item->setData(text, Qt::UserRole + 1);
+            item->setData(page, kPageRole);
+            item->setEditable(false);
+            suggestions->appendRow(item);
+        };
+        const std::vector<SettingHit> hits = settingSuggestions(settings, t);
+        if (hits.empty()) add(QCoreApplication::translate("Preferences", "Aucun résultat pour « %1 »").arg(t), -2);
+        else add(QCoreApplication::translate("Preferences", "%1 - voir tous les résultats").arg(t), -1);
+        for (const SettingHit& h : hits) add(h.label, h.page);
+        completer->complete();
+        completer->popup()->setCurrentIndex(suggestions->index(0, 0));
+    });
+    QObject::connect(completer, qOverload<const QModelIndex&>(&QCompleter::activated), &dlg, [=](const QModelIndex& index) {
+        const int page = index.data(kPageRole).toInt();
+        if (page == -2) { // aucun résultat : rien ne change, la liste reste
+            QTimer::singleShot(0, completer, [completer] { completer->complete(); });
+            return;
+        }
+        if (page >= 0) showPage(page);
+        else
+            for (int k = 0; k < list->count(); ++k)
+                if (!list->item(k)->isHidden()) {
+                    showPage(k);
+                    break;
+                }
+    });
+    const auto step = [list, search, completer](int delta) {
+        const int from = list->currentRow();
+        completer->popup()->hide();
+        search->clear();
+        for (int k = 0; k < list->count(); ++k) list->item(k)->setHidden(false);
+        list->setCurrentRow(std::clamp(from + delta, 0, list->count() - 1));
+    };
+    QObject::disconnect(previous, &QPushButton::clicked, list, nullptr);
+    QObject::disconnect(next, &QPushButton::clicked, list, nullptr);
+    QObject::connect(previous, &QPushButton::clicked, &dlg, [step] { step(-1); });
+    QObject::connect(next, &QPushButton::clicked, &dlg, [step] { step(+1); });
+    auto* prevKey = new QShortcut(QKeySequence(Qt::ALT | Qt::Key_P), &dlg);
+    prevKey->setContext(Qt::WindowShortcut);
+    QObject::connect(prevKey, &QShortcut::activated, previous, &QPushButton::click);
+    auto* nextKey = new QShortcut(QKeySequence(Qt::ALT | Qt::Key_N), &dlg);
+    nextKey->setContext(Qt::WindowShortcut);
+    QObject::connect(nextKey, &QShortcut::activated, next, &QPushButton::click);
+
+    auto* outer = new QVBoxLayout(&dlg);
+    auto* top = new QHBoxLayout;
+    top->addStretch();
+    top->addWidget(search);
+    outer->addLayout(top);
+    auto* row = new QHBoxLayout;
+    outer->addLayout(row, 1);
     row->addWidget(list);
     row->addWidget(stack, 1);
     row->addWidget(buttons);
+    QWidget::setTabOrder(search, list);
+    search->setFocus();
     if (dlg.exec() != QDialog::Accepted) return false;
     prefs.resetOnQuit = reset;
     prefs.autoCollapseIconPanels = autoCollapse->isChecked();
