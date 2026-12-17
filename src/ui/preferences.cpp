@@ -4,6 +4,7 @@
 #include "i18n.h"
 #include "adjustdialogs.h"
 #include "colorpicker.h"
+#include "optionsbar.h"
 
 #include <QButtonGroup>
 #include <QCheckBox>
@@ -17,6 +18,7 @@
 #include <QGroupBox>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QLineEdit>
 #include <QListWidget>
 #include <QMessageBox>
 #include <QPainter>
@@ -168,6 +170,7 @@ Preferences Preferences::load()
     p.hoverLineColor = s.value(QStringLiteral("prefs/hoverLineColor"), p.hoverLineColor).value<QColor>();
     if (const double w = s.value(QStringLiteral("prefs/hoverLineWidth"), p.hoverLineWidth).toDouble(); std::isfinite(w)) p.hoverLineWidth = std::clamp(w, 0.5, 3.0);
     p.hoverPanelColor = s.value(QStringLiteral("prefs/hoverPanelColor"), p.hoverPanelColor).value<QColor>();
+    p.controlColor = std::clamp(s.value(QStringLiteral("prefs/controlColor"), p.controlColor).toInt(), 0, 13);
     p.textAutoSize = s.value(QStringLiteral("prefs/textAutoSize"), p.textAutoSize).toBool();
     p.textEscCommits = s.value(QStringLiteral("prefs/textEscCommits"), p.textEscCommits).toBool();
     p.textPlaceholder = s.value(QStringLiteral("prefs/textPlaceholder"), p.textPlaceholder).toBool();
@@ -233,6 +236,7 @@ void Preferences::save() const
     s.setValue(QStringLiteral("prefs/hoverLineColor"), hoverLineColor);
     s.setValue(QStringLiteral("prefs/hoverLineWidth"), hoverLineWidth);
     s.setValue(QStringLiteral("prefs/hoverPanelColor"), hoverPanelColor);
+    s.setValue(QStringLiteral("prefs/controlColor"), controlColor);
     s.setValue(QStringLiteral("prefs/textAutoSize"), textAutoSize);
     s.setValue(QStringLiteral("prefs/textEscCommits"), textEscCommits);
     s.setValue(QStringLiteral("prefs/textPlaceholder"), textPlaceholder);
@@ -745,8 +749,93 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start)
     QObject::connect(hoverWidth, &QComboBox::activated, &dlg, [&prefs, hoverWidth](int i) { prefs.hoverLineWidth = hoverWidth->itemData(i).toDouble(); });
     hover->addRow(QCoreApplication::translate("Preferences", "Largeur :"), hoverWidth);
     hover->addRow(QCoreApplication::translate("Preferences", "Couleur du panneau :"), hoverCombo(prefs.hoverPanelColor, "hoverPanelColor", false));
+    // Tracé (PhotoCraft #18995) : Options de tracé, Largeur (Autre, 1, 2 et 3 px ; une largeur saisie est tenue entre
+    // 0,5 et 8 px) et l'aperçu de la ligne en 32 × 32 ; une couleur que la liste n'a pas est montrée par son code
+    auto* pathColor = new QComboBox;
+    pathColor->setObjectName(QStringLiteral("prefsPathColor"));
+    pathColor->setToolTip(QCoreApplication::translate("Preferences", "Définir l'affichage à l'écran, non imprimable, des tracés"));
+    const auto namedPaths = OptionsBar::pathColors();
+    for (const auto& [name, c] : namedPaths) pathColor->addItem(name, c);
+    if (pathColor->findData(prefs.pathColor) < 0) pathColor->addItem(prefs.pathColor.name(), prefs.pathColor);
+    pathColor->setCurrentIndex(pathColor->findData(prefs.pathColor));
+    auto* pathWidth = new QComboBox;
+    pathWidth->setObjectName(QStringLiteral("prefsPathWidth"));
+    pathWidth->setEditable(true);
+    pathWidth->setInsertPolicy(QComboBox::NoInsert);
+    pathWidth->setToolTip(QCoreApplication::translate("Preferences", "Épaisseur du trait des tracés à l'écran"));
+    const auto widthText = [](double w) { return QLocale().toString(w, 'g', 3) + QStringLiteral(" px"); };
+    pathWidth->addItem(QCoreApplication::translate("Preferences", "Autre"));
+    pathWidth->insertSeparator(1);
+    for (const double w : {1.0, 2.0, 3.0}) pathWidth->addItem(widthText(w), w);
+    pathWidth->setEditText(widthText(prefs.pathWidth));
+    auto* pathPreview = new QLabel;
+    pathPreview->setObjectName(QStringLiteral("prefsPathPreview"));
+    pathPreview->setFixedSize(32, 32);
+    const auto drawPreview = [pathPreview, &prefs] {
+        QPixmap pm(32 * pathPreview->devicePixelRatioF(), 32 * pathPreview->devicePixelRatioF());
+        pm.setDevicePixelRatio(pathPreview->devicePixelRatioF());
+        pm.fill(Qt::white);
+        QPainter painter(&pm);
+        painter.setRenderHint(QPainter::Antialiasing);
+        painter.setPen(QPen(prefs.pathColor, prefs.pathWidth));
+        painter.drawLine(QPointF(4, 28), QPointF(28, 4));
+        painter.end();
+        pathPreview->setPixmap(pm);
+    };
+    drawPreview();
+    QObject::connect(pathColor, &QComboBox::activated, &dlg, [&prefs, pathColor, drawPreview](int i) {
+        prefs.pathColor = pathColor->itemData(i).value<QColor>();
+        drawPreview();
+    });
+    // Autre ne change rien : la saisie reste à faire ; un texte sans nombre rend la dernière largeur
+    const auto commitWidth = [&prefs, pathWidth, widthText, drawPreview] {
+        QString t = pathWidth->currentText().trimmed();
+        t.remove(QStringLiteral("px")).replace(QLatin1Char(','), QLatin1Char('.'));
+        bool ok = false;
+        const double v = t.trimmed().toDouble(&ok);
+        if (ok && std::isfinite(v)) prefs.pathWidth = std::clamp(v, 0.5, 8.0);
+        const QSignalBlocker b(pathWidth);
+        pathWidth->setEditText(widthText(prefs.pathWidth));
+        drawPreview();
+    };
+    QObject::connect(pathWidth, &QComboBox::activated, &dlg, [pathWidth, commitWidth](int i) {
+        if (i == 0) {
+            pathWidth->lineEdit()->selectAll();
+            pathWidth->lineEdit()->setFocus();
+            return;
+        }
+        pathWidth->setEditText(pathWidth->itemText(i));
+        commitWidth();
+    });
+    QObject::connect(pathWidth->lineEdit(), &QLineEdit::editingFinished, &dlg, commitWidth);
+    auto* pathFields = new QFormLayout;
+    pathFields->addRow(QCoreApplication::translate("Preferences", "Options de tracé :"), pathColor);
+    pathFields->addRow(QCoreApplication::translate("Preferences", "Largeur :"), pathWidth);
+    auto* pathBox = new QHBoxLayout;
+    pathBox->addLayout(pathFields, 1);
+    pathBox->addWidget(pathPreview, 0, Qt::AlignTop);
+    auto* pathGroup = new QFormLayout;
+    pathGroup->addRow(pathBox);
+    // Commandes : Couleur des commandes, séparateur après Par défaut
+    auto* control = new QComboBox;
+    control->setObjectName(QStringLiteral("prefsControlColor"));
+    control->setToolTip(QCoreApplication::translate("Preferences", "Définir la couleur des commandes"));
+    static const char* const controlNames[] = {QT_TRANSLATE_NOOP("Preferences", "Classique"),  QT_TRANSLATE_NOOP("Preferences", "Par défaut"),
+                                               QT_TRANSLATE_NOOP("Preferences", "Vert"),       QT_TRANSLATE_NOOP("Preferences", "Chartreuse"),
+                                               QT_TRANSLATE_NOOP("Preferences", "Jaune"),      QT_TRANSLATE_NOOP("Preferences", "Orange"),
+                                               QT_TRANSLATE_NOOP("Preferences", "Rouge"),      QT_TRANSLATE_NOOP("Preferences", "Magenta"),
+                                               QT_TRANSLATE_NOOP("Preferences", "Violet"),     QT_TRANSLATE_NOOP("Preferences", "Indigo"),
+                                               QT_TRANSLATE_NOOP("Preferences", "Fuchsia"),    QT_TRANSLATE_NOOP("Preferences", "Vert d'eau"),
+                                               QT_TRANSLATE_NOOP("Preferences", "Blanc"),      QT_TRANSLATE_NOOP("Preferences", "Noir")};
+    for (int i = 0; i < 14; ++i) control->addItem(QCoreApplication::translate("Preferences", controlNames[i]), i);
+    control->insertSeparator(2);
+    control->setCurrentIndex(control->findData(prefs.controlColor));
+    QObject::connect(control, &QComboBox::activated, &dlg, [&prefs, control](int i) { prefs.controlColor = control->itemData(i).toInt(); });
+    auto* controls = new QFormLayout;
+    controls->addRow(QCoreApplication::translate("Preferences", "Couleur des commandes :"), control);
     stack->addWidget(page({group(QCoreApplication::translate("Preferences", "Repères de la zone de travail"), guides), group(QCoreApplication::translate("Preferences", "Repères de plan de travail"), artboard),
                            group(QCoreApplication::translate("Preferences", "Repères commentés"), smart), group(QCoreApplication::translate("Preferences", "Grille"), grid2), group(QCoreApplication::translate("Preferences", "Tranches"), slices),
+                           group(QCoreApplication::translate("Preferences", "Tracé"), pathGroup), group(QCoreApplication::translate("Preferences", "Commandes"), controls),
                            group(QCoreApplication::translate("Preferences", "Limites du calque au survol"), hover)}));
 
     // Modules externes : comme Photoshop, un dossier de modules externes supplémentaires (ici des modules

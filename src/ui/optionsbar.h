@@ -50,6 +50,9 @@ public:
     void setShapeSize(std::optional<QSizeF> size, bool line = false);
 private:
     void pathOptionsRows(class QFormLayout* form); // Options de tracé : épaisseur et couleur
+public:
+    static std::vector<std::pair<QString, QColor>> pathColors(); // couleurs nommées des tracés, « Par défaut » en tête
+private:
     void pathAlignButtons(class QHBoxLayout* l);   // Alignement et Disposition des tracés
     struct ShapePage;
     void shapeAppearanceRow(ShapePage& page);       // Fond, Contour, L et H (formes et plumes en mode Forme)

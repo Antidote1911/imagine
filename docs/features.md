@@ -31,7 +31,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   faster, Alt: ten times finer); ranges and starting values are those of PhotoCraft
 - Tool letters can be changed and are shared within a group; toolbars are saved and loaded (`.tbr`)
 - Preferences: transparency checkerboard colours and size, colour around the image for each screen mode, documents opened
-  as tabs or as floating windows
+  as tabs or as floating windows; Guides, Grid & Slices › Path (Path Options and width, shared with the path tools' gear)
+  and Controls (Control Color)
 
 ## Documents, view and navigation
 

@@ -208,7 +208,7 @@ template<typename F> void eachOption(ToolState& t, F&& f)
     OPTION("penAutoAddDelete", t.autoAddDelete);
     OPTION("penCurveFit", t.curveFit, 0.5, 10.0);
     OPTION("penRubberBand", t.rubberBand);
-    OPTION("pathThickness", t.pathThickness, 1, 10);
+    OPTION("pathThickness", t.pathThickness, 0.5, 8.0);
     OPTION("pathColor", t.pathColor);
     shape(QStringLiteral("shape"), t.shape);
     shape(QStringLiteral("frame"), t.frame.s);

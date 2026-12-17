@@ -1280,27 +1280,33 @@ void OptionsBar::pathAlignButtons(QHBoxLayout* l)
 
 // Options de tracé, comme Photoshop : Épaisseur (1 à 10 px) et Couleur de l'affichage des tracés, partagées par
 // les plumes et les outils de forme
+std::vector<std::pair<QString, QColor>> OptionsBar::pathColors()
+{
+    return {{tr("Par défaut"), QColor(0, 120, 215)}, {tr("Bleu clair"), QColor(0x4a, 0x84, 0xff)}, {tr("Rouge clair"), QColor(0xff, 0x4a, 0x4a)},
+            {tr("Vert"), QColor(0x4a, 0xff, 0x4a)},  {tr("Bleu moyen"), QColor(0x4a, 0x4a, 0xff)}, {tr("Jaune"), QColor(0xff, 0xff, 0x4a)},
+            {tr("Magenta"), QColor(0xff, 0x4a, 0xff)}, {tr("Cyan"), QColor(0x4a, 0xff, 0xff)},   {tr("Gris clair"), QColor(0xe6, 0xe6, 0xe6)},
+            {tr("Noir"), QColor(0, 0, 0)}};
+}
+
 void OptionsBar::pathOptionsRows(QFormLayout* form)
 {
     form->addRow(new QLabel(tr("Options de tracé")));
-    auto* thickness = new QSpinBox;
+    auto* thickness = new QDoubleSpinBox;
     thickness->setObjectName(QStringLiteral("pathThickness"));
-    thickness->setRange(1, 10);
+    thickness->setRange(0.5, 8);
+    thickness->setDecimals(2);
+    thickness->setSingleStep(0.5);
     thickness->setSuffix(tr(" px"));
     thickness->setValue(tools_->pathThickness);
-    connect(thickness, &QSpinBox::valueChanged, this, [this](int v) {
+    connect(thickness, &QDoubleSpinBox::valueChanged, this, [this](double v) {
         tools_->pathThickness = v;
         emit changed();
     });
     form->addRow(tr("Épaisseur :"), thickness);
     auto* color = new QComboBox;
     color->setObjectName(QStringLiteral("pathColor"));
-    const std::pair<QString, QColor> colors[] = {{tr("Par défaut"), QColor(0, 120, 215)}, {tr("Noir"), Qt::black},
-                                                 {tr("Rouge"), Qt::red},                  {tr("Vert"), Qt::green},
-                                                 {tr("Bleu"), Qt::blue},                  {tr("Jaune"), Qt::yellow},
-                                                 {tr("Magenta"), Qt::magenta},            {tr("Cyan"), Qt::cyan},
-                                                 {tr("Gris clair"), QColor(192, 192, 192)}};
-    for (const auto& [name, c] : colors) {
+    // Les couleurs de Préférences › Repères, grille et tranches › Options de tracé (PhotoCraft #18995)
+    for (const auto& [name, c] : pathColors()) {
         QPixmap chip(12, 12);
         chip.fill(c);
         color->addItem(QIcon(chip), name, c);
@@ -4568,7 +4574,7 @@ void OptionsBar::refresh()
         c->setCurrentIndex(tools_->penShape ? 0 : 1);
     }
     // Options de tracé : les mêmes dans toutes les pages
-    for (QSpinBox* sp : findChildren<QSpinBox*>(QStringLiteral("pathThickness"))) {
+    for (QDoubleSpinBox* sp : findChildren<QDoubleSpinBox*>(QStringLiteral("pathThickness"))) {
         const QSignalBlocker b(sp);
         sp->setValue(tools_->pathThickness);
     }

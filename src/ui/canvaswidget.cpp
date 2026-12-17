@@ -6110,7 +6110,7 @@ void CanvasWidget::paintPaths(QPainter& p)
         // Aperçu de la forme en cours : son contour
         p.save();
         p.setRenderHint(QPainter::Antialiasing, true);
-        p.setPen(QPen(tools_->pathColor.isValid() ? tools_->pathColor : QColor(0, 120, 215), std::clamp(tools_->pathThickness, 1, 10)));
+        p.setPen(QPen(tools_->pathColor.isValid() ? tools_->pathColor : QColor(0, 120, 215), std::clamp(tools_->pathThickness, 0.5, 8.0)));
         p.setBrush(Qt::NoBrush);
         for (const img::Subpath& s : draggedShape().subpaths) {
             QPolygonF poly;
@@ -6126,7 +6126,7 @@ void CanvasWidget::paintPaths(QPainter& p)
     p.setRenderHint(QPainter::Antialiasing, true);
     // Couleur et épaisseur des Options de tracé (les points gardent 1 px)
     const QColor blue = tools_->pathColor.isValid() ? tools_->pathColor : QColor(0, 120, 215);
-    p.setPen(QPen(blue, std::clamp(tools_->pathThickness, 1, 10)));
+    p.setPen(QPen(blue, std::clamp(tools_->pathThickness, 0.5, 8.0)));
     p.setBrush(Qt::NoBrush);
     const auto pt = [&](img::PathPoint q) { return fromDoc(QPointF(q.x, q.y)); };
     if (path) {

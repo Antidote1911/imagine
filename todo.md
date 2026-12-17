@@ -428,10 +428,12 @@ Fait :
 - [x] Tracés : « Créer : Masque » (masque vectoriel d'après le tracé choisi) et « Créer : Forme » (calque de
       forme « Forme n » avec le fond et le contour des outils de forme ; le tracé de travail devient la forme, règle
       de PhotoCraft)
-- [x] Options de tracé (engrenage des plumes et des formes) : épaisseur (1 à 10 px) et couleur de l'affichage
-      des tracés, partagées par les outils
-- [ ] Options de tracé : la liste des couleurs (Par défaut, Noir, Rouge, Vert, Bleu, Jaune, Magenta, Cyan, Gris
-      clair, Personnalisée…) n'a pas été comparée à Photoshop ni à PhotoCraft (sa bibliothèque n'est pas dans le clone)
+- [x] Options de tracé (engrenage des plumes et des formes) : épaisseur (0,5 à 8 px) et couleur de l'affichage
+      des tracés, partagées par les outils ; même réglage que Préférences › Repères, grille et tranches › Tracé
+      (Options de tracé, Largeur avec Autre, 1, 2 et 3 px, aperçu 32 × 32) ; groupe Commandes › Couleur des commandes,
+      gardée seulement comme dans PhotoCraft (#18995)
+- [ ] Options de tracé : l'engrenage garde une liste (les couleurs de la page des préférences, puis Personnalisée…)
+      là où PhotoCraft a une pastille et un bouton Par défaut ; « Par défaut » est le bleu d'Imagine (0, 120, 215)
 - [x] Plume › Élastique : le segment suivant suit le pointeur (désactivé par défaut, comme Photoshop)
 - [x] Alignement des tracés (aligner, répartir, répartir l'espacement ; Aligner sur : Sélection ou Zone de travail)
       et Disposition des tracés (premier plan, avancer, reculer, arrière-plan) sur les composants choisis, comme
