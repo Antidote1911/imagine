@@ -1,8 +1,9 @@
-// Panneaux « Couleur » (celui de Photoshop : cubes de teinte et de luminosité, roue, curseurs par modèle, rampe, alertes
-// hors impression et hors Web) et « Nuancier ».
+// Panneau « Couleur » (celui de Photoshop : cubes de teinte et de luminosité, roue, curseurs par modèle, rampe, alertes
+// hors impression et hors Web). Le Nuancier est dans swatchespanel.h.
 #pragma once
 
 #include "core/readout.h"
+#include "swatchespanel.h"
 #include "toolstate.h"
 
 #include <QImage>
@@ -90,42 +91,4 @@ private:
     QLineEdit* hex_ = nullptr;
     QToolButton *gamut_, *web_;
     ColorRampView* rampView_;
-};
-
-// Nuances ajoutées par l'utilisateur (Ajouter au nuancier), gardées dans les réglages et partagées par tous les
-// nuanciers ouverts
-class SwatchStore : public QObject {
-    Q_OBJECT
-public:
-    static SwatchStore& instance();
-    QList<QPair<QColor, QString>> user() const;
-    void add(const QColor& color, const QString& name);
-    QString nextName() const; // « Nuancier 1 », « Nuancier 2 »…
-signals:
-    void changed();
-};
-
-class SwatchesPanel : public QWidget {
-    Q_OBJECT
-public:
-    explicit SwatchesPanel(ToolState* tools, QWidget* parent = nullptr);
-
-signals:
-    void changed();
-
-protected:
-    void paintEvent(QPaintEvent*) override;
-    void mousePressEvent(QMouseEvent*) override;
-
-private:
-    static constexpr int kCell = 18;
-    int columns() const { return std::max(1, (width() - 12) / kCell); }
-
-    ToolState* tools_;
-    QList<QColor> colors_;
-    QStringList names_;
-    void reload();
-public:
-    int swatchCount() const { return static_cast<int>(colors_.size()); }
-    QColor swatch(int i) const { return colors_.value(i); }
 };

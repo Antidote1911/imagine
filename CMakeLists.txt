@@ -323,6 +323,7 @@ add_library(imagine_ui STATIC
     src/ui/optionsbar.h   src/ui/optionsbar.cpp
     src/ui/typetaskbar.h src/ui/typetaskbar.cpp src/ui/contexttaskbar.h src/ui/contexttaskbar.cpp src/ui/glyphalternates.h src/ui/glyphalternates.cpp
     src/ui/colorpanel.h   src/ui/colorpanel.cpp
+    src/ui/swatchespanel.h src/ui/swatchespanel.cpp
     src/ui/session.h      src/ui/session.cpp
     src/ui/imageio.h      src/ui/imageio.cpp
     src/ui/glview.h       src/ui/glview.cpp
