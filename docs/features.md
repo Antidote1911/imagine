@@ -33,7 +33,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Preferences: transparency checkerboard colours and size, colour around the image for each screen mode, documents opened
   as tabs or as floating windows; Guides, Grid & Slices › Path (Path Options and width, shared with the path tools' gear)
   and Controls (Control Color); Search Preferences field (pages filtered, suggested settings, Prev and Next with Alt+P
-  and Alt+N)
+  and Alt+N); Edit › Customize Save Dialog File Formats (the formats Save As and Save a Copy offer, in their order)
 
 ## Documents, view and navigation
 

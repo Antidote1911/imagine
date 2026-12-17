@@ -171,6 +171,7 @@ Edit/Preferences	Type…		edit.preferences.type
 Edit/Preferences	Enhanced Controls…		edit.preferences.enhancedControls
 Edit/Preferences	---		---
 Edit/Preferences	RAW Defaults…		edit.preferences.rawDefaults
+Edit	Customize Save Dialog File Formats…		edit.customizeSaveFormats
 Image/Mode	Bitmap		image.mode.bitmap
 Image/Mode	Grayscale		image.mode.grayscale
 Image/Mode	Duotone		image.mode.duotone
