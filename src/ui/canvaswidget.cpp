@@ -433,6 +433,7 @@ void CanvasWidget::update(const QRect& r)
 
 void CanvasWidget::onPixelsChanged(const QRect& changed)
 {
+    quickMaskBounds_.reset();
     // Les styles de calque peignent autour de ce qui change (ombres, lueurs, contours)
     const int m = session_->doc().styleMargin();
     const QRect r = changed.adjusted(-m, -m, m, m).intersected(session_->docRect());
@@ -6282,18 +6283,37 @@ void CanvasWidget::updateHoverOutline()
     update();
 }
 
+std::optional<QRectF> CanvasWidget::quickMaskControlsRect() const
+{
+    if (isTransforming() || drag_ != Drag::None) return std::nullopt;
+    const img::Document& doc = session_->doc();
+    const auto q = std::find_if(doc.channels.begin(), doc.channels.end(), [](const img::AlphaChannel& c) { return c.quickMask; });
+    if (q == doc.channels.end() || !q->visible) return std::nullopt;
+    if (!quickMaskBounds_) {
+        // Entré sans sélection : toute l'image ; sinon ce que la couche sélectionne
+        const img::Rect b = q->fromNothing ? doc.bounds() : img::selectionFromChannel(*q, doc.width(), doc.height()).bounds();
+        quickMaskBounds_ = b.empty() ? std::nullopt : std::optional(b);
+    }
+    if (!*quickMaskBounds_) return std::nullopt;
+    const img::Rect b = **quickMaskBounds_;
+    const QRectF r(fromDoc(QPointF(b.x, b.y)), fromDoc(QPointF(b.x + b.w, b.y + b.h)));
+    if (const auto layer = moveControlsRect(); layer && *layer == r) return std::nullopt; // le même cadre que le calque
+    return r;
+}
+
 void CanvasWidget::paintMoveControls(QPainter& p)
 {
     if (tools_->tool != Tool::Move || !tools_->move.transformControls) return;
-    const auto r = moveControlsRect();
-    if (!r) return;
     p.save();
-    p.setPen(QPen(QColor(0, 120, 215), 1));
-    p.setBrush(Qt::NoBrush);
-    p.drawRect(r->adjusted(0.5, 0.5, -0.5, -0.5));
-    const QPointF pts[8] = {r->topLeft(), {r->center().x(), r->top()}, r->topRight(), {r->right(), r->center().y()},
-                            r->bottomRight(), {r->center().x(), r->bottom()}, r->bottomLeft(), {r->left(), r->center().y()}};
-    p.setBrush(Qt::white);
-    for (const QPointF& pt : pts) p.drawRect(QRectF(pt - QPointF(3, 3), QSizeF(6, 6)));
+    for (const auto& r : {quickMaskControlsRect(), moveControlsRect()}) {
+        if (!r) continue;
+        p.setPen(QPen(QColor(0, 120, 215), 1));
+        p.setBrush(Qt::NoBrush);
+        p.drawRect(r->adjusted(0.5, 0.5, -0.5, -0.5));
+        const QPointF pts[8] = {r->topLeft(), {r->center().x(), r->top()}, r->topRight(), {r->right(), r->center().y()},
+                                r->bottomRight(), {r->center().x(), r->bottom()}, r->bottomLeft(), {r->left(), r->center().y()}};
+        p.setBrush(Qt::white);
+        for (const QPointF& pt : pts) p.drawRect(QRectF(pt - QPointF(3, 3), QSizeF(6, 6)));
+    }
     p.restore();
 }

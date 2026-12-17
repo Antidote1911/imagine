@@ -186,6 +186,9 @@ public:
     // ToolState::transform ; Entrée ou double-clic dans la boîte valident, Échap annule.
     enum class TransformMode { Free, Scale, Rotate, Skew, Distort, Perspective, Warp };
     std::optional<QRectF> moveControlsRect() const; // cadre des Options de transf. de l'outil Déplacement, à l'écran
+    // Mode Masque visible : le cadre de ce qu'il sélectionne, montré à côté (PhotoCraft 8d6ded454f), sans poignées actives
+    std::optional<QRectF> quickMaskControlsRect() const;
+    mutable std::optional<std::optional<img::Rect>> quickMaskBounds_; // calculé une fois par changement de pixels
     bool beginTransform(TransformMode mode = TransformMode::Free, bool outline = false); // false : rien à transformer ; outline : le contour de la sélection seul
     bool isTransforming() const { return session_->isTransforming(); }
     // Traits de l'outil Retirer en attente : les appliquer, les abandonner, ou reprendre le dernier (Annuler)

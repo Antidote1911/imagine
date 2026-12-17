@@ -11701,6 +11701,31 @@ private slots:
         QVERIFY(img::liveShape(*s->doc().layer(lineIndex).vmask));
     }
 
+    // Mode Masque avec l'outil Déplacement et les commandes de transformation : le cadre de ce que le masque
+    // sélectionne est montré à côté de celui du calque (PhotoCraft 8d6ded454f)
+    void quickMaskMoveControls()
+    {
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(300, 200, true);
+        QTRY_VERIFY(canvas->width() > 50);
+        Session* s = canvas->session();
+        w.setTool(Tool::Move);
+        w.tools().move.transformControls = true;
+        QVERIFY(!canvas->quickMaskControlsRect());
+        s->combineSelection(img::Mask::rect(300, 200, {40, 30, 100, 50}), img::Mask::Op::Replace, QStringLiteral("Rectangle"));
+        s->toggleQuickMask();
+        QVERIFY(s->inQuickMask());
+        const auto r = canvas->quickMaskControlsRect();
+        QVERIFY(r);
+        QCOMPARE(r->topLeft(), canvas->fromDoc({40, 30}));
+        QCOMPARE(r->bottomRight(), canvas->fromDoc({140, 80}));
+        s->toggleQuickMask();
+        QVERIFY(!canvas->quickMaskControlsRect());
+    }
+
     void contextTaskBars()
     {
         QSettings().remove(QStringLiteral("taskBar"));
