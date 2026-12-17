@@ -5,7 +5,10 @@
 
 #include "session.h"
 
+#include <QActionGroup>
 #include <QComboBox>
+#include <QMenu>
+#include <QSettings>
 #include <QStandardItemModel>
 #include <QGridLayout>
 #include <QHBoxLayout>
@@ -28,26 +31,32 @@ HistogramPanel::HistogramPanel(QWidget* parent) : QWidget(parent)
 {
     auto* v = new QVBoxLayout(this);
     v->setContentsMargins(8, 6, 8, 6);
-    auto* top = new QHBoxLayout;
+    channelRow_ = new QWidget;
+    auto* top = new QHBoxLayout(channelRow_);
+    top->setContentsMargins(0, 0, 0, 0);
     top->addWidget(new QLabel(tr("Couche :")));
     channel_ = new QComboBox;
     listChannels(mode_);
     top->addWidget(channel_, 1);
-    v->addLayout(top);
+    v->addWidget(channelRow_);
     graph_ = new QWidget;
     graph_->setFixedHeight(kGraphHeight + 2);
     graph_->setMinimumWidth(258);
     graph_->setMouseTracking(true);
     graph_->installEventFilter(this);
     v->addWidget(graph_);
-    auto* src = new QHBoxLayout;
+    sourceRow_ = new QWidget;
+    auto* src = new QHBoxLayout(sourceRow_);
+    src->setContentsMargins(0, 0, 0, 0);
     src->addWidget(new QLabel(tr("Source :")));
     source_ = new QComboBox;
     source_->addItems({tr("Image entière"), tr("Calque sélectionné"), tr("Composite de réglage")});
     if (auto* model = qobject_cast<QStandardItemModel*>(source_->model())) model->item(2)->setEnabled(false); // pas encore fait
     src->addWidget(source_, 1);
-    v->addLayout(src);
-    auto* stats = new QGridLayout;
+    v->addWidget(sourceRow_);
+    statsBox_ = new QWidget;
+    auto* stats = new QGridLayout(statsBox_);
+    stats->setContentsMargins(0, 0, 0, 0);
     stats->setHorizontalSpacing(8);
     stats->setVerticalSpacing(1);
     const auto cell = [stats](int row, int col, const QString& name) {
@@ -66,8 +75,18 @@ HistogramPanel::HistogramPanel(QWidget* parent) : QWidget(parent)
     cache_ = cell(3, 2, tr("Niveau de cache :"));
     stats->setColumnStretch(1, 1);
     stats->setColumnStretch(3, 1);
-    v->addLayout(stats);
+    v->addWidget(statsBox_);
+    // Vue de toutes les couches : un petit graphique par couche de couleur, sous les statistiques
+    allBox_ = new QWidget;
+    allBox_->setLayout(new QVBoxLayout);
+    allBox_->layout()->setContentsMargins(0, 4, 0, 0);
+    allBox_->layout()->setSpacing(2);
+    v->addWidget(allBox_);
     v->addStretch();
+    const QSettings settings;
+    view_ = static_cast<View>(std::clamp(settings.value(QStringLiteral("histogram/view"), 0).toInt(), 0, 2));
+    showStats_ = settings.value(QStringLiteral("histogram/statistics"), true).toBool();
+    inColor_ = settings.value(QStringLiteral("histogram/inColor"), false).toBool();
     timer_ = new QTimer(this);
     timer_->setSingleShot(true);
     timer_->setInterval(250);
@@ -81,6 +100,8 @@ HistogramPanel::HistogramPanel(QWidget* parent) : QWidget(parent)
         graph_->update();
     });
     connect(source_, &QComboBox::currentIndexChanged, this, &HistogramPanel::refreshNow);
+    listChannels(mode_); // petits graphiques
+    applyView();
     setSession(nullptr);
 }
 
@@ -126,6 +147,21 @@ void HistogramPanel::listChannels(img::ColorMode mode)
         channel_->addItem(name);
         entries_.push_back(bins);
     }
+    if (!allBox_) return;
+    // Couches de couleur de la vue de toutes les couches : celles du mode, sans composite ni Luminosité
+    for (auto& [w, c] : small_) delete w;
+    small_.clear();
+    for (QLabel* l : allBox_->findChildren<QLabel*>(Qt::FindDirectChildrenOnly)) delete l;
+    if (items.size() < 2) return;
+    for (const auto& [name, bins] : items) {
+        if (bins < 0 || bins == 4 || (bins == 0 && mode_ != img::ColorMode::Lab)) continue;
+        allBox_->layout()->addWidget(new QLabel(name));
+        auto* g = new QWidget;
+        g->setFixedHeight(kGraphHeight / 2 + 2);
+        g->installEventFilter(this);
+        allBox_->layout()->addWidget(g);
+        small_.emplace_back(g, bins);
+    }
 }
 
 // Niveaux de l'entrée choisie ; Couleurs : ceux du composite (statistiques)
@@ -152,7 +188,10 @@ void HistogramPanel::refreshNow()
     hist_ = {};
     if (session_) {
         const img::Document& doc = session_->doc();
-        if (doc.color.format.mode != mode_) listChannels(doc.color.format.mode);
+        if (doc.color.format.mode != mode_) {
+            listChannels(doc.color.format.mode);
+            applyView();
+        }
         const bool plain = doc.color.format.plainRgb8();
         const img::Layer* layer = doc.activeLayer();
         const bool layerOnly = source_->currentIndex() == 1 && layer && layer->hasPixels();
@@ -235,51 +274,61 @@ int HistogramPanel::levelAt(double x) const
     return std::clamp(static_cast<int>((x - r.left()) / r.width() * 256), 0, 255);
 }
 
+void HistogramPanel::paintBins(QWidget* w, int ch, bool colored)
+{
+    QPainter p(w);
+    const QRect r = w->rect().adjusted(1, 1, -1, -1);
+    p.fillRect(w->rect(), palette().color(QPalette::Window).darker(130));
+    const bool cmyk = mode_ == img::ColorMode::Cmyk;
+    const auto draw = [&](const std::array<uint32_t, 256>& bins, const QColor& color, uint32_t top) {
+        if (top == 0) return;
+        p.setPen(color);
+        for (int i = 0; i < 256; ++i) {
+            const int x0 = r.left() + i * r.width() / 256, x1 = r.left() + (i + 1) * r.width() / 256;
+            const int h = static_cast<int>(std::lround(static_cast<double>(r.height()) * bins[i] / top));
+            if (h)
+                for (int x = x0; x < std::max(x1, x0 + 1); ++x) p.drawLine(x, r.bottom(), x, r.bottom() - h + 1);
+        }
+    };
+    const auto peak = [](const std::array<uint32_t, 256>& b) { return *std::max_element(b.begin(), b.end()); };
+    // Plage survolée ou glissée : en clair derrière les barres du graphique principal
+    if (range_ && w == graph_) {
+        const int x0 = r.left() + range_->first * r.width() / 256, x1 = r.left() + (range_->second + 1) * r.width() / 256;
+        p.fillRect(QRect(x0, r.top(), std::max(1, x1 - x0), r.height()), QColor(255, 255, 255, 40));
+    }
+    static const QColor gray(200, 200, 200);
+    // Teinte de chaque couche, dans l'ordre de HistChannel
+    const QColor inks[6] = {gray, {0, 170, 200}, {200, 50, 150}, {200, 180, 0}, gray, {120, 120, 120}};
+    const QColor lights[6] = {gray, {220, 60, 60}, {60, 200, 60}, {70, 110, 230}, gray, gray};
+    if (ch < 0) { // Couleurs : les couches superposées, leurs recouvrements en couleurs mêlées
+        const std::vector<size_t> layers = cmyk ? std::vector<size_t>{1, 2, 3, 5} : std::vector<size_t>{1, 2, 3};
+        const QColor plus[6] = {gray, {200, 0, 0}, {0, 200, 0}, {0, 0, 200}, gray, gray};
+        uint32_t top = 0;
+        for (size_t c : layers) top = std::max(top, peak(hist_.bins[c]));
+        p.setCompositionMode(QPainter::CompositionMode_Plus);
+        for (size_t c : layers) draw(hist_.bins[c], cmyk ? inks[c].darker(170) : plus[c], top);
+        p.setCompositionMode(QPainter::CompositionMode_SourceOver);
+    } else {
+        const auto& bins = hist_.bins[static_cast<size_t>(ch)];
+        const bool lab = mode_ == img::ColorMode::Lab;
+        // Hors de la vue compacte, une couche est grise sauf avec « Afficher les couches en couleur »
+        draw(bins, !colored || lab ? gray : cmyk ? inks[ch] : lights[ch], peak(bins));
+    }
+}
+
 bool HistogramPanel::eventFilter(QObject* watched, QEvent* event)
 {
+    if (event->type() == QEvent::Paint)
+        for (const auto& [w, c] : small_)
+            if (watched == w) {
+                paintBins(w, c, inColor_);
+                return true;
+            }
     if (watched != graph_) return QWidget::eventFilter(watched, event);
     switch (event->type()) {
-    case QEvent::Paint: {
-        QPainter p(graph_);
-        const QRect r = graph_->rect().adjusted(1, 1, -1, -1);
-        p.fillRect(graph_->rect(), palette().color(QPalette::Window).darker(130));
-        const int ch = entries_[static_cast<size_t>(std::max(channel_->currentIndex(), 0))];
-        const bool cmyk = mode_ == img::ColorMode::Cmyk;
-        const auto draw = [&](const std::array<uint32_t, 256>& bins, const QColor& color, uint32_t top) {
-            if (top == 0) return;
-            p.setPen(color);
-            for (int i = 0; i < 256; ++i) {
-                const int x0 = r.left() + i * r.width() / 256, x1 = r.left() + (i + 1) * r.width() / 256;
-                const int h = static_cast<int>(std::lround(static_cast<double>(r.height()) * bins[i] / top));
-                if (h)
-                    for (int x = x0; x < std::max(x1, x0 + 1); ++x) p.drawLine(x, r.bottom(), x, r.bottom() - h + 1);
-            }
-        };
-        const auto peak = [](const std::array<uint32_t, 256>& b) { return *std::max_element(b.begin(), b.end()); };
-        // Plage survolée ou glissée : en clair derrière les barres
-        if (range_) {
-            const int x0 = r.left() + range_->first * r.width() / 256, x1 = r.left() + (range_->second + 1) * r.width() / 256;
-            p.fillRect(QRect(x0, r.top(), std::max(1, x1 - x0), r.height()), QColor(255, 255, 255, 40));
-        }
-        static const QColor gray(200, 200, 200);
-        // Teinte de chaque couche, dans l'ordre de HistChannel
-        const QColor inks[6] = {gray, {0, 170, 200}, {200, 50, 150}, {200, 180, 0}, gray, {120, 120, 120}};
-        const QColor lights[6] = {gray, {220, 60, 60}, {60, 200, 60}, {70, 110, 230}, gray, gray};
-        if (ch < 0) { // Couleurs : les couches superposées, leurs recouvrements en couleurs mêlées
-            const std::vector<size_t> layers = cmyk ? std::vector<size_t>{1, 2, 3, 5} : std::vector<size_t>{1, 2, 3};
-            const QColor plus[6] = {gray, {200, 0, 0}, {0, 200, 0}, {0, 0, 200}, gray, gray};
-            uint32_t top = 0;
-            for (size_t c : layers) top = std::max(top, peak(hist_.bins[c]));
-            p.setCompositionMode(QPainter::CompositionMode_Plus);
-            for (size_t c : layers) draw(hist_.bins[c], cmyk ? inks[c].darker(170) : plus[c], top);
-            p.setCompositionMode(QPainter::CompositionMode_SourceOver);
-        } else {
-            const auto& bins = hist_.bins[static_cast<size_t>(ch)];
-            const bool lab = mode_ == img::ColorMode::Lab;
-            draw(bins, lab ? gray : cmyk ? inks[ch] : lights[ch], peak(bins));
-        }
+    case QEvent::Paint:
+        paintBins(graph_, entries_[static_cast<size_t>(std::max(channel_->currentIndex(), 0))], view_ == View::Compact || inColor_);
         return true;
-    }
     case QEvent::MouseButtonPress: {
         auto* e = static_cast<QMouseEvent*>(event);
         dragStart_ = levelAt(e->position().x());
@@ -305,4 +354,59 @@ bool HistogramPanel::eventFilter(QObject* watched, QEvent* event)
     default:
         return QWidget::eventFilter(watched, event);
     }
+}
+
+void HistogramPanel::applyView()
+{
+    const bool expanded = view_ != View::Compact;
+    channelRow_->setVisible(expanded);
+    sourceRow_->setVisible(expanded);
+    statsBox_->setVisible(expanded && showStats_);
+    allBox_->setVisible(view_ == View::AllChannels && !small_.empty());
+    graph_->update();
+    for (const auto& [w, c] : small_) w->update();
+}
+
+void HistogramPanel::setView(View v)
+{
+    view_ = v;
+    QSettings().setValue(QStringLiteral("histogram/view"), static_cast<int>(v));
+    applyView();
+}
+
+void HistogramPanel::setShowStatistics(bool on)
+{
+    showStats_ = on;
+    QSettings().setValue(QStringLiteral("histogram/statistics"), on);
+    applyView();
+}
+
+void HistogramPanel::setChannelsInColor(bool on)
+{
+    inColor_ = on;
+    QSettings().setValue(QStringLiteral("histogram/inColor"), on);
+    applyView();
+}
+
+// Menu du panneau, dans l'ordre de PhotoCraft (ScopePanel::panel_rows)
+void HistogramPanel::fillMenu(QMenu& menu)
+{
+    menu.addAction(tr("Actualisation sans cache"), this, &HistogramPanel::refreshNow)->setEnabled(session_ != nullptr);
+    menu.addSeparator();
+    auto* views = new QActionGroup(&menu);
+    const std::pair<View, QString> rows[] = {{View::Compact, tr("Vue compacte")}, {View::Expanded, tr("Vue étendue")},
+                                             {View::AllChannels, tr("Vue de toutes les couches")}};
+    for (const auto& [v, label] : rows) {
+        QAction* a = menu.addAction(label, this, [this, v] { setView(v); });
+        a->setCheckable(true);
+        a->setChecked(view_ == v);
+        views->addAction(a);
+    }
+    menu.addSeparator();
+    QAction* stats = menu.addAction(tr("Afficher les statistiques"), this, [this](bool on) { setShowStatistics(on); });
+    stats->setCheckable(true);
+    stats->setChecked(showStats_);
+    QAction* color = menu.addAction(tr("Afficher les couches en couleur"), this, [this](bool on) { setChannelsInColor(on); });
+    color->setCheckable(true);
+    color->setChecked(inColor_);
 }

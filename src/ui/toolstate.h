@@ -415,6 +415,9 @@ struct TransformState {
 
 struct ToolState {
     Tool tool = Tool::Brush;
+    // Menu du panneau Informations › Échantillonnages de couleur décoché : points cachés dans la vue et le panneau ;
+    // poser un point les remontre (PhotoCraft, analysis.hide_color_samplers). État de la vue, pas enregistré.
+    bool hideColorSamplers = false;
     // Arrêts du dégradé de l'outil Dégradé, avec les couleurs de premier plan et d'arrière-plan du moment.
     // grayChannel : peint sur les pixels d'un document en niveaux de gris 8 ou 16 bits (PhotoCraft #17542)
     img::GradientStops gradientStops(bool grayChannel = false) const

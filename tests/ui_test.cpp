@@ -1806,6 +1806,22 @@ private slots:
         QCOMPARE(s->samplers().size(), size_t(2));
         QCOMPARE(s->samplers()[1], QPoint(70, 10));
         QVERIFY(info->text().contains(QStringLiteral("#2")));
+        {
+            // Menu du panneau Informations › Échantillonnages de couleur : décoché, les points se cachent dans le panneau
+            // et la vue ; un nouveau point les remontre
+            QMenu menu;
+            w.panelMenuRows(QStringLiteral("info"), menu);
+            QAction* samplers = menu.actions().value(0);
+            QVERIFY(samplers && samplers->isEnabled() && samplers->isChecked());
+            QCOMPARE(samplers->text(), QStringLiteral("Échantillonnages de couleur"));
+            samplers->trigger();
+            QVERIFY(!info->text().contains(QStringLiteral("#2")));
+            QMenu again;
+            w.panelMenuRows(QStringLiteral("info"), again);
+            QVERIFY(!again.actions().value(0)->isChecked());
+            again.actions().value(0)->trigger();
+            QVERIFY(info->text().contains(QStringLiteral("#2")));
+        }
         if (!qEnvironmentVariableIsEmpty("IMAGINE_CAPTURES")) {
             info->resize(260, 360);
             info->grab().save(qEnvironmentVariable("IMAGINE_CAPTURES") + QStringLiteral("/infos.png"));
@@ -2237,6 +2253,35 @@ private slots:
         panel->inspect(255, 255);
         QVERIFY(panel->statsText().contains(QLocale().toString(5000)));
         QVERIFY(panel->statsText().contains(QLocale().toString(100.0, 'f', 2)));
+        {
+            // Menu du panneau : Actualisation sans cache, les trois vues, puis les deux cases (ordre de PhotoCraft)
+            QMenu menu;
+            panel->fillMenu(menu);
+            QStringList labels;
+            for (QAction* a : menu.actions()) labels << (a->isSeparator() ? QString() : a->text());
+            QCOMPARE(labels, (QStringList{QStringLiteral("Actualisation sans cache"), QString(), QStringLiteral("Vue compacte"), QStringLiteral("Vue étendue"),
+                                          QStringLiteral("Vue de toutes les couches"), QString(), QStringLiteral("Afficher les statistiques"),
+                                          QStringLiteral("Afficher les couches en couleur")}));
+            auto* channelBox = panel->findChildren<QComboBox*>().first();
+            menu.actions()[2]->trigger(); // vue compacte : le graphique seul
+            QCOMPARE(panel->view(), HistogramPanel::View::Compact);
+            QVERIFY(!channelBox->isVisibleTo(panel));
+            menu.actions()[4]->trigger(); // toutes les couches : un graphique de plus par couche de couleur
+            QVERIFY(channelBox->isVisibleTo(panel));
+            const auto shownLabels = [panel] {
+                QStringList out;
+                for (QLabel* l : panel->findChildren<QLabel*>())
+                    if (l->isVisibleTo(panel)) out << l->text();
+                return out;
+            };
+            QVERIFY(shownLabels().contains(QStringLiteral("Vert")));
+            menu.actions()[3]->trigger(); // vue étendue
+            QVERIFY(!shownLabels().contains(QStringLiteral("Vert")));
+            QVERIFY(shownLabels().contains(QStringLiteral("Moyenne :")));
+            panel->setShowStatistics(false);
+            QVERIFY(!shownLabels().contains(QStringLiteral("Moyenne :")));
+            panel->setShowStatistics(true);
+        }
         if (!qEnvironmentVariableIsEmpty("IMAGINE_CAPTURES")) {
             panel->setChannel(5);
             panel->resize(280, 320);

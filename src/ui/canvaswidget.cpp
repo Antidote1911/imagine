@@ -1539,6 +1539,7 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
             }
             points.push_back(px);
             samplerDrag_ = static_cast<int>(points.size()) - 1;
+            tools_->hideColorSamplers = false; // un nouveau point sans marque ni ligne semblerait sans effet
             session_->setSamplers(std::move(points));
         }
         samplerPress_ = d;
@@ -4834,7 +4835,7 @@ int CanvasWidget::samplerAt(QPointF pos) const
 void CanvasWidget::paintSamplers(QPainter& p)
 {
     const auto& points = session_->samplers();
-    if (points.empty()) return;
+    if (points.empty() || tools_->hideColorSamplers) return;
     p.save();
     p.setRenderHint(QPainter::Antialiasing);
     QFont f = p.font();

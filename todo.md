@@ -498,8 +498,9 @@ Fait :
 - [ ] Navigation : pas de Ctrl + glisser pour tracer la zone à afficher, ni de menu du panneau (couleur du cadre)
 - [x] Panneau Histogramme : couches du mode du document, source, statistiques, niveau
       survolé ou plage glissée ; la sélection limite les pixels comptés
-- [ ] Histogramme : seule la vue étendue existe (Photoshop s'ouvre en vue compacte ; le menu du panneau qui change
-      de vue manque) ; « Composite de réglage » grisé ; tous les pixels sont comptés (niveau de cache 1)
+- [ ] Histogramme : vues compacte (par défaut), étendue et de toutes les couches, Afficher les statistiques, Afficher
+      les couches en couleur, Actualisation sans cache (menu du panneau, gardés d'une session à l'autre) ; reste :
+      « Composite de réglage » grisé ; tous les pixels sont comptés (niveau de cache 1)
 - [ ] Panneaux Bibliothèques, Scripts
 - [x] Formes (Fenêtre › Formes) : taille, groupe « Formes générales » (paires Rond flou / Rond dur de Photoshop, puis
       les formes rondes de PhotoCraft), vignette de la pointe et du trait ; un clic choisit la forme de l'outil
@@ -549,9 +550,10 @@ Fait :
       Groupe d'onglets en tête (#19814), puis les lignes du panneau, puis celles du dock (Faire flotter, Ancrer le
       panneau, Déplacer le panneau vers, Fermer, Fermer le groupe d'onglets, Réduire, Monter et Descendre le groupe,
       Faire flotter le groupe d'onglets). Lignes propres au panneau faites pour Couleur, Actions, Historique, Couches,
-      Tracés (celles de leur menu du clic droit) et Calques (ordre de PhotoCraft, Options de filtrage › Afficher les
-      filtres) ; à faire pour nuancier, dégradés, propriétés, caractère, histogramme, informations, compositions,
-      styles et paramètres prédéfinis. Écarts du menu Calques : Options de panneau… et Découper les vignettes aux
+      Tracés (celles de leur menu du clic droit), Calques (ordre de PhotoCraft, Options de filtrage › Afficher les
+      filtres), Histogramme (vues et cases) et Informations (Échantillonnages de couleur : cache les points dans la vue
+      et le panneau) ; à faire pour nuancier (attend les fichiers .aco/.ase et les groupes), dégradés, propriétés,
+      caractère, compositions, styles et paramètres prédéfinis. Écarts du menu Calques : Options de panneau… et Découper les vignettes aux
       limites du calque grisés (réglages des vignettes pas encore faits) ; cas du calque d'index transparent non distingué. Écart : Réduire est grisé (ADS ne réduit pas
       une zone à sa barre d'onglets)
 - [x] Menus du clic droit : panneau Calques (ligne d'un calque, d'un groupe, de plusieurs calques, vignette,
