@@ -172,6 +172,7 @@
 {"Edition/Préférences", "Commandes améliorées…", "", "edit.preferences.enhancedControls", "Edit/Preferences", "Enhanced Controls…"},
 {"Edition/Préférences", "---", "", "---", "Edit/Preferences", "---"},
 {"Edition/Préférences", "Paramètres RAW par défaut…", "", "edit.preferences.rawDefaults", "Edit/Preferences", "RAW Defaults…"},
+{"Edition", "Personnaliser les formats de fichier de la boîte Enregistrer…", "", "edit.customizeSaveFormats", "Edit", "Customize Save Dialog File Formats…"},
 {"Image/Mode", "Bitmap", "", "image.mode.bitmap", "Image/Mode", "Bitmap"},
 {"Image/Mode", "Niveaux de gris", "", "image.mode.grayscale", "Image/Mode", "Grayscale"},
 {"Image/Mode", "Bichromie", "", "image.mode.duotone", "Image/Mode", "Duotone"},

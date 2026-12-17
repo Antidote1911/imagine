@@ -1,4 +1,5 @@
 #include "mainwindow.h"
+#include "saveformats.h"
 #include "colorpicker.h"
 #include "contactsheet.h"
 #include "characterpanel.h"
@@ -232,8 +233,6 @@ constexpr std::pair<const char*, double> kPixelAspects[] = {
 const char* kNativeSuffix = "imagine";
 const char* kPathMime = "application/x-imagine-path";     // composants de tracé copiés
 const char* kOriginMime = "application/x-imagine-origin"; // position d'une copie dans son document, pour « Coller en place »
-const char* kSaveFilters = QT_TRANSLATE_NOOP(
-    "MainWindow", "Imagine (*.imagine);;Photoshop (*.psd);;Format de document volumineux (*.psb);;PNG (*.png);;JPEG (*.jpg *.jpeg);;WebP (*.webp);;TIFF (*.tif *.tiff);;BMP (*.bmp);;GIF (*.gif);;OpenEXR (*.exr);;Radiance HDR (*.hdr);;PDF (*.pdf)");
 constexpr int kMaxSide = 30000;
 // Espaces de travail prédéfinis, dans l'ordre du menu Fenêtre › Espace de travail
 const QStringList kBuiltinWorkspaces = {QStringLiteral("essentials"), QStringLiteral("photography"), QStringLiteral("painting"),
@@ -1983,6 +1982,7 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
         {QStringLiteral("edit.toggleLastState"), {onSession(&Session::toggleLastState)}},
         {QStringLiteral("file.save"), {[this] { save(currentCanvas()); }}},
         {QStringLiteral("file.saveAs"), {[this] { saveAs(currentCanvas()); }}},
+        {QStringLiteral("edit.customizeSaveFormats"), {[this] { saveformats::ask(this); }, false}},
         {QStringLiteral("file.exit"), {[this] { close(); }, false}},
         {QStringLiteral("edit.undo"), {onSession(&Session::undo)}},
         {QStringLiteral("edit.redo"), {onSession(&Session::redo)}},
@@ -5307,11 +5307,10 @@ bool MainWindow::saveACopy(CanvasWidget* canvas)
     const QString base = s->path().isEmpty() ? s->title() : QFileInfo(s->path()).completeBaseName();
     const QString own = QFileInfo(s->path()).suffix().toLower();
     const QString suffix = s->path().isEmpty() || (s->doc().layerCount() > 1 && !psdfiles::isSuffix(own)) ? QString::fromLatin1(kNativeSuffix) : own;
-    const QString start = dir + QLatin1Char('/') + tr("%1 copie").arg(base) + QLatin1Char('.') + suffix;
-    const QStringList filters = tr(kSaveFilters).split(QStringLiteral(";;"));
-    QString filter = filters.first();
-    for (const QString& f : filters)
-        if (f.contains(QStringLiteral("*.%1").arg(suffix))) filter = f;
+    // Les types de Personnaliser les formats de fichier de la boîte Enregistrer ; un format désactivé devient psd
+    QString filter, wanted = suffix;
+    const QStringList filters = saveformats::dialogFilters(wanted, &filter);
+    const QString start = dir + QLatin1Char('/') + tr("%1 copie").arg(base) + QLatin1Char('.') + wanted;
     QString path = QFileDialog::getSaveFileName(this, tr("Enregistrer une copie"), start, filters.join(QStringLiteral(";;")), &filter);
     if (path.isEmpty()) return false;
     if (QFileInfo(path).suffix().isEmpty()) {
@@ -5343,12 +5342,11 @@ bool MainWindow::saveAs(CanvasWidget* canvas)
     const QFileInfo info(start);
     QString suffix = info.suffix().toLower();
     if (s->path().isEmpty() || (s->doc().layerCount() > 1 && !psdfiles::isSuffix(suffix))) suffix = QLatin1String(kNativeSuffix);
+    // Les types de Personnaliser les formats de fichier de la boîte Enregistrer ; un format désactivé devient psd
+    QString filter;
+    const QStringList filters = saveformats::dialogFilters(suffix, &filter);
     if (s->path().isEmpty()) start += QLatin1Char('.') + suffix;
     else start = info.path() + QLatin1Char('/') + info.completeBaseName() + QLatin1Char('.') + suffix;
-    const QStringList filters = tr(kSaveFilters).split(QStringLiteral(";;"));
-    QString filter = filters.first();
-    for (const QString& f : filters)
-        if (f.contains(QStringLiteral("*.%1").arg(suffix))) filter = f;
 
     QString path = QFileDialog::getSaveFileName(this, tr("Enregistrer sous"), start, filters.join(QStringLiteral(";;")), &filter);
     if (path.isEmpty()) return false;

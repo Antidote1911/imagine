@@ -90,6 +90,7 @@
 #include "titlebar.h"
 #include "panelicons.h"
 #include "preferences.h"
+#include "saveformats.h"
 #include "optionsbar.h"
 #include "toolbox.h"
 
@@ -21357,6 +21358,72 @@ private slots:
         QCOMPARE(i18n::savedLanguage(), QStringLiteral("en"));
         QCOMPARE(i18n::language(), QStringLiteral("fr")); // au prochain lancement seulement
         QSettings().remove(QStringLiteral("prefs"));
+    }
+
+    // Edition › Personnaliser les formats de fichier de la boîte Enregistrer (PhotoCraft #18241)
+    void saveFormats()
+    {
+        saveformats::save(saveformats::defaults());
+        // Chaque format une fois ; Photoshop et le format volumineux ne peuvent pas être désactivés ; un format absent
+        // revient aux activés
+        const saveformats::Orders odd = saveformats::normalized({{QStringLiteral("png"), QStringLiteral("png"), QStringLiteral("zzz")}, {QStringLiteral("psd"), QStringLiteral("gif")}});
+        QCOMPARE(odd.enabled.first(), QStringLiteral("png"));
+        QCOMPARE(odd.disabled, QStringList{QStringLiteral("gif")});
+        QCOMPARE(odd.enabled.size() + odd.disabled.size(), saveformats::ids().size());
+        MainWindow w;
+        QTimer::singleShot(0, this, [] {
+            auto* dlg = QApplication::activeModalWidget();
+            QVERIFY(dlg && dlg->objectName() == QStringLiteral("saveFormatsDialog"));
+            auto* on = dlg->findChild<QListWidget*>(QStringLiteral("saveFormatsEnabled"));
+            auto* off = dlg->findChild<QListWidget*>(QStringLiteral("saveFormatsDisabled"));
+            auto* across = dlg->findChild<QPushButton*>(QStringLiteral("saveFormatsAcross"));
+            auto* up = dlg->findChild<QPushButton*>(QStringLiteral("saveFormatsUp"));
+            QCOMPARE(on->count(), saveformats::ids().size());
+            QCOMPARE(off->count(), 0);
+            const auto rowOf = [on](const QString& name) {
+                for (int k = 0; k < on->count(); ++k)
+                    if (on->item(k)->text() == name) return k;
+                return -1;
+            };
+            on->setCurrentRow(rowOf(QStringLiteral("Photoshop")));
+            QVERIFY(!across->isEnabled()); // ne peut pas être désactivé
+            on->setCurrentRow(rowOf(QStringLiteral("PNG")));
+            QVERIFY(across->isEnabled() && up->isEnabled());
+            across->click();
+            QCOMPARE(off->count(), 1);
+            QCOMPARE(off->item(0)->text(), QStringLiteral("PNG"));
+            QCOMPARE(across->text(), QStringLiteral("Activer le format"));
+            // JPEG monte d'un cran
+            on->setCurrentRow(rowOf(QStringLiteral("JPEG")));
+            const int jpeg = on->currentRow();
+            up->click();
+            QCOMPARE(on->item(jpeg - 1)->text(), QStringLiteral("JPEG"));
+            dlg->findChild<QPushButton*>(QStringLiteral("saveFormatsDone"))->click();
+        });
+        w.command(QStringLiteral("edit.customizeSaveFormats"))->trigger();
+        const saveformats::Orders saved = saveformats::load();
+        QCOMPARE(saved.disabled, QStringList{QStringLiteral("png")});
+        QCOMPARE(saved.enabled.indexOf(QStringLiteral("jpg")), saveformats::ids().indexOf(QStringLiteral("jpg")) - 2);
+        // Enregistrer sous : seuls les formats activés ; un PNG proposé devient un PSD du même nom
+        QString suffix = QStringLiteral("png"), selected;
+        const QStringList filters = saveformats::dialogFilters(suffix, &selected);
+        QCOMPARE(suffix, QStringLiteral("psd"));
+        QCOMPARE(selected, saveformats::filter(QStringLiteral("psd")));
+        QVERIFY(!filters.contains(saveformats::filter(QStringLiteral("png"))));
+        // Effacer les formats : seuls ceux qui ne peuvent pas être désactivés restent ; Annuler ne garde rien
+        QTimer::singleShot(0, this, [] {
+            auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dlg);
+            dlg->findChild<QPushButton*>(QStringLiteral("saveFormatsClear"))->click();
+            auto* on = dlg->findChild<QListWidget*>(QStringLiteral("saveFormatsEnabled"));
+            QCOMPARE(on->count(), 2);
+            dlg->findChild<QPushButton*>(QStringLiteral("saveFormatsDefaults"))->click();
+            QCOMPARE(on->count(), saveformats::ids().size());
+            dlg->reject();
+        });
+        w.command(QStringLiteral("edit.customizeSaveFormats"))->trigger();
+        QCOMPARE(saveformats::load().disabled, QStringList{QStringLiteral("png")});
+        saveformats::save(saveformats::defaults());
     }
 
     void exportPreferences()

@@ -11,7 +11,7 @@ de Qt est gardée. Le détail est dans `CLAUDE.md` ; ce qui manque encore est en
 - `[x]` fait dans Imagine, `[ ]` à faire.
 - Inventaire tiré du dépôt `storytold/photocraft` : catalogue des menus (670 commandes), liste des outils
   (71), tables de formats, `docs/gaps.md`.
-- Avancement : menus 626/689, outils 71/71.
+- Avancement : menus 627/690, outils 71/71.
 
 ## 0. La base
 
@@ -967,7 +967,7 @@ Reste aussi, pour chaque outil : sa barre d'options, son menu contextuel, ses to
 Pour le pinceau : formes prédéfinies, forme importée d'une image (`.abr`), texture, forme double, pose du
 pinceau (dynamique de forme, diffusion, dynamique de la couleur, transfert, lissage et symétrie sont faits).
 
-## 3. Menus (689 commandes)
+## 3. Menus (690 commandes)
 
 Toutes les commandes sont dans les menus d'Imagine, dans l'ordre de Photoshop ; celles qui ne sont pas
 faites sont grisées. Les libellés viennent de `tools/menus_fr.tsv` (vocabulaire de la version française
@@ -1050,7 +1050,7 @@ de Photoshop, à relire avec un vrai Photoshop français sous les yeux).
 - [ ] Annotations…
 - [ ] Support WIA…
 
-### Menu Edition — 76 commandes
+### Menu Edition — 77 commandes
 
 - [x] Annuler — `Ctrl+Z`
 - [x] Rétablir — `Ctrl+Shift+Z`
@@ -1143,6 +1143,9 @@ de Photoshop, à relire avec un vrai Photoshop français sous les yeux).
 - [x] Texte…
 - [x] Commandes améliorées…
 - [ ] Paramètres RAW par défaut…
+- [x] Personnaliser les formats de fichier de la boîte Enregistrer… (PhotoCraft #18241 : deux listes, glisser-déposer,
+      Monter, Descendre, Activer ou Désactiver le format, Effacer les formats, Rétablir les valeurs par défaut ; Enregistrer
+      sous et Enregistrer une copie suivent la liste, un format désactivé proposé devient PSD)
 
 ### Menu Image — 62 commandes
 
@@ -2077,7 +2080,6 @@ boîtes. Les commandes de menu non faites sont les cases vides de la section 3.
 - [x] Recherche dans les Préférences (#18242 à #18246) : champ en haut à droite (275 px, focus à l'ouverture), pages
       filtrées, « voir tous les résultats » puis sept réglages au plus, Alt+P et Alt+N ; Qt ne permet pas de le mettre dans
       la barre de titre comme PhotoCraft
-- [ ] Formats de « Personnaliser l'enregistrement » ; ensembles de raccourcis enregistrés
 - [x] Zoom inversé par Ctrl + Alt (#18196, #21635) : Ctrl+Alt+=, Ctrl+Alt++ et Ctrl+Alt+- inversent « Le zoom redimensionne
       les fenêtres » pour ce zoom ; chaque variante suit la touche de sa commande et cède aux raccourcis de l'utilisateur
 - [x] L'alerte de fond perdu de l'impression nomme la plus grande largeur possible (PhotoCraft) ; le fond perdu est

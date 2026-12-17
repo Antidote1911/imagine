@@ -329,6 +329,7 @@ add_library(imagine_ui STATIC
     src/ui/glview.h       src/ui/glview.cpp
     src/ui/imagedialogs.h src/ui/imagedialogs.cpp
     src/ui/preferences.h src/ui/preferences.cpp
+    src/ui/saveformats.h src/ui/saveformats.cpp
     src/ui/i18n.h src/ui/i18n.cpp
     src/ui/shortcutsdialog.h src/ui/shortcutsdialog.cpp
     src/ui/canvaswidget.h src/ui/canvaswidget.cpp
