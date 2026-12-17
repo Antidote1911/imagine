@@ -152,7 +152,8 @@ Fait :
 - [ ] Styles de calque : « Créer un calque » suit PhotoCraft : le biseau donne un seul calque (Photoshop en
       fait deux, tons clairs et tons foncés). Panneau Styles : les styles prédéfinis sont ceux de PhotoCraft (ses
       propres dessins, pas ceux de Photoshop) ; présentation en liste ; pas de groupes de l'utilisateur (bouton
-      grisé), de renommage, d'import ou d'export `.asl`, ni de menu du panneau. Dans la boîte, la variation des lueurs est présente et grisée ;
+      grisé), de renommage, d'import ou d'export `.asl` dans le panneau (lecture et écriture faites dans le cœur :
+      `core/psd/asl.h`), ni de menu du panneau. Dans la boîte, la variation des lueurs est présente et grisée ;
       pas d'éditeur de
       contour personnalisé (listes des préréglages seulement). Moteur : le biseau ciselé n'a pas les bords nets au
       sous-pixel de PhotoCraft, les contours de calques vectoriels ne sont pas traités comme des tracés, la règle
@@ -559,8 +560,8 @@ Fait :
       forme ; Nouvelle forme prédéfinie grisée comme « Créer une forme », verrous et Texture absents), Calques (ordre de PhotoCraft, Options de filtrage › Afficher les
       filtres), Histogramme (vues et cases) et Informations (Échantillonnages de couleur : cache les points dans la vue
       et le panneau) ; Tracés, Paragraphe et Compositions n'en ont pas (PhotoCraft), Propriétés (masque de fusion pour cible : options et
-      chargements en sélection) ; à faire pour dégradés (attend l'écriture des .grd), styles (attend la lecture et
-      l'écriture des .asl, les groupes et la vue en liste). Styles de caractères et de paragraphes : Effacer le
+      chargements en sélection) ; à faire pour dégradés (attend l'écriture des .grd), styles (attend les groupes et la vue en liste ;
+      lecture et écriture des .asl faites dans le cœur). Styles de caractères et de paragraphes : Effacer le
       remplacement, Redéfinir, Nouveau, Dupliquer (copie juste après sa source), Supprimer, Options ; « Sélectionner
       tous les styles inutilisés » grisé (PhotoCraft le montre sans rien faire). Écarts du menu Calques : Options de panneau… et Découper les vignettes aux
       limites du calque grisés (réglages des vignettes pas encore faits) ; cas du calque d'index transparent non distingué. Écart : Réduire est grisé (ADS ne réduit pas
