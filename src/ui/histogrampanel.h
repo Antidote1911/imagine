@@ -12,6 +12,7 @@
 #include <vector>
 
 class QComboBox;
+class QMenu;
 class QLabel;
 class QTimer;
 class Session;
@@ -28,6 +29,15 @@ public:
     void setSource(int index);
     void inspect(int lo, int hi);
     QString statsText() const;
+    // Vues et réglages du menu du panneau (PhotoCraft : vue compacte, statistiques affichées, couches en gris)
+    enum class View { Compact, Expanded, AllChannels };
+    View view() const { return view_; }
+    void setView(View v);
+    bool showsStatistics() const { return showStats_; }
+    void setShowStatistics(bool on);
+    bool channelsInColor() const { return inColor_; }
+    void setChannelsInColor(bool on);
+    void fillMenu(QMenu& menu); // lignes du menu du panneau
 
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
@@ -39,6 +49,12 @@ private:
     int levelAt(double x) const;
     void listChannels(img::ColorMode mode); // entrées du menu Couche d'un mode
     const std::array<uint32_t, 256>& shownBins() const;
+    void applyView();
+    void paintBins(QWidget* w, int channel, bool colored);
+    View view_ = View::Compact;
+    bool showStats_ = true, inColor_ = false;
+    QWidget *channelRow_ = nullptr, *sourceRow_ = nullptr, *statsBox_ = nullptr, *allBox_ = nullptr;
+    std::vector<std::pair<QWidget*, int>> small_; // vue de toutes les couches : graphique et couche de chacun
 
     QPointer<Session> session_;
     img::Histogram hist_;

@@ -1090,6 +1090,20 @@ void MainWindow::createDocks()
     panelRows_.insert(QStringLiteral("history"), [this](QMenu& m) { historyPanel_->fillPanelMenu(m); });
     panelRows_.insert(QStringLiteral("channels"), [this](QMenu& m) { channelsPanel_->fillPanelMenu(m); });
     panelRows_.insert(QStringLiteral("paths"), [this](QMenu& m) { pathsPanel_->fillPanelMenu(m); });
+    panelRows_.insert(QStringLiteral("histogram"), [this](QMenu& m) { histogramPanel_->fillMenu(m); });
+    panelRows_.insert(QStringLiteral("info"), [this](QMenu& m) {
+        // Échantillonnages de couleur : coché et grisé sans point ; décoché, les points se cachent
+        Session* s = currentSession();
+        const bool available = s && !s->samplers().empty();
+        QAction* a = m.addAction(tr("Échantillonnages de couleur"), this, [this] {
+            tools_.hideColorSamplers = !tools_.hideColorSamplers;
+            updateInfo();
+            if (CanvasWidget* c = currentCanvas()) c->update();
+        });
+        a->setCheckable(true);
+        a->setChecked(!available || !tools_.hideColorSamplers);
+        a->setEnabled(available);
+    });
     panelRows_.insert(QStringLiteral("layers"), [this](QMenu& m) {
         addContextItems(m, layersPanelItems());
         // Lignes du panneau lui-même (craft::layers::ui::panel::panel_rows)
@@ -8458,8 +8472,9 @@ void MainWindow::updateInfo()
     infoPanel_->setDocumentSizes(s->documentSizes());
     infoPanel_->setDocumentColor(&s->doc().color);
     std::vector<std::optional<img::Readout>> colors;
-    for (const QPoint& p : s->samplers()) colors.push_back(s->sampleValues(p, tools_.wand.sampleSize));
-    infoPanel_->setSamplers(colors, s->samplerModes());
+    if (!tools_.hideColorSamplers)
+        for (const QPoint& p : s->samplers()) colors.push_back(s->sampleValues(p, tools_.wand.sampleSize));
+    infoPanel_->setSamplers(colors, tools_.hideColorSamplers ? std::vector<int>{} : s->samplerModes());
 }
 
 // Calque › Style de calque : la commande de chaque effet
