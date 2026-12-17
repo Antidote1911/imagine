@@ -906,4 +906,19 @@ Rect BrushStroke::dab(const Dab& dd)
     return box;
 }
 
+BrushSettings clearBrushControls(const BrushSettings& current)
+{
+    BrushSettings b = current;
+    const BrushSettings d;
+    b.shapeDynamics = d.shapeDynamics;
+    b.scattering = d.scattering;
+    b.colorDynamics = d.colorDynamics;
+    b.transfer = d.transfer;
+    b.noise = d.noise;
+    b.wetEdges = d.wetEdges;
+    b.buildUp = d.buildUp;
+    b.buildUpRate = d.buildUpRate;
+    return b;
+}
+
 } // namespace img

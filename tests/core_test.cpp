@@ -1492,6 +1492,22 @@ static void testBackgroundEraserRules()
 
 static void testBrushDynamics()
 {
+    {
+        // Effacer les commandes de forme : les sections reviennent à leurs défauts, la pointe et le Lissage restent
+        BrushSettings b;
+        b.size = 40;
+        b.shapeDynamics.enabled = true;
+        b.scattering.enabled = true;
+        b.colorDynamics.enabled = true;
+        b.transfer.enabled = true;
+        b.wetEdges = b.noise = b.buildUp = true;
+        b.buildUpRate = 3;
+        b.smoothing.amount = 0.5f;
+        const BrushSettings c = clearBrushControls(b);
+        CHECK(!c.shapeDynamics.enabled && !c.scattering.enabled && !c.colorDynamics.enabled && !c.transfer.enabled);
+        CHECK(!c.wetEdges && !c.noise && !c.buildUp && c.buildUpRate == BrushSettings{}.buildUpRate);
+        CHECK(c.size == 40 && c.smoothing.amount == 0.5f);
+    }
     // Pointe elliptique : arrondi 25 %, angle 0 (axe long horizontal) ; puis 90° (axe long vertical)
     {
         Plane layer;

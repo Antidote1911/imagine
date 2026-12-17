@@ -8,6 +8,7 @@
 #include <QHBoxLayout>
 #include <QImage>
 #include <QLabel>
+#include <QMenu>
 #include <QListWidget>
 #include <QPainter>
 #include <QPixmap>
@@ -431,4 +432,18 @@ void BrushSettingsPanel::updatePreview()
         }
     }
     preview_->setPixmap(QPixmap::fromImage(image));
+}
+
+void BrushSettingsPanel::fillMenu(QMenu& menu)
+{
+    // Boîte Nouvelle forme prédéfinie pas encore faite (bouton « Créer une forme » du panneau Formes aussi grisé)
+    menu.addAction(tr("Nouvelle forme prédéfinie…"))->setEnabled(false);
+    menu.addSeparator();
+    menu.addAction(tr("Effacer les commandes de forme"), this, [this] {
+        edit([](img::BrushSettings& b) { b = img::clearBrushControls(b); });
+        refresh();
+    });
+    // Pas de verrous de section ni de Texture : PhotoCraft grise ces lignes sans verrou et sans Texture
+    menu.addAction(tr("Réinitialiser tous les paramètres verrouillés"))->setEnabled(false);
+    menu.addAction(tr("Copier la texture dans les autres outils"))->setEnabled(false);
 }
