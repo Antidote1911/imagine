@@ -320,7 +320,7 @@ add_library(imagine_ui STATIC
     src/ui/blendcombo.h   src/ui/blendcombo.cpp
     src/ui/toolbox.h      src/ui/toolbox.cpp
     src/ui/optionsbar.h   src/ui/optionsbar.cpp
-    src/ui/typetaskbar.h src/ui/typetaskbar.cpp src/ui/glyphalternates.h src/ui/glyphalternates.cpp
+    src/ui/typetaskbar.h src/ui/typetaskbar.cpp src/ui/contexttaskbar.h src/ui/contexttaskbar.cpp src/ui/glyphalternates.h src/ui/glyphalternates.cpp
     src/ui/colorpanel.h   src/ui/colorpanel.cpp
     src/ui/session.h      src/ui/session.cpp
     src/ui/imageio.h      src/ui/imageio.cpp

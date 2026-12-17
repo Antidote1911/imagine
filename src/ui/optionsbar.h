@@ -30,6 +30,10 @@ class GradientPicker;
 class OptionsBar : public QToolBar {
     Q_OBJECT
 public:
+    // La liste des paramètres prédéfinis et Redresser du recadrage (la barre des tâches du recadrage les reprend)
+    QComboBox* cropPresetCombo() const { return cropPreset_; }
+    QToolButton* cropStraightenButton() const { return cropStraighten_; }
+    void chooseCropPreset(int index) { cropPresetChosen(index); }
     explicit OptionsBar(ToolState* tools, QWidget* parent = nullptr);
 
     // À appeler quand l'outil ou ses réglages changent ailleurs (barre d'outils, raccourcis).

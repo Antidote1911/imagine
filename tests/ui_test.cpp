@@ -11096,10 +11096,16 @@ private slots:
         QVERIFY(!toggle->isChecked() && !bar->isVisible());
         toggle->setChecked(true);
         QVERIFY(bar->isVisible());
-        // Déplacée par la poignée : gardée pendant la saisie, replacée pour un autre texte
+        // Ordre du menu ⋯ : Masquer, Épingler, Réinitialiser (TaskBar de PhotoCraft)
+        QCOMPARE(menu->actions()[1]->text(), QStringLiteral("Épingler la position de la barre"));
+        QCOMPARE(menu->actions()[2]->text(), QStringLiteral("Réinitialiser la position de la barre"));
+        // Déplacée par la poignée : elle garde son décalage et suit le texte pendant la saisie, replacée pour un autre texte
         bar->dragTo(QPoint(20, 20));
+        const int dragged = bar->pos().x();
         QTest::keyClicks(canvas, QStringLiteral(" sit"));
-        QCOMPARE(bar->pos(), QPoint(20, 20));
+        QVERIFY(bar->moved());
+        QCOMPARE(bar->pos().y(), 20);
+        QVERIFY(bar->pos().x() > dragged); // le texte s'allonge vers la droite, la barre centrée le suit
         canvas->commitText();
         QVERIFY(!bar->isVisible());
         click(60, 170);
@@ -11108,14 +11114,14 @@ private slots:
         // En bas de la vue : la barre passe au-dessus du texte
         QVERIFY(bar->geometry().bottom() <= canvas->textEditRect().top() || bar->geometry().top() >= canvas->textEditRect().bottom());
         // Épinglée : la position reste d'un texte à l'autre
-        menu->actions()[2]->trigger();
+        menu->actions()[1]->trigger();
         QVERIFY(bar->pinned());
         bar->dragTo(QPoint(30, 25));
         canvas->cancelText();
         click(200, 60);
         QVERIFY(canvas->isEditingText() && bar->isVisible() && bar->pos() == QPoint(30, 25));
         // Réinitialiser la position : de nouveau sous le texte, plus épinglée
-        menu->actions()[1]->trigger();
+        menu->actions()[2]->trigger();
         QVERIFY(!bar->pinned() && !bar->moved());
         QTRY_VERIFY(bar->pos() != QPoint(30, 25));
         if (const QString shots = qEnvironmentVariable("IMAGINE_CAPTURES"); !shots.isEmpty()) {
@@ -11136,7 +11142,167 @@ private slots:
         // Un autre outil : plus de barre
         if (canvas->isEditingText()) canvas->cancelText();
         w.setTool(Tool::Brush);
-        QVERIFY(!bar->isVisible());
+        QVERIFY(w.taskBarKind() != QStringLiteral("type"));
+        QSettings().remove(QStringLiteral("taskBar"));
+        s->markSaved({});
+    }
+
+    // Barres des tâches contextuelles de la sélection, du calque d'image et de la transformation manuelle (PhotoCraft)
+    void contextTaskBars()
+    {
+        QSettings().remove(QStringLiteral("taskBar"));
+        MainWindow w;
+        w.resize(1600, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(300, 200, true);
+        QTRY_VERIFY(canvas->width() > 50);
+        Session* s = canvas->session();
+        const auto button = [&](const QString& tip) -> QToolButton* {
+            for (QToolButton* b : w.taskBar()->findChildren<QToolButton*>())
+                if (b->toolTip() == tip || b->text() == tip) return b;
+            return nullptr;
+        };
+        // Arrière-plan seul : la barre d'image, centrée sous l'image ; Transformation manuelle grisée sur l'arrière-plan
+        QCOMPARE(w.taskBarKind(), QStringLiteral("image"));
+        const QRectF image(canvas->fromDoc({0, 0}), canvas->fromDoc({300, 200}));
+        QVERIFY(std::abs(w.taskBar()->geometry().center().x() - image.center().x()) <= 2);
+        QVERIFY(w.taskBar()->geometry().top() >= image.bottom() + 8);
+        QVERIFY(button(QStringLiteral("Supprimer l'arrière-plan")) && !button(QStringLiteral("Supprimer l'arrière-plan"))->isEnabled());
+        QVERIFY(button(QStringLiteral("Sélectionner le sujet")));
+        QVERIFY(!button(QStringLiteral("Transformation manuelle"))->isEnabled());
+        auto* more = w.taskBar()->findChild<QMenu*>(QStringLiteral("imageTaskBarMenu"));
+        QVERIFY(more && more->actions().size() == 5); // Masquer, Épingler, Réinitialiser, séparateur, Propriétés
+        // Calque vide : « Ajouter depuis l'appareil »
+        QTimer::singleShot(0, [] {
+            if (auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget())) dlg->accept();
+        });
+        w.command(QStringLiteral("layer.new.layer"))->trigger();
+        QTRY_COMPARE(w.taskBarKind(), QStringLiteral("emptyImage"));
+        QVERIFY(button(QStringLiteral("Ajouter depuis l'appareil")));
+        // De retour sur l'arrière-plan
+        w.command(QStringLiteral("edit.undo"))->trigger();
+        QCOMPARE(w.taskBarKind(), QStringLiteral("image"));
+        s->combineSelection(img::Mask::rect(300, 200, {40, 40, 120, 80}), img::Mask::Op::Replace, QStringLiteral("Rectangle"));
+        // Sélection : sous son bord bas, alignée sur son bord gauche
+        QCOMPARE(w.taskBarKind(), QStringLiteral("selection"));
+        QCOMPARE(w.taskBar()->x(), qRound(canvas->fromDoc({40, 0}).x()));
+        QVERIFY(w.taskBar()->y() >= canvas->fromDoc({0, 120}).y() + 8);
+        QToolButton* modify = button(QStringLiteral("Modifier la sélection"));
+        QVERIFY(modify && modify->menu() && modify->menu()->actions().size() == 7);
+        QCOMPARE(modify->menu()->actions()[0], w.command(QStringLiteral("select.transformSelection")));
+        QToolButton* adjust = button(QStringLiteral("Nouveau calque de réglage"));
+        QVERIFY(adjust && adjust->menu()->actions().size() > 10);
+        QVERIFY(button(QStringLiteral("Créer un masque à partir de la sélection")) && button(QStringLiteral("Remplir")));
+        // Inverser : la sélection couvre l'image, la barre se centre sous elle
+        button(QStringLiteral("Inverser la sélection"))->click();
+        QTRY_VERIFY(std::abs(w.taskBar()->geometry().center().x() - image.center().x()) <= 2);
+        // Désélectionner : de nouveau la barre d'image
+        button(QStringLiteral("Désélectionner"))->click();
+        QVERIFY(!s->doc().hasSelection());
+        QCOMPARE(w.taskBarKind(), QStringLiteral("image"));
+        // Transformation manuelle : la barre pend du bord gauche de la boîte, un bouton avant lui ; pas de menu ⋯
+        s->combineSelection(img::Mask::rect(300, 200, {60, 50, 100, 60}), img::Mask::Op::Replace, QStringLiteral("Rectangle"));
+        QVERIFY(canvas->beginTransform());
+        QCOMPARE(w.taskBarKind(), QStringLiteral("transform"));
+        QVERIFY(!w.taskBar()->findChild<QMenu*>());
+        QCOMPARE(w.taskBar()->x(), qRound(canvas->fromDoc({60, 0}).x()) - 28);
+        button(QStringLiteral("Rotation de 90° horaire"))->click();
+        QVERIFY(std::abs(std::abs(w.tools().transform.angle) - 90) < 1e-6);
+        QVERIFY(canvas->isTransforming()); // la boîte reste ouverte
+        // Tournée d'un quart de tour, la symétrie suit l'écran (#19621)
+        button(QStringLiteral("Symétrie axe horizontal"))->click();
+        QCOMPARE(w.tools().transform.scaleY, -1.0);
+        QCOMPARE(w.tools().transform.scaleX, 1.0);
+        w.taskBar()->findChild<QToolButton*>(QStringLiteral("transformTaskBarCancel"))->click();
+        QVERIFY(!canvas->isTransforming());
+        QVERIFY(canvas->beginTransform());
+        w.taskBar()->findChild<QToolButton*>(QStringLiteral("transformTaskBarDone"))->click();
+        QVERIFY(!canvas->isTransforming());
+        // Le menu ⋯ de la sélection : Masquer la barre décoche Fenêtre › Barre des tâches contextuelle
+        QCOMPARE(w.taskBarKind(), QStringLiteral("selection"));
+        auto* menu = w.taskBar()->findChild<QMenu*>(QStringLiteral("selectionTaskBarMenu"));
+        menu->actions()[0]->trigger();
+        QVERIFY(!w.command(QStringLiteral("window.panel.contextualTaskBar"))->isChecked());
+        QVERIFY(w.taskBarKind().isEmpty());
+        w.command(QStringLiteral("window.panel.contextualTaskBar"))->setChecked(true);
+        // Déplacée, la barre suit la sélection ; une autre sélection la remet à sa place
+        w.taskBar()->dragTo(QPoint(30, 30));
+        QVERIFY(w.taskBar()->moved());
+        s->combineSelection(img::Mask::rect(300, 200, {10, 10, 50, 50}), img::Mask::Op::Replace, QStringLiteral("Rectangle"));
+        QVERIFY(!w.taskBar()->moved());
+        QCOMPARE(w.taskBar()->x(), qRound(canvas->fromDoc({10, 0}).x()));
+        if (const QString shots = qEnvironmentVariable("IMAGINE_CAPTURES"); !shots.isEmpty()) w.grab().save(shots + QStringLiteral("/barre-selection.png"));
+        // Masque de fusion ciblé, sans sélection : la barre du masque, centrée sous l'image
+        w.command(QStringLiteral("select.deselect"))->trigger();
+        QTimer::singleShot(0, [] {
+            if (auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget())) dlg->accept();
+        });
+        w.command(QStringLiteral("layer.new.layer"))->trigger();
+        w.command(QStringLiteral("layer.layerMask.revealAll"))->trigger();
+        QVERIFY(s->editingMask());
+        QCOMPARE(w.taskBarKind(), QStringLiteral("mask"));
+        QVERIFY(std::abs(w.taskBar()->geometry().center().x() - image.center().x()) <= 2);
+        auto* toggle = w.taskBar()->findChild<QToolButton*>(QStringLiteral("maskTaskBarToggle"));
+        QCOMPARE(toggle->toolTip(), QStringLiteral("Désactiver le masque"));
+        toggle->click();
+        QVERIFY(!s->doc().activeLayer()->mask->enabled);
+        QCOMPARE(toggle->toolTip(), QStringLiteral("Activer le masque"));
+        toggle->click();
+        // Soustraire du masque : le Pinceau, noir sur blanc ; Ajouter : blanc sur noir
+        w.taskBar()->findChild<QToolButton*>(QStringLiteral("maskTaskBarSubtract"))->click();
+        QCOMPARE(w.tools().tool, Tool::Brush);
+        QVERIFY(w.tools().foreground == QColor(Qt::black) && w.tools().background == QColor(Qt::white));
+        w.taskBar()->findChild<QToolButton*>(QStringLiteral("maskTaskBarAdd"))->click();
+        QVERIFY(w.tools().foreground == QColor(Qt::white) && w.tools().background == QColor(Qt::black));
+        // Affichage du masque : Noir et blanc, puis Sur les calques
+        QMenu* views = w.taskBar()->findChild<QToolButton*>(QStringLiteral("maskTaskBarView"))->menu();
+        QCOMPARE(views->actions().size(), 3);
+        views->actions()[1]->trigger();
+        QCOMPARE(s->maskView(), 1);
+        views->actions()[0]->trigger();
+        QCOMPARE(s->maskView(), 0);
+        // Propriétés du masque : Densité et Contour progressif
+        QMenu* props = w.taskBar()->findChild<QToolButton*>(QStringLiteral("maskTaskBarProperties"))->menu();
+        emit props->aboutToShow();
+        auto* density = props->findChild<QDoubleSpinBox*>(QStringLiteral("maskTaskBarDensityField"));
+        QVERIFY(density && density->value() == 100);
+        density->setValue(50);
+        QCOMPARE(s->doc().activeLayer()->mask->density, 0.5f);
+        // ⋯ : Réinitialiser, Inverser, Charger comme sélection, Plus de propriétés après les lignes de la barre
+        auto* more2 = w.taskBar()->findChild<QMenu*>(QStringLiteral("maskTaskBarMenu"));
+        QCOMPARE(more2->actions().size(), 8);
+        QCOMPARE(more2->actions()[4]->text(), QStringLiteral("Réinitialiser le masque de fusion"));
+        more2->actions()[6]->trigger(); // Charger comme sélection : un masque blanc sélectionne tout
+        QVERIFY(s->doc().hasSelection());
+        QCOMPARE(w.taskBarKind(), QStringLiteral("selection"));
+        // Recadrage : la barre sous le cadre, la liste des paramètres prédéfinis de la barre d'options, Redresser
+        w.command(QStringLiteral("select.deselect"))->trigger();
+        w.setTool(Tool::Crop);
+        QCOMPARE(w.taskBarKind(), QStringLiteral("crop"));
+        auto* presets = w.taskBar()->findChild<QComboBox*>(QStringLiteral("cropTaskBarPreset"));
+        auto* optionPresets = w.findChild<QComboBox*>(QStringLiteral("cropPreset"));
+        QVERIFY(presets && optionPresets && presets->model() == optionPresets->model());
+        auto* straighten = w.taskBar()->findChild<QToolButton*>(QStringLiteral("cropTaskBarStraighten"));
+        straighten->click();
+        QVERIFY(w.findChild<QToolButton*>(QStringLiteral("cropStraighten"))->isChecked());
+        straighten->click();
+        QVERIFY(!w.findChild<QToolButton*>(QStringLiteral("cropStraighten"))->isChecked());
+        // Annuler et Terminé seulement pendant un recadrage en attente
+        auto* cancel = w.taskBar()->findChild<QToolButton*>(QStringLiteral("cropTaskBarCancel"));
+        QVERIFY(cancel && cancel->isHidden());
+        const QPoint from = canvas->fromDoc({60, 40}).toPoint(), to = canvas->fromDoc({200, 150}).toPoint();
+        QTest::mousePress(canvas, Qt::LeftButton, {}, from);
+        QTest::mouseMove(canvas, (from + to) / 2);
+        QTest::mouseMove(canvas, to);
+        QTest::mouseRelease(canvas, Qt::LeftButton, {}, to);
+        QVERIFY(canvas->cropPending());
+        QVERIFY(!cancel->isHidden());
+        QVERIFY(w.taskBar()->geometry().top() >= canvas->fromDoc({0, 150}).y() + 8);
+        cancel->click();
+        QVERIFY(!canvas->cropPending());
+        QVERIFY(cancel->isHidden());
+        w.setTool(Tool::Brush);
         QSettings().remove(QStringLiteral("taskBar"));
         s->markSaved({});
     }
@@ -21970,7 +22136,7 @@ private slots:
                 if (!dlg) return;
                 auto* list = dlg->findChild<QListWidget*>();
                 QCOMPARE(list->currentItem()->text(), QStringLiteral("Performances"));
-                QCOMPARE(list->count(), 17);
+                QCOMPARE(list->count(), 18);
                 for (QSpinBox* sp : dlg->findChildren<QSpinBox*>()) {
                     if (sp->value() == 20) sp->setValue(1);  // fichiers récents
                     if (sp->value() == 50) sp->setValue(5);  // états d'historique

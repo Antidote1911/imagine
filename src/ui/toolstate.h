@@ -401,6 +401,10 @@ struct TransformState {
     bool casSkin = false;
 
     void start(const QRectF& sourceBox);
+    // Edition › Transformation › Rotation et Symétrie pendant la boîte (PhotoCraft) : elles changent la boîte, pas le
+    // calque. Une symétrie suit les axes de la boîte ; tournée d'un quart de tour, sans inclinaison, elle suit l'écran
+    // (#19621). En coins libres, les coins tournent autour de leur centre ou s'y reflètent.
+    void preset(img::Turn turn);
     QPointF reference() const { return box.center(); }
     // Matrices : rotation × inclinaison (2 × 2, sans échelle) et transformation complète.
     void linear(double m[4], bool withScale) const;

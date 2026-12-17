@@ -308,6 +308,39 @@ void TransformState::linear(double m[4], bool withScale) const
     m[0] = k[0] * sx, m[1] = k[1] * sy, m[2] = k[2] * sx, m[3] = k[3] * sy;
 }
 
+void TransformState::preset(img::Turn turn)
+{
+    using T = img::Turn;
+    if (quad) {
+        QPointF c;
+        for (const QPointF& p : *quad) c += p / 4;
+        for (QPointF& p : *quad) {
+            const QPointF d = p - c;
+            switch (turn) {
+            case T::Rotate180: p = c - d; break;
+            case T::Rotate90Cw: p = c + QPointF(-d.y(), d.x()); break;
+            case T::Rotate90Ccw: p = c + QPointF(d.y(), -d.x()); break;
+            case T::FlipHorizontal: p = c + QPointF(-d.x(), d.y()); break;
+            case T::FlipVertical: p = c + QPointF(d.x(), -d.y()); break;
+            }
+        }
+        return;
+    }
+    const double quarter = std::fmod(std::abs(angle), 180.0);
+    const bool upright = skewX == 0 && skewY == 0 && std::abs(quarter - 90) < 1e-6;
+    switch (turn) {
+    case T::Rotate180: angle += 180; break;
+    case T::Rotate90Cw: angle += 90; break;
+    case T::Rotate90Ccw: angle -= 90; break;
+    case T::FlipHorizontal: (upright ? scaleY : scaleX) *= -1; break;
+    case T::FlipVertical: (upright ? scaleX : scaleY) *= -1; break;
+    }
+    // Dans ]-180, 180]
+    angle = std::fmod(angle, 360.0);
+    if (angle > 180) angle -= 360;
+    if (angle <= -180) angle += 360;
+}
+
 img::Affine TransformState::matrix() const
 {
     double m[4];
