@@ -24,8 +24,9 @@ std::optional<PrintLayout> printLayout(int pixelsW, int pixelsH, double dpi, dou
     }
     const double scale = s.scaleToFit ? std::min(box.w / iw, box.h / ih) : (s.scale > 0 ? s.scale : 100) / 100.0;
     const double w = iw * scale, h = ih * scale;
-    // La coupe doit garder une surface, sinon les repères des angles opposés se croisent
-    if (s.marks.cornerCrop && 2 * s.marks.bleed >= std::min(w, h)) return std::nullopt;
+    // La coupe doit garder une surface, sinon les repères des angles opposés se croisent ; refusé même sans repères
+    // de coupe, comme PhotoCraft (le fond perdu ne sert alors à rien, mais la valeur reste celle saisie)
+    if (2 * s.marks.bleed >= std::min(w, h)) return std::nullopt;
     double x, y;
     if (s.center && s.scaleToFit) x = box.x + (box.w - w) / 2, y = box.y + (box.h - h) / 2;
     else if (s.center) x = (paperW - w) / 2, y = (paperH - h) / 2;

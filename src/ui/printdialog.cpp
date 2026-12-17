@@ -423,7 +423,30 @@ PrintDialog::PrintDialog(QWidget* parent, Session* session) : QDialog(parent), s
         bool ok = false;
         const double mm = QInputDialog::getDouble(this, tr("Fond perdu"), tr("Largeur (mm) :"), bleed_ / kCm * 10, 0, 76.2, 2, &ok); // 3 pouces au plus
         if (!ok) return;
-        bleed_ = mm / 10 * kCm;
+        const double before = bleed_;
+        const auto fits = [this](double widthMm) {
+            bleed_ = widthMm / 10 * kCm;
+            const PrintOptions o = options();
+            const QImage image = printImage(session_, o.selectionOnly);
+            const QSizeF paper = paperPoints(o);
+            return img::printLayout(image.width(), image.height(), session_->doc().resolution, paper.width(), paper.height(), o.settings);
+        };
+        if (!fits(mm)) {
+            // Refusé : l'alerte nomme la plus grande largeur acceptée, à deux décimales (PhotoCraft) ; le fond perdu reste
+            QString message = tr("Ce fond perdu ne convient pas à la mise en page.");
+            if (const auto none = fits(0)) {
+                double hundredths = std::max(0.0, std::ceil(std::min(none->image.w, none->image.h) / 2 / kCm * 10 * 100) - 1);
+                while (hundredths > 0 && !fits(hundredths / 100)) hundredths -= 1;
+                message = hundredths <= 0 ? tr("Tout fond perdu ne laisse aucune image dans la zone de coupe à cette taille d'impression. Saisissez 0 mm pour n'en avoir aucun.")
+                                          : tr("Un fond perdu aussi large ne laisse aucune image dans la zone de coupe. Choisissez une largeur de %1 mm au plus.")
+                                                .arg(QLocale().toString(hundredths / 100, 'f', 2));
+            }
+            bleed_ = before;
+            QMessageBox box(QMessageBox::Warning, tr("Fond perdu"), message, QMessageBox::Ok, this);
+            box.setObjectName(QStringLiteral("bleedRefused"));
+            box.exec();
+            return;
+        }
         updatePreview();
     });
     for (QCheckBox* c : {fit_, selection_, cornerCrop_, centerCrop_, registration_, labels_, description_, emulsion_, negative_})

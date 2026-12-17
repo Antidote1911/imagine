@@ -2071,7 +2071,8 @@ boîtes. Les commandes de menu non faites sont les cases vides de la section 3.
 - [ ] Fenêtre flottante agrandie de sa rangée d'onglets ; Ajuster et Remplir l'écran qui la redimensionnent
 - [ ] Recherche dans les Préférences ; formats de « Personnaliser l'enregistrement » ; ensembles de raccourcis
       enregistrés ; zoom inversé par Ctrl + Alt
-- [ ] L'alerte de fond perdu de l'impression ne nomme pas la largeur possible
+- [x] L'alerte de fond perdu de l'impression nomme la plus grande largeur possible (PhotoCraft) ; le fond perdu est
+      refusé même sans repères de coupe
 
 **Déjà réglé par Qt** (la mécanique de PhotoCraft n'est pas reprise) : mise en page et dessin du texte, emoji, coupure des
 mots et des caractères, couleurs pleines (4:4:4) des JPEG de qualité maximale, menus et presse-papiers, bornes des champs, ordre des touches affiché, dégradés radiaux des SVG

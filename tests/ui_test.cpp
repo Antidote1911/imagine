@@ -21433,6 +21433,31 @@ private slots:
         // Fond perdu impossible : l'impression est refusée avec un message
         o.settings.marks.bleed = 10000;
         QVERIFY(!printDocument(&w, s, o, pdf, &error) && !error.isEmpty());
+        // Bouton Fond perdu… : une largeur trop grande est refusée, l'alerte nomme la plus grande acceptée, et cette
+        // largeur-là passe (PhotoCraft)
+        {
+            PrintDialog dlg(&w, s);
+            QString shown;
+            QTimer::singleShot(0, [&] {
+                auto* input = qobject_cast<QInputDialog*>(QApplication::activeModalWidget());
+                QVERIFY(input);
+                input->setDoubleValue(76.2);
+                QTimer::singleShot(0, [&] {
+                    auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+                    QVERIFY(box && box->objectName() == QStringLiteral("bleedRefused"));
+                    shown = box->text();
+                    box->accept();
+                });
+                input->accept();
+            });
+            QPushButton* bleed = nullptr;
+            for (QPushButton* b : dlg.findChildren<QPushButton*>())
+                if (b->text() == QStringLiteral("Fond perdu…")) bleed = b;
+            QVERIFY(bleed);
+            bleed->click();
+            QVERIFY2(shown.contains(QStringLiteral("mm au plus")), qPrintable(shown));
+            QCOMPARE(dlg.options().settings.marks.bleed, 0.0); // le fond perdu d'avant reste
+        }
     }
 
     void exportAs()
