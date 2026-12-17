@@ -11276,6 +11276,28 @@ private slots:
         more2->actions()[6]->trigger(); // Charger comme sélection : un masque blanc sélectionne tout
         QVERIFY(s->doc().hasSelection());
         QCOMPARE(w.taskBarKind(), QStringLiteral("selection"));
+        // Cadre rectangulaire au niveau supérieur, choisi seul, sans sélection : la barre du cadre, sous lui
+        w.command(QStringLiteral("select.deselect"))->trigger();
+        const int f = s->makeFrame(img::rectShape(30, 30, 100, 60), std::nullopt, QStringLiteral("Cadre 1"), -1);
+        s->setActiveLayer(f);
+        w.updateTaskBar();
+        QCOMPARE(w.taskBarKind(), QStringLiteral("frame"));
+        QVERIFY(w.taskBar()->y() >= canvas->fromDoc({0, 90}).y() + 8);
+        QCOMPARE(w.taskBar()->findChild<QToolButton*>(QStringLiteral("frameTaskBarPlace"))->text(), QStringLiteral("Importer une image…"));
+        QVERIFY(!w.taskBar()->findChild<QToolButton*>(QStringLiteral("frameTaskBarFit"))); // pas d'image : pas d'ajustement
+        auto* frameMenu = w.taskBar()->findChild<QMenu*>(QStringLiteral("frameTaskBarMenu"));
+        QCOMPARE(frameMenu->actions()[0]->text(), QStringLiteral("Plus de propriétés")); // en tête du menu ⋯ (#19679)
+        // Le contour du cadre choisi : un état « Définir le contour du cadre »
+        auto* width = w.taskBar()->findChild<QDoubleSpinBox*>(QStringLiteral("frameTaskBarStrokeWidth"));
+        width->setValue(4);
+        QVERIFY(s->doc().layer(f).stroke && s->doc().layer(f).stroke->width == 4.f);
+        QCOMPARE(QString::fromStdString(s->history().label(s->history().index())), QStringLiteral("Définir le contour du cadre"));
+        w.taskBar()->findChild<QComboBox*>(QStringLiteral("frameTaskBarStrokeAlign"))->activated(2);
+        QCOMPARE(s->doc().layer(f).stroke->align, img::StrokeAlign::Outside);
+        QCOMPARE(w.taskBar()->findChild<QComboBox*>(QStringLiteral("frameTaskBarStrokeAlign"))->currentIndex(), 2);
+        // Avec une sélection, la barre de la sélection
+        s->combineSelection(img::Mask::rect(300, 200, {10, 10, 50, 50}), img::Mask::Op::Replace, QStringLiteral("Rectangle"));
+        QCOMPARE(w.taskBarKind(), QStringLiteral("selection"));
         // Recadrage : la barre sous le cadre, la liste des paramètres prédéfinis de la barre d'options, Redresser
         w.command(QStringLiteral("select.deselect"))->trigger();
         w.setTool(Tool::Crop);

@@ -62,8 +62,8 @@ signals:
 
 protected:
     QHBoxLayout* body() const { return body_; }
-    // Ajoute le bouton ⋯ ici ; rows : les lignes propres à la barre, après celles de la barre
-    void addMore(const QList<QAction*>& rows = {});
+    // Ajoute le bouton ⋯ ici ; rows : les lignes propres à la barre, après celles de la barre ; leading : avant elles
+    void addMore(const QList<QAction*>& rows = {}, const QList<QAction*>& leading = {});
     bool eventFilter(QObject* watched, QEvent* e) override;
 
 private:
@@ -90,6 +90,6 @@ public:
     QToolButton* addCommand(QAction* a, const char* icon, const QString& tip, bool withText = false);
     QToolButton* addText(const QString& text, const QString& objectName, const char* icon = nullptr);
     QToolButton* addMenu(const char* icon, const QString& tip, const QList<QAction*>& actions); // nul : séparateur
-    void more(const QList<QAction*>& rows = {}) { addMore(rows); }
+    void more(const QList<QAction*>& rows = {}, const QList<QAction*>& leading = {}) { addMore(rows, leading); }
     void addWidget(QWidget* w);
 };

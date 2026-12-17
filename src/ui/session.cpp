@@ -5396,6 +5396,16 @@ void Session::setShapeColor(int i, img::Rgba8 color)
     commit(tr("Modifier le calque de forme"));
 }
 
+void Session::setFrameStroke(int i, std::optional<img::ShapeStroke> stroke)
+{
+    // Barre des tâches du cadre : le contour du cadre choisi seul, pas les options de l'outil Cadre (PhotoCraft #19676)
+    if (i < 0 || i >= doc_.layerCount() || !doc_.layer(i).frame || doc_.layer(i).stroke == stroke) return;
+    doc_.layer(i).stroke = std::move(stroke);
+    emit pixelsChanged(docRect());
+    emit layersChanged();
+    commit(tr("Définir le contour du cadre"));
+}
+
 void Session::setShapeStroke(int i, std::optional<img::ShapeStroke> stroke)
 {
     if (i < 0 || i >= doc_.layerCount() || !doc_.layer(i).shape || doc_.layer(i).stroke == stroke) return;

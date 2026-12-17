@@ -439,8 +439,8 @@ Fait :
       panneau Propriétés du plan manque) ; un plan est fusionné comme un groupe isolé, pas en passe-transmission ; le
       dehors des plans n'est pas gris comme le plan de montage de Photoshop ; la duplication d'un plan à côté de l'original n'est pas faite
 - [ ] Barre des tâches contextuelle (disposition de PhotoCraft) : texte saisi, transformation manuelle, sélection,
-      masque de fusion ciblé, recadrage et calque d'image ; pas encore celles des calques de forme, des calques de
-      remplissage dégradé, des cadres et du calque détouré (celle des formes attend le rectangle dynamique, avec ses
+      masque de fusion ciblé, recadrage, cadre et calque d'image ; pas encore celles des calques de forme, des calques
+      de remplissage dégradé et du calque détouré (Supprimer l'arrière-plan manque) (celle des formes attend le rectangle dynamique, avec ses
       rayons par coin, qu'Imagine ne garde pas) ; Supprimer l'arrière-plan grisé (IA) ; libellés du menu ⋯
       et bulles traduits de l'anglais (PhotoCraft n'a pas de traduction) ; la position épinglée vaut pour la vue, pas
       pour l'écran
@@ -2029,7 +2029,7 @@ boîtes. Les commandes de menu non faites sont les cases vides de la section 3.
 - [ ] Sélection d'objet : aperçu au survol et options de superposition ; « Actualiser » et « Afficher tous les objets »
 - [ ] Tracés : Tracé de détourage, symétrie d'après un tracé, Transformation manuelle d'un tracé seul, suppression d'un
       seul segment, poignées du dernier point (3d77d27f95)
-- [ ] Déformation Cylindre ; verrou « Empêcher l'imbrication automatique » ; poignées et barre des tâches des cadres
+- [ ] Déformation Cylindre ; verrou « Empêcher l'imbrication automatique » ; poignées des cadres
 - [ ] Propriétés vives du Trait (c07312973d, 9857e645c0, d66fda1f0b) ; commandes du Mode masque (8d6ded454f)
 - [ ] Demi-pixel à l'importation (58e4597989) ; surbrillance au survol réglable ;
       lignes angle et longueur du panneau Informations
@@ -2106,8 +2106,7 @@ de pixels et Aperçu de la forme gardés sans ligne de menu). Reste à porter, p
       japonaises (#18310, #18312) grisés car la langue est grisée (PhotoCraft les grise aussi hors du japonais) ; Variantes de
       justification grisée et décochée comme dans PhotoCraft (#18313) ; le voile du masque mêle la transparence sur du blanc
       (PhotoCraft prend l'image affichée, damier compris)
-- [ ] Interface : barres des tâches des calques de forme et de remplissage dégradé, des cadres et du
-      calque détouré ; Tab Group en tête des menus de panneau (#19814, attend le
+- [ ] Interface : barres des tâches des calques de forme et de remplissage dégradé ; Tab Group en tête des menus de panneau (#19814, attend le
       bouton du menu des panneaux, section 0) ; Planche contact II (cm, tailles, modes) ; Processeur d'images : TIFF à calques
       (Imagine n'écrit pas de TIFF à calques). Fait : page Notifications des Préférences (info-bulles, alertes
       système, mode silencieux), info-bulles enrichies de la barre d'outils, cartes avec le nom, la lettre et ce que fait
@@ -2123,7 +2122,7 @@ de pixels et Aperçu de la forme gardés sans ligne de menu). Reste à porter, p
       plusieurs pour chaque cadre qui manque (#19780) ; Tout regrouper dans des onglets dans l'ordre des cadres ;
       Mosaïque remplie colonne par colonne dans l'ordre des onglets (#16887) ; 4 et 6 vues comptent les fenêtres
       (#19909) ; barres des tâches de la sélection (#16752), du masque de fusion (#16753), de la transformation manuelle
-      (#16756), du recadrage (#10890) et du calque d'image, une place commune, menu ⋯ Masquer, Épingler, Réinitialiser, une barre déplacée qui
+      (#16756), du recadrage (#10890), du cadre (#19676, #19677, #19679) et du calque d'image, une place commune, menu ⋯ Masquer, Épingler, Réinitialiser, une barre déplacée qui
       suit son ancre ; Rotation et Symétrie changent la boîte ouverte, la symétrie suit l'écran sur un quart de tour
       (#19621) ; Processeur d'images : TIFF fusionné sur du blanc, sans alpha (#13898)
 

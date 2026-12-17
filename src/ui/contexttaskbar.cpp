@@ -109,13 +109,17 @@ QToolButton* ContextTaskBar::menuButton(const char* icon, const QString& tip, co
     return b;
 }
 
-void ContextTaskBar::addMore(const QList<QAction*>& rows)
+void ContextTaskBar::addMore(const QList<QAction*>& rows, const QList<QAction*>& leading)
 {
     QToolButton* more = iconButton("ellipsis", tr("Plus d'options"));
     more->setObjectName(name_ + QStringLiteral("More"));
     more->setPopupMode(QToolButton::InstantPopup);
     auto* menu = new QMenu(more);
     menu->setObjectName(name_ + QStringLiteral("Menu"));
+    if (!leading.isEmpty()) {
+        menu->addActions(leading);
+        menu->addSeparator();
+    }
     menu->addAction(icons::get(QStringLiteral("eye-off")), tr("Masquer la barre"), this, &ContextTaskBar::hideRequested);
     QAction* pin = menu->addAction(icons::get(QStringLiteral("pin")), tr("Épingler la position de la barre"));
     pin->setCheckable(true);

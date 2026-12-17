@@ -6914,6 +6914,22 @@ void MainWindow::showProperties()
     d->raise();
 }
 
+namespace {
+// Un tracé d'un seul rectangle droit (cadre mesuré par PhotoCraft)
+bool frameIsRectangle(const img::Path& p)
+{
+    if (p.subpaths.size() != 1 || p.subpaths[0].knots.size() != 4) return false;
+    const auto cb = p.controlBounds();
+    if (!cb) return false;
+    for (const img::Knot& k : p.subpaths[0].knots) {
+        if (!(k.in == k.anchor && k.out == k.anchor)) return false;
+        const bool onX = k.anchor.x == (*cb)[0] || k.anchor.x == (*cb)[2], onY = k.anchor.y == (*cb)[1] || k.anchor.y == (*cb)[3];
+        if (!onX || !onY) return false;
+    }
+    return true;
+}
+} // namespace
+
 TypeTaskBar* MainWindow::typeTaskBar() const
 {
     return qobject_cast<TypeTaskBar*>(taskBar_.data());
@@ -7007,6 +7023,95 @@ ContextTaskBar* MainWindow::buildTaskBar(const QString& kind, CanvasWidget* c)
             if (CanvasWidget* v = currentCanvas()) v->commitCrop();
             updateTaskBar();
         });
+        bar = b;
+    } else if (kind == QLatin1String("frame")) {
+        // Cadre (PhotoCraft #19676) : Importer ou Remplacer l'image, ajustement du cadre et de son contenu, contour du
+        // cadre (couleur, épaisseur, alignement) ; le menu ⋯ commence par Plus de propriétés (#19679)
+        auto* b = new CommandTaskBar(QStringLiteral("frameTaskBar"), c);
+        Session* s = c->session();
+        const int frame = s->doc().active();
+        const bool filled = img::frameContent(s->doc(), frame) >= 0, locked = img::frameLocked(s->doc(), frame);
+        connect(b->addText(filled ? tr("Remplacer l'image…") : tr("Importer une image…"), QStringLiteral("frameTaskBarPlace")), &QToolButton::clicked, this,
+                [this] { commands_[QStringLiteral("file.placeEmbedded")]->trigger(); });
+        if (filled) {
+            QList<QAction*> fits;
+            const std::pair<img::FrameFit, QString> rows[] = {{img::FrameFit::Fill, tr("Remplir le cadre proportionnellement")},
+                                                              {img::FrameFit::FrameToContent, tr("Adapter le cadre au contenu")},
+                                                              {img::FrameFit::Center, tr("Centrer le contenu dans le cadre")}};
+            for (const auto& [how, label] : rows) {
+                auto* a = new QAction(label, b);
+                connect(a, &QAction::triggered, this, [this, frame, how = how] {
+                    if (Session* ss = idleSession()) {
+                        if (const QString refused = ss->fitFrame(frame, how); !refused.isEmpty()) statusBar()->showMessage(refused, 4000);
+                    }
+                });
+                fits << a;
+            }
+            QToolButton* fit = b->addMenu("ratio", tr("Choisir comment le cadre et son contenu s'ajustent l'un à l'autre"), fits);
+            fit->setObjectName(QStringLiteral("frameTaskBarFit"));
+        }
+        // Contour du cadre choisi
+        const std::optional<img::ShapeStroke> st = s->doc().layer(frame).stroke;
+        auto* color = new QToolButton;
+        color->setObjectName(QStringLiteral("frameTaskBarStroke"));
+        color->setToolTip(tr("Définir le type de contour du cadre"));
+        color->setFixedSize(26, 20);
+        color->setPopupMode(QToolButton::InstantPopup);
+        color->setStyleSheet(st ? QStringLiteral("QToolButton { background: %1; border: 1px solid #888; }")
+                                      .arg(QColor::fromRgbF(st->color[0], st->color[1], st->color[2]).name())
+                                : QStringLiteral("QToolButton { background: white; border: 1px solid #888; }"));
+        const auto setStroke = [this, frame](const std::function<void(std::optional<img::ShapeStroke>&)>& edit) {
+            Session* ss = idleSession();
+            if (!ss || frame >= ss->doc().layerCount()) return;
+            std::optional<img::ShapeStroke> next = ss->doc().layer(frame).stroke;
+            edit(next);
+            ss->setFrameStroke(frame, next);
+        };
+        auto* strokeMenu = new QMenu(color);
+        strokeMenu->addAction(tr("Aucune couleur"), this, [setStroke] { setStroke([](std::optional<img::ShapeStroke>& x) { x.reset(); }); });
+        strokeMenu->addAction(tr("Couleur…"), this, [this, setStroke, st] {
+            const QColor start = st ? QColor::fromRgbF(st->color[0], st->color[1], st->color[2]) : QColor(Qt::black);
+            const QColor picked = ColorPickerDialog::getColor(start, this, tr("Sélecteur de couleurs (Couleur du contour)"));
+            if (!picked.isValid()) return;
+            setStroke([&](std::optional<img::ShapeStroke>& x) {
+                if (!x) x = img::ShapeStroke{};
+                x->color = {static_cast<float>(picked.redF()), static_cast<float>(picked.greenF()), static_cast<float>(picked.blueF())};
+            });
+        });
+        color->setMenu(strokeMenu);
+        b->addWidget(color);
+        auto* width = new QDoubleSpinBox;
+        width->setObjectName(QStringLiteral("frameTaskBarStrokeWidth"));
+        width->setRange(0, 288);
+        width->setDecimals(2);
+        width->setSuffix(tr(" px"));
+        width->setKeyboardTracking(false);
+        width->setToolTip(tr("Définir l'épaisseur du contour du cadre"));
+        width->setValue(st ? st->width : 0);
+        connect(width, &QDoubleSpinBox::valueChanged, this, [setStroke](double v) {
+            setStroke([v](std::optional<img::ShapeStroke>& x) {
+                if (!x) x = img::ShapeStroke{};
+                x->width = static_cast<float>(v);
+            });
+        });
+        b->addWidget(width);
+        auto* align = new QComboBox;
+        align->setObjectName(QStringLiteral("frameTaskBarStrokeAlign"));
+        align->addItems({tr("Intérieur"), tr("Centre"), tr("Extérieur")});
+        align->setToolTip(tr("Définir le type d'alignement du contour"));
+        align->setCurrentIndex(st ? static_cast<int>(st->align) : 0);
+        connect(align, &QComboBox::activated, this, [setStroke](int i) {
+            setStroke([i](std::optional<img::ShapeStroke>& x) {
+                if (!x) x = img::ShapeStroke{};
+                x->align = static_cast<img::StrokeAlign>(i);
+            });
+        });
+        b->addWidget(align);
+        // Cadre verrouillé (position ou tout) : le contour ne se change pas
+        for (QWidget* w : {static_cast<QWidget*>(color), static_cast<QWidget*>(width), static_cast<QWidget*>(align)}) w->setEnabled(!locked);
+        auto* props = new QAction(tr("Plus de propriétés"), b);
+        connect(props, &QAction::triggered, this, [this] { showProperties(); });
+        b->more({}, {props});
         bar = b;
     } else if (kind == QLatin1String("mask")) {
         // Masque de fusion (PhotoCraft #16753) : Soustraire du masque, Ajouter au masque, Propriétés du masque, Activer ou
@@ -7111,7 +7216,7 @@ void MainWindow::updateTaskBar()
 {
     CanvasWidget* c = currentCanvas();
     QAction* toggle = commands_.value(QStringLiteral("window.panel.contextualTaskBar"));
-    QString kind, context;
+    QString kind, context, build;
     QRectF anchor;
     ContextTaskBar::Align align = ContextTaskBar::Align::Center;
     // La barre se montre quand Fenêtre › Barre des tâches contextuelle est cochée, sans boîte de dialogue, sans les
@@ -7152,6 +7257,18 @@ void MainWindow::updateTaskBar()
                 const auto [layer, index] = c->textEditContext();
                 context = QStringLiteral("type %1 %2").arg(quintptr(layer)).arg(index);
             }
+        } else if (const img::Layer* fl = d.activeLayer(); fl && fl->frame && fl->vmask && fl->vmask->path.controlBounds() && d.selectedLayers().size() == 1 &&
+                                                           (fl->depth == 0 && frameIsRectangle(fl->vmask->path) ? tools_.tool != Tool::Crop && !d.hasSelection()
+                                                                                                                : tools_.tool == Tool::Frame && d.shown(d.active()))) {
+            // Cadre choisi seul : un cadre rectangulaire au niveau supérieur avec tout outil sauf Recadrage, sans sélection ;
+            // un autre cadre avec l'outil Cadre, s'il se voit (PhotoCraft #19677)
+            const auto cb = *fl->vmask->path.controlBounds();
+            kind = QStringLiteral("frame");
+            anchor = view.mapRect(QRectF(QPointF(cb[0], cb[1]), QPointF(cb[2], cb[3])));
+            context = QStringLiteral("frame %1 %2").arg(quintptr(s)).arg(fl->uid);
+            // Refaite quand l'image ou le contour change (sans changer de contexte)
+            build = context + QStringLiteral(" %1").arg(img::frameContent(d, d.active()) >= 0);
+            if (fl->stroke) build += QStringLiteral(" %1 %2 %3 %4 %5").arg(fl->stroke->color[0]).arg(fl->stroke->color[1]).arg(fl->stroke->color[2]).arg(fl->stroke->width).arg(int(fl->stroke->align));
         } else if (tools_.tool != Tool::Crop && d.hasSelection()) {
             // Sélection : sous son bord bas, alignée sur son bord gauche ; sous l'image et centrée quand elle la couvre
             const img::Rect b = d.selection().bounds().intersected(d.bounds());
@@ -7183,12 +7300,13 @@ void MainWindow::updateTaskBar()
         if (taskBar_) taskBar_->hide();
         return;
     }
-    // La barre d'image est refaite pour un autre calque (ses boutons grisés en dépendent)
-    if (!taskBar_ || taskBar_->parentWidget() != c || taskBarKind_ != kind || (kind == QLatin1String("image") && taskBar_->property("context").toString() != context)) {
+    // Les barres d'image et de cadre sont refaites pour un autre calque (leur contenu en dépend)
+    if (kind == QLatin1String("image")) build = context;
+    if (!taskBar_ || taskBar_->parentWidget() != c || taskBarKind_ != kind || taskBar_->property("build").toString() != build) {
         delete taskBar_;
         taskBar_ = buildTaskBar(kind, c);
         taskBarKind_ = kind;
-        taskBar_->setProperty("context", context);
+        taskBar_->setProperty("build", build);
     }
     if (TypeTaskBar* t = typeTaskBar()) t->refresh();
     for (const char* name : {"cropTaskBarCancel", "cropTaskBarDone"})
