@@ -2064,7 +2064,8 @@ boîtes. Les commandes de menu non faites sont les cases vides de la section 3.
 - [x] Cadre du Mode masque montré par les commandes de transformation de l'outil Déplacement (8d6ded454f) ; propriétés vives du Trait (c07312973d, 9857e645c0, d66fda1f0b : L et H
       en longueur et épaisseur, angle en lecture seule, symétries) ; lignes angle et longueur du panneau Informations
       pendant la Règle (A, D ou D1/D2 du rapporteur, X/Y et L/H tirés de la mesure)
-- [ ] Demi-pixel à l'importation (58e4597989) ; surbrillance au survol réglable
+- [ ] Demi-pixel à l'importation (58e4597989) : gardé dans la transformation d'une image réduite (12,5 ; 0 pour 1000 × 800
+      dans 400 × 300) ; à l'échelle 1, Imagine arrondit aussi la transformation (PhotoCraft n'arrondit que les pixels)
 
 **Calques, documents et panneaux**
 
