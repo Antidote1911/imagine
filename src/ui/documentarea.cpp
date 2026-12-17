@@ -270,7 +270,81 @@ std::vector<QWidget*> DocumentArea::tiledDocuments() const
     return out;
 }
 
-void DocumentArea::buildTiles()
+std::vector<QTabWidget*> DocumentArea::readingOrder() const
+{
+    if ((layout_ != Layout::FourUp && layout_ != Layout::SixUp) || panes_.size() < 2) return panes_;
+    const size_t perRow = panes_.size() / 2; // grilles construites rangée par rangée
+    std::vector<QTabWidget*> out;
+    for (size_t c = 0; c < perRow; ++c) {
+        out.push_back(panes_[c]);
+        out.push_back(panes_[perRow + c]);
+    }
+    return out;
+}
+
+std::vector<DocumentArea::Group> DocumentArea::currentGroups() const
+{
+    std::vector<Group> out;
+    QWidget* active = documentAt(tabs_->currentIndex());
+    if (panes_.empty()) { // la barre d'onglets est un cadre
+        Group g;
+        for (int i = 0; i < tabs_->count(); ++i)
+            if (QWidget* v = documentAt(i); v && !isFloating(v)) g.docs.push_back(v);
+        if (!g.docs.empty()) {
+            g.shown = std::ranges::find(g.docs, active) != g.docs.end() ? active : g.docs.back();
+            out.push_back(g);
+        }
+    }
+    for (QTabWidget* pane : readingOrder()) {
+        Group g;
+        for (int i = 0; i < pane->count(); ++i) g.docs.push_back(pane->widget(i));
+        g.shown = pane->currentWidget();
+        if (!g.docs.empty()) out.push_back(g);
+    }
+    // Fenêtres flottantes : un cadre d'un onglet chacune, dans l'ordre d'empilement (de l'arrière vers l'avant)
+    for (QObject* o : children())
+        for (const QPointer<FloatFrame>& f : floats_)
+            if (f && o == f.data() && f->view) out.push_back({{f->view.data()}, f->view.data()});
+    return out;
+}
+
+std::vector<DocumentArea::Group> DocumentArea::regroup(std::vector<Group> g, int n, QWidget* active)
+{
+    const auto holds = [active](const Group& x) { return std::ranges::find(x.docs, active) != x.docs.end(); };
+    if (static_cast<int>(g.size()) > n) {
+        // Plus de cadres que la disposition n'en demande : le cadre du document actif en tête, les suivants dans
+        // l'ordre, le reste rejoint le cadre du document actif
+        const auto lead = std::ranges::find_if(g, holds);
+        const size_t first = lead == g.end() ? 0 : static_cast<size_t>(lead - g.begin());
+        std::vector<Group> out{g[first]};
+        for (size_t i = 0; i < g.size(); ++i) {
+            if (i == first) continue;
+            if (static_cast<int>(out.size()) < n) out.push_back(g[i]);
+            else out.front().docs.insert(out.front().docs.end(), g[i].docs.begin(), g[i].docs.end());
+        }
+        g = std::move(out);
+    }
+    // Moins de cadres : chacun garde sa place ; chaque nouveau cadre prend le dernier onglet qui n'est pas le
+    // document actif dans le dernier cadre qui a plus d'un onglet
+    while (static_cast<int>(g.size()) < n) {
+        auto from = std::find_if(g.rbegin(), g.rend(), [](const Group& x) { return x.docs.size() > 1; });
+        if (from == g.rend()) {
+            g.push_back({}); // pas assez de documents : cadre vide
+            continue;
+        }
+        auto& d = from->docs;
+        auto k = std::find_if(d.rbegin(), d.rend(), [active](QWidget* v) { return v != active; });
+        QWidget* v = *k;
+        d.erase(std::next(k).base());
+        if (from->shown == v) from->shown = d.back();
+        g.push_back({{v}, v});
+    }
+    for (Group& x : g)
+        if (holds(x)) x.shown = active; // le document actif reste affiché
+    return g;
+}
+
+void DocumentArea::buildTiles(const std::vector<Group>* preset)
 {
     rebuilding_ = true;
     const int current = tabs_->currentIndex();
@@ -332,13 +406,13 @@ void DocumentArea::buildTiles()
             root->addWidget(line(Qt::Horizontal, perRow));
             break;
         }
-        default: { // Mosaïque : grille presque carrée, les rangées de haut en bas
+        default: { // Mosaïque : grille presque carrée, remplie colonne par colonne (PhotoCraft #16887)
             const int cols = static_cast<int>(std::ceil(std::sqrt(static_cast<double>(n))));
             const int rows = (n + cols - 1) / cols;
-            root = new QSplitter(Qt::Vertical);
+            root = new QSplitter(Qt::Horizontal);
             root->setChildrenCollapsible(false);
             root->setHandleWidth(3);
-            for (int r = 0; r < rows; ++r) root->addWidget(line(Qt::Horizontal, std::min(cols, n - r * cols)));
+            for (int c = 0; c * rows < n; ++c) root->addWidget(line(Qt::Vertical, std::min(rows, n - c * rows)));
             break;
         }
         }
@@ -350,7 +424,18 @@ void DocumentArea::buildTiles()
         };
         even(root);
         tiles_->layout()->addWidget(root);
-        if (frames(layout_) > 0) {
+        if (preset) {
+            // Cadres donnés par regroup() (PhotoCraft #19780), placés colonne par colonne
+            const std::vector<QTabWidget*> frames = readingOrder();
+            for (size_t i = 0; i < preset->size() && i < frames.size(); ++i) {
+                for (QWidget* v : (*preset)[i].docs) {
+                    const int t = frames[i]->addTab(v, tabs_->tabText(indexOf(v)));
+                    frames[i]->setTabToolTip(t, tabs_->tabToolTip(indexOf(v)));
+                    v->show();
+                }
+                if ((*preset)[i].shown) frames[i]->setCurrentWidget((*preset)[i].shown);
+            }
+        } else if (frames(layout_) > 0) {
             // 2, 3, 4 et 6 vues (PhotoCraft #16884, placements mesurés) : chaque autre cadre prend un document depuis la
             // fin de la barre d'onglets, le document actif sauté ; le cadre du document actif garde celui-ci et tous les
             // autres, dans l'ordre des onglets. Dans les grilles, les cadres se remplissent colonne par colonne.
@@ -380,12 +465,15 @@ void DocumentArea::buildTiles()
             for (QTabWidget* p : panes_) p->setCurrentIndex(0);
             panes_.front()->setCurrentWidget(docs.front());
         } else {
-            // Mosaïque : un document par cadre, le document actif dans le premier
-            for (int i = 0; i < n; ++i) {
+            // Mosaïque et Tout en mosaïque : un document par cadre, dans l'ordre de la barre d'onglets (PhotoCraft #16887)
+            std::vector<QWidget*> strip;
+            for (int i = 0; i < tabs_->count(); ++i)
+                if (QWidget* v = documentAt(i); v && !isFloating(v)) strip.push_back(v);
+            for (int i = 0; i < n && i < static_cast<int>(strip.size()); ++i) {
                 QTabWidget* p = panes_[static_cast<size_t>(std::min(i, static_cast<int>(panes_.size()) - 1))];
-                const int t = p->addTab(docs[static_cast<size_t>(i)], tabs_->tabText(indexOf(docs[static_cast<size_t>(i)])));
-                p->setTabToolTip(t, tabs_->tabToolTip(indexOf(docs[static_cast<size_t>(i)])));
-                docs[static_cast<size_t>(i)]->show();
+                const int t = p->addTab(strip[static_cast<size_t>(i)], tabs_->tabText(indexOf(strip[static_cast<size_t>(i)])));
+                p->setTabToolTip(t, tabs_->tabToolTip(indexOf(strip[static_cast<size_t>(i)])));
+                strip[static_cast<size_t>(i)]->show();
             }
             for (QTabWidget* p : panes_) p->setCurrentIndex(0);
         }
@@ -413,6 +501,31 @@ void DocumentArea::activate(QWidget* view)
 
 void DocumentArea::arrange(Layout layout)
 {
+    // 2 vues, 3 vues verticales, 4 et 6 vues depuis des documents déjà répartis (plusieurs cadres ou fenêtres
+    // flottantes) : les cadres existants sont gardés (PhotoCraft #19780). Les autres dispositions repartent de la
+    // barre d'onglets.
+    // Tout regrouper dans des onglets les réunit dans l'ordre des cadres, celui du document actif d'abord, et la barre
+    // d'onglets prend cet ordre. Hors de ces cas (plusieurs cadres à côté de plusieurs fenêtres flottantes),
+    // l'ordre de la barre reste.
+    QWidget* active = documentAt(tabs_->currentIndex());
+    std::vector<Group> preset = currentGroups();
+    const bool mixed = panes_.size() > 1 && std::ranges::count_if(floats_, [](const QPointer<FloatFrame>& f) { return !f.isNull(); }) > 1;
+    const bool inPaneOrder = preset.size() > 1 && !mixed && std::ranges::any_of(preset, [active](const Group& g) {
+        return std::ranges::find(g.docs, active) != g.docs.end();
+    });
+    const bool keep = layout == Layout::TwoUpHorizontal || layout == Layout::TwoUpVertical || layout == Layout::ThreeUpVertical
+                      || layout == Layout::FourUp || layout == Layout::SixUp;
+    if (inPaneOrder && layout == Layout::Tabs) {
+        std::vector<Group> joined = regroup(std::move(preset), 1, active);
+        int to = 0;
+        for (QWidget* v : joined.front().docs)
+            if (const int from = indexOf(v); from >= 0) {
+                if (from != to) tabs_->tabBar()->moveTab(from, to);
+                ++to;
+            }
+    }
+    if (!keep || !inPaneOrder) preset.clear();
+    else preset = regroup(std::move(preset), frames(layout), active);
     // Les fenêtres flottantes reviennent dans la disposition
     for (QPointer<FloatFrame>& f : floats_) {
         if (!f) continue;
@@ -423,7 +536,7 @@ void DocumentArea::arrange(Layout layout)
     }
     floats_.clear();
     layout_ = layout;
-    buildTiles();
+    buildTiles(preset.empty() ? nullptr : &preset);
     // Le document actif reste l'onglet affiché
     if (QWidget* v = documentAt(tabs_->currentIndex())) activate(v);
 }

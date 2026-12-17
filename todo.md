@@ -2105,8 +2105,7 @@ de pixels et Aperçu de la forme gardés sans ligne de menu). Reste à porter, p
       (PhotoCraft prend l'image affichée, damier compris)
 - [ ] Interface : barres des tâches (sélection, masque, calque
       de remplissage dégradé, transformation manuelle #16756) ; Tab Group en tête des menus de panneau (#19814, attend le
-      bouton du menu des panneaux, section 0) ; Fenêtre › Disposition : cadres déjà séparés gardés (#19780), ordre de
-      Mosaïque (#16887), fenêtres de #19909 ; Planche contact II (cm, tailles, modes) ; Processeur d'images : TIFF à calques
+      bouton du menu des panneaux, section 0) ; Planche contact II (cm, tailles, modes) ; Processeur d'images : TIFF à calques
       (Imagine n'écrit pas de TIFF à calques). Fait : page Notifications des Préférences (info-bulles, alertes
       système, mode silencieux), info-bulles enrichies de la barre d'outils, cartes avec le nom, la lettre et ce que fait
       l'outil (#17388, #17389, #17390) ; ensembles de menus et de raccourcis clavier
@@ -2116,7 +2115,11 @@ de pixels et Aperçu de la forme gardés sans ligne de menu). Reste à porter, p
       de la transformation manuelle dans les groupes mesurés, Échelle basée sur le contenu, Déformation de la marionnette,
       Faire pivoter l'objet, Convertir le point d'ancrage et Afficher/masquer les repères grisés, menu du placement
       (Placer, Annuler) d'un objet dynamique incorporé (#16728, #16732) ; 2, 3, 4 et 6 vues placent les documents comme
-      PhotoCraft les a mesurés (#16884) ; Processeur d'images : TIFF fusionné sur du blanc, sans alpha (#13898)
+      PhotoCraft les a mesurés (#16884), et depuis des cadres déjà séparés ou des fenêtres flottantes, lus colonne par
+      colonne : le cadre actif en tête et le reste qui le rejoint, ou le dernier onglet libre du dernier cadre qui en a
+      plusieurs pour chaque cadre qui manque (#19780) ; Tout regrouper dans des onglets dans l'ordre des cadres ;
+      Mosaïque remplie colonne par colonne dans l'ordre des onglets (#16887) ; 4 et 6 vues comptent les fenêtres
+      (#19909) ; Processeur d'images : TIFF fusionné sur du blanc, sans alpha (#13898)
 
 **Commits de PhotoCraft** : environ 1 900 ont été classés par domaine. Une partie n'a été écartée que sur son titre
 (moteur interne, modes de couleur, formats ou fonctions absents d'Imagine) : un comportement visible peut s'y cacher.

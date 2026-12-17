@@ -44,7 +44,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   sur la Main : taille écran
 - Affichage › Mode d'affichage : standard, plein écran avec barre de menus, plein écran (`F`, `Maj+F`)
 - Affichage › Taille réelle, Taille d'impression, Ajuster le ou les calques à l'écran ; Afficher › Grille de pixels, Contours de la sélection, Contours du calque
-- Fenêtre › Disposition : documents en mosaïque (2 à 6 vignettes, tout en mosaïque), en cascade ou flottants
+- Fenêtre › Disposition : documents en mosaïque (2 à 6 vignettes, tout en mosaïque), en cascade ou flottants ; les documents déjà répartis gardent leurs cadres
 - Fenêtre › Disposition : faire correspondre le zoom, la position, la rotation ou tout entre les documents ouverts
 - Fenêtre › Disposition › Nouvelle fenêtre : une deuxième vue du même document (zoom, défilement et rotation propres)
 - Panneau Navigation : vignette et cadre de la vue, champ et curseur du zoom

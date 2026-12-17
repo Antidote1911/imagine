@@ -54,7 +54,17 @@ private:
     class Page;
     class FloatFrame;
     void dock(QWidget* view);   // la vue revient dans sa page d'onglet
-    void buildTiles();          // reconstruit la mosaïque avec les documents qui ne flottent pas
+    struct Group { // un cadre : ses documents dans l'ordre de ses onglets, et celui qu'il montre
+        std::vector<QWidget*> docs;
+        QWidget* shown = nullptr;
+    };
+    void buildTiles(const std::vector<Group>* preset = nullptr); // reconstruit la mosaïque (cadres donnés, ou depuis la barre d'onglets)
+    std::vector<QTabWidget*> readingOrder() const; // cadres colonne par colonne, de haut en bas dans une colonne
+    std::vector<Group> currentGroups() const;       // cadres actuels, puis fenêtres flottantes de l'arrière vers l'avant
+public:
+    // PhotoCraft #19780 : répartit des cadres existants dans une disposition à n cadres
+    static std::vector<Group> regroup(std::vector<Group> groups, int n, QWidget* active);
+private:
     void showCurrent();
     void activate(QWidget* view);
     void placeFloat(FloatFrame* f, int slot, bool cascade);
