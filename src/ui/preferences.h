@@ -69,6 +69,11 @@ struct Preferences {
     QColor sliceColor{74, 132, 255};
     QColor smartGuideColor{255, 74, 255}; // Repères commentés
     bool showSliceNumbers = true;
+    // Limites du calque au survol (PhotoCraft #18994) : couleur du contour, largeur enregistrée (0,5 à 3 px ; le contour
+    // est toujours tracé sur 1 px) et couleur de la ligne survolée du panneau Calques
+    QColor hoverLineColor{74, 132, 255};
+    double hoverLineWidth = 1;
+    QColor hoverPanelColor{74, 132, 255};
     // Couleur autour de l'image : 0 par défaut, 1 noir, 2 à 4 gris foncé, moyen, clair, 5 personnalisée ; une par mode
     // d'écran (standard, plein écran avec menus, plein écran), et une pour les documents à plans de travail
     std::array<int, 4> pasteboard{0, 0, 1, 0};

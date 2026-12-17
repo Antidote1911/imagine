@@ -2,6 +2,7 @@
 
 #include "icons.h"
 
+#include <QHash>
 #include <QApplication>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -349,14 +350,45 @@ void DocumentArea::buildTiles()
         };
         even(root);
         tiles_->layout()->addWidget(root);
-        // Un document par cadre, le document actif dans le premier ; les autres en onglets dans le dernier
-        for (int i = 0; i < n; ++i) {
-            QTabWidget* p = panes_[static_cast<size_t>(std::min(i, static_cast<int>(panes_.size()) - 1))];
-            const int t = p->addTab(docs[static_cast<size_t>(i)], tabs_->tabText(indexOf(docs[static_cast<size_t>(i)])));
-            p->setTabToolTip(t, tabs_->tabToolTip(indexOf(docs[static_cast<size_t>(i)])));
-            docs[static_cast<size_t>(i)]->show();
+        if (frames(layout_) > 0) {
+            // 2, 3, 4 et 6 vues (PhotoCraft #16884, placements mesurés) : chaque autre cadre prend un document depuis la
+            // fin de la barre d'onglets, le document actif sauté ; le cadre du document actif garde celui-ci et tous les
+            // autres, dans l'ordre des onglets. Dans les grilles, les cadres se remplissent colonne par colonne.
+            std::vector<QTabWidget*> order;
+            if (layout_ == Layout::FourUp || layout_ == Layout::SixUp) {
+                const int perRow = nFrames / 2;
+                for (int k = 1; k < nFrames; ++k) order.push_back(panes_[static_cast<size_t>((k % 2) * perRow + k / 2)]);
+            } else {
+                order.assign(panes_.begin() + 1, panes_.end());
+            }
+            std::vector<QWidget*> strip; // la barre d'onglets, dans son ordre
+            for (int i = 0; i < tabs_->count(); ++i)
+                if (QWidget* v = documentAt(i); v && !isFloating(v)) strip.push_back(v);
+            QHash<QWidget*, QTabWidget*> home;
+            size_t next = strip.size();
+            for (QTabWidget* pane : order) {
+                while (next > 0 && strip[next - 1] == docs.front()) --next;
+                if (next == 0) break;
+                home.insert(strip[--next], pane);
+            }
+            for (QWidget* v : strip) {
+                QTabWidget* p = home.value(v, panes_.front());
+                const int t = p->addTab(v, tabs_->tabText(indexOf(v)));
+                p->setTabToolTip(t, tabs_->tabToolTip(indexOf(v)));
+                v->show();
+            }
+            for (QTabWidget* p : panes_) p->setCurrentIndex(0);
+            panes_.front()->setCurrentWidget(docs.front());
+        } else {
+            // Mosaïque : un document par cadre, le document actif dans le premier
+            for (int i = 0; i < n; ++i) {
+                QTabWidget* p = panes_[static_cast<size_t>(std::min(i, static_cast<int>(panes_.size()) - 1))];
+                const int t = p->addTab(docs[static_cast<size_t>(i)], tabs_->tabText(indexOf(docs[static_cast<size_t>(i)])));
+                p->setTabToolTip(t, tabs_->tabToolTip(indexOf(docs[static_cast<size_t>(i)])));
+                docs[static_cast<size_t>(i)]->show();
+            }
+            for (QTabWidget* p : panes_) p->setCurrentIndex(0);
         }
-        for (QTabWidget* p : panes_) p->setCurrentIndex(0);
     }
     tabs_->setCurrentIndex(current);
     rebuilding_ = false;

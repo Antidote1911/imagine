@@ -271,6 +271,7 @@ protected:
     QVariant inputMethodQuery(Qt::InputMethodQuery query) const override;
 
 signals:
+    void rolloverChanged(int layer); // calque dont la vue montre le contour au survol (−1 : aucun)
     void textEditChanged(); // saisie de texte commencée, finie, ou réglages du texte en cours changés
     void shapeDialogRequested(QPointF docPos); // clic sans glisser avec un outil de forme : « Créer un rectangle »…
     void noteCreated(); // l'outil Annotation a posé une note : la fenêtre ouvre le panneau Annotations
@@ -714,6 +715,7 @@ private:
     QTimer zoomHoldTimer_;
     QRect hoverOutline_;
     int panelHover_ = -1;
+    int rollover_ = -1; // calque survolé dans la vue (outil Déplacement), signalé au panneau Calques
     struct HoverCycle {
         QPoint at;
         uint64_t uid; // 0 : parvenu au calque actif, rien n'est montré
