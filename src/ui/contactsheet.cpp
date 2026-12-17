@@ -1,5 +1,7 @@
 #include "contactsheet.h"
 
+#include "core/colormode.h"
+
 #include "core/document.h"
 #include "core/geometry.h"
 #include "core/textlayer.h"
@@ -29,6 +31,7 @@
 #include <QPushButton>
 #include <QRadioButton>
 #include <QSettings>
+#include <QSignalBlocker>
 #include <QSpinBox>
 #include <QVBoxLayout>
 
@@ -51,6 +54,9 @@ ContactSheetSettings ContactSheetSettings::load()
     s.width = get("width", s.width).toDouble();
     s.height = get("height", s.height).toDouble();
     s.resolution = get("resolution", s.resolution).toDouble();
+    s.resolutionPerCm = get("resolutionPerCm", s.resolutionPerCm).toBool();
+    s.mode = std::clamp(get("mode", s.mode).toInt(), 0, 3);
+    s.depth = get("depth", s.depth).toInt() == 16 ? 16 : 8;
     s.flatten = get("flatten", s.flatten).toBool();
     s.acrossFirst = get("acrossFirst", s.acrossFirst).toBool();
     s.autoSpacing = get("autoSpacing", s.autoSpacing).toBool();
@@ -78,6 +84,9 @@ void ContactSheetSettings::save() const
     set("width", width);
     set("height", height);
     set("resolution", resolution);
+    set("resolutionPerCm", resolutionPerCm);
+    set("mode", mode);
+    set("depth", depth);
     set("flatten", flatten);
     set("acrossFirst", acrossFirst);
     set("autoSpacing", autoSpacing);
@@ -130,6 +139,9 @@ ContactSheetSettings ContactSheetSettings::inUnits(int to) const
 namespace {
 const char* const kSheetRoot = "ContactSheetIISettings";
 const char* const kSheetUnits[] = {"inches", "cm", "inches", "pixels"};
+// Libellés du fichier de Photoshop, dans l'ordre de la boîte : Niveaux de gris, RVB, CMJN, Lab
+const char* const kSheetModes[] = {"Grayscale", "RGB Color", "CMYK Color", "Lab Color"};
+const char* const kSheetProfiles[] = {"Working Gray", "sRGB IEC61966-2.1", "Working CMYK", "Lab"};
 // Au plus 15 chiffres significatifs, un point, sans zéros de fin
 QString sheetNumber(double v) { return QString::number(v, 'g', 15); }
 QString yesNo(bool b) { return b ? QStringLiteral("true") : QStringLiteral("false"); }
@@ -153,11 +165,12 @@ QString ContactSheetSettings::toXml() const
     x.writeAttribute(QStringLiteral("units"), QLatin1String(kSheetUnits[std::clamp(s.units, 0, 3)]));
     x.writeAttribute(QStringLiteral("width"), sheetNumber(s.width));
     x.writeAttribute(QStringLiteral("height"), sheetNumber(s.height));
-    x.writeAttribute(QStringLiteral("resolution"), sheetNumber(s.resolution));
-    x.writeAttribute(QStringLiteral("resUnits"), QStringLiteral("pixels/inch"));
-    x.writeAttribute(QStringLiteral("mode"), QStringLiteral("RGB Color"));
-    x.writeAttribute(QStringLiteral("bitDepth"), QStringLiteral("8-bit"));
-    x.writeAttribute(QStringLiteral("colorProfile"), QStringLiteral("sRGB IEC61966-2.1"));
+    // La résolution dans l'unité montrée
+    x.writeAttribute(QStringLiteral("resolution"), sheetNumber(s.resolutionPerCm ? s.resolution / 2.54 : s.resolution));
+    x.writeAttribute(QStringLiteral("resUnits"), s.resolutionPerCm ? QStringLiteral("pixels/cm") : QStringLiteral("pixels/inch"));
+    x.writeAttribute(QStringLiteral("mode"), QLatin1String(kSheetModes[std::clamp(s.mode, 0, 3)]));
+    x.writeAttribute(QStringLiteral("bitDepth"), s.depth == 16 ? QStringLiteral("16-bit") : QStringLiteral("8-bit"));
+    x.writeAttribute(QStringLiteral("colorProfile"), QLatin1String(kSheetProfiles[std::clamp(s.mode, 0, 3)]));
     x.writeAttribute(QStringLiteral("flattenLayers"), yesNo(s.flatten));
     x.writeEmptyElement(QStringLiteral("thumbnail"));
     x.writeAttribute(QStringLiteral("place"), s.acrossFirst ? QStringLiteral("across first") : QStringLiteral("down first"));
@@ -220,7 +233,12 @@ std::optional<ContactSheetSettings> ContactSheetSettings::fromXml(const QString&
                 s.width = std::clamp(width, low, high);
                 s.height = std::clamp(height, low, high);
             }
-            number("resolution", s.resolution, 35, 1200, text("resUnits") == QLatin1String("pixels/cm") ? 2.54 : 1);
+            const QString resUnits = text("resUnits");
+            if (resUnits == QLatin1String("pixels/cm") || resUnits == QLatin1String("pixels/inch")) s.resolutionPerCm = resUnits == QLatin1String("pixels/cm");
+            number("resolution", s.resolution, 35, 1200, resUnits == QLatin1String("pixels/cm") ? 2.54 : 1);
+            for (int m = 0; m < 4; ++m)
+                if (text("mode") == QLatin1String(kSheetModes[m])) s.mode = m;
+            if (const QString bits = text("bitDepth"); bits == QLatin1String("8-bit") || bits == QLatin1String("16-bit")) s.depth = bits.startsWith(QLatin1Char('1')) ? 16 : 8;
             flag("flattenLayers", s.flatten);
         } else if (x.name() == QLatin1String("thumbnail")) {
             if (const QString place = text("place"); place == QLatin1String("across first") || place == QLatin1String("down first")) s.acrossFirst = place.startsWith(QLatin1Char('a'));
@@ -342,6 +360,11 @@ std::vector<img::Document> makeContactSheets(const std::vector<ContactSheetSourc
                 page.flatten(QObject::tr("Planche contact II").toStdString());
                 page.layer(0).background = false;
             }
+            // Mode et profondeur de la boîte (PhotoCraft crée la page dans ce mode) : la page faite en RVB 8 bits est convertie
+            const img::ColorMode modes[] = {img::ColorMode::Grayscale, img::ColorMode::Rgb, img::ColorMode::Cmyk, img::ColorMode::Lab};
+            const std::string background = QObject::tr("Arrière-plan").toStdString();
+            if (const img::ColorMode m = modes[std::clamp(s.mode, 0, 3)]; m != img::ColorMode::Rgb) img::convertMode(page, m, false, background);
+            if (s.depth == 16) img::convertDepth(page, img::SampleType::U16, false, background, QObject::tr("Fusionné").toStdString());
             pages.push_back(std::move(page));
         }
     }
@@ -406,9 +429,13 @@ ContactSheetDialog::ContactSheetDialog(const ContactSheetSettings& initial, bool
     // Document
     auto* document = new QGroupBox(tr("Document"));
     auto* dl = new QFormLayout(document);
+    // pouces, cm, pixels (PhotoCraft) ; des millimètres (réglages anciens) s'ouvrent en cm
+    if (settings_.units == 2) settings_ = settings_.inUnits(1);
     auto* units = new QComboBox;
-    units->addItems({tr("pouces"), tr("cm"), tr("mm"), tr("pixels")});
-    units->setCurrentIndex(std::clamp(settings_.units, 0, 3));
+    units->addItem(tr("pouces"), 0);
+    units->addItem(tr("cm"), 1);
+    units->addItem(tr("pixels"), 3);
+    units->setCurrentIndex(std::max(0, units->findData(settings_.units)));
     dl->addRow(tr("Unités :"), units);
     const auto number = [](const char* name, double v, double max, int decimals) {
         auto* spin = new QDoubleSpinBox;
@@ -420,7 +447,8 @@ ContactSheetDialog::ContactSheetDialog(const ContactSheetSettings& initial, bool
     };
     auto* width = number("sheetWidth", settings_.width, 300000, 2);
     auto* height = number("sheetHeight", settings_.height, 300000, 2);
-    auto* resolution = number("sheetResolution", settings_.resolution, 1200, 1);
+    // Résolution : de 35 à 1200 pixels/pouce, montrée en pixels/pouce ou en pixels/cm
+    auto* resolution = number("sheetResolution", settings_.resolution, 1200, 3);
     resolution->setMinimum(35);
     units->setObjectName(QStringLiteral("sheetUnits"));
     dl->addRow(tr("Largeur :"), width);
@@ -428,21 +456,39 @@ ContactSheetDialog::ContactSheetDialog(const ContactSheetSettings& initial, bool
     auto* resRow = new QHBoxLayout;
     resRow->addWidget(resolution);
     auto* resUnit = new QComboBox;
-    resUnit->addItem(tr("pixels/pouce"));
-    resUnit->setEnabled(false);
+    resUnit->setObjectName(QStringLiteral("sheetResolutionUnit"));
+    resUnit->addItems({tr("pixels/pouce"), tr("pixels/cm")});
     resRow->addWidget(resUnit);
     dl->addRow(tr("Résolution :"), resRow);
+    // La résolution en pixels/pouce, quelle que soit l'unité montrée
+    const auto ppi = [=] { return resolution->value() * (resUnit->currentIndex() == 1 ? 2.54 : 1.0); };
+    const auto showResolution = [=](double perInch, bool perCm) {
+        const QSignalBlocker block(resUnit);
+        resUnit->setCurrentIndex(perCm ? 1 : 0);
+        resolution->setRange(35 / (perCm ? 2.54 : 1.0), 1200 / (perCm ? 2.54 : 1.0));
+        resolution->setValue(perInch / (perCm ? 2.54 : 1.0));
+    };
+    showResolution(settings_.resolution, settings_.resolutionPerCm);
     auto* mode = new QComboBox;
-    mode->addItems({tr("Couleurs RVB"), tr("Niveaux de gris"), tr("Couleurs CMJN"), tr("Couleurs Lab")});
-    mode->setEnabled(false); // Imagine travaille en RVB
+    mode->setObjectName(QStringLiteral("sheetMode"));
+    mode->addItems({tr("Niveaux de gris"), tr("Couleurs RVB"), tr("Couleurs CMJN"), tr("Couleurs Lab")});
+    mode->setCurrentIndex(std::clamp(settings_.mode, 0, 3));
     dl->addRow(tr("Mode :"), mode);
     auto* depth = new QComboBox;
+    depth->setObjectName(QStringLiteral("sheetDepth"));
     depth->addItems({tr("8 bits"), tr("16 bits")});
-    depth->setEnabled(false); // 8 bits par couche seulement
+    depth->setCurrentIndex(settings_.depth == 16 ? 1 : 0);
     dl->addRow(tr("Profondeur :"), depth);
+    // Le profil suit le mode ; les profils de travail ne se choisissent pas ici
     auto* profile = new QComboBox;
-    profile->addItem(tr("sRGB IEC61966-2.1"));
+    profile->setObjectName(QStringLiteral("sheetProfile"));
     profile->setEnabled(false);
+    const auto showProfile = [=](int m) {
+        profile->clear();
+        profile->addItem(QStringList{tr("Gris de travail"), QStringLiteral("sRGB IEC61966-2.1"), tr("CMJN de travail"), QStringLiteral("Lab")}.value(m));
+    };
+    showProfile(mode->currentIndex());
+    connect(mode, &QComboBox::currentIndexChanged, this, showProfile);
     dl->addRow(tr("Profil colorimétrique :"), profile);
     auto* flatten = new QCheckBox(tr("Aplatir tous les calques"));
     flatten->setObjectName(QStringLiteral("sheetFlatten"));
@@ -540,12 +586,18 @@ ContactSheetDialog::ContactSheetDialog(const ContactSheetSettings& initial, bool
             f->setRange(low, high);
         }
     };
-    const auto shownUnits = std::make_shared<int>(units->currentIndex());
+    const auto shownUnits = std::make_shared<int>(units->currentData().toInt());
     holdSize(*shownUnits);
-    connect(units, &QComboBox::currentIndexChanged, this, [=](int u) {
+    connect(resUnit, &QComboBox::currentIndexChanged, this, [=](int perCm) {
+        // L'autre unité garde la résolution
+        const double perInch = resolution->value() * (perCm == 1 ? 1.0 : 2.54);
+        showResolution(perInch, perCm == 1);
+    });
+    connect(units, &QComboBox::currentIndexChanged, this, [=](int index) {
+        const int u = units->itemData(index).toInt();
         ContactSheetSettings s;
         s.units = *shownUnits;
-        s.resolution = resolution->value();
+        s.resolution = ppi();
         s.width = width->value();
         s.height = height->value();
         s.vertical = vertical->value();
@@ -562,10 +614,13 @@ ContactSheetDialog::ContactSheetDialog(const ContactSheetSettings& initial, bool
         settings_.source = use->currentIndex();
         settings_.subfolders = subfolders->isChecked();
         settings_.groupByFolder = group->isChecked();
-        settings_.units = units->currentIndex();
+        settings_.units = units->currentData().toInt();
         settings_.width = width->value();
         settings_.height = height->value();
-        settings_.resolution = resolution->value();
+        settings_.resolution = ppi();
+        settings_.resolutionPerCm = resUnit->currentIndex() == 1;
+        settings_.mode = mode->currentIndex();
+        settings_.depth = depth->currentIndex() == 1 ? 16 : 8;
         settings_.flatten = flatten->isChecked();
         settings_.acrossFirst = place->currentIndex() == 0;
         settings_.autoSpacing = autoSpacing->isChecked();
@@ -583,9 +638,11 @@ ContactSheetDialog::ContactSheetDialog(const ContactSheetSettings& initial, bool
         use->setCurrentIndex(std::clamp(settings_.source, 0, 2));
         subfolders->setChecked(settings_.subfolders);
         group->setChecked(settings_.groupByFolder);
-        const ContactSheetSettings s = settings_;
-        units->setCurrentIndex(std::clamp(s.units, 0, 3));
-        resolution->setValue(s.resolution);
+        const ContactSheetSettings s = settings_.units == 2 ? settings_.inUnits(1) : settings_;
+        units->setCurrentIndex(std::max(0, units->findData(s.units)));
+        showResolution(s.resolution, s.resolutionPerCm);
+        mode->setCurrentIndex(std::clamp(s.mode, 0, 3));
+        depth->setCurrentIndex(s.depth == 16 ? 1 : 0);
         width->setValue(s.width);
         height->setValue(s.height);
         vertical->setValue(s.vertical);

@@ -346,7 +346,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   repositionner), suppression du vignetage et distorsion géométrique ; Fusion automatique des calques : panorama ou pile
   d'images (mise au point étendue), tons et couleurs continus, remplissage des zones transparentes
 - Fichier › Automatisation › Photomerge : un panorama à partir d'un dossier ou des documents ouverts
-- Fichier › Automatisation › Planche contact II (dossier, fichiers ou documents ouverts ; légendes en calques de texte ; aplatissement au choix)
+- Fichier › Automatisation › Planche contact II (dossier, fichiers ou documents ouverts ; légendes en calques de texte ; aplatissement au choix ; pouces, cm ou pixels ; niveaux de gris, RVB, CMJN ou Lab, 8 ou 16 bits)
 - Fichier › Automatisation › Rogner et redresser les photos (chaque photo d'un scan s'ouvre droite dans son document)
 - Fichier › Automatisation › Correction de l'objectif : corrige un dossier d'images, le profil générique choisi d'après la focale EXIF (règles de PhotoCraft)
 - Panneau Actions : ensemble « Actions par défaut » ; Planche contact II : réglages enregistrés et relus

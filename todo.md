@@ -289,7 +289,10 @@ Fait :
       profondeur » et « Contrôle des halos » ne sont pas dans la boîte (comme PhotoCraft) ; les photos d'un document à
       calques n'ont plus leurs données EXIF (lues dans son fichier) ; Photomerge n'a pour limite que 30 000 px de côté et
       600 millions de pixels (PhotoCraft compte aussi la mémoire)
-- [ ] Planche contact II : RVB 8 bits seulement (Mode, Profondeur et Profil grisés) ; mise en page et taille des légendes reprises de PhotoCraft
+- [x] Planche contact II : unités pouces, cm et pixels, résolution en pixels/pouce ou pixels/cm, Mode (niveaux de gris, RVB,
+      CMJN, Lab) et Profondeur (8, 16 bits) ; valeurs par défaut de PhotoCraft (20,32 × 25,4 cm, 118,11 pixels/cm, aplatie)
+- [ ] Planche contact II : le Profil suit le mode et reste grisé (profils de travail) ; la page est faite en RVB 8 bits puis
+      convertie (PhotoCraft la crée dans le mode choisi) ; mise en page et taille des légendes reprises de PhotoCraft
 - [ ] Colonne d'icônes : un panneau sorti n'y revient pas par glisser-déposer (Photoshop l'accepte) ; il y
       revient quand on le ferme, alors que Photoshop le fait disparaître de l'espace de travail
 - [ ] Panneaux : pas de bouton « Réduire en icônes » (double flèche) en tête des colonnes ; la barre d'état reste au bas de la fenêtre, alors que Photoshop et PhotoCraft la mettent au
@@ -2133,9 +2136,9 @@ de pixels et Aperçu de la forme gardés sans ligne de menu). Reste à porter, p
       justification grisée et décochée comme dans PhotoCraft (#18313) ; le voile du masque mêle la transparence sur du blanc
       (PhotoCraft prend l'image affichée, damier compris)
 - [ ] Interface : barres des tâches des calques de forme et de remplissage dégradé (celle-ci pend de la ligne du
-      dégradé dynamique, pas encore fait) ; Planche contact II (cm, tailles, modes) ; Processeur d'images : TIFF à calques
+      dégradé dynamique, pas encore fait) ; Processeur d'images : TIFF à calques
       (Imagine n'écrit pas de TIFF à calques). Fait : bouton « Menu du panneau » de chaque zone, Groupe d'onglets en
-      tête (#19814) ; page Notifications des Préférences (info-bulles, alertes
+      tête (#19814) ; Planche contact II en cm, pixels/cm, quatre modes et 16 bits ; page Notifications des Préférences (info-bulles, alertes
       système, mode silencieux), info-bulles enrichies de la barre d'outils, cartes avec le nom, la lettre et ce que fait
       l'outil (#17388, #17389, #17390) ; ensembles de menus et de raccourcis clavier
       enregistrés, Enregistrer, Nouveau et Supprimer, question avant de changer d'ensemble (#14450, #14326) ; Supprimer et

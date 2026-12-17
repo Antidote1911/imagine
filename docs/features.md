@@ -319,7 +319,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   removal and geometric distortion; Auto-Blend Layers: panorama or image stack (extended focus), seamless tones and
   colors, fill of transparent areas
 - File › Automate › Photomerge: a panorama from a folder or the open documents
-- File › Automate › Contact Sheet II (folder, files or open documents; captions as type layers; optional flattening)
+- File › Automate › Contact Sheet II (folder, files or open documents; captions as type layers; optional flattening; inches, cm or pixels; grayscale, RGB, CMYK or Lab, 8 or 16 bits)
 - File › Automate › Crop and Straighten Photos (each photo of a scan opens upright in its own document)
 - File › Automate › Lens Correction: corrects a folder of images, the generic profile picked from the EXIF focal length (PhotoCraft's rules)
 - Actions panel: “Default Actions” set; Contact Sheet II: settings saved and loaded

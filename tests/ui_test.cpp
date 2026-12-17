@@ -6852,15 +6852,38 @@ private slots:
         // Une valeur que le fichier n'a pas, ou illisible, reste celle de la boîte
         const auto partial = ContactSheetSettings::fromXml(QStringLiteral("<ContactSheetIISettings><thumbnail cols=\"1,5\" rows=\"8\"/></ContactSheetIISettings>"), s);
         QVERIFY(partial && partial->columns == 4 && partial->rows == 8);
+        // Mode, profondeur et unité de la résolution vont et viennent par le fichier
+        s.mode = 0;
+        s.depth = 16;
+        s.resolutionPerCm = false;
+        const QString xml2 = s.toXml();
+        QVERIFY(xml2.contains(QStringLiteral("mode=\"Grayscale\"")) && xml2.contains(QStringLiteral("bitDepth=\"16-bit\"")) &&
+                xml2.contains(QStringLiteral("resUnits=\"pixels/inch\"")) && xml2.contains(QStringLiteral("colorProfile=\"Working Gray\"")));
+        const auto back2 = ContactSheetSettings::fromXml(xml2, ContactSheetSettings());
+        QVERIFY(back2 && back2->mode == 0 && back2->depth == 16 && !back2->resolutionPerCm && back2->resolution == 300);
+        // Boîte par défaut (PhotoCraft #13685) : 20,32 × 25,4 cm, 118,11 pixels/cm, RVB 8 bits, aplatie
         ContactSheetDialog dlg(ContactSheetSettings(), false, nullptr);
         auto* width = dlg.findChild<QDoubleSpinBox*>(QStringLiteral("sheetWidth"));
         auto* units = dlg.findChild<QComboBox*>(QStringLiteral("sheetUnits"));
-        QCOMPARE(width->maximum(), 96.667);
-        units->setCurrentIndex(1);
+        auto* res = dlg.findChild<QDoubleSpinBox*>(QStringLiteral("sheetResolution"));
+        auto* resUnit = dlg.findChild<QComboBox*>(QStringLiteral("sheetResolutionUnit"));
+        QCOMPARE(units->count(), 3);
+        QCOMPARE(units->currentText(), QStringLiteral("cm"));
         QCOMPARE(width->value(), 20.32);
-        units->setCurrentIndex(3);
+        QCOMPARE(resUnit->currentIndex(), 1);
+        QVERIFY(std::abs(res->value() - 118.11) < 0.001);
+        QCOMPARE(dlg.findChild<QComboBox*>(QStringLiteral("sheetMode"))->currentText(), QStringLiteral("Couleurs RVB"));
+        QVERIFY(dlg.findChild<QCheckBox*>(QStringLiteral("sheetFlatten"))->isChecked());
+        resUnit->setCurrentIndex(0);
+        QVERIFY(std::abs(res->value() - 300) < 0.01);
+        units->setCurrentIndex(0);
+        QCOMPARE(width->maximum(), 96.667);
+        QVERIFY(std::abs(width->value() - 8) < 0.001);
+        units->setCurrentIndex(2);
         QCOMPARE(width->value(), 2400.0);
         QCOMPARE(width->minimum(), 100.0);
+        dlg.findChild<QComboBox*>(QStringLiteral("sheetMode"))->setCurrentIndex(2);
+        QCOMPARE(dlg.findChild<QComboBox*>(QStringLiteral("sheetProfile"))->currentText(), QStringLiteral("CMJN de travail"));
         // OK sans dossier : l'alerte, et la boîte reste
         bool alerted = false;
         QTimer::singleShot(0, [&] {
@@ -6942,6 +6965,16 @@ private slots:
         QCOMPARE(page->doc().layerCount(), 7);
         QVERIFY(page->doc().layer(2).text);
         QCOMPARE(QString::fromStdString(page->doc().layer(2).text->text), QStringLiteral("a"));
+        // Mode et profondeur : la page est en niveaux de gris 16 bits
+        st.mode = 0;
+        st.depth = 16;
+        w.contactSheet(st);
+        page = w.currentSession();
+        QCOMPARE(page->doc().color.format.mode, img::ColorMode::Grayscale);
+        QCOMPARE(page->doc().color.format.sample, img::SampleType::U16);
+        QCOMPARE(page->doc().layerCount(), 7);
+        st.mode = 1;
+        st.depth = 8;
         // Grouper les images par dossier : un dossier commence une page
         QDir(dir.path()).mkdir(QStringLiteral("sous"));
         QImage im(10, 10, QImage::Format_RGB32);
