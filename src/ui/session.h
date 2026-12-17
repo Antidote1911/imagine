@@ -22,6 +22,7 @@
 #include "core/history.h"
 #include "core/layermask.h"
 #include "core/refineedge.h"
+#include "core/trap.h"
 #include "core/colorrange.h"
 #include "core/pattern.h"
 #include "core/transform.h"
@@ -616,6 +617,9 @@ public:
     bool canMatte() const;
     bool removeMatte(bool white);
     bool defringe(int width);
+    // Image › Recouvrement… (PhotoCraft) : document CMJN, pixels du calque actif ; width en pixels
+    bool canTrap() const;
+    bool trap(int width);
     bool stroke(int width, int location, img::Rgba8 color, const img::FillOptions& options);
     // Edition › Atténuer : possible quand le dernier état n'a changé que les pixels du calque actif (filtre,
     // réglage, peinture, remplissage) ; rend son libellé. fadePreview() montre le résultat, endFade() le valide

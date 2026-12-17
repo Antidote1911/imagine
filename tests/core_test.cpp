@@ -76,6 +76,7 @@
 #include "core/filtergallery.h"
 #include "core/puppet.h"
 #include "core/refineedge.h"
+#include "core/trap.h"
 #include "core/perspectivewarp.h"
 #include "core/retouch.h"
 #include "core/fill.h"
@@ -9049,6 +9050,52 @@ static std::array<float, 5> exactAt(const Plane& l, const DocumentColor& c, int 
 
 static bool near(float a, float b, float tol = 2e-5f) { return std::abs(a - b) <= tol; }
 
+// Image › Recouvrement : cyan à gauche, magenta à droite ; au bord, chaque encre passe sous l'autre de width pixels,
+// le papier et l'alpha ne bougent pas (le test de PhotoCraft)
+static void testTrap()
+{
+    {
+        std::vector<float> px(8 * 4 * 4, 0.f);
+        for (int y = 0; y < 4; ++y)
+            for (int x = 0; x < 8; ++x) px[static_cast<size_t>((y * 8 + x) * 4 + (x < 4 ? 0 : 1))] = 1;
+        trapInks(px.data(), 8, 4, 4, 1);
+        CHECK(px[3 * 4 + 1] == 1 && px[4 * 4 + 0] == 1); // x = 3 reçoit du magenta, x = 4 du cyan
+        CHECK(px[2 * 4 + 1] == 0 && px[5 * 4 + 0] == 0); // un pixel seulement
+    }
+    {
+        // Largeur 3 par les blocs (fenêtre de 7) : comparé au maximum direct sur une ligne irrégulière
+        const int w = 23;
+        std::vector<float> px(static_cast<size_t>(w) * 4, 0.f), want;
+        for (int x = 0; x < w; ++x) {
+            px[static_cast<size_t>(x) * 4] = static_cast<float>((x * 7) % 11) / 10.f;
+            px[static_cast<size_t>(x) * 4 + 3] = 0.05f; // encré partout
+        }
+        want = px;
+        for (int x = 0; x < w; ++x)
+            for (int k = std::max(0, x - 3); k <= std::min(w - 1, x + 3); ++k)
+                want[static_cast<size_t>(x) * 4] = std::max(want[static_cast<size_t>(x) * 4], px[static_cast<size_t>(k) * 4]);
+        trapInks(px.data(), w, 1, 4, 3);
+        CHECK(px == want);
+    }
+    {
+        // Sur le calque d'un document CMJN : le papier (sans encre) reste vide
+        Document d = exactDocument({ColorMode::Cmyk, SampleType::U16}, {{0, 0, 0, 0, 1}});
+        std::vector<float> half;
+        for (int i = 0; i < 2 * 8; ++i) half.insert(half.end(), {1, 0, 0, 0, 1});
+        writeNative(d.layer(0).pixels, d.color, {2, 0, 2, 8}, half.data());
+        half.clear();
+        for (int i = 0; i < 2 * 8; ++i) half.insert(half.end(), {0, 1, 0, 0, 1});
+        writeNative(d.layer(0).pixels, d.color, {4, 0, 2, 8}, half.data());
+        CHECK(!trap(d.layer(0), d.bounds(), 1).empty());
+        const auto c3 = exactAt(d.layer(0), d.color, 3, 4), m4 = exactAt(d.layer(0), d.color, 4, 4), paper = exactAt(d.layer(0), d.color, 1, 4);
+        CHECK(c3[0] == 1 && c3[1] == 1 && m4[0] == 1 && m4[1] == 1 && c3[4] == 1);
+        CHECK(paper[0] == 0 && paper[1] == 0);
+        Document rgb(8, 8);
+        rgb.addLayer("Calque");
+        CHECK(trap(rgb.layer(0), rgb.bounds(), 1).empty()); // hors du CMJN : rien
+    }
+}
+
 // Les flous sur les couches exactes du document : 16 bits sans paliers, 32 bits sans borne, encre noire comprise
 static void testExactFilters()
 {
@@ -15250,6 +15297,7 @@ int main()
     testLensBlur();
     testFilterReach();
     testExactFilters();
+    testTrap();
     testExactFilterModes();
     testExactRetouch();
     testExactClipMatteSeams();

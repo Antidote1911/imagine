@@ -11,7 +11,7 @@ de Qt est gardée. Le détail est dans `CLAUDE.md` ; ce qui manque encore est en
 - `[x]` fait dans Imagine, `[ ]` à faire.
 - Inventaire tiré du dépôt `storytold/photocraft` : catalogue des menus (670 commandes), liste des outils
   (71), tables de formats, `docs/gaps.md`.
-- Avancement : menus 631/690, outils 71/71.
+- Avancement : menus 632/690, outils 71/71.
 
 ## 0. La base
 
@@ -1218,7 +1218,7 @@ de Photoshop, à relire avec un vrai Photoshop français sous les yeux).
 - [x] Appliquer une image…
 - [x] Opérations…
 - [ ] Appliquer l'ensemble de données…
-- [ ] Recouvrement…
+- [x] Recouvrement…
 
 **Rotation de l'image**
 

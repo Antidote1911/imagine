@@ -10208,6 +10208,41 @@ private slots:
             const img::Rgba8 f = ds->doc().activeLayer()->pixelAt(31, 10);
             QVERIFY(f.a == 128 && f.r > 100 && f.b < 30);
         }
+        // Image › Recouvrement… : document CMJN seulement ; largeur demandée, un état d'historique
+        {
+            CanvasWidget* c = w.newDocument(8, 4, true);
+            Session* ts = c->session();
+            QAction* trap = w.command(QStringLiteral("image.trap"));
+            QTRY_VERIFY(!trap->isEnabled()); // RVB
+            QTimer::singleShot(50, &w, [] {
+                if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget()); box && box->defaultButton()) box->defaultButton()->click();
+            });
+            w.command(QStringLiteral("image.mode.cmyk"))->trigger();
+            QCOMPARE(ts->doc().color.format.mode, img::ColorMode::Cmyk);
+            const img::DocumentColor color = ts->doc().color;
+            const auto n = static_cast<size_t>(color.format.channels());
+            std::vector<float> px(8 * 4 * n, 0.f);
+            for (size_t i = 0; i < 8 * 4; ++i) {
+                px[i * n + (i % 8 < 4 ? 0 : 1)] = 1;
+                px[i * n + n - 1] = 1;
+            }
+            img::writeNative(ts->doc().layer(0).pixels, color, ts->doc().bounds(), px.data());
+            emit ts->pixelsChanged(QRect(0, 0, 8, 4));
+            QTRY_VERIFY(trap->isEnabled());
+            QTimer::singleShot(0, [] {
+                auto* d = qobject_cast<QInputDialog*>(QApplication::activeModalWidget());
+                QVERIFY(d && d->intValue() == 1);
+                d->setIntValue(2);
+                d->accept();
+            });
+            trap->trigger();
+            QCOMPARE(QString::fromStdString(ts->history().label(ts->history().index())), QStringLiteral("Recouvrement"));
+            std::vector<float> ink(n);
+            img::readNative(ts->doc().layer(0).pixels, color, {2, 1, 1, 1}, ink.data()); // 2 pixels du bord : du magenta
+            QVERIFY(ink[0] == 1 && ink[1] == 1);
+            img::readNative(ts->doc().layer(0).pixels, color, {1, 1, 1, 1}, ink.data()); // 3 pixels : rien
+            QVERIFY(ink[1] == 0);
+        }
         // Le bouton de la barre d'options des outils de sélection ouvre l'espace de travail, même sans sélection
         w.setTool(Tool::QuickSelection);
         CanvasWidget* empty = w.newDocument(80, 60, true);
