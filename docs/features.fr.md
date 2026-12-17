@@ -108,7 +108,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Outil Déplacement : sélection automatique (calque ou groupe, Ctrl pour un clic), options de transformation, boutons d'alignement et de répartition ; Calque › Alignement et Calque › Répartition
 - Outil Déplacement avec une sélection : il déplace les pixels sélectionnés (Alt les duplique, les flèches les décalent) ; sans sélection, Alt + glisser duplique le calque et Maj + clic en sélection automatique ajoute un calque à la sélection
 - Calque › Disposition › Inverser ; Calque › Exportation rapide au format PNG (le calque seul, rogné)
-- Image › Dupliquer ; Calque › Renommer le calque ; Calque › Cache (Supprimer la frange, Retirer le cache noir, Retirer le cache blanc)
+- Image › Dupliquer ; Calque › Renommer le calque ; Calque › Cache (Supprimer la frange, Retirer le cache noir, Retirer le cache blanc, Décontamination des couleurs : la frange prend les couleurs opaques voisines, comme dans Sélectionner et masquer)
 - Calque › Supprimer › Calques masqués
 - Panneau Compositions de calques : visibilité, position et apparence des calques retenues et rétablies, dernier état
   du document, mise à jour par propriété, avertissement des calques supprimés ; Fichier › Exportation › Compositions

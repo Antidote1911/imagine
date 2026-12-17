@@ -10185,6 +10185,29 @@ private slots:
         QVERIFY(made.layer(0).mask);
         QCOMPARE(made.layer(0).mask->value(10, 60), uint8_t(255));
         QCOMPARE(made.layer(0).mask->value(100, 60), uint8_t(0));
+        // Calque › Cache › Décontamination des couleurs… : boîte Quantité et Rayon, un état d'historique
+        {
+            CanvasWidget* c = w.newDocument(60, 20, true);
+            Session* ds = c->session();
+            ds->addLayer();
+            img::Layer& dl = *ds->doc().activeLayer();
+            dl.pixels.fillRect({-dl.x, -dl.y, 30, 20}, {255, 0, 0, 255});
+            dl.pixels.fillRect({30 - dl.x, -dl.y, 3, 20}, {0, 0, 128, 128});
+            emit ds->pixelsChanged(QRect(0, 0, 60, 20));
+            QAction* dc = w.command(QStringLiteral("layer.matting.colorDecontaminate"));
+            QTRY_VERIFY(dc->isEnabled());
+            QTimer::singleShot(0, [] {
+                auto* d = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(d && d->objectName() == QLatin1String("colorDecontaminateDialog"));
+                QCOMPARE(d->findChild<QSpinBox*>(QStringLiteral("decontaminateAmount"))->value(), 100);
+                QCOMPARE(d->findChild<QSpinBox*>(QStringLiteral("decontaminateRadius"))->value(), 4);
+                d->accept();
+            });
+            dc->trigger();
+            QCOMPARE(QString::fromStdString(ds->history().label(ds->history().index())), QStringLiteral("Décontamination des couleurs"));
+            const img::Rgba8 f = ds->doc().activeLayer()->pixelAt(31, 10);
+            QVERIFY(f.a == 128 && f.r > 100 && f.b < 30);
+        }
         // Le bouton de la barre d'options des outils de sélection ouvre l'espace de travail, même sans sélection
         w.setTool(Tool::QuickSelection);
         CanvasWidget* empty = w.newDocument(80, 60, true);

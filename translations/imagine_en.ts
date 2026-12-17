@@ -7656,6 +7656,18 @@ or drop a file in the window.</translation>
         <translation>The path of the active layer is locked or hidden.</translation>
     </message>
     <message>
+        <source>Décontamination des couleurs</source>
+        <translation>Color Decontaminate</translation>
+    </message>
+    <message>
+        <source> %</source>
+        <translation> %</translation>
+    </message>
+    <message>
+        <source>Quantité :</source>
+        <translation>Amount:</translation>
+    </message>
+    <message>
         <source>Sélectionner et masquer</source>
         <translation>Select and Mask</translation>
     </message>
@@ -7813,7 +7825,7 @@ or drop a file in the window.</translation>
     </message>
     <message>
         <source>Sur les calques</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">On Layers</translation>
     </message>
     <message>
         <source>Incrustation</source>

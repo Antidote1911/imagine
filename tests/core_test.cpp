@@ -10115,6 +10115,22 @@ static void testRefineEdge()
         decontaminate(none, alpha, 0, 0); // Quantité 0 : rien ne change
         CHECK(none.pixelAt(31, 10) == (Rgba8{0, 0, 255, 255}));
     }
+    // Calque › Cache › Décontamination des couleurs : l'alpha du calque mène ; la frange bleue à demi transparente
+    // prend le rouge de l'objet voisin, l'alpha ne change pas
+    {
+        Plane layer;
+        layer.pixels.fillRect({0, 0, 30, 20}, {255, 0, 0, 255});
+        layer.pixels.fillRect({30, 0, 3, 20}, {0, 0, 128, 128}); // bleu, alpha 128 (prémultiplié)
+        const Rect changed = colorDecontaminate(layer, 4, 100, {0, 0, 60, 20});
+        CHECK(!changed.empty());
+        const Rgba8 f = layer.pixelAt(31, 10);
+        CHECK(f.a == 128 && f.r > 100 && f.b < 30);
+        CHECK(layer.pixelAt(10, 10) == (Rgba8{255, 0, 0, 255}));
+        Plane opaque;
+        opaque.pixels.fillRect({0, 0, 60, 20}, {0, 0, 255, 255});
+        colorDecontaminate(opaque, 4, 100, {0, 0, 60, 20}); // rien de transparent : rien ne change
+        CHECK(opaque.pixelAt(31, 10) == (Rgba8{0, 0, 255, 255}));
+    }
     // Retouches de l'espace de travail, dans l'ordre
     {
         const auto samplerFor = [&gray](bool) { return gray; };

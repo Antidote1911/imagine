@@ -2059,6 +2059,7 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
              defringeWidth_ = width;
              s->defringe(width);
          }}},
+        {QStringLiteral("layer.matting.colorDecontaminate"), {[this] { colorDecontaminate(); }}},
         {QStringLiteral("edit.definePattern"), {[this] { definePattern(); }}},
         {QStringLiteral("edit.defineBrushPreset"), {[this] { defineBrushPreset(); }}},
         {QStringLiteral("edit.defineCustomShape"), {[this] {
@@ -5600,6 +5601,57 @@ void MainWindow::paste(bool inPlace, int into)
     s->pasteImage(image, at, into, origin.size() == 3 && origin[2] == clipTag() ? &exactClip().pixels : nullptr);
 }
 
+// Calque › Cache › Décontamination des couleurs… (PhotoCraft) : Quantité et Rayon, avec aperçu ; la sélection n'y
+// change rien, l'alpha du calque mène la décontamination
+void MainWindow::colorDecontaminate()
+{
+    Session* s = idleSession();
+    if (!s || !s->canMatte()) return;
+    static int lastAmount = 100, lastRadius = 4;
+    QDialog dlg(this);
+    dlg.setObjectName(QStringLiteral("colorDecontaminateDialog"));
+    dlg.setWindowTitle(tr("Décontamination des couleurs"));
+    auto* form = new QFormLayout(&dlg);
+    auto* amount = new QSpinBox;
+    amount->setObjectName(QStringLiteral("decontaminateAmount"));
+    amount->setRange(0, 100);
+    amount->setSuffix(tr(" %"));
+    amount->setValue(lastAmount);
+    auto* radius = new QSpinBox;
+    radius->setObjectName(QStringLiteral("decontaminateRadius"));
+    radius->setRange(1, 100);
+    radius->setSuffix(tr(" px"));
+    radius->setValue(lastRadius);
+    auto* preview = new QCheckBox(tr("Aperçu"));
+    preview->setChecked(true);
+    form->addRow(tr("Quantité :"), amount);
+    form->addRow(tr("Rayon :"), radius);
+    form->addRow(preview);
+    auto* box = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+    connect(box, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
+    connect(box, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+    form->addRow(box);
+    const auto filter = [&]() -> Session::Filter {
+        const float a = static_cast<float>(amount->value()), r = static_cast<float>(radius->value());
+        return [a, r](img::Plane& plane, const img::Rect& area, const img::Mask&) { return img::colorDecontaminate(plane, r, a, area); };
+    };
+    const auto update = [&] {
+        if (preview->isChecked()) s->previewFilter(filter());
+        else s->hidePreview();
+    };
+    connect(amount, &QSpinBox::valueChanged, &dlg, update);
+    connect(radius, &QSpinBox::valueChanged, &dlg, update);
+    connect(preview, &QCheckBox::toggled, &dlg, update);
+    update();
+    const bool ok = dlg.exec() == QDialog::Accepted;
+    if (ok) {
+        lastAmount = amount->value();
+        lastRadius = radius->value();
+        s->previewFilter(filter());
+    }
+    s->endPreview(ok, tr("Décontamination des couleurs"));
+}
+
 void MainWindow::selectAndMask(bool needsSelection, std::optional<bool> targetMask)
 {
     Session* s = idleSession();
@@ -8965,7 +9017,8 @@ void MainWindow::updateActions()
                 for (int i : s->doc().selectedBlocks()) blocks += !s->doc().layer(i).background;
             commands_[QStringLiteral("layer.arrange.reverse")]->setEnabled(blocks >= 2);
         }
-        for (const char* id : {"layer.matting.removeBlackMatte", "layer.matting.removeWhiteMatte", "layer.matting.defringe"})
+        for (const char* id : {"layer.matting.removeBlackMatte", "layer.matting.removeWhiteMatte", "layer.matting.defringe",
+                               "layer.matting.colorDecontaminate"})
             commands_[QLatin1String(id)]->setEnabled(s && s->canMatte());
         commands_[QStringLiteral("layer.renameLayer")]->setEnabled(s && s->doc().activeLayer());
         // Atténuer : le nom de la dernière opération, comme dans Photoshop (« Atténuer Flou gaussien… »)
