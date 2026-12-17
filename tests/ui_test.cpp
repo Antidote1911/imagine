@@ -78,6 +78,7 @@
 #include <QTabBar>
 #include <QSplitter>
 #include <QToolButton>
+#include <DockAreaTitleBar.h>
 #include <DockAreaWidget.h>
 #include <DockManager.h>
 #include <DockContainerWidget.h>
@@ -11148,6 +11149,97 @@ private slots:
     }
 
     // Barres des tâches contextuelles de la sélection, du calque d'image et de la transformation manuelle (PhotoCraft)
+    void panelMenu()
+    {
+        MainWindow w;
+        w.resize(1600, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(300, 200, true);
+        QTRY_VERIFY(canvas->width() > 50);
+        auto* layers = w.findChild<ads::CDockWidget*>(QStringLiteral("layers"));
+        QVERIFY(layers);
+        // Seul le panneau affiché d'une zone est un enfant de la fenêtre : les autres se trouvent par la zone
+        ads::CDockWidget* channels = nullptr;
+        for (ads::CDockWidget* d : layers->dockAreaWidget()->dockWidgets())
+            if (d->objectName() == QLatin1String("channels")) channels = d;
+        QVERIFY(channels);
+        layers->setAsCurrentTab();
+        ads::CDockAreaWidget* area = layers->dockAreaWidget();
+        auto* button = area->titleBar()->findChild<QToolButton*>(QStringLiteral("panelMenuButton"));
+        QVERIFY(button);
+        QVERIFY(button->isVisible());
+        QMenu* menu = button->menu();
+        const auto open = [](QMenu* m) {
+            emit m->aboutToShow();
+            QStringList labels;
+            for (QAction* a : m->actions()) labels << (a->isSeparator() ? QString() : a->text());
+            return labels;
+        };
+        const auto find = [](QMenu* m, const QString& label) -> QAction* {
+            for (QAction* a : m->actions())
+                if (a->text() == label) return a;
+            return nullptr;
+        };
+        // Ordre de PhotoCraft : Groupe d'onglets, puis les lignes du dock
+        QCOMPARE(open(menu), (QStringList{QStringLiteral("Groupe d'onglets"), QString(), QStringLiteral("Faire flotter"),
+                                          QStringLiteral("Déplacer le panneau vers"), QStringLiteral("Fermer"),
+                                          QStringLiteral("Fermer le groupe d'onglets"), QStringLiteral("Réduire"),
+                                          QStringLiteral("Monter le groupe"), QStringLiteral("Descendre le groupe"),
+                                          QStringLiteral("Faire flotter le groupe d'onglets")}));
+        // Les onglets du groupe dans leur ordre, l'actif coché ; en choisir un l'affiche
+        QMenu* group = menu->actions().first()->menu();
+        QVERIFY(group);
+        QStringList tabs;
+        for (ads::CDockWidget* d : area->openedDockWidgets()) tabs << d->windowTitle();
+        QCOMPARE(open(group), tabs);
+        QVERIFY(find(group, layers->windowTitle())->isChecked());
+        QVERIFY(!find(group, channels->windowTitle())->isChecked());
+        find(group, channels->windowTitle())->trigger();
+        QCOMPARE(area->currentDockWidget(), channels);
+        // Couches, Tracés et Historique reprennent les lignes de leur menu du clic droit
+        const QStringList channelRows = open(menu);
+        QVERIFY(channelRows.indexOf(QStringLiteral("Nouvelle couche…")) > 1);
+        QVERIFY(channelRows.indexOf(QStringLiteral("Nouvelle couche…")) < channelRows.indexOf(QStringLiteral("Faire flotter")));
+        // Le panneau Couleur ajoute ses lignes entre le groupe d'onglets et celles du dock
+        auto* color = w.findChild<ads::CDockWidget*>(QStringLiteral("color"));
+        color->setAsCurrentTab();
+        QMenu* colorMenu = color->dockAreaWidget()->titleBar()->findChild<QToolButton*>(QStringLiteral("panelMenuButton"))->menu();
+        const QStringList colorRows = open(colorMenu);
+        QVERIFY(colorRows.contains(QStringLiteral("Rampe en couleurs Web")));
+        QVERIFY(colorRows.indexOf(QStringLiteral("Rampe en couleurs Web")) < colorRows.indexOf(QStringLiteral("Faire flotter")));
+        // Monter le groupe : la zone passe avant sa voisine dans la colonne
+        auto* split = qobject_cast<QSplitter*>(area->parentWidget());
+        QVERIFY(split && split->orientation() == Qt::Vertical);
+        const int at = split->indexOf(area);
+        QVERIFY(at > 0);
+        open(menu);
+        find(menu, QStringLiteral("Monter le groupe"))->trigger();
+        QCOMPARE(split->indexOf(area), at - 1);
+        open(menu);
+        find(menu, QStringLiteral("Descendre le groupe"))->trigger();
+        QCOMPARE(split->indexOf(area), at);
+        // Fermer : le panneau affiché seulement
+        open(menu);
+        find(menu, QStringLiteral("Fermer"))->trigger();
+        QTRY_VERIFY(channels->isClosed());
+        QVERIFY(!layers->isClosed());
+        channels->toggleView(true);
+        // Faire flotter le groupe d'onglets : le groupe entier dans sa fenêtre ; Ancrer le panneau le remet dans un groupe ancré
+        open(menu);
+        find(menu, QStringLiteral("Faire flotter le groupe d'onglets"))->trigger();
+        QTRY_VERIFY(layers->isInFloatingContainer());
+        QCOMPARE(layers->dockAreaWidget(), channels->dockAreaWidget());
+        ads::CDockAreaWidget* floated = layers->dockAreaWidget();
+        QMenu* floatMenu = floated->titleBar()->findChild<QToolButton*>(QStringLiteral("panelMenuButton"))->menu();
+        floated->setCurrentDockWidget(layers);
+        const QStringList floatRows = open(floatMenu);
+        QVERIFY(floatRows.contains(QStringLiteral("Ancrer le panneau")));
+        QVERIFY(!floatRows.contains(QStringLiteral("Monter le groupe")));
+        find(floatMenu, QStringLiteral("Ancrer le panneau"))->trigger();
+        QTRY_VERIFY(!layers->isInFloatingContainer());
+    }
+
     void contextTaskBars()
     {
         QSettings().remove(QStringLiteral("taskBar"));

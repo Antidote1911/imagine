@@ -100,6 +100,7 @@
 #include "icons.h"
 #include "imageio.h"
 
+#include <DockAreaTitleBar.h>
 #include <DockAreaWidget.h>
 #include <DockContainerWidget.h>
 #include <DockWidgetTab.h>
@@ -344,6 +345,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
     // Pas de panneaux masqués sur le bord (onglets verticaux d'ADS) : Photoshop réduit les panneaux en icônes
     dm_ = new DM(this);
     dm_->setStyleSheet(dm_->styleSheet() + theme::dockStyleSheet());
+    connect(dm_, &DM::dockAreaCreated, this, &MainWindow::installPanelMenu);
     auto* floatingParent = new FloatingParent(this);
     connect(dm_, &DM::floatingWidgetCreated, floatingParent,
             [floatingParent](ads::CFloatingDockContainer* f) { f->installEventFilter(floatingParent); });
@@ -1083,6 +1085,11 @@ void MainWindow::createDocks()
     connect(pathsPanel_, &PathsPanel::actionRequested, this, [this](PathsPanel::Action a, bool dialog) { pathAction(a, dialog); });
     dm_->addDockWidgetTabToArea(dock("paths", tr("Tracés"), pathsPanel_), bottom);
     for (const char* front : {"color", "properties", "layers"}) docks_[QLatin1String(front)]->setAsCurrentTab();
+    panelRows_.insert(QStringLiteral("color"), [this](QMenu& m) { colorPanel_->fillPanelMenu(m); });
+    panelRows_.insert(QStringLiteral("actions"), [this](QMenu& m) { actionsPanel_->fillMenu(m); });
+    panelRows_.insert(QStringLiteral("history"), [this](QMenu& m) { historyPanel_->fillPanelMenu(m); });
+    panelRows_.insert(QStringLiteral("channels"), [this](QMenu& m) { channelsPanel_->fillPanelMenu(m); });
+    panelRows_.insert(QStringLiteral("paths"), [this](QMenu& m) { pathsPanel_->fillPanelMenu(m); });
     // Les panneaux de la colonne d'icônes ont aussi leur panneau ADS, fermé tant qu'ils restent dans la colonne.
     // Tiré hors de la colonne (icône ou onglet du volet), le panneau devient un panneau ordinaire qu'on ancre où
     // l'on veut, comme dans Photoshop ; fermé, il revient à sa place dans la colonne.
@@ -10976,4 +10983,111 @@ bool MainWindow::exportMeasurements(const QString& path, const std::vector<uint6
     const std::string csv = measureLog_.csv(ids);
     f.write(csv.data(), static_cast<qint64>(csv.size()));
     return true;
+}
+
+// ---------------------------------------------------------------- menu des panneaux
+
+// Bouton « Menu du panneau » de chaque zone de panneaux (PhotoCraft #19814) : le menu est refait à chaque ouverture
+// pour le panneau affiché de la zone.
+void MainWindow::installPanelMenu(ads::CDockAreaWidget* area)
+{
+    auto* button = new QToolButton(area->titleBar());
+    button->setObjectName(QStringLiteral("panelMenuButton"));
+    button->setText(QStringLiteral("\u2261"));
+    button->setAutoRaise(true);
+    button->setPopupMode(QToolButton::InstantPopup);
+    button->setToolTip(tr("Menu du panneau"));
+    button->setStyleSheet(QStringLiteral("QToolButton::menu-indicator { image: none; }"));
+    auto* menu = new QMenu(button);
+    menu->setObjectName(QStringLiteral("panelMenu"));
+    connect(menu, &QMenu::aboutToShow, this, [this, menu, area] {
+        menu->clear();
+        fillPanelMenu(*menu, area);
+    });
+    button->setMenu(menu);
+    ads::CDockAreaTitleBar* bar = area->titleBar();
+    bar->insertWidget(bar->indexOf(bar->button(ads::TitleBarButtonClose)), button);
+    // Ni la zone des documents ni la colonne des panneaux réduits n'ont ce menu
+    const auto sync = [this, area, button] {
+        ads::CDockWidget* d = area->currentDockWidget();
+        button->setVisible(d && !area->isCentralWidgetArea() && d != iconsDock_);
+    };
+    connect(area, &ads::CDockAreaWidget::currentChanged, button, sync);
+    sync();
+}
+
+void MainWindow::fillPanelMenu(QMenu& menu, ads::CDockAreaWidget* area)
+{
+    ads::CDockWidget* panel = area->currentDockWidget();
+    if (!panel) return;
+    // Groupe d'onglets : les onglets de la zone dans leur ordre, l'actif coché ; en choisir un l'affiche
+    QMenu* group = menu.addMenu(tr("Groupe d'onglets"));
+    group->setObjectName(QStringLiteral("panelMenuTabGroup"));
+    for (ads::CDockWidget* d : area->openedDockWidgets()) {
+        QAction* a = group->addAction(d->windowTitle(), this, [area, d] { area->setCurrentDockWidget(d); });
+        a->setCheckable(true);
+        a->setChecked(d == panel);
+    }
+    menu.addSeparator();
+    const auto rows = panelRows_.constFind(panel->objectName());
+    if (rows != panelRows_.constEnd()) {
+        (*rows)(menu);
+        menu.addSeparator();
+    }
+    // Lignes du dock, dans l'ordre de PhotoCraft
+    const bool floating = area->dockContainer() && area->dockContainer()->isFloating();
+    menu.addAction(tr("Faire flotter"), this, [panel] { panel->setFloating(); })->setEnabled(!floating || area->openedDockWidgets().size() > 1);
+    // Zones où le panneau peut aller : celles des autres panneaux, hors documents et colonne des icônes
+    QList<ads::CDockAreaWidget*> targets;
+    for (ads::CDockContainerWidget* c : dm_->dockContainers())
+        for (int i = 0; i < c->dockAreaCount(); ++i) {
+            ads::CDockAreaWidget* a = c->dockArea(i);
+            if (a && a != area && !a->isCentralWidgetArea() && a->currentDockWidget() && a->currentDockWidget() != iconsDock_ && a->isVisible())
+                targets.append(a);
+        }
+    if (floating) {
+        menu.addAction(tr("Ancrer le panneau"), this, [this, panel] {
+            // Dans le premier groupe ancré, sinon à droite
+            for (int i = 0; i < dm_->dockAreaCount(); ++i) {
+                ads::CDockAreaWidget* a = dm_->dockArea(i);
+                if (a && !a->isCentralWidgetArea() && a->currentDockWidget() && a->currentDockWidget() != iconsDock_ && a->isVisible()) {
+                    dm_->addDockWidgetTabToArea(panel, a);
+                    panel->setAsCurrentTab();
+                    return;
+                }
+            }
+            dm_->addDockWidget(ads::RightDockWidgetArea, panel);
+        });
+    }
+    if (!targets.isEmpty()) {
+        QMenu* move = menu.addMenu(tr("Déplacer le panneau vers"));
+        move->setObjectName(QStringLiteral("panelMenuMoveTo"));
+        for (ads::CDockAreaWidget* a : targets)
+            move->addAction(a->currentDockWidget()->windowTitle(), this, [this, panel, a] {
+                dm_->addDockWidgetTabToArea(panel, a);
+                panel->setAsCurrentTab();
+            });
+    }
+    menu.addAction(tr("Fermer"), this, [panel] { panel->toggleView(false); });
+    menu.addAction(tr("Fermer le groupe d'onglets"), this, [area] {
+        for (ads::CDockWidget* d : area->openedDockWidgets()) d->toggleView(false);
+    });
+    if (!floating) {
+        // Réduire : ADS ne réduit pas une zone à sa barre d'onglets (écart noté dans todo.md)
+        menu.addAction(tr("Réduire"))->setEnabled(false);
+        // Monter et descendre le groupe dans sa colonne : échange avec la zone voisine du séparateur vertical
+        auto* split = qobject_cast<QSplitter*>(area->parentWidget());
+        const int at = split ? split->indexOf(area) : -1;
+        const bool column = split && split->orientation() == Qt::Vertical;
+        const auto step = [split, area](int by) {
+            const int from = split->indexOf(area);
+            QList<int> sizes = split->sizes();
+            sizes.swapItemsAt(from, from + by);
+            split->insertWidget(from + by, area);
+            split->setSizes(sizes);
+        };
+        menu.addAction(tr("Monter le groupe"), this, [step] { step(-1); })->setEnabled(column && at > 0);
+        menu.addAction(tr("Descendre le groupe"), this, [step] { step(1); })->setEnabled(column && at >= 0 && at + 1 < split->count());
+    }
+    menu.addAction(tr("Faire flotter le groupe d'onglets"), this, [area] { area->setFloating(); })->setEnabled(!floating);
 }

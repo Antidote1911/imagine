@@ -103,6 +103,9 @@ private:
     void refreshButtons();
     void save() const;
     void showMenu(const QPoint& pos);
+public:
+    void fillMenu(QMenu& menu); // lignes du menu du panneau
+private:
     bool editAction(img::Action& a, int* set, bool isNew);
     int playStep(const img::ActionStep& s); // 0 : suite, 1 : arrêt demandé, 2 : erreur arrêtée
     void stepAdded();

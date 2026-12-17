@@ -55,21 +55,7 @@ PathsPanel::PathsPanel(QWidget* parent) : QWidget(parent)
     connect(list_, &QListWidget::itemDoubleClicked, this, [this] { emit actionRequested(Action::Rename, true); });
     connect(list_, &QListWidget::customContextMenuRequested, this, [this](const QPoint& pos) {
         QMenu menu;
-        const bool has = session_ && session_->pathAt(session_->activePath());
-        menu.addAction(tr("Nouveau tracé…"), this, [this] { emit actionRequested(Action::New, true); })->setEnabled(session_ != nullptr);
-        menu.addAction(tr("Dupliquer le tracé…"), this, [this] { emit actionRequested(Action::Duplicate, true); })->setEnabled(has);
-        menu.addAction(tr("Supprimer le tracé"), this, [this] { emit actionRequested(Action::Delete, false); })
-            ->setEnabled(has && !(session_->activePath() == Session::kLayerPath && session_->doc().activeLayer()->shape));
-        menu.addSeparator();
-        menu.addAction(tr("Créer un tracé de travail…"), this, [this] { emit actionRequested(Action::WorkPath, true); })
-            ->setEnabled(session_ && session_->doc().hasSelection());
-        menu.addAction(tr("Définir une sélection…"), this, [this] { emit actionRequested(Action::Selection, true); })->setEnabled(has);
-        menu.addAction(tr("Fond du tracé…"), this, [this] { emit actionRequested(Action::Fill, true); })->setEnabled(has);
-        menu.addAction(tr("Contour du tracé…"), this, [this] { emit actionRequested(Action::Stroke, true); })->setEnabled(has);
-        menu.addSeparator();
-        menu.addAction(tr("Tracé de découpe…"))->setEnabled(false); // pas encore fait
-        menu.addSeparator();
-        menu.addAction(tr("Options de panneau…"))->setEnabled(false); // pas encore fait
+        fillPanelMenu(menu);
         menu.exec(list_->viewport()->mapToGlobal(pos));
     });
 
@@ -201,4 +187,25 @@ bool PathsPanel::eventFilter(QObject* watched, QEvent* event)
         }
     }
     return QWidget::eventFilter(watched, event);
+}
+
+void PathsPanel::fillPanelMenu(QMenu& menu)
+{
+    {
+        const bool has = session_ && session_->pathAt(session_->activePath());
+        menu.addAction(tr("Nouveau tracé…"), this, [this] { emit actionRequested(Action::New, true); })->setEnabled(session_ != nullptr);
+        menu.addAction(tr("Dupliquer le tracé…"), this, [this] { emit actionRequested(Action::Duplicate, true); })->setEnabled(has);
+        menu.addAction(tr("Supprimer le tracé"), this, [this] { emit actionRequested(Action::Delete, false); })
+            ->setEnabled(has && !(session_->activePath() == Session::kLayerPath && session_->doc().activeLayer()->shape));
+        menu.addSeparator();
+        menu.addAction(tr("Créer un tracé de travail…"), this, [this] { emit actionRequested(Action::WorkPath, true); })
+            ->setEnabled(session_ && session_->doc().hasSelection());
+        menu.addAction(tr("Définir une sélection…"), this, [this] { emit actionRequested(Action::Selection, true); })->setEnabled(has);
+        menu.addAction(tr("Fond du tracé…"), this, [this] { emit actionRequested(Action::Fill, true); })->setEnabled(has);
+        menu.addAction(tr("Contour du tracé…"), this, [this] { emit actionRequested(Action::Stroke, true); })->setEnabled(has);
+        menu.addSeparator();
+        menu.addAction(tr("Tracé de découpe…"))->setEnabled(false); // pas encore fait
+        menu.addSeparator();
+        menu.addAction(tr("Options de panneau…"))->setEnabled(false); // pas encore fait
+    }
 }

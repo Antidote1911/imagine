@@ -58,6 +58,8 @@ public:
     std::optional<QColor> printable() const;
     std::optional<QColor> webColor() const; // curseurs Web seulement
 
+    void fillPanelMenu(QMenu& menu) { fillMenu(menu, false); } // lignes du menu du panneau
+
 signals:
     void changed();
 
@@ -86,7 +88,7 @@ private:
     QWidget* body_ = nullptr;                     // vue du mode
     std::vector<QSpinBox*> spins_;
     QLineEdit* hex_ = nullptr;
-    QToolButton *gamut_, *web_, *menu_;
+    QToolButton *gamut_, *web_;
     ColorRampView* rampView_;
 };
 

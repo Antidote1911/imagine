@@ -398,20 +398,7 @@ ColorPanel::ColorPanel(ToolState* tools, QWidget* parent) : QWidget(parent), too
     gamut_ = warning("gamutWarning", tr("Non imprimable : cliquez pour la couleur imprimable la plus proche"), [this] { return printable(); });
     web_ = warning("webWarning", tr("Pas une couleur Web : cliquez pour la couleur Web la plus proche"), [this] { return webColor(); });
     left->addStretch();
-    menu_ = new QToolButton;
-    menu_->setObjectName(QStringLiteral("colorPanelMenu"));
-    menu_->setText(QStringLiteral("\u2261"));
-    menu_->setAutoRaise(true);
-    menu_->setPopupMode(QToolButton::InstantPopup);
-    menu_->setToolTip(tr("Menu du panneau Couleur"));
-    auto* menu = new QMenu(menu_);
-    connect(menu, &QMenu::aboutToShow, this, [this, menu] {
-        menu->clear();
-        fillMenu(*menu, false);
-    });
-    menu_->setMenu(menu);
-    menu_->setStyleSheet(QStringLiteral("QToolButton::menu-indicator { image: none; }"));
-    left->addWidget(menu_);
+    // Le menu du panneau est sur le bouton « Menu du panneau » de sa zone (MainWindow::installPanelMenu)
     rampView_ = new ColorRampView(this);
     rampView_->setObjectName(QStringLiteral("colorRamp"));
     main->addWidget(rampView_, 1);
