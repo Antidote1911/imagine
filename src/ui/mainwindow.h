@@ -225,6 +225,7 @@ public:
     // Fenêtre flottante du document ajustée à l'image zoomée (« Redimensionner les fenêtres », préférence
     // « Le zoom redimensionne les fenêtres ») ; un document en onglet ne change pas
     void fitWindowToZoom(CanvasWidget* canvas);
+    void fitOnScreen(CanvasWidget* canvas, bool fill); // Ajuster à l'écran ou Remplir l'écran (fenêtre flottante redimensionnée)
     // Fichier › Automatisation › Planche contact II : les pages ouvertes en nouveaux documents ; leur nombre
     int contactSheet(const struct ContactSheetSettings& settings);
     QWidget* panel(const QString& name) const; // contenu d'un panneau (« adjustments », « gradients »…)
