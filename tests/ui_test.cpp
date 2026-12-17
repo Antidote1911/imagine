@@ -16366,6 +16366,19 @@ private slots:
         }
         auto* angle = w.findChild<QLabel*>(QStringLiteral("ruler4"));
         QVERIFY(angle && angle->text().startsWith(QStringLiteral("3.")));
+        // Panneau Informations : A et D de la règle, X et Y à son début, L et H sa taille (PhotoCraft #11991)
+        {
+            QTest::mouseMove(canvas, at(100, 80));
+            auto* info = w.findChild<QLabel*>(QStringLiteral("infoAngle"));
+            QVERIFY(info && !info->parentWidget()->isHidden());
+            QCOMPARE(info->text(), QLocale().toString(std::atan2(10.0, 160.0) * 180 / M_PI, 'f', 1) + QStringLiteral("°"));
+            QCOMPARE(w.findChild<QLabel*>(QStringLiteral("infoLength"))->text(), QLocale().toString(std::hypot(160.0, 10.0), 'f', 2));
+            w.setTool(Tool::Brush);
+            QVERIFY(info->parentWidget()->isHidden());
+            w.setTool(Tool::Ruler);
+            QTest::mouseMove(canvas, at(100, 80));
+            QVERIFY(!info->parentWidget()->isHidden());
+        }
         // « Utiliser l'échelle de mesure » : longueurs dans les unités de l'échelle
         s->doc().scale = {10, 1, "mm"};
         auto* l1 = w.findChild<QLabel*>(QStringLiteral("ruler5"));
@@ -16386,12 +16399,15 @@ private slots:
             QCOMPARE(width->text(), QStringLiteral("80.0 %"));
             QVERIFY(l1->text().isEmpty() && x->text().endsWith(QStringLiteral(" %")));
             // Le panneau Informations aussi (menu de ses unités : 0d7b3509b4)
+            // (hors de la Règle : sa mesure remplace X/Y et L/H)
+            w.setTool(Tool::Brush);
             auto* info = w.findChild<InfoPanel*>();
             info->setSelectionSize(QSizeF(50, 20));
             QVERIFY(info->text().contains(QStringLiteral("25")));
             info->setPointer({{}, QPointF(50, 20)});
             QVERIFY(info->text().contains(QStringLiteral("25.0%")));
             info->setSelectionSize({});
+            w.setTool(Tool::Ruler);
             w.setRulerUnit(0);
             w.command(QStringLiteral("view.rulers"))->trigger();
         }

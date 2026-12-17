@@ -74,7 +74,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   10 points, saved with the document); each readout and each point has its own mode (actual, grayscale, RGB, Web,
   HSB, CMYK, Lab, total ink, opacity)
 - Histogram panel: channels, source, statistics, level under the pointer
-- Ruler: measure line and protractor (Alt), saved with the document, values in the options bar (in pixels or in the measurement scale's units), Straighten Layer (Alt: no crop)
+- Ruler: measure line and protractor (Alt), saved with the document, values in the options bar and the Info panel (angle, lengths; in pixels or in the measurement scale's units), Straighten Layer (Alt: no crop)
 - Image › Analysis (rules from PhotoCraft): Set Measurement Scale, Select Data Points, Record Measurements (selection: area,
   perimeter, circularity, gray values per 8-connected feature; ruler: length and angle; count), Measurement Log panel with
   CSV export, Place Scale Marker

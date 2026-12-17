@@ -8678,6 +8678,37 @@ void MainWindow::updateInfoPointer(std::optional<QPointF> docPos)
         sample.color = s->sampleValues(px, tools_.wand.sampleSize);
     }
     infoPanel_->setPointer(sample);
+    updateInfoMeasure();
+}
+
+void MainWindow::updateInfoMeasure()
+{
+    // Outil Règle avec une règle tracée : angle et distances (PhotoCraft ruler_rows, analysis ruler_info)
+    Session* s = currentSession();
+    std::optional<InfoPanel::Measure> m;
+    if (s && tools_.tool == Tool::Ruler && s->doc().ruler) {
+        const img::Document::RulerLine& r = *s->doc().ruler;
+        const double dx = r.x2 - r.x1, dy = r.y2 - r.y1;
+        InfoPanel::Measure out;
+        out.lengths = {std::hypot(dx, dy)};
+        if (!r.protractor) {
+            out.angle = std::atan2(-dy, dx) * 180 / M_PI; // sens trigonométrique, y vers le haut, de −180 à 180
+            out.point = QPointF(r.x1, r.y1);
+            out.size = QSizeF(dx, dy);
+        } else {
+            const double ex = r.px - r.x1, ey = r.py - r.y1;
+            double a = std::abs((std::atan2(-dy, dx) - std::atan2(-ey, ex)) * 180 / M_PI);
+            if (a > 180) a = 360 - a;
+            out.angle = a;
+            out.lengths.push_back(std::hypot(ex, ey));
+            out.point = QPointF(r.px, r.py);
+        }
+        m = out;
+    }
+    const bool had = infoMeasured_;
+    infoMeasured_ = m.has_value();
+    infoPanel_->setMeasure(m);
+    if (had && !infoMeasured_) updateInfo(); // la position et la taille reviennent au pointeur et à la sélection
 }
 
 void MainWindow::updateInfo()
@@ -8708,6 +8739,7 @@ void MainWindow::updateInfo()
     if (!tools_.hideColorSamplers)
         for (const QPoint& p : s->samplers()) colors.push_back(s->sampleValues(p, tools_.wand.sampleSize));
     infoPanel_->setSamplers(colors, tools_.hideColorSamplers ? std::vector<int>{} : s->samplerModes());
+    if (infoMeasured_ || (tools_.tool == Tool::Ruler && s->doc().ruler)) updateInfoMeasure();
 }
 
 // Calque › Style de calque : la commande de chaque effet
@@ -11153,6 +11185,7 @@ void MainWindow::addRulerUnits(QMenu* menu)
 
 void MainWindow::rulerChanged()
 {
+    updateInfoMeasure();
     CanvasWidget* c = currentCanvas();
     commands_[QStringLiteral("image.analysis.recordMeasurements")]->setEnabled(canRecordMeasurements());
     if (!c || !c->ruler()) {

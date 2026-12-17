@@ -75,6 +75,29 @@ InfoPanel::InfoPanel(QWidget* parent) : QWidget(parent)
     v->addLayout(colors);
     fillReadouts();
     v->addWidget(rule());
+    // Mesure de la Règle : A (angle), D ou D1 et D2 (distances), au-dessus de la position
+    measure_ = new QWidget;
+    {
+        auto* mv = new QVBoxLayout(measure_);
+        mv->setContentsMargins(0, 0, 0, 0);
+        auto* g = new QGridLayout;
+        g->setHorizontalSpacing(8);
+        g->setVerticalSpacing(1);
+        angle_ = cell(g, 0, 0, tr("A :"));
+        angle_->setObjectName(QStringLiteral("infoAngle"));
+        length1_ = cell(g, 0, 2, tr("D :"));
+        length1_->setObjectName(QStringLiteral("infoLength"));
+        length1Name_ = qobject_cast<QLabel*>(g->itemAtPosition(0, 2)->widget());
+        length2_ = cell(g, 1, 2, tr("D2 :"));
+        length2_->setObjectName(QStringLiteral("infoLength2"));
+        length2Name_ = qobject_cast<QLabel*>(g->itemAtPosition(1, 2)->widget());
+        g->setColumnStretch(1, 1);
+        g->setColumnStretch(3, 1);
+        mv->addLayout(g);
+        mv->addWidget(rule());
+    }
+    measure_->hide();
+    v->addWidget(measure_);
     auto* where = new QGridLayout;
     where->setHorizontalSpacing(8);
     where->setVerticalSpacing(1);
@@ -221,6 +244,7 @@ void InfoPanel::setPointer(const Sample& s)
         pointer_ = s.color;
         fillReadouts();
     }
+    if (measured_) return; // X et Y montrent la règle
     if (s.position) {
         x_->setText(lengthText(s.position->x(), document_.width(), true));
         yPos_->setText(lengthText(s.position->y(), document_.height(), true));
@@ -247,8 +271,34 @@ QString InfoPanel::lengthText(double px, double extent, bool position) const
     return QString::number(std::round(v * scale) / scale);
 }
 
+void InfoPanel::setMeasure(const std::optional<Measure>& m)
+{
+    measured_ = m;
+    measure_->setVisible(m.has_value());
+    if (!m) return;
+    // Angle à une décimale, distances à deux dans l'unité des règles (PhotoCraft)
+    const auto length = [this](double px) {
+        const double v = unit_ == 0 ? px : px / Preferences::unitPixels(unit_, document_.width(), dpi_);
+        return QLocale().toString(v, 'f', 2);
+    };
+    angle_->setText(QLocale().toString(m->angle, 'f', 1) + QStringLiteral("°"));
+    const bool protractor = m->lengths.size() > 1;
+    length1Name_->setText(protractor ? tr("D1 :") : tr("D :"));
+    length1_->setText(m->lengths.empty() ? kDash : length(m->lengths[0]));
+    length2_->setVisible(protractor);
+    length2Name_->setVisible(protractor);
+    if (protractor) length2_->setText(length(m->lengths[1]));
+    x_->setText(lengthText(m->point.x(), document_.width(), true));
+    yPos_->setText(lengthText(m->point.y(), document_.height(), true));
+    if (m->size) {
+        w_->setText(lengthText(m->size->width(), document_.width(), false));
+        h_->setText(lengthText(m->size->height(), document_.height(), false));
+    }
+}
+
 void InfoPanel::setSelectionSize(std::optional<QSizeF> size)
 {
+    if (measured_ && measured_->size) return; // L et H montrent la règle
     w_->setText(size ? lengthText(size->width(), document_.width(), false) : kDash);
     h_->setText(size ? lengthText(size->height(), document_.height(), false) : kDash);
 }
