@@ -2087,10 +2087,18 @@ de pixels et Aperçu de la forme gardés sans ligne de menu). Reste à porter, p
       (commande sans ligne de menu, grisée : estimation de profondeur et projection sur la surface photographiée non portées) ;
       Fondre dans la scène (IA) grisé ; Coller dans le document source ne centre pas les pixels peints quand la copie garde une
       marge (#21540) ; la barre des tâches qui porte Remplir derrière attend l'Interface
-- [ ] Texte : Coller sans mise en forme, Coller les attributs de texte (#19578), Afficher les variantes, Correspondance de police
-      (#17510), OpenType japonais (#18310, #18312, #18313), Gérer les polices manquantes (une police par style, #18322), badge de
-      police manquante (#18326), retrait de première ligne en texte de point (#11111), chiffres arabes et persans (#6685), romain
-      tourné dans les colonnes verticales (#16375), teinte du masque de texte en lumière linéaire (#12083)
+- [x] Texte : Coller sans mise en forme et Coller les attributs de texte dans le menu contextuel de la saisie, Coller sans
+      mise en forme aussi dans Édition › Collage spécial (#19578) ; Afficher les variantes pour la sélection (#19579) ;
+      Gérer les polices manquantes, une ligne par face, « Ne pas remplacer » par défaut, police par défaut et polices du
+      document, case Remplacer tout (#18322) ; bulle d'aide du triangle de police manquante (#18326, triangle déjà dessiné) ;
+      retrait de première ligne pris en compte dans le texte de point centré et vertical (#11111) ; romain tourné dans les
+      colonnes verticales, réglage « Alignement vertical standard des caractères romains », lu et écrit dans le PSD (#16375) ;
+      voile rouge du masque de texte mêlé en lumière linéaire (#12083) ; Métriques proportionnelles toujours cochée et grisée.
+      Écarts : Correspondance de police (#17510, reconnaissance des glyphes et cadre sur l'image) reportée à un lot à part ;
+      chiffres arabes et persans (#6685) attendent les options du Moyen-Orient, grisées ; Kana, Italiques romaines et formes
+      japonaises (#18310, #18312) grisés car la langue est grisée (PhotoCraft les grise aussi hors du japonais) ; Variantes de
+      justification grisée et décochée comme dans PhotoCraft (#18313) ; le voile du masque mêle la transparence sur du blanc
+      (PhotoCraft prend l'image affichée, damier compris)
 - [ ] Interface : page Notifications et info-bulles riches (#17389, #17390) ; contour des limites du calque survolé (#18994) ;
       barres des tâches (sélection, masque, calque de remplissage dégradé) ; menus des cadres de transformation (#16732, #16756) ;
       Tab Group en tête des menus de panneau (#19814) ; Fenêtre › Disposition (#16884, #19780, #19909) ; Planche contact II (cm,

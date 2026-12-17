@@ -112,6 +112,20 @@ double firstAscent(const img::CharStyle& t, const QFont& font)
 
 constexpr QChar kForcedBreak = QChar(0x2028); // Maj + Entrée : nouvelle ligne dans le même paragraphe
 
+// En texte vertical, un caractère que le romain tourné couche le long de la colonne : tout sauf les écritures chinoise,
+// japonaise et coréenne, leurs ponctuations et formes pleine largeur, et les emoji, qui restent debout (règle de
+// l'orientation verticale d'Unicode, comme PhotoCraft)
+bool turnsInColumn(const QString& ch)
+{
+    if (ch.isEmpty()) return false;
+    const char32_t c = ch.at(0).isHighSurrogate() && ch.size() > 1 ? QChar::surrogateToUcs4(ch.at(0), ch.at(1)) : ch.at(0).unicode();
+    const auto in = [c](char32_t a, char32_t b) { return c >= a && c <= b; };
+    if (in(0x1100, 0x11FF) || in(0x2E80, 0x2FFF) || in(0x3000, 0x9FFF) || in(0xA960, 0xA97F) || in(0xAC00, 0xD7FF) || in(0xF900, 0xFAFF) ||
+        in(0xFE10, 0xFE1F) || in(0xFE30, 0xFE4F) || in(0xFF01, 0xFF60) || in(0xFFE0, 0xFFE6) || in(0x1F000, 0x1FAFF) || in(0x20000, 0x3FFFF))
+        return false;
+    return true;
+}
+
 } // namespace
 
 int nextCharacter(const QString& s, int i)
@@ -352,7 +366,8 @@ std::unique_ptr<TextLayoutInfo> layoutText(const img::TextContent& t)
                 double x = 0;
                 switch (align) {
                 case img::TextContent::Align::Left: x = left; break;
-                case img::TextContent::Align::Center: x = t.box ? left + (room - width) / 2 : -width / 2; break;
+                // Texte de point centré : la moitié du retrait de première ligne, comme dans un cadre (PhotoCraft #11111)
+                case img::TextContent::Align::Center: x = t.box ? left + (room - width) / 2 : ((qtLine == 0 ? t.indentFirst : 0) - width) / 2; break;
                 case img::TextContent::Align::Right: x = t.box ? t.boxW - t.indentRight - width : -width - t.indentRight; break;
                 }
                 TextLayoutInfo::Line l;
@@ -406,10 +421,14 @@ std::unique_ptr<TextLayoutInfo> layoutText(const img::TextContent& t)
                 const size_t firstCell = info->glyphs.size();
                 newColumn = false;
                 while (i < para.size() && para[i] != kForcedBreak) {
-                    const double advance = QFontMetricsF(info->spanAt(offset + i).font, device72()).height();
-                    if (t.box && y + advance > t.boxH && y > 0) break; // la colonne est pleine
+                    const Span& span = info->spanAt(offset + i);
                     const int next = nextCharacter(para, i);
-                    info->glyphs.push_back({QRectF(0, y, 0, advance), offset + i, next - i});
+                    // Romain tourné : le caractère couché le long de la colonne avance de sa largeur (PhotoCraft #16375)
+                    const bool turned = span.style.hasFeature(img::CharStyle::RotateRoman) && turnsInColumn(para.mid(i, next - i));
+                    const QFontMetricsF fm(span.font, device72());
+                    const double advance = turned ? fm.horizontalAdvance(para.mid(i, next - i)) : fm.height();
+                    if (t.box && y + advance > t.boxH && y > 0) break; // la colonne est pleine
+                    info->glyphs.push_back({QRectF(0, y, 0, advance), offset + i, next - i, turned});
                     for (; i < next - 1; ++i) l.carets.push_back(y); // au milieu d'un emoji : son début
                     y += advance;
                     ++i;
@@ -427,9 +446,12 @@ std::unique_ptr<TextLayoutInfo> layoutText(const img::TextContent& t)
                     newColumn = true; // une colonne de plus, même vide
                 }
                 // Alignement le long de la colonne : haut, centre, bas
+                // La première colonne d'un paragraphe descend du retrait de première ligne : tout en haut, la moitié au centre
+                // (PhotoCraft #11111)
+                const double first = l.start == offset ? t.indentFirst : 0;
                 const double room = t.box ? t.boxH : 0;
-                const double along = t.align == img::TextContent::Align::Left ? 0
-                                     : t.align == img::TextContent::Align::Center ? (t.box ? (room - y) / 2 : -y / 2)
+                const double along = t.align == img::TextContent::Align::Left ? first
+                                     : t.align == img::TextContent::Align::Center ? (room + first - y) / 2
                                                                                   : (t.box ? room - y : -y);
                 for (double& c : l.carets) c += along;
                 for (size_t g = firstCell; g < info->glyphs.size(); ++g) {
@@ -543,6 +565,19 @@ namespace {
 
 // Faux italique : les caractères penchés de 12° autour de leur ligne de base (PhotoCraft). L'oblique de Qt prendrait
 // l'italique de la famille quand elle en a un
+// Place d'un caractère vertical : centré dans sa case, ou couché (tourné d'un quart de tour vers la droite) le long de
+// la colonne, centré sur son axe
+QTransform verticalPlacement(const TextLayoutInfo::Glyph& g, const QFontMetricsF& fm, const QString& ch)
+{
+    const double advance = fm.horizontalAdvance(ch);
+    if (!g.turned) return QTransform::fromTranslate(g.cell.center().x() - advance / 2, g.cell.top() + fm.ascent());
+    QTransform t;
+    t.translate(g.cell.center().x(), g.cell.center().y());
+    t.rotate(90);
+    t.translate(-advance / 2, (fm.ascent() - fm.descent()) / 2);
+    return t;
+}
+
 QTransform slantOf(const img::CharStyle& t) { return t.has(img::TextContent::FauxItalic) ? QTransform(1, 0, -std::tan(12 * M_PI / 180), 1, 0, 0) : QTransform(); }
 
 // Police d'emoji en images (sans contours). Lui demander un contour laisse un glyphe vide dans le cache de Qt, qui ne
@@ -612,7 +647,7 @@ void forEachGlyph(const TextLayoutInfo& info, const std::function<void(const QPa
         const QString ch = info.text.mid(g.start, g.length);
         QPainterPath p;
         p.addText(QPointF(), s.font, ch);
-        if (!p.isEmpty()) fn((slantOf(s.style) * QTransform::fromTranslate(g.cell.center().x() - fm.horizontalAdvance(ch) / 2, g.cell.top() + fm.ascent())).map(p), s);
+        if (!p.isEmpty()) fn((slantOf(s.style) * verticalPlacement(g, fm, ch)).map(p), s);
     }
 }
 
@@ -736,7 +771,7 @@ void paintText(QPainter& painter, const img::TextContent& t, const TextLayoutInf
         painter.save();
         painter.setPen(colorOf(s.style));
         painter.setFont(s.font);
-        painter.translate(g.cell.center().x() - fm.horizontalAdvance(ch) / 2, g.cell.top() + fm.ascent());
+        painter.setTransform(verticalPlacement(g, fm, ch), true);
         painter.setTransform(slantOf(s.style), true);
         painter.drawText(QPointF(0, 0), ch);
         if (s.style.has(img::TextContent::FauxBold)) {
