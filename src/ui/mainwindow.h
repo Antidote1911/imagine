@@ -239,7 +239,11 @@ protected:
     void changeEvent(QEvent*) override;
     void showEvent(QShowEvent*) override;
     void dragEnterEvent(QDragEnterEvent*) override;
+    void dragMoveEvent(QDragMoveEvent*) override;
     void dropEvent(QDropEvent*) override;
+    // Calques glissés depuis le panneau Calques : le document sous pos (sa vue, ou son onglet) s'il n'est pas celui
+    // des calques (PhotoCraft : ils y sont copiés)
+    Session* layerDropTarget(QPoint pos) const;
 
 private:
     struct Handler {

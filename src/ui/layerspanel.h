@@ -129,6 +129,9 @@ private:
     QSpinBox* opacity_;
     QSpinBox* fill_ = nullptr; // opacité de fond
     QListWidget* list_;
+public:
+    static constexpr const char* kLayersMime = "application/x-imagine-layers"; // calques glissés hors du panneau
+private:
     QWidget *header_, *footer_, *filterRow_;
     QTimer* opacityCommit_;
     QTimer* fillCommit_ = nullptr; // valide le réglage d'opacité une fois qu'il ne bouge plus
