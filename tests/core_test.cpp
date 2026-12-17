@@ -25,6 +25,7 @@
 #include "core/pdfwriter.h"
 #include "core/layercomps.h"
 #include "core/actions.h"
+#include "core/swatchfile.h"
 #include <chrono>
 #include <set>
 #include <filesystem>
@@ -14312,6 +14313,254 @@ void testPhotomerge()
     CHECK(r.aligned && r.doc && r.doc->color.format.mode == img::ColorMode::Rgb);
 }
 
+// ---------------------------------------------------------------- fichiers de nuancier (palette/tests.rs de craft-libs)
+
+static std::array<int, 3> rgb8Of(const SwatchColor& c)
+{
+    const auto v = c.toSrgb();
+    return {int(std::lround(v[0] * 255)), int(std::lround(v[1] * 255)), int(std::lround(v[2] * 255))};
+}
+
+static bool sameSwatchColor(const SwatchColor& a, const SwatchColor& b)
+{
+    if (a.model != b.model) return false;
+    if (a.model == SwatchColor::Model::Book) return a == b;
+    const int n = a.model == SwatchColor::Model::Cmyk ? 4 : a.model == SwatchColor::Model::Gray ? 1 : 3;
+    for (int i = 0; i < n; ++i)
+        if (std::abs(a.v[i] - b.v[i]) >= 1e-3f) return false;
+    return true;
+}
+
+static std::vector<uint8_t> u16be(uint16_t v) { return {uint8_t(v >> 8), uint8_t(v)}; }
+
+// Un .aco avec des nuances RVB, TSL, CMJN, Lab, gris et de nuancier fait l'aller-retour, chaque couleur dans son modèle
+static void testSwatchAcoRoundTrip()
+{
+    const std::vector<std::pair<std::string, SwatchColor>> colors = {
+        {"Red", SwatchColor::rgb(1, 0, 0.25f)},          {"Hue", SwatchColor::hsb(120, 0.5f, 0.75f)},
+        {"Cyan ink", SwatchColor::cmyk(1, 0, 0.25f, 0.1f)}, {"Lab", SwatchColor::lab(53, -80, 67.5f)},
+        {"Gray", SwatchColor::gray(0.4f)},                {"Book 日本", SwatchColor::book(3, {1, 2, 3, 4})},
+    };
+    SwatchGroup all{"All", {}};
+    for (const auto& [n, c] : colors) all.entries.push_back(SwatchEntry::make(n, c));
+    const auto w = writeSwatches({all}, SwatchFormat::Aco);
+    CHECK(!w.error && w.report.notes.empty());
+    const auto r = readSwatches(w.bytes, "Brand.aco");
+    CHECK(!r.error);
+    CHECK((r.report.notes == std::vector<SwatchNote>{{SwatchNote::Kind::BookColors, 1}}));
+    CHECK(r.groups.size() == 1 && r.groups[0].name == "Brand" && r.groups[0].entries.size() == colors.size());
+    for (size_t i = 0; i < colors.size() && i < r.groups[0].entries.size(); ++i) {
+        CHECK(r.groups[0].entries[i].name == colors[i].first);
+        CHECK(sameSwatchColor(colors[i].second, *r.groups[0].entries[i].colorOf()));
+    }
+    // Une section version 1 d'abord, puis la version 2 avec les noms
+    CHECK(w.bytes.size() > 4 && w.bytes[0] == 0 && w.bytes[1] == 1 && w.bytes[2] == 0 && w.bytes[3] == 6);
+    const uint8_t v2[4] = {0, 2, 0, 6};
+    CHECK(std::search(w.bytes.begin(), w.bytes.end(), v2, v2 + 4) != w.bytes.end());
+    // Un .aco de version 1 seule : nuances sans nom, « Nuancier N »
+    std::vector<uint8_t> v1(w.bytes.begin(), w.bytes.begin() + 4 + 6 * 10);
+    const auto r1 = readSwatches(v1, "x.aco");
+    CHECK(!r1.error && r1.groups[0].entries.size() == 6 && r1.groups[0].entries[1].name == "Nuancier 2");
+    // Tronqué
+    std::vector<uint8_t> cut(w.bytes.begin(), w.bytes.begin() + 20);
+    const auto rc = readSwatches(cut, "x.aco");
+    CHECK(rc.error && rc.error->kind == SwatchError::Kind::Malformed && rc.error->format == SwatchFormat::Aco);
+}
+
+// .ase garde les groupes et les tons directs ; .aco les aplatit et le dit
+static void testSwatchAseGroups()
+{
+    SwatchEntry spot = SwatchEntry::make("Spot Orange", SwatchColor::cmyk(0, 0.5f, 1, 0));
+    spot.kind = SwatchKind::Spot;
+    const std::vector<SwatchGroup> groups = {
+        {"Brand", {SwatchEntry::make("Blue", SwatchColor::rgb(0, 0, 1)), spot}},
+        {"Greys", {SwatchEntry::make("Mid", SwatchColor::gray(0.5f))}},
+    };
+    const auto ase = writeSwatches(groups, SwatchFormat::Ase);
+    CHECK(!ase.error && ase.report.notes.empty());
+    const auto back = readSwatches(ase.bytes, "x.ase");
+    CHECK(!back.error && back.groups.size() == 2);
+    if (back.groups.size() == 2) {
+        CHECK(back.groups[0].name == "Brand" && back.groups[1].name == "Greys");
+        CHECK(back.groups[0].entries[1].kind == SwatchKind::Spot);
+        CHECK(sameSwatchColor(*back.groups[0].entries[1].colorOf(), *groups[0].entries[1].colorOf()));
+        CHECK(sameSwatchColor(*back.groups[1].entries[0].colorOf(), SwatchColor::gray(0.5f)));
+    }
+
+    // Une couleur d'un modèle non lu est sautée et comptée
+    std::vector<uint8_t> unknown = u16be(4);
+    for (char16_t c : u"Odd") {
+        const auto u = u16be(c);
+        unknown.insert(unknown.end(), u.begin(), u.end());
+    }
+    unknown.insert(unknown.end(), {0, 0, 'X', 'Y', 'Z', ' '});
+    unknown.insert(unknown.end(), 12, 0);
+    unknown.insert(unknown.end(), {0, 2});
+    std::vector<uint8_t> file = ase.bytes;
+    const auto kind = u16be(0x0001);
+    file.insert(file.end(), kind.begin(), kind.end());
+    const uint32_t len = static_cast<uint32_t>(unknown.size());
+    file.insert(file.end(), {uint8_t(len >> 24), uint8_t(len >> 16), uint8_t(len >> 8), uint8_t(len)});
+    file.insert(file.end(), unknown.begin(), unknown.end());
+    ++file[11]; // un bloc de plus
+    const auto skipped = readSwatches(file, "x.ase");
+    CHECK((!skipped.error && skipped.report.notes == std::vector<SwatchNote>{{SwatchNote::Kind::Skipped, 1}}));
+    CHECK(countSwatches(skipped.groups) == 3);
+    // La couleur sautée ne laisse pas de groupe hors groupe vide
+    CHECK(skipped.groups.size() == 2);
+    // Une couleur hors groupe donne un groupe au nom du fichier, en tête
+    std::vector<uint8_t> loose = ase.bytes;
+    const std::vector<uint8_t> blue(ase.bytes.begin() + 12 + 6 + 14, ase.bytes.begin() + 12 + 6 + 14 + 6 + 30);
+    loose.insert(loose.end(), blue.begin(), blue.end());
+    ++loose[11];
+    const auto rl = readSwatches(loose, "Loose.ase");
+    CHECK(!rl.error && rl.groups.size() == 3 && rl.groups[0].name == "Loose" && rl.groups[0].entries.size() == 1);
+
+    const auto aco = writeSwatches(groups, SwatchFormat::Aco);
+    CHECK((aco.report.notes == std::vector<SwatchNote>{{SwatchNote::Kind::GroupsFlattened, 0}, {SwatchNote::Kind::KindsDropped, 1}}));
+    const auto flat = readSwatches(aco.bytes, "x.aco");
+    CHECK(flat.groups.size() == 1 && flat.groups[0].entries.size() == 3);
+
+    // Signature absente, version inconnue
+    std::vector<uint8_t> bad = ase.bytes;
+    bad[5] = 9;
+    const auto rb = readSwatches(bad, "x.ase");
+    CHECK(rb.error && rb.error->kind == SwatchError::Kind::Malformed);
+}
+
+// Chaque format laisse de côté les nuances sans couleur et les compte une fois, après ses autres notes ; couleurs,
+// teintes et Repérage sont écrits. Un nuancier de dégradés, motifs et Sans seuls est vide.
+static void testSwatchPaintsSkipped()
+{
+    SwatchEntry registration = SwatchEntry::make("Registration", SwatchColor::cmyk(1, 1, 1, 1));
+    registration.kind = SwatchKind::Registration;
+    CHECK(registration.isReserved());
+    const std::vector<SwatchEntry> paints = {SwatchEntry::withPaint("Sky", SwatchPaint::Gradient), SwatchEntry::withPaint("Dots", SwatchPaint::Pattern),
+                                             SwatchEntry::withPaint("None", SwatchPaint::None)};
+    SwatchEntry pink = SwatchEntry::make("Pink", SwatchColor::rgb(1, 0.5f, 0.5f));
+    pink.paint = SwatchPaint::Tint;
+    pink.tintBase = "Red";
+    pink.tint = 0.5f;
+    std::vector<SwatchEntry> entries = {SwatchEntry::make("Red", SwatchColor::rgb(1, 0, 0)), pink, registration};
+    entries.insert(entries.end(), paints.begin(), paints.end());
+    const std::vector<SwatchGroup> groups = {{"All", entries}};
+    for (SwatchFormat f : kSwatchFormats) {
+        const auto w = writeSwatches(groups, f);
+        CHECK(!w.error);
+        CHECK(std::count_if(w.report.notes.begin(), w.report.notes.end(), [](const SwatchNote& n) { return n.kind == SwatchNote::Kind::PaintsSkipped; }) == 1);
+        CHECK(!w.report.notes.empty() && w.report.notes.back() == (SwatchNote{SwatchNote::Kind::PaintsSkipped, 3}));
+        if (swatchCanRead(f)) {
+            const auto r = readSwatches(w.bytes, std::string("x.") + swatchExtension(f));
+            CHECK(!r.error && countSwatches(r.groups) == 3);
+        }
+        const auto empty = writeSwatches({{"Paints", paints}}, f);
+        CHECK(empty.error && empty.error->kind == SwatchError::Kind::Empty);
+    }
+}
+
+// .act : 772 octets, nombre de couleurs et indice transparent ; 256 couleurs au plus ; RVB 8 bits seulement
+static void testSwatchAct()
+{
+    SwatchEntry spot = SwatchEntry::make("Ink", SwatchColor::cmyk(0, 0, 0, 1));
+    spot.kind = SwatchKind::Spot;
+    const std::vector<SwatchGroup> groups = {{"A", {SwatchEntry::make("Red", SwatchColor::rgb(1, 0, 0)), spot}},
+                                             {"B", {SwatchEntry::make("Book", SwatchColor::book(3, {1, 2, 3, 4})),
+                                                    SwatchEntry::make("Teal", SwatchColor::hsb(180, 1, 0.5f))}}};
+    const auto w = writeSwatches(groups, SwatchFormat::Act);
+    CHECK(!w.error && w.bytes.size() == 772);
+    CHECK((w.report.notes == std::vector<SwatchNote>{{SwatchNote::Kind::GroupsFlattened, 0}, {SwatchNote::Kind::BookColors, 1},
+                                                     {SwatchNote::Kind::ConvertedToRgb, 1}, {SwatchNote::Kind::KindsDropped, 1}}));
+    CHECK(w.bytes[768] == 0 && w.bytes[769] == 3 && w.bytes[770] == 0xFF && w.bytes[771] == 0xFF);
+    CHECK(w.bytes[0] == 255 && w.bytes[1] == 0 && w.bytes[6] == 0 && w.bytes[7] == 128 && w.bytes[8] == 128);
+    const auto r = readSwatches(w.bytes, "Web.act");
+    CHECK(!r.error && r.report.notes.empty() && r.groups.size() == 1 && r.groups[0].name == "Web" && r.groups[0].entries.size() == 3);
+    CHECK(r.groups[0].entries[2].name == "Nuancier 3");
+    // Indice transparent : signalé, numéroté à partir de 1
+    std::vector<uint8_t> t = w.bytes;
+    t[771] = 1, t[770] = 0;
+    CHECK((readSwatches(t, "x.act").report.notes == std::vector<SwatchNote>{{SwatchNote::Kind::TransparentKept, 2}}));
+    // 768 octets : 256 couleurs
+    std::vector<uint8_t> bare(w.bytes.begin(), w.bytes.begin() + 768);
+    CHECK(readSwatches(bare, "x.act").groups[0].entries.size() == 256);
+    // Plus de 256 couleurs : coupées
+    SwatchGroup many{"M", {}};
+    for (int i = 0; i < 300; ++i) many.entries.push_back(SwatchEntry::make("c", SwatchColor::rgb(0, 0, 0)));
+    CHECK((writeSwatches({many}, SwatchFormat::Act).report.notes == std::vector<SwatchNote>{{SwatchNote::Kind::Truncated, 44}}));
+}
+
+// .gpl : groupes en « # Group: », RVB 8 bits nommé ; .css en propriétés numérotées
+static void testSwatchGplCss()
+{
+    SwatchEntry spot = SwatchEntry::make("Spot Blue", SwatchColor::rgb(0, 0, 1));
+    spot.kind = SwatchKind::Spot;
+    const std::vector<SwatchGroup> groups = {{"Brand", {SwatchEntry::make("Brand Blue", SwatchColor::rgb(62 / 255.f, 99 / 255.f, 221 / 255.f)), spot}},
+                                             {"Ink", {SwatchEntry::make("brand-blue", SwatchColor::gray(1))}}};
+    const auto gpl = writeSwatches(groups, SwatchFormat::Gpl);
+    const std::string text(gpl.bytes.begin(), gpl.bytes.end());
+    CHECK(text == "GIMP Palette\nName: Brand\nColumns: 0\n#\n# Group: Brand\n 62  99 221\tBrand Blue\n  0   0 255\tSpot Blue\n# Group: Ink\n  0   0   0\tbrand-blue\n");
+    CHECK((gpl.report.notes == std::vector<SwatchNote>{{SwatchNote::Kind::ConvertedToRgb, 1}, {SwatchNote::Kind::KindsDropped, 1}}));
+    const auto r = readSwatches(gpl.bytes, "p.gpl");
+    CHECK(!r.error && r.groups.size() == 2 && r.groups[1].name == "Ink" && r.groups[0].entries[0].name == "Brand Blue");
+    // Sans groupe : un groupe au nom du fichier ; BOM, lignes invalides ignorées, nom vide numéroté
+    const std::string plain = "\xEF\xBB\xBFGIMP Palette\nName: x\n# commentaire\n255 0 0 Rouge vif\n1 2\n300 0 0 Trop\n0 0 255\n";
+    const auto rp = readSwatches(std::vector<uint8_t>(plain.begin(), plain.end()), "Mes couleurs.gpl");
+    CHECK(!rp.error && rp.groups.size() == 1 && rp.groups[0].name == "Mes couleurs" && rp.groups[0].entries.size() == 2);
+    CHECK(rp.groups[0].entries[0].name == "Rouge vif" && rp.groups[0].entries[1].name == "Nuancier 2");
+
+    const auto css = writeSwatches(groups, SwatchFormat::Css);
+    const std::string c(css.bytes.begin(), css.bytes.end());
+    CHECK(c == ":root {\n  /* Brand */\n  --brand-blue: #3e63dd;\n  --spot-blue: #0000ff; /* spot */\n  /* Ink */\n  --brand-blue-2: #000000;\n}\n");
+    const auto rc = readSwatches(css.bytes, "x.css");
+    CHECK(rc.error && rc.error->kind == SwatchError::Kind::CannotRead);
+}
+
+// Reconnaissance du format : contenu d'abord, puis nom, puis longueur d'un .act
+static void testSwatchSniff()
+{
+    CHECK(swatchFormatFromName("dir/Brand.ASE") == SwatchFormat::Ase && !swatchFormatFromName("x.txt") && !swatchFormatFromName("aco"));
+    CHECK(!swatchCanRead(SwatchFormat::Css) && swatchCanRead(SwatchFormat::Act));
+    const auto aco = writeSwatches({{"G", {SwatchEntry::make("A", SwatchColor::rgb(1, 0, 0))}}}, SwatchFormat::Aco).bytes;
+    CHECK(sniffSwatchFormat(aco, "x.bin") == SwatchFormat::Aco);
+    CHECK(sniffSwatchFormat(aco, "x.act") == SwatchFormat::Aco); // pas la longueur d'un .act
+    const std::string gpl = "  GIMP Palette\n";
+    CHECK(sniffSwatchFormat(std::vector<uint8_t>(gpl.begin(), gpl.end()), "x.aco") == SwatchFormat::Gpl);
+    // Un .act dont la première couleur est « 0, 1, x » : .act par son nom, et par sa longueur sans nom
+    std::vector<uint8_t> act(772, 0);
+    act[1] = 1, act[2] = 5, act[769] = 3, act[770] = act[771] = 0xFF;
+    CHECK(sniffSwatchFormat(act, "x.act") == SwatchFormat::Act);
+    CHECK(sniffSwatchFormat(act, "x") == SwatchFormat::Act);
+    CHECK(!sniffSwatchFormat({1, 2, 3}, "x"));
+    const auto r = readSwatches({1, 2, 3}, "x");
+    CHECK(r.error && r.error->kind == SwatchError::Kind::UnknownFormat && !swatchErrorText(*r.error).empty());
+}
+
+// Affichage : RVB, TSL, gris, Lab D50, encres
+static void testSwatchToSrgb()
+{
+    const auto near = [](std::array<float, 3> a, std::array<float, 3> b) {
+        return std::abs(a[0] - b[0]) < 0.01f && std::abs(a[1] - b[1]) < 0.01f && std::abs(a[2] - b[2]) < 0.01f;
+    };
+    CHECK(near(SwatchColor::rgb(2, -1, 0.5f).toSrgb(), {1, 0, 0.5f}));
+    CHECK(near(SwatchColor::hsb(120, 1, 1).toSrgb(), {0, 1, 0}));
+    CHECK(near(SwatchColor::hsb(-60, 1, 1).toSrgb(), {1, 0, 1}));
+    CHECK(near(SwatchColor::gray(0.25f).toSrgb(), {0.75f, 0.75f, 0.75f}));
+    CHECK(near(SwatchColor::lab(100, 0, 0).toSrgb(), {1, 1, 1}));
+    CHECK(near(SwatchColor::book(3, {}).toSrgb(), {0, 0, 0}));
+    const auto k = SwatchColor::cmyk(0, 0, 0, 1).toSrgb();
+    CHECK(k[0] < 0.3f && k[1] < 0.3f && k[2] < 0.3f);
+}
+
+// Nuancier par défaut de PhotoCraft : 46 couleurs en cinq groupes
+static void testDefaultSwatches()
+{
+    const auto d = defaultSwatches();
+    CHECK(d.size() == 5 && countSwatches(d) == 46);
+    CHECK(d[0].entries.front().name == "Noir" && d[0].entries.back().name == "Blanc" && d[0].entries[1].name == "Gris 90 %");
+    CHECK(d[1].entries[1].name == "Jaune RVB" && d[1].entries[1].color == SwatchColor::rgb(1, 1, 0));
+    CHECK(d[2].entries[0].name == "Rouge pastel" && d[3].entries[0].name == "Rouge" && d[4].entries[3].name == "Jaune-vert foncé");
+    CHECK(rgb8Of(d[3].entries[7].color) == (std::array<int, 3>{40, 100, 230}));
+}
+
 int main()
 {
     testArtboardSelectionRules();
@@ -14372,6 +14621,14 @@ int main()
     testLayerStyleMeasures();
     testStyleTiles();
     testActionsModel();
+    testSwatchAcoRoundTrip();
+    testSwatchAseGroups();
+    testSwatchPaintsSkipped();
+    testSwatchAct();
+    testSwatchGplCss();
+    testSwatchSniff();
+    testSwatchToSrgb();
+    testDefaultSwatches();
     testStyleLayers();
     testPatternPhase();
     testPatternOverlaySampling();
