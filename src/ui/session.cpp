@@ -4468,7 +4468,9 @@ void Session::deleteMask()
 {
     img::Layer* layer = doc_.activeLayer();
     if (!layer || !layer->mask) return;
+    const auto anchor = img::patternAnchor(*layer, doc_.bounds());
     layer->mask.reset();
+    img::keepPatternTiles(*layer, anchor, doc_.bounds());
     editingMask_ = false;
     emit layersChanged();
     emit pixelsChanged(docRect());
@@ -4561,7 +4563,9 @@ void Session::setMaskEnabled(bool on)
 {
     img::Layer* layer = doc_.activeLayer();
     if (!layer || !layer->mask || layer->mask->enabled == on) return;
+    const auto anchor = img::patternAnchor(*layer, doc_.bounds());
     layer->mask->enabled = on;
+    img::keepPatternTiles(*layer, anchor, doc_.bounds());
     emit layersChanged();
     emit pixelsChanged(docRect());
     commit(on ? tr("Activer le masque de fusion") : tr("Désactiver le masque de fusion"));

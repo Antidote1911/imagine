@@ -2893,13 +2893,27 @@ bool runPatternFill(QWidget* parent, Session* session, int index, const QString&
     const auto update = [=] {
         state->scale = scale->value() / 100.0f;
         state->patternAngle = static_cast<float>(angle->value());
-        state->align = link->isChecked();
+        // « Lier au calque » change le coin des carreaux, pas leur place (PhotoCraft #19912)
+        if (state->align != link->isChecked()) {
+            img::Layer l = session->doc().layer(index);
+            l.fill = std::make_shared<const img::FillContent>(*state);
+            const auto anchor = img::patternAnchor(l, session->doc().bounds());
+            state->align = link->isChecked();
+            l.fill = std::make_shared<const img::FillContent>(*state);
+            img::keepPatternTiles(l, anchor, session->doc().bounds());
+            *state = *l.fill;
+        }
         session->setLayerFill(index, *state);
     };
     QObject::connect(angle, &QDoubleSpinBox::valueChanged, &dlg, update);
     QObject::connect(link, &QCheckBox::toggled, &dlg, update);
     QObject::connect(snap, &QPushButton::clicked, &dlg, [=] {
-        state->patternX = state->patternY = 0;
+        // Les carreaux partent de l'origine du document (PhotoCraft : phase relative à l'origine)
+        img::Layer l = session->doc().layer(index);
+        l.fill = std::make_shared<const img::FillContent>(*state);
+        const auto anchor = img::patternAnchor(l, session->doc().bounds()).value_or(std::array<int, 2>{0, 0});
+        state->patternX = static_cast<float>(-anchor[0]);
+        state->patternY = static_cast<float>(-anchor[1]);
         update();
     });
     QObject::connect(picker, &PatternPicker::chosen, &dlg, [=](const img::Pattern& p) {

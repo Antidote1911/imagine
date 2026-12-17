@@ -554,7 +554,11 @@ float gradientPosition(GradientType type, PointF p0, PointF p1, float x, float y
     case GradientType::Reflected: t = std::fabs(along) / len; break;
     case GradientType::Diamond: t = (std::fabs(along) + std::fabs(across)) / len; break;
     case GradientType::Angle: {
-        t = std::atan2(across, along) / 6.2831853f;
+        // Sans normaliser : un point juste sur le rayon de départ donne zéro en travers et prend la couleur de
+        // départ, comme Photoshop (PhotoCraft #13061)
+        const float a = px * dx + py * dy, c = -px * dy + py * dx;
+        if (c == 0 && a >= 0) return 0;
+        t = std::atan2(c, a) / 6.2831853f;
         t -= std::floor(t);
         break;
     }
@@ -564,6 +568,12 @@ float gradientPosition(GradientType type, PointF p0, PointF p1, float x, float y
 
 Rect fillGradient(Plane& layer, Rect area, PointF p0, PointF p1, const GradientOptions& o, const Mask& selection)
 {
+    // Angulaire : les points du tracé passent au centre de leur pixel, et la couture tombe sur la rangée de Photoshop
+    // dans les deux sens (PhotoCraft #13061 ; les autres formes n'ont pas été mesurées)
+    if (o.type == GradientType::Angle) {
+        p0 = {std::floor(p0.x) + 0.5f, std::floor(p0.y) + 0.5f};
+        p1 = {std::floor(p1.x) + 0.5f, std::floor(p1.y) + 0.5f};
+    }
     // Lu un pixel en haut à gauche du centre de chaque pixel, comme PhotoCraft (paint_gradient)
     const Rgba8 a = o.reverse ? o.to : o.from, b = o.reverse ? o.from : o.to;
     if (const std::shared_ptr<const DocumentColor> c = layer.pixels.color()) {

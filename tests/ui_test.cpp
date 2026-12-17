@@ -686,8 +686,9 @@ private slots:
         drag(at(100, 150), at(300, 150));
         QCOMPARE(s->render().pixelColor(50, 250), QColor(Qt::black));
         QCOMPARE(s->render().pixelColor(350, 250), white);
+        // Méthode Lisse par défaut : 99 au milieu (mesure de PhotoCraft), tramage compris
         const int mid = s->render().pixelColor(200, 250).red();
-        QVERIFY(mid > 120 && mid < 136);
+        QVERIFY(mid > 92 && mid < 106);
         QCOMPARE(QString::fromStdString(s->history().label(s->history().index())), QStringLiteral("Dégradé"));
         // Un clic sans tracé ne fait rien
         const int after = s->history().count();
@@ -2210,6 +2211,17 @@ private slots:
         QVERIFY(std::all_of(opaque.begin(), opaque.end(), [](const auto& st) { return st.second[3] == 1.0f; }));
         w.tools().gradient.transparency = true;
         QCOMPARE(w.tools().gradientStops().back().second[3], 0.0f);
+        // Méthode (#12004) : Lisse par défaut, après Transparence ; Bandes garde chaque couleur jusqu'à l'arrêt suivant
+        auto* method = w.findChild<QComboBox*>(QStringLiteral("gradientMethod"));
+        QVERIFY(method);
+        QCOMPARE(method->currentText(), QStringLiteral("Lisse"));
+        QCOMPARE(method->count(), 5);
+        method->setCurrentIndex(method->findText(QStringLiteral("Bandes")));
+        QCOMPARE(w.tools().gradient.method, img::GradientMethod::Stripes);
+        panel->choose(0, 2);
+        QCOMPARE(img::sampleGradient(w.tools().gradientStops(), 0.9f)[0], 0.0f);
+        method->setCurrentIndex(method->findText(QStringLiteral("Lisse")));
+        QCOMPARE(w.tools().gradient.method, img::GradientMethod::Smooth);
     }
 
     void patterns()

@@ -38,7 +38,8 @@ Rgb fromOklab(const Rgb& p)
 Rgb intoSpace(GradientMethod m, const Rgb& c)
 {
     switch (m) {
-    case GradientMethod::Classic: return c;
+    case GradientMethod::Classic:
+    case GradientMethod::Stripes: return c;
     case GradientMethod::Linear: return {lin(c[0]), lin(c[1]), lin(c[2])};
     default: return toOklab(c);
     }
@@ -47,7 +48,8 @@ Rgb intoSpace(GradientMethod m, const Rgb& c)
 Rgb outOfSpace(GradientMethod m, const Rgb& p)
 {
     switch (m) {
-    case GradientMethod::Classic: return {std::clamp(p[0], 0.0f, 1.0f), std::clamp(p[1], 0.0f, 1.0f), std::clamp(p[2], 0.0f, 1.0f)};
+    case GradientMethod::Classic:
+    case GradientMethod::Stripes: return {std::clamp(p[0], 0.0f, 1.0f), std::clamp(p[1], 0.0f, 1.0f), std::clamp(p[2], 0.0f, 1.0f)};
     case GradientMethod::Linear: return {enc(p[0]), enc(p[1]), enc(p[2])};
     default: return fromOklab(p);
     }
@@ -121,12 +123,14 @@ bool plain(const std::vector<float>& mids)
 
 constexpr int kSamples = 96;
 
+
 } // namespace
 
 std::vector<std::pair<float, std::array<float, 3>>> bakeGradientColors(std::vector<std::pair<float, std::array<float, 3>>> stops,
                                                                       const std::vector<float>& midpoints, float smoothness,
                                                                       GradientMethod method)
 {
+    if (method == GradientMethod::Stripes) return stripeStops(std::move(stops));
     smoothness = std::isfinite(smoothness) ? std::clamp(smoothness, 0.0f, 1.0f) : 0.0f;
     if (stops.size() < 2 || (smoothness <= 0 && method == GradientMethod::Classic && plain(midpoints))) return stops;
     std::stable_sort(stops.begin(), stops.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
@@ -145,6 +149,7 @@ std::vector<std::pair<float, std::array<float, 3>>> bakeGradientColors(std::vect
 std::vector<std::pair<float, float>> bakeGradientOpacity(std::vector<std::pair<float, float>> stops, const std::vector<float>& midpoints,
                                                         float smoothness, GradientMethod method)
 {
+    if (method == GradientMethod::Stripes) return stripeStops(std::move(stops));
     // Lisse garde ici la courbe de Classique (PhotoCraft ne l'a mesurée que dans l'outil Dégradé)
     if (method == GradientMethod::Smooth) method = GradientMethod::Classic;
     smoothness = std::isfinite(smoothness) ? std::clamp(smoothness, 0.0f, 1.0f) : 0.0f;

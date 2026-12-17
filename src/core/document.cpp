@@ -1982,6 +1982,24 @@ Layer& Document::tagged(Layer& l) const
     return l;
 }
 
+std::optional<std::array<int, 2>> patternAnchor(const Layer& l, Rect canvas)
+{
+    if (!l.fill || l.fill->kind != FillContent::Kind::Pattern) return std::nullopt;
+    if (!l.fill->align) return std::array<int, 2>{0, 0};
+    const Rect f = fillFrame(l, canvas);
+    return std::array<int, 2>{f.x, f.y};
+}
+
+void keepPatternTiles(Layer& l, std::optional<std::array<int, 2>> before, Rect canvas)
+{
+    const auto after = patternAnchor(l, canvas);
+    if (!before || !after || *before == *after) return;
+    FillContent f = *l.fill;
+    f.patternX = static_cast<float>(static_cast<double>(f.patternX) + (*before)[0] - (*after)[0]);
+    f.patternY = static_cast<float>(static_cast<double>(f.patternY) + (*before)[1] - (*after)[1]);
+    l.fill = std::make_shared<const FillContent>(std::move(f));
+}
+
 Rect fillFrame(const Layer& l, Rect canvas)
 {
     // « Aligner sur le calque » : la zone que montre un masque qui cache tout le reste (PhotoCraft, fill_frame)

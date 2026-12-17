@@ -155,6 +155,7 @@ template<typename F> void eachOption(ToolState& t, F&& f)
     OPTION("gradientReverse", t.gradient.reverse);
     OPTION("gradientDither", t.gradient.dither);
     OPTION("gradientTransparency", t.gradient.transparency);
+    OPTION("gradientMethod", t.gradient.method, img::GradientMethod::Perceptual, img::GradientMethod::Stripes);
     OPTION("gradientOpacity", t.gradient.opacity, 1, 100);
     mode(QStringLiteral("gradientMode"), t.gradient.mode);
     // Pinceau mélangeur et Pinceau d'historique artistique

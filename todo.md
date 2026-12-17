@@ -587,13 +587,13 @@ Fait :
 - [ ] Remplir : contenu « Historique » présent mais grisé ; « Script » du motif grisé ; avec « Contenu pris en compte »,
       pas de rotation, d'échelle ni de symétrie des sources
 - [x] Dégradé : sélecteur de dégradés prédéfinis dans la barre d'options, arrêts de couleur et d'opacité,
-      « Transparence »
+      « Transparence », « Méthode » (Perceptuelle, Linéaire, Classique, Lisse, Bandes ; Lisse par défaut, cuite à
+      Lissage 100 % comme le tracé de PhotoCraft)
 - [x] Éditeur de dégradé (clic sur l'aperçu de l'outil Dégradé, de la Courbe de transfert, du remplissage en
       dégradé et de l'incrustation de dégradé) : paramètres prédéfinis, nom, lissage, arrêts de couleur et
       d'opacité, milieux, groupe Arrêts ; méthodes Perceptive, Linéaire, Classique et Lisse (cuisson de PhotoCraft)
 - [ ] Éditeur de dégradé : type Bruit, Nouveau (dégradés de l'utilisateur), Importer et Exporter (.grd) grisés ;
-      lissage à 0 % par défaut, comme PhotoCraft (Photoshop ouvre ses dégradés à 100 %) ; la barre d'options de
-      l'outil Dégradé n'a pas la liste Méthode (l'outil peint en Classique) ; dans la Courbe de transfert et les
+      lissage à 0 % par défaut, comme PhotoCraft (Photoshop ouvre ses dégradés à 100 %) ; dans la Courbe de transfert et les
       calques de remplissage, premier plan et arrière-plan deviennent des couleurs fixes ; pas de dégradé
       modifiable après coup sur le document
 - [ ] Pot de peinture : la région est cherchée sur tout le document en mémoire
@@ -2056,11 +2056,15 @@ de pixels et Aperçu de la forme gardés sans ligne de menu). Reste à porter, p
       Variation de la Lueur interne en dégradé, curseur actif (#14925) ; Incrustation de motif non liée et droite lue aux
       indices de pixels, phase arrondie (#14961) ; contour d'un calque de remplissage arrêté à la zone de travail (#16209 ;
       pas encore pour un groupe qui contient un calque de remplissage) ; angle propre de 90° de l'Ombre interne (#15895)
-- [ ] Dégradé : menu Méthode (Perceptuelle, Linéaire, Classique, Lisse, Bandes) et case Transparence du Classique (#12004, #12009) ;
-      extrémités de même position (#19348) ; Angle accroché au centre des pixels (#13061) ; Classique dans la couche Gris (#17542) ;
-      niveaux de gris d'un masque selon la méthode (#17547, #17548, #18672, #18673) ; calque de remplissage Classique à Lissage 100
-      (#19911) ; motif d'un calque de remplissage créé avec une sélection calé sur l'origine (#19912) ; Gauche et Droite tournent le
-      dégradé dynamique (#18678) ; arrachage des points à 100 px
+- [x] Dégradé : menu Méthode (Perceptuelle, Linéaire, Classique, Lisse, Bandes ; #12004 ; Transparence reste visible, Imagine
+      n'ayant que le dégradé classique, #12009) ; Angulaire accroché au centre des pixels, couture de la couleur de départ (#13061) ;
+      Classique dans la couche Gris d'un document en niveaux de gris 8 ou 16 bits (#17542) ; motif d'un calque de remplissage calé
+      sur l'origine du document, carreaux gardés en place quand le masque s'en va ou que « Lier au calque » change (#19912).
+      Sans objet : extrémités de même position (#19348, tables des masques 32 bits ; Imagine tenait déjà les bouts) et Lissage
+      100 des calques de remplissage enregistrés (#19911, actions `.atn`)
+- [ ] Dégradé : niveaux de gris d'un masque selon la méthode (#17547, #17548, #18672, #18673, tables mesurées de PhotoCraft) ;
+      Gauche et Droite qui tournent le dégradé dynamique (#18678) et arrachage de ses points à 100 px (#17498) attendent le
+      dégradé dynamique
 - [ ] Gommes et peinture : Gomme magique (paires de couches à moitié, frange de lissage #18064 #11996, Alt + clic, clic hors
       sélection) ; Gomme d'arrière-plan, Rechercher les contours (#18062) ; gomme en Couleurs indexées à 50 % (#17683) ; pot de
       peinture et Fondu en Couleurs indexées ; Pinceau mélangeur humide (#11942), Charge et Débit 1-100 % (#11951) ; Forme

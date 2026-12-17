@@ -32,6 +32,12 @@ struct DocumentData; // psd/psddata.h
 // Cadre d'un calque de remplissage (le document, ou la zone que montre son masque avec « Aligner sur le
 // calque ») ; pixellisation : le calque devient un calque de pixels sur tout le document
 Rect fillFrame(const Layer& l, Rect canvas);
+// Calque de remplissage Motif : le coin d'où partent ses carreaux (celui du cadre avec « Lier au calque », sinon
+// l'origine du document) ; vide pour un autre calque
+std::optional<std::array<int, 2>> patternAnchor(const Layer& l, Rect canvas);
+// Après un changement du cadre sans déplacement (masque supprimé, désactivé ou réactivé, « Lier au calque »), la phase
+// passe de l'ancien coin before au nouveau : les carreaux restent en place (PhotoCraft #19912)
+void keepPatternTiles(Layer& l, std::optional<std::array<int, 2>> before, Rect canvas);
 void rasterizeFill(Layer& l, Rect canvas);
 // Le contenu d'un calque de remplissage sur r, en valeurs normalisées du document (couleurs, puis alpha droit)
 void fillNative(const Layer& l, Rect canvas, const DocumentColor& c, Rect r, float* out);

@@ -489,6 +489,7 @@ private:
     QComboBox* gradientMode_ = nullptr;
     QSpinBox* gradientOpacity_ = nullptr;
     QCheckBox* gradientTransparency_ = nullptr;
+    QComboBox* gradientMethod_ = nullptr;
     QCheckBox *gradientReverse_ = nullptr, *gradientDither_ = nullptr;
     QToolButton *zoomIn_ = nullptr, *zoomOut_ = nullptr;
     // Cases des outils Zoom et Main, avec le réglage de ToolState qu'elles suivent

@@ -3236,7 +3236,10 @@ void CanvasWidget::pointerRelease()
         o.type = g.type;
         o.from = session_->docColor(toRgba8(tools_->foreground));
         o.to = session_->docColor(toRgba8(tools_->background));
-        o.stops = tools_->gradientStops();
+        const img::PixelFormat& format = session_->doc().color.format;
+        const bool grayChannel = format.mode == img::ColorMode::Grayscale && (format.sample == img::SampleType::U8 || format.sample == img::SampleType::U16) &&
+                                 !session_->grayTarget() && !session_->inQuickMask();
+        o.stops = tools_->gradientStops(grayChannel);
         o.reverse = g.reverse;
         o.dither = g.dither;
         o.fill.opacity = static_cast<float>(g.opacity) / 100.0f;

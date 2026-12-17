@@ -41,6 +41,10 @@ using GradientStops = std::vector<std::pair<float, std::array<float, 4>>>;
 // method : la méthode d'interpolation (Classique, sans lissage ni milieux : les arrêts tels quels)
 GradientStops resolveGradient(const GradientPreset& g, std::array<float, 3> foreground, std::array<float, 3> background,
                               GradientMethod method = GradientMethod::Classic);
+// Dégradé de l'outil (cuit à Lissage 100 %) dans la couche Gris d'un document en niveaux de gris 8 ou 16 bits, arrêts
+// opaques en mode Normal (PhotoCraft #17542) : les couleurs deviennent d'abord des gris (Rec. 601, comme une couleur
+// peinte), puis Lisse et Perceptive suivent les courbes mesurées sur Photoshop entre ces gris
+GradientStops grayToolGradient(const GradientPreset& g, std::array<float, 3> foreground, std::array<float, 3> background, GradientMethod method);
 // Couleur du dégradé à la position t (0 à 1)
 std::array<float, 4> sampleGradient(const GradientStops& stops, float t);
 
