@@ -106,10 +106,10 @@ endif()
 add_library(imagine_core STATIC
     src/core/types.h
     src/core/psd/psd.h src/core/psd/psddata.h src/core/psd/psdmap.h src/core/psd/psdio.h src/core/psd/psdfile.h src/core/psd/descriptor.h
-    src/core/psd/psdstyle.h src/core/psd/psdpixels.h
+    src/core/psd/psdstyle.h src/core/psd/psdpixels.h src/core/psd/asl.h
     src/core/psd/psdfile.cpp src/core/psd/descriptor.cpp src/core/psd/psdstyle.cpp src/core/psd/psdadjust.cpp
     src/core/psd/psdvector.cpp src/core/psd/psdpixels.cpp src/core/psd/psdimport.cpp src/core/psd/psdexport.cpp
-    src/core/psd/psdextra.cpp src/core/psd/enginedata.cpp src/core/psd/psdtext.cpp src/core/psd/psdsmart.cpp src/core/psd/psdfilters.cpp
+    src/core/psd/psdextra.cpp src/core/psd/enginedata.cpp src/core/psd/psdtext.cpp src/core/psd/psdsmart.cpp src/core/psd/psdfilters.cpp src/core/psd/asl.cpp
     src/core/color.h src/core/color.cpp src/core/iccdata.h ${CMAKE_BINARY_DIR}/iccdata.cpp
     src/core/translate.h src/core/translate.cpp
     src/core/tilebuffer.h src/core/tilebuffer.cpp

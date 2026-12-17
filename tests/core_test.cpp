@@ -35,6 +35,7 @@
 #include "core/stack.h"
 #include "core/renderart.h"
 #include "core/stylepresets.h"
+#include "core/psd/asl.h"
 #include "core/align.h"
 #include "core/guides.h"
 #include "core/heal.h"
@@ -7488,6 +7489,144 @@ static void testStylePresets()
     CHECK(!decodeStylePreset(bytes.data(), 5));
 }
 
+// Bibliothèques de styles (.asl), d'après les tests de PhotoCraft (craft-psd asl.rs, photocraft-io asl_map.rs)
+static void testAsl()
+{
+    using namespace img::psd;
+    Pattern grid;
+    grid.name = "Grille";
+    grid.width = 4;
+    grid.height = 3;
+    for (int y = 0; y < 3; ++y)
+        for (int x = 0; x < 4; ++x) grid.rgba.insert(grid.rgba.end(), {static_cast<uint8_t>(x * 60), static_cast<uint8_t>(y * 80), 128, 255});
+    StylePreset gold;
+    gold.name = "Or";
+    for (FxKind k : {FxKind::DropShadow, FxKind::Stroke, FxKind::ColorOverlay}) gold.style.items.push_back(defaultEffect(k));
+    gold.style.items[0].distance = 7;
+    gold.style.items[1].size = 4;
+    gold.style.items[1].position = StrokePosition::Inside;
+    gold.style.items[2].blend = BlendMode::Multiply;
+    gold.style.items[2].color = {1, 0.5f, 0};
+    gold.blend = BlendMode::Screen;
+    gold.opacity = 204;
+    gold.fill = 64;
+    StylePreset textured;
+    textured.name = "Texturé";
+    Effect bevel = defaultEffect(FxKind::BevelEmboss);
+    bevel.texture = true;
+    bevel.pattern = grid;
+    bevel.patternScale = 0.5f;
+    Effect overlay = defaultEffect(FxKind::PatternOverlay);
+    overlay.pattern = grid;
+    overlay.patternScale = 2;
+    textured.style.items = {bevel, overlay};
+    StylePreset off = gold;
+    off.name = "or";
+    off.blend.reset();
+    off.opacity.reset();
+    off.fill.reset();
+    off.style.enabled = false;
+    const std::vector<StylePreset> styles{gold, textured, off, StylePreset{}};
+
+    const AslWrite w = writeAsl(styles);
+    CHECK(w.error.empty() && w.warnings.empty());
+    CHECK(w.bytes.size() > 12 && w.bytes.size() % 4 == 0 && std::memcmp(w.bytes.data(), "\0\x02" "8BSL\0\x03", 8) == 0);
+    const AslRead r = readAsl(w.bytes, "Mes styles");
+    CHECK(r.error.empty() && r.warnings.empty());
+    CHECK(r.group.name == "Mes styles" && r.group.items.size() == 4);
+    CHECK(r.patterns.size() == 1 && r.patterns[0].pattern.rgba == grid.rgba); // le motif n'est écrit qu'une fois
+    if (r.group.items.size() == 4) {
+        const StylePreset& a = r.group.items[0];
+        CHECK(a.name == "Or" && a.blend == BlendMode::Screen && a.opacity == 204 && a.fill == 64);
+        CHECK(a.style.items.size() == 3 && a.style.items[0].kind == FxKind::Stroke && a.style.items[0].size == 4 &&
+              a.style.items[0].position == StrokePosition::Inside);
+        // Options de fusion seulement si le style en porte
+        CHECK(!r.group.items[1].blend && !r.group.items[1].opacity && !r.group.items[1].fill);
+        const auto& t = r.group.items[1].style.items;
+        CHECK(t.size() == 2 && t[0].kind == FxKind::BevelEmboss && t[0].texture && t[0].pattern.rgba == grid.rgba && t[0].patternScale == 0.5f);
+        CHECK(t.size() == 2 && t[1].kind == FxKind::PatternOverlay && t[1].pattern.name == "Grille" && t[1].pattern.rgba == grid.rgba);
+        // Styles éteints : chaque effet l'est ; noms uniques sans tenir compte de la casse, nom vide « Style N »
+        const StylePreset& o = r.group.items[2];
+        CHECK(o.name == "or 2" && o.style.enabled && o.style.items.size() == 3 &&
+              std::none_of(o.style.items.begin(), o.style.items.end(), [](const Effect& e) { return e.enabled; }));
+        CHECK(r.group.items[3].name == "Style 4");
+    }
+    // Identifiants en forme d'UUID, différents d'un rang à l'autre
+    CHECK(aslStyleId(3, "Or").size() == 36 && aslStyleId(3, "Or") != aslStyleId(4, "Or"));
+    // Nom du groupe : vide, ou celui d'un groupe prédéfini
+    CHECK(aslGroupName("  ") == "Styles importés");
+    CHECK(aslGroupName(builtinStyles()[0].name) == builtinStyles()[0].name + " 2");
+
+    // Fichier fait à la main : noms répétés, options de fusion et effets inconnus, motif absent
+    const auto library = [](const Descriptor& lefx, const std::optional<Descriptor>& blend, const std::vector<std::string>& names) {
+        Writer f;
+        f.u16(2);
+        f.tag("8BSL");
+        f.u16(3);
+        f.u32(0);
+        f.u32(static_cast<uint32_t>(names.size()));
+        for (const std::string& n : names) {
+            Descriptor st("Styl");
+            st.with("documentMode", Value::obj(Descriptor("documentMode"))).with("Lefx", Value::obj(lefx));
+            if (blend) st.with("blendOptions", Value::obj(*blend));
+            Writer b;
+            writeVersioned(b, Descriptor().with("Nm  ", Value::str(n)).with("Idnt", Value::str("x")));
+            writeVersioned(b, st);
+            b.u8(7); // longueur impaire : le bourrage n'est pas compté
+            f.u32(static_cast<uint32_t>(b.out.size()));
+            f.bytes(b.out);
+            f.pad(4);
+        }
+        return f.out;
+    };
+    Descriptor lefx;
+    lefx.with("Scl ", Value::unit("#Prc", 100))
+        .with("masterFXSwitch", Value::boolean(false))
+        .with("SoFi", Value::obj(Descriptor("SoFi").with("enab", Value::boolean(true)).with("Clr ", Value::obj(colorToDesc({1, 0, 0})))))
+        .with("patternFill", Value::obj(Descriptor("patternFill").with("Ptrn", Value::obj(Descriptor("Ptrn").with("Nm  ", Value::str("Bulles")).with("Idnt", Value::str("b-1"))))))
+        .with("futureFX", Value::obj(Descriptor("futureFX")));
+    Descriptor blend("blendOptions");
+    blend.with("Md  ", Value::enumeration("BlnM", "multiply")).with("Opct", Value::unit("#Prc", 40)).with("fillOpacity", Value::unit("#Prc", 0)).with("knockout", Value::integer(1));
+    const AslRead h = readAsl(library(lefx, blend, {"Rouge", "", "rouge", "  "}), "");
+    CHECK(h.error.empty() && h.group.name == "Styles importés" && h.group.items.size() == 4);
+    if (h.group.items.size() == 4) {
+        CHECK(h.group.items[0].name == "Rouge" && h.group.items[1].name == "Style 2" && h.group.items[2].name == "rouge 2" && h.group.items[3].name == "Style 4");
+        const StylePreset& s = h.group.items[0];
+        CHECK(s.blend == BlendMode::Multiply && s.opacity == 102 && s.fill == 0);
+        CHECK(s.style.items.size() == 2 && !s.style.items[0].enabled);
+    }
+    const auto warned = [&](const char* a, const char* b) {
+        return std::any_of(h.warnings.begin(), h.warnings.end(), [&](const std::string& x) { return x.find(a) != std::string::npos && x.find(b) != std::string::npos; });
+    };
+    CHECK(warned("futureFX", "knockout") && warned("Rouge", "futureFX") && warned("Bulles", "Motifs absents"));
+
+    // Fichier tronqué, autre signature ou version, aucun style : erreur
+    for (size_t cut = 0; cut < w.bytes.size(); ++cut) {
+        const AslRead x = readAsl(View(w.bytes.data(), cut), "x");
+        if (x.error.empty()) {
+            CHECK(!"fichier tronqué lu");
+            break;
+        }
+        CHECK(x.group.items.empty() && x.patterns.empty());
+    }
+    std::vector<uint8_t> bad = w.bytes;
+    bad[5] = 'P';
+    CHECK(!readAsl(bad, "x").error.empty());
+    bad = w.bytes;
+    bad[7] = 2;
+    CHECK(!readAsl(bad, "x").error.empty());
+    CHECK(!readAsl(writeAsl({}).bytes, "x").error.empty());
+    // Nombre de styles au-delà des données
+    const uint8_t huge[] = {0, 2, '8', 'B', 'S', 'L', 0, 3, 0, 0, 0, 0, 0xff, 0xff, 0xff, 0xff};
+    CHECK(!readAsl(huge, "x").error.empty());
+    // Octets abîmés : jamais d'arrêt
+    for (size_t i = 0; i < w.bytes.size(); ++i) {
+        std::vector<uint8_t> c = w.bytes;
+        c[i] ^= 0xa5;
+        (void)readAsl(c, "x");
+    }
+}
+
 static void testStyleLayers()
 {
     // Créer un calque : l'ombre portée passe sous le calque, l'incrustation couleur au-dessus, écrêtée ; l'image
@@ -14639,6 +14778,7 @@ int main()
     testPatternPhase();
     testPatternOverlaySampling();
     testStylePresets();
+    testAsl();
     testChannelsByMode();
     testChannels();
     testResizeFilters();
