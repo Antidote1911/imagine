@@ -1,5 +1,6 @@
 #include "gradientpresets.h"
 
+#include "color.h"
 #include "translate.h"
 
 #include <algorithm>
@@ -209,6 +210,14 @@ std::vector<GradientGroup> builtinGradients()
 
 GradientStops resolveGradient(const GradientPreset& g, std::array<float, 3> foreground, std::array<float, 3> background, GradientMethod method)
 {
+    // Bandes : les arrêts tels quels (sans milieux), puis en marches ; couleur et opacité ensemble
+    if (method == GradientMethod::Stripes) {
+        GradientPreset plain = g;
+        plain.smoothness = 0;
+        plain.colorMidpoints.clear();
+        plain.opacityMidpoints.clear();
+        return stripeStops(resolveGradient(plain, foreground, background, GradientMethod::Classic));
+    }
     const auto colorOf = [&](const GradientPreset::ColorStop& c) {
         return c.source == GradientPreset::Source::Foreground ? foreground : c.source == GradientPreset::Source::Background ? background : c.rgb;
     };
@@ -254,6 +263,53 @@ GradientStops resolveGradient(const GradientPreset& g, std::array<float, 3> fore
         const auto c = colorAt(t);
         out.push_back({t, {c[0], c[1], c[2], opacityAt(t)}});
     }
+    return out;
+}
+
+GradientStops grayToolGradient(const GradientPreset& g, std::array<float, 3> foreground, std::array<float, 3> background, GradientMethod method)
+{
+    GradientPreset grey = g;
+    for (auto& c : grey.colors) {
+        const std::array<float, 3> rgb = c.source == GradientPreset::Source::Foreground ? foreground : c.source == GradientPreset::Source::Background ? background : c.rgb;
+        const float v = rgbToGray(rgb);
+        c = {c.location, GradientPreset::Source::Rgb, {v, v, v}};
+    }
+    if (method != GradientMethod::Smooth && method != GradientMethod::Perceptual) {
+        grey.smoothness = 1;
+        return resolveGradient(grey, foreground, background, method);
+    }
+    // Encre de Gris (%) de Photoshop à t = 0 ; 0,1 ; … 1 d'un noir vers blanc, Lisse et Perceptive à Lissage 100 % ; chaque
+    // segment avance en clarté (racine cubique de la lumière linéaire) selon cette courbe, linéaire entre les dixièmes
+    static constexpr float kSmoothInk[11] = {100.0f, 96.9f, 90.6f, 82.0f, 71.8f, 61.2f, 49.8f, 36.9f, 23.5f, 10.6f, 0.0f};
+    static constexpr float kPerceptualInk[11] = {100.0f, 97.7f, 92.6f, 84.3f, 73.7f, 61.2f, 47.5f, 33.3f, 20.0f, 8.6f, 0.0f};
+    const float* ink = method == GradientMethod::Perceptual ? kPerceptualInk : kSmoothInk;
+    const auto light = [](float v) { return std::cbrt(srgbToLinear(std::clamp(v, 0.0f, 1.0f))); };
+    float knots[11];
+    for (int i = 0; i < 11; ++i) knots[i] = light(1 - ink[i] / 100);
+    const auto ease = [&](float u) {
+        const float at = std::min(std::clamp(u, 0.0f, 1.0f) * 10, 9.999f);
+        const int i = static_cast<int>(at);
+        return knots[i] + (knots[i + 1] - knots[i]) * (at - static_cast<float>(i));
+    };
+    grey.smoothness = 0;
+    grey.colorMidpoints.clear();
+    grey.opacityMidpoints.clear();
+    const GradientStops stops = resolveGradient(grey, foreground, background, GradientMethod::Classic);
+    constexpr int kSteps = 40;
+    GradientStops out;
+    for (size_t i = 0; i + 1 < stops.size(); ++i) {
+        const auto& [t0, a] = stops[i];
+        const auto& [t1, b] = stops[i + 1];
+        const float l0 = light(a[0]), l1 = light(b[0]);
+        const int steps = t1 > t0 ? kSteps : 1;
+        for (int k = 0; k < steps; ++k) {
+            const float u = static_cast<float>(k) / steps;
+            const float l = l0 + (l1 - l0) * ease(u);
+            const float v = std::clamp(linearToSrgb(l * l * l), 0.0f, 1.0f);
+            out.push_back({t0 + (t1 - t0) * u, {v, v, v, a[3]}});
+        }
+    }
+    if (!stops.empty()) out.push_back(stops.back());
     return out;
 }
 

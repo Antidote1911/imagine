@@ -4226,6 +4226,14 @@ QWidget* OptionsBar::gradientPage()
     l->addWidget(gradientDither_ = new QCheckBox(tr("Tramage")));
     l->addWidget(gradientTransparency_ = new QCheckBox(tr("Transparence")));
     gradientTransparency_->setObjectName(QStringLiteral("gradientTransparency"));
+    // Méthode : l'interpolation, dans l'ordre de PhotoCraft (#12004)
+    l->addWidget(new QLabel(tr("Méthode :")));
+    l->addWidget(gradientMethod_ = new QComboBox);
+    gradientMethod_->setObjectName(QStringLiteral("gradientMethod"));
+    for (const auto& [m, name] : {std::pair{img::GradientMethod::Perceptual, tr("Perceptuelle")}, std::pair{img::GradientMethod::Linear, tr("Linéaire")},
+                                  std::pair{img::GradientMethod::Classic, tr("Classique")}, std::pair{img::GradientMethod::Smooth, tr("Lisse")},
+                                  std::pair{img::GradientMethod::Stripes, tr("Bandes")}})
+        gradientMethod_->addItem(name, static_cast<int>(m));
     l->addStretch();
 
     const auto apply = [this] {
@@ -4236,6 +4244,7 @@ QWidget* OptionsBar::gradientPage()
         g.reverse = gradientReverse_->isChecked();
         g.dither = gradientDither_->isChecked();
         g.transparency = gradientTransparency_->isChecked();
+        g.method = static_cast<img::GradientMethod>(gradientMethod_->currentData().toInt());
         refresh();
         emit changed();
     };
@@ -4244,6 +4253,7 @@ QWidget* OptionsBar::gradientPage()
     connect(gradientReverse_, &QCheckBox::toggled, this, apply);
     connect(gradientDither_, &QCheckBox::toggled, this, apply);
     connect(gradientTransparency_, &QCheckBox::toggled, this, apply);
+    connect(gradientMethod_, &QComboBox::currentIndexChanged, this, apply);
     return w;
 }
 
@@ -4789,6 +4799,7 @@ void OptionsBar::refresh()
     gradientReverse_->setChecked(g.reverse);
     gradientDither_->setChecked(g.dither);
     gradientTransparency_->setChecked(g.transparency);
+    gradientMethod_->setCurrentIndex(gradientMethod_->findData(static_cast<int>(g.method)));
     {
         const QuickSelectSettings& q = tools_->quick;
         quickOps_[q.op == img::Mask::Op::Add ? 1 : q.op == img::Mask::Op::Subtract ? 2 : 0]->setChecked(true);

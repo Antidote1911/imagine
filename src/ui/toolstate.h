@@ -328,6 +328,7 @@ struct GradientSettings {
     img::GradientType type = img::GradientType::Linear;
     bool reverse = false, dither = true;
     bool transparency = true; // décochée : les arrêts d'opacité sont ignorés
+    img::GradientMethod method = img::GradientMethod::Smooth; // « Méthode », Lisse par défaut comme PhotoCraft (#12004)
     int opacity = 100; // %
     img::BlendMode mode = img::BlendMode::Normal;
 };
@@ -409,11 +410,21 @@ struct TransformState {
 
 struct ToolState {
     Tool tool = Tool::Brush;
-    // Arrêts du dégradé de l'outil Dégradé, avec les couleurs de premier plan et d'arrière-plan du moment
-    img::GradientStops gradientStops() const
+    // Arrêts du dégradé de l'outil Dégradé, avec les couleurs de premier plan et d'arrière-plan du moment.
+    // grayChannel : peint sur les pixels d'un document en niveaux de gris 8 ou 16 bits (PhotoCraft #17542)
+    img::GradientStops gradientStops(bool grayChannel = false) const
     {
         const auto rgb = [](const QColor& c) { return std::array<float, 3>{static_cast<float>(c.redF()), static_cast<float>(c.greenF()), static_cast<float>(c.blueF())}; };
-        img::GradientStops stops = img::resolveGradient(gradient.preset, rgb(foreground), rgb(background));
+        // Cuits selon la Méthode à Lissage 100 %, comme le tracé de PhotoCraft (paint.gradient, #12004)
+        img::GradientPreset preset = gradient.preset;
+        preset.smoothness = 1;
+        const bool opaque = !gradient.transparency || std::all_of(preset.opacity.begin(), preset.opacity.end(), [](const auto& o) { return o.second >= 1; });
+        if (grayChannel && opaque && gradient.mode == img::BlendMode::Normal && gradient.method != img::GradientMethod::Stripes) {
+            img::GradientStops grey = img::grayToolGradient(preset, rgb(foreground), rgb(background), gradient.method);
+            for (auto& s : grey) s.second[3] = 1.0f;
+            return grey;
+        }
+        img::GradientStops stops = img::resolveGradient(preset, rgb(foreground), rgb(background), gradient.method);
         if (!gradient.transparency)
             for (auto& s : stops) s.second[3] = 1.0f;
         return stops;

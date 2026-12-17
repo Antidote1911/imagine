@@ -282,7 +282,8 @@ const char* methodCode(GradientMethod m)
     case GradientMethod::Perceptual: return "Perc";
     case GradientMethod::Linear: return "Lnr ";
     case GradientMethod::Smooth: return "Smoo";
-    case GradientMethod::Classic: break;
+    case GradientMethod::Classic:
+    case GradientMethod::Stripes: break; // Bandes : pas de code connu, gardé en Classique
     }
     return "Gcls";
 }

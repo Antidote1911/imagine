@@ -7536,6 +7536,14 @@ void MainWindow::newFillLayer(img::FillContent::Kind kind, bool ask)
     const int at = s->newFillLayer(fill, name, base, mode, opacity, false);
     if (at >= 0) s->doc().layer(at).color = static_cast<uint8_t>(color);
     if (at >= 0 && clip) s->doc().setClipped(at, true);
+    // Un motif part de l'origine du document, même dans le cadre d'une sélection (PhotoCraft #19912)
+    if (at >= 0)
+        if (const auto anchor = img::patternAnchor(s->doc().layer(at), s->doc().bounds())) {
+            img::FillContent f = *s->doc().layer(at).fill;
+            f.patternX = static_cast<float>(-(*anchor)[0]);
+            f.patternY = static_cast<float>(-(*anchor)[1]);
+            s->doc().layer(at).fill = std::make_shared<const img::FillContent>(std::move(f));
+        }
     const QString label = tr("Nouveau calque %1").arg(base);
     const bool ok = kind == img::FillContent::Kind::Solid      ? runSolidColorFill(this, s, at, label)
                     : kind == img::FillContent::Kind::Gradient ? runGradientFill(this, s, at, label)

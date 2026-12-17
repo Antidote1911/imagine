@@ -1158,6 +1158,24 @@ static void testGradientToolRules()
     g.dither = false;
     fillGradient(ramp, {0, 0, 101, 1}, {0, 0}, {100, 0}, g, {});
     CHECK(ramp.pixels.pixel(10, 0).r == 24 && ramp.pixels.pixel(0, 0).r == 0);
+    // Angulaire (PhotoCraft #13061) : tracé de (400, 300) vers (200, 300) ; la rangée 301 de la couture garde la
+    // couleur de départ, la couleur de fin commence à la rangée 302 ; où le pointeur était dans le pixel ne compte pas
+    g.type = GradientType::Angle;
+    const auto angle = [&](PointF p0, PointF p1) {
+        Plane a;
+        fillGradient(a, {0, 0, 800, 600}, p0, p1, g, {});
+        return a;
+    };
+    const Plane whole = angle({400, 300}, {200, 300}), inside = angle({400.7f, 300.2f}, {200.1f, 300.9f});
+    const auto r = [](const Plane& a, int x, int y) { return static_cast<int>(a.pixels.pixel(x, y).r); };
+    for (const auto& [x, end] : {std::pair{10, 255}, std::pair{150, 255}, std::pair{250, 255}, std::pair{350, 254}}) {
+        CHECK(r(whole, x, 300) <= 1 && r(whole, x, 301) <= 1 && std::abs(r(whole, x, 302) - end) <= 1 && std::abs(r(whole, x, 303) - end) <= 1);
+        for (int y = 298; y <= 304; ++y) CHECK(r(inside, x, y) == r(whole, x, y));
+    }
+    CHECK(r(whole, 399, 301) <= 1 && std::abs(r(whole, 399, 302) - 236) <= 2);
+    // Couture en biais : (461, 381) lu en (460,5 ; 380,5), juste sur le rayon de départ
+    const Plane slant = angle({400, 300}, {403, 304});
+    CHECK(r(slant, 461, 381) <= 1 && r(slant, 461, 382) <= 1 && r(slant, 461, 380) >= 253);
 }
 
 static // Touches [ et ], Maj + [ et Maj + ] : suites de PhotoCraft
@@ -5095,6 +5113,44 @@ static void testGradientPresets()
     CHECK(px[3] <= 3);
     l.pixels.readRect({100, 0, 1, 1}, px, 4);
     CHECK(px[3] == 251 && std::abs(px[0] - px[3]) <= 1 && px[1] == 0);
+    // Couche Gris (PhotoCraft #17542) : noir vers blanc en Lisse et Perceptive suit l'encre mesurée sur Photoshop ; rouge
+    // vers bleu va d'un gris à l'autre sans plonger par le mélange RVB
+    for (const auto& [method, ink] : {std::pair{img::GradientMethod::Smooth, std::array<float, 3>{82.0f, 61.2f, 23.5f}},
+                                      std::pair{img::GradientMethod::Perceptual, std::array<float, 3>{84.3f, 61.2f, 20.0f}}}) {
+        const img::GradientStops grey = img::grayToolGradient(groups[0].items[0], {0, 0, 0}, {1, 1, 1}, method);
+        const float at[3] = {0.3f, 0.5f, 0.8f};
+        for (int i = 0; i < 3; ++i) CHECK(std::abs(img::sampleGradient(grey, at[i])[0] - (1 - ink[i] / 100)) < 0.01f);
+        const img::GradientStops rb = img::grayToolGradient(groups[0].items[0], {1, 0, 0}, {0, 0, 1}, method);
+        for (float t = 0; t <= 1; t += 0.05f) {
+            const auto c = img::sampleGradient(rb, t);
+            CHECK(c[0] == c[1] && c[1] == c[2] && c[0] <= 0.2991f && c[0] >= 0.1139f);
+        }
+    }
+    // Méthodes de l'outil (PhotoCraft #12004) : noir vers blanc tracé de x 100 à 700, rouge lu à x 100, 160… 700
+    struct Measure {
+        img::GradientMethod method;
+        int r[11];
+    };
+    for (const Measure& m : {Measure{img::GradientMethod::Perceptual, {0, 1, 11, 35, 65, 98, 135, 171, 204, 233, 255}},
+                             Measure{img::GradientMethod::Linear, {0, 71, 108, 138, 165, 187, 207, 223, 237, 248, 255}},
+                             Measure{img::GradientMethod::Classic, {0, 16, 38, 65, 95, 127, 159, 189, 216, 238, 255}},
+                             Measure{img::GradientMethod::Smooth, {0, 2, 17, 42, 70, 99, 129, 162, 196, 228, 255}},
+                             Measure{img::GradientMethod::Stripes, {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}}}) {
+        o = {};
+        o.dither = false;
+        img::GradientPreset fgBg = groups[0].items[0];
+        fgBg.smoothness = 1;
+        o.stops = img::resolveGradient(fgBg, {0, 0, 0}, {1, 1, 1}, m.method);
+        l = img::Layer{};
+        img::fillGradient(l, {0, 0, 800, 1}, {100, 0}, {700, 0}, o, img::Mask{});
+        for (int i = 0; i <= 10; ++i) {
+            l.pixels.readRect({100 + 60 * i, 0, 1, 1}, px, 4);
+            CHECK(std::abs(px[0] - m.r[i]) <= 2);
+        }
+        // Bandes : le noir tient jusqu'au bout du tracé, le blanc commence après
+        l.pixels.readRect({701, 0, 1, 1}, px, 4);
+        if (m.method == img::GradientMethod::Stripes) CHECK(px[0] == 255);
+    }
 }
 
 static void testPatterns()
@@ -7701,6 +7757,37 @@ static void testReducedPatterns()
     const uint8_t origin = first({0, 0, 16, 16});
     f.patternX = 1;
     CHECK(first({0, 0, 16, 16}) != origin);
+    {
+        // PhotoCraft #19912 : un motif lié, masqué par une sélection (151, 0), garde ses carreaux en place quand le masque
+        // s'en va ou que « Lier au calque » change
+        Layer l;
+        FillContent linked = f;
+        linked.align = true;
+        linked.patternX = linked.patternY = 0;
+        l.fill = std::make_shared<const FillContent>(linked);
+        l.mask = maskFromSelection(Mask::rect(300, 200, {151, 0, 149, 200}), true);
+        const Rect canvas{0, 0, 300, 200};
+        const auto anchor = patternAnchor(l, canvas);
+        CHECK(anchor && (*anchor)[0] == 151 && (*anchor)[1] == 0);
+        const auto shown = [&] {
+            uint8_t px[8 * 4];
+            renderFillRow(*l.fill, fillFrame(l, canvas), 160, 3, 8, px);
+            return std::vector<uint8_t>(px, px + sizeof px);
+        };
+        const auto before = shown();
+        auto at = patternAnchor(l, canvas);
+        l.mask.reset();
+        CHECK(shown() != before);
+        keepPatternTiles(l, at, canvas);
+        CHECK(shown() == before && l.fill->patternX == 151);
+        at = patternAnchor(l, canvas);
+        linked = *l.fill;
+        linked.align = false;
+        l.fill = std::make_shared<const FillContent>(linked);
+        keepPatternTiles(l, at, canvas);
+        CHECK(shown() == before);
+        CHECK(!patternAnchor(Layer{}, canvas));
+    }
     // À 90°, les bandes verticales deviennent horizontales
     f.patternX = 0;
     f.patternAngle = 90;
