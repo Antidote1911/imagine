@@ -100,7 +100,7 @@ void MainWindow::convertToSmartObject()
     Session* s = idleSession();
     if (!s || !s->doc().activeLayer()) return;
     const std::string background = tr("Calque 0").toStdString();
-    if (!s->editLayers([&](img::Document& d) { return img::convertToSmartObject(d, background); }, tr("Convertir en objet dynamique")))
+    if (!s->editLayers([&](img::Document& d) { return img::convertToSmartObject(d, background, true); }, tr("Convertir en objet dynamique")))
         QMessageBox::information(this, tr("Imagine"), tr("Impossible de convertir en objet dynamique : le calque est vide."));
 }
 
@@ -254,8 +254,34 @@ void MainWindow::convertSmartToLayers()
             }
         }
     }
+    // Un objet mis à l'échelle, tourné, incliné ou déformé : garder la transformation ? (PhotoCraft #18468) Oui par
+    // défaut ; « Ne plus afficher » n'est retenu qu'avec Oui
+    bool retain = true;
+    {
+        QSettings settings;
+        const QString skipKey = QStringLiteral("dialogs/convertToLayersRetainSkip");
+        const img::Document& d = s->doc();
+        bool transformed = false;
+        for (int i = 0; i < d.layerCount(); ++i)
+            if ((d.isSelected(i) || i == d.active()) && img::placementTransforms(d.layer(i))) transformed = true;
+        if (transformed && !settings.value(skipKey).toBool()) {
+            QMessageBox box(QMessageBox::Question, tr("Convertir en calques"), tr("Conserver la transformation de l'objet dynamique sur les calques convertis ?"),
+                            QMessageBox::Yes | QMessageBox::No, this);
+            box.setObjectName(QStringLiteral("convertToLayersRetainBox"));
+            box.button(QMessageBox::Yes)->setText(tr("Oui"));
+            box.button(QMessageBox::No)->setText(tr("Non"));
+            box.setDefaultButton(QMessageBox::Yes);
+            box.addButton(tr("Annuler"), QMessageBox::RejectRole);
+            auto* skip = new QCheckBox(tr("Ne plus afficher"));
+            box.setCheckBox(skip);
+            const int answer = box.exec();
+            if (answer != QMessageBox::Yes && answer != QMessageBox::No) return;
+            retain = answer == QMessageBox::Yes;
+            if (retain && skip->isChecked()) settings.setValue(skipKey, true);
+        }
+    }
     int lost = 0;
-    if (s->editLayers([&](img::Document& d) { return img::convertSelectedSmartToLayers(d, keep, &lost); }, tr("Convertir l'objet dynamique en calques"))) {
+    if (s->editLayers([&](img::Document& d) { return img::convertSelectedSmartToLayers(d, keep, &lost, retain); }, tr("Convertir l'objet dynamique en calques"))) {
         if (keep && lost > 0) statusBar()->showMessage(tr("Converti en calques. Filtres dynamiques impossibles à conserver, supprimés : %1").arg(lost), 8000);
     } else
         QMessageBox::information(this, tr("Imagine"),

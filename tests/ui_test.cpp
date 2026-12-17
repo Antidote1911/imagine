@@ -589,6 +589,18 @@ private slots:
         QCOMPARE(s->doc().layer(2).y, 100);
         QVERIFY(!s->doc().hasSelection());
         QCOMPARE(s->doc().layer(2).pixelAt(150, 150).r, uint8_t(255));
+        // Tout sélectionner copie les pixels du calque ; un rectangle net garde sa marge transparente (PhotoCraft #12522)
+        s->selectAll();
+        run("edit.copy");
+        QCOMPARE(QApplication::clipboard()->image().size(), QSize(100, 100));
+        s->deselect();
+        drag(at(80, 80), at(220, 220));
+        run("edit.copy");
+        QCOMPARE(QApplication::clipboard()->image().size(), QSize(140, 140));
+        s->selectAll();
+        run("edit.copy"); // la suite reprend la copie de 100 × 100
+        for (int i = 0; i < 4; ++i) s->undo();
+        QVERIFY(!s->doc().hasSelection());
 
         // Sans sélection, le collage est centré sur le document ; « Coller en place » reprend la position d'origine
         run("edit.paste");
@@ -1243,6 +1255,71 @@ private slots:
     }
 
     // Calques de remplissage : Couleur unie (sélecteur de couleurs en direct ; Annuler : pas de calque), Dégradé
+    // Remplir derrière (PhotoCraft #19674) : Couleur unie sous le calque, sous la base d'un écrêtage, au-dessus de l'arrière-plan
+    void fillBehind()
+    {
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(40, 30, true);
+        Session* s = canvas->session();
+        img::Document& d = s->doc();
+        QVERIFY(d.layerCount() == 1 && d.layer(0).background);
+        d.addLayer("A");
+        const int b = d.addLayer("B");
+        QVERIFY(d.setClipped(b, true));
+        w.tools().foreground = QColor(0, 255, 0);
+        w.command(QStringLiteral("layer.fillBehind"))->trigger();
+        QCOMPARE(d.layerCount(), 4);
+        QCOMPARE(d.active(), 1); // sous A, la base du masque d'écrêtage
+        QCOMPARE(QString::fromStdString(d.layer(1).name), QStringLiteral("Arrière-plan 1"));
+        QVERIFY(d.layer(1).fill && d.layer(1).fill->kind == img::FillContent::Kind::Solid && d.layer(1).fill->color[1] == 1.0f && !d.layer(1).mask);
+        QCOMPARE(QString::fromStdString(d.layer(2).name), QStringLiteral("A"));
+        QVERIFY(d.layer(3).clipped);
+        QCOMPARE(QString::fromStdString(s->history().label(s->history().index())), QStringLiteral("Remplissage uni d'arrière-plan"));
+        // Sur l'arrière-plan : au-dessus de lui
+        s->setActiveLayer(0);
+        w.command(QStringLiteral("layer.fillBehind"))->trigger();
+        QCOMPARE(d.active(), 1);
+        QVERIFY(d.layer(0).background && d.layer(1).fill);
+        QCOMPARE(QString::fromStdString(d.layer(1).name), QStringLiteral("Arrière-plan 2"));
+        s->undo();
+        QCOMPARE(d.layerCount(), 4);
+    }
+
+    // Vignettes du panneau Calques moyennées : des traits de 2 pixels tous les 10 pixels restent visibles à 1/10 (PhotoCraft #12055)
+    void layerThumbnailsAverage()
+    {
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(440, 340, true);
+        Session* s = canvas->session();
+        img::Document& d = s->doc();
+        const int at = d.addLayer("Traits");
+        for (int x = 0; x < 440; x += 10) d.layer(at).pixels.fillRect({x, 0, 2, 340}, {0, 0, 0, 255});
+        emit s->layersChanged();
+        auto* list = w.findChild<LayersPanel*>()->findChild<QListWidget*>();
+        QVERIFY(list);
+        QListWidgetItem* item = nullptr;
+        const auto find = [&] {
+            for (int r = 0; r < list->count(); ++r)
+                if (list->item(r)->text() == QStringLiteral("Traits")) return item = list->item(r);
+            return item = nullptr;
+        };
+        QTRY_VERIFY(find());
+        QVERIFY(!item->data(Qt::DecorationRole).value<QPixmap>().isNull());
+        const QImage thumb = item->data(Qt::DecorationRole).value<QPixmap>().toImage();
+        QCOMPARE(thumb.size(), QSize(44, 34));
+        // Sur le damier, chaque point prend un quart de noir : ni le damier pur, ni le noir
+        for (int x = 0; x < 44; x += 7) {
+            const QColor c = thumb.pixelColor(x, 17);
+            QVERIFY2(c.lightness() < 196 && c.lightness() > 100, qPrintable(QString::number(c.lightness())));
+        }
+    }
+
     void fillLayers()
     {
         MainWindow w;
@@ -2289,6 +2366,24 @@ private slots:
         QCOMPARE(w.tools().pattern.width, 4);
         QVERIFY(PatternLibrary::instance().groups().size() >= groups);
         QCOMPARE(QString::fromStdString(PatternLibrary::instance().groups().back().items.back().name), QStringLiteral("Rouge"));
+        // Grisé avec une sélection elliptique ; une zone transparente est refusée (PhotoCraft)
+        s->combineSelection(img::Mask::ellipse(40, 20, 2, 2, 20, 18, true), img::Mask::Op::Replace, QStringLiteral("Ellipse de sélection"));
+        QTRY_VERIFY(!w.command(QStringLiteral("edit.definePattern"))->isEnabled());
+        const int empty = s->doc().addLayer("Vide");
+        for (int i = 0; i < s->doc().layerCount(); ++i) s->doc().layer(i).visible = i == empty;
+        s->combineSelection(img::Mask::rect(40, 20, {20, 2, 6, 6}), img::Mask::Op::Replace, QStringLiteral("Rectangle de sélection"));
+        QTRY_VERIFY(w.command(QStringLiteral("edit.definePattern"))->isEnabled());
+        bool refused = false;
+        QTimer::singleShot(0, &w, [&refused] {
+            auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+            QVERIFY(box && box->text().contains(QStringLiteral("est vide")));
+            refused = true;
+            box->accept();
+        });
+        w.command(QStringLiteral("edit.definePattern"))->trigger();
+        QVERIFY(refused && w.tools().pattern.name == "Rouge");
+        s->doc().removeLayer(empty);
+        for (int i = 0; i < s->doc().layerCount(); ++i) s->doc().layer(i).visible = true;
         // Pot de peinture en mode Motif, hors sélection
         s->deselect();
         w.tools().bucket.usePattern = true;
@@ -8041,6 +8136,8 @@ private slots:
             w.command(QStringLiteral("image.calculations"))->trigger();
             QCOMPARE(d.channels.size(), channels + 1);
             QCOMPARE(QString::fromStdString(s->history().label(s->history().index())), QStringLiteral("Opérations"));
+            QCOMPARE(s->alphaTarget(), static_cast<int>(channels)); // la nouvelle couche est ciblée (#14514)
+            s->selectChannel(-1, false);
             whenDialog(QStringLiteral("Opérations"), [](QDialog* dlg) {
                 dlg->findChild<QComboBox*>(QStringLiteral("calcResult"))->setCurrentIndex(2);
                 dlg->accept();
@@ -8535,7 +8632,9 @@ private slots:
         s->undo();
         cmd("image.mode.lab")->trigger();
         QVERIFY(!cmd("image.adjustments.channelMixer")->isEnabled() && cmd("image.adjustments.hueSaturation")->isEnabled());
+        QVERIFY(!cmd("image.adjustments.exposure")->isEnabled()); // Exposition refusée en Lab (#14630)
         s->undo();
+        QVERIFY(cmd("image.adjustments.exposure")->isEnabled());
         const auto layerModes = [&](const char* id, const char* name, std::initializer_list<img::BlendMode> off, img::BlendMode on) {
             bool seen = false;
             QTimer::singleShot(60, &w, [&] {
@@ -13959,7 +14058,9 @@ private slots:
         cmd("layer.smartObjects.convertToEmbedded")->trigger();
         QVERIFY(active().smart->linkedPath.empty() && !cmd("layer.smartObjects.embedAllLinked")->isEnabled());
 
-        // Convertir en calques : un calque de pixels à la place de l'objet
+        // Convertir en calques : un calque de pixels à la place de l'objet (l'objet est à l'échelle : la transformation
+        // est gardée sans question, comme après Oui et « Ne plus afficher »)
+        QSettings().setValue(QStringLiteral("dialogs/convertToLayersRetainSkip"), true);
         cmd("layer.smartObjects.convertToLayers")->trigger();
         QVERIFY(!active().smart && active().name == "Rouge copie" && active().pixelAt(13, 12).b == 255);
         s->undo();
@@ -13990,6 +14091,24 @@ private slots:
         s->undo();
         s->undo();
         for (const char* key : {"dialogs/convertToLayersSkip", "dialogs/convertToLayersKeep"}) QSettings().remove(QLatin1String(key));
+        // Objet mis à l'échelle : la question de la transformation ; Non garde la taille du contenu (PhotoCraft #18468)
+        QSettings().remove(QStringLiteral("dialogs/convertToLayersRetainSkip"));
+        {
+            QVERIFY(img::placementTransforms(active()));
+            const int width = active().smart->contents->width();
+            bool asked = false;
+            QTimer::singleShot(0, &w, [&asked] {
+                auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+                QVERIFY(box && box->objectName() == QStringLiteral("convertToLayersRetainBox"));
+                asked = true;
+                box->button(QMessageBox::No)->click();
+            });
+            cmd("layer.smartObjects.convertToLayers")->trigger();
+            QVERIFY(asked && !active().smart);
+            QCOMPARE(img::contentBounds(active()).w, width);
+            s->undo();
+            QVERIFY(active().smart);
+        }
         // Pixelliser
         cmd("layer.rasterize.smartObject")->trigger();
         QVERIFY(!active().smart);

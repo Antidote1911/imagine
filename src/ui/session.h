@@ -411,6 +411,7 @@ public:
     // Abandonne ce qui n'a pas été gardé dans l'historique (calque de remplissage annulé)
     void revert();
     // Sans commitNow, l'état « Nouveau calque … » est gardé par commit() après la boîte, ou abandonné par revert()
+    int fillBehind(const std::array<float, 3>& color, const QString& name);
     int newFillLayer(const img::FillContent& fill, const QString& name, const QString& kindName, img::BlendMode mode = img::BlendMode::Normal,
                      int opacityPercent = 100, bool commitNow = true);
     void setLayerFill(int i, const img::FillContent& fill);

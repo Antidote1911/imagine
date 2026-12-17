@@ -76,6 +76,25 @@ std::vector<float> pathThumb(const img::Path& path, double scale, int w, int h)
     return img::pathCoverage(small, {0, 0, w, h});
 }
 
+// Réduction d'un document docW × docH à w × h : chaque point est la moyenne (prémultipliée) de 4 × 4 pixels au plus,
+// répartis sur sa part du document, pour que les détails fins restent lisibles (PhotoCraft #12055)
+template <class Read, class Write> void reduce(int docW, int docH, int w, int h, Read read, Write write)
+{
+    const int n = std::clamp(std::max((docW + w - 1) / w, (docH + h - 1) / h), 1, 4);
+    const auto at = [n](int s, int len, int count) { return std::min(static_cast<int>((2LL * s + 1) * len / (2LL * count * n)), len - 1); };
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) {
+            std::array<int, 4> sum{};
+            for (int j = 0; j < n; ++j)
+                for (int i = 0; i < n; ++i) {
+                    const img::Rgba8 c = read(at(x * n + i, docW, w), at(y * n + j, docH, h));
+                    sum[0] += c.r, sum[1] += c.g, sum[2] += c.b, sum[3] += c.a;
+                }
+            for (int& v : sum) v = (v + n * n / 2) / (n * n);
+            write(x, y, sum);
+        }
+}
+
 QPixmap thumbnail(const img::Layer& layer, int docW, int docH)
 {
     if (layer.text) {
@@ -135,16 +154,10 @@ QPixmap thumbnail(const img::Layer& layer, int docW, int docH)
     const double scale = std::min(kThumbW / double(docW), kThumbH / double(docH));
     const int w = std::max(1, int(docW * scale)), h = std::max(1, int(docH * scale));
     QImage im(w, h, QImage::Format_RGBA8888_Premultiplied);
-    for (int y = 0; y < h; ++y) {
-        uchar* line = im.scanLine(y);
-        for (int x = 0; x < w; ++x) {
-            const img::Rgba8 c = layer.pixelAt(int((x + 0.5) / scale), int((y + 0.5) / scale));
-            line[x * 4] = c.r;
-            line[x * 4 + 1] = c.g;
-            line[x * 4 + 2] = c.b;
-            line[x * 4 + 3] = c.a;
-        }
-    }
+    reduce(docW, docH, w, h, [&](int x, int y) { return layer.pixelAt(x, y); }, [&](int x, int y, std::array<int, 4> c) {
+        uchar* px = im.scanLine(y) + x * 4;
+        for (int k = 0; k < 4; ++k) px[k] = static_cast<uchar>(c[static_cast<size_t>(k)]);
+    });
     QPixmap pm(w, h);
     QPainter p(&pm);
     Checkerboard::current.paint(p, pm.rect());
@@ -158,10 +171,10 @@ QPixmap maskThumbnail(const img::LayerMask& mask, int docW, int docH)
     const double scale = std::min(kThumbW / double(docW), kThumbH / double(docH));
     const int w = std::max(1, int(docW * scale)), h = std::max(1, int(docH * scale));
     QImage im(w, h, QImage::Format_Grayscale8);
-    for (int y = 0; y < h; ++y) {
-        uchar* line = im.scanLine(y);
-        for (int x = 0; x < w; ++x) line[x] = mask.value(int((x + 0.5) / scale), int((y + 0.5) / scale));
-    }
+    reduce(docW, docH, w, h, [&](int x, int y) {
+        const uint8_t v = mask.value(x, y);
+        return img::Rgba8{v, v, v, 255};
+    }, [&](int x, int y, std::array<int, 4> c) { im.scanLine(y)[x] = static_cast<uchar>(c[0]); });
     return QPixmap::fromImage(im);
 }
 

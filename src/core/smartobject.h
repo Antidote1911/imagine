@@ -103,15 +103,21 @@ void setSmartFilterResolver(std::function<std::function<Rect(Plane&, const Rect&
 // un objet dynamique, à la place du plus haut. Un calque seul garde dans le contenu son masque, son style et son
 // fond ; l'objet prend sa visibilité, son opacité, son mode, son écrêtage, sa couleur et ses verrous. L'arrière-plan
 // devient « Calque 0 ». Le contenu est recadré sur ce qui est visible. Faux si rien n'est visible (règle de
-// PhotoCraft : « le calque est vide »).
-bool convertToSmartObject(Document& doc, const std::string& backgroundName = "Calque 0");
+// PhotoCraft : « le calque est vide »). foldPresentation (la commande du menu) : l'opacité et le mode d'un calque seul
+// restent dans le contenu et l'objet passe à 100 % avec ce mode (PhotoCraft #18463) ; les cadres gardent l'ancienne règle.
+bool convertToSmartObject(Document& doc, const std::string& backgroundName = "Calque 0", bool foldPresentation = false);
 // Calque › Objets dynamiques › Convertir en calques : les calques du contenu reviennent dans le document à la place
 // de l'objet, au placement de l'objet ; plusieurs calques vont dans un groupe du nom de l'objet. Un placement
 // autre qu'un déplacement transforme chaque calque. Rend l'index du calque (ou groupe) obtenu, -1 sinon. keepFilters :
 // les filtres dynamiques entrent dans les pixels quand le contenu n'a qu'un calque ; discarded compte les filtres perdus.
-int convertSmartToLayers(Document& doc, int i, bool keepFilters = false, int* discarded = nullptr);
+// retainTransform faux (PhotoCraft #18468) : le contenu d'un objet mis à l'échelle, tourné, incliné ou déformé garde sa
+// taille, droit, centré sur la moyenne des quatre coins placés.
+int convertSmartToLayers(Document& doc, int i, bool keepFilters = false, int* discarded = nullptr, bool retainTransform = true);
 // La même chose pour tous les objets dynamiques sélectionnés (ou le calque actif), d'un coup ; faux : rien n'a changé
-bool convertSelectedSmartToLayers(Document& doc, bool keepFilters, int* discarded = nullptr);
+bool convertSelectedSmartToLayers(Document& doc, bool keepFilters, int* discarded = nullptr, bool retainTransform = true);
+// Le placement de l'objet fait plus que le déplacer (échelle, rotation, inclinaison, perspective) : Convertir en calques
+// demande s'il faut garder la transformation. Faux pour un objet déformé (refusé) ou sans contenu.
+bool placementTransforms(const Layer& l);
 // Le contenu c remplace celui de toutes les occurrences de contentsId (Modifier le contenu puis Enregistrer,
 // Remplacer le contenu) ; keepPlacement : le placement est gardé tel quel (sinon, un nouveau contenu d'une autre taille
 // est étiré au cadre de l'ancien, qui garde sa position, sa rotation et sa taille). Rend le nombre d'occurrences changées.

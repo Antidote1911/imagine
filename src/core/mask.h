@@ -42,6 +42,8 @@ public:
 
     // Rectangle englobant exact des valeurs non nulles.
     Rect bounds() const;
+    // Un seul rectangle à bords nets : tout est sélectionné à 255 dans bounds(), rien ailleurs. Faux pour un masque vide.
+    bool sharpRect() const;
 
     void invert();
     void combine(const Mask& shape, Op op);
