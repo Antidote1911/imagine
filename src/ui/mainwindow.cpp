@@ -2402,6 +2402,7 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
                  QMessageBox::warning(this, QStringLiteral("Imagine"), tr("Impossible de fusionner les calques visibles : il n'y a pas assez de calques visibles."));
          }}},
         {QStringLiteral("select.allLayers"), {onSession(&Session::selectAllLayers)}},
+        {QStringLiteral("select.deselectLayers"), {onSession(&Session::deselectLayers)}},
         {QStringLiteral("select.focusArea"), {[this] { focusArea(); }}},
         // Sélection › Convertir en forme (règle de PhotoCraft) : le contour de la sélection, tracé avec une tolérance de
         // 2 px, devient un calque de forme « Forme n » rempli de la couleur de premier plan
@@ -8473,7 +8474,7 @@ void MainWindow::editAdjustmentLayer(int index)
     const AdjustmentLayerKind* k = adjustmentLayerKind(current.kind);
     if (!k) return;
     // Comme Photoshop : les réglages sont dans le panneau Propriétés, montré au premier plan
-    if (s->doc().active() != index) s->setActiveLayer(index);
+    if (s->doc().activeOrNone() != index) s->setActiveLayer(index);
     if (auto* d = docks_.value(QStringLiteral("properties"))) {
         d->toggleView(true);
         d->raise();
@@ -9332,6 +9333,28 @@ void MainWindow::updateActions()
                            "select.grow", "select.similar"})
         commands_[QLatin1String(id)]->setEnabled(selected);
     commands_[QStringLiteral("select.reselect")]->setEnabled(s && s->canReselect());
+    // Aucun calque actif (Sélection › Désélectionner les calques) : les commandes qui portent sur le calque ou les calques
+    // sélectionnés sont grisées, comme dans PhotoCraft (relevé de ses commandes sans calque actif). Calque par Copier
+    // et Faire apparaître la sélection y restent actifs mais refusent « no active layer » : grisés ici.
+    if (s && !s->doc().hasActive() && s->doc().layerCount() > 0) {
+        static constexpr const char* kNeedLayer[] = {
+            "edit.cut", "edit.copy", "edit.clear", "edit.fill", "edit.stroke", "edit.contentAwareScale", "edit.puppetWarp",
+            "edit.perspectiveWarp", "edit.freeTransform", "edit.transform.again", "edit.transform.scale", "edit.transform.rotate",
+            "edit.transform.skew", "edit.transform.distort", "edit.transform.perspective", "edit.transform.warp",
+            "edit.transform.rotate180", "edit.transform.rotate90Cw", "edit.transform.rotate90Ccw", "edit.transform.flipHorizontal",
+            "edit.transform.flipVertical", "edit.transform.splitWarpCrosswise", "edit.transform.splitWarpHorizontally",
+            "edit.transform.splitWarpVertically", "edit.transform.removeWarpSplit", "file.automate.cropAndStraightenPhotos",
+            "filter.filterGallery", "filter.lensCorrection", "filter.liquify", "image.autoColor", "image.autoContrast", "image.autoTone",
+            "layer.arrange.bringForward", "layer.arrange.bringToFront", "layer.arrange.sendBackward", "layer.arrange.sendToBack",
+            "layer.createClippingMask", "layer.delete", "layer.duplicate", "layer.exportAs", "layer.quickExportAsPng", "layer.groupLayers",
+            "layer.hideLayers", "layer.lockLayers", "layer.mergeLayers", "layer.new.groupFromLayers", "layer.new.layerViaCopy",
+            "layer.new.layerViaCut", "layer.layerMask.revealSelection", "layer.layerStyle.blendingOptions", "layer.layerStyle.bevelEmboss",
+            "layer.layerStyle.stroke", "layer.layerStyle.innerShadow", "layer.layerStyle.innerGlow", "layer.layerStyle.satin",
+            "layer.layerStyle.colorOverlay", "layer.layerStyle.gradientOverlay", "layer.layerStyle.patternOverlay",
+            "layer.layerStyle.outerGlow", "layer.layerStyle.dropShadow", "layer.layerStyle.copyLayerStyle", "select.isolateLayers"};
+        for (const char* id : kNeedLayer)
+            if (QAction* a = commands_.value(QLatin1String(id))) a->setEnabled(false);
+    }
     updateTaskBar(); // la barre dépend de la sélection, du calque et de l'outil
 }
 
@@ -10583,7 +10606,7 @@ std::vector<MainWindow::ContextItem> MainWindow::textLayerContextItems(CanvasWid
 {
     Session* s = canvas->session();
     const std::vector<int> chosen = s->doc().selectedLayers();
-    if (layer != s->doc().active() && std::find(chosen.begin(), chosen.end(), layer) == chosen.end()) s->setActiveLayer(layer);
+    if (layer != s->doc().activeOrNone() && std::find(chosen.begin(), chosen.end(), layer) == chosen.end()) s->setActiveLayer(layer);
     updateActions();
     std::vector<ContextItem> v;
     const auto cmd = [&](const char* id) { v.push_back({QLatin1String(id), QString()}); };
@@ -10928,7 +10951,7 @@ std::vector<MainWindow::ContextItem> MainWindow::canvasContextItems(QPointF docP
             const img::Layer& l = d.layer(k);
             if (l.group || !d.shown(k)) continue;
             if (l.pixelAt(x, y).a == 0 && !l.background) continue;
-            v.push_back({QString(), QString::fromStdString(l.name), [s, k] { s->setActiveLayer(k); }, true, d.active() == k ? 1 : 0});
+            v.push_back({QString(), QString::fromStdString(l.name), [s, k] { s->setActiveLayer(k); }, true, d.activeOrNone() == k ? 1 : 0});
         }
         return v;
     }
@@ -11045,7 +11068,7 @@ bool MainWindow::packageTo(CanvasWidget* canvas, const QString& dir, bool replac
         l.smart = sm;
         relinked = true;
     }
-    if (relinked) doc.restore(std::move(layers), doc.active(), doc.selection(), false);
+    if (relinked) doc.restore(std::move(layers), doc.activeOrNone(), doc.selection(), false);
     QString error;
     Session packaged(std::move(doc), tr("Assemblage"));
     if (!packaged.writeNative(newFolder + QLatin1Char('/') + name + QLatin1Char('.') + QLatin1String(kNativeSuffix), error)) {
@@ -11548,7 +11571,7 @@ std::vector<MainWindow::ContextItem> MainWindow::layersPanelItems()
     if (!canvas) return v;
     updateActions();
     const img::Document& d = canvas->session()->doc();
-    const int i = d.active();
+    const int i = d.activeOrNone();
     const img::Layer* l = i >= 0 && i < d.layerCount() ? &d.layer(i) : nullptr;
     const bool multi = d.selectedLayers().size() > 1;
     const auto cmd = [&](const char* id, const QString& label = QString()) { v.push_back({QLatin1String(id), label}); };

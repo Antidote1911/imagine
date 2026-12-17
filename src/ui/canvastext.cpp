@@ -828,7 +828,7 @@ void CanvasWidget::applyTextOptions(const QString& label)
     std::vector<std::pair<int, img::TextContent>> changed;
     for (int i = 0; i < doc.layerCount(); ++i) {
         const std::vector<int> chosen = doc.selectedLayers();
-        if (!doc.layer(i).text || (i != doc.active() && std::find(chosen.begin(), chosen.end(), i) == chosen.end())) continue;
+        if (!doc.layer(i).text || (i != doc.activeOrNone() && std::find(chosen.begin(), chosen.end(), i) == chosen.end())) continue;
         img::TextContent t = *doc.layer(i).text;
         tools_->applyTextChange(t, 0, t.text.size());
         if (tools_->resetText && (t.size < 0.1f || t.size > 1296)) return showTextOptions(); // refusé, comme dans PhotoCraft

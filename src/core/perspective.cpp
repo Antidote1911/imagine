@@ -189,7 +189,7 @@ bool perspectiveCrop(Document& doc, const Quad& q, int width, int height, std::o
         selection = Mask::fromBytes(width, height, out.data(), width);
     }
     doc.setSize(width, height);
-    doc.restore(std::move(layers), doc.active(), std::move(selection));
+    doc.restore(std::move(layers), doc.activeOrNone(), std::move(selection));
     mapDocumentPoints(doc, [&](double x, double y) { return forward->apply(x, y); });
     return true;
 }

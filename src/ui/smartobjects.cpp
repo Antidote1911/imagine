@@ -67,7 +67,7 @@ bool editInstances(img::Document& d, uint64_t contentsId, const std::function<vo
         if (render) img::renderSmartObject(d.tagged(l));
         any = true;
     }
-    if (any) d.restore(std::move(layers), d.active(), d.selection(), false);
+    if (any) d.restore(std::move(layers), d.activeOrNone(), d.selection(), false);
     return any;
 }
 
@@ -263,7 +263,7 @@ void MainWindow::convertSmartToLayers()
         const img::Document& d = s->doc();
         bool transformed = false;
         for (int i = 0; i < d.layerCount(); ++i)
-            if ((d.isSelected(i) || i == d.active()) && img::placementTransforms(d.layer(i))) transformed = true;
+            if ((d.isSelected(i) || i == d.activeOrNone()) && img::placementTransforms(d.layer(i))) transformed = true;
         if (transformed && !settings.value(skipKey).toBool()) {
             QMessageBox box(QMessageBox::Question, tr("Convertir en calques"), tr("Conserver la transformation de l'objet dynamique sur les calques convertis ?"),
                             QMessageBox::Yes | QMessageBox::No, this);
@@ -507,7 +507,7 @@ void MainWindow::embedLinked(bool all)
                 x.smart = std::make_shared<const img::SmartObject>(std::move(sm));
                 any = true;
             }
-            if (any) d.restore(std::move(layers), d.active(), d.selection(), false);
+            if (any) d.restore(std::move(layers), d.activeOrNone(), d.selection(), false);
             return any;
         },
         all ? tr("Incorporer tous les objets liés") : tr("Incorporer l'objet lié"));

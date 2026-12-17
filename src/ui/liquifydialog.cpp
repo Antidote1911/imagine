@@ -645,7 +645,7 @@ LiquifyDialog::LiquifyDialog(QWidget* parent, Session* session) : QDialog(parent
         backdropUse_->addItem(tr("Tous les calques"));
         const img::Document& doc = session->doc();
         for (int i = doc.layerCount() - 1; i >= 0; --i) {
-            if (i == doc.active() || doc.layer(i).group) continue;
+            if (i == doc.activeOrNone() || doc.layer(i).group) continue;
             backdropUse_->addItem(QString::fromStdString(doc.layer(i).name));
             backdropLayers_.push_back(i);
         }

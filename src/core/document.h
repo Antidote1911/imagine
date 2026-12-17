@@ -156,13 +156,19 @@ public:
     Layer& layer(int i) { return tagged(layers_[static_cast<size_t>(i)]); }
     const Layer& layer(int i) const { return layers_[static_cast<size_t>(i)]; }
     int layerCount() const { return static_cast<int>(layers_.size()); }
+    // Calque actif. Sélection › Désélectionner les calques (PhotoCraft) n'en laisse aucun : hasActive() est faux,
+    // activeLayer() nul, aucun calque n'est sélectionné, et active() garde l'index du dernier calque actif, qui ne
+    // sert plus que de repère. Tout ce qui rend un calque actif (setActive, nouveau calque, déplacement…) en cible un.
     int active() const { return active_; }
+    bool hasActive() const { return !layers_.empty() && !active_.none; }
+    int activeOrNone() const { return hasActive() ? active_.index : -1; } // -1 : aucun calque actif
     void setActive(int i, bool keepSelection = false); // sans keepSelection, seul ce calque est sélectionné
-    Layer* activeLayer() { return layers_.empty() ? nullptr : &layer(active_); }
-    const Layer* activeLayer() const { return layers_.empty() ? nullptr : &layers_[static_cast<size_t>(active_)]; }
+    void deselectLayers();                             // aucun calque actif ni sélectionné
+    Layer* activeLayer() { return hasActive() ? &layer(active_) : nullptr; }
+    const Layer* activeLayer() const { return hasActive() ? &layers_[static_cast<size_t>(active_.index)] : nullptr; }
 
-    // Nouveau calque transparent au-dessus du calque actif (en haut du groupe si c'est un groupe) ; il devient
-    // actif. Renvoie son index.
+    // Nouveau calque transparent au-dessus du calque actif (en haut du groupe si c'est un groupe ; en haut de la pile
+    // sans calque actif) ; il devient actif. Renvoie son index.
     int addLayer(std::string name);
     int addGroup(std::string name);
     // Calque › Style de calque › Créer un calque : chaque effet visible du calque i devient un calque de pixels
@@ -210,7 +216,7 @@ public:
     bool hasBackground() const { return !layers_.empty() && layers_.front().background; }
 
     // Sélection de plusieurs calques (panneau Calques) ; le calque actif en fait toujours partie.
-    bool isSelected(int i) const { return i == active_ || layers_[static_cast<size_t>(i)].selected; }
+    bool isSelected(int i) const { return (i == active_.index && !active_.none) || layers_[static_cast<size_t>(i)].selected; }
     void setLayerSelected(int i, bool on) { layers_[static_cast<size_t>(i)].selected = on; }
     std::vector<int> selectedLayers() const; // du bas vers le haut
     // Sommets des blocs sélectionnés, sans ceux qui sont dans un groupe déjà sélectionné ; du bas vers le haut.
@@ -316,9 +322,21 @@ private:
     int hiddenMasks(const Layer& l) const; // masques qui masquent les effets (1 : de fusion, 2 : vectoriel)
     static void applyAdjustmentLayer(const Layer& l, Rect r, uint8_t* out, std::ptrdiff_t stride, Rect canvas = {});
 
+    // Index du calque actif ; none : aucun calque actif (index gardé comme repère). Affecter un index cible ce calque.
+    struct ActiveIndex {
+        int index = 0;
+        bool none = false;
+        ActiveIndex& operator=(int i)
+        {
+            index = i;
+            none = false;
+            return *this;
+        }
+        operator int() const { return index; }
+    };
     int w_ = 0, h_ = 0;
     std::vector<Layer> layers_;
-    int active_ = 0;
+    ActiveIndex active_;
     Mask selection_;
 };
 

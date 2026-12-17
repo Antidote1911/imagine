@@ -298,7 +298,7 @@ void MainWindow::editSmartFilter(int layer, int index)
     if (!smartFilterAllowed(id)) return;
     // Un filtre sans boîte de dialogue (Nuages, Facettes…) n'a rien à modifier
     if (std::none_of(f.values.begin(), f.values.end(), [](const std::string& v) { return !v.starts_with("x:"); })) return;
-    if (layer != s->doc().active()) s->setActiveLayer(layer);
+    if (layer != s->doc().activeOrNone()) s->setActiveLayer(layer);
     s->setEditingFilterMask(false);
     s->setEditingMask(false);
     runSmartFilter(id, index, f.values);

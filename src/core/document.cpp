@@ -37,6 +37,12 @@ void Document::setActive(int i, bool keepSelection)
     active_ = std::clamp(i, 0, layerCount() - 1);
 }
 
+void Document::deselectLayers()
+{
+    clearSelected();
+    active_.none = true;
+}
+
 void Document::clearSelected()
 {
     for (Layer& l : layers_) l.selected = false;
@@ -77,8 +83,9 @@ bool Document::insertLayers(std::vector<Layer> copies)
     std::map<uint32_t, uint32_t> fresh;
     for (const auto& [link, n] : links) fresh[link] = n > 1 ? next++ : 0;
     const std::vector<Layer> before = layers_;
-    const int beforeActive = active_;
-    const int top = layers_.empty() ? -1 : active_, base = layers_.empty() ? 0 : depth(top);
+    const ActiveIndex beforeActive = active_;
+    // Sans calque actif, en haut de la pile (PhotoCraft)
+    const int top = layers_.empty() ? -1 : hasActive() ? active_.index : layerCount() - 1, base = layers_.empty() ? 0 : depth(top);
     clearSelected();
     for (Layer& l : copies) {
         l.background = false;
@@ -114,7 +121,7 @@ bool Document::duplicateSelected(const std::string& copy)
         if (l.background) l.locks = 0;
         if (blocks.size() == 1 && !l.group) link = l.link;
     }
-    const int active = active_;
+    const ActiveIndex active = active_;
     active_ = blocks.back();
     if (!insertLayers(std::move(copies))) {
         active_ = active;
@@ -147,7 +154,7 @@ int Document::groupSelected(std::string name, bool keepLocks)
 {
     if (selectedBlocks().empty()) return -1;
     const std::vector<Layer> before = layers_;
-    const int beforeActive = active_;
+    const ActiveIndex beforeActive = active_;
     // Le calque actif garde sa marque pendant que les blocs bougent
     layers_[static_cast<size_t>(active_)].selected = true;
     // Une base emmène les calques qui lui sont écrêtés ; un calque écrêté sans sa base est libéré (PhotoCraft)
@@ -215,7 +222,7 @@ int Document::addLayer(std::string name)
 {
     Layer l;
     l.name = std::move(name);
-    const auto [at, depth] = insertionPoint(layers_, active_);
+    const auto [at, depth] = hasActive() ? insertionPoint(layers_, active_) : std::pair<int, int>{layerCount(), 0};
     l.depth = depth;
     clearSelected();
     layers_.insert(layers_.begin() + at, std::move(l));
@@ -562,7 +569,8 @@ bool Document::reverseSelected()
     for (int i : selectedBlocks())
         if (!layers_[static_cast<size_t>(i)].background) tops.push_back(i);
     if (tops.size() < 2) return false;
-    const uint64_t activeUid = layers_[static_cast<size_t>(active_)].uid;
+    const uint64_t activeUid = layers_[static_cast<size_t>(active_.index)].uid;
+    const bool none = active_.none;
     struct Slot {
         int start, end; // [start, end] dans la pile
     };
@@ -590,7 +598,8 @@ bool Document::reverseSelected()
     }
     layers_ = std::move(out);
     for (int i = 0; i < layerCount(); ++i)
-        if (layers_[static_cast<size_t>(i)].uid == activeUid) active_ = i;
+        if (layers_[static_cast<size_t>(i)].uid == activeUid) active_.index = i;
+    active_.none = none;
     return true;
 }
 
@@ -2173,7 +2182,9 @@ void Document::applyAdjustmentLayer(const Layer& l, Rect r, uint8_t* out, std::p
 void Document::restore(std::vector<Layer> layers, int active, Mask selection, bool repair)
 {
     layers_ = std::move(layers);
-    active_ = layers_.empty() ? 0 : std::clamp(active, 0, layerCount() - 1);
+    // active < 0 : aucun calque actif ; le repère reste où il était
+    if (active < 0) active_ = {layers_.empty() ? 0 : std::clamp(active_.index, 0, layerCount() - 1), true};
+    else active_ = layers_.empty() ? 0 : std::clamp(active, 0, layerCount() - 1);
     if (repair && !validTree())
         for (Layer& l : layers_) l.depth = 0;
     setSelection(std::move(selection));

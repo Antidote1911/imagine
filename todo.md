@@ -11,7 +11,7 @@ de Qt est gardée. Le détail est dans `CLAUDE.md` ; ce qui manque encore est en
 - `[x]` fait dans Imagine, `[ ]` à faire.
 - Inventaire tiré du dépôt `storytold/photocraft` : catalogue des menus (670 commandes), liste des outils
   (71), tables de formats, `docs/gaps.md`.
-- Avancement : menus 627/690, outils 71/71.
+- Avancement : menus 629/690, outils 71/71.
 
 ## 0. La base
 
@@ -270,7 +270,14 @@ Fait :
 - [ ] Filtre du panneau Calques : le filtre Plan de travail est grisé, comme le bouton des objets dynamiques des
       bibliothèques (pas de bibliothèques Creative Cloud) ; les bulles du filtre Objet dynamique sont traduites de
       l'anglais ; Attribut n'a pas « Options de fusion avancées » ; la liste filtrée est à plat
-- [ ] Sélection › Désélectionner les calques : grisée, Imagine garde toujours un calque actif
+- [x] Sélection › Désélectionner les calques (PhotoCraft) : aucun calque actif ni sélectionné, sans étape d'historique ; aussi par
+      un clic dans l'espace vide du panneau Calques, un filtre changé dans sa barre qui cache tous les calques sélectionnés,
+      un clic de l'outil Déplacement sur le plan de travail, et la sélection automatique pressée sur un calque qu'elle ne
+      prend pas (rectangle qui, sans calque touché, n'en garde aucun). Les commandes sur les calques sont grisées d'après le
+      relevé de PhotoCraft, les outils de peinture refusent dans la barre d'état, un nouveau calque va en haut de la pile
+- [ ] Sans calque actif : une couche alpha ciblée ne se peint pas (PhotoCraft la peint) ; Récupérer la sélection est grisé
+      sans couche alpha (sa boîte n'offre pas les couches de l'image composite, que PhotoCraft propose) ; Calque par Copier
+      et Faire apparaître la sélection sont grisés (PhotoCraft les laisse actifs, puis refuse « no active layer »)
 - [ ] Calque › Masquer tous les objets (règle de PhotoCraft) : un seul masque de fusion, sur le calque actif, avec
       tous les objets trouvés par la détection du sujet ; il remplace un masque existant
 - [ ] Fenêtre › Disposition : les fenêtres flottantes restent dans la zone des documents (Photoshop les laisse sortir
@@ -1085,7 +1092,7 @@ de Photoshop, à relire avec un vrai Photoshop français sous les yeux).
 
 **Collage spécial**
 
-- [ ] Coller sans mise en forme
+- [x] Coller sans mise en forme
 - [x] Coller en place — `Ctrl+Shift+V`
 - [x] Coller dedans — `Ctrl+Alt+Shift+V`
 - [x] Coller dehors
@@ -1570,7 +1577,7 @@ de Photoshop, à relire avec un vrai Photoshop français sous les yeux).
 - [x] Intervertir — `Ctrl+Shift+I`
 - [x] Convertir en forme
 - [x] Tous les calques — `Ctrl+Alt+A`
-- [ ] Désélectionner les calques
+- [x] Désélectionner les calques
 - [x] Rechercher les calques — `Ctrl+Alt+Shift+F`
 - [x] Isoler les calques
 - [x] Plage de couleurs…

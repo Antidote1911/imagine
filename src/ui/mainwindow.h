@@ -208,6 +208,7 @@ public:
     // Action d'une commande du catalogue des menus (« file.new »…), nullptr si elle n'existe pas.
     void setRulerUnit(int unit); // unité des règles et des longueurs de la Règle, gardée dans les préférences
     QAction* command(const QString& id) const { return commands_.value(id); }
+    QStringList commandIds() const { return commands_.keys(); } // toutes les commandes du catalogue
     // Fenêtre › Espace de travail : les espaces prédéfinis (essentials, photography, painting, pixelArt,
     // graphicAndWeb, motion) et ceux de l'utilisateur ; chacun garde ses modifications jusqu'à Réinitialiser
     QString workspace() const { return workspace_; }

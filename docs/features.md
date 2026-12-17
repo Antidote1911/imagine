@@ -261,7 +261,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   and corners); Gradient Editor (presets, smoothness, color and opacity
   stops, midpoints) and the Perceptual, Linear, Classic and Smooth interpolation methods, for the Gradient tool,
   Gradient Map, gradient fill layers and Gradient Overlay
-- Auto Tone, Auto Contrast and Auto Color; Merge Visible; Select › All Layers
+- Auto Tone, Auto Contrast and Auto Color; Merge Visible; Select › All Layers, Deselect Layers (also by clicking the empty
+  space of the Layers panel or the pasteboard with the Move tool: no layer is active, new layers go to the top)
 
 ## Filters and plug-ins
 

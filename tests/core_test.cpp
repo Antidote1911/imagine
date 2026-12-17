@@ -10004,6 +10004,48 @@ static void testApplyImage()
     CHECK(other.channels[0].plane.pixelAt(3, 1).r == 153);
 }
 
+static void testDeselectLayers()
+{
+    // Sélection › Désélectionner les calques (PhotoCraft) : plus aucun calque actif ni sélectionné
+    img::Document d(10, 10);
+    d.addLayer("A");
+    d.addLayer("B");
+    d.addLayer("C");
+    d.setActive(1);
+    d.setLayerSelected(2, true);
+    d.deselectLayers();
+    CHECK(!d.hasActive() && d.activeLayer() == nullptr && d.activeOrNone() == -1);
+    CHECK(d.selectedLayers().empty() && d.selectedBlocks().empty());
+    // Rien à associer, dupliquer ou inverser
+    CHECK(d.groupSelected("G") < 0 && !d.duplicateSelected("copie") && !d.reverseSelected());
+    CHECK(!d.hasActive() && d.layerCount() == 3);
+    // L'historique garde l'absence de calque actif ; un état avec un calque actif le rend
+    img::History h;
+    h.reset(d, "Nouveau");
+    d.setActive(0);
+    CHECK(d.hasActive() && d.activeLayer()->name == "A");
+    h.push(d, "Calque actif");
+    CHECK(h.undo(d) && !d.hasActive());
+    CHECK(h.redo(d) && d.hasActive() && d.activeLayer()->name == "A");
+    // Un nouveau calque va en haut de la pile, hors de tout groupe, et devient actif (PhotoCraft)
+    d.setActive(0);
+    CHECK(d.groupSelected("G") >= 0); // pile : A (dans G), G, B, C
+    d.setActive(0);
+    d.deselectLayers();
+    const int at = d.addLayer("D");
+    CHECK(at == d.layerCount() - 1 && d.depth(at) == 0 && d.hasActive() && d.active() == at);
+    // De même pour des calques posés (copiés d'un autre document)
+    d.deselectLayers();
+    img::Layer e;
+    e.name = "E";
+    CHECK(d.insertLayers({e}) && d.layer(d.layerCount() - 1).name == "E" && d.depth(d.layerCount() - 1) == 0);
+    CHECK(d.hasActive() && d.activeLayer()->name == "E");
+    // Choisir un calque le cible de nouveau, même celui qui était actif avant
+    d.deselectLayers();
+    d.setActive(d.active());
+    CHECK(d.hasActive() && d.activeLayer()->name == "E");
+}
+
 static void testReverseLayers()
 {
     // A, B, C sélectionnés : C, B, A ; le calque actif reste le même calque
@@ -15028,6 +15070,7 @@ int main()
     testAutoLevels();
     testStrokeBand();
     testMatting();
+    testDeselectLayers();
     testReverseLayers();
     testApplyImage();
     testColorRange();

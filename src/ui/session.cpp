@@ -819,7 +819,7 @@ void Session::jumpTo(int index)
 
 void Session::setActiveLayer(int i, bool reveal)
 {
-    if (i == doc_.active() || i < 0 || i >= doc_.layerCount()) return;
+    if (i == doc_.activeOrNone() || i < 0 || i >= doc_.layerCount()) return;
     syncFilterMask();
     doc_.setActive(i);
     if (reveal)
@@ -942,10 +942,41 @@ void Session::selectAllLayers()
     emit layersChanged();
 }
 
+void Session::deselectLayers()
+{
+    if (!doc_.hasActive() && doc_.selectedLayers().empty()) return;
+    syncFilterMask();
+    doc_.deselectLayers();
+    // Comme pour un autre calque : plus de masque ciblé ni affiché, plus de tracé de calque de forme
+    editingMask_ = false;
+    editingFilterMask_ = false;
+    filterMaskWork_.reset();
+    if (doc_.maskView || doc_.maskTint) {
+        doc_.maskView = 0;
+        emit pixelsChanged(docRect());
+    }
+    syncLayerPath();
+    emit layersChanged();
+}
+
+void Session::setLayerSelection(const std::vector<int>& layers, int active)
+{
+    if (active < 0 || active >= doc_.layerCount()) return;
+    setActiveLayer(active);
+    doc_.setActive(active); // repart d'une sélection vide
+    for (const int i : layers)
+        if (i >= 0 && i < doc_.layerCount()) doc_.setLayerSelected(i, i != active);
+    emit layersChanged();
+}
+
 void Session::toggleLayerSelected(int i)
 {
     if (i < 0 || i >= doc_.layerCount()) return;
-    if (i != doc_.active()) {
+    if (!doc_.hasActive()) { // aucun calque sélectionné : il devient le seul
+        setActiveLayer(i);
+        return;
+    }
+    if (i != doc_.activeOrNone()) {
         if (doc_.layer(i).selected) doc_.setLayerSelected(i, false);
         else { // il rejoint la sélection et devient actif
             doc_.setLayerSelected(doc_.active(), true);
@@ -965,7 +996,8 @@ void Session::toggleLayerSelected(int i)
 
 void Session::selectLayerRange(int i, const std::vector<int>& rows)
 {
-    const auto a = std::find(rows.begin(), rows.end(), doc_.active()), b = std::find(rows.begin(), rows.end(), i);
+    // Sans calque actif, il n'y a pas de point de départ : le calque cliqué seul (PhotoCraft)
+    const auto a = std::find(rows.begin(), rows.end(), doc_.activeOrNone()), b = std::find(rows.begin(), rows.end(), i);
     if (a == rows.end() || b == rows.end()) return setActiveLayer(i);
     const int active = doc_.active();
     doc_.setActive(active); // repart d'une sélection vide
@@ -1236,7 +1268,7 @@ bool Session::duplicateForMove()
 
 void Session::moveLayer(int delta)
 {
-    if (!doc_.stepLayer(doc_.active(), delta)) return;
+    if (!doc_.hasActive() || !doc_.stepLayer(doc_.active(), delta)) return;
     emit layersChanged();
     emit pixelsChanged(docRect());
     commit(tr("Ordre des calques"));
@@ -1244,7 +1276,7 @@ void Session::moveLayer(int delta)
 
 void Session::moveLayerToEdge(bool top)
 {
-    if (!doc_.moveLayerToEdge(doc_.active(), top)) return;
+    if (!doc_.hasActive() || !doc_.moveLayerToEdge(doc_.active(), top)) return;
     emit layersChanged();
     emit pixelsChanged(docRect());
     commit(tr("Ordre des calques"));
@@ -1342,7 +1374,7 @@ bool Session::groupSelected(const QString& name, img::BlendMode mode, int opacit
 bool Session::ungroupLayers()
 {
     const int i = doc_.active();
-    if (doc_.layers().empty()) return false;
+    if (!doc_.hasActive()) return false;
     if (activeIsGroup()) {
         if (!doc_.ungroup(i)) return false;
     } else {
@@ -1533,7 +1565,7 @@ img::TileBuffer Session::bakeStyled(const img::Layer& l) const
 bool Session::rasterizeStyle()
 {
     const int i = doc_.active();
-    if (!canStyle(i)) return false;
+    if (!doc_.hasActive() || !canStyle(i)) return false;
     img::Layer& l = doc_.layer(i);
     if (!l.style || !l.hasPixels() || l.text) return false;
     l.pixels = bakeStyled(l);
@@ -1594,7 +1626,7 @@ bool Session::applyStylePreset(const img::StylePreset& preset, bool add)
 bool Session::createStyleLayers()
 {
     const int i = doc_.active();
-    if (!canStyle(i) || doc_.createStyleLayers(i) == 0) return false;
+    if (!doc_.hasActive() || !canStyle(i) || doc_.createStyleLayers(i) == 0) return false;
     emit pixelsChanged(docRect());
     emit layersChanged();
     commit(tr("Créer des calques"));
@@ -2505,8 +2537,9 @@ void Session::invertSelection()
 
 QImage Session::copyImage(bool merged, QPoint* topLeft) const
 {
-    const img::Layer* layer = doc_.layers().empty() ? nullptr : &doc_.layers()[static_cast<size_t>(doc_.active())];
-    if (!layer || !doc_.hasSelection()) return {};
+    const img::Layer* layer = doc_.activeLayer();
+    // Copier avec fusion n'a pas besoin d'un calque actif (PhotoCraft)
+    if ((!layer && !merged && !grayTarget()) || !doc_.hasSelection()) return {};
     const img::Rect r = doc_.selection().bounds();
     QImage out(r.w, r.h, QImage::Format_RGBA8888_Premultiplied);
     if (merged) doc_.composite(r, out.bits(), out.bytesPerLine());
@@ -4929,7 +4962,7 @@ void Session::setMaskTint(bool on)
 // de l'arrière-plan. Il devient le calque actif.
 int Session::fillBehind(const std::array<float, 3>& color, const QString& name)
 {
-    int i = doc_.active();
+    int i = doc_.activeOrNone();
     if (i < 0 || i >= doc_.layerCount()) return -1;
     while (i > 0 && doc_.layer(i).clipped) --i;
     img::Layer l;
@@ -4957,7 +4990,7 @@ int Session::newFillLayer(const img::FillContent& fill, const QString& name, con
 
 bool Session::toggleClipping()
 {
-    const int i = doc_.active();
+    const int i = doc_.activeOrNone();
     if (i < 0 || i >= doc_.layerCount()) return false;
     const bool release = doc_.layer(i).clipped;
     if (release) {
@@ -4980,7 +5013,7 @@ bool Session::rasterize(bool all)
     bool any = false;
     for (int i = 0; i < doc_.layerCount(); ++i) {
         img::Layer& l = doc_.layer(i);
-        if ((!all && i != doc_.active()) || (!l.fill && !l.vmask && !l.text && !l.smart)) continue;
+        if ((!all && i != doc_.activeOrNone()) || (!l.fill && !l.vmask && !l.text && !l.smart)) continue;
         l.text.reset(); // le texte n'est plus modifiable : ses pixels restent
         l.smart.reset(); // l'objet dynamique devient ses pixels
         if (l.fill) img::rasterizeFill(l, doc_.bounds());
@@ -5664,7 +5697,7 @@ bool Session::endPreview(bool keep, const QString& label, bool layerCopy)
 
 bool Session::targetLocked() const
 {
-    const img::Layer* layer = doc_.layers().empty() ? nullptr : &doc_.layers()[static_cast<size_t>(doc_.active())];
+    const img::Layer* layer = doc_.activeLayer();
     return layer && !grayTarget() && layer->pixelsLocked();
 }
 
@@ -5873,7 +5906,7 @@ bool Session::editSmartFilters(int i, const QString& label, const std::function<
     img::Layer& l = doc_.layer(i);
     const img::Rect was = l.bounds();
     img::editSmartFilters(l, doc_.bounds(), edit);
-    if (i == doc_.active() && editingFilterMask_ && !l.smart->filterMask) {
+    if (i == doc_.activeOrNone() && editingFilterMask_ && !l.smart->filterMask) {
         editingFilterMask_ = false;
         filterMaskWork_.reset();
     }
