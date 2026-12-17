@@ -40,7 +40,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   Fill Screen; Hand: Scroll All Windows (or Shift); double-click the Zoom tool: 100%, the Hand: Fit on Screen
 - View › Screen Mode: standard, full screen with menu bar, full screen (`F`, `Shift+F`)
 - View › Actual Size, Print Size, Fit Layer(s) on Screen; Show › Pixel Grid, Selection Edges, Layer Edges
-- Window › Arrange: tile documents (2-up to 6-up, tile all), cascade or float them
+- Window › Arrange: tile documents (2-up to 6-up, tile all), cascade or float them; documents already split keep their panes
 - Window › Arrange: Match Zoom, Location, Rotation and All across open documents
 - Window › Arrange › New Window: a second view of the same document (own zoom, scroll and rotation)
 - Navigator panel: thumbnail with the view frame, zoom field and slider

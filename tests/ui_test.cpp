@@ -5987,6 +5987,16 @@ private slots:
             }
             return out;
         };
+        const auto strip = [&] { // ordre de la barre d'onglets
+            QList<int> out;
+            for (int i = 0; i < tabs->count(); ++i) out << int(std::find(docs.begin(), docs.end(), w.canvasAt(i)) - docs.begin()) + 1;
+            return out;
+        };
+        const auto consolidate = [&] { // Tout regrouper dans des onglets, puis la barre remise dans l'ordre 1 à 6
+            w.command(QStringLiteral("window.arrange.consolidateAllToTabs"))->trigger();
+            for (int i = 0; i < 6; ++i) tabs->tabBar()->moveTab(area->indexOf(docs[static_cast<size_t>(i)]), i);
+            QCOMPARE(strip(), (QList<int>{1, 2, 3, 4, 5, 6}));
+        };
         const std::pair<const char*, QList<QList<int>>> rows[] = {
             {"threeUpVertical", {{1, 2, 3, 4}, {6}, {5}}},
             {"threeUpStacked", {{1, 2, 3, 4}, {6}, {5}}},
@@ -5996,7 +6006,7 @@ private slots:
             {"twoUpVertical", {{1, 2, 3, 4, 5}, {6}}},
         };
         for (const auto& [layout, expected] : rows) {
-            w.command(QStringLiteral("window.arrange.consolidateAllToTabs"))->trigger();
+            consolidate();
             tabs->setCurrentIndex(0);
             QApplication::processEvents();
             w.command(QStringLiteral("window.arrange.") + QLatin1String(layout))->trigger();
@@ -6006,14 +6016,112 @@ private slots:
             QVERIFY(docs[0]->isVisible());
         }
         // Le document actif ailleurs dans la barre : il est sauté, son cadre garde l'ordre des onglets
-        w.command(QStringLiteral("window.arrange.consolidateAllToTabs"))->trigger();
+        consolidate();
         tabs->setCurrentIndex(5);
         QApplication::processEvents();
         w.command(QStringLiteral("window.arrange.threeUpVertical"))->trigger();
         QApplication::processEvents();
         QCOMPARE(panes(), (QList<QList<int>>{{1, 2, 3, 6}, {5}, {4}}));
         QCOMPARE(w.currentCanvas(), docs[5]);
-        Q_UNUSED(area);
+        // Mosaïque : la grille de 3 × 2 se remplit colonne par colonne, dans l'ordre des onglets (#16887)
+        consolidate();
+        tabs->setCurrentIndex(0);
+        QApplication::processEvents();
+        w.command(QStringLiteral("window.arrange.tile"))->trigger();
+        QApplication::processEvents();
+        QCOMPARE(panes(), (QList<QList<int>>{{1}, {3}, {5}, {2}, {4}, {6}}));
+
+        // Depuis des documents déjà répartis (PhotoCraft #19780, cas mesurés)
+        const auto act = [&](int n) {
+            tabs->setCurrentIndex(n - 1);
+            QApplication::processEvents();
+        };
+        const auto run = [&](const char* layout) {
+            w.command(QStringLiteral("window.arrange.") + QLatin1String(layout))->trigger();
+            QApplication::processEvents();
+        };
+        const auto shown = [&](int n) { // document affiché par le cadre n (ordre de lecture)
+            QList<QTabWidget*> frames = w.findChildren<QTabWidget*>(QStringLiteral("documentFrame"));
+            std::sort(frames.begin(), frames.end(), [&](QTabWidget* a, QTabWidget* b) {
+                const QPoint pa = a->mapTo(&w, QPoint()), pb = b->mapTo(&w, QPoint());
+                return std::pair(pa.y(), pa.x()) < std::pair(pb.y(), pb.x());
+            });
+            return int(std::find(docs.begin(), docs.end(), frames[n - 1]->currentWidget()) - docs.begin()) + 1;
+        };
+        const auto tiled = [&](int built, int then) {
+            consolidate();
+            act(built);
+            run("tileAllVertically");
+            QCOMPARE(panes(), (QList<QList<int>>{{1}, {2}, {3}, {4}, {5}, {6}}));
+            act(then);
+        };
+        // Plus de cadres que la disposition n'en demande : le cadre actif en tête, le reste le rejoint
+        const std::tuple<int, int, const char*, QList<QList<int>>> more[] = {
+            {1, 1, "twoUpHorizontal", {{1, 3, 4, 5, 6}, {2}}},
+            {1, 1, "fourUp", {{1, 5, 6}, {3}, {2}, {4}}},
+            {4, 4, "twoUpHorizontal", {{4, 2, 3, 5, 6}, {1}}},
+            {1, 4, "threeUpVertical", {{4, 3, 5, 6}, {1}, {2}}},
+        };
+        for (const auto& [built, then, layout, expected] : more) {
+            tiled(built, then);
+            run(layout);
+            QCOMPARE(panes(), expected);
+            QCOMPARE(w.currentCanvas(), docs[static_cast<size_t>(then - 1)]);
+            QVERIFY(docs[static_cast<size_t>(then - 1)]->isVisible());
+        }
+        // Cas 5 et 6 : la grille de 4 vues se lit colonne par colonne
+        tiled(1, 1);
+        run("fourUp");
+        run("threeUpVertical");
+        QCOMPARE(panes(), (QList<QList<int>>{{1, 5, 6, 4}, {2}, {3}}));
+        tiled(1, 1);
+        run("fourUp");
+        act(4);
+        run("twoUpVertical");
+        QCOMPARE(panes(), (QList<QList<int>>{{4, 2, 3}, {1, 5, 6}}));
+        QCOMPARE(shown(1), 4);
+        QCOMPARE(shown(2), 1);
+        // Cas 8 : autant de cadres que la disposition en demande, rien ne bouge
+        run("twoUpHorizontal");
+        QCOMPARE(panes(), (QList<QList<int>>{{4, 2, 3}, {1, 5, 6}}));
+        // Tout regrouper dans des onglets : le cadre du document actif d'abord, puis les autres ; la barre prend cet ordre
+        act(1);
+        w.command(QStringLiteral("window.arrange.consolidateAllToTabs"))->trigger();
+        QCOMPARE(strip(), (QList<int>{1, 5, 6, 4, 2, 3}));
+        QCOMPARE(w.currentCanvas(), docs[0]);
+        // Cas 7, 9 et 12 : moins de cadres, chacun garde sa place
+        consolidate();
+        act(1);
+        run("twoUpVertical");
+        act(6);
+        run("threeUpVertical");
+        QCOMPARE(panes(), (QList<QList<int>>{{1, 2, 3, 4}, {6}, {5}}));
+        act(5);
+        run("twoUpVertical");
+        QCOMPARE(panes(), (QList<QList<int>>{{5, 6}, {1, 2, 3, 4}}));
+        QCOMPARE(shown(2), 1);
+        run("sixUp");
+        QCOMPARE(panes(), (QList<QList<int>>{{5}, {4}, {2}, {1}, {3}, {6}}));
+        // Cas 13, 14 et 16 : l'onglet vient du dernier cadre qui en a plus d'un, le document actif sauté
+        tiled(1, 1);
+        run("fourUp");
+        act(2);
+        run("threeUpVertical");
+        QCOMPARE(panes(), (QList<QList<int>>{{2, 4}, {1, 5, 6}, {3}}));
+        act(3);
+        run("twoUpVertical");
+        QCOMPARE(panes(), (QList<QList<int>>{{3, 1, 5, 6}, {2, 4}}));
+        act(4);
+        run("threeUpVertical");
+        QCOMPARE(panes(), (QList<QList<int>>{{3, 1, 5, 6}, {4}, {2}}));
+        // Une fenêtre flottante est un cadre d'un onglet, après les cadres de la barre
+        consolidate();
+        act(1);
+        run("floatInWindow");
+        run("threeUpVertical");
+        QCOMPARE(panes(), (QList<QList<int>>{{2, 3, 4, 5}, {1}, {6}}));
+        QVERIFY(!area->isFloating(docs[0]));
+        QCOMPARE(w.currentCanvas(), docs[0]);
     }
 
     void arrangeDocuments()
