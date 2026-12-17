@@ -624,7 +624,14 @@ void MainWindow::createBars()
         if (Session* s = currentSession(); s && s->doc().activeLayer() && s->doc().activeLayer()->shape) s->setShapeColor(s->doc().active(), toRgba8(c));
     });
     connect(optionsBar_, &OptionsBar::shapeSizeRequested, this, [this](double width, double height) {
-        if (Session* s = currentSession(); s && s->doc().activeLayer() && s->doc().activeLayer()->shape) s->resizeShape(s->doc().active(), width, height);
+        Session* s = currentSession();
+        const img::Layer* l = s ? s->doc().activeLayer() : nullptr;
+        if (!l || !l->shape) return;
+        // Trait dynamique : L sa longueur, H son épaisseur, dans son propre repère (PhotoCraft #13250)
+        if (const img::LiveShape* live = l->vmask ? img::liveShape(*l->vmask) : nullptr; live && img::lineFrameSize(*live))
+            s->resizeLine(s->doc().active(), width, height);
+        else
+            s->resizeShape(s->doc().active(), width, height);
     });
     connect(optionsBar_, &OptionsBar::shapeStrokeChanged, this, [this] {
         // Le contour aussi (couleur, épaisseur, type), comme Photoshop
@@ -4441,9 +4448,15 @@ void MainWindow::syncShapeOptions()
     const img::Layer* l = c ? c->session()->doc().activeLayer() : nullptr;
     // L et H : la taille du calque de forme choisi
     std::optional<QSizeF> size;
-    if (l && l->shape && l->vmask)
-        if (const auto cb = l->vmask->path.controlBounds()) size = QSizeF((*cb)[2] - (*cb)[0], (*cb)[3] - (*cb)[1]);
-    optionsBar_->setShapeSize(size);
+    bool isLine = false;
+    if (l && l->shape && l->vmask) {
+        const img::LiveShape* live = img::liveShape(*l->vmask);
+        if (const auto line = live ? img::lineFrameSize(*live) : std::nullopt) {
+            size = QSizeF(line->first, line->second); // trait : longueur, épaisseur
+            isLine = true;
+        } else if (const auto cb = l->vmask->path.controlBounds()) size = QSizeF((*cb)[2] - (*cb)[0], (*cb)[3] - (*cb)[1]);
+    }
+    optionsBar_->setShapeSize(size, isLine);
     if (!l || !l->shape || !l->fill) return;
     ToolState::ShapeSettings& s = tools_.shape;
     if (l->fill->kind == img::FillContent::Kind::Solid) s.fill = QColor::fromRgbF(l->fill->color[0], l->fill->color[1], l->fill->color[2]);

@@ -2059,7 +2059,8 @@ boîtes. Les commandes de menu non faites sont les cases vides de la section 3.
 - [ ] Tracés : Tracé de détourage, symétrie d'après un tracé, Transformation manuelle d'un tracé seul, suppression d'un
       seul segment, poignées du dernier point (3d77d27f95)
 - [ ] Déformation Cylindre ; verrou « Empêcher l'imbrication automatique » ; poignées des cadres
-- [ ] Propriétés vives du Trait (c07312973d, 9857e645c0, d66fda1f0b) ; commandes du Mode masque (8d6ded454f)
+- [ ] Commandes du Mode masque (8d6ded454f). Fait : propriétés vives du Trait (c07312973d, 9857e645c0, d66fda1f0b : L et H
+      en longueur et épaisseur, angle en lecture seule, symétries)
 - [ ] Demi-pixel à l'importation (58e4597989) ; surbrillance au survol réglable ;
       lignes angle et longueur du panneau Informations
 

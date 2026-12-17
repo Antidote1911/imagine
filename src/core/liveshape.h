@@ -55,7 +55,18 @@ LiveShape liveLine(std::array<double, 2> from, std::array<double, 2> to, double 
 // Par une transformation affine (a, b, c, d, tx, ty : x' = a·x + c·y + tx, y' = b·x + d·y + ty), règle de PhotoCraft
 // (transform_shape) : translation et échelle positive sur les axes gardent la forme (rayons multipliés par la plus
 // petite échelle, épaisseur d'un trait par l'échelle perpendiculaire) ; symétries et quarts de tour gardent l'ellipse,
-// le rectangle aux rayons égaux et le trait ; une rotation quelconque garde le trait à flèches ; le reste non
+// le rectangle aux rayons égaux et le trait ; une rotation quelconque garde le trait (axes restés perpendiculaires) ; le reste non
 std::optional<LiveShape> transformLive(const LiveShape& s, const std::array<double, 6>& m);
+
+// Trait dans son propre repère tourné (PhotoCraft line_frame_size, #13250) : longueur (L) et épaisseur (H : le poids,
+// ou la largeur des pointes si elles sont plus larges) ; rien pour une autre forme ou un trait de longueur nulle
+std::optional<std::pair<double, double>> lineFrameSize(const LiveShape& s);
+// La transformation qui met le trait à la longueur length et à l'épaisseur thickness (line_frame_scale) : le long du
+// trait depuis son départ (l'angle est gardé), en travers depuis le bord de son cadre du côté opposé à la normale
+// (-u.y, u.x). Rien pour une taille qui n'est pas finie et positive
+std::optional<std::array<double, 6>> lineFrameScale(const LiveShape& s, double length, double thickness);
+// Angle du trait en degrés, de son départ à son arrivée, positif dans le sens des aiguilles d'une montre à l'écran
+// (comme l'angle de la transformation manuelle)
+double lineAngle(const LiveShape& s);
 
 } // namespace img

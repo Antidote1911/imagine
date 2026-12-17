@@ -46,7 +46,8 @@ public:
     void resetTools(bool all); // réglages de départ de l'outil actif, ou de tous les outils
     // L et H des outils de forme : la taille du calque de forme actif (vide : aucun, les champs sont grisés)
     void setHasSelection(bool has);
-    void setShapeSize(std::optional<QSizeF> size);
+    // line : la longueur et l'épaisseur d'un trait dynamique, à deux décimales et sans lien (PhotoCraft #13250, #19754)
+    void setShapeSize(std::optional<QSizeF> size, bool line = false);
 private:
     void pathOptionsRows(class QFormLayout* form); // Options de tracé : épaisseur et couleur
     void pathAlignButtons(class QHBoxLayout* l);   // Alignement et Disposition des tracés
@@ -320,6 +321,7 @@ private:
     std::vector<ShapePage> shapePages_;
     std::vector<ShapePage> penShapePages_; // Fond, Contour, L et H des plumes en mode Forme
     std::optional<QSizeF> shapeSize_;
+    bool shapeLine_ = false;
     // Pages des outils Texte
     struct TypePage {
         QToolButton* orient = nullptr;

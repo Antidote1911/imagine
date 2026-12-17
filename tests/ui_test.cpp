@@ -11678,6 +11678,27 @@ private slots:
         sides->setValue(7);
         QCOMPARE(img::liveShape(*s->doc().activeLayer()->vmask)->sides, 7);
         QCOMPARE(QString::fromStdString(s->history().label(s->history().index())), QStringLiteral("Modifier les côtés du polygone"));
+        // Trait : Transformer montre sa longueur et son épaisseur ; L le met à la longueur voulue, angle gardé
+        w.setTool(Tool::Line);
+        w.tools().shape.weight = 6;
+        drag({20, 30}, {140, 120});
+        const int lineIndex = s->doc().active();
+        const img::LiveShape* lv = img::liveShape(*s->doc().activeLayer()->vmask);
+        QVERIFY(lv && lv->kind == img::LiveShape::Kind::Line);
+        const double angle = img::lineAngle(*lv);
+        props->refresh();
+        auto* lw = props->findChild<QDoubleSpinBox*>(QStringLiteral("width"));
+        auto* lh = props->findChild<QDoubleSpinBox*>(QStringLiteral("height"));
+        QVERIFY(lw && lh && lw->decimals() == 2 && std::abs(lw->value() - img::lineFrameSize(*lv)->first) < 0.01 && lh->value() == 6);
+        QVERIFY(props->findChild<QDoubleSpinBox*>(QStringLiteral("transformAngle")));
+        lw->setValue(100);
+        emit lw->editingFinished();
+        lv = img::liveShape(*s->doc().layer(lineIndex).vmask);
+        QVERIFY(lv && std::abs(img::lineFrameSize(*lv)->first - 100) < 1e-6 && std::abs(img::lineAngle(*lv) - angle) < 1e-6);
+        QCOMPARE(QString::fromStdString(s->history().label(s->history().index())), QStringLiteral("Mettre à l'échelle les tracés"));
+        // Symétrie axe horizontal : le trait reste dynamique
+        w.command(QStringLiteral("edit.transform.flipHorizontal"))->trigger();
+        QVERIFY(img::liveShape(*s->doc().layer(lineIndex).vmask));
     }
 
     void contextTaskBars()

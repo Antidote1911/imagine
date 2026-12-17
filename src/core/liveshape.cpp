@@ -116,7 +116,26 @@ std::optional<LiveShape> liveFromPath(LiveShape::Kind kind, const Path& path, st
     return samePath(livePath(s), path, tol) ? std::optional(s) : std::nullopt;
 }
 
+namespace {
+
+std::optional<LiveShape> transformLiveRaw(const LiveShape& s, const std::array<double, 6>& m);
+
+} // namespace
+
 std::optional<LiveShape> transformLive(const LiveShape& s, const std::array<double, 6>& m)
+{
+    // Des pointes devenues plus petites que leurs limites ne se referaient pas pareil : le trait devient un tracé
+    auto out = transformLiveRaw(s, m);
+    if (out && out->arrows()) {
+        const double len = std::hypot(out->to[0] - out->from[0], out->to[1] - out->from[1]);
+        if (!(out->weight >= 0) || !(out->arrowWidth >= 0.1) || !(out->arrowLength >= 0.1) || !(len >= 1)) return std::nullopt;
+    }
+    return out;
+}
+
+namespace {
+
+std::optional<LiveShape> transformLiveRaw(const LiveShape& s, const std::array<double, 6>& m)
 {
     const auto [m0, m1, m2, m3, tx, ty] = m;
     if (!std::all_of(m.begin(), m.end(), [](double v) { return std::isfinite(v); })) return std::nullopt;
@@ -172,8 +191,9 @@ std::optional<LiveShape> transformLive(const LiveShape& s, const std::array<doub
         default: return std::nullopt;
         }
     }
-    // Rotation quelconque : seul le trait à flèches reste dynamique
-    if (s.arrows()) {
+    // Rotation quelconque, ou échelle le long du trait et en travers (L et H d'un trait en biais) : seul le trait
+    // reste dynamique, tant que ses deux directions restent perpendiculaires
+    if (line) {
         const auto scales = arrowAxisScales(m, s);
         if (!scales) return std::nullopt;
         out.from = pt(s.from);
@@ -184,6 +204,59 @@ std::optional<LiveShape> transformLive(const LiveShape& s, const std::array<doub
         return out;
     }
     return std::nullopt;
+}
+
+} // namespace
+
+namespace {
+
+struct LineFrame {
+    std::array<double, 2> from, u, n;
+    double length, thickness;
+};
+
+std::optional<LineFrame> lineFrame(const LiveShape& s)
+{
+    if (s.kind != LiveShape::Kind::Line) return std::nullopt;
+    const double thickness = s.arrows() ? std::max(s.weight, s.arrowWidth) : s.weight;
+    const double dx = s.to[0] - s.from[0], dy = s.to[1] - s.from[1], length = std::hypot(dx, dy);
+    if (!std::isfinite(length) || length <= 1e-12 || !std::isfinite(thickness) || !std::isfinite(s.from[0]) || !std::isfinite(s.from[1]))
+        return std::nullopt;
+    const std::array<double, 2> u{dx / length, dy / length};
+    return LineFrame{s.from, u, {-u[1], u[0]}, length, thickness};
+}
+
+} // namespace
+
+std::optional<std::pair<double, double>> lineFrameSize(const LiveShape& s)
+{
+    const auto f = lineFrame(s);
+    if (!f) return std::nullopt;
+    return std::pair{f->length, f->thickness};
+}
+
+std::optional<std::array<double, 6>> lineFrameScale(const LiveShape& s, double length, double thickness)
+{
+    if (!std::isfinite(length) || !std::isfinite(thickness) || length <= 0 || thickness <= 0) return std::nullopt;
+    const auto f = lineFrame(s);
+    if (!f || f->thickness <= 1e-12) return std::nullopt;
+    const double sa = length / f->length, sp = thickness / f->thickness;
+    if (!std::isfinite(sa) || !std::isfinite(sp)) return std::nullopt;
+    // M = I + (sa - 1) u uᵀ + (sp - 1) n nᵀ autour du pivot P : x' = M x + (P - M P)
+    const auto [u, n] = std::pair{f->u, f->n};
+    const double ka = sa - 1, kp = sp - 1;
+    const double a = 1 + ka * u[0] * u[0] + kp * n[0] * n[0];
+    const double b = ka * u[0] * u[1] + kp * n[0] * n[1];
+    const double d = 1 + ka * u[1] * u[1] + kp * n[1] * n[1];
+    const double px = f->from[0] - f->thickness / 2 * n[0], py = f->from[1] - f->thickness / 2 * n[1];
+    const std::array<double, 6> m{a, b, b, d, px - (a * px + b * py), py - (b * px + d * py)};
+    if (!std::all_of(m.begin(), m.end(), [](double v) { return std::isfinite(v); })) return std::nullopt;
+    return m;
+}
+
+double lineAngle(const LiveShape& s)
+{
+    return std::atan2(s.to[1] - s.from[1], s.to[0] - s.from[0]) * 180 / 3.14159265358979323846;
 }
 
 const LiveShape* liveShape(const VectorMask& m)
