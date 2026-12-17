@@ -159,7 +159,15 @@ std::vector<float> seamEnergy(int w, int h, int ch, const std::vector<float>& im
     return c.e;
 }
 
-std::vector<float> carveWidth(int w, int h, int ch, const std::vector<float>& img, const std::vector<float>& protect, int newW)
+// GCC 16 en LTO (-O3 -march=native, options de makepkg) clone carveWidth en figeant à tort la largeur voulue à 1
+// (IPA-CP) : l'image tombait à 1 pixel de large. Ces deux fonctions restent hors de l'optimisation entre fonctions.
+#if defined(__GNUC__) && !defined(__clang__)
+#define IMG_NOIPA __attribute__((noipa))
+#else
+#define IMG_NOIPA
+#endif
+
+IMG_NOIPA std::vector<float> carveWidth(int w, int h, int ch, const std::vector<float>& img, const std::vector<float>& protect, int newW)
 {
     newW = std::max(newW, 1);
     if (w <= 0 || h <= 0 || ch <= 0 || img.size() < static_cast<size_t>(w) * static_cast<size_t>(h) * static_cast<size_t>(ch) || newW == w) return img;
@@ -210,7 +218,7 @@ std::vector<float> carveWidth(int w, int h, int ch, const std::vector<float>& im
     return cur;
 }
 
-std::vector<float> carve(int w, int h, int ch, const std::vector<float>& img, const std::vector<float>& protect, int newW, int newH)
+IMG_NOIPA std::vector<float> carve(int w, int h, int ch, const std::vector<float>& img, const std::vector<float>& protect, int newW, int newH)
 {
     newW = std::max(newW, 1), newH = std::max(newH, 1);
     const std::vector<float> wide = carveWidth(w, h, ch, img, protect, newW);
