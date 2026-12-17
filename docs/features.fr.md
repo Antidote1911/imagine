@@ -34,7 +34,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   fois plus vite, Alt : dix fois plus fin) ; les bornes et les réglages de départ sont ceux de PhotoCraft
 - Lettres des outils modifiables et partagées dans un groupe ; barres d'outils enregistrées et relues (`.tbr`)
 - Préférences : couleurs et taille du damier de transparence, couleur autour de l'image pour chaque mode d'écran, ouverture
-  des documents en onglets ou en fenêtres flottantes
+  des documents en onglets ou en fenêtres flottantes ; Repères, grille et tranches › Tracé (Options de tracé et largeur,
+  partagées avec l'engrenage des outils de tracé) et Commandes (Couleur des commandes)
 
 ## Documents, affichage et navigation
 

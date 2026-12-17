@@ -11026,8 +11026,17 @@ std::vector<SearchEntry> MainWindow::searchEntries()
 
 void MainWindow::openPreferences(int page)
 {
+    // Tracé : les Options de tracé de l'engrenage, un seul réglage (PhotoCraft #18995)
+    prefs_.pathColor = tools_.pathColor;
+    prefs_.pathWidth = tools_.pathThickness;
     Preferences p = prefs_;
     if (!askPreferences(this, p, page) || p == prefs_) return;
+    if (p.pathColor != prefs_.pathColor || p.pathWidth != prefs_.pathWidth) {
+        tools_.pathColor = p.pathColor;
+        tools_.pathThickness = p.pathWidth;
+        optionsBar_->refresh();
+        if (CanvasWidget* c = currentCanvas()) c->update();
+    }
     if (p.useGpu != prefs_.useGpu)
         QMessageBox::information(this, tr("Préférences"), tr("Le changement de processeur graphique prendra effet au prochain lancement d'Imagine."));
     prefs_ = p;

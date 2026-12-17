@@ -491,8 +491,9 @@ struct ToolState {
     img::PathOp pathOp = img::PathOp::Exclude; // PhotoCraft : « Exclure les formes superposées » au départ
     bool autoAddDelete = true;
     double curveFit = 2;
-    // Options de tracé (engrenage des plumes et des formes) : épaisseur (1 à 10 px) et couleur d'affichage des tracés
-    int pathThickness = 1;
+    // Options de tracé (engrenage des plumes et des formes, et Préférences › Repères, grille et tranches › Tracé) :
+    // épaisseur (0,5 à 8 px, plage de PhotoCraft) et couleur d'affichage des tracés
+    double pathThickness = 1;
     bool pathAlignToCanvas = false; // Alignement des tracés › Aligner sur : Sélection (faux) ou Zone de travail
     bool rubberBand = false;
     bool penShape = false; // mode des plumes : Forme (vrai : un calque de forme) ou Tracé // Plume › Élastique : le segment suivant suit le pointeur (désactivé, comme Photoshop)

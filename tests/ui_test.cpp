@@ -10158,29 +10158,29 @@ private slots:
         s->pathEdited(QStringLiteral("test"));
         s->setActivePath(work);
         QWidget* page = w.findChild<OptionsBar*>()->findChild<QStackedWidget*>()->currentWidget();
-        auto* thickness = page->findChild<QSpinBox*>(QStringLiteral("pathThickness"));
+        auto* thickness = page->findChild<QDoubleSpinBox*>(QStringLiteral("pathThickness"));
         auto* color = page->findChild<QComboBox*>(QStringLiteral("pathColor"));
         QVERIFY(thickness && thickness->isEnabled() && color && color->isEnabled());
         QCOMPARE(color->currentText(), QStringLiteral("Par défaut"));
         thickness->setValue(5);
-        const int red = color->findText(QStringLiteral("Rouge"));
+        const int red = color->findText(QStringLiteral("Rouge clair"));
         QVERIFY(red > 0);
         emit color->activated(red);
-        QCOMPARE(w.tools().pathThickness, 5);
-        QCOMPARE(w.tools().pathColor, QColor(Qt::red));
+        QCOMPARE(w.tools().pathThickness, 5.0);
+        QCOMPARE(w.tools().pathColor, QColor(0xff, 0x4a, 0x4a));
         // L'écran : une ligne rouge d'au moins 4 px d'épaisseur au milieu du tracé
         const QImage shot = canvas->grab().toImage();
         const QPoint mid = canvas->fromDoc({100, 100}).toPoint();
         int reds = 0;
         for (int dy = -4; dy <= 4; ++dy) {
             const QColor c = shot.pixelColor(mid.x(), mid.y() + dy);
-            if (c.red() > 200 && c.green() < 60 && c.blue() < 60) ++reds;
+            if (c.red() > 200 && c.green() < 110 && c.blue() < 110) ++reds;
         }
         QVERIFY2(reds >= 4, qPrintable(QString::number(reds)));
         // La page des formes montre les mêmes réglages
         w.setTool(Tool::Rectangle);
         page = w.findChild<OptionsBar*>()->findChild<QStackedWidget*>()->currentWidget();
-        QCOMPARE(page->findChild<QSpinBox*>(QStringLiteral("pathThickness"))->value(), 5);
+        QCOMPARE(page->findChild<QDoubleSpinBox*>(QStringLiteral("pathThickness"))->value(), 5.0);
         // Plume › Élastique : après un clic, le segment suivant suit le pointeur (rien sans l'option)
         {
             w.tools().pathThickness = 3;
@@ -10196,7 +10196,7 @@ private slots:
                 const QImage shot = canvas->grab().toImage();
                 const QPoint q = canvas->fromDoc(d).toPoint();
                 const QColor c = shot.pixelColor(q);
-                return c.red() > 200 && c.green() < 60;
+                return c.red() > 200 && c.green() < 110;
             };
             QTest::mouseMove(canvas, b);
             QVERIFY(!redAt({100, 40}));
@@ -10206,7 +10206,40 @@ private slots:
             QVERIFY(redAt({100, 40}));
             canvas->endPath();
         }
-        QCOMPARE(page->findChild<QComboBox*>(QStringLiteral("pathColor"))->currentText(), QStringLiteral("Rouge"));
+        QCOMPARE(page->findChild<QComboBox*>(QStringLiteral("pathColor"))->currentText(), QStringLiteral("Rouge clair"));
+        // Préférences › Repères, grille et tranches › Tracé : le même réglage que l'engrenage (PhotoCraft #18995) ;
+        // Commandes › Couleur des commandes, séparateur après Par défaut
+        QTimer::singleShot(0, this, [] {
+            auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dlg);
+            auto* color = dlg->findChild<QComboBox*>(QStringLiteral("prefsPathColor"));
+            auto* width = dlg->findChild<QComboBox*>(QStringLiteral("prefsPathWidth"));
+            auto* control = dlg->findChild<QComboBox*>(QStringLiteral("prefsControlColor"));
+            QVERIFY(color && width && control && dlg->findChild<QLabel*>(QStringLiteral("prefsPathPreview")));
+            QCOMPARE(color->count(), 10);
+            QCOMPARE(color->currentText(), QStringLiteral("Rouge clair"));
+            QCOMPARE(width->currentText(), QStringLiteral("3 px"));
+            QCOMPARE(width->count(), 5); // Autre, séparateur, 1, 2, 3 px
+            QCOMPARE(control->count(), 15);
+            QCOMPARE(control->currentText(), QStringLiteral("Par défaut"));
+            const int cyan = color->findText(QStringLiteral("Cyan"));
+            color->setCurrentIndex(cyan);
+            emit color->activated(cyan);
+            width->setEditText(QStringLiteral("2,5 px"));
+            emit width->lineEdit()->editingFinished();
+            width->setEditText(QStringLiteral("40"));
+            emit width->lineEdit()->editingFinished();
+            QCOMPARE(width->currentText(), QStringLiteral("8 px"));
+            width->setEditText(QStringLiteral("2,5"));
+            emit width->lineEdit()->editingFinished();
+            QCOMPARE(width->currentText(), QStringLiteral("2,5 px"));
+            dlg->accept();
+        });
+        w.command(QStringLiteral("edit.preferences.guidesGridAndSlices"))->trigger();
+        QCOMPARE(w.tools().pathColor, QColor(0x4a, 0xff, 0xff));
+        QCOMPARE(w.tools().pathThickness, 2.5);
+        QCOMPARE(page->findChild<QDoubleSpinBox*>(QStringLiteral("pathThickness"))->value(), 2.5);
+        QCOMPARE(page->findChild<QComboBox*>(QStringLiteral("pathColor"))->currentText(), QStringLiteral("Cyan"));
     }
 
     // Alignement et Disposition des tracés : Sélection de tracé sur trois composants, Maj + clic pour en ajouter
