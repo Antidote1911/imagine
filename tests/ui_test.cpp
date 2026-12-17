@@ -793,6 +793,21 @@ private slots:
         QTest::mouseClick(canvas, Qt::LeftButton, {}, at(-10, 50));
         QVERIFY(!d.hasSelection());
         QSettings().remove(QStringLiteral("magicWand/skipNoPixels"));
+        {
+            // Couche Bleu seule ciblée : la baguette ne compare que le bleu (PhotoCraft b040a945d8)
+            img::Document& e = s->doc();
+            const int top = e.active();
+            e.layer(top).pixels.fillRect({0, 0, 10, 10}, {64, 191, 128, 255});
+            e.layer(top).pixels.fillRect({10, 0, 10, 10}, {191, 64, 128, 255});
+            s->pixelsChanged(QRect(0, 0, 20, 10));
+            QVERIFY(s->magicWand(QPoint(2, 2), 1, 0, false, false, false, img::Mask::Op::Replace));
+            QCOMPARE(e.selection().at(15, 5), uint8_t(0));
+            s->selectChannel(2, false);
+            QVERIFY(s->magicWand(QPoint(2, 2), 1, 0, false, false, false, img::Mask::Op::Replace));
+            QCOMPARE(e.selection().at(15, 5), uint8_t(255));
+            s->selectChannel(-1, false);
+            s->deselect();
+        }
 
         const QString shots = qEnvironmentVariable("IMAGINE_CAPTURES");
         if (!shots.isEmpty()) {
@@ -1456,6 +1471,25 @@ private slots:
         QCOMPARE(d.layer(0).pixels.pixel(70, 30).a, uint8_t(255));
         s->undo();
         QVERIFY(d.layer(0).background);
+        // Alt + clic : la Pipette pour cet appui (PhotoCraft #11998) ; rien n'est effacé
+        int states = s->history().count();
+        QTest::mouseClick(canvas, Qt::LeftButton, Qt::AltModifier, at(70, 30));
+        QCOMPARE(w.tools().foreground, QColor(200, 40, 40));
+        QCOMPARE(s->history().count(), states);
+        QVERIFY(d.layer(0).background && w.tools().tool == Tool::MagicEraser);
+        // Une région hors de la sélection, mais dans son rectangle : rien, pas d'état d'historique (PhotoCraft #11997)
+        d.layer(0).pixels.fillRect({30, 20, 10, 10}, {0, 0, 255, 255});
+        s->notifyPixels(QRect(30, 20, 10, 10));
+        s->commit(QStringLiteral("Pinceau"));
+        s->combineSelection(img::Mask::rect(100, 60, {0, 0, 10, 60}), img::Mask::Op::Replace, QStringLiteral("Rectangle"));
+        s->combineSelection(img::Mask::rect(100, 60, {90, 0, 10, 60}), img::Mask::Op::Add, QStringLiteral("Rectangle"));
+        states = s->history().count();
+        QTest::mouseClick(canvas, Qt::LeftButton, {}, at(35, 25));
+        QCOMPARE(s->history().count(), states);
+        QVERIFY(d.layer(0).background && d.layer(0).pixels.pixel(35, 25).a == 255);
+        s->undo();
+        s->undo();
+        s->undo();
         // Opacité 50 % : l'alpha passe à 127 (255 pas : 50 % donne 128 de retrait)
         w.tools().magicEraser.opacity = 50;
         QTest::mouseClick(canvas, Qt::LeftButton, {}, at(70, 30));
@@ -3484,6 +3518,35 @@ private slots:
         QTest::mouseClick(canvas, Qt::LeftButton, {}, at(20, 30));
         QCOMPARE(s->history().label(s->history().index()), QStringLiteral("Gomme"));
         QVERIFY(d.layer(0).pixels.pixel(20, 30) == (img::Rgba8{255, 255, 255, 255}));
+        {
+            // Sur un calque que l'état source n'a pas, la case est grisée et garde sa coche ; un trait efface, Alt reçoit
+            // l'alerte (PhotoCraft #17692)
+            s->addLayer();
+            d.layer(1).pixels.fillRect({0, 0, 100, 60}, {255, 0, 0, 255});
+            s->notifyPixels(QRect(0, 0, 100, 60));
+            s->commit(QStringLiteral("Pinceau"));
+            QCoreApplication::processEvents();
+            QCheckBox* box = nullptr;
+            for (QCheckBox* c : w.findChildren<QCheckBox*>())
+                if (c->text() == QStringLiteral("Effacer de l'historique")) box = c;
+            QVERIFY(box);
+            QVERIFY(!box->isEnabled());
+            QVERIFY(w.tools().eraseToHistory); // la coche reste
+            QSignalSpy said(canvas, &CanvasWidget::message);
+            int states = s->history().count();
+            w.tools().eraseToHistory = false;
+            QTest::mouseClick(canvas, Qt::LeftButton, Qt::AltModifier, at(70, 30));
+            QCOMPARE(s->history().count(), states);
+            QCOMPARE(said.count(), 1);
+            w.tools().eraseToHistory = true;
+            QTest::mouseClick(canvas, Qt::LeftButton, {}, at(70, 30));
+            QCOMPARE(d.layer(1).pixels.pixel(70, 30).a, uint8_t(0));
+            s->undo();
+            s->undo();
+            s->undo();
+            QCoreApplication::processEvents();
+            QVERIFY(box->isEnabled());
+        }
         // Aérographe, pointeur immobile : l'état revient de plus en plus, et la pointe lissée rattrape le pointeur sous
         // « Rattrapage du trait » seulement (PhotoCraft #17807 et 6075d9d2a7) ; sans aérographe, rien
         const auto held = [&](Tool tool, bool air, bool catchUp) {
@@ -8573,6 +8636,38 @@ private slots:
         QCOMPARE(s->doc().color.format.mode, img::ColorMode::Indexed);
         QVERIFY(s->doc().color.table && s->doc().color.table->colors.size() <= 8);
         QCOMPARE(s->history().count(), steps + 1);
+        {
+            // Gomme sur l'arrière-plan indexé (PhotoCraft #17683) : sous 50 % d'opacité, rien ; à 50 % et plus, un disque
+            // net de l'entrée la plus proche de l'arrière-plan, même avec une forme floue
+            w.setTool(Tool::Eraser);
+            w.tools().background = Qt::black;
+            w.tools().eraser.size = 20;
+            w.tools().eraser.hardness = 0;
+            w.tools().eraser.opacity = 0.4f;
+            const img::Document plain = s->doc();
+            QTest::mouseClick(canvas, Qt::LeftButton, {}, canvas->fromDoc({30.5, 20.5}).toPoint());
+            for (int x = 20; x < 40; ++x) QVERIFY(s->doc().layer(0).pixels.pixel(x, 20) == plain.layer(0).pixels.pixel(x, 20));
+            w.tools().eraser.opacity = 0.6f;
+            QTest::mouseClick(canvas, Qt::LeftButton, {}, canvas->fromDoc({30.5, 20.5}).toPoint());
+            const img::Rgba8 centre = s->doc().layer(0).pixels.pixel(30, 20);
+            QVERIFY(s->doc().layer(0).pixels.pixel(38, 20) == centre && s->doc().layer(0).pixels.pixel(30, 12) == centre);
+            QVERIFY(s->doc().layer(0).pixels.pixel(45, 20) == plain.layer(0).pixels.pixel(45, 20));
+            s->undo();
+            if (s->history().count() > steps + 1) s->undo();
+            w.tools().eraser = penBrush(13, 1, 0);
+            w.tools().background = Qt::white;
+            // Pot de peinture (PhotoCraft #17747) : sous 50 %, rien ; à 60 % en Produit, comme Normal à 100 %
+            const img::Document start = s->doc();
+            QVERIFY(!s->bucketFill(QPoint(5, 5), {0, 0, 0, 255}, 255, false, false, false, {.opacity = 0.4f}));
+            QVERIFY(s->bucketFill(QPoint(5, 5), {0, 0, 0, 255}, 255, false, false, false, {.opacity = 1}));
+            const img::Rgba8 normal = s->doc().layer(0).pixels.pixel(5, 5), normalFar = s->doc().layer(0).pixels.pixel(50, 30);
+            s->undo();
+            QVERIFY(s->bucketFill(QPoint(5, 5), {0, 0, 0, 255}, 255, false, false, false, {.opacity = 0.6f, .mode = img::BlendMode::Multiply}));
+            const img::Rgba8 a = s->doc().layer(0).pixels.pixel(5, 5), b = s->doc().layer(0).pixels.pixel(50, 30);
+            QVERIFY(a == normal && b == normalFar);
+            s->undo();
+            QVERIFY(s->doc().layer(0).pixels.pixel(5, 5) == start.layer(0).pixels.pixel(5, 5));
+        }
         QVERIFY(w.command(QStringLiteral("image.mode.colorTable"))->isEnabled());
         run(QStringLiteral("image.mode.colorTable"), [](QDialog* d) {
             auto* t = d->findChild<QComboBox*>(QStringLiteral("table"));
@@ -11982,6 +12077,10 @@ private slots:
         QCOMPARE(w.tools().tool, Tool::MixerBrush);
         auto* wet = w.findChild<QSpinBox*>(QStringLiteral("mixerWet"));
         QVERIFY(wet && wet->isVisible() && wet->value() == 80);
+        // Charge et Flux de 1 à 100 %, Humidité et Mélange de 0 à 100 % (PhotoCraft #11951)
+        QCOMPARE(w.findChild<QSpinBox*>(QStringLiteral("mixerCharge"))->minimum(), 1);
+        QCOMPARE(w.findChild<QSpinBox*>(QStringLiteral("mixerFlow"))->minimum(), 1);
+        QCOMPARE(wet->minimum(), 0);
         w.tools().foreground = Qt::red;
         w.tools().mixerBrush.size = 8;
         w.tools().mixerBrush.hardness = 1;

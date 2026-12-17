@@ -1196,6 +1196,55 @@ void testBrushKeySteps()
     CHECK(line.at(327, 300) == 255 && line.at(332, 300) == 0);
 }
 
+// Ellipse nette : bord d'un pixel le long des deux axes (elliptic_tip_hard_edge_tests.rs, PhotoCraft #18101)
+static void testHardEllipseTip()
+{
+    const auto alpha = [](float c) { return static_cast<int>(std::lround((1 - c) * 255)); };
+    const auto erased = [&](float angleDeg, float roundness, int& w, int& h) {
+        const RoundTip tip(200, 40, 20, 1, angleDeg * 3.14159265f / 180, roundness);
+        const Rect b = tip.box();
+        int x0 = 1 << 30, y0 = 1 << 30, x1 = -(1 << 30), y1 = -(1 << 30), count = 0;
+        for (int y = b.y; y < b.y + b.h; ++y)
+            for (int x = b.x; x < b.x + b.w; ++x)
+                if (alpha(tip.at(x, y)) < 10) {
+                    x0 = std::min(x0, x), y0 = std::min(y0, y), x1 = std::max(x1, x + 1), y1 = std::max(y1, y + 1);
+                    ++count;
+                }
+        w = x1 - x0, h = y1 - y0;
+        return count;
+    };
+    // Tailles et nombres de pixels effacés mesurés
+    for (const auto& [angle, ew, eh, measured] : {std::tuple{0.0f, 39, 11, 345}, {45.0f, 29, 29, 355}, {90.0f, 11, 39, 345}, {-30.0f, 33, 21, 349}}) {
+        int w = 0, h = 0;
+        const int count = erased(angle, 0.3f, w, h);
+        CHECK(std::abs(w - ew) <= 1 && std::abs(h - eh) <= 1);
+        CHECK(std::abs(count - measured) <= 30);
+    }
+    // Au plus un pixel partiel au bout de chaque demi-axe
+    const RoundTip flat(200, 40, 20, 1, 0, 0.3f);
+    const Rect b = flat.box();
+    const auto partial = [&](int x0, int x1, int y0, int y1) {
+        int n = 0;
+        for (int y = y0; y < y1; ++y)
+            for (int x = x0; x < x1; ++x) n += alpha(flat.at(x, y)) >= 10 && alpha(flat.at(x, y)) <= 249;
+        return n;
+    };
+    CHECK(partial(b.x, 200, 40, 41) <= 1 && partial(200, b.x + b.w, 40, 41) <= 1);
+    CHECK(partial(200, 201, b.y, 40) <= 1 && partial(200, 201, 40, b.y + b.h) <= 1);
+    // Sens de rotation : 45° monte vers la droite, -30° abaisse le bout droit
+    const RoundTip r45(200, 40, 20, 1, 3.14159265f / 4, 0.3f), r30(200, 40, 20, 1, -3.14159265f / 6, 0.3f);
+    CHECK(alpha(r45.at(210, 30)) < 10 && alpha(r45.at(188, 50)) < 10 && alpha(r45.at(210, 50)) == 255 && alpha(r45.at(188, 30)) == 255);
+    CHECK(alpha(r30.at(212, 46)) < 10 && alpha(r30.at(212, 33)) == 255);
+    // La pointe ronde garde son épaule plus large
+    int w = 0, h = 0;
+    erased(0, 1, w, h);
+    CHECK(std::abs(w - 38) <= 1 && std::abs(h - 38) <= 1);
+    const RoundTip round(200, 40, 20, 1);
+    int ramp = 0;
+    for (int x = 200; x < round.box().x + round.box().w; ++x) ramp += alpha(round.at(x, 40)) >= 10 && alpha(round.at(x, 40)) <= 249;
+    CHECK(ramp >= 2);
+}
+
 void testPencilTips()
 {
     // Pointes fines tournées mesurées : le petit axe garde 3 pixels (pencil_thin_tip_mask_tests.rs)
@@ -4502,8 +4551,21 @@ static void testRetouch()
     {
         const uint8_t px[2 * 4] = {100, 100, 100, 255, 110, 90, 100, 255};
         CHECK(img::wandRegion(px, 2, 1, 8, 0, 0, 15, false, false).at(1, 0) == 255);
-        CHECK(img::wandRegion(px, 2, 1, 8, 0, 0, 15, false, false, nullptr, nullptr, true).at(1, 0) == 0);
-        CHECK(img::wandRegion(px, 2, 1, 8, 0, 0, 20, false, false, nullptr, nullptr, true).at(1, 0) == 255);
+        CHECK(img::wandRegion(px, 2, 1, 8, 0, 0, 15, false, false, nullptr, nullptr, img::WandDistance::Spread).at(1, 0) == 0);
+        CHECK(img::wandRegion(px, 2, 1, 8, 0, 0, 20, false, false, nullptr, nullptr, img::WandDistance::Spread).at(1, 0) == 255);
+        // Demi-écarts (PhotoCraft #18064) : (101, 100, 100) a (B − R) / 2 = −1 (division vers le bas), donc 2 à Tolérance 1
+        const uint8_t near[2 * 4] = {100, 100, 100, 255, 101, 100, 100, 255};
+        CHECK(img::wandRegion(near, 2, 1, 8, 0, 0, 1, false, false, nullptr, nullptr, img::WandDistance::Spread).at(1, 0) == 255);
+        CHECK(img::wandRegion(near, 2, 1, 8, 0, 0, 1, false, false, nullptr, nullptr, img::WandDistance::HalvedPairs).at(1, 0) == 0);
+        CHECK(img::wandRegion(near, 2, 1, 8, 0, 0, 2, false, false, nullptr, nullptr, img::WandDistance::HalvedPairs).at(1, 0) == 255);
+        // Lissage du RVB 8 bits (#11996) : un écart d'une composante s'efface sur 114 niveaux à Tolérance 32, des écarts de
+        // même sens sur 255 ; le pixel voisin en diagonale compte, le pixel plus loin non
+        const uint8_t row[4 * 2 * 4] = {100, 100, 100, 255, 150, 100, 100, 255, 0, 0, 0, 255, 0, 0, 0, 255,
+                                        150, 150, 150, 255, 150, 150, 150, 255, 150, 150, 150, 255, 0, 0, 0, 255};
+        img::Mask region = img::Mask::rect(4, 2, {0, 0, 1, 1});
+        img::magicEraserFringe(row, 4, 2, 16, 0, 0, 32, region);
+        CHECK(region.at(0, 0) == 255 && std::abs(region.at(1, 0) - 215) <= 1 && std::abs(region.at(0, 1) - 237) <= 1 && std::abs(region.at(1, 1) - 237) <= 1);
+        CHECK(region.at(2, 1) == 0 && region.at(2, 0) == 0);
         img::Layer l;
         l.pixels.fillRect({0, 0, 4, 1}, {200, 100, 50, 255});
         const img::Rgba8 green{0, 255, 0, 255};
@@ -4631,6 +4693,29 @@ static void testRetouch()
         img::RetouchStroke sp(p, hard, rs, clip);
         sp.begin(20, 10, 1);
         CHECK(p.pixels.pixel(20, 10).a == 255);
+        // Rechercher les contours (PhotoCraft #18062) : derrière un contour peu marqué, la gomme garde nettement plus que
+        // Contiguës ; la première colonne après le contour, pas plus
+        const auto blocks = [](img::ReplaceLimits limits, float tol) {
+            img::Layer k;
+            k.pixels.fillRect({0, 0, 100, 60}, {200, 40, 40, 255});
+            k.pixels.fillRect({100, 0, 100, 60}, {200, 60, 40, 255});
+            img::BrushSettings tip;
+            tip.size = 40;
+            tip.hardness = 1;
+            tip.spacing = 0.25f;
+            img::RetouchSettings e{.kind = img::RetouchKind::BackgroundErase};
+            e.tolerance = tol;
+            e.limits = limits;
+            img::RetouchStroke st(k, tip, e, {0, 0, 200, 60});
+            st.begin(90, 30, 1);
+            return k;
+        };
+        for (float tol : {0.2f, 0.5f, 1.0f}) {
+            const img::Layer fe = blocks(img::ReplaceLimits::FindEdges, tol), co = blocks(img::ReplaceLimits::Contiguous, tol);
+            CHECK(fe.pixels.pixel(100, 30).a <= co.pixels.pixel(100, 30).a);
+            for (int x = 101; x < 106; ++x) CHECK(fe.pixels.pixel(x, 30).a >= co.pixels.pixel(x, 30).a + 60);
+            CHECK(fe.pixels.pixel(99, 30).a + 5 >= co.pixels.pixel(99, 30).a);
+        }
     }
     {
         // Œil rouge : la pupille rouge devient sombre et neutre, l'iris brun et le reflet blanc restent
@@ -5490,6 +5575,25 @@ static void testMixer()
         const Rgba8 c = p.pixelAt(115, 10);
         CHECK(c.b > c.g + 12 && c.g < 242);
         CHECK(st.pickup && (*st.pickup)[2] > 0.2f);
+    }
+    // Trait humide (PhotoCraft #11942) : charge noire, Humidité 80, Charge 75, Mélange 90, forme floue de 35 px, de x 100 à
+    // 380 sur une bande rouge puis verte ; le trait prend le rouge (Photoshop : 209, 29, 28 à x 105), la charge le teinte à
+    // peine, il traîne le rouge dans le vert
+    {
+        Plane p;
+        p.pixels.fillRect({0, 0, 200, 60}, {220, 30, 30, 255});
+        p.pixels.fillRect({200, 0, 200, 60}, {30, 180, 60, 255});
+        MixerState st;
+        st.load({0, 0, 0, 1});
+        MixerSettings m{.wet = 0.8f, .load = 0.75f, .mix = 0.9f, .flow = 1};
+        MixerStroke stroke(p, nullptr, 35, 0, 0.25f, m, st, {0, 0, 400, 60}, none, false);
+        stroke.begin(100, 30);
+        stroke.lineTo(380, 30);
+        const std::pair<int, std::array<int, 3>> photoshop[] = {{105, {209, 29, 28}}, {195, {206, 28, 27}}, {240, {150, 72, 37}}, {300, {85, 121, 47}}};
+        for (const auto& [x, want] : photoshop) {
+            const Rgba8 c = p.pixelAt(x, 30);
+            CHECK(std::abs(c.r - want[0]) <= 12 && std::abs(c.g - want[1]) <= 12 && std::abs(c.b - want[2]) <= 12);
+        }
     }
     // Fin de trait : « Nettoyer » vide la forme, « Charger » la remplit de la couleur de premier plan
     MixerState st;
@@ -14212,6 +14316,7 @@ int main()
     testShapeStroke();
     testGradientToolRules();
     testPencilTips();
+    testHardEllipseTip();
     testBrushKeySteps();
     testSmallDabsAndDither();
     testBackgroundEraserRules();

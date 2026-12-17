@@ -7910,6 +7910,7 @@ void MainWindow::updateActions()
     Session* s = currentSession();
     optionsBar_->setHasSelection(s && s->doc().hasSelection());
     optionsBar_->setPaintTarget(!s || s->targetHasTransparency(), !s || !s->editingMask(), s ? img::greyedLayerModes(s->doc().color.format) : std::vector<img::BlendMode>());
+    optionsBar_->setEraseHistoryAvailable(!s || s->historyHasActiveLayer());
     for (QAction* a : std::as_const(documentActions_)) a->setEnabled(s != nullptr);
     commands_[QStringLiteral("edit.undo")]->setEnabled(s && s->history().canUndo());
     if (CanvasWidget* c = currentCanvas(); c && c->removeWaiting() > 0) commands_[QStringLiteral("edit.undo")]->setEnabled(true);

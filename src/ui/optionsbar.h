@@ -52,6 +52,8 @@ private:
 public:
     // La cible des outils (calque, arrière-plan, masque) : grise les modes de peinture qu'elle ne peut pas prendre.
     void setPaintTarget(bool transparency, bool colour, const std::vector<img::BlendMode>& greyedGradient = {});
+    // « Effacer de l'historique » grisé (coche gardée) quand l'état source n'a pas le calque actif (PhotoCraft #17692)
+    void setEraseHistoryAvailable(bool available);
     void setRemoveWaiting(bool waiting);
 
 public:

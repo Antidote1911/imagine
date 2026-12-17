@@ -3694,7 +3694,9 @@ QWidget* OptionsBar::mixerPage()
     mixerCharge_ = field(tr("Charge :"), "mixerCharge");
     mixerMix_ = field(tr("Mélange :"), "mixerMix");
     mixerFlow_ = field(tr("Flux :"), "mixerFlow");
-    for (QSpinBox* s : {mixerWet_, mixerCharge_, mixerMix_, mixerFlow_}) s->setMinimum(0);
+    // Humidité et Mélange de 0 à 100 % ; Charge et Flux de 1 à 100 % (PhotoCraft #11951)
+    for (QSpinBox* s : {mixerWet_, mixerMix_}) s->setMinimum(0);
+    for (QSpinBox* s : {mixerCharge_, mixerFlow_}) s->setMinimum(1);
     l->addWidget(new QLabel(tr("Lissage :")));
     smoothingControls(l, QStringLiteral("smoothing"), [this] { return &tools_->mixerBrush; });
     l->addWidget(mixerSampleAll_ = new QCheckBox(tr("Échantillonner tous les calques")));
@@ -4432,6 +4434,11 @@ void OptionsBar::setPaintTarget(bool transparency, bool colour, const std::vecto
         selectBlendMode(gradientMode_, tools_->gradient.mode);
         greyBlendModes(gradientMode_, greyedGradient);
     }
+}
+
+void OptionsBar::setEraseHistoryAvailable(bool available)
+{
+    if (eraser_.eraseHistory) eraser_.eraseHistory->setEnabled(available);
 }
 
 // Style, L et H d'un rectangle tracé, dans l'ordre de Photoshop : Style, L, bouton d'échange, H. Les champs

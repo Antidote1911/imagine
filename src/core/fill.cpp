@@ -455,7 +455,7 @@ Mask bucketRegion(const uint8_t* rgba, int w, int h, std::ptrdiff_t stride, int 
 }
 
 Mask wandRegion(const uint8_t* rgba, int w, int h, std::ptrdiff_t stride, int seedX, int seedY, int tolerance, bool contiguous, bool antialias,
-                const uint8_t* reference, const Mask* within, bool spread)
+                const uint8_t* reference, const Mask* within, WandDistance distance)
 {
     if (w <= 0 || h <= 0 || seedX < 0 || seedY < 0 || seedX >= w || seedY >= h) return Mask(w, h);
     const auto at = [&](int x, int y) { return rgba + y * stride + static_cast<std::ptrdiff_t>(x) * 4; };
@@ -468,7 +468,7 @@ Mask wandRegion(const uint8_t* rgba, int w, int h, std::ptrdiff_t stride, int se
         straight(at(x, y), p);
         if (p[3] == 0 && target[3] == 0) return 0;
         int d = std::abs(p[3] - target[3]);
-        if (spread && p[3] == 255 && target[3] == 255) {
+        if (distance == WandDistance::Spread && p[3] == 255 && target[3] == 255) {
             int hi = 0, lo = 0;
             for (int c = 0; c < 3; ++c) {
                 hi = std::max(hi, p[c] - target[c]);
@@ -477,6 +477,13 @@ Mask wandRegion(const uint8_t* rgba, int w, int h, std::ptrdiff_t stride, int se
             return std::max(d, hi - lo);
         }
         for (int c = 0; c < 3; ++c) d = std::max(d, std::abs(p[c] - target[c]));
+        if (distance == WandDistance::HalvedPairs && p[3] == 255 && target[3] == 255) {
+            const auto half = [](const int* c, int i, int j) {
+                const int v = c[i] - c[j];
+                return v >= 0 ? v / 2 : -((-v + 1) / 2);
+            };
+            for (const auto& [i, j] : {std::pair{0, 1}, std::pair{1, 2}, std::pair{2, 0}}) d = std::max(d, 2 * std::abs(half(p, i, j) - half(target, i, j)));
+        }
         return d;
     };
     if (far(seedX, seedY) > tolerance) return Mask(w, h); // le pixel cliqué n'est pas proche de la moyenne
@@ -484,6 +491,57 @@ Mask wandRegion(const uint8_t* rgba, int w, int h, std::ptrdiff_t stride, int se
     if (contiguous && within && within->at(seedX, seedY) < 128) return Mask(w, h);
     const auto inside = [&](int x, int y) { return !contiguous || !within || within->at(x, y) >= 128; };
     return regionBy(w, h, seedX, seedY, tolerance, contiguous, antialias, far, inside);
+}
+
+void magicEraserFringe(const uint8_t* rgba, int w, int h, std::ptrdiff_t stride, int seedX, int seedY, int tolerance, Mask& region)
+{
+    if (w <= 0 || h <= 0 || seedX < 0 || seedY < 0 || seedX >= w || seedY >= h) return;
+    const Rect box = region.bounds();
+    if (box.empty()) return;
+    int target[4];
+    straight(rgba + seedY * stride + static_cast<std::ptrdiff_t>(seedX) * 4, target);
+    const float tol = static_cast<float>(std::max(tolerance, 0));
+    // Couleurs opaques : l'étendue de {0, dR, dG, dB} au-delà de la tolérance s'efface sur 106 + tol / 4 niveaux pour un
+    // écart d'une composante (ou de sens opposés), jusqu'à 255 niveaux pour des écarts de même sens ; sinon, la
+    // composante qui diffère le plus sur 216 niveaux, dosée par l'alpha (mesures de PhotoCraft)
+    const auto fringe = [&](const int* p) -> uint8_t {
+        if (p[3] == 255 && target[3] == 255) {
+            const int d[3] = {p[0] - target[0], p[1] - target[1], p[2] - target[2]};
+            const int spread = std::max({0, d[0], d[1], d[2]}) - std::min({0, d[0], d[1], d[2]});
+            const float over = std::max(static_cast<float>(spread) - tol, 0.0f);
+            const float sum = static_cast<float>(std::abs(d[0] + d[1] + d[2]));
+            const float co = spread > 0 ? std::clamp((sum - static_cast<float>(spread)) / static_cast<float>(spread), 0.0f, 1.0f) : 0.0f;
+            const float single = 106 + 0.25f * tol;
+            const float width = single + (255 - single) * co;
+            return static_cast<uint8_t>(std::lround(std::clamp(1 - over / width, 0.0f, 1.0f) * 255));
+        }
+        int largest = 0;
+        for (int c = 0; c < 3; ++c) largest = std::max(largest, std::abs(p[c] - target[c]));
+        const float over = std::max(static_cast<float>(largest) - tol, 0.0f);
+        const float k = std::clamp(1 - over / 216, 0.0f, 1.0f) * static_cast<float>(std::min(p[3], target[3])) / 255;
+        return static_cast<uint8_t>(std::lround(k * 255));
+    };
+    const Rect area = Rect{box.x - 1, box.y - 1, box.w + 2, box.h + 2}.intersected({0, 0, w, h});
+    std::vector<uint8_t> cov(static_cast<size_t>(area.w) * area.h);
+    for (int y = 0; y < area.h; ++y) region.readRow(area.y + y, area.x, area.w, &cov[static_cast<size_t>(y) * area.w]);
+    const auto hard = [&](int x, int y) {
+        return x >= area.x && y >= area.y && x < area.right() && y < area.bottom() && cov[static_cast<size_t>(y - area.y) * area.w + (x - area.x)] != 0;
+    };
+    std::vector<uint8_t> out = cov;
+    for (int y = area.y; y < area.bottom(); ++y)
+        for (int x = area.x; x < area.right(); ++x) {
+            if (hard(x, y)) continue;
+            bool touches = false;
+            for (int dy = -1; dy <= 1 && !touches; ++dy)
+                for (int dx = -1; dx <= 1 && !touches; ++dx) touches = (dx || dy) && hard(x + dx, y + dy);
+            if (!touches) continue;
+            int p[4];
+            straight(rgba + y * stride + static_cast<std::ptrdiff_t>(x) * 4, p);
+            out[static_cast<size_t>(y - area.y) * area.w + (x - area.x)] = fringe(p);
+        }
+    std::vector<uint8_t> full(static_cast<size_t>(w) * h, 0);
+    for (int y = 0; y < area.h; ++y) std::copy_n(&out[static_cast<size_t>(y) * area.w], area.w, &full[static_cast<size_t>(area.y + y) * w + area.x]);
+    region = Mask::fromBytes(w, h, full.data(), w);
 }
 
 Rect magicErase(Plane& layer, Rect docBounds, const Mask& region, float amount, const Mask& selection, const Rgba8* lockColor)

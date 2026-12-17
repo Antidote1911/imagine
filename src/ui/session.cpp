@@ -1801,6 +1801,15 @@ bool Session::magicWand(QPoint at, int sampleSize, int tolerance, bool contiguou
     // Comme dans Photoshop : le calque actif (un groupe n'a pas de pixels : l'image fusionnée), ou tous les calques
     if (allLayers || !layer || layer->group) doc_.composite(doc_.bounds(), sample.bits(), sample.bytesPerLine());
     else layer->pixels.readRect(doc_.bounds().translated(-layer->x, -layer->y), sample.bits(), sample.bytesPerLine());
+    // Une seule couche RVB ciblée : la baguette compare cette composante, alpha gardé (PhotoCraft b040a945d8)
+    const uint8_t target = colorTarget();
+    if (doc_.color.format.mode == img::ColorMode::Rgb && alphaTarget() < 0 && (target == 1 || target == 2 || target == 4)) {
+        const int c = target == 1 ? 0 : target == 2 ? 1 : 2;
+        for (int y = 0; y < sample.height(); ++y) {
+            uint8_t* row = sample.scanLine(y);
+            for (int x = 0; x < sample.width(); ++x) row[x * 4] = row[x * 4 + 1] = row[x * 4 + 2] = row[x * 4 + c];
+        }
+    }
     uint8_t reference[4];
     img::averageSample(sample.constBits(), sample.width(), sample.height(), sample.bytesPerLine(), at.x(), at.y(), sampleSize, reference);
     const bool within = doc_.hasSelection() && (op == img::Mask::Op::Subtract || op == img::Mask::Op::Intersect);
@@ -2889,6 +2898,14 @@ bool Session::bucketFill(QPoint at, img::Rgba8 color, int tolerance, bool contig
     img::FillOptions o = options;
     if (grayTarget()) o.preserveTransparency = false;
     else if (doc_.activeLayer()->transparencyLocked()) o.preserveTransparency = true;
+    // Couleurs indexées (pixels, couleur) : l'opacité est un seuil à 50 % en mode Normal, les autres modes et Derrière
+    // compris ; Fondu garde ses pixels entiers (PhotoCraft #17747)
+    if (!pattern && !grayTarget() && doc_.color.format.mode == img::ColorMode::Indexed && o.mode != img::BlendMode::Dissolve &&
+        o.mode != img::BlendMode::Clear) {
+        o.opacity = o.opacity >= 0.5f ? 1.0f : 0.0f;
+        o.mode = img::BlendMode::Normal;
+        if (o.opacity <= 0) return false;
+    }
     if (pattern) return painted(img::fillPattern(*layer, doc_.bounds(), *pattern, region, o, grayTarget()), tr("Pot de peinture"));
     return painted(img::fillColor(*layer, doc_.bounds(), targetColor(color), region, o), tr("Pot de peinture"));
 }
@@ -2937,12 +2954,31 @@ bool Session::magicEraser(QPoint at, int tolerance, bool antialias, bool contigu
     }
     if (!area.contains(at.x(), at.y())) return false;
     const uint8_t* origin = sample.constBits() + area.y * sample.bytesPerLine() + area.x * 4;
-    const img::Mask local = img::wandRegion(origin, area.w, area.h, sample.bytesPerLine(), at.x() - area.x, at.y() - area.y, tolerance, contiguous,
-                                            antialias, nullptr, nullptr, true);
+    // Écart des couleurs selon le document (PhotoCraft #18064, #18065), lissage propre au RVB 8 bits (#11996)
+    const img::PixelFormat& f = doc_.color.format;
+    const bool rgb = f.mode == img::ColorMode::Rgb, rgb8 = rgb && f.sample == img::SampleType::U8;
+    const img::WandDistance distance = !rgb                              ? img::WandDistance::LargestChannel
+                                       : f.sample == img::SampleType::F32 ? img::WandDistance::Spread
+                                                                          : img::WandDistance::HalvedPairs;
+    img::Mask local = img::wandRegion(origin, area.w, area.h, sample.bytesPerLine(), at.x() - area.x, at.y() - area.y, tolerance, contiguous,
+                                      antialias && !rgb8, nullptr, nullptr, distance);
+    if (antialias && rgb8) img::magicEraserFringe(origin, area.w, area.h, sample.bytesPerLine(), at.x() - area.x, at.y() - area.y, tolerance, local);
     if (local.empty()) return false;
     std::vector<uint8_t> full(static_cast<size_t>(doc_.width()) * doc_.height(), 0);
     for (int y = 0; y < area.h; ++y) local.readRow(y, 0, area.w, &full[static_cast<size_t>(area.y + y) * doc_.width() + area.x]);
     const img::Mask region = img::Mask::fromBytes(doc_.width(), doc_.height(), full.data(), doc_.width());
+    // Une région tout entière hors de la sélection n'efface rien et ne fait pas d'état d'historique (PhotoCraft #11997)
+    if (doc_.hasSelection()) {
+        const img::Rect rb = region.bounds();
+        std::vector<uint8_t> a(static_cast<size_t>(std::max(rb.w, 0))), b(a.size());
+        bool touches = false;
+        for (int y = rb.y; y < rb.bottom() && !touches; ++y) {
+            region.readRow(y, rb.x, rb.w, a.data());
+            doc_.selection().readRow(y, rb.x, rb.w, b.data());
+            for (size_t i = 0; i < a.size() && !touches; ++i) touches = a[i] && b[i];
+        }
+        if (!touches) return false;
+    }
     // Photoshop rend l'arrière-plan transparent : il devient d'abord un calque ordinaire
     const bool converted = !grayTarget() && layer->background;
     if (converted) {

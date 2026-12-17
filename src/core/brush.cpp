@@ -410,7 +410,8 @@ float TipProfile::falloff(float d) const
 
 RoundTip::RoundTip(float cx, float cy, float radius, float hardness, float angle, float roundness, bool eraserBuildUp)
     : cx_(cx), cy_(cy), cs_(std::cos(angle)), sn_(std::sin(angle)), ro_(std::min(std::max(roundness, 0.5f / radius), 1.0f)), rm_(std::max(radius * ro_, 0.5f)),
-      profile_(eraserBuildUp ? TipProfile::eraserBuildUp(rm_, hardness) : TipProfile(rm_, hardness)), small_(rm_ < 3)
+      profile_(eraserBuildUp ? TipProfile::eraserBuildUp(rm_, hardness) : TipProfile(rm_, hardness)), small_(rm_ < 3),
+      hardEllipse_(hardness >= 1 && ro_ < 1 && !small_ && !eraserBuildUp)
 {
 }
 
@@ -431,6 +432,15 @@ float RoundTip::at(int x, int y) const
 {
     const float dx = static_cast<float>(x) + 0.5f - cx_, dy = static_cast<float>(y) + 0.5f - cy_;
     const float d = distance(dx, dy), reach = std::max(profile_.reach, rm_);
+    if (hardEllipse_) {
+        // Distance signée au bord au premier ordre, en pixels du document : la distance radiale comprimée étirerait
+        // l'épaule d'un pixel le long du grand axe (PhotoCraft #18101)
+        if (!std::isfinite(d) || d >= reach + 0.5f || d > rm_ + 1) return 0;
+        if (d < rm_ - 1) return 1;
+        const float u = dx * cs_ - dy * sn_, v = dx * sn_ + dy * cs_;
+        const float gradient = std::hypot(u * ro_ * ro_, v);
+        return gradient > 0 ? std::clamp(0.5f + (rm_ - d) * d / gradient, 0.0f, 1.0f) : 1.0f;
+    }
     if (!small_) return d >= reach + 0.5f ? 0.0f : profile_.falloff(d);
     if (d >= reach + 0.75f) return 0;
     float sum = 0;

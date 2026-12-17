@@ -407,8 +407,22 @@ Rect RetouchStroke::dabExact(Rect box, const std::vector<float>& cov, const DabA
             reach[i] = gradedWeight(distance(o), tol);
             if (px[a] > 0) weight[i] = gradedWeight(distance(px), tol);
         });
-        if (s_.limits != ReplaceLimits::Discontiguous)
-            limitWeights(weight, reach, bw, bh, std::clamp(scx - box.x, 0, bw - 1), std::clamp(scy - box.y, 0, bh - 1), s_.limits == ReplaceLimits::Contiguous);
+        if (s_.limits != ReplaceLimits::Discontiguous) {
+            const int sx = std::clamp(scx - box.x, 0, bw - 1), sy = std::clamp(scy - box.y, 0, bh - 1);
+            limitWeights(weight, reach, bw, bh, sx, sy, s_.limits == ReplaceLimits::Contiguous);
+            if (s_.limits == ReplaceLimits::FindEdges) {
+                // Rechercher les contours : ce qui est derrière une marche de couleur est mieux gardé (PhotoCraft #18062)
+                std::vector<float> colors(count * a), alpha(count);
+                for (size_t i = 0; i < count; ++i) {
+                    std::copy_n(&orig[i * n], a, &colors[i * a]);
+                    alpha[i] = orig[i * n + a];
+                }
+                std::vector<float> current(count * n);
+                each([&](size_t i, int, int, const float* px) { std::copy_n(px, n, &current[i * n]); });
+                const std::vector<uint8_t> near = nearSideOfEdges(reach, colors, alpha, static_cast<int>(a), bw, bh, sx, sy);
+                weakenBeyondEdges(weight, near, bw, bh, tol, [&](size_t i) { return distance(&current[i * n]); });
+            }
+        }
         each([&](size_t i, int, int, float* px) {
             const float k = cov[i] * weight[i];
             if (k <= 0) return;

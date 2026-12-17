@@ -8,14 +8,28 @@
 #include "mask.h"
 #include "nativepixels.h"
 
+#include <algorithm>
 #include <array>
+#include <cmath>
 #include <functional>
 #include <optional>
 #include <vector>
 
 namespace img {
 
-constexpr float kMixerPickupRate = 0.25f;
+// Part du chemin vers la couleur sous la forme que la couleur ramassée fait à chaque tampon, à Humidité et Mélange
+// 100 % ; moins de Mélange la ralentit (puissance 1,25). Ajustée par PhotoCraft sur les traînées de Photoshop (#11942)
+constexpr float kMixerPickupRate = 0.24f;
+// Poids d'un tampon de la couleur qu'il ramasse : le milieu de la forme (sa couverture à la puissance 6)
+inline float mixerPickupWeight(float w) { return w * w * w * w * w * w; }
+inline float mixerPickupStep(float wet, float mix) { return kMixerPickupRate * wet * std::pow(mix, 1.25f); }
+// Poids de la charge dans la couleur d'un tampon humide (la couleur ramassée pèse mix × wet) : le cube de la sécheresse
+// 1 − mix × wet ; un pinceau humide et bien mélangé dépose surtout la peinture ramassée, que la charge teinte (#11942)
+inline float mixerLoadWeight(float amount, float wet, float mix)
+{
+    const float dry = std::max(1 - mix * wet, 0.0f);
+    return amount * dry * dry * dry;
+}
 
 // Longueur de trait (px) que la charge fournit avant de sécher, puis ce qu'il reste au-delà
 float mixerSupplyLength(float load);

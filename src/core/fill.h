@@ -67,10 +67,16 @@ Mask bucketRegion(const uint8_t* rgba, int w, int h, std::ptrdiff_t stride, int 
 // le plus et l'alpha chacun à moins de tolerance de reference (ou du pixel cliqué) ; deux pixels entièrement
 // transparents se valent. within (soustraire, intersection) : la région contiguë ne passe que par les pixels
 // sélectionnés à 50 % au moins ; un clic hors de within ne trouve rien.
-// spread (Gomme magique, mesurée par PhotoCraft) : entre deux couleurs opaques, l'écart est l'étendue de
-// {0, dR, dG, dB} (des écarts de même sens comptent une fois, des écarts opposés s'ajoutent).
+// distance (Gomme magique, mesurée par PhotoCraft), entre deux couleurs opaques : Spread, l'étendue de {0, dR, dG, dB}
+// (des écarts de même sens comptent une fois, des écarts opposés s'ajoutent ; RVB 32 bits, CMJN 8 bits) ; HalvedPairs,
+// chaque composante dans la tolérance et chaque demi-écart (R − G) / 2, (G − B) / 2, (B − R) / 2 (division entière vers
+// le bas) à moins de sa moitié (RVB 8 et 16 bits, #18064).
+enum class WandDistance : uint8_t { LargestChannel, Spread, HalvedPairs };
 Mask wandRegion(const uint8_t* rgba, int w, int h, std::ptrdiff_t stride, int seedX, int seedY, int tolerance, bool contiguous, bool antialias,
-                const uint8_t* reference = nullptr, const Mask* within = nullptr, bool spread = false);
+                const uint8_t* reference = nullptr, const Mask* within = nullptr, WandDistance distance = WandDistance::LargestChannel);
+// Lissage de la Gomme magique en RVB 8 bits (PhotoCraft #11996) : la région (sans lissage) garde ses pixels ; chaque
+// pixel hors région voisin (8 voisins) d'un pixel de la région est pris en partie, d'après son écart à la couleur cliquée
+void magicEraserFringe(const uint8_t* rgba, int w, int h, std::ptrdiff_t stride, int seedX, int seedY, int tolerance, Mask& region);
 
 // Gomme magique : efface region (dosée par la sélection) à amount ; avec lockColor (pixels transparents
 // verrouillés), peint cette couleur à la place et garde l'alpha. Renvoie le rectangle modifié du document.

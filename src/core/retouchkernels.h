@@ -22,5 +22,23 @@ void connectedWeights(std::vector<float>& w, int bw, int bh, int sx, int sy, boo
 void limitWeights(std::vector<float>& weight, std::vector<float>& reach, int bw, int bh, int sx, int sy, bool barrier);
 // Ne garde que les poids reliés au départ
 void keepConnected(std::vector<float>& weight, int bw, int bh, int sx, int sy);
+// Rechercher les contours (PhotoCraft #18062) : les pixels atteints depuis le départ par les poids reach sans passer une
+// marche de couleur (un saut nettement plus grand que celui d'avant : d'un aplat vers un contour) ni du bruit (petit
+// saut, pixel loin de la moyenne de ses voisins). colors : nc couches par pixel, alpha : un par pixel, d'avant le trait
+std::vector<uint8_t> nearSideOfEdges(const std::vector<float>& reach, const std::vector<float>& colors, const std::vector<float>& alpha, int nc, int bw,
+                                     int bh, int sx, int sy);
+// Au-delà d'un contour (hors du côté proche et sans voisin à 4 qui y soit), le poids d'un pixel d'écart d (fonction de
+// l'indice) devient celui de d + 0,3 × tolérance : ce qui est derrière un contour est mieux gardé
+template <class Distance>
+void weakenBeyondEdges(std::vector<float>& weight, const std::vector<uint8_t>& near, int bw, int bh, float tol, Distance distance)
+{
+    for (size_t i = 0; i < weight.size(); ++i) {
+        if (near[i] || weight[i] <= 0) continue;
+        const int x = static_cast<int>(i % static_cast<size_t>(bw)), y = static_cast<int>(i / static_cast<size_t>(bw));
+        const bool edge = (x > 0 && near[i - 1]) || (x + 1 < bw && near[i + 1]) || (y > 0 && near[i - static_cast<size_t>(bw)]) ||
+                          (y + 1 < bh && near[i + static_cast<size_t>(bw)]);
+        if (!edge) weight[i] = gradedWeight(distance(i) + tol * 0.3f, tol);
+    }
+}
 
 } // namespace img::retouch

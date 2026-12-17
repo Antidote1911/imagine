@@ -191,7 +191,7 @@ Rect ArtHistoryStroke::stamp(const ArtDab& d)
                 ++count;
             }
         const float threshold = s_.tolerance * kToleranceScale;
-        if (count == 0 && transparent > 0) return {};
+        if (count == 0) return {}; // rien à comparer (hors de la source) : la touche n'y change rien (PhotoCraft #18336)
         if (count > 0) {
             const float mean = static_cast<float>(sum / count);
             if (mean < threshold || (colourCounts && mean == threshold)) return {};
@@ -285,7 +285,7 @@ Rect ArtHistoryStroke::stampExact(const ArtDab& d, Rect area, const DocumentColo
                 ++count;
             }
         const float threshold = s_.tolerance * kToleranceScale;
-        if (count == 0 && transparent > 0) return {};
+        if (count == 0) return {}; // rien à comparer (hors de la source) : la touche n'y change rien (PhotoCraft #18336)
         if (count > 0) {
             const float mean = static_cast<float>(sum / count);
             if (mean < threshold || (colourCounts && mean == threshold)) return {};

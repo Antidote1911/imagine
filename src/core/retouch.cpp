@@ -199,6 +199,72 @@ void keepConnected(std::vector<float>& weight, int bw, int bh, int sx, int sy)
         if (!keep[i]) weight[i] = 0;
 }
 
+std::vector<uint8_t> nearSideOfEdges(const std::vector<float>& reach, const std::vector<float>& colors, const std::vector<float>& alpha, int nc, int bw,
+                                     int bh, int sx, int sy)
+{
+    std::vector<uint8_t> near(reach.size(), 0);
+    const auto dist = [&](size_t i, size_t j) {
+        float up = 0, down = 0;
+        for (int c = 0; c < nc; ++c) {
+            const float d = colors[i * nc + c] - colors[j * nc + c];
+            up = std::max(up, d);
+            down = std::max(down, -d);
+        }
+        return up + down;
+    };
+    // Écart d'un pixel à la moyenne de ses voisins à 4 retenus (poids et alpha non nuls)
+    const auto laplacian = [&](size_t j) {
+        const int x = static_cast<int>(j % bw), y = static_cast<int>(j / bw);
+        float mean[5] = {};
+        int n = 0;
+        for (const auto& [nx, ny] : {std::pair{x - 1, y}, std::pair{x + 1, y}, std::pair{x, y - 1}, std::pair{x, y + 1}}) {
+            if (nx < 0 || ny < 0 || nx >= bw || ny >= bh) continue;
+            const size_t k = static_cast<size_t>(ny) * bw + nx;
+            if (reach[k] <= 0 || alpha[k] <= 0) continue;
+            for (int c = 0; c < nc; ++c) mean[c] += colors[k * nc + c];
+            ++n;
+        }
+        if (!n) return 0.0f;
+        float up = 0, down = 0;
+        for (int c = 0; c < nc; ++c) {
+            const float d = colors[j * nc + c] - mean[c] / static_cast<float>(n);
+            up = std::max(up, d);
+            down = std::max(down, -d);
+        }
+        return up + down;
+    };
+    const size_t si = static_cast<size_t>(sy) * bw + sx;
+    if (reach[si] <= 0) return near;
+    constexpr float kMinJump = 4.0f / 255;
+    std::vector<size_t> stack{si};
+    near[si] = 1;
+    while (!stack.empty()) {
+        const size_t i = stack.back();
+        stack.pop_back();
+        const int x = static_cast<int>(i % bw), y = static_cast<int>(i / bw);
+        const auto step = [&](int nx, int ny, int bx, int by) {
+            if (nx < 0 || ny < 0 || nx >= bw || ny >= bh) return;
+            const size_t j = static_cast<size_t>(ny) * bw + nx;
+            if (near[j] || reach[j] <= 0 || alpha[j] <= 0) return;
+            const float jump = dist(i, j);
+            float behind = 0;
+            if (bx >= 0 && by >= 0 && bx < bw && by < bh) {
+                const size_t b = static_cast<size_t>(by) * bw + bx;
+                if (alpha[b] > 0) behind = dist(b, i);
+            }
+            if (jump > kMinJump && jump > behind * 1.5f + kMinJump) return; // marche depuis un aplat
+            if (jump < 20.0f / 255 && laplacian(j) > 6.0f / 255) return;    // bruit
+            near[j] = 1;
+            stack.push_back(j);
+        };
+        step(x - 1, y, x + 1, y);
+        step(x + 1, y, x - 1, y);
+        step(x, y - 1, x, y + 1);
+        step(x, y + 1, x, y - 1);
+    }
+    return near;
+}
+
 } // namespace retouch
 
 using namespace retouch;
@@ -688,6 +754,20 @@ Rect RetouchStroke::dab(float cx, float cy, float pressure, bool timed)
         if (s_.limits != ReplaceLimits::Discontiguous) {
             const int sx = std::clamp(scx - box.x, 0, bw - 1), sy = std::clamp(scy - box.y, 0, bh - 1);
             limitWeights(weight, reach, bw, bh, sx, sy, s_.limits == ReplaceLimits::Contiguous);
+            if (s_.limits == ReplaceLimits::FindEdges) {
+                // Rechercher les contours : ce qui est derrière une marche de couleur est mieux gardé (PhotoCraft #18062)
+                std::vector<float> colors(reach.size() * 3), alpha(reach.size());
+                for (int y = 0; y < bh; ++y)
+                    for (int x = 0; x < bw; ++x) {
+                        const size_t i = static_cast<size_t>(y) * bw + x;
+                        float o[4];
+                        backdrop(box.x + x, box.y + y, o);
+                        std::copy_n(o, 3, &colors[i * 3]);
+                        alpha[i] = o[3];
+                    }
+                const std::vector<uint8_t> near = nearSideOfEdges(reach, colors, alpha, 3, bw, bh, sx, sy);
+                weakenBeyondEdges(weight, near, bw, bh, tol, [&](size_t i) { return matchDistance(&out[i * 4]); });
+            }
         }
         for (size_t i = 0; i < weight.size(); ++i) {
             const float k = cov[i] * weight[i];

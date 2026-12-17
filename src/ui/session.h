@@ -327,6 +327,13 @@ public:
     void setEditingFilterMask(bool on);
     // Cible en niveaux de gris : le masque de fusion ou une couche alpha (les couleurs y passent en gris)
     bool grayTarget() const { return editingMask() || alphaTarget() >= 0; }
+    // L'état source de l'historique a le calque actif (ou son masque, si c'est la cible) : de quoi le peindre
+    bool historyHasActiveLayer() const
+    {
+        const img::Layer* layer = doc_.activeLayer();
+        const img::Layer* src = layer ? history().snapshotLayer(layer->uid) : nullptr;
+        return src && src->hasPixels() && (!editingMask() || src->mask) && alphaTarget() < 0;
+    }
 
     // Couches (panneau Couches). c : −1 composite, 0.. les couleurs du mode, puis img::alphaBase + k la couche
     // alpha k (3 + k, ou 4 + k en CMJN).
