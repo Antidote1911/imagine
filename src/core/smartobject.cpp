@@ -221,7 +221,7 @@ void shiftLayer(Layer& l, int dx, int dy)
         l.mask->x += dx;
         l.mask->y += dy;
     }
-    if (l.vmask) translatePath(l.vmask->path, dx, dy);
+    if (l.vmask) translateVectorMask(*l.vmask, dx, dy);
     if (l.artboard) l.artboard->rect = l.artboard->rect.translated(dx, dy);
     if (l.text) {
         TextContent t = *l.text;
@@ -247,7 +247,7 @@ void transformWhole(Layer& l, const Homography& h, const Rect& canvas)
     if (l.smart) {
         transformSmartObject(l, h);
         if (l.mask) projectMask(*l.mask, h, Resample::Bicubic);
-        if (l.vmask) mapPath(l.vmask->path, [&h](double x, double y) { return h.apply(x, y); });
+        if (l.vmask) mapVectorMask(*l.vmask, [&h](double x, double y) { return h.apply(x, y); });
         return;
     }
     if (isAffine(h)) {
@@ -259,7 +259,7 @@ void transformWhole(Layer& l, const Homography& h, const Rect& canvas)
             l.y = moved.y;
         }
         if (l.mask) transformMask(*l.mask, m, Resample::Bicubic, canvas);
-        if (l.vmask) mapPath(l.vmask->path, [&h](double x, double y) { return h.apply(x, y); });
+        if (l.vmask) mapVectorMask(*l.vmask, [&h](double x, double y) { return h.apply(x, y); });
         transformText(l, m);
         if (l.artboard) l.artboard->rect = mappedBounds(l.artboard->rect, m);
         return;
@@ -272,7 +272,7 @@ void transformWhole(Layer& l, const Homography& h, const Rect& canvas)
     }
     l.text.reset(); // la perspective ne se garde pas dans un texte : ses pixels restent
     if (l.mask) projectMask(*l.mask, h, Resample::Bicubic);
-    if (l.vmask) mapPath(l.vmask->path, [&h](double x, double y) { return h.apply(x, y); });
+    if (l.vmask) mapVectorMask(*l.vmask, [&h](double x, double y) { return h.apply(x, y); });
 }
 
 } // namespace

@@ -500,8 +500,9 @@ public:
     // Outils de forme. Mode Forme : un nouveau calque de forme « baseName n » rempli de color, ou la forme ajoutée
     // au calque de forme actif avec son opération ; mode Pixels : la forme remplie sur le calque actif.
     // commitNow faux : pas d'état d'historique (la Plume en mode Forme l'inscrit au lâcher)
+    // live : la forme dynamique qui a donné shape (outils Rectangle et Ellipse)
     int newShapeLayer(const img::Path& shape, img::Rgba8 color, const QString& baseName, std::optional<img::ShapeStroke> stroke = std::nullopt,
-                      const QString& label = {}, bool commitNow = true);
+                      const QString& label = {}, bool commitNow = true, std::optional<img::LiveShape> live = std::nullopt);
     // « Créer : Forme » des plumes (règle de PhotoCraft) : un calque de forme « Forme n » d'après le tracé de travail ou
     // un tracé enregistré ; le tracé de travail devient la forme (il quitte le panneau Tracés). -1 : pas de tracé
     int shapeFromPath(int index, img::Rgba8 color, std::optional<img::ShapeStroke> stroke);
@@ -509,6 +510,9 @@ public:
     void setShapeStroke(int i, std::optional<img::ShapeStroke> stroke);
     // L et H de la barre d'options : le tracé du calque de forme mis à cette taille, depuis son coin haut gauche
     void resizeShape(int i, double width, double height);
+    // Forme dynamique d'un calque de forme (panneau Propriétés, barre des tâches) : le tracé refait d'après s, un état
+    // « Modifier la forme » (« Edit Shape » de PhotoCraft). Faux si le calque n'a pas de forme dynamique valide
+    bool editLiveShape(int i, const img::LiveShape& s);
     // Calques de texte. newTextLayer ajoute le calque au-dessus du calque actif sans valider : la saisie se fait
     // par setLayerText (pixels redessinés, nom qui suit le texte tant qu'il n'a pas été changé, « Calque N » pour un texte vide), puis commitText
     // ou cancelText (retour à l'état validé)

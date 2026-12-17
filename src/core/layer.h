@@ -3,6 +3,7 @@
 #include "adjust.h"
 #include "blend.h"
 #include "filllayer.h"
+#include "liveshape.h"
 #include "path.h"
 #include "stroke.h"
 #include "textlayer.h"
@@ -64,8 +65,22 @@ struct VectorMask {
     // Panneau Propriétés : densité (0 à 1) et contour progressif (px), comme ceux du masque de fusion (PhotoCraft)
     float density = 1.f;
     float feather = 0.f;
+    // Forme dynamique d'un calque de forme et le tracé qu'elle a donné : elle ne vaut que si path est encore ce tracé
+    std::optional<LiveShape> live;
+    Path liveStamp;
     bool operator==(const VectorMask&) const = default;
 };
+// La forme dynamique du masque, nulle si son tracé a été retouché depuis
+const LiveShape* liveShape(const VectorMask& m);
+// Le tracé devient celui de la forme dynamique s
+void setLiveShape(VectorMask& m, const LiveShape& s);
+// Après une retouche du tracé : la forme dynamique suit un tracé qui reste la même forme (sous-tracé déplacé par la
+// Sélection de tracé) ; sinon elle disparaît et le tracé est un tracé normal
+void followLiveShape(VectorMask& m);
+// Le tracé transformé point par point par f ; la forme dynamique suit une transformation affine qui la garde (règle de
+// PhotoCraft), sinon le tracé devient ordinaire
+void mapVectorMask(VectorMask& m, const std::function<std::pair<double, double>(double, double)>& f);
+void translateVectorMask(VectorMask& m, double dx, double dy);
 // Couverture (0..255) du masque vectoriel sur le rectangle r, ligne par ligne, avec sa densité et son contour
 // progressif ; canvas (s'il n'est pas vide) borne le flou, le masque continuant au-delà avec ses valeurs de bord
 std::vector<uint8_t> vectorMaskCoverage(const VectorMask& m, Rect r, Rect canvas = {});

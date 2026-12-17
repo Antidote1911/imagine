@@ -460,7 +460,7 @@ void rotateDocument(Document& doc, double degrees, Resample method)
 void transformVectorMask(Layer& layer, const Affine& m)
 {
     if (!layer.vmask || !layer.vmask->linked) return;
-    mapPath(layer.vmask->path, [&](double x, double y) { return std::pair{m.a * x + m.c * y + m.tx, m.b * x + m.d * y + m.ty}; });
+    mapVectorMask(*layer.vmask, [&](double x, double y) { return std::pair{m.a * x + m.c * y + m.tx, m.b * x + m.d * y + m.ty}; });
 }
 
 void transformText(Layer& layer, const Affine& m)

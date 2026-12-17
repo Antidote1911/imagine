@@ -3834,10 +3834,20 @@ void MainWindow::createMenus()
     // Fichiers remplacés par la mise à jour précédente et archive téléchargée : supprimés une fois redémarré
     updater::removeReplacedFiles(QCoreApplication::applicationDirPath());
     QDir(updater::workDirectory()).removeRecursively();
-    // Au plus une vérification par jour, quelques secondes après l'ouverture
-    const QDateTime last = QSettings().value(QStringLiteral("update/lastCheck")).toDateTime();
-    if (autoUpdate->isChecked() && (!last.isValid() || last.secsTo(QDateTime::currentDateTimeUtc()) > 24 * 3600))
-        QTimer::singleShot(5000, this, [this] { checkForUpdates(false); });
+    // Au plus une vérification par heure : quelques secondes après l'ouverture, puis toutes les heures tant qu'Imagine
+    // reste ouvert (la case « automatique » décochée entre-temps l'arrête)
+    const auto due = [] {
+        const QDateTime last = QSettings().value(QStringLiteral("update/lastCheck")).toDateTime();
+        return QSettings().value(QStringLiteral("update/auto"), true).toBool() &&
+               (!last.isValid() || last.secsTo(QDateTime::currentDateTimeUtc()) >= 3600);
+    };
+    if (due()) QTimer::singleShot(5000, this, [this] { checkForUpdates(false); });
+    auto* hourly = new QTimer(this);
+    hourly->setInterval(3600 * 1000);
+    connect(hourly, &QTimer::timeout, this, [this, due] {
+        if (due() && !QApplication::activeModalWidget()) checkForUpdates(false);
+    });
+    hourly->start();
 #endif
 }
 
@@ -7183,6 +7193,168 @@ ContextTaskBar* MainWindow::buildTaskBar(const QString& kind, CanvasWidget* c)
         connect(props, &QAction::triggered, this, [this] { showProperties(); });
         b->more({}, {props});
         bar = b;
+    } else if (kind == QLatin1String("shape")) {
+        // Calque de forme (PhotoCraft #16755, rectangle dynamique seul sélectionné) : Fond et Contour, épaisseur et type
+        // du contour, Rayon des angles (tous, puis chaque angle), Dupliquer le calque, Plus de propriétés, puis ⋯
+        auto* b = new CommandTaskBar(QStringLiteral("shapeTaskBar"), c);
+        Session* s = c->session();
+        const int index = s->doc().active();
+        const img::Layer& l = s->doc().layer(index);
+        const bool locked = l.pixelsLocked();
+        const auto rgb = [](const std::array<float, 3>& x) { return QColor::fromRgbF(x[0], x[1], x[2]); };
+        const auto chip = [&](const char* name, const QString& tip, std::optional<QColor> color) {
+            auto* w = new QToolButton;
+            w->setObjectName(QLatin1String(name));
+            w->setToolTip(tip);
+            w->setAccessibleName(tip);
+            w->setFixedSize(26, 20);
+            w->setStyleSheet(QStringLiteral("QToolButton { background: %1; border: 1px solid #888; }").arg(color ? color->name() : QStringLiteral("white")));
+            return w;
+        };
+        const auto shapeLayer = [this, index]() -> Session* {
+            Session* ss = idleSession();
+            return ss && index < ss->doc().layerCount() && ss->doc().layer(index).shape ? ss : nullptr;
+        };
+        std::vector<QWidget*> editors;
+        // Fond : la couleur unie du calque
+        const bool solid = l.fill && l.fill->kind == img::FillContent::Kind::Solid;
+        auto* fill = chip("shapeTaskBarFill", tr("Définir le type de fond de la forme"), solid ? std::optional(rgb(l.fill->color)) : std::nullopt);
+        connect(fill, &QToolButton::clicked, this, [this, shapeLayer, index, rgb] {
+            Session* ss = shapeLayer();
+            if (!ss || !ss->doc().layer(index).fill) return;
+            const QColor picked = ColorPickerDialog::getColor(rgb(ss->doc().layer(index).fill->color), this, tr("Sélecteur de couleurs (couleur de fond)"));
+            if (picked.isValid() && (ss = shapeLayer()))
+                ss->setShapeColor(index, {static_cast<uint8_t>(picked.red()), static_cast<uint8_t>(picked.green()), static_cast<uint8_t>(picked.blue()), 255});
+        });
+        b->addWidget(new QLabel(tr("Fond")));
+        b->addWidget(fill);
+        // Contour : Aucune couleur ou Couleur…, épaisseur, type
+        const std::optional<img::ShapeStroke> st = l.stroke;
+        const auto setStroke = [shapeLayer, index](const std::function<void(std::optional<img::ShapeStroke>&)>& edit) {
+            Session* ss = shapeLayer();
+            if (!ss) return;
+            std::optional<img::ShapeStroke> next = ss->doc().layer(index).stroke;
+            edit(next);
+            if (next != ss->doc().layer(index).stroke) ss->setShapeStroke(index, next);
+        };
+        auto* stroke = chip("shapeTaskBarStroke", tr("Définir le type de contour de la forme"), st ? std::optional(rgb(st->color)) : std::nullopt);
+        stroke->setPopupMode(QToolButton::InstantPopup);
+        auto* strokeMenu = new QMenu(stroke);
+        strokeMenu->addAction(tr("Aucune couleur"), this, [setStroke] { setStroke([](std::optional<img::ShapeStroke>& x) { x.reset(); }); })
+            ->setObjectName(QStringLiteral("shapeTaskBarStrokeNone"));
+        strokeMenu->addAction(tr("Couleur…"), this, [this, setStroke, st, rgb] {
+            const QColor picked = ColorPickerDialog::getColor(st ? rgb(st->color) : QColor(Qt::black), this, tr("Sélecteur de couleurs (couleur du contour)"));
+            if (!picked.isValid()) return;
+            setStroke([&](std::optional<img::ShapeStroke>& x) {
+                if (!x) x = img::ShapeStroke{};
+                x->color = {static_cast<float>(picked.redF()), static_cast<float>(picked.greenF()), static_cast<float>(picked.blueF())};
+            });
+        });
+        stroke->setMenu(strokeMenu);
+        b->addWidget(new QLabel(tr("Contour")));
+        b->addWidget(stroke);
+        auto* width = new QDoubleSpinBox;
+        width->setObjectName(QStringLiteral("shapeTaskBarStrokeWidth"));
+        width->setRange(0, 1000);
+        width->setDecimals(2);
+        width->setSuffix(tr(" px"));
+        width->setKeyboardTracking(false);
+        width->setToolTip(tr("Épaisseur du contour"));
+        width->setAccessibleName(width->toolTip());
+        width->setValue(st ? st->width : 0);
+        connect(width, &QDoubleSpinBox::valueChanged, this, [setStroke](double v) {
+            setStroke([v](std::optional<img::ShapeStroke>& x) {
+                if (!x && v <= 0) return; // 0 sur une forme sans contour : rien ne change
+                if (!x) x = img::ShapeStroke{};
+                if (v <= 0) x.reset();
+                else x->width = static_cast<float>(v);
+            });
+        });
+        b->addWidget(width);
+        auto* type = new QComboBox;
+        type->setObjectName(QStringLiteral("shapeTaskBarStrokeType"));
+        type->addItems({tr("Trait plein"), tr("Tirets"), tr("Points")});
+        type->setToolTip(tr("Définir le type de contour de la forme"));
+        type->setCurrentIndex(!st || st->dashes.empty() ? 0 : st->dashes == img::strokeDashes(2) ? 2 : 1);
+        type->setEnabled(st.has_value());
+        connect(type, &QComboBox::activated, this, [setStroke](int i) {
+            setStroke([i](std::optional<img::ShapeStroke>& x) {
+                if (!x) return;
+                x->dashes = img::strokeDashes(i);
+                if (i == 2) x->cap = img::LineCap::Round;
+            });
+        });
+        b->addWidget(type);
+        // Rayon des angles : une fenêtre avec le rayon de tous les angles, puis Haut gauche, Haut droit, Bas gauche,
+        // Bas droit (rayons rangés haut gauche, haut droit, bas droit, bas gauche)
+        const img::LiveShape live = *img::liveShape(*l.vmask);
+        auto* corners = new QToolButton;
+        corners->setObjectName(QStringLiteral("shapeTaskBarCorners"));
+        corners->setIcon(icons::get("scan"));
+        corners->setToolTip(tr("Rayon des angles"));
+        corners->setAccessibleName(corners->toolTip());
+        corners->setAutoRaise(true);
+        corners->setPopupMode(QToolButton::InstantPopup);
+        auto* cornersMenu = new QMenu(corners);
+        auto* form = new QWidget;
+        auto* grid = new QFormLayout(form);
+        const auto editRadii = [shapeLayer, index](const std::function<void(std::array<double, 4>&)>& edit) {
+            Session* ss = shapeLayer();
+            if (!ss || !ss->doc().layer(index).vmask) return;
+            const img::LiveShape* cur = img::liveShape(*ss->doc().layer(index).vmask);
+            if (!cur) return;
+            img::LiveShape n = *cur;
+            edit(n.radii);
+            ss->editLiveShape(index, n);
+        };
+        const bool equal = live.radii[0] == live.radii[1] && live.radii[1] == live.radii[2] && live.radii[2] == live.radii[3];
+        const auto radius = [&](const char* name, const QString& label, double value, int corner) {
+            auto* f = new QDoubleSpinBox;
+            f->setObjectName(QLatin1String(name));
+            f->setRange(0, 150000);
+            f->setDecimals(2);
+            f->setSuffix(tr(" px"));
+            f->setKeyboardTracking(false);
+            f->setAccessibleName(label);
+            f->setValue(value);
+            connect(f, &QDoubleSpinBox::valueChanged, this, [editRadii, corner](double r) {
+                editRadii([r, corner](std::array<double, 4>& radii) {
+                    if (corner < 0) radii = {r, r, r, r};
+                    else radii[static_cast<size_t>(corner)] = r;
+                });
+            });
+            grid->addRow(label, f);
+            return f;
+        };
+        // Rayons différents : le champ commun reste vide
+        QDoubleSpinBox* all = radius("shapeTaskBarRadius", tr("Rayon des angles"), live.radii[0], -1);
+        if (!equal) {
+            if (auto* edit = all->findChild<QLineEdit*>()) edit->clear();
+        }
+        radius("shapeTaskBarRadiusTopLeft", tr("Haut gauche"), live.radii[0], 0);
+        radius("shapeTaskBarRadiusTopRight", tr("Haut droit"), live.radii[1], 1);
+        radius("shapeTaskBarRadiusBottomLeft", tr("Bas gauche"), live.radii[3], 3);
+        radius("shapeTaskBarRadiusBottomRight", tr("Bas droit"), live.radii[2], 2);
+        auto* holder = new QWidgetAction(cornersMenu);
+        holder->setDefaultWidget(form);
+        cornersMenu->addAction(holder);
+        corners->setMenu(cornersMenu);
+        b->addWidget(corners);
+        // Calque verrouillé (pixels ou tout) : la forme ne se change pas
+        for (QWidget* w : {static_cast<QWidget*>(fill), static_cast<QWidget*>(stroke), static_cast<QWidget*>(width), static_cast<QWidget*>(type),
+                           static_cast<QWidget*>(corners)})
+            if (locked) w->setEnabled(false);
+        // Dupliquer le calque sans boîte de dialogue (layer.duplicate de PhotoCraft), Plus de propriétés
+        auto* dup = new QAction(tr("Dupliquer le calque"), b);
+        connect(dup, &QAction::triggered, this, [this] {
+            if (Session* ss = idleSession()) ss->duplicateLayer();
+        });
+        b->addCommand(dup, "copy", tr("Dupliquer le calque"))->setObjectName(QStringLiteral("shapeTaskBarDuplicate"));
+        auto* props = new QAction(tr("Plus de propriétés"), b);
+        connect(props, &QAction::triggered, this, [this] { showProperties(); });
+        b->addCommand(props, "sliders-horizontal", tr("Plus de propriétés"))->setObjectName(QStringLiteral("shapeTaskBarProperties"));
+        b->more();
+        bar = b;
     } else if (kind == QLatin1String("mask")) {
         // Masque de fusion (PhotoCraft #16753) : Soustraire du masque, Ajouter au masque, Propriétés du masque, Activer ou
         // Désactiver le masque, Affichage du masque, puis ⋯ (Réinitialiser, Inverser, Charger comme sélection, Propriétés)
@@ -7320,6 +7492,21 @@ void MainWindow::updateTaskBar()
                 context = QStringLiteral("transform %1 %2 %3").arg(quintptr(s)).arg(t.box.x()).arg(t.box.y());
                 align = ContextTaskBar::Align::Start;
             }
+        } else if (const img::Layer* sl = d.activeLayer();
+                   sl && sl->shape && sl->vmask && d.selectedLayers().size() == 1 && d.shown(d.active()) && img::liveShape(*sl->vmask) &&
+                   img::liveShape(*sl->vmask)->kind == img::LiveShape::Kind::Rect && sl->vmask->path.controlBounds()) {
+            // Calque de forme seul sélectionné, rectangle dynamique visible : sous la forme, alignée sur son bord gauche
+            // (PhotoCraft #16755 ; une ellipse ou un tracé n'ont pas de barre). Refaite quand la forme change
+            const auto cb = *sl->vmask->path.controlBounds();
+            kind = QStringLiteral("shape");
+            anchor = view.mapRect(QRectF(QPointF(cb[0], cb[1]), QPointF(cb[2], cb[3])));
+            context = QStringLiteral("shape %1 %2").arg(quintptr(s)).arg(sl->uid);
+            align = ContextTaskBar::Align::Start;
+            const img::LiveShape& lv = *img::liveShape(*sl->vmask);
+            build = context + QStringLiteral(" %1 %2 %3 %4 %5").arg(lv.radii[0]).arg(lv.radii[1]).arg(lv.radii[2]).arg(lv.radii[3]).arg(sl->pixelsLocked());
+            if (sl->fill) build += QStringLiteral(" f%1 %2 %3 %4").arg(int(sl->fill->kind)).arg(sl->fill->color[0]).arg(sl->fill->color[1]).arg(sl->fill->color[2]);
+            if (sl->stroke)
+                build += QStringLiteral(" s%1 %2 %3 %4 %5").arg(sl->stroke->color[0]).arg(sl->stroke->color[1]).arg(sl->stroke->color[2]).arg(sl->stroke->width).arg(sl->stroke->dashes.size());
         } else if (ToolState::typeTool(tools_.tool) && c->isEditingText()) {
             if (!c->textEditRect().isEmpty()) {
                 kind = QStringLiteral("type");

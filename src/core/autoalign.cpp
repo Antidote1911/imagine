@@ -655,7 +655,7 @@ AutoAlignResult autoAlignLayers(Document& doc, const AutoAlignOptions& options, 
         if (placed && (ex || ey)) {
             l.x += ex, l.y += ey;
             if (l.mask) l.mask->x += ex, l.mask->y += ey;
-            if (l.vmask) translatePath(l.vmask->path, ex, ey);
+            if (l.vmask) translateVectorMask(*l.vmask, ex, ey);
         }
         if (grew || (placed ? shiftX || shiftY : out.dx || out.dy)) unlock(l, background);
     }

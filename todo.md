@@ -453,9 +453,9 @@ Fait :
       panneau Propriétés du plan manque) ; un plan est fusionné comme un groupe isolé, pas en passe-transmission ; le
       dehors des plans n'est pas gris comme le plan de montage de Photoshop ; la duplication d'un plan à côté de l'original n'est pas faite
 - [ ] Barre des tâches contextuelle (disposition de PhotoCraft) : texte saisi, transformation manuelle, sélection,
-      masque de fusion ciblé, recadrage, cadre et calque d'image ; pas encore celles des calques de forme, des calques
-      de remplissage dégradé et du calque détouré (Supprimer l'arrière-plan manque) (celle des formes attend le rectangle dynamique, avec ses
-      rayons par coin, qu'Imagine ne garde pas) ; Supprimer l'arrière-plan grisé (IA) ; libellés du menu ⋯
+      masque de fusion ciblé, recadrage, cadre, calque de forme (rectangle dynamique) et calque d'image ; pas encore celles des calques
+      de remplissage dégradé et du calque détouré (Supprimer l'arrière-plan manque) ; les pastilles Fond et Contour de
+      la barre des formes ne prennent qu'une couleur unie (pas de dégradé ni de motif, comme le panneau Propriétés) ; Supprimer l'arrière-plan grisé (IA) ; libellés du menu ⋯
       et bulles traduits de l'anglais (PhotoCraft n'a pas de traduction) ; la position épinglée vaut pour la vue, pas
       pour l'écran
 - [ ] Objets dynamiques (règles de PhotoCraft quand celles de Photoshop ne sont pas connues) : les réglages du
@@ -2135,9 +2135,10 @@ de pixels et Aperçu de la forme gardés sans ligne de menu). Reste à porter, p
       japonaises (#18310, #18312) grisés car la langue est grisée (PhotoCraft les grise aussi hors du japonais) ; Variantes de
       justification grisée et décochée comme dans PhotoCraft (#18313) ; le voile du masque mêle la transparence sur du blanc
       (PhotoCraft prend l'image affichée, damier compris)
-- [ ] Interface : barres des tâches des calques de forme et de remplissage dégradé (celle-ci pend de la ligne du
-      dégradé dynamique, pas encore fait) ; Processeur d'images : TIFF à calques
-      (Imagine n'écrit pas de TIFF à calques). Fait : bouton « Menu du panneau » de chaque zone, Groupe d'onglets en
+- [ ] Interface : barre des tâches des calques de remplissage dégradé (elle pend de la ligne du
+      dégradé dynamique, pas encore fait) ; formes dynamiques : Polygone, Triangle, Étoile et Trait n'en donnent pas
+      encore, elles ne sont pas lues ni écrites dans les PSD (vogk) ; Processeur d'images : TIFF à calques
+      (Imagine n'écrit pas de TIFF à calques). Fait : formes dynamiques du Rectangle et de l'Ellipse (section Forme du panneau Propriétés, suivies par déplacements et mises à l'échelle, enregistrées dans le format natif, question avant d'en faire un tracé normal) et barre des tâches du rectangle dynamique ; vérification des mises à jour toutes les heures ; bouton « Menu du panneau » de chaque zone, Groupe d'onglets en
       tête (#19814) ; Planche contact II en cm, pixels/cm, quatre modes et 16 bits ; page Notifications des Préférences (info-bulles, alertes
       système, mode silencieux), info-bulles enrichies de la barre d'outils, cartes avec le nom, la lettre et ce que fait
       l'outil (#17388, #17389, #17390) ; ensembles de menus et de raccourcis clavier
