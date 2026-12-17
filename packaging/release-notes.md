@@ -1,47 +1,45 @@
-Imagine 0.11.0 computes retouching tools, type, smart objects and plug-ins on the document's exact values, and follows PhotoCraft's latest changes to tools, layers, type and windows.
+Imagine 0.12.0 brings Photoshop's Contextual Task Bar to selections, masks, transforms, cropping, frames and image layers, and follows PhotoCraft's latest changes to window layouts and the interface.
 
 [Version française plus bas](#français)
 
 ## Downloads
 
-- **Windows (installer)**: `Imagine-0.11.0-windows-x64-setup.exe`. It installs for the current user without administrator rights, adds Start menu and desktop shortcuts, and can be uninstalled from Installed apps. Imagine 0.5.0 and later on Windows offer this version by themselves (Help › Check for Updates…).
-- **Windows (portable)**: `Imagine-0.11.0-windows-x64.zip`. Unzip it anywhere and run `imagine.exe`.
-- **Linux**: `Imagine-0.11.0-linux-x86_64.AppImage`. Run `chmod +x Imagine-0.11.0-linux-x86_64.AppImage`, then run the file.
+- **Windows (installer)**: `Imagine-0.12.0-windows-x64-setup.exe`. It installs for the current user without administrator rights, adds Start menu and desktop shortcuts, and can be uninstalled from Installed apps. Imagine 0.5.0 and later on Windows offer this version by themselves (Help › Check for Updates…).
+- **Windows (portable)**: `Imagine-0.12.0-windows-x64.zip`. Unzip it anywhere and run `imagine.exe`.
+- **Linux**: `Imagine-0.12.0-linux-x86_64.AppImage`. Run `chmod +x Imagine-0.12.0-linux-x86_64.AppImage`, then run the file.
 - **Beauty retouch plug-in**: `beauty-retouch.wasm`. In Imagine, choose Plugins › Manage Plugins… or Filter › Plug-ins.
 - **Arch Linux**: `packaging/arch/PKGBUILD` builds the `imagine-git` package from the repository.
 
 ## What's new
 
-- **Exact values everywhere**: in 16-bit, 32-bit, CMYK and Lab documents, the retouching tools, Copy and Paste, Content-Aware Scale, matting, patterns, type, shapes, Smart Objects and WebAssembly plug-ins now work on the document's own values. Only Filter Factory filters still go through 8 bits.
-- **Tools**: Gradient Method (Perceptual, Linear, Classic, Smooth, Stripes), Magic Eraser and Background Eraser refinements, eraser and Paint Bucket in Indexed Color, wet Mixer Brush, Red Eye next to flash-lit skin, HDR Toning highlights.
-- **Layers**: Copy keeps the transparent margin of a rectangular selection; Convert to Smart Object keeps opacity and blending mode inside; Convert to Layers asks whether to keep the transform; Fill Behind; smoother Layers panel thumbnails.
-- **Type**: Paste Without Formatting, Paste Text Attributes, Show Alternates for Selection, Manage Missing Fonts face by face, Roman characters turned in vertical type, first-line indent in centered point text.
-- **Interface**: hover layer bounds drawn 1 pixel wide on the layer's edge, with the hovered Layers row tinted and their colors in Preferences; the Free Transform right-click menu in Photoshop's order, with Place and Cancel on an embedded Smart Object; 2-up to 6-up layouts place documents as Photoshop does; Image Processor TIFF files flattened on white.
+- **Contextual Task Bar** (Window › Contextual Task Bar): a floating bar under what you are working on. For a selection: Modify selection, Invert, Create mask, Fill, New adjustment layer, Deselect. For a targeted layer mask: Subtract from or Add to mask, Density and Feather, Disable mask, Mask view. For Free Transform: rotate 90°, flip, Cancel, Done. For the Crop tool: presets, Straighten, Cancel, Done. For a frame: Import or Replace Image, fitting, stroke. For an image layer: Select Subject, Free Transform, Add image. Drag it by its grip; pin or reset its position from its ⋯ menu.
+- **Free Transform**: Rotate 90° and Flip now turn the open transform box instead of the layer underneath.
+- **Window layouts**: 2-up, 3-up, 4-up and 6-up keep documents that are already split into panes or floating windows; Consolidate All to Tabs joins them in pane order; Tile fills its grid column by column.
+- **Interface**: saved menu and keyboard shortcut sets (Save, New, Delete); Delete and Reset Pixel Aspect Ratio presets; a Notifications page in Preferences with quiet mode and rich tool tips showing what each tool does.
 - **Menus** follow PhotoCraft's catalogue, with the commands not yet available shown greyed in place.
 
 PSD support has not been tried in Photoshop itself: keep a copy of your original files.
 
-Known gaps are listed in [todo.md](https://github.com/Antidote1911/imagine/blob/v0.11.0/todo.md) (in French).
+Known gaps are listed in [todo.md](https://github.com/Antidote1911/imagine/blob/v0.12.0/todo.md) (in French).
 
 ## Français
 
-Imagine 0.11.0 calcule les outils de retouche, le texte, les objets dynamiques et les modules externes sur les valeurs exactes du document, et suit les derniers changements de PhotoCraft pour les outils, les calques, le texte et les fenêtres.
+Imagine 0.12.0 apporte la barre des tâches contextuelle de Photoshop pour la sélection, les masques, la transformation, le recadrage, les cadres et les calques d'image, et suit les derniers changements de PhotoCraft pour la disposition des fenêtres et l'interface.
 
-- **Windows (installateur)** : `Imagine-0.11.0-windows-x64-setup.exe`. Il installe Imagine pour l'utilisateur, sans droits d'administrateur. Il ajoute un raccourci dans le menu Démarrer et un sur le bureau. On le désinstalle depuis Applications installées. Imagine 0.5.0 et suivants sous Windows proposent eux-mêmes cette version (Aide › Rechercher les mises à jour…).
-- **Windows (portable)** : `Imagine-0.11.0-windows-x64.zip`. Le décompresser où l'on veut, puis lancer `imagine.exe`.
-- **Linux** : `Imagine-0.11.0-linux-x86_64.AppImage`. Le rendre exécutable (`chmod +x`), puis le lancer.
+- **Windows (installateur)** : `Imagine-0.12.0-windows-x64-setup.exe`. Il installe Imagine pour l'utilisateur, sans droits d'administrateur. Il ajoute un raccourci dans le menu Démarrer et un sur le bureau. On le désinstalle depuis Applications installées. Imagine 0.5.0 et suivants sous Windows proposent eux-mêmes cette version (Aide › Rechercher les mises à jour…).
+- **Windows (portable)** : `Imagine-0.12.0-windows-x64.zip`. Le décompresser où l'on veut, puis lancer `imagine.exe`.
+- **Linux** : `Imagine-0.12.0-linux-x86_64.AppImage`. Le rendre exécutable (`chmod +x`), puis le lancer.
 - **Module Retouche beauté** : `beauty-retouch.wasm`. Dans Imagine, Modules externes › Gérer les modules externes… ou Filtre › Modules externes.
 - **Arch Linux** : `packaging/arch/PKGBUILD` construit le paquet `imagine-git` depuis le dépôt.
 
 ### Nouveautés
 
-- **Valeurs exactes partout** : dans les documents 16 bits, 32 bits, CMJN et Lab, les outils de retouche, Copier et Coller, Échelle basée sur le contenu, les commandes Cache, les motifs, le texte, les formes, les objets dynamiques et les modules WebAssembly travaillent sur les valeurs du document. Seuls les filtres Filter Factory passent encore par 8 bits.
-- **Outils** : Méthode de l'outil Dégradé (Perceptuelle, Linéaire, Classique, Lisse, Bandes), Gomme magique et Gomme d'arrière-plan affinées, gomme et Pot de peinture en Couleurs indexées, Pinceau mélangeur humide, Œil rouge près d'une peau éclairée au flash, tons clairs de Virage HDR.
-- **Calques** : Copier garde la marge transparente d'une sélection rectangulaire ; Convertir en objet dynamique garde l'opacité et le mode à l'intérieur ; Convertir en calques demande s'il faut garder la transformation ; Remplir derrière ; vignettes du panneau Calques plus lisses.
-- **Texte** : Coller sans mise en forme, Coller les attributs de texte, Afficher les variantes pour la sélection, Gérer les polices manquantes face par face, caractères romains tournés dans le texte vertical, retrait de première ligne du texte de point centré.
-- **Interface** : limites du calque au survol tracées sur 1 pixel au bord du calque, ligne du panneau Calques teintée, couleurs réglables dans les Préférences ; menu du clic droit de la transformation manuelle dans l'ordre de Photoshop, avec Placer et Annuler sur un objet dynamique incorporé ; les dispositions de 2 à 6 vues placent les documents comme Photoshop ; TIFF du Processeur d'images aplatis sur du blanc.
+- **Barre des tâches contextuelle** (Fenêtre › Barre des tâches contextuelle) : une barre flottante sous ce sur quoi on travaille. Sélection : Modifier la sélection, Inverser, Créer un masque, Remplir, Nouveau calque de réglage, Désélectionner. Masque de fusion ciblé : Soustraire du masque ou Ajouter au masque, Densité et Contour progressif, Désactiver le masque, Affichage du masque. Transformation manuelle : rotations de 90°, symétries, Annuler, Terminé. Recadrage : paramètres prédéfinis, Redresser, Annuler, Terminé. Cadre : Importer ou Remplacer l'image, ajustement, contour. Calque d'image : Sélectionner le sujet, Transformation manuelle, Ajouter une image. On la déplace par sa poignée ; son menu ⋯ épingle ou réinitialise sa position.
+- **Transformation manuelle** : Rotation de 90° et Symétrie font tourner la boîte ouverte, et non plus le calque dessous.
+- **Disposition des fenêtres** : 2, 3, 4 et 6 vues gardent les documents déjà répartis dans des cadres ou des fenêtres flottantes ; Tout regrouper dans des onglets les réunit dans l'ordre des cadres ; Mosaïque remplit sa grille colonne par colonne.
+- **Interface** : ensembles de menus et de raccourcis clavier enregistrés (Enregistrer, Nouveau, Supprimer) ; Supprimer et Réinitialiser les formats des pixels ; page Notifications des Préférences, avec le mode silencieux et des info-bulles enrichies qui disent ce que fait chaque outil.
 - **Menus** : ils suivent le catalogue de PhotoCraft ; les commandes pas encore faites sont présentes et grisées.
 
 Les PSD n'ont pas été essayés dans Photoshop lui-même : gardez une copie de vos fichiers d'origine.
 
-Les écarts connus sont listés dans [todo.md](https://github.com/Antidote1911/imagine/blob/v0.11.0/todo.md).
+Les écarts connus sont listés dans [todo.md](https://github.com/Antidote1911/imagine/blob/v0.12.0/todo.md).
