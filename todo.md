@@ -2065,11 +2065,16 @@ de pixels et Aperçu de la forme gardés sans ligne de menu). Reste à porter, p
 - [ ] Dégradé : niveaux de gris d'un masque selon la méthode (#17547, #17548, #18672, #18673, tables mesurées de PhotoCraft) ;
       Gauche et Droite qui tournent le dégradé dynamique (#18678) et arrachage de ses points à 100 px (#17498) attendent le
       dégradé dynamique
-- [ ] Gommes et peinture : Gomme magique (paires de couches à moitié, frange de lissage #18064 #11996, Alt + clic, clic hors
-      sélection) ; Gomme d'arrière-plan, Rechercher les contours (#18062) ; gomme en Couleurs indexées à 50 % (#17683) ; pot de
-      peinture et Fondu en Couleurs indexées ; Pinceau mélangeur humide (#11942), Charge et Débit 1-100 % (#11951) ; Forme
-      d'historique artistique (#18332, #18336, #18509) ; forme échantillonnée à demi-taille (#18235) ; bords des formes elliptiques
-      dures ; Effacer de l'historique (#17692) ; préréglages Aquarelle (#24841) ; Baguette magique sur la couche RVB choisie
+- [x] Gommes et peinture : Gomme magique (paires de couches à moitié en RVB 8 et 16 bits #18064, frange de lissage en RVB 8 bits
+      #11996, Alt + clic prélève #11998, région hors de la sélection sans effet #11997) ; Gomme d'arrière-plan, Rechercher les
+      contours (#18062) ; gomme et pot de peinture en Couleurs indexées à 0 ou 100 % (seuil 50 %, #17683, #17747) ; Pinceau
+      mélangeur humide (#11942), Charge et Débit 1-100 % (#11951) ; Forme d'historique artistique sans tampon (#18336) ; bord d'un
+      pixel des ellipses dures (#18101) ; Effacer de l'historique sans état de calque (#17692) ; Baguette magique sur la couche RVB
+      ciblée. Écarts : Gomme magique en CMJN 8 bits non portée (pas de CMJN) ; alerte du pot Effacer en Couleurs indexées absente ;
+      un pot sous 50 % ne laisse pas d'état d'historique (PhotoCraft en laisse un). Sans objet : rythme de la Forme d'historique
+      artistique pendant l'appui (#18332, autre modèle dans Imagine) et Seuil dans son mode (#18509, elle refuse l'indexé et ne
+      peint qu'en Normal) ; forme échantillonnée à demi-taille (#18235, pas de mip ni de point chaud) ; préréglages Aquarelle
+      (#24841, pas de formes aquarelle)
 - [ ] Calques et objets : Copier garde la marge transparente d'une sélection rectangulaire (#12522) ; Coller sur un calque de réglage
       crée un calque (#9863) ; vignettes moyennées (#12055) ; Convertir en calques (nom « - Groupe d'objets dynamiques », question sur la
       transformation, #18468) ; Convertir en objet dynamique garde l'opacité (#18463) ; Remplir derrière (#19674) ; Définir un motif

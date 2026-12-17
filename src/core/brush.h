@@ -172,6 +172,7 @@ private:
     float cx_, cy_, cs_, sn_, ro_, rm_;
     TipProfile profile_;
     bool small_;
+    bool hardEllipse_; // ellipse nette : bord d'un pixel le long des deux axes (PhotoCraft #18101)
 };
 
 class BrushStroke {

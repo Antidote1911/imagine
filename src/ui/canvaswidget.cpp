@@ -1006,6 +1006,13 @@ void CanvasWidget::updateBrushOutline(QPointF pos)
     update(brushOutline(pos).toAlignedRect().adjusted(-3, -3, 3, 3));
 }
 
+// Outils où Alt donne la Pipette pour cet appui (PhotoCraft #417, #11906, Gomme magique #11998)
+static bool altPicks(Tool t)
+{
+    return t == Tool::Brush || t == Tool::Pencil || t == Tool::ColorReplacement || t == Tool::Gradient || t == Tool::PaintBucket ||
+           t == Tool::BackgroundEraser || t == Tool::MagicEraser;
+}
+
 void CanvasWidget::updateCursorShape()
 {
     const Qt::KeyboardModifiers held = QGuiApplication::keyboardModifiers();
@@ -1017,6 +1024,8 @@ void CanvasWidget::updateCursorShape()
     // Ctrl + Espace : zoom avant ; Alt + Espace (ou Ctrl + Alt + Espace) : zoom arrière, comme dans Photoshop
     else if (spaceDown_ && (held & (Qt::ControlModifier | Qt::AltModifier))) zoomCursor(bool(held & Qt::AltModifier));
     else if (spaceDown_ || tools_->tool == Tool::Hand) setCursor(Qt::OpenHandCursor);
+    else if (drag_ == Drag::None && (held & Qt::AltModifier) && !(held & Qt::ControlModifier) && altPicks(tools_->tool))
+        setCursor(QCursor(icons::pixmap(QStringLiteral("pipette"), 22, Qt::white), 2, 20));
     else if (isPuppetWarping()) {
         if (drag_ == Drag::None) setCursor(puppetCursor(lastPos_));
     } else if (isPerspectiveWarping()) {
@@ -1549,8 +1558,7 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
         zoomPressAt(pos, mods, tools_->zoomOut != bool(mods & Qt::AltModifier));
         return;
     }
-    if (tools_->tool == Tool::Eyedropper ||
-        ((tools_->tool == Tool::Brush || tools_->tool == Tool::Pencil || tools_->tool == Tool::ColorReplacement) && (mods & Qt::AltModifier))) {
+    if (tools_->tool == Tool::Eyedropper || (altPicks(tools_->tool) && (mods & Qt::AltModifier) && !(mods & Qt::ControlModifier))) {
         pickBackground_ = tools_->tool == Tool::Eyedropper && (mods & Qt::AltModifier); // Alt + Pipette : l'arrière-plan
         drag_ = Drag::Pick;
         pick(pos);
@@ -2144,7 +2152,10 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
     // Forme d'historique, et gomme avec « Effacer de l'historique » (Alt l'inverse) : le pixel revient vers le même
     // calque (ou son masque) dans l'instantané d'ouverture
     PixelReader historySource;
-    if ((tools_->tool == Tool::HistoryBrush && !eraserTip) || art || (strokeErases_ && tools_->eraseToHistory != bool(mods & Qt::AltModifier))) {
+    // « Effacer de l'historique » coché mais grisé (l'état source n'a pas ce calque) : la gomme efface ; Alt, qui le
+    // demande, reçoit l'alerte (PhotoCraft #17692)
+    const bool historyErase = tools_->eraseToHistory != bool(mods & Qt::AltModifier) && !(tools_->eraseToHistory && !(mods & Qt::AltModifier) && !session_->historyHasActiveLayer());
+    if ((tools_->tool == Tool::HistoryBrush && !eraserTip) || art || (strokeErases_ && historyErase)) {
         const img::History& h = session_->history();
         const QString who = strokeErases_ ? tr("la gomme") : art ? tr("la forme d'historique artistique") : tr("la forme d'historique");
         if (h.snapshotWidth() != session_->doc().width() || h.snapshotHeight() != session_->doc().height()) {
@@ -2234,6 +2245,16 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
         brush.size = static_cast<float>(std::max(1.0, 16.0 / zoom_));
         brush.pressureSize = brush.pressureFlow = false;
         brush.spacing = std::max(0.01f, 1 / brush.size); // pixel par pixel : bords droits, carré entier au bout (#17666)
+    }
+    // Couleurs indexées, table sans entrée transparente : la gomme qui peint l'arrière-plan est un interrupteur à 50 %
+    // d'opacité, à bord net et sans lissage (sinon les bords prendraient d'autres entrées de la table) ; flux sous 100 %
+    // non mesuré (PhotoCraft #17683)
+    const img::DocumentColor& dc = session_->doc().color;
+    if (strokeErases_ && keepAlpha && !historySource && tools_->eraserMode != EraserMode::Block && dc.format.mode == img::ColorMode::Indexed && dc.table &&
+        dc.table->transparent < 0 && brush.flow >= 1) {
+        brush.opacity = brush.opacity < 0.5f ? 0.0f : 1.0f;
+        brush.hardness = 1;
+        brush.aliased = true;
     }
     // Variations (Paramètres de forme) : une graine par trait ; l'arrière-plan de la Dynamique de la couleur
     brush.seed = QRandomGenerator::global()->generate64();
