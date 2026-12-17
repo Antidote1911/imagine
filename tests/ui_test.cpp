@@ -22845,6 +22845,16 @@ private slots:
         QTRY_COMPARE(list->item(2)->text(), QStringLiteral("bleu")); // la liste a suivi la pile
         QVERIFY(list->model()->moveRow({}, rowOf(QStringLiteral("bleu")), {}, rowOf(QStringLiteral("Groupe 1")) + 1));
         QTRY_COMPARE(names(), QStringLiteral("Arrière-plan -rouge -bleu Groupe 1/"));
+        // Masque vectoriel d'un groupe : Calque › Masque vectoriel › Tout masquer découpe tout son contenu
+        clickRow(QStringLiteral("Groupe 1"));
+        QVERIFY(w.command(QStringLiteral("layer.vectorMask.hideAll"))->isEnabled());
+        w.command(QStringLiteral("layer.vectorMask.hideAll"))->trigger();
+        QVERIFY(d.activeLayer()->group && d.activeLayer()->vmask && d.activeLayer()->vmask->inverted);
+        QCOMPARE(pixel(5, 50), QColor(255, 255, 255)); // le rouge du groupe est caché
+        QVERIFY(!w.command(QStringLiteral("layer.vectorMask.hideAll"))->isEnabled() && w.command(QStringLiteral("layer.vectorMask.delete"))->isEnabled());
+        s->undo();
+        QVERIFY(!d.activeLayer()->vmask);
+        QCOMPARE(pixel(5, 50), QColor(255, 0, 0));
         // Plusieurs calques sélectionnés glissés ensemble : ils arrivent l'un sur l'autre, en une étape d'historique
         clickRow(QStringLiteral("rouge"));
         clickRow(QStringLiteral("bleu"), Qt::ControlModifier);

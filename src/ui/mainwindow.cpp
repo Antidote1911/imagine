@@ -9268,11 +9268,11 @@ void MainWindow::updateActions()
                                                                                                  : tr("Activer le masque de fusion"));
     commands_[QStringLiteral("layer.layerMask.linked")]->setText(mask && layer->mask->linked ? tr("Délier le masque de fusion")
                                                                                                : tr("Lier le masque de fusion"));
-    // Masque vectoriel : un calque de forme a déjà le sien (sa forme)
+    // Masque vectoriel : un calque de forme a déjà le sien (sa forme) ; un groupe en prend un comme un calque
     const bool vmask = layer && layer->vmask, shape = layer && layer->shape;
     for (const char* id : {"layer.vectorMask.revealAll", "layer.vectorMask.hideAll"})
-        commands_[QLatin1String(id)]->setEnabled(layer && !vmask && !layer->group);
-    commands_[QStringLiteral("layer.vectorMask.currentPath")]->setEnabled(layer && !vmask && !layer->group && s->activePath() >= 0);
+        commands_[QLatin1String(id)]->setEnabled(layer && !vmask);
+    commands_[QStringLiteral("layer.vectorMask.currentPath")]->setEnabled(layer && !vmask && s->activePath() >= 0);
     commands_[QStringLiteral("layer.vectorMask.delete")]->setEnabled(vmask && !shape);
     updateDefineShape();
     commands_[QStringLiteral("layer.vectorMask.enabled")]->setEnabled(vmask && !shape);
