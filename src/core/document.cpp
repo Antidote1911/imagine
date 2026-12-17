@@ -900,7 +900,7 @@ void Document::moveLayerBy(int i, int dx, int dy)
             l.mask->x += dx;
             l.mask->y += dy;
         }
-        if (l.vmask && l.vmask->linked) translatePath(l.vmask->path, dx, dy);
+        if (l.vmask && l.vmask->linked) translateVectorMask(*l.vmask, dx, dy);
         if (l.artboard) l.artboard->rect = l.artboard->rect.translated(dx, dy);
         if (l.text) {
             TextContent t = *l.text;
@@ -952,7 +952,7 @@ bool Document::moveLayerWrapped(int i, int dx, int dy)
                 l.mask->x += dx;
                 l.mask->y += dy;
             }
-            if (l.vmask && l.vmask->linked) translatePath(l.vmask->path, dx, dy);
+            if (l.vmask && l.vmask->linked) translateVectorMask(*l.vmask, dx, dy);
             if (l.text) {
                 TextContent t = *l.text;
                 t.m[4] += dx;
@@ -2227,7 +2227,7 @@ void mapDocumentPoints(Document& doc, const std::function<std::pair<double, doub
         s.rect = {ix, iy, std::max(1, static_cast<int>(std::lround(x1)) - ix), std::max(1, static_cast<int>(std::lround(y1)) - iy)};
     }
     for (int i = 0; i < doc.layerCount(); ++i)
-        if (doc.layer(i).vmask) mapPath(doc.layer(i).vmask->path, f);
+        if (doc.layer(i).vmask) mapVectorMask(*doc.layer(i).vmask, f);
     // Calques de texte : la transformation affine qui correspond à f (l'interface les redessine ensuite)
     const auto [x0, y0] = f(0, 0);
     const auto [x1, y1] = f(1, 0);

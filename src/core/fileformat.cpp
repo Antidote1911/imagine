@@ -486,6 +486,12 @@ std::vector<uint8_t> encodeDocument(const Document& doc)
             // Densité et contour progressif, à la fin : une ancienne version les ignore
             w.f64(l.vmask->density);
             w.f64(l.vmask->feather);
+            // Forme dynamique, à la fin aussi : genre (1 rectangle, 2 ellipse), cadre et rayons
+            if (const LiveShape* live = liveShape(*l.vmask)) {
+                w.u8(live->kind == LiveShape::Kind::Rect ? 1 : 2);
+                for (double v : live->rect) w.f64(v);
+                for (double v : live->radii) w.f64(v);
+            }
             w.endChunk(c);
         }
         // Texte du calque qui précède (calque de texte : ses pixels sont son rendu)
@@ -1050,6 +1056,18 @@ bool decodeDocument(const uint8_t* data, size_t size, Document& doc, std::string
                     return fail(img::translate("core", "Le fichier est endommagé (réglages d'un masque vectoriel invalides)."));
                 m.density = static_cast<float>(density);
                 m.feather = static_cast<float>(feather);
+            }
+            if (c.left() >= 65) {
+                const uint8_t kind = c.u8();
+                LiveShape live;
+                live.kind = kind == 2 ? LiveShape::Kind::Ellipse : LiveShape::Kind::Rect;
+                for (double& v : live.rect) v = c.f64();
+                for (double& v : live.radii) v = c.f64();
+                const auto finite = [](const auto& a) { return std::all_of(a.begin(), a.end(), [](double v) { return std::isfinite(v) && v >= -1e7 && v <= 1e7; }); };
+                if ((kind == 1 || kind == 2) && finite(live.rect) && finite(live.radii) && live.rect[2] >= 0 && live.rect[3] >= 0) {
+                    m.live = live;
+                    m.liveStamp = m.path;
+                }
             }
             layers.back().vmask = std::move(m);
             layers.back().shape = flags & 8;

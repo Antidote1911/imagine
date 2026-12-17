@@ -50,7 +50,7 @@ Prenez le fichier de votre système sur la
 | Windows, sans installation | `Imagine-…-windows-x64.zip` | Le décompresser où vous voulez, puis lancer `imagine.exe`. |
 | Linux | `Imagine-…-linux-x86_64.AppImage` | Rendre le fichier exécutable (`chmod +x`), puis le lancer. |
 
-Sous Windows, Imagine cherche une nouvelle version une fois par jour et propose de l'installer. Sous Linux,
+Sous Windows, Imagine cherche une nouvelle version une fois par heure et propose de l'installer. Sous Linux,
 téléchargez la nouvelle AppImage sur la même page.
 
 L'interface est en français ou en anglais, selon la langue du système. Pour en changer, allez dans Edition ›

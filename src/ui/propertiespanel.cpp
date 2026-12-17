@@ -537,6 +537,7 @@ void PropertiesPanel::layerBody(QVBoxLayout* v)
         connect(y, &QDoubleSpinBox::editingFinished, this, move);
     }
     if (l.shape && l.fill) shapeAppearance(v, index);
+    if (l.shape && l.vmask && img::liveShape(*l.vmask)) liveShapeSection(v, index);
     vectorMaskSection(v);
     // Aligner et répartir
     {
@@ -756,6 +757,69 @@ void PropertiesPanel::shapeAppearance(QVBoxLayout* v, int index)
           [](img::ShapeStroke& s2, int i) { s2.cap = static_cast<img::LineCap>(i); });
     combo("shapeStrokeJoin", {tr("Onglet"), tr("Arrondis"), tr("Biseautés")}, static_cast<int>(st.join), 1, 1, tr("Définir le type d'angles du contour de la forme"),
           [](img::ShapeStroke& s2, int i) { s2.join = static_cast<img::LineJoin>(i); });
+    sec->addLayout(grid);
+}
+
+// Forme d'un calque de forme dynamique (section « Shape » de PhotoCraft) : L et H, puis pour un rectangle le rayon de
+// tous les angles et celui de chaque angle (haut gauche, haut droit, bas gauche, bas droit). Un état par saisie
+void PropertiesPanel::liveShapeSection(QVBoxLayout* v, int index)
+{
+    const img::LiveShape live = *img::liveShape(*session_->doc().layer(index).vmask);
+    QVBoxLayout* sec = section(v, tr("Forme"));
+    const auto edit = [this, index](const std::function<void(img::LiveShape&)>& change) {
+        Session* ss = session_;
+        if (!ss || index >= ss->doc().layerCount() || !ss->doc().layer(index).vmask) return;
+        const img::LiveShape* cur = img::liveShape(*ss->doc().layer(index).vmask);
+        if (!cur) return;
+        img::LiveShape n = *cur;
+        change(n);
+        ss->editLiveShape(index, n);
+    };
+    const auto field = [this](const char* name, double value, double lo, double hi, int decimals, const QString& tip) {
+        auto* b = new QDoubleSpinBox;
+        b->setObjectName(QLatin1String(name));
+        b->setRange(lo, hi);
+        b->setDecimals(decimals);
+        b->setSuffix(tr(" px"));
+        b->setKeyboardTracking(false);
+        b->setValue(value);
+        b->setToolTip(tip);
+        b->setAccessibleName(tip);
+        return b;
+    };
+    auto* size = new QHBoxLayout;
+    auto* w = field("liveShapeWidth", live.rect[2], 1, 300000, 0, tr("Largeur"));
+    auto* h = field("liveShapeHeight", live.rect[3], 1, 300000, 0, tr("Hauteur"));
+    connect(w, &QDoubleSpinBox::valueChanged, this, [edit](double x) { edit([x](img::LiveShape& n) { n.rect[2] = std::round(x); }); });
+    connect(h, &QDoubleSpinBox::valueChanged, this, [edit](double x) { edit([x](img::LiveShape& n) { n.rect[3] = std::round(x); }); });
+    size->addWidget(new QLabel(tr("L :")));
+    size->addWidget(w);
+    size->addWidget(new QLabel(tr("H :")));
+    size->addWidget(h);
+    size->addStretch(1);
+    sec->addLayout(size);
+    if (live.kind != img::LiveShape::Kind::Rect) return;
+    auto* grid = new QGridLayout;
+    // Le champ commun montre le rayon haut gauche, comme PhotoCraft
+    auto* all = field("liveShapeRadius", live.radii[0], 0, 150000, 2, tr("Rayon des angles"));
+    connect(all, &QDoubleSpinBox::valueChanged, this, [edit](double r) { edit([r](img::LiveShape& n) { n.radii = {r, r, r, r}; }); });
+    grid->addWidget(new QLabel(tr("Rayon des angles")), 0, 0);
+    grid->addWidget(all, 0, 1);
+    // Ordre de PhotoCraft ; les rayons sont rangés haut gauche, haut droit, bas droit, bas gauche
+    const struct { const char* name; QString label; int corner; } corners[] = {
+        {"liveShapeRadiusTopLeft", tr("Haut gauche"), 0},
+        {"liveShapeRadiusTopRight", tr("Haut droit"), 1},
+        {"liveShapeRadiusBottomLeft", tr("Bas gauche"), 3},
+        {"liveShapeRadiusBottomRight", tr("Bas droit"), 2},
+    };
+    int row = 1;
+    for (const auto& c : corners) {
+        auto* b = field(c.name, live.radii[c.corner], 0, 150000, 2, c.label);
+        const int corner = c.corner;
+        connect(b, &QDoubleSpinBox::valueChanged, this, [edit, corner](double r) { edit([r, corner](img::LiveShape& n) { n.radii[corner] = r; }); });
+        grid->addWidget(new QLabel(c.label), row, 0);
+        grid->addWidget(b, row++, 1);
+    }
     sec->addLayout(grid);
 }
 

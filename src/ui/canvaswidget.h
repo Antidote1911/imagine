@@ -866,6 +866,12 @@ private:
     std::set<std::pair<int, int>> pathSel_;
     PathGrab pathGrab_;
     img::Path pathStart_;
+    bool pathLiveAsk_ = false; // glisser de la Sélection directe sur une forme dynamique : la question au lâcher
+    // Avant une retouche qui fait d'une forme dynamique un tracé normal (PhotoCraft live_shape_prompt) : vrai si le
+    // tracé n'est pas une forme dynamique, si « Ne plus afficher » a été coché ou si la réponse est Oui
+    bool liveShapeEditAllowed(const QString& title);
+    bool editingLiveShape() const;
+    void dropLiveShape();
     QString pathLabel_;
     bool pathNewKnot_ = false, pathMoved_ = false, pathDuplicate_ = false;
     std::vector<img::PathPoint> freeform_;

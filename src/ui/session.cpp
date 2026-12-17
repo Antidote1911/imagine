@@ -2633,7 +2633,8 @@ int Session::drawingPath()
 void Session::pathEdited(const QString& label, bool commitNow)
 {
     if (doc_.activePath == kLayerPath) {
-        // Le masque vectoriel change l'image
+        // Le masque vectoriel change l'image ; une forme dynamique déplacée reste dynamique
+        if (img::Layer* l = doc_.activeLayer(); l && l->vmask && commitNow) img::followLiveShape(*l->vmask);
         emit pixelsChanged(docRect());
         emit layersChanged();
     }
@@ -3851,12 +3852,12 @@ void Session::endTransformProjective(const img::Homography& h, img::Resample met
             f,
             [&](img::Layer& l) {
                 if (l.shape && l.vmask && l.fill) {
-                    img::mapPath(l.vmask->path, map);
+                    img::mapVectorMask(*l.vmask, map);
                     return;
                 }
                 if (l.adjustment || (l.fill && !l.hasPixels())) {
                     if (l.mask) img::projectMask(*l.mask, h, method);
-                    if (l.vmask && l.vmask->linked) img::mapPath(l.vmask->path, map);
+                    if (l.vmask && l.vmask->linked) img::mapVectorMask(*l.vmask, map);
                     return;
                 }
                 if (!img::transformSmartObject(l, h)) {
@@ -3866,7 +3867,7 @@ void Session::endTransformProjective(const img::Homography& h, img::Resample met
                     l.y = moved.y;
                 }
                 if (l.mask && l.mask->linked) img::projectMask(*l.mask, h, method);
-                if (l.vmask && l.vmask->linked) img::mapPath(l.vmask->path, map);
+                if (l.vmask && l.vmask->linked) img::mapVectorMask(*l.vmask, map);
             },
             true, name);
         return;
@@ -3888,7 +3889,7 @@ void Session::endTransformProjective(const img::Homography& h, img::Resample met
     unlockBackground(layer);
     const auto apply = [&h](double x, double y) { return h.apply(x, y); };
     if (f.shape) {
-        if (layer.vmask) img::mapPath(layer.vmask->path, apply); // la forme suit, le fond reste un fond
+        if (layer.vmask) img::mapVectorMask(*layer.vmask, apply); // la forme suit, le fond reste un fond
         emit pixelsChanged(docRect());
         emit pathsChanged();
         commit(name);
@@ -3898,13 +3899,13 @@ void Session::endTransformProjective(const img::Homography& h, img::Resample met
     if (layer.smart) {
         img::transformSmartObject(layer, h);
         if (layer.mask && layer.mask->linked) img::projectMask(*layer.mask, h, method);
-        if (layer.vmask && layer.vmask->linked) img::mapPath(layer.vmask->path, apply);
+        if (layer.vmask && layer.vmask->linked) img::mapVectorMask(*layer.vmask, apply);
     } else if (f.selection.empty()) {
         layer.pixels = moved.pixels;
         layer.x = moved.x;
         layer.y = moved.y;
         if (layer.mask && layer.mask->linked) img::projectMask(*layer.mask, h, method); // le masque lié suit
-        if (layer.vmask && layer.vmask->linked) img::mapPath(layer.vmask->path, apply);
+        if (layer.vmask && layer.vmask->linked) img::mapVectorMask(*layer.vmask, apply);
     } else {
         img::clearPixels(layer, f.selection.bounds(), f.selection, true);
         img::compositeOver(layer, moved);
@@ -5243,7 +5244,7 @@ int Session::shapeFromPath(int index, img::Rgba8 color, std::optional<img::Shape
 }
 
 int Session::newShapeLayer(const img::Path& shape, img::Rgba8 color, const QString& baseName, std::optional<img::ShapeStroke> stroke,
-                           const QString& label, bool commitNow)
+                           const QString& label, bool commitNow, std::optional<img::LiveShape> live)
 {
     if (shape.empty()) return -1;
     QString name;
@@ -5258,6 +5259,7 @@ int Session::newShapeLayer(const img::Path& shape, img::Rgba8 color, const QStri
     f.color = {color.r / 255.f, color.g / 255.f, color.b / 255.f};
     l.fill = std::make_shared<const img::FillContent>(f);
     l.vmask = img::VectorMask{shape};
+    if (live) l.vmask->live = live, l.vmask->liveStamp = shape;
     l.shape = true;
     if (stroke) stroke->color = docColor(stroke->color);
     l.stroke = std::move(stroke);
@@ -5419,6 +5421,14 @@ void Session::resizeShape(int i, double width, double height)
 {
     if (i < 0 || i >= doc_.layerCount() || !doc_.layer(i).shape || !doc_.layer(i).vmask) return;
     img::Layer& l = doc_.layer(i);
+    if (const img::LiveShape* live = img::liveShape(*l.vmask); live && l.vmask->linked) {
+        // Forme dynamique : sa largeur et sa hauteur changent, coin haut gauche et rayons gardés (PhotoCraft)
+        img::LiveShape n = *live;
+        n.rect[2] = std::round(width);
+        n.rect[3] = std::round(height);
+        if (n.rect[2] >= 1 && n.rect[3] >= 1) editLiveShape(i, n);
+        return;
+    }
     const auto cb = l.vmask->path.controlBounds();
     if (!cb || width < 1 || height < 1) return;
     const double w0 = (*cb)[2] - (*cb)[0], h0 = (*cb)[3] - (*cb)[1];
@@ -5430,6 +5440,23 @@ void Session::resizeShape(int i, double width, double height)
     emit pathsChanged();
     emit layersChanged();
     commit(tr("Modifier le calque de forme"));
+}
+
+bool Session::editLiveShape(int i, const img::LiveShape& s)
+{
+    if (i < 0 || i >= doc_.layerCount() || !doc_.layer(i).shape || !doc_.layer(i).vmask) return false;
+    img::Layer& l = doc_.layer(i);
+    const img::LiveShape* live = img::liveShape(*l.vmask);
+    if (!live || live->kind != s.kind || s.rect[2] < 1 || s.rect[3] < 1) return false;
+    if (*live == s) return true;
+    img::LiveShape n = s;
+    for (double& r : n.radii) r = std::clamp(r, 0.0, 150000.0);
+    img::setLiveShape(*l.vmask, n);
+    emit pixelsChanged(docRect());
+    emit pathsChanged();
+    emit layersChanged();
+    commit(tr("Modifier la forme"));
+    return true;
 }
 
 void Session::setLayerAdjustment(int i, const img::Adjustment& adj)

@@ -6590,6 +6590,71 @@ static void testPolygonBoxAndArrowOutline()
     CHECK(lineShape({0, 0}, {20, 0}, 6, false, true, 5, 10, -50).subpaths.size() == 1);
 }
 
+// Formes dynamiques : règles de transform_shape de PhotoCraft, suivi par le masque vectoriel, retouche, format natif
+static void testLiveShapes()
+{
+    using img::LiveShape;
+    const LiveShape r = img::liveRect(110, 70, -100, -50, {10, 4, 0, 6});
+    CHECK(r.rect == (std::array<double, 4>{10, 20, 100, 50}));
+    CHECK(img::livePath(r) == img::roundedRectShape(10, 20, 100, 50, {10, 4, 0, 6}));
+    // Translation et échelle positive : cadre suivi, rayons multipliés par la plus petite échelle
+    auto t = img::transformLive(r, {2, 0, 0, 3, 5, 7});
+    CHECK(t && t->rect == (std::array<double, 4>{25, 67, 200, 150}) && t->radii == (std::array<double, 4>{20, 8, 0, 12}));
+    // Symétrie : seulement si les rayons sont égaux
+    CHECK(!img::transformLive(r, {-1, 0, 0, 1, 0, 0}));
+    // followLiveShape : un tracé déplacé à la main reste la forme, un autre devient un tracé normal
+    {
+        img::VectorMask m;
+        img::setLiveShape(m, r);
+        img::followLiveShape(m);
+        CHECK(img::liveShape(m) && *img::liveShape(m) == r);
+        m.path = img::livePath(img::liveRect(30, 20, 100, 50, r.radii));
+        img::followLiveShape(m);
+        CHECK(img::liveShape(m) && img::liveShape(m)->rect[0] == 30);
+        m.path.subpaths[0].knots.pop_back();
+        img::followLiveShape(m);
+        CHECK(!m.live && !img::liveShape(m));
+    }
+    const LiveShape even = img::liveRect(0, 0, 40, 20, {5, 5, 5, 5});
+    t = img::transformLive(even, {0, 1, -1, 0, 100, 0}); // quart de tour
+    CHECK(t && t->rect == (std::array<double, 4>{80, 0, 20, 40}) && t->radii[0] == 5);
+    const LiveShape e = img::liveEllipse(0, 0, 30, 10);
+    CHECK(img::transformLive(e, {-1, 0, 0, 1, 30, 0}));
+    // Rotation quelconque : plus de forme dynamique
+    const double c = std::cos(0.3), sn = std::sin(0.3);
+    CHECK(!img::transformLive(e, {c, sn, -sn, c, 0, 0}));
+    // Reconnue d'après le tracé de l'outil
+    CHECK(img::liveFromPath(LiveShape::Kind::Rect, img::roundedRectShape(10, 20, 100, 50, {10, 4, 0, 6}), {10, 4, 0, 6}) == std::optional(r));
+    CHECK(!img::liveFromPath(LiveShape::Kind::Rect, img::ellipseShape(0, 0, 10, 10)));
+    CHECK(img::liveFromPath(LiveShape::Kind::Ellipse, img::ellipseShape(0, 0, 10, 10)));
+    // Masque vectoriel : la transformation suivie garde la forme, une retouche du tracé l'annule
+    img::VectorMask m;
+    img::setLiveShape(m, r);
+    CHECK(img::liveShape(m) && *img::liveShape(m) == r);
+    img::translateVectorMask(m, 3, 4);
+    CHECK(img::liveShape(m) && img::liveShape(m)->rect[0] == 13 && img::liveShape(m)->rect[1] == 24);
+    img::mapVectorMask(m, [](double x, double y) { return std::pair{x * 2, y * 2}; });
+    CHECK(img::liveShape(m) && img::liveShape(m)->rect[2] == 200 && img::liveShape(m)->radii[0] == 20);
+    img::mapVectorMask(m, [](double x, double y) { return std::pair{x + y * y * 0.001, y}; }); // une déformation
+    CHECK(!img::liveShape(m));
+    img::setLiveShape(m, e);
+    m.path.subpaths[0].knots[0].anchor.x += 1;
+    CHECK(!img::liveShape(m));
+    // Format natif : la forme dynamique est gardée
+    img::Document d(200, 100);
+    d.addLayer("Rectangle 1");
+    img::Layer& l = d.layer(0);
+    l.shape = true;
+    l.fill = std::make_shared<const img::FillContent>();
+    l.vmask = img::VectorMask{};
+    img::setLiveShape(*l.vmask, r);
+    const auto bytes = img::encodeDocument(d);
+    img::Document back;
+    std::string error;
+    CHECK(img::decodeDocument(bytes.data(), bytes.size(), back, error));
+    CHECK(back.layer(0).vmask && img::liveShape(*back.layer(0).vmask) && *img::liveShape(*back.layer(0).vmask) == r);
+}
+
 static void testShapesAndVectorMasks()
 {
     const auto near = [](PathPoint p, double x, double y) { return std::abs(p.x - x) < 1e-3 && std::abs(p.y - y) < 1e-3; };
@@ -14870,6 +14935,7 @@ int main()
     testPaths();
     testPolygonBoxAndArrowOutline();
     testShapesAndVectorMasks();
+    testLiveShapes();
     testShapeRefusal();
     testShapeLibrary();
     testTextLayers();

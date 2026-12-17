@@ -41,7 +41,7 @@ Get the file for your system from the [download page](https://github.com/Antidot
 | Windows, without installing | `Imagine-…-windows-x64.zip` | Unzip it anywhere, then run `imagine.exe`. |
 | Linux | `Imagine-…-linux-x86_64.AppImage` | Make the file executable (`chmod +x`), then run it. |
 
-On Windows, Imagine looks for a new version once a day and offers to install it. On Linux, download the new AppImage
+On Windows, Imagine looks for a new version once an hour and offers to install it. On Linux, download the new AppImage
 from the same page.
 
 The interface is in English or French, following your system. To change it, go to Edit › Preferences › Interface ›

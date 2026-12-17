@@ -21,7 +21,9 @@
 #include <QKeyEvent>
 #include <QScrollBar>
 #include <QStyle>
+#include <QCheckBox>
 #include <QMessageBox>
+#include <QSettings>
 #include <QPushButton>
 #include <QMouseEvent>
 #include <QApplication>
@@ -5627,6 +5629,7 @@ void CanvasWidget::pathPress(QPointF pos, QPointF docPos, Qt::KeyboardModifiers 
     pathDuplicate_ = false;
     pathGrab_ = {};
     pathLabel_.clear();
+    pathLiveAsk_ = false;
     drag_ = Drag::PathEdit;
     // Ctrl avec une Plume : la Sélection directe, le temps du clic
     const bool direct = tool == Tool::DirectSelection || ((tool == Tool::Pen || tool == Tool::FreeformPen || tool == Tool::CurvaturePen ||
@@ -5660,6 +5663,7 @@ void CanvasWidget::pathPress(QPointF pos, QPointF docPos, Qt::KeyboardModifiers 
             return;
         }
         pathGrab_ = g;
+        pathLiveAsk_ = direct && editingLiveShape();
         const auto& knots = p->subpaths[static_cast<size_t>(g.sub)].knots;
         if (!direct) {
             if ((mods & Qt::ShiftModifier) && pathSel_.count({g.sub, 0})) { // Maj sur un composant choisi : il ne l'est plus
@@ -5722,6 +5726,11 @@ void CanvasWidget::pathPress(QPointF pos, QPointF docPos, Qt::KeyboardModifiers 
         (tool == Tool::Pen && tools_->autoAddDelete && penSub_ < 0 && p && !(mods & Qt::AltModifier))) {
         const PathGrab g = pathHit(pos, false);
         if (g.part == 0 && tool != Tool::AddAnchorPoint) {
+            drag_ = Drag::None;
+            if (!liveShapeEditAllowed(tr("Supprimer le point d'ancrage"))) return;
+            p = currentPath();
+            if (!p) return;
+            dropLiveShape();
             img::deleteKnot(p->subpaths[static_cast<size_t>(g.sub)], static_cast<size_t>(g.knot));
             std::erase_if(p->subpaths, [](const img::Subpath& s) { return s.knots.empty(); });
             pathSel_.clear();
@@ -5935,9 +5944,52 @@ void CanvasWidget::pathRelease()
     }
     drag_ = Drag::None;
     pathNewKnot_ = false;
+    if (pathMoved_ && !pathLabel_.isEmpty() && pathLiveAsk_) {
+        // Sélection directe sur une forme dynamique : Non remet le tracé d'avant le glisser
+        pathLiveAsk_ = false;
+        if (liveShapeEditAllowed(tr("Sélection directe"))) {
+            dropLiveShape();
+        } else if (img::Path* p = currentPath()) {
+            *p = pathStart_;
+            session_->pathEdited(pathLabel_, false);
+            pathMoved_ = false;
+        }
+    }
     if (pathMoved_ && !pathLabel_.isEmpty()) session_->pathEdited(pathLabel_);
     pathMoved_ = false;
     update();
+}
+
+bool CanvasWidget::editingLiveShape() const
+{
+    if (session_->activePath() != Session::kLayerPath) return false;
+    const img::Layer* l = session_->doc().activeLayer();
+    return l && l->shape && l->vmask && l->vmask->live; // le tracé peut être déjà en cours de glisser
+}
+
+void CanvasWidget::dropLiveShape()
+{
+    if (!editingLiveShape()) return;
+    img::Layer* l = session_->doc().activeLayer();
+    l->vmask->live.reset();
+    l->vmask->liveStamp = {};
+}
+
+bool CanvasWidget::liveShapeEditAllowed(const QString& title)
+{
+    if (!editingLiveShape() || QSettings().value(QStringLiteral("dialogs/liveShapeToPathSkip")).toBool()) return true;
+    QMessageBox box(QMessageBox::Question, title, tr("Cette opération va transformer une forme dynamique en tracé normal. Continuer ?"),
+                    QMessageBox::Yes | QMessageBox::No, this);
+    box.setObjectName(QStringLiteral("liveShapePrompt"));
+    box.setButtonText(QMessageBox::Yes, tr("Oui"));
+    box.setButtonText(QMessageBox::No, tr("Non"));
+    box.setDefaultButton(QMessageBox::Yes);
+    auto* skip = new QCheckBox(tr("Ne plus afficher"));
+    box.setCheckBox(skip);
+    const bool yes = box.exec() == QMessageBox::Yes;
+    // « Ne plus afficher » ne compte qu'avec Oui (PhotoCraft)
+    if (yes && skip->isChecked()) QSettings().setValue(QStringLiteral("dialogs/liveShapeToPathSkip"), true);
+    return yes;
 }
 
 // Le tracé choisi : contour bleu de 1 pixel ; avec un outil de tracé, ses ancrages (pleins quand ils sont choisis) et
@@ -6016,7 +6068,13 @@ void CanvasWidget::commitShape(const img::Path& shape)
         const QColor fill = s.fill.isValid() ? s.fill : tools_->foreground;
         if (shapePressOp_ && l && l->shape) session_->addToShapeLayer(shape, *shapePressOp_, tr("Ajouter une forme"));
         else if (!s.newLayer && l && l->shape) session_->addToShapeLayer(shape, tools_->pathOp, tr("Ajouter une forme"));
-        else session_->newShapeLayer(shape, session_->docColor(toRgba8(fill)), base, ToolState::shapeStroke(s));
+        else {
+            // Rectangle et Ellipse donnent une forme dynamique (PhotoCraft) : ses paramètres restent modifiables
+            std::optional<img::LiveShape> live;
+            if (tools_->tool == Tool::Rectangle) live = img::liveFromPath(img::LiveShape::Kind::Rect, shape, s.radii, 1e-6);
+            else if (tools_->tool == Tool::EllipseShape) live = img::liveFromPath(img::LiveShape::Kind::Ellipse, shape, {}, 1e-6);
+            session_->newShapeLayer(shape, session_->docColor(toRgba8(fill)), base, ToolState::shapeStroke(s), {}, true, live);
+        }
         break;
     }
     case ToolState::ShapeMode::Path: {

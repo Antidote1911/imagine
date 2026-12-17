@@ -651,7 +651,7 @@ void turnLayer(Layer& layer, Turn turn, const Rect* about)
             }
             return std::pair{x, y};
         };
-        if (layer.vmask && layer.vmask->linked) mapPath(layer.vmask->path, f);
+        if (layer.vmask && layer.vmask->linked) mapVectorMask(*layer.vmask, f);
         if (layer.text) {
             // Le texte reste modifiable : sa matrice tourne avec le calque
             const auto [x0, y0] = f(0, 0);

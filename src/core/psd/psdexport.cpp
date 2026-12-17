@@ -362,7 +362,7 @@ std::vector<Block> Writing::content(const Layer& l)
     if (l.vmask) {
         const Block* b = find(vectorKey);
         auto old = b ? parseVectorMask(*b->data, ctx.width, ctx.height) : std::nullopt;
-        if (old) old->density = l.vmask->density, old->feather = l.vmask->feather; // rangés avec le masque de fusion
+        if (old) old->density = l.vmask->density, old->feather = l.vmask->feather, old->live = l.vmask->live, old->liveStamp = l.vmask->liveStamp; // rangés avec le masque de fusion
         if (!old || !(*old == *l.vmask)) putBlock(raw, vectorKey, writeVectorMask(*l.vmask, ctx.width, ctx.height));
     } else if (!untouched) {
         dropBlocks(raw, [](std::string_view k) { return k == "vmsk" || k == "vsms"; });

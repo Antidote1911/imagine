@@ -11549,6 +11549,119 @@ private slots:
         QTRY_VERIFY(!layers->isInFloatingContainer());
     }
 
+    // Formes dynamiques : le Rectangle en donne une, le panneau Propriétés montre L, H et les rayons, la barre des
+    // tâches du calque de forme modifie fond, contour et rayons ; une retouche du tracé en fait un tracé normal
+    void liveShapes()
+    {
+        QSettings().remove(QStringLiteral("taskBar"));
+        MainWindow w;
+        w.resize(1600, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(300, 200, true);
+        QTRY_VERIFY(canvas->width() > 50);
+        Session* s = canvas->session();
+        const auto at = [&](double x, double y) { return canvas->fromDoc({x, y}).toPoint(); };
+        const auto drag = [&](QPointF a, QPointF b) {
+            QTest::mousePress(canvas, Qt::LeftButton, {}, at(a.x(), a.y()));
+            for (int i = 1; i <= 6; ++i) {
+                const QPointF p = a + (b - a) * i / 6;
+                QMouseEvent move(QEvent::MouseMove, QPointF(at(p.x(), p.y())), canvas->mapToGlobal(QPointF(at(p.x(), p.y()))), Qt::NoButton, Qt::LeftButton, {});
+                QApplication::sendEvent(canvas, &move);
+            }
+            QTest::mouseRelease(canvas, Qt::LeftButton, {}, at(b.x(), b.y()));
+        };
+        w.setTool(Tool::Rectangle);
+        drag({40, 40}, {140, 100});
+        const int index = s->doc().active();
+        QVERIFY(s->doc().layer(index).shape);
+        const img::LiveShape* live = img::liveShape(*s->doc().layer(index).vmask);
+        QVERIFY(live && live->kind == img::LiveShape::Kind::Rect);
+        const double w0 = live->rect[2], h0 = live->rect[3];
+        QVERIFY(w0 > 90 && h0 > 50);
+        // Barre des tâches du rectangle : sous la forme, alignée sur son bord gauche
+        w.setTool(Tool::Move);
+        QTRY_COMPARE(w.taskBarKind(), QStringLiteral("shape"));
+        QCOMPARE(w.taskBar()->x(), qRound(canvas->fromDoc({live->rect[0], 0}).x()));
+        QVERIFY(w.taskBar()->y() >= canvas->fromDoc({0, live->rect[1] + h0}).y());
+        // Rayon de tous les angles, puis d'un angle : un état « Modifier la forme » chacun
+        w.taskBar()->findChild<QDoubleSpinBox*>(QStringLiteral("shapeTaskBarRadius"))->setValue(12);
+        QCOMPARE(QString::fromStdString(s->history().label(s->history().index())), QStringLiteral("Modifier la forme"));
+        live = img::liveShape(*s->doc().layer(index).vmask);
+        QVERIFY(live && live->radii == (std::array<double, 4>{12, 12, 12, 12}));
+        QTRY_VERIFY(w.taskBar()->findChild<QDoubleSpinBox*>(QStringLiteral("shapeTaskBarRadiusBottomLeft")));
+        w.taskBar()->findChild<QDoubleSpinBox*>(QStringLiteral("shapeTaskBarRadiusBottomLeft"))->setValue(4);
+        live = img::liveShape(*s->doc().layer(index).vmask);
+        QVERIFY(live && live->radii == (std::array<double, 4>{12, 12, 12, 4}));
+        // Contour : épaisseur et type
+        QTRY_VERIFY(w.taskBar()->findChild<QDoubleSpinBox*>(QStringLiteral("shapeTaskBarStrokeWidth")));
+        w.taskBar()->findChild<QDoubleSpinBox*>(QStringLiteral("shapeTaskBarStrokeWidth"))->setValue(3);
+        QVERIFY(s->doc().layer(index).stroke && s->doc().layer(index).stroke->width == 3.f);
+        QTRY_VERIFY(w.taskBar()->findChild<QComboBox*>(QStringLiteral("shapeTaskBarStrokeType")));
+        emit w.taskBar()->findChild<QComboBox*>(QStringLiteral("shapeTaskBarStrokeType"))->activated(1);
+        QVERIFY(!s->doc().layer(index).stroke->dashes.empty());
+        // Panneau Propriétés : section Forme ; L change la largeur, coin haut gauche et rayons gardés
+        PropertiesPanel* props = w.propertiesPanel();
+        props->refresh();
+        auto* width = props->findChild<QDoubleSpinBox*>(QStringLiteral("liveShapeWidth"));
+        QVERIFY(width && width->value() == w0);
+        QVERIFY(props->findChild<QDoubleSpinBox*>(QStringLiteral("liveShapeRadiusBottomLeft"))->value() == 4);
+        const double x0 = live->rect[0];
+        width->setValue(150);
+        live = img::liveShape(*s->doc().layer(index).vmask);
+        QVERIFY(live && live->rect[2] == 150 && live->rect[0] == x0 && live->radii[3] == 4);
+        QCOMPARE(QString::fromStdString(s->history().label(s->history().index())), QStringLiteral("Modifier la forme"));
+        w.command(QStringLiteral("edit.undo"))->trigger();
+        live = img::liveShape(*s->doc().layer(index).vmask);
+        QVERIFY(live && live->rect[2] == w0);
+        // Sélection de tracé : le rectangle déplacé reste dynamique
+        live = img::liveShape(*s->doc().layer(index).vmask);
+        const double cx = live->rect[0] + live->rect[2] / 2, cy = live->rect[1] + live->rect[3] / 2, left = live->rect[0];
+        s->setActivePath(Session::kLayerPath);
+        w.setTool(Tool::PathSelection);
+        drag({cx, cy}, {cx + 10, cy});
+        live = img::liveShape(*s->doc().layer(index).vmask);
+        QVERIFY(live && std::abs(live->rect[0] - (left + 10)) < 0.5);
+        // Supprimer le point d'ancrage : la question ; Non ne change rien, Oui fait un tracé normal
+        const auto answer = [&](QMessageBox::StandardButton button) {
+            QTimer::singleShot(0, [button] {
+                auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+                QVERIFY(box && box->objectName() == QStringLiteral("liveShapePrompt"));
+                box->button(button)->click();
+            });
+        };
+        w.setTool(Tool::DeleteAnchorPoint);
+        const img::Path before = s->doc().layer(index).vmask->path;
+        const img::PathPoint corner = before.subpaths[0].knots[0].anchor;
+        answer(QMessageBox::No);
+        QTest::mouseClick(canvas, Qt::LeftButton, {}, at(corner.x, corner.y));
+        QVERIFY(s->doc().layer(index).vmask->path == before && img::liveShape(*s->doc().layer(index).vmask));
+        answer(QMessageBox::Yes);
+        QTest::mouseClick(canvas, Qt::LeftButton, {}, at(corner.x, corner.y));
+        QVERIFY(s->doc().layer(index).vmask->path.subpaths[0].knots.size() == before.subpaths[0].knots.size() - 1);
+        QVERIFY(!img::liveShape(*s->doc().layer(index).vmask));
+        QTRY_VERIFY(w.taskBarKind() != QStringLiteral("shape") || !w.taskBar()->isVisible()); // plus de barre de forme
+        w.command(QStringLiteral("edit.undo"))->trigger();
+        QVERIFY(img::liveShape(*s->doc().layer(index).vmask)); // l'annulation rend la forme dynamique
+        w.setTool(Tool::Move);
+        // Dupliquer le calque, sans boîte de dialogue
+        const int count = s->doc().layerCount();
+        QTRY_VERIFY(w.taskBar()->findChild<QToolButton*>(QStringLiteral("shapeTaskBarDuplicate")));
+        w.taskBar()->findChild<QToolButton*>(QStringLiteral("shapeTaskBarDuplicate"))->click();
+        QCOMPARE(s->doc().layerCount(), count + 1);
+        QVERIFY(img::liveShape(*s->doc().activeLayer()->vmask));
+        // Calque verrouillé : la barre est grisée
+        s->setLayerLocks(s->doc().active(), img::LockAll);
+        QTRY_VERIFY(w.taskBar()->findChild<QToolButton*>(QStringLiteral("shapeTaskBarCorners")) &&
+                    !w.taskBar()->findChild<QToolButton*>(QStringLiteral("shapeTaskBarCorners"))->isEnabled());
+        // Ellipse : forme dynamique sans barre
+        w.setTool(Tool::EllipseShape);
+        drag({150, 120}, {250, 180});
+        const img::LiveShape* ellipse = img::liveShape(*s->doc().activeLayer()->vmask);
+        QVERIFY(ellipse && ellipse->kind == img::LiveShape::Kind::Ellipse);
+        QTRY_VERIFY(w.taskBarKind() != QStringLiteral("shape") || !w.taskBar()->isVisible());
+    }
+
     void contextTaskBars()
     {
         QSettings().remove(QStringLiteral("taskBar"));
@@ -12855,7 +12968,8 @@ private slots:
         auto cb = d.activeLayer()->vmask->path.controlBounds();
         QVERIFY(cb && std::abs((*cb)[0] - 120) < 0.01 && std::abs((*cb)[2] - 200) < 0.01 && std::abs((*cb)[3] - 200) < 0.01);
         QCOMPARE(hField->value(), 80.0);
-        QCOMPARE(s->history().label(s->history().index()), QStringLiteral("Modifier le calque de forme"));
+        // Rectangle dynamique : L et H changent sa taille, un état « Modifier la forme » (PhotoCraft)
+        QCOMPARE(s->history().label(s->history().index()), QStringLiteral("Modifier la forme"));
         s->undo();
         // L'aperçu d'une transformation montre le contour vert
         w.command(QStringLiteral("edit.freeTransform"))->trigger();
@@ -12927,9 +13041,15 @@ private slots:
         s->setShapeColor(d.active(), {0, 0, 255, 255});
         d.composite({50, 40, 1, 1}, px, 4);
         QVERIFY(px[2] == 255 && px[0] == 0);
-        // Sélection directe : un coin tiré change la forme
+        // Sélection directe : un coin tiré change la forme, après la question sur la forme dynamique (Oui)
         w.setTool(Tool::DirectSelection);
+        QTimer::singleShot(0, [] {
+            auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+            QVERIFY(box && box->objectName() == QStringLiteral("liveShapePrompt"));
+            box->button(QMessageBox::Yes)->click();
+        });
         drag({80, 60}, {100, 90});
+        QVERIFY(!img::liveShape(*d.activeLayer()->vmask));
         d.composite({95, 85, 1, 1}, px, 4);
         QVERIFY(px[2] > 200 && px[0] < 50);
         // Un deuxième rectangle : un nouveau calque « Rectangle 2 »
