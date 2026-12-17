@@ -51,6 +51,7 @@ constexpr int kShownRole = Qt::UserRole + 8;    // faux : un groupe parent est m
 constexpr int kBackgroundRole = Qt::UserRole + 9; // calque Arrière-plan
 constexpr int kAdjustmentRole = Qt::UserRole + 10; // calque de réglage
 constexpr int kMissingFontRole = Qt::UserRole + 40; // calque de texte dont la police manque (triangle d'alerte)
+constexpr int kRolloverRole = Qt::UserRole + 41;    // calque survolé dans la vue avec l'outil Déplacement
 constexpr int kClipRole = Qt::UserRole + 11;       // 1 : calque écrêté ; 2 : base d'un masque d'écrêtage
 constexpr int kVMaskRole = Qt::UserRole + 12;      // vignette du masque vectoriel (QPixmap), absente sans lui
 constexpr int kEffectRole = Qt::UserRole + 13;    // −1 : calque ; −2 : « Effets » ; −3 : « Filtres dynamiques » ; −10 − k : filtre k ; sinon effet
@@ -328,6 +329,12 @@ public:
         const QRect r = opt.rect;
         const bool selected = (opt.state & QStyle::State_Selected) || index.data(kSelectedRole).toBool();
         p->fillRect(r, selected ? QColor(82, 82, 82) : QColor(50, 50, 50));
+        // Ligne survolée, dans le panneau ou dans la vue : couleur du panneau des préférences à 40 % (PhotoCraft #18994)
+        if ((opt.state & QStyle::State_MouseOver) || index.data(kRolloverRole).toBool()) {
+            QColor tint = LayersPanel::rolloverColor;
+            tint.setAlpha(102);
+            p->fillRect(r, tint);
+        }
         if (const int color = index.data(kColorRole).toInt(); color > 0) // couleur du calque : fond de l'œil
             p->fillRect(QRect(r.left(), r.top(), kEyeWidth, r.height()), layerColors()[static_cast<size_t>(color)].eye);
         p->setPen(QColor(30, 30, 30));
@@ -1176,6 +1183,7 @@ void LayersPanel::rebuild()
         if (l.text)
             for (const img::CharRun& r : l.text->charRuns()) missing = missing || (!r.style.family.empty() && !QFontDatabase::hasFamily(QString::fromStdString(r.style.family)));
         item->setData(kMissingFontRole, missing);
+        item->setData(kRolloverRole, rollover_ >= 0 && i == rollover_);
         if (missing) {
             // La ligne dit pourquoi elle porte le triangle (PhotoCraft #18326)
             const QString why = tr("Ce calque utilise une police qui n'est pas installée.");
@@ -1529,4 +1537,19 @@ void LayersPanel::smartFilterMenu(int layer, int code, QPoint globalPos)
         return;
     }
     menu.exec(globalPos);
+}
+
+void LayersPanel::setRollover(int layer)
+{
+    rollover_ = layer;
+    for (int r = 0; r < list_->count() && r < static_cast<int>(rows_.size()); ++r) {
+        QListWidgetItem* item = list_->item(r);
+        const bool on = layer >= 0 && rows_[static_cast<size_t>(r)] == layer && item->data(kEffectRole).toInt() == -1;
+        if (item->data(kRolloverRole).toBool() != on) item->setData(kRolloverRole, on);
+    }
+}
+
+bool LayersPanel::rolloverTinted(int row) const
+{
+    return row >= 0 && row < list_->count() && list_->item(row)->data(kRolloverRole).toBool();
 }

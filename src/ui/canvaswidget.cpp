@@ -821,12 +821,13 @@ void CanvasWidget::paintOverlayUnrotated(QPainter& p, const QRect& exposed)
     paintMoveControls(p);
     if (!hoverOutline_.isEmpty() && drag_ == Drag::None) {
         p.save();
+        // Limites du calque au survol (PhotoCraft #18994) : un trait de 1 px, dans la couleur de ligne, sans halo,
+        // sur la première et la dernière rangée et colonne de pixels du calque ; rien ne déborde du calque
         p.setBrush(Qt::NoBrush);
-        p.setRenderHint(QPainter::Antialiasing);
-        const QRectF r = QRectF(fromDoc(hoverOutline_.topLeft()), fromDoc(hoverOutline_.topLeft() + QPoint(hoverOutline_.width(), hoverOutline_.height()))).adjusted(-0.75, -0.75, 0.75, 0.75);
-        p.setPen(QPen(QColor(0, 0, 0, 153), 3));
-        p.drawRect(r);
-        p.setPen(QPen(QColor(0x37, 0x8e, 0xf0), 1.5));
+        p.setRenderHint(QPainter::Antialiasing, false);
+        const QPointF a = fromDoc(hoverOutline_.topLeft()), b = fromDoc(hoverOutline_.topLeft() + QPoint(hoverOutline_.width(), hoverOutline_.height()));
+        const QRectF r(QPointF(std::round(a.x()) + 0.5, std::round(a.y()) + 0.5), QPointF(std::round(b.x()) - 0.5, std::round(b.y()) - 0.5));
+        p.setPen(QPen(extras_.prefs.hoverLineColor, 1)); // Couleur de ligne des préférences ; la largeur reste 1 px
         p.drawRect(r);
         p.restore();
     }
@@ -6181,6 +6182,7 @@ bool CanvasWidget::stepHoverLayer(bool up)
 void CanvasWidget::updateHoverOutline()
 {
     QRect r;
+    int layer = -1;
     const auto& mv = tools_->move;
     const img::Document& doc = session_->doc();
     if (tools_->tool == Tool::Move && drag_ == Drag::None && !isTransforming()) {
@@ -6196,10 +6198,17 @@ void CanvasWidget::updateHoverOutline()
                 else if (const int k = cycledLayer(at); k >= 0) hit = k;
                 else hoverCycle_.reset();
             }
-            if (hit >= 0 && hit != doc.active()) r = session_->layerOutline(hit);
+            if (hit >= 0 && hit != doc.active()) {
+                r = session_->layerOutline(hit);
+                if (!r.isEmpty()) layer = hit;
+            }
         }
     } else if (tools_->tool != Tool::Move) {
         hoverCycle_.reset();
+    }
+    if (layer != rollover_) {
+        rollover_ = layer;
+        emit rolloverChanged(layer);
     }
     if (r == hoverOutline_) return;
     hoverOutline_ = r;

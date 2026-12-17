@@ -160,6 +160,9 @@ Preferences Preferences::load()
     p.sliceColor = s.value(QStringLiteral("prefs/sliceColor"), p.sliceColor).value<QColor>();
     p.smartGuideColor = s.value(QStringLiteral("prefs/smartGuideColor"), p.smartGuideColor).value<QColor>();
     p.showSliceNumbers = s.value(QStringLiteral("prefs/showSliceNumbers"), p.showSliceNumbers).toBool();
+    p.hoverLineColor = s.value(QStringLiteral("prefs/hoverLineColor"), p.hoverLineColor).value<QColor>();
+    if (const double w = s.value(QStringLiteral("prefs/hoverLineWidth"), p.hoverLineWidth).toDouble(); std::isfinite(w)) p.hoverLineWidth = std::clamp(w, 0.5, 3.0);
+    p.hoverPanelColor = s.value(QStringLiteral("prefs/hoverPanelColor"), p.hoverPanelColor).value<QColor>();
     p.textAutoSize = s.value(QStringLiteral("prefs/textAutoSize"), p.textAutoSize).toBool();
     p.textEscCommits = s.value(QStringLiteral("prefs/textEscCommits"), p.textEscCommits).toBool();
     p.textPlaceholder = s.value(QStringLiteral("prefs/textPlaceholder"), p.textPlaceholder).toBool();
@@ -220,6 +223,9 @@ void Preferences::save() const
     s.setValue(QStringLiteral("prefs/sliceColor"), sliceColor);
     s.setValue(QStringLiteral("prefs/smartGuideColor"), smartGuideColor);
     s.setValue(QStringLiteral("prefs/showSliceNumbers"), showSliceNumbers);
+    s.setValue(QStringLiteral("prefs/hoverLineColor"), hoverLineColor);
+    s.setValue(QStringLiteral("prefs/hoverLineWidth"), hoverLineWidth);
+    s.setValue(QStringLiteral("prefs/hoverPanelColor"), hoverPanelColor);
     s.setValue(QStringLiteral("prefs/textAutoSize"), textAutoSize);
     s.setValue(QStringLiteral("prefs/textEscCommits"), textEscCommits);
     s.setValue(QStringLiteral("prefs/textPlaceholder"), textPlaceholder);
@@ -650,8 +656,51 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start)
     QCheckBox* numbers = check(QCoreApplication::translate("Preferences", "Afficher les numéros des tranches"), prefs.showSliceNumbers);
     QObject::connect(numbers, &QCheckBox::toggled, &dlg, [&prefs](bool on) { prefs.showSliceNumbers = on; });
     slices->addRow(numbers);
+    // Limites du calque au survol (PhotoCraft #18994) : les couleurs de sa liste ; Couleur du panneau sans « Personnalisée… »
+    static const Named hoverNamed[] = {{QT_TRANSLATE_NOOP("Preferences", "Bleu clair"), QColor(0x4a, 0x84, 0xff)},
+                                       {QT_TRANSLATE_NOOP("Preferences", "Rouge clair"), QColor(0xff, 0x4a, 0x4a)},
+                                       {QT_TRANSLATE_NOOP("Preferences", "Vert"), QColor(0x4a, 0xff, 0x4a)},
+                                       {QT_TRANSLATE_NOOP("Preferences", "Bleu moyen"), QColor(0x4a, 0x4a, 0xff)},
+                                       {QT_TRANSLATE_NOOP("Preferences", "Jaune"), QColor(0xff, 0xff, 0x4a)},
+                                       {QT_TRANSLATE_NOOP("Preferences", "Magenta"), QColor(0xff, 0x4a, 0xff)},
+                                       {QT_TRANSLATE_NOOP("Preferences", "Cyan"), QColor(0x4a, 0xff, 0xff)},
+                                       {QT_TRANSLATE_NOOP("Preferences", "Gris clair"), QColor(0xe6, 0xe6, 0xe6)},
+                                       {QT_TRANSLATE_NOOP("Preferences", "Noir"), QColor(0, 0, 0)}};
+    const auto hoverCombo = [&](QColor& target, const char* objName, bool custom) {
+        auto* c = new QComboBox;
+        c->setObjectName(QLatin1String(objName));
+        if (custom) {
+            c->addItem(QCoreApplication::translate("Preferences", "Personnalisée…"), target);
+            c->insertSeparator(1);
+        }
+        for (const Named& n : hoverNamed) c->addItem(QCoreApplication::translate("Preferences", n.name), n.color);
+        // Couleur nommée choisie ; sinon « Personnalisée… » (en tête de la liste de la couleur de ligne)
+        const auto named = std::find_if(std::begin(hoverNamed), std::end(hoverNamed), [&target](const Named& n) { return n.color == target; });
+        if (named != std::end(hoverNamed)) c->setCurrentIndex((custom ? 2 : 0) + int(named - std::begin(hoverNamed)));
+        else c->setCurrentIndex(0);
+        QObject::connect(c, &QComboBox::activated, &dlg, [c, &target, &dlg, custom](int i) {
+            if (!custom || i > 0) {
+                target = c->itemData(i).value<QColor>();
+                return;
+            }
+            const QColor picked = ColorPickerDialog::getColor(target, &dlg, QCoreApplication::translate("Preferences", "Couleur"));
+            if (picked.isValid()) target = picked;
+            c->setItemData(0, target);
+        });
+        return c;
+    };
+    auto* hover = new QFormLayout;
+    hover->addRow(QCoreApplication::translate("Preferences", "Couleur de ligne :"), hoverCombo(prefs.hoverLineColor, "hoverLineColor", true));
+    auto* hoverWidth = new QComboBox;
+    hoverWidth->setObjectName(QStringLiteral("hoverLineWidth"));
+    for (const double v : {0.5, 0.75, 1.0, 2.0, 3.0}) hoverWidth->addItem(QLocale().toString(v) + QStringLiteral(" px"), v);
+    hoverWidth->setCurrentIndex(std::max(0, hoverWidth->findData(prefs.hoverLineWidth)));
+    QObject::connect(hoverWidth, &QComboBox::activated, &dlg, [&prefs, hoverWidth](int i) { prefs.hoverLineWidth = hoverWidth->itemData(i).toDouble(); });
+    hover->addRow(QCoreApplication::translate("Preferences", "Largeur :"), hoverWidth);
+    hover->addRow(QCoreApplication::translate("Preferences", "Couleur du panneau :"), hoverCombo(prefs.hoverPanelColor, "hoverPanelColor", false));
     stack->addWidget(page({group(QCoreApplication::translate("Preferences", "Repères de la zone de travail"), guides), group(QCoreApplication::translate("Preferences", "Repères de plan de travail"), artboard),
-                           group(QCoreApplication::translate("Preferences", "Repères commentés"), smart), group(QCoreApplication::translate("Preferences", "Grille"), grid2), group(QCoreApplication::translate("Preferences", "Tranches"), slices)}));
+                           group(QCoreApplication::translate("Preferences", "Repères commentés"), smart), group(QCoreApplication::translate("Preferences", "Grille"), grid2), group(QCoreApplication::translate("Preferences", "Tranches"), slices),
+                           group(QCoreApplication::translate("Preferences", "Limites du calque au survol"), hover)}));
 
     // Modules externes : comme Photoshop, un dossier de modules externes supplémentaires (ici des modules
     // WebAssembly .wasm, ABI de PhotoCraft) ; les panneaux d'extension n'existent pas

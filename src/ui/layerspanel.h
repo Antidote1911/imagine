@@ -84,6 +84,9 @@ public:
     QToolButton* smartButton(int k) const { return smartButtons_[k]; } // filtre Objet dynamique
     QComboBox* filterValue(Filter f) const; // liste de l'effet, du mode, de l'attribut ou de la couleur
     int rowCount() const;
+    void setRollover(int layer); // calque survolé dans la vue : sa ligne est teintée (−1 : aucun)
+    static inline QColor rolloverColor{74, 132, 255}; // Limites du calque au survol › Couleur du panneau
+    bool rolloverTinted(int row) const;
 
     // Suite du dépôt d'un calque sur « Créer un calque », « Créer un groupe » ou « Supprimer le calque »
     void droppedOnButton(int row, const QString& button, bool alt);
@@ -130,6 +133,7 @@ private:
     QToolButton* addMask_ = nullptr;
     QToolButton* addAdjustment_ = nullptr;
     std::vector<int> rows_;      // index du calque de chaque ligne
+    int rollover_ = -1;          // calque survolé dans la vue
     // −1 : ligne du calque ; −2 : « Effets » ; −3 : « Filtres dynamiques » ; −10 − k : filtre dynamique k ; sinon
     // index de l'effet dans le style
     std::vector<int> effects_;

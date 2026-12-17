@@ -38,6 +38,7 @@
 #include "searchdialog.h"
 #include "historypanel.h"
 #include "imageprocessor.h"
+#include "core/imagefile.h"
 #include "core/artboard.h"
 #include "core/frame.h"
 #include "core/shapes.h"
@@ -3752,8 +3753,32 @@ private slots:
         s->setActiveLayer(a);
         hover(10.6, 12);
         QCOMPARE(canvas->hoverOutline(), QRect(4, 4, 20, 20));
+        {
+            // #18994 : la ligne du calque survolé est teintée dans le panneau Calques ; le trait de 1 px, bleu clair, est
+            // posé sur les pixels du bord du calque et ne déborde pas
+            auto* panel = w.findChild<LayersPanel*>();
+            QApplication::processEvents();
+            int tinted = 0;
+            for (int r = 0; r < panel->rowCount(); ++r) tinted += panel->rolloverTinted(r);
+            QCOMPARE(tinted, 1);
+            canvas->zoomTo(4, QPointF(canvas->rect().center()));
+            hover(10.6, 12);
+            const QImage g = canvas->grab().toImage();
+            const qreal dpr = g.devicePixelRatio();
+            const auto at = [&](double x, double y) { return g.pixelColor((canvas->fromDoc({x, y}) * dpr).toPoint()); };
+            const QPointF edge = canvas->fromDoc({4, 4});
+            const QColor line = g.pixelColor(QPoint(int(std::round(edge.x() * dpr)), int(std::round((edge.y() + 6) * dpr))));
+            QCOMPARE(line, QColor(0x4a, 0x84, 0xff));
+            QCOMPARE(g.pixelColor(QPoint(int(std::round(edge.x() * dpr)) - 1, int(std::round((edge.y() + 6) * dpr)))), QColor(255, 0, 0)); // rien hors du calque
+            QCOMPARE(at(4.6, 6), QColor(255, 0, 0)); // ni à l'intérieur, hors du bord
+            canvas->zoomTo(1, QPointF(canvas->rect().center()));
+        }
         hover(50, 50);
         QCOMPARE(canvas->hoverOutline(), QRect());
+        {
+            auto* panel = w.findChild<LayersPanel*>();
+            for (int r = 0; r < panel->rowCount(); ++r) QVERIFY(!panel->rolloverTinted(r));
+        }
         // Un calque à la position verrouillée est traversé
         s->doc().layer(top).locks = img::LockPosition;
         hover(10.5, 12);
@@ -5890,6 +5915,60 @@ private slots:
         QVERIFY(!panel->isolating());
         QCOMPARE(panel->filter(), LayersPanel::Filter::Kind);
         QCOMPARE(panel->rowCount(), all);
+    }
+
+    // Fenêtre › Disposition : 2, 3, 4 et 6 vues placent six documents comme PhotoCraft les a mesurés (#16884)
+    void arrangeMeasured()
+    {
+        MainWindow w;
+        w.resize(1400, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* area = w.findChild<DocumentArea*>();
+        QTabWidget* tabs = w.findChild<QTabWidget*>(QStringLiteral("documentTabs"));
+        std::vector<QWidget*> docs;
+        for (int i = 0; i < 6; ++i) docs.push_back(w.newDocument(60, 40, true));
+        const auto panes = [&] {
+            // Les cadres dans l'ordre de lecture : de haut en bas, puis de gauche à droite
+            QList<QTabWidget*> frames = w.findChildren<QTabWidget*>(QStringLiteral("documentFrame"));
+            std::sort(frames.begin(), frames.end(), [&](QTabWidget* a, QTabWidget* b) {
+                const QPoint pa = a->mapTo(&w, QPoint()), pb = b->mapTo(&w, QPoint());
+                return std::pair(pa.y(), pa.x()) < std::pair(pb.y(), pb.x());
+            });
+            QList<QList<int>> out;
+            for (QTabWidget* f : frames) {
+                out << QList<int>();
+                for (int t = 0; t < f->count(); ++t) out.last() << int(std::find(docs.begin(), docs.end(), f->widget(t)) - docs.begin()) + 1;
+            }
+            return out;
+        };
+        const std::pair<const char*, QList<QList<int>>> rows[] = {
+            {"threeUpVertical", {{1, 2, 3, 4}, {6}, {5}}},
+            {"threeUpStacked", {{1, 2, 3, 4}, {6}, {5}}},
+            {"fourUp", {{1, 2, 3}, {5}, {6}, {4}}},
+            {"sixUp", {{1}, {5}, {3}, {6}, {4}, {2}}},
+            {"twoUpHorizontal", {{1, 2, 3, 4, 5}, {6}}},
+            {"twoUpVertical", {{1, 2, 3, 4, 5}, {6}}},
+        };
+        for (const auto& [layout, expected] : rows) {
+            w.command(QStringLiteral("window.arrange.consolidateAllToTabs"))->trigger();
+            tabs->setCurrentIndex(0);
+            QApplication::processEvents();
+            w.command(QStringLiteral("window.arrange.") + QLatin1String(layout))->trigger();
+            QApplication::processEvents();
+            QCOMPARE(panes(), expected);
+            QCOMPARE(w.currentCanvas(), docs[0]);
+            QVERIFY(docs[0]->isVisible());
+        }
+        // Le document actif ailleurs dans la barre : il est sauté, son cadre garde l'ordre des onglets
+        w.command(QStringLiteral("window.arrange.consolidateAllToTabs"))->trigger();
+        tabs->setCurrentIndex(5);
+        QApplication::processEvents();
+        w.command(QStringLiteral("window.arrange.threeUpVertical"))->trigger();
+        QApplication::processEvents();
+        QCOMPARE(panes(), (QList<QList<int>>{{1, 2, 3, 6}, {5}, {4}}));
+        QCOMPARE(w.currentCanvas(), docs[5]);
+        Q_UNUSED(area);
     }
 
     void arrangeDocuments()
@@ -13425,6 +13504,33 @@ private slots:
         QCOMPARE(edited.checkerSize, 0);
         QCOMPARE(edited.checkerColors, 6);
         QCOMPARE(Checkerboard::from(edited).cell, 0);
+        // Limites du calque au survol (PhotoCraft #18994) : Couleur de ligne avec « Personnalisée… » en tête, largeur
+        // parmi cinq valeurs, Couleur du panneau sans couleur personnalisée
+        Preferences hover;
+        QCOMPARE(hover.hoverLineColor, QColor(0x4a, 0x84, 0xff));
+        QTimer::singleShot(0, this, [] {
+            auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dlg);
+            auto* line = dlg->findChild<QComboBox*>(QStringLiteral("hoverLineColor"));
+            auto* width = dlg->findChild<QComboBox*>(QStringLiteral("hoverLineWidth"));
+            auto* panel = dlg->findChild<QComboBox*>(QStringLiteral("hoverPanelColor"));
+            QCOMPARE(line->currentIndex(), 2);
+            QCOMPARE(panel->currentIndex(), 0);
+            QCOMPARE(width->count(), 5);
+            QCOMPARE(width->currentData().toDouble(), 1.0);
+            QCOMPARE(panel->count(), 9);
+            line->setCurrentIndex(3);
+            emit line->activated(3);
+            panel->setCurrentIndex(4);
+            emit panel->activated(4);
+            width->setCurrentIndex(4);
+            emit width->activated(4);
+            dlg->accept();
+        });
+        QVERIFY(askPreferences(nullptr, hover, 0));
+        QCOMPARE(hover.hoverLineColor, QColor(0xff, 0x4a, 0x4a));
+        QCOMPARE(hover.hoverPanelColor, QColor(0xff, 0xff, 0x4a));
+        QCOMPARE(hover.hoverLineWidth, 3.0);
     }
 
     void batchProcessing()
@@ -14588,7 +14694,47 @@ private slots:
         for (const auto& it : w.canvasContextItems({50, 30}))
             if (it.label.startsWith(QStringLiteral("Rotation de")) && it.enabled) ++turns;
         QCOMPARE(turns, 3);
+        // Le menu mesuré de PhotoCraft (#16728) : groupes, lignes grisées, aucune case
+        const auto name = [&](const MainWindow::ContextItem& it) { return QString(it.label.isEmpty() ? w.command(it.id)->text() : it.label).remove(QLatin1Char('&')); };
+        bool checks = false;
+        const auto groups = [&] {
+            QList<QStringList> out{{}};
+            for (const auto& it : w.canvasContextItems({50, 30})) {
+                if (it.label.isEmpty() && it.id.isEmpty()) out << QStringList();
+                else out.last() << name(it);
+                checks = checks || it.checked != -1;
+            }
+            return out;
+        };
+        const QList<QStringList> box = groups();
+        QVERIFY(!checks);
+        QCOMPARE(box.size(), 9);
+        QCOMPARE(box[0], QStringList{QStringLiteral("Transformation manuelle")});
+        QCOMPARE(box[1].size(), 5);
+        QCOMPARE(box[2].size(), 5);
+        QCOMPARE(box[5].size(), 2);
+        QCOMPARE(box[6], QStringList{QStringLiteral("Faire pivoter l'objet")});
+        QCOMPARE(box[8].size(), 2);
+        const auto enabled = [&](const QString& label) {
+            for (const auto& it : w.canvasContextItems({50, 30}))
+                if ((!it.label.isEmpty() || !it.id.isEmpty()) && name(it) == label) return it.enabled && (it.id.isEmpty() || w.command(it.id)->isEnabled());
+            return true;
+        };
+        QVERIFY(!enabled(box[5][0]) && !enabled(box[5][1]) && !enabled(box[2][1]) && !enabled(QStringLiteral("Afficher/masquer les repères")));
         canvas->cancelTransform();
+        // Objet dynamique incorporé : le menu du placement, Placer et Annuler en tête, puis les symétries à la fin
+        w.command(QStringLiteral("layer.smartObjects.convertToSmartObject"))->trigger();
+        w.command(QStringLiteral("edit.freeTransform"))->trigger();
+        QVERIFY(canvas->isTransforming());
+        const QList<QStringList> placed = groups();
+        QCOMPARE(placed.size(), 8);
+        QCOMPARE(placed[0], (QStringList{QStringLiteral("Placer"), QStringLiteral("Annuler")}));
+        QCOMPARE(placed[1].size(), 5);
+        QCOMPARE(placed[2], QStringList{QStringLiteral("Faire pivoter l'objet")});
+        QCOMPARE(placed[7].size(), 2);
+        for (const auto& it : w.canvasContextItems({50, 30}))
+            if (it.label == QStringLiteral("Annuler")) it.run();
+        QVERIFY(!canvas->isTransforming());
     }
 
     // PSD et PSB : ouvrir, glisser, importer, enregistrer, et les exports et traitements par lot qui en écrivent
@@ -19413,6 +19559,36 @@ private slots:
         written.clear();
         processImages(st, w.processorSources(st), written, errors);
         QVERIFY(QFileInfo::exists(dir.filePath(QStringLiteral("out/JPEG/a_1.jpg"))));
+        // TIFF : l'image fusionnée sur du blanc, sans couche alpha (PhotoCraft #13898)
+        {
+            QDir(dir.path()).mkpath(QStringLiteral("clear/in"));
+            QImage clear(20, 10, QImage::Format_ARGB32);
+            clear.fill(Qt::transparent);
+            for (int x = 0; x < 10; ++x)
+                for (int y = 0; y < 10; ++y) clear.setPixelColor(x, y, Qt::blue);
+            QVERIFY(clear.save(dir.filePath(QStringLiteral("clear/in/c.png"))));
+            ImageProcessorSettings t;
+            t.useOpen = false;
+            t.inputDir = dir.filePath(QStringLiteral("clear/in"));
+            t.sameLocation = false;
+            t.outputDir = dir.filePath(QStringLiteral("clear"));
+            t.jpeg = false;
+            t.tiff = true;
+            QStringList out, why;
+            processImages(t, w.processorSources(t), out, why);
+            QVERIFY2(why.isEmpty(), qPrintable(why.join(QLatin1Char('\n'))));
+            QFile f(dir.filePath(QStringLiteral("clear/TIFF/c.tif")));
+            QVERIFY(f.open(QIODevice::ReadOnly));
+            const QByteArray bytes = f.readAll();
+            img::FlatImage tif;
+            std::string error;
+            QVERIFY(img::decodeTiff(std::vector<uint8_t>(bytes.begin(), bytes.end()), tif, error));
+            QVERIFY(!tif.alpha);
+            const size_t n = tif.px.size() / size_t(tif.width * tif.height);
+            const auto at = [&](int x, int y) { return QColor(tif.px[(size_t(y) * tif.width + x) * n], tif.px[(size_t(y) * tif.width + x) * n + 1], tif.px[(size_t(y) * tif.width + x) * n + 2]); };
+            QCOMPARE(at(15, 5), QColor(Qt::white));
+            QCOMPARE(at(5, 5), QColor(Qt::blue));
+        }
         // Exécuter l'action : chaque image passe par l'action (Négatif) avant d'être enregistrée
         {
             ActionsPanel* panel = w.findChild<ActionsPanel*>();

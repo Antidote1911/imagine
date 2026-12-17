@@ -4539,6 +4539,9 @@ CanvasWidget* MainWindow::addCanvas(Session* session, const CanvasWidget* after)
             if (auto* c = canvasAt(i); c && c != canvas) c->panBy(delta);
     });
     connect(canvas, &CanvasWidget::transformChanged, this, &MainWindow::transformStateChanged);
+    connect(canvas, &CanvasWidget::rolloverChanged, this, [this, canvas](int layer) {
+        if (canvas == currentCanvas()) layersPanel_->setRollover(layer);
+    });
     // Importer et incorporer : Echap pendant la transformation retire l'objet importé (Photoshop) ; la valider le garde
     connect(canvas, &CanvasWidget::transformCancelled, this, [this, canvas] {
         if (placing_ == canvas && canvas->session()->history().index() == placingState_) canvas->session()->undo();
@@ -9885,26 +9888,63 @@ std::vector<MainWindow::ContextItem> MainWindow::canvasContextItems(QPointF docP
     if (canvas->isEditingText()) return textContextItems(canvas);
     if (tool == Tool::Type || tool == Tool::VerticalType)
         if (const int i = canvas->textLayerUnder(docPos); i >= 0) return textLayerContextItems(canvas, i);
-    if (canvas->isTransforming()) { // transformation en cours : les modes et les rotations
-        cmd("edit.transform.scale", tr("Homothétie"));
-        cmd("edit.transform.rotate", tr("Rotation"));
-        cmd("edit.transform.skew", tr("Inclinaison"));
-        cmd("edit.transform.distort", tr("Torsion"));
-        cmd("edit.transform.perspective", tr("Perspective"));
-        cmd("edit.transform.warp", tr("Déformation"));
-        sep();
-        cmd("edit.transform.splitWarpHorizontally");
-        cmd("edit.transform.splitWarpVertically");
-        cmd("edit.transform.splitWarpCrosswise");
-        cmd("edit.transform.removeWarpSplit");
-        sep();
-        v.push_back({QString(), tr("Rotation de 180°"), [this] { commands_[QStringLiteral("edit.transform.rotate180")]->trigger(); },
-                     commands_.contains(QStringLiteral("edit.transform.rotate180"))});
-        v.push_back({QString(), tr("Rotation de 90° horaire"), [this] { commands_[QStringLiteral("edit.transform.rotate90Cw")]->trigger(); },
-                     commands_.contains(QStringLiteral("edit.transform.rotate90Cw"))});
-        v.push_back({QString(), tr("Rotation de 90° antihoraire"), [this] { commands_[QStringLiteral("edit.transform.rotate90Ccw")]->trigger(); },
-                     commands_.contains(QStringLiteral("edit.transform.rotate90Ccw"))});
-        sep();
+    if (canvas->isTransforming()) {
+        // Transformation en cours (PhotoCraft #16728, #16732) : les entrées du menu mesuré, dans ses groupes ; aucune
+        // n'est cochée. Un objet dynamique incorporé a le menu du placement, qui commence par Placer et Annuler.
+        const img::Layer& l = s->floatingLayer();
+        const bool placement = l.smart && l.smart->linkedPath.empty() && !s->transformingOutline() && !s->transformingMany();
+        const bool warp = tools_.transform.warp.has_value();
+        const auto greyed = [&](const char* id) { v.push_back({QString(), commands_[QLatin1String(id)]->text(), {}, false}); };
+        const auto rotations = [&] {
+            for (const auto& [id, label] : {std::pair{"edit.transform.rotate180", tr("Rotation de 180°")}, std::pair{"edit.transform.rotate90Cw", tr("Rotation de 90° horaire")},
+                                             std::pair{"edit.transform.rotate90Ccw", tr("Rotation de 90° antihoraire")}})
+                v.push_back({QString(), label, [this, id] { commands_[QLatin1String(id)]->trigger(); }, commands_.contains(QLatin1String(id))});
+        };
+        const auto warps = [&] {
+            cmd("edit.transform.warp", tr("Déformation"));
+            for (const char* id : {"edit.transform.splitWarpHorizontally", "edit.transform.splitWarpVertically", "edit.transform.splitWarpCrosswise", "edit.transform.removeWarpSplit"})
+                if (warp) cmd(id);
+                else greyed(id);
+            sep();
+            v.push_back({QString(), tr("Convertir le point d'ancrage de la déformation"), {}, false});
+            sep();
+            v.push_back({QString(), tr("Afficher/masquer les repères"), {}, false});
+            sep();
+        };
+        if (placement) {
+            v.push_back({QString(), tr("Placer"), [canvas] { canvas->commitTransform(); }});
+            v.push_back({QString(), tr("Annuler"), [canvas] { canvas->cancelTransform(); }});
+            sep();
+            cmd("edit.transform.scale", tr("Homothétie"));
+            cmd("edit.transform.rotate", tr("Rotation"));
+            cmd("edit.transform.skew", tr("Inclinaison"));
+            cmd("edit.transform.perspective", tr("Perspective"));
+            cmd("edit.transform.distort", tr("Torsion"));
+            sep();
+            v.push_back({QString(), tr("Faire pivoter l'objet"), {}, false});
+            sep();
+            rotations();
+            sep();
+            warps();
+        } else {
+            cmd("edit.freeTransform", l.shape ? tr("Transformation libre du tracé") : tr("Transformation manuelle"));
+            sep();
+            cmd("edit.transform.scale", tr("Homothétie"));
+            cmd("edit.transform.rotate", tr("Rotation"));
+            cmd("edit.transform.skew", tr("Inclinaison"));
+            cmd("edit.transform.distort", tr("Torsion"));
+            cmd("edit.transform.perspective", tr("Perspective"));
+            sep();
+            warps();
+            // Échelle basée sur le contenu et Déformation de la marionnette ne se choisissent pas pendant la transformation
+            greyed("edit.contentAwareScale");
+            greyed("edit.puppetWarp");
+            sep();
+            v.push_back({QString(), tr("Faire pivoter l'objet"), {}, false});
+            sep();
+            rotations();
+            sep();
+        }
         cmd("edit.transform.flipHorizontal", tr("Symétrie axe horizontal"));
         cmd("edit.transform.flipVertical", tr("Symétrie axe vertical"));
         return v;
@@ -10241,6 +10281,7 @@ void MainWindow::applyPreferences()
             if (auto* c = canvasAt(i)) c->refreshChecker();
         if (layersPanel_) layersPanel_->refresh();
     }
+    LayersPanel::rolloverColor = prefs_.hoverPanelColor;
     for (int i = 0; i < tabs_->count(); ++i)
         if (auto* c = canvasAt(i)) c->setViewColor(gamutLook(c->viewColor()));
     tools_.wheelZooms = prefs_.wheelZooms;

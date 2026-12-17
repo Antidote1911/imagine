@@ -2099,11 +2099,17 @@ de pixels et Aperçu de la forme gardés sans ligne de menu). Reste à porter, p
       japonaises (#18310, #18312) grisés car la langue est grisée (PhotoCraft les grise aussi hors du japonais) ; Variantes de
       justification grisée et décochée comme dans PhotoCraft (#18313) ; le voile du masque mêle la transparence sur du blanc
       (PhotoCraft prend l'image affichée, damier compris)
-- [ ] Interface : page Notifications et info-bulles riches (#17389, #17390) ; contour des limites du calque survolé (#18994) ;
-      barres des tâches (sélection, masque, calque de remplissage dégradé) ; menus des cadres de transformation (#16732, #16756) ;
-      Tab Group en tête des menus de panneau (#19814) ; Fenêtre › Disposition (#16884, #19780, #19909) ; Planche contact II (cm,
-      tailles, modes) ; Processeur d'images, TIFF (#13898) ; préférences de repères, grille et tranches ; Supprimer et Réinitialiser
-      les formats des pixels ; ensembles de menus enregistrés (#14450)
+- [ ] Interface : page Notifications et info-bulles riches (#17389, #17390) ; barres des tâches (sélection, masque, calque
+      de remplissage dégradé, transformation manuelle #16756) ; Tab Group en tête des menus de panneau (#19814, attend le
+      bouton du menu des panneaux, section 0) ; Fenêtre › Disposition : cadres déjà séparés gardés (#19780), ordre de
+      Mosaïque (#16887), fenêtres de #19909 ; Planche contact II (cm, tailles, modes) ; Processeur d'images : TIFF à calques
+      (Imagine n'écrit pas de TIFF à calques) ; Supprimer et Réinitialiser les formats des pixels ; ensembles de menus
+      enregistrés (#14450). Fait : limites du calque au survol, trait de 1 px sur les pixels du bord, ligne du panneau
+      Calques teintée, groupe de préférences Couleur de ligne, Largeur, Couleur du panneau (#18994) ; menu du clic droit
+      de la transformation manuelle dans les groupes mesurés, Échelle basée sur le contenu, Déformation de la marionnette,
+      Faire pivoter l'objet, Convertir le point d'ancrage et Afficher/masquer les repères grisés, menu du placement
+      (Placer, Annuler) d'un objet dynamique incorporé (#16728, #16732) ; 2, 3, 4 et 6 vues placent les documents comme
+      PhotoCraft les a mesurés (#16884) ; Processeur d'images : TIFF fusionné sur du blanc, sans alpha (#13898)
 
 **Commits de PhotoCraft** : environ 1 900 ont été classés par domaine. Une partie n'a été écartée que sur son titre
 (moteur interne, modes de couleur, formats ou fonctions absents d'Imagine) : un comportement visible peut s'y cacher.

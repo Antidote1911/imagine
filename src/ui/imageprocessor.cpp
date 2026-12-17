@@ -1,4 +1,5 @@
 #include "imageprocessor.h"
+#include "core/colormode.h"
 
 #include "core/geometry.h"
 #include "exportdialog.h"
@@ -175,7 +176,10 @@ void processImages(const ImageProcessorSettings& st, const std::vector<Processor
             o.tiff = st.tiffLzw ? img::TiffCompression::Lzw : img::TiffCompression::None;
             o.embed = st.icc;
             QString why;
-            writeTo(QStringLiteral("TIFF"), QStringLiteral("tif"), imageio::write(fitted(doc, st.tiffResize, st.tiffWidth, st.tiffHeight), QStringLiteral("tif"), o, why), why);
+            // L'image fusionnée sur du blanc, sans couche alpha (PhotoCraft #13898)
+            img::Document flat = fitted(doc, st.tiffResize, st.tiffWidth, st.tiffHeight);
+            img::flattenNative(flat, QObject::tr("Arrière-plan").toStdString());
+            writeTo(QStringLiteral("TIFF"), QStringLiteral("tif"), imageio::write(flat, QStringLiteral("tif"), o, why), why);
         }
         if (!st.jpeg) continue;
         doc = fitted(std::move(doc), st.jpegResize, st.jpegWidth, st.jpegHeight);
