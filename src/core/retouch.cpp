@@ -909,8 +909,6 @@ Rect redEye(Plane& layer, Rect clip, int cx, int cy, float pupilSize, float dark
     const auto within = [&](int x, int y) { return box.contains(area.x + x, area.y + y); };
     if (exact) readRgba(layer.pixels, exact.get(), area.translated(-layer.x, -layer.y), px.data());
     bool plainSkin = !drawn && radius >= 12 && box.intersected(clip) == box;
-    long best = -1;
-    size_t seed = 0;
     for (int y = 0; y < h; ++y)
         for (int x = 0; x < w; ++x) {
             const size_t i = static_cast<size_t>(y) * w + x;
@@ -923,12 +921,6 @@ Rect redEye(Plane& layer, Rect clip, int cx, int cy, float pupilSize, float dark
             if (within(x, y) && !skin) plainSkin = false;
             if (!red || skin) continue;
             hard[i] = 1;
-            if (!within(x, y)) continue;
-            const long dx = area.x + x - cx, dy = area.y + y - cy, d2 = dx * dx + dy * dy;
-            if (best < 0 || d2 < best) {
-                best = d2;
-                seed = i;
-            }
         }
     Rect changed;
     std::vector<float> after = exact ? px : std::vector<float>{};
@@ -973,32 +965,149 @@ Rect redEye(Plane& layer, Rect clip, int cx, int cy, float pupilSize, float dark
             }
         return finish();
     }
-    if (best < 0) return {};
-    // La zone rouge reliée (voisins à 4) au plus proche du clic ; elle doit avoir la forme d'une pupille : entière,
-    // pas plus de trois fois plus longue que large, et remplie au quart
-    std::vector<uint8_t> keep(n, 0);
-    std::vector<size_t> stack{seed};
+    // Rougeur d'un pixel : (R − max(V, B)) / R
+    const auto rednessAt = [&](size_t i) {
+        const float* q = &px[i * 4];
+        return q[0] > 1e-6f ? std::clamp((q[0] - std::max(q[1], q[2])) / q[0], 0.0f, 1.0f) : 0.0f;
+    };
+    // Pixel du masque le plus proche du clic, dans la zone de recherche
+    const auto nearestSeed = [&](const std::vector<uint8_t>& m) -> std::optional<size_t> {
+        std::optional<size_t> seed;
+        long best = -1;
+        for (int y = 0; y < h; ++y)
+            for (int x = 0; x < w; ++x) {
+                const size_t i = static_cast<size_t>(y) * w + x;
+                if (!m[i] || !within(x, y)) continue;
+                const long dx = area.x + x - cx, dy = area.y + y - cy, d2 = dx * dx + dy * dy;
+                if (best < 0 || d2 < best) {
+                    best = d2;
+                    seed = i;
+                }
+            }
+        return seed;
+    };
+    // Ne garde du masque que la zone reliée (voisins à 4) au germe
+    const auto floodKeep = [&](std::vector<uint8_t>& m, size_t seed) {
+        std::vector<uint8_t> keep(n, 0);
+        std::vector<size_t> stack{seed};
+        while (!stack.empty()) {
+            const size_t i = stack.back();
+            stack.pop_back();
+            if (keep[i] || !m[i]) continue;
+            keep[i] = 1;
+            const int x = static_cast<int>(i % w), y = static_cast<int>(i / w);
+            if (x > 0) stack.push_back(i - 1);
+            if (x + 1 < w) stack.push_back(i + 1);
+            if (y > 0) stack.push_back(i - static_cast<size_t>(w));
+            if (y + 1 < h) stack.push_back(i + static_cast<size_t>(w));
+        }
+        m = std::move(keep);
+    };
+    // Forme d'une pupille : entière (ni au bord de la mesure ni hors de la recherche), pas plus de trois fois plus
+    // longue que large, et remplie au quart
+    const auto pupilShaped = [&](const std::vector<uint8_t>& m) {
+        size_t count = 0;
+        int x0 = w, y0 = h, x1 = -1, y1 = -1;
+        for (size_t i = 0; i < n; ++i) {
+            if (!m[i]) continue;
+            const int x = static_cast<int>(i % w), y = static_cast<int>(i / w);
+            if (x == 0 || y == 0 || x + 1 == w || y + 1 == h) return false;
+            if (std::max(std::abs(area.x + x - cx), std::abs(area.y + y - cy)) > half - 2) return false;
+            x0 = std::min(x0, x), x1 = std::max(x1, x), y0 = std::min(y0, y), y1 = std::max(y1, y);
+            ++count;
+        }
+        if (count == 0) return false;
+        const double along = std::max(x1 - x0, y1 - y0) + 1, across = std::min(x1 - x0, y1 - y0) + 1;
+        return along <= 3 * across && static_cast<double>(count) >= 0.25 * along * across;
+    };
+    const auto medianRedness = [&](const std::vector<uint8_t>& m) -> std::optional<float> {
+        std::vector<float> v;
+        for (size_t i = 0; i < n; ++i)
+            if (m[i]) v.push_back(rednessAt(i));
+        if (v.empty()) return std::nullopt;
+        std::nth_element(v.begin(), v.begin() + static_cast<long>(v.size() / 2), v.end());
+        return v[v.size() / 2];
+    };
+    // Retire de la zone resserrée la peau qu'elle garde contre la peau laissée de côté (une paupière plus rouge contre
+    // la pupille) : depuis ses pixels qui touchent cette peau, ceux dont la rougeur est plus proche de la peau que de la
+    // pupille, et de proche en proche. Faux si la zone n'est pas une pupille : sa rougeur médiane ne dépasse pas celle de
+    // la peau de 0,05 (PhotoCraft #25049)
+    const auto peelSkin = [&](std::vector<uint8_t>& region, const std::vector<uint8_t>& leaked) {
+        const auto skin = medianRedness(leaked), core = medianRedness(region);
+        if (!skin || !core || *core - *skin < 0.05f) return false;
+        const auto nearSkin = [&](size_t i) { return std::abs(rednessAt(i) - *skin) < std::abs(rednessAt(i) - *core); };
+        const auto neighbours = [&](size_t i) {
+            const int x = static_cast<int>(i % w), y = static_cast<int>(i / w);
+            std::array<std::optional<size_t>, 4> out;
+            if (x > 0) out[0] = i - 1;
+            if (x + 1 < w) out[1] = i + 1;
+            if (y > 0) out[2] = i - static_cast<size_t>(w);
+            if (y + 1 < h) out[3] = i + static_cast<size_t>(w);
+            return out;
+        };
+        std::vector<size_t> stack;
+        for (size_t i = 0; i < n; ++i) {
+            if (!region[i] || !nearSkin(i)) continue;
+            for (const auto& j : neighbours(i))
+                if (j && leaked[*j]) {
+                    stack.push_back(i);
+                    break;
+                }
+        }
+        while (!stack.empty()) {
+            const size_t i = stack.back();
+            stack.pop_back();
+            if (!region[i]) continue;
+            region[i] = 0;
+            for (const auto& j : neighbours(i))
+                if (j && region[*j] && nearSkin(*j)) stack.push_back(*j);
+        }
+        return true;
+    };
+    // La zone rouge reliée au pixel rouge le plus proche du clic, si elle a la forme d'une pupille. Une peau éclairée
+    // au flash passe aussi le test du rouge : une pupille qui la touche (paupière sur la pupille) déborde dans la peau.
+    // Le masque est alors resserré sur des pixels de plus en plus rouges jusqu'à la forme d'une pupille, moins la peau
+    // qu'il garde (PhotoCraft #25049 ; une peau rosée au flash, 225, 160, 150, a une rougeur de 0,29 environ)
+    const auto findPupil = [&]() -> std::optional<std::vector<uint8_t>> {
+        std::vector<uint8_t> plain = hard;
+        const auto seed = nearestSeed(plain);
+        if (!seed) return std::nullopt;
+        floodKeep(plain, *seed);
+        if (pupilShaped(plain)) return plain;
+        for (const float bar : {0.30f, 0.35f, 0.40f, 0.45f, 0.50f, 0.55f, 0.60f, 0.65f, 0.70f, 0.75f, 0.80f}) {
+            std::vector<uint8_t> mask(n, 0);
+            for (size_t i = 0; i < n; ++i) mask[i] = hard[i] && rednessAt(i) >= bar;
+            const auto s1 = nearestSeed(mask);
+            if (!s1) return std::nullopt;
+            floodKeep(mask, *s1);
+            if (!pupilShaped(mask)) continue;
+            std::vector<uint8_t> leaked(n, 0);
+            for (size_t i = 0; i < n; ++i) leaked[i] = plain[i] && !mask[i];
+            if (!peelSkin(mask, leaked)) continue;
+            // Le pelage peut couper la zone : seule la partie la plus proche du clic reste
+            const auto s2 = nearestSeed(mask);
+            if (!s2) continue;
+            floodKeep(mask, *s2);
+            if (pupilShaped(mask)) return mask;
+        }
+        return std::nullopt;
+    };
+    const auto found = findPupil();
+    if (!found) return {};
+    const std::vector<uint8_t>& keep = *found;
     size_t count = 0;
     int x0 = w, y0 = h, x1 = -1, y1 = -1;
     double sx = 0, sy = 0, redness = 0;
-    while (!stack.empty()) {
-        const size_t i = stack.back();
-        stack.pop_back();
-        if (keep[i] || !hard[i]) continue;
-        keep[i] = 1;
+    for (size_t i = 0; i < n; ++i) {
+        if (!keep[i]) continue;
         const int x = static_cast<int>(i % w), y = static_cast<int>(i / w);
-        if (x == 0 || y == 0 || x + 1 == w || y + 1 == h) return {};
-        if (std::max(std::abs(area.x + x - cx), std::abs(area.y + y - cy)) > half - 2) return {};
         x0 = std::min(x0, x), x1 = std::max(x1, x), y0 = std::min(y0, y), y1 = std::max(y1, y);
         ++count;
         sx += x + 0.5;
         sy += y + 0.5;
-        const float* p = &px[i * 4];
-        redness += std::clamp((p[0] - std::max(p[1], p[2])) / p[0], 0.0f, 1.0f);
-        for (const size_t j : {i - 1, i + 1, i - static_cast<size_t>(w), i + static_cast<size_t>(w)}) stack.push_back(j);
+        redness += rednessAt(i);
     }
-    const double along = std::max(x1 - x0, y1 - y0) + 1, across = std::min(x1 - x0, y1 - y0) + 1, total = static_cast<double>(count);
-    if (along > 3 * across || total < 0.25 * along * across) return {};
+    const double total = static_cast<double>(count);
     // Gris neutre, assombri vers le centre : la taille élargit le cœur sombre, la quantité le fonce
     const float radiusOf = std::max(static_cast<float>(std::sqrt(total / std::numbers::pi)), 0.5f);
     const float core = std::max(radiusOf * (0.3f + 0.95f * pupil), 0.5f);

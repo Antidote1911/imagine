@@ -8027,6 +8027,24 @@ private slots:
         }
         QVERIFY(w.command(QStringLiteral("view.show.pixelGrid"))->isChecked());
         QVERIFY(!w.command(QStringLiteral("view.show.layerEdges"))->isChecked());
+        // Grille de pixels et Aperçu de la forme : sans ligne de menu dans PhotoCraft, la commande et son raccourci restent
+        for (const char* id : {"view.show.pixelGrid", "view.show.brushPreview", "type.convertToPointText", "type.replaceAllMissingFonts"}) {
+            QAction* a = w.command(QLatin1String(id));
+            QVERIFY(a && w.actions().contains(a));
+            for (QObject* o : a->associatedObjects()) QVERIFY(!qobject_cast<QMenu*>(o));
+        }
+        // Afficher › Aucun : tous les extras masqués, grille de pixels comprise (PhotoCraft #18527) ; l'état enregistré est
+        // remis ensuite pour les autres tests
+        QHash<QAction*, bool> shown;
+        for (const char* id : {"view.show.layerEdges", "view.show.selectionEdges", "view.show.targetPath", "view.show.grid", "view.show.guides", "view.show.canvasGuides", "view.show.artboardGuides", "view.show.artboardNames", "view.show.count", "view.show.smartGuides", "view.show.slices", "view.show.notes", "view.show.patternPreviewTileBounds", "view.show.mesh", "view.show.editPins", "view.show.all", "view.show.none", "view.show.showExtrasOptions", "view.show.pixelGrid", "view.show.brushPreview"})
+            if (QAction* a = w.command(QLatin1String(id)); a && a->isCheckable()) shown.insert(a, a->isChecked());
+        w.command(QStringLiteral("view.show.all"))->trigger();
+        QVERIFY(w.command(QStringLiteral("view.show.grid"))->isChecked());
+        w.command(QStringLiteral("view.show.none"))->trigger();
+        for (const char* id : {"view.show.grid", "view.show.guides", "view.show.pixelGrid", "view.show.selectionEdges", "view.show.notes"})
+            QVERIFY2(!w.command(QLatin1String(id))->isChecked(), id);
+        for (auto it = shown.cbegin(); it != shown.cend(); ++it)
+            if (it.key()->isChecked() != it.value()) it.key()->trigger();
         w.command(QStringLiteral("view.show.layerEdges"))->trigger();
         canvas->repaint(); // dessine le contour du calque et la grille de pixels sans erreur
     }
@@ -11403,6 +11421,14 @@ private slots:
         w.command(QStringLiteral("type.convertToPointText"))->trigger();
         QVERIFY(!d.activeLayer()->text->box);
         QCOMPARE(d.activeLayer()->text->text, std::string("Un\nDeux"));
+        // Une seule entrée du menu Texte, dont le libellé suit le calque actif (PhotoCraft #18338)
+        QAction* convert = w.command(QStringLiteral("type.convertTextShape"));
+        QTRY_COMPARE(convert->text(), QStringLiteral("Convertir en texte de paragraphe"));
+        convert->trigger();
+        QVERIFY(d.activeLayer()->text->box);
+        QTRY_COMPARE(convert->text(), QStringLiteral("Convertir en texte de point"));
+        convert->trigger();
+        QVERIFY(!d.activeLayer()->text->box);
         w.command(QStringLiteral("type.createWorkPath"))->trigger();
         QVERIFY(s->pathAt(s->activePath()) && s->pathAt(s->activePath())->subpaths.size() >= 6);
         // La taille de l'image redessine le texte, qui reste modifiable

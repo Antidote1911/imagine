@@ -11,7 +11,7 @@ de Qt est gardée. Le détail est dans `CLAUDE.md` ; ce qui manque encore est en
 - `[x]` fait dans Imagine, `[ ]` à faire.
 - Inventaire tiré du dépôt `storytold/photocraft` : catalogue des menus (670 commandes), liste des outils
   (71), tables de formats, `docs/gaps.md`.
-- Avancement : menus 624/675, outils 71/71.
+- Avancement : menus 623/689, outils 71/71.
 
 ## 0. La base
 
@@ -929,7 +929,7 @@ Reste aussi, pour chaque outil : sa barre d'options, son menu contextuel, ses to
 Pour le pinceau : formes prédéfinies, forme importée d'une image (`.abr`), texture, forme double, pose du
 pinceau (dynamique de forme, diffusion, dynamique de la couleur, transfert, lissage et symétrie sont faits).
 
-## 3. Menus (675 commandes)
+## 3. Menus (689 commandes)
 
 Toutes les commandes sont dans les menus d'Imagine, dans l'ordre de Photoshop ; celles qui ne sont pas
 faites sont grisées. Les libellés viennent de `tools/menus_fr.tsv` (vocabulaire de la version française
@@ -1012,7 +1012,7 @@ de Photoshop, à relire avec un vrai Photoshop français sous les yeux).
 - [ ] Annotations…
 - [ ] Support WIA…
 
-### Menu Edition — 74 commandes
+### Menu Edition — 76 commandes
 
 - [x] Annuler — `Ctrl+Z`
 - [x] Rétablir — `Ctrl+Shift+Z`
@@ -1047,6 +1047,7 @@ de Photoshop, à relire avec un vrai Photoshop français sous les yeux).
 
 **Collage spécial**
 
+- [ ] Coller sans mise en forme
 - [x] Coller en place — `Ctrl+Shift+V`
 - [x] Coller dedans — `Ctrl+Alt+Shift+V`
 - [x] Coller dehors
@@ -1089,6 +1090,7 @@ de Photoshop, à relire avec un vrai Photoshop français sous les yeux).
 - [x] Intégrations IA…
 - [x] Interface…
 - [x] Espace de travail…
+- [ ] Notifications…
 - [x] Outils…
 - [x] Journal de l'historique…
 - [x] Gestion des fichiers…
@@ -1104,7 +1106,7 @@ de Photoshop, à relire avec un vrai Photoshop français sous les yeux).
 - [x] Commandes améliorées…
 - [ ] Paramètres RAW par défaut…
 
-### Menu Image — 60 commandes
+### Menu Image — 62 commandes
 
 
 **Mode**
@@ -1190,7 +1192,7 @@ de Photoshop, à relire avec un vrai Photoshop français sous les yeux).
 - [x] Outil Compteur
 - [x] Placer le marqueur d'échelle…
 
-### Menu Calque — 165 commandes
+### Menu Calque — 168 commandes
 
 
 **Nouveau**
@@ -1270,21 +1272,24 @@ de Photoshop, à relire avec un vrai Photoshop français sous les yeux).
 **Nouveau calque de réglage**
 
 - [x] Luminosité/Contraste…
+- [x] Couleur et vibrance…
+- [ ] Clarté et correction du voile…
+- [ ] Grain…
 - [x] Niveaux…
 - [x] Courbes…
 - [x] Exposition…
-- [x] Vibrance…
 - [x] Teinte/Saturation…
 - [x] Balance des couleurs…
 - [x] Noir et blanc…
 - [x] Filtre photo…
 - [x] Mélangeur de couches…
 - [x] Correspondance de couleurs…
+- [x] Correction sélective…
 - [x] Négatif…
 - [x] Isohélie…
 - [x] Seuil…
 - [x] Courbe de transfert de dégradé…
-- [x] Correction sélective…
+- [ ] Fondre dans la scène (IA) (menu Calque, après les calques de réglage)
 
 **Masque de fusion**
 
@@ -1409,7 +1414,7 @@ de Photoshop, à relire avec un vrai Photoshop français sous les yeux).
 - [x] Retirer le cache noir
 - [x] Retirer le cache blanc
 
-### Menu Texte — 74 commandes
+### Menu Texte — 80 commandes
 
 
 **Panneaux**
@@ -1447,6 +1452,13 @@ de Photoshop, à relire avec un vrai Photoshop français sous les yeux).
 - [x] Ornements
 - [x] Ordinaux
 - [x] Fractions
+- [ ] Variantes de justification
+- [ ] Métrique proportionnelle
+- [ ] Kana
+- [ ] Italiques romains
+- [ ] Japonais 78
+- [ ] Japonais expert
+- [ ] Japonais traditionnel
 
 **OpenType › Chiffres**
 
@@ -1485,12 +1497,11 @@ de Photoshop, à relire avec un vrai Photoshop français sous les yeux).
 - [x] Créer un tracé de travail
 - [x] Convertir en forme
 - [x] Pixelliser le calque de texte
-- [x] Convertir en texte de paragraphe
-- [x] Convertir en texte de point
+- [x] Convertir le texte de point et de paragraphe (libellé selon le calque actif)
 - [x] Déformer le texte…
+- [ ] Correspondance de police…
 - [x] Mettre à jour tous les calques de texte
-- [x] Remplacer toutes les polices manquantes
-- [x] Résoudre les polices manquantes…
+- [x] Gérer les polices manquantes
 - [x] Coller le texte Lorem Ipsum
 - [x] Charger les styles de texte par défaut
 - [x] Enregistrer les styles de texte par défaut
@@ -1649,7 +1660,7 @@ de Photoshop, à relire avec un vrai Photoshop français sous les yeux).
 - [x] Minimum…
 - [x] Translation…
 
-### Menu Affichage — 79 commandes
+### Menu Affichage — 81 commandes
 
 
 **Format d'épreuve**
@@ -1691,6 +1702,8 @@ de Photoshop, à relire avec un vrai Photoshop français sous les yeux).
 **Format des pixels**
 
 - [x] Format des pixels personnalisé…
+- [ ] Supprimer le format des pixels…
+- [ ] Réinitialiser les formats des pixels…
 - [x] Carré
 - [x] D1/DV NTSC (0,91)
 - [x] D1/DV PAL (1,09)
@@ -1720,11 +1733,11 @@ de Photoshop, à relire avec un vrai Photoshop français sous les yeux).
 - [x] Repères commentés
 - [x] Tranches
 - [x] Annotations
-- [x] Grille de pixels
-- [ ] Aperçu de la forme
+- [ ] Limites des carreaux de l'aperçu du motif
 - [x] Filet
 - [x] Modifier les épingles
 - [x] Tout
+- [x] Aucun
 - [x] Options d'affichage des extras…
 
 **Magnétisme**
@@ -1965,7 +1978,7 @@ Points relevés dans les retours d'utilisateurs de PhotoCraft (étude du 10 déc
 - [ ] AVIF, JPEG XL, DDS avec transparence
 - [ ] Animation image par image
 
-## 7. Pas encore porté de PhotoCraft (0.24.6, commit 14198a29e5)
+## 7. Pas encore porté de PhotoCraft (0.24.6, commit 70bc214c87)
 
 Relevé du 15 décembre 2026, après la relecture des outils, filtres, réglages, effets, sélections, textes, calques, menus et
 boîtes. Les commandes de menu non faites sont les cases vides de la section 3.
@@ -2026,6 +2039,47 @@ boîtes. Les commandes de menu non faites sont les cases vides de la section 3.
 **Déjà réglé par Qt** (la mécanique de PhotoCraft n'est pas reprise) : mise en page et dessin du texte, emoji, coupure des
 mots et des caractères, couleurs pleines (4:4:4) des JPEG de qualité maximale, menus et presse-papiers, bornes des champs, ordre des touches affiché, dégradés radiaux des SVG
 lus, impression, fenêtres et dialogues du système.
+
+**Commits de PhotoCraft du 15 au 17 décembre 2026** (14198a29e5 → 70bc214c87, 144 PR fusionnées, environ 690 sujets,
+relecture du 17 décembre 2026). Le catalogue des menus est repris (Coller sans mise en forme, Notifications…, les quatre groupes de
+Nouveau calque de réglage, Fondre dans la scène (IA), OpenType japonais, Convertir le texte de point et de paragraphe, Correspondance
+de police…, Gérer les polices manquantes, Format des pixels, Afficher › Limites des carreaux de l'aperçu du motif et Aucun ; Grille
+de pixels et Aperçu de la forme gardés sans ligne de menu). Reste à porter, par domaine :
+
+- [x] Minimum/Maximum, Arrondi en disque de rayon r + 0,5 (#15156) ; Yeux rouges contre une peau rosée au flash (#25049) ;
+      Flou par moyenne de boîte sans la fraction du rayon (#14918) : Imagine tronquait déjà le rayon
+- [ ] Calculs : Virage HDR, Tons clairs dans le bon sens et Tons foncés sans effet sur une image ordinaire (#14724) ;
+      Déformation de la perspective non coupée par la sélection (#25055) ; Atténuer en
+      Densité couleur +/−, Lumière vive, Mélange maximal et Différence comme le Fond d'un calque (#13807)
+- [ ] Effets de calque : Lueur externe « Plus flou » à contour plat (#15006) ; point du contour Anneau à 0,914 (#17342) ; Lueur
+      interne, Variation sur un dégradé (#14925) ; Incrustation de motif agrandie échantillonnée aux indices de pixels (#14961) ;
+      contour Intérieur d'un calque de remplissage le long du bord de la zone de travail (#16209) ; Réinitialiser l'Ombre interne
+      garde l'éclairage global (#15895)
+- [ ] Dégradé : menu Méthode (Perceptuelle, Linéaire, Classique, Lisse, Bandes) et case Transparence du Classique (#12004, #12009) ;
+      extrémités de même position (#19348) ; Angle accroché au centre des pixels (#13061) ; Classique dans la couche Gris (#17542) ;
+      niveaux de gris d'un masque selon la méthode (#17547, #17548, #18672, #18673) ; calque de remplissage Classique à Lissage 100
+      (#19911) ; motif d'un calque de remplissage créé avec une sélection calé sur l'origine (#19912) ; Gauche et Droite tournent le
+      dégradé dynamique (#18678) ; arrachage des points à 100 px
+- [ ] Gommes et peinture : Gomme magique (paires de couches à moitié, frange de lissage #18064 #11996, Alt + clic, clic hors
+      sélection) ; Gomme d'arrière-plan, Rechercher les contours (#18062) ; gomme en Couleurs indexées à 50 % (#17683) ; pot de
+      peinture et Fondu en Couleurs indexées ; Pinceau mélangeur humide (#11942), Charge et Débit 1-100 % (#11951) ; Forme
+      d'historique artistique (#18332, #18336, #18509) ; forme échantillonnée à demi-taille (#18235) ; bords des formes elliptiques
+      dures ; Effacer de l'historique (#17692) ; préréglages Aquarelle (#24841) ; Baguette magique sur la couche RVB choisie
+- [ ] Calques et objets : Copier garde la marge transparente d'une sélection rectangulaire (#12522) ; Coller sur un calque de réglage
+      crée un calque (#9863) ; vignettes moyennées (#12055) ; Convertir en calques (nom « - Groupe d'objets dynamiques », question sur la
+      transformation, #18468) ; Convertir en objet dynamique garde l'opacité (#18463) ; Remplir derrière (#19674) ; Définir un motif
+      (sélection rectangulaire nette, zone transparente refusée) ; Calculs, nouvelle couche ciblée (#14514) ; Exposition refusée en
+      CMJN, Lab, Couleurs indexées et Multicouche (#14630) ; Remplir › Derrière et Effacer (#14646) ; Convertir en maquette
+      (« Convert to Mockup », nouvelle commande) ; Fondre dans la scène (IA)
+- [ ] Texte : Coller sans mise en forme, Coller les attributs de texte (#19578), Afficher les variantes, Correspondance de police
+      (#17510), OpenType japonais (#18310, #18312, #18313), Gérer les polices manquantes (une police par style, #18322), badge de
+      police manquante (#18326), retrait de première ligne en texte de point (#11111), chiffres arabes et persans (#6685), romain
+      tourné dans les colonnes verticales (#16375), teinte du masque de texte en lumière linéaire (#12083)
+- [ ] Interface : page Notifications et info-bulles riches (#17389, #17390) ; contour des limites du calque survolé (#18994) ;
+      barres des tâches (sélection, masque, calque de remplissage dégradé) ; menus des cadres de transformation (#16732, #16756) ;
+      Tab Group en tête des menus de panneau (#19814) ; Fenêtre › Disposition (#16884, #19780, #19909) ; Planche contact II (cm,
+      tailles, modes) ; Processeur d'images, TIFF (#13898) ; préférences de repères, grille et tranches ; Supprimer et Réinitialiser
+      les formats des pixels ; ensembles de menus enregistrés (#14450)
 
 **Commits de PhotoCraft** : environ 1 900 ont été classés par domaine. Une partie n'a été écartée que sur son titre
 (moteur interne, modes de couleur, formats ou fonctions absents d'Imagine) : un comportement visible peut s'y cacher.

@@ -22,7 +22,7 @@ PhotoCraft reprend de Photoshop, reste la même :
 
 En cas de doute, la référence est PhotoCraft (règles dans `crates/engine-core/src/cmd/`, `crates/algo/src/`,
 `crates/color/src/`), pas une idée plus simple ou plus commode. Quand Qt règle déjà un problème que PhotoCraft implante à la main
-(texte, polices, widgets, saisie…), on garde la version de Qt. Dernier commit examiné : 14198a29e5 (0.24.6). On ne grise pas une fonction et on ne laisse pas un écart par
+(texte, polices, widgets, saisie…), on garde la version de Qt. Dernier commit examiné : 70bc214c87 (0.24.6, 17 décembre 2026). On ne grise pas une fonction et on ne laisse pas un écart par
 prudence. Tout écart qui reste est noté dans `todo.md` avec sa raison.
 
 ## Règles de l'interface
@@ -32,7 +32,8 @@ prudence. Tout écart qui reste est noté dans `todo.md` avec sa raison.
   pas par autre chose.
 - **Menus** : l'arborescence est dans `tools/photoshop_menus.tsv`, les libellés français dans
   `tools/menus_fr.tsv`. `python3 tools/gen_menus.py` produit `src/ui/menucatalog.inc` (ne pas le modifier à
-  la main). Pour rendre une commande active : ajouter son identifiant dans `MainWindow::handlers()`.
+  la main). Pour rendre une commande active : ajouter son identifiant dans `MainWindow::handlers()`. Un chemin précédé de
+  `-` donne une commande sans ligne de menu (raccourci seulement), comme celles que PhotoCraft garde hors des menus.
 - **Outils** : la table est dans `src/ui/toolstate.cpp` (nom français, icône, touche, `done`), les groupes
   de la barre d'outils dans `toolGroups()`. Un outil fait passe à `done = true` et reçoit sa page dans
   `src/ui/optionsbar.cpp`.

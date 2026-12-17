@@ -630,16 +630,19 @@ void minMax(FloatImage& px, int w, int h, float radius, bool maximum, bool round
             }
         });
     } else {
-        // Disque : chaque ligne du disque est une fenêtre horizontale
-        const float r = std::max(0.0f, radius);
-        const int ri = static_cast<int>(std::floor(r));
+        // Disque de rayon r + 0,5, comme Photoshop (PhotoCraft #15156) : chaque ligne du disque est une fenêtre horizontale
+        // des dx avec dx² + dy² <= r² + r (rayon 5 : demi-largeurs 5, 5, 5, 4, 3, 2)
+        const int ri = static_cast<int>(std::floor(std::max(0.0f, radius)));
         if (ri == 0) return;
         std::fill(res.begin(), res.end(), maximum ? -1e30f : 1e30f);
         parallelFor(static_cast<size_t>(h), [&](size_t yy) {
             std::vector<float> line, ext;
             const int y = static_cast<int>(yy);
             for (int dy = -ri; dy <= ri; ++dy) {
-                const int hw = static_cast<int>(std::floor(std::sqrt(std::max(0.0f, r * r - static_cast<float>(dy * dy))) + 1e-4f));
+                const int lim = ri * ri + ri - dy * dy;
+                int hw = static_cast<int>(std::sqrt(static_cast<double>(lim)));
+                while (hw * hw > lim) --hw;
+                while ((hw + 1) * (hw + 1) <= lim) ++hw;
                 for (int c = 0; c < 4; ++c) {
                     line.clear();
                     for (int x = -hw; x < w + hw; ++x) line.push_back(at(x, y + dy, c));
