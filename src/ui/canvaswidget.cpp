@@ -3638,6 +3638,7 @@ void CanvasWidget::dragCrop(QPointF docPos, Qt::KeyboardModifiers mods)
     crop_ = next;
     cropEdited_ = true;
     update();
+    emit cropMoved();
 }
 
 // Relâchement : la ligne de redressement incline le cadre, les autres gestes ont déjà posé le leur
@@ -3751,6 +3752,7 @@ bool CanvasWidget::cropKey(QKeyEvent* e)
 void CanvasWidget::commitCrop()
 {
     if (drag_ != Drag::None) return;
+    ++cropEnds_; // le prochain cadre est un autre contexte pour la barre des tâches
     if (tools_->tool == Tool::PerspectiveCrop) {
         if (!pquad_) return;
         const QSize size = perspectiveSize();
@@ -3813,6 +3815,7 @@ void CanvasWidget::commitCrop()
 
 void CanvasWidget::cancelCrop()
 {
+    ++cropEnds_;
     cropEdited_ = false;
     cropSteps_ = {std::nullopt}, cropStep_ = 0;
     if (tools_->crop.straighten) {

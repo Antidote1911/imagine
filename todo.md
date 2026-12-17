@@ -438,9 +438,12 @@ Fait :
       déplace au lieu de passer à l'outil Déplacement sur une partie vide ; le fond ne se choisit pas encore (blanc ; le
       panneau Propriétés du plan manque) ; un plan est fusionné comme un groupe isolé, pas en passe-transmission ; le
       dehors des plans n'est pas gris comme le plan de montage de Photoshop ; la duplication d'un plan à côté de l'original n'est pas faite
-- [ ] Barre des tâches contextuelle (disposition de PhotoCraft) : seulement pour les outils Texte, pendant la saisie
-      (Photoshop en a aussi pour la sélection, le recadrage, la transformation, les formes…) ; libellés du menu ⋯ et
-      bulles traduits de l'anglais ; la position épinglée vaut pour la vue, pas pour l'écran
+- [ ] Barre des tâches contextuelle (disposition de PhotoCraft) : texte saisi, transformation manuelle, sélection,
+      masque de fusion ciblé, recadrage et calque d'image ; pas encore celles des calques de forme, des calques de
+      remplissage dégradé, des cadres et du calque détouré (celle des formes attend le rectangle dynamique, avec ses
+      rayons par coin, qu'Imagine ne garde pas) ; Supprimer l'arrière-plan grisé (IA) ; libellés du menu ⋯
+      et bulles traduits de l'anglais (PhotoCraft n'a pas de traduction) ; la position épinglée vaut pour la vue, pas
+      pour l'écran
 - [ ] Objets dynamiques (règles de PhotoCraft quand celles de Photoshop ne sont pas connues) : les réglages du
       menu Image restent grisés sur un objet (Photoshop applique Tons foncés/Tons clairs et Virage HDR… en filtres
       dynamiques) ; un objet lié est mis à jour au retour dans Imagine, pas pendant qu'Imagine est au premier plan
@@ -2103,8 +2106,8 @@ de pixels et Aperçu de la forme gardés sans ligne de menu). Reste à porter, p
       japonaises (#18310, #18312) grisés car la langue est grisée (PhotoCraft les grise aussi hors du japonais) ; Variantes de
       justification grisée et décochée comme dans PhotoCraft (#18313) ; le voile du masque mêle la transparence sur du blanc
       (PhotoCraft prend l'image affichée, damier compris)
-- [ ] Interface : barres des tâches (sélection, masque, calque
-      de remplissage dégradé, transformation manuelle #16756) ; Tab Group en tête des menus de panneau (#19814, attend le
+- [ ] Interface : barres des tâches des calques de forme et de remplissage dégradé, des cadres et du
+      calque détouré ; Tab Group en tête des menus de panneau (#19814, attend le
       bouton du menu des panneaux, section 0) ; Planche contact II (cm, tailles, modes) ; Processeur d'images : TIFF à calques
       (Imagine n'écrit pas de TIFF à calques). Fait : page Notifications des Préférences (info-bulles, alertes
       système, mode silencieux), info-bulles enrichies de la barre d'outils, cartes avec le nom, la lettre et ce que fait
@@ -2119,7 +2122,10 @@ de pixels et Aperçu de la forme gardés sans ligne de menu). Reste à porter, p
       colonne : le cadre actif en tête et le reste qui le rejoint, ou le dernier onglet libre du dernier cadre qui en a
       plusieurs pour chaque cadre qui manque (#19780) ; Tout regrouper dans des onglets dans l'ordre des cadres ;
       Mosaïque remplie colonne par colonne dans l'ordre des onglets (#16887) ; 4 et 6 vues comptent les fenêtres
-      (#19909) ; Processeur d'images : TIFF fusionné sur du blanc, sans alpha (#13898)
+      (#19909) ; barres des tâches de la sélection (#16752), du masque de fusion (#16753), de la transformation manuelle
+      (#16756), du recadrage (#10890) et du calque d'image, une place commune, menu ⋯ Masquer, Épingler, Réinitialiser, une barre déplacée qui
+      suit son ancre ; Rotation et Symétrie changent la boîte ouverte, la symétrie suit l'écran sur un quart de tour
+      (#19621) ; Processeur d'images : TIFF fusionné sur du blanc, sans alpha (#13898)
 
 **Commits de PhotoCraft** : environ 1 900 ont été classés par domaine. Une partie n'a été écartée que sur son titre
 (moteur interne, modes de couleur, formats ou fonctions absents d'Imagine) : un comportement visible peut s'y cacher.

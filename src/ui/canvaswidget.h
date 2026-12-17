@@ -102,6 +102,7 @@ public:
     img::CropFrame cropFrame() const;
     QRect cropRect() const;
     bool cropPending() const { return tools_->tool == Tool::Crop && cropEdited_; }
+    int cropEnds() const { return cropEnds_; } // recadrages appliqués ou abandonnés (contexte de la barre des tâches)
     void refitCrop();          // les proportions ou L x H x Résolution ont changé
     bool stepCrop(int delta);  // Annuler (-1) et Rétablir (1) portent sur le cadre en cours
     bool canStepCrop(int delta) const;
@@ -301,6 +302,7 @@ signals:
     void refused(const QString& text); // l'outil ne peut pas peindre : alerte avec OK (PhotoCraft, brush_refusal)
     void transformChanged(); // début, fin ou nouvelles valeurs de la transformation manuelle
     void transformCancelled(); // la transformation manuelle est annulée (Echap)
+    void cropMoved(); // le cadre de recadrage bouge pendant un glisser
     void rulerChanged();
     void removeWaitingChanged(int strokes);
     void rulerMenuRequested(QPoint globalPos);
@@ -835,6 +837,7 @@ private:
     bool duplicatePending_ = false; // Alt à l'appui : le calque est dupliqué au premier mouvement
     QPoint moved_;                       // déplacement déjà appliqué au calque (outil Déplacement)
 
+    int cropEnds_ = 0;
     img::CropFrame crop_, cropStart_;    // cadre de recadrage (document) et son état au début du glissement
     bool cropStartEdited_ = false;
     QPointF cropPress_, cropTo_;         // appui et pointeur (document) ; ligne de redressement

@@ -314,6 +314,7 @@ public:
     int deleteEmptyLayers();
     int flattenAllMasks();
     void setMaskEnabled(bool on);
+    void resetMask(); // le masque du calque actif tout blanc, ses réglages gardés
     // Panneau Propriétés : densité (0 à 1) et contour progressif (px) du masque du calque actif. Sans validation,
     // l'aspect change seulement (glisser d'un curseur) ; commitMaskEdit() fait l'état d'historique.
     bool setMaskProperties(float density, float feather, bool validate);

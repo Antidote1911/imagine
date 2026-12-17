@@ -21,50 +21,14 @@
 
 namespace {
 
-QToolButton* barButton(const char* icon, const QString& tip)
-{
-    auto* b = new QToolButton;
-    b->setIcon(icons::get(QLatin1String(icon)));
-    b->setToolTip(tip);
-    b->setAutoRaise(true);
-    b->setFixedSize(28, 26);
-    return b;
-}
-
-QFrame* divider()
-{
-    auto* f = new QFrame;
-    f->setFrameShape(QFrame::VLine);
-    f->setFixedWidth(9);
-    f->setStyleSheet(QStringLiteral("color: #4a4a4f;"));
-    return f;
-}
-
-constexpr int kGap = 12;   // entre le texte et la barre
-constexpr int kMargin = 6; // entre la barre et les bords de la vue
+QToolButton* barButton(const char* icon, const QString& tip) { return ContextTaskBar::iconButton(icon, tip); }
+QFrame* divider() { return ContextTaskBar::divider(); }
 
 } // namespace
 
-TypeTaskBar::TypeTaskBar(ToolState* tools, QWidget* parent) : QFrame(parent), tools_(tools)
+TypeTaskBar::TypeTaskBar(ToolState* tools, QWidget* parent) : ContextTaskBar(QStringLiteral("typeTaskBar"), parent), tools_(tools)
 {
-    setObjectName(QStringLiteral("typeTaskBar"));
-    setAccessibleName(tr("Barre des tâches contextuelle"));
-    setAttribute(Qt::WA_StyledBackground);
-    setStyleSheet(QStringLiteral("#typeTaskBar { background: #2b2b2f; border: 1px solid #45454b; border-radius: 6px; }"));
-    setCursor(Qt::ArrowCursor);
-    auto* l = new QHBoxLayout(this);
-    l->setContentsMargins(4, 4, 6, 4);
-    l->setSpacing(4);
-
-    // 1. La poignée : glisser pour déplacer la barre
-    auto* grip = new QLabel;
-    grip->setObjectName(QStringLiteral("typeTaskBarGrip"));
-    grip->setPixmap(icons::get(QStringLiteral("grip-vertical")).pixmap(16, 16));
-    grip->setToolTip(tr("Déplacer la barre"));
-    grip->setCursor(Qt::SizeAllCursor);
-    grip->installEventFilter(this);
-    grip_ = grip;
-    l->addWidget(grip);
+    QHBoxLayout* l = body();
 
     // 2. La famille de polices
     family_ = new QFontComboBox;
@@ -142,26 +106,7 @@ TypeTaskBar::TypeTaskBar(ToolState* tools, QWidget* parent) : QFrame(parent), to
     l->addWidget(warp);
 
     // 7. Le menu ⋯
-    QToolButton* more = barButton("ellipsis", tr("Plus d'options"));
-    more->setObjectName(QStringLiteral("typeTaskBarMore"));
-    more->setPopupMode(QToolButton::InstantPopup);
-    auto* menu = new QMenu(more);
-    menu->setObjectName(QStringLiteral("typeTaskBarMenu"));
-    menu->addAction(tr("Masquer la barre"), this, &TypeTaskBar::hideRequested);
-    QAction* reset = menu->addAction(tr("Réinitialiser la position de la barre"), this, &TypeTaskBar::resetPosition);
-    QAction* pin = menu->addAction(tr("Épingler la position de la barre"));
-    pin->setCheckable(true);
-    connect(pin, &QAction::toggled, this, [this](bool on) {
-        pinned_ = on;
-        emit pinnedChanged(on);
-    });
-    connect(menu, &QMenu::aboutToShow, this, [this, reset, pin] {
-        reset->setEnabled(custom_);
-        const QSignalBlocker b(pin);
-        pin->setChecked(pinned_);
-    });
-    more->setMenu(menu);
-    l->addWidget(more);
+    addMore();
 
     adjustSize();
     refresh();
@@ -196,64 +141,4 @@ void TypeTaskBar::refresh()
         }
     }
     syncing_ = false;
-}
-
-void TypeTaskBar::place(QRectF anchor, QSize view, std::pair<const void*, int> context)
-{
-    if (context != context_) {
-        context_ = context;
-        if (!pinned_) custom_ = false; // un autre texte : la barre revient sous lui
-    }
-    anchor_ = anchor;
-    view_ = view;
-    const QSize s = sizeHint().expandedTo(minimumSizeHint());
-    if (size() != s) resize(s);
-    QPoint p;
-    if (custom_) {
-        p = customPos_;
-    } else {
-        // Sous le texte, centrée ; au-dessus quand la place manque en bas
-        p = QPoint(static_cast<int>(std::lround(anchor.center().x() - s.width() / 2.0)), static_cast<int>(std::lround(anchor.bottom())) + kGap);
-        if (p.y() + s.height() > view.height() - kMargin && anchor.top() - kGap - s.height() >= kMargin)
-            p.setY(static_cast<int>(std::lround(anchor.top())) - kGap - s.height());
-    }
-    // Toujours dans la vue
-    p.setX(std::clamp(p.x(), kMargin, std::max(kMargin, view.width() - s.width() - kMargin)));
-    p.setY(std::clamp(p.y(), kMargin, std::max(kMargin, view.height() - s.height() - kMargin)));
-    if (pos() != p) move(p);
-}
-
-void TypeTaskBar::resetPosition()
-{
-    custom_ = false;
-    if (pinned_) {
-        pinned_ = false;
-        emit pinnedChanged(false);
-    }
-    place(anchor_, view_, context_);
-}
-
-bool TypeTaskBar::eventFilter(QObject* watched, QEvent* e)
-{
-    if (watched == grip_) {
-        if (e->type() == QEvent::MouseButtonPress) {
-            auto* m = static_cast<QMouseEvent*>(e);
-            if (m->button() == Qt::LeftButton) {
-                dragging_ = true;
-                dragStart_ = m->globalPosition().toPoint();
-                dragOrigin_ = pos();
-                return true;
-            }
-        } else if (e->type() == QEvent::MouseMove && dragging_) {
-            auto* m = static_cast<QMouseEvent*>(e);
-            custom_ = true;
-            customPos_ = dragOrigin_ + (m->globalPosition().toPoint() - dragStart_);
-            move(customPos_);
-            return true;
-        } else if (e->type() == QEvent::MouseButtonRelease && dragging_) {
-            dragging_ = false;
-            return true;
-        }
-    }
-    return QFrame::eventFilter(watched, e);
 }

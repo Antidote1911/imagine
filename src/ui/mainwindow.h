@@ -281,11 +281,17 @@ private:
     void setTextVertical(bool vertical);
     void syncTextOptions(); // la couleur de premier plan ou d'arrière-plan a changé
 public:
-    TypeTaskBar* typeTaskBar() const { return typeTaskBar_; }
-    void updateTypeTaskBar(); // montre, cache et place la barre des tâches contextuelle du texte
+    TypeTaskBar* typeTaskBar() const;
+    ContextTaskBar* taskBar() const { return taskBar_; }
+    QString taskBarKind() const { return taskBar_ && taskBar_->isVisible() ? taskBarKind_ : QString(); }
+    // Montre, cache et place la barre des tâches contextuelle : transformation, texte, sélection ou image (PhotoCraft)
+    void updateTaskBar();
+    void showProperties(); // montre le panneau Propriétés (lignes « Propriétés » des barres des tâches)
+    void turnLayerOrBox(img::Turn turn); // Edition › Transformation › Rotation et Symétrie
 private:
-    QPointer<TypeTaskBar> typeTaskBar_; // enfant de la vue en cours, refaite pour une autre vue
-    bool taskBarPinned_ = false;
+    ContextTaskBar* buildTaskBar(const QString& kind, CanvasWidget* c);
+    QPointer<ContextTaskBar> taskBar_; // enfant de la vue en cours, refaite pour une autre vue ou une autre barre
+    QString taskBarKind_;
     void syncShapeOptions();
     void syncArtboardOptions(); // outil de forme et calque de forme actif : son fond et son contour dans la barre
     void brushChanged();  // les réglages de l'outil ont changé

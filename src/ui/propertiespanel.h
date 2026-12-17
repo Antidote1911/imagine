@@ -48,14 +48,18 @@ signals:
 
 private:
     void rebuild();
+public:
+    // Densité (%) et Contour progressif (px) d'un masque, curseur et champ (aussi dans la barre des tâches du masque) ;
+    // set(densité, contour, valider), commit : le curseur lâché fait l'état d'historique
+    static void maskSliders(QObject* context, QVBoxLayout* sec, const QString& prefix, float density, float feather, bool enabled,
+                            const std::function<void(float, float, bool)>& set, const std::function<void()>& commit);
+private:
     void documentBody(QVBoxLayout* v);
     void layerBody(QVBoxLayout* v);
     void maskBody(QVBoxLayout* v);
     void vectorMaskSection(QVBoxLayout* v);
     void frameSection(QVBoxLayout* v, int frame);    // Cadre : taille, position, image, ajustements
     void shapeAppearance(QVBoxLayout* v, int index); // Aspect d'un calque de forme : fond, contour
-    void maskSliders(QVBoxLayout* sec, const QString& prefix, float density, float feather, bool enabled,
-                     const std::function<void(float, float, bool)>& set);
     QVBoxLayout* section(QVBoxLayout* v, const QString& title);
     void commandButton(class QLayout* l, const char* id, const char* icon = nullptr, const QString& label = {});
     void applyTransform(double w, double h, bool widthTyped);

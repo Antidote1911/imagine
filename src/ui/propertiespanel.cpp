@@ -761,8 +761,8 @@ void PropertiesPanel::shapeAppearance(QVBoxLayout* v, int index)
 
 // Densité (%) et Contour progressif (px) d'un masque : curseur et champ, comme dans Photoshop ; le glisser change
 // l'aspect, le lâcher fait un état d'historique. Noms : <prefix>Density, <prefix>Feather (+ « Field » pour les champs)
-void PropertiesPanel::maskSliders(QVBoxLayout* sec, const QString& prefix, float density, float feather, bool enabled,
-                                  const std::function<void(float, float, bool)>& set)
+void PropertiesPanel::maskSliders(QObject* context, QVBoxLayout* sec, const QString& prefix, float density, float feather, bool enabled,
+                                  const std::function<void(float, float, bool)>& set, const std::function<void()>& commit)
 {
     auto* grid = new QGridLayout;
     grid->setColumnStretch(1, 1);
@@ -807,16 +807,14 @@ void PropertiesPanel::maskSliders(QVBoxLayout* sec, const QString& prefix, float
         QSlider* slider = sliders[k];
         QDoubleSpinBox* spin = spins[k];
         const double scale = k == 1 ? 10.0 : 1.0;
-        connect(slider, &QSlider::valueChanged, this, [slider, spin, scale, values, set] {
+        QObject::connect(slider, &QSlider::valueChanged, context, [slider, spin, scale, values, set] {
             const QSignalBlocker b(spin);
             spin->setValue(slider->value() / scale);
             const auto [d, f] = values();
             set(d, f, !slider->isSliderDown());
         });
-        connect(slider, &QSlider::sliderReleased, this, [this] {
-            if (session_) session_->commitMaskEdit();
-        });
-        connect(spin, &QDoubleSpinBox::valueChanged, this, [slider, spin, scale, values, set] {
+        QObject::connect(slider, &QSlider::sliderReleased, context, commit);
+        QObject::connect(spin, &QDoubleSpinBox::valueChanged, context, [slider, spin, scale, values, set] {
             {
                 const QSignalBlocker b(slider);
                 slider->setValue(static_cast<int>(std::lround(spin->value() * scale)));
@@ -833,8 +831,10 @@ void PropertiesPanel::vectorMaskSection(QVBoxLayout* v)
     const img::Layer* l = session_ ? session_->doc().activeLayer() : nullptr;
     if (!l || !l->vmask) return;
     QVBoxLayout* sec = section(v, tr("Masque vectoriel"));
-    maskSliders(sec, QStringLiteral("vectorMask"), l->vmask->density, l->vmask->feather, true, [this](float d, float f, bool validate) {
+    maskSliders(this, sec, QStringLiteral("vectorMask"), l->vmask->density, l->vmask->feather, true, [this](float d, float f, bool validate) {
         if (session_) session_->setVectorMaskProperties(d, f, validate);
+    }, [this] {
+        if (session_) session_->commitMaskEdit();
     });
 }
 
@@ -842,9 +842,11 @@ void PropertiesPanel::maskBody(QVBoxLayout* v)
 {
     QVBoxLayout* sec = section(v, tr("Masque de fusion"));
     const img::Layer* l = session_ ? session_->doc().activeLayer() : nullptr;
-    maskSliders(sec, QStringLiteral("mask"), l && l->mask ? l->mask->density : 1.f, l && l->mask ? l->mask->feather : 0.f, l && l->mask,
+    maskSliders(this, sec, QStringLiteral("mask"), l && l->mask ? l->mask->density : 1.f, l && l->mask ? l->mask->feather : 0.f, l && l->mask,
                 [this](float d, float f, bool validate) {
                     if (session_) session_->setMaskProperties(d, f, validate);
+                }, [this] {
+                    if (session_) session_->commitMaskEdit();
                 });
     auto* refine = new QHBoxLayout;
     refine->addWidget(new QLabel(tr("Affiner :")));

@@ -141,6 +141,7 @@
 #include <QLabel>
 #include <QListWidget>
 #include <QToolButton>
+#include <cstring>
 #include <QHBoxLayout>
 #include <QVBoxLayout>
 #include <QWindow>
@@ -481,7 +482,7 @@ void MainWindow::createBars()
         if (CanvasWidget* c = currentCanvas()) c->update();
     });
     // Barre des tâches contextuelle du texte : posée sur la vue du document en cours
-    taskBarPinned_ = QSettings().value(QStringLiteral("taskBar/pinned"), false).toBool();
+    ContextTaskBar::sharedPlace() = {QSettings().value(QStringLiteral("taskBar/pinned"), false).toBool(), {}, {}, {}};
     // Outils Texte
     connect(optionsBar_, &OptionsBar::warpTextRequested, this, [this] { commands_[QStringLiteral("type.warpText")]->trigger(); });
     connect(optionsBar_, &OptionsBar::textOptionsChanged, this, [this] {
@@ -1999,11 +2000,11 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
         {QStringLiteral("image.imageRotation.90ccw"), {[this] { if (Session* s = idleSession()) s->turn(img::Turn::Rotate90Ccw); }}},
         {QStringLiteral("image.imageRotation.flipCanvasHorizontal"), {[this] { if (Session* s = idleSession()) s->turn(img::Turn::FlipHorizontal); }}},
         {QStringLiteral("image.imageRotation.flipCanvasVertical"), {[this] { if (Session* s = idleSession()) s->turn(img::Turn::FlipVertical); }}},
-        {QStringLiteral("edit.transform.rotate180"), {[this] { if (Session* s = idleSession()) s->turnLayer(img::Turn::Rotate180); }}},
-        {QStringLiteral("edit.transform.rotate90Cw"), {[this] { if (Session* s = idleSession()) s->turnLayer(img::Turn::Rotate90Cw); }}},
-        {QStringLiteral("edit.transform.rotate90Ccw"), {[this] { if (Session* s = idleSession()) s->turnLayer(img::Turn::Rotate90Ccw); }}},
-        {QStringLiteral("edit.transform.flipHorizontal"), {[this] { if (Session* s = idleSession()) s->turnLayer(img::Turn::FlipHorizontal); }}},
-        {QStringLiteral("edit.transform.flipVertical"), {[this] { if (Session* s = idleSession()) s->turnLayer(img::Turn::FlipVertical); }}},
+        {QStringLiteral("edit.transform.rotate180"), {[this] { turnLayerOrBox(img::Turn::Rotate180); }}},
+        {QStringLiteral("edit.transform.rotate90Cw"), {[this] { turnLayerOrBox(img::Turn::Rotate90Cw); }}},
+        {QStringLiteral("edit.transform.rotate90Ccw"), {[this] { turnLayerOrBox(img::Turn::Rotate90Ccw); }}},
+        {QStringLiteral("edit.transform.flipHorizontal"), {[this] { turnLayerOrBox(img::Turn::FlipHorizontal); }}},
+        {QStringLiteral("edit.transform.flipVertical"), {[this] { turnLayerOrBox(img::Turn::FlipVertical); }}},
         {QStringLiteral("image.imageSize"), {[this] { imageSizeDialog(); }}},
         {QStringLiteral("layer.lockLayers"), {[this] {
              Session* s = idleSession();
@@ -3322,7 +3323,7 @@ void MainWindow::createMenus()
              a->setChecked(QSettings().value(QStringLiteral("taskBar/shown"), true).toBool());
              connect(a, &QAction::toggled, this, [this](bool on) {
                  QSettings().setValue(QStringLiteral("taskBar/shown"), on);
-                 updateTypeTaskBar();
+                 updateTaskBar();
              });
              return a;
          }()},
@@ -3599,7 +3600,10 @@ void MainWindow::createMenus()
                                     id == QLatin1String("edit.transform.scale") || id == QLatin1String("edit.transform.rotate") ||
                                     id == QLatin1String("edit.transform.skew") || id == QLatin1String("edit.transform.distort") ||
                                     id == QLatin1String("edit.transform.perspective") || id.startsWith(QLatin1String("edit.transform.splitWarp")) ||
-                                    id == QLatin1String("edit.transform.warp") || id == QLatin1String("edit.transform.removeWarpSplit");
+                                    id == QLatin1String("edit.transform.warp") || id == QLatin1String("edit.transform.removeWarpSplit") ||
+                                    // Rotations et symétries : elles changent la boîte ouverte (PhotoCraft)
+                                    id == QLatin1String("edit.transform.rotate180") || id == QLatin1String("edit.transform.rotate90Cw") ||
+                                    id == QLatin1String("edit.transform.rotate90Ccw") || id.startsWith(QLatin1String("edit.transform.flip"));
         const bool id_keeps_text = id.startsWith(QLatin1String("view.")) || id.startsWith(QLatin1String("type.antiAlias.")) || id.startsWith(QLatin1String("window.")) ||
                                    id.startsWith(QLatin1String("type.openType.")) ||
                                    id == QLatin1String("type.pasteLoremIpsum") || id == QLatin1String("edit.pasteSpecial.pasteWithoutFormatting");
@@ -3958,7 +3962,7 @@ void MainWindow::setTool(Tool tool)
     syncTextOptions();
     syncShapeOptions();
     optionsBar_->refresh();
-    updateTypeTaskBar();
+    updateTaskBar();
     if (brushSettingsPanel_) brushSettingsPanel_->refresh();
     if (brushesPanel_) brushesPanel_->refresh();
     commands_[QStringLiteral("image.analysis.recordMeasurements")]->setEnabled(canRecordMeasurements());
@@ -4635,11 +4639,11 @@ CanvasWidget* MainWindow::addCanvas(Session* session, const CanvasWidget* after)
         syncTextOptions();
         optionsBar_->setTextEditing(canvas->isEditingText());
         updateActions();
-        updateTypeTaskBar();
+        updateTaskBar();
     });
-    for (auto signal : {&CanvasWidget::textLayoutChanged, &CanvasWidget::viewChanged})
+    for (auto signal : {&CanvasWidget::textLayoutChanged, &CanvasWidget::viewChanged, &CanvasWidget::transformChanged, &CanvasWidget::cropMoved})
         connect(canvas, signal, this, [this, canvas] {
-            if (canvas == currentCanvas()) updateTypeTaskBar();
+            if (canvas == currentCanvas()) updateTaskBar();
         });
     connect(canvas, &CanvasWidget::shapeDialogRequested, this, [this, canvas](QPointF at) {
         // Clic sans glisser : la taille dans une boîte de dialogue, la forme posée au point cliqué
@@ -6899,38 +6903,305 @@ void MainWindow::currentChanged()
     updateWindowTitle();
     updateStatus();
     updateActions();
-    updateTypeTaskBar();
+    updateTaskBar();
 }
 
-void MainWindow::updateTypeTaskBar()
+void MainWindow::showProperties()
 {
-    CanvasWidget* c = currentCanvas();
-    QAction* toggle = commands_.value(QStringLiteral("window.panel.contextualTaskBar"));
-    // Comme PhotoCraft : un outil Texte, une saisie en cours, la barre activée dans le menu Fenêtre
-    const bool shown = c && toggle && toggle->isChecked() && ToolState::typeTool(tools_.tool) && c->isEditingText() && !c->textEditRect().isEmpty();
-    if (!shown) {
-        if (typeTaskBar_) typeTaskBar_->hide();
-        return;
-    }
-    if (!typeTaskBar_ || typeTaskBar_->parentWidget() != c) {
-        delete typeTaskBar_;
-        typeTaskBar_ = new TypeTaskBar(&tools_, c);
-        typeTaskBar_->setPinned(taskBarPinned_);
-        connect(typeTaskBar_, &TypeTaskBar::warpRequested, this, [this] { commands_[QStringLiteral("type.warpText")]->trigger(); });
-        connect(typeTaskBar_, &TypeTaskBar::changed, this, [this] {
+    ads::CDockWidget* d = docks_[QStringLiteral("properties")];
+    d->toggleView(true);
+    d->setAsCurrentTab();
+    d->raise();
+}
+
+TypeTaskBar* MainWindow::typeTaskBar() const
+{
+    return qobject_cast<TypeTaskBar*>(taskBar_.data());
+}
+
+ContextTaskBar* MainWindow::buildTaskBar(const QString& kind, CanvasWidget* c)
+{
+    const auto cmd = [this](const char* id) { return commands_.value(QLatin1String(id)); };
+    ContextTaskBar* bar = nullptr;
+    if (kind == QLatin1String("type")) {
+        auto* t = new TypeTaskBar(&tools_, c);
+        connect(t, &TypeTaskBar::warpRequested, this, [this] { commands_[QStringLiteral("type.warpText")]->trigger(); });
+        connect(t, &TypeTaskBar::changed, this, [this] {
             optionsBar_->refresh();
             emit optionsBar_->textOptionsChanged();
         });
-        connect(typeTaskBar_, &TypeTaskBar::hideRequested, this, [this] { commands_[QStringLiteral("window.panel.contextualTaskBar")]->setChecked(false); });
-        connect(typeTaskBar_, &TypeTaskBar::pinnedChanged, this, [this](bool on) {
-            taskBarPinned_ = on;
-            QSettings().setValue(QStringLiteral("taskBar/pinned"), on);
+        bar = t;
+    } else if (kind == QLatin1String("transform")) {
+        // Transformation manuelle (PhotoCraft #16756) : les quatre transformations toutes faites, Annuler et Terminé ;
+        // pas de menu ⋯ (Fenêtre › Barre des tâches contextuelle la masque)
+        auto* b = new CommandTaskBar(QStringLiteral("transformTaskBar"), c);
+        b->addCommand(cmd("edit.transform.rotate90Ccw"), "rotate-ccw", tr("Rotation de 90° antihoraire"));
+        b->addCommand(cmd("edit.transform.rotate90Cw"), "rotate-cw", tr("Rotation de 90° horaire"));
+        b->addCommand(cmd("edit.transform.flipHorizontal"), "flip-horizontal-2", tr("Symétrie axe horizontal"));
+        b->addCommand(cmd("edit.transform.flipVertical"), "flip-vertical-2", tr("Symétrie axe vertical"));
+        QToolButton* cancel = b->addText(tr("Annuler"), QStringLiteral("transformTaskBarCancel"));
+        QToolButton* done = b->addText(tr("Terminé"), QStringLiteral("transformTaskBarDone"));
+        connect(cancel, &QToolButton::clicked, this, [this] {
+            if (CanvasWidget* v = currentCanvas()) v->cancelTransform();
         });
+        connect(done, &QToolButton::clicked, this, [this] {
+            if (CanvasWidget* v = currentCanvas()) v->commitTransform();
+        });
+        bar = b;
+    } else if (kind == QLatin1String("selection")) {
+        // Sélection (PhotoCraft #16752) : Modifier la sélection, Inverser, Créer un masque, Remplir, Créer un calque de
+        // réglage, ⋯, Désélectionner
+        auto* b = new CommandTaskBar(QStringLiteral("selectionTaskBar"), c);
+        b->addMenu("brush", tr("Modifier la sélection"),
+                   {cmd("select.transformSelection"), cmd("select.modify.border"), cmd("select.modify.smooth"), cmd("select.modify.expand"),
+                    cmd("select.modify.contract"), cmd("select.modify.feather"), cmd("select.selectAndMask")});
+        b->addCommand(cmd("select.inverse"), "squares-exclude", tr("Inverser la sélection"));
+        b->addCommand(cmd("layer.layerMask.revealSelection"), "circle-dot", tr("Créer un masque à partir de la sélection"));
+        b->addCommand(cmd("edit.fill"), "paint-bucket", tr("Remplir"));
+        QList<QAction*> adjustments; // les lignes de Calque › Nouveau calque de réglage
+        for (const MenuEntry& e : kMenus)
+            if (!std::strcmp(e.pathEn, "Layer/New Adjustment Layer")) adjustments << (std::strcmp(e.id, "---") ? cmd(e.id) : nullptr);
+        b->addMenu("contrast", tr("Nouveau calque de réglage"), adjustments);
+        b->more();
+        b->addCommand(cmd("select.deselect"), nullptr, tr("Désélectionner"));
+        bar = b;
+    } else if (kind == QLatin1String("crop")) {
+        // Recadrage (PhotoCraft #10890) : la liste des paramètres prédéfinis de la barre d'options (les deux restent
+        // d'accord), Redresser, ⋯, puis Annuler et Terminé pendant un recadrage en attente. Le Remplissage génératif de
+        // Photoshop n'y est pas (IA).
+        auto* b = new CommandTaskBar(QStringLiteral("cropTaskBar"), c);
+        auto* presets = new QComboBox;
+        presets->setObjectName(QStringLiteral("cropTaskBarPreset"));
+        presets->setToolTip(optionsBar_->cropPresetCombo()->toolTip());
+        presets->setModel(optionsBar_->cropPresetCombo()->model());
+        presets->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+        presets->setMinimumContentsLength(14);
+        presets->setCurrentIndex(optionsBar_->cropPresetCombo()->currentIndex());
+        connect(presets, &QComboBox::activated, this, [this](int i) {
+            optionsBar_->cropPresetCombo()->setCurrentIndex(i);
+            optionsBar_->chooseCropPreset(i);
+        });
+        connect(optionsBar_->cropPresetCombo(), &QComboBox::currentIndexChanged, presets, [presets](int i) {
+            if (presets->currentIndex() != i) presets->setCurrentIndex(i);
+        });
+        b->addWidget(presets);
+        QToolButton* straighten = b->addText(QString(), QStringLiteral("cropTaskBarStraighten"), "ruler");
+        straighten->setToolButtonStyle(Qt::ToolButtonIconOnly);
+        straighten->setToolTip(tr("Redresser"));
+        straighten->setCheckable(true);
+        QToolButton* option = optionsBar_->cropStraightenButton();
+        straighten->setChecked(option->isChecked());
+        connect(straighten, &QToolButton::clicked, option, [option, straighten] {
+            if (option->isChecked() != straighten->isChecked()) option->click();
+        });
+        connect(option, &QToolButton::toggled, straighten, [straighten](bool on) {
+            const QSignalBlocker block(straighten);
+            straighten->setChecked(on);
+        });
+        b->more();
+        connect(b->addText(tr("Annuler"), QStringLiteral("cropTaskBarCancel")), &QToolButton::clicked, this, [this] {
+            if (CanvasWidget* v = currentCanvas()) v->cancelCrop();
+            updateTaskBar();
+        });
+        connect(b->addText(tr("Terminé"), QStringLiteral("cropTaskBarDone")), &QToolButton::clicked, this, [this] {
+            if (CanvasWidget* v = currentCanvas()) v->commitCrop();
+            updateTaskBar();
+        });
+        bar = b;
+    } else if (kind == QLatin1String("mask")) {
+        // Masque de fusion (PhotoCraft #16753) : Soustraire du masque, Ajouter au masque, Propriétés du masque, Activer ou
+        // Désactiver le masque, Affichage du masque, puis ⋯ (Réinitialiser, Inverser, Charger comme sélection, Propriétés)
+        auto* b = new CommandTaskBar(QStringLiteral("maskTaskBar"), c);
+        const auto paint = [this](bool subtract) {
+            // L'outil Pinceau, noir sur blanc pour retirer, blanc sur noir pour ajouter ; pas d'état d'historique
+            setTool(Tool::Brush);
+            tools_.foreground = subtract ? Qt::black : Qt::white;
+            tools_.background = subtract ? Qt::white : Qt::black;
+            colorsChanged();
+        };
+        connect(b->addText(tr("Soustraire du masque"), QStringLiteral("maskTaskBarSubtract"), "minus"), &QToolButton::clicked, this, [paint] { paint(true); });
+        connect(b->addText(tr("Ajouter au masque"), QStringLiteral("maskTaskBarAdd"), "plus"), &QToolButton::clicked, this, [paint] { paint(false); });
+        // Propriétés du masque : Densité et Contour progressif (comme le panneau Propriétés), puis Sélectionner et masquer
+        QToolButton* props = b->addMenu("sliders-horizontal", tr("Propriétés du masque"), {});
+        props->setObjectName(QStringLiteral("maskTaskBarProperties"));
+        QMenu* popup = props->menu();
+        connect(popup, &QMenu::aboutToShow, this, [this, popup] {
+            popup->clear();
+            Session* s = currentCanvas() ? currentCanvas()->session() : nullptr;
+            const img::Layer* l = s ? s->doc().activeLayer() : nullptr;
+            if (!l || !l->mask) return;
+            auto* box = new QWidget;
+            auto* v = new QVBoxLayout(box);
+            v->setContentsMargins(10, 8, 10, 4);
+            PropertiesPanel::maskSliders(box, v, QStringLiteral("maskTaskBar"), l->mask->density, l->mask->feather, true,
+                                         [this](float d, float f, bool validate) {
+                                             if (CanvasWidget* v2 = currentCanvas()) v2->session()->setMaskProperties(d, f, validate);
+                                         }, [this] {
+                                             if (CanvasWidget* v2 = currentCanvas()) v2->session()->commitMaskEdit();
+                                         });
+            box->setMinimumWidth(320);
+            auto* w = new QWidgetAction(popup);
+            w->setDefaultWidget(box);
+            popup->addAction(w);
+            popup->addSeparator();
+            popup->addAction(commands_[QStringLiteral("select.selectAndMask")]);
+        });
+        QToolButton* toggle = b->addCommand(cmd("layer.layerMask.enabled"), "toggle-right", tr("Désactiver le masque"));
+        toggle->setObjectName(QStringLiteral("maskTaskBarToggle"));
+        // Affichage du masque : sur les calques, en noir et blanc, en incrustation ; pas d'état d'historique
+        auto* views = new QActionGroup(b);
+        QList<QAction*> viewRows;
+        const QString viewNames[3] = {tr("Sur les calques"), tr("Noir et blanc"), tr("Incrustation")};
+        for (int k = 0; k < 3; ++k) {
+            auto* a = new QAction(viewNames[k], views);
+            a->setCheckable(true);
+            a->setData(k);
+            connect(a, &QAction::triggered, this, [this, k] {
+                if (CanvasWidget* v = currentCanvas()) v->session()->setMaskView(k);
+            });
+            viewRows << a;
+        }
+        QToolButton* view = b->addMenu("eye", tr("Affichage du masque"), viewRows);
+        view->setObjectName(QStringLiteral("maskTaskBarView"));
+        connect(view->menu(), &QMenu::aboutToShow, this, [this, viewRows] {
+            const int now = currentCanvas() ? currentCanvas()->session()->maskView() : 0;
+            for (QAction* a : viewRows) a->setChecked(a->data().toInt() == now);
+        });
+        const auto row = [b](const QString& text, auto run) {
+            auto* a = new QAction(text, b);
+            connect(a, &QAction::triggered, b, run);
+            return a;
+        };
+        b->more({row(tr("Réinitialiser le masque de fusion"), [this] { if (Session* s = idleSession()) s->resetMask(); }),
+                 row(tr("Inverser le masque"), [this] { commands_[QStringLiteral("image.adjustments.invert")]->trigger(); }),
+                 row(tr("Charger comme sélection"), [this] {
+                     if (Session* s = idleSession()) s->loadSelection(Session::SelectionSource::LayerMask, -1, false, img::Mask::Op::Replace);
+                 }),
+                 row(tr("Plus de propriétés"), [this] { showProperties(); })});
+        bar = b;
+    } else if (kind == QLatin1String("image") || kind == QLatin1String("emptyImage")) {
+        // Calque d'image (PhotoCraft, place_action_bar) : Supprimer l'arrière-plan, Sélectionner le sujet,
+        // Transformation manuelle, Ajouter une image, ⋯ (Propriétés) ; « Ajouter depuis l'appareil » sur un calque vide
+        auto* b = new CommandTaskBar(QStringLiteral("imageTaskBar"), c);
+        if (kind == QLatin1String("emptyImage")) {
+            b->addCommand(cmd("file.placeEmbedded"), "image", tr("Ajouter depuis l'appareil"), true);
+        } else {
+            const bool indexed = c->session()->doc().color.format.mode == img::ColorMode::Indexed;
+            // Supprimer l'arrière-plan passe par l'IA de Photoshop : présent et grisé
+            QToolButton* remove = b->addText(tr("Supprimer l'arrière-plan"), QStringLiteral("imageTaskBarRemoveBackground"), "scissors");
+            remove->setEnabled(false);
+            // En couleurs indexées, Sélectionner le sujet et Transformation manuelle sont grisés ; sur l'arrière-plan aussi
+            // Transformation manuelle
+            b->addCommand(indexed ? nullptr : cmd("select.subject"), "user", tr("Sélectionner le sujet"));
+            b->addCommand(indexed || c->session()->activeIsBackground() ? nullptr : cmd("edit.freeTransform"), "move-diagonal", tr("Transformation manuelle"));
+            b->addMenu("image", tr("Ajouter une image"), {cmd("file.placeEmbedded")});
+        }
+        auto* props = new QAction(tr("Propriétés"), b); // montre le panneau sans le basculer (PhotoCraft #23404)
+        connect(props, &QAction::triggered, this, [this] { showProperties(); });
+        b->more({props});
+        bar = b;
     }
-    typeTaskBar_->refresh();
-    typeTaskBar_->place(c->textEditRect(), c->size(), c->textEditContext());
-    typeTaskBar_->show();
-    typeTaskBar_->raise();
+    if (!bar) return nullptr;
+    connect(bar, &ContextTaskBar::hideRequested, this, [this] { commands_[QStringLiteral("window.panel.contextualTaskBar")]->setChecked(false); });
+    connect(bar, &ContextTaskBar::pinnedChanged, this, [](bool on) { QSettings().setValue(QStringLiteral("taskBar/pinned"), on); });
+    return bar;
+}
+
+void MainWindow::updateTaskBar()
+{
+    CanvasWidget* c = currentCanvas();
+    QAction* toggle = commands_.value(QStringLiteral("window.panel.contextualTaskBar"));
+    QString kind, context;
+    QRectF anchor;
+    ContextTaskBar::Align align = ContextTaskBar::Align::Center;
+    // La barre se montre quand Fenêtre › Barre des tâches contextuelle est cochée, sans boîte de dialogue, sans les
+    // panneaux masqués par Tab ; une seule à la fois, dans l'ordre de PhotoCraft
+    if (c && toggle && toggle->isChecked() && !panelsHidden_ && !QApplication::activeModalWidget()) {
+        Session* s = c->session();
+        const img::Document& d = s->doc();
+        const QTransform view = QTransform(c->zoom(), 0, 0, c->zoom(), c->fromDoc({0, 0}).x(), c->fromDoc({0, 0}).y()) * c->viewRotation();
+        const TransformState& t = tools_.transform;
+        if (tools_.tool == Tool::Crop) {
+            // Recadrage : sous le cadre, centrée ; un recadrage appliqué ou abandonné ouvre un autre contexte
+            const img::CropFrame f = c->cropFrame();
+            QPolygonF quad;
+            for (int part : {0, 2, 4, 6}) {
+                const img::PointD p = f.corner(part);
+                quad << QPointF(p.x, p.y);
+            }
+            anchor = view.map(quad).boundingRect();
+            kind = QStringLiteral("crop");
+            context = QStringLiteral("crop %1 %2").arg(quintptr(s)).arg(c->cropEnds());
+        } else if (c->isTransforming()) {
+            // Transformation manuelle dans sa boîte : pas pour la déformation, la sélection transformée, l'échelle basée
+            // sur le contenu, la marionnette ni la perspective. La barre pend du bord gauche de la boîte, un bouton avant lui.
+            if (t.active && !t.warp && !t.contentAware && !t.puppet && !t.perspective && !s->transformingOutline() && tools_.tool != Tool::Crop) {
+                QPolygonF quad;
+                if (t.quad) for (const QPointF& p : *t.quad) quad << p;
+                else for (const QPointF& p : {t.box.topLeft(), t.box.topRight(), t.box.bottomRight(), t.box.bottomLeft()}) quad << t.map(p);
+                anchor = view.map(quad).boundingRect();
+                anchor.setLeft(anchor.left() - 28);
+                kind = QStringLiteral("transform");
+                context = QStringLiteral("transform %1 %2 %3").arg(quintptr(s)).arg(t.box.x()).arg(t.box.y());
+                align = ContextTaskBar::Align::Start;
+            }
+        } else if (ToolState::typeTool(tools_.tool) && c->isEditingText()) {
+            if (!c->textEditRect().isEmpty()) {
+                kind = QStringLiteral("type");
+                anchor = c->textEditRect();
+                const auto [layer, index] = c->textEditContext();
+                context = QStringLiteral("type %1 %2").arg(quintptr(layer)).arg(index);
+            }
+        } else if (tools_.tool != Tool::Crop && d.hasSelection()) {
+            // Sélection : sous son bord bas, alignée sur son bord gauche ; sous l'image et centrée quand elle la couvre
+            const img::Rect b = d.selection().bounds().intersected(d.bounds());
+            if (!b.empty()) {
+                const bool whole = b.x == 0 && b.y == 0 && b.w == d.width() && b.h == d.height();
+                kind = QStringLiteral("selection");
+                anchor = view.mapRect(QRectF(b.x, b.y, b.w, b.h));
+                context = QStringLiteral("selection %1 %2 %3 %4 %5").arg(quintptr(s)).arg(b.x).arg(b.y).arg(b.w).arg(b.h);
+                align = whole ? ContextTaskBar::Align::Center : ContextTaskBar::Align::Start;
+            }
+        } else if (const img::Layer* l = d.activeLayer(); tools_.tool != Tool::Crop && l && l->mask && s->editingMask() && !s->editingFilterMask() &&
+                                                           !s->inQuickMask() && d.selectedLayers().size() == 1 &&
+                                                           ((l->hasPixels() && !l->text && !l->smart) || l->isAdjustment())) {
+            // Masque de fusion ciblé d'un calque de pixels ou de réglage seul sélectionné, sans sélection : centrée sous l'image
+            kind = QStringLiteral("mask");
+            anchor = view.mapRect(QRectF(0, 0, d.width(), d.height()));
+            context = QStringLiteral("mask %1 %2").arg(quintptr(s)).arg(l->uid);
+        } else if (tools_.tool != Tool::Crop && d.selectedLayers().size() == 1 && d.active() >= 0) {
+            // Calque d'image (pixels, arrière-plan ou objet dynamique) seul sélectionné : centrée sous l'image
+            const img::Layer& l = d.layers()[static_cast<size_t>(d.active())];
+            if (l.hasPixels() && !l.text && !l.artboard) {
+                kind = !l.background && !l.smart && l.bounds().empty() ? QStringLiteral("emptyImage") : QStringLiteral("image");
+                anchor = view.mapRect(QRectF(0, 0, d.width(), d.height()));
+                context = QStringLiteral("image %1 %2").arg(quintptr(s)).arg(l.uid);
+            }
+        }
+    }
+    if (kind.isEmpty()) {
+        if (taskBar_) taskBar_->hide();
+        return;
+    }
+    // La barre d'image est refaite pour un autre calque (ses boutons grisés en dépendent)
+    if (!taskBar_ || taskBar_->parentWidget() != c || taskBarKind_ != kind || (kind == QLatin1String("image") && taskBar_->property("context").toString() != context)) {
+        delete taskBar_;
+        taskBar_ = buildTaskBar(kind, c);
+        taskBarKind_ = kind;
+        taskBar_->setProperty("context", context);
+    }
+    if (TypeTaskBar* t = typeTaskBar()) t->refresh();
+    for (const char* name : {"cropTaskBarCancel", "cropTaskBarDone"})
+        if (auto* b = taskBar_->findChild<QToolButton*>(QLatin1String(name))) b->setVisible(c->cropPending());
+    if (auto* toggle = taskBar_->findChild<QToolButton*>(QStringLiteral("maskTaskBarToggle"))) {
+        const img::Layer* l = c->session()->doc().activeLayer();
+        const QString tip = l && l->mask && !l->mask->enabled ? tr("Activer le masque") : tr("Désactiver le masque");
+        toggle->setToolTip(tip);
+        toggle->setAccessibleName(tip);
+    }
+    taskBar_->place(anchor, c->size(), context, align);
+    taskBar_->show();
+    taskBar_->raise();
 }
 
 // ---------------------------------------------------------------- menu Image
@@ -7823,6 +8094,19 @@ QMenu* MainWindow::adjustmentLayerMenu()
     return menu;
 }
 
+void MainWindow::turnLayerOrBox(img::Turn turn)
+{
+    // Pendant la transformation manuelle, la boîte tourne ou se reflète (PhotoCraft : les préréglages changent la boîte)
+    if (CanvasWidget* c = currentCanvas(); c && c->isTransforming()) {
+        if (tools_.transform.warp || tools_.transform.puppet || tools_.transform.perspective || tools_.transform.contentAware) return;
+        tools_.transform.preset(turn);
+        c->update();
+        emit c->transformChanged(); // la barre d'options et la barre des tâches suivent
+        return;
+    }
+    if (Session* s = idleSession()) s->turnLayer(turn);
+}
+
 Session* MainWindow::idleSession() const
 {
     if (forcedSession_) return forcedSession_;
@@ -8598,6 +8882,7 @@ void MainWindow::updateActions()
                            "select.grow", "select.similar"})
         commands_[QLatin1String(id)]->setEnabled(selected);
     commands_[QStringLiteral("select.reselect")]->setEnabled(s && s->canReselect());
+    updateTaskBar(); // la barre dépend de la sélection, du calque et de l'outil
 }
 
 // Onglet comme dans Photoshop : « photo.jpg @ 33,3 % (Calque 1, RVB/8) * »

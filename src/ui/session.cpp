@@ -4620,6 +4620,22 @@ void Session::setMaskEnabled(bool on)
     commit(on ? tr("Activer le masque de fusion") : tr("Désactiver le masque de fusion"));
 }
 
+void Session::resetMask()
+{
+    // Barre des tâches du masque › Réinitialiser le masque de fusion (PhotoCraft) : tout blanc, ses réglages gardés
+    img::Layer* layer = doc_.activeLayer();
+    if (!layer || !layer->mask) return;
+    img::LayerMask reset(255);
+    reset.enabled = layer->mask->enabled;
+    reset.linked = layer->mask->linked;
+    reset.density = layer->mask->density;
+    reset.feather = layer->mask->feather;
+    *layer->mask = std::move(reset);
+    emit layersChanged();
+    emit pixelsChanged(docRect());
+    commit(tr("Réinitialiser le masque de fusion"));
+}
+
 bool Session::setMaskProperties(float density, float feather, bool validate)
 {
     img::Layer* layer = doc_.activeLayer();
