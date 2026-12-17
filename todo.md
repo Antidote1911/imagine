@@ -558,7 +558,9 @@ Fait :
       Caractère, Outils prédéfinis (celles de leur menu du clic droit), Nuancier, Paramètres de forme (Effacer les commandes de
       forme ; Nouvelle forme prédéfinie grisée comme « Créer une forme », verrous et Texture absents), Calques (ordre de PhotoCraft, Options de filtrage › Afficher les
       filtres), Histogramme (vues et cases) et Informations (Échantillonnages de couleur : cache les points dans la vue
-      et le panneau) ; Tracés, Paragraphe et Compositions n'en ont pas (PhotoCraft) ; à faire pour dégradés, propriétés, styles, styles de caractères
+      et le panneau) ; Tracés, Paragraphe et Compositions n'en ont pas (PhotoCraft), Propriétés (masque de fusion pour cible : options et
+      chargements en sélection) ; à faire pour dégradés (attend l'écriture des .grd), styles (attend la lecture et
+      l'écriture des .asl, les groupes et la vue en liste), styles de caractères
       et de paragraphes. Écarts du menu Calques : Options de panneau… et Découper les vignettes aux
       limites du calque grisés (réglages des vignettes pas encore faits) ; cas du calque d'index transparent non distingué. Écart : Réduire est grisé (ADS ne réduit pas
       une zone à sa barre d'onglets)

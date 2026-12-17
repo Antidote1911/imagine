@@ -11346,6 +11346,25 @@ private slots:
         QMenu pathRows;
         w.panelMenuRows(QStringLiteral("paths"), pathRows);
         QVERIFY(pathRows.isEmpty());
+        // Propriétés : rien sans masque pour cible ; avec lui, Options du masque puis ses trois chargements
+        {
+            Session* s = canvas->session();
+            QMenu none;
+            w.panelMenuRows(QStringLiteral("properties"), none);
+            QVERIFY(none.isEmpty());
+            s->doc().layer(0).background = false;
+            QVERIFY(s->addMask(Session::MaskKind::RevealAll));
+            s->setEditingMask(true);
+            QMenu rows;
+            w.panelMenuRows(QStringLiteral("properties"), rows);
+            QStringList labels;
+            for (QAction* a : rows.actions()) labels << (a->isSeparator() ? QString() : a->text());
+            QCOMPARE(labels, (QStringList{QStringLiteral("Options du masque de fusion…"), QString(), QStringLiteral("Ajouter le masque à la sélection"),
+                                          QStringLiteral("Soustraire le masque de la sélection"), QStringLiteral("Intersection du masque avec la sélection")}));
+            rows.actions()[2]->trigger();
+            QVERIFY(s->doc().hasSelection());
+            s->setEditingMask(false);
+        }
         // Le panneau Couleur ajoute ses lignes entre le groupe d'onglets et celles du dock
         auto* color = w.findChild<ads::CDockWidget*>(QStringLiteral("color"));
         color->setAsCurrentTab();
