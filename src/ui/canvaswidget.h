@@ -441,7 +441,7 @@ private:
     void paintBrushResize(QPainter& p);
     void holdShift(bool held);
     // Refus d'un outil, nommé : « Impossible d'utiliser l'outil …, car … »
-    enum class Refusal { Hidden, Locked, Group, SourceGroup, TargetGroup, Content };
+    enum class Refusal { Hidden, Locked, Group, SourceGroup, TargetGroup, Content, NoLayer };
     void refuse(Tool tool, Refusal why);
     static QString formatRefusal(Tool tool, img::PixelFormat f);
     bool ownPalette() const;
@@ -865,6 +865,7 @@ private:
     bool moveStandIn(Qt::KeyboardModifiers mods) const; // Ctrl tenu : l'outil Déplacement, le temps du geste
     void movePress(QPointF pos, double pressure, Qt::MouseButton button, Qt::KeyboardModifiers mods, bool standIn);
     bool layerMarqueeAdd_ = false, layerMarqueeStandIn_ = false;
+    bool layerMarqueeClears_ = false; // parti d'un calque verrouillé : sans calque touché, plus aucun calque n'est sélectionné
     std::set<std::pair<int, int>> pathMarqueeBase_; // points déjà choisis quand le rectangle commence
     std::set<std::pair<int, int>> pathSel_;
     PathGrab pathGrab_;

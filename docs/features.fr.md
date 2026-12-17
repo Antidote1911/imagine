@@ -284,7 +284,9 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   extérieur, extrémités et angles) ; éditeur de dégradé (paramètres prédéfinis, lissage, arrêts de couleur et d'opacité,
   milieux) et méthodes Perceptive, Linéaire, Classique et Lisse, pour l'outil Dégradé, la Courbe de transfert de
   dégradé, les calques de remplissage Dégradé et l'incrustation de dégradé
-- Ton, Contraste et Couleur automatiques ; Fusionner les calques visibles ; Sélection › Tous les calques
+- Ton, Contraste et Couleur automatiques ; Fusionner les calques visibles ; Sélection › Tous les calques, Désélectionner les calques
+  (aussi par un clic dans l'espace vide du panneau Calques ou sur le plan de travail avec l'outil Déplacement : aucun calque
+  n'est actif, un nouveau calque va en haut de la pile)
 
 ## Filtres et modules externes
 

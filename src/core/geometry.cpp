@@ -491,7 +491,7 @@ void cropDocument(Document& doc, Rect r, bool deletePixels)
         selection = Mask::fromBytes(r.w, r.h, m.px.data(), r.w);
     }
     doc.setSize(r.w, r.h);
-    doc.restore(std::move(layers), doc.active(), std::move(selection));
+    doc.restore(std::move(layers), doc.activeOrNone(), std::move(selection));
     mapDocumentPoints(doc, [&](double x, double y) { return std::pair{x - r.x, y - r.y}; });
 }
 
@@ -542,7 +542,7 @@ void resizeDocument(Document& doc, int width, int height, Resample method)
         throughMask(l, [&](Layer& d) { resize(d, Resample::Bilinear, false); }); // un masque, toujours en bilinéaire
     }
     doc.setSize(width, height);
-    doc.restore(std::move(layers), doc.active(), Mask{}); // la sélection tombe, comme dans Photoshop (PhotoCraft d6475da125)
+    doc.restore(std::move(layers), doc.activeOrNone(), Mask{}); // la sélection tombe, comme dans Photoshop (PhotoCraft d6475da125)
     mapDocumentPoints(doc, [&](double x, double y) { return std::pair{x * sx, y * sy}; });
 }
 
@@ -580,7 +580,7 @@ void turnDocument(Document& doc, Turn turn)
         selection = Mask::fromBytes(nw, nh, m.px.data(), nw);
     }
     doc.setSize(nw, nh);
-    doc.restore(std::move(layers), doc.active(), std::move(selection));
+    doc.restore(std::move(layers), doc.activeOrNone(), std::move(selection));
     mapDocumentPoints(doc, [&](double x, double y) {
         switch (turn) {
         case Turn::Rotate180: return std::pair{w - x, h - y};

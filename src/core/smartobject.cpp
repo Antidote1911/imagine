@@ -237,7 +237,7 @@ void shiftDocument(Document& doc, int dx, int dy)
     if (!dx && !dy) return;
     std::vector<Layer> layers = doc.layers();
     for (Layer& l : layers) shiftLayer(l, dx, dy);
-    doc.restore(std::move(layers), doc.active(), {}, false);
+    doc.restore(std::move(layers), doc.activeOrNone(), {}, false);
 }
 
 // Un calque du contenu porté par une transformation du placement (Convertir en calques)
@@ -808,7 +808,7 @@ int replaceSmartContents(Document& doc, uint64_t contentsId, std::shared_ptr<con
         renderSmartObject(l);
         ++changed;
     }
-    if (changed) doc.restore(std::move(layers), doc.active(), doc.selection(), false);
+    if (changed) doc.restore(std::move(layers), doc.activeOrNone(), doc.selection(), false);
     return changed;
 }
 
@@ -848,7 +848,7 @@ int relinkSmartObjects(Document& doc, const std::string& path, std::shared_ptr<c
         renderSmartObject(l);
         ++changed;
     }
-    if (changed) doc.restore(std::move(layers), doc.active(), doc.selection(), false);
+    if (changed) doc.restore(std::move(layers), doc.activeOrNone(), doc.selection(), false);
     return changed;
 }
 

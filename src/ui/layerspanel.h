@@ -79,6 +79,7 @@ public:
     Filter filter() const;
     void setFilterOn(bool on);
     bool filtering() const; // un filtre agit sur la liste
+    void deselectHidden(); // après un changement du filtre dans la barre
     void findLayers();      // Sélection › Rechercher les calques : filtre Nom, le champ prend la saisie
     void toggleIsolate();   // Sélection › Isoler les calques : filtre Sélectionné, ou retour au filtre précédent
     bool isolating() const { return filter() == Filter::Selected && filterOn_; }

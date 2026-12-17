@@ -4103,8 +4103,17 @@ private slots:
         QCOMPARE(s->doc().selectedLayers(), (std::vector<int>{a, b, c}));
         s->setActiveLayer(a);
         s->setActiveLayer(c);
-        drag({5, 190}, {30, 180}); // rien de touché : la sélection reste
+        // Parti de l'arrière-plan (un calque que la sélection automatique ne prend pas) sans rien toucher : plus aucun
+        // calque n'est sélectionné (PhotoCraft)
+        drag({5, 190}, {30, 180});
+        QVERIFY(s->doc().selectedLayers().empty() && !s->doc().hasActive());
+        // Depuis le plan de travail (vide), la sélection reste ; un clic sans glisser hors de l'image désélectionne
+        s->setActiveLayer(c);
+        drag({-20, 190}, {-5, 180});
         QCOMPARE(s->doc().selectedLayers(), std::vector<int>{c});
+        QTest::mouseClick(canvas, Qt::LeftButton, {}, at(-10, 100));
+        QVERIFY(!s->doc().hasActive());
+        s->setActiveLayer(c);
         // Un calque verrouillé ne se prend pas
         s->doc().layer(a).locks = img::LockPosition;
         drag({25, 25}, {90, 30});
@@ -22716,6 +22725,10 @@ private slots:
         button(QStringLiteral("Verrouiller la position"))->click();
         w.setTool(Tool::Move);
         drag(at(120, 120), at(220, 120));
+        // La sélection automatique ne prend pas un calque à la position verrouillée : l'appui désélectionne les calques
+        // et commence un rectangle de sélection des calques, qui ne touche aucun calque déplaçable (PhotoCraft)
+        QVERIFY(!s->doc().hasActive());
+        s->setActiveLayer(1);
         canvas->setFocus();
         QTest::keyClick(canvas, Qt::Key_Right);
         QCOMPARE(layer()->x, 0);
@@ -23440,6 +23453,83 @@ private slots:
         QCOMPARE(ValueScrub::stepOf(&gamma), 0.01);
     }
 
+    void deselectLayers()
+    {
+        // Sélection › Désélectionner les calques (PhotoCraft) : plus aucun calque actif ; ce n'est pas une étape d'historique
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(200, 150, true);
+        Session* s = canvas->session();
+        s->addLayer();
+        QTRY_VERIFY(canvas->width() > 100);
+        auto* panel = w.findChild<LayersPanel*>();
+        QListWidget* list = panel->findChild<QListWidget*>();
+        QTRY_COMPARE(list->count(), 2);
+        const int steps = s->history().count();
+        QAction* deselect = w.command(QStringLiteral("select.deselectLayers"));
+        QVERIFY(deselect->isEnabled());
+        deselect->trigger();
+        QVERIFY(!s->doc().hasActive() && s->doc().selectedLayers().empty());
+        QCOMPARE(s->history().count(), steps);
+        QTRY_COMPARE(list->currentRow(), -1);
+        // Les commandes qui portent sur un calque sont grisées (relevé de PhotoCraft) ; celles du document restent
+        for (const char* id : {"layer.delete", "layer.duplicate", "edit.fill", "edit.freeTransform", "layer.new.layerViaCopy", "layer.arrange.bringForward",
+                               "layer.layerStyle.dropShadow", "layer.mergeLayers", "image.autoTone", "filter.liquify", "image.adjustments.levels",
+                               "filter.blur.gaussianBlur"})
+            QVERIFY2(!w.command(QLatin1String(id))->isEnabled(), id);
+        for (const char* id : {"layer.new.layer", "layer.newAdjustmentLayer.levels", "layer.newFillLayer.solidColor", "layer.mergeVisible", "layer.flattenImage",
+                               "select.allLayers", "select.deselectLayers"})
+            QVERIFY2(w.command(QLatin1String(id))->isEnabled(), id);
+        // Le panneau n'a rien à régler : ni mode, ni opacité, ni verrou, ni masque, ni suppression
+        for (QComboBox* c : panel->findChildren<QComboBox*>())
+            if (c->toolTip() == QStringLiteral("Définir le mode de fusion du calque")) QVERIFY(!c->isEnabled());
+        for (QToolButton* b : panel->findChildren<QToolButton*>())
+            if (b->toolTip() == QStringLiteral("Tout verrouiller") || b->toolTip() == QStringLiteral("Ajouter un masque de fusion") ||
+                b->objectName() == QStringLiteral("deleteLayerButton"))
+                QVERIFY2(!b->isEnabled(), qPrintable(b->toolTip()));
+        // Le pinceau refuse, dans la barre d'état
+        w.setTool(Tool::Brush);
+        const QPoint at = canvas->fromDoc({50, 50}).toPoint();
+        QTest::mousePress(canvas, Qt::LeftButton, {}, at);
+        QTest::mouseRelease(canvas, Qt::LeftButton, {}, at + QPoint(5, 0));
+        QCOMPARE(s->history().count(), steps);
+        QVERIFY(w.statusBar()->currentMessage().contains(QStringLiteral("aucun calque n'est sélectionné")));
+        // Un clic sur une ligne la cible de nouveau, même celle qui était active ; Ctrl + clic aussi
+        list->setCurrentRow(0);
+        QVERIFY(s->doc().hasActive() && s->doc().active() == 1);
+        deselect->trigger();
+        s->toggleLayerSelected(0);
+        QVERIFY(s->doc().hasActive() && s->doc().active() == 0 && s->doc().selectedLayers() == std::vector<int>{0});
+        // Un clic dans l'espace vide du panneau désélectionne tous les calques
+        QTest::mouseClick(list->viewport(), Qt::LeftButton, {}, QPoint(20, list->viewport()->height() - 5));
+        QVERIFY(!s->doc().hasActive());
+        // Un filtre changé dans la barre désélectionne les calques qu'il cache ; aucun ne reste : plus aucun calque actif
+        s->setActiveLayer(1);
+        auto* name = panel->findChild<QLineEdit*>(QStringLiteral("layerNameFilter"));
+        panel->setFilter(LayersPanel::Filter::Name);
+        QTest::keyClicks(name, QStringLiteral("Arri"));
+        QVERIFY(!s->doc().hasActive());
+        name->clear();
+        // Rechercher les calques règle le filtre lui-même : la sélection reste
+        s->setActiveLayer(1);
+        name->setText(QStringLiteral("Arri"));
+        w.command(QStringLiteral("select.findLayers"))->trigger();
+        QVERIFY(s->doc().hasActive() && s->doc().active() == 1);
+        name->clear();
+        // Un nouveau calque va en haut de la pile et devient actif
+        w.command(QStringLiteral("select.allLayers"))->trigger();
+        QVERIFY(s->doc().hasActive());
+        deselect->trigger();
+        s->addLayer();
+        QCOMPARE(s->doc().active(), 2);
+        QVERIFY(s->doc().hasActive() && w.command(QStringLiteral("layer.delete"))->isEnabled());
+        // Annuler retire le calque ; la sélection des calques est celle de l'état d'historique précédent
+        s->undo();
+        QCOMPARE(s->doc().layerCount(), 2);
+        s->markSaved(QStringLiteral("/tmp/essai.png"));
+    }
 };
 
 int main(int argc, char** argv)

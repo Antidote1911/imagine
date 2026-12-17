@@ -1318,13 +1318,15 @@ void CanvasWidget::refuse(Tool tool, Refusal why)
                            : why == Refusal::SourceGroup ? tr("la source est un groupe")
                            : why == Refusal::TargetGroup ? tr("la cible est un groupe")
                            : why == Refusal::Content     ? tr("le contenu du calque n'est pas directement modifiable")
+                           : why == Refusal::NoLayer     ? tr("aucun calque n'est sélectionné")
                                                          : tr("les pixels d'un groupe ne peuvent pas être modifiés sans fusionner le groupe");
     QString name = toolName(tool);
     name[0] = name[0].toLower();
     const QString text = tr("Impossible d'utiliser l'%1, car %2.").arg(name, reason); // « l'outil Pinceau »
     // Le Dégradé dynamique, le Crayon (sauf contenu d'un réglage), la Gomme non verrouillée et Retirer masqué gardent
     // la barre d'état, comme dans PhotoCraft
-    const bool status = tool == Tool::Gradient || (tool == Tool::Pencil && why != Refusal::Content) ||
+    // Sans calque actif, PhotoCraft refuse le trait dans la barre d'état
+    const bool status = why == Refusal::NoLayer || tool == Tool::Gradient || (tool == Tool::Pencil && why != Refusal::Content) ||
                         (tool == Tool::Eraser && why != Refusal::Locked) || (tool == Tool::Remove && why != Refusal::Locked);
     if (status) emit message(text);
     else emit refused(text);
@@ -1403,25 +1405,36 @@ void CanvasWidget::movePress(QPointF pos, double pressure, Qt::MouseButton butto
         const img::Layer* l = doc.activeLayer();
         return l && doc.hasSelection() && !(l->allLocks() & (img::LockPosition | img::LockAll));
     };
-    const auto marquee = [&] {
+    const auto marquee = [&](bool clears = false) {
         layerMarqueeAdd_ = shift;
         layerMarqueeStandIn_ = standIn;
+        layerMarqueeClears_ = clears;
         drag_ = Drag::LayerMarquee;
         update();
     };
     // Sélection automatique : le calque sous le pointeur devient actif. Ctrl l'inverse le temps du clic dans l'outil
     // Déplacement ; quand c'est Ctrl qui donne l'outil, l'option est prise telle quelle (PhotoCraft)
-    if (!movesPixels() && tools_->move.autoSelect != (!standIn && bool(mods & Qt::ControlModifier))) {
+    // Le seul calque est l'arrière-plan, sans sélection : un glisser simple dans l'image propose sa conversion, même avec la
+    // sélection automatique (PhotoCraft #24802)
+    const bool converts = !standIn && mods == Qt::NoModifier && doc.layerCount() == 1 && doc.hasActive() && doc.layer(0).background &&
+                          !doc.hasSelection() && session_->docRect().contains(at);
+    if (!movesPixels() && !converts && tools_->move.autoSelect != (!standIn && bool(mods & Qt::ControlModifier))) {
         int hit = session_->layerAt(at, tools_->move.autoGroup, standIn ? Session::LayerPick::Unlocked : Session::LayerPick::Movable);
         if (const int shown = standIn || tools_->move.autoGroup || mods != Qt::NoModifier ? -1 : cycledLayer(at); shown >= 0) hit = shown; // montré par [ ou ]
         // Rien à prendre : un rectangle qui choisira des calques
-        if (hit < 0 && (!standIn || session_->layerAt(at, false) < 0)) return marquee();
+        if (hit < 0 && (!standIn || session_->layerAt(at, false) < 0)) {
+            // Sur un calque que la sélection automatique ne prend pas (verrouillé) : les calques sont d'abord
+            // désélectionnés, sauf avec Maj (PhotoCraft)
+            const bool locked = !standIn && session_->layerAt(at, false) >= 0;
+            if (locked && !shift) session_->deselectLayers();
+            return marquee(locked);
+        }
         if (hit >= 0) {
             const bool locked = standIn && doc.layer(hit).positionLocked();
             // Maj : le calque touché rejoint la sélection de calques (ou la quitte), comme dans Photoshop
             if (shift) {
-                if (!doc.isSelected(hit) || (!standIn && hit == doc.active())) session_->toggleLayerSelected(hit);
-            } else if (hit != doc.active() && !doc.isSelected(hit)) session_->setActiveLayer(hit, tools_->move.expandGroup);
+                if (!doc.isSelected(hit) || (!standIn && hit == doc.activeOrNone())) session_->toggleLayerSelected(hit);
+            } else if (hit != doc.activeOrNone() && !doc.isSelected(hit)) session_->setActiveLayer(hit, tools_->move.expandGroup);
             if (locked) return marquee();
         }
     }
@@ -1893,7 +1906,10 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
         if (!adjustmentBrushPrepare()) return;
     }
     img::Layer* layer = session_->doc().activeLayer();
-    if (!layer) return;
+    if (!layer) { // Sélection › Désélectionner les calques : rien à peindre
+        if (session_->doc().layerCount() > 0) refuse(tools_->tool, Refusal::NoLayer);
+        return;
+    }
     // Un groupe n'a pas de pixels à peindre
     const bool fills = tools_->tool == Tool::PaintBucket || tools_->tool == Tool::Gradient || tools_->tool == Tool::MagicEraser ||
                        tools_->tool == Tool::RedEye;
@@ -2366,7 +2382,7 @@ void CanvasWidget::paintFramePlaceholders(QPainter& p)
     for (int i = 0; i < d.layerCount(); ++i) {
         const img::Layer& l = d.layer(i);
         if (!l.frame || !l.vmask || !d.shown(i)) continue;
-        const bool chosen = tools_->tool == Tool::Frame && (i == d.active() || img::frameOf(d, d.active()) == i);
+        const bool chosen = tools_->tool == Tool::Frame && (i == d.activeOrNone() || img::frameOf(d, d.activeOrNone()) == i);
         if (img::frameContent(d, i) < 0) {
             if (const auto cb = l.vmask->path.controlBounds()) {
                 const QRectF r(fromDoc(QPointF((*cb)[0], (*cb)[1])), fromDoc(QPointF((*cb)[2], (*cb)[3])));
@@ -2780,7 +2796,7 @@ void CanvasWidget::pointerMove(QPointF pos, double pressure, Qt::KeyboardModifie
         QPoint to(static_cast<int>(std::lround(d.x())), static_cast<int>(std::lround(d.y())));
         if (mods & Qt::ShiftModifier) (std::abs(to.x()) >= std::abs(to.y()) ? to.ry() : to.rx()) = 0; // Maj : un seul axe
         if (to != frameMoved_) {
-            if (session_->doc().active() != frameMove_) session_->setActiveLayer(frameMove_);
+            if (session_->doc().activeOrNone() != frameMove_) session_->setActiveLayer(frameMove_);
             session_->moveActiveLayerBy(to.x() - frameMoved_.x(), to.y() - frameMoved_.y());
             frameMoved_ = to;
         }
@@ -3007,9 +3023,15 @@ void CanvasWidget::pointerRelease()
     }
     if (drag_ == Drag::LayerMarquee) {
         drag_ = Drag::None;
-        if (pressDoc_.x() != currentDoc_.x() && pressDoc_.y() != currentDoc_.y())
-            session_->selectLayersIn(QRectF(pressDoc_, currentDoc_), tools_->move.autoGroup, layerMarqueeAdd_,
-                                     layerMarqueeStandIn_ ? Session::LayerPick::Unlocked : Session::LayerPick::Movable);
+        // Un clic sans glisser sur le plan de travail, hors de l'image, désélectionne les calques (PhotoCraft)
+        if (const QPointF p = pressDoc_; p == currentDoc_ && !layerMarqueeAdd_ &&
+                                          (p.x() < 0 || p.y() < 0 || p.x() >= session_->doc().width() || p.y() >= session_->doc().height()))
+            session_->deselectLayers();
+        if (pressDoc_.x() != currentDoc_.x() && pressDoc_.y() != currentDoc_.y() &&
+            !session_->selectLayersIn(QRectF(pressDoc_, currentDoc_), tools_->move.autoGroup, layerMarqueeAdd_,
+                                      layerMarqueeStandIn_ ? Session::LayerPick::Unlocked : Session::LayerPick::Movable) &&
+            layerMarqueeClears_ && !layerMarqueeAdd_)
+            session_->deselectLayers();
         update();
         return;
     }
@@ -5647,9 +5669,9 @@ void CanvasWidget::pathPress(QPointF pos, QPointF docPos, Qt::KeyboardModifiers 
 
     if (tool == Tool::PathSelection && !direct && componentAt(pos).part < 0) {
         // Hors des composants du tracé choisi : le calque de forme sous le pointeur devient actif, et son tracé avec lui
-        if (const int hit = shapeLayerAt(docPos); hit >= 0 && (hit != session_->doc().active() || session_->activePath() != Session::kLayerPath)) {
+        if (const int hit = shapeLayerAt(docPos); hit >= 0 && (hit != session_->doc().activeOrNone() || session_->activePath() != Session::kLayerPath)) {
             pathSel_.clear();
-            if (hit != session_->doc().active()) session_->setActiveLayer(hit);
+            if (hit != session_->doc().activeOrNone()) session_->setActiveLayer(hit);
             session_->setActivePath(Session::kLayerPath);
             p = currentPath();
             if (p) pathStart_ = *p;
@@ -6187,7 +6209,7 @@ std::optional<QRectF> CanvasWidget::moveControlsRect() const
 {
     // Cadre de sélection du calque actif (d'un groupe : de tout son contenu), à l'écran
     const img::Document& doc = session_->doc();
-    const int a = doc.active();
+    const int a = doc.activeOrNone();
     if (a < 0 || isTransforming()) return std::nullopt;
     img::Rect b;
     for (int k = doc.subtreeStart(a); k <= a; ++k) {
@@ -6240,7 +6262,7 @@ bool CanvasWidget::stepHoverLayer(bool up)
     const auto from = std::ranges::find(hits, cycledLayer(at));
     const int n = static_cast<int>(hits.size()), k = from == hits.end() ? 0 : static_cast<int>(from - hits.begin());
     const int next = hits[static_cast<size_t>(up ? (k + n - 1) % n : (k + 1) % n)];
-    hoverCycle_ = HoverCycle{live ? hoverCycle_->at : at, next == session_->doc().active() ? 0 : session_->doc().layer(next).uid};
+    hoverCycle_ = HoverCycle{live ? hoverCycle_->at : at, next == session_->doc().activeOrNone() ? 0 : session_->doc().layer(next).uid};
     updateHoverOutline();
     return true;
 }
@@ -6266,7 +6288,7 @@ void CanvasWidget::updateHoverOutline()
                 else if (const int k = cycledLayer(at); k >= 0) hit = k;
                 else hoverCycle_.reset();
             }
-            if (hit >= 0 && hit != doc.active()) {
+            if (hit >= 0 && hit != doc.activeOrNone()) {
                 r = session_->layerOutline(hit);
                 if (!r.isEmpty()) layer = hit;
             }

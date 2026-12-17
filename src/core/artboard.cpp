@@ -194,7 +194,7 @@ std::vector<int> selectedWithGroup(const Document& doc, int g)
 int artboardFromGroup(Document& doc, int g, Artboard board)
 {
     if (g < 0 || g >= doc.layerCount() || !doc.layer(g).group || doc.layer(g).artboard || doc.layer(g).frame) return -1;
-    const bool chosen = g == doc.active() || doc.isSelected(g);
+    const bool chosen = g == doc.activeOrNone() || doc.isSelected(g);
     std::vector<uint64_t> others;
     if (chosen)
         for (int i : selectedWithGroup(doc, g)) others.push_back(doc.layer(i).uid);

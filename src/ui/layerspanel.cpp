@@ -620,6 +620,7 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
             kindButtons_[k] = smallButton(icon[k], tip[k], true);
             kindButtons_[k]->setCheckable(true);
             connect(kindButtons_[k], &QToolButton::toggled, this, [this] { rebuild(); });
+            connect(kindButtons_[k], &QToolButton::clicked, this, [this] { deselectHidden(); });
             kl->addWidget(kindButtons_[k]);
         }
         kl->addStretch();
@@ -629,11 +630,13 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
     nameFilter_->setObjectName(QStringLiteral("layerNameFilter"));
     nameFilter_->setClearButtonEnabled(true);
     connect(nameFilter_, &QLineEdit::textChanged, this, [this] { rebuild(); });
+    connect(nameFilter_, &QLineEdit::textEdited, this, [this] { deselectHidden(); });
     filterPages_->addWidget(nameFilter_);
     const auto valueCombo = [this](const QStringList& items) {
         auto* c = new QComboBox;
         c->addItems(items);
         connect(c, &QComboBox::currentIndexChanged, this, [this] { rebuild(); });
+        connect(c, &QComboBox::activated, this, [this] { deselectHidden(); });
         filterPages_->addWidget(c);
         return c;
     };
@@ -643,6 +646,7 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
     modeFilter_ = new QComboBox;
     fillBlendModes(modeFilter_);
     connect(modeFilter_, &QComboBox::currentIndexChanged, this, [this] { rebuild(); });
+    connect(modeFilter_, &QComboBox::activated, this, [this] { deselectHidden(); });
     filterPages_->addWidget(modeFilter_);
     attributeFilter_ = valueCombo({tr("Visible"), tr("Invisible"), tr("Verrouillé"), tr("Déverrouillé"), tr("Vide"), tr("Lié"), tr("Écrêté"),
                                    tr("Masque de fusion"), tr("Masque vectoriel"), tr("Effets de calque")});
@@ -664,6 +668,7 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
             smartButtons_[k]->setCheckable(true);
             smartButtons_[k]->setEnabled(k < 4);
             connect(smartButtons_[k], &QToolButton::toggled, this, [this] { rebuild(); });
+            connect(smartButtons_[k], &QToolButton::clicked, this, [this] { deselectHidden(); });
             sl->addWidget(smartButtons_[k]);
         }
         sl->addStretch();
@@ -677,11 +682,13 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
         filterPages_->setCurrentIndex(page[k]);
         rebuild();
     });
+    connect(filterKind_, &QComboBox::activated, this, [this] { deselectHidden(); });
     filterSwitch_ = smallButton("toggle-right", tr("Activer/désactiver le filtrage des calques"), true);
     filterSwitch_->setObjectName(QStringLiteral("layerFilterSwitch"));
     filterSwitch_->setCheckable(true);
     filterSwitch_->setChecked(true);
     connect(filterSwitch_, &QToolButton::toggled, this, [this](bool on) { setFilterOn(on); });
+    connect(filterSwitch_, &QToolButton::clicked, this, [this] { deselectHidden(); });
     filter->addWidget(filterSwitch_);
     head->addWidget(filterRow_);
     filterRow_->setVisible(QSettings().value(QStringLiteral("layers/showFilters"), true).toBool());
@@ -1005,6 +1012,24 @@ bool LayersPanel::passes(int i) const
     }
 }
 
+// Un filtre que l'utilisateur vient de changer dans la barre désélectionne les calques qu'il cache ; si aucun calque
+// sélectionné ne reste dans la liste, plus aucun n'est sélectionné (PhotoCraft). Rechercher les calques, qui règle le
+// filtre lui-même, laisse la sélection.
+void LayersPanel::deselectHidden()
+{
+    if (!session_ || !filtering()) return;
+    const img::Document& doc = session_->doc();
+    const std::vector<int> selected = doc.selectedLayers();
+    std::vector<int> listed;
+    for (const int i : selected)
+        if (passes(i)) listed.push_back(i);
+    const int active = doc.activeOrNone();
+    const bool activeListed = active < 0 || std::find(listed.begin(), listed.end(), active) != listed.end();
+    if (listed.size() == selected.size() && activeListed) return;
+    if (listed.empty()) session_->deselectLayers();
+    else session_->setLayerSelection(listed, activeListed ? active : listed.back());
+}
+
 void LayersPanel::findLayers()
 {
     setFilterOn(true);
@@ -1056,6 +1081,10 @@ bool LayersPanel::eventFilter(QObject* watched, QEvent* event)
     const QEvent::Type t = event->type();
     if (watched == list_->viewport()) {
         if (t == QEvent::Leave) emit layerHovered(-1);
+        // Un clic dans l'espace vide sous les calques les désélectionne tous (PhotoCraft)
+        if (t == QEvent::MouseButtonPress && session_)
+            if (const auto* m = static_cast<QMouseEvent*>(event); m->button() == Qt::LeftButton && !list_->indexAt(m->position().toPoint()).isValid())
+                session_->deselectLayers();
         return QWidget::eventFilter(watched, event);
     }
     if (t != QEvent::DragEnter && t != QEvent::DragMove && t != QEvent::Drop) return QWidget::eventFilter(watched, event);
@@ -1239,7 +1268,7 @@ void LayersPanel::rebuild()
             item->setData(kClipRole, l.clipped && at != siblings.begin() ? 1 : base ? 2 : 0);
         }
         item->setData(kGroupRole, l.frame ? 3 : l.group ? (l.expanded ? 2 : 1) : 0);
-        item->setData(kSelectedRole, i != doc.active() && doc.isSelected(i));
+        item->setData(kSelectedRole, i != doc.activeOrNone() && doc.isSelected(i));
         item->setData(kShownRole, doc.parentOf(i) < 0 || doc.shown(doc.parentOf(i)));
         item->setData(kColorRole, int(l.color));
         bool linked = false;
@@ -1250,7 +1279,7 @@ void LayersPanel::rebuild()
         if (l.vmask && !l.shape) item->setData(kVMaskRole, vectorMaskThumbnail(*l.vmask, doc.width(), doc.height()));
         if (l.mask) {
             item->setData(kMaskRole, maskThumbnail(*l.mask, doc.width(), doc.height()));
-            const bool target = i == doc.active() && session_->editingMask();
+            const bool target = i == doc.activeOrNone() && session_->editingMask();
             item->setData(kMaskStateRole, (l.mask->enabled ? 1 : 0) | (l.mask->linked ? 2 : 0) | (target ? 4 : 0));
         }
         if (filtered && listOpen) { // « Filtres dynamiques » (masque filtrant), puis les filtres, le dernier en haut
@@ -1265,13 +1294,13 @@ void LayersPanel::rebuild()
                 e->setData(kShownRole, shown);
                 e->setData(kDepthRole, l.depth);
                 e->setData(kClipRole, 0);
-                e->setData(kSelectedRole, i != doc.active() && doc.isSelected(i));
+                e->setData(kSelectedRole, i != doc.activeOrNone() && doc.isSelected(i));
                 return e;
             };
             QListWidgetItem* head = addRow(tr("Filtres dynamiques"), -3, sm.filtersEnabled, true);
             if (sm.filterMask) {
                 head->setData(kFilterMaskRole, maskThumbnail(*sm.filterMask, doc.width(), doc.height()));
-                const bool target = i == doc.active() && session_->editingFilterMask();
+                const bool target = i == doc.activeOrNone() && session_->editingFilterMask();
                 head->setData(kFilterStateRole, (sm.filterMask->enabled ? 1 : 0) | (target ? 2 : 0));
             }
             for (int k = static_cast<int>(sm.filters.size()) - 1; k >= 0; --k) {
@@ -1290,7 +1319,7 @@ void LayersPanel::rebuild()
                 e->setData(kShownRole, l.style->enabled);
                 e->setData(kDepthRole, l.depth);
                 e->setData(kClipRole, 0);
-                e->setData(kSelectedRole, i != doc.active() && doc.isSelected(i));
+                e->setData(kSelectedRole, i != doc.activeOrNone() && doc.isSelected(i));
             };
             addRow(tr("Effets"), -2, l.style->enabled);
             for (size_t k = 0; k < l.style->items.size(); ++k)
@@ -1298,9 +1327,12 @@ void LayersPanel::rebuild()
         }
     }
     // Le calque actif peut être dans un groupe fermé : aucune ligne n'est alors courante
-    const auto at = std::find(rows_.begin(), rows_.end(), doc.active());
+    const auto at = std::find(rows_.begin(), rows_.end(), doc.activeOrNone());
     list_->setCurrentRow(at == rows_.end() ? -1 : static_cast<int>(at - rows_.begin()));
-    fx_->setEnabled(session_->canStyle(doc.active()));
+    fx_->setEnabled(doc.hasActive() && session_->canStyle(doc.active()));
+    // Sans calque sélectionné, ni masque à ajouter ni calque à supprimer
+    addMask_->setEnabled(doc.hasActive());
+    if (auto* remove = footer_->findChild<QToolButton*>(QStringLiteral("deleteLayerButton"))) remove->setEnabled(doc.hasActive());
     link_->setEnabled(session_->canLinkLayers());
     if (const img::Layer* a = doc.activeLayer()) {
         setPassThroughOffered(blend_, a->group);
@@ -1323,6 +1355,17 @@ void LayersPanel::rebuild()
         blend_->setEnabled(!all);
         opacity_->setEnabled(!all);
         fill_->setEnabled(!all && !a->group); // un groupe n'a pas de fond, comme dans Photoshop
+    } else { // aucun calque actif (Désélectionner les calques) : grisés à Normal, 100 % et déverrouillés (PhotoCraft)
+        setPassThroughOffered(blend_, false);
+        blend_->setCurrentIndex(blend_->findData(static_cast<int>(img::BlendMode::Normal)));
+        opacity_->setValue(100);
+        fill_->setValue(100);
+        for (QWidget* w : {static_cast<QWidget*>(blend_), static_cast<QWidget*>(opacity_), static_cast<QWidget*>(fill_)}) w->setEnabled(false);
+        for (QAbstractButton* lock : locks_) {
+            const QSignalBlocker b(lock);
+            lock->setChecked(false);
+            lock->setEnabled(false);
+        }
     }
 }
 
@@ -1362,7 +1405,7 @@ void LayersPanel::setStyleMenu(QMenu* menu)
 void LayersPanel::addColorItems(QMenu* menu)
 {
     if (!session_) return;
-    const int active = session_->doc().active();
+    const int active = session_->doc().activeOrNone();
     const int current = active >= 0 ? session_->doc().layer(active).color : 0;
     for (int c = 0; c < static_cast<int>(layerColors().size()); ++c) {
         QPixmap swatch(12, 12);

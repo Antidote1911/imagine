@@ -246,7 +246,7 @@ bool pixelLayer(const Layer& l) { return !l.group && !l.text && !l.shape && !l.s
 std::vector<int> fillTargets(const Document& doc, bool deletePixels)
 {
     std::vector<int> out;
-    const int active = doc.active();
+    const int active = doc.activeOrNone();
     const bool pixels = active >= 0 && pixelLayer(doc.layer(active));
     if (!doc.hasBackground()) {
         if (pixels) out.push_back(active);

@@ -453,7 +453,7 @@ void rotateDocument(Document& doc, double degrees, Resample method)
     Mask selection;
     if (doc.hasSelection()) selection = transformedMask(doc.selection(), m, method == Resample::Nearest ? method : Resample::Bilinear, b.w, b.h);
     doc.setSize(b.w, b.h);
-    doc.restore(std::move(layers), doc.active(), std::move(selection));
+    doc.restore(std::move(layers), doc.activeOrNone(), std::move(selection));
     mapDocumentPoints(doc, [&](double x, double y) { return std::pair{m.a * x + m.c * y + m.tx, m.b * x + m.d * y + m.ty}; });
 }
 

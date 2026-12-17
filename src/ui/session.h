@@ -191,6 +191,9 @@ public:
     // tous les calques affichés entre le calque actif et celui-ci (rows : index des lignes du panneau).
     void toggleLayerSelected(int i);
     void selectAllLayers();
+    // Sélection › Désélectionner les calques (PhotoCraft) : plus aucun calque actif ni sélectionné ; pas une étape d'historique
+    void deselectLayers();
+    void setLayerSelection(const std::vector<int>& layers, int active); // ces calques sélectionnés, active actif
     void reverseLayers(); // Calque › Disposition › Inverser
     // Calque › Lier les calques (au moins deux calques sélectionnés) ; s'ils sont déjà liés ensemble : Délier
     bool selectedLayersLinked() const;
@@ -242,7 +245,7 @@ public:
     bool groupSelected(const QString& name, img::BlendMode mode = img::BlendMode::PassThrough, int opacity = 100, bool fromLayers = false);
     bool ungroupLayers(); // groupe actif : dissous ; calque dans un groupe : il en sort
     void setGroupExpanded(int i, bool on); // n'entre pas dans l'historique
-    bool activeIsGroup() const { return !doc_.layers().empty() && doc_.layers()[static_cast<size_t>(doc_.active())].group; }
+    bool activeIsGroup() const { return doc_.activeLayer() && doc_.activeLayer()->group; }
     void flatten();
     bool mergeVisible(); // Calque › Fusionner les calques visibles
     void setLayerVisible(int i, bool visible);
@@ -306,7 +309,7 @@ public:
     // Masque de fusion du calque actif (Calque › Masque de fusion). La cible est ce que les outils de peinture
     // modifient : les pixels du calque ou son masque (clic sur l'une ou l'autre vignette du panneau Calques).
     enum class MaskKind { RevealAll, HideAll, RevealSelection, HideSelection, FromTransparency };
-    bool hasMask() const { return !doc_.layers().empty() && doc_.layers()[static_cast<size_t>(doc_.active())].mask.has_value(); }
+    bool hasMask() const { return doc_.activeLayer() && doc_.activeLayer()->mask.has_value(); }
     bool addMask(MaskKind kind);
     void deleteMask();
     void applyMask();
@@ -375,9 +378,8 @@ public:
     // Calque de réglage ou de remplissage : pas de pixels, seulement un masque
     bool activeIsAdjustment() const
     {
-        if (doc_.layers().empty()) return false;
-        const img::Layer& l = doc_.layers()[static_cast<size_t>(doc_.active())];
-        return l.adjustment || l.fill;
+        const img::Layer* l = doc_.activeLayer();
+        return l && (l->adjustment || l->fill);
     }
     // Calques de réglage : création au-dessus du calque actif (masque d'après la sélection, qui est retirée, ou
     // blanc), un seul état d'historique ; réglage changé en direct (sans état) pendant sa boîte
@@ -792,7 +794,7 @@ public:
     img::Plane visibleImage() const; // l'image fusionnée du moment, en coordonnées du document
 
     // Calque « Arrière-plan » (Calque › Nouveau)
-    bool activeIsBackground() const { return !doc_.layers().empty() && doc_.layers()[static_cast<size_t>(doc_.active())].background; }
+    bool activeIsBackground() const { return doc_.activeLayer() && doc_.activeLayer()->background; }
     void layerFromBackground(const QString& name, img::BlendMode mode = img::BlendMode::Normal, int opacity = 100);
     bool backgroundFromLayer(img::Rgba8 fill);
 

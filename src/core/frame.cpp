@@ -46,8 +46,10 @@ int makeFrame(Document& doc, Path outline, std::optional<ShapeStroke> stroke, st
         at = content + 1;
     } else {
         // Au-dessus du calque actif ; un calque pris dans un cadre compte pour son cadre
-        int a = doc.active();
-        if (const int fr = frameOf(doc, a); fr >= 0) a = fr;
+        // Sans calque actif, en haut de la pile (PhotoCraft)
+        int a = doc.activeOrNone();
+        if (a < 0) at = doc.layerCount();
+        if (const int fr = a < 0 ? -1 : frameOf(doc, a); fr >= 0) a = fr;
         if (a >= 0 && a < doc.layerCount()) {
             const Layer& l = layers[static_cast<size_t>(a)];
             if (l.group && l.expanded && !l.frame) {

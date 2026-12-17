@@ -205,7 +205,7 @@ bool FindReplaceDialog::findNext()
         }
         if (hit) {
             layer_ = layer, start_ = hit->first, end_ = hit->second;
-            if (session_->doc().active() != layer) session_->setActiveLayer(layer);
+            if (session_->doc().activeOrNone() != layer) session_->setActiveLayer(layer);
             status_->setText(tr("Trouvé dans « %1 ».").arg(QString::fromStdString(session_->doc().layer(layer).name)));
             return true;
         }
