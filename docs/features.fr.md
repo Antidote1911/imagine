@@ -332,6 +332,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Edition › Orthographe (dictionnaires anglais et allemand, comme PhotoCraft ; Remplacer, Tout remplacer, Tout ignorer, Ajouter à votre dictionnaire ; tous les calques ou ceux choisis, ou le texte en cours de saisie)
 - Edition › Rechercher et remplacer du texte (tous les calques ou ceux choisis, vers l'avant ou l'arrière, casse, mot entier, accents)
 - Texte › Remplacer et résoudre les polices manquantes, enregistrer et charger les styles de texte par défaut
+- Texte › Options de langue : Fonctionnalités par défaut, d'Asie orientale ou du Moyen-Orient, et le Compositeur Moyen-Orient et Asie du Sud (un choix retenu, comme dans PhotoCraft)
 - Texte › Taille de l'aperçu de la police : un exemple de chaque police dans la liste des polices
 - Une police, un corps, une couleur ou un style pour chaque plage de caractères d'un même calque
 - Corps automatique, variantes de glyphes proposées sous le caractère choisi, boîte « Taille du texte de paragraphe »

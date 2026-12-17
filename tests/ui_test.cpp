@@ -6160,6 +6160,31 @@ private slots:
         QVERIFY(!dlg.loadPreset(dir.filePath(QStringLiteral("absent.tbr"))));
     }
 
+    void languageOptions()
+    {
+        // Texte › Options de langue : un choix parmi trois et le compositeur, retenus d'une fenêtre à l'autre
+        QSettings().remove(QStringLiteral("type/languageFeatures"));
+        QSettings().remove(QStringLiteral("type/middleEasternComposer"));
+        const auto cmd = [](MainWindow& w, const char* k) { return w.command(QLatin1String("type.languageOptions.") + QLatin1String(k)); };
+        {
+            MainWindow w;
+            QVERIFY(cmd(w, "defaultFeatures")->isEnabled() && cmd(w, "defaultFeatures")->isChecked());
+            QVERIFY(!cmd(w, "eastAsianFeatures")->isChecked() && !cmd(w, "middleEasternAndSouthAsianComposer")->isChecked());
+            cmd(w, "eastAsianFeatures")->trigger();
+            QVERIFY(cmd(w, "eastAsianFeatures")->isChecked() && !cmd(w, "defaultFeatures")->isChecked());
+            cmd(w, "middleEasternAndSouthAsianComposer")->trigger();
+            QVERIFY(cmd(w, "middleEasternAndSouthAsianComposer")->isChecked());
+        }
+        {
+            MainWindow w;
+            QVERIFY(cmd(w, "eastAsianFeatures")->isChecked() && cmd(w, "middleEasternAndSouthAsianComposer")->isChecked());
+            cmd(w, "defaultFeatures")->trigger();
+            cmd(w, "middleEasternAndSouthAsianComposer")->trigger();
+        }
+        MainWindow w;
+        QVERIFY(cmd(w, "defaultFeatures")->isChecked() && !cmd(w, "middleEasternAndSouthAsianComposer")->isChecked());
+    }
+
     void fontPreviewSize()
     {
         QSettings().remove(QStringLiteral("type/fontPreview"));

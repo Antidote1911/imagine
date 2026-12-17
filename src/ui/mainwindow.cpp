@@ -2485,6 +2485,14 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
          },
                                                    false}},
         // Texte › Taille de l'aperçu de la police (réglage gardé, Moyenne par défaut)
+        // Texte › Options de langue : un choix retenu, sans autre effet (comme PhotoCraft)
+        {QStringLiteral("type.languageOptions.defaultFeatures"), {[] { QSettings().remove(QStringLiteral("type/languageFeatures")); }, false}},
+        {QStringLiteral("type.languageOptions.eastAsianFeatures"), {[] { QSettings().setValue(QStringLiteral("type/languageFeatures"), 1); }, false}},
+        {QStringLiteral("type.languageOptions.middleEasternFeatures"), {[] { QSettings().setValue(QStringLiteral("type/languageFeatures"), 2); }, false}},
+        {QStringLiteral("type.languageOptions.middleEasternAndSouthAsianComposer"), {[this] {
+             QSettings().setValue(QStringLiteral("type/middleEasternComposer"),
+                                  commands_[QStringLiteral("type.languageOptions.middleEasternAndSouthAsianComposer")]->isChecked());
+         }, false}},
         {QStringLiteral("type.fontPreviewSize.small"), {[this] { setFontPreviewSize(0); }, false}},
         {QStringLiteral("type.fontPreviewSize.medium"), {[this] { setFontPreviewSize(1); }, false}},
         {QStringLiteral("type.fontPreviewSize.large"), {[this] { setFontPreviewSize(2); }, false}},
@@ -3842,6 +3850,20 @@ void MainWindow::createMenus()
             group->addAction(a);
         }
         setFontPreviewSize(QSettings().value(QStringLiteral("type/fontPreview"), 1).toInt());
+    }
+    {
+        // Texte › Options de langue : Fonctionnalités par défaut, d'Asie orientale ou du Moyen-Orient, et le compositeur
+        auto* group = new QActionGroup(this);
+        const char* ids[] = {"type.languageOptions.defaultFeatures", "type.languageOptions.eastAsianFeatures", "type.languageOptions.middleEasternFeatures"};
+        for (const char* id : ids) {
+            QAction* a = commands_[QLatin1String(id)];
+            a->setCheckable(true);
+            group->addAction(a);
+        }
+        commands_[QLatin1String(ids[std::clamp(QSettings().value(QStringLiteral("type/languageFeatures"), 0).toInt(), 0, 2)])]->setChecked(true);
+        QAction* composer = commands_[QStringLiteral("type.languageOptions.middleEasternAndSouthAsianComposer")];
+        composer->setCheckable(true);
+        composer->setChecked(QSettings().value(QStringLiteral("type/middleEasternComposer"), false).toBool());
     }
 
     // Filtre : les modules externes en bas du menu
