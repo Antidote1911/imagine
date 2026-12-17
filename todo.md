@@ -11,7 +11,7 @@ de Qt est gardée. Le détail est dans `CLAUDE.md` ; ce qui manque encore est en
 - `[x]` fait dans Imagine, `[ ]` à faire.
 - Inventaire tiré du dépôt `storytold/photocraft` : catalogue des menus (670 commandes), liste des outils
   (71), tables de formats, `docs/gaps.md`.
-- Avancement : menus 623/689, outils 71/71.
+- Avancement : menus 626/689, outils 71/71.
 
 ## 0. La base
 
@@ -269,8 +269,10 @@ Fait :
 - [ ] Fenêtre › Disposition : les fenêtres flottantes restent dans la zone des documents (Photoshop les laisse sortir
       de la fenêtre) ; on ne glisse pas encore un onglet hors de sa barre ni d'un cadre à l'autre ; une deuxième
       vue d'un document (Nouvelle fenêtre) n'a pas de suffixe « :2 » dans son titre
-- [ ] Menus personnalisés : pas d'ensembles enregistrés, pas des menus des panneaux ; couleurs de fond proches de celles
-      de Photoshop, pas relevées
+- [ ] Menus personnalisés : pas des menus des panneaux ; couleurs de fond proches de celles de Photoshop, pas relevées ;
+      les ensembles enregistrés (fichiers .mnu du dossier menu-sets) nomment les commandes par leur identifiant d'Imagine
+      et non par les numéros de Photoshop, que PhotoCraft n'a relevés que pour une dizaine de commandes : un fichier .mnu
+      de Photoshop n'est pas lu
 - [ ] Personnaliser la barre d'outils : fichiers .tbr lus et écrits, non essayés avec Photoshop
 - [ ] Tables de correspondance des couleurs : format .CUBE seulement (3DL, CSP et Profil ICC grisés) ; seuls
       les calques de réglage visibles du niveau supérieur sont cuits, sans masques, sur une grille 8 bits (règle de
@@ -356,7 +358,9 @@ Fait :
       Disques de travail, Repères, Modules externes, Texte, Commandes améliorées) n'ont qu'une
       note. « Paramètres RAW par défaut… » reste grisé
 - [ ] Raccourcis clavier : menus de l'application et lettres des outils (menus des panneaux grisés), un seul
-      raccourci par commande, pas d'ensembles enregistrés
+      raccourci par commande ; les ensembles enregistrés (fichiers .kys du dossier shortcut-sets) nomment les commandes
+      par leur identifiant d'Imagine : un fichier .kys de Photoshop n'est pas lu (PhotoCraft le lit par la table de
+      correspondance de craft-keymap, absente ici)
 - [ ] Groupes : avec une sélection active, la transformation emporte les calques entiers (pas les seuls pixels
       sélectionnés) ; Remplir et l'échelle basée sur le contenu restent grisés sur un groupe, et un calque de texte
       parmi eux grise torsion, perspective et déformation ; glisser déplace seulement la ligne glissée, même avec
@@ -1090,7 +1094,7 @@ de Photoshop, à relire avec un vrai Photoshop français sous les yeux).
 - [x] Intégrations IA…
 - [x] Interface…
 - [x] Espace de travail…
-- [ ] Notifications…
+- [x] Notifications…
 - [x] Outils…
 - [x] Journal de l'historique…
 - [x] Gestion des fichiers…
@@ -1702,8 +1706,8 @@ de Photoshop, à relire avec un vrai Photoshop français sous les yeux).
 **Format des pixels**
 
 - [x] Format des pixels personnalisé…
-- [ ] Supprimer le format des pixels…
-- [ ] Réinitialiser les formats des pixels…
+- [x] Supprimer le format des pixels…
+- [x] Réinitialiser les formats des pixels…
 - [x] Carré
 - [x] D1/DV NTSC (0,91)
 - [x] D1/DV PAL (1,09)
@@ -2099,12 +2103,15 @@ de pixels et Aperçu de la forme gardés sans ligne de menu). Reste à porter, p
       japonaises (#18310, #18312) grisés car la langue est grisée (PhotoCraft les grise aussi hors du japonais) ; Variantes de
       justification grisée et décochée comme dans PhotoCraft (#18313) ; le voile du masque mêle la transparence sur du blanc
       (PhotoCraft prend l'image affichée, damier compris)
-- [ ] Interface : page Notifications et info-bulles riches (#17389, #17390) ; barres des tâches (sélection, masque, calque
+- [ ] Interface : barres des tâches (sélection, masque, calque
       de remplissage dégradé, transformation manuelle #16756) ; Tab Group en tête des menus de panneau (#19814, attend le
       bouton du menu des panneaux, section 0) ; Fenêtre › Disposition : cadres déjà séparés gardés (#19780), ordre de
       Mosaïque (#16887), fenêtres de #19909 ; Planche contact II (cm, tailles, modes) ; Processeur d'images : TIFF à calques
-      (Imagine n'écrit pas de TIFF à calques) ; Supprimer et Réinitialiser les formats des pixels ; ensembles de menus
-      enregistrés (#14450). Fait : limites du calque au survol, trait de 1 px sur les pixels du bord, ligne du panneau
+      (Imagine n'écrit pas de TIFF à calques). Fait : page Notifications des Préférences (info-bulles, alertes
+      système, mode silencieux), info-bulles enrichies de la barre d'outils, cartes avec le nom, la lettre et ce que fait
+      l'outil (#17388, #17389, #17390) ; ensembles de menus et de raccourcis clavier
+      enregistrés, Enregistrer, Nouveau et Supprimer, question avant de changer d'ensemble (#14450, #14326) ; Supprimer et
+      Réinitialiser les formats des pixels ; limites du calque au survol, trait de 1 px sur les pixels du bord, ligne du panneau
       Calques teintée, groupe de préférences Couleur de ligne, Largeur, Couleur du panneau (#18994) ; menu du clic droit
       de la transformation manuelle dans les groupes mesurés, Échelle basée sur le contenu, Déformation de la marionnette,
       Faire pivoter l'objet, Convertir le point d'ancrage et Afficher/masquer les repères grisés, menu du placement

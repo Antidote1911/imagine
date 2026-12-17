@@ -4,7 +4,10 @@
 #pragma once
 
 #include <QString>
+#include <QStringList>
 
+#include <functional>
+#include <map>
 #include <optional>
 #include <vector>
 
@@ -29,3 +32,16 @@ QString shortcutsSummary(const std::vector<ShortcutEntry>& entries);
 // Renvoie les entrées avec leurs nouveaux raccourcis, ou rien si l'utilisateur annule.
 // tab : 0 « Raccourcis clavier », 1 « Menus »
 std::optional<std::vector<ShortcutEntry>> askShortcuts(QWidget* parent, std::vector<ShortcutEntry> entries, int tab = 0);
+
+// Ensembles nommés (PhotoCraft #14450 pour les menus, #14326 pour les raccourcis clavier) : une copie nommée des
+// réglages, gardée dans un fichier du dossier des réglages (menu-sets/*.mnu, shortcut-sets/*.kys) dont le nom est
+// celui de l'ensemble. Chaque ligne nomme une commande changée et ses attributs (menus : visible, color ; raccourcis :
+// keys). L'ensemble en usage est dans les réglages (menus/set, keyboard/set ; vide : « Imagine par défaut »).
+using SetRows = std::map<QString, std::map<QString, QString>>;
+QString menuSetsFolder();
+QString shortcutSetsFolder();
+QString menuSetsDefaultsName(); // « Imagine par défaut »
+bool writeSetFile(const QString& path, const QString& root, const SetRows& rows);
+std::optional<SetRows> readSetFile(const QString& path, const QString& root); // rien : illisible ou mal formé
+// Le chemin d'un nouvel ensemble ; par défaut la boîte Enregistrer du système (les tests la remplacent). Vide : annulé.
+inline std::function<QString(QWidget* parent, const QString& suggested)> askSetFile;

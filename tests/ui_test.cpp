@@ -4498,7 +4498,52 @@ private slots:
         saved()->trigger();
         QCOMPARE(c->pixelAspect(), 1.25);
         QVERIFY(saved()->isChecked());
+        // Supprimer… : Pixels carrés grisé, le premier autre choisi ; un préréglage quitte le sous-menu
+        QAction* del = w.command(QStringLiteral("view.pixelAspectRatio.delete"));
+        QAction* ntsc = w.command(QStringLiteral("view.pixelAspectRatio.d1DvNtsc"));
+        QVERIFY(del->isEnabled());
+        QTimer::singleShot(0, [&] {
+            auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dlg && dlg->objectName() == QStringLiteral("deletePixelAspectDialog"));
+            auto* preset = dlg->findChild<QComboBox*>(QStringLiteral("pixelAspectPreset"));
+            QCOMPARE(preset->currentData().toString(), QStringLiteral("view.pixelAspectRatio.d1DvNtsc"));
+            QVERIFY(!qobject_cast<QStandardItemModel*>(preset->model())->item(0)->isEnabled());
+            QCOMPARE(preset->count(), 9);
+            dlg->accept();
+        });
+        del->trigger();
+        QVERIFY(!ntsc->isVisible());
+        QCOMPARE(c->pixelAspect(), 1.25); // le document ne change pas
+        // Puis le format enregistré
+        QTimer::singleShot(0, [&] {
+            auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dlg);
+            auto* preset = dlg->findChild<QComboBox*>(QStringLiteral("pixelAspectPreset"));
+            preset->setCurrentIndex(preset->count() - 1);
+            dlg->accept();
+        });
+        del->trigger();
+        QVERIFY(!saved());
+        // Réinitialiser… avec Ajouter : les préréglages reviennent, un format enregistré égal à un préréglage part
+        QSettings().setValue(QStringLiteral("view/pixelAspects"), QVariantMap{{QStringLiteral("Double"), 2.0}, {QStringLiteral("Mien"), 1.7}});
+        const auto answer = [&](const QString& button) {
+            QTimer::singleShot(0, [button] {
+                auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+                QVERIFY(box && box->objectName() == QStringLiteral("resetPixelAspectBox"));
+                for (QAbstractButton* b : box->buttons())
+                    if (b->text() == button) b->click();
+            });
+        };
+        answer(QStringLiteral("Ajouter"));
+        w.command(QStringLiteral("view.pixelAspectRatio.reset"))->trigger();
+        QVERIFY(ntsc->isVisible());
+        QCOMPARE(QSettings().value(QStringLiteral("view/pixelAspects")).toMap().keys(), QStringList{QStringLiteral("Mien")});
+        // OK : la liste d'usine seule
+        answer(QStringLiteral("OK"));
+        w.command(QStringLiteral("view.pixelAspectRatio.reset"))->trigger();
+        QVERIFY(!QSettings().contains(QStringLiteral("view/pixelAspects")));
         QSettings().remove(QStringLiteral("view/pixelAspects"));
+        QSettings().remove(QStringLiteral("view/pixelAspectsDeleted"));
     }
 
     void textAntialiasModes()
@@ -6143,6 +6188,127 @@ private slots:
         QSettings().remove(QStringLiteral("menus"));
         w.applyMenuCustomization();
         QVERIFY(duplicate->isVisible());
+
+        // Ensembles de menus (PhotoCraft #14450) : Nouveau enregistre les menus sous un nom (fichier .mnu à l'OK)
+        QDir(menuSetsFolder()).removeRecursively();
+        askSetFile = [](QWidget*, const QString& suggested) {
+            [&] { QVERIFY(suggested.endsWith(QStringLiteral("Imagine par défaut copie.mnu"))); }();
+            return QDir(menuSetsFolder()).filePath(QStringLiteral("Masqué.mnu"));
+        };
+        const auto itemOf = [](QTreeWidget* tree, const QString& label) -> QTreeWidgetItem* {
+            for (QTreeWidgetItemIterator it(tree); *it; ++it)
+                if ((*it)->text(0) == label && (*it)->parent() && (*it)->parent()->text(0) == QStringLiteral("Image")) return *it;
+            return nullptr;
+        };
+        const auto dialog = [&](const std::function<void(QDialog*, QTreeWidget*, QComboBox*)>& fn) {
+            QTimer::singleShot(0, [&] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                fn(dlg, dlg->findChild<QTreeWidget*>(QStringLiteral("menusTree")), dlg->findChild<QComboBox*>(QStringLiteral("menuSet")));
+                dlg->accept();
+            });
+            w.command(QStringLiteral("edit.menus"))->trigger();
+        };
+        dialog([&](QDialog* dlg, QTreeWidget* tree, QComboBox* set) {
+            QCOMPARE(set->currentText(), QStringLiteral("Imagine par défaut"));
+            QVERIFY(!dlg->findChild<QToolButton*>(QStringLiteral("menuSetSave"))->isEnabled());
+            QVERIFY(!dlg->findChild<QToolButton*>(QStringLiteral("menuSetDelete"))->isEnabled());
+            itemOf(tree, QStringLiteral("Dupliquer…"))->setCheckState(1, Qt::Unchecked);
+            QCOMPARE(set->currentText(), QStringLiteral("Imagine par défaut (modifié)"));
+            QVERIFY(dlg->findChild<QToolButton*>(QStringLiteral("menuSetSave"))->isEnabled());
+            dlg->findChild<QToolButton*>(QStringLiteral("menuSetNew"))->click();
+            QCOMPARE(set->currentText(), QStringLiteral("Masqué"));
+            QVERIFY(!QFile::exists(QDir(menuSetsFolder()).filePath(QStringLiteral("Masqué.mnu")))); // écrit à l'OK
+        });
+        QVERIFY(QFile::exists(QDir(menuSetsFolder()).filePath(QStringLiteral("Masqué.mnu"))));
+        QCOMPARE(QSettings().value(QStringLiteral("menus/set")).toString(), QStringLiteral("Masqué"));
+        const auto rows = readSetFile(QDir(menuSetsFolder()).filePath(QStringLiteral("Masqué.mnu")), QStringLiteral("imagine-menu-settings"));
+        QVERIFY(rows && rows->size() == 1 && rows->at(QStringLiteral("image.duplicate")).at(QStringLiteral("visible")) == QStringLiteral("false"));
+        QVERIFY(!duplicate->isVisible());
+        // Passer à l'ensemble par défaut avec des changements : la question ; Non perd les changements
+        dialog([&](QDialog*, QTreeWidget* tree, QComboBox* set) {
+            QCOMPARE(set->currentText(), QStringLiteral("Masqué"));
+            itemOf(tree, QStringLiteral("Taille de l'image…"))->setCheckState(1, Qt::Unchecked);
+            QCOMPARE(set->currentText(), QStringLiteral("Masqué (modifié)"));
+            QTimer::singleShot(0, [] {
+                auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+                QVERIFY(box && box->objectName() == QStringLiteral("setSwitchBox"));
+                box->button(QMessageBox::No)->click();
+            });
+            emit set->activated(0);
+            QCOMPARE(set->currentIndex(), 0);
+            QCOMPARE(itemOf(tree, QStringLiteral("Dupliquer…"))->checkState(1), Qt::Checked);
+        });
+        QVERIFY(duplicate->isVisible());
+        QVERIFY(!QSettings().contains(QStringLiteral("menus/set")));
+        // Reprendre l'ensemble (sans changement : sans question), puis le supprimer : il part à l'OK
+        dialog([&](QDialog* dlg, QTreeWidget* tree, QComboBox* set) {
+            emit set->activated(1);
+            QCOMPARE(set->currentText(), QStringLiteral("Masqué"));
+            QCOMPARE(itemOf(tree, QStringLiteral("Dupliquer…"))->checkState(1), Qt::Unchecked);
+            QTimer::singleShot(0, [] {
+                auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+                QVERIFY(box && box->objectName() == QStringLiteral("setDeleteBox"));
+                box->button(QMessageBox::Yes)->click();
+            });
+            dlg->findChild<QToolButton*>(QStringLiteral("menuSetDelete"))->click();
+            QCOMPARE(set->count(), 1);
+            QCOMPARE(set->currentText(), QStringLiteral("Imagine par défaut (modifié)"));
+        });
+        QVERIFY(!QFile::exists(QDir(menuSetsFolder()).filePath(QStringLiteral("Masqué.mnu"))));
+        askSetFile = nullptr;
+        QSettings().remove(QStringLiteral("menus"));
+        w.applyMenuCustomization();
+    }
+
+    // Ensembles de raccourcis clavier (PhotoCraft #14326) : Nouveau, fichier .kys à l'OK, retour à l'ensemble par défaut
+    void shortcutSets()
+    {
+        QDir(shortcutSetsFolder()).removeRecursively();
+        QSettings().remove(QStringLiteral("keyboard"));
+        MainWindow w;
+        w.show();
+        QAction* duplicate = w.command(QStringLiteral("image.duplicate"));
+        const QString before = duplicate->shortcut().toString();
+        askSetFile = [](QWidget*, const QString& suggested) {
+            [&] { QVERIFY(suggested.endsWith(QStringLiteral("Imagine par défaut copie.kys"))); }();
+            return QDir(shortcutSetsFolder()).filePath(QStringLiteral("Mes touches.kys"));
+        };
+        const auto item = [](QTreeWidget* tree, const QString& label) -> QTreeWidgetItem* {
+            for (QTreeWidgetItemIterator it(tree); *it; ++it)
+                if ((*it)->text(0) == label && (*it)->parent() && (*it)->parent()->text(0) == QStringLiteral("Image")) return *it;
+            return nullptr;
+        };
+        const auto dialog = [&](const std::function<void(QDialog*, QTreeWidget*, QComboBox*)>& fn) {
+            QTimer::singleShot(0, [&] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                fn(dlg, dlg->findChild<QTreeWidget*>(QStringLiteral("shortcutsTree")), dlg->findChild<QComboBox*>(QStringLiteral("shortcutSet")));
+                dlg->accept();
+            });
+            w.command(QStringLiteral("edit.keyboardShortcuts"))->trigger();
+        };
+        dialog([&](QDialog* dlg, QTreeWidget* tree, QComboBox* set) {
+            QCOMPARE(set->currentText(), QStringLiteral("Imagine par défaut"));
+            item(tree, QStringLiteral("Dupliquer…"))->setText(1, QKeySequence(QStringLiteral("Ctrl+F7")).toString(QKeySequence::NativeText));
+            QCOMPARE(set->currentText(), QStringLiteral("Imagine par défaut (modifié)"));
+            dlg->findChild<QToolButton*>(QStringLiteral("shortcutSetNew"))->click();
+            QCOMPARE(set->currentText(), QStringLiteral("Mes touches"));
+        });
+        QCOMPARE(duplicate->shortcut(), QKeySequence(QStringLiteral("Ctrl+F7")));
+        const auto rows = readSetFile(QDir(shortcutSetsFolder()).filePath(QStringLiteral("Mes touches.kys")), QStringLiteral("imagine-keyboard-shortcuts"));
+        QVERIFY(rows && rows->at(QStringLiteral("image.duplicate")).at(QStringLiteral("keys")) == QStringLiteral("Ctrl+F7"));
+        QCOMPARE(QSettings().value(QStringLiteral("keyboard/set")).toString(), QStringLiteral("Mes touches"));
+        // L'ensemble par défaut, sans modification : sans question, les raccourcis d'origine reviennent
+        dialog([&](QDialog*, QTreeWidget* tree, QComboBox* set) {
+            QCOMPARE(set->currentText(), QStringLiteral("Mes touches"));
+            emit set->activated(0);
+            QCOMPARE(item(tree, QStringLiteral("Dupliquer…"))->text(1), QKeySequence(before).toString(QKeySequence::NativeText));
+        });
+        QCOMPARE(duplicate->shortcut().toString(), before);
+        QVERIFY(!QSettings().contains(QStringLiteral("keyboard/set")));
+        askSetFile = nullptr;
+        QDir(shortcutSetsFolder()).removeRecursively();
     }
 
     void customizeToolbar()
@@ -13528,6 +13694,32 @@ private slots:
             dlg->accept();
         });
         QVERIFY(askPreferences(nullptr, hover, 0));
+        // Notifications (PhotoCraft #17388 à #17390) : entre Espace de travail et Outils ; le mode silencieux grise et
+        // décoche les info-bulles enrichies, dont le réglage revient quand il s'éteint
+        const QStringList pages = preferencePageIds();
+        QCOMPARE(pages.indexOf(QStringLiteral("edit.preferences.notifications")), pages.indexOf(QStringLiteral("edit.preferences.workspace")) + 1);
+        Preferences notes;
+        QVERIFY(notes.richTooltipsOn());
+        QTimer::singleShot(0, this, [] {
+            auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dlg);
+            auto* quiet = dlg->findChild<QCheckBox*>(QStringLiteral("prefsQuietMode"));
+            auto* rich = dlg->findChild<QCheckBox*>(QStringLiteral("prefsRichTooltips"));
+            QVERIFY(rich->isChecked() && rich->isEnabled());
+            quiet->setChecked(true);
+            QVERIFY(!rich->isChecked() && !rich->isEnabled());
+            quiet->setChecked(false);
+            QVERIFY(rich->isChecked() && rich->isEnabled());
+            quiet->setChecked(true);
+            dlg->accept();
+        });
+        QVERIFY(askPreferences(nullptr, notes, int(pages.indexOf(QStringLiteral("edit.preferences.notifications")))));
+        QVERIFY(notes.quietMode && notes.richTooltips && !notes.richTooltipsOn());
+        // Les cartes d'outil : nom, lettre, ce que fait l'outil ; sans elles, « Outil Pinceau (B) »
+        QVERIFY(ToolBox::toolTip(Tool::Brush).contains(QStringLiteral("Peint dans la couleur de premier plan")));
+        ToolBox::richTooltips = false;
+        QCOMPARE(ToolBox::toolTip(Tool::Brush), QStringLiteral("Outil Pinceau (B)"));
+        ToolBox::richTooltips = true;
         QCOMPARE(hover.hoverLineColor, QColor(0xff, 0x4a, 0x4a));
         QCOMPARE(hover.hoverPanelColor, QColor(0xff, 0xff, 0x4a));
         QCOMPARE(hover.hoverLineWidth, 3.0);

@@ -71,6 +71,10 @@ struct Preferences {
     bool showSliceNumbers = true;
     // Limites du calque au survol (PhotoCraft #18994) : couleur du contour, largeur enregistrée (0,5 à 3 px ; le contour
     // est toujours tracé sur 1 px) et couleur de la ligne survolée du panneau Calques
+    // Notifications (PhotoCraft #17389, #17390) : le mode silencieux éteint les info-bulles enrichies sans changer leur réglage
+    bool quietMode = false;
+    bool richTooltips = true;
+    bool richTooltipsOn() const { return richTooltips && !quietMode; }
     QColor hoverLineColor{74, 132, 255};
     double hoverLineWidth = 1;
     QColor hoverPanelColor{74, 132, 255};
