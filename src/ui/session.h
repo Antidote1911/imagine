@@ -407,6 +407,7 @@ public:
     void fitArtboards(const QString& label);
     // Ajuste un cadre et son image (how), ou donne au cadre le rectangle r ; le refus, ou vide
     QString fitFrame(int frame, img::FrameFit how);
+    void setFrameStroke(int frame, std::optional<img::ShapeStroke> stroke); // un état « Définir le contour du cadre »
     QString setFrameRect(int frame, std::array<double, 4> r);
     int makeFrame(const img::Path& outline, std::optional<img::ShapeStroke> stroke, const QString& name, int content);
     // Abandonne ce qui n'a pas été gardé dans l'historique (calque de remplissage annulé)
