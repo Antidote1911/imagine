@@ -86,6 +86,7 @@ Edit	Cut		edit.cut
 Edit	Copy		edit.copy
 Edit	Copy Merged	Ctrl+Shift+C	edit.copyMerged
 Edit	Paste		edit.paste
+Edit/Paste Special	Paste without Formatting		edit.pasteSpecial.pasteWithoutFormatting
 Edit/Paste Special	Paste in Place	Ctrl+Shift+V	edit.pasteSpecial.pasteInPlace
 Edit/Paste Special	Paste Into	Ctrl+Alt+Shift+V	edit.pasteSpecial.pasteInto
 Edit/Paste Special	Paste Outside		edit.pasteSpecial.pasteOutside
@@ -154,6 +155,7 @@ Edit/Preferences	---		---
 Edit/Preferences	AI Integrations…		edit.preferences.integrations
 Edit/Preferences	Interface…		edit.preferences.interface
 Edit/Preferences	Workspace…		edit.preferences.workspace
+Edit/Preferences	Notifications…		edit.preferences.notifications
 Edit/Preferences	Tools…		edit.preferences.tools
 Edit/Preferences	History Log…		edit.preferences.historyLog
 Edit/Preferences	File Handling…		edit.preferences.fileHandling
@@ -303,22 +305,27 @@ Layer/New Fill Layer	Solid Color…		layer.newFillLayer.solidColor
 Layer/New Fill Layer	Gradient…		layer.newFillLayer.gradient
 Layer/New Fill Layer	Pattern…		layer.newFillLayer.pattern
 Layer/New Adjustment Layer	Brightness/Contrast…		layer.newAdjustmentLayer.brightnessContrast
+Layer/New Adjustment Layer	Color and vibrance…		layer.newAdjustmentLayer.vibrance
+Layer/New Adjustment Layer	Clarity and dehaze…		layer.newAdjustmentLayer.clarityDehaze
+Layer/New Adjustment Layer	Grain…		layer.newAdjustmentLayer.grain
+Layer/New Adjustment Layer	---		---
 Layer/New Adjustment Layer	Levels…		layer.newAdjustmentLayer.levels
 Layer/New Adjustment Layer	Curves…		layer.newAdjustmentLayer.curves
 Layer/New Adjustment Layer	Exposure…		layer.newAdjustmentLayer.exposure
-Layer/New Adjustment Layer	Vibrance…		layer.newAdjustmentLayer.vibrance
+Layer/New Adjustment Layer	---		---
 Layer/New Adjustment Layer	Hue/Saturation…		layer.newAdjustmentLayer.hueSaturation
 Layer/New Adjustment Layer	Color Balance…		layer.newAdjustmentLayer.colorBalance
 Layer/New Adjustment Layer	Black & White…		layer.newAdjustmentLayer.blackWhite
 Layer/New Adjustment Layer	Photo Filter…		layer.newAdjustmentLayer.photoFilter
 Layer/New Adjustment Layer	Channel Mixer…		layer.newAdjustmentLayer.channelMixer
 Layer/New Adjustment Layer	Color Lookup…		layer.newAdjustmentLayer.colorLookup
+Layer/New Adjustment Layer	Selective Color…		layer.newAdjustmentLayer.selectiveColor
 Layer/New Adjustment Layer	---		---
 Layer/New Adjustment Layer	Invert…		layer.newAdjustmentLayer.invert
 Layer/New Adjustment Layer	Posterize…		layer.newAdjustmentLayer.posterize
 Layer/New Adjustment Layer	Threshold…		layer.newAdjustmentLayer.threshold
 Layer/New Adjustment Layer	Gradient Map…		layer.newAdjustmentLayer.gradientMap
-Layer/New Adjustment Layer	Selective Color…		layer.newAdjustmentLayer.selectiveColor
+Layer	AI Blend into Scene		layer.blendIntoScene
 Layer	Layer Content Options…		layer.layerContentOptions
 Layer	---		---
 Layer/Layer Mask	Reveal All		layer.layerMask.revealAll
@@ -376,7 +383,6 @@ Layer/Smart Objects/Stack Mode	Skewness		layer.smartObjects.stackMode.skewness
 Layer/Smart Objects/Stack Mode	Standard Deviation		layer.smartObjects.stackMode.standardDeviation
 Layer/Smart Objects/Stack Mode	Summation		layer.smartObjects.stackMode.summation
 Layer/Smart Objects/Stack Mode	Variance		layer.smartObjects.stackMode.variance
-Layer/Smart Objects	---		---
 Layer/Smart Objects	Rasterize		layer.smartObjects.rasterize
 Layer/Video Layers	New Blank Video Layer		layer.videoLayers.newBlankVideoLayer
 Layer/Video Layers	New Video Layer from File…		layer.videoLayers.newVideoLayerFromFile
@@ -422,6 +428,7 @@ Layer/Combine Shapes	Unite Shapes		layer.combineShapes.unite
 Layer/Combine Shapes	Subtract Front Shape		layer.combineShapes.subtractFrontShape
 Layer/Combine Shapes	Unite Shapes at Overlap		layer.combineShapes.intersectShapeAreas
 Layer/Combine Shapes	Subtract Shapes at Overlap		layer.combineShapes.excludeOverlappingShapes
+Layer	---		---
 Layer/Align	Top Edges		layer.align.topEdges
 Layer/Align	Vertical Centers		layer.align.verticalCenters
 Layer/Align	Bottom Edges		layer.align.bottomEdges
@@ -480,6 +487,14 @@ Type/OpenType	Titling Alternates		type.openType.titlingAlternates
 Type/OpenType	Ornaments		type.openType.ornaments
 Type/OpenType	Ordinals		type.openType.ordinals
 Type/OpenType	Fractions		type.openType.fractions
+Type/OpenType	Justification Alternates		type.openType.justificationAlternates
+Type/OpenType	Proportional Metrics		type.openType.proportionalMetrics
+Type/OpenType	Kana		type.openType.kana
+Type/OpenType	Roman Italics		type.openType.romanItalics
+Type/OpenType	---		---
+Type/OpenType	Japanese 78		type.openType.japanese78
+Type/OpenType	Japanese Expert		type.openType.japaneseExpert
+Type/OpenType	Japanese Traditional		type.openType.japaneseTraditional
 Type/OpenType/Numerals	Default		type.openType.numerals.default
 Type/OpenType/Numerals	Lining		type.openType.numerals.lining
 Type/OpenType/Numerals	Oldstyle		type.openType.numerals.oldstyle
@@ -514,10 +529,9 @@ Type	Create Work Path		type.createWorkPath
 Type	Convert to Shape		type.convertToShape
 Type	---		---
 Type	Rasterize Type Layer		type.rasterizeTypeLayer
-Type	---		---
-Type	Convert to Paragraph Text		type.convertToParagraphText
-Type	Convert to Point Text		type.convertToPointText
+Type	Convert Point and Paragraph Text		type.convertTextShape
 Type	Warp Text…		type.warpText
+Type	Match Font…		type.matchFont
 Type	---		---
 Type/Font Preview Size	Small		type.fontPreviewSize.small
 Type/Font Preview Size	Medium		type.fontPreviewSize.medium
@@ -532,8 +546,7 @@ Type/Language Options	---		---
 Type/Language Options	Middle Eastern & South Asian Composer		type.languageOptions.middleEasternAndSouthAsianComposer
 Type	---		---
 Type	Update All Text Layers		type.updateAllTextLayers
-Type	Replace All Missing Fonts		type.replaceAllMissingFonts
-Type	Resolve Missing Fonts…		type.resolveMissingFonts
+Type	Manage Missing Fonts		type.resolveMissingFonts
 Type	---		---
 Type	Paste Lorem Ipsum		type.pasteLoremIpsum
 Type	---		---
@@ -669,6 +682,8 @@ View	Proof Colors	Ctrl+Y	view.proofColors
 View	Gamut Warning	Ctrl+Shift+Y	view.gamutWarning
 View	---		---
 View/Pixel Aspect Ratio	Custom Pixel Aspect Ratio…		view.pixelAspectRatio.custom
+View/Pixel Aspect Ratio	Delete Pixel Aspect Ratio…		view.pixelAspectRatio.delete
+View/Pixel Aspect Ratio	Reset Pixel Aspect Ratios…		view.pixelAspectRatio.reset
 View/Pixel Aspect Ratio	---		---
 View/Pixel Aspect Ratio	Square		view.pixelAspectRatio.square
 View/Pixel Aspect Ratio	D1/DV NTSC (0.91)		view.pixelAspectRatio.d1DvNtsc
@@ -710,12 +725,14 @@ View/Show	Count		view.show.count
 View/Show	Smart Guides		view.show.smartGuides
 View/Show	Slices		view.show.slices
 View/Show	Notes		view.show.notes
-View/Show	Pixel Grid		view.show.pixelGrid
-View/Show	Brush Preview		view.show.brushPreview
+View/Show	Pattern Preview Tile Bounds		view.show.patternPreviewTileBounds
+View/Show	---		---
 View/Show	Mesh		view.show.mesh
 View/Show	Edit Pins		view.show.editPins
 View/Show	---		---
 View/Show	All		view.show.all
+View/Show	None		view.show.none
+View/Show	---		---
 View/Show	Show Extras Options…		view.show.showExtrasOptions
 View	---		---
 View	Rulers	Ctrl+R	view.rulers
@@ -818,3 +835,9 @@ Window	---		---
 Window	Options		window.panel.options
 Window	Tools		window.panel.tools
 Window	Contextual Task Bar		window.panel.contextualTaskBar
+# Commandes de PhotoCraft sans ligne de menu (chemin précédé de « - ») : raccourcis, recherche exclue
+-View/Show	Pixel Grid		view.show.pixelGrid
+-View/Show	Brush Preview		view.show.brushPreview
+-Type	Convert to Paragraph Text		type.convertToParagraphText
+-Type	Convert to Point Text		type.convertToPointText
+-Type	Replace All Missing Fonts		type.replaceAllMissingFonts

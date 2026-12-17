@@ -4201,14 +4201,24 @@ static void testFilters()
     img::gaussianBlur(soft, 90, 3, 80);
     img::highPass(wide, 90, 3, 80);
     for (size_t i = 0; i < wide.size(); i += 4) CHECK(std::abs(wide[i] - std::clamp(0.5f + hard[i] - soft[i], 0.0f, 1.0f)) < 1e-4f);
-    // Maximum : un point blanc devient un carré de 3 × 3 (Équerrage) ou une croix (Arrondi, rayon 1)
+    // Maximum : un point blanc devient un carré de 3 × 3 (Équerrage)
     FloatImage mx = flat(7, 7, 0, 0, 0);
     mx[(3 * 7 + 3) * 4] = 1;
-    FloatImage mr = mx;
     img::minMax(mx, 7, 7, 1, true, false);
     CHECK(mx[(2 * 7 + 2) * 4] == 1 && mx[(4 * 7 + 4) * 4] == 1 && mx[(1 * 7 + 3) * 4] == 0);
-    img::minMax(mr, 7, 7, 1, true, true);
-    CHECK(mr[(2 * 7 + 3) * 4] == 1 && mr[(2 * 7 + 2) * 4] == 0);
+    // Arrondi : disque de rayon r + 0,5, demi-largeurs mesurées sur Photoshop par ligne dy = 0, 1… (PhotoCraft #15156)
+    const std::pair<float, std::vector<int>> discs[] = {{1.0f, {1, 1}}, {2.0f, {2, 2, 1}}, {3.0f, {3, 3, 2, 1}}, {5.0f, {5, 5, 5, 4, 3, 2}}, {5.9f, {5, 5, 5, 4, 3, 2}}};
+    for (const auto& [radius, rows] : discs) {
+        FloatImage mr = flat(41, 31, 1, 1, 1);
+        mr[(15 * 41 + 20) * 4] = 0;
+        img::minMax(mr, 41, 31, radius, false, true);
+        for (int dy = -static_cast<int>(rows.size()); dy <= static_cast<int>(rows.size()); ++dy) {
+            int half = -1;
+            while (half < 19 && mr[(static_cast<size_t>(15 + dy) * 41 + 20 + half + 1) * 4] < 0.5f) ++half;
+            const size_t k = static_cast<size_t>(std::abs(dy));
+            CHECK(half == (k < rows.size() ? rows[k] : -1));
+        }
+    }
     // Minimum : le point disparaît
     FloatImage mn = flat(7, 7, 0, 0, 0);
     mn[(3 * 7 + 3) * 4] = 1;
@@ -4599,6 +4609,31 @@ static void testRetouch()
         CHECK(img::redEye(streak, {0, 0, 400, 400}, 200, 200, 50, 50).empty());
         // Un rectangle qui ne contient pas de rouge ne fait rien
         CHECK(img::redEye(big, {0, 0, 400, 200}, 0, 0, 100, 50, {}, false, {10, 10, 60, 60}).empty());
+        // Pupille sous une paupière de peau rosée éclairée au flash (PhotoCraft #25049) : la peau passe le test du rouge, la
+        // pupille qui la touche est corrigée et la peau reste, même une plaque plus rouge juste au-dessus
+        for (const bool patch : {false, true}) {
+            const img::Rgba8 skin{225, 160, 150, 255}, red{210, 40, 40, 255};
+            img::Layer eye;
+            eye.pixels.fillRect({0, 0, 800, 600}, skin);
+            if (patch) eye.pixels.fillRect({194, 138, 12, 4}, {225, 150, 140, 255});
+            for (int y = 142; y < 300; ++y)
+                for (int x = 0; x < 400; ++x) {
+                    const double d = std::hypot(x + 0.5 - 200, y + 0.5 - 150);
+                    if (d < 40) eye.pixels.fillRect({x, y, 1, 1}, d < 16 ? red : d < 30 ? img::Rgba8{110, 75, 50, 255} : img::Rgba8{235, 235, 230, 255});
+                }
+            const img::Layer before = eye;
+            CHECK(!img::redEye(eye, {0, 0, 800, 600}, 200, 150, 50, 50).empty());
+            bool same = true, dark = true;
+            for (int y = 100; y < 200; ++y)
+                for (int x = 150; x < 250; ++x) {
+                    const img::Rgba8 b0 = before.pixels.pixel(x, y), a0 = eye.pixels.pixel(x, y);
+                    const bool wasRed = b0.r == 210 && b0.g == 40;
+                    if (wasRed) dark = dark && a0.r < 210 && a0.r == a0.g;
+                    else same = same && a0.r == b0.r && a0.g == b0.g && a0.b == b0.b;
+                }
+            CHECK(dark && same);
+            CHECK(img::redEye(eye, {0, 0, 800, 600}, 200, 150, 50, 50).empty()); // plus de rouge : rien au second clic
+        }
     }
     {
         // Densité − : plafonnée par l'exposition, sans cumul dans un même trait

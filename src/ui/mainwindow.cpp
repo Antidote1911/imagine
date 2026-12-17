@@ -240,8 +240,10 @@ constexpr int kLayoutVersion = 14; // à augmenter quand les panneaux changent :
 // Arborescence des menus de Photoshop, en français et en anglais (tools/gen_menus.py).
 struct MenuEntry {
     const char *pathFr, *labelFr, *shortcut, *id, *pathEn, *labelEn;
-    // Chemin et libellé dans la langue de l'interface
-    QString path() const { return QString::fromUtf8(i18n::english() ? pathEn : pathFr); }
+    // Commande sans ligne de menu (chemin précédé de « - ») : raccourcis seulement, comme dans PhotoCraft
+    bool hidden() const { return pathEn[0] == '-'; }
+    // Chemin (sans la marque « - ») et libellé dans la langue de l'interface
+    QString path() const { return QString::fromUtf8((i18n::english() ? pathEn : pathFr) + (hidden() ? 1 : 0)); }
     const char* label() const { return i18n::english() ? labelEn : labelFr; }
 };
 const MenuEntry kMenus[] = {
@@ -1502,6 +1504,12 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
                                     "view.show.notes", "view.show.targetPath", "view.show.artboardNames"})
                  commands_[QLatin1String(id)]->setChecked(true);
          }}},
+        {QStringLiteral("view.show.none"), {[this] {
+             // Afficher › Aucun : tous les extras masqués, grille et repères compris (PhotoCraft #18527)
+             for (const MenuEntry& m : kMenus)
+                 if (QLatin1String(m.pathEn).endsWith(QLatin1String("View/Show")))
+                     if (QAction* a = commands_.value(QLatin1String(m.id)); a && a->isCheckable()) a->setChecked(false);
+         }}},
         {QStringLiteral("view.show.showExtrasOptions"), {[this] {
              // Les extras que montre Affichage › Extras (liste de PhotoCraft) ; ceux pas encore faits restent grisés
              static const std::pair<const char*, const char*> items[] = {
@@ -2406,6 +2414,10 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
     for (int k = 0; k < pages.size(); ++k) h.insert(pages[k], {[this, k] { openPreferences(k); }, false});
     h.insert(QStringLiteral("edit.keyboardShortcuts"), {[this] { editShortcuts(); }, false});
     h.insert(QStringLiteral("edit.menus"), {[this] { editShortcuts(1); }, false});
+    // Texte › Convertir le texte de point et de paragraphe : une seule entrée, dont le libellé suit le calque actif (PhotoCraft #18338)
+    h.insert(QStringLiteral("type.convertTextShape"), {[this] {
+                 commands_[QLatin1String(convertToParagraph_ ? "type.convertToParagraphText" : "type.convertToPointText")]->trigger();
+             }, false});
     // Texte › Remplacer toutes les polices manquantes : par la police par défaut (règle de PhotoCraft)
     h.insert(QStringLiteral("type.replaceAllMissingFonts"), {[this] {
                  const QString fallback = defaultFontFamily();
@@ -3435,7 +3447,7 @@ void MainWindow::createMenus()
     };
 
     for (const MenuEntry& e : kMenus) {
-        QMenu* menu = menuFor(e.path());
+        QMenu* menu = e.hidden() ? nullptr : menuFor(e.path());
         if (qstrcmp(e.label(), "---") == 0) {
             menu->addSeparator();
             continue;
@@ -3443,6 +3455,7 @@ void MainWindow::createMenus()
         const QString id = QLatin1String(e.id), label = QString::fromUtf8(e.label());
         // Une commande présente dans deux menus (Raccourcis clavier…) est la même action
         if (QAction* twice = commands_.value(id)) {
+            if (!menu) continue;
             if (labels_.value(id) == label) menu->addAction(twice);
             else connect(menu->addAction(label), &QAction::triggered, twice, &QAction::trigger); // autre libellé, sans raccourci (PhotoCraft)
             continue;
@@ -3454,13 +3467,15 @@ void MainWindow::createMenus()
         const QString keys = saved.contains(id) ? saved.value(id).toString() : defaults;
         if (QAction* panel = panels.value(id)) {
             panel->setText(label);
-            menu->addAction(panel);
+            if (menu) menu->addAction(panel);
+            else addAction(panel); // sans ligne de menu
             commands_.insert(id, panel);
             done_.insert(id);
             setCommandKeys(id, keys);
             continue;
         }
-        QAction* a = menu->addAction(label);
+        QAction* a = menu ? menu->addAction(label) : new QAction(label, this);
+        if (!menu) addAction(a); // sans ligne de menu : le raccourci reste actif dans la fenêtre
         commands_.insert(id, a);
         const auto h = known.constFind(id);
         if (h == known.constEnd()) {
@@ -8192,6 +8207,13 @@ void MainWindow::updateActions()
         for (const char* id : {"type.rasterizeTypeLayer", "type.createWorkPath", "type.convertToShape"}) commands_[QLatin1String(id)]->setEnabled(text);
         commands_[QStringLiteral("type.convertToParagraphText")]->setEnabled(text && !text->box);
         commands_[QStringLiteral("type.convertToPointText")]->setEnabled(text && text->box);
+        {
+            // Sans calque de texte actif, l'entrée est grisée et garde son dernier libellé
+            if (text) convertToParagraph_ = !text->box;
+            QAction* slot = commands_[QStringLiteral("type.convertTextShape")];
+            slot->setText(convertToParagraph_ ? tr("Convertir en texte de paragraphe") : tr("Convertir en texte de point"));
+            slot->setEnabled(text);
+        }
         commands_[QStringLiteral("type.warpText")]->setEnabled(text);
         // Polices manquantes : sans effet s'il n'y en a pas, mais jamais grisé (PhotoCraft)
         commands_[QStringLiteral("type.replaceAllMissingFonts")]->setEnabled(s);
@@ -10051,7 +10073,7 @@ std::vector<SearchEntry> MainWindow::searchEntries()
     QSet<QString> seen;
     for (const MenuEntry& m : kMenus) {
         const QString id = QLatin1String(m.id);
-        if (id == QLatin1String("---") || id == QLatin1String("edit.search") || seen.contains(id)) continue;
+        if (id == QLatin1String("---") || id == QLatin1String("edit.search") || m.hidden() || seen.contains(id)) continue;
         QAction* a = commands_.value(id);
         if (!a || a->menu()) continue;
         seen.insert(id);

@@ -373,6 +373,7 @@ private:
     QHash<QString, ads::CDockWidget*> docks_;
     bool showCounts_ = true; // Affichage › Afficher › Comptage
     bool showNotes_ = true; // Affichage › Afficher › Annotations
+    bool convertToParagraph_ = true; // Texte › Convertir le texte de point et de paragraphe : dernier sens montré
     bool patternPreview_ = false; // Affichage › Aperçu du motif
     bool pixelArtPreview_ = false; // Affichage › Aperçu pixel art
     bool showSlices_ = false; // Affichage › Afficher › Tranches
