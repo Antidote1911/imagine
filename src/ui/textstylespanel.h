@@ -13,6 +13,7 @@
 #include <string>
 
 class QListWidget;
+class QMenu;
 class QToolButton;
 class Session;
 struct ToolState;
@@ -41,6 +42,8 @@ public:
     void createStyle();
     void deleteSelected();
     void editOptions(const std::string& name);
+    void duplicateSelected();
+    void fillMenu(QMenu& menu); // lignes du menu du panneau (PhotoCraft, TextStylesPanel::panel_rows)
 
     // La boîte des options d'un style ; faux si annulée
     static bool askOptions(QWidget* parent, bool paragraph, img::TextStyle& style, bool basic);

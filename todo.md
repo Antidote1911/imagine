@@ -560,8 +560,9 @@ Fait :
       filtres), Histogramme (vues et cases) et Informations (Échantillonnages de couleur : cache les points dans la vue
       et le panneau) ; Tracés, Paragraphe et Compositions n'en ont pas (PhotoCraft), Propriétés (masque de fusion pour cible : options et
       chargements en sélection) ; à faire pour dégradés (attend l'écriture des .grd), styles (attend la lecture et
-      l'écriture des .asl, les groupes et la vue en liste), styles de caractères
-      et de paragraphes. Écarts du menu Calques : Options de panneau… et Découper les vignettes aux
+      l'écriture des .asl, les groupes et la vue en liste). Styles de caractères et de paragraphes : Effacer le
+      remplacement, Redéfinir, Nouveau, Dupliquer (copie juste après sa source), Supprimer, Options ; « Sélectionner
+      tous les styles inutilisés » grisé (PhotoCraft le montre sans rien faire). Écarts du menu Calques : Options de panneau… et Découper les vignettes aux
       limites du calque grisés (réglages des vignettes pas encore faits) ; cas du calque d'index transparent non distingué. Écart : Réduire est grisé (ADS ne réduit pas
       une zone à sa barre d'onglets)
 - [x] Menus du clic droit : panneau Calques (ligne d'un calque, d'un groupe, de plusieurs calques, vignette,

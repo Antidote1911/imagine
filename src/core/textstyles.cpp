@@ -180,6 +180,25 @@ bool deleteTextStyle(Document& doc, bool paragraph, const std::string& name)
     return true;
 }
 
+std::string duplicateTextStyle(Document& doc, bool paragraph, const std::string& name, const std::string& copyName)
+{
+    auto& list = listOf(doc.textStyles, paragraph);
+    TextStyle copy;
+    auto at = list.begin();
+    if (name.empty() && paragraph) {
+        copy.settings.takeParagraph(doc.textStyles.basicParagraph);
+    } else {
+        const auto it = std::find_if(list.begin(), list.end(), [&](const TextStyle& s) { return s.name == name; });
+        if (it == list.end()) return {};
+        copy.settings = it->settings;
+        at = it + 1;
+    }
+    copy.name = findTextStyle(doc.textStyles, paragraph, copyName) ? nextTextStyleName(doc.textStyles, paragraph, copyName) : copyName;
+    const std::string made = copy.name;
+    list.insert(at, std::move(copy));
+    return made;
+}
+
 std::vector<uint8_t> encodeTextStyles(const TextStyles& styles)
 {
     std::vector<uint8_t> o;

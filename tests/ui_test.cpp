@@ -11338,7 +11338,7 @@ private slots:
         QVERIFY(channelRows.indexOf(QStringLiteral("Nouvelle couche…")) > 1);
         QVERIFY(channelRows.indexOf(QStringLiteral("Nouvelle couche…")) < channelRows.indexOf(QStringLiteral("Faire flotter")));
         // Caractère et Outils prédéfinis reprennent leur menu ; Tracés n'a pas de lignes (PhotoCraft)
-        for (const char* id : {"character", "toolPresets", "brushSettings", "histogram", "info"}) {
+        for (const char* id : {"character", "toolPresets", "brushSettings", "histogram", "info", "swatches", "characterStyles", "paragraphStyles"}) {
             QMenu rows;
             w.panelMenuRows(QLatin1String(id), rows);
             QVERIFY2(!rows.isEmpty(), id);
@@ -13850,6 +13850,21 @@ private slots:
         QCOMPARE(s->history().label(s->history().index()), QStringLiteral("Nouveau style de caractère"));
         QCOMPARE(chars->list()->count(), 2);
         QCOMPARE(chars->list()->item(1)->text(), QStringLiteral("Style de caractère 1"));
+        {
+            // Menu du panneau › Dupliquer le style : la copie suit sa source ; on la supprime
+            QMenu menu;
+            chars->list()->setCurrentRow(1);
+            chars->fillMenu(menu);
+            QAction* dup = nullptr;
+            for (QAction* x : menu.actions())
+                if (x->text() == QStringLiteral("Dupliquer le style")) dup = x;
+            QVERIFY(dup && dup->isEnabled());
+            dup->trigger();
+            QCOMPARE(s->doc().textStyles.character.size(), size_t(2));
+            QCOMPARE(s->doc().textStyles.character[1].name, std::string("Style de caractère 1 copie"));
+            s->undo();
+            QCOMPARE(s->doc().textStyles.character.size(), size_t(1));
+        }
         // Un clic l'applique au calque de texte actif : le corps prend la taille et le soulignement
         s->setActiveLayer(b);
         QApplication::processEvents();
