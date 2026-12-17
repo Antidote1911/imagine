@@ -1196,10 +1196,16 @@ bool ActionsPanel::saveActions(const QString& path, int set) const
 
 void ActionsPanel::showMenu(const QPoint& pos)
 {
-    const Pos p = selected();
-    const bool idle = !recording_ && !playing_;
     QMenu menu(this);
     menu.setObjectName(QStringLiteral("actionsMenu"));
+    fillMenu(menu);
+    menu.exec(tree_->viewport()->mapToGlobal(pos));
+}
+
+void ActionsPanel::fillMenu(QMenu& menu)
+{
+    const Pos p = selected();
+    const bool idle = !recording_ && !playing_;
     QAction* mode = menu.addAction(tr("Mode Bouton"), this, [this] { setButtonMode(!buttonMode_); });
     mode->setCheckable(true);
     mode->setChecked(buttonMode_);
@@ -1275,5 +1281,4 @@ void ActionsPanel::showMenu(const QPoint& pos)
     // Bibliothèques d'actions de Photoshop : leurs actions sont faites de commandes pas encore enregistrées
     for (const QString& lib : {tr("Commandes"), tr("Cadres"), tr("Effets d'image"), tr("Effets de texte"), tr("Production"), tr("Textures"), tr("Actions vidéo")})
         menu.addAction(lib)->setEnabled(false);
-    menu.exec(tree_->viewport()->mapToGlobal(pos));
 }

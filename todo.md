@@ -545,7 +545,13 @@ Fait :
       n'est pas fait
 - [x] Panneau Touches de modification (Fenêtre) : Maj, Ctrl et Alt restent enfoncés tant que leur bouton est coché, pour
       les clics, traits et la molette sur l'image (comme PhotoCraft : touches verrouillées)
-- [ ] Menus des panneaux (bouton en haut à droite de chaque panneau)
+- [ ] Menus des panneaux (bouton en haut à droite de chaque panneau) : bouton « Menu du panneau » sur chaque zone, avec
+      Groupe d'onglets en tête (#19814), puis les lignes du panneau, puis celles du dock (Faire flotter, Ancrer le
+      panneau, Déplacer le panneau vers, Fermer, Fermer le groupe d'onglets, Réduire, Monter et Descendre le groupe,
+      Faire flotter le groupe d'onglets). Lignes propres au panneau faites pour Couleur, Actions, Historique, Couches et
+      Tracés (celles de leur menu du clic droit) ; à faire pour nuancier, dégradés, propriétés, caractère,
+      histogramme, informations, compositions, calques, styles et paramètres prédéfinis. Écart : Réduire est grisé (ADS ne réduit pas
+      une zone à sa barre d'onglets)
 - [x] Menus du clic droit : panneau Calques (ligne d'un calque, d'un groupe, de plusieurs calques, vignette,
       masque, masque vectoriel, effets, zone vide ; ordre relevé par PhotoCraft, couleurs du calque en bas), image
       (outils de sélection avec ou sans sélection, Déplacement : calques sous le pointeur, Zoom et Main,
@@ -2106,9 +2112,10 @@ de pixels et Aperçu de la forme gardés sans ligne de menu). Reste à porter, p
       japonaises (#18310, #18312) grisés car la langue est grisée (PhotoCraft les grise aussi hors du japonais) ; Variantes de
       justification grisée et décochée comme dans PhotoCraft (#18313) ; le voile du masque mêle la transparence sur du blanc
       (PhotoCraft prend l'image affichée, damier compris)
-- [ ] Interface : barres des tâches des calques de forme et de remplissage dégradé ; Tab Group en tête des menus de panneau (#19814, attend le
-      bouton du menu des panneaux, section 0) ; Planche contact II (cm, tailles, modes) ; Processeur d'images : TIFF à calques
-      (Imagine n'écrit pas de TIFF à calques). Fait : page Notifications des Préférences (info-bulles, alertes
+- [ ] Interface : barres des tâches des calques de forme et de remplissage dégradé (celle-ci pend de la ligne du
+      dégradé dynamique, pas encore fait) ; Planche contact II (cm, tailles, modes) ; Processeur d'images : TIFF à calques
+      (Imagine n'écrit pas de TIFF à calques). Fait : bouton « Menu du panneau » de chaque zone, Groupe d'onglets en
+      tête (#19814) ; page Notifications des Préférences (info-bulles, alertes
       système, mode silencieux), info-bulles enrichies de la barre d'outils, cartes avec le nom, la lettre et ce que fait
       l'outil (#17388, #17389, #17390) ; ensembles de menus et de raccourcis clavier
       enregistrés, Enregistrer, Nouveau et Supprimer, question avant de changer d'ensemble (#14450, #14326) ; Supprimer et

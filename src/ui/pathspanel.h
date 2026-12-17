@@ -22,6 +22,8 @@ public:
 
     enum class Action { Fill, Stroke, Selection, WorkPath, Mask, New, Delete, Duplicate, Rename };
 
+    void fillPanelMenu(QMenu& menu); // lignes du menu du panneau (et du clic droit)
+
 signals:
     // Commande demandée par un bouton ou par le menu du panneau ; dialog : avec sa boîte de dialogue (Alt)
     void actionRequested(PathsPanel::Action action, bool dialog);

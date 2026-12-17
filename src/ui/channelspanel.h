@@ -26,6 +26,8 @@ public:
     void setSession(Session* session);
     void click(int row, Qt::KeyboardModifiers mods); // pour les tests ; ligne 0 : la composite
 
+    void fillPanelMenu(QMenu& menu); // lignes du menu du panneau
+
 signals:
     void newSpotRequested();
     void mergeSpotRequested(int channel);
@@ -41,6 +43,7 @@ protected:
     void showEvent(QShowEvent* e) override;
 
 private:
+    void fillMenu(QMenu& menu, int row);
     void rebuild();
     void scheduleRebuild();
     void updateThumbnails();

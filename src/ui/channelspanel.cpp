@@ -210,40 +210,8 @@ ChannelsPanel::ChannelsPanel(QWidget* parent) : QWidget(parent)
     list_->setContextMenuPolicy(Qt::CustomContextMenu);
     connect(list_, &QWidget::customContextMenuRequested, this, [this](QPoint pos) {
         if (!session_) return;
-        const int row = list_->indexAt(pos).row();
-        const int c = row >= 0 ? channelOfRow(row) : -2;
-        const int k = alphaOf(c); // couche alpha ou de ton direct
-        const bool mask = c == kMask;
-        const QString maskName = mask ? list_->item(row)->text() : QString();
         QMenu menu;
-        menu.addAction(tr("Dupliquer la couche…"), this, [this, k, mask, maskName] {
-            const QString base = mask ? maskName : QString::fromStdString(session_->doc().channels[static_cast<size_t>(k)].name);
-            bool ok = false;
-            const QString name = QInputDialog::getText(this, tr("Dupliquer la couche"), tr("Dupliquer :"), QLineEdit::Normal, tr("%1 copie").arg(base), &ok);
-            if (!ok || name.trimmed().isEmpty()) return;
-            if (mask) session_->duplicateMaskAsChannel(name.trimmed());
-            else session_->duplicateChannel(k, name.trimmed());
-        })->setEnabled(k >= 0 || mask);
-        menu.addAction(tr("Supprimer la couche"), this, [this, k, mask] {
-            if (mask) emit deleteMaskRequested();
-            else session_->deleteChannel(k);
-        })->setEnabled(k >= 0 || mask);
-        menu.addSeparator();
-        menu.addAction(tr("Nouvelle couche…"), this, [this] { session_->newChannel(QString()); })->setEnabled(add_->isEnabled());
-        menu.addAction(tr("Nouvelle couche de ton direct…"), this, [this] { emit newSpotRequested(); })->setEnabled(add_->isEnabled());
-        menu.addSeparator();
-        menu.addAction(tr("Options de couche…"), this, [this, k, mask] {
-            if (mask) emit maskOptionsRequested();
-            else emit optionsRequested(k);
-        })->setEnabled(k >= 0 || mask);
-        // Fin du menu du panneau de Photoshop
-        menu.addSeparator();
-        const img::Document& doc = session_->doc();
-        const int target = k >= 0 ? k : session_->alphaTarget();
-        menu.addAction(tr("Fusionner la couche de ton direct"), this, [this, target] { emit mergeSpotRequested(target); })
-            ->setEnabled(target >= 0 && doc.channels[static_cast<size_t>(target)].spot && img::hasComposite(doc));
-        menu.addAction(tr("Diviser les couches"), this, [this] { emit splitRequested(); })->setEnabled(img::canSplit(doc) && !session_->inQuickMask());
-        menu.addAction(tr("Fusionner les couches…"), this, [this] { emit mergeRequested(); })->setEnabled(doc.color.format.mode == img::ColorMode::Grayscale);
+        fillMenu(menu, list_->indexAt(pos).row());
         if (contextChoice_ >= 0) { // tests : sans ouvrir le menu
             const QList<QAction*> actions = menu.actions();
             QAction* a = actions.value(contextChoice_);
@@ -425,4 +393,47 @@ void ChannelsPanel::showEvent(QShowEvent* e)
 {
     QWidget::showEvent(e);
     scheduleRebuild();
+}
+
+void ChannelsPanel::fillPanelMenu(QMenu& menu)
+{
+    if (session_) fillMenu(menu, list_->currentRow());
+}
+
+void ChannelsPanel::fillMenu(QMenu& menu, int row)
+{
+    {
+        const int c = row >= 0 ? channelOfRow(row) : -2;
+        const int k = alphaOf(c); // couche alpha ou de ton direct
+        const bool mask = c == kMask;
+        const QString maskName = mask ? list_->item(row)->text() : QString();
+        menu.addAction(tr("Dupliquer la couche…"), this, [this, k, mask, maskName] {
+            const QString base = mask ? maskName : QString::fromStdString(session_->doc().channels[static_cast<size_t>(k)].name);
+            bool ok = false;
+            const QString name = QInputDialog::getText(this, tr("Dupliquer la couche"), tr("Dupliquer :"), QLineEdit::Normal, tr("%1 copie").arg(base), &ok);
+            if (!ok || name.trimmed().isEmpty()) return;
+            if (mask) session_->duplicateMaskAsChannel(name.trimmed());
+            else session_->duplicateChannel(k, name.trimmed());
+        })->setEnabled(k >= 0 || mask);
+        menu.addAction(tr("Supprimer la couche"), this, [this, k, mask] {
+            if (mask) emit deleteMaskRequested();
+            else session_->deleteChannel(k);
+        })->setEnabled(k >= 0 || mask);
+        menu.addSeparator();
+        menu.addAction(tr("Nouvelle couche…"), this, [this] { session_->newChannel(QString()); })->setEnabled(add_->isEnabled());
+        menu.addAction(tr("Nouvelle couche de ton direct…"), this, [this] { emit newSpotRequested(); })->setEnabled(add_->isEnabled());
+        menu.addSeparator();
+        menu.addAction(tr("Options de couche…"), this, [this, k, mask] {
+            if (mask) emit maskOptionsRequested();
+            else emit optionsRequested(k);
+        })->setEnabled(k >= 0 || mask);
+        // Fin du menu du panneau de Photoshop
+        menu.addSeparator();
+        const img::Document& doc = session_->doc();
+        const int target = k >= 0 ? k : session_->alphaTarget();
+        menu.addAction(tr("Fusionner la couche de ton direct"), this, [this, target] { emit mergeSpotRequested(target); })
+            ->setEnabled(target >= 0 && doc.channels[static_cast<size_t>(target)].spot && img::hasComposite(doc));
+        menu.addAction(tr("Diviser les couches"), this, [this] { emit splitRequested(); })->setEnabled(img::canSplit(doc) && !session_->inQuickMask());
+        menu.addAction(tr("Fusionner les couches…"), this, [this] { emit mergeRequested(); })->setEnabled(doc.color.format.mode == img::ColorMode::Grayscale);
+    }
 }

@@ -39,6 +39,7 @@ struct Release;
 namespace ads {
 class CDockManager;
 class CDockWidget;
+class CDockAreaWidget;
 } // namespace ads
 
 class CanvasWidget;
@@ -380,6 +381,10 @@ private:
     QColor textForeground_ = tools_.foreground; // au dernier colorsChanged
     ads::CDockManager* dm_ = nullptr;
     QHash<QString, ads::CDockWidget*> docks_;
+    // Lignes propres à un panneau dans son menu (bouton « Menu du panneau »), par identifiant du panneau
+    QHash<QString, std::function<void(QMenu&)>> panelRows_;
+    void installPanelMenu(ads::CDockAreaWidget* area);
+    void fillPanelMenu(QMenu& menu, ads::CDockAreaWidget* area);
     bool showCounts_ = true; // Affichage › Afficher › Comptage
     bool showNotes_ = true; // Affichage › Afficher › Annotations
     bool convertToParagraph_ = true; // Texte › Convertir le texte de point et de paragraphe : dernier sens montré
