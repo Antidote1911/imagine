@@ -814,6 +814,21 @@ void decontaminate(Plane& plane, const Mask& alpha, float radius, float amount)
         if (r) plane.pixels.writeRect(r->t.translated(-plane.x, -plane.y), r->px.data(), static_cast<std::ptrdiff_t>(r->t.w) * 4);
 }
 
+Rect colorDecontaminate(Plane& layer, float radius, float amount, Rect canvas)
+{
+    const Rect r = layer.bounds().intersected(canvas);
+    if (r.empty()) return {};
+    // L'alpha du calque, à la taille du document
+    std::vector<uint8_t> a(static_cast<size_t>(canvas.w) * static_cast<size_t>(canvas.h), 0), row(static_cast<size_t>(r.w) * 4);
+    for (int y = r.y; y < r.bottom(); ++y) {
+        layer.pixels.readRect({r.x - layer.x, y - layer.y, r.w, 1}, row.data(), static_cast<std::ptrdiff_t>(r.w) * 4);
+        for (int x = 0; x < r.w; ++x) a[idx(r.x - canvas.x + x, y - canvas.y, canvas.w)] = row[static_cast<size_t>(x) * 4 + 3];
+    }
+    const Mask alpha = Mask::fromBytes(canvas.w, canvas.h, a.data(), canvas.w);
+    decontaminate(layer, alpha, std::clamp(radius, 1.0f, 100.0f), amount);
+    return r;
+}
+
 // --- Outils de l'espace de travail ---
 
 Mask brushMask(const std::vector<PointF>& points, float size, float hardness, int width, int height)

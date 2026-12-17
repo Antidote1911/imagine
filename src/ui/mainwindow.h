@@ -319,6 +319,7 @@ private:
     void layerVia(bool cut);
     // Sélection › Sélectionner et masquer… : needsSelection (le menu) demande une sélection ou un masque de fusion ;
     // targetMask : le masque de fusion est amélioré (ouvert depuis lui)
+    void colorDecontaminate(); // Calque › Cache › Décontamination des couleurs…
     void selectAndMask(bool needsSelection, std::optional<bool> targetMask = std::nullopt);
     QWidget* adjustmentsPanel();
 public:

@@ -11,7 +11,7 @@ de Qt est gardée. Le détail est dans `CLAUDE.md` ; ce qui manque encore est en
 - `[x]` fait dans Imagine, `[ ]` à faire.
 - Inventaire tiré du dépôt `storytold/photocraft` : catalogue des menus (670 commandes), liste des outils
   (71), tables de formats, `docs/gaps.md`.
-- Avancement : menus 630/690, outils 71/71.
+- Avancement : menus 631/690, outils 71/71.
 
 ## 0. La base
 
@@ -145,7 +145,8 @@ Fait :
       cheveux » et « Sensible aux objets » sont présents et grisés (il faut détecter les cheveux et un modèle de
       segmentation, comme dans PhotoCraft). L'aperçu se calcule dans le fil de l'interface, au tour suivant de la
       boucle (PhotoCraft le calcule en arrière-plan) ; il travaille sur une copie réduite (1600 pixels au plus, sauf
-      Aperçu haute qualité). Hors du RVB 8 bits, Décontaminer les couleurs calcule en 8 bits
+      Aperçu haute qualité). Hors du RVB 8 bits, Décontaminer les couleurs calcule en 8 bits. Calque › Cache ›
+      Décontamination des couleurs ne traite que les pixels dans le document (PhotoCraft : tout le contenu du calque)
 
 - [ ] Fluidité : l'outil Visage et le groupe « Fluidité de visage » sont présents et grisés (il faut reconnaître
       les visages) ; « Afficher les repères » et « Afficher l'incrustation de visage » aussi. L'aperçu travaille sur
@@ -1466,7 +1467,7 @@ de Photoshop, à relire avec un vrai Photoshop français sous les yeux).
 
 **Cache**
 
-- [ ] Décontamination des couleurs…
+- [x] Décontamination des couleurs…
 - [x] Supprimer la frange…
 - [x] Retirer le cache noir
 - [x] Retirer le cache blanc
