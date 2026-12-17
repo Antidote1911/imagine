@@ -303,6 +303,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Edit › Check Spelling (English and German dictionaries, as in PhotoCraft; Change, Change All, Ignore All, Add to your dictionary; all layers or the selected ones, or the text being typed)
 - Edit › Find and Replace Text (all layers or the selected ones, forward or backward, match case, whole word, ignore accents)
 - Type › Replace All Missing Fonts, Resolve Missing Fonts, Save and Load Default Type Styles
+- Type › Language Options: Default, East Asian or Middle Eastern Features, and the Middle Eastern & South Asian Composer (a remembered choice, as in PhotoCraft)
 - Type › Font Preview Size: a sample of each font in the font list
 - One font, size, colour or style per range of characters in the same layer
 - Auto type size, glyph alternates offered under the selected character, Paragraph Type Size dialog

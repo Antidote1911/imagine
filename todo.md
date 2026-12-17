@@ -11,7 +11,7 @@ de Qt est gardée. Le détail est dans `CLAUDE.md` ; ce qui manque encore est en
 - `[x]` fait dans Imagine, `[ ]` à faire.
 - Inventaire tiré du dépôt `storytold/photocraft` : catalogue des menus (670 commandes), liste des outils
   (71), tables de formats, `docs/gaps.md`.
-- Avancement : menus 641/690, outils 71/71.
+- Avancement : menus 645/690, outils 71/71.
 
 ## 0. La base
 
@@ -1579,10 +1579,10 @@ de Photoshop, à relire avec un vrai Photoshop français sous les yeux).
 
 **Options de langue**
 
-- [ ] Fonctionnalités par défaut
-- [ ] Fonctionnalités d'Asie orientale
-- [ ] Fonctionnalités du Moyen-Orient
-- [ ] Compositeur Moyen-Orient et Asie du Sud
+- [x] Fonctionnalités par défaut
+- [x] Fonctionnalités d'Asie orientale
+- [x] Fonctionnalités du Moyen-Orient
+- [x] Compositeur Moyen-Orient et Asie du Sud
 
 ### Menu Sélection — 25 commandes
 
@@ -2169,7 +2169,8 @@ de pixels et Aperçu de la forme gardés sans ligne de menu). Reste à porter, p
       colonnes verticales, réglage « Alignement vertical standard des caractères romains », lu et écrit dans le PSD (#16375) ;
       voile rouge du masque de texte mêlé en lumière linéaire (#12083) ; Métriques proportionnelles toujours cochée et grisée.
       Écarts : Correspondance de police (#17510, reconnaissance des glyphes et cadre sur l'image) reportée à un lot à part ;
-      chiffres arabes et persans (#6685) attendent les options du Moyen-Orient, grisées ; Kana, Italiques romaines et formes
+      chiffres arabes, persans et indiens (#6685, réglage Chiffres du panneau Caractère) pas encore portés ; Options de langue : un choix retenu qui ne change
+      ni les panneaux ni la composition (comme PhotoCraft ; Photoshop y montre les réglages d'Asie orientale ou du Moyen-Orient) ; Kana, Italiques romaines et formes
       japonaises (#18310, #18312) faits : actifs sur du texte japonais dont la police a la fonction ; Variantes de
       justification (#18313) bascule jalt, toujours décochée comme dans PhotoCraft ; le voile du masque mêle la transparence sur du blanc
       (PhotoCraft prend l'image affichée, damier compris)
