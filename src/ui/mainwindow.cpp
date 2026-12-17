@@ -3741,6 +3741,7 @@ void MainWindow::createMenus()
     }
 
     applyMenuCustomization();
+    updateZoomVariants();
     // Panneau Actions : une étape relance sa commande de menu
     actionsPanel_->commandLabel = [this](const QString& id) { return labels_.value(id); };
     actionsPanel_->runCommand = [this](const QString& id) {
@@ -11110,6 +11111,44 @@ void MainWindow::setCommandKeys(const QString& id, const QString& keys)
     }
 }
 
+void MainWindow::updateZoomVariants()
+{
+    // Les accords déjà pris par une commande
+    QSet<QKeyCombination> taken;
+    for (QAction* a : std::as_const(commands_))
+        for (const QKeySequence& k : a->shortcuts())
+            if (k.count() == 1) taken.insert(k[0]);
+    for (const bool in : {true, false}) {
+        QAction*& variant = zoomVariants_[in ? 0 : 1];
+        if (!variant) {
+            variant = new QAction(this);
+            variant->setObjectName(in ? QStringLiteral("zoomInInverted") : QStringLiteral("zoomOutInverted"));
+            addAction(variant);
+            connect(variant, &QAction::triggered, this, [this, in] {
+                if (CanvasWidget* c = currentCanvas()) {
+                    c->zoomStep(in);
+                    if (!tools_.zoomResizesWindows) fitWindowToZoom(c);
+                }
+            });
+        }
+        QList<QKeySequence> keys;
+        const QAction* command = commands_.value(in ? QStringLiteral("view.zoomIn") : QStringLiteral("view.zoomOut"));
+        for (const QKeySequence& k : command ? command->shortcuts() : QList<QKeySequence>()) {
+            if (k.count() != 1) continue;
+            const Qt::KeyboardModifiers mods = k[0].keyboardModifiers();
+            if (!(mods & Qt::ControlModifier) || (mods & Qt::AltModifier)) continue;
+            std::vector<Qt::Key> variants{k[0].key()};
+            if (k[0].key() == Qt::Key_Equal) variants.push_back(Qt::Key_Plus); // la même touche
+            else if (k[0].key() == Qt::Key_Plus) variants.push_back(Qt::Key_Equal);
+            for (const Qt::Key key : variants) {
+                const QKeyCombination chord(mods | Qt::AltModifier, key);
+                if (!taken.contains(chord)) keys << QKeySequence(chord);
+            }
+        }
+        variant->setShortcuts(keys);
+    }
+}
+
 void MainWindow::applyMenuCustomization()
 {
     const QSettings s;
@@ -11172,6 +11211,7 @@ void MainWindow::editShortcuts(int tab)
         if (e.keys == QKeySequence(e.defaults).toString(QKeySequence::PortableText)) settings.remove(QStringLiteral("shortcuts/") + e.id);
         else settings.setValue(QStringLiteral("shortcuts/") + e.id, e.keys);
     }
+    updateZoomVariants();
     setToolbarLayout(toolBox_->toolbarLayout()); // les lettres des outils, leurs menus et leurs info-bulles
 }
 

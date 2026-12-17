@@ -6418,6 +6418,23 @@ private slots:
         QVERIFY(floating->isVisible());
         QCOMPARE(area->frameCount(), 2);
         QVERIFY(!w.command(QStringLiteral("window.arrange.floatInWindow"))->isEnabled());
+        // Ctrl+Alt avec les touches du zoom : « Le zoom redimensionne les fenêtres » inversé pour ce zoom (PhotoCraft #18196)
+        {
+            auto* zin = w.findChild<QAction*>(QStringLiteral("zoomInInverted"));
+            auto* zout = w.findChild<QAction*>(QStringLiteral("zoomOutInverted"));
+            QVERIFY(zin && zout);
+            QVERIFY(zin->shortcuts().contains(QKeySequence(QStringLiteral("Ctrl+Alt+="))) && zin->shortcuts().contains(QKeySequence(QStringLiteral("Ctrl+Alt++"))));
+            QCOMPARE(zout->shortcuts(), QList<QKeySequence>{QKeySequence(QStringLiteral("Ctrl+Alt+-"))});
+            QWidget* top = area->floatingFrame(floating);
+            QVERIFY(top);
+            const QSize before = top->size();
+            const double zoom = floating->zoom();
+            w.command(QStringLiteral("view.zoomOut"))->trigger(); // préférence désactivée : la fenêtre garde sa taille
+            QVERIFY(floating->zoom() < zoom);
+            QCOMPARE(top->size(), before);
+            zout->trigger();
+            QVERIFY(top->size() != before);
+        }
         // Cascade : toutes flottantes, en escalier
         w.command(QStringLiteral("window.arrange.cascade"))->trigger();
         QCOMPARE(area->frameCount(), 0);
