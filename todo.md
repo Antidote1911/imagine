@@ -2075,7 +2075,7 @@ boîtes. Les commandes de menu non faites sont les cases vides de la section 3.
 - [x] Glisser (et Alt + glisser : les copies) plusieurs calques sélectionnés dans le panneau Calques : ils arrivent l'un sur
       l'autre, dans leur ordre, en une étape d'historique
 - [ ] Calques glissés vers une fenêtre flottante
-- [ ] Masques vectoriels sur les groupes
+- [x] Masques vectoriels sur les groupes : Calque › Masque vectoriel, fusion de tout le contenu, PSD
 - [x] Ajuster à l'écran et Remplir l'écran d'une fenêtre flottante (#21055) : toute la zone des documents, Remplir l'y
       étend, Ajuster l'enroule autour de l'image, le coin supérieur gauche bouge seulement s'il le faut
 - [ ] Fenêtre flottante agrandie de sa rangée d'onglets (#20664) : les fenêtres flottantes d'Imagine ne tiennent qu'un

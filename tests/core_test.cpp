@@ -2633,6 +2633,16 @@ static void testGroups()
     CHECK(d.moveLayerToEdge(3, false) && names(d) == "bleu fond -rouge G/ ");
     CHECK(d.moveSubtree(0, 1, 1) == 1 && names(d) == "fond -bleu -rouge G/ "); // dans le groupe
     CHECK(d.moveSubtree(1, 0, 3) == -1 && d.validTree()); // profondeur impossible : refusé
+    // Masque vectoriel d'un groupe : il découpe tout le contenu du groupe (passe-transmission ou isolé)
+    {
+        Document m = d;
+        m.layer(3).vmask.emplace().path = img::rectShape(0, 0, 20, 100);
+        CHECK((compositeAt(m, 10, 10) == red) && (compositeAt(m, 30, 10) == white) && (compositeAt(m, 50, 50) == white));
+        m.layer(3).blend = BlendMode::Normal;
+        CHECK((compositeAt(m, 10, 10) == red) && (compositeAt(m, 30, 10) == white));
+        m.layer(3).vmask->inverted = true;
+        CHECK((compositeAt(m, 10, 10) == white) && (compositeAt(m, 50, 50) == blue));
+    }
     // Plusieurs blocs glissés ensemble (panneau Calques) : l'un sur l'autre, dans leur ordre, à la place visée
     {
         Document m = d;
@@ -6736,6 +6746,30 @@ static void testLiveShapes()
         const auto again = img::writePsd(pback, error);
         img::Document third;
         CHECK(!again.empty() && img::readPsd(again, third, error) && third.layer(0).vmask && !third.layer(0).vmask->live);
+    }
+    {
+        // Masque vectoriel d'un groupe : gardé par le PSD
+        img::Document gd(100, 100);
+        gd.addLayer("fond");
+        gd.addGroup("G");
+        gd.setActive(1);
+        gd.addLayer("dedans");
+        const int g = gd.layerCount() - 1;
+        CHECK(gd.isGroup(g));
+        gd.layer(g).vmask.emplace().path = img::rectShape(10, 20, 30, 40);
+        gd.layer(g).vmask->inverted = true;
+        const auto psd = img::writePsd(gd, error);
+        img::Document back;
+        CHECK(!psd.empty() && img::readPsd(psd, back, error));
+        int found = -1;
+        for (int k = 0; k < back.layerCount(); ++k)
+            if (back.isGroup(k)) found = k;
+        CHECK(found >= 0 && back.layer(found).vmask);
+        if (found >= 0 && back.layer(found).vmask) {
+            const auto got = back.layer(found).vmask->path.controlBounds(), want = gd.layer(g).vmask->path.controlBounds();
+            CHECK(back.layer(found).vmask->inverted && got && want);
+            for (size_t c = 0; got && want && c < 4; ++c) CHECK(std::abs((*got)[c] - (*want)[c]) < 0.01);
+        }
     }
 }
 
