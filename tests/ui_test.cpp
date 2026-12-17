@@ -6436,6 +6436,22 @@ private slots:
             zout->trigger();
             QVERIFY(top->size() != before);
         }
+        // Ajuster et Remplir l'écran d'une fenêtre flottante : toute la zone des documents (PhotoCraft #21055)
+        {
+            QWidget* top = area->floatingFrame(floating);
+            const img::Document& doc = floating->session()->doc();
+            w.command(QStringLiteral("view.fitOnScreen"))->trigger();
+            QVERIFY(QRect(QPoint(0, 0), area->size()).contains(top->geometry()));
+            const double fit = std::min({1.0, (area->width() - 24.0) / doc.width(), (area->height() - 24.0) / doc.height()});
+            QVERIFY(std::abs(floating->zoom() - fit) < 0.2);
+            // La fenêtre enroule l'image au zoom trouvé, sans descendre sous sa taille minimale
+            const double shown = doc.width() * floating->zoom();
+            QVERIFY(floating->width() >= shown - 2);
+            QVERIFY(floating->width() <= shown + 2 || top->width() <= std::max(200, top->minimumSizeHint().width()));
+            emit w.findChild<OptionsBar*>()->fillScreenRequested();
+            QCOMPARE(top->size(), area->size());
+            QVERIFY(doc.width() * floating->zoom() >= floating->width() - 1 && doc.height() * floating->zoom() >= floating->height() - 1);
+        }
         // Cascade : toutes flottantes, en escalier
         w.command(QStringLiteral("window.arrange.cascade"))->trigger();
         QCOMPARE(area->frameCount(), 0);

@@ -2076,7 +2076,10 @@ boîtes. Les commandes de menu non faites sont les cases vides de la section 3.
       l'autre, dans leur ordre, en une étape d'historique
 - [ ] Calques glissés vers une fenêtre flottante
 - [ ] Masques vectoriels sur les groupes
-- [ ] Fenêtre flottante agrandie de sa rangée d'onglets ; Ajuster et Remplir l'écran qui la redimensionnent
+- [x] Ajuster à l'écran et Remplir l'écran d'une fenêtre flottante (#21055) : toute la zone des documents, Remplir l'y
+      étend, Ajuster l'enroule autour de l'image, le coin supérieur gauche bouge seulement s'il le faut
+- [ ] Fenêtre flottante agrandie de sa rangée d'onglets (#20664) : les fenêtres flottantes d'Imagine ne tiennent qu'un
+      document, sans rangée d'onglets
 - [x] Recherche dans les Préférences (#18242 à #18246) : champ en haut à droite (275 px, focus à l'ouverture), pages
       filtrées, « voir tous les résultats » puis sept réglages au plus, Alt+P et Alt+N ; Qt ne permet pas de le mettre dans
       la barre de titre comme PhotoCraft

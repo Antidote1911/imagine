@@ -775,10 +775,10 @@ void MainWindow::createBars()
         combineShapes(-1);
     });
     connect(optionsBar_, &OptionsBar::fitOnScreenRequested, this, [this] {
-        if (CanvasWidget* c = currentCanvas()) c->fitToWindow();
+        if (CanvasWidget* c = currentCanvas()) fitOnScreen(c, false);
     });
     connect(optionsBar_, &OptionsBar::fillScreenRequested, this, [this] {
-        if (CanvasWidget* c = currentCanvas()) c->fillScreen();
+        if (CanvasWidget* c = currentCanvas()) fitOnScreen(c, true);
     });
     // Double-clic sur l'outil Zoom : 100 % ; sur la Main : taille écran (Photoshop)
     connect(toolBox_, &ToolBox::toolDoubleClicked, this, [this](Tool t) {
@@ -2478,7 +2478,7 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
              c->zoomStep(false);
              if (tools_.zoomResizesWindows) fitWindowToZoom(c);
          })}},
-        {QStringLiteral("view.fitOnScreen"), {onCanvas([](CanvasWidget* c) { c->fitToWindow(); })}},
+        {QStringLiteral("view.fitOnScreen"), {onCanvas([this](CanvasWidget* c) { fitOnScreen(c, false); })}},
         {QStringLiteral("view.actualPixels"), {onCanvas([](CanvasWidget* c) { c->zoomActual(); })}},
         // Taille réelle : la taille physique d'après la résolution du document et celle de l'écran ; Taille
         // d'impression : d'après la « Résolution de l'écran » de Photoshop (Unités et règles, 72 ppp par défaut)
@@ -3169,6 +3169,36 @@ void MainWindow::matchViews(bool zoom, bool location, bool rotation)
             c->keepInEdges(); // PhotoCraft
         }
         if (rotation) c->setViewAngle(src->viewAngle());
+    }
+}
+
+void MainWindow::fitOnScreen(CanvasWidget* canvas, bool fill)
+{
+    QWidget* top = area_->floatingFrame(canvas);
+    if (!top || !top->isVisible()) {
+        fill ? canvas->fillScreen() : canvas->fitToWindow();
+        return;
+    }
+    // Fenêtre flottante (PhotoCraft #21055) : Ajuster et Remplir l'écran prennent toute la zone des documents ; Remplir
+    // y étend la fenêtre, Ajuster l'enroule autour de l'image au zoom trouvé. Le coin supérieur gauche reste tant que
+    // la fenêtre tient, et ne bouge que de ce qu'il faut sinon.
+    const QPoint corner = top->pos();
+    const QSize area = area_->size();
+    top->setGeometry(QRect(QPoint(0, 0), area));
+    if (QLayout* l = top->layout()) l->activate();
+    fill ? canvas->fillScreen() : canvas->fitToWindow();
+    QSize size = area;
+    if (!fill) {
+        const img::Document& doc = canvas->session()->doc();
+        const QSize want(static_cast<int>(std::ceil(doc.width() * canvas->zoom())), static_cast<int>(std::ceil(doc.height() * canvas->zoom())));
+        size = (top->size() + (want - canvas->size())).boundedTo(area).expandedTo(top->minimumSizeHint()).expandedTo(QSize(200, 150)).boundedTo(area);
+    }
+    const QPoint at(std::max(0, std::min(corner.x(), area.width() - size.width())), std::max(0, std::min(corner.y(), area.height() - size.height())));
+    top->setGeometry(QRect(at, size));
+    if (QLayout* l = top->layout()) l->activate();
+    if (!fill) {
+        const img::Document& d = canvas->session()->doc();
+        canvas->centerOn(QPointF(d.width() / 2.0, d.height() / 2.0));
     }
 }
 
