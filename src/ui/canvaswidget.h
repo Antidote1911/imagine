@@ -21,6 +21,7 @@
 #include <QTimer>
 #include <QWidget>
 
+#include <algorithm>
 #include <memory>
 #include <optional>
 #include <set>
@@ -147,6 +148,14 @@ public:
     const img::TextContent* editedContent() const { return text_ ? &text_->t : nullptr; }
     std::pair<size_t, size_t> editedRange() const { return textBytes(); }
     std::pair<int, int> textSelection() const { return text_ ? std::pair{text_->anchor, text_->caret} : std::pair{0, 0}; }
+    // Sélectionne [anchor, caret[ du texte en cours (Édition › Orthographe montre le mot ainsi)
+    void setTextSelection(int anchor, int caret)
+    {
+        if (!text_) return;
+        text_->anchor = std::clamp(anchor, 0, static_cast<int>(text_->s.size()));
+        text_->caret = std::clamp(caret, 0, static_cast<int>(text_->s.size()));
+        update();
+    }
     void commitText();  // Ctrl + Entrée, bouton ✓, changement d'outil
     // Annuler et Rétablir pendant la saisie : un pas du texte en cours ; sans pas, Annuler abandonne la saisie
     void textUndo();

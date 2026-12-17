@@ -37,6 +37,8 @@
 #include "fileinfodialog.h"
 #include "glyphalternates.h"
 #include "findreplace.h"
+#include "spellcheck.h"
+#include "spellingdialog.h"
 #include "searchdialog.h"
 #include "historypanel.h"
 #include "imageprocessor.h"
@@ -9085,9 +9087,15 @@ private slots:
         QApplication::processEvents();
         QVERIFY(tiles->isChecked());
         QCOMPARE(colourAt({0, 30}), tileBlue);
+        // Aucun décoche aussi des réglages retenus dans les préférences (Modifier les épingles…) : remis ensuite
+        std::vector<std::pair<QAction*, bool>> shown;
+        for (QAction* a : w.findChildren<QAction*>())
+            if (a->isCheckable() && a != tiles) shown.emplace_back(a, a->isChecked());
         w.command(QStringLiteral("view.show.none"))->trigger();
         QApplication::processEvents();
         QVERIFY(!tiles->isChecked());
+        for (const auto& [a, on] : shown)
+            if (a->isChecked() != on) a->trigger();
         tiles->trigger();
         QVERIFY(tiles->isChecked() && w.command(QStringLiteral("view.extras"))->isChecked());
         // Un déplacement fait revenir les pixels par le bord opposé ; le calque garde sa position
@@ -21556,6 +21564,168 @@ private slots:
         w.command(QStringLiteral("edit.search"))->trigger();
         QVERIFY(done);
         QCOMPARE(w.tools().tool, Tool::Brush);
+    }
+
+    void checkSpelling()
+    {
+        // Le vérificateur (cas des tests de PhotoCraft, crates/text/src/spell.rs)
+        const spell::Dictionary& en = spell::Dictionary::of(spell::Language::English);
+        QVERIFY(en.size() > 70000);
+        for (const char* w : {"the", "The", "THE", "color", "colors", "running", "don't", "don\u2019t", "Paris", "PARIS", "photographer's", "NASA", "MOTHER'S",
+                              "Mother's", "MOTHER\u2019S", "2026", "B2B"})
+            QVERIFY2(en.check(QString::fromUtf8(w)), w);
+        for (const char* w : {"teh", "recieve", "paris", "Photograpy", "zxqv", "MOTHER'SX"}) QVERIFY2(!en.check(QString::fromUtf8(w)), w);
+        QCOMPARE(en.suggest(QStringLiteral("teh"), 3).first(), QStringLiteral("the"));
+        QVERIFY(en.suggest(QStringLiteral("recieve"), 5).contains(QStringLiteral("receive")));
+        QCOMPARE(en.suggest(QStringLiteral("Wrold"), 1), QStringList{QStringLiteral("World")});
+        QCOMPARE(en.suggest(QStringLiteral("brwon"), 1), QStringList{QStringLiteral("brown")});
+        QCOMPARE(en.suggest(QStringLiteral("HELO"), 5).first(), en.suggest(QStringLiteral("HELO"), 5).first().toUpper());
+        const spell::Dictionary small = spell::Dictionary::fromList(QStringLiteral("#10\nworld\nworlds\nMonday\n"));
+        for (const auto& [word, want] : {std::pair{"wrold's", "world's"}, {"Wrold's", "World's"}, {"WROLD'S", "WORLD'S"}, {"WROLD's", "WORLD's"}, {"Mnday's", "Monday's"}})
+            QCOMPARE(small.suggest(QLatin1String(word), 1), QStringList{QLatin1String(want)});
+        QVERIFY(small.suggest(QStringLiteral("wrold's"), 0).isEmpty());
+        const spell::Dictionary possessive = spell::Dictionary::fromList(QStringLiteral("world\nworld's\n"));
+        QCOMPARE(possessive.suggest(QString::fromUtf8("wrold\u2019s"), 1), QStringList{QStringLiteral("world's")});
+        QVERIFY(possessive.suggest(QStringLiteral("world's"), 8).isEmpty());
+        const QString tokens = QString::fromUtf8("it's well-known 'quoted' café (doesn\u2019t)");
+        QStringList found;
+        for (const auto& [a, b] : spell::words(tokens)) found << tokens.mid(a, b - a);
+        QCOMPARE(found, (QStringList{QStringLiteral("it's"), QStringLiteral("well"), QStringLiteral("known"), QStringLiteral("quoted"), QString::fromUtf8("café"),
+                                     QString::fromUtf8("doesn\u2019t")}));
+        // Langues : sans langue, l'anglais ; l'allemand ; les autres ne sont pas vérifiées
+        QVERIFY(spell::languageOf("") == spell::Language::English && spell::languageOf("en-GB") == spell::Language::English);
+        QVERIFY(spell::languageOf("de-CH-1901") == spell::Language::German && spell::languageOf("DE") == spell::Language::German);
+        QVERIFY(!spell::languageOf("fr") && !spell::languageOf("en--US") && !spell::languageOf("ja"));
+        const spell::Dictionary& de = spell::Dictionary::of(spell::Language::German);
+        QVERIFY(de.size() > 100000 && de.check(QStringLiteral("Haus")) && !de.check(QStringLiteral("Hasu")));
+
+        // La boîte : trois calques de texte, celui du milieu masqué, celui du haut en français (pas vérifié)
+        const QStringList savedWords = SpellingDialog::userWords();
+        const auto restore = qScopeGuard([&] { SpellingDialog::setUserWords(savedWords); });
+        SpellingDialog::setUserWords({});
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(300, 200, true);
+        Session* s = canvas->session();
+        QVERIFY(w.command(QStringLiteral("edit.checkSpelling"))->isEnabled());
+        img::TextContent t;
+        t.language = "en-US";
+        t.text = "Teh cat and the brwon dog brwon Imagin";
+        const int bottom = s->newTextLayer(t);
+        t.text = "A wrold";
+        const int middle = s->newTextLayer(t);
+        t.language = "fr";
+        t.text = "Bonjour chatt";
+        const int top = s->newTextLayer(t);
+        s->doc().layer(middle).visible = false;
+        s->commit(QStringLiteral("Texte"));
+        s->setActiveLayer(bottom);
+        const int states = s->history().count();
+        // Questions des calques passés et fin de la vérification : une réponse choisie par le test
+        QString answer;
+        QStringList asked;
+        QTimer answers;
+        connect(&answers, &QTimer::timeout, [&] {
+            auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+            if (!box) return;
+            asked << box->objectName();
+            for (QAbstractButton* b : box->buttons())
+                if (box->objectName() == QLatin1String("spellingComplete") || b->text() == answer) {
+                    b->click();
+                    return;
+                }
+        });
+        answers.start(10);
+        {
+            // Vérifier tous les calques décochée : le calque actif seul
+            SpellingDialog dlg(&w, s, canvas);
+            QVERIFY(dlg.start());
+            QVERIFY(!dlg.allLayersBox()->isChecked());
+            QCOMPARE(dlg.items().size(), 4); // Teh, brwon, brwon, Imagin
+            QCOMPARE(dlg.current()->word, QStringLiteral("Teh"));
+            QCOMPARE(dlg.changeToField()->text(), QStringLiteral("The"));
+            if (const QString dir = qEnvironmentVariable("IMAGINE_CAPTURES"); !dir.isEmpty()) {
+                dlg.show();
+                QApplication::processEvents();
+                dlg.grab().save(dir + QStringLiteral("/orthographe.png"));
+                dlg.hide();
+            }
+            dlg.change();
+            QCOMPARE(QString::fromStdString(s->doc().layer(bottom).text->text), QStringLiteral("The cat and the brwon dog brwon Imagin"));
+            QCOMPARE(dlg.current()->word, QStringLiteral("brwon"));
+            // Un clic sur une suggestion la met dans Remplacer par ; Tout remplacer : les deux « brwon »
+            QCOMPARE(dlg.suggestionList()->item(0)->text(), QStringLiteral("brown"));
+            dlg.changeAll();
+            QCOMPARE(QString::fromStdString(s->doc().layer(bottom).text->text), QStringLiteral("The cat and the brown dog brown Imagin"));
+            QCOMPARE(dlg.current()->word, QStringLiteral("Imagin"));
+            // Ajouter : dans le dictionnaire de l'utilisateur ; puis la fin de la vérification
+            dlg.addWord();
+            QCOMPARE(SpellingDialog::userWords(), QStringList{QStringLiteral("Imagin")});
+            QTRY_VERIFY(asked.contains(QStringLiteral("spellingComplete")));
+        }
+        // Toutes les corrections : un seul état d'historique
+        QCOMPARE(s->history().count(), states + 1);
+        QCOMPARE(QString::fromStdString(s->history().label(s->history().index())), QStringLiteral("Orthographe"));
+        QCOMPARE(s->doc().activeOrNone(), bottom);
+        {
+            // Tous les calques : le calque masqué est passé sur demande ; le texte français n'est pas vérifié
+            SpellingDialog::setUserWords({});
+            asked.clear();
+            answer = QStringLiteral("Passer");
+            SpellingDialog dlg(&w, s, canvas);
+            QVERIFY(dlg.start()); // « Imagin » encore relevé
+            dlg.allLayersBox()->setChecked(true);
+            QCOMPARE(dlg.current()->word, QStringLiteral("Imagin"));
+            QCOMPARE(dlg.items().size(), 1);
+            // Tout ignorer : le mot n'est plus relevé dans ce calque
+            dlg.ignoreAll();
+            QTRY_VERIFY(asked.contains(QStringLiteral("spellingSkip")) && asked.contains(QStringLiteral("spellingComplete")));
+            Q_UNUSED(top);
+        }
+        // Pendant la saisie : le texte en cours seul, le mot y est sélectionné et corrigé dans la saisie
+        asked.clear();
+        QVERIFY(canvas->editTextLayer(bottom));
+        QVERIFY(canvas->isEditingText());
+        canvas->setTextCaret(0);
+        {
+            SpellingDialog::setUserWords({});
+            SpellingDialog dlg(&w, s, canvas);
+            QVERIFY(dlg.start());
+            QVERIFY(!dlg.allLayersBox()->isEnabled() && !dlg.allLayersBox()->isChecked());
+            QCOMPARE(dlg.current()->word, QStringLiteral("Imagin"));
+            QCOMPARE(canvas->textSelection(), (std::pair<int, int>{32, 38}));
+            dlg.changeToField()->setText(QStringLiteral("Imagine"));
+            dlg.change();
+            QCOMPARE(canvas->editedText(), QStringLiteral("The cat and the brown dog brown Imagine"));
+            QTRY_VERIFY(asked.contains(QStringLiteral("spellingComplete")));
+        }
+        canvas->commitText();
+        QCOMPARE(QString::fromStdString(s->doc().layer(bottom).text->text), QStringLiteral("The cat and the brown dog brown Imagine"));
+        // Sans mot mal écrit : la boîte ne s'ouvre pas ; Vérifier tous les calques est retenue, le calque masqué est demandé,
+        // puis « Vérification de l'orthographe terminée. »
+        asked.clear();
+        {
+            SpellingDialog dlg(&w, s, canvas);
+            QVERIFY(!dlg.start());
+            QVERIFY(dlg.allLayersBox()->isChecked());
+            QVERIFY(asked.contains(QStringLiteral("spellingSkip")) && asked.contains(QStringLiteral("spellingComplete")));
+            QVERIFY(!dlg.isVisible());
+        }
+        // Par le menu
+        asked.clear();
+        answer = QStringLiteral("Tout passer");
+        w.command(QStringLiteral("edit.checkSpelling"))->trigger();
+        QVERIFY(asked.contains(QStringLiteral("spellingComplete")));
+        // Annuler à la question d'un calque masqué arrête la vérification
+        asked.clear();
+        answer = QStringLiteral("Annuler");
+        {
+            SpellingDialog dlg(&w, s, canvas);
+            QVERIFY(!dlg.start());
+            QVERIFY(asked.contains(QStringLiteral("spellingSkip")) && !asked.contains(QStringLiteral("spellingComplete")));
+        }
     }
 
     void findAndReplaceText()

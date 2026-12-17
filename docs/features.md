@@ -300,6 +300,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Type › OpenType: ligatures, alternates, swash, ordinals, fractions, numerals, stylistic sets, justification alternates; for Japanese text, Kana, Roman Italics and the Japanese 78, Expert and Traditional forms when the font has them
 - Character panel: text language, one of 59, per character
 - Type › Warp Text: the fifteen styles, horizontal or vertical, bend and distortions, with live preview
+- Edit › Check Spelling (English and German dictionaries, as in PhotoCraft; Change, Change All, Ignore All, Add to your dictionary; all layers or the selected ones, or the text being typed)
 - Edit › Find and Replace Text (all layers or the selected ones, forward or backward, match case, whole word, ignore accents)
 - Type › Replace All Missing Fonts, Resolve Missing Fonts, Save and Load Default Type Styles
 - Type › Font Preview Size: a sample of each font in the font list

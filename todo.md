@@ -11,7 +11,7 @@ de Qt est gardée. Le détail est dans `CLAUDE.md` ; ce qui manque encore est en
 - `[x]` fait dans Imagine, `[ ]` à faire.
 - Inventaire tiré du dépôt `storytold/photocraft` : catalogue des menus (670 commandes), liste des outils
   (71), tables de formats, `docs/gaps.md`.
-- Avancement : menus 640/690, outils 71/71.
+- Avancement : menus 641/690, outils 71/71.
 
 ## 0. La base
 
@@ -179,7 +179,7 @@ Fait :
       Photoshop ; l'outil de recherche d'objets prend l'objet au clic mais ne le surligne pas au survol
       (« Actualiser » et « Afficher tous les objets » grisés) ; le bord recoupé à pleine
       résolution est adouci d'un pixel au lieu de l'affinage de PhotoCraft
-- [ ] Texte : pas de texte sur un tracé, d'axes de polices variables, d'orthographe, de césure ni de choix de langue
+- [ ] Texte : pas de texte sur un tracé, d'axes de polices variables ni de césure
       ; 3D grisé ; lissages par les courbes de couverture de PhotoCraft (Windows LCD sans sous-pixels) ; les tailles
       sont en points à 72 ppp ; le texte vertical pose les caractères debout l'un sous l'autre (pas de rotation des
       caractères latins) ; pendant la saisie, le cadre tourne autour de son centre seulement ; Page préc. et Page
@@ -272,8 +272,12 @@ Fait :
 - [ ] OpenType : menu actif même si la police n'a pas la fonction (Photoshop la grise)
 - [ ] Panneau Paragraphe : réglages pour tout le calque (pas par paragraphe) ; Césure grisée ; texte vertical sans
       retraits ni justification
+- [ ] Orthographe : dictionnaires anglais et allemand seulement (ceux de PhotoCraft ; le français et les autres langues
+      ne sont pas vérifiés) ; hors saisie, le mot montré rend son calque actif sans le sélectionner dans le texte
+      (PhotoCraft ouvre la saisie du calque) ; pas d'étape enregistrée dans une action ; la case « Ne plus afficher » des
+      questions des calques masqués ou verrouillés est absente (PhotoCraft ne lui donne pas d'effet)
 - [ ] Panneau Caractère : la langue (59 langues de PhotoCraft) est retenue par plage, mais ne change ni la composition
-      (Qt ne l'associe pas à une plage de texte), ni la césure, ni l'orthographe, et ne s'écrit pas dans le PSD (PhotoCraft
+      (Qt ne l'associe pas à une plage de texte), ni la césure, et ne s'écrit pas dans le PSD (PhotoCraft
       non plus) ; crénage Métrique et Optique identiques
 - [ ] Taille de l'aperçu de la police : le texte d'exemple « Exemple » et les tailles en pixels sont des choix
       d'Imagine (ceux de Photoshop et de PhotoCraft n'ont pas été relevés) ; pas de taille « Sans »
@@ -1080,7 +1084,7 @@ de Photoshop, à relire avec un vrai Photoshop français sous les yeux).
 - [x] Coller — `Ctrl+V`
 - [x] Effacer — `Suppr`
 - [x] Rechercher… — `Ctrl+F`
-- [ ] Orthographe…
+- [x] Orthographe…
 - [x] Rechercher et remplacer du texte…
 - [x] Remplir… — `Shift+F5`
 - [x] Contour…
@@ -2051,7 +2055,7 @@ boîtes. Les commandes de menu non faites sont les cases vides de la section 3.
 - [ ] Vidéo et Montage : calques vidéo, panneau Montage, rendu vidéo, animation
 - [ ] Automatisation : scripts (Parcourir, événements), droplets, `.atn`, variables et ensembles de données
 - [ ] Ligne de commande et serveur de pilotage de PhotoCraft
-- [ ] Texte : sur un tracé, axes de polices variables, orthographe, césure, langue, options du Moyen-Orient
+- [ ] Texte : sur un tracé, axes de polices variables, césure, options du Moyen-Orient
 - [ ] Les douze autres langues de PhotoCraft
 
 **Filtres, réglages et effets**
