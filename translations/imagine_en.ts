@@ -19444,6 +19444,96 @@ Do you want to continue?</translation>
     </message>
 </context>
 <context>
+    <name>Spelling</name>
+    <message>
+        <source>Anglais : États-Unis</source>
+        <translation>English: USA</translation>
+    </message>
+    <message>
+        <source>Allemand : réforme de 2006</source>
+        <translation>German: 2006 Reform</translation>
+    </message>
+</context>
+<context>
+    <name>SpellingDialog</name>
+    <message>
+        <source>Orthographe</source>
+        <translation>Check Spelling</translation>
+    </message>
+    <message>
+        <source>Absent du dictionnaire :</source>
+        <translation>Not in Dictionary:</translation>
+    </message>
+    <message>
+        <source>Remplacer par :</source>
+        <translation>Change To:</translation>
+    </message>
+    <message>
+        <source>Suggestions :</source>
+        <translation>Suggestions:</translation>
+    </message>
+    <message>
+        <source>Vérifier tous les calques</source>
+        <translation>Check All Layers</translation>
+    </message>
+    <message>
+        <source>Vérification de l&apos;orthographe terminée.</source>
+        <translation>Spell check complete.</translation>
+    </message>
+    <message>
+        <source>Terminer</source>
+        <translation>Done</translation>
+    </message>
+    <message>
+        <source>Ignorer</source>
+        <translation>Ignore</translation>
+    </message>
+    <message>
+        <source>Tout ignorer</source>
+        <translation>Ignore All</translation>
+    </message>
+    <message>
+        <source>Remplacer</source>
+        <translation>Change</translation>
+    </message>
+    <message>
+        <source>Tout remplacer</source>
+        <translation>Change All</translation>
+    </message>
+    <message>
+        <source>Ajouter</source>
+        <translation>Add</translation>
+    </message>
+    <message>
+        <source>Imagine</source>
+        <translation>Imagine</translation>
+    </message>
+    <message>
+        <source>Le calque de texte « %1 » est masqué : son orthographe ne peut pas être vérifiée. Passer ce calque masqué et poursuivre la vérification ?</source>
+        <translation>The type layer “%1” is hidden, so its spelling cannot be checked. Skip this hidden layer and go on checking?</translation>
+    </message>
+    <message>
+        <source>Le calque de texte « %1 » est verrouillé : son orthographe ne peut pas être vérifiée. Passer ce calque verrouillé et poursuivre la vérification ?</source>
+        <translation>The type layer “%1” is locked, so its spelling cannot be checked. Skip this locked layer and go on checking?</translation>
+    </message>
+    <message>
+        <source>Passer</source>
+        <translation>Skip</translation>
+    </message>
+    <message>
+        <source>Annuler</source>
+        <translation>Cancel</translation>
+    </message>
+    <message>
+        <source>Tout passer</source>
+        <translation>Skip All</translation>
+    </message>
+    <message>
+        <source>Langue : %1</source>
+        <translation>Language: %1</translation>
+    </message>
+</context>
+<context>
     <name>StyleLibrary</name>
     <message>
         <source>Groupe</source>

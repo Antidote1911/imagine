@@ -36,6 +36,7 @@
 #include "valuescrub.h"
 #include "newdocdialog.h"
 #include "shapepicker.h"
+#include "spellingdialog.h"
 #include "textrender.h"
 #include "notespanel.h"
 
@@ -1890,6 +1891,10 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
              SearchDialog dlg(this, searchEntries());
              dlg.exec();
          }, false}},
+        {QStringLiteral("edit.checkSpelling"), {[this] {
+             // Aussi pendant la saisie d'un texte : ce texte seul
+             if (CanvasWidget* c = currentCanvas(); c && !c->isStroking()) runSpelling(this, c->session(), c);
+         }}},
         {QStringLiteral("edit.findAndReplaceText"), {[this] {
              if (Session* s = idleSession()) runFindReplace(this, s);
          }}},
@@ -9070,6 +9075,7 @@ void MainWindow::updateActions()
                     anyText = true;
                     editable = editable || !(l.allLocks() & img::LockAll);
                 }
+            commands_[QStringLiteral("edit.checkSpelling")]->setEnabled(s); // tout document, même sans calque de texte (PhotoCraft)
             commands_[QStringLiteral("edit.findAndReplaceText")]->setEnabled(s && (!anyText || editable));
         }
         bool sources = s && !s->doc().channels.empty();

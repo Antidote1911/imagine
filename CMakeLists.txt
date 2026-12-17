@@ -301,6 +301,8 @@ add_library(imagine_ui STATIC
     src/ui/textstylespanel.h src/ui/textstylespanel.cpp
     src/ui/fileinfodialog.h src/ui/fileinfodialog.cpp
     src/ui/findreplace.h src/ui/findreplace.cpp
+    src/ui/spellcheck.h src/ui/spellcheck.cpp
+    src/ui/spellingdialog.h src/ui/spellingdialog.cpp
     src/ui/searchdialog.h src/ui/searchdialog.cpp
     src/ui/imageprocessor.h src/ui/imageprocessor.cpp
     src/ui/colorpicker.h src/ui/colorpicker.cpp
@@ -370,6 +372,7 @@ add_library(imagine_ui STATIC
     src/ui/mainwindow.h   src/ui/mainwindow.cpp
 )
 target_include_directories(imagine_ui PUBLIC src/ui)
+target_link_libraries(imagine_ui PRIVATE ZLIB::ZLIB)
 target_link_libraries(imagine_ui PUBLIC imagine_core Qt6::Widgets Qt6::Svg Qt6::OpenGL Qt6::OpenGLWidgets Qt6::PrintSupport Qt6::Network ads::qtadvanceddocking-qt6)
 # Icônes Lucide (licence ISC, licenses/LICENSE-lucide.txt)
 file(GLOB IMAGINE_ICONS CONFIGURE_DEPENDS resources/icons/*.svg)
@@ -381,6 +384,10 @@ set(IMAGINE_ICON_SIZES 16 32 48 64 128 256 512)
 list(TRANSFORM IMAGINE_ICON_SIZES PREPEND resources/app/imagine- OUTPUT_VARIABLE IMAGINE_APP_ICONS)
 list(TRANSFORM IMAGINE_APP_ICONS APPEND .png)
 qt_add_resources(imagine_ui "appicon" PREFIX "/app" BASE resources/app FILES ${IMAGINE_APP_ICONS})
+# Dictionnaires d'Édition › Orthographe (PhotoCraft) : anglais SCOWL 50 (licenses/LICENSE-scowl.txt) et allemand d'après
+# Morphy (CC BY-SA 4.0, licenses/LICENSE-de-morphy.txt), gardés compressés par gzip
+qt_add_resources(imagine_ui "dict" PREFIX "/dict" BASE resources/dict OPTIONS -no-compress FILES
+    resources/dict/en_US-scowl-50.txt.gz resources/dict/de_DE-morphy-1.2.4.txt.gz)
 # Flèches et croix des listes, champs et onglets, en couleur fixe pour les feuilles de style (icônes Lucide)
 qt_add_resources(imagine_ui "theme" PREFIX "/theme" BASE resources/theme FILES
     resources/theme/chevron-down.svg resources/theme/chevron-up.svg resources/theme/x.svg resources/theme/x-hover.svg)

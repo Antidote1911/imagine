@@ -329,6 +329,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Texte › OpenType : ligatures, variantes, lettres ornées, ordinaux, fractions, chiffres, jeux stylistiques, variantes de justification ; pour le texte japonais, Kana, Italiques romains et les formes Japonais 78, expert et traditionnel quand la police les a
 - Panneau Caractère : langue du texte, une parmi 59, par caractère
 - Texte › Déformer le texte : les quinze styles, horizontal ou vertical, inflexion et distorsions, avec aperçu
+- Edition › Orthographe (dictionnaires anglais et allemand, comme PhotoCraft ; Remplacer, Tout remplacer, Tout ignorer, Ajouter à votre dictionnaire ; tous les calques ou ceux choisis, ou le texte en cours de saisie)
 - Edition › Rechercher et remplacer du texte (tous les calques ou ceux choisis, vers l'avant ou l'arrière, casse, mot entier, accents)
 - Texte › Remplacer et résoudre les polices manquantes, enregistrer et charger les styles de texte par défaut
 - Texte › Taille de l'aperçu de la police : un exemple de chaque police dans la liste des polices
