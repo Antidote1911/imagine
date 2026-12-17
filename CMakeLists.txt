@@ -177,6 +177,7 @@ add_library(imagine_core STATIC
     src/core/pattern.h    src/core/pattern.cpp
     src/core/maxflow.h    src/core/maxflow.cpp
     src/core/quickselect.h src/core/quickselect.cpp
+    src/core/refineedge.h src/core/refineedge.cpp
     src/core/magnetic.h src/core/magnetic.cpp
     src/core/arthistory.h src/core/arthistory.cpp
     src/core/selectbrush.h src/core/selectbrush.cpp
@@ -282,6 +283,7 @@ add_library(imagine_ui STATIC
     src/ui/pluginpreview.h src/ui/pluginpreview.cpp
     src/ui/renderdialogs.h src/ui/renderdialogs.cpp
     src/ui/liquifydialog.h src/ui/liquifydialog.cpp
+    src/ui/selectmaskdialog.h src/ui/selectmaskdialog.cpp
     src/ui/lensdialog.h src/ui/lensdialog.cpp
     src/ui/lensbatch.h src/ui/lensbatch.cpp
     src/ui/exportdialog.h src/ui/exportdialog.cpp

@@ -1043,7 +1043,8 @@ void OptionsBar::selectPage(SelectPage& page, SelectKind kind)
         connect(subject, &QPushButton::clicked, this, &OptionsBar::subjectRequested);
         l->addWidget(subject);
         auto* refine = new QPushButton(tr("Sélectionner et masquer…"));
-        refine->setEnabled(false);
+        refine->setObjectName(QStringLiteral("selectAndMask"));
+        connect(refine, &QPushButton::clicked, this, &OptionsBar::selectAndMaskRequested);
         l->addWidget(refine);
         l->addStretch();
         const auto apply = [this] {
@@ -1084,7 +1085,8 @@ void OptionsBar::selectPage(SelectPage& page, SelectKind kind)
         connect(subject, &QPushButton::clicked, this, &OptionsBar::subjectRequested);
         l->addWidget(subject);
         auto* refine = new QPushButton(tr("Sélectionner et masquer…"));
-        refine->setEnabled(false); // pas encore fait
+        refine->setObjectName(QStringLiteral("selectAndMask"));
+        connect(refine, &QPushButton::clicked, this, &OptionsBar::selectAndMaskRequested);
         l->addWidget(refine);
         l->addStretch();
         const auto apply = [this] {
@@ -1152,7 +1154,8 @@ void OptionsBar::selectPage(SelectPage& page, SelectKind kind)
     }
     l->addWidget(separator());
     auto* refine = new QPushButton(tr("Sélectionner et masquer…"));
-    refine->setEnabled(false); // pas encore fait
+    refine->setObjectName(QStringLiteral("selectAndMask"));
+    connect(refine, &QPushButton::clicked, this, &OptionsBar::selectAndMaskRequested);
     l->addWidget(refine);
     l->addStretch();
 }
@@ -4162,7 +4165,8 @@ QWidget* OptionsBar::quickSelectPage()
     connect(subject, &QPushButton::clicked, this, &OptionsBar::subjectRequested);
     l->addWidget(subject);
     auto* refine = new QPushButton(tr("Sélectionner et masquer…"));
-    refine->setEnabled(false);
+    refine->setObjectName(QStringLiteral("selectAndMask"));
+    connect(refine, &QPushButton::clicked, this, &OptionsBar::selectAndMaskRequested);
     l->addWidget(refine);
     l->addStretch();
     const auto apply = [this] {

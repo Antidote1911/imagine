@@ -89,6 +89,7 @@
 #include "lensbatch.h"
 #include "lensdialog.h"
 #include "liquifydialog.h"
+#include "selectmaskdialog.h"
 #include "exportdialog.h"
 #include "printdialog.h"
 #include "fileinfodialog.h"
@@ -539,6 +540,7 @@ void MainWindow::createBars()
                                                                : tools_.wand.allLayers;
         selectSubject(all);
     });
+    connect(optionsBar_, &OptionsBar::selectAndMaskRequested, this, [this] { selectAndMask(false); });
     connect(optionsBar_, &OptionsBar::textCommitRequested, this, [this] {
         if (CanvasWidget* c = currentCanvas()) c->commitText();
     });
@@ -2188,6 +2190,7 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
          {[this] { modifySelection(static_cast<int>(Session::Modify::Expand), "expand", tr("Dilater la sélection"), tr("Dilater de :"), 1, 500, 0, true); }}},
         {QStringLiteral("select.modify.contract"),
          {[this] { modifySelection(static_cast<int>(Session::Modify::Contract), "contract", tr("Contracter la sélection"), tr("Contracter de :"), 1, 500, 0, true); }}},
+        {QStringLiteral("select.selectAndMask"), {[this] { selectAndMask(true); }}},
         {QStringLiteral("select.modify.feather"),
          {[this] { modifySelection(static_cast<int>(Session::Modify::Feather), "feather", tr("Contour progressif de la sélection"), tr("Rayon :"), 0.1, 1000, 1, true); }}},
         {QStringLiteral("select.grow"),
@@ -4292,7 +4295,14 @@ void MainWindow::focusArea()
 
     auto* bottom = new QHBoxLayout;
     auto* refine = new QPushButton(tr("Sélectionner et masquer..."));
-    refine->setEnabled(false); // l'espace de travail Sélectionner et masquer n'est pas encore fait
+    refine->setObjectName(QStringLiteral("focusAreaSelectAndMask"));
+    refine->setAutoDefault(false);
+    // Comme dans Photoshop : la zone devient la sélection, puis Sélectionner et masquer s'ouvre dessus
+    bool toRefine = false;
+    connect(refine, &QPushButton::clicked, &dlg, [&] {
+        toRefine = true;
+        dlg.accept();
+    });
     bottom->addWidget(refine);
     bottom->addStretch();
     auto* box = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
@@ -4327,8 +4337,9 @@ void MainWindow::focusArea()
         return;
     }
     const int out = to->currentIndex();
-    if (out == 0) {
+    if (out == 0 || toRefine) {
         s->selectMask(*result, tr("Zone de mise au point"));
+        if (toRefine) selectAndMask(true);
         return;
     }
     if (out >= 4) {
@@ -5587,6 +5598,24 @@ void MainWindow::paste(bool inPlace, int into)
                     static_cast<int>(std::lround(target.center().y() - image.height() / 2.0)));
     }
     s->pasteImage(image, at, into, origin.size() == 3 && origin[2] == clipTag() ? &exactClip().pixels : nullptr);
+}
+
+void MainWindow::selectAndMask(bool needsSelection, std::optional<bool> targetMask)
+{
+    Session* s = idleSession();
+    // Il faut un calque actif ; le menu demande aussi une sélection ou un masque de fusion
+    if (!s || !s->doc().activeLayer() || (needsSelection && !s->canSelectAndMask())) return;
+    Session::RefineEdgeOptions o;
+    // Un masque de fusion ciblé est ce qui est amélioré
+    if (!runSelectMask(this, s, targetMask.value_or(s->editingMask()), &o)) return;
+    QApplication::setOverrideCursor(Qt::WaitCursor);
+    std::optional<img::Document> doc;
+    s->selectAndMask(o, &doc);
+    QApplication::restoreOverrideCursor();
+    if (doc) {
+        auto* session = new Session(std::move(*doc), tr("Sélectionner et masquer"));
+        addCanvas(session);
+    }
 }
 
 void MainWindow::layerVia(bool cut)
@@ -9332,6 +9361,8 @@ void MainWindow::updateActions()
     for (const char* id : {"select.modify.border", "select.modify.smooth", "select.modify.expand", "select.modify.contract", "select.modify.feather",
                            "select.grow", "select.similar"})
         commands_[QLatin1String(id)]->setEnabled(selected);
+    // Sélectionner et masquer : une sélection, ou un masque de fusion sur le calque actif (has_selection_or_mask)
+    commands_[QStringLiteral("select.selectAndMask")]->setEnabled(s && s->canSelectAndMask());
     commands_[QStringLiteral("select.reselect")]->setEnabled(s && s->canReselect());
     // Aucun calque actif (Sélection › Désélectionner les calques) : les commandes qui portent sur le calque ou les calques
     // sélectionnés sont grisées, comme dans PhotoCraft (relevé de ses commandes sans calque actif). Calque par Copier
@@ -10330,8 +10361,16 @@ std::vector<MainWindow::ContextItem> MainWindow::layerContextItems(int i, int pa
         own(tr("Soustraire le masque de la sélection"), [s, i] { s->selectFromLayer(i, true, img::Mask::Op::Subtract); });
         own(tr("Intersection du masque avec la sélection"), [s, i] { s->selectFromLayer(i, true, img::Mask::Op::Intersect); });
         sep();
-        cmd("select.selectAndMask");
-        greyed(tr("Améliorer le contour"));
+        // Les deux ouvrent Sélectionner et masquer sur le masque ; Améliorer le contour est grisé sur le masque d'un
+        // calque de réglage (PhotoCraft)
+        const bool refine = s->canSelectAndMask();
+        const auto onMask = [this, s, i] {
+            if (s->doc().activeOrNone() != i) return;
+            s->setEditingMask(true);
+            selectAndMask(true, true);
+        };
+        own(tr("Sélectionner et masquer…"), onMask, refine);
+        own(tr("Améliorer le contour"), onMask, refine && !l.isAdjustment());
         sep();
         own(tr("Options du masque de fusion…"), [this] { maskDisplayOptions(); });
         return v;

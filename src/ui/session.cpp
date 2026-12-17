@@ -1875,8 +1875,6 @@ bool Session::magicWand(QPoint at, int sampleSize, int tolerance, bool contiguou
     return true;
 }
 
-namespace {
-
 // Pixels lus par les sélections intelligentes : le calque actif, ou l'image fusionnée (« Échantillonner tous les
 // calques », ou un calque sans pixels), en couleur droite
 img::QuickSampler smartSampler(const img::Document& doc, bool allLayers)
@@ -1897,6 +1895,8 @@ img::QuickSampler smartSampler(const img::Document& doc, bool allLayers)
     };
 }
 
+namespace {
+
 img::Mask regionMask(const img::QuickRegion& region, int w, int h)
 {
     std::vector<uint8_t> full(static_cast<size_t>(w) * h);
@@ -1907,6 +1907,129 @@ img::Mask regionMask(const img::QuickRegion& region, int w, int h)
 }
 
 } // namespace
+
+bool Session::canSelectAndMask() const
+{
+    const img::Layer* l = doc_.activeLayer();
+    return doc_.hasSelection() || (l && l->mask);
+}
+
+img::Mask Session::selectAndMaskStart(bool targetMask) const
+{
+    const img::Layer* l = doc_.activeLayer();
+    const bool mask = l && l->mask;
+    if (mask && (targetMask || !doc_.hasSelection())) return img::selectionFromMask(*l->mask, doc_.width(), doc_.height());
+    return doc_.hasSelection() ? doc_.selection() : img::Mask(doc_.width(), doc_.height());
+}
+
+Session::RefineOutput Session::defaultRefineOutput() const
+{
+    const img::Layer* l = doc_.activeLayer();
+    return !doc_.hasSelection() && l && l->mask ? RefineOutput::LayerMask : RefineOutput::Selection;
+}
+
+bool Session::selectAndMask(const RefineEdgeOptions& o, std::optional<img::Document>* newDocument)
+{
+    using O = RefineOutput;
+    O output = o.output.value_or(defaultRefineOutput());
+    if (o.decontaminate && (output == O::Selection || output == O::LayerMask)) output = O::NewLayerWithMask;
+    const int w = doc_.width(), h = doc_.height();
+    const img::Layer* active = doc_.activeLayer();
+    if (!doc_.hasSelection() && !(active && active->mask) && o.edits.empty()) return false;
+    if (output != O::Selection && !active) return false;
+    if (output != O::Selection && output != O::LayerMask && !active->hasPixels()) return false; // calque sans pixels
+    const img::Mask start = selectAndMaskStart(o.targetMask);
+    const img::Mask sel =
+        o.edits.empty() ? start : img::applyEdits(start, o.edits, w, h, [this](bool all) { return ::smartSampler(doc_, all); });
+    const auto brush = img::EdgeBrush::make(o.strokes, doc_.bounds());
+    const img::Mask region = img::refineMask(::smartSampler(doc_, o.sampleAllLayers), sel, o.params, brush ? &*brush : nullptr);
+    const QString label = tr("Sélectionner et masquer");
+    switch (output) {
+    case O::Selection:
+        setSelection(region, label);
+        return true;
+    case O::LayerMask: {
+        img::Layer& layer = *doc_.activeLayer();
+        unlockBackground(layer); // l'arrière-plan n'a pas de masque : il devient « Calque 0 »
+        img::LayerMask m = img::maskFromSelection(region, true);
+        if (layer.mask) {
+            // Le masque garde ses réglages (activé, lié, densité, contour progressif)
+            m.enabled = layer.mask->enabled;
+            m.linked = layer.mask->linked;
+            m.density = layer.mask->density;
+            m.feather = layer.mask->feather;
+        }
+        layer.mask = std::move(m);
+        if (doc_.hasSelection()) {
+            lastSelection_ = doc_.selection();
+            doc_.clearSelection();
+            emit selectionChanged();
+        }
+        editingMask_ = true;
+        emit layersChanged();
+        emit pixelsChanged(docRect());
+        commit(label);
+        return true;
+    }
+    default: break;
+    }
+    const int src = doc_.active();
+    const img::Layer& source = doc_.layer(src);
+    img::Plane pixels{source.x, source.y, source.pixels};
+    if (o.decontaminate) img::decontaminate(pixels, region, o.params.radius, o.amount);
+    img::Layer layer;
+    layer.name = doc_.copyName(source.name, tr("copie").toStdString());
+    const bool withMask = output == O::NewLayerWithMask || output == O::NewDocumentWithMask;
+    if (withMask) {
+        layer.x = pixels.x;
+        layer.y = pixels.y;
+        layer.pixels = std::move(pixels.pixels);
+        layer.mask = img::maskFromSelection(region, true);
+    } else {
+        // Copie dosée par la sélection améliorée : rien hors de son étendue
+        const img::Rect area = region.bounds().intersected(doc_.bounds());
+        if (!area.empty()) {
+            if (!o.decontaminate && pixels.pixels.color()) {
+                img::Plane exact = img::selectedPixels(pixels, region, area);
+                layer.x = exact.x;
+                layer.y = exact.y;
+                layer.pixels = std::move(exact.pixels);
+            } else {
+                std::vector<uint8_t> px(static_cast<size_t>(area.w) * area.h * 4);
+                pixels.pixels.readRect(area.translated(-pixels.x, -pixels.y), px.data(), static_cast<std::ptrdiff_t>(area.w) * 4);
+                img::maskPixels(px.data(), area, static_cast<std::ptrdiff_t>(area.w) * 4, region);
+                layer.pixels.writeRect(area, px.data(), static_cast<std::ptrdiff_t>(area.w) * 4);
+            }
+        }
+    }
+    if (output == O::NewDocument || output == O::NewDocumentWithMask) {
+        // Même taille, même mode, même profondeur, même profil et même résolution : les pixels n'ont rien à convertir
+        img::Document doc(w, h);
+        doc.color = doc_.color;
+        doc.resolution = doc_.resolution;
+        layer.name = source.name;
+        doc.restore({std::move(layer)}, 0);
+        if (newDocument) *newDocument = std::move(doc);
+        return true;
+    }
+    // Au-dessus du calque source, qui est masqué ; le nouveau calque devient actif
+    std::vector<img::Layer> blocks;
+    layer.depth = 0;
+    blocks.push_back(std::move(layer));
+    doc_.setActive(src);
+    if (!doc_.insertLayers(std::move(blocks))) return false;
+    doc_.layer(src).visible = false;
+    if (doc_.hasSelection()) {
+        lastSelection_ = doc_.selection();
+        doc_.clearSelection();
+        emit selectionChanged();
+    }
+    editingMask_ = withMask;
+    emit layersChanged();
+    emit pixelsChanged(docRect());
+    commit(label);
+    return true;
+}
 
 bool Session::objectSelection(QRect r, const std::vector<QPointF>& lasso, bool allLayers, img::Mask::Op op, bool objectSubtract, bool hardEdge)
 {

@@ -11,7 +11,7 @@ de Qt est gardée. Le détail est dans `CLAUDE.md` ; ce qui manque encore est en
 - `[x]` fait dans Imagine, `[ ]` à faire.
 - Inventaire tiré du dépôt `storytold/photocraft` : catalogue des menus (670 commandes), liste des outils
   (71), tables de formats, `docs/gaps.md`.
-- Avancement : menus 629/690, outils 71/71.
+- Avancement : menus 630/690, outils 71/71.
 
 ## 0. La base
 
@@ -135,9 +135,17 @@ Fait :
 
 - [ ] Zone de mise au point : calcul de PhotoCraft (énergie du laplacien, filtre guidé), toujours sur l'image
       fusionnée. Seul le mode d'affichage « Fourmis en marche » est fait (les autres sont grisés) ; les outils Ajout
-      et Soustraction de zone de mise au point et « Sélectionner et masquer... » sont grisés. « Auto » prend le
+      et Soustraction de zone de mise au point sont grisés. « Sélectionner et masquer... » sélectionne la zone puis
+      ouvre l'espace de travail, comme dans Photoshop. « Auto » prend le
       milieu de la plage (3,75) et un bruit nul, sans l'estimation de Photoshop ; la plage du bruit (0 à 1) n'est
       pas mesurée sur Photoshop. « Adoucir le contour » est un contour progressif d'un pixel
+
+- [ ] Sélectionner et masquer (règles de PhotoCraft : filtre guidé en couleur, rayon dynamique, lissage, contour
+      progressif mesuré, contraste, décalage du contour, pinceau d'amélioration, décontamination) : « Améliorer les
+      cheveux » et « Sensible aux objets » sont présents et grisés (il faut détecter les cheveux et un modèle de
+      segmentation, comme dans PhotoCraft). L'aperçu se calcule dans le fil de l'interface, au tour suivant de la
+      boucle (PhotoCraft le calcule en arrière-plan) ; il travaille sur une copie réduite (1600 pixels au plus, sauf
+      Aperçu haute qualité). Hors du RVB 8 bits, Décontaminer les couleurs calcule en 8 bits
 
 - [ ] Fluidité : l'outil Visage et le groupe « Fluidité de visage » sont présents et grisés (il faut reconnaître
       les visages) ; « Afficher les repères » et « Afficher l'incrustation de visage » aussi. L'aperçu travaille sur
@@ -496,8 +504,8 @@ Fait :
       Charger uniquement les couleurs unies » grisé
 - [ ] Annotation : Fichier › Importation › Annotations… reste grisé
 - [ ] Sélection rapide : modèle de PhotoCraft (coupe minimale ajustée sur les masques de Photoshop) ; la sélection
-      se calcule au relâchement, pas pendant le trait ; Angle, « Accentuation automatique », « Sélectionner le
-      sujet » et « Sélectionner et masquer… » grisés
+      se calcule au relâchement, pas pendant le trait ; Angle, « Accentuation automatique » et « Sélectionner le
+      sujet » grisés
 - [x] Panneau Motifs : les motifs intégrés de PhotoCraft (Géométriques, Textures) et « Mes motifs » ; un clic
       choisit le motif des outils et de Remplir
 - [ ] Motifs : présentation en liste ; pas de renommage, de suppression ni d'import `.pat` ; les motifs définis
@@ -627,7 +635,8 @@ Fait :
       déplacer son contour ; barre d'espace pendant le tracé pour déplacer le rectangle, l'ellipse ou la forme
 - [x] Outils de sélection : Alt au relâchement du lasso pour passer au lasso polygonal (relâcher Alt ferme la
       sélection) ; rangée et colonne d'un pixel qui suivent le pointeur jusqu'au relâchement
-- [ ] Baguette magique : « Sélectionner et masquer… » reste à faire (grisé)
+- [x] Outils de sélection : « Sélectionner et masquer… » de la barre d'options ouvre l'espace de travail, même sans
+      sélection (PhotoCraft)
 - [ ] Remplir : contenu « Historique » présent mais grisé ; « Script » du motif grisé ; avec « Contenu pris en compte »,
       pas de rotation, d'échelle ni de symétrie des sources
 - [x] Dégradé : sélecteur de dégradés prédéfinis dans la barre d'options, arrêts de couleur et d'opacité,
@@ -1584,7 +1593,7 @@ de Photoshop, à relire avec un vrai Photoshop français sous les yeux).
 - [x] Zone de mise au point…
 - [x] Sujet
 - [x] Ciel
-- [ ] Sélectionner et masquer…
+- [x] Sélectionner et masquer…
 - [x] Etendre
 - [x] Généraliser
 - [x] Transformer la sélection
@@ -1932,7 +1941,7 @@ ImageMagick en gris, RVB et CMJN ; jamais ouvert dans Photoshop, ni essayé avec
 - [ ] Camera Raw : développement, panneaux de réglage, fichiers `.xmp`, étalonnage, profils d'objectif
 - [ ] Texte : texte curviligne ; polices variables ; écritures
       de droite à gauche
-- [ ] Espaces de travail dédiés : Sélectionner et masquer, Fluidité, Galerie de filtres, Galerie d'effets de
+- [ ] Espaces de travail dédiés : Fluidité, Galerie de filtres, Galerie d'effets de
       flou, Point de fuite, Remplissage d'après le contenu
 - [ ] Automatisation : actions (enregistrement et lecture des commandes de menu : fait ; `.atn` : à faire), traitement
       par lots (fait), processeur d'images, scripts
@@ -2035,7 +2044,7 @@ boîtes. Les commandes de menu non faites sont les cases vides de la section 3.
 
 - [ ] Formats : OpenRaster, Krita, GIMP, Paint.NET, Affinity, HEIF, Targa, DDS, QOI, FITS,
       DICOM, DPX, IFF, EPS et Illustrator en PostScript, Camera Raw (tableau de la section 4)
-- [ ] Sélectionner et masquer ; Remplissage d'après le contenu… ; Point de fuite ; Grand-angle adaptatif ; Camera Raw
+- [ ] Remplissage d'après le contenu… ; Point de fuite ; Grand-angle adaptatif ; Camera Raw
 - [ ] Fusion HDR Pro
 - [ ] Vidéo et Montage : calques vidéo, panneau Montage, rendu vidéo, animation
 - [ ] Automatisation : scripts (Parcourir, événements), droplets, `.atn`, variables et ensembles de données

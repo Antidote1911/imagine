@@ -108,6 +108,8 @@ signals:
     void textOptionsChanged();
     void warpTextRequested(); // bouton « Créer un texte déformé »
     void subjectRequested(); // « Sélectionner le sujet » (Sélection d'objet, Sélection rapide, Baguette magique)
+    // « Sélectionner et masquer… » des outils de sélection : ouvre l'espace de travail même sans sélection (PhotoCraft #18178)
+    void selectAndMaskRequested();
     // Outil Sélection de tranche : ordre (0 premier plan, 1 en avant, 2 en arrière, 3 arrière-plan), Promouvoir,
     // Diviser…, aligner ou répartir (0 à 11, voir Session::alignSlices), options de la tranche
     void sliceOrderRequested(int order);

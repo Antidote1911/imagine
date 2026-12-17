@@ -172,6 +172,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Quick Mask mode (`Q`, toolbar button): paint the selection as a red overlay
 - Select › Color Range (sampled colors in Lab, hue families, tones, skin tones; localized color clusters)
 - Select › Sky: blue, overcast or sunset sky, also seen through branches (PhotoCraft's method)
+- Select › Select and Mask… (`Ctrl+Alt+R`): Photoshop's workspace on the selection or the layer mask, with Quick Selection, Refine Edge Brush, Brush, Object Selection, Lasso and Polygonal Lasso, Select Subject; seven views (Onion Skin, Marching Ants, Overlay, On Black, On White, Black & White, On Layers), Show Edge and Show Original; Radius, Smart Radius, Smooth, Feather, Contrast, Shift Edge, Decontaminate Colors; output to the selection, the layer mask, a new layer or a new document, with or without a mask; its own undo and Remember Settings (PhotoCraft's algorithms)
 - Select › Focus Area…: the in-focus parts of the image, with In-Focus Range, Image Noise Level, Soften Edge and Photoshop's six outputs (PhotoCraft's method)
 - Select › Convert to Shape: the selection outline becomes a shape layer filled with the foreground colour (PhotoCraft's rule)
 

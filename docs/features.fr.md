@@ -185,6 +185,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Mode Masque (`Q`, bouton de la barre d'outils) : la sélection se peint en surimpression rouge
 - Sélection › Plage de couleurs (couleurs échantillonnées en Lab, familles de teintes, tons, tons chair ; groupes de couleurs localisés)
 - Sélection › Ciel : le ciel bleu, couvert ou de coucher de soleil, aussi vu entre les branches (méthode de PhotoCraft)
+- Sélection › Sélectionner et masquer… (`Ctrl+Alt+R`) : l'espace de travail de Photoshop sur la sélection ou le masque de fusion, avec Sélection rapide, Pinceau Améliorer le contour, Pinceau, Sélection d'objet, Lasso et Lasso polygonal, Sélectionner un sujet ; sept affichages (Pelure d'oignon, Tracés de sélection, Incrustation, Sur fond noir, Sur fond blanc, Noir et blanc, Sur les calques), Afficher le contour et Afficher l'original ; Rayon, Rayon dynamique, Lisser, Contour progressif, Contraste, Décaler le contour, Décontaminer les couleurs ; sortie vers la sélection, le masque de fusion, un nouveau calque ou un nouveau document, avec ou sans masque ; son propre historique et Mémoriser les paramètres (calculs de PhotoCraft)
 - Sélection › Zone de mise au point… : les parties nettes de l'image, avec Plage de mise au point, Bruit d'image, Adoucir le contour et les six sorties de Photoshop (méthode de PhotoCraft)
 - Sélection › Convertir en forme : le contour de la sélection devient un calque de forme rempli de la couleur de premier plan (règle de PhotoCraft)
 
