@@ -1817,6 +1817,18 @@ static void testSelection()
     CHECK(!r.empty() && (r.bounds() == Rect{10, 20, 30, 40}));
     CHECK(r.at(10, 20) == 255 && r.at(39, 59) == 255 && r.at(40, 59) == 0 && r.at(9, 20) == 0);
     CHECK(outline(r).size() == 4); // les arêtes alignées sont fusionnées
+    // Rectangle net : un rectangle (même sur plusieurs tuiles), pas une ellipse, deux rectangles ni un bord adouci
+    CHECK(r.sharpRect() && Mask::rect(300, 200, {0, 0, 300, 200}).sharpRect() && Mask::rect(300, 200, {5, 5, 200, 150}).sharpRect() && !none.sharpRect());
+    CHECK(!Mask::ellipse(300, 200, 10, 10, 60, 60, false).sharpRect());
+    {
+        Mask two = Mask::rect(300, 200, {10, 10, 20, 20});
+        two.combine(Mask::rect(300, 200, {100, 10, 20, 20}), Mask::Op::Add);
+        CHECK(!two.sharpRect());
+        std::vector<uint8_t> soft(300 * 200, 0);
+        for (int y = 10; y < 30; ++y)
+            for (int x = 10; x < 30; ++x) soft[static_cast<size_t>(y) * 300 + x] = x == 10 ? 128 : 255;
+        CHECK(!Mask::fromBytes(300, 200, soft.data(), 300).sharpRect());
+    }
 
     // Rectangle dépassant du document : limité
     CHECK((Mask::rect(300, 200, {-50, -50, 100, 100}).bounds() == Rect{0, 0, 50, 50}));
@@ -12080,6 +12092,84 @@ void testFilterGallery()
     }
 }
 
+// Convertir en objet dynamique : l'opacité et le mode d'un calque seul restent dans le contenu (PhotoCraft #18463)
+void testConvertKeepsOpacity()
+{
+    const auto make = [](uint8_t opacity) {
+        Document d(40, 30);
+        d.layer(d.addLayer("Fond")).pixels.fillRect({0, 0, 40, 30}, {40, 160, 220, 255});
+        const int red = d.addLayer("Rouge");
+        d.layer(red).pixels.fillRect({10, 8, 10, 6}, {200, 60, 20, 255});
+        d.layer(red).opacity = opacity;
+        d.layer(red).blend = BlendMode::Multiply;
+        return d;
+    };
+    const auto at = [](const Document& d, int x, int y) {
+        std::array<uint8_t, 4> px{};
+        d.composite({x, y, 1, 1}, px.data(), 4);
+        return px;
+    };
+    Document d = make(128);
+    const auto before = at(d, 12, 10);
+    CHECK(convertToSmartObject(d, "Calque 0", true));
+    const Layer& so = d.layer(1);
+    CHECK(so.smart && so.opacity == 255 && so.blend == BlendMode::Multiply);
+    const Layer& inner = so.smart->contents->layer(0);
+    CHECK(inner.opacity == 128 && inner.blend == BlendMode::Multiply);
+    const auto after = at(d, 12, 10);
+    for (int c = 0; c < 4; ++c) CHECK(std::abs(after[c] - before[c]) <= 2);
+    // Convertir en calques : le même mode se replie en un calque
+    CHECK(convertSmartToLayers(d, 1, false) == 1 && !d.layer(1).group && d.layer(1).opacity == 128 && d.layer(1).blend == BlendMode::Multiply);
+    // Un calque à 0 % se convertit et garde ses 0 % dans le contenu
+    Document zero = make(0);
+    CHECK(convertToSmartObject(zero, "Calque 0", true) && zero.layer(1).opacity == 255 && zero.layer(1).smart->contents->layer(0).opacity == 0);
+    // Une composition qui retient une opacité plus haute la garde sur l'objet ; elle suit l'objet
+    Document comp = make(128);
+    LayerComp c;
+    c.id = 1;
+    CompLayerState st;
+    st.layer = comp.layer(1).uid;
+    st.appearance = CompAppearance{BlendMode::Multiply, 255, 255, nullptr};
+    c.states.push_back(st);
+    comp.comps.list.push_back(c);
+    CHECK(convertToSmartObject(comp, "Calque 0", true) && comp.layer(1).opacity == 128 && comp.layer(1).smart->contents->layer(0).opacity == 255);
+    CHECK(comp.comps.list[0].states[0].layer == comp.layer(1).uid);
+    // Une opacité retenue plus basse est rapportée à celle du contenu : 64 sous 128 donne 128 sur l'objet
+    Document lower = make(128);
+    st.layer = lower.layer(1).uid;
+    st.appearance->opacity = 64;
+    c.states = {st};
+    lower.comps.list.push_back(c);
+    CHECK(convertToSmartObject(lower, "Calque 0", true) && lower.layer(1).opacity == 255 && lower.comps.list[0].states[0].appearance->opacity == 128);
+    // Sans la règle du menu (cadres) : l'objet garde l'opacité
+    Document frame = make(128);
+    CHECK(convertToSmartObject(frame) && frame.layer(1).opacity == 128 && frame.layer(1).smart->contents->layer(0).opacity == 255);
+}
+
+// Convertir en calques sans la transformation : le contenu reste à sa taille, centré sur les coins placés (PhotoCraft #18468)
+void testConvertToLayersDropsTransform()
+{
+    const auto make = [] {
+        Document d(40, 30);
+        const int red = d.addLayer("Rouge");
+        d.layer(red).pixels.fillRect({10, 10, 4, 4}, {255, 0, 0, 255});
+        CHECK(convertToSmartObject(d));
+        return d;
+    };
+    Document moved = make();
+    CHECK(!placementTransforms(moved.layer(0)));
+    Document d = make();
+    SmartObject sm = *d.layer(0).smart;
+    sm.steps.emplace_back(homographyOf(Affine{2, 0, 0, 2, -12, -12})); // double, autour de (12, 12)
+    d.layer(0).smart = std::make_shared<const SmartObject>(std::move(sm));
+    CHECK(placementTransforms(d.layer(0)));
+    Document kept = d;
+    CHECK(convertSmartToLayers(kept, 0) == 0 && kept.layer(0).pixelAt(8, 8).a == 255 && kept.layer(0).pixelAt(15, 15).a == 255);
+    CHECK(convertSmartToLayers(d, 0, false, nullptr, false) == 0);
+    CHECK(d.layer(0).pixelAt(10, 10) == (Rgba8{255, 0, 0, 255}) && d.layer(0).pixelAt(13, 13).a == 255);
+    CHECK(d.layer(0).pixelAt(9, 9).a == 0 && d.layer(0).pixelAt(14, 14).a == 0);
+}
+
 void testSmartFilters()
 {
     Document d(40, 30);
@@ -14392,6 +14482,8 @@ int main()
     testFrames();
     testSmartObjects();
     testSmartFilters();
+    testConvertKeepsOpacity();
+    testConvertToLayersDropsTransform();
     testFilterGallery();
     testPuppetWarp();
     testPuppetThinShapes();

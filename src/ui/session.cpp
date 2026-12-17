@@ -183,7 +183,8 @@ bool Session::applyCalculations(const std::vector<float>& values, int result)
     c.name = nextChannelName().toStdString();
     c.plane = img::channelFromSelection(m);
     doc_.channels.push_back(std::move(c));
-    emit layersChanged();
+    // Comme Nouvelle couche : la couche devient la cible, seule visible (PhotoCraft #14514)
+    selectChannel(img::alphaBase(doc_) + static_cast<int>(doc_.channels.size()) - 1, false);
     commit(tr("Opérations"));
     return true;
 }
@@ -2493,6 +2494,21 @@ QImage Session::copyImage(bool merged, QPoint* topLeft) const
     }
     else layer->pixels.readRect(r.translated(-layer->x, -layer->y), out.bits(), out.bytesPerLine());
     img::maskPixels(out.bits(), r, out.bytesPerLine(), doc_.selection());
+    // Une sélection rectangulaire nette, plus petite que la zone de travail, garde sa marge transparente (PhotoCraft
+    // #12522) ; Tout sélectionner et les sélections progressives ou irrégulières prennent les bornes des pixels copiés
+    const bool marquee = r != doc_.bounds() && doc_.selection().sharpRect();
+    if (!marquee) {
+        int x0 = r.w, y0 = r.h, x1 = -1, y1 = -1;
+        for (int y = 0; y < r.h; ++y) {
+            const uchar* line = out.constScanLine(y);
+            for (int x = 0; x < r.w; ++x)
+                if (line[x * 4 + 3]) x0 = std::min(x0, x), x1 = std::max(x1, x), y0 = std::min(y0, y), y1 = std::max(y1, y);
+        }
+        if (x1 < 0) return {};
+        if (x0 > 0 || y0 > 0 || x1 < r.w - 1 || y1 < r.h - 1) out = out.copy(x0, y0, x1 - x0 + 1, y1 - y0 + 1);
+        if (topLeft) *topLeft = QPoint(r.x + x0, r.y + y0);
+        return out;
+    }
     if (topLeft) *topLeft = QPoint(r.x, r.y);
     return out;
 }
@@ -2500,7 +2516,10 @@ QImage Session::copyImage(bool merged, QPoint* topLeft) const
 img::PixelClip Session::copyExact(bool merged) const
 {
     if (doc_.color.format.plainRgb8() || doc_.layers().empty() || !doc_.hasSelection()) return {};
-    const img::Rect r = doc_.selection().bounds();
+    QPoint at; // le même rectangle que l'image copiée
+    const QImage image = copyImage(merged, &at);
+    if (image.isNull()) return {};
+    const img::Rect r{at.x(), at.y(), image.width(), image.height()};
     if (merged) return img::copyPixels(visibleImage(), r, doc_.selection());
     if (grayTarget()) return img::copyPixels(*const_cast<Session*>(this)->paintTarget(), r, doc_.selection());
     img::Layer layer = doc_.layers()[static_cast<size_t>(doc_.active())];
@@ -2915,14 +2934,8 @@ std::optional<img::Pattern> Session::patternFromImage() const
     img::Rect r = doc_.bounds();
     if (doc_.hasSelection()) {
         // Comme Photoshop : une sélection rectangulaire sans contour progressif
-        const img::Mask& sel = doc_.selection();
-        r = sel.bounds().intersected(doc_.bounds());
-        if (r.empty()) return std::nullopt;
-        std::vector<uint8_t> row(static_cast<size_t>(r.w));
-        for (int y = r.y; y < r.bottom(); ++y) {
-            sel.readRow(y, r.x, r.w, row.data());
-            if (std::any_of(row.begin(), row.end(), [](uint8_t v) { return v != 255; })) return std::nullopt;
-        }
+        if (!doc_.selection().sharpRect()) return std::nullopt;
+        r = doc_.selection().bounds().intersected(doc_.bounds());
     }
     img::Pattern p{{}, r.w, r.h, std::vector<uint8_t>(static_cast<size_t>(r.w) * r.h * 4)};
     doc_.composite(r, p.rgba.data(), static_cast<std::ptrdiff_t>(r.w) * 4);
@@ -4870,6 +4883,30 @@ void Session::setMaskTint(bool on)
     if (doc_.maskTint == on) return;
     doc_.maskTint = on;
     emit pixelsChanged(docRect());
+}
+
+// Remplir derrière (barre des tâches de PhotoCraft, #19674) : un calque de remplissage Couleur unie juste sous le calque
+// actif ; sous un calque écrêté, sous la base de son masque d'écrêtage, pour rester le fond de tout le groupe ; au-dessus
+// de l'arrière-plan. Il devient le calque actif.
+int Session::fillBehind(const std::array<float, 3>& color, const QString& name)
+{
+    int i = doc_.active();
+    if (i < 0 || i >= doc_.layerCount()) return -1;
+    while (i > 0 && doc_.layer(i).clipped) --i;
+    img::Layer l;
+    l.name = name.toStdString();
+    l.fill = std::make_shared<const img::FillContent>(img::FillContent{.kind = img::FillContent::Kind::Solid, .color = color});
+    l.depth = doc_.depth(i);
+    std::vector<img::Layer> layers = doc_.layers();
+    const int at = doc_.layer(i).background ? i + 1 : doc_.subtreeStart(i);
+    for (img::Layer& k : layers) k.selected = false;
+    layers.insert(layers.begin() + at, std::move(l));
+    doc_.restore(std::move(layers), at);
+    editingMask_ = false;
+    emit layersChanged();
+    emit pixelsChanged(docRect());
+    commit(tr("Remplissage uni d'arrière-plan"));
+    return at;
 }
 
 int Session::newFillLayer(const img::FillContent& fill, const QString& name, const QString& kindName, img::BlendMode mode, int opacityPercent,

@@ -1237,6 +1237,7 @@ void MainWindow::createDocks()
 namespace {
 // Ce que les filtres sans boîte reçoivent d'un document 16 ou 32 bits, CMJN, Lab ou gris
 const img::FilterExact kChannelFilter{img::FilterSamples::Channels, {}, {}}, kRgbFilter{img::FilterSamples::Rgb, {}, {}};
+QString nextLayerName(const img::Document& doc, const QString& base); // plus bas
 } // namespace
 
 QHash<QString, MainWindow::Handler> MainWindow::handlers()
@@ -2188,6 +2189,11 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
          }}},
         // Calque › Objets dynamiques (smartobjects.cpp)
         {QStringLiteral("layer.smartObjects.convertToSmartObject"), {[this] { convertToSmartObject(); }}},
+        {QStringLiteral("layer.fillBehind"), {[this] {
+             if (Session* s = idleSession())
+                 s->fillBehind({static_cast<float>(tools_.foreground.redF()), static_cast<float>(tools_.foreground.greenF()), static_cast<float>(tools_.foreground.blueF())},
+                               nextLayerName(s->doc(), tr("Arrière-plan")));
+         }}},
         {QStringLiteral("filter.convertForSmartFilters"), {[this] {
              // L'avertissement de Photoshop, avec « Ne plus afficher »
              if (!QSettings().value(QStringLiteral("smartObjects/skipFilterNotice")).toBool()) {
@@ -6529,6 +6535,13 @@ void MainWindow::definePattern()
                              tr("Impossible d'utiliser comme motif : la sélection doit être rectangulaire et sans contour progressif."));
         return;
     }
+    // Une zone entièrement transparente est refusée (PhotoCraft)
+    bool visible = false;
+    for (size_t i = 3; i < pattern->rgba.size() && !visible; i += 4) visible = pattern->rgba[i] > 0;
+    if (!visible) {
+        QMessageBox::warning(this, QStringLiteral("Imagine"), tr("Impossible d'exécuter la commande Définir un motif : la zone sélectionnée est vide."));
+        return;
+    }
     QDialog dlg(this);
     dlg.setWindowTitle(tr("Nom du motif"));
     auto* form = new QFormLayout(&dlg);
@@ -8029,6 +8042,8 @@ void MainWindow::updateActions()
         commands_[QStringLiteral("edit.stroke")]->setEnabled(s && s->canStroke());
         // Grisés quand un masque de fusion est la cible (PhotoCraft #18232)
         for (const char* id : {"edit.defineBrushPreset", "edit.definePattern"}) commands_[QLatin1String(id)]->setEnabled(s && !s->editingMask());
+    // Définir un motif : sans sélection ou avec un seul rectangle net (PhotoCraft)
+    if (s && s->doc().hasSelection() && !s->doc().selection().sharpRect()) commands_[QStringLiteral("edit.definePattern")]->setEnabled(false);
         commands_[QStringLiteral("select.transformSelection")]->setEnabled(s && s->doc().hasSelection() && !s->isTransforming());
         for (const char* id : {"filter.render.flame", "filter.render.pictureFrame", "filter.render.tree"})
             commands_[QLatin1String(id)]->setEnabled(s && !s->isTransforming());
@@ -8135,6 +8150,7 @@ void MainWindow::updateActions()
         refuse("image.adjustments.colorLookup", {Grayscale, Indexed, Multichannel, Cmyk, Lab});
         commands_[QStringLiteral("image.adjustments.hdrToning")]->setEnabled(s && !s->doc().hasSelection());
         refuse("image.adjustments.hdrToning", {Cmyk, Lab, Indexed});
+        refuse("image.adjustments.exposure", {Cmyk, Lab, Indexed, Multichannel}); // PhotoCraft #14630
     }
     // Filtres : sur des pixels modifiables, comme les réglages
     const bool smartTarget = s && s->smartFilterTarget(); // objet dynamique : les filtres deviennent des filtres dynamiques

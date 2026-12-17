@@ -502,7 +502,16 @@ bool resetSmartTransform(Layer& l)
     return true;
 }
 
-bool convertToSmartObject(Document& doc, const std::string& backgroundName)
+// Une composition (ou le dernier état du document) retient le calque avec une opacité plus haute que opacity
+static bool compSavesHigherOpacity(const LayerComps& comps, uint64_t uid, uint8_t opacity)
+{
+    const auto higher = [&](const LayerComp& c) {
+        return std::ranges::any_of(c.states, [&](const CompLayerState& st) { return st.layer == uid && st.appearance && st.appearance->opacity > opacity; });
+    };
+    return std::ranges::any_of(comps.list, higher) || (comps.lastState && higher(*comps.lastState));
+}
+
+bool convertToSmartObject(Document& doc, const std::string& backgroundName, bool foldPresentation)
 {
     if (doc.layerCount() == 0) return false;
     std::vector<int> blocks = doc.selectedBlocks();
@@ -510,6 +519,9 @@ bool convertToSmartObject(Document& doc, const std::string& backgroundName)
     const int top = blocks.back();
     const Layer original = doc.layer(top);
     const bool single = blocks.size() == 1;
+    // Un calque seul garde son opacité et son mode dans le contenu, l'objet reste à 100 % (PhotoCraft #18463) ; pas si une
+    // composition retient une opacité plus haute, qu'elle ne pourrait plus rendre
+    const bool fold = foldPresentation && single && !compSavesHigherOpacity(doc.comps, original.uid, original.opacity);
     // Le contenu : les blocs, ramenés au niveau supérieur
     std::vector<Layer> inner;
     std::vector<bool> removed(static_cast<size_t>(doc.layerCount()), false);
@@ -528,12 +540,14 @@ bool convertToSmartObject(Document& doc, const std::string& backgroundName)
     if (single) {
         Layer& c = inner.back();
         c.visible = true;
-        c.opacity = 255;
         c.clipped = false;
         c.locks = 0;
         c.color = 0;
         c.link = 0;
-        if (!(c.group && c.blend == BlendMode::PassThrough)) c.blend = BlendMode::Normal;
+        if (!fold) {
+            c.opacity = 255;
+            if (!(c.group && c.blend == BlendMode::PassThrough)) c.blend = BlendMode::Normal;
+        }
         if (c.background) {
             c.background = false;
             c.name = backgroundName;
@@ -557,7 +571,13 @@ bool convertToSmartObject(Document& doc, const std::string& backgroundName)
     shiftDocument(sub, -region.x, -region.y);
     sub.setSize(region.w, region.h);
     Layer image = compositeLayer(sub);
-    const Rect b = contentBounds(image);
+    Rect b = contentBounds(image);
+    if (b.empty() && std::ranges::any_of(sub.layers(), [](const Layer& l) { return l.opacity == 0; })) {
+        // Un calque à 0 % ne rend rien mais a un contenu : ses bornes comme s'il était opaque
+        Document probe = sub;
+        for (int k = 0; k < probe.layerCount(); ++k) probe.layer(k).opacity = 255;
+        b = contentBounds(compositeLayer(probe));
+    }
     if (b.empty()) return false;
     shiftDocument(sub, -b.x, -b.y);
     sub.setSize(b.w, b.h);
@@ -568,7 +588,7 @@ bool convertToSmartObject(Document& doc, const std::string& backgroundName)
     out.depth = original.depth;
     if (single) {
         out.visible = original.visible;
-        out.opacity = original.opacity;
+        out.opacity = fold ? 255 : original.opacity;
         out.blend = original.blend == BlendMode::PassThrough ? BlendMode::Normal : original.blend;
         out.clipped = original.clipped;
         out.color = original.color;
@@ -606,11 +626,41 @@ bool convertToSmartObject(Document& doc, const std::string& backgroundName)
         }
     }
     for (Layer& l : layers) l.selected = false;
+    // Les compositions suivent l'objet ; l'opacité retenue est rapportée à celle passée dans le contenu
+    if (single) {
+        const auto retarget = [&](LayerComp& c) {
+            for (CompLayerState& st : c.states) {
+                if (st.layer != original.uid) continue;
+                st.layer = out.uid;
+                if (!st.appearance) continue;
+                if (fold)
+                    st.appearance->opacity = original.opacity ? static_cast<uint8_t>(std::min(255, (st.appearance->opacity * 255 + original.opacity / 2) / original.opacity)) : 255;
+                st.appearance->fillOpacity = out.fillOpacity;
+                st.appearance->style = out.style;
+            }
+        };
+        for (LayerComp& c : doc.comps.list) retarget(c);
+        if (doc.comps.lastState) retarget(*doc.comps.lastState);
+    }
     doc.restore(std::move(layers), active);
     return true;
 }
 
-int convertSmartToLayers(Document& doc, int i, bool keepFilters, int* discarded)
+bool placementTransforms(const Layer& l)
+{
+    if (!l.smart || !l.smart->contents) return false;
+    const SmartObject sm = folded(l);
+    Homography total;
+    for (const auto& step : sm.steps) {
+        const auto* h = std::get_if<Homography>(&step);
+        if (!h) return false; // une déformation est refusée avant toute question
+        total = *h * total;
+    }
+    const auto near = [](double a, double b) { return std::abs(a - b) < 1e-9; };
+    return !isAffine(total) || !near(total.m[0], 1) || !near(total.m[1], 0) || !near(total.m[3], 0) || !near(total.m[4], 1);
+}
+
+int convertSmartToLayers(Document& doc, int i, bool keepFilters, int* discarded, bool retainTransform)
 {
     if (i < 0 || i >= doc.layerCount() || !doc.layer(i).smart || !doc.layer(i).smart->contents) return -1;
     const Layer so = doc.layer(i);
@@ -645,6 +695,18 @@ int convertSmartToLayers(Document& doc, int i, bool keepFilters, int* discarded)
     for (const auto& step : sm.steps) total = std::get<Homography>(step) * total;
     if (const auto shift = wholeShift(total)) {
         for (Layer& l : layers) shiftLayer(l, shift->first, shift->second);
+    } else if (!retainTransform && placementTransforms(so)) {
+        // Sans la transformation (PhotoCraft #18468) : le contenu garde sa taille et se déplace, au pixel près, pour que
+        // son centre tombe sur la moyenne des quatre coins placés
+        const Rect c = sm.contents->bounds();
+        double sx = 0, sy = 0;
+        for (const auto& [u, v] : {std::pair{c.x, c.y}, {c.x + c.w, c.y}, {c.x + c.w, c.y + c.h}, {c.x, c.y + c.h}}) {
+            const auto [px, py] = total.apply(u, v);
+            sx += px, sy += py;
+        }
+        const double dx = std::round(sx / 4 - (c.x + c.w / 2.0)), dy = std::round(sy / 4 - (c.y + c.h / 2.0));
+        if (!std::isfinite(dx) || !std::isfinite(dy)) return -1;
+        for (Layer& l : layers) shiftLayer(l, static_cast<int>(dx), static_cast<int>(dy));
     } else {
         for (Layer& l : layers) transformWhole(l, total, sm.contents->bounds());
     }
@@ -660,7 +722,11 @@ int convertSmartToLayers(Document& doc, int i, bool keepFilters, int* discarded)
     // Un seul calque, sans rien sur l'objet qui agisse sur son image : il prend la place de l'objet ; sinon un groupe
     // du nom de l'objet, qui en garde les propriétés
     const bool foldable = layers.size() == 1 && !so.mask && !so.vmask && (!so.style) && so.fillOpacity == 255 && so.advanced.isDefault() &&
-                          !layers.front().clipped && layers.front().blend == BlendMode::Normal && layers.front().advanced.isDefault();
+                          !layers.front().clipped && layers.front().advanced.isDefault() &&
+                          // Le mode de l'objet resté dans le contenu (#18463) se replie aussi, sauf sous un style : dans l'objet,
+                          // les effets se posent sur du transparent
+                          (layers.front().blend == BlendMode::Normal ||
+                           (layers.front().blend == so.blend && !(layers.front().style && layers.front().style->active())));
     std::vector<Layer> replacement;
     if (foldable) {
         Layer l = std::move(layers.front());
@@ -698,7 +764,7 @@ int convertSmartToLayers(Document& doc, int i, bool keepFilters, int* discarded)
     return result;
 }
 
-bool convertSelectedSmartToLayers(Document& doc, bool keepFilters, int* discarded)
+bool convertSelectedSmartToLayers(Document& doc, bool keepFilters, int* discarded, bool retainTransform)
 {
     std::vector<int> smart;
     for (int i : doc.selectedLayers())
@@ -710,7 +776,7 @@ bool convertSelectedSmartToLayers(Document& doc, bool keepFilters, int* discarde
     int top = -1;
     for (auto it = smart.rbegin(); it != smart.rend(); ++it) {
         const int count = out.layerCount();
-        const int at = convertSmartToLayers(out, *it, keepFilters, discarded);
+        const int at = convertSmartToLayers(out, *it, keepFilters, discarded, retainTransform);
         if (at < 0) return false;
         top = top < 0 ? at : top + out.layerCount() - count;
     }

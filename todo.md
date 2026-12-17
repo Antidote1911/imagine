@@ -2075,12 +2075,18 @@ de pixels et Aperçu de la forme gardés sans ligne de menu). Reste à porter, p
       artistique pendant l'appui (#18332, autre modèle dans Imagine) et Seuil dans son mode (#18509, elle refuse l'indexé et ne
       peint qu'en Normal) ; forme échantillonnée à demi-taille (#18235, pas de mip ni de point chaud) ; préréglages Aquarelle
       (#24841, pas de formes aquarelle)
-- [ ] Calques et objets : Copier garde la marge transparente d'une sélection rectangulaire (#12522) ; Coller sur un calque de réglage
-      crée un calque (#9863) ; vignettes moyennées (#12055) ; Convertir en calques (nom « - Groupe d'objets dynamiques », question sur la
-      transformation, #18468) ; Convertir en objet dynamique garde l'opacité (#18463) ; Remplir derrière (#19674) ; Définir un motif
-      (sélection rectangulaire nette, zone transparente refusée) ; Calculs, nouvelle couche ciblée (#14514) ; Exposition refusée en
-      CMJN, Lab, Couleurs indexées et Multicouche (#14630) ; Remplir › Derrière et Effacer (#14646) ; Convertir en maquette
-      (« Convert to Mockup », nouvelle commande) ; Fondre dans la scène (IA)
+- [x] Calques et objets : Copier garde la marge transparente d'une sélection rectangulaire nette, Tout sélectionner et les
+      sélections progressives ou irrégulières prennent les bornes des pixels copiés (#12522) ; vignettes du panneau Calques
+      moyennées sur 4 × 4 pixels (#12055) ; Convertir en calques demande s'il faut garder la transformation d'un objet mis à
+      l'échelle, tourné, incliné ou déformé (Non : contenu à sa taille, centré sur les coins ; « Ne plus afficher » retenu
+      avec Oui, #18468) ; Convertir en objet dynamique garde l'opacité et le mode dans le contenu, objet à 100 %, calque à 0 %
+      accepté, compositions reportées sur l'objet (#18463) ; Remplir derrière, commande sans ligne de menu (#19674) ; Définir
+      un motif grisé hors d'un rectangle net, zone transparente refusée ; Opérations, nouvelle couche ciblée (#14514) ;
+      Exposition refusée en CMJN, Lab, Couleurs indexées et Multicouche (#14630). Déjà tenus : Coller sur un calque de réglage
+      crée toujours un calque dans Imagine (#9863) ; Remplir › Derrière et Effacer (#14646). Écarts : Convertir en maquette
+      (commande sans ligne de menu, grisée : estimation de profondeur et projection sur la surface photographiée non portées) ;
+      Fondre dans la scène (IA) grisé ; Coller dans le document source ne centre pas les pixels peints quand la copie garde une
+      marge (#21540) ; la barre des tâches qui porte Remplir derrière attend l'Interface
 - [ ] Texte : Coller sans mise en forme, Coller les attributs de texte (#19578), Afficher les variantes, Correspondance de police
       (#17510), OpenType japonais (#18310, #18312, #18313), Gérer les polices manquantes (une police par style, #18322), badge de
       police manquante (#18326), retrait de première ligne en texte de point (#11111), chiffres arabes et persans (#6685), romain

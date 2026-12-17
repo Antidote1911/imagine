@@ -122,6 +122,24 @@ void Mask::normalize()
     }
 }
 
+bool Mask::sharpRect() const
+{
+    const Rect b = bounds();
+    if (b.empty()) return false;
+    for (int ty = b.y / kTile; ty <= (b.y + b.h - 1) / kTile; ++ty)
+        for (int tx = b.x / kTile; tx <= (b.x + b.w - 1) / kTile; ++tx) {
+            const MaskTile* t = tile(tx, ty);
+            if (t == fullTile().get()) continue;
+            if (!t) return false;
+            const int x0 = std::max(b.x, tx * kTile) - tx * kTile, x1 = std::min(b.x + b.w, tx * kTile + kTile) - tx * kTile;
+            const int y0 = std::max(b.y, ty * kTile) - ty * kTile, y1 = std::min(b.y + b.h, ty * kTile + kTile) - ty * kTile;
+            for (int y = y0; y < y1; ++y)
+                for (int x = x0; x < x1; ++x)
+                    if (t->v[static_cast<size_t>(y) * kTile + static_cast<size_t>(x)] != 255) return false;
+        }
+    return true;
+}
+
 Rect Mask::bounds() const
 {
     int x0 = w_, y0 = h_, x1 = -1, y1 = -1;
