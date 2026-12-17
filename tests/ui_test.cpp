@@ -11263,6 +11263,15 @@ private slots:
         const QStringList channelRows = open(menu);
         QVERIFY(channelRows.indexOf(QStringLiteral("Nouvelle couche…")) > 1);
         QVERIFY(channelRows.indexOf(QStringLiteral("Nouvelle couche…")) < channelRows.indexOf(QStringLiteral("Faire flotter")));
+        // Caractère et Outils prédéfinis reprennent leur menu ; Tracés n'a pas de lignes (PhotoCraft)
+        for (const char* id : {"character", "toolPresets"}) {
+            QMenu rows;
+            w.panelMenuRows(QLatin1String(id), rows);
+            QVERIFY2(!rows.isEmpty(), id);
+        }
+        QMenu pathRows;
+        w.panelMenuRows(QStringLiteral("paths"), pathRows);
+        QVERIFY(pathRows.isEmpty());
         // Le panneau Couleur ajoute ses lignes entre le groupe d'onglets et celles du dock
         auto* color = w.findChild<ads::CDockWidget*>(QStringLiteral("color"));
         color->setAsCurrentTab();

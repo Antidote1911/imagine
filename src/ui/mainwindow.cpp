@@ -1088,8 +1088,11 @@ void MainWindow::createDocks()
     panelRows_.insert(QStringLiteral("color"), [this](QMenu& m) { colorPanel_->fillPanelMenu(m); });
     panelRows_.insert(QStringLiteral("actions"), [this](QMenu& m) { actionsPanel_->fillMenu(m); });
     panelRows_.insert(QStringLiteral("history"), [this](QMenu& m) { historyPanel_->fillPanelMenu(m); });
+    // Appelées à l'ouverture du menu : les panneaux créés plus loin existent alors
+    panelRows_.insert(QStringLiteral("character"), [this](QMenu& m) { characterPanel_->fillMenu(m); });
+    panelRows_.insert(QStringLiteral("toolPresets"), [this](QMenu& m) { toolPresetsPanel_->fillMenu(m); });
     panelRows_.insert(QStringLiteral("channels"), [this](QMenu& m) { channelsPanel_->fillPanelMenu(m); });
-    panelRows_.insert(QStringLiteral("paths"), [this](QMenu& m) { pathsPanel_->fillPanelMenu(m); });
+    // Tracés : pas de lignes dans PhotoCraft (son menu du clic droit reste dans le panneau)
     panelRows_.insert(QStringLiteral("histogram"), [this](QMenu& m) { histogramPanel_->fillMenu(m); });
     panelRows_.insert(QStringLiteral("info"), [this](QMenu& m) {
         // Échantillonnages de couleur : coché et grisé sans point ; décoché, les points se cachent
