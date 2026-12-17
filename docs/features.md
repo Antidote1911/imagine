@@ -99,7 +99,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Move tool: Auto-Select (layer or group, Ctrl for a single click), Show Transform Controls, align and distribute buttons; Layer › Align and Layer › Distribute
 - Move tool with a selection: moves the selected pixels (Alt duplicates them, arrow keys nudge them); without a selection, Alt + drag duplicates the layer and Shift + click with Auto-Select adds a layer to the selection
 - Layer › Arrange › Reverse; Layer › Quick Export as PNG (the layer alone, trimmed)
-- Image › Duplicate; Layer › Rename Layer; Layer › Matting (Defringe, Remove Black Matte, Remove White Matte, Color Decontaminate: fringe colours pulled toward the nearby opaque colours, as in Select and Mask)
+- Image › Duplicate; Image › Trap (CMYK: each ink spreads under its neighbours at colour edges); Layer › Rename Layer; Layer › Matting (Defringe, Remove Black Matte, Remove White Matte, Color Decontaminate: fringe colours pulled toward the nearby opaque colours, as in Select and Mask)
 - Layer › Delete › Hidden Layers
 - Layer Comps panel: layer visibility, position and appearance recorded and restored, Last Document State, update one
   property, warning for deleted layers; File › Export › Layer Comps to Files

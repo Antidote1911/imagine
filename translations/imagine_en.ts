@@ -7533,6 +7533,10 @@ or drop a file in the window.</translation>
         <translation>Width (pixels):</translation>
     </message>
     <message>
+        <source>Recouvrement</source>
+        <translation>Trap</translation>
+    </message>
+    <message>
         <source>Impossible de définir la forme personnalisée : le tracé est vide.</source>
         <translation>Could not define the custom shape because the path is empty.</translation>
     </message>
@@ -18176,6 +18180,10 @@ Do you want to continue?</translation>
     <message>
         <source>Supprimer la frange</source>
         <translation>Defringe</translation>
+    </message>
+    <message>
+        <source>Recouvrement</source>
+        <translation>Trap</translation>
     </message>
     <message>
         <source>Contour</source>

@@ -178,6 +178,7 @@ add_library(imagine_core STATIC
     src/core/maxflow.h    src/core/maxflow.cpp
     src/core/quickselect.h src/core/quickselect.cpp
     src/core/refineedge.h src/core/refineedge.cpp
+    src/core/trap.h src/core/trap.cpp
     src/core/magnetic.h src/core/magnetic.cpp
     src/core/arthistory.h src/core/arthistory.cpp
     src/core/selectbrush.h src/core/selectbrush.cpp

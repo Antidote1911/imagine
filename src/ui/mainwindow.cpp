@@ -2059,6 +2059,16 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
              defringeWidth_ = width;
              s->defringe(width);
          }}},
+        {QStringLiteral("image.trap"), {[this] {
+             Session* s = idleSession();
+             if (!s || !s->canTrap()) return;
+             static int lastWidth = 1;
+             bool ok = false;
+             const int width = QInputDialog::getInt(this, tr("Recouvrement"), tr("Largeur (pixels) :"), lastWidth, 1, 32767, 1, &ok);
+             if (!ok) return;
+             lastWidth = width;
+             s->trap(width);
+         }}},
         {QStringLiteral("layer.matting.colorDecontaminate"), {[this] { colorDecontaminate(); }}},
         {QStringLiteral("edit.definePattern"), {[this] { definePattern(); }}},
         {QStringLiteral("edit.defineBrushPreset"), {[this] { defineBrushPreset(); }}},
@@ -9020,6 +9030,7 @@ void MainWindow::updateActions()
         for (const char* id : {"layer.matting.removeBlackMatte", "layer.matting.removeWhiteMatte", "layer.matting.defringe",
                                "layer.matting.colorDecontaminate"})
             commands_[QLatin1String(id)]->setEnabled(s && s->canMatte());
+        commands_[QStringLiteral("image.trap")]->setEnabled(s && s->canTrap());
         commands_[QStringLiteral("layer.renameLayer")]->setEnabled(s && s->doc().activeLayer());
         // Atténuer : le nom de la dernière opération, comme dans Photoshop (« Atténuer Flou gaussien… »)
         const std::optional<QString> fade = s ? s->fadeable() : std::nullopt;

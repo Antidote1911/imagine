@@ -1162,6 +1162,21 @@ bool Session::defringe(int width)
     return painted(img::defringe(*doc_.activeLayer(), width, doc_.selection()), tr("Supprimer la frange"));
 }
 
+bool Session::canTrap() const
+{
+    const img::Layer* l = doc_.activeLayer();
+    return doc_.color.format.mode == img::ColorMode::Cmyk && l && !isTransforming() && l->hasPixels() && !l->group &&
+           !editingMask() && alphaTarget() < 0 && !targetLocked();
+}
+
+bool Session::trap(int width)
+{
+    if (!canTrap() || width < 1) return false;
+    const img::Rect changed = img::trap(*doc_.activeLayer(), doc_.bounds(), width);
+    if (changed.empty()) return false;
+    return painted(changed, tr("Recouvrement"));
+}
+
 bool Session::canStroke() const
 {
     const img::Layer* l = doc_.activeLayer();
