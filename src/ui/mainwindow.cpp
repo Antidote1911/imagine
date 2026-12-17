@@ -2587,6 +2587,69 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
                  }
                  updateActions();
              }});
+    // Supprimer le format des pixels… (PhotoCraft) : un préréglage ou un format enregistré quitte le sous-menu, Pixels
+    // carrés jamais ; les documents ne changent pas. Rien n'est retenu d'une ouverture à l'autre.
+    h.insert(QStringLiteral("view.pixelAspectRatio.delete"), {[this] {
+                 QSettings st;
+                 const QStringList deleted = st.value(QStringLiteral("view/pixelAspectsDeleted")).toStringList();
+                 QVariantMap saved = st.value(QStringLiteral("view/pixelAspects")).toMap();
+                 QDialog dlg(this);
+                 dlg.setObjectName(QStringLiteral("deletePixelAspectDialog"));
+                 dlg.setWindowTitle(tr("Supprimer le format des pixels"));
+                 auto* root = new QVBoxLayout(&dlg);
+                 root->addWidget(new QLabel(tr("Paramètre prédéfini :")));
+                 auto* preset = new QComboBox;
+                 preset->setObjectName(QStringLiteral("pixelAspectPreset"));
+                 for (const auto& [id, ratio] : kPixelAspects)
+                     if (!deleted.contains(QLatin1String(id)))
+                         preset->addItem(QLatin1String(id) == QLatin1String("view.pixelAspectRatio.square") ? tr("Pixels carrés") : commands_[QLatin1String(id)]->text().remove(QLatin1Char('&')), QLatin1String(id));
+                 for (auto it = saved.begin(); it != saved.end(); ++it)
+                     preset->addItem(QStringLiteral("%1 (%2)").arg(it.key(), QLocale().toString(it.value().toDouble(), 'g', 6)), QStringLiteral("saved.") + it.key());
+                 if (auto* model = qobject_cast<QStandardItemModel*>(preset->model())) model->item(0)->setEnabled(false); // Pixels carrés
+                 if (preset->count() < 2) return;
+                 preset->setCurrentIndex(1);
+                 root->addWidget(preset);
+                 auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+                 buttons->button(QDialogButtonBox::Ok)->setText(tr("Supprimer"));
+                 buttons->button(QDialogButtonBox::Cancel)->setText(tr("Annuler"));
+                 connect(buttons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
+                 connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+                 root->addWidget(buttons);
+                 if (dlg.exec() != QDialog::Accepted) return;
+                 const QString key = preset->currentData().toString();
+                 if (key.startsWith(QLatin1String("saved."))) {
+                     saved.remove(key.mid(6));
+                     st.setValue(QStringLiteral("view/pixelAspects"), saved);
+                 } else if (key != QLatin1String("view.pixelAspectRatio.square")) {
+                     st.setValue(QStringLiteral("view/pixelAspectsDeleted"), QStringList(deleted) << key);
+                 }
+                 fillPixelAspectMenu();
+                 updateActions();
+             }});
+    // Réinitialiser les formats des pixels… (PhotoCraft) : OK remet la liste d'usine seule ; Ajouter la remet et garde
+    // les formats enregistrés que la liste d'usine ne donne pas déjà ; ni le format affiché ni les documents ne changent
+    h.insert(QStringLiteral("view.pixelAspectRatio.reset"), {[this] {
+                 QMessageBox box(QMessageBox::Warning, QStringLiteral("Imagine"), tr("Remplacer les formats des pixels actuels par les valeurs par défaut ?"), QMessageBox::NoButton, this);
+                 box.setObjectName(QStringLiteral("resetPixelAspectBox"));
+                 QPushButton* ok = box.addButton(tr("OK"), QMessageBox::AcceptRole);
+                 box.addButton(tr("Annuler"), QMessageBox::RejectRole);
+                 QPushButton* append = box.addButton(tr("Ajouter"), QMessageBox::ActionRole);
+                 box.setDefaultButton(ok);
+                 box.exec();
+                 if (box.clickedButton() != ok && box.clickedButton() != append) return;
+                 QSettings st;
+                 st.remove(QStringLiteral("view/pixelAspectsDeleted"));
+                 QVariantMap saved = st.value(QStringLiteral("view/pixelAspects")).toMap();
+                 if (box.clickedButton() == ok) saved.clear();
+                 else
+                     for (auto it = saved.begin(); it != saved.end();)
+                         if (std::any_of(std::begin(kPixelAspects), std::end(kPixelAspects), [&it](const auto& f) { return std::abs(f.second - it.value().toDouble()) < 0.0005; })) it = saved.erase(it);
+                         else ++it;
+                 if (saved.isEmpty()) st.remove(QStringLiteral("view/pixelAspects"));
+                 else st.setValue(QStringLiteral("view/pixelAspects"), saved);
+                 fillPixelAspectMenu();
+                 updateActions();
+             }, false});
     // Format d'épreuve : choisir une épreuve allume aussi Couleurs d'épreuve (règle de PhotoCraft)
     static const std::pair<const char*, img::ProofKind> proofs[] = {
         {"view.proofSetup.workingCmyk", img::ProofKind::WorkingCmyk},
@@ -8335,6 +8398,10 @@ void MainWindow::updateActions()
                 a->setChecked(c && std::abs(c->pixelAspect() - a->data().toDouble()) < 1e-4);
             }
             commands_[QStringLiteral("view.pixelAspectRatio.custom")]->setEnabled(c);
+            // Supprimer… : tant qu'un autre format que Pixels carrés est dans la liste
+            bool other = !pixelAspectActions_.isEmpty();
+            for (const auto& [id, ratio] : kPixelAspects) other = other || (QLatin1String(id) != QLatin1String("view.pixelAspectRatio.square") && commands_[QLatin1String(id)]->isVisible());
+            commands_[QStringLiteral("view.pixelAspectRatio.delete")]->setEnabled(c && other);
             static const char* proofIds[] = {"view.proofSetup.workingCmyk", "view.proofSetup.workingCyanPlate", "view.proofSetup.workingMagentaPlate",
                                              "view.proofSetup.workingYellowPlate", "view.proofSetup.workingBlackPlate", "view.proofSetup.workingCmyPlate",
                                              "view.proofSetup.legacyMacintoshRgb", "view.proofSetup.internetStandardRgb", "view.proofSetup.monitorRgb",
@@ -8731,6 +8798,9 @@ void MainWindow::fillPixelAspectMenu()
     if (!menu) return;
     qDeleteAll(pixelAspectActions_);
     pixelAspectActions_.clear();
+    // Les préréglages supprimés quittent le sous-menu (Pixels carrés reste)
+    const QStringList deleted = QSettings().value(QStringLiteral("view/pixelAspectsDeleted")).toStringList();
+    for (const auto& [id, ratio] : kPixelAspects) commands_[QLatin1String(id)]->setVisible(!deleted.contains(QLatin1String(id)) || QLatin1String(id) == QLatin1String("view.pixelAspectRatio.square"));
     const QVariantMap saved = QSettings().value(QStringLiteral("view/pixelAspects")).toMap();
     if (!saved.isEmpty()) pixelAspectActions_ << menu->addSeparator();
     for (auto it = saved.begin(); it != saved.end(); ++it) {
@@ -10282,6 +10352,10 @@ void MainWindow::applyPreferences()
         if (layersPanel_) layersPanel_->refresh();
     }
     LayersPanel::rolloverColor = prefs_.hoverPanelColor;
+    if (ToolBox::richTooltips != prefs_.richTooltipsOn()) {
+        ToolBox::richTooltips = prefs_.richTooltipsOn();
+        toolBox_->refreshTips();
+    }
     for (int i = 0; i < tabs_->count(); ++i)
         if (auto* c = canvasAt(i)) c->setViewColor(gamutLook(c->viewColor()));
     tools_.wheelZooms = prefs_.wheelZooms;

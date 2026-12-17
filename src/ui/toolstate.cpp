@@ -777,3 +777,82 @@ const std::vector<CropSettings>& CropSettings::presets()
     }();
     return list;
 }
+
+// Info-bulles enrichies (PhotoCraft #17389) : une ligne sur ce que fait l'outil
+QString toolAbout(Tool tool)
+{
+    switch (tool) {
+    case Tool::Move: return QCoreApplication::translate("Tools", "Déplace les calques et les pixels sélectionnés.");
+    case Tool::Artboard: return QCoreApplication::translate("Tools", "Ajoute, déplace et redimensionne les plans de travail.");
+    case Tool::RectMarquee: return QCoreApplication::translate("Tools", "Sélectionne un rectangle ; Maj pour un carré.");
+    case Tool::EllipseMarquee: return QCoreApplication::translate("Tools", "Sélectionne une ellipse ; Maj pour un cercle.");
+    case Tool::SingleRowMarquee: return QCoreApplication::translate("Tools", "Sélectionne une rangée de pixels sur toute la largeur de l'image.");
+    case Tool::SingleColumnMarquee: return QCoreApplication::translate("Tools", "Sélectionne une colonne de pixels sur toute la hauteur de l'image.");
+    case Tool::Lasso: return QCoreApplication::translate("Tools", "Sélectionne une forme tracée à main levée.");
+    case Tool::PolygonLasso: return QCoreApplication::translate("Tools", "Sélectionne une forme à bords droits, un clic par sommet.");
+    case Tool::MagneticLasso: return QCoreApplication::translate("Tools", "Sélectionne en suivant les contours que longe le pointeur.");
+    case Tool::SelectionBrush: return QCoreApplication::translate("Tools", "Ajoute ou retire de la sélection au pinceau.");
+    case Tool::ObjectSelection: return QCoreApplication::translate("Tools", "Sélectionne l'objet contenu dans le cadre ou le lasso tracé.");
+    case Tool::QuickSelection: return QCoreApplication::translate("Tools", "Étend la sélection aux zones semblables à mesure que vous peignez.");
+    case Tool::MagicWand: return QCoreApplication::translate("Tools", "Sélectionne d'un clic les pixels de couleur semblable.");
+    case Tool::Crop: return QCoreApplication::translate("Tools", "Recadre ou agrandit la zone de travail, et peut la redresser.");
+    case Tool::PerspectiveCrop: return QCoreApplication::translate("Tools", "Recadre une zone à quatre coins et redresse sa perspective.");
+    case Tool::Slice: return QCoreApplication::translate("Tools", "Découpe l'image en tranches pour l'exportation.");
+    case Tool::SliceSelect: return QCoreApplication::translate("Tools", "Choisit, déplace et redimensionne les tranches.");
+    case Tool::Frame: return QCoreApplication::translate("Tools", "Trace un cadre qui contient et masque une image.");
+    case Tool::Eyedropper: return QCoreApplication::translate("Tools", "Prend une couleur de l'image comme couleur de premier plan.");
+    case Tool::ColorSampler: return QCoreApplication::translate("Tools", "Pose des points dont le panneau Informations montre les valeurs.");
+    case Tool::Ruler: return QCoreApplication::translate("Tools", "Mesure les distances et les angles dans l'image.");
+    case Tool::Note: return QCoreApplication::translate("Tools", "Épingle une note de texte sur l'image.");
+    case Tool::Count: return QCoreApplication::translate("Tools", "Numérote les éléments sur lesquels vous cliquez, pour les compter.");
+    case Tool::SpotHealing: return QCoreApplication::translate("Tools", "Efface les taches et les défauts à partir de la zone qui les entoure.");
+    case Tool::Remove: return QCoreApplication::translate("Tools", "Peint sur un objet pour le retirer et reconstituer ce qu'il cachait.");
+    case Tool::Healing: return QCoreApplication::translate("Tools", "Répare une zone avec les pixels d'un point source choisi.");
+    case Tool::Patch: return QCoreApplication::translate("Tools", "Remplace une zone sélectionnée par les pixels d'une autre zone.");
+    case Tool::ContentAwareMove: return QCoreApplication::translate("Tools", "Déplace une sélection et remplit le trou qu'elle laisse.");
+    case Tool::RedEye: return QCoreApplication::translate("Tools", "Supprime d'un clic les yeux rouges des photos au flash.");
+    case Tool::Brush: return QCoreApplication::translate("Tools", "Peint dans la couleur de premier plan avec la forme en cours.");
+    case Tool::Pencil: return QCoreApplication::translate("Tools", "Peint des traits à bords nets, sans lissage.");
+    case Tool::ColorReplacement: return QCoreApplication::translate("Tools", "Peint une nouvelle couleur sur les couleurs sous la forme.");
+    case Tool::MixerBrush: return QCoreApplication::translate("Tools", "Peint avec une couleur humide qui se mêle à l'image.");
+    case Tool::AdjustmentBrush: return QCoreApplication::translate("Tools", "Peint un réglage sur une partie de l'image.");
+    case Tool::CloneStamp: return QCoreApplication::translate("Tools", "Peint une copie de l'image prise à un point source choisi.");
+    case Tool::PatternStamp: return QCoreApplication::translate("Tools", "Peint avec un motif.");
+    case Tool::HistoryBrush: return QCoreApplication::translate("Tools", "Repeint un état antérieur de l'image.");
+    case Tool::ArtHistoryBrush: return QCoreApplication::translate("Tools", "Repeint un état antérieur avec des touches stylisées.");
+    case Tool::Eraser: return QCoreApplication::translate("Tools", "Efface les pixels vers la transparence ou la couleur d'arrière-plan.");
+    case Tool::BackgroundEraser: return QCoreApplication::translate("Tools", "Efface la couleur sous le centre de la forme et garde les contours.");
+    case Tool::MagicEraser: return QCoreApplication::translate("Tools", "Efface d'un clic les pixels de couleur semblable.");
+    case Tool::Gradient: return QCoreApplication::translate("Tools", "Remplit d'un passage entre des couleurs le long d'une ligne tracée.");
+    case Tool::PaintBucket: return QCoreApplication::translate("Tools", "Remplit de la couleur de premier plan les pixels de couleur semblable.");
+    case Tool::Blur: return QCoreApplication::translate("Tools", "Adoucit la zone sur laquelle vous peignez.");
+    case Tool::Sharpen: return QCoreApplication::translate("Tools", "Accentue la netteté de la zone sur laquelle vous peignez.");
+    case Tool::Smudge: return QCoreApplication::translate("Tools", "Étale la couleur comme un doigt dans la peinture fraîche.");
+    case Tool::Dodge: return QCoreApplication::translate("Tools", "Éclaircit la zone sur laquelle vous peignez.");
+    case Tool::Burn: return QCoreApplication::translate("Tools", "Assombrit la zone sur laquelle vous peignez.");
+    case Tool::Sponge: return QCoreApplication::translate("Tools", "Augmente ou diminue la saturation là où vous peignez.");
+    case Tool::Pen: return QCoreApplication::translate("Tools", "Trace des tracés et des formes à partir de points d'ancrage et de courbes.");
+    case Tool::FreeformPen: return QCoreApplication::translate("Tools", "Trace un tracé qui suit le pointeur.");
+    case Tool::CurvaturePen: return QCoreApplication::translate("Tools", "Trace des tracés lisses à partir des points cliqués.");
+    case Tool::AddAnchorPoint: return QCoreApplication::translate("Tools", "Ajoute un point d'ancrage à un tracé.");
+    case Tool::DeleteAnchorPoint: return QCoreApplication::translate("Tools", "Supprime un point d'ancrage d'un tracé.");
+    case Tool::ConvertPoint: return QCoreApplication::translate("Tools", "Fait passer un point d'ancrage d'un sommet à une courbe.");
+    case Tool::Type: return QCoreApplication::translate("Tools", "Ajoute un texte qui court en travers de la page.");
+    case Tool::VerticalType: return QCoreApplication::translate("Tools", "Ajoute un texte qui court de haut en bas de la page.");
+    case Tool::VerticalTypeMask: return QCoreApplication::translate("Tools", "Crée une sélection en forme de texte vertical.");
+    case Tool::HorizontalTypeMask: return QCoreApplication::translate("Tools", "Crée une sélection en forme de texte horizontal.");
+    case Tool::PathSelection: return QCoreApplication::translate("Tools", "Choisit et déplace des tracés et des formes entiers.");
+    case Tool::DirectSelection: return QCoreApplication::translate("Tools", "Choisit et déplace des points d'ancrage et des segments.");
+    case Tool::Rectangle: return QCoreApplication::translate("Tools", "Trace des rectangles et des rectangles arrondis.");
+    case Tool::EllipseShape: return QCoreApplication::translate("Tools", "Trace des ellipses et des cercles.");
+    case Tool::Triangle: return QCoreApplication::translate("Tools", "Trace des triangles.");
+    case Tool::Polygon: return QCoreApplication::translate("Tools", "Trace des formes avec le nombre de côtés choisi.");
+    case Tool::Star: return QCoreApplication::translate("Tools", "Trace des étoiles avec le nombre de branches choisi.");
+    case Tool::Line: return QCoreApplication::translate("Tools", "Trace des lignes droites et des flèches.");
+    case Tool::CustomShape: return QCoreApplication::translate("Tools", "Trace une forme de la bibliothèque de formes.");
+    case Tool::Hand: return QCoreApplication::translate("Tools", "Fait défiler la vue en la faisant glisser.");
+    case Tool::RotateView: return QCoreApplication::translate("Tools", "Fait pivoter la vue sans changer l'image.");
+    case Tool::Zoom: return QCoreApplication::translate("Tools", "Agrandit ou réduit la vue là où vous cliquez.");
+    }
+    return {};
+}

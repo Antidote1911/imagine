@@ -173,6 +173,10 @@ void ToolBox::rebuild()
         connect(button, &QToolButton::clicked, this, [this, index] { emit toolClicked(groups_[index].current); });
         button->installEventFilter(this);
         showGroupTool(groups_[index], groups_[index].current);
+        if (QMenu* menu = button->menu()) {
+            menu->setToolTipsVisible(richTooltips);
+            for (int i = 0; i < static_cast<int>(members.size()); ++i) menu->actions()[i]->setToolTip(toolTip(members[static_cast<size_t>(i)]));
+        }
         groupsLayout_->addWidget(button);
         // Séparateurs de Photoshop : après la sélection et le recadrage, la retouche et la peinture, le vectoriel
         if (std::find(members.begin(), members.end(), Tool::Eyedropper) != members.end() ||
@@ -217,8 +221,30 @@ void ToolBox::showGroupTool(Group& g, Tool tool)
     g.current = tool;
     const ToolInfo& info = toolInfo(tool);
     g.button->setIcon(icons::get(QLatin1String(info.icon)));
+    g.button->setToolTip(toolTip(tool));
+}
+
+QString ToolBox::toolTip(Tool tool)
+{
     const char key = toolKey(tool);
-    g.button->setToolTip(key ? QStringLiteral("%1 (%2)").arg(toolName(tool)).arg(QLatin1Char(key)) : toolName(tool));
+    if (!richTooltips) return key ? QStringLiteral("%1 (%2)").arg(toolName(tool)).arg(QLatin1Char(key)) : toolName(tool);
+    // Carte : le nom, la lettre dans une pastille, puis une ligne sur ce que fait l'outil
+    QString card = QStringLiteral("<p style='white-space:pre'><b>%1</b>").arg(toolName(tool).toHtmlEscaped());
+    if (key) card += QStringLiteral("&nbsp;&nbsp;<span style='background-color:#5a5a5a; color:#ffffff'>&nbsp;%1&nbsp;</span>").arg(QLatin1Char(key));
+    return card + QStringLiteral("</p><p>%1</p>").arg(toolAbout(tool).toHtmlEscaped());
+}
+
+void ToolBox::refreshTips()
+{
+    for (Group& g : groups_) {
+        showGroupTool(g, g.current);
+        if (QMenu* menu = g.button->menu()) {
+            // Les lignes du menu déroulant montrent aussi la carte
+            menu->setToolTipsVisible(richTooltips);
+            const QList<QAction*> actions = menu->actions();
+            for (int i = 0; i < actions.size() && i < static_cast<int>(g.tools.size()); ++i) actions[i]->setToolTip(toolTip(g.tools[static_cast<size_t>(i)]));
+        }
+    }
 }
 
 void ToolBox::setCurrent(Tool tool)

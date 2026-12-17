@@ -23,7 +23,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Tool Presets panel and picker: a tool with its options (and optionally its colour) under a name
 - Modifier Keys panel: latch Shift, Ctrl and Alt for touch and pen input on the image
 - Recent files, preferences (tooltips, wheel zoom, animated zoom, zoom resizes windows, zoom clicked point to center, recent file list length, history states, GPU), editable
-  keyboard shortcuts (Edit > Keyboard Shortcuts…)
+  keyboard shortcuts and menus, saved as named sets (Edit > Keyboard Shortcuts…, Edit > Menus…); rich tool tooltips and
+  quiet mode (Preferences > Notifications)
 - History (50 states by default)
 - Edit › Purge (Undo, Clipboard, Histories, All)
 - Every field in px, %, ° can also be scrubbed: drag on its name, or on the value with the button held (Shift: ten times

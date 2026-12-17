@@ -1,4 +1,6 @@
 #include "preferences.h"
+
+#include "icons.h"
 #include "i18n.h"
 #include "adjustdialogs.h"
 #include "colorpicker.h"
@@ -40,6 +42,7 @@ constexpr Page kPages[] = {
     {"edit.preferences.integrations", QT_TRANSLATE_NOOP("Preferences", "Intégrations IA")},
     {"edit.preferences.interface", QT_TRANSLATE_NOOP("Preferences", "Interface")},
     {"edit.preferences.workspace", QT_TRANSLATE_NOOP("Preferences", "Espace de travail")},
+    {"edit.preferences.notifications", QT_TRANSLATE_NOOP("Preferences", "Notifications")},
     {"edit.preferences.tools", QT_TRANSLATE_NOOP("Preferences", "Outils")},
     {"edit.preferences.historyLog", QT_TRANSLATE_NOOP("Preferences", "Journal de l'historique")},
     {"edit.preferences.fileHandling", QT_TRANSLATE_NOOP("Preferences", "Gestion des fichiers")},
@@ -115,6 +118,8 @@ Preferences Preferences::load()
     p.shiftKeyForTools = s.value(QStringLiteral("prefs/shiftKeyForTools"), p.shiftKeyForTools).toBool();
     p.openAsTabs = s.value(QStringLiteral("prefs/openAsTabs"), p.openAsTabs).toBool();
     p.showTooltips = s.value(QStringLiteral("prefs/showTooltips"), p.showTooltips).toBool();
+    p.quietMode = s.value(QStringLiteral("prefs/quietMode"), p.quietMode).toBool();
+    p.richTooltips = s.value(QStringLiteral("prefs/richTooltips"), p.richTooltips).toBool();
     p.wheelZooms = s.value(QStringLiteral("prefs/wheelZooms"), p.wheelZooms).toBool();
     p.animatedZoom = s.value(QStringLiteral("prefs/animatedZoom"), p.animatedZoom).toBool();
     p.zoomResizesWindows = s.value(QStringLiteral("prefs/zoomResizesWindows"), p.zoomResizesWindows).toBool();
@@ -178,6 +183,8 @@ void Preferences::save() const
     s.setValue(QStringLiteral("prefs/shiftKeyForTools"), shiftKeyForTools);
     s.setValue(QStringLiteral("prefs/openAsTabs"), openAsTabs);
     s.setValue(QStringLiteral("prefs/showTooltips"), showTooltips);
+    s.setValue(QStringLiteral("prefs/quietMode"), quietMode);
+    s.setValue(QStringLiteral("prefs/richTooltips"), richTooltips);
     s.setValue(QStringLiteral("prefs/wheelZooms"), wheelZooms);
     s.setValue(QStringLiteral("prefs/animatedZoom"), animatedZoom);
     s.setValue(QStringLiteral("prefs/zoomResizesWindows"), zoomResizesWindows);
@@ -365,8 +372,49 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start)
     workspace->addWidget(check(QCoreApplication::translate("Preferences", "Activer la barre d'options étroite"), false, false));
     stack->addWidget(page({group(QCoreApplication::translate("Preferences", "Options"), workspace)}));
 
+    // Notifications (PhotoCraft #17388, #17389, #17390) : la ligne d'introduction, les alertes système, le seul réglage
+    // des info-bulles, puis le mode silencieux avec, sous lui, les info-bulles enrichies
+    auto* notifications = new QVBoxLayout;
+    auto* intro = new QLabel(QCoreApplication::translate("Preferences", "Définissez vos préférences de notification."));
+    notifications->addWidget(intro);
+    auto* alerts = new QHBoxLayout;
+    auto* info = new QLabel;
+    info->setPixmap(icons::get(QStringLiteral("info")).pixmap(16, 16));
+    alerts->addWidget(info);
+    alerts->addWidget(new QLabel(QCoreApplication::translate("Preferences", "Alertes système (toujours actives)")));
+    alerts->addStretch();
+    notifications->addLayout(alerts);
+    auto* tooltips = check(QCoreApplication::translate("Preferences", "Info-bulles"), prefs.showTooltips);
+    tooltips->setObjectName(QStringLiteral("prefsTooltips"));
+    notifications->addWidget(tooltips);
+    auto* quiet = check(QCoreApplication::translate("Preferences", "Activer le mode silencieux"), prefs.quietMode);
+    quiet->setObjectName(QStringLiteral("prefsQuietMode"));
+    notifications->addWidget(quiet);
+    auto* rich = check(QCoreApplication::translate("Preferences", "Info-bulles enrichies"), prefs.richTooltipsOn(), !prefs.quietMode);
+    rich->setObjectName(QStringLiteral("prefsRichTooltips"));
+    auto* richHelp = new QLabel(QCoreApplication::translate("Preferences", "Le survol d'un outil de la barre d'outils montre une carte avec son nom, son raccourci et ce qu'il fait."));
+    richHelp->setWordWrap(true);
+    richHelp->setEnabled(!prefs.quietMode);
+    auto* richBox = new QVBoxLayout;
+    richBox->setContentsMargins(20, 0, 0, 0);
+    richBox->addWidget(rich);
+    richBox->addWidget(richHelp);
+    notifications->addLayout(richBox);
+    notifications->addStretch();
+    // Le mode silencieux grise et décoche les info-bulles enrichies ; leur propre réglage revient quand il s'éteint
+    bool richSaved = prefs.richTooltips;
+    QObject::connect(rich, &QCheckBox::toggled, &dlg, [&richSaved, quiet](bool on) {
+        if (!quiet->isChecked()) richSaved = on;
+    });
+    QObject::connect(quiet, &QCheckBox::toggled, &dlg, [rich, richHelp, &richSaved](bool on) {
+        rich->setEnabled(!on);
+        richHelp->setEnabled(!on);
+        const QSignalBlocker block(rich);
+        rich->setChecked(!on && richSaved);
+    });
+    stack->addWidget(page({group(QString(), notifications)}));
+
     // Outils
-    auto* tooltips = check(QCoreApplication::translate("Preferences", "Afficher les info-bulles"), prefs.showTooltips);
     auto* wheel = check(QCoreApplication::translate("Preferences", "Zoom avec la molette de défilement"), prefs.wheelZooms);
     auto* animated = check(QCoreApplication::translate("Preferences", "Zoom animé"), prefs.animatedZoom);
     auto* resizes = check(QCoreApplication::translate("Preferences", "Le zoom redimensionne les fenêtres"), prefs.zoomResizesWindows);
@@ -374,7 +422,6 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start)
     auto* arrows = check(QCoreApplication::translate("Preferences", "Les flèches tournent la pointe de la forme"), prefs.arrowsRotateTip);
     arrows->setObjectName(QStringLiteral("arrowsRotateTip"));
     auto* tools = new QVBoxLayout;
-    tools->addWidget(tooltips);
     tools->addWidget(check(QCoreApplication::translate("Preferences", "Activer les gestes"), false, false));
     tools->addWidget(animated);
     tools->addWidget(resizes);
@@ -782,6 +829,8 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start)
     prefs.shiftKeyForTools = shiftTools->isChecked();
     prefs.openAsTabs = openAsTabs->isChecked();
     prefs.showTooltips = tooltips->isChecked();
+    prefs.quietMode = quiet->isChecked();
+    prefs.richTooltips = richSaved;
     prefs.wheelZooms = wheel->isChecked();
     prefs.animatedZoom = animated->isChecked();
     prefs.zoomResizesWindows = resizes->isChecked();

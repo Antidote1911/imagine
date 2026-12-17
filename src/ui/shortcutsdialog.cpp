@@ -3,8 +3,18 @@
 #include "colormenu.h"
 #include "toolstate.h"
 
+#include "icons.h"
+
 #include <QCheckBox>
 #include <QComboBox>
+#include <QDir>
+#include <QFileInfo>
+#include <QMessageBox>
+#include <QSettings>
+#include <QStandardPaths>
+#include <QToolButton>
+#include <QXmlStreamReader>
+#include <QXmlStreamWriter>
 #include <algorithm>
 #include <functional>
 #include <QCoreApplication>
@@ -21,6 +31,8 @@
 #include <QLineEdit>
 #include <QPushButton>
 #include <QSaveFile>
+#include <QSet>
+#include <QTreeWidgetItemIterator>
 #include <QStandardItemModel>
 #include <QStyledItemDelegate>
 #include <QTabWidget>
@@ -31,6 +43,198 @@ namespace {
 
 
 constexpr int kEntryRole = Qt::UserRole + 1; // index de l'entrée ; -1 pour un menu
+
+// Un genre d'ensembles : menus ou raccourcis clavier
+struct SetKind {
+    const char* dir;      // dossier des réglages
+    const char* ext;      // extension des fichiers
+    const char* root;     // élément racine des fichiers
+    const char* settings; // réglage de l'ensemble en usage
+    const char* filter;   // type de fichier de la boîte Enregistrer
+    const char* saveTip;
+    const char* newTip;
+    const char* deleteTip;
+    const char* refused; // « L'ensemble … n'a pas été enregistré : un ensemble nommé %1 existe déjà. »
+    QString folder() const { return QDir(QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation)).filePath(QLatin1String(dir)); }
+};
+const SetKind kMenuSets{"menu-sets", "mnu", "imagine-menu-settings", "menus/set", QT_TRANSLATE_NOOP("ShortcutsDialog", "Personnalisation des menus (*.mnu)"),
+                        QT_TRANSLATE_NOOP("ShortcutsDialog", "Enregistrer toutes les modifications dans l'ensemble de menus actuel"),
+                        QT_TRANSLATE_NOOP("ShortcutsDialog", "Créer un ensemble d'après l'ensemble de menus actuel"),
+                        QT_TRANSLATE_NOOP("ShortcutsDialog", "Supprimer l'ensemble de menus actuel"),
+                        QT_TRANSLATE_NOOP("ShortcutsDialog", "L'ensemble de menus n'a pas été enregistré : un ensemble nommé %1 existe déjà.")};
+const SetKind kShortcutSets{"shortcut-sets", "kys", "imagine-keyboard-shortcuts", "keyboard/set", QT_TRANSLATE_NOOP("ShortcutsDialog", "Raccourcis clavier (*.kys)"),
+                            QT_TRANSLATE_NOOP("ShortcutsDialog", "Enregistrer toutes les modifications dans l'ensemble de raccourcis actuel"),
+                            QT_TRANSLATE_NOOP("ShortcutsDialog", "Créer un ensemble d'après l'ensemble de raccourcis actuel"),
+                            QT_TRANSLATE_NOOP("ShortcutsDialog", "Supprimer l'ensemble de raccourcis actuel"),
+                            QT_TRANSLATE_NOOP("ShortcutsDialog", "L'ensemble de raccourcis n'a pas été enregistré : un ensemble nommé %1 existe déjà.")};
+
+QString tr(const char* text)
+{
+    return QCoreApplication::translate("ShortcutsDialog", text);
+}
+
+// La ligne Ensemble d'un onglet (PhotoCraft) : la liste, « Imagine par défaut » en tête et « (modifié) » sur l'ensemble en
+// usage quand les réglages en diffèrent, puis Enregistrer, Nouveau et Supprimer. Changer d'ensemble avec des modifications
+// pose la question Oui / Non / Annuler. Les fichiers ne s'écrivent et ne partent à la corbeille qu'avec OK (commit).
+class SetRow {
+public:
+    std::function<SetRows()> current;          // les réglages de la boîte, en ensemble
+    std::function<void(const SetRows&)> apply; // charge un ensemble dans la boîte
+    QWidget* row = new QWidget;
+
+    SetRow(QDialog* dlg, const SetKind& kind, const QString& name) : dlg_(dlg), kind_(kind)
+    {
+        combo_->setObjectName(name);
+        const auto button = [&](const char* icon, const QString& suffix, const char* tip) {
+            auto* b = new QToolButton;
+            b->setIcon(icons::get(QLatin1String(icon)));
+            b->setObjectName(name + suffix);
+            b->setToolTip(tr(tip));
+            b->setAutoRaise(true);
+            return b;
+        };
+        save_ = button("save", QStringLiteral("Save"), kind.saveTip);
+        new_ = button("plus", QStringLiteral("New"), kind.newTip);
+        delete_ = button("trash-2", QStringLiteral("Delete"), kind.deleteTip);
+        auto* layout = new QHBoxLayout(row);
+        layout->setContentsMargins(0, 0, 0, 0);
+        layout->addWidget(combo_, 1);
+        for (QToolButton* b : {save_, new_, delete_}) layout->addWidget(b);
+        const QFileInfoList list = QDir(kind.folder()).entryInfoList({QStringLiteral("*.") + QLatin1String(kind.ext)}, QDir::Files, QDir::Name);
+        for (const QFileInfo& fi : list)
+            if (auto rows = readSetFile(fi.filePath(), QLatin1String(kind.root)); rows && fi.completeBaseName().compare(menuSetsDefaultsName(), Qt::CaseInsensitive) != 0) {
+                sets_[fi.completeBaseName()] = *rows;
+                files_.insert(fi.completeBaseName(), fi.filePath());
+            }
+        active_ = QSettings().value(QLatin1String(kind.settings)).toString();
+        if (!sets_.count(active_)) active_.clear();
+        QObject::connect(combo_, &QComboBox::activated, dlg, [this](int i) { pick(combo_->itemData(i).toString()); });
+        QObject::connect(save_, &QToolButton::clicked, dlg, [this] { save(); });
+        QObject::connect(new_, &QToolButton::clicked, dlg, [this] { askName(); });
+        QObject::connect(delete_, &QToolButton::clicked, dlg, [this] { remove(); });
+    }
+
+    bool modified() const { return current() != (active_.isEmpty() ? SetRows{} : sets_.at(active_)); }
+
+    void refresh()
+    {
+        if (!current) return;
+        const QSignalBlocker block(combo_);
+        combo_->clear();
+        const bool changed = modified();
+        const QString suffix = tr(" (modifié)");
+        combo_->addItem(menuSetsDefaultsName() + (active_.isEmpty() && changed ? suffix : QString()), QString());
+        for (const auto& [name, rows] : sets_) combo_->addItem(name + (name == active_ && changed ? suffix : QString()), name);
+        combo_->setCurrentIndex(std::max(0, combo_->findData(active_)));
+        save_->setEnabled(changed);
+        delete_->setEnabled(!active_.isEmpty());
+    }
+
+    void commit()
+    {
+        for (auto it = toDelete_.begin(); it != toDelete_.end(); ++it)
+            if (QFile::exists(it.value()) && !QFile::moveToTrash(it.value())) QFile::remove(it.value());
+        for (const QString& name : toWrite_)
+            if (sets_.count(name)) {
+                QDir().mkpath(QFileInfo(fileOf(name)).absolutePath());
+                writeSetFile(fileOf(name), QLatin1String(kind_.root), sets_[name]);
+            }
+        if (active_.isEmpty()) QSettings().remove(QLatin1String(kind_.settings));
+        else QSettings().setValue(QLatin1String(kind_.settings), active_);
+    }
+
+private:
+    QString fileOf(const QString& name) const { return files_.value(name, QDir(kind_.folder()).filePath(name + QLatin1Char('.') + QLatin1String(kind_.ext))); }
+
+    void choose(const QString& name)
+    {
+        apply(name.isEmpty() ? SetRows{} : sets_[name]);
+        active_ = name;
+        refresh();
+    }
+
+    void store(const QString& name, const QString& file)
+    {
+        sets_[name] = current();
+        active_ = name;
+        if (!file.isEmpty()) files_.insert(name, file);
+        toWrite_.insert(name);
+        toDelete_.remove(name);
+        refresh();
+    }
+
+    // Un nom : la boîte Enregistrer, dans le dossier des ensembles, « <ensemble> copie » proposé
+    bool askName()
+    {
+        QDir().mkpath(kind_.folder());
+        const QString suggested = QDir(kind_.folder()).filePath((active_.isEmpty() ? menuSetsDefaultsName() : active_) + tr(" copie") + QLatin1Char('.') + QLatin1String(kind_.ext));
+        const QString path = askSetFile ? askSetFile(dlg_, suggested) : QFileDialog::getSaveFileName(dlg_, tr("Enregistrer"), suggested, tr(kind_.filter));
+        if (path.isEmpty()) return false;
+        const QString name = QFileInfo(path).completeBaseName().trimmed();
+        if (name.isEmpty() || name.compare(menuSetsDefaultsName(), Qt::CaseInsensitive) == 0) return false;
+        if (sets_.count(name) && QFileInfo(fileOf(name)).absoluteFilePath() != QFileInfo(path).absoluteFilePath()) {
+            QMessageBox::warning(dlg_, QStringLiteral("Imagine"), tr(kind_.refused).arg(name));
+            return false;
+        }
+        store(name, path);
+        return true;
+    }
+
+    bool save()
+    {
+        if (active_.isEmpty()) return askName(); // l'ensemble par défaut n'a pas de copie : un nom est demandé
+        store(active_, QString());
+        return true;
+    }
+
+    void pick(const QString& target)
+    {
+        if (target == active_) return;
+        refresh(); // la ligne reste sur son ensemble tant que la question attend
+        const QString skipKey = QStringLiteral("dialogs/setSwitchSkip/") + QLatin1String(kind_.dir);
+        if (modified() && !QSettings().value(skipKey).toBool()) {
+            QMessageBox box(QMessageBox::Warning, QStringLiteral("Imagine"),
+                            tr("Choisir un autre ensemble fera perdre tous les raccourcis non enregistrés. Enregistrer les modifications avant de changer d'ensemble ?"),
+                            QMessageBox::Yes | QMessageBox::No | QMessageBox::Cancel, dlg_);
+            box.setObjectName(QStringLiteral("setSwitchBox"));
+            box.button(QMessageBox::Yes)->setText(tr("Oui"));
+            box.button(QMessageBox::No)->setText(tr("Non"));
+            box.button(QMessageBox::Cancel)->setText(tr("Annuler"));
+            box.setDefaultButton(QMessageBox::Yes);
+            auto* skip = new QCheckBox(tr("Ne plus afficher"));
+            box.setCheckBox(skip);
+            const int answer = box.exec();
+            if (answer == QMessageBox::Cancel) return;
+            if (skip->isChecked() && answer == QMessageBox::Yes) QSettings().setValue(skipKey, true);
+            if (answer == QMessageBox::Yes && !save()) return;
+        }
+        choose(target);
+    }
+
+    void remove()
+    {
+        if (active_.isEmpty()) return;
+        QMessageBox box(QMessageBox::Question, QStringLiteral("Imagine"), tr("Voulez-vous vraiment placer %1 dans la corbeille ?").arg(active_), QMessageBox::Yes | QMessageBox::No, dlg_);
+        box.setObjectName(QStringLiteral("setDeleteBox"));
+        box.button(QMessageBox::Yes)->setText(tr("Oui"));
+        box.button(QMessageBox::No)->setText(tr("Non"));
+        if (box.exec() != QMessageBox::Yes) return;
+        toDelete_.insert(active_, fileOf(active_));
+        toWrite_.remove(active_);
+        sets_.erase(active_);
+        active_.clear(); // les réglages restent : l'ensemble par défaut, modifié
+        refresh();
+    }
+
+    QDialog* dlg_;
+    const SetKind& kind_;
+    QComboBox* combo_ = new QComboBox;
+    QToolButton *save_ = nullptr, *new_ = nullptr, *delete_ = nullptr;
+    std::map<QString, SetRows> sets_;
+    QString active_;
+    QSet<QString> toWrite_;
+    QHash<QString, QString> files_, toDelete_; // nom → fichier
+};
 
 QString shown(const QString& keys)
 {
@@ -124,17 +328,15 @@ std::optional<std::vector<ShortcutEntry>> askShortcuts(QWidget* parent, std::vec
     menusTab->setObjectName(QStringLiteral("menusTab"));
     tabs->addTab(menusTab, QCoreApplication::translate("ShortcutsDialog", "Menus"));
 
-    // Haut : ensemble et type de raccourcis (seuls les menus de l'application sont faits)
-    auto* set = new QComboBox;
-    set->addItem(QCoreApplication::translate("ShortcutsDialog", "Imagine par défaut"));
-    set->setEnabled(false);
+    // Haut : ensemble (PhotoCraft #14326) et type de raccourcis (seuls les menus de l'application et les outils sont faits)
+    SetRow keySets(&dlg, kShortcutSets, QStringLiteral("shortcutSet"));
     auto* kind = new QComboBox;
     kind->addItems({QCoreApplication::translate("ShortcutsDialog", "Menus de l'application"), QCoreApplication::translate("ShortcutsDialog", "Menus des panneaux"), QCoreApplication::translate("ShortcutsDialog", "Outils"), QCoreApplication::translate("ShortcutsDialog", "Espaces de travail")});
     kind->setObjectName(QStringLiteral("shortcutsKind"));
     for (int k : {1, 3})
         if (auto* m = qobject_cast<QStandardItemModel*>(kind->model())) m->item(k)->setEnabled(false);
     auto* top = new QFormLayout;
-    top->addRow(QCoreApplication::translate("ShortcutsDialog", "Ensemble :"), set);
+    top->addRow(QCoreApplication::translate("ShortcutsDialog", "Ensemble :"), keySets.row);
     top->addRow(QCoreApplication::translate("ShortcutsDialog", "Raccourcis pour :"), kind);
 
     auto* tree = new QTreeWidget;
@@ -231,6 +433,25 @@ std::optional<std::vector<ShortcutEntry>> askShortcuts(QWidget* parent, std::vec
             if (same.id == e.id) same.keys = keys;
     });
 
+    // Les ensembles de raccourcis : les raccourcis qui diffèrent de ceux par défaut
+    const auto portable = [](const QString& k) { return QKeySequence(k).toString(QKeySequence::PortableText); };
+    keySets.current = [&entries, portable] {
+        SetRows rows;
+        for (const ShortcutEntry& e : entries)
+            if (e.keys != portable(e.defaults)) rows[e.id][QStringLiteral("keys")] = e.keys;
+        return rows;
+    };
+    keySets.apply = [&entries, &items, tree, portable](const SetRows& rows) {
+        for (ShortcutEntry& e : entries) {
+            const auto it = rows.find(e.id);
+            e.keys = it != rows.end() && it->second.count(QStringLiteral("keys")) ? it->second.at(QStringLiteral("keys")) : portable(e.defaults);
+        }
+        const QSignalBlocker block(tree);
+        for (const ShortcutEntry& e : entries)
+            if (QTreeWidgetItem* item = items.value(e.id)) item->setText(1, shown(e.keys));
+    };
+    QObject::connect(tree, &QTreeWidget::itemChanged, &dlg, [&keySets] { keySets.refresh(); });
+
     // Boutons de droite
     auto* buttons = new QDialogButtonBox(Qt::Vertical);
     buttons->addButton(QDialogButtonBox::Ok)->setText(QCoreApplication::translate("ShortcutsDialog", "OK"));
@@ -272,15 +493,13 @@ std::optional<std::vector<ShortcutEntry>> askShortcuts(QWidget* parent, std::vec
     keysLayout->addLayout(middle, 1);
     keysLayout->addWidget(warning);
 
-    // Onglet Menus : visibilité et couleur de chaque commande
-    auto* menuSet = new QComboBox;
-    menuSet->addItem(QCoreApplication::translate("ShortcutsDialog", "Imagine par défaut"));
-    menuSet->setEnabled(false);
+    // Onglet Menus : visibilité et couleur de chaque commande ; ligne Ensemble avec Enregistrer, Nouveau et Supprimer
+    SetRow menuSets(&dlg, kMenuSets, QStringLiteral("menuSet"));
     auto* menuKind = new QComboBox;
     menuKind->addItems({QCoreApplication::translate("ShortcutsDialog", "Menus de l'application"), QCoreApplication::translate("ShortcutsDialog", "Menus des panneaux")});
     if (auto* m = qobject_cast<QStandardItemModel*>(menuKind->model())) m->item(1)->setEnabled(false);
     auto* menuTop = new QFormLayout;
-    menuTop->addRow(QCoreApplication::translate("ShortcutsDialog", "Ensemble :"), menuSet);
+    menuTop->addRow(QCoreApplication::translate("ShortcutsDialog", "Ensemble :"), menuSets.row);
     menuTop->addRow(QCoreApplication::translate("ShortcutsDialog", "Menu pour :"), menuKind);
     auto* menuTree = new QTreeWidget;
     menuTree->setObjectName(QStringLiteral("menusTree"));
@@ -324,6 +543,35 @@ std::optional<std::vector<ShortcutEntry>> askShortcuts(QWidget* parent, std::vec
             if (column == 2) e.color = std::max<int>(0, static_cast<int>(ColorMenu::colorNames().indexOf(item->text(2))));
         }
     });
+    // Les ensembles de menus (PhotoCraft #14450) : commandes masquées et couleurs
+    menuSets.current = [&entries] {
+        SetRows rows;
+        for (const ShortcutEntry& e : entries) {
+            if (e.tool >= 0) continue;
+            if (e.hidden) rows[e.id][QStringLiteral("visible")] = QStringLiteral("false");
+            if (e.color > 0) rows[e.id][QStringLiteral("color")] = QString::number(e.color);
+        }
+        return rows;
+    };
+    menuSets.apply = [&entries, menuTree](const SetRows& rows) {
+        for (ShortcutEntry& e : entries) {
+            if (e.tool >= 0) continue;
+            const auto it = rows.find(e.id);
+            e.hidden = it != rows.end() && it->second.count(QStringLiteral("visible")) && it->second.at(QStringLiteral("visible")) == QLatin1String("false");
+            e.color = it != rows.end() && it->second.count(QStringLiteral("color")) ? std::clamp(it->second.at(QStringLiteral("color")).toInt(), 0, static_cast<int>(ColorMenu::colorNames().size()) - 1) : 0;
+        }
+        const QSignalBlocker block(menuTree);
+        for (QTreeWidgetItemIterator it(menuTree); *it; ++it) {
+            const int i = (*it)->data(0, kEntryRole).toInt();
+            if (i < 0) continue;
+            const ShortcutEntry& e = entries[static_cast<size_t>(i)];
+            (*it)->setCheckState(1, e.hidden ? Qt::Unchecked : Qt::Checked);
+            (*it)->setText(2, ColorMenu::colorNames().value(e.color));
+        }
+    };
+    QObject::connect(menuTree, &QTreeWidget::itemChanged, &dlg, [&menuSets] { menuSets.refresh(); });
+    menuSets.refresh();
+
     auto* menusLayout = new QVBoxLayout(menusTab);
     menusLayout->addLayout(menuTop);
     // Recherche : les commandes dont le menu et le nom contiennent tous les mots, dans n'importe quel ordre
@@ -367,6 +615,68 @@ std::optional<std::vector<ShortcutEntry>> askShortcuts(QWidget* parent, std::vec
     root->addWidget(buttons);
     QObject::connect(buttons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
     QObject::connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+    keySets.refresh();
     if (dlg.exec() != QDialog::Accepted) return std::nullopt;
+    menuSets.commit();
+    keySets.commit();
     return entries;
+}
+
+QString menuSetsFolder()
+{
+    return kMenuSets.folder();
+}
+
+QString shortcutSetsFolder()
+{
+    return kShortcutSets.folder();
+}
+
+QString menuSetsDefaultsName()
+{
+    return QCoreApplication::translate("ShortcutsDialog", "Imagine par défaut");
+}
+
+bool writeSetFile(const QString& path, const QString& root, const SetRows& rows)
+{
+    // Une ligne <command> par commande changée, comme les fichiers .mnu et .kys de Photoshop, mais nommée par son
+    // identifiant d'Imagine
+    QSaveFile f(path);
+    if (!f.open(QIODevice::WriteOnly)) return false;
+    QXmlStreamWriter x(&f);
+    x.setAutoFormatting(true);
+    x.writeStartDocument();
+    x.writeStartElement(root);
+    x.writeAttribute(QStringLiteral("version"), QStringLiteral("1"));
+    for (const auto& [id, attributes] : rows) {
+        x.writeEmptyElement(QStringLiteral("command"));
+        x.writeAttribute(QStringLiteral("id"), id);
+        for (const auto& [k, v] : attributes) x.writeAttribute(k, v);
+    }
+    x.writeEndElement();
+    x.writeEndDocument();
+    return f.commit();
+}
+
+std::optional<SetRows> readSetFile(const QString& path, const QString& root)
+{
+    QFile f(path);
+    if (f.size() > (1 << 20) || !f.open(QIODevice::ReadOnly)) return std::nullopt; // un ensemble tient en peu d'octets
+    QXmlStreamReader x(&f);
+    SetRows rows;
+    bool inRoot = false;
+    while (x.readNextStartElement()) {
+        if (!inRoot) {
+            if (x.name() != root) return std::nullopt;
+            inRoot = true;
+            continue;
+        }
+        if (x.name() == QLatin1String("command"))
+            if (const QString id = x.attributes().value(QStringLiteral("id")).toString(); !id.isEmpty())
+                for (const QXmlStreamAttribute& a : x.attributes())
+                    if (a.name() != QLatin1String("id")) rows[id][a.name().toString()] = a.value().toString();
+        x.skipCurrentElement();
+    }
+    if (x.hasError() || !inRoot) return std::nullopt;
+    return rows;
 }

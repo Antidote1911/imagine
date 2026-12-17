@@ -25,7 +25,9 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Panneau Touches de modification : Maj, Ctrl et Alt gardés enfoncés pour le tactile et le stylet sur l'image
 - Fichiers récents, préférences (info-bulles, zoom à la molette, zoom animé, le zoom redimensionne les fenêtres,
   zoomer sur le point cliqué, longueur de la liste des fichiers récents,
-  états d'historique, processeur graphique), raccourcis clavier modifiables (Edition › Raccourcis clavier…)
+  états d'historique, processeur graphique), raccourcis clavier et menus modifiables, enregistrés en ensembles nommés
+  (Edition › Raccourcis clavier…, Edition › Menus…) ; info-bulles enrichies des outils et mode silencieux
+  (Préférences › Notifications)
 - Historique (50 états par défaut)
 - Edition › Purger (Annuler, Presse-papiers, Historiques, Tout)
 - Tous les champs en px, %, ° se règlent aussi en glissant : sur leur nom, ou sur la valeur, bouton maintenu (Maj : dix

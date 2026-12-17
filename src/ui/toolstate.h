@@ -89,6 +89,7 @@ struct Layer;
 }
 bool followAdjustmentLayer(ToolState& tools, const img::Layer* active);
 QString toolName(Tool tool);
+QString toolAbout(Tool tool); // une ligne sur ce que fait l'outil (info-bulles enrichies)
 // Lettre de l'outil : celle que l'utilisateur lui a donnée (0 : aucune), sinon celle d'origine. Les outils d'une même
 // lettre forment un groupe que Maj + lettre parcourt (règle de PhotoCraft)
 char toolKey(Tool tool);

@@ -39,6 +39,10 @@ public:
     void setToolbarLayout(const ToolbarLayout& layout);
     const ToolbarLayout& toolbarLayout() const { return layout_; }
     int groupCount() const { return static_cast<int>(groups_.size()); }
+    // Info-bulles enrichies (PhotoCraft #17389) : la carte de l'outil (nom, lettre, ce qu'il fait) au lieu du libellé
+    static inline bool richTooltips = true;
+    static QString toolTip(Tool tool); // la carte ou « Outil Pinceau (B) »
+    void refreshTips();
     QToolButton* extrasButton() const { return extras_; }
 
 signals:
