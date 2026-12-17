@@ -13,62 +13,174 @@ Path livePath(const LiveShape& s)
     const auto [x, y, w, h] = s.rect;
     switch (s.kind) {
     case LiveShape::Kind::Ellipse: return ellipseShape(x, y, w, h);
+    case LiveShape::Kind::Triangle: return roundCorners(triangleShape(x, y, w, h), s.cornerRadius);
+    case LiveShape::Kind::Polygon: {
+        // Une étoile n'arrondit que ses pointes (règle de PhotoCraft)
+        const bool star = s.starRatio < 1;
+        const Path p = s.fillsBox ? polygonInBox(x, y, w, h, s.sides, s.starRatio) : polygonShape(x, y, w, h, s.sides, s.starRatio);
+        return roundCorners(p, s.cornerRadius, [star](size_t i) { return !star || i % 2 == 0; });
+    }
+    case LiveShape::Kind::Line:
+        return lineShape({s.from[0], s.from[1]}, {s.to[0], s.to[1]}, s.weight, s.arrowStart, s.arrowEnd, s.arrowWidth, s.arrowLength, s.arrowConcavity);
     case LiveShape::Kind::Rect: break;
     }
     return roundedRectShape(x, y, w, h, s.radii);
 }
 
-LiveShape liveRect(double x, double y, double w, double h, std::array<double, 4> radii)
+namespace {
+
+std::array<double, 4> box(double x, double y, double w, double h) { return {std::min(x, x + w), std::min(y, y + h), std::abs(w), std::abs(h)}; }
+
+bool samePath(const Path& made, const Path& path, double tol)
 {
-    return {LiveShape::Kind::Rect, {std::min(x, x + w), std::min(y, y + h), std::abs(w), std::abs(h)}, radii};
+    if (made.subpaths.size() != path.subpaths.size() || made.rule != path.rule) return false;
+    const auto near = [tol](const PathPoint& a, const PathPoint& b) { return std::abs(a.x - b.x) <= tol && std::abs(a.y - b.y) <= tol; };
+    for (size_t i = 0; i < made.subpaths.size(); ++i) {
+        const Subpath &m = made.subpaths[i], &p = path.subpaths[i];
+        if (m.closed != p.closed || m.op != p.op || m.knots.size() != p.knots.size()) return false;
+        for (size_t k = 0; k < m.knots.size(); ++k)
+            if (!near(m.knots[k].anchor, p.knots[k].anchor) || !near(m.knots[k].in, p.knots[k].in) || !near(m.knots[k].out, p.knots[k].out)) return false;
+    }
+    return true;
 }
 
-LiveShape liveEllipse(double x, double y, double w, double h)
+// Échelles le long du trait et en travers, si la transformation garde leur angle droit (arrow_axis_scales)
+std::optional<std::pair<double, double>> arrowAxisScales(const std::array<double, 6>& m, const LiveShape& s)
 {
-    return {LiveShape::Kind::Ellipse, {std::min(x, x + w), std::min(y, y + h), std::abs(w), std::abs(h)}, {}};
+    const double dx = s.to[0] - s.from[0], dy = s.to[1] - s.from[1], len = std::hypot(dx, dy);
+    if (!std::isfinite(len) || len <= 1e-12) return std::nullopt;
+    const double ux = dx / len, uy = dy / len;
+    const double ax = m[0] * ux + m[2] * uy, ay = m[1] * ux + m[3] * uy;
+    const double px = -m[0] * uy + m[2] * ux, py = -m[1] * uy + m[3] * ux;
+    const double axial = std::hypot(ax, ay), perpendicular = std::hypot(px, py);
+    if (!std::isfinite(axial) || !std::isfinite(perpendicular) || axial <= 1e-12 || perpendicular <= 1e-12) return std::nullopt;
+    if (std::abs(ax * px + ay * py) > 1e-10 * axial * perpendicular) return std::nullopt;
+    return std::pair{axial, perpendicular};
+}
+
+} // namespace
+
+LiveShape liveRect(double x, double y, double w, double h, std::array<double, 4> radii)
+{
+    LiveShape s{.kind = LiveShape::Kind::Rect, .rect = box(x, y, w, h)};
+    s.radii = radii;
+    return s;
+}
+
+LiveShape liveEllipse(double x, double y, double w, double h) { return {.kind = LiveShape::Kind::Ellipse, .rect = box(x, y, w, h)}; }
+
+LiveShape liveTriangle(double x, double y, double w, double h, double cornerRadius)
+{
+    LiveShape s{.kind = LiveShape::Kind::Triangle, .rect = box(x, y, w, h)};
+    s.cornerRadius = cornerRadius;
+    return s;
+}
+
+LiveShape livePolygon(double x, double y, double w, double h, int sides, double starRatio, double cornerRadius, bool fillsBox)
+{
+    LiveShape s{.kind = LiveShape::Kind::Polygon, .rect = box(x, y, w, h)};
+    s.sides = sides;
+    s.starRatio = starRatio;
+    s.cornerRadius = cornerRadius;
+    s.fillsBox = fillsBox;
+    return s;
+}
+
+LiveShape liveLine(std::array<double, 2> from, std::array<double, 2> to, double weight, bool arrowStart, bool arrowEnd, double arrowWidth,
+                   double arrowLength, double arrowConcavity)
+{
+    LiveShape s{.kind = LiveShape::Kind::Line};
+    s.from = from;
+    s.to = to;
+    s.weight = weight;
+    s.arrowStart = arrowStart;
+    s.arrowEnd = arrowEnd;
+    s.arrowWidth = arrowWidth;
+    s.arrowLength = arrowLength;
+    s.arrowConcavity = arrowConcavity;
+    return s;
+}
+
+std::optional<LiveShape> liveIfMatches(const LiveShape& s, const Path& path, double tol)
+{
+    if (s.kind != LiveShape::Kind::Line && !(s.rect[2] > 0 && s.rect[3] > 0)) return std::nullopt;
+    return samePath(livePath(s), path, tol) ? std::optional(s) : std::nullopt;
 }
 
 std::optional<LiveShape> liveFromPath(LiveShape::Kind kind, const Path& path, std::array<double, 4> radii, double tol)
 {
     const auto b = path.controlBounds();
-    if (!b) return std::nullopt;
+    if (!b || (kind != LiveShape::Kind::Rect && kind != LiveShape::Kind::Ellipse)) return std::nullopt;
     const auto [x0, y0, x1, y1] = *b;
     const LiveShape s = kind == LiveShape::Kind::Rect ? liveRect(x0, y0, x1 - x0, y1 - y0, radii) : liveEllipse(x0, y0, x1 - x0, y1 - y0);
-    const Path made = livePath(s);
-    if (made.subpaths.size() != path.subpaths.size() || made.rule != path.rule) return std::nullopt;
-    const auto near = [tol](const PathPoint& a, const PathPoint& b) { return std::abs(a.x - b.x) <= tol && std::abs(a.y - b.y) <= tol; };
-    for (size_t i = 0; i < made.subpaths.size(); ++i) {
-        const Subpath &m = made.subpaths[i], &p = path.subpaths[i];
-        if (m.closed != p.closed || m.op != p.op || m.knots.size() != p.knots.size()) return std::nullopt;
-        for (size_t k = 0; k < m.knots.size(); ++k)
-            if (!near(m.knots[k].anchor, p.knots[k].anchor) || !near(m.knots[k].in, p.knots[k].in) || !near(m.knots[k].out, p.knots[k].out)) return std::nullopt;
-    }
-    return s;
+    return samePath(livePath(s), path, tol) ? std::optional(s) : std::nullopt;
 }
 
 std::optional<LiveShape> transformLive(const LiveShape& s, const std::array<double, 6>& m)
 {
     const auto [m0, m1, m2, m3, tx, ty] = m;
     if (!std::all_of(m.begin(), m.end(), [](double v) { return std::isfinite(v); })) return std::nullopt;
+    const bool line = s.kind == LiveShape::Kind::Line;
+    const double dx = s.to[0] - s.from[0], dy = s.to[1] - s.from[1], len = std::hypot(dx, dy);
+    // Un trait à flèches aux réglages hors limites ne se referait pas pareil
+    if (s.arrows() && (!(s.weight >= 0) || !(s.arrowWidth >= 0.1) || !(s.arrowLength >= 0.1) || !(len >= 1))) return std::nullopt;
+    if (s.arrows() && len > 1e-12 && !arrowAxisScales(m, s)) return std::nullopt;
+    const auto pt = [&](const std::array<double, 2>& p) { return std::array<double, 2>{m0 * p[0] + m2 * p[1] + tx, m1 * p[0] + m3 * p[1] + ty}; };
     LiveShape out = s;
     if (std::abs(m1) < 1e-12 && std::abs(m2) < 1e-12 && m0 > 0 && m3 > 0) {
         const auto [x, y, w, h] = s.rect;
         out.rect = {x * m0 + tx, y * m3 + ty, w * m0, h * m3};
         const double k = std::min(m0, m3);
         for (double& r : out.radii) r *= k;
+        out.cornerRadius *= k;
+        if (line) {
+            // L'épaisseur suit l'échelle en travers du trait, la longueur des pointes celle le long du trait
+            const double newLen = std::hypot(dx * m0, dy * m3);
+            const double across = len > 0 && newLen > 0 ? m0 * m3 * len / newLen : k;
+            out.from = pt(s.from);
+            out.to = pt(s.to);
+            out.weight *= across;
+            out.arrowWidth *= across;
+            out.arrowLength *= len > 0 ? newLen / len : k;
+        }
         return out;
     }
-    // Symétries et quarts de tour : le nouveau cadre est l'image de l'ancien
+    // Symétries et quarts de tour : le nouveau cadre est l'image de l'ancien ; polygones et triangles changeraient
+    // d'orientation, ils deviennent des tracés
     if ((std::abs(m1) < 1e-12 && std::abs(m2) < 1e-12) || (std::abs(m0) < 1e-12 && std::abs(m3) < 1e-12)) {
-        if (s.kind == LiveShape::Kind::Rect && !std::all_of(s.radii.begin(), s.radii.end(), [&](double r) { return std::abs(r - s.radii[0]) < 1e-9; }))
-            return std::nullopt;
-        const auto pt = [&](double px, double py) { return std::pair{m0 * px + m2 * py + tx, m1 * px + m3 * py + ty}; };
-        const auto [x, y, w, h] = s.rect;
-        const auto [px, py] = pt(x, y);
-        const auto [qx, qy] = pt(x + w, y + h);
-        out.rect = {std::min(px, qx), std::min(py, qy), std::abs(qx - px), std::abs(qy - py)};
         const double k = std::min(std::abs(m0) + std::abs(m1), std::abs(m2) + std::abs(m3));
-        for (double& r : out.radii) r *= k;
+        switch (s.kind) {
+        case LiveShape::Kind::Rect:
+            if (!std::all_of(s.radii.begin(), s.radii.end(), [&](double r) { return std::abs(r - s.radii[0]) < 1e-9; })) return std::nullopt;
+            [[fallthrough]];
+        case LiveShape::Kind::Ellipse: {
+            const auto [x, y, w, h] = s.rect;
+            const auto p = pt({x, y}), q = pt({x + w, y + h});
+            out.rect = {std::min(p[0], q[0]), std::min(p[1], q[1]), std::abs(q[0] - p[0]), std::abs(q[1] - p[1])};
+            for (double& r : out.radii) r *= k;
+            return out;
+        }
+        case LiveShape::Kind::Line: {
+            out.from = pt(s.from);
+            out.to = pt(s.to);
+            const auto [axial, across] = s.arrows() ? arrowAxisScales(m, s).value_or(std::pair{k, k}) : std::pair{k, k};
+            out.weight *= across;
+            out.arrowWidth *= across;
+            out.arrowLength *= axial;
+            return out;
+        }
+        default: return std::nullopt;
+        }
+    }
+    // Rotation quelconque : seul le trait à flèches reste dynamique
+    if (s.arrows()) {
+        const auto scales = arrowAxisScales(m, s);
+        if (!scales) return std::nullopt;
+        out.from = pt(s.from);
+        out.to = pt(s.to);
+        out.weight *= scales->second;
+        out.arrowWidth *= scales->second;
+        out.arrowLength *= scales->first;
         return out;
     }
     return std::nullopt;
@@ -91,8 +203,10 @@ void mapVectorMask(VectorMask& m, const std::function<std::pair<double, double>(
     const LiveShape* live = liveShape(m);
     std::optional<LiveShape> next;
     if (live) {
-        // L'affinité tirée de trois coins du cadre, vérifiée sur le quatrième et le centre (une déformation n'en est pas une)
-        const auto [x, y, w, h] = live->rect;
+        // L'affinité tirée de trois coins du cadre du tracé, vérifiée sur le quatrième et le centre (une déformation n'en
+        // est pas une)
+        const auto cb = m.path.controlBounds();
+        const double x = cb ? (*cb)[0] : 0, y = cb ? (*cb)[1] : 0, w = cb ? (*cb)[2] - x : 0, h = cb ? (*cb)[3] - y : 0;
         if (w > 0 && h > 0) {
             const auto [ax, ay] = f(x, y);
             const auto [bx, by] = f(x + w, y);
@@ -115,7 +229,14 @@ void mapVectorMask(VectorMask& m, const std::function<std::pair<double, double>(
 void followLiveShape(VectorMask& m)
 {
     if (!m.live || m.path == m.liveStamp) return;
-    if (auto n = liveFromPath(m.live->kind, m.path, m.live->radii, 1e-6)) {
+    // Le tracé déplacé d'un bloc : la forme suit le déplacement de son premier point
+    const Path made = livePath(*m.live);
+    std::optional<LiveShape> n;
+    if (!made.subpaths.empty() && !made.subpaths[0].knots.empty() && !m.path.subpaths.empty() && !m.path.subpaths[0].knots.empty()) {
+        const PathPoint a = made.subpaths[0].knots[0].anchor, b = m.path.subpaths[0].knots[0].anchor;
+        if (auto moved = transformLive(*m.live, {1, 0, 0, 1, b.x - a.x, b.y - a.y})) n = liveIfMatches(*moved, m.path);
+    }
+    if (n) {
         m.live = n;
         m.liveStamp = m.path;
     } else {

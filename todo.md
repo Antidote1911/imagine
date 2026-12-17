@@ -2136,9 +2136,9 @@ de pixels et Aperçu de la forme gardés sans ligne de menu). Reste à porter, p
       justification grisée et décochée comme dans PhotoCraft (#18313) ; le voile du masque mêle la transparence sur du blanc
       (PhotoCraft prend l'image affichée, damier compris)
 - [ ] Interface : barre des tâches des calques de remplissage dégradé (elle pend de la ligne du
-      dégradé dynamique, pas encore fait) ; formes dynamiques : Polygone, Triangle, Étoile et Trait n'en donnent pas
-      encore, elles ne sont pas lues ni écrites dans les PSD (vogk) ; Processeur d'images : TIFF à calques
-      (Imagine n'écrit pas de TIFF à calques). Fait : formes dynamiques du Rectangle et de l'Ellipse (section Forme du panneau Propriétés, suivies par déplacements et mises à l'échelle, enregistrées dans le format natif, question avant d'en faire un tracé normal) et barre des tâches du rectangle dynamique ; vérification des mises à jour toutes les heures ; bouton « Menu du panneau » de chaque zone, Groupe d'onglets en
+      dégradé dynamique, pas encore fait) ; formes dynamiques : triangle et polygone ne s'écrivent pas dans les PSD (PhotoCraft
+      ne leur connaît pas d'origine vogk), pointes de flèche du Trait modifiables seulement par la barre d'options d'un nouveau trait ; Processeur d'images : TIFF à calques
+      (Imagine n'écrit pas de TIFF à calques). Fait : formes dynamiques du Rectangle, de l'Ellipse, du Triangle, du Polygone, de l'Étoile et du Trait (section Forme du panneau Propriétés : taille, rayons, côtés, rapport de l'étoile, épaisseur ; libellés d'historique de PhotoCraft ; origine vogk des PSD lue et écrite ; suivies par déplacements et mises à l'échelle, enregistrées dans le format natif, question avant d'en faire un tracé normal) et barre des tâches du rectangle dynamique ; vérification des mises à jour toutes les heures ; bouton « Menu du panneau » de chaque zone, Groupe d'onglets en
       tête (#19814) ; Planche contact II en cm, pixels/cm, quatre modes et 16 bits ; page Notifications des Préférences (info-bulles, alertes
       système, mode silencieux), info-bulles enrichies de la barre d'outils, cartes avec le nom, la lettre et ce que fait
       l'outil (#17388, #17389, #17390) ; ensembles de menus et de raccourcis clavier

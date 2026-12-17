@@ -37,6 +37,7 @@
 #include "core/stylepresets.h"
 #include "core/psd/asl.h"
 #include "core/psd/grd.h"
+#include "core/psd/vogk.h"
 #include "core/align.h"
 #include "core/guides.h"
 #include "core/heal.h"
@@ -6653,6 +6654,62 @@ static void testLiveShapes()
     std::string error;
     CHECK(img::decodeDocument(bytes.data(), bytes.size(), back, error));
     CHECK(back.layer(0).vmask && img::liveShape(*back.layer(0).vmask) && *img::liveShape(*back.layer(0).vmask) == r);
+    // Triangle, polygone, étoile, trait : leur tracé est celui des outils ; échelle gardée, symétrie non
+    const LiveShape tri = img::liveTriangle(600, 400, -200, -100, 20);
+    CHECK(img::livePath(tri) == img::roundCorners(img::triangleShape(400, 300, 200, 100), 20));
+    t = img::transformLive(tri, {2, 0, 0, 2, 0, 0});
+    CHECK(t && t->rect == (std::array<double, 4>{800, 600, 400, 200}) && t->cornerRadius == 40);
+    CHECK(!img::transformLive(tri, {-1, 0, 0, 1, 0, 0}));
+    const LiveShape star = img::livePolygon(0, 0, 100, 100, 5, 0.5, 4, false);
+    CHECK(img::livePath(star).subpaths[0].knots.size() > 10); // pointes arrondies
+    CHECK(img::liveIfMatches(star, img::livePath(star)) && !img::liveIfMatches(star, img::livePath(img::livePolygon(0, 0, 100, 100, 6, 0.5, 4, false))));
+    // Trait : symétrie gardée ; rotation quelconque seulement avec des pointes de flèche
+    const LiveShape line = img::liveLine({0, 10}, {100, 10}, 4);
+    CHECK(img::livePath(line) == img::lineShape({0, 10}, {100, 10}, 4));
+    t = img::transformLive(line, {1, 0, 0, 3, 0, 0}); // échelle en travers : l'épaisseur suit
+    CHECK(t && t->weight == 12 && t->to == (std::array<double, 2>{100, 30}));
+    CHECK(img::transformLive(line, {-1, 0, 0, 1, 0, 0}));
+    CHECK(!img::transformLive(line, {c, sn, -sn, c, 0, 0}));
+    const LiveShape arrow = img::liveLine({0, 0}, {100, 0}, 4, false, true, 20, 30, 10);
+    t = img::transformLive(arrow, {2 * c, 2 * sn, -sn, c, 0, 0}); // ×2 le long du trait, ×1 en travers
+    CHECK(t && std::abs(t->arrowLength - 60) < 1e-9 && std::abs(t->weight - 4) < 1e-9 && std::abs(t->arrowWidth - 20) < 1e-9);
+    // Format natif pour chaque genre
+    for (const LiveShape& k : {tri, star, arrow}) {
+        img::setLiveShape(*d.layer(0).vmask, k);
+        const auto kb = img::encodeDocument(d);
+        img::Document kback;
+        CHECK(img::decodeDocument(kb.data(), kb.size(), kback, error));
+        CHECK(kback.layer(0).vmask && img::liveShape(*kback.layer(0).vmask) && *img::liveShape(*kback.layer(0).vmask) == k);
+    }
+    // PSD (bloc vogk) : rectangle, rectangle arrondi, ellipse, trait et trait à flèches relus ; pas d'origine pour un
+    // triangle ou un polygone
+    for (const LiveShape& k : {img::liveRect(1, 2, 30, 40, {}), r, e, line, arrow}) {
+        const auto b = img::psd::vogkBytes(k, 72);
+        CHECK(b && img::psd::liveFromVogk(*b) == std::optional(k));
+    }
+    CHECK(!img::psd::vogkBytes(tri, 72) && !img::psd::vogkBytes(star, 72));
+    CHECK(!img::psd::liveFromVogk({}) && !img::psd::liveFromVogk(std::vector<uint8_t>(40, 0xff)));
+    {
+        img::Document pd(200, 100);
+        pd.addLayer("Rectangle 1");
+        img::Layer& pl = pd.layer(0);
+        pl.shape = true;
+        img::FillContent red;
+        red.kind = img::FillContent::Kind::Solid;
+        red.color = {1, 0, 0};
+        pl.fill = std::make_shared<const img::FillContent>(red);
+        pl.vmask = img::VectorMask{};
+        img::setLiveShape(*pl.vmask, r);
+        const auto psd = img::writePsd(pd, error);
+        img::Document pback;
+        CHECK(!psd.empty() && img::readPsd(psd, pback, error));
+        CHECK(pback.layer(0).vmask && img::liveShape(*pback.layer(0).vmask) && *img::liveShape(*pback.layer(0).vmask) == r);
+        // Le tracé retouché : l'origine disparaît du fichier réécrit
+        pback.layer(0).vmask->path.subpaths[0].knots.pop_back();
+        const auto again = img::writePsd(pback, error);
+        img::Document third;
+        CHECK(!again.empty() && img::readPsd(again, third, error) && third.layer(0).vmask && !third.layer(0).vmask->live);
+    }
 }
 
 static void testShapesAndVectorMasks()

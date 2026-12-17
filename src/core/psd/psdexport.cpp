@@ -1,5 +1,6 @@
 #include "psdmap.h"
 #include "psdpixels.h"
+#include "vogk.h"
 
 #include "../geometry.h"
 #include "../imagefile.h"
@@ -315,6 +316,14 @@ std::vector<Block> Writing::content(const Layer& l)
         const auto old = vstk ? parseStroke(*vstk->data, ctx) : std::nullopt;
         const bool same = old ? old->fillEnabled && old->stroke == l.stroke : !l.stroke;
         if (!same) putBlock(raw, "vstk", writeStroke(l.stroke ? &*l.stroke : nullptr, true, ctx.dpi));
+        // Origine de la forme dynamique : réécrite quand elle a changé, retirée d'un tracé devenu normal
+        const Block* origin = find("vogk");
+        const std::optional<LiveShape> current = origin ? liveFromVogk(*origin->data) : std::nullopt;
+        const std::optional<LiveShape> want = l.vmask && liveShape(*l.vmask) ? std::optional(*liveShape(*l.vmask)) : std::nullopt;
+        if (current != want || (!origin && want)) {
+            if (auto bytes = want ? vogkBytes(*want, ctx.dpi) : std::nullopt) putBlock(raw, "vogk", std::move(*bytes));
+            else dropBlocks(raw, [](std::string_view k) { return k == "vogk"; });
+        }
     } else if (l.fill) {
         fillBlock();
     } else if (l.text) {

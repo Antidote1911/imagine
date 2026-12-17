@@ -568,6 +568,8 @@ struct ToolState {
     ShapeSettings frameShapeSettings() const; // réglages de forme du cadre, rayon compris
     // Forme de l'outil tool dans le rectangle (x, y, w, h) ; le Trait va de (x, y) à (x + w, y + h)
     static img::Path shapePath(Tool tool, const ShapeSettings& s, double x, double y, double w, double h);
+    // La forme dynamique que donne shapePath (PhotoCraft) : rien pour la Forme personnalisée
+    static std::optional<img::LiveShape> shapeLive(Tool tool, const ShapeSettings& s, double x, double y, double w, double h);
     // Outils Texte : réglages que montrent la barre d'options et les panneaux, ceux des caractères sélectionnés, du calque
     // de texte ou de l'outil. Une commande change text ; ce qui diffère alors de textShown est ce que l'utilisateur a choisi
     img::TextContent text = startText();

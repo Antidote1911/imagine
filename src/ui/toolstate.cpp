@@ -469,6 +469,22 @@ img::Path ToolState::shapePath(Tool tool, const ShapeSettings& s, double x, doub
     }
 }
 
+std::optional<img::LiveShape> ToolState::shapeLive(Tool tool, const ShapeSettings& s, double x, double y, double w, double h)
+{
+    switch (tool) {
+    case Tool::Rectangle: return img::liveRect(x, y, w, h, s.radii);
+    case Tool::EllipseShape: return img::liveEllipse(x, y, w, h);
+    case Tool::Triangle: return img::liveTriangle(x, y, w, h, s.triangleRadius);
+    case Tool::Polygon: {
+        const double ratio = s.starIndent > 0 ? 1 - std::clamp(s.starIndent, 1.0, 99.0) / 100 : 1;
+        return img::livePolygon(x, y, w, h, s.sides, ratio, s.polygonRadius, !s.polygonInscribed);
+    }
+    case Tool::Star: return img::livePolygon(x, y, w, h, std::clamp(s.starPoints, 3, 20), 0.5, s.radii[0], false);
+    case Tool::Line: return img::liveLine({x, y}, {x + w, y + h}, s.weight, s.arrowStart, s.arrowEnd, s.arrowWidth, s.arrowLength, s.arrowConcavity);
+    default: return std::nullopt;
+    }
+}
+
 Tool ToolState::frameShapeTool(int shape)
 {
     switch (shape) {

@@ -787,6 +787,17 @@ void PropertiesPanel::liveShapeSection(QVBoxLayout* v, int index)
         b->setAccessibleName(tip);
         return b;
     };
+    if (live.kind == img::LiveShape::Kind::Line) {
+        // Trait : son épaisseur seule (les pointes de flèche restent dans la barre d'options)
+        auto* row = new QHBoxLayout;
+        auto* weight = field("liveShapeWeight", live.weight, 0, 1000, 2, tr("Épaisseur"));
+        connect(weight, &QDoubleSpinBox::valueChanged, this, [edit](double x) { edit([x](img::LiveShape& n) { n.weight = x; }); });
+        row->addWidget(new QLabel(tr("Épaisseur")));
+        row->addWidget(weight);
+        row->addStretch(1);
+        sec->addLayout(row);
+        return;
+    }
     auto* size = new QHBoxLayout;
     auto* w = field("liveShapeWidth", live.rect[2], 1, 300000, 0, tr("Largeur"));
     auto* h = field("liveShapeHeight", live.rect[3], 1, 300000, 0, tr("Hauteur"));
@@ -798,6 +809,38 @@ void PropertiesPanel::liveShapeSection(QVBoxLayout* v, int index)
     size->addWidget(h);
     size->addStretch(1);
     sec->addLayout(size);
+    if (live.kind == img::LiveShape::Kind::Triangle || live.kind == img::LiveShape::Kind::Polygon) {
+        // Rayon des angles (une étoile : de ses pointes), puis Côtés et Rapport de l'étoile d'un polygone
+        auto* grid = new QGridLayout;
+        auto* radius = field("liveShapeCornerRadius", live.cornerRadius, 0, 150000, 2, tr("Rayon des angles"));
+        connect(radius, &QDoubleSpinBox::valueChanged, this, [edit](double r) { edit([r](img::LiveShape& n) { n.cornerRadius = r; }); });
+        grid->addWidget(new QLabel(tr("Rayon des angles")), 0, 0);
+        grid->addWidget(radius, 0, 1);
+        if (live.kind == img::LiveShape::Kind::Polygon) {
+            auto* sides = new QSpinBox;
+            sides->setObjectName(QStringLiteral("liveShapeSides"));
+            sides->setRange(3, 100);
+            sides->setKeyboardTracking(false);
+            sides->setValue(live.sides);
+            sides->setAccessibleName(tr("Côtés"));
+            connect(sides, &QSpinBox::valueChanged, this, [edit](int k) { edit([k](img::LiveShape& n) { n.sides = k; }); });
+            grid->addWidget(new QLabel(tr("Côtés")), 1, 0);
+            grid->addWidget(sides, 1, 1);
+            auto* ratio = new QDoubleSpinBox;
+            ratio->setObjectName(QStringLiteral("liveShapeStarRatio"));
+            ratio->setRange(1, 100);
+            ratio->setDecimals(0);
+            ratio->setSuffix(QStringLiteral(" %"));
+            ratio->setKeyboardTracking(false);
+            ratio->setValue(live.starRatio * 100);
+            ratio->setAccessibleName(tr("Rapport de l'étoile"));
+            connect(ratio, &QDoubleSpinBox::valueChanged, this, [edit](double r) { edit([r](img::LiveShape& n) { n.starRatio = r / 100; }); });
+            grid->addWidget(new QLabel(tr("Rapport de l'étoile")), 2, 0);
+            grid->addWidget(ratio, 2, 1);
+        }
+        sec->addLayout(grid);
+        return;
+    }
     if (live.kind != img::LiveShape::Kind::Rect) return;
     auto* grid = new QGridLayout;
     // Le champ commun montre le rayon haut gauche, comme PhotoCraft

@@ -1,5 +1,6 @@
 #include "psdmap.h"
 #include "psdpixels.h"
+#include "vogk.h"
 
 #include "../adjust.h"
 #include "../artboard.h"
@@ -337,6 +338,12 @@ Layer Reading::layer(const LayerRecord& r)
         if (rendered) l.mask.reset();
         if (f && l.vmask && !(s && !s->fillEnabled)) {
             l.shape = true;
+            // Forme dynamique de Photoshop (vogk), gardée telle que lue avec le tracé du fichier
+            if (const Block* origin = r.block("vogk"))
+                if (auto live = liveFromVogk(*origin->data)) {
+                    l.vmask->live = std::move(live);
+                    l.vmask->liveStamp = l.vmask->path;
+                }
             l.fill = std::make_shared<const FillContent>(std::move(*f));
             if (s) l.stroke = std::move(s->stroke);
             return l;
