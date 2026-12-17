@@ -36,6 +36,7 @@ commande dans les menus. Ils se changent dans Edition › Raccourcis clavier… 
 | Espace ou bouton du milieu | déplacer la vue |
 | Molette | défilement ; avec Ctrl : horizontal ; avec Alt : zoom |
 | Ctrl + Espace, Alt + Espace (clic ou glisser) | zoom avant, zoom arrière, quel que soit l'outil |
+| Ctrl + Alt + =, Ctrl + Alt + - | zoom avant, zoom arrière, « Le zoom redimensionne les fenêtres » inversé pour ce zoom |
 | R ; Maj (glisser), Échap | rotation de l'affichage ; par pas de 15°, retour à l'affichage droit |
 | Ctrl+Y, Ctrl+Maj+Y | couleurs d'épreuve, couleurs non imprimables |
 | Tab, Maj+Tab | masquer ou montrer les panneaux, les outils et la barre d'options ; les panneaux seuls |

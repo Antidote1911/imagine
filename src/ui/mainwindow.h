@@ -381,6 +381,11 @@ private:
     std::vector<class QShortcut*> toolShortcuts_;
     void editShortcuts(int tab = 0); // tab 1 : onglet Menus (Edition › Menus…)
     void setCommandKeys(const QString& id, const QString& keys);
+    // Ctrl+Alt avec les touches de Zoom avant et Zoom arrière : le même pas, « Le zoom redimensionne les fenêtres »
+    // inversé pour ce seul zoom (PhotoCraft #18196) ; chaque variante suit la touche de sa commande et cède à un
+    // raccourci que l'utilisateur a donné à une autre commande (#21635)
+    void updateZoomVariants();
+    QAction* zoomVariants_[2] = {nullptr, nullptr};
     void deleteLayers(); // un groupe seul : demande s'il part avec son contenu // le calque actif est visible, sinon message
 
     ToolState tools_;

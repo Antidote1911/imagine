@@ -36,6 +36,7 @@ in the menus. You can change them in Edit › Keyboard Shortcuts… (Ctrl+Alt+Sh
 | Space or middle button | pan the view |
 | Wheel | scroll; with Ctrl: horizontal; with Alt: zoom |
 | Ctrl+Space, Alt+Space (click or drag) | zoom in, zoom out, whatever the tool |
+| Ctrl+Alt+=, Ctrl+Alt+- | zoom in, zoom out, with Zoom Resizes Windows inverted for that zoom |
 | R; Shift (drag), Esc | rotate view; 15° steps, reset |
 | Ctrl+Y, Ctrl+Shift+Y | proof colors, gamut warning |
 | Tab, Shift+Tab | hide or show the panels, tools and options bar; the panels only |

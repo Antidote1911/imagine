@@ -2077,8 +2077,9 @@ boîtes. Les commandes de menu non faites sont les cases vides de la section 3.
 - [x] Recherche dans les Préférences (#18242 à #18246) : champ en haut à droite (275 px, focus à l'ouverture), pages
       filtrées, « voir tous les résultats » puis sept réglages au plus, Alt+P et Alt+N ; Qt ne permet pas de le mettre dans
       la barre de titre comme PhotoCraft
-- [ ] Formats de « Personnaliser l'enregistrement » ; ensembles de raccourcis
-      enregistrés ; zoom inversé par Ctrl + Alt
+- [ ] Formats de « Personnaliser l'enregistrement » ; ensembles de raccourcis enregistrés
+- [x] Zoom inversé par Ctrl + Alt (#18196, #21635) : Ctrl+Alt+=, Ctrl+Alt++ et Ctrl+Alt+- inversent « Le zoom redimensionne
+      les fenêtres » pour ce zoom ; chaque variante suit la touche de sa commande et cède aux raccourcis de l'utilisateur
 - [x] L'alerte de fond perdu de l'impression nomme la plus grande largeur possible (PhotoCraft) ; le fond perdu est
       refusé même sans repères de coupe
 
