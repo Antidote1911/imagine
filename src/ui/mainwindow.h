@@ -164,6 +164,8 @@ public:
     std::vector<ContextItem> textLayerContextItems(CanvasWidget* canvas, int layer); // outils Texte, sur un texte validé
     void textStyleItems(std::vector<ContextItem>& v, CanvasWidget* canvas, bool stylesFirst);
     std::vector<ContextItem> tabContextItems();
+    std::vector<ContextItem> layersPanelItems(); // lignes du menu du panneau Calques
+    void addContextItems(QMenu& menu, const std::vector<ContextItem>& items); // entrées dans un menu ouvert ailleurs
     // Ouvre le menu (ou, pour les tests, lance l'entrée contextChoice_ sans l'ouvrir) ; vrai si une entrée a été lancée
     bool execContextMenu(const std::vector<ContextItem>& items, QPoint globalPos, QMenu* extra = nullptr);
     QString contextChoice_; // pour les tests : le libellé de l'entrée à lancer

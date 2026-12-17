@@ -1090,6 +1090,22 @@ void MainWindow::createDocks()
     panelRows_.insert(QStringLiteral("history"), [this](QMenu& m) { historyPanel_->fillPanelMenu(m); });
     panelRows_.insert(QStringLiteral("channels"), [this](QMenu& m) { channelsPanel_->fillPanelMenu(m); });
     panelRows_.insert(QStringLiteral("paths"), [this](QMenu& m) { pathsPanel_->fillPanelMenu(m); });
+    panelRows_.insert(QStringLiteral("layers"), [this](QMenu& m) {
+        addContextItems(m, layersPanelItems());
+        // Lignes du panneau lui-même (craft::layers::ui::panel::panel_rows)
+        if (!m.isEmpty()) m.addSeparator();
+        QMenu* filters = m.addMenu(tr("Options de filtrage"));
+        QAction* show = filters->addAction(tr("Afficher les filtres"), this, [this](bool on) { layersPanel_->setFiltersShown(on); });
+        show->setCheckable(true);
+        show->setChecked(layersPanel_->filtersShown());
+        m.addAction(tr("Options de panneau…"))->setEnabled(false); // pas encore fait
+        m.addSeparator();
+        m.addAction(tr("Réduire tous les groupes"), this, [this] { layersPanel_->collapseAllGroups(); })->setEnabled(currentCanvas() != nullptr);
+        m.addSeparator();
+        QAction* clip = m.addAction(tr("Découper les vignettes aux limites du calque"));
+        clip->setCheckable(true);
+        clip->setEnabled(false); // réglage des vignettes pas encore fait
+    });
     // Les panneaux de la colonne d'icônes ont aussi leur panneau ADS, fermé tant qu'ils restent dans la colonne.
     // Tiré hors de la colonne (icône ou onglet du volet), le panneau devient un panneau ordinaire qu'on ancre où
     // l'on veut, comme dans Photoshop ; fermé, il revient à sa place dans la colonne.
@@ -11090,4 +11106,80 @@ void MainWindow::fillPanelMenu(QMenu& menu, ads::CDockAreaWidget* area)
         menu.addAction(tr("Descendre le groupe"), this, [step] { step(1); })->setEnabled(column && at >= 0 && at + 1 < split->count());
     }
     menu.addAction(tr("Faire flotter le groupe d'onglets"), this, [area] { area->setFloating(); })->setEnabled(!floating);
+}
+
+void MainWindow::addContextItems(QMenu& menu, const std::vector<ContextItem>& items)
+{
+    bool separator = false;
+    for (const ContextItem& it : items) {
+        if (it.id.isEmpty() && it.label.isEmpty()) {
+            separator = !menu.isEmpty();
+            continue;
+        }
+        if (separator) {
+            menu.addSeparator();
+            separator = false;
+        }
+        QAction* cmd = it.id.isEmpty() ? nullptr : commands_.value(it.id);
+        QString text = it.label.isEmpty() && cmd ? cmd->text() : it.label;
+        text.remove(QLatin1Char('&'));
+        QAction* a = menu.addAction(text);
+        if (cmd && !cmd->shortcut().isEmpty()) a->setShortcut(cmd->shortcut());
+        a->setShortcutVisibleInContextMenu(true);
+        // Une commande pas encore faite reste présente et grisée
+        a->setEnabled(it.enabled && (it.run ? true : cmd ? cmd->isEnabled() : false));
+        if (it.checked >= 0) {
+            a->setCheckable(true);
+            a->setChecked(it.checked == 1);
+        }
+        std::function<void()> run = it.run ? it.run : cmd ? std::function<void()>([cmd] { cmd->trigger(); }) : std::function<void()>();
+        // Lancée une fois le menu fermé : elle peut ouvrir sa propre boîte de dialogue
+        if (run) connect(a, &QAction::triggered, this, [run] { QTimer::singleShot(0, run); });
+    }
+}
+
+// Menu du panneau Calques, dans l'ordre de PhotoCraft (layers_panel_ui::panel_rows)
+std::vector<MainWindow::ContextItem> MainWindow::layersPanelItems()
+{
+    std::vector<ContextItem> v;
+    CanvasWidget* canvas = currentCanvas();
+    if (!canvas) return v;
+    updateActions();
+    const img::Document& d = canvas->session()->doc();
+    const int i = d.active();
+    const img::Layer* l = i >= 0 && i < d.layerCount() ? &d.layer(i) : nullptr;
+    const bool multi = d.selectedLayers().size() > 1;
+    const auto cmd = [&](const char* id, const QString& label = QString()) { v.push_back({QLatin1String(id), label}); };
+    const auto sep = [&] { v.push_back({}); };
+    if (l && l->background) {
+        cmd("layer.new.layerFromBackground");
+        sep();
+    }
+    cmd("layer.new.layer");
+    cmd("layer.new.group");
+    cmd("layer.duplicate", multi ? tr("Dupliquer les calques…") : QString());
+    cmd("layer.new.groupFromLayers");
+    if (l && l->group) cmd("layer.ungroupLayers");
+    if (!(l && l->adjustment)) {
+        cmd("layer.quickExportAsPng");
+        cmd("layer.exportAs");
+    }
+    sep();
+    if (commands_.value(QStringLiteral("layer.mergeLayers")) && commands_.value(QStringLiteral("layer.mergeLayers"))->isEnabled()) cmd("layer.mergeLayers");
+    cmd("layer.mergeVisible");
+    cmd("layer.flattenImage");
+    sep();
+    cmd("layer.createClippingMask"); // son texte dit Créer ou Annuler
+    sep();
+    cmd("layer.lockLayers");
+    cmd("layer.renameLayer");
+    cmd("layer.hideLayers"); // son texte dit Masquer ou Afficher
+    sep();
+    // Fondre dans la scène : un seul calque de pixels ou objet dynamique, hors arrière-plan
+    if (l && !multi && !l->background && !l->group && !l->adjustment && !l->fill && !l->text && !l->shape) {
+        cmd("layer.blendIntoScene");
+        sep();
+    }
+    cmd("layer.new.artboard");
+    return v;
 }

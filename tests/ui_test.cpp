@@ -11181,12 +11181,29 @@ private slots:
                 if (a->text() == label) return a;
             return nullptr;
         };
-        // Ordre de PhotoCraft : Groupe d'onglets, puis les lignes du dock
-        QCOMPARE(open(menu), (QStringList{QStringLiteral("Groupe d'onglets"), QString(), QStringLiteral("Faire flotter"),
+        // Ordre de PhotoCraft : Groupe d'onglets, les lignes du panneau Calques, puis celles du dock
+        const QStringList all = open(menu);
+        QCOMPARE(all.mid(0, 7), (QStringList{QStringLiteral("Groupe d'onglets"), QString(), QStringLiteral("Calque d'après l'arrière-plan…"),
+                                              QString(), QStringLiteral("Calque…"), QStringLiteral("Groupe…"), QStringLiteral("Dupliquer le calque…")}));
+        QCOMPARE(all.mid(all.indexOf(QStringLiteral("Options de filtrage")) - 1), (QStringList{QString(), QStringLiteral("Options de filtrage"),
+                                              QStringLiteral("Options de panneau…"), QString(), QStringLiteral("Réduire tous les groupes"), QString(),
+                                              QStringLiteral("Découper les vignettes aux limites du calque"), QString(), QStringLiteral("Faire flotter"),
                                           QStringLiteral("Déplacer le panneau vers"), QStringLiteral("Fermer"),
                                           QStringLiteral("Fermer le groupe d'onglets"), QStringLiteral("Réduire"),
                                           QStringLiteral("Monter le groupe"), QStringLiteral("Descendre le groupe"),
                                           QStringLiteral("Faire flotter le groupe d'onglets")}));
+        // Options de filtrage › Afficher les filtres : la ligne du filtre des calques
+        auto* filterRow = w.findChild<QWidget*>(QStringLiteral("layerFilterRow"));
+        QVERIFY(filterRow && filterRow->isVisible());
+        QAction* showFilters = find(menu, QStringLiteral("Options de filtrage"))->menu()->actions().first();
+        QVERIFY(showFilters->isChecked());
+        showFilters->trigger();
+        QVERIFY(!filterRow->isVisible());
+        open(menu);
+        showFilters = find(menu, QStringLiteral("Options de filtrage"))->menu()->actions().first();
+        QVERIFY(!showFilters->isChecked());
+        showFilters->trigger();
+        QVERIFY(filterRow->isVisible());
         // Les onglets du groupe dans leur ordre, l'actif coché ; en choisir un l'affiche
         QMenu* group = menu->actions().first()->menu();
         QVERIFY(group);
