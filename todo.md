@@ -151,9 +151,10 @@ Fait :
 
 - [ ] Styles de calque : « Créer un calque » suit PhotoCraft : le biseau donne un seul calque (Photoshop en
       fait deux, tons clairs et tons foncés). Panneau Styles : les styles prédéfinis sont ceux de PhotoCraft (ses
-      propres dessins, pas ceux de Photoshop) ; présentation en liste ; pas de groupes de l'utilisateur (bouton
-      grisé), de renommage, d'import ou d'export `.asl` dans le panneau (lecture et écriture faites dans le cœur :
-      `core/psd/asl.h`), ni de menu du panneau. Dans la boîte, la variation des lueurs est présente et grisée ;
+      propres dessins, pas ceux de Photoshop) ; présentation en liste seulement (« Vue en grille » grisée dans le menu
+      du panneau) ; groupes de l'utilisateur (Nouveau groupe…, gardés dans les réglages), Charger… et Enregistrer…
+      (`.asl`, `core/psd/asl.h` ; les motifs du fichier entrent dans la bibliothèque des motifs) ; pas de
+      renommage. Dans la boîte, la variation des lueurs est présente et grisée ;
       pas d'éditeur de
       contour personnalisé (listes des préréglages seulement). Moteur : le biseau ciselé n'a pas les bords nets au
       sous-pixel de PhotoCraft, les contours de calques vectoriels ne sont pas traités comme des tracés, la règle
@@ -390,8 +391,12 @@ Fait :
       récente de Photoshop) ; la boîte du réglage s'ouvre à la place du panneau Propriétés
 - [x] Panneau Dégradés : les dégradés prédéfinis de PhotoCraft en groupes repliables (Basiques, Bleus… Neutres) ;
       un clic choisit le dégradé de l'outil Dégradé
-- [ ] Dégradés : présentation en liste (vignette et nom), pas en grille ; pas de création, renommage ni
-      suppression de dégradés ni de groupes ; les couleurs des préréglages sont celles de PhotoCraft
+- [x] Dégradés : bibliothèque gardée dans les réglages (en .grd), import des .grd (un groupe au nom du fichier, ses
+      dossiers en sous-groupes ; `core/psd/grd.h`), export du dégradé choisi (menu du panneau « Exporter les dégradés
+      sélectionnés… », bouton Exporter de l'éditeur, chemin des groupes gardé en dossiers)
+- [ ] Dégradés : présentation en liste (vignette et nom), pas en grille ; pas de renommage ni de suppression de
+      dégradés ni de groupes ; les couleurs des préréglages sont celles de PhotoCraft ; les dégradés de bruit d'un
+      .grd sont sautés (PhotoCraft)
 - [ ] Comptage : les repères se dessinent par-dessus l'image, sans halo
 - [ ] Lasso magnétique : suivi des bords porté de PhotoCraft ; la règle de la Fréquence (un point d'ancrage tous
       les 8 + (100 − fréquence) × 0,8 px) est une estimation ; Alt + glisser (tracé à main levée) n'est pas fait ;
@@ -560,8 +565,8 @@ Fait :
       forme ; Nouvelle forme prédéfinie grisée comme « Créer une forme », verrous et Texture absents), Calques (ordre de PhotoCraft, Options de filtrage › Afficher les
       filtres), Histogramme (vues et cases) et Informations (Échantillonnages de couleur : cache les points dans la vue
       et le panneau) ; Tracés, Paragraphe et Compositions n'en ont pas (PhotoCraft), Propriétés (masque de fusion pour cible : options et
-      chargements en sélection) ; à faire pour dégradés (attend l'écriture des .grd), styles (attend les groupes et la vue en liste ;
-      lecture et écriture des .asl faites dans le cœur). Styles de caractères et de paragraphes : Effacer le
+      chargements en sélection), Dégradés (Exporter les dégradés sélectionnés…), Styles (vues, Nouveau groupe…,
+      Charger…, Enregistrer… : le style choisi, sinon tous). Styles de caractères et de paragraphes : Effacer le
       remplacement, Redéfinir, Nouveau, Dupliquer (copie juste après sa source), Supprimer, Options ; « Sélectionner
       tous les styles inutilisés » grisé (PhotoCraft le montre sans rien faire). Écarts du menu Calques : Options de panneau… et Découper les vignettes aux
       limites du calque grisés (réglages des vignettes pas encore faits) ; cas du calque d'index transparent non distingué. Écart : Réduire est grisé (ADS ne réduit pas
@@ -619,7 +624,8 @@ Fait :
 - [x] Éditeur de dégradé (clic sur l'aperçu de l'outil Dégradé, de la Courbe de transfert, du remplissage en
       dégradé et de l'incrustation de dégradé) : paramètres prédéfinis, nom, lissage, arrêts de couleur et
       d'opacité, milieux, groupe Arrêts ; méthodes Perceptive, Linéaire, Classique et Lisse (cuisson de PhotoCraft)
-- [ ] Éditeur de dégradé : type Bruit, Nouveau (dégradés de l'utilisateur), Importer et Exporter (.grd) grisés ;
+- [ ] Éditeur de dégradé : type Bruit grisé (Nouveau : le dégradé entre dans le premier groupe ; Importer et
+      Exporter : fichiers .grd) ;
       lissage à 0 % par défaut, comme PhotoCraft (Photoshop ouvre ses dégradés à 100 %) ; dans la Courbe de transfert et les
       calques de remplissage, premier plan et arrière-plan deviennent des couleurs fixes ; pas de dégradé
       modifiable après coup sur le document
@@ -1886,7 +1892,7 @@ Entre Affichage et Fenêtre, comme dans Photoshop depuis la version 22 (absent d
 | Camera Raw (DNG, NEF, ARW, RAF, 3FR…) | partiel | à faire |
 | AVIF, JPEG XL, JPEG 2000, PCX, CR3 Canon | absents de PhotoCraft | à faire : occasion de faire mieux |
 | Filtres Filter Factory : `.8bf` autonomes, réglages `.afs`, `.txt`, `.pff` | absents de PhotoCraft | formules lues et interprétées (Filtre › catégorie) |
-| Préréglages : `.abr` formes, `.atn` actions, `.asl` styles, `.grd` dégradés, `.aco`/`.act`/`.ase`/`.gpl` nuanciers (faits), `.pat` motifs | partiel | à faire |
+| Préréglages : `.abr` formes, `.atn` actions, `.pat` motifs ; `.asl` styles, `.grd` dégradés, `.aco`/`.act`/`.ase`/`.gpl` nuanciers (faits) | partiel | à faire |
 
 **PSD et PSB, ce qui reste** (vérifié contre PhotoCraft et, dans les deux sens, avec
 ImageMagick en gris, RVB et CMJN ; jamais ouvert dans Photoshop, ni essayé avec un fichier de Photoshop)

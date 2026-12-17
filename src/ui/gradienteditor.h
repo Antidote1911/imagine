@@ -9,6 +9,9 @@
 
 #include <functional>
 #include <optional>
+#include <string>
+#include <utility>
+#include <vector>
 
 // La barre du dégradé : un clic au-dessus ou au-dessous ajoute un arrêt, on le tire pour le déplacer, loin de la
 // barre pour le supprimer ; les losanges entre l'arrêt choisi et ses voisins sont les milieux
@@ -67,6 +70,11 @@ private:
 };
 
 // La boîte ; live est appelé à chaque changement (aperçu en direct). Annuler : std::nullopt
+// Fichiers .grd de la bibliothèque des dégradés : import par la boîte d'ouverture (erreurs et remarques en boîte de
+// message), export des dégradés donnés (chacun avec le chemin de ses groupes) par la boîte d'enregistrement
+void importGradientsFile(QWidget* parent);
+void exportGradientsFile(QWidget* parent, const std::vector<std::pair<img::GradientPreset, std::vector<std::string>>>& items);
+
 std::optional<img::GradientPreset> editGradient(QWidget* parent, const img::GradientPreset& start, const QColor& foreground, const QColor& background,
                                                 img::GradientMethod method = img::GradientMethod::Classic,
                                                 const std::function<void(const img::GradientPreset&)>& live = {});

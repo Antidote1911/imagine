@@ -26,11 +26,14 @@ struct GradientPreset {
     // les dégradés de PhotoCraft : interpolation linéaire)
     std::vector<float> colorMidpoints{}, opacityMidpoints{};
     float smoothness = 0;
+    // Dossiers d'un .grd importé sous le sous-groupe (le plus extérieur d'abord) : gardés pour l'export
+    std::vector<std::string> folder{};
 };
 
 struct GradientGroup {
     std::string name;
     std::vector<GradientPreset> items;
+    std::vector<GradientGroup> subgroups{}; // dessinés avant les dégradés du groupe (dossiers d'un .grd importé)
 };
 
 std::vector<GradientGroup> builtinGradients();

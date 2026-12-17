@@ -1,20 +1,30 @@
 #include "stylepicker.h"
 
 #include "icons.h"
+#include "patternpicker.h"
+
+#include "core/psd/asl.h"
 
 #include <QApplication>
 #include <QCheckBox>
 #include <QDialog>
+#include <QFile>
+#include <QFileDialog>
+#include <QFileInfo>
 #include <QGridLayout>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMenu>
 #include <QPushButton>
+#include <QRegularExpression>
 #include <QSet>
 #include <QSettings>
 #include <QToolButton>
 #include <QTreeWidget>
 #include <QVBoxLayout>
+
+#include <set>
 
 namespace {
 
@@ -28,31 +38,52 @@ StyleLibrary& StyleLibrary::instance()
     return library;
 }
 
-StyleLibrary::StyleLibrary() : groups_(img::builtinStyles())
+StyleLibrary::StyleLibrary() : groups_(img::builtinStyles()), builtin_(groups_.size())
 {
-    // Styles créés lors des séances précédentes
-    const QStringList saved = QSettings().value(QStringLiteral("styles/custom")).toStringList();
-    img::StyleGroup mine{mineName().toStdString(), {}};
-    for (const QString& line : saved) {
+    QSettings settings;
+    const auto decode = [](const QString& line) {
         const QByteArray bytes = QByteArray::fromBase64(line.toLatin1());
-        if (auto p = img::decodeStylePreset(reinterpret_cast<const uint8_t*>(bytes.constData()), static_cast<size_t>(bytes.size())))
-            mine.items.push_back(std::move(*p));
+        return img::decodeStylePreset(reinterpret_cast<const uint8_t*>(bytes.constData()), static_cast<size_t>(bytes.size()));
+    };
+    if (settings.contains(QStringLiteral("styles/groups"))) {
+        // Groupes de l'utilisateur : nom et styles
+        for (const QVariant& v : settings.value(QStringLiteral("styles/groups")).toList()) {
+            const QVariantMap m = v.toMap();
+            img::StyleGroup g{m.value(QStringLiteral("name")).toString().toStdString(), {}};
+            for (const QString& line : m.value(QStringLiteral("items")).toStringList())
+                if (auto p = decode(line)) g.items.push_back(std::move(*p));
+            groups_.push_back(std::move(g));
+        }
+        return;
     }
+    // Styles créés avant les groupes de l'utilisateur : « Mes styles »
+    img::StyleGroup mine{mineName().toStdString(), {}};
+    for (const QString& line : settings.value(QStringLiteral("styles/custom")).toStringList())
+        if (auto p = decode(line)) mine.items.push_back(std::move(*p));
     if (!mine.items.empty()) groups_.push_back(std::move(mine));
 }
 
 bool StyleLibrary::isUser(int group) const
 {
-    return group >= 0 && group < static_cast<int>(groups_.size()) && groups_[static_cast<size_t>(group)].name == mineName().toStdString();
+    return group >= static_cast<int>(builtin_) && group < static_cast<int>(groups_.size());
+}
+
+void StyleLibrary::changedLibrary()
+{
+    save();
+    emit changed();
 }
 
 void StyleLibrary::add(img::StylePreset preset)
 {
     const std::string mine = mineName().toStdString();
-    if (groups_.empty() || groups_.back().name != mine) groups_.push_back({mine, {}});
-    groups_.back().items.push_back(std::move(preset));
-    save();
-    emit changed();
+    auto g = std::find_if(groups_.begin() + static_cast<std::ptrdiff_t>(builtin_), groups_.end(), [&](const img::StyleGroup& x) { return x.name == mine; });
+    if (g == groups_.end()) {
+        groups_.push_back({mine, {}});
+        g = std::prev(groups_.end());
+    }
+    g->items.push_back(std::move(preset));
+    changedLibrary();
 }
 
 bool StyleLibrary::remove(int group, int index)
@@ -61,21 +92,94 @@ bool StyleLibrary::remove(int group, int index)
     auto& items = groups_[static_cast<size_t>(group)].items;
     if (index < 0 || index >= static_cast<int>(items.size())) return false;
     items.erase(items.begin() + index);
-    if (items.empty()) groups_.erase(groups_.begin() + group);
-    save();
-    emit changed();
+    if (items.empty() && groups_[static_cast<size_t>(group)].name == mineName().toStdString()) groups_.erase(groups_.begin() + group);
+    changedLibrary();
     return true;
+}
+
+int StyleLibrary::newGroup()
+{
+    const auto taken = [this](const QString& n) {
+        return std::any_of(groups_.begin(), groups_.end(), [&](const img::StyleGroup& g) { return g.name == n.toStdString(); });
+    };
+    const QString base = tr("Groupe");
+    QString name = base;
+    for (int k = 1; taken(name); ++k) name = base + QLatin1Char(' ') + QString::number(k);
+    groups_.push_back({name.toStdString(), {}});
+    changedLibrary();
+    return static_cast<int>(groups_.size()) - 1;
+}
+
+QString StyleLibrary::importFile(const QString& path, QStringList* notes)
+{
+    QFile f(path);
+    if (!f.open(QIODevice::ReadOnly)) return tr("Impossible de lire le fichier.");
+    const QByteArray data = f.readAll();
+    img::psd::AslRead r = img::psd::readAsl(img::psd::View(reinterpret_cast<const uint8_t*>(data.constData()), static_cast<size_t>(data.size())),
+                                            QFileInfo(path).completeBaseName().trimmed().toStdString());
+    if (!r.error.empty()) return QString::fromStdString(r.error);
+    if (notes) {
+        notes->clear();
+        for (const auto& w : r.warnings) notes->append(QString::fromStdString(w));
+    }
+    // Les motifs du fichier entrent dans la bibliothèque des motifs (ceux qui n'y sont pas déjà)
+    for (img::psd::NamedPattern& p : r.patterns)
+        if (!PatternLibrary::instance().find(p.pattern.name)) PatternLibrary::instance().add(std::move(p.pattern));
+    // Un groupe de l'utilisateur du même nom est remplacé ; le nouveau va à la fin
+    const std::string name = r.group.name;
+    groups_.erase(std::remove_if(groups_.begin() + static_cast<std::ptrdiff_t>(builtin_), groups_.end(), [&](const img::StyleGroup& g) { return g.name == name; }),
+                  groups_.end());
+    img::StyleGroup group{name, {}};
+    std::set<std::string> taken;
+    for (const auto& g : groups_)
+        for (const auto& st : g.items) taken.insert(st.name);
+    for (img::StylePreset& st : r.group.items) {
+        std::string unique = st.name;
+        for (int k = 2; taken.count(unique); ++k) unique = st.name + " " + std::to_string(k);
+        taken.insert(unique);
+        st.name = unique;
+        group.items.push_back(std::move(st));
+    }
+    groups_.push_back(std::move(group));
+    changedLibrary();
+    return {};
+}
+
+QString StyleLibrary::exportFile(const QString& path, const std::vector<img::StylePreset>& styles, QStringList* notes)
+{
+    if (styles.empty()) return tr("Aucun style à enregistrer.");
+    const img::psd::AslWrite w = img::psd::writeAsl(styles);
+    if (!w.error.empty()) return QString::fromStdString(w.error);
+    if (notes) {
+        notes->clear();
+        for (const auto& n : w.warnings) notes->append(QString::fromStdString(n));
+    }
+    QFile f(path);
+    if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate)) return tr("Impossible d'écrire le fichier.");
+    f.write(reinterpret_cast<const char*>(w.bytes.data()), static_cast<qint64>(w.bytes.size()));
+    return {};
+}
+
+void StyleLibrary::resetForTests()
+{
+    groups_.resize(builtin_);
+    changedLibrary();
 }
 
 void StyleLibrary::save() const
 {
-    QStringList lines;
-    if (!groups_.empty() && groups_.back().name == mineName().toStdString())
-        for (const img::StylePreset& p : groups_.back().items) {
+    QVariantList list;
+    for (size_t g = builtin_; g < groups_.size(); ++g) {
+        QStringList lines;
+        for (const img::StylePreset& p : groups_[g].items) {
             const std::vector<uint8_t> bytes = img::encodeStylePreset(p);
             lines << QString::fromLatin1(QByteArray(reinterpret_cast<const char*>(bytes.data()), static_cast<qsizetype>(bytes.size())).toBase64());
         }
-    QSettings().setValue(QStringLiteral("styles/custom"), lines);
+        list << QVariantMap{{QStringLiteral("name"), QString::fromStdString(groups_[g].name)}, {QStringLiteral("items"), lines}};
+    }
+    QSettings settings;
+    settings.setValue(QStringLiteral("styles/groups"), list);
+    settings.remove(QStringLiteral("styles/custom"));
 }
 
 QString StyleLibrary::nextName() const
@@ -186,7 +290,7 @@ StylePicker::StylePicker(QWidget* parent) : QWidget(parent)
     };
     clear_ = button("ban", tr("Effacer le style"), "clearStyle");
     QToolButton* group = button("folder", tr("Créer un groupe"), "styleGroup");
-    group->setEnabled(false); // les groupes de l'utilisateur ne sont pas faits
+    connect(group, &QToolButton::clicked, this, [] { StyleLibrary::instance().newGroup(); });
     add_ = button("square-plus", tr("Créer un style"), "newStyle");
     remove_ = button("trash-2", tr("Supprimer le style"), "deleteStyle");
     root->addLayout(foot);
@@ -208,6 +312,74 @@ StylePicker::StylePicker(QWidget* parent) : QWidget(parent)
         if (v.isValid()) StyleLibrary::instance().remove(v.toPoint().x(), v.toPoint().y());
     });
     remove_->setEnabled(false);
+}
+
+std::optional<img::StylePreset> StylePicker::selectedStyle() const
+{
+    const QTreeWidgetItem* item = tree_->currentItem();
+    const QVariant v = item ? item->data(0, Qt::UserRole) : QVariant();
+    if (!v.isValid()) return std::nullopt;
+    const auto& groups = StyleLibrary::instance().groups();
+    const QPoint at = v.toPoint();
+    if (at.x() < 0 || at.x() >= static_cast<int>(groups.size())) return std::nullopt;
+    const auto& items = groups[static_cast<size_t>(at.x())].items;
+    if (at.y() < 0 || at.y() >= static_cast<int>(items.size())) return std::nullopt;
+    return items[static_cast<size_t>(at.y())];
+}
+
+void StylePicker::fillMenu(QMenu& menu)
+{
+    // Vue en grille, Vue en liste (radio), séparateur, Nouveau groupe…, Charger…, Enregistrer…
+    QAction* grid = menu.addAction(tr("Vue en grille"));
+    grid->setObjectName(QStringLiteral("stylesGridView"));
+    grid->setCheckable(true);
+    grid->setEnabled(false); // le panneau est une liste (écart noté dans todo.md)
+    QAction* list = menu.addAction(tr("Vue en liste"));
+    list->setObjectName(QStringLiteral("stylesListView"));
+    list->setCheckable(true);
+    list->setChecked(true);
+    menu.addSeparator();
+    QAction* group = menu.addAction(tr("Nouveau groupe…"));
+    group->setObjectName(QStringLiteral("stylesNewGroup"));
+    connect(group, &QAction::triggered, this, [] { StyleLibrary::instance().newGroup(); });
+    QAction* load = menu.addAction(tr("Charger…"));
+    load->setObjectName(QStringLiteral("stylesLoad"));
+    connect(load, &QAction::triggered, this, [this] {
+        const QString path = QFileDialog::getOpenFileName(this, tr("Charger des styles"), {}, tr("Bibliothèque de styles (*.asl)"));
+        if (path.isEmpty()) return;
+        QStringList notes;
+        if (const QString error = StyleLibrary::instance().importFile(path, &notes); !error.isEmpty())
+            emit message(tr("%1 n'est pas une bibliothèque de styles (.asl) : %2").arg(QFileInfo(path).fileName(), error));
+        else if (!notes.isEmpty())
+            emit message(tr("Styles chargés avec des changements : %1").arg(notes.join(QLatin1Char(' '))));
+    });
+    // Enregistrer… : le style choisi, sinon tous les styles
+    bool any = false;
+    for (const auto& g : StyleLibrary::instance().groups()) any = any || !g.items.empty();
+    QAction* save = menu.addAction(tr("Enregistrer…"));
+    save->setObjectName(QStringLiteral("stylesSave"));
+    save->setEnabled(any);
+    connect(save, &QAction::triggered, this, [this] {
+        std::vector<img::StylePreset> styles;
+        QString stem = tr("Styles");
+        if (const auto sel = selectedStyle()) {
+            styles.push_back(*sel);
+            stem = QString::fromStdString(sel->name);
+            stem.remove(QRegularExpression(QStringLiteral("[/\\\\:*?\"<>|]")));
+            if (stem.trimmed().isEmpty()) stem = tr("Styles");
+        } else {
+            for (const auto& g : StyleLibrary::instance().groups()) styles.insert(styles.end(), g.items.begin(), g.items.end());
+        }
+        const QString path = QFileDialog::getSaveFileName(this, tr("Enregistrer les styles"), stem.trimmed() + QStringLiteral(".asl"),
+                                                          tr("Bibliothèque de styles (*.asl)"));
+        if (path.isEmpty()) return;
+        QStringList notes;
+        if (const QString error = StyleLibrary::exportFile(path, styles, &notes); !error.isEmpty())
+            emit message(tr("Les styles n'ont pas pu être enregistrés : %1").arg(error));
+        else
+            emit message(tr("%n style(s) enregistré(s) dans %1", nullptr, static_cast<int>(styles.size())).arg(QFileInfo(path).fileName()) +
+                         (notes.isEmpty() ? QString() : QStringLiteral(" ") + notes.join(QLatin1Char(' '))));
+    });
 }
 
 void StylePicker::setStyleable(bool on)
