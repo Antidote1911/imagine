@@ -1,6 +1,7 @@
 // Essai de bout en bout de l'interface (hors écran) : document, trait de pinceau à la souris, calques,
 // annulation, sélections, déplacement d'un calque, format .imagine, presse-papiers, remplissages.
 #include "aligndialogs.h"
+#include "selectmaskdialog.h"
 #include "wasmbuilder.h"
 #include "theme.h"
 #include "colordialogs.h"
@@ -9979,6 +9980,221 @@ private slots:
         QVERIFY(s->doc().activeLayer()->pixelAt(0, 0).a < 10);
         QCOMPARE(s->doc().activeLayer()->pixelAt(100, 60).a, 255);
         QVERIFY(w.command(QStringLiteral("filter.lastFilter"))->isEnabled());
+    }
+
+    void selectAndMask()
+    {
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(200, 120, true);
+        Session* s = canvas->session();
+        s->addLayer();
+        // Moitié gauche rouge, moitié droite bleue
+        img::Layer& l = *s->doc().activeLayer();
+        l.pixels.fillRect({-l.x, -l.y, 100, 120}, {255, 0, 0, 255});
+        l.pixels.fillRect({100 - l.x, -l.y, 100, 120}, {0, 0, 255, 255});
+        emit s->pixelsChanged(QRect(0, 0, 200, 120));
+        const auto label = [&] { return QString::fromStdString(s->history().label(s->history().index())); };
+        QAction* cmd = w.command(QStringLiteral("select.selectAndMask"));
+        QCOMPARE(cmd->shortcut(), QKeySequence(QStringLiteral("Ctrl+Alt+R")));
+        QTRY_VERIFY(!cmd->isEnabled()); // ni sélection ni masque de fusion
+        s->selectMask(img::Mask::rect(200, 120, {0, 0, 100, 120}), QStringLiteral("Sélection"));
+        QTRY_VERIFY(cmd->isEnabled());
+        // L'espace de travail ouvert, finish le referme
+        const auto run = [&](const std::function<void(SelectMaskDialog*)>& finish, const std::function<void()>& open = {}) {
+            bool seen = false;
+            auto* timer = new QTimer;
+            QObject::connect(timer, &QTimer::timeout, timer, [timer, finish, &seen] {
+                SelectMaskDialog* d = currentSelectMaskDialog();
+                if (!d || !d->isVisible()) return;
+                timer->stop();
+                timer->deleteLater();
+                seen = true;
+                d->refreshNow();
+                finish(d);
+            });
+            timer->start(10);
+            if (open) open();
+            else cmd->trigger();
+            return seen;
+        };
+        const int states = s->history().index();
+        // La disposition de Photoshop : outils, barre d'options, Propriétés
+        QVERIFY(run([&](SelectMaskDialog* d) {
+            QVERIFY(d->windowTitle().startsWith(QStringLiteral("Sélectionner et masquer (")));
+            QCOMPARE(d->tool(), SelectMaskDialog::Tool::Quick);
+            QCOMPARE(d->view(), SelectMaskDialog::View::OnionSkin);
+            QCOMPARE(d->reduction(), 1);
+            QCOMPARE(d->preview().size(), QSize(200, 120));
+            QVERIFY(!d->findChild<QPushButton*>(QStringLiteral("selectMaskRefineHair"))->isEnabled());  // Améliorer les cheveux : grisé
+            QVERIFY(!d->findChild<QPushButton*>(QStringLiteral("selectMaskObjectAware"))->isEnabled()); // Sensible aux objets : grisé
+            QCOMPARE(d->findChild<QComboBox*>(QStringLiteral("selectMaskViewCombo"))->count(), 7);
+            QCOMPARE(d->findChild<QComboBox*>(QStringLiteral("selectMaskOutput"))->count(), 6);
+            QCOMPARE(d->findChild<QSpinBox*>(QStringLiteral("selectMaskSize"))->value(), 30);
+            // Pelure d'oignon à 50 % : le calque montré en entier dans la sélection, à moitié hors d'elle
+            QCOMPARE(QColor(d->preview().pixel(20, 60)).red(), 255);
+            QVERIFY(qAlpha(d->preview().pixel(180, 60)) > 110 && qAlpha(d->preview().pixel(180, 60)) < 145);
+            // Les touches : outils, affichages, taille de la forme, ajout et retrait
+            d->handleKey(Qt::Key_W, {}, true, false);
+            QCOMPARE(d->tool(), SelectMaskDialog::Tool::Object);
+            d->handleKey(Qt::Key_L, {}, true, false);
+            QCOMPARE(d->tool(), SelectMaskDialog::Tool::Lasso);
+            d->handleKey(Qt::Key_L, Qt::ShiftModifier, true, false);
+            QCOMPARE(d->tool(), SelectMaskDialog::Tool::PolygonalLasso);
+            d->handleKey(Qt::Key_W, {}, true, false);
+            QCOMPARE(d->tool(), SelectMaskDialog::Tool::Object); // le dernier outil de l'emplacement W
+            d->handleKey(Qt::Key_B, {}, true, false);
+            QCOMPARE(d->tool(), SelectMaskDialog::Tool::Brush);
+            d->handleKey(Qt::Key_BracketRight, {}, true, false);
+            QCOMPARE(d->brushSize(), 33.0);
+            d->handleKey(Qt::Key_BracketLeft, {}, true, false);
+            QCOMPARE(d->brushSize(), 30.0);
+            d->handleKey(Qt::Key_E, {}, true, false);
+            QVERIFY(!d->addMode());
+            d->handleKey(Qt::Key_E, {}, true, false);
+            d->handleKey(Qt::Key_K, {}, true, false);
+            QCOMPARE(d->view(), SelectMaskDialog::View::BlackAndWhite);
+            d->refreshNow();
+            QCOMPARE(QColor(d->preview().pixel(20, 60)), QColor(Qt::white));
+            QCOMPARE(QColor(d->preview().pixel(180, 60)), QColor(Qt::black));
+            d->handleKey(Qt::Key_F, {}, true, false);
+            QCOMPARE(d->view(), SelectMaskDialog::View::OnLayers);
+            d->handleKey(Qt::Key_M, {}, true, false);
+            d->refreshNow();
+            QVERIFY(!d->ants().empty()); // Tracés de sélection
+            // X tenu : l'image sans affichage
+            d->handleKey(Qt::Key_K, {}, true, false);
+            d->handleKey(Qt::Key_X, {}, true, false);
+            d->refreshNow();
+            QCOMPARE(QColor(d->preview().pixel(180, 60)), QColor(Qt::blue));
+            d->handleKey(Qt::Key_X, {}, false, false);
+            d->refreshNow();
+            QCOMPARE(QColor(d->preview().pixel(180, 60)), QColor(Qt::black));
+            // Un trait du Pinceau ajoute à la sélection, Ctrl+Z le reprend, Ctrl+Maj+Z le refait
+            d->press(QPointF(150, 20), false, false, 1, 1);
+            d->move(QPointF(150, 60), false, 1);
+            d->release(QPointF(150, 100), 1);
+            QCOMPARE(d->state().edits.size(), size_t(1));
+            d->refreshNow();
+            QCOMPARE(QColor(d->preview().pixel(150, 60)), QColor(Qt::white));
+            QTest::keyClick(d, Qt::Key_Z, Qt::ControlModifier);
+            QVERIFY(d->state().edits.empty());
+            QTest::keyClick(d, Qt::Key_Z, Qt::ControlModifier | Qt::ShiftModifier);
+            QCOMPARE(d->state().edits.size(), size_t(1));
+            // Lasso polygonal : clics, puis Entrée ferme le polygone (Alt au premier clic : soustraire)
+            d->setTool(SelectMaskDialog::Tool::PolygonalLasso);
+            d->press(QPointF(0, 0), true, false, 1, 1);
+            d->press(QPointF(30, 0), false, false, 1, 1);
+            d->press(QPointF(30, 30), false, false, 1, 1);
+            QVERIFY(d->polygonOpen());
+            d->handleKey(Qt::Key_Return, {}, true, false);
+            QVERIFY(!d->polygonOpen());
+            QCOMPARE(d->state().edits.size(), size_t(2));
+            QVERIFY(!d->state().edits.back().add);
+            // Effacer la sélection et Inverser
+            d->findChild<QPushButton*>(QStringLiteral("selectMaskClear"))->click();
+            d->findChild<QPushButton*>(QStringLiteral("selectMaskInvert"))->click();
+            d->refreshNow();
+            QCOMPARE(QColor(d->preview().pixel(20, 60)), QColor(Qt::white));
+            // Contour progressif : un bord doux ; Décontaminer passe la sortie à Nouveau calque avec masque de fusion
+            d->reset();
+            QVERIFY(d->state().edits.empty());
+            d->findChild<QDoubleSpinBox*>(QStringLiteral("selectMaskFeather"))->setValue(4);
+            d->refreshNow();
+            const int edge = qRed(d->preview().pixel(99, 60));
+            QVERIFY(edge > 128 && edge < 230);
+            d->findChild<QCheckBox*>(QStringLiteral("selectMaskDecontaminate"))->setChecked(true);
+            QCOMPARE(d->state().refine.output, Session::RefineOutput::NewLayerWithMask);
+            QCOMPARE(d->findChild<QComboBox*>(QStringLiteral("selectMaskOutput"))->count(), 4);
+            if (const char* dir = std::getenv("IMAGINE_CAPTURES")) {
+                d->handleKey(Qt::Key_O, {}, true, false);
+                d->refreshNow();
+                QCoreApplication::processEvents();
+                d->grab().save(QStringLiteral("%1/selectionner-et-masquer.png").arg(QLatin1String(dir)));
+            }
+            d->reject();
+        }));
+        // Annuler : rien ne change
+        QCOMPARE(s->history().index(), states);
+        // OK, sortie Sélection, Contour progressif : la sélection est adoucie, en un état d'historique
+        QVERIFY(run([](SelectMaskDialog* d) {
+            d->findChild<QDoubleSpinBox*>(QStringLiteral("selectMaskFeather"))->setValue(4);
+            d->accept();
+        }));
+        QCOMPARE(label(), QStringLiteral("Sélectionner et masquer"));
+        QCOMPARE(s->history().index(), states + 1);
+        QVERIFY(s->doc().selection().at(99, 60) > 128 && s->doc().selection().at(99, 60) < 230);
+        QCOMPARE(s->doc().selection().at(10, 60), uint8_t(255));
+        // Sortie Masque de fusion : le masque du calque, la sélection retirée
+        const int layers = s->doc().layerCount();
+        QVERIFY(run([](SelectMaskDialog* d) {
+            auto* out = d->findChild<QComboBox*>(QStringLiteral("selectMaskOutput"));
+            out->setCurrentIndex(1);
+            QCOMPARE(d->state().refine.output, Session::RefineOutput::LayerMask);
+            d->accept();
+        }));
+        QVERIFY(s->doc().activeLayer()->mask);
+        QVERIFY(!s->doc().hasSelection());
+        QCOMPARE(s->doc().activeLayer()->mask->value(10, 60), uint8_t(255));
+        QCOMPARE(s->doc().activeLayer()->mask->value(190, 60), uint8_t(0));
+        // Sans sélection, le masque est le départ et la sortie par défaut ; le menu du masque ouvre l'espace de travail
+        // sur lui, Améliorer le contour aussi (grisé sur le masque d'un calque de réglage)
+        QTRY_VERIFY(cmd->isEnabled());
+        using P = LayersPanel::MenuPart;
+        const int active = s->doc().active();
+        const auto items = w.layerContextItems(active, int(P::Mask));
+        const auto find = [&](const QString& name) {
+            for (const auto& it : items)
+                if (it.label == name) return it;
+            return MainWindow::ContextItem{};
+        };
+        QVERIFY(find(QStringLiteral("Sélectionner et masquer…")).enabled);
+        QVERIFY(find(QStringLiteral("Améliorer le contour")).enabled);
+        QVERIFY(run(
+            [](SelectMaskDialog* d) {
+                QCOMPARE(d->state().refine.output, Session::RefineOutput::LayerMask);
+                // Le masque de départ : la moitié gauche
+                d->handleKey(Qt::Key_P, {}, true, false);
+                d->handleKey(Qt::Key_K, {}, true, false);
+                d->refreshNow();
+                QCOMPARE(QColor(d->preview().pixel(20, 60)), QColor(Qt::white));
+                QCOMPARE(QColor(d->preview().pixel(180, 60)), QColor(Qt::black));
+                // Nouveau calque : les pixels dosés par la sélection, au-dessus du calque masqué
+                d->findChild<QComboBox*>(QStringLiteral("selectMaskOutput"))->setCurrentIndex(2);
+                d->accept();
+            },
+            [&] { find(QStringLiteral("Améliorer le contour")).run(); }));
+        QCOMPARE(s->doc().layerCount(), layers + 1);
+        QVERIFY(!s->doc().layer(s->doc().active() - 1).visible);
+        QVERIFY(!s->doc().activeLayer()->mask);
+        QCOMPARE(s->doc().activeLayer()->pixelAt(10, 60), (img::Rgba8{255, 0, 0, 255}));
+        QCOMPARE(s->doc().activeLayer()->pixelAt(190, 60).a, uint8_t(0));
+        QCOMPARE(label(), QStringLiteral("Sélectionner et masquer"));
+        // Nouveau document avec masque de fusion : un document de plus, un calque masqué
+        s->selectMask(img::Mask::rect(200, 120, {0, 0, 50, 120}), QStringLiteral("Sélection"));
+        const int docs = w.findChildren<CanvasWidget*>().size();
+        QVERIFY(run([](SelectMaskDialog* d) {
+            d->findChild<QComboBox*>(QStringLiteral("selectMaskOutput"))->setCurrentIndex(5);
+            QCOMPARE(d->state().refine.output, Session::RefineOutput::NewDocumentWithMask);
+            d->accept();
+        }));
+        QCOMPARE(w.findChildren<CanvasWidget*>().size(), docs + 1);
+        const img::Document& made = w.currentCanvas()->session()->doc();
+        QCOMPARE(made.layerCount(), 1);
+        QVERIFY(made.layer(0).mask);
+        QCOMPARE(made.layer(0).mask->value(10, 60), uint8_t(255));
+        QCOMPARE(made.layer(0).mask->value(100, 60), uint8_t(0));
+        // Le bouton de la barre d'options des outils de sélection ouvre l'espace de travail, même sans sélection
+        w.setTool(Tool::QuickSelection);
+        CanvasWidget* empty = w.newDocument(80, 60, true);
+        QVERIFY(!empty->session()->canSelectAndMask());
+        auto* bar = w.findChild<OptionsBar*>();
+        QPushButton* button = nullptr;
+        for (QPushButton* b : bar->findChildren<QPushButton*>(QStringLiteral("selectAndMask")))
+            if (b->isVisibleTo(bar)) button = b;
+        QVERIFY(button && button->isEnabled());
+        QVERIFY(run([](SelectMaskDialog* d) { d->reject(); }, [&] { button->click(); }));
     }
 
     void liquify()

@@ -21,6 +21,7 @@
 #include "core/geometry.h"
 #include "core/history.h"
 #include "core/layermask.h"
+#include "core/refineedge.h"
 #include "core/colorrange.h"
 #include "core/pattern.h"
 #include "core/transform.h"
@@ -44,6 +45,10 @@ inline img::Rect toRect(const QRect& r) { return {r.x(), r.y(), r.width(), r.hei
 
 struct PatchSettings;
 struct RemoveSettings;
+
+// Pixels lus par les sélections intelligentes : le calque actif, ou l'image fusionnée (allLayers, ou un calque sans
+// pixels), en couleur droite de 0 à 1. Le document doit vivre aussi longtemps que la fonction.
+img::QuickSampler smartSampler(const img::Document& doc, bool allLayers);
 
 class Session : public QObject {
     Q_OBJECT
@@ -675,6 +680,25 @@ public:
     bool objectSelection(QRect r, const std::vector<QPointF>& lasso, bool allLayers, img::Mask::Op op, bool objectSubtract, bool hardEdge = true);
     bool objectSelectionAt(QPointF p, bool allLayers, img::Mask::Op op, bool hardEdge = true);
     bool selectSubject(bool allLayers); // Sélection › Sujet
+    // Sélection › Sélectionner et masquer… (règles de PhotoCraft, select.refineEdge). La sélection de départ est la
+    // sélection, sinon le masque de fusion du calque actif (targetMask : le masque d'abord) ; les retouches de l'espace
+    // de travail s'y appliquent dans l'ordre, puis le contour est amélioré et le résultat va vers la sortie choisie
+    enum class RefineOutput { Selection, LayerMask, NewLayer, NewLayerWithMask, NewDocument, NewDocumentWithMask };
+    struct RefineEdgeOptions {
+        img::RefineParams params;
+        std::vector<img::EdgeStroke> strokes; // Outil Amélioration du contour, dans l'ordre
+        std::vector<img::SelectionEdit> edits;
+        bool decontaminate = false; // les sorties Sélection et Masque de fusion deviennent Nouveau calque avec masque de fusion
+        float amount = 100;
+        std::optional<RefineOutput> output; // vide : Masque de fusion sans sélection si le calque actif en a un, sinon Sélection
+        bool sampleAllLayers = false;
+        bool targetMask = false;
+    };
+    bool canSelectAndMask() const; // une sélection, ou un masque de fusion sur le calque actif
+    img::Mask selectAndMaskStart(bool targetMask) const;
+    RefineOutput defaultRefineOutput() const;
+    // Les sorties Nouveau document rendent le document dans newDocument, que la fenêtre ouvre
+    bool selectAndMask(const RefineEdgeOptions& o, std::optional<img::Document>* newDocument = nullptr);
     bool maskAllObjects();              // Calque › Masquer tous les objets ; faux si aucun objet
     bool selectSky(); // Sélection › Ciel (sur l'image fusionnée) ; faux si aucun ciel
     // Sélection › Zone de mise au point… : la zone nette (range et noise de 0 à 1), adoucie d'un pixel si soften ; vide

@@ -569,7 +569,7 @@
 {"Sélection", "Zone de mise au point…", "", "select.focusArea", "Select", "Focus Area…"},
 {"Sélection", "Sujet", "", "select.subject", "Select", "Subject"},
 {"Sélection", "Ciel", "", "select.sky", "Select", "Sky"},
-{"Sélection", "Sélectionner et masquer…", "", "select.selectAndMask", "Select", "Select and Mask…"},
+{"Sélection", "Sélectionner et masquer…", "Ctrl+Alt+R", "select.selectAndMask", "Select", "Select and Mask…"},
 {"Sélection", "---", "", "---", "Select", "---"},
 {"Sélection/Modifier", "Cadre…", "", "select.modify.border", "Select/Modify", "Border…"},
 {"Sélection/Modifier", "Lisser…", "", "select.modify.smooth", "Select/Modify", "Smooth…"},

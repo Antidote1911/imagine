@@ -18,6 +18,7 @@ struct MaskTile {
 
 struct PointF {
     float x = 0, y = 0;
+    bool operator==(const PointF&) const = default;
 };
 
 class Mask {

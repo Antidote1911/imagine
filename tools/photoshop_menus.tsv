@@ -568,7 +568,7 @@ Select	Color Range…		select.colorRange
 Select	Focus Area…		select.focusArea
 Select	Subject		select.subject
 Select	Sky		select.sky
-Select	Select and Mask…		select.selectAndMask
+Select	Select and Mask…	Ctrl+Alt+R	select.selectAndMask
 Select	---		---
 Select/Modify	Border…		select.modify.border
 Select/Modify	Smooth…		select.modify.smooth

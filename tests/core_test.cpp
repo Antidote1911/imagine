@@ -75,6 +75,7 @@
 #include "core/filter.h"
 #include "core/filtergallery.h"
 #include "core/puppet.h"
+#include "core/refineedge.h"
 #include "core/perspectivewarp.h"
 #include "core/retouch.h"
 #include "core/fill.h"
@@ -10004,6 +10005,154 @@ static void testApplyImage()
     CHECK(other.channels[0].plane.pixelAt(3, 1).r == 153);
 }
 
+// Sélectionner et masquer (règles de PhotoCraft, matting.rs) : contour progressif, décalage, contraste, filtre guidé,
+// pinceau d'amélioration du contour, bande du contour, décontamination, retouches de l'espace de travail
+static void testRefineEdge()
+{
+    // Contour progressif : σ mesuré, interpolé, puis un demi par pixel au-delà de 4
+    {
+        RefineParams p;
+        p.feather = 1;
+        CHECK(std::abs(p.featherSigma() - 1.07f) < 1e-5f);
+        p.feather = 3;
+        CHECK(std::abs(p.featherSigma() - (1.79f + (4.07f - 1.79f) / 2)) < 1e-5f);
+        p.feather = 10;
+        CHECK(std::abs(p.featherSigma() - 7.07f) < 1e-5f);
+        p.shiftEdge = 100;
+        CHECK(std::abs(p.shiftOdds() - 49) < 1e-3f);
+    }
+    // Décaler le contour : les chances d'un pixel à demi couvert × 49 (98 %), ÷ 49 (2 %) ; 0 et 1 ne bougent pas
+    {
+        const std::vector<float> m{0.0f, 0.5f, 1.0f};
+        RefineParams p;
+        p.shiftEdge = 100;
+        auto out = refineBuffer(nullptr, m, 3, 1, p);
+        CHECK(out[0] == 0 && std::abs(out[1] - 0.98f) < 1e-4f && out[2] == 1);
+        p.shiftEdge = -100;
+        out = refineBuffer(nullptr, m, 3, 1, p);
+        CHECK(std::abs(out[1] - 0.02f) < 1e-4f);
+        // Contraste seul à 50 % : les chances à la puissance cinq
+        p = {};
+        p.contrast = 50;
+        out = refineBuffer(nullptr, {0.25f}, 1, 1, p);
+        CHECK(std::abs(out[0] - 1 / (1 + std::pow(3.0f, 5.0f))) < 1e-5f);
+    }
+    // Sans réglage, la sélection ne change pas
+    const int w = 120, h = 40;
+    Mask left = Mask::rect(w, h, {0, 0, 40, h});
+    const QuickSampler gray = [](Rect r, std::vector<std::array<float, 4>>& out) { out.assign(static_cast<size_t>(r.w) * r.h, {0.5f, 0.5f, 0.5f, 1}); };
+    CHECK(refineMask(gray, left, {}) == left);
+    CHECK(refineMask(gray, Mask(w, h), {}).empty());
+    // Contour progressif : un bord doux et symétrique
+    {
+        RefineParams p;
+        p.feather = 4;
+        const Mask soft = refineMask(gray, left, p);
+        CHECK(soft.at(39, 10) > 128 && soft.at(39, 10) < 230 && soft.at(40, 10) > 25 && soft.at(40, 10) < 128);
+        CHECK(std::abs(soft.at(39, 10) + soft.at(40, 10) - 255) <= 2);
+        CHECK(soft.at(10, 10) == 255 && soft.at(80, 10) == 0);
+    }
+    // Rayon : le bord suit l'image. Image : un dégradé doux de 20 à 30 ; la sélection, nette en 25, s'adoucit le long du dégradé
+    {
+        std::vector<std::array<float, 3>> px(static_cast<size_t>(w) * h);
+        for (int y = 0; y < h; ++y)
+            for (int x = 0; x < w; ++x) {
+                const float t = std::clamp((x - 20) / 10.0f, 0.0f, 1.0f);
+                px[static_cast<size_t>(y) * w + x] = {0.9f - 0.8f * t, 0.7f - 0.4f * t, 0.2f + 0.6f * t};
+            }
+        const QuickSampler image = [&px](Rect r, std::vector<std::array<float, 4>>& out) {
+            out.resize(static_cast<size_t>(r.w) * r.h);
+            for (int y = 0; y < r.h; ++y)
+                for (int x = 0; x < r.w; ++x) {
+                    const auto& q = px[static_cast<size_t>(y + r.y) * w + x + r.x];
+                    out[static_cast<size_t>(y) * r.w + x] = {q[0], q[1], q[2], 1};
+                }
+        };
+        RefineParams p;
+        p.radius = 8;
+        const Mask m = refineMask(image, Mask::rect(w, h, {0, 0, 25, h}), p);
+        CHECK(m.at(10, 20) > 250 && m.at(40, 20) < 5);
+        CHECK(m.at(22, 20) > m.at(25, 20) && m.at(25, 20) > m.at(28, 20)); // la transition suit le dégradé
+        CHECK(m.at(23, 20) > 20 && m.at(23, 20) < 250 && m.at(27, 20) > 5 && m.at(27, 20) < 235);
+        // Pinceau d'amélioration du contour : objet chaud (x < 40), mèches chaudes une colonne sur quatre de 60 à 84, fond bleu
+        const auto strand = [](int x) { return x < 40 || (x >= 60 && x < 84 && x % 4 == 0); };
+        for (int y = 0; y < h; ++y)
+            for (int x = 0; x < w; ++x)
+                px[static_cast<size_t>(y) * w + x] = strand(x) ? std::array<float, 3>{0.9f, 0.7f, 0.2f} : std::array<float, 3>{0.1f, 0.3f, 0.8f};
+        p.radius = 4;
+        const auto brush = EdgeBrush::make({{{{70, 2}, {70, 38}}, 30, true}}, {0, 0, w, h});
+        CHECK(brush && brush->window() == 30 && brush->at(70, 20) > 0.99f && brush->at(100, 20) == 0);
+        const Mask strands = refineMask(image, left, p, &*brush);
+        CHECK(strands.at(64, 10) > 204 && strands.at(66, 10) < 3); // une mèche entre, le fond voisin non
+        CHECK(refineMask(image, left, p).at(64, 10) == 0);
+        // Un trait qui retire rend le bord d'origine dans la bande
+        const auto restore = EdgeBrush::make({{{{40, 0}, {40, 40}}, 20, false}}, {0, 0, w, h});
+        CHECK(restore && restore->at(40, 20) < -0.99f && restore->addedBounds().empty());
+    }
+    // Afficher le contour : la bande autour du bord, avec les traits du pinceau
+    {
+        const Mask band = edgeBand(left, 3, nullptr);
+        CHECK(band.at(40, 10) == 255 && band.at(37, 10) == 255 && band.at(30, 10) == 0 && band.at(50, 10) == 0);
+        const auto brush = EdgeBrush::make({{{{90, 20}}, 10, true}}, {0, 0, w, h});
+        CHECK(edgeBand(left, 3, &*brush).at(90, 20) == 255);
+        CHECK(edgeBand(Mask(w, h), 3, &*brush).empty()); // rien de sélectionné : rien
+    }
+    // Décontaminer : la frange (à demi sélectionnée) prend la couleur de l'objet voisin
+    {
+        Plane plane;
+        plane.pixels.fillRect({0, 0, 60, 20}, {0, 0, 255, 255});
+        plane.pixels.fillRect({0, 0, 30, 20}, {255, 0, 0, 255});
+        std::vector<uint8_t> a(60 * 20, 0);
+        for (int y = 0; y < 20; ++y)
+            for (int x = 0; x < 60; ++x) a[static_cast<size_t>(y) * 60 + x] = x < 30 ? 255 : x < 33 ? 128 : 0;
+        const Mask alpha = Mask::fromBytes(60, 20, a.data(), 60);
+        decontaminate(plane, alpha, 0, 100);
+        const Rgba8 fringe = plane.pixelAt(31, 10), inside = plane.pixelAt(10, 10), outside = plane.pixelAt(50, 10);
+        CHECK(fringe.r > 200 && fringe.b < 60 && fringe.a == 255);
+        CHECK(inside == (Rgba8{255, 0, 0, 255}) && outside == (Rgba8{0, 0, 255, 255}));
+        Plane none;
+        none.pixels.fillRect({0, 0, 60, 20}, {0, 0, 255, 255});
+        decontaminate(none, alpha, 0, 0); // Quantité 0 : rien ne change
+        CHECK(none.pixelAt(31, 10) == (Rgba8{0, 0, 255, 255}));
+    }
+    // Retouches de l'espace de travail, dans l'ordre
+    {
+        const auto samplerFor = [&gray](bool) { return gray; };
+        SelectionEdit lasso;
+        lasso.tool = SelectionEdit::Tool::Lasso;
+        lasso.points = {{60, 0}, {100, 0}, {100, 40}, {60, 40}};
+        Mask m = applyEdits(left, {lasso}, w, h, samplerFor);
+        CHECK(m.at(10, 10) == 255 && m.at(80, 10) == 255 && m.at(50, 10) == 0);
+        lasso.add = false;
+        lasso.points = {{0, 0}, {20, 0}, {20, 40}, {0, 40}};
+        CHECK(applyEdits(left, {lasso}, w, h, samplerFor).at(10, 10) == 0);
+        SelectionEdit brush;
+        brush.tool = SelectionEdit::Tool::Brush;
+        brush.points = {{80, 20}};
+        brush.size = 10;
+        brush.hardness = 100;
+        m = applyEdits(Mask(), {brush}, w, h, samplerFor);
+        CHECK(m.width() == w && m.at(80, 20) == 255 && m.at(80, 23) == 255 && m.at(80, 24) > 240 && m.at(80, 24) < 255 && m.at(80, 26) == 0);
+        brush.hardness = 0;
+        const Mask soft = applyEdits(Mask(), {brush}, w, h, samplerFor);
+        CHECK(soft.at(80, 20) > 230 && soft.at(80, 23) > 50 && soft.at(80, 23) < 110 && soft.at(80, 26) == 0);
+        SelectionEdit invert, clear;
+        invert.tool = SelectionEdit::Tool::Invert;
+        clear.tool = SelectionEdit::Tool::Clear;
+        CHECK(applyEdits(left, {invert, invert}, w, h, samplerFor) == left);
+        m = applyEdits(left, {invert}, w, h, samplerFor);
+        CHECK(m.at(10, 10) == 0 && m.at(80, 10) == 255);
+        CHECK(applyEdits(left, {clear}, w, h, samplerFor).empty());
+        CHECK(applyEdits(left, {clear, invert}, w, h, samplerFor).at(10, 10) == 255);
+    }
+    // Aperçu réduit : chaque pixel prend la plus forte couverture de son bloc
+    {
+        const Mask thin = Mask::rect(w, h, {41, 0, 1, h});
+        const Mask r = reduceMask(thin, 4);
+        CHECK(r.width() == 30 && r.height() == 10 && r.at(10, 5) == 255 && r.at(11, 5) == 0);
+    }
+}
+
 static void testDeselectLayers()
 {
     // Sélection › Désélectionner les calques (PhotoCraft) : plus aucun calque actif ni sélectionné
@@ -15071,6 +15220,7 @@ int main()
     testStrokeBand();
     testMatting();
     testDeselectLayers();
+    testRefineEdge();
     testReverseLayers();
     testApplyImage();
     testColorRange();
