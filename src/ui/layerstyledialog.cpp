@@ -1219,9 +1219,7 @@ void LayerStyleDialog::buildPages()
         QGridLayout* q = group(v, tr("Qualité"));
         contourRow(q, tr("Contour :"), [](Effect& e) -> img::FxContour& { return e.contour; }, [](Effect& e) -> bool& { return e.antiAlias; });
         slider(q, tr("Étendue :"), 1, 100, QStringLiteral("%"), [](Effect& e) -> float& { return e.range; }, 0.01);
-        QDoubleSpinBox* jitter = slider(q, tr("Variation :"), 0, 100, QStringLiteral("%"), [](Effect& e) -> float& { return e.jitter; }, 0.01,
-                                        inner ? nullptr : "glowJitter");
-        jitter->setEnabled(!inner); // celle d'une lueur interne n'est pas encore faite
+        slider(q, tr("Variation :"), 0, 100, QStringLiteral("%"), [](Effect& e) -> float& { return e.jitter; }, 0.01, inner ? "innerGlowJitter" : "glowJitter");
         defaults(v);
     }
 

@@ -2048,13 +2048,14 @@ de pixels et Aperçu de la forme gardés sans ligne de menu). Reste à porter, p
 
 - [x] Minimum/Maximum, Arrondi en disque de rayon r + 0,5 (#15156) ; Yeux rouges contre une peau rosée au flash (#25049) ;
       Flou par moyenne de boîte sans la fraction du rayon (#14918) : Imagine tronquait déjà le rayon
-- [ ] Calculs : Virage HDR, Tons clairs dans le bon sens et Tons foncés sans effet sur une image ordinaire (#14724) ;
-      Déformation de la perspective non coupée par la sélection (#25055) ; Atténuer en
-      Densité couleur +/−, Lumière vive, Mélange maximal et Différence comme le Fond d'un calque (#13807)
-- [ ] Effets de calque : Lueur externe « Plus flou » à contour plat (#15006) ; point du contour Anneau à 0,914 (#17342) ; Lueur
-      interne, Variation sur un dégradé (#14925) ; Incrustation de motif agrandie échantillonnée aux indices de pixels (#14961) ;
-      contour Intérieur d'un calque de remplissage le long du bord de la zone de travail (#16209) ; Réinitialiser l'Ombre interne
-      garde l'éclairage global (#15895)
+- [x] Virage HDR, Tons clairs sans inverser l'ordre des tons et Tons foncés sans effet (#14724) ; Déformation de la
+      perspective sur tout le calque malgré la sélection (#25055 ; Imagine ne la fait pas encore sur un objet dynamique) ;
+      Atténuer en Densité couleur +/−, Lumière vive, Mélange maximal et Différence comme le Fond d'un calque (#13807, RVB
+      8 bits comme PhotoCraft)
+- [x] Effets de calque : Lueur externe « Plus flou » à contour plat (#15006) ; point du contour Anneau à 0,914 (#17342) ;
+      Variation de la Lueur interne en dégradé, curseur actif (#14925) ; Incrustation de motif non liée et droite lue aux
+      indices de pixels, phase arrondie (#14961) ; contour d'un calque de remplissage arrêté à la zone de travail (#16209 ;
+      pas encore pour un groupe qui contient un calque de remplissage) ; angle propre de 90° de l'Ombre interne (#15895)
 - [ ] Dégradé : menu Méthode (Perceptuelle, Linéaire, Classique, Lisse, Bandes) et case Transparence du Classique (#12004, #12009) ;
       extrémités de même position (#19348) ; Angle accroché au centre des pixels (#13061) ; Classique dans la couche Gris (#17542) ;
       niveaux de gris d'un masque selon la méthode (#17547, #17548, #18672, #18673) ; calque de remplissage Classique à Lissage 100

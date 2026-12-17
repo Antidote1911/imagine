@@ -41,7 +41,8 @@ bool CanvasWidget::beginPerspectiveWarp()
 {
     if (isTransforming() || drag_ != Drag::None || stroke_ || !session_->canPuppetWarp()) return false;
     if (polygon_) cancelPolygon();
-    if (!session_->beginTransform(false)) return false;
+    // Le calque entier et son masque lié, quelle que soit la sélection, qui reste (PhotoCraft #25055)
+    if (!session_->beginTransform(false, true)) return false;
     TransformState& t = tools_->transform;
     t.start(QRectF(session_->floatingRect()));
     transformMode_ = TransformMode::Free;

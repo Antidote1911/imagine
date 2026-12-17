@@ -3452,7 +3452,7 @@ void Session::renderClipGroup(Floating& f) const
         if (doc_.layer(i).visible && !doc_.layer(i).adjustment) f.clipped.push_back(alone(i, false));
 }
 
-bool Session::beginTransform(bool outline)
+bool Session::beginTransform(bool outline, bool whole)
 {
     if (outline) {
         if (floating_ || !doc_.hasSelection() || !doc_.activeLayer()) return false;
@@ -3490,7 +3490,7 @@ bool Session::beginTransform(bool outline)
     Floating f;
     f.layer = doc_.active();
     f.original = *layer;
-    f.selection = layer->smart ? img::Mask() : doc_.selection(); // un objet dynamique se transforme en entier (Photoshop)
+    f.selection = layer->smart || whole ? img::Mask() : doc_.selection(); // un objet dynamique se transforme en entier (Photoshop)
     f.source = *layer;
     if (layer->shape && layer->vmask && layer->fill) {
         // Calque de forme : toute la forme se transforme (son tracé) ; l'aperçu est son rendu
@@ -3568,7 +3568,7 @@ bool Session::beginTransform(bool outline)
         return true;
     }
     img::Layer rest = *layer;
-    if (doc_.hasSelection()) {
+    if (!f.selection.empty()) {
         // Les pixels sélectionnés flottent ; le reste du calque reste en place
         const img::Rect b = f.selection.bounds().intersected(layer->bounds());
         static_cast<img::Plane&>(f.source) = img::selectedPixels(*layer, f.selection, b);

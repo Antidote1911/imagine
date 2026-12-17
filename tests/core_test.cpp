@@ -246,6 +246,27 @@ static void testFadeSelection()
     // Fondu à 50 % : chaque pixel est entier
     fadePixels(out, before, after, 128, BlendMode::Dissolve);
     for (int x = 0; x < 4; ++x) CHECK(out.pixelAt(x, 0).r == 100 || out.pixelAt(x, 0).r == 200);
+    // Négatif atténué à 37 % dans les modes qui agissent comme le Fond : pixels mesurés sur Photoshop (PhotoCraft #13807)
+    const Rgba8 base[3] = {{0, 128, 255, 255}, {64, 200, 64, 255}, {128, 128, 128, 255}};
+    Plane b3, a3, o3;
+    for (int x = 0; x < 3; ++x) {
+        b3.pixels.fillRect({x, 0, 1, 1}, base[x]);
+        a3.pixels.fillRect({x, 0, 1, 1}, {uint8_t(255 - base[x].r), uint8_t(255 - base[x].g), uint8_t(255 - base[x].b), 255});
+    }
+    const std::pair<BlendMode, std::array<std::array<int, 3>, 3>> measured[] = {
+        {BlendMode::ColorBurn, {{{0, 99, 255}, {44, 178, 44}, {99, 99, 99}}}},
+        {BlendMode::ColorDodge, {{{0, 157, 255}, {88, 217, 88}, {157, 157, 157}}}},
+        {BlendMode::VividLight, {{{0, 127, 255}, {78, 186, 78}, {127, 127, 127}}}},
+        {BlendMode::HardMix, {{{0, 128, 255}, {63, 200, 63}, {128, 128, 128}}}},
+        {BlendMode::Difference, {{{94, 81, 255}, {6, 180, 6}, {81, 81, 81}}}},
+    };
+    for (const auto& [mode, want] : measured) {
+        fadePixels(o3, b3, a3, 94, mode);
+        for (int x = 0; x < 3; ++x) {
+            const Rgba8 q = o3.pixelAt(x, 0);
+            CHECK(std::abs(q.r - want[x][0]) <= 2 && std::abs(q.g - want[x][1]) <= 2 && std::abs(q.b - want[x][2]) <= 2 && q.a == 255);
+        }
+    }
 }
 
 static void testBlendModes()
@@ -3170,6 +3191,28 @@ static void testShadowsHighlights()
         p.curve = {{0, 1}, {1, 0}};
         img::hdrToningPixels(flipped, w, h, p);
         CHECK(flipped[5 * w][0] > flipped[5 * w + w - 1][0]);
+        // Tons clairs (PhotoCraft #14724) : l'ordre des tons reste, même avec l'exposition poussée ; −100 assombrit le
+        // blanc ; Tons foncés ne change rien
+        std::vector<std::array<float, 4>> grey(256 * 4);
+        for (size_t i = 0; i < grey.size(); ++i) grey[i] = {(i % 256) / 255.0f, (i % 256) / 255.0f, (i % 256) / 255.0f, 1};
+        const auto run = [&](float exposure, float highlight, float shadow) {
+            auto px = grey;
+            img::HdrToning q;
+            q.exposure = exposure;
+            q.highlight = highlight;
+            q.shadow = shadow;
+            img::hdrToningPixels(px, 256, 4, q);
+            return px;
+        };
+        for (const float exposure : {0.0f, 1.0f, 3.0f})
+            for (const float highlight : {-100.0f, -50.0f, 0.0f, 50.0f, 100.0f}) {
+                const auto r = run(exposure, highlight, 0);
+                bool order = true;
+                for (int x = 1; x < 256; ++x) order = order && std::lround(r[256 + x][0] * 255) >= std::lround(r[256 + x - 1][0] * 255);
+                CHECK(order);
+            }
+        CHECK(run(0, -100, 0)[256 + 255][0] < run(0, 0, 0)[256 + 255][0]);
+        CHECK(run(0, 0, 100) == run(0, 0, 0) && run(1, 0, -100) == run(1, 0, 0));
     }
     testHdrMethods();
 
@@ -3800,6 +3843,21 @@ static void testShapeStroke()
     blue.color = {0, 0, 1};
     l.stroke = blue;
     CHECK((compositeAt(d, 10, 20) == Rgba8{0, 0, 255, 255}) && (compositeAt(d, 20, 20) == Rgba8{255, 0, 0, 255}) && compositeAt(d, 9, 20).a == 0);
+    {
+        // Contour Intérieur d'un calque de remplissage sans masque : il encadre le bord de la zone de travail (PhotoCraft #16209)
+        Document fd(40, 40);
+        fd.addLayer("Remplissage");
+        FillContent red;
+        red.kind = FillContent::Kind::Solid;
+        red.color = {1, 0, 0};
+        fd.layer(0).fill = std::make_shared<const FillContent>(red);
+        Effect st = defaultEffect(FxKind::Stroke);
+        st.color = {0, 0, 1};
+        st.position = StrokePosition::Inside;
+        fd.layer(0).style = std::make_shared<const LayerStyle>(LayerStyle{true, {st}});
+        CHECK((compositeAt(fd, 0, 20) == Rgba8{0, 0, 255, 255}) && (compositeAt(fd, 2, 20) == Rgba8{0, 0, 255, 255}) && (compositeAt(fd, 39, 39) == Rgba8{0, 0, 255, 255}));
+        CHECK((compositeAt(fd, 20, 20) == Rgba8{255, 0, 0, 255}) && (compositeAt(fd, 4, 20) == Rgba8{255, 0, 0, 255}));
+    }
     l.fillOpacity = 0;
     CHECK((compositeAt(d, 10, 20) == Rgba8{0, 0, 255, 255}) && compositeAt(d, 20, 20).a == 0);
     l.fillOpacity = 255;
@@ -7151,6 +7209,50 @@ static void testPatternPhase()
     CHECK(old && old->items.size() == 2 && old->items[1].phaseX == 0);
 }
 
+// Incrustation de motif non liée et droite (PhotoCraft #14961, rangées mesurées sur Photoshop) : à 200 %, un seul pixel
+// mélangé à chaque bord du carreau ; une phase d'un demi-pixel est arrondie au pixel
+static void testPatternOverlaySampling()
+{
+    Pattern q;
+    q.name = "Quadrants";
+    q.width = q.height = 20;
+    q.rgba.resize(20 * 20 * 4);
+    for (int y = 0; y < 20; ++y)
+        for (int x = 0; x < 20; ++x) {
+            const Rgba8 c = x == 0 && y == 0 ? Rgba8{255, 255, 255, 255} : y < 10 ? (x < 10 ? Rgba8{255, 0, 0, 255} : Rgba8{0, 255, 0, 255})
+                                                                             : (x < 10 ? Rgba8{0, 0, 255, 255} : Rgba8{0, 0, 0, 255});
+            std::memcpy(&q.rgba[static_cast<size_t>(y * 20 + x) * 4], &c, 4);
+        }
+    const auto row = [&](float scale, float phaseX) {
+        Document d(400, 300);
+        d.addLayer("fond");
+        d.layer(0).pixels.fillRect(d.bounds(), {255, 255, 255, 255});
+        d.addLayer("forme");
+        d.layer(1).pixels.fillRect({100, 75, 200, 150}, {255, 128, 0, 255});
+        Effect e = defaultEffect(FxKind::PatternOverlay);
+        e.pattern = q;
+        e.link = false;
+        e.patternScale = scale;
+        e.phaseX = phaseX;
+        d.layer(1).style = std::make_shared<const LayerStyle>(LayerStyle{true, {e}});
+        std::vector<uint8_t> px(41 * 4);
+        d.composite({100, 150, 41, 1}, px.data(), 41 * 4);
+        return px;
+    };
+    const auto check = [](const std::vector<uint8_t>& px, std::vector<std::pair<int, std::array<int, 3>>> runs) {
+        int x = 0;
+        bool ok = true;
+        for (const auto& [n, c] : runs)
+            for (int k = 0; k < n; ++k, ++x)
+                for (int ch = 0; ch < 3; ++ch) ok = ok && std::abs(px[static_cast<size_t>(x) * 4 + static_cast<size_t>(ch)] - c[static_cast<size_t>(ch)]) <= 2;
+        CHECK(ok);
+    };
+    const std::array<int, 3> K{0, 0, 0}, B{0, 0, 255}, KB{0, 0, 128};
+    check(row(2, 0), {{19, K}, {1, KB}, {19, B}, {1, KB}, {1, K}});
+    check(row(2, 10), {{9, B}, {1, KB}, {19, K}, {1, KB}, {11, B}});
+    check(row(1, 25.5f), {{6, K}, {10, B}, {10, K}, {5, B}});
+}
+
 static void testStylePresets()
 {
     const std::vector<StyleGroup> groups = builtinStyles();
@@ -7421,6 +7523,23 @@ static void testGlowDetails()
         other = g;
         other.fill = FxFill::Color;
         CHECK(ignores(other));
+        // Lueur interne (PhotoCraft #14925) : la rangée du bord se disperse, l'intérieur garde l'arrêt de droite ; Précis
+        // et Centre ne sont pas mesurés
+        Effect in = glow(FxKind::InnerGlow);
+        in.fill = FxFill::Gradient;
+        in.gradient.stops = g.gradient.stops;
+        const auto still = renderAll(orangeDocument(in));
+        in.jitter = 1;
+        const auto px = renderAll(orangeDocument(in));
+        int moved = 0;
+        for (int x = 110; x < 290; ++x) moved += !(at(px, x, 75) == at(still, x, 75));
+        CHECK(moved >= 60 && at(px, 200, 150) == at(still, 200, 150));
+        other = in;
+        other.precise = true;
+        CHECK(ignores(other));
+        other = in;
+        other.center = true;
+        CHECK(ignores(other));
     }
     // Lissé, contour Gaussienne : un pixel de plus en haut et à gauche, un de moins en bas et à droite
     // (PhotoCraft lui-même est à 5 niveaux au plus de Photoshop)
@@ -7640,11 +7759,34 @@ static void testLayerStyles()
     glowProfile(10, {26, 72, 113, 148, 179, 204, 225, 240, 250, 255});
     glowProfile(3, {86, 199, 255});
     glowProfile(1, {128, 255});
+    // Contour plat (toujours 100 %), Plus flou : alpha de la lueur vers l'extérieur d'un bord droit, puis rien à Taille px
+    // (mesuré sur Photoshop, PhotoCraft #15006)
+    const auto flatProfile = [&](float size, std::vector<int> alpha) {
+        Effect g = defaultEffect(FxKind::OuterGlow);
+        g.blend = BlendMode::Normal;
+        g.opacity = 1;
+        g.color = {0, 0, 0};
+        g.size = size;
+        g.contour = {"Plat", {{0.f, 1.f}, {1.f, 1.f}}, true};
+        const Document d = make(g);
+        alpha.push_back(0);
+        alpha.push_back(0);
+        for (size_t k = 0; k < alpha.size(); ++k) {
+            const int a = 255 - pixel(d, 200, 74 - static_cast<int>(k)).r;
+            if (std::abs(a - alpha[k]) > 3) {
+                std::fprintf(stderr, "lueur plate taille %g, %zu px : %d au lieu de %d\n", size, k + 1, a, alpha[k]);
+                CHECK(false);
+            }
+        }
+    };
+    flatProfile(2, {255});
+    flatProfile(4, {255, 255, 133});
+    flatProfile(10, {255, 255, 255, 255, 255, 213, 127, 64, 21});
 
     // Valeurs d'usine : ombre portée 35 %, distance 3, taille 7 ; ombre interne 75 %, 5, 5 (PhotoCraft)
     const Effect factory = defaultEffect(FxKind::DropShadow), innerFactory = defaultEffect(FxKind::InnerShadow);
     CHECK(factory.opacity == 0.35f && factory.distance == 3 && factory.size == 7);
-    CHECK(innerFactory.opacity == 0.75f && innerFactory.distance == 5 && innerFactory.size == 5);
+    CHECK(innerFactory.opacity == 0.75f && innerFactory.distance == 5 && innerFactory.size == 5 && innerFactory.angle == 90 && factory.angle == 120);
     // Ombre portée en Produit, 75 %, 120°, distance 5 : décalée de (3, 4) vers le bas à droite
     Effect shadow = factory;
     shadow.opacity = 0.75f;
@@ -13927,6 +14069,7 @@ int main()
     testActionsModel();
     testStyleLayers();
     testPatternPhase();
+    testPatternOverlaySampling();
     testStylePresets();
     testChannelsByMode();
     testChannels();

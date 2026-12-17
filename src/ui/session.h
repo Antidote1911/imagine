@@ -779,7 +779,7 @@ public:
     // sélection, sinon tout le calque) ; floatingImage() les donne pour l'aperçu, à floatingRect() dans le
     // document. endTransform(&m) les pose transformés et valide l'action ; endTransform(nullptr) les remet.
     // outline : Sélection › Transformer la sélection, seul le contour de la sélection se transforme
-    bool beginTransform(bool outline = false);
+    bool beginTransform(bool outline = false, bool whole = false); // whole : le calque entier, quelle que soit la sélection
     bool isTransforming() const { return floating_.has_value(); }
     // Un groupe, ou plusieurs calques sélectionnés : la transformation emporte tous leurs calques, comme Photoshop
     bool transformingMany() const { return floating_ && !floating_->members.empty(); }

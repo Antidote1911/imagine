@@ -519,22 +519,43 @@ float softerFullCoverage(float bw)
     return t[static_cast<size_t>(r)] * t[static_cast<size_t>(2 * r - 1)];
 }
 
+// Lueur « Plus flou » depuis le contour, sans grossissement, à contour plat (qui peint dès la couverture 0) : le bord de sa
+// portée est plein à la couverture 0,12 au-delà du plancher de la tente (PhotoCraft #15006, mesuré sur un bord droit aux
+// tailles 2 à 10 : taille 4 « 255, 255, 133 », taille 10 « 255 ×5, 213, 127, 64, 21 »). Rend ce genou et le plancher ; de
+// la taille 1 à 3, le genou est plafonné pour que le pixel voisin d'un pixel opaque peigne en entier, puis s'ouvre
+std::pair<float, float> softerFlatKnee(float size)
+{
+    constexpr float kFull = 0.12f;
+    const float floor = softerEdgeFloor(size);
+    if (size >= 1 && size < 2) return {std::min(kFull, softerFullCoverage(size) - floor), floor};
+    if (size < 2 || size >= 3) return {kFull, floor};
+    const float cap = std::min(kFull, softerFullCoverage(2) - softerEdgeFloor(2)), t = size - 2;
+    return {cap + (kFull - cap) * t * t, floor * (1 - t)};
+}
+
 // Le transfert d'une lueur externe à contour personnalisé, plafonné par sa portée (PhotoCraft glow_paint_lut)
 Lut glowPaintLut(const Effect& g, bool inner)
 {
     Lut lut = glowLut(g, inner);
     if (inner || g.contour.linear() || !lut) return lut;
     const float range = std::isfinite(g.range) ? std::clamp(g.range, 0.01f, 1.f) : 1.f;
-    const float full = g.precise ? 0.12f : softerFullCoverage(spreadSplit(g.size, g.spread).second);
+    const bool softerFlat = !g.precise && !g.center && g.spread == 0 && !lut->empty() && lut->front() > 0;
+    float full = 0.12f, floorCov = 0;
+    if (softerFlat) std::tie(full, floorCov) = softerFlatKnee(g.size);
+    else if (!g.precise) full = softerFullCoverage(spreadSplit(g.size, g.spread).second);
     const float steps = kLutLen - 1;
     const float perCoverage = steps / std::max(1.f, std::floor(full * steps));
+    // Le plancher en pas entiers de la table, arrondi vers le haut (la couverture du plancher même reste à 0)
+    const float fl = std::ceil(floorCov * steps);
+    const int floorSteps = std::isfinite(fl) && fl > 0 && fl < steps ? static_cast<int>(fl) : 0;
     std::vector<float> out(kLutLen);
     for (int k = 0; k < kLutLen; ++k) {
-        const float v = static_cast<float>(k) / (kLutLen - 1);
-        const float c = lutAt(*lut, v), linear = std::min(v / range, 1.f);
+        const float v = static_cast<float>(k) / steps;
+        const float reached = static_cast<float>(std::max(0, k - floorSteps)) / steps; // la couverture au-delà du plancher
+        const float c = lutAt(*lut, v), linear = std::min(reached / range, 1.f);
         float edge = 0;
-        if (v > 0) {
-            edge = perCoverage * v;
+        if (reached > 0) {
+            edge = perCoverage * reached;
             edge = std::isfinite(edge) ? std::clamp(edge, 0.f, 1.f) : 1.f;
         }
         out[static_cast<size_t>(k)] = std::min(c, std::max(edge, linear));
@@ -946,21 +967,22 @@ void paintFill(Buf& dst, const Map& m, const Effect& e, FxFill fill, Rect frame,
 }
 
 // Lueur : un dégradé suit la lueur (position 1 − v), opaque dès la force range² ; celui d'une lueur interne colore
-// toute la forme (whole). Variation d'une lueur externe : chaque pixel déplace sa position, dans le seul cas mesuré par
-// PhotoCraft (mode Normal, ni Grossi ni Bruit, contour linéaire)
+// toute la forme (whole). Variation : chaque pixel déplace sa position, dans le seul cas mesuré par PhotoCraft (mode
+// Normal, ni Grossi ni Bruit, contour linéaire ; pour une lueur interne, Plus flou depuis le contour, #14925). Rien ne
+// bouge à la fin du dégradé : l'intérieur d'une lueur interne garde le dernier point
 void paintGlow(Buf& dst, const Map& m, const Effect& g, Rect frame, const PatternPlace& place, const Map* whole = nullptr)
 {
     if (g.fill != FxFill::Gradient) return paintFill(dst, m, g, g.fill, frame, place, g.blend, g.opacity);
     const float r = std::isfinite(g.range) ? std::clamp(g.range, 0.01f, 1.f) : 1.f, gain = 1 / (r * r);
     const Map strength = whole ? *whole : m.mapped([gain](float v) { return std::min(v * gain, 1.f); });
-    const bool scatter = !whole && g.blend == BlendMode::Normal && g.spread <= 0 && g.noise <= 0 && g.contour.linear() && std::isfinite(g.jitter);
+    const bool scatter = (!whole || (!g.precise && !g.center)) && g.blend == BlendMode::Normal && g.spread <= 0 && g.noise <= 0 && g.contour.linear() && std::isfinite(g.jitter);
     const float jitter = scatter ? std::clamp(g.jitter, 0.f, 1.f) : 0.f;
     const int w = std::max(dst.rect.w, 1);
     const EffectRamp ramp(g.gradient);
     paint(dst, strength,
           [&](size_t i) {
               float t = 1 - std::clamp(m.v[i], 0.f, 1.f);
-              if (jitter > 0) { // axes échangés : le grain ne suit pas celui de Fondu
+              if (jitter > 0 && t < 1) { // axes échangés : le grain ne suit pas celui de Fondu
                   const float n = dissolveNoise(dst.rect.y + static_cast<int>(i) / w, dst.rect.x + static_cast<int>(i) % w);
                   t = std::clamp(t + jitter * (2 * n - 1), 0.f, 1.f);
               }
@@ -1147,6 +1169,7 @@ Effect defaultEffect(FxKind kind)
         e.color = {0, 0, 0};
         e.distance = kind == FxKind::DropShadow ? 3 : 5;
         e.size = kind == FxKind::DropShadow ? 7 : 5;
+        if (kind == FxKind::InnerShadow) e.angle = 90; // son angle propre, à part de l'éclairage global (PhotoCraft #15895)
         break;
     case FxKind::OuterGlow:
     case FxKind::InnerGlow:
@@ -1227,16 +1250,17 @@ int effectsMargin(const LayerStyle& s)
 }
 
 std::shared_ptr<const EffectMaps> computeEffectMaps(const LayerStyle& style, const GlobalLight& light, const uint8_t* content, Rect big, Rect frame,
-                                                    const uint8_t* shapeOverride)
+                                                    const uint8_t* shapeOverride, std::optional<Rect> strokesEnd)
 {
     // Forme : l'alpha du contenu
     std::vector<float> shape(static_cast<size_t>(std::max(big.w, 0)) * static_cast<size_t>(std::max(big.h, 0)));
     for (size_t i = 0; i < shape.size(); ++i) shape[i] = shapeOverride ? shapeOverride[i] / 255.f : toStraight(content + i * 4)[3];
-    return computeEffectMaps(style, light, std::move(shape), big, frame, {});
+    return computeEffectMaps(style, light, std::move(shape), big, frame, {}, true, strokesEnd);
 }
 
 std::shared_ptr<const EffectMaps> computeEffectMaps(const LayerStyle& style, const GlobalLight& light, std::vector<float> shapeOn, Rect big, Rect frame,
-                                                    const std::function<std::array<float, 3>(const std::array<float, 3>&)>& color, bool raster)
+                                                    const std::function<std::array<float, 3>(const std::array<float, 3>&)>& color, bool raster,
+                                                    std::optional<Rect> strokesEnd)
 {
     auto M = std::make_shared<Maps>();
     M->area = big;
@@ -1341,6 +1365,16 @@ std::shared_ptr<const EffectMaps> computeEffectMaps(const LayerStyle& style, con
         if (e->kind == FxKind::Stroke) strokes.push_back(e);
     std::vector<float>&din = M->din, &dout = M->dout, &doutExact = M->doutExact;
     if (!strokes.empty()) {
+        // La forme d'un calque de remplissage, sans fin, s'arrête pour ses contours au bord de la zone de travail : un
+        // contour Intérieur l'encadre (PhotoCraft #16209)
+        Map ended;
+        const Map& shape = strokesEnd && strokesEnd->intersected(big) != big ? ended : M->shape;
+        if (&shape == &ended) {
+            ended = M->shape;
+            for (int y = 0; y < h; ++y)
+                for (int x = 0; x < w; ++x)
+                    if (!strokesEnd->contains(big.x + x, big.y + y)) ended.v[static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x)] = 0;
+        }
         din = strokeInsideDistance(shape, raster);
         if (color) {
             int x0 = w, y0 = h, x1 = 0, y1 = 0;
@@ -1426,8 +1460,20 @@ Buf paintOn(const Maps& M, const LayerStyle& style, BlendMode layerBlend, float 
         p.scale = e.patternScale;
         p.angle = e.patternAngle;
         if (!e.link) p.ax = p.ay = 0;
-        p.ax += e.phaseX;
-        p.ay += e.phaseY;
+        if (!e.link && std::fmod(e.patternAngle, 360.f) == 0) {
+            // Non lié et droit, comme Photoshop (PhotoCraft #14961) : la phase est arrondie au pixel, et un motif agrandi est
+            // lu à l'indice entier de chaque pixel plutôt qu'en son centre (un seul pixel mélangé à chaque bord du carreau)
+            p.ax += std::round(e.phaseX);
+            p.ay += std::round(e.phaseY);
+            if (e.patternScale > 1) {
+                const float shift = 0.5f * (e.patternScale - 1);
+                p.ax -= shift;
+                p.ay -= shift;
+            }
+        } else {
+            p.ax += e.phaseX;
+            p.ay += e.phaseY;
+        }
         paintFill(lay, full, e, FxFill::Pattern, frame, p, e.blend, e.opacity);
     });
     rev([&](const Effect& e, size_t) {
