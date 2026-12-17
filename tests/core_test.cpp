@@ -36,6 +36,7 @@
 #include "core/renderart.h"
 #include "core/stylepresets.h"
 #include "core/psd/asl.h"
+#include "core/psd/grd.h"
 #include "core/align.h"
 #include "core/guides.h"
 #include "core/heal.h"
@@ -7490,6 +7491,127 @@ static void testStylePresets()
 }
 
 // Bibliothèques de styles (.asl), d'après les tests de PhotoCraft (craft-psd asl.rs, photocraft-io asl_map.rs)
+// Fichiers de dégradés (.grd), tests traduits de craft-psd (grd.rs) et de l'import de PhotoCraft
+static void testGrd()
+{
+    using namespace img::grd;
+    using M = Color::Model;
+    auto sample = [] {
+        Gradient sunset{"Sunset ✓", false,
+                        {{0.0f, 0.5f, {M::Foreground, {}}}, {0.25f, 0.3f, {M::Rgb, {1.0f, 0.5f, 0.0f, 0}}}, {1.0f, 0.5f, {M::Background, {}}}},
+                        {{0.0f, 1.0f, 0.5f}, {1.0f, 0.25f, 0.5f}}};
+        Gradient noise{"Noise", true, {}, {{0.0f, 1.0f, 0.5f}, {1.0f, 1.0f, 0.5f}}};
+        return std::vector<Gradient>{sunset, noise};
+    };
+    // Aller-retour, y compris hors RVB
+    CHECK(parse(write(sample())) == sample());
+    {
+        std::vector<Color> colors{{M::Foreground, {}}, {M::Hsb, {217.5f, 0.75f, 0.5f, 0}}, {M::Cmyk, {0.125f, 0.25f, 0.75f, 0.5f}},
+                                  {M::Lab, {61.0f, -18.25f, 45.75f, 0}}, {M::Gray, {0.625f, 0, 0, 0}}, {M::Background, {}}};
+        Gradient mixed{"Mixed color stops", false, {}, {{0.0f, 0.25f, 0.5f}, {1.0f, 0.875f, 0.75f}}};
+        for (size_t i = 0; i < colors.size(); ++i) mixed.stops.push_back({static_cast<float>(i) / 8.0f, 0.75f, colors[i]});
+        CHECK(parse(write({mixed})) == std::vector<Gradient>{mixed});
+        Gradient blue = sample()[0];
+        blue.stops[1].color = {M::Rgb, {0.70659995f, 0.7651291f, 0.93340003f, 0}};
+        CHECK(parse(write({blue})) == std::vector<Gradient>{blue});
+    }
+    // Sans arrêts d'opacité, deux arrêts opaques sont écrits
+    {
+        Gradient implicit = sample()[0];
+        implicit.opacity.clear();
+        auto back = parse(write({implicit}));
+        CHECK(back && (*back)[0].opacity == (std::vector<std::array<float, 3>>{{0.0f, 1.0f, 0.5f}, {1.0f, 1.0f, 0.5f}}));
+    }
+    // Fichiers hostiles
+    {
+        std::string why;
+        CHECK(!parse({}, &why) && !why.empty());
+        const uint8_t v3[] = {'8', 'B', 'G', 'R', 0, 3}, psd[] = {'8', 'B', 'P', 'S', 0, 5};
+        CHECK(!parse(v3) && !parse(psd));
+        const Bytes b = write(sample());
+        for (size_t cut = 0; cut < b.size(); ++cut) (void)parseWithFolders(View(b).first(cut));
+        for (size_t i = 0; i < b.size(); ++i) {
+            Bytes c = b;
+            c[i] ^= 0x5a;
+            (void)parseWithFolders(c);
+        }
+        CHECK(!parse(write({})));
+    }
+    // Dossiers : la liste à plat reste lisible, les chemins reviennent
+    {
+        Gradient first = sample()[0], second = first;
+        second.stops[1].color = {M::Rgb, {0.0f, 0.5f, 1.0f, 0}};
+        const std::vector<Gradient> gradients{first, second, first};
+        const std::vector<std::vector<std::string>> folders{{"Warm", "Clouds"}, {}, {"Cool"}};
+        auto encoded = writeWithFolders(gradients, folders);
+        CHECK(encoded && parse(*encoded) == gradients);
+        auto file = parseWithFolders(*encoded);
+        CHECK(file && file->gradients == gradients && file->folders == folders);
+        // La longueur rangée est celle du descripteur, sans alignement
+        const std::string_view tag = "8BIMphry";
+        auto at = std::search(encoded->begin(), encoded->end(), tag.begin(), tag.end());
+        CHECK(at != encoded->end());
+        const size_t pos = static_cast<size_t>(at - encoded->begin()) + tag.size();
+        const size_t len = (size_t((*encoded)[pos]) << 24) | (size_t((*encoded)[pos + 1]) << 16) | (size_t((*encoded)[pos + 2]) << 8) | (*encoded)[pos + 3];
+        CHECK(pos + 4 + len == encoded->size());
+        // Section tronquée : erreur avec les dossiers, liste à plat intacte
+        Bytes cut = *encoded;
+        cut.pop_back();
+        CHECK(!parseWithFolders(cut) && parse(cut) == gradients);
+        // Noms de dossiers refusés, nombre de chemins faux
+        for (const char* bad : {"", " Warm", "Warm\0"}) CHECK(!writeWithFolders(sample(), {{std::string(bad, std::strlen(bad) + (bad[0] == 'W'))}, {}}));
+        CHECK(!writeWithFolders(sample(), {{"A"}}));
+        auto flat = writeWithFolders(sample(), {});
+        CHECK(flat && parseWithFolders(*flat)->folders.empty());
+    }
+    // Couleurs des préréglages
+    {
+        auto rgb = [](const Color& c) { return presetColor(c, 0).rgb; };
+        auto near = [](std::array<float, 3> a, std::array<float, 3> b) {
+            return std::abs(a[0] - b[0]) < 2e-3f && std::abs(a[1] - b[1]) < 2e-3f && std::abs(a[2] - b[2]) < 2e-3f;
+        };
+        CHECK(near(rgb({M::Hsb, {120, 1, 1, 0}}), {0, 1, 0}));
+        CHECK(near(rgb({M::Cmyk, {0, 1, 0, 0.5f}}), {0.5f, 0, 0.5f}));
+        CHECK(near(rgb({M::Gray, {0.25f, 0, 0, 0}}), {0.75f, 0.75f, 0.75f}));
+        CHECK(near(rgb({M::Lab, {100, 0, 0, 0}}), {1, 1, 1}));
+        CHECK(presetColor({M::Background, {}}, 0.5f).source == img::GradientPreset::Source::Background);
+    }
+    // Import : groupe du fichier, sous-groupes des dossiers, bruit sauté, noms uniques ; puis export et retour
+    {
+        Gradient a = sample()[0];
+        a.name = "Rouge";
+        Gradient b = a, c = a;
+        c.stops[1].midpoint = 0.3f;
+        std::vector<std::vector<std::string>> folders{{"Chauds"}, {"Chauds", "Vifs"}, {}, {}};
+        auto bytes = writeWithFolders({a, b, c, sample()[1]}, folders);
+        std::string why;
+        auto imp = importGradients(*bytes, "Feu", {"Rouge"}, &why);
+        CHECK(imp && imp->group.name == "Feu");
+        CHECK(imp->names == (std::vector<std::string>{"Rouge 2", "Rouge 3", "Rouge 4"}));
+        CHECK(imp->group.subgroups.size() == 1 && imp->group.subgroups[0].name == "Chauds" && imp->group.subgroups[0].items.size() == 2);
+        CHECK(imp->group.subgroups[0].items[1].folder == std::vector<std::string>{"Vifs"});
+        CHECK(imp->group.items.size() == 1 && !imp->group.items[0].colorMidpoints.empty());
+        CHECK(imp->group.items[0].opacity.size() == 2 && imp->warnings.size() == 3);
+        const auto& sub = imp->group.subgroups[0].items;
+        auto out = exportGradients({{&sub[0], {"Feu", "Chauds"}}, {&sub[1], {"Feu", "Chauds"}}});
+        auto back = parseWithFolders(*out);
+        CHECK(back && back->folders == (std::vector<std::vector<std::string>>{{"Feu", "Chauds"}, {"Feu", "Chauds", "Vifs"}}));
+        CHECK(back->gradients[0].stops[0].color.model == M::Foreground && back->gradients[0].stops[1].midpoint == 0.3f && back->gradients[0].stops[2].midpoint == 0.5f);
+        // Bibliothèque entière : groupes, sous-groupes et dossiers reviennent
+        std::vector<img::GradientGroup> lib = img::builtinGradients();
+        lib.push_back(imp->group);
+        auto saved = writeLibrary(lib);
+        CHECK(saved);
+        const auto reread = readLibrary(*saved);
+        CHECK(reread.size() == lib.size() && reread.back().name == "Feu" && reread.back().subgroups.size() == 1);
+        CHECK(reread.back().subgroups[0].items[1].folder == std::vector<std::string>{"Vifs"});
+        CHECK(reread[0].items.size() == lib[0].items.size() && reread[0].items[0].colors[0].source == img::GradientPreset::Source::Foreground);
+        CHECK(reread[0].items[1].opacity == lib[0].items[1].opacity);
+        CHECK(!importGradients(write({sample()[1]}), "Bruit", {}));
+        CHECK(!exportGradients({}));
+    }
+}
+
 static void testAsl()
 {
     using namespace img::psd;
@@ -14779,6 +14901,7 @@ int main()
     testPatternOverlaySampling();
     testStylePresets();
     testAsl();
+    testGrd();
     testChannelsByMode();
     testChannels();
     testResizeFilters();

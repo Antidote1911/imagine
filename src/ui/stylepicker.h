@@ -1,7 +1,7 @@
 // Panneau Styles, comme celui de Photoshop : styles prédéfinis par groupes (vignette et nom), puis ceux de
 // l'utilisateur (« Mes styles », gardés dans les réglages de l'application). Un clic applique le style aux
 // calques sélectionnés, Maj + clic l'ajoute à leurs effets. Boutons du bas : Effacer le style, Créer un groupe
-// (grisé), Créer un style, Supprimer le style.
+// (Nouveau groupe…), Créer un style, Supprimer le style.
 #pragma once
 
 #include "core/stylepresets.h"
@@ -12,6 +12,7 @@
 
 #include <optional>
 
+class QMenu;
 class QToolButton;
 class QTreeWidget;
 
@@ -20,10 +21,18 @@ class StyleLibrary : public QObject {
 public:
     static StyleLibrary& instance();
     const std::vector<img::StyleGroup>& groups() const { return groups_; }
-    void add(img::StylePreset preset);
+    void add(img::StylePreset preset); // dans « Mes styles », créé à la fin s'il manque
     bool remove(int group, int index); // seulement les styles de l'utilisateur
-    bool isUser(int group) const;
+    bool isUser(int group) const;      // groupe de l'utilisateur (après les groupes prédéfinis)
     QString nextName() const; // « Style 1 », « Style 2 »…
+    int newGroup();           // Nouveau groupe… : « Groupe », « Groupe 1 »… à la fin ; rend sa place
+    // Charger… (style.presets.importAsl) : un groupe au nom du fichier, qui remplace un groupe de l'utilisateur du même
+    // nom (un nom de groupe prédéfini devient « nom 2 ») ; noms uniques dans toute la bibliothèque ; les motifs du
+    // fichier entrent dans la bibliothèque des motifs. Erreur (vide si réussi) et remarques.
+    QString importFile(const QString& path, QStringList* notes = nullptr);
+    // Enregistrer… (style.presets.exportAsl) : les styles donnés en .asl ; erreur ou vide, et remarques
+    static QString exportFile(const QString& path, const std::vector<img::StylePreset>& styles, QStringList* notes = nullptr);
+    void resetForTests(); // les seuls styles prédéfinis
 
 signals:
     void changed();
@@ -31,7 +40,9 @@ signals:
 private:
     StyleLibrary();
     void save() const;
+    void changedLibrary();
     std::vector<img::StyleGroup> groups_;
+    size_t builtin_ = 0; // groupes prédéfinis, en tête
 };
 
 QIcon styleIcon(const img::StylePreset& preset, int size);
@@ -49,11 +60,14 @@ public:
     explicit StylePicker(QWidget* parent = nullptr);
     void choose(int group, int index, bool add); // pour les tests
     void setStyleable(bool on);                  // un calque actif peut-il recevoir un style
+    std::optional<img::StylePreset> selectedStyle() const; // style choisi dans la liste
+    void fillMenu(QMenu& menu);                  // lignes du menu du panneau (PhotoCraft, PresetPanelMenu)
 
 signals:
     void chosen(const img::StylePreset& preset, bool add);
     void clearRequested();
     void newRequested();
+    void message(const QString& text); // barre d'état
 
 private:
     void rebuild();

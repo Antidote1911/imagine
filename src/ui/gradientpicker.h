@@ -6,8 +6,37 @@
 #include <QIcon>
 #include <QTreeWidget>
 
+#include <optional>
+
 // Aperçu d'un dégradé (damier sous les parties transparentes)
 QIcon gradientPresetIcon(const img::GradientStops& stops, QSize size);
+
+// Bibliothèque des dégradés (panneau Dégradés, sélecteurs) : les groupes de PhotoCraft au départ, puis les .grd
+// importés ; gardée dans les réglages comme un .grd (groupe, sous-groupe et dossier en chemin)
+class GradientStore : public QObject {
+    Q_OBJECT
+public:
+    static GradientStore& instance();
+    const std::vector<img::GradientGroup>& groups() const { return groups_; }
+    void setGroups(std::vector<img::GradientGroup> groups);
+    void reset(); // les dégradés par défaut
+    // Nouveau dégradé (gradient.presets.new) : dans le premier groupe (« Paramètres prédéfinis » s'il n'y en a pas),
+    // nom unique dans la bibliothèque (« nom 2 »…, « Personnalisé » s'il est vide) ; rend le nom retenu
+    QString add(img::GradientPreset preset, const QString& name);
+    // Import d'un .grd (gradient.presets.importGrd) : un groupe au nom du fichier (« nom 2 » s'il est pris),
+    // ses dossiers en sous-groupes ; erreur (vide si réussi) et remarques
+    QString importFile(const QString& path, QStringList* notes = nullptr);
+    // Export (gradient.presets.exportGrd) des dégradés donnés, chacun avec son chemin de groupes ; erreur ou vide
+    static QString exportFile(const QString& path, const std::vector<std::pair<img::GradientPreset, std::vector<std::string>>>& items);
+
+signals:
+    void changed();
+
+private:
+    GradientStore();
+    void save();
+    std::vector<img::GradientGroup> groups_;
+};
 
 // Groupes repliables de dégradés ; un clic sur un dégradé émet chosen(preset)
 class GradientPicker : public QTreeWidget {
@@ -17,14 +46,18 @@ public:
     // Redessine les aperçus (les dégradés qui suivent les couleurs de premier plan et d'arrière-plan)
     void setColors(const QColor& foreground, const QColor& background);
     const std::vector<img::GradientGroup>& groups() const { return groups_; }
-    // Pour les tests : choisit le dégradé du groupe g, rang i
+    // Pour les tests : choisit le dégradé du groupe g, rang i (dégradés du groupe lui-même, hors sous-groupes)
     void choose(int group, int index);
+    // Dégradé choisi dans la liste et le chemin de ses groupes (groupe, sous-groupe)
+    std::optional<std::pair<img::GradientPreset, std::vector<std::string>>> selectedPreset() const;
 
 signals:
     void chosen(const img::GradientPreset& preset);
 
 private:
+    void rebuild();
     void rebuildIcons();
+    const img::GradientPreset* presetAt(const QTreeWidgetItem* item) const;
     std::vector<img::GradientGroup> groups_;
     QColor foreground_ = Qt::black, background_ = Qt::white;
 };

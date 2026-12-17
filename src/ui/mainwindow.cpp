@@ -64,6 +64,7 @@
 #include "toolsettings.h"
 #include "toolpresets.h"
 #include "modifierkeyspanel.h"
+#include "gradienteditor.h"
 #include "gradientpicker.h"
 #include "patternpicker.h"
 #include "layerspanel.h"
@@ -1104,6 +1105,15 @@ void MainWindow::createDocks()
         m.addAction(tr("Soustraire le masque de la sélection"), this, [s, i] { s->selectFromLayer(i, true, img::Mask::Op::Subtract); });
         m.addAction(tr("Intersection du masque avec la sélection"), this, [s, i] { s->selectFromLayer(i, true, img::Mask::Op::Intersect); });
     });
+    // Dégradés : Exporter les dégradés sélectionnés… (gradient.presets.exportGrd de PhotoCraft)
+    panelRows_.insert(QStringLiteral("gradients"), [this](QMenu& m) {
+        QAction* a = m.addAction(tr("Exporter les dégradés sélectionnés…"));
+        a->setObjectName(QStringLiteral("gradientsExport"));
+        const auto sel = gradientsPanel_->selectedPreset();
+        a->setEnabled(sel.has_value());
+        if (sel) connect(a, &QAction::triggered, this, [this, item = *sel] { exportGradientsFile(this, {item}); });
+    });
+    panelRows_.insert(QStringLiteral("styles"), [this](QMenu& m) { stylesPanel_->fillMenu(m); });
     panelRows_.insert(QStringLiteral("characterStyles"), [this](QMenu& m) { characterStylesPanel_->fillMenu(m); });
     panelRows_.insert(QStringLiteral("paragraphStyles"), [this](QMenu& m) { paragraphStylesPanel_->fillMenu(m); });
     panelRows_.insert(QStringLiteral("brushSettings"), [this](QMenu& m) { brushSettingsPanel_->fillMenu(m); });
@@ -1169,6 +1179,7 @@ void MainWindow::createDocks()
     });
     connect(stylesPanel_, &StylePicker::clearRequested, this, [this] { command(QStringLiteral("layer.layerStyle.clear"))->trigger(); });
     connect(stylesPanel_, &StylePicker::newRequested, this, &MainWindow::newStylePreset);
+    connect(stylesPanel_, &StylePicker::message, this, [this](const QString& t) { statusBar()->showMessage(t, 8000); });
     ads::CDockWidget* stylesDock = dock("styles", tr("Styles"), stylesPanel_);
     dm_->addDockWidgetFloating(stylesDock);
     stylesDock->toggleView(false);

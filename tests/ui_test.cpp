@@ -18,6 +18,7 @@
 #include <QGridLayout>
 #include <QStatusBar>
 #include <QTemporaryDir>
+#include "core/psd/grd.h"
 #include "blendcombo.h"
 #include "layercompspanel.h"
 #include "textstylespanel.h"
@@ -2394,6 +2395,117 @@ private slots:
         QCOMPARE(s->doc().layerCount(), 2);
         QVERIFY(s->doc().layer(1).isAdjustment());
         QCOMPARE(QString::fromStdString(s->doc().layer(1).name), QStringLiteral("Niveaux 1"));
+    }
+
+    // Bibliothèque des dégradés : Nouveau, import d'un .grd en groupe et sous-groupes, menu du panneau, réglages
+    void gradientLibrary()
+    {
+        GradientStore& store = GradientStore::instance();
+        store.reset();
+        MainWindow w;
+        auto* panel = qobject_cast<GradientPicker*>(w.panel(QStringLiteral("gradients")));
+        QVERIFY(panel);
+        // Sans dégradé choisi, la ligne d'export est grisée
+        {
+            QMenu menu;
+            w.panelMenuRows(QStringLiteral("gradients"), menu);
+            auto* exportRow = menu.findChild<QAction*>(QStringLiteral("gradientsExport"));
+            QVERIFY(exportRow && !exportRow->isEnabled());
+        }
+        // Nouveau : dans le premier groupe, nom unique
+        img::GradientPreset g = store.groups()[0].items[2];
+        QCOMPARE(store.add(g, QStringLiteral("Noir, Blanc")), QStringLiteral("Noir, Blanc 2"));
+        QCOMPARE(store.groups()[0].items.back().name, std::string("Noir, Blanc 2"));
+        QCOMPARE(panel->topLevelItem(0)->childCount(), int(store.groups()[0].items.size()));
+        // Un .grd à dossiers devient un groupe au nom du fichier ; un second import du même nom, « Feu 2 »
+        QTemporaryDir dir;
+        const QString path = dir.filePath(QStringLiteral("Feu.grd"));
+        {
+            img::GradientPreset red = g;
+            red.name = "Braise";
+            std::vector<img::grd::ExportItem> items{{&red, {"Chauds"}}, {&g, {}}};
+            const auto bytes = img::grd::exportGradients(items);
+            QVERIFY(bytes);
+            QFile f(path);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(reinterpret_cast<const char*>(bytes->data()), static_cast<qint64>(bytes->size()));
+        }
+        QStringList notes;
+        QVERIFY(store.importFile(path, &notes).isEmpty());
+        const img::GradientGroup& feu = store.groups().back();
+        QCOMPARE(feu.name, std::string("Feu"));
+        QCOMPARE(feu.subgroups.size(), size_t(1));
+        QCOMPARE(feu.subgroups[0].items[0].name, std::string("Braise"));
+        QCOMPARE(feu.items[0].name, std::string("Noir, Blanc 3"));
+        QVERIFY(store.importFile(path).isEmpty());
+        QCOMPARE(store.groups().back().name, std::string("Feu 2"));
+        QVERIFY(!store.importFile(dir.filePath(QStringLiteral("absent.grd"))).isEmpty());
+        // Le panneau montre le sous-groupe avant les dégradés du groupe ; un dégradé choisi active l'export
+        QTreeWidgetItem* top = panel->topLevelItem(panel->topLevelItemCount() - 2);
+        QCOMPARE(top->text(0), QStringLiteral("Feu"));
+        QCOMPARE(top->child(0)->text(0), QStringLiteral("Chauds"));
+        panel->setCurrentItem(top->child(0)->child(0));
+        const auto sel = panel->selectedPreset();
+        QVERIFY(sel && sel->first.name == "Braise" && sel->second == (std::vector<std::string>{"Feu", "Chauds"}));
+        {
+            QMenu menu;
+            w.panelMenuRows(QStringLiteral("gradients"), menu);
+            QVERIFY(menu.findChild<QAction*>(QStringLiteral("gradientsExport"))->isEnabled());
+        }
+        QVERIFY(GradientStore::exportFile(dir.filePath(QStringLiteral("braise.grd")), {*sel}).isEmpty());
+        QFile out(dir.filePath(QStringLiteral("braise.grd")));
+        QVERIFY(out.open(QIODevice::ReadOnly));
+        const QByteArray data = out.readAll();
+        const auto file = img::grd::parseWithFolders(img::grd::View(reinterpret_cast<const uint8_t*>(data.data()), static_cast<size_t>(data.size())));
+        QVERIFY(file && file->gradients.size() == 1 && file->folders[0] == (std::vector<std::string>{"Feu", "Chauds"}));
+        // La bibliothèque est gardée dans les réglages, les dégradés par défaut n'y sont pas écrits
+        QVERIFY(QSettings().contains(QStringLiteral("gradientLibrary")));
+        store.reset();
+        QVERIFY(!QSettings().contains(QStringLiteral("gradientLibrary")));
+        QCOMPARE(panel->topLevelItemCount(), 12);
+    }
+
+    // Menu du panneau Styles : vues, Nouveau groupe…, Charger… et Enregistrer… (.asl), groupes gardés
+    void stylesPanelMenu()
+    {
+        StyleLibrary& lib = StyleLibrary::instance();
+        lib.resetForTests();
+        const size_t builtin = lib.groups().size();
+        MainWindow w;
+        {
+            QMenu menu;
+            w.panelMenuRows(QStringLiteral("styles"), menu);
+            QStringList labels;
+            for (QAction* a : menu.actions()) labels << (a->isSeparator() ? QStringLiteral("-") : a->text());
+            QCOMPARE(labels, (QStringList{QStringLiteral("Vue en grille"), QStringLiteral("Vue en liste"), QStringLiteral("-"), QStringLiteral("Nouveau groupe…"),
+                                          QStringLiteral("Charger…"), QStringLiteral("Enregistrer…")}));
+            QVERIFY(menu.findChild<QAction*>(QStringLiteral("stylesListView"))->isChecked());
+            QVERIFY(menu.findChild<QAction*>(QStringLiteral("stylesSave"))->isEnabled());
+            menu.findChild<QAction*>(QStringLiteral("stylesNewGroup"))->trigger();
+        }
+        QCOMPARE(lib.groups().size(), builtin + 1);
+        QCOMPARE(lib.groups().back().name, std::string("Groupe"));
+        QCOMPARE(lib.newGroup(), int(builtin + 1));
+        QCOMPARE(lib.groups().back().name, std::string("Groupe 1"));
+        QVERIFY(lib.isUser(int(builtin)) && !lib.isUser(0));
+        // Enregistrer puis charger : un groupe au nom du fichier, noms rendus uniques dans la bibliothèque
+        QTemporaryDir dir;
+        const QString path = dir.filePath(QStringLiteral("Mes effets.asl"));
+        const std::vector<img::StylePreset> two{lib.groups()[0].items[0], lib.groups()[0].items[1]};
+        QVERIFY(StyleLibrary::exportFile(path, two).isEmpty());
+        QVERIFY(lib.importFile(path).isEmpty());
+        QCOMPARE(lib.groups().back().name, std::string("Mes effets"));
+        QCOMPARE(lib.groups().back().items.size(), size_t(2));
+        QCOMPARE(lib.groups().back().items[0].name, two[0].name + " 2");
+        // Un second chargement remplace le groupe du même nom
+        const size_t count = lib.groups().size();
+        QVERIFY(lib.importFile(path).isEmpty());
+        QCOMPARE(lib.groups().size(), count);
+        QVERIFY(!lib.importFile(dir.filePath(QStringLiteral("absent.asl"))).isEmpty());
+        // Les groupes de l'utilisateur sont gardés dans les réglages
+        QCOMPARE(QSettings().value(QStringLiteral("styles/groups")).toList().size(), 3);
+        lib.resetForTests();
+        QCOMPARE(lib.groups().size(), builtin);
     }
 
     void gradientPresets()

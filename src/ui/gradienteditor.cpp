@@ -8,16 +8,19 @@
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QDoubleSpinBox>
+#include <QFileDialog>
 #include <QGridLayout>
 #include <QGroupBox>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMenu>
+#include <QMessageBox>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
 #include <QPushButton>
+#include <QRegularExpression>
 #include <QSignalBlocker>
 #include <QToolButton>
 #include <QVBoxLayout>
@@ -342,6 +345,31 @@ void GradientBar::mouseReleaseEvent(QMouseEvent*)
     dragging_ = removing_ = false;
 }
 
+void importGradientsFile(QWidget* parent)
+{
+    const QString path = QFileDialog::getOpenFileName(parent, QObject::tr("Importer des dégradés"), {}, QObject::tr("Dégradés (*.grd)"));
+    if (path.isEmpty()) return;
+    QStringList notes;
+    if (const QString error = GradientStore::instance().importFile(path, &notes); !error.isEmpty())
+        QMessageBox::warning(parent, QObject::tr("Importer des dégradés"), QObject::tr("Les dégradés n'ont pas pu être importés : %1").arg(error));
+    else if (!notes.isEmpty())
+        QMessageBox::information(parent, QObject::tr("Importer des dégradés"), notes.join(QLatin1Char('\n')));
+}
+
+void exportGradientsFile(QWidget* parent, const std::vector<std::pair<img::GradientPreset, std::vector<std::string>>>& items)
+{
+    if (items.empty()) return;
+    // Nom proposé : celui du dégradé, sans les caractères interdits dans un nom de fichier
+    QString stem = QString::fromStdString(items.front().first.name);
+    stem.remove(QRegularExpression(QStringLiteral("[/\\\\:*?\"<>|]")));
+    if (stem.trimmed().isEmpty()) stem = QObject::tr("Dégradés");
+    const QString path = QFileDialog::getSaveFileName(parent, QObject::tr("Exporter les dégradés"), stem.trimmed() + QStringLiteral(".grd"),
+                                                      QObject::tr("Dégradés (*.grd)"));
+    if (path.isEmpty()) return;
+    if (const QString error = GradientStore::exportFile(path, items); !error.isEmpty())
+        QMessageBox::warning(parent, QObject::tr("Exporter les dégradés"), QObject::tr("Les dégradés n'ont pas pu être exportés : %1").arg(error));
+}
+
 std::optional<img::GradientPreset> editGradient(QWidget* parent, const img::GradientPreset& start, const QColor& foreground, const QColor& background,
                                                 img::GradientMethod method, const std::function<void(const img::GradientPreset&)>& live)
 {
@@ -367,7 +395,7 @@ std::optional<img::GradientPreset> editGradient(QWidget* parent, const img::Grad
     name->setObjectName(QStringLiteral("gradientName"));
     nameRow->addWidget(name, 1);
     auto* add = new QPushButton(QObject::tr("Nouveau"));
-    add->setEnabled(false); // pas de dégradés de l'utilisateur
+    add->setObjectName(QStringLiteral("gradientNew"));
     nameRow->addWidget(add);
     left->addLayout(nameRow);
     // Type, Lissage
@@ -449,11 +477,13 @@ std::optional<img::GradientPreset> editGradient(QWidget* parent, const img::Grad
     auto* right = new QVBoxLayout;
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, Qt::Vertical);
     right->addWidget(buttons);
-    for (const QString& n : {QObject::tr("Importer…"), QObject::tr("Exporter…")}) {
-        auto* b = new QPushButton(n);
-        b->setEnabled(false); // pas de fichiers .grd
-        right->addWidget(b);
-    }
+    auto* importButton = new QPushButton(QObject::tr("Importer…"));
+    importButton->setObjectName(QStringLiteral("gradientImport"));
+    auto* exportButton = new QPushButton(QObject::tr("Exporter…"));
+    exportButton->setObjectName(QStringLiteral("gradientExport"));
+    exportButton->setEnabled(false); // le dégradé choisi dans la liste
+    right->addWidget(importButton);
+    right->addWidget(exportButton);
     right->addStretch(1);
     root->addLayout(right);
     QObject::connect(buttons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
@@ -530,6 +560,13 @@ std::optional<img::GradientPreset> editGradient(QWidget* parent, const img::Grad
         }
         bar->setGradient(g);
         showStop();
+    });
+    QObject::connect(picker, &QTreeWidget::currentItemChanged, &dlg, [=] { exportButton->setEnabled(picker->selectedPreset().has_value()); });
+    // Nouveau : le dégradé de l'éditeur entre dans la bibliothèque sous le nom donné
+    QObject::connect(add, &QPushButton::clicked, &dlg, [=] { name->setText(GradientStore::instance().add(current(), name->text())); });
+    QObject::connect(importButton, &QPushButton::clicked, &dlg, [&dlg] { importGradientsFile(&dlg); });
+    QObject::connect(exportButton, &QPushButton::clicked, &dlg, [=, &dlg] {
+        if (const auto sel = picker->selectedPreset()) exportGradientsFile(&dlg, {*sel});
     });
     showStop();
     if (dlg.exec() != QDialog::Accepted) return std::nullopt;
