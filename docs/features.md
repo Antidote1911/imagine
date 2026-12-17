@@ -32,7 +32,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Tool letters can be changed and are shared within a group; toolbars are saved and loaded (`.tbr`)
 - Preferences: transparency checkerboard colours and size, colour around the image for each screen mode, documents opened
   as tabs or as floating windows; Guides, Grid & Slices › Path (Path Options and width, shared with the path tools' gear)
-  and Controls (Control Color)
+  and Controls (Control Color); Search Preferences field (pages filtered, suggested settings, Prev and Next with Alt+P
+  and Alt+N)
 
 ## Documents, view and navigation
 

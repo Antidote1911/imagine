@@ -96,6 +96,7 @@
 #include <QIcon>
 #include <QAction>
 #include <QApplication>
+#include <QCompleter>
 #include <QClipboard>
 #include <QDialog>
 
@@ -14652,6 +14653,49 @@ private slots:
         QCOMPARE(hover.hoverLineColor, QColor(0xff, 0x4a, 0x4a));
         QCOMPARE(hover.hoverPanelColor, QColor(0xff, 0xff, 0x4a));
         QCOMPARE(hover.hoverLineWidth, 3.0);
+        // Rechercher dans les préférences (PhotoCraft #18242 à #18246) : le focus à l'ouverture, les pages filtrées,
+        // « voir tous les résultats » puis au plus sept réglages ; un choix montre la page et garde le texte ;
+        // Suivant (Alt+N) efface la recherche
+        Preferences searched;
+        QTimer::singleShot(0, this, [] {
+            auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dlg);
+            auto* search = dlg->findChild<QLineEdit*>(QStringLiteral("prefsSearch"));
+            auto* list = dlg->findChild<QListWidget*>();
+            auto* completer = dlg->findChild<QCompleter*>(QStringLiteral("prefsSearchSuggestions"));
+            QVERIFY(search && list && completer);
+            QTRY_VERIFY(search->hasFocus());
+            QCOMPARE(list->currentRow(), 0);
+            QTest::keyClicks(search, QStringLiteral("subdiv"));
+            QAbstractItemModel* m = completer->model();
+            QCOMPARE(m->rowCount(), 2);
+            QCOMPARE(m->index(0, 0).data().toString(), QStringLiteral("subdiv - voir tous les résultats"));
+            QCOMPARE(m->index(1, 0).data().toString(), QStringLiteral("Subdivisions"));
+            int shown = 0;
+            for (int k = 0; k < list->count(); ++k) shown += !list->item(k)->isHidden();
+            QCOMPARE(shown, 1);
+            emit completer->activated(m->index(1, 0));
+            QCOMPARE(list->currentItem()->text(), QStringLiteral("Repères, grille et tranches"));
+            QCOMPARE(search->text(), QStringLiteral("subdiv"));
+            // Au plus sept réglages, ceux qui commencent par le texte d'abord
+            search->clear();
+            QTest::keyClicks(search, QStringLiteral("a"));
+            QCOMPARE(m->rowCount(), 8);
+            // Aucun résultat : la ligne le dit, la choisir ne change rien
+            search->clear();
+            QTest::keyClicks(search, QStringLiteral("zzqx"));
+            QCOMPARE(m->rowCount(), 1);
+            QVERIFY(m->index(0, 0).data().toString().startsWith(QStringLiteral("Aucun résultat")));
+            const int row = list->currentRow();
+            emit completer->activated(m->index(0, 0));
+            QCOMPARE(list->currentRow(), row);
+            // Suivant efface la recherche et rend toutes les pages
+            QTest::keyClick(dlg, Qt::Key_N, Qt::AltModifier);
+            QVERIFY(search->text().isEmpty());
+            for (int k = 0; k < list->count(); ++k) QVERIFY(!list->item(k)->isHidden());
+            dlg->reject();
+        });
+        QVERIFY(!askPreferences(nullptr, searched, 0));
     }
 
     void batchProcessing()

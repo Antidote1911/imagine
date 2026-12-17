@@ -35,7 +35,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Lettres des outils modifiables et partagées dans un groupe ; barres d'outils enregistrées et relues (`.tbr`)
 - Préférences : couleurs et taille du damier de transparence, couleur autour de l'image pour chaque mode d'écran, ouverture
   des documents en onglets ou en fenêtres flottantes ; Repères, grille et tranches › Tracé (Options de tracé et largeur,
-  partagées avec l'engrenage des outils de tracé) et Commandes (Couleur des commandes)
+  partagées avec l'engrenage des outils de tracé) et Commandes (Couleur des commandes) ; champ Rechercher dans les
+  préférences (pages filtrées, réglages proposés, Précédent et Suivant par Alt+P et Alt+N)
 
 ## Documents, affichage et navigation
 
