@@ -39,20 +39,27 @@ struct CharStyle {
         // panneau Caractère, Alignement vertical standard des caractères romains ; PhotoCraft #16375). Rangé ici pour
         // suivre les mêmes chemins (plages, styles, presse-papiers) ; une version antérieure l'ignore.
         RotateRoman = 8192,
+        Jalt = 16384, // Variantes de justification (PhotoCraft #18313)
+        // Texte en japonais seulement (PhotoCraft #18310, #18312) : Kana (hkna), Italiques romains (ital) et une des trois
+        // formes japonaises (jp78, expt, trad)
+        Hkna = 1u << 15, Ital = 1u << 16, Jp78 = 1u << 17, Expt = 1u << 18, Trad = 1u << 19,
+        JapaneseForms = Jp78 | Expt | Trad,
     };
     uint32_t openType = Liga;
     uint32_t stylisticSets = 0; // bit n-1 : jeu stylistique n (ss01…ss20)
     std::string charStyle;      // style du panneau Styles de caractères (vide : Aucun)
+    std::string language;       // langue (étiquette BCP 47 : « fr », « en-US », « ja »…) ; vide : non choisie
 
     bool has(Style s) const { return styles & s; }
     bool hasFeature(OpenType f) const { return openType & f; }
+    bool japanese() const; // langue japonaise (« ja », « ja-JP »…)
     bool operator==(const CharStyle&) const = default;
 };
 
 // Des réglages de caractère à poser sur une plage : seuls les champs choisis changent, les autres gardent leur valeur
 // propre à chaque caractère
 struct CharPatch {
-    enum Field : uint32_t { Family = 1, FontStyle = 2, Size = 4, Color = 8, Leading = 16, Tracking = 32, Kern = 64, HScale = 128, VScale = 256, Shift = 512, Sheet = 1024 };
+    enum Field : uint32_t { Family = 1, FontStyle = 2, Size = 4, Color = 8, Leading = 16, Tracking = 32, Kern = 64, HScale = 128, VScale = 256, Shift = 512, Sheet = 1024, Language = 2048 };
     uint32_t fields = 0;
     uint8_t styles = 0;         // bits de CharStyle::styles à prendre dans value
     uint32_t openType = 0, stylisticSets = 0;

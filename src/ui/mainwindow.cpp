@@ -208,8 +208,13 @@ constexpr std::pair<const char*, uint32_t> kOpenTypeToggles[] = {
     {"type.openType.standardLigatures", OT::Liga},  {"type.openType.contextualAlternates", OT::Calt}, {"type.openType.discretionaryLigatures", OT::Dlig},
     {"type.openType.swash", OT::Swsh},              {"type.openType.oldstyle", OT::Onum},             {"type.openType.stylisticAlternates", OT::Salt},
     {"type.openType.titlingAlternates", OT::Titl},  {"type.openType.ornaments", OT::Ornm},            {"type.openType.ordinals", OT::Ordn},
-    {"type.openType.fractions", OT::Frac},
+    {"type.openType.fractions", OT::Frac},          {"type.openType.justificationAlternates", OT::Jalt},
 };
+// Lignes du japonais : Kana et Italiques romains, puis les trois formes japonaises (une au plus)
+constexpr std::tuple<const char*, uint32_t, const char*> kJapaneseToggles[] = {{"type.openType.kana", OT::Hkna, "hkna"},
+                                                                                {"type.openType.romanItalics", OT::Ital, "ital"}};
+constexpr std::tuple<const char*, uint32_t, const char*> kJapaneseForms[] = {
+    {"type.openType.japanese78", OT::Jp78, "jp78"}, {"type.openType.japaneseExpert", OT::Expt, "expt"}, {"type.openType.japaneseTraditional", OT::Trad, "trad"}};
 constexpr uint32_t kNumeralMask = OT::Lnum | OT::Onum | OT::Pnum | OT::Tnum;
 constexpr const char* kNumeralIds[9] = {"type.openType.numerals.default",          "type.openType.numerals.lining",
                                         "type.openType.numerals.oldstyle",         "type.openType.numerals.proportional",
@@ -1577,18 +1582,31 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
 
         {QStringLiteral("view.snapTo.all"), {[this] { setSnapTargets(true); }}},
         {QStringLiteral("view.snapTo.none"), {[this] { setSnapTargets(false); }}},
+        {QStringLiteral("view.show.patternPreviewTileBounds"), {[this] {
+             // Le cadre du document parmi les copies de l'Aperçu du motif ; l'afficher rallume les Extras (PhotoCraft)
+             Session* s = currentSession();
+             if (!s || !patternPreview_) return;
+             const bool on = s->property("tileBoundsHidden").toBool();
+             s->setProperty("tileBoundsHidden", !on);
+             if (on) commands_[QStringLiteral("view.extras")]->setChecked(true);
+             applyExtras();
+         }}},
         {QStringLiteral("view.show.all"), {[this] {
              // Afficher › Tout : tous les extras affichés
+             if (Session* s = currentSession()) s->setProperty("tileBoundsHidden", false);
              for (const char* id : {"view.show.grid", "view.show.guides", "view.show.canvasGuides", "view.show.artboardGuides", "view.show.count",
                                     "view.show.slices",
                                     "view.show.notes", "view.show.targetPath", "view.show.artboardNames"})
                  commands_[QLatin1String(id)]->setChecked(true);
+             applyExtras();
          }}},
         {QStringLiteral("view.show.none"), {[this] {
              // Afficher › Aucun : tous les extras masqués, grille et repères compris (PhotoCraft #18527)
+             if (Session* s = currentSession()) s->setProperty("tileBoundsHidden", true);
              for (const MenuEntry& m : kMenus)
                  if (QLatin1String(m.pathEn).endsWith(QLatin1String("View/Show")))
                      if (QAction* a = commands_.value(QLatin1String(m.id)); a && a->isCheckable()) a->setChecked(false);
+             applyExtras();
          }}},
         {QStringLiteral("view.show.showExtrasOptions"), {[this] {
              // Les extras que montre Affichage › Extras (liste de PhotoCraft) ; ceux pas encore faits restent grisés
@@ -2802,6 +2820,21 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
         h.insert(QLatin1String(id), {[this, bit] {
                      const bool on = !(tools_.text.openType & bit);
                      changeTextFeatures([bit, on](img::TextContent& t) { t.openType = on ? t.openType | bit : t.openType & ~bit; });
+                 }});
+    // Kana et Italiques romains : dans le texte japonais seulement ; le sens suit sa première plage visée (PhotoCraft)
+    for (const auto& [id, bit, tag] : kJapaneseToggles)
+        h.insert(QLatin1String(id), {[this, bit, tag] {
+                     if (!japaneseFeatureOffered(tag)) return;
+                     const bool on = !japaneseFeature(bit).value_or(false);
+                     tools_.textShown.openType = on ? tools_.textShown.openType & ~bit : tools_.textShown.openType | bit; // toujours un changement
+                     changeTextFeatures([bit, on](img::TextContent& t) { t.openType = on ? t.openType | bit : t.openType & ~bit; });
+                 }});
+    // Formes japonaises : une au plus ; choisir celle en place revient à la forme par défaut
+    for (const auto& [id, bit, tag] : kJapaneseForms)
+        h.insert(QLatin1String(id), {[this, bit] {
+                     const uint32_t form = (tools_.text.openType & OT::JapaneseForms) == bit ? 0 : bit;
+                     tools_.textShown.openType = (tools_.textShown.openType & ~OT::JapaneseForms) | (~form & OT::JapaneseForms);
+                     changeTextFeatures([form](img::TextContent& t) { t.openType = (t.openType & ~OT::JapaneseForms) | form; });
                  }});
     for (int i = 0; i < 9; ++i)
         h.insert(QLatin1String(kNumeralIds[i]), {[this, bits = kNumeralBits[i]] {
@@ -4185,6 +4218,8 @@ void MainWindow::applyExtras()
     e.layerEdges = viewExtras_.layerEdges && extrasOn_;
     e.artboardNames = viewExtras_.artboardNames && extrasOn_;
     for (CanvasWidget* c : findChildren<CanvasWidget*>()) {
+        // Limites des carreaux : un choix par document (PhotoCraft), retenu par sa session
+        e.tileBounds = extrasOn_ && !c->session()->property("tileBoundsHidden").toBool();
         c->setExtras(e);
         c->setShowSlices(showSlices_ && extrasOn_);
         c->setShowNotes(showNotes_ && extrasOn_);
@@ -4405,6 +4440,51 @@ void MainWindow::changeTextFeatures(const std::function<void(img::TextContent&)>
 {
     change(tools_.text);
     applyTextOptions(tr("Modifier la fonction OpenType"));
+}
+
+std::vector<std::tuple<const img::TextContent*, size_t, size_t>> MainWindow::openTypeTargets() const
+{
+    std::vector<std::tuple<const img::TextContent*, size_t, size_t>> out;
+    const CanvasWidget* c = currentCanvas();
+    if (!c) return out;
+    if (const img::TextContent* t = c->editedContent()) {
+        // La sélection ; sans sélection, tout le texte
+        auto [a, b] = c->editedRange();
+        if (a >= b) a = 0, b = t->text.size();
+        out.emplace_back(t, a, b);
+        return out;
+    }
+    // Sans saisie : le calque actif et les calques de texte choisis, tout leur texte
+    const img::Document& doc = c->session()->doc();
+    const std::vector<int> chosen = doc.selectedLayers();
+    for (int i = 0; i < doc.layerCount(); ++i)
+        if (const img::TextContent* t = doc.layer(i).text.get(); t && (i == doc.activeOrNone() || std::find(chosen.begin(), chosen.end(), i) != chosen.end()))
+            out.emplace_back(t, 0, t->text.size());
+    return out;
+}
+
+std::optional<bool> MainWindow::japaneseFeature(uint32_t bit) const
+{
+    for (const auto& [t, a, b] : openTypeTargets()) {
+        const std::vector<img::CharRun> runs = t->charRuns();
+        for (size_t k = 0; k < runs.size(); ++k) {
+            const size_t end = k + 1 < runs.size() ? runs[k + 1].start : t->text.size();
+            if (runs[k].start < std::max(b, a + 1) && end > a && runs[k].style.japanese()) return (runs[k].style.openType & bit) != 0;
+        }
+    }
+    return std::nullopt;
+}
+
+bool MainWindow::japaneseFeatureOffered(const char* tag) const
+{
+    for (const auto& [t, a, b] : openTypeTargets()) {
+        const std::vector<img::CharRun> runs = t->charRuns();
+        for (size_t k = 0; k < runs.size(); ++k) {
+            const size_t end = k + 1 < runs.size() ? runs[k + 1].start : t->text.size();
+            if (runs[k].start < std::max(b, a + 1) && end > a && runs[k].style.japanese() && fontHasFeature(runs[k].style, tag)) return true;
+        }
+    }
+    return false;
 }
 
 QStringList MainWindow::missingFonts(const Session* s)
@@ -9255,6 +9335,11 @@ void MainWindow::updateActions()
             QAction* pattern = commands_[QStringLiteral("view.patternPreview")];
             pattern->setCheckable(true);
             pattern->setChecked(patternPreview_);
+            // Limites des carreaux : rien à montrer sans l'Aperçu du motif ; cochée par document (PhotoCraft)
+            QAction* tiles = commands_[QStringLiteral("view.show.patternPreviewTileBounds")];
+            tiles->setCheckable(true);
+            tiles->setEnabled(s && patternPreview_);
+            tiles->setChecked(s && !s->property("tileBoundsHidden").toBool());
             QAction* pixelArt = commands_[QStringLiteral("view.pixelArtPreview")];
             pixelArt->setCheckable(true);
             pixelArt->setChecked(pixelArtPreview_);
@@ -9274,7 +9359,8 @@ void MainWindow::updateActions()
                 QAction* a = commands_[QLatin1String(id)];
                 a->setCheckable(true);
                 a->setEnabled(ot);
-                a->setChecked(ot && (ot->openType & bit));
+                // Variantes de justification : toujours décochée, comme dans la référence (PhotoCraft #18313)
+                a->setChecked(ot && (ot->openType & bit) && bit != OT::Jalt);
             }
             for (int i = 0; i < 9; ++i) {
                 QAction* a = commands_[QLatin1String(kNumeralIds[i])];
@@ -9282,8 +9368,22 @@ void MainWindow::updateActions()
                 a->setEnabled(ot);
                 a->setChecked(ot && (ot->openType & kNumeralMask) == kNumeralBits[i]);
             }
+            // Kana et Italiques romains : un texte japonais visé dont la police a la fonction ; formes japonaises : le style
+            // où se lit le menu est en japonais et sa police a la forme (PhotoCraft #18312)
+            for (const auto& [id, bit, tag] : kJapaneseToggles) {
+                QAction* a = commands_[QLatin1String(id)];
+                a->setCheckable(true);
+                a->setEnabled(ot && japaneseFeatureOffered(tag));
+                a->setChecked(ot && japaneseFeature(bit).value_or(false));
+            }
+            for (const auto& [id, bit, tag] : kJapaneseForms) {
+                QAction* a = commands_[QLatin1String(id)];
+                a->setCheckable(true);
+                a->setEnabled(ot && ot->japanese() && fontHasFeature(*ot, tag));
+                a->setChecked(ot && (ot->openType & OT::JapaneseForms) == bit);
+            }
             // Métrique proportionnelle : toujours cochée et grisée, le texte est toujours composé en proportionnel
-            // (PhotoCraft #18312) ; Variantes de justification : toujours décochée et grisée (#18313)
+            // (PhotoCraft #18312)
             QAction* proportional = commands_[QStringLiteral("type.openType.proportionalMetrics")];
             proportional->setCheckable(true);
             proportional->setChecked(true);

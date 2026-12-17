@@ -9,6 +9,7 @@
 #include "core/geometry.h"
 
 #include <QPainter>
+#include <QPainterPath>
 
 #include <cmath>
 
@@ -317,6 +318,30 @@ void CanvasWidget::paintLayerEdges(QPainter& p)
     p.setPen(QPen(QColor(0, 120, 255), 1));
     p.setBrush(Qt::NoBrush);
     p.drawRect(QRectF(fromDoc(QPointF(r.x, r.y)), fromDoc(QPointF(r.x + r.w, r.y + r.h))).adjusted(0.5, 0.5, -0.5, -0.5));
+    p.restore();
+}
+
+void CanvasWidget::paintTileBounds(QPainter& p)
+{
+    // Aperçu du motif : un cadre plein d'un pixel d'écran autour du document lui-même, pas de ses copies ; ses côtés
+    // gauche et haut sur la première colonne et la première ligne, droit et bas sur le premier pixel au-delà (PhotoCraft)
+    if (!patternPreview_ || !extras_.tileBounds) return;
+    const img::Document& doc = session_->doc();
+    const double px = 1 / devicePixelRatioF();
+    QPointF a = fromDoc(QPointF(0, 0)), c = fromDoc(QPointF(doc.width(), doc.height()));
+    if (!viewTransformed()) {
+        const auto snap = [px](QPointF q) { return QPointF(std::round(q.x() / px) * px, std::round(q.y() / px) * px); };
+        // Un document plus petit qu'un pixel d'écran garde ses propres bords
+        if (const QPointF sa = snap(a), sc = snap(c); sa.x() != sc.x() && sa.y() != sc.y()) a = sa, c = sc;
+    }
+    if (c.x() <= a.x() || c.y() <= a.y()) return;
+    QPainterPath ring;
+    ring.setFillRule(Qt::OddEvenFill);
+    ring.addRect(QRectF(a, c + QPointF(px, px)));
+    ring.addRect(QRectF(a + QPointF(px, px), c));
+    p.save();
+    p.setRenderHint(QPainter::Antialiasing, false);
+    p.fillPath(ring, QColor(64, 160, 255));
     p.restore();
 }
 

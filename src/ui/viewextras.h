@@ -13,5 +13,6 @@ struct ViewExtras {
     bool artboardNames = true;
     // Repères de la zone de travail et repères de plan de travail (ceux qui tombent dans un plan, règle de PhotoCraft)
     bool canvasGuides = true, artboardGuides = true; // Noms des plans de travail
+    bool tileBounds = true; // Limites des carreaux de l'aperçu du motif (du document de la vue, Extras compris)
     Preferences prefs;
 };

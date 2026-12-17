@@ -2,6 +2,7 @@
 
 #include "core/layer.h"
 #include "core/shapes.h"
+#include "i18n.h"
 
 #include <cmath>
 
@@ -527,6 +528,8 @@ img::TextContent ToolState::startText()
         t.style = "Regular";
     }
     t.size = 50;
+    // La langue de l'interface (PhotoCraft : « en » donne l'anglais des États-Unis)
+    t.language = i18n::english() ? "en-US" : "fr";
     return t;
 }
 

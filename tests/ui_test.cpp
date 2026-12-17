@@ -5727,10 +5727,10 @@ private slots:
         QAction* liga = w.command(QStringLiteral("type.openType.standardLigatures"));
         QApplication::processEvents();
         QVERIFY(liga->isEnabled() && liga->isChecked());
-        // Métrique proportionnelle cochée et grisée ; Variantes de justification, Kana et les formes japonaises grisées (PhotoCraft)
+        // Métrique proportionnelle cochée et grisée ; Kana et les formes japonaises grisées sans texte japonais (PhotoCraft)
         QAction* proportional = w.command(QStringLiteral("type.openType.proportionalMetrics"));
         QVERIFY(proportional->isChecked() && !proportional->isEnabled());
-        for (const char* id : {"type.openType.justificationAlternates", "type.openType.kana", "type.openType.romanItalics", "type.openType.japanese78"})
+        for (const char* id : {"type.openType.kana", "type.openType.romanItalics", "type.openType.japanese78"})
             QVERIFY2(!w.command(QLatin1String(id))->isEnabled() && !w.command(QLatin1String(id))->isChecked(), id);
         const int states = s->history().count();
         liga->trigger();
@@ -5757,6 +5757,59 @@ private slots:
         QVERIFY(s->doc().layer(layer).text->hasFeature(img::TextContent::Frac));
         QApplication::processEvents();
         QVERIFY(w.command(QStringLiteral("type.openType.fractions"))->isChecked());
+        // Variantes de justification : active et bascule jalt, mais toujours décochée (PhotoCraft #18313)
+        QAction* jalt = w.command(QStringLiteral("type.openType.justificationAlternates"));
+        QVERIFY(jalt->isEnabled());
+        jalt->trigger();
+        QVERIFY(s->doc().layer(layer).text->hasFeature(img::TextContent::Jalt));
+        QApplication::processEvents();
+        QVERIFY(!jalt->isChecked());
+        jalt->trigger();
+        QVERIFY(!s->doc().layer(layer).text->hasFeature(img::TextContent::Jalt));
+        // Langue du panneau Caractère (59 langues de PhotoCraft) : le japonais sur une police latine laisse Kana et les formes
+        // japonaises grisés
+        QComboBox* language = panel->languageBox();
+        QCOMPARE(language->count(), 59);
+        QVERIFY(language->isEnabled());
+        language->setCurrentIndex(language->findData(QStringLiteral("ja")));
+        emit language->activated(language->currentIndex());
+        QCOMPARE(s->doc().layer(layer).text->language, std::string("ja"));
+        QApplication::processEvents();
+        QCOMPARE(language->currentData().toString(), QStringLiteral("ja"));
+        for (const char* id : {"type.openType.kana", "type.openType.japanese78"}) QVERIFY2(!w.command(QLatin1String(id))->isEnabled(), id);
+        // Une police japonaise (Noto Sans CJK JP, si elle est installée) : chaque ligne suit les fonctions de la police ; une
+        // forme japonaise remplace l'autre et revient à la forme par défaut ; Kana bascule hkna
+        img::CharStyle cjk;
+        cjk.family = "Noto Sans CJK JP";
+        if (QFontDatabase::hasFamily(QStringLiteral("Noto Sans CJK JP")) && fontHasFeature(cjk, "jp78")) {
+            img::TextContent jp = *s->doc().layer(layer).text;
+            jp.family = cjk.family;
+            jp.style.clear();
+            s->setLayerText(layer, jp);
+            s->commitText(QStringLiteral("Police"));
+            QApplication::processEvents();
+            QAction* jp78 = w.command(QStringLiteral("type.openType.japanese78"));
+            QAction* expert = w.command(QStringLiteral("type.openType.japaneseExpert"));
+            QAction* kana = w.command(QStringLiteral("type.openType.kana"));
+            QTRY_VERIFY(jp78->isEnabled());
+            QCOMPARE(expert->isEnabled(), fontHasFeature(cjk, "expt"));
+            QCOMPARE(kana->isEnabled(), fontHasFeature(cjk, "hkna"));
+            jp78->trigger();
+            QCOMPARE(s->doc().layer(layer).text->openType & img::TextContent::JapaneseForms, uint32_t(img::TextContent::Jp78));
+            QApplication::processEvents();
+            QVERIFY(jp78->isChecked() && !expert->isChecked());
+            jp78->trigger();
+            QCOMPARE(s->doc().layer(layer).text->openType & img::TextContent::JapaneseForms, 0u);
+            if (kana->isEnabled()) {
+                kana->trigger();
+                QVERIFY(s->doc().layer(layer).text->hasFeature(img::TextContent::Hkna));
+            }
+        }
+        // Une autre langue : Kana grisé
+        language->setCurrentIndex(language->findData(QStringLiteral("fr")));
+        emit language->activated(language->currentIndex());
+        QApplication::processEvents();
+        QVERIFY(!w.command(QStringLiteral("type.openType.kana"))->isEnabled());
         // Sans calque de texte, le menu est grisé
         s->setActiveLayer(0);
         QApplication::processEvents();
@@ -9018,6 +9071,25 @@ private slots:
         QVERIFY(pattern->isChecked());
         QCOMPARE(colourAt({105, 5}), QColor(255, 0, 0)); // la copie de droite montre le coin rouge
         QCOMPARE(colourAt({5, 65}), QColor(255, 0, 0));  // et celle du dessous
+        // Limites des carreaux : le cadre bleu d'un pixel d'écran sur la première colonne du document, par document ;
+        // Afficher › Aucun et Tout le masquent et le montrent (PhotoCraft)
+        QAction* tiles = w.command(QStringLiteral("view.show.patternPreviewTileBounds"));
+        QVERIFY(tiles->isEnabled() && tiles->isChecked());
+        const QColor tileBlue(64, 160, 255);
+        QCOMPARE(colourAt({0, 30}), tileBlue);
+        QVERIFY(colourAt({50, 30}) != tileBlue);
+        tiles->trigger();
+        QVERIFY(!tiles->isChecked());
+        QVERIFY(colourAt({0, 30}) != tileBlue);
+        w.command(QStringLiteral("view.show.all"))->trigger();
+        QApplication::processEvents();
+        QVERIFY(tiles->isChecked());
+        QCOMPARE(colourAt({0, 30}), tileBlue);
+        w.command(QStringLiteral("view.show.none"))->trigger();
+        QApplication::processEvents();
+        QVERIFY(!tiles->isChecked());
+        tiles->trigger();
+        QVERIFY(tiles->isChecked() && w.command(QStringLiteral("view.extras"))->isChecked());
         // Un déplacement fait revenir les pixels par le bord opposé ; le calque garde sa position
         QVERIFY(s->wrapMoves());
         s->moveActiveLayerBy(-5, 0);
@@ -9027,8 +9099,12 @@ private slots:
         // Un nouveau document hérite du réglage ; le décocher arrête la répétition
         CanvasWidget* other = w.newDocument(40, 40, true);
         QVERIFY(other->patternPreview() && other->session()->wrapMoves());
+        QApplication::processEvents();
+        QVERIFY(tiles->isChecked()); // le choix d'un document neuf
         pattern->trigger();
         QVERIFY(!other->patternPreview() && !canvas->patternPreview() && !s->wrapMoves());
+        QApplication::processEvents();
+        QVERIFY(!tiles->isEnabled()); // rien à montrer sans l'Aperçu du motif
     }
 
     void pixelArtPreview()
