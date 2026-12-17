@@ -335,7 +335,9 @@ public:
     bool settlePerspectiveCrop(const QString& question);
 private:
     std::vector<QToolButton*> adjustmentButtons_;
-    void updateInfo(); // panneau Infos : tout sauf le pointeur
+    void updateInfo();
+    void updateInfoMeasure(); // angle et distances de l'outil Règle dans le panneau Informations
+    bool infoMeasured_ = false; // panneau Infos : tout sauf le pointeur
     void updateInfoPointer(std::optional<QPointF> docPos);
     bool closeTab(int index); // false si l'utilisateur annule
     bool closeAll();

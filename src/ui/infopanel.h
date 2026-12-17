@@ -29,6 +29,15 @@ public:
     // Pointeur : couleur lue et position dans le document (vides hors de l'image)
     void setPointer(const Sample& s);
     void setSelectionSize(std::optional<QSizeF> size);
+    // Mesure de l'outil Règle (PhotoCraft #11991) : angle et distance (un rapporteur : angle et les deux distances),
+    // et le point et la taille que X/Y et L/H montrent à la place du pointeur et de la sélection. Pixels du document
+    struct Measure {
+        double angle = 0;
+        std::vector<double> lengths;      // une, ou deux pour un rapporteur
+        QPointF point;                    // début de la règle, ou bout du second bras d'un rapporteur
+        std::optional<QSizeF> size;       // fin moins début (signée, y vers le bas) ; pas pour un rapporteur
+    };
+    void setMeasure(const std::optional<Measure>& m);
     // Unité des positions et des tailles (celle des règles), pour un document de cette taille et cette résolution
     void setUnit(int unit, QSizeF document, double dpi);
     // Taille du document aplati et avec ses calques, en octets ; vide sans document
@@ -77,6 +86,9 @@ private:
     QSizeF document_{1, 1};
     double dpi_ = 72;
     QLabel *x_, *yPos_, *w_, *h_, *doc_, *color_;
+    QWidget* measure_ = nullptr;
+    QLabel *angle_ = nullptr, *length1_ = nullptr, *length2_ = nullptr, *length2Name_ = nullptr, *length1Name_ = nullptr;
+    std::optional<Measure> measured_;
     QGridLayout* readouts_[2] = {};
     int modes_[2] = {0, 6};
     int depth_ = Bits8;

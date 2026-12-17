@@ -80,7 +80,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   Échantillonnage de couleur (dix points au plus, gardés avec le document) ; chaque lecture et chaque point a son
   mode (couleurs réelles, niveaux de gris, RVB, Web, TSL, CMJN, Lab, total d'encre, opacité)
 - Panneau Histogramme : couches, source, statistiques, niveau sous le pointeur
-- Règle : ligne de mesure et rapporteur (Alt), gardés avec le document, valeurs dans la barre d'options (en pixels ou dans les unités de
+- Règle : ligne de mesure et rapporteur (Alt), gardés avec le document, valeurs dans la barre d'options et le panneau Informations (angle, longueurs ; en pixels ou dans les unités de
   l'échelle de mesure), « Redresser le calque » (Alt : sans recadrer)
 - Image › Analyse (règles de PhotoCraft) : Définir l'échelle de mesure, Sélectionner des points de données,
   Enregistrer les mesures (sélection : surface, périmètre, circularité, valeurs de gris par élément 8-connexe ;
