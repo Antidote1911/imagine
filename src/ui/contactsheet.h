@@ -21,12 +21,16 @@ struct ContactSheetSettings {
     QString folder;
     QStringList files;
     bool subfolders = true, groupByFolder = false;
-    int units = 0;                // 0 : pouces, 1 : cm, 2 : mm, 3 : pixels
-    double width = 8, height = 10, resolution = 300;
-    bool flatten = false;
+    // Valeurs par défaut de PhotoCraft (#13685) : 8 × 10 pouces à 300 ppp, montrés en cm et en pixels/cm, aplatie
+    int units = 1;                // 0 : pouces, 1 : cm, 2 : mm (fichiers seulement), 3 : pixels
+    double width = 20.32, height = 25.4, resolution = 300; // résolution en pixels/pouce
+    bool resolutionPerCm = true;  // résolution montrée en pixels/cm
+    int mode = 1;                 // 0 : niveaux de gris, 1 : RVB, 2 : CMJN, 3 : Lab
+    int depth = 8;                // 8 ou 16 bits par couche
+    bool flatten = true;
     bool acrossFirst = true, autoSpacing = true;
     int columns = 5, rows = 6;
-    double vertical = 0.014, horizontal = 0.014; // dans l'unité choisie, sans espacement automatique
+    double vertical = 0.03556, horizontal = 0.03556; // dans l'unité choisie, sans espacement automatique
     bool rotate = false;
     bool caption = true;
     QString font, fontStyle;      // style vide : Regular, sinon le premier de la police
