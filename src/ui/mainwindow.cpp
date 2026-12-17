@@ -9488,9 +9488,38 @@ void MainWindow::closeEvent(QCloseEvent* e)
     e->accept();
 }
 
+Session* MainWindow::layerDropTarget(QPoint pos) const
+{
+    CanvasWidget* active = currentCanvas();
+    if (!active) return nullptr;
+    Session* target = nullptr;
+    for (QWidget* w = childAt(pos); w && !target; w = w->parentWidget()) {
+        if (auto* c = qobject_cast<CanvasWidget*>(w)) target = c->session();
+        else if (auto* bar = qobject_cast<QTabBar*>(w); bar && bar == tabs_->tabBar())
+            if (const int k = bar->tabAt(bar->mapFrom(this, pos)); k >= 0)
+                if (CanvasWidget* c = canvasAt(k)) target = c->session();
+    }
+    return target && target != active->session() ? target : nullptr;
+}
+
 void MainWindow::dragEnterEvent(QDragEnterEvent* e)
 {
     if (e->mimeData()->hasUrls()) e->acceptProposedAction();
+    else if (e->mimeData()->hasFormat(QLatin1String(LayersPanel::kLayersMime))) e->accept(); // la place compte : dragMoveEvent
+}
+
+void MainWindow::dragMoveEvent(QDragMoveEvent* e)
+{
+    if (e->mimeData()->hasUrls()) {
+        e->acceptProposedAction();
+        return;
+    }
+    if (!e->mimeData()->hasFormat(QLatin1String(LayersPanel::kLayersMime)) || !layerDropTarget(e->position().toPoint())) {
+        e->ignore();
+        return;
+    }
+    e->setDropAction(Qt::CopyAction); // les calques restent dans leur document
+    e->accept();
 }
 
 QStringList MainWindow::inNameOrder(QStringList files)
@@ -9504,6 +9533,21 @@ QStringList MainWindow::inNameOrder(QStringList files)
 
 void MainWindow::dropEvent(QDropEvent* e)
 {
+    if (e->mimeData()->hasFormat(QLatin1String(LayersPanel::kLayersMime))) {
+        Session* target = layerDropTarget(e->position().toPoint());
+        CanvasWidget* from = currentCanvas();
+        if (!target || !from) return;
+        e->setDropAction(Qt::CopyAction);
+        e->accept();
+        const QPointer<Session> keep = target, source = from->session();
+        // Après le glisser : la copie active l'autre document (comme Dupliquer vers un document)
+        QTimer::singleShot(0, this, [this, keep, source] {
+            if (!keep || !source || !keep->receiveLayers(source->doc(), {})) return;
+            for (int k = 0; k < tabs_->count(); ++k)
+                if (auto* c = canvasAt(k); c && c->session() == keep) tabs_->setCurrentIndex(k);
+        });
+        return;
+    }
     QStringList files;
     for (const QUrl& url : e->mimeData()->urls())
         if (url.isLocalFile()) files << url.toLocalFile();

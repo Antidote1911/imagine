@@ -16,6 +16,7 @@
 #include <QBoxLayout>
 #include <QComboBox>
 #include <QGuiApplication>
+#include <QMimeData>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
@@ -724,7 +725,17 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
     head->addLayout(lockRow);
     root->addWidget(header_);
 
-    list_ = new QListWidget;
+    // Un glisser de lignes de calques porte aussi kLayersMime : la fenêtre principale le reçoit sur un autre document
+    class LayerList : public QListWidget {
+    protected:
+        QMimeData* mimeData(const QList<QListWidgetItem*>& items) const override
+        {
+            QMimeData* m = QListWidget::mimeData(items);
+            if (m) m->setData(QLatin1String(LayersPanel::kLayersMime), {});
+            return m;
+        }
+    };
+    list_ = new LayerList;
     // Les actions des vignettes passent après le changement de calque actif que le clic provoque
     list_->setItemDelegate(new LayerDelegate(list_, [this](int row, Click what) {
         QTimer::singleShot(0, this, [this, row, what] { clicked(row, what); });

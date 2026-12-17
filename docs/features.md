@@ -90,7 +90,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   keeps what falls outside the document (Move tool)
 - Locked "Background" layer as in Photoshop (opaque, always at the bottom; becomes a layer with a click on its
   lock or a double-click)
-- Layer groups (pass through or isolated, with a mask), opened or closed in the Layers panel; layer locks; several selected layers dragged together in the Layers panel (Alt: their copies)
+- Layer groups (pass through or isolated, with a mask), opened or closed in the Layers panel; layer locks; several selected layers dragged together in the Layers panel (Alt: their copies), or onto another document's view or tab to copy them there
   (transparent pixels, image pixels, position, all); several layers selected at once (Ctrl + click,
   Shift + click) to group, merge, delete or move them
 - New Layer dialog (clipping mask, color, mode, opacity, fill with neutral color); layer colors (right-click the eye)

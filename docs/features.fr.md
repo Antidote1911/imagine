@@ -101,7 +101,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Groupes de calques (passe-transmission ou isolés, avec masque), ouverts ou fermés dans le panneau Calques ;
   verrous (pixels transparents, pixels de l'image, position, tout) ; plusieurs calques sélectionnés à la fois
   (Ctrl + clic, Maj + clic) pour les associer, les fusionner, les supprimer ou les déplacer, et glissés ensemble dans
-  le panneau Calques (Alt : leurs copies)
+  le panneau Calques (Alt : leurs copies), ou sur la vue ou l'onglet d'un autre document pour les y copier
 - Boîte Nouveau calque (masque d'écrêtage, couleur, mode, opacité, remplissage neutre) ; couleurs des calques (clic droit sur l'œil)
 - Calque › Masquer les calques, Lier les calques (les calques liés se déplacent ensemble), Sélectionner les calques liés
 - Filtre du panneau Calques (type, nom, effet, mode, attribut, couleur, sélectionné) ; Sélection › Rechercher les calques, Isoler les calques

@@ -6436,6 +6436,28 @@ private slots:
             zout->trigger();
             QVERIFY(top->size() != before);
         }
+        // Calques glissés depuis le panneau Calques sur la vue d'un autre document : ils y sont copiés
+        {
+            CanvasWidget* other = nullptr;
+            for (CanvasWidget* c : w.findChildren<CanvasWidget*>())
+                if (c->session() != floating->session()) other = c;
+            QVERIFY(other);
+            tabs->setCurrentIndex(area->indexOf(other));
+            QCOMPARE(w.currentCanvas(), other);
+            const int before = floating->session()->doc().layerCount();
+            QMimeData data;
+            data.setData(QLatin1String(LayersPanel::kLayersMime), {});
+            const QPoint at = floating->mapTo(&w, floating->rect().center());
+            QDragEnterEvent enter(at, Qt::CopyAction | Qt::MoveAction, &data, Qt::LeftButton, Qt::NoModifier);
+            QApplication::sendEvent(&w, &enter);
+            QDragMoveEvent move(at, Qt::CopyAction | Qt::MoveAction, &data, Qt::LeftButton, Qt::NoModifier);
+            QApplication::sendEvent(&w, &move);
+            QVERIFY(move.isAccepted() && move.dropAction() == Qt::CopyAction);
+            QDropEvent drop(QPointF(at), Qt::CopyAction | Qt::MoveAction, &data, Qt::LeftButton, Qt::NoModifier);
+            QApplication::sendEvent(&w, &drop);
+            QTRY_COMPARE(floating->session()->doc().layerCount(), before + 1);
+            QCOMPARE(w.currentCanvas()->session(), floating->session());
+        }
         // Ajuster et Remplir l'écran d'une fenêtre flottante : toute la zone des documents (PhotoCraft #21055)
         {
             QWidget* top = area->floatingFrame(floating);
