@@ -1092,6 +1092,26 @@ void LayersPanel::dropped(int start, int toRow)
     const int i = rows[static_cast<size_t>(start)];
     rows.erase(rows.begin() + start);
     const img::Document& doc = session_->doc();
+    // Plusieurs calques sélectionnés glissés ensemble, ou Alt + glisser : leurs copies (règles de PhotoCraft)
+    const bool copy = QGuiApplication::keyboardModifiers() & Qt::AltModifier;
+    if (copy || (doc.isSelected(i) && doc.selectedBlocks().size() > 1)) {
+        if (!doc.isSelected(i)) session_->setActiveLayer(i);
+        const std::vector<int> blocks = session_->doc().selectedBlocks();
+        const auto inMoved = [&](int k) {
+            if (copy) return false; // les originaux restent : toute place compte
+            for (const int t : blocks)
+                if (k >= doc.subtreeStart(t) && k <= t) return true;
+            return false;
+        };
+        int a = toRow - 1, b = toRow;
+        while (a >= 0 && inMoved(rows[static_cast<size_t>(a)])) --a;
+        while (b < static_cast<int>(rows.size()) && inMoved(rows[static_cast<size_t>(b)])) ++b;
+        const int up = a >= 0 ? rows[static_cast<size_t>(a)] : -1, down = b < static_cast<int>(rows.size()) ? rows[static_cast<size_t>(b)] : -1;
+        if (up >= 0 && doc.isGroup(up) && doc.layers()[static_cast<size_t>(up)].expanded) session_->moveSelectedBlocks(up, true, doc.depth(up) + 1, copy);
+        else if (down >= 0) session_->moveSelectedBlocks(down, false, doc.depth(down), copy);
+        else session_->moveSelectedBlocks(-1, false, 0, copy);
+        return;
+    }
     const int above = toRow > 0 ? rows[static_cast<size_t>(toRow - 1)] : -1;
     const int below = toRow < static_cast<int>(rows.size()) ? rows[static_cast<size_t>(toRow)] : -1;
     int pos = 0, depth = 0; // pos : index d'insertion, le bloc encore en place
