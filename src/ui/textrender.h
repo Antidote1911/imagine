@@ -26,6 +26,8 @@ struct TextLayoutInfo;
 int pairKerning(const TextLayoutInfo& info, const QString& s, int start);
 QString defaultFontFamily();
 QFont textFont(const img::CharStyle& s, img::TextContent::AntiAlias antialias, bool vertical);
+// La police du style a-t-elle la fonction OpenType tag (« hkna », « jp78 »…) dans ses tables GSUB ou GPOS ?
+bool fontHasFeature(const img::CharStyle& s, const char* tag);
 
 // Mise en page dans l'espace du texte (avant la matrice du calque)
 struct TextLayoutInfo {

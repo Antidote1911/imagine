@@ -818,6 +818,7 @@ void CanvasWidget::paintOverlayUnrotated(QPainter& p, const QRect& exposed)
     }
     paintCounts(p);
     paintGrid(p, exposed);
+    paintTileBounds(p); // au-dessus de la grille (PhotoCraft)
     paintSlices(p);
     paintGuides(p);
     paintSmartGuides(p);

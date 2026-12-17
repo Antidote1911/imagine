@@ -11,7 +11,7 @@ de Qt est gardée. Le détail est dans `CLAUDE.md` ; ce qui manque encore est en
 - `[x]` fait dans Imagine, `[ ]` à faire.
 - Inventaire tiré du dépôt `storytold/photocraft` : catalogue des menus (670 commandes), liste des outils
   (71), tables de formats, `docs/gaps.md`.
-- Avancement : menus 632/690, outils 71/71.
+- Avancement : menus 640/690, outils 71/71.
 
 ## 0. La base
 
@@ -272,8 +272,9 @@ Fait :
 - [ ] OpenType : menu actif même si la police n'a pas la fonction (Photoshop la grise)
 - [ ] Panneau Paragraphe : réglages pour tout le calque (pas par paragraphe) ; Césure grisée ; texte vertical sans
       retraits ni justification
-- [ ] Panneau Caractère : la langue est grisée (Qt ne l'associe pas à une plage de texte) ; crénage Métrique et
-      Optique identiques
+- [ ] Panneau Caractère : la langue (59 langues de PhotoCraft) est retenue par plage, mais ne change ni la composition
+      (Qt ne l'associe pas à une plage de texte), ni la césure, ni l'orthographe, et ne s'écrit pas dans le PSD (PhotoCraft
+      non plus) ; crénage Métrique et Optique identiques
 - [ ] Taille de l'aperçu de la police : le texte d'exemple « Exemple » et les tailles en pixels sont des choix
       d'Imagine (ceux de Photoshop et de PhotoCraft n'ont pas été relevés) ; pas de taille « Sans »
 - [ ] Filtre du panneau Calques : le filtre Plan de travail est grisé, comme le bouton des objets dynamiques des
@@ -1510,13 +1511,13 @@ de Photoshop, à relire avec un vrai Photoshop français sous les yeux).
 - [x] Ornements
 - [x] Ordinaux
 - [x] Fractions
-- [ ] Variantes de justification
-- [ ] Métrique proportionnelle
-- [ ] Kana
-- [ ] Italiques romains
-- [ ] Japonais 78
-- [ ] Japonais expert
-- [ ] Japonais traditionnel
+- [x] Variantes de justification
+- [x] Métrique proportionnelle (cochée et grisée, comme dans PhotoCraft : le texte est toujours proportionnel)
+- [x] Kana
+- [x] Italiques romains
+- [x] Japonais 78
+- [x] Japonais expert
+- [x] Japonais traditionnel
 
 **OpenType › Chiffres**
 
@@ -1791,7 +1792,7 @@ de Photoshop, à relire avec un vrai Photoshop français sous les yeux).
 - [x] Repères commentés
 - [x] Tranches
 - [x] Annotations
-- [ ] Limites des carreaux de l'aperçu du motif
+- [x] Limites des carreaux de l'aperçu du motif
 - [x] Filet
 - [x] Modifier les épingles
 - [x] Tout
@@ -2165,8 +2166,8 @@ de pixels et Aperçu de la forme gardés sans ligne de menu). Reste à porter, p
       voile rouge du masque de texte mêlé en lumière linéaire (#12083) ; Métriques proportionnelles toujours cochée et grisée.
       Écarts : Correspondance de police (#17510, reconnaissance des glyphes et cadre sur l'image) reportée à un lot à part ;
       chiffres arabes et persans (#6685) attendent les options du Moyen-Orient, grisées ; Kana, Italiques romaines et formes
-      japonaises (#18310, #18312) grisés car la langue est grisée (PhotoCraft les grise aussi hors du japonais) ; Variantes de
-      justification grisée et décochée comme dans PhotoCraft (#18313) ; le voile du masque mêle la transparence sur du blanc
+      japonaises (#18310, #18312) faits : actifs sur du texte japonais dont la police a la fonction ; Variantes de
+      justification (#18313) bascule jalt, toujours décochée comme dans PhotoCraft ; le voile du masque mêle la transparence sur du blanc
       (PhotoCraft prend l'image affichée, damier compris)
 - [ ] Interface : barre des tâches des calques de remplissage dégradé (elle pend de la ligne du
       dégradé dynamique, pas encore fait) ; formes dynamiques : triangle et polygone ne s'écrivent pas dans les PSD (PhotoCraft

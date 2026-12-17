@@ -56,7 +56,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Panneau Navigation : vignette et cadre de la vue, champ et curseur du zoom
 - Affichage › Symétrie axe horizontal : la vue d'un document en miroir, sans changer ses pixels
 - Affichage › Format des pixels : préréglages de Photoshop et facteur personnalisé, avec correction
-- Affichage › Aperçu du motif (le document répété tout autour, les déplacements bouclent aux bords de la zone de travail, règle de PhotoCraft) et Aperçu pixel art (pixels nets à tous les zooms)
+- Affichage › Aperçu du motif (le document répété tout autour, les déplacements bouclent aux bords de la zone de travail, règle de PhotoCraft ; Affichage › Afficher › Limites des carreaux de l'aperçu du motif entoure le document lui-même en bleu) et Aperçu pixel art (pixels nets à tous les zooms)
 - Affichage › Format d'épreuve et Couleurs d'épreuve (`Ctrl+Y`) : CMJN de travail ou profil personnalisé, plaques CMJN, RVB Macintosh hérité, daltonisme (protanopie, deutéranopie), par fenêtre (règles de PhotoCraft)
 - Affichage par la carte graphique (OpenGL), image fusionnée calculée par tuiles sur plusieurs cœurs et à
   plusieurs échelles : zoom et défilement fluides sur les grandes images
@@ -326,7 +326,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Panneaux Styles de caractères et Styles de paragraphes : créer, appliquer, remplacements (« + »), effacer le
   remplacement, redéfinir, options, supprimer ; les styles sont gardés dans le document
 - Panneau Glyphes : les caractères de la police par catégorie, glyphes récents, double-clic pour insérer
-- Texte › OpenType : ligatures, variantes, lettres ornées, ordinaux, fractions, chiffres, jeux stylistiques
+- Texte › OpenType : ligatures, variantes, lettres ornées, ordinaux, fractions, chiffres, jeux stylistiques, variantes de justification ; pour le texte japonais, Kana, Italiques romains et les formes Japonais 78, expert et traditionnel quand la police les a
+- Panneau Caractère : langue du texte, une parmi 59, par caractère
 - Texte › Déformer le texte : les quinze styles, horizontal ou vertical, inflexion et distorsions, avec aperçu
 - Edition › Rechercher et remplacer du texte (tous les calques ou ceux choisis, vers l'avant ou l'arrière, casse, mot entier, accents)
 - Texte › Remplacer et résoudre les polices manquantes, enregistrer et charger les styles de texte par défaut

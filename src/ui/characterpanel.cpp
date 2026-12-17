@@ -6,6 +6,7 @@
 #include "toolstate.h"
 #include "textrender.h"
 
+#include <QCollator>
 #include <QComboBox>
 #include <QDoubleSpinBox>
 #include <QDoubleValidator>
@@ -209,16 +210,23 @@ CharacterPanel::CharacterPanel(ToolState* tools, QWidget* parent) : QWidget(pare
     }
     openType->addStretch();
     root->addLayout(openType);
-    // Langue (grisée) et lissage
+    // Langue (les 59 de PhotoCraft, par ordre alphabétique) et lissage
     auto* bottom = new QHBoxLayout;
-    auto* language = new QComboBox;
-    language->addItem(tr("Français"));
-    language->setToolTip(tr("Définir la langue des caractères sélectionnés pour la césure et l'orthographe"));
-    language->setEnabled(false);
+    language_ = new QComboBox;
+    language_->setObjectName(QStringLiteral("characterLanguage"));
+    {
+        std::vector<std::pair<QString, QString>> list;
+        for (const auto& [tag, name] : textLanguages()) list.emplace_back(name, QLatin1String(tag));
+        QCollator order;
+        order.setCaseSensitivity(Qt::CaseInsensitive);
+        std::sort(list.begin(), list.end(), [&order](const auto& a, const auto& b) { return order.compare(a.first, b.first) < 0; });
+        for (const auto& [name, tag] : list) language_->addItem(name, tag);
+    }
+    language_->setToolTip(tr("Définir la langue des caractères sélectionnés pour la césure et l'orthographe"));
     antialias_ = new QComboBox;
     antialias_->addItems({tr("Sans"), tr("Net"), tr("Précis"), tr("Fort"), tr("Léger"), tr("Windows LCD"), tr("Windows")});
     antialias_->setToolTip(tr("Définir la méthode de lissage"));
-    bottom->addWidget(language, 1);
+    bottom->addWidget(language_, 1);
     bottom->addWidget(antialias_, 1);
     root->addLayout(bottom);
     root->addStretch();
@@ -239,6 +247,12 @@ CharacterPanel::CharacterPanel(ToolState* tools, QWidget* parent) : QWidget(pare
         read();
     });
     connect(antialias_, &QComboBox::activated, this, [this] { read(); });
+    connect(language_, &QComboBox::activated, this, [this] {
+        if (syncing_) return;
+        tools_->text.language = language_->currentData().toString().toStdString();
+        tools_->chooseText(img::CharPatch::Language);
+        read();
+    });
     for (QComboBox* c : {size_, leading_, kerning_, tracking_}) {
         connect(c, &QComboBox::activated, this, [this] { read(); });
         connect(c->lineEdit(), &QLineEdit::editingFinished, this, [this] { read(); });
@@ -310,6 +324,70 @@ void CharacterPanel::fillMenu(QMenu& menu)
     })->setEnabled(text_ && !editing_);
 }
 
+std::vector<std::pair<const char*, QString>> CharacterPanel::textLanguages()
+{
+    // Étiquettes BCP 47 et noms (PhotoCraft, type_tool/values.rs, #20244)
+    return {{"ar", tr("Arabe")},
+            {"bg", tr("Bulgare")},
+            {"bn", tr("Bengali")},
+            {"ca", tr("Catalan")},
+            {"cs", tr("Tchèque")},
+            {"da", tr("Danois")},
+            {"de-DE", tr("Allemand")},
+            {"de-1901", tr("Allemand (ancienne orthographe)")},
+            {"de-CH", tr("Allemand (Suisse)")},
+            {"de-CH-1901", tr("Allemand (Suisse, ancienne orthographe)")},
+            {"el", tr("Grec")},
+            {"en-US", tr("Anglais (États-Unis)")},
+            {"en-GB", tr("Anglais (Royaume-Uni)")},
+            {"en-CA", tr("Anglais (Canada)")},
+            {"es", tr("Espagnol")},
+            {"et", tr("Estonien")},
+            {"fa", tr("Persan")},
+            {"fi", tr("Finnois")},
+            {"fr", tr("Français")},
+            {"fr-CA", tr("Français (Canada)")},
+            {"gu", tr("Gujarati")},
+            {"he", tr("Hébreu")},
+            {"hi", tr("Hindi")},
+            {"hr", tr("Croate")},
+            {"hu", tr("Hongrois")},
+            {"id", tr("Indonésien")},
+            {"is", tr("Islandais")},
+            {"it", tr("Italien")},
+            {"ja", tr("Japonais")},
+            {"ka", tr("Géorgien")},
+            {"kn", tr("Kannada")},
+            {"ko", tr("Coréen")},
+            {"lt", tr("Lituanien")},
+            {"lv", tr("Letton")},
+            {"ml", tr("Malayalam")},
+            {"mr", tr("Marathi")},
+            {"nb", tr("Norvégien (bokmål)")},
+            {"nn", tr("Norvégien (nynorsk)")},
+            {"nl", tr("Néerlandais")},
+            {"or", tr("Odia")},
+            {"pa", tr("Pendjabi")},
+            {"pl", tr("Polonais")},
+            {"pt-BR", tr("Portugais (Brésil)")},
+            {"pt-PT", tr("Portugais (Portugal)")},
+            {"ro", tr("Roumain")},
+            {"ru", tr("Russe")},
+            {"sk", tr("Slovaque")},
+            {"sl", tr("Slovène")},
+            {"sr", tr("Serbe")},
+            {"sv", tr("Suédois")},
+            {"ta", tr("Tamoul")},
+            {"te", tr("Télougou")},
+            {"th", tr("Thaï")},
+            {"tr", tr("Turc")},
+            {"uk", tr("Ukrainien")},
+            {"ur", tr("Ourdou")},
+            {"vi", tr("Vietnamien")},
+            {"zh-Hans", tr("Chinois (simplifié)")},
+            {"zh-Hant", tr("Chinois (traditionnel)")}};
+}
+
 void CharacterPanel::contextMenuEvent(QContextMenuEvent* e)
 {
     QMenu menu(this);
@@ -369,6 +447,8 @@ void CharacterPanel::refresh()
     for (int k = 0; k < 8; ++k) styles_[k]->setChecked(t.styles & bits[k]);
     for (int k = 0; k < 8; ++k) openType_[k]->setChecked(t.openType & kOpenTypeBits[k]);
     antialias_->setCurrentIndex(int(t.antialias));
+    // Langue : vide si elle diffère d'un caractère à l'autre, ou si elle n'est pas dans la liste
+    language_->setCurrentIndex(tools_->mixedText(img::CharPatch::Language) ? -1 : language_->findData(QString::fromStdString(t.language)));
     const QColor c = QColor::fromRgbF(t.color[0], t.color[1], t.color[2]);
     color_->setStyleSheet(QStringLiteral("QToolButton { background: %1; border: 1px solid #1e1e1e; }").arg(c.name()));
     color_->setText(tools_->mixedText(img::CharPatch::Color) ? QStringLiteral("?") : QString()); // couleurs différentes

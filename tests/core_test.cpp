@@ -6988,10 +6988,39 @@ static void testTextLayers()
     {
         // Le romain tourné (PhotoCraft #16375) est relu
         TextContent turned = t;
-        turned.openType |= CharStyle::RotateRoman;
+        turned.openType |= CharStyle::RotateRoman | CharStyle::Jalt; // et les variantes de justification
         const std::vector<uint8_t> raw = encodeText(turned);
         const auto again = decodeText(raw.data(), raw.size());
-        CHECK(again && again->hasFeature(CharStyle::RotateRoman));
+        CHECK(again && again->hasFeature(CharStyle::RotateRoman) && again->hasFeature(CharStyle::Jalt));
+    }
+    {
+        // Langue (PhotoCraft) : par plage, relue ; Kana et Italiques romains ne s'écrivent que dans le texte japonais
+        CHECK(CharStyle{.language = "ja"}.japanese() && CharStyle{.language = "ja-JP"}.japanese() && !CharStyle{.language = "jam"}.japanese() &&
+              !CharStyle{.language = "fr"}.japanese() && !CharStyle{}.japanese());
+        TextContent mixed;
+        mixed.text = "abcdef";
+        mixed.language = "fr";
+        mixed.restyle(3, 6, [](CharStyle& c) { c.language = "ja"; });
+        CHECK(mixed.charRuns().size() == 2 && mixed.styleAt(4).language == "ja");
+        const std::vector<uint8_t> raw = encodeText(mixed);
+        const auto again = decodeText(raw.data(), raw.size());
+        CHECK(again && *again == mixed);
+        CharPatch kana;
+        kana.openType = CharStyle::Hkna | CharStyle::Jp78;
+        kana.value.openType = CharStyle::Hkna | CharStyle::Jp78;
+        mixed.restyle([&](CharStyle& c) { kana.apply(c); });
+        CHECK(!mixed.styleAt(0).hasFeature(CharStyle::Hkna) && mixed.styleAt(0).hasFeature(CharStyle::Jp78));
+        CHECK(mixed.styleAt(4).hasFeature(CharStyle::Hkna) && mixed.styleAt(4).hasFeature(CharStyle::Jp78));
+        CharPatch lang;
+        lang.fields = CharPatch::Language;
+        lang.value.language = "de-DE";
+        CHECK(CharPatch::between(mixed.styleAt(0), mixed.styleAt(4)).fields & CharPatch::Language);
+        mixed.restyle([&](CharStyle& c) { lang.apply(c); });
+        CHECK(mixed.styleAt(4).language == "de-DE");
+        // Sans langue, un texte d'un seul style reste au format 6
+        TextContent plain;
+        plain.text = "a";
+        CHECK(encodeText(plain)[0] == 6);
     }
     // Transformation : × 2 puis déplacement ; unmap revient au point de départ
     t.transform({2, 0, 0, 2, 5, 0});

@@ -143,6 +143,9 @@ public:
     void pasteTextAttributes();        // Coller les attributs de texte
     void showAlternatesForSelection(); // Afficher les variantes pour la sélection
     QString editedText() const { return text_ ? text_->s : QString(); }
+    // Le texte en cours de saisie et sa sélection (en octets), pour les commandes OpenType
+    const img::TextContent* editedContent() const { return text_ ? &text_->t : nullptr; }
+    std::pair<size_t, size_t> editedRange() const { return textBytes(); }
     std::pair<int, int> textSelection() const { return text_ ? std::pair{text_->anchor, text_->caret} : std::pair{0, 0}; }
     void commitText();  // Ctrl + Entrée, bouton ✓, changement d'outil
     // Annuler et Rétablir pendant la saisie : un pas du texte en cours ; sans pas, Annuler abandonne la saisie
@@ -367,6 +370,7 @@ public:
     const std::vector<QLineF>& smartGuides() const { return smartGuides_; } // pour les tests
 private:
     void paintLayerEdges(QPainter& p);
+    void paintTileBounds(QPainter& p);
     void paintGuides(QPainter& p);
     void paintRulers(QPainter& p);
 public:

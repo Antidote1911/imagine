@@ -272,6 +272,11 @@ private:
     void setTextAntialias(img::TextContent::AntiAlias aa);
     void applyTextOptions(const QString& label = {}); // les réglages choisis (ToolState::text), au texte ciblé
     void changeTextFeatures(const std::function<void(img::TextContent&)>& change); // OpenType : réglages et texte ciblé
+    // Texte › OpenType, lignes du japonais (PhotoCraft #18312) : les textes visés et leurs plages (en octets) ; la
+    // fonction bit de la première plage japonaise visée (nullopt : pas de texte japonais) ; les plages qui l'offrent
+    std::vector<std::tuple<const img::TextContent*, size_t, size_t>> openTypeTargets() const;
+    std::optional<bool> japaneseFeature(uint32_t bit) const;
+    bool japaneseFeatureOffered(const char* tag) const;
     void replaceFonts(const QMap<std::string, std::string>& map, const QString& label);
     void replaceFonts(const std::function<std::optional<std::string>(const img::CharStyle&)>& pick, const QString& label);
     void selectSubject(bool allLayers);

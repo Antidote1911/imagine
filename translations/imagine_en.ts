@@ -2004,8 +2004,240 @@
         <translation>Fractions</translation>
     </message>
     <message>
+        <source>Arabe</source>
+        <translation>Arabic</translation>
+    </message>
+    <message>
+        <source>Bulgare</source>
+        <translation>Bulgarian</translation>
+    </message>
+    <message>
+        <source>Bengali</source>
+        <translation>Bengali</translation>
+    </message>
+    <message>
+        <source>Catalan</source>
+        <translation>Catalan</translation>
+    </message>
+    <message>
+        <source>Tchèque</source>
+        <translation>Czech</translation>
+    </message>
+    <message>
+        <source>Danois</source>
+        <translation>Danish</translation>
+    </message>
+    <message>
+        <source>Allemand</source>
+        <translation>German</translation>
+    </message>
+    <message>
+        <source>Allemand (ancienne orthographe)</source>
+        <translation>German (Traditional Spelling)</translation>
+    </message>
+    <message>
+        <source>Allemand (Suisse)</source>
+        <translation>German (Switzerland)</translation>
+    </message>
+    <message>
+        <source>Allemand (Suisse, ancienne orthographe)</source>
+        <translation>German (Switzerland, Traditional Spelling)</translation>
+    </message>
+    <message>
+        <source>Grec</source>
+        <translation>Greek</translation>
+    </message>
+    <message>
+        <source>Anglais (États-Unis)</source>
+        <translation>English (US)</translation>
+    </message>
+    <message>
+        <source>Anglais (Royaume-Uni)</source>
+        <translation>English (UK)</translation>
+    </message>
+    <message>
+        <source>Anglais (Canada)</source>
+        <translation>English (Canada)</translation>
+    </message>
+    <message>
+        <source>Espagnol</source>
+        <translation>Spanish</translation>
+    </message>
+    <message>
+        <source>Estonien</source>
+        <translation>Estonian</translation>
+    </message>
+    <message>
+        <source>Persan</source>
+        <translation>Persian</translation>
+    </message>
+    <message>
+        <source>Finnois</source>
+        <translation>Finnish</translation>
+    </message>
+    <message>
         <source>Français</source>
         <translation>French</translation>
+    </message>
+    <message>
+        <source>Français (Canada)</source>
+        <translation>French (Canada)</translation>
+    </message>
+    <message>
+        <source>Gujarati</source>
+        <translation>Gujarati</translation>
+    </message>
+    <message>
+        <source>Hébreu</source>
+        <translation>Hebrew</translation>
+    </message>
+    <message>
+        <source>Hindi</source>
+        <translation>Hindi</translation>
+    </message>
+    <message>
+        <source>Croate</source>
+        <translation>Croatian</translation>
+    </message>
+    <message>
+        <source>Hongrois</source>
+        <translation>Hungarian</translation>
+    </message>
+    <message>
+        <source>Indonésien</source>
+        <translation>Indonesian</translation>
+    </message>
+    <message>
+        <source>Islandais</source>
+        <translation>Icelandic</translation>
+    </message>
+    <message>
+        <source>Italien</source>
+        <translation>Italian</translation>
+    </message>
+    <message>
+        <source>Japonais</source>
+        <translation>Japanese</translation>
+    </message>
+    <message>
+        <source>Géorgien</source>
+        <translation>Georgian</translation>
+    </message>
+    <message>
+        <source>Kannada</source>
+        <translation>Kannada</translation>
+    </message>
+    <message>
+        <source>Coréen</source>
+        <translation>Korean</translation>
+    </message>
+    <message>
+        <source>Lituanien</source>
+        <translation>Lithuanian</translation>
+    </message>
+    <message>
+        <source>Letton</source>
+        <translation>Latvian</translation>
+    </message>
+    <message>
+        <source>Malayalam</source>
+        <translation>Malayalam</translation>
+    </message>
+    <message>
+        <source>Marathi</source>
+        <translation>Marathi</translation>
+    </message>
+    <message>
+        <source>Norvégien (bokmål)</source>
+        <translation>Norwegian (Bokmål)</translation>
+    </message>
+    <message>
+        <source>Norvégien (nynorsk)</source>
+        <translation>Norwegian (Nynorsk)</translation>
+    </message>
+    <message>
+        <source>Néerlandais</source>
+        <translation>Dutch</translation>
+    </message>
+    <message>
+        <source>Odia</source>
+        <translation>Odia</translation>
+    </message>
+    <message>
+        <source>Pendjabi</source>
+        <translation>Punjabi</translation>
+    </message>
+    <message>
+        <source>Polonais</source>
+        <translation>Polish</translation>
+    </message>
+    <message>
+        <source>Portugais (Brésil)</source>
+        <translation>Portuguese (Brazil)</translation>
+    </message>
+    <message>
+        <source>Portugais (Portugal)</source>
+        <translation>Portuguese (Portugal)</translation>
+    </message>
+    <message>
+        <source>Roumain</source>
+        <translation>Romanian</translation>
+    </message>
+    <message>
+        <source>Russe</source>
+        <translation>Russian</translation>
+    </message>
+    <message>
+        <source>Slovaque</source>
+        <translation>Slovak</translation>
+    </message>
+    <message>
+        <source>Slovène</source>
+        <translation>Slovenian</translation>
+    </message>
+    <message>
+        <source>Serbe</source>
+        <translation>Serbian</translation>
+    </message>
+    <message>
+        <source>Suédois</source>
+        <translation>Swedish</translation>
+    </message>
+    <message>
+        <source>Tamoul</source>
+        <translation>Tamil</translation>
+    </message>
+    <message>
+        <source>Télougou</source>
+        <translation>Telugu</translation>
+    </message>
+    <message>
+        <source>Thaï</source>
+        <translation>Thai</translation>
+    </message>
+    <message>
+        <source>Turc</source>
+        <translation>Turkish</translation>
+    </message>
+    <message>
+        <source>Ukrainien</source>
+        <translation>Ukrainian</translation>
+    </message>
+    <message>
+        <source>Ourdou</source>
+        <translation>Urdu</translation>
+    </message>
+    <message>
+        <source>Vietnamien</source>
+        <translation>Vietnamese</translation>
+    </message>
+    <message>
+        <source>Chinois (simplifié)</source>
+        <translation>Chinese (Simplified)</translation>
+    </message>
+    <message>
+        <source>Chinois (traditionnel)</source>
+        <translation>Chinese (Traditional)</translation>
     </message>
     <message>
         <source>Définir la langue des caractères sélectionnés pour la césure et l&apos;orthographe</source>

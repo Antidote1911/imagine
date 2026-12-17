@@ -51,7 +51,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Navigator panel: thumbnail with the view frame, zoom field and slider
 - View › Flip Horizontal: mirrors the view of a document without changing its pixels
 - View › Pixel Aspect Ratio: Photoshop's presets and a custom factor, with aspect ratio correction
-- View › Pattern Preview (the document tiled around itself, moves wrap at the canvas edges, PhotoCraft's rule) and Pixel Art Preview (crisp pixels at every zoom)
+- View › Pattern Preview (the document tiled around itself, moves wrap at the canvas edges, PhotoCraft's rule; View › Show › Pattern Preview Tile Bounds outlines the document itself in blue) and Pixel Art Preview (crisp pixels at every zoom)
 - View › Proof Setup and Proof Colors (`Ctrl+Y`): working CMYK or a custom profile, CMYK plates, Legacy Macintosh RGB, colour blindness (protanopia, deuteranopia), per window (PhotoCraft's rules)
 - GPU display (OpenGL), merged image computed in tiles on several cores and at several scales: smooth zoom
   and scrolling on large images
@@ -297,7 +297,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Character Styles and Paragraph Styles panels: create, apply, overrides ("+"), clear override, redefine, options,
   delete; the styles are kept in the document
 - Glyphs panel: the font's characters by category, recently used glyphs, double-click to insert
-- Type › OpenType: ligatures, alternates, swash, ordinals, fractions, numerals, stylistic sets
+- Type › OpenType: ligatures, alternates, swash, ordinals, fractions, numerals, stylistic sets, justification alternates; for Japanese text, Kana, Roman Italics and the Japanese 78, Expert and Traditional forms when the font has them
+- Character panel: text language, one of 59, per character
 - Type › Warp Text: the fifteen styles, horizontal or vertical, bend and distortions, with live preview
 - Edit › Find and Replace Text (all layers or the selected ones, forward or backward, match case, whole word, ignore accents)
 - Type › Replace All Missing Fonts, Resolve Missing Fonts, Save and Load Default Type Styles

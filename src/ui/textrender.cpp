@@ -19,9 +19,12 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <functional>
 #include <map>
 #include <optional>
+#include <string>
+#include <tuple>
 
 Q_GUI_EXPORT int qt_defaultDpiY(); // résolution par défaut des polices de Qt (sans surface)
 
@@ -171,6 +174,32 @@ QString defaultFontFamily()
     return QFontInfo(QFontDatabase::systemFont(QFontDatabase::GeneralFont)).family();
 }
 
+bool fontHasFeature(const img::CharStyle& s, const char* tag)
+{
+    // Une lecture par police et par fonction (le menu Texte la demande à chaque mise à jour)
+    static std::map<std::tuple<std::string, std::string, std::string>, bool> known;
+    const auto key = std::tuple{s.family, s.style, std::string(tag, 4)};
+    if (const auto it = known.find(key); it != known.end()) return it->second;
+    bool& found = known[key];
+    const QRawFont raw = QRawFont::fromFont(textFont(s, img::TextContent::AntiAlias::Smooth, false));
+    if (!raw.isValid()) return found = false;
+    const auto u16 = [](const QByteArray& b, qsizetype at) {
+        return at + 2 <= b.size() ? static_cast<int>(static_cast<uint8_t>(b[at]) << 8 | static_cast<uint8_t>(b[at + 1])) : -1;
+    };
+    // En-tête : version (4 octets), listes des écritures puis des fonctions ; une fonction : son étiquette et sa place
+    for (const char* table : {"GSUB", "GPOS"}) {
+        const QByteArray b = raw.fontTable(table);
+        const int list = u16(b, 6);
+        const int count = list > 0 ? u16(b, list) : -1;
+        for (int i = 0; i < count; ++i) {
+            const qsizetype at = list + 2 + static_cast<qsizetype>(i) * 6;
+            if (at + 4 > b.size()) break;
+            if (std::memcmp(b.constData() + at, tag, 4) == 0) return found = true;
+        }
+    }
+    return found = false;
+}
+
 QFont textFont(const img::CharStyle& t, img::TextContent::AntiAlias antialias, bool vertical)
 {
     const QString family = t.family.empty() ? defaultFontFamily() : QString::fromStdString(t.family);
@@ -194,6 +223,9 @@ QFont textFont(const img::CharStyle& t, img::TextContent::AntiAlias antialias, b
     for (int i = 0; i < 13; ++i)
         if (t.openType & (1u << i)) f.setFeature(tags[i], 1);
     if (!t.hasFeature(img::TextContent::Liga)) f.setFeature(tags[0], 0);
+    for (const auto& [bit, tag] : {std::pair{img::TextContent::Jalt, "jalt"}, {img::TextContent::Hkna, "hkna"}, {img::TextContent::Ital, "ital"},
+                                   {img::TextContent::Jp78, "jp78"}, {img::TextContent::Expt, "expt"}, {img::TextContent::Trad, "trad"}})
+        if (t.hasFeature(bit)) f.setFeature(*QFont::Tag::fromString(QLatin1String(tag)), 1);
     // Crénage Métrique : les caractères chinois et japonais prennent leur largeur proportionnelle (pas en vertical)
     if (t.kerning == img::TextContent::Kerning::Metrics && !vertical) f.setFeature(QFont::Tag("palt"), 1);
     for (int n = 0; n < 20; ++n)
