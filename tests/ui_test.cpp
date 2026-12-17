@@ -4592,6 +4592,46 @@ private slots:
         info = layoutText(t);
         QVERIFY(std::abs(info->lines[0].carets.front() - 20) < 0.1 && std::abs(right(*info, 0) - 300) < 1);
         t.indentFirst = 0;
+        // Romain tourné en vertical : les lettres latines couchées avancent de leur largeur, le kanji reste debout (#16375)
+        {
+            img::TextContent v;
+            v.size = 20;
+            v.vertical = true;
+            v.text = "ab\u65e5";
+            const auto up = layoutText(v);
+            QVERIFY(up->glyphs.size() == 3 && !up->glyphs[0].turned);
+            v.openType |= img::CharStyle::RotateRoman;
+            const auto lying = layoutText(v);
+            QVERIFY(lying->glyphs[0].turned && lying->glyphs[1].turned && !lying->glyphs[2].turned);
+            QVERIFY(lying->glyphs[0].cell.height() < up->glyphs[0].cell.height() * 0.8);
+            QCOMPARE(lying->glyphs[2].cell.height(), up->glyphs[2].cell.height());
+            // Le dessin suit : encre plus large que haute pour un « m » couché
+            v.text = "m";
+            const auto drawn = textGlyphs(*layoutText(v));
+            QRectF ink;
+            for (const TextGlyph& g : drawn) ink = ink.united(g.path.boundingRect());
+            QVERIFY2(ink.height() > ink.width() * 1.2, qPrintable(QStringLiteral("%1 x %2").arg(ink.width()).arg(ink.height())));
+        }
+        // Texte de point (PhotoCraft #11111) : chaque paragraphe commence au retrait, la moitié en centré ; en vertical, la
+        // première colonne de chaque paragraphe descend
+        for (const bool vertical : {false, true})
+            for (const auto align : {img::TextContent::Align::Left, img::TextContent::Align::Center}) {
+                img::TextContent p;
+                p.size = 20;
+                p.text = "Ab cd\nEf gh";
+                p.vertical = vertical;
+                p.align = align;
+                const auto base = layoutText(p);
+                p.indentFirst = 36;
+                const auto moved = layoutText(p);
+                const double want = align == img::TextContent::Align::Center ? 18 : 36;
+                QCOMPARE(moved->lines.size(), size_t(2));
+                for (size_t k = 0; k < 2; ++k) {
+                    const double by = moved->lines[k].carets.front() - base->lines[k].carets.front();
+                    QVERIFY2(std::abs(by - want) < 0.1, qPrintable(QStringLiteral("%1 %2 %3 : %4").arg(vertical).arg(int(align)).arg(k).arg(by)));
+                    QVERIFY(std::abs(moved->lines[k].base - base->lines[k].base) < 0.01);
+                }
+            }
         // Un seul mot : rien à élargir ; dernière ligne à droite, puis tout justifié
         t.text = "one\u2028three four";
         QVERIFY(right(*layoutText(t), 0) < 100);
@@ -5156,27 +5196,64 @@ private slots:
             return n;
         };
         QTRY_COMPARE(alerts(), 2);
+        for (int r = 0; r < list->count(); ++r)
+            QCOMPARE(list->item(r)->toolTip().contains(QStringLiteral("police")), list->item(r)->data(Qt::UserRole + 40).toBool());
         if (const QString out = qEnvironmentVariable("IMAGINE_CAPTURES"); !out.isEmpty()) w.findChild<LayersPanel*>()->grab().save(out + QStringLiteral("/police-manquante.png"));
-        // Résoudre : une police choisie pour chacune, en un état d'historique
+        // Gérer : une ligne par face, triée ; « Ne pas remplacer » par défaut, la police par défaut ensuite ; la case
+        // grise les listes ; aucun choix ne change rien (PhotoCraft #18322)
         const int states = s->history().count();
+        QCOMPARE(MainWindow::missingFaces(s).size(), size_t(2));
+        QCOMPARE(QString::fromStdString(MainWindow::missingFaces(s)[0].first), QStringLiteral("Autre Police Absente"));
         QTimer::singleShot(0, [&] {
             auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
             QVERIFY(dlg && dlg->objectName() == QStringLiteral("resolveFontsDialog"));
-            dlg->findChild<QFontComboBox*>(QStringLiteral("resolveFont0"))->setCurrentFont(QFont(QStringLiteral("DejaVu Serif")));
+            auto* box = dlg->findChild<QComboBox*>(QStringLiteral("resolveFont0"));
+            QCOMPARE(box->currentIndex(), 0);
+            QCOMPARE(box->itemText(1), defaultFontFamily());
+            auto* check = dlg->findChild<QCheckBox*>(QStringLiteral("resolveFontsAll"));
+            check->setChecked(true);
+            QVERIFY(!box->isEnabled());
+            check->setChecked(false);
             dlg->accept();
         });
         resolve->trigger();
-        QCOMPARE(QString::fromStdString(s->doc().layer(a).text->family), QStringLiteral("DejaVu Serif"));
+        QCOMPARE(s->history().count(), states);
+        // La seconde face (« Police Absente Imagine », calque a) prend la police par défaut, en un état d'historique
+        QTimer::singleShot(0, [&] {
+            auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dlg);
+            dlg->findChild<QComboBox*>(QStringLiteral("resolveFont1"))->setCurrentIndex(1);
+            dlg->accept();
+        });
+        resolve->trigger();
+        QCOMPARE(QString::fromStdString(s->doc().layer(a).text->family), defaultFontFamily());
+        QCOMPARE(QString::fromStdString(s->doc().layer(b).text->family), QStringLiteral("Autre Police Absente"));
         QCOMPARE(s->history().count(), states + 1);
-        QCOMPARE(QString::fromStdString(s->doc().layer(a).text->style).toStdString(),
-                 std::string(QFontDatabase::styles(QStringLiteral("DejaVu Serif")).contains(QStringLiteral("Regular")) ? "Regular" : ""));
+        // La case : les autres, par la police par défaut
+        QTimer::singleShot(0, [&] {
+            auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dlg);
+            dlg->findChild<QCheckBox*>(QStringLiteral("resolveFontsAll"))->setChecked(true);
+            dlg->accept();
+        });
+        resolve->trigger();
+        QCOMPARE(s->history().count(), states + 2);
+        s->undo();
+        QTimer::singleShot(0, [&] {
+            if (auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget())) {
+                dlg->findChild<QComboBox*>(QStringLiteral("resolveFont0"))->setCurrentIndex(1);
+                dlg->accept();
+            }
+        });
+        resolve->trigger();
+        QCOMPARE(s->history().count(), states + 2);
         // Les deux remplacées : plus de police manquante, les commandes restent actives et ne changent rien (PhotoCraft e0a9df591a)
         QVERIFY(MainWindow::missingFonts(s).isEmpty());
         QApplication::processEvents();
         QVERIFY(all->isEnabled() && resolve->isEnabled());
         all->trigger();
         resolve->trigger();
-        QCOMPARE(s->history().count(), states + 1);
+        QCOMPARE(s->history().count(), states + 2);
         QTRY_COMPARE(alerts(), 0);
         s->undo();
         QApplication::processEvents();
@@ -5339,6 +5416,11 @@ private slots:
         QAction* liga = w.command(QStringLiteral("type.openType.standardLigatures"));
         QApplication::processEvents();
         QVERIFY(liga->isEnabled() && liga->isChecked());
+        // Métrique proportionnelle cochée et grisée ; Variantes de justification, Kana et les formes japonaises grisées (PhotoCraft)
+        QAction* proportional = w.command(QStringLiteral("type.openType.proportionalMetrics"));
+        QVERIFY(proportional->isChecked() && !proportional->isEnabled());
+        for (const char* id : {"type.openType.justificationAlternates", "type.openType.kana", "type.openType.romanItalics", "type.openType.japanese78"})
+            QVERIFY2(!w.command(QLatin1String(id))->isEnabled() && !w.command(QLatin1String(id))->isChecked(), id);
         const int states = s->history().count();
         liga->trigger();
         QVERIFY(!s->doc().layer(layer).text->hasFeature(img::TextContent::Liga));
@@ -10894,6 +10976,22 @@ private slots:
             QVERIFY(!d.activeLayer()->text->has(img::TextContent::FauxBold));
             QCOMPARE(d.activeLayer()->text->size, static_cast<float>(w.tools().textDefault.size / d.activeLayer()->text->shownScale()));
             QCOMPARE(d.activeLayer()->text->leading, 0.f);
+            QVERIFY(!menu.findChild<QAction*>(QStringLiteral("rotateRoman"))->isEnabled()); // texte horizontal
+        }
+        // Texte vertical : Alignement vertical standard des caractères romains couche le romain (PhotoCraft #16375)
+        {
+            const int before = s->history().index();
+            w.command(QStringLiteral("type.orientation.vertical"))->trigger();
+            QVERIFY(d.activeLayer()->text->vertical);
+            QApplication::processEvents();
+            QMenu menu;
+            panel->fillMenu(menu);
+            QAction* roman = menu.findChild<QAction*>(QStringLiteral("rotateRoman"));
+            QVERIFY(roman && roman->isEnabled() && !roman->isChecked());
+            roman->trigger();
+            QVERIFY(d.activeLayer()->text->hasFeature(img::CharStyle::RotateRoman));
+            while (s->history().index() > before) s->undo();
+            QVERIFY(!d.activeLayer()->text->vertical && !d.activeLayer()->text->hasFeature(img::CharStyle::RotateRoman));
         }
         // Conversion en texte de point : question, Annuler ne change rien, OK supprime le texte caché (bb45944645)
         const auto answer = [&](QMessageBox::StandardButton b) {
@@ -11115,10 +11213,11 @@ private slots:
         QStringList labels;
         for (const auto& it : items)
             if (!it.label.isEmpty() || !it.id.isEmpty()) labels << it.label;
-        QCOMPARE(labels.size(), 18);
+        QCOMPARE(labels.size(), 21);
         QCOMPARE(labels.first(), QStringLiteral("Tout sélectionner"));
-        QCOMPARE(labels.mid(1, 4), (QStringList{QStringLiteral("Couper"), QStringLiteral("Copier"), QStringLiteral("Coller"), QStringLiteral("Effacer")}));
-        QCOMPARE(labels[14], QStringLiteral("Faux gras"));
+        QCOMPARE(labels.mid(1, 7), (QStringList{QStringLiteral("Couper"), QStringLiteral("Copier"), QStringLiteral("Coller"), QStringLiteral("Coller sans mise en forme"),
+                                                QStringLiteral("Coller les attributs de texte"), QStringLiteral("Effacer"), QStringLiteral("Afficher les variantes pour la sélection")}));
+        QCOMPARE(labels[17], QStringLiteral("Faux gras"));
         const auto item = [&](const QString& label) {
             for (const auto& it : w.canvasContextItems({300, 180}))
                 if (it.label == label) return it;
@@ -11131,7 +11230,7 @@ private slots:
         QVERIFY(d.activeLayer()->text->has(img::CharStyle::FauxBold) && item(QStringLiteral("Faux gras")).checked == 1);
         item(QStringLiteral("Faux gras")).run();
         QVERIFY(item(QStringLiteral("Copier")).enabled);
-        item(labels[16]).run(); // Convertir en texte de paragraphe valide d'abord
+        item(labels[19]).run(); // Convertir en texte de paragraphe valide d'abord
         QVERIFY(!canvas->isEditingText() && d.activeLayer()->text->box);
 
         // Échap : valide ; avec la préférence ôtée, annule
@@ -11572,6 +11671,34 @@ private slots:
         QVERIFY(canvas->editedText().endsWith(QStringLiteral("dum verba suo ordine manent.")));
         for (int k = 0; k < 1000 && canvas->editedText() != QStringLiteral("Bonjour"); ++k) QTest::keyClick(canvas, Qt::Key_Backspace);
         QCOMPARE(canvas->editedText(), QStringLiteral("Bonjour"));
+        // Coller sans mise en forme : le texte brut au curseur, la saisie reste ouverte (PhotoCraft)
+        QApplication::clipboard()->setText(QStringLiteral("X"));
+        QApplication::processEvents();
+        QTRY_VERIFY(w.command(QStringLiteral("edit.pasteSpecial.pasteWithoutFormatting"))->isEnabled());
+        w.command(QStringLiteral("edit.pasteSpecial.pasteWithoutFormatting"))->trigger();
+        QVERIFY(canvas->isEditingText());
+        QCOMPARE(canvas->editedText(), QStringLiteral("BonjourX"));
+        QTest::keyClick(canvas, Qt::Key_Backspace);
+        // Coller les attributs de texte : le style copié va à la sélection, le texte reste (PhotoCraft #19578)
+        canvas->selectAllText();
+        QVERIFY(!canvas->canPasteTextAttributes());
+        {
+            img::TextContent copied = canvas->selectedText();
+            const float size = copied.styleAt(0).size;
+            copied.restyle([](img::CharStyle& st) { st.size = 77; });
+            const std::vector<uint8_t> blob = img::encodeText(copied);
+            auto* data = new QMimeData;
+            data->setText(QStringLiteral("Bonjour"));
+            data->setData(QStringLiteral("application/x-imagine-text"), QByteArray(reinterpret_cast<const char*>(blob.data()), static_cast<qsizetype>(blob.size())));
+            QApplication::clipboard()->setMimeData(data);
+            QVERIFY(canvas->canPasteTextAttributes());
+            canvas->pasteTextAttributes();
+            QCOMPARE(canvas->editedText(), QStringLiteral("Bonjour"));
+            QCOMPARE(canvas->selectedText().styleAt(0).size, 77.0f);
+            canvas->textUndo();
+            QCOMPARE(canvas->selectedText().styleAt(0).size, size);
+        }
+        canvas->setTextCaret(7);
         // Touche morte : la méthode de saisie envoie « é »
         QInputMethodEvent ime(QString(), {});
         ime.setCommitString(QStringLiteral("é"));
@@ -11683,6 +11810,12 @@ private slots:
         click(150, 60);
         QVERIFY(canvas->isEditingText());
         QTest::keyClicks(canvas, QStringLiteral("I"));
+        {
+            // Le voile rouge à 50 % se mêle au blanc en lumière linéaire : 255, 187, 187 (PhotoCraft #12083)
+            const QColor veil = canvas->grab().toImage().pixelColor(at(290, 190));
+            QVERIFY2(veil.red() >= 253 && std::abs(veil.green() - 187) <= 3 && std::abs(veil.blue() - 187) <= 3,
+                     qPrintable(QStringLiteral("%1 %2 %3").arg(veil.red()).arg(veil.green()).arg(veil.blue())));
+        }
         QTest::keyClick(canvas, Qt::Key_Return, Qt::ControlModifier);
         QCOMPARE(d.layerCount(), count2);
         QVERIFY(d.hasSelection());

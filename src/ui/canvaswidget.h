@@ -137,6 +137,10 @@ public:
     std::pair<const void*, int> textEditContext() const; // le calque de texte saisi : un changement replace la barre des tâches
     void newParagraph(const QRectF& box) { newText(box); }
     void pasteText(const QString& s) { insertText(s); } // Texte › Coller le texte Lorem Ipsum
+    void pastePlainText();             // Coller sans mise en forme
+    bool canPasteTextAttributes() const;
+    void pasteTextAttributes();        // Coller les attributs de texte
+    void showAlternatesForSelection(); // Afficher les variantes pour la sélection
     QString editedText() const { return text_ ? text_->s : QString(); }
     std::pair<int, int> textSelection() const { return text_ ? std::pair{text_->anchor, text_->caret} : std::pair{0, 0}; }
     void commitText();  // Ctrl + Entrée, bouton ✓, changement d'outil
@@ -445,6 +449,7 @@ private:
         int layer = -1;       // calque de texte modifié ; -1 pour un masque de texte
         bool isNew = false;   // calque créé par ce clic : supprimé si le texte reste vide
         bool mask = false;    // Masque de texte : la sélection prendra la forme du texte
+        QImage veil;          // masque : l'image teintée de rouge en lumière linéaire, calculée une fois (le document ne change pas)
         img::TextContent t;
         QString s;
         int caret = 0, anchor = 0;

@@ -61,6 +61,7 @@ struct TextLayoutInfo {
     struct Glyph {
         QRectF cell;
         int start = 0, length = 1;
+        bool turned = false; // caractère romain tourné le long de la colonne (CharStyle::RotateRoman)
     };
     std::vector<Glyph> glyphs;
     std::vector<Glyph> shownGlyphs() const; // ceux des colonnes affichées

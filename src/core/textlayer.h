@@ -35,6 +35,10 @@ struct CharStyle {
     // comme dans Photoshop ; une fonction éteinte reste au choix de la police (sauf les ligatures standard, coupées).
     enum OpenType : uint32_t {
         Liga = 1, Calt = 2, Dlig = 4, Swsh = 8, Onum = 16, Salt = 32, Titl = 64, Ornm = 128, Ordn = 256, Frac = 512, Lnum = 1024, Pnum = 2048, Tnum = 4096,
+        // Pas une fonction OpenType : en texte vertical, les caractères romains tournés le long de la colonne (menu du
+        // panneau Caractère, Alignement vertical standard des caractères romains ; PhotoCraft #16375). Rangé ici pour
+        // suivre les mêmes chemins (plages, styles, presse-papiers) ; une version antérieure l'ignore.
+        RotateRoman = 8192,
     };
     uint32_t openType = Liga;
     uint32_t stylisticSets = 0; // bit n-1 : jeu stylistique n (ss01…ss20)

@@ -289,6 +289,7 @@ Sheet charSheet(const E* run, const Bases& bases, const std::vector<std::string>
     s.openType = (flag("Ligatures", true) ? CharStyle::Liga : 0u) | (flag("DLigatures", false) ? CharStyle::Dlig : 0u);
     for (const auto& [key, bit] : kEngineFeatures)
         if (flag(key, false)) s.openType |= bit;
+    if (whole("BaselineDirection") == 2) s.openType |= CharStyle::RotateRoman; // romain tourné le long des colonnes
     out.autoKern = flag("AutoKerning", true);
     out.kern = static_cast<int>(std::lround(num("Kerning", 0, 10000)));
     if (const E* c = lookup(run, bases, "FillColor"))
@@ -708,7 +709,7 @@ E styleData(const CharStyle& s, int64_t font)
                    {"BaselineShift", E::of(double{s.baselineShift})},
                    {"FontCaps", E::of(s.has(CharStyle::AllCaps) ? 2 : s.has(CharStyle::SmallCaps) ? 1 : 0)},
                    {"FontBaseline", E::of(s.has(CharStyle::Superscript) ? 1 : s.has(CharStyle::Subscript) ? 2 : 0)},
-                   {"BaselineDirection", E::of(1)},
+                   {"BaselineDirection", E::of(s.hasFeature(CharStyle::RotateRoman) ? 2 : 1)},
                    {"Underline", E::of(s.has(CharStyle::Underline))},
                    {"Strikethrough", E::of(s.has(CharStyle::Strikethrough))},
                    {"Ligatures", E::of(s.hasFeature(CharStyle::Liga))},

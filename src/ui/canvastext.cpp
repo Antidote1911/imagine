@@ -44,6 +44,40 @@ double polygonDistance(const QPolygonF& q, QPointF p)
 
 } // namespace
 
+// Le voile du masque de texte : chaque pixel de l'image (sur du blanc là où elle est transparente) mêlé à moitié au rouge,
+// en lumière linéaire. Une grande image est réduite d'abord : le voile n'est qu'un repère à l'écran.
+static QImage linearMaskTint(QImage image)
+{
+    if (image.width() > 4096 || image.height() > 4096) image = image.scaled(4096, 4096, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+    image = image.convertToFormat(QImage::Format_RGBA8888_Premultiplied);
+    static const auto tables = [] {
+        std::pair<std::array<float, 256>, std::array<uint8_t, 4097>> t;
+        for (int i = 0; i < 256; ++i) {
+            const float c = i / 255.f;
+            t.first[static_cast<size_t>(i)] = c <= 0.04045f ? c / 12.92f : std::pow((c + 0.055f) / 1.055f, 2.4f);
+        }
+        for (int i = 0; i <= 4096; ++i) {
+            const float l = i / 4096.f, c = l <= 0.0031308f ? l * 12.92f : 1.055f * std::pow(l, 1 / 2.4f) - 0.055f;
+            t.second[static_cast<size_t>(i)] = static_cast<uint8_t>(std::lround(std::clamp(c, 0.f, 1.f) * 255));
+        }
+        return t;
+    }();
+    const auto& [toLinear, toSrgb] = tables;
+    for (int y = 0; y < image.height(); ++y) {
+        uchar* px = image.scanLine(y);
+        for (int x = 0; x < image.width(); ++x, px += 4) {
+            const int a = px[3];
+            for (int c = 0; c < 3; ++c) {
+                const int over = px[c] + 255 - a; // prémultiplié, sur du blanc
+                const float l = 0.5f * toLinear[static_cast<size_t>(std::min(over, 255))] + (c == 0 ? 0.5f : 0.f);
+                px[c] = toSrgb[static_cast<size_t>(std::lround(l * 4096))];
+            }
+            px[3] = 255;
+        }
+    }
+    return image;
+}
+
 QTransform CanvasWidget::textToWidget() const
 {
     if (!text_) return {};
@@ -544,6 +578,43 @@ void CanvasWidget::pasteStyledText()
     if (const auto used = img::decodeTextStyles(reinterpret_cast<const uint8_t*>(sheets.constData()), static_cast<size_t>(sheets.size())))
         session_->addTextStyles(*used);
     insertText(*part);
+}
+
+// Coller sans mise en forme : le texte brut du presse-papiers, au style de la frappe (PhotoCraft)
+void CanvasWidget::pastePlainText()
+{
+    const QString plain = QApplication::clipboard()->text();
+    if (text_ && !plain.isEmpty()) insertText(plain);
+}
+
+// Coller les attributs de texte : le style du premier caractère copié va aux caractères sélectionnés, le texte ne change
+// pas (PhotoCraft #19578)
+bool CanvasWidget::canPasteTextAttributes() const
+{
+    const QMimeData* data = QApplication::clipboard()->mimeData();
+    return text_ && text_->caret != text_->anchor && data && data->hasFormat(kTextMime);
+}
+
+void CanvasWidget::pasteTextAttributes()
+{
+    if (!canPasteTextAttributes()) return;
+    const QMimeData* data = QApplication::clipboard()->mimeData();
+    const QByteArray blob = data->data(kTextMime), sheets = data->data(kTextStylesMime);
+    const auto part = img::decodeText(reinterpret_cast<const uint8_t*>(blob.constData()), static_cast<size_t>(blob.size()));
+    if (!part) return;
+    if (const auto used = img::decodeTextStyles(reinterpret_cast<const uint8_t*>(sheets.constData()), static_cast<size_t>(sheets.size())))
+        session_->addTextStyles(*used);
+    const img::CharStyle source = part->styleAt(0);
+    editText([&source](img::TextContent& t, size_t from, size_t to) {
+        if (from < to) t.restyle(from, to, [&source](img::CharStyle& st) { st = source; });
+    });
+}
+
+// Afficher les variantes pour la sélection : le volet des variantes sous la sélection (PhotoCraft #19579)
+void CanvasWidget::showAlternatesForSelection()
+{
+    closeGlyphAlternates();
+    showGlyphAlternates();
 }
 
 void CanvasWidget::deleteSelectedText()
@@ -1127,11 +1198,14 @@ void CanvasWidget::paintTextEdit(QPainter& p)
     const QTransform m = textToWidget();
     p.save();
     if (text_->mask) {
-        // Masque de texte : un voile rouge sur l'image, le texte en clair, comme le mode Masque de Photoshop
+        // Masque de texte : un voile rouge sur l'image, le texte en clair, comme le mode Masque de Photoshop. Le rouge à 50 %
+        // se mêle à l'image en lumière linéaire, comme mesuré par PhotoCraft (#12083) : 255, 187, 187 sur du blanc
+        if (text_->veil.isNull()) text_->veil = linearMaskTint(session_->render());
         QImage veil(size(), QImage::Format_ARGB32_Premultiplied);
         veil.fill(Qt::transparent);
         QPainter v(&veil);
-        v.fillRect(QRectF(fromDoc({0, 0}), fromDoc(QPointF(session_->doc().width(), session_->doc().height()))), QColor(255, 0, 0, 128));
+        v.setRenderHint(QPainter::SmoothPixmapTransform);
+        v.drawImage(QRectF(fromDoc({0, 0}), fromDoc(QPointF(session_->doc().width(), session_->doc().height()))), text_->veil);
         v.setCompositionMode(QPainter::CompositionMode_DestinationOut);
         v.setTransform(m);
         const QColor black(Qt::black);

@@ -1176,6 +1176,12 @@ void LayersPanel::rebuild()
         if (l.text)
             for (const img::CharRun& r : l.text->charRuns()) missing = missing || (!r.style.family.empty() && !QFontDatabase::hasFamily(QString::fromStdString(r.style.family)));
         item->setData(kMissingFontRole, missing);
+        if (missing) {
+            // La ligne dit pourquoi elle porte le triangle (PhotoCraft #18326)
+            const QString why = tr("Ce calque utilise une police qui n'est pas installée.");
+            item->setToolTip(why);
+            item->setData(Qt::AccessibleDescriptionRole, why);
+        }
         item->setData(kBackgroundRole, l.background);
         item->setData(kAdjustmentRole, l.adjustment != nullptr || l.fill != nullptr);
         item->setData(kTextRole, l.text != nullptr);

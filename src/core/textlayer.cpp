@@ -426,7 +426,7 @@ std::optional<TextContent> decodeText(const uint8_t* p, size_t size)
         t.hyphenate = u8() != 0;
     }
     if (version >= 4) {
-        t.openType = u32() & 0x1fff;
+        t.openType = u32() & 0x3fff;
         t.stylisticSets = u32() & 0xfffff;
     }
     if (version >= 5) {
@@ -461,7 +461,7 @@ std::optional<TextContent> decodeText(const uint8_t* p, size_t size)
             c.kerning = static_cast<CharStyle::Kerning>(std::min<uint8_t>(u8(), 2));
             c.kern = kern();
             c.styles = u8();
-            c.openType = u32() & 0x1fff;
+            c.openType = u32() & 0x3fff;
             c.stylisticSets = u32() & 0xfffff;
             c.charStyle = str();
             const size_t before = t.runs.empty() ? 0 : t.runs.back().start;

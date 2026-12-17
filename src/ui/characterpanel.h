@@ -23,10 +23,11 @@ public:
     explicit CharacterPanel(ToolState* tools, QWidget* parent = nullptr);
     void refresh(); // les réglages de l'outil Texte dans les champs
     // Calque de texte ou saisie en cours : le menu du panneau en dépend
-    void setTarget(bool text, bool editing)
+    void setTarget(bool text, bool editing, bool vertical = false)
     {
         text_ = text;
         editing_ = editing;
+        vertical_ = vertical;
     }
     void fillMenu(QMenu& menu); // menu du panneau (clic droit), dans l'ordre de PhotoCraft
 
@@ -63,5 +64,5 @@ private:
     QToolButton* color_ = nullptr;
     QToolButton* styles_[8] = {};
     QToolButton* openType_[8] = {};
-    bool syncing_ = false, text_ = false, editing_ = false;
+    bool syncing_ = false, text_ = false, editing_ = false, vertical_ = false;
 };

@@ -6781,6 +6781,14 @@ static void testTextLayers()
     const auto back = decodeText(bytes.data(), bytes.size());
     CHECK(back && *back == t);
     CHECK(!decodeText(bytes.data(), bytes.size() - 3));
+    {
+        // Le romain tourné (PhotoCraft #16375) est relu
+        TextContent turned = t;
+        turned.openType |= CharStyle::RotateRoman;
+        const std::vector<uint8_t> raw = encodeText(turned);
+        const auto again = decodeText(raw.data(), raw.size());
+        CHECK(again && again->hasFeature(CharStyle::RotateRoman));
+    }
     // Transformation : × 2 puis déplacement ; unmap revient au point de départ
     t.transform({2, 0, 0, 2, 5, 0});
     CHECK(t.map(1, 1) == (std::pair<double, double>{2 * 11 + 5, 2 * 21}));

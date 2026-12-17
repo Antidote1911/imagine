@@ -1913,6 +1913,9 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
         {QStringLiteral("edit.copyMerged"), {[this] { copy(true); }}},
         {QStringLiteral("edit.paste"), {[this] { paste(false); }}},
         {QStringLiteral("edit.pasteSpecial.pasteInPlace"), {[this] { paste(true); }}},
+        {QStringLiteral("edit.pasteSpecial.pasteWithoutFormatting"), {[this] {
+             if (CanvasWidget* c = currentCanvas(); c && c->isEditingText()) c->pastePlainText();
+         }}},
         {QStringLiteral("edit.pasteSpecial.pasteInto"), {[this] { paste(false, 1); }}},
         {QStringLiteral("edit.pasteSpecial.pasteOutside"), {[this] { paste(false, -1); }}},
         {QStringLiteral("edit.clear"), {[this] {
@@ -2431,37 +2434,72 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
                  for (const QString& f : missingFonts(currentSession())) map.insert(f.toStdString(), fallback.toStdString());
                  replaceFonts(map, tr("Remplacer toutes les polices manquantes"));
              }});
-    // Texte › Résoudre les polices manquantes… : une police installée pour chaque police manquante
+    // Texte › Gérer les polices manquantes… (PhotoCraft #18322) : une ligne par face manquante (famille et style), qui
+    // garde la face ou prend la police par défaut ou une police installée que le document utilise déjà ; la case
+    // remplace tout par la police par défaut. Rien n'est retenu d'une ouverture à l'autre.
     h.insert(QStringLiteral("type.resolveMissingFonts"), {[this] {
-                 const QStringList missing = missingFonts(currentSession());
-                 if (missing.isEmpty()) return;
+                 Session* s = currentSession();
+                 const std::vector<std::pair<std::string, std::string>> faces = missingFaces(s);
+                 if (faces.empty()) return;
+                 const QStringList missing = missingFonts(s);
+                 const QString fallback = defaultFontFamily();
+                 QStringList used;
+                 for (const img::Layer& l : s->doc().layers()) {
+                     if (!l.text) continue;
+                     for (const img::CharRun& r : l.text->charRuns())
+                         if (const QString f = QString::fromStdString(r.style.family); !f.isEmpty() && !missing.contains(f) && f != fallback && !used.contains(f)) used << f;
+                 }
+                 used.sort();
                  QDialog dlg(this);
                  dlg.setObjectName(QStringLiteral("resolveFontsDialog"));
-                 dlg.setWindowTitle(tr("Résoudre les polices manquantes"));
+                 dlg.setWindowTitle(tr("Gérer les polices manquantes"));
                  auto* root = new QVBoxLayout(&dlg);
-                 root->addWidget(new QLabel(tr("Les polices suivantes sont manquantes. Choisissez une police de remplacement pour chacune.")));
-                 auto* grid = new QGridLayout;
-                 grid->addWidget(new QLabel(tr("<b>Police manquante</b>")), 0, 0);
-                 grid->addWidget(new QLabel(tr("<b>Remplacer par</b>")), 0, 1);
-                 std::vector<QFontComboBox*> boxes;
-                 for (int r = 0; r < missing.size(); ++r) {
-                     grid->addWidget(new QLabel(missing[r]), r + 1, 0);
-                     auto* box = new QFontComboBox;
+                 auto* about = new QLabel(tr("Certaines polices de ce document sont manquantes. Remplacez chacune par la police par défaut ou par une "
+                                             "police que le document utilise déjà, ou remplacez-les toutes par la police par défaut. Les "
+                                             "changements s'appliquent à tout le document."));
+                 about->setWordWrap(true);
+                 root->addWidget(about);
+                 auto* form = new QFormLayout;
+                 std::vector<QComboBox*> boxes;
+                 for (size_t r = 0; r < faces.size(); ++r) {
+                     auto* box = new QComboBox;
                      box->setObjectName(QStringLiteral("resolveFont%1").arg(r));
-                     box->setCurrentFont(QFont(defaultFontFamily()));
-                     grid->addWidget(box, r + 1, 1);
+                     box->addItem(tr("Ne pas remplacer"));
+                     box->addItem(fallback, fallback);
+                     for (const QString& f : used) box->addItem(f, f);
+                     box->insertSeparator(2);
+                     const QString family = QString::fromStdString(faces[r].first), style = QString::fromStdString(faces[r].second);
+                     const bool regular = style.isEmpty() || style.compare(QLatin1String("Regular"), Qt::CaseInsensitive) == 0;
+                     form->addRow(regular ? family : family + QLatin1Char(' ') + style, box);
                      boxes.push_back(box);
                  }
-                 root->addLayout(grid);
+                 root->addLayout(form);
+                 auto* all = new QCheckBox(tr("Remplacer toutes les polices manquantes par la police par défaut"));
+                 all->setObjectName(QStringLiteral("resolveFontsAll"));
+                 connect(all, &QCheckBox::toggled, &dlg, [&boxes](bool on) {
+                     for (QComboBox* box : boxes) box->setEnabled(!on);
+                 });
+                 root->addWidget(all);
                  auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
                  buttons->button(QDialogButtonBox::Cancel)->setText(tr("Annuler"));
                  connect(buttons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
                  connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
                  root->addWidget(buttons);
                  if (dlg.exec() != QDialog::Accepted) return;
-                 QMap<std::string, std::string> map;
-                 for (int r = 0; r < missing.size(); ++r) map.insert(missing[r].toStdString(), boxes[size_t(r)]->currentFont().family().toStdString());
-                 replaceFonts(map, tr("Remplacer les polices"));
+                 if (all->isChecked()) {
+                     commands_[QStringLiteral("type.replaceAllMissingFonts")]->trigger();
+                     return;
+                 }
+                 std::map<std::pair<std::string, std::string>, std::string> chosen;
+                 for (size_t r = 0; r < faces.size(); ++r)
+                     if (const QString to = boxes[r]->currentData().toString(); !to.isEmpty()) chosen[faces[r]] = to.toStdString();
+                 if (chosen.empty()) return;
+                 replaceFonts(
+                     [&chosen](const img::CharStyle& c) -> std::optional<std::string> {
+                         const auto it = chosen.find({c.family, c.style});
+                         return it == chosen.end() ? std::nullopt : std::optional(it->second);
+                     },
+                     tr("Remplacer les polices"));
              }});
     // Texte › Enregistrer / Charger les styles de texte par défaut (Photoshop) : les styles de caractères et de
     // paragraphes du document, gardés dans les préférences ; un nouveau document les reçoit
@@ -3501,7 +3539,7 @@ void MainWindow::createMenus()
                                     id == QLatin1String("edit.transform.warp") || id == QLatin1String("edit.transform.removeWarpSplit");
         const bool id_keeps_text = id.startsWith(QLatin1String("view.")) || id.startsWith(QLatin1String("type.antiAlias.")) || id.startsWith(QLatin1String("window.")) ||
                                    id.startsWith(QLatin1String("type.openType.")) ||
-                                   id == QLatin1String("type.pasteLoremIpsum");
+                                   id == QLatin1String("type.pasteLoremIpsum") || id == QLatin1String("edit.pasteSpecial.pasteWithoutFormatting");
         const bool recordable = actionRecordable(id);
         connect(a, &QAction::triggered, this, [this, a, id, recordable, run = h->run, keepsTransform, id_keeps_text, filterCommand, undo = id == QLatin1String("edit.undo")] {
             // Panneau Actions : la commande est enregistrée (ou seulement relevée par Insérer une commande de menu…)
@@ -4176,17 +4214,44 @@ QStringList MainWindow::missingFonts(const Session* s)
 
 void MainWindow::replaceFonts(const QMap<std::string, std::string>& map, const QString& label)
 {
-    // Tous les calques de texte qui utilisent une police de map, en un état d'historique
+    if (map.isEmpty()) return;
+    replaceFonts(
+        [&map](const img::CharStyle& c) -> std::optional<std::string> {
+            if (!map.contains(c.family)) return std::nullopt;
+            return map.value(c.family);
+        },
+        label);
+}
+
+std::vector<std::pair<std::string, std::string>> MainWindow::missingFaces(const Session* s)
+{
+    // Faces (famille et style) des polices manquantes, triées par famille puis par style (PhotoCraft)
+    std::vector<std::pair<std::string, std::string>> out;
+    if (!s) return out;
+    for (const img::Layer& l : s->doc().layers()) {
+        if (!l.text) continue;
+        for (const img::CharRun& r : l.text->charRuns())
+            if (!r.style.family.empty() && !QFontDatabase::hasFamily(QString::fromStdString(r.style.family))) out.emplace_back(r.style.family, r.style.style);
+    }
+    std::sort(out.begin(), out.end());
+    out.erase(std::unique(out.begin(), out.end()), out.end());
+    return out;
+}
+
+void MainWindow::replaceFonts(const std::function<std::optional<std::string>(const img::CharStyle&)>& pick, const QString& label)
+{
+    // Les caractères dont pick donne une police, dans tous les calques de texte, en un état d'historique
     Session* s = idleSession();
-    if (!s || map.isEmpty()) return;
+    if (!s) return;
     bool any = false;
     for (int i = 0; i < s->doc().layerCount(); ++i) {
         const img::Layer& l = s->doc().layer(i);
         if (!l.text) continue;
         img::TextContent t = *l.text;
-        t.restyle([&map](img::CharStyle& c) {
-            if (!map.contains(c.family)) return;
-            c.family = map.value(c.family);
+        t.restyle([&pick](img::CharStyle& c) {
+            const std::optional<std::string> to = pick(c);
+            if (!to) return;
+            c.family = *to;
             // Le style Regular de la nouvelle police (PhotoCraft) ; sans lui, celui que Qt lui donne
             c.style = QFontDatabase::styles(QString::fromStdString(c.family)).contains(QStringLiteral("Regular")) ? "Regular" : "";
         });
@@ -7977,6 +8042,9 @@ void MainWindow::updateActions()
     commands_[QStringLiteral("view.show.guides")]->setChecked(canvasGuides_ || (artboardGuides_ && !canvasGuidesOnly())); // selon ce qui se voit
     commands_[QStringLiteral("edit.paste")]->setEnabled(clip || parts);
     commands_[QStringLiteral("edit.pasteSpecial.pasteInPlace")]->setEnabled(clip || parts);
+    // Coller sans mise en forme : pendant la saisie d'un texte, avec du texte dans le presse-papiers (PhotoCraft)
+    commands_[QStringLiteral("edit.pasteSpecial.pasteWithoutFormatting")]->setEnabled(currentCanvas() && currentCanvas()->isEditingText() &&
+                                                                                       !QApplication::clipboard()->text().isEmpty());
     // Coller dedans et dehors demandent une sélection
     commands_[QStringLiteral("edit.pasteSpecial.pasteInto")]->setEnabled(clip && s && s->doc().hasSelection());
     commands_[QStringLiteral("edit.pasteSpecial.pasteOutside")]->setEnabled(clip && s && s->doc().hasSelection());
@@ -8245,7 +8313,7 @@ void MainWindow::updateActions()
         commands_[QStringLiteral("type.resolveMissingFonts")]->setEnabled(s);
         commands_[QStringLiteral("type.saveDefaultTypeStyles")]->setEnabled(s);
         commands_[QStringLiteral("type.loadDefaultTypeStyles")]->setEnabled(s && defaultTextStyles().has_value());
-        if (characterPanel_) characterPanel_->setTarget(text, currentCanvas() && currentCanvas()->isEditingText());
+        if (characterPanel_) characterPanel_->setTarget(text, currentCanvas() && currentCanvas()->isEditingText(), text && text->vertical);
         // Texte déformé et orientation : sur un calque de texte ou le texte en cours
         for (const char* name : {"textWarp", "textOrientation"})
             for (QToolButton* b : optionsBar_->findChildren<QToolButton*>(QLatin1String(name)))
@@ -8316,6 +8384,12 @@ void MainWindow::updateActions()
                 a->setEnabled(ot);
                 a->setChecked(ot && (ot->openType & kNumeralMask) == kNumeralBits[i]);
             }
+            // Métrique proportionnelle : toujours cochée et grisée, le texte est toujours composé en proportionnel
+            // (PhotoCraft #18312) ; Variantes de justification : toujours décochée et grisée (#18313)
+            QAction* proportional = commands_[QStringLiteral("type.openType.proportionalMetrics")];
+            proportional->setCheckable(true);
+            proportional->setChecked(true);
+            proportional->setEnabled(false);
             for (int n = 0; n < 20; ++n) {
                 QAction* a = commands_[QStringLiteral("type.openType.stylisticSets.set%1").arg(n + 1)];
                 a->setCheckable(true);
@@ -9628,8 +9702,16 @@ std::vector<MainWindow::ContextItem> MainWindow::textContextItems(CanvasWidget* 
     v.push_back({QString(), tr("Couper"), [canvas] { canvas->copyText(true); }, selected});
     v.push_back({QString(), tr("Copier"), [canvas] { canvas->copyText(false); }, selected});
     v.push_back({QString(), tr("Coller"), [canvas] { canvas->pasteStyledText(); }, clip && clip->hasText()});
-    if (mask) v.push_back(all);
-    else v.push_back({QString(), tr("Effacer"), [canvas] { canvas->deleteSelectedText(); }, selected});
+    v.push_back({QString(), tr("Coller sans mise en forme"), [canvas] { canvas->pastePlainText(); }, clip && clip->hasText()});
+    if (mask) {
+        v.push_back(all);
+    } else {
+        // Ordre mesuré de PhotoCraft : Coller les attributs de texte, Effacer, puis Afficher les variantes à part
+        v.push_back({QString(), tr("Coller les attributs de texte"), [canvas] { canvas->pasteTextAttributes(); }, canvas->canPasteTextAttributes()});
+        v.push_back({QString(), tr("Effacer"), [canvas] { canvas->deleteSelectedText(); }, selected});
+        sep();
+        v.push_back({QString(), tr("Afficher les variantes pour la sélection"), [canvas] { canvas->showAlternatesForSelection(); }, selected});
+    }
     sep();
     v.push_back({QStringLiteral("edit.checkSpelling"), QString()});
     onLayer("edit.findAndReplaceText");

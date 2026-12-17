@@ -27,6 +27,7 @@
 #include "typetaskbar.h"
 
 #include <optional>
+#include <functional>
 #include <QStringList>
 
 #include <functional>
@@ -177,6 +178,7 @@ public:
     class DocumentArea* documentArea() const { return area_; }
     class CharacterPanel* characterPanel() const { return characterPanel_; }
     static QStringList missingFonts(const Session* s); // familles des calques de texte absentes de la base des polices
+    static std::vector<std::pair<std::string, std::string>> missingFaces(const Session* s); // leurs faces (famille, style), triées
     class ParagraphPanel* paragraphPanel() const { return paragraphPanel_; }
     class GlyphsPanel* glyphsPanel() const { return glyphsPanel_; }
     class MeasurementLogPanel* measurementLogPanel() const { return measureLogPanel_; }
@@ -260,6 +262,7 @@ private:
     void applyTextOptions(const QString& label = {}); // les réglages choisis (ToolState::text), au texte ciblé
     void changeTextFeatures(const std::function<void(img::TextContent&)>& change); // OpenType : réglages et texte ciblé
     void replaceFonts(const QMap<std::string, std::string>& map, const QString& label);
+    void replaceFonts(const std::function<std::optional<std::string>(const img::CharStyle&)>& pick, const QString& label);
     void selectSubject(bool allLayers);
     void focusArea(); // Sélection › Zone de mise au point…
     static inline int focusAreaOutput_ = 0; // dernière « Sortie vers » (Photoshop la garde)
