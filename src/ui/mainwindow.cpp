@@ -1092,6 +1092,18 @@ void MainWindow::createDocks()
     panelRows_.insert(QStringLiteral("swatches"), [this](QMenu& m) {
         if (auto* p = docks_.value(QStringLiteral("swatches")) ? qobject_cast<SwatchesPanel*>(docks_[QStringLiteral("swatches")]->widget()) : nullptr) p->fillMenu(m);
     });
+    // Propriétés : avec le masque de fusion pour cible, ses options et ses chargements en sélection (PhotoCraft,
+    // properties_masks_flyout)
+    panelRows_.insert(QStringLiteral("properties"), [this](QMenu& m) {
+        Session* s = currentSession();
+        if (!s || !s->editingMask() || s->editingFilterMask() || s->doc().active() < 0) return;
+        const int i = s->doc().active();
+        m.addAction(tr("Options du masque de fusion…"), this, [this] { maskDisplayOptions(); });
+        m.addSeparator();
+        m.addAction(tr("Ajouter le masque à la sélection"), this, [s, i] { s->selectFromLayer(i, true, img::Mask::Op::Add); });
+        m.addAction(tr("Soustraire le masque de la sélection"), this, [s, i] { s->selectFromLayer(i, true, img::Mask::Op::Subtract); });
+        m.addAction(tr("Intersection du masque avec la sélection"), this, [s, i] { s->selectFromLayer(i, true, img::Mask::Op::Intersect); });
+    });
     panelRows_.insert(QStringLiteral("brushSettings"), [this](QMenu& m) { brushSettingsPanel_->fillMenu(m); });
     panelRows_.insert(QStringLiteral("character"), [this](QMenu& m) { characterPanel_->fillMenu(m); });
     panelRows_.insert(QStringLiteral("toolPresets"), [this](QMenu& m) { toolPresetsPanel_->fillMenu(m); });
