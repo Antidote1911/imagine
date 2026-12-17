@@ -146,6 +146,10 @@ private:
 // Hasard des variations (règle de PhotoCraft, rng.rs) : uniforme dans [0, 1), une suite par grandeur
 float brushRandom(uint64_t seed, uint64_t index, uint64_t stream);
 float brushNoise(int x, int y, uint64_t salt);
+// Menu du panneau Paramètres de forme › Effacer les commandes de forme (PhotoCraft, clear_brush_controls) : les sections
+// reviennent à leurs réglages par défaut, sauf la pointe et le Lissage. Imagine n'a ni verrous de section, ni Texture,
+// Forme double, Pose du pinceau ou Protéger la texture : toutes les sections faites sont effacées.
+BrushSettings clearBrushControls(const BrushSettings& current);
 
 // Pointe ronde mesurée par PhotoCraft (paint/src/lib.rs, tip_shape) : un cœur plein, puis une épaule gaussienne qui
 // dépasse du rayon nominal quand la forme est douce ; à 100 %, un disque au bord d'un pixel environ

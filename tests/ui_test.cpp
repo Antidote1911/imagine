@@ -11264,7 +11264,7 @@ private slots:
         QVERIFY(channelRows.indexOf(QStringLiteral("Nouvelle couche…")) > 1);
         QVERIFY(channelRows.indexOf(QStringLiteral("Nouvelle couche…")) < channelRows.indexOf(QStringLiteral("Faire flotter")));
         // Caractère et Outils prédéfinis reprennent leur menu ; Tracés n'a pas de lignes (PhotoCraft)
-        for (const char* id : {"character", "toolPresets"}) {
+        for (const char* id : {"character", "toolPresets", "brushSettings", "histogram", "info"}) {
             QMenu rows;
             w.panelMenuRows(QLatin1String(id), rows);
             QVERIFY2(!rows.isEmpty(), id);

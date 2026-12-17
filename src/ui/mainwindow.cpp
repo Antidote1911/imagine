@@ -1089,6 +1089,7 @@ void MainWindow::createDocks()
     panelRows_.insert(QStringLiteral("actions"), [this](QMenu& m) { actionsPanel_->fillMenu(m); });
     panelRows_.insert(QStringLiteral("history"), [this](QMenu& m) { historyPanel_->fillPanelMenu(m); });
     // Appelées à l'ouverture du menu : les panneaux créés plus loin existent alors
+    panelRows_.insert(QStringLiteral("brushSettings"), [this](QMenu& m) { brushSettingsPanel_->fillMenu(m); });
     panelRows_.insert(QStringLiteral("character"), [this](QMenu& m) { characterPanel_->fillMenu(m); });
     panelRows_.insert(QStringLiteral("toolPresets"), [this](QMenu& m) { toolPresetsPanel_->fillMenu(m); });
     panelRows_.insert(QStringLiteral("channels"), [this](QMenu& m) { channelsPanel_->fillPanelMenu(m); });

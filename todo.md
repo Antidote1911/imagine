@@ -550,10 +550,11 @@ Fait :
       Groupe d'onglets en tête (#19814), puis les lignes du panneau, puis celles du dock (Faire flotter, Ancrer le
       panneau, Déplacer le panneau vers, Fermer, Fermer le groupe d'onglets, Réduire, Monter et Descendre le groupe,
       Faire flotter le groupe d'onglets). Lignes propres au panneau faites pour Couleur, Actions, Historique, Couches,
-      Caractère, Outils prédéfinis (celles de leur menu du clic droit), Calques (ordre de PhotoCraft, Options de filtrage › Afficher les
+      Caractère, Outils prédéfinis (celles de leur menu du clic droit), Paramètres de forme (Effacer les commandes de
+      forme ; Nouvelle forme prédéfinie grisée comme « Créer une forme », verrous et Texture absents), Calques (ordre de PhotoCraft, Options de filtrage › Afficher les
       filtres), Histogramme (vues et cases) et Informations (Échantillonnages de couleur : cache les points dans la vue
       et le panneau) ; Tracés, Paragraphe et Compositions n'en ont pas (PhotoCraft) ; à faire pour nuancier (attend
-      les fichiers .aco/.ase et les groupes), dégradés, propriétés, paramètres de forme, styles, styles de caractères
+      les fichiers .aco/.ase et les groupes), dégradés, propriétés, styles, styles de caractères
       et de paragraphes. Écarts du menu Calques : Options de panneau… et Découper les vignettes aux
       limites du calque grisés (réglages des vignettes pas encore faits) ; cas du calque d'index transparent non distingué. Écart : Réduire est grisé (ADS ne réduit pas
       une zone à sa barre d'onglets)

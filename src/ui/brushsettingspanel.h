@@ -15,6 +15,7 @@
 class QCheckBox;
 class QComboBox;
 class QLabel;
+class QMenu;
 class QListWidget;
 class QSlider;
 class QSpinBox;
@@ -30,6 +31,7 @@ public:
     // Pour les tests : la section affichée (0 Forme de la pointe, 1 Dynamique de forme, 2 Diffusion…)
     void showSection(int index);
     int section() const;
+    void fillMenu(QMenu& menu); // lignes du menu du panneau (PhotoCraft, brush_panel::panel_rows)
 
 signals:
     void changed();          // un réglage a changé (la barre d'options et le curseur suivent)
