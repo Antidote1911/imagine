@@ -244,10 +244,18 @@ Rect fadePixels(Plane& out, const Plane& before, const Plane& after, uint8_t opa
             if (!selection.empty()) selection.readRow(y, r.x, r.w, sel.data());
             blended = b;
             blendRow(blended.data(), a.data(), r.w, 255, mode, r.x, y);
+            // Densité couleur + et −, lumière vive, mélange maximal et différence : sous 100 %, l'opacité agit comme le Fond
+            // d'un calque dans ces modes, pas comme un mélange avec le résultat à 100 % (PhotoCraft #13807, mesuré en RVB 8 bits)
+            const bool asFill = mode == BlendMode::ColorBurn || mode == BlendMode::ColorDodge || mode == BlendMode::VividLight ||
+                                mode == BlendMode::HardMix || mode == BlendMode::Difference;
             for (int x = 0; x < r.w; ++x) {
                 uint8_t* p = b.data() + x * 4;
                 const unsigned s = sel[static_cast<size_t>(x)] ? sel[static_cast<size_t>(x)] : std::memcmp(p, a.data() + x * 4, 4) ? 255u : 0u;
                 const unsigned k = s * opacity;
+                if (asFill && k < 65025u) {
+                    if (k) blendRowFill(p, a.data() + x * 4, 1, 255, static_cast<uint8_t>((k + 127) / 255), mode, r.x + x, y);
+                    continue;
+                }
                 for (int c = 0; c < 4; ++c) p[c] = static_cast<uint8_t>((p[c] * (65025u - k) + blended[static_cast<size_t>(x) * 4 + c] * k + 32512u) / 65025u);
             }
         }

@@ -133,8 +133,9 @@ void compositeWithEffects(const LayerStyle& style, const GlobalLight& light, Ble
 struct EffectMaps {
     virtual ~EffectMaps() = default;
 };
+// strokesEnd : la forme vue par les contours s'arrête à ce rectangle (calque de remplissage : la zone de travail, PhotoCraft #16209)
 std::shared_ptr<const EffectMaps> computeEffectMaps(const LayerStyle& style, const GlobalLight& light, const uint8_t* content, Rect area, Rect frame,
-                                                    const uint8_t* shape = nullptr);
+                                                    const uint8_t* shape = nullptr, std::optional<Rect> strokesEnd = std::nullopt);
 std::shared_ptr<const EffectMaps> cropEffectMaps(const EffectMaps& maps, Rect r);
 void paintEffects(const EffectMaps& maps, const LayerStyle& style, BlendMode layerBlend, uint8_t opacity, uint8_t fill, const uint8_t* content, Rect frame,
                   Rect canvas, uint8_t* out, std::ptrdiff_t stride, Rect r, bool shapeOverride = false, bool blendInterior = false,
@@ -149,7 +150,8 @@ struct EffectPaint {
     const DocumentColor* document = nullptr; // celui où se peignent les motifs
 };
 std::shared_ptr<const EffectMaps> computeEffectMaps(const LayerStyle& style, const GlobalLight& light, std::vector<float> shape, Rect area, Rect frame,
-                                                    const std::function<std::array<float, 3>(const std::array<float, 3>&)>& color, bool raster = true);
+                                                    const std::function<std::array<float, 3>(const std::array<float, 3>&)>& color, bool raster = true,
+                                                    std::optional<Rect> strokesEnd = std::nullopt);
 void paintEffects(const EffectMaps& maps, const LayerStyle& style, BlendMode layerBlend, float opacity, float fill, const PxF* content, Rect frame, Rect canvas,
                   PxF* out, Rect r, bool shapeOverride, bool blendInterior, std::optional<Rect> gradientBox, const EffectPaint& exact);
 

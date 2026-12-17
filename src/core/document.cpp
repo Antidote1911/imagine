@@ -1775,7 +1775,8 @@ void Document::compositeStyled(int i, const std::function<void(Rect, uint8_t*)>&
         std::vector<uint8_t> content(static_cast<size_t>(area.w) * area.h * 4, 0);
         render(area, content.data());
         const std::vector<uint8_t> shape = shapeOn(area);
-        return computeEffectMaps(*l.style, light, content.data(), area, on, shape.empty() ? nullptr : shape.data());
+        return computeEffectMaps(*l.style, light, content.data(), area, on, shape.empty() ? nullptr : shape.data(),
+                                 l.fill ? std::optional<Rect>(bounds()) : std::nullopt);
     };
     if (const auto maps = styleMaps(i, clipRun, frame, r, 0, make)) {
         const auto tile = cropEffectMaps(*maps, r);

@@ -690,7 +690,8 @@ private:
                 const std::optional<Buf> own = content(i, band, use); // les calques écrêtés ne changent pas la forme
                 for (size_t p = 0; p < own->px.size(); ++p) o[p] = own->px[p][3];
             }
-            return computeEffectMaps(*l.style, doc_.light, std::move(shape), area, frame, exact.color, !l.group && !l.fill && !l.text && !l.smart);
+            return computeEffectMaps(*l.style, doc_.light, std::move(shape), area, frame, exact.color, !l.group && !l.fill && !l.text && !l.smart,
+                                     l.fill ? std::optional<Rect>(doc_.bounds()) : std::nullopt);
         };
         // Le format et le plan d'encres choisissent les couleurs des effets
         const uint64_t kind = 1 + static_cast<uint64_t>(planes_) + 4 * static_cast<uint64_t>(c_.format.mode) + 64 * static_cast<uint64_t>(c_.format.sample) +

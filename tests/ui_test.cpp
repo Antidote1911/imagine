@@ -12309,6 +12309,14 @@ private slots:
             QStringLiteral("Test"));
         const int layer = s->doc().active();
         QVERIFY(cmd("edit.perspectiveWarp")->isEnabled());
+        // Une sélection ne coupe pas la déformation : tout le calque est pris, la sélection reste (PhotoCraft #25055)
+        s->combineSelection(img::Mask::rect(300, 200, {10, 10, 30, 30}), img::Mask::Op::Replace, QStringLiteral("Rectangle de sélection"));
+        QVERIFY(canvas->beginPerspectiveWarp());
+        QCOMPARE(s->floatingRect(), QRect(0, 0, 200, 100));
+        canvas->cancelTransform();
+        QVERIFY(s->doc().hasSelection());
+        cmd("edit.undo")->trigger(); // la sélection est reprise, l'historique revient à « Test »
+        QVERIFY(!s->doc().hasSelection());
         const QImage before = s->render();
 
         // Disposition : la barre d'options montre Disposition enfoncé, Déformation grisé tant qu'il n'y a pas de plan

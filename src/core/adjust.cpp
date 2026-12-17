@@ -1863,6 +1863,8 @@ void hdrToningPixels(std::vector<std::array<float, 4>>& px, int w, int h, const 
         if (px[i][3] > 0) anchor = std::max(anchor, base[i]);
     if (!std::isfinite(anchor)) return;
     const float compress = 1 / (1 + 3 * std::max(p.strength, 0.0f));
+    const double hiC = p.highlight < 0 ? p.highlight / 300.0 : p.highlight / 200.0;
+    const double hiKnee = hiC < 0 ? std::sqrt(-1 / (3 * hiC)) : std::numeric_limits<double>::infinity();
     const float detail = 1 + p.detail / 100, exposure = std::pow(2.0f, p.exposure), gamma = std::clamp(p.gamma, 0.01f, 9.99f);
     const bool curved = p.curve.size() >= 2;
     const std::array<float, 256> curve = curveSamples(p.curve);
@@ -1874,12 +1876,12 @@ void hdrToningPixels(std::vector<std::array<float, 4>>& px, int w, int h, const 
             const float l0 = std::max(luma601(q.data()), 0.0f) + kEps;
             const float newLog = ((base[i] - anchor) + (logl[i] - base[i]) * detail) * compress;
             float l1 = std::pow(std::max(std::exp(newLog) * exposure, 0.0f), 1 / gamma);
-            l1 += p.shadow / 100 * std::pow(1 - l1, 3.0f) * 0.5f - p.highlight / 100 * l1 * l1 * l1 * 0.5f;
-            if (!std::isfinite(l1)) {
-                // Débordement (gamma très bas) : la même courbe en double, saturée par l'écrêtage
-                const double lv = std::min(std::exp((static_cast<double>(newLog) + p.exposure * std::log(2.0)) / gamma), 1e100);
-                const double sh = p.shadow / 200.0, hi = p.highlight / 200.0;
-                l1 = static_cast<float>(std::clamp(((-(sh + hi) * lv + 3 * sh) * lv + (1 - 3 * sh)) * lv + sh, 0.0, 1.0));
+            // Tons clairs : l + c·l³ sur la luminance (PhotoCraft #14724) ; −100 assombrit les tons clairs sans inverser
+            // l'ordre des tons (c = −1/3, valeur tenue au-delà du coude 1/√(−3c)), +100 les éclaircit (c = 0,5). Tons
+            // foncés : sans effet, comme sur les documents mesurés dans Photoshop
+            if (hiC != 0 && !std::isnan(l1)) {
+                const double l = std::min(static_cast<double>(l1), hiKnee);
+                l1 = static_cast<float>(l + hiC * l * l * l);
             }
             l1 = std::clamp(l1, 0.0f, 1.0f);
             if (curved) {
