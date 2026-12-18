@@ -33,7 +33,9 @@ struct Level {
     std::vector<float> img;
     std::vector<uint8_t> hole;
     std::vector<uint8_t> barred; // connu mais à ne pas recopier (vide : aucun)
+    std::vector<uint8_t> voids;  // pas de l'image (vide : aucun)
     bool isBarred(size_t i) const { return !barred.empty() && barred[i]; }
+    bool isVoid(size_t i) const { return !voids.empty() && voids[i]; }
 };
 
 struct Box {
@@ -66,11 +68,12 @@ Level downsample(const Level& l, int ch)
     d.img.assign(static_cast<size_t>(d.w) * d.h * ch, 0.0f);
     d.hole.assign(static_cast<size_t>(d.w) * d.h, 0);
     if (!l.barred.empty()) d.barred.assign(d.hole.size(), 0);
+    if (!l.voids.empty()) d.voids.assign(d.hole.size(), 0);
     for (int y = 0; y < d.h; ++y)
         for (int x = 0; x < d.w; ++x) {
             const size_t o = static_cast<size_t>(y) * d.w + x;
             float n = 0;
-            bool hole = false;
+            bool hole = false, image = false;
             for (int k = 0; k < 4; ++k) {
                 const int sx = x * 2 + (k & 1), sy = y * 2 + (k >> 1);
                 if (sx >= l.w || sy >= l.h) continue;
@@ -80,12 +83,15 @@ Level downsample(const Level& l, int ch)
                     continue;
                 }
                 if (l.isBarred(si)) d.barred[o] = 1;
+                if (l.isVoid(si)) continue; // un pixel vide ne compte pas dans la moyenne
+                image = true;
                 for (int c = 0; c < ch; ++c) d.img[o * ch + c] += l.img[si * ch + c];
                 n += 1;
             }
             if (n > 0)
                 for (int c = 0; c < ch; ++c) d.img[o * ch + c] /= n;
             d.hole[o] = hole;
+            if (!d.voids.empty() && !hole && !image) d.voids[o] = 1; // tous ses enfants sont vides
         }
     return d;
 }
@@ -116,15 +122,17 @@ std::pair<float, float> fitChannel(const ColorFit& a, float n, float st, float s
 struct Solver {
     const int w, h, ch, kR, kPatch;
     const ColorFit fit;
+    const int unadapted;
     std::vector<float>& img;
     const std::vector<uint8_t>& hole;
+    const std::vector<uint8_t>& voids;
     Box tb;                         // centres cibles possibles (trou agrandi de kR)
     std::vector<uint8_t> valid;     // centre source : pièce entière dans l'image, sans pixel du trou
     std::vector<std::pair<int, int>> sources;
     std::vector<uint8_t> target;    // par case de tb : sa pièce touche le trou
 
     Solver(Level& l, int ch_, Box hb, const CompleteOptions& o)
-        : w(l.w), h(l.h), ch(ch_), kR(o.radius), kPatch(2 * o.radius + 1), fit(o.fit), img(l.img), hole(l.hole)
+        : w(l.w), h(l.h), ch(ch_), kR(o.radius), kPatch(2 * o.radius + 1), fit(o.fit), unadapted(o.unadapted), img(l.img), hole(l.hole), voids(l.voids)
     {
         tb = {std::max(hb.x0 - kR, 0), std::max(hb.y0 - kR, 0), std::min(hb.x1 + kR, w), std::min(hb.y1 + kR, h)};
         // Tables intégrales : le trou, et ce qui ne se recopie pas (le trou et les pixels interdits)
@@ -172,7 +180,7 @@ struct Solver {
             if (y < 0 || y >= h) continue;
             for (int dx = -kR; dx <= kR; ++dx) {
                 const int x = tx + dx;
-                if (x < 0 || x >= w) continue;
+                if (x < 0 || x >= w || isVoid(x, y)) continue;
                 const float* a = &img[(static_cast<size_t>(y) * w + x) * ch];
                 const float* b = &img[(static_cast<size_t>(sy + dy) * w + (sx + dx)) * ch];
                 for (int c = 0; c < ch; ++c) e += (a[c] - b[c]) * (a[c] - b[c]);
@@ -192,7 +200,8 @@ struct Solver {
         for (int y = std::max(ty - kR, 0); y < std::min(ty + kR + 1, h); ++y) {
             const float* a = &img[(static_cast<size_t>(y) * w + x0) * ch];
             const float* b = &img[(static_cast<size_t>(sy + y - ty) * w + (sx + x0 - tx)) * ch];
-            for (int x = x0; x < x1; ++x, a += ch, b += ch)
+            for (int x = x0; x < x1; ++x, a += ch, b += ch) {
+                if (isVoid(x, y)) continue;
                 for (int c = 0; c < ch; ++c) {
                     m[c][0] += a[c];
                     m[c][1] += a[c] * a[c];
@@ -200,7 +209,8 @@ struct Solver {
                     m[c][3] += b[c] * b[c];
                     m[c][4] += a[c] * b[c];
                 }
-            n += x1 - x0;
+                ++n;
+            }
         }
         return n;
     }
@@ -214,10 +224,16 @@ struct Solver {
         const float nf = static_cast<float>(n);
         float sum = 0;
         for (int c = 0; c < ch; ++c) {
-            const auto [g, b] = fitChannel(fit, nf, m[c][0], m[c][1], m[c][2], m[c][3]);
+            const auto [g, b] = fitOf(c, nf, m[c][0], m[c][1], m[c][2], m[c][3]);
             sum += m[c][1] + g * g * m[c][3] + nf * b * b - 2 * g * m[c][4] - 2 * b * m[c][0] + 2 * g * b * m[c][2];
         }
         return std::max(sum, 0.0f) / (nf * static_cast<float>(ch));
+    }
+
+    bool isVoid(int x, int y) const { return !voids.empty() && voids[static_cast<size_t>(y) * w + x]; }
+    std::pair<float, float> fitOf(int c, float n, float st, float stt, float ss, float sss) const
+    {
+        return c == unadapted ? std::pair{1.0f, 0.0f} : fitChannel(fit, n, st, stt, ss, sss);
     }
 
     bool isValid(int x, int y) const { return x >= 0 && y >= 0 && x < w && y < h && valid[static_cast<size_t>(y) * w + x]; }
@@ -307,7 +323,7 @@ struct Solver {
                     float m[kMaxCh][5];
                     const int n = moments(tb.x0 + tx, tb.y0 + static_cast<int>(row), nnf[k].first, nnf[k].second, m);
                     if (n == 0) continue;
-                    for (int c = 0; c < ch; ++c) gb[k * ch + c] = fitChannel(fit, static_cast<float>(n), m[c][0], m[c][1], m[c][2], m[c][3]);
+                    for (int c = 0; c < ch; ++c) gb[k * ch + c] = fitOf(c, static_cast<float>(n), m[c][0], m[c][1], m[c][2], m[c][3]);
                 }
             });
         }
@@ -342,7 +358,7 @@ struct Solver {
 void onionPeel(Level& l, int ch, Box hb, const std::vector<std::pair<int, int>>& sources, int kR)
 {
     std::vector<uint8_t> known(l.hole.size());
-    for (size_t i = 0; i < known.size(); ++i) known[i] = !l.hole[i];
+    for (size_t i = 0; i < known.size(); ++i) known[i] = !l.hole[i] && !l.isVoid(i);
     for (;;) {
         std::vector<std::pair<int, int>> front;
         for (int y = hb.y0; y < hb.y1; ++y)
@@ -437,11 +453,14 @@ std::vector<float> completeContent(int w, int h, int ch, const std::vector<float
     const uint64_t seed = options.seed;
     const int kPatch = 2 * options.radius + 1;
     std::vector<Level> levels(1);
-    levels[0] = {w, h, img, hole, {}};
-    if (options.source) {
+    levels[0] = {w, h, img, hole, {}, {}};
+    if (options.source || options.voids) {
         levels[0].barred.assign(hole.size(), 0);
-        for (size_t i = 0; i < hole.size(); ++i) levels[0].barred[i] = !hole[i] && !(*options.source)[i];
+        for (size_t i = 0; i < hole.size(); ++i)
+            levels[0].barred[i] = !hole[i] && ((options.source && !(*options.source)[i]) || (options.voids && (*options.voids)[i]));
     }
+    if (options.voids) levels[0].voids = *options.voids;
+    const auto cancelled = [&] { return options.cancel && options.cancel->load(std::memory_order_relaxed); };
     Box hb0 = holeBounds(levels[0]);
     if (hb0.empty()) return img;
     // Pyramide : jusqu'à un trou d'environ quatre pièces
@@ -516,6 +535,7 @@ std::vector<float> completeContent(int w, int h, int ch, const std::vector<float
         const int pmIters = refineOnly ? 1 : kPmIters;
         const int fullSearch = std::max(l.w, l.h);
         for (int it = 0; it < em; ++it) {
+            if (cancelled()) return {};
             solver.costs(nnf, cost);
             const int radius = refineOnly ? 2 : (coarsest || it == 0) ? fullSearch : std::min(4 * kPatch, fullSearch);
             for (int pass = 0; pass < pmIters; ++pass) solver.patchmatch(nnf, cost, pass + it * pmIters, seed + static_cast<uint64_t>(li * 1000 + it), radius);

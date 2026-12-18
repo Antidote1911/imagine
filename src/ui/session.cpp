@@ -3459,6 +3459,87 @@ bool Session::contentAwareFill(img::BlendMode mode, float opacity, bool preserve
     return painted(img::contentAwareFill(*paintTarget(), doc_.selection(), doc_.bounds(), mode, opacity, keepAlpha, adapt), label);
 }
 
+QString Session::contentAwareFillUnavailable() const
+{
+    if (doc_.color.format.mode == img::ColorMode::Indexed) return tr("Non disponible en mode Couleurs indexées.");
+    const img::Layer* l = doc_.activeLayer();
+    if (!l) return tr("Aucun calque actif.");
+    if (!l->hasPixels() || l->text || l->smart) return tr("Le calque actif n'est pas un calque de pixels.");
+    if (!doc_.shown(doc_.active())) return tr("Le calque « %1 » est masqué.").arg(QString::fromStdString(l->name));
+    if (l->locks & (img::LockPixels | img::LockAll)) return tr("Le calque est verrouillé : le Remplissage d'après le contenu ne peut pas le remplir.");
+    if (!doc_.hasSelection() || doc_.selection().bounds().empty()) return tr("Sélectionnez ce qu'il faut retirer.");
+    return {};
+}
+
+Session::CafInput Session::contentAwareInput(int layer, bool sampleAll) const
+{
+    CafInput in;
+    if (layer < 0 || layer >= doc_.layerCount()) return in;
+    in.layer = static_cast<const img::Plane&>(doc_.layer(layer));
+    if (sampleAll) in.sample = imageSampler();
+    in.selection = doc_.selection();
+    in.canvas = doc_.bounds();
+    return in;
+}
+
+bool Session::contentAwareFillWorkspace(int index, const img::CafRequest& request, CafOutput output, bool sampleAll, QString* error)
+{
+    const auto fail = [&](const QString& why) {
+        if (error) *error = why;
+        return false;
+    };
+    if (index < 0 || index >= doc_.layerCount()) return fail(tr("Aucun calque actif."));
+    const img::Layer& source = doc_.layer(index);
+    if (!source.hasPixels() || source.text || source.smart) return fail(tr("Le calque actif n'est pas un calque de pixels."));
+    // Verrouillé lui-même : aucune sortie ; verrouillé par son groupe : ni lui ni sa copie, et pas de nouveau calque
+    // dans le groupe
+    const bool own = source.locks & (img::LockPixels | img::LockAll);
+    const bool inherited = source.groupLocks & (img::LockPixels | img::LockAll);
+    if (own || (output != CafOutput::NewLayer && inherited))
+        return fail(tr("Le calque est verrouillé : le Remplissage d'après le contenu ne peut pas le remplir."));
+    if (output == CafOutput::NewLayer && inherited)
+        return fail(tr("Le groupe du calque est verrouillé : le Remplissage d'après le contenu ne peut pas y ajouter de calque."));
+    const CafInput in = contentAwareInput(index, sampleAll);
+    std::string why;
+    const std::optional<img::CafPlan> plan = img::contentAwarePlan(in.layer, in.sample, in.selection, in.canvas, request, &why);
+    if (!plan) return fail(QString::fromStdString(why));
+    if (!plan->hasSource()) {
+        // Tout le document à remplir avec la zone Automatique : rien ne se passe, sans erreur (#14253)
+        const auto holes = static_cast<long long>(std::count(plan->hole.begin(), plan->hole.end(), 1));
+        if (request.sampling == img::CafSampling::Auto && holes == static_cast<long long>(doc_.width()) * doc_.height()) return true;
+        return fail(QString::fromStdString(img::kCafNothingToSample));
+    }
+    const std::vector<float> filled = img::contentAwareFilled(*plan);
+    const QString label = tr("Remplissage d'après le contenu");
+    img::Rect changed;
+    switch (output) {
+    case CafOutput::Current:
+        doc_.setActive(index);
+        changed = img::writeContentAwareFill(doc_.layer(index), *plan, filled);
+        break;
+    case CafOutput::NewLayer: {
+        img::Plane result;
+        if (!doc_.color.format.plainRgb8()) result.pixels.setColor(std::make_shared<const img::DocumentColor>(doc_.color));
+        changed = img::writeContentAwareFill(result, *plan, filled);
+        doc_.setActive(index);
+        const int at = doc_.addLayer(doc_.copyName(source.name, tr("copie").toStdString()));
+        static_cast<img::Plane&>(doc_.layer(at)) = std::move(result);
+        break;
+    }
+    case CafOutput::Duplicate: {
+        const std::string name = doc_.copyName(source.name, tr("copie").toStdString());
+        const int at = doc_.duplicateLayer(index);
+        doc_.layer(at).name = name;
+        doc_.setActive(at);
+        changed = img::writeContentAwareFill(doc_.layer(at), *plan, filled);
+        break;
+    }
+    }
+    // Un état de l'historique même quand le remplissage redonne les mêmes pixels (une texture régulière)
+    if (changed.empty()) changed = plan->window;
+    return painted(changed, label);
+}
+
 img::Plane Session::visibleImage() const { return img::mergedPlane(doc_); }
 
 img::PixelSource Session::imageSampler() const

@@ -9104,6 +9104,189 @@ static bool near(float a, float b, float tol = 2e-5f) { return std::abs(a - b) <
 
 // Image › Recouvrement : cyan à gauche, magenta à droite ; au bord, chaque encre passe sous l'autre de width pixels,
 // le papier et l'alpha ne bougent pas (le test de PhotoCraft)
+// Edition › Remplissage d'après le contenu… (cas des tests de PhotoCraft, crates/algo/src/content_aware/tests.rs)
+static void testContentAwareFillWorkspace()
+{
+    using namespace img;
+    // Niveaux de l'adaptation
+    CHECK(colorLevel(ColorAdaptation::None).none());
+    CHECK(colorLevel(ColorAdaptation::VeryHigh).gainHi == 1.5f && colorLevel(ColorAdaptation::High).bias == 0.08f);
+    CHECK((rotationLevel(RotationAdaptation::Full) == std::vector<float>{90, 180, 270}) && rotationLevel(RotationAdaptation::None).empty());
+    CHECK(defaultSamplingBrush({0, 0, 50, 50}) == 20 && defaultSamplingBrush({0, 0, 100, 100}) == 40);
+    // Traits de la Brosse d'échantillonnage : les pixels de leur chemin ; un masque d'une autre taille n'est pas touché
+    {
+        const Rect area{10, 20, 40, 20};
+        const int w = 40, h = 20;
+        const std::vector<SamplingStroke> strokes{{true, 6, {{12, 25}, {40, 25}, {45, 35}}}, {false, 3, {{30, 25}}}, {true, 2, {}}};
+        std::vector<uint8_t> mask(static_cast<size_t>(w) * h, 0);
+        paintStrokes(mask, area, strokes);
+        CHECK(mask[5 * w + 10] && !mask[5 * w + 20]); // ajouté le long du chemin, ôté sous la touche qui soustrait
+        std::vector<uint8_t> shorter(7, 0);
+        paintStrokes(shorter, area, strokes);
+        CHECK(std::none_of(shorter.begin(), shorter.end(), [](uint8_t v) { return v != 0; }));
+        CHECK((strokes[0].bounds() == Rect{9, 22, 40, 17}));
+    }
+    // Lasso et Dilater, Contracter
+    {
+        const std::vector<uint8_t> tri = polygonMask({0, 0, 10, 10}, {{0, 0}, {10, 0}, {0, 10}});
+        CHECK(tri[0] && tri[8] && !tri[9 * 10 + 9] && !tri[5 * 10 + 6]);
+        std::vector<uint8_t> dot(25, 0);
+        dot[12] = 1;
+        const std::vector<uint8_t> grown = growMask(dot, 5, 5, 1);
+        CHECK(std::count(grown.begin(), grown.end(), 1) == 5);
+        const std::vector<uint8_t> shrunk = growMask(grown, 5, 5, -1);
+        CHECK(std::count(shrunk.begin(), shrunk.end(), 1) == 1);
+    }
+    // Le remplissage ne change que le trou, avec la texture d'autour (des bandes, pas une moyenne plate)
+    const auto stripes = [](int w, int h, std::vector<float>& img, std::vector<uint8_t>& hole) {
+        img.resize(static_cast<size_t>(w) * h);
+        hole.resize(img.size());
+        for (int i = 0; i < w * h; ++i) {
+            img[static_cast<size_t>(i)] = (i % w) % 6 < 3 ? 0.2f : 0.8f;
+            hole[static_cast<size_t>(i)] = std::abs(i % w - w / 2) < 4 && std::abs(i / w - h / 2) < 4;
+        }
+    };
+    {
+        std::vector<float> img;
+        std::vector<uint8_t> hole;
+        stripes(48, 32, img, hole);
+        ContentFillOptions o;
+        o.fit = {};
+        const std::vector<float> out = contentFill(48, 32, 1, img, hole, std::vector<uint8_t>(img.size(), 1), o);
+        bool same = true, dark = false, bright = false;
+        for (size_t i = 0; i < img.size(); ++i) {
+            if (!hole[i]) same = same && out[i] == img[i];
+            else dark |= out[i] < 0.35f, bright |= out[i] > 0.65f;
+        }
+        CHECK(same && dark && bright);
+    }
+    // La zone d'échantillonnage limite les sources : seulement la moitié claire, le trou devient clair
+    {
+        const int w = 40, h = 20;
+        std::vector<float> img(static_cast<size_t>(w) * h);
+        std::vector<uint8_t> hole(img.size()), right(img.size());
+        for (int i = 0; i < w * h; ++i) {
+            img[static_cast<size_t>(i)] = i % w < 20 ? 0.1f : 0.9f;
+            hole[static_cast<size_t>(i)] = i % w >= 16 && i % w < 24 && i / w >= 6 && i / w < 14;
+            right[static_cast<size_t>(i)] = i % w >= 24;
+        }
+        ContentFillOptions o;
+        o.fit = {};
+        const std::vector<float> out = contentFill(w, h, 1, img, hole, right, o);
+        float mean = 0;
+        for (size_t i = 0; i < img.size(); ++i)
+            if (hole[i]) mean += out[i] / 64;
+        CHECK(mean > 0.8f);
+        // Rien à recopier : une membrane, sans planter
+        const std::vector<float> flat = contentFill(w, h, 1, img, hole, std::vector<uint8_t>(img.size(), 0), o);
+        CHECK(flat.size() == img.size() && std::all_of(flat.begin(), flat.end(), [](float v) { return std::isfinite(v); }));
+    }
+    // Rotation, échelle et miroir : déterministes, dans les limites
+    {
+        const int w = 32, h = 24;
+        std::vector<float> g;
+        std::vector<uint8_t> hole;
+        stripes(w, h, g, hole);
+        std::vector<float> rgb;
+        for (float v : g) rgb.insert(rgb.end(), {v, v * 0.5f, 1 - v});
+        ContentFillOptions o;
+        o.fit = colorLevel(ColorAdaptation::High);
+        o.rotations = rotationLevel(RotationAdaptation::Low);
+        o.scale = o.mirror = true;
+        o.seed = 7;
+        const std::vector<uint8_t> all(hole.size(), 1);
+        const std::vector<float> a = contentFill(w, h, 3, rgb, hole, all, o), b = contentFill(w, h, 3, rgb, hole, all, o);
+        CHECK(a == b && a.size() == rgb.size() && std::all_of(a.begin(), a.end(), [](float v) { return std::isfinite(v) && v >= 0 && v <= 1; }));
+        std::atomic<bool> stop{true};
+        CHECK(contentFill(w, h, 3, rgb, hole, all, o, &stop).empty()); // annulé
+    }
+    // Adaptation des couleurs sur une rampe : le remplissage suit la rampe
+    {
+        const int w = 40, h = 20;
+        std::vector<float> img(static_cast<size_t>(w) * h);
+        std::vector<uint8_t> hole(img.size());
+        for (int i = 0; i < w * h; ++i) {
+            img[static_cast<size_t>(i)] = static_cast<float>(i % w) / w;
+            hole[static_cast<size_t>(i)] = i % w >= 14 && i % w < 26 && i / w >= 5 && i / w < 15;
+        }
+        ContentFillOptions o;
+        o.fit = colorLevel(ColorAdaptation::VeryHigh);
+        const std::vector<float> out = contentFill(w, h, 1, img, hole, std::vector<uint8_t>(img.size(), 1), o);
+        float err = 0;
+        for (size_t i = 0; i < img.size(); ++i)
+            if (hole[i]) err += std::abs(out[i] - img[i]) / 120;
+        CHECK(err < 0.12f);
+    }
+    // Zone Automatique : le côté sombre de l'entourage, pas le côté clair ; une bande claire est laissée, pas ce qui est au-delà
+    {
+        const int w = 200, h = 200;
+        std::vector<float> tex(static_cast<size_t>(w) * h * 3);
+        uint64_t z = 3;
+        for (float& v : tex) {
+            z = z * 6364136223846793005ull + 1442695040888963407ull;
+            v = 0.2f + 0.6f * (static_cast<float>(z >> 40) / static_cast<float>(1ull << 24));
+        }
+        for (bool band : {false, true}) {
+            std::vector<float> img(tex.size());
+            for (size_t i = 0; i < img.size(); ++i) {
+                const int x = static_cast<int>((i / 3) % w);
+                const float shade = band ? (x >= 130 && x < 150 ? 0.55f : 0.35f) : (x < 135 ? 0.35f : 0.55f);
+                img[i] = shade + (tex[i] - 0.5f) * 0.1f;
+            }
+            std::vector<uint8_t> hole(static_cast<size_t>(w) * h);
+            for (int i = 0; i < w * h; ++i) hole[static_cast<size_t>(i)] = i % w >= 75 && i % w < 125 && i / w >= 75 && i / w < 125;
+            const std::vector<uint8_t> area = autoSampling(w, h, 3, img, hole);
+            const auto frac = [&](int x0, int x1) {
+                int n = 0, k = 0;
+                for (int i = 0; i < w * h; ++i)
+                    if (i % w >= x0 && i % w < x1 && !hole[static_cast<size_t>(i)]) ++n, k += area[static_cast<size_t>(i)];
+                return static_cast<float>(k) / static_cast<float>(n);
+            };
+            bool never = true;
+            for (size_t i = 0; i < hole.size(); ++i) never = never && !(hole[i] && area[i]);
+            CHECK(never && frac(0, 125) > 0.95f);
+            if (band) CHECK(frac(133, 147) < 0.05f && frac(155, 200) > 0.9f);
+            else CHECK(frac(140, 200) < 0.05f);
+        }
+    }
+    // Le plan : sélection, Lasso, zone Rectangulaire, traits, transparence exclue
+    {
+        Plane layer;
+        layer.pixels.fillRect({0, 0, 300, 200}, {90, 120, 60, 255});
+        layer.pixels.fillRect({0, 0, 70, 200}, {0, 0, 0, 0}); // une bande transparente à gauche
+        const Mask sel = Mask::rect(300, 200, {140, 90, 20, 20});
+        CafRequest rq;
+        rq.sampling = CafSampling::Rectangular;
+        std::string error;
+        auto plan = contentAwarePlan(layer, {}, sel, {0, 0, 300, 200}, rq, &error);
+        CHECK(plan && plan->window == samplingWindow({140, 90, 20, 20}, {0, 0, 300, 200}) && plan->rect == plan->window);
+        const auto at = [&](const CafPlan& p, int x, int y) { return static_cast<size_t>(y - p.rect.y) * p.rect.w + (x - p.rect.x); };
+        CHECK(plan->hole[at(*plan, 150, 100)] && !plan->source[at(*plan, 150, 100)] && plan->source[at(*plan, 100, 100)]);
+        CHECK(plan->rect.contains(60, 100) && !plan->source[at(*plan, 60, 100)]); // transparent : pas une source
+        // Lasso qui retire tout : zone vide, refusée
+        rq.edits.push_back({CafFillEdit::Op::Subtract, {{100, 50}, {200, 50}, {200, 150}, {100, 150}}, 0});
+        CHECK(!contentAwarePlan(layer, {}, sel, {0, 0, 300, 200}, rq, &error) && error == "La zone de remplissage est vide.");
+        // Lasso qui ajoute, puis Dilater : plus grand ; un pixel ajouté est couvert en plein
+        rq.edits = {{CafFillEdit::Op::Add, {{170, 90}, {180, 90}, {180, 100}, {170, 100}}, 0}, {CafFillEdit::Op::Expand, {}, 2}};
+        plan = contentAwarePlan(layer, {}, sel, {0, 0, 300, 200}, rq, &error);
+        CHECK(plan && plan->hole[at(*plan, 175, 95)] && plan->cover[at(*plan, 175, 95)] == 1 && plan->hole[at(*plan, 138, 100)]);
+        // Personnalisée sans trait qui ajoute : rien à échantillonner ; avec un trait, sa zone
+        rq = {};
+        rq.sampling = CafSampling::Custom;
+        CHECK(!contentAwarePlan(layer, {}, sel, {0, 0, 300, 200}, rq, &error) && error == kCafNothingToSample);
+        rq.strokes = {{true, 10, {{250, 30}, {280, 30}}}};
+        plan = contentAwarePlan(layer, {}, sel, {0, 0, 300, 200}, rq, &error);
+        CHECK(plan && plan->source[at(*plan, 260, 30)] && !plan->source[at(*plan, 100, 100)] && plan->rect.contains(285, 30));
+        // Le remplissage écrit dans le calque, selon la couverture
+        const std::vector<float> filled = contentAwareFilled(*plan);
+        Plane target = layer;
+        target.pixels.fillRect({140, 90, 20, 20}, {255, 0, 0, 255});
+        const Rect changed = writeContentAwareFill(target, *plan, filled);
+        const Rgba8 p = target.pixelAt(150, 100);
+        CHECK(!changed.empty() && p.r == 90 && p.g == 120 && p.b == 60);
+    }
+}
+
 static void testTrap()
 {
     {
@@ -15350,6 +15533,7 @@ int main()
     testFilterReach();
     testExactFilters();
     testTrap();
+    testContentAwareFillWorkspace();
     testExactFilterModes();
     testExactRetouch();
     testExactClipMatteSeams();

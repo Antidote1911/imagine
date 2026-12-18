@@ -53,6 +53,8 @@ in the menus. You can change them in Edit › Keyboard Shortcuts… (Ctrl+Alt+Sh
 | W, R, B, L, H, Z (Select and Mask) | Quick Selection and Object Selection, Refine Edge Brush, Brush, Lasso and Polygonal Lasso, Hand, Zoom |
 | O, M, V, A, T, K, Y, F (Select and Mask) | Onion Skin, Marching Ants, Overlay, On Black, On White, Black & White, On Layers, next view |
 | J, P, X held, E, [ and ] (Select and Mask) | show edge, show original, image without the view, add or subtract, brush size |
+| B, L, H, Z (Content-Aware Fill) | Sampling Brush, Lasso, Hand, Zoom |
+| E, [ and ], Ctrl+H (Content-Aware Fill) | next tool mode, brush size, hide the sampling area tint |
 
 ## Editing, transforming and cropping
 

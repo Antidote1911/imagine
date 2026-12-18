@@ -4,6 +4,7 @@
 // pièces, départ par pelures d'oignon au niveau le plus grossier, dix itérations EM puis moins aux niveaux fins.
 #pragma once
 
+#include <atomic>
 #include <cstdint>
 #include <vector>
 
@@ -23,6 +24,11 @@ struct CompleteOptions {
     int radius = 3; // pièces de (2 · rayon + 1)²
     ColorFit fit;
     const std::vector<uint8_t>* source = nullptr; // pixels qu'on peut recopier (sinon tout ce qui n'est pas le trou)
+    // Pixels qui ne sont pas de l'image (les intervalles entre les copies tournées du Remplissage d'après le contenu) :
+    // ni recopiés, ni comparés
+    const std::vector<uint8_t>* voids = nullptr;
+    int unadapted = -1;                        // canal recopié sans gain ni décalage (l'alpha)
+    const std::atomic<bool>* cancel = nullptr; // annulé : le résultat est vide
 };
 
 // Remplit le trou de img (w × h × ch, flottants) à partir des pixels hors du trou. Vide s'il n'y a aucune pièce

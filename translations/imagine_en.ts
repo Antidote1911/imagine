@@ -2041,7 +2041,7 @@
     </message>
     <message>
         <source>Définir les chiffres avec lesquels dessiner ceux du texte</source>
-        <translation>Set the digits the text's digits are drawn with</translation>
+        <translation>Set the digits the text&apos;s digits are drawn with</translation>
     </message>
     <message>
         <source>Arabe</source>
@@ -2991,6 +2991,265 @@ D: default colors — X: swap</translation>
     <message>
         <source>Sélectionnez un dossier d&apos;images</source>
         <translation>Select an Image Folder</translation>
+    </message>
+</context>
+<context>
+    <name>ContentAwareFillDialog</name>
+    <message>
+        <source>Outil Brosse d&apos;échantillonnage</source>
+        <translation>Sampling Brush Tool</translation>
+    </message>
+    <message>
+        <source>Outil Lasso</source>
+        <translation>Lasso Tool</translation>
+    </message>
+    <message>
+        <source>Outil Main</source>
+        <translation>Hand Tool</translation>
+    </message>
+    <message>
+        <source>Outil Zoom</source>
+        <translation>Zoom Tool</translation>
+    </message>
+    <message>
+        <source>Automatique</source>
+        <translation>Auto</translation>
+    </message>
+    <message>
+        <source>Rectangulaire</source>
+        <translation>Rectangular</translation>
+    </message>
+    <message>
+        <source>Personnalisée</source>
+        <translation>Custom</translation>
+    </message>
+    <message>
+        <source>Aucune</source>
+        <translation>None</translation>
+    </message>
+    <message>
+        <source>Par défaut</source>
+        <translation>Default</translation>
+    </message>
+    <message>
+        <source>Elevée</source>
+        <translation>High</translation>
+    </message>
+    <message>
+        <source>Très élevée</source>
+        <translation>Very High</translation>
+    </message>
+    <message>
+        <source>Faible</source>
+        <translation>Low</translation>
+    </message>
+    <message>
+        <source>Moyenne</source>
+        <translation>Medium</translation>
+    </message>
+    <message>
+        <source>Totale</source>
+        <translation>Full</translation>
+    </message>
+    <message>
+        <source>Calque actif</source>
+        <translation>Current Layer</translation>
+    </message>
+    <message>
+        <source>Nouveau calque</source>
+        <translation>New Layer</translation>
+    </message>
+    <message>
+        <source>Dupliquer le calque</source>
+        <translation>Duplicate Layer</translation>
+    </message>
+    <message>
+        <source>Peignez avec la Brosse d&apos;échantillonnage pour ajouter une zone d&apos;échantillonnage.</source>
+        <translation>Paint with the Sampling Brush to add a sampling area.</translation>
+    </message>
+    <message>
+        <source>Remplissage d&apos;après le contenu (%1, %2 %)</source>
+        <translation>Content-Aware Fill (%1, %2%)</translation>
+    </message>
+    <message>
+        <source>Ajouter à la zone d&apos;échantillonnage</source>
+        <translation>Add to sampling area</translation>
+    </message>
+    <message>
+        <source>Soustraire de la zone d&apos;échantillonnage</source>
+        <translation>Subtract from sampling area</translation>
+    </message>
+    <message>
+        <source>Taille :</source>
+        <translation>Size:</translation>
+    </message>
+    <message>
+        <source> px</source>
+        <translation> px</translation>
+    </message>
+    <message>
+        <source>Nouvelle sélection</source>
+        <translation>New selection</translation>
+    </message>
+    <message>
+        <source>Ajouter à la sélection</source>
+        <translation>Add to selection</translation>
+    </message>
+    <message>
+        <source>Soustraire de la sélection</source>
+        <translation>Subtract from selection</translation>
+    </message>
+    <message>
+        <source>Sélectionner l&apos;intersection</source>
+        <translation>Intersect with selection</translation>
+    </message>
+    <message>
+        <source>Contour progressif :</source>
+        <translation>Feather:</translation>
+    </message>
+    <message>
+        <source>Comme dans PhotoCraft, le remplissage prend la zone tracée au Lasso sans contour progressif</source>
+        <translation>As in PhotoCraft, the fill takes the area drawn with the Lasso without feathering</translation>
+    </message>
+    <message>
+        <source>Lissage</source>
+        <translation>Anti-alias</translation>
+    </message>
+    <message>
+        <source>Dilater</source>
+        <translation>Expand</translation>
+    </message>
+    <message>
+        <source>Contracter</source>
+        <translation>Contract</translation>
+    </message>
+    <message>
+        <source>De :</source>
+        <translation>By:</translation>
+    </message>
+    <message>
+        <source>Réinitialiser la zone de remplissage</source>
+        <translation>Reset the fill area</translation>
+    </message>
+    <message>
+        <source>Aperçu</source>
+        <translation>Preview</translation>
+    </message>
+    <message>
+        <source> %</source>
+        <translation> %</translation>
+    </message>
+    <message>
+        <source>Réinitialiser</source>
+        <translation>Reset</translation>
+    </message>
+    <message>
+        <source>Incrustation de la zone d&apos;échantillonnage</source>
+        <translation>Sampling Area Overlay</translation>
+    </message>
+    <message>
+        <source>Afficher la zone d&apos;échantillonnage</source>
+        <translation>Show Sampling Area</translation>
+    </message>
+    <message>
+        <source>Opacité :</source>
+        <translation>Opacity:</translation>
+    </message>
+    <message>
+        <source>Couleur</source>
+        <translation>Color</translation>
+    </message>
+    <message>
+        <source>Couleur :</source>
+        <translation>Color:</translation>
+    </message>
+    <message>
+        <source>Zone d&apos;échantillonnage</source>
+        <translation>Sampling Area</translation>
+    </message>
+    <message>
+        <source>Zone exclue</source>
+        <translation>Excluded Area</translation>
+    </message>
+    <message>
+        <source>Indique :</source>
+        <translation>Indicates:</translation>
+    </message>
+    <message>
+        <source>Options de la zone d&apos;échantillonnage</source>
+        <translation>Sampling Area Options</translation>
+    </message>
+    <message>
+        <source>Échantillonner tous les calques</source>
+        <translation>Sample All Layers</translation>
+    </message>
+    <message>
+        <source>Paramètres de remplissage</source>
+        <translation>Fill Settings</translation>
+    </message>
+    <message>
+        <source>Adaptation des couleurs :</source>
+        <translation>Color Adaptation:</translation>
+    </message>
+    <message>
+        <source>Adaptation de la rotation :</source>
+        <translation>Rotation Adaptation:</translation>
+    </message>
+    <message>
+        <source>Mise à l&apos;échelle</source>
+        <translation>Scaling</translation>
+    </message>
+    <message>
+        <source>Miroir</source>
+        <translation>Mirror</translation>
+    </message>
+    <message>
+        <source>Paramètres de sortie</source>
+        <translation>Output Settings</translation>
+    </message>
+    <message>
+        <source>Sortie vers :</source>
+        <translation>Output To:</translation>
+    </message>
+    <message>
+        <source>OK</source>
+        <translation>OK</translation>
+    </message>
+    <message>
+        <source>Appliquer</source>
+        <translation>Apply</translation>
+    </message>
+    <message>
+        <source>Annuler</source>
+        <translation>Cancel</translation>
+    </message>
+    <message>
+        <source>au plus %1 traits de la Brosse d&apos;échantillonnage : annulez-en quelques-uns, ou réinitialisez</source>
+        <translation>at most %1 Sampling Brush strokes: undo some, or reset</translation>
+    </message>
+    <message>
+        <source>au plus %1 points dans la session : annulez-en quelques-uns, ou réinitialisez</source>
+        <translation>at most %1 points in the session: undo some, or reset</translation>
+    </message>
+    <message>
+        <source>au plus %1 retouches de la zone de remplissage : annulez-en quelques-unes, ou réinitialisez</source>
+        <translation>at most %1 fill area edits: undo some, or reset</translation>
+    </message>
+    <message>
+        <source>Imagine</source>
+        <translation>Imagine</translation>
+    </message>
+    <message>
+        <source>Utilisez l&apos;outil Brosse d&apos;échantillonnage pour ajouter des zones à la zone d&apos;échantillonnage afin de remplir la région sélectionnée.</source>
+        <translation>Use the Sampling Brush Tool to add to the sampling area in order to fill the selected region.</translation>
+    </message>
+    <message>
+        <source>Ne plus afficher</source>
+        <translation>Don&apos;t Show Again</translation>
+    </message>
+    <message>
+        <source>Calcul de l&apos;aperçu…</source>
+        <translation>Computing the preview…</translation>
     </message>
 </context>
 <context>
@@ -18872,6 +19131,38 @@ Do you want to continue?</translation>
     <message>
         <source>Tout faire apparaître</source>
         <translation>Reveal All</translation>
+    </message>
+    <message>
+        <source>Non disponible en mode Couleurs indexées.</source>
+        <translation>Not available in Indexed Color mode.</translation>
+    </message>
+    <message>
+        <source>Aucun calque actif.</source>
+        <translation>No active layer.</translation>
+    </message>
+    <message>
+        <source>Le calque actif n&apos;est pas un calque de pixels.</source>
+        <translation>The active layer is not a pixel layer.</translation>
+    </message>
+    <message>
+        <source>Le calque « %1 » est masqué.</source>
+        <translation>The layer “%1” is hidden.</translation>
+    </message>
+    <message>
+        <source>Le calque est verrouillé : le Remplissage d&apos;après le contenu ne peut pas le remplir.</source>
+        <translation>The layer is locked, so Content-Aware Fill cannot fill it.</translation>
+    </message>
+    <message>
+        <source>Sélectionnez ce qu&apos;il faut retirer.</source>
+        <translation>Make a selection around what to remove.</translation>
+    </message>
+    <message>
+        <source>Le groupe du calque est verrouillé : le Remplissage d&apos;après le contenu ne peut pas y ajouter de calque.</source>
+        <translation>The layer&apos;s group is locked, so Content-Aware Fill cannot add a layer to it.</translation>
+    </message>
+    <message>
+        <source>Remplissage d&apos;après le contenu</source>
+        <translation>Content-Aware Fill</translation>
     </message>
     <message>
         <source>Modifications de l&apos;outil Retirer</source>

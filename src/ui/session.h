@@ -814,6 +814,23 @@ public:
     bool contentAwareMove(QPoint offset, const PatchSettings& settings);
     // Edition › Remplir › Contenu pris en compte (il faut une sélection)
     bool contentAwareFill(img::BlendMode mode, float opacity, bool preserveTransparency, const QString& label, bool adapt = true);
+    // Edition › Remplissage d'après le contenu… (règles de PhotoCraft) : pourquoi la commande n'est pas offerte (vide :
+    // elle l'est) ; ni en Couleurs indexées, ni sur un calque masqué ou verrouillé lui-même, il faut un calque de pixels
+    // et une sélection
+    QString contentAwareFillUnavailable() const;
+    enum class CafOutput { Current, NewLayer, Duplicate };
+    // Ce que l'espace de travail lit, figé : le calque layer, l'image visible (Échantillonner tous les calques), la
+    // sélection
+    struct CafInput {
+        img::Plane layer;
+        img::PixelSource sample;
+        img::Mask selection;
+        img::Rect canvas;
+    };
+    CafInput contentAwareInput(int layer, bool sampleAll) const;
+    // Le remplissage, en un état de l'historique ; le calque source reste celui de l'ouverture (layer). Faux avec la
+    // raison dans error ; vrai sans rien changer quand la zone Automatique n'a rien à prendre parce que tout est à remplir
+    bool contentAwareFillWorkspace(int layer, const img::CafRequest& request, CafOutput output, bool sampleAll, QString* error = nullptr);
     // Outil Retirer : les traits partent ensemble, en un état ; sur un nouveau calque si c'est demandé, toujours
     // au-dessus d'un objet dynamique
     bool removeStrokes(const std::vector<img::RemoveArea>& strokes, const RemoveSettings& settings);
