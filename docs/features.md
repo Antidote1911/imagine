@@ -154,6 +154,11 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   Layer › Smart Filter (disable, filter mask, Blending Options, clear), Filter › Last Filter; saved with their
   settings
 - A layer's Smart Filter list can be collapsed in the Layers panel
+- Convert to Mockup (right-click on selected rows of the Layers panel): artwork placed over a photograph (fabric,
+  paper…) takes its folds, light and weave; select the base image, an optional hidden depth map and the artwork. The
+  artwork becomes a Smart Object with a "Mockup Settings" smart filter (depth, environment lighting, fine texture,
+  accented highlights and shadows, surface normals, color segmentation and masking); the folds stay anchored to the
+  canvas when the artwork moves and follow edits to the base image. Kept editable in the `.imagine` format
 
 ## Artboards, frames and slices
 

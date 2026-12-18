@@ -161,6 +161,7 @@ add_library(imagine_core STATIC
     src/core/filterfactory.h src/core/filterfactory.cpp
     src/core/frame.h src/core/frame.cpp
     src/core/smartobject.h src/core/smartobject.cpp
+    src/core/mockup.h src/core/mockup.cpp
     src/core/pdfexport.h src/core/pdfexport.cpp
     src/core/pdfwriter.h src/core/pdfwriter.cpp
     src/core/pdfimport.h src/core/pdfimport.cpp

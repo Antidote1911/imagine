@@ -22,6 +22,7 @@
 #include "core/imagefile.h"
 #include "core/cropframe.h"
 #include "core/smartobject.h"
+#include "core/mockup.h"
 #include "core/psd/enginedata.h"
 #include "core/psd/psdmap.h"
 #include "core/translate.h"
@@ -17562,6 +17563,123 @@ void testFilterGallery()
     }
 }
 
+// Calque › Convertir en maquette (PhotoCraft mockup.rs) : carte des plis, surface, conversion, suivi du fond, fichier
+void testMockup()
+{
+    // Une image unie ne plie rien : la carte reste au niveau 128
+    {
+        std::vector<float> flat(64 * 48 * 4);
+        for (size_t i = 0; i < flat.size(); i += 4) flat[i] = flat[i + 1] = flat[i + 2] = 0.5f, flat[i + 3] = 1;
+        int mw = 0, mh = 0;
+        std::vector<uint8_t> mx, my;
+        mockupFoldMap(flat, 64, 48, false, mw, mh, mx, my);
+        CHECK(mw == 64 && mh == 48 && mx.size() == 64u * 48u);
+        CHECK(std::ranges::all_of(mx, [](uint8_t v) { return v == 128; }) && std::ranges::all_of(my, [](uint8_t v) { return v == 128; }));
+        // Plus de 192 pixels : une grille réduite
+        std::vector<float> big(400 * 100 * 4, 1.f);
+        mockupFoldMap(big, 400, 100, false, mw, mh, mx, my);
+        CHECK(mw == 134 && mh == 34);
+    }
+    // La surface : la moitié rouge d'où part la graine, pas la moitié bleue
+    {
+        std::vector<float> two(128 * 64 * 4);
+        for (int y = 0; y < 64; ++y)
+            for (int x = 0; x < 128; ++x) {
+                float* p = &two[static_cast<size_t>(y * 128 + x) * 4];
+                p[0] = x < 64 ? 0.8f : 0.1f, p[2] = x < 64 ? 0.1f : 0.8f, p[1] = 0.1f, p[3] = 1;
+            }
+        std::array<uint8_t, 3> color{};
+        const std::vector<uint8_t> seg = mockupSegment(two, 128, 64, 20, 30, color);
+        CHECK(seg.size() == 64u * 64u && seg[10 * 64 + 5] == 255 && seg[10 * 64 + 50] == 0);
+        CHECK(color[0] == 204 && color[2] == 26);
+    }
+    // Un tissu : des plis verticaux ; l'illustration rouge au milieu
+    const auto make = [](bool depth) {
+        Document d(120, 90);
+        const int base = d.addLayer("Tissu");
+        for (int x = 0; x < 120; ++x) {
+            const auto v = static_cast<uint8_t>(128 + 90 * std::sin(x * 0.2));
+            d.layer(base).pixels.fillRect({x, 0, 1, 90}, {v, v, v, 255});
+        }
+        if (depth) {
+            const int map = d.addLayer("Profondeur");
+            for (int y = 0; y < 90; ++y) {
+                const auto v = static_cast<uint8_t>(y * 2);
+                d.layer(map).pixels.fillRect({0, y, 120, 1}, {v, v, v, 255});
+            }
+            d.layer(map).visible = false;
+        }
+        const int art = d.addLayer("Logo");
+        d.layer(art).pixels.fillRect({30, 20, 60, 50}, {200, 30, 30, 255});
+        return d;
+    };
+    Document d = make(false);
+    CHECK(!mockupRefusal(d).empty()); // l'illustration seule
+    d.setLayerSelected(0, true);
+    CHECK(mockupRefusal(d).empty());
+    std::string why;
+    const int at = convertToMockup(d, &why);
+    CHECK(at == 1 && why.empty() && d.layerCount() == 2);
+    const Layer& m = d.layer(at);
+    CHECK(m.smart && m.name == "Logo" && m.smart->filters.size() == 1);
+    const SmartFilter& f = m.smart->filters[0];
+    CHECK(f.mockup && f.command == "filter.distort.displace" && f.mockup->base == d.layer(0).uid && f.mockup->depthLayer == 0);
+    CHECK(f.mockup->frame == d.bounds() && f.mockup->scaleX == 12 && f.mockup->inputs && f.mockup->settings.depth == 80);
+    // Les plis déplacent les bords de l'illustration et la lumière du tissu passe sur elle
+    CHECK(std::ranges::any_of(f.mockup->mapX, [](uint8_t v) { return v != 128; }));
+    std::set<int> reds;
+    for (int x = 32; x < 88; ++x) reds.insert(m.pixelAt(x, 45).r);
+    CHECK(reds.size() > 5);
+    // Déplacer la maquette : elle est refaite à sa place, la carte reste sur la zone de travail
+    const uint64_t rev = d.layer(at).pixels.revision();
+    d.moveLayerBy(at, 7, 0);
+    CHECK(!refreshMockups(d).empty() && d.layer(at).smart->originX == d.layer(at).x && d.layer(at).pixels.revision() != rev);
+    CHECK(refreshMockups(d).empty()); // rien n'a changé depuis
+    // Le fond change : la carte est refaite
+    const std::vector<uint8_t> before = d.layer(at).smart->filters[0].mockup->mapX;
+    for (int y = 0; y < 90; ++y) {
+        const auto v = static_cast<uint8_t>(128 + 90 * std::sin(y * 0.25));
+        d.layer(0).pixels.fillRect({0, y, 120, 1}, {v, v, v, 255});
+    }
+    CHECK(!refreshMockups(d).empty() && d.layer(at).smart->filters[0].mockup->mapX != before);
+    // Taille de l'image : les échelles suivent, la carte est refaite sur la nouvelle zone de travail
+    {
+        Document r = d;
+        resizeDocument(r, 240, 180, Resample::Bilinear);
+        refreshMockups(r);
+        const Mockup& rm = *r.layer(at).smart->filters[0].mockup;
+        CHECK(rm.scaleX == 24 && rm.scaleY == 24 && rm.frame == r.bounds());
+    }
+    // Le fichier : réglages, carte et fond retrouvés
+    {
+        const std::vector<uint8_t> bytes = encodeDocument(d);
+        Document back(1, 1);
+        std::string err;
+        CHECK(decodeDocument(bytes.data(), bytes.size(), back, err));
+        const Mockup* bm = back.layer(1).smart ? back.layer(1).smart->filters.at(0).mockup.get() : nullptr;
+        CHECK(bm && bm->base == back.layer(0).uid && bm->mapX == d.layer(at).smart->filters[0].mockup->mapX && !bm->inputs);
+        CHECK(refreshMockups(back).empty() && back.layer(1).smart->filters[0].mockup->inputs); // les rendus seuls, sans redessiner
+    }
+    // Le fond converti en objet dynamique : la maquette le suit
+    {
+        Document c = d;
+        c.setActive(0);
+        CHECK(convertToSmartObject(c));
+        CHECK(c.layer(1).smart->filters[0].mockup->base == c.layer(0).uid && c.layer(0).smart);
+    }
+    // Avec une carte de profondeur masquée entre le fond et l'illustration
+    Document dd = make(true);
+    dd.setLayerSelected(0, true);
+    dd.setLayerSelected(1, true);
+    CHECK(convertToMockup(dd) == 2);
+    CHECK(dd.layer(2).smart->filters[0].mockup->depthLayer == dd.layer(1).uid);
+    // Refus : le fond masqué, une illustration écrêtée
+    Document hidden = make(false);
+    hidden.setLayerSelected(0, true);
+    hidden.layer(0).visible = false;
+    CHECK(!mockupRefusal(hidden).empty() && convertToMockup(hidden, &why) < 0 && !why.empty() && hidden.layerCount() == 2 && !hidden.layer(1).smart);
+}
+
 // Convertir en objet dynamique : l'opacité et le mode d'un calque seul restent dans le contenu (PhotoCraft #18463)
 void testConvertKeepsOpacity()
 {
@@ -20264,6 +20382,7 @@ int main()
     testAutoBlend();
     testPhotomerge();
     testLiveGradient();
+    testMockup();
     if (failures) {
         std::printf("%d échec(s)\n", failures);
         return 1;

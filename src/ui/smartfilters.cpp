@@ -309,12 +309,12 @@ void MainWindow::resolveSmartFilters(Session* s)
         const img::Layer& l = s->doc().layer(i);
         if (!l.smart || l.smart->filters.empty()) continue;
         bool missing = false;
-        for (const img::SmartFilter& f : l.smart->filters) missing = missing || !f.fn;
+        for (const img::SmartFilter& f : l.smart->filters) missing = missing || (!f.fn && !f.mockup); // une maquette se calcule seule
         if (!missing) continue;
         auto sm = std::make_shared<img::SmartObject>(*l.smart);
         for (img::SmartFilter& f : sm->filters) {
             if (f.name.empty()) f.name = filterLabel(fromStd(f.command)).toStdString(); // lu dans un PSD
-            if (f.fn) continue;
+            if (f.fn || f.mockup) continue;
             const QString key = cacheKey(f);
             if (!smartFilterCache_.contains(key)) smartFilterCache_.insert(key, rebuildSmartFilter(s, i, f));
             f.fn = smartFilterCache_.value(key);
@@ -331,6 +331,11 @@ void MainWindow::editSmartFilter(int layer, int index)
     const img::Layer& l = s->doc().layer(layer);
     if (!l.smart || index < 0 || index >= static_cast<int>(l.smart->filters.size())) return;
     const img::SmartFilter f = l.smart->filters[static_cast<size_t>(index)];
+    if (f.mockup) { // Paramètres de la maquette
+        if (layer != s->doc().activeOrNone()) s->setActiveLayer(layer);
+        mockupSettings(layer, index);
+        return;
+    }
     const QString id = fromStd(f.command);
     if (!smartFilterAllowed(id)) return;
     // Un filtre sans boîte de dialogue (Nuages, Facettes…) n'a rien à modifier

@@ -1,6 +1,7 @@
 #include "toolstate.h"
 #include "session.h"
 
+#include "core/mockup.h"
 #include "core/livegradient.h"
 
 #include "colordialogs.h"
@@ -63,6 +64,7 @@ bool positionLockedByUser(const img::Layer& layer)
 Session::Session(img::Document doc, const QString& firstStateLabel, QObject* parent) : QObject(parent), doc_(std::move(doc))
 {
     doc_.refreshGroupLocks();
+    img::refreshMockups(doc_); // les rendus que lisent les maquettes, qui ne sont pas dans le fichier
     img::History::autoFirstSnapshot = historyOption(HistoryOption::FirstSnapshot);
     history_.reset(doc_, firstStateLabel.toStdString());
     for (const auto& p : doc_.samplers)
@@ -875,6 +877,8 @@ void Session::commit(const QString& label)
     if (const img::Rect r = img::settle(doc_, history_.layersAt(history_.index()), history_.channelsAt(history_.index())); !r.empty()) emit pixelsChanged(QRect(r.x, r.y, r.w, r.h));
     if (!plain) keepOthers();
     doc_.refreshGroupLocks();
+    // Les maquettes suivent leur fond, la zone de travail et leur place (PhotoCraft refresh_changed_calibration)
+    if (const img::Rect r = img::refreshMockups(doc_); !r.empty()) emit pixelsChanged(QRect(r.x, r.y, r.w, r.h));
     img::updateLayerSlices(doc_); // les tranches d'après un calque suivent son contenu
     history_.push(doc_, label.toStdString());
     setModified(true);

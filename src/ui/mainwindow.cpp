@@ -33,6 +33,7 @@
 #include "filtergallery.h"
 #include "core/frame.h"
 #include "core/smartobject.h"
+#include "core/mockup.h"
 #include "core/layermask.h"
 #include "core/stack.h"
 #include "core/pathexport.h"
@@ -2395,6 +2396,7 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
          }}},
         // Calque › Objets dynamiques (smartobjects.cpp)
         {QStringLiteral("layer.smartObjects.convertToSmartObject"), {[this] { convertToSmartObject(); }}},
+        {QStringLiteral("layer.convertToMockup"), {[this] { convertToMockup(); }}},
         {QStringLiteral("layer.fillBehind"), {[this] {
              if (Session* s = idleSession())
                  s->fillBehind({static_cast<float>(tools_.foreground.redF()), static_cast<float>(tools_.foreground.greenF()), static_cast<float>(tools_.foreground.blueF())},
@@ -5803,6 +5805,20 @@ bool MainWindow::quickExportPng(CanvasWidget* canvas, QString path, bool layer)
     return true;
 }
 
+// Une maquette ne garde sa modification que dans le format d'Imagine (PhotoCraft mockup_export_loses_editability) : ailleurs
+// le document est écrit en copie, et jamais par-dessus son propre fichier, qui garderait sinon une maquette aplatie
+static bool mockupLosesEditability(const Session* s, const QString& path)
+{
+    return QFileInfo(path).suffix().toLower() != QLatin1String(kNativeSuffix) && img::hasMockups(s->doc());
+}
+
+bool MainWindow::refuseMockupExport(const Session* s, const QString& path)
+{
+    if (!mockupLosesEditability(s, path) || s->path().isEmpty() || QFileInfo(path).absoluteFilePath() != QFileInfo(s->path()).absoluteFilePath()) return false;
+    QMessageBox::warning(this, tr("Imagine"), tr("Exportez la maquette dans un autre fichier pour garder l'original modifiable."));
+    return true;
+}
+
 // Fichier › Enregistrer une copie : nom proposé « nom copie », comme dans Photoshop ; le document garde son fichier
 bool MainWindow::saveACopy(CanvasWidget* canvas)
 {
@@ -5822,6 +5838,7 @@ bool MainWindow::saveACopy(CanvasWidget* canvas)
         const qsizetype star = filter.indexOf(QStringLiteral("*."));
         path += QLatin1Char('.') + filter.mid(star + 2).section(QRegularExpression(QStringLiteral("[ )]")), 0, 0);
     }
+    if (refuseMockupExport(s, path)) return false;
     imageio::WriteOptions options; // Options JPEG, TIFF, Targa ou DDS d'abord (PhotoCraft save_a_copy)
     if (!askSaveOptions(s, path, options)) return false;
     return writeFile(canvas, path, true, nullptr, &options);
@@ -5836,6 +5853,7 @@ bool MainWindow::save(CanvasWidget* canvas)
     const QString suffix = QFileInfo(path).suffix().toLower();
     if (path.isEmpty() || (suffix != QLatin1String(kNativeSuffix) && !psdfiles::isSuffix(suffix) && !orafile::isSuffix(suffix) && !imageio::writableSuffixes().contains(suffix)))
         return saveAs(canvas);
+    if (refuseMockupExport(canvas->session(), path)) return false;
     // Le fichier du document lui-même demande aussi ses options (PhotoCraft save_flat_in_place, #2223, #3531)
     imageio::WriteOptions options;
     if (!askSaveOptions(canvas->session(), path, options)) return false;
@@ -5852,6 +5870,7 @@ bool MainWindow::saveAs(CanvasWidget* canvas)
     const QFileInfo info(start);
     QString suffix = info.suffix().toLower();
     if (s->path().isEmpty() || (s->doc().layerCount() > 1 && !psdfiles::isSuffix(suffix) && !orafile::isSuffix(suffix))) suffix = QLatin1String(kNativeSuffix);
+    if (img::hasMockups(s->doc())) suffix = QLatin1String(kNativeSuffix); // le seul format qui garde une maquette (PhotoCraft)
     // Les types de Personnaliser les formats de fichier de la boîte Enregistrer ; un format désactivé devient psd
     QString filter;
     const QStringList filters = saveformats::dialogFilters(suffix, &filter);
@@ -5866,9 +5885,10 @@ bool MainWindow::saveAs(CanvasWidget* canvas)
         path += QLatin1Char('.') + filter.mid(star + 2).section(QRegularExpression(QStringLiteral("[ )]")), 0, 0);
     }
     QSettings().setValue(QStringLiteral("files/lastDir"), QFileInfo(path).absolutePath());
+    if (refuseMockupExport(s, path)) return false;
     imageio::WriteOptions options; // Options JPEG, TIFF, Targa ou DDS d'abord (PhotoCraft save_to)
     if (!askSaveOptions(s, path, options)) return false;
-    return writeFile(canvas, path, false, nullptr, &options);
+    return writeFile(canvas, path, mockupLosesEditability(s, path), nullptr, &options);
 }
 
 bool MainWindow::closeDocumentView(CanvasWidget* canvas)
@@ -10177,6 +10197,8 @@ void MainWindow::updateActions()
         if (s)
             for (const img::Layer& l : s->doc().layers()) anyLinked = anyLinked || (l.smart && !l.smart->linkedPath.empty());
         commands_[QStringLiteral("layer.smartObjects.convertToSmartObject")]->setEnabled(active);
+        // Convertir en maquette : un fond, une carte de profondeur masquée facultative et l'illustration, voisins (PhotoCraft)
+        commands_[QStringLiteral("layer.convertToMockup")]->setEnabled(s && img::mockupRefusal(s->doc()).empty());
         commands_[QStringLiteral("filter.convertForSmartFilters")]->setEnabled(active && !sm);
         commands_[QStringLiteral("layer.layerContentOptions")]->setEnabled(active && (active->adjustment || active->fill));
         commands_[QStringLiteral("layer.maskAllObjects")]->setEnabled(active && !(active->allLocks() & img::LockAll));
@@ -11467,6 +11489,10 @@ std::vector<MainWindow::ContextItem> MainWindow::layerContextItems(int i, int pa
     };
     const auto greyed = [&](const QString& label, int checked = -1) { v.push_back({QString(), label, {}, false, checked}); };
     const auto sep = [&] { v.push_back({}); };
+    // Clic sur une ligne de la sélection, quand Convertir en maquette est possible : la commande en dernier (PhotoCraft)
+    const auto mockup = [&] {
+        if (d.isSelected(i) && commands_.value(QStringLiteral("layer.convertToMockup"))->isEnabled()) cmd("layer.convertToMockup");
+    };
     const auto thumbnails = [&] {
         // Taille des vignettes : réglage du panneau pas encore fait
         greyed(tr("Pas de vignettes"), 0);
@@ -11618,6 +11644,7 @@ std::vector<MainWindow::ContextItem> MainWindow::layerContextItems(int i, int pa
         }
         if (multi || (!empty && l.visible)) cmd("layer.copyCSS");
         cmd("layer.copySvg");
+        mockup();
         return v;
     }
     // Ligne d'un calque (ou de plusieurs calques sans groupe)
@@ -11709,6 +11736,7 @@ std::vector<MainWindow::ContextItem> MainWindow::layerContextItems(int i, int pa
     cmd("layer.layerStyle.copyLayerStyle");
     cmd("layer.layerStyle.pasteLayerStyle");
     cmd("layer.layerStyle.clear");
+    mockup();
     return v;
 }
 

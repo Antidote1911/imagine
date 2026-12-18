@@ -34,6 +34,7 @@
 #include "batchdialog.h"
 #include "typetaskbar.h"
 #include "core/smartobject.h"
+#include "core/mockup.h"
 #include "exportdialog.h"
 #include "imageio.h"
 #include "core/rastercodecs.h"
@@ -18562,6 +18563,59 @@ private slots:
         QCoreApplication::processEvents();
         if (const QString dirPath = qEnvironmentVariable("IMAGINE_CAPTURES"); !dirPath.isEmpty())
             w.grab().save(dirPath + QStringLiteral("/filtres-dynamiques.png"));
+    }
+
+    // Calque › Convertir en maquette (PhotoCraft) : commande sans ligne de menu, au clic droit d'une ligne sélectionnée ;
+    // le filtre « Paramètres de la maquette » se règle dans sa boîte
+    void mockup()
+    {
+        MainWindow w;
+        CanvasWidget* canvas = w.newDocument(120, 90, true);
+        Session* s = canvas->session();
+        const auto cmd = [&](const char* id) { return w.command(QLatin1String(id)); };
+        s->editLayers(
+            [](img::Document& d) {
+                const int base = d.addLayer("Tissu");
+                for (int x = 0; x < 120; ++x) {
+                    const auto v = static_cast<uint8_t>(128 + 90 * std::sin(x * 0.2));
+                    d.layer(base).pixels.fillRect({x, 0, 1, 90}, {v, v, v, 255});
+                }
+                d.layer(d.addLayer("Logo")).pixels.fillRect({30, 20, 60, 50}, {200, 30, 30, 255});
+                return true;
+            },
+            QStringLiteral("Test"));
+        QVERIFY(!cmd("layer.convertToMockup")->isEnabled()); // l'illustration seule
+        s->doc().setLayerSelected(1, true);
+        emit s->layersChanged();
+        QVERIFY(cmd("layer.convertToMockup")->isEnabled());
+        cmd("layer.convertToMockup")->trigger();
+        QCOMPARE(s->history().label(s->history().index()), QStringLiteral("Convertir en maquette"));
+        const int layer = s->doc().active();
+        const img::Layer& m = s->doc().layer(layer);
+        QVERIFY(m.smart && m.smart->filters.size() == 1 && m.smart->filters[0].mockup);
+        QCOMPARE(QString::fromStdString(m.smart->filters[0].name), QStringLiteral("Paramètres de la maquette"));
+        const QImage converted = s->render();
+        // Double clic sur le filtre : la boîte de PhotoCraft, ses neuf réglages
+        QTimer::singleShot(0, &w, [] {
+            auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dlg && dlg->objectName() == QStringLiteral("mockupSettings"));
+            for (const char* name : {"mockupDepth", "mockupLighting", "mockupTexture", "mockupAccent", "mockupNormals", "mockupSegmentation",
+                                     "mockupColorMask", "mockupTolerance"})
+                QVERIFY(dlg->findChild<QSpinBox*>(QLatin1String(name)));
+            QVERIFY(dlg->findChild<QPushButton*>(QStringLiteral("mockupColor")));
+            dlg->findChild<QSpinBox*>(QStringLiteral("mockupDepth"))->setValue(200);
+            dlg->findChild<QSpinBox*>(QStringLiteral("mockupLighting"))->setValue(100);
+            dlg->accept();
+        });
+        w.editSmartFilter(layer, 0);
+        QCOMPARE(s->history().label(s->history().index()), QStringLiteral("Paramètres de la maquette"));
+        const img::Mockup& set = *s->doc().layer(layer).smart->filters[0].mockup;
+        QVERIFY(set.settings.depth == 200 && set.settings.lighting == 100 && set.inputs);
+        QVERIFY(s->render() != converted);
+        s->undo();
+        QCOMPARE(s->render(), converted);
+        s->undo();
+        QVERIFY(!s->doc().layer(2).smart);
     }
 
     void smartObjects()

@@ -517,6 +517,7 @@ void resizeDocument(Document& doc, int width, int height, Resample method)
     if (width <= 0 || height <= 0 || (width == doc.width() && height == doc.height())) return;
     const double sx = static_cast<double>(width) / doc.width(), sy = static_cast<double>(height) / doc.height();
     const Rect canvas = doc.bounds();
+    scaleMockups(doc, sx, sy); // la Dispersion d'une maquette suit l'échelle (PhotoCraft scale_calibration)
     std::vector<Layer> layers = doc.layers();
     const auto resize = [&](Layer& l, Resample how, bool pixels) {
         // Un objet dynamique est refait depuis son contenu à la nouvelle échelle
