@@ -2449,10 +2449,14 @@ de pixels et Aperçu de la forme gardés sans ligne de menu). Reste à porter, p
 - [x] Un raccourci pour les deux sens de conversion du texte de point et de paragraphe (`type.togglePointParagraph`,
       #11645). La saisie est validée avant conversion. Si elle supprime le calque vide, le calque du dessous reste intact.
       Le texte en excès déclenche la même demande de confirmation que dans le menu.
+- [x] Caractère (#17900, #17961). Famille vide si les styles diffèrent entre calques, tailles comparées à leur échelle,
+      Autre grisé en tête des tailles, valeurs de crénage groupées et disponibles en saisie. L'approche reste disponible.
+- [x] Corps dans Caractère et dans la barre d'options (#17865, #12053). Une saisie incorrecte rétablit la valeur précédente
+      sans modifier l'historique. Hors de 0,01 à 1 296 pt, la borne la plus proche est retenue. Une seule alerte par saisie.
+- [x] Échap dans la famille de polices (#19861) ferme la liste, restaure le choix validé et libère les raccourcis.
 - [ ] Texte : alerte de police manquante au clic (#21057) ; OpenType selon la langue (#18314) ;
       orthographe pendant la saisie (#24352) ; aperçu de police au survol (#23441) ; listes à puces et numérotées (#17396) ;
-      largeurs fractionnelles (#5608) ; panneau Caractère : famille vide, listes de tailles et d'approche, alertes (#17900,
-      #17961, #17865, #12053) ; clic dans un texte PSD importé (#24476) ; Échap dans la famille (#19861)
+      largeurs fractionnelles (#5608) ; clic dans un texte PSD importé (#24476)
 - [ ] Interface : bouton Mode masque, bulle et double-clic (#14012) ; Format des
       pixels (#25194) ; barre d'outils sur plusieurs colonnes (#13426) ; Ctrl + clic sur un menu (#14333) ; catégories des
       raccourcis (#14315) ; Enregistrer pendant une transformation (#22850) ; bouton Notes (#25133) ; « Click image to choose new

@@ -336,6 +336,7 @@ add_library(imagine_ui STATIC
     src/ui/colormenu.h src/ui/colormenu.cpp
     src/ui/documentarea.h src/ui/documentarea.cpp
     src/ui/characterpanel.h src/ui/characterpanel.cpp
+    src/ui/typefields.h src/ui/typefields.cpp
     src/ui/paragraphpanel.h src/ui/paragraphpanel.cpp
     src/ui/warptextdialog.h src/ui/warptextdialog.cpp
     src/ui/glyphspanel.h src/ui/glyphspanel.cpp

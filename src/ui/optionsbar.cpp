@@ -1,6 +1,7 @@
 #include "optionsbar.h"
 #include "session.h"
 #include "valuescrub.h"
+#include "typefields.h"
 
 #include "scaledslider.h"
 #include "core/artboard.h"
@@ -1514,6 +1515,7 @@ QWidget* OptionsBar::typePage(Tool tool)
     page.family->setObjectName(QStringLiteral("textFamily"));
     page.family->setToolTip(tr("Définir la famille de polices"));
     page.family->setMaximumWidth(190);
+    TypeFields::cancelFamilyOnEscape(page.family, [this] { refresh(); });
     page.family->setItemDelegate(new FontPreviewDelegate(&fontPreview_, page.family));
     page.family->view()->setMinimumWidth(340);
     l->addWidget(page.family);
@@ -1529,6 +1531,7 @@ QWidget* OptionsBar::typePage(Tool tool)
     page.size->setObjectName(QStringLiteral("textSize"));
     page.size->setToolTip(tr("Définir le corps de la police"));
     page.size->setEditable(true);
+    page.size->setInsertPolicy(QComboBox::NoInsert);
     for (int v : {6, 8, 9, 10, 11, 12, 14, 18, 24, 30, 36, 48, 60, 72}) page.size->addItem(tr("%1 pt").arg(v));
     page.size->setFixedWidth(80);
     ValueScrub::makeScrubbable(page.size, 0.01, 1296);
@@ -1586,17 +1589,11 @@ QWidget* OptionsBar::typePage(Tool tool)
     l->addWidget(page.cancel);
     l->addWidget(page.commit);
     // Réglages : la police, son style, sa taille, le lissage
-    const auto chooseFamily = [this](const QString& family) {
-        tools_->setTextFamily(family);
+    connect(page.family, &QFontComboBox::activated, this, [this, box = page.family](int index) {
+        if (syncing_ || index < 0) return;
+        tools_->setTextFamily(box->itemText(index));
         refresh();
         emit textOptionsChanged();
-    };
-    connect(page.family, &QFontComboBox::currentFontChanged, this, [this, chooseFamily](const QFont& f) {
-        if (!syncing_) chooseFamily(f.family());
-    });
-    // Polices différentes : choisir celle du premier caractère ne change pas la police de la liste
-    connect(page.family, &QFontComboBox::activated, this, [this, chooseFamily, box = page.family] {
-        if (tools_->mixedText(img::CharPatch::Family)) chooseFamily(box->currentText());
     });
     connect(page.style, &QComboBox::currentTextChanged, this, [this](const QString& st) {
         if (syncing_ || st.isEmpty()) return;
@@ -1610,14 +1607,11 @@ QWidget* OptionsBar::typePage(Tool tool)
     });
     const auto applySize = [this, size = page.size] {
         if (syncing_ || size->currentText() == textSizeText()) return;
-        QString t = size->currentText();
-        t.remove(QStringLiteral("pt")).replace(QLatin1Char(','), QLatin1Char('.'));
-        bool ok = false;
-        const double v = t.trimmed().toDouble(&ok);
-        if (!ok || v <= 0) return refresh();
-        tools_->setTextSize(v);
+        const auto entry = TypeFields::readSize(size->currentText(), tools_->textDpi);
+        if (entry.points) tools_->setTextSize(*entry.points);
         refresh();
-        emit textOptionsChanged();
+        if (entry.points) emit textOptionsChanged();
+        entry.warn(this);
     };
     connect(page.size, &QComboBox::activated, this, applySize);
     connect(page.size->lineEdit(), &QLineEdit::editingFinished, this, applySize);
@@ -4692,7 +4686,7 @@ void OptionsBar::refresh()
         {
             const QSignalBlocker b(p.style);
             const int at = p.style->findText(QString::fromStdString(t.style));
-            p.style->setCurrentIndex(at >= 0 ? at : std::max(0, p.style->findText(QStringLiteral("Regular"))));
+            p.style->setCurrentIndex(tools_->mixedText(img::CharPatch::FontStyle) ? -1 : at >= 0 ? at : std::max(0, p.style->findText(QStringLiteral("Regular"))));
         }
         {
             const QSignalBlocker b(p.size);

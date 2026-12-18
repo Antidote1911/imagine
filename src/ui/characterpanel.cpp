@@ -1,5 +1,6 @@
 #include "characterpanel.h"
 #include "valuescrub.h"
+#include "typefields.h"
 
 #include "colorpicker.h"
 #include "icons.h"
@@ -9,7 +10,7 @@
 #include <QCollator>
 #include <QComboBox>
 #include <QDoubleSpinBox>
-#include <QDoubleValidator>
+#include <QStandardItemModel>
 #include <QFontComboBox>
 #include <QFontDatabase>
 #include <QGridLayout>
@@ -86,6 +87,7 @@ CharacterPanel::CharacterPanel(ToolState* tools, QWidget* parent) : QWidget(pare
     auto* fontRow = new QHBoxLayout;
     family_ = new QFontComboBox;
     family_->setToolTip(tr("Définir la famille de polices"));
+    TypeFields::cancelFamilyOnEscape(family_, [this] { refresh(); });
     style_ = new QComboBox;
     style_->setToolTip(tr("Définir le style de police"));
     fontRow->addWidget(family_, 3);
@@ -99,19 +101,24 @@ CharacterPanel::CharacterPanel(ToolState* tools, QWidget* parent) : QWidget(pare
                             QStringLiteral("12 pt"), QStringLiteral("14 pt"), QStringLiteral("18 pt"), QStringLiteral("24 pt"), QStringLiteral("30 pt"),
                             QStringLiteral("36 pt"), QStringLiteral("48 pt"), QStringLiteral("60 pt"), QStringLiteral("72 pt")};
     size_ = editable(tr("Définir le corps de la police"), sizes, "type");
+    size_->insertItem(0, tr("Autre"));
+    size_->insertSeparator(1);
+    static_cast<QStandardItemModel*>(size_->model())->item(0)->setEnabled(false);
     QStringList leadings{tr("(Auto)")};
     leadings << sizes;
     leading_ = editable(tr("Définir l'interlignage"), leadings, nullptr);
-    kerning_ = editable(tr("Définir le crénage entre deux caractères"),
-                        {tr("Métrique"), tr("Optique"), QStringLiteral("0"), QStringLiteral("-100"), QStringLiteral("-75"), QStringLiteral("-50"), QStringLiteral("-25"),
-                         QStringLiteral("-10"), QStringLiteral("-5"), QStringLiteral("5"), QStringLiteral("10"), QStringLiteral("25"), QStringLiteral("50"),
-                         QStringLiteral("75"), QStringLiteral("100"), QStringLiteral("200")},
-                        nullptr);
-    tracking_ = editable(tr("Définir l'approche des caractères sélectionnés"),
-                         {QStringLiteral("-100"), QStringLiteral("-75"), QStringLiteral("-50"), QStringLiteral("-25"), QStringLiteral("-10"), QStringLiteral("-5"),
-                          QStringLiteral("0"), QStringLiteral("5"), QStringLiteral("10"), QStringLiteral("25"), QStringLiteral("50"), QStringLiteral("75"),
-                          QStringLiteral("100"), QStringLiteral("200")},
-                         nullptr);
+    const QStringList spacing{QStringLiteral("-100"), QStringLiteral("-75"), QStringLiteral("-50"), QStringLiteral("-25"), QStringLiteral("-10"),
+                              QStringLiteral("-5"), QStringLiteral("0"), QStringLiteral("5"), QStringLiteral("10"), QStringLiteral("25"),
+                              QStringLiteral("50"), QStringLiteral("75"), QStringLiteral("100"), QStringLiteral("200")};
+    kerning_ = editable(tr("Définir le crénage entre deux caractères"), {tr("Métrique"), tr("Optique")}, nullptr);
+    kerning_->insertSeparator(kerning_->count());
+    for (const QString& value : spacing) {
+        const bool zero = value == QLatin1String("0");
+        if (zero) kerning_->insertSeparator(kerning_->count());
+        kerning_->addItem(value);
+        if (zero) kerning_->insertSeparator(kerning_->count());
+    }
+    tracking_ = editable(tr("Définir l'approche des caractères sélectionnés"), spacing, nullptr);
     ValueScrub::makeScrubbable(size_, 0.01, 1296);
     ValueScrub::makeScrubbable(leading_, 0.01, 5000);
     ValueScrub::makeScrubbable(tracking_, -1000, 10000);
@@ -248,15 +255,10 @@ CharacterPanel::CharacterPanel(ToolState* tools, QWidget* parent) : QWidget(pare
     root->addLayout(bottom);
     root->addStretch();
 
-    connect(family_, &QFontComboBox::currentFontChanged, this, [this] {
-        if (syncing_) return;
-        tools_->setTextFamily(family_->currentFont().family());
-        read();
-    });
-    // Polices différentes : choisir celle du premier caractère ne change pas la police de la liste
-    connect(family_, &QFontComboBox::activated, this, [this] {
-        if (!tools_->mixedText(img::CharPatch::Family)) return;
-        tools_->setTextFamily(family_->currentText());
+    // La frappe filtre les familles. Seul un choix validé change le texte.
+    connect(family_, &QFontComboBox::activated, this, [this](int index) {
+        if (syncing_ || index < 0) return;
+        tools_->setTextFamily(family_->itemText(index));
         read();
     });
     connect(style_, &QComboBox::activated, this, [this] {
@@ -289,6 +291,19 @@ CharacterPanel::CharacterPanel(ToolState* tools, QWidget* parent) : QWidget(pare
         emit changed();
     });
     refresh();
+}
+
+void CharacterPanel::setTarget(bool text, bool editing, bool vertical)
+{
+    const bool numbers = !text || editing;
+    if (numbers != (!text_ || editing_)) {
+        auto* model = static_cast<QStandardItemModel*>(kerning_->model());
+        for (int i = 2; i < kerning_->count(); ++i)
+            if (!kerning_->itemText(i).isEmpty()) model->item(i)->setEnabled(numbers);
+    }
+    text_ = text;
+    editing_ = editing;
+    vertical_ = vertical;
 }
 
 // Même cible que Texte › OpenType, y compris si seule une partie de la sélection est en japonais.
@@ -466,7 +481,7 @@ QString CharacterPanel::kerningText() const
 {
     const img::TextContent& t = tools_->text;
     if (tools_->mixedText(img::CharPatch::Kern)) return {};
-    return t.kern != 0 ? QString::number(t.kern) : kerning_->itemText(int(t.kerning));
+    return t.kern != 0 || t.kerning == img::CharStyle::Kerning::Zero ? QString::number(t.kern) : kerning_->itemText(int(t.kerning));
 }
 
 QString CharacterPanel::trackingText() const { return tools_->mixedText(img::CharPatch::Tracking) ? QString() : QString::number(tools_->text.tracking); }
@@ -511,7 +526,15 @@ void CharacterPanel::read()
     if (syncing_) return;
     img::TextContent& t = tools_->text;
     // Corps et interlignage montrés au centième : un champ laissé tel quel garde sa valeur exacte
-    if (const double v = valueOf(size_); size_->currentText() != sizeText() && std::isfinite(v) && v > 0) tools_->setTextSize(v);
+    TypeFields::SizeEntry size;
+    if (size_->currentText() != sizeText()) {
+        size = TypeFields::readSize(size_->currentText(), tools_->textDpi);
+        if (!size.points) {
+            refresh();
+            return size.warn(this);
+        }
+        tools_->setTextSize(*size.points);
+    }
     const double lead = valueOf(leading_);
     if (leading_->currentText() != leadingText()) {
         t.leading = std::isfinite(lead) && lead > 0 ? static_cast<float>(std::min(lead, 5000.0)) : 0.f; // texte non numérique : (Auto)
@@ -547,4 +570,5 @@ void CharacterPanel::read()
     t.antialias = static_cast<img::TextContent::AntiAlias>(std::clamp(antialias_->currentIndex(), 0, 6));
     refresh(); // les champs montrent les valeurs retenues (« 12 pt », « (Auto) »)
     emit changed();
+    size.warn(this);
 }
