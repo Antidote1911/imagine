@@ -2400,9 +2400,10 @@ de pixels et Aperçu de la forme gardés sans ligne de menu). Reste à porter, p
 - [ ] Peinture et retouche : Correcteur localisé, carreau périodique recopié (#12583) ; Contour du tracé avec les 17 outils (#16182, Imagine en a 3) ;
       barre de l'outil Supprimer (#21916) ; Correcteur, Taille à Pression de la plume, Arrondi 0 à 100 % (#23765) ; Crayon,
       bord mesuré (#17698) et Transfert actif avec la pression d'opacité (#23682) ; sélecteur de formes prédéfinies (#25069 à
-      #25075) ; Maj + Alt + clic ajoute un échantillonneur (#24864) ; échantillonneur contraint hors du document (#23965) ;
-      moyenne des échantillonneurs, demi-niveau au pair (#16131) ; clic droit sur le plan de travail pour neuf outils de plus
-      (#25107) ; outil Remplissage de contour (#22322)
+      #25075) ; clic droit sur le plan de travail pour neuf outils de plus (#25107) ; outil Remplissage de contour (#22322)
+- [x] Échantillonnage de couleur. Maj + Alt + clic avec un outil de peinture ajoute ou supprime un point, un ajout
+      réussi réaffiche les marques (#24864). Maj maintient la contrainte même hors du document (#23965). La Pipette et
+      les Informations arrondissent les demi-niveaux au pair en 8 et 16 bits, sans arrondir en 32 bits (#16131).
 - [x] Teinte de l'aperçu Alt + clic droit selon l'opacité de la forme, pleine pour le Remplacement de couleur (#23954, #14058)
 - [x] Yeux rouges : une pupille sombre et saturée (rouge plus de deux fois le vert) n'est plus prise pour de la peau (#25524) ;
       calque Luminosité/Contraste refusé en Bitmap et en Couleurs indexées, commande, bouton du panneau Réglages et menu du

@@ -81,6 +81,10 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Info panel (F8): color under the pointer, position, selection size, document size; Color Sampler tool (up to
   10 points, saved with the document); each readout and each point has its own mode (actual, grayscale, RGB, Web,
   HSB, CMYK, Lab, total ink, opacity)
+- In painting tools that use Alt for the eyedropper, Shift + Alt + click adds a sampler or removes the one under
+  the pointer. In the Color Sampler tool, Shift constrains the drag to one axis even when the pointer leaves
+  the image. Halfway between two color levels, 8-bit and 16-bit averages round to the even level. In 32-bit
+  images, the average preserves fractional levels and highlights.
 - Histogram panel: channels, source, statistics, level under the pointer
 - Ruler: measure line and protractor (Alt), saved with the document, values in the options bar and the Info panel (angle, lengths; in pixels or in the measurement scale's units), Straighten Layer (Alt: no crop)
 - Image › Analysis (rules from PhotoCraft): Set Measurement Scale, Select Data Points, Record Measurements (selection: area,

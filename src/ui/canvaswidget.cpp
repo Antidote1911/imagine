@@ -1111,8 +1111,9 @@ void CanvasWidget::updateBrushOutline(QPointF pos)
 }
 
 // Outils où Alt donne la Pipette pour cet appui (PhotoCraft #417, #11906, Gomme magique #11998)
-static bool altPicks(Tool t)
+static bool altPicks(Tool t, Qt::KeyboardModifiers mods)
 {
+    if (!(mods & Qt::AltModifier) || (mods & Qt::ControlModifier)) return false;
     return t == Tool::Brush || t == Tool::Pencil || t == Tool::ColorReplacement || t == Tool::Gradient || t == Tool::PaintBucket ||
            t == Tool::BackgroundEraser || t == Tool::MagicEraser;
 }
@@ -1128,9 +1129,10 @@ void CanvasWidget::updateCursorShape()
     // Ctrl + Espace : zoom avant ; Alt + Espace (ou Ctrl + Alt + Espace) : zoom arrière, comme dans Photoshop
     else if (spaceDown_ && (held & (Qt::ControlModifier | Qt::AltModifier))) zoomCursor(bool(held & Qt::AltModifier));
     else if (spaceDown_ || tools_->tool == Tool::Hand) setCursor(Qt::OpenHandCursor);
-    else if (drag_ == Drag::None && (held & Qt::AltModifier) && !(held & Qt::ControlModifier) && altPicks(tools_->tool))
-        setCursor(QCursor(icons::pixmap(QStringLiteral("pipette"), 22, Qt::white), 2, 20));
-    else if (isPuppetWarping()) {
+    else if (drag_ == Drag::None && altPicks(tools_->tool, held)) {
+        if (held & Qt::ShiftModifier) setCursor(QCursor(icons::pixmap(QStringLiteral("crosshair"), 22, Qt::white), 11, 11));
+        else setCursor(QCursor(icons::pixmap(QStringLiteral("pipette"), 22, Qt::white), 2, 20));
+    } else if (isPuppetWarping()) {
         if (drag_ == Drag::None) setCursor(puppetCursor(lastPos_));
     } else if (isPerspectiveWarping()) {
         if (drag_ == Drag::None) setCursor(perspectiveCornerAt(lastPos_).first >= 0 ? Qt::SizeAllCursor : Qt::CrossCursor);
@@ -1649,8 +1651,9 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
         drag_ = Drag::ObjectSelect;
         return;
     }
-    if (tools_->tool == Tool::ColorSampler || (tools_->tool == Tool::Eyedropper && (mods & Qt::ShiftModifier))) {
-        // Aussi Maj + appui avec la Pipette (PhotoCraft).
+    const bool paintSampler = altPicks(tools_->tool, mods) && (mods & Qt::ShiftModifier);
+    if (paintSampler || tools_->tool == Tool::ColorSampler || (tools_->tool == Tool::Eyedropper && (mods & Qt::ShiftModifier))) {
+        // Maj avec la Pipette, Maj + Alt avec la pipette temporaire des outils de peinture.
         // Échantillonnage de couleur : un clic pose un point (dix au plus) ; sur un point, on le déplace, et avec
         // Alt on le supprime
         std::vector<QPoint> points = session_->samplers();
@@ -1676,6 +1679,11 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
             tools_->hideColorSamplers = false; // un nouveau point sans marque ni ligne semblerait sans effet
             session_->setSamplers(std::move(points));
         }
+        if (paintSampler) { // La pipette temporaire pose le point sans l’entraîner avec le pinceau.
+            samplerDrag_ = -1;
+            update();
+            return;
+        }
         samplerPress_ = d;
         samplerAnchor_ = session_->samplers()[static_cast<size_t>(samplerDrag_)];
         drag_ = Drag::Sampler;
@@ -1695,7 +1703,7 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
         return;
     }
     if (tools_->tool == Tool::Gradient && livePress(pos, mods)) return; // mode Dégradé (canvasgradient.cpp)
-    if (tools_->tool == Tool::Eyedropper || (altPicks(tools_->tool) && (mods & Qt::AltModifier) && !(mods & Qt::ControlModifier))) {
+    if (tools_->tool == Tool::Eyedropper || altPicks(tools_->tool, mods)) {
         pickBackground_ = tools_->tool == Tool::Eyedropper && (mods & Qt::AltModifier); // Alt + Pipette : l'arrière-plan
         drag_ = Drag::Pick;
         pick(pos);
@@ -2887,7 +2895,8 @@ void CanvasWidget::pointerMove(QPointF pos, double pressure, Qt::KeyboardModifie
         QPoint& p = points[static_cast<size_t>(samplerDrag_)];
         p = QPoint(static_cast<int>(std::floor(d.x())), static_cast<int>(std::floor(d.y())));
         // Maj : le point garde sa rangée ou sa colonne, selon le plus grand écart (PhotoCraft #11730)
-        if ((mods & Qt::ShiftModifier) && session_->docRect().contains(p)) {
+        // Seule la position après contrainte décide si le point sort du document.
+        if (mods & Qt::ShiftModifier) {
             const double dx = std::abs(d.x() - samplerPress_.x()), dy = std::abs(d.y() - samplerPress_.y());
             if (dx > dy) p.setY(samplerAnchor_.y());
             else if (dy > dx) p.setX(samplerAnchor_.x());
