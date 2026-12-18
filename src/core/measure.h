@@ -89,7 +89,9 @@ struct LogRow {
 struct MeasurementLog {
     std::vector<LogRow> rows;
     uint64_t nextRow = 0;
-    int nextMeasurement = 0;
+    int nextMeasurement = 0; // compteurs propres à chaque source : « Mesure N », « Règle N », « Comptage N » (PhotoCraft #16648)
+    int nextRuler = 0;
+    int nextCount = 0;
     std::array<bool, kDataPointCount> dataPoints = [] {
         std::array<bool, kDataPointCount> a{};
         a.fill(true);

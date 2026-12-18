@@ -285,6 +285,20 @@ constexpr const char* kKeys[kDataPointCount] = {
 
 double round4(double v) { return std::round(v * 10000) / 10000; }
 
+// Aire : six chiffres significatifs, jamais moins de quatre décimales ni plus de 400 ; 0 et les valeurs non finies telles
+// quelles (PhotoCraft #24928, round_area)
+double roundArea(double v)
+{
+    if (!std::isfinite(v) || v == 0) return v;
+    const int decimals = static_cast<int>(std::clamp(5 - std::floor(std::log10(std::abs(v))), 4.0, 400.0));
+    char buf[720];
+    const auto [end, ec] = std::to_chars(buf, buf + sizeof buf, v, std::chars_format::fixed, decimals);
+    if (ec != std::errc()) return v;
+    double r = v;
+    std::from_chars(buf, end, r);
+    return r;
+}
+
 std::string sourceName(MeasureSource s)
 {
     switch (s) {
@@ -297,7 +311,7 @@ std::string sourceName(MeasureSource s)
 void featureValues(LogRow& row, const Feature& f, double factor)
 {
     auto& v = row.values;
-    v[DataPoint::Area] = f.area * factor * factor;
+    v[DataPoint::Area] = roundArea(f.area * factor * factor);
     v[DataPoint::Perimeter] = round4(f.perimeter * factor);
     v[DataPoint::Circularity] = round4(f.circularity());
     v[DataPoint::Height] = round4(f.bounds.h * factor);
@@ -383,7 +397,11 @@ std::string MeasurementLog::record(const Document& doc, const std::string& docum
     else if (counted > 0) source = MeasureSource::Count;
     else return img::translate("core", "Aucune sélection, ligne de règle ni repère de comptage à mesurer.");
     // Le numéro n'est pris qu'une fois les lignes faites : une mesure qui échoue n'use pas d'étiquette
-    const std::string label = img::arg(source == MeasureSource::Count ? img::translate("core", "Comptage %1") : img::translate("core", "Mesure %1"), std::to_string(nextMeasurement + 1));
+    int& counter = source == MeasureSource::Ruler ? nextRuler : source == MeasureSource::Count ? nextCount : nextMeasurement;
+    const std::string label = img::arg(source == MeasureSource::Ruler   ? img::translate("core", "Règle %1")
+                                       : source == MeasureSource::Count ? img::translate("core", "Comptage %1")
+                                                                        : img::translate("core", "Mesure %1"),
+                                       std::to_string(counter + 1));
     const double factor = doc.scale.factor();
     const auto base = [&](const std::string& name) {
         LogRow r;
@@ -439,7 +457,7 @@ std::string MeasurementLog::record(const Document& doc, const std::string& docum
         return img::arg(img::translate("core", "Aucun point de données de mesure n'est actuellement activé pour : %1.\n"
                                                "Les points de données doivent être définis avant de pouvoir enregistrer des mesures."),
                         sourceName(source));
-    ++nextMeasurement;
+    ++counter;
     for (LogRow& r : made) {
         r.id = ++nextRow;
         rows.push_back(std::move(r));

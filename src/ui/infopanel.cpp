@@ -281,7 +281,10 @@ void InfoPanel::setMeasure(const std::optional<Measure>& m)
         const double v = unit_ == 0 ? px : px / Preferences::unitPixels(unit_, document_.width(), dpi_);
         return QLocale().toString(v, 'f', 2);
     };
-    angle_->setText(QLocale().toString(m->angle, 'f', 1) + QStringLiteral("°"));
+    // Un angle arrondi à zéro s'affiche « 0,0° », jamais « -0,0° » (PhotoCraft #24077)
+    QString angle = QLocale().toString(m->angle, 'f', 1);
+    if (angle == QLocale().toString(-0.0001, 'f', 1)) angle = QLocale().toString(0.0, 'f', 1);
+    angle_->setText(angle + QStringLiteral("°"));
     const bool protractor = m->lengths.size() > 1;
     length1Name_->setText(protractor ? tr("D1 :") : tr("D :"));
     length1_->setText(m->lengths.empty() ? kDash : length(m->lengths[0]));

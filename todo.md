@@ -2153,7 +2153,7 @@ Points relevés dans les retours d'utilisateurs de PhotoCraft (étude du 10 déc
 - [ ] AVIF, JPEG XL, DDS avec transparence
 - [ ] Animation image par image
 
-## 7. Pas encore porté de PhotoCraft (0.24.6, commit 70bc214c87)
+## 7. Pas encore porté de PhotoCraft (0.24.6, commit 76fc61a093)
 
 Relevé du 15 décembre 2026, après la relecture des outils, filtres, réglages, effets, sélections, textes, calques, menus et
 boîtes. Les commandes de menu non faites sont les cases vides de la section 3.
@@ -2370,6 +2370,56 @@ de pixels et Aperçu de la forme gardés sans ligne de menu). Reste à porter, p
       (#16756), du recadrage (#10890), du cadre (#19676, #19677, #19679) et du calque d'image, une place commune, menu ⋯ Masquer, Épingler, Réinitialiser, une barre déplacée qui
       suit son ancre ; Rotation et Symétrie changent la boîte ouverte, la symétrie suit l'écran sur un quart de tour
       (#19621) ; Processeur d'images : TIFF fusionné sur du blanc, sans alpha (#13898)
+
+**Commits de PhotoCraft du 17 au 18 décembre 2026** (70bc214c87 → 76fc61a093, 155 PR fusionnées dont le lot d'intégration
+#25487, relecture du 18 décembre 2026). Reste à porter, par domaine :
+
+- [ ] Filtres, réglages et effets : Virage HDR, Rayon et Intensité affichés tronqués (#25311) ; Vibrance de Propriétés signée
+      « +21 », bulle « Minimum : -100, Maximum : 100 » (#25343) ; Balance des couleurs, Alt + Réinitialiser
+      (#25535, attend Alt + Annuler dans les boîtes de réglage) ; Lueur Précise, partie pleine arrondie (#24009) ; bruit de la
+      Lueur externe en grain borné (#24914) ; Fond dans le mode des huit modes spéciaux avec effets et calques écrêtés (#23394,
+      #23763, #15697) ; Estampage du contour extérieur (#24006) ; Fusion si, paires indépendantes (#23998) ; contour en dégradé
+      d'un groupe sur la zone de travail (#24131) ; Contour en dégradé : Simuler et Méthode, Dthr du PSD (#16766) ; Contour rond
+      autour des courbes lissées (#23372) ; Remplissage d'après le contenu, contour progressif et lissage du Lasso (#23792) ;
+      dégradé 32 bits blanc vers noir (#25531, avec #17541) ; calques de filtre (#11408)
+- [ ] Peinture et retouche : Remplir, Conserver les zones transparentes forcé ou grisé pour Derrière et Effacer (#16707) ;
+      Correcteur localisé, carreau périodique recopié (#12583) ; Contour du tracé avec les 17 outils (#16182, Imagine en a 3) ;
+      barre de l'outil Supprimer (#21916) ; Correcteur, Taille à Pression de la plume, Arrondi 0 à 100 % (#23765) ; Crayon,
+      bord mesuré (#17698) et Transfert actif avec la pression d'opacité (#23682) ; sélecteur de formes prédéfinies (#25069 à
+      #25075) ; Maj + Alt + clic ajoute un échantillonneur (#24864) ; échantillonneur contraint hors du document (#23965) ;
+      moyenne des échantillonneurs, demi-niveau au pair (#16131) ; clic droit sur le plan de travail pour neuf outils de plus
+      (#25107) ; outil Remplissage de contour (#22322)
+- [x] Teinte de l'aperçu Alt + clic droit selon l'opacité de la forme, pleine pour le Remplacement de couleur (#23954, #14058)
+- [x] Yeux rouges : une pupille sombre et saturée (rouge plus de deux fois le vert) n'est plus prise pour de la peau (#25524) ;
+      calque Luminosité/Contraste refusé en Bitmap et en Couleurs indexées, commande, bouton du panneau Réglages et menu du
+      panneau Calques grisés (#25580) ; Mode Masque refusé en Bitmap par une alerte, sortir reste permis (#25432) ; le calque
+      déplacé redevient une cible du magnétisme à la fin du geste (#25450) ; Image › Mode nomme son état comme la ligne du
+      menu (« Niveaux de gris », « 16 bits/couche »…, #15245) ; Journal des mesures, « Règle N », « Comptage N » et « Mesure N »
+      à compteurs séparés (#16648), aire arrondie à six chiffres significatifs (#24928) ; Informations « 0,0° », jamais
+      « -0,0° » (#24077)
+- [ ] Sélections, recadrage, tracés et transformations : Déformation refusée sur un groupe ou un plan de travail (#25376) ;
+      flèches sur les composants de la Sélection de tracé (#16046) ; bornes d'une transformation lisse (#25147) et réduction
+      droite 8 bits (#25183) ; aperçu à travers un masque délié (#4560) ; boîte choisie pendant la Déformation (#12493) ;
+      poignées de côté du Recadrage de la perspective (#11801) ; symétries d'un trait dynamique (#24703) ; forme
+      personnalisée sans aire refusée (#23968) ; Créer un triangle, taille de départ (#24004) ; historique « Outil Triangle
+      » et « Outil Polygone » (#25225)
+- [ ] Calques, documents et panneaux : Taille de l'image efface la Règle (#16575) et ne propose qu'Automatique et Au plus
+      proche en Bitmap et Couleurs indexées (#14791) ; Journal des mesures, gris 16 bits (#16582) ; Isoler les calques
+      (#25124) ; navigation au clavier Alt + ] [ . , (#25346) ; Nouvel outil prédéfini, Inclure la couleur (#25428) ;
+      Propriétés › Interpolation de l'objet dynamique (#24348) ; Arrondir les angles… (#24374) ; pastilles rondes des
+      couleurs d'étiquette (#17201) ; dépôt dans un groupe (#21728) ; Historique › Nouveau document, choix de l'état
+      (#19942) ; Fichier › Tout enregistrer (#20857) ; PSD réenregistré sans modification (#24316), rangées RLE débordantes
+      (#24170), noms Unicode des tracés (#25448)
+- [ ] Texte : boutons Métriques proportionnelles, Kana et Italiques romains (#24393) ; menu du panneau Caractère (#24567) ;
+      `type.togglePointParagraph` (#11645) ; alerte de police manquante au clic (#21057) ; OpenType selon la langue (#18314) ;
+      orthographe pendant la saisie (#24352) ; aperçu de police au survol (#23441) ; listes à puces et numérotées (#17396) ;
+      largeurs fractionnelles (#5608) ; panneau Caractère : famille vide, listes de tailles et d'approche, alertes (#17900,
+      #17961, #17865, #12053) ; clic dans un texte PSD importé (#24476) ; Échap dans la famille (#19861)
+- [ ] Interface : bouton Mode masque, bulle et double-clic (#14012) ; Afficher › Tout et Aucun grisés (#25186) ; Format des
+      pixels (#25194) ; barre d'outils sur plusieurs colonnes (#13426) ; Ctrl + clic sur un menu (#14333) ; catégories des
+      raccourcis (#14315) ; Enregistrer pendant une transformation (#22850) ; bouton Notes (#25133) ; « Click image to choose new
+      color » (#14654) ; export `.abr` (#25008, avec l'import)
+- [x] Limites des carreaux de l'aperçu du motif en RVB (85, 142, 240) (#18315)
 
 **Commits de PhotoCraft** : environ 1 900 ont été classés par domaine. Une partie n'a été écartée que sur son titre
 (moteur interne, modes de couleur, formats ou fonctions absents d'Imagine) : un comportement visible peut s'y cacher.

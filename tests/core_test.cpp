@@ -8317,6 +8317,18 @@ static void testRetouch()
         streak.pixels.fillRect({0, 0, 400, 400}, {120, 120, 120, 255});
         streak.pixels.fillRect({180, 198, 40, 4}, {240, 20, 20, 255});
         CHECK(img::redEye(streak, {0, 0, 400, 400}, 200, 200, 50, 50).empty());
+        // Pupille rouge sombre et saturée (rouge plus de deux fois le vert) : corrigée, pas prise pour de la peau ; la tache rouge
+        // plus vive à côté reste (PhotoCraft #25524, redeye_search_area_tests.rs)
+        for (const img::Rgba8 dim : {img::Rgba8{100, 40, 35, 255}, img::Rgba8{95, 35, 30, 255}}) {
+            img::Layer e;
+            e.pixels.fillRect({0, 0, 81, 81}, {200, 150, 120, 255});
+            e.pixels.fillRect({36, 36, 9, 9}, dim);
+            e.pixels.fillRect({60, 36, 9, 9}, {210, 40, 40, 255});
+            img::redEye(e, {0, 0, 81, 81}, 40, 40, 50, 50);
+            const img::Rgba8 c = e.pixels.pixel(40, 40);
+            CHECK(c.r < dim.r && c.r == c.g && c.g == c.b);
+            CHECK(e.pixels.pixel(64, 40).r == 210 && e.pixels.pixel(64, 40).g == 40);
+        }
         // Un rectangle qui ne contient pas de rouge ne fait rien
         CHECK(img::redEye(big, {0, 0, 400, 200}, 0, 0, 100, 50, {}, false, {10, 10, 60, 60}).empty());
         // Pupille sous une paupière de peau rosée éclairée au flash (PhotoCraft #25049) : la peau passe le test du rouge, la
@@ -15373,12 +15385,26 @@ static void testMeasurementLog()
     CHECK(std::get<double>(log.rows.back().values.at(DataPoint::Length)) == 25);
     CHECK(std::abs(std::get<double>(log.rows.back().values.at(DataPoint::Angle)) - 53.1301) < 1e-3);
     CHECK(!log.rows.back().values.contains(DataPoint::Area));
+    // Chaque source a son compteur : « Règle 1 » après « Mesure 2 » (PhotoCraft #16648)
+    CHECK(std::get<std::string>(log.rows.back().values.at(DataPoint::Label)) == "Règle 1");
     // Comptage : « Comptage N », nombre de repères
     doc.countGroups.push_back({});
     doc.countGroups.back().points = {{1, 1}, {2, 2}, {3, 3}};
     CHECK(log.record(doc, "doc", "t", {}).empty());
-    CHECK(std::get<std::string>(log.rows.back().values.at(DataPoint::Label)) == "Comptage 4");
+    CHECK(std::get<std::string>(log.rows.back().values.at(DataPoint::Label)) == "Comptage 1");
     CHECK(std::get<double>(log.rows.back().values.at(DataPoint::Count)) == 3);
+    // Aire à l'échelle arrondie à six chiffres significatifs, au moins quatre décimales (PhotoCraft #24928) : 2 px à 3 px par
+    // unité font 0,222222
+    {
+        Document small(64, 48);
+        small.addLayer("Calque 1");
+        small.scale = {3, 1, "mm"};
+        small.setSelection(Mask::rect(64, 48, {0, 0, 2, 1}));
+        MeasurementLog areas;
+        CHECK(areas.record(small, "doc", "t", {}).empty());
+        CHECK(std::get<double>(areas.rows[0].values.at(DataPoint::Area)) == 0.222222);
+        CHECK(std::get<std::string>(areas.rows[0].values.at(DataPoint::Label)) == "Mesure 1");
+    }
     // Un groupe masqué n'est pas compté ; sans aucun repère, rien à enregistrer
     doc.countGroups.push_back(doc.countGroups[0]);
     doc.countGroups.back().visible = false;

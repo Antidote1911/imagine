@@ -954,8 +954,9 @@ bool isRedEye(const float* p)
 
 } // namespace
 
-// Teint chaud et peu rouge, hors de la pupille
-static bool isSkinTone(const float* p) { return p[1] > p[2] && p[0] - p[1] <= 0.25f; }
+// Teint chaud et peu rouge, hors de la pupille ; un rouge au moins deux fois plus fort que le vert est une pupille sombre et
+// saturée, gardée dans le masque (PhotoCraft #25524)
+static bool isSkinTone(const float* p) { return p[1] > p[2] && p[0] - p[1] <= 0.25f && p[1] > 0.5f * p[0]; }
 
 Rect redEye(Plane& layer, Rect clip, int cx, int cy, float pupilSize, float darken, const Mask& selection, bool keepClear, Rect box)
 {
