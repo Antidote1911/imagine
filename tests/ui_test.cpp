@@ -26,6 +26,7 @@
 #include <QGroupBox>
 #include <QStatusBar>
 #include <QTemporaryDir>
+#include "core/psd/abr.h"
 #include "core/psd/grd.h"
 #include "blendcombo.h"
 #include "layercompspanel.h"
@@ -23737,6 +23738,134 @@ private slots:
 
     // Panneau Formes : groupe « Formes générales » ; un clic choisit la forme de l'outil actif, sa taille reste pour
     // les formes rondes ; le bouton du bas ouvre Paramètres de forme
+    void brushLibraries()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const bool previous = QApplication::testAttribute(Qt::AA_DontUseNativeDialogs);
+        QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
+        const auto restore = qScopeGuard([previous] { QApplication::setAttribute(Qt::AA_DontUseNativeDialogs, previous); });
+        auto& lib = BrushLibrary::instance();
+        lib.reset();
+        const auto reset = qScopeGuard([&lib] { lib.reset(); });
+        const int base = lib.count();
+        const QString path = dir.filePath(QStringLiteral("Peinture.abr"));
+        const QString exported = dir.filePath(QStringLiteral("Sélection.abr"));
+        const QString first = QStringLiteral("Encre fine");
+        img::BrushPreset ink;
+        ink.name = first.toStdString();
+        ink.folder = {"Aquarelle", "Fines"};
+        ink.brush.tip = std::make_shared<img::BrushTip>(img::BrushTip{3, 2, {0, 100, 255, 255, 50, 0}});
+        ink.brush.angle = 45;
+        ink.brush.size = 37;
+        ink.brush.flow = 0.6f;
+        ink.brush.shapeDynamics.enabled = true;
+        ink.brush.shapeDynamics.size.control = img::BrushControl::PenPressure;
+        ink.capturesToolSettings = true;
+        auto second = ink;
+        second.name = "Encre large";
+        second.brush.size = 75;
+        const std::vector<img::BrushPreset> presets{ink, second, *lib.at(0)};
+        img::abr::Report report;
+        const auto bytes = img::abr::write(presets, report);
+        QVERIFY(!bytes.empty());
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        QCOMPARE(file.write(reinterpret_cast<const char*>(bytes.data()), static_cast<qint64>(bytes.size())), static_cast<qint64>(bytes.size()));
+        file.close();
+
+        MainWindow w;
+        w.resize(1400, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        w.newDocument(300, 200, true);
+        w.setTool(Tool::Brush);
+        w.tools().brushPresets.clear();
+        w.command(QStringLiteral("window.panel.brushes"))->trigger();
+        auto* panel = w.findChild<BrushesPanel*>();
+        QVERIFY(panel);
+        panel->refresh();
+        QMenu empty;
+        panel->fillMenu(empty);
+        QCOMPARE(empty.actions().size(), 2);
+        QVERIFY(empty.actions()[0]->isEnabled() && !empty.actions()[1]->isEnabled());
+        const auto choose = [&](const QString& name) {
+            QTimer::singleShot(0, &w, [name] {
+                auto* dlg = qobject_cast<QFileDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                QTimer::singleShot(3000, dlg, &QDialog::reject);
+                auto* edit = dlg->findChild<QLineEdit*>(QStringLiteral("fileNameEdit"));
+                QVERIFY(edit);
+                edit->setText(name);
+                QMetaObject::invokeMethod(dlg, "accept", Qt::QueuedConnection);
+            });
+        };
+        QSignalSpy changed(&lib, &BrushLibrary::changed);
+        choose(path);
+        empty.actions()[0]->trigger();
+        QCOMPARE(changed.count(), 1);
+        QCOMPARE(lib.count(), base + 3);
+        QVERIFY(lib.at(base + 2)->name != lib.at(0)->name);
+        lib.reload(); // même lecture qu’au lancement suivant
+        QCOMPARE(lib.count(), base + 3);
+        QCOMPARE(lib.at(base)->folder, ink.folder);
+        QCOMPARE(lib.at(base)->brush.shapeDynamics, ink.brush.shapeDynamics);
+        QVERIFY(lib.at(base)->brush.tip && lib.at(base)->brush.tip == lib.at(base + 1)->brush.tip);
+        QCOMPARE(lib.at(base)->brush.tip->data, ink.brush.tip->data);
+        QVERIFY(!lib.at(base + 2)->brush.tip);
+        auto* group = panel->list()->topLevelItem(1);
+        QVERIFY(group && group->text(0) == QStringLiteral("Peinture"));
+        QVERIFY(group->child(0) && group->child(0)->text(0) == QStringLiteral("Aquarelle"));
+        auto* folder = group->child(0)->child(0);
+        QVERIFY(folder && folder->childCount() == 2 && folder->text(0) == QStringLiteral("Fines"));
+        QVERIFY(panel->choose(first));
+        QCOMPARE(w.tools().brush.size, 37.0f);
+        QCOMPARE(w.tools().brush.flow, 0.6f);
+        QCOMPARE(w.tools().brush.angle, 45.0f);
+        auto* selector = w.findChild<OptionsBar*>()->findChild<QToolButton*>(QStringLiteral("brushPresetGear"));
+        QVERIFY(selector && selector->menu());
+        auto* picker = selector->parentWidget()->findChild<QTreeWidget*>(QStringLiteral("brushPresetList"));
+        QVERIFY(picker);
+        markBrushPreset(picker, ink.name);
+        emit selector->menu()->aboutToShow();
+        QCOMPARE(selector->menu()->actions().size(), 2);
+        QVERIFY(selector->menu()->actions()[1]->isEnabled());
+        folder->child(1)->setSelected(true);
+        QMenu selected;
+        panel->fillMenu(selected);
+        QVERIFY(selected.actions()[1]->isEnabled());
+        choose(exported.chopped(4)); // le dialogue ajoute .abr avant de demander un éventuel remplacement
+        selected.actions()[1]->trigger();
+        QFile saved(exported);
+        QVERIFY(saved.open(QIODevice::ReadOnly));
+        const auto raw = saved.readAll();
+        const auto back = img::abr::read({reinterpret_cast<const uint8_t*>(raw.constData()), static_cast<size_t>(raw.size())}, "Retour", report);
+        QCOMPARE(back.size(), size_t(2));
+        QCOMPARE(back[0].folder, (std::vector<std::string>{"Peinture", "Aquarelle", "Fines"}));
+        QCOMPARE(back[0].name, ink.name);
+        QCOMPARE(back[1].name, second.name);
+        QVERIFY(back[0].brush.tip && back[0].brush.tip->data == ink.brush.tip->data);
+        // Une erreur ne remplace ni le fichier ni la liste des formes.
+        QString message;
+        QVERIFY(!lib.exportAbr(exported, {-1}, message) && !message.isEmpty());
+        QVERIFY(saved.seek(0));
+        QCOMPARE(saved.readAll(), raw);
+        QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        file.write("ABR");
+        file.close();
+        QCOMPARE(lib.importAbr(path, message), 0);
+        QVERIFY(!message.isEmpty());
+        QCOMPARE(lib.count(), base + 3);
+        PresetManagerDialog manager(&w);
+        auto* load = manager.findChild<QPushButton*>(QStringLiteral("presetLoadBrushes"));
+        QVERIFY(load && load->isEnabled());
+        choose(exported);
+        load->click();
+        QCOMPARE(manager.list()->count(), base + 5);
+        QCOMPARE(QString::fromStdString(lib.at(base + 3)->name), first + QStringLiteral(" 2"));
+        QCOMPARE(QString::fromStdString(lib.at(base + 3)->group), QStringLiteral("Sélection"));
+    }
+
     void brushesPanel()
     {
         MainWindow w;

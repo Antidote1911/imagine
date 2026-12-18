@@ -1185,6 +1185,81 @@
 <context>
     <name>BrushLibrary</name>
     <message>
+        <source>Impossible de lire la bibliothèque de formes. La taille maximale est de 512 Mio.</source>
+        <translation>Cannot read the brush library. The maximum size is 512 MiB.</translation>
+    </message>
+    <message>
+        <source>Formes importées</source>
+        <translation>Imported Brushes</translation>
+    </message>
+    <message>
+        <source>Ce fichier ne contient aucune forme lisible.</source>
+        <translation>This file contains no readable brushes.</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n forme(s) sans pointe lisible ignorée(s).</source>
+        <translation>
+            <numerusform>Skipped %n brush without a readable tip.</numerusform>
+            <numerusform>Skipped %n brushes without readable tips.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Les pointes sont ramenées à 8 bits et à 2 500 pixels de côté au maximum.</source>
+        <translation>Tips are converted to 8 bits and limited to 2,500 pixels per side.</translation>
+    </message>
+    <message>
+        <source>Texture</source>
+        <translation>Texture</translation>
+    </message>
+    <message>
+        <source>Forme double</source>
+        <translation>Dual Brush</translation>
+    </message>
+    <message>
+        <source>Pose du pinceau</source>
+        <translation>Brush Pose</translation>
+    </message>
+    <message>
+        <source>Mode de fusion</source>
+        <translation>Blending Mode</translation>
+    </message>
+    <message>
+        <source>Réglages ignorés : %1.</source>
+        <translation>Ignored settings: %1.</translation>
+    </message>
+    <message>
+        <source>La forme sélectionnée n’est plus disponible.</source>
+        <translation>The selected brush is no longer available.</translation>
+    </message>
+    <message>
+        <source>Impossible de convertir les formes sélectionnées au format ABR.</source>
+        <translation>Cannot convert the selected brushes to ABR format.</translation>
+    </message>
+    <message>
+        <source>Le fichier ABR ne conserve pas tous les réglages de l’outil.</source>
+        <translation>The ABR file does not preserve all tool settings.</translation>
+    </message>
+    <message>
+        <source>Importer des formes</source>
+        <translation>Import Brushes</translation>
+    </message>
+    <message>
+        <source>Formes Photoshop (*.abr *.ABR)</source>
+        <translation>Photoshop Brushes (*.abr *.ABR)</translation>
+    </message>
+    <message>
+        <source>Exporter les formes sélectionnées</source>
+        <translation>Export Selected Brushes</translation>
+    </message>
+    <message>
+        <source>Formes.abr</source>
+        <translation>Brushes.abr</translation>
+    </message>
+    <message>
+        <source>Formes Photoshop (*.abr)</source>
+        <translation>Photoshop Brushes (*.abr)</translation>
+    </message>
+    <message>
         <source>Forme échantillon %1</source>
         <translation>Sample Brush %1</translation>
     </message>
@@ -1447,6 +1522,10 @@
         <translation> px</translation>
     </message>
     <message>
+        <source>Menu du panneau Formes</source>
+        <translation>Brushes panel menu</translation>
+    </message>
+    <message>
         <source>Afficher ou masquer le panneau Paramètres de forme</source>
         <translation>Toggle Brush Settings panel</translation>
     </message>
@@ -1461,6 +1540,14 @@
     <message>
         <source>Supprimer la forme</source>
         <translation>Delete Brush</translation>
+    </message>
+    <message>
+        <source>Importer des formes…</source>
+        <translation>Import Brushes…</translation>
+    </message>
+    <message>
+        <source>Exporter les formes sélectionnées…</source>
+        <translation>Export Selected Brushes…</translation>
     </message>
 </context>
 <context>
@@ -14174,6 +14261,10 @@ Do you want to continue?</translation>
     <message>
         <source>Mode IA générative : désactivé</source>
         <translation>Generative AI Mode: Off</translation>
+    </message>
+    <message>
+        <source>Options des formes prédéfinies</source>
+        <translation>Brush preset options</translation>
     </message>
     <message>
         <source>Transformer en cas de dépôt</source>

@@ -3,6 +3,7 @@
 // groupe, créer une forme et supprimer, grisés). Un clic choisit la forme de l'outil actif.
 #pragma once
 
+#include <QIcon>
 #include <QPixmap>
 #include <QWidget>
 
@@ -21,6 +22,12 @@ class BrushLibrary : public QObject {
 public:
     static BrushLibrary& instance();
     void add(img::BrushPreset preset);
+    int importAbr(const QString& path, QString& message);
+    bool exportAbr(const QString& path, const QList<int>& indices, QString& message) const;
+    bool askImport(QWidget* parent);
+    void askExport(QWidget* parent, const QList<int>& indices) const;
+    void reload(); // recharge les formes enregistrées, pointes partagées comprises
+    QIcon thumbnail(int index, int width, int height) const;
     // Nom proposé : celui du document enregistré (« Nom 2 »… s'il est pris), sinon « Forme échantillon 1 »…
     QString nextName(const QString& document = {}) const;
     // Forme numéro index, dans l'ordre de la liste
@@ -40,8 +47,10 @@ private:
     struct Entry {
         img::BrushPreset preset;
         std::string builtin; // nom d'origine d'une forme intégrée, vide pour une forme de l'utilisateur
+        mutable QIcon preview{};
     };
     BrushLibrary();
+    void readSettings();
     void save() const;
     std::vector<Entry> all_;
 };
@@ -63,6 +72,8 @@ public:
     void refresh(); // relit la taille de l'outil actif
     // Pour les tests : choisit la forme prédéfinie nommée
     bool choose(const QString& name);
+    void fillMenu(QMenu& menu);
+    static void fillLibraryMenu(QMenu& menu, QTreeWidget* list, QWidget* parent);
     QTreeWidget* list() const { return list_; }
 
 signals:

@@ -49,6 +49,7 @@
 #include "core/renderart.h"
 #include "core/stylepresets.h"
 #include "core/psd/asl.h"
+#include "core/psd/abr.h"
 #include "core/psd/grd.h"
 #include "core/psd/vogk.h"
 #include "core/align.h"
@@ -4331,6 +4332,113 @@ static void testSymmetry()
     stroke.setMirrors(Symmetry::forDocument(SymmetryMode::Vertical, 100, 100).mirrors());
     stroke.begin(20.5f, 40.5f, 1);
     CHECK(layer.pixels.pixel(20, 40).a == 255 && layer.pixels.pixel(79, 40).a == 255 && layer.pixels.pixel(50, 40).a == 0);
+}
+
+static void testAbr()
+{
+    abr::Report report;
+    const auto decode = [&](psd::View data) { return abr::read(data, "Mes formes", report); };
+    // Version 1 calculée, sans nom. Angle signé et longueur en gros-boutiste.
+    const psd::Bytes v1{0, 1, 0, 1, 0, 1, 0, 0, 0, 14, 0, 0, 0, 0, 0, 25, 0, 51, 0, 60, 255, 226, 0, 70};
+    const auto old = decode(v1);
+    CHECK(old.size() == 1);
+    if (!old.empty()) {
+        const auto& b = old.front().brush;
+        CHECK(b.size == 51 && b.spacing == 0.25f && b.angle == -30 && b.roundness == 0.6f && b.hardness == 0.7f && !b.pressureSize);
+    }
+    // Version 2 échantillonnée, nom UTF-16, deux lignes PackBits de 16 bits. L’encre n’est pas inversée.
+    psd::Writer legacy;
+    legacy.u16(2);
+    legacy.u16(1);
+    legacy.u16(2);
+    const auto pos = legacy.begin();
+    legacy.u32(0);
+    legacy.u16(20);
+    psd::writeUnicode(legacy, "Été", true);
+    legacy.u8(1);
+    legacy.u64(0);
+    legacy.i32(-4);
+    legacy.i32(20);
+    legacy.i32(-2);
+    legacy.i32(23);
+    legacy.u16(16);
+    legacy.u8(1);
+    legacy.bytes(psd::Bytes{0, 7, 0, 2, 5, 0, 0, 128, 0, 255, 255, 251, 17});
+    legacy.end(pos);
+    const auto sampled = decode(legacy.out);
+    CHECK(sampled.size() == 1 && sampled.front().name == "Été" && report.reduced);
+    if (!sampled.empty()) {
+        const auto& b = sampled.front().brush;
+        CHECK(b.size == 3 && b.spacing == 0.2f && b.tip && b.tip->width == 3 && b.tip->height == 2);
+        CHECK(b.tip && b.tip->data == psd::Bytes({0, 128, 255, 17, 17, 17}));
+    }
+    for (size_t n = 0; n < legacy.out.size(); ++n) CHECK(decode(psd::View(legacy.out).first(n)).empty());
+    // Version 6.2 : deux préréglages partagent une même pointe, un troisième est calculé.
+    BrushPreset first;
+    first.name = "Plume";
+    first.folder = {"Encre"};
+    first.brush.tip = std::make_shared<BrushTip>(BrushTip{3, 2, {0, 20, 255, 90, 64, 7}});
+    first.capturesSize = false;
+    first.capturesToolSettings = true;
+    auto& b = first.brush;
+    b.size = 37.5f;
+    b.angle = -27;
+    b.flipY = true;
+    b.roundness = 0.63f;
+    b.spacing = 0.33f;
+    b.spacingEnabled = false;
+    b.noise = b.wetEdges = b.buildUp = b.pressureOpacity = true;
+    b.opacity = 0.82f;
+    b.flow = 0.37f;
+    b.mode = BlendMode::Multiply;
+    b.shapeDynamics.enabled = true;
+    b.shapeDynamics.angle = {0.25f, BrushControl::Rotation, 28, 0.5f};
+    b.scattering.enabled = b.scattering.bothAxes = true;
+    b.scattering.count = 6;
+    b.scattering.scatter = {2.3f, BrushControl::InitialDirection};
+    b.transfer.enabled = true;
+    b.transfer.flow = {0.15f, BrushControl::Fade, 40};
+    b.colorDynamics.enabled = true;
+    b.colorDynamics.purity = -0.5f;
+    b.smoothing.catchUpOnEnd = true;
+    BrushPreset second = first;
+    second.brush.tip = std::make_shared<BrushTip>(*b.tip);
+    second.name = "Deuxième";
+    second.folder.push_back("Été");
+    second.brush.size = 52;
+    second.capturesToolSettings = false;
+    std::vector<BrushPreset> presets{first, second, builtinBrushPresets()[1]};
+    const auto bytes = abr::write(presets, report);
+    CHECK(!bytes.empty() && !report.unsupportedTool);
+    CHECK(abr::write(presets, report) == bytes);
+    const auto back = decode(bytes);
+    CHECK(back.size() == 3 && !report.skipped && !report.reduced);
+    if (back.size() == 3) {
+        const auto& t = back[0].brush;
+        CHECK(back[0].group == "Mes formes" && back[0].name == first.name && back[1].folder == second.folder && back[2].folder.empty());
+        CHECK(t.tip && t.tip->data == b.tip->data && t.tip == back[1].brush.tip);
+        CHECK(!back[2].brush.tip && back[2].brush.hardness == 1);
+        CHECK(!back[0].capturesSize && back[0].capturesToolSettings && !back[1].capturesToolSettings);
+        CHECK(t.size == 37.5f && t.angle == -27 && t.flipY && !t.spacingEnabled && t.roundness == b.roundness && t.spacing == b.spacing);
+        CHECK(t.mode == b.mode && t.flow == b.flow && t.opacity == b.opacity && t.pressureOpacity && t.pressureSize);
+        CHECK(t.shapeDynamics == b.shapeDynamics && t.scattering == b.scattering && t.transfer == b.transfer);
+        CHECK(t.colorDynamics == b.colorDynamics && t.smoothing == b.smoothing && t.noise && t.wetEdges && t.buildUp);
+    }
+    CHECK(abr::write({}, report).empty());
+    presets.front().brush.tip = std::make_shared<BrushTip>(BrushTip{5, 3, {0, 1}});
+    CHECK(abr::write(presets, report).empty());
+    if (bytes.size() > 350) {
+        auto bad = bytes;
+        bad[1] = 3;
+        CHECK(decode(bad).empty());
+        bad = bytes;
+        bad[12] = 0x7f; // longueur de section hors du fichier
+        CHECK(decode(bad).empty());
+        bad = bytes;
+        bad[20 + 37 + 264 + 8] = 0x7f; // hauteur démesurée, même avec très peu de données
+        CHECK(decode(bad).empty());
+        CHECK(decode(psd::View(bytes).first(bytes.size() - 1)).empty());
+    }
 }
 
 static void testBrushPresets()
@@ -20644,6 +20752,7 @@ int main()
     testBrushDynamics();
     testSmoothing();
     testSmoothingPerSampleAndCorners();
+    testAbr();
     testBrushPresets();
     testSymmetry();
     testSampledTip();
