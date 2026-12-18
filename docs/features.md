@@ -250,6 +250,9 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - History Brush, Art History Brush and the eraser's Erase to History, from the source set in the History panel's left
   column (a state or a snapshot; by default the document as it was opened); Edit › Fill › History (Ctrl+Alt+Backspace)
   fills from the same source
+- In Edit › Fill, click the image to sample the foreground colour. The Info panel shows a reminder.
+  Lock Transparent Pixels forces Preserve Transparency on. Behind and Clear disable the checkbox
+  without losing the choice made in Normal mode.
 - Magic Eraser (tolerance, contiguous, all layers, opacity; the Background becomes Layer 0)
 - Content-Aware fill (multi-scale PatchMatch, after PhotoCraft): Edit › Fill › Content-Aware, Spot Healing Brush
   (its default type) and the Patch tool

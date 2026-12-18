@@ -269,6 +269,9 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Forme d'historique, Forme d'historique artistique et « Effacer de l'historique » de la gomme, depuis la source choisie
   dans la colonne de gauche du panneau Historique (un état ou un instantané ; par défaut le document tel qu'il a été
   ouvert) ; Edition › Remplir › Historique (Ctrl+Alt+Retour arrière) remplit depuis la même source
+- Dans Édition › Remplir, cliquez sur l’image pour choisir la couleur de premier plan. Le panneau Informations
+  rappelle ce geste. Le verrou des pixels transparents impose leur conservation. Les modes Derrière et Effacer
+  désactivent la case sans perdre le réglage choisi en mode Normal.
 - Gomme magique (tolérance, pixels contigus, tous les calques, opacité ; l'arrière-plan devient « Calque 0 »)
 - Contenu pris en compte (correspondance de pièces à plusieurs échelles, sur le modèle de PhotoCraft) :
   Edition › Remplir › Contenu pris en compte, Correcteur localisé (son type par défaut) et outil Pièce
