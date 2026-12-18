@@ -2416,6 +2416,7 @@ de pixels et Aperçu de la forme gardés sans ligne de menu). Reste à porter, p
       restent (#16575) ; en Bitmap et en Couleurs indexées, Automatique et Au plus proche seulement, et le rééchantillonnage
       se fait toujours au plus proche (#14791) ; Afficher › Tout grisé quand tout ce qu'il affiche l'est déjà, Aucun quand
       tout est masqué ; Tout affiche chaque élément sauf les Tranches et rallume les Extras (#25186, all_shown)
+- [x] Affichage › Afficher recalcule Tout et Aucun sans accéder à une liste temporaire déjà détruite au démarrage.
 - [x] Journal des mesures en gris 16 bits (#16582). Les statistiques arrondissent chaque valeur sur 0 à 32768,
       l'histogramme garde la valeur brute. En gris 32 bits, la médiane garde les hautes lumières.
 - [x] Isoler les calques garde la sélection de départ de chaque document jusqu'à la réactivation du filtre (#25124).
