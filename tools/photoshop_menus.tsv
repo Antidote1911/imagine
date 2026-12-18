@@ -430,6 +430,7 @@ Layer/Combine Shapes	Unite Shapes		layer.combineShapes.unite
 Layer/Combine Shapes	Subtract Front Shape		layer.combineShapes.subtractFrontShape
 Layer/Combine Shapes	Unite Shapes at Overlap		layer.combineShapes.intersectShapeAreas
 Layer/Combine Shapes	Subtract Shapes at Overlap		layer.combineShapes.excludeOverlappingShapes
+Layer	Round Corners…		shape.roundCorners
 Layer	---		---
 Layer/Align	Top Edges		layer.align.topEdges
 Layer/Align	Vertical Centers		layer.align.verticalCenters

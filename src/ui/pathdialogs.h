@@ -10,6 +10,11 @@
 #include <optional>
 
 class QWidget;
+class Session;
+
+// Calque › Arrondir les angles… : toutes les formes tracées de la sélection, hors formes dynamiques.
+bool canRoundCorners(const Session* session);
+void roundCornersDialog(QWidget* parent, Session* session);
 
 // « Nouveau tracé », « Enregistrer le tracé », « Dupliquer le tracé », renommer : le nom
 std::optional<QString> askPathName(QWidget* parent, const QString& title, const QString& name);

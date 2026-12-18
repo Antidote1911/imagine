@@ -11,7 +11,7 @@ de Qt est gardée. Le [guide de contribution](CONTRIBUTING.md) précise les règ
 - `[x]` fait dans Imagine, `[ ]` à faire.
 - Inventaire tiré du dépôt `storytold/photocraft` : catalogue des menus (670 commandes), liste des outils
   (71), tables de formats, `docs/gaps.md`.
-- Avancement : menus 668/691, outils 71/71.
+- Avancement : menus 669/692, outils 71/71.
 
 ## 0. La base
 
@@ -1071,7 +1071,7 @@ Reste aussi, pour chaque outil : sa barre d'options, son menu contextuel, ses to
 Pour le pinceau : formes prédéfinies, forme importée d'une image (`.abr`), texture, forme double, pose du
 pinceau (dynamique de forme, diffusion, dynamique de la couleur, transfert, lissage et symétrie sont faits).
 
-## 3. Menus (691 commandes)
+## 3. Menus (692 commandes)
 
 Toutes les commandes sont dans les menus d'Imagine, dans l'ordre de Photoshop ; celles qui ne sont pas
 faites sont grisées. Les libellés viennent de `tools/menus_fr.tsv` (vocabulaire de la version française
@@ -1357,7 +1357,7 @@ de Photoshop, à relire avec un vrai Photoshop français sous les yeux).
 - [x] Outil Compteur
 - [x] Placer le marqueur d'échelle…
 
-### Menu Calque — 168 commandes
+### Menu Calque — 169 commandes
 
 
 **Nouveau**
@@ -1553,6 +1553,8 @@ de Photoshop, à relire avec un vrai Photoshop français sous les yeux).
 - [x] Soustraire la forme du premier plan
 - [x] Réunir les formes au niveau du chevauchement
 - [x] Soustraire les formes au niveau du chevauchement
+
+- [x] Arrondir les angles…
 
 **Alignement**
 
@@ -2438,7 +2440,9 @@ de pixels et Aperçu de la forme gardés sans ligne de menu). Reste à porter, p
 - [x] PSD et PSB à calques réenregistrés sans modification (#24316). L'image fusionnée d'origine et sa compression
       restent intactes après annulation ou modification des métadonnées. Le rendu est recalculé en cas de changement
       de contenu ou de format, de données illisibles ou de budget mémoire insuffisant (copie limitée à 256 Mio).
-- [ ] Calques, documents et panneaux : Arrondir les angles… (#24374)
+- [x] Calque › Arrondir les angles… et action rapide de Propriétés (#24374). Le rayon de 1 à 10 000 px
+      (10 par défaut) s'applique en aperçu puis en un seul état aux formes tracées sélectionnées. Les extrémités
+      ouvertes, les points lisses et les formes dynamiques restent en place, les raccords suivent les courbes.
 - [ ] Texte : boutons Métriques proportionnelles, Kana et Italiques romains (#24393) ; menu du panneau Caractère (#24567) ;
       `type.togglePointParagraph` (#11645) ; alerte de police manquante au clic (#21057) ; OpenType selon la langue (#18314) ;
       orthographe pendant la saisie (#24352) ; aperçu de police au survol (#23441) ; listes à puces et numérotées (#17396) ;

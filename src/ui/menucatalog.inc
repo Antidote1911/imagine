@@ -431,6 +431,7 @@
 {"Calque/Combiner les formes", "Soustraire la forme du premier plan", "", "layer.combineShapes.subtractFrontShape", "Layer/Combine Shapes", "Subtract Front Shape"},
 {"Calque/Combiner les formes", "Réunir les formes au niveau du chevauchement", "", "layer.combineShapes.intersectShapeAreas", "Layer/Combine Shapes", "Unite Shapes at Overlap"},
 {"Calque/Combiner les formes", "Soustraire les formes au niveau du chevauchement", "", "layer.combineShapes.excludeOverlappingShapes", "Layer/Combine Shapes", "Subtract Shapes at Overlap"},
+{"Calque", "Arrondir les angles…", "", "shape.roundCorners", "Layer", "Round Corners…"},
 {"Calque", "---", "", "---", "Layer", "---"},
 {"Calque/Alignement", "Bords supérieurs", "", "layer.align.topEdges", "Layer/Align", "Top Edges"},
 {"Calque/Alignement", "Centres dans le sens vertical", "", "layer.align.verticalCenters", "Layer/Align", "Vertical Centers"},

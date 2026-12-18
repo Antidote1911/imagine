@@ -658,7 +658,8 @@ void PropertiesPanel::layerBody(QVBoxLayout* v)
                    {"layer.rasterize.smartObject", QT_TR_NOOP("Pixelliser l'objet dynamique")}};
     else if (l.shape)
         actions = {{"layer.rasterize.shape", QT_TR_NOOP("Pixelliser la forme")},
-                   {"layer.smartObjects.convertToSmartObject", QT_TR_NOOP("Convertir en objet dynamique")}};
+                   {"layer.smartObjects.convertToSmartObject", QT_TR_NOOP("Convertir en objet dynamique")},
+                   {"shape.roundCorners", QT_TR_NOOP("Arrondir les angles…")}};
     else if (l.group)
         actions = {{"layer.ungroupLayers", QT_TR_NOOP("Dissocier les calques")},
                    {"layer.smartObjects.convertToSmartObject", QT_TR_NOOP("Convertir en objet dynamique")}};
