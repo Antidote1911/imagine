@@ -276,7 +276,7 @@ void MainWindow::editSmartContents()
     addCanvas(child);
 }
 
-bool MainWindow::commitSmartContents(CanvasWidget* canvas)
+bool MainWindow::commitSmartContents(CanvasWidget* canvas, QString* failure)
 {
     Session* child = canvas->session();
     Session* parent = child->smartParent();
@@ -288,7 +288,7 @@ bool MainWindow::commitSmartContents(CanvasWidget* canvas)
         // Le document d'origine est fermé, ou l'objet n'y est plus : le contenu s'enregistre comme un fichier
         QMessageBox::information(this, tr("Imagine"), tr("L'objet dynamique d'origine n'existe plus : enregistrez ce contenu dans un fichier."));
         child->setSmartParent(nullptr, 0);
-        return saveAs(canvas);
+        return saveAs(canvas, failure);
     }
     child->markSaved({}); // le contenu reste sans fichier, mais n'est plus à enregistrer
     statusBar()->showMessage(tr("Objet dynamique mis à jour."), 6000);

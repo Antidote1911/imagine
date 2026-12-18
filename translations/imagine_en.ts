@@ -5994,8 +5994,8 @@ or drop a file in the window.</translation>
         <translation>New Snapshot…</translation>
     </message>
     <message>
-        <source>Créer un document à partir de l&apos;état actuel</source>
-        <translation>Create new document from current state</translation>
+        <source>Créer un document à partir d&apos;un état de l&apos;historique</source>
+        <translation>Create a document from a history state</translation>
     </message>
     <message>
         <source>Créer un instantané</source>
@@ -6004,6 +6004,26 @@ or drop a file in the window.</translation>
     <message>
         <source>Supprimer l&apos;état actuel</source>
         <translation>Delete current state</translation>
+    </message>
+    <message>
+        <source>Ouvrir une copie non enregistrée de l&apos;historique</source>
+        <translation>Open an unsaved copy from history</translation>
+    </message>
+    <message>
+        <source>%1. %2 (actuel)</source>
+        <translation>%1. %2 (current)</translation>
+    </message>
+    <message>
+        <source>%1. %2</source>
+        <translation>%1. %2</translation>
+    </message>
+    <message>
+        <source>État de l&apos;historique :</source>
+        <translation>History state:</translation>
+    </message>
+    <message>
+        <source>Ouvrir la copie</source>
+        <translation>Open Copy</translation>
     </message>
     <message>
         <source>Nouvel instantané</source>
@@ -9019,6 +9039,18 @@ or drop a file in the window.</translation>
         <translation>Export the mockup to a different file to preserve the editable original.</translation>
     </message>
     <message>
+        <source>Documents enregistrés : %1</source>
+        <translation>Documents saved: %1</translation>
+    </message>
+    <message>
+        <source>. « Tout enregistrer » ne figure pas dans l&apos;action en cours.</source>
+        <translation>. Save All is not recorded in the current action.</translation>
+    </message>
+    <message>
+        <source>Certains documents n&apos;ont pas été enregistrés</source>
+        <translation>Some documents were not saved</translation>
+    </message>
+    <message>
         <source>Recadrer l&apos;image avant de fermer ?</source>
         <translation>Crop the image before closing?</translation>
     </message>
@@ -9187,6 +9219,10 @@ or drop a file in the window.</translation>
     <message>
         <source>%1 : %2</source>
         <translation>%1: %2</translation>
+    </message>
+    <message>
+        <source>Documents enregistrés : %1. Non enregistrés : %2</source>
+        <translation>Documents saved: %1. Not saved: %2</translation>
     </message>
     <message>
         <source>chemin dangereux</source>

@@ -15,6 +15,7 @@
 {"Fichier", "Enregistrer", "Ctrl+S", "file.save", "File", "Save"},
 {"Fichier", "Enregistrer sous…", "Ctrl+Shift+S", "file.saveAs", "File", "Save As…"},
 {"Fichier", "Enregistrer une copie…", "Ctrl+Alt+S", "file.saveACopy", "File", "Save a Copy…"},
+{"Fichier", "Tout enregistrer", "", "file.saveAll", "File", "Save All"},
 {"Fichier", "Version précédente", "F12", "file.revert", "File", "Revert"},
 {"Fichier", "---", "", "---", "File", "---"},
 {"Fichier/Exportation", "Exportation rapide au format PNG", "", "file.export.quickExportAsPng", "File/Export", "Quick Export as PNG"},
@@ -850,3 +851,4 @@
 {"-Calque", "Sélectionner le dernier calque", "Alt+,", "layer.selectBottom", "-Layer", "Select Bottom Layer"},
 {"-Calque", "Ajouter le calque supérieur à la sélection", "Alt+Shift+]", "layer.addAboveToSelection", "-Layer", "Add Layer Above to Selection"},
 {"-Calque", "Ajouter le calque inférieur à la sélection", "Alt+Shift+[", "layer.addBelowToSelection", "-Layer", "Add Layer Below to Selection"},
+{"-Fenêtre", "Nouveau document à partir de l’historique", "", "history.newDocument", "-Window", "New Document from History"},

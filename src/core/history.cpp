@@ -1,6 +1,8 @@
 #include "history.h"
+#include "smartobject.h"
 
 #include <algorithm>
+#include <unordered_map>
 #include <utility>
 
 namespace img {
@@ -138,6 +140,47 @@ bool History::restoreSnapshot(int i, Document& doc) const
     if (i < 0 || i >= snapshotCount()) return false;
     apply(snapshots_[static_cast<size_t>(i)].state, doc);
     return true;
+}
+
+std::optional<Document> History::copyDocument(const Document& current, int i, bool snapshot) const
+{
+    if (i < 0 || i >= (snapshot ? snapshotCount() : count())) return std::nullopt;
+    Document copy = current; // garder aussi les données hors historique
+    if (snapshot) restoreSnapshot(i, copy);
+    else if (i != index_) apply(states_[static_cast<size_t>(i)], copy);
+
+    // De nouveaux identifiants, y compris dans les références aux calques (PhotoCraft reidentify_copied_layers).
+    std::unordered_map<uint64_t, uint64_t> ids;
+    for (int k = 0; k < copy.layerCount(); ++k) {
+        Layer& layer = copy.layer(k);
+        const uint64_t uid = newLayerUid();
+        ids.emplace(layer.uid, uid);
+        layer.uid = uid;
+    }
+    const auto remap = [&](uint64_t& id) {
+        if (const auto it = ids.find(id); it != ids.end()) id = it->second;
+    };
+    const auto remapComp = [&](LayerComp& comp) {
+        for (auto& state : comp.states) remap(state.layer);
+    };
+    for (auto& comp : copy.comps.list) remapComp(comp);
+    if (copy.comps.lastState) remapComp(*copy.comps.lastState);
+    for (auto& def : copy.variables.defs) remap(def.layer);
+    for (auto& slice : copy.slices) remap(slice.layerUid);
+    for (int k = 0; k < copy.layerCount(); ++k) {
+        Layer& layer = copy.layer(k);
+        if (!layer.smart || std::none_of(layer.smart->filters.begin(), layer.smart->filters.end(), [](const SmartFilter& f) { return f.mockup; })) continue;
+        auto smart = std::make_shared<SmartObject>(*layer.smart);
+        for (auto& filter : smart->filters) {
+            if (!filter.mockup) continue;
+            auto mockup = std::make_shared<Mockup>(*filter.mockup);
+            remap(mockup->base);
+            remap(mockup->depthLayer);
+            filter.mockup = std::move(mockup);
+        }
+        layer.smart = std::move(smart);
+    }
+    return copy;
 }
 
 const History::State* History::source() const

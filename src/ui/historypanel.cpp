@@ -15,6 +15,7 @@
 #include <QMenu>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QPushButton>
 #include <QSignalBlocker>
 #include <QStandardItemModel>
 #include <QToolButton>
@@ -82,13 +83,13 @@ HistoryPanel::HistoryPanel(QWidget* parent) : QWidget(parent)
     auto* foot = new QHBoxLayout;
     foot->setContentsMargins(6, 2, 6, 4);
     foot->addStretch();
-    newDocument_ = button("file-plus", tr("Créer un document à partir de l'état actuel"), "historyNewDocument");
+    newDocument_ = button("file-plus", tr("Créer un document à partir d'un état de l'historique"), "historyNewDocument");
     newSnapshot_ = button("camera", tr("Créer un instantané"), "historyNewSnapshot");
     delete_ = button("trash-2", tr("Supprimer l'état actuel"), "historyDelete");
     for (QToolButton* b : {newDocument_, newSnapshot_, delete_}) foot->addWidget(b);
     root->addLayout(foot);
     connect(newDocument_, &QToolButton::clicked, this, [this] {
-        if (session_) emit commandRequested(QStringLiteral("image.duplicate"));
+        if (session_) emit copyRequested(-1, false);
     });
     // Alt + clic ouvre la boîte « Nouvel instantané », comme un clic simple avec l'option de l'historique
     connect(newSnapshot_, &QToolButton::clicked, this, [this] { newSnapshotClicked(QApplication::keyboardModifiers() & Qt::AltModifier); });
@@ -187,23 +188,32 @@ void HistoryPanel::deleteClicked()
     session_->deleteHistoryFrom(session_->history().index());
 }
 
-void HistoryPanel::newDocumentFrom(int row)
+int HistoryPanel::chooseState(int initial)
 {
-    const int current = session_->history().index();
-    if (row >= 0 && isSnapshotRow(row)) {
-        // D'après l'instantané : le document y passe le temps de la copie, puis l'état ajouté part
-        if (!session_->selectSnapshot(indexOfRow(row))) return;
-        emit commandRequested(QStringLiteral("image.duplicate"));
-        if (session_) {
-            session_->undo();
-            session_->deleteHistoryFrom(current + 1);
-        }
-        return;
+    if (!session_) return -1;
+    const auto& h = session_->history();
+    QDialog dlg(this);
+    dlg.setWindowTitle(tr("Ouvrir une copie non enregistrée de l'historique"));
+    auto* form = new QFormLayout(&dlg);
+    auto* state = new QComboBox;
+    state->setObjectName(QStringLiteral("historyState"));
+    for (int i = 0; i < h.count(); ++i) {
+        const QString label = i == h.index() ? tr("%1. %2 (actuel)") : tr("%1. %2");
+        state->addItem(label.arg(i + 1).arg(QString::fromStdString(h.label(i))), QVariant::fromValue(h.stateId(i)));
     }
-    // Un document d'après l'état cliqué, sans changer l'état du document
-    if (row >= 0) session_->jumpTo(indexOfRow(row));
-    emit commandRequested(QStringLiteral("image.duplicate"));
-    if (session_ && row >= 0) session_->jumpTo(current);
+    state->setCurrentIndex(initial < 0 ? h.index() : initial);
+    form->addRow(tr("État de l'historique :"), state);
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+    buttons->button(QDialogButtonBox::Ok)->setText(tr("Ouvrir la copie"));
+    form->addRow(buttons);
+    connect(buttons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+    // Un changement de l'historique pendant la boîte peut avoir remplacé la ligne proposée.
+    const QPointer<Session> source = session_;
+    connect(source, &Session::historyChanged, &dlg, &QDialog::reject);
+    if (dlg.exec() != QDialog::Accepted || !source || source != session_) return -1;
+    const int i = state->currentIndex();
+    return i >= 0 && i < h.count() && h.stateId(i) == state->currentData().toULongLong() ? i : -1;
 }
 
 bool HistoryPanel::newSnapshotDialog()
@@ -276,7 +286,7 @@ void HistoryPanel::fillPanelMenu(QMenu& menu)
         // Un instantané choisi part ; sinon l'état actuel
         menu.addAction(tr("Supprimer"), this, [this] { deleteClicked(); })->setEnabled(selectedSnapshot() >= 0 || h.index() > 0);
         menu.addAction(tr("Effacer l'historique"), this, [this] { session_->purgeHistory(true); })->setEnabled(h.count() > 1);
-        menu.addAction(tr("Nouveau document"), this, [this] { emit commandRequested(QStringLiteral("image.duplicate")); });
+        menu.addAction(tr("Nouveau document"), this, [this] { emit copyRequested(-1, false); });
         menu.addSeparator();
     }
     menu.addAction(tr("Options d'historique…"), this, [this] { historyOptionsDialog(); });
@@ -289,7 +299,7 @@ void HistoryPanel::fillMenu(QMenu& menu, int row)
     menu.addAction(tr("Avancer d'un pas"), this, [this] { session_->redo(); })->setEnabled(h.canRedo());
     menu.addAction(tr("Reculer d'un pas"), this, [this] { session_->undo(); })->setEnabled(h.index() > 0);
     menu.addSeparator();
-    menu.addAction(tr("Nouveau document"), this, [this, row] { newDocumentFrom(row); });
+    menu.addAction(tr("Nouveau document"), this, [this, row, snapshot] { emit copyRequested(indexOfRow(row), snapshot); });
     menu.addAction(tr("Nouvel instantané…"), this, [this] { newSnapshotDialog(); });
     // Sur un instantané : il part ; sur un état : lui et ceux qui le suivent (jamais le plus ancien)
     const int index = indexOfRow(row);

@@ -127,10 +127,10 @@ public:
     void convertToMockup();
     bool mockupSettings(int layer, int index);
     // Enregistrer une maquette hors du format d'Imagine par-dessus le fichier du document : refusé, avec le message
-    bool refuseMockupExport(const Session* s, const QString& path);
+    bool refuseMockupExport(const Session* s, const QString& path, QString* failure = nullptr);
     void newSmartObjectViaCopy();
     void editSmartContents();
-    bool commitSmartContents(CanvasWidget* canvas);
+    bool commitSmartContents(CanvasWidget* canvas, QString* failure = nullptr);
     void replaceSmartContents(const QString& path = {});
     void exportSmartContents(const QString& path = {});
     void convertSmartToLayers();
@@ -350,8 +350,11 @@ private:
 
     void newDialog();
     void openDialog();
-    bool save(CanvasWidget* canvas);
-    bool saveAs(CanvasWidget* canvas);
+    bool save(CanvasWidget* canvas, QString* failure = nullptr);
+    bool saveAs(CanvasWidget* canvas, QString* failure = nullptr);
+    void saveAll();
+    void updateSaveAll();
+    bool savingAll_ = false;
     bool saveACopy(CanvasWidget* canvas);
 // Image › Variables et ensembles de données (variablesdialogs.h)
     img::ImageLoader dataSetLoader(Session* s); // les images de remplacement, relatives au dossier du document
@@ -642,6 +645,7 @@ private:
     void fadeDialog();     // Edition › Atténuer…
     void strokeDialog();   // Edition › Contour…
     void duplicateImage();
+    void newHistoryDocument(int index, bool snapshot);
     void duplicateLayerDialog(); // Calque › Dupliquer le calque… // Image › Dupliquer…
     void layersToFiles();  // Fichier › Exportation › Calques vers fichiers…
     void applyImageDialog(); // Image › Appliquer une image…

@@ -1,6 +1,6 @@
 // Panneau « Historique » : les instantanés du document (le premier est le document tel qu'ouvert), puis ses états ; un
 // clic y revient. La colonne de gauche montre la source de la Forme d'historique ; un clic dans cette colonne la choisit.
-// En bas : nouveau document d'après l'état actuel, nouvel instantané, supprimer (règles de PhotoCraft).
+// En bas : nouveau document d'après un état, nouvel instantané, supprimer (règles de PhotoCraft).
 #pragma once
 
 #include <QPointer>
@@ -30,9 +30,10 @@ public:
     // Boîtes « Nouvel instantané » (Nom, De :) et « Options d'historique » ; faux si annulées
     bool newSnapshotDialog();
     bool historyOptionsDialog();
+    int chooseState(int initial); // état à copier, −1 en cas d'annulation
 
 signals:
-    void commandRequested(const QString& id); // une commande de la fenêtre (Nouveau document, Effacer l'historique)
+    void copyRequested(int index, bool snapshot); // −1 : proposer l'état actuel
 
 private:
     void fillMenu(QMenu& menu, int row);
@@ -41,7 +42,6 @@ private:
     void setSourceAt(int row);
     void newSnapshotClicked(bool alt);
     void deleteClicked();
-    void newDocumentFrom(int row);
     bool isSnapshotRow(int row) const;
     int indexOfRow(int row) const; // rang de l'instantané ou de l'état de la ligne
     bool eventFilter(QObject* watched, QEvent* event) override;

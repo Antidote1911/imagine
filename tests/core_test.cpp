@@ -1509,6 +1509,28 @@ static void testHistorySnapshots()
         h.undo(d);
     };
     {
+        // Une copie d'un état rétablissable a ses propres identifiants, sans avancer le document source (#19942).
+        Document d(8, 8);
+        History h;
+        steppedBack(d, h);
+        h.redo(d);
+        const auto uid = d.layer(2).uid;
+        d.variables.defs.push_back({"visible", uid, VarKind::Visibility});
+        d.slices.emplace_back().layerUid = uid;
+        newLayerComp(d, "Aspect", "", true, true, true);
+        paintRed(d, 2);
+        h.amend(d);
+        h.undo(d);
+        auto copy = h.copyDocument(d, 2);
+        CHECK(copy && copy->layerCount() == 3 && copy->layer(2).uid != uid);
+        CHECK(copy->variables.defs[0].layer == copy->layer(2).uid && copy->slices[0].layerUid == copy->layer(2).uid);
+        CHECK(copy->comps.list[0].state(copy->layer(2).uid));
+        copy->layer(2).pixels.fillRect({0, 0, 8, 8}, {0, 0, 255, 255});
+        CHECK(h.index() == 1 && h.count() == 3 && h.canRedo() && d.layerCount() == 2);
+        CHECK(h.copyDocument(d, 0, true)->layerCount() == 1 && !h.copyDocument(d, 3) && !h.copyDocument(d, -1, true));
+        CHECK(h.redo(d) && d.layer(2).uid == uid && d.layer(2).pixels.pixel(0, 0).r == 255);
+    }
+    {
         // #12845 : la source par défaut est l'instantané d'ouverture, nommé d'après le document
         Document d(8, 8);
         d.addLayer("Arrière-plan");
