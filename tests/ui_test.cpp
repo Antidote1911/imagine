@@ -7517,6 +7517,144 @@ private slots:
 
     // Le premier appui sur une ligne inactive doit pouvoir démarrer le glisser, même si les signaux
     // de sélection sont traités avant le premier mouvement. Le dépôt seul ne vérifie pas cette séquence.
+    void maskTrashTarget()
+    {
+        for (const bool group : {false, true}) {
+            img::Document doc(16, 16);
+            doc.addLayer("Fond");
+            if (group) doc.addGroup("Dossier");
+            doc.addLayer("Rouge");
+            doc.layer(1).pixels.fillRect(doc.bounds(), {255, 0, 0, 255});
+            const int owner = group ? 2 : 1;
+            doc.setActive(owner);
+            const auto uid = doc.layer(owner).uid, child = doc.layer(1).uid;
+            Session session(std::move(doc), QStringLiteral("Nouveau"));
+            LayersPanel panel;
+            panel.setSession(&session);
+            panel.resize(420, 480);
+            panel.show();
+            QVERIFY(QTest::qWaitForWindowExposed(&panel));
+            const auto& d = session.doc();
+            auto* list = panel.findChild<QListWidget*>();
+            auto* trash = panel.findChild<QToolButton*>(QStringLiteral("deleteLayerButton"));
+            QVERIFY(trash);
+            QVERIFY(session.addMask(Session::MaskKind::HideAll));
+            if (group) session.setMaskLinked(false);
+            QApplication::processEvents();
+            const auto row = list->visualItemRect(list->item(0));
+            const auto selectMask = [&] {
+                QTest::mouseClick(list->viewport(), Qt::LeftButton, {}, QPoint(58, row.center().y()));
+                QTRY_VERIFY(!session.editingMask());
+                QTest::mouseClick(list->viewport(), Qt::LeftButton, {}, QPoint(108, row.center().y()));
+                QTRY_VERIFY(session.editingMask());
+            };
+            selectMask();
+            const auto verify = [&] {
+                QCOMPARE(d.layerCount(), owner + 1);
+                QCOMPARE(d.activeOrNone(), owner);
+                QCOMPARE(d.layer(owner).uid, uid);
+                QCOMPARE(d.layer(1).uid, child);
+                QCOMPARE(d.parentOf(1), group ? 2 : -1);
+                QCOMPARE(d.layer(1).pixelAt(0, 0).r, uint8_t(255));
+                QVERIFY(!session.hasMask() && !session.editingMask());
+                QCOMPARE(d.maskView, 0);
+            };
+            session.setMaskView(1);
+            QApplication::processEvents();
+            const int steps = session.history().index();
+            trash->click();
+            verify();
+            QCOMPARE(session.history().index(), steps + 1);
+            session.undo();
+            QVERIFY(session.hasMask());
+            QCOMPARE(d.activeLayer()->mask->linked, !group);
+            QApplication::processEvents();
+            selectMask();
+            QTRY_COMPARE(trash->toolTip(), QStringLiteral("Supprimer le masque de fusion"));
+            QTest::keyClick(list, Qt::Key_Delete);
+            verify();
+            session.undo();
+            QVERIFY(session.hasMask());
+            session.redo();
+            verify();
+            if (!group) {
+                // Une fois le masque retiré, un autre clic ne doit pas effacer le calque par surprise.
+                bool asked = false;
+                QTimer::singleShot(0, &panel, [&] {
+                    if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
+                        asked = box->objectName() == QStringLiteral("layerTrashPrompt");
+                        box->reject();
+                    }
+                });
+                trash->click();
+                QVERIFY(asked);
+                verify();
+            }
+        }
+    }
+
+    void maskTrashDrop()
+    {
+        for (const bool group : {false, true}) {
+            MainWindow w;
+            w.resize(1200, 800);
+            w.show();
+            QVERIFY(QTest::qWaitForWindowExposed(&w));
+            auto* s = w.newDocument(16, 16, true)->session();
+            auto* panel = w.findChild<LayersPanel*>();
+            if (group) s->newGroup(QStringLiteral("Dossier"));
+            s->addLayer();
+            QVERIFY(s->fill({255, 0, 0, 255}, {}, QStringLiteral("Rouge")));
+            const int owner = group ? 2 : 1;
+            s->setActiveLayer(owner);
+            QVERIFY(s->addMask(Session::MaskKind::HideAll));
+            const auto& d = s->doc();
+            const auto uid = d.layer(owner).uid, child = d.layer(1).uid;
+            const int steps = s->history().index();
+            QTRY_COMPARE(w.command(QStringLiteral("layer.layerMask.apply"))->isEnabled(), !group);
+            const auto drop = [&](const QString& choice) {
+                bool asked = false, applyEnabled = false;
+                QTimer::singleShot(0, panel, [&] {
+                    auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+                    if (!box) return;
+                    asked = box->objectName() == QStringLiteral("maskTrashPrompt");
+                    QAbstractButton* chosen = nullptr;
+                    for (auto* b : box->buttons()) {
+                        if (b->text() == QStringLiteral("Appliquer")) applyEnabled = b->isEnabled();
+                        if (b->text() == choice) chosen = b;
+                    }
+                    if (chosen && chosen->isEnabled()) chosen->click();
+                    else box->reject();
+                });
+                panel->droppedMaskOnTrash(false);
+                QVERIFY(asked);
+                QCOMPARE(applyEnabled, !group);
+            };
+            drop({}); // Annuler ne modifie ni le masque ni l’historique.
+            QVERIFY(s->hasMask());
+            QCOMPARE(s->history().index(), steps);
+            drop(QStringLiteral("Supprimer"));
+            QVERIFY(!s->hasMask());
+            QCOMPARE(d.layer(1).pixelAt(0, 0).a, uint8_t(255));
+            QCOMPARE(s->history().index(), steps + 1);
+            s->undo();
+            QVERIFY(s->hasMask());
+            if (!group) {
+                drop(QStringLiteral("Appliquer"));
+                QVERIFY(!s->hasMask());
+                QCOMPARE(d.layer(1).pixelAt(0, 0).a, uint8_t(0));
+                s->undo();
+            }
+            panel->droppedMaskOnTrash(true); // Alt : supprimer directement, sans appliquer
+            QVERIFY(!s->hasMask());
+            QCOMPARE(d.layerCount(), owner + 1);
+            QCOMPARE(d.layer(owner).uid, uid);
+            QCOMPARE(d.layer(1).uid, child);
+            QCOMPARE(d.layer(1).pixelAt(0, 0).a, uint8_t(255));
+            QCOMPARE(d.parentOf(1), group ? 2 : -1);
+        }
+    }
+
     void dragInactiveLayerIntoGroup()
     {
         img::Document doc(120, 80);

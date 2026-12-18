@@ -97,6 +97,7 @@ public:
 
     // Suite du dépôt d'un calque sur « Créer un calque », « Créer un groupe » ou « Supprimer le calque »
     void droppedOnButton(int row, const QString& button, bool alt);
+    void droppedMaskOnTrash(bool alt);
     bool dropLayers(int row, QPoint pos, bool copy); // dans la liste, y compris à la même place avec un autre retrait
 
 protected:
@@ -129,6 +130,7 @@ private:
     DropTarget dropTarget(QPoint pos) const;
     void dropped(int start, int toRow);     // une ligne glissée ailleurs dans la liste
     void clicked(int row, Click what);
+    void deleteTarget();
 
     QPointer<Session> session_;
     QMenu* menu_ = nullptr; // menu des couleurs ouvert

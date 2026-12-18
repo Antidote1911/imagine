@@ -146,6 +146,11 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 
 - Masques de fusion : tout faire apparaître ou masquer, d'après la sélection ou la transparence, appliquer,
   supprimer, activer, lier ; ils se peignent au pinceau, à la gomme, au pot de peinture, au dégradé et par Remplir
+- Dans le panneau Calques, cliquez sur la vignette du masque puis sur la corbeille ou appuyez sur Suppr
+  dans la liste sans sélection de pixels. Seul le masque disparaît, le calque ou le groupe garde son contenu.
+  Glissez la vignette du masque sur la corbeille pour choisir entre Supprimer et Appliquer. Appliquer est
+  réservé aux calques de pixels. Alt pendant le dépôt supprime le masque directement, sans modifier les pixels.
+  Un clic sur la corbeille avec le calque lui-même ciblé demande confirmation.
 - Affichage du masque de fusion : Alt + clic sur sa vignette le montre seul, `\` en surimpression rouge ; « Options du
   masque de fusion… » règle la couleur et l'opacité de la surimpression
 - Masques vectoriels, sur les calques et les groupes : Calque › Masque vectoriel (Tout faire apparaître, Tout masquer, Tracé sélectionné, Supprimer, Activer, Lier) et Calque › Pixellisation › Forme, Fond et Masque vectoriel

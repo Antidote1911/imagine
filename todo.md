@@ -2442,6 +2442,10 @@ de pixels et Aperçu de la forme gardés sans ligne de menu). Reste à porter, p
 - [x] Sortie d’un groupe par glisser, même si seul le retrait change. Le trait de dépôt suit le niveau visé
       sous le dernier enfant, y compris dans les groupes imbriqués. Le vide en bas vise la racine en respectant
       l’Arrière-plan. Vérifié sur X11 et Wayland, avec un et plusieurs calques.
+- [x] Corbeille du panneau Calques. Un masque de fusion ciblé est supprimé seul sur un calque ou un groupe,
+      sans toucher aux enfants, même avec un masque délié. Suppr dans la liste suit la cible. Glisser la vignette
+      du masque propose de le supprimer ou de l’appliquer sur un calque de pixels. Alt le supprime directement
+      (#3113, #3119, #19602). Un clic sur la corbeille avec les pixels ciblés demande confirmation.
 - [x] Historique › Nouveau document ouvre une copie indépendante à l'état choisi sans déplacer l'historique
       de l'original (#19942). Fichier › Tout enregistrer traite une fois chaque document modifié, rétablit l'onglet
       actif et signale les documents restés à enregistrer, y compris les copies aplaties (#20857).

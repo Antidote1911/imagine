@@ -2,6 +2,7 @@
 #include "layerspanel.h"
 
 #include "core/smartobject.h"
+#include "core/layermask.h"
 #include "adjusticon.h"
 
 #include "blendcombo.h"
@@ -14,7 +15,12 @@
 
 #include "core/effects.h"
 
+#include <QApplication>
 #include <QBoxLayout>
+#include <QDrag>
+#include <QKeyEvent>
+#include <QMessageBox>
+#include <QPushButton>
 #include <QComboBox>
 #include <QGuiApplication>
 #include <QMimeData>
@@ -40,6 +46,7 @@
 
 namespace {
 
+constexpr auto kMaskMime = "application/x-imagine-layer-mask";
 constexpr int kLayerUidRole = Qt::UserRole;
 constexpr int kVisibleRole = Qt::UserRole + 1;
 constexpr int kMaskRole = Qt::UserRole + 2;      // vignette du masque (QPixmap), absente sans masque
@@ -751,18 +758,65 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
         QString emptyMessage;
         LayersPanel* panel = nullptr;
         QPersistentModelIndex pressedSelection;
+        int layerThumb = -1;
     protected:
+        QPersistentModelIndex maskPress_;
+        QPoint maskOrigin_;
+        bool maskAlone_ = false;
+        void keyPressEvent(QKeyEvent* event) override
+        {
+            if ((event->key() == Qt::Key_Delete || event->key() == Qt::Key_Backspace) && !event->modifiers() &&
+                panel->session_ && panel->session_->editingMask() && !panel->session_->doc().hasSelection()) {
+                panel->deleteTarget();
+                event->accept();
+                return;
+            }
+            QListWidget::keyPressEvent(event);
+        }
         void mousePressEvent(QMouseEvent* event) override
         {
             // Sur un autre membre de la sélection, seul un clic terminé doit écarter ses voisins.
             // Le glisser peut partir de n’importe lequel des calques sélectionnés.
             const QModelIndex at = indexAt(event->position().toPoint());
             const bool plain = event->button() == Qt::LeftButton && !(event->modifiers() & (Qt::ControlModifier | Qt::ShiftModifier));
+            maskPress_ = QModelIndex();
+            if (plain && at.isValid() && LayerDelegate::menuPartAt(visualRect(at), at, event->position().toPoint()) == MenuPart::Mask) {
+                // Le masque a son propre glisser. Il ne doit jamais emporter la ligne de son propriétaire.
+                pressedSelection = QModelIndex();
+                maskPress_ = at;
+                maskOrigin_ = event->position().toPoint();
+                maskAlone_ = event->modifiers() & Qt::AltModifier;
+                if (!maskAlone_) panel->clicked(at.row(), Click::MaskThumb);
+                return;
+            }
             pressedSelection = plain && at.data(kSelectedRole).toBool() && at.data(kEffectRole).toInt() == -1 ? at : QModelIndex();
+            layerThumb = -1;
             QListWidget::mousePressEvent(event);
+            // La sélection vient de changer. Terminer le clic avant un éventuel appui sur le masque.
+            if (layerThumb >= 0) panel->clicked(layerThumb, Click::LayerThumb);
+        }
+        void mouseMoveEvent(QMouseEvent* event) override
+        {
+            if (!maskPress_.isValid() || !(event->buttons() & Qt::LeftButton)) return QListWidget::mouseMoveEvent(event);
+            if ((event->position().toPoint() - maskOrigin_).manhattanLength() < QApplication::startDragDistance()) return;
+            const QModelIndex source = maskPress_;
+            maskPress_ = QModelIndex();
+            if (maskAlone_) panel->clicked(source.row(), Click::MaskThumb);
+            auto* drag = new QDrag(this);
+            auto* data = new QMimeData;
+            data->setData(QLatin1String(kMaskMime), QByteArray::number(source.data(kLayerUidRole).toULongLong()));
+            drag->setMimeData(data);
+            drag->setPixmap(source.data(kMaskRole).value<QPixmap>());
+            drag->setHotSpot(drag->pixmap().rect().center());
+            drag->exec(Qt::CopyAction);
         }
         void mouseReleaseEvent(QMouseEvent* event) override
         {
+            if (maskPress_.isValid() && event->button() == Qt::LeftButton) {
+                if (maskAlone_ && maskPress_ == indexAt(event->position().toPoint())) panel->clicked(maskPress_.row(), Click::MaskAlone);
+                maskPress_ = QModelIndex();
+                return;
+            }
             QListWidget::mouseReleaseEvent(event);
             pressedSelection = QModelIndex();
         }
@@ -792,7 +846,8 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
         void dragMoveEvent(QDragMoveEvent* event) override
         {
             QListWidget::dragMoveEvent(event); // notamment le défilement automatique
-            mark_ = event->source() == this ? panel->dropTarget(event->position().toPoint()).mark : QRect();
+            const bool layers = event->source() == this && event->mimeData()->hasFormat(QLatin1String(LayersPanel::kLayersMime));
+            mark_ = layers ? panel->dropTarget(event->position().toPoint()).mark : QRect();
             if (!mark_.isEmpty()) event->accept();
             viewport()->update();
         }
@@ -806,7 +861,7 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
         {
             mark_ = {};
             viewport()->update();
-            if (event->source() == this) {
+            if (event->source() == this && event->mimeData()->hasFormat(QLatin1String(LayersPanel::kLayersMime))) {
                 panel->dropLayers(currentRow(), event->position().toPoint(), event->modifiers() & Qt::AltModifier);
                 QDragLeaveEvent leave;
                 QListWidget::dragLeaveEvent(&leave);
@@ -832,8 +887,9 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
     layers->emptyMessage = tr("Aucun calque ne correspond au filtre.");
     list_ = layers;
     // Les actions des vignettes passent après le changement de calque actif que le clic provoque
-    list_->setItemDelegate(new LayerDelegate(list_, [this](int row, Click what) {
-        QTimer::singleShot(0, this, [this, row, what] { clicked(row, what); });
+    list_->setItemDelegate(new LayerDelegate(list_, [this, layers](int row, Click what) {
+        if (what == Click::LayerThumb) layers->layerThumb = row;
+        else QTimer::singleShot(0, this, [this, row, what] { clicked(row, what); });
     }));
     list_->setEditTriggers(QAbstractItemView::DoubleClicked);
     list_->setDragDropMode(QAbstractItemView::InternalMove);
@@ -935,16 +991,7 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
     connect(addGroup, &QToolButton::clicked, this, [this] {
         if (session_) session_->newGroup(session_->nextGroupName());
     });
-    connect(remove, &QToolButton::clicked, this, [this] {
-        if (!session_) return;
-        bool withContent = true;
-        if (session_->activeIsGroup() && session_->doc().selectedLayers().size() == 1) {
-            const auto answer = askDeleteGroup(this);
-            if (!answer) return;
-            withContent = *answer;
-        }
-        session_->removeLayer(withContent);
-    });
+    connect(remove, &QToolButton::clicked, this, &LayersPanel::deleteTarget);
     connect(list_, &QListWidget::currentRowChanged, this, [this, layers](int row) {
         if (!session_ || row < 0) return;
         const int i = layerIndexOfRow(row);
@@ -1220,6 +1267,19 @@ bool LayersPanel::eventFilter(QObject* watched, QEvent* event)
     if (t != QEvent::DragEnter && t != QEvent::DragMove && t != QEvent::Drop) return QWidget::eventFilter(watched, event);
     auto* drop = static_cast<QDropEvent*>(event);
     if (drop->source() != list_ || !session_) return false;
+    if (drop->mimeData()->hasFormat(QLatin1String(kMaskMime))) {
+        if (watched->objectName() != QLatin1String("deleteLayerButton")) return false;
+        drop->acceptProposedAction();
+        if (t == QEvent::Drop) {
+            const auto uid = drop->mimeData()->data(QLatin1String(kMaskMime)).toULongLong();
+            const bool alt = drop->modifiers() & Qt::AltModifier;
+            QTimer::singleShot(0, this, [this, owner = session_, uid, alt] {
+                if (owner && owner == session_ && owner->hasMask() && owner->doc().activeLayer()->uid == uid) droppedMaskOnTrash(alt);
+            });
+        }
+        return true;
+    }
+    if (!drop->mimeData()->hasFormat(QLatin1String(kLayersMime))) return false;
     drop->setDropAction(Qt::CopyAction); // la ligne reste dans la liste
     drop->accept();
     if (t != QEvent::Drop) return true;
@@ -1228,6 +1288,66 @@ bool LayersPanel::eventFilter(QObject* watched, QEvent* event)
     const QString name = watched->objectName();
     QTimer::singleShot(0, this, [this, row, alt, name] { droppedOnButton(row, name, alt); });
     return true;
+}
+
+// Un clic sur la corbeille agit sur la vignette ciblée. Le dépôt d’une ligne, lui, vise la ligne.
+void LayersPanel::deleteTarget()
+{
+    if (!session_) return;
+    if (session_->editingFilterMask()) {
+        session_->editSmartFilters(session_->doc().active(), tr("Supprimer le masque filtrant"), [](img::SmartObject& sm) { sm.filterMask.reset(); });
+        return;
+    }
+    if (session_->editingMask()) {
+        session_->deleteMask();
+        return;
+    }
+    const auto owner = session_;
+    const auto* layer = owner->doc().activeLayer();
+    if (!layer) return;
+    const auto uid = layer->uid;
+    const auto selection = owner->doc().selectedLayers();
+    bool withContent = true;
+    if (layer->group && selection.size() == 1) {
+        const auto answer = askDeleteGroup(this);
+        if (!answer) return;
+        withContent = *answer;
+    } else if (!(QGuiApplication::keyboardModifiers() & Qt::AltModifier)) {
+        const QString question = selection.size() > 1 ? tr("Supprimer les calques sélectionnés ?")
+                                                      : tr("Supprimer le calque « %1 » ?").arg(QString::fromStdString(layer->name));
+        QMessageBox box(QMessageBox::Question, tr("Calques"), question, QMessageBox::NoButton, this);
+        box.setTextFormat(Qt::PlainText);
+        box.setObjectName(QStringLiteral("layerTrashPrompt"));
+        auto* remove = box.addButton(tr("Supprimer"), QMessageBox::DestructiveRole);
+        box.setDefaultButton(box.addButton(tr("Annuler"), QMessageBox::RejectRole));
+        box.exec();
+        if (box.clickedButton() != remove) return;
+    }
+    if (owner && owner == session_ && owner->doc().activeLayer() && owner->doc().activeLayer()->uid == uid && owner->doc().selectedLayers() == selection)
+        owner->removeLayer(withContent);
+}
+
+void LayersPanel::droppedMaskOnTrash(bool alt)
+{
+    if (!session_ || !session_->hasMask()) return;
+    if (alt) return session_->deleteMask();
+    const auto owner = session_;
+    const auto uid = owner->doc().activeLayer()->uid;
+    const bool canApply = img::canApplyLayerMask(*owner->doc().activeLayer());
+    QMessageBox box(QMessageBox::Question, tr("Masque de fusion"),
+                    canApply ? tr("Appliquer le masque aux pixels du calque ou le supprimer sans modifier les pixels ?")
+                             : tr("Supprimer le masque de fusion ?"),
+                    QMessageBox::NoButton, this);
+    box.setObjectName(QStringLiteral("maskTrashPrompt"));
+    auto* apply = box.addButton(tr("Appliquer"), QMessageBox::AcceptRole);
+    apply->setEnabled(canApply);
+    auto* remove = box.addButton(tr("Supprimer"), QMessageBox::DestructiveRole);
+    box.addButton(tr("Annuler"), QMessageBox::RejectRole);
+    box.setDefaultButton(remove);
+    box.exec();
+    if (!owner || owner != session_ || !owner->hasMask() || owner->doc().activeLayer()->uid != uid) return;
+    if (box.clickedButton() == remove) owner->deleteMask();
+    else if (box.clickedButton() == apply && canApply) owner->applyMask();
 }
 
 void LayersPanel::droppedOnButton(int row, const QString& button, bool alt)
@@ -1509,7 +1629,7 @@ void LayersPanel::rebuild()
         if (l.vmask && !l.shape) item->setData(kVMaskRole, vectorMaskThumbnail(*l.vmask, doc.width(), doc.height()));
         if (l.mask) {
             item->setData(kMaskRole, maskThumbnail(*l.mask, doc.width(), doc.height()));
-            const bool target = i == doc.activeOrNone() && session_->editingMask();
+            const bool target = i == doc.activeOrNone() && session_->editingMask() && !session_->editingFilterMask();
             item->setData(kMaskStateRole, (l.mask->enabled ? 1 : 0) | (l.mask->linked ? 2 : 0) | (target ? 4 : 0));
         }
         if (filtered && listOpen) { // « Filtres dynamiques » (masque filtrant), puis les filtres, le dernier en haut
@@ -1557,7 +1677,14 @@ void LayersPanel::rebuild()
     fx_->setEnabled(doc.hasActive() && session_->canStyle(doc.active()));
     // Sans calque sélectionné, ni masque à ajouter ni calque à supprimer
     addMask_->setEnabled(doc.hasActive());
-    if (auto* remove = footer_->findChild<QToolButton*>(QStringLiteral("deleteLayerButton"))) remove->setEnabled(doc.hasActive());
+    if (auto* remove = footer_->findChild<QToolButton*>(QStringLiteral("deleteLayerButton"))) {
+        remove->setEnabled(doc.hasActive());
+        const QString label = session_->editingFilterMask() ? tr("Supprimer le masque filtrant")
+                              : session_->editingMask() ? tr("Supprimer le masque de fusion")
+                              : session_->activeIsGroup() ? tr("Supprimer le groupe") : tr("Supprimer le calque");
+        remove->setToolTip(label);
+        remove->setAccessibleName(label);
+    }
     link_->setEnabled(session_->canLinkLayers());
     if (const img::Layer* a = doc.activeLayer()) {
         setPassThroughOffered(blend_, a->group);

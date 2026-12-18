@@ -5315,6 +5315,7 @@ void Session::deleteMask()
     layer->mask.reset();
     img::keepPatternTiles(*layer, anchor, doc_.bounds());
     editingMask_ = false;
+    doc_.maskView = 0;
     emit layersChanged();
     emit pixelsChanged(docRect());
     commit(tr("Supprimer le masque de fusion"));
@@ -5394,9 +5395,10 @@ bool Session::layerVia(bool cut, img::Rgba8 background)
 void Session::applyMask()
 {
     img::Layer* layer = doc_.activeLayer();
-    if (!layer || !layer->mask) return;
+    if (!layer || !img::canApplyLayerMask(*layer)) return;
     img::applyLayerMask(*layer, doc_.bounds());
     editingMask_ = false;
+    doc_.maskView = 0;
     emit layersChanged();
     emit pixelsChanged(docRect());
     commit(tr("Appliquer le masque de fusion"));

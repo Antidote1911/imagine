@@ -10783,7 +10783,8 @@ void MainWindow::updateActions()
             d && img::withoutArtboardGuides(*d, img::artboardOf(*d, d->active())).size() != d->guides.size());
     }
     commands_[QStringLiteral("layer.new.backgroundFromLayer")]->setEnabled(s && !s->doc().hasBackground() && layer && !layer->group);
-    for (const char* id : {"layer.layerMask.delete", "layer.layerMask.apply", "layer.layerMask.enabled", "layer.layerMask.linked"})
+    commands_[QStringLiteral("layer.layerMask.apply")]->setEnabled(mask && img::canApplyLayerMask(*layer));
+    for (const char* id : {"layer.layerMask.delete", "layer.layerMask.enabled", "layer.layerMask.linked"})
         commands_[QLatin1String(id)]->setEnabled(mask);
     commands_[QStringLiteral("layer.layerMask.enabled")]->setText(mask && layer->mask->enabled ? tr("Désactiver le masque de fusion")
                                                                                                  : tr("Activer le masque de fusion"));
@@ -11893,7 +11894,7 @@ std::vector<MainWindow::ContextItem> MainWindow::layerContextItems(int i, int pa
         cmd("layer.layerMask.enabled");
         sep();
         cmd("layer.layerMask.delete", tr("Supprimer le masque de fusion"));
-        v.push_back({QStringLiteral("layer.layerMask.apply"), tr("Appliquer le masque de fusion"), {}, !l.group});
+        v.push_back({QStringLiteral("layer.layerMask.apply"), tr("Appliquer le masque de fusion"), {}, img::canApplyLayerMask(l)});
         sep();
         own(tr("Ajouter le masque à la sélection"), [s, i] { s->selectFromLayer(i, true, img::Mask::Op::Add); });
         own(tr("Soustraire le masque de la sélection"), [s, i] { s->selectFromLayer(i, true, img::Mask::Op::Subtract); });
