@@ -191,32 +191,6 @@ void replaceTextFamily(img::CharStyle& style, const std::string& family)
     style.style = QFontDatabase::styles(QString::fromStdString(family)).contains(QStringLiteral("Regular")) ? "Regular" : "";
 }
 
-bool fontHasFeature(const img::CharStyle& s, const char* tag)
-{
-    // Une lecture par police et par fonction (le menu Texte la demande à chaque mise à jour)
-    static std::map<std::tuple<std::string, std::string, std::string>, bool> known;
-    const auto key = std::tuple{s.family, s.style, std::string(tag, 4)};
-    if (const auto it = known.find(key); it != known.end()) return it->second;
-    bool& found = known[key];
-    const QRawFont raw = QRawFont::fromFont(textFont(s, img::TextContent::AntiAlias::Smooth, false));
-    if (!raw.isValid()) return found = false;
-    const auto u16 = [](const QByteArray& b, qsizetype at) {
-        return at + 2 <= b.size() ? static_cast<int>(static_cast<uint8_t>(b[at]) << 8 | static_cast<uint8_t>(b[at + 1])) : -1;
-    };
-    // En-tête : version (4 octets), listes des écritures puis des fonctions ; une fonction : son étiquette et sa place
-    for (const char* table : {"GSUB", "GPOS"}) {
-        const QByteArray b = raw.fontTable(table);
-        const int list = u16(b, 6);
-        const int count = list > 0 ? u16(b, list) : -1;
-        for (int i = 0; i < count; ++i) {
-            const qsizetype at = list + 2 + static_cast<qsizetype>(i) * 6;
-            if (at + 4 > b.size()) break;
-            if (std::memcmp(b.constData() + at, tag, 4) == 0) return found = true;
-        }
-    }
-    return found = false;
-}
-
 QFont textFont(const img::CharStyle& t, img::TextContent::AntiAlias antialias, bool vertical)
 {
     const QString family = t.family.empty() ? defaultFontFamily() : QString::fromStdString(t.family);

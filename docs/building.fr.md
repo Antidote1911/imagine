@@ -13,6 +13,7 @@ télécharger une [version prête à l'emploi](https://github.com/Antidote1911/i
 - des compilateurs C et C++ 20
 - Qt 6.5 ou plus récent
 - zlib
+- HarfBuzz 2.0 ou plus récent (menus OpenType)
 - Little CMS 2 (profils ICC) ; téléchargé et construit si le système ne l'a pas
 
 Qt Advanced Docking System (panneaux ancrables) et WebAssembly Micro Runtime (WAMR, modules externes) sont
@@ -94,6 +95,7 @@ L'interface des modules externes est décrite dans [plugins.fr.md](plugins.fr.md
 | Qt | LGPL 3 |
 | Qt Advanced Docking System | LGPL 2.1 |
 | zlib | licence zlib |
+| HarfBuzz | Old MIT ([texte](../licenses/LICENSE-harfbuzz.txt)) |
 | Little CMS | MIT ([texte](../licenses/LICENSE-lcms2.txt)) |
 | Profils ICC intégrés, de PhotoCraft | CC0 (domaine public) |
 | WAMR | Apache 2.0 avec l'exception LLVM ([texte](../licenses/LICENSE-wamr.txt)) |

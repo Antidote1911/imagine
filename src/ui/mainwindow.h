@@ -308,6 +308,7 @@ private:
     void applyTextOptions(const QString& label = {}); // les réglages choisis (ToolState::text), au texte ciblé
     enum class TextConversion { Point, Paragraph, Toggle };
     void convertText(TextConversion conversion);
+    void updateOpenTypeActions();
     void changeTextFeatures(const std::function<void(img::TextContent&)>& change); // OpenType : réglages et texte ciblé
     // Texte › OpenType, lignes du japonais (PhotoCraft #18312) : les textes visés et leurs plages (en octets) ; la
     // fonction bit de la première plage japonaise visée (nullopt : pas de texte japonais) ; les plages qui l'offrent
@@ -703,6 +704,7 @@ private:
     QHash<QString, QString> labels_;      // libellé de chaque commande
     QSet<QString> done_;                  // commandes faites (les autres sont grisées)
     QMenu* recentMenu_ = nullptr;
+    QMenu *openTypeMenu_ = nullptr, *numeralsMenu_ = nullptr, *stylisticSetsMenu_ = nullptr;
     QList<QAction*> pixelAspectActions_; // formats des pixels enregistrés
     QObject* tooltipFilter_ = nullptr;    // retire les info-bulles (préférence)
     Preferences prefs_;

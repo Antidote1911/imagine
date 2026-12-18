@@ -8,7 +8,7 @@ pkgdesc="Layered image editor in C++ 20 and Qt 6, laid out like Photoshop"
 arch=('x86_64' 'aarch64')
 url="https://github.com/Antidote1911/imagine"
 license=('MIT OR Apache-2.0' 'LGPL-2.1-only')
-depends=('qt6-base' 'qt6-svg' 'zlib' 'lcms2' 'hicolor-icon-theme' 'shared-mime-info' 'desktop-file-utils')
+depends=('qt6-base' 'qt6-svg' 'harfbuzz' 'zlib' 'lcms2' 'hicolor-icon-theme' 'shared-mime-info' 'desktop-file-utils')
 makedepends=('git' 'cmake' 'ninja')
 checkdepends=('qt6-base')
 provides=('imagine')
@@ -57,7 +57,7 @@ package() {
     DESTDIR="$pkgdir" cmake --install build
     install -Dm644 "$srcdir/qtads/gnu-lgpl-v2.1.md" "$pkgdir/usr/share/licenses/$pkgname/LICENSE-qtads.md"
     # Les licences d'Imagine sont installées par CMake sous le nom du projet : lien sous le nom du paquet
-    for f in LICENSE-MIT LICENSE-APACHE NOTICE LICENSE-lucide.txt; do
+    for f in LICENSE-MIT LICENSE-APACHE NOTICE LICENSE-harfbuzz.txt LICENSE-lucide.txt; do
         ln -s "/usr/share/licenses/imagine/$f" "$pkgdir/usr/share/licenses/$pkgname/$f"
     done
 }

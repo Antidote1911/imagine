@@ -342,7 +342,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Character Styles and Paragraph Styles panels: create, apply, overrides ("+"), clear override, redefine, options,
   delete; the styles are kept in the document
 - Glyphs panel: the font's characters by category, recently used glyphs, double-click to insert
-- Type › OpenType: ligatures, alternates, swash, ordinals, fractions, numerals, stylistic sets, justification alternates; for Japanese text, Kana, Roman Italics and the Japanese 78, Expert and Traditional forms when the font has them
+- Type › OpenType offers ligatures, alternates, swashes, ordinals, fractions, numerals and stylistic sets supported by the font, language and script. A feature is available if any selected text range or layer supports it. The usual options remain available if a range has no language or needs a fallback font.
+- For Japanese text, the menu also offers Kana, Roman Italics and the Japanese 78, Expert and Traditional forms when the font supports them. Justification Alternates stays disabled.
 - Character panel: text language, one of 59, per character
 - Character panel: Digits (Western, Contextual, Indic scripts, Arabic-Indic, Persian), drawn without changing the typed text
 - Type › Warp Text: the fifteen styles, horizontal or vertical, bend and distortions, with live preview
