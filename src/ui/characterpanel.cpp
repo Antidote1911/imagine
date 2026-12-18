@@ -371,7 +371,11 @@ void CharacterPanel::fillMenu(QMenu& menu)
         toggle(menu, styles_[k]->toolTip(), styles_[k]);
     }
     menu.addSeparator();
-    missing(tr("Largeurs fractionnaires"), true);
+    // Ce réglage vient du calque PSD, la commande reste en lecture seule.
+    QAction* widths = menu.addAction(tr("Largeurs fractionnaires"));
+    widths->setCheckable(true);
+    widths->setChecked(tools_->text.fractionalWidths);
+    widths->setEnabled(false);
     missing(tr("Disposition système"));
     menu.addSeparator();
     missing(tr("Sans coupure"));

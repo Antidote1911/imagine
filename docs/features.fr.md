@@ -378,6 +378,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Panneau Glyphes : les caractères de la police par catégorie, glyphes récents, double-clic pour insérer
 - Texte › OpenType propose les ligatures, variantes, lettres ornées, ordinaux, fractions, chiffres et jeux stylistiques disponibles pour la police, la langue et l’écriture du texte. Une seule plage compatible suffit dans une sélection de caractères ou de calques. Sans langue définie ou en cas de police de repli, le menu garde ses choix habituels.
 - Pour le japonais, le menu propose aussi Kana, Italiques romains et les formes Japonais 78, expert et traditionnel si la police les prend en charge. Variantes de justification reste grisée.
+- Les calques de texte PSD et PSB conservent leurs largeurs fractionnaires. Quand le fichier les désactive, Imagine arrondit les avances au pixel du document en tenant compte de la transformation du calque. Le format Imagine conserve aussi ce réglage.
 - Panneau Caractère : langue du texte, une parmi 59, par caractère
 - Panneau Caractère : Chiffres (occidentaux, contextuels, des écritures indiennes, arabes-indiens, persans), dessinés sans changer le texte tapé
 - Texte › Déformer le texte : les quinze styles, horizontal ou vertical, inflexion et distorsions, avec aperçu

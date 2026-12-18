@@ -52,6 +52,8 @@ struct TextLayoutInfo {
         int qtLine = 0;
     };
     std::vector<Line> lines;
+    // Décalages des glyphes après la composition Qt, par indice UTF-16. Vide avec les largeurs fractionnelles.
+    std::vector<double> glyphOffsets;
     QRectF bounds; // encre approchée de tout le texte
     bool vertical = false;
     std::vector<std::unique_ptr<QTextLayout>> layouts;
