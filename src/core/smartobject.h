@@ -61,7 +61,7 @@ struct SmartObject {
     // Position du calque au dernier rendu : un déplacement entier du calque (outil Déplacement, recadrage…) décale
     // le placement d'autant sans rien recalculer
     int originX = 0, originY = 0;
-    Resample method = Resample::Bicubic;
+    std::optional<Resample> method; // sans choix explicite, le rendu est bicubique
     std::optional<StackStat> stackMode; // Mode d'empilement : les calques du contenu combinés pixel par pixel
     // Filtres dynamiques, du premier appliqué au dernier ; tous désactivés par Désactiver les filtres dynamiques
     std::vector<SmartFilter> filters;
@@ -83,6 +83,10 @@ TileBuffer flattenedFor(const Document& doc, const std::shared_ptr<const Documen
 // Recalcule les pixels du calque, au format que porte leur tampon, depuis son contenu et son placement (le décalage entier depuis le dernier rendu
 // est ajouté au placement)
 void renderSmartObject(Layer& l);
+// Propriétés › Objet dynamique : seuls les trois modes du placement sont admis. Un filtre visible
+// impossible à recalculer doit conserver son rendu en cache.
+bool canSetSmartInterpolation(const Layer& l);
+bool setSmartInterpolation(Layer& l, Resample method);
 // Ajoute une transformation au placement et refait le rendu ; faux si le calque n'est pas un objet dynamique
 bool transformSmartObject(Layer& l, const Homography& h);
 bool warpSmartObject(Layer& l, const Warp& w);

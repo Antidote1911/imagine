@@ -300,10 +300,12 @@ void MainWindow::resolveSmartFilters(Session* s)
 {
     if (!s) return;
     // Calcul retrouvé pour un état d'historique sans lui (le document tel qu'il a été ouvert)
-    static bool installed = false;
-    if (!installed) {
-        installed = true;
-        img::setSmartFilterResolver([this](const img::SmartFilter& f) { return smartFilterCache_.value(cacheKey(f)); });
+    static QPointer<MainWindow> installed;
+    if (installed != this) {
+        installed = this;
+        img::setSmartFilterResolver([](const img::SmartFilter& f) {
+            return installed ? installed->smartFilterCache_.value(cacheKey(f)) : Session::Filter{};
+        });
     }
     for (int i = 0; i < s->doc().layerCount(); ++i) {
         const img::Layer& l = s->doc().layer(i);

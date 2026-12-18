@@ -15,6 +15,7 @@
 #include <optional>
 
 #include "core/adjust.h"
+#include "core/geometry.h"
 
 class QAction;
 class QDoubleSpinBox;
@@ -44,6 +45,7 @@ public:
 
 signals:
     void editAdjustmentRequested(int layer);
+    void smartInterpolationRequested(img::Resample method);
     void canvasSizeRequested(const QRect& r); // nouvelle zone de travail dans l'ancienne (centrée, comme PhotoCraft)
 
 private:

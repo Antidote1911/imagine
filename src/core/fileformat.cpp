@@ -571,7 +571,8 @@ std::vector<uint8_t> encodeDocument(const Document& doc)
             w.bytes(sm.fileName.data(), sm.fileName.size());
             w.u32(static_cast<uint32_t>(sm.linkedPath.size()));
             w.bytes(sm.linkedPath.data(), sm.linkedPath.size());
-            w.u8(static_cast<uint8_t>(sm.method));
+            // Les anciens lecteurs ramènent 255 à Bicubique, le rendu par défaut.
+            w.u8(sm.method ? static_cast<uint8_t>(*sm.method) : 255);
             w.u8(sm.stackMode ? static_cast<uint8_t>(static_cast<int>(*sm.stackMode) + 1) : 0);
             w.i32(sm.originX);
             w.i32(sm.originY);
@@ -1252,7 +1253,7 @@ bool decodeDocument(const uint8_t* data, size_t size, Document& doc, std::string
                 return true;
             };
             if (!text(sm.fileName) || !text(sm.linkedPath)) return bad();
-            sm.method = static_cast<Resample>(std::min<uint8_t>(c.u8(), 2));
+            if (const uint8_t method = c.u8(); method != 255) sm.method = static_cast<Resample>(std::min<uint8_t>(method, 2));
             if (const uint8_t st = c.u8(); st > 0 && st <= 11) sm.stackMode = static_cast<StackStat>(st - 1);
             sm.originX = c.i32();
             sm.originY = c.i32();

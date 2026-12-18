@@ -11886,6 +11886,10 @@ Do you want to continue?</translation>
         <translation>Reset Transforms</translation>
     </message>
     <message>
+        <source>Interpolation de l&apos;objet dynamique</source>
+        <translation>Smart Object Interpolation</translation>
+    </message>
+    <message>
         <source>Mode d&apos;empilement</source>
         <translation>Stack Mode</translation>
     </message>
@@ -16256,6 +16260,26 @@ Do you want to continue?</translation>
     <message>
         <source>Contenu</source>
         <translation>Contents</translation>
+    </message>
+    <message>
+        <source>Au plus proche</source>
+        <translation>Nearest Neighbor</translation>
+    </message>
+    <message>
+        <source>Bilinéaire</source>
+        <translation>Bilinear</translation>
+    </message>
+    <message>
+        <source>Bicubique</source>
+        <translation>Bicubic</translation>
+    </message>
+    <message>
+        <source>Interpolation :</source>
+        <translation>Interpolation:</translation>
+    </message>
+    <message>
+        <source>Objet dynamique</source>
+        <translation>Smart Object</translation>
     </message>
     <message>
         <source>Transformer</source>

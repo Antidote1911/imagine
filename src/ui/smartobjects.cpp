@@ -420,6 +420,43 @@ void MainWindow::resetSmartTransform()
     s->editLayers([](img::Document& d) { return img::resetSmartTransform(d.layer(d.active())); }, tr("Réinitialiser les transformations"));
 }
 
+void MainWindow::setSmartInterpolation(img::Resample method)
+{
+    const QPointer<Session> s = idleSession();
+    const img::Layer* l = activeSmart(s);
+    if (!l || s->isTransforming() || !img::canSetSmartInterpolation(*l) || l->smart->method == method) return;
+    const auto source = l->smart;
+    std::shared_ptr<const img::Document> contents;
+    int64_t stamp = 0;
+    if (!source->linkedPath.empty()) {
+        const QString path = QString::fromStdString(source->linkedPath);
+        QString why;
+        stamp = linkedFileStamp(path);
+        contents = readContents(path, &why);
+        if (!contents) {
+            updateProperties();
+            QMessageBox::warning(this, tr("Imagine"), tr("Le fichier lié « %1 » n'a pas pu être lu :\n%2").arg(path, why));
+            return;
+        }
+    }
+    const img::Layer* current = activeSmart(s);
+    if (!current || s != idleSession() || current->smart != source) return;
+    s->editLayers(
+        [&](img::Document& d) {
+            img::Layer layer = d.layer(d.active());
+            if (contents && source->linkedStamp != stamp) {
+                auto sm = std::make_shared<img::SmartObject>(*source);
+                sm->contents = contents;
+                sm->linkedStamp = stamp;
+                layer.smart = std::move(sm);
+            }
+            if (!img::setSmartInterpolation(layer, method)) return false;
+            d.layer(d.active()) = std::move(layer);
+            return true;
+        },
+        tr("Interpolation de l'objet dynamique"));
+}
+
 void MainWindow::setSmartStackMode(int mode)
 {
     Session* s = idleSession();

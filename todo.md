@@ -2432,8 +2432,10 @@ de pixels et Aperçu de la forme gardés sans ligne de menu). Reste à porter, p
 - [x] PSD et PSB à calques avec compatibilité maximale, noms Unicode des tracés enregistrés dans le bloc `pths`
       (#25448). Une rangée RLE trop longue est rognée à sa largeur et signalée, sans perdre le reste du calque.
       Un paquet tronqué reste une erreur (#24170).
-- [ ] Calques, documents et panneaux : Propriétés › Interpolation de l'objet dynamique (#24348), Arrondir les angles…
-      (#24374), PSD réenregistré sans modification (#24316)
+- [x] Propriétés › Objet dynamique › Interpolation (#24348) recalcule le placement depuis le contenu en une étape.
+      Au plus proche, Bilinéaire et Bicubique sont désactivés pendant une transformation, en cas de verrouillage
+      total du calque ou d'un groupe parent, ou si un filtre visible ne peut pas être recalculé.
+- [ ] Calques, documents et panneaux : Arrondir les angles… (#24374), PSD réenregistré sans modification (#24316)
 - [ ] Texte : boutons Métriques proportionnelles, Kana et Italiques romains (#24393) ; menu du panneau Caractère (#24567) ;
       `type.togglePointParagraph` (#11645) ; alerte de police manquante au clic (#21057) ; OpenType selon la langue (#18314) ;
       orthographe pendant la saisie (#24352) ; aperçu de police au survol (#23441) ; listes à puces et numérotées (#17396) ;
