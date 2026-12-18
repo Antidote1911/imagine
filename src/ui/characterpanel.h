@@ -27,12 +27,7 @@ public:
     explicit CharacterPanel(ToolState* tools, QWidget* parent = nullptr);
     void refresh(); // les réglages de l'outil Texte dans les champs
     // Calque de texte ou saisie en cours : le menu du panneau en dépend
-    void setTarget(bool text, bool editing, bool vertical = false)
-    {
-        text_ = text;
-        editing_ = editing;
-        vertical_ = vertical;
-    }
+    void setTarget(bool text, bool editing, bool vertical = false);
     void bindJapaneseFeatures(QAction* metrics, QAction* kana, QAction* italics);
     void fillMenu(QMenu& menu); // menu du panneau (clic droit), dans l'ordre de PhotoCraft
 

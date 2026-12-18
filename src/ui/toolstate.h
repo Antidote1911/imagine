@@ -579,13 +579,14 @@ struct ToolState {
     // de texte ou de l'outil. Une commande change text ; ce qui diffère alors de textShown est ce que l'utilisateur a choisi
     img::TextContent text = startText();
     img::TextContent textShown = text;
+    double textDpi = 72; // conversion des tailles saisies en pixels
     img::CharPatch textMixed;  // réglages différents d'un caractère montré à l'autre : leur champ reste vide
     bool resetText = false;    // Réinitialiser les caractères : tous les réglages, même ceux que text montrait déjà
     uint32_t textChosen = 0;   // champs de textMixed choisis depuis, même à la valeur du premier caractère
     img::TextContent textDefault = text; // réglages de l'outil, pour un nouveau texte (la couleur est celle de premier plan)
     bool textIsDefault = true;           // text montre textDefault
     // Les réglages des caractères [from, to[ de t (octets) ; ceux de l'outil, au corps size
-    void showText(const img::TextContent& t, size_t from, size_t to);
+    void showText(const img::TextContent& t, size_t from, size_t to, const std::vector<const img::TextContent*>& others = {});
     void showTextDefaults(float size);
     bool mixedText(img::CharPatch::Field f) const { return textMixed.fields & ~textChosen & f; }
     void chooseText(uint32_t fields) { textChosen |= fields; } // CharPatch::Field

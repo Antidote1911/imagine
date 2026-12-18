@@ -4874,6 +4874,7 @@ void MainWindow::syncTextOptions()
     // Barre d'options des outils Texte : les réglages du calque de texte actif, sinon la couleur de premier plan
     CanvasWidget* c = currentCanvas();
     const img::Layer* l = c ? c->session()->doc().activeLayer() : nullptr;
+    tools_.textDpi = c ? c->session()->doc().resolution : 72;
     const img::TextContent before = tools_.textShown;
     const uint32_t mixed = tools_.textMixed.fields;
     if (c) {

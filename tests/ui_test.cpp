@@ -15685,6 +15685,187 @@ private slots:
     }
 
     // Panneau Caractère à l'échelle du calque, conversion avec du texte caché, bouton d'orientation
+    void characterPresetsAndMixedLayers()
+    {
+        MainWindow w;
+        w.show();
+        CanvasWidget* canvas = w.newDocument(480, 240, true);
+        Session* s = canvas->session();
+        CharacterPanel* panel = w.characterPanel();
+        QComboBox* size = panel->sizeBox();
+        QComboBox* kern = panel->kerningBox();
+        QComboBox* tracking = panel->trackingBox();
+        const auto enabled = [](QComboBox* c, int i) { return c->model()->index(i, 0).flags().testFlag(Qt::ItemIsEnabled); };
+        QCOMPARE(size->itemText(0), QStringLiteral("Autre"));
+        QVERIFY(!enabled(size, 0) && !enabled(size, 1));
+        QCOMPARE(size->itemText(2), QStringLiteral("6 pt"));
+        for (int i = 2; i < size->count(); ++i) QVERIFY(enabled(size, i));
+        QStringList items;
+        for (int i = 0; i < kern->count(); ++i) items << kern->itemText(i);
+        QCOMPARE(items.join(QLatin1Char('|')), QStringLiteral("Métrique|Optique||-100|-75|-50|-25|-10|-5||0||5|10|25|50|75|100|200"));
+        const auto numbersEnabled = [&](bool on) {
+            for (int i = 0; i < kern->count(); ++i)
+                if (!items[i].isEmpty()) QCOMPARE(enabled(kern, i), i < 2 || on);
+            for (int i = 0; i < tracking->count(); ++i) QVERIFY(enabled(tracking, i));
+        };
+        numbersEnabled(true); // réglages du prochain texte
+        img::TextContent t;
+        t.family = "DejaVu Sans";
+        t.style = "Book";
+        t.size = 24;
+        t.text = "Ab";
+        t.m = {1, 0, 0, 1, 30, 60};
+        const int first = s->newTextLayer(t);
+        s->commitText(QStringLiteral("Ab"));
+        QApplication::processEvents();
+        numbersEnabled(false);
+        w.setTool(Tool::Type);
+        QVERIFY(canvas->editTextLayer(first));
+        canvas->setTextCaret(1);
+        numbersEnabled(true);
+        const int zero = kern->findText(QStringLiteral("0"));
+        kern->setCurrentIndex(zero);
+        emit kern->activated(zero);
+        QCOMPARE(kern->currentText(), QStringLiteral("0"));
+        canvas->commitText();
+        QApplication::processEvents();
+        numbersEnabled(false);
+
+        auto* family = panel->findChild<QFontComboBox*>();
+        QVERIFY(family);
+        t.size = 32;
+        t.text = "Cd";
+        t.m[5] = 140;
+        const int second = s->newTextLayer(t);
+        s->commitText(QStringLiteral("Cd"));
+        s->toggleLayerSelected(first);
+        QCOMPARE(family->currentText(), QStringLiteral("DejaVu Sans")); // seule la taille diffère
+        QVERIFY(size->currentText().isEmpty());
+        QCOMPARE(panel->leadingBox()->currentText(), QStringLiteral("(Auto)"));
+        t.style = "Bold";
+        s->setLayerText(second, t);
+        s->commitText(QStringLiteral("Gras"));
+        QTRY_VERIFY(family->currentText().isEmpty());
+        tracking->setEditText(QStringLiteral("25"));
+        emit tracking->lineEdit()->editingFinished();
+        QCOMPARE(s->doc().layer(first).text->style, std::string("Book"));
+        QCOMPARE(s->doc().layer(second).text->style, std::string("Bold"));
+        for (int i : {first, second}) QCOMPARE(s->doc().layer(i).text->tracking, 25);
+        s->setActiveLayer(second);
+        t.restyle(0, 1, [](img::CharStyle& st) { st.style = "Book"; });
+        s->setLayerText(second, t);
+        s->commitText(QStringLiteral("Styles"));
+        QTRY_COMPARE(family->currentText(), QStringLiteral("DejaVu Sans")); // plusieurs styles dans un même calque
+    }
+
+    void typeSizeEntry()
+    {
+        MainWindow w;
+        w.resize(1600, 900);
+        w.show();
+        Session* s = w.newDocument(320, 160, true)->session();
+        w.setTool(Tool::Type);
+        img::TextContent t;
+        t.text = "A";
+        t.size = 30;
+        t.m = {1, 0, 0, 1, 20, 90};
+        s->newTextLayer(t);
+        s->commitText(QStringLiteral("A"));
+        QComboBox* panel = w.characterPanel()->sizeBox();
+        QComboBox* bar = nullptr;
+        for (QComboBox* box : w.findChildren<QComboBox*>(QStringLiteral("textSize")))
+            if (box->isVisible()) bar = box;
+        QVERIFY(bar);
+        const auto size = [&] { return s->doc().activeLayer()->text->size; };
+        QStringList warnings;
+        QTimer timer;
+        connect(&timer, &QTimer::timeout, &timer, [&] {
+            auto* dialog = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+            if (!dialog) return;
+            warnings << dialog->text();
+            dialog->accept();
+        });
+        timer.start(5);
+        const auto enter = [&](QComboBox* box, const QString& value) {
+            warnings.clear();
+            box->setEditText(value);
+            emit box->lineEdit()->editingFinished();
+            emit box->lineEdit()->editingFinished(); // perdre le focus après Entrée ne répète pas l'alerte
+        };
+        const int before = s->history().index();
+        for (const QString& bad : {QStringLiteral("abc"), QStringLiteral("0.004"), QStringLiteral("12.345")}) {
+            enter(panel, bad);
+            QCOMPARE(size(), 30.f);
+            QCOMPARE(s->history().index(), before);
+            QCOMPARE(panel->currentText(), QStringLiteral("30 pt"));
+            QCOMPARE(warnings.size(), 1);
+            QVERIFY(warnings.first().contains(QStringLiteral("0,01 pt")) && warnings.first().contains(QStringLiteral("rétablie")));
+        }
+        enter(panel, QStringLiteral("12,5"));
+        QCOMPARE(size(), 12.5f);
+        QVERIFY(warnings.isEmpty());
+        enter(panel, QStringLiteral("1in"));
+        QCOMPARE(size(), 72.f);
+        enter(panel, QStringLiteral("1 cm"));
+        QVERIFY(std::abs(size() - 72 / 2.54) < 0.01);
+        s->doc().resolution = 144;
+        emit s->layersChanged();
+        enter(panel, QStringLiteral("20px"));
+        QCOMPARE(size(), 10.f);
+        QVERIFY(warnings.isEmpty());
+        for (QComboBox* box : {bar, panel}) {
+            const int index = s->history().index();
+            enter(box, QStringLiteral("2000"));
+            QCOMPARE(size(), 1296.f);
+            QCOMPARE(warnings.size(), 1);
+            QVERIFY(warnings.first().contains(QStringLiteral("1296 pt")) && warnings.first().contains(QStringLiteral("plus proche")));
+            QCOMPARE(s->history().index(), index + 1);
+            enter(box, QStringLiteral("0"));
+            QCOMPARE(size(), 0.01f);
+            QCOMPARE(warnings.size(), 1);
+            QCOMPARE(s->history().index(), index + 2);
+        }
+        const auto restore = qScopeGuard([locale = QLocale()] { QLocale::setDefault(locale); });
+        QLocale::setDefault(QLocale::c());
+        enter(panel, QStringLiteral("12.5 pt"));
+        QCOMPARE(size(), 12.5f);
+        QVERIFY(warnings.isEmpty());
+    }
+
+    void typeFamilyEscape()
+    {
+        MainWindow w;
+        w.resize(1600, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(360, 240, true);
+        w.setTool(Tool::Type);
+        QFontComboBox* family = nullptr;
+        for (auto* box : w.findChildren<QFontComboBox*>(QStringLiteral("textFamily")))
+            if (box->isVisible()) family = box;
+        QVERIFY(family);
+        const QString name = family->currentText();
+        const auto initial = w.tools().text.family;
+        for (bool popup : {false, true}) {
+            family->setFocus();
+            family->lineEdit()->selectAll();
+            QTest::keyClicks(family, QStringLiteral("qqqq"));
+            QVERIFY(family->currentText() != name);
+            if (popup) family->showPopup();
+            QTest::keyClick(popup ? static_cast<QWidget*>(family->view()) : family, Qt::Key_Escape);
+            QTRY_VERIFY(!family->hasFocus() && !family->view()->isVisible());
+            QCOMPARE(family->currentText(), name);
+            QCOMPARE(w.tools().text.family, initial);
+            QTest::keyClick(&w, Qt::Key_Q);
+            QVERIFY(canvas->session()->inQuickMask());
+            QTest::keyClick(&w, Qt::Key_Q);
+            QVERIFY(!canvas->session()->inQuickMask());
+        }
+        family->setFocus();
+        QTest::keyClick(family, Qt::Key_Tab);
+        QTRY_VERIFY(QApplication::focusWidget() && QApplication::focusWidget()->objectName() == QStringLiteral("textStyle"));
+    }
+
     void togglePointParagraph()
     {
         MainWindow w;

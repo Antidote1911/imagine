@@ -533,7 +533,7 @@ img::TextContent ToolState::startText()
     return t;
 }
 
-void ToolState::showText(const img::TextContent& t, size_t from, size_t to)
+void ToolState::showText(const img::TextContent& t, size_t from, size_t to, const std::vector<const img::TextContent*>& others)
 {
     const double s = t.shownScale();
     const std::string sheet = text.charStyle;
@@ -545,6 +545,16 @@ void ToolState::showText(const img::TextContent& t, size_t from, size_t to)
     text.antialias = t.antialias;
     text.takeParagraph(t);
     textMixed = t.mixed(from, to);
+    // Comparer les tailles affichées : les calques choisis peuvent avoir des échelles différentes.
+    for (const img::TextContent* other : others) {
+        img::CharStyle shown = other->firstStyle();
+        shown.size = static_cast<float>(shown.size * other->shownScale());
+        shown.leading = static_cast<float>(shown.leading * other->shownScale());
+        textMixed.add(img::CharPatch::between(text, shown));
+        textMixed.add(other->mixed(0, other->text.size()));
+    }
+    // Plusieurs calques dont les styles diffèrent : la famille reste vide même si elle est commune (#17900).
+    if (!others.empty() && (textMixed.fields & img::CharPatch::FontStyle)) textMixed.fields |= img::CharPatch::Family;
     // Une bascule n'est enfoncée que si tous les caractères l'ont
     text.styles &= static_cast<uint8_t>(~textMixed.styles);
     text.openType &= ~textMixed.openType;

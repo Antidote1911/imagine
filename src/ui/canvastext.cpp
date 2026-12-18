@@ -769,8 +769,12 @@ void CanvasWidget::showTextOptions()
             tools_->textShown = tools_->text;
         }
     } else if (textTarget()) {
-        const img::TextContent& t = *session_->doc().activeLayer()->text;
-        tools_->showText(t, 0, t.text.size());
+        const img::Document& doc = session_->doc();
+        const img::TextContent& t = *doc.activeLayer()->text;
+        std::vector<const img::TextContent*> others;
+        for (int i : doc.selectedLayers())
+            if (i != doc.active() && doc.layer(i).text) others.push_back(doc.layer(i).text.get());
+        tools_->showText(t, 0, t.text.size(), others);
     } else {
         // Un réglage choisi sans calque de texte est celui de l'outil
         if (tools_->textIsDefault) {
@@ -828,8 +832,7 @@ void CanvasWidget::applyTextOptions(const QString& label)
     const img::Document& doc = session_->doc();
     std::vector<std::pair<int, img::TextContent>> changed;
     for (int i = 0; i < doc.layerCount(); ++i) {
-        const std::vector<int> chosen = doc.selectedLayers();
-        if (!doc.layer(i).text || (i != doc.activeOrNone() && std::find(chosen.begin(), chosen.end(), i) == chosen.end())) continue;
+        if (!doc.layer(i).text || (i != doc.activeOrNone() && !doc.isSelected(i))) continue;
         img::TextContent t = *doc.layer(i).text;
         tools_->applyTextChange(t, 0, t.text.size());
         if (tools_->resetText && (t.size < 0.1f || t.size > 1296)) return showTextOptions(); // refusé, comme dans PhotoCraft
