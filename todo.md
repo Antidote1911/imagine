@@ -2435,7 +2435,10 @@ de pixels et Aperçu de la forme gardés sans ligne de menu). Reste à porter, p
 - [x] Propriétés › Objet dynamique › Interpolation (#24348) recalcule le placement depuis le contenu en une étape.
       Au plus proche, Bilinéaire et Bicubique sont désactivés pendant une transformation, en cas de verrouillage
       total du calque ou d'un groupe parent, ou si un filtre visible ne peut pas être recalculé.
-- [ ] Calques, documents et panneaux : Arrondir les angles… (#24374), PSD réenregistré sans modification (#24316)
+- [x] PSD et PSB à calques réenregistrés sans modification (#24316). L'image fusionnée d'origine et sa compression
+      restent intactes après annulation ou modification des métadonnées. Le rendu est recalculé en cas de changement
+      de contenu ou de format, de données illisibles ou de budget mémoire insuffisant (copie limitée à 256 Mio).
+- [ ] Calques, documents et panneaux : Arrondir les angles… (#24374)
 - [ ] Texte : boutons Métriques proportionnelles, Kana et Italiques romains (#24393) ; menu du panneau Caractère (#24567) ;
       `type.togglePointParagraph` (#11645) ; alerte de police manquante au clic (#21057) ; OpenType selon la langue (#18314) ;
       orthographe pendant la saisie (#24352) ; aperçu de police au survol (#23441) ; listes à puces et numérotées (#17396) ;

@@ -16021,6 +16021,100 @@ static void testPsdRleOverflow()
     }
 }
 
+// Une image fusionnée bleue pour des calques rouges : la couleur distingue le rendu d'origine
+// de celui d'Imagine, et la comparaison des octets vérifie aussi la compression (#24316).
+static void testPsdKeptMerged()
+{
+    using namespace img;
+    using namespace img::psd;
+    const auto decode = [](const File& f) {
+        const auto& h = f.header;
+        return decodePlanes(f.mergedCompression, f.merged, h.width, h.height, h.channels, h.depth, h.big);
+    };
+    for (bool big : {false, true})
+        for (bool alpha : {false, true}) {
+            Document d(6, 4);
+            d.addLayer("Rouge");
+            d.layer(0).pixels.fillRect(d.bounds(), {255, 0, 0, 255});
+            if (alpha) {
+                d.channels.emplace_back().name = "Alpha 1";
+                d.channels[0].plane.pixels.fillRect({0, 0, 3, 4}, {255, 255, 255, 255});
+            }
+            PsdWriteOptions options;
+            options.big = big;
+            const auto red = savePsd(d, options);
+            File file = parseFile(red);
+            const auto original = decode(file);
+            auto blue = original;
+            std::fill_n(blue.begin(), 24, 0);
+            std::fill_n(blue.begin() + 48, 24, 255);
+            for (Compression c : {Compression::Raw, Compression::Rle, Compression::Zip, Compression::ZipPrediction}) {
+                file.mergedCompression = static_cast<uint16_t>(c);
+                file.mergedOwn = encodePlanes(c, blue, 6, 4, file.header.channels, 8, big);
+                file.merged = file.mergedOwn;
+                const auto opened = openPsd(writeFile(file));
+                CHECK(opened.layer(0).pixelAt(0, 0) == (Rgba8{255, 0, 0, 255}));
+                const auto saved = savePsd(opened, options);
+                const auto back = parseFile(saved);
+                CHECK(back.mergedCompression == file.mergedCompression && std::ranges::equal(back.merged, file.merged));
+                CHECK(decode(back) == blue);
+            }
+            const auto input = writeFile(file);
+            auto opened = openPsd(input);
+            const auto rendered = [&](const Document& doc) { return decode(parseFile(savePsd(doc, options))); };
+            opened.info.title = "Métadonnées";
+            opened.layer(0).selected = true;
+            CHECK(rendered(opened) == blue);
+            History history;
+            history.reset(opened, "Ouvrir");
+            opened.layer(0).pixels.fillRect({0, 0, 1, 1}, {0, 255, 0, 255});
+            history.push(opened, "Peindre");
+            CHECK(rendered(opened) == rendered(withoutPsd(opened)) && rendered(opened) != blue);
+            CHECK(history.undo(opened) && rendered(opened) == blue);
+            CHECK(history.redo(opened) && rendered(opened) != blue);
+            CHECK(history.undo(opened));
+            auto changed = opened;
+            changed.layer(0).opacity = 130;
+            CHECK(rendered(changed) != blue);
+            changed = opened;
+            changed.layer(0).mask.emplace(0);
+            CHECK(rendered(changed) != blue);
+            changed = opened;
+            changed.layer(0).visible = false;
+            CHECK(rendered(changed) != blue);
+            if (alpha) {
+                changed = opened;
+                changed.channels[0].plane.pixels.fillRect(d.bounds(), {255, 255, 255, 255});
+                CHECK(rendered(changed) != blue);
+                auto fewer = options;
+                fewer.alphaChannels = false;
+                CHECK(parseFile(savePsd(opened, fewer)).header.channels == 3);
+            }
+            auto other = options;
+            other.big = !big;
+            CHECK(decode(parseFile(savePsd(opened, other))) == original);
+            other = options;
+            other.maximizeCompatibility = false;
+            CHECK(decode(parseFile(savePsd(opened, other))) != blue);
+            PsdReadOptions read;
+            read.pixelBudget = pixelsNeeded(input);
+            std::string why;
+            Document limited;
+            CHECK(readPsd(input, limited, why, nullptr, read) && rendered(limited) == original);
+            read.pixelBudget += file.merged.size();
+            CHECK(readPsd(input, limited, why, nullptr, read) && rendered(limited) == blue);
+            read.keepMerged = false;
+            CHECK(readPsd(input, limited, why, nullptr, read) && rendered(limited) == original);
+            std::erase_if(file.resources, [](const Resource& r) { return r.id == 1057; });
+            CHECK(rendered(openPsd(writeFile(file))) == original);
+            if (!alpha) {
+                auto broken = parseFile(input);
+                broken.merged = broken.merged.first(3);
+                CHECK(rendered(openPsd(writeFile(broken))) == original);
+            }
+        }
+}
+
 // Fichiers tronqués ou altérés : refusés ou lus, sans plantage ni allocation sans borne
 static void testPsdDamaged()
 {
@@ -20535,6 +20629,7 @@ int main()
     testPsdLayers();
     testPsdUnknownBlocks();
     testPsdPathNames();
+    testPsdKeptMerged();
     testPsdRleOverflow();
     testPsdDamaged();
     testPsdEngineAndDescriptors();
