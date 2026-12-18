@@ -12728,7 +12728,8 @@ void MainWindow::applyPreferences()
     tools_.animatedZoom = prefs_.animatedZoom;
     tools_.zoomResizesWindows = prefs_.zoomResizesWindows;
     tools_.zoomClickedToCenter = prefs_.zoomClickedToCenter;
-    tools_.textPrefs = {prefs_.textAutoSize, prefs_.textEscCommits, prefs_.textPlaceholder, prefs_.textAlternates, prefs_.textSpelling};
+    tools_.textPrefs = {prefs_.textAutoSize, prefs_.textEscCommits, prefs_.textPlaceholder, prefs_.textAlternates, prefs_.textSpelling,
+                        prefs_.textAutoLists};
     for (int i = 0; i < tabs_->count(); ++i)
         if (auto* canvas = canvasAt(i)) canvas->refreshSpelling();
     tools_.arrowsRotateTip = prefs_.arrowsRotateTip;

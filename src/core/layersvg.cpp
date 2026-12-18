@@ -176,7 +176,7 @@ struct Writer {
     {
         const Layer& l = doc.layer(i);
         const TextContent& t = *l.text;
-        if (t.text.empty()) return {};
+        if (t.text.empty() && t.lists.empty()) return {};
         std::vector<SvgTextLine> lines = layout ? layout(t) : std::vector<SvgTextLine>{};
         if (lines.empty()) lines = {{t.text, t.map(0, 0).first, t.map(0, 0).second}};
         std::string s = "<text kerning=\"auto\" font-family=\"" + escaped(t.family.empty() ? defaultFamily : t.family, false) + "\" font-size=\"" +

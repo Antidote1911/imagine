@@ -50,6 +50,9 @@ struct TextLayoutInfo {
         double origin = 0; // début de la ligne (abscisse) ou de la colonne (ordonnée)
         QTextLayout* layout = nullptr; // horizontal : la mise en page Qt du paragraphe
         int qtLine = 0;
+        // Le marqueur est composé séparément, sans indices dans le texte éditable.
+        std::shared_ptr<TextLayoutInfo> marker;
+        QPointF markerAt;
     };
     std::vector<Line> lines;
     // Décalages des glyphes après la composition Qt, par indice UTF-16. Vide avec les largeurs fractionnelles.

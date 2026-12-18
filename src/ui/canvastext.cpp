@@ -105,6 +105,7 @@ QRectF CanvasWidget::textFrameRect() const
         const QRectF line = textLayout_->vertical ? QRectF(l.base - std::max(l.ascent, l.descent), a, 2 * std::max(l.ascent, l.descent), b - a)
                                                   : QRectF(a, l.base - l.ascent, b - a, l.ascent + l.descent);
         r = r.united(line);
+        if (l.marker) r = r.united(l.marker->bounds.translated(l.markerAt));
     }
     return r;
 }
@@ -262,8 +263,9 @@ double CanvasWidget::textDistance(const img::TextContent& t, const img::Layer* l
             const auto& line = info->lines[k];
             if (line.carets.empty()) continue;
             const auto [lo, hi] = std::minmax_element(line.carets.begin(), line.carets.end());
-            const QRectF r = info->vertical ? QRectF(line.base - line.ascent, *lo, line.ascent + line.descent, *hi - *lo)
+            QRectF r = info->vertical ? QRectF(line.base - line.ascent, *lo, line.ascent + line.descent, *hi - *lo)
                                             : QRectF(*lo, line.base - line.ascent, *hi - *lo, line.ascent + line.descent);
+            if (line.marker) r = r.united(line.marker->bounds.translated(line.markerAt));
             if (!t.warped() && !r.isEmpty() && r.contains(q)) onLine = true;
             bounds = bounds.united(r);
         }
@@ -526,7 +528,7 @@ void CanvasWidget::selectTextWord(QPointF widgetPos)
     textCaretTo(end < 0 ? static_cast<int>(text_->s.size()) : static_cast<int>(end), true);
 }
 
-void CanvasWidget::insertText(const QString& s)
+void CanvasWidget::insertText(const QString& s, bool typed)
 {
     if (!text_) return;
     pushTextUndo();
@@ -541,7 +543,34 @@ void CanvasWidget::insertText(const QString& s)
         text_->t.restyle(from, bytes(text_->s, end), [&, scale = text_->t.shownScale()](img::CharStyle& c) { pending->apply(c, scale); });
     text_->pending.reset();
     text_->caret = text_->anchor = end;
+    if (typed && tools_->textPrefs.autoLists && clean == QLatin1String(" ")) detectList();
     textEdited();
+}
+
+// Seul l'espace tapé à la suite du préfixe déclenche la conversion. Un collage reste littéral.
+void CanvasWidget::detectList()
+{
+    using List = img::TextContent::List;
+    const int end = text_->caret;
+    const int start = static_cast<int>(text_->s.lastIndexOf(QLatin1Char('\n'), end - 1)) + 1;
+    const auto prefix = QStringView(text_->s).mid(start, end - start);
+    const auto type = prefix == u"1. " ? List::Decimal : prefix == u"a) " ? List::LowerAlpha
+                    : prefix == u"* " ? List::Star : prefix == u"- " ? List::Dash : List::None;
+    if (type == List::None) return;
+    auto& t = text_->t;
+    const size_t from = bytes(text_->s, start), paragraph = t.paragraphAt(from);
+    if (t.listAt(paragraph) != List::None) return;
+    pushTextUndo(); // en annulant la conversion on retrouve le préfixe, espace compris
+    img::CharStyle style = t.styleAt(from + static_cast<size_t>(prefix.size()) - 1); // espace du préfixe ASCII
+    replaceText(start, end, QString());
+    t.setList(paragraph, type);
+    text_->caret = text_->anchor = start;
+    // Le style choisi au point d'insertion reste celui du premier caractère après le marqueur.
+    const double scale = t.shownScale();
+    style.size = static_cast<float>(style.size * scale);
+    style.leading = static_cast<float>(style.leading * scale);
+    text_->pending = img::CharPatch::all(style);
+    text_->pendingAt = start;
 }
 
 void CanvasWidget::insertText(const img::TextContent& styled)
@@ -552,6 +581,16 @@ void CanvasWidget::insertText(const img::TextContent& styled)
     const size_t from = bytes(text_->s, a);
     const QString s = QString::fromStdString(styled.text);
     replaceText(a, b, s);
+    if (!styled.lists.empty()) {
+        // Un fragment collé au milieu d'un paragraphe ne lui impose pas sa puce.
+        const size_t paragraph = text_->t.paragraphAt(from);
+        const size_t first = a == 0 || text_->s[a - 1] == QLatin1Char('\n') ? 0 : 1;
+        auto& lists = text_->t.lists;
+        const size_t count = styled.paragraphAt(styled.text.size()) + 1;
+        if (lists.size() < paragraph + count) lists.resize(paragraph + count);
+        for (size_t i = first; i < count; ++i) lists[paragraph + i] = styled.listAt(i);
+        while (!lists.empty() && lists.back() == img::TextContent::List::None) lists.pop_back();
+    }
     const std::vector<img::CharRun> runs = styled.charRuns();
     for (size_t i = 0; i < runs.size(); ++i)
         text_->t.restyle(from + runs[i].start, from + (i + 1 < runs.size() ? runs[i + 1].start : styled.text.size()),
@@ -742,9 +781,9 @@ void CanvasWidget::commitText()
     setAttribute(Qt::WA_InputMethodEnabled, false);
     if (e.mask) {
         // Masque de texte : la sélection prend la forme du texte
-        if (!e.s.isEmpty())
+        if (!e.s.isEmpty() || !e.t.lists.empty())
             session_->combineSelection(textMask(e.t, session_->doc().width(), session_->doc().height()), e.op, tr("Masque de texte"));
-    } else if (e.s.isEmpty()) {
+    } else if (e.s.isEmpty() && e.t.lists.empty()) {
         if (e.isNew) session_->cancelText(); // rien de tapé : pas de calque
         else session_->commitText(tr("Modifier le calque de texte"));
     } else {
@@ -976,8 +1015,16 @@ img::TextContent CanvasWidget::selectedText() const
     img::TextContent part = text_->t;
     auto [from, to] = textBytes();
     if (from == to && text_->caret > 0) from = bytes(text_->s, previousCharacter(text_->s, text_->caret));
+    part.lists.clear();
     part.replaceText(to, part.text.size(), "");
     part.replaceText(0, from, "");
+    const auto& lists = text_->t.lists;
+    if (!lists.empty()) {
+        const size_t first = text_->t.paragraphAt(from);
+        const size_t end = std::min(lists.size(), text_->t.paragraphAt(to) + 1);
+        if (first < end) part.lists.assign(lists.begin() + first, lists.begin() + end);
+        while (!part.lists.empty() && part.lists.back() == img::TextContent::List::None) part.lists.pop_back();
+    }
     return part;
 }
 
@@ -1178,6 +1225,15 @@ bool CanvasWidget::textKey(QKeyEvent* e)
             return true;
         }
         const bool back = e->key() == Qt::Key_Backspace;
+        if (back && !ctrl && !text_->t.lists.empty() && (a == 0 || s[a - 1] == QLatin1Char('\n'))) {
+            const size_t paragraph = text_->t.paragraphAt(bytes(s, a));
+            if (text_->t.listAt(paragraph) != img::TextContent::List::None) {
+                pushTextUndo();
+                text_->t.setList(paragraph, img::TextContent::List::None);
+                textEdited();
+                return true;
+            }
+        }
         const int to = back ? (ctrl ? wordLeft(a) : previousCharacter(s, a)) : (ctrl ? wordRight(a) : nextCharacter(s, a));
         if (to == a) return true;
         pushTextUndo();
@@ -1270,7 +1326,7 @@ bool CanvasWidget::textKey(QKeyEvent* e)
     }
     const QString typed = e->text();
     if (!typed.isEmpty() && typed.front().isPrint()) {
-        insertText(typed);
+        insertText(typed, true);
         return true;
     }
     return true; // les autres touches ne font rien pendant la saisie
@@ -1279,7 +1335,7 @@ bool CanvasWidget::textKey(QKeyEvent* e)
 void CanvasWidget::inputMethodEvent(QInputMethodEvent* e)
 {
     // Touches mortes et méthodes de saisie (^ puis e : ê)
-    if (text_ && !e->commitString().isEmpty()) insertText(e->commitString());
+    if (text_ && !e->commitString().isEmpty()) insertText(e->commitString(), true);
     e->accept();
 }
 

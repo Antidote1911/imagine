@@ -190,6 +190,7 @@
 #include <QToolButton>
 #include <QFontComboBox>
 #include <QAbstractItemView>
+#include <QOpenGLWidget>
 #include <QPainter>
 #include <QGlyphRun>
 #include <QRawFont>
@@ -5082,6 +5083,187 @@ private slots:
         QCOMPARE(layoutText(t)->shownLines, 3);
         t.boxH = layoutText(t)->lines[2].base - 1;
         QCOMPARE(layoutText(t)->shownLines, 2);
+    }
+
+    void typeAutomaticLists()
+    {
+        using List = img::TextContent::List;
+        const Preferences saved = Preferences::load();
+        const auto restore = qScopeGuard([&] { saved.save(); });
+        Preferences prefs;
+        QVERIFY(prefs.textAutoLists);
+        QTimer::singleShot(0, this, [] {
+            auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dlg);
+            const auto close = qScopeGuard([dlg] { if (dlg->isVisible()) dlg->reject(); });
+            auto* check = dlg->findChild<QCheckBox*>(QStringLiteral("prefTextAutoLists"));
+            QVERIFY(check && check->isVisible() && check->isChecked());
+            check->click();
+            dlg->accept();
+        });
+        QVERIFY(askPreferences(nullptr, prefs, int(preferencePageIds().indexOf(QStringLiteral("edit.preferences.type")))));
+        prefs.save();
+        QVERIFY(!Preferences::load().textAutoLists);
+
+        MainWindow w;
+        w.resize(1500, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* c = w.newDocument(640, 360, true);
+        w.setTool(Tool::Type);
+        QVERIFY(!w.tools().textPrefs.autoLists);
+        Session* s = c->session();
+        img::TextContent t = ToolState::startText();
+        t.text = "Avant";
+        t.size = 32;
+        t.m = {1, 0, 0, 1, 40, 100};
+        const int index = s->newTextLayer(t);
+        s->commitText(QStringLiteral("Avant"));
+        QVERIFY(c->editTextLayer(index));
+        QTest::keyClicks(c, "1. ");
+        QCOMPARE(c->editedText(), QStringLiteral("1. "));
+        QVERIFY(c->editedContent()->lists.empty());
+        w.tools().textPrefs.autoLists = true;
+        c->selectAllText();
+        c->pasteText(QStringLiteral("1. "));
+        QCOMPARE(c->editedText(), QStringLiteral("1. "));
+        c->selectAllText();
+        QTest::keyClicks(c, "x * ");
+        QTest::keyClick(c, Qt::Key_Return, Qt::ShiftModifier);
+        QTest::keyClicks(c, "- ");
+        QVERIFY(c->editedContent()->lists.empty());
+        c->selectAllText();
+        QTest::keyClicks(c, "1.");
+        w.tools().text.baselineShift = 5;
+        emit w.findChild<OptionsBar*>()->textOptionsChanged();
+        QTest::keyClicks(c, " x");
+        QCOMPARE(c->editedText(), QStringLiteral("x"));
+        QCOMPARE(c->editedContent()->styleAt(0).baselineShift, 5.f);
+        c->cancelText();
+        QVERIFY(c->editTextLayer(index));
+        QTest::keyClicks(c, "1. ");
+        QVERIFY(c->editedText().isEmpty());
+        QCOMPARE(c->textCaret(), 0);
+        QCOMPARE(c->editedContent()->listAt(0), List::Decimal);
+        QVERIFY(!img::contentBounds(*s->doc().activeLayer()).empty());
+        c->textUndo();
+        QCOMPARE(c->editedText(), QStringLiteral("1. "));
+        QCOMPARE(c->textCaret(), 3);
+        QVERIFY(c->editedContent()->lists.empty());
+        c->textRedo();
+        QVERIFY(c->editedText().isEmpty());
+        QCOMPARE(c->editedContent()->listAt(0), List::Decimal);
+        QTest::keyClicks(c, "A");
+        QTest::keyClick(c, Qt::Key_Return);
+        QTest::keyClicks(c, "B");
+        QCOMPARE(c->editedText(), QStringLiteral("A\nB"));
+        QCOMPARE(c->editedContent()->listMarkers(), std::vector<std::string>({"1.", "2."}));
+        c->setTextCaret(2);
+        QTest::keyClicks(c, "* "); // la liste existe déjà
+        QCOMPARE(c->editedText(), QStringLiteral("A\n* B"));
+        c->setTextSelection(2, 4);
+        QTest::keyClick(c, Qt::Key_Backspace);
+        QTest::keyClick(c, Qt::Key_Return);
+        QCOMPARE(c->editedContent()->listMarkers(), std::vector<std::string>({"1.", "2.", "3."}));
+        QTest::keyClick(c, Qt::Key_Backspace); // sortir de la liste sans effacer le paragraphe
+        QCOMPARE(c->editedText(), QStringLiteral("A\n\nB"));
+        QCOMPARE(c->editedContent()->listAt(2), List::None);
+        c->textUndo();
+        QCOMPARE(c->editedContent()->listAt(2), List::Decimal);
+        c->textUndo();
+        c->selectAllText();
+        c->copyText(false);
+        QCOMPARE(QApplication::clipboard()->text(), QStringLiteral("A\nB"));
+        c->commitText();
+        s->undo();
+        QCOMPARE(s->doc().activeLayer()->text->text, t.text);
+        QVERIFY(s->doc().activeLayer()->text->lists.empty());
+        s->redo();
+        QCOMPARE(s->doc().activeLayer()->text->listAt(1), List::Decimal);
+        const int other = s->newTextLayer(t);
+        s->commitText(QStringLiteral("Copie"));
+        QVERIFY(c->editTextLayer(other));
+        c->pasteStyledText();
+        QCOMPARE(c->editedContent()->listMarkers(), std::vector<std::string>({"1.", "2."}));
+        c->cancelText();
+
+        for (const auto& prefix : {QStringLiteral("a) "), QStringLiteral("* "), QStringLiteral("- ")}) {
+            QVERIFY(c->editTextLayer(other));
+            c->pasteText(QStringLiteral("été\n"));
+            w.tools().setTextSize(21);
+            emit w.findChild<OptionsBar*>()->textOptionsChanged();
+            QTest::keyClicks(c, prefix);
+            QCOMPARE(c->textCaret(), 4);
+            QTest::keyClicks(c, "X");
+            QCOMPARE(c->editedContent()->styleAt(std::string("été\n").size()).size, 21.f);
+            QTest::keyClick(c, Qt::Key_Return);
+            QTest::keyClicks(c, "Y");
+            QCOMPARE(c->editedText(), QStringLiteral("été\nX\nY"));
+            const auto first = prefix.trimmed().toStdString();
+            QCOMPARE(c->editedContent()->listMarkers(), std::vector<std::string>({"", first, first == "a)" ? "b)" : first}));
+            c->setTextSelection(4, 7);
+            QCOMPARE(c->selectedText().listAt(0), c->editedContent()->listAt(1));
+            c->cancelText();
+            QCOMPARE(s->doc().activeLayer()->text->text, t.text);
+            QVERIFY(s->doc().activeLayer()->text->lists.empty());
+        }
+        s->markSaved({});
+    }
+
+    void typeListLayout()
+    {
+        using List = img::TextContent::List;
+        img::TextContent t = ToolState::startText();
+        t.size = 30;
+        t.m = {1, 0, 0, 1, 80, 80};
+        t.setList(0, List::Decimal);
+        const auto empty = layoutText(t);
+        QVERIFY(empty->lines.front().marker);
+        QCOMPARE(empty->lines.front().carets.size(), size_t(1));
+        QVERIFY(empty->lines.front().carets.front() > 0);
+        QCOMPARE(hitText(*empty, {0, 0}), 0);
+        QVERIFY(!textGlyphs(*empty).empty());
+        QVERIFY(!textMask(t, 300, 240).empty());
+        QVERIFY(textFrame(t, true).has_value());
+        t.text = "ABC";
+        const auto simple = layoutText(t);
+        QCOMPARE(simple->text, QStringLiteral("ABC"));
+        QCOMPARE(simple->lines.front().carets.size(), size_t(4));
+        QCOMPARE(textGlyphs(*simple).size(), textGlyphs(*empty).size() + 3);
+        QVERIFY(textLines(t).front().text.starts_with("1."));
+        const double start = simple->lines.front().carets.front();
+        t.align = img::TextContent::Align::Center;
+        const auto centered = layoutText(t);
+        QVERIFY(std::abs(centered->lines.front().markerAt.x() + centered->lines.front().carets.back()) < 1);
+        t.align = img::TextContent::Align::Left;
+        t.text = "אב";
+        const auto rtl = layoutText(t);
+        QVERIFY(rtl->lines.front().markerAt.x() > rtl->lines.front().carets.front());
+        t.text = "ABC\nDEF";
+        t.setList(1, List::Decimal);
+        t.box = true;
+        t.boxW = start;
+        t.boxH = 420;
+        const auto narrow = layoutText(t);
+        QVERIFY(narrow->lines.size() >= 3);
+        QVERIFY(narrow->lines[0].end > 0);
+        QVERIFY(!narrow->lines[1].marker);
+        QCOMPARE(std::count_if(narrow->lines.begin(), narrow->lines.end(), [](const auto& l) { return bool(l.marker); }), 2);
+        const auto point = toPointText(t);
+        QCOMPARE(point.listMarkers(), t.listMarkers());
+        QCOMPARE(point.paragraphAt(point.text.size()), size_t(1));
+        t.boxH = 1;
+        QCOMPARE(toPointText(t).lists.size(), size_t(1));
+        QCOMPARE(textLines(t).size(), size_t(1));
+        t.vertical = true;
+        t.boxW = 420;
+        const auto vertical = layoutText(t);
+        QVERIFY(vertical->lines.front().marker);
+        QVERIFY(vertical->lines.front().carets.front() > 0);
+        QCOMPARE(vertical->lines.front().end, 1);
+        QVERIFY(!vertical->lines[1].marker);
+        QCOMPARE(hitText(*vertical, {vertical->lines.front().base, 0}), 0);
+        QVERIFY(!textGlyphs(*vertical).empty());
     }
 
     void typeFractionalWidths()
@@ -17267,7 +17449,10 @@ private slots:
         QTest::keyClicks(canvas, QStringLiteral("I"));
         {
             // Le voile rouge à 50 % se mêle au blanc en lumière linéaire : 255, 187, 187 (PhotoCraft #12083)
-            const QColor veil = canvas->grab().toImage().pixelColor(at(290, 190));
+            // Avec OpenGL, grab() sur le parent laisse de côté la surimpression dessinée par la vue.
+            auto* gl = canvas->findChild<QOpenGLWidget*>();
+            const QImage view = gl ? gl->grabFramebuffer() : canvas->grab().toImage();
+            const QColor veil = view.pixelColor(at(290, 190) * view.devicePixelRatio());
             QVERIFY2(veil.red() >= 253 && std::abs(veil.green() - 187) <= 3 && std::abs(veil.blue() - 187) <= 3,
                      qPrintable(QStringLiteral("%1 %2 %3").arg(veil.red()).arg(veil.green()).arg(veil.blue())));
         }

@@ -372,6 +372,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Le corps accepte les points, pixels, pouces, centimètres, millimètres et picas. La barre d'options et le panneau Caractère signalent une saisie invalide ou une taille hors de l'intervalle de 0,01 à 1 296 pt.
 - Les boutons OpenType du panneau Caractère et son menu reprennent les réglages du menu Texte. La métrique proportionnelle reste active. Kana et Italiques romains deviennent disponibles pour le texte japonais si la police les prend en charge.
 - Dans Édition › Raccourcis clavier › Texte, attribuez une touche à « Basculer entre texte de point et texte de paragraphe ». Le raccourci valide la saisie et demande confirmation avant de supprimer du texte qui déborde du cadre.
+- En début de paragraphe, tapez `1.`, `a)`, `*` ou `-` puis une espace pour commencer une liste. Entrée la poursuit et Retour arrière en début d’élément retire sa puce ou son numéro. Annuler juste après la conversion rétablit le préfixe tapé. Le texte brut collé reste tel quel.
+- La détection automatique des listes se règle dans Préférences › Texte. Le format Imagine conserve les puces et les numéros séparément du texte modifiable. En PSD et PSB, les marqueurs figurent uniquement dans les pixels du calque.
 - Panneau Paragraphe : les sept alignements (justifications comprises), retraits, espace avant et après
 - Panneaux Styles de caractères et Styles de paragraphes : créer, appliquer, remplacements (« + »), effacer le
   remplacement, redéfinir, options, supprimer ; les styles sont gardés dans le document

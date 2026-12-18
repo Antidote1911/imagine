@@ -15765,6 +15765,10 @@ Do you want to continue?</translation>
         <translation>Fill New Type Layers with Placeholder Text</translation>
     </message>
     <message>
+        <source>Détecter automatiquement les listes à puces et numérotées pendant la saisie</source>
+        <translation>Automatically detect bulleted and numbered lists while typing</translation>
+    </message>
+    <message>
         <source>Activer les variantes de glyphes des calques de texte</source>
         <translation>Enable Type Layer Glyph Alternates</translation>
     </message>

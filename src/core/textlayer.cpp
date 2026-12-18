@@ -162,6 +162,42 @@ void TextContent::restyle(size_t from, size_t to, const std::function<void(CharS
     setCharRuns(std::move(out));
 }
 
+size_t TextContent::paragraphAt(size_t byte) const
+{
+    return static_cast<size_t>(std::count(text.begin(), text.begin() + std::min(byte, text.size()), '\n'));
+}
+
+void TextContent::setList(size_t paragraph, List type)
+{
+    if (listAt(paragraph) == type || paragraph > paragraphAt(text.size())) return;
+    if (paragraph >= lists.size()) lists.resize(paragraph + 1);
+    lists[paragraph] = type;
+    while (!lists.empty() && lists.back() == List::None) lists.pop_back();
+}
+
+std::vector<std::string> TextContent::listMarkers() const
+{
+    std::vector<std::string> markers(lists.size());
+    size_t number = 0;
+    for (size_t i = 0; i < lists.size(); ++i) {
+        const auto type = lists[i];
+        if (type == List::Decimal || type == List::LowerAlpha) ++number;
+        else number = 0;
+        switch (type) {
+        case List::None: break;
+        case List::Star: markers[i] = "*"; break;
+        case List::Dash: markers[i] = "-"; break;
+        case List::Decimal: markers[i] = std::to_string(number) + "."; break;
+        case List::LowerAlpha:
+            for (size_t n = number; n; n = (n - 1) / 26) markers[i].push_back(static_cast<char>('a' + (n - 1) % 26));
+            std::reverse(markers[i].begin(), markers[i].end());
+            markers[i] += ')';
+            break;
+        }
+    }
+    return markers;
+}
+
 void TextContent::replaceText(size_t from, size_t to, std::string_view with)
 {
     from = std::min(from, text.size());
@@ -170,6 +206,18 @@ void TextContent::replaceText(size_t from, size_t to, std::string_view with)
     // La plage qui reçoit le nouveau texte
     const CharStyle host = styleAt(from < to || from == 0 ? from : from - 1);
     const size_t end = text.size();
+    if (!lists.empty()) {
+        // Un retour prolonge la liste. Une fusion conserve le style du premier paragraphe.
+        const size_t paragraph = paragraphAt(from);
+        if (paragraph < lists.size()) {
+            const size_t removed = static_cast<size_t>(std::count(text.begin() + from, text.begin() + to, '\n'));
+            const size_t added = static_cast<size_t>(std::count(with.begin(), with.end(), '\n'));
+            const auto type = lists[paragraph];
+            lists.erase(lists.begin() + paragraph + 1, lists.begin() + std::min(lists.size(), paragraph + 1 + removed));
+            lists.insert(lists.begin() + paragraph + 1, added, type);
+            while (!lists.empty() && lists.back() == List::None) lists.pop_back();
+        }
+    }
     text.replace(from, to - from, with);
     std::vector<CharRun> out;
     for (const CharRun& r : old)
@@ -329,7 +377,7 @@ std::vector<uint8_t> encodeText(const TextContent& t)
     for (float v : t.color) putF(o, v);
     o.push_back(static_cast<uint8_t>(t.align));
     o.push_back(static_cast<uint8_t>(t.antialias));
-    o.push_back(static_cast<uint8_t>((t.vertical ? 1 : 0) | (t.box ? 2 : 0) | (t.fractionalWidths ? 0 : 4)));
+    o.push_back(static_cast<uint8_t>((t.vertical ? 1 : 0) | (t.box ? 2 : 0) | (t.fractionalWidths ? 0 : 4) | (t.lists.empty() ? 0 : 8)));
     putD(o, t.boxW);
     putD(o, t.boxH);
     for (double v : t.m) putD(o, v);
@@ -371,6 +419,11 @@ std::vector<uint8_t> encodeText(const TextContent& t)
             for (const CharRun& r : all) putS(o, r.style.language);
         if (digits)
             for (const CharRun& r : all) o.push_back(static_cast<uint8_t>(r.style.digits));
+    }
+    // Extension facultative après les attributs des caractères. Les anciens lecteurs ignorent cette fin de bloc.
+    if (!t.lists.empty()) {
+        put32(o, static_cast<uint32_t>(t.lists.size()));
+        for (auto list : t.lists) o.push_back(static_cast<uint8_t>(list));
     }
     return o;
 }
@@ -498,6 +551,16 @@ std::optional<TextContent> decodeText(const uint8_t* p, size_t size)
         const auto digit = [&] { return static_cast<CharStyle::Digits>(std::min<uint8_t>(u8(), static_cast<uint8_t>(CharStyle::Digits::Persian))); };
         t.digits = digit();
         for (CharRun& r : t.runs) r.style.digits = digit();
+    }
+    if (flags & 8) {
+        const size_t count = u32();
+        if (!ok || count > static_cast<size_t>(end - p) || count > t.paragraphAt(t.text.size()) + 1) return std::nullopt;
+        t.lists.reserve(count);
+        for (size_t i = 0; i < count; ++i) {
+            const uint8_t list = u8();
+            if (list > static_cast<uint8_t>(TextContent::List::LowerAlpha)) return std::nullopt;
+            t.lists.push_back(static_cast<TextContent::List>(list));
+        }
     }
     if (!ok || t.size <= 0 || t.size > 10000) return std::nullopt;
     return t;
