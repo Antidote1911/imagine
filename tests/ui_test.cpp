@@ -5705,6 +5705,151 @@ private slots:
         QSettings().remove(QStringLiteral("glyphs/recent"));
     }
 
+    void typeMissingFontClick()
+    {
+        MainWindow w;
+        w.resize(1400, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(540, 300, true);
+        Session* s = canvas->session();
+        const img::Document& doc = s->doc();
+        w.setTool(Tool::Type);
+        img::TextContent t;
+        t.text = "Abcd";
+        t.family = "Police absente du calque";
+        t.size = 36;
+        t.m = {1, 0, 0, 1, 30, 80};
+        t.restyle(1, 3, [](img::CharStyle& st) {
+            st.family = "DejaVu Sans";
+            st.style = "Bold";
+        });
+        const int layer = s->newTextLayer(t);
+        s->commitText(QStringLiteral("Abcd"));
+        t.text = "Autre";
+        t.runs.clear();
+        t.family = "Police absente ailleurs";
+        t.m[5] = 200;
+        const int other = s->newTextLayer(t);
+        s->commitText(QStringLiteral("Autre"));
+        const int before = s->history().index();
+        const auto original = doc.layer(layer).text;
+        const QPoint pos = canvas->fromDoc({38, 73}).toPoint();
+        QCOMPARE(canvas->textLayerUnder(canvas->toDoc(pos)), layer);
+        const auto click = [&](const QString& answer) {
+            QObject context;
+            bool asked = false, managed = false;
+            QTimer::singleShot(0, &context, [&] {
+                auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+                QVERIFY(box);
+                const auto close = qScopeGuard([box] { if (box->isVisible()) box->reject(); });
+                QCOMPARE(box->objectName(), QStringLiteral("missingFontEdit"));
+                QCOMPARE(box->defaultButton(), box->button(QMessageBox::Cancel));
+                QCOMPARE(box->escapeButton(), box->button(QMessageBox::Cancel));
+                QCOMPARE(box->text().count(QStringLiteral("Police absente du calque")), 1);
+                QVERIFY(!box->text().contains(QStringLiteral("ailleurs")));
+                asked = true;
+                if (answer.isEmpty()) return QTest::keyClick(box, Qt::Key_Return);
+                if (answer == QStringLiteral("Gérer")) {
+                    QTimer::singleShot(0, &context, [&] {
+                        auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                        QVERIFY(dlg);
+                        const auto closeManager = qScopeGuard([dlg] { dlg->reject(); });
+                        QCOMPARE(dlg->objectName(), QStringLiteral("resolveFontsDialog"));
+                        QCOMPARE(dlg->findChildren<QComboBox*>().size(), 2);
+                        managed = true;
+                    });
+                }
+                for (auto* b : box->buttons())
+                    if (b->text().remove(QLatin1Char('&')) == answer) return b->click();
+                QFAIL("Bouton de réponse introuvable");
+            });
+            QTest::mouseClick(canvas, Qt::LeftButton, {}, pos);
+            QVERIFY(asked);
+            QCOMPARE(managed, answer == QStringLiteral("Gérer"));
+        };
+        for (const QString& answer : {QString(), QStringLiteral("Gérer")}) {
+            click(answer);
+            QVERIFY(!canvas->isEditingText());
+            QCOMPARE(doc.active(), other);
+            QCOMPARE(doc.layer(layer).text, original);
+            QCOMPARE(s->history().index(), before);
+        }
+        click(QStringLiteral("Remplacer"));
+        QVERIFY(canvas->isEditingText());
+        QCOMPARE(doc.active(), layer);
+        QCOMPARE(s->history().index(), before);
+        const auto& text = *doc.layer(layer).text;
+        for (size_t i : {0, 3}) QCOMPARE(text.styleAt(i).family, defaultFontFamily().toStdString());
+        QCOMPARE(text.styleAt(1).family, std::string("DejaVu Sans"));
+        QCOMPARE(text.styleAt(1).style, std::string("Bold"));
+        QCOMPARE(doc.layer(other).text->family, std::string("Police absente ailleurs"));
+        canvas->cancelText();
+        QCOMPARE(*doc.layer(layer).text, *original);
+        QCOMPARE(s->history().index(), before);
+        click(QStringLiteral("Remplacer"));
+        QTest::keyClicks(canvas, QStringLiteral("X"));
+        canvas->commitText();
+        QCOMPARE(s->history().index(), before + 1);
+        QVERIFY(doc.layer(layer).text->text.find('X') != std::string::npos);
+        QCOMPARE(doc.layer(layer).text->family, defaultFontFamily().toStdString());
+        s->undo();
+        QCOMPARE(*doc.layer(layer).text, *original);
+        // Une commande d'édition directe ne pose pas la question réservée au clic.
+        QVERIFY(canvas->editTextLayer(layer));
+        QCOMPARE(canvas->editedContent()->family, original->family);
+        canvas->cancelText();
+    }
+
+    void importedTypeHit()
+    {
+        QTemporaryDir dir;
+        MainWindow w;
+        w.resize(1400, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        Session* s = w.newDocument(640, 300, true)->session();
+        img::TextContent t;
+        t.family = "DejaVu Sans";
+        t.text = "Exemple";
+        t.size = 36;
+        t.m = {1, 0, 0, 1, 40, 90};
+        const int lower = s->newTextLayer(t);
+        s->commitText(QStringLiteral("Dessous"));
+        t.m[4] = 320;
+        const int upper = s->newTextLayer(t);
+        // Le fichier dessine le calque supérieur sur la ligne de celui du dessous, loin de sa propre composition.
+        img::Layer& shifted = s->doc().layer(upper);
+        shifted.x = 45;
+        shifted.y = 62;
+        shifted.pixels = img::TileBuffer();
+        shifted.pixels.fillRect({0, 0, 25, 28}, {0, 0, 0, 255});
+        s->commitText(QStringLiteral("Dessus"));
+        t.m = {1, 0, 0, 1, 40, 200};
+        s->newTextLayer(t);
+        s->commitText(QStringLiteral("Autre ligne"));
+        const int aligned = s->newTextLayer(t);
+        img::Layer& same = s->doc().layer(aligned);
+        const auto info = layoutText(t);
+        const int width = static_cast<int>(info->lines.front().carets.back());
+        same.pixels = img::TileBuffer();
+        same.pixels.fillRect({40, 172, 20, 28}, {0, 0, 0, 255});
+        same.pixels.fillRect({40 + width - 20, 172, 20, 28}, {0, 0, 0, 255});
+        s->commitText(QStringLiteral("Aligné"));
+        const QString path = dir.filePath(QStringLiteral("texte.psd"));
+        QString error;
+        QVERIFY2(psdfiles::write(path, s->doc(), error), qPrintable(error));
+        QVERIFY(w.openFile(path));
+        CanvasWidget* canvas = w.currentCanvas();
+        QVERIFY(canvas->session() != s);
+        const img::Document& doc = canvas->session()->doc();
+        QVERIFY(doc.layer(upper).text && doc.layer(upper).psd);
+        QCOMPARE(canvas->textLayerUnder({55, 80}), upper);
+        QCOMPARE(canvas->textLayerUnder({95, 80}), lower);
+        QCOMPARE(canvas->textLayerUnder({340, 80}), -1); // aucune encre à la position théorique
+        QCOMPARE(canvas->textLayerUnder({40.0 + width / 2.0, 190}), aligned); // entre les lettres, sur la ligne
+    }
+
     void missingFontsAndDefaults()
     {
         QSettings().remove(QStringLiteral("type/defaultTextStyles"));

@@ -2,6 +2,7 @@
 // un calque de texte le reprend. La frappe, les flèches, Maj, Ctrl + A, le presse-papiers et les touches mortes
 // (méthode de saisie) modifient le texte ; Ctrl + Entrée, Échap ou ✓ valident, Ctrl + . annule, comme dans PhotoCraft.
 #include "canvaswidget.h"
+#include "core/psd/psddata.h"
 #include "glyphalternates.h"
 #include "textrender.h"
 
@@ -215,23 +216,41 @@ int CanvasWidget::textLayerAt(QPointF docPos) const
     return best;
 }
 
+// Le PSD peut garder des pixels composés avec une autre police. Comparer les quatre bords dans le
+// document, à une demi-hauteur de ligne près, y compris après rotation ou changement d'échelle (#24476).
+static bool matchesTextPixels(const img::TextContent& t, const TextLayoutInfo& info, const QRectF& lines, const img::Rect& ink)
+{
+    if (lines.isEmpty() || info.lines.empty()) return false;
+    const auto* first = &info.lines.front();
+    for (const auto& line : info.lines) {
+        if (QStringView(info.text).mid(line.start, line.end - line.start).trimmed().isEmpty()) continue;
+        first = &line;
+        break;
+    }
+    const double scale = info.vertical ? std::hypot(t.m[0], t.m[1]) : std::hypot(t.m[2], t.m[3]);
+    const double tolerance = (first->ascent + first->descent) * scale / 2;
+    const QRectF laid = matrixOf(t).mapRect(lines);
+    return std::isfinite(tolerance) && tolerance > 0 && std::abs(laid.left() - ink.x) <= tolerance &&
+           std::abs(laid.top() - ink.y) <= tolerance && std::abs(laid.right() - (ink.x + ink.w)) <= tolerance &&
+           std::abs(laid.bottom() - (ink.y + ink.h)) <= tolerance;
+}
+
 double CanvasWidget::textDistance(const img::TextContent& t, const img::Layer* l, QPointF p) const
 {
-    // 0 : sur une ligne ; 1 : dans les limites du texte ou de ses pixels ; 2 et plus : à côté ; -1 : trop loin
+    // 0 : sur une ligne ou un pixel visible décalé ; 1 : dans les limites ; 2 et plus : à côté ; -1 : trop loin
     double d = 1e300;
-    if (l) {
-        const img::Rect ink = img::contentBounds(*l);
-        if (!ink.empty()) {
-            const double dx = std::max({ink.x - p.x(), 0.0, p.x() - (ink.x + ink.w)}), dy = std::max({ink.y - p.y(), 0.0, p.y() - (ink.y + ink.h)});
-            d = std::hypot(dx, dy);
-        }
-        // Texte déformé : il est dessiné hors de ses lignes, ses pixels comptent à leur place
-        if (t.warped() && l->pixels.pixel(static_cast<int>(std::floor(p.x())), static_cast<int>(std::floor(p.y()))).a > 0) return 0;
+    const img::Rect ink = l ? img::contentBounds(*l) : img::Rect{};
+    if (!ink.empty()) {
+        const double dx = std::max({ink.x - p.x(), 0.0, p.x() - (ink.x + ink.w)}), dy = std::max({ink.y - p.y(), 0.0, p.y() - (ink.y + ink.h)});
+        d = std::hypot(dx, dy);
     }
+    const bool imported = l && !ink.empty() && l->psd && l->psd->frozen && l->pixels.revision() == l->psd->revision && !t.warped();
+    bool offLayout = imported;
     if (const auto u = t.unmap(p.x(), p.y())) {
         const QPointF q(u->first, u->second);
         const auto info = layoutText(t);
         QRectF bounds;
+        bool onLine = false;
         for (size_t k = 0; k < info->lines.size(); ++k) {
             if (t.box && static_cast<int>(k) >= info->shownLines) break;
             const auto& line = info->lines[k];
@@ -239,12 +258,18 @@ double CanvasWidget::textDistance(const img::TextContent& t, const img::Layer* l
             const auto [lo, hi] = std::minmax_element(line.carets.begin(), line.carets.end());
             const QRectF r = info->vertical ? QRectF(line.base - line.ascent, *lo, line.ascent + line.descent, *hi - *lo)
                                             : QRectF(*lo, line.base - line.ascent, *hi - *lo, line.ascent + line.descent);
-            if (!t.warped() && r.width() > 0 && r.height() > 0 && r.contains(q)) return 0;
+            if (!t.warped() && !r.isEmpty() && r.contains(q)) onLine = true;
             bounds = bounds.united(r);
         }
-        if (t.box) bounds = QRectF(0, 0, t.boxW, t.boxH);
-        d = std::min(d, bounds.contains(q) ? 0.0 : polygonDistance(matrixOf(t).map(QPolygonF(bounds)), p));
+        offLayout = imported && !matchesTextPixels(t, *info, bounds, ink);
+        if (!offLayout) {
+            if (onLine) return 0;
+            if (t.box) bounds = QRectF(0, 0, t.boxW, t.boxH);
+            d = std::min(d, bounds.contains(q) ? 0.0 : polygonDistance(matrixOf(t).map(QPolygonF(bounds)), p));
+        }
     }
+    if (l && (offLayout || t.warped()) && d == 0 &&
+        l->pixels.pixel(static_cast<int>(std::floor(p.x())) - l->x, static_cast<int>(std::floor(p.y())) - l->y).a > 0) return 0;
     if (d == 0) return 1;
     return d * zoom_ <= 6 ? 2 + d : -1;
 }
@@ -317,6 +342,11 @@ bool CanvasWidget::textPress(QPointF pos, Qt::KeyboardModifiers mods)
         if (const int i = textLayerAt(d); i >= 0) {
             if (session_->doc().layer(i).allLocks() & img::LockAll) {
                 emit message(tr("Impossible de modifier le texte : le calque est verrouillé."));
+                return true;
+            }
+            const QStringList missing = missingTextFamilies(*session_->doc().layer(i).text);
+            if (!missing.isEmpty()) {
+                emit editMissingFontsRequested(i, d, missing);
                 return true;
             }
             session_->setActiveLayer(i);

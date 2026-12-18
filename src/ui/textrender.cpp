@@ -174,6 +174,23 @@ QString defaultFontFamily()
     return QFontInfo(QFontDatabase::systemFont(QFontDatabase::GeneralFont)).family();
 }
 
+QStringList missingTextFamilies(const img::TextContent& text)
+{
+    QStringList missing;
+    for (const img::CharRun& r : text.charRuns()) {
+        const QString family = QString::fromStdString(r.style.family);
+        if (!family.isEmpty() && !QFontDatabase::hasFamily(family) && !missing.contains(family)) missing << family;
+    }
+    return missing;
+}
+
+void replaceTextFamily(img::CharStyle& style, const std::string& family)
+{
+    // Le style Regular de la nouvelle police (PhotoCraft), sinon celui que Qt lui donne.
+    style.family = family;
+    style.style = QFontDatabase::styles(QString::fromStdString(family)).contains(QStringLiteral("Regular")) ? "Regular" : "";
+}
+
 bool fontHasFeature(const img::CharStyle& s, const char* tag)
 {
     // Une lecture par police et par fonction (le menu Texte la demande à chaque mise à jour)

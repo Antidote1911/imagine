@@ -350,6 +350,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Edit › Find and Replace Text (all layers or the selected ones, forward or backward, match case, whole word, ignore accents)
 - Type › Match Font…: a box on the image, adjusted by its corners, sides and inside, and the ten installed fonts closest to the text it holds (Roman or Japanese); a click shows the font on the selected type layers, OK applies it and makes it the Type tool's font; favourite star (PhotoCraft's recognition)
 - Type › Replace All Missing Fonts, Resolve Missing Fonts, Save and Load Default Type Styles
+- When you click text with a missing font, Cancel keeps the current selection. Replace uses the default font for the affected runs on that layer. A single undo restores both the font and the text. Manage lists missing fonts throughout the document.
+- On PSD and PSB layers, the Type tool follows the letters visible in the file even when local fonts shift the layout. When the layout matches, you can also click between letters.
 - Type › Language Options: Default, East Asian or Middle Eastern Features, and the Middle Eastern & South Asian Composer (a remembered choice, as in PhotoCraft)
 - Type › Font Preview Size: a sample of each font in the font list
 - One font, size, colour or style per range of characters in the same layer

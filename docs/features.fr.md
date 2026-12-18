@@ -383,6 +383,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Edition › Rechercher et remplacer du texte (tous les calques ou ceux choisis, vers l'avant ou l'arrière, casse, mot entier, accents)
 - Texte › Correspondance de police… : une boîte posée sur l'image, réglable par ses coins, ses côtés et son intérieur, et les dix polices installées les plus proches du texte qu'elle contient (romain ou japonais) ; un clic montre la police sur les calques de texte sélectionnés, OK la leur donne et en fait celle de l'outil Texte ; étoile des favoris (reconnaissance de PhotoCraft)
 - Texte › Remplacer et résoudre les polices manquantes, enregistrer et charger les styles de texte par défaut
+- Si une police manque au clic de l'outil Texte, Annuler conserve la sélection. Remplacer utilise la police par défaut pour les passages concernés sur ce calque. Une seule annulation rétablit la police et la saisie. Gérer ouvre la liste des polices manquantes du document.
+- Dans un PSD ou un PSB, l'outil Texte repère les lettres aux emplacements visibles dans le fichier, même quand la police locale décale la composition. Si la composition correspond, on peut aussi cliquer entre les lettres.
 - Texte › Options de langue : Fonctionnalités par défaut, d'Asie orientale ou du Moyen-Orient, et le Compositeur Moyen-Orient et Asie du Sud (un choix retenu, comme dans PhotoCraft)
 - Texte › Taille de l'aperçu de la police : un exemple de chaque police dans la liste des polices
 - Une police, un corps, une couleur ou un style pour chaque plage de caractères d'un même calque
