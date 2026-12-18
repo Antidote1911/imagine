@@ -614,7 +614,8 @@ Fait :
       actif (taille gardée pour les formes rondes, mode, opacité, flux et pression de la barre d'options gardés :
       règle de PhotoCraft) ; bouton Paramètres de forme
 - [ ] Formes : les groupes Formes sèches, humides et effets spéciaux (pointes échantillonnées, textures) manquent ;
-      Créer un groupe, Créer une forme et Supprimer sont grisés ; pas de menu du panneau ni d'import `.abr`
+      Créer un groupe, Créer une forme et Supprimer sont grisés.
+- [x] Formes et sélecteur de la barre d’options, menu d’import et d’export des formes sélectionnées en `.abr` ; voir #25008.
 - [x] Sélecteur de formes prédéfinies de la barre d'options : Taille, Dureté, puis la liste des formes
 - [x] Paramètres de forme (`F5`, et le bouton de la barre d'options des outils de peinture) : rangé avec Formes
       dans la colonne d'icônes ; sections Forme de la pointe (taille, retournements, angle, arrondi, dureté, pas),
@@ -1246,7 +1247,7 @@ de Photoshop, à relire avec un vrai Photoshop français sous les yeux).
 **Paramètres prédéfinis**
 
 - [x] Gestionnaire des paramètres prédéfinis… (PhotoCraft : Formes, Formes personnalisées, Motifs ; renommer, supprimer ;
-      nom de forme déjà pris refusé, l'outil suit la forme renommée ; liste gardée. Charger… grisé : pas d'import `.abr`)
+      nom de forme déjà pris refusé, l'outil suit la forme renommée ; liste gardée. Charger… importe les formes `.abr`.)
 - [x] Migrer les paramètres prédéfinis (PhotoCraft : groupes de dégradés, de styles et de formes et outils prédéfinis d'un
       autre fichier de réglages d'Imagine, ajoutés quand leur nom manque ; les motifs ne sont pas gardés dans les réglages)
 
@@ -2045,7 +2046,7 @@ Entre Affichage et Fenêtre, comme dans Photoshop depuis la version 22 (absent d
 | Camera Raw (DNG, NEF, ARW, RAF, 3FR…) | partiel | à faire |
 | AVIF, JPEG XL, JPEG 2000, CR3 Canon | absents de PhotoCraft | à faire : occasion de faire mieux |
 | Filtres Filter Factory : `.8bf` autonomes, réglages `.afs`, `.txt`, `.pff` | absents de PhotoCraft | formules lues et interprétées (Filtre › catégorie) |
-| Préréglages : `.abr` formes, `.atn` actions, `.pat` motifs ; `.asl` styles, `.grd` dégradés, `.aco`/`.act`/`.ase`/`.gpl` nuanciers (faits) | partiel | à faire |
+| Préréglages | partiel | `.abr` formes, `.asl` styles, `.grd` dégradés, `.aco`/`.act`/`.ase`/`.gpl` nuanciers faits. Restent `.atn` actions et `.pat` motifs |
 
 **PSD et PSB, ce qui reste** (vérifié contre PhotoCraft et, dans les deux sens, avec
 ImageMagick en gris, RVB et CMJN ; jamais ouvert dans Photoshop, ni essayé avec un fichier de Photoshop)
@@ -2213,7 +2214,7 @@ boîtes. Les commandes de menu non faites sont les cases vides de la section 3.
 **Peinture et retouche**
 
 - [x] Source de la Forme d'historique : un autre état ou un instantané que celui de l'ouverture
-- [ ] Formes sèches, humides et effets spéciaux ; outils prédéfinis convertis en formes ; import `.abr`
+- [ ] Formes sèches, humides et effets spéciaux ; outils prédéfinis convertis en formes
 - [x] « Transformer en cas de dépôt » du Déplacement selon le contenu (PhotoCraft cam_transform) : échelle par axe
       (1 à 10 000 %, symétrie comprise) et rotation autour du centre de la zone, la sélection transformée avec le
       contenu et gardée là où il tombe ; boîte sur la pièce déposée (déplacer, poignées, pivoter hors de la boîte),
@@ -2489,7 +2490,11 @@ de pixels et Aperçu de la forme gardés sans ligne de menu). Reste à porter, p
 - [x] Le bouton Annotations de la barre d’options suit la visibilité du panneau (#25133).
 - [x] Informations indique comment prélever la couleur de premier plan sur l’image pendant Remplir (#14654).
       Le clic fonctionne quel que soit l’outil et suit la rotation de la vue.
-- [ ] Interface : export `.abr` (#25008, avec l'import)
+- [x] Formes Photoshop `.abr` (#25008). Lecture des versions 1, 2 et 6 à 10, écriture 6.2 avec dossiers, pointes
+      partagées, formes calculées, dynamiques et réglages d’outil. Le panneau exporte la sélection dans l’ordre
+      de la liste. Le gestionnaire charge les formes. Aller-retour testé avec le lecteur et l’écrivain de PhotoCraft.
+- [ ] Formes `.abr` encore limitées par le moteur de peinture. Texture, Forme double et Pose du pinceau signalées
+      à l’import. Pointes ramenées à 8 bits et à 2 500 pixels de côté au maximum.
 - [x] Limites des carreaux de l'aperçu du motif en RVB (85, 142, 240) (#18315)
 
 **Commits de PhotoCraft du 18 décembre 2026** (76fc61a093 → f37fda8355, PR #25509, #25922, #15412, #16152) :

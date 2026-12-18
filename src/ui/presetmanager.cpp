@@ -53,7 +53,10 @@ PresetManagerDialog::PresetManagerDialog(QWidget* parent) : QDialog(parent)
     auto* buttons = new QDialogButtonBox;
     load_ = buttons->addButton(tr("Charger…"), QDialogButtonBox::ActionRole);
     load_->setToolTip(tr("Importer des formes (.abr)"));
-    load_->setEnabled(false); // lecture des formes .abr pas encore faite
+    load_->setObjectName(QStringLiteral("presetLoadBrushes"));
+    connect(load_, &QPushButton::clicked, this, [this] {
+        if (kind() == Brushes && BrushLibrary::instance().askImport(this)) reload();
+    });
     QPushButton* done = buttons->addButton(tr("Terminé"), QDialogButtonBox::AcceptRole);
     done->setDefault(true);
     connect(buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);

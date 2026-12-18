@@ -3,6 +3,16 @@
 #include "scaledslider.h"
 #include "icons.h"
 #include "toolstate.h"
+#include "toolsettings.h"
+#include "core/psd/abr.h"
+
+#include <QDir>
+#include <QFileDialog>
+#include <QFileInfo>
+#include <QMenu>
+#include <QMessageBox>
+#include <QSaveFile>
+#include <QSet>
 
 #include <QHBoxLayout>
 #include <QHeaderView>
@@ -78,6 +88,19 @@ BrushesPanel::BrushesPanel(ToolState* tools, QWidget* parent) : QWidget(parent),
     size_->setSuffix(tr(" px"));
     size_->setKeyboardTracking(false);
     row->addWidget(size_);
+    auto* options = new QToolButton;
+    options->setObjectName(QStringLiteral("brushesMenu"));
+    options->setAutoRaise(true);
+    options->setToolTip(tr("Menu du panneau Formes"));
+    options->setIcon(icons::get(QStringLiteral("ellipsis")));
+    options->setPopupMode(QToolButton::InstantPopup);
+    auto* menu = new QMenu(options);
+    options->setMenu(menu);
+    connect(menu, &QMenu::aboutToShow, this, [this, menu] {
+        menu->clear();
+        fillMenu(*menu);
+    });
+    row->addWidget(options);
     v->addLayout(row);
     connect(sizeSlider_, &QSlider::valueChanged, size_, &QSpinBox::setValue);
     connect(size_, &QSpinBox::valueChanged, sizeSlider_, &QSlider::setValue);
@@ -92,6 +115,7 @@ BrushesPanel::BrushesPanel(ToolState* tools, QWidget* parent) : QWidget(parent),
     list_->setHeaderHidden(true);
     list_->setIconSize(QSize(120, 30));
     list_->setRootIsDecorated(true);
+    list_->setSelectionMode(QAbstractItemView::ExtendedSelection);
     fillBrushPresetList(list_, 120, 30);
     connect(&BrushLibrary::instance(), &BrushLibrary::changed, list_, [this] {
         fillBrushPresetList(list_, 120, 30);
@@ -124,6 +148,24 @@ BrushesPanel::BrushesPanel(ToolState* tools, QWidget* parent) : QWidget(parent),
     button("trash-2", tr("Supprimer la forme"), false);
     v->addLayout(bottom);
     refresh();
+}
+
+void BrushesPanel::fillMenu(QMenu& menu) { fillLibraryMenu(menu, list_, this); }
+
+void BrushesPanel::fillLibraryMenu(QMenu& menu, QTreeWidget* list, QWidget* parent)
+{
+    auto* load = menu.addAction(tr("Importer des formes…"), parent, [parent] { BrushLibrary::instance().askImport(parent); });
+    load->setObjectName(QStringLiteral("brushesImport"));
+    QList<int> indices;
+    for (QTreeWidgetItemIterator it(list, QTreeWidgetItemIterator::Selected); *it; ++it) {
+        const auto index = (*it)->data(0, Qt::UserRole);
+        if (index.isValid()) indices.append(index.toInt());
+    }
+    auto* save = menu.addAction(tr("Exporter les formes sélectionnées…"), parent, [parent, indices] {
+        BrushLibrary::instance().askExport(parent, indices);
+    });
+    save->setObjectName(QStringLiteral("brushesExport"));
+    save->setEnabled(!indices.isEmpty());
 }
 
 void BrushesPanel::refresh()
@@ -192,11 +234,21 @@ const img::BrushPreset* builtinBrush(const std::string& name)
 
 } // namespace
 
-BrushLibrary::BrushLibrary()
+BrushLibrary::BrushLibrary() { readSettings(); }
+
+void BrushLibrary::reload()
+{
+    all_.clear();
+    readSettings();
+    emit changed();
+}
+
+void BrushLibrary::readSettings()
 {
     QSettings settings;
     if (settings.contains(QStringLiteral("brushes/library"))) {
         // Liste retouchée par le Gestionnaire : formes intégrées par leur nom d'origine, formes de l'utilisateur entières
+        QHash<int, std::shared_ptr<const img::BrushTip>> tips;
         for (const QVariant& v : settings.value(QStringLiteral("brushes/library")).toList()) {
             const QVariantMap m = v.toMap();
             const std::string origin = m.value(QStringLiteral("builtin")).toString().toStdString();
@@ -206,6 +258,26 @@ BrushLibrary::BrushLibrary()
                     e.preset.name = m.value(QStringLiteral("name"), QString::fromStdString(origin)).toString().toStdString();
                     all_.push_back(std::move(e));
                 }
+                continue;
+            }
+            if (m.contains(QStringLiteral("brush"))) {
+                img::BrushPreset p;
+                p.name = m.value(QStringLiteral("name")).toString().toStdString();
+                if (p.name.empty()) continue;
+                p.group = m.value(QStringLiteral("group")).toString().toStdString();
+                for (const QString& name : m.value(QStringLiteral("folder")).toStringList()) p.folder.push_back(name.toStdString());
+                p.capturesSize = m.value(QStringLiteral("capturesSize"), true).toBool();
+                p.capturesToolSettings = m.value(QStringLiteral("capturesTool")).toBool();
+                const auto brush = m.value(QStringLiteral("brush")).toMap();
+                brushFromMap(brush, p.brush);
+                p.brush.aliased = m.value(QStringLiteral("aliased")).toBool();
+                if (m.contains(QStringLiteral("tipId"))) {
+                    const int id = m.value(QStringLiteral("tipId")).toInt();
+                    if (p.brush.tip) tips.insert(id, p.brush.tip);
+                    else p.brush.tip = tips.value(id);
+                    if (!p.brush.tip) continue;
+                }
+                all_.push_back({std::move(p), {}});
                 continue;
             }
             bool ok = false;
@@ -226,6 +298,7 @@ BrushLibrary::BrushLibrary()
 void BrushLibrary::save() const
 {
     QVariantList out;
+    QHash<const img::BrushTip*, int> tips;
     for (const Entry& e : all_) {
         const img::BrushPreset& p = e.preset;
         QVariantMap m;
@@ -235,17 +308,150 @@ void BrushLibrary::save() const
             out << m;
             continue;
         }
-        if (!p.brush.tip) continue;
-        m.insert(QStringLiteral("size"), p.brush.size);
-        m.insert(QStringLiteral("spacing"), p.brush.spacing);
-        m.insert(QStringLiteral("w"), p.brush.tip->width);
-        m.insert(QStringLiteral("h"), p.brush.tip->height);
-        m.insert(QStringLiteral("tip"), qCompress(QByteArray(reinterpret_cast<const char*>(p.brush.tip->data.data()), static_cast<qsizetype>(p.brush.tip->data.size()))));
+        m.insert(QStringLiteral("group"), QString::fromStdString(p.group));
+        QStringList folder;
+        for (const auto& name : p.folder) folder.append(QString::fromStdString(name));
+        m.insert(QStringLiteral("folder"), folder);
+        m.insert(QStringLiteral("capturesSize"), p.capturesSize);
+        m.insert(QStringLiteral("capturesTool"), p.capturesToolSettings);
+        m.insert(QStringLiteral("aliased"), p.brush.aliased);
+        img::BrushSettings brush = p.brush;
+        if (const auto* tip = brush.tip.get()) {
+            // Les formes d’une même bibliothèque partagent souvent une grande pointe. Seule la première en garde les octets.
+            if (tips.contains(tip)) brush.tip.reset();
+            else tips.insert(tip, static_cast<int>(tips.size()));
+            m.insert(QStringLiteral("tipId"), tips.value(tip));
+        }
+        m.insert(QStringLiteral("brush"), brushToMap(brush));
         out << m;
     }
     QSettings settings;
     settings.setValue(QStringLiteral("brushes/library"), out);
     settings.remove(QStringLiteral("brushes/custom"));
+}
+
+int BrushLibrary::importAbr(const QString& path, QString& message)
+{
+    message.clear();
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly)) {
+        message = file.errorString();
+        return 0;
+    }
+    const auto bytes = file.read(static_cast<qint64>(img::abr::kMaxFileBytes) + 1);
+    if (file.error() != QFileDevice::NoError || !file.atEnd() || bytes.size() > static_cast<qsizetype>(img::abr::kMaxFileBytes)) {
+        message = tr("Impossible de lire la bibliothèque de formes. La taille maximale est de 512 Mio.");
+        return 0;
+    }
+    QSet<QString> groups, names;
+    for (const Entry& e : all_) {
+        groups.insert(QString::fromStdString(e.preset.group).toCaseFolded());
+        names.insert(QString::fromStdString(e.preset.name).toCaseFolded());
+    }
+    // Le nom est aussi la clé par laquelle chaque outil retrouve sa forme.
+    QHash<QString, int> suffixes;
+    const auto unique = [&suffixes](QSet<QString>& used, const QString& base) {
+        QString name = base;
+        int& n = suffixes[base.toCaseFolded()];
+        if (!n) n = 1;
+        while (used.contains(name.toCaseFolded())) name = QStringLiteral("%1 %2").arg(base).arg(++n);
+        used.insert(name.toCaseFolded());
+        return name;
+    };
+    QString group = QFileInfo(path).completeBaseName().trimmed();
+    if (group.isEmpty()) group = tr("Formes importées");
+    img::abr::Report report;
+    auto presets = img::abr::read({reinterpret_cast<const uint8_t*>(bytes.constData()), static_cast<size_t>(bytes.size())},
+                                  unique(groups, group).toStdString(), report);
+    if (presets.empty()) {
+        message = tr("Ce fichier ne contient aucune forme lisible.");
+        return 0;
+    }
+    for (auto& p : presets) {
+        p.name = unique(names, QString::fromStdString(p.name)).toStdString();
+        all_.push_back({std::move(p), {}});
+    }
+    save();
+    emit changed();
+    QStringList warnings;
+    if (report.skipped) warnings << tr("%n forme(s) sans pointe lisible ignorée(s).", nullptr, static_cast<int>(report.skipped));
+    if (report.reduced) warnings << tr("Les pointes sont ramenées à 8 bits et à 2 500 pixels de côté au maximum.");
+    QStringList omitted;
+    if (report.texture) omitted << tr("Texture");
+    if (report.dual) omitted << tr("Forme double");
+    if (report.pose) omitted << tr("Pose du pinceau");
+    if (report.unsupportedTool) omitted << tr("Mode de fusion");
+    if (!omitted.isEmpty()) warnings << tr("Réglages ignorés : %1.").arg(omitted.join(QStringLiteral(", ")));
+    message = warnings.join(QLatin1Char('\n'));
+    return static_cast<int>(presets.size());
+}
+
+bool BrushLibrary::exportAbr(const QString& path, const QList<int>& indices, QString& message) const
+{
+    message.clear();
+    std::vector<img::BrushPreset> presets;
+    for (int index : indices) {
+        const auto* preset = at(index);
+        if (!preset) {
+            message = tr("La forme sélectionnée n’est plus disponible.");
+            return false;
+        }
+        auto& p = presets.emplace_back(*preset);
+        if (!p.group.empty()) p.folder.insert(p.folder.begin(), p.group);
+    }
+    img::abr::Report report;
+    const auto bytes = img::abr::write(presets, report);
+    if (bytes.empty()) {
+        message = tr("Impossible de convertir les formes sélectionnées au format ABR.");
+        return false;
+    }
+    QSaveFile file(path);
+    const auto size = static_cast<qint64>(bytes.size());
+    if (!file.open(QIODevice::WriteOnly) || file.write(reinterpret_cast<const char*>(bytes.data()), size) != size || !file.commit()) {
+        message = file.errorString();
+        return false;
+    }
+    if (report.unsupportedTool) message = tr("Le fichier ABR ne conserve pas tous les réglages de l’outil.");
+    return true;
+}
+
+bool BrushLibrary::askImport(QWidget* parent)
+{
+    const QString title = tr("Importer des formes");
+    const auto path = QFileDialog::getOpenFileName(parent, title, QSettings().value(QStringLiteral("brushes/lastDir")).toString(),
+                                                   tr("Formes Photoshop (*.abr *.ABR)"));
+    if (path.isEmpty()) return false;
+    QString message;
+    const bool ok = importAbr(path, message) > 0;
+    if (ok) QSettings().setValue(QStringLiteral("brushes/lastDir"), QFileInfo(path).absolutePath());
+    if (!message.isEmpty()) QMessageBox::warning(parent, title, message);
+    return ok;
+}
+
+void BrushLibrary::askExport(QWidget* parent, const QList<int>& indices) const
+{
+    if (indices.isEmpty()) return;
+    const QString title = tr("Exporter les formes sélectionnées");
+    const auto start = QDir(QSettings().value(QStringLiteral("brushes/lastDir")).toString()).filePath(tr("Formes.abr"));
+    QFileDialog dialog(parent, title, start, tr("Formes Photoshop (*.abr)"));
+    dialog.setAcceptMode(QFileDialog::AcceptSave);
+    dialog.setDefaultSuffix(QStringLiteral("abr")); // confirmation du remplacement sur le chemin complet
+    if (dialog.exec() != QDialog::Accepted || dialog.selectedFiles().isEmpty()) return;
+    const QString path = dialog.selectedFiles().first();
+    QString message;
+    if (exportAbr(path, indices, message)) QSettings().setValue(QStringLiteral("brushes/lastDir"), QFileInfo(path).absolutePath());
+    if (!message.isEmpty()) QMessageBox::warning(parent, title, message);
+}
+
+QIcon BrushLibrary::thumbnail(int index, int width, int height) const
+{
+    const auto* p = at(index);
+    if (!p) return {};
+    if (width != 120 || height != 30) return QIcon(brushPresetThumbnail(p->brush, width, height));
+    // Le panneau et les sélecteurs de la barre d’options partagent la même vignette.
+    auto& preview = all_[static_cast<size_t>(index)].preview;
+    if (preview.isNull()) preview = QIcon(brushPresetThumbnail(p->brush, width, height));
+    return preview;
 }
 
 void BrushLibrary::add(img::BrushPreset preset)
@@ -339,30 +545,33 @@ void markBrushPreset(QTreeWidget* list, const std::string& name)
 void fillBrushPresetList(QTreeWidget* list, int iconWidth, int iconHeight)
 {
     list->clear();
-    // Une suite de formes du même groupe fait un dossier ; les formes de l'utilisateur, sans groupe, restent hors des dossiers
     const BrushLibrary& lib = BrushLibrary::instance();
-    QTreeWidgetItem* folder = nullptr;
-    std::string current;
+    QPixmap pad(iconWidth, iconHeight);
+    pad.fill(Qt::transparent);
+    QPainter painter(&pad);
+    icons::get(QStringLiteral("folder")).paint(&painter, QRect(2, (iconHeight - 16) / 2, 16, 16));
+    painter.end();
+    const QIcon icon(pad);
+    // L’ordre des formes est celui de la bibliothèque. Une suite de chemins voisins partage ses dossiers parents.
     for (int i = 0; i < lib.count(); ++i) {
         const img::BrushPreset& p = *lib.at(i);
-        if (p.group.empty()) folder = nullptr;
-        else if (!folder || p.group != current) {
-            folder = new QTreeWidgetItem(list, {QString::fromStdString(p.group)});
-            folder->setFlags(Qt::ItemIsEnabled);
-            // Icône de dossier à gauche d'une case de la taille des vignettes
-            QPixmap pad(iconWidth, iconHeight);
-            pad.fill(Qt::transparent);
-            QPainter painter(&pad);
-            icons::get(QStringLiteral("folder")).paint(&painter, QRect(2, (iconHeight - 16) / 2, 16, 16));
-            painter.end();
-            folder->setIcon(0, QIcon(pad));
-        }
-        current = p.group;
-        auto* item = folder ? new QTreeWidgetItem(folder, {QString::fromStdString(p.name)}) : new QTreeWidgetItem(list, {QString::fromStdString(p.name)});
-        item->setIcon(0, QIcon(brushPresetThumbnail(p.brush, iconWidth, iconHeight)));
+        auto* folder = list->invisibleRootItem();
+        const auto enter = [&](const std::string& name) {
+            const QString label = QString::fromStdString(name);
+            auto* last = folder->childCount() ? folder->child(folder->childCount() - 1) : nullptr;
+            if (last && !last->data(0, Qt::UserRole).isValid() && last->text(0) == label) folder = last;
+            else {
+                folder = new QTreeWidgetItem(folder, {label});
+                folder->setFlags(Qt::ItemIsEnabled);
+                folder->setIcon(0, icon);
+                folder->setExpanded(true);
+            }
+        };
+        if (!p.group.empty()) enter(p.group);
+        for (const auto& name : p.folder) enter(name);
+        auto* item = new QTreeWidgetItem(folder, {QString::fromStdString(p.name)});
+        item->setIcon(0, lib.thumbnail(i, iconWidth, iconHeight));
         item->setData(0, Qt::UserRole, i);
         item->setToolTip(0, item->text(0));
     }
-    for (int i = 0; i < list->topLevelItemCount(); ++i)
-        if (list->topLevelItem(i)->childCount() > 0) list->topLevelItem(i)->setExpanded(true);
 }

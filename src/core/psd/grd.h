@@ -4,6 +4,7 @@
 #pragma once
 
 #include "../gradientpresets.h"
+#include "presetfolders.h"
 
 #include <array>
 #include <cstdint>
@@ -16,9 +17,9 @@ namespace img::grd {
 
 constexpr size_t kMaxGradients = 10000; // dégradés lus au plus dans un fichier
 constexpr size_t kMaxStops = 1000;      // arrêts lus au plus par dégradé
-constexpr size_t kMaxFolderDepth = 32;  // profondeur des dossiers
-constexpr size_t kMaxFolderName = 255;  // caractères d'un nom de dossier
-constexpr size_t kMaxFolderBytes = 16u << 20;
+using psd::kMaxFolderDepth;
+using psd::kMaxFolderName;
+using psd::kMaxFolderBytes;
 
 // Couleur d'un arrêt telle qu'elle est rangée
 struct Color {

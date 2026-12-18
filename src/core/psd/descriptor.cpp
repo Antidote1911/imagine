@@ -16,8 +16,8 @@ std::string readId(Reader& r)
 
 void writeId(Writer& w, const std::string& id)
 {
-    // Photoshop n'abrège pas ces trois identifiants de quatre lettres.
-    const bool code = id.size() == 4 && id != "warp" && id != "list" && id != "time";
+    // Photoshop n'abrège pas ces identifiants de quatre lettres.
+    const bool code = id.size() == 4 && id != "warp" && id != "list" && id != "time" && id != "flow";
     w.u32(code ? 0 : static_cast<uint32_t>(id.size()));
     w.tag(id);
 }

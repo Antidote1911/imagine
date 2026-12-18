@@ -850,7 +850,13 @@ QToolButton* OptionsBar::presetButton(QSlider** size, QSlider** hardness)
     list->setMinimumSize(360, 300);
     fillBrushPresetList(list, 120, 30);
     connect(&BrushLibrary::instance(), &BrushLibrary::changed, list, [list] { fillBrushPresetList(list, 120, 30); });
-    grid->addWidget(list, 4, 0, 1, 2);
+    auto* gear = iconButton("settings", tr("Options des formes prédéfinies"), true);
+    gear->setObjectName(QStringLiteral("brushPresetGear"));
+    gear->setPopupMode(QToolButton::InstantPopup);
+    auto* library = new QMenu(gear);
+    gear->setMenu(library);
+    grid->addWidget(gear, 0, 2);
+    grid->addWidget(list, 4, 0, 1, 3);
     // Sans liste pour les outils à forme ronde : Pas, Angle, Arrondi et pilotage de la taille (PhotoCraft #11910, #11931,
     // #12107, #12928) ; le Pinceau de sélection n'a que la taille et la dureté
     auto* compact = new QWidget;
@@ -876,6 +882,11 @@ QToolButton* OptionsBar::presetButton(QSlider** size, QSlider** hardness)
     rows->addRow(tr("Taille :"), control);
     grid->addWidget(compact, 5, 0, 1, 2);
     auto* menu = new QMenu(preset);
+    connect(library, &QMenu::aboutToShow, list, [this, list, library] {
+        library->clear();
+        BrushesPanel::fillLibraryMenu(*library, list, this);
+    });
+    connect(library, &QMenu::triggered, menu, &QMenu::close);
     const auto edit = [this](auto change) {
         return [this, change] {
             if (syncing_) return;
@@ -895,6 +906,7 @@ QToolButton* OptionsBar::presetButton(QSlider** size, QSlider** hardness)
         const Tool t = tools_->tool;
         const bool small = t == Tool::Healing || t == Tool::QuickSelection || t == Tool::BackgroundEraser || t == Tool::ColorReplacement;
         list->setVisible(!small && t != Tool::SelectionBrush);
+        gear->setVisible(!small && t != Tool::SelectionBrush);
         compact->setVisible(small);
         markBrushPreset(list, tools_->brushPreset());
         const QScopedValueRollback<bool> hold(syncing_, true);

@@ -16,6 +16,7 @@ struct BrushPreset {
     BrushSettings brush;
     bool capturesSize = true;          // « Inclure la taille de la forme » ; sinon la taille de l'outil reste
     bool capturesToolSettings = false; // mode, opacité, flux et pression de la barre d'options
+    std::vector<std::string> folder{};  // sous-dossiers de la bibliothèque, du parent vers l’enfant
 };
 
 const std::vector<BrushPreset>& builtinBrushPresets();

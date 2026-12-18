@@ -130,6 +130,7 @@ add_library(imagine_core STATIC
     src/core/brush.h      src/core/brush.cpp
     src/core/smoothing.h src/core/smoothing.cpp
     src/core/brushpresets.h src/core/brushpresets.cpp
+    src/core/psd/presetfolders.h src/core/psd/presetfolders.cpp src/core/psd/abr.h src/core/psd/abr.cpp
     src/core/symmetry.h src/core/symmetry.cpp
     src/core/liquify.h src/core/liquify.cpp
     src/core/proof.h src/core/proof.cpp

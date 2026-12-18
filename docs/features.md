@@ -217,6 +217,10 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Paint symmetry (vertical, horizontal, dual axis, diagonal, radial, mandala), or across any path (Make Symmetry Path from the Paths panel or the Pen's context menu: strokes mirror across the nearest stretch of the path, curves included, and follow its edits)
 - Stroke smoothing (Smoothing % with Pulled String Mode, Stroke Catch-Up, Catch-Up on Stroke End, Adjust for Zoom)
 - Brushes panel with the General Brushes presets; Edit › Define Brush Preset turns the selection into a sampled tip
+- Use the Brushes panel or the options bar picker to import Photoshop brushes (`.abr`, versions 1, 2 and 6 through 10)
+  or export the selection (version 6.2). The Load button in Preset Manager accepts the same files. Folders, tips and
+  supported brush dynamics are available after restarting. Imported tips are limited to 8 bits and 2,500 pixels per side.
+  A warning lists any Texture, Dual Brush and Brush Pose settings that were skipped.
 - Edit › Presets › Preset Manager renames and deletes brushes, custom shapes and patterns; Migrate Presets adds the gradient, style and shape groups and the tool presets of another Imagine settings file
 - Brush Settings panel (F5): tip angle, roundness and flips, Shape Dynamics, Scattering, Color Dynamics and Transfer, with a stroke preview
 - Painting modes as in Photoshop: every blend mode for the brush, paint bucket, gradient and Fill, plus Behind

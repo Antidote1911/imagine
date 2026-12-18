@@ -1,0 +1,485 @@
+#include "abr.h"
+
+#include "descriptor.h"
+#include "presetfolders.h"
+#include "psdfile.h"
+#include "psdstyle.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <unordered_map>
+
+namespace img::abr {
+namespace {
+
+using namespace psd;
+
+constexpr int kMaxEdge = 8192;
+constexpr int kMaxImportedEdge = 2500;
+constexpr size_t kMaxDescriptorBytes = 64u << 20;
+constexpr size_t kMaxDecoded = 512u << 20;
+
+struct Sample {
+    std::shared_ptr<const BrushTip> tip;
+    float diameter;
+};
+
+struct InvalidFile {};
+
+void require(bool ok)
+{
+    if (!ok) throw InvalidFile{};
+}
+
+// Les pointes et les plans d’un PSD emploient le même PackBits. Le budget porte sur les dimensions avant réduction.
+Sample readSample(Reader& r, size_t& budget, Report& report)
+{
+    const int64_t top = r.i32(), left = r.i32(), bottom = r.i32(), right = r.i32();
+    require(bottom > top && right > left && bottom - top <= kMaxEdge && right - left <= kMaxEdge);
+    const int w = static_cast<int>(right - left), h = static_cast<int>(bottom - top);
+    const int depth = r.u16();
+    const uint16_t compression = r.u8();
+    require((depth == 8 || depth == 16) && compression <= 1);
+    const size_t bytes = static_cast<size_t>(w * h * (depth / 8));
+    require(bytes <= budget);
+    budget -= bytes;
+    Bytes raw = decodePlanes(compression, r.rest(), w, h, 1, depth, false);
+    auto tip = std::make_shared<BrushTip>();
+    const int side = std::max(w, h);
+    const double scale = std::min(1.0, static_cast<double>(kMaxImportedEdge) / side);
+    const int nw = tip->width = std::max(1, static_cast<int>(std::lround(w * scale)));
+    const int nh = tip->height = std::max(1, static_cast<int>(std::lround(h * scale)));
+    if (depth == 8 && scale == 1) tip->data = std::move(raw);
+    else {
+        report.reduced = true;
+        tip->data.reserve(static_cast<size_t>(nw * nh));
+        for (int y = 0; y < nh; ++y) {
+            for (int x = 0; x < nw; ++x) {
+                unsigned total = 0, count = 0;
+                for (int j = y * h / nh; j < (y + 1) * h / nh; ++j) {
+                    for (int i = x * w / nw; i < (x + 1) * w / nw; ++i) {
+                        const size_t k = static_cast<size_t>(j * w + i);
+                        total += depth == 8 ? raw[k] * 257u : (raw[2 * k] * 256u + raw[2 * k + 1]);
+                        ++count;
+                    }
+                }
+                tip->data.push_back(static_cast<uint8_t>((total + count * 257 / 2) / (count * 257)));
+            }
+        }
+    }
+    return {std::move(tip), static_cast<float>(std::min(side, kMaxDefinedTip))};
+}
+
+float number(const Descriptor& d, const char* key, float fallback, float low, float high)
+{
+    const double value = d.number(key, fallback);
+    return std::isfinite(value) ? static_cast<float>(std::clamp<double>(value, low, high)) : fallback;
+}
+
+float fraction(const Descriptor& d, const char* key, float fallback = 0, float low = 0, float high = 1)
+{
+    return number(d, key, fallback * 100, low * 100, high * 100) / 100;
+}
+
+constexpr BrushControl controls[] = {BrushControl::Off, BrushControl::Fade, BrushControl::PenPressure, BrushControl::PenTilt,
+                                     BrushControl::StylusWheel, BrushControl::InitialDirection, BrushControl::Direction,
+                                     BrushControl::Rotation, BrushControl::Rotation};
+
+BrushDynamic dynamic(const Descriptor& d, const char* key, float maxJitter = 1)
+{
+    const Descriptor* v = d.obj(key);
+    if (!v) return {};
+    BrushDynamic result;
+    result.control = controls[static_cast<int>(number(*v, "bVTy", 0, 0, 8))];
+    result.jitter = fraction(*v, "jitter", 0, 0, maxJitter);
+    result.fadeSteps = static_cast<int>(number(*v, "fStp", 25, 1, 9999));
+    result.minimum = fraction(*v, "Mnm ");
+    return result;
+}
+
+void readSettings(const Descriptor& d, BrushPreset& p, Report& report)
+{
+    BrushSettings& b = p.brush;
+    p.capturesSize = d.flag("useBrushSize", true);
+    b.shapeDynamics.enabled = d.flag("useTipDynamics", false);
+    auto& shape = b.shapeDynamics;
+    shape.size = dynamic(d, "szVr");
+    shape.angle = dynamic(d, "angleDynamics");
+    shape.roundness = dynamic(d, "roundnessDynamics");
+    shape.size.minimum = fraction(d, "minimumDiameter", shape.size.minimum);
+    shape.roundness.minimum = fraction(d, "minimumRoundness", shape.roundness.minimum);
+    shape.flipXJitter = d.flag("flipX", false);
+    shape.flipYJitter = d.flag("flipY", false);
+    auto& scatter = b.scattering;
+    scatter.enabled = d.flag("useScatter", false);
+    scatter.bothAxes = d.flag("bothAxes", false);
+    scatter.count = static_cast<int>(number(d, "Cnt ", 1, 1, 16));
+    scatter.scatter = dynamic(d, "scatterDynamics", 10);
+    scatter.countJitter = dynamic(d, "countDynamics");
+    b.transfer.enabled = d.flag("usePaintDynamics", false);
+    b.transfer.flow = dynamic(d, "prVr");
+    b.transfer.opacity = dynamic(d, "opVr");
+    auto& c = b.colorDynamics;
+    c.enabled = d.flag("useColorDynamics", false);
+    c.perTip = d.flag("colorDynamicsPerTip", true);
+    c.fgBg = dynamic(d, "clVr");
+    c.hueJitter = fraction(d, "H   ");
+    c.saturationJitter = fraction(d, "Strt");
+    c.brightnessJitter = fraction(d, "Brgh");
+    c.purity = fraction(d, "purity", 0, -1);
+    b.noise = d.flag("Nose", false);
+    b.wetEdges = d.flag("Wtdg", false);
+    b.buildUp = d.flag("Rpt ", false);
+    if (const Descriptor* o = d.obj("toolOptions")) {
+        p.capturesToolSettings = true;
+        b.opacity = fraction(*o, "Opct", 1);
+        b.flow = fraction(*o, "flow", 1);
+        b.pressureSize = o->flag("usePressureOverridesSize", false);
+        b.pressureOpacity = o->flag("usePressureOverridesOpacity", false);
+        auto& s = b.smoothing;
+        s.enabled = o->flag("smoothing", s.enabled);
+        s.amount = fraction(*o, "smoothingValue", s.amount);
+        s.pulledString = o->flag("smoothingRadiusMode", s.pulledString);
+        s.catchUp = o->flag("smoothingCatchup", s.catchUp);
+        s.catchUpOnEnd = o->flag("smoothingCatchupAtEnd", s.catchUpOnEnd);
+        s.adjustForZoom = o->flag("smoothingZoomCompensation", s.adjustForZoom);
+        if (o->get("Md  ")) {
+            const auto mode = blendFromId(o->enumValue("Md  "));
+            if (mode && *mode != BlendMode::PassThrough) b.mode = *mode;
+            else report.unsupportedTool = true;
+        }
+    }
+    report.texture |= d.flag("useTexture", false);
+    report.pose |= d.flag("useBrushPose", false);
+    if (const auto* dual = d.obj("dualBrush")) report.dual |= dual->flag("useDualBrush", false);
+}
+
+BrushPreset basePreset(const std::string& group)
+{
+    BrushPreset p;
+    p.group = group;
+    p.brush.pressureSize = false;
+    p.brush.spacing = 0.25f;
+    return p;
+}
+
+std::vector<BrushPreset> legacy(Reader& r, int version, const std::string& group, Report& report)
+{
+    size_t budget = kMaxDecoded;
+    const size_t count = r.u16();
+    require(count <= kMaxBrushes);
+    std::vector<BrushPreset> out;
+    for (size_t i = 0; i < count; ++i) {
+        const int type = r.u16();
+        Reader body(r.bytes(r.u32()));
+        if (type != 1 && type != 2) {
+            ++report.skipped;
+            continue;
+        }
+        BrushPreset p = basePreset(group);
+        body.skip(4);
+        const int spacing = body.u16();
+        if (spacing) p.brush.spacing = std::min(10.0f, static_cast<float>(spacing) / 100);
+        if (type == 1) {
+            const int diameter = std::clamp<int>(body.u16(), 1, kMaxDefinedTip);
+            p.name = std::to_string(diameter) + " px Round";
+            p.brush.size = static_cast<float>(diameter);
+            p.brush.roundness = std::clamp(body.u16() / 100.0f, 0.01f, 1.0f);
+            p.brush.angle = body.i16();
+            p.brush.hardness = std::min(1.0f, body.u16() / 100.0f);
+        } else {
+            if (version == 2) {
+                const size_t start = body.pos();
+                require(body.u32() <= 65536);
+                body.seek(start);
+                p.name = trim(readUnicode(body));
+            }
+            if (p.name.empty()) p.name = "Sampled Brush " + std::to_string(i + 1);
+            p.brush.aliased = !body.u8();
+            body.skip(8);
+            const Sample s = readSample(body, budget, report);
+            p.brush.tip = s.tip;
+            p.brush.size = s.diameter;
+        }
+        out.push_back(std::move(p));
+    }
+    return out;
+}
+
+} // namespace
+
+std::vector<BrushPreset> read(std::span<const uint8_t> data, const std::string& group, Report& report)
+{
+    report = {};
+    try {
+        require(data.size() <= kMaxFileBytes);
+        Reader r(data);
+        const int version = r.u16();
+        const auto library = utf8Prefix(group, 255);
+        if (version == 1 || version == 2) return legacy(r, version, library, report);
+        const int sub = r.u16();
+        require(version >= 6 && version <= 10 && (sub == 1 || sub == 2));
+        size_t budget = kMaxDecoded;
+        std::vector<Sample> samples;
+        std::unordered_map<std::string, size_t> byId;
+        View desc, phry;
+        while (!r.atEnd()) {
+            require(r.tag() == "8BIM");
+            const auto key = r.tag();
+            const auto section = r.bytes(r.u32());
+            // Certains producteurs incluent l’alignement dans la longueur, d’autres l’omettent.
+            const size_t pad = (4 - section.size() % 4) % 4;
+            if (pad && r.remaining() >= pad && r.rest().front() == 0) r.skip(pad);
+            if (key == "desc") desc = section;
+            if (key == "phry") phry = section;
+            if (key != "samp") continue;
+            Reader table(section);
+            while (table.remaining() >= 4) {
+                const size_t length = table.u32();
+                if (length == 0) break;
+                require(samples.size() < kMaxBrushes);
+                Reader entry(table.bytes(length));
+                table.skip(std::min(table.remaining(), (4 - length % 4) % 4));
+                const auto id = entry.bytes(entry.u8());
+                entry.skip(sub == 1 ? 10 : 264);
+                byId.emplace(std::string(id.begin(), id.end()), samples.size());
+                samples.push_back(readSample(entry, budget, report));
+            }
+        }
+        std::vector<BrushPreset> out;
+        Descriptor root;
+        require(desc.size() <= kMaxDescriptorBytes && phry.size() <= kMaxDescriptorBytes);
+        if (!desc.empty()) {
+            Reader block(desc);
+            root = readVersioned(block);
+        }
+        const auto* brushes = root.list("Brsh");
+        if (!brushes || brushes->empty()) {
+            for (const Sample& s : samples) {
+                BrushPreset p = basePreset(library);
+                p.name = "Sampled Brush " + std::to_string(out.size() + 1);
+                p.brush.tip = s.tip;
+                p.brush.size = s.diameter;
+                out.push_back(std::move(p));
+            }
+            return out;
+        }
+        require(brushes->size() <= kMaxBrushes);
+        const auto folders = phry.empty() ? std::nullopt : readPhry(phry, brushes->size(), brushes->size());
+        for (size_t i = 0; i < brushes->size(); ++i) {
+            const Descriptor* d = (*brushes)[i].desc();
+            const auto* t = d ? d->obj("Brsh") : nullptr;
+            if (!t) {
+                ++report.skipped;
+                continue;
+            }
+            BrushPreset p = basePreset(library);
+            p.name = trim(d->text("Nm  ").value_or(""));
+            if (p.name.empty()) p.name = "Brush " + std::to_string(i + 1);
+            if (folders) p.folder = (*folders)[i];
+            auto& b = p.brush;
+            if (t->classId == "sampledBrush" || t->get("sampledData")) {
+                const auto it = byId.find(t->text("sampledData").value_or(""));
+                if (it == byId.end() && samples.size() != 1) {
+                    ++report.skipped;
+                    continue;
+                }
+                const Sample& s = samples[it == byId.end() ? 0 : it->second];
+                b.tip = s.tip;
+                b.size = s.diameter;
+            }
+            b.size = number(*t, "Dmtr", b.size, 0.5f, kMaxDefinedTip);
+            b.hardness = fraction(*t, "Hrdn", b.hardness);
+            b.angle = number(*t, "Angl", 0, -360, 360);
+            b.roundness = fraction(*t, "Rndn", 1, 0.01f);
+            b.spacing = fraction(*t, "Spcn", 0.25f, 0.01f, 10);
+            b.spacingEnabled = t->flag("Intr", true);
+            b.flipX = t->flag("flipX", false);
+            b.flipY = t->flag("flipY", false);
+            readSettings(*d, p, report);
+            out.push_back(std::move(p));
+        }
+        return out;
+    } catch (const InvalidFile&) {
+        return {};
+    } catch (const PsdError&) {
+        return {};
+    }
+}
+
+namespace {
+
+Value percent(float value) { return Value::unit("#Prc", value * 100.0); }
+
+Value encodeDynamic(const BrushDynamic& d)
+{
+    const int control = d.control == BrushControl::Rotation ? 8 :
+        static_cast<int>(std::find(std::begin(controls), std::end(controls), d.control) - std::begin(controls));
+    return Value::obj(Descriptor("brVr").with("bVTy", Value::integer(control))
+                          .with("fStp", Value::integer(std::clamp(d.fadeSteps, 1, 9999)))
+                          .with("jitter", percent(d.jitter)).with("Mnm ", percent(d.minimum)));
+}
+
+Descriptor encodeBrush(const BrushPreset& p, const std::string& id, Report& report)
+{
+    const auto& b = p.brush;
+    Descriptor tip(b.tip ? "sampledBrush" : "computedBrush");
+    if (b.tip) tip.with("Nm  ", Value::str("Sampled Tip")).with("sampledData", Value::str(id));
+    else tip.with("Hrdn", percent(b.hardness));
+    tip.with("Dmtr", Value::unit("#Pxl", b.size)).with("Angl", Value::unit("#Ang", b.angle))
+        .with("Rndn", percent(b.roundness)).with("Spcn", percent(b.spacing)).with("Intr", Value::boolean(b.spacingEnabled))
+        .with("flipX", Value::boolean(b.flipX)).with("flipY", Value::boolean(b.flipY));
+    Descriptor d("brushPreset");
+    d.with("Nm  ", Value::str(p.name)).with("Brsh", Value::obj(std::move(tip))).with("useBrushSize", Value::boolean(p.capturesSize));
+    const auto& shape = b.shapeDynamics;
+    d.with("useTipDynamics", Value::boolean(shape.enabled));
+    if (shape.enabled) {
+        d.with("flipX", Value::boolean(shape.flipXJitter)).with("flipY", Value::boolean(shape.flipYJitter))
+            .with("minimumDiameter", percent(shape.size.minimum)).with("minimumRoundness", percent(shape.roundness.minimum))
+            .with("szVr", encodeDynamic(shape.size)).with("angleDynamics", encodeDynamic(shape.angle))
+            .with("roundnessDynamics", encodeDynamic(shape.roundness));
+    }
+    const auto& scatter = b.scattering;
+    d.with("useScatter", Value::boolean(scatter.enabled));
+    if (scatter.enabled) {
+        d.with("Cnt ", Value::integer(scatter.count)).with("bothAxes", Value::boolean(scatter.bothAxes))
+            .with("countDynamics", encodeDynamic(scatter.countJitter)).with("scatterDynamics", encodeDynamic(scatter.scatter));
+    }
+    d.with("usePaintDynamics", Value::boolean(b.transfer.enabled));
+    if (b.transfer.enabled) d.with("prVr", encodeDynamic(b.transfer.flow)).with("opVr", encodeDynamic(b.transfer.opacity));
+    const auto& c = b.colorDynamics;
+    d.with("useColorDynamics", Value::boolean(c.enabled));
+    if (c.enabled) {
+        d.with("clVr", encodeDynamic(c.fgBg)).with("H   ", percent(c.hueJitter)).with("Strt", percent(c.saturationJitter))
+            .with("Brgh", percent(c.brightnessJitter)).with("purity", percent(c.purity)).with("colorDynamicsPerTip", Value::boolean(c.perTip));
+    }
+    d.with("Nose", Value::boolean(b.noise)).with("Wtdg", Value::boolean(b.wetEdges)).with("Rpt ", Value::boolean(b.buildUp));
+    if (p.capturesToolSettings) {
+        const auto& s = b.smoothing;
+        Descriptor o("PbTl");
+        o.with("brushPreset", Value::boolean(true)).with("flow", Value::integer(static_cast<int>(std::lround(b.flow * 100))))
+            .with("Md  ", blendValue(b.mode)).with("Opct", Value::integer(static_cast<int>(std::lround(b.opacity * 100))))
+            .with("smoothing", Value::boolean(s.enabled)).with("smoothingValue", Value::dbl(s.amount * 100.0))
+            .with("smoothingRadiusMode", Value::boolean(s.pulledString)).with("smoothingCatchup", Value::boolean(s.catchUp))
+            .with("smoothingCatchupAtEnd", Value::boolean(s.catchUpOnEnd)).with("smoothingZoomCompensation", Value::boolean(s.adjustForZoom))
+            .with("usePressureOverridesSize", Value::boolean(b.pressureSize)).with("usePressureOverridesOpacity", Value::boolean(b.pressureOpacity));
+        if (blendFromId(o.enumValue("Md  ")) != b.mode || b.pressureFlow) report.unsupportedTool = true;
+        d.with("toolOptions", Value::obj(std::move(o)));
+    }
+    report.unsupportedTool |= b.aliased || b.square || (b.buildUp && b.buildUpRate != 10);
+    return d;
+}
+
+// Un même bitmap ne paraît qu’une fois, même si plusieurs formes l’utilisent à des diamètres différents.
+std::string sampleId(const BrushTip& tip)
+{
+    uint64_t hash = 0xcbf29ce484222325ull;
+    for (uint8_t v : tip.data) hash = (hash ^ v) * 0x100000001b3ull;
+    char buf[40];
+    std::snprintf(buf, sizeof buf, "%08x-%04x-%04x-%04x-%012llx", static_cast<unsigned>(hash >> 32),
+                  static_cast<unsigned>(tip.width), static_cast<unsigned>(tip.height), static_cast<unsigned>((hash >> 16) & 0xffff),
+                  static_cast<unsigned long long>(hash & 0xffffffffffffull));
+    return buf;
+}
+
+void writeSample(Writer& w, const BrushTip& tip, const std::string& id)
+{
+    const size_t start = w.begin();
+    w.u8(static_cast<uint8_t>(id.size()));
+    w.tag(id);
+    const auto bounds = [&] {
+        w.u32(0);
+        w.u32(0);
+        w.i32(tip.height);
+        w.i32(tip.width);
+    };
+    Bytes rle = encodePlanes(Compression::Rle, tip.data, tip.width, tip.height, 1, 8, false);
+    const bool packed = rle.size() < tip.data.size();
+    const Bytes& data = packed ? rle : tip.data;
+    // Liste de plans de la version 6.2. Seul le dernier des 56 plans est présent.
+    constexpr uint32_t channels = 56;
+    const auto length = static_cast<uint32_t>(4 + 16 + 2 + 1 + data.size());
+    w.u16(1);
+    w.u16(0);
+    w.u32(3);
+    w.u32(16 + 4 + (channels - 1) * 4 + 8 + length + 8);
+    bounds();
+    w.u32(channels);
+    for (unsigned i = 1; i < channels; ++i) w.u32(0);
+    w.u32(1);
+    w.u32(length);
+    w.u32(8);
+    bounds();
+    w.u16(8);
+    w.u8(packed ? 1 : 0);
+    w.bytes(data);
+    w.u64(0); // masques absents
+    w.end(start);
+    w.pad(4, start);
+}
+
+} // namespace
+
+std::vector<uint8_t> write(std::span<const BrushPreset> presets, Report& report)
+{
+    report = {};
+    try {
+        require(!presets.empty() && presets.size() <= kMaxBrushes);
+        Writer w;
+        w.u16(6);
+        w.u16(2);
+        w.tag("8BIMsamp");
+        const auto start = w.begin();
+        std::unordered_map<std::string, const BrushTip*> samples;
+        std::unordered_map<const BrushTip*, std::string> ids;
+        std::vector<std::vector<std::string>> folders;
+        std::vector<Value> items;
+        size_t decoded = 0, paths = 0;
+        for (const BrushPreset& p : presets) {
+            require(!trim(p.name).empty() && p.folder.size() <= kMaxFolderDepth);
+            for (const auto& name : p.folder) {
+                require(!name.empty() && trim(name) == name && utf8Length(name) <= kMaxFolderName);
+                paths += name.size() + kFolderNameOverhead;
+                require(paths <= kMaxFolderBytes);
+            }
+            folders.push_back(p.folder);
+            std::string id;
+            if (const auto* t = p.brush.tip.get()) {
+                require(t->width > 0 && t->height > 0 && t->width <= kMaxEdge && t->height <= kMaxEdge &&
+                        t->data.size() == static_cast<size_t>(t->width * t->height));
+                if (auto it = ids.find(t); it != ids.end()) id = it->second;
+                else {
+                    id = sampleId(*t);
+                    ids.emplace(t, id);
+                    const auto [same, added] = samples.emplace(id, t);
+                    if (added) {
+                        decoded += t->data.size();
+                        require(decoded <= kMaxDecoded);
+                        writeSample(w, *t, id);
+                    } else require(same->second->data == t->data);
+                }
+            }
+            items.push_back(Value::obj(encodeBrush(p, id, report)));
+        }
+        w.end(start);
+        const auto section = [&](const char* key, const Descriptor& descriptor) {
+            w.tag("8BIM");
+            w.tag(key);
+            const size_t pos = w.begin();
+            writeVersioned(w, descriptor);
+            w.pad(4, pos);
+            require(w.out.size() - pos <= kMaxDescriptorBytes && w.out.size() <= kMaxFileBytes);
+            w.end(pos);
+        };
+        section("desc", Descriptor().with("Brsh", Value::listOf(std::move(items))));
+        if (paths) section("phry", hierarchyDescriptor(folders));
+        return std::move(w.out);
+    } catch (const InvalidFile&) {
+        return {};
+    } catch (const PsdError&) {
+        return {};
+    }
+}
+
+} // namespace img::abr
