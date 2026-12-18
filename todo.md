@@ -2434,6 +2434,8 @@ de pixels et Aperçu de la forme gardés sans ligne de menu). Reste à porter, p
 - [x] Nouvel outil prédéfini garde le dernier choix « Inclure la couleur » validé pour le Pinceau (#25428).
       Les menus et le filtre des calques montrent les douze pastilles rondes (#17201). Le dépôt au centre d'un
       groupe y place les calques sélectionnés, même si le groupe est vide (#21728).
+- [x] Calques, glisser directement un calque inactif par son nom ou sa vignette. Le changement de sélection conserve
+      la ligne pressée jusqu’au dépôt. Vérifié à la souris sur des groupes vides, remplis, ouverts et repliés.
 - [x] Historique › Nouveau document ouvre une copie indépendante à l'état choisi sans déplacer l'historique
       de l'original (#19942). Fichier › Tout enregistrer traite une fois chaque document modifié, rétablit l'onglet
       actif et signale les documents restés à enregistrer, y compris les copies aplaties (#20857).

@@ -117,8 +117,9 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Filtre du panneau Calques (type, nom, effet, mode, attribut, couleur, sélectionné) ; Sélection › Rechercher les calques, Isoler les calques.
   Le filtre Sélectionné garde les calques choisis à son activation, même quand la sélection change. Chaque
   document garde sa liste. Désactivez puis réactivez le filtre pour reprendre la sélection actuelle.
-- Déposez les calques au centre de la ligne d'un groupe pour les y placer, même si le groupe est vide ou fermé.
-  Maintenez Alt pour les copier.
+- Faites glisser un calque par son nom ou sa vignette, même s’il n’est pas encore sélectionné. Relâchez au centre
+  de la ligne du groupe quand elle s’encadre pour y placer le calque. Le groupe peut être vide ou fermé.
+  Maintenez Alt pour copier les calques sélectionnés.
 - Outil Déplacement : sélection automatique (calque ou groupe, Ctrl pour un clic), options de transformation, boutons d'alignement et de répartition ; Calque › Alignement et Calque › Répartition
 - Outil Déplacement avec une sélection : il déplace les pixels sélectionnés (Alt les duplique, les flèches les décalent) ; sans sélection, Alt + glisser duplique le calque et Maj + clic en sélection automatique ajoute un calque à la sélection
 - Calque › Disposition › Inverser ; Calque › Exportation rapide au format PNG (le calque seul, rogné)
