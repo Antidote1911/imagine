@@ -4,6 +4,13 @@
 #pragma once
 
 #include <QMenu>
+#include <QMenuBar>
+
+// Ctrl + clic sur le titre montre le menu entier pour cette ouverture.
+class ColorMenuBar : public QMenuBar {
+protected:
+    void mousePressEvent(QMouseEvent* event) override;
+};
 
 class ColorMenu : public QMenu {
     Q_OBJECT
@@ -16,6 +23,7 @@ public:
     static constexpr const char* kHidden = "imagineHidden";
     static constexpr const char* kColor = "imagineColor";
     void revealAll(); // Afficher tous les éléments de menu
+    void revealForOpening();
     QAction* showAllAction() const { return showAll_; }
 
 protected:

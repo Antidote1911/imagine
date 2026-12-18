@@ -15,7 +15,9 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Espaces de travail : Les indispensables, Photographie, Peinture, Pixel art, Graphisme et Web, Animation ; chacun garde ses modifications jusqu'à Réinitialiser ; nouveau, supprimer, verrouiller
 - Boîte Nouveau document disposée comme celle de Photoshop (catégories et préréglages, tailles récentes et presse-papiers, unités, orientation, résolution, contenu de l'arrière-plan)
 - Edition › Rechercher (Ctrl+F : commandes de menu et outils, accents et casse ignorés)
-- Edition › Menus : commandes de menu masquées ou colorées
+- Édition › Menus permet de masquer ou de colorer des commandes. Ctrl + clic sur le titre d’un menu affiche toutes ses commandes et celles de ses sous-menus jusqu’à sa fermeture.
+- Dans Édition › Raccourcis clavier, la recherche porte sur les commandes de la catégorie choisie. La boîte retient la dernière catégorie consultée, même après Annuler.
+- La flèche de la barre d’outils permet de choisir une ou deux colonnes. Si la fenêtre est trop basse, des colonnes supplémentaires apparaissent jusqu’à ce que la hauteur suffise.
 - Edition › Barre d'outils : groupes réordonnés, outils mis de côté dans les outils supplémentaires (bouton « … »)
 - Les menus plus hauts que l'écran défilent (flèches en haut et en bas) au lieu de dépasser en bas
 - Barre d'état : champ de zoom modifiable et menu des informations du document (tailles, dimensions, outil actif, nombre de calques…)

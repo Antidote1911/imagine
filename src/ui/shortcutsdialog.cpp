@@ -283,6 +283,19 @@ public:
     }
 };
 
+// Recherche dans les deux onglets : chaque mot doit figurer dans le chemin ou le libellé de la commande.
+bool filterCommands(QTreeWidgetItem* item, const QString& path, const QStringList& words, Qt::CaseSensitivity cs)
+{
+    const QString full = path + QLatin1Char(' ') + item->text(0);
+    bool any = false;
+    for (int k = 0; k < item->childCount(); ++k) any = filterCommands(item->child(k), full, words, cs) || any;
+    if (item->childCount() == 0)
+        any = std::all_of(words.begin(), words.end(), [&](const QString& w) { return full.contains(w, cs); });
+    item->setHidden(!any);
+    item->setExpanded(any && !words.isEmpty());
+    return any;
+}
+
 } // namespace
 
 bool menuKeysAllowed(const QString& keys)
@@ -316,7 +329,7 @@ QString shortcutsSummary(const std::vector<ShortcutEntry>& entries)
     return out + QStringLiteral("</body></html>\n");
 }
 
-std::optional<std::vector<ShortcutEntry>> askShortcuts(QWidget* parent, std::vector<ShortcutEntry> entries, int tab)
+std::optional<std::vector<ShortcutEntry>> askShortcuts(QWidget* parent, std::vector<ShortcutEntry> entries, int tab, int& category)
 {
     QDialog dlg(parent);
     dlg.setWindowTitle(QCoreApplication::translate("ShortcutsDialog", "Raccourcis clavier et menus"));
@@ -328,13 +341,12 @@ std::optional<std::vector<ShortcutEntry>> askShortcuts(QWidget* parent, std::vec
     menusTab->setObjectName(QStringLiteral("menusTab"));
     tabs->addTab(menusTab, QCoreApplication::translate("ShortcutsDialog", "Menus"));
 
-    // Haut : ensemble (PhotoCraft #14326) et type de raccourcis (seuls les menus de l'application et les outils sont faits)
+    // Haut : ensemble (PhotoCraft #14326) et catégorie de raccourcis (#14315)
     SetRow keySets(&dlg, kShortcutSets, QStringLiteral("shortcutSet"));
     auto* kind = new QComboBox;
     kind->addItems({QCoreApplication::translate("ShortcutsDialog", "Menus de l'application"), QCoreApplication::translate("ShortcutsDialog", "Menus des panneaux"), QCoreApplication::translate("ShortcutsDialog", "Outils"), QCoreApplication::translate("ShortcutsDialog", "Espaces de travail")});
     kind->setObjectName(QStringLiteral("shortcutsKind"));
-    for (int k : {1, 3})
-        if (auto* m = qobject_cast<QStandardItemModel*>(kind->model())) m->item(k)->setEnabled(false);
+    kind->setCurrentIndex(std::clamp(category, 0, kind->count() - 1));
     auto* top = new QFormLayout;
     top->addRow(QCoreApplication::translate("ShortcutsDialog", "Ensemble :"), keySets.row);
     top->addRow(QCoreApplication::translate("ShortcutsDialog", "Raccourcis pour :"), kind);
@@ -342,7 +354,7 @@ std::optional<std::vector<ShortcutEntry>> askShortcuts(QWidget* parent, std::vec
     auto* tree = new QTreeWidget;
     tree->setObjectName(QStringLiteral("shortcutsTree"));
     tree->setColumnCount(2);
-    tree->setHeaderLabels({QCoreApplication::translate("ShortcutsDialog", "Commande de l'application"), QCoreApplication::translate("ShortcutsDialog", "Raccourci")});
+    tree->headerItem()->setText(1, QCoreApplication::translate("ShortcutsDialog", "Raccourci"));
     tree->header()->setSectionResizeMode(0, QHeaderView::Stretch);
     tree->header()->resizeSection(1, 200);
     tree->setItemDelegate(new KeyDelegate(tree));
@@ -379,12 +391,53 @@ std::optional<std::vector<ShortcutEntry>> askShortcuts(QWidget* parent, std::vec
         items.insert(e.id, item);
     }
 
-    QObject::connect(kind, &QComboBox::currentIndexChanged, &dlg, [tree, &entries](int k) {
+    auto* keySearch = new QLineEdit;
+    keySearch->setObjectName(QStringLiteral("shortcutsSearch"));
+    keySearch->setClearButtonEnabled(true);
+    auto* keyCase = new QCheckBox(QCoreApplication::translate("ShortcutsDialog", "Respecter la casse"));
+    keyCase->setObjectName(QStringLiteral("shortcutsMatchCase"));
+    auto* empty = new QLabel(tree->viewport());
+    empty->setObjectName(QStringLiteral("shortcutsEmpty"));
+    empty->setAlignment(Qt::AlignCenter);
+    empty->setWordWrap(true);
+    empty->setAttribute(Qt::WA_TransparentForMouseEvents);
+    (new QVBoxLayout(tree->viewport()))->addWidget(empty);
+    const auto filterKeys = [tree, keySearch, keyCase, kind, empty, &entries] {
+        const int area = kind->currentIndex();
+        tree->setCurrentItem(nullptr); // une commande filtrée ne reçoit plus les boutons de modification
+        const auto words = keySearch->text().split(QLatin1Char(' '), Qt::SkipEmptyParts);
+        const auto cs = keyCase->isChecked() ? Qt::CaseSensitive : Qt::CaseInsensitive;
+        bool any = false;
         for (int i = 0; i < tree->topLevelItemCount(); ++i) {
-            const int e = tree->topLevelItem(i)->data(0, kEntryRole).toInt();
-            tree->topLevelItem(i)->setHidden((e >= 0 && entries[static_cast<size_t>(e)].tool >= 0) != (k == 2));
+            auto* item = tree->topLevelItem(i);
+            const int e = item->data(0, kEntryRole).toInt();
+            const bool tool = e >= 0 && entries[static_cast<size_t>(e)].tool >= 0;
+            if (area != (tool ? 2 : 0)) item->setHidden(true);
+            else any = filterCommands(item, {}, words, cs) || any;
         }
-    });
+        // Comme dans PhotoCraft, les commandes qui ouvrent un panneau ou un espace restent dans les menus.
+        if (!any) empty->setText(area == 1 || area == 3 ? QCoreApplication::translate("ShortcutsDialog", "Aucune commande dans cette catégorie.")
+                                                        : QCoreApplication::translate("ShortcutsDialog", "Aucune commande trouvée."));
+        empty->setVisible(!any);
+    };
+    const auto changeCategory = [tree, keySearch, filterKeys, &category](int area) {
+        const QStringList headings = {QCoreApplication::translate("ShortcutsDialog", "Commande de menu de l'application"),
+                                      QCoreApplication::translate("ShortcutsDialog", "Commande de menu de panneau"),
+                                      QCoreApplication::translate("ShortcutsDialog", "Commande du panneau Outils"),
+                                      QCoreApplication::translate("ShortcutsDialog", "Commande d'espace de travail")};
+        const QStringList hints = {QCoreApplication::translate("ShortcutsDialog", "Rechercher dans les menus de l'application"),
+                                   QCoreApplication::translate("ShortcutsDialog", "Rechercher dans les menus des panneaux"),
+                                   QCoreApplication::translate("ShortcutsDialog", "Rechercher dans les outils"),
+                                   QCoreApplication::translate("ShortcutsDialog", "Rechercher dans les espaces de travail")};
+        category = area;
+        tree->headerItem()->setText(0, headings.at(area));
+        keySearch->setPlaceholderText(hints.at(area));
+        filterKeys();
+    };
+    QObject::connect(keySearch, &QLineEdit::textChanged, &dlg, filterKeys);
+    QObject::connect(keyCase, &QCheckBox::toggled, &dlg, filterKeys);
+    QObject::connect(kind, &QComboBox::currentIndexChanged, &dlg, changeCategory);
+    changeCategory(kind->currentIndex());
 
     auto* warning = new QLabel;
     warning->setWordWrap(true);
@@ -487,6 +540,10 @@ std::optional<std::vector<ShortcutEntry>> askShortcuts(QWidget* parent, std::vec
 
     auto* keysLayout = new QVBoxLayout(keysTab);
     keysLayout->addLayout(top);
+    auto* keySearchRow = new QHBoxLayout;
+    keySearchRow->addWidget(keySearch, 1);
+    keySearchRow->addWidget(keyCase);
+    keysLayout->addLayout(keySearchRow);
     auto* middle = new QHBoxLayout;
     middle->addWidget(tree, 1);
     middle->addLayout(side);
@@ -585,17 +642,7 @@ std::optional<std::vector<ShortcutEntry>> askShortcuts(QWidget* parent, std::vec
         const QString text = search->text();
         const Qt::CaseSensitivity cs = matchCase->isChecked() ? Qt::CaseSensitive : Qt::CaseInsensitive;
         const QStringList words = text.split(QLatin1Char(' '), Qt::SkipEmptyParts);
-        const std::function<bool(QTreeWidgetItem*, const QString&)> filter = [&](QTreeWidgetItem* item, const QString& path) {
-            const QString full = path + QLatin1Char(' ') + item->text(0);
-            bool any = false;
-            for (int k = 0; k < item->childCount(); ++k) any = filter(item->child(k), full) || any;
-            if (item->childCount() == 0)
-                any = std::all_of(words.begin(), words.end(), [&](const QString& w) { return full.contains(w, cs); });
-            item->setHidden(!any);
-            item->setExpanded(any && !words.isEmpty());
-            return any;
-        };
-        for (int k = 0; k < menuTree->topLevelItemCount(); ++k) filter(menuTree->topLevelItem(k), QString());
+        for (int k = 0; k < menuTree->topLevelItemCount(); ++k) filterCommands(menuTree->topLevelItem(k), {}, words, cs);
     };
     QObject::connect(search, &QLineEdit::textChanged, &dlg, find);
     QObject::connect(matchCase, &QCheckBox::toggled, &dlg, find);
