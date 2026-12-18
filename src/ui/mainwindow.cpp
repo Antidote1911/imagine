@@ -990,6 +990,7 @@ void MainWindow::createDocks()
     });
     propertiesPanel_ = new PropertiesPanel([this](const QString& id) { return commands_.value(id); });
     connect(propertiesPanel_, &PropertiesPanel::editAdjustmentRequested, this, &MainWindow::editAdjustmentLayer);
+    connect(propertiesPanel_, &PropertiesPanel::smartInterpolationRequested, this, &MainWindow::setSmartInterpolation);
     propertiesPanel_->setAdjustmentEditor([this](QWidget* host, int index) { buildAdjustmentEditor(host, index); });
     // Pipettes des réglages : la vue de l'image active
     imagepick::setSource({[this]() -> QRect {

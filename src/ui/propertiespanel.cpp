@@ -22,6 +22,7 @@
 #include <QApplication>
 #include <QComboBox>
 #include <QDoubleSpinBox>
+#include <QFormLayout>
 #include <QFrame>
 #include <QGridLayout>
 #include <QHBoxLayout>
@@ -121,6 +122,8 @@ void PropertiesPanel::transformStateChanged()
     if (!l) return;
     for (const char* name : {"width", "height", "x", "y"})
         if (QDoubleSpinBox* f = field(QLatin1String(name))) f->setEnabled(!session_->isTransforming() && !l->positionLocked());
+    if (auto* box = body_->findChild<QComboBox*>(QStringLiteral("propertiesSmartInterpolation")))
+        box->parentWidget()->setEnabled(!session_->isTransforming() && img::canSetSmartInterpolation(*l));
 }
 
 void PropertiesPanel::setTransformBox(const std::optional<QRectF>& box)
@@ -510,6 +513,27 @@ void PropertiesPanel::layerBody(QVBoxLayout* v)
         file->setObjectName(QStringLiteral("propertiesSmartFile"));
         file->setWordWrap(true);
         sec->addWidget(file);
+
+        auto* row = new QWidget;
+        auto* form = new QFormLayout(row);
+        form->setContentsMargins(0, 0, 0, 0);
+        auto* method = new QComboBox;
+        method->setObjectName(QStringLiteral("propertiesSmartInterpolation"));
+        method->addItem(tr("Au plus proche"), static_cast<int>(img::Resample::Nearest));
+        method->addItem(tr("Bilinéaire"), static_cast<int>(img::Resample::Bilinear));
+        method->addItem(tr("Bicubique"), static_cast<int>(img::Resample::Bicubic));
+        // Sans choix enregistré, Bicubique est le rendu par défaut, mais le choisir crée bien un état.
+        method->setPlaceholderText(tr("Bicubique"));
+        method->setCurrentIndex(l.smart->method ? method->findData(static_cast<int>(*l.smart->method)) : -1);
+        form->addRow(tr("Interpolation :"), method);
+        row->setEnabled(!s->isTransforming() && img::canSetSmartInterpolation(l));
+        section(v, tr("Objet dynamique"))->addWidget(row);
+        connect(method, &QComboBox::activated, this, [this, method](int i) {
+            if (i < 0 || !method->isEnabled()) return;
+            // En masquant l'ancienne liste, Qt enverrait le focus et le défilement aux actions rapides.
+            method->clearFocus();
+            emit smartInterpolationRequested(static_cast<img::Resample>(method->itemData(i).toInt()));
+        });
     }
     if (const int frame = img::frameOf(d, index); frame >= 0) frameSection(v, frame);
     // Transformer : L et H (liés), X et Y, en pixels

@@ -313,6 +313,7 @@ void renderSmartObject(Layer& l)
     if (!l.smart) return;
     SmartObject sm = folded(l);
     Layer cur = smartContentsImage(sm, l.pixels.color());
+    const Resample method = sm.method.value_or(Resample::Bicubic);
     // Tant que l'image est celle du contenu, ses bords sont ceux de sa zone de travail : opaque jusque-là, elle le reste
     ProjectionOptions canvas;
     if (sm.contents) canvas.source = canvas.canvas = sm.contents->bounds();
@@ -323,11 +324,11 @@ void renderSmartObject(Layer& l)
                 cur.y += shift->second;
                 if (canvas.source) canvas.source = canvas.canvas = canvas.source->translated(shift->first, shift->second);
             } else {
-                cur = projectPixels(cur, *h, sm.method, canvas);
+                cur = projectPixels(cur, *h, method, canvas);
                 canvas = {};
             }
         } else if (const auto* w = std::get_if<Warp>(&step)) {
-            cur = warpedLayerMesh(cur, *w, sm.method);
+            cur = warpedLayerMesh(cur, *w, method);
             canvas = {};
         }
     }
@@ -347,6 +348,26 @@ std::function<std::function<Rect(Plane&, const Rect&, const Mask&)>(const SmartF
 void setSmartFilterResolver(std::function<std::function<Rect(Plane&, const Rect&, const Mask&)>(const SmartFilter&)> resolver)
 {
     smartFilterResolver = std::move(resolver);
+}
+
+bool canSetSmartInterpolation(const Layer& l)
+{
+    if (!l.smart || !l.smart->contents || (l.allLocks() & LockAll)) return false;
+    if (!l.smart->filtersEnabled) return true;
+    for (const SmartFilter& f : l.smart->filters)
+        if (f.visible && !f.mockup && !f.fn && (!smartFilterResolver || !smartFilterResolver(f))) return false;
+    return true;
+}
+
+bool setSmartInterpolation(Layer& l, Resample method)
+{
+    if (method != Resample::Nearest && method != Resample::Bilinear && method != Resample::Bicubic) return false;
+    if (!canSetSmartInterpolation(l) || l.smart->method == method) return false;
+    auto sm = std::make_shared<SmartObject>(*l.smart);
+    sm->method = method;
+    l.smart = std::move(sm);
+    renderSmartObject(l);
+    return true;
 }
 
 void applySmartFilters(Layer& placed, const SmartObject& sm)

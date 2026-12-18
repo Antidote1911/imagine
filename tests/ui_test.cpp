@@ -19037,6 +19037,68 @@ private slots:
         QVERIFY(!s->doc().layer(2).smart);
     }
 
+    void smartInterpolation()
+    {
+        MainWindow w;
+        auto* canvas = w.newDocument(32, 24, true);
+        Session* s = canvas->session();
+        const auto box = [&] { return w.findChild<QComboBox*>(QStringLiteral("propertiesSmartInterpolation")); };
+        const auto active = [&]() -> const img::Layer& { return *s->doc().activeLayer(); };
+        QVERIFY(!box());
+        QVERIFY(s->editLayers([](img::Document& d) {
+            const int i = d.addLayer("Bord");
+            d.layer(i).pixels.fillRect({0, 0, 4, 4}, {255, 0, 0, 255});
+            d.layer(i).pixels.fillRect({2, 0, 2, 4}, {0, 0, 255, 255});
+            return img::convertToSmartObject(d) && img::transformSmartObject(d.layer(d.active()), img::homographyOf({3, 0, 0, 3, 0, 0}));
+        }, QStringLiteral("Placement")));
+        QVERIFY(box() && box()->isEnabled() && box()->count() == 3);
+        QCOMPARE(box()->currentIndex(), -1);
+        QCOMPARE(box()->placeholderText(), QStringLiteral("Bicubique"));
+        const int before = s->history().count();
+        const auto pick = [&](int row) {
+            auto* menu = box();
+            menu->setCurrentIndex(row);
+            emit menu->activated(row);
+        };
+        pick(2);
+        QVERIFY(active().smart->method == img::Resample::Bicubic);
+        QCOMPARE(s->history().count(), before + 1);
+        pick(2);
+        QCOMPARE(s->history().count(), before + 1);
+        const QImage smooth = s->render();
+        pick(0);
+        QVERIFY(active().smart->method == img::Resample::Nearest && s->render() != smooth);
+        QCOMPARE(s->history().count(), before + 2);
+        s->undo();
+        QCOMPARE(s->render(), smooth);
+        QCOMPARE(box()->currentIndex(), 2);
+        s->undo();
+        QCOMPARE(box()->currentIndex(), -1);
+        s->redo();
+        w.command(QStringLiteral("edit.freeTransform"))->trigger();
+        QVERIFY(s->isTransforming() && !box()->isEnabled());
+        canvas->cancelTransform();
+        QVERIFY(box()->isEnabled());
+        s->setLayerLocks(s->doc().active(), img::LockAll);
+        QVERIFY(!box()->isEnabled());
+        s->setLayerLocks(s->doc().active(), 0);
+        QVERIFY(box()->isEnabled());
+        QTemporaryDir dir;
+        const QString path = dir.filePath(QStringLiteral("bord.png"));
+        w.convertToLinked(path);
+        QVERIFY(QFile::remove(path));
+        const int count = s->history().count();
+        QTimer::singleShot(0, &w, [] {
+            auto* alert = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+            QVERIFY(alert);
+            alert->accept();
+        });
+        pick(1);
+        QCOMPARE(s->history().count(), count);
+        QCOMPARE(box()->currentIndex(), 2);
+        QVERIFY(active().smart->method == img::Resample::Bicubic);
+    }
+
     void smartObjects()
     {
         MainWindow w;

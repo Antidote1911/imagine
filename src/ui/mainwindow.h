@@ -135,6 +135,7 @@ public:
     void exportSmartContents(const QString& path = {});
     void convertSmartToLayers();
     void resetSmartTransform();
+    void setSmartInterpolation(img::Resample method);
     void setSmartStackMode(int mode); // -1 : sans
     void placeFile(bool linked, const QString& path = {}); // path : sans boîte de choix (tests)
     void openAsSmartObject(const QString& path = {});

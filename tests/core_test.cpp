@@ -18027,6 +18027,30 @@ void testSmartObjects()
     CHECK(transformSmartObject(l, homographyOf(Affine{3, 0, 0, 3, -20, -16})));
     CHECK(!smartTransformIsIdentity(l));
     CHECK(contentBounds(l).w == 18 && contentBounds(l).h == 12);
+    {
+        // À la limite rouge/bleu, le choix doit refaire le placement depuis le contenu, sans lisser la version précédente.
+        Layer t = l;
+        const auto initial = t.pixelAt(15, 13);
+        CHECK(!t.smart->method && initial.b > 0 && initial.b < 255);
+        CHECK(setSmartInterpolation(t, Resample::Nearest) && t.pixelAt(15, 13).b == 0);
+        CHECK(t.smart->contents == l.smart->contents && !l.smart->method);
+        CHECK(!setSmartInterpolation(t, Resample::Nearest) && !setSmartInterpolation(t, Resample::Automatic));
+        CHECK(setSmartInterpolation(t, Resample::Bilinear) && t.pixelAt(15, 13).b > 0);
+        CHECK(setSmartInterpolation(t, Resample::Bicubic) && t.pixelAt(15, 13) == initial);
+        t.groupLocks = LockAll;
+        CHECK(!canSetSmartInterpolation(t) && !setSmartInterpolation(t, Resample::Nearest));
+        t.groupLocks = 0;
+        auto sm = std::make_shared<SmartObject>(*t.smart);
+        sm->filters.emplace_back().command = "inconnu";
+        t.smart = sm;
+        CHECK(!canSetSmartInterpolation(t) && !setSmartInterpolation(t, Resample::Nearest));
+        CHECK(t.smart == sm && t.pixelAt(15, 13) == initial);
+        sm->filters.back().visible = false;
+        CHECK(setSmartInterpolation(t, Resample::Nearest));
+        sm->contents.reset();
+        t.smart = sm;
+        CHECK(!setSmartInterpolation(t, Resample::Bilinear));
+    }
     CHECK(transformSmartObject(l, homographyOf(Affine{1.0 / 3, 0, 0, 1.0 / 3, 20.0 / 3, 16.0 / 3})));
     CHECK(smartTransformIsIdentity(l));
     {
@@ -18059,6 +18083,7 @@ void testSmartObjects()
     {
         Layer& t = d.layer(copy);
         transformSmartObject(t, homographyOf(Affine{2, 0, 0, 1, -10, 0}));
+        CHECK(setSmartInterpolation(t, Resample::Nearest));
     }
     const std::vector<uint8_t> bytes = encodeDocument(d);
     Document back(1, 1);
@@ -18067,6 +18092,7 @@ void testSmartObjects()
     CHECK(back.layerCount() == 3 && back.layer(1).smart && back.layer(2).smart);
     CHECK(back.layer(1).smart->contents == back.layer(2).smart->contents);
     CHECK(back.layer(1).smart->contentsId == back.layer(2).smart->contentsId);
+    CHECK(!back.layer(1).smart->method && back.layer(2).smart->method == Resample::Nearest);
     CHECK(back.layer(2).smart->steps.size() == d.layer(copy).smart->steps.size());
     CHECK(back.layer(2).smart->contents->width() == 6);
     {
