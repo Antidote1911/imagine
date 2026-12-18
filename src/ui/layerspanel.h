@@ -97,7 +97,7 @@ public:
 
     // Suite du dépôt d'un calque sur « Créer un calque », « Créer un groupe » ou « Supprimer le calque »
     void droppedOnButton(int row, const QString& button, bool alt);
-    bool droppedOnGroup(int row, QPoint pos, bool copy); // centre d'une ligne de groupe, même vide
+    bool dropLayers(int row, QPoint pos, bool copy); // dans la liste, y compris à la même place avec un autre retrait
 
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override; // calques déposés sur les boutons du bas, pointeur sorti de la liste
@@ -120,6 +120,13 @@ private:
     void updateThumbnails();
     int layerIndexOfRow(int row) const; // la liste montre le calque du haut en premier
     std::vector<int> visibleLayers(bool applyFilter = true) const; // du haut vers le bas
+    struct DropTarget {
+        int ref = -1;
+        bool into = false;
+        int depth = 0;
+        QRect mark; // cadre du groupe ou trait à la profondeur visée
+    };
+    DropTarget dropTarget(QPoint pos) const;
     void dropped(int start, int toRow);     // une ligne glissée ailleurs dans la liste
     void clicked(int row, Click what);
 
