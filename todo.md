@@ -2443,8 +2443,13 @@ de pixels et Aperçu de la forme gardés sans ligne de menu). Reste à porter, p
 - [x] Calque › Arrondir les angles… et action rapide de Propriétés (#24374). Le rayon de 1 à 10 000 px
       (10 par défaut) s'applique en aperçu puis en un seul état aux formes tracées sélectionnées. Les extrémités
       ouvertes, les points lisses et les formes dynamiques restent en place, les raccords suivent les courbes.
-- [ ] Texte : boutons Métriques proportionnelles, Kana et Italiques romains (#24393) ; menu du panneau Caractère (#24567) ;
-      `type.togglePointParagraph` (#11645) ; alerte de police manquante au clic (#21057) ; OpenType selon la langue (#18314) ;
+- [x] Caractère (#24393, #24567). Les boutons et le sous-menu OpenType suivent Texte pour la métrique proportionnelle,
+      Kana et les italiques romains. Les deux sous-menus indisponibles gardent leur flèche. Seules les commandes de
+      fermeture suivent la réinitialisation.
+- [x] Un raccourci pour les deux sens de conversion du texte de point et de paragraphe (`type.togglePointParagraph`,
+      #11645). La saisie est validée avant conversion. Si elle supprime le calque vide, le calque du dessous reste intact.
+      Le texte en excès déclenche la même demande de confirmation que dans le menu.
+- [ ] Texte : alerte de police manquante au clic (#21057) ; OpenType selon la langue (#18314) ;
       orthographe pendant la saisie (#24352) ; aperçu de police au survol (#23441) ; listes à puces et numérotées (#17396) ;
       largeurs fractionnelles (#5608) ; panneau Caractère : famille vide, listes de tailles et d'approche, alertes (#17900,
       #17961, #17865, #12053) ; clic dans un texte PSD importé (#24476) ; Échap dans la famille (#19861)

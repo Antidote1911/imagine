@@ -2491,6 +2491,14 @@
         <translation>Set the digits the text&apos;s digits are drawn with</translation>
     </message>
     <message>
+        <source>La métrique proportionnelle est toujours activée.</source>
+        <translation>Proportional Metrics is always on.</translation>
+    </message>
+    <message>
+        <source>Nécessite du texte japonais dans une police qui prend en charge cette fonction.</source>
+        <translation>Requires Japanese text in a font that supports this feature.</translation>
+    </message>
+    <message>
         <source>Arabe</source>
         <translation>Arabic</translation>
     </message>

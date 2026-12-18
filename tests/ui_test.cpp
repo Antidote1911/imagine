@@ -5981,6 +5981,12 @@ private slots:
         QCOMPARE(s->doc().layer(layer).text->stylisticSets, 4u);
         w.command(QStringLiteral("window.panel.character"))->trigger();
         CharacterPanel* panel = w.characterPanel();
+        QVERIFY(panel->openTypeButton(8)->isChecked() && !panel->openTypeButton(8)->isEnabled());
+        QVERIFY(panel->openTypeButton(8)->toolTip().contains(QStringLiteral("toujours activée")));
+        for (int k : {9, 10}) {
+            QVERIFY(!panel->openTypeButton(k)->isEnabled() && !panel->openTypeButton(k)->isChecked());
+            QVERIFY(panel->openTypeButton(k)->toolTip().contains(QStringLiteral("japonais")));
+        }
         QVERIFY(panel->openTypeButton(0)->isChecked());
         panel->openTypeButton(7)->click(); // Fractions
         QVERIFY(s->doc().layer(layer).text->hasFeature(img::TextContent::Frac));
@@ -6029,9 +6035,17 @@ private slots:
             QVERIFY(jp78->isChecked() && !expert->isChecked());
             jp78->trigger();
             QCOMPARE(s->doc().layer(layer).text->openType & img::TextContent::JapaneseForms, 0u);
+            QCOMPARE(panel->openTypeButton(9)->isEnabled(), kana->isEnabled());
+            QCOMPARE(panel->openTypeButton(10)->isEnabled(), w.command(QStringLiteral("type.openType.romanItalics"))->isEnabled());
             if (kana->isEnabled()) {
-                kana->trigger();
+                panel->openTypeButton(9)->click();
                 QVERIFY(s->doc().layer(layer).text->hasFeature(img::TextContent::Hkna));
+                QTRY_VERIFY(kana->isChecked() && panel->openTypeButton(9)->isChecked());
+                QMenu menu;
+                panel->fillMenu(menu);
+                for (QAction* row : menu.actions())
+                    if (row->text() == QStringLiteral("OpenType")) row->menu()->actions()[9]->trigger();
+                QVERIFY(!s->doc().layer(layer).text->hasFeature(img::TextContent::Hkna));
             }
         }
         // Une autre langue : Kana grisé
@@ -15130,6 +15144,20 @@ private slots:
             w.panelMenuRows(QLatin1String(id), rows);
             QVERIFY2(!rows.isEmpty(), id);
         }
+        // Seules les commandes de fermeture suivent Réinitialiser dans le menu du panneau Caractère.
+        w.command(QStringLiteral("window.panel.character"))->trigger();
+        QWidget* ancestor = w.characterPanel();
+        while (ancestor && !qobject_cast<ads::CDockWidget*>(ancestor)) ancestor = ancestor->parentWidget();
+        auto* character = qobject_cast<ads::CDockWidget*>(ancestor);
+        QVERIFY(character && character->dockAreaWidget());
+        auto* flyout = character->dockAreaWidget()->titleBar()->findChild<QToolButton*>(QStringLiteral("panelMenuButton"));
+        QVERIFY(flyout && flyout->menu());
+        const QStringList characterRows = open(flyout->menu());
+        QCOMPARE(characterRows.first(), QStringLiteral("Groupe d'onglets"));
+        QCOMPARE(characterRows.last(4), (QStringList{QStringLiteral("Réinitialiser les caractères"), QString(), QStringLiteral("Fermer"),
+                                                     QStringLiteral("Fermer le groupe d'onglets")}));
+        find(flyout->menu(), QStringLiteral("Fermer"))->trigger();
+        QVERIFY(!w.characterPanel()->isVisible());
         QMenu pathRows;
         w.panelMenuRows(QStringLiteral("paths"), pathRows);
         QVERIFY(pathRows.isEmpty());
@@ -15657,6 +15685,52 @@ private slots:
     }
 
     // Panneau Caractère à l'échelle du calque, conversion avec du texte caché, bouton d'orientation
+    void togglePointParagraph()
+    {
+        MainWindow w;
+        w.resize(1400, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(640, 360, true);
+        Session* s = canvas->session();
+        const img::Document& doc = s->doc();
+        w.setTool(Tool::Type);
+        QAction* toggle = w.command(QStringLiteral("type.togglePointParagraph"));
+        QVERIFY(toggle && w.actions().contains(toggle) && !toggle->isEnabled());
+        QVERIFY(toggle->shortcut().isEmpty());
+        toggle->setShortcut(QKeySequence(QStringLiteral("Alt+Shift+F8")));
+        const auto press = [canvas] { QTest::keyClick(canvas, Qt::Key_F8, Qt::AltModifier | Qt::ShiftModifier); };
+        QTest::mouseClick(canvas, Qt::LeftButton, {}, canvas->fromDoc({60, 120}).toPoint());
+        QTest::keyClicks(canvas, QStringLiteral("Bonjour"));
+        QVERIFY(canvas->isEditingText());
+        QTRY_VERIFY(toggle->isEnabled());
+        press();
+        QTRY_VERIFY(!canvas->isEditingText());
+        QVERIFY(doc.activeLayer()->text && doc.activeLayer()->text->box);
+        QCOMPARE(doc.activeLayer()->text->text, std::string("Bonjour"));
+        const int before = s->history().index();
+        press();
+        QTRY_VERIFY(!doc.activeLayer()->text->box);
+        QCOMPARE(s->history().index(), before + 1);
+        press();
+        QTRY_VERIFY(doc.activeLayer()->text->box);
+        QCOMPARE(s->history().index(), before + 2);
+        s->undo();
+        QVERIFY(!doc.activeLayer()->text->box);
+        const uint64_t below = doc.activeLayer()->uid;
+        // La validation du nouveau calque laissé vide le supprime, sans convertir le calque précédent.
+        QTest::mouseClick(canvas, Qt::LeftButton, Qt::ShiftModifier, canvas->fromDoc({320, 260}).toPoint());
+        QVERIFY(canvas->isEditingText() && doc.activeLayer()->uid != below);
+        canvas->setTextSelection(0, canvas->editedText().size());
+        QTest::keyClick(canvas, Qt::Key_Backspace);
+        QVERIFY(canvas->editedText().isEmpty());
+        press();
+        QTRY_VERIFY(!canvas->isEditingText());
+        QCOMPARE(doc.activeLayer()->uid, below);
+        QVERIFY(!doc.activeLayer()->text->box);
+        QCOMPARE(s->history().index(), before + 1);
+    }
+
     void typePanelRules()
     {
         MainWindow w;
@@ -15730,6 +15804,19 @@ private slots:
                     if (a->text() == label) return a;
                 return static_cast<QAction*>(nullptr);
             };
+            for (const QString& name : {QStringLiteral("Alignement des caractères"), QStringLiteral("Fonctionnalités du Moyen-Orient")}) {
+                QAction* row = act(name);
+                QVERIFY(row && row->menu() && !row->isEnabled());
+            }
+            const auto openType = act(QStringLiteral("OpenType"))->menu()->actions();
+            QCOMPARE(openType.size(), 11);
+            QCOMPARE(openType[8]->text(), QStringLiteral("Métrique proportionnelle"));
+            QCOMPARE(openType[9]->text(), QStringLiteral("Kana"));
+            QCOMPARE(openType[10]->text(), QStringLiteral("Italiques romains"));
+            for (int i = 8; i < 11; ++i) {
+                QVERIFY(!openType[i]->isEnabled());
+                QCOMPARE(openType[i]->isChecked(), i == 8);
+            }
             QVERIFY(!act(QStringLiteral("Sans coupure"))->isEnabled() && act(QStringLiteral("Largeurs fractionnaires"))->isChecked());
             act(QStringLiteral("Faux gras"))->trigger();
             QVERIFY(d.activeLayer()->text->has(img::TextContent::FauxBold));
@@ -15761,7 +15848,7 @@ private slots:
                 QVERIFY(box && box->objectName() == QStringLiteral("pointTextOverflowBox"));
                 box->button(b)->click();
             });
-            w.command(QStringLiteral("type.convertToPointText"))->trigger();
+            w.command(QStringLiteral("type.togglePointParagraph"))->trigger();
         };
         answer(QMessageBox::Cancel);
         QVERIFY(d.activeLayer()->text->box);

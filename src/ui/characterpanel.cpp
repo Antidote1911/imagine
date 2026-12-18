@@ -192,21 +192,28 @@ CharacterPanel::CharacterPanel(ToolState* tools, QWidget* parent) : QWidget(pare
     root->addLayout(styleRow);
     // OpenType, dans l'ordre de Photoshop
     auto* openType = new QHBoxLayout;
-    openType->setSpacing(2);
-    const QString ot[8] = {QStringLiteral("fi"), QStringLiteral("ſt"), QStringLiteral("st"), QStringLiteral("A"), QStringLiteral("aᵈ"), QStringLiteral("T"),
-                           QStringLiteral("1st"), QStringLiteral("½")};
+    openType->setSpacing(1);
+    const QString ot[11] = {QStringLiteral("fi"), QStringLiteral("ſt"), QStringLiteral("st"), QStringLiteral("A"), QStringLiteral("aᵈ"), QStringLiteral("T"),
+                           QStringLiteral("1st"), QStringLiteral("½"), QStringLiteral("↔"), QStringLiteral("カ"), QStringLiteral("I")};
     const QString otTips[8] = {tr("Ligatures standard"), tr("Variantes contextuelles"), tr("Ligatures conditionnelles"), tr("Lettres ornées"),
                                tr("Variantes stylistiques"), tr("Variantes de titrage"), tr("Ordinaux"), tr("Fractions")};
-    for (int k = 0; k < 8; ++k) {
+    for (int k = 0; k < 11; ++k) {
         auto* b = new QToolButton;
         b->setText(ot[k]);
-        b->setToolTip(otTips[k]);
+        if (k == 10) {
+            QFont f = b->font();
+            f.setItalic(true);
+            b->setFont(f);
+        }
         b->setAutoRaise(true);
-        b->setFixedSize(26, 24);
+        b->setFixedSize(23, 24);
         b->setCheckable(true);
         openType_[k] = b;
         openType->addWidget(b);
-        connect(b, &QToolButton::toggled, this, [this] { read(); });
+        if (k < 8) {
+            b->setToolTip(otTips[k]);
+            connect(b, &QToolButton::toggled, this, [this] { read(); });
+        } else b->setEnabled(false);
     }
     openType->addStretch();
     root->addLayout(openType);
@@ -284,6 +291,26 @@ CharacterPanel::CharacterPanel(ToolState* tools, QWidget* parent) : QWidget(pare
     refresh();
 }
 
+// Même cible que Texte › OpenType, y compris si seule une partie de la sélection est en japonais.
+void CharacterPanel::bindJapaneseFeatures(QAction* metrics, QAction* kana, QAction* italics)
+{
+    int k = 8;
+    for (QAction* action : {metrics, kana, italics}) {
+        QToolButton* button = openType_[k++];
+        const QString reason = action == metrics ? tr("La métrique proportionnelle est toujours activée.")
+                                                 : tr("Nécessite du texte japonais dans une police qui prend en charge cette fonction.");
+        const auto sync = [button, action, reason] {
+            button->setAccessibleName(action->text());
+            button->setToolTip(action->isEnabled() ? action->text() : action->text() + QLatin1Char('\n') + reason);
+            button->setChecked(action->isChecked());
+            button->setEnabled(action->isEnabled());
+        };
+        connect(action, &QAction::changed, button, sync);
+        connect(button, &QToolButton::clicked, action, &QAction::trigger);
+        sync();
+    }
+}
+
 void CharacterPanel::fillMenu(QMenu& menu)
 {
     const auto missing = [&menu](const QString& label, bool checked = false) { // rien ne les fait encore, ni dans PhotoCraft
@@ -312,10 +339,17 @@ void CharacterPanel::fillMenu(QMenu& menu)
     }
     missing(tr("Tate-chu-yoko"));
     menu.addSeparator();
-    missing(tr("Alignement des caractères"));
+    menu.addMenu(tr("Alignement des caractères"))->setEnabled(false);
     menu.addSeparator();
     QMenu* openType = menu.addMenu(tr("OpenType"));
-    for (QToolButton* b : openType_) toggle(*openType, b->toolTip(), b);
+    for (int k = 0; k < 8; ++k) toggle(*openType, openType_[k]->toolTip(), openType_[k]);
+    for (int k = 8; k < 11; ++k) {
+        QToolButton* b = openType_[k];
+        QAction* a = openType->addAction(b->accessibleName(), b, &QToolButton::click);
+        a->setCheckable(true);
+        a->setChecked(b->isChecked());
+        a->setEnabled(b->isEnabled());
+    }
     for (int k = 0; k < 8; ++k) {
         if (k == 6) menu.addSeparator();
         toggle(menu, styles_[k]->toolTip(), styles_[k]);
@@ -326,7 +360,7 @@ void CharacterPanel::fillMenu(QMenu& menu)
     menu.addSeparator();
     missing(tr("Sans coupure"));
     menu.addSeparator();
-    missing(tr("Fonctionnalités du Moyen-Orient"));
+    menu.addMenu(tr("Fonctionnalités du Moyen-Orient"))->setEnabled(false);
     menu.addSeparator();
     menu.addAction(tr("Réinitialiser les caractères"), this, [this] {
         // Tous les réglages de départ ; le corps est celui de l'option de l'outil (PhotoCraft)

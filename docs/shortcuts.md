@@ -76,6 +76,7 @@ in the menus. You can change them in Edit › Keyboard Shortcuts… (Ctrl+Alt+Sh
 |---|---|
 | Ctrl+Enter or Esc, Ctrl+. (typing) | commit, cancel |
 | Ctrl (typing) | move or transform the box |
+| Assign in Keyboard Shortcuts › Type | toggle point/paragraph text |
 | Enter, Esc (pen) | finish the path, give it up |
 | Ctrl + drag (other tools) | Move tool for a moment |
 

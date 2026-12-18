@@ -389,6 +389,8 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
     createBars();
     createDocks();
     createMenus();
+    characterPanel_->bindJapaneseFeatures(commands_[QStringLiteral("type.openType.proportionalMetrics")], commands_[QStringLiteral("type.openType.kana")],
+                                          commands_[QStringLiteral("type.openType.romanItalics")]);
     rebuildToolShortcuts(); // les touches des commandes sont connues
     applyPreferences();
 
@@ -1898,27 +1900,9 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
              emit s->pixelsChanged(s->docRect());
              s->commitText(tr("Mettre à jour tous les calques de texte"));
          }}},
-        {QStringLiteral("type.convertToParagraphText"), {[this] {
-             if (Session* s = idleSession()) s->changeActiveText(toParagraphText, tr("Convertir en texte de paragraphe"));
-         }}},
-        {QStringLiteral("type.convertToPointText"), {[this] {
-             Session* s = idleSession();
-             const img::Layer* l = s ? s->doc().activeLayer() : nullptr;
-             if (!l || !l->text) return;
-             // Le texte qui sort du cadre sera supprimé : on prévient
-             const QString skipKey = QStringLiteral("dialogs/pointTextOverflowSkip");
-             if (hidesText(*l->text) && !QSettings().value(skipKey).toBool()) {
-                 QMessageBox box(QMessageBox::Warning, tr("Convertir en texte de point"),
-                                 tr("Une partie du texte ne tient pas dans son cadre et sera supprimée si vous convertissez en texte de point. Continuer ?"),
-                                 QMessageBox::Ok | QMessageBox::Cancel, this);
-                 box.setObjectName(QStringLiteral("pointTextOverflowBox"));
-                 auto* skip = new QCheckBox(tr("Ne plus afficher"));
-                 box.setCheckBox(skip);
-                 if (box.exec() != QMessageBox::Ok) return;
-                 if (skip->isChecked()) QSettings().setValue(skipKey, true);
-             }
-             s->changeActiveText(toPointText, tr("Convertir en texte de point"));
-         }}},
+        {QStringLiteral("type.convertToParagraphText"), {[this] { convertText(TextConversion::Paragraph); }}},
+        {QStringLiteral("type.convertToPointText"), {[this] { convertText(TextConversion::Point); }}},
+        {QStringLiteral("type.togglePointParagraph"), {[this] { convertText(TextConversion::Toggle); }}},
         {QStringLiteral("layer.rasterize.vectorMask"), {[this] { if (Session* s = idleSession()) s->rasterizePart(Session::RasterizePart::VectorMask); }}},
         {QStringLiteral("layer.vectorMask.revealAll"), {[this] { if (Session* s = idleSession()) s->addVectorMask(0); }}},
         {QStringLiteral("layer.vectorMask.hideAll"), {[this] { if (Session* s = idleSession()) s->addVectorMask(1); }}},
@@ -2697,9 +2681,7 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
     h.insert(QStringLiteral("edit.keyboardShortcuts"), {[this] { editShortcuts(); }, false});
     h.insert(QStringLiteral("edit.menus"), {[this] { editShortcuts(1); }, false});
     // Texte › Convertir le texte de point et de paragraphe : une seule entrée, dont le libellé suit le calque actif (PhotoCraft #18338)
-    h.insert(QStringLiteral("type.convertTextShape"), {[this] {
-                 commands_[QLatin1String(convertToParagraph_ ? "type.convertToParagraphText" : "type.convertToPointText")]->trigger();
-             }, false});
+    h.insert(QStringLiteral("type.convertTextShape"), {[this] { convertText(TextConversion::Toggle); }, false});
     // Texte › Remplacer toutes les polices manquantes : par la police par défaut (règle de PhotoCraft)
     h.insert(QStringLiteral("type.replaceAllMissingFonts"), {[this] {
                  const QString fallback = defaultFontFamily();
@@ -3969,7 +3951,13 @@ void MainWindow::createMenus()
                     else c->textRedo();
                     return;
                 }
+                // Valider un calque vide peut le supprimer. La conversion ne doit jamais atteindre le calque du dessous.
+                const bool convert = id == QLatin1String("type.togglePointParagraph") || id == QLatin1String("type.convertTextShape") ||
+                                     id == QLatin1String("type.convertToPointText") || id == QLatin1String("type.convertToParagraphText");
+                const int layer = convert ? c->textEditContext().second : -1;
+                const uint64_t uid = layer >= 0 ? c->session()->doc().layer(layer).uid : 0;
                 c->commitText();
+                if (convert && (!c->session()->doc().activeLayer() || c->session()->doc().activeLayer()->uid != uid)) return;
             }
             if (c && undo && c->undoRemove()) return; // traits de l'outil Retirer en attente : le dernier est repris
             // Boîte de Transformer en cas de dépôt : une commande l'abandonne avec tout le déplacement, et Annuler
@@ -4679,6 +4667,36 @@ void MainWindow::applyTextOptions(const QString& label)
     syncTextOptions();
 }
 
+void MainWindow::convertText(TextConversion conversion)
+{
+    Session* s = idleSession();
+    const img::Layer* l = s ? s->doc().activeLayer() : nullptr;
+    if (!l || !l->text) return;
+    if (!l->text->box) {
+        if (conversion != TextConversion::Point) s->changeActiveText(toParagraphText, tr("Convertir en texte de paragraphe"));
+        return;
+    }
+    if (conversion == TextConversion::Paragraph) return;
+    // Le texte qui sort du cadre sera supprimé : la même question pour le menu et pour le raccourci.
+    const QString skipKey = QStringLiteral("dialogs/pointTextOverflowSkip");
+    bool remember = false;
+    if (hidesText(*l->text) && !QSettings().value(skipKey).toBool()) {
+        const auto text = l->text;
+        const uint64_t uid = l->uid;
+        QMessageBox box(QMessageBox::Warning, tr("Convertir en texte de point"),
+                        tr("Une partie du texte ne tient pas dans son cadre et sera supprimée si vous convertissez en texte de point. Continuer ?"),
+                        QMessageBox::Ok | QMessageBox::Cancel, this);
+        box.setObjectName(QStringLiteral("pointTextOverflowBox"));
+        auto* skip = new QCheckBox(tr("Ne plus afficher"));
+        box.setCheckBox(skip);
+        if (box.exec() != QMessageBox::Ok || idleSession() != s) return;
+        l = s->doc().activeLayer();
+        if (!l || l->uid != uid || l->text != text) return;
+        remember = skip->isChecked();
+    }
+    if (s->changeActiveText(toPointText, tr("Convertir en texte de point")) && remember) QSettings().setValue(skipKey, true);
+}
+
 void MainWindow::changeTextFeatures(const std::function<void(img::TextContent&)>& change)
 {
     change(tools_.text);
@@ -5040,6 +5058,7 @@ CanvasWidget* MainWindow::addCanvas(Session* session, const CanvasWidget* after)
         }
     }
     auto* canvas = new CanvasWidget(session, &tools_);
+    canvas->addAction(commands_[QStringLiteral("type.togglePointParagraph")]); // raccourci admis pendant la saisie
     // Fenêtre › Disposition › Nouvelle fenêtre : une deuxième vue du même document garde la session de la première
     if (!qobject_cast<CanvasWidget*>(session->parent())) session->setParent(canvas);
     connect(session, &Session::titleChanged, canvas, [this, canvas] {
@@ -10454,6 +10473,7 @@ void MainWindow::updateActions()
         for (const char* id : {"type.rasterizeTypeLayer", "type.createWorkPath", "type.convertToShape"}) commands_[QLatin1String(id)]->setEnabled(text);
         commands_[QStringLiteral("type.convertToParagraphText")]->setEnabled(text && !text->box);
         commands_[QStringLiteral("type.convertToPointText")]->setEnabled(text && text->box);
+        commands_[QStringLiteral("type.togglePointParagraph")]->setEnabled(text);
         {
             // Sans calque de texte actif, l'entrée est grisée et garde son dernier libellé
             if (text) convertToParagraph_ = !text->box;
@@ -12924,6 +12944,16 @@ void MainWindow::fillPanelMenu(QMenu& menu, ads::CDockAreaWidget* area)
         (*rows)(menu);
         menu.addSeparator();
     }
+    const auto addClosingRows = [this, panel, area, &menu] {
+        menu.addAction(tr("Fermer"), this, [panel] { panel->toggleView(false); });
+        menu.addAction(tr("Fermer le groupe d'onglets"), this, [area] {
+            for (ads::CDockWidget* d : area->openedDockWidgets()) d->toggleView(false);
+        });
+    };
+    if (panel->objectName() == QLatin1String("character")) {
+        addClosingRows();
+        return;
+    }
     // Lignes du dock, dans l'ordre de PhotoCraft
     const bool floating = area->dockContainer() && area->dockContainer()->isFloating();
     menu.addAction(tr("Faire flotter"), this, [panel] { panel->setFloating(); })->setEnabled(!floating || area->openedDockWidgets().size() > 1);
@@ -12958,10 +12988,7 @@ void MainWindow::fillPanelMenu(QMenu& menu, ads::CDockAreaWidget* area)
                 panel->setAsCurrentTab();
             });
     }
-    menu.addAction(tr("Fermer"), this, [panel] { panel->toggleView(false); });
-    menu.addAction(tr("Fermer le groupe d'onglets"), this, [area] {
-        for (ads::CDockWidget* d : area->openedDockWidgets()) d->toggleView(false);
-    });
+    addClosingRows();
     if (!floating) {
         // Réduire : ADS ne réduit pas une zone à sa barre d'onglets (écart noté dans todo.md)
         menu.addAction(tr("Réduire"))->setEnabled(false);
