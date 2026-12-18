@@ -24479,10 +24479,25 @@ private slots:
             QVERIFY(menu);
             QCOMPARE(menu->findChild<QTreeWidget*>()->isVisible(), list);
             QCOMPARE(menu->findChild<QWidget*>(QStringLiteral("compactBrush"))->isVisible(), compact);
+            if (compact) {
+                const bool healing = tool == Tool::Healing;
+                QCOMPARE(menu->findChild<QSpinBox*>(QStringLiteral("compactRoundness"))->minimum(), healing ? 0 : 1);
+                QCOMPARE(menu->findChild<QLabel*>(QStringLiteral("compactPressureWarning"))->isVisible(), healing || tool == Tool::ColorReplacement);
+            }
             menu->close();
         }
         QMenu* menu = open(Tool::Healing);
         img::BrushSettings& b = w.tools().heal.brush;
+        auto* size = menu->findChild<QComboBox*>(QStringLiteral("compactSize"));
+        QCOMPARE(size->currentData().toInt(), int(img::BrushControl::PenPressure));
+        QVERIFY(!b.pressureSize);
+        size->setCurrentIndex(0);
+        QVERIFY(!menu->findChild<QLabel*>(QStringLiteral("compactPressureWarning"))->isVisible());
+        menu->findChild<QSpinBox*>(QStringLiteral("compactRoundness"))->setValue(0);
+        QCOMPARE(b.roundness, 0.f);
+        img::BrushSettings saved;
+        brushFromMap(brushToMap(b), saved);
+        QCOMPARE(saved.roundness, 0.f);
         auto* spacing = menu->findChild<QSpinBox*>(QStringLiteral("compactSpacing"));
         QCOMPARE(spacing->value(), static_cast<int>(std::lround(b.spacing * 100)));
         spacing->setValue(60);
@@ -30179,7 +30194,10 @@ private slots:
                 QVERIFY(at >= 0 && at <= 1);
                 QVERIFY2(std::abs(trackValue(scale, at, 1, 5000) - v) < 0.01 * v, qPrintable(QString::number(v)));
             }
-        QVERIFY(trackPosition(TrackScale::BrushSize, 100, 1, 5000) > 0.2); // les petites tailles ont leur place
+        for (const auto& [t, value] : std::initializer_list<std::pair<double, double>>{{0.5, 100}, {0.8, 275}, {0.9, 480}, {0.95, 2165}, {1, 5000}}) {
+            QCOMPARE(trackPosition(TrackScale::BrushSize, value, 1, 5000), t);
+            QCOMPARE(trackValue(TrackScale::BrushSize, t, 1, 5000), value);
+        }
         ScaledSlider slider(TrackScale::Log);
         slider.setRange(1, 1000);
         slider.resize(300, 24);

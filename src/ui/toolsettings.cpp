@@ -337,7 +337,7 @@ void brushFromMap(const QVariantMap& m, img::BrushSettings& b)
         b.mode = static_cast<img::BlendMode>(std::clamp(m.value(QStringLiteral("mode")).toInt(), 0, static_cast<int>(img::BlendMode::Clear)));
     read(m, "angle", b.angle);
     read(m, "roundness", b.roundness);
-    b.roundness = std::clamp(b.roundness, 0.01f, 1.0f);
+    b.roundness = std::clamp(b.roundness, 0.0f, 1.0f);
     read(m, "flipX", b.flipX);
     read(m, "flipY", b.flipY);
     read(m, "spacingEnabled", b.spacingEnabled);

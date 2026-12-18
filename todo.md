@@ -2398,9 +2398,11 @@ de pixels et Aperçu de la forme gardés sans ligne de menu). Reste à porter, p
 - [x] Remplir (#16707). Conserver les zones transparentes tient compte du verrou et de l’arrière-plan.
       Derrière et Effacer grisent et ignorent la case sans modifier la préférence.
 - [ ] Peinture et retouche : Correcteur localisé, carreau périodique recopié (#12583) ; Contour du tracé avec les 17 outils (#16182, Imagine en a 3) ;
-      barre de l'outil Supprimer (#21916) ; Correcteur, Taille à Pression de la plume, Arrondi 0 à 100 % (#23765) ; Crayon,
-      bord mesuré (#17698) et Transfert actif avec la pression d'opacité (#23682) ; sélecteur de formes prédéfinies (#25069 à
-      #25075) ; clic droit sur le plan de travail pour neuf outils de plus (#25107) ; outil Remplissage de contour (#22322)
+      barre de l'outil Supprimer (#21916) ; Crayon, bord mesuré (#17698) et Transfert actif avec la pression d'opacité (#23682) ;
+      sélecteur de formes prédéfinies (#25070 à #25075) ; clic droit sur le plan de travail pour neuf outils de plus (#25107) ;
+      outil Remplissage de contour (#22322)
+- [x] Correcteur, taille pilotée par la pression de la plume au départ, avertissement tablette, arrondi de 0 à 100 %
+      (#23765). Le sélecteur et le panneau Formes suivent les neuf points mesurés pour la taille (#25069).
 - [x] Échantillonnage de couleur. Maj + Alt + clic avec un outil de peinture ajoute ou supprime un point, un ajout
       réussi réaffiche les marques (#24864). Maj maintient la contrainte même hors du document (#23965). La Pipette et
       les Informations arrondissent les demi-niveaux au pair en 8 et 16 bits, sans arrondir en 32 bits (#16131).

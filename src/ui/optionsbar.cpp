@@ -879,7 +879,19 @@ QToolButton* OptionsBar::presetButton(QSlider** size, QSlider** hardness)
     control->addItem(tr("Désactivé"), static_cast<int>(img::BrushControl::Off));
     control->addItem(tr("Pression de la plume"), static_cast<int>(img::BrushControl::PenPressure));
     control->addItem(tr("Molette du stylet"), static_cast<int>(img::BrushControl::StylusWheel));
-    rows->addRow(tr("Taille :"), control);
+    auto* sizeControl = new QHBoxLayout;
+    auto* warning = new QLabel;
+    warning->setObjectName(QStringLiteral("compactPressureWarning"));
+    warning->setPixmap(icons::get(QStringLiteral("triangle-alert")).pixmap(16, 16));
+    warning->setToolTip(tr("Le contrôle par la pression de la plume nécessite une tablette sensible à la pression."));
+    warning->setAccessibleName(warning->toolTip());
+    sizeControl->addWidget(control, 1);
+    sizeControl->addWidget(warning);
+    rows->addRow(tr("Taille :"), sizeControl);
+    const auto showWarning = [control, warning] {
+        warning->setVisible(control->currentData().toInt() == int(img::BrushControl::PenPressure));
+    };
+    connect(control, &QComboBox::currentIndexChanged, warning, showWarning);
     grid->addWidget(compact, 5, 0, 1, 2);
     auto* menu = new QMenu(preset);
     connect(library, &QMenu::aboutToShow, list, [this, list, library] {
@@ -913,9 +925,11 @@ QToolButton* OptionsBar::presetButton(QSlider** size, QSlider** hardness)
         const img::BrushSettings& b = tools_->activeBrush();
         spacing->setValue(static_cast<int>(std::lround(b.spacing * 100)));
         angle->setValue(static_cast<int>(std::lround(b.angle)));
+        roundness->setMinimum(t == Tool::Healing ? 0 : 1);
         roundness->setValue(static_cast<int>(std::lround(b.roundness * 100)));
         const int at = b.shapeDynamics.enabled ? control->findData(static_cast<int>(b.shapeDynamics.size.control)) : 0;
         control->setCurrentIndex(std::max(0, at));
+        showWarning();
         popup->adjustSize();
     });
     connect(list, &QTreeWidget::itemClicked, this, [this, menu](QTreeWidgetItem* item) {

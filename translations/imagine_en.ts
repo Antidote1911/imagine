@@ -14307,6 +14307,10 @@ Do you want to continue?</translation>
         <translation>Brush preset options</translation>
     </message>
     <message>
+        <source>Le contrôle par la pression de la plume nécessite une tablette sensible à la pression.</source>
+        <translation>Pen pressure control requires a pressure-sensitive tablet.</translation>
+    </message>
+    <message>
         <source>Transformer en cas de dépôt</source>
         <translation>Transform on Drop</translation>
     </message>

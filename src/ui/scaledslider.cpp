@@ -11,7 +11,9 @@
 namespace {
 constexpr int kSteps = 10000; // finesse de la piste pour le style
 // Piste de la taille des formes (position, taille) : droite entre les points, rapports égaux dans la dernière partie
-constexpr std::array<std::pair<double, double>, 6> kSizeTrack{{{0, 1}, {0.25, 51}, {0.5, 100}, {0.75, 197}, {0.875, 437}, {1, 5000}}};
+constexpr std::array<std::pair<double, double>, 9> kSizeTrack{{
+    {0, 1}, {0.25, 51}, {0.5, 100}, {0.75, 197}, {0.8, 275}, {0.875, 437}, {0.9, 480}, {0.95, 2165}, {1, 5000}
+}};
 } // namespace
 
 TrackScale trackScaleFor(double min, double max) { return min > 0 && max / min > 500 ? TrackScale::Log : TrackScale::Linear; }
