@@ -7488,7 +7488,7 @@ private slots:
             QVERIFY(valid);
             QCOMPARE(list->currentRow(), row);
             // Hors écran, Qt ne livre pas le dépôt natif. Prendre la ligne réellement sélectionnée par l’appui.
-            QVERIFY(panel.droppedOnGroup(list->currentRow(), to, false));
+            QVERIFY(panel.dropLayers(list->currentRow(), to, false));
             QApplication::processEvents();
         };
         drag(1, 0, false);
@@ -7549,7 +7549,7 @@ private slots:
             QTest::mousePress(viewport, Qt::LeftButton, {}, from);
             QApplication::processEvents();
             QCOMPARE(d.selectedLayers(), (std::vector<int>{1, 2}));
-            QVERIFY(panel.droppedOnGroup(list->currentRow(), to, false));
+            QVERIFY(panel.dropLayers(list->currentRow(), to, false));
             QTest::mouseRelease(viewport, Qt::LeftButton, {}, to);
             QApplication::processEvents();
             QCOMPARE(session.history().count(), steps + 1);
@@ -7566,6 +7566,92 @@ private slots:
         }
     }
 
+    void dragOutOfGroup()
+    {
+        img::Document doc(120, 80);
+        doc.addLayer("Fond");
+        doc.layer(0).background = true;
+        doc.addGroup("Groupe");
+        doc.addLayer("A");
+        Session session(std::move(doc), QStringLiteral("Nouveau"));
+        LayersPanel panel;
+        panel.setSession(&session);
+        panel.resize(420, 480);
+        panel.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&panel));
+        auto* list = panel.findChild<QListWidget*>();
+        const auto& d = session.doc();
+        const auto rect = [&](int row) { return list->visualItemRect(list->item(row)); };
+        const QRect group = rect(0), child = rect(1), bg = rect(2);
+        const int steps = session.history().index();
+        const auto uid = d.layer(1).uid;
+        QCOMPARE(d.parentOf(1), 2);
+        // Le même ordre visible, mais sans retrait. Le fond verrouillé reste à sa place.
+        for (const QPoint pos : {bg.center() - QPoint(0, 10), child.bottomLeft() + QPoint(8, -4), bg.bottomLeft() + QPoint(80, 14)}) {
+            QVERIFY(panel.dropLayers(1, pos, false));
+            QCOMPARE(d.parentOf(1), -1);
+            QCOMPARE(d.layer(1).uid, uid);
+            QVERIFY(d.layer(0).background);
+            QCOMPARE(d.activeOrNone(), 1);
+            QCOMPARE(session.history().index(), steps + 1);
+            session.undo();
+            QApplication::processEvents();
+            QCOMPARE(d.parentOf(1), 2);
+        }
+        // Le haut de la ligne du dossier place le calque au-dessus, à la racine.
+        QVERIFY(panel.dropLayers(1, group.topLeft() + QPoint(80, 3), false));
+        QCOMPARE(d.layer(2).uid, uid);
+        QCOMPARE(d.parentOf(2), -1);
+        session.undo();
+        QApplication::processEvents();
+        // Alt laisse l’original à l’intérieur et place sa copie entre le dossier et le fond.
+        QVERIFY(panel.dropLayers(1, bg.topLeft() + QPoint(80, 4), true));
+        QCOMPARE(d.layerCount(), 4);
+        QCOMPARE(d.parentOf(1), -1);
+        QCOMPARE(d.parentOf(2), 3);
+        QCOMPARE(d.layer(2).uid, uid);
+        QVERIFY(d.layer(1).uid != uid);
+    }
+
+    void dragOutOfNestedGroup()
+    {
+        img::Document doc(120, 80);
+        doc.addGroup("Extérieur");
+        doc.addGroup("Intérieur");
+        doc.addLayer("A");
+        doc.addLayer("B");
+        Session session(std::move(doc), QStringLiteral("Nouveau"));
+        LayersPanel panel;
+        panel.setSession(&session);
+        panel.resize(420, 480);
+        panel.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&panel));
+        auto* list = panel.findChild<QListWidget*>();
+        const auto& d = session.doc();
+        const auto rect = [&](int row) { return list->visualItemRect(list->item(row)); };
+        const auto pos = rect(3).bottomLeft() + QPoint(56, -4); // retrait d’un niveau
+        QCOMPARE(d.parentOf(0), 2);
+        // Le groupe ne peut pas être rangé parmi ses propres enfants.
+        QVERIFY(!panel.dropLayers(1, rect(2).topLeft() + QPoint(100, 4), false));
+        QCOMPARE(d.parentOf(2), 3);
+        QVERIFY(panel.dropLayers(3, pos, false));
+        QCOMPARE(d.parentOf(0), 3);
+        QCOMPARE(d.parentOf(1), 2);
+        session.undo();
+        session.setLayerSelection({0, 1}, 1);
+        QApplication::processEvents();
+        const int steps = session.history().index();
+        QVERIFY(panel.dropLayers(3, rect(3).bottomLeft() + QPoint(100, 12), false));
+        QCOMPARE(d.parentOf(0), -1);
+        QCOMPARE(d.parentOf(1), -1);
+        QCOMPARE(d.parentOf(2), 3);
+        QCOMPARE(d.selectedLayers(), (std::vector<int>{0, 1}));
+        QCOMPARE(session.history().index(), steps + 1);
+        session.undo();
+        QCOMPARE(d.parentOf(0), 2);
+        QCOMPARE(d.parentOf(1), 2);
+    }
+
     void dropIntoEmptyGroup()
     {
         MainWindow w;
@@ -7580,8 +7666,7 @@ private slots:
         QTRY_COMPARE(list->count(), 3);
         const int steps = s->history().count();
         const QRect group = list->visualItemRect(list->item(0));
-        QVERIFY(!panel->droppedOnGroup(1, group.topLeft() + QPoint(8, 2), false));
-        QVERIFY(panel->droppedOnGroup(1, group.center(), false));
+        QVERIFY(panel->dropLayers(1, group.center(), false));
         QCOMPARE(s->doc().parentOf(1), 2);
         QCOMPARE(s->doc().activeOrNone(), 1);
         QCOMPARE(s->history().count(), steps + 1);
@@ -7589,7 +7674,7 @@ private slots:
         QCOMPARE(s->doc().parentOf(1), -1);
         s->setGroupExpanded(2, false);
         QApplication::processEvents();
-        QVERIFY(panel->droppedOnGroup(1, group.center(), true));
+        QVERIFY(panel->dropLayers(1, group.center(), true));
         QCOMPARE(s->doc().layerCount(), 4);
         QCOMPARE(s->doc().parentOf(1), -1);
         QCOMPARE(s->doc().parentOf(2), 3);

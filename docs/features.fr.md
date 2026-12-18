@@ -121,6 +121,10 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   de la ligne du groupe quand elle s’encadre pour y placer le calque. Le groupe peut être vide ou fermé.
   Pour déplacer plusieurs calques, sélectionnez-les avec Ctrl ou Maj puis faites glisser l’un d’eux. Ils gardent
   leur ordre et une seule annulation les remet à leur place. Maintenez Alt pour les copier.
+- Pour sortir un calque du groupe, déposez-le sur le bord supérieur du dossier ou juste au-dessus du calque
+  qui suit le groupe. Sous le dernier enfant, glissez vers la gauche pour remonter d’un ou plusieurs niveaux.
+  Le trait indique le retrait choisi. Un dépôt dans le vide en bas de la liste place le calque à la racine,
+  au-dessus de l’éventuel Arrière-plan.
 - Outil Déplacement : sélection automatique (calque ou groupe, Ctrl pour un clic), options de transformation, boutons d'alignement et de répartition ; Calque › Alignement et Calque › Répartition
 - Outil Déplacement avec une sélection : il déplace les pixels sélectionnés (Alt les duplique, les flèches les décalent) ; sans sélection, Alt + glisser duplique le calque et Maj + clic en sélection automatique ajoute un calque à la sélection
 - Calque › Disposition › Inverser ; Calque › Exportation rapide au format PNG (le calque seul, rogné)

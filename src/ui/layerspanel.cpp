@@ -71,14 +71,6 @@ constexpr int kClipIndent = 16;
 constexpr int kIndent = 16, kArrowWidth = 16, kFolderW = 24;
 constexpr int kEyeWidth = 30, kThumbW = 44, kThumbH = 34, kRowHeight = 42;
 
-QModelIndex groupAt(QListWidget* list, QPoint pos)
-{
-    const QModelIndex index = list->indexAt(pos);
-    if (!index.data(kGroupRole).toInt() || index.data(kEffectRole).toInt() != -1) return {};
-    const QRect r = list->visualRect(index);
-    return r.adjusted(0, r.height() / 4, 0, -r.height() / 4).contains(pos) ? index : QModelIndex();
-}
-
 // Vignette d'un calque sur damier, échantillonnée dans les tuiles (peu coûteux même sur une grande image).
 // Couverture d'un tracé réduit à la taille d'une vignette (w × h pour un document de docW de large)
 std::vector<float> pathThumb(const img::Path& path, double scale, int w, int h)
@@ -752,8 +744,8 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
     head->addLayout(lockRow);
     root->addWidget(header_);
 
-    // Qt déplace les lignes entre deux calques. Sur le centre d'un groupe, la session se charge
-    // du dépôt, même si la position dans la liste reste la même et que seule la profondeur change.
+    // Qt ne déplace aucune ligne quand seul le retrait change. La session traite donc tous les
+    // dépôts de calques, y compris la sortie du dernier enfant d’un dossier.
     class LayerList : public QListWidget {
     public:
         QString emptyMessage;
@@ -783,10 +775,14 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
         {
             QListWidget::paintEvent(event);
             if (!isEnabled()) return;
-            if (group_.isValid()) {
+            if (!mark_.isEmpty()) {
                 QPainter p(viewport());
                 p.setPen(QPen(palette().highlight(), 2));
-                p.drawRect(visualRect(group_).adjusted(1, 1, -1, -1));
+                if (mark_.height() > 1) p.drawRect(mark_.adjusted(1, 1, -1, -1));
+                else {
+                    p.drawLine(mark_.topLeft(), mark_.topRight());
+                    p.drawLine(mark_.topLeft() - QPoint(0, 3), mark_.topLeft() + QPoint(0, 3));
+                }
             } else if (!count()) {
                 QPainter p(viewport());
                 p.setPen(QColor(190, 190, 190));
@@ -795,23 +791,23 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
         }
         void dragMoveEvent(QDragMoveEvent* event) override
         {
-            group_ = event->source() == this ? groupAt(this, event->position().toPoint()) : QModelIndex();
-            setDropIndicatorShown(!group_.isValid());
-            QListWidget::dragMoveEvent(event);
-            if (group_.isValid()) event->accept();
+            QListWidget::dragMoveEvent(event); // notamment le défilement automatique
+            mark_ = event->source() == this ? panel->dropTarget(event->position().toPoint()).mark : QRect();
+            if (!mark_.isEmpty()) event->accept();
             viewport()->update();
         }
         void dragLeaveEvent(QDragLeaveEvent* event) override
         {
-            group_ = QModelIndex();
-            setDropIndicatorShown(true);
+            mark_ = {};
             QListWidget::dragLeaveEvent(event);
+            viewport()->update();
         }
         void dropEvent(QDropEvent* event) override
         {
-            group_ = QModelIndex();
-            setDropIndicatorShown(true);
-            if (event->source() == this && panel->droppedOnGroup(currentRow(), event->position().toPoint(), event->modifiers() & Qt::AltModifier)) {
+            mark_ = {};
+            viewport()->update();
+            if (event->source() == this) {
+                panel->dropLayers(currentRow(), event->position().toPoint(), event->modifiers() & Qt::AltModifier);
                 QDragLeaveEvent leave;
                 QListWidget::dragLeaveEvent(&leave);
                 // En mode InternalMove, Qt remplace CopyAction par MoveAction, retire la ligne source
@@ -822,7 +818,7 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
             }
             QListWidget::dropEvent(event);
         }
-        QPersistentModelIndex group_;
+        QRect mark_;
         // Un autre document reçoit le glisser grâce au type kLayersMime.
         QMimeData* mimeData(const QList<QListWidgetItem*>& items) const override
         {
@@ -841,6 +837,7 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
     }));
     list_->setEditTriggers(QAbstractItemView::DoubleClicked);
     list_->setDragDropMode(QAbstractItemView::InternalMove);
+    list_->setDropIndicatorShown(false);
     list_->setFrameShape(QFrame::NoFrame);
     list_->setStyleSheet(QStringLiteral("QListWidget { background: #323232; border: none; }"));
     root->addWidget(list_, 1);
@@ -989,7 +986,7 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
         session_->setLayerVisible(i, visible);
         session_->renameLayer(i, name);
     });
-    // Glisser un calque dans la liste change sa place dans la pile.
+    // Les déplacements demandés directement au modèle n’ont pas de position de pointeur.
     connect(list_->model(), &QAbstractItemModel::rowsMoved, this, [this](const QModelIndex&, int start, int, const QModelIndex&, int dest) {
         if (session_) dropped(start, dest > start ? dest - 1 : dest);
     });
@@ -1245,18 +1242,69 @@ void LayersPanel::droppedOnButton(int row, const QString& button, bool alt)
     else session_->duplicateLayer();
 }
 
-bool LayersPanel::droppedOnGroup(int row, QPoint pos, bool copy)
+// Le repère et le dépôt utilisent la même destination. La pile est numérotée du bas vers le haut,
+// la liste du haut vers le bas. Le centre d’un dossier reçoit le calque, ses bords le rangent.
+LayersPanel::DropTarget LayersPanel::dropTarget(QPoint pos) const
 {
-    const QModelIndex index = groupAt(list_, pos);
-    if (!session_ || !index.isValid()) return false;
-    const int group = layerIndexOfRow(index.row()), layer = layerIndexOfRow(row);
+    if (!session_ || !session_->doc().layerCount() || rows_.empty() || !list_->viewport()->rect().contains(pos)) return {};
+    const auto& doc = session_->doc();
+    const auto rect = [this](int row) { return list_->visualItemRect(list_->item(row)); };
+    const auto line = [&](int y, int depth) {
+        const int x = depth == 0 ? 0 : kEyeWidth + 6 + depth * kIndent;
+        return QRect(x, y, std::max(1, list_->viewport()->width() - x), 1);
+    };
+    const int row = list_->indexAt(pos).row();
+    const int last = static_cast<int>(rows_.size()) - 1;
+    if (row < 0) {
+        // Dans le vide sous la liste, toujours au premier niveau, au-dessus d’un éventuel Arrière-plan.
+        if (pos.y() <= rect(last).bottom()) return {};
+        const bool background = doc.layer(0).background;
+        const int y = background && rows_.back() == 0 ? rect(last).top() : rect(last).bottom();
+        return {background ? 0 : -1, false, 0, line(y, 0)};
+    }
+    const int i = layerIndexOfRow(row);
+    if (i < 0 || i >= doc.layerCount()) return {};
+    const auto& layer = doc.layer(i);
+    const QRect r = rect(row);
+    const int depth = doc.depth(i);
+    const bool flat = filtering();
+    if (effects_[static_cast<size_t>(row)] == -1) {
+        const int edge = r.height() / (layer.group ? 4 : 2);
+        if (layer.group && r.adjusted(0, edge, 0, -edge).contains(pos)) return {i, true, depth + 1, r};
+        if (pos.y() < r.top() + edge || layer.background)
+            return {i, false, depth, line(r.top(), flat ? 0 : depth)};
+    }
+    // Une ligne d’effet accompagne son calque. Un groupe fermé garde tout son contenu avec lui.
+    int end = row;
+    while (end < last && layerIndexOfRow(end + 1) == i) ++end;
+    const int y = rect(end).bottom();
+    const int below = layerIndexOfRow(end + 1);
+    if (!flat && layer.group && layer.expanded && below >= 0 && doc.depth(below) > depth)
+        return {i, true, depth + 1, line(y, depth + 1)};
+    const int at = doc.subtreeStart(i);
+    // Sous le dernier enfant, le retrait du pointeur choisit entre le groupe et ses ancêtres.
+    // Le haut de la ligne suivante, lui, vise toujours le niveau de cette ligne.
+    const int next = at > 0 ? doc.depth(at - 1) : 0;
+    const int indent = (pos.x() - r.left() - kEyeWidth - 6) / kIndent;
+    const int landed = flat ? depth : std::clamp(indent, std::min(next, depth), depth);
+    return {at - 1, false, landed, line(y, flat ? 0 : landed)};
+}
+
+bool LayersPanel::dropLayers(int row, QPoint pos, bool copy)
+{
+    const DropTarget target = dropTarget(pos);
+    const int layer = layerIndexOfRow(row);
+    if (target.mark.isEmpty() || layer < 0 || layer >= session_->doc().layerCount() || effects_[static_cast<size_t>(row)] != -1) return false;
     const img::Document& doc = session_->doc();
-    if (layer < 0 || layer >= doc.layerCount() || group < 0 || group >= doc.layerCount() || !doc.isGroup(group)) return false;
     if (!doc.isSelected(layer)) session_->setActiveLayer(layer);
-    for (int top : doc.selectedBlocks())
-        if (group >= doc.subtreeStart(top) && group <= top) return true; // jamais dans son propre contenu
-    session_->moveSelectedBlocks(group, true, doc.depth(group) + 1, copy);
-    return true;
+    // Le bord d’un enfant peut lui aussi viser l’intérieur du groupe déplacé.
+    const int at = target.ref + (target.into ? 0 : 1);
+    for (int top : doc.selectedBlocks()) {
+        if (!doc.isGroup(top)) continue;
+        const int first = doc.subtreeStart(top);
+        if (at <= top && (at > first || (at == first && target.depth > doc.depth(top)))) return false;
+    }
+    return session_->moveSelectedBlocks(target.ref, target.into, target.depth, copy);
 }
 
 // Entre deux lignes : juste sous un groupe ouvert, entrer en haut de ce groupe ; sinon se placer

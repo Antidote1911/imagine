@@ -111,6 +111,9 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   row when an outline appears to put the layer inside. The group can be empty or collapsed.
   To move several layers, select them with Ctrl or Shift and drag any one of them. They keep their order and
   a single Undo puts them all back. Hold Alt to copy the selected layers.
+- To move a layer out of a group, drop it on the folder’s top edge or just above the layer following the group.
+  Below the last child, drag left to move up one or more levels. The insertion line shows the new indent.
+  Dropping in the empty space below the list moves the layer to the root, above any locked Background.
 - Move tool: Auto-Select (layer or group, Ctrl for a single click), Show Transform Controls, align and distribute buttons; Layer › Align and Layer › Distribute
 - Move tool with a selection: moves the selected pixels (Alt duplicates them, arrow keys nudge them); without a selection, Alt + drag duplicates the layer and Shift + click with Auto-Select adds a layer to the selection
 - Layer › Arrange › Reverse; Layer › Quick Export as PNG (the layer alone, trimmed)
