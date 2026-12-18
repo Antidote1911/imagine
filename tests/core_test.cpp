@@ -1,6 +1,7 @@
 // Tests du cœur (sans Qt) : tuiles, fusion, pinceau, historique, calques déplacés, sélection, format de fichier, remplissages, pyramide
 // d'affichage, géométrie.
 #include "core/adjustnative.h"
+#include "core/matchfont.h"
 #include "core/blendnative.h"
 #include "core/colormanage.h"
 #include "core/movepixels.h"
@@ -9105,6 +9106,91 @@ static bool near(float a, float b, float tol = 2e-5f) { return std::abs(a - b) <
 // Image › Recouvrement : cyan à gauche, magenta à droite ; au bord, chaque encre passe sous l'autre de width pixels,
 // le papier et l'alpha ne bougent pas (le test de PhotoCraft)
 // Edition › Remplissage d'après le contenu… (cas des tests de PhotoCraft, crates/algo/src/content_aware/tests.rs)
+static void testMatchFont()
+{
+    using namespace img::matchfont;
+    const auto fill = [](Coverage& c, int x0, int x1, int y0, int y1) {
+        for (int y = y0; y < y1; ++y)
+            for (int x = x0; x < x1; ++x) c.ink[static_cast<size_t>(y * c.width + x)] = 1;
+    };
+    const auto blank = [](int w, int h) { return Coverage{w, h, std::vector<float>(static_cast<size_t>(w * h), 0.0f)}; };
+    // Une bande de points (3 rangées au-dessus de traits de 12, 2 rangées d'écart) reste avec ses traits, qu'une lettre
+    // plus haute franchisse l'écart ou non
+    const auto dotted = [&](bool tall) {
+        Coverage c = blank(40, 20);
+        for (int x : {5, 12}) {
+            fill(c, x, x + 3, 2, 5);
+            fill(c, x, x + 3, 7, 19);
+        }
+        if (tall) fill(c, 25, 28, 2, 19);
+        return c;
+    };
+    {
+        const auto alone = glyphsOf(dotted(false), 0.7f, 0.25f), beside = glyphsOf(dotted(true), 0.7f, 0.25f);
+        CHECK(alone.size() == 2 && beside.size() == 3);
+        for (size_t i = 0; i < alone.size() && i < beside.size(); ++i) CHECK(alone[i].cells == beside[i].cells);
+    }
+    // Un i étroit : un point de 5 × 8 au-dessus d'un trait de 4 × 36
+    const auto narrow = [&](bool tall) {
+        Coverage c = blank(30, 54);
+        fill(c, 5, 10, 2, 10);
+        fill(c, 5, 9, 15, 51);
+        if (tall) fill(c, 20, 24, 2, 51);
+        return c;
+    };
+    {
+        const auto alone = glyphsOf(narrow(false), 0.7f, 0.25f), beside = glyphsOf(narrow(true), 0.7f, 0.25f);
+        CHECK(alone.size() == 1 && beside.size() == 2);
+        CHECK(!alone.empty() && !beside.empty() && alone[0].cells == beside[0].cells);
+    }
+    // Une ligne plus petite au-dessus ne change pas les glyphes de dessous
+    const auto stems = [&](bool small) {
+        Coverage c = blank(20, 56);
+        if (small) fill(c, 5, 8, 0, 12);
+        fill(c, 5, 12, 24, 54);
+        return c;
+    };
+    {
+        const auto with = glyphsOf(stems(true), 0.7f, 0.25f), alone = glyphsOf(stems(false), 0.7f, 0.25f);
+        CHECK(with.size() == alone.size() && !alone.empty() && with[0].cells == alone[0].cells);
+    }
+    // Couverture : encre sombre sur fond clair, ou claire sur fond sombre (la classe la plus petite) ; sans contraste, rien
+    {
+        std::vector<float> lum(100, 0.9f);
+        for (int i = 0; i < 20; ++i) lum[static_cast<size_t>(i)] = 0.1f;
+        Coverage c;
+        CHECK(toCoverage(10, 10, lum, c));
+        CHECK(c.ink[0] > 0.99f && c.ink[50] < 0.01f);
+        for (float& v : lum) v = 1 - v;
+        CHECK(toCoverage(10, 10, lum, c));
+        CHECK(c.ink[0] > 0.99f && c.ink[50] < 0.01f);
+        CHECK(!toCoverage(10, 10, std::vector<float>(100, 0.5f), c));
+        std::vector<float> faint(100, 0.5f);
+        faint[0] = 0.6f;
+        CHECK(!toCoverage(10, 10, faint, c));
+    }
+    CHECK(std::abs(overWhite(0, 0, 0, 0) - 1) < 1e-6f && std::abs(overWhite(0, 0, 0, 1)) < 1e-6f);
+    // Score : un glyphe identique vaut 0 ; sans glyphe, l'infini ; le cinquième le moins bon est laissé
+    {
+        const auto g = glyphsOf(dotted(true), 0.7f, 0.25f);
+        CHECK(distance(g[0], g[0]) == 0);
+        CHECK(std::isinf(score(g, {})));
+        CHECK(score(g, g) == 0);
+        CHECK(score({g[0]}, {g[2]}) > 0);
+        // 5 glyphes : les 4 meilleurs comptent ; le cinquième, sans pareil, est écarté
+        const std::vector<Glyph> sample{g[0], g[0], g[0], g[0], g[2]};
+        CHECK(score(sample, {g[0]}) == 0);
+    }
+    // Échantillon : 48 glyphes au plus, répartis sur la ligne
+    {
+        Coverage c = blank(200 * 6, 20);
+        for (int i = 0; i < 200; ++i) fill(c, i * 6, i * 6 + 3, 2, 18);
+        CHECK(glyphsOf(c, 0.7f, 0.25f).size() == 200);
+        CHECK(sampleGlyphs(c).size() == kMaxGlyphs);
+        CHECK(sampleGlyphs(blank(10, 10)).empty());
+    }
+}
+
 static void testContentAwareFillWorkspace()
 {
     using namespace img;
@@ -15534,6 +15620,7 @@ int main()
     testExactFilters();
     testTrap();
     testContentAwareFillWorkspace();
+    testMatchFont();
     testExactFilterModes();
     testExactRetouch();
     testExactClipMatteSeams();

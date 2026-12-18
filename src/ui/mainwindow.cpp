@@ -92,6 +92,7 @@
 #include "liquifydialog.h"
 #include "selectmaskdialog.h"
 #include "contentawarefilldialog.h"
+#include "matchfontdialog.h"
 #include "exportdialog.h"
 #include "printdialog.h"
 #include "fileinfodialog.h"
@@ -2491,6 +2492,22 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
                                                    false}},
         // Texte › Taille de l'aperçu de la police (réglage gardé, Moyenne par défaut)
         // Texte › Options de langue : un choix retenu, sans autre effet (comme PhotoCraft)
+        {QStringLiteral("type.matchFont"), {[this] {
+             CanvasWidget* c = currentCanvas();
+             if (!c || c->isEditingText()) return;
+             if (MatchFontDialog* d = currentMatchFontDialog()) {
+                 d->raise();
+                 d->activateWindow();
+                 return;
+             }
+             auto* d = new MatchFontDialog(this, c, [this](const QString& family, const QString& style) {
+                 // La police choisie devient celle de l'outil Texte
+                 tools_.textDefault.family = tools_.text.family = family.toStdString();
+                 tools_.textDefault.style = tools_.text.style = style.toStdString();
+                 syncTextOptions();
+             });
+             d->show();
+         }}},
         {QStringLiteral("type.languageOptions.defaultFeatures"), {[] { QSettings().remove(QStringLiteral("type/languageFeatures")); }, false}},
         {QStringLiteral("type.languageOptions.eastAsianFeatures"), {[] { QSettings().setValue(QStringLiteral("type/languageFeatures"), 1); }, false}},
         {QStringLiteral("type.languageOptions.middleEasternFeatures"), {[] { QSettings().setValue(QStringLiteral("type/languageFeatures"), 2); }, false}},
@@ -9561,6 +9578,8 @@ void MainWindow::updateActions()
     // Sélectionner et masquer : une sélection, ou un masque de fusion sur le calque actif (has_selection_or_mask)
     commands_[QStringLiteral("select.selectAndMask")]->setEnabled(s && s->canSelectAndMask());
     // Remplissage d'après le contenu : une sélection sur un calque de pixels visible, pas verrouillé lui-même
+    // Correspondance de police : un document ouvert, sans saisie de texte en cours
+    commands_[QStringLiteral("type.matchFont")]->setEnabled(currentCanvas() && !currentCanvas()->isEditingText());
     commands_[QStringLiteral("edit.contentAwareFill")]->setEnabled(s && !s->isTransforming() && s->contentAwareFillUnavailable().isEmpty());
     commands_[QStringLiteral("select.reselect")]->setEnabled(s && s->canReselect());
     // Aucun calque actif (Sélection › Désélectionner les calques) : les commandes qui portent sur le calque ou les calques

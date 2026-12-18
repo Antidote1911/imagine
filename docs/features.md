@@ -304,6 +304,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Type › Warp Text: the fifteen styles, horizontal or vertical, bend and distortions, with live preview
 - Edit › Check Spelling (English and German dictionaries, as in PhotoCraft; Change, Change All, Ignore All, Add to your dictionary; all layers or the selected ones, or the text being typed)
 - Edit › Find and Replace Text (all layers or the selected ones, forward or backward, match case, whole word, ignore accents)
+- Type › Match Font…: a box on the image, adjusted by its corners, sides and inside, and the ten installed fonts closest to the text it holds (Roman or Japanese); a click shows the font on the selected type layers, OK applies it and makes it the Type tool's font; favourite star (PhotoCraft's recognition)
 - Type › Replace All Missing Fonts, Resolve Missing Fonts, Save and Load Default Type Styles
 - Type › Language Options: Default, East Asian or Middle Eastern Features, and the Middle Eastern & South Asian Composer (a remembered choice, as in PhotoCraft)
 - Type › Font Preview Size: a sample of each font in the font list

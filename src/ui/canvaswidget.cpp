@@ -30,6 +30,7 @@
 #include <QPainter>
 #include <QRandomGenerator>
 #include <QPainterPath>
+#include <tuple>
 #include <QPolygonF>
 #include <QPointingDevice>
 #include <QTabletEvent>
@@ -679,6 +680,87 @@ void CanvasWidget::paintCloneOverlay(QPainter& p)
     p.restore();
 }
 
+void CanvasWidget::setEditBox(std::optional<QRectF> box, std::function<void(QRectF)> changed)
+{
+    editBox_ = box;
+    editBoxChanged_ = std::move(changed);
+    if (drag_ == Drag::EditBox) drag_ = Drag::None;
+    if (!box) updateCursorShape();
+    update();
+}
+
+int CanvasWidget::editBoxPart(QRectF box, QPointF at, double reach)
+{
+    const double x0 = box.left(), y0 = box.top(), x1 = box.right(), y1 = box.bottom(), x = at.x(), y = at.y();
+    const auto near = [&](double v, double edge) { return std::abs(v - edge) <= reach; };
+    const auto within = [&](double v, double a, double b) { return v >= a - reach && v <= b + reach; };
+    const bool left = near(x, x0), right = near(x, x1), top = near(y, y0), bottom = near(y, y1);
+    if (left && top) return 6;
+    if (right && top) return 7;
+    if (left && bottom) return 8;
+    if (right && bottom) return 9;
+    if (within(y, y0, y1) && left) return 2;
+    if (within(y, y0, y1) && right) return 3;
+    if (within(x, x0, x1) && top) return 4;
+    if (within(x, x0, x1) && bottom) return 5;
+    return x > x0 && x < x1 && y > y0 && y < y1 ? 1 : 0;
+}
+
+QRectF CanvasWidget::editBoxDragged(QRectF from, int part, QPointF by)
+{
+    // Le coin ou le côté opposé reste ; un côté tiré au-delà de l'autre s'arrête à kEditBoxMinSide (pas de retournement)
+    const double dx = std::round(by.x()), dy = std::round(by.y());
+    if (part == 1) return from.translated(dx, dy);
+    const bool l = part == 2 || part == 6 || part == 8, r = part == 3 || part == 7 || part == 9;
+    const bool t = part == 4 || part == 6 || part == 7, b = part == 5 || part == 8 || part == 9;
+    double x0 = from.left(), y0 = from.top(), x1 = from.right(), y1 = from.bottom();
+    if (l) x0 = std::min(x0 + dx, x1 - kEditBoxMinSide);
+    if (r) x1 = std::max(x1 + dx, x0 + kEditBoxMinSide);
+    if (t) y0 = std::min(y0 + dy, y1 - kEditBoxMinSide);
+    if (b) y1 = std::max(y1 + dy, y0 + kEditBoxMinSide);
+    return QRectF(QPointF(x0, y0), QPointF(x1, y1));
+}
+
+void CanvasWidget::paintEditBox(QPainter& p)
+{
+    if (!editBox_) return;
+    p.save();
+    const QRectF box(fromDoc(editBox_->topLeft()), fromDoc(editBox_->bottomRight()));
+    // Le voile autour de la boîte
+    QPainterPath veil;
+    veil.addRect(QRectF(rect()).united(box.adjusted(-1, -1, 1, 1)));
+    veil.addRect(box);
+    veil.setFillRule(Qt::OddEvenFill);
+    p.fillPath(veil, QColor(0, 0, 0, 110));
+    p.setRenderHint(QPainter::Antialiasing);
+    p.setBrush(Qt::NoBrush);
+    p.setPen(QPen(QColor(0, 0, 0, 160), 3));
+    p.drawRect(box);
+    p.setPen(QPen(Qt::white, 1));
+    p.drawRect(box);
+    if (editBox_->width() > kEditBoxMinSide && editBox_->height() > kEditBoxMinSide) {
+        constexpr double kHandle = 10;
+        const QPointF tl = box.topLeft(), tr = box.topRight(), br = box.bottomRight(), bl = box.bottomLeft();
+        const auto toward = [](QPointF from, QPointF to) {
+            const QPointF d = to - from;
+            const double len = std::hypot(d.x(), d.y());
+            return len > 0 ? from + d / len * kHandle : from;
+        };
+        std::vector<QPolygonF> handles;
+        for (const auto& [corner, along, across] : {std::tuple{tl, tr, bl}, std::tuple{tr, br, tl}, std::tuple{br, bl, tr}, std::tuple{bl, tl, br}})
+            handles.push_back(QPolygonF{toward(corner, along), corner, toward(corner, across)});
+        for (const auto& [a, b] : {std::pair{tl, tr}, std::pair{tr, br}, std::pair{br, bl}, std::pair{bl, tl}}) {
+            const QPointF mid = (a + b) / 2, d = toward(a, b) - a;
+            handles.push_back(QPolygonF{mid - d / 2, mid + d / 2});
+        }
+        for (const auto& [color, width] : {std::pair{QColor(0, 0, 0, 160), 4.0}, std::pair{QColor(Qt::white), 2.0}}) {
+            p.setPen(QPen(color, width, Qt::SolidLine, Qt::FlatCap, Qt::MiterJoin));
+            for (const QPolygonF& h : handles) p.drawPolyline(h);
+        }
+    }
+    p.restore();
+}
+
 void CanvasWidget::paintOverlayUnrotated(QPainter& p, const QRect& exposed)
 {
     if (isTransforming()) {
@@ -686,6 +768,7 @@ void CanvasWidget::paintOverlayUnrotated(QPainter& p, const QRect& exposed)
         return;
     }
     paintSelection(p, exposed);
+    paintEditBox(p);
     if (tools_->tool == Tool::Crop) paintCrop(p);
     if (tools_->tool == Tool::PerspectiveCrop) paintPerspective(p);
 
@@ -1502,6 +1585,16 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
     if (button == Qt::MiddleButton || (button == Qt::LeftButton && (spaceDown_ || tools_->tool == Tool::Hand))) {
         drag_ = Drag::Pan;
         updateCursorShape();
+        return;
+    }
+    if (editBox_) { // la boîte d'une fenêtre ouverte prend les appuis
+        if (button != Qt::LeftButton) return;
+        const QPointF d = toDoc(pos);
+        editPart_ = editBoxPart(*editBox_, d, kEditBoxReach / zoom_);
+        if (editPart_ == 0) return;
+        editStart_ = d;
+        editFrom_ = *editBox_;
+        drag_ = Drag::EditBox;
         return;
     }
     if (gesturePress(pos, button, mods)) return;
@@ -2672,7 +2765,20 @@ void CanvasWidget::pointerMove(QPointF pos, double pressure, Qt::KeyboardModifie
 {
     mods_ = mods;
     holdShift(mods & Qt::ShiftModifier);
+    if (drag_ == Drag::EditBox) {
+        editBox_ = editBoxDragged(editFrom_, editPart_, toDoc(pos) - editStart_);
+        update();
+        return;
+    }
+    if (editBox_ && drag_ == Drag::None) {
+        static const Qt::CursorShape shapes[] = {Qt::ArrowCursor,  Qt::SizeAllCursor, Qt::SizeHorCursor,  Qt::SizeHorCursor, Qt::SizeVerCursor,
+                                                 Qt::SizeVerCursor, Qt::SizeFDiagCursor, Qt::SizeBDiagCursor, Qt::SizeBDiagCursor, Qt::SizeFDiagCursor};
+        setCursor(shapes[editBoxPart(*editBox_, toDoc(pos), kEditBoxReach / zoom_)]);
+        lastPos_ = pos;
+        return;
+    }
     switch (drag_) {
+    case Drag::EditBox: return; // traité plus haut
     case Drag::BrushResize: lastPos_ = pos; resizeBrush(pos, mods); return;
     case Drag::ColorHud: pickHud(pos); break;
     case Drag::TextBox:
@@ -2970,6 +3076,11 @@ bool CanvasWidget::scrollInside(QPointF step)
 
 void CanvasWidget::pointerRelease()
 {
+    if (drag_ == Drag::EditBox) {
+        drag_ = Drag::None;
+        if (editBox_ && *editBox_ != editFrom_ && editBoxChanged_) editBoxChanged_(*editBox_);
+        return;
+    }
     if (drag_ == Drag::Transform) {
         drag_ = Drag::None;
         emit transformChanged(); // Propriétés attend la fin du glissement
