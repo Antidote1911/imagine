@@ -185,6 +185,7 @@
 #include <QDir>
 #include <QInputMethodEvent>
 #include <QLineEdit>
+#include <QScreen>
 #include <QComboBox>
 #include <QFontInfo>
 #include <QCheckBox>
@@ -24449,6 +24450,89 @@ private slots:
         w.setTool(Tool::PaintBucket);
         emit patterns->chosen(first);
         QCOMPARE(w.tools().stampPattern().name, img::builtinPatterns()[0].items[1].name);
+    }
+
+    // Sélecteur de formes, barre et canevas (PhotoCraft #25070 à #25072, #25074 et #25075).
+    void brushPickerInteraction()
+    {
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* session = w.newDocument(200, 200, true)->session();
+        const int before = session->history().count();
+        w.setTool(Tool::Brush);
+        auto* bar = w.findChild<OptionsBar*>();
+        auto& tools = w.tools();
+        tools.brushPresets.erase(Tool::Brush);
+        tools.brush.size = 93;
+        tools.brush.hardness = 0.43f;
+        tools.brush.spacing = 0.37f;
+        bar->refresh();
+        QToolButton* button = nullptr;
+        for (auto* b : bar->findChildren<QToolButton*>(QStringLiteral("brushPresetButton")))
+            if (b->isVisible()) button = b;
+        QVERIFY(button && button->menu());
+        auto* menu = button->menu();
+        auto* list = menu->findChild<QTreeWidget*>(QStringLiteral("brushPresetList"));
+        auto* search = menu->findChild<QLineEdit*>(QStringLiteral("brushPresetSearch"));
+        auto* size = menu->findChild<QSpinBox*>(QStringLiteral("brushPresetSize"));
+        QVERIFY(list && search && size);
+        const QRect screen = button->screen()->availableGeometry();
+        const QPoint anchor = button->mapToGlobal(QPoint(button->width() / 2, button->height()));
+        menu->popup(button->mapToGlobal(QPoint(0, button->height())));
+        QTRY_VERIFY(menu->isVisible());
+        const QString shots = qEnvironmentVariable("IMAGINE_CAPTURES");
+        if (!shots.isEmpty()) menu->grab().save(shots + QStringLiteral("/brush-picker.png"));
+        QVERIFY(menu->width() < 340 && menu->height() < 420);
+        const int left = std::clamp(anchor.x() - menu->width() / 2, screen.x(), screen.right() + 1 - menu->width());
+        QTRY_VERIFY((menu->pos() - QPoint(left, anchor.y())).manhattanLength() < 3);
+        auto* folder = list->topLevelItem(0);
+        auto* soft = folder->child(0);
+        auto* hard = folder->child(1);
+        const auto click = [&](QTreeWidgetItem* item) {
+            list->scrollToItem(item);
+            QTest::mouseClick(list->viewport(), Qt::LeftButton, {}, list->visualItemRect(item).center());
+        };
+        click(hard);
+        QVERIFY(menu->isVisible());
+        QCOMPARE(tools.brush.hardness, 1.f);
+        size->setValue(340);
+        QCOMPARE(tools.brush.size, 340.f);
+        search->setFocus();
+        QTest::keyClicks(search, "fLoU");
+        QVERIFY(!folder->isHidden() && !soft->isHidden() && hard->isHidden());
+        QTest::keyClick(search, Qt::Key_Escape);
+        QVERIFY(!menu->isVisible());
+        QVERIFY(tools.brushPreset().empty());
+        QCOMPARE(tools.brush.size, 93.f);
+        QCOMPARE(tools.brush.hardness, 0.43f);
+        QCOMPARE(tools.brush.spacing, 0.37f);
+
+        const QPoint pointer = screen.topLeft() + QPoint(100, 100);
+        QVERIFY(bar->popupBrushPreset(pointer));
+        QTRY_COMPARE(menu->pos(), pointer + QPoint(8, 0));
+        QVERIFY(search->text().isEmpty() && !hard->isHidden());
+        click(hard);
+        QTest::keyClick(list, Qt::Key_Return);
+        QVERIFY(!menu->isVisible());
+        QCOMPARE(tools.brushPreset(), std::string("Rond dur"));
+        QVERIFY(bar->popupBrushPreset(QPoint(pointer.x(), screen.bottom() - 3)));
+        QTRY_COMPARE(menu->geometry().bottom(), screen.bottom());
+        QCOMPARE(menu->x(), pointer.x() + 8);
+        click(soft);
+        QCOMPARE(tools.brush.hardness, 0.f);
+        QTest::keyClick(search, Qt::Key_Escape); // recherche vide
+        QVERIFY(!menu->isVisible());
+        QCOMPARE(tools.brushPreset(), std::string("Rond dur"));
+        QCOMPARE(tools.brush.hardness, 1.f);
+        QCOMPARE(list->currentItem(), hard);
+        QVERIFY(bar->popupBrushPreset(pointer));
+        click(soft);
+        QTest::mouseDClick(list->viewport(), Qt::LeftButton, {}, list->visualItemRect(soft).center());
+        QVERIFY(!menu->isVisible());
+        QCOMPARE(tools.brushPreset(), std::string("Rond flou"));
+        QCOMPARE(session->history().count(), before);
     }
 
     // Sélecteur de forme réduit du Correcteur, de la Gomme d'arrière-plan… : Pas, Angle, Arrondi, Taille au lieu de la liste ;

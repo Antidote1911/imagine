@@ -533,6 +533,9 @@ const img::BrushPreset* BrushLibrary::at(int index) const
 void markBrushPreset(QTreeWidget* list, const std::string& name)
 {
     const QString text = QString::fromStdString(name);
+    // Deux bibliothèques peuvent contenir des formes de même nom.
+    auto* current = list->currentItem();
+    if (current && !text.isEmpty() && current->text(0) == text && current->data(0, Qt::UserRole).isValid()) return;
     QTreeWidgetItem* found = nullptr;
     if (!text.isEmpty())
         for (QTreeWidgetItemIterator it(list); *it && !found; ++it)

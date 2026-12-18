@@ -13107,6 +13107,10 @@ Do you want to continue?</translation>
         <translation>Hardness:</translation>
     </message>
     <message>
+        <source>Rechercher une forme</source>
+        <translation>Search brushes</translation>
+    </message>
+    <message>
         <source>Pas :</source>
         <translation>Spacing:</translation>
     </message>
