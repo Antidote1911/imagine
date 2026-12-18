@@ -2436,6 +2436,8 @@ de pixels et Aperçu de la forme gardés sans ligne de menu). Reste à porter, p
       groupe y place les calques sélectionnés, même si le groupe est vide (#21728).
 - [x] Calques, glisser directement un calque inactif par son nom ou sa vignette. Le changement de sélection conserve
       la ligne pressée jusqu’au dépôt. Vérifié à la souris sur des groupes vides, remplis, ouverts et repliés.
+- [x] Une sélection déposée sur un groupe y entre dans l’ordre, même si le glisser a commencé sur un autre
+      calque sélectionné que le calque actif. La sélection est conservée et une annulation suffit (#22082).
 - [x] Historique › Nouveau document ouvre une copie indépendante à l'état choisi sans déplacer l'historique
       de l'original (#19942). Fichier › Tout enregistrer traite une fois chaque document modifié, rétablit l'onglet
       actif et signale les documents restés à enregistrer, y compris les copies aplaties (#20857).

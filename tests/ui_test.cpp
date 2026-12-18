@@ -7507,6 +7507,65 @@ private slots:
         QCOMPARE(list->currentRow(), 1);
     }
 
+    void dragLayerSelectionIntoGroup()
+    {
+        for (const bool filled : {false, true}) {
+            img::Document doc(120, 80);
+            doc.addLayer("Fond");
+            doc.addLayer("A");
+            doc.addLayer("B");
+            if (filled) doc.addLayer("C");
+            Session session(std::move(doc), QStringLiteral("Nouveau"));
+            LayersPanel panel;
+            panel.setSession(&session);
+            panel.resize(420, 480);
+            panel.show();
+            QVERIFY(QTest::qWaitForWindowExposed(&panel));
+            auto* list = panel.findChild<QListWidget*>();
+            auto* viewport = list->viewport();
+            const auto& d = session.doc();
+            panel.findChild<QToolButton*>(QStringLiteral("newGroupButton"))->click();
+            const int group = d.active();
+            if (filled) {
+                session.setActiveLayer(3);
+                QVERIFY(session.moveSelectedBlocks(group, true, 1, false));
+            }
+            session.setActiveLayer(1);
+            QTRY_COMPARE(list->currentRow(), group - 1);
+            const auto center = [&](int row) { return list->visualItemRect(list->item(row)).center(); };
+            const auto selectB = [&] {
+                QTest::mouseClick(viewport, Qt::LeftButton, Qt::ControlModifier, center(group - 2));
+                QTRY_COMPARE(list->currentRow(), group - 2);
+                QCOMPARE(d.selectedLayers(), (std::vector<int>{1, 2}));
+            };
+            selectB();
+            QPoint from = center(group - 1);
+            if (filled) from.setX(55); // vignette de A
+            QTest::mouseClick(viewport, Qt::LeftButton, {}, from);
+            QTRY_COMPARE(d.selectedLayers(), std::vector<int>{1}); // clic sans glisser
+            selectB();
+            const int steps = session.history().count();
+            const QPoint to = center(0);
+            QTest::mousePress(viewport, Qt::LeftButton, {}, from);
+            QApplication::processEvents();
+            QCOMPARE(d.selectedLayers(), (std::vector<int>{1, 2}));
+            QVERIFY(panel.droppedOnGroup(list->currentRow(), to, false));
+            QTest::mouseRelease(viewport, Qt::LeftButton, {}, to);
+            QApplication::processEvents();
+            QCOMPARE(session.history().count(), steps + 1);
+            QCOMPARE(d.parentOf(group - 2), group);
+            QCOMPARE(d.parentOf(group - 1), group);
+            QCOMPARE(d.layer(group - 2).name, std::string("A"));
+            QCOMPARE(d.layer(group - 1).name, std::string("B"));
+            QCOMPARE(d.selectedLayers(), (std::vector<int>{group - 2, group - 1}));
+            if (filled) QCOMPARE(d.layer(1).name, std::string("C"));
+            session.undo();
+            QCOMPARE(d.parentOf(1), -1);
+            QCOMPARE(d.parentOf(2), -1);
+            if (filled) QCOMPARE(d.parentOf(3), group);
+        }
+    }
+
     void dropIntoEmptyGroup()
     {
         MainWindow w;

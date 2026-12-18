@@ -119,7 +119,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   document garde sa liste. Désactivez puis réactivez le filtre pour reprendre la sélection actuelle.
 - Faites glisser un calque par son nom ou sa vignette, même s’il n’est pas encore sélectionné. Relâchez au centre
   de la ligne du groupe quand elle s’encadre pour y placer le calque. Le groupe peut être vide ou fermé.
-  Maintenez Alt pour copier les calques sélectionnés.
+  Pour déplacer plusieurs calques, sélectionnez-les avec Ctrl ou Maj puis faites glisser l’un d’eux. Ils gardent
+  leur ordre et une seule annulation les remet à leur place. Maintenez Alt pour les copier.
 - Outil Déplacement : sélection automatique (calque ou groupe, Ctrl pour un clic), options de transformation, boutons d'alignement et de répartition ; Calque › Alignement et Calque › Répartition
 - Outil Déplacement avec une sélection : il déplace les pixels sélectionnés (Alt les duplique, les flèches les décalent) ; sans sélection, Alt + glisser duplique le calque et Maj + clic en sélection automatique ajoute un calque à la sélection
 - Calque › Disposition › Inverser ; Calque › Exportation rapide au format PNG (le calque seul, rogné)

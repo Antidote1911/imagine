@@ -758,7 +758,27 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
     public:
         QString emptyMessage;
         LayersPanel* panel = nullptr;
+        QPersistentModelIndex pressedSelection;
     protected:
+        void mousePressEvent(QMouseEvent* event) override
+        {
+            // Sur un autre membre de la sélection, seul un clic terminé doit écarter ses voisins.
+            // Le glisser peut partir de n’importe lequel des calques sélectionnés.
+            const QModelIndex at = indexAt(event->position().toPoint());
+            const bool plain = event->button() == Qt::LeftButton && !(event->modifiers() & (Qt::ControlModifier | Qt::ShiftModifier));
+            pressedSelection = plain && at.data(kSelectedRole).toBool() && at.data(kEffectRole).toInt() == -1 ? at : QModelIndex();
+            QListWidget::mousePressEvent(event);
+        }
+        void mouseReleaseEvent(QMouseEvent* event) override
+        {
+            QListWidget::mouseReleaseEvent(event);
+            pressedSelection = QModelIndex();
+        }
+        void startDrag(Qt::DropActions actions) override
+        {
+            pressedSelection = QModelIndex();
+            QListWidget::startDrag(actions);
+        }
         void paintEvent(QPaintEvent* event) override
         {
             QListWidget::paintEvent(event);
@@ -928,8 +948,17 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
         }
         session_->removeLayer(withContent);
     });
-    connect(list_, &QListWidget::currentRowChanged, this, [this](int row) {
-        if (session_ && row >= 0) session_->setActiveLayer(layerIndexOfRow(row));
+    connect(list_, &QListWidget::currentRowChanged, this, [this, layers](int row) {
+        if (!session_ || row < 0) return;
+        const int i = layerIndexOfRow(row);
+        if (i < 0 || i >= session_->doc().layerCount()) return;
+        if (layers->pressedSelection.row() == row && session_->doc().isSelected(i))
+            session_->setLayerSelection(session_->doc().selectedLayers(), i);
+        else session_->setActiveLayer(i);
+    });
+    connect(list_, &QListWidget::clicked, this, [this, layers](const QModelIndex& index) {
+        if (session_ && index == layers->pressedSelection && index == list_->currentIndex())
+            session_->setLayerSelection({}, layerIndexOfRow(index.row()));
     });
     connect(list_, &QListWidget::itemChanged, this, [this](QListWidgetItem* item) {
         if (!session_) return;
