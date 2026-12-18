@@ -1652,12 +1652,10 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
              applyExtras();
          }}},
         {QStringLiteral("view.show.all"), {[this] {
-             // Afficher › Tout : tous les extras affichés
+             // Afficher › Tout (PhotoCraft all_shown) : chaque élément du sous-menu affiché sauf les Tranches, et les Extras
              if (Session* s = currentSession()) s->setProperty("tileBoundsHidden", false);
-             for (const char* id : {"view.show.grid", "view.show.guides", "view.show.canvasGuides", "view.show.artboardGuides", "view.show.count",
-                                    "view.show.slices",
-                                    "view.show.notes", "view.show.targetPath", "view.show.artboardNames"})
-                 commands_[QLatin1String(id)]->setChecked(true);
+             for (QAction* a : showItems()) a->setChecked(a != commands_.value(QStringLiteral("view.show.slices")));
+             commands_[QStringLiteral("view.extras")]->setChecked(true);
              applyExtras();
          }}},
         {QStringLiteral("view.show.none"), {[this] {
@@ -4389,8 +4387,41 @@ bool MainWindow::canvasGuidesOnly() const
     return s && !s->doc().guides.empty() && std::ranges::none_of(s->doc().guides, [s](const img::Guide& g) { return img::isArtboardGuide(s->doc(), g); });
 }
 
+// Les cases du sous-menu Affichage › Afficher, sans le cadre des carreaux de l'Aperçu du motif (propre au document)
+QList<QAction*> MainWindow::showItems() const
+{
+    QList<QAction*> out;
+    for (const MenuEntry& m : kMenus)
+        if (QLatin1String(m.pathEn).endsWith(QLatin1String("View/Show")) && QLatin1String(m.id) != QLatin1String("view.show.patternPreviewTileBounds"))
+            if (QAction* a = commands_.value(QLatin1String(m.id)); a && a->isCheckable() && !out.contains(a)) out.push_back(a);
+    return out;
+}
+
+// Tout est grisé quand tout ce qu'il affiche l'est déjà, Aucun quand tout est déjà masqué (PhotoCraft #25186, #18527)
+void MainWindow::updateShowAllNone()
+{
+    QAction* all = commands_.value(QStringLiteral("view.show.all"));
+    QAction* none = commands_.value(QStringLiteral("view.show.none"));
+    if (!all || !none) return;
+    // Chaque case recalcule l'état, quel que soit le chemin qui la change
+    for (QAction* a : showItems() << commands_.value(QStringLiteral("view.extras")))
+        connect(a, &QAction::toggled, this, &MainWindow::updateShowAllNone, Qt::UniqueConnection);
+    const QAction* slices = commands_.value(QStringLiteral("view.show.slices"));
+    bool allOn = commands_.value(QStringLiteral("view.extras"))->isChecked(), allOff = true;
+    for (const QAction* a : showItems()) {
+        allOn = allOn && a->isChecked() == (a != slices);
+        allOff = allOff && !a->isChecked();
+    }
+    // Le cadre des carreaux compte pour Tout pendant l'Aperçu du motif
+    if (const Session* s = currentSession(); patternPreview_ && s && s->property("tileBoundsHidden").toBool()) allOn = false;
+    const bool doc = !documentActions_.contains(all) || currentSession();
+    all->setEnabled(doc && !allOn);
+    none->setEnabled(doc && !allOff);
+}
+
 void MainWindow::applyExtras()
 {
+    updateShowAllNone();
     ViewExtras e = viewExtras_;
     e.prefs = prefs_;
     // Extras (Ctrl+H) cache les repères, la grille, les tranches, les annotations, le comptage et le tracé cible
@@ -5067,6 +5098,24 @@ CanvasWidget* MainWindow::addCanvas(Session* session, const CanvasWidget* after)
         ShapeSizeChoice last = shapeSize_;
         // Créer un rectangle repart de 100 × 100 à chaque fois ; une largeur de 0 ne crée rien (PhotoCraft)
         if (kind == 0) last.width = last.height = 100, last.fromCenter = false;
+        // Créer une ellipse : la taille de l'ellipse active, ou 100 × 100 sur un calque de pixels ou sans calque
+        // (PhotoCraft #13229) ; Créer un triangle : le cadre du contour du triangle actif (#24004). Une autre forme
+        // active garde les valeurs retenues.
+        if (const img::Layer* l = canvas->session()->doc().activeLayer(); kind == 1 || kind == 2) {
+            const img::LiveShape* live = l && l->shape && l->vmask ? img::liveShape(*l->vmask) : nullptr;
+            if (kind == 1 && live && live->kind == img::LiveShape::Kind::Ellipse) {
+                if (live->rect[2] >= 1 && live->rect[3] >= 1) last.width = live->rect[2], last.height = live->rect[3], last.fromCenter = false;
+            } else if (kind == 1 && !(l && l->shape)) {
+                last.width = last.height = 100, last.fromCenter = false;
+            } else if (kind == 2 && live && live->kind == img::LiveShape::Kind::Triangle) {
+                std::array<double, 4> b{1e300, 1e300, -1e300, -1e300};
+                for (const img::Subpath& sp : l->vmask->path.subpaths) {
+                    const auto sb = img::subpathBounds(sp);
+                    b = {std::min(b[0], sb[0]), std::min(b[1], sb[1]), std::max(b[2], sb[2]), std::max(b[3], sb[3])};
+                }
+                if (b[0] <= b[2]) last.width = std::clamp(b[2] - b[0], 1.0, 300000.0), last.height = std::clamp(b[3] - b[1], 1.0, 300000.0);
+            }
+        }
         last.radius = kind == 0 || kind == 4 ? s.radii[0] : kind == 2 ? s.triangleRadius : kind == 3 ? s.polygonRadius : 0;
         last.sides = kind == 4 ? s.starPoints : s.sides;
         last.starIndent = s.starIndent;
@@ -9650,7 +9699,8 @@ void MainWindow::imageSizeDialog()
 {
     Session* s = idleSession();
     if (!s) return;
-    if (const auto choice = askImageSize(this, s->doc().width(), s->doc().height(), img::kMaxDocumentSide, s->doc().resolution))
+    if (const auto choice = askImageSize(this, s->doc().width(), s->doc().height(), img::kMaxDocumentSide, s->doc().resolution,
+                                              s->doc().color.format.mode == img::ColorMode::Indexed || s->doc().color.format.mode == img::ColorMode::Bitmap))
         s->resizeImage(choice->width, choice->height, choice->method, choice->resolution);
 }
 
@@ -9730,6 +9780,8 @@ void MainWindow::startTransform(int mode)
     }
     // Un groupe ou plusieurs calques : tous leurs calques se transforment ; un verrouillé l'empêche
     if (const std::vector<int> many = c->session()->transformMembers(); !c->isTransforming() && !many.empty()) {
+        // La Déformation ne prend qu'un calque (PhotoCraft #18500, #25371) : la commande est grisée, le raccourci ne fait rien
+        if (mode == int(CanvasWidget::TransformMode::Warp)) return;
         for (int k : many)
             if (const img::Layer& l = c->session()->doc().layer(k); l.allLocks() & (img::LockPosition | img::LockAll | img::LockPixels)) {
                 QMessageBox::information(this, tr("Imagine"), tr("Impossible de transformer : le calque « %1 » est verrouillé.").arg(QString::fromStdString(l.name)));
@@ -9915,6 +9967,7 @@ void MainWindow::updateActions()
     else optionsBar_->setGradientTarget(false, false);
     optionsBar_->setEraseHistoryAvailable(!s || s->historyHasActiveLayer());
     for (QAction* a : std::as_const(documentActions_)) a->setEnabled(s != nullptr);
+    updateShowAllNone();
     commands_[QStringLiteral("edit.undo")]->setEnabled(s && s->history().canUndo());
     if (CanvasWidget* c = currentCanvas(); c && c->removeWaiting() > 0) commands_[QStringLiteral("edit.undo")]->setEnabled(true);
     commands_[QStringLiteral("edit.redo")]->setEnabled(s && s->history().canRedo());
@@ -10490,6 +10543,12 @@ void MainWindow::updateActions()
     if ((layer && layer->text && !many && !pathTarget) || manyText)
         for (const char* id : {"edit.transform.distort", "edit.transform.perspective", "edit.transform.warp", "edit.transform.splitWarpHorizontally",
                                "edit.transform.splitWarpVertically", "edit.transform.splitWarpCrosswise", "edit.transform.removeWarpSplit"})
+            commands_[QLatin1String(id)]->setEnabled(false);
+    // Déformation : un calque à la fois, ni plusieurs calques ni un groupe, un plan de travail compris (PhotoCraft
+    // #18500, #25371) ; le tracé choisi et le masque ciblé suivent leur propre règle
+    if (CanvasWidget* c = currentCanvas(); c && !c->isTransforming() && !pathTarget && !s->transformMembers().empty())
+        for (const char* id : {"edit.transform.warp", "edit.transform.splitWarpHorizontally", "edit.transform.splitWarpVertically",
+                               "edit.transform.splitWarpCrosswise", "edit.transform.removeWarpSplit"})
             commands_[QLatin1String(id)]->setEnabled(false);
     // Déformation de la marionnette : un calque de pixels seul, ni arrière-plan ni verrouillé (PhotoCraft)
     if (QAction* a = commands_.value(QStringLiteral("edit.puppetWarp"))) a->setEnabled(s && s->canPuppetWarp());

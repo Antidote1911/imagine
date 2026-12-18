@@ -51,7 +51,7 @@ QString megabytes(double width, double height)
 
 } // namespace
 
-std::optional<ImageSizeChoice> askImageSize(QWidget* parent, int width, int height, int maxSide, double ppi)
+std::optional<ImageSizeChoice> askImageSize(QWidget* parent, int width, int height, int maxSide, double ppi, bool nearestOnly)
 {
     QDialog dlg(parent);
     dlg.setWindowTitle(QCoreApplication::translate("ImageDialogs", "Taille de l'image"));
@@ -91,6 +91,10 @@ std::optional<ImageSizeChoice> askImageSize(QWidget* parent, int width, int heig
     method->addItem(QCoreApplication::translate("ImageDialogs", "Bicubique (dégradés lisses)"), static_cast<int>(img::Resample::Bicubic));
     method->addItem(QCoreApplication::translate("ImageDialogs", "Au plus proche (contours nets)"), static_cast<int>(img::Resample::Nearest));
     method->addItem(QCoreApplication::translate("ImageDialogs", "Bilinéaire"), static_cast<int>(img::Resample::Bilinear));
+    // Couleurs indexées et Bitmap : Automatique et Au plus proche seulement (PhotoCraft #14791)
+    if (nearestOnly)
+        for (int k = method->count() - 1; k >= 0; --k)
+            if (const int m = method->itemData(k).toInt(); k > 1 && m != static_cast<int>(img::Resample::Nearest)) method->removeItem(k);
 
     grid->addWidget(new QLabel(QCoreApplication::translate("ImageDialogs", "Taille de l'image :")), 0, 0);
     grid->addWidget(size, 0, 1, 1, 2);

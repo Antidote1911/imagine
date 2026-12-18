@@ -3681,12 +3681,19 @@ void Session::resizeImage(int width, int height, img::Resample method, double re
     const bool sameSize = QSize(width, height) == docRect().size();
     const bool sameRes = resolution <= 0 || std::abs(resolution - doc_.resolution) < 1e-6;
     if (width < 1 || height < 1 || (sameSize && sameRes)) return;
+    // La ligne de la Règle part, rééchantillonnage ou résolution seule ; l'échelle de mesure et le journal restent (PhotoCraft #16575)
+    if (doc_.ruler) {
+        doc_.ruler.reset();
+        emit rulerCleared();
+    }
     if (resolution > 0) doc_.resolution = resolution;
     if (sameSize) { // la résolution seule : rien ne change dans les pixels
         commit(tr("Taille de l'image"));
         return;
     }
     const QSize before = docRect().size();
+    // Couleurs indexées et Bitmap ne gardent que leurs couleurs : toujours au plus proche (PhotoCraft #14791)
+    if (doc_.color.format.mode == img::ColorMode::Indexed || doc_.color.format.mode == img::ColorMode::Bitmap) method = img::Resample::Nearest;
     img::resizeDocument(doc_, width, height, method);
     mapSamplers([&](QPoint p) {
         return QPoint(static_cast<int>((p.x() + 0.5) * width / before.width()), static_cast<int>((p.y() + 0.5) * height / before.height()));
