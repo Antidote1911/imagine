@@ -334,6 +334,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Type: Horizontal and Vertical Type and the two Type Mask tools (`T`): a click starts point text, a drag a paragraph box; font, style, size, anti-aliasing, alignment and colour in the options bar and in the floating Contextual Task Bar under the text being typed (font, size, colour, alignment, Warp Text; drag it by its grip, pin or reset its position, Window › Contextual Task Bar); Ctrl+Enter or Esc commits, Ctrl+. cancels; text layers stay editable through resizing and transforms; Type menu: anti-aliasing, orientation, Create Work Path, Convert to Shape, point/paragraph conversion, Rasterize Type Layer
 - Double-click a type layer's thumbnail, or a text with the Move tool, to edit it; scroll bars on the document
 - Character panel: leading, tracking, kerning, scales, baseline shift, faux bold and italic, caps, super/subscript, underline, strikethrough
+- The Character panel and its menu mirror the Type menu for Proportional Metrics, Kana and Roman Italics. Proportional Metrics stays on. Kana and Roman Italics are available for Japanese text when the font supports them.
+- In Edit › Keyboard Shortcuts › Type, assign a key to Toggle Point/Paragraph Text. The shortcut commits the current edit and asks for confirmation before discarding text that overflows the frame.
 - Paragraph panel: the seven alignments (justify included), indents, space before and after
 - Character Styles and Paragraph Styles panels: create, apply, overrides ("+"), clear override, redefine, options,
   delete; the styles are kept in the document

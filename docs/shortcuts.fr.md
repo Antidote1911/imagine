@@ -76,6 +76,7 @@ commande dans les menus. Ils se changent dans Edition › Raccourcis clavier… 
 |---|---|
 | Ctrl + Entrée ou Échap, Ctrl + . (saisie d'un texte) | valider, annuler |
 | Ctrl (saisie d'un texte) | déplacer ou transformer le cadre |
+| À attribuer dans Raccourcis clavier › Texte | basculer entre texte de point et texte de paragraphe |
 | Entrée, Échap (plume) | terminer le tracé, abandonner |
 | Ctrl + glisser (autres outils) | outil Déplacement un instant |
 

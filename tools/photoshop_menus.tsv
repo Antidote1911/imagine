@@ -843,6 +843,7 @@ Window	Contextual Task Bar		window.panel.contextualTaskBar
 -View/Show	Brush Preview		view.show.brushPreview
 -Type	Convert to Paragraph Text		type.convertToParagraphText
 -Type	Convert to Point Text		type.convertToPointText
+-Type	Toggle Point/Paragraph Text		type.togglePointParagraph
 -Type	Replace All Missing Fonts		type.replaceAllMissingFonts
 -Layer	Fill Behind		layer.fillBehind
 -Layer	Convert to Mockup		layer.convertToMockup

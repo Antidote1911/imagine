@@ -33,6 +33,7 @@ public:
         editing_ = editing;
         vertical_ = vertical;
     }
+    void bindJapaneseFeatures(QAction* metrics, QAction* kana, QAction* italics);
     void fillMenu(QMenu& menu); // menu du panneau (clic droit), dans l'ordre de PhotoCraft
 
     // Pour les tests
@@ -47,7 +48,7 @@ public:
     QDoubleSpinBox* verticalScale() const { return vscale_; }
     QDoubleSpinBox* horizontalScale() const { return hscale_; }
     QDoubleSpinBox* baselineShift() const { return shift_; }
-    QToolButton* openTypeButton(int k) const { return openType_[k]; } // Ligatures standard… Fractions
+    QToolButton* openTypeButton(int k) const { return openType_[k]; } // Ligatures standard… Italiques romains
     QToolButton* styleButton(int k) const { return styles_[k]; } // Faux gras, Faux italique, Capitales, Petites capitales, Exposant, Indice, Souligné, Barré
 
 signals:
@@ -72,6 +73,6 @@ private:
     QDoubleSpinBox *vscale_ = nullptr, *hscale_ = nullptr, *shift_ = nullptr;
     QToolButton* color_ = nullptr;
     QToolButton* styles_[8] = {};
-    QToolButton* openType_[8] = {};
+    QToolButton* openType_[11] = {};
     bool syncing_ = false, text_ = false, editing_ = false, vertical_ = false;
 };

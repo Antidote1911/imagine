@@ -5,6 +5,7 @@
 #include "glyphalternates.h"
 #include "textrender.h"
 
+#include <QAction>
 #include <QApplication>
 #include <QClipboard>
 #include <QInputMethodEvent>
@@ -1005,8 +1006,11 @@ int sizeKey(const QKeyEvent* e)
 
 bool CanvasWidget::textOverride(QKeyEvent* e) const
 {
-    // Pendant la saisie, le clavier va au texte : seuls les raccourcis avec Ctrl autres que ceux du texte passent
+    // Les commandes de la vue qui valident la saisie gardent leur raccourci personnalisé (PhotoCraft #11645).
     if (!text_) return false;
+    for (const QAction* a : actions())
+        if (a->isEnabled() && a->shortcuts().contains(QKeySequence(e->keyCombination()))) return false;
+    // Les autres touches vont au texte, sauf les raccourcis avec Ctrl qui ne le concernent pas.
     const Qt::KeyboardModifiers m = e->modifiers();
     if (sizeKey(e) != 0) return true;
     if (!(m & Qt::ControlModifier) || (m & Qt::AltModifier)) return true;
