@@ -19,6 +19,7 @@ struct SizeEntry {
 
 // La saisie suit la région. Les pixels suivent la résolution du document.
 SizeEntry readSize(QString text, double dpi);
-void cancelFamilyOnEscape(QFontComboBox* box, std::function<void()> restore);
+// Le survol ne valide rien. Une famille vide met fin à l'aperçu.
+void watchFamily(QFontComboBox* box, std::function<void()> restore, std::function<void(const QString&)> preview);
 
 } // namespace TypeFields

@@ -35,7 +35,8 @@ using Span = TextLayoutInfo::Span;
 // Surface de 72 ppp : une taille en points y vaut autant de pixels, comme dans Photoshop à 72 ppp
 QPaintDevice* device72()
 {
-    static QImage im = [] {
+    // Le rendu des aperçus de police se fait aussi sur un fil de travail.
+    thread_local QImage im = [] {
         QImage i(1, 1, QImage::Format_ARGB32_Premultiplied);
         i.setDotsPerMeterX(2835);
         i.setDotsPerMeterY(2835);
@@ -712,7 +713,7 @@ QTransform slantOf(const img::CharStyle& t) { return t.has(img::TextContent::Fau
 // dessine alors plus l'emoji : on le sait d'avance, par ses tables
 bool bitmapFont(const QRawFont& font)
 {
-    static QHash<QString, bool> known;
+    thread_local QHash<QString, bool> known;
     const QString key = font.familyName();
     const auto it = known.constFind(key);
     if (it != known.constEnd()) return *it;

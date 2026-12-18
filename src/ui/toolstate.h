@@ -592,6 +592,7 @@ struct ToolState {
     void chooseText(uint32_t fields) { textChosen |= fields; } // CharPatch::Field
     // La famille choisie ; le style garde son nom s'il y existe, sinon Regular
     void setTextFamily(const QString& family);
+    void previewTextFamily(img::TextContent& t, size_t from, size_t to, const QString& family) const;
     void setTextStyle(const QString& style);
     void setTextSize(double size);
     QColor textColor() const; // blanc pour des couleurs différentes (départ du sélecteur, PhotoCraft)

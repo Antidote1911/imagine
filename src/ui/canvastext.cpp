@@ -2,6 +2,7 @@
 // un calque de texte le reprend. La frappe, les flèches, Maj, Ctrl + A, le presse-papiers et les touches mortes
 // (méthode de saisie) modifient le texte ; Ctrl + Entrée, Échap ou ✓ valident, Ctrl + . annule, comme dans PhotoCraft.
 #include "canvaswidget.h"
+#include "core/geometry.h"
 #include "core/psd/psddata.h"
 #include "glyphalternates.h"
 #include "textrender.h"
@@ -9,16 +10,20 @@
 #include <QAction>
 #include <QApplication>
 #include <QClipboard>
+#include <QFutureWatcher>
 #include <QInputMethodEvent>
 #include <QKeyEvent>
 #include <QMimeData>
 #include <QPainter>
+#include <QPromise>
+#include <QThreadPool>
 #include <QTextBoundaryFinder>
 #include <QTextLayout>
 
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <utility>
 
 namespace {
 
@@ -815,6 +820,74 @@ void CanvasWidget::showTextOptions()
     }
 }
 
+void CanvasWidget::clearFamilyPreview()
+{
+    auto& preview = familyPreview_;
+    if (preview.requested.isEmpty()) return;
+    ++preview.revision;
+    preview.requested.clear();
+    if (!preview.shown) return;
+    preview.shown.reset();
+    preview.layout.reset();
+    onPixelsChanged(std::exchange(preview.damage, QRect()));
+    update(); // la sélection peut déborder de l'encre
+}
+
+void CanvasWidget::previewTextFamily(const QString& family)
+{
+    // Au point d'insertion, la police ne s'appliquera qu'aux prochains caractères tapés.
+    if (family.isEmpty() || !textTarget() || (text_ && (text_->mask || text_->caret == text_->anchor))) return clearFamilyPreview();
+    auto& preview = familyPreview_;
+    if (preview.requested == family) return;
+    ++preview.revision;
+    preview.requested = family;
+    if (!preview.rendering) renderFamilyPreview();
+}
+
+void CanvasWidget::renderFamilyPreview()
+{
+    // Un seul rendu à la fois. Si le pointeur passe sur d'autres lignes, seule la dernière sera calculée ensuite.
+    auto& preview = familyPreview_;
+    const auto& doc = session_->doc();
+    const int i = text_ ? text_->layer : doc.activeOrNone();
+    if (i < 0 || i >= doc.layerCount() || !doc.layer(i).text) return clearFamilyPreview();
+    const auto& layer = doc.layer(i);
+    auto t = std::make_shared<img::TextContent>(*layer.text);
+    const auto [a, b] = text_ ? textBytes() : std::pair<size_t, size_t>{0, t->text.size()};
+    tools_->previewTextFamily(*t, a, b, preview.requested);
+    if (*t == *layer.text) return clearFamilyPreview();
+    auto result = std::make_shared<img::Layer>();
+    result->pixels.setColor(layer.pixels.color());
+    result->text = std::move(t);
+    preview.rendering = true;
+    // Le travailleur ne connaît ni la vue ni la session. Leur fermeture n'attend pas le calcul.
+    auto* watcher = new QFutureWatcher<void>(this);
+    connect(watcher, &QFutureWatcher<void>::finished, this, [this, watcher, result, i, revision = preview.revision] {
+        watcher->deleteLater();
+        auto& current = familyPreview_;
+        current.rendering = false;
+        if (current.requested.isEmpty()) return;
+        if (current.revision != revision) return renderFamilyPreview();
+        current.shown = std::make_unique<img::Document>(session_->doc());
+        auto& target = current.shown->layer(i);
+        const auto bounds = img::contentBounds(target).united(img::contentBounds(*result));
+        target.text = result->text;
+        target.pixels = std::move(result->pixels);
+        target.x = target.y = 0;
+        if (text_) current.layout = layoutText(*target.text);
+        const QRect damage(bounds.x, bounds.y, bounds.w, bounds.h);
+        onPixelsChanged(std::exchange(current.damage, damage).united(damage));
+        update();
+    });
+    const auto job = std::make_shared<QPromise<void>>();
+    watcher->setFuture(job->future());
+    QThreadPool::globalInstance()->start([result, job] {
+        job->start();
+        renderTextLayer(*result);
+        job->finish();
+    });
+}
+
 void CanvasWidget::applyTextOptions(const QString& label)
 {
     using P = img::CharPatch;
@@ -1251,9 +1324,10 @@ void CanvasWidget::paintTextEdit(QPainter& p)
         p.drawImage(0, 0, veil);
     }
     p.setTransform(m, true);
+    const auto& layout = familyPreview_.layout ? *familyPreview_.layout : *textLayout_;
     // Sélection du texte
     const int a = std::min(text_->anchor, text_->caret), b = std::max(text_->anchor, text_->caret);
-    for (const QRectF& r : textRangeRects(*textLayout_, a, b)) p.fillRect(r, QColor(0, 120, 215, 110));
+    for (const QRectF& r : textRangeRects(layout, a, b)) p.fillRect(r, QColor(0, 120, 215, 110));
     QPen thin(QColor(0, 0, 0), 0);
     thin.setCosmetic(true);
     // Cadre du texte de paragraphe, ou ligne de base du texte de point
@@ -1266,9 +1340,9 @@ void CanvasWidget::paintTextEdit(QPainter& p)
     } else {
         thin.setColor(QColor(0, 120, 215));
         p.setPen(thin);
-        for (const auto& l : textLayout_->lines) {
+        for (const auto& l : layout.lines) {
             if (l.carets.empty()) continue;
-            if (textLayout_->vertical) p.drawLine(QPointF(l.base + l.descent, l.carets.front()), QPointF(l.base + l.descent, l.carets.back()));
+            if (layout.vertical) p.drawLine(QPointF(l.base + l.descent, l.carets.front()), QPointF(l.base + l.descent, l.carets.back()));
             else p.drawLine(QPointF(l.carets.front(), l.base), QPointF(l.carets.back(), l.base));
         }
     }

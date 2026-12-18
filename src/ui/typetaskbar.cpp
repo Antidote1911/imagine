@@ -4,6 +4,7 @@
 #include "icons.h"
 #include "textrender.h"
 #include "toolstate.h"
+#include "typefields.h"
 
 #include <QAbstractItemView>
 #include <QBoxLayout>
@@ -37,15 +38,13 @@ TypeTaskBar::TypeTaskBar(ToolState* tools, QWidget* parent) : ContextTaskBar(QSt
     family_->setFixedWidth(180);
     family_->view()->setMinimumWidth(300);
     l->addWidget(family_);
-    connect(family_, &QFontComboBox::currentFontChanged, this, [this](const QFont& f) {
-        if (syncing_) return;
-        tools_->setTextFamily(f.family());
-        emit changed();
-    });
-    // Polices différentes : choisir celle du premier caractère ne change pas la police de la liste
-    connect(family_, &QFontComboBox::activated, this, [this] {
-        if (!tools_->mixedText(img::CharPatch::Family)) return;
-        tools_->setTextFamily(family_->currentText());
+    TypeFields::watchFamily(family_, [this] {
+        family_->clearFocus();
+        refresh();
+    }, [this](const QString& family) { emit familyHovered(family); });
+    connect(family_, &QFontComboBox::activated, this, [this](int index) {
+        if (syncing_ || index < 0) return;
+        tools_->setTextFamily(family_->itemText(index));
         emit changed();
     });
 

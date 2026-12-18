@@ -47,6 +47,7 @@ public:
     QToolButton* styleButton(int k) const { return styles_[k]; } // Faux gras, Faux italique, Capitales, Petites capitales, Exposant, Indice, Souligné, Barré
 
 signals:
+    void familyHovered(const QString& family);
     void changed();
     void orientationRequested();
 

@@ -195,6 +195,10 @@ CanvasWidget::CanvasWidget(Session* session, ToolState* tools, QWidget* parent)
         caretOn_ = !caretOn_;
         update();
     });
+    connect(this, &CanvasWidget::textCaretMoved, this, &CanvasWidget::clearFamilyPreview);
+    connect(this, &CanvasWidget::textEditChanged, this, &CanvasWidget::clearFamilyPreview);
+    connect(session_, &Session::layersChanged, this, &CanvasWidget::clearFamilyPreview);
+    connect(session_, &Session::pixelsChanged, this, &CanvasWidget::clearFamilyPreview);
     connect(session_, &Session::pixelsChanged, this, &CanvasWidget::onPixelsChanged);
     connect(session_, &Session::selectionChanged, this, &CanvasWidget::onSelectionChanged);
     connect(session_, &Session::countsChanged, this, qOverload<>(&QWidget::update));
@@ -454,7 +458,7 @@ void CanvasWidget::onPixelsChanged(const QRect& changed)
 CanvasWidget::Frame CanvasWidget::frame(const QRect& exposed)
 {
     Frame f;
-    const img::Document& doc = session_->doc();
+    const img::Document& doc = familyPreview_.shown ? *familyPreview_.shown : session_->doc();
     f.document = QRectF(offset_, QSizeF(doc.width() * zoom_, doc.height() * zoom_));
     // Avec la rotation de l'affichage, la partie visible est celle du rectangle exposé ramené d'avant la rotation
     const QRectF shown = !viewTransformed() ? QRectF(exposed) : viewRotation().inverted().mapRect(QRectF(exposed));

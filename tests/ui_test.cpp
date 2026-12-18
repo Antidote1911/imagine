@@ -15244,6 +15244,7 @@ private slots:
         for (const QString& f : QFontDatabase::families())
             if (f != family->currentFont().family() && !QFontDatabase::isPrivateFamily(f)) {
                 family->setCurrentFont(QFont(f));
+                family->activated(family->currentIndex());
                 QCOMPARE(QString::fromStdString(s->doc().activeLayer()->text->family), family->currentFont().family());
                 break;
             }
@@ -16074,6 +16075,103 @@ private slots:
         enter(panel, QStringLiteral("12.5 pt"));
         QCOMPARE(size(), 12.5f);
         QVERIFY(warnings.isEmpty());
+    }
+
+    void typeFamilyPreview()
+    {
+        const int font = QFontDatabase::addApplicationFont(QStringLiteral(IMAGINE_TEST_FIXTURES "/opentype.ttf"));
+        QVERIFY(font >= 0);
+        const auto remove = qScopeGuard([font] { QFontDatabase::removeApplicationFont(font); });
+        const QString other = QStringLiteral("Imagine Language Test");
+        QSettings().remove(QStringLiteral("taskBar"));
+        MainWindow w;
+        w.resize(1600, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(360, 240, true);
+        w.setTool(Tool::Type);
+        Session* s = canvas->session();
+        img::TextContent t;
+        t.family = defaultFontFamily().toStdString();
+        t.text = "AB AB";
+        t.size = 46;
+        t.m = {1, 0, 0, 1, 30, 95};
+        const int index = s->newTextLayer(t);
+        s->commitText(QStringLiteral("AB AB"));
+        const auto initial = s->doc().layer(index).text;
+        const int history = s->history().index();
+        const auto pixels = [canvas] {
+            QByteArray result;
+            for (const auto& q : canvas->frame(canvas->rect()).tiles)
+                result.append(reinterpret_cast<const char*>(q.tile->px.data()), img::kTile * img::kTile * 4);
+            return result;
+        };
+        QTRY_VERIFY(!pixels().isEmpty());
+        const auto before = pixels();
+        QFontComboBox* options = nullptr;
+        for (auto* box : w.findChildren<QFontComboBox*>(QStringLiteral("textFamily")))
+            if (box->isVisible()) options = box;
+        QVERIFY(options);
+        // Une vraie ligne de la liste, même quand la plate-forme de test ne déplace pas le pointeur du système.
+        const auto hover = [&](QFontComboBox* box, const QString& family) {
+            if (!box->view()->isVisible()) box->showPopup();
+            auto* view = box->view();
+            const auto row = box->model()->index(box->findText(family), 0);
+            view->scrollTo(row, QAbstractItemView::PositionAtCenter);
+            const QPoint point = view->visualRect(row).center();
+            QWidget* viewport = view->viewport();
+            QMouseEvent move(QEvent::MouseMove, point, viewport->mapToGlobal(point), Qt::NoButton, Qt::NoButton, {});
+            QApplication::sendEvent(viewport, &move);
+            return point;
+        };
+        hover(options, other);
+        QTRY_VERIFY(pixels() != before);
+        const auto whole = pixels();
+        QCOMPARE(s->doc().layer(index).text, initial);
+        QTest::keyClick(options->view(), Qt::Key_Escape);
+        QTRY_VERIFY(pixels() == before);
+        QVERIFY(canvas->editTextLayer(index));
+        canvas->setTextSelection(5, 3);
+        QTRY_VERIFY(w.typeTaskBar() && w.typeTaskBar()->isVisible());
+        auto* task = w.typeTaskBar()->findChild<QFontComboBox*>(QStringLiteral("typeTaskBarFamily"));
+        QVERIFY(task);
+        if (!w.characterPanel()->isVisible()) w.command(QStringLiteral("window.panel.character"))->trigger();
+        auto* panel = w.characterPanel()->findChild<QFontComboBox*>();
+        QVERIFY(panel);
+        for (auto* box : {options, panel, task}) {
+            hover(box, other);
+            QTRY_VERIFY(pixels() != before && pixels() != whole);
+            QVERIFY(canvas->isEditingText());
+            QCOMPARE(s->doc().layer(index).text, initial);
+            QCOMPARE(s->history().index(), history);
+            QCOMPARE(w.tools().text.family, initial->family);
+            QEvent leave(QEvent::Leave);
+            QApplication::sendEvent(box->view()->viewport(), &leave);
+            QTRY_VERIFY(pixels() == before);
+            box->hidePopup();
+        }
+        // Un rendu terminé après la fermeture ne doit pas revenir. Au point d'insertion seul, aucun aperçu.
+        hover(task, other);
+        task->hidePopup();
+        canvas->setTextCaret(2);
+        hover(task, other);
+        QTest::qWait(70);
+        QVERIFY(pixels() == before);
+        task->hidePopup();
+        canvas->setTextSelection(3, 5);
+        hover(task, other);
+        hover(task, QString::fromStdString(initial->family));
+        const QPoint point = hover(task, other);
+        QTRY_VERIFY(pixels() != before);
+        const auto preview = pixels();
+        QTest::mouseClick(task->view()->viewport(), Qt::LeftButton, {}, point);
+        QTRY_VERIFY(s->doc().layer(index).text->styleAt(3).family == other.toStdString());
+        QCOMPARE(s->doc().layer(index).text->styleAt(0).family, initial->family);
+        QVERIFY(canvas->isEditingText() && pixels() == preview);
+        canvas->textUndo();
+        QVERIFY(canvas->isEditingText() && pixels() == before);
+        canvas->cancelText();
+        QCOMPARE(s->history().index(), history);
     }
 
     void typeFamilyEscape()
