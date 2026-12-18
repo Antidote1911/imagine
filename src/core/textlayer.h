@@ -98,6 +98,7 @@ struct TextContent : CharStyle {
     Align align = Align::Left;
     AntiAlias antialias = AntiAlias::Sharp;
     bool vertical = false;
+    bool fractionalWidths = true; // sinon, avances arrondies au pixel du document (EngineData du PSD)
     // Texte de paragraphe : un cadre de boxW × boxH (espace du texte, origine en haut à gauche), les lignes y
     // reviennent à la ligne ; texte de point : l'origine est le début de la ligne de base de la première ligne
     bool box = false;

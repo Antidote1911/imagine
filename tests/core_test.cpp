@@ -15841,6 +15841,25 @@ static void testPsdFixtures()
     CHECK(psb.layer(1).name == "Negative 😀" && psb.layer(1).opacity == 200 && psb.layer(1).fillOpacity == 128 && psb.layer(1).blend == BlendMode::Multiply);
     const Document text = open("texte_deforme.psd"), smart = open("objet_style.psd"), extras = open("ressources.psd");
     CHECK(text.layer(1).text && text.layer(1).text->warped() && !text.layer(1).text->text.empty());
+    // Les largeurs fractionnelles sont actives par défaut. Réécrire un bloc TySh existant peut changer le réglage dans les deux sens.
+    CHECK(TextContent{}.fractionalWidths);
+    for (bool big : {false, true}) {
+        Document d = text;
+        PsdWriteOptions options;
+        options.big = big;
+        for (bool on : {false, true}) {
+            auto t = std::make_shared<TextContent>(*d.layer(1).text);
+            t->fractionalWidths = on;
+            const auto encoded = encodeText(*t);
+            CHECK(decodeText(encoded.data(), encoded.size()) == *t);
+            d.layer(1).text = t;
+            const auto bytes = savePsd(d, options);
+            const std::string key = std::string("/UseFractionalGlyphWidths ") + (on ? "true" : "false");
+            CHECK(std::search(bytes.begin(), bytes.end(), key.begin(), key.end()) != bytes.end());
+            d = openPsd(bytes);
+            CHECK(d.layer(1).text && d.layer(1).text->fractionalWidths == on);
+        }
+    }
     CHECK(smart.layer(1).smart && smart.layer(1).smart->contents && smart.layer(1).smart->contents->layerCount() > 0);
     CHECK(extras.channels.size() == 3 && extras.comps.list.size() == 2 && extras.guides.size() == 3 && extras.notes.size() == 1 && extras.resolution == 150);
 

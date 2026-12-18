@@ -543,6 +543,7 @@ void ToolState::showText(const img::TextContent& t, size_t from, size_t to, cons
     text.size = static_cast<float>(text.size * s);
     text.leading = static_cast<float>(text.leading * s);
     text.antialias = t.antialias;
+    text.fractionalWidths = t.fractionalWidths;
     text.takeParagraph(t);
     textMixed = t.mixed(from, to);
     // Comparer les tailles affichées : les calques choisis peuvent avoir des échelles différentes.

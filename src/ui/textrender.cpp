@@ -412,12 +412,132 @@ QString drawnDigits(const TextLayoutInfo& info)
     return out;
 }
 
+namespace {
+
+// Un pixel le long de la ligne dans le document, exprimé dans l'espace du calque (#5608).
+double documentPixel(const img::TextContent& t)
+{
+    const int axis = t.vertical ? 2 : 0;
+    const double px = 1.0 / std::hypot(t.m[axis], t.m[axis + 1]);
+    return std::isfinite(px) && px > 0 ? px : 1;
+}
+
+// La coupure des lignes et la composition des ligatures restent celles de Qt. On déplace ensuite ensemble
+// les glyphes, points d'insertion et limites de sélection, dans l'ordre visuel de chaque ligne.
+double wholePixelLine(TextLayoutInfo& info, TextLayoutInfo::Line& line, const QTextLine& qt, double px, double room, bool fills)
+{
+    const int count = line.end - line.start;
+    int ink = count;
+    while (ink > 0 && info.text[line.start + ink - 1].isSpace()) --ink;
+    if (!ink) return 0;
+    struct Stop {
+        double x = 0, advance = 0, placed = 0;
+        bool space = false, tab = false, trailing = false;
+    };
+    std::vector<double> positions = line.carets;
+    std::vector<double> glyphStart(count);
+    for (int i = 0; i < count; ++i) {
+        const double a = line.carets[i], b = line.carets[i + 1];
+        // Au changement de sens, le curseur suivant peut être à l'autre bout d'une plage bidirectionnelle.
+        const double edge = qt.cursorToX(qt.textStart() + i, QTextLine::Trailing);
+        const double end = std::abs(edge - a) < std::abs(b - a) && edge != a ? edge : b;
+        glyphStart[i] = std::min(a, end);
+        if (end != b) positions.push_back(end);
+    }
+    std::sort(positions.begin(), positions.end());
+    positions.erase(std::unique(positions.begin(), positions.end()), positions.end());
+    const auto index = [&](double x) { return static_cast<size_t>(std::lower_bound(positions.begin(), positions.end(), x) - positions.begin()); };
+    std::vector<Stop> stops(positions.size());
+    for (size_t j = 0; j < stops.size(); ++j) {
+        stops[j].x = positions[j];
+        if (j + 1 < stops.size()) stops[j].advance = positions[j + 1] - positions[j];
+    }
+    for (int i = 0; i < count; ++i) {
+        auto& s = stops[index(glyphStart[i])];
+        s.space = info.text[line.start + i].isSpace();
+        s.tab = info.text[line.start + i] == u'\t';
+        s.trailing = i >= ink;
+    }
+    size_t first = 0, last = stops.size() - 1;
+    while (first < last && stops[first].trailing) ++first;
+    while (last > first && stops[last - 1].trailing) --last;
+    const double start = stops[first].x;
+    const double extent = stops[last].x - start;
+    const auto snap = [px](double x) { return std::round(x / px) * px; };
+    for (auto& s : stops) s.placed = s.x - start;
+    // Si l'arrondi cumulé dépasserait la tabulation ou le cadre, arrondir les positions intermédiaires
+    // et garder l'extrémité exacte. Une avance ne devient jamais négative.
+    const auto byPosition = [&](size_t a, size_t b, double target) {
+        const double orig = stops[a].x - start;
+        const double extra = target - (stops[b].x - stops[a].x);
+        for (size_t j = a + 1; j < b; ++j) {
+            const double spread = extra * (j - a) / (b - a);
+            stops[j].placed = orig + std::clamp(snap(stops[j].x - stops[a].x + spread), 0.0, target);
+        }
+        stops[b].placed = orig + target;
+    };
+    size_t a = first;
+    while (a < last) {
+        size_t b = a;
+        while (b < last && !stops[b].tab) ++b;
+        const bool justify = fills && b == last;
+        const double origin = stops[a].x - start;
+        const double target = justify ? std::max(0.0, room - origin) : stops[b].x - stops[a].x;
+        size_t spaces = 0;
+        double total = 0, narrowest = target;
+        for (size_t j = a; j < b; ++j) {
+            auto& s = stops[j];
+            if (justify && s.space && j > first && j + 1 < last) {
+                ++spaces;
+                narrowest = std::min(narrowest, s.advance);
+            } else {
+                s.space = false;
+                s.advance = snap(s.advance);
+            }
+            total += s.advance;
+        }
+        const double correction = spaces ? (target - total) / spaces : 0;
+        const bool pastTab = b < last && total > stops[b + 1].x - stops[a].x;
+        const bool pastBox = b == last && room > 0 && origin + total > room + 1e-3;
+        if (justify ? !spaces || correction < -0.5 * narrowest : pastTab || pastBox) {
+            byPosition(a, b, target);
+        } else {
+            for (size_t j = a; j < b; ++j)
+                stops[j + 1].placed = stops[j].placed + stops[j].advance + (stops[j].space ? correction : 0);
+        }
+        a = b + 1;
+    }
+    const double width = stops[last].placed;
+    for (size_t j = last + 1; j < stops.size(); ++j) stops[j].placed += width - extent;
+    const auto place = [&](double x) { return stops[index(x)].placed; };
+    for (int i = 0; i < count; ++i) info.glyphOffsets[line.start + i] = place(glyphStart[i]) - glyphStart[i];
+    for (double& x : line.carets) x = place(x);
+    return width;
+}
+
+QGlyphRun positionedRun(const TextLayoutInfo& info, QGlyphRun run, int offset)
+{
+    if (info.glyphOffsets.empty()) return run;
+    auto positions = run.positions();
+    const auto indices = run.stringIndexes();
+    for (qsizetype i = 0; i < std::min(positions.size(), indices.size()); ++i) {
+        const size_t index = static_cast<size_t>(offset + indices[i]);
+        if (index < info.glyphOffsets.size()) positions[i].rx() += info.glyphOffsets[index];
+    }
+    run.setPositions(positions);
+    return run;
+}
+
+} // namespace
+
 std::unique_ptr<TextLayoutInfo> layoutText(const img::TextContent& t)
 {
     auto info = std::make_unique<TextLayoutInfo>();
     info->text = QString::fromStdString(t.text);
     info->font = textFont(t, t.antialias, t.vertical);
     info->vertical = t.vertical;
+    const double px = t.fractionalWidths ? 0 : documentPixel(t);
+    if (px && !t.vertical) info->glyphOffsets.resize(info->text.size());
     // Plages de style, en indices du QString ; un décalage partagé par tout le texte déplace ses lignes entières
     const std::vector<img::CharRun> runs = t.charRuns();
     const bool shifted = std::any_of(runs.begin(), runs.end(), [&t](const img::CharRun& r) { return shiftOf(r.style) != shiftOf(t); });
@@ -483,7 +603,7 @@ std::unique_ptr<TextLayoutInfo> layoutText(const img::TextContent& t)
                 // Ligne justifiée : elle remplit la largeur ; la dernière suit le mode de justification
                 const bool tail = last && t.justify == img::TextContent::Justify::All;
                 const bool fills = justified && (tail || (!last && para.mid(line.textStart(), line.textLength()).trimmed().contains(QLatin1Char(' '))));
-                const double width = fills ? room : line.naturalTextWidth();
+                double width = fills ? room : line.naturalTextWidth();
                 if (justified && !fills) line.setLineWidth(std::min(room, width + 0.05));
                 const int length = line.textLength() - (para.mid(line.textStart(), line.textLength()).endsWith(kForcedBreak) ? 1 : 0);
                 img::TextContent::Align align = t.align;
@@ -492,6 +612,13 @@ std::unique_ptr<TextLayoutInfo> layoutText(const img::TextContent& t)
                             : t.justify == img::TextContent::Justify::LastRight ? img::TextContent::Align::Right
                                                                                 : img::TextContent::Align::Left;
                 if (fills || (justified && !last)) align = img::TextContent::Align::Left;
+                TextLayoutInfo::Line l;
+                l.start = offset + line.textStart();
+                l.end = offset + line.textStart() + length;
+                if (px && !vanished(*info)) {
+                    for (int i = 0; i <= length; ++i) l.carets.push_back(line.cursorToX(line.textStart() + i));
+                    width = wholePixelLine(*info, l, line, px, room, fills);
+                }
                 double x = 0;
                 switch (align) {
                 case img::TextContent::Align::Left: x = left; break;
@@ -499,9 +626,6 @@ std::unique_ptr<TextLayoutInfo> layoutText(const img::TextContent& t)
                 case img::TextContent::Align::Center: x = t.box ? left + (room - width) / 2 : ((qtLine == 0 ? t.indentFirst : 0) - width) / 2; break;
                 case img::TextContent::Align::Right: x = t.box ? t.boxW - t.indentRight - width : -width - t.indentRight; break;
                 }
-                TextLayoutInfo::Line l;
-                l.start = offset + line.textStart();
-                l.end = offset + line.textStart() + length;
                 advance(l.start, l.end);
                 line.setPosition(QPointF(x, baseline - shift - line.ascent()));
                 l.base = baseline - shift;
@@ -511,7 +635,11 @@ std::unique_ptr<TextLayoutInfo> layoutText(const img::TextContent& t)
                 l.layout = layout.get();
                 l.qtLine = qtLine++;
                 const bool gone = vanished(*info);
-                for (int i = line.textStart(); i <= line.textStart() + length; ++i) l.carets.push_back(gone ? x : line.cursorToX(i));
+                if (l.carets.empty()) {
+                    for (int i = line.textStart(); i <= line.textStart() + length; ++i) l.carets.push_back(gone ? x : line.cursorToX(i));
+                } else {
+                    for (double& c : l.carets) c += x;
+                }
                 // Encre approchée : la hauteur des polices de la ligne, et leurs décalages
                 const double up = most(l.start, l.end, [](const Span& s) { return QFontMetricsF(s.font, device72()).ascent() + s.shift; });
                 const double down = most(l.start, l.end, [](const Span& s) { return QFontMetricsF(s.font, device72()).descent() - s.shift; });
@@ -545,7 +673,7 @@ std::unique_ptr<TextLayoutInfo> layoutText(const img::TextContent& t)
             do {
                 TextLayoutInfo::Line l;
                 l.start = offset + i;
-                double y = 0;
+                double y = 0, exactY = 0;
                 l.carets.push_back(y);
                 const size_t firstCell = info->glyphs.size();
                 newColumn = false;
@@ -555,8 +683,11 @@ std::unique_ptr<TextLayoutInfo> layoutText(const img::TextContent& t)
                     // Romain tourné : le caractère couché le long de la colonne avance de sa largeur (PhotoCraft #16375)
                     const bool turned = span.style.hasFeature(img::CharStyle::RotateRoman) && turnsInColumn(para.mid(i, next - i));
                     const QFontMetricsF fm(span.font, device72());
-                    const double advance = turned ? fm.horizontalAdvance(para.mid(i, next - i)) : fm.height();
-                    if (t.box && y + advance > t.boxH && y > 0) break; // la colonne est pleine
+                    const double exact = turned ? fm.horizontalAdvance(para.mid(i, next - i)) : fm.height();
+                    if (t.box && exactY + exact > t.boxH && exactY > 0) break; // la coupure précède les arrondis
+                    exactY += exact;
+                    double advance = px && !para[i].isSpace() ? std::round(exact / px) * px : exact;
+                    if (px && t.box && exactY <= t.boxH) advance = std::min(advance, std::max(0.0, t.boxH - y));
                     info->glyphs.push_back({QRectF(0, y, 0, advance), offset + i, next - i, turned});
                     for (; i < next - 1; ++i) l.carets.push_back(y); // au milieu d'un emoji : son début
                     y += advance;
@@ -727,7 +858,8 @@ void forEachRunGlyph(const TextLayoutInfo& info, const std::function<void(const 
     const double lastBase = info.shownLines > 0 ? info.lines[static_cast<size_t>(info.shownLines - 1)].base : -1e300;
     int offset = 0;
     for (const auto& layout : info.layouts) {
-        for (const QGlyphRun& run : layout->glyphRuns(-1, -1, QTextLayout::DefaultRetrievalFlags | QTextLayout::RetrieveStringIndexes)) {
+        for (const QGlyphRun& raw : layout->glyphRuns(-1, -1, QTextLayout::DefaultRetrievalFlags | QTextLayout::RetrieveStringIndexes)) {
+            const auto run = positionedRun(info, raw, offset);
             const QRawFont font = run.rawFont();
             const QList<quint32> glyphs = run.glyphIndexes();
             const QList<QPointF> positions = run.positions();
@@ -853,7 +985,7 @@ void paintText(QPainter& painter, const img::TextContent& t, const TextLayoutInf
                 whole = whole && !vanished(s.style) && (!before || (lean(*before) == lean(s) && (before->style.color == s.style.color || !sameFormat(*before, s))));
                 before = &s;
             }
-            if (whole) {
+            if (whole && info.glyphOffsets.empty()) {
                 painter.save();
                 painter.setTransform(lean(info.spanAt(from)), true);
                 line.draw(&painter, QPointF(0, 0));
@@ -869,7 +1001,8 @@ void paintText(QPainter& painter, const img::TextContent& t, const TextLayoutInf
                 painter.setPen(colorOf(s->style));
                 painter.setFont(s->font);
                 const auto flags = QTextLayout::DefaultRetrievalFlags | QTextLayout::RetrieveStringIndexes;
-                for (const QGlyphRun& run : line.glyphRuns(from - l.start + line.textStart(), std::min(l.end, s->end) - from, flags)) {
+                for (const QGlyphRun& raw : line.glyphRuns(from - l.start + line.textStart(), std::min(l.end, s->end) - from, flags)) {
+                    const auto run = positionedRun(info, raw, l.start - line.textStart());
                     const QPointF at(0, -s->shift);
                     const bool emoji = bitmapFont(run.rawFont()); // drawGlyphRun() ne les dessine pas
                     QPainterPath thick;

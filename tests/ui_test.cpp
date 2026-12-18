@@ -5084,6 +5084,90 @@ private slots:
         QCOMPARE(layoutText(t)->shownLines, 2);
     }
 
+    void typeFractionalWidths()
+    {
+        const int font = QFontDatabase::addApplicationFont(QStringLiteral(IMAGINE_TEST_FIXTURES "/opentype.ttf"));
+        QVERIFY(font >= 0);
+        const auto remove = qScopeGuard([font] { QFontDatabase::removeApplicationFont(font); });
+        img::TextContent t;
+        t.family = "Imagine Language Test";
+        t.style = "Regular";
+        t.size = 17;
+        t.text = "AAAAAAAA ";
+        t.align = img::TextContent::Align::Center;
+        t.m = {1, 0, 0, 1, 130, 45};
+        const auto exact = layoutText(t);
+        const auto& original = exact->lines.front().carets;
+        const double advance = original[1] - original[0];
+        QVERIFY(std::abs(advance - std::round(advance)) > 0.05);
+        t.fractionalWidths = false;
+        const auto whole = layoutText(t);
+        const auto& c = whole->lines.front().carets;
+        QVERIFY(std::abs(c.front() + c[8]) < 0.01);
+        for (int i = 0; i < 8; ++i) {
+            QVERIFY(std::abs(c[i + 1] - c[i] - std::round(advance)) < 0.01);
+            QCOMPARE(hitText(*whole, {c[i], 0}), i);
+        }
+        QVERIFY(std::abs(c[9] - c[8] - (original[9] - original[8])) < 0.01);
+        const auto paths = textGlyphs(*whole);
+        QCOMPARE(paths.size(), size_t(8));
+        for (size_t i = 1; i < paths.size(); ++i)
+            QVERIFY(std::abs(paths[i].path.boundingRect().left() - paths[0].path.boundingRect().left() - (c[i] - c[0])) < 0.01);
+        QCOMPARE(textRangeRects(*whole, 1, 5).front().width(), c[5] - c[1]);
+        // Une autre échelle du calque change le pas dans l'espace du texte, même après rotation.
+        for (bool vertical : {false, true}) {
+            t.vertical = vertical;
+            t.m = {0, 2.5, -3.25, 0, 0, 0};
+            t.text = "AAAAA";
+            t.tracking = 51;
+            const auto scaled = layoutText(t);
+            const auto& carets = scaled->lines[0].carets;
+            for (size_t i = 1; i < carets.size(); ++i) {
+                const double delta = (carets[i] - carets[i - 1]) * (vertical ? 3.25 : 2.5);
+                QVERIFY(std::abs(delta - std::round(delta)) < 0.001);
+            }
+        }
+        t.vertical = false;
+        t.m = {1, 0, 0, 1, 0, 0};
+        t.tracking = 0;
+        t.box = true;
+        t.boxW = 155.3;
+        t.boxH = 300;
+        t.justify = img::TextContent::Justify::All;
+        for (const char* text : {"AAA AAA", "AAAAAAA", "AA\tAA AA"}) {
+            t.text = text;
+            const auto justified = layoutText(t);
+            const auto& row = justified->lines[0].carets;
+            QVERIFY(std::abs(row.back() - t.boxW) < 0.02);
+            QVERIFY(std::is_sorted(row.begin(), row.end()));
+            QVERIFY(std::abs(row[1] - row[0] - std::round(row[1] - row[0])) < 0.01);
+        }
+        t.justify = img::TextContent::Justify::None;
+        t.align = img::TextContent::Align::Left;
+        t.text = "AAAAAAAAAAAAAAAAAAAA";
+        t.size = 16;
+        t.boxW = 97;
+        const auto snapped = layoutText(t);
+        t.fractionalWidths = true;
+        const auto wrapped = layoutText(t);
+        QCOMPARE(snapped->lines.size(), wrapped->lines.size());
+        for (size_t i = 0; i < snapped->lines.size(); ++i) {
+            QCOMPARE(snapped->lines[i].end, wrapped->lines[i].end);
+            QVERIFY(snapped->lines[i].carets.back() <= t.boxW + 0.01);
+        }
+        t.family = defaultFontFamily().toStdString();
+        t.text = "שלום ";
+        t.box = false;
+        t.size = 19;
+        const auto rtl = layoutText(t);
+        t.fractionalWidths = false;
+        const auto rounded = layoutText(t);
+        const auto& a = rtl->lines[0].carets;
+        const auto& b = rounded->lines[0].carets;
+        QVERIFY(std::abs(a[4] - a[5] - (b[4] - b[5])) < 0.01);
+        for (int i = 0; i < 4; ++i) QVERIFY(std::abs(b[i] - b[i + 1] - std::round(b[i] - b[i + 1])) < 0.01);
+    }
+
     void textJustification()
     {
         // Maj + Entrée termine une ligne sans finir le paragraphe : justifiée, elle remplit le cadre

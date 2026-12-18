@@ -329,7 +329,7 @@ std::vector<uint8_t> encodeText(const TextContent& t)
     for (float v : t.color) putF(o, v);
     o.push_back(static_cast<uint8_t>(t.align));
     o.push_back(static_cast<uint8_t>(t.antialias));
-    o.push_back(static_cast<uint8_t>((t.vertical ? 1 : 0) | (t.box ? 2 : 0)));
+    o.push_back(static_cast<uint8_t>((t.vertical ? 1 : 0) | (t.box ? 2 : 0) | (t.fractionalWidths ? 0 : 4)));
     putD(o, t.boxW);
     putD(o, t.boxH);
     for (double v : t.m) putD(o, v);
@@ -427,6 +427,7 @@ std::optional<TextContent> decodeText(const uint8_t* p, size_t size)
     const uint8_t flags = u8();
     t.vertical = flags & 1;
     t.box = flags & 2;
+    t.fractionalWidths = !(flags & 4); // le bit était libre, les anciens fichiers gardent les avances exactes
     t.boxW = f64();
     t.boxH = f64();
     for (double& v : t.m) v = f64();

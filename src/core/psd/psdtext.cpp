@@ -485,6 +485,8 @@ std::optional<Parsed> parseText(View data, const E* txt2, const CmykSpace* cmyk)
                   : aa == "antiAliasPlatformGray"            ? AA::Windows
                   : aa == "antiAliasPlatformLCD"             ? AA::WindowsLcd
                                                              : AA::Smooth;
+    if (engine)
+        if (const E* widths = engine->path({"EngineDict", "UseFractionalGlyphWidths"})) c.fractionalWidths = widths->flag().value_or(true);
     if (aa.empty() && engine)
         if (const E* n = engine->path({"EngineDict", "AntiAlias"}); n && n->whole()) {
             constexpr AA kCodes[] = {AA::None, AA::Crisp, AA::Strong, AA::Smooth, AA::Sharp};
@@ -910,7 +912,7 @@ E buildEngine(const TextContent& t, const std::optional<E>& old, const TextStyle
     runArray("StyleRun", std::move(sheets), std::move(lengths), 2);
     using AA = TextContent::AntiAlias;
     dict.set("AntiAlias", E::of(t.antialias == AA::None ? 0 : t.antialias == AA::Crisp ? 1 : t.antialias == AA::Strong ? 2 : t.antialias == AA::Sharp ? 4 : 3));
-    if (!dict.get("UseFractionalGlyphWidths")) dict.set("UseFractionalGlyphWidths", E::of(true));
+    dict.set("UseFractionalGlyphWidths", E::of(t.fractionalWidths));
     const int shape = t.box ? 1 : 0, writing = t.vertical ? 2 : 0;
     E photoshop = E::dict({{"ShapeType", E::of(shape)}});
     if (t.box) photoshop.set("BoxBounds", E::list({E::of(0.0), E::of(0.0), E::of(t.boxW), E::of(t.boxH)}));

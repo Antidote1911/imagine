@@ -345,6 +345,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Glyphs panel: the font's characters by category, recently used glyphs, double-click to insert
 - Type › OpenType offers ligatures, alternates, swashes, ordinals, fractions, numerals and stylistic sets supported by the font, language and script. A feature is available if any selected text range or layer supports it. The usual options remain available if a range has no language or needs a fallback font.
 - For Japanese text, the menu also offers Kana, Roman Italics and the Japanese 78, Expert and Traditional forms when the font supports them. Justification Alternates stays disabled.
+- PSD and PSB type layers retain their fractional widths setting. When the file disables it, Imagine rounds character advances to document pixels using the layer transform. The Imagine format also preserves this setting.
 - Character panel: text language, one of 59, per character
 - Character panel: Digits (Western, Contextual, Indic scripts, Arabic-Indic, Persian), drawn without changing the typed text
 - Type › Warp Text: the fifteen styles, horizontal or vertical, bend and distortions, with live preview
