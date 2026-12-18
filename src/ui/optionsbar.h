@@ -75,6 +75,7 @@ public:
     void setPerspectiveSize(QSize size); // remplit L et H
     void showNote(const img::Note* note); // outil Annotation : la note choisie, ou nullptr
     void pickNoteColor(const QColor& color);
+    void setNotesPanelVisible(bool visible);
     std::function<std::pair<QSize, double>()> cropDocument; // taille et résolution du document actif
     void setCropState(bool background, const QString& contentAwareRefusal);
     std::function<bool()> componentsChosen; // outil Sélection de tracé : des composants sont-ils choisis ?
@@ -492,7 +493,7 @@ private:
     QToolButton* selBrushPreset_ = nullptr;
     QSlider *selBrushSize_ = nullptr, *selBrushHardness_ = nullptr;
     QWidget* note_ = nullptr;
-    QToolButton* noteColor_ = nullptr;
+    QToolButton *noteColor_ = nullptr, *notesPanelToggle_ = nullptr;
     QLineEdit* noteAuthor_ = nullptr;
     void refreshNoteColor();
     QLabel* countTotal_ = nullptr;

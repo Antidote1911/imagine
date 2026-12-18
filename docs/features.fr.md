@@ -98,7 +98,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   en 32 bits conservent les valeurs supérieures à 1.
 - Outil Comptage (`I`) : repères numérotés par groupes, gardés dans le document et l'historique
 - Outil Annotation (`I`) et panneau Annotations : notes avec auteur et couleur, gardées dans le document ; Fichier ›
-  Importation › Annotations reprend celles d'un PSD ou d'un document Imagine
+  Importation › Annotations reprend celles d'un PSD ou d'un document Imagine. Le bouton de la barre d'options
+  reste enfoncé tant que le panneau est visible.
 - Règles en sept unités (pixels, pouces, centimètres, millimètres, points, picas, pour cent)
 
 ## Calques et groupes
@@ -462,6 +463,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   8, 16 et 32 bits
 - Fichiers Paint.NET (`.pdn`) : ouverts avec leurs calques, noms, visibilité, opacité et modes de fusion
 - Ouverture des formats lus par Qt ; enregistrement en PNG, JPEG, WebP, TIFF, BMP (image aplatie), avec le profil ICC
+- Enregistrer, Enregistrer sous et Enregistrer une copie valident la transformation en cours avant d'écrire le fichier.
+  Après l'enregistrement d'une copie, l'original reste à enregistrer.
 - Enregistrer, Enregistrer sous et Enregistrer une copie demandent d'abord les options du format : Options JPEG (qualité
   de 0 à 12 avec les préréglages Faible, Moyenne, Élevée et Maximum, taille du fichier, Standard de la ligne de base,
   Ligne de base optimisée ou Progressif ; un JPEG ouvert part de sa propre qualité), Options TIFF (compression Sans, LZW

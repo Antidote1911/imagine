@@ -3561,11 +3561,18 @@ QWidget* OptionsBar::notePage()
     clear->setObjectName(QStringLiteral("notesClearAll"));
     connect(clear, &QPushButton::clicked, this, &OptionsBar::notesClearAllRequested);
     l->addWidget(clear);
-    QToolButton* panel = iconButton("sticky-note", tr("Afficher ou masquer le panneau Annotations"), true);
-    connect(panel, &QToolButton::clicked, this, &OptionsBar::notesPanelRequested);
-    l->addWidget(panel);
+    notesPanelToggle_ = iconButton("sticky-note", tr("Afficher ou masquer le panneau Annotations"), true);
+    notesPanelToggle_->setObjectName(QStringLiteral("notesPanelToggle"));
+    notesPanelToggle_->setCheckable(true);
+    connect(notesPanelToggle_, &QToolButton::clicked, this, &OptionsBar::notesPanelRequested);
+    l->addWidget(notesPanelToggle_);
     l->addStretch();
     return w;
+}
+
+void OptionsBar::setNotesPanelVisible(bool visible)
+{
+    notesPanelToggle_->setChecked(visible);
 }
 
 // La note choisie change de couleur ; sans elle, c'est la couleur des prochaines notes

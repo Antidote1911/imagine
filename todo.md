@@ -2483,8 +2483,10 @@ de pixels et Aperçu de la forme gardés sans ligne de menu). Reste à porter, p
       en réduisant la fenêtre. La largeur temporaire ne remplace pas le choix enregistré.
 - [x] Ctrl + clic sur un titre de menu (#14333) révèle ses commandes masquées et celles des sous-menus pour une ouverture.
 - [x] Raccourcis clavier (#14315). La catégorie choisie détermine l’en-tête et la recherche, et reste sélectionnée après Annuler.
-- [ ] Interface : Enregistrer pendant une transformation (#22850) ; bouton Notes (#25133) ; « Click image to choose new
-      color » (#14654) ; export `.abr` (#25008, avec l'import)
+- [x] Enregistrer pendant une transformation (#22850). La transformation est validée avant l’écriture, y compris
+      pour Enregistrer sous et Enregistrer une copie. La copie laisse le document modifié.
+- [x] Le bouton Annotations de la barre d’options suit la visibilité du panneau (#25133).
+- [ ] Interface : « Click image to choose new color » (#14654) ; export `.abr` (#25008, avec l'import)
 - [x] Limites des carreaux de l'aperçu du motif en RVB (85, 142, 240) (#18315)
 
 **Commits de PhotoCraft du 18 décembre 2026** (76fc61a093 → f37fda8355, PR #25509, #25922, #15412, #16152) :
