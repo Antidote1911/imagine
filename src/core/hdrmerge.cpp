@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <numbers>
 #include <numeric>
 
 namespace img::hdr {
@@ -290,7 +291,7 @@ Merged merge(int w, int h, const std::vector<const std::vector<Px>*>& imgs, cons
                     for (size_t j = 0; j < p && !clash; ++j) {
                         if (j == base) continue;
                         const auto [lo, hi] = bounds(j, c);
-                        clash = lo - bhi > M_LN2 || blo - hi > M_LN2;
+                        clash = lo - bhi > std::numbers::ln2 || blo - hi > std::numbers::ln2;
                     }
                 }
                 ghost[i] = score > 0.35f || clash ? 1.0f : 0.0f;
