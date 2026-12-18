@@ -49,6 +49,7 @@ signals:
     void toolSelected(Tool tool); // au clavier
     void toolClicked(Tool tool);  // à la souris
     void customizeRequested(); // « Modifier la barre d'outils… » du bouton « … »
+    void quickMaskDoubleClicked();
     void toolDoubleClicked(Tool tool); // double-clic sur un outil (Zoom : 100 %, Main : taille écran)
 
 protected:

@@ -54,7 +54,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Window › Arrange › New Window: a second view of the same document (own zoom, scroll and rotation)
 - Navigator panel: thumbnail with the view frame, zoom field and slider
 - View › Flip Horizontal: mirrors the view of a document without changing its pixels
-- View › Pixel Aspect Ratio: Photoshop's presets and a custom factor, with aspect ratio correction
+- View › Pixel Aspect Ratio lists built-in and custom presets in the same order as the Delete dialog. Deleting a preset keeps the current aspect ratio correction in the document view.
 - View › Pattern Preview (the document tiled around itself, moves wrap at the canvas edges, PhotoCraft's rule; View › Show › Pattern Preview Tile Bounds outlines the document itself in blue) and Pixel Art Preview (crisp pixels at every zoom)
 - View › Proof Setup and Proof Colors (`Ctrl+Y`): working CMYK or a custom profile, CMYK plates, Legacy Macintosh RGB, colour blindness (protanopia, deuteranopia), per window (PhotoCraft's rules)
 - GPU display (OpenGL), merged image computed in tiles on several cores and at several scales: smooth zoom
@@ -193,7 +193,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Quick Selection tool (`W`): the selection grows to the image's edges from a brush stroke
 - Object Selection (`W`): drag a rectangle or a lasso around an object, or click it (Object Finder); Select › Subject and the « Select Subject » buttons find the most salient object (PhotoCraft's GrabCut and saliency method); Layer › Mask All Objects turns the objects found into the layer mask
 - Selection Brush (`L`): a brush stroke paints the selection (Alt subtracts)
-- Quick Mask mode (`Q`, toolbar button): paint the selection as a red overlay
+- Paint a selection in Quick Mask mode (`Q`). Double-click its toolbar button to enter the mode and choose the overlay colour, opacity and whether to highlight masked or selected areas. These settings last for the session. Double-clicking the Quick Mask row in Channels opens the same options.
 - Select › Color Range (sampled colors in Lab, hue families, tones, skin tones; localized color clusters)
 - Select › Sky: blue, overcast or sunset sky, also seen through branches (PhotoCraft's method)
 - Edit › Content-Aware Fill…: Photoshop's workspace on the active layer's selection, with the Sampling Brush (add or subtract), the fill-area Lasso (new, add, subtract, intersect, Expand and Contract), Hand and Zoom; Auto, Rectangular or Custom sampling area, tinted in the chosen colour and opacity, Sample All Layers; Color and Rotation Adaptation, Scale, Mirror; a Preview panel computed in the background; output to the current layer, a new layer or a duplicate layer; Apply, OK and its own undo (PhotoCraft's algorithms)

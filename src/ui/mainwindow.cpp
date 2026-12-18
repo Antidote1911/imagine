@@ -390,6 +390,14 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
     createBars();
     createDocks();
     createMenus();
+    QAction* quick = commands_[QStringLiteral("select.editInQuickMaskMode")];
+    const auto quickTip = [this, quick] {
+        QString title = quick->isChecked() ? tr("Quitter le mode Masque") : tr("Modifier en mode Masque");
+        if (!quick->shortcut().isEmpty()) title += QStringLiteral(" (%1)").arg(quick->shortcut().toString(QKeySequence::NativeText));
+        toolBox_->quickMaskButton()->setToolTip(title + QLatin1Char('\n') + tr("Double-cliquez pour modifier les options du mode Masque"));
+    };
+    connect(quick, &QAction::changed, this, quickTip);
+    quickTip();
     connect(qGuiApp, &QGuiApplication::fontDatabaseChanged, this, &MainWindow::updateOpenTypeActions, Qt::QueuedConnection);
     characterPanel_->bindJapaneseFeatures(commands_[QStringLiteral("type.openType.proportionalMetrics")], commands_[QStringLiteral("type.openType.kana")],
                                           commands_[QStringLiteral("type.openType.romanItalics")]);
@@ -493,6 +501,18 @@ void MainWindow::createBars()
     connect(toolBox_, &ToolBox::customizeRequested, this, [this] { commands_[QStringLiteral("edit.toolbar")]->trigger(); });
     connect(toolBox_->colorWell(), &ColorWell::changed, this, &MainWindow::colorsChanged);
     connect(toolBox_->quickMaskButton(), &QToolButton::clicked, this, [this] { commands_[QStringLiteral("select.editInQuickMaskMode")]->trigger(); });
+    connect(toolBox_, &ToolBox::quickMaskDoubleClicked, this, [this] {
+        // Le premier clic a déjà basculé le mode. Le double-clic le laisse actif et ouvre ses options
+        // pour le seul document qui a reçu le geste (#14012).
+        QTimer::singleShot(0, this, [this, s = QPointer<Session>(idleSession())] {
+            if (!s || s != idleSession()) return;
+            if (!s->inQuickMask()) commands_[QStringLiteral("select.editInQuickMaskMode")]->trigger();
+            if (!s || s != idleSession()) return;
+            const auto& channels = s->doc().channels;
+            const auto it = std::find_if(channels.begin(), channels.end(), [](const auto& c) { return c.quickMask; });
+            if (it != channels.end()) channelOptions(static_cast<int>(it - channels.begin()));
+        });
+    });
     connect(optionsBar_, &OptionsBar::changed, this, &MainWindow::brushChanged);
     connect(optionsBar_, &OptionsBar::gradientOptionsEdited, this, [this](bool style, bool reverse, bool dither) {
         if (CanvasWidget* c = currentCanvas()) c->liveGradientOptionsEdited(style, reverse, dither); // mode Dégradé
@@ -1116,11 +1136,7 @@ void MainWindow::createDocks()
     connect(channelsPanel_, &ChannelsPanel::deleteMaskRequested, this, [this] {
         if (QAction* a = commands_.value(QStringLiteral("layer.layerMask.delete")); a && a->isEnabled()) a->trigger();
     });
-    connect(channelsPanel_, &ChannelsPanel::optionsRequested, this, [this](int k) {
-        Session* s = idleSession();
-        if (!s || k < 0 || k >= static_cast<int>(s->doc().channels.size())) return;
-        if (const auto o = askChannelOptions(this, s->doc().channels[static_cast<size_t>(k)])) s->setChannelOptions(k, *o, tr("Options de couche"));
-    });
+    connect(channelsPanel_, &ChannelsPanel::optionsRequested, this, &MainWindow::channelOptions);
     connect(channelsPanel_, &ChannelsPanel::newChannelRequested, this, [this] {
         Session* s = idleSession();
         if (!s) return;
@@ -2651,7 +2667,7 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
                  toolBox_->quickMaskButton()->setChecked(false);
                  return;
              }
-             s->toggleQuickMask();
+             s->toggleQuickMask(&quickMaskOptions_);
          }}},
         {QStringLiteral("view.zoomIn"), {onCanvas([this](CanvasWidget* c) {
              c->zoomStep(true);
@@ -2855,20 +2871,23 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
                  QDialog dlg(this);
                  dlg.setObjectName(QStringLiteral("deletePixelAspectDialog"));
                  dlg.setWindowTitle(tr("Supprimer le format des pixels"));
-                 auto* root = new QVBoxLayout(&dlg);
-                 root->addWidget(new QLabel(tr("Paramètre prédéfini :")));
+                 auto* root = new QHBoxLayout(&dlg);
+                 auto* field = new QVBoxLayout;
+                 field->addWidget(new QLabel(tr("Paramètre prédéfini :")));
+                 root->addLayout(field, 1);
                  auto* preset = new QComboBox;
                  preset->setObjectName(QStringLiteral("pixelAspectPreset"));
                  for (const auto& [id, ratio] : kPixelAspects)
-                     if (!deleted.contains(QLatin1String(id)))
+                     if (QLatin1String(id) == QLatin1String("view.pixelAspectRatio.square") || !deleted.contains(QLatin1String(id)))
                          preset->addItem(QLatin1String(id) == QLatin1String("view.pixelAspectRatio.square") ? tr("Pixels carrés") : commands_[QLatin1String(id)]->text().remove(QLatin1Char('&')), QLatin1String(id));
                  for (auto it = saved.begin(); it != saved.end(); ++it)
                      preset->addItem(QStringLiteral("%1 (%2)").arg(it.key(), QLocale().toString(it.value().toDouble(), 'g', 6)), QStringLiteral("saved.") + it.key());
                  if (auto* model = qobject_cast<QStandardItemModel*>(preset->model())) model->item(0)->setEnabled(false); // Pixels carrés
                  if (preset->count() < 2) return;
                  preset->setCurrentIndex(1);
-                 root->addWidget(preset);
-                 auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+                 field->addWidget(preset);
+                 field->addStretch();
+                 auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, Qt::Vertical);
                  buttons->button(QDialogButtonBox::Ok)->setText(tr("Supprimer"));
                  buttons->button(QDialogButtonBox::Cancel)->setText(tr("Annuler"));
                  connect(buttons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
@@ -5096,6 +5115,24 @@ Session* MainWindow::currentSession() const
     if (forcedSession_) return forcedSession_;
     CanvasWidget* c = currentCanvas();
     return c ? c->session() : nullptr;
+}
+
+void MainWindow::channelOptions(int index)
+{
+    QPointer<Session> s = idleSession();
+    if (!s || index < 0 || index >= static_cast<int>(s->doc().channels.size())) return;
+    const auto& channel = s->doc().channels[static_cast<size_t>(index)];
+    const bool quick = channel.quickMask, selected = channel.selectedAreas;
+    const auto o = askChannelOptions(this, channel);
+    if (!o || !s || s != idleSession()) return;
+    QString label = tr("Options de couche");
+    if (quick) {
+        quickMaskOptions_.color = o->color;
+        quickMaskOptions_.opacity = o->opacity;
+        quickMaskOptions_.selectedAreas = o->selectedAreas;
+        label = selected != o->selectedAreas ? tr("Inverser le masque") : tr("Options du mode Masque");
+    }
+    s->setChannelOptions(index, *o, label);
 }
 
 void MainWindow::maskDisplayOptions()
@@ -11096,7 +11133,6 @@ void MainWindow::fillPixelAspectMenu()
     const QStringList deleted = QSettings().value(QStringLiteral("view/pixelAspectsDeleted")).toStringList();
     for (const auto& [id, ratio] : kPixelAspects) commands_[QLatin1String(id)]->setVisible(!deleted.contains(QLatin1String(id)) || QLatin1String(id) == QLatin1String("view.pixelAspectRatio.square"));
     const QVariantMap saved = QSettings().value(QStringLiteral("view/pixelAspects")).toMap();
-    if (!saved.isEmpty()) pixelAspectActions_ << menu->addSeparator();
     for (auto it = saved.begin(); it != saved.end(); ++it) {
         const double ratio = it.value().toDouble();
         QAction* a = menu->addAction(QStringLiteral("%1 (%2)").arg(it.key(), QLocale().toString(ratio, 'g', 6)), this, [this, ratio] {

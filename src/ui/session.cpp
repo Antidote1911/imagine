@@ -4917,7 +4917,7 @@ bool Session::inQuickMask() const
     return std::any_of(doc_.channels.begin(), doc_.channels.end(), [](const img::AlphaChannel& c) { return c.quickMask; });
 }
 
-void Session::toggleQuickMask()
+void Session::toggleQuickMask(const img::AlphaChannel* defaults)
 {
     auto& channels = doc_.channels;
     const auto it = std::find_if(channels.begin(), channels.end(), [](const img::AlphaChannel& c) { return c.quickMask; });
@@ -4926,8 +4926,13 @@ void Session::toggleQuickMask()
         c.name = tr("Masque").toStdString();
         c.quickMask = true;
         c.visible = true;
-        // Sans sélection, rien n'est masqué (la couche est blanche) ; sinon le gris de la sélection
-        c.plane = doc_.hasSelection() ? img::channelFromSelection(doc_.selection()) : img::LayerMask(255);
+        if (defaults) {
+            c.color = defaults->color;
+            c.opacity = defaults->opacity;
+            c.selectedAreas = defaults->selectedAreas;
+        }
+        // Sans sélection, le voile est transparent dans les deux modes.
+        c.plane = doc_.hasSelection() ? img::channelFromSelection(doc_.selection()) : img::LayerMask(c.selectedAreas ? 0 : 255);
         c.fromNothing = !doc_.hasSelection();
         channels.push_back(std::move(c));
         alphaTarget_ = static_cast<int>(channels.size()) - 1;
@@ -4944,7 +4949,7 @@ void Session::toggleQuickMask()
     }
     // Règle de PhotoCraft : tout blanc donne Tout sélectionner, sauf si l'on était entré sans sélection
     img::Mask back = img::selectionFromChannel(*it, doc_.width(), doc_.height());
-    if (it->fromNothing) {
+    if (it->fromNothing && !it->selectedAreas) {
         bool white = back.bounds() == doc_.bounds();
         std::vector<uint8_t> row(static_cast<size_t>(doc_.width()));
         for (int y = 0; white && y < doc_.height(); ++y) {
@@ -5203,7 +5208,12 @@ bool Session::setChannelOptions(int k, const img::AlphaChannel& options, const Q
 {
     if (k < 0 || k >= static_cast<int>(doc_.channels.size())) return false;
     img::AlphaChannel& c = doc_.channels[static_cast<size_t>(k)];
-    c.name = options.name;
+    // Un masque ouvert sans sélection en « Zones sélectionnées » commence tout noir.
+    // Revenir aux zones masquées sans avoir peint garde le voile transparent (PhotoCraft).
+    if (c.quickMask && c.fromNothing && c.selectedAreas && !options.selectedAreas &&
+        img::selectionFromChannel(c, doc_.width(), doc_.height()).empty())
+        c.plane = img::LayerMask(255);
+    if (!c.quickMask) c.name = options.name;
     c.color = options.color;
     c.opacity = options.opacity;
     c.selectedAreas = options.selectedAreas;

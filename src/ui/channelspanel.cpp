@@ -198,7 +198,7 @@ ChannelsPanel::ChannelsPanel(QWidget* parent) : QWidget(parent)
                 else session_->setChannelVisible(c, !visible);
             } else if (dbl && thumb && c == kMask) {
                 emit maskOptionsRequested();
-            } else if (dbl && thumb && alphaOf(c) >= 0) {
+            } else if (dbl && alphaOf(c) >= 0 && (thumb || session_->doc().channels[static_cast<size_t>(alphaOf(c))].quickMask)) {
                 emit optionsRequested(alphaOf(c));
             } else if (!dbl) {
                 click(row, mods);

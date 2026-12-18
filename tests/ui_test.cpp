@@ -4958,7 +4958,21 @@ private slots:
             auto* preset = dlg->findChild<QComboBox*>(QStringLiteral("pixelAspectPreset"));
             QCOMPARE(preset->currentData().toString(), QStringLiteral("view.pixelAspectRatio.d1DvNtsc"));
             QVERIFY(!qobject_cast<QStandardItemModel*>(preset->model())->item(0)->isEnabled());
+            const auto close = qScopeGuard([dlg] { if (dlg->isVisible()) dlg->reject(); });
             QCOMPARE(preset->count(), 9);
+            auto* buttons = dlg->findChild<QDialogButtonBox*>();
+            QVERIFY(buttons && buttons->orientation() == Qt::Vertical);
+            QVERIFY(buttons->geometry().left() > preset->geometry().right());
+            QMenu* menu = nullptr;
+            for (auto* object : ntsc->associatedObjects())
+                if (auto* m = qobject_cast<QMenu*>(object)) menu = m;
+            QVERIFY(menu);
+            const auto entries = menu->actions();
+            const auto first = entries.indexOf(w.command(QStringLiteral("view.pixelAspectRatio.square")));
+            QVERIFY(first >= 0);
+            QCOMPARE(entries.size() - first, preset->count());
+            for (int i = 1; i < preset->count(); ++i)
+                QCOMPARE(entries[first + i]->text().remove(QLatin1Char('&')), preset->itemText(i));
             dlg->accept();
         });
         del->trigger();
@@ -10058,6 +10072,87 @@ private slots:
         QVERIFY(img::decodeDocument(bytes.data(), bytes.size(), back, error));
         QCOMPARE(back.resolution, 300.0);
         QSettings().remove(QStringLiteral("new"));
+    }
+
+    void quickMaskOptions()
+    {
+        MainWindow w;
+        w.resize(1600, 1000);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* button = w.toolBox()->quickMaskButton();
+        QVERIFY(!button->isEnabled());
+        auto* action = w.command(QStringLiteral("select.editInQuickMaskMode"));
+        Session* s = w.newDocument(120, 80, true)->session();
+        const auto channel = [s]() -> const img::AlphaChannel& { return s->doc().channels.back(); };
+        QVERIFY(button->toolTip().contains(QStringLiteral("(Q)")));
+        QVERIFY(button->toolTip().contains(QLatin1Char('\n')));
+        const auto tip = button->toolTip();
+        action->setShortcut(QKeySequence(Qt::Key_F7));
+        QVERIFY(button->toolTip().contains(QStringLiteral("(F7)")));
+        action->setShortcut({});
+        QVERIFY(!button->toolTip().contains(QLatin1Char('(')));
+        action->setShortcut(QKeySequence(Qt::Key_Q));
+        QCOMPARE(button->toolTip(), tip);
+        QTest::mouseClick(button, Qt::LeftButton);
+        QVERIFY(s->inQuickMask());
+        QVERIFY(button->toolTip() != tip);
+        QCOMPARE(button->toolTip().section(QLatin1Char('\n'), 1), tip.section(QLatin1Char('\n'), 1));
+        QVERIFY(!QApplication::activeModalWidget());
+        button->click();
+        QVERIFY(!s->inQuickMask());
+        QCOMPARE(button->toolTip(), tip);
+
+        // Geste complet : le premier clic bascule le mode, le second le laisse actif et ouvre la boîte.
+        const auto open = [&](bool apply) {
+            bool opened = false;
+            QTest::mouseClick(button, Qt::LeftButton);
+            QTest::mouseDClick(button, Qt::LeftButton);
+            QTest::mouseRelease(button, Qt::LeftButton);
+            QTimer::singleShot(0, &w, [&] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                const auto close = qScopeGuard([dlg] { if (dlg->isVisible()) dlg->reject(); });
+                QCOMPARE(dlg->objectName(), QStringLiteral("quickMaskOptions"));
+                QVERIFY(!dlg->findChild<QLineEdit*>(QStringLiteral("channelName")));
+                QVERIFY(!dlg->findChild<QRadioButton*>(QStringLiteral("spotColor"))->isVisible());
+                auto* opacity = dlg->findChild<QSpinBox*>(QStringLiteral("channelOpacity"));
+                auto* selected = dlg->findChild<QRadioButton*>(QStringLiteral("selectedAreas"));
+                QVERIFY(opacity && selected && s->inQuickMask());
+                QCOMPARE(opacity->value(), apply ? 50 : 72);
+                QCOMPARE(selected->isChecked(), !apply);
+                opacity->setValue(apply ? 72 : 10);
+                selected->click();
+                opened = true;
+                if (apply) dlg->accept();
+                else dlg->reject();
+            });
+            QApplication::processEvents();
+            QVERIFY(opened);
+            QVERIFY(s->inQuickMask());
+            QVERIFY(channel().selectedAreas);
+            QCOMPARE(channel().opacity, 0.72f);
+        };
+        s->combineSelection(img::Mask::rect(120, 80, {5, 5, 20, 20}), img::Mask::Op::Replace, QStringLiteral("Sélection"));
+        open(true);
+        s->undo();
+        QVERIFY(s->inQuickMask() && !channel().selectedAreas);
+        s->redo();
+        open(false);
+        button->click();
+        QCOMPARE(int(s->doc().selection().at(10, 10)), 255);
+        QCOMPARE(int(s->doc().selection().at(30, 30)), 0);
+        s->deselect();
+        button->click();
+        QVERIFY(channel().selectedAreas);
+        QVERIFY(img::selectionFromChannel(channel(), 120, 80).empty());
+        auto masked = channel();
+        masked.selectedAreas = false;
+        QVERIFY(s->setChannelOptions(0, masked, QStringLiteral("Inverser")));
+        QCOMPARE(int(img::selectionFromChannel(channel(), 120, 80).at(5, 5)), 255);
+        button->click();
+        QVERIFY(!s->doc().hasSelection());
+        s->markSaved({});
     }
 
     void quickMask()

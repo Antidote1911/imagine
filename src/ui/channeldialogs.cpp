@@ -144,17 +144,20 @@ namespace {
 std::optional<img::AlphaChannel> channelForm(QWidget* parent, const img::AlphaChannel& start, bool newSpot, bool newChannel = false)
 {
     QDialog dlg(parent);
-    dlg.setObjectName(newSpot ? QStringLiteral("newSpotChannel") : newChannel ? QStringLiteral("newChannelOptions") : QStringLiteral("channelOptions"));
-    dlg.setWindowTitle(newSpot ? QObject::tr("Nouvelle couche de ton direct") : newChannel ? QObject::tr("Nouvelle couche") : QObject::tr("Options de couche"));
+    dlg.setObjectName(start.quickMask ? QStringLiteral("quickMaskOptions") : newSpot ? QStringLiteral("newSpotChannel") : newChannel ? QStringLiteral("newChannelOptions") : QStringLiteral("channelOptions"));
+    dlg.setWindowTitle(start.quickMask ? QObject::tr("Options du mode Masque") : newSpot ? QObject::tr("Nouvelle couche de ton direct") : newChannel ? QObject::tr("Nouvelle couche") : QObject::tr("Options de couche"));
     img::AlphaChannel out = start;
     auto* root = new QHBoxLayout(&dlg);
     auto* left = new QVBoxLayout;
-    auto* line = new QHBoxLayout;
-    auto* name = new QLineEdit(QString::fromStdString(start.name));
-    name->setObjectName(QStringLiteral("channelName"));
-    line->addWidget(new QLabel(QObject::tr("Nom :")));
-    line->addWidget(name, 1);
-    left->addLayout(line);
+    QLineEdit* name = nullptr;
+    if (!start.quickMask) {
+        auto* line = new QHBoxLayout;
+        name = new QLineEdit(QString::fromStdString(start.name));
+        name->setObjectName(QStringLiteral("channelName"));
+        line->addWidget(new QLabel(QObject::tr("Nom :")));
+        line->addWidget(name, 1);
+        left->addLayout(line);
+    }
     auto* indicates = new QGroupBox(QObject::tr("La couleur indique :"));
     auto* iv = new QVBoxLayout(indicates);
     auto* masked = new QRadioButton(QObject::tr("Zones masquées"));
@@ -167,7 +170,7 @@ std::optional<img::AlphaChannel> channelForm(QWidget* parent, const img::AlphaCh
     iv->addWidget(masked);
     iv->addWidget(selected);
     iv->addWidget(spot);
-    spot->setVisible(!newChannel); // une nouvelle couche est une couche alpha
+    spot->setVisible(!newChannel && !start.quickMask); // une nouvelle couche est une couche alpha
     left->addWidget(indicates);
     indicates->setVisible(!newSpot);
     auto* colorBox = new QGroupBox(newSpot ? QObject::tr("Caractéristiques de l'encre") : QObject::tr("Couleur"));
@@ -206,7 +209,7 @@ std::optional<img::AlphaChannel> channelForm(QWidget* parent, const img::AlphaCh
     root->addLayout(left, 1);
     buttons(dlg, root);
     if (dlg.exec() != QDialog::Accepted) return std::nullopt;
-    if (!name->text().trimmed().isEmpty()) out.name = name->text().trimmed().toStdString();
+    if (name && !name->text().trimmed().isEmpty()) out.name = name->text().trimmed().toStdString();
     out.selectedAreas = selected->isChecked();
     out.spot = newSpot || spot->isChecked();
     out.opacity = opacity->value() / 100.f;
