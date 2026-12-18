@@ -270,6 +270,12 @@ if(UNIX AND NOT APPLE)
     find_package(Qt6 QUIET COMPONENTS GuiPrivate)
 endif()
 qt_standard_project_setup()
+find_package(harfbuzz CONFIG QUIET)
+if(NOT TARGET harfbuzz::harfbuzz)
+    find_package(PkgConfig REQUIRED)
+    pkg_check_modules(HARFBUZZ REQUIRED IMPORTED_TARGET harfbuzz>=2.0)
+    add_library(harfbuzz::harfbuzz ALIAS PkgConfig::HARFBUZZ)
+endif()
 
 # ---------------------------------------------------------------- Qt Advanced Docking System (LGPL 2.1)
 include(FetchContent)
@@ -337,6 +343,7 @@ add_library(imagine_ui STATIC
     src/ui/documentarea.h src/ui/documentarea.cpp
     src/ui/characterpanel.h src/ui/characterpanel.cpp
     src/ui/typefields.h src/ui/typefields.cpp
+    src/ui/opentype.h src/ui/opentype.cpp
     src/ui/paragraphpanel.h src/ui/paragraphpanel.cpp
     src/ui/warptextdialog.h src/ui/warptextdialog.cpp
     src/ui/glyphspanel.h src/ui/glyphspanel.cpp
@@ -404,7 +411,7 @@ add_library(imagine_ui STATIC
     src/ui/mainwindow.h   src/ui/mainwindow.cpp
 )
 target_include_directories(imagine_ui PUBLIC src/ui)
-target_link_libraries(imagine_ui PRIVATE ZLIB::ZLIB)
+target_link_libraries(imagine_ui PRIVATE ZLIB::ZLIB harfbuzz::harfbuzz)
 target_link_libraries(imagine_ui PUBLIC imagine_core Qt6::Widgets Qt6::Svg Qt6::OpenGL Qt6::OpenGLWidgets Qt6::PrintSupport Qt6::Network ads::qtadvanceddocking-qt6)
 # Icônes Lucide (licence ISC, licenses/LICENSE-lucide.txt)
 file(GLOB IMAGINE_ICONS CONFIGURE_DEPENDS resources/icons/*.svg)
@@ -461,6 +468,6 @@ if(UNIX AND NOT APPLE)
         install(FILES resources/app/imagine-${size}.png DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/${size}x${size}/apps
                 RENAME ${IMAGINE_APP_ID}.png)
     endforeach()
-    install(FILES LICENSE-MIT LICENSE-APACHE NOTICE licenses/LICENSE-lucide.txt licenses/LICENSE-wamr.txt licenses/LICENSE-pdfium.txt licenses/LICENSE-lcms2.txt
+    install(FILES LICENSE-MIT LICENSE-APACHE NOTICE licenses/LICENSE-harfbuzz.txt licenses/LICENSE-lucide.txt licenses/LICENSE-wamr.txt licenses/LICENSE-pdfium.txt licenses/LICENSE-lcms2.txt
             DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/imagine)
 endif()

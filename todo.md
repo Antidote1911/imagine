@@ -325,7 +325,8 @@ Fait :
       PostScript exact de la police du PSD (#10142).
 - [ ] Texte déformé : les styles sont les approximations de PhotoCraft (pas les formules d'Adobe) ; pendant la
       saisie, le point d'insertion et la sélection suivent le texte droit, pas le texte déformé
-- [ ] OpenType : menu actif même si la police n'a pas la fonction (Photoshop la grise)
+- [x] OpenType grise les fonctions absentes des langues et écritures sélectionnées (#18314).
+      Comme dans PhotoCraft, le menu garde ses choix usuels si une plage n'a pas de langue ou requiert une police de repli.
 - [ ] Panneau Paragraphe : réglages pour tout le calque (pas par paragraphe) ; Césure grisée ; texte vertical sans
       retraits ni justification
 - [ ] Orthographe : dictionnaires anglais et allemand seulement (ceux de PhotoCraft ; le français et les autres langues
@@ -1624,7 +1625,7 @@ de Photoshop, à relire avec un vrai Photoshop français sous les yeux).
 - [x] Ornements
 - [x] Ordinaux
 - [x] Fractions
-- [x] Variantes de justification
+- [x] Variantes de justification (grisée et décochée comme dans PhotoCraft)
 - [x] Métrique proportionnelle (cochée et grisée, comme dans PhotoCraft : le texte est toujours proportionnel)
 - [x] Kana
 - [x] Italiques romains
@@ -2358,7 +2359,7 @@ de pixels et Aperçu de la forme gardés sans ligne de menu). Reste à porter, p
       persans, dessinés sans changer le texte, pas écrits dans le PSD (PhotoCraft non plus) ; Options de langue : un choix retenu qui ne change
       ni les panneaux ni la composition (comme PhotoCraft ; Photoshop y montre les réglages d'Asie orientale ou du Moyen-Orient) ; Kana, Italiques romaines et formes
       japonaises (#18310, #18312) faits : actifs sur du texte japonais dont la police a la fonction ; Variantes de
-      justification (#18313) bascule jalt, toujours décochée comme dans PhotoCraft ; le voile du masque mêle la transparence sur du blanc
+      justification (#18313) reste grisée et décochée comme dans PhotoCraft ; le voile du masque mêle la transparence sur du blanc
       (PhotoCraft prend l'image affichée, damier compris)
 - [ ] Interface : barre des tâches des calques de remplissage dégradé (elle pend de la ligne du
       dégradé dynamique, faite, mais sa ligne des arrêts d'opacité ne l'est pas, #19546) ; formes dynamiques : triangle et polygone ne s'écrivent pas dans les PSD (PhotoCraft
@@ -2463,8 +2464,10 @@ de pixels et Aperçu de la forme gardés sans ligne de menu). Reste à porter, p
       que Qt utilise pour le rendu.
 - [x] Clic sur un texte PSD ou PSB importé (#24476). Si les pixels d'origine sont décalés de plus d'une demi-hauteur
       de ligne, ils guident le clic et la zone de composition vide est ignorée. Sinon, les espaces entre lettres restent actifs.
-- [ ] Texte : OpenType selon la langue (#18314) ; orthographe pendant la saisie (#24352) ; aperçu de police au survol
-      (#23441) ; listes à puces et numérotées (#17396) ; largeurs fractionnelles (#5608).
+- [x] Texte › OpenType selon la langue (#18314). Les commandes suivent les fonctions GSUB et GPOS de chaque plage
+      sélectionnée et de chaque calque visé, y compris les combinaisons de chiffres et les jeux stylistiques.
+- [ ] Texte : orthographe pendant la saisie (#24352) ; aperçu de police au survol (#23441) ;
+      listes à puces et numérotées (#17396) ; largeurs fractionnelles (#5608).
 - [ ] Interface : bouton Mode masque, bulle et double-clic (#14012) ; Format des
       pixels (#25194) ; barre d'outils sur plusieurs colonnes (#13426) ; Ctrl + clic sur un menu (#14333) ; catégories des
       raccourcis (#14315) ; Enregistrer pendant une transformation (#22850) ; bouton Notes (#25133) ; « Click image to choose new

@@ -156,6 +156,7 @@ public:
         if (!text_) return;
         text_->anchor = std::clamp(anchor, 0, static_cast<int>(text_->s.size()));
         text_->caret = std::clamp(caret, 0, static_cast<int>(text_->s.size()));
+        emit textCaretMoved();
         update();
     }
     void commitText();  // Ctrl + Entrée, bouton ✓, changement d'outil

@@ -22,6 +22,9 @@ licenses/LICENSE-scowl.txt) ; allemand tiré de german-pos-dict (Morphy, Wolfgan
 
 zlib (https://zlib.net) — licence zlib, liée dynamiquement (compression des fichiers .imagine).
 
+HarfBuzz (https://harfbuzz.github.io) — licence Old MIT, lecture des fonctions OpenType des polices.
+Voir licenses/LICENSE-harfbuzz.txt.
+
 Little CMS 2 (https://www.littlecms.com) — licence MIT, Copyright (c) 2023 Marti Maria Saguer, lié dynamiquement, ou
 construit avec le logiciel si le système ne l'a pas (lecture et évaluation des profils ICC). Voir
 licenses/LICENSE-lcms2.txt.

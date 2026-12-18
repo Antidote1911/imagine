@@ -84,6 +84,7 @@
 #include "scriptevents.h"
 #include "layerspanel.h"
 #include "optionsbar.h"
+#include "opentype.h"
 #include "session.h"
 #include "slicedialogs.h"
 #include "aligndialogs.h"
@@ -389,6 +390,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
     createBars();
     createDocks();
     createMenus();
+    connect(qGuiApp, &QGuiApplication::fontDatabaseChanged, this, &MainWindow::updateOpenTypeActions, Qt::QueuedConnection);
     characterPanel_->bindJapaneseFeatures(commands_[QStringLiteral("type.openType.proportionalMetrics")], commands_[QStringLiteral("type.openType.kana")],
                                           commands_[QStringLiteral("type.openType.romanItalics")]);
     rebuildToolShortcuts(); // les touches des commandes sont connues
@@ -3885,6 +3887,9 @@ void MainWindow::createMenus()
             continue;
         }
         const QString id = QLatin1String(e.id), label = QString::fromUtf8(e.label());
+        if (id == QLatin1String("type.openType.standardLigatures")) openTypeMenu_ = menu;
+        if (id == QLatin1String("type.openType.numerals.default")) numeralsMenu_ = menu;
+        if (id == QLatin1String("type.openType.stylisticSets.set1")) stylisticSetsMenu_ = menu;
         // Une commande présente dans deux menus (Raccourcis clavier…) est la même action
         if (QAction* twice = commands_.value(id)) {
             if (!menu) continue;
@@ -4697,6 +4702,60 @@ void MainWindow::convertText(TextConversion conversion)
     if (s->changeActiveText(toPointText, tr("Convertir en texte de point")) && remember) QSettings().setValue(skipKey, true);
 }
 
+void MainWindow::updateOpenTypeActions()
+{
+    const CanvasWidget* canvas = currentCanvas();
+    const auto* layer = canvas ? canvas->session()->doc().activeLayer() : nullptr;
+    const auto* ot = canvas && canvas->isEditingText() ? &tools_.text : layer ? layer->text.get() : nullptr;
+    // Le menu suit toutes les plages visées. Une plage sans langue ou dont la police manque garde les choix usuels.
+    const auto features = ot ? offeredOpenType(openTypeTargets()) : std::nullopt;
+    const bool any = ot && (!features || features->bits || features->sets);
+    for (const auto& [id, bit] : kOpenTypeToggles) {
+        QAction* a = commands_[QLatin1String(id)];
+        a->setCheckable(true);
+        // Variantes de justification reste grisée et décochée, même si le texte a jalt (#18313).
+        a->setEnabled(ot && bit != OT::Jalt && (!features || (features->bits & bit)));
+        a->setChecked(ot && bit != OT::Jalt && (ot->openType & bit));
+    }
+    numeralsMenu_->setEnabled(any);
+    for (int i = 0; i < 9; ++i) {
+        QAction* a = commands_[QLatin1String(kNumeralIds[i])];
+        a->setCheckable(true);
+        a->setEnabled(any && (!features || (features->bits & kNumeralBits[i]) == kNumeralBits[i]));
+        a->setChecked(ot && (ot->openType & kNumeralMask) == kNumeralBits[i]);
+    }
+    stylisticSetsMenu_->setEnabled(ot && (!features || features->sets));
+    for (int n = 0; n < 20; ++n) {
+        QAction* a = commands_[QStringLiteral("type.openType.stylisticSets.set%1").arg(n + 1)];
+        a->setCheckable(true);
+        a->setEnabled(ot && (!features || (features->sets & (1u << n))));
+        a->setChecked(ot && (ot->stylisticSets & (1u << n)));
+    }
+    // Kana et Italiques romains gardent leur portée propre. Les formes dépendent de la première plage (#18312).
+    bool japanese = false;
+    for (const auto& [id, bit, tag] : kJapaneseToggles) {
+        QAction* a = commands_[QLatin1String(id)];
+        const bool offered = ot && japaneseFeatureOffered(tag);
+        a->setCheckable(true);
+        a->setEnabled(offered);
+        a->setChecked(ot && japaneseFeature(bit).value_or(false));
+        japanese |= offered;
+    }
+    for (const auto& [id, bit, tag] : kJapaneseForms) {
+        QAction* a = commands_[QLatin1String(id)];
+        const bool offered = ot && ot->japanese() && fontHasFeature(*ot, tag);
+        a->setCheckable(true);
+        a->setEnabled(offered);
+        a->setChecked(ot && (ot->openType & OT::JapaneseForms) == bit);
+        japanese |= offered;
+    }
+    QAction* proportional = commands_[QStringLiteral("type.openType.proportionalMetrics")];
+    proportional->setCheckable(true);
+    proportional->setChecked(true);
+    proportional->setEnabled(false);
+    openTypeMenu_->setEnabled(any || japanese);
+}
+
 void MainWindow::changeTextFeatures(const std::function<void(img::TextContent&)>& change)
 {
     change(tools_.text);
@@ -5123,7 +5182,9 @@ CanvasWidget* MainWindow::addCanvas(Session* session, const CanvasWidget* after)
     });
     connect(canvas, &CanvasWidget::toolColorsChanged, this, &MainWindow::colorsChanged);
     connect(canvas, &CanvasWidget::textCaretMoved, this, [this, canvas] {
-        if (canvas == currentCanvas()) syncTextOptions();
+        if (canvas != currentCanvas()) return;
+        syncTextOptions();
+        updateOpenTypeActions();
     });
     connect(canvas, &CanvasWidget::textEditChanged, this, [this, canvas] {
         if (canvas != currentCanvas()) return;
@@ -10584,49 +10645,7 @@ void MainWindow::updateActions()
             correction->setEnabled(c && std::abs(c->pixelAspect() - 1) > 1e-4);
             correction->setChecked(aspectCorrection_);
         }
-        // Texte › OpenType : coché selon le calque de texte actif (ou le texte en cours de saisie)
-        {
-            const img::TextContent* ot = currentCanvas() && currentCanvas()->isEditingText() ? &tools_.text : text;
-            for (const auto& [id, bit] : kOpenTypeToggles) {
-                QAction* a = commands_[QLatin1String(id)];
-                a->setCheckable(true);
-                a->setEnabled(ot);
-                // Variantes de justification : toujours décochée, comme dans la référence (PhotoCraft #18313)
-                a->setChecked(ot && (ot->openType & bit) && bit != OT::Jalt);
-            }
-            for (int i = 0; i < 9; ++i) {
-                QAction* a = commands_[QLatin1String(kNumeralIds[i])];
-                a->setCheckable(true);
-                a->setEnabled(ot);
-                a->setChecked(ot && (ot->openType & kNumeralMask) == kNumeralBits[i]);
-            }
-            // Kana et Italiques romains : un texte japonais visé dont la police a la fonction ; formes japonaises : le style
-            // où se lit le menu est en japonais et sa police a la forme (PhotoCraft #18312)
-            for (const auto& [id, bit, tag] : kJapaneseToggles) {
-                QAction* a = commands_[QLatin1String(id)];
-                a->setCheckable(true);
-                a->setEnabled(ot && japaneseFeatureOffered(tag));
-                a->setChecked(ot && japaneseFeature(bit).value_or(false));
-            }
-            for (const auto& [id, bit, tag] : kJapaneseForms) {
-                QAction* a = commands_[QLatin1String(id)];
-                a->setCheckable(true);
-                a->setEnabled(ot && ot->japanese() && fontHasFeature(*ot, tag));
-                a->setChecked(ot && (ot->openType & OT::JapaneseForms) == bit);
-            }
-            // Métrique proportionnelle : toujours cochée et grisée, le texte est toujours composé en proportionnel
-            // (PhotoCraft #18312)
-            QAction* proportional = commands_[QStringLiteral("type.openType.proportionalMetrics")];
-            proportional->setCheckable(true);
-            proportional->setChecked(true);
-            proportional->setEnabled(false);
-            for (int n = 0; n < 20; ++n) {
-                QAction* a = commands_[QStringLiteral("type.openType.stylisticSets.set%1").arg(n + 1)];
-                a->setCheckable(true);
-                a->setEnabled(ot);
-                a->setChecked(ot && (ot->stylisticSets & (1u << n)));
-            }
-        }
+        updateOpenTypeActions();
         static const char* const aaIds[7] = {"type.antiAlias.none",   "type.antiAlias.sharp",      "type.antiAlias.crisp",  "type.antiAlias.strong",
                                              "type.antiAlias.smooth", "type.antiAlias.windowsLcd", "type.antiAlias.windows"};
         for (int i = 0; i < 7; ++i) {

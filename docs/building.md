@@ -13,6 +13,7 @@ This page is for people who want to compile Imagine or change its code. To just 
 - C and C++ 20 compilers
 - Qt 6.5 or newer
 - zlib
+- HarfBuzz 2.0 or newer (OpenType menus)
 - Little CMS 2 (ICC profiles); downloaded and built when the system does not have it
 
 Qt Advanced Docking System (dockable panels) and the WebAssembly Micro Runtime (WAMR, plug-ins) are downloaded at
@@ -91,6 +92,7 @@ The plug-in interface is described in [plugins.md](plugins.md).
 | Qt | LGPL 3 |
 | Qt Advanced Docking System | LGPL 2.1 |
 | zlib | zlib license |
+| HarfBuzz | Old MIT ([text](../licenses/LICENSE-harfbuzz.txt)) |
 | Little CMS | MIT ([text](../licenses/LICENSE-lcms2.txt)) |
 | Built-in ICC profiles, from PhotoCraft | CC0 (public domain) |
 | WAMR | Apache 2.0 with the LLVM exception ([text](../licenses/LICENSE-wamr.txt)) |

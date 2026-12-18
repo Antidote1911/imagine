@@ -6075,6 +6075,104 @@ private slots:
         QVERIFY(warned);
     }
 
+    void openTypeByLanguage()
+    {
+        MainWindow w;
+        w.show();
+        CanvasWidget* canvas = w.newDocument(480, 280, true);
+        Session* s = canvas->session();
+        const auto command = [&w](const char* key) { return w.command(QStringLiteral("type.openType.") + QLatin1String(key)); };
+        const auto menuOf = [](QAction* row) -> QMenu* {
+            for (auto* object : row->associatedObjects())
+                if (auto* menu = qobject_cast<QMenu*>(object)) return menu;
+            return nullptr;
+        };
+        QAction* frac = command("fractions");
+        QAction* swash = command("swash");
+        QMenu* menu = menuOf(frac);
+        QMenu* numerals = menuOf(command("numerals.default"));
+        QMenu* sets = menuOf(command("stylisticSets.set1"));
+        QVERIFY(menu && numerals && sets);
+        QVERIFY(!menu->isEnabled());
+        img::TextContent t;
+        t.family = "Imagine Language Test";
+        t.style = "Regular";
+        t.text = "AB 1";
+        t.size = 28;
+        t.language = "en-US";
+        t.m = {1, 0, 0, 1, 10, 70};
+        const int english = s->newTextLayer(t);
+        s->commitText(QStringLiteral("AB"));
+        QTRY_VERIFY(swash->isEnabled()); // famille encore absente, pas de filtrage
+        const int id = QFontDatabase::addApplicationFont(QStringLiteral(IMAGINE_TEST_FIXTURES "/opentype.ttf"));
+        QVERIFY(id >= 0);
+        const auto remove = qScopeGuard([id] { QFontDatabase::removeApplicationFont(id); });
+        QTRY_VERIFY(!swash->isEnabled());
+        QVERIFY(menu->isEnabled() && numerals->isEnabled() && sets->isEnabled());
+        QVERIFY(frac->isEnabled() && command("ordinals")->isEnabled()); // GSUB et GPOS
+        QVERIFY(command("standardLigatures")->isEnabled()); // clig sans liga
+        QVERIFY(command("stylisticSets.set1")->isEnabled() && !command("stylisticSets.set2")->isEnabled());
+        QVERIFY(command("numerals.default")->isEnabled() && command("numerals.proportionalLining")->isEnabled());
+        QVERIFY(!command("numerals.tabularLining")->isEnabled() && !command("numerals.proportionalOldstyle")->isEnabled());
+        t.language = "nl";
+        t.m[5] = 160;
+        const int dutch = s->newTextLayer(t);
+        s->commitText(QStringLiteral("AB"));
+        QTRY_VERIFY(!menu->isEnabled());
+        QVERIFY(!numerals->isEnabled() && !sets->isEnabled());
+        QVERIFY(!frac->isEnabled() && !command("numerals.default")->isEnabled());
+        const int before = s->history().index();
+        frac->trigger();
+        QCOMPARE(s->history().index(), before);
+        // Le calque néerlandais actif n'empêche pas celui en anglais d'offrir les fractions.
+        s->setActiveLayer(english);
+        s->toggleLayerSelected(dutch);
+        QTRY_VERIFY(frac->isEnabled() && menu->isEnabled());
+        frac->trigger();
+        for (int i : {english, dutch}) QVERIFY(s->doc().layer(i).text->hasFeature(img::CharStyle::Frac));
+        s->toggleLayerSelected(english);
+        QTRY_VERIFY(!frac->isEnabled());
+        t.text = "AB AB";
+        t.restyle(3, 5, [](img::CharStyle& st) { st.language = "en"; });
+        s->setLayerText(dutch, t);
+        s->commitText(QStringLiteral("Deux langues"));
+        QTRY_VERIFY(frac->isEnabled());
+        w.setTool(Tool::Type);
+        QVERIFY(canvas->editTextLayer(dutch));
+        canvas->setTextSelection(0, 2);
+        QVERIFY(!frac->isEnabled());
+        canvas->setTextSelection(5, 3);
+        QVERIFY(frac->isEnabled());
+        canvas->setTextCaret(1); // sans sélection, la commande vise tout le texte
+        QVERIFY(frac->isEnabled());
+        canvas->commitText();
+
+        // Deux écritures dans une même plage. Le chiffre emprunte l'écriture précédente.
+        t.text = "A1α";
+        t.runs.clear();
+        t.language = "en";
+        s->setLayerText(dutch, t);
+        s->commitText(QStringLiteral("Deux écritures"));
+        QVERIFY(canvas->editTextLayer(dutch));
+        QVERIFY(frac->isEnabled() && swash->isEnabled());
+        canvas->setTextSelection(1, 2);
+        QVERIFY(frac->isEnabled() && !swash->isEnabled());
+        canvas->setTextSelection(2, 3);
+        QVERIFY(swash->isEnabled() && !frac->isEnabled());
+        QVERIFY(numerals->isEnabled() && !sets->isEnabled());
+        canvas->commitText();
+        // Une plage sans langue ou dont la police ne couvre pas le caractère laisse les lignes disponibles.
+        for (const bool language : {false, true}) {
+            t.text = language ? "AЖ" : "AB";
+            t.runs.clear();
+            t.language = "nl";
+            if (!language) t.restyle(1, 2, [](img::CharStyle& st) { st.language.clear(); });
+            s->setLayerText(dutch, t);
+            s->commitText(QStringLiteral("Repli"));
+            QTRY_VERIFY(swash->isEnabled() && frac->isEnabled() && sets->isEnabled());
+        }
+    }
+
     void openTypeMenu()
     {
         MainWindow w;
@@ -6137,15 +6235,16 @@ private slots:
         QVERIFY(s->doc().layer(layer).text->hasFeature(img::TextContent::Frac));
         QApplication::processEvents();
         QVERIFY(w.command(QStringLiteral("type.openType.fractions"))->isChecked());
-        // Variantes de justification : active et bascule jalt, mais toujours décochée (PhotoCraft #18313)
+        // La fonction jalt est conservée dans le texte, sa ligne reste grisée et décochée (#18313).
         QAction* jalt = w.command(QStringLiteral("type.openType.justificationAlternates"));
-        QVERIFY(jalt->isEnabled());
-        jalt->trigger();
-        QVERIFY(s->doc().layer(layer).text->hasFeature(img::TextContent::Jalt));
+        QVERIFY(!jalt->isEnabled() && !jalt->isChecked());
+        img::TextContent withJalt = *s->doc().layer(layer).text;
+        withJalt.openType |= img::CharStyle::Jalt;
+        s->setLayerText(layer, withJalt);
+        s->commitText(QStringLiteral("Variantes de justification"));
         QApplication::processEvents();
-        QVERIFY(!jalt->isChecked());
-        jalt->trigger();
-        QVERIFY(!s->doc().layer(layer).text->hasFeature(img::TextContent::Jalt));
+        QVERIFY(!jalt->isEnabled() && !jalt->isChecked());
+        QVERIFY(s->doc().layer(layer).text->hasFeature(img::CharStyle::Jalt));
         // Langue du panneau Caractère (59 langues de PhotoCraft) : le japonais sur une police latine laisse Kana et les formes
         // japonaises grisés
         QComboBox* language = panel->languageBox();
