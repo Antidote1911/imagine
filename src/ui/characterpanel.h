@@ -41,6 +41,7 @@ public:
     QComboBox* trackingBox() const { return tracking_; }
     QComboBox* kerningBox() const { return kerning_; }
     QComboBox* languageBox() const { return language_; }
+    QComboBox* digitsBox() const { return digits_; }
     // Les langues du texte : étiquette BCP 47 et nom, dans l'ordre de PhotoCraft
     static std::vector<std::pair<const char*, QString>> textLanguages();
     QDoubleSpinBox* verticalScale() const { return vscale_; }
@@ -67,7 +68,7 @@ private:
     ToolState* tools_;
     QFontComboBox* family_ = nullptr;
     QComboBox *style_ = nullptr, *size_ = nullptr, *leading_ = nullptr, *kerning_ = nullptr, *tracking_ = nullptr, *antialias_ = nullptr,
-              *language_ = nullptr;
+              *language_ = nullptr, *digits_ = nullptr;
     QDoubleSpinBox *vscale_ = nullptr, *hscale_ = nullptr, *shift_ = nullptr;
     QToolButton* color_ = nullptr;
     QToolButton* styles_[8] = {};

@@ -49,6 +49,11 @@ struct CharStyle {
     uint32_t stylisticSets = 0; // bit n-1 : jeu stylistique n (ss01…ss20)
     std::string charStyle;      // style du panneau Styles de caractères (vide : Aucun)
     std::string language;       // langue (étiquette BCP 47 : « fr », « en-US », « ja »…) ; vide : non choisie
+    // Chiffres (panneau Caractère, PhotoCraft #10996, #6685) : ceux avec lesquels 0 à 9 sont dessinés ; le texte garde les
+    // chiffres tapés. Contextuels : ceux de l'écriture indienne de la dernière lettre d'avant dans le paragraphe
+    enum class Digits : uint8_t { AsTyped, Western, Contextual, Devanagari, Bengali, Gurmukhi, Gujarati, Odia, Tamil, Telugu, Kannada, Malayalam,
+                                  ArabicIndic, Persian };
+    Digits digits = Digits::AsTyped;
 
     bool has(Style s) const { return styles & s; }
     bool hasFeature(OpenType f) const { return openType & f; }
@@ -59,7 +64,8 @@ struct CharStyle {
 // Des réglages de caractère à poser sur une plage : seuls les champs choisis changent, les autres gardent leur valeur
 // propre à chaque caractère
 struct CharPatch {
-    enum Field : uint32_t { Family = 1, FontStyle = 2, Size = 4, Color = 8, Leading = 16, Tracking = 32, Kern = 64, HScale = 128, VScale = 256, Shift = 512, Sheet = 1024, Language = 2048 };
+    enum Field : uint32_t { Family = 1, FontStyle = 2, Size = 4, Color = 8, Leading = 16, Tracking = 32, Kern = 64, HScale = 128, VScale = 256, Shift = 512, Sheet = 1024, Language = 2048,
+                           Digits = 4096 };
     uint32_t fields = 0;
     uint8_t styles = 0;         // bits de CharStyle::styles à prendre dans value
     uint32_t openType = 0, stylisticSets = 0;

@@ -322,6 +322,104 @@ QList<QTextLayout::FormatRange> formatsOf(const TextLayoutInfo& info, const QStr
 
 } // namespace
 
+namespace {
+
+// Chiffres (PhotoCraft crates/text/src/digits.rs) : les blocs indiens U+0900–U+0D7F ont 128 points de code chacun, leurs
+// chiffres à +0x66 ; chiffres arabes-indiens U+0660, persans (arabes-indiens étendus) U+06F0
+constexpr char16_t kIndicFirst = 0x0900, kIndicEnd = 0x0D80, kDigitsAt = 0x66, kArabicIndicZero = 0x0660, kPersianZero = 0x06F0;
+
+int arabicDigitValue(char16_t c)
+{
+    for (char16_t zero : {kArabicIndicZero, kPersianZero})
+        if (c >= zero && c < zero + 10) return c - zero;
+    return -1;
+}
+
+int digitValue(char16_t c)
+{
+    if (c >= u'0' && c <= u'9') return c - u'0';
+    if (const int v = arabicDigitValue(c); v >= 0) return v;
+    const int off = (c - kIndicFirst) % 0x80;
+    return c >= kIndicFirst && c < kIndicEnd && off >= kDigitsAt && off < kDigitsAt + 10 ? off - kDigitsAt : -1;
+}
+
+// Une lettre : son bloc indien (0 pour une autre écriture) ; -1 pour un autre caractère, qui laisse le contexte
+int letterBlock(QChar ch)
+{
+    if (!ch.isLetter()) return -1;
+    const char16_t c = ch.unicode();
+    if (c >= 0xA8E0 && c < 0xA900) return 0x0900; // dévanagari étendu
+    return c >= kIndicFirst && c < kIndicEnd ? (c & ~0x7F) : 0;
+}
+
+int blockOf(img::CharStyle::Digits d)
+{
+    using D = img::CharStyle::Digits;
+    switch (d) {
+    case D::Devanagari: return 0x0900;
+    case D::Bengali: return 0x0980;
+    case D::Gurmukhi: return 0x0A00;
+    case D::Gujarati: return 0x0A80;
+    case D::Odia: return 0x0B00;
+    case D::Tamil: return 0x0B80;
+    case D::Telugu: return 0x0C00;
+    case D::Kannada: return 0x0C80;
+    case D::Malayalam: return 0x0D00;
+    default: return 0;
+    }
+}
+
+} // namespace
+
+QChar styledDigit(QChar ch, img::CharStyle::Digits d, int context)
+{
+    using D = img::CharStyle::Digits;
+    const int v = d == D::AsTyped ? -1 : digitValue(ch.unicode());
+    if (v < 0) return ch;
+    int zero = u'0';
+    switch (d) {
+    case D::Western: break;
+    case D::ArabicIndic: zero = kArabicIndicZero; break;
+    case D::Persian: zero = kPersianZero; break;
+    case D::Contextual:
+        if (context > 0) zero = context + kDigitsAt;
+        else if (arabicDigitValue(ch.unicode()) >= 0) return ch; // sans lettre indienne avant : l'arabe et le persan restent
+        break;
+    default: zero = blockOf(d) + kDigitsAt;
+    }
+    return QChar(static_cast<char16_t>(zero + v));
+}
+
+bool startsRightToLeft(QStringView text)
+{
+    // La première lettre : hébreu, arabe et leurs voisines (PhotoCraft digits::starts_rtl)
+    for (const char32_t c : text.toUcs4()) {
+        if (!QChar::isLetter(c)) continue;
+        return (c >= 0x0590 && c < 0x0900) || (c >= 0xFB1D && c < 0xFE00) || (c >= 0xFE70 && c < 0xFF00) || (c >= 0x10800 && c < 0x11000) ||
+               (c >= 0x1E800 && c < 0x1F000);
+    }
+    return false;
+}
+
+QString drawnDigits(const TextLayoutInfo& info)
+{
+    QString out = info.text;
+    if (std::none_of(info.spans.begin(), info.spans.end(), [](const auto& s) { return s.style.digits != img::CharStyle::Digits::AsTyped; })) return out;
+    int context = 0;
+    size_t span = 0;
+    for (int i = 0; i < out.size(); ++i) {
+        const QChar ch = info.text[i];
+        if (ch == QLatin1Char('\n')) {
+            context = 0; // le contexte suit le paragraphe
+            continue;
+        }
+        while (span + 1 < info.spans.size() && info.spans[span].end <= i) ++span;
+        if (!info.spans.empty()) out[i] = styledDigit(ch, info.spans[span].style.digits, context);
+        if (const int b = letterBlock(ch); b >= 0) context = b;
+    }
+    return out;
+}
+
 std::unique_ptr<TextLayoutInfo> layoutText(const img::TextContent& t)
 {
     auto info = std::make_unique<TextLayoutInfo>();
@@ -349,7 +447,10 @@ std::unique_ptr<TextLayoutInfo> layoutText(const img::TextContent& t)
         return v;
     };
     const auto leadingIn = [&](int from, int to) { return most(from, to, [](const Span& s) { return leadingOf(s.style); }); };
+    const QString typed = info->text;
+    info->text = drawnDigits(*info); // même longueur : les chiffres changés sont tous du plan de base
     const QStringList paragraphs = info->text.split(QLatin1Char('\n'));
+    const QStringList typedParagraphs = typed.split(QLatin1Char('\n'));
     int offset = 0;
     QRectF bounds;
     if (!t.vertical) {
@@ -360,7 +461,8 @@ std::unique_ptr<TextLayoutInfo> layoutText(const img::TextContent& t)
             else if (t.box) baseline = most(from, to, [](const Span& s) { return firstAscent(s.style, s.font); });
         };
         bool firstParagraph = true;
-        for (const QString& para : paragraphs) {
+        for (qsizetype pi = 0; pi < paragraphs.size(); ++pi) {
+            const QString& para = paragraphs[pi];
             if (!firstParagraph) baseline += t.spaceBefore; // espace avant, entre deux paragraphes
             firstParagraph = false;
             auto layout = spaced ? std::make_unique<QTextLayout>(para, layoutFont(info->font)) : std::make_unique<QTextLayout>(para, info->font, device72());
@@ -369,6 +471,9 @@ std::unique_ptr<TextLayoutInfo> layoutText(const img::TextContent& t)
             opt.setWrapMode(t.box ? QTextOption::WrapAtWordBoundaryOrAnywhere : QTextOption::NoWrap);
             const bool justified = t.box && t.justify != img::TextContent::Justify::None;
             if (justified) opt.setAlignment(Qt::AlignJustify);
+            // Des chiffres indiens dessinés compteraient pour la première lettre de gauche à droite : le sens reste celui
+            // du texte tapé (PhotoCraft)
+            if (para != typedParagraphs[pi] && startsRightToLeft(typedParagraphs[pi])) opt.setTextDirection(Qt::RightToLeft);
             layout->setTextOption(opt);
             // Qt justifie ; il laisse la dernière ligne et celles à retour forcé, que Photoshop justifie aussi (sauf la
             // dernière selon le mode) : toutes sont forcées, et celle qui ne doit pas l'être reçoit la largeur de son texte
@@ -1155,13 +1260,14 @@ img::TextContent toPointText(const img::TextContent& t)
     // Les retours à la ligne automatiques deviennent des retours forcés, à la place de l'espace où la ligne se coupe ; les
     // lignes qui sortaient du cadre sont supprimées (PhotoCraft), sauf en texte vertical
     const size_t kept = t.vertical ? info->lines.size() : static_cast<size_t>(info->shownLines);
+    const QString typed = QString::fromStdString(t.text); // les chiffres tels que tapés, pas ceux dessinés
     QString text;
     std::vector<int> from; // pour chaque caractère gardé, sa place d'avant : il garde son style
     for (size_t i = 0; i < kept; ++i) {
         const auto& l = info->lines[i];
         if (i > 0) {
             const int end = info->lines[i - 1].end;
-            if (l.start > end) text += info->text[end]; // fin de paragraphe ou retour forcé : tel quel
+            if (l.start > end) text += typed[end]; // fin de paragraphe ou retour forcé : tel quel
             else {
                 if (text.endsWith(QLatin1Char(' '))) {
                     text.chop(1);
@@ -1171,7 +1277,7 @@ img::TextContent toPointText(const img::TextContent& t)
             }
             from.push_back(std::max(0, l.start - 1));
         }
-        text += QStringView(info->text).mid(l.start, l.end - l.start);
+        text += QStringView(typed).mid(l.start, l.end - l.start);
         for (int k = l.start; k < l.end; ++k) from.push_back(k);
     }
     r.text = text.toStdString();

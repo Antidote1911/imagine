@@ -28,6 +28,11 @@ QString defaultFontFamily();
 QFont textFont(const img::CharStyle& s, img::TextContent::AntiAlias antialias, bool vertical);
 // La police du style a-t-elle la fonction OpenType tag (« hkna », « jp78 »…) dans ses tables GSUB ou GPOS ?
 bool fontHasFeature(const img::CharStyle& s, const char* tag);
+// Chiffres (panneau Caractère) : ch dessiné avec le style d, après les lettres dont context garde le bloc indien (0 : aucun) ;
+// tout le texte d'une mise en page tel qu'il est dessiné ; la première lettre est-elle d'une écriture de droite à gauche ?
+QChar styledDigit(QChar ch, img::CharStyle::Digits d, int context = 0);
+QString drawnDigits(const TextLayoutInfo& info);
+bool startsRightToLeft(QStringView text);
 
 // Mise en page dans l'espace du texte (avant la matrice du calque)
 struct TextLayoutInfo {

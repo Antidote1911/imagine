@@ -210,6 +210,16 @@ CharacterPanel::CharacterPanel(ToolState* tools, QWidget* parent) : QWidget(pare
     }
     openType->addStretch();
     root->addLayout(openType);
+    // Chiffres : ceux avec lesquels 0 à 9 sont dessinés (PhotoCraft #10996, #6685), dans l'ordre de PhotoCraft
+    auto* digitRow = new QHBoxLayout;
+    digitRow->addWidget(new QLabel(tr("Chiffres :")));
+    digits_ = new QComboBox;
+    digits_->setObjectName(QStringLiteral("characterDigits"));
+    digits_->addItems({tr("Tels que tapés"), tr("Occidentaux"), tr("Contextuels"), tr("Dévanagari"), tr("Bengali"), tr("Gourmoukhi"), tr("Goudjarati"),
+                       tr("Odia"), tr("Tamoul"), tr("Télougou"), tr("Kannada"), tr("Malayalam"), tr("Arabes-indiens"), tr("Persans")});
+    digits_->setToolTip(tr("Définir les chiffres avec lesquels dessiner ceux du texte"));
+    digitRow->addWidget(digits_, 1);
+    root->addLayout(digitRow);
     // Langue (les 59 de PhotoCraft, par ordre alphabétique) et lissage
     auto* bottom = new QHBoxLayout;
     language_ = new QComboBox;
@@ -247,6 +257,12 @@ CharacterPanel::CharacterPanel(ToolState* tools, QWidget* parent) : QWidget(pare
         read();
     });
     connect(antialias_, &QComboBox::activated, this, [this] { read(); });
+    connect(digits_, &QComboBox::activated, this, [this](int i) {
+        if (syncing_) return;
+        tools_->text.digits = static_cast<img::CharStyle::Digits>(i);
+        tools_->chooseText(img::CharPatch::Digits);
+        read();
+    });
     connect(language_, &QComboBox::activated, this, [this] {
         if (syncing_) return;
         tools_->text.language = language_->currentData().toString().toStdString();
@@ -447,6 +463,7 @@ void CharacterPanel::refresh()
     for (int k = 0; k < 8; ++k) styles_[k]->setChecked(t.styles & bits[k]);
     for (int k = 0; k < 8; ++k) openType_[k]->setChecked(t.openType & kOpenTypeBits[k]);
     antialias_->setCurrentIndex(int(t.antialias));
+    digits_->setCurrentIndex(tools_->mixedText(img::CharPatch::Digits) ? -1 : int(t.digits));
     // Langue : vide si elle diffère d'un caractère à l'autre, ou si elle n'est pas dans la liste
     language_->setCurrentIndex(tools_->mixedText(img::CharPatch::Language) ? -1 : language_->findData(QString::fromStdString(t.language)));
     const QColor c = QColor::fromRgbF(t.color[0], t.color[1], t.color[2]);

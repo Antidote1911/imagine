@@ -7022,6 +7022,29 @@ static void testTextLayers()
         plain.text = "a";
         CHECK(encodeText(plain)[0] == 6);
     }
+    {
+        // Chiffres (PhotoCraft #10996) : par plage, relus (format 9) ; un style d'un seul tenant aussi
+        TextContent digits;
+        digits.text = "Room 42 et 7";
+        digits.restyle(5, 7, [](CharStyle& c) { c.digits = CharStyle::Digits::Devanagari; });
+        CHECK(digits.charRuns().size() == 3 && digits.styleAt(6).digits == CharStyle::Digits::Devanagari);
+        std::vector<uint8_t> raw = encodeText(digits);
+        CHECK(raw[0] == 9);
+        auto again = decodeText(raw.data(), raw.size());
+        CHECK(again && *again == digits);
+        TextContent whole;
+        whole.text = "42";
+        whole.digits = CharStyle::Digits::Persian;
+        raw = encodeText(whole);
+        again = decodeText(raw.data(), raw.size());
+        CHECK(again && again->digits == CharStyle::Digits::Persian);
+        CharPatch pick;
+        pick.fields = CharPatch::Digits;
+        pick.value.digits = CharStyle::Digits::ArabicIndic;
+        CHECK(CharPatch::between(whole, digits).fields & CharPatch::Digits);
+        digits.restyle([&](CharStyle& c) { pick.apply(c); });
+        CHECK(digits.charRuns().size() == 1 && digits.digits == CharStyle::Digits::ArabicIndic);
+    }
     // Transformation : × 2 puis déplacement ; unmap revient au point de départ
     t.transform({2, 0, 0, 2, 5, 0});
     CHECK(t.map(1, 1) == (std::pair<double, double>{2 * 11 + 5, 2 * 21}));
