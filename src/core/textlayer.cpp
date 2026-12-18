@@ -21,7 +21,7 @@ std::string firstChars(const std::string& s, size_t n)
 
 constexpr CharPatch::Field kAllFields[] = {CharPatch::Family, CharPatch::FontStyle, CharPatch::Size, CharPatch::Color, CharPatch::Leading, CharPatch::Tracking,
                                            CharPatch::Kern, CharPatch::HScale, CharPatch::VScale, CharPatch::Shift, CharPatch::Sheet,
-                                           CharPatch::Language};
+                                           CharPatch::Language, CharPatch::Digits};
 
 bool sameField(const CharStyle& a, const CharStyle& b, CharPatch::Field f)
 {
@@ -38,6 +38,7 @@ bool sameField(const CharStyle& a, const CharStyle& b, CharPatch::Field f)
     case CharPatch::Shift: return a.baselineShift == b.baselineShift;
     case CharPatch::Sheet: return a.charStyle == b.charStyle;
     case CharPatch::Language: return a.language == b.language;
+    case CharPatch::Digits: return a.digits == b.digits;
     }
     return true;
 }
@@ -69,6 +70,7 @@ void CharPatch::apply(CharStyle& to, double scale) const
     if (fields & Shift) to.baselineShift = value.baselineShift;
     if (fields & Sheet) to.charStyle = value.charStyle;
     if (fields & Language) to.language = value.language;
+    if (fields & Digits) to.digits = value.digits;
     to.styles = static_cast<uint8_t>((to.styles & ~styles) | (value.styles & styles));
     // Kana et Italiques romains ne s'écrivent que dans le texte japonais (PhotoCraft #18312)
     const uint32_t ot = to.japanese() ? openType : openType & ~(CharStyle::Hkna | CharStyle::Ital);
@@ -79,7 +81,7 @@ void CharPatch::apply(CharStyle& to, double scale) const
 CharPatch CharPatch::all(const CharStyle& value)
 {
     CharPatch p;
-    p.fields = 2 * Language - 1;
+    p.fields = 2 * Digits - 1;
     p.styles = 0xff;
     p.openType = p.stylisticSets = ~0u;
     p.value = value;
@@ -313,12 +315,13 @@ std::vector<uint8_t> encodeText(const TextContent& t)
 {
     std::vector<uint8_t> o;
     // version (2 : réglages du panneau Caractère à la fin ; 3 : puis ceux du panneau Paragraphe ; 4 : OpenType ; 5 : déformation ; 6 : styles ;
-    // 7 : crénage manuel et plages ; 8 : langues). La 7 ou la 8 seulement quand il le faut : un texte d'un seul style sans
-    // langue reste lisible partout
+    // 7 : crénage manuel et plages ; 8 : langues ; 9 : chiffres). La 7, la 8 ou la 9 seulement quand il le faut : un texte
+    // d'un seul style sans langue reste lisible partout
     const std::vector<CharRun> all = t.charRuns();
-    const bool languages = std::any_of(all.begin(), all.end(), [](const CharRun& r) { return !r.style.language.empty(); });
+    const bool digits = std::any_of(all.begin(), all.end(), [](const CharRun& r) { return r.style.digits != CharStyle::Digits::AsTyped; });
+    const bool languages = digits || std::any_of(all.begin(), all.end(), [](const CharRun& r) { return !r.style.language.empty(); });
     const bool ranges = all.size() > 1 || t.kern != 0 || languages;
-    put32(o, languages ? 8 : ranges ? 7 : 6);
+    put32(o, digits ? 9 : languages ? 8 : ranges ? 7 : 6);
     putS(o, t.text);
     putS(o, t.family);
     putS(o, t.style);
@@ -366,6 +369,8 @@ std::vector<uint8_t> encodeText(const TextContent& t)
         }
         if (languages)
             for (const CharRun& r : all) putS(o, r.style.language);
+        if (digits)
+            for (const CharRun& r : all) o.push_back(static_cast<uint8_t>(r.style.digits));
     }
     return o;
 }
@@ -410,7 +415,7 @@ std::optional<TextContent> decodeText(const uint8_t* p, size_t size)
         return s;
     };
     const uint32_t version = u32();
-    if (version < 1 || version > 8) return std::nullopt;
+    if (version < 1 || version > 9) return std::nullopt;
     TextContent t;
     t.text = str();
     t.family = str();
@@ -487,6 +492,11 @@ std::optional<TextContent> decodeText(const uint8_t* p, size_t size)
     if (version >= 8) {
         t.language = str();
         for (CharRun& r : t.runs) r.style.language = str();
+    }
+    if (version >= 9) {
+        const auto digit = [&] { return static_cast<CharStyle::Digits>(std::min<uint8_t>(u8(), static_cast<uint8_t>(CharStyle::Digits::Persian))); };
+        t.digits = digit();
+        for (CharRun& r : t.runs) r.style.digits = digit();
     }
     if (!ok || t.size <= 0 || t.size > 10000) return std::nullopt;
     return t;

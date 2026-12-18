@@ -299,6 +299,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Glyphs panel: the font's characters by category, recently used glyphs, double-click to insert
 - Type › OpenType: ligatures, alternates, swash, ordinals, fractions, numerals, stylistic sets, justification alternates; for Japanese text, Kana, Roman Italics and the Japanese 78, Expert and Traditional forms when the font has them
 - Character panel: text language, one of 59, per character
+- Character panel: Digits (Western, Contextual, Indic scripts, Arabic-Indic, Persian), drawn without changing the typed text
 - Type › Warp Text: the fifteen styles, horizontal or vertical, bend and distortions, with live preview
 - Edit › Check Spelling (English and German dictionaries, as in PhotoCraft; Change, Change All, Ignore All, Add to your dictionary; all layers or the selected ones, or the text being typed)
 - Edit › Find and Replace Text (all layers or the selected ones, forward or backward, match case, whole word, ignore accents)

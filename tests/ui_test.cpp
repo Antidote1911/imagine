@@ -6160,6 +6160,86 @@ private slots:
         QVERIFY(!dlg.loadPreset(dir.filePath(QStringLiteral("absent.tbr"))));
     }
 
+    void characterDigits()
+    {
+        // Les chiffres dessinés (cas de PhotoCraft crates/text/src/digits_tests.rs)
+        using D = img::CharStyle::Digits;
+        const auto drawn = [](const char* text, D d) {
+            img::TextContent t;
+            t.text = text;
+            t.digits = d;
+            return layoutText(t)->text;
+        };
+        const auto u = [](const char* s) { return QString::fromUtf8(s); };
+        QCOMPARE(drawn("ક 12, A 3", D::Contextual), u("ક ૧૨, A 3"));
+        QCOMPARE(drawn("क ૩", D::Contextual), u("क ३"));
+        QCOMPARE(drawn("३ and ૪", D::Western), u("3 and 4"));
+        QCOMPARE(drawn("क 12", D::AsTyped), u("क 12"));
+        QCOMPARE(drawn("\uA8FE12", D::Contextual), u("\uA8FE१२"));
+        QCOMPARE(drawn("Room 4209", D::ArabicIndic), u("Room ٤٢٠٩"));
+        QCOMPARE(drawn("Room 4209", D::Persian), u("Room ۴۲۰۹"));
+        QCOMPARE(drawn("۳ ३ ٣", D::ArabicIndic), u("٣ ٣ ٣"));
+        QCOMPARE(drawn("٣ ३ 3", D::Persian), u("۳ ۳ ۳"));
+        QCOMPARE(drawn("٤٢ ۴۲", D::Western), u("42 42"));
+        QCOMPARE(drawn("٤٢ ۴۲", D::Devanagari), u("४२ ४२"));
+        QCOMPARE(drawn("غرفة ٤٢ و ۴۲ و 42", D::Contextual), u("غرفة ٤٢ و ۴۲ و 42"));
+        QCOMPARE(drawn("क ٤٢", D::Contextual), u("क ४२"));
+        QCOMPARE(drawn("क 1\n2", D::Contextual), u("क १\n2")); // le contexte ne passe pas au paragraphe suivant
+        QVERIFY(startsRightToLeft(u("12 שלום")) && !startsRightToLeft(u("12 abc")));
+        {
+            // Des chiffres dévanagari (de gauche à droite pour Qt) en tête d'un paragraphe hébreu : il reste de droite à gauche
+            img::TextContent hebrew;
+            hebrew.text = "12 שלום";
+            const auto rtl = [](const TextLayoutInfo& info) { return info.lines[0].carets.front() > info.lines[0].carets.back(); };
+            QVERIFY(rtl(*layoutText(hebrew)));
+            hebrew.digits = D::Devanagari;
+            const auto info = layoutText(hebrew);
+            QCOMPARE(info->text, u("१२ שלום"));
+            QVERIFY(rtl(*info));
+        }
+        {
+            // Le texte garde les chiffres tapés : un cadre converti en texte de point aussi
+            img::TextContent box;
+            box.text = "Room 42";
+            box.digits = D::Devanagari;
+            box.box = true;
+            box.boxW = 1000;
+            box.boxH = 200;
+            QCOMPARE(QString::fromStdString(toPointText(box).text), QStringLiteral("Room 42"));
+        }
+
+        // Le panneau Caractère : la liste Chiffres montre le style du calque, un choix le change en un état d'historique
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(400, 200, true);
+        Session* s = canvas->session();
+        img::TextContent t;
+        t.text = "Room 42";
+        t.size = 48;
+        t.m = {1, 0, 0, 1, 20, 100};
+        const int layer = s->newTextLayer(t);
+        s->commit(QStringLiteral("Texte"));
+        s->setActiveLayer(layer);
+        w.setTool(Tool::Type);
+        CharacterPanel* panel = w.characterPanel();
+        QVERIFY(panel && panel->digitsBox());
+        QApplication::processEvents();
+        QCOMPARE(panel->digitsBox()->currentIndex(), 0);
+        QCOMPARE(panel->digitsBox()->count(), 14);
+        const QImage before = s->render();
+        const int states = s->history().count();
+        panel->digitsBox()->setCurrentIndex(int(D::Devanagari));
+        emit panel->digitsBox()->activated(int(D::Devanagari));
+        QApplication::processEvents();
+        QCOMPARE(s->doc().layer(layer).text->digits, D::Devanagari);
+        QCOMPARE(s->doc().layer(layer).text->text, std::string("Room 42"));
+        QCOMPARE(s->history().count(), states + 1);
+        QVERIFY(s->render() != before);
+        QCOMPARE(panel->digitsBox()->currentIndex(), int(D::Devanagari));
+    }
+
     void languageOptions()
     {
         // Texte › Options de langue : un choix parmi trois et le compositeur, retenus d'une fenêtre à l'autre

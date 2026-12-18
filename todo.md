@@ -2169,7 +2169,8 @@ de pixels et Aperçu de la forme gardés sans ligne de menu). Reste à porter, p
       colonnes verticales, réglage « Alignement vertical standard des caractères romains », lu et écrit dans le PSD (#16375) ;
       voile rouge du masque de texte mêlé en lumière linéaire (#12083) ; Métriques proportionnelles toujours cochée et grisée.
       Écarts : Correspondance de police (#17510, reconnaissance des glyphes et cadre sur l'image) reportée à un lot à part ;
-      chiffres arabes, persans et indiens (#6685, réglage Chiffres du panneau Caractère) pas encore portés ; Options de langue : un choix retenu qui ne change
+      réglage Chiffres du panneau Caractère (#10996, #6685) fait : occidentaux, contextuels, indiens, arabes-indiens et
+      persans, dessinés sans changer le texte, pas écrits dans le PSD (PhotoCraft non plus) ; Options de langue : un choix retenu qui ne change
       ni les panneaux ni la composition (comme PhotoCraft ; Photoshop y montre les réglages d'Asie orientale ou du Moyen-Orient) ; Kana, Italiques romaines et formes
       japonaises (#18310, #18312) faits : actifs sur du texte japonais dont la police a la fonction ; Variantes de
       justification (#18313) bascule jalt, toujours décochée comme dans PhotoCraft ; le voile du masque mêle la transparence sur du blanc

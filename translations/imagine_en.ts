@@ -2004,6 +2004,46 @@
         <translation>Fractions</translation>
     </message>
     <message>
+        <source>Chiffres :</source>
+        <translation>Digits:</translation>
+    </message>
+    <message>
+        <source>Tels que tapés</source>
+        <translation>As Typed</translation>
+    </message>
+    <message>
+        <source>Occidentaux</source>
+        <translation>Western</translation>
+    </message>
+    <message>
+        <source>Contextuels</source>
+        <translation>Contextual</translation>
+    </message>
+    <message>
+        <source>Dévanagari</source>
+        <translation>Devanagari</translation>
+    </message>
+    <message>
+        <source>Gourmoukhi</source>
+        <translation>Gurmukhi</translation>
+    </message>
+    <message>
+        <source>Goudjarati</source>
+        <translation>Gujarati</translation>
+    </message>
+    <message>
+        <source>Arabes-indiens</source>
+        <translation>Arabic-Indic</translation>
+    </message>
+    <message>
+        <source>Persans</source>
+        <translation>Persian</translation>
+    </message>
+    <message>
+        <source>Définir les chiffres avec lesquels dessiner ceux du texte</source>
+        <translation>Set the digits the text's digits are drawn with</translation>
+    </message>
+    <message>
         <source>Arabe</source>
         <translation>Arabic</translation>
     </message>
