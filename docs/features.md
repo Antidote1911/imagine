@@ -380,7 +380,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 
 - Layered file format `.imagine` (layers, positions, masks, selection, color mode, depth and profile)
 - Photoshop files (PSD and PSB): opened and saved with their layers, groups, masks, layer styles, adjustment layers, type,
-  shapes, Smart Objects, channels and profile
+  shapes, Smart Objects, channels and profile. Layered files saved with Maximize Compatibility preserve Unicode path
+  names. Imagine reports oversized RLE rows and recovers the layer pixels.
 - OpenRaster files (`.ora`): opened and saved with their layers, groups (isolated or pass through), positions, names,
   opacity, visibility, blend modes (SVG and Krita names) and locks; other layers are saved as their pixels, masks applied
 - Krita files (`.kra`, `.krz`): opened with their paint layers (RGB and grayscale, 8 and 16 bits), groups, transparency masks,

@@ -2416,12 +2416,14 @@ de pixels et Aperçu de la forme gardés sans ligne de menu). Reste à porter, p
       restent (#16575) ; en Bitmap et en Couleurs indexées, Automatique et Au plus proche seulement, et le rééchantillonnage
       se fait toujours au plus proche (#14791) ; Afficher › Tout grisé quand tout ce qu'il affiche l'est déjà, Aucun quand
       tout est masqué ; Tout affiche chaque élément sauf les Tranches et rallume les Extras (#25186, all_shown)
+- [x] PSD et PSB à calques avec compatibilité maximale, noms Unicode des tracés enregistrés dans le bloc `pths`
+      (#25448). Une rangée RLE trop longue est rognée à sa largeur et signalée, sans perdre le reste du calque.
+      Un paquet tronqué reste une erreur (#24170).
 - [ ] Calques, documents et panneaux : Journal des mesures, gris 16 bits (#16582) ; Isoler les calques
       (#25124) ; navigation au clavier Alt + ] [ . , (#25346) ; Nouvel outil prédéfini, Inclure la couleur (#25428) ;
       Propriétés › Interpolation de l'objet dynamique (#24348) ; Arrondir les angles… (#24374) ; pastilles rondes des
       couleurs d'étiquette (#17201) ; dépôt dans un groupe (#21728) ; Historique › Nouveau document, choix de l'état
-      (#19942) ; Fichier › Tout enregistrer (#20857) ; PSD réenregistré sans modification (#24316), rangées RLE débordantes
-      (#24170), noms Unicode des tracés (#25448)
+      (#19942) ; Fichier › Tout enregistrer (#20857) ; PSD réenregistré sans modification (#24316)
 - [ ] Texte : boutons Métriques proportionnelles, Kana et Italiques romains (#24393) ; menu du panneau Caractère (#24567) ;
       `type.togglePointParagraph` (#11645) ; alerte de police manquante au clic (#21057) ; OpenType selon la langue (#18314) ;
       orthographe pendant la saisie (#24352) ; aperçu de police au survol (#23441) ; listes à puces et numérotées (#17396) ;

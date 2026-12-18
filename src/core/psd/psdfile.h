@@ -117,7 +117,8 @@ File parseFile(View data);
 Bytes writeFile(const File& f);
 
 // Plans décompressés : gros-boutiste, rangées serrées, « planes » plans à la suite.
-Bytes decodePlanes(uint16_t compression, View data, int width, int height, int planes, int depth, bool big);
+// clipped : pour les pixels de calque seulement, couper les paquets RLE complets trop longs et compter les rangées touchées.
+Bytes decodePlanes(uint16_t compression, View data, int width, int height, int planes, int depth, bool big, size_t* clipped = nullptr);
 Bytes encodePlanes(Compression c, View raw, int width, int height, int planes, int depth, bool big);
 Channel encodeChannel(int id, Compression c, View raw, int width, int height, int depth, bool big);
 

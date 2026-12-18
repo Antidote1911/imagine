@@ -25117,6 +25117,10 @@ Data points must be set before measurements can be recorded.</translation>
         <translation>its pixels are missing from the file; the layer is empty</translation>
     </message>
     <message>
+        <source>couche %1, nombre de rangées RLE ramenées à leur largeur prévue : %2</source>
+        <translation>channel %1, RLE rows clipped to their expected width: %2</translation>
+    </message>
+    <message>
         <source>son masque de fusion est illisible</source>
         <translation>its layer mask is unreadable</translation>
     </message>
