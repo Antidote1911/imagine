@@ -2,6 +2,9 @@
 #include "colorpicker.h"
 
 #include "blendcombo.h"
+#include "core/pathcorners.h"
+#include "scaledslider.h"
+#include "session.h"
 
 #include <QButtonGroup>
 #include <QCheckBox>
@@ -16,11 +19,14 @@
 #include <QLineEdit>
 #include <QMessageBox>
 #include <QRadioButton>
+#include <QSignalBlocker>
 #include <QSpinBox>
 #include <QStandardItemModel>
 #include <QVBoxLayout>
 
 namespace {
+
+bool pathShape(const img::Layer& l) { return l.shape && l.vmask && !img::liveShape(*l.vmask); }
 
 QDialogButtonBox* okCancel(QDialog& dlg)
 {
@@ -49,6 +55,85 @@ QGroupBox* renderGroup(QDoubleSpinBox*& feather, QCheckBox*& antialias, double f
 }
 
 } // namespace
+
+bool canRoundCorners(const Session* session)
+{
+    if (!session || session->isTransforming()) return false;
+    const auto& d = session->doc();
+    return std::ranges::any_of(d.selectedLayers(), [&](int i) { return pathShape(d.layer(i)); });
+}
+
+void roundCornersDialog(QWidget* parent, Session* session)
+{
+    if (!canRoundCorners(session)) return;
+    const QString title = QObject::tr("Arrondir les angles");
+    std::vector<int> targets;
+    for (int i : session->doc().selectedLayers()) {
+        const auto& l = session->doc().layer(i);
+        if (!pathShape(l)) continue;
+        if (l.pixelsLocked()) {
+            QMessageBox::warning(parent, title, QObject::tr("Le calque de forme « %1 » est verrouillé.").arg(QString::fromStdString(l.name)));
+            return;
+        }
+        targets.push_back(i);
+    }
+
+    QDialog dlg(parent);
+    dlg.setWindowTitle(title);
+    dlg.setObjectName(QStringLiteral("roundCornersDialog"));
+    auto* form = new QFormLayout(&dlg);
+    auto* radius = new QDoubleSpinBox;
+    radius->setObjectName(QStringLiteral("cornerRadius"));
+    radius->setRange(1, 10000);
+    radius->setDecimals(2);
+    radius->setSuffix(QObject::tr(" px"));
+    radius->setValue(10);
+    form->addRow(QObject::tr("Rayon :"), radius);
+    auto* slider = new ScaledSlider(TrackScale::Log);
+    slider->setRange(100, 1000000);
+    slider->setValue(1000);
+    slider->setMinimumWidth(250);
+    form->addRow(slider);
+    auto* preview = new QCheckBox(QObject::tr("Aperçu"));
+    preview->setObjectName(QStringLiteral("preview"));
+    preview->setChecked(true);
+    form->addRow(preview);
+    form->addRow(okCancel(dlg));
+
+    // Chaque aperçu repart des courbes d'origine. Une validation de plusieurs calques ne crée qu'un état.
+    const img::Document original = session->doc();
+    const auto round = [&](img::Document& doc) {
+        size_t count = 0;
+        for (int i : targets) {
+            auto& mask = *doc.layer(i).vmask;
+            const size_t n = img::roundPathCorners(mask.path, radius->value());
+            if (n) {
+                mask.live.reset();
+                mask.liveStamp = {};
+                count += n;
+            }
+        }
+        return count != 0;
+    };
+    const auto show = [&] {
+        img::Document view = original;
+        if (preview->isChecked()) round(view);
+        session->previewDocument(view);
+    };
+    QObject::connect(slider, &QSlider::valueChanged, &dlg, [radius](int v) { radius->setValue(v / 100.); });
+    QObject::connect(radius, &QDoubleSpinBox::valueChanged, &dlg, [&](double v) {
+        const QSignalBlocker block(slider);
+        slider->setValue(qRound(v * 100));
+        if (preview->isChecked()) show();
+    });
+    QObject::connect(preview, &QCheckBox::toggled, &dlg, show);
+    show();
+    radius->selectAll();
+    const bool accepted = dlg.exec() == QDialog::Accepted;
+    session->previewDocument(original);
+    if (accepted && !session->editLayers(round, title))
+        QMessageBox::information(parent, title, QObject::tr("Ce tracé ne comporte aucun angle à arrondir."));
+}
 
 std::optional<QString> askPathName(QWidget* parent, const QString& title, const QString& name)
 {

@@ -13955,6 +13955,85 @@ private slots:
         QCOMPARE(w.panelsHidden(), 0);
     }
 
+    void roundShapeCorners()
+    {
+        MainWindow w;
+        auto* s = w.newDocument(160, 100, true)->session();
+        auto* action = w.command(QStringLiteral("shape.roundCorners"));
+        QVERIFY(action && !action->isEnabled());
+        img::LiveShape live;
+        live.rect = {105, 10, 40, 40};
+        const int rect = s->newShapeLayer(img::livePath(live), {255, 0, 0, 255}, QStringLiteral("Rectangle"), {}, {}, true, live);
+        QVERIFY(!action->isEnabled());
+        const auto first = img::rectShape(5, 5, 40, 40), second = img::rectShape(55, 5, 40, 40);
+        const int a = s->newShapeLayer(first, {255, 0, 0, 255}, QStringLiteral("Forme"));
+        const int b = s->newShapeLayer(second, {0, 0, 255, 255}, QStringLiteral("Forme"));
+        QVERIFY(action->isEnabled());
+        auto* quick = w.findChild<QPushButton*>(QStringLiteral("shape.roundCorners"));
+        QVERIFY(quick && quick->isEnabled());
+        const auto path = [&](int i) { return s->doc().layer(i).vmask->path; };
+        const auto select = [&] {
+            s->doc().setActive(b);
+            for (int i : {0, rect, a}) s->doc().setLayerSelected(i, true);
+            s->layersChanged();
+        };
+        select();
+        const int states = s->history().count();
+        const QImage original = s->render();
+        QImage rounded;
+        const auto dialog = [&](bool accept) {
+            QTimer::singleShot(0, &w, [&, accept] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                const auto close = qScopeGuard([&] { if (dlg->isVisible()) dlg->reject(); });
+                auto* radius = dlg->findChild<QDoubleSpinBox*>(QStringLiteral("cornerRadius"));
+                auto* preview = dlg->findChild<QCheckBox*>(QStringLiteral("preview"));
+                QVERIFY(radius && preview && preview->isChecked());
+                QCOMPARE(radius->minimum(), 1.);
+                QCOMPARE(radius->maximum(), 10000.);
+                QCOMPARE(radius->value(), 10.);
+                QVERIFY(s->render() != original);
+                QCOMPARE(path(a).subpaths[0].knots.size(), size_t(8));
+                QCOMPARE(path(b).subpaths[0].knots.size(), size_t(8));
+                QVERIFY(path(rect) == img::livePath(live));
+                preview->setChecked(false);
+                QCOMPARE(s->render(), original);
+                radius->setValue(5.5);
+                QCOMPARE(s->render(), original);
+                preview->setChecked(true);
+                rounded = s->render();
+                QVERIFY(rounded != original);
+                QCOMPARE(s->history().count(), states);
+                if (accept) dlg->accept();
+            });
+        };
+        dialog(false);
+        quick->click();
+        QCOMPARE(s->render(), original);
+        QVERIFY(path(a) == first && path(b) == second);
+        QCOMPARE(s->history().count(), states);
+        dialog(true);
+        action->trigger();
+        QCOMPARE(s->render(), rounded);
+        QCOMPARE(s->history().count(), states + 1);
+        QVERIFY(img::liveShape(*s->doc().layer(rect).vmask));
+        s->undo();
+        QCOMPARE(s->render(), original);
+        s->redo();
+        QCOMPARE(s->render(), rounded);
+        s->setLayerLocks(a, img::LockPixels);
+        select();
+        const int locked = s->history().count();
+        QTimer::singleShot(0, &w, [] {
+            auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+            QVERIFY(box);
+            box->accept();
+        });
+        action->trigger();
+        QCOMPARE(s->history().count(), locked);
+        QCOMPARE(s->render(), rounded);
+    }
+
     void combineShapes()
     {
         MainWindow w;
@@ -26063,6 +26142,7 @@ private slots:
             MainWindow w;
             QCOMPARE(w.command(QStringLiteral("file.new"))->text(), QStringLiteral("New…"));
             QCOMPARE(w.command(QStringLiteral("file.saveAll"))->text(), QStringLiteral("Save All"));
+            QCOMPARE(w.command(QStringLiteral("shape.roundCorners"))->text(), QStringLiteral("Round Corners…"));
             QCOMPARE(w.command(QStringLiteral("layer.mergeVisible"))->text(), QStringLiteral("Merge Visible"));
         }
         i18n::setLanguage(QStringLiteral("fr"));

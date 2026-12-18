@@ -77,6 +77,7 @@
 #include "core/toolbarpreset.h"
 #include "core/path.h"
 #include "core/shapes.h"
+#include "core/pathcorners.h"
 #include "core/shapelibrary.h"
 #include "core/objectselect.h"
 #include "core/selectbrush.h"
@@ -10388,6 +10389,56 @@ static Subpath rectPath(double x0, double y0, double x1, double y1, PathOp op = 
     return s;
 }
 
+static void testRoundPathCorners()
+{
+    const auto distance = [](PathPoint a, PathPoint b) { return std::hypot(a.x - b.x, a.y - b.y); };
+    auto rect = rectShape(0, 0, 100, 40);
+    rect.rule = FillRule::EvenOdd;
+    rect.subpaths[0].op = PathOp::Subtract;
+    const auto original = rect;
+    for (double r : {0., -1., std::numeric_limits<double>::quiet_NaN()})
+        CHECK(roundPathCorners(rect, r) == 0 && rect == original);
+    CHECK(roundPathCorners(rect, 10) == 4);
+    CHECK(rect.rule == FillRule::EvenOdd && rect.subpaths[0].op == PathOp::Subtract);
+    const auto& rounded = rect.subpaths[0];
+    CHECK(rounded.knots.size() == 8);
+    CHECK(std::abs(distance(rounded.knots[0].out, rounded.knots[0].anchor) - kKappa * 10) < 1e-7);
+    CHECK(std::abs(distance(segmentPoint(rounded, 0, .5), {10, 10}) - 10) < 1e-6);
+    auto pill = original;
+    CHECK(roundPathCorners(pill, 1e9) == 4 && pill.subpaths[0].knots.size() == 6);
+    for (const Knot& k : pill.subpaths[0].knots)
+        CHECK(distance(k.anchor, k.in) > 1 || distance(k.anchor, k.out) > 1);
+    auto ellipse = ellipseShape(0, 0, 120, 50);
+    CHECK(roundPathCorners(ellipse, 10) == 0);
+    Path open;
+    auto& line = open.subpaths.emplace_back();
+    line.knots = {Knot::corner(0, 0), Knot::corner(30, 0), Knot::corner(30, 20), Knot::corner(40, 20)};
+    line.knots[2].smooth = true;
+    CHECK(roundPathCorners(open, 3) == 1 && !line.closed && line.knots.size() == 5);
+    CHECK(line.knots.front() == Knot::corner(0, 0) && line.knots.back() == Knot::corner(40, 20) && line.knots[3].smooth);
+    line.knots = {Knot::corner(0, 0), Knot::corner(20, 0), Knot::corner(40, 0), Knot::corner(40, 0), Knot::corner(0, 0)};
+    CHECK(roundPathCorners(open, 5) == 0);
+    // Deux arcs dont la tangence est calculée sur les courbes d'une lentille.
+    Path lens;
+    auto& sp = lens.subpaths.emplace_back();
+    sp.closed = true;
+    sp.knots = {{{0, 0}, {30, 40}, {30, -40}}, {{100, 0}, {70, -40}, {70, 40}}};
+    CHECK(roundPathCorners(lens, 10) == 2 && sp.knots.size() == 4);
+    for (size_t i : {0u, 2u}) {
+        const auto middle = segmentPoint(sp, i, .5);
+        const PathPoint centre{middle.x + (i == 0 ? 10 : -10), 0};
+        for (double t : {0., .25, .75, 1.}) CHECK(std::abs(distance(segmentPoint(sp, i, t), centre) - 10) < .1);
+    }
+    // Un raccord de 217° entre une droite et une courbe se décompose en trois arcs.
+    line.knots = {Knot::corner(-1000, 0), {{0, 0}, {0, 0}, {23, 274}}, {{899, -468}, {-585, 321}, {899, -468}}};
+    CHECK(roundPathCorners(open, 100) == 1 && line.knots.size() == 6);
+    if (line.knots.size() == 6) {
+        const PathPoint centre{line.knots[1].anchor.x, 100};
+        for (size_t i = 1; i < 4; ++i)
+            for (double t : {0., .25, .5, .75, 1.}) CHECK(std::abs(distance(segmentPoint(line, i, t), centre) - 100) < 1);
+    }
+}
+
 static void testPaths()
 {
     // Rectangle aligné sur les pixels : couverture pleine dedans, nulle dehors ; un bord au demi-pixel donne 0,5
@@ -20427,6 +20478,7 @@ int main()
     testDisplace();
     testHistoryAmend();
     testPaths();
+    testRoundPathCorners();
     testPolygonBoxAndArrowOutline();
     testShapesAndVectorMasks();
     testLiveShapes();

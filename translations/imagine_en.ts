@@ -16350,6 +16350,10 @@ Do you want to continue?</translation>
         <translation>Convert to Smart Object</translation>
     </message>
     <message>
+        <source>Arrondir les angles…</source>
+        <translation>Round Corners…</translation>
+    </message>
+    <message>
         <source>Dissocier les calques</source>
         <translation>Ungroup Layers</translation>
     </message>
@@ -19059,6 +19063,18 @@ Do you want to continue?</translation>
     <message>
         <source>Lissage</source>
         <translation>Smoothing</translation>
+    </message>
+    <message>
+        <source>Arrondir les angles</source>
+        <translation>Round Corners</translation>
+    </message>
+    <message>
+        <source>Le calque de forme « %1 » est verrouillé.</source>
+        <translation>The shape layer “%1” is locked.</translation>
+    </message>
+    <message>
+        <source>Ce tracé ne comporte aucun angle à arrondir.</source>
+        <translation>This path has no corners to round.</translation>
     </message>
     <message>
         <source>Nom de la forme</source>

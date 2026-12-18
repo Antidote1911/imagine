@@ -1521,6 +1521,7 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
         {QStringLiteral("layer.combineShapes.subtractFrontShape"), {[this] { combineShapes(int(img::PathOp::Subtract)); }}},
         {QStringLiteral("layer.combineShapes.intersectShapeAreas"), {[this] { combineShapes(int(img::PathOp::Intersect)); }}},
         {QStringLiteral("layer.combineShapes.excludeOverlappingShapes"), {[this] { combineShapes(int(img::PathOp::Exclude)); }}},
+        {QStringLiteral("shape.roundCorners"), {[this] { roundCornersDialog(this, idleSession()); }}},
         {QStringLiteral("edit.purge.undo"), {[this] { purge(0); }}},
         {QStringLiteral("edit.purge.clipboard"), {[this] { purge(1); }}},
         {QStringLiteral("edit.purge.histories"), {[this] { purge(2); }}},
@@ -10253,6 +10254,7 @@ void MainWindow::updateActions()
         for (const char* id : {"layer.combineShapes.unite", "layer.combineShapes.subtractFrontShape", "layer.combineShapes.intersectShapeAreas",
                                "layer.combineShapes.excludeOverlappingShapes"})
             commands_[QLatin1String(id)]->setEnabled(s && !s->isTransforming() && s->canCombineShapes());
+        commands_[QStringLiteral("shape.roundCorners")]->setEnabled(canRoundCorners(s));
         {
             bool histories = false;
             for (int i = 0; i < tabs_->count(); ++i)
