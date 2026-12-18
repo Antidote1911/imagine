@@ -7,7 +7,6 @@
 #include "core/artboard.h"
 #include "core/fileformat.h"
 #include "core/brushpresets.h"
-#include "brushespanel.h"
 #include "colorpicker.h"
 #include "shapepicker.h"
 
@@ -49,7 +48,6 @@
 #include <QWidgetAction>
 
 #include "toolpresets.h"
-#include <QTreeWidget>
 
 #include "gradienteditor.h"
 #include "gradientpicker.h"
@@ -801,153 +799,10 @@ void OptionsBar::syncRetouch(RetouchPage& page)
     if (page.sampling[0]) page.sampling[static_cast<int>(r.retouch.sampling)]->setChecked(true);
 }
 
-bool OptionsBar::popupBrushPreset(QPoint globalPos)
-{
-    for (QToolButton* b : findChildren<QToolButton*>())
-        if (b->menu() && b->toolTip() == tr("Sélecteur de formes prédéfinies") && b->isVisibleTo(this)) {
-            b->menu()->popup(globalPos);
-            return true;
-        }
-    return false;
-}
-
 void OptionsBar::popupShapePicker(QPoint globalPos)
 {
     if (auto* b = findChild<QToolButton*>(QStringLiteral("customShapeButton"))) b->menu()->popup(globalPos);
 }
-
-// Sélecteur de forme prédéfinie : aperçu de la taille, menu avec Taille et Dureté
-QToolButton* OptionsBar::presetButton(QSlider** size, QSlider** hardness)
-{
-    auto* preset = new QToolButton;
-    preset->setToolTip(tr("Sélecteur de formes prédéfinies"));
-    preset->setPopupMode(QToolButton::InstantPopup);
-    preset->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
-    preset->setIcon(icons::get(QStringLiteral("circle")));
-    auto* popup = new QWidget;
-    auto* grid = new QGridLayout(popup);
-    const auto slider = [&](int rowIndex, const QString& label, int min, int max, const QString& suffix) {
-        auto* s = new ScaledSlider(max == 5000 ? TrackScale::BrushSize : TrackScale::Linear);
-        auto* spin = new QSpinBox;
-        s->setRange(min, max);
-        s->setMinimumWidth(220);
-        spin->setRange(min, max);
-        spin->setSuffix(suffix);
-        connect(s, &QSlider::valueChanged, spin, &QSpinBox::setValue);
-        connect(spin, &QSpinBox::valueChanged, s, &QSlider::setValue);
-        grid->addWidget(new QLabel(label), rowIndex, 0);
-        grid->addWidget(spin, rowIndex, 1);
-        grid->addWidget(s, rowIndex + 1, 0, 1, 2);
-        return s;
-    };
-    *size = slider(0, tr("Taille :"), 1, 5000, tr(" px"));
-    *hardness = slider(2, tr("Dureté :"), 0, 100, QStringLiteral(" %"));
-    // Les formes prédéfinies, sous la taille et la dureté, comme dans Photoshop
-    auto* list = new QTreeWidget;
-    list->setObjectName(QStringLiteral("brushPresetList"));
-    list->setHeaderHidden(true);
-    list->setIconSize(QSize(120, 30));
-    list->setMinimumSize(360, 300);
-    fillBrushPresetList(list, 120, 30);
-    connect(&BrushLibrary::instance(), &BrushLibrary::changed, list, [list] { fillBrushPresetList(list, 120, 30); });
-    auto* gear = iconButton("settings", tr("Options des formes prédéfinies"), true);
-    gear->setObjectName(QStringLiteral("brushPresetGear"));
-    gear->setPopupMode(QToolButton::InstantPopup);
-    auto* library = new QMenu(gear);
-    gear->setMenu(library);
-    grid->addWidget(gear, 0, 2);
-    grid->addWidget(list, 4, 0, 1, 3);
-    // Sans liste pour les outils à forme ronde : Pas, Angle, Arrondi et pilotage de la taille (PhotoCraft #11910, #11931,
-    // #12107, #12928) ; le Pinceau de sélection n'a que la taille et la dureté
-    auto* compact = new QWidget;
-    compact->setObjectName(QStringLiteral("compactBrush"));
-    auto* rows = new QFormLayout(compact);
-    rows->setContentsMargins(0, 0, 0, 0);
-    const auto number = [&](const char* name, const QString& label, int min, int max, const QString& suffix) {
-        auto* box = new QSpinBox;
-        box->setObjectName(QLatin1String(name));
-        box->setRange(min, max);
-        box->setSuffix(suffix);
-        rows->addRow(label, box);
-        return box;
-    };
-    QSpinBox* spacing = number("compactSpacing", tr("Pas :"), 1, 1000, QStringLiteral(" %"));
-    QSpinBox* angle = number("compactAngle", tr("Angle :"), -180, 180, QStringLiteral("°"));
-    QSpinBox* roundness = number("compactRoundness", tr("Arrondi :"), 1, 100, QStringLiteral(" %"));
-    auto* control = new QComboBox;
-    control->setObjectName(QStringLiteral("compactSize"));
-    control->addItem(tr("Désactivé"), static_cast<int>(img::BrushControl::Off));
-    control->addItem(tr("Pression de la plume"), static_cast<int>(img::BrushControl::PenPressure));
-    control->addItem(tr("Molette du stylet"), static_cast<int>(img::BrushControl::StylusWheel));
-    auto* sizeControl = new QHBoxLayout;
-    auto* warning = new QLabel;
-    warning->setObjectName(QStringLiteral("compactPressureWarning"));
-    warning->setPixmap(icons::get(QStringLiteral("triangle-alert")).pixmap(16, 16));
-    warning->setToolTip(tr("Le contrôle par la pression de la plume nécessite une tablette sensible à la pression."));
-    warning->setAccessibleName(warning->toolTip());
-    sizeControl->addWidget(control, 1);
-    sizeControl->addWidget(warning);
-    rows->addRow(tr("Taille :"), sizeControl);
-    const auto showWarning = [control, warning] {
-        warning->setVisible(control->currentData().toInt() == int(img::BrushControl::PenPressure));
-    };
-    connect(control, &QComboBox::currentIndexChanged, warning, showWarning);
-    grid->addWidget(compact, 5, 0, 1, 2);
-    auto* menu = new QMenu(preset);
-    connect(library, &QMenu::aboutToShow, list, [this, list, library] {
-        library->clear();
-        BrushesPanel::fillLibraryMenu(*library, list, this);
-    });
-    connect(library, &QMenu::triggered, menu, &QMenu::close);
-    const auto edit = [this](auto change) {
-        return [this, change] {
-            if (syncing_) return;
-            change(tools_->activeBrush());
-            refresh();
-            emit changed();
-        };
-    };
-    connect(spacing, &QSpinBox::valueChanged, this, edit([spacing](img::BrushSettings& b) { b.spacing = static_cast<float>(spacing->value()) / 100; }));
-    connect(angle, &QSpinBox::valueChanged, this, edit([angle](img::BrushSettings& b) { b.angle = static_cast<float>(angle->value()); }));
-    connect(roundness, &QSpinBox::valueChanged, this, edit([roundness](img::BrushSettings& b) { b.roundness = static_cast<float>(roundness->value()) / 100; }));
-    connect(control, &QComboBox::currentIndexChanged, this, edit([control](img::BrushSettings& b) {
-        b.shapeDynamics.size.control = static_cast<img::BrushControl>(control->currentData().toInt());
-        if (b.shapeDynamics.size.control != img::BrushControl::Off) b.shapeDynamics.enabled = true;
-    }));
-    connect(menu, &QMenu::aboutToShow, list, [=, this] {
-        const Tool t = tools_->tool;
-        const bool small = t == Tool::Healing || t == Tool::QuickSelection || t == Tool::BackgroundEraser || t == Tool::ColorReplacement;
-        list->setVisible(!small && t != Tool::SelectionBrush);
-        gear->setVisible(!small && t != Tool::SelectionBrush);
-        compact->setVisible(small);
-        markBrushPreset(list, tools_->brushPreset());
-        const QScopedValueRollback<bool> hold(syncing_, true);
-        const img::BrushSettings& b = tools_->activeBrush();
-        spacing->setValue(static_cast<int>(std::lround(b.spacing * 100)));
-        angle->setValue(static_cast<int>(std::lround(b.angle)));
-        roundness->setMinimum(t == Tool::Healing ? 0 : 1);
-        roundness->setValue(static_cast<int>(std::lround(b.roundness * 100)));
-        const int at = b.shapeDynamics.enabled ? control->findData(static_cast<int>(b.shapeDynamics.size.control)) : 0;
-        control->setCurrentIndex(std::max(0, at));
-        showWarning();
-        popup->adjustSize();
-    });
-    connect(list, &QTreeWidget::itemClicked, this, [this, menu](QTreeWidgetItem* item) {
-        const QVariant index = item->data(0, Qt::UserRole);
-        if (!index.isValid()) return;
-        menu->close();
-        emit brushPresetChosen(index.toInt());
-    });
-    auto* action = new QWidgetAction(menu);
-    action->setDefaultWidget(popup);
-    menu->addAction(action);
-    preset->setMenu(menu);
-    // Entrée dans un champ valide et ferme le sélecteur (PhotoCraft b5f21008fa)
-    for (QSpinBox* box : popup->findChildren<QSpinBox*>())
-        connect(box->findChild<QLineEdit*>(), &QLineEdit::returnPressed, menu, &QMenu::close);
-    return preset;
-}
-
 
 void OptionsBar::selectPage(SelectPage& page, SelectKind kind)
 {

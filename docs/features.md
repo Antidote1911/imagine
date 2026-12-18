@@ -232,6 +232,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Stroke smoothing (Smoothing % with Pulled String Mode, Stroke Catch-Up, Catch-Up on Stroke End, Adjust for Zoom)
 - The brush size slider uses half its travel for sizes up to 100 px and reaches 5,000 px.
   The Healing Brush defaults to pen pressure for size and accepts roundness from 0 to 100%.
+- Open the brush picker from the options bar or right-click the image. Search for a brush or folder.
+  Click to try a brush, double-click or press Enter to keep it, or press Escape to restore the previous brush and settings.
 - Brushes panel with the General Brushes presets; Edit › Define Brush Preset turns the selection into a sampled tip
 - Use the Brushes panel or the options bar picker to import Photoshop brushes (`.abr`, versions 1, 2 and 6 through 10)
   or export the selection (version 6.2). The Load button in Preset Manager accepts the same files. Folders, tips and
