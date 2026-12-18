@@ -10,6 +10,7 @@
 #include "layercolors.h"
 #include "session.h"
 #include "smartlink.h"
+#include "textrender.h"
 
 #include "core/effects.h"
 
@@ -22,7 +23,6 @@
 #include <QListWidget>
 #include <QStackedWidget>
 #include <QCursor>
-#include <QFontDatabase>
 #include <QMouseEvent>
 #include <QMenu>
 #include <QSettings>
@@ -1372,9 +1372,7 @@ void LayersPanel::rebuild()
         item->setFlags((item->flags() | Qt::ItemIsEditable | Qt::ItemIsDragEnabled) & ~Qt::ItemIsDropEnabled);
         item->setData(kVisibleRole, l.visible);
         item->setData(kLockRole, l.locks);
-        bool missing = false;
-        if (l.text)
-            for (const img::CharRun& r : l.text->charRuns()) missing = missing || (!r.style.family.empty() && !QFontDatabase::hasFamily(QString::fromStdString(r.style.family)));
+        const bool missing = l.text && !missingTextFamilies(*l.text).isEmpty();
         item->setData(kMissingFontRole, missing);
         item->setData(kRolloverRole, rollover_ >= 0 && i == rollover_);
         if (missing) {

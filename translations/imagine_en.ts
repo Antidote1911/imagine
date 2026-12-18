@@ -8965,6 +8965,26 @@ or drop a file in the window.</translation>
         <translation>Warning</translation>
     </message>
     <message>
+        <source>Ce calque de texte utilise des polices qui ne sont pas installées.</source>
+        <translation>This type layer uses fonts that are not installed.</translation>
+    </message>
+    <message>
+        <source>Remplacer utilise la police par défaut pour modifier ce calque. Gérer ouvre la liste des polices manquantes de tout le document.</source>
+        <translation>Replace uses the default font so you can edit this layer. Manage lists missing fonts for the entire document.</translation>
+    </message>
+    <message>
+        <source>Remplacer</source>
+        <translation>Replace</translation>
+    </message>
+    <message>
+        <source>Gérer</source>
+        <translation>Manage</translation>
+    </message>
+    <message>
+        <source>Impossible de modifier le texte : le calque est verrouillé.</source>
+        <translation>Cannot edit the text: the layer is locked.</translation>
+    </message>
+    <message>
         <source>Diviser les couches</source>
         <translation>Split Channels</translation>
     </message>

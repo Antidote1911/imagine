@@ -12,6 +12,7 @@
 #include <QPainterPath>
 #include <QRectF>
 #include <QString>
+#include <QStringList>
 #include <QTextLayout>
 
 #include <array>
@@ -25,6 +26,8 @@ struct TextLayoutInfo;
 // Crénage montré entre le caractère start et le suivant, en millièmes de cadratin : celui choisi, sinon celui de la police
 int pairKerning(const TextLayoutInfo& info, const QString& s, int start);
 QString defaultFontFamily();
+QStringList missingTextFamilies(const img::TextContent& text); // sans doublons, dans l'ordre du texte
+void replaceTextFamily(img::CharStyle& style, const std::string& family);
 QFont textFont(const img::CharStyle& s, img::TextContent::AntiAlias antialias, bool vertical);
 // La police du style a-t-elle la fonction OpenType tag (« hkna », « jp78 »…) dans ses tables GSUB ou GPOS ?
 bool fontHasFeature(const img::CharStyle& s, const char* tag);

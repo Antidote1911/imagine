@@ -13,6 +13,7 @@
 #include <QStandardItemModel>
 #include <QFontComboBox>
 #include <QFontDatabase>
+#include <QFontInfo>
 #include <QGridLayout>
 #include <QContextMenuEvent>
 #include <QHBoxLayout>
@@ -495,7 +496,12 @@ void CharacterPanel::refresh()
     if (const QString shown = tools_->mixedText(img::CharPatch::Family) ? QString() : family; family_->currentText() != shown) family_->setEditText(shown);
     fillStyles();
     if (tools_->mixedText(img::CharPatch::FontStyle)) style_->setCurrentIndex(-1);
-    else if (!t.style.empty()) style_->setCurrentText(QString::fromStdString(t.style));
+    else {
+        // Sans style explicite, montrer la face réellement dessinée. La première de la liste peut être ExtraBold.
+        const QString name = t.style.empty() ? QFontInfo(QFont(family)).styleName() : QString::fromStdString(t.style);
+        const int at = style_->findText(name);
+        style_->setCurrentIndex(at >= 0 ? at : std::max(0, style_->findText(QStringLiteral("Regular"))));
+    }
     size_->setEditText(sizeText());
     leading_->setEditText(leadingText());
     kerning_->setEditText(kerningText());

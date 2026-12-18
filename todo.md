@@ -320,7 +320,9 @@ Fait :
       n'est pas gardé ; avec la correction, l'image ne bute plus contre les bords en défilant (comme la rotation)
 - [ ] Panneau Glyphes : caractères codés seulement (les variantes OpenType d'un caractère sont proposées sous la
       sélection pendant la saisie)
-- [ ] Polices manquantes : le texte s'affiche avec la police de repli de Qt tant qu'elle n'est pas remplacée
+- [ ] Polices manquantes : Qt fournit la police de repli. Imagine détecte les familles absentes. Une variante
+      manquante d'une famille installée peut lui échapper, car le style du texte importé ne conserve pas le nom
+      PostScript exact de la police du PSD (#10142).
 - [ ] Texte déformé : les styles sont les approximations de PhotoCraft (pas les formules d'Adobe) ; pendant la
       saisie, le point d'insertion et la sélection suivent le texte droit, pas le texte déformé
 - [ ] OpenType : menu actif même si la police n'a pas la fonction (Photoshop la grise)
@@ -2454,9 +2456,14 @@ de pixels et Aperçu de la forme gardés sans ligne de menu). Reste à porter, p
 - [x] Corps dans Caractère et dans la barre d'options (#17865, #12053). Une saisie incorrecte rétablit la valeur précédente
       sans modifier l'historique. Hors de 0,01 à 1 296 pt, la borne la plus proche est retenue. Une seule alerte par saisie.
 - [x] Échap dans la famille de polices (#19861) ferme la liste, restaure le choix validé et libère les raccourcis.
-- [ ] Texte : alerte de police manquante au clic (#21057) ; OpenType selon la langue (#18314) ;
-      orthographe pendant la saisie (#24352) ; aperçu de police au survol (#23441) ; listes à puces et numérotées (#17396) ;
-      largeurs fractionnelles (#5608) ; clic dans un texte PSD importé (#24476)
+- [x] Clic sur un texte dont une police manque (#21057). Annuler par défaut laisse la sélection intacte.
+      Remplacer change les seules plages concernées du calque et la saisie se valide ou s'annule avec elles.
+      Gérer ouvre la boîte des polices manquantes du document. Sans style explicite, Caractère affiche celui
+      que Qt utilise pour le rendu.
+- [x] Clic sur un texte PSD ou PSB importé (#24476). Si les pixels d'origine sont décalés de plus d'une demi-hauteur
+      de ligne, ils guident le clic et la zone de composition vide est ignorée. Sinon, les espaces entre lettres restent actifs.
+- [ ] Texte : OpenType selon la langue (#18314) ; orthographe pendant la saisie (#24352) ; aperçu de police au survol
+      (#23441) ; listes à puces et numérotées (#17396) ; largeurs fractionnelles (#5608).
 - [ ] Interface : bouton Mode masque, bulle et double-clic (#14012) ; Format des
       pixels (#25194) ; barre d'outils sur plusieurs colonnes (#13426) ; Ctrl + clic sur un menu (#14333) ; catégories des
       raccourcis (#14315) ; Enregistrer pendant une transformation (#22850) ; bouton Notes (#25133) ; « Click image to choose new

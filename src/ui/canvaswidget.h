@@ -359,6 +359,7 @@ signals:
     void standardScreenRequested(); // Échap sans rien en cours, en plein écran
     void freeTransformRequested(); // poignée des Options de transf. de l'outil Déplacement
     void paragraphSizeRequested(QRectF box, bool centred); // Alt + glisser d'un cadre de texte : sa taille dans une boîte
+    void editMissingFontsRequested(int layer, QPointF docPos, const QStringList& missing); // clic de l’outil Texte
     void editTextRequested(int layer, QPointF docPos); // double-clic sur un texte avec l'outil Déplacement
     void contextMenuRequested(QPointF docPos, QPoint globalPos); // clic droit dans la vue
     void guideSelectionChanged();

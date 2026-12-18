@@ -4755,8 +4755,8 @@ QStringList MainWindow::missingFonts(const Session* s)
     if (!s) return out;
     for (const img::Layer& l : s->doc().layers()) {
         if (!l.text) continue;
-        for (const img::CharRun& r : l.text->charRuns())
-            if (const QString f = QString::fromStdString(r.style.family); !f.isEmpty() && !QFontDatabase::hasFamily(f) && !out.contains(f)) out << f;
+        for (const QString& family : missingTextFamilies(*l.text))
+            if (!out.contains(family)) out << family;
     }
     return out;
 }
@@ -4799,10 +4799,7 @@ void MainWindow::replaceFonts(const std::function<std::optional<std::string>(con
         img::TextContent t = *l.text;
         t.restyle([&pick](img::CharStyle& c) {
             const std::optional<std::string> to = pick(c);
-            if (!to) return;
-            c.family = *to;
-            // Le style Regular de la nouvelle police (PhotoCraft) ; sans lui, celui que Qt lui donne
-            c.style = QFontDatabase::styles(QString::fromStdString(c.family)).contains(QStringLiteral("Regular")) ? "Regular" : "";
+            if (to) replaceTextFamily(c, *to);
         });
         if (t == *l.text) continue;
         s->setLayerText(i, t);
@@ -5266,6 +5263,40 @@ CanvasWidget* MainWindow::addCanvas(Session* session, const CanvasWidget* after)
     });
     connect(canvas, &CanvasWidget::standardScreenRequested, this, [this] { setScreenMode(0); });
     connect(canvas, &CanvasWidget::freeTransformRequested, this, [this] { startTransform(int(CanvasWidget::TransformMode::Free)); });
+    connect(canvas, &CanvasWidget::editMissingFontsRequested, this, [this, canvas](int layer, QPointF at, const QStringList& missing) {
+        if (canvas != currentCanvas()) return;
+        Session* s = canvas->session();
+        const auto text = s->doc().layer(layer).text;
+        const uint64_t uid = s->doc().layer(layer).uid;
+        QMessageBox box(QMessageBox::Warning, QStringLiteral("Imagine"), {}, QMessageBox::Cancel, this);
+        box.setObjectName(QStringLiteral("missingFontEdit"));
+        box.setTextFormat(Qt::PlainText);
+        box.setText(tr("Ce calque de texte utilise des polices qui ne sont pas installées.") + QStringLiteral("\n\n") + missing.join(QLatin1Char('\n')));
+        box.setInformativeText(tr("Remplacer utilise la police par défaut pour modifier ce calque. Gérer ouvre la liste des polices manquantes de tout le document."));
+        auto* replace = box.addButton(tr("Remplacer"), QMessageBox::AcceptRole);
+        auto* manage = box.addButton(tr("Gérer"), QMessageBox::ActionRole);
+        box.setDefaultButton(QMessageBox::Cancel);
+        box.setEscapeButton(QMessageBox::Cancel);
+        box.exec();
+        if (canvas != currentCanvas() || s != currentSession()) return;
+        if (box.clickedButton() == manage) return commands_[QStringLiteral("type.resolveMissingFonts")]->trigger();
+        if (box.clickedButton() != replace || canvas->isEditingText() || layer >= s->doc().layerCount()) return;
+        const img::Layer& target = s->doc().layer(layer);
+        if (target.uid != uid || target.text != text) return;
+        s->setActiveLayer(layer);
+        if (s->doc().layer(layer).allLocks() & img::LockAll) {
+            emit canvas->message(tr("Impossible de modifier le texte : le calque est verrouillé."));
+            return;
+        }
+        // Le remplacement fait partie de la saisie : une seule validation ou une seule annulation pour les deux.
+        const std::string fallback = defaultFontFamily().toStdString();
+        img::TextContent changed = *text;
+        changed.restyle([&](img::CharStyle& c) {
+            if (missing.contains(QString::fromStdString(c.family))) replaceTextFamily(c, fallback);
+        });
+        s->setLayerText(layer, changed);
+        canvas->editTextLayer(layer, at);
+    });
     connect(canvas, &CanvasWidget::editTextRequested, this, [this, canvas](int layer, QPointF at) {
         const img::Document& d = canvas->session()->doc();
         if (layer < 0 || layer >= d.layerCount() || !d.layer(layer).text) return;
