@@ -2,6 +2,7 @@
 // d'affichage, géométrie.
 #include "core/adjustnative.h"
 #include "core/matchfont.h"
+#include "core/variables.h"
 #include "core/blendnative.h"
 #include "core/colormanage.h"
 #include "core/movepixels.h"
@@ -9106,6 +9107,211 @@ static bool near(float a, float b, float tol = 2e-5f) { return std::abs(a - b) <
 // Image › Recouvrement : cyan à gauche, magenta à droite ; au bord, chaque encre passe sous l'autre de width pixels,
 // le papier et l'alpha ne bougent pas (le test de PhotoCraft)
 // Edition › Remplissage d'après le contenu… (cas des tests de PhotoCraft, crates/algo/src/content_aware/tests.rs)
+static void testVariables()
+{
+    using namespace img;
+    // Découpe CSV (cas de PhotoCraft)
+    using V = std::vector<std::string>;
+    CHECK(splitCsv(R"(" Title ", Badge ," Sp ")", ',') == (V{" Title ", "Badge", " Sp "}));
+    CHECK(splitCsv("\t a \t,b", ',') == (V{"\t a \t", "b"}));
+    CHECK(splitCsv(R"(Title, "Hello, world" , "Badge" )", ',') == (V{"Title", "Hello, world", "Badge"}));
+    CHECK(splitCsv(R"(  " a "  ,  "b")", ',') == (V{" a ", "b"}));
+    CHECK(splitCsv(R"("Hello" world)", ',') == (V{"Hello world"}));
+    CHECK(splitCsv(R"(Joe "JJ" Smith, x)", ',') == (V{"Joe JJ Smith", "x"}));
+    CHECK(splitCsv(R"("a" "b"  ,c)", ',') == (V{"a b", "c"}));
+    CHECK(splitCsv(R"("Hello" true)", ' ') == (V{"Hello", "true"}));
+    CHECK(splitCsv(R"("a ""q"" b",c)", ',') == (V{"a \"q\" b", "c"}));
+
+    // Codages
+    {
+        std::string t, e;
+        CHECK(decodeDataSets({0xEF, 0xBB, 0xBF, 'a', 0xC3, 0xA9}, DataEncoding::Automatic, t, e) && t == "a\xC3\xA9");
+        CHECK(decodeDataSets({'a', 0xE9}, DataEncoding::Automatic, t, e) && t == "a\xC3\xA9"); // Latin 1
+        CHECK(decodeDataSets({0xFF, 0xFE, 'a', 0, 0xE9, 0}, DataEncoding::Automatic, t, e) && t == "a\xC3\xA9");
+        CHECK(decodeDataSets({0x8E}, DataEncoding::MacRoman, t, e) && t == "\xC3\xA9");
+        CHECK(!decodeDataSets({'a', 0xE9}, DataEncoding::Utf8, t, e) && !e.empty());
+        CHECK(!decodeDataSets({'a'}, DataEncoding::Utf16, t, e));
+        CHECK(!decodeDataSets({'a'}, DataEncoding::Cjk, t, e));
+    }
+
+    // Importation
+    Variables vars;
+    vars.defs = {{"Title", 1, VarKind::Text}, {"Badge", 2, VarKind::Visibility}, {"Photo", 3, VarKind::Pixels}};
+    std::vector<DataSet> sets;
+    DataImportProblem pb{};
+    using K = DataImportProblem::Kind;
+    CHECK(readDataSets(vars, "Title,Badge,Photo\nAlpha,true,a.png\r\n\"B, c\",FALSE,b.png\n\n", {}, sets, pb));
+    CHECK(sets.size() == 2 && sets[0].name == "Ensemble de données 1" && sets[1].name == "Ensemble de données 2");
+    CHECK(sets[0].get("Title")->text == "Alpha" && sets[0].get("Badge")->visible && sets[0].get("Photo")->text == "a.png");
+    CHECK(sets[1].get("Title")->text == "B, c" && !sets[1].get("Badge")->visible);
+    // Tabulations ; colonne des noms « DataSet » ; noms d'après la première colonne
+    CHECK(readDataSets(vars, "DataSet\tTitle\tBadge\tPhoto\nUn\tA\ttrue\tp\nDeux\tB\tfalse\tq\n", {true, true, 0}, sets, pb));
+    CHECK(sets.size() == 2 && sets[0].name == "Un" && sets[1].name == "Deux" && sets[0].get("Title")->text == "A");
+    CHECK(readDataSets(vars, "DataSet\tTitle\tBadge\tPhoto\nUn\tA\ttrue\tp\n", {}, sets, pb) && sets[0].name == "Ensemble de données 1");
+    // Ajout : la numérotation continue, un nom déjà pris revient à « Ensemble de données N »
+    vars.dataSets = {{"Un", {}}, {"Deux", {}}};
+    CHECK(readDataSets(vars, "DataSet,Title,Badge,Photo\nUn,A,true,p\nTrois,B,true,q\n", {false, true, 0}, sets, pb));
+    CHECK(sets.size() == 2 && sets[0].name == "Ensemble de données 3" && sets[1].name == "Trois");
+    vars.dataSets.clear();
+    // Refus
+    CHECK(!readDataSets(vars, " \n\n", {}, sets, pb) && pb.kind == K::EmptyFile);
+    CHECK(!readDataSets(vars, "Title,Badge\nA,true\n", {}, sets, pb) && pb.kind == K::TooFewNames);
+    CHECK(!readDataSets(vars, "Title,Badge,Photo,X\n", {}, sets, pb) && pb.kind == K::TooManyNames);
+    CHECK(!readDataSets(vars, "Title,Badge,title\n", {}, sets, pb) && pb.kind == K::UnknownName && pb.name == "title");
+    CHECK(!readDataSets(vars, "Title,Badge,Badge\n", {}, sets, pb) && pb.kind == K::DuplicateName && pb.name == "Badge");
+    CHECK(!readDataSets(vars, "Title,Badge,Photo\nA,true,p\nB,,q\n", {}, sets, pb) && pb.kind == K::MissingValue && pb.set == 2);
+    CHECK(!readDataSets(vars, "Title,Badge,Photo\nA,true,p,x\n", {}, sets, pb) && pb.kind == K::ExtraValues && pb.set == 1);
+    CHECK(!readDataSets(vars, "Title,Badge,Photo\nA,true\n", {}, sets, pb) && pb.kind == K::MissingValue);
+    CHECK(!readDataSets(vars, "Title,Badge,Photo\n,\n", {}, sets, pb) && pb.kind == K::MissingValue); // ligne de valeurs vides
+
+    // Noms des fichiers exportés (cas de PhotoCraft)
+    {
+        const auto exported = [](std::vector<std::string> names, std::string pattern, bool unix = false) {
+            Variables v;
+            for (auto& n : names) v.dataSets.push_back({n, {}});
+            std::vector<std::string> out;
+            std::pair<std::string, std::string> clash;
+            if (!dataSetFileNames(v, "trail-map.psd", {pattern, false, unix}, out, clash)) return std::vector<std::string>{"!" + clash.first + "|" + clash.second};
+            return out;
+        };
+        CHECK(exported({"Route 1", "Route 2"}, "{document}_{name}") == (V{"trail-map_Route 1.psd", "trail-map_Route 2.psd"}));
+        CHECK(exported({R"(Mid/Year:Sale*?"<>|x\y)"}, "{name}") == (V{R"(Mid_Year-Sale--'()_x_y.psd)"}));
+        CHECK(exported({"Lake"}, R"(v:2*?"<>|-{name})") == (V{R"(v-2--'()_-Lake.psd)"}));
+        CHECK(exported({"Ash", "Birch"}, "row-{index}") == (V{"row-001.psd", "row-002.psd"}));
+        CHECK(exported({"../up", "nul"}, "{name}") == (V{".._up.psd", "nul_.psd"}));
+        CHECK(exported({"..."}, "{name}") == (V{"_.psd"}));
+        CHECK(exported({"{number}", "1"}, "{name}") == (V{"{number}.psd", "1.psd"}));
+        CHECK(exported({"A b", "C"}, "{name}", true) == (V{"A-b.psd", "C.psd"}));
+        std::vector<std::string> eleven;
+        for (int i = 0; i < 11; ++i) eleven.push_back("s" + std::to_string(i));
+        CHECK(exported(eleven, "{paddedNumber}")[0] == "01.psd" && exported(eleven, "{number}")[1] == "2.psd");
+        CHECK(exported({"A", "a"}, "{name}") == (V{"!A|a"})); // même fichier, sans tenir compte de la casse
+        CHECK(exported({"x"}, "{document}/{name}")[0] == "trail-map/x.psd");
+        Variables v;
+        v.dataSets = {{"x", {}}};
+        std::vector<std::string> out;
+        std::pair<std::string, std::string> clash;
+        CHECK(dataSetFileNames(v, "d.psd", {"{name}", true, false}, out, clash) && out[0] == "x.PSD");
+    }
+
+    // Application : visibilité, texte (style du premier caractère), pixels
+    Document doc(100, 80);
+    const int bg = doc.addLayer("Fond");
+    doc.layer(bg).pixels.fillRect({0, 0, 100, 80}, {255, 255, 255, 255});
+    const int px = doc.addLayer("Photo");
+    doc.layer(px).pixels.fillRect({20, 10, 40, 20}, {255, 0, 0, 255}); // cadre 20,10 40×20
+    const int tx = doc.addLayer("Titre");
+    {
+        TextContent t;
+        t.text = "Ancien";
+        t.size = 20;
+        CharRun r;
+        r.start = 2;
+        r.style = t;
+        r.style.size = 40;
+        t.runs = {r};
+        doc.layer(tx).text = std::make_shared<const TextContent>(t);
+    }
+    Variables v;
+    v.defs = {{"Titre", doc.layer(tx).uid, VarKind::Text}, {"Vu", doc.layer(px).uid, VarKind::Visibility}, {"Img", doc.layer(px).uid, VarKind::Pixels, PixelMethod::Fit, 4, false}};
+    // Image de remplacement 10 × 10 bleue
+    auto blue = std::make_shared<Document>(10, 10);
+    blue->layer(blue->addLayer("b")).pixels.fillRect({0, 0, 10, 10}, {0, 0, 255, 255});
+    int loads = 0;
+    const ImageLoader load = [&](const std::string& path) {
+        ++loads;
+        LoadedImage got;
+        if (path == "bleu.png") got.doc = blue;
+        else got.missing = path != "abime.png";
+        return got;
+    };
+    DataSet set{"Un", {{"Titre", VarKind::Text, true, "Nouveau"}, {"Vu", VarKind::Visibility, false, {}}, {"Img", VarKind::Pixels, true, "bleu.png"}}};
+    std::vector<int> changed;
+    std::string bad;
+    {
+        Document d = doc;
+        CHECK(applyDataSet(d, v, set, load, changed, bad) == ApplyResult::Applied);
+        CHECK(d.layer(tx).text->text == "Nouveau" && d.layer(tx).text->runs.empty() && d.layer(tx).text->size == 20);
+        CHECK(changed == std::vector<int>{tx});
+        CHECK(!d.layer(px).visible);
+        // Adapter, centré : 20 × 20 au milieu du cadre 40 × 20
+        CHECK(contentBounds(d.layer(px)) == (Rect{30, 10, 20, 20}));
+        CHECK(d.layer(px).pixelAt(40, 20) == (Rgba8{0, 0, 255, 255}));
+    }
+    // Remplir, en haut à gauche, écrêté au cadre
+    {
+        Variables w = v;
+        w.defs[2].method = PixelMethod::Fill;
+        w.defs[2].align = 0;
+        w.defs[2].clip = true;
+        Document d = doc;
+        CHECK(applyDataSet(d, w, set, load, changed, bad) == ApplyResult::Applied);
+        CHECK(contentBounds(d.layer(px)) == (Rect{20, 10, 40, 20}));
+        w.defs[2].clip = false;
+        d = doc;
+        CHECK(applyDataSet(d, w, set, load, changed, bad) == ApplyResult::Applied);
+        CHECK(contentBounds(d.layer(px)) == (Rect{20, 10, 40, 40}));
+        // Conformer : étiré au cadre ; Tel quel, en bas à droite
+        w.defs[2].method = PixelMethod::Conform;
+        d = doc;
+        CHECK(applyDataSet(d, w, set, load, changed, bad) == ApplyResult::Applied && contentBounds(d.layer(px)) == (Rect{20, 10, 40, 20}));
+        w.defs[2].method = PixelMethod::AsIs;
+        w.defs[2].align = 8;
+        d = doc;
+        CHECK(applyDataSet(d, w, set, load, changed, bad) == ApplyResult::Applied && contentBounds(d.layer(px)) == (Rect{50, 20, 10, 10}));
+    }
+    // Un fichier qui manque, ou abîmé, ou un texte verrouillé : rien n'est appliqué
+    {
+        Document d = doc;
+        DataSet miss = set;
+        miss.values[2].text = "absent.png";
+        CHECK(applyDataSet(d, v, miss, load, changed, bad) == ApplyResult::MissingFile && bad == "absent.png");
+        CHECK(d.layer(tx).text->text == "Ancien" && d.layer(px).visible);
+        miss.values[2].text = "abime.png";
+        CHECK(applyDataSet(d, v, miss, load, changed, bad) == ApplyResult::BadFile);
+        d.layer(tx).locks = LockAll;
+        CHECK(applyDataSet(d, v, set, load, changed, bad) == ApplyResult::LockedText);
+        CHECK(d.layer(px).visible && d.layer(tx).text->text == "Ancien");
+        // Verrouillé, sans texte dans l'ensemble : la visibilité s'applique
+        DataSet vis{"V", {{"Vu", VarKind::Visibility, false, {}}}};
+        CHECK(applyDataSet(d, v, vis, load, changed, bad) == ApplyResult::Applied && !d.layer(px).visible);
+        // Une valeur d'un autre type que sa variable est ignorée
+        DataSet odd{"O", {{"Vu", VarKind::Text, true, "x"}}};
+        d.layer(px).visible = true;
+        CHECK(applyDataSet(d, v, odd, load, changed, bad) == ApplyResult::Applied && d.layer(px).visible);
+    }
+    // Enregistré dans le fichier : les calques par leur rang
+    {
+        Document d = doc;
+        d.variables = v;
+        d.variables.dataSets = {set};
+        d.variables.active = 0;
+        const std::vector<uint8_t> bytes = encodeDocument(d);
+        Document back;
+        std::string error;
+        CHECK(decodeDocument(bytes.data(), bytes.size(), back, error));
+        CHECK(back.variables.defs.size() == 3 && back.variables.dataSets == d.variables.dataSets && back.variables.active == 0);
+        CHECK(back.variables.defs[0].layer == back.layer(tx).uid && back.variables.defs[2].layer == back.layer(px).uid);
+        CHECK(back.variables.defs[2].kind == VarKind::Pixels && back.variables.defs[2].align == 4);
+        // La variable d'un calque supprimé n'est pas écrite
+        d.removeLayer(tx);
+        const std::vector<uint8_t> less = encodeDocument(d);
+        CHECK(decodeDocument(less.data(), less.size(), back, error) && back.variables.defs.size() == 2);
+    }
+    // Dans l'historique
+    {
+        Document d = doc;
+        History h;
+        h.reset(d, "Ouvrir");
+        d.variables = v;
+        h.push(d, "Importer");
+        h.undo(d);
+        CHECK(d.variables.empty());
+        h.redo(d);
+        CHECK(d.variables == v);
+    }
+}
+
 static void testMatchFont()
 {
     using namespace img::matchfont;
@@ -15621,6 +15827,7 @@ int main()
     testTrap();
     testContentAwareFillWorkspace();
     testMatchFont();
+    testVariables();
     testExactFilterModes();
     testExactRetouch();
     testExactClipMatteSeams();

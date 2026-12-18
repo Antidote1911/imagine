@@ -539,6 +539,20 @@ public:
     // replace : les marqueurs déjà posés sont retirés dans le même état
     int placeScaleMarker(const img::Rect& bar, img::Rgba8 color, const std::optional<img::TextContent>& label, bool replace = false);
     std::vector<int> scaleMarkers() const; // les groupes des marqueurs d'échelle posés
+    // Image › Variables : les définitions et les ensembles de données, gardés dans l'état courant de l'historique (sans
+    // nouvel état, comme dans PhotoCraft)
+    void setVariables(const img::Variables& v);
+    // Image › Appliquer l'ensemble de données : un état « Appliquer l'ensemble de données ». Un texte de calque verrouillé
+    // ou une image de remplacement introuvable n'appliquent rien, mais l'essai reste un état (PhotoCraft) ; error :
+    // l'alerte. Faux si rien n'est appliqué.
+    bool applyDataSet(int index, const img::ImageLoader& load, QString& error);
+    // Aperçu de la boîte Appliquer l'ensemble de données : le document tel que l'ensemble le laisserait, sans état
+    // d'historique ; endDataSetPreview le remet comme avant
+    bool previewDataSet(int index, const img::ImageLoader& load, QString& error);
+    void endDataSetPreview();
+    // Fichier › Importer › Ensembles de données variables : un état « Importer les ensembles de données » (ajouter
+    // aucun ensemble ne change rien)
+    bool importDataSets(std::vector<img::DataSet> sets, bool replace);
     void setLayerText(int i, const img::TextContent& t);
     // Première validation : le nom provisoire « Calque N » laisse la place à celui du texte
     void nameText(int i, const QString& provisional);
@@ -909,7 +923,9 @@ private:
         img::TileBuffer pixels; // le calque (ou le masque) avant l'aperçu
         img::Rect shown;        // zone modifiée par le dernier aperçu
     };
-    std::optional<img::Document> flatSaved_; // document d'avant l'aplatissement de Virage HDR
+    std::optional<img::Document> flatSaved_;
+    bool dataSetPreview_ = false; // Appliquer l'ensemble de données : l'aperçu est montré
+    img::ApplyResult applyDataSetNow(int index, const img::ImageLoader& load, QString& error); // document d'avant l'aplatissement de Virage HDR
     std::optional<Preview> preview_;
     // Aperçu d'un filtre dynamique : l'objet d'avant
     struct SmartPreview {

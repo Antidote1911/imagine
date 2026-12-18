@@ -788,6 +788,41 @@ std::vector<uint8_t> encodeDocument(const Document& doc)
         if (doc.comps.lastState) comp(*doc.comps.lastState);
         w.endChunk(c);
     }
+    // Variables et ensembles de données (une ancienne version ignore le bloc) : les calques par leur rang dans le
+    // fichier ; la variable d'un calque supprimé depuis n'est pas écrite
+    if (!doc.variables.empty()) {
+        c = w.beginChunk("VARS");
+        const auto str = [&](const std::string& t) {
+            w.u32(static_cast<uint32_t>(t.size()));
+            w.bytes(t.data(), t.size());
+        };
+        std::vector<std::pair<const VariableDef*, int>> defs;
+        for (const VariableDef& d : doc.variables.defs)
+            for (int i = 0; i < doc.layerCount(); ++i)
+                if (doc.layer(i).uid == d.layer) defs.emplace_back(&d, i);
+        w.u32(static_cast<uint32_t>(defs.size()));
+        for (const auto& [d, rank] : defs) {
+            str(d->name);
+            w.u32(static_cast<uint32_t>(rank));
+            w.u8(static_cast<uint8_t>(d->kind));
+            w.u8(static_cast<uint8_t>(d->method));
+            w.u8(d->align);
+            w.u8(d->clip ? 1 : 0);
+        }
+        w.u32(static_cast<uint32_t>(doc.variables.dataSets.size()));
+        for (const DataSet& set : doc.variables.dataSets) {
+            str(set.name);
+            w.u32(static_cast<uint32_t>(set.values.size()));
+            for (const DataValue& v : set.values) {
+                str(v.variable);
+                w.u8(static_cast<uint8_t>(v.kind));
+                w.u8(v.visible ? 1 : 0);
+                str(v.text);
+            }
+        }
+        w.u32(static_cast<uint32_t>(doc.variables.active + 1));
+        w.endChunk(c);
+    }
     // Styles de caractères et de paragraphes (une ancienne version ignore le bloc)
     if (!doc.textStyles.empty()) {
         c = w.beginChunk("TSTY");
@@ -935,6 +970,7 @@ bool decodeDocument(const uint8_t* data, size_t size, Document& doc, std::string
     std::vector<Guide> guides;
     LayerComps comps;
     TextStyles textStyles;
+    Variables variables;
     std::vector<AlphaChannel> channels;
     GlobalLight light;
     double resolution = 72.0;
@@ -1360,6 +1396,42 @@ bool decodeDocument(const uint8_t* data, size_t size, Document& doc, std::string
             }
             if (!c.ok()) return fail(img::translate("core", "Le fichier est endommagé (couche illisible)."));
             channels.push_back(std::move(ch));
+        } else if (is("VARS")) {
+            // Les calques sont désignés par leur rang : relus quand tous les calques le sont (à la fin)
+            const auto str = [&](std::string& t) {
+                const uint32_t n = c.u32();
+                const uint8_t* b = c.ok() && n <= c.left() ? c.take(n) : nullptr;
+                if (b) t.assign(reinterpret_cast<const char*>(b), n);
+            };
+            Variables v;
+            const uint32_t nd = c.u32();
+            for (uint32_t k = 0; k < nd && c.ok() && k < 100000; ++k) {
+                VariableDef d;
+                str(d.name);
+                d.layer = c.u32();
+                d.kind = static_cast<VarKind>(std::min<uint8_t>(c.u8(), 2));
+                d.method = static_cast<PixelMethod>(std::min<uint8_t>(c.u8(), 3));
+                d.align = std::min<uint8_t>(c.u8(), 8);
+                d.clip = c.u8() != 0;
+                v.defs.push_back(std::move(d));
+            }
+            const uint32_t ns = c.u32();
+            for (uint32_t k = 0; k < ns && c.ok() && k < 100000; ++k) {
+                DataSet set;
+                str(set.name);
+                const uint32_t nv = c.u32();
+                for (uint32_t j = 0; j < nv && c.ok() && j < 100000; ++j) {
+                    DataValue dv;
+                    str(dv.variable);
+                    dv.kind = static_cast<VarKind>(std::min<uint8_t>(c.u8(), 2));
+                    dv.visible = c.u8() != 0;
+                    str(dv.text);
+                    set.values.push_back(std::move(dv));
+                }
+                v.dataSets.push_back(std::move(set));
+            }
+            v.active = static_cast<int>(c.u32()) - 1;
+            if (c.ok()) variables = std::move(v); // un bloc illisible est ignoré
         } else if (is("TSTY")) {
             const auto styles = decodeTextStyles(c.take(c.left()), static_cast<size_t>(len));
             if (!styles) return fail(img::translate("core", "Le fichier est endommagé (styles de texte illisibles)."));
@@ -1549,6 +1621,11 @@ bool decodeDocument(const uint8_t* data, size_t size, Document& doc, std::string
         for (CompLayerState& st : k->states) st.layer = doc.layer(static_cast<int>(st.layer)).uid;
     }
     doc.comps = std::move(comps);
+    // Variables : les rangs des calques deviennent leurs uid ; un rang hors des calques est oublié
+    std::erase_if(variables.defs, [&](const VariableDef& d) { return d.layer >= static_cast<uint64_t>(doc.layerCount()); });
+    for (VariableDef& d : variables.defs) d.layer = doc.layer(static_cast<int>(d.layer)).uid;
+    if (variables.active < -1 || variables.active >= static_cast<int>(variables.dataSets.size())) variables.active = -1;
+    doc.variables = std::move(variables);
     doc.textStyles = std::move(textStyles);
     doc.channels = std::move(channels);
     doc.light = light;

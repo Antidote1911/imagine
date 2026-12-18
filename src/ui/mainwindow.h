@@ -317,7 +317,14 @@ private:
     bool save(CanvasWidget* canvas);
     bool saveAs(CanvasWidget* canvas);
     bool saveACopy(CanvasWidget* canvas);
-    bool readDocument(const QString& path, img::Document& doc, const QString& format = {}, QString* failure = nullptr); // format : celui d'Ouvrir sous, sinon d'après le fichier
+// Image › Variables et ensembles de données (variablesdialogs.h)
+    img::ImageLoader dataSetLoader(Session* s); // les images de remplacement, relatives au dossier du document
+    bool applyDataSet(Session* s, int index);     // l'alerte d'un refus
+    void variablesDialog(bool dataSets);
+    void applyDataSetDialog();
+    void importDataSets();
+    void exportDataSets();
+        bool readDocument(const QString& path, img::Document& doc, const QString& format = {}, QString* failure = nullptr); // format : celui d'Ouvrir sous, sinon d'après le fichier
     std::optional<bool> readPdf(const QString& path, img::Document& doc, const QString& format, QString* failure);
     void revert();
     void closeOthers();

@@ -4,6 +4,7 @@
 #include "selectmaskdialog.h"
 #include "contentawarefilldialog.h"
 #include "matchfontdialog.h"
+#include "variablesdialogs.h"
 #include "wasmbuilder.h"
 #include "theme.h"
 #include "colordialogs.h"
@@ -10175,6 +10176,253 @@ private slots:
     }
 
     // Edition › Remplissage d'après le contenu… : l'espace de travail de PhotoCraft
+    void variablesAndDataSets()
+    {
+        for (const char* k : {"importPath", "importEncoding", "firstColumn", "replace", "exportFolder", "exportNaming", "exportUpper", "exportWindows", "exportMac", "exportUnix"})
+            QSettings().remove(QStringLiteral("dataSets/") + QLatin1String(k));
+        const auto whenDialog = [](const QString& title, std::function<void(QDialog*)> act) {
+            auto* timer = new QTimer;
+            QObject::connect(timer, &QTimer::timeout, [timer, title, act] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                if (!dlg || dlg->windowTitle() != title) return;
+                timer->stop();
+                timer->deleteLater();
+                act(dlg);
+            });
+            timer->start(10);
+        };
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        // Une image de remplacement 10 × 10 bleue
+        const QString bluePath = dir.filePath(QStringLiteral("bleu.png"));
+        {
+            QImage blue(10, 10, QImage::Format_ARGB32);
+            blue.fill(Qt::blue);
+            QVERIFY(blue.save(bluePath));
+        }
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(200, 120, true);
+        Session* s = canvas->session();
+        s->addLayer();
+        const int photo = s->doc().active();
+        s->doc().layer(photo).name = "Photo";
+        s->doc().layer(photo).pixels.fillRect({20 - s->doc().layer(photo).x, 10 - s->doc().layer(photo).y, 40, 20}, {255, 0, 0, 255});
+        s->commit(QStringLiteral("Peinture"));
+        img::TextContent t;
+        t.text = "Ancien";
+        t.size = 20;
+        t.m = {1, 0, 0, 1, 20, 100};
+        const int title = s->newTextLayer(t);
+        s->commitText(QStringLiteral("Texte"));
+        const uint64_t photoUid = s->doc().layer(photo).uid, titleUid = s->doc().layer(title).uid;
+        const auto layerOf = [&](uint64_t uid) -> img::Layer& {
+            for (int i = 0; i < s->doc().layerCount(); ++i)
+                if (s->doc().layer(i).uid == uid) return s->doc().layer(i);
+            return s->doc().layer(0);
+        };
+        QAction* define = w.command(QStringLiteral("image.variables.define"));
+        QAction* sets = w.command(QStringLiteral("image.variables.dataSets"));
+        QAction* apply = w.command(QStringLiteral("image.applyDataSet"));
+        QAction* import = w.command(QStringLiteral("file.import.variableDataSets"));
+        QAction* exportCmd = w.command(QStringLiteral("file.export.dataSetsAsFiles"));
+        QTRY_VERIFY(define->isEnabled() && sets->isEnabled());
+        QVERIFY(!apply->isEnabled() && !import->isEnabled() && !exportCmd->isEnabled());
+        const int states = s->history().count();
+
+        // Définir : le texte du calque Titre, la visibilité et les pixels du calque Photo
+        bool seen = false;
+        whenDialog(QStringLiteral("Variables"), [&](QDialog* box) {
+            auto* d = static_cast<VariablesDialog*>(box);
+            seen = true;
+            QCOMPARE(d->page(), VariablesDialog::Page::Define);
+            d->selectLayer(title);
+            QVERIFY(d->findChild<QCheckBox*>(QStringLiteral("variablesText"))->isVisibleTo(d));
+            QVERIFY(!d->findChild<QCheckBox*>(QStringLiteral("variablesPixels"))->isVisibleTo(d));
+            d->setKind(img::VarKind::Text, true);
+            QCOMPARE(d->state().defs.size(), size_t(1));
+            QCOMPARE(d->state().defs[0].name, std::string("var1"));
+            d->setName(img::VarKind::Text, QStringLiteral("Titre"));
+            d->selectLayer(photo);
+            QVERIFY(!d->findChild<QCheckBox*>(QStringLiteral("variablesText"))->isVisibleTo(d));
+            d->setKind(img::VarKind::Visibility, true);
+            d->setName(img::VarKind::Visibility, QStringLiteral("Titre"));
+            QVERIFY(!d->problem().isEmpty()); // nom déjà pris
+            QVERIFY(!d->findChild<QPushButton*>(QStringLiteral("variablesOk"))->isEnabled());
+            d->setName(img::VarKind::Visibility, QStringLiteral("Vu"));
+            QVERIFY(d->problem().isEmpty());
+            d->setKind(img::VarKind::Pixels, true);
+            d->setName(img::VarKind::Pixels, QStringLiteral("Img"));
+            d->findChild<QComboBox*>(QStringLiteral("variablesMethod"))->setCurrentIndex(1); // Remplir
+            d->findChild<QRadioButton*>(QStringLiteral("variablesAlign0"))->click();
+            d->findChild<QCheckBox*>(QStringLiteral("variablesClip"))->setChecked(true);
+            // Ensembles de données : un nouvel ensemble prend les valeurs du document
+            d->setPage(VariablesDialog::Page::DataSets);
+            d->newSet();
+            QCOMPARE(d->state().dataSets.size(), size_t(1));
+            QCOMPARE(d->state().dataSets[0].name, std::string("Ensemble de données 1"));
+            QCOMPARE(d->state().dataSets[0].get("Titre")->text, std::string("Ancien"));
+            QVERIFY(d->state().dataSets[0].get("Vu")->visible);
+            d->setValue(QStringLiteral("Titre"), QStringLiteral("Bonjour"));
+            d->setValue(QStringLiteral("Img"), bluePath);
+            d->newSet();
+            d->setSetName(QStringLiteral("Second"));
+            d->setValue(QStringLiteral("Titre"), QStringLiteral("Deux"));
+            d->setValue(QStringLiteral("Vu"), false);
+            d->setValue(QStringLiteral("Img"), bluePath);
+            QCOMPARE(d->findChild<QTreeWidget*>(QStringLiteral("variablesTable"))->topLevelItemCount(), 3);
+            if (const QString cap = qEnvironmentVariable("IMAGINE_CAPTURES"); !cap.isEmpty()) {
+                d->grab().save(cap + QStringLiteral("/variables-ensembles.png"));
+                d->setPage(VariablesDialog::Page::Define);
+                d->grab().save(cap + QStringLiteral("/variables-definir.png"));
+            }
+            d->accept();
+        });
+        define->trigger();
+        QVERIFY(seen);
+        const img::Variables& v = s->doc().variables;
+        QCOMPARE(v.defs.size(), size_t(3));
+        QVERIFY(v.def("Titre") && v.def("Titre")->layer == titleUid && v.def("Titre")->kind == img::VarKind::Text);
+        QVERIFY(v.def("Img") && v.def("Img")->method == img::PixelMethod::Fill && v.def("Img")->align == 0 && v.def("Img")->clip);
+        QCOMPARE(v.dataSets.size(), size_t(2));
+        QCOMPARE(s->history().count(), states); // gardées sans nouvel état
+        QTRY_VERIFY(apply->isEnabled() && import->isEnabled() && exportCmd->isEnabled());
+
+        // Appliquer l'ensemble de données : l'aperçu ne fait pas d'état, Appliquer en fait un
+        seen = false;
+        whenDialog(QStringLiteral("Appliquer l'ensemble de données"), [&](QDialog* box) {
+            auto* d = static_cast<ApplyDataSetDialog*>(box);
+            seen = true;
+            QCOMPARE(d->findChild<QListWidget*>(QStringLiteral("applyDataSetList"))->count(), 2);
+            d->select(1);
+            d->setPreview(true);
+            QVERIFY(!layerOf(photoUid).visible);
+            QCOMPARE(QString::fromStdString(layerOf(titleUid).text->text), QStringLiteral("Deux"));
+            QCOMPARE(s->history().count(), states);
+            d->setPreview(false);
+            QVERIFY(layerOf(photoUid).visible);
+            QCOMPARE(QString::fromStdString(layerOf(titleUid).text->text), QStringLiteral("Ancien"));
+            d->setPreview(true);
+            d->accept();
+        });
+        apply->trigger();
+        QVERIFY(seen);
+        QCOMPARE(s->history().count(), states + 1);
+        QCOMPARE(QString::fromStdString(s->history().label(s->history().index())), QStringLiteral("Appliquer l'ensemble de données"));
+        QVERIFY(!layerOf(photoUid).visible);
+        QCOMPARE(QString::fromStdString(layerOf(titleUid).text->text), QStringLiteral("Deux"));
+        // Remplir, en haut à gauche, écrêté : le bleu couvre le cadre 20,10 40 × 20
+        QCOMPARE(img::contentBounds(layerOf(photoUid)), (img::Rect{20, 10, 40, 20}));
+        QCOMPARE(layerOf(photoUid).pixelAt(30, 20), (img::Rgba8{0, 0, 255, 255}));
+        QCOMPARE(s->doc().variables.active, 1);
+        s->undo();
+        QVERIFY(layerOf(photoUid).visible);
+        QCOMPARE(QString::fromStdString(layerOf(titleUid).text->text), QStringLiteral("Ancien"));
+        // Un fichier introuvable : rien n'est appliqué, l'essai reste un état, avec l'alerte
+        {
+            QString error;
+            const auto missing = [](const std::string&) {
+                img::LoadedImage got;
+                got.missing = true;
+                return got;
+            };
+            const int before = s->history().index();
+            QVERIFY(!s->applyDataSet(0, missing, error));
+            QVERIFY(error.startsWith(QStringLiteral("Impossible d'appliquer l'ensemble de données, car le fichier de remplacement est introuvable.")));
+            QCOMPARE(s->history().index(), before + 1);
+            QCOMPARE(QString::fromStdString(s->history().label(s->history().index())), QStringLiteral("Appliquer l'ensemble de données"));
+            QCOMPARE(QString::fromStdString(layerOf(titleUid).text->text), QStringLiteral("Ancien"));
+            s->undo();
+        }
+
+        // Importer : un fichier à tabulations, noms d'après la première colonne, ajoutés à la suite
+        const QString csv = dir.filePath(QStringLiteral("donnees.txt"));
+        {
+            QFile f(csv);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write("Nom\tTitre\tVu\tImg\nTrois\tCaf\xE9\tfalse\tbleu.png\n"); // ISO Latin 1
+        }
+        seen = false;
+        whenDialog(QStringLiteral("Importer un ensemble de données"), [&](QDialog* box) {
+            auto* d = static_cast<ImportDataSetDialog*>(box);
+            seen = true;
+            QVERIFY(!d->findChild<QPushButton*>(QStringLiteral("importDataSetOk"))->isEnabled());
+            d->setPath(csv);
+            QVERIFY(d->findChild<QPushButton*>(QStringLiteral("importDataSetOk"))->isEnabled());
+            d->setOptions(true, false);
+            d->accept();
+        });
+        // « Nom » n'est ni une variable ni « DataSet » : une colonne de trop, refusée avec l'alerte qui le dit
+        QString alert;
+        auto* alertTimer = new QTimer(&w);
+        QObject::connect(alertTimer, &QTimer::timeout, [&] {
+            if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
+                alert = box->text();
+                box->accept();
+            }
+        });
+        alertTimer->start(10);
+        import->trigger();
+        QVERIFY(seen);
+        QTRY_VERIFY(!alert.isEmpty());
+        QVERIFY2(alert.contains(QStringLiteral("plus de noms")), qPrintable(alert));
+        QCOMPARE(s->doc().variables.dataSets.size(), size_t(2));
+        {
+            QFile f(csv);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write("DataSet\tTitre\tVu\tImg\nTrois\tCaf\xE9\tfalse\tbleu.png\n");
+        }
+        whenDialog(QStringLiteral("Importer un ensemble de données"), [&](QDialog* box) {
+            auto* d = static_cast<ImportDataSetDialog*>(box);
+            QCOMPARE(d->path(), csv); // gardé de la fois précédente
+            QVERIFY(d->options().firstColumnNames && !d->options().replace);
+            d->accept();
+        });
+        const int beforeImport = s->history().index();
+        import->trigger();
+        QCOMPARE(s->doc().variables.dataSets.size(), size_t(3));
+        QCOMPARE(s->doc().variables.dataSets[2].name, std::string("Trois"));
+        QCOMPARE(QString::fromStdString(s->doc().variables.dataSets[2].get("Titre")->text), QStringLiteral("Café"));
+        QCOMPARE(s->history().index(), beforeImport + 1);
+        QCOMPARE(QString::fromStdString(s->history().label(s->history().index())), QStringLiteral("Importer les ensembles de données"));
+        alertTimer->stop();
+
+        // Exporter : un PSD par ensemble ; le document ne change pas (l'image relative se lit dans le dossier du
+        // document : le document est d'abord enregistré dans le dossier temporaire)
+        {
+            QString error;
+            const QString model = dir.filePath(QStringLiteral("modele.imagine"));
+            QVERIFY(s->writeNative(model, error));
+            s->markSaved(model);
+        }
+        const QString out = dir.filePath(QStringLiteral("sortie"));
+        whenDialog(QStringLiteral("Exporter les ensembles de données sous forme de fichiers"), [&](QDialog* box) {
+            auto* d = static_cast<ExportDataSetsDialog*>(box);
+            d->setFolder(out);
+            d->setNaming(QStringLiteral("{document} {name}"), false, false, false, true);
+            d->accept();
+        });
+        const int beforeExport = s->history().index();
+        exportCmd->trigger();
+        QStringList files = QDir(out).entryList(QDir::Files, QDir::Name);
+        QCOMPARE(files, (QStringList{QStringLiteral("modele-Ensemble-de-données-1.psd"), QStringLiteral("modele-Second.psd"), QStringLiteral("modele-Trois.psd")}));
+        QCOMPARE(s->history().index(), beforeExport);
+        QVERIFY(layerOf(photoUid).visible);
+        QCOMPARE(QString::fromStdString(layerOf(titleUid).text->text), QStringLiteral("Ancien"));
+        {
+            img::Document second;
+            QString error;
+            QVERIFY(psdfiles::read(QDir(out).filePath(QStringLiteral("modele-Second.psd")), second, error));
+            bool hidden = false, deux = false;
+            for (int i = 0; i < second.layerCount(); ++i) {
+                if (second.layer(i).name == "Photo") hidden = !second.layer(i).visible;
+                if (second.layer(i).text && second.layer(i).text->text == "Deux") deux = true;
+            }
+            QVERIFY(hidden && deux);
+        }
+    }
+
     void matchFont()
     {
         // La boîte : coins, côtés, intérieur ; un côté tiré au-delà de l'autre s'arrête à 6 pixels

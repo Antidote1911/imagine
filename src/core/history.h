@@ -80,6 +80,7 @@ private:
         LayerComps comps;
         TextStyles textStyles;
         DocumentColor color;
+        Variables variables;
     };
     void trim();
 

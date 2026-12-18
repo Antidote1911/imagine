@@ -351,6 +351,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - File › File Info (Basic: title, author, description, keywords, copyright; kept as XMP in PNG files)
 - File › Export › Export As and Layer › Export As (PNG, JPG, GIF; image and canvas size, Scale All with suffixes)
 - File › Export › Export Preferences (Quick Export format, quality, location in a `name-assets` folder, metadata)
+- Image › Variables (Define, Data Sets) and Image › Apply Data Set (with preview): a layer's visibility, text or pixels (method, alignment, clipping; a smart object gets the image as its contents) bound to sets of values; File › Import › Variable Data Sets (CSV or tab-separated, Automatic, ISO Latin 1, Mac OS Roman, UTF-8, UTF-16 encodings); File › Export › Data Sets as Files (one PSD per set, file naming tokens, Unix compatibility) (PhotoCraft's rules)
 - File › Export › Layers to Files (BMP, JPEG, PDF, PSD, TIFF, PNG-24; visible layers only, trim)
 - File › Export › Artboards to Files (BMP, JPEG, PDF, PSD, TIFF, PNG-24) and Artboards to PDF (one multi-page document or
   one per artboard, reversed page order, ZIP or JPEG encoding): overlapping areas, background, artboard name in a border; View › Fit
