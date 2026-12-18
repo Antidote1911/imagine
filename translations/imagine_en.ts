@@ -7801,6 +7801,38 @@ or drop a file in the window.</translation>
         <translation>Disable Smart Filter</translation>
     </message>
     <message>
+        <source>Supprimer les calques sélectionnés ?</source>
+        <translation>Delete the selected layers?</translation>
+    </message>
+    <message>
+        <source>Supprimer le calque « %1 » ?</source>
+        <translation>Delete layer “%1”?</translation>
+    </message>
+    <message>
+        <source>Calques</source>
+        <translation>Layers</translation>
+    </message>
+    <message>
+        <source>Annuler</source>
+        <translation>Cancel</translation>
+    </message>
+    <message>
+        <source>Appliquer le masque aux pixels du calque ou le supprimer sans modifier les pixels ?</source>
+        <translation>Apply the mask to the layer pixels or delete it without changing the pixels?</translation>
+    </message>
+    <message>
+        <source>Supprimer le masque de fusion ?</source>
+        <translation>Delete the layer mask?</translation>
+    </message>
+    <message>
+        <source>Appliquer</source>
+        <translation>Apply</translation>
+    </message>
+    <message>
+        <source>Supprimer</source>
+        <translation>Delete</translation>
+    </message>
+    <message>
         <source>Ce calque utilise une police qui n&apos;est pas installée.</source>
         <translation>This layer uses a font that is not installed.</translation>
     </message>
@@ -7811,6 +7843,14 @@ or drop a file in the window.</translation>
     <message>
         <source>Effets</source>
         <translation>Effects</translation>
+    </message>
+    <message>
+        <source>Supprimer le masque de fusion</source>
+        <translation>Delete Layer Mask</translation>
+    </message>
+    <message>
+        <source>Supprimer le groupe</source>
+        <translation>Delete Group</translation>
     </message>
     <message>
         <source>Calque 0</source>

@@ -134,6 +134,11 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 
 - Layer masks: reveal or hide all or the selection, from transparency, apply, delete, enable, link; paint them
   with the brush, eraser, fill, paint bucket and gradient
+- In the Layers panel, click the mask thumbnail, then click the trash button or press Delete with the list
+  focused and no pixels selected. Only the mask is removed. The layer or group keeps its contents.
+  Drag the mask thumbnail to the trash to choose Delete or Apply. Apply is available for pixel layers only.
+  Hold Alt while dropping to delete the mask directly without changing pixels. Clicking the trash button
+  with the layer itself targeted asks for confirmation.
 - Layer mask display: Alt + click its thumbnail shows it alone, `\` shows it as a red overlay; Mask Options… sets
   the overlay colour and opacity
 - Vector masks, on layers and groups: Layer › Vector Mask (Reveal All, Hide All, Current Path, Delete, Enable, Link) and Layer › Rasterize › Shape, Fill Content and Vector Mask

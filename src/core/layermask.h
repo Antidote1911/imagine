@@ -15,6 +15,12 @@ LayerMask maskFromSelection(const Mask& selection, bool reveal);
 // « D'après la transparence » : le masque prend l'alpha du calque, dont les pixels deviennent opaques.
 LayerMask maskFromTransparency(Layer& layer);
 
+// La commande Appliquer demande les pixels du calque lui-même. Supprimer reste possible sur un groupe.
+inline bool canApplyLayerMask(const Layer& layer)
+{
+    return layer.mask && layer.hasPixels() && !layer.text && !layer.smart && !layer.shape;
+}
+
 // Applique le masque (avec sa densité et son contour progressif, bornés par canvas s'il n'est pas vide) aux pixels
 // du calque puis le retire ; un masque désactivé est seulement retiré.
 void applyLayerMask(Layer& layer, Rect canvas = {});
