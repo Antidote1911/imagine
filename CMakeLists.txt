@@ -142,7 +142,9 @@ add_library(imagine_core STATIC
     src/core/stack.h      src/core/stack.cpp
     src/core/pathexport.h src/core/pathexport.cpp
     src/core/lutexport.h  src/core/lutexport.cpp
+    src/core/lutfile.h src/core/lutfile.cpp
     src/core/filllayer.h  src/core/filllayer.cpp
+    src/core/livegradient.h src/core/livegradient.cpp
     src/core/effects.h    src/core/effects.cpp
     src/core/stylepresets.h src/core/stylepresets.cpp
     src/core/channels.h src/core/channels.cpp
@@ -177,6 +179,7 @@ add_library(imagine_core STATIC
     src/core/variables.h  src/core/variables.cpp
     src/core/histogram.h  src/core/histogram.cpp
     src/core/gradientpresets.h src/core/gradientpresets.cpp src/core/gradientbake.h src/core/gradientbake.cpp
+    src/core/gradientmask.h src/core/gradientmask.cpp
     src/core/pattern.h    src/core/pattern.cpp
     src/core/maxflow.h    src/core/maxflow.cpp
     src/core/quickselect.h src/core/quickselect.cpp
@@ -197,6 +200,12 @@ add_library(imagine_core STATIC
     src/core/autoalign.h src/core/autoalign.cpp
     src/core/seamcarve.h src/core/seamcarve.cpp
     src/core/gif.h src/core/gif.cpp
+    src/core/webexport.h src/core/webexport.cpp
+    src/core/hdrmerge.h src/core/hdrmerge.cpp
+    src/core/wideangle.h src/core/wideangle.cpp
+    src/core/vanishing.h src/core/vanishing.cpp
+    src/core/cameraraw.h src/core/cameraraw.cpp
+    src/core/rastercodecs.h src/core/rastercodecs.cpp src/core/rastersci.cpp src/core/rasterdds.cpp src/core/rasterdpx.cpp
     src/core/printlayout.h src/core/printlayout.cpp
     src/core/pngtext.h src/core/pngtext.cpp
     src/core/layercss.h src/core/layercss.cpp
@@ -210,6 +219,9 @@ add_library(imagine_core STATIC
     src/core/textlayer.h src/core/textlayer.cpp
     src/core/objectselect.h src/core/objectselect.cpp
     src/core/slices.h src/core/slices.cpp
+    src/core/zip.h src/core/zip.cpp
+    src/core/xcf.h src/core/xcf.cpp
+    src/core/pdn.h src/core/pdn.cpp
     src/core/align.h src/core/align.cpp
     src/core/guides.h src/core/guides.cpp
     src/core/geometry.h   src/core/geometry.cpp
@@ -282,7 +294,7 @@ add_library(imagine_ui STATIC
     src/ui/titlebar.h     src/ui/titlebar.cpp
     src/ui/colordialogs.h src/ui/colordialogs.cpp src/ui/colorcommands.cpp
     src/ui/panelicons.h   src/ui/panelicons.cpp
-    src/ui/adjustdialogs.h src/ui/adjustdialogs.cpp src/ui/adjusticon.h src/ui/imagepick.h src/ui/imagepick.cpp
+    src/ui/adjustdialogs.h src/ui/adjustdialogs.cpp src/ui/curveeditor.h src/ui/curveeditor.cpp src/ui/adjusticon.h src/ui/imagepick.h src/ui/imagepick.cpp
     src/ui/filterdialogs.h src/ui/filterdialogs.cpp
     src/ui/pluginpreview.h src/ui/pluginpreview.cpp
     src/ui/renderdialogs.h src/ui/renderdialogs.cpp
@@ -292,12 +304,17 @@ add_library(imagine_ui STATIC
     src/ui/matchfontdialog.h src/ui/matchfontdialog.cpp
     src/ui/variablesdialogs.h src/ui/variablesdialogs.cpp
     src/ui/lensdialog.h src/ui/lensdialog.cpp
+    src/ui/wideangledialog.h src/ui/wideangledialog.cpp
+    src/ui/vanishingdialog.h src/ui/vanishingdialog.cpp
+    src/ui/camerarawdialog.h src/ui/camerarawdialog.cpp
     src/ui/lensbatch.h src/ui/lensbatch.cpp
     src/ui/exportdialog.h src/ui/exportdialog.cpp
     src/ui/printdialog.h src/ui/printdialog.cpp
     src/ui/artboardexport.h src/ui/artboardexport.cpp
     src/ui/pdfsave.h src/ui/pdfsave.cpp
     src/ui/psdfiles.h src/ui/psdfiles.cpp
+    src/ui/orafile.h src/ui/orafile.cpp
+    src/ui/krafile.h src/ui/krafile.cpp
     src/ui/layercompspanel.h src/ui/layercompspanel.cpp
     src/ui/actionspanel.h src/ui/actionspanel.cpp
     src/ui/batchdialog.h src/ui/batchdialog.cpp
@@ -329,6 +346,8 @@ add_library(imagine_ui STATIC
     src/ui/colorwell.h    src/ui/colorwell.cpp
     src/ui/colorhud.h     src/ui/colorhud.cpp
     src/ui/canvasgestures.cpp
+    src/ui/canvasgradient.cpp
+    src/ui/canvascontentmove.cpp
     src/ui/blendcombo.h   src/ui/blendcombo.cpp
     src/ui/toolbox.h      src/ui/toolbox.cpp
     src/ui/optionsbar.h   src/ui/optionsbar.cpp
@@ -341,6 +360,7 @@ add_library(imagine_ui STATIC
     src/ui/imagedialogs.h src/ui/imagedialogs.cpp
     src/ui/preferences.h src/ui/preferences.cpp
     src/ui/saveformats.h src/ui/saveformats.cpp
+    src/ui/saveoptions.h src/ui/saveoptions.cpp
     src/ui/i18n.h src/ui/i18n.cpp
     src/ui/shortcutsdialog.h src/ui/shortcutsdialog.cpp
     src/ui/canvaswidget.h src/ui/canvaswidget.cpp
@@ -365,6 +385,10 @@ add_library(imagine_ui STATIC
     src/ui/gradientpicker.h src/ui/gradientpicker.cpp src/ui/gradienteditor.h src/ui/gradienteditor.cpp
     src/ui/patternpicker.h src/ui/patternpicker.cpp
     src/ui/shapepicker.h src/ui/shapepicker.cpp
+    src/ui/presetmanager.h src/ui/presetmanager.cpp
+    src/ui/scriptevents.cpp
+    src/ui/savewebdialog.h src/ui/savewebdialog.cpp
+    src/ui/mergehdr.h src/ui/mergehdr.cpp
     src/ui/textrender.h src/ui/textrender.cpp
     src/ui/canvastext.cpp
     src/ui/canvasslices.cpp

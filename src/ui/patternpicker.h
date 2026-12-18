@@ -16,6 +16,12 @@ public:
     const std::vector<img::PatternGroup>& groups() const { return groups_; }
     const img::Pattern* find(const std::string& name) const;
     void add(img::Pattern pattern);
+    // Gestionnaire des paramètres prédéfinis : les motifs numérotés dans l'ordre de la liste, groupes à la suite ; un
+    // groupe vidé disparaît
+    QStringList names() const;
+    void rename(int index, const QString& name);
+    void remove(int index);
+    void reset(); // pour les tests : les motifs intégrés seuls
 
 signals:
     void changed();

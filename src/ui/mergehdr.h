@@ -1,0 +1,120 @@
+// Fichier › Automatisation › Fusion HDR Pro… : les trois boîtes de PhotoCraft (crates/ui-egui/src/dialogs/
+// hdr_sources_dialog.rs, hdr_manual_ev.rs et le formulaire de la commande dans menus/view_cmds/dialogs.rs).
+// 1. Fichiers sources : Utiliser (Fichiers ou Dossier), la liste, Parcourir…, Supprimer, Ajouter les fichiers ouverts,
+//    Tenter d'aligner automatiquement les images sources ; OK attend deux fichiers.
+// 2. Définir l'IL manuellement, quand une source n'a pas de données d'exposition : les images de la plus claire à la plus
+//    sombre, Durée d'exposition / Ouverture / ISO ou IL ; OK attend que chaque image ait été vue.
+// 3. Réglages : Supprimer les fantômes, Mode (32, 16 ou 8 bits), Méthode et ses réglages.
+#pragma once
+
+#include "core/adjust.h"
+
+#include <QDialog>
+#include <QImage>
+#include <QStringList>
+
+#include <functional>
+#include <optional>
+#include <vector>
+
+class QCheckBox;
+class QComboBox;
+class QDoubleSpinBox;
+class QLabel;
+class QListWidget;
+class QPushButton;
+class QRadioButton;
+
+namespace mergehdr {
+
+// Ce que la boîte des réglages donne à la commande
+struct Settings {
+    bool removeGhosts = false;
+    int mode = 16; // 32, 16 ou 8
+    img::HdrToning tone = defaultTone();
+    static img::HdrToning defaultTone()
+    {
+        img::HdrToning t;
+        t.radius = 6; // les valeurs de la commande de PhotoCraft
+        t.strength = 0.53f;
+        return t;
+    }
+    void save() const;
+    static Settings load();
+};
+
+// IL d'une durée d'exposition (s), d'une ouverture et d'une sensibilité ISO ; vide si l'une est invalide
+std::optional<double> evOf(double seconds, double fNumber, double iso);
+// Durée tapée : « 1/60 », « 0,5 », « 2 »
+std::optional<double> seconds(const QString& text);
+
+} // namespace mergehdr
+
+class HdrSourcesDialog : public QDialog {
+    Q_OBJECT
+public:
+    // openFiles : les documents ouverts enregistrés et inchangés, et s'il en reste d'autres
+    HdrSourcesDialog(QWidget* parent, bool hasDocuments, std::function<std::pair<QStringList, bool>()> openFiles);
+    QStringList files() const;
+    bool align() const;
+    void addFiles(const QStringList& paths); // sans doublon
+    void addFolder(const QString& folder);
+    void addOpenFiles();
+
+private:
+    void refresh();
+    QComboBox* use_;
+    QListWidget* list_;
+    QPushButton *browse_, *remove_, *addOpen_, *ok_;
+    QCheckBox* align_;
+    std::function<std::pair<QStringList, bool>()> openFiles_;
+};
+
+class HdrManualEvDialog : public QDialog {
+    Q_OBJECT
+public:
+    struct Source {
+        QString name;
+        QImage preview;
+        double brightness = 0;
+    };
+    explicit HdrManualEvDialog(QWidget* parent, std::vector<Source> sources);
+    // Un IL par source, dans l'ordre de la liste (plus grand : plus clair)
+    std::vector<double> evs() const;
+    void step(int delta); // < et >
+    int shown() const { return at_; }
+
+private:
+    void store();
+    void load();
+    void refresh();
+    std::optional<double> currentEv() const;
+    std::vector<Source> sources_;
+    std::vector<int> order_; // de la plus claire à la plus sombre
+    struct Values {
+        bool byEv = false;
+        QString time, f, iso;
+        double ev = 0;
+    };
+    std::vector<std::optional<Values>> set_;
+    std::vector<bool> seen_;
+    int at_ = 0;
+    QLabel *preview_, *caption_, *name_;
+    QRadioButton *byCamera_, *byEv_;
+    QComboBox *time_, *f_, *iso_;
+    QDoubleSpinBox* ev_;
+    QPushButton *prev_, *next_, *ok_;
+};
+
+class MergeHdrSettingsDialog : public QDialog {
+    Q_OBJECT
+public:
+    MergeHdrSettingsDialog(QWidget* parent, const mergehdr::Settings& initial);
+    mergehdr::Settings settings() const;
+
+private:
+    void refresh();
+    QCheckBox* ghosts_;
+    QComboBox *mode_, *method_;
+    QDoubleSpinBox *radius_, *strength_, *gamma_, *exposure_, *detail_, *shadow_, *highlight_, *vibrance_, *saturation_;
+};

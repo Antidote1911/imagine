@@ -7,6 +7,11 @@
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPointer>
+#include <QRegion>
+#include <QShowEvent>
+#include <QTimer>
+#include <QWheelEvent>
+#include <QApplication>
 #include <QWidget>
 
 namespace imagepick {
@@ -82,7 +87,123 @@ QPointer<Overlay>& current()
     return o;
 }
 
+class DragOverlay : public QWidget {
+public:
+    DragOverlay(QWidget* dialog, Drag d)
+        : QWidget(dialog, Qt::ToolTip | Qt::FramelessWindowHint | Qt::NoDropShadowWindowHint | Qt::WindowDoesNotAcceptFocus), drag_(std::move(d))
+    {
+        setObjectName(QStringLiteral("canvasDrag"));
+        setAttribute(Qt::WA_TranslucentBackground);
+        setAttribute(Qt::WA_ShowWithoutActivating);
+        setMouseTracking(true);
+        // La vue peut bouger (panneau ouvert, fenêtre redimensionnée) : la fenêtre la suit
+        auto* follow = new QTimer(this);
+        connect(follow, &QTimer::timeout, this, &DragOverlay::place);
+        follow->start(250);
+        place();
+    }
+    void place()
+    {
+        const QRect view = source().viewRect ? source().viewRect() : QRect();
+        if (view.isEmpty()) {
+            hide();
+            return;
+        }
+        if (view != geometry()) setGeometry(view);
+        // La boîte reste cliquable là où elle couvre la vue : la fenêtre n'a pas de forme sous elle
+        if (QWidget* dlg = parentWidget()) {
+            const QRegion shape = QRegion(QRect(QPoint(0, 0), view.size())) - QRegion(dlg->frameGeometry().translated(-view.topLeft()));
+            if (shape != mask()) setMask(shape);
+        }
+        if (!isVisible() && parentWidget() && parentWidget()->isVisible()) show();
+        setCursor(drag_.enabled && drag_.enabled() ? Qt::SizeAllCursor : Qt::ArrowCursor);
+    }
+    std::optional<QPointF> at(QPoint global) const { return source().docPointF ? source().docPointF(global) : std::nullopt; }
+    void pressAt(QPoint global)
+    {
+        held_ = false;
+        if (!drag_.enabled || !drag_.enabled()) return;
+        if (const auto p = at(global)) {
+            held_ = true;
+            drag_.press(*p);
+        }
+    }
+    void moveAt(QPoint global)
+    {
+        if (!held_) return;
+        if (const auto p = at(global)) drag_.move(*p);
+    }
+    void releaseAt(QPoint global)
+    {
+        if (!held_) return;
+        held_ = false;
+        // Le bouton remonte : le dernier mouvement s'applique, puis le glisser finit
+        if (const auto p = at(global)) {
+            drag_.move(*p);
+            if (drag_.release) drag_.release(*p);
+        }
+    }
+
+protected:
+    void paintEvent(QPaintEvent*) override { QPainter(this).fillRect(rect(), QColor(0, 0, 0, 1)); }
+    void mousePressEvent(QMouseEvent* e) override
+    {
+        if (e->button() == Qt::LeftButton) pressAt(e->globalPosition().toPoint());
+    }
+    void mouseMoveEvent(QMouseEvent* e) override
+    {
+        if (e->buttons() & Qt::LeftButton) moveAt(e->globalPosition().toPoint());
+        else place();
+    }
+    void mouseReleaseEvent(QMouseEvent* e) override
+    {
+        if (e->button() == Qt::LeftButton) releaseAt(e->globalPosition().toPoint());
+    }
+    void wheelEvent(QWheelEvent* e) override
+    {
+        // Défilement et zoom de la vue, comme sans la boîte
+        QWidget* v = source().view ? source().view() : nullptr;
+        if (!v) return;
+        QWheelEvent copy(QPointF(v->mapFromGlobal(e->globalPosition().toPoint())), e->globalPosition(), e->pixelDelta(), e->angleDelta(), e->buttons(),
+                         e->modifiers(), e->phase(), e->inverted());
+        QApplication::sendEvent(v, &copy);
+    }
+
+private:
+    Drag drag_;
+    bool held_ = false;
+};
+
 } // namespace
+
+void attachDrag(QWidget* dialog, Drag d)
+{
+    if (!dialog || !source().viewRect) return;
+    auto* o = new DragOverlay(dialog, std::move(d));
+    // Montrée avec la boîte, partie avec elle
+    struct Shown : QObject {
+        DragOverlay* overlay;
+        explicit Shown(DragOverlay* o) : QObject(o), overlay(o) {}
+        bool eventFilter(QObject*, QEvent* e) override
+        {
+            if (e->type() == QEvent::Show || e->type() == QEvent::Move || e->type() == QEvent::Resize)
+                QTimer::singleShot(0, overlay, [o = overlay] { o->place(); });
+            else if (e->type() == QEvent::Hide) overlay->hide();
+            return false;
+        }
+    };
+    dialog->installEventFilter(new Shown(o));
+}
+
+void dragAt(QWidget* dialog, QPoint from, QPoint to)
+{
+    auto* o = dialog ? static_cast<DragOverlay*>(dialog->findChild<QWidget*>(QStringLiteral("canvasDrag"), Qt::FindDirectChildrenOnly)) : nullptr;
+    if (!o) return;
+    o->pressAt(from);
+    o->moveAt((from + to) / 2);
+    o->moveAt(to);
+    o->releaseAt(to);
+}
 
 void setSource(Source s) { source() = std::move(s); }
 

@@ -222,6 +222,35 @@ std::optional<double> askWorkPathTolerance(QWidget* parent, double last)
     return tolerance->value();
 }
 
+std::optional<ClippingPathChoice> askClippingPath(QWidget* parent, const QStringList& names, int chosen, double flatness)
+{
+    QDialog dlg(parent);
+    dlg.setWindowTitle(QObject::tr("Tracé de détourage"));
+    dlg.setObjectName(QStringLiteral("clippingPathDialog"));
+    auto* form = new QFormLayout(&dlg);
+    auto* path = new QComboBox;
+    path->setObjectName(QStringLiteral("clippingPathName"));
+    path->addItem(QObject::tr("Aucun"));
+    path->addItems(names);
+    path->setCurrentIndex(std::clamp(chosen + 1, 0, static_cast<int>(names.size())));
+    form->addRow(QObject::tr("Tracé :"), path);
+    auto* flat = new QDoubleSpinBox;
+    flat->setObjectName(QStringLiteral("clippingPathFlatness"));
+    flat->setRange(0, 100);
+    flat->setDecimals(1);
+    flat->setSingleStep(0.5);
+    flat->setSuffix(QObject::tr(" pixels de périphérique"));
+    flat->setValue(flatness);
+    form->addRow(QObject::tr("Flèche :"), flat);
+    // Sans tracé, la flèche n'a pas d'objet
+    const auto sync = [path, flat] { flat->setEnabled(path->currentIndex() > 0); };
+    QObject::connect(path, &QComboBox::currentIndexChanged, &dlg, sync);
+    sync();
+    form->addRow(okCancel(dlg));
+    if (dlg.exec() != QDialog::Accepted) return std::nullopt;
+    return ClippingPathChoice{path->currentIndex() - 1, flat->value()};
+}
+
 std::optional<ShapeSizeChoice> askShapeSize(QWidget* parent, int kind, const ShapeSizeChoice& last)
 {
     static const char* titles[] = {QT_TRANSLATE_NOOP("QObject", "Créer un rectangle"), QT_TRANSLATE_NOOP("QObject", "Créer une ellipse"),

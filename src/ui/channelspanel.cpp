@@ -184,8 +184,8 @@ ChannelsPanel::ChannelsPanel(QWidget* parent) : QWidget(parent)
     list_->setSelectionMode(QAbstractItemView::NoSelection);
     list_->setItemDelegate(new ChannelDelegate(list_, [this](int row, QMouseEvent* e, bool eye, bool thumb, bool dbl) {
         const Qt::KeyboardModifiers mods = e->modifiers();
-        QTimer::singleShot(0, this, [this, row, mods, eye, thumb, dbl] {
-            if (!session_) return;
+        QTimer::singleShot(0, this, [this, row, mods, eye, thumb, dbl, serial = orderSerial_] {
+            if (!session_ || serial != orderSerial_) return;
             const int c = channelOfRow(row);
             if (eye) {
                 if (dbl) return;
@@ -206,6 +206,11 @@ ChannelsPanel::ChannelsPanel(QWidget* parent) : QWidget(parent)
         });
     }));
     root->addWidget(list_, 1);
+    list_->viewport()->installEventFilter(this);
+    dropLine_ = new QWidget(list_->viewport());
+    dropLine_->setObjectName(QStringLiteral("channelDropLine"));
+    dropLine_->setStyleSheet(QStringLiteral("background: #4a90e2;"));
+    dropLine_->hide();
     // Clic droit sur une couche : le menu de Photoshop
     list_->setContextMenuPolicy(Qt::CustomContextMenu);
     connect(list_, &QWidget::customContextMenuRequested, this, [this](QPoint pos) {
@@ -229,6 +234,7 @@ ChannelsPanel::ChannelsPanel(QWidget* parent) : QWidget(parent)
     add_ = button("square-plus", tr("Créer une couche"), "newChannel");
     remove_ = button("trash-2", tr("Supprimer la couche actuelle"), "deleteChannel");
     for (QToolButton* b : {load_, save_, add_, remove_}) foot->addWidget(b);
+    add_->installEventFilter(this);
     root->addLayout(foot);
 
     connect(load_, &QToolButton::clicked, this, [this] {
@@ -243,7 +249,11 @@ ChannelsPanel::ChannelsPanel(QWidget* parent) : QWidget(parent)
         if (session_) session_->saveSelection(-1, QString(), img::Mask::Op::Replace);
     });
     connect(add_, &QToolButton::clicked, this, [this] {
-        if (session_) session_->newChannel(QString());
+        if (!session_) return;
+        const bool alt = addMods_ & Qt::AltModifier;
+        addMods_ = {};
+        if (alt) emit newChannelRequested(); // Alt : la boîte d'abord
+        else session_->newChannel(QString());
     });
     connect(remove_, &QToolButton::clicked, this, [this] {
         if (session_ && maskRow_ && session_->editingMask() && session_->alphaTarget() < 0) {
@@ -389,6 +399,95 @@ void ChannelsPanel::scheduleRebuild()
     });
 }
 
+bool ChannelsPanel::eventFilter(QObject* watched, QEvent* e)
+{
+    if (watched == add_ && (e->type() == QEvent::MouseButtonPress || e->type() == QEvent::MouseButtonRelease))
+        addMods_ = static_cast<QMouseEvent*>(e)->modifiers();
+    if (watched != list_->viewport()) return QWidget::eventFilter(watched, e);
+    switch (e->type()) {
+    case QEvent::MouseButtonPress: {
+        auto* me = static_cast<QMouseEvent*>(e);
+        dragging_ = false;
+        dragRow_ = -1;
+        if (me->button() != Qt::LeftButton || !session_ || me->modifiers() != Qt::NoModifier) break;
+        const int row = list_->indexAt(me->position().toPoint()).row();
+        const int k = alphaOf(channelOfRow(row));
+        if (k >= 0 && !session_->doc().channels[static_cast<size_t>(k)].quickMask && me->position().x() >= kEyeWidth) {
+            dragRow_ = row;
+            dragFrom_ = me->position().toPoint();
+        }
+        break;
+    }
+    case QEvent::MouseMove: {
+        if (dragRow_ < 0) break;
+        auto* me = static_cast<QMouseEvent*>(e);
+        const QPoint pos = me->position().toPoint();
+        if (!dragging_ && (pos - dragFrom_).manhattanLength() < QApplication::startDragDistance()) break;
+        dragging_ = true;
+        list_->viewport()->setCursor(Qt::ClosedHandCursor);
+        // Le trait se pose entre deux lignes de couches alpha
+        const QModelIndex at = list_->indexAt(pos);
+        if (at.isValid() && alphaOf(channelOfRow(at.row())) >= 0) {
+            const QRect r = list_->visualRect(at);
+            const int y = pos.y() < r.center().y() ? r.top() : r.bottom() + 1;
+            dropLine_->setGeometry(0, y - 1, list_->viewport()->width(), 2);
+            dropLine_->show();
+            dropLine_->raise();
+        } else {
+            dropLine_->hide();
+        }
+        return true;
+    }
+    case QEvent::MouseButtonRelease: {
+        const bool was = dragging_;
+        dragging_ = false;
+        dropLine_->hide();
+        list_->viewport()->unsetCursor();
+        if (was) {
+            dropAt(static_cast<QMouseEvent*>(e)->position().toPoint());
+            dragRow_ = -1;
+            return true;
+        }
+        dragRow_ = -1;
+        break;
+    }
+    default: break;
+    }
+    return QWidget::eventFilter(watched, e);
+}
+
+void ChannelsPanel::dropAt(QPoint pos)
+{
+    if (!session_) return;
+    const int k = alphaOf(channelOfRow(dragRow_));
+    if (k < 0) return;
+    ++orderSerial_;
+    const QPoint global = list_->viewport()->mapToGlobal(pos);
+    const auto over = [&](QToolButton* b) { return b->isVisible() && b->rect().contains(b->mapFromGlobal(global)); };
+    // Sur un bouton du bas, comme dans Photoshop
+    if (over(remove_)) {
+        session_->deleteChannel(k);
+        return;
+    }
+    if (over(add_)) {
+        if (add_->isEnabled()) session_->duplicateChannel(k, tr("%1 copie").arg(QString::fromStdString(session_->doc().channels[static_cast<size_t>(k)].name)));
+        return;
+    }
+    if (over(load_)) {
+        session_->loadSelection(Session::SelectionSource::Channel, k, false, img::Mask::Op::Replace);
+        return;
+    }
+    const QModelIndex at = list_->indexAt(pos);
+    if (!at.isValid()) return;
+    const int target = alphaOf(channelOfRow(at.row()));
+    if (target < 0) return;
+    // Rang parmi les couches restantes une fois la couche ôtée (PhotoCraft reorder)
+    const QRect r = list_->visualRect(at);
+    int to = target + (pos.y() < r.center().y() ? 0 : 1);
+    if (to > k) --to;
+    session_->moveChannel(k, to);
+}
+
 void ChannelsPanel::showEvent(QShowEvent* e)
 {
     QWidget::showEvent(e);
@@ -420,7 +519,7 @@ void ChannelsPanel::fillMenu(QMenu& menu, int row)
             else session_->deleteChannel(k);
         })->setEnabled(k >= 0 || mask);
         menu.addSeparator();
-        menu.addAction(tr("Nouvelle couche…"), this, [this] { session_->newChannel(QString()); })->setEnabled(add_->isEnabled());
+        menu.addAction(tr("Nouvelle couche…"), this, [this] { emit newChannelRequested(); })->setEnabled(add_->isEnabled());
         menu.addAction(tr("Nouvelle couche de ton direct…"), this, [this] { emit newSpotRequested(); })->setEnabled(add_->isEnabled());
         menu.addSeparator();
         menu.addAction(tr("Options de couche…"), this, [this, k, mask] {

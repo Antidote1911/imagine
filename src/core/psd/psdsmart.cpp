@@ -21,7 +21,7 @@ constexpr uint32_t kMaxSlots = 64;
 constexpr std::string_view kLinkKeys[] = {"lnk2", "lnk3", "lnkD", "lnkE"};
 constexpr std::string_view kEffectKeys[] = {"FEid", "FXid"};
 constexpr std::string_view kWarps[] = {"warpNone", "warpCustom", "warpArc", "warpArcLower", "warpArcUpper", "warpArch", "warpBulge", "warpShellLower", "warpShellUpper",
-                                       "warpFlag", "warpWave", "warpFish", "warpRise", "warpFisheye", "warpInflate", "warpSqueeze", "warpTwist"};
+                                       "warpFlag", "warpWave", "warpFish", "warpRise", "warpFisheye", "warpInflate", "warpSqueeze", "warpTwist", "warpCylinder"};
 
 template <class List> bool holds(const List& list, std::string_view key) { return std::find(std::begin(list), std::end(list), key) != std::end(list); }
 
@@ -353,7 +353,8 @@ std::optional<std::vector<double>> knotsOf(const Descriptor& envelope, const cha
     return n;
 }
 
-// readable faux : une déformation qu'imagine ne sait pas refaire (cylindre, grille abîmée) ; rien : pas de déformation
+// readable faux : une déformation qu'imagine ne sait pas refaire (cylindre vertical ou distordu, grille abîmée) ;
+// rien : pas de déformation
 std::optional<Warp> warpOf(const Descriptor& d, bool& readable)
 {
     readable = false;
@@ -380,6 +381,16 @@ std::optional<Warp> warpOf(const Descriptor& d, bool& readable)
     w.hDistort = percent("warpPerspective");
     w.vDistort = percent("warpPerspectiveOther");
     w.vertical = d.enumValue("warpRotate") == "Vrtc";
+    // Cylindre : ses sept warpValues ; seul le cylindre horizontal sans distorsion a été mesuré (PhotoCraft, #4112)
+    if (w.style == WarpStyle::Cylinder) {
+        if (w.vertical || w.hDistort != 0 || w.vDistort != 0) return std::nullopt;
+        const auto values = numbersOf(d.get("warpValues"));
+        if (!values) return std::nullopt;
+        auto c = Warp::cylinder(*values, w.bounds);
+        if (!c) return std::nullopt;
+        readable = true;
+        return c;
+    }
     if (w.style == WarpStyle::Custom) {
         const Descriptor* e = d.obj("customEnvelopeWarp");
         const Value* points = e ? e->get("meshPoints") : nullptr;
@@ -413,7 +424,7 @@ std::optional<Warp> warpOf(const Descriptor& d, bool& readable)
 Box frameOf(const Warp* w, double width, double height, bool perspective)
 {
     const Box whole{0, 0, width, height};
-    if (perspective || !w || w->style != WarpStyle::Custom || !w->mesh || !w->mesh->valid()) return whole;
+    if (perspective || !w || (w->style != WarpStyle::Custom && w->style != WarpStyle::Cylinder) || !w->mesh || !w->mesh->valid()) return whole;
     const Box b = w->mesh->controlBounds();
     return b[2] - b[0] > 1e-9 && b[3] - b[1] > 1e-9 ? b : whole;
 }
@@ -518,8 +529,13 @@ Descriptor warpHead(const char* cls, const Warp& w)
 {
     Descriptor d(cls);
     d.with("warpStyle", Value::enumeration("warpStyle", kWarps[static_cast<size_t>(w.style)]))
-        .with("warpValue", Value::dbl(w.bend))
-        .with("warpPerspective", Value::dbl(w.hDistort))
+        .with("warpValue", Value::dbl(w.bend));
+    if (w.style == WarpStyle::Cylinder) { // le cylindre s'écrit par ses sept valeurs (PhotoCraft, #4112)
+        std::vector<Value> values;
+        for (const double v : w.values) values.push_back(Value::dbl(v));
+        d.with("warpValues", Value::listOf(std::move(values)));
+    }
+    d.with("warpPerspective", Value::dbl(w.hDistort))
         .with("warpPerspectiveOther", Value::dbl(w.vDistort))
         .with("warpRotate", Value::enumeration("Ornt", w.vertical ? "Vrtc" : "Hrzn"))
         .with("bounds", Value::obj(Descriptor("classFloatRect")
@@ -539,7 +555,7 @@ Value meshValue(const BezierMesh& m)
     return Value::array(Descriptor("rationalPoint").with("Hrzn", Value::units("#Pxl", std::move(x))).with("Vrtc", Value::units("#Pxl", std::move(y))), static_cast<uint32_t>(m.points.size()));
 }
 
-bool split(const std::optional<Warp>& w) { return w && w->mesh && w->mesh->points.size() != 16; }
+bool split(const std::optional<Warp>& w) { return w && w->style == WarpStyle::Custom && w->mesh && w->mesh->points.size() != 16; }
 
 // « warp » : la déformation d'un seul carreau ; une grille fractionnée n'est que dans « quiltWarp »
 Value warpValue(const std::optional<Warp>& w, double width, double height)
@@ -597,6 +613,18 @@ std::optional<Pose> poseOf(const std::vector<std::variant<Homography, Warp>>& st
     const auto& b = before.m;
     if (warps == 1 && affine(before) && b[1] == 0 && b[3] == 0 && b[0] > 0 && b[4] > 0) {
         Warp& w = *p.warp;
+        if (w.style == WarpStyle::Cylinder && w.values.size() == 7) { // un cylindre le reste : ses valeurs ramenées au contenu
+            std::vector<double> v = w.values;
+            const double k = b[0] / b[4]; // profondeurs en demi-axes : elles suivent le changement de proportions
+            v[0] = (v[0] - b[2]) / b[0], v[2] = (v[2] - b[2]) / b[0];
+            v[1] = (v[1] - b[5]) / b[4], v[3] = (v[3] - b[5]) / b[4];
+            v[4] *= k, v[5] *= k;
+            const Box box{(w.bounds[0] - b[2]) / b[0], (w.bounds[1] - b[5]) / b[4], (w.bounds[2] - b[2]) / b[0], (w.bounds[3] - b[5]) / b[4]};
+            if (auto c = Warp::cylinder(v, box)) {
+                w = std::move(*c);
+                return p;
+            }
+        }
         if (std::abs(b[0] - b[4]) > 1e-9 && w.style != WarpStyle::Custom) { // un style dépend des proportions : sa grille
             w.mesh = w.toMesh();
             w.style = WarpStyle::Custom;

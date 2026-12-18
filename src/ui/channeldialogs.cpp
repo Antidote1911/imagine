@@ -141,11 +141,11 @@ std::optional<LoadSelection> askLoadSelection(QWidget* parent, const QStringList
 }
 
 namespace {
-std::optional<img::AlphaChannel> channelForm(QWidget* parent, const img::AlphaChannel& start, bool newSpot)
+std::optional<img::AlphaChannel> channelForm(QWidget* parent, const img::AlphaChannel& start, bool newSpot, bool newChannel = false)
 {
     QDialog dlg(parent);
-    dlg.setObjectName(newSpot ? QStringLiteral("newSpotChannel") : QStringLiteral("channelOptions"));
-    dlg.setWindowTitle(newSpot ? QObject::tr("Nouvelle couche de ton direct") : QObject::tr("Options de couche"));
+    dlg.setObjectName(newSpot ? QStringLiteral("newSpotChannel") : newChannel ? QStringLiteral("newChannelOptions") : QStringLiteral("channelOptions"));
+    dlg.setWindowTitle(newSpot ? QObject::tr("Nouvelle couche de ton direct") : newChannel ? QObject::tr("Nouvelle couche") : QObject::tr("Options de couche"));
     img::AlphaChannel out = start;
     auto* root = new QHBoxLayout(&dlg);
     auto* left = new QVBoxLayout;
@@ -167,6 +167,7 @@ std::optional<img::AlphaChannel> channelForm(QWidget* parent, const img::AlphaCh
     iv->addWidget(masked);
     iv->addWidget(selected);
     iv->addWidget(spot);
+    spot->setVisible(!newChannel); // une nouvelle couche est une couche alpha
     left->addWidget(indicates);
     indicates->setVisible(!newSpot);
     auto* colorBox = new QGroupBox(newSpot ? QObject::tr("Caractéristiques de l'encre") : QObject::tr("Couleur"));
@@ -215,6 +216,7 @@ std::optional<img::AlphaChannel> channelForm(QWidget* parent, const img::AlphaCh
 
 std::optional<img::AlphaChannel> askChannelOptions(QWidget* parent, const img::AlphaChannel& start) { return channelForm(parent, start, false); }
 std::optional<img::AlphaChannel> askNewSpotChannel(QWidget* parent, const img::AlphaChannel& start) { return channelForm(parent, start, true); }
+std::optional<img::AlphaChannel> askNewChannel(QWidget* parent, const img::AlphaChannel& start) { return channelForm(parent, start, false, true); }
 
 QStringList colorChannelNames(img::ColorMode mode)
 {

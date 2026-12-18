@@ -18,6 +18,8 @@
 #include <QButtonGroup>
 #include <QCheckBox>
 #include <QComboBox>
+#include <QDialog>
+#include <QDialogButtonBox>
 #include <QStandardItemModel>
 #include <QDoubleSpinBox>
 #include <QFontComboBox>
@@ -182,6 +184,8 @@ QFrame* separator()
 }
 
 } // namespace
+
+QIcon gradientStyleIcon(img::GradientType type, QSize size) { return gradientIcon(type, Qt::black, Qt::white, size); }
 
 OptionsBar::OptionsBar(ToolState* tools, QWidget* parent) : QToolBar(tr("Options"), parent), tools_(tools)
 {
@@ -578,7 +582,9 @@ QWidget* OptionsBar::brushPage(BrushPage& page, img::BrushSettings* settings, To
         page.settings->opacity = page.opacity->value() / 100.0f;
         page.settings->flow = page.flow->value() / 100.0f;
         page.settings->pressureSize = page.pressureSize->isChecked();
-        if (page.mode) page.settings->mode = blendModeOf(page.mode);
+        // Normal montré à la place de Derrière ou Effacer n'est pas un choix : le réglage reste
+        if (page.mode && !(&page == &pencil_ && pencilShowsNormal() && blendModeOf(page.mode) == img::BlendMode::Normal))
+            page.settings->mode = blendModeOf(page.mode);
         if (page.eraserMode) {
             tools_->eraserMode = static_cast<EraserMode>(page.eraserMode->currentIndex());
             // Pavé : opacité et flux ne comptent pas (grisés, comme dans Photoshop)
@@ -948,8 +954,21 @@ void OptionsBar::selectPage(SelectPage& page, SelectKind kind)
         l->addWidget(new QLabel(tr("Couleur :")));
         l->addWidget(moveColor_ = levelBox("moveColor", 0, 10, tr("Régler à quel point la couleur de la source peut être modifiée")));
         l->addWidget(moveAll_ = new QCheckBox(tr("Échantillonner tous les calques")));
-        l->addWidget(fixedCheck(tr("Transformer au dépôt")));
+        l->addWidget(moveOnDrop_ = new QCheckBox(tr("Transformer en cas de dépôt")));
+        moveOnDrop_->setObjectName(QStringLiteral("contentMoveTransformOnDrop"));
+        moveOnDrop_->setToolTip(tr("Permet de faire pivoter et de mettre à l'échelle la sélection"));
         l->addStretch();
+        // Pendant la boîte de Transformer en cas de dépôt : ⊘ et ✓ au bout de la barre (PhotoCraft)
+        moveBoxCancel_ = iconButton("ban", tr("Annuler la transformation"), false);
+        moveBoxApply_ = iconButton("check", tr("Valider la transformation"), false);
+        moveBoxCancel_->setObjectName(QStringLiteral("contentMoveCancel"));
+        moveBoxApply_->setObjectName(QStringLiteral("contentMoveApply"));
+        moveBoxCancel_->hide();
+        moveBoxApply_->hide();
+        l->addWidget(moveBoxCancel_);
+        l->addWidget(moveBoxApply_);
+        connect(moveBoxCancel_, &QToolButton::clicked, this, [this] { emit contentMoveAnswered(false); });
+        connect(moveBoxApply_, &QToolButton::clicked, this, [this] { emit contentMoveAnswered(true); });
         const auto apply = [this] {
             if (syncing_) return;
             PatchSettings& p = tools_->patch;
@@ -957,12 +976,14 @@ void OptionsBar::selectPage(SelectPage& page, SelectKind kind)
             p.structure = moveStructure_->value();
             p.color = moveColor_->value();
             p.moveAllLayers = moveAll_->isChecked();
+            p.transformOnDrop = moveOnDrop_->isChecked();
             emit changed();
         };
         connect(contentMoveMode_, &QComboBox::currentIndexChanged, this, apply);
         connect(moveStructure_, &QSpinBox::valueChanged, this, apply);
         connect(moveColor_, &QSpinBox::valueChanged, this, apply);
         connect(moveAll_, &QCheckBox::toggled, this, apply);
+        connect(moveOnDrop_, &QCheckBox::toggled, this, apply);
         return;
     }
     if (kind == SelectKind::Patch) {
@@ -2733,6 +2754,7 @@ static QIcon warpIcon(img::WarpStyle style)
     img::Warp w;
     w.style = style;
     if (style != img::WarpStyle::Custom) w.bend = 50;
+    if (style == img::WarpStyle::Cylinder) w = *img::Warp::cylinderFor({0, 0, 1, 1}); // le cylindre de départ du menu
     QPainterPath lines;
     for (int i = 0; i <= 3; ++i)
         for (const bool across : {true, false})
@@ -2752,6 +2774,42 @@ static QIcon warpIcon(img::WarpStyle style)
     const double s = 14 / std::max(box.width(), box.height());
     p.drawPath((QTransform::fromTranslate(-box.center().x(), -box.center().y()) * QTransform::fromScale(s, s) * QTransform::fromTranslate(8, 8)).map(lines));
     return pm;
+}
+
+// Grille › Personnalisé… : la boîte Taille de grille personnalisée (PhotoCraft #12502), Colonnes et Lignes de 1 à 50,
+// 3 × 3 à chaque ouverture ; OK pose une grille régulière, la surface gardée ; Annuler ne change rien
+void OptionsBar::openCustomWarpGrid()
+{
+    TransformState& t = tools_->transform;
+    if (!t.warp) return;
+    QDialog dlg(this);
+    dlg.setObjectName(QStringLiteral("warpCustomGridDialog"));
+    dlg.setWindowTitle(tr("Taille de grille personnalisée"));
+    auto* form = new QFormLayout;
+    const auto count = [&](const char* name) {
+        auto* f = new QSpinBox;
+        f->setObjectName(QLatin1String(name));
+        f->setRange(1, 50);
+        f->setValue(3);
+        return f;
+    };
+    QSpinBox* columns = count("warpGridColumns");
+    QSpinBox* rows = count("warpGridRows");
+    form->addRow(tr("Colonnes :"), columns);
+    form->addRow(tr("Lignes :"), rows);
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+    connect(buttons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+    auto* box = new QVBoxLayout(&dlg);
+    box->addLayout(form);
+    box->addWidget(buttons);
+    if (dlg.exec() == QDialog::Accepted && t.warp) {
+        t.warp = img::resizeWarp(*t.warp, static_cast<size_t>(columns->value()), static_cast<size_t>(rows->value()));
+        t.warpGrid = -1;
+        t.pendingSplit.reset();
+        emit warpEdited();
+    }
+    refresh();
 }
 
 QWidget* OptionsBar::warpPage()
@@ -2787,10 +2845,14 @@ QWidget* OptionsBar::warpPage()
     warpGrid_->addItem(tr("4 × 4"), 4);
     warpGrid_->addItem(tr("5 × 5"), 5);
     warpGrid_->addItem(tr("Personnalisé…"), -1);
-    if (auto* model = qobject_cast<QStandardItemModel*>(warpGrid_->model())) model->item(4)->setEnabled(false);
     l->addWidget(warpGrid_);
     connect(warpGrid_, &QComboBox::currentIndexChanged, this, [this] {
-        if (!syncing_) emit warpGridRequested(warpGrid_->currentData().toInt());
+        if (syncing_) return;
+        if (warpGrid_->currentData().toInt() < 0) openCustomWarpGrid();
+        else emit warpGridRequested(warpGrid_->currentData().toInt());
+    });
+    connect(warpGrid_, &QComboBox::activated, this, [this](int i) { // Personnalisé… choisi de nouveau
+        if (warpGrid_->itemData(i).toInt() < 0 && tools_->transform.warpGrid < 0) openCustomWarpGrid();
     });
     l->addWidget(new QLabel(tr("Déformation :")));
     warpStyle_ = new QComboBox;
@@ -2817,8 +2879,7 @@ QWidget* OptionsBar::warpPage()
         warpStyle_->addItem(warpIcon(style), name, static_cast<int>(style));
     }
     warpStyle_->insertSeparator(warpStyle_->count());
-    warpStyle_->addItem(tr("Cylindre"), -1);
-    if (auto* model = qobject_cast<QStandardItemModel*>(warpStyle_->model())) model->item(warpStyle_->count() - 1)->setEnabled(false);
+    warpStyle_->addItem(warpIcon(img::WarpStyle::Cylinder), tr("Cylindre"), static_cast<int>(img::WarpStyle::Cylinder));
     l->addWidget(warpStyle_);
     warpVertical_ = iconButton("arrow-down-up", tr("Modifier l'orientation de la déformation"), true);
     warpVertical_->setCheckable(true);
@@ -2863,12 +2924,20 @@ QWidget* OptionsBar::warpPage()
         if (style < 0) return;
         const auto s = static_cast<img::WarpStyle>(style);
         if (s == img::WarpStyle::Custom) {
-            if (wp.style != img::WarpStyle::Custom) wp = img::resizeWarp(wp, 1); // le style devient une grille modifiable
+            if (wp.style == img::WarpStyle::Cylinder) wp.style = img::WarpStyle::Custom, wp.values.clear(); // sa grille, telle quelle
+            else if (wp.style != img::WarpStyle::Custom) wp = img::resizeWarp(wp, 1); // le style devient une grille modifiable
+        } else if (s == img::WarpStyle::Cylinder) {
+            // Le cylindre de départ sur la boîte ; une boîte trop mince garde sa forme (PhotoCraft)
+            if (wp.style != img::WarpStyle::Cylinder) {
+                if (auto c = img::Warp::cylinderFor(wp.bounds)) wp = std::move(*c);
+                else wp = img::resizeWarp(wp, 1);
+            }
         } else {
-            if (wp.style == img::WarpStyle::Custom) wp.bend = 50, wp.hDistort = wp.vDistort = 0, wp.vertical = false; // valeur de départ de Photoshop
+            if (wp.style == img::WarpStyle::Custom || wp.style == img::WarpStyle::Cylinder) wp.bend = 50, wp.hDistort = wp.vDistort = 0, wp.vertical = false; // valeur de départ de Photoshop
             else wp.bend = warpBend_->value(), wp.hDistort = warpH_->value(), wp.vDistort = warpV_->value(), wp.vertical = warpVertical_->isChecked();
             wp.style = s;
             wp.mesh.reset();
+            wp.values.clear();
         }
         tools_->transform.pendingSplit.reset();
         emit warpEdited();
@@ -3244,6 +3313,20 @@ QWidget* OptionsBar::removePage()
     for (QCheckBox* b : {removeAll_, removeEach_, removeNewLayer_}) connect(b, &QCheckBox::toggled, this, apply);
     connect(removeOpacity_, &QSpinBox::valueChanged, this, apply);
     return w;
+}
+
+// Déplacement basé sur le contenu : la boîte de Transformer en cas de dépôt est posée ; ⊘ et ✓ répondent, les autres
+// réglages attendent (PhotoCraft)
+void OptionsBar::setContentMoveBox(bool up)
+{
+    moveBoxCancel_->setVisible(up);
+    moveBoxApply_->setVisible(up);
+    moveBoxCancel_->setEnabled(up);
+    moveBoxApply_->setEnabled(up);
+    for (QWidget* w : std::initializer_list<QWidget*>{contentMoveMode_, moveStructure_, moveColor_, moveAll_, moveOnDrop_})
+        w->setEnabled(!up);
+    for (QToolButton* b : contentMove_.ops)
+        if (b) b->setEnabled(!up);
 }
 
 // Des traits de l'outil Retirer attendent : ✓ et ⊘ répondent, la case ne change plus
@@ -4185,8 +4268,20 @@ QWidget* OptionsBar::gradientPage()
 {
     auto* w = new QWidget;
     QHBoxLayout* l = row(w);
-    // Sélecteur de dégradé : l'aperçu du dégradé choisi ; la flèche ouvre les dégradés prédéfinis (l'éditeur de
-    // dégradé, ouvert par un clic sur l'aperçu dans Photoshop, reste à faire)
+    // Première case : Dégradé (calque de remplissage retouché sur l'image) ou Dégradé classique (pixels peints), Dégradé
+    // par défaut comme PhotoCraft (#12015)
+    l->addWidget(gradientKind_ = new QComboBox);
+    gradientKind_->setObjectName(QStringLiteral("gradientKind"));
+    gradientKind_->setToolTip(tr("Mode de dégradé"));
+    gradientKind_->addItem(tr("Dégradé"));
+    gradientKind_->addItem(tr("Dégradé classique"));
+    connect(gradientKind_, &QComboBox::currentIndexChanged, this, [this](int i) {
+        if (syncing_ || gradientForced_) return;
+        tools_->gradient.classic = i == 1;
+        syncGradientCells();
+        emit changed();
+    });
+    // Sélecteur de dégradé : l'aperçu du dégradé choisi ; la flèche ouvre les dégradés prédéfinis
     gradientPreview_ = new QToolButton;
     gradientPreview_->setObjectName(QStringLiteral("gradientPreview"));
     gradientPreview_->setIconSize(QSize(72, 16));
@@ -4219,6 +4314,7 @@ QWidget* OptionsBar::gradientPage()
     const QString names[5] = {tr("Dégradé linéaire"), tr("Dégradé radial"), tr("Dégradé angulaire"), tr("Dégradé réfléchi"), tr("Dégradé en losange")};
     for (int i = 0; i < 5; ++i) {
         QToolButton* b = gradientTypes_[i] = new QToolButton;
+        b->setObjectName(QStringLiteral("gradientStyle%1").arg(i));
         b->setIcon(gradientIcon(static_cast<img::GradientType>(i), Qt::black, Qt::white, QSize(18, 18)));
         b->setToolTip(names[i]);
         b->setAutoRaise(true);
@@ -4229,16 +4325,19 @@ QWidget* OptionsBar::gradientPage()
             if (syncing_ || !on) return;
             tools_->gradient.type = static_cast<img::GradientType>(i);
             emit changed();
+            emit gradientOptionsEdited(true, false, false);
         });
     }
     l->addWidget(separator());
-    l->addWidget(new QLabel(tr("Mode :")));
+    l->addWidget(gradientModeLabel_ = new QLabel(tr("Mode :")));
     l->addWidget(gradientMode_ = new QComboBox);
     fillBlendModes(gradientMode_, true, false);
-    l->addWidget(new QLabel(tr("Opacité :")));
+    l->addWidget(gradientOpacityLabel_ = new QLabel(tr("Opacité :")));
     l->addWidget(gradientOpacity_ = percent(100));
     l->addWidget(gradientReverse_ = new QCheckBox(tr("Inverser l'ordre")));
     l->addWidget(gradientDither_ = new QCheckBox(tr("Tramage")));
+    gradientReverse_->setObjectName(QStringLiteral("gradientReverse"));
+    gradientDither_->setObjectName(QStringLiteral("gradientDither"));
     l->addWidget(gradientTransparency_ = new QCheckBox(tr("Transparence")));
     gradientTransparency_->setObjectName(QStringLiteral("gradientTransparency"));
     // Méthode : l'interpolation, dans l'ordre de PhotoCraft (#12004)
@@ -4254,6 +4353,7 @@ QWidget* OptionsBar::gradientPage()
     const auto apply = [this] {
         if (syncing_) return;
         GradientSettings& g = tools_->gradient;
+        const bool reverse = g.reverse != gradientReverse_->isChecked(), dither = g.dither != gradientDither_->isChecked();
         g.mode = blendModeOf(gradientMode_);
         g.opacity = gradientOpacity_->value();
         g.reverse = gradientReverse_->isChecked();
@@ -4262,6 +4362,7 @@ QWidget* OptionsBar::gradientPage()
         g.method = static_cast<img::GradientMethod>(gradientMethod_->currentData().toInt());
         refresh();
         emit changed();
+        if (reverse || dither) emit gradientOptionsEdited(false, reverse, dither);
     };
     connect(gradientMode_, &QComboBox::currentIndexChanged, this, apply);
     connect(gradientOpacity_, &QSpinBox::valueChanged, this, apply);
@@ -4270,6 +4371,32 @@ QWidget* OptionsBar::gradientPage()
     connect(gradientTransparency_, &QCheckBox::toggled, this, apply);
     connect(gradientMethod_, &QComboBox::currentIndexChanged, this, apply);
     return w;
+}
+
+// Cases du Dégradé selon le mode : Mode et Opacité pour le Dégradé classique ou un masque de fusion ciblé, Transparence
+// pour le Dégradé classique seulement ; un calque Dégradé choisi se retouche en mode Dégradé, la case Mode le dit et
+// reste grisée (PhotoCraft bar.rs, #12007, #12008, #12009)
+void OptionsBar::syncGradientCells()
+{
+    if (!gradientKind_) return;
+    const bool classic = tools_->gradient.classic && !gradientForced_;
+    {
+        const QSignalBlocker block(gradientKind_);
+        gradientKind_->setCurrentIndex(classic ? 1 : 0);
+    }
+    gradientKind_->setEnabled(!gradientForced_);
+    const bool blend = classic || gradientMaskControls_;
+    for (QWidget* c : {gradientModeLabel_, static_cast<QWidget*>(gradientMode_), gradientOpacityLabel_, static_cast<QWidget*>(gradientOpacity_)})
+        c->setVisible(blend);
+    gradientTransparency_->setVisible(classic);
+}
+
+void OptionsBar::setGradientTarget(bool forced, bool maskControls)
+{
+    if (forced == gradientForced_ && maskControls == gradientMaskControls_) return;
+    gradientForced_ = forced;
+    gradientMaskControls_ = maskControls;
+    syncGradientCells();
 }
 
 // Taille d'échantillonnage de la pipette et de l'outil Échantillonnage de couleur (la même que celle de la baguette)
@@ -4412,6 +4539,7 @@ void OptionsBar::syncBrush(BrushPage& page)
     page.pressureSize->setChecked(b.pressureSize);
     page.preset->setText(QString::number(page.size->value()));
     if (page.mode) selectBlendMode(page.mode, b.mode);
+    if (&page == &pencil_) showPencilMode();
     if (page.eraserMode) {
         page.eraserMode->setCurrentIndex(static_cast<int>(tools_->eraserMode));
         const bool block = tools_->eraserMode == EraserMode::Block;
@@ -4433,10 +4561,25 @@ void OptionsBar::syncBrush(BrushPage& page)
     }
 }
 
+bool OptionsBar::pencilShowsNormal() const
+{
+    const img::BlendMode m = tools_->pencil.mode;
+    return !pencilTransparency_ && (m == img::BlendMode::Behind || m == img::BlendMode::Clear);
+}
+
+void OptionsBar::showPencilMode()
+{
+    if (!pencil_.mode) return;
+    const QSignalBlocker block(pencil_.mode);
+    selectBlendMode(pencil_.mode, pencilShowsNormal() ? img::BlendMode::Normal : tools_->pencil.mode);
+}
+
 void OptionsBar::setPaintTarget(bool transparency, bool colour, const std::vector<img::BlendMode>& greyedGradient)
 {
     setPaintModesEnabled(brush_.mode, transparency, colour);
     setPaintModesEnabled(pencil_.mode, transparency, colour);
+    pencilTransparency_ = transparency;
+    showPencilMode();
     setPaintModesEnabled(history_.mode, transparency, colour);
     setPaintModesEnabled(cloneMode_, transparency, colour);
     setPaintModesEnabled(bucketMode_, transparency, true);
@@ -4727,6 +4870,7 @@ void OptionsBar::refresh()
     moveStructure_->setValue(tools_->patch.structure);
     moveColor_->setValue(tools_->patch.color);
     moveAll_->setChecked(tools_->patch.moveAllLayers);
+    moveOnDrop_->setChecked(tools_->patch.transformOnDrop);
     // Réglages propres à l'outil actif (la page des rectangles sert aux quatre outils du groupe)
     const SelectionToolSettings& own = tools_->selectionSettings();
     for (SelectPage* page : {&marquee_, &lasso_, &magnetic_}) {
@@ -4820,6 +4964,7 @@ void OptionsBar::refresh()
     gradientDither_->setChecked(g.dither);
     gradientTransparency_->setChecked(g.transparency);
     gradientMethod_->setCurrentIndex(gradientMethod_->findData(static_cast<int>(g.method)));
+    syncGradientCells();
     {
         const QuickSelectSettings& q = tools_->quick;
         quickOps_[q.op == img::Mask::Op::Add ? 1 : q.op == img::Mask::Op::Subtract ? 2 : 0]->setChecked(true);
@@ -4856,18 +5001,20 @@ void OptionsBar::refresh()
     if (t.warp) {
         const img::Warp& wp = *t.warp;
         warpStyle_->setCurrentIndex(warpStyle_->findData(static_cast<int>(wp.style)));
-        const bool preset = wp.style != img::WarpStyle::Custom;
+        // Un cylindre n'a ni inflexion, ni grille, ni fractionnement : ses poignées sont les siennes
+        const bool preset = wp.style != img::WarpStyle::Custom && wp.style != img::WarpStyle::Cylinder;
+        const bool mesh = wp.style == img::WarpStyle::Custom;
         warpBend_->setValue(preset ? wp.bend : 0);
         warpH_->setValue(preset ? wp.hDistort : 0);
         warpV_->setValue(preset ? wp.vDistort : 0);
         warpVertical_->setChecked(preset && wp.vertical);
         for (QWidget* f : std::initializer_list<QWidget*>{warpBend_, warpH_, warpV_, warpVertical_}) f->setEnabled(preset);
         warpGrid_->setCurrentIndex(std::max(0, warpGrid_->findData(t.warpGrid)));
-        warpGrid_->setEnabled(!preset);
+        warpGrid_->setEnabled(mesh);
         static constexpr img::WarpSplit kinds[3] = {img::WarpSplit::Crosswise, img::WarpSplit::Vertical, img::WarpSplit::Horizontal};
         for (size_t i = 0; i < 3; ++i) {
             warpSplit_[i]->setChecked(t.pendingSplit == kinds[i]);
-            warpSplit_[i]->setEnabled(!preset);
+            warpSplit_[i]->setEnabled(mesh);
         }
     }
     if (t.puppet && puppetMode_) {

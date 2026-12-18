@@ -13,27 +13,37 @@ class QSpinBox;
 class QTreeWidget;
 class ToolState;
 
-// Formes prédéfinies de l'utilisateur (Edition › Définir une forme prédéfinie…), gardées d'une séance à l'autre ;
-// elles suivent les formes intégrées, hors des groupes, comme dans Photoshop
+// Formes prédéfinies : les formes intégrées, puis celles de l'utilisateur (Edition › Définir une forme prédéfinie…), hors
+// des groupes, comme dans Photoshop. La liste se renomme et se raccourcit par le Gestionnaire des paramètres prédéfinis ;
+// elle est gardée d'une séance à l'autre (une forme intégrée par son nom d'origine)
 class BrushLibrary : public QObject {
     Q_OBJECT
 public:
     static BrushLibrary& instance();
-    const std::vector<img::BrushPreset>& user() const { return user_; }
     void add(img::BrushPreset preset);
     // Nom proposé : celui du document enregistré (« Nom 2 »… s'il est pris), sinon « Forme échantillon 1 »…
     QString nextName(const QString& document = {}) const;
-    // Forme numéro index : les formes intégrées, puis celles de l'utilisateur
+    // Forme numéro index, dans l'ordre de la liste
     const img::BrushPreset* at(int index) const;
     int count() const;
+    // Gestionnaire des paramètres prédéfinis (règles de PhotoCraft) : un nom déjà pris (sans tenir compte de la casse)
+    // est refusé ; une forme intégrée renommée devient une forme de l'utilisateur
+    bool rename(int index, const QString& name);
+    void remove(int index);
+    void move(int index, int to);
+    void reset(); // pour les tests : les formes intégrées seules
 
 signals:
     void changed();
 
 private:
+    struct Entry {
+        img::BrushPreset preset;
+        std::string builtin; // nom d'origine d'une forme intégrée, vide pour une forme de l'utilisateur
+    };
     BrushLibrary();
     void save() const;
-    std::vector<img::BrushPreset> user_;
+    std::vector<Entry> all_;
 };
 
 // Remplit une liste (panneau Formes, sélecteur de la barre d'options) : groupes intégrés, puis formes de

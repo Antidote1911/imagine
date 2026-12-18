@@ -9,8 +9,9 @@
 
 namespace img {
 
-// indices : w × h entrées dans palette (256 au plus) ; transparent : l'indice transparent, ou -1
-std::vector<uint8_t> encodeGif(int w, int h, const std::vector<uint8_t>& indices, const std::vector<Rgba8>& palette, int transparent);
+// indices : w × h entrées dans palette (256 au plus) ; transparent : l'indice transparent, ou -1 ; interlaced : lignes
+// rangées en quatre passes (Enregistrer pour le web)
+std::vector<uint8_t> encodeGif(int w, int h, const std::vector<uint8_t>& indices, const std::vector<Rgba8>& palette, int transparent, bool interlaced = false);
 
 // Lecture minimale (pour les tests) : la première image, en indices et palette
 bool decodeGif(const std::vector<uint8_t>& data, int& w, int& h, std::vector<uint8_t>& indices, std::vector<Rgba8>& palette, int& transparent);

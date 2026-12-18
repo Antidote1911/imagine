@@ -27,6 +27,9 @@ class QStackedWidget;
 class QToolButton;
 class GradientPicker;
 
+// Icône d'un style de dégradé (noir vers blanc), celle des boutons de la barre d'options
+QIcon gradientStyleIcon(img::GradientType type, QSize size);
+
 class OptionsBar : public QToolBar {
     Q_OBJECT
 public:
@@ -60,9 +63,13 @@ private:
 public:
     // La cible des outils (calque, arrière-plan, masque) : grise les modes de peinture qu'elle ne peut pas prendre.
     void setPaintTarget(bool transparency, bool colour, const std::vector<img::BlendMode>& greyedGradient = {});
+    // Dégradé : forced, un calque Dégradé choisi, retouché en mode Dégradé quel que soit le choix (case Mode grisée) ;
+    // maskControls, un masque de fusion ciblé (Mode et Opacité restent montrés en mode Dégradé, PhotoCraft bar.rs)
+    void setGradientTarget(bool forced, bool maskControls);
     // « Effacer de l'historique » grisé (coche gardée) quand l'état source n'a pas le calque actif (PhotoCraft #17692)
     void setEraseHistoryAvailable(bool available);
     void setRemoveWaiting(bool waiting);
+    void setContentMoveBox(bool up); // Déplacement basé sur le contenu : boîte de Transformer en cas de dépôt posée
 
 public:
     void setPerspectiveSize(QSize size); // remplit L et H
@@ -76,6 +83,7 @@ public:
 signals:
     void brushSettingsToggled(); // bouton du panneau Paramètres de forme
     void removeAnswered(bool apply); // outil Retirer : ✓ ou ⊘ pour les traits en attente
+    void contentMoveAnswered(bool apply); // Déplacement basé sur le contenu : ✓ ou ⊘ pour la boîte de Transformer en cas de dépôt
     void cloneSourceToggled();   // bouton du panneau Source de duplication
     void toolPresetChosen(int index);  // sélecteur d'outils prédéfinis : outil numéro index de ToolPresetLibrary
     void toolPresetCreateRequested();  // « Créer un outil prédéfini »
@@ -83,6 +91,8 @@ signals:
     void symmetryRequested(int mode);  // menu Symétrie : un img::SymmetryMode, ou -1 pour la désactiver
     void mergeComponentsRequested(); // menu des opérations de tracé : Fusionner les composants de forme
     void changed();
+    // Dégradé : le style, Inverser ou Simuler ont changé (mode Dégradé : ils modifient le calque Dégradé choisi)
+    void gradientOptionsEdited(bool style, bool reverse, bool dither);
     void artboardSizeChosen(int width, int height); // taille du plan choisi, ou du prochain
     void colorsChanged(); // couleurs de premier plan et d'arrière-plan posées par une option (Pinceau de réglage)
     void zoomActualRequested();
@@ -221,6 +231,7 @@ private:
     QWidget* cropPage();
     QWidget* transformPage();
     QWidget* warpPage();
+    void openCustomWarpGrid(); // Grille › Personnalisé… : boîte Taille de grille personnalisée
 
 public:
     void setAlphaChannels(const QStringList& names); // liste Protéger de l'échelle basée sur le contenu
@@ -283,6 +294,8 @@ private:
     SelectPage marquee_, lasso_, magnetic_, wand_, patch_, contentMove_;
     QSpinBox *magneticWidth_ = nullptr, *magneticContrast_ = nullptr, *magneticFrequency_ = nullptr;
     QComboBox* contentMoveMode_ = nullptr;
+    QCheckBox* moveOnDrop_ = nullptr;
+    QToolButton *moveBoxCancel_ = nullptr, *moveBoxApply_ = nullptr;
     QRadioButton *patchSource_ = nullptr, *patchDestination_ = nullptr;
     QToolButton *removeAdd_ = nullptr, *removeSubtract_ = nullptr, *removeColor_ = nullptr, *removeApply_ = nullptr, *removeCancel_ = nullptr;
     QCheckBox *removeEach_ = nullptr, *removeNewLayer_ = nullptr;
@@ -504,8 +517,16 @@ private:
     QCheckBox* gradientTransparency_ = nullptr;
     QComboBox* gradientMethod_ = nullptr;
     QCheckBox *gradientReverse_ = nullptr, *gradientDither_ = nullptr;
+    QComboBox* gradientKind_ = nullptr; // Dégradé ou Dégradé classique
+    QWidget *gradientModeLabel_ = nullptr, *gradientOpacityLabel_ = nullptr;
+    bool gradientForced_ = false, gradientMaskControls_ = false;
+    void syncGradientCells();
     QToolButton *zoomIn_ = nullptr, *zoomOut_ = nullptr;
     // Cases des outils Zoom et Main, avec le réglage de ToolState qu'elles suivent
     std::vector<std::pair<QCheckBox*, bool ToolState::*>> viewChecks_;
     bool syncing_ = false;
+    // Crayon en Derrière ou Effacer sur une cible sans transparence : la liste montre Normal, le réglage reste (PhotoCraft #20490)
+    bool pencilTransparency_ = true;
+    bool pencilShowsNormal() const;
+    void showPencilMode();
 };

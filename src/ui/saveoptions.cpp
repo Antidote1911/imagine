@@ -1,0 +1,382 @@
+#include "saveoptions.h"
+
+#include "core/imagefile.h"
+#include "core/rastercodecs.h"
+
+#include <QButtonGroup>
+#include <QCheckBox>
+#include <QComboBox>
+#include <QCoreApplication>
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QFile>
+#include <QFileInfo>
+#include <QGridLayout>
+#include <QGroupBox>
+#include <QHBoxLayout>
+#include <QLabel>
+#include <QLocale>
+#include <QRadioButton>
+#include <QSettings>
+#include <QSlider>
+#include <QSpinBox>
+#include <QStandardItemModel>
+#include <QTimer>
+#include <QVBoxLayout>
+
+#include <algorithm>
+#include <memory>
+
+namespace saveoptions {
+
+namespace {
+
+QString tr(const char* text)
+{
+    return QCoreApplication::translate("SaveOptions", text);
+}
+
+bool isJpegSuffix(const QString& s)
+{
+    return s == QLatin1String("jpg") || s == QLatin1String("jpeg") || s == QLatin1String("jpe");
+}
+
+// La dernière réponse d'Options TIFF, où commence la suivante de la session (PhotoCraft tiff_remembered)
+struct TiffRemembered {
+    img::TiffCompression compression = img::TiffCompression::None;
+    bool pyramid = false;
+};
+TiffRemembered& tiffRemembered()
+{
+    static TiffRemembered r;
+    return r;
+}
+
+const char* formatName(imageio::JpegFormat f)
+{
+    return f == imageio::JpegFormat::Optimized ? "optimized" : f == imageio::JpegFormat::Progressive ? "progressive" : "baseline";
+}
+
+// Une boîte d'options : son contenu en colonne, OK et Annuler
+QDialog* makeDialog(QWidget* parent, const QString& title, QVBoxLayout*& column)
+{
+    auto* dlg = new QDialog(parent);
+    dlg->setObjectName(QStringLiteral("saveOptions"));
+    dlg->setWindowTitle(title);
+    column = new QVBoxLayout(dlg);
+    return dlg;
+}
+
+bool finish(QDialog* dlg, QVBoxLayout* column)
+{
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+    column->addWidget(buttons);
+    QObject::connect(buttons, &QDialogButtonBox::accepted, dlg, &QDialog::accept);
+    QObject::connect(buttons, &QDialogButtonBox::rejected, dlg, &QDialog::reject);
+    return dlg->exec() == QDialog::Accepted;
+}
+
+QRadioButton* radio(const QString& text, const char* name, QButtonGroup* group, QLayout* layout, bool enabled = true)
+{
+    auto* r = new QRadioButton(text);
+    r->setObjectName(QLatin1String(name));
+    r->setEnabled(enabled);
+    group->addButton(r);
+    layout->addWidget(r);
+    return r;
+}
+
+// La taille d'un fichier comme Photoshop l'écrit sous l'aperçu : « 12,3 Ko »
+QString sizeText(qint64 bytes)
+{
+    const QLocale l;
+    if (bytes < 1024) return tr("%1 octets").arg(bytes);
+    if (bytes < 1024 * 1024) return tr("%1 Ko").arg(l.toString(bytes / 1024.0, 'f', 1));
+    return tr("%1 Mo").arg(l.toString(bytes / (1024.0 * 1024.0), 'f', 1));
+}
+
+// ---------------------------------------------------------------- Options JPEG
+
+bool askJpeg(QWidget* parent, const img::Document& doc, const QString& ownFile, int fallbackPercent, imageio::WriteOptions& options)
+{
+    const JpegStart start = jpegStart(ownFile, fallbackPercent);
+    QVBoxLayout* column = nullptr;
+    std::unique_ptr<QDialog> dlg(makeDialog(parent, tr("Options JPEG"), column));
+    // Cache : la couleur posée sous la transparence ; Imagine pose toujours le blanc (grisé, comme PhotoCraft ne l'offre pas)
+    auto* matteRow = new QHBoxLayout;
+    matteRow->addWidget(new QLabel(tr("Cache :")));
+    auto* matte = new QComboBox;
+    matte->setObjectName(QStringLiteral("jpegMatte"));
+    matte->addItem(tr("Sans"));
+    matte->setEnabled(false);
+    matteRow->addWidget(matte);
+    matteRow->addStretch(1);
+    column->addLayout(matteRow);
+
+    auto* image = new QGroupBox(tr("Options d'image"));
+    auto* grid = new QGridLayout(image);
+    auto* quality = new QSpinBox;
+    quality->setObjectName(QStringLiteral("jpegQuality"));
+    quality->setRange(0, 12);
+    auto* preset = new QComboBox;
+    preset->setObjectName(QStringLiteral("jpegPreset"));
+    const int presets[] = {3, 5, 8, 10};
+    for (const char* name : {QT_TRANSLATE_NOOP("SaveOptions", "Faible"), QT_TRANSLATE_NOOP("SaveOptions", "Moyenne"), QT_TRANSLATE_NOOP("SaveOptions", "Élevée"),
+                             QT_TRANSLATE_NOOP("SaveOptions", "Maximum")})
+        preset->addItem(tr(name));
+    auto* slider = new QSlider(Qt::Horizontal);
+    slider->setObjectName(QStringLiteral("jpegQualitySlider"));
+    slider->setRange(0, 12);
+    slider->setPageStep(1);
+    slider->setTickPosition(QSlider::TicksBelow);
+    grid->addWidget(new QLabel(tr("Qualité :")), 0, 0);
+    grid->addWidget(quality, 0, 1);
+    grid->addWidget(preset, 0, 2, 1, 2);
+    auto* light = new QLabel(tr("fichier léger"));
+    auto* heavy = new QLabel(tr("fichier lourd"));
+    heavy->setAlignment(Qt::AlignRight);
+    grid->addWidget(light, 1, 0, 1, 2);
+    grid->addWidget(heavy, 1, 2, 1, 2);
+    grid->addWidget(slider, 2, 0, 1, 4);
+    column->addWidget(image);
+    // Le préréglage montre celui où tombe la qualité ; seul un choix dans la liste change la qualité
+    const auto showQuality = [=](int q) {
+        const QSignalBlocker a(quality), b(slider);
+        quality->setValue(q);
+        slider->setValue(q);
+        preset->setCurrentIndex(static_cast<int>(std::find(std::begin(presets), std::end(presets), img::jpegQualityPreset(q)) - std::begin(presets)));
+    };
+    QObject::connect(quality, &QSpinBox::valueChanged, dlg.get(), showQuality);
+    QObject::connect(slider, &QSlider::valueChanged, dlg.get(), showQuality);
+    QObject::connect(preset, &QComboBox::activated, dlg.get(), [=](int k) { showQuality(presets[std::clamp(k, 0, 3)]); });
+    showQuality(start.quality);
+
+    auto* formats = new QGroupBox(tr("Options de format"));
+    auto* formatColumn = new QVBoxLayout(formats);
+    auto* group = new QButtonGroup(dlg.get());
+    QRadioButton* baseline = radio(tr("Standard de la ligne de base"), "jpegBaseline", group, formatColumn);
+    QRadioButton* optimized = radio(tr("Ligne de base optimisée"), "jpegOptimized", group, formatColumn);
+    auto* progressiveRow = new QHBoxLayout;
+    QRadioButton* progressive = radio(tr("Progressif"), "jpegProgressive", group, progressiveRow);
+    // Balayages : le codeur JPEG de Qt n'en choisit pas le nombre (grisé)
+    progressiveRow->addWidget(new QLabel(tr("Balayages :")));
+    auto* scans = new QComboBox;
+    scans->setObjectName(QStringLiteral("jpegScans"));
+    scans->addItems({QStringLiteral("3"), QStringLiteral("4"), QStringLiteral("5")});
+    scans->setEnabled(false);
+    progressiveRow->addWidget(scans);
+    progressiveRow->addStretch(1);
+    formatColumn->addLayout(progressiveRow);
+    (start.format == imageio::JpegFormat::Optimized ? optimized : start.format == imageio::JpegFormat::Progressive ? progressive : baseline)->setChecked(true);
+    column->addWidget(formats);
+    const auto chosenFormat = [=] {
+        return optimized->isChecked() ? imageio::JpegFormat::Optimized : progressive->isChecked() ? imageio::JpegFormat::Progressive : imageio::JpegFormat::Baseline;
+    };
+    // La qualité écrite : celle du fichier ouvert tant que la boîte reste sur son cran (PhotoCraft finish)
+    const auto percentFor = [start](int q) { return start.ownPercent && img::jpegQualityStep(start.ownPercent) == q ? start.ownPercent : img::jpegQualityPercent(q); };
+
+    // La taille du fichier, recalculée un instant après chaque changement ; au-delà de 40 millions de pixels, aucune
+    auto* size = new QLabel;
+    size->setObjectName(QStringLiteral("jpegSize"));
+    column->addWidget(size);
+    auto* timer = new QTimer(dlg.get());
+    timer->setSingleShot(true);
+    timer->setInterval(150);
+    QObject::connect(timer, &QTimer::timeout, dlg.get(), [&doc, size, quality, chosenFormat, percentFor, options] {
+        if (static_cast<qint64>(doc.width()) * doc.height() > 40'000'000) {
+            size->setText(QStringLiteral("—"));
+            return;
+        }
+        imageio::WriteOptions o = options;
+        o.quality = percentFor(quality->value());
+        o.jpegFormat = chosenFormat();
+        QString error;
+        const QByteArray bytes = imageio::write(doc, QStringLiteral("jpg"), o, error);
+        size->setText(bytes.isEmpty() ? QStringLiteral("—") : sizeText(bytes.size()));
+    });
+    const auto later = [size, timer] {
+        size->setText(QStringLiteral("…"));
+        timer->start();
+    };
+    QObject::connect(quality, &QSpinBox::valueChanged, dlg.get(), later);
+    QObject::connect(slider, &QSlider::valueChanged, dlg.get(), later);
+    QObject::connect(preset, &QComboBox::activated, dlg.get(), later);
+    QObject::connect(group, &QButtonGroup::buttonToggled, dlg.get(), later);
+    later();
+
+    if (!finish(dlg.get(), column)) return false;
+    const int q = quality->value();
+    options.quality = percentFor(q);
+    options.jpegFormat = chosenFormat();
+    // La réponse sert de départ à la suivante ; une qualité laissée sur celle du fichier ouvert n'en est pas une
+    QSettings settings;
+    if (options.quality != start.ownPercent || !start.ownPercent) settings.setValue(QStringLiteral("saveOptions/jpegQuality"), q);
+    settings.setValue(QStringLiteral("saveOptions/jpegFormat"), QLatin1String(formatName(options.jpegFormat)));
+    return true;
+}
+
+// ---------------------------------------------------------------- Options TIFF
+
+bool askTiff(QWidget* parent, const img::Document& doc, imageio::WriteOptions& options)
+{
+    QVBoxLayout* column = nullptr;
+    std::unique_ptr<QDialog> dlg(makeDialog(parent, tr("Options TIFF"), column));
+    const TiffRemembered start = tiffRemembered();
+
+    auto* compression = new QGroupBox(tr("Compression de l'image"));
+    auto* compressionColumn = new QVBoxLayout(compression);
+    auto* group = new QButtonGroup(dlg.get());
+    QRadioButton* none = radio(tr("Sans"), "tiffNone", group, compressionColumn);
+    QRadioButton* lzw = radio(tr("LZW"), "tiffLzw", group, compressionColumn);
+    QRadioButton* zip = radio(tr("ZIP"), "tiffZip", group, compressionColumn);
+    // JPEG : l'encodeur TIFF n'en écrit pas (grisé, comme PhotoCraft ne l'offre pas)
+    radio(tr("JPEG"), "tiffJpeg", group, compressionColumn, false);
+    (start.compression == img::TiffCompression::Lzw ? lzw : start.compression == img::TiffCompression::Deflate ? zip : none)->setChecked(true);
+    column->addWidget(compression);
+
+    // Ordre des pixels et des octets : entrelacés, dans l'ordre du PC, les seuls que l'encodeur écrit (grisés)
+    auto* order = new QGroupBox(tr("Ordre des pixels"));
+    auto* orderColumn = new QVBoxLayout(order);
+    auto* orderGroup = new QButtonGroup(dlg.get());
+    radio(tr("Entrelacé (RVBRVB)"), "tiffInterleaved", orderGroup, orderColumn, false)->setChecked(true);
+    radio(tr("Par couche (RRVVBB)"), "tiffPerChannel", orderGroup, orderColumn, false);
+    column->addWidget(order);
+    auto* bytes = new QGroupBox(tr("Ordre des octets"));
+    auto* bytesColumn = new QVBoxLayout(bytes);
+    auto* bytesGroup = new QButtonGroup(dlg.get());
+    radio(tr("IBM PC"), "tiffIbmPc", bytesGroup, bytesColumn, false)->setChecked(true);
+    radio(tr("Macintosh"), "tiffMacintosh", bytesGroup, bytesColumn, false);
+    column->addWidget(bytes);
+
+    auto* pyramid = new QCheckBox(tr("Enregistrer la pyramide d'images"));
+    pyramid->setObjectName(QStringLiteral("tiffPyramid"));
+    pyramid->setChecked(start.pyramid);
+    column->addWidget(pyramid);
+    // Enregistrer la transparence : sans arrière-plan seulement ; cochée sauf avec des couches alpha ou de ton direct
+    const bool transparent = !doc.hasBackground();
+    auto* transparency = new QCheckBox(tr("Enregistrer la transparence"));
+    transparency->setObjectName(QStringLiteral("tiffTransparency"));
+    transparency->setEnabled(transparent);
+    transparency->setChecked(transparent && doc.channels.empty());
+    column->addWidget(transparency);
+
+    // Compression des calques : Imagine n'écrit pas de TIFF à calques, les calques sont toujours supprimés (grisé)
+    if (doc.layerCount() > 1) {
+        auto* layers = new QGroupBox(tr("Compression des calques"));
+        auto* layersColumn = new QVBoxLayout(layers);
+        auto* layersGroup = new QButtonGroup(dlg.get());
+        radio(tr("RLE (enregistrement plus rapide, fichiers plus volumineux)"), "tiffLayersRle", layersGroup, layersColumn, false);
+        radio(tr("ZIP (enregistrement plus lent, fichiers plus petits)"), "tiffLayersZip", layersGroup, layersColumn, false);
+        auto* discard = new QRadioButton(tr("Supprimer les calques et enregistrer une copie"));
+        discard->setObjectName(QStringLiteral("tiffDiscardLayers"));
+        discard->setChecked(true);
+        discard->setEnabled(false);
+        layersGroup->addButton(discard);
+        layersColumn->addWidget(discard);
+        column->addWidget(layers);
+    }
+
+    if (!finish(dlg.get(), column)) return false;
+    options.tiff = lzw->isChecked() ? img::TiffCompression::Lzw : zip->isChecked() ? img::TiffCompression::Deflate : img::TiffCompression::None;
+    options.tiffPyramid = pyramid->isChecked();
+    options.tiffTransparency = transparent ? std::optional<bool>(transparency->isChecked()) : std::nullopt;
+    tiffRemembered() = {options.tiff, options.tiffPyramid};
+    return true;
+}
+
+// ---------------------------------------------------------------- Options Targa
+
+bool askTarga(QWidget* parent, const img::Document& doc, imageio::WriteOptions& options)
+{
+    QVBoxLayout* column = nullptr;
+    std::unique_ptr<QDialog> dlg(makeDialog(parent, tr("Options Targa"), column));
+    auto* resolution = new QGroupBox(tr("Résolution"));
+    auto* resolutionColumn = new QVBoxLayout(resolution);
+    auto* group = new QButtonGroup(dlg.get());
+    // 16 bits/pixel : l'encodeur n'en écrit pas (grisé, comme PhotoCraft ne l'offre pas)
+    radio(tr("16 bits/pixel"), "tgaBits16", group, resolutionColumn, false);
+    QRadioButton* bits24 = radio(tr("24 bits/pixel"), "tgaBits24", group, resolutionColumn);
+    QRadioButton* bits32 = radio(tr("32 bits/pixel"), "tgaBits32", group, resolutionColumn);
+    (img::tgaDefaultBits(doc) == 32 ? bits32 : bits24)->setChecked(true);
+    column->addWidget(resolution);
+    // Compresser (RLE) : l'encodeur compresse toujours (coché, grisé)
+    auto* rle = new QCheckBox(tr("Compresser (RLE)"));
+    rle->setObjectName(QStringLiteral("tgaRle"));
+    rle->setChecked(true);
+    rle->setEnabled(false);
+    column->addWidget(rle);
+    if (!finish(dlg.get(), column)) return false;
+    options.raster.tgaBits = bits32->isChecked() ? 32 : 24;
+    return true;
+}
+
+// ---------------------------------------------------------------- Options DDS
+
+bool askDds(QWidget* parent, imageio::WriteOptions& options)
+{
+    QVBoxLayout* column = nullptr;
+    std::unique_ptr<QDialog> dlg(makeDialog(parent, tr("Options DDS"), column));
+    // Sans compression, ou BC1 à BC3 (PhotoCraft DDS_COMPRESSIONS) ; sans mipmaps au départ
+    auto* compression = new QGroupBox(tr("Compression"));
+    auto* compressionColumn = new QVBoxLayout(compression);
+    auto* group = new QButtonGroup(dlg.get());
+    radio(tr("Sans"), "ddsNone", group, compressionColumn)->setChecked(true);
+    QRadioButton* bc1 = radio(QStringLiteral("BC1 / DXT1"), "ddsBc1", group, compressionColumn);
+    QRadioButton* bc2 = radio(QStringLiteral("BC2 / DXT3"), "ddsBc2", group, compressionColumn);
+    QRadioButton* bc3 = radio(QStringLiteral("BC3 / DXT5"), "ddsBc3", group, compressionColumn);
+    column->addWidget(compression);
+    auto* mipmaps = new QCheckBox(tr("Générer les mipmaps"));
+    mipmaps->setObjectName(QStringLiteral("ddsMipmaps"));
+    column->addWidget(mipmaps);
+    if (!finish(dlg.get(), column)) return false;
+    using C = img::DdsCompression;
+    options.raster.dds = {bc1->isChecked() ? C::Bc1 : bc2->isChecked() ? C::Bc2 : bc3->isChecked() ? C::Bc3 : C::None, mipmaps->isChecked()};
+    return true;
+}
+
+} // namespace
+
+Kind kindFor(const img::Document& doc, const QString& suffix)
+{
+    const QString s = suffix.toLower();
+    if (isJpegSuffix(s)) return Kind::Jpeg;
+    if (s == QLatin1String("tif") || s == QLatin1String("tiff")) return Kind::Tiff;
+    const img::RasterFormat raster = img::rasterFormatForSuffix(s.toStdString());
+    if (raster == img::RasterFormat::Dds) return Kind::Dds;
+    const img::ColorMode mode = doc.color.format.mode;
+    if (raster == img::RasterFormat::Targa && mode != img::ColorMode::Grayscale && mode != img::ColorMode::Bitmap) return Kind::Targa;
+    return Kind::None;
+}
+
+JpegStart jpegStart(const QString& ownFile, int fallbackPercent)
+{
+    JpegStart start;
+    if (!ownFile.isEmpty() && isJpegSuffix(QFileInfo(ownFile).suffix().toLower())) {
+        QFile f(ownFile);
+        if (f.open(QIODevice::ReadOnly)) {
+            const QByteArray head = f.read(1 << 20); // les tables sont dans l'en-tête
+            start.ownPercent = img::jpegFileQuality(std::vector<uint8_t>(head.begin(), head.end()));
+        }
+    }
+    const QSettings settings;
+    bool ok = false;
+    const int remembered = settings.value(QStringLiteral("saveOptions/jpegQuality")).toInt(&ok);
+    start.quality = start.ownPercent ? img::jpegQualityStep(start.ownPercent) : ok && remembered >= 0 && remembered <= 12 ? remembered : img::jpegQualityStep(fallbackPercent);
+    const QString format = settings.value(QStringLiteral("saveOptions/jpegFormat")).toString();
+    start.format = format == QLatin1String("optimized") ? imageio::JpegFormat::Optimized : format == QLatin1String("progressive") ? imageio::JpegFormat::Progressive : imageio::JpegFormat::Baseline;
+    return start;
+}
+
+bool ask(QWidget* parent, const img::Document& doc, const QString& suffix, const QString& ownFile, int fallbackPercent, imageio::WriteOptions& options)
+{
+    switch (kindFor(doc, suffix)) {
+    case Kind::Jpeg: return askJpeg(parent, doc, ownFile, fallbackPercent, options);
+    case Kind::Tiff: return askTiff(parent, doc, options);
+    case Kind::Targa: return askTarga(parent, doc, options);
+    case Kind::Dds: return askDds(parent, options);
+    case Kind::None: break;
+    }
+    return true;
+}
+
+} // namespace saveoptions

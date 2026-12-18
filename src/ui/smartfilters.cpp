@@ -6,11 +6,13 @@
 
 #include "mainwindow.h"
 #include "actionspanel.h"
+#include "adjustdialogs.h"
 #include "blendcombo.h"
 #include "canvaswidget.h"
 #include "filterdialogs.h"
 #include "session.h"
 
+#include "core/adjust.h"
 #include "core/geometry.h"
 #include "core/smartobject.h"
 
@@ -39,6 +41,18 @@ QString fromStd(const std::string& s) { return QString::fromStdString(s); }
 
 // Surveille la première boîte de dialogue ouverte par une commande : ses réglages relevés à la validation, ou posés
 // à l'ouverture (values), puis la boîte validée seule (headless, cachée : reconstruction d'un filtre)
+constexpr const char* kAdjustment = "x:adj=";
+
+std::optional<img::Adjustment> storedAdjustment(const std::vector<std::string>& values)
+{
+    for (const std::string& v : values)
+        if (v.starts_with(kAdjustment)) {
+            const QByteArray bytes = QByteArray::fromBase64(QByteArray::fromStdString(v.substr(std::char_traits<char>::length(kAdjustment))));
+            return img::decodeAdjustment(reinterpret_cast<const uint8_t*>(bytes.constData()), static_cast<size_t>(bytes.size()));
+        }
+    return std::nullopt;
+}
+
 class FilterDialogWatcher : public QObject {
 public:
     FilterDialogWatcher(std::vector<std::string> values, bool headless, std::function<void(const std::vector<std::string>&)> accepted)
@@ -59,6 +73,12 @@ protected:
         connect(d, &QDialog::accepted, this, [this, d] {
             std::vector<std::string> values, details;
             ActionsPanel::captureDialog(d, values, details);
+            // Un réglage d'Image › Réglages : le réglage entier, encodé (courbes, dégradé, table… hors des champs)
+            if (auto* adjust = qobject_cast<AdjustDialog*>(d))
+                if (const auto a = adjust->adjustment()) {
+                    const std::vector<uint8_t> bytes = img::encodeAdjustment(*a);
+                    values.push_back(kAdjustment + QByteArray(reinterpret_cast<const char*>(bytes.data()), static_cast<qsizetype>(bytes.size())).toBase64().toStdString());
+                }
             if (accepted_) accepted_(values);
         });
         // Les réglages posés dès l'ouverture ; la boîte cachée est validée juste après
@@ -149,6 +169,17 @@ bool MainWindow::refusesEmptyLayer(const QString& id)
 
 bool MainWindow::smartFilterAllowed(const QString& id) const
 {
+    // Image › Réglages sur un objet dynamique : un filtre dynamique (PhotoCraft adjust_as_smart_filter), sauf Virage HDR et
+    // Correspondance de la couleur
+    static const QStringList adjustments{
+        QStringLiteral("image.adjustments.invert"),         QStringLiteral("image.adjustments.desaturate"),     QStringLiteral("image.adjustments.equalize"),
+        QStringLiteral("image.adjustments.brightnessContrast"), QStringLiteral("image.adjustments.posterize"), QStringLiteral("image.adjustments.threshold"),
+        QStringLiteral("image.adjustments.exposure"),       QStringLiteral("image.adjustments.hueSaturation"),  QStringLiteral("image.adjustments.levels"),
+        QStringLiteral("image.adjustments.curves"),         QStringLiteral("image.adjustments.vibrance"),       QStringLiteral("image.adjustments.colorBalance"),
+        QStringLiteral("image.adjustments.blackWhite"),     QStringLiteral("image.adjustments.photoFilter"),    QStringLiteral("image.adjustments.channelMixer"),
+        QStringLiteral("image.adjustments.selectiveColor"), QStringLiteral("image.adjustments.gradientMap"),    QStringLiteral("image.adjustments.shadowsHighlights"),
+        QStringLiteral("image.adjustments.colorLookup"),    QStringLiteral("image.adjustments.replaceColor")};
+    if (adjustments.contains(id)) return commandRuns_.contains(id);
     if (!id.startsWith(QLatin1String("filter.")) || !commandRuns_.contains(id)) return false;
     // Réglages hors des champs de la boîte (points posés sur l'image, forme, fichier, maillage) : pas encore gardés
     // avec le filtre ; Flou de l'objectif n'est pas un filtre dynamique dans Photoshop
@@ -159,7 +190,6 @@ bool MainWindow::smartFilterAllowed(const QString& id) const
                                       QStringLiteral("filter.render.pictureFrame"), QStringLiteral("filter.render.tree"),
                                       QStringLiteral("filter.distort.displace"),  QStringLiteral("filter.vanishingPoint"),
                                       QStringLiteral("filter.lensCorrection"),    QStringLiteral("filter.adaptiveWideAngle"),
-                                      QStringLiteral("filter.cameraRawFilter"),
                                       QStringLiteral("filter.neuralFilters")};
     if (excluded.contains(id) || id.startsWith(QLatin1String("filter.blurGallery."))) return false;
     return true;
@@ -206,13 +236,17 @@ void MainWindow::runSmartFilter(const QString& id, int replace, const std::vecto
             all.insert(all.end(), more.begin(), more.end());
             s->setSmartFilterValues(all);
         });
+        // Un réglage modifié : sa boîte part du réglage gardé, comme pour un calque de réglage
+        const auto stored = storedAdjustment(values);
+        std::optional<AdjustDialog::SmartEdit> edit;
+        if (stored) edit.emplace(*stored);
         run();
     }
     s->endSmartFilter();
     setFilterSeedOverride(std::nullopt);
     tools_.foreground = fg;
     tools_.background = bg;
-    if (replace < 0 && lastFilter_) {
+    if (replace < 0 && lastFilter_ && id.startsWith(QLatin1String("filter."))) {
         lastFilterName_ = lastFilter_->name;
         lastFilterCommand_ = id;
         lastFilterValues_ = fields;
@@ -225,6 +259,9 @@ void MainWindow::runSmartFilter(const QString& id, int replace, const std::vecto
 Session::Filter MainWindow::rebuildSmartFilter(Session* s, int layer, const img::SmartFilter& f)
 {
     const QString id = fromStd(f.command);
+    // Un réglage gardé entier se refait sans sa boîte
+    if (const auto adj = storedAdjustment(f.values))
+        return [a = *adj](img::Plane& p, const img::Rect& doc, const img::Mask& sel) { return img::applyAdjustment(p, doc, a, sel); };
     const auto run = commandRuns_.value(id);
     if (!run || layer < 0 || layer >= s->doc().layerCount()) return {};
     // Les réglages retenus des boîtes et le dernier filtre ne changent pas

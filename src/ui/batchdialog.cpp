@@ -4,6 +4,12 @@
 #include <QComboBox>
 #include <QDate>
 #include <QDialogButtonBox>
+#include <QDir>
+#include <QFileInfo>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QSaveFile>
 #include <QFileDialog>
 #include <QGridLayout>
 #include <QGroupBox>
@@ -39,15 +45,38 @@ QStringList BatchDialog::namingLabels()
             tr("Aucun")};
 }
 
-BatchDialog::BatchDialog(QWidget* parent, const std::vector<img::ActionSet>& sets, bool hasOpenFiles) : QDialog(parent), sets_(sets)
+BatchDialog::BatchDialog(QWidget* parent, const std::vector<img::ActionSet>& sets, bool hasOpenFiles, bool droplet)
+    : QDialog(parent), sets_(sets), droplet_(droplet)
 {
-    setObjectName(QStringLiteral("batchDialog"));
-    setWindowTitle(tr("Traitement par lots"));
+    setObjectName(droplet ? QStringLiteral("dropletDialog") : QStringLiteral("batchDialog"));
+    setWindowTitle(droplet ? tr("Créer un droplet") : tr("Traitement par lots"));
     QSettings st;
-    st.beginGroup(QStringLiteral("batch"));
+    st.beginGroup(droplet ? QStringLiteral("droplet") : QStringLiteral("batch"));
     auto* outer = new QHBoxLayout(this);
     auto* left = new QVBoxLayout;
     outer->addLayout(left, 1);
+    if (droplet) {
+        // Enregistrer le droplet dans
+        auto* where = new QGroupBox(tr("Enregistrer le droplet dans"));
+        auto* wg = new QGridLayout(where);
+        auto* choose = new QPushButton(tr("Choisir…"));
+        choose->setObjectName(QStringLiteral("dropletChoose"));
+        dropletLabel_ = new QLabel;
+        dropletLabel_->setObjectName(QStringLiteral("dropletPath"));
+        dropletLabel_->setWordWrap(true);
+        wg->addWidget(choose, 0, 0);
+        wg->addWidget(dropletLabel_, 0, 1);
+        wg->setColumnStretch(1, 1);
+        left->addWidget(where);
+        dropletPath_ = st.value(QStringLiteral("path")).toString();
+        connect(choose, &QPushButton::clicked, this, [this] {
+            QString f = QFileDialog::getSaveFileName(this, tr("Enregistrer"), dropletPath_.isEmpty() ? tr("Droplet.imaginedroplet") : dropletPath_,
+                                                     tr("Droplet d'Imagine (*.imaginedroplet)"));
+            if (f.isEmpty()) return;
+            if (!f.endsWith(QLatin1String(".imaginedroplet"), Qt::CaseInsensitive)) f += QStringLiteral(".imaginedroplet");
+            setDropletPath(f);
+        });
+    }
 
     // Exécuter
     auto* play = new QGroupBox(tr("Exécuter"));
@@ -109,6 +138,13 @@ BatchDialog::BatchDialog(QWidget* parent, const std::vector<img::ActionSet>& set
     for (QCheckBox* c : {overrideOpen_, subfolders_, suppressOpen_, suppressProfile_}) sg->addWidget(c, row++, 0, 1, 2);
     sg->setColumnStretch(1, 1);
     left->addWidget(source);
+    if (droplet) {
+        // Pas de source : les cases passent sous Exécuter, comme dans la boîte de Photoshop
+        int prow = 2;
+        for (QCheckBox* c : {overrideOpen_, subfolders_, suppressOpen_, suppressProfile_}) pg->addWidget(c, prow++, 0, 1, 2);
+        source->hide();
+        overrideOpen_->setChecked(st.value(QStringLiteral("overrideOpen"), false).toBool());
+    }
     source_->setCurrentIndex(hasOpenFiles && st.value(QStringLiteral("source"), 0).toInt() == 2 ? 2 : 0);
     subfolders_->setChecked(st.value(QStringLiteral("subfolders"), false).toBool());
     connect(source_, &QComboBox::currentIndexChanged, this, &BatchDialog::updateState);
@@ -213,7 +249,11 @@ BatchDialog::BatchDialog(QWidget* parent, const std::vector<img::ActionSet>& set
         Q_UNUSED(box);
         const BatchSettings s = settings();
         QSettings st;
-        st.beginGroup(QStringLiteral("batch"));
+        st.beginGroup(droplet_ ? QStringLiteral("droplet") : QStringLiteral("batch"));
+        if (droplet_) {
+            st.setValue(QStringLiteral("path"), s.dropletPath);
+            st.setValue(QStringLiteral("overrideOpen"), s.overrideOpen);
+        }
         st.setValue(QStringLiteral("set"), s.set);
         st.setValue(QStringLiteral("action"), s.action);
         st.setValue(QStringLiteral("source"), static_cast<int>(s.source));
@@ -245,13 +285,20 @@ void BatchDialog::fillActions()
         for (const img::Action& a : sets_[static_cast<size_t>(s)].actions) action_->addItem(QString::fromStdString(a.name));
 }
 
+void BatchDialog::setDropletPath(const QString& path)
+{
+    dropletPath_ = path;
+    updateState();
+}
+
 void BatchDialog::updateState()
 {
-    const bool folder = source_->currentIndex() == 0;
+    const bool folder = !droplet_ && source_->currentIndex() == 0;
     chooseInput_->setEnabled(folder);
     inputLabel_->setText(folder ? inputDir_ : QString());
-    overrideOpen_->setEnabled(folder);
-    subfolders_->setEnabled(folder);
+    overrideOpen_->setEnabled(folder || droplet_);
+    subfolders_->setEnabled(folder || droplet_);
+    if (dropletLabel_) dropletLabel_->setText(dropletPath_);
     const bool toFolder = destination_->currentIndex() == 2;
     chooseOutput_->setEnabled(toFolder);
     outputLabel_->setText(toFolder ? outputDir_ : QString());
@@ -263,7 +310,7 @@ void BatchDialog::updateState()
     // OK : une action, un dossier source s'il le faut, un dossier de destination s'il le faut, un journal s'il le faut
     if (auto* box = findChild<QDialogButtonBox*>())
         box->button(QDialogButtonBox::Ok)->setEnabled(action_->count() > 0 && (!folder || !inputDir_.isEmpty()) && (!toFolder || !outputDir_.isEmpty()) &&
-                                                      (!log || !logFile_.isEmpty()));
+                                                      (!log || !logFile_.isEmpty()) && (!droplet_ || !dropletPath_.isEmpty()));
     updateExample();
 }
 
@@ -281,7 +328,8 @@ BatchSettings BatchDialog::settings() const
     BatchSettings s;
     s.set = set_->currentIndex();
     s.action = action_->currentIndex();
-    s.source = static_cast<BatchSettings::Source>(std::max(0, source_->currentIndex()));
+    s.source = droplet_ ? BatchSettings::Source::Files : static_cast<BatchSettings::Source>(std::max(0, source_->currentIndex()));
+    s.dropletPath = dropletPath_;
     s.inputDir = inputDir_;
     s.overrideOpen = overrideOpen_->isChecked();
     s.subfolders = subfolders_->isChecked();
@@ -303,5 +351,134 @@ BatchSettings BatchDialog::settings() const
     s.compat = {windows_->isChecked(), mac_->isChecked(), unix_->isChecked()};
     s.logErrors = errors_->currentIndex() == 1;
     s.logFile = logFile_;
+    return s;
+}
+
+// ---------------------------------------------------------------- droplets
+
+namespace {
+const char* destinationKeys[] = {"none", "saveAndClose", "folder"};
+
+QString shellQuote(const QString& s)
+{
+    QString out = s;
+    out.replace(QLatin1Char('\\'), QStringLiteral("\\\\")).replace(QLatin1Char('"'), QStringLiteral("\\\""));
+    return QLatin1Char('"') + out + QLatin1Char('"');
+}
+} // namespace
+
+bool writeDroplet(const BatchSettings& s, const img::Action& action, const QString& program, QString& launcher, QString& error)
+{
+    QString path = s.dropletPath;
+    if (path.isEmpty()) {
+        error = QObject::tr("Choisissez où enregistrer le droplet.");
+        return false;
+    }
+    // L'action, au format des actions d'Imagine (un ensemble d'une action)
+    const QJsonDocument actions = QJsonDocument::fromJson(QByteArray::fromStdString(img::actionsToJson({img::ActionSet{action.name, {action}}})));
+    QJsonObject options{{QStringLiteral("overrideOpen"), s.overrideOpen},
+                        {QStringLiteral("includeSubfolders"), s.subfolders},
+                        {QStringLiteral("suppressOpenOptions"), s.suppressOpenDialogs},
+                        {QStringLiteral("suppressWarnings"), s.suppressProfileWarnings},
+                        {QStringLiteral("destination"), QLatin1String(destinationKeys[static_cast<int>(s.destination)])},
+                        {QStringLiteral("overrideSaveAs"), s.overrideSave},
+                        {QStringLiteral("startSerial"), s.startSerial},
+                        {QStringLiteral("compatibility"), QJsonArray{s.compat.windows, s.compat.mac, s.compat.unixLike}},
+                        {QStringLiteral("errors"), s.logErrors ? QStringLiteral("log") : QStringLiteral("stop")}};
+    // Le dossier de destination ne sert qu'à un droplet « Dossier » ; le journal, qu'à « Consigner »
+    if (s.destination == BatchSettings::Destination::Folder) options.insert(QStringLiteral("output"), s.outputDir);
+    if (s.logErrors) options.insert(QStringLiteral("errorLog"), s.logFile);
+    QJsonArray naming;
+    for (const img::BatchNamePart& p : s.naming)
+        naming.append(QJsonObject{{QStringLiteral("kind"), static_cast<int>(p.kind)}, {QStringLiteral("text"), QString::fromStdString(p.text)}});
+    options.insert(QStringLiteral("naming"), naming);
+    const QJsonObject root{{QStringLiteral("imagineDroplet"), 1},
+                           {QStringLiteral("name"), QString::fromStdString(action.name)},
+                           {QStringLiteral("actions"), actions.object()},
+                           {QStringLiteral("options"), options}};
+    QSaveFile out(path);
+    const QByteArray bytes = QJsonDocument(root).toJson(QJsonDocument::Indented);
+    if (!out.open(QIODevice::WriteOnly) || out.write(bytes) != bytes.size() || !out.commit()) {
+        error = out.errorString();
+        return false;
+    }
+    // Le lanceur : y déposer des fichiers lance Imagine sur eux
+    const QString absolute = QFileInfo(path).absoluteFilePath();
+    const QString stem = absolute.chopped(QFileInfo(absolute).suffix().size() + 1);
+    QByteArray text;
+#if defined(Q_OS_WIN)
+    launcher = stem + QStringLiteral(".cmd");
+    text = QStringLiteral("@echo off\r\nrem Droplet d'Imagine : exécute l'action sur les fichiers déposés.\r\n\"%1\" --droplet \"%2\" %*\r\n")
+               .arg(QDir::toNativeSeparators(program), QDir::toNativeSeparators(absolute))
+               .toLocal8Bit();
+#elif defined(Q_OS_MACOS)
+    launcher = stem + QStringLiteral(".command");
+    text = QStringLiteral("#!/bin/sh\n# Droplet d'Imagine : exécute l'action sur les fichiers déposés.\nexec %1 --droplet %2 \"$@\"\n").arg(shellQuote(program), shellQuote(absolute)).toUtf8();
+#else
+    launcher = stem + QStringLiteral(".desktop");
+    text = QStringLiteral("[Desktop Entry]\nType=Application\nName=%1\nComment=Droplet d'Imagine : exécute l'action sur les fichiers déposés.\n"
+                          "Exec=%2 --droplet %3 %F\nIcon=imagine\nTerminal=false\n")
+               .arg(QFileInfo(absolute).completeBaseName(), shellQuote(program), shellQuote(absolute))
+               .toUtf8();
+#endif
+    QFile shim(launcher);
+    if (!shim.open(QIODevice::WriteOnly | QIODevice::Truncate) || shim.write(text) != text.size()) {
+        error = QObject::tr("Le droplet est enregistré, mais son lanceur n'a pas pu être écrit : %1").arg(shim.errorString());
+        launcher.clear();
+        return true;
+    }
+    shim.close();
+    shim.setPermissions(shim.permissions() | QFileDevice::ExeOwner | QFileDevice::ExeGroup | QFileDevice::ExeOther);
+    return true;
+}
+
+std::optional<BatchSettings> readDroplet(const QString& path, QString& error)
+{
+    QFile f(path);
+    if (!f.open(QIODevice::ReadOnly)) {
+        error = f.errorString();
+        return std::nullopt;
+    }
+    const QJsonObject root = QJsonDocument::fromJson(f.readAll()).object();
+    if (!root.contains(QStringLiteral("imagineDroplet"))) {
+        error = QObject::tr("« %1 » n'est pas un droplet d'Imagine.").arg(QFileInfo(path).fileName());
+        return std::nullopt;
+    }
+    const auto sets = img::actionsFromJson(QJsonDocument(root.value(QStringLiteral("actions")).toObject()).toJson(QJsonDocument::Compact).toStdString());
+    if (!sets || sets->empty() || sets->front().actions.empty()) {
+        error = QObject::tr("L'action du droplet est illisible.");
+        return std::nullopt;
+    }
+    BatchSettings s;
+    s.dropletPath = path;
+    s.droplet = sets->front().actions.front();
+    s.source = BatchSettings::Source::Files;
+    const QJsonObject o = root.value(QStringLiteral("options")).toObject();
+    s.overrideOpen = o.value(QStringLiteral("overrideOpen")).toBool();
+    s.subfolders = o.value(QStringLiteral("includeSubfolders")).toBool();
+    s.suppressOpenDialogs = o.value(QStringLiteral("suppressOpenOptions")).toBool();
+    s.suppressProfileWarnings = o.value(QStringLiteral("suppressWarnings")).toBool();
+    const QString dest = o.value(QStringLiteral("destination")).toString(QStringLiteral("folder"));
+    for (int i = 0; i < 3; ++i)
+        if (dest == QLatin1String(destinationKeys[i])) s.destination = static_cast<BatchSettings::Destination>(i);
+    s.outputDir = o.value(QStringLiteral("output")).toString();
+    s.overrideSave = o.value(QStringLiteral("overrideSaveAs")).toBool();
+    s.startSerial = std::max(1, o.value(QStringLiteral("startSerial")).toInt(1));
+    if (const QJsonArray c = o.value(QStringLiteral("compatibility")).toArray(); c.size() == 3) s.compat = {c[0].toBool(), c[1].toBool(), c[2].toBool()};
+    if (o.contains(QStringLiteral("naming"))) {
+        s.naming.clear();
+        for (const QJsonValue& v : o.value(QStringLiteral("naming")).toArray()) {
+            const int kind = v.toObject().value(QStringLiteral("kind")).toInt(static_cast<int>(img::BatchName::None));
+            if (kind < 0 || kind > static_cast<int>(img::BatchName::Text)) continue;
+            s.naming.push_back({static_cast<img::BatchName>(kind), v.toObject().value(QStringLiteral("text")).toString().toStdString()});
+        }
+    }
+    s.logErrors = o.value(QStringLiteral("errors")).toString() == QLatin1String("log");
+    s.logFile = o.value(QStringLiteral("errorLog")).toString();
+    // Un droplet « Dossier » sans dossier ne peut rien enregistrer
+    if (s.destination == BatchSettings::Destination::Folder && s.outputDir.isEmpty()) {
+        error = QObject::tr("Le droplet n'a pas de dossier de destination.");
+        return std::nullopt;
+    }
     return s;
 }

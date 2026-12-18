@@ -129,9 +129,10 @@ std::vector<uint8_t> encodeGrayAlphaPng(const FlatImage& image)
 
 // ---------------------------------------------------------------- image vers document
 
-Document documentFromFlat(const FlatImage& image, const std::string& background, const std::string& layer)
+namespace {
+// Le format et le profil d'une image deviennent ceux du document
+void colorFromFlat(Document& doc, const FlatImage& image)
 {
-    Document doc(image.width, image.height);
     doc.color.format = image.format;
     doc.color.table = image.table;
     if (!image.icc.empty())
@@ -141,10 +142,11 @@ Document documentFromFlat(const FlatImage& image, const std::string& background,
             if (p->space() == want) doc.color.setProfile(p);
         }
     if (image.dpi > 0) doc.resolution = image.dpi;
-    const bool opaque = image.opaque();
-    doc.addLayer(opaque ? background : layer);
-    Layer& l = doc.layer(0);
-    l.background = opaque;
+}
+
+// Les pixels d'une image dans un calque (en haut à gauche), au format du document
+void pixelsFromFlat(Layer& l, const Document& doc, const FlatImage& image)
+{
     const auto bytes = static_cast<size_t>(image.format.pixelBytes());
     const int across = (image.width + kTile - 1) / kTile, down = (image.height + kTile - 1) / kTile;
     std::vector<std::shared_ptr<Tile>> tiles(static_cast<size_t>(across) * static_cast<size_t>(down));
@@ -168,12 +170,41 @@ Document documentFromFlat(const FlatImage& image, const std::string& background,
         tiles[k] = std::move(t);
     });
     for (size_t k = 0; k < tiles.size(); ++k) l.pixels.setTile(static_cast<int>(k) % across, static_cast<int>(k) / across, std::move(tiles[k]));
+}
+} // namespace
+
+Document documentFromFlat(const FlatImage& image, const std::string& background, const std::string& layer)
+{
+    Document doc(image.width, image.height);
+    colorFromFlat(doc, image);
+    const bool opaque = image.opaque();
+    doc.addLayer(opaque ? background : layer);
+    Layer& l = doc.layer(0);
+    l.background = opaque;
+    pixelsFromFlat(l, doc, image);
     int n = 0;
     for (const FlatImage::Extra& e : image.extras) {
         AlphaChannel c;
         c.name = e.name.empty() ? "Alpha " + std::to_string(++n) : e.name;
         writeCoverage(c.plane.pixels, image.format.sample, {0, 0, image.width, image.height}, e.a.data());
         doc.channels.push_back(std::move(c));
+    }
+    return doc;
+}
+
+Document documentFromLayers(const std::vector<NamedFlat>& layers)
+{
+    int w = 1, h = 1;
+    for (const NamedFlat& l : layers) {
+        w = std::max(w, l.image.width);
+        h = std::max(h, l.image.height);
+    }
+    Document doc(w, h);
+    if (layers.empty()) return doc;
+    colorFromFlat(doc, layers.front().image);
+    for (const NamedFlat& l : layers) {
+        const int i = doc.addLayer(l.name);
+        pixelsFromFlat(doc.layer(i), doc, l.image);
     }
     return doc;
 }
@@ -421,6 +452,108 @@ FlatImage forFile(const Document& doc, FileTraits traits)
         remap(image, {image.format.mode, best}, [n](const float* in, float* out) { std::copy(in, in + n, out); });
     }
     return image;
+}
+
+// ---------------------------------------------------------------- options d'enregistrement
+
+int jpegQualityPercent(int quality)
+{
+    return static_cast<int>(std::lround(std::clamp(quality, 0, 12) / 12.0 * 99.0 + 1.0));
+}
+
+int jpegQualityStep(int percent)
+{
+    return static_cast<int>(std::lround((std::clamp(percent, 1, 100) - 1.0) / 99.0 * 12.0));
+}
+
+int jpegQualityPreset(int quality)
+{
+    return quality <= 4 ? 3 : quality <= 7 ? 5 : quality <= 9 ? 8 : 10;
+}
+
+namespace {
+// Les tables de l'annexe K de la norme JPEG, dans l'ordre en zigzag où le segment DQT les donne
+constexpr uint16_t kAnnexLuma[64] = {16, 11, 12, 14, 12, 10, 16, 14, 13, 14, 18, 17, 16, 19, 24, 40, 26, 24, 22, 22, 24, 49,
+                                     35, 37, 29, 40, 58, 51, 61, 60, 57, 51, 56, 55, 64, 72, 92, 78, 64, 68, 87, 69, 55, 56,
+                                     80, 109, 81, 87, 95, 98, 103, 104, 103, 62, 77, 113, 121, 112, 100, 120, 92, 101, 103, 99};
+constexpr uint16_t kAnnexChroma[64] = {17, 18, 18, 24, 21, 24, 47, 26, 26, 47, 99, 66, 56, 66, 99, 99, 99, 99, 99, 99, 99, 99,
+                                       99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99,
+                                       99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99};
+struct QuantTable {
+    bool present = false, wide = false;
+    uint16_t v[64] = {};
+};
+// L'échelle de qualité de l'IJG (jpeg_quality_scaling, jpeg_add_quant_table)
+uint32_t scaledQuant(uint16_t base, int q, bool wide)
+{
+    q = std::clamp(q, 1, 100);
+    const uint32_t scale = q < 50 ? static_cast<uint32_t>(5000 / q) : static_cast<uint32_t>(200 - 2 * q);
+    return std::clamp<uint32_t>((base * scale + 50) / 100, 1, wide ? 32767 : 255);
+}
+} // namespace
+
+int jpegFileQuality(const std::vector<uint8_t>& b)
+{
+    if (b.size() < 4 || b[0] != 0xFF || b[1] != 0xD8) return 0;
+    QuantTable tables[4];
+    size_t i = 2;
+    while (i + 1 < b.size() && b[i] == 0xFF) {
+        const uint8_t marker = b[i + 1];
+        if (marker == 0xFF) {
+            ++i;
+            continue;
+        }
+        if (marker == 0xD8 || (marker >= 0xD0 && marker <= 0xD7) || marker == 0x01) {
+            i += 2;
+            continue;
+        }
+        if (marker == 0xDA || marker == 0xD9 || i + 4 > b.size()) break;
+        const size_t len = static_cast<size_t>(b[i + 2]) << 8 | b[i + 3];
+        if (len < 2 || i + 2 + len > b.size()) break;
+        if (marker == 0xDB) { // une ou plusieurs tables : précision (4 bits), place (4 bits), 64 valeurs
+            size_t at = i + 4;
+            const size_t end = i + 2 + len;
+            while (at < end) {
+                const bool wide = b[at] >> 4;
+                const int slot = b[at] & 15;
+                const size_t size = wide ? 128 : 64;
+                if (at + 1 + size > end || slot > 3) break;
+                QuantTable& t = tables[slot];
+                t = {true, wide, {}};
+                for (size_t k = 0; k < 64; ++k)
+                    t.v[k] = wide ? static_cast<uint16_t>(b[at + 1 + 2 * k] << 8 | b[at + 2 + 2 * k]) : b[at + 1 + k];
+                at += 1 + size;
+            }
+        }
+        i += 2 + len;
+    }
+    if (!tables[0].present) return 0;
+    const auto error = [](const QuantTable& t, const uint16_t* base, int q) {
+        uint64_t e = 0;
+        for (int k = 0; k < 64; ++k) {
+            const uint32_t want = scaledQuant(base[k], q, t.wide);
+            e += t.v[k] > want ? t.v[k] - want : want - t.v[k];
+        }
+        return e;
+    };
+    int best = 0;
+    uint64_t bestError = 0;
+    for (int q = 1; q <= 100; ++q) {
+        uint64_t e = error(tables[0], kAnnexLuma, q);
+        if (tables[1].present) e += error(tables[1], kAnnexChroma, q);
+        if (!best || e < bestError) {
+            best = q;
+            bestError = e;
+        }
+    }
+    return best;
+}
+
+int tgaDefaultBits(const Document& doc)
+{
+    for (const AlphaChannel& c : doc.channels)
+        if (!c.spot && !c.quickMask) return 32;
+    return 24;
 }
 
 } // namespace img

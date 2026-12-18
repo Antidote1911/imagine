@@ -50,10 +50,14 @@ struct Path {
 };
 
 // Un tracé du panneau Tracés ; work : le « Tracé de travail » (au plus un, provisoire, en italique)
+// clipping : le tracé de détourage du document (au plus un, un tracé enregistré ; ressource 2999 des PSD), avec sa
+// flèche en pixels de périphérique (0 : celle de l'imprimante ; 0 à 100), comme Photoshop et PhotoCraft (ClippingPath)
 struct NamedPath {
     std::string name;
     Path path;
     bool work = false;
+    bool clipping = false;
+    double flatness = 0;
 };
 
 // Déplacement et transformation de tous les points d'un tracé (f donne la nouvelle position d'un point)
@@ -96,6 +100,12 @@ std::optional<std::pair<size_t, double>> hitSegment(const Subpath& s, PathPoint 
 size_t insertKnot(Subpath& s, size_t seg, double t);
 // Retire le point i ; ses voisins gardent leurs tangentes extérieures
 void deleteKnot(Subpath& s, size_t i);
+// Suppr sur un segment choisi avec la Sélection directe (PhotoCraft delete_segment) : retire le segment qui part du
+// point k du sous-tracé sub et garde tous les points. Un sous-tracé fermé s'ouvre là (il commence à la fin du segment
+// et finit au point k) ; un sous-tracé ouvert se coupe en deux, sauf s'il agit par une autre opération que Combiner
+// ou si ses deux moitiés se chevauchent (le remplissage changerait ; PhotoCraft le refuse aussi). Faux, avec la raison
+// dans why, sans rien changer.
+bool deleteSegment(Path& p, size_t sub, size_t k, std::string* why = nullptr);
 // Ajustement d'un tracé à main levée (Plume libre) : courbes à tolerance pixels près, sommets aux virages de
 // plus de 80° (pathtrace.cpp)
 Subpath fitFreehand(const std::vector<PathPoint>& points, double tolerance, bool closed);

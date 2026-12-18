@@ -1,4 +1,10 @@
 #include "propertiespanel.h"
+#include <QGuiApplication>
+#include <QCheckBox>
+#include "core/livegradient.h"
+#include "core/filllayer.h"
+#include "optionsbar.h"
+#include "gradienteditor.h"
 
 #include "scaledslider.h"
 #include "core/smartobject.h"
@@ -223,7 +229,8 @@ void PropertiesPanel::rebuild()
     QString kindText, iconName;
     if (!s) {
         kindText = tr("Aucune propriété");
-    } else if (l && s->hasMask() && s->editingMask() && !l->adjustment) {
+    } else if (l && s->hasMask() && s->editingMask() && !l->adjustment &&
+               !(l->fill && !l->shape && l->fill->kind == img::FillContent::Kind::Gradient)) { // un calque Dégradé : sa section (PhotoCraft)
         kindText = tr("Masques");
         iconName = QStringLiteral("square-dashed");
         maskBody(v);
@@ -488,6 +495,7 @@ void PropertiesPanel::layerBody(QVBoxLayout* v)
         adjustmentBody(v, index);
         return;
     }
+    if (l.fill && !l.shape && l.fill->kind == img::FillContent::Kind::Gradient) gradientSection(v, index);
     if (l.fill && !l.shape) {
         QVBoxLayout* sec = section(v, tr("Remplissage"));
         auto* edit = new QPushButton(tr("Modifier le remplissage..."));
@@ -814,6 +822,164 @@ void PropertiesPanel::shapeAppearance(QVBoxLayout* v, int index)
 
 // Forme d'un calque de forme dynamique (section « Shape » de PhotoCraft) : L et H, puis pour un rectangle le rayon de
 // tous les angles et celui de chaque angle (haut gauche, haut droit, bas gauche, bas droit). Un état par saisie
+// Section Dégradé d'un calque Dégradé (PhotoCraft, gradient_ui/properties_panel.rs) : la barre des arrêts, puis les
+// options du remplissage (Style, Angle, Échelle, Inverser, Tramage, Aligner sur le calque, Réinitialiser l'alignement).
+// Chaque modification est un état d'historique ; un glisser dans la barre s'y montre en direct et s'inscrit au relâchement
+void PropertiesPanel::gradientSection(QVBoxLayout* v, int index)
+{
+    const img::FillContent fill = *session_->doc().layer(index).fill;
+    QVBoxLayout* sec = section(v, tr("Dégradé"));
+    // Le dégradé modifié du calque, s'il l'a toujours ; commit inscrit l'état
+    const auto current = [this, index]() -> const img::FillContent* {
+        Session* ss = session_;
+        if (!ss || index >= ss->doc().layerCount()) return nullptr;
+        const img::Layer& l = ss->doc().layer(index);
+        return l.fill && l.fill->kind == img::FillContent::Kind::Gradient ? l.fill.get() : nullptr;
+    };
+    const auto edit = [this, index, current](const QString& label, const std::function<void(img::FillContent&)>& change) {
+        const img::FillContent* cur = current();
+        if (!cur || rebuilding_) return;
+        img::FillContent n = *cur;
+        change(n);
+        if (img::encodeFill(n) == img::encodeFill(*cur)) return;
+        session_->setLayerFill(index, n);
+        session_->commit(label);
+        emit session_->layersChanged();
+    };
+    auto* bar = new GradientBar(img::fillGradientPreset(fill), Qt::black, Qt::white);
+    bar->setObjectName(QStringLiteral("propertiesGradientBar"));
+    bar->setMethod(fill.method);
+    sec->addWidget(bar);
+    // Un glisser dans la barre : aperçu sur l'image, puis un état au relâchement (après celui de la barre, qui retire
+    // l'arrêt arraché)
+    auto pending = std::make_shared<std::optional<img::FillContent>>();
+    const auto commitBar = [this, index, pending, current] {
+        if (!*pending || !session_) return;
+        const img::FillContent n = **pending;
+        pending->reset();
+        const img::FillContent* cur = current();
+        if (!cur) return;
+        session_->setLayerFill(index, n);
+        session_->commit(tr("Modifier le remplissage en dégradé"));
+        emit session_->layersChanged();
+    };
+    connect(bar, &GradientBar::changed, this, [this, bar, index, pending, current, commitBar] {
+        const img::FillContent* cur = current();
+        if (!cur) return;
+        img::FillContent n = *cur;
+        img::setFillGradient(n, bar->gradient(), {0, 0, 0}, {1, 1, 1});
+        *pending = n;
+        session_->setLayerFill(index, n); // aperçu
+        if (QGuiApplication::mouseButtons() == Qt::NoButton) commitBar();
+    });
+    struct ReleaseFilter : QObject {
+        std::function<void()> released;
+        bool eventFilter(QObject* o, QEvent* e) override
+        {
+            if (e->type() == QEvent::MouseButtonRelease) QTimer::singleShot(0, this, released);
+            return QObject::eventFilter(o, e);
+        }
+    };
+    auto* filter = new ReleaseFilter;
+    filter->setParent(bar);
+    filter->released = commitBar;
+    bar->installEventFilter(filter);
+
+    sec->addWidget(new QLabel(tr("Options")));
+    // Style : les cinq boutons de la barre d'options
+    auto* styleRow = new QHBoxLayout;
+    styleRow->addWidget(new QLabel(tr("Style")));
+    const QString names[5] = {tr("Dégradé linéaire"), tr("Dégradé radial"), tr("Dégradé angulaire"), tr("Dégradé réfléchi"), tr("Dégradé en losange")};
+    for (int i = 0; i < 5; ++i) {
+        auto* b = new QToolButton;
+        b->setObjectName(QStringLiteral("propertiesGradientStyle%1").arg(i));
+        b->setIcon(gradientStyleIcon(static_cast<img::GradientType>(i), QSize(18, 18)));
+        b->setToolTip(names[i]);
+        b->setAccessibleName(names[i]);
+        b->setAutoRaise(true);
+        b->setCheckable(true);
+        b->setAutoExclusive(true);
+        b->setChecked(static_cast<int>(fill.style) == i);
+        connect(b, &QToolButton::clicked, this, [this, index, edit, i] {
+            const img::Document& d = session_->doc();
+            const img::Rect frame = img::fillFrame(d.layer(index), d.bounds());
+            // Comme dans la barre d'options : le début et la fin restent où ils sont
+            edit(tr("Modifier le style de dégradé"), [frame, i](img::FillContent& f) {
+                const img::GradientLine line = img::gradientHandles(f, frame);
+                f.style = static_cast<img::GradientType>(i);
+                img::placeGradient(f, frame, line.start, line.end);
+            });
+        });
+        styleRow->addWidget(b);
+    }
+    styleRow->addStretch(1);
+    sec->addLayout(styleRow);
+    // Angle : -180 à 180 degrés ; Échelle : 10 à 150 % (ceux de Photoshop)
+    auto* angleRow = new QHBoxLayout;
+    angleRow->addWidget(new QLabel(tr("Angle")));
+    auto* angle = new QDoubleSpinBox;
+    angle->setObjectName(QStringLiteral("propertiesGradientAngle"));
+    angle->setRange(-180, 180);
+    angle->setDecimals(1);
+    angle->setSuffix(QStringLiteral(" °"));
+    angle->setKeyboardTracking(false);
+    angle->setValue(std::remainder(fill.angle, 360.0f));
+    angle->setAccessibleName(tr("Angle"));
+    connect(angle, &QDoubleSpinBox::valueChanged, this, [this, edit](double a) {
+        edit(tr("Modifier l'angle du dégradé"), [a](img::FillContent& f) { f.angle = static_cast<float>(a); });
+    });
+    angleRow->addWidget(angle);
+    angleRow->addStretch(1);
+    sec->addLayout(angleRow);
+    auto* scaleRow = new QHBoxLayout;
+    scaleRow->addWidget(new QLabel(tr("Échelle")));
+    auto* scale = new QDoubleSpinBox;
+    scale->setObjectName(QStringLiteral("propertiesGradientScale"));
+    scale->setRange(10, 150);
+    scale->setDecimals(0);
+    scale->setSuffix(tr(" %"));
+    scale->setKeyboardTracking(false);
+    scale->setValue(fill.scale * 100);
+    scale->setAccessibleName(tr("Échelle"));
+    connect(scale, &QDoubleSpinBox::valueChanged, this, [this, edit](double pc) {
+        edit(tr("Modifier le remplissage en dégradé"), [pc](img::FillContent& f) { f.scale = static_cast<float>(pc / 100); });
+    });
+    scaleRow->addWidget(scale);
+    scaleRow->addStretch(1);
+    sec->addLayout(scaleRow);
+    auto* checks = new QHBoxLayout;
+    auto* reverse = new QCheckBox(tr("Inverser"));
+    reverse->setObjectName(QStringLiteral("propertiesGradientReverse"));
+    reverse->setChecked(fill.reverse);
+    connect(reverse, &QCheckBox::toggled, this, [this, edit](bool on) {
+        edit(on ? tr("Inversion du dégradé activée") : tr("Inversion du dégradé désactivée"), [on](img::FillContent& f) { f.reverse = on; });
+    });
+    auto* dither = new QCheckBox(tr("Tramage"));
+    dither->setObjectName(QStringLiteral("propertiesGradientDither"));
+    dither->setChecked(fill.dither);
+    connect(dither, &QCheckBox::toggled, this, [this, edit](bool on) {
+        edit(tr("Modifier le remplissage en dégradé"), [on](img::FillContent& f) { f.dither = on; });
+    });
+    checks->addWidget(reverse);
+    checks->addWidget(dither);
+    checks->addStretch(1);
+    sec->addLayout(checks);
+    auto* align = new QCheckBox(tr("Aligner sur le calque"));
+    align->setObjectName(QStringLiteral("propertiesGradientAlign"));
+    align->setChecked(fill.align);
+    connect(align, &QCheckBox::toggled, this, [this, edit](bool on) {
+        edit(tr("Modifier le remplissage en dégradé"), [on](img::FillContent& f) { f.align = on; });
+    });
+    sec->addWidget(align);
+    auto* reset = new QPushButton(tr("Réinitialiser l'alignement"));
+    reset->setObjectName(QStringLiteral("propertiesGradientResetAlignment"));
+    reset->setEnabled(fill.offsetX != 0 || fill.offsetY != 0);
+    connect(reset, &QPushButton::clicked, this, [this, edit] {
+        edit(tr("Réinitialiser l'alignement"), [](img::FillContent& f) { f.offsetX = f.offsetY = 0; });
+    });
+    sec->addWidget(reset);
+}
+
 void PropertiesPanel::liveShapeSection(QVBoxLayout* v, int index)
 {
     const img::LiveShape live = *img::liveShape(*session_->doc().layer(index).vmask);

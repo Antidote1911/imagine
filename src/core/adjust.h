@@ -5,6 +5,7 @@
 
 #include "colorrange.h"
 #include "gradientbake.h"
+#include "lutfile.h"
 
 #include "mask.h"
 #include "tilebuffer.h"
@@ -98,8 +99,12 @@ struct Adjustment {
     // ou trilinéaire ; « dither » sert aussi de tramage
     std::shared_ptr<const std::vector<float>> lut{};
     int lutSize = 0;
-    std::string lutName{}; // nom du fichier .cube chargé (montré par la boîte et le panneau Propriétés)
+    std::string lutName{}; // nom du fichier chargé ou titre du look intégré (montré par la boîte)
     bool tetrahedral = true;
+    // Le fichier de la table tel qu'il a été chargé (.cube, .3dl ou .look) : un PSD le range tel quel, comme
+    // Photoshop ; vide pour un look intégré ou une table faite dans Imagine
+    std::shared_ptr<const std::vector<uint8_t>> lutSource{};
+    LutFormat lutFormat = LutFormat::Cube;
     // Remplacement de couleur : couleur choisie (0..1) et tolérance (0..200 niveaux) ; le déplacement réutilise
     // hue, saturation, lightness
     std::array<float, 3> replaceColor = {0, 0, 0};
@@ -110,12 +115,21 @@ struct Adjustment {
 // première fois, « Redéfinir » reprend le global : teinte ramenée à 0..360, saturation d'au moins 25.
 void setColorize(Adjustment& a, bool on);
 
-// Fichier .cube (LUT_3D_SIZE) : la table, rouge le plus rapide ; rend un message d'erreur sinon
+// Fichier .cube (3D, ou 1D étalé sur 33³) : la table, rouge le plus rapide ; rend un message d'erreur sinon (un
+// domaine autre que 0..1 est refusé, comme par la Correspondance de couleurs)
 struct Lut3d {
     int size = 0;
     std::vector<float> data;
 };
 std::optional<Lut3d> parseCube(const std::string& text, std::string* error = nullptr);
+
+// Correspondance de couleurs (PhotoCraft, lookup_from_params) : charge dans a la table d'un fichier .cube, .3dl ou
+// .look (format tiré du nom, sinon du contenu, ou donné) et garde le fichier tel quel. Une table dont le domaine
+// d'entrée n'est pas 0..1 est refusée : le look serait décalé. Rend faux et le message sinon, a inchangé.
+bool loadColorLookup(Adjustment& a, const std::string& fileName, const std::string& bytes, std::string* error = nullptr,
+                     std::optional<LutFormat> format = std::nullopt);
+// Un look intégré (identifiant de kBuiltinLooks) ; « none » ou vide retire la table. Faux pour un identifiant inconnu.
+bool setColorLookupLook(Adjustment& a, std::string_view id);
 void lut3dSample(const std::vector<float>& lut, int n, const float c[3], bool tetrahedral, float out[3]);
 
 // Correspondance de la couleur : moyennes et écarts types Lab (D50) des pixels, pondérés par l'alpha et la sélection
@@ -216,6 +230,10 @@ struct HdrToning {
     CurvePoints curve{};                                 // courbe de tonalité sur la luminance ; vide = diagonale
 };
 void hdrToningPixels(std::vector<std::array<float, 4>>& px, int w, int h, const HdrToning& p);
+// L'Adaptation locale seule ; meanAnchor : la base ramenée vers sa moyenne visible (Fusion HDR Pro)
+void hdrLocalAdaptation(std::vector<std::array<float, 4>>& px, int w, int h, const HdrToning& p, bool meanAnchor);
+// Flou gaussien approché (trois passes de boîte) d'un tampon w × h à n couches entrelacées
+void gaussBlur(std::vector<float>& buf, int w, int h, int n, float sigma);
 Rect hdrToning(Plane& layer, const Rect& docBounds, const HdrToning& p);
 
 // Courbes de PhotoCraft, exposées pour les tests

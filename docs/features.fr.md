@@ -28,12 +28,13 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   états d'historique, processeur graphique), raccourcis clavier et menus modifiables, enregistrés en ensembles nommés
   (Edition › Raccourcis clavier…, Edition › Menus…) ; info-bulles enrichies des outils et mode silencieux
   (Préférences › Notifications)
-- Historique (50 états par défaut)
+- Historique (50 états par défaut) ; instantanés du panneau Historique (le document tel qu'ouvert, Nouvel instantané du
+  document entier, des calques fusionnés ou du calque actif, renommer, supprimer) et Options d'historique
 - Edition › Purger (Annuler, Presse-papiers, Historiques, Tout)
 - Tous les champs en px, %, ° se règlent aussi en glissant : sur leur nom, ou sur la valeur, bouton maintenu (Maj : dix
   fois plus vite, Alt : dix fois plus fin) ; les bornes et les réglages de départ sont ceux de PhotoCraft
 - Lettres des outils modifiables et partagées dans un groupe ; barres d'outils enregistrées et relues (`.tbr`)
-- Préférences : couleurs et taille du damier de transparence, couleur autour de l'image pour chaque mode d'écran, ouverture
+- Préférences : Réinitialiser toutes les boîtes d'avertissement (Général), couleurs et taille du damier de transparence, couleur autour de l'image pour chaque mode d'écran, ouverture
   des documents en onglets ou en fenêtres flottantes ; Repères, grille et tranches › Tracé (Options de tracé et largeur,
   partagées avec l'engrenage des outils de tracé) et Commandes (Couleur des commandes) ; champ Rechercher dans les
   préférences (pages filtrées, réglages proposés, Précédent et Suivant par Alt+P et Alt+N) ; Edition › Personnaliser
@@ -89,7 +90,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   Enregistrer les mesures (sélection : surface, périmètre, circularité, valeurs de gris par élément 8-connexe ;
   règle : longueur et angle ; comptage), panneau Journal des mesures avec export CSV, Placer le marqueur d'échelle
 - Outil Comptage (`I`) : repères numérotés par groupes, gardés dans le document et l'historique
-- Outil Annotation (`I`) et panneau Annotations : notes avec auteur et couleur, gardées dans le document
+- Outil Annotation (`I`) et panneau Annotations : notes avec auteur et couleur, gardées dans le document ; Fichier ›
+  Importation › Annotations reprend celles d'un PSD ou d'un document Imagine
 - Règles en sept unités (pixels, pouces, centimètres, millimètres, points, picas, pour cent)
 
 ## Calques et groupes
@@ -141,8 +143,14 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Pinceau de réglage (`B`) : peindre un réglage (Niveaux, Courbes, Exposition…) là où on le veut ; le trait crée
   le calque de réglage et peint son masque (Ajouter, Soustraire), « Choisir un objet » le pose sur un objet d'un clic,
   Incrustation montre les zones peintes
-- Calques de remplissage : Couleur unie et Dégradé (cinq styles, angle, échelle, aligner sur le calque) ;
-  Calque › Pixellisation
+- Calques de remplissage : Couleur unie, Dégradé (cinq styles, angle, échelle, aligner sur le calque) et Motif (angle,
+  échelle, lier au calque, aligner sur l'origine ; un glisser sur l'image déplace le motif lié pendant que sa boîte est
+  ouverte) ; Calque › Pixellisation
+- Outil Dégradé : en mode Dégradé (par défaut), un tracé pose un calque de remplissage Dégradé (le calque de pixels vide
+  choisi le devient) et un tracé ailleurs le redessine ; son début et sa fin, ses arrêts de couleur et leurs milieux se
+  retouchent sur l'image (ajout, déplacement, arrachage, Alt prélève, flèches pour le tourner), la barre d'options et le
+  panneau Propriétés le modifient en direct ; le Dégradé classique peint les pixels ; sur un masque de fusion, chaque méthode
+  pose les niveaux de gris de Photoshop (conversion dans le gris de travail)
 
 ## Objets dynamiques et filtres dynamiques
 
@@ -153,7 +161,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   transformations sans perte (toujours recalculées depuis le contenu), contenu partagé par les copies, fichier lié
   modifié mis à jour au retour dans Imagine ; badge et filtre Objet dynamique du panneau Calques ; Statistiques,
   Chargement des fichiers dans une pile, les cadres et l'Assemblage s'en servent
-- Filtres dynamiques : une commande du menu Filtre appliquée à un objet dynamique devient un filtre dynamique, refait
+- Filtres dynamiques : une commande du menu Filtre ou d'Image › Réglages (sauf Virage HDR et Correspondance de la couleur)
+  appliquée à un objet dynamique devient un filtre dynamique, refait
   à chaque rendu ; lignes du panneau Calques (masque filtrant, chaque filtre avec son œil, double-clic pour le
   modifier ou modifier ses options de fusion), Calque › Filtre dynamique (désactiver, masque filtrant, Options de
   fusion, effacer), Filtre › Dernier filtre ; enregistrés avec leurs réglages
@@ -193,7 +202,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 ## Couches et opérations
 
 - Couches de ton direct (Nouvelle couche de ton direct, Fusionner la couche de ton direct), Diviser et Fusionner les couches
-- Panneau Couches : les couches du mode de couleur et les couches alpha (`Ctrl+2` à `Ctrl+9`), une couche seule ou en surimpression colorée, peinture dans une couche, Mémoriser et Récupérer la sélection, Options de couche
+- Panneau Couches : les couches du mode de couleur et les couches alpha (`Ctrl+2` à `Ctrl+9`), une couche seule ou en surimpression colorée, peinture dans une couche, Mémoriser et Récupérer la sélection, Options de couche, Nouvelle couche… (Alt + clic sur « Créer une couche »), glisser une couche alpha pour changer l'ordre ou sur un bouton du bas
 - Image › Appliquer une image et Opérations (nouvelle couche, nouveau document ou sélection)
 
 ## Peinture
@@ -201,9 +210,10 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Pinceau et gomme (taille, dureté, opacité, flux), pression du stylet sur la taille et l'opacité, pipette, main, zoom
 - Crayon (bord net, effacement automatique) ; gomme en mode pinceau, crayon ou pavé
 - Aérographe (accumulation pointeur immobile)
-- Symétrie de peinture (verticale, horizontale, double axe, diagonale, radiale, mandala)
+- Symétrie de peinture (verticale, horizontale, double axe, diagonale, radiale, mandala), ou d'après un tracé quelconque (Créer un tracé de symétrie, dans le panneau Tracés ou le menu du clic droit de la Plume : le trait se reflète par rapport à la partie la plus proche du tracé, courbes comprises, et suit ses retouches)
 - Lissage du trait (pourcentage, Mode Corde tendue, Rattrapage du trait, Rattrapage à la fin du trait, Ajuster pour le zoom)
 - Panneau Formes avec les formes prédéfinies générales ; Edition › Définir une forme prédéfinie fait une pointe de la sélection
+- Edition › Paramètres prédéfinis › Gestionnaire des paramètres prédéfinis renomme et supprime formes, formes personnalisées et motifs ; Migrer les paramètres prédéfinis ajoute les groupes de dégradés, de styles et de formes et les outils prédéfinis d'un autre fichier de réglages d'Imagine
 - Panneau Paramètres de forme (F5) : angle, arrondi et retournements de la pointe, Dynamique de forme, Diffusion, Dynamique de la couleur et Transfert, avec un aperçu du trait
 - Modes de peinture comme dans Photoshop : tous les modes de fusion pour le pinceau, le pot de peinture, le
   dégradé et Remplir, avec « Derrière » et « Effacer »
@@ -211,7 +221,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Forme d'historique artistique (`Y`) : des touches orientées peignent l'état d'historique source, en huit styles
 - Motifs : panneau Motifs, Edition › Utiliser comme motif, Remplir et Pot de peinture avec un motif, outil
   Tampon de motif (`S`), source « Motif » du Correcteur, calque de remplissage Motif
-- Panneau Dégradés et sélecteur de dégradé : dégradés prédéfinis en groupes, arrêts de couleur et d'opacité ; import des .grd (leurs dossiers deviennent des sous-groupes) et export du dégradé choisi ; Nouveau, dans l'éditeur de dégradé, ajoute le dégradé à la bibliothèque
+- Panneau Dégradés et sélecteur de dégradé : dégradés prédéfinis en groupes, arrêts de couleur et d'opacité ; un dégradé glissé sur l'image va au calque sous le pointeur (calque Dégradé écrêté au-dessus des pixels, fond d'une forme ou d'un calque Dégradé, Incrustation en dégradé d'un texte) ; import des .grd (leurs dossiers deviennent des sous-groupes) et export du dégradé choisi ; Nouveau, dans l'éditeur de dégradé, ajoute le dégradé à la bibliothèque
 - Sélecteur de couleurs de Photoshop (carré et bande pour T, S, L, L, a, b, R, V, B ; champs TSL, Lab, RVB, CMJN et hexadécimal ; Couleurs Web uniquement ; alertes de couleur non imprimable ou non Web)
 - Alt + glisser du bouton droit règle la taille et la dureté de la forme ; Maj + Alt + clic droit ouvre un sélecteur de
   couleurs sur l'image ; Maj tenue montre le segment que tracera le clic
@@ -236,12 +246,16 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Tampon de duplication (Alt + clic pose la source ; Aligné ; échantillon : calque actif, calque actif et
   inférieurs, tous les calques) et panneau Source de duplication : cinq sources, même dans un autre document,
   décalage, échelle, angle, symétries et incrustation de la source
-- Forme d'historique et « Effacer de l'historique » de la gomme, depuis le document tel qu'il a été ouvert
+- Forme d'historique, Forme d'historique artistique et « Effacer de l'historique » de la gomme, depuis la source choisie
+  dans la colonne de gauche du panneau Historique (un état ou un instantané ; par défaut le document tel qu'il a été
+  ouvert) ; Edition › Remplir › Historique (Ctrl+Alt+Retour arrière) remplit depuis la même source
 - Gomme magique (tolérance, pixels contigus, tous les calques, opacité ; l'arrière-plan devient « Calque 0 »)
 - Contenu pris en compte (correspondance de pièces à plusieurs échelles, sur le modèle de PhotoCraft) :
   Edition › Remplir › Contenu pris en compte, Correcteur localisé (son type par défaut) et outil Pièce
 - Déplacement basé sur le contenu : glisser une sélection ; sa place d'origine est remplie d'après son
-  entourage (Déplacer) ou gardée (Etendre)
+  entourage (Déplacer) ou gardée (Etendre). Transformer en cas de dépôt : une boîte sur la pièce déposée la met à
+  l'échelle et la fait pivoter, avec un aperçu quand la boîte se repose ; Entrée ou ✓ valide, Échap abandonne tout le
+  déplacement
 - Supprimer : traits en attente, ajouter et soustraire, incrustation réglable, résultat sur un nouveau calque
 
 ## Édition, recadrage et transformation
@@ -259,7 +273,10 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Transformation manuelle (échelle, rotation, inclinaison, déplacement) d'un calque ou de la sélection, avec
   répétition ; rotation paramétrée de l'image
 - Edition › Transformation › Torsion et Perspective (Ctrl sur un coin pour le tirer librement)
-- Edition › Transformation › Déformation : grille de Bézier fractionnable, grilles 3 × 3 à 5 × 5 et les quinze styles
+- Edition › Transformation › Déformation : grille de Bézier fractionnable, grilles 3 × 3 à 5 × 5 ou personnalisée
+  (Taille de grille personnalisée), plusieurs ancres choisies par Maj + clic ou un rectangle tracé avec Maj et
+  déplacées ensemble, les quinze styles et le Cylindre (cinq poignées : coins, inflexion, bas, enroulement), gardé
+  comme cylindre dans les PSD
 - Edition › Déformation de la marionnette : des épingles sur un maillage posé sur les pixels opaques du calque,
   déformé le plus rigidement possible (Rigide, Normal, Distorsion), avec Densité, Extension, Afficher le maillage,
   profondeur des épingles et rotation fixe (Alt + glisser) ; Alt + clic supprime une épingle, Ctrl+Z revient sur
@@ -275,7 +292,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 
 - Image › Réglages avec aperçu en direct : Luminosité/Contraste, Niveaux, Courbes, Exposition, Vibrance, Teinte/Saturation,
   Balance des couleurs, Noir et blanc, Filtre photo, Mélangeur de couches, Courbe de transfert de dégradé,
-  Correction sélective, Tons foncés/Tons clairs, Correspondance de couleurs (.cube), Virage HDR,
+  Correction sélective, Tons foncés/Tons clairs, Correspondance de couleurs (.cube, .3dl, .look, looks intégrés, dossier des tables 3D dans Préférences › Gestion des fichiers), Virage HDR,
   Correspondance de la couleur, Remplacement de couleur, Négatif, Isohélie,
   Seuil, Désaturation, Egaliser (formules mesurées sur Photoshop, reprises de PhotoCraft) ; pipettes de point noir, gris et
   blanc de Niveaux et Courbes, qui prélèvent sur l'image, depuis la boîte comme depuis le panneau Propriétés ;
@@ -305,6 +322,16 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   Esthétiques, Textures) empilés en calques d'effet (œil, nouveau, supprimer, glisser pour changer l'ordre), avec
   vignettes et aperçu zoomable ; aussi en filtre dynamique
 - Filtre › Fluidité (`Ctrl+Maj+X`) : déformation avant, reconstruction, lissage, tourbillon, contraction, dilatation, décalage à gauche, masques de blocage et de libération, options du masque, maillage visible, enregistré et rechargé, arrière-plan (calculs de PhotoCraft)
+- Filtre › Grand-angle adaptatif (`Alt+Maj+Ctrl+A`) : des contraintes tracées sur l'image (Maj pour horizontale ou
+  verticale) redressent les lignes qu'un objectif fisheye, grand-angle ou sphérique courbe ; focale d'après l'EXIF du
+  fichier, échelle, liste des contraintes, annulation dans l'espace de travail
+- Filtre › Filtre de développement RAW (`Maj+Ctrl+A`) : le développement Camera Raw de PhotoCraft sur le calque —
+  Lumière (Auto), Couleur, Effets (texture, clarté, correction du voile, vignetage, grain), Courbe, Mélangeur de
+  couleurs, Étalonnage des couleurs, Détails (netteté, réduction du bruit) et Étalonnage, avec aperçu et histogramme,
+  Avant, annulation, et fichiers de paramètres Camera Raw `.xmp`
+- Filtre › Point de fuite (`Ctrl+Alt+V`) : plans en perspective tracés sur l'image (grille bleue, jaune ou rouge),
+  plans perpendiculaires détachés de leurs bords, l'image du presse-papiers collée sur un plan dans ses proportions
+  réelles, duplication en perspective avec l'outil Tampon, résultat sur le calque ou sur un nouveau calque
 - Filtre › Correction de l'objectif (`Ctrl+Maj+R`) : outils Suppression de la déformation, Redressement, Déplacement de la grille ; déformation, aberration chromatique, vignetage, perspective, angle, échelle, mise à l'échelle auto, modes de contour, profils d'objectif génériques (modèle de PhotoCraft)
 - Filtre › Rendu › Flamme, Cadre photo et Arbre (rendus de PhotoCraft)
 - Modules externes WebAssembly (filtres), avec l'interface de PhotoCraft (ABI v1 : le même `.wasm` marche dans les
@@ -342,7 +369,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 
 ## Tracés et formes
 
-- Tracés : Plume, Plume libre et Plume de courbure (`P`), ajout, suppression et conversion de point d'ancrage, sélection de tracé et sélection directe (`A`) ; panneau Tracés (tracé de travail, tracés enregistrés, fond, contour, sélection avec Ctrl + Entrée, tracé de travail d'après la sélection) ; les tracés suivent le recadrage, la taille de l'image et les rotations
+- Tracés : Plume, Plume libre et Plume de courbure (`P`), ajout, suppression et conversion de point d'ancrage, sélection de tracé et sélection directe (`A`) ; panneau Tracés (tracé de travail, tracés enregistrés, fond, contour, sélection avec Ctrl + Entrée, tracé de travail d'après la sélection, Tracé de détourage… avec sa flèche, gardé dans les PSD) ; Transformation libre du tracé (avec la Sélection de tracé ou directe, Édition › Transformation manuelle et les commandes de Transformation agissent sur le tracé choisi seul, déformation et torsion comprises) ; la Sélection directe supprime un seul segment cliqué ; les tracés suivent le recadrage, la taille de l'image et les rotations
 - Formes : Rectangle, Ellipse, Triangle, Polygone (et étoiles), Étoile, Trait (avec pointes de flèche) et Forme personnalisée (34 formes prédéfinies reprises de PhotoCraft, panneau Formes, Edition › Créer une forme personnalisée) (`U`), en mode Forme (calques de forme), Tracé ou Pixels ; Maj pour les carrés, cercles et traits à 45°, Alt pour partir du centre, un clic ouvre « Créer un rectangle » ; Rectangle, Ellipse, Triangle, Polygone, Étoile et Trait donnent des formes dynamiques : taille, rayons des angles, côtés, rapport de l'étoile et épaisseur du trait restent modifiables dans le panneau Propriétés (section Forme ; Transformer montre la longueur, l'épaisseur et l'angle d'un trait), déplacements et mises à l'échelle les gardent, les outils de tracé demandent avant d'en faire un tracé normal, les PSD les gardent (vogk) ; les calques de forme se modifient avec les outils de tracé et la transformation manuelle
 - Calque › Combiner les formes (réunir, soustraire, intersection, exclusion, fusionner les composants)
 
@@ -352,13 +379,28 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   pas, avec pause), étapes et commandes de boîte de dialogue activables, points d'arrêt, Insérer une commande de
   menu, touches de fonction, mode Bouton, ensembles enregistrés et chargés ; Fichier › Automatisation › Traitement par
   lots (dossier ou fichiers ouverts, enregistrer et fermer ou dossier, dénomination des fichiers, journal des erreurs)
+- Fichier › Automatisation › Créer un droplet : une action et les réglages du traitement par lots enregistrés en
+  droplet, avec un lanceur à côté (entrée `.desktop` sous Linux, `.command` sous macOS, `.cmd` sous Windows) ; les
+  fichiers déposés dessus sont traités (`imagine --droplet fichier`)
 - Fichier › Scripts › Processeur d'images (JPEG dans un sous-dossier « JPEG », ajustement facultatif, copyright)
 - Fichier › Scripts › Chargement des fichiers dans une pile (un calque par fichier, le premier en haut)
+- Fichier › Importation › Images vidéo dans des calques : les images d'un dossier (et celles d'un GIF ou d'un WebP
+  animé, les pages d'un TIFF) deviennent des calques du document actif
 - Fichier › Scripts › Statistiques (médiane, moyenne, maximum… d'une pile d'images)
+- Fichier › Scripts › Parcourir : lance un fichier script, un identifiant de commande par ligne (suivi si besoin des
+  réglages de sa boîte en liste JSON, au format des actions : `filter.blur.gaussianBlur ["s:4.5"]`) ou une liste JSON
+  d'étapes ; enregistré dans une action comme une seule étape qui nomme le fichier. L'ExtendScript de Photoshop (.js,
+  .jsx) est refusé
+- Fichier › Scripts › Gestionnaire d'événements de script : un script ou une action s'exécute au démarrage d'Imagine, ou
+  quand un document est créé, ouvert, enregistré, fermé, imprimé ou exporté (ou à chaque événement)
 - Édition › Alignement automatique des calques : six projections (automatique, perspective, collage, cylindrique, sphérique,
   repositionner), suppression du vignetage et distorsion géométrique ; Fusion automatique des calques : panorama ou pile
   d'images (mise au point étendue), tons et couleurs continus, remplissage des zones transparentes
 - Fichier › Automatisation › Photomerge : un panorama à partir d'un dossier ou des documents ouverts
+- Fichier › Automatisation › Fusion HDR Pro : au moins deux expositions (fichiers, dossier ou documents ouverts) fusionnées
+  en une image à grande gamme dynamique : expositions d'après l'EXIF (ou données à la main), alignement automatique,
+  suppression des fantômes, et un résultat 32 bits ou 16/8 bits par Adaptation locale, Égaliser l'histogramme, Exposition
+  et gamma ou Compression des tons clairs
 - Fichier › Automatisation › Planche contact II (dossier, fichiers ou documents ouverts ; légendes en calques de texte ; aplatissement au choix ; pouces, cm ou pixels ; niveaux de gris, RVB, CMJN ou Lab, 8 ou 16 bits)
 - Fichier › Automatisation › Rogner et redresser les photos (chaque photo d'un scan s'ouvre droite dans son document)
 - Fichier › Automatisation › Correction de l'objectif : corrige un dossier d'images, le profil générique choisi d'après la focale EXIF (règles de PhotoCraft)
@@ -369,9 +411,29 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Format à calques `.imagine` (calques, positions, masques, sélection, mode de couleur, profondeur et profil)
 - Fichiers Photoshop (PSD et PSB) : ouverts et enregistrés avec leurs calques, groupes, masques, styles, calques de réglage,
   textes, formes, objets dynamiques, couches et profil
+- Fichiers OpenRaster (`.ora`) : ouverts et enregistrés avec leurs calques, groupes (isolés ou en passe-transmission),
+  positions, noms, opacité, visibilité, modes de fusion (noms SVG et Krita) et verrous ; les autres calques sont enregistrés
+  comme leurs pixels, masques appliqués
+- Fichiers Krita (`.kra`, `.krz`) : ouverts avec leurs calques de peinture (RVB et niveaux de gris, 8 et 16 bits), groupes,
+  masques de transparence, modes de fusion et profil ; les autres espaces de couleurs s'ouvrent comme l'image fusionnée de Krita
+- Fichiers GIMP (`.xcf`, `.xcf.gz`) : ouverts avec leurs calques, groupes, masques de calque, modes de fusion, verrous,
+  couleurs d'étiquette, couches alpha, sélection, repères, résolution et profil ; images RVB, niveaux de gris et indexées,
+  8, 16 et 32 bits
+- Fichiers Paint.NET (`.pdn`) : ouverts avec leurs calques, noms, visibilité, opacité et modes de fusion
 - Ouverture des formats lus par Qt ; enregistrement en PNG, JPEG, WebP, TIFF, BMP (image aplatie), avec le profil ICC
+- Enregistrer, Enregistrer sous et Enregistrer une copie demandent d'abord les options du format : Options JPEG (qualité
+  de 0 à 12 avec les préréglages Faible, Moyenne, Élevée et Maximum, taille du fichier, Standard de la ligne de base,
+  Ligne de base optimisée ou Progressif ; un JPEG ouvert part de sa propre qualité), Options TIFF (compression Sans, LZW
+  ou ZIP, pyramide d'images, transparence), Options Targa (24 ou 32 bits/pixel) et Options DDS (sans compression ou BC1
+  à BC3, mipmaps)
+- Targa, DDS, FITS, DPX, Cineon, Amiga IFF et Netpbm (PBM, PGM, PPM, PAM, PFM) : ouverts et enregistrés (image aplatie) ;
+  QOI, PCX et DICOM (non compressé) : ouverts. Un Targa 32 bits s'ouvre en arrière-plan avec une couche « Alpha 1 », et la
+  seule couche alpha est enregistrée comme alpha du Targa ou du DDS. DDS : BC1 à BC5 et non compressé ; FITS : 8, 16 et
+  32 bits ; DPX : 8 à 16 bits
 - PNG 16 bits ; TIFF en 8, 16 et 32 bits (RVB, niveaux de gris, CMJN, Lab) ; JPEG en niveaux de gris et CMJN ; OpenEXR et
   Radiance HDR en 32 bits
+- Fichier › Ouvrir les parties EXR : les parties et groupes de couches d'un rendu OpenEXR à plusieurs parties ou à calques
+  s'ouvrent en calques (filtre de vue stéréo, precomp de la passe beauty d'après les AOV)
 - PDF (et fichiers Illustrator `.ai` qui contiennent un PDF) : chaque page devient un plan de travail ; résolution et pages
   à lire dans Préférences › Gestion des fichiers
 - Enregistrer en PDF : les textes et les formes simples du haut de la pile restent des vecteurs, le texte se sélectionne ;
@@ -380,9 +442,14 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Fichier › Assemblage (un dossier avec le document et son dossier Links)
 - Fichier › Informations (Élémentaire : titre, auteur, description, mots-clés, copyright ; gardées en XMP dans les PNG)
 - Fichier › Exportation › Exporter sous et Calque › Exporter sous (PNG, JPG, GIF ; taille de l'image et de la zone de travail, Tout mettre à l'échelle avec suffixes)
+- Fichier › Générer › Fichiers d'image (avec Préférences › Modules externes › Activer le générateur) : les calques
+  nommés comme des fichiers (`logo.png`, `200% logo@2x.png`, `48x48 icones/a.png8`, `photo.jpg80%`, plusieurs séparés
+  par des virgules ; un calque `default 50% bas/` pour des variantes) sont écrits dans un dossier `<document>-assets`,
+  maintenant puis à chaque enregistrement
+- Fichier › Exportation › Enregistrer pour le web (hérité) : aperçus Original, Optimisé, 2 et 4 vignettes avec poids et temps de téléchargement ; GIF, PNG-8, PNG-24, JPEG, WebP et WBMP ; paramètres prédéfinis, table des couleurs, cache, métadonnées, taille de l'image ; tranches avec page HTML
 - Fichier › Exportation › Préférences d'exportation (format, qualité, emplacement dans un dossier `nom-assets`, métadonnées de l'exportation rapide)
 - Image › Variables (Définir, Ensembles de données) et Image › Appliquer l'ensemble de données (avec aperçu) : la visibilité, le texte ou les pixels d'un calque (méthode, alignement, écrêtage ; un objet dynamique reçoit l'image comme contenu) liés à des ensembles de valeurs ; Fichier › Importation › Ensembles de données variables (CSV ou tabulations, codages Automatique, ISO Latin 1, Mac OS Roman, UTF-8, UTF-16) ; Fichier › Exportation › Ensembles de données sous forme de fichiers (un PSD par ensemble, nom de fichier à jetons, compatibilité Unix) (règles de PhotoCraft)
-- Fichier › Exportation › Calques vers fichiers (BMP, JPEG, PDF, PSD, TIFF, PNG-24 ; calques visibles uniquement, rognage)
+- Fichier › Exportation › Calques vers fichiers (BMP, JPEG, PDF, PSD, TIFF, PNG-24 ; calques visibles uniquement, rognage, qualité JPEG, compression TIFF)
 - Fichier › Exportation › Plans de travail vers fichiers (BMP, JPEG, PDF, PSD, TIFF, PNG-24) et en PDF (un document à
   plusieurs pages ou un par plan, ordre des pages inversé, codage ZIP ou JPEG) : zones de chevauchement, arrière-plan, nom du plan dans une
   bordure ; Affichage › Ajuster le plan de travail à l'écran, Afficher › Repères de plan de travail, Effacer les

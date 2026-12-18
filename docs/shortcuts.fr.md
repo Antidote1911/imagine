@@ -27,7 +27,7 @@ commande dans les menus. Ils se changent dans Edition › Raccourcis clavier… 
 | Alt + clic (pinceau) | prélever une couleur |
 | X, D | permuter les couleurs, noir et blanc |
 | F5 | panneau Paramètres de forme |
-| Maj+F5 ; Alt ou Ctrl + Retour arrière | remplir ; remplir avec la couleur de premier plan ou d'arrière-plan |
+| Maj+F5 ; Alt ou Ctrl + Retour arrière ; Ctrl+Alt+Retour arrière | remplir ; remplir avec la couleur de premier plan ou d'arrière-plan ; remplir avec l'historique |
 
 ## Affichage
 

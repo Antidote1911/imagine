@@ -472,7 +472,13 @@ Rect BrushStroke::step(float x, float y, float pressure)
     Rect dirty;
     for (const Dab& d : dabsAt(x, y, pressure, direction_)) {
         dirty = dirty.united(dab(d));
-        for (const Mirror& m : mirrors_) {
+        std::vector<Mirror> local;
+        if (localMirror_)
+            if (const std::optional<Mirror> m = localMirror_(d.x, d.y)) {
+                const auto q = m->map(d.x, d.y);
+                if (std::abs(q[0] - d.x) > 1e-6 || std::abs(q[1] - d.y) > 1e-6) local = mirrors_, local.push_back(*m);
+            }
+        for (const Mirror& m : local.empty() ? mirrors_ : local) {
             // Le tampon copié : sa position et l'axe long de sa pointe passent par la copie
             Dab e = d;
             const auto p = m.map(d.x, d.y);

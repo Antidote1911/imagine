@@ -4,6 +4,8 @@
 #include <QSet>
 #include <QSettings>
 
+#include <algorithm>
+
 namespace {
 
 QString mineName() { return QObject::tr("Mes formes"); }
@@ -16,18 +18,63 @@ ShapeLibrary& ShapeLibrary::instance()
     return library;
 }
 
-ShapeLibrary::ShapeLibrary() : groups_(img::builtinShapes())
+namespace {
+
+// Formes gardées dans des réglages : toute la liste retouchée par le Gestionnaire (« groupe », « nom », « tracé »), ou
+// les seules formes créées (« nom », « tracé »), dans « Mes formes ». edited : la liste entière a été lue
+std::vector<img::ShapeGroup> readShapes(const QSettings& settings, bool* edited)
 {
-    // Formes créées lors des séances précédentes : « nom », « tracé »
-    QSettings settings;
-    const QStringList saved = settings.value(QStringLiteral("shapes/custom")).toStringList();
+    std::vector<img::ShapeGroup> groups;
+    *edited = settings.contains(QStringLiteral("shapes/library"));
+    if (*edited) {
+        for (const QString& line : settings.value(QStringLiteral("shapes/library")).toStringList()) {
+            const QStringList f = line.split(QLatin1Char('\t'));
+            if (f.size() != 3) continue;
+            auto path = img::parseShape(f[2].toStdString());
+            if (!path) continue;
+            if (groups.empty() || groups.back().name != f[0].toStdString()) groups.push_back({f[0].toStdString(), {}});
+            groups.back().items.push_back({f[1].toStdString(), std::move(*path)});
+        }
+        return groups;
+    }
     img::ShapeGroup mine{mineName().toStdString(), {}};
-    for (const QString& line : saved) {
+    for (const QString& line : settings.value(QStringLiteral("shapes/custom")).toStringList()) {
         const qsizetype tab = line.indexOf(QLatin1Char('\t'));
         if (tab <= 0) continue;
         if (auto p = img::parseShape(line.mid(tab + 1).toStdString())) mine.items.push_back({line.left(tab).toStdString(), std::move(*p)});
     }
-    if (!mine.items.empty()) groups_.push_back(std::move(mine));
+    if (!mine.items.empty()) groups.push_back(std::move(mine));
+    return groups;
+}
+
+} // namespace
+
+ShapeLibrary::ShapeLibrary() : groups_(img::builtinShapes())
+{
+    bool edited = false;
+    std::vector<img::ShapeGroup> saved = readShapes(QSettings(), &edited);
+    if (edited) {
+        groups_ = std::move(saved);
+        edited_ = true;
+    } else
+        for (img::ShapeGroup& g : saved) groups_.push_back(std::move(g));
+}
+
+int ShapeLibrary::migrateFrom(QSettings& other)
+{
+    bool edited = false;
+    int added = 0;
+    for (img::ShapeGroup& g : readShapes(other, &edited)) {
+        if (std::any_of(groups_.begin(), groups_.end(), [&](const img::ShapeGroup& e) { return e.name == g.name; })) continue;
+        groups_.push_back(std::move(g));
+        ++added;
+    }
+    if (added) {
+        edited_ = true;
+        save();
+        emit changed();
+    }
+    return added;
 }
 
 void ShapeLibrary::add(img::ShapePreset shape)
@@ -41,11 +88,74 @@ void ShapeLibrary::add(img::ShapePreset shape)
 
 void ShapeLibrary::save() const
 {
+    QSettings settings;
+    if (edited_) {
+        QStringList lines;
+        for (const img::ShapeGroup& g : groups_)
+            for (const img::ShapePreset& s : g.items)
+                lines << QString::fromStdString(g.name) + QLatin1Char('\t') + QString::fromStdString(s.name) + QLatin1Char('\t') +
+                             QString::fromStdString(img::shapeToText(s.path));
+        settings.setValue(QStringLiteral("shapes/library"), lines);
+        settings.remove(QStringLiteral("shapes/custom"));
+        return;
+    }
     QStringList lines;
     if (!groups_.empty() && groups_.back().name == mineName().toStdString())
         for (const img::ShapePreset& s : groups_.back().items)
             lines << QString::fromStdString(s.name) + QLatin1Char('\t') + QString::fromStdString(img::shapeToText(s.path));
-    QSettings().setValue(QStringLiteral("shapes/custom"), lines);
+    settings.setValue(QStringLiteral("shapes/custom"), lines);
+}
+
+QStringList ShapeLibrary::names() const
+{
+    QStringList out;
+    for (const img::ShapeGroup& g : groups_)
+        for (const img::ShapePreset& s : g.items) out << QString::fromStdString(s.name);
+    return out;
+}
+
+void ShapeLibrary::rename(int index, const QString& name)
+{
+    const QString text = name.trimmed();
+    if (text.isEmpty()) return;
+    for (img::ShapeGroup& g : groups_) {
+        if (index < static_cast<int>(g.items.size())) {
+            if (index < 0) return;
+            g.items[static_cast<size_t>(index)].name = text.toStdString();
+            edited_ = true;
+            save();
+            emit changed();
+            return;
+        }
+        index -= static_cast<int>(g.items.size());
+    }
+}
+
+void ShapeLibrary::remove(int index)
+{
+    for (size_t gi = 0; gi < groups_.size(); ++gi) {
+        img::ShapeGroup& g = groups_[gi];
+        if (index < static_cast<int>(g.items.size())) {
+            if (index < 0) return;
+            g.items.erase(g.items.begin() + index);
+            if (g.items.empty()) groups_.erase(groups_.begin() + static_cast<std::ptrdiff_t>(gi));
+            edited_ = true;
+            save();
+            emit changed();
+            return;
+        }
+        index -= static_cast<int>(g.items.size());
+    }
+}
+
+void ShapeLibrary::reset()
+{
+    groups_ = img::builtinShapes();
+    edited_ = false;
+    QSettings settings;
+    settings.remove(QStringLiteral("shapes/library"));
+    settings.remove(QStringLiteral("shapes/custom"));
+    emit changed();
 }
 
 QString ShapeLibrary::nextName() const

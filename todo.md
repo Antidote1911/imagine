@@ -11,7 +11,7 @@ de Qt est gardée. Le détail est dans `CLAUDE.md` ; ce qui manque encore est en
 - `[x]` fait dans Imagine, `[ ]` à faire.
 - Inventaire tiré du dépôt `storytold/photocraft` : catalogue des menus (670 commandes), liste des outils
   (71), tables de formats, `docs/gaps.md`.
-- Avancement : menus 652/690, outils 71/71.
+- Avancement : menus 667/690, outils 71/71.
 
 ## 0. La base
 
@@ -37,6 +37,11 @@ de Qt est gardée. Le détail est dans `CLAUDE.md` ; ce qui manque encore est en
 - [x] Historique (50 états par défaut, réglable dans les préférences ; tuiles partagées), panneau Historique cliquable
 - [x] Ouvrir les formats lus par Qt (PNG, JPEG, WebP, TIFF, BMP, GIF…), orientation EXIF, glisser-déposer
 - [x] Enregistrer en PNG, JPEG, WebP, TIFF, BMP (image aplatie)
+- [x] Boîtes Options JPEG, Options TIFF, Options Targa et Options DDS (PhotoCraft format_prompts) avant Enregistrer,
+      Enregistrer sous et Enregistrer une copie : qualité de 0 à 12 avec ses préréglages et la taille du fichier, Standard
+      de la ligne de base, Ligne de base optimisée et Progressif (départ : la qualité du JPEG ouvert, sinon la dernière
+      réponse) ; compression Sans, LZW ou ZIP, pyramide d'images, transparence ; 24 ou 32 bits/pixel ; compression BC1 à
+      BC3 et mipmaps. Le traitement par lots et les scripts écrivent sans elles ; une action les relève et les rejoue
 - [x] Format natif à calques `.imagine` : calques, positions, modes, sélection ; tuiles compressées (zlib),
       blocs nommés (un bloc inconnu est ignoré à la lecture), écriture par fichier temporaire
 - [x] Calques avec leur propre position, sans limites : ce qui sort du document est gardé ; outil Déplacement
@@ -51,7 +56,8 @@ de Qt est gardée. Le détail est dans `CLAUDE.md` ; ce qui manque encore est en
 - [x] Remplir (contenu, mode, opacité, conserver les zones transparentes), Alt et Ctrl + Retour arrière
 - [x] Pot de peinture (tolérance, lissage, pixels contigus, tous les calques, mode, opacité)
 - [x] Dégradé du premier plan vers l'arrière-plan : linéaire, radial, incliné, réfléchi, en losange ; inverser,
-      simuler, mode, opacité ; Maj contraint à 45°
+      simuler, mode, opacité ; Maj contraint à 45° ; case Mode « Dégradé » (calque Dégradé posé et retouché sur l'image,
+      par défaut) ou « Dégradé classique » (pixels peints), Mode et Opacité montrés pour le classique ou un masque (#12015)
 - [x] Documents en onglets, panneaux ancrables et détachables, disposition mémorisée
 - [x] Deux correctifs d'ADS dans `cmake/patch-qtads.cmake` : fenêtres flottantes sans parent, panneau replié
       sur un bord sans plantage (trouvé par ASan)
@@ -106,6 +112,26 @@ Fait :
 
 Écarts qui restent :
 
+- [ ] Boîtes d'options d'enregistrement : Options JPEG sans Cache ni nombre de Balayages (grisés : le codeur JPEG de Qt
+      pose toujours le blanc sous la transparence et ne choisit pas le nombre de balayages ; PhotoCraft ne les offre pas
+      non plus) ; la qualité de départ d'un JPEG est lue dans le fichier du document au moment d'enregistrer (PhotoCraft
+      la garde depuis l'ouverture) ; Ligne de base optimisée passe par l'écriture optimisée de Qt (tables de Huffman
+      ajustées, aussi en 4:2:0, où PhotoCraft garde les tables standard à cause de son décodeur) ; Options TIFF sans
+      compression JPEG, ordre des pixels par couche ni ordre des octets Macintosh (grisés : l'encodeur TIFF ne les écrit
+      pas) et, faute de TIFF à calques, Compression des calques grisée sur « Supprimer les calques » (sans la note
+      « L'inclusion de calques augmente la taille du fichier » ni « Ne plus afficher ») ; Options Targa : 16 bits/pixel
+      grisé (absent de PhotoCraft), Compresser (RLE) coché et grisé (l'encodeur compresse toujours) ; Options DDS
+      sans BC4 ni BC5 (que le codeur écrit, mais que PhotoCraft n'offre pas à l'enregistrement)
+- [ ] Petits formats de PhotoCraft (Targa, DDS, FITS, DPX/Cineon, IFF, Netpbm) : les cartes d'en-tête FITS et les textes
+      de l'en-tête DPX (créateur, projet, copyright) ne sont pas gardés (pas de métadonnées texte dans le document) ;
+      FITS et PFM 32 bits écrits en valeurs linéaires (celles du document), PhotoCraft y met des valeurs sRVB ;
+      DICOM compressé (JPEG, JPEG 2000, RLE), DDS BC6H, BC7 et cubemaps refusés comme dans PhotoCraft ; XPM lu par Qt
+- [ ] GIMP et Paint.NET (lecture seule, comme PhotoCraft) : les modes Réflexion, Lueur, Négation et Ou exclusif de
+      Paint.NET s'ouvrent en Normal, Densité couleur + et − prennent la formule de Photoshop (PhotoCraft a ces modes
+      dans son moteur de fusion, pas Imagine) ; un XCF flottant en gamma est ramené en lumière linéaire, celle des
+      documents 32 bits (PhotoCraft garde les valeurs telles quelles, ce qui fausse l'affichage) ; le commentaire du XCF
+      va dans Fichier › Informations › Description ; un profil ICC illisible ou d'un autre mode est ignoré avec un
+      avertissement ; l'étiquette brune de GIMP n'a pas de couleur équivalente (aucune, comme PhotoCraft)
 - [ ] Variables et ensembles de données (règles de PhotoCraft) : gardés dans le fichier `.imagine`, pas dans le PSD
       (PhotoCraft non plus) ; le codage Natif (CJK) de l'importation est refusé (PhotoCraft non plus) ; l'exportation
       écrit des PSD seulement (la boîte de PhotoCraft aussi) et s'arrête au premier fichier de remplacement introuvable ;
@@ -195,8 +221,15 @@ Fait :
       automatiquement, Inverser) ; « Ignorer les calques de réglage » ; règles de PhotoCraft (clone_source.rs)
 - [ ] Source de duplication : Décalage d'image et Verrouiller l'image (vidéo) grisés ; l'incrustation est l'image
       d'avant le trait
-- [ ] Forme d'historique et « Effacer de l'historique » : la source est toujours l'instantané d'ouverture ; le
-      choix d'un autre état ou d'un instantané dans le panneau Historique reste à faire
+- [x] Forme d'historique, Forme d'historique artistique et « Effacer de l'historique » : source choisie dans la colonne
+      de gauche du panneau Historique, un état ou un instantané, par défaut l'instantané d'ouverture (règles de
+      PhotoCraft history_source_cmds.rs : état retenu par son identifiant et gardé quand les plus anciens partent, état
+      rétablissable source gardé par une nouvelle étape en dernier et en italique #12844, plus de source quand elle est
+      supprimée et refus de peindre, Purger › Historiques revient à la source par défaut)
+- [x] Forme d'historique : d'une source qui n'a qu'un calque, un calque qu'elle n'a pas est peint avec ce calque
+      (PhotoCraft #12620 : calque de pixels dans le mode et la profondeur du document ; Effacer de l'historique toujours,
+      sa case ne se grise que devant une source de deux calques ou plus, #17692) ; un instantané « Calques fusionnés »
+      sert donc de source
 - [ ] Correcteur : la correction est calculée au relâchement (pendant le trait, la source est dupliquée telle
       quelle)
 - [ ] Contenu pris en compte (Remplir) : même méthode que PhotoCraft (PatchMatch à plusieurs échelles, pièces de
@@ -206,10 +239,17 @@ Fait :
       progressif et Lissage (la zone tracée est prise telle quelle) ; l'aperçu se calcule en entier à chaque changement,
       sans barre de progression (PhotoCraft avance par bandes) ; l'enregistrement d'une étape vide dans une action
       (réglages mémorisés seuls, #14254) n'est pas fait
-- [ ] Pièce : « Transparent » grisé ; pas d'aperçu des pixels pendant le glisser (seul le contour suit)
+- [x] Pièce : la réparation suit le pointeur pendant le glisser, sans état d'historique (PhotoCraft patch_preview ; pas la
+      Pièce d'après le contenu, calculée au relâchement comme dans PhotoCraft) ; « Transparent » est gardé sans changer le
+      résultat, comme dans PhotoCraft (#12123). Écart : l'aperçu se calcule en pleine résolution (PhotoCraft réduit le
+      calcul des grandes sélections à 128 × 128 cellules pour suivre le pointeur)
 - [ ] Retirer : pas de mode IA générative (grisé) ; la complétion n'utilise pas les descripteurs de texture de
       PhotoCraft
-- [ ] Déplacement selon le contenu : « Transformer en cas de dépôt » grisé
+- [ ] Déplacement selon le contenu › Transformer en cas de dépôt : l'aperçu de la boîte se calcule toujours en pleine
+      résolution avec la marge réduite de PhotoCraft (48 px), sans son passage grossier puis exact pour une sélection de
+      plus de 256 × 256 pixels (la réduction de la zone et de la sélection n'est pas portée) ; un aperçu en cours n'est
+      pas interrompu (le calcul n'a pas d'arrêt : il finit, puis est écarté) ; pas de copie des pixels sous le pointeur
+      pendant le glisser (seul le contour suit, comme pour la Pièce)
 - [x] Échantillonnage de couleur : points gardés dans le fichier (comme les PSD), qui suivent le recadrage, la
       taille de l'image et les rotations ; menu du clic droit (sur « #n » du panneau Informations ou sur le point
       avec l'outil) : Supprimer et le mode d'affichage du point (couleurs réelles, niveaux de gris, RVB, Web, TSL,
@@ -244,7 +284,8 @@ Fait :
       filtre applique le filtre sans rouvrir sa boîte ; les filtres de voisinage répètent les pixels du bord du
       document
 - [ ] Calques de remplissage : le centre du dégradé ne se déplace pas en glissant sur l'image (« Réinitialiser
-      l'alignement » grisé). Motif : il ne se déplace pas en glissant sur l'image pendant que la boîte est ouverte (PhotoCraft le fait)
+      l'alignement » grisé). Motif : fait, un glisser sur l'image le déplace pendant que la boîte est ouverte, lié au calque
+      (PhotoCraft #12834 ; fenêtre transparente sur la vue, rattachée à la boîte modale)
 
 - [ ] Réglages : bouton « Auto » de Luminosité/Contraste grisé (ni Photoshop ni PhotoCraft ne donnent la méthode) ; paramètres prédéfinis de Teinte/Saturation
       (seulement « Par défaut ») ; pipettes et curseurs de plage de Teinte/Saturation absents (étendue des
@@ -255,9 +296,10 @@ Fait :
       Lisser et le retour aux points suivent PhotoCraft (moyenne sur ±3 niveaux, au plus 16 points ajustés sur la
       spline d'Imagine) ; « Afficher l'écrêtage » et paramètres prédéfinis grisés ; bouton Auto de Noir et blanc : recherche de
       PhotoCraft (l'entropie des gris), pas celle de Photoshop ; Tons foncés/Tons clairs : Charger…, Enregistrer… et
-      « Enregistrer par défaut » grisés ; Correspondance de couleurs : fichiers .cube 3D seulement (les listes
-      d'Adobe, .3dl, .look et les tables 1D manquent ; les looks intégrés de PhotoCraft viennent d'une
-      bibliothèque absente du clone) ; Remplacement de couleur : la prise sur l'image demande un clic sur un
+      « Enregistrer par défaut » grisés ; Correspondance de couleurs : les looks d'Adobe ne sont pas fournis (à
+      leur place, les huit looks calculés de PhotoCraft) ; Abstrait et Lien de périphérique grisés (PhotoCraft les
+      charge mais ne sait pas les appliquer) ; pas d'Ordre des données ni d'Ordre de la table pour un .cube (#14423) ;
+      un domaine d'entrée autre que 0..1 est refusé, comme dans PhotoCraft ; Remplacement de couleur : la prise sur l'image demande un clic sur un
       bouton de pipette (Photoshop la permet dès l'ouverture) ; Correspondance de la couleur : pas de chargement ni
       d'enregistrement des statistiques ; Virage HDR : seule la méthode Adaptation locale (les trois autres,
       absentes de PhotoCraft, sont grisées), pas de « Contours plus lisses » ni de paramètres prédéfinis ;
@@ -296,9 +338,10 @@ Fait :
       un clic de l'outil Déplacement sur le plan de travail, et la sélection automatique pressée sur un calque qu'elle ne
       prend pas (rectangle qui, sans calque touché, n'en garde aucun). Les commandes sur les calques sont grisées d'après le
       relevé de PhotoCraft, les outils de peinture refusent dans la barre d'état, un nouveau calque va en haut de la pile
-- [ ] Sans calque actif : une couche alpha ciblée ne se peint pas (PhotoCraft la peint) ; Récupérer la sélection est grisé
+- [ ] Sans calque actif : une couche alpha ciblée se peint (fait, comme PhotoCraft) ; Récupérer la sélection est grisé
       sans couche alpha (sa boîte n'offre pas les couches de l'image composite, que PhotoCraft propose) ; Calque par Copier
-      et Faire apparaître la sélection sont grisés (PhotoCraft les laisse actifs, puis refuse « no active layer »)
+      et Faire apparaître la sélection restent grisés (PhotoCraft les laisse actifs pour refuser ensuite « no active layer » :
+      une commande active qui ne peut que refuser est traitée comme un défaut)
 - [ ] Calque › Masquer tous les objets (règle de PhotoCraft) : un seul masque de fusion, sur le calque actif, avec
       tous les objets trouvés par la détection du sujet ; il remplace un masque existant
 - [ ] Fenêtre › Disposition : les fenêtres flottantes restent dans la zone des documents (Photoshop les laisse sortir
@@ -309,7 +352,8 @@ Fait :
       et non par les numéros de Photoshop, que PhotoCraft n'a relevés que pour une dizaine de commandes : un fichier .mnu
       de Photoshop n'est pas lu
 - [ ] Personnaliser la barre d'outils : fichiers .tbr lus et écrits, non essayés avec Photoshop
-- [ ] Tables de correspondance des couleurs : format .CUBE seulement (3DL, CSP et Profil ICC grisés) ; seuls
+- [ ] Tables de correspondance des couleurs : format .CUBE seulement (3DL, CSP et Profil ICC grisés : PhotoCraft
+      n'écrit que le .CUBE ; .3dl et .look sont lus par Correspondance de couleurs) ; seuls
       les calques de réglage visibles du niveau supérieur sont cuits, sans masques, sur une grille 8 bits (règle de
       PhotoCraft ; Photoshop cuit toute la pile)
 - [ ] Statistiques : formules des onze modes reprises de PhotoCraft
@@ -376,8 +420,12 @@ Fait :
       d'arrière-plan
 - [ ] Rogner et redresser les photos (règles de PhotoCraft) : cherche sur l'image fusionnée, pas sur le calque
       actif ; les documents s'appellent « … copie 1 », « … copie 2 »
-- [ ] Déformation (règles et styles de PhotoCraft) : pas de style Cylindre ni de grille « Personnalisée… » (grisés),
-      pas de sélection de plusieurs points ; les noms français des styles sont à vérifier sur Photoshop. Revenir à
+- [ ] Déformation (règles et styles de PhotoCraft ; Cylindre et ses cinq poignées, grille Personnalisée… et choix de
+      plusieurs ancres faits) : les flèches déplacent tout le cylindre (PhotoCraft choisit une poignée par Page
+      précédente et suivante, sans place pour ce focus dans le canevas d'Imagine) ; un cylindre vertical ou distordu
+      lu dans un PSD reste illisible, comme dans PhotoCraft (seul l'horizontal a été mesuré). Taille de grille
+      personnalisée ramène une valeur hors de 1 à 50 par le champ de Qt, sans l'alerte « Valeur la plus proche
+      insérée ». Les noms français des styles sont à vérifier sur Photoshop. Revenir à
       la transformation manuelle valide d'abord la déformation (deux états d'historique), alors que Photoshop la
       garde en cours. Un calque de texte ne se déforme pas (Photoshop passe par Déformer le texte)
 - [ ] Transformation manuelle : (Torsion et Perspective sont faites : coins libres, Ctrl sur
@@ -470,8 +518,8 @@ Fait :
       avec le fond et le contour des outils de forme ; avec une autre opération que « Nouveau calque », le tracé
       s'ajoute au calque de forme choisi ; la barre montre alors Fond, Contour, L et H (partagés avec les outils de
       forme)
-- [ ] Tracés : « Aligner les bords » et le Lasso magnétique de la Plume libre sont grisés ; le menu du panneau n'a pas « Tracé de
-      découpe… » ni « Options de panneau… » ; la Plume de courbure place ses tangentes au tiers des cordes (règle
+- [ ] Tracés : « Aligner les bords » et le Lasso magnétique de la Plume libre sont grisés ; le menu du panneau n'a pas « Options de
+      panneau… » ; la Plume de courbure place ses tangentes au tiers des cordes (règle
       estimée) et Alt + clic y pose un sommet ; « Contour du tracé » ne propose que le Crayon, la Forme et la Gomme ;
       la Sélection directe ne fait pas de rectangle de sélection des points ; les flèches ne déplacent pas les
       points ; la Plume libre ajuste ses courbes par la méthode de Schneider (PhotoCraft place ses points autrement)
@@ -503,7 +551,11 @@ Fait :
       Flammes, Cadre et Arbre) ; les modules externes ne deviennent pas des filtres dynamiques ; un filtre lu dans
       un fichier est reconstruit en rejouant sa boîte, cachée ; Fibres garde sa graine de départ, pas celle de
       « Randomiser » ; le masque filtrant peint n'est appliqué qu'à la fin du trait ; l'aperçu d'un filtre modifié montre aussi les filtres
-      du dessus ; libellés du menu du clic droit et de la boîte d'options traduits de l'anglais
+      du dessus ; libellés du menu du clic droit et de la boîte d'options traduits de l'anglais ; dans un PSD, les
+      réglages d'Image › Réglages gardés en filtres dynamiques sont Niveaux, Courbes (points ou crayon), Teinte/
+      Saturation (le jeu caché de « Redéfinir » perdu, PhotoCraft n'ayant pas de place pour lui dans HStr), Négatif, et
+      Tons foncés/Tons clairs à ses seules valeurs par défaut ; un Tons foncés/Tons clairs réglé autrement et les autres
+      réglages (Luminosité/Contraste, Vibrance, Balance des couleurs…) ne sont pas écrits, comme dans PhotoCraft
 - [ ] Outil Image (règles de PhotoCraft) : l'image d'un cadre devient un objet dynamique, sauf un calque vide qui
       reste tel quel ; « Convertir en cadre » donne à un texte un cadre rectangulaire
       (pas la forme de ses lettres) ;
@@ -523,7 +575,10 @@ Fait :
       choisit le motif des outils et de Remplir
 - [ ] Motifs : présentation en liste ; pas de renommage, de suppression ni d'import `.pat` ; les motifs définis
       ne sont pas gardés d'une session à l'autre ; motifs intégrés de PhotoCraft, pas ceux de Photoshop
-- [ ] Panneau Couches : Nouvelle couche… crée la couche sans sa boîte d'options ; pas d'Alt + clic sur « Créer une couche », pas de glisser pour réordonner les couches. Peinture dans une seule
+- [x] Panneau Couches : Nouvelle couche… et Alt + clic sur « Créer une couche » ouvrent la boîte Nouvelle couche (nom, La
+      couleur indique, couleur, opacité ; PhotoCraft #11451) ; une couche alpha se glisse pour changer l'ordre (« Ordre des
+      couches », la cible suit) ou sur un bouton du bas (Supprimer, Créer : une copie, Récupérer : la sélection)
+- [ ] Panneau Couches : peinture dans une seule
       couche de couleur : l'aperçu pendant le trait montre la couleur entière, la règle des couches ciblées est
       appliquée à la validation. La forme d'historique ne peint pas une couche alpha.
 - [x] Panneau Propriétés (règles de PhotoCraft) : Document (Zone de travail, orientation, Règles et grilles, Repères),
@@ -568,8 +623,9 @@ Fait :
 - [x] Symétrie de peinture (papillon de la barre d'options du pinceau, du crayon et de la gomme) : Verticale,
       Horizontale, Double axe, Diagonale, Radiale et Mandala (nombre de segments demandé), axes dessinés sur
       l'image, une seule couverture pour le trait et ses copies ; géométrie de PhotoCraft (symmetry.rs)
-- [ ] Symétrie : Ondulation, Cercle, Spirale, Lignes parallèles et « Transformer la symétrie » sont grisés ; pas de
-      tracé de symétrie dans le panneau Tracés ; l'axe reste au centre du document où il a été choisi
+- [ ] Symétrie : Ondulation, Cercle, Spirale, Lignes parallèles et « Transformer la symétrie » sont grisés ; un choix du
+      papillon ne crée pas de tracé de symétrie dans le panneau Tracés (la symétrie d'après un tracé du panneau est
+      faite) ; l'axe reste au centre du document où il a été choisi
 - [x] Pointes échantillonnées (Edition › Définir une forme prédéfinie…) : la sélection, ou tout le document, de
       l'image fusionnée devient une pointe (noir = pleine peinture, blanc ou transparent = aucune ; recadrée, 5000 px
       au plus), à la fin de la liste du panneau Formes, gardée d'une séance à l'autre, choisie pour l'outil ; la pointe
@@ -608,7 +664,18 @@ Fait :
       masque, masque vectoriel, effets, zone vide ; ordre relevé par PhotoCraft, couleurs du calque en bas), image
       (outils de sélection avec ou sans sélection, Déplacement : calques sous le pointeur, Zoom et Main,
       Recadrage, transformation en cours ; outils de peinture : sélecteur de formes prédéfinies), onglet du document,
-      panneaux Historique (avancer, reculer, nouveau document, supprimer, effacer l'historique), Couches et Tracés
+      panneaux Historique (avancer, reculer, nouveau document, nouvel instantané, supprimer, effacer l'historique),
+      Couches et Tracés
+- [x] Panneau Historique : instantanés (instantané d'ouverture nommé d'après le document, #12845 ; bouton « Créer un
+      instantané », Alt + clic ou option pour la boîte « Nouvel instantané » : Nom, De : Document entier, Calques
+      fusionnés, Calque actif ; clic : le document y revient en un nouvel état nommé d'après lui ; double-clic :
+      renommer ; corbeille ou Supprimer), colonne de la source de la Forme d'historique, boutons du bas (nouveau
+      document, nouvel instantané, supprimer), menu du panneau dans l'ordre de PhotoCraft avec « Options d'historique… »
+      (premier instantané automatique, instantané à chaque enregistrement nommé avec l'heure, boîte Nouvel instantané
+      par défaut)
+- [ ] Panneau Historique : pas de vignette sur les instantanés ; Options d'historique › « Autoriser l'historique non
+      linéaire » grisé (pas encore fait) et « Rendre les modifications de visibilité des calques annulables » coché et
+      grisé (elles le sont toujours) ; « Effacer l'historique » ne s'annule pas (PhotoCraft l'annule)
 - [x] Double-clic sur la vignette d'un calque de texte, ou sur un texte avec l'outil Déplacement : saisie du texte
 - [x] Barres de défilement de la fenêtre du document (grisées quand l'image tient dans la vue)
 - [x] Nouveau calque : boîte de dialogue de Photoshop (Calque › Nouveau › Calque…, Alt + clic sur « Créer un
@@ -650,7 +717,10 @@ Fait :
       sélection) ; rangée et colonne d'un pixel qui suivent le pointeur jusqu'au relâchement
 - [x] Outils de sélection : « Sélectionner et masquer… » de la barre d'options ouvre l'espace de travail, même sans
       sélection (PhotoCraft)
-- [ ] Remplir : contenu « Historique » présent mais grisé ; « Script » du motif grisé ; avec « Contenu pris en compte »,
+- [x] Remplir : contenu « Historique » (et Ctrl + Alt + Retour arrière) d'après la source de la Forme d'historique, calque,
+      masque ou couche alpha ; un calque que la source n'a pas y est transparent, l'arrière-plan blanc (#17465) ; grisé
+      sans source de la taille, du mode et de la profondeur du document (#17464)
+- [ ] Remplir : « Script » du motif grisé ; avec « Contenu pris en compte »,
       pas de rotation, d'échelle ni de symétrie des sources
 - [x] Dégradé : sélecteur de dégradés prédéfinis dans la barre d'options, arrêts de couleur et d'opacité,
       « Transparence », « Méthode » (Perceptuelle, Linéaire, Classique, Lisse, Bandes ; Lisse par défaut, cuite à
@@ -806,8 +876,8 @@ Fait :
 - [ ] Atténuer : seulement les pixels du calque actif (pas un masque ni une couche alpha) ; possible après
       toute opération qui n'a changé que ces pixels, alors que Photoshop la limite aux filtres, réglages,
       remplissages et outils de peinture
-- [ ] Calques vers fichiers : types BMP, JPEG, PDF, PSD, TIFF et PNG-24 (Targa et PNG-8 grisés),
-      sans options de format (qualité JPEG, compression TIFF)
+- [ ] Calques vers fichiers : types BMP, JPEG, PDF, PSD, TIFF et PNG-24 (Targa et PNG-8 grisés) ; qualité JPEG de 0 à
+      12 (case Qualité, comme PhotoCraft) et compression TIFF (Sans, LZW, ZIP ; JPEG grisé)
 - [ ] Traitement par lots : sources Importer et Bridge grisées (pas de modules d'acquisition ni d'Adobe Bridge) ;
       « Supprimer les boîtes de dialogue d'options d'ouverture » et « … avertissements de profil colorimétrique »
       sans effet (Imagine n'en ouvre pas) ; avec la destination Dossier, chaque document est enregistré dans le
@@ -1012,7 +1082,9 @@ de Photoshop, à relire avec un vrai Photoshop français sous les yeux).
 **Ouvrir les fichiers récents** (sous-menu absent du catalogue de PhotoCraft, ajouté)
 
 - [x] Effacer la liste des fichiers récents
-- [ ] Ouvrir les parties EXR…
+- [x] Ouvrir les parties EXR… (PhotoCraft : parties à plat et groupes de couches préfixés en calques, filtre de vue
+      stéréo, precomp de la passe beauty d'après les AOV ; écarts : les calques Cryptomatte ne sont pas listés, comme dans la
+      boîte de PhotoCraft qui ne les montre pas ; compressions PXR24, B44 et DWA non lues, comme Fichier › Ouvrir)
 - [x] Fermer — `Ctrl+W`
 - [x] Tout fermer — `Ctrl+Alt+W`
 - [x] Fermer les autres — `Ctrl+Alt+P`
@@ -1020,7 +1092,7 @@ de Photoshop, à relire avec un vrai Photoshop français sous les yeux).
 - [x] Enregistrer sous… — `Ctrl+Shift+S`
 - [x] Enregistrer une copie… — `Ctrl+Alt+S`
 - [x] Version précédente — `F12`
-- [ ] Partager
+- [ ] Partager (PhotoCraft : feuille de partage de Windows seulement, grisé ailleurs ; Qt n'en offre pas sous Linux)
 - [x] Importer et incorporer…
 - [x] Importer et lier…
 - [x] Assemblage…
@@ -1034,7 +1106,12 @@ de Photoshop, à relire avec un vrai Photoshop français sous les yeux).
 - [x] Exportation rapide au format PNG
 - [x] Exporter sous… — `Ctrl+Alt+Shift+W`
 - [x] Préférences d'exportation…
-- [ ] Enregistrer pour le web (hérité)… — `Ctrl+Alt+Shift+S`
+- [x] Enregistrer pour le web (hérité)… — `Ctrl+Alt+Shift+S` (PhotoCraft : Original, Optimisé, 2 et 4 vignettes ; GIF, PNG-8,
+      PNG-24, JPEG, WebP, WBMP ; paramètres prédéfinis ; table des couleurs décalée ; cache, sRVB, métadonnées ; taille de
+      l'image ; tranches et page HTML. Écarts : Perte du GIF et Optimiser selon la taille du fichier grisés (PhotoCraft ne
+      les fait pas) ; Verrouiller, Rendre transparentes, Supprimer et les ordres de la table grisés ; pas de clic de tranche
+      dans les aperçus (les tranches choisies sont celles de l'outil Sélection de tranche) ; WebP sans métadonnées ; Noir et
+      blanc et Niveaux de gris faits, quand PhotoCraft les traite comme Perceptive)
 - [x] Plans de travail vers fichiers…
 - [x] Plans de travail en PDF…
 - [x] Calques vers fichiers…
@@ -1046,18 +1123,23 @@ de Photoshop, à relire avec un vrai Photoshop français sous les yeux).
 
 **Générer**
 
-- [ ] Fichiers d'image
+- [x] Fichiers d'image (PhotoCraft, Generator de Photoshop : avec Préférences › Modules externes › Activer le
+      générateur ; calques nommés « logo.png », « 200% logo@2x.png », « 48x48 icones/a.png8 », « photo.jpg80% », variantes
+      « default » ; dans « <document>-assets », maintenant puis à chaque enregistrement)
 
 **Automatisation**
 
 - [x] Traitement par lots…
-- [ ] Créer un droplet…
+- [x] Créer un droplet… (PhotoCraft : l'action et les réglages du traitement par lots dans un fichier, un lanceur à
+      côté ; écart : sous Windows un `.cmd` plutôt qu'un raccourci `.lnk`)
 - [x] Rogner et redresser les photos
 - [x] Planche contact II…
 - [x] Changement de mode conditionnel…
 - [x] Adapter l'image…
 - [x] Correction de l'objectif…
-- [ ] Fusion HDR Pro…
+- [x] Fusion HDR Pro… (PhotoCraft : sources, IL d'après l'EXIF ou Définir l'IL manuellement, alignement de Ward,
+      courbe de réponse de Debevec et Malik, suppression des fantômes, 32/16/8 bits et les quatre méthodes ; sans
+      aperçu en direct ni courbe de tonalité dans la boîte, comme le formulaire de PhotoCraft)
 - [x] Photomerge…
 
 **Scripts**
@@ -1066,18 +1148,23 @@ de Photoshop, à relire avec un vrai Photoshop français sous les yeux).
 - [x] Supprimer tous les calques vides
 - [x] Aplatir tous les effets de calque
 - [x] Aplatir tous les masques
-- [ ] Gestionnaire d'événements de script…
+- [x] Gestionnaire d'événements de script… (PhotoCraft : huit événements, script ou action du panneau Actions, case
+      d'activation ; la boîte suit la disposition de Photoshop)
 - [x] Chargement des fichiers dans une pile…
-- [ ] Chargement de plusieurs fichiers DICOM…
+- [ ] Chargement de plusieurs fichiers DICOM… (grisé : PhotoCraft ne le fait pas, sa commande renvoie toujours une erreur)
 - [x] Statistiques…
-- [ ] Parcourir…
+- [x] Parcourir… (PhotoCraft : JSON ou une commande par ligne, ExtendScript refusé, une étape d'action qui nomme le
+      fichier. Écart : les réglages d'une étape sont ceux des actions d'Imagine (liste des champs de la boîte), pas les
+      paramètres nommés des commandes de PhotoCraft, qu'Imagine n'a pas)
 
 **Importation**
 
 - [x] Ensembles de données variables…
-- [ ] Images vidéo dans des calques…
-- [ ] Annotations…
-- [ ] Support WIA…
+- [x] Images vidéo dans des calques… (PhotoCraft : un dossier d'images, les images d'un GIF ou WebP animé et les pages
+      d'un TIFF, en calques « Image n » du document actif ; écart : pas de fichier vidéo, comme PhotoCraft)
+- [x] Annotations… (PhotoCraft : PSD, PSB ou document Imagine ; positions à l'échelle des hauteurs ; alerte hors de la
+      zone de travail)
+- [ ] Support WIA… (grisé : PhotoCraft ne le propose que sous Windows, sans pilote d'acquisition branché)
 
 ### Menu Edition — 77 commandes
 
@@ -1148,8 +1235,10 @@ de Photoshop, à relire avec un vrai Photoshop français sous les yeux).
 
 **Paramètres prédéfinis**
 
-- [ ] Gestionnaire des paramètres prédéfinis…
-- [ ] Migrer les paramètres prédéfinis
+- [x] Gestionnaire des paramètres prédéfinis… (PhotoCraft : Formes, Formes personnalisées, Motifs ; renommer, supprimer ;
+      nom de forme déjà pris refusé, l'outil suit la forme renommée ; liste gardée. Charger… grisé : pas d'import `.abr`)
+- [x] Migrer les paramètres prédéfinis (PhotoCraft : groupes de dégradés, de styles et de formes et outils prédéfinis d'un
+      autre fichier de réglages d'Imagine, ajoutés quand leur nom manque ; les motifs ne sont pas gardés dans les réglages)
 
 **Préférences**
 
@@ -1343,8 +1432,9 @@ de Photoshop, à relire avec un vrai Photoshop français sous les yeux).
 
 - [x] Luminosité/Contraste…
 - [x] Couleur et vibrance…
-- [ ] Clarté et correction du voile…
-- [ ] Grain…
+- [ ] Clarté et correction du voile… (grisé comme dans PhotoCraft, #17622 : réglage spatial, alors que les calques de
+      réglage s'appliquent pixel par pixel ; le calcul existe, Filtre de développement RAW)
+- [ ] Grain… (grisé, même raison)
 - [x] Niveaux…
 - [x] Courbes…
 - [x] Exposition…
@@ -1359,7 +1449,8 @@ de Photoshop, à relire avec un vrai Photoshop français sous les yeux).
 - [x] Isohélie…
 - [x] Seuil…
 - [x] Courbe de transfert de dégradé…
-- [ ] Fondre dans la scène (IA) (menu Calque, après les calques de réglage)
+- [x] Fondre dans la scène (IA) (menu Calque, après les calques de réglage ; règle d'activation de PhotoCraft relevée sur
+      Photoshop ; comme PhotoCraft, sans service d'IA configuré, la commande le dit et ne change rien)
 
 **Masque de fusion**
 
@@ -1627,11 +1718,19 @@ de Photoshop, à relire avec un vrai Photoshop français sous les yeux).
 - [x] Dernier filtre — `Ctrl+Alt+F`
 - [x] Convertir pour les filtres dynamiques
 - [x] Galerie de filtres…
-- [ ] Filtre de développement RAW… — `Ctrl+Shift+A`
-- [ ] Grand-angle adaptatif… — `Ctrl+Alt+Shift+A`
+- [x] Filtre de développement RAW… — `Ctrl+Shift+A` (développement Camera Raw de PhotoCraft, identique au bit près ;
+      sections Lumière, Couleur, Effets, Courbe, Mélangeur de couleurs, Étalonnage des couleurs, Détails, Étalonnage ; Auto,
+      Avant, histogramme, annulation, paramètres `.xmp` ; filtre dynamique. Écarts : pas de pipettes d'échantillonnage ni
+      d'affichage de l'écrêtage, l'aperçu est la copie réduite entière, sans zoom)
+- [x] Grand-angle adaptatif… — `Ctrl+Alt+Shift+A` (PhotoCraft : modèles Auto, Fisheye, Perspective, Sphérique complète,
+      focale d'après l'EXIF du fichier, contraintes libres, horizontales ou verticales, maillage qui préserve le contenu ;
+      outils Contrainte, Main et Zoom ; sans les outils Contrainte polygonale et Déplacement, absents de PhotoCraft)
 - [x] Correction de l'objectif… — `Ctrl+Shift+R`
 - [x] Fluidité… — `Ctrl+Shift+X`
-- [ ] Point de fuite… — `Ctrl+Alt+V`
+- [x] Point de fuite… — `Ctrl+Alt+V` (PhotoCraft : plans en perspective, focale tirée des points de fuite, plans
+      détachés d'un bord (Ctrl, profondeur, Alt : angle), grille bleue, jaune ou rouge, Coller l'image du presse-papiers
+      sur un plan dans ses proportions réelles, Tampon en perspective (Alt-clic : source, Aligné), Nouveau calque.
+      Écart : les plans ne sont pas gardés dans le document d'une ouverture à l'autre, comme dans PhotoCraft)
 
 **Flou**
 
@@ -1918,16 +2017,21 @@ Entre Affichage et Fenêtre, comme dans Photoshop depuis la version 22 (absent d
 |---|---|---|
 | PNG, JPEG, WebP, TIFF, BMP | lecture et écriture | lecture et écriture, image aplatie : PNG 8 et 16 bits, JPEG RVB, gris et CMJN, TIFF 8, 16 et 32 bits en RVB, gris, CMJN et Lab, avec le profil ICC ; pas de calques ni de JPEG dans les TIFF |
 | OpenEXR, Radiance HDR | lecture et écriture | lecture et écriture en 32 bits ; EXR : pas de PXR24, B44, DWA ni de couches sous-échantillonnées, une seule partie |
-| GIF, ICO, PBM/PGM/PPM, SVG (pixellisé) | lecture (écriture pour GIF, ICO) | lecture selon les modules Qt installés |
+| GIF, ICO, XPM, SVG (pixellisé) | lecture (écriture pour GIF, ICO) | lecture selon les modules Qt installés |
 | Format natif à calques | `.pcraft` | `.imagine` : lecture et écriture |
 | PSD, PSB | lecture et écriture | lecture et écriture avec calques (écarts ci-dessous) |
-| OpenRaster `.ora` | lecture et écriture | à faire |
-| Krita `.kra`, GIMP `.xcf`, Paint.NET `.pdn`, Affinity | lecture | à faire |
-| HEIF/HEIC, Targa, DDS, QOI, FITS, DICOM, DPX/Cineon, Amiga IFF | lecture (souvent écriture) | à faire |
+| OpenRaster `.ora` | lecture et écriture | lecture et écriture : calques, groupes, modes, verrous ; PNG 8 ou 16 bits (32 bits enregistrés en 16 bits) ; pas de PNG flottant à la lecture (Qt n'en lit pas) |
+| Krita `.kra`, `.krz` | lecture | lecture : calques de peinture RVBA et gris 8 et 16 bits, groupes, masques de transparence, modes, profil ; autres espaces : l'image fusionnée seule, sans calques (comme PhotoCraft) |
+| GIMP `.xcf`, `.xcf.gz`, `.xcfgz` | lecture | lecture (`core/xcf.h`, craft-xcf de PhotoCraft) : versions 0 à 26, tuiles brutes, RLE et zlib ; RVB, gris et indexé (ouvert en RVB) ; entiers 8 et 16 bits (32 bits ouverts en 16), flottants 16, 32 et 64 bits (ouverts en 32) ; calques, groupes (chemins d'éléments, passe-transmission, repliés), masques, modes, opacité, visibilité, verrous, étiquettes, masques d'écrêtage, couches alpha, sélection, repères, résolution, profil, commentaire ; texte, vectoriel et liés en pixels ; sélection flottante, effets non destructifs et tracés signalés et laissés de côté (comme PhotoCraft) |
+| Paint.NET `.pdn` | lecture | lecture (`core/pdn.h`, craft-pdn de PhotoCraft, avec son lecteur NRBF) : PDN3, calques de pixels BVRA 8 bits, noms, visibilité, opacité, modes (champ `blendMode` ou anciennes `UserBlendOps`) ; métadonnées signalées |
+| Affinity `.af`, `.afphoto`, `.afdesign`, `.afpub` | lecture | à faire (PhotoCraft le lit : `crates/io/src/affinity.rs` et craft-affinity) |
+| Targa, DDS, FITS, DPX/Cineon, Amiga IFF, Netpbm (PBM/PGM/PPM/PAM/PFM) | lecture et écriture | lecture et écriture, image aplatie (`core/rastercodecs.h`, codecs de PhotoCraft) : Targa 8 bits gris, RVB et RVBA, palettes et RLE (un RVBA s'ouvre en arrière-plan avec la couche « Alpha 1 ») ; DDS BC1 à BC5 et non compressé (8 et 16 bits) ; FITS 8, 16, 32 et 64 bits entiers ou flottants, extensions IMAGE ; DPX 8, 10, 12 et 16 bits (écrit en 8 ou 16 bits selon le document), Cineon 10 bits ; IFF ILBM et PBM 1 à 8 et 24 plans ; Netpbm P1 à P7 et PFM, 8, 16 et 32 bits, CMJN en PAM |
+| QOI, PCX, DICOM | lecture | lecture : QOI RVB et RVBA ; PCX 1 à 8 bits, palettes EGA et VGA, 24 bits ; DICOM non compressé (8 et 16 bits, MONOCHROME1/2, RVB, YBR_FULL) |
+| HEIF/HEIC | lecture | à faire |
 | PDF, Illustrator `.ai` avec PDF | lecture des pages en pixels, écriture | lecture (une page par plan de travail, 16 au plus) et écriture (fond aplati, formes et textes simples du haut en vecteurs, texte sélectionnable) |
 | EPS, `.ai` PostScript | lecture | à faire |
 | Camera Raw (DNG, NEF, ARW, RAF, 3FR…) | partiel | à faire |
-| AVIF, JPEG XL, JPEG 2000, PCX, CR3 Canon | absents de PhotoCraft | à faire : occasion de faire mieux |
+| AVIF, JPEG XL, JPEG 2000, CR3 Canon | absents de PhotoCraft | à faire : occasion de faire mieux |
 | Filtres Filter Factory : `.8bf` autonomes, réglages `.afs`, `.txt`, `.pff` | absents de PhotoCraft | formules lues et interprétées (Filtre › catégorie) |
 | Préréglages : `.abr` formes, `.atn` actions, `.pat` motifs ; `.asl` styles, `.grd` dégradés, `.aco`/`.act`/`.ase`/`.gpl` nuanciers (faits) | partiel | à faire |
 
@@ -1935,7 +2039,7 @@ Entre Affichage et Fenêtre, comme dans Photoshop depuis la version 22 (absent d
 ImageMagick en gris, RVB et CMJN ; jamais ouvert dans Photoshop, ni essayé avec un fichier de Photoshop)
 
 - [ ] Cadres (image dans un cadre)
-- [ ] Lus et gardés dans le PSD, mais sans effet : tables 3DL et LOOK, niveaux, courbes et mélangeur par encre CMJN ou Lab,
+- [ ] Lus et gardés dans le PSD, mais sans effet : niveaux, courbes et mélangeur par encre CMJN ou Lab,
       ancienne luminosité étendue, température et teinte de Vibrance
 - [ ] Filtres dynamiques gardés mais pas recalculés : Négatif, Niveaux, Courbes, Teinte/Saturation, Tons foncés/Tons clairs,
       Halo, Dispersion, Camera Raw, Galerie de filtres, Déformation de la marionnette, Déformation de perspective
@@ -1951,11 +2055,12 @@ ImageMagick en gris, RVB et CMJN ; jamais ouvert dans Photoshop, ni essayé avec
 
 ## 5. Autres grands blocs de PhotoCraft
 
-- [ ] Camera Raw : développement, panneaux de réglage, fichiers `.xmp`, étalonnage, profils d'objectif
+- [ ] Camera Raw : profils d'objectif, ouverture des fichiers RAW (développement, panneaux de réglage, fichiers `.xmp` et
+      étalonnage : faits, Filtre de développement RAW)
 - [ ] Texte : texte curviligne ; polices variables ; écritures
       de droite à gauche
 - [ ] Espaces de travail dédiés : Fluidité, Galerie de filtres, Galerie d'effets de
-      flou, Point de fuite (Remplissage d'après le contenu : fait)
+      flou (Remplissage d'après le contenu et Point de fuite : faits)
 - [ ] Automatisation : actions (enregistrement et lecture des commandes de menu : fait ; `.atn` : à faire), traitement
       par lots (fait), processeur d'images, scripts
 - [ ] Ligne de commande et pilotage externe (PhotoCraft : `photocraft-cli` et serveur MCP)
@@ -2055,12 +2160,12 @@ boîtes. Les commandes de menu non faites sont les cases vides de la section 3.
 
 **Grands blocs absents**
 
-- [ ] Formats : OpenRaster, Krita, GIMP, Paint.NET, Affinity, HEIF, Targa, DDS, QOI, FITS,
-      DICOM, DPX, IFF, EPS et Illustrator en PostScript, Camera Raw (tableau de la section 4)
-- [ ] Point de fuite ; Grand-angle adaptatif ; Camera Raw (Remplissage d'après le contenu… : fait)
-- [ ] Fusion HDR Pro
+- [ ] Formats : Affinity, HEIF, EPS et Illustrator en PostScript, Camera Raw (tableau de la
+      section 4)
+- [ ] Camera Raw : ouverture des fichiers RAW (Remplissage d'après le contenu…, Grand-angle adaptatif, Point de fuite et Filtre de développement RAW : faits)
+- [x] Fusion HDR Pro
 - [ ] Vidéo et Montage : calques vidéo, panneau Montage, rendu vidéo, animation
-- [ ] Automatisation : scripts (Parcourir, événements), droplets, `.atn` (variables et ensembles de données : faits)
+- [ ] Automatisation : `.atn` (scripts Parcourir et événements, droplets, variables et ensembles de données : faits)
 - [ ] Ligne de commande et serveur de pilotage de PhotoCraft
 - [ ] Texte : sur un tracé, axes de polices variables, césure, options du Moyen-Orient
 - [ ] Les douze autres langues de PhotoCraft
@@ -2069,20 +2174,48 @@ boîtes. Les commandes de menu non faites sont les cases vides de la section 3.
 
 - [ ] Filtres encore limités au document quand le calque en dépasse : Extrusion, Carrelage, Nuages, Fibres, Moyenne,
       Translation, déformations, Fluidité, Correction de l'objectif, modules externes, masques
-- [ ] Réglages comme filtres dynamiques
-- [ ] Correspondance de couleurs : looks intégrés, `.3dl`, `.look`, tables 1D
-- [ ] Contour d'une forme par-dessus les effets internes (75500e3b19)
-- [ ] Dégradé dynamique : posé comme calque et retouché sur l'image (#12015) ; dépôt d'un dégradé sur l'image (1a67d02b95)
-- [ ] Remplissage de motif : glisser le motif sur l'image pendant que sa boîte est ouverte
+- [x] Réglages comme filtres dynamiques : Image › Réglages sur un objet dynamique (sauf Virage HDR et Correspondance de la
+      couleur, comme PhotoCraft) ; le réglage est gardé entier, sa boîte en repart quand on le modifie
+- [x] Correspondance de couleurs : looks intégrés, `.3dl` (ligne Mesh, mise en forme), `.look` (UTF-16 compris), tables 1D
+      (étalées sur 33³, refusées si la cuisson les décale), dossier des tables 3D (Préférences › Gestion des fichiers) ;
+      le fichier chargé est rangé tel quel dans le PSD, dans son format (PhotoCraft)
+- [x] Contour d'une forme par-dessus les effets internes (75500e3b19) : repeint après eux, sous l'effet Contour ; un calque
+      fondu d'abord dans ce qui est dessous y fond aussi son contour dans son mode (#21901)
+- [x] Dégradé dynamique (#12015) : un tracé pose un calque Dégradé (« Nouveau calque Dégradé », un état ; le calque de pixels
+      vide actif seul, montré, sans masque ni verrou, le devient à sa place), un tracé ailleurs le redessine ; sur l'image,
+      début et fin, arrêts de couleur et milieux, zones mesurées et bande d'ajout (#17496, #17497), Alt prélève dans l'arrêt
+      choisi, arrêts de bout, arrachage à 100 px (#17498), Maj + glisser pour un nouveau calque, centre d'un radial qui
+      déplace tout, anneau du radial, angulaire au centre des pixels, milieux de l'angulaire (#18677), Gauche et Droite qui
+      tournent la ligne autour de son début (#18678 ; milieu choisi : décalé), Espace qui déplace la ligne, Échap, clic
+      droit pendant le tracé, Suppr (arrêt, ou calque si un bout est choisi), double-clic : couleur de l'arrêt ; barre
+      d'options (style, Inverser, Tramage) appliquée au calque choisi ; section Dégradé du panneau Propriétés (barre des
+      arrêts, Style, Angle, Échelle 10 à 150 %, Inverser, Tramage, Aligner sur le calque, Réinitialiser l'alignement)
+- [ ] Dégradé dynamique, ce qui reste : rapport du dégradé elliptique (le calque Dégradé d'Imagine n'a pas de rapport
+      d'aspect : la poignée de PhotoCraft n'a rien à régler) ; ligne des arrêts d'opacité et barre de tâches contextuelle
+      (#19546) ; sélecteur de dégradés prédéfinis ouvert par Entrée (#17545) ; arrêt choisi partagé entre l'image et la
+      barre des arrêts de Propriétés (chacune garde le sien) ; cadran d'angle de Propriétés (un champ seul)
+- [x] Remplissage de motif : glisser le motif sur l'image pendant que sa boîte est ouverte (lié au calque, pas sur un
+      calque verrouillé ; la molette passe à la vue)
 - [ ] Moyenne : la couleur cachée des pixels transparents ne compte pas (PhotoCraft la compte) ; gardé exprès
 
 **Peinture et retouche**
 
-- [ ] Source de la Forme d'historique : un autre état ou un instantané que celui de l'ouverture
+- [x] Source de la Forme d'historique : un autre état ou un instantané que celui de l'ouverture
 - [ ] Formes sèches, humides et effets spéciaux ; outils prédéfinis convertis en formes ; import `.abr`
-- [ ] « Transformer en cas de dépôt » du Déplacement selon le contenu
-- [ ] Contour du pointeur d'après la couche affichée ; avertissement de pression dans Paramètres de forme ; « Derrière » et
-      « Effacer » montrés « Normal » pour le Crayon ; alerte de symétrie du Pinceau mélangeur
+- [x] « Transformer en cas de dépôt » du Déplacement selon le contenu (PhotoCraft cam_transform) : échelle par axe
+      (1 à 10 000 %, symétrie comprise) et rotation autour du centre de la zone, la sélection transformée avec le
+      contenu et gardée là où il tombe ; boîte sur la pièce déposée (déplacer, poignées, pivoter hors de la boîte),
+      aperçu calculé à part quand elle se repose ; Entrée, ✓ ou double-clic valident en un état, Échap, ⊘, Annuler ou un
+      autre outil abandonnent tout le déplacement ; refus de PhotoCraft (zone de plus de 16 Mi pixels avant ou après la
+      transformation, rien sur l'image)
+- [ ] Contour du pointeur d'après la couche affichée
+- [x] Avertissement de pression dans Paramètres de forme : Crayon avec la pression pour la taille ou l'opacité, triangle
+      devant la ligne Contrôle, Pression de la plume montrée et grisée, le réglage gardé ; minimums grisés selon PhotoCraft
+- [x] « Derrière » et « Effacer » montrés « Normal » pour le Crayon sans transparence, le réglage gardé (#20490) ; alerte de
+      symétrie du Pinceau mélangeur, une fois par session avec « Ne plus afficher », le trait peint sans symétrie (#17385,
+      #21614). Écart : l'alerte vient au relâchement du premier trait (une boîte ouverte pendant l'appui prendrait le
+      relâchement). Préférences › Général › « Réinitialiser toutes les boîtes d'avertissement » (après confirmation, comme
+      PhotoCraft) oublie tous les « Ne plus afficher »
 
 **Sélections, recadrage, tracés et transformations**
 
@@ -2090,9 +2223,28 @@ boîtes. Les commandes de menu non faites sont les cases vides de la section 3.
       classique », sans la case, ni la touche P, ni « Centrer l'aperçu ») ; flèches sur le cadre ; plan de travail
       redimensionné avec le cadre ; entrée Sélection des préréglages ; alertes des valeurs hors limites
 - [ ] Sélection d'objet : aperçu au survol et options de superposition ; « Actualiser » et « Afficher tous les objets »
-- [ ] Tracés : Tracé de détourage, symétrie d'après un tracé, Transformation manuelle d'un tracé seul, suppression d'un
-      seul segment, poignées du dernier point (3d77d27f95)
-- [ ] Déformation Cylindre ; verrou « Empêcher l'imbrication automatique » ; poignées des cadres
+- [x] Tracés (PhotoCraft) : « Tracé de détourage… » (menu du panneau et clic droit des plumes ; Tracé : Aucun ou un tracé
+      enregistré, Flèche 0 à 100 ; « Tracé de détourage » et « Effacer le tracé de détourage » dans l'historique ; en gras
+      dans le panneau ; fichier natif ; ressource 2999 des PSD lue et écrite, gardée telle quelle tant qu'elle nomme le
+      tracé, seule sa flèche récrite) ; « Créer un tracé de symétrie » et « Désactiver le tracé de symétrie » (clic droit
+      d'une ligne du panneau, menu des plumes) : le trait se reflète par rapport au segment le plus proche du tracé aplati
+      (12 segments par courbe, 1024 au plus), suit les retouches et le nouveau nom du tracé, s'arrête quand il est
+      supprimé ; Transformation libre du tracé (Sélection de tracé ou directe, menu des plumes) : boîte sur les ancrages et
+      tangentes, aperçu du tracé, torsion, perspective et déformation, rotations et symétries d'Édition › Transformation,
+      un état « Transformer le tracé », même sur l'arrière-plan ; Suppr sur un segment cliqué avec la Sélection directe
+      le retire seul (un sous-tracé fermé s'ouvre, un ouvert se coupe ; refus de PhotoCraft pour une autre opération que
+      Combiner ou deux moitiés qui se chevauchent) ; la Sélection directe prise après la Plume tire les tangentes du
+      dernier point (3d77d27f95)
+- [ ] Tracés, écarts : le tracé de détourage n'est pas écrit dans les TIFF (Imagine n'écrit pas de ressources Photoshop
+      dans ses TIFF ; PhotoCraft ne l'écrit que dans ses TIFF à calques). La symétrie d'après un tracé reste un réglage
+      des outils, comme les autres symétries d'Imagine : pas d'état « Tracé de symétrie » dans l'historique ni de marque
+      dans le fichier (PhotoCraft la garde dans le document), pas d'après le tracé d'un calque de forme ou d'un masque
+      vectoriel, pas de « Dernière symétrie utilisée » ; chaque tampon se reflète (PhotoCraft reflète les points du trait,
+      même résultat sur un axe droit) ; le tracé de symétrie est signalé par une bulle d'aide, pas par le papillon. La
+      Transformation libre du tracé prend tout le tracé (pas « Transformation manuelle des points » sur les points
+      choisis, #13209) ; Transformation › Répéter ne la reprend pas. Un segment cliqué montre ses deux points choisis
+      (pleins) là où Photoshop les montre creux
+- [ ] Verrou « Empêcher l'imbrication automatique » ; poignées des cadres (Déformation Cylindre : faite)
 - [x] Cadre du Mode masque montré par les commandes de transformation de l'outil Déplacement (8d6ded454f) ; propriétés vives du Trait (c07312973d, 9857e645c0, d66fda1f0b : L et H
       en longueur et épaisseur, angle en lecture seule, symétries) ; lignes angle et longueur du panneau Informations
       pendant la Règle (A, D ou D1/D2 du rapporteur, X/Y et L/H tirés de la mesure)
@@ -2137,15 +2289,27 @@ de pixels et Aperçu de la forme gardés sans ligne de menu). Reste à porter, p
       Variation de la Lueur interne en dégradé, curseur actif (#14925) ; Incrustation de motif non liée et droite lue aux
       indices de pixels, phase arrondie (#14961) ; contour d'un calque de remplissage arrêté à la zone de travail (#16209 ;
       pas encore pour un groupe qui contient un calque de remplissage) ; angle propre de 90° de l'Ombre interne (#15895)
-- [x] Dégradé : menu Méthode (Perceptuelle, Linéaire, Classique, Lisse, Bandes ; #12004 ; Transparence reste visible, Imagine
-      n'ayant que le dégradé classique, #12009) ; Angulaire accroché au centre des pixels, couture de la couleur de départ (#13061) ;
+- [x] Dégradé : menu Méthode (Perceptuelle, Linéaire, Classique, Lisse, Bandes ; #12004 ; Transparence montrée pour le seul
+      Dégradé classique, #12009) ; Angulaire accroché au centre des pixels, couture de la couleur de départ (#13061) ;
       Classique dans la couche Gris d'un document en niveaux de gris 8 ou 16 bits (#17542) ; motif d'un calque de remplissage calé
       sur l'origine du document, carreaux gardés en place quand le masque s'en va ou que « Lier au calque » change (#19912).
       Sans objet : extrémités de même position (#19348, tables des masques 32 bits ; Imagine tenait déjà les bouts) et Lissage
       100 des calques de remplissage enregistrés (#19911, actions `.atn`)
-- [ ] Dégradé : niveaux de gris d'un masque selon la méthode (#17547, #17548, #18672, #18673, tables mesurées de PhotoCraft) ;
-      Gauche et Droite qui tournent le dégradé dynamique (#18678) et arrachage de ses points à 100 px (#17498) attendent le
-      dégradé dynamique
+- [x] Dégradé : niveaux de gris d'un masque de fusion selon la méthode (tables mesurées de PhotoCraft, `core/gradientmask.h`) :
+      masque 8 ou 16 bits d'un document RVB, gris de travail de chaque arrêt en Dégradé classique (128 → 105, rouge → 107,
+      #17548) ; rampe RVB de Lisse, Perceptive et Linéaire convertie dans le gris de travail sur un masque 8 bits avec Dot Gain
+      20 % (77 au milieu d'un noir vers blanc Lisse, rouge vers bleu de 76 à 28 en mode Dégradé, #17547) ; document en niveaux
+      de gris 8 ou 16 bits : le gris du Dégradé classique dans les deux modes (#18673) ; masque d'un document en niveaux de gris
+      32 bits : Y mesuré de Lisse et Perceptive, Linéaire cuite comme Classique, valeurs exactes (#18672). Écarts : Lisse pose
+      237,9 au lieu de 240 à x = 670 (conversion lcms du profil Dot Gain 20 %, à 2,5 niveaux près) ; tables d'opacité du masque
+      32 bits (fondu de Lisse, opacité 50 % à 128/255) non portées : Imagine peint un masque avec des arrêts opaques ; arrêts unis
+      sans méthode (Y) sans objet : l'outil a toujours une méthode
+- [x] Dépôt d'un dégradé du panneau Dégradés sur l'image (1a67d02b95) : le calque visible le plus haut sous le pointeur (masques,
+      groupes, base d'un calque écrêté, texte entre ses lettres) ; pixels : calque Dégradé juste au-dessus, écrêté (pas sur
+      l'arrière-plan ni un calque entièrement verrouillé, alors au-dessus de ses calques écrêtés) ; calque de forme : son fond
+      (refusé s'il est verrouillé) ; calque de remplissage : son dégradé ; texte : une Incrustation en dégradé Lisse ; ailleurs :
+      au-dessus du calque actif ; hors de l'image : rien. Écarts : un calque de pixels au Fond nul n'est touché que par ses
+      pixels (PhotoCraft compte aussi ses effets)
 - [x] Gommes et peinture : Gomme magique (paires de couches à moitié en RVB 8 et 16 bits #18064, frange de lissage en RVB 8 bits
       #11996, Alt + clic prélève #11998, région hors de la sélection sans effet #11997) ; Gomme d'arrière-plan, Rechercher les
       contours (#18062) ; gomme et pot de peinture en Couleurs indexées à 0 ou 100 % (seuil 50 %, #17683, #17747) ; Pinceau
@@ -2166,7 +2330,7 @@ de pixels et Aperçu de la forme gardés sans ligne de menu). Reste à porter, p
       Exposition refusée en CMJN, Lab, Couleurs indexées et Multicouche (#14630). Déjà tenus : Coller sur un calque de réglage
       crée toujours un calque dans Imagine (#9863) ; Remplir › Derrière et Effacer (#14646). Écarts : Convertir en maquette
       (commande sans ligne de menu, grisée : estimation de profondeur et projection sur la surface photographiée non portées) ;
-      Fondre dans la scène (IA) grisé ; Coller dans le document source ne centre pas les pixels peints quand la copie garde une
+      Fondre dans la scène (IA) : actif comme dans PhotoCraft, sans service d'IA ; Coller dans le document source ne centre pas les pixels peints quand la copie garde une
       marge (#21540) ; la barre des tâches qui porte Remplir derrière attend l'Interface
 - [x] Texte : Coller sans mise en forme et Coller les attributs de texte dans le menu contextuel de la saisie, Coller sans
       mise en forme aussi dans Édition › Collage spécial (#19578) ; Afficher les variantes pour la sélection (#19579) ;
@@ -2186,7 +2350,7 @@ de pixels et Aperçu de la forme gardés sans ligne de menu). Reste à porter, p
       justification (#18313) bascule jalt, toujours décochée comme dans PhotoCraft ; le voile du masque mêle la transparence sur du blanc
       (PhotoCraft prend l'image affichée, damier compris)
 - [ ] Interface : barre des tâches des calques de remplissage dégradé (elle pend de la ligne du
-      dégradé dynamique, pas encore fait) ; formes dynamiques : triangle et polygone ne s'écrivent pas dans les PSD (PhotoCraft
+      dégradé dynamique, faite, mais sa ligne des arrêts d'opacité ne l'est pas, #19546) ; formes dynamiques : triangle et polygone ne s'écrivent pas dans les PSD (PhotoCraft
       ne leur connaît pas d'origine vogk), pointes de flèche du Trait modifiables seulement par la barre d'options d'un nouveau trait ; Processeur d'images : TIFF à calques
       (Imagine n'écrit pas de TIFF à calques). Fait : formes dynamiques du Rectangle, de l'Ellipse, du Triangle, du Polygone, de l'Étoile et du Trait (section Forme du panneau Propriétés : taille, rayons, côtés, rapport de l'étoile, épaisseur ; libellés d'historique de PhotoCraft ; origine vogk des PSD lue et écrite ; suivies par déplacements et mises à l'échelle, enregistrées dans le format natif, question avant d'en faire un tracé normal) et barre des tâches du rectangle dynamique ; vérification des mises à jour toutes les heures ; bouton « Menu du panneau » de chaque zone, Groupe d'onglets en
       tête (#19814) ; Planche contact II en cm, pixels/cm, quatre modes et 16 bits ; page Notifications des Préférences (info-bulles, alertes

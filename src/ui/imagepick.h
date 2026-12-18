@@ -4,6 +4,7 @@
 #pragma once
 
 #include <QPoint>
+#include <QPointF>
 #include <QRect>
 
 #include <functional>
@@ -18,6 +19,8 @@ struct Source {
     std::function<QRect()> viewRect;                              // la vue de l'image, en coordonnées de l'écran
     std::function<std::optional<QPoint>(QPoint global)> docPoint; // le pixel du document sous ce point de l'écran
     std::function<int()> sampleSize;                              // « Taille d'échantillonnage » de la Pipette
+    std::function<std::optional<QPointF>(QPoint global)> docPointF; // le point du document, sans arrondi
+    std::function<QWidget*()> view;                               // la vue (reçoit la molette pendant un glisser)
 };
 void setSource(Source s);
 int sampleSize();
@@ -29,5 +32,16 @@ void stop();
 bool active();
 // Pour les tests : un clic à ce point de l'écran
 void clickAt(QPoint global);
+
+// Glisser sur la vue pendant une boîte modale (motif d'un Remplissage de motif, PhotoCraft #12834) : une fenêtre
+// transparente rattachée à la boîte, posée sur la vue, reçoit le bouton gauche ; la molette passe à la vue. Elle
+// reste tant que la boîte est ouverte ; enabled dit si un glisser peut commencer. Points en pixels du document
+struct Drag {
+    std::function<bool()> enabled;
+    std::function<void(QPointF)> press, move, release;
+};
+void attachDrag(QWidget* dialog, Drag d);
+// Pour les tests : un glisser de a à b (points de l'écran) sur la fenêtre de la boîte
+void dragAt(QWidget* dialog, QPoint from, QPoint to);
 
 } // namespace imagepick

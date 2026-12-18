@@ -709,6 +709,15 @@ std::vector<uint8_t> encodeDocument(const Document& doc)
             writePath(w, np.path);
         }
         w.endChunk(c);
+        // Tracé de détourage (une ancienne version ignore le bloc) : son rang, puis sa flèche en 16.16
+        for (size_t i = 0; i < doc.paths.size(); ++i)
+            if (doc.paths[i].clipping && !doc.paths[i].work) {
+                c = w.beginChunk("CLIP");
+                w.u32(static_cast<uint32_t>(i));
+                w.u32(static_cast<uint32_t>(std::clamp(doc.paths[i].flatness, 0.0, 100.0) * 65536));
+                w.endChunk(c);
+                break;
+            }
     }
 
     // Éclairage global des styles de calque
@@ -983,6 +992,8 @@ bool decodeDocument(const uint8_t* data, size_t size, Document& doc, std::string
     Document::FileInfo info;
     std::vector<NamedPath> paths;
     int activePathRead = -1;
+    int64_t clipRead = -1; // tracé de détourage
+    double clipFlatness = 0;
 
     while (r.ok() && !ended && r.left() > 0) {
         const uint8_t* tag = r.take(4);
@@ -1239,6 +1250,11 @@ bool decodeDocument(const uint8_t* data, size_t size, Document& doc, std::string
                         for (uint32_t q = 0; q < n; ++q) mesh.points.push_back({c.f64(), c.f64()});
                         wp.mesh = std::move(mesh);
                     }
+                    if (wp.style == WarpStyle::Cylinder) { // le fichier ne garde que sa grille : ses valeurs s'y relisent
+                        const auto v = wp.mesh ? cylinderValuesOf(*wp.mesh) : std::nullopt;
+                        if (v) wp.values = *v;
+                        else wp.style = WarpStyle::Custom;
+                    }
                     sm.steps.emplace_back(std::move(wp));
                 } else {
                     return bad();
@@ -1365,6 +1381,10 @@ bool decodeDocument(const uint8_t* data, size_t size, Document& doc, std::string
                 paths.push_back(std::move(np));
             }
             if (!c.ok()) return fail(img::translate("core", "Le fichier est endommagé (tracés illisibles)."));
+        } else if (is("CLIP")) {
+            clipRead = static_cast<int64_t>(c.u32());
+            clipFlatness = c.u32() / 65536.0;
+            if (!c.ok()) clipRead = -1;
         } else if (is("ACHN")) {
             AlphaChannel ch;
             const uint32_t n = c.u32();
@@ -1637,6 +1657,10 @@ bool decodeDocument(const uint8_t* data, size_t size, Document& doc, std::string
     doc.maskOverlayColor = overlayColor;
     doc.maskOverlayOpacity = overlayOpacity;
     doc.paths = std::move(paths);
+    if (clipRead >= 0 && clipRead < static_cast<int64_t>(doc.paths.size()) && !doc.paths[static_cast<size_t>(clipRead)].work) {
+        doc.paths[static_cast<size_t>(clipRead)].clipping = true;
+        doc.paths[static_cast<size_t>(clipRead)].flatness = std::min(clipFlatness, 100.0);
+    }
     // −2 : le tracé du calque actif (masque vectoriel)
     doc.activePath = (activePathRead >= 0 && activePathRead < static_cast<int>(doc.paths.size())) || activePathRead == -2 ? activePathRead : -1;
     doc.activeCountGroup = doc.countGroups.empty() ? 0 : std::clamp(activeCount, 0, static_cast<int>(doc.countGroups.size()) - 1);

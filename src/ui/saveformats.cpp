@@ -33,7 +33,16 @@ const Entry kFormats[] = {{"imagine", "Imagine (*.imagine)"},
                           {"gif", "GIF (*.gif)"},
                           {"exr", "OpenEXR (*.exr)"},
                           {"hdr", "Radiance HDR (*.hdr)"},
-                          {"pdf", "PDF (*.pdf)"}};
+                          // Les petits formats de PhotoCraft (SAVE_FILTERS), par nom
+                          {"iff", "Amiga IFF (*.iff)"},
+                          {"cin", "Cineon (*.cin)"},
+                          {"dds", "DDS (*.dds)"},
+                          {"dpx", "DPX (*.dpx)"},
+                          {"fits", "FITS (*.fits *.fit)"},
+                          {"pnm", "Netpbm (*.pnm)"},
+                          {"tga", "Targa (*.tga)"},
+                          {"pdf", "PDF (*.pdf)"},
+                          {"ora", "OpenRaster (*.ora)"}};
 
 QString tr(const char* text) { return QCoreApplication::translate("SaveFormats", text); }
 

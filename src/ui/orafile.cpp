@@ -1,0 +1,629 @@
+#include "orafile.h"
+
+#include "core/color.h"
+#include "core/colormanage.h"
+#include "core/nativepixels.h"
+#include "core/zip.h"
+
+#include <QBuffer>
+#include <QCoreApplication>
+#include <QFile>
+#include <QImage>
+#include <QImageReader>
+#include <QRegularExpression>
+#include <QSaveFile>
+#include <QXmlStreamReader>
+#include <QXmlStreamWriter>
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstring>
+
+namespace orafile {
+
+namespace {
+
+using img::BlendMode;
+
+QString tr(const char* text) { return QCoreApplication::translate("OpenRaster", text); }
+
+constexpr const char* kMimetype = "image/openraster";
+constexpr int kMaxSide = 300000;
+constexpr size_t kMaxPixelBytes = size_t(1) << 30;
+constexpr int kMaxNodes = 8192;
+constexpr size_t kMaxEntry = size_t(512) << 20;
+constexpr size_t kMaxStackXml = size_t(16) << 20;
+constexpr int kMaxDepth = 64;
+constexpr int kThumbnailSide = 256;
+
+// Les modes de Krita (attribut compositeop d'un .kra, ou krita:<id> dans un ORA) ; approx : la formule de Krita diffère
+struct KritaMode {
+    const char* id;
+    BlendMode mode;
+    bool approx;
+};
+const KritaMode kKrita[] = {{"normal", BlendMode::Normal, false},
+                            {"multiply", BlendMode::Multiply, false},
+                            {"screen", BlendMode::Screen, false},
+                            {"overlay", BlendMode::Overlay, false},
+                            {"darken", BlendMode::Darken, false},
+                            {"lighten", BlendMode::Lighten, false},
+                            {"dodge", BlendMode::ColorDodge, false},
+                            {"burn", BlendMode::ColorBurn, false},
+                            {"hard_light", BlendMode::HardLight, false},
+                            {"soft_light", BlendMode::SoftLight, true},
+                            {"soft_light_svg", BlendMode::SoftLight, false},
+                            {"diff", BlendMode::Difference, false},
+                            {"exclusion", BlendMode::Exclusion, false},
+                            {"linear_burn", BlendMode::LinearBurn, false},
+                            {"linear_dodge", BlendMode::Add, false},
+                            {"add", BlendMode::Add, false},
+                            {"subtract", BlendMode::Subtract, false},
+                            {"divide", BlendMode::Divide, false},
+                            {"vivid_light", BlendMode::VividLight, false},
+                            {"linear light", BlendMode::LinearLight, false},
+                            {"pin_light", BlendMode::PinLight, false},
+                            {"hard_mix_photoshop", BlendMode::HardMix, false},
+                            {"hard mix", BlendMode::HardMix, true},
+                            {"darker color", BlendMode::DarkerColor, false},
+                            {"lighter color", BlendMode::LighterColor, false},
+                            {"hue", BlendMode::Hue, false},
+                            {"saturation", BlendMode::Saturation, false},
+                            {"color", BlendMode::Color, false},
+                            {"luminize", BlendMode::Luminosity, false},
+                            {"dissolve", BlendMode::Dissolve, false}};
+
+const std::pair<const char*, BlendMode> kSvg[] = {
+    {"svg:src-over", BlendMode::Normal},       {"svg:multiply", BlendMode::Multiply},     {"svg:screen", BlendMode::Screen},
+    {"svg:overlay", BlendMode::Overlay},       {"svg:darken", BlendMode::Darken},         {"svg:lighten", BlendMode::Lighten},
+    {"svg:color-dodge", BlendMode::ColorDodge}, {"svg:color-burn", BlendMode::ColorBurn}, {"svg:hard-light", BlendMode::HardLight},
+    {"svg:soft-light", BlendMode::SoftLight},  {"svg:difference", BlendMode::Difference}, {"svg:color", BlendMode::Color},
+    {"svg:luminosity", BlendMode::Luminosity}, {"svg:hue", BlendMode::Hue},               {"svg:saturation", BlendMode::Saturation}};
+
+} // namespace
+
+bool kritaBlend(const QString& id, img::BlendMode& mode, bool& approx)
+{
+    for (const KritaMode& k : kKrita)
+        if (id == QLatin1String(k.id)) {
+            mode = k.mode;
+            approx = k.approx;
+            return true;
+        }
+    return false;
+}
+
+void Warnings::note(const QString& m)
+{
+    if (!general.contains(m)) general << m;
+}
+
+void Warnings::layer(const QString& name, const QString& m)
+{
+    for (auto& [message, layers] : perLayer)
+        if (message == m) {
+            if (!layers.contains(name)) layers << name;
+            return;
+        }
+    perLayer.append({m, {name}});
+}
+
+QStringList Warnings::finish() const
+{
+    QStringList out = general;
+    for (const auto& [message, layers] : perLayer) {
+        QStringList shown;
+        for (qsizetype i = 0; i < std::min<qsizetype>(layers.size(), 5); ++i) shown << QStringLiteral("« %1 »").arg(layers[i]);
+        QString tail;
+        if (layers.size() > 5) tail = tr(" et %1 autres").arg(layers.size() - 5);
+        out << QStringLiteral("%1 (%2%3)").arg(message, shown.join(QStringLiteral(", ")), tail);
+    }
+    return out;
+}
+
+namespace {
+
+BlendMode compositeOp(const QString& op, const QString& layer, Warnings& w)
+{
+    for (const auto& [name, mode] : kSvg)
+        if (op == QLatin1String(name)) return mode;
+    if (op == QLatin1String("svg:plus")) return BlendMode::Add;
+    if (op == QLatin1String("svg:exclusion")) return BlendMode::Exclusion; // hors de la liste, mais écrit par plusieurs logiciels
+    if (op.startsWith(QLatin1String("krita:"))) {
+        BlendMode mode;
+        bool approx = false;
+        if (kritaBlend(op.mid(6), mode, approx)) {
+            if (approx) w.note(tr("le mode %1 de Krita est rendu de façon approchée").arg(op));
+            return mode;
+        }
+    }
+    w.layer(layer, tr("le mode %1 n'est pas pris en charge ; le calque s'ouvre en mode Normal").arg(op));
+    return BlendMode::Normal;
+}
+
+QString opName(BlendMode m)
+{
+    if (m == BlendMode::PassThrough) return QStringLiteral("svg:src-over");
+    if (m == BlendMode::Add) return QStringLiteral("svg:plus");
+    for (const auto& [name, mode] : kSvg)
+        if (mode == m) return QLatin1String(name);
+    for (const KritaMode& k : kKrita)
+        if (k.mode == m && !k.approx && QLatin1String(k.id) != QLatin1String("add")) return QStringLiteral("krita:") + QLatin1String(k.id);
+    return {};
+}
+
+// OpenRaster 0.0.6 isole les groupes par défaut et fait d'« auto » la passe-transmission ; avant, ou sans version,
+// un groupe en mode Normal sans « isolate » passe (on compare les nombres, pas les chaînes)
+bool explicitIsolation(const QString& version)
+{
+    const QString core = version.trimmed().split(QRegularExpression(QStringLiteral("[-+]"))).value(0);
+    const QStringList parts = core.split(QLatin1Char('.'));
+    if (parts.size() != 3) return false;
+    int n[3];
+    for (int i = 0; i < 3; ++i) {
+        bool ok = false;
+        n[i] = parts[i].toInt(&ok);
+        if (!ok || n[i] < 0) return false;
+    }
+    return std::array<int, 3>{n[0], n[1], n[2]} >= std::array<int, 3>{0, 0, 6};
+}
+
+struct Node {
+    bool group = false;
+    img::Layer layer;
+    int image = -1; // index dans images
+    int x = 0, y = 0;
+    std::vector<Node> children;
+};
+
+struct Reader {
+    explicit Reader(const img::ZipReader& z) : zip(z) {}
+    const img::ZipReader& zip;
+    Warnings warnings;
+    bool explicitIso = false;
+    int nodes = 0;
+    size_t budget = kMaxPixelBytes;
+    std::vector<QImage> images;
+    QString error;
+
+    int png(const QString& src, const QString& layer)
+    {
+        std::string why;
+        const auto data = zip.read(src.toStdString(), kMaxEntry, &why);
+        if (!data) {
+            if (!why.empty()) {
+                error = QString::fromStdString(why);
+                return -2;
+            }
+            warnings.layer(layer, tr("l'image du calque manque dans l'archive ; le calque s'ouvre vide"));
+            return -1;
+        }
+        QByteArray bytes(reinterpret_cast<const char*>(data->data()), static_cast<qsizetype>(data->size()));
+        QBuffer buffer(&bytes);
+        buffer.open(QIODevice::ReadOnly);
+        QImageReader reader(&buffer);
+        const QSize size = reader.size();
+        if (size.isValid() && (size.width() > kMaxSide || size.height() > kMaxSide)) {
+            error = tr("%1 : image trop grande").arg(src);
+            return -2;
+        }
+        const QByteArray format = reader.format();
+        QImage image = reader.read();
+        if (image.isNull()) {
+            error = QStringLiteral("%1 : %2").arg(src, reader.errorString());
+            return -2;
+        }
+        const size_t need = static_cast<size_t>(image.width()) * static_cast<size_t>(image.height()) * 8;
+        if (need > budget) {
+            error = tr("les calques décodés dépassent la limite de 1 Gio");
+            return -2;
+        }
+        budget -= need;
+        if (format != "png") warnings.note(tr("des images de calque ne sont pas en PNG comme le veut OpenRaster ; elles ont été lues quand même"));
+        images.push_back(std::move(image));
+        return static_cast<int>(images.size()) - 1;
+    }
+
+    // Les attributs communs d'un <layer> et d'un <stack>
+    void props(const QXmlStreamAttributes& a, img::Layer& l, int index)
+    {
+        const QString name = a.value(QLatin1String("name")).toString();
+        l.name = (name.trimmed().isEmpty() ? tr("Calque %1").arg(index) : name).toStdString();
+        l.visible = a.value(QLatin1String("visibility")) != QLatin1String("hidden");
+        const QStringView opacity = a.value(QLatin1String("opacity"));
+        float o = 1;
+        if (!opacity.isEmpty()) {
+            bool ok = false;
+            o = opacity.trimmed().toFloat(&ok);
+            if (!ok || !std::isfinite(o)) o = 1;
+        }
+        l.opacity = static_cast<uint8_t>(std::lround(std::clamp(o, 0.f, 1.f) * 255));
+        const QString op = a.value(QLatin1String("composite-op")).trimmed().toString();
+        l.blend = compositeOp(op.isEmpty() ? QStringLiteral("svg:src-over") : op, QString::fromStdString(l.name), warnings);
+        if (a.value(QLatin1String("edit-locked")) == QLatin1String("true")) l.locks |= img::LockAll;
+        if (a.value(QLatin1String("alpha-preserve")) == QLatin1String("true")) l.locks |= img::LockTransparency;
+    }
+
+    // Lit les enfants de l'élément courant (une pile), le premier étant le calque du haut
+    bool stack(QXmlStreamReader& x, std::vector<Node>& out, int depth)
+    {
+        if (depth > kMaxDepth) {
+            error = tr("groupes trop imbriqués");
+            return false;
+        }
+        while (x.readNextStartElement()) {
+            if (++nodes > kMaxNodes) {
+                error = tr("plus de %1 calques").arg(kMaxNodes);
+                return false;
+            }
+            const int index = nodes;
+            const QXmlStreamAttributes a = x.attributes();
+            if (x.name() == QLatin1String("layer")) {
+                Node n;
+                props(a, n.layer, index);
+                n.x = static_cast<int>(std::lround(a.value(QLatin1String("x")).toDouble()));
+                n.y = static_cast<int>(std::lround(a.value(QLatin1String("y")).toDouble()));
+                if (std::abs(n.x) > 4 * kMaxSide || std::abs(n.y) > 4 * kMaxSide) {
+                    error = tr("position de calque hors limites");
+                    return false;
+                }
+                const QString src = a.value(QLatin1String("src")).toString();
+                const QString name = QString::fromStdString(n.layer.name);
+                if (src.isEmpty()) {
+                    warnings.layer(name, tr("le calque n'a pas d'image ; il s'ouvre vide"));
+                } else {
+                    n.image = png(src, name);
+                    if (n.image == -2) return false;
+                }
+                x.skipCurrentElement();
+                out.push_back(std::move(n));
+            } else if (x.name() == QLatin1String("stack")) {
+                Node n;
+                n.group = true;
+                n.layer.group = true;
+                props(a, n.layer, index);
+                const QStringView isolation = a.value(QLatin1String("isolation"));
+                const bool pass = explicitIso ? isolation == QLatin1String("auto") : isolation != QLatin1String("isolate") && n.layer.blend == BlendMode::Normal;
+                if (pass) n.layer.blend = BlendMode::PassThrough;
+                if (!stack(x, n.children, depth + 1)) return false;
+                out.push_back(std::move(n));
+            } else {
+                const QString tag = x.name().toString();
+                const QString name = a.hasAttribute(QLatin1String("name")) ? a.value(QLatin1String("name")).toString() : tag;
+                warnings.layer(name, tr("les éléments OpenRaster <%1> ne sont pas pris en charge et ont été passés").arg(tag));
+                x.skipCurrentElement();
+            }
+        }
+        return !x.hasError();
+    }
+};
+
+// La pile du document, du bas vers le haut (stack.xml donne le haut d'abord) ; un groupe vient après ses enfants
+void flatten(std::vector<Node>& nodes, int depth, std::vector<Node*>& out)
+{
+    for (auto it = nodes.rbegin(); it != nodes.rend(); ++it) {
+        if (it->group) flatten(it->children, depth + 1, out);
+        it->layer.depth = depth;
+        out.push_back(&*it);
+    }
+}
+
+// Une image PNG du calque : RVBA droit 0..1, en 8 ou 16 bits
+QByteArray pngOf(int w, int h, const std::vector<float>& px, bool sixteen)
+{
+    QImage image(w, h, sixteen ? QImage::Format_RGBA64 : QImage::Format_RGBA8888);
+    for (int y = 0; y < h; ++y) {
+        const float* s = px.data() + static_cast<size_t>(y) * static_cast<size_t>(w) * 4;
+        if (sixteen) {
+            auto* o = reinterpret_cast<quint16*>(image.scanLine(y));
+            for (int i = 0; i < w * 4; ++i) o[i] = static_cast<quint16>(std::clamp(s[i], 0.f, 1.f) * 65535.f + 0.5f);
+        } else {
+            uchar* o = image.scanLine(y);
+            for (int i = 0; i < w * 4; ++i) o[i] = static_cast<uchar>(std::clamp(s[i], 0.f, 1.f) * 255.f + 0.5f);
+        }
+    }
+    QByteArray out;
+    QBuffer buffer(&out);
+    buffer.open(QIODevice::WriteOnly);
+    image.save(&buffer, "PNG");
+    return out;
+}
+
+std::vector<uint8_t> bytesOf(const QByteArray& b) { return {b.begin(), b.end()}; }
+
+struct Writer {
+    explicit Writer(const img::Document& d) : doc(d) {}
+    const img::Document& doc;
+    img::ZipWriter zip;
+    Warnings warnings;
+    bool sixteen = false, linear = false;
+    int next = 0;
+    QString error;
+
+    void common(const img::Layer& l, QXmlStreamWriter& x)
+    {
+        const QString name = QString::fromStdString(l.name);
+        QString op = opName(l.blend);
+        if (op.isEmpty()) {
+            warnings.layer(name, tr("ce mode de fusion n'a pas d'équivalent OpenRaster ; il est enregistré en Normal"));
+            op = QStringLiteral("svg:src-over");
+        }
+        if ((l.locks & img::LockPixels) && !(l.locks & img::LockAll))
+            warnings.layer(name, tr("Verrouiller les pixels de l'image est enregistré comme le verrou d'OpenRaster ; il se rouvre en Tout verrouiller"));
+        if ((l.locks & img::LockPosition) && !(l.locks & img::LockAll) && !l.background) warnings.layer(name, tr("Verrouiller la position n'est pas enregistré en OpenRaster"));
+        if (l.clipped) warnings.layer(name, tr("OpenRaster n'a pas de masque d'écrêtage ; ces calques sont enregistrés sans"));
+        if (l.advanced.excluded) warnings.layer(name, tr("OpenRaster ne garde pas les couches exclues de la fusion"));
+        if (l.advanced.blendIfActive()) warnings.layer(name, tr("OpenRaster ne garde pas la fusion conditionnelle"));
+        if (l.style) warnings.layer(name, tr("les styles de calque ne sont pas enregistrés en OpenRaster"));
+        if (l.color) warnings.layer(name, tr("les couleurs des calques ne sont pas enregistrées en OpenRaster"));
+        if (l.link) warnings.layer(name, tr("les liens entre calques ne sont pas enregistrés en OpenRaster"));
+        if (l.fillOpacity < 255)
+            warnings.layer(name, l.group ? tr("l'opacité du fond est combinée à l'opacité du calque") : tr("l'opacité du fond est appliquée aux pixels enregistrés"));
+        const float opacity = l.group ? l.opacity / 255.f * l.fillOpacity / 255.f : l.opacity / 255.f;
+        x.writeAttribute(QStringLiteral("name"), name);
+        x.writeAttribute(QStringLiteral("visibility"), l.visible ? QStringLiteral("visible") : QStringLiteral("hidden"));
+        x.writeAttribute(QStringLiteral("opacity"), QString::number(opacity, 'g', 6));
+        x.writeAttribute(QStringLiteral("composite-op"), op);
+        if (l.locks & (img::LockAll | img::LockPixels)) x.writeAttribute(QStringLiteral("edit-locked"), QStringLiteral("true"));
+        if (l.locks & img::LockTransparency) x.writeAttribute(QStringLiteral("alpha-preserve"), QStringLiteral("true"));
+    }
+
+    bool layers(int parent, QXmlStreamWriter& x, int depth)
+    {
+        if (depth > kMaxDepth) {
+            error = tr("groupes trop imbriqués");
+            return false;
+        }
+        const std::vector<int> children = doc.childrenOf(parent);
+        for (auto it = children.rbegin(); it != children.rend(); ++it) { // le calque du haut d'abord
+            const int i = *it;
+            const img::Layer& l = doc.layer(i);
+            const QString name = QString::fromStdString(l.name);
+            if (l.group) {
+                x.writeStartElement(QStringLiteral("stack"));
+                common(l, x);
+                x.writeAttribute(QStringLiteral("isolation"), l.blend == BlendMode::PassThrough ? QStringLiteral("auto") : QStringLiteral("isolate"));
+                if (l.mask || l.vmask) warnings.layer(name, tr("les masques des groupes ne sont pas enregistrés en OpenRaster"));
+                if (!layers(i, x, depth + 1)) return false;
+                x.writeEndElement();
+                continue;
+            }
+            if (l.isAdjustment()) {
+                warnings.layer(name, tr("les calques de réglage ne s'enregistrent pas en OpenRaster et ont été laissés de côté (l'image fusionnée garde leur effet)"));
+                continue;
+            }
+            x.writeStartElement(QStringLiteral("layer"));
+            common(l, x);
+            if (l.fill || l.text || l.smart || l.shape)
+                warnings.layer(name, tr("les calques de texte, de forme, de remplissage et les objets dynamiques sont enregistrés comme leurs pixels"));
+            if (l.mask) warnings.layer(name, l.mask->enabled ? tr("les masques de fusion sont appliqués aux pixels du calque") : tr("les masques de fusion désactivés ne sont pas enregistrés en OpenRaster"));
+            if (l.vmask && !l.shape) warnings.layer(name, tr("les masques vectoriels sont appliqués aux pixels du calque"));
+            // Les pixels du calque, masques compris, sur leur cadre (le document pour un calque sans pixels)
+            img::Rect r = l.hasPixels() ? l.pixels.bounds() : doc.bounds();
+            if (!l.hasPixels() || l.pixels.fillValue().a != 0) r = r.united(doc.bounds());
+            if (static_cast<double>(r.w) * r.h * 16 > 1.5 * static_cast<double>(kMaxEntry)) {
+                error = tr("un calque de %1 × %2 est trop grand pour OpenRaster").arg(r.w).arg(r.h);
+                return false;
+            }
+            std::vector<float> px(static_cast<size_t>(std::max(r.w, 0)) * static_cast<size_t>(std::max(r.h, 0)) * 4);
+            if (!r.empty()) doc.layerNative(i, r, px.data(), l.mask && l.mask->enabled ? 3 : 2);
+            // Le cadre réduit aux pixels non transparents, les transparents mis à zéro
+            int x0 = r.w, y0 = r.h, x1 = 0, y1 = 0;
+            const float fill = l.fillOpacity / 255.f;
+            for (int y = 0; y < r.h; ++y)
+                for (int xx = 0; xx < r.w; ++xx) {
+                    float* p = &px[(static_cast<size_t>(y) * static_cast<size_t>(r.w) + static_cast<size_t>(xx)) * 4];
+                    p[3] *= fill;
+                    if (!(p[3] > 0)) {
+                        std::fill(p, p + 4, 0.f);
+                        continue;
+                    }
+                    if (linear)
+                        for (int c = 0; c < 3; ++c) p[c] = img::linearToSrgb(p[c]);
+                    x0 = std::min(x0, xx), y0 = std::min(y0, y), x1 = std::max(x1, xx + 1), y1 = std::max(y1, y + 1);
+                }
+            img::Rect box{0, 0, 1, 1};
+            std::vector<float> out(4, 0.f);
+            if (x0 < x1) {
+                box = {r.x + x0, r.y + y0, x1 - x0, y1 - y0};
+                out.resize(static_cast<size_t>(box.w) * static_cast<size_t>(box.h) * 4);
+                for (int y = 0; y < box.h; ++y)
+                    std::copy_n(&px[(static_cast<size_t>(y + y0) * static_cast<size_t>(r.w) + static_cast<size_t>(x0)) * 4], static_cast<size_t>(box.w) * 4,
+                                &out[static_cast<size_t>(y) * static_cast<size_t>(box.w) * 4]);
+            }
+            const QString src = QStringLiteral("data/layer%1.png").arg(next++);
+            zip.add(src.toStdString(), bytesOf(pngOf(box.w, box.h, out, sixteen)), true);
+            x.writeAttribute(QStringLiteral("x"), QString::number(box.x));
+            x.writeAttribute(QStringLiteral("y"), QString::number(box.y));
+            x.writeAttribute(QStringLiteral("src"), src);
+            x.writeEndElement();
+        }
+        return true;
+    }
+};
+
+} // namespace
+
+bool isSuffix(const QString& suffix) { return suffix == QLatin1String("ora"); }
+
+bool matches(const QByteArray& head)
+{
+    const auto m = img::zipMimetype(bytesOf(head.first(std::min<qsizetype>(head.size(), 512))));
+    return m && *m == kMimetype;
+}
+
+bool decode(const QByteArray& bytes, img::Document& doc, QString& error, QStringList* warningsOut)
+{
+    const std::vector<uint8_t> data = bytesOf(bytes);
+    const auto fail = [&](const QString& why) {
+        error = tr("document OpenRaster invalide : %1").arg(why);
+        return false;
+    };
+    const auto mime = img::zipMimetype(data);
+    if (!mime || *mime != kMimetype) return fail(tr("l'entrée mimetype manque ou n'est pas image/openraster"));
+    std::string why;
+    const auto zip = img::ZipReader::open(data, &why);
+    if (!zip) return fail(QString::fromStdString(why));
+    const auto stackXml = zip->read("stack.xml", kMaxStackXml, &why);
+    if (!stackXml) return fail(why.empty() ? tr("stack.xml manque") : QString::fromStdString(why));
+    QXmlStreamReader x(QByteArray(reinterpret_cast<const char*>(stackXml->data()), static_cast<qsizetype>(stackXml->size())));
+    if (!x.readNextStartElement() || x.name() != QLatin1String("image")) return fail(tr("stack.xml n'a pas d'élément <image>"));
+    const QXmlStreamAttributes a = x.attributes();
+    const int w = a.value(QLatin1String("w")).toInt(), h = a.value(QLatin1String("h")).toInt();
+    if (w <= 0 || h <= 0) return fail(tr("taille d'image invalide"));
+    if (w > kMaxSide || h > kMaxSide) return fail(tr("la taille %1 × %2 dépasse %3 pixels de côté").arg(w).arg(h).arg(kMaxSide));
+    if (static_cast<size_t>(w) * static_cast<size_t>(h) * 8 > kMaxPixelBytes) return fail(tr("le canevas dépasse la limite de 1 Gio"));
+    const double xres = a.value(QLatin1String("xres")).toDouble(), yres = a.value(QLatin1String("yres")).toDouble();
+    Reader reader{*zip};
+    reader.explicitIso = explicitIsolation(a.value(QLatin1String("version")).toString());
+    // L'élément <image> contient une seule <stack>, la racine
+    std::vector<Node> nodes;
+    while (x.readNextStartElement()) {
+        if (x.name() == QLatin1String("stack")) {
+            if (!reader.stack(x, nodes, 1)) return fail(reader.error.isEmpty() ? x.errorString() : reader.error);
+        } else {
+            x.skipCurrentElement();
+        }
+    }
+    if (x.hasError()) return fail(x.errorString());
+
+    bool sixteen = false;
+    for (const QImage& im : reader.images) sixteen = sixteen || im.depth() == 64 || im.format() == QImage::Format_Grayscale16;
+    img::Document out(w, h);
+    out.color.format = {img::ColorMode::Rgb, sixteen ? img::SampleType::U16 : img::SampleType::U8};
+    if (xres > 0 && xres < 1e6) {
+        out.resolution = xres;
+        if (std::abs(xres - yres) > 0.5 && yres > 0) reader.warnings.note(tr("les résolutions horizontale et verticale diffèrent ; la résolution horizontale est gardée"));
+    }
+    std::vector<Node*> stackFlat;
+    flatten(nodes, 0, stackFlat);
+    std::vector<img::Layer> layers;
+    layers.reserve(stackFlat.size());
+    const img::DocumentColor* c = out.color.format.plainRgb8() ? nullptr : &out.color;
+    for (Node* n : stackFlat) {
+        img::Layer l = std::move(n->layer);
+        if (!n->group && n->image >= 0) {
+            QImage& im = reader.images[static_cast<size_t>(n->image)];
+            const img::Rect r{n->x, n->y, im.width(), im.height()};
+            std::vector<float> px(static_cast<size_t>(r.w) * static_cast<size_t>(r.h) * 4);
+            if (im.depth() == 64 || im.format() == QImage::Format_Grayscale16) {
+                im = im.convertToFormat(QImage::Format_RGBA64);
+                for (int y = 0; y < r.h; ++y) {
+                    const auto* s = reinterpret_cast<const quint16*>(im.constScanLine(y));
+                    for (int i = 0; i < r.w * 4; ++i) px[static_cast<size_t>(y) * static_cast<size_t>(r.w) * 4 + static_cast<size_t>(i)] = s[i] / 65535.f;
+                }
+            } else {
+                im = im.convertToFormat(QImage::Format_RGBA8888);
+                for (int y = 0; y < r.h; ++y) {
+                    const uchar* s = im.constScanLine(y);
+                    for (int i = 0; i < r.w * 4; ++i) px[static_cast<size_t>(y) * static_cast<size_t>(r.w) * 4 + static_cast<size_t>(i)] = s[i] / 255.f;
+                }
+            }
+            im = QImage();
+            img::writeRgba(l.pixels, c, r, px.data());
+        }
+        layers.push_back(std::move(l));
+    }
+    if (layers.empty()) {
+        reader.warnings.note(tr("le fichier OpenRaster n'a pas de calque"));
+        out.addLayer(tr("Calque 1").toStdString());
+    } else {
+        const int active = static_cast<int>(layers.size()) - 1;
+        out.restore(std::move(layers), active);
+        out.refreshGroupLocks();
+    }
+    doc = std::move(out);
+    if (warningsOut) *warningsOut = reader.warnings.finish();
+    return true;
+}
+
+QByteArray encode(const img::Document& doc, QString& error, QStringList* warningsOut)
+{
+    using img::ColorMode;
+    const ColorMode mode = doc.color.format.mode;
+    if (mode != ColorMode::Rgb && mode != ColorMode::Grayscale) {
+        error = tr("OpenRaster ne contient que des calques RVB ; convertissez d'abord le document en RVB ou en niveaux de gris");
+        return {};
+    }
+    Writer w{doc};
+    w.sixteen = doc.color.format.sample != img::SampleType::U8;
+    w.linear = img::linearLight(doc.color.format);
+    if (doc.color.format.sample == img::SampleType::F32) w.warnings.note(tr("les calques en 32 bits sont enregistrés en PNG 16 bits"));
+    if (!doc.channels.empty()) w.warnings.note(tr("les couches alpha ne sont pas enregistrées en OpenRaster"));
+    if (doc.color.profile && doc.color.profile->space() == img::IccSpace::Rgb && !img::sameColors(doc.color.profile, img::resolveProfile("srgb"))) w.warnings.note(tr("le profil de couleur n'est pas enregistré en OpenRaster ; les lecteurs supposent sRVB"));
+    if (mode == ColorMode::Grayscale) w.warnings.note(tr("les calques en niveaux de gris sont enregistrés en RVB"));
+    if (!doc.guides.empty()) w.warnings.note(tr("les repères ne sont pas enregistrés en OpenRaster"));
+    if (!doc.slices.empty()) w.warnings.note(tr("les tranches ne sont pas enregistrées en OpenRaster"));
+    if (!doc.notes.empty()) w.warnings.note(tr("les annotations ne sont pas enregistrées en OpenRaster"));
+
+    w.zip.add("mimetype", {kMimetype, kMimetype + std::strlen(kMimetype)}, true);
+    QByteArray xml;
+    QXmlStreamWriter x(&xml);
+    x.setAutoFormatting(true);
+    x.writeStartDocument();
+    x.writeStartElement(QStringLiteral("image"));
+    x.writeAttribute(QStringLiteral("version"), QStringLiteral("0.0.6"));
+    x.writeAttribute(QStringLiteral("w"), QString::number(doc.width()));
+    x.writeAttribute(QStringLiteral("h"), QString::number(doc.height()));
+    const QString dpi = QString::number(std::max(1.0, std::round(doc.resolution)));
+    x.writeAttribute(QStringLiteral("xres"), dpi);
+    x.writeAttribute(QStringLiteral("yres"), dpi);
+    x.writeStartElement(QStringLiteral("stack"));
+    if (!w.layers(-1, x, 1)) {
+        error = w.error;
+        return {};
+    }
+    x.writeEndElement();
+    x.writeEndElement();
+    x.writeEndDocument();
+    w.zip.add("stack.xml", bytesOf(xml));
+
+    // L'image fusionnée, et sa vignette de 256 pixels au plus
+    const img::Rect all = doc.bounds();
+    std::vector<float> merged(static_cast<size_t>(all.w) * static_cast<size_t>(all.h) * 4);
+    doc.compositeNative(all, merged.data());
+    if (w.linear)
+        for (size_t i = 0; i < merged.size(); i += 4)
+            for (int c = 0; c < 3; ++c) merged[i + static_cast<size_t>(c)] = img::linearToSrgb(merged[i + static_cast<size_t>(c)]);
+    w.zip.add("mergedimage.png", bytesOf(pngOf(all.w, all.h, merged, w.sixteen)), true);
+    QImage full(all.w, all.h, QImage::Format_RGBA8888);
+    for (int y = 0; y < all.h; ++y) {
+        uchar* o = full.scanLine(y);
+        const float* s = merged.data() + static_cast<size_t>(y) * static_cast<size_t>(all.w) * 4;
+        for (int i = 0; i < all.w * 4; ++i) o[i] = static_cast<uchar>(std::clamp(s[i], 0.f, 1.f) * 255.f + 0.5f);
+    }
+    const QImage thumb = all.w > kThumbnailSide || all.h > kThumbnailSide ? full.scaled(kThumbnailSide, kThumbnailSide, Qt::KeepAspectRatio, Qt::SmoothTransformation) : full;
+    QByteArray thumbPng;
+    QBuffer tb(&thumbPng);
+    tb.open(QIODevice::WriteOnly);
+    thumb.save(&tb, "PNG");
+    w.zip.add("Thumbnails/thumbnail.png", bytesOf(thumbPng), true);
+    const std::vector<uint8_t> bytes = w.zip.finish();
+    if (warningsOut) *warningsOut = w.warnings.finish();
+    return QByteArray(reinterpret_cast<const char*>(bytes.data()), static_cast<qsizetype>(bytes.size()));
+}
+
+bool read(const QString& path, img::Document& doc, QString& error, QStringList* warnings)
+{
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly)) {
+        error = file.errorString();
+        return false;
+    }
+    return decode(file.readAll(), doc, error, warnings);
+}
+
+bool write(const QString& path, const img::Document& doc, QString& error, QStringList* warnings)
+{
+    const QByteArray bytes = encode(doc, error, warnings);
+    if (bytes.isEmpty()) return false;
+    QSaveFile out(path);
+    if (!out.open(QIODevice::WriteOnly) || out.write(bytes) != bytes.size() || !out.commit()) {
+        error = out.errorString();
+        return false;
+    }
+    return true;
+}
+
+} // namespace orafile

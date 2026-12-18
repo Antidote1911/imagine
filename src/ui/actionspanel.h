@@ -15,6 +15,7 @@
 #include <QSet>
 #include <QWidget>
 #include <functional>
+#include <optional>
 
 class QDialog;
 class QLabel;
@@ -64,6 +65,13 @@ public:
     void stop();
     void play();                 // la sélection : un ensemble, une action, ou une action depuis une étape
     bool playAction(int set, int action, int fromStep = 0); // faux : lecture arrêtée (erreur, arrêt)
+    // Fichier › Scripts › Parcourir… : les étapes d'un script, comme celles d'une action (non enregistrées) ; faux :
+    // lecture arrêtée. Déjà en lecture (un script lancé par une action ou un script), les étapes suivent la même lecture.
+    bool playSteps(const std::vector<img::ActionStep>& steps);
+    // Une commande sans boîte relevée garde ses réglages dans l'étape enregistrée (le fichier d'un script)…
+    void recordValues(std::vector<std::string> values, std::vector<std::string> details);
+    // … et les retrouve à la lecture de cette étape (rien hors lecture)
+    std::optional<std::vector<std::string>> takeStepValues();
     void deleteSelected();
     void duplicateSelected();
     bool actionOptions();        // boîte « Options d'action »

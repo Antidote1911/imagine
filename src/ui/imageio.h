@@ -1,31 +1,41 @@
 // Lecture et écriture des images à plat sans perdre le mode, la profondeur ni le profil. PNG, JPEG, BMP… passent par
-// Qt ; TIFF, OpenEXR et Radiance HDR par core/imagefile.h (Qt ne les lit pas, ou dépend d'un module absent).
+// Qt ; TIFF, OpenEXR et Radiance HDR par core/imagefile.h (Qt ne les lit pas, ou dépend d'un module absent) ; Targa,
+// DDS, QOI, FITS, DICOM, DPX, Cineon, Amiga IFF, PCX et Netpbm par core/rastercodecs.h.
 #pragma once
 
 #include "core/imagefile.h"
+#include "core/rastercodecs.h"
 
 #include <QByteArray>
 #include <QImage>
 #include <QString>
 #include <QStringList>
 
+#include <optional>
+
 namespace imageio {
 
-QStringList readableSuffixes(); // minuscules : celles de Qt, plus tif, tiff, exr et hdr
+QStringList readableSuffixes(); // minuscules : celles de Qt, plus tif, tiff, exr, hdr et celles de core/rastercodecs.h
 QStringList writableSuffixes();
 
 // Lit une image ; format vide : d'après le contenu. shown (facultatif) reçoit l'image de Qt (textes, métadonnées).
 // warnings : ce que la lecture a laissé de côté
 bool read(const QString& path, const QByteArray& format, img::Document& doc, QString& error, QImage* shown = nullptr, QStringList* warnings = nullptr);
 
+// Options JPEG : Options de format (PhotoCraft JpegFormat)
+enum class JpegFormat { Baseline, Optimized, Progressive }; // Standard de la ligne de base, Ligne de base optimisée, Progressif
 struct WriteOptions {
     int quality = 92; // JPEG et WebP
+    JpegFormat jpegFormat = JpegFormat::Baseline;
     img::TiffCompression tiff = img::TiffCompression::None;
+    std::optional<bool> tiffTransparency; // Enregistrer la transparence ; faux : posée sur du blanc, vide : gardée
+    bool tiffPyramid = false;             // Enregistrer la pyramide d'images
+    img::RasterWriteOptions raster;       // Options Targa et Options DDS
     QString comment;  // copyright, en commentaire dans un JPEG
     bool embed = true; // Inclure le profil ICC
 };
-// Le fichier d'une image aplatie ; vide en cas d'échec, avec sa raison
-QByteArray write(const img::Document& doc, const QString& suffix, const WriteOptions& options, QString& error);
+// Le fichier d'une image aplatie ; vide en cas d'échec, avec sa raison. notes : ce que le format n'a pas gardé
+QByteArray write(const img::Document& doc, const QString& suffix, const WriteOptions& options, QString& error, QStringList* notes = nullptr);
 
 // Une image déjà rendue (plan de travail, composition, calque), aux nombres du profil donné (nullptr : sRVB)
 QByteArray writeImage(const QImage& image, const img::IccProfilePtr& profile, const QString& suffix, const WriteOptions& options, QString& error);

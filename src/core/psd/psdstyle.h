@@ -67,6 +67,8 @@ extern const std::array<std::string_view, 16> kAdjustmentKeys;
 // Rien : réglage qu'imagine ne sait pas représenter (bloc gardé tel quel).
 std::optional<Adjustment> parseAdjustment(std::string_view key, View data, const Bytes* cged, const Context& c);
 std::vector<Block> writeAdjustment(const Adjustment& a, const Context& c);
+// Bornes d'une plage de Teinte/Saturation rangées dans un tour (les rouges passent par zéro), comme PhotoCraft
+std::array<float, 4> canonicalHueBounds(const std::array<float, 4>& b);
 
 // Tracés : positions en fractions du document, sur 26 octets par enregistrement.
 Path parsePath(View records, int width, int height, bool* initialFill = nullptr);

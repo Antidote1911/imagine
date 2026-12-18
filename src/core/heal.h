@@ -62,13 +62,35 @@ Rect patchFromContent(Plane& layer, const Mask& selection, Rect canvas, int colo
 // au bord de la sélection est refaite d'après le nouvel entourage, puis (sauf extend) l'ancienne place est remplie.
 // structure (1 à 7) : largeur de la bande (3 et plus : étroite) ; color (0 à 10) : adaptation des couleurs, et
 // au-dessus de 5 le milieu suit la luminosité du nouvel entourage. Rend la zone modifiée (vide : rien sur l'image).
+// « Transformer en cas de dépôt » : scaleX et scaleY (%, 1 à 10 000 dans un sens ou dans l'autre ; négatif : symétrie)
+// et rotate (degrés, sens horaire, −36 000 à 36 000) mettent le contenu à l'échelle et le tournent autour du centre du
+// rectangle de la zone, avant le décalage. Une pièce peut dépasser du bord de l'image : ce qui tombe dehors est perdu.
+// margin : ce que les remplissages lisent au plus autour du contenu (512 ; un aperçu en prend moins).
 struct ContentMove {
     int dx = 0, dy = 0;
     bool extend = false;
     int structure = 4, color = 0;
+    double scaleX = 100, scaleY = 100, rotate = 0;
+    int margin = 512;
 };
+// Pourquoi un déplacement est refusé (PhotoCraft : plan_unchecked, landing, check_lands)
+enum class ContentMoveCheck {
+    Ok,
+    Empty,           // rien de sélectionné sur l'image
+    TooLarge,        // rectangle de la zone au-delà de kContentMovePixels
+    TransformTooLarge, // rectangle de la zone transformée au-delà de kContentMovePixels
+    BadScale,        // échelle hors de 1 à 10 000 % (dans un sens ou dans l'autre)
+    BadRotate,       // rotation hors de −36 000 à 36 000 degrés
+    NoMove,          // ni décalage ni transformation
+    OffCanvas,       // aucun pixel sélectionné ne tombe sur l'image
+};
+constexpr uint64_t kContentMovePixels = uint64_t{16} << 20; // la plus grande zone (pixels de son rectangle)
+ContentMoveCheck checkContentMove(const Mask& selection, Rect canvas, const ContentMove& move);
 Rect contentAwareMove(Plane& layer, const Mask& selection, Rect canvas, const ContentMove& move, bool keepAlpha,
                       const PixelSource& sample = {});
+// La sélection après le déplacement : elle suit le contenu (décalée, ou transformée comme par Sélection ›
+// Transformer la sélection), seulement là où il est tombé sur l'image. Vide si rien n'y tombe.
+Mask contentMoveSelection(const Mask& selection, Rect canvas, const ContentMove& move);
 int contentMoveBand(int structure, int side); // largeur de la bande pour un contenu de side pixels de côté
 
 // Outil Retirer (règles de PhotoCraft) : la zone peinte (et ce qu'un trait refermé entoure), élargie de deux pixels,

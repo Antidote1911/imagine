@@ -510,6 +510,38 @@
         <source>Aperçu</source>
         <translation>Preview</translation>
     </message>
+    <message>
+        <source>Filtre chaud</source>
+        <translation>Warming Filter</translation>
+    </message>
+    <message>
+        <source>Filtre froid</source>
+        <translation>Cooling Filter</translation>
+    </message>
+    <message>
+        <source>Bleu canard et orange</source>
+        <translation>Teal and Orange</translation>
+    </message>
+    <message>
+        <source>Sans blanchiment</source>
+        <translation>Bleach Bypass</translation>
+    </message>
+    <message>
+        <source>Film délavé</source>
+        <translation>Faded Film</translation>
+    </message>
+    <message>
+        <source>Nuit américaine</source>
+        <translation>Day for Night</translation>
+    </message>
+    <message>
+        <source>Noir et blanc contrasté</source>
+        <translation>High Contrast B&amp;W</translation>
+    </message>
+    <message>
+        <source>Traitement croisé</source>
+        <translation>Cross Process</translation>
+    </message>
 </context>
 <context>
     <name>AlignDialogs</name>
@@ -891,6 +923,26 @@
         <translation>Choose…</translation>
     </message>
     <message>
+        <source>Créer un droplet</source>
+        <translation>Create Droplet</translation>
+    </message>
+    <message>
+        <source>Enregistrer le droplet dans</source>
+        <translation>Save Droplet In</translation>
+    </message>
+    <message>
+        <source>Enregistrer</source>
+        <translation>Save</translation>
+    </message>
+    <message>
+        <source>Droplet.imaginedroplet</source>
+        <translation>Droplet.imaginedroplet</translation>
+    </message>
+    <message>
+        <source>Droplet d&apos;Imagine (*.imaginedroplet)</source>
+        <translation>Imagine Droplet (*.imaginedroplet)</translation>
+    </message>
+    <message>
         <source>Source</source>
         <translation>Source</translation>
     </message>
@@ -1208,6 +1260,10 @@
         <translation>Not available yet</translation>
     </message>
     <message>
+        <source>Piloté par le bouton de pression de la barre d&apos;options</source>
+        <translation>Controlled by the pressure button in the options bar</translation>
+    </message>
+    <message>
         <source>Contrôle :</source>
         <translation>Control:</translation>
     </message>
@@ -1365,19 +1421,19 @@
     </message>
     <message>
         <source>Nouvelle forme prédéfinie…</source>
-        <translation type="unfinished"></translation>
+        <translation>New Brush Preset…</translation>
     </message>
     <message>
         <source>Effacer les commandes de forme</source>
-        <translation type="unfinished"></translation>
+        <translation>Clear Brush Controls</translation>
     </message>
     <message>
         <source>Réinitialiser tous les paramètres verrouillés</source>
-        <translation type="unfinished"></translation>
+        <translation>Reset All Locked Settings</translation>
     </message>
     <message>
         <source>Copier la texture dans les autres outils</source>
-        <translation type="unfinished"></translation>
+        <translation>Copy Texture to Other Tools</translation>
     </message>
 </context>
 <context>
@@ -1405,6 +1461,342 @@
     <message>
         <source>Supprimer la forme</source>
         <translation>Delete Brush</translation>
+    </message>
+</context>
+<context>
+    <name>CameraRawDialog</name>
+    <message>
+        <source>Filtre de développement RAW (%1)</source>
+        <translation>Camera Raw Filter (%1)</translation>
+    </message>
+    <message>
+        <source>Avant</source>
+        <translation type="unfinished">Before</translation>
+    </message>
+    <message>
+        <source>Paramètres</source>
+        <translation type="unfinished">Parameters</translation>
+    </message>
+    <message>
+        <source>Plus de paramètres d&apos;image</source>
+        <translation>More Image Settings</translation>
+    </message>
+    <message>
+        <source>Rétablir l&apos;ouverture</source>
+        <translation>Reset to Open</translation>
+    </message>
+    <message>
+        <source>Rétablir les valeurs par défaut</source>
+        <translation type="unfinished">Reset to Default</translation>
+    </message>
+    <message>
+        <source>Charger les paramètres…</source>
+        <translation>Load Settings…</translation>
+    </message>
+    <message>
+        <source>Charger les paramètres</source>
+        <translation>Load Settings</translation>
+    </message>
+    <message>
+        <source>Paramètres Camera Raw (*.xmp)</source>
+        <translation>Camera Raw Settings (*.xmp)</translation>
+    </message>
+    <message>
+        <source>Enregistrer les paramètres…</source>
+        <translation>Save Settings…</translation>
+    </message>
+    <message>
+        <source>Enregistrer les paramètres</source>
+        <translation>Save Settings</translation>
+    </message>
+    <message>
+        <source>Lumière</source>
+        <translation type="unfinished">Light</translation>
+    </message>
+    <message>
+        <source>Auto</source>
+        <translation type="unfinished">Auto</translation>
+    </message>
+    <message>
+        <source>Exposition</source>
+        <translation type="unfinished">Exposure</translation>
+    </message>
+    <message>
+        <source>Contraste</source>
+        <translation type="unfinished">Contrast</translation>
+    </message>
+    <message>
+        <source>Tons clairs</source>
+        <translation type="unfinished">Highlights</translation>
+    </message>
+    <message>
+        <source>Ombres</source>
+        <translation type="unfinished">Shadows</translation>
+    </message>
+    <message>
+        <source>Blancs</source>
+        <translation type="unfinished">Whites</translation>
+    </message>
+    <message>
+        <source>Noirs</source>
+        <translation type="unfinished">Blacks</translation>
+    </message>
+    <message>
+        <source>Couleur</source>
+        <translation type="unfinished">Color</translation>
+    </message>
+    <message>
+        <source>Température</source>
+        <translation>Temperature</translation>
+    </message>
+    <message>
+        <source>Teinte</source>
+        <translation>Hue</translation>
+    </message>
+    <message>
+        <source>Vibrance</source>
+        <translation type="unfinished">Vibrance</translation>
+    </message>
+    <message>
+        <source>Teinte</source>
+        <comment>balance des blancs</comment>
+        <translation>Tint</translation>
+    </message>
+    <message>
+        <source>Saturation</source>
+        <translation type="unfinished">Saturation</translation>
+    </message>
+    <message>
+        <source>Effets</source>
+        <translation type="unfinished">Effects</translation>
+    </message>
+    <message>
+        <source>Texture</source>
+        <translation type="unfinished">Texture</translation>
+    </message>
+    <message>
+        <source>Clarté</source>
+        <translation type="unfinished">Lightness</translation>
+    </message>
+    <message>
+        <source>Correction du voile</source>
+        <translation>Dehaze</translation>
+    </message>
+    <message>
+        <source>Style</source>
+        <translation>Style</translation>
+    </message>
+    <message>
+        <source>Priorité des tons clairs</source>
+        <translation>Highlight Priority</translation>
+    </message>
+    <message>
+        <source>Priorité des couleurs</source>
+        <translation>Color Priority</translation>
+    </message>
+    <message>
+        <source>Recouvrement de peinture</source>
+        <translation>Paint Overlay</translation>
+    </message>
+    <message>
+        <source>Vignetage</source>
+        <translation type="unfinished">Vignette</translation>
+    </message>
+    <message>
+        <source>Milieu</source>
+        <translation>Midpoint</translation>
+    </message>
+    <message>
+        <source>Arrondi</source>
+        <translation>Roundness</translation>
+    </message>
+    <message>
+        <source>Contour progressif</source>
+        <translation type="unfinished">Feather</translation>
+    </message>
+    <message>
+        <source>Tons clairs du vignetage</source>
+        <translation>Vignette Highlights</translation>
+    </message>
+    <message>
+        <source>Grain</source>
+        <translation type="unfinished">Grain</translation>
+    </message>
+    <message>
+        <source>Taille du grain</source>
+        <translation>Grain Size</translation>
+    </message>
+    <message>
+        <source>Rugosité du grain</source>
+        <translation>Grain Roughness</translation>
+    </message>
+    <message>
+        <source>Courbe</source>
+        <translation>Curve</translation>
+    </message>
+    <message>
+        <source>Tons moyens clairs</source>
+        <translation>Lights</translation>
+    </message>
+    <message>
+        <source>Tons moyens foncés</source>
+        <translation>Darks</translation>
+    </message>
+    <message>
+        <source>Tons foncés</source>
+        <translation type="unfinished">Shadows</translation>
+    </message>
+    <message>
+        <source>Séparation des ombres</source>
+        <translation>Shadows Split</translation>
+    </message>
+    <message>
+        <source>Séparation des tons moyens</source>
+        <translation>Midtones Split</translation>
+    </message>
+    <message>
+        <source>Séparation des tons clairs</source>
+        <translation>Highlights Split</translation>
+    </message>
+    <message>
+        <source>Mélangeur de couleurs</source>
+        <translation>Color Mixer</translation>
+    </message>
+    <message>
+        <source>Luminance</source>
+        <translation>Luminance</translation>
+    </message>
+    <message>
+        <source>Rouges</source>
+        <translation type="unfinished">Reds</translation>
+    </message>
+    <message>
+        <source>Orangés</source>
+        <translation>Oranges</translation>
+    </message>
+    <message>
+        <source>Jaunes</source>
+        <translation type="unfinished">Yellows</translation>
+    </message>
+    <message>
+        <source>Verts</source>
+        <translation type="unfinished">Greens</translation>
+    </message>
+    <message>
+        <source>Bleu-vert</source>
+        <translation>Aquas</translation>
+    </message>
+    <message>
+        <source>Bleus</source>
+        <translation type="unfinished">Blues</translation>
+    </message>
+    <message>
+        <source>Violets</source>
+        <translation type="unfinished">Purples</translation>
+    </message>
+    <message>
+        <source>Magentas</source>
+        <translation type="unfinished">Magentas</translation>
+    </message>
+    <message>
+        <source>Étalonnage des couleurs</source>
+        <translation>Color Grading</translation>
+    </message>
+    <message>
+        <source>Tons moyens</source>
+        <translation type="unfinished">Midtones</translation>
+    </message>
+    <message>
+        <source>Global</source>
+        <translation type="unfinished">Master</translation>
+    </message>
+    <message>
+        <source>Fusion</source>
+        <translation type="unfinished">Blending</translation>
+    </message>
+    <message>
+        <source>Équilibre</source>
+        <translation type="unfinished">Balance</translation>
+    </message>
+    <message>
+        <source>Détails</source>
+        <translation>Detail</translation>
+    </message>
+    <message>
+        <source>Netteté</source>
+        <translation>Sharpening</translation>
+    </message>
+    <message>
+        <source>Rayon</source>
+        <translation type="unfinished">Radius</translation>
+    </message>
+    <message>
+        <source>Détail</source>
+        <translation type="unfinished">Detail</translation>
+    </message>
+    <message>
+        <source>Masquage</source>
+        <translation>Masking</translation>
+    </message>
+    <message>
+        <source>Réduction du bruit</source>
+        <translation type="unfinished">Reduce Noise</translation>
+    </message>
+    <message>
+        <source>Détail de luminance</source>
+        <translation>Luminance Detail</translation>
+    </message>
+    <message>
+        <source>Réduction du bruit de couleur</source>
+        <translation>Color Noise Reduction</translation>
+    </message>
+    <message>
+        <source>Détail des couleurs</source>
+        <translation>Color Detail</translation>
+    </message>
+    <message>
+        <source>Étalonnage</source>
+        <translation>Calibration</translation>
+    </message>
+    <message>
+        <source>Teinte des ombres</source>
+        <translation>Shadows Tint</translation>
+    </message>
+    <message>
+        <source>rouge</source>
+        <translation>red</translation>
+    </message>
+    <message>
+        <source>vert</source>
+        <translation>green</translation>
+    </message>
+    <message>
+        <source>bleu</source>
+        <translation>blue</translation>
+    </message>
+    <message>
+        <source>Teinte primaire %1</source>
+        <translation>%1 Primary Hue</translation>
+    </message>
+    <message>
+        <source>Saturation primaire %1</source>
+        <translation>%1 Primary Saturation</translation>
+    </message>
+    <message>
+        <source>OK</source>
+        <translation type="unfinished">OK</translation>
+    </message>
+    <message>
+        <source>Annuler</source>
+        <translation type="unfinished">Cancel</translation>
+    </message>
+    <message>
+        <source>Impossible de lire %1</source>
+        <translation>Could not read %1</translation>
+    </message>
+    <message>
+        <source>Impossible d&apos;écrire %1</source>
+        <translation>Could not write %1</translation>
     </message>
 </context>
 <context>
@@ -1679,7 +2071,7 @@
     </message>
     <message>
         <source>aucun calque n&apos;est sélectionné</source>
-        <translation type="unfinished"></translation>
+        <translation>no layer is selected</translation>
     </message>
     <message>
         <source>les pixels d&apos;un groupe ne peuvent pas être modifiés sans fusionner le groupe</source>
@@ -1726,6 +2118,10 @@
         <translation>Could not use the Clone Stamp Tool because the area to clone has not been defined (Alt-click to define a source point).</translation>
     </message>
     <message>
+        <source>Impossible d&apos;utiliser %1, car aucun état d&apos;historique n&apos;a été désigné comme source de peinture.</source>
+        <translation>Could not use the %1 because no history state has been set as the painting source.</translation>
+    </message>
+    <message>
         <source>Imagine</source>
         <translation>Imagine</translation>
     </message>
@@ -1740,6 +2136,10 @@
     <message>
         <source>La taille demandée dépasse 300000 pixels.</source>
         <translation>The requested size exceeds 300000 pixels.</translation>
+    </message>
+    <message>
+        <source>La symétrie et l&apos;aperçu du motif ne sont pas pris en charge avec cet outil. Le tracé de symétrie est masqué avec les outils non pris en charge. Le mode Aperçu du motif n&apos;effectue pas de bouclage avec les outils non pris en charge.</source>
+        <translation>Symmetry and Pattern Preview are not supported with this tool. The symmetry path is hidden with unsupported tools. Pattern Preview mode does not wrap with unsupported tools.</translation>
     </message>
     <message>
         <source>Fermer le tracé</source>
@@ -1767,11 +2167,11 @@
     </message>
     <message>
         <source>Sélection directe</source>
-        <translation type="unfinished"></translation>
+        <translation>Direct Selection</translation>
     </message>
     <message>
         <source>Cette opération va transformer une forme dynamique en tracé normal. Continuer ?</source>
-        <translation type="unfinished"></translation>
+        <translation>This operation will turn a live shape into a regular path. Continue?</translation>
     </message>
     <message>
         <source>Oui</source>
@@ -1812,6 +2212,22 @@
     <message>
         <source>Dureté : %1</source>
         <translation>Hardness: %1</translation>
+    </message>
+    <message>
+        <source>Mettez à l&apos;échelle ou faites pivoter la zone déplacée, puis appuyez sur Entrée</source>
+        <translation>Scale or rotate the moved area, then press Enter</translation>
+    </message>
+    <message>
+        <source>Dégradé</source>
+        <translation type="unfinished">Gradient</translation>
+    </message>
+    <message>
+        <source>Nouveau calque %1</source>
+        <translation type="unfinished">New %1 Layer</translation>
+    </message>
+    <message>
+        <source>Sélecteur de couleurs</source>
+        <translation type="unfinished">Color Picker</translation>
     </message>
 </context>
 <context>
@@ -2875,11 +3291,11 @@ D: default colors — X: swap</translation>
     </message>
     <message>
         <source>Gris de travail</source>
-        <translation type="unfinished"></translation>
+        <translation>Working Gray</translation>
     </message>
     <message>
         <source>CMJN de travail</source>
-        <translation type="unfinished"></translation>
+        <translation>Working CMYK</translation>
     </message>
     <message>
         <source>Profil colorimétrique :</source>
@@ -5256,15 +5672,15 @@ or drop a file in the window.</translation>
     </message>
     <message>
         <source>Impossible de lire le fichier.</source>
-        <translation type="unfinished"></translation>
+        <translation>Could not read the file.</translation>
     </message>
     <message>
         <source>Dégradés importés</source>
-        <translation type="unfinished"></translation>
+        <translation>Imported Gradients</translation>
     </message>
     <message>
         <source>Impossible d&apos;écrire le fichier.</source>
-        <translation type="unfinished"></translation>
+        <translation>Could not write the file.</translation>
     </message>
 </context>
 <context>
@@ -5319,6 +5735,108 @@ or drop a file in the window.</translation>
     </message>
 </context>
 <context>
+    <name>HdrManualEvDialog</name>
+    <message>
+        <source>Définir l&apos;IL manuellement</source>
+        <translation>Manually Set EV</translation>
+    </message>
+    <message>
+        <source>Durée d&apos;exposition, ouverture et ISO</source>
+        <translation>Exposure Time, f-stop and ISO</translation>
+    </message>
+    <message>
+        <source>IL</source>
+        <translation>EV</translation>
+    </message>
+    <message>
+        <source>Durée d&apos;exposition :</source>
+        <translation>Exposure Time:</translation>
+    </message>
+    <message>
+        <source>Ouverture :</source>
+        <translation>f-stop:</translation>
+    </message>
+    <message>
+        <source>ISO :</source>
+        <translation>ISO:</translation>
+    </message>
+    <message>
+        <source>OK</source>
+        <translation type="unfinished">OK</translation>
+    </message>
+    <message>
+        <source>Annuler</source>
+        <translation type="unfinished">Cancel</translation>
+    </message>
+    <message>
+        <source>Image %1 sur %2</source>
+        <translation>Image %1 of %2</translation>
+    </message>
+</context>
+<context>
+    <name>HdrSourcesDialog</name>
+    <message>
+        <source>Fusion HDR Pro</source>
+        <translation>Merge to HDR Pro</translation>
+    </message>
+    <message>
+        <source>Fichiers sources</source>
+        <translation type="unfinished">Source Files</translation>
+    </message>
+    <message>
+        <source>Choisissez au moins deux fichiers d&apos;une série d&apos;expositions à fusionner pour créer une image à grande gamme dynamique.</source>
+        <translation>Select two or more files from a set of exposures to merge and create a High Dynamic Range image.</translation>
+    </message>
+    <message>
+        <source>Utiliser :</source>
+        <translation type="unfinished">Use:</translation>
+    </message>
+    <message>
+        <source>Fichiers</source>
+        <translation type="unfinished">Files</translation>
+    </message>
+    <message>
+        <source>Dossier</source>
+        <translation type="unfinished">Folder</translation>
+    </message>
+    <message>
+        <source>Parcourir…</source>
+        <translation type="unfinished">Browse…</translation>
+    </message>
+    <message>
+        <source>Supprimer</source>
+        <translation>Delete</translation>
+    </message>
+    <message>
+        <source>Ajouter les fichiers ouverts</source>
+        <translation type="unfinished">Add Open Files</translation>
+    </message>
+    <message>
+        <source>Tenter d&apos;aligner automatiquement les images sources</source>
+        <translation type="unfinished">Attempt to Automatically Align Source Images</translation>
+    </message>
+    <message>
+        <source>OK</source>
+        <translation type="unfinished">OK</translation>
+    </message>
+    <message>
+        <source>Annuler</source>
+        <translation type="unfinished">Cancel</translation>
+    </message>
+    <message>
+        <source>Choisir un dossier</source>
+        <translation>Choose a Folder</translation>
+    </message>
+    <message>
+        <source>Ouvrir</source>
+        <translation type="unfinished">Open</translation>
+    </message>
+    <message>
+        <source>Les documents doivent être enregistrés avant de pouvoir être fusionnés.</source>
+        <translation type="unfinished">Documents must be saved before they can be merged.</translation>
+    </message>
+</context>
+<context>
     <name>HistogramPanel</name>
     <message>
         <source>Couche :</source>
@@ -5370,27 +5888,27 @@ or drop a file in the window.</translation>
     </message>
     <message>
         <source>Actualisation sans cache</source>
-        <translation type="unfinished"></translation>
+        <translation>Uncached Refresh</translation>
     </message>
     <message>
         <source>Vue compacte</source>
-        <translation type="unfinished"></translation>
+        <translation>Compact View</translation>
     </message>
     <message>
         <source>Vue étendue</source>
-        <translation type="unfinished"></translation>
+        <translation>Expanded View</translation>
     </message>
     <message>
         <source>Vue de toutes les couches</source>
-        <translation type="unfinished"></translation>
+        <translation>All Channels View</translation>
     </message>
     <message>
         <source>Afficher les statistiques</source>
-        <translation type="unfinished"></translation>
+        <translation>Show Statistics</translation>
     </message>
     <message>
         <source>Afficher les couches en couleur</source>
-        <translation type="unfinished"></translation>
+        <translation>Show Channels in Color</translation>
     </message>
     <message>
         <source>Luminosité</source>
@@ -5468,12 +5986,80 @@ or drop a file in the window.</translation>
         <translation>New Snapshot…</translation>
     </message>
     <message>
+        <source>Créer un document à partir de l&apos;état actuel</source>
+        <translation>Create new document from current state</translation>
+    </message>
+    <message>
+        <source>Créer un instantané</source>
+        <translation>Create new snapshot</translation>
+    </message>
+    <message>
+        <source>Supprimer l&apos;état actuel</source>
+        <translation>Delete current state</translation>
+    </message>
+    <message>
+        <source>Nouvel instantané</source>
+        <translation>New Snapshot</translation>
+    </message>
+    <message>
+        <source>Document entier</source>
+        <translation>Full Document</translation>
+    </message>
+    <message>
+        <source>Calques fusionnés</source>
+        <translation>Merged Layers</translation>
+    </message>
+    <message>
+        <source>Calque actif</source>
+        <translation type="unfinished">Current Layer</translation>
+    </message>
+    <message>
+        <source>Nom :</source>
+        <translation type="unfinished">Name:</translation>
+    </message>
+    <message>
+        <source>De :</source>
+        <translation type="unfinished">By:</translation>
+    </message>
+    <message>
+        <source>Options d&apos;historique</source>
+        <translation>History Options</translation>
+    </message>
+    <message>
+        <source>Créer automatiquement le premier instantané</source>
+        <translation>Automatically Create First Snapshot</translation>
+    </message>
+    <message>
+        <source>Créer automatiquement un nouvel instantané lors de l&apos;enregistrement</source>
+        <translation>Automatically Create New Snapshot When Saving</translation>
+    </message>
+    <message>
+        <source>Autoriser l&apos;historique non linéaire</source>
+        <translation>Allow Non-Linear History</translation>
+    </message>
+    <message>
+        <source>Afficher la boîte de dialogue Nouvel instantané par défaut</source>
+        <translation>Show New Snapshot Dialog by Default</translation>
+    </message>
+    <message>
+        <source>Rendre les modifications de visibilité des calques annulables</source>
+        <translation>Make Layer Visibility Changes Undoable</translation>
+    </message>
+    <message>
         <source>Supprimer</source>
         <translation>Delete</translation>
     </message>
     <message>
         <source>Effacer l&apos;historique</source>
         <translation>Clear History</translation>
+    </message>
+    <message>
+        <source>Options d&apos;historique…</source>
+        <translation>History Options…</translation>
+    </message>
+    <message>
+        <source>Instantané d&apos;ouverture</source>
+        <translation>Open Snapshot</translation>
     </message>
 </context>
 <context>
@@ -6077,11 +6663,11 @@ or drop a file in the window.</translation>
     </message>
     <message>
         <source>D :</source>
-        <translation type="unfinished"></translation>
+        <translation>D:</translation>
     </message>
     <message>
         <source>D2 :</source>
-        <translation type="unfinished"></translation>
+        <translation>D2:</translation>
     </message>
     <message>
         <source>X :</source>
@@ -6161,7 +6747,7 @@ or drop a file in the window.</translation>
     </message>
     <message>
         <source>D1 :</source>
-        <translation type="unfinished"></translation>
+        <translation>D1:</translation>
     </message>
     <message>
         <source>Doc : %1/%2</source>
@@ -7109,7 +7695,7 @@ or drop a file in the window.</translation>
     </message>
     <message>
         <source>Ce calque utilise une police qui n&apos;est pas installée.</source>
-        <translation type="unfinished"></translation>
+        <translation>This layer uses a font that is not installed.</translation>
     </message>
     <message>
         <source>Filtres dynamiques</source>
@@ -7981,6 +8567,14 @@ or drop a file in the window.</translation>
         <translation>Sharpen Edges</translation>
     </message>
     <message>
+        <source>Fondre dans la scène (IA)</source>
+        <translation>Harmonize (AI)</translation>
+    </message>
+    <message>
+        <source>Aucun service d&apos;IA n&apos;est configuré pour fondre un calque dans la scène (fonction image.harmonize) ; le document n&apos;a pas changé.</source>
+        <translation>No AI service is configured to harmonize a layer with the scene (image.harmonize function); the document has not changed.</translation>
+    </message>
+    <message>
         <source>Choisir une carte de déplacement</source>
         <translation>Choose a Displacement Map</translation>
     </message>
@@ -8262,23 +8856,23 @@ or drop a file in the window.</translation>
     </message>
     <message>
         <source>Gérer les polices manquantes</source>
-        <translation type="unfinished"></translation>
+        <translation>Manage Missing Fonts</translation>
     </message>
     <message>
         <source>Certaines polices de ce document sont manquantes. Remplacez chacune par la police par défaut ou par une police que le document utilise déjà, ou remplacez-les toutes par la police par défaut. Les changements s&apos;appliquent à tout le document.</source>
-        <translation type="unfinished"></translation>
+        <translation>Some fonts in this document are missing. Replace each one with the default font or with a font the document already uses, or replace them all with the default font. Changes apply to the whole document.</translation>
     </message>
     <message>
         <source>Ne pas remplacer</source>
-        <translation type="unfinished"></translation>
+        <translation>Don&apos;t Replace</translation>
     </message>
     <message>
         <source>Remplacer toutes les polices manquantes par la police par défaut</source>
-        <translation type="unfinished"></translation>
+        <translation>Replace All Missing Fonts with Default Font</translation>
     </message>
     <message>
         <source>Supprimer le format des pixels</source>
-        <translation type="unfinished"></translation>
+        <translation>Delete Pixel Aspect Ratio</translation>
     </message>
     <message>
         <source>Paramètre prédéfini :</source>
@@ -8290,11 +8884,11 @@ or drop a file in the window.</translation>
     </message>
     <message>
         <source>Remplacer les formats des pixels actuels par les valeurs par défaut ?</source>
-        <translation type="unfinished"></translation>
+        <translation>Replace current pixel aspect ratios with the default values?</translation>
     </message>
     <message>
         <source>Ajouter</source>
-        <translation type="unfinished"></translation>
+        <translation>Add</translation>
     </message>
     <message>
         <source>Format de document volumineux (*)</source>
@@ -8307,6 +8901,24 @@ or drop a file in the window.</translation>
     <message>
         <source>Conserver</source>
         <translation>Keep</translation>
+    </message>
+    <message>
+        <source>Les fichiers d&apos;image seront écrits à l&apos;enregistrement du document.</source>
+        <translation>Image assets will be written when the document is saved.</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n fichier(s) d&apos;image généré(s).</source>
+        <translation>
+            <numerusform>%n image asset generated.</numerusform>
+            <numerusform>%n image assets generated.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%n fichier(s) d&apos;image généré(s) ; </source>
+        <translation>
+            <numerusform>%n image asset generated; </numerusform>
+            <numerusform>%n image assets generated; </numerusform>
+        </translation>
     </message>
     <message>
         <source>Recadrer l&apos;image ?</source>
@@ -8404,6 +9016,10 @@ or drop a file in the window.</translation>
         <translation>Reading &quot;%1&quot;…</translation>
     </message>
     <message>
+        <source>Enregistrement annulé.</source>
+        <translation>Save canceled.</translation>
+    </message>
+    <message>
         <source>Choisir un dossier pour les fichiers exportés</source>
         <translation>Choose a folder for the exported files</translation>
     </message>
@@ -8443,8 +9059,190 @@ or drop a file in the window.</translation>
         <translation>%1, Layer Mask</translation>
     </message>
     <message>
+        <source>Qualité :</source>
+        <translation type="unfinished">Quality:</translation>
+    </message>
+    <message>
+        <source>Sans</source>
+        <translation type="unfinished">None</translation>
+    </message>
+    <message>
+        <source>Compression TIFF :</source>
+        <translation>TIFF Compression:</translation>
+    </message>
+    <message>
+        <source>Migrer les paramètres prédéfinis</source>
+        <translation>Migrate Presets</translation>
+    </message>
+    <message>
+        <source>Réglages d&apos;Imagine (*.conf *.ini);;Tous les fichiers (*)</source>
+        <translation>Imagine Settings (*.conf *.ini);;All Files (*)</translation>
+    </message>
+    <message>
+        <source>« %1 » n&apos;est pas un fichier de réglages d&apos;Imagine.</source>
+        <translation>&quot;%1&quot; is not an Imagine settings file.</translation>
+    </message>
+    <message>
+        <source>Aucun paramètre prédéfini nouveau dans ce fichier.</source>
+        <translation>No new presets in this file.</translation>
+    </message>
+    <message>
+        <source>Paramètres prédéfinis migrés : %1 groupes de dégradés, %2 groupes de styles, %3 groupes de formes, %4 outils prédéfinis.</source>
+        <translation>Presets migrated: %1 gradient groups, %2 style groups, %3 brush groups, %4 tool presets.</translation>
+    </message>
+    <message>
+        <source>Ouvrir les parties EXR</source>
+        <translation>Open EXR Parts</translation>
+    </message>
+    <message>
+        <source>OpenEXR (*.exr);;Tous les fichiers (*)</source>
+        <translation>OpenEXR (*.exr);;All Files (*)</translation>
+    </message>
+    <message>
+        <source>Fichier :</source>
+        <translation>File:</translation>
+    </message>
+    <message>
+        <source>Les deux</source>
+        <translation>Both</translation>
+    </message>
+    <message>
+        <source>Gauche</source>
+        <translation type="unfinished">Left</translation>
+    </message>
+    <message>
+        <source>Droite</source>
+        <translation type="unfinished">Right</translation>
+    </message>
+    <message>
+        <source>Vue :</source>
+        <translation>View:</translation>
+    </message>
+    <message>
+        <source>Ajouter le precomp de la passe beauty d&apos;après les AOV</source>
+        <translation>Add Beauty Pass Precomp from AOVs</translation>
+    </message>
+    <message>
+        <source>%1 (%2 × %3, %4 c.)</source>
+        <translation>%1 (%2 × %3, %4 ch.)</translation>
+    </message>
+    <message>
+        <source>%1 (%2 c.)</source>
+        <translation>%1 (%2 ch.)</translation>
+    </message>
+    <message>
+        <source>Importer des annotations</source>
+        <translation>Import Annotations</translation>
+    </message>
+    <message>
+        <source>Annotations (*.psd *.psb *.%1);;Tous les fichiers (*)</source>
+        <translation>Annotations (*.psd *.psb *.%1);;All Files (*)</translation>
+    </message>
+    <message>
+        <source>Aucune annotation n&apos;a été importée.</source>
+        <translation>No annotations were imported.</translation>
+    </message>
+    <message>
+        <source>Certaines annotations sont placées hors de la zone de travail.</source>
+        <translation>Some annotations are placed outside the canvas.</translation>
+    </message>
+    <message>
+        <source>Parcourir</source>
+        <translation>Browse</translation>
+    </message>
+    <message>
+        <source>Charger</source>
+        <translation type="unfinished">Load</translation>
+    </message>
+    <message>
+        <source>Fichiers de script (*.psjs *.ccjs *.jsx *.js *.jsxbin *.json *.txt)</source>
+        <translation>Script Files (*.psjs *.ccjs *.jsx *.js *.jsxbin *.json *.txt)</translation>
+    </message>
+    <message>
+        <source>Les scripts d&apos;Imagine sont en JSON ou des listes de commandes (une « commande.id [réglages] » par ligne), pas de l&apos;ExtendScript de Photoshop (.js, .jsx).</source>
+        <translation>Imagine scripts are JSON or command lists (one &quot;command.id [settings]&quot; per line), not Photoshop ExtendScript (.js, .jsx).</translation>
+    </message>
+    <message>
+        <source>« %1 » n&apos;a pas pu être lu :
+%2</source>
+        <translation>&quot;%1&quot; could not be read:
+%2</translation>
+    </message>
+    <message>
+        <source>Commande inconnue dans le script : %1</source>
+        <translation>Unknown command in script: %1</translation>
+    </message>
+    <message>
+        <source>Les scripts sont imbriqués sur plus de 16 niveaux.</source>
+        <translation>Scripts are nested more than 16 levels deep.</translation>
+    </message>
+    <message>
+        <source>Script : %1</source>
+        <translation>Script: %1</translation>
+    </message>
+    <message>
+        <source>Script %1 exécuté</source>
+        <translation>Script %1 run</translation>
+    </message>
+    <message>
+        <source>Images vidéo dans des calques</source>
+        <translation>Video Frames to Layers</translation>
+    </message>
+    <message>
+        <source>Aucune image dans « %1 ».</source>
+        <translation>No frames in &quot;%1&quot;.</translation>
+    </message>
+    <message>
+        <source>Le métrage a plus de 10 000 images.</source>
+        <translation>The footage has more than 10,000 frames.</translation>
+    </message>
+    <message>
+        <source>%1 : %2</source>
+        <translation>%1: %2</translation>
+    </message>
+    <message>
+        <source>chemin dangereux</source>
+        <translation>unsafe path</translation>
+    </message>
+    <message>
+        <source>un autre calque écrit déjà ce fichier ; renommez l&apos;un des calques</source>
+        <translation>another layer already writes this file; rename one of the layers</translation>
+    </message>
+    <message>
+        <source>le calque est vide</source>
+        <translation>the layer is empty</translation>
+    </message>
+    <message>
+        <source>le dossier n&apos;a pas pu être créé</source>
+        <translation>the folder could not be created</translation>
+    </message>
+    <message>
+        <source>le chemin sort du dossier des fichiers</source>
+        <translation>the path leaves the assets folder</translation>
+    </message>
+    <message>
+        <source>le fichier est un lien</source>
+        <translation>the file is a link</translation>
+    </message>
+    <message>
+        <source>Créer un droplet</source>
+        <translation>Create Droplet</translation>
+    </message>
+    <message>
+        <source>Droplet enregistré.</source>
+        <translation>Droplet saved.</translation>
+    </message>
+    <message>
+        <source>Droplet enregistré : déposez des fichiers sur %1.</source>
+        <translation>Droplet saved: drop files on %1.</translation>
+    </message>
+    <message>
+        <source>Droplet</source>
+        <translation>Droplet</translation>
+    </message>
+    <message>
         <source>Impossible d&apos;exécuter la commande Définir un motif : la zone sélectionnée est vide.</source>
-        <translation type="unfinished"></translation>
+        <translation>Could not complete the Define Pattern command because the selected area is empty.</translation>
     </message>
     <message>
         <source>Terminé</source>
@@ -8452,7 +9250,7 @@ or drop a file in the window.</translation>
     </message>
     <message>
         <source>Modifier la sélection</source>
-        <translation type="unfinished"></translation>
+        <translation>Modify Selection</translation>
     </message>
     <message>
         <source>Inverser la sélection</source>
@@ -8460,7 +9258,7 @@ or drop a file in the window.</translation>
     </message>
     <message>
         <source>Créer un masque à partir de la sélection</source>
-        <translation type="unfinished"></translation>
+        <translation>Create Mask from Selection</translation>
     </message>
     <message>
         <source>Nouveau calque de réglage</source>
@@ -8472,7 +9270,7 @@ or drop a file in the window.</translation>
     </message>
     <message>
         <source>Redresser</source>
-        <translation type="unfinished"></translation>
+        <translation>Straighten</translation>
     </message>
     <message>
         <source>Remplacer l&apos;image…</source>
@@ -8496,7 +9294,7 @@ or drop a file in the window.</translation>
     </message>
     <message>
         <source>Choisir comment le cadre et son contenu s&apos;ajustent l&apos;un à l&apos;autre</source>
-        <translation type="unfinished"></translation>
+        <translation>Choose how the frame and its content fit each other</translation>
     </message>
     <message>
         <source>Définir le type de contour du cadre</source>
@@ -8520,7 +9318,7 @@ or drop a file in the window.</translation>
     </message>
     <message>
         <source>Plus de propriétés</source>
-        <translation type="unfinished"></translation>
+        <translation>More Properties</translation>
     </message>
     <message>
         <source>Définir le type de fond de la forme</source>
@@ -8532,15 +9330,15 @@ or drop a file in the window.</translation>
     </message>
     <message>
         <source>Fond</source>
-        <translation type="unfinished"></translation>
+        <translation>Fill</translation>
     </message>
     <message>
         <source>Définir le type de contour de la forme</source>
-        <translation type="unfinished"></translation>
+        <translation>Set shape stroke type</translation>
     </message>
     <message>
         <source>Épaisseur du contour</source>
-        <translation type="unfinished"></translation>
+        <translation>Stroke Width</translation>
     </message>
     <message>
         <source>Trait plein</source>
@@ -8548,15 +9346,15 @@ or drop a file in the window.</translation>
     </message>
     <message>
         <source>Tirets</source>
-        <translation type="unfinished"></translation>
+        <translation>Dashes</translation>
     </message>
     <message>
         <source>Points</source>
-        <translation type="unfinished"></translation>
+        <translation>Dots</translation>
     </message>
     <message>
         <source>Rayon des angles</source>
-        <translation type="unfinished"></translation>
+        <translation>Corner Radius</translation>
     </message>
     <message>
         <source>Haut gauche</source>
@@ -8564,7 +9362,7 @@ or drop a file in the window.</translation>
     </message>
     <message>
         <source>Haut droit</source>
-        <translation type="unfinished"></translation>
+        <translation>Top Right</translation>
     </message>
     <message>
         <source>Bas gauche</source>
@@ -8572,23 +9370,23 @@ or drop a file in the window.</translation>
     </message>
     <message>
         <source>Bas droit</source>
-        <translation type="unfinished"></translation>
+        <translation>Bottom Right</translation>
     </message>
     <message>
         <source>Soustraire du masque</source>
-        <translation type="unfinished"></translation>
+        <translation>Subtract from Mask</translation>
     </message>
     <message>
         <source>Ajouter au masque</source>
-        <translation type="unfinished"></translation>
+        <translation>Add to Mask</translation>
     </message>
     <message>
         <source>Propriétés du masque</source>
-        <translation type="unfinished"></translation>
+        <translation>Mask Properties</translation>
     </message>
     <message>
         <source>Désactiver le masque</source>
-        <translation type="unfinished"></translation>
+        <translation>Disable Mask</translation>
     </message>
     <message>
         <source>Sur les calques</source>
@@ -8600,23 +9398,23 @@ or drop a file in the window.</translation>
     </message>
     <message>
         <source>Affichage du masque</source>
-        <translation type="unfinished"></translation>
+        <translation>Mask Display</translation>
     </message>
     <message>
         <source>Réinitialiser le masque de fusion</source>
-        <translation type="unfinished"></translation>
+        <translation>Reset Layer Mask</translation>
     </message>
     <message>
         <source>Inverser le masque</source>
-        <translation type="unfinished"></translation>
+        <translation>Invert Mask</translation>
     </message>
     <message>
         <source>Charger comme sélection</source>
-        <translation type="unfinished"></translation>
+        <translation>Load as Selection</translation>
     </message>
     <message>
         <source>Ajouter depuis l&apos;appareil</source>
-        <translation type="unfinished"></translation>
+        <translation>Add from Device</translation>
     </message>
     <message>
         <source>Supprimer l&apos;arrière-plan</source>
@@ -8628,11 +9426,11 @@ or drop a file in the window.</translation>
     </message>
     <message>
         <source>Ajouter une image</source>
-        <translation type="unfinished"></translation>
+        <translation>Add Image</translation>
     </message>
     <message>
         <source>Activer le masque</source>
-        <translation type="unfinished"></translation>
+        <translation>Enable Mask</translation>
     </message>
     <message>
         <source>%1 @ %2 % (%3/%4)%5</source>
@@ -8647,28 +9445,40 @@ or drop a file in the window.</translation>
         <translation>Untagged</translation>
     </message>
     <message>
+        <source>Tracé de détourage…</source>
+        <translation>Clipping Path…</translation>
+    </message>
+    <message>
+        <source>Créer un tracé de symétrie</source>
+        <translation>Make Symmetry Path</translation>
+    </message>
+    <message>
+        <source>Désactiver le tracé de symétrie</source>
+        <translation>Disable Symmetry Path</translation>
+    </message>
+    <message>
         <source>Menu du panneau</source>
-        <translation type="unfinished"></translation>
+        <translation>Panel Menu</translation>
     </message>
     <message>
         <source>Groupe d&apos;onglets</source>
-        <translation type="unfinished"></translation>
+        <translation>Tab Group</translation>
     </message>
     <message>
         <source>Faire flotter</source>
-        <translation type="unfinished"></translation>
+        <translation>Undock</translation>
     </message>
     <message>
         <source>Ancrer le panneau</source>
-        <translation type="unfinished"></translation>
+        <translation>Dock Panel</translation>
     </message>
     <message>
         <source>Déplacer le panneau vers</source>
-        <translation type="unfinished"></translation>
+        <translation>Move Panel To</translation>
     </message>
     <message>
         <source>Fermer le groupe d&apos;onglets</source>
-        <translation type="unfinished"></translation>
+        <translation>Close Tab Group</translation>
     </message>
     <message>
         <source>Réduire</source>
@@ -8676,15 +9486,43 @@ or drop a file in the window.</translation>
     </message>
     <message>
         <source>Monter le groupe</source>
-        <translation type="unfinished"></translation>
+        <translation>Move Group Up</translation>
     </message>
     <message>
         <source>Descendre le groupe</source>
-        <translation type="unfinished"></translation>
+        <translation>Move Group Down</translation>
     </message>
     <message>
         <source>Faire flotter le groupe d&apos;onglets</source>
-        <translation type="unfinished"></translation>
+        <translation>Undock Tab Group</translation>
+    </message>
+    <message>
+        <source>La fusion HDR Pro demande au moins deux expositions.</source>
+        <translation>Merge to HDR Pro requires at least two exposures.</translation>
+    </message>
+    <message>
+        <source>Les images à fusionner doivent avoir la même taille</source>
+        <translation>The images to merge must be the same size</translation>
+    </message>
+    <message>
+        <source>Il faut un IL par image.</source>
+        <translation>One EV is required per image.</translation>
+    </message>
+    <message>
+        <source>Les expositions doivent être positives.</source>
+        <translation>Exposures must be positive.</translation>
+    </message>
+    <message>
+        <source>Image trop grande.</source>
+        <translation type="unfinished">Image too large.</translation>
+    </message>
+    <message>
+        <source>Fusion HDR Pro</source>
+        <translation>Merge to HDR Pro</translation>
+    </message>
+    <message>
+        <source>Sans titre_HDR%1</source>
+        <translation>Untitled_HDR%1</translation>
     </message>
     <message>
         <source>Exporter les calques vers des fichiers</source>
@@ -10673,19 +11511,19 @@ Do you want to continue?</translation>
     </message>
     <message>
         <source>Exporter les dégradés sélectionnés…</source>
-        <translation type="unfinished"></translation>
+        <translation>Export Selected Gradients…</translation>
     </message>
     <message>
         <source>Échantillonnages de couleur</source>
-        <translation type="unfinished"></translation>
+        <translation>Color Samplers</translation>
     </message>
     <message>
         <source>Options de filtrage</source>
-        <translation type="unfinished"></translation>
+        <translation>Filter Options</translation>
     </message>
     <message>
         <source>Afficher les filtres</source>
-        <translation type="unfinished"></translation>
+        <translation>Show Filters</translation>
     </message>
     <message>
         <source>Options de panneau…</source>
@@ -10705,31 +11543,31 @@ Do you want to continue?</translation>
     </message>
     <message>
         <source>Coller sans mise en forme</source>
-        <translation type="unfinished"></translation>
+        <translation>Paste Without Formatting</translation>
     </message>
     <message>
         <source>Coller les attributs de texte</source>
-        <translation type="unfinished"></translation>
+        <translation>Paste Text Attributes</translation>
     </message>
     <message>
         <source>Afficher les variantes pour la sélection</source>
-        <translation type="unfinished"></translation>
+        <translation>Show Variations for Selection</translation>
     </message>
     <message>
         <source>Convertir le point d&apos;ancrage de la déformation</source>
-        <translation type="unfinished"></translation>
+        <translation>Convert Warp Anchor Point</translation>
     </message>
     <message>
         <source>Afficher/masquer les repères</source>
-        <translation type="unfinished"></translation>
+        <translation>Show/Hide Guides</translation>
     </message>
     <message>
         <source>Placer</source>
-        <translation type="unfinished"></translation>
+        <translation>Place</translation>
     </message>
     <message>
         <source>Faire pivoter l&apos;objet</source>
-        <translation type="unfinished"></translation>
+        <translation>Rotate Object</translation>
     </message>
     <message>
         <source>Masquer la barre des tâches contextuelle</source>
@@ -10917,7 +11755,7 @@ Do you want to continue?</translation>
     </message>
     <message>
         <source>Conserver la transformation de l&apos;objet dynamique sur les calques convertis ?</source>
-        <translation type="unfinished"></translation>
+        <translation>Keep the Smart Object transform on the converted layers?</translation>
     </message>
     <message>
         <source>Convertir l&apos;objet dynamique en calques</source>
@@ -11178,6 +12016,97 @@ Do you want to continue?</translation>
     <message>
         <source>Supprimer les mesures sélectionnées</source>
         <translation>Delete Selected Measurements</translation>
+    </message>
+</context>
+<context>
+    <name>MergeHdrSettingsDialog</name>
+    <message>
+        <source>Fusion HDR Pro</source>
+        <translation>Merge to HDR Pro</translation>
+    </message>
+    <message>
+        <source>Supprimer les fantômes</source>
+        <translation>Remove Ghosts</translation>
+    </message>
+    <message>
+        <source>32 bits</source>
+        <translation type="unfinished">32 Bits</translation>
+    </message>
+    <message>
+        <source>16 bits</source>
+        <translation type="unfinished">16 Bits</translation>
+    </message>
+    <message>
+        <source>8 bits</source>
+        <translation>8 Bit</translation>
+    </message>
+    <message>
+        <source>Mode :</source>
+        <translation type="unfinished">Mode:</translation>
+    </message>
+    <message>
+        <source>Adaptation locale</source>
+        <translation type="unfinished">Local Adaptation</translation>
+    </message>
+    <message>
+        <source>Égaliser l&apos;histogramme</source>
+        <translation type="unfinished">Equalize Histogram</translation>
+    </message>
+    <message>
+        <source>Exposition et gamma</source>
+        <translation type="unfinished">Exposure and Gamma</translation>
+    </message>
+    <message>
+        <source>Compression des tons clairs</source>
+        <translation type="unfinished">Highlight Compression</translation>
+    </message>
+    <message>
+        <source>Méthode :</source>
+        <translation>Method:</translation>
+    </message>
+    <message>
+        <source>Rayon :</source>
+        <translation type="unfinished">Radius:</translation>
+    </message>
+    <message>
+        <source>Intensité :</source>
+        <translation type="unfinished">Strength:</translation>
+    </message>
+    <message>
+        <source>Gamma :</source>
+        <translation type="unfinished">Gamma:</translation>
+    </message>
+    <message>
+        <source>Exposition :</source>
+        <translation type="unfinished">Exposure:</translation>
+    </message>
+    <message>
+        <source>Détails :</source>
+        <translation type="unfinished">Detail:</translation>
+    </message>
+    <message>
+        <source>Ton foncé :</source>
+        <translation type="unfinished">Shadow:</translation>
+    </message>
+    <message>
+        <source>Ton clair :</source>
+        <translation type="unfinished">Highlight:</translation>
+    </message>
+    <message>
+        <source>Vibrance :</source>
+        <translation type="unfinished">Vibrance:</translation>
+    </message>
+    <message>
+        <source>Saturation :</source>
+        <translation type="unfinished">Saturation:</translation>
+    </message>
+    <message>
+        <source>OK</source>
+        <translation type="unfinished">OK</translation>
+    </message>
+    <message>
+        <source>Annuler</source>
+        <translation type="unfinished">Cancel</translation>
     </message>
 </context>
 <context>
@@ -11925,10 +12854,6 @@ Do you want to continue?</translation>
     <message>
         <source>Régler à quel point la couleur de la source peut être modifiée</source>
         <translation>Adjust how much the source color can be modified</translation>
-    </message>
-    <message>
-        <source>Transformer au dépôt</source>
-        <translation>Transform On Drop</translation>
     </message>
     <message>
         <source>Pièce :</source>
@@ -13071,16 +13996,32 @@ Do you want to continue?</translation>
         <translation>Generative AI Mode: Off</translation>
     </message>
     <message>
+        <source>Transformer en cas de dépôt</source>
+        <translation>Transform on Drop</translation>
+    </message>
+    <message>
+        <source>Permet de faire pivoter et de mettre à l&apos;échelle la sélection</source>
+        <translation>Rotate and scale the selection</translation>
+    </message>
+    <message>
+        <source>Annuler la transformation</source>
+        <translation>Cancel Transform</translation>
+    </message>
+    <message>
+        <source>Valider la transformation</source>
+        <translation>Commit Transform</translation>
+    </message>
+    <message>
         <source>Bleu clair</source>
         <translation type="unfinished">Light Blue</translation>
     </message>
     <message>
         <source>Rouge clair</source>
-        <translation type="unfinished"></translation>
+        <translation>Light Red</translation>
     </message>
     <message>
         <source>Bleu moyen</source>
-        <translation type="unfinished"></translation>
+        <translation>Medium Blue</translation>
     </message>
     <message>
         <source>Choisir un paramètre prédéfini de proportions ou de taille</source>
@@ -13221,6 +14162,18 @@ Do you want to continue?</translation>
     <message>
         <source>Supprimer le paramètre prédéfini de recadrage</source>
         <translation>Delete Crop Preset</translation>
+    </message>
+    <message>
+        <source>Taille de grille personnalisée</source>
+        <translation>Custom Grid Size</translation>
+    </message>
+    <message>
+        <source>Colonnes :</source>
+        <translation type="unfinished">Columns:</translation>
+    </message>
+    <message>
+        <source>Lignes :</source>
+        <translation>Rows:</translation>
     </message>
     <message>
         <source>Supprimer la zone après un seul trait</source>
@@ -13559,6 +14512,18 @@ Do you want to continue?</translation>
         <translation>Auto Enhance</translation>
     </message>
     <message>
+        <source>Mode de dégradé</source>
+        <translation>Gradient Mode</translation>
+    </message>
+    <message>
+        <source>Dégradé</source>
+        <translation type="unfinished">Gradient</translation>
+    </message>
+    <message>
+        <source>Dégradé classique</source>
+        <translation>Classic Gradient</translation>
+    </message>
+    <message>
         <source>Dégradé linéaire</source>
         <translation>Linear Gradient</translation>
     </message>
@@ -13596,7 +14561,7 @@ Do you want to continue?</translation>
     </message>
     <message>
         <source>Perceptuelle</source>
-        <translation type="unfinished"></translation>
+        <translation>Perceptual</translation>
     </message>
     <message>
         <source>Linéaire</source>
@@ -13612,7 +14577,7 @@ Do you want to continue?</translation>
     </message>
     <message>
         <source>Bandes</source>
-        <translation type="unfinished"></translation>
+        <translation>Stripes</translation>
     </message>
     <message>
         <source>Afficher l&apos;anneau d&apos;échantillonnage</source>
@@ -13757,6 +14722,10 @@ Do you want to continue?</translation>
         <translation>Delete Path</translation>
     </message>
     <message>
+        <source>Tracé de symétrie</source>
+        <translation>Symmetry Path</translation>
+    </message>
+    <message>
         <source>Créer un tracé de travail…</source>
         <translation>Make Work Path...</translation>
     </message>
@@ -13773,8 +14742,16 @@ Do you want to continue?</translation>
         <translation>Stroke Path...</translation>
     </message>
     <message>
-        <source>Tracé de découpe…</source>
-        <translation>Clipping Path...</translation>
+        <source>Tracé de détourage…</source>
+        <translation>Clipping Path…</translation>
+    </message>
+    <message>
+        <source>Créer un tracé de symétrie</source>
+        <translation>Make Symmetry Path</translation>
+    </message>
+    <message>
+        <source>Désactiver le tracé de symétrie</source>
+        <translation>Disable Symmetry Path</translation>
     </message>
     <message>
         <source>Options de panneau…</source>
@@ -14065,31 +15042,43 @@ Do you want to continue?</translation>
     </message>
     <message>
         <source>Notifications</source>
-        <translation type="unfinished"></translation>
+        <translation>Notifications</translation>
+    </message>
+    <message>
+        <source>Réinitialiser toutes les boîtes d&apos;avertissement</source>
+        <translation>Reset All Warning Dialogs</translation>
+    </message>
+    <message>
+        <source>Afficher à nouveau les boîtes d&apos;avertissement masquées ?</source>
+        <translation>Show hidden warning dialogs again?</translation>
+    </message>
+    <message>
+        <source>OK</source>
+        <translation type="unfinished">OK</translation>
     </message>
     <message>
         <source>Définissez vos préférences de notification.</source>
-        <translation type="unfinished"></translation>
+        <translation>Set your notification preferences.</translation>
     </message>
     <message>
         <source>Alertes système (toujours actives)</source>
-        <translation type="unfinished"></translation>
+        <translation>System Alerts (always on)</translation>
     </message>
     <message>
         <source>Info-bulles</source>
-        <translation type="unfinished"></translation>
+        <translation>Tooltips</translation>
     </message>
     <message>
         <source>Activer le mode silencieux</source>
-        <translation type="unfinished"></translation>
+        <translation>Enable Quiet Mode</translation>
     </message>
     <message>
         <source>Info-bulles enrichies</source>
-        <translation type="unfinished"></translation>
+        <translation>Rich Tooltips</translation>
     </message>
     <message>
         <source>Le survol d&apos;un outil de la barre d&apos;outils montre une carte avec son nom, son raccourci et ce qu&apos;il fait.</source>
-        <translation type="unfinished"></translation>
+        <translation>Hovering over a tool in the toolbar shows a card with its name, its shortcut and what it does.</translation>
     </message>
     <message>
         <source>Le zoom redimensionne les fenêtres</source>
@@ -14138,6 +15127,14 @@ Do you want to continue?</translation>
     <message>
         <source>La liste des fichiers récents contient :</source>
         <translation>Recent File List Contains:</translation>
+    </message>
+    <message>
+        <source>Dossier des tables 3D</source>
+        <translation>3D LUT Folder</translation>
+    </message>
+    <message>
+        <source>Dossier des tables 3D :</source>
+        <translation>3D LUT Folder:</translation>
     </message>
     <message>
         <source> ppp</source>
@@ -14441,15 +15438,15 @@ Do you want to continue?</translation>
     </message>
     <message>
         <source>Rouge clair</source>
-        <translation type="unfinished"></translation>
+        <translation>Light Red</translation>
     </message>
     <message>
         <source>Bleu moyen</source>
-        <translation type="unfinished"></translation>
+        <translation>Medium Blue</translation>
     </message>
     <message>
         <source>Couleur de ligne :</source>
-        <translation type="unfinished"></translation>
+        <translation>Line Color:</translation>
     </message>
     <message>
         <source>Largeur :</source>
@@ -14457,27 +15454,27 @@ Do you want to continue?</translation>
     </message>
     <message>
         <source>Couleur du panneau :</source>
-        <translation type="unfinished"></translation>
+        <translation>Panel Color:</translation>
     </message>
     <message>
         <source>Définir l&apos;affichage à l&apos;écran, non imprimable, des tracés</source>
-        <translation type="unfinished"></translation>
+        <translation>Set the on-screen, non-printing display of paths</translation>
     </message>
     <message>
         <source>Épaisseur du trait des tracés à l&apos;écran</source>
-        <translation type="unfinished"></translation>
+        <translation>On-screen path line thickness</translation>
     </message>
     <message>
         <source>Autre</source>
-        <translation type="unfinished"></translation>
+        <translation>Other</translation>
     </message>
     <message>
         <source>Options de tracé :</source>
-        <translation type="unfinished"></translation>
+        <translation>Path Options:</translation>
     </message>
     <message>
         <source>Définir la couleur des commandes</source>
-        <translation type="unfinished"></translation>
+        <translation>Set the control color</translation>
     </message>
     <message>
         <source>Classique</source>
@@ -14489,7 +15486,7 @@ Do you want to continue?</translation>
     </message>
     <message>
         <source>Chartreuse</source>
-        <translation type="unfinished"></translation>
+        <translation>Chartreuse</translation>
     </message>
     <message>
         <source>Indigo</source>
@@ -14509,7 +15506,7 @@ Do you want to continue?</translation>
     </message>
     <message>
         <source>Couleur des commandes :</source>
-        <translation type="unfinished"></translation>
+        <translation>Control Color:</translation>
     </message>
     <message>
         <source>Repères de la zone de travail</source>
@@ -14541,7 +15538,7 @@ Do you want to continue?</translation>
     </message>
     <message>
         <source>Limites du calque au survol</source>
-        <translation type="unfinished"></translation>
+        <translation>Layer Bounds on Hover</translation>
     </message>
     <message>
         <source>Dossier de modules externes supplémentaires</source>
@@ -14564,12 +15561,24 @@ Do you want to continue?</translation>
         <translation>Load Extension Panels</translation>
     </message>
     <message>
+        <source>Activer le générateur</source>
+        <translation>Enable Generator</translation>
+    </message>
+    <message>
+        <source>Fichier › Générer › Fichiers d&apos;image : les calques nommés comme des fichiers (« logo.png ») sont exportés</source>
+        <translation>File › Generate › Image Assets: layers named like files (&quot;logo.png&quot;) are exported</translation>
+    </message>
+    <message>
         <source>Filtres</source>
         <translation>Filters</translation>
     </message>
     <message>
         <source>Panneaux d&apos;extension</source>
         <translation>Extension Panels</translation>
+    </message>
+    <message>
+        <source>Générateur</source>
+        <translation>Generator</translation>
     </message>
     <message>
         <source>Définir automatiquement le corps par défaut</source>
@@ -14621,15 +15630,62 @@ Do you want to continue?</translation>
     </message>
     <message>
         <source>Rechercher dans les préférences</source>
-        <translation type="unfinished"></translation>
+        <translation>Search in Preferences</translation>
     </message>
     <message>
         <source>Aucun résultat pour « %1 »</source>
-        <translation type="unfinished"></translation>
+        <translation>No results for &quot;%1&quot;</translation>
     </message>
     <message>
         <source>%1 - voir tous les résultats</source>
-        <translation type="unfinished"></translation>
+        <translation>%1 - see all results</translation>
+    </message>
+</context>
+<context>
+    <name>PresetManagerDialog</name>
+    <message>
+        <source>Gestionnaire des paramètres prédéfinis</source>
+        <translation>Preset Manager</translation>
+    </message>
+    <message>
+        <source>Formes</source>
+        <translation>Brushes</translation>
+    </message>
+    <message>
+        <source>Formes personnalisées</source>
+        <translation>Custom Shapes</translation>
+    </message>
+    <message>
+        <source>Motifs</source>
+        <translation type="unfinished">Patterns</translation>
+    </message>
+    <message>
+        <source>Type de paramètre prédéfini :</source>
+        <translation>Preset Type:</translation>
+    </message>
+    <message>
+        <source>Supprimer</source>
+        <translation>Delete</translation>
+    </message>
+    <message>
+        <source>Charger…</source>
+        <translation type="unfinished">Load…</translation>
+    </message>
+    <message>
+        <source>Importer des formes (.abr)</source>
+        <translation>Import Brushes (.abr)</translation>
+    </message>
+    <message>
+        <source>Terminé</source>
+        <translation type="unfinished">Done</translation>
+    </message>
+    <message>
+        <source>Renommer…</source>
+        <translation>Rename…</translation>
+    </message>
+    <message>
+        <source>Aucun paramètre prédéfini de ce type.</source>
+        <translation>No presets of this type.</translation>
     </message>
 </context>
 <context>
@@ -14880,15 +15936,15 @@ Do you want to continue?</translation>
     </message>
     <message>
         <source>Ce fond perdu ne convient pas à la mise en page.</source>
-        <translation type="unfinished"></translation>
+        <translation>This bleed does not fit the layout.</translation>
     </message>
     <message>
         <source>Tout fond perdu ne laisse aucune image dans la zone de coupe à cette taille d&apos;impression. Saisissez 0 mm pour n&apos;en avoir aucun.</source>
-        <translation type="unfinished"></translation>
+        <translation>Any bleed leaves no image in the trim area at this print size. Enter 0 mm for no bleed.</translation>
     </message>
     <message>
         <source>Un fond perdu aussi large ne laisse aucune image dans la zone de coupe. Choisissez une largeur de %1 mm au plus.</source>
-        <translation type="unfinished"></translation>
+        <translation>A bleed this wide leaves no image in the trim area. Choose a width of %1 mm or less.</translation>
     </message>
     <message>
         <source>%1 ppp</source>
@@ -15294,12 +16350,88 @@ Do you want to continue?</translation>
         <translation>Set shape stroke corner type</translation>
     </message>
     <message>
+        <source>Dégradé</source>
+        <translation type="unfinished">Gradient</translation>
+    </message>
+    <message>
+        <source>Modifier le remplissage en dégradé</source>
+        <translation>Edit Gradient Fill</translation>
+    </message>
+    <message>
+        <source>Options</source>
+        <translation type="unfinished">Options</translation>
+    </message>
+    <message>
+        <source>Style</source>
+        <translation>Style</translation>
+    </message>
+    <message>
+        <source>Dégradé linéaire</source>
+        <translation type="unfinished">Linear Gradient</translation>
+    </message>
+    <message>
+        <source>Dégradé radial</source>
+        <translation type="unfinished">Radial Gradient</translation>
+    </message>
+    <message>
+        <source>Dégradé angulaire</source>
+        <translation type="unfinished">Angle Gradient</translation>
+    </message>
+    <message>
+        <source>Dégradé réfléchi</source>
+        <translation type="unfinished">Reflected Gradient</translation>
+    </message>
+    <message>
+        <source>Dégradé en losange</source>
+        <translation type="unfinished">Diamond Gradient</translation>
+    </message>
+    <message>
+        <source>Modifier le style de dégradé</source>
+        <translation>Edit Gradient Style</translation>
+    </message>
+    <message>
+        <source>Modifier l&apos;angle du dégradé</source>
+        <translation>Edit Gradient Angle</translation>
+    </message>
+    <message>
+        <source>Échelle</source>
+        <translation type="unfinished">Scale</translation>
+    </message>
+    <message>
+        <source> %</source>
+        <translation type="unfinished"> %</translation>
+    </message>
+    <message>
+        <source>Inverser</source>
+        <translation>Reverse</translation>
+    </message>
+    <message>
+        <source>Inversion du dégradé activée</source>
+        <translation>Gradient Reverse On</translation>
+    </message>
+    <message>
+        <source>Inversion du dégradé désactivée</source>
+        <translation>Gradient Reverse Off</translation>
+    </message>
+    <message>
+        <source>Tramage</source>
+        <translation type="unfinished">Dither</translation>
+    </message>
+    <message>
+        <source>Aligner sur le calque</source>
+        <translation type="unfinished">Align with Layer</translation>
+    </message>
+    <message>
+        <source>Réinitialiser l&apos;alignement</source>
+        <translation type="unfinished">Reset Alignment</translation>
+    </message>
+    <message>
         <source>Forme</source>
         <translation type="unfinished">Shape</translation>
     </message>
     <message>
         <source>Épaisseur</source>
-        <translation type="unfinished"></translation>
+        <translation>Weight</translation>
     </message>
     <message>
         <source>Largeur</source>
@@ -15319,15 +16451,15 @@ Do you want to continue?</translation>
     </message>
     <message>
         <source>Rayon des angles</source>
-        <translation type="unfinished"></translation>
+        <translation>Corner Radius</translation>
     </message>
     <message>
         <source>Côtés</source>
-        <translation type="unfinished"></translation>
+        <translation>Sides</translation>
     </message>
     <message>
         <source>Rapport de l&apos;étoile</source>
-        <translation type="unfinished"></translation>
+        <translation>Star Ratio</translation>
     </message>
     <message>
         <source>Haut gauche</source>
@@ -15335,7 +16467,7 @@ Do you want to continue?</translation>
     </message>
     <message>
         <source>Haut droit</source>
-        <translation type="unfinished"></translation>
+        <translation>Top Right</translation>
     </message>
     <message>
         <source>Bas gauche</source>
@@ -15343,7 +16475,7 @@ Do you want to continue?</translation>
     </message>
     <message>
         <source>Bas droit</source>
-        <translation type="unfinished"></translation>
+        <translation>Bottom Right</translation>
     </message>
     <message>
         <source>Densité :</source>
@@ -15921,10 +17053,6 @@ Do you want to continue?</translation>
         <translation>Load 3D LUT</translation>
     </message>
     <message>
-        <source>Tables 3D (*.cube *.CUBE)</source>
-        <translation>3D Tables (*.cube *.CUBE)</translation>
-    </message>
-    <message>
         <source>Remplacement de couleur</source>
         <translation>Replace Color</translation>
     </message>
@@ -16019,6 +17147,14 @@ Do you want to continue?</translation>
     <message>
         <source>Aucun</source>
         <translation>None</translation>
+    </message>
+    <message>
+        <source>%1 (%2³)</source>
+        <translation>%1 (%2³)</translation>
+    </message>
+    <message>
+        <source>Tables 3D (*.cube *.3dl *.look *.CUBE *.3DL *.LOOK)</source>
+        <translation>3D LUTs (*.cube *.3dl *.look *.CUBE *.3DL *.LOOK)</translation>
     </message>
     <message>
         <source>Source :</source>
@@ -17486,15 +18622,15 @@ Do you want to continue?</translation>
     </message>
     <message>
         <source>Importer des dégradés</source>
-        <translation type="unfinished"></translation>
+        <translation>Import Gradients</translation>
     </message>
     <message>
         <source>Dégradés (*.grd)</source>
-        <translation type="unfinished"></translation>
+        <translation>Gradients (*.grd)</translation>
     </message>
     <message>
         <source>Les dégradés n&apos;ont pas pu être importés : %1</source>
-        <translation type="unfinished"></translation>
+        <translation>The gradients could not be imported: %1</translation>
     </message>
     <message>
         <source>Dégradés</source>
@@ -17502,11 +18638,11 @@ Do you want to continue?</translation>
     </message>
     <message>
         <source>Exporter les dégradés</source>
-        <translation type="unfinished"></translation>
+        <translation>Export Gradients</translation>
     </message>
     <message>
         <source>Les dégradés n&apos;ont pas pu être exportés : %1</source>
-        <translation type="unfinished"></translation>
+        <translation>The gradients could not be exported: %1</translation>
     </message>
     <message>
         <source>Éditeur de dégradé</source>
@@ -17919,6 +19055,22 @@ Do you want to continue?</translation>
     <message>
         <source>Créer un tracé de travail</source>
         <translation>Make Work Path</translation>
+    </message>
+    <message>
+        <source>Tracé de détourage</source>
+        <translation>Clipping Path</translation>
+    </message>
+    <message>
+        <source>Tracé :</source>
+        <translation type="unfinished">Path:</translation>
+    </message>
+    <message>
+        <source> pixels de périphérique</source>
+        <translation> device pixels</translation>
+    </message>
+    <message>
+        <source>Flèche :</source>
+        <translation>Arrowhead:</translation>
     </message>
     <message>
         <source>Créer un rectangle</source>
@@ -18446,81 +19598,686 @@ Do you want to continue?</translation>
     </message>
     <message numerus="yes">
         <source>%n couleur de nuancier de couleurs lue en noir.</source>
-        <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+        <translation>
+            <numerusform>%n color book color read as black.</numerusform>
+            <numerusform>%n color book colors read as black.</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <source>%n couleur de nuancier de couleurs laissée de côté.</source>
-        <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+        <translation>
+            <numerusform>%n color book color left out.</numerusform>
+            <numerusform>%n color book colors left out.</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <source>%n couleur d&apos;un modèle illisible ignorée.</source>
-        <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+        <translation>
+            <numerusform>%n color in an unreadable color model ignored.</numerusform>
+            <numerusform>%n colors in an unreadable color model ignored.</numerusform>
         </translation>
     </message>
     <message>
         <source>Le format n&apos;a pas de groupes : les nuances ont été écrites en une seule liste.</source>
-        <translation type="unfinished"></translation>
+        <translation>The format has no groups: the swatches were written as a single list.</translation>
     </message>
     <message numerus="yes">
         <source>%n couleur convertie en RVB.</source>
-        <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+        <translation>
+            <numerusform>%n color converted to RGB.</numerusform>
+            <numerusform>%n colors converted to RGB.</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <source>%n couleur globale ou de ton direct écrite en quadrichromie.</source>
-        <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+        <translation>
+            <numerusform>%n global or spot color written as process.</numerusform>
+            <numerusform>%n global or spot colors written as process.</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <source>%n couleur au-delà des 256 que garde le format laissée de côté.</source>
-        <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+        <translation>
+            <numerusform>%n color beyond the 256 the format keeps left out.</numerusform>
+            <numerusform>%n colors beyond the 256 the format keeps left out.</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <source>%n nom raccourci à la longueur que garde le format.</source>
-        <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+        <translation>
+            <numerusform>%n name shortened to the length the format keeps.</numerusform>
+            <numerusform>%n names shortened to the length the format keeps.</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <source>%n couleur gardée transparente.</source>
-        <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+        <translation>
+            <numerusform>%n color kept transparent.</numerusform>
+            <numerusform>%n colors kept transparent.</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <source>%n nuance de dégradé, de motif ou Sans non écrite.</source>
-        <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+        <translation>
+            <numerusform>%n gradient, pattern or None swatch not written.</numerusform>
+            <numerusform>%n gradient, pattern or None swatches not written.</numerusform>
         </translation>
+    </message>
+    <message>
+        <source>Choisissez où enregistrer le droplet.</source>
+        <translation>Choose where to save the droplet.</translation>
+    </message>
+    <message>
+        <source>Le droplet est enregistré, mais son lanceur n&apos;a pas pu être écrit : %1</source>
+        <translation>The droplet was saved, but its launcher could not be written: %1</translation>
+    </message>
+    <message>
+        <source>« %1 » n&apos;est pas un droplet d&apos;Imagine.</source>
+        <translation>&quot;%1&quot; is not an Imagine droplet.</translation>
+    </message>
+    <message>
+        <source>L&apos;action du droplet est illisible.</source>
+        <translation>The droplet&apos;s action is unreadable.</translation>
+    </message>
+    <message>
+        <source>Le droplet n&apos;a pas de dossier de destination.</source>
+        <translation>The droplet has no destination folder.</translation>
+    </message>
+    <message>
+        <source>Le fichier de paramètres est trop gros</source>
+        <translation>The settings file is too large</translation>
+    </message>
+    <message>
+        <source>Ce n&apos;est pas un fichier de paramètres Camera Raw (imbrication trop profonde)</source>
+        <translation>This is not a Camera Raw settings file (nesting too deep)</translation>
+    </message>
+    <message>
+        <source>Ce n&apos;est pas un fichier de paramètres Camera Raw (%1)</source>
+        <translation>This is not a Camera Raw settings file (%1)</translation>
+    </message>
+    <message>
+        <source>Aucun paramètre Camera Raw dans le fichier</source>
+        <translation>No Camera Raw settings in the file</translation>
+    </message>
+    <message>
+        <source>Filtre de développement RAW</source>
+        <translation>Camera Raw Filter</translation>
+    </message>
+    <message>
+        <source>%1 octets</source>
+        <translation>%1 bytes</translation>
+    </message>
+    <message>
+        <source>%1K</source>
+        <translation>%1K</translation>
+    </message>
+    <message>
+        <source>%1M</source>
+        <translation>%1M</translation>
+    </message>
+    <message>
+        <source>1 couleur</source>
+        <translation>1 color</translation>
+    </message>
+    <message>
+        <source>%1 couleurs</source>
+        <translation>%1 colors</translation>
+    </message>
+    <message>
+        <source>%1 Mbit/s</source>
+        <translation>%1 Mbps</translation>
+    </message>
+    <message>
+        <source>%1 Kbit/s</source>
+        <translation>%1 Kbps</translation>
+    </message>
+    <message>
+        <source>Choisir une couleur</source>
+        <translation>Choose a Color</translation>
+    </message>
+    <message>
+        <source>Démarrer l&apos;application</source>
+        <translation>Start Application</translation>
+    </message>
+    <message>
+        <source>Nouveau document</source>
+        <translation type="unfinished">New Document</translation>
+    </message>
+    <message>
+        <source>Ouvrir un document</source>
+        <translation type="unfinished">Open a document</translation>
+    </message>
+    <message>
+        <source>Enregistrer le document</source>
+        <translation>Save Document</translation>
+    </message>
+    <message>
+        <source>Fermer le document</source>
+        <translation type="unfinished">Close Document</translation>
+    </message>
+    <message>
+        <source>Imprimer le document</source>
+        <translation>Print Document</translation>
+    </message>
+    <message>
+        <source>Exporter le document</source>
+        <translation>Export Document</translation>
+    </message>
+    <message>
+        <source>Tout</source>
+        <translation type="unfinished">All</translation>
+    </message>
+    <message>
+        <source>Point de fuite</source>
+        <translation>Vanishing Point</translation>
+    </message>
+    <message>
+        <source>Libre</source>
+        <translation>Free</translation>
+    </message>
+    <message>
+        <source>Grand-angle adaptatif</source>
+        <translation>Adaptive Wide Angle</translation>
+    </message>
+</context>
+<context>
+    <name>SaveForWebDialog</name>
+    <message>
+        <source>Enregistrer pour le web (hérité)</source>
+        <translation>Save for Web (Legacy)</translation>
+    </message>
+    <message>
+        <source>Original</source>
+        <translation>Original</translation>
+    </message>
+    <message>
+        <source>Optimisé</source>
+        <translation>Optimized</translation>
+    </message>
+    <message>
+        <source>2 vignettes</source>
+        <translation>2-Up</translation>
+    </message>
+    <message>
+        <source>4 vignettes</source>
+        <translation>4-Up</translation>
+    </message>
+    <message>
+        <source>Ajuster</source>
+        <translation type="unfinished">Fit</translation>
+    </message>
+    <message>
+        <source>100 %</source>
+        <translation type="unfinished">100%</translation>
+    </message>
+    <message>
+        <source>Téléchargement :</source>
+        <translation>Download:</translation>
+    </message>
+    <message>
+        <source>Aperçu dans le navigateur</source>
+        <translation>Preview in Browser</translation>
+    </message>
+    <message>
+        <source>Glisser pour défiler · Ctrl + molette pour zoomer · Double-clic pour ajuster</source>
+        <translation>Drag to scroll · Ctrl + wheel to zoom · Double-click to fit</translation>
+    </message>
+    <message>
+        <source>Enregistrer…</source>
+        <translation type="unfinished">Save…</translation>
+    </message>
+    <message>
+        <source>Annuler</source>
+        <translation type="unfinished">Cancel</translation>
+    </message>
+    <message>
+        <source>Terminé</source>
+        <translation type="unfinished">Done</translation>
+    </message>
+    <message>
+        <source>[Sans nom]</source>
+        <translation>[Unnamed]</translation>
+    </message>
+    <message>
+        <source>GIF 128 avec simulation</source>
+        <translation>GIF 128 Dithered</translation>
+    </message>
+    <message>
+        <source>GIF 128 sans simulation</source>
+        <translation>GIF 128 No Dither</translation>
+    </message>
+    <message>
+        <source>GIF 32 avec simulation</source>
+        <translation>GIF 32 Dithered</translation>
+    </message>
+    <message>
+        <source>GIF 32 sans simulation</source>
+        <translation>GIF 32 No Dither</translation>
+    </message>
+    <message>
+        <source>GIF 64 avec simulation</source>
+        <translation>GIF 64 Dithered</translation>
+    </message>
+    <message>
+        <source>GIF 64 sans simulation</source>
+        <translation>GIF 64 No Dither</translation>
+    </message>
+    <message>
+        <source>GIF restrictif</source>
+        <translation>GIF Restrictive</translation>
+    </message>
+    <message>
+        <source>JPEG élevée</source>
+        <translation>JPEG High</translation>
+    </message>
+    <message>
+        <source>JPEG faible</source>
+        <translation>JPEG Low</translation>
+    </message>
+    <message>
+        <source>JPEG moyenne</source>
+        <translation>JPEG Medium</translation>
+    </message>
+    <message>
+        <source>PNG-24</source>
+        <translation>PNG-24</translation>
+    </message>
+    <message>
+        <source>PNG-8 128 avec simulation</source>
+        <translation>PNG-8 128 Dithered</translation>
+    </message>
+    <message>
+        <source>Paramètre prédéfini :</source>
+        <translation type="unfinished">Preset:</translation>
+    </message>
+    <message>
+        <source>Optimiser selon la taille du fichier…</source>
+        <translation>Optimize to File Size…</translation>
+    </message>
+    <message>
+        <source>Format :</source>
+        <translation type="unfinished">Format:</translation>
+    </message>
+    <message>
+        <source>Perceptive</source>
+        <translation type="unfinished">Perceptual</translation>
+    </message>
+    <message>
+        <source>Sélective</source>
+        <translation type="unfinished">Selective</translation>
+    </message>
+    <message>
+        <source>Adaptative</source>
+        <translation type="unfinished">Adaptive</translation>
+    </message>
+    <message>
+        <source>Restrictive (Web)</source>
+        <translation>Restrictive (Web)</translation>
+    </message>
+    <message>
+        <source>Exacte</source>
+        <translation type="unfinished">Exact</translation>
+    </message>
+    <message>
+        <source>Noir et blanc</source>
+        <translation type="unfinished">Black &amp; White</translation>
+    </message>
+    <message>
+        <source>Niveaux de gris</source>
+        <translation type="unfinished">Grayscale</translation>
+    </message>
+    <message>
+        <source>Table des couleurs :</source>
+        <translation>Color Table:</translation>
+    </message>
+    <message>
+        <source>Couleurs :</source>
+        <translation type="unfinished">Colors:</translation>
+    </message>
+    <message>
+        <source>Sans simulation</source>
+        <translation>No Dither</translation>
+    </message>
+    <message>
+        <source>Diffusion</source>
+        <translation>Diffusion</translation>
+    </message>
+    <message>
+        <source>Motif</source>
+        <translation type="unfinished">Pattern</translation>
+    </message>
+    <message>
+        <source>Bruit</source>
+        <translation type="unfinished">Noise</translation>
+    </message>
+    <message>
+        <source>Simulation :</source>
+        <translation>Dither:</translation>
+    </message>
+    <message>
+        <source>Quantité :</source>
+        <translation type="unfinished">Amount:</translation>
+    </message>
+    <message>
+        <source>Transparence</source>
+        <translation>Transparency</translation>
+    </message>
+    <message>
+        <source>Sans simulation de transparence</source>
+        <translation>No Transparency Dither</translation>
+    </message>
+    <message>
+        <source>Simulation de transparence :</source>
+        <translation>Transparency Dither:</translation>
+    </message>
+    <message>
+        <source>Entrelacé</source>
+        <translation>Interlaced</translation>
+    </message>
+    <message>
+        <source>Accrochage Web :</source>
+        <translation>Web Snap:</translation>
+    </message>
+    <message>
+        <source>Perte :</source>
+        <translation>Lossy:</translation>
+    </message>
+    <message>
+        <source>Qualité :</source>
+        <translation type="unfinished">Quality:</translation>
+    </message>
+    <message>
+        <source>Progressif</source>
+        <translation>Progressive</translation>
+    </message>
+    <message>
+        <source>Incorporer le profil colorimétrique</source>
+        <translation type="unfinished">Embed Color Profile</translation>
+    </message>
+    <message>
+        <source>Sans perte</source>
+        <translation>Lossless</translation>
+    </message>
+    <message>
+        <source>Table des couleurs</source>
+        <translation type="unfinished">Color Table</translation>
+    </message>
+    <message>
+        <source>Passer à la palette Web</source>
+        <translation>Shift/Unshift Selected Colors to Web Palette</translation>
+    </message>
+    <message>
+        <source>Verrouiller les couleurs</source>
+        <translation>Lock Selected Colors</translation>
+    </message>
+    <message>
+        <source>Rendre les couleurs transparentes</source>
+        <translation>Map Selected Colors to Transparent</translation>
+    </message>
+    <message>
+        <source>Supprimer la couleur</source>
+        <translation>Delete Selected Colors</translation>
+    </message>
+    <message>
+        <source>Menu de la table des couleurs</source>
+        <translation>Color Table Menu</translation>
+    </message>
+    <message>
+        <source>Sélectionner toutes les couleurs</source>
+        <translation>Select All Colors</translation>
+    </message>
+    <message>
+        <source>Annuler le décalage de toutes les couleurs</source>
+        <translation>Unshift All Colors</translation>
+    </message>
+    <message>
+        <source>Ordre : non trié</source>
+        <translation>Unsorted</translation>
+    </message>
+    <message>
+        <source>Ordre : teinte</source>
+        <translation>Sort by Hue</translation>
+    </message>
+    <message>
+        <source>Ordre : luminance</source>
+        <translation>Sort by Luminance</translation>
+    </message>
+    <message>
+        <source>Ordre : popularité</source>
+        <translation>Sort by Popularity</translation>
+    </message>
+    <message>
+        <source>Choisir la couleur du cache</source>
+        <translation>Choose Matte Color</translation>
+    </message>
+    <message>
+        <source>Cache :</source>
+        <translation type="unfinished">Matte:</translation>
+    </message>
+    <message>
+        <source>Convertir en sRVB</source>
+        <translation type="unfinished">Convert to sRGB</translation>
+    </message>
+    <message>
+        <source>Sans</source>
+        <translation type="unfinished">None</translation>
+    </message>
+    <message>
+        <source>Copyright</source>
+        <translation>Copyright</translation>
+    </message>
+    <message>
+        <source>Copyright et coordonnées</source>
+        <translation type="unfinished">Copyright and Contact Info</translation>
+    </message>
+    <message>
+        <source>Toutes</source>
+        <translation>All</translation>
+    </message>
+    <message>
+        <source>Métadonnées :</source>
+        <translation>Metadata:</translation>
+    </message>
+    <message>
+        <source>Toutes les tranches</source>
+        <translation>All Slices</translation>
+    </message>
+    <message>
+        <source>Toutes les tranches utilisateur</source>
+        <translation>All User Slices</translation>
+    </message>
+    <message>
+        <source>Tranches sélectionnées</source>
+        <translation>Selected Slices</translation>
+    </message>
+    <message>
+        <source>Tranches :</source>
+        <translation>Slices:</translation>
+    </message>
+    <message>
+        <source>Enregistrer le HTML et les images</source>
+        <translation>HTML and Images</translation>
+    </message>
+    <message>
+        <source>Taille de l&apos;image</source>
+        <translation type="unfinished">Image Size</translation>
+    </message>
+    <message>
+        <source> px</source>
+        <translation type="unfinished"> px</translation>
+    </message>
+    <message>
+        <source>Conserver les proportions</source>
+        <translation>Constrain Proportions</translation>
+    </message>
+    <message>
+        <source>Au plus proche</source>
+        <translation type="unfinished">Nearest Neighbor</translation>
+    </message>
+    <message>
+        <source>Bilinéaire</source>
+        <translation type="unfinished">Bilinear</translation>
+    </message>
+    <message>
+        <source>Bicubique</source>
+        <translation type="unfinished">Bicubic</translation>
+    </message>
+    <message>
+        <source>Bicubique plus lisse</source>
+        <translation type="unfinished">Bicubic Smoother</translation>
+    </message>
+    <message>
+        <source>Bicubique plus net</source>
+        <translation type="unfinished">Bicubic Sharper</translation>
+    </message>
+    <message>
+        <source>L :</source>
+        <translation type="unfinished">W:</translation>
+    </message>
+    <message>
+        <source>H :</source>
+        <translation type="unfinished">H:</translation>
+    </message>
+    <message>
+        <source>Pourcentage :</source>
+        <translation type="unfinished">Percentile:</translation>
+    </message>
+    <message>
+        <source>%1  ·  %2 × %3 px</source>
+        <translation>%1  ·  %2 × %3 px</translation>
+    </message>
+    <message>
+        <source>Échec de l&apos;encodage</source>
+        <translation>Encoding failed</translation>
+    </message>
+    <message>
+        <source>%1  %2</source>
+        <translation>%1  %2</translation>
+    </message>
+    <message>
+        <source>  ·  Aperçu réduit</source>
+        <translation>  ·  Reduced preview</translation>
+    </message>
+    <message>
+        <source>%1 s à %2</source>
+        <translation>%1 sec @ %2</translation>
+    </message>
+    <message>
+        <source>« %1 » n&apos;a pas pu être écrit.</source>
+        <translation>&quot;%1&quot; could not be written.</translation>
+    </message>
+    <message>
+        <source>Aucune tranche n&apos;est sélectionnée.</source>
+        <translation>No slices are selected.</translation>
+    </message>
+    <message>
+        <source>« spacer.gif » n&apos;a pas pu être écrit.</source>
+        <translation>&quot;spacer.gif&quot; could not be written.</translation>
+    </message>
+    <message>
+        <source>HTML et images (*.html)</source>
+        <translation>HTML and Images (*.html)</translation>
+    </message>
+    <message>
+        <source>%1 (*.%2)</source>
+        <translation>%1 (*.%2)</translation>
+    </message>
+    <message>
+        <source>Enregistrer une version optimisée</source>
+        <translation>Save Optimized As</translation>
     </message>
 </context>
 <context>
     <name>SaveFormats</name>
     <message>
         <source>Photoshop (*.psd)</source>
-        <translation type="unfinished"></translation>
+        <translation>Photoshop (*.psd)</translation>
     </message>
     <message>
         <source>Format de document volumineux (*.psb)</source>
-        <translation type="unfinished"></translation>
+        <translation>Large Document Format (*.psb)</translation>
+    </message>
+</context>
+<context>
+    <name>SaveOptions</name>
+    <message>
+        <source>Faible</source>
+        <translation>Low</translation>
+    </message>
+    <message>
+        <source>Moyenne</source>
+        <translation>Medium</translation>
+    </message>
+    <message>
+        <source>Élevée</source>
+        <translation>High</translation>
+    </message>
+    <message>
+        <source>Maximum</source>
+        <translation type="unfinished">Maximum</translation>
+    </message>
+</context>
+<context>
+    <name>ScriptEventsDialog</name>
+    <message>
+        <source>Gestionnaire d&apos;événements de script</source>
+        <translation>Script Events Manager</translation>
+    </message>
+    <message>
+        <source>Activer les événements pour exécuter les scripts/actions :</source>
+        <translation>Enable Events to Run Scripts/Actions:</translation>
+    </message>
+    <message>
+        <source>Événement d&apos;Imagine :</source>
+        <translation>Imagine Event:</translation>
+    </message>
+    <message>
+        <source>Script :</source>
+        <translation>Script:</translation>
+    </message>
+    <message>
+        <source>Parcourir…</source>
+        <translation type="unfinished">Browse…</translation>
+    </message>
+    <message>
+        <source>Action :</source>
+        <translation type="unfinished">Action:</translation>
+    </message>
+    <message>
+        <source>Terminé</source>
+        <translation type="unfinished">Done</translation>
+    </message>
+    <message>
+        <source>Supprimer</source>
+        <translation>Delete</translation>
+    </message>
+    <message>
+        <source>Tout supprimer</source>
+        <translation>Remove All</translation>
+    </message>
+    <message>
+        <source>Ajouter</source>
+        <translation>Add</translation>
+    </message>
+    <message>
+        <source>Les scripts sont des fichiers JSON ou des listes de commandes, comme pour Fichier › Scripts › Parcourir…</source>
+        <translation>Scripts are JSON files or command lists, as for File › Scripts › Browse…</translation>
+    </message>
+    <message>
+        <source>Charger</source>
+        <translation type="unfinished">Load</translation>
+    </message>
+    <message>
+        <source>Fichiers de script (*.json *.txt)</source>
+        <translation>Script Files (*.json *.txt)</translation>
+    </message>
+    <message>
+        <source>%1 : %2</source>
+        <translation>%1: %2</translation>
+    </message>
+    <message>
+        <source>%1 (%2)</source>
+        <translation>%1 (%2)</translation>
     </message>
 </context>
 <context>
@@ -18920,6 +20677,18 @@ Do you want to continue?</translation>
         <translation>Delete All Notes</translation>
     </message>
     <message>
+        <source>Importer des annotations</source>
+        <translation>Import Annotations</translation>
+    </message>
+    <message>
+        <source>Image %1</source>
+        <translation>Frame %1</translation>
+    </message>
+    <message>
+        <source>Images vidéo dans des calques</source>
+        <translation>Video Frames to Layers</translation>
+    </message>
+    <message>
         <source>Calque %1</source>
         <translation>Layer %1</translation>
     </message>
@@ -19292,6 +21061,26 @@ Do you want to continue?</translation>
         <translation>Paste</translation>
     </message>
     <message>
+        <source>La cible ne peut pas être remplie.</source>
+        <translation>The target cannot be filled.</translation>
+    </message>
+    <message>
+        <source>La source de la Forme d&apos;historique a été supprimée : choisissez une nouvelle source dans le panneau Historique.</source>
+        <translation>The History Brush source has been deleted: choose a new source in the History panel.</translation>
+    </message>
+    <message>
+        <source>La taille de la zone de travail (%1 × %2) ne correspond pas à celle de la source de la Forme d&apos;historique (%3 × %4) : choisissez une source de cette taille dans le panneau Historique.</source>
+        <translation>The canvas size (%1 × %2) does not match that of the History Brush source (%3 × %4): choose a source of this size in the History panel.</translation>
+    </message>
+    <message>
+        <source>Remplir avec l&apos;historique demande une source dans le mode colorimétrique et la profondeur du document : choisissez-en une dans le panneau Historique.</source>
+        <translation>Filling with History requires a source in the document&apos;s color mode and bit depth: choose one in the History panel.</translation>
+    </message>
+    <message>
+        <source>La cible n&apos;existait pas (pixels, masque ou couche) dans cet état d&apos;historique.</source>
+        <translation>The target (pixels, mask or channel) did not exist in this history state.</translation>
+    </message>
+    <message>
         <source> Tracé de forme</source>
         <translation> Shape Path</translation>
     </message>
@@ -19318,6 +21107,14 @@ Do you want to continue?</translation>
     <message>
         <source>Renommer le tracé</source>
         <translation>Rename Path</translation>
+    </message>
+    <message>
+        <source>Tracé de détourage</source>
+        <translation>Clipping Path</translation>
+    </message>
+    <message>
+        <source>Effacer le tracé de détourage</source>
+        <translation>Clear Clipping Path</translation>
     </message>
     <message>
         <source> copie</source>
@@ -19366,6 +21163,18 @@ Do you want to continue?</translation>
     <message>
         <source>Dégradé</source>
         <translation>Gradient</translation>
+    </message>
+    <message>
+        <source>Définir le remplissage du calque de forme</source>
+        <translation>Set Shape Layer Fill</translation>
+    </message>
+    <message>
+        <source>Modifier le dégradé prédéfini</source>
+        <translation type="unfinished">Change Gradient Preset</translation>
+    </message>
+    <message>
+        <source>Incrustation en dégradé</source>
+        <translation type="unfinished">Gradient Overlay</translation>
     </message>
     <message>
         <source>Le remplissage d&apos;après le contenu demande un calque de pixels actif</source>
@@ -19456,6 +21265,34 @@ Do you want to continue?</translation>
         <translation>Remove Tool Edits</translation>
     </message>
     <message>
+        <source>La sélection est vide.</source>
+        <translation>The selection is empty.</translation>
+    </message>
+    <message>
+        <source>La sélection est trop grande pour être déplacée.</source>
+        <translation>The selection is too large to be moved.</translation>
+    </message>
+    <message>
+        <source>La sélection transformée est trop grande pour être déplacée.</source>
+        <translation>The transformed selection is too large to be moved.</translation>
+    </message>
+    <message>
+        <source>L&apos;échelle doit être comprise entre 1 et 10 000 %.</source>
+        <translation>The scale must be between 1 and 10,000%.</translation>
+    </message>
+    <message>
+        <source>La rotation doit être comprise entre −36 000 et 36 000 degrés.</source>
+        <translation>The rotation must be between −36,000 and 36,000 degrees.</translation>
+    </message>
+    <message>
+        <source>Faites glisser la sélection là où le contenu doit aller.</source>
+        <translation>Drag the selection to where the content should go.</translation>
+    </message>
+    <message>
+        <source>Aucun pixel sélectionné ne tombe sur l&apos;image.</source>
+        <translation>No selected pixels fall on the image.</translation>
+    </message>
+    <message>
         <source>Déplacement basé sur le contenu</source>
         <translation>Content-Aware Move</translation>
     </message>
@@ -19470,6 +21307,10 @@ Do you want to continue?</translation>
     <message>
         <source>Redresser le calque</source>
         <translation>Straighten Layer</translation>
+    </message>
+    <message>
+        <source>Transformer le tracé</source>
+        <translation>Transform Path</translation>
     </message>
     <message>
         <source>Transformer la sélection</source>
@@ -19536,6 +21377,10 @@ Do you want to continue?</translation>
         <translation>New Channel</translation>
     </message>
     <message>
+        <source>Ordre des couches</source>
+        <translation>Channel Order</translation>
+    </message>
+    <message>
         <source>Dupliquer la couche</source>
         <translation>Duplicate Channel</translation>
     </message>
@@ -19585,7 +21430,7 @@ Do you want to continue?</translation>
     </message>
     <message>
         <source>Réinitialiser le masque de fusion</source>
-        <translation type="unfinished"></translation>
+        <translation>Reset Layer Mask</translation>
     </message>
     <message>
         <source>Modifier le masque vectoriel</source>
@@ -19645,7 +21490,7 @@ Do you want to continue?</translation>
     </message>
     <message>
         <source>Remplissage uni d&apos;arrière-plan</source>
-        <translation type="unfinished"></translation>
+        <translation>Background Solid Fill</translation>
     </message>
     <message>
         <source>Annuler le masque d&apos;écrêtage</source>
@@ -19704,6 +21549,14 @@ Do you want to continue?</translation>
         <translation>New %1 Layer</translation>
     </message>
     <message>
+        <source>Instantané %1</source>
+        <translation>Snapshot %1</translation>
+    </message>
+    <message>
+        <source>Calques fusionnés</source>
+        <translation>Merged Layers</translation>
+    </message>
+    <message>
         <source>Barre d&apos;échelle</source>
         <translation>Scale Bar</translation>
     </message>
@@ -19757,47 +21610,47 @@ Do you want to continue?</translation>
     </message>
     <message>
         <source>Définir le contour du cadre</source>
-        <translation type="unfinished"></translation>
+        <translation>Set Frame Stroke</translation>
     </message>
     <message>
         <source>Mettre à l&apos;échelle les tracés</source>
-        <translation type="unfinished"></translation>
+        <translation>Scale Paths</translation>
     </message>
     <message>
         <source>Modifier la forme</source>
-        <translation type="unfinished"></translation>
+        <translation>Edit Shape</translation>
     </message>
     <message>
         <source>Modifier le triangle arrondi</source>
-        <translation type="unfinished"></translation>
+        <translation>Edit Rounded Triangle</translation>
     </message>
     <message>
         <source>Modifier le polygone arrondi</source>
-        <translation type="unfinished"></translation>
+        <translation>Edit Rounded Polygon</translation>
     </message>
     <message>
         <source>Modifier les côtés du polygone</source>
-        <translation type="unfinished"></translation>
+        <translation>Edit Polygon Sides</translation>
     </message>
     <message>
         <source>Modifier la pointe de départ</source>
-        <translation type="unfinished"></translation>
+        <translation>Edit Start Arrowhead</translation>
     </message>
     <message>
         <source>Modifier la pointe d&apos;arrivée</source>
-        <translation type="unfinished"></translation>
+        <translation>Edit End Arrowhead</translation>
     </message>
     <message>
         <source>Modifier la largeur des pointes</source>
-        <translation type="unfinished"></translation>
+        <translation>Edit Arrowhead Width</translation>
     </message>
     <message>
         <source>Modifier la longueur des pointes</source>
-        <translation type="unfinished"></translation>
+        <translation>Edit Arrowhead Length</translation>
     </message>
     <message>
         <source>Modifier la concavité des pointes</source>
-        <translation type="unfinished"></translation>
+        <translation>Edit Arrowhead Concavity</translation>
     </message>
     <message>
         <source>Egaliser</source>
@@ -19868,7 +21721,7 @@ Do you want to continue?</translation>
     <name>SetRow</name>
     <message>
         <source> (modifié)</source>
-        <translation type="unfinished"></translation>
+        <translation> (modified)</translation>
     </message>
     <message>
         <source> copie</source>
@@ -19876,11 +21729,11 @@ Do you want to continue?</translation>
     </message>
     <message>
         <source>Enregistrer</source>
-        <translation type="unfinished"></translation>
+        <translation>Save</translation>
     </message>
     <message>
         <source>Choisir un autre ensemble fera perdre tous les raccourcis non enregistrés. Enregistrer les modifications avant de changer d&apos;ensemble ?</source>
-        <translation type="unfinished"></translation>
+        <translation>Choosing another set will discard all unsaved shortcuts. Save changes before switching sets?</translation>
     </message>
     <message>
         <source>Oui</source>
@@ -19900,7 +21753,7 @@ Do you want to continue?</translation>
     </message>
     <message>
         <source>Voulez-vous vraiment placer %1 dans la corbeille ?</source>
-        <translation type="unfinished"></translation>
+        <translation>Are you sure you want to move %1 to the Trash?</translation>
     </message>
 </context>
 <context>
@@ -19962,43 +21815,43 @@ Do you want to continue?</translation>
     </message>
     <message>
         <source>Personnalisation des menus (*.mnu)</source>
-        <translation type="unfinished"></translation>
+        <translation>Menu Customization (*.mnu)</translation>
     </message>
     <message>
         <source>Enregistrer toutes les modifications dans l&apos;ensemble de menus actuel</source>
-        <translation type="unfinished"></translation>
+        <translation>Save all changes to the current set of menus</translation>
     </message>
     <message>
         <source>Créer un ensemble d&apos;après l&apos;ensemble de menus actuel</source>
-        <translation type="unfinished"></translation>
+        <translation>Create a new set based on the current set of menus</translation>
     </message>
     <message>
         <source>Supprimer l&apos;ensemble de menus actuel</source>
-        <translation type="unfinished"></translation>
+        <translation>Delete the current set of menus</translation>
     </message>
     <message>
         <source>L&apos;ensemble de menus n&apos;a pas été enregistré : un ensemble nommé %1 existe déjà.</source>
-        <translation type="unfinished"></translation>
+        <translation>The menu set was not saved: a set named %1 already exists.</translation>
     </message>
     <message>
         <source>Raccourcis clavier (*.kys)</source>
-        <translation type="unfinished"></translation>
+        <translation>Keyboard Shortcuts (*.kys)</translation>
     </message>
     <message>
         <source>Enregistrer toutes les modifications dans l&apos;ensemble de raccourcis actuel</source>
-        <translation type="unfinished"></translation>
+        <translation>Save all changes to the current set of shortcuts</translation>
     </message>
     <message>
         <source>Créer un ensemble d&apos;après l&apos;ensemble de raccourcis actuel</source>
-        <translation type="unfinished"></translation>
+        <translation>Create a new set based on the current set of shortcuts</translation>
     </message>
     <message>
         <source>Supprimer l&apos;ensemble de raccourcis actuel</source>
-        <translation type="unfinished"></translation>
+        <translation>Delete the current set of shortcuts</translation>
     </message>
     <message>
         <source>L&apos;ensemble de raccourcis n&apos;a pas été enregistré : un ensemble nommé %1 existe déjà.</source>
-        <translation type="unfinished"></translation>
+        <translation>The shortcut set was not saved: a set named %1 already exists.</translation>
     </message>
     <message>
         <source>Commande</source>
@@ -20179,15 +22032,15 @@ Do you want to continue?</translation>
     </message>
     <message>
         <source>Impossible de lire le fichier.</source>
-        <translation type="unfinished"></translation>
+        <translation>Could not read the file.</translation>
     </message>
     <message>
         <source>Aucun style à enregistrer.</source>
-        <translation type="unfinished"></translation>
+        <translation>No styles to save.</translation>
     </message>
     <message>
         <source>Impossible d&apos;écrire le fichier.</source>
-        <translation type="unfinished"></translation>
+        <translation>Could not write the file.</translation>
     </message>
     <message>
         <source>Style %1</source>
@@ -20214,15 +22067,15 @@ Do you want to continue?</translation>
     </message>
     <message>
         <source>Vue en grille</source>
-        <translation type="unfinished"></translation>
+        <translation>Grid View</translation>
     </message>
     <message>
         <source>Vue en liste</source>
-        <translation type="unfinished"></translation>
+        <translation>List View</translation>
     </message>
     <message>
         <source>Nouveau groupe…</source>
-        <translation type="unfinished"></translation>
+        <translation>New Group…</translation>
     </message>
     <message>
         <source>Charger…</source>
@@ -20230,19 +22083,19 @@ Do you want to continue?</translation>
     </message>
     <message>
         <source>Charger des styles</source>
-        <translation type="unfinished"></translation>
+        <translation>Load Styles</translation>
     </message>
     <message>
         <source>Bibliothèque de styles (*.asl)</source>
-        <translation type="unfinished"></translation>
+        <translation>Style Library (*.asl)</translation>
     </message>
     <message>
         <source>%1 n&apos;est pas une bibliothèque de styles (.asl) : %2</source>
-        <translation type="unfinished"></translation>
+        <translation>%1 is not a style library (.asl): %2</translation>
     </message>
     <message>
         <source>Styles chargés avec des changements : %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Styles loaded with changes: %1</translation>
     </message>
     <message>
         <source>Enregistrer…</source>
@@ -20254,17 +22107,17 @@ Do you want to continue?</translation>
     </message>
     <message>
         <source>Enregistrer les styles</source>
-        <translation type="unfinished"></translation>
+        <translation>Save Styles</translation>
     </message>
     <message>
         <source>Les styles n&apos;ont pas pu être enregistrés : %1</source>
-        <translation type="unfinished"></translation>
+        <translation>The styles could not be saved: %1</translation>
     </message>
     <message numerus="yes">
         <source>%n style(s) enregistré(s) dans %1</source>
-        <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+        <translation>
+            <numerusform>%n style saved in %1</numerusform>
+            <numerusform>%n styles saved in %1</numerusform>
         </translation>
     </message>
 </context>
@@ -20272,7 +22125,7 @@ Do you want to continue?</translation>
     <name>SwatchStore</name>
     <message>
         <source>Nuances</source>
-        <translation type="unfinished"></translation>
+        <translation>Swatches</translation>
     </message>
     <message>
         <source>Nuancier %1</source>
@@ -20284,22 +22137,22 @@ Do you want to continue?</translation>
     </message>
     <message>
         <source>Impossible de lire le fichier.</source>
-        <translation type="unfinished"></translation>
+        <translation>Could not read the file.</translation>
     </message>
     <message>
         <source>Impossible d&apos;écrire le fichier.</source>
-        <translation type="unfinished"></translation>
+        <translation>Could not write the file.</translation>
     </message>
 </context>
 <context>
     <name>SwatchesPanel</name>
     <message>
         <source>Créer un groupe</source>
-        <translation type="unfinished"></translation>
+        <translation>Create new group</translation>
     </message>
     <message>
         <source>Créer une nuance</source>
-        <translation type="unfinished"></translation>
+        <translation>Create new swatch</translation>
     </message>
     <message>
         <source>Supprimer</source>
@@ -20307,7 +22160,7 @@ Do you want to continue?</translation>
     </message>
     <message>
         <source>Nom du groupe</source>
-        <translation type="unfinished"></translation>
+        <translation>Group Name</translation>
     </message>
     <message>
         <source>Nom du nuancier</source>
@@ -20319,75 +22172,75 @@ Do you want to continue?</translation>
     </message>
     <message>
         <source>Remplacer les nuances</source>
-        <translation type="unfinished"></translation>
+        <translation>Replace Swatches</translation>
     </message>
     <message>
         <source>Importer des nuances</source>
-        <translation type="unfinished"></translation>
+        <translation>Import Swatches</translation>
     </message>
     <message>
         <source>Nuances (*.aco *.act *.ase *.gpl)</source>
-        <translation type="unfinished"></translation>
+        <translation>Swatches (*.aco *.act *.ase *.gpl)</translation>
     </message>
     <message>
         <source>Les nuances n&apos;ont pas pu être importées : %1</source>
-        <translation type="unfinished"></translation>
+        <translation>The swatches could not be imported: %1</translation>
     </message>
     <message>
         <source>Nuances importées avec des changements : %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Swatches imported with changes: %1</translation>
     </message>
     <message>
         <source>Exporter les nuances</source>
-        <translation type="unfinished"></translation>
+        <translation>Export Swatches</translation>
     </message>
     <message>
         <source>Nuances</source>
-        <translation type="unfinished"></translation>
+        <translation>Swatches</translation>
     </message>
     <message>
         <source>Nuances (*.%1)</source>
-        <translation type="unfinished"></translation>
+        <translation>Swatches (*.%1)</translation>
     </message>
     <message>
         <source>Les nuances n&apos;ont pas pu être exportées : %1</source>
-        <translation type="unfinished"></translation>
+        <translation>The swatches could not be exported: %1</translation>
     </message>
     <message>
         <source>Nuances exportées avec des changements : %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Swatches exported with changes: %1</translation>
     </message>
     <message>
         <source>Nouvelle nuance…</source>
-        <translation type="unfinished"></translation>
+        <translation>New Swatch…</translation>
     </message>
     <message>
         <source>Nouveau groupe de nuances…</source>
-        <translation type="unfinished"></translation>
+        <translation>New Swatch Group…</translation>
     </message>
     <message>
         <source>Importer des nuances…</source>
-        <translation type="unfinished"></translation>
+        <translation>Import Swatches…</translation>
     </message>
     <message>
         <source>Remplacer les nuances…</source>
-        <translation type="unfinished"></translation>
+        <translation>Replace Swatches…</translation>
     </message>
     <message>
         <source>Exporter les nuances…</source>
-        <translation type="unfinished"></translation>
+        <translation>Export Swatches…</translation>
     </message>
     <message>
         <source>Exporter les nuances au format ACT…</source>
-        <translation type="unfinished"></translation>
+        <translation>Export Swatches as ACT…</translation>
     </message>
     <message>
         <source>Exporter les nuances pour l&apos;échange…</source>
-        <translation type="unfinished"></translation>
+        <translation>Export Swatches for Exchange…</translation>
     </message>
     <message>
         <source>Réinitialiser les nuances</source>
-        <translation type="unfinished"></translation>
+        <translation>Reset Swatches</translation>
     </message>
 </context>
 <context>
@@ -20614,11 +22467,11 @@ Do you want to continue?</translation>
     </message>
     <message>
         <source>Dupliquer le style</source>
-        <translation type="unfinished"></translation>
+        <translation>Duplicate Style</translation>
     </message>
     <message>
         <source>Redéfinir le style</source>
-        <translation type="unfinished"></translation>
+        <translation>Redefine Style</translation>
     </message>
     <message>
         <source>Nouveau style</source>
@@ -20630,11 +22483,11 @@ Do you want to continue?</translation>
     </message>
     <message>
         <source>Options de style…</source>
-        <translation type="unfinished"></translation>
+        <translation>Style Options…</translation>
     </message>
     <message>
         <source>Sélectionner tous les styles inutilisés</source>
-        <translation type="unfinished"></translation>
+        <translation>Select All Unused Styles</translation>
     </message>
 </context>
 <context>
@@ -21181,287 +23034,287 @@ Do you want to continue?</translation>
     </message>
     <message>
         <source>Déplace les calques et les pixels sélectionnés.</source>
-        <translation type="unfinished"></translation>
+        <translation>Moves layers and selected pixels.</translation>
     </message>
     <message>
         <source>Ajoute, déplace et redimensionne les plans de travail.</source>
-        <translation type="unfinished"></translation>
+        <translation>Adds, moves and resizes artboards.</translation>
     </message>
     <message>
         <source>Sélectionne un rectangle ; Maj pour un carré.</source>
-        <translation type="unfinished"></translation>
+        <translation>Selects a rectangle; Shift for a square.</translation>
     </message>
     <message>
         <source>Sélectionne une ellipse ; Maj pour un cercle.</source>
-        <translation type="unfinished"></translation>
+        <translation>Selects an ellipse; Shift for a circle.</translation>
     </message>
     <message>
         <source>Sélectionne une rangée de pixels sur toute la largeur de l&apos;image.</source>
-        <translation type="unfinished"></translation>
+        <translation>Selects a row of pixels across the full width of the image.</translation>
     </message>
     <message>
         <source>Sélectionne une colonne de pixels sur toute la hauteur de l&apos;image.</source>
-        <translation type="unfinished"></translation>
+        <translation>Selects a column of pixels down the full height of the image.</translation>
     </message>
     <message>
         <source>Sélectionne une forme tracée à main levée.</source>
-        <translation type="unfinished"></translation>
+        <translation>Selects a freehand shape.</translation>
     </message>
     <message>
         <source>Sélectionne une forme à bords droits, un clic par sommet.</source>
-        <translation type="unfinished"></translation>
+        <translation>Selects a straight-edged shape, one click per corner.</translation>
     </message>
     <message>
         <source>Sélectionne en suivant les contours que longe le pointeur.</source>
-        <translation type="unfinished"></translation>
+        <translation>Selects by snapping to the edges the pointer follows.</translation>
     </message>
     <message>
         <source>Ajoute ou retire de la sélection au pinceau.</source>
-        <translation type="unfinished"></translation>
+        <translation>Adds to or removes from the selection by painting.</translation>
     </message>
     <message>
         <source>Sélectionne l&apos;objet contenu dans le cadre ou le lasso tracé.</source>
-        <translation type="unfinished"></translation>
+        <translation>Selects the object inside the drawn rectangle or lasso.</translation>
     </message>
     <message>
         <source>Étend la sélection aux zones semblables à mesure que vous peignez.</source>
-        <translation type="unfinished"></translation>
+        <translation>Extends the selection to similar areas as you paint.</translation>
     </message>
     <message>
         <source>Sélectionne d&apos;un clic les pixels de couleur semblable.</source>
-        <translation type="unfinished"></translation>
+        <translation>Selects similarly colored pixels with one click.</translation>
     </message>
     <message>
         <source>Recadre ou agrandit la zone de travail, et peut la redresser.</source>
-        <translation type="unfinished"></translation>
+        <translation>Crops or extends the canvas, and can straighten it.</translation>
     </message>
     <message>
         <source>Recadre une zone à quatre coins et redresse sa perspective.</source>
-        <translation type="unfinished"></translation>
+        <translation>Crops a four-cornered area and corrects its perspective.</translation>
     </message>
     <message>
         <source>Découpe l&apos;image en tranches pour l&apos;exportation.</source>
-        <translation type="unfinished"></translation>
+        <translation>Divides the image into slices for export.</translation>
     </message>
     <message>
         <source>Choisit, déplace et redimensionne les tranches.</source>
-        <translation type="unfinished"></translation>
+        <translation>Selects, moves and resizes slices.</translation>
     </message>
     <message>
         <source>Trace un cadre qui contient et masque une image.</source>
-        <translation type="unfinished"></translation>
+        <translation>Draws a frame that holds and masks an image.</translation>
     </message>
     <message>
         <source>Prend une couleur de l&apos;image comme couleur de premier plan.</source>
-        <translation type="unfinished"></translation>
+        <translation>Samples a color from the image as the foreground color.</translation>
     </message>
     <message>
         <source>Pose des points dont le panneau Informations montre les valeurs.</source>
-        <translation type="unfinished"></translation>
+        <translation>Places points whose values are shown in the Info panel.</translation>
     </message>
     <message>
         <source>Mesure les distances et les angles dans l&apos;image.</source>
-        <translation type="unfinished"></translation>
+        <translation>Measures distances and angles in the image.</translation>
     </message>
     <message>
         <source>Épingle une note de texte sur l&apos;image.</source>
-        <translation type="unfinished"></translation>
+        <translation>Pins a text note to the image.</translation>
     </message>
     <message>
         <source>Numérote les éléments sur lesquels vous cliquez, pour les compter.</source>
-        <translation type="unfinished"></translation>
+        <translation>Numbers the items you click on, to count them.</translation>
     </message>
     <message>
         <source>Efface les taches et les défauts à partir de la zone qui les entoure.</source>
-        <translation type="unfinished"></translation>
+        <translation>Removes spots and blemishes using the surrounding area.</translation>
     </message>
     <message>
         <source>Peint sur un objet pour le retirer et reconstituer ce qu&apos;il cachait.</source>
-        <translation type="unfinished"></translation>
+        <translation>Paints over an object to remove it and rebuild what it hid.</translation>
     </message>
     <message>
         <source>Répare une zone avec les pixels d&apos;un point source choisi.</source>
-        <translation type="unfinished"></translation>
+        <translation>Repairs an area with pixels from a chosen source point.</translation>
     </message>
     <message>
         <source>Remplace une zone sélectionnée par les pixels d&apos;une autre zone.</source>
-        <translation type="unfinished"></translation>
+        <translation>Replaces a selected area with pixels from another area.</translation>
     </message>
     <message>
         <source>Déplace une sélection et remplit le trou qu&apos;elle laisse.</source>
-        <translation type="unfinished"></translation>
+        <translation>Moves a selection and fills the hole it leaves.</translation>
     </message>
     <message>
         <source>Supprime d&apos;un clic les yeux rouges des photos au flash.</source>
-        <translation type="unfinished"></translation>
+        <translation>Removes red eye from flash photos with one click.</translation>
     </message>
     <message>
         <source>Peint dans la couleur de premier plan avec la forme en cours.</source>
-        <translation type="unfinished"></translation>
+        <translation>Paints in the foreground color with the current brush.</translation>
     </message>
     <message>
         <source>Peint des traits à bords nets, sans lissage.</source>
-        <translation type="unfinished"></translation>
+        <translation>Paints hard-edged strokes, without anti-aliasing.</translation>
     </message>
     <message>
         <source>Peint une nouvelle couleur sur les couleurs sous la forme.</source>
-        <translation type="unfinished"></translation>
+        <translation>Paints a new color over the colors under the brush.</translation>
     </message>
     <message>
         <source>Peint avec une couleur humide qui se mêle à l&apos;image.</source>
-        <translation type="unfinished"></translation>
+        <translation>Paints with wet color that blends with the image.</translation>
     </message>
     <message>
         <source>Peint un réglage sur une partie de l&apos;image.</source>
-        <translation type="unfinished"></translation>
+        <translation>Paints an adjustment onto part of the image.</translation>
     </message>
     <message>
         <source>Peint une copie de l&apos;image prise à un point source choisi.</source>
-        <translation type="unfinished"></translation>
+        <translation>Paints a copy of the image taken from a chosen source point.</translation>
     </message>
     <message>
         <source>Peint avec un motif.</source>
-        <translation type="unfinished"></translation>
+        <translation>Paints with a pattern.</translation>
     </message>
     <message>
         <source>Repeint un état antérieur de l&apos;image.</source>
-        <translation type="unfinished"></translation>
+        <translation>Paints back an earlier state of the image.</translation>
     </message>
     <message>
         <source>Repeint un état antérieur avec des touches stylisées.</source>
-        <translation type="unfinished"></translation>
+        <translation>Paints back an earlier state with stylized strokes.</translation>
     </message>
     <message>
         <source>Efface les pixels vers la transparence ou la couleur d&apos;arrière-plan.</source>
-        <translation type="unfinished"></translation>
+        <translation>Erases pixels to transparency or to the background color.</translation>
     </message>
     <message>
         <source>Efface la couleur sous le centre de la forme et garde les contours.</source>
-        <translation type="unfinished"></translation>
+        <translation>Erases the color under the brush center and keeps the edges.</translation>
     </message>
     <message>
         <source>Efface d&apos;un clic les pixels de couleur semblable.</source>
-        <translation type="unfinished"></translation>
+        <translation>Erases similarly colored pixels with one click.</translation>
     </message>
     <message>
         <source>Remplit d&apos;un passage entre des couleurs le long d&apos;une ligne tracée.</source>
-        <translation type="unfinished"></translation>
+        <translation>Fills with a blend between colors along a drawn line.</translation>
     </message>
     <message>
         <source>Remplit de la couleur de premier plan les pixels de couleur semblable.</source>
-        <translation type="unfinished"></translation>
+        <translation>Fills similarly colored pixels with the foreground color.</translation>
     </message>
     <message>
         <source>Adoucit la zone sur laquelle vous peignez.</source>
-        <translation type="unfinished"></translation>
+        <translation>Softens the area you paint over.</translation>
     </message>
     <message>
         <source>Accentue la netteté de la zone sur laquelle vous peignez.</source>
-        <translation type="unfinished"></translation>
+        <translation>Sharpens the area you paint over.</translation>
     </message>
     <message>
         <source>Étale la couleur comme un doigt dans la peinture fraîche.</source>
-        <translation type="unfinished"></translation>
+        <translation>Smears color like a finger in wet paint.</translation>
     </message>
     <message>
         <source>Éclaircit la zone sur laquelle vous peignez.</source>
-        <translation type="unfinished"></translation>
+        <translation>Lightens the area you paint over.</translation>
     </message>
     <message>
         <source>Assombrit la zone sur laquelle vous peignez.</source>
-        <translation type="unfinished"></translation>
+        <translation>Darkens the area you paint over.</translation>
     </message>
     <message>
         <source>Augmente ou diminue la saturation là où vous peignez.</source>
-        <translation type="unfinished"></translation>
+        <translation>Increases or decreases saturation where you paint.</translation>
     </message>
     <message>
         <source>Trace des tracés et des formes à partir de points d&apos;ancrage et de courbes.</source>
-        <translation type="unfinished"></translation>
+        <translation>Draws paths and shapes from anchor points and curves.</translation>
     </message>
     <message>
         <source>Trace un tracé qui suit le pointeur.</source>
-        <translation type="unfinished"></translation>
+        <translation>Draws a path that follows the pointer.</translation>
     </message>
     <message>
         <source>Trace des tracés lisses à partir des points cliqués.</source>
-        <translation type="unfinished"></translation>
+        <translation>Draws smooth paths through the points you click.</translation>
     </message>
     <message>
         <source>Ajoute un point d&apos;ancrage à un tracé.</source>
-        <translation type="unfinished"></translation>
+        <translation>Adds an anchor point to a path.</translation>
     </message>
     <message>
         <source>Supprime un point d&apos;ancrage d&apos;un tracé.</source>
-        <translation type="unfinished"></translation>
+        <translation>Deletes an anchor point from a path.</translation>
     </message>
     <message>
         <source>Fait passer un point d&apos;ancrage d&apos;un sommet à une courbe.</source>
-        <translation type="unfinished"></translation>
+        <translation>Converts an anchor point between a corner and a curve.</translation>
     </message>
     <message>
         <source>Ajoute un texte qui court en travers de la page.</source>
-        <translation type="unfinished"></translation>
+        <translation>Adds text that runs across the page.</translation>
     </message>
     <message>
         <source>Ajoute un texte qui court de haut en bas de la page.</source>
-        <translation type="unfinished"></translation>
+        <translation>Adds text that runs down the page.</translation>
     </message>
     <message>
         <source>Crée une sélection en forme de texte vertical.</source>
-        <translation type="unfinished"></translation>
+        <translation>Creates a selection in the shape of vertical text.</translation>
     </message>
     <message>
         <source>Crée une sélection en forme de texte horizontal.</source>
-        <translation type="unfinished"></translation>
+        <translation>Creates a selection in the shape of horizontal text.</translation>
     </message>
     <message>
         <source>Choisit et déplace des tracés et des formes entiers.</source>
-        <translation type="unfinished"></translation>
+        <translation>Selects and moves whole paths and shapes.</translation>
     </message>
     <message>
         <source>Choisit et déplace des points d&apos;ancrage et des segments.</source>
-        <translation type="unfinished"></translation>
+        <translation>Selects and moves anchor points and segments.</translation>
     </message>
     <message>
         <source>Trace des rectangles et des rectangles arrondis.</source>
-        <translation type="unfinished"></translation>
+        <translation>Draws rectangles and rounded rectangles.</translation>
     </message>
     <message>
         <source>Trace des ellipses et des cercles.</source>
-        <translation type="unfinished"></translation>
+        <translation>Draws ellipses and circles.</translation>
     </message>
     <message>
         <source>Trace des triangles.</source>
-        <translation type="unfinished"></translation>
+        <translation>Draws triangles.</translation>
     </message>
     <message>
         <source>Trace des formes avec le nombre de côtés choisi.</source>
-        <translation type="unfinished"></translation>
+        <translation>Draws shapes with the chosen number of sides.</translation>
     </message>
     <message>
         <source>Trace des étoiles avec le nombre de branches choisi.</source>
-        <translation type="unfinished"></translation>
+        <translation>Draws stars with the chosen number of points.</translation>
     </message>
     <message>
         <source>Trace des lignes droites et des flèches.</source>
-        <translation type="unfinished"></translation>
+        <translation>Draws straight lines and arrows.</translation>
     </message>
     <message>
         <source>Trace une forme de la bibliothèque de formes.</source>
-        <translation type="unfinished"></translation>
+        <translation>Draws a shape from the shape library.</translation>
     </message>
     <message>
         <source>Fait défiler la vue en la faisant glisser.</source>
-        <translation type="unfinished"></translation>
+        <translation>Scrolls the view by dragging.</translation>
     </message>
     <message>
         <source>Fait pivoter la vue sans changer l&apos;image.</source>
-        <translation type="unfinished"></translation>
+        <translation>Rotates the view without changing the image.</translation>
     </message>
     <message>
         <source>Agrandit ou réduit la vue là où vous cliquez.</source>
-        <translation type="unfinished"></translation>
+        <translation>Zooms the view in or out where you click.</translation>
     </message>
 </context>
 <context>
@@ -21509,6 +23362,104 @@ Do you want to continue?</translation>
     <message>
         <source>Aligner le texte à droite</source>
         <translation>Right align text</translation>
+    </message>
+</context>
+<context>
+    <name>VanishingDialog</name>
+    <message>
+        <source>Taille de la grille :</source>
+        <translation type="unfinished">Grid Size:</translation>
+    </message>
+    <message>
+        <source>Diamètre :</source>
+        <translation>Diameter:</translation>
+    </message>
+    <message>
+        <source>Dureté :</source>
+        <translation type="unfinished">Hardness:</translation>
+    </message>
+    <message>
+        <source>Opacité :</source>
+        <translation type="unfinished">Opacity:</translation>
+    </message>
+    <message>
+        <source>Aligné</source>
+        <translation type="unfinished">Aligned</translation>
+    </message>
+    <message>
+        <source>Coller</source>
+        <translation type="unfinished">Paste</translation>
+    </message>
+    <message>
+        <source>Largeur :</source>
+        <translation type="unfinished">Width:</translation>
+    </message>
+    <message>
+        <source>Nouveau calque</source>
+        <translation type="unfinished">New Layer</translation>
+    </message>
+    <message>
+        <source>OK</source>
+        <translation type="unfinished">OK</translation>
+    </message>
+    <message>
+        <source>Annuler</source>
+        <translation type="unfinished">Cancel</translation>
+    </message>
+    <message>
+        <source>Outil Modification de plan</source>
+        <translation>Edit Plane Tool</translation>
+    </message>
+    <message>
+        <source>Outil Création de plan</source>
+        <translation>Create Plane Tool</translation>
+    </message>
+    <message>
+        <source>Outil Tampon</source>
+        <translation>Stamp Tool</translation>
+    </message>
+    <message>
+        <source>Outil Main</source>
+        <translation type="unfinished">Hand Tool</translation>
+    </message>
+    <message>
+        <source>Outil Zoom</source>
+        <translation type="unfinished">Zoom Tool</translation>
+    </message>
+    <message>
+        <source>Point de fuite : cliquez sur quatre coins pour créer un plan</source>
+        <translation>Vanishing Point: click four corners to create a plane</translation>
+    </message>
+    <message>
+        <source>La perspective de ce plan n&apos;est pas valide</source>
+        <translation>The perspective of this plane is invalid</translation>
+    </message>
+    <message>
+        <source>La perspective de ce plan est douteuse</source>
+        <translation>The perspective of this plane is questionable</translation>
+    </message>
+    <message>
+        <source>Alt-clic sur un plan pour définir la source du tampon</source>
+        <translation>Alt-click on a plane to set the stamp source</translation>
+    </message>
+    <message>
+        <source>Trop de tracés du tampon : appliquez d&apos;abord le Point de fuite</source>
+        <translation>Too many stamp strokes: apply Vanishing Point first</translation>
+    </message>
+    <message>
+        <source>Point de fuite (%1, %2 %)</source>
+        <translation>Vanishing Point (%1, %2%)</translation>
+    </message>
+</context>
+<context>
+    <name>VanishingView</name>
+    <message>
+        <source>Alt-clic sur un plan pour définir la source du tampon</source>
+        <translation>Alt-click on a plane to set the stamp source</translation>
+    </message>
+    <message>
+        <source>Trop de tracés du tampon : appliquez d&apos;abord le Point de fuite</source>
+        <translation>Too many stamp strokes: apply Vanishing Point first</translation>
     </message>
 </context>
 <context>
@@ -21691,30 +23642,133 @@ Do you want to continue?</translation>
     </message>
 </context>
 <context>
+    <name>WideAngleDialog</name>
+    <message>
+        <source>Outil Contrainte</source>
+        <translation>Constraint Tool</translation>
+    </message>
+    <message>
+        <source>Outil Main</source>
+        <translation type="unfinished">Hand Tool</translation>
+    </message>
+    <message>
+        <source>Outil Zoom</source>
+        <translation type="unfinished">Zoom Tool</translation>
+    </message>
+    <message>
+        <source>Correction</source>
+        <translation type="unfinished">Correction</translation>
+    </message>
+    <message>
+        <source>Auto</source>
+        <translation type="unfinished">Auto</translation>
+    </message>
+    <message>
+        <source>Fisheye</source>
+        <translation type="unfinished">Fisheye</translation>
+    </message>
+    <message>
+        <source>Perspective</source>
+        <translation type="unfinished">Perspective</translation>
+    </message>
+    <message>
+        <source>Sphérique complète</source>
+        <translation>Full Spherical</translation>
+    </message>
+    <message>
+        <source>Correction :</source>
+        <translation>Correction:</translation>
+    </message>
+    <message>
+        <source>Échelle :</source>
+        <translation type="unfinished">Scale:</translation>
+    </message>
+    <message>
+        <source>Focale :</source>
+        <translation>Focal Length:</translation>
+    </message>
+    <message>
+        <source>Facteur de recadrage :</source>
+        <translation>Crop Factor:</translation>
+    </message>
+    <message>
+        <source>Ajouter une contrainte…</source>
+        <translation>Add Constraint…</translation>
+    </message>
+    <message>
+        <source>Aperçu</source>
+        <translation type="unfinished">Preview</translation>
+    </message>
+    <message>
+        <source>Faites glisser sur l&apos;image pour ajouter une contrainte ; Maj pour horizontale ou verticale ; clic droit sur une contrainte pour la changer ou la supprimer.</source>
+        <translation>Drag on the image to add a constraint; Shift for horizontal or vertical; right-click a constraint to change or delete it.</translation>
+    </message>
+    <message>
+        <source>OK</source>
+        <translation type="unfinished">OK</translation>
+    </message>
+    <message>
+        <source>Annuler</source>
+        <translation type="unfinished">Cancel</translation>
+    </message>
+    <message>
+        <source>Ajouter une contrainte</source>
+        <translation>Add Constraint</translation>
+    </message>
+    <message>
+        <source>Début :</source>
+        <translation>Start:</translation>
+    </message>
+    <message>
+        <source>Fin :</source>
+        <translation>End:</translation>
+    </message>
+    <message>
+        <source>Libre</source>
+        <translation>Free</translation>
+    </message>
+    <message>
+        <source>Horizontale</source>
+        <translation type="unfinished">Horizontal</translation>
+    </message>
+    <message>
+        <source>Verticale</source>
+        <translation type="unfinished">Vertical</translation>
+    </message>
+    <message>
+        <source>Orientation :</source>
+        <translation type="unfinished">Orientation:</translation>
+    </message>
+    <message>
+        <source>Contraintes (%1)</source>
+        <translation>Constraints (%1)</translation>
+    </message>
+    <message>
+        <source>Orientation de la contrainte %1</source>
+        <translation>Constraint %1 Orientation</translation>
+    </message>
+    <message>
+        <source>Supprimer</source>
+        <translation>Delete</translation>
+    </message>
+    <message>
+        <source>Supprimer la contrainte %1</source>
+        <translation>Delete Constraint %1</translation>
+    </message>
+    <message>
+        <source>Grand-angle adaptatif (%1, %2 %)</source>
+        <translation>Adaptive Wide Angle (%1, %2%)</translation>
+    </message>
+</context>
+<context>
     <name>core</name>
     <message>
         <source>domaine autre que 0..1</source>
         <translation>domain other than 0..1</translation>
     </message>
     <message>
-        <source>ligne illisible</source>
-        <translation>unreadable line</translation>
-    </message>
-    <message>
-        <source>table 1D : seules les tables 3D sont prises</source>
-        <translation>1D table: only 3D tables are supported</translation>
-    </message>
-    <message>
-        <source>pas de LUT_3D_SIZE</source>
-        <translation>no LUT_3D_SIZE</translation>
-    </message>
-    <message>
-        <source>table trop grande</source>
-        <translation>table too large</translation>
-    </message>
-    <message>
-        <source>nombre de lignes différent de LUT_3D_SIZE³</source>
-        <translation>number of lines differs from LUT_3D_SIZE³</translation>
+        <source>« %1 » déclare DOMAIN_MIN %2 / DOMAIN_MAX %3 : la Correspondance de couleurs applique le domaine 0..1, le look serait décalé ; un autre domaine n&apos;est pas encore pris en charge</source>
+        <translation>&quot;%1&quot; declares DOMAIN_MIN %2 / DOMAIN_MAX %3: Color Lookup applies the 0..1 domain, so the look would be shifted; other domains are not supported yet</translation>
     </message>
     <message>
         <source>Le calque « %1 » est verrouillé.</source>
@@ -23239,6 +25293,58 @@ Data points must be set before measurements can be recorded.</translation>
         <translation>This OpenEXR file has no flat R, G, B or Y channels.</translation>
     </message>
     <message>
+        <source>Ce fichier OpenEXR n&apos;a que des parties profondes.</source>
+        <translation>This OpenEXR file has only deep parts.</translation>
+    </message>
+    <message>
+        <source>Ce fichier OpenEXR n&apos;a pas de partie.</source>
+        <translation>This OpenEXR file has no parts.</translation>
+    </message>
+    <message>
+        <source>Pas de partie à plat nommée %1.</source>
+        <translation>No flat part named %1.</translation>
+    </message>
+    <message>
+        <source>La partie %1 est de la vue « %2 », le filtre est « %3 ».</source>
+        <translation>Part %1 belongs to view &quot;%2&quot;; the filter is &quot;%3&quot;.</translation>
+    </message>
+    <message>
+        <source>Pas de groupe de couches nommé %1.</source>
+        <translation>No channel group named %1.</translation>
+    </message>
+    <message>
+        <source>Le groupe %1 est de la vue « %2 », le filtre est « %3 ».</source>
+        <translation>Group %1 belongs to view &quot;%2&quot;; the filter is &quot;%3&quot;.</translation>
+    </message>
+    <message>
+        <source>Aucune partie ni aucun groupe choisi.</source>
+        <translation>No part or group selected.</translation>
+    </message>
+    <message>
+        <source>La partie %1 n&apos;a pas de couches R, G, B ou Y.</source>
+        <translation>Part %1 has no R, G, B or Y channels.</translation>
+    </message>
+    <message>
+        <source>Les AOV ne suffisent pas pour un precomp de la passe beauty ; il manque : %1.</source>
+        <translation>The AOVs are not enough for a beauty pass precomp; missing: %1.</translation>
+    </message>
+    <message>
+        <source>Les groupes des AOV n&apos;ont pas la même taille : le precomp demande une étendue commune.</source>
+        <translation>The AOV groups are not the same size: the precomp requires a common extent.</translation>
+    </message>
+    <message>
+        <source>Les groupes des AOV sont vides.</source>
+        <translation>The AOV groups are empty.</translation>
+    </message>
+    <message>
+        <source>beauty (precomp) est la somme additive des AOV du fichier ; l&apos;alpha est la plus grande couverture.</source>
+        <translation>beauty (precomp) is the additive sum of the file&apos;s AOVs; alpha is the largest coverage.</translation>
+    </message>
+    <message>
+        <source>Les flottants de 16 bits sont gardés en 32 bits.</source>
+        <translation>16-bit floats are kept as 32-bit.</translation>
+    </message>
+    <message>
         <source>Compression OpenEXR non prise en charge (PXR24, B44 ou DWA).</source>
         <translation>Unsupported OpenEXR compression (PXR24, B44 or DWA).</translation>
     </message>
@@ -23536,35 +25642,35 @@ Data points must be set before measurements can be recorded.</translation>
     </message>
     <message>
         <source>Styles importés</source>
-        <translation type="unfinished"></translation>
+        <translation>Imported Styles</translation>
     </message>
     <message>
         <source>signature inconnue (8BSL attendu)</source>
-        <translation type="unfinished"></translation>
+        <translation>unknown signature (8BSL expected)</translation>
     </message>
     <message>
         <source>version %1.%2 de bibliothèque de styles (seule la 2.3, Photoshop 6 et suivants, se lit)</source>
-        <translation type="unfinished"></translation>
+        <translation>style library version %1.%2 (only 2.3, Photoshop 6 and later, can be read)</translation>
     </message>
     <message>
         <source>nombre de styles impossible</source>
-        <translation type="unfinished"></translation>
+        <translation>impossible style count</translation>
     </message>
     <message>
         <source>trop de styles dans une même bibliothèque</source>
-        <translation type="unfinished"></translation>
+        <translation>too many styles in a single library</translation>
     </message>
     <message>
         <source>Ce fichier n&apos;est pas une bibliothèque de styles lisible (.asl)</source>
-        <translation type="unfinished"></translation>
+        <translation>This file is not a readable style library (.asl)</translation>
     </message>
     <message>
         <source>Le fichier ne contient aucun style.</source>
-        <translation type="unfinished"></translation>
+        <translation>The file contains no styles.</translation>
     </message>
     <message>
         <source>%1 motifs vides ou illisibles du fichier sont ignorés.</source>
-        <translation type="unfinished"></translation>
+        <translation>%1 empty or unreadable patterns in the file are ignored.</translation>
     </message>
     <message>
         <source>Style %1</source>
@@ -23572,23 +25678,23 @@ Data points must be set before measurements can be recorded.</translation>
     </message>
     <message>
         <source>l&apos;échelle des effets à %1 %</source>
-        <translation type="unfinished"></translation>
+        <translation>effects scale at %1%</translation>
     </message>
     <message>
         <source>l&apos;option de fusion %1</source>
-        <translation type="unfinished"></translation>
+        <translation>blending option %1</translation>
     </message>
     <message>
         <source>« %1 » : laissé de côté : %2</source>
-        <translation type="unfinished"></translation>
+        <translation>&quot;%1&quot;: left out: %2</translation>
     </message>
     <message>
         <source>Motifs absents du fichier (ils doivent être dans la bibliothèque de motifs pour s&apos;afficher) : %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Patterns missing from the file (they must be in the pattern library to display): %1</translation>
     </message>
     <message>
         <source>Le motif « %1 » est introuvable et n&apos;est pas inclus.</source>
-        <translation type="unfinished"></translation>
+        <translation>The pattern &quot;%1&quot; cannot be found and is not included.</translation>
     </message>
     <message>
         <source>Nuancier %1</source>
@@ -23596,63 +25702,63 @@ Data points must be set before measurements can be recorded.</translation>
     </message>
     <message>
         <source>Nuances importées</source>
-        <translation type="unfinished"></translation>
+        <translation>Imported Swatches</translation>
     </message>
     <message>
         <source>le fichier s&apos;arrête avant l&apos;octet %1</source>
-        <translation type="unfinished"></translation>
+        <translation>the file ends before byte %1</translation>
     </message>
     <message>
         <source>version %1 non prise en charge</source>
-        <translation type="unfinished"></translation>
+        <translation>unsupported version %1</translation>
     </message>
     <message>
         <source>la signature ASEF manque</source>
-        <translation type="unfinished"></translation>
+        <translation>the ASEF signature is missing</translation>
     </message>
     <message>
         <source>trop de groupes</source>
-        <translation type="unfinished"></translation>
+        <translation>too many groups</translation>
     </message>
     <message>
         <source>trop de nuances</source>
-        <translation type="unfinished"></translation>
+        <translation>too many swatches</translation>
     </message>
     <message>
         <source>Groupe de couleurs</source>
-        <translation type="unfinished"></translation>
+        <translation>Color Group</translation>
     </message>
     <message>
         <source>ce n&apos;est pas un fichier de nuancier</source>
-        <translation type="unfinished"></translation>
+        <translation>this is not a swatches file</translation>
     </message>
     <message>
         <source>les fichiers .%1 s&apos;écrivent mais ne se lisent pas</source>
-        <translation type="unfinished"></translation>
+        <translation>.%1 files can be written but not read</translation>
     </message>
     <message>
         <source>fichier .%1 illisible : %2</source>
-        <translation type="unfinished"></translation>
+        <translation>unreadable .%1 file: %2</translation>
     </message>
     <message>
         <source>il n&apos;y a aucune nuance à écrire</source>
-        <translation type="unfinished"></translation>
+        <translation>there are no swatches to write</translation>
     </message>
     <message>
         <source>un fichier .act fait 768 octets, ou 772 avec le nombre de couleurs</source>
-        <translation type="unfinished"></translation>
+        <translation>an .act file is 768 bytes, or 772 with the color count</translation>
     </message>
     <message>
         <source>le fichier ne contient aucune nuance</source>
-        <translation type="unfinished"></translation>
+        <translation>the file contains no swatches</translation>
     </message>
     <message>
         <source>un fichier .aco contient 65535 nuances au plus</source>
-        <translation type="unfinished"></translation>
+        <translation>an .aco file holds at most 65535 swatches</translation>
     </message>
     <message>
         <source>trop de nuances ou de groupes pour un fichier .ase</source>
-        <translation type="unfinished"></translation>
+        <translation>too many swatches or groups for an .ase file</translation>
     </message>
     <message>
         <source>RVB</source>
@@ -23660,11 +25766,155 @@ Data points must be set before measurements can be recorded.</translation>
     </message>
     <message>
         <source>Pur</source>
-        <translation type="unfinished"></translation>
+        <translation>Pure</translation>
     </message>
     <message>
         <source>Foncé</source>
         <translation type="unfinished">Dark</translation>
+    </message>
+    <message>
+        <source>Les réglages d&apos;une étape sont une liste, dans l&apos;ordre des champs de sa boîte.</source>
+        <translation>A step&apos;s settings are a list, in the order of its dialog&apos;s fields.</translation>
+    </message>
+    <message>
+        <source>Script JSON illisible.</source>
+        <translation>Unreadable JSON script.</translation>
+    </message>
+    <message>
+        <source>Un objet d&apos;action demande « steps ».</source>
+        <translation>An action object requires &quot;steps&quot;.</translation>
+    </message>
+    <message>
+        <source>Les étapes doivent être une liste.</source>
+        <translation>Steps must be a list.</translation>
+    </message>
+    <message>
+        <source>Une étape demande « command ».</source>
+        <translation>A step requires &quot;command&quot;.</translation>
+    </message>
+    <message>
+        <source>Chaque étape est un identifiant, [id, réglages] ou { &quot;command&quot;, &quot;values&quot; }.</source>
+        <translation>Each step is an identifier, [id, settings] or { &quot;command&quot;, &quot;values&quot; }.</translation>
+    </message>
+    <message>
+        <source>Ligne %1 : réglages JSON illisibles.</source>
+        <translation>Line %1: unreadable JSON settings.</translation>
+    </message>
+    <message>
+        <source>Ligne %1 : </source>
+        <translation>Line %1: </translation>
+    </message>
+    <message>
+        <source>taille de table %1 non prise en charge</source>
+        <translation>unsupported table size %1</translation>
+    </message>
+    <message>
+        <source>%1 entrées attendues, %2 trouvées</source>
+        <translation>%1 entries expected, %2 found</translation>
+    </message>
+    <message>
+        <source>valeur non finie dans la table</source>
+        <translation>non-finite value in the table</translation>
+    </message>
+    <message>
+        <source>la mise en forme du .3dl contient une valeur non finie</source>
+        <translation>the .3dl shaper contains a non-finite value</translation>
+    </message>
+    <message>
+        <source>les %1 points de la mise en forme du .3dl ne tiennent pas dans une table d&apos;au plus %2 nœuds</source>
+        <translation>the %1 points of the .3dl shaper do not fit in a table of at most %2 nodes</translation>
+    </message>
+    <message>
+        <source>TITLE entre guillemets non fermé</source>
+        <translation>unclosed quoted TITLE</translation>
+    </message>
+    <message>
+        <source>LUT_3D_SIZE illisible « %1 »</source>
+        <translation>unreadable LUT_3D_SIZE &quot;%1&quot;</translation>
+    </message>
+    <message>
+        <source>LUT_3D_SIZE %1 hors limites</source>
+        <translation>LUT_3D_SIZE %1 out of range</translation>
+    </message>
+    <message>
+        <source>LUT_1D_SIZE illisible</source>
+        <translation>unreadable LUT_1D_SIZE</translation>
+    </message>
+    <message>
+        <source>table 1D trop longue</source>
+        <translation>1D table too long</translation>
+    </message>
+    <message>
+        <source>DOMAIN_MIN illisible</source>
+        <translation>unreadable DOMAIN_MIN</translation>
+    </message>
+    <message>
+        <source>DOMAIN_MAX illisible</source>
+        <translation>unreadable DOMAIN_MAX</translation>
+    </message>
+    <message>
+        <source>ligne illisible « %1 »</source>
+        <translation>unreadable line &quot;%1&quot;</translation>
+    </message>
+    <message>
+        <source>table plus longue que permis</source>
+        <translation>table longer than allowed</translation>
+    </message>
+    <message>
+        <source>DOMAIN_MIN %1 doit être sous DOMAIN_MAX %2</source>
+        <translation>DOMAIN_MIN %1 must be below DOMAIN_MAX %2</translation>
+    </message>
+    <message>
+        <source>pas de LUT_3D_SIZE dans le fichier .cube</source>
+        <translation>no LUT_3D_SIZE in the .cube file</translation>
+    </message>
+    <message>
+        <source>table 1D illisible</source>
+        <translation>unreadable 1D table</translation>
+    </message>
+    <message>
+        <source>table 1D : sur le %1, le domaine %2..%3 change plus vite que la grille de 33 points ne peut le garder (la cuisson décale les couleurs jusqu&apos;à %4 niveaux 8 bits) ; exportez le look en table 3D ou élargissez DOMAIN_MIN/DOMAIN_MAX</source>
+        <translation>1D table: on %1, the domain %2..%3 changes faster than the 33-point grid can hold (baking shifts colors by up to %4 8-bit levels); export the look as a 3D LUT or widen DOMAIN_MIN/DOMAIN_MAX</translation>
+    </message>
+    <message>
+        <source>rouge</source>
+        <translation>red</translation>
+    </message>
+    <message>
+        <source>vert</source>
+        <translation>green</translation>
+    </message>
+    <message>
+        <source>bleu</source>
+        <translation>blue</translation>
+    </message>
+    <message>
+        <source>seconde ligne de mise en forme « %1 »</source>
+        <translation>second shaper line &quot;%1&quot;</translation>
+    </message>
+    <message>
+        <source>%1 lignes attendues pour le cube %2³ déclaré, %3 trouvées</source>
+        <translation>%1 lines expected for the declared %2³ cube, %3 found</translation>
+    </message>
+    <message>
+        <source>%1 lignes ne font pas un cube</source>
+        <translation>%1 lines do not make a cube</translation>
+    </message>
+    <message>
+        <source>pas de &lt;size&gt; dans le .look</source>
+        <translation>no &lt;size&gt; in the .look</translation>
+    </message>
+    <message>
+        <source>pas de &lt;data&gt; dans le .look</source>
+        <translation>no &lt;data&gt; in the .look</translation>
+    </message>
+    <message>
+        <source>&lt;data&gt; hexadécimal invalide dans le .look</source>
+        <translation>invalid hexadecimal &lt;data&gt; in the .look</translation>
+    </message>
+    <message>
+        <source>flottant incomplet dans &lt;data&gt; du .look</source>
+        <translation>incomplete float in the .look &lt;data&gt;</translation>
     </message>
 </context>
 <context>
@@ -23672,6 +25922,855 @@ Data points must be set before measurements can be recorded.</translation>
     <message>
         <source>Image trop grande.</source>
         <translation>Image too large.</translation>
+    </message>
+</context>
+<context>
+    <name>img</name>
+    <message>
+        <source>en-tête du flux NRBF absent</source>
+        <translation>missing NRBF stream header</translation>
+    </message>
+    <message>
+        <source>version du flux NRBF non prise en charge</source>
+        <translation>unsupported NRBF stream version</translation>
+    </message>
+    <message>
+        <source>%1 invalide</source>
+        <translation>invalid %1</translation>
+    </message>
+    <message>
+        <source>mode de fusion %1 non pris en charge</source>
+        <translation>unsupported blend mode %1</translation>
+    </message>
+    <message>
+        <source>opération de fusion %1 non prise en charge</source>
+        <translation>unsupported blend operation %1</translation>
+    </message>
+    <message>
+        <source>compression de pixels %1 non prise en charge</source>
+        <translation>unsupported pixel compression %1</translation>
+    </message>
+    <message>
+        <source>taille de morceau de pixels nulle</source>
+        <translation>zero pixel chunk size</translation>
+    </message>
+    <message>
+        <source>trop de morceaux de pixels</source>
+        <translation>too many pixel chunks</translation>
+    </message>
+    <message>
+        <source>pixels non compressés tronqués</source>
+        <translation>truncated uncompressed pixels</translation>
+    </message>
+    <message>
+        <source>numéro de morceau de pixels hors limites</source>
+        <translation>pixel chunk number out of range</translation>
+    </message>
+    <message>
+        <source>morceau de pixels en double</source>
+        <translation>duplicate pixel chunk</translation>
+    </message>
+    <message>
+        <source>morceau de pixels hors du bloc</source>
+        <translation>pixel chunk outside the block</translation>
+    </message>
+    <message>
+        <source>zlib indisponible</source>
+        <translation>zlib unavailable</translation>
+    </message>
+    <message>
+        <source>morceau de pixels gzip invalide</source>
+        <translation>invalid gzip pixel chunk</translation>
+    </message>
+    <message>
+        <source>le morceau de pixels a des données en trop</source>
+        <translation>the pixel chunk has extra data</translation>
+    </message>
+    <message>
+        <source>taille de morceau de pixels non compressé incorrecte</source>
+        <translation>incorrect uncompressed pixel chunk size</translation>
+    </message>
+    <message>
+        <source>signature non prise en charge (PDN3 attendue)</source>
+        <translation>unsupported signature (PDN3 expected)</translation>
+    </message>
+    <message>
+        <source>version de sérialisation PDN3 non prise en charge</source>
+        <translation>unsupported PDN3 serialization version</translation>
+    </message>
+    <message>
+        <source>l&apos;objet racine n&apos;est pas un document Paint.NET</source>
+        <translation>the root object is not a Paint.NET document</translation>
+    </message>
+    <message>
+        <source>le canevas est vide ou dépasse la limite de 1 Gio</source>
+        <translation>the canvas is empty or exceeds the 1 GiB limit</translation>
+    </message>
+    <message>
+        <source>le document doit avoir de 1 à 1024 calques de pixels</source>
+        <translation>the document must have 1 to 1024 pixel layers</translation>
+    </message>
+    <message>
+        <source>la liste des calques annonce plus de calques que son tableau</source>
+        <translation>the layer list declares more layers than its array holds</translation>
+    </message>
+    <message>
+        <source>seuls les calques de pixels PDN3 sont pris en charge</source>
+        <translation>only PDN3 pixel layers are supported</translation>
+    </message>
+    <message>
+        <source>la taille d&apos;un calque ne correspond pas au canevas</source>
+        <translation>a layer size does not match the canvas</translation>
+    </message>
+    <message>
+        <source>surface de pixels invalide</source>
+        <translation>invalid pixel surface</translation>
+    </message>
+    <message>
+        <source>le pas de la surface est trop court pour des pixels BVRA 32 bits</source>
+        <translation>the surface stride is too short for 32-bit BGRA pixels</translation>
+    </message>
+    <message>
+        <source>renvoi vers la mémoire des pixels absent</source>
+        <translation>missing reference to the pixel memory</translation>
+    </message>
+    <message>
+        <source>une mémoire de pixels partagée a des pas différents</source>
+        <translation>a shared pixel memory has different strides</translation>
+    </message>
+    <message>
+        <source>l&apos;opacité dépasse 255</source>
+        <translation>the opacity exceeds 255</translation>
+    </message>
+    <message>
+        <source>nom de calque trop long</source>
+        <translation>layer name too long</translation>
+    </message>
+    <message>
+        <source>les noms des calques dépassent la limite</source>
+        <translation>the layer names exceed the limit</translation>
+    </message>
+    <message>
+        <source>bloc de mémoire de pixels sans surface</source>
+        <translation>pixel memory block without a surface</translation>
+    </message>
+    <message>
+        <source>la longueur de la mémoire des pixels ne correspond pas à la surface</source>
+        <translation>the pixel memory length does not match the surface</translation>
+    </message>
+    <message>
+        <source>mémoire de pixels non différée ou avec parent non prise en charge</source>
+        <translation>non-deferred or parented pixel memory is not supported</translation>
+    </message>
+    <message>
+        <source>les pixels décodés dépassent la limite de 1 Gio</source>
+        <translation>the decoded pixels exceed the 1 GiB limit</translation>
+    </message>
+    <message>
+        <source>bloc de mémoire de pixels absent</source>
+        <translation>missing pixel memory block</translation>
+    </message>
+    <message>
+        <source>données en trop à la fin du fichier</source>
+        <translation>extra data at the end of the file</translation>
+    </message>
+    <message>
+        <source>le mode « %1 » de Paint.NET a sa propre formule ; il s&apos;ouvre dans le mode de Photoshop le plus proche</source>
+        <translation>the Paint.NET &quot;%1&quot; mode has its own formula; it opens in the closest Photoshop mode</translation>
+    </message>
+    <message>
+        <source>le mode « %1 » de Paint.NET n&apos;a pas d&apos;équivalent ; ses calques s&apos;ouvrent en mode Normal</source>
+        <translation>the Paint.NET &quot;%1&quot; mode has no equivalent; its layers open in Normal mode</translation>
+    </message>
+    <message>
+        <source>les métadonnées du document Paint.NET n&apos;ont pas été importées</source>
+        <translation>the Paint.NET document metadata was not imported</translation>
+    </message>
+    <message>
+        <source>document Paint.NET invalide : %1</source>
+        <translation>invalid Paint.NET document: %1</translation>
+    </message>
+    <message>
+        <source>document Paint.NET invalide : mémoire insuffisante</source>
+        <translation>invalid Paint.NET document: out of memory</translation>
+    </message>
+    <message>
+        <source>la propriété %1 annonce %2 octets</source>
+        <translation>property %1 declares %2 bytes</translation>
+    </message>
+    <message>
+        <source>trop de propriétés</source>
+        <translation>too many properties</translation>
+    </message>
+    <message>
+        <source>propriété de compression vide</source>
+        <translation>empty compression property</translation>
+    </message>
+    <message>
+        <source>compression %1 inconnue</source>
+        <translation>unknown compression %1</translation>
+    </message>
+    <message>
+        <source>les métadonnées des calques dépassent la limite</source>
+        <translation>the layer metadata exceeds the limit</translation>
+    </message>
+    <message>
+        <source>trop d&apos;effets de calque</source>
+        <translation>too many layer effects</translation>
+    </message>
+    <message>
+        <source>type de calque %1 inconnu pour « %2 »</source>
+        <translation>unknown layer type %1 for &quot;%2&quot;</translation>
+    </message>
+    <message>
+        <source>le calque « %1 » ne correspond pas au mode de couleur de l&apos;image</source>
+        <translation>layer &quot;%1&quot; does not match the image color mode</translation>
+    </message>
+    <message>
+        <source>une tuile RLE est tronquée</source>
+        <translation>an RLE tile is truncated</translation>
+    </message>
+    <message>
+        <source>une suite RLE dépasse la fin de sa tuile</source>
+        <translation>an RLE run goes past the end of its tile</translation>
+    </message>
+    <message>
+        <source>une suite RLE n&apos;a pas de longueur</source>
+        <translation>an RLE run has no length</translation>
+    </message>
+    <message>
+        <source>une tuile zlib dépasse sa taille décodée</source>
+        <translation>a zlib tile exceeds its decoded size</translation>
+    </message>
+    <message>
+        <source>tuile zlib abîmée</source>
+        <translation>damaged zlib tile</translation>
+    </message>
+    <message>
+        <source>une tuile zlib est tronquée ou n&apos;a pas de fin complète</source>
+        <translation>a zlib tile is truncated or has no complete end</translation>
+    </message>
+    <message>
+        <source>une tuile zlib est tronquée</source>
+        <translation>a zlib tile is truncated</translation>
+    </message>
+    <message>
+        <source>une tuile non compressée est tronquée</source>
+        <translation>an uncompressed tile is truncated</translation>
+    </message>
+    <message>
+        <source>la liste des tuiles s&apos;arrête avant la dernière tuile</source>
+        <translation>the tile list ends before the last tile</translation>
+    </message>
+    <message>
+        <source>un pointeur de tuile sort du fichier</source>
+        <translation>a tile pointer points outside the file</translation>
+    </message>
+    <message>
+        <source>les décalages des tuiles doivent croître</source>
+        <translation>tile offsets must increase</translation>
+    </message>
+    <message>
+        <source>la liste des tuiles n&apos;a pas son zéro final</source>
+        <translation>the tile list lacks its terminating zero</translation>
+    </message>
+    <message>
+        <source>une tuile pointe dans sa propre table</source>
+        <translation>a tile points into its own table</translation>
+    </message>
+    <message>
+        <source>mémoire insuffisante</source>
+        <translation>out of memory</translation>
+    </message>
+    <message>
+        <source>le fichier compressé dépasse 1 Gio une fois décompressé</source>
+        <translation>the compressed file exceeds 1 GiB once decompressed</translation>
+    </message>
+    <message>
+        <source>flux gzip abîmé ou tronqué</source>
+        <translation>damaged or truncated gzip stream</translation>
+    </message>
+    <message>
+        <source>fichier XCF invalide : %1</source>
+        <translation>invalid XCF file: %1</translation>
+    </message>
+    <message>
+        <source>la version %1 du XCF est plus récente que ce lecteur (version %2) ; les parties inconnues ont été sautées</source>
+        <translation>XCF version %1 is newer than this reader (version %2); unknown parts were skipped</translation>
+    </message>
+    <message>
+        <source>l&apos;image en couleurs indexées s&apos;ouvre en RVB</source>
+        <translation>the indexed color image opens as RGB</translation>
+    </message>
+    <message>
+        <source>les échantillons entiers de 32 bits s&apos;ouvrent en 16 bits</source>
+        <translation>32-bit integer samples open as 16-bit</translation>
+    </message>
+    <message>
+        <source>est une sélection flottante et n&apos;a pas été importée (ancrez-la d&apos;abord dans GIMP)</source>
+        <translation>is a floating selection and was not imported (anchor it in GIMP first)</translation>
+    </message>
+    <message>
+        <source>le profil ICC du fichier est illisible ou ne correspond pas au mode de l&apos;image ; il est ignoré</source>
+        <translation>the file&apos;s ICC profile is unreadable or does not match the image mode; it is ignored</translation>
+    </message>
+    <message>
+        <source>le profil de l&apos;image en lumière linéaire a été remplacé par le gris linéaire</source>
+        <translation>the linear-light image&apos;s profile was replaced with linear gray</translation>
+    </message>
+    <message>
+        <source>le profil de l&apos;image en lumière linéaire a été remplacé par le sRVB linéaire</source>
+        <translation>the linear-light image&apos;s profile was replaced with linear sRGB</translation>
+    </message>
+    <message>
+        <source>est imbriqué plus profondément que le lecteur ne l&apos;accepte et a été placé au niveau supérieur</source>
+        <translation>is nested deeper than the reader accepts and was placed at the top level</translation>
+    </message>
+    <message>
+        <source>a un chemin d&apos;élément qui ne mène à aucun groupe ; il s&apos;ouvre au niveau supérieur</source>
+        <translation>has an item path that leads to no group; it opens at the top level</translation>
+    </message>
+    <message>
+        <source>la résolution verticale (%1 ppp) diffère de l&apos;horizontale (%2 ppp) ; le document garde %2 ppp dans les deux sens</source>
+        <translation>the vertical resolution (%1 ppi) differs from the horizontal one (%2 ppi); the document keeps %2 ppi in both directions</translation>
+    </message>
+    <message>
+        <source>%1 tracé(s) n&apos;ont pas été importés</source>
+        <translation>%1 path(s) were not imported</translation>
+    </message>
+    <message>
+        <source>%1 calque(s) utilisent un mode que GIMP découpe sur les calques du dessous ; là où ils sont transparents, GIMP ne montre rien et Imagine montre le calque</source>
+        <translation>%1 layer(s) use a mode that GIMP clips to the layers below; where they are transparent, GIMP shows nothing and Imagine shows the layer</translation>
+    </message>
+    <message>
+        <source>GIMP compose cette image en lumière linéaire ; Imagine la compose en RVB encodé en gamma, les fusions et les bords adoucis diffèrent un peu</source>
+        <translation>GIMP composites this image in linear light; Imagine composites it in gamma-encoded RGB, so blends and soft edges differ slightly</translation>
+    </message>
+    <message>
+        <source>le fichier XCF n&apos;a pas de calque</source>
+        <translation>the XCF file has no layers</translation>
+    </message>
+    <message>
+        <source>Calque 1</source>
+        <translation type="unfinished">Layer 1</translation>
+    </message>
+    <message>
+        <source>fichier XCF invalide : mémoire insuffisante</source>
+        <translation>invalid XCF file: out of memory</translation>
+    </message>
+</context>
+<context>
+    <name>img::Cursor</name>
+    <message>
+        <source>le fichier se termine trop tôt (%1 octets attendus en %2)</source>
+        <translation>the file ends too early (%1 bytes expected at %2)</translation>
+    </message>
+    <message>
+        <source>pointeur hors de la mémoire</source>
+        <translation>pointer outside memory</translation>
+    </message>
+    <message>
+        <source>une chaîne de %1 octets dépasse la limite</source>
+        <translation>a %1-byte string exceeds the limit</translation>
+    </message>
+</context>
+<context>
+    <name>img::Graph</name>
+    <message>
+        <source>renvoi vers un objet absent</source>
+        <translation>reference to a missing object</translation>
+    </message>
+    <message>
+        <source>renvoi cyclique ou trop profond</source>
+        <translation>cyclic or too deep reference</translation>
+    </message>
+    <message>
+        <source>objet sérialisé attendu</source>
+        <translation>serialized object expected</translation>
+    </message>
+    <message>
+        <source>champ %1 absent</source>
+        <translation>missing field %1</translation>
+    </message>
+    <message>
+        <source>entier attendu</source>
+        <translation>integer expected</translation>
+    </message>
+    <message>
+        <source>booléen attendu</source>
+        <translation>boolean expected</translation>
+    </message>
+    <message>
+        <source>chaîne attendue</source>
+        <translation>string expected</translation>
+    </message>
+    <message>
+        <source>tableau attendu</source>
+        <translation>array expected</translation>
+    </message>
+</context>
+<context>
+    <name>img::Mapper</name>
+    <message>
+        <source>décalage hors limites</source>
+        <translation>offset out of range</translation>
+    </message>
+    <message>
+        <source>les calques dépassent la limite de pixels de 1 Gio</source>
+        <translation>the layers exceed the 1 GiB pixel limit</translation>
+    </message>
+    <message>
+        <source>utilise le mode %1 de GIMP, qui s&apos;ouvre en mode %2</source>
+        <translation>uses the GIMP %1 mode, which opens in %2 mode</translation>
+    </message>
+    <message>
+        <source>se compose en « Découper vers le calque », ce qui n&apos;est pas reproduit</source>
+        <translation>composites as &quot;Clip to Backdrop&quot;, which is not reproduced</translation>
+    </message>
+    <message>
+        <source>se compose en « Intersection », ce qui n&apos;est pas reproduit</source>
+        <translation>composites as &quot;Intersection&quot;, which is not reproduced</translation>
+    </message>
+    <message>
+        <source>est un calque de texte et s&apos;ouvre en pixels</source>
+        <translation>is a text layer and opens as pixels</translation>
+    </message>
+    <message>
+        <source>est un calque vectoriel et s&apos;ouvre en pixels</source>
+        <translation>is a vector layer and opens as pixels</translation>
+    </message>
+    <message>
+        <source>est un calque lié et s&apos;ouvre en pixels</source>
+        <translation>is a link layer and opens as pixels</translation>
+    </message>
+    <message>
+        <source>a %1 effet(s) de calque (filtres non destructifs) qui ne sont pas appliqués</source>
+        <translation>has %1 layer effect(s) (non-destructive filters) that are not applied</translation>
+    </message>
+    <message>
+        <source>les pixels du calque manquent</source>
+        <translation>the layer pixels are missing</translation>
+    </message>
+</context>
+<context>
+    <name>img::Parser</name>
+    <message>
+        <source>trop d&apos;objets ou de membres sérialisés</source>
+        <translation>too many serialized objects or members</translation>
+    </message>
+    <message>
+        <source>longueur de chaîne invalide</source>
+        <translation>invalid string length</translation>
+    </message>
+    <message>
+        <source>chaînes sérialisées trop grandes</source>
+        <translation>serialized strings too large</translation>
+    </message>
+    <message>
+        <source>chaîne UTF-8 invalide</source>
+        <translation>invalid UTF-8 string</translation>
+    </message>
+    <message>
+        <source>booléen invalide</source>
+        <translation>invalid boolean</translation>
+    </message>
+    <message>
+        <source>caractère invalide</source>
+        <translation>invalid character</translation>
+    </message>
+    <message>
+        <source>type primitif %1 non pris en charge</source>
+        <translation>unsupported primitive type %1</translation>
+    </message>
+    <message>
+        <source>type binaire %1 non pris en charge</source>
+        <translation>unsupported binary type %1</translation>
+    </message>
+    <message>
+        <source>identifiant d&apos;objet nul ou en double</source>
+        <translation>null or duplicate object ID</translation>
+    </message>
+    <message>
+        <source>suite de valeurs nulles invalide dans un tableau</source>
+        <translation>invalid run of null values in an array</translation>
+    </message>
+    <message>
+        <source>objets sérialisés trop imbriqués</source>
+        <translation>serialized objects nested too deeply</translation>
+    </message>
+    <message>
+        <source>métadonnées de classe absentes</source>
+        <translation>missing class metadata</translation>
+    </message>
+    <message>
+        <source>métadonnées de classe en double</source>
+        <translation>duplicate class metadata</translation>
+    </message>
+    <message>
+        <source>dimensions de tableau invalides</source>
+        <translation>invalid array dimensions</translation>
+    </message>
+    <message>
+        <source>taille de tableau trop grande</source>
+        <translation>array size too large</translation>
+    </message>
+    <message>
+        <source>les bornes inférieures non nulles des tableaux ne sont pas prises en charge</source>
+        <translation>non-zero array lower bounds are not supported</translation>
+    </message>
+    <message>
+        <source>enregistrement NRBF %1 non pris en charge</source>
+        <translation>unsupported NRBF record %1</translation>
+    </message>
+</context>
+<context>
+    <name>img::Precision</name>
+    <message>
+        <source>précision %1 inconnue dans un fichier XCF de version 4</source>
+        <translation>unknown precision %1 in a version 4 XCF file</translation>
+    </message>
+    <message>
+        <source>précision %1 inconnue dans un fichier XCF de version %2</source>
+        <translation>unknown precision %1 in a version %2 XCF file</translation>
+    </message>
+    <message>
+        <source>précision %1 inconnue</source>
+        <translation>unknown precision %1</translation>
+    </message>
+</context>
+<context>
+    <name>img::Reader</name>
+    <message>
+        <source>document tronqué</source>
+        <translation>truncated document</translation>
+    </message>
+    <message>
+        <source>nombre négatif</source>
+        <translation>negative number</translation>
+    </message>
+    <message>
+        <source>tableau ou classe sérialisés trop grands</source>
+        <translation>serialized array or class too large</translation>
+    </message>
+</context>
+<context>
+    <name>img::Warnings</name>
+    <message>
+        <source> et %1 autres</source>
+        <translation> and %1 more</translation>
+    </message>
+</context>
+<context>
+    <name>img::Xcf</name>
+    <message>
+        <source>taille d&apos;élément %1 × %2 hors limites</source>
+        <translation>item size %1 × %2 out of range</translation>
+    </message>
+    <message>
+        <source>%1 octets par pixel au lieu de %2</source>
+        <translation>%1 bytes per pixel instead of %2</translation>
+    </message>
+    <message>
+        <source>les calques dépassent la limite de pixels</source>
+        <translation>the layers exceed the pixel limit</translation>
+    </message>
+    <message>
+        <source>une hiérarchie ne peut pas être son propre niveau</source>
+        <translation>a hierarchy cannot be its own level</translation>
+    </message>
+    <message>
+        <source>le niveau ne correspond pas à sa hiérarchie</source>
+        <translation>the level does not match its hierarchy</translation>
+    </message>
+    <message>
+        <source>les pixels du calque « %1 » font %2 au lieu de %3</source>
+        <translation>the pixels of layer &quot;%1&quot; are %2 instead of %3</translation>
+    </message>
+    <message>
+        <source>les métadonnées des couches dépassent la limite</source>
+        <translation>the channel metadata exceeds the limit</translation>
+    </message>
+    <message>
+        <source>ce n&apos;est pas un fichier XCF</source>
+        <translation>this is not an XCF file</translation>
+    </message>
+    <message>
+        <source>étiquette de version XCF inconnue</source>
+        <translation>unknown XCF version tag</translation>
+    </message>
+    <message>
+        <source>le canevas de %1 × %2 doit faire de 1 à %3 pixels de côté</source>
+        <translation>the %1 × %2 canvas must be 1 to %3 pixels per side</translation>
+    </message>
+    <message>
+        <source>le canevas dépasse la limite de 1 Gio</source>
+        <translation>the canvas exceeds the 1 GiB limit</translation>
+    </message>
+    <message>
+        <source>type d&apos;image %1 inconnu</source>
+        <translation>unknown image type %1</translation>
+    </message>
+    <message>
+        <source>plus de %1 %2</source>
+        <translation>more than %1 %2</translation>
+    </message>
+    <message>
+        <source>calques</source>
+        <translation>layers</translation>
+    </message>
+    <message>
+        <source>couches</source>
+        <translation>channels</translation>
+    </message>
+</context>
+<context>
+    <name>krafile</name>
+    <message>
+        <source>en-tête de fichier de tuiles abîmé</source>
+        <translation>damaged tile file header</translation>
+    </message>
+    <message>
+        <source>fichier de tuiles Krita « %1 » (seule la VERSION 2, Krita 2.0 et après, est lue)</source>
+        <translation>Krita tile file &quot;%1&quot; (only VERSION 2, Krita 2.0 and later, is read)</translation>
+    </message>
+    <message>
+        <source>fichier de tuiles : %1 attendu</source>
+        <translation>tile file: %1 expected</translation>
+    </message>
+    <message>
+        <source>fichier de tuiles : %1 invalide</source>
+        <translation>tile file: invalid %1</translation>
+    </message>
+    <message>
+        <source>fichier de tuiles : ligne DATA invalide</source>
+        <translation>tile file: invalid DATA line</translation>
+    </message>
+    <message>
+        <source>fichier de tuiles : nombre de tuiles invalide</source>
+        <translation>tile file: invalid tile count</translation>
+    </message>
+    <message>
+        <source>fichier de tuiles tronqué</source>
+        <translation>truncated tile file</translation>
+    </message>
+    <message>
+        <source>fichier de tuiles : en-tête de tuile abîmé</source>
+        <translation>tile file: damaged tile header</translation>
+    </message>
+    <message>
+        <source>données de tuile tronquées</source>
+        <translation>truncated tile data</translation>
+    </message>
+    <message>
+        <source>plus de %1 calques</source>
+        <translation>more than %1 layers</translation>
+    </message>
+    <message>
+        <source>attribut %1 invalide « %2 »</source>
+        <translation>invalid %1 attribute &quot;%2&quot;</translation>
+    </message>
+    <message>
+        <source>décalage hors limites</source>
+        <translation>offset out of range</translation>
+    </message>
+    <message>
+        <source>document Krita invalide : %1, et l&apos;image fusionnée manque</source>
+        <translation>invalid Krita document: %1, and the merged image is missing</translation>
+    </message>
+    <message>
+        <source>document Krita invalide : %1, et l&apos;image fusionnée est illisible</source>
+        <translation>invalid Krita document: %1, and the merged image is unreadable</translation>
+    </message>
+    <message>
+        <source>image fusionnée trop grande</source>
+        <translation>merged image too large</translation>
+    </message>
+    <message>
+        <source>Arrière-plan</source>
+        <translation type="unfinished">Background</translation>
+    </message>
+    <message>
+        <source>Calque 0</source>
+        <translation type="unfinished">Layer 0</translation>
+    </message>
+    <message>
+        <source>%1 ; le fichier s&apos;ouvre comme l&apos;image fusionnée de Krita, sans ses calques</source>
+        <translation>%1; the file opens as Krita&apos;s merged image, without its layers</translation>
+    </message>
+    <message>
+        <source>document Krita invalide : %1</source>
+        <translation>invalid Krita document: %1</translation>
+    </message>
+    <message>
+        <source>l&apos;archive n&apos;a pas d&apos;entrée mimetype</source>
+        <translation>the archive has no mimetype entry</translation>
+    </message>
+    <message>
+        <source>le mimetype de l&apos;archive n&apos;est pas application/x-krita</source>
+        <translation>the archive mimetype is not application/x-krita</translation>
+    </message>
+    <message>
+        <source>l&apos;archive n&apos;a pas de maindoc.xml</source>
+        <translation>the archive has no maindoc.xml</translation>
+    </message>
+    <message>
+        <source>maindoc.xml : un type de document avec un sous-ensemble DTD interne n&apos;est pas accepté</source>
+        <translation>maindoc.xml: a document type with an internal DTD subset is not accepted</translation>
+    </message>
+    <message>
+        <source>maindoc.xml : %1</source>
+        <translation>maindoc.xml: %1</translation>
+    </message>
+    <message>
+        <source>maindoc.xml n&apos;a pas d&apos;élément IMAGE</source>
+        <translation>maindoc.xml has no IMAGE element</translation>
+    </message>
+    <message>
+        <source>la taille de l&apos;image doit être un nombre entier de pixels de 1 à %1</source>
+        <translation>the image size must be a whole number of pixels from 1 to %1</translation>
+    </message>
+    <message>
+        <source>le canevas dépasse la limite de 1 Gio</source>
+        <translation>the canvas exceeds the 1 GiB limit</translation>
+    </message>
+    <message>
+        <source>l&apos;espace de couleurs %1 de Krita n&apos;est pas encore pris en charge</source>
+        <translation>the Krita color space %1 is not supported yet</translation>
+    </message>
+    <message>
+        <source>les résolutions horizontale et verticale diffèrent ; la résolution horizontale est gardée</source>
+        <translation>the horizontal and vertical resolutions differ; the horizontal resolution is kept</translation>
+    </message>
+    <message>
+        <source>aucun calque du document Krita n&apos;a pu être importé</source>
+        <translation>no layer of the Krita document could be imported</translation>
+    </message>
+    <message>
+        <source>Calque 1</source>
+        <translation type="unfinished">Layer 1</translation>
+    </message>
+    <message>
+        <source>les assistants de dessin et les images de référence ont été laissés de côté</source>
+        <translation>drawing assistants and reference images were left out</translation>
+    </message>
+</context>
+<context>
+    <name>krafile::Reader</name>
+    <message>
+        <source>%1 : taille de pixel %2 qui ne correspond pas à son espace de couleurs</source>
+        <translation>%1: pixel size %2 does not match its color space</translation>
+    </message>
+    <message>
+        <source>les calques décodés dépassent la limite de 1 Gio</source>
+        <translation>the decoded layers exceed the 1 GiB limit</translation>
+    </message>
+    <message>
+        <source>%1 : tuile abîmée</source>
+        <translation>%1: damaged tile</translation>
+    </message>
+    <message>
+        <source>Calque %1</source>
+        <translation type="unfinished">Layer %1</translation>
+    </message>
+    <message>
+        <source>le mode %1 de Krita est rendu de façon approchée</source>
+        <translation>the Krita %1 mode is approximated</translation>
+    </message>
+    <message>
+        <source>le mode %1 de Krita n&apos;est pas pris en charge ; le calque s&apos;ouvre en mode Normal</source>
+        <translation>the Krita %1 mode is not supported; the layer opens in Normal mode</translation>
+    </message>
+    <message>
+        <source>les verrous de couches (fusion par couche de Krita) sont ignorés</source>
+        <translation>channel locks (Krita&apos;s per-channel blending) are ignored</translation>
+    </message>
+    <message>
+        <source>Hériter de l&apos;alpha n&apos;est pas pris en charge ; ces calques se fondent normalement</source>
+        <translation>Inherit Alpha is not supported; these layers blend normally</translation>
+    </message>
+    <message>
+        <source>les calques animés s&apos;ouvrent avec l&apos;image que Krita a enregistrée dans le calque</source>
+        <translation>animated layers open with the frame Krita saved in the layer</translation>
+    </message>
+    <message>
+        <source>les masques de filtre</source>
+        <translation>filter masks</translation>
+    </message>
+    <message>
+        <source>les masques de transformation</source>
+        <translation>transform masks</translation>
+    </message>
+    <message>
+        <source>les masques de colorisation</source>
+        <translation>colorize masks</translation>
+    </message>
+    <message>
+        <source>les masques inconnus</source>
+        <translation>unknown masks</translation>
+    </message>
+    <message>
+        <source>%1 ne sont pas pris en charge et ont été laissés de côté</source>
+        <translation>%1 are not supported and were left out</translation>
+    </message>
+    <message>
+        <source>seul le premier masque de transparence d&apos;un calque est gardé</source>
+        <translation>only the first transparency mask of a layer is kept</translation>
+    </message>
+    <message>
+        <source>les pixels d&apos;un masque de transparence manquent dans le fichier</source>
+        <translation>the pixels of a transparency mask are missing from the file</translation>
+    </message>
+    <message>
+        <source>groupes trop imbriqués</source>
+        <translation type="unfinished">groups nested too deeply</translation>
+    </message>
+    <message>
+        <source>plus de %1 calques</source>
+        <translation>more than %1 layers</translation>
+    </message>
+    <message>
+        <source>les calques dans l&apos;espace de couleurs %1 de Krita ne sont pas pris en charge et ont été laissés de côté</source>
+        <translation>layers in the Krita %1 color space are not supported and were left out</translation>
+    </message>
+    <message>
+        <source>le calque ne nomme pas de fichier de pixels ; il s&apos;ouvre vide</source>
+        <translation>the layer names no pixel file; it opens empty</translation>
+    </message>
+    <message>
+        <source>les pixels du calque manquent dans le fichier ; il s&apos;ouvre vide</source>
+        <translation>the layer pixels are missing from the file; it opens empty</translation>
+    </message>
+    <message>
+        <source>le mode d&apos;un groupe en passe-transmission est ignoré, comme dans Krita</source>
+        <translation>a pass-through group&apos;s mode is ignored, as in Krita</translation>
+    </message>
+    <message>
+        <source>les calques vectoriels</source>
+        <translation>vector layers</translation>
+    </message>
+    <message>
+        <source>les calques de filtre</source>
+        <translation>filter layers</translation>
+    </message>
+    <message>
+        <source>les calques de remplissage</source>
+        <translation>fill layers</translation>
+    </message>
+    <message>
+        <source>les calques de fichier</source>
+        <translation>file layers</translation>
+    </message>
+    <message>
+        <source>les calques clones</source>
+        <translation>clone layers</translation>
+    </message>
+    <message>
+        <source>les calques de type inconnu</source>
+        <translation>layers of unknown type</translation>
+    </message>
+    <message>
+        <source>%1 de Krita ne sont pas encore pris en charge et ont été laissés de côté</source>
+        <translation>Krita %1 are not supported yet and were left out</translation>
     </message>
 </context>
 <context>
@@ -23699,6 +26798,393 @@ Data points must be set before measurements can be recorded.</translation>
     <message>
         <source>fichier.png</source>
         <translation>file.png</translation>
+    </message>
+    <message>
+        <source>Exécute un droplet sur les fichiers donnés.</source>
+        <translation>Runs a droplet on the given files.</translation>
+    </message>
+    <message>
+        <source>droplet</source>
+        <translation>droplet</translation>
+    </message>
+</context>
+<context>
+    <name>orafile</name>
+    <message>
+        <source>le mode %1 de Krita est rendu de façon approchée</source>
+        <translation>the Krita %1 mode is approximated</translation>
+    </message>
+    <message>
+        <source>le mode %1 n&apos;est pas pris en charge ; le calque s&apos;ouvre en mode Normal</source>
+        <translation>the %1 mode is not supported; the layer opens in Normal mode</translation>
+    </message>
+    <message>
+        <source>document OpenRaster invalide : %1</source>
+        <translation>invalid OpenRaster document: %1</translation>
+    </message>
+    <message>
+        <source>l&apos;entrée mimetype manque ou n&apos;est pas image/openraster</source>
+        <translation>the mimetype entry is missing or is not image/openraster</translation>
+    </message>
+    <message>
+        <source>stack.xml manque</source>
+        <translation>stack.xml is missing</translation>
+    </message>
+    <message>
+        <source>stack.xml n&apos;a pas d&apos;élément &lt;image&gt;</source>
+        <translation>stack.xml has no &lt;image&gt; element</translation>
+    </message>
+    <message>
+        <source>taille d&apos;image invalide</source>
+        <translation>invalid image size</translation>
+    </message>
+    <message>
+        <source>la taille %1 × %2 dépasse %3 pixels de côté</source>
+        <translation>the size %1 × %2 exceeds %3 pixels per side</translation>
+    </message>
+    <message>
+        <source>le canevas dépasse la limite de 1 Gio</source>
+        <translation>the canvas exceeds the 1 GiB limit</translation>
+    </message>
+    <message>
+        <source>les résolutions horizontale et verticale diffèrent ; la résolution horizontale est gardée</source>
+        <translation>the horizontal and vertical resolutions differ; the horizontal resolution is kept</translation>
+    </message>
+    <message>
+        <source>le fichier OpenRaster n&apos;a pas de calque</source>
+        <translation>the OpenRaster file has no layers</translation>
+    </message>
+    <message>
+        <source>Calque 1</source>
+        <translation type="unfinished">Layer 1</translation>
+    </message>
+    <message>
+        <source>OpenRaster ne contient que des calques RVB ; convertissez d&apos;abord le document en RVB ou en niveaux de gris</source>
+        <translation>OpenRaster only holds RGB layers; convert the document to RGB or Grayscale first</translation>
+    </message>
+    <message>
+        <source>les calques en 32 bits sont enregistrés en PNG 16 bits</source>
+        <translation>32-bit layers are saved as 16-bit PNG</translation>
+    </message>
+    <message>
+        <source>les couches alpha ne sont pas enregistrées en OpenRaster</source>
+        <translation>alpha channels are not saved in OpenRaster</translation>
+    </message>
+    <message>
+        <source>le profil de couleur n&apos;est pas enregistré en OpenRaster ; les lecteurs supposent sRVB</source>
+        <translation>the color profile is not saved in OpenRaster; readers assume sRGB</translation>
+    </message>
+    <message>
+        <source>les calques en niveaux de gris sont enregistrés en RVB</source>
+        <translation>grayscale layers are saved as RGB</translation>
+    </message>
+    <message>
+        <source>les repères ne sont pas enregistrés en OpenRaster</source>
+        <translation>guides are not saved in OpenRaster</translation>
+    </message>
+    <message>
+        <source>les tranches ne sont pas enregistrées en OpenRaster</source>
+        <translation>slices are not saved in OpenRaster</translation>
+    </message>
+    <message>
+        <source>les annotations ne sont pas enregistrées en OpenRaster</source>
+        <translation>annotations are not saved in OpenRaster</translation>
+    </message>
+</context>
+<context>
+    <name>orafile::Reader</name>
+    <message>
+        <source>l&apos;image du calque manque dans l&apos;archive ; le calque s&apos;ouvre vide</source>
+        <translation>the layer image is missing from the archive; the layer opens empty</translation>
+    </message>
+    <message>
+        <source>%1 : image trop grande</source>
+        <translation>%1: image too large</translation>
+    </message>
+    <message>
+        <source>les calques décodés dépassent la limite de 1 Gio</source>
+        <translation>the decoded layers exceed the 1 GiB limit</translation>
+    </message>
+    <message>
+        <source>des images de calque ne sont pas en PNG comme le veut OpenRaster ; elles ont été lues quand même</source>
+        <translation>some layer images are not PNG as OpenRaster requires; they were read anyway</translation>
+    </message>
+    <message>
+        <source>Calque %1</source>
+        <translation type="unfinished">Layer %1</translation>
+    </message>
+    <message>
+        <source>groupes trop imbriqués</source>
+        <translation type="unfinished">groups nested too deeply</translation>
+    </message>
+    <message>
+        <source>plus de %1 calques</source>
+        <translation>more than %1 layers</translation>
+    </message>
+    <message>
+        <source>position de calque hors limites</source>
+        <translation>layer position out of range</translation>
+    </message>
+    <message>
+        <source>le calque n&apos;a pas d&apos;image ; il s&apos;ouvre vide</source>
+        <translation>the layer has no image; it opens empty</translation>
+    </message>
+    <message>
+        <source>les éléments OpenRaster &lt;%1&gt; ne sont pas pris en charge et ont été passés</source>
+        <translation>OpenRaster &lt;%1&gt; elements are not supported and were skipped</translation>
+    </message>
+</context>
+<context>
+    <name>orafile::Warnings</name>
+    <message>
+        <source> et %1 autres</source>
+        <translation> and %1 more</translation>
+    </message>
+</context>
+<context>
+    <name>orafile::Writer</name>
+    <message>
+        <source>ce mode de fusion n&apos;a pas d&apos;équivalent OpenRaster ; il est enregistré en Normal</source>
+        <translation>this blend mode has no OpenRaster equivalent; it is saved as Normal</translation>
+    </message>
+    <message>
+        <source>Verrouiller les pixels de l&apos;image est enregistré comme le verrou d&apos;OpenRaster ; il se rouvre en Tout verrouiller</source>
+        <translation>Lock Image Pixels is saved as OpenRaster&apos;s lock; it reopens as Lock All</translation>
+    </message>
+    <message>
+        <source>Verrouiller la position n&apos;est pas enregistré en OpenRaster</source>
+        <translation>Lock Position is not saved in OpenRaster</translation>
+    </message>
+    <message>
+        <source>OpenRaster n&apos;a pas de masque d&apos;écrêtage ; ces calques sont enregistrés sans</source>
+        <translation>OpenRaster has no clipping mask; these layers are saved without one</translation>
+    </message>
+    <message>
+        <source>OpenRaster ne garde pas les couches exclues de la fusion</source>
+        <translation>OpenRaster does not keep channels excluded from blending</translation>
+    </message>
+    <message>
+        <source>OpenRaster ne garde pas la fusion conditionnelle</source>
+        <translation>OpenRaster does not keep Blend If</translation>
+    </message>
+    <message>
+        <source>les styles de calque ne sont pas enregistrés en OpenRaster</source>
+        <translation>layer styles are not saved in OpenRaster</translation>
+    </message>
+    <message>
+        <source>les couleurs des calques ne sont pas enregistrées en OpenRaster</source>
+        <translation>layer colors are not saved in OpenRaster</translation>
+    </message>
+    <message>
+        <source>les liens entre calques ne sont pas enregistrés en OpenRaster</source>
+        <translation>layer links are not saved in OpenRaster</translation>
+    </message>
+    <message>
+        <source>l&apos;opacité du fond est combinée à l&apos;opacité du calque</source>
+        <translation>fill opacity is combined with layer opacity</translation>
+    </message>
+    <message>
+        <source>l&apos;opacité du fond est appliquée aux pixels enregistrés</source>
+        <translation>fill opacity is applied to the saved pixels</translation>
+    </message>
+    <message>
+        <source>groupes trop imbriqués</source>
+        <translation type="unfinished">groups nested too deeply</translation>
+    </message>
+    <message>
+        <source>les masques des groupes ne sont pas enregistrés en OpenRaster</source>
+        <translation>group masks are not saved in OpenRaster</translation>
+    </message>
+    <message>
+        <source>les calques de réglage ne s&apos;enregistrent pas en OpenRaster et ont été laissés de côté (l&apos;image fusionnée garde leur effet)</source>
+        <translation>adjustment layers cannot be saved in OpenRaster and were left out (the merged image keeps their effect)</translation>
+    </message>
+    <message>
+        <source>les calques de texte, de forme, de remplissage et les objets dynamiques sont enregistrés comme leurs pixels</source>
+        <translation>type, shape and fill layers and Smart Objects are saved as their pixels</translation>
+    </message>
+    <message>
+        <source>les masques de fusion sont appliqués aux pixels du calque</source>
+        <translation>layer masks are applied to the layer pixels</translation>
+    </message>
+    <message>
+        <source>les masques de fusion désactivés ne sont pas enregistrés en OpenRaster</source>
+        <translation>disabled layer masks are not saved in OpenRaster</translation>
+    </message>
+    <message>
+        <source>les masques vectoriels sont appliqués aux pixels du calque</source>
+        <translation>vector masks are applied to the layer pixels</translation>
+    </message>
+    <message>
+        <source>un calque de %1 × %2 est trop grand pour OpenRaster</source>
+        <translation>a %1 × %2 layer is too large for OpenRaster</translation>
+    </message>
+</context>
+<context>
+    <name>saveoptions</name>
+    <message>
+        <source>%1 octets</source>
+        <translation>%1 bytes</translation>
+    </message>
+    <message>
+        <source>%1 Ko</source>
+        <translation>%1 KB</translation>
+    </message>
+    <message>
+        <source>%1 Mo</source>
+        <translation type="unfinished">%1 MB</translation>
+    </message>
+    <message>
+        <source>Options JPEG</source>
+        <translation>JPEG Options</translation>
+    </message>
+    <message>
+        <source>Cache :</source>
+        <translation type="unfinished">Matte:</translation>
+    </message>
+    <message>
+        <source>Sans</source>
+        <translation type="unfinished">None</translation>
+    </message>
+    <message>
+        <source>Options d&apos;image</source>
+        <translation type="unfinished">Image Options</translation>
+    </message>
+    <message>
+        <source>Qualité :</source>
+        <translation type="unfinished">Quality:</translation>
+    </message>
+    <message>
+        <source>fichier léger</source>
+        <translation>small file</translation>
+    </message>
+    <message>
+        <source>fichier lourd</source>
+        <translation>large file</translation>
+    </message>
+    <message>
+        <source>Options de format</source>
+        <translation>Format Options</translation>
+    </message>
+    <message>
+        <source>Standard de la ligne de base</source>
+        <translation>Baseline (&quot;Standard&quot;)</translation>
+    </message>
+    <message>
+        <source>Ligne de base optimisée</source>
+        <translation>Baseline Optimized</translation>
+    </message>
+    <message>
+        <source>Progressif</source>
+        <translation>Progressive</translation>
+    </message>
+    <message>
+        <source>Balayages :</source>
+        <translation>Scans:</translation>
+    </message>
+    <message>
+        <source>Options TIFF</source>
+        <translation>TIFF Options</translation>
+    </message>
+    <message>
+        <source>Compression de l&apos;image</source>
+        <translation>Image Compression</translation>
+    </message>
+    <message>
+        <source>LZW</source>
+        <translation>LZW</translation>
+    </message>
+    <message>
+        <source>ZIP</source>
+        <translation type="unfinished">ZIP</translation>
+    </message>
+    <message>
+        <source>JPEG</source>
+        <translation type="unfinished">JPEG</translation>
+    </message>
+    <message>
+        <source>Ordre des pixels</source>
+        <translation>Pixel Order</translation>
+    </message>
+    <message>
+        <source>Entrelacé (RVBRVB)</source>
+        <translation>Interleaved (RGBRGB)</translation>
+    </message>
+    <message>
+        <source>Par couche (RRVVBB)</source>
+        <translation>Per Channel (RRGGBB)</translation>
+    </message>
+    <message>
+        <source>Ordre des octets</source>
+        <translation>Byte Order</translation>
+    </message>
+    <message>
+        <source>IBM PC</source>
+        <translation>IBM PC</translation>
+    </message>
+    <message>
+        <source>Macintosh</source>
+        <translation>Macintosh</translation>
+    </message>
+    <message>
+        <source>Enregistrer la pyramide d&apos;images</source>
+        <translation>Save Image Pyramid</translation>
+    </message>
+    <message>
+        <source>Enregistrer la transparence</source>
+        <translation>Save Transparency</translation>
+    </message>
+    <message>
+        <source>Compression des calques</source>
+        <translation>Layer Compression</translation>
+    </message>
+    <message>
+        <source>RLE (enregistrement plus rapide, fichiers plus volumineux)</source>
+        <translation>RLE (faster saves, bigger files)</translation>
+    </message>
+    <message>
+        <source>ZIP (enregistrement plus lent, fichiers plus petits)</source>
+        <translation>ZIP (slower saves, smaller files)</translation>
+    </message>
+    <message>
+        <source>Supprimer les calques et enregistrer une copie</source>
+        <translation>Discard Layers and Save a Copy</translation>
+    </message>
+    <message>
+        <source>Options Targa</source>
+        <translation>Targa Options</translation>
+    </message>
+    <message>
+        <source>Résolution</source>
+        <translation type="unfinished">Resolution</translation>
+    </message>
+    <message>
+        <source>16 bits/pixel</source>
+        <translation>16 bits/pixel</translation>
+    </message>
+    <message>
+        <source>24 bits/pixel</source>
+        <translation>24 bits/pixel</translation>
+    </message>
+    <message>
+        <source>32 bits/pixel</source>
+        <translation>32 bits/pixel</translation>
+    </message>
+    <message>
+        <source>Compresser (RLE)</source>
+        <translation>Compress (RLE)</translation>
+    </message>
+    <message>
+        <source>Options DDS</source>
+        <translation>DDS Options</translation>
+    </message>
+    <message>
+        <source>Compression</source>
+        <translation type="unfinished">Squeeze</translation>
+    </message>
+    <message>
+        <source>Générer les mipmaps</source>
+        <translation>Generate Mipmaps</translation>
     </message>
 </context>
 <context>

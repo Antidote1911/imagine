@@ -61,6 +61,7 @@ private:
     void frameSection(QVBoxLayout* v, int frame);    // Cadre : taille, position, image, ajustements
     void shapeAppearance(QVBoxLayout* v, int index); // Aspect d'un calque de forme : fond, contour
     void liveShapeSection(QVBoxLayout* v, int index); // Forme d'un calque de forme dynamique : L, H, rayons
+    void gradientSection(QVBoxLayout* v, int index);  // Dégradé d'un calque Dégradé : arrêts, style, angle, échelle (PhotoCraft)
     QVBoxLayout* section(QVBoxLayout* v, const QString& title);
     void commandButton(class QLayout* l, const char* id, const char* icon = nullptr, const QString& label = {});
     void applyTransform(double w, double h, bool widthTyped);

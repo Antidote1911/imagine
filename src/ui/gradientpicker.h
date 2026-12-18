@@ -13,6 +13,9 @@ QIcon gradientPresetIcon(const img::GradientStops& stops, QSize size);
 
 // Bibliothèque des dégradés (panneau Dégradés, sélecteurs) : les groupes de PhotoCraft au départ, puis les .grd
 // importés ; gardée dans les réglages comme un .grd (groupe, sous-groupe et dossier en chemin)
+class QSettings;
+class QMimeData;
+
 class GradientStore : public QObject {
     Q_OBJECT
 public:
@@ -20,6 +23,8 @@ public:
     const std::vector<img::GradientGroup>& groups() const { return groups_; }
     void setGroups(std::vector<img::GradientGroup> groups);
     void reset(); // les dégradés par défaut
+    // Migrer les paramètres prédéfinis : les groupes des réglages donnés dont le nom manque ici, ajoutés à la fin ; rend leur nombre
+    int migrateFrom(QSettings& other);
     // Nouveau dégradé (gradient.presets.new) : dans le premier groupe (« Paramètres prédéfinis » s'il n'y en a pas),
     // nom unique dans la bibliothèque (« nom 2 »…, « Personnalisé » s'il est vide) ; rend le nom retenu
     QString add(img::GradientPreset preset, const QString& name);
@@ -51,8 +56,17 @@ public:
     // Dégradé choisi dans la liste et le chemin de ses groupes (groupe, sous-groupe)
     std::optional<std::pair<img::GradientPreset, std::vector<std::string>>> selectedPreset() const;
 
+    // Panneau Dégradés : un dégradé se glisse sur l'image, qui le dépose (CanvasWidget, Session::dropGradient)
+    void enableCanvasDrag();
+    static constexpr const char* kMime = "application/x-imagine-gradient";
+    static std::optional<img::GradientPreset> presetFromMime(const QMimeData* data);
+
 signals:
     void chosen(const img::GradientPreset& preset);
+
+protected:
+    QStringList mimeTypes() const override;
+    QMimeData* mimeData(const QList<QTreeWidgetItem*>& items) const override;
 
 private:
     void rebuild();

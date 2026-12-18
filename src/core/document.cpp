@@ -1851,7 +1851,24 @@ void Document::compositeStyled(int i, const std::function<void(Rect, uint8_t*)>&
         const auto tile = cropEffectMaps(*maps, r);
         std::vector<uint8_t> local(static_cast<size_t>(r.w) * r.h * 4, 0);
         render(r, local.data());
-        paintEffects(*tile, *l.style, mode, opacity, l.fillOpacity, local.data(), frame, bounds(), out, stride, r, overrideShape, l.advanced.blendInterior, styleGradientBox(i));
+        // Le contour d'un calque de forme, repeint par-dessus les effets intérieurs (dosé par le seul masque de fusion)
+        std::vector<float> vstroke;
+        if (l.fill && l.shape && l.stroke && l.vmask && l.vmask->enabled && l.stroke->width > 0 && l.stroke->opacity > 0) {
+            const ShapeStroke& st = *l.stroke;
+            const std::vector<float> cov = strokeCoverage(l.vmask->path, st, r);
+            MaskRows pixelMask(l, r, bounds(), 1 & ~hidden);
+            vstroke.resize(static_cast<size_t>(r.w) * r.h * 4);
+            for (int y = 0; y < r.h; ++y) {
+                const uint8_t* pv = pixelMask.row(r.y + y);
+                for (int x = 0; x < r.w; ++x) {
+                    float* o = vstroke.data() + (static_cast<size_t>(y) * r.w + x) * 4;
+                    for (int k = 0; k < 3; ++k) o[k] = std::clamp(st.color[static_cast<size_t>(k)], 0.f, 1.f);
+                    o[3] = cov[static_cast<size_t>(y) * r.w + x] * st.opacity * (pv ? pv[x] / 255.f : 1.f);
+                }
+            }
+        }
+        paintEffects(*tile, *l.style, mode, opacity, l.fillOpacity, local.data(), frame, bounds(), out, stride, r, overrideShape, l.advanced.blendInterior, styleGradientBox(i),
+                     vstroke.empty() ? nullptr : vstroke.data());
     }
     if (!hidden) return;
     MaskRows hide(l, r, bounds(), hidden);
@@ -2317,6 +2334,18 @@ void mapDocumentPoints(Document& doc, const std::function<std::pair<double, doub
     for (Note& n : doc.notes) mapF(n.position);
     for (CountGroup& g : doc.countGroups)
         for (PointF& p : g.points) mapF(p);
+}
+
+bool placeNotes(std::vector<Note>& notes, int width, int height, int sourceHeight, bool& outside)
+{
+    outside = false;
+    if (sourceHeight <= 0) return false;
+    const double scale = static_cast<double>(height) / sourceHeight;
+    for (Note& n : notes) {
+        n.position = {static_cast<float>(n.position.x * scale), static_cast<float>(n.position.y * scale)};
+        outside |= !(n.position.x >= 0 && n.position.x < width && n.position.y >= 0 && n.position.y < height);
+    }
+    return true;
 }
 
 } // namespace img

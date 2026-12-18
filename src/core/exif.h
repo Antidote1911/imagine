@@ -4,6 +4,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <algorithm>
 #include <string>
 #include <vector>
 
@@ -12,7 +13,15 @@ namespace img {
 struct CameraInfo {
     double focal = 0;   // FocalLength (mm), 0 : absente
     double focal35 = 0; // FocalLengthIn35mmFilm (mm), 0 : absente
+    double exposureTime = 0, fNumber = 0, iso = 0; // ExposureTime (s), FNumber, ISOSpeedRatings ; 0 : absents
     std::string make, model;
+    // Fusion HDR Pro : t × ISO/100 / N² (N = 1, ISO 100 s'ils manquent) ; 0 sans durée d'exposition (PhotoCraft)
+    double exposureFactor() const
+    {
+        if (exposureTime <= 0) return 0;
+        const double n = fNumber > 0 ? std::max(fNumber, 0.1) : 1;
+        return exposureTime * (iso > 0 ? iso : 100) / 100 / (n * n);
+    }
     // La focale équivalente 24 × 36 si elle est connue, sinon la focale réelle, sinon 0 (règle de PhotoCraft)
     double bestFocal() const { return focal35 > 0 ? focal35 : focal; }
 };

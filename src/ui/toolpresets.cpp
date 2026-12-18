@@ -186,6 +186,7 @@ void resetTool(ToolState& t, Tool tool)
         break;
     case Tool::ContentAwareMove: // le Mode reste (#12183)
         t.patch.structure = d.patch.structure, t.patch.color = d.patch.color, t.patch.moveAllLayers = d.patch.moveAllLayers;
+        t.patch.transformOnDrop = d.patch.transformOnDrop;
         break;
     case Tool::RedEye: t.redEye = d.redEye; break;
     case Tool::Pencil: t.autoErase = d.autoErase; break;
@@ -275,20 +276,47 @@ void ToolPresetLibrary::setSortByTool(bool on)
     emit changed();
 }
 
-ToolPresetLibrary::ToolPresetLibrary()
+namespace {
+
+std::vector<ToolPreset> readToolPresets(const QSettings& settings)
 {
-    sorted_ = QSettings().value(QStringLiteral("toolPresets/sortByTool"), false).toBool();
-    const QVariantList saved = QSettings().value(QStringLiteral("toolPresets/list")).toList();
-    for (const QVariant& v : saved) {
+    std::vector<ToolPreset> presets;
+    for (const QVariant& v : settings.value(QStringLiteral("toolPresets/list")).toList()) {
         const QVariantMap m = v.toMap();
         const int tool = m.value(QStringLiteral("tool"), -1).toInt();
         const QString name = m.value(QStringLiteral("name")).toString().trimmed();
         if (tool < 0 || tool > static_cast<int>(Tool::Zoom) || name.isEmpty()) continue;
         ToolPreset p{name, static_cast<Tool>(tool), m.value(QStringLiteral("options")).toMap(), std::nullopt};
         if (const QColor c(m.value(QStringLiteral("color")).toString()); c.isValid()) p.color = c;
-        presets_.push_back(std::move(p));
+        presets.push_back(std::move(p));
     }
+    return presets;
+}
+
+} // namespace
+
+ToolPresetLibrary::ToolPresetLibrary()
+{
+    sorted_ = QSettings().value(QStringLiteral("toolPresets/sortByTool"), false).toBool();
+    presets_ = readToolPresets(QSettings());
     sort();
+}
+
+int ToolPresetLibrary::migrateFrom(QSettings& other)
+{
+    // Liste à plat : un outil prédéfini dont le nom manque (règle de PhotoCraft)
+    int added = 0;
+    for (ToolPreset& p : readToolPresets(other)) {
+        if (std::any_of(presets_.begin(), presets_.end(), [&](const ToolPreset& e) { return e.name == p.name; })) continue;
+        presets_.push_back(std::move(p));
+        ++added;
+    }
+    if (added) {
+        sort();
+        save();
+        emit changed();
+    }
+    return added;
 }
 
 void ToolPresetLibrary::save() const

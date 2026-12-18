@@ -6,6 +6,7 @@
 #include "core/artboard.h"
 #include "core/frame.h"
 
+#include "core/gradientmask.h"
 #include "core/heal.h"
 
 #include "blendcombo.h"
@@ -34,6 +35,7 @@
 #include <QPolygonF>
 #include <QPointingDevice>
 #include <QTabletEvent>
+#include <QTimer>
 #include <QWheelEvent>
 
 #include <cmath>
@@ -147,6 +149,7 @@ CanvasWidget::CanvasWidget(Session* session, ToolState* tools, QWidget* parent)
     : QWidget(parent), session_(session), tools_(tools)
 {
     pyramid_.reset(session->doc().width(), session->doc().height());
+    setAcceptDrops(true); // dégradés du panneau Dégradés (canvasgradient.cpp)
     // Ligne de la règle gardée dans le document ; chaque changement y retourne
     if (const auto& r = session->doc().ruler)
         ruler_ = Ruler{QPointF(r->x1, r->y1), QPointF(r->x2, r->y2), r->protractor ? std::optional<QPointF>(QPointF(r->px, r->py)) : std::nullopt};
@@ -767,8 +770,13 @@ void CanvasWidget::paintOverlayUnrotated(QPainter& p, const QRect& exposed)
         paintTransform(p); // comme dans Photoshop, le contour de la sélection est caché pendant la transformation
         return;
     }
+    if (camBox_) {
+        paintContentMoveBox(p); // le contour suit la boîte de Transformer en cas de dépôt
+        return;
+    }
     paintSelection(p, exposed);
     paintEditBox(p);
+    if (tools_->tool == Tool::Gradient) paintLiveGradient(p);
     if (tools_->tool == Tool::Crop) paintCrop(p);
     if (tools_->tool == Tool::PerspectiveCrop) paintPerspective(p);
 
@@ -823,12 +831,12 @@ void CanvasWidget::paintOverlayUnrotated(QPainter& p, const QRect& exposed)
         p.drawEllipse(e);
         p.restore();
     }
-    if (tools_->symmetry && tools_->symmetryTool()) {
+    if (const std::optional<img::Symmetry> symmetry = tools_->symmetryTool() ? activeSymmetry() : std::nullopt) {
         // Les axes de la symétrie, coupés au document, comme le tracé de symétrie de Photoshop
         p.save();
         p.setRenderHint(QPainter::Antialiasing);
         const img::Document& doc = session_->doc();
-        for (const auto& sg : tools_->symmetry->segments(doc.width(), doc.height())) {
+        for (const auto& sg : symmetry->segments(doc.width(), doc.height())) {
             const QLineF line(fromDoc({sg[0], sg[1]}), fromDoc({sg[2], sg[3]}));
             p.setPen(QPen(QColor(0, 0, 0, 120), 3));
             p.drawLine(line);
@@ -1120,6 +1128,8 @@ void CanvasWidget::updateCursorShape()
         if (drag_ == Drag::None) setCursor(perspectiveCornerAt(lastPos_).first >= 0 ? Qt::SizeAllCursor : Qt::CrossCursor);
     } else if (isTransforming()) {
         if (drag_ == Drag::None) setCursor(transformCursor(hover_ ? transformPartAt(lastPos_) : TransformMove));
+    } else if (camBox_) {
+        if (drag_ == Drag::None) setCursor(contentMoveCursor(lastPos_));
     } else if (tools_->tool == Tool::Move || (drag_ == Drag::None && moveStandIn(held)) || drag_ == Drag::MoveLayer || drag_ == Drag::MoveSelected) setCursor(QCursor(icons::pixmap(QStringLiteral("move"), 22, Qt::white), 11, 11));
     else if (tools_->tool == Tool::Crop && drag_ == Drag::None) {
         // Flèche selon la poignée survolée, main dans le cadre, croix en dehors
@@ -1152,12 +1162,14 @@ void CanvasWidget::updateCursorShape()
     else if (ToolState::typeTool(tools_->tool)) setCursor(Qt::IBeamCursor);
     else if (tools_->tool == Tool::SliceSelect) setCursor(Qt::ArrowCursor);
     else if (tools_->tool == Tool::Slice) setCursor(QCursor(icons::pixmap(QStringLiteral("slice"), 22, Qt::white), 4, 18));
+    else if (tools_->tool == Tool::Gradient && drag_ == Drag::None) setCursor(liveCursor(lastPos_));
     else setCursor(Qt::CrossCursor);
 }
 
 void CanvasWidget::toolChanged()
 {
     if (text_) commitText(); // changer d'outil valide le texte en cours, comme dans Photoshop
+    if (tools_->tool != Tool::ContentAwareMove) cancelContentMoveBox(); // un autre outil abandonne la boîte (PhotoCraft)
     removeLive();
     session_->setMaskTint(tools_->tool == Tool::AdjustmentBrush && tools_->adjustmentBrush.overlay);
     if (tools_->tool != Tool::Crop) {
@@ -1608,6 +1620,10 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
         if (perspectivePress(pos, mods)) drag_ = Drag::PerspectiveWarp;
         return;
     }
+    if (camBox_) { // Transformer en cas de dépôt : la boîte prend les appuis (canvascontentmove.cpp)
+        contentMovePress(pos, mods);
+        return;
+    }
 
     if (!text_ && guidePress(pos, mods)) return;
     if (moveStandIn(mods)) {
@@ -1670,6 +1686,7 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
         zoomPressAt(pos, mods, tools_->zoomOut != bool(mods & Qt::AltModifier));
         return;
     }
+    if (tools_->tool == Tool::Gradient && livePress(pos, mods)) return; // mode Dégradé (canvasgradient.cpp)
     if (tools_->tool == Tool::Eyedropper || (altPicks(tools_->tool) && (mods & Qt::AltModifier) && !(mods & Qt::ControlModifier))) {
         pickBackground_ = tools_->tool == Tool::Eyedropper && (mods & Qt::AltModifier); // Alt + Pipette : l'arrière-plan
         drag_ = Drag::Pick;
@@ -1726,6 +1743,26 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
             if (transformPart_ >= WarpPoint && t.warp->mesh) warpClick_ = t.warp->mesh->points[static_cast<size_t>(transformPart_ - WarpPoint)];
         }
         if (t.warp && t.warp->mesh && transformPart_ == TransformMove) warpGrab_ = t.warp->toMesh().paramAt({docPos.x(), docPos.y()});
+        // Ancres choisies (PhotoCraft) : Maj + clic sur une ancre l'ajoute ou la retire, Maj + glisser ailleurs trace
+        // un rectangle qui en ajoute ; un glisser sur une ancre hors du choix la choisit seule ; un clic ailleurs vide
+        warpToggle_ = false;
+        warpMarquee_.reset();
+        if (t.warp && t.warp->style == img::WarpStyle::Custom && t.warp->mesh) {
+            const bool shift = mods & Qt::ShiftModifier;
+            const size_t nx = t.warp->mesh->nx();
+            if (transformPart_ >= WarpPoint) {
+                const size_t k = static_cast<size_t>(transformPart_ - WarpPoint);
+                const bool anchor = k % nx % 3 == 0 && k / nx % 3 == 0;
+                std::vector<size_t> sel = warpSelection();
+                if (shift && anchor) warpToggle_ = true;
+                else if (std::find(sel.begin(), sel.end(), k) == sel.end()) setWarpSelection(anchor ? std::vector<size_t>{k} : std::vector<size_t>{});
+            } else if (shift) {
+                transformPart_ = WarpMarquee;
+                warpMarquee_ = QRectF(pos, pos);
+            } else {
+                setWarpSelection({});
+            }
+        }
         drag_ = Drag::Transform;
         return;
     }
@@ -2000,6 +2037,13 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
         if (!adjustmentBrushPrepare()) return;
     }
     img::Layer* layer = session_->doc().activeLayer();
+    // Sans calque actif, une couche alpha ciblée se peint quand même (PhotoCraft) : un calque vide tient lieu du calque
+    // (pas de verrou, rien à garder)
+    static img::Layer noLayer;
+    if (!layer && session_->alphaTarget() >= 0 && (tools_->painting() || tools_->tool == Tool::PaintBucket || tools_->tool == Tool::Gradient)) {
+        noLayer = img::Layer();
+        layer = &noLayer;
+    }
     if (!layer) { // Sélection › Désélectionner les calques : rien à peindre
         if (session_->doc().layerCount() > 0) refuse(tools_->tool, Refusal::NoLayer);
         return;
@@ -2058,6 +2102,7 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
         if (tools_->tool == Tool::Gradient) {
             drag_ = Drag::Gradient;
             gradientStarted_ = false;
+            gradientLive_ = gradientNewLine_ = false; // Dégradé classique : les pixels sont peints
             return;
         }
         const BucketSettings& b = tools_->bucket;
@@ -2219,6 +2264,14 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
         return;
     }
     strokeErases_ = eraserTip || tools_->tool == Tool::Eraser;
+    if (tools_->tool == Tool::MixerBrush && !eraserTip && !(mods & Qt::AltModifier) && tools_->symmetry && !symmetryWarned_ &&
+        !QSettings().value(QStringLiteral("symmetry/skipUnsupportedTool")).toBool()) {
+        // Premier trait du Pinceau mélangeur avec une symétrie : il peint sans elle, puis l'alerte de Photoshop, une fois
+        // par session, avec « Ne plus afficher » (PhotoCraft #17385, #21614). Montrée au relâchement : une boîte ouverte
+        // pendant l'appui prendrait le relâchement
+        symmetryWarned_ = true;
+        symmetryAlertPending_ = true;
+    }
     if (tools_->tool == Tool::MixerBrush && !eraserTip) {
         // Pinceau mélangeur. Alt + clic charge la forme de la couleur sous le pointeur (calque, ou image fusionnée
         // avec « Échantillonner tous les calques »)
@@ -2265,7 +2318,7 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
                    : strokeErases_ ? tr("Gomme")
                                    : tr("Pinceau");
     // Forme d'historique, et gomme avec « Effacer de l'historique » (Alt l'inverse) : le pixel revient vers le même
-    // calque (ou son masque) dans l'instantané d'ouverture
+    // calque (ou son masque) dans la source choisie dans le panneau Historique (par défaut l'instantané d'ouverture)
     PixelReader historySource;
     // « Effacer de l'historique » coché mais grisé (l'état source n'a pas ce calque) : la gomme efface ; Alt, qui le
     // demande, reçoit l'alerte (PhotoCraft #17692)
@@ -2273,13 +2326,18 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
     if ((tools_->tool == Tool::HistoryBrush && !eraserTip) || art || (strokeErases_ && historyErase)) {
         const img::History& h = session_->history();
         const QString who = strokeErases_ ? tr("la gomme") : art ? tr("la forme d'historique artistique") : tr("la forme d'historique");
-        if (h.snapshotWidth() != session_->doc().width() || h.snapshotHeight() != session_->doc().height()) {
+        // La source choisie dans le panneau Historique a été supprimée : rien à peindre (PhotoCraft #12850)
+        if (!h.hasSource()) {
+            emit refused(tr("Impossible d'utiliser %1, car aucun état d'historique n'a été désigné comme source de peinture.").arg(who));
+            return;
+        }
+        if (h.sourceWidth() != session_->doc().width() || h.sourceHeight() != session_->doc().height()) {
             emit message(tr("Impossible d'utiliser %1, car la taille de la zone de travail ne correspond pas à celle de l'état "
                             "d'historique.").arg(who));
             return;
         }
         // Mode et profondeur de l'état source (refus de PhotoCraft, relevés dans Photoshop)
-        const img::PixelFormat now = session_->doc().color.format, then = h.snapshotFormat();
+        const img::PixelFormat now = session_->doc().color.format, then = h.sourceFormat();
         const bool otherMode = now.mode != then.mode, pixels = !session_->grayTarget();
         QString why;
         if (art) {
@@ -2302,7 +2360,7 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
             emit refused(tr("Impossible d'utiliser %1, car %2.").arg(who, why));
             return;
         }
-        const img::Layer* src = h.snapshotLayer(layer->uid);
+        const img::Layer* src = session_->historySourceLayer(*layer, strokeErases_);
         const bool onMask = session_->editingMask();
         if (!src || !src->hasPixels() || (onMask && !src->mask) || session_->alphaTarget() >= 0) {
             emit message(tr("Impossible d'utiliser %1, car l'état d'historique ne contient pas de calque correspondant.").arg(who));
@@ -2378,7 +2436,11 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
                     session_->doc().bounds(), session_->doc().selection());
     stroke_->setPreserveTransparency(keepAlpha);
     // Symétrie de peinture : le trait est aussi posé à travers ses copies
-    if (tools_->symmetry && tools_->symmetryTool()) stroke_->setMirrors(tools_->symmetry->mirrors());
+    if (const std::optional<img::Symmetry> symmetry = tools_->symmetryTool() ? activeSymmetry() : std::nullopt) {
+        stroke_->setMirrors(symmetry->mirrors());
+        if (symmetry->mode == img::SymmetryMode::Path)
+            stroke_->setLocalMirror([axis = *symmetry](double x, double y) { return axis.localMirror(x, y); });
+    }
     // Derrière : l'état source passe sous les pixels du calque au lieu de les remplacer
     if (historySource) stroke_->setSource(std::move(historySource), brush.mode != img::BlendMode::Behind);
     if (tools_->tool == Tool::PatternStamp && !eraserTip) {
@@ -2861,7 +2923,12 @@ void CanvasWidget::pointerMove(QPointF pos, double pressure, Qt::KeyboardModifie
         update();
         break;
     }
+    case Drag::LiveGradient: liveMove(pos, mods); break;
     case Drag::Gradient:
+        if (gradientLive_) {
+            gradientDrawMove(pos, mods);
+            break;
+        }
         // Le glisser commence à 4 points d'écran de l'appui (PhotoCraft) : un clic tremblé ne trace rien
         if (!gradientStarted_ && QLineF(fromDoc(pressDoc_), pos).length() < 4) break;
         gradientStarted_ = true;
@@ -2918,6 +2985,15 @@ void CanvasWidget::pointerMove(QPointF pos, double pressure, Qt::KeyboardModifie
     case Drag::Patch: {
         const QPointF d = toDoc(pos) - pressDoc_;
         patchOffset_ = QPoint(static_cast<int>(std::lround(d.x())), static_cast<int>(std::lround(d.y())));
+        // Pièce : la réparation suit le pointeur (PhotoCraft patch_preview), un calcul par tour de boucle au plus
+        if (tools_->tool == Tool::Patch && !tools_->patch.contentAware && !patchPreviewPending_ &&
+            (session_->grayTarget() || formatRefusal(tools_->tool, session_->doc().color.format).isEmpty())) {
+            patchPreviewPending_ = true;
+            QTimer::singleShot(0, this, [this] {
+                patchPreviewPending_ = false;
+                if (drag_ == Drag::Patch && session_) session_->previewPatch(patchOffset_, tools_->patch);
+            });
+        }
         update();
         break;
     }
@@ -2939,6 +3015,7 @@ void CanvasWidget::pointerMove(QPointF pos, double pressure, Qt::KeyboardModifie
     case Drag::Transform:
         dragTransform(toDoc(pos), mods);
         break;
+    case Drag::ContentMoveBox: contentMoveDrag(toDoc(pos), mods); break;
     case Drag::Puppet: puppetMove(pos, mods); break;
     case Drag::PerspectiveWarp: perspectiveMove(pos, mods); break;
     case Drag::Lasso:
@@ -2989,7 +3066,9 @@ void CanvasWidget::pointerMove(QPointF pos, double pressure, Qt::KeyboardModifie
         break;
     }
     case Drag::None:
-        if (tools_->tool == Tool::Crop || isTransforming()) updateCursorShape();
+        if (tools_->tool == Tool::Crop || isTransforming() || camBox_) updateCursorShape();
+        if (tools_->tool == Tool::Gradient && !spaceDown_ && !(mods & (Qt::AltModifier | Qt::ControlModifier)) && !isTransforming())
+            setCursor(liveCursor(pos)); // parties de la ligne du dégradé dynamique
         if (extras_.guides && !extras_.lockGuides && (tools_->tool == Tool::Move || (mods & Qt::ControlModifier))) {
             // Sur un repère : le curseur de déplacement de repère
             const int g = guideAt(pos);
@@ -3083,7 +3162,12 @@ void CanvasWidget::pointerRelease()
     }
     if (drag_ == Drag::Transform) {
         drag_ = Drag::None;
+        releaseWarp();
         emit transformChanged(); // Propriétés attend la fin du glissement
+        return;
+    }
+    if (drag_ == Drag::ContentMoveBox) {
+        drag_ = Drag::None;
         return;
     }
     if (drag_ == Drag::BrushResize || drag_ == Drag::ColorHud) {
@@ -3172,6 +3256,16 @@ void CanvasWidget::pointerRelease()
         if (isPerspectiveWarping()) perspectiveRelease();
         return;
     }
+    if (drag_ == Drag::LiveGradient) {
+        drag_ = Drag::None;
+        liveRelease();
+        return;
+    }
+    if (drag_ == Drag::Gradient && gradientLive_) {
+        drag_ = Drag::None;
+        gradientDrawRelease();
+        return;
+    }
     const Drag was = drag_;
     drag_ = Drag::None;
     if (!smartGuides_.empty()) {
@@ -3226,15 +3320,21 @@ void CanvasWidget::pointerRelease()
     case Drag::Patch: {
         const QPoint off = patchOffset_;
         patchOffset_ = {};
+        session_->endContentMovePreview(); // l'aperçu part ; le calcul exact suit
         update();
         if (!off.isNull()) {
             const QString why = session_->grayTarget() ? QString() : formatRefusal(tools_->tool, session_->doc().color.format);
             if (!why.isEmpty()) {
                 emit refused(why);
             } else if (tools_->tool == Tool::ContentAwareMove) {
-                QApplication::setOverrideCursor(Qt::WaitCursor);
-                session_->contentAwareMove(off, tools_->patch);
-                QApplication::restoreOverrideCursor();
+                // Transformer en cas de dépôt : une boîte sur la pièce d'abord ; sinon le déplacement tout de suite
+                if (!tools_->patch.transformOnDrop || !beginContentMoveBox(off)) {
+                    QString why;
+                    QApplication::setOverrideCursor(Qt::WaitCursor);
+                    const bool done = session_->contentAwareMove(off, tools_->patch, {}, &why);
+                    QApplication::restoreOverrideCursor();
+                    if (!done && !why.isEmpty()) emit message(why);
+                }
             } else {
                 if (!tools_->patch.contentAware && session_->patchAreaEmpty(tools_->patch.destination ? off : QPoint()))
                     emit message(tr("Impossible d'utiliser l'outil Pièce : la zone sélectionnée est vide."));
@@ -3410,6 +3510,15 @@ void CanvasWidget::pointerRelease()
         o.fill.mode = usableMode(g.mode, session_->targetHasTransparency(), true);
         const std::vector<img::BlendMode> greyed = img::greyedLayerModes(session_->doc().color.format);
         if (std::find(greyed.begin(), greyed.end(), o.fill.mode) != greyed.end()) o.fill.mode = img::BlendMode::Normal;
+        // Masque de fusion : les niveaux de gris de la méthode, tables mesurées de PhotoCraft (#17547, #17548, #18672, #18673)
+        if (session_->editingMask() && session_->alphaTarget() < 0 && !session_->inQuickMask()) {
+            const auto rgb = [](const QColor& c) { return std::array<float, 3>{static_cast<float>(c.redF()), static_cast<float>(c.greenF()), static_cast<float>(c.blueF())}; };
+            img::GradientPreset preset = g.preset;
+            preset.smoothness = 1; // cuit à Lissage 100 %, comme ToolState::gradientStops
+            if (auto mask = img::maskToolGradient(preset, rgb(tools_->foreground), rgb(tools_->background), g.method, g.classic,
+                                                  o.fill.mode == img::BlendMode::Normal, session_->doc().color))
+                o.stops = std::move(*mask);
+        }
         session_->gradient(pressDoc_, gradientEnd(), o);
         break;
     }
@@ -4178,7 +4287,41 @@ double safeScale(double v)
 
 } // namespace
 
-bool CanvasWidget::beginTransform(TransformMode mode, bool outline)
+std::optional<img::Symmetry> CanvasWidget::activeSymmetry() const
+{
+    if (!tools_->symmetry || tools_->symmetry->mode != img::SymmetryMode::Path) return tools_->symmetry;
+    for (const img::NamedPath& np : session_->paths())
+        if (np.name == tools_->symmetry->source) return img::Symmetry::fromPath(np.path, np.name);
+    return std::nullopt;
+}
+
+bool CanvasWidget::pathTransformTarget() const
+{
+    if (tools_->tool != Tool::PathSelection && tools_->tool != Tool::DirectSelection) return false;
+    const int active = session_->activePath();
+    const img::Path* p = active >= 0 ? session_->pathAt(active) : nullptr;
+    return p && showTargetPath_ && p->controlBounds().has_value();
+}
+
+img::Path CanvasWidget::pathTransformPreview() const
+{
+    if (!session_->transformingPath()) return {};
+    img::Path p = session_->pathBeforeTransform();
+    const TransformState& t = tools_->transform;
+    const double tol = 0.25 / std::max(zoom_, 0.01);
+    if (t.warp) {
+        const img::Warp& w = *t.warp;
+        img::bendPath(p, [&w](double x, double y) { return w.map(x, y); }, tol);
+    } else if (t.quad) {
+        if (const auto h = t.homography()) img::bendPath(p, [&h](double x, double y) { return h->apply(x, y); }, tol);
+    } else {
+        const img::Affine m = t.matrix();
+        img::mapPath(p, [&m](double x, double y) { return std::pair{m.a * x + m.c * y + m.tx, m.b * x + m.d * y + m.ty}; });
+    }
+    return p;
+}
+
+bool CanvasWidget::beginTransform(TransformMode mode, bool outline, bool path)
 {
     if (isTransforming()) {
         transformMode_ = mode;
@@ -4191,15 +4334,28 @@ bool CanvasWidget::beginTransform(TransformMode mode, bool outline)
     }
     if (drag_ != Drag::None || stroke_) return false;
     if (polygon_) cancelPolygon();
-    const std::optional<QRectF> frame = outline ? std::nullopt : session_->loneTextFrame();
-    if (!session_->beginTransform(outline)) return false;
-    // Un texte seul : la boîte entoure son cadre ou sa ligne, pas son encre (PhotoCraft)
-    tools_->transform.start(frame ? QRectF(frame->toAlignedRect()) : QRectF(session_->floatingRect()));
+    // Transformation libre du tracé : la boîte encadre ses ancrages et ses tangentes (un tracé droit garde un pixel)
+    if (!outline && (path || pathTransformTarget())) {
+        const int active = session_->activePath();
+        const img::Path* p = session_->pathAt(active);
+        const auto cb = p ? p->controlBounds() : std::nullopt;
+        if (!cb || active < 0 || !session_->beginPathTransform(active)) return false;
+        pathSel_.clear();
+        pathSegment_.reset();
+        emit pathSelectionChanged();
+        tools_->transform.start(QRectF(QPointF((*cb)[0], (*cb)[1]), QPointF(std::max((*cb)[2], (*cb)[0] + 1), std::max((*cb)[3], (*cb)[1] + 1))));
+    } else {
+        const std::optional<QRectF> frame = outline ? std::nullopt : session_->loneTextFrame();
+        if (!session_->beginTransform(outline)) return false;
+        // Un texte seul : la boîte entoure son cadre ou sa ligne, pas son encre (PhotoCraft)
+        tools_->transform.start(frame ? QRectF(frame->toAlignedRect()) : QRectF(session_->floatingRect()));
+    }
     transformMode_ = mode;
     if (mode == TransformMode::Warp) tools_->transform.makeWarp();
     else if (mode == TransformMode::Distort || mode == TransformMode::Perspective) tools_->transform.makeQuad();
     cropEdited_ = false;
     warpClick_.reset();
+    warpSelected_.clear();
     updateCursorShape();
     update();
     emit transformChanged();
@@ -4302,6 +4458,7 @@ bool CanvasWidget::repeatTransform(const TransformState& last)
         w.bounds = {w.bounds[0] + d.x(), w.bounds[1] + d.y(), w.bounds[2] + d.x(), w.bounds[3] + d.y()};
         if (w.mesh)
             for (img::P2& p : w.mesh->points) p[0] += d.x(), p[1] += d.y();
+        if (w.values.size() == 7) w.values[0] += d.x(), w.values[2] += d.x(), w.values[1] += d.y(), w.values[3] += d.y(); // cylindre
         t.warp = std::move(w);
     }
     if (last.quad) { // coins libres : la même forme, déplacée avec le nouveau contenu
@@ -4463,7 +4620,11 @@ int CanvasWidget::warpPartAt(QPointF pos) const
         return std::abs(pos.x() - h.x()) <= kHandle && std::abs(pos.y() - h.y()) <= kHandle;
     };
     const img::BezierMesh m = w.toMesh();
-    if (w.style == img::WarpStyle::Custom && w.mesh) {
+    if (w.style == img::WarpStyle::Cylinder && w.values.size() == 7) { // les cinq poignées du cylindre
+        const auto h = img::CylinderValues::fromValues(w.values).handlePoints();
+        for (size_t i = 0; i < h.size(); ++i)
+            if (near(h[i])) return WarpCylinder + static_cast<int>(i);
+    } else if (w.style == img::WarpStyle::Custom && w.mesh) {
         const size_t nx = m.nx();
         for (int pass = 0; pass < 2; ++pass) // les ancres d'abord, puis les poignées
             for (size_t k = 0; k < m.points.size(); ++k) {
@@ -4488,19 +4649,96 @@ void CanvasWidget::dragWarp(QPointF mouse)
     TransformState t = transformStart_;
     img::Warp& w = *t.warp;
     const img::P2 d{mouse.x() - pressDoc_.x(), mouse.y() - pressDoc_.y()};
+    if (transformPart_ == WarpMarquee) {
+        warpMarquee_ = QRectF(fromDoc(pressDoc_), fromDoc(mouse)).normalized();
+        update();
+        return;
+    }
     if (transformPart_ == WarpBend) {
         w.bend = std::round(w.bendForHandle({mouse.x(), mouse.y()}) * 10) / 10;
+    } else if (w.style == img::WarpStyle::Cylinder && w.values.size() == 7) {
+        // Une poignée règle ses valeurs, la surface déplace tout le cylindre ; des valeurs sans cylindre sont refusées
+        img::CylinderHandle handle = img::CylinderHandle::Surface;
+        if (transformPart_ >= WarpCylinder && transformPart_ < WarpCylinder + 5) handle = static_cast<img::CylinderHandle>(transformPart_ - WarpCylinder);
+        else if (transformPart_ != TransformMove) return;
+        auto c = img::Warp::cylinder(img::CylinderValues::fromValues(w.values).moved(handle, d).values(), w.bounds);
+        if (!c) return;
+        w = std::move(*c);
     } else if (w.style == img::WarpStyle::Custom && w.mesh) {
         const std::vector<img::P2> base = w.mesh->points;
-        if (transformPart_ >= WarpPoint) w.mesh->dragPoint(base, static_cast<size_t>(transformPart_ - WarpPoint), d);
-        else if (transformPart_ == TransformMove) w.mesh->pull(base, warpGrab_.first, warpGrab_.second, d);
-        else return;
+        if (transformPart_ >= WarpPoint) {
+            const size_t k = static_cast<size_t>(transformPart_ - WarpPoint);
+            if (warpToggle_) { // Maj + glisser une ancre : elle se déplace, seule si elle n'était pas choisie
+                if (QLineF(fromDoc(pressDoc_), fromDoc(mouse)).length() < 3) return;
+                warpToggle_ = false;
+                const std::vector<size_t> sel = warpSelection();
+                if (std::find(sel.begin(), sel.end(), k) == sel.end()) setWarpSelection({k});
+            }
+            const std::vector<size_t> sel = warpSelection();
+            if (std::find(sel.begin(), sel.end(), k) != sel.end()) w.mesh->dragPoints(base, sel, k, d);
+            else w.mesh->dragPoint(base, k, d);
+        } else if (transformPart_ == TransformMove) {
+            w.mesh->pull(base, warpGrab_.first, warpGrab_.second, d);
+        } else {
+            return;
+        }
     } else {
         return;
     }
     tools_->transform = t;
     update();
     emit transformChanged();
+}
+
+std::vector<size_t> CanvasWidget::warpSelection() const
+{
+    const TransformState& t = tools_->transform;
+    if (!t.warp || t.warp->style != img::WarpStyle::Custom || !t.warp->mesh) return {};
+    const img::BezierMesh& m = *t.warp->mesh;
+    if (warpSelectedKnots_.first != m.us || warpSelectedKnots_.second != m.vs) return {};
+    std::vector<size_t> out;
+    for (const size_t k : warpSelected_)
+        if (k < m.points.size()) out.push_back(k);
+    return out;
+}
+
+void CanvasWidget::setWarpSelection(std::vector<size_t> anchors)
+{
+    warpSelected_ = std::move(anchors);
+    const TransformState& t = tools_->transform;
+    if (t.warp && t.warp->mesh) warpSelectedKnots_ = {t.warp->mesh->us, t.warp->mesh->vs};
+    update();
+}
+
+// Fin d'un glisser de la déformation : le rectangle ajoute les ancres qu'il entoure ; Maj + clic sans glisser
+// ajoute l'ancre ou la retire
+void CanvasWidget::releaseWarp()
+{
+    const TransformState& t = tools_->transform;
+    if (!t.warp || !t.warp->mesh || t.warp->style != img::WarpStyle::Custom) {
+        warpMarquee_.reset();
+        warpToggle_ = false;
+        return;
+    }
+    const img::BezierMesh& m = *t.warp->mesh;
+    std::vector<size_t> sel = warpSelection();
+    if (transformPart_ == WarpMarquee && warpMarquee_) {
+        const size_t nx = m.nx();
+        for (size_t k = 0; k < m.points.size(); ++k)
+            if (k % nx % 3 == 0 && k / nx % 3 == 0 && warpMarquee_->contains(fromDoc(QPointF(m.points[k][0], m.points[k][1]))) &&
+                std::find(sel.begin(), sel.end(), k) == sel.end())
+                sel.push_back(k);
+        if (!sel.empty()) warpClick_ = m.points[sel.front()];
+        setWarpSelection(std::move(sel));
+    } else if (warpToggle_ && transformPart_ >= WarpPoint) {
+        const size_t k = static_cast<size_t>(transformPart_ - WarpPoint);
+        if (const auto at = std::find(sel.begin(), sel.end(), k); at != sel.end()) sel.erase(at);
+        else sel.push_back(k);
+        setWarpSelection(std::move(sel));
+    }
+    warpMarquee_.reset();
+    warpToggle_ = false;
+    update();
 }
 
 // Bouton de la barre d'options : passer de la transformation manuelle à la déformation et retour. Une
@@ -4519,9 +4757,9 @@ void CanvasWidget::toggleWarp()
         t.warp.reset();
         t.pendingSplit.reset();
     } else {
-        const bool outline = session_->transformingOutline();
+        const bool outline = session_->transformingOutline(), path = session_->transformingPath();
         commitTransform();
-        beginTransform(TransformMode::Free, outline);
+        beginTransform(TransformMode::Free, outline, path);
         return;
     }
     updateCursorShape();
@@ -4535,6 +4773,7 @@ void CanvasWidget::warpSplit(img::WarpSplit how)
     TransformState& t = tools_->transform;
     t.makeWarp();
     transformMode_ = TransformMode::Warp;
+    if (t.warp->style == img::WarpStyle::Cylinder) return; // un cylindre n'a pas de fractionnement (PhotoCraft)
     if (t.warp->style != img::WarpStyle::Custom) t.warp = img::resizeWarp(*t.warp, 1);
     if (how == img::WarpSplit::Remove) {
         if (auto w = img::splitWarp(*t.warp, warpClick_, how)) t.warp = std::move(w);
@@ -4550,7 +4789,7 @@ void CanvasWidget::warpSplit(img::WarpSplit how)
 void CanvasWidget::setWarpGrid(int n)
 {
     TransformState& t = tools_->transform;
-    if (!t.warp) return;
+    if (!t.warp || t.warp->style == img::WarpStyle::Cylinder) return; // ni grille ni fractionnement sur un cylindre
     t.warpGrid = n;
     if (n >= 3) t.warp = img::resizeWarp(*t.warp, static_cast<size_t>(n));
     else if (t.warp->isIdentity()) t.warp = img::resizeWarp(*t.warp, 1); // Par défaut : un seul carreau, tiers en repères
@@ -4633,6 +4872,20 @@ void CanvasWidget::paintWarp(QPainter& p, const QTransform& view)
         p.setPen(QPen(QColor(255, 255, 255, guide ? 140 : 255), 1, guide ? Qt::DotLine : Qt::SolidLine));
         p.drawPolyline(line);
     };
+    if (w.style == img::WarpStyle::Cylinder && w.values.size() == 7) {
+        // Cylindre (PhotoCraft #12513) : son contour, le milieu et les tiers de la hauteur ; cinq poignées carrées
+        for (const double u : {0.0, 0.5, 1.0}) stroke(curve(true, u), false);
+        for (const double v : {0.0, 1.0 / 3.0, 2.0 / 3.0, 1.0}) stroke(curve(false, v), false);
+        p.setRenderHint(QPainter::Antialiasing, false);
+        p.setBrush(Qt::white);
+        p.setPen(QPen(QColor(0, 0, 0, 160), 1));
+        for (const img::P2& h : img::CylinderValues::fromValues(w.values).handlePoints()) {
+            const QPointF a = fromDoc(QPointF(h[0], h[1]));
+            p.drawRect(QRectF(std::round(a.x()) - 3.5, std::round(a.y()) - 3.5, 7, 7));
+        }
+        p.restore();
+        return;
+    }
     const bool single = m.us.size() == 2 && m.vs.size() == 2;
     for (double u : m.us) stroke(curve(true, u), false);
     for (double v : m.vs) stroke(curve(false, v), false);
@@ -4658,13 +4911,24 @@ void CanvasWidget::paintWarp(QPainter& p, const QTransform& view)
                 }
             }
         p.setRenderHint(QPainter::Antialiasing, false);
-        p.setBrush(Qt::white);
         p.setPen(QPen(QColor(0, 0, 0, 160), 1));
+        const std::vector<size_t> sel = warpSelection();
         for (size_t j = 0; j < ny; j += 3)
             for (size_t i = 0; i < nx; i += 3) {
                 const QPointF a = at(i, j);
+                // Une ancre choisie, ou dans le rectangle en cours, est pleine
+                const bool chosen = std::find(sel.begin(), sel.end(), j * nx + i) != sel.end() || (warpMarquee_ && warpMarquee_->contains(a));
+                p.setBrush(chosen ? QColor(Qt::black) : QColor(Qt::white));
+                p.setPen(QPen(chosen ? QColor(255, 255, 255, 220) : QColor(0, 0, 0, 160), 1));
                 p.drawRect(QRectF(std::round(a.x()) - 3.5, std::round(a.y()) - 3.5, 7, 7));
             }
+        if (warpMarquee_) {
+            p.setBrush(Qt::NoBrush);
+            p.setPen(QPen(QColor(0, 0, 0, 160), 1));
+            p.drawRect(*warpMarquee_);
+            p.setPen(QPen(Qt::white, 1, Qt::DashLine));
+            p.drawRect(*warpMarquee_);
+        }
     } else if (const auto h = w.bendHandle()) {
         p.setRenderHint(QPainter::Antialiasing, false);
         p.setBrush(Qt::white);
@@ -4680,7 +4944,7 @@ QCursor CanvasWidget::transformCursor(int part) const
 {
     if (tools_->transform.warp) { // Déformation : flèche, croix pour placer un fractionnement
         if (tools_->transform.pendingSplit) return QCursor(Qt::CrossCursor);
-        return QCursor(part >= WarpBend ? Qt::PointingHandCursor : Qt::ArrowCursor);
+        return QCursor(part >= WarpBend || (part >= WarpCylinder && part < WarpCylinder + 5) ? Qt::PointingHandCursor : Qt::ArrowCursor);
     }
     if (part == TransformMove) return QCursor(Qt::SizeAllCursor);
     if (part == TransformRotate || transformMode_ == TransformMode::Rotate)
@@ -4806,6 +5070,13 @@ bool CanvasWidget::event(QEvent* e)
         e->accept();
         return true;
     }
+    if (e->type() == QEvent::ShortcutOverride && camBox_) { // Entrée valide la boîte de Transformer en cas de dépôt, Échap l'abandonne
+        const int key = static_cast<QKeyEvent*>(e)->key();
+        if (key == Qt::Key_Return || key == Qt::Key_Enter || key == Qt::Key_Escape) {
+            e->accept();
+            return true;
+        }
+    }
     if (e->type() == QEvent::ShortcutOverride && isTransforming()) {
         const int key = static_cast<QKeyEvent*>(e)->key();
         if (key == Qt::Key_Return || key == Qt::Key_Enter || key == Qt::Key_Escape || key == Qt::Key_Left || key == Qt::Key_Right ||
@@ -4825,6 +5096,20 @@ bool CanvasWidget::event(QEvent* e)
         const int key = static_cast<QKeyEvent*>(e)->key();
         if (((key == Qt::Key_Return || key == Qt::Key_Enter || key == Qt::Key_Escape) && (penSub_ >= 0 || session_->pathAt(session_->activePath()))) ||
             ((key == Qt::Key_Delete || key == Qt::Key_Backspace) && (!pathSel_.empty() || deletableTargetPath()))) {
+            e->accept();
+            return true;
+        }
+    }
+    if (e->type() == QEvent::ShortcutOverride && tools_->tool == Tool::Gradient) {
+        // Dégradé dynamique : Échap pendant un tracé, ← → Suppr et Retour arrière sur la ligne du calque Dégradé
+        const auto* k = static_cast<QKeyEvent*>(e);
+        const bool plain = !(k->modifiers() & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier));
+        const LiveGradientStop sel = liveGradientSelection();
+        const bool removes = sel.index >= 0 && !sel.midpoint &&
+                             (liveFocus_.part == LivePart::Stop || liveFocus_.part == LivePart::Start || liveFocus_.part == LivePart::End);
+        const bool line = liveGradientLayer() >= 0 && drag_ == Drag::None && plain &&
+                          (k->key() == Qt::Key_Left || k->key() == Qt::Key_Right || ((k->key() == Qt::Key_Delete || k->key() == Qt::Key_Backspace) && removes));
+        if ((k->key() == Qt::Key_Escape && (drag_ == Drag::Gradient || drag_ == Drag::LiveGradient)) || line) {
             e->accept();
             return true;
         }
@@ -5004,6 +5289,7 @@ void CanvasWidget::paintSamplers(QPainter& p)
 
 void CanvasWidget::mousePressEvent(QMouseEvent* e)
 {
+    if (e->button() == Qt::RightButton && e->modifiers() == Qt::NoModifier && gradientDrawRight()) return; // #18703
     pointerPress(unrotate(e->position()), 1.0, e->button(), e->modifiers(), false);
 }
 
@@ -5044,6 +5330,7 @@ void CanvasWidget::mouseDoubleClickEvent(QMouseEvent* e)
         return;
     }
     if (e->button() == Qt::LeftButton && sliceDoubleClick(unrotate(e->position()))) return;
+    if (e->button() == Qt::LeftButton && tools_->tool == Tool::Gradient && e->modifiers() == Qt::NoModifier && liveDoubleClick(unrotate(e->position()))) return;
     // Outil Déplacement : un double-clic sur un texte le reprend en saisie, comme dans Photoshop
     if (e->button() == Qt::LeftButton && tools_->tool == Tool::Move && !isTransforming()) {
         const QPointF d = toDoc(unrotate(e->position()));
@@ -5055,6 +5342,11 @@ void CanvasWidget::mouseDoubleClickEvent(QMouseEvent* e)
     }
     if (isPuppetWarping() || isPerspectiveWarping()) { // un double-clic est un clic de plus (Photoshop ne valide pas)
         pointerPress(unrotate(e->position()), 1.0, e->button(), e->modifiers(), false);
+        return;
+    }
+    if (e->button() == Qt::LeftButton && camBox_ && contentMovePartAt(unrotate(e->position())) == TransformMove) {
+        drag_ = Drag::None; // double-clic dans la boîte de Transformer en cas de dépôt : valider
+        commitContentMoveBox();
         return;
     }
     if (e->button() == Qt::LeftButton && isTransforming() && transformPartAt(unrotate(e->position())) == TransformMove) {
@@ -5081,6 +5373,23 @@ void CanvasWidget::mouseReleaseEvent(QMouseEvent* e)
 {
     mods_ = e->modifiers(); // Alt au relâchement du lasso
     if (e->buttons() == Qt::NoButton) pointerRelease();
+    showSymmetryAlert();
+}
+
+void CanvasWidget::showSymmetryAlert()
+{
+    if (!symmetryAlertPending_ || drag_ != Drag::None) return;
+    symmetryAlertPending_ = false;
+    QMessageBox box(QMessageBox::Warning, tr("Imagine"),
+                    tr("La symétrie et l'aperçu du motif ne sont pas pris en charge avec cet outil. Le tracé de symétrie est "
+                       "masqué avec les outils non pris en charge. Le mode Aperçu du motif n'effectue pas de bouclage avec les "
+                       "outils non pris en charge."),
+                    QMessageBox::Ok, this);
+    auto* skip = new QCheckBox(tr("Ne plus afficher"));
+    box.setCheckBox(skip);
+    box.setObjectName(QStringLiteral("symmetryUnsupported"));
+    box.exec();
+    if (skip->isChecked()) QSettings().setValue(QStringLiteral("symmetry/skipUnsupportedTool"), true);
 }
 
 void CanvasWidget::tabletEvent(QTabletEvent* e)
@@ -5100,6 +5409,7 @@ void CanvasWidget::tabletEvent(QTabletEvent* e)
     case QEvent::TabletRelease:
         mods_ = e->modifiers();
         pointerRelease();
+        QTimer::singleShot(0, this, [this] { showSymmetryAlert(); });
         break;
     default:
         break;
@@ -5123,6 +5433,18 @@ void CanvasWidget::keyPressEvent(QKeyEvent* e)
     if (e->key() == Qt::Key_Control && ToolState::typeTool(tools_->tool) && drag_ == Drag::None) updateCursorShape(); // Déplacement momentané
     if (text_ && textKey(e)) return;
     if (sliceKey(e)) return;
+    if (e->key() == Qt::Key_Escape && drag_ == Drag::Gradient) { // #17522
+        gradientDrawCancel(true);
+        return;
+    }
+    if (e->key() == Qt::Key_Escape && drag_ == Drag::LiveGradient) { // la retouche en cours s'efface
+        if (liveDrag_.layer >= 0 && liveDrag_.layer < session_->doc().layerCount()) session_->setLayerFill(liveDrag_.layer, liveDrag_.base);
+        drag_ = Drag::None;
+        liveDrag_ = {};
+        update();
+        return;
+    }
+    if (tools_->tool == Tool::Gradient && liveKey(e)) return;
     // Outil Annotation : Suppr ou Retour arrière supprime la note choisie (après une question), jamais le calque
     if (tools_->tool == Tool::Note && (e->key() == Qt::Key_Delete || e->key() == Qt::Key_Backspace) && session_->selectedNote() >= 0) {
         emit deleteNoteRequested(session_->selectedNote());
@@ -5144,6 +5466,16 @@ void CanvasWidget::keyPressEvent(QKeyEvent* e)
                 update();
                 return;
             }
+        }
+    }
+    if (camBox_ && drag_ == Drag::None) {
+        if (e->key() == Qt::Key_Return || e->key() == Qt::Key_Enter) {
+            commitContentMoveBox();
+            return;
+        }
+        if (e->key() == Qt::Key_Escape) {
+            cancelContentMoveBox();
+            return;
         }
     }
     if (removeLive() && drag_ == Drag::None) {
@@ -5198,10 +5530,19 @@ void CanvasWidget::keyPressEvent(QKeyEvent* e)
         case Qt::Key_Down: d = {0, step}; break;
         default: break;
         }
-        if (!d.isNull() && tools_->transform.warp) { // Déformation : toute la grille se déplace
+        if (!d.isNull() && tools_->transform.warp) { // Déformation : les ancres choisies, sinon toute la grille se déplace
             img::Warp& w = *tools_->transform.warp;
-            if (w.style != img::WarpStyle::Custom || !w.mesh) w = img::resizeWarp(w, 1); // le style devient une grille
-            for (img::P2& p : w.mesh->points) p[0] += d.x(), p[1] += d.y();
+            const std::vector<size_t> sel = warpSelection();
+            if (w.style == img::WarpStyle::Cylinder && w.values.size() == 7) { // le cylindre se déplace tout entier
+                if (auto c = img::Warp::cylinder(img::CylinderValues::fromValues(w.values).moved(img::CylinderHandle::Surface, {d.x(), d.y()}).values(), w.bounds))
+                    w = std::move(*c);
+            } else if (!sel.empty()) {
+                const std::vector<img::P2> base = w.mesh->points;
+                w.mesh->dragPoints(base, sel, sel.front(), {d.x(), d.y()});
+            } else {
+                if (w.style != img::WarpStyle::Custom || !w.mesh) w = img::resizeWarp(w, 1); // le style devient une grille
+                for (img::P2& p : w.mesh->points) p[0] += d.x(), p[1] += d.y();
+            }
             update();
             emit transformChanged();
             return;
@@ -5714,6 +6055,35 @@ bool CanvasWidget::deleteSelectedPathParts()
 {
     img::Path* p = currentPath();
     if (!p || pathSel_.empty()) return false;
+    // Sélection directe sur un segment cliqué : le segment seul s'en va, ses points restent (PhotoCraft delete_segment ;
+    // l'état d'historique garde le nom que PhotoCraft lui donne)
+    if (tools_->tool == Tool::DirectSelection && pathSegment_) {
+        const auto [si, ki] = *pathSegment_;
+        const img::Subpath* sp = si >= 0 && si < static_cast<int>(p->subpaths.size()) ? &p->subpaths[static_cast<size_t>(si)] : nullptr;
+        const int n = sp ? static_cast<int>(sp->knots.size()) : 0;
+        if (sp && ki >= 0 && ki < n && pathSel_ == std::set<std::pair<int, int>>{{si, ki}, {si, (ki + 1) % n}}) {
+            if (!liveShapeEditAllowed(tr("Supprimer le point d'ancrage"))) return true;
+            p = currentPath();
+            if (!p) return true;
+            std::string why;
+            img::Path edited = *p;
+            if (!img::deleteSegment(edited, static_cast<size_t>(si), static_cast<size_t>(ki), &why)) {
+                emit message(QString::fromStdString(why));
+                return true;
+            }
+            dropLiveShape();
+            p = currentPath();
+            *p = std::move(edited);
+            pathSel_.clear();
+            pathSegment_.reset();
+            penSub_ = -1;
+            emit pathSelectionChanged();
+            session_->pathEdited(tr("Supprimer le point d'ancrage"));
+            update();
+            return true;
+        }
+    }
+    pathSegment_.reset();
     // Sélection de tracé : les sous-tracés entiers ; Sélection directe : les points choisis
     if (tools_->tool == Tool::PathSelection) {
         std::set<int> subs;
@@ -5769,6 +6139,7 @@ void CanvasWidget::pathPress(QPointF pos, QPointF docPos, Qt::KeyboardModifiers 
     pathGrab_ = {};
     pathLabel_.clear();
     pathLiveAsk_ = false;
+    pathSegment_.reset();
     drag_ = Drag::PathEdit;
     // Ctrl avec une Plume : la Sélection directe, le temps du clic
     const bool direct = tool == Tool::DirectSelection || ((tool == Tool::Pen || tool == Tool::FreeformPen || tool == Tool::CurvaturePen ||
@@ -5825,9 +6196,10 @@ void CanvasWidget::pathPress(QPointF pos, QPointF docPos, Qt::KeyboardModifiers 
             }
             pathLabel_ = tr("Faire glisser le point d'ancrage");
         } else if (g.part == 4) {
-            // Un segment : ses deux points
+            // Un segment : ses deux points ; Suppr le retire seul (PhotoCraft delete_segment)
             const int n = static_cast<int>(knots.size());
             pathSel_ = {{g.sub, g.knot}, {g.sub, (g.knot + 1) % n}};
+            if (tool == Tool::DirectSelection) pathSegment_ = std::pair{g.sub, g.knot};
             pathLabel_ = tr("Faire glisser le segment");
         } else {
             pathLabel_ = tr("Faire glisser la tangente");
@@ -6254,7 +6626,11 @@ void CanvasWidget::paintPaths(QPainter& p)
         p.restore();
     }
     const img::Path* path = currentPath();
-    const bool tool = ToolState::pathTool(tools_->tool);
+    // Transformation libre du tracé : le tracé tel que la boîte le montre, sans ses points
+    const img::Path transformed = pathTransformPreview();
+    const bool pathTransforming = session_->transformingPath();
+    if (pathTransforming) path = &transformed;
+    const bool tool = ToolState::pathTool(tools_->tool) && !pathTransforming;
     if ((!path || path->empty() || !showTargetPath_) && freeform_.empty()) return;
     p.save();
     p.setRenderHint(QPainter::Antialiasing, true);

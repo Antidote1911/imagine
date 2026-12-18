@@ -1,10 +1,17 @@
-// Panneau « Historique » : liste des états du document courant ; un clic y revient.
+// Panneau « Historique » : les instantanés du document (le premier est le document tel qu'ouvert), puis ses états ; un
+// clic y revient. La colonne de gauche montre la source de la Forme d'historique ; un clic dans cette colonne la choisit.
+// En bas : nouveau document d'après l'état actuel, nouvel instantané, supprimer (règles de PhotoCraft).
 #pragma once
 
 #include <QPointer>
 #include <QWidget>
 
+#include <cstdint>
+
 class QListWidget;
+class QListWidgetItem;
+class QMenu;
+class QToolButton;
 class Session;
 
 class HistoryPanel : public QWidget {
@@ -15,6 +22,14 @@ public:
     int contextChoice_ = -1; // pour les tests : l'entrée du menu du clic droit à lancer sans l'ouvrir
 
     void fillPanelMenu(QMenu& menu); // lignes du menu du panneau
+    // Ligne de la liste de l'instantané i et de l'état i (les instantanés d'abord)
+    int snapshotRow(int i) const { return i; }
+    int stateRow(int i) const;
+    // L'instantané choisi par un clic, tant que l'historique est resté sur l'état que ce clic a fait ; -1 sinon
+    int selectedSnapshot() const;
+    // Boîtes « Nouvel instantané » (Nom, De :) et « Options d'historique » ; faux si annulées
+    bool newSnapshotDialog();
+    bool historyOptionsDialog();
 
 signals:
     void commandRequested(const QString& id); // une commande de la fenêtre (Nouveau document, Effacer l'historique)
@@ -22,7 +37,24 @@ signals:
 private:
     void fillMenu(QMenu& menu, int row);
     void rebuild();
+    void rowClicked(int row);
+    void setSourceAt(int row);
+    void newSnapshotClicked(bool alt);
+    void deleteClicked();
+    void newDocumentFrom(int row);
+    bool isSnapshotRow(int row) const;
+    int indexOfRow(int row) const; // rang de l'instantané ou de l'état de la ligne
+    bool eventFilter(QObject* watched, QEvent* event) override;
 
     QPointer<Session> session_;
     QListWidget* list_;
+    QToolButton* newDocument_;
+    QToolButton* newSnapshot_;
+    QToolButton* delete_;
+    // Instantané choisi : son identifiant, et l'état (identifiant, nombre d'états) où le clic a mis l'historique
+    struct Picked {
+        uint64_t snapshot = 0, state = 0;
+        int count = 0;
+        bool on = false;
+    } picked_;
 };

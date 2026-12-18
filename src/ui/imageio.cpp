@@ -1,12 +1,14 @@
 #include "imageio.h"
 
 #include "core/gif.h"
+#include "core/rastercodecs.h"
 #include "session.h"
 
 #include <QBuffer>
 #include <QColorSpace>
 #include <QCoreApplication>
 #include <QFile>
+#include <QFileInfo>
 #include <QImageReader>
 #include <QImageWriter>
 
@@ -207,11 +209,17 @@ QImage imageOf(const img::FlatImage& f)
 }
 } // namespace
 
+// Extensions des petits formats de PhotoCraft (core/rastercodecs.h), dans l'ordre des types de son Ouvrir
+constexpr const char* kRasterSuffixes[] = {"iff", "lbm", "ilbm", "dds", "dcm", "dicom", "dc3", "dpx", "cin", "fits", "fit", "fts", "pcx",
+                                           "pbm", "pgm", "ppm", "pnm", "pam", "pfm", "qoi", "tga", "icb", "vda", "vst"};
+
 QStringList readableSuffixes()
 {
     QStringList out;
     for (const QByteArray& f : QImageReader::supportedImageFormats()) out << QString::fromLatin1(f).toLower();
     for (const char* s : {"tif", "tiff", "exr", "hdr"})
+        if (!out.contains(QLatin1String(s))) out << QString::fromLatin1(s);
+    for (const char* s : kRasterSuffixes)
         if (!out.contains(QLatin1String(s))) out << QString::fromLatin1(s);
     return out;
 }
@@ -222,6 +230,8 @@ QStringList writableSuffixes()
     for (const QByteArray& f : QImageWriter::supportedImageFormats()) out << QString::fromLatin1(f).toLower();
     for (const char* s : {"tif", "tiff", "exr", "hdr", "gif"})
         if (!out.contains(QLatin1String(s))) out << QString::fromLatin1(s);
+    for (const char* s : kRasterSuffixes)
+        if (img::rasterWritable(img::rasterFormatForSuffix(s)) && !out.contains(QLatin1String(s))) out << QString::fromLatin1(s);
     return out;
 }
 
@@ -251,6 +261,27 @@ bool read(const QString& path, const QByteArray& wanted, img::Document& doc, QSt
             for (const std::string& w : flat.warnings) *warnings << QString::fromStdString(w);
         doc = img::documentFromFlat(flat, background, layer);
         return true;
+    }
+    // Targa, DDS, QOI, FITS, DICOM, DPX, Cineon, Amiga IFF, PCX et Netpbm (PhotoCraft) : d'après le contenu, sinon
+    // l'extension (Targa n'a pas de signature sûre) ; Ouvrir sous : le format choisi
+    {
+        const std::vector<uint8_t> all = bytesOf(data);
+        img::RasterFormat raster = img::rasterFormatForSuffix(format.toStdString());
+        if (format.isEmpty()) {
+            raster = img::rasterFormatOf(all);
+            if (raster == img::RasterFormat::None) raster = img::rasterFormatForSuffix(QFileInfo(path).suffix().toLower().toStdString());
+        }
+        if (raster != img::RasterFormat::None) {
+            std::string why;
+            if (!img::decodeRasterFile(raster, all, flat, why)) {
+                error = QString::fromStdString(why);
+                return false;
+            }
+            if (warnings)
+                for (const std::string& w : flat.warnings) *warnings << QString::fromStdString(w);
+            doc = img::documentFromFlat(flat, background, layer);
+            return true;
+        }
     }
 
     QBuffer buffer;
@@ -320,14 +351,57 @@ bool read(const QString& path, const QByteArray& wanted, img::Document& doc, QSt
     return true;
 }
 
-QByteArray write(const img::Document& doc, const QString& suffix, const WriteOptions& options, QString& error)
+namespace {
+// Les petits formats de PhotoCraft : l'image préparée comme prepare_flat la prépare, puis core/rastercodecs.h
+QByteArray writeRaster(const img::Document& doc, img::RasterFormat format, const img::RasterWriteOptions& options, QString& error, QStringList* notes)
 {
+    using F = img::RasterFormat;
+    img::FileTraits t;
+    t.icc = false;
+    t.deep16 = format == F::Fits || format == F::Dpx || format == F::Cineon || format == F::Netpbm;
+    t.deep32 = format == F::Fits || format == F::Netpbm;
+    t.cmyk = format == F::Netpbm; // PAM CMYK
+    // Sans profil, les couleurs passent en sRVB ; le 32 bits (FITS, PFM) et le CMJN (PAM) gardent leurs nombres
+    const img::PixelFormat f = doc.color.format;
+    if ((f.sample == img::SampleType::F32 && t.deep32 && (f.mode == img::ColorMode::Rgb || f.mode == img::ColorMode::Grayscale)) || (f.mode == img::ColorMode::Cmyk && t.cmyk)) t.icc = true;
+    img::FlatImage flat = img::forFile(doc, t);
+    flat.icc.clear();
+    if (flat.px.empty()) {
+        error = tr("Image trop grande.");
+        return {};
+    }
+    // Couches alpha seulement : les tons directs ne deviennent pas l'alpha d'un Targa ou d'une texture
+    std::vector<img::FlatImage::Extra> alphas;
+    size_t k = 0;
+    for (const img::AlphaChannel& c : doc.channels) {
+        if (c.quickMask) continue;
+        if (!c.spot && k < flat.extras.size()) alphas.push_back(std::move(flat.extras[k]));
+        ++k;
+    }
+    flat.extras = std::move(alphas);
+    std::string why;
+    std::vector<std::string> warnings;
+    const std::vector<uint8_t> bytes = img::encodeRasterFile(format, flat, why, &warnings, options);
+    if (bytes.empty()) {
+        error = why.empty() ? tr("Image trop grande.") : QString::fromStdString(why);
+        return {};
+    }
+    if (notes)
+        for (const std::string& w : warnings) *notes << QString::fromStdString(w);
+    return arrayOf(bytes);
+}
+} // namespace
+
+QByteArray write(const img::Document& doc, const QString& suffix, const WriteOptions& options, QString& error, QStringList* notes)
+{
+    if (const img::RasterFormat raster = img::rasterFormatForSuffix(suffix.toStdString()); img::rasterWritable(raster)) return writeRaster(doc, raster, options.raster, error, notes);
     img::FileTraits t;
     const bool tiff = suffix == QLatin1String("tif") || suffix == QLatin1String("tiff"), exr = suffix == QLatin1String("exr"), hdr = suffix == QLatin1String("hdr");
     const bool png = suffix == QLatin1String("png"), jpeg = suffix == QLatin1String("jpg") || suffix == QLatin1String("jpeg"), bmp = suffix == QLatin1String("bmp"), gif = suffix == QLatin1String("gif");
     if (tiff) t.cmyk = t.lab = t.deep16 = t.deep32 = true;
     if (exr || hdr) t.linear = true;
     if (hdr || jpeg || bmp) t.alpha = false;
+    if (tiff && options.tiffTransparency == false) t.alpha = false; // Enregistrer la transparence décoché : posée sur du blanc
     if (png) t.deep16 = true;
     if (png || bmp || gif) t.palette = true;
     if (bmp || gif) t.icc = false;
@@ -341,7 +415,7 @@ QByteArray write(const img::Document& doc, const QString& suffix, const WriteOpt
         return {};
     }
     std::vector<uint8_t> bytes;
-    if (tiff) bytes = img::encodeTiff(flat, options.tiff);
+    if (tiff) bytes = img::encodeTiff(flat, options.tiff, options.tiffPyramid);
     if (exr) bytes = img::encodeExr(flat);
     if (hdr) bytes = img::encodeHdr(flat);
     if (png && flat.format.colors() == 1 && flat.alpha) bytes = img::encodeGrayAlphaPng(flat);
@@ -372,6 +446,11 @@ QByteArray write(const img::Document& doc, const QString& suffix, const WriteOpt
     buffer.open(QIODevice::WriteOnly);
     QImageWriter writer(&buffer, jpeg ? "jpeg" : suffix.toLatin1());
     if (jpeg || suffix == QLatin1String("webp")) writer.setQuality(options.quality);
+    // Options de format : tables de Huffman ajustées à l'image (ligne de base optimisée), ou balayages progressifs
+    if (jpeg) {
+        writer.setOptimizedWrite(options.jpegFormat == JpegFormat::Optimized);
+        writer.setProgressiveScanWrite(options.jpegFormat == JpegFormat::Progressive);
+    }
     if (!options.comment.isEmpty()) writer.setText(QStringLiteral("Copyright"), options.comment);
     if (!writer.write(image)) {
         error = writer.errorString();

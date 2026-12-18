@@ -1,5 +1,6 @@
 #include "mainwindow.h"
 #include "saveformats.h"
+#include "saveoptions.h"
 #include "colorpicker.h"
 #include "contactsheet.h"
 #include "characterpanel.h"
@@ -15,7 +16,11 @@
 #include "core/blendnative.h"
 #include "core/psd/psd.h"
 #include "core/pdfimport.h"
+#include "core/pdn.h"
+#include "core/xcf.h"
 #include "pdfsave.h"
+#include "krafile.h"
+#include "orafile.h"
 #include "psdfiles.h"
 #include "core/artboard.h"
 #include "artboardexport.h"
@@ -70,6 +75,12 @@
 #include "gradienteditor.h"
 #include "gradientpicker.h"
 #include "patternpicker.h"
+#include "presetmanager.h"
+#include "savewebdialog.h"
+#include "mergehdr.h"
+#include "core/hdrmerge.h"
+#include "core/exif.h"
+#include "scriptevents.h"
 #include "layerspanel.h"
 #include "optionsbar.h"
 #include "session.h"
@@ -90,6 +101,9 @@
 #include "renderdialogs.h"
 #include "lensbatch.h"
 #include "lensdialog.h"
+#include "wideangledialog.h"
+#include "vanishingdialog.h"
+#include "camerarawdialog.h"
 #include "liquifydialog.h"
 #include "selectmaskdialog.h"
 #include "contentawarefilldialog.h"
@@ -288,7 +302,7 @@ bool actionRecordable(const QString& id)
     for (const char* prefix : {"view.", "window.", "workspace.", "help.", "file.openRecent.", "edit.preferences.", "plugins."})
         if (id.startsWith(QLatin1String(prefix))) return false;
     for (const char* other : {"edit.undo", "edit.redo", "edit.stepForward", "edit.stepBackward", "file.exit", "edit.keyboardShortcuts", "edit.menus",
-                              "edit.toolbar", "file.close", "file.closeAll", "file.closeOthers"})
+                              "edit.toolbar", "file.close", "file.closeAll", "file.closeOthers", "edit.presets.presetManager"})
         if (id == QLatin1String(other)) return false;
     return true;
 }
@@ -475,6 +489,9 @@ void MainWindow::createBars()
     connect(toolBox_->colorWell(), &ColorWell::changed, this, &MainWindow::colorsChanged);
     connect(toolBox_->quickMaskButton(), &QToolButton::clicked, this, [this] { commands_[QStringLiteral("select.editInQuickMaskMode")]->trigger(); });
     connect(optionsBar_, &OptionsBar::changed, this, &MainWindow::brushChanged);
+    connect(optionsBar_, &OptionsBar::gradientOptionsEdited, this, [this](bool style, bool reverse, bool dither) {
+        if (CanvasWidget* c = currentCanvas()) c->liveGradientOptionsEdited(style, reverse, dither); // mode Dégradé
+    });
     connect(optionsBar_, &OptionsBar::colorsChanged, this, &MainWindow::colorsChanged);
     // Outil Plan de travail : la taille va au plan choisi (son coin haut gauche reste), sinon au prochain plan
     connect(optionsBar_, &OptionsBar::artboardSizeChosen, this, [this](int width, int height) {
@@ -752,6 +769,12 @@ void MainWindow::createBars()
             s->setNoteColor(s->selectedNote(), {static_cast<uint8_t>(c.red()), static_cast<uint8_t>(c.green()), static_cast<uint8_t>(c.blue()), 255});
     });
     connect(optionsBar_, &OptionsBar::notesPanelRequested, this, [this] { docks_[QStringLiteral("notes")]->toggleView(!docks_[QStringLiteral("notes")]->isVisible()); });
+    connect(optionsBar_, &OptionsBar::contentMoveAnswered, this, [this](bool apply) {
+        CanvasWidget* c = currentCanvas();
+        if (!c) return;
+        if (apply) c->commitContentMoveBox();
+        else c->cancelContentMoveBox();
+    });
     connect(optionsBar_, &OptionsBar::removeAnswered, this, [this](bool apply) {
         CanvasWidget* c = currentCanvas();
         if (!c) return;
@@ -837,6 +860,12 @@ void MainWindow::createBars()
     key("Alt+Backspace", [this] { fillWith(tools_.foreground); });
     key("Ctrl+Backspace", [this] { fillWith(tools_.background); });
     key("Shift+Backspace", [this] { fillDialog(); });
+    // Remplir avec l'historique (edit.fillHistory de PhotoCraft) : la source de la Forme d'historique
+    key("Ctrl+Alt+Backspace", [this] {
+        Session* s = currentSession();
+        if (!s || currentCanvas()->isStroking() || !canPaint(s)) return;
+        if (const QString why = s->fillHistory({}, tr("Remplir")); !why.isEmpty()) QMessageBox::warning(this, tr("Remplir"), why);
+    });
     // « \ » : le masque de fusion du calque actif en surimpression, ou l'image (Photoshop)
     key("\\", [this] {
         if (Session* s = currentSession(); s && s->hasMask()) s->setMaskView(s->maskView() == 2 ? 0 : 2);
@@ -961,7 +990,13 @@ void MainWindow::createDocks()
                               const QPointF d = c->toDoc(QPointF(c->mapFromGlobal(global)));
                               return QPoint(static_cast<int>(std::floor(d.x())), static_cast<int>(std::floor(d.y())));
                           },
-                          [this] { return tools_.wand.sampleSize; }});
+                          [this] { return tools_.wand.sampleSize; },
+                          [this](QPoint global) -> std::optional<QPointF> {
+                              CanvasWidget* c = currentCanvas();
+                              if (!c) return std::nullopt;
+                              return c->toDoc(QPointF(c->mapFromGlobal(global)));
+                          },
+                          [this]() -> QWidget* { return currentCanvas(); }});
     connect(propertiesPanel_, &PropertiesPanel::canvasSizeRequested, this, [this](const QRect& r) {
         // Sans avertissement, même si l'image est rognée (règle de PhotoCraft pour ce panneau)
         if (Session* s = idleSession()) s->resizeCanvas(r, s->docColor(toRgba8(tools_.background)));
@@ -1021,6 +1056,7 @@ void MainWindow::createDocks()
     // Panneau Dégradés : un clic choisit le dégradé de l'outil Dégradé, comme dans Photoshop
     gradientsPanel_ = new GradientPicker;
     gradientsPanel_->setObjectName(QStringLiteral("gradientsPanel"));
+    gradientsPanel_->enableCanvasDrag(); // un dégradé glissé sur l'image s'y dépose (PhotoCraft 1a67d02b95)
     connect(gradientsPanel_, &GradientPicker::chosen, this, [this](const img::GradientPreset& preset) {
         tools_.gradient.preset = preset;
         optionsBar_->refresh();
@@ -1067,6 +1103,13 @@ void MainWindow::createDocks()
         if (!s || k < 0 || k >= static_cast<int>(s->doc().channels.size())) return;
         if (const auto o = askChannelOptions(this, s->doc().channels[static_cast<size_t>(k)])) s->setChannelOptions(k, *o, tr("Options de couche"));
     });
+    connect(channelsPanel_, &ChannelsPanel::newChannelRequested, this, [this] {
+        Session* s = idleSession();
+        if (!s) return;
+        img::AlphaChannel start;
+        start.name = s->nextChannelName().toStdString();
+        if (const auto o = askNewChannel(this, start)) s->newChannel(*o);
+    });
     connect(channelsPanel_, &ChannelsPanel::newSpotRequested, this, [this] {
         Session* s = idleSession();
         if (!s) return;
@@ -1101,6 +1144,7 @@ void MainWindow::createDocks()
         });
     }
     pathsPanel_ = new PathsPanel;
+    pathsPanel_->setSymmetry(&tools_.symmetry);
     connect(pathsPanel_, &PathsPanel::actionRequested, this, [this](PathsPanel::Action a, bool dialog) { pathAction(a, dialog); });
     dm_->addDockWidgetTabToArea(dock("paths", tr("Tracés"), pathsPanel_), bottom);
     for (const char* front : {"color", "properties", "layers"}) docks_[QLatin1String(front)]->setAsCurrentTab();
@@ -1354,7 +1398,8 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
         {QStringLiteral("image.adjustments.equalize"), {[this] {
              Session* s = idleSession();
              if (!s || !s->canAdjust()) return;
-             if (!s->doc().hasSelection()) {
+             // Sur un objet dynamique, la sélection devient le masque filtrant : rien à demander
+             if (!s->doc().hasSelection() || s->smartFilterPending() || s->doc().activeLayer()->smart) {
                  s->equalize(true);
              } else if (const auto whole = askEqualize(this)) {
                  s->equalize(*whole);
@@ -1440,6 +1485,15 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
         {QStringLiteral("filter.render.flame"), {[this] { renderArt(runFlame); }}},
         {QStringLiteral("filter.liquify"), {[this] { filterDialog(runLiquify); }}},
         {QStringLiteral("filter.lensCorrection"), {[this] { filterDialog(runLensCorrection); }}},
+        {QStringLiteral("filter.adaptiveWideAngle"), {[this] { filterDialog(runAdaptiveWideAngle); }}},
+        {QStringLiteral("filter.vanishingPoint"), {[this] { filterDialog(runVanishingPoint); }}},
+        {QStringLiteral("filter.cameraRaw"), {[this] { filterDialog(runCameraRawFilter); }}},
+        {QStringLiteral("layer.blendIntoScene"), {[this] {
+             // PhotoCraft n'a pas encore de lien vers la couche d'IA partagée : aucun service ne prend le travail
+             if (!blendIntoSceneAllowed()) return;
+             QMessageBox::information(this, tr("Fondre dans la scène (IA)"),
+                                      tr("Aucun service d'IA n'est configuré pour fondre un calque dans la scène (fonction image.harmonize) ; le document n'a pas changé."));
+         }}},
         {QStringLiteral("filter.render.pictureFrame"), {[this] { renderArt(runPictureFrame); }}},
         {QStringLiteral("filter.render.tree"), {[this] { renderArt(runTree); }}},
         {QStringLiteral("filter.blur.shapeBlur"), {[this] { filterDialog(runShapeBlur); }}},
@@ -1958,10 +2012,16 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
              if (Session* s = idleSession()) runFileInfo(this, s);
          }}},
         {QStringLiteral("file.print"), {[this] {
-             if (Session* s = idleSession(); s && runPrint(this, s)) statusBar()->showMessage(tr("Imprimé."), 6000);
+             if (Session* s = idleSession(); s && runPrint(this, s)) {
+                 statusBar()->showMessage(tr("Imprimé."), 6000);
+                 fireScriptEvent(QStringLiteral("print"));
+             }
          }}},
         {QStringLiteral("file.printOneCopy"), {[this] {
-             if (Session* s = idleSession(); s && printOneCopy(this, s)) statusBar()->showMessage(tr("Imprimé."), 6000);
+             if (Session* s = idleSession(); s && printOneCopy(this, s)) {
+                 statusBar()->showMessage(tr("Imprimé."), 6000);
+                 fireScriptEvent(QStringLiteral("print"));
+             }
          }}},
         {QStringLiteral("layer.copyCSS"), {[this] {
              // Calque › Copier CSS : le texte va dans le presse-papiers
@@ -1982,10 +2042,16 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
              }
          }}},
         {QStringLiteral("layer.exportAs"), {[this] {
-             if (Session* s = idleSession(); s && runExportAs(this, s, true)) statusBar()->showMessage(tr("Exporté."), 6000);
+             if (Session* s = idleSession(); s && runExportAs(this, s, true)) {
+                 statusBar()->showMessage(tr("Exporté."), 6000);
+                 fireScriptEvent(QStringLiteral("export"));
+             }
          }}},
         {QStringLiteral("file.export.exportAs"), {[this] {
-             if (Session* s = idleSession(); s && runExportAs(this, s)) statusBar()->showMessage(tr("Exporté."), 6000);
+             if (Session* s = idleSession(); s && runExportAs(this, s)) {
+                 statusBar()->showMessage(tr("Exporté."), 6000);
+                 fireScriptEvent(QStringLiteral("export"));
+             }
          }}},
         {QStringLiteral("layer.quickExportAsPng"), {[this] { if (idleSession()) quickExportPng(currentCanvas(), QString(), true); }}},
         {QStringLiteral("file.scripts.deleteAllEmptyLayers"), {[this] {
@@ -2103,6 +2169,20 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
         {QStringLiteral("layer.matting.colorDecontaminate"), {[this] { colorDecontaminate(); }}},
         {QStringLiteral("edit.definePattern"), {[this] { definePattern(); }}},
         {QStringLiteral("edit.defineBrushPreset"), {[this] { defineBrushPreset(); }}},
+        {QStringLiteral("edit.presets.presetManager"), {[this] { presetManager(); }, false}},
+        {QStringLiteral("file.openExrParts"), {[this] { openExrParts(); }, false}},
+        {QStringLiteral("file.import.notes"), {[this] { importNotes(); }}},
+        {QStringLiteral("file.scripts.browse"), {[this] { browseScript(); }, false}},
+        {QStringLiteral("file.automate.createDroplet"), {[this] { createDroplet(); }, false}},
+        {QStringLiteral("file.import.videoFramesToLayers"), {[this] { videoFramesToLayers(); }}},
+        {QStringLiteral("file.scripts.scriptEventsManager"), {[this] {
+             ScriptEventsDialog dlg(this, actionsPanel_->sets());
+             dlg.exec();
+         }, false}},
+        {QStringLiteral("file.export.saveForWebLegacy"), {[this] {
+             if (Session* s = currentSession(); s && runSaveForWeb(this, s)) fireScriptEvent(QStringLiteral("export"));
+         }}},
+        {QStringLiteral("edit.presets.migratePresets"), {[this] { migratePresets(); }, false}},
         {QStringLiteral("edit.defineCustomShape"), {[this] {
              // D'après le tracé choisi, sinon la forme ou le masque vectoriel du calque actif
              Session* s = idleSession();
@@ -2897,6 +2977,8 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
                  }
                  filters << QStringLiteral("Photoshop (*)") << tr("Format de document volumineux (*)");
                  formats << QStringLiteral("psd") << QStringLiteral("psb");
+                 filters << QStringLiteral("OpenRaster (*)") << QStringLiteral("Krita (*)") << QStringLiteral("GIMP (*)") << QStringLiteral("Paint.NET (*)");
+                 formats << QStringLiteral("ora") << QStringLiteral("kra") << QStringLiteral("xcf") << QStringLiteral("pdn");
                  for (const QString& f : imageio::readableSuffixes()) {
                      if (f == QLatin1String("pdf") || psdfiles::isSuffix(f)) continue;
                      filters << QStringLiteral("%1 (*)").arg(f.toUpper());
@@ -2961,6 +3043,7 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
                  if (!ok || !warning.isEmpty()) QMessageBox::warning(this, tr("Photomerge"), ok ? warning : error);
              },
                                                          false});
+    h.insert(QStringLiteral("file.automate.mergeToHdrPro"), {[this] { mergeToHdrPro(); }, false});
     h.insert(QStringLiteral("file.automate.contactSheetII"), {[this] {
                  ContactSheetDialog dlg(ContactSheetSettings::load(), tabs_->count() > 0, this);
                  if (dlg.exec() != QDialog::Accepted) return;
@@ -3627,6 +3710,28 @@ void MainWindow::createMenus()
         });
         panels.insert(QStringLiteral("view.show.slices"), a);
     }
+    // Fichier › Générer › Fichiers d'image (pour le document actif) : activé, les fichiers sont écrits maintenant si le
+    // document a un fichier, puis à chaque enregistrement
+    {
+        auto* a = new QAction(this);
+        a->setCheckable(true);
+        connect(a, &QAction::triggered, this, [this](bool on) {
+            Session* s = currentSession();
+            if (!s) return;
+            s->setImageAssets(on);
+            if (!on) return;
+            if (s->path().isEmpty()) {
+                statusBar()->showMessage(tr("Les fichiers d'image seront écrits à l'enregistrement du document."), 8000);
+                return;
+            }
+            QStringList errors;
+            const QStringList files = generateImageAssets(s, {}, &errors);
+            statusBar()->showMessage(errors.isEmpty() ? tr("%n fichier(s) d'image généré(s).", nullptr, static_cast<int>(files.size()))
+                                                      : tr("%n fichier(s) d'image généré(s) ; ", nullptr, static_cast<int>(files.size())) + errors.join(QStringLiteral(" · ")),
+                                     10000);
+        });
+        panels.insert(QStringLiteral("file.generate.imageAssets"), a);
+    }
     // Affichage › Verrouiller les tranches (pour le document actif)
     {
         auto* a = new QAction(this);
@@ -3827,6 +3932,12 @@ void MainWindow::createMenus()
                 c->commitText();
             }
             if (c && undo && c->undoRemove()) return; // traits de l'outil Retirer en attente : le dernier est repris
+            // Boîte de Transformer en cas de dépôt : une commande l'abandonne avec tout le déplacement, et Annuler
+            // ne fait que cela (PhotoCraft cancel_stale)
+            if (c && c->contentMoveBoxUp() && !id.startsWith(QLatin1String("view.")) && !id.startsWith(QLatin1String("window."))) {
+                c->cancelContentMoveBox();
+                if (undo) return;
+            }
             // Recadrage en attente : Annuler et Rétablir reprennent les pas du cadre (PhotoCraft)
             if (c && (undo || id == QLatin1String("edit.redo")) && c->stepCrop(undo ? -1 : 1)) return;
             if (c && c->isPuppetWarping() && (undo || id == QLatin1String("edit.redo"))) {
@@ -3853,6 +3964,8 @@ void MainWindow::createMenus()
             QElapsedTimer timer;
             timer.start();
             if (filterCommand) runFilterCommand(id, run); // sur un objet dynamique : un filtre dynamique
+            else if (Session* s = idleSession(); s && id.startsWith(QLatin1String("image.adjustments.")) && s->smartFilterTarget() && smartFilterAllowed(id))
+                runSmartFilter(id, -1, {}); // un réglage aussi (PhotoCraft)
             else run();
             lastDuration_ = timer.nsecsElapsed() / 1e9; // pour « Durée » de la barre d'état
             if (statusInfo_ == StatusInfo::Timing) updateStatus();
@@ -4727,6 +4840,7 @@ void MainWindow::chooseSymmetry(int mode, int axes)
         tools_.symmetry = s;
     }
     optionsBar_->refresh();
+    if (pathsPanel_) pathsPanel_->setSymmetry(&tools_.symmetry); // le tracé de symétrie marqué
     if (CanvasWidget* c = currentCanvas()) c->update();
 }
 
@@ -4982,6 +5096,7 @@ CanvasWidget* MainWindow::addCanvas(Session* session, const CanvasWidget* after)
         canvas->newParagraph(r);
     });
     connect(canvas, &CanvasWidget::toolOptionsChanged, optionsBar_, &OptionsBar::refresh);
+    connect(canvas, &CanvasWidget::contentMoveBoxChanged, this, &MainWindow::transformStateChanged);
     connect(canvas, &CanvasWidget::removeWaitingChanged, this, [this](int strokes) {
         optionsBar_->setRemoveWaiting(strokes > 0);
         updateActions();
@@ -5340,6 +5455,43 @@ bool MainWindow::readDocument(const QString& path, img::Document& doc, const QSt
         QApplication::restoreOverrideCursor();
         if (!ok) return refuse(error);
         if (!notes.isEmpty()) statusBar()->showMessage(notes.join(QStringLiteral(" · ")), 10000);
+    } else if (const int zipped = [&] { // OpenRaster (1) ou Krita (2), par l'extension choisie ou le contenu
+                   if (orafile::isSuffix(format)) return 1;
+                   if (krafile::isSuffix(format)) return 2;
+                   QFile f(path);
+                   if (!format.isEmpty() || !f.open(QIODevice::ReadOnly)) return 0;
+                   const QByteArray head = f.peek(512);
+                   return orafile::matches(head) ? 1 : krafile::matches(head) ? 2 : 0;
+               }()) {
+        QString error;
+        QStringList notes;
+        QApplication::setOverrideCursor(Qt::WaitCursor);
+        const bool ok = zipped == 1 ? orafile::read(path, doc, error, &notes) : krafile::read(path, doc, error, &notes);
+        QApplication::restoreOverrideCursor();
+        if (!ok) return refuse(error);
+        if (!notes.isEmpty()) statusBar()->showMessage(notes.join(QStringLiteral(" · ")), 10000);
+    } else if (const int layered = [&] { // GIMP (1) ou Paint.NET (2), par l'extension choisie ou le contenu
+                   if (format == QLatin1String("xcf")) return 1;
+                   if (format == QLatin1String("pdn")) return 2;
+                   QFile f(path);
+                   if (!format.isEmpty() || !f.open(QIODevice::ReadOnly)) return 0;
+                   const QByteArray head = f.peek(16);
+                   const std::vector<uint8_t> bytes(head.begin(), head.end());
+                   return img::isXcf(bytes) || img::isGzippedXcf(QFileInfo(path).fileName().toStdString(), bytes) ? 1 : img::isPdn(bytes) ? 2 : 0;
+               }()) {
+        QFile file(path);
+        if (!file.open(QIODevice::ReadOnly)) return refuse(file.errorString());
+        const QByteArray data = file.readAll();
+        const std::vector<uint8_t> bytes(data.begin(), data.end());
+        std::string error;
+        std::vector<std::string> notes;
+        QApplication::setOverrideCursor(Qt::WaitCursor);
+        const bool ok = layered == 1 ? img::readXcf(bytes, doc, error, &notes) : img::readPdn(bytes, doc, error, &notes);
+        QApplication::restoreOverrideCursor();
+        if (!ok) return refuse(QString::fromStdString(error));
+        QStringList shown;
+        for (const std::string& n : notes) shown << QString::fromStdString(n);
+        if (!shown.isEmpty()) statusBar()->showMessage(shown.join(QStringLiteral(" · ")), 10000);
     } else if (const std::optional<bool> pdf = readPdf(path, doc, format, failure)) {
         return *pdf;
     } else {
@@ -5437,6 +5589,7 @@ bool MainWindow::openFile(const QString& path, const QString& format)
     addCanvas(session);
     QSettings().setValue(QStringLiteral("files/lastDir"), QFileInfo(path).absolutePath());
     addRecent(path);
+    fireScriptEvent(QStringLiteral("openDocument"));
     return true;
 }
 
@@ -5468,12 +5621,13 @@ void MainWindow::newDialog()
     ++untitledCounter_;
     session->setUntitledName(spec->name);
     addCanvas(session);
+    fireScriptEvent(QStringLiteral("newDocument"));
 }
 
 void MainWindow::openDialog()
 {
     QStringList patterns{QStringLiteral("*.") + QLatin1String(kNativeSuffix)};
-    patterns << psdfiles::patterns();
+    patterns << psdfiles::patterns() << QStringLiteral("*.ora") << QStringLiteral("*.kra") << QStringLiteral("*.krz") << QStringLiteral("*.xcf") << QStringLiteral("*.xcf.gz") << QStringLiteral("*.xcfgz") << QStringLiteral("*.pdn");
     for (const QString& f : imageio::readableSuffixes()) patterns << QStringLiteral("*.") + f;
     if (img::pdfImportAvailable()) patterns << QStringLiteral("*.pdf") << QStringLiteral("*.ai");
     const QString dir = QSettings().value(QStringLiteral("files/lastDir")).toString();
@@ -5482,14 +5636,31 @@ void MainWindow::openDialog()
     for (const QString& p : paths) openFile(p);
 }
 
-bool MainWindow::writeFile(CanvasWidget* canvas, const QString& path, bool copy, QString* failure)
+bool MainWindow::writeFile(CanvasWidget* canvas, const QString& path, bool copy, QString* failure, const imageio::WriteOptions* options)
 {
-    if (!writeSessionFile(canvas->session(), path, copy, failure)) return false;
+    if (!writeSessionFile(canvas->session(), path, copy, failure, options)) return false;
     refreshLinked(path, canvas->session()); // les objets dynamiques liés à ce fichier reprennent son contenu
+    fireScriptEvent(QStringLiteral("saveDocument"));
+    // Fichiers d'image : écrits après chaque enregistrement du document (pas d'une copie)
+    if (!copy && canvas->session()->imageAssets() && prefs_.generatorEnabled) {
+        QStringList errors;
+        const QStringList files = generateImageAssets(canvas->session(), {}, &errors);
+        if (!files.isEmpty() || !errors.isEmpty())
+            statusBar()->showMessage(tr("%n fichier(s) d'image généré(s).", nullptr, static_cast<int>(files.size())) +
+                                         (errors.isEmpty() ? QString() : QStringLiteral(" ") + errors.join(QStringLiteral(" · "))),
+                                     10000);
+    }
     return true;
 }
 
-bool MainWindow::writeSessionFile(Session* s, const QString& path, bool copy, QString* failure)
+bool MainWindow::askSaveOptions(Session* s, const QString& path, imageio::WriteOptions& options)
+{
+    if (saveoptions::ask(this, s->doc(), QFileInfo(path).suffix(), s->path(), prefs_.quickQuality, options)) return true;
+    statusBar()->showMessage(tr("Enregistrement annulé."), 6000);
+    return false;
+}
+
+bool MainWindow::writeSessionFile(Session* s, const QString& path, bool copy, QString* failure, const imageio::WriteOptions* options)
 {
     const auto refuse = [&](const QString& why) {
         if (failure) *failure = why;
@@ -5515,11 +5686,11 @@ bool MainWindow::writeSessionFile(Session* s, const QString& path, bool copy, QS
         statusBar()->showMessage(copy ? tr("Copie enregistrée.") : tr("Enregistré."), 6000);
         return true;
     }
-    if (psdfiles::isSuffix(suffix)) {
+    if (psdfiles::isSuffix(suffix) || orafile::isSuffix(suffix)) {
         QString error;
         QStringList notes;
         QApplication::setOverrideCursor(Qt::WaitCursor);
-        const bool ok = psdfiles::write(path, s->doc(), error, &notes);
+        const bool ok = psdfiles::isSuffix(suffix) ? psdfiles::write(path, s->doc(), error, &notes) : orafile::write(path, s->doc(), error, &notes);
         QApplication::restoreOverrideCursor();
         if (!ok) return refuse(error);
         if (!copy) s->markSaved(path);
@@ -5530,7 +5701,8 @@ bool MainWindow::writeSessionFile(Session* s, const QString& path, bool copy, QS
     }
     // Le mode, la profondeur et le profil du document, autant que le format les garde (src/ui/imageio.h)
     QString error;
-    QByteArray bytes = imageio::write(s->doc(), suffix, {}, error);
+    QStringList notes;
+    QByteArray bytes = imageio::write(s->doc(), suffix, options ? *options : imageio::WriteOptions(), error, &notes);
     if (bytes.isEmpty()) return refuse(error);
     if (suffix == QLatin1String("png")) bytes = pngWithXmp(bytes, s->doc().info); // Fichier › Informations, dans un bloc iTXt
     QSaveFile out(path);
@@ -5538,10 +5710,11 @@ bool MainWindow::writeSessionFile(Session* s, const QString& path, bool copy, QS
     const bool flattened = s->doc().layerCount() > 1;
     if (!copy) s->markSaved(path);
     addRecent(path);
-    statusBar()->showMessage(flattened ? tr("Enregistré (image aplatie : ce format ne garde pas les calques).")
-                             : copy  ? tr("Copie enregistrée.")
-                                     : tr("Enregistré."),
-                             6000);
+    statusBar()->showMessage((flattened ? tr("Enregistré (image aplatie : ce format ne garde pas les calques).")
+                              : copy  ? tr("Copie enregistrée.")
+                                      : tr("Enregistré.")) +
+                                 (notes.isEmpty() ? QString() : QLatin1Char(' ') + notes.join(QLatin1Char(' '))),
+                             notes.isEmpty() ? 6000 : 10000);
     return true;
 }
 
@@ -5588,6 +5761,7 @@ bool MainWindow::quickExportPng(CanvasWidget* canvas, QString path, bool layer)
             }
         }
         statusBar()->showMessage(tr("%n fichier(s) exporté(s).", nullptr, static_cast<int>(assets.size())), 6000);
+        fireScriptEvent(QStringLiteral("export"));
         return true;
     }
     if (path.isEmpty() && !layer && !prefs_.quickAskLocation) {
@@ -5611,6 +5785,7 @@ bool MainWindow::quickExportPng(CanvasWidget* canvas, QString path, bool layer)
         return false;
     }
     statusBar()->showMessage(tr("Exporté."), 6000);
+    fireScriptEvent(QStringLiteral("export"));
     return true;
 }
 
@@ -5633,7 +5808,9 @@ bool MainWindow::saveACopy(CanvasWidget* canvas)
         const qsizetype star = filter.indexOf(QStringLiteral("*."));
         path += QLatin1Char('.') + filter.mid(star + 2).section(QRegularExpression(QStringLiteral("[ )]")), 0, 0);
     }
-    return writeFile(canvas, path, true);
+    imageio::WriteOptions options; // Options JPEG, TIFF, Targa ou DDS d'abord (PhotoCraft save_a_copy)
+    if (!askSaveOptions(s, path, options)) return false;
+    return writeFile(canvas, path, true, nullptr, &options);
 }
 
 bool MainWindow::save(CanvasWidget* canvas)
@@ -5643,9 +5820,12 @@ bool MainWindow::save(CanvasWidget* canvas)
     if (canvas->session()->smartContentsId() != 0 && canvas->session()->path().isEmpty()) return commitSmartContents(canvas);
     const QString path = canvas->session()->path();
     const QString suffix = QFileInfo(path).suffix().toLower();
-    if (path.isEmpty() || (suffix != QLatin1String(kNativeSuffix) && !psdfiles::isSuffix(suffix) && !imageio::writableSuffixes().contains(suffix)))
+    if (path.isEmpty() || (suffix != QLatin1String(kNativeSuffix) && !psdfiles::isSuffix(suffix) && !orafile::isSuffix(suffix) && !imageio::writableSuffixes().contains(suffix)))
         return saveAs(canvas);
-    return writeFile(canvas, path);
+    // Le fichier du document lui-même demande aussi ses options (PhotoCraft save_flat_in_place, #2223, #3531)
+    imageio::WriteOptions options;
+    if (!askSaveOptions(canvas->session(), path, options)) return false;
+    return writeFile(canvas, path, false, nullptr, &options);
 }
 
 bool MainWindow::saveAs(CanvasWidget* canvas)
@@ -5657,7 +5837,7 @@ bool MainWindow::saveAs(CanvasWidget* canvas)
     if (start.isEmpty()) start = QSettings().value(QStringLiteral("files/lastDir")).toString() + QLatin1Char('/') + s->title();
     const QFileInfo info(start);
     QString suffix = info.suffix().toLower();
-    if (s->path().isEmpty() || (s->doc().layerCount() > 1 && !psdfiles::isSuffix(suffix))) suffix = QLatin1String(kNativeSuffix);
+    if (s->path().isEmpty() || (s->doc().layerCount() > 1 && !psdfiles::isSuffix(suffix) && !orafile::isSuffix(suffix))) suffix = QLatin1String(kNativeSuffix);
     // Les types de Personnaliser les formats de fichier de la boîte Enregistrer ; un format désactivé devient psd
     QString filter;
     const QStringList filters = saveformats::dialogFilters(suffix, &filter);
@@ -5672,7 +5852,9 @@ bool MainWindow::saveAs(CanvasWidget* canvas)
         path += QLatin1Char('.') + filter.mid(star + 2).section(QRegularExpression(QStringLiteral("[ )]")), 0, 0);
     }
     QSettings().setValue(QStringLiteral("files/lastDir"), QFileInfo(path).absolutePath());
-    return writeFile(canvas, path);
+    imageio::WriteOptions options; // Options JPEG, TIFF, Targa ou DDS d'abord (PhotoCraft save_to)
+    if (!askSaveOptions(s, path, options)) return false;
+    return writeFile(canvas, path, false, nullptr, &options);
 }
 
 bool MainWindow::closeDocumentView(CanvasWidget* canvas)
@@ -5704,6 +5886,7 @@ bool MainWindow::closeTab(int index)
         if (answer == QMessageBox::Save && !save(canvas)) return false;
     }
     area_->removeDocument(index);
+    fireScriptEvent(QStringLiteral("closeDocument"));
     return true;
 }
 
@@ -5978,15 +6161,23 @@ void MainWindow::pathAction(PathsPanel::Action action, bool dialog, const std::v
         s->newPath(name);
         break;
     }
-    case A::Rename:
+    case A::Rename: {
         if (!named) return;
+        const std::string before = named->name;
         if (named->work) {
             // Double-clic sur le tracé de travail : « Enregistrer le tracé »
             if (const auto name = askPathName(this, tr("Enregistrer le tracé"), s->nextPathName())) s->savePath(index, *name);
         } else if (const auto name = askPathName(this, tr("Nom du tracé"), QString::fromStdString(named->name))) {
             s->renamePath(index, *name);
         }
+        // La symétrie d'après ce tracé suit son nouveau nom (PhotoCraft rename_source)
+        if (tools_.symmetry && tools_.symmetry->mode == img::SymmetryMode::Path && tools_.symmetry->source == before) {
+            const int now = s->activePath();
+            if (now >= 0 && now < static_cast<int>(s->paths().size())) tools_.symmetry->source = s->paths()[static_cast<size_t>(now)].name;
+            pathsPanel_->setSymmetry(&tools_.symmetry);
+        }
         break;
+    }
     case A::Duplicate:
         if (!named) return;
         if (const auto name = askPathName(this, tr("Dupliquer le tracé"), QString::fromStdString(named->name) + tr(" copie"))) {
@@ -5995,8 +6186,48 @@ void MainWindow::pathAction(PathsPanel::Action action, bool dialog, const std::v
         }
         break;
     case A::Delete:
+        // Supprimer le tracé d'où vient la symétrie de peinture la désactive (PhotoCraft #17384)
+        if (named && tools_.symmetry && tools_.symmetry->mode == img::SymmetryMode::Path && tools_.symmetry->source == named->name) chooseSymmetry(-1);
         if (named) s->deletePath(index);
         break;
+    case A::Clipping: {
+        // Les tracés enregistrés ; le tracé de détourage, sinon le tracé choisi, est montré d'abord
+        QStringList names;
+        std::vector<int> indices;
+        int chosen = -1;
+        double flatness = 0;
+        for (int i = 0; i < static_cast<int>(s->paths().size()); ++i) {
+            const img::NamedPath& p = s->paths()[static_cast<size_t>(i)];
+            if (p.work) continue;
+            if (p.clipping) chosen = static_cast<int>(names.size()), flatness = p.flatness;
+            names << QString::fromStdString(p.name);
+            indices.push_back(i);
+        }
+        if (names.isEmpty()) return;
+        if (chosen < 0)
+            if (const auto it = std::find(indices.begin(), indices.end(), index); it != indices.end()) chosen = static_cast<int>(it - indices.begin());
+        const auto c = askClippingPath(this, names, chosen, flatness);
+        if (!c) return;
+        s->setClippingPath(c->index >= 0 ? indices[static_cast<size_t>(c->index)] : -1, c->flatness);
+        break;
+    }
+    case A::Symmetry: {
+        // « Créer un tracé de symétrie » : le tracé devient la symétrie de peinture, ses points reflétés par rapport à
+        // son segment le plus proche (PhotoCraft paint.symmetryFromPath)
+        if (!named) return;
+        std::string why;
+        const std::optional<img::Symmetry> symmetry = img::Symmetry::fromPath(named->path, named->name, &why);
+        if (!symmetry) {
+            QMessageBox::information(this, tr("Imagine"), QString::fromStdString(why));
+            return;
+        }
+        tools_.symmetry = symmetry;
+        optionsBar_->refresh();
+        pathsPanel_->setSymmetry(&tools_.symmetry);
+        if (CanvasWidget* c = currentCanvas()) c->update();
+        break;
+    }
+    case A::SymmetryOff: chooseSymmetry(-1); break;
     case A::Selection: {
         if (!s->pathAt(index)) return;
         PathSelectionChoice c{0, true, img::Mask::Op::Replace};
@@ -6064,7 +6295,8 @@ void MainWindow::pathAction(PathsPanel::Action action, bool dialog, const std::v
     }
 }
 
-int MainWindow::exportLayers(Session* s, const QString& dir, const QString& prefix, const QString& format, bool visibleOnly, bool trim, bool icc)
+int MainWindow::exportLayers(Session* s, const QString& dir, const QString& prefix, const QString& format, bool visibleOnly, bool trim, bool icc, int jpegQuality,
+                             img::TiffCompression tiff)
 {
     int written = 0;
     for (const Session::LayerFile& f : s->layerFileNames(prefix, visibleOnly)) {
@@ -6106,7 +6338,9 @@ int MainWindow::exportLayers(Session* s, const QString& dir, const QString& pref
             continue;
         }
         imageio::WriteOptions o;
-        o.quality = 75;
+        // Qualité de 0 à 12 ; sans elle, celle du codeur (90, PhotoCraft EncodeOptions)
+        o.quality = jpegQuality >= 0 ? img::jpegQualityPercent(jpegQuality) : 90;
+        o.tiff = tiff;
         // Le PNG d'un document CMJN, écrit en RVB, ne porte pas de profil (PhotoCraft)
         o.embed = icc && !(format == QLatin1String("png") && s->doc().color.format.mode == img::ColorMode::Cmyk);
         QString why;
@@ -6585,12 +6819,38 @@ void MainWindow::layersToFiles()
     const auto syncIcc = [=] { icc->setEnabled(type->currentData().toString() != QLatin1String("pdf")); }; // les PDF n'en portent pas encore
     connect(type, &QComboBox::currentIndexChanged, &dlg, syncIcc);
     syncIcc();
+    // Options du format : la qualité d'un JPEG (0 à 12, case à cocher : PhotoCraft export_quality, 10 au départ) et la
+    // compression d'un TIFF (Photoshop)
+    auto* qualityOn = new QCheckBox(tr("Qualité :"));
+    qualityOn->setObjectName(QStringLiteral("layersQualityOn"));
+    auto* quality = new QSpinBox;
+    quality->setObjectName(QStringLiteral("layersQuality"));
+    quality->setRange(0, 12);
+    quality->setValue(10);
+    auto* tiffCompression = new QComboBox;
+    tiffCompression->setObjectName(QStringLiteral("layersTiffCompression"));
+    tiffCompression->addItem(tr("Sans"), int(img::TiffCompression::None));
+    tiffCompression->addItem(QStringLiteral("LZW"), int(img::TiffCompression::Lzw));
+    tiffCompression->addItem(QStringLiteral("ZIP"), int(img::TiffCompression::Deflate));
+    tiffCompression->addItem(QStringLiteral("JPEG"), -1); // l'encodeur TIFF n'en écrit pas
+    if (auto* model = qobject_cast<QStandardItemModel*>(tiffCompression->model())) model->item(3)->setEnabled(false);
+    const auto syncFormat = [=] {
+        const QString t = type->currentData().toString();
+        qualityOn->setEnabled(t == QLatin1String("jpg"));
+        quality->setEnabled(t == QLatin1String("jpg") && qualityOn->isChecked());
+        tiffCompression->setEnabled(t == QLatin1String("tif"));
+    };
+    connect(type, &QComboBox::currentIndexChanged, &dlg, syncFormat);
+    connect(qualityOn, &QCheckBox::toggled, &dlg, syncFormat);
+    syncFormat();
     auto* trim = new QCheckBox(tr("Rogner les calques"));
     trim->setObjectName(QStringLiteral("layersTrim"));
     form->addRow(tr("Destination :"), destRow);
     form->addRow(tr("Préfixe du nom de fichier :"), prefix);
     form->addRow(QString(), visibleOnly);
     form->addRow(tr("Type de fichier :"), type);
+    form->addRow(qualityOn, quality);
+    form->addRow(tr("Compression TIFF :"), tiffCompression);
     form->addRow(QString(), icc);
     form->addRow(QString(), trim);
     auto* help = new QLabel(tr("Indiquez le format et l'emplacement d'enregistrement de chaque calque."));
@@ -6613,7 +6873,8 @@ void MainWindow::layersToFiles()
     settings.setValue(QStringLiteral("export/layersType"), type->currentData());
     settings.setValue(QStringLiteral("export/layersIcc"), icc->isChecked());
     QApplication::setOverrideCursor(Qt::WaitCursor);
-    const int n = exportLayers(s, dir, prefix->text(), type->currentData().toString(), visibleOnly->isChecked(), trim->isChecked(), icc->isChecked());
+    const int n = exportLayers(s, dir, prefix->text(), type->currentData().toString(), visibleOnly->isChecked(), trim->isChecked(), icc->isChecked(),
+                               qualityOn->isChecked() ? quality->value() : -1, static_cast<img::TiffCompression>(tiffCompression->currentData().toInt()));
     QApplication::restoreOverrideCursor();
     if (n >= 0) QMessageBox::information(this, tr("Calques vers fichiers"), tr("Le script Calques vers fichiers a abouti (%n fichier(s)).", nullptr, n));
 }
@@ -6870,9 +7131,10 @@ void MainWindow::fillDialog()
     contents->addItem(tr("Noir"), Black);
     contents->addItem(tr("50 % gris"), Gray);
     contents->addItem(tr("Blanc"), White);
-    // Contenus pas encore faits : présents et grisés
+    // Historique : grisé sans source de la taille, du mode et de la profondeur du document (PhotoCraft #17464)
     auto* model = qobject_cast<QStandardItemModel*>(contents->model());
-    if (model) model->item(contents->findData(History))->setEnabled(false);
+    if (model) model->item(contents->findData(History))->setEnabled(s->fillHistoryUsable());
+    if (fillContents_ == History && !s->fillHistoryUsable()) fillContents_ = Foreground;
     // Sans sélection, « Contenu pris en compte » n'a rien à remplir
     if (model && !s->doc().hasSelection()) model->item(contents->findData(ContentAware))->setEnabled(false);
     if (fillContents_ == ContentAware && !s->doc().hasSelection()) fillContents_ = Foreground;
@@ -6970,13 +7232,432 @@ void MainWindow::fillDialog()
         QApplication::restoreOverrideCursor();
         return;
     }
+    if (fillContents_ == History) {
+        if (const QString why = s->fillHistory(options, tr("Remplir")); !why.isEmpty()) QMessageBox::warning(this, tr("Remplir"), why);
+        return;
+    }
     s->fill(toRgba8(color), options, tr("Remplir"), fillContents_ == Pattern ? &pattern : nullptr);
 }
 
 // Edition › Utiliser comme motif : la zone de la sélection rectangulaire (sinon toute l'image), fusionnée ; la
 // boîte « Nom du motif » propose le nom du document, comme Photoshop
-// Edition › Définir une forme prédéfinie… : la sélection (ou tout le document) de l'image fusionnée devient une pointe ;
-// noir = pleine peinture, blanc ou transparent = aucune (règle de PhotoCraft) ; la forme devient celle de l'outil
+void MainWindow::migratePresets()
+{
+    // Règle de PhotoCraft : les réglages d'une autre installation (ou d'une version précédente) sont fusionnés dans la
+    // bibliothèque ; seuls les groupes dont le nom manque sont ajoutés à la fin (dégradés, styles, formes
+    // personnalisées), et les outils prédéfinis dont le nom manque
+    QString path = migratePresetsPath_;
+    if (path.isEmpty())
+        path = QFileDialog::getOpenFileName(this, tr("Migrer les paramètres prédéfinis"), QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation),
+                                            tr("Réglages d'Imagine (*.conf *.ini);;Tous les fichiers (*)"));
+    if (path.isEmpty()) return;
+    QSettings other(path, QSettings::IniFormat);
+    if (other.status() != QSettings::NoError || other.allKeys().isEmpty()) {
+        QMessageBox::warning(this, tr("Migrer les paramètres prédéfinis"), tr("« %1 » n'est pas un fichier de réglages d'Imagine.").arg(QFileInfo(path).fileName()));
+        return;
+    }
+    const int gradients = GradientStore::instance().migrateFrom(other);
+    const int styles = StyleLibrary::instance().migrateFrom(other);
+    const int shapes = ShapeLibrary::instance().migrateFrom(other);
+    const int tools = ToolPresetLibrary::instance().migrateFrom(other);
+    const int total = gradients + styles + shapes + tools;
+    lastMigration_ = {gradients, styles, shapes, tools};
+    QMessageBox::information(this, tr("Migrer les paramètres prédéfinis"),
+                             total == 0 ? tr("Aucun paramètre prédéfini nouveau dans ce fichier.")
+                                        : tr("Paramètres prédéfinis migrés : %1 groupes de dégradés, %2 groupes de styles, %3 groupes de formes, %4 outils prédéfinis.")
+                                              .arg(gradients)
+                                              .arg(styles)
+                                              .arg(shapes)
+                                              .arg(tools));
+}
+
+void MainWindow::presetManager()
+{
+    PresetManagerDialog dialog(this);
+    connect(&dialog, &PresetManagerDialog::brushRenamed, this, [this](const QString& from, const QString& to) {
+        // Les outils qui portaient la forme gardent la forme sous son nouveau nom (rename_preset_refs de PhotoCraft)
+        for (auto& [tool, name] : tools_.brushPresets)
+            if (name == from.toStdString()) name = to.toStdString();
+        if (brushesPanel_) brushesPanel_->refresh();
+    });
+    dialog.exec();
+}
+
+bool MainWindow::openExrParts(const QString& given)
+{
+    QString path = given.isEmpty() ? openExrPartsPath_ : given;
+    if (path.isEmpty())
+        path = QFileDialog::getOpenFileName(this, tr("Ouvrir les parties EXR"), QSettings().value(QStringLiteral("files/lastDir")).toString(), tr("OpenEXR (*.exr);;Tous les fichiers (*)"));
+    if (path.isEmpty()) return false;
+    const auto refuse = [&](const QString& why) {
+        QMessageBox::warning(this, tr("Ouverture impossible"), tr("« %1 » n'a pas pu être ouvert :\n%2").arg(QFileInfo(path).fileName(), why));
+        return false;
+    };
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly)) return refuse(file.errorString());
+    const QByteArray raw = file.readAll();
+    const std::vector<uint8_t> bytes(raw.begin(), raw.end());
+    std::string error;
+    std::vector<img::ExrEntry> entries;
+    if (!img::exrEntries(bytes, entries, error)) return refuse(QString::fromStdString(error));
+
+    // La boîte de PhotoCraft : le fichier, la vue, le precomp, puis une case par partie (la première en couleurs cochée)
+    // et par groupe de couches
+    QDialog dlg(this);
+    dlg.setObjectName(QStringLiteral("openExrPartsDialog"));
+    dlg.setWindowTitle(tr("Ouvrir les parties EXR"));
+    auto* form = new QFormLayout(&dlg);
+    form->addRow(tr("Fichier :"), new QLabel(QFileInfo(path).fileName()));
+    auto* view = new QComboBox;
+    view->setObjectName(QStringLiteral("exrView"));
+    view->addItem(tr("Les deux"), QStringLiteral("both"));
+    view->addItem(tr("Gauche"), QStringLiteral("left"));
+    view->addItem(tr("Droite"), QStringLiteral("right"));
+    form->addRow(tr("Vue :"), view);
+    auto* precomp = new QCheckBox(tr("Ajouter le precomp de la passe beauty d'après les AOV"));
+    precomp->setObjectName(QStringLiteral("exrPrecomp"));
+    form->addRow(precomp);
+    std::vector<std::pair<QCheckBox*, const img::ExrEntry*>> boxes;
+    bool any = false;
+    for (const img::ExrEntry& e : entries) {
+        const QString name = QString::fromStdString(e.name);
+        QString label;
+        bool on = false;
+        if (e.kind == img::ExrEntry::Kind::Part) {
+            on = !any && e.channels >= 3;
+            any |= on;
+            label = tr("%1 (%2 × %3, %4 c.)").arg(name).arg(e.width).arg(e.height).arg(e.channels);
+            if (!e.view.empty()) label += QStringLiteral(" · ") + QString::fromStdString(e.view);
+        } else {
+            label = tr("%1 (%2 c.)").arg(name).arg(e.channels);
+        }
+        auto* box = new QCheckBox(label);
+        box->setObjectName((e.kind == img::ExrEntry::Kind::Part ? QStringLiteral("part/") : QStringLiteral("group/")) + name);
+        box->setChecked(on);
+        form->addRow(box);
+        boxes.emplace_back(box, &e);
+    }
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+    connect(buttons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+    form->addRow(buttons);
+    if (dlg.exec() != QDialog::Accepted) return false;
+
+    img::ExrSelection sel;
+    sel.view = view->currentData().toString().toStdString();
+    sel.precomp = precomp->isChecked();
+    for (const auto& [box, e] : boxes)
+        if (box->isChecked()) (e->kind == img::ExrEntry::Kind::Part ? sel.parts : sel.groups).push_back(e->name);
+    std::vector<img::NamedFlat> layers;
+    std::vector<std::string> warnings;
+    QApplication::setOverrideCursor(Qt::WaitCursor);
+    const bool ok = img::importExrParts(bytes, sel, layers, warnings, error);
+    QApplication::restoreOverrideCursor();
+    if (!ok) return refuse(QString::fromStdString(error));
+    img::Document doc = img::documentFromLayers(layers);
+    // Lumière linéaire de la scène : le profil sRVB linéaire, comme Fichier › Ouvrir
+    doc.color.setProfile(img::IccProfile::builtin("linear-srgb"));
+    auto* session = new Session(std::move(doc), tr("Ouvrir les parties EXR"));
+    // Le fichier a des parties que le choix a pu laisser : Enregistrer ne l'écrase pas (PhotoCraft)
+    if (entries.size() > 1) session->setUntitledName(QFileInfo(path).completeBaseName());
+    else session->markSaved(path);
+    layersPanel_->collapseEffects(session->doc());
+    addCanvas(session);
+    QSettings().setValue(QStringLiteral("files/lastDir"), QFileInfo(path).absolutePath());
+    addRecent(path);
+    if (!warnings.empty()) {
+        QStringList notes;
+        for (const std::string& w : warnings) notes << QString::fromStdString(w);
+        statusBar()->showMessage(notes.join(QLatin1Char(' ')), 10000);
+    }
+    return true;
+}
+
+bool MainWindow::importNotes(const QString& given)
+{
+    Session* s = currentSession();
+    if (!s) return false;
+    QString path = given;
+    if (path.isEmpty())
+        path = QFileDialog::getOpenFileName(this, tr("Importer des annotations"), QSettings().value(QStringLiteral("files/lastDir")).toString(),
+                                            tr("Annotations (*.psd *.psb *.%1);;Tous les fichiers (*)").arg(QLatin1String(kNativeSuffix)));
+    if (path.isEmpty()) return false;
+    // Une source illisible ou sans annotation : l'alerte de Photoshop
+    img::Document source;
+    QString failure;
+    if (!readDocument(path, source, {}, &failure) || source.notes.empty()) {
+        QMessageBox::information(this, tr("Importer des annotations"), tr("Aucune annotation n'a été importée."));
+        return false;
+    }
+    bool outside = false;
+    std::vector<img::Note> notes = std::move(source.notes);
+    if (!img::placeNotes(notes, s->doc().width(), s->doc().height(), source.height(), outside)) {
+        QMessageBox::information(this, tr("Importer des annotations"), tr("Aucune annotation n'a été importée."));
+        return false;
+    }
+    s->importNotes(std::move(notes));
+    // Les annotations importées se voient sur la zone de travail
+    if (QAction* show = command(QStringLiteral("view.show.notes")); show && !show->isChecked()) show->setChecked(true);
+    if (outside) QMessageBox::information(this, tr("Importer des annotations"), tr("Certaines annotations sont placées hors de la zone de travail."));
+    return true;
+}
+
+bool MainWindow::browseScript(const QString& given)
+{
+    const QString title = tr("Parcourir");
+    // Lecture d'une action : le fichier enregistré dans l'étape, sans boîte
+    QString path = given;
+    if (path.isEmpty())
+        if (const auto values = actionsPanel_->takeStepValues(); values && !values->empty()) path = QString::fromStdString(values->front());
+    if (path.isEmpty()) path = browseScriptPath_;
+    if (path.isEmpty()) {
+        // La boîte de Photoshop : « Charger », un seul filtre pour les scripts, dans le dossier du dernier script
+        QSettings st;
+        path = QFileDialog::getOpenFileName(this, tr("Charger"), st.value(QStringLiteral("scripts/lastDir")).toString(),
+                                            tr("Fichiers de script (*.psjs *.ccjs *.jsx *.js *.jsxbin *.json *.txt)"));
+        if (path.isEmpty()) return false;
+        st.setValue(QStringLiteral("scripts/lastDir"), QFileInfo(path).absolutePath());
+    }
+    const auto refuse = [&](const QString& why) {
+        QMessageBox::warning(this, title, why);
+        return false;
+    };
+    if (img::isExtendScript(path.toStdString()))
+        return refuse(tr("Les scripts d'Imagine sont en JSON ou des listes de commandes (une « commande.id [réglages] » par ligne), "
+                         "pas de l'ExtendScript de Photoshop (.js, .jsx)."));
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly)) return refuse(tr("« %1 » n'a pas pu être lu :\n%2").arg(QFileInfo(path).fileName(), file.errorString()));
+    std::vector<img::ActionStep> steps;
+    std::string error;
+    if (!img::parseScript(file.readAll().toStdString(), steps, error)) return refuse(QString::fromStdString(error));
+    for (img::ActionStep& s : steps) {
+        const QString id = QString::fromStdString(s.command);
+        if (!commands_.contains(id)) return refuse(tr("Commande inconnue dans le script : %1").arg(id));
+        s.label = labels_.value(id, id).toStdString();
+    }
+    if (scriptDepth_ >= 16) return refuse(tr("Les scripts sont imbriqués sur plus de 16 niveaux."));
+    // Enregistrée dans une action, l'étape nomme le fichier : la lecture relance le fichier
+    actionsPanel_->recordValues({path.toStdString()}, {tr("Script : %1").arg(QFileInfo(path).fileName()).toStdString()});
+    ++scriptDepth_;
+    const bool ok = actionsPanel_->playSteps(steps);
+    --scriptDepth_;
+    if (ok) statusBar()->showMessage(tr("Script %1 exécuté").arg(QFileInfo(path).fileName()), 6000);
+    return ok;
+}
+
+bool MainWindow::videoFramesToLayers(const QString& given)
+{
+    Session* s = idleSession();
+    if (!s) return false;
+    QString dir = given;
+    if (dir.isEmpty()) dir = QFileDialog::getExistingDirectory(this, tr("Images vidéo dans des calques"), QSettings().value(QStringLiteral("files/lastDir")).toString());
+    if (dir.isEmpty()) return false;
+    const auto refuse = [&](const QString& why) {
+        QMessageBox::warning(this, tr("Images vidéo dans des calques"), why);
+        return false;
+    };
+    static const QStringList kinds{QStringLiteral("png"), QStringLiteral("jpg"), QStringLiteral("jpeg"), QStringLiteral("tif"), QStringLiteral("tiff"),
+                                   QStringLiteral("webp"), QStringLiteral("bmp"), QStringLiteral("gif"), QStringLiteral("tga"), QStringLiteral("exr"),
+                                   QLatin1String(kNativeSuffix), QStringLiteral("psd")};
+    QStringList files;
+    for (const QFileInfo& f : QDir(dir).entryInfoList(QDir::Files, QDir::Name))
+        if (kinds.contains(f.suffix().toLower())) files << f.absoluteFilePath();
+    if (files.isEmpty()) return refuse(tr("Aucune image dans « %1 ».").arg(QDir(dir).dirName()));
+    std::vector<img::Document> frames;
+    QApplication::setOverrideCursor(Qt::WaitCursor);
+    const auto cursor = qScopeGuard([] { QApplication::restoreOverrideCursor(); });
+    for (const QString& path : files) {
+        // Un GIF, un WebP animé ou un TIFF de plusieurs pages donne toutes ses images
+        const QString suffix = QFileInfo(path).suffix().toLower();
+        if (suffix == QLatin1String("gif") || suffix == QLatin1String("webp") || suffix == QLatin1String("tif") || suffix == QLatin1String("tiff")) {
+            QImageReader reader(path);
+            if (reader.imageCount() > 1 || suffix == QLatin1String("gif")) {
+                std::vector<img::Document> pages;
+                const int count = reader.imageCount();
+                for (;;) {
+                    const QImage frame = reader.read();
+                    if (frame.isNull()) break;
+                    pages.push_back(Session::documentFromImage(frame));
+                    if ((count > 0 && static_cast<int>(pages.size()) >= count) || !reader.jumpToNextImage()) break;
+                }
+                if (!pages.empty()) {
+                    for (img::Document& d : pages) frames.push_back(std::move(d));
+                    continue;
+                }
+            }
+        }
+        img::Document d;
+        QString why;
+        if (!readDocument(path, d, {}, &why)) return refuse(tr("« %1 » n'a pas pu être lu :\n%2").arg(QFileInfo(path).fileName(), why));
+        frames.push_back(std::move(d));
+    }
+    if (frames.size() > 10000) return refuse(tr("Le métrage a plus de 10 000 images."));
+    return s->insertFrameLayers(frames);
+}
+
+QStringList MainWindow::generateImageAssets(Session* s, const QString& given, QStringList* errorsOut)
+{
+    QStringList files, errors;
+    QString dir = given;
+    if (dir.isEmpty() && !s->path().isEmpty()) {
+        const QFileInfo f(s->path());
+        dir = f.dir().filePath(f.completeBaseName() + QStringLiteral("-assets"));
+    }
+    if (dir.isEmpty()) return files;
+    const img::Document& doc = s->doc();
+    const double dpi = std::max(1.0, doc.resolution);
+    // Du bas vers le haut : le dernier calque « default » donne les variantes ; les fichiers des calques du haut d'abord
+    std::optional<std::vector<img::web::AssetDefault>> defaults;
+    std::vector<std::vector<std::pair<int, img::web::AssetSpec>>> byLayer;
+    for (int i = 0; i < doc.layerCount(); ++i) {
+        const img::Layer& l = doc.layer(i);
+        if (auto d = img::web::parseAssetDefaults(l.name, dpi)) {
+            defaults = std::move(d);
+            continue;
+        }
+        if (l.adjustment) continue;
+        std::vector<std::pair<int, img::web::AssetSpec>> specs;
+        for (img::web::AssetSpec& spec : img::web::parseAssetName(l.name, dpi)) specs.emplace_back(i, std::move(spec));
+        byLayer.push_back(std::move(specs));
+    }
+    const std::vector<img::web::AssetDefault> variants = defaults && !defaults->empty() ? *defaults : std::vector<img::web::AssetDefault>{{}};
+    QSet<QString> written;
+    const QDir root(dir);
+    for (auto layer = byLayer.rbegin(); layer != byLayer.rend(); ++layer)
+        for (const auto& [index, spec] : *layer)
+            for (const img::web::AssetDefault& v : variants) {
+                const QString file = QString::fromStdString(spec.file);
+                const auto fail = [&](const QString& why) { errors << tr("%1 : %2").arg(file, why); };
+                const qsizetype dot = file.lastIndexOf(QLatin1Char('.'));
+                const QString rel = QString::fromStdString(v.folder) + file.left(dot) + QString::fromStdString(v.suffix) + file.mid(dot);
+                std::vector<std::string> parts;
+                if (!img::web::assetPathSafe(rel.toStdString(), &parts)) {
+                    fail(tr("chemin dangereux"));
+                    continue;
+                }
+                const QString key = rel.toLower().replace(QLatin1Char('\\'), QLatin1Char('/'));
+                if (written.contains(key)) {
+                    fail(tr("un autre calque écrit déjà ce fichier ; renommez l'un des calques"));
+                    continue;
+                }
+                // Un plan de travail garde tout son plan, bords transparents compris ; un calque est rogné à ses pixels
+                QImage image;
+                if (doc.layer(index).artboard) {
+                    const std::vector<uint8_t> px = img::renderArtboard(doc, index, true, true);
+                    const img::Rect r = doc.layer(index).artboard->rect;
+                    image = QImage(px.data(), r.w, r.h, r.w * 4, QImage::Format_RGBA8888_Premultiplied).copy();
+                    bool any = false;
+                    for (size_t k = 3; k < px.size() && !any; k += 4) any = px[k] > 0;
+                    if (!any) image = QImage();
+                } else {
+                    image = s->renderLayerAlone(index, true);
+                }
+                if (image.isNull()) {
+                    fail(tr("le calque est vide"));
+                    continue;
+                }
+                // La taille du calque d'abord, puis celle de la variante
+                const double w0 = image.width(), h0 = image.height();
+                double k = spec.scale.value_or(1), tw = w0 * k, th = h0 * k;
+                if (spec.width && spec.height) tw = *spec.width, th = *spec.height;
+                else if (spec.width) tw = *spec.width, th = h0 * *spec.width / w0;
+                else if (spec.height) tw = w0 * *spec.height / h0, th = *spec.height;
+                k = v.scale.value_or(1);
+                tw *= k;
+                th *= k;
+                if (v.width && v.height) tw = *v.width, th = *v.height;
+                else if (v.width) th = th * *v.width / tw, tw = *v.width;
+                else if (v.height) tw = tw * *v.height / th, th = *v.height;
+                const QSize size(std::max(1, static_cast<int>(std::lround(tw))), std::max(1, static_cast<int>(std::lround(th))));
+                if (size != image.size()) image = image.scaled(size, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+                const WebEncoded e = encodeWebImage(image, img::web::assetSettings(spec), doc);
+                if (!e.error.isEmpty() || e.bytes.isEmpty()) {
+                    fail(e.error);
+                    continue;
+                }
+                QString folder = root.absolutePath();
+                for (size_t p = 0; p + 1 < parts.size(); ++p) folder += QLatin1Char('/') + QString::fromStdString(parts[p]);
+                // Le dossier choisi peut être un lien ; ce qui vient des noms de calques doit rester dedans
+                if (!QDir().mkpath(folder)) {
+                    fail(tr("le dossier n'a pas pu être créé"));
+                    continue;
+                }
+                const QString canonicalRoot = QFileInfo(root.absolutePath()).canonicalFilePath(), canonicalFolder = QFileInfo(folder).canonicalFilePath();
+                if (canonicalFolder != canonicalRoot && !canonicalFolder.startsWith(canonicalRoot + QLatin1Char('/'))) {
+                    fail(tr("le chemin sort du dossier des fichiers"));
+                    continue;
+                }
+                const QString out = folder + QLatin1Char('/') + QString::fromStdString(parts.back());
+                if (QFileInfo(out).isSymLink()) {
+                    fail(tr("le fichier est un lien"));
+                    continue;
+                }
+                QSaveFile f(out);
+                if (!f.open(QIODevice::WriteOnly) || f.write(e.bytes) != e.bytes.size() || !f.commit()) {
+                    fail(f.errorString());
+                    continue;
+                }
+                written.insert(key);
+                files << root.filePath(rel);
+            }
+    if (errorsOut) *errorsOut = errors;
+    return files;
+}
+
+bool MainWindow::createDroplet()
+{
+    BatchDialog dlg(this, actionsPanel_->sets(), false, true);
+    if (dlg.exec() != QDialog::Accepted) return false;
+    BatchSettings st = dlg.settings();
+    const auto& sets = actionsPanel_->sets();
+    if (st.set < 0 || st.set >= static_cast<int>(sets.size()) || st.action < 0 || st.action >= static_cast<int>(sets[static_cast<size_t>(st.set)].actions.size()))
+        return false;
+    QString launcher, error;
+    const bool ok = writeDroplet(st, sets[static_cast<size_t>(st.set)].actions[static_cast<size_t>(st.action)], QCoreApplication::applicationFilePath(), launcher, error);
+    if (!ok || !error.isEmpty()) QMessageBox::warning(this, tr("Créer un droplet"), error);
+    if (ok) statusBar()->showMessage(launcher.isEmpty() ? tr("Droplet enregistré.") : tr("Droplet enregistré : déposez des fichiers sur %1.").arg(QFileInfo(launcher).fileName()), 10000);
+    return ok;
+}
+
+int MainWindow::runDroplet(const QString& path, const QStringList& files)
+{
+    QString error;
+    std::optional<BatchSettings> st = readDroplet(path, error);
+    if (!st) {
+        QMessageBox::warning(this, tr("Droplet"), error);
+        return 0;
+    }
+    st->files = files;
+    QStringList errors;
+    return runBatch(*st, &errors, true);
+}
+
+int MainWindow::fireScriptEvent(const QString& event)
+{
+    if (firingEvents_) return 0;
+    const std::vector<ScriptBinding> jobs = ScriptEvents::load().forEvent(event);
+    if (jobs.empty()) return 0;
+    firingEvents_ = true;
+    for (const ScriptBinding& b : jobs) {
+        if (!b.script.isEmpty()) {
+            browseScript(b.script);
+            continue;
+        }
+        const auto& sets = actionsPanel_->sets();
+        for (size_t si = 0; si < sets.size(); ++si) {
+            if (QString::fromStdString(sets[si].name) != b.set) continue;
+            for (size_t ai = 0; ai < sets[si].actions.size(); ++ai)
+                if (QString::fromStdString(sets[si].actions[ai].name) == b.action) {
+                    actionsPanel_->playAction(static_cast<int>(si), static_cast<int>(ai));
+                    break;
+                }
+            break;
+        }
+    }
+    firingEvents_ = false;
+    return static_cast<int>(jobs.size());
+}
+
 void MainWindow::defineBrushPreset()
 {
     Session* s = currentSession();
@@ -8149,6 +8830,24 @@ bool MainWindow::displaceWith(const QString& mapPath)
     return true;
 }
 
+bool MainWindow::blendIntoSceneAllowed() const
+{
+    // Règle de PhotoCraft (relevée sur Photoshop) : un seul calque ciblé, de pixels ou objet dynamique, visible, non
+    // vide, pas l'arrière-plan, qui ne couvre pas toute la zone de travail ; RVB, CMJN ou Lab en 8 ou 16 bits
+    const Session* s = currentSession();
+    if (!s) return false;
+    const img::Document& d = s->doc();
+    const img::ColorMode mode = d.color.format.mode;
+    if (mode != img::ColorMode::Rgb && mode != img::ColorMode::Cmyk && mode != img::ColorMode::Lab) return false;
+    if (d.color.format.sample == img::SampleType::F32 || d.selectedLayers().size() > 1) return false;
+    const img::Layer* l = d.activeLayer();
+    if (!l || l->background || !l->visible || l->group || l->adjustment || l->fill || l->text || l->shape) return false;
+    const img::Rect b = l->smart ? l->bounds() : img::contentBounds(*l);
+    const img::Rect c = d.bounds();
+    if (b.empty()) return false;
+    return !(b.x <= c.x && b.y <= c.y && b.right() >= c.right() && b.bottom() >= c.bottom());
+}
+
 void MainWindow::filterDialog(const std::function<std::optional<LastFilter>(QWidget*, Session*)>& run)
 {
     Session* s = idleSession();
@@ -8876,6 +9575,14 @@ void MainWindow::turnLayerOrBox(img::Turn turn)
         emit c->transformChanged(); // la barre d'options et la barre des tâches suivent
         return;
     }
+    // Un tracé visé par la Sélection de tracé ou directe tourne ou se reflète seul, en un état « Transformer le tracé »
+    if (CanvasWidget* c = currentCanvas(); c && !c->isStroking() && c->pathTransformTarget()) {
+        if (c->beginTransform()) {
+            tools_.transform.preset(turn);
+            c->commitTransform();
+        }
+        return;
+    }
     if (Session* s = idleSession()) s->turnLayer(turn);
 }
 
@@ -8963,6 +9670,11 @@ void MainWindow::startTransform(int mode)
 {
     CanvasWidget* c = currentCanvas();
     if (!c || c->isStroking()) return;
+    // Transformation libre du tracé : le tracé choisi seul, quel que soit le calque (PhotoCraft free_transform_path)
+    if (!c->isTransforming() && c->pathTransformTarget()) {
+        c->beginTransform(static_cast<CanvasWidget::TransformMode>(mode));
+        return;
+    }
     // Un groupe ou plusieurs calques : tous leurs calques se transforment ; un verrouillé l'empêche
     if (const std::vector<int> many = c->session()->transformMembers(); !c->isTransforming() && !many.empty()) {
         for (int k : many)
@@ -9025,6 +9737,7 @@ void MainWindow::settleTransforms(CanvasWidget* except)
         if (auto* c = canvasAt(i); c && c != except) {
             c->commitTransform();
             c->commitText();
+            c->cancelContentMoveBox(); // la boîte de Transformer en cas de dépôt abandonne le déplacement (PhotoCraft)
         }
 }
 
@@ -9033,10 +9746,12 @@ void MainWindow::settleTransforms(CanvasWidget* except)
 void MainWindow::transformStateChanged()
 {
     CanvasWidget* c = currentCanvas();
-    const bool on = c && c->isTransforming();
+    // La boîte de Transformer en cas de dépôt bloque aussi Calques et Historique : le document attend la validation
+    const bool on = c && (c->isTransforming() || c->contentMoveBoxUp());
     layersPanel_->setEnabled(!on);
     historyPanel_->setEnabled(!on);
     optionsBar_->refresh();
+    optionsBar_->setContentMoveBox(c && c->contentMoveBoxUp());
     updateActions();
     if (propertiesPanel_) updatePropertiesTransform();
 }
@@ -9143,6 +9858,8 @@ void MainWindow::updateActions()
     Session* s = currentSession();
     optionsBar_->setHasSelection(s && s->doc().hasSelection());
     optionsBar_->setPaintTarget(!s || s->targetHasTransparency(), !s || !s->editingMask(), s ? img::greyedLayerModes(s->doc().color.format) : std::vector<img::BlendMode>());
+    if (CanvasWidget* c = currentCanvas()) optionsBar_->setGradientTarget(c->liveGradientForced(), c->gradientMaskControls());
+    else optionsBar_->setGradientTarget(false, false);
     optionsBar_->setEraseHistoryAvailable(!s || s->historyHasActiveLayer());
     for (QAction* a : std::as_const(documentActions_)) a->setEnabled(s != nullptr);
     commands_[QStringLiteral("edit.undo")]->setEnabled(s && s->history().canUndo());
@@ -9235,6 +9952,7 @@ void MainWindow::updateActions()
             a->setChecked(styled && std::any_of(l->style->items.begin(), l->style->items.end(), [k = kind](const img::Effect& e) { return e.kind == k; }));
         }
         commands_[QStringLiteral("layer.layerStyle.copyLayerStyle")]->setEnabled(styleable);
+        commands_[QStringLiteral("layer.blendIntoScene")]->setEnabled(blendIntoSceneAllowed());
         commands_[QStringLiteral("layer.layerStyle.pasteLayerStyle")]->setEnabled(styleable && styleClipboard_.has_value());
         commands_[QStringLiteral("layer.layerStyle.clear")]->setEnabled(styled);
         commands_[QStringLiteral("layer.layerStyle.scaleEffects")]->setEnabled(styled);
@@ -9338,6 +10056,9 @@ void MainWindow::updateActions()
     // Tranches
     commands_[QStringLiteral("view.clearSlices")]->setEnabled(s && !s->doc().slices.empty() && !s->slicesLocked());
     commands_[QStringLiteral("view.lockSlices")]->setChecked(s && s->slicesLocked());
+    // Générer › Fichiers d'image : avec Préférences › Modules externes › Activer le générateur (PhotoCraft)
+    commands_[QStringLiteral("file.generate.imageAssets")]->setEnabled(s && prefs_.generatorEnabled);
+    commands_[QStringLiteral("file.generate.imageAssets")]->setChecked(s && s->imageAssets());
     {
         const img::Layer* l = s ? s->doc().activeLayer() : nullptr;
         commands_[QStringLiteral("layer.newLayerBasedSlice")]->setEnabled(l && l->hasPixels() && !img::contentBounds(*l).intersected(s->doc().bounds()).empty());
@@ -9358,9 +10079,10 @@ void MainWindow::updateActions()
                            "image.adjustments.selectiveColor", "image.adjustments.gradientMap",
                            "image.adjustments.shadowsHighlights", "image.adjustments.colorLookup",
                            "image.adjustments.replaceColor", "image.adjustments.matchColor"})
-        commands_[QLatin1String(id)]->setEnabled(s && s->canAdjust());
+        commands_[QLatin1String(id)]->setEnabled(s && (s->canAdjust() || (s->smartFilterTarget() && smartFilterAllowed(QLatin1String(id)))));
     for (const char* id : {"image.adjustments.hueSaturation", "image.adjustments.colorLookup", "image.adjustments.channelMixer", "image.adjustments.brightnessContrast"})
-        commands_[QLatin1String(id)]->setEnabled(s && s->canAdjustHidden(QLatin1String(id) == QLatin1String("image.adjustments.brightnessContrast")));
+        commands_[QLatin1String(id)]->setEnabled(s && (s->canAdjustHidden(QLatin1String(id) == QLatin1String("image.adjustments.brightnessContrast")) ||
+                                                       (s->smartFilterTarget() && smartFilterAllowed(QLatin1String(id)))));
     {
         // Refus de PhotoCraft selon le mode (une couche alpha se règle dans tous)
         using enum img::ColorMode;
@@ -9377,6 +10099,9 @@ void MainWindow::updateActions()
         commands_[QStringLiteral("image.adjustments.hdrToning")]->setEnabled(s && !s->doc().hasSelection());
         refuse("image.adjustments.hdrToning", {Cmyk, Lab, Indexed});
         refuse("image.adjustments.exposure", {Cmyk, Lab, Indexed, Multichannel}); // PhotoCraft #14630
+        // Enregistrer pour le web : ni Multicouche ni 32 bits (PhotoCraft)
+        refuse("file.export.saveForWebLegacy", {Multichannel});
+        if (f.sample == img::SampleType::F32) commands_[QStringLiteral("file.export.saveForWebLegacy")]->setEnabled(false);
     }
     // Filtres : sur des pixels modifiables, comme les réglages
     const bool smartTarget = s && s->smartFilterTarget(); // objet dynamique : les filtres deviennent des filtres dynamiques
@@ -9688,8 +10413,20 @@ void MainWindow::updateActions()
                             std::string_view(id) != "edit.fill") &&
                           !(layer && layer->shape && std::string_view(id) == "edit.fill")); // un calque de forme se transforme par son tracé
         }
+    // Transformation libre du tracé : le tracé seul se transforme, sur tout calque, l'arrière-plan compris (PhotoCraft) ;
+    // le menu Édition le dit
+    const bool pathTarget = currentCanvas() && !currentCanvas()->isTransforming() && currentCanvas()->pathTransformTarget();
+    if (pathTarget)
+        for (const char* id : {"edit.freeTransform", "edit.transform.scale", "edit.transform.rotate", "edit.transform.skew", "edit.transform.distort",
+                               "edit.transform.perspective", "edit.transform.warp", "edit.transform.rotate180", "edit.transform.rotate90Cw",
+                               "edit.transform.rotate90Ccw", "edit.transform.flipHorizontal", "edit.transform.flipVertical"})
+            if (QAction* a = commands_.value(QLatin1String(id))) a->setEnabled(true);
+    if (QAction* a = commands_.value(QStringLiteral("edit.freeTransform"))) {
+        if (!a->property("plainText").isValid()) a->setProperty("plainText", a->text());
+        a->setText(pathTarget ? tr("Transformation libre du tracé") : a->property("plainText").toString());
+    }
     // Un calque de texte ne se tord pas (Photoshop grise Torsion et Perspective)
-    if ((layer && layer->text && !many) || manyText)
+    if ((layer && layer->text && !many && !pathTarget) || manyText)
         for (const char* id : {"edit.transform.distort", "edit.transform.perspective", "edit.transform.warp", "edit.transform.splitWarpHorizontally",
                                "edit.transform.splitWarpVertically", "edit.transform.splitWarpCrosswise", "edit.transform.removeWarpSplit"})
             commands_[QLatin1String(id)]->setEnabled(false);
@@ -9737,7 +10474,7 @@ void MainWindow::updateActions()
             "edit.transform.rotate180", "edit.transform.rotate90Cw", "edit.transform.rotate90Ccw", "edit.transform.flipHorizontal",
             "edit.transform.flipVertical", "edit.transform.splitWarpCrosswise", "edit.transform.splitWarpHorizontally",
             "edit.transform.splitWarpVertically", "edit.transform.removeWarpSplit", "file.automate.cropAndStraightenPhotos",
-            "filter.filterGallery", "filter.lensCorrection", "filter.liquify", "image.autoColor", "image.autoContrast", "image.autoTone",
+            "filter.filterGallery", "filter.lensCorrection", "filter.adaptiveWideAngle", "filter.vanishingPoint", "filter.cameraRaw", "filter.liquify", "image.autoColor", "image.autoContrast", "image.autoTone",
             "layer.arrange.bringForward", "layer.arrange.bringToFront", "layer.arrange.sendBackward", "layer.arrange.sendToBack",
             "layer.createClippingMask", "layer.delete", "layer.duplicate", "layer.exportAs", "layer.quickExportAsPng", "layer.groupLayers",
             "layer.hideLayers", "layer.lockLayers", "layer.mergeLayers", "layer.new.groupFromLayers", "layer.new.layerViaCopy",
@@ -10151,8 +10888,11 @@ std::function<bool(img::Document&, QString&)> MainWindow::processorAction(const 
 
 int MainWindow::runBatch(const BatchSettings& st, QStringList* errorsOut, bool interactive)
 {
-    if (!actionsPanel_ || st.set < 0 || st.set >= static_cast<int>(actionsPanel_->sets().size())) return 0;
-    if (st.action < 0 || st.action >= static_cast<int>(actionsPanel_->sets()[static_cast<size_t>(st.set)].actions.size())) return 0;
+    if (!actionsPanel_) return 0;
+    if (!st.droplet) {
+        if (st.set < 0 || st.set >= static_cast<int>(actionsPanel_->sets().size())) return 0;
+        if (st.action < 0 || st.action >= static_cast<int>(actionsPanel_->sets()[static_cast<size_t>(st.set)].actions.size())) return 0;
+    }
     QStringList errors;
     // Les documents : les fichiers du dossier (ouverts un à un), ou les documents ouverts
     struct Item {
@@ -10162,6 +10902,13 @@ int MainWindow::runBatch(const BatchSettings& st, QStringList* errorsOut, bool i
     std::vector<Item> items;
     if (st.source == BatchSettings::Source::Folder) {
         for (const QString& path : processorFolderFiles(st.inputDir, st.subfolders)) items.push_back({path, nullptr});
+    } else if (st.source == BatchSettings::Source::Files) {
+        // Fichiers déposés sur un droplet : un dossier donne ses fichiers (et ceux de ses sous-dossiers si demandé)
+        for (const QString& path : st.files) {
+            if (QFileInfo(path).isDir())
+                for (const QString& f : processorFolderFiles(path, st.subfolders)) items.push_back({f, nullptr});
+            else items.push_back({path, nullptr});
+        }
     } else if (st.source == BatchSettings::Source::OpenFiles) {
         QSet<Session*> seen;
         for (int i = 0; i < tabs_->count(); ++i)
@@ -10178,7 +10925,8 @@ int MainWindow::runBatch(const BatchSettings& st, QStringList* errorsOut, bool i
     const auto oldAsk = actionsPanel_->askContinue;
     actionsPanel_->skipStep = [&st](const img::ActionStep& step) {
         const QString id = QString::fromStdString(step.command);
-        if (st.overrideOpen && st.source == BatchSettings::Source::Folder && (id == QLatin1String("file.open") || id == QLatin1String("file.openAs")))
+        if (st.overrideOpen && (st.source == BatchSettings::Source::Folder || st.source == BatchSettings::Source::Files) &&
+            (id == QLatin1String("file.open") || id == QLatin1String("file.openAs")))
             return true;
         return st.overrideSave && st.destination != BatchSettings::Destination::None &&
                (id == QLatin1String("file.saveAs") || id == QLatin1String("file.saveACopy") || id == QLatin1String("file.save"));
@@ -10217,7 +10965,7 @@ int MainWindow::runBatch(const BatchSettings& st, QStringList* errorsOut, bool i
     int serial = st.startSerial, done = 0;
     QSet<QString> writable;
     for (const QString& f : imageio::writableSuffixes()) writable.insert(f);
-    writable << QStringLiteral("psd") << QStringLiteral("psb");
+    writable << QStringLiteral("psd") << QStringLiteral("psb") << QStringLiteral("ora");
     for (Item& item : items) {
         if (stopped) break;
         CanvasWidget* c = item.canvas;
@@ -10235,7 +10983,8 @@ int MainWindow::runBatch(const BatchSettings& st, QStringList* errorsOut, bool i
         }
         tabs_->setCurrentIndex(area_->indexOf(c));
         stepFailed = false;
-        if (!actionsPanel_->playAction(st.set, st.action) && stopped) break;
+        const bool played = st.droplet ? actionsPanel_->playSteps(st.droplet->steps) : actionsPanel_->playAction(st.set, st.action);
+        if (!played && stopped) break;
         if (stepFailed) { // « Continuer » : le fichier en échec n'est pas enregistré ; un document déjà ouvert garde son onglet
             if (!item.canvas) closeQuietly(c);
             continue;
@@ -10512,7 +11261,7 @@ void MainWindow::loadFilesIntoStackDialog(bool statistics)
             const QString folder = QFileDialog::getExistingDirectory(&dlg, tr("Choisir un dossier"), dir);
             if (folder.isEmpty()) return;
             QStringList patterns;
-            patterns << psdfiles::patterns();
+            patterns << psdfiles::patterns() << QStringLiteral("*.ora") << QStringLiteral("*.kra") << QStringLiteral("*.krz") << QStringLiteral("*.xcf") << QStringLiteral("*.xcf.gz") << QStringLiteral("*.xcfgz") << QStringLiteral("*.pdn");
             for (const QString& f : imageio::readableSuffixes()) patterns << QStringLiteral("*.") + f;
             patterns << QStringLiteral("*.") + QLatin1String(kNativeSuffix);
             for (const QFileInfo& f : QDir(folder).entryInfoList(patterns, QDir::Files, QDir::Name)) add(f.absoluteFilePath());
@@ -10521,7 +11270,7 @@ void MainWindow::loadFilesIntoStackDialog(bool statistics)
             QStringList files = QFileDialog::getOpenFileNames(&dlg, tr("Ouvrir"), dir), images;
             const QStringList formats = imageio::readableSuffixes();
             for (const QString& f : files)
-                if (const QString ext = QFileInfo(f).suffix().toLower(); ext == QLatin1String(kNativeSuffix) || psdfiles::isSuffix(ext) || formats.contains(ext)) images << f;
+                if (const QString ext = QFileInfo(f).suffix().toLower(); ext == QLatin1String(kNativeSuffix) || psdfiles::isSuffix(ext) || orafile::isSuffix(ext) || krafile::isSuffix(ext) || ext == QLatin1String("xcf") || ext == QLatin1String("xcfgz") || ext == QLatin1String("pdn") || f.toLower().endsWith(QLatin1String(".xcf.gz")) || formats.contains(ext)) images << f;
             for (const QString& f : images.isEmpty() ? files : images) add(f);
         }
     });
@@ -11095,11 +11844,27 @@ std::vector<MainWindow::ContextItem> MainWindow::pathContextItems(QPointF docPos
     v.push_back({QString(), subs.empty() ? tr("Contourner le tracé…") : one ? tr("Contourner le sous-tracé…") : tr("Contourner les sous-tracés…"),
                  [this, subs] { pathAction(PathsPanel::Action::Stroke, true, subs); }, has && pixels});
     v.push_back({});
-    // Le calque de forme se transforme avec son tracé ; un tracé seul n'a pas encore de transformation
-    v.push_back({QString(), path ? tr("Transformation libre du tracé") : tr("Transformation manuelle"), [this] { commands_[QStringLiteral("edit.freeTransform")]->trigger(); },
-                 has && s->activePath() == Session::kLayerPath && l->shape && commands_[QStringLiteral("edit.freeTransform")]->isEnabled()});
+    // Tracé de détourage… : sur un tracé enregistré, ou avec la Sélection de tracé (PhotoCraft)
+    const bool saved = s->activePath() >= 0 && !s->paths()[static_cast<size_t>(s->activePath())].work;
+    const bool anySaved = std::any_of(s->paths().begin(), s->paths().end(), [](const img::NamedPath& p) { return !p.work; });
+    v.push_back({QString(), tr("Tracé de détourage…"), [this] { pathAction(PathsPanel::Action::Clipping, true); }, anySaved && (saved || tool == Tool::PathSelection)});
+    v.push_back({});
+    // Le calque de forme se transforme avec son tracé ; le tracé de travail ou enregistré choisi, seul
+    v.push_back({QString(), path ? tr("Transformation libre du tracé") : tr("Transformation manuelle"),
+                 [this, canvas, s] {
+                     if (s->activePath() >= 0) canvas->beginTransform(CanvasWidget::TransformMode::Free, false, true);
+                     else commands_[QStringLiteral("edit.freeTransform")]->trigger();
+                 },
+                 has && ((s->activePath() == Session::kLayerPath && l->shape && commands_[QStringLiteral("edit.freeTransform")]->isEnabled()) ||
+                         (s->activePath() >= 0 && !s->isTransforming()))});
     v.push_back({});
     addShapeRows(v);
+    // Symétrie de peinture d'après le tracé (PhotoCraft PEN_MENU)
+    v.push_back({});
+    const bool source = s->activePath() >= 0 && tools_.symmetry && tools_.symmetry->mode == img::SymmetryMode::Path &&
+                        tools_.symmetry->source == s->paths()[static_cast<size_t>(s->activePath())].name;
+    v.push_back({QString(), tr("Créer un tracé de symétrie"), [this] { pathAction(PathsPanel::Action::Symmetry, false); }, has && s->activePath() >= 0 && !source});
+    v.push_back({QString(), tr("Désactiver le tracé de symétrie"), [this] { chooseSymmetry(-1); }, tools_.symmetry.has_value()});
     return v;
 }
 
@@ -12008,4 +12773,212 @@ std::vector<MainWindow::ContextItem> MainWindow::layersPanelItems()
     }
     cmd("layer.new.artboard");
     return v;
+}
+
+// ---------------------------------------------------------------- Fusion HDR Pro
+
+bool MainWindow::loadHdrSources(const QStringList& paths, std::vector<HdrSourceImage>& out, QString& error)
+{
+    out.clear();
+    if (paths.size() < 2) {
+        error = tr("La fusion HDR Pro demande au moins deux expositions.");
+        return false;
+    }
+    for (const QString& path : paths) {
+        img::Document doc;
+        QString why;
+        if (!readDocument(path, doc, {}, &why)) {
+            error = tr("« %1 » n'a pas pu être lu :\n%2").arg(QFileInfo(path).fileName(), why);
+            return false;
+        }
+        HdrSourceImage s;
+        s.path = path;
+        s.name = QFileInfo(path).fileName();
+        s.width = doc.width();
+        s.height = doc.height();
+        // Valeurs RVBA droites de l'image fusionnée, telles que dans le document (lumière linéaire en 32 bits)
+        const img::Rect b = doc.bounds();
+        s.px.resize(static_cast<size_t>(b.w) * b.h);
+        if (doc.color.format.plainRgb8()) {
+            std::vector<uint8_t> buf(s.px.size() * 4);
+            doc.composite(b, buf.data(), static_cast<std::ptrdiff_t>(b.w) * 4);
+            for (size_t i = 0; i < s.px.size(); ++i) {
+                const float a = buf[i * 4 + 3] / 255.f;
+                for (int c = 0; c < 3; ++c) s.px[i][c] = a > 0 ? std::min(buf[i * 4 + c] / 255.f / a, 1.f) : 0;
+                s.px[i][3] = a;
+            }
+        } else {
+            doc.compositeNative(b, reinterpret_cast<float*>(s.px.data()));
+        }
+        QFile f(path);
+        if (f.open(QIODevice::ReadOnly)) {
+            const QByteArray bytes = f.readAll();
+            const img::CameraInfo info = img::readCameraInfo(reinterpret_cast<const uint8_t*>(bytes.constData()), static_cast<size_t>(bytes.size()));
+            if (const double factor = info.exposureFactor(); factor > 0 && std::isfinite(factor)) s.exifEv = std::log2(factor);
+        }
+        // Aperçu (au plus 220 points de côté) et luminosité moyenne, pour Définir l'IL manuellement
+        const bool linear = img::linearLight(doc.color.format);
+        const int side = 220;
+        const double scale = std::min(1.0, side / static_cast<double>(std::max({b.w, b.h, 1})));
+        const int pw = std::max(1, static_cast<int>(std::lround(b.w * scale))), ph = std::max(1, static_cast<int>(std::lround(b.h * scale)));
+        s.preview = QImage(pw, ph, QImage::Format_RGBA8888);
+        double sum = 0;
+        for (int y = 0; y < ph; ++y)
+            for (int x = 0; x < pw; ++x) {
+                const auto& q = s.px[static_cast<size_t>(std::min(y * b.h / ph, b.h - 1)) * b.w + std::min(x * b.w / pw, b.w - 1)];
+                const auto clip = [](float v) { return std::isfinite(v) ? std::clamp(v, 0.f, 1.f) : 0.f; };
+                const float r = clip(q[0]), g = clip(q[1]), bl = clip(q[2]);
+                sum += 0.2126 * r + 0.7152 * g + 0.0722 * bl;
+                const auto shown = [&](float v) { return static_cast<int>(std::lround((linear ? img::linearToSrgb(v) : v) * 255)); };
+                s.preview.setPixelColor(x, y, QColor(shown(r), shown(g), shown(bl), static_cast<int>(std::lround(clip(q[3]) * 255))));
+            }
+        s.brightness = sum / (static_cast<double>(pw) * ph);
+        out.push_back(std::move(s));
+    }
+    for (const HdrSourceImage& s : out)
+        if (s.width != out[0].width || s.height != out[0].height) {
+            error = tr("Les images à fusionner doivent avoir la même taille");
+            return false;
+        }
+    return true;
+}
+
+CanvasWidget* MainWindow::mergeToHdr(std::vector<HdrSourceImage> sources, bool align, const std::optional<std::vector<double>>& manual,
+                                     const mergehdr::Settings& settings, QString& error)
+{
+    namespace hdr = img::hdr;
+    if (sources.size() < 2) {
+        error = tr("La fusion HDR Pro demande au moins deux expositions.");
+        return nullptr;
+    }
+    const int w = sources[0].width, h = sources[0].height;
+    std::vector<const std::vector<hdr::Px>*> refs;
+    for (const auto& s : sources) refs.push_back(&s.px);
+    // Expositions : données, sinon l'EXIF de toutes les sources, sinon estimées sur les pixels
+    std::vector<double> exposures;
+    if (manual) {
+        if (manual->size() != sources.size()) {
+            error = tr("Il faut un IL par image.");
+            return nullptr;
+        }
+        for (double ev : *manual) exposures.push_back(std::pow(2.0, ev));
+    } else if (std::ranges::all_of(sources, [](const auto& s) { return s.exifEv.has_value(); })) {
+        for (const auto& s : sources) exposures.push_back(std::pow(2.0, *s.exifEv));
+    } else {
+        exposures = hdr::estimateExposures(refs);
+    }
+    if (std::ranges::any_of(exposures, [](double e) { return !(std::isfinite(e) && e > 0); })) {
+        error = tr("Les expositions doivent être positives.");
+        return nullptr;
+    }
+    // Alignement (bitmaps à seuil médian de Ward) sur l'exposition du milieu, d'après une copie grise réduite
+    std::vector<size_t> order(sources.size());
+    std::iota(order.begin(), order.end(), 0);
+    std::ranges::stable_sort(order, [&](size_t a, size_t b) { return exposures[a] < exposures[b]; });
+    const size_t mid = order[order.size() / 2];
+    if (align) {
+        const int k = std::max(1, (std::max(w, h) + 1535) / 1536);
+        const int sw = (w + k - 1) / k, sh = (h + k - 1) / k;
+        const auto grey = [&](const std::vector<hdr::Px>& im) {
+            std::vector<float> g(static_cast<size_t>(sw) * sh), c(g.size());
+            for (size_t i = 0; i < im.size(); ++i) {
+                const size_t j = static_cast<size_t>(static_cast<int>(i / w) / k) * sw + static_cast<int>(i % w) / k;
+                g[j] += (54 * im[i][0] + 183 * im[i][1] + 19 * im[i][2]) / 256;
+                c[j] += 1;
+            }
+            for (size_t j = 0; j < g.size(); ++j) g[j] /= std::max(c[j], 1.f);
+            return g;
+        };
+        const std::vector<float> ref = grey(sources[mid].px);
+        for (size_t i = 0; i < sources.size(); ++i) {
+            if (i == mid) continue;
+            const auto [dx, dy] = hdr::mtbOffset(sw, sh, ref, grey(sources[i].px), 5);
+            if (dx != 0 || dy != 0) sources[i].px = hdr::shift(sources[i].px, w, h, dx * k, dy * k);
+        }
+    }
+    hdr::MergeOptions options;
+    options.exposures = exposures;
+    options.removeGhosts = settings.removeGhosts;
+    hdr::Merged merged = hdr::merge(w, h, refs, options);
+    std::vector<hdr::Px>& px = merged.px;
+    img::SampleType depth = img::SampleType::F32;
+    if (settings.mode != 32) {
+        hdr::toneMap(px, w, h, settings.tone);
+        depth = settings.mode == 8 ? img::SampleType::U8 : img::SampleType::U16;
+    }
+    // Le résultat est opaque : un vrai arrière-plan
+    img::FlatImage flat;
+    if (!flat.allocate(w, h, {img::ColorMode::Rgb, depth})) {
+        error = tr("Image trop grande.");
+        return nullptr;
+    }
+    for (size_t i = 0; i < flat.pixels(); ++i) {
+        for (int c = 0; c < 3; ++c) img::writeSample(flat.at(i), depth, c, depth == img::SampleType::F32 ? px[i][c] : std::clamp(px[i][c], 0.f, 1.f));
+        img::writeSample(flat.at(i), depth, 3, 1.f);
+    }
+    if (depth == img::SampleType::F32) {
+        flat.icc = img::IccProfile::builtin("linear-srgb")->bytes();
+    } else {
+        // Le profil de la première source
+        img::Document first;
+        if (readDocument(sources[0].path, first) && first.color.profile && first.color.format.mode == img::ColorMode::Rgb) flat.icc = first.color.profile->bytes();
+    }
+    const std::string background = tr("Arrière-plan").toStdString();
+    img::Document doc = img::documentFromFlat(flat, background, background);
+    auto* session = new Session(std::move(doc), tr("Fusion HDR Pro"));
+    session->setUntitledName(tr("Sans titre_HDR%1").arg(++untitledCounter_));
+    return addCanvas(session);
+}
+
+void MainWindow::mergeToHdrPro()
+{
+    // 1. Les fichiers sources
+    QStringList paths = mergeHdrPaths_;
+    bool align = QSettings().value(QStringLiteral("mergeHdr/align"), true).toBool();
+    if (paths.isEmpty()) {
+        HdrSourcesDialog dlg(this, tabs_->count() > 0, [this] {
+            // Seulement les documents enregistrés et inchangés depuis
+            QStringList saved;
+            bool skipped = false;
+            for (int t = 0; t < tabs_->count(); ++t)
+                if (auto* c = canvasAt(t)) {
+                    if (c->session()->path().isEmpty() || c->session()->isModified()) skipped = true;
+                    else saved << c->session()->path();
+                }
+            return std::pair{saved, skipped};
+        });
+        if (dlg.exec() != QDialog::Accepted) return;
+        paths = dlg.files();
+        align = dlg.align();
+    }
+    std::vector<HdrSourceImage> sources;
+    QString error;
+    QApplication::setOverrideCursor(Qt::WaitCursor);
+    const bool loaded = loadHdrSources(paths, sources, error);
+    QApplication::restoreOverrideCursor();
+    if (!loaded) {
+        QMessageBox::warning(this, tr("Fusion HDR Pro"), error);
+        return;
+    }
+    // 2. Une source sans données d'exposition : Définir l'IL manuellement
+    std::optional<std::vector<double>> evs = mergeHdrEvs_;
+    if (!evs && !std::ranges::all_of(sources, [](const auto& s) { return s.exifEv.has_value(); })) {
+        std::vector<HdrManualEvDialog::Source> shown;
+        for (const auto& s : sources) shown.push_back({s.name, s.preview, s.brightness});
+        HdrManualEvDialog dlg(this, std::move(shown));
+        if (dlg.exec() != QDialog::Accepted) return;
+        evs = dlg.evs();
+    }
+    // 3. Les réglages
+    mergehdr::Settings settings = mergehdr::Settings::load();
+    if (mergeHdrPaths_.isEmpty()) {
+        MergeHdrSettingsDialog dlg(this, settings);
+        if (dlg.exec() != QDialog::Accepted) return;
+        settings = dlg.settings();
+        settings.save();
+    }
+    QApplication::setOverrideCursor(Qt::WaitCursor);
+    CanvasWidget* made = mergeToHdr(std::move(sources), align, evs, settings, error);
+    QApplication::restoreOverrideCursor();
+    if (!made) QMessageBox::warning(this, tr("Fusion HDR Pro"), error);
 }

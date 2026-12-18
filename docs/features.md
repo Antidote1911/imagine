@@ -25,12 +25,13 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Recent files, preferences (tooltips, wheel zoom, animated zoom, zoom resizes windows, zoom clicked point to center, recent file list length, history states, GPU), editable
   keyboard shortcuts and menus, saved as named sets (Edit > Keyboard Shortcuts…, Edit > Menus…); rich tool tooltips and
   quiet mode (Preferences > Notifications)
-- History (50 states by default)
+- History (50 states by default); History panel snapshots (the document as opened, New Snapshot from the full document,
+  merged layers or the current layer, rename, delete) and History Options
 - Edit › Purge (Undo, Clipboard, Histories, All)
 - Every field in px, %, ° can also be scrubbed: drag on its name, or on the value with the button held (Shift: ten times
   faster, Alt: ten times finer); ranges and starting values are those of PhotoCraft
 - Tool letters can be changed and are shared within a group; toolbars are saved and loaded (`.tbr`)
-- Preferences: transparency checkerboard colours and size, colour around the image for each screen mode, documents opened
+- Preferences: Reset All Warning Dialogs (General), transparency checkerboard colours and size, colour around the image for each screen mode, documents opened
   as tabs or as floating windows; Guides, Grid & Slices › Path (Path Options and width, shared with the path tools' gear)
   and Controls (Control Color); Search Preferences field (pages filtered, suggested settings, Prev and Next with Alt+P
   and Alt+N); Edit › Customize Save Dialog File Formats (the formats Save As and Save a Copy offer, in their order)
@@ -81,7 +82,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   perimeter, circularity, gray values per 8-connected feature; ruler: length and angle; count), Measurement Log panel with
   CSV export, Place Scale Marker
 - Count tool (`I`): numbered markers in count groups, kept in the document and its history
-- Note tool (`I`) and Notes panel: notes with an author and a colour, kept in the document
+- Note tool (`I`) and Notes panel: notes with an author and a colour, kept in the document; File › Import › Notes brings
+  in the notes of a PSD or Imagine document
 - Rulers in seven units (pixels, inches, centimetres, millimetres, points, picas, percent)
 
 ## Layers and groups
@@ -131,7 +133,12 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Adjustment Brush (`B`): paint an adjustment (Levels, Curves, Exposure…) where you want it; the stroke makes the
   adjustment layer and paints its mask (Add, Subtract), "Choose an object" applies it to an object in one click,
   Overlay shows the painted areas
-- Fill layers: Solid Color and Gradient (five styles, angle, scale, align with layer); Layer › Rasterize
+- Fill layers: Solid Color, Gradient (five styles, angle, scale, align with layer) and Pattern (angle, scale, link
+  with layer, snap to origin; drag on the image to move a linked pattern while its dialog is open); Layer › Rasterize
+- Gradient tool: in Gradient mode (the default) a drag lays a Gradient fill layer (an empty selected pixel layer becomes
+  it) and a drag elsewhere redraws it; its start and end, color stops and midpoints are edited on the image (add, move,
+  tear off, Alt to sample, arrow keys to turn it), the options bar and the Properties panel edit it live; Classic
+  Gradient paints pixels; on a layer mask each method stores Photoshop's gray levels (working gray conversion)
 
 ## Smart Objects and Smart Filters
 
@@ -141,7 +148,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   (always resampled from the contents), copies share their contents, a linked file that changed is updated when you
   come back to Imagine; Layers panel badge and Smart Object filter; Statistics, Load Files into Stack, frames and
   Package use them
-- Smart Filters: a Filter menu command applied to a Smart Object becomes a smart filter, redone at each render;
+- Smart Filters: a Filter menu command or an Image › Adjustments command (all but HDR Toning and Match Color) applied
+  to a Smart Object becomes a smart filter, redone at each render;
   Layers panel rows (filter mask, each filter with its eye, double-click to edit it or its Blending Options),
   Layer › Smart Filter (disable, filter mask, Blending Options, clear), Filter › Last Filter; saved with their
   settings
@@ -180,7 +188,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 ## Channels and calculations
 
 - Spot channels (New Spot Channel, Merge Spot Channel), Split Channels and Merge Channels
-- Channels panel: the channels of the color mode and alpha channels (`Ctrl+2` to `Ctrl+9`), one channel shown alone or as a colored overlay, painting into a channel, Save Selection and Load Selection, Channel Options
+- Channels panel: the channels of the color mode and alpha channels (`Ctrl+2` to `Ctrl+9`), one channel shown alone or as a colored overlay, painting into a channel, Save Selection and Load Selection, Channel Options, New Channel… (Alt-click « Create new channel »), drag an alpha channel to reorder it or onto a footer button
 - Image › Apply Image and Calculations (new channel, new document or selection)
 
 ## Painting
@@ -188,9 +196,10 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Brush and eraser (size, hardness, opacity, flow), pen pressure for size and opacity, eyedropper, hand, zoom
 - Pencil (hard edge, auto erase); eraser in brush, pencil or block mode
 - Airbrush build-up
-- Paint symmetry (vertical, horizontal, dual axis, diagonal, radial, mandala)
+- Paint symmetry (vertical, horizontal, dual axis, diagonal, radial, mandala), or across any path (Make Symmetry Path from the Paths panel or the Pen's context menu: strokes mirror across the nearest stretch of the path, curves included, and follow its edits)
 - Stroke smoothing (Smoothing % with Pulled String Mode, Stroke Catch-Up, Catch-Up on Stroke End, Adjust for Zoom)
 - Brushes panel with the General Brushes presets; Edit › Define Brush Preset turns the selection into a sampled tip
+- Edit › Presets › Preset Manager renames and deletes brushes, custom shapes and patterns; Migrate Presets adds the gradient, style and shape groups and the tool presets of another Imagine settings file
 - Brush Settings panel (F5): tip angle, roundness and flips, Shape Dynamics, Scattering, Color Dynamics and Transfer, with a stroke preview
 - Painting modes as in Photoshop: every blend mode for the brush, paint bucket, gradient and Fill, plus Behind
   and Clear
@@ -198,7 +207,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Art History Brush (`Y`): oriented dabs paint the source history state in eight styles
 - Patterns: Patterns panel, Edit › Define Pattern, Fill and Paint Bucket with a pattern, Pattern Stamp tool
   (`S`), pattern source of the Healing Brush, Pattern fill layer
-- Gradients panel and gradient picker: gradient presets in groups, with colour and opacity stops; .grd import (folders become subgroups) and export of the selected gradient; New in the Gradient Editor adds the edited gradient to the library
+- Gradients panel and gradient picker: gradient presets in groups, with colour and opacity stops; a gradient dragged onto the image goes to the layer under the pointer (a clipped Gradient fill layer above pixels, the fill of a shape or gradient fill layer, a Gradient Overlay on type); .grd import (folders become subgroups) and export of the selected gradient; New in the Gradient Editor adds the edited gradient to the library
 - Photoshop's Color Picker (field and slider for H, S, B, L, a, b, R, G, B; HSB, Lab, RGB, CMYK and hex fields; Only Web Colors; warnings for colors that cannot be printed or are not web colors)
 - Alt + right-drag sets the brush size and hardness; Shift + Alt + right-click opens a colour picker on the image; holding
   Shift shows the straight line the click will draw
@@ -220,11 +229,15 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Red Eye: click on a red pupil or drag a rectangle around the eye (Pupil Size, Darken Amount)
 - Clone Stamp (Alt-click sets the source; Aligned; sample current layer, current and below, or all layers) and the
   Clone Source panel: five sources, even in another document, offset, scale, angle, flips and the source overlay
-- History Brush and the eraser's Erase to History, from the document as it was opened
+- History Brush, Art History Brush and the eraser's Erase to History, from the source set in the History panel's left
+  column (a state or a snapshot; by default the document as it was opened); Edit › Fill › History (Ctrl+Alt+Backspace)
+  fills from the same source
 - Magic Eraser (tolerance, contiguous, all layers, opacity; the Background becomes Layer 0)
 - Content-Aware fill (multi-scale PatchMatch, after PhotoCraft): Edit › Fill › Content-Aware, Spot Healing Brush
   (its default type) and the Patch tool
-- Content-Aware Move: drag a selection; its old place is filled from its surroundings (Move) or kept (Extend)
+- Content-Aware Move: drag a selection; its old place is filled from its surroundings (Move) or kept (Extend).
+  Transform On Drop: a box on the dropped patch scales and rotates it, with a preview once the box rests; Enter or ✓
+  applies, Esc cancels the whole move
 - Remove: pending strokes, add and subtract, adjustable overlay, result on a new layer
 
 ## Editing, cropping and transforming
@@ -240,7 +253,9 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Image Size with resolution, physical units and the Resample option
 - Free transform (scale, rotate, skew, move) of a layer or of the selection, with repeat; arbitrary image rotation
 - Edit › Transform › Distort and Perspective (Ctrl-drag a corner for free corners)
-- Edit › Transform › Warp: Bézier grid with splits, 3 × 3 to 5 × 5 grids and the fifteen warp styles
+- Edit › Transform › Warp: Bézier grid with splits, 3 × 3 to 5 × 5 grids or a custom one (Custom Grid Size), several
+  anchors chosen with Shift-click or a Shift-drag rectangle and moved together, the fifteen warp styles and Cylinder
+  (five handles: corners, bend, bottom, wrap), kept as a cylinder in PSD files
 - Edit › Puppet Warp: pins on a mesh over the layer's opaque pixels, deformed as rigidly as possible (Rigid,
   Normal, Distort), with Density, Expansion, Show Mesh, pin depth and fixed rotation (Alt-drag); Alt-click
   removes a pin, Ctrl+Z steps back through the pins, Enter applies; View › Show › Mesh shows or hides the mesh, and
@@ -254,7 +269,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 
 - Image › Adjustments with live preview: Brightness/Contrast, Levels, Curves, Exposure, Vibrance, Hue/Saturation, Color Balance,
   Black & White, Photo Filter, Channel Mixer, Gradient Map, Selective Color, Shadows/Highlights,
-  Color Lookup (.cube), HDR Toning, Match Color, Replace Color, Invert, Posterize, Threshold,
+  Color Lookup (.cube, .3dl, .look, built-in looks, LUT folder in Preferences › File Handling), HDR Toning, Match Color, Replace Color, Invert, Posterize, Threshold,
   Desaturate, Equalize (formulas measured on Photoshop, from PhotoCraft); Levels and Curves black, gray and white point
   eyedroppers that sample the image, from the dialog as from the Properties panel; Auto and Auto Color Correction
   Options (algorithm, snap neutral midtones, target colors and clipping); Black & White Auto; Replace Color with
@@ -278,6 +293,15 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   Texture) stacked as effect layers (eye, new, delete, drag to reorder), with thumbnails and a zoomable preview;
   also as a smart filter
 - Filter › Liquify (`Ctrl+Shift+X`): Forward Warp, Reconstruct, Smooth, Twirl, Pucker, Bloat, Push Left, Freeze and Thaw Mask, mask options, mesh display, save and load, backdrop (PhotoCraft's algorithms)
+- Filter › Adaptive Wide Angle (`Alt+Shift+Ctrl+A`): drag constraints on the image (Shift for horizontal or vertical) and
+  the lines a fisheye, wide-angle or spherical lens bends come out straight; focal length from the file's EXIF, scale,
+  constraint list, undo inside the workspace
+- Filter › RAW Develop Filter (`Ctrl+Shift+A`): PhotoCraft's Camera Raw develop on the layer — Light (Auto), Color,
+  Effects (texture, clarity, dehaze, vignette, grain), Curve, Color Mixer, Color Grading, Detail (sharpening, noise
+  reduction) and Calibration, with a live preview and histogram, Before, undo, and Camera Raw `.xmp` settings files
+- Filter › Vanishing Point (`Ctrl+Alt+V`): draw perspective planes (blue, yellow or red grid), tear perpendicular
+  planes off their edges, paste the clipboard image onto a plane in its true proportions, clone in perspective with the
+  Stamp tool, result on the layer or on a new layer
 - Filter › Lens Correction (`Ctrl+Shift+R`): Remove Distortion, Straighten, Move Grid tools; distortion, chromatic aberration, vignette, perspective, angle, scale, auto scale, edge modes, generic lens profiles (PhotoCraft's model)
 - Filter › Render › Flame, Picture Frame and Tree (PhotoCraft's renderers)
 - WebAssembly filter plug-ins, with PhotoCraft's interface (ABI v1: the same `.wasm` works in both), run in a
@@ -313,7 +337,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 
 ## Paths and shapes
 
-- Paths: Pen, Freeform Pen and Curvature Pen (`P`), Add, Delete and Convert Anchor Point, Path Selection and Direct Selection (`A`); Paths panel (work path, saved paths, fill, stroke, load as selection with Ctrl+Enter, make work path from the selection); paths follow crops, resizes and rotations
+- Paths: Pen, Freeform Pen and Curvature Pen (`P`), Add, Delete and Convert Anchor Point, Path Selection and Direct Selection (`A`); Paths panel (work path, saved paths, fill, stroke, load as selection with Ctrl+Enter, make work path from the selection, Clipping Path… with its flatness, kept in PSD files); Free Transform Path (with Path Selection or Direct Selection, Edit › Free Transform and the Transform commands act on the chosen path alone, warp and distort included); Direct Selection deletes a single clicked segment; paths follow crops, resizes and rotations
 - Shapes: Rectangle, Ellipse, Triangle, Polygon (with stars), Star, Line (with arrowheads) and Custom Shape (34 built-in shapes from PhotoCraft, Shapes panel, Edit › Define Custom Shape) (`U`), in Shape mode (shape layers), Path mode or Pixels mode; Shift for squares, circles and 45° lines, Alt to draw from the centre, a click opens « Create Rectangle »; Rectangle, Ellipse, Triangle, Polygon, Star and Line make live shapes: size, corner radii, sides, star ratio and line weight stay editable in the Properties panel (Shape section; a line's Transform shows its length, thickness and angle), moves and scales keep them, the path tools ask before turning one into a regular path, and PSD files keep them (vogk); shape layers can be edited with the path tools and transformed with Free Transform
 - Layer › Combine Shapes (unite, subtract, intersect, exclude, merge components)
 
@@ -322,13 +346,26 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Actions panel: records menu commands with their dialog settings, plays them back (accelerated, step by step, with a
   pause), steps and dialogs turned on or off, stops, Insert Menu Item, function keys, Button Mode, sets saved and
   loaded; File › Automate › Batch (folder or opened files, save and close or folder, file naming, error log)
+- File › Automate › Create Droplet: an action and its batch settings saved as a droplet, with a launcher beside it (a
+  `.desktop` entry on Linux, `.command` on macOS, `.cmd` on Windows); files dropped on it are processed
+  (`imagine --droplet file`)
 - File › Scripts › Image Processor (JPEG into a « JPEG » subfolder, optional fit, copyright)
 - File › Scripts › Load Files into Stack (one layer per file, first file on top)
+- File › Import › Video Frames to Layers: the images of a folder (and the frames of an animated GIF or WebP, the pages of
+  a TIFF) become layers of the active document
 - File › Scripts › Statistics (median, mean, maximum… of a stack of images)
+- File › Scripts › Browse: runs a script file, one command id per line (followed if needed by its dialog settings as a
+  JSON list, in the Actions format: `filter.blur.gaussianBlur ["s:4.5"]`) or a JSON list of steps; recorded in an action
+  as one step naming the file. Photoshop ExtendScript (.js, .jsx) is refused
+- File › Scripts › Script Events Manager: a script or an action runs when Imagine starts, or when a document is created,
+  opened, saved, closed, printed or exported (or on every event)
 - Edit › Auto-Align Layers: six projections (auto, perspective, collage, cylindrical, spherical, reposition), vignette
   removal and geometric distortion; Auto-Blend Layers: panorama or image stack (extended focus), seamless tones and
   colors, fill of transparent areas
 - File › Automate › Photomerge: a panorama from a folder or the open documents
+- File › Automate › Merge to HDR Pro: two or more exposures (files, a folder or the open documents) merged into a high
+  dynamic range image: exposures from EXIF (or set by hand), automatic alignment, ghost removal, and a 32-bit result or a
+  16/8-bit one toned by Local Adaptation, Equalize Histogram, Exposure and Gamma or Highlight Compression
 - File › Automate › Contact Sheet II (folder, files or open documents; captions as type layers; optional flattening; inches, cm or pixels; grayscale, RGB, CMYK or Lab, 8 or 16 bits)
 - File › Automate › Crop and Straighten Photos (each photo of a scan opens upright in its own document)
 - File › Automate › Lens Correction: corrects a folder of images, the generic profile picked from the EXIF focal length (PhotoCraft's rules)
@@ -339,9 +376,26 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Layered file format `.imagine` (layers, positions, masks, selection, color mode, depth and profile)
 - Photoshop files (PSD and PSB): opened and saved with their layers, groups, masks, layer styles, adjustment layers, type,
   shapes, Smart Objects, channels and profile
+- OpenRaster files (`.ora`): opened and saved with their layers, groups (isolated or pass through), positions, names,
+  opacity, visibility, blend modes (SVG and Krita names) and locks; other layers are saved as their pixels, masks applied
+- Krita files (`.kra`, `.krz`): opened with their paint layers (RGB and grayscale, 8 and 16 bits), groups, transparency masks,
+  blend modes and profile; other color spaces open as Krita's merged image
+- GIMP files (`.xcf`, `.xcf.gz`): opened with their layers, groups, layer masks, blend modes, locks, color labels, alpha
+  channels, selection, guides, resolution and profile; RGB, grayscale and indexed images, 8, 16 and 32 bits
+- Paint.NET files (`.pdn`): opened with their layers, names, visibility, opacity and blend modes
 - Opens the formats Qt can read; saves PNG, JPEG, WebP, TIFF, BMP (flattened image), with the ICC profile
+- Save, Save As and Save a Copy ask for the format's options first: JPEG Options (quality 0 to 12 with Low, Medium,
+  High and Maximum presets, file size, Baseline, Baseline Optimized or Progressive; an opened JPEG starts at its own
+  quality), TIFF Options (None, LZW or ZIP compression, image pyramid, transparency), Targa Options (24 or 32
+  bits/pixel) and DDS Options (uncompressed or BC1 to BC3, mipmaps)
+- Targa, DDS, FITS, DPX, Cineon, Amiga IFF and Netpbm (PBM, PGM, PPM, PAM, PFM): opened and saved (flattened image);
+  QOI, PCX and DICOM (uncompressed): opened. A 32-bit Targa opens as a Background with an “Alpha 1” channel, and the
+  only alpha channel is saved as the Targa or DDS alpha. DDS: BC1 to BC5 and uncompressed; FITS: 8, 16 and 32 bits;
+  DPX: 8 to 16 bits
 - 16-bit PNG; TIFF in 8, 16 and 32 bits (RGB, grayscale, CMYK, Lab); grayscale and CMYK JPEG; OpenEXR and Radiance HDR in
   32 bits
+- File › Open EXR Parts: the parts and channel groups of a multi-part or layered OpenEXR render open as layers (stereo
+  view filter, beauty precomp from the AOVs)
 - PDF (and Illustrator `.ai` files that contain a PDF): each page becomes an artboard; resolution and page range in
   Preferences › File Handling
 - Save as PDF: plain text and shapes at the top of the stack stay vectors, and the text can be selected; one page per
@@ -350,9 +404,13 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - File › Package (a folder with the document and its Links folder)
 - File › File Info (Basic: title, author, description, keywords, copyright; kept as XMP in PNG files)
 - File › Export › Export As and Layer › Export As (PNG, JPG, GIF; image and canvas size, Scale All with suffixes)
+- File › Generate › Image Assets (with Preferences › Plug-ins › Enable Generator): layers named like files
+  (`logo.png`, `200% logo@2x.png`, `48x48 icons/a.png8`, `photo.jpg80%`, several separated by commas; a `default 50% low/`
+  layer for variants) are written into a `<document>-assets` folder, now and on every save
+- File › Export › Save for Web (Legacy): Original, Optimized, 2-Up and 4-Up previews with file size and download time; GIF, PNG-8, PNG-24, JPEG, WebP and WBMP; presets, colour table, matte, metadata, image size; slices with an HTML page
 - File › Export › Export Preferences (Quick Export format, quality, location in a `name-assets` folder, metadata)
 - Image › Variables (Define, Data Sets) and Image › Apply Data Set (with preview): a layer's visibility, text or pixels (method, alignment, clipping; a smart object gets the image as its contents) bound to sets of values; File › Import › Variable Data Sets (CSV or tab-separated, Automatic, ISO Latin 1, Mac OS Roman, UTF-8, UTF-16 encodings); File › Export › Data Sets as Files (one PSD per set, file naming tokens, Unix compatibility) (PhotoCraft's rules)
-- File › Export › Layers to Files (BMP, JPEG, PDF, PSD, TIFF, PNG-24; visible layers only, trim)
+- File › Export › Layers to Files (BMP, JPEG, PDF, PSD, TIFF, PNG-24; visible layers only, trim, JPEG quality, TIFF compression)
 - File › Export › Artboards to Files (BMP, JPEG, PDF, PSD, TIFF, PNG-24) and Artboards to PDF (one multi-page document or
   one per artboard, reversed page order, ZIP or JPEG encoding): overlapping areas, background, artboard name in a border; View › Fit
   Artboard on Screen, Show › Artboard Guides, Clear Selected Artboard Guides

@@ -12,7 +12,9 @@
 #include "toolstate.h"
 #include "viewextras.h"
 #include "core/effects.h"
+#include "core/imagefile.h"
 
+#include <array>
 #include <QHash>
 #include <QSet>
 #include "documentarea.h"
@@ -33,6 +35,9 @@
 #include <functional>
 #include <memory>
 
+namespace imageio {
+struct WriteOptions;
+}
 namespace updater {
 struct Release;
 }
@@ -69,6 +74,10 @@ class QToolButton;
 class Session;
 class ToolBox;
 
+namespace mergehdr {
+struct Settings;
+}
+
 class MainWindow : public QMainWindow {
     Q_OBJECT
 public:
@@ -89,6 +98,22 @@ public:
     void autoBlendLayers();
     // Fichier › Automatisation › Photomerge, dans un nouveau document ; nullptr et error rempli en cas d'échec
     CanvasWidget* photomerge(const struct PhotomergeChoice& choice, QString& error, QString* warning = nullptr);
+    // Fichier › Automatisation › Fusion HDR Pro : les sources lues, puis leurs IL d'après l'EXIF (manual : ceux donnés,
+    // un par source ; sinon estimés sur les pixels s'il en manque), la fusion et le nouveau document
+    struct HdrSourceImage {
+        QString path, name;
+        int width = 0, height = 0;
+        std::vector<std::array<float, 4>> px;
+        std::optional<double> exifEv;
+        double brightness = 0;
+        QImage preview;
+    };
+    bool loadHdrSources(const QStringList& paths, std::vector<HdrSourceImage>& out, QString& error);
+    CanvasWidget* mergeToHdr(std::vector<HdrSourceImage> sources, bool align, const std::optional<std::vector<double>>& manual,
+                             const struct mergehdr::Settings& settings, QString& error);
+    void mergeToHdrPro(); // les trois boîtes
+    QStringList mergeHdrPaths_; // tests : la liste de la première boîte, sans la montrer
+    std::optional<std::vector<double>> mergeHdrEvs_; // tests : les IL de la deuxième boîte
     // statistics : la boîte « Statistiques de l'image » (le mode d'empilement en plus)
     void loadFilesIntoStackDialog(bool statistics = false);
     // Fichier › Scripts › Statistiques : la pile réduite à un calque par la statistique choisie (index dans l'ordre
@@ -197,8 +222,12 @@ public:
     bool exportMeasurements(const QString& path, const std::vector<uint64_t>& ids);
     Session* currentSession() const;
     // copy : « Enregistrer une copie » (le document garde son fichier et son état non enregistré)
-    bool writeFile(CanvasWidget* canvas, const QString& path, bool copy = false, QString* failure = nullptr); // failure : la raison, sans boîte
-    bool writeSessionFile(Session* s, const QString& path, bool copy = false, QString* failure = nullptr);
+    // options : les réponses des boîtes Options JPEG, TIFF, Targa et DDS (aucune : les réglages par défaut, sans boîte)
+    bool writeFile(CanvasWidget* canvas, const QString& path, bool copy = false, QString* failure = nullptr,
+                   const imageio::WriteOptions* options = nullptr); // failure : la raison, sans boîte
+    bool writeSessionFile(Session* s, const QString& path, bool copy = false, QString* failure = nullptr, const imageio::WriteOptions* options = nullptr);
+    // Les boîtes d'options que le format de path demande avant d'écrire (PhotoCraft format_prompts) ; faux : Annuler
+    bool askSaveOptions(Session* s, const QString& path, imageio::WriteOptions& options);
     QPointer<CanvasWidget> placing_; // Importer et incorporer : Echap pendant la transformation retire l'objet
     int placingState_ = -1;
     // Fichier › Exportation › Exportation rapide au format PNG : image fusionnée, transparence gardée
@@ -341,11 +370,39 @@ public:
     void renameLayersDialog(Session& s);
     void definePattern();
     void defineBrushPreset();
+    void migratePresets(); // Edition › Paramètres prédéfinis › Migrer les paramètres prédéfinis
+    void presetManager(); // Edition › Paramètres prédéfinis › Gestionnaire des paramètres prédéfinis…
     void chooseToolPreset(int index);  // l'outil et ses options ; sa couleur avec « Inclure la couleur »
     void createToolPreset();           // boîte « Nouvel outil prédéfini »
     QString toolPresetName_;           // tests : nom donné sans ouvrir la boîte
     bool toolPresetColor_ = false;     // tests : « Inclure la couleur »
     QString definePatternName_; // tests : nom donné sans ouvrir la boîte
+    QString migratePresetsPath_;         // tests : fichier de réglages donné sans ouvrir la boîte de fichier
+    std::array<int, 4> lastMigration_{}; // tests : dégradés, styles, formes, outils prédéfinis ajoutés
+    // Fichier › Ouvrir les parties EXR… (PhotoCraft) : le fichier, puis les parties et groupes à ouvrir en calques
+    bool openExrParts(const QString& path = {});
+    // Fichier › Importation › Annotations… (PhotoCraft) : les annotations d'un PSD ou d'un document Imagine
+    bool importNotes(const QString& path = {});
+    // Fichier › Scripts › Parcourir… (PhotoCraft) : un fichier script (JSON ou une commande par ligne) s'exécute ;
+    // l'ExtendScript de Photoshop est refusé. Faux : refusé ou arrêté.
+    bool browseScript(const QString& path = {});
+    QString browseScriptPath_; // tests : fichier donné sans ouvrir la boîte de fichier
+    int scriptDepth_ = 0;      // scripts lancés par des scripts
+    // Gestionnaire d'événements de script : lance les scripts et actions liés à l'événement (identifiant de PhotoCraft) ;
+    // rend leur nombre. Un événement venu d'un script lancé par un événement ne relance rien.
+    int fireScriptEvent(const QString& event);
+    // Fichier › Automatisation › Créer un droplet… (PhotoCraft) : la boîte, le fichier et son lanceur
+    bool createDroplet();
+    // imagine --droplet fichier [fichiers…] : le traitement du droplet sur les fichiers déposés ; rend le nombre traité
+    int runDroplet(const QString& path, const QStringList& files);
+    // Fichier › Importation › Images vidéo dans des calques… (PhotoCraft) : les images d'un dossier (dans l'ordre des
+    // noms ; les images d'un GIF ou d'un WebP animé, les pages d'un TIFF) en calques du document actif
+    bool videoFramesToLayers(const QString& dir = {});
+    // Fichier › Générer › Fichiers d'image (PhotoCraft) : les fichiers que nomment les calques, écrits dans dir
+    // (« <document>-assets » à côté du fichier) ; errors : un message par fichier refusé. Rend les fichiers écrits.
+    QStringList generateImageAssets(Session* s, const QString& dir, QStringList* errors = nullptr);
+    bool firingEvents_ = false;
+    QString openExrPartsPath_; // tests : fichier donné sans ouvrir la boîte de fichier
     QString defineBrushName_;   // tests : nom de la forme donné sans ouvrir la boîte
     bool confirmNotes_ = false; // tests : suppression d'annotations sans confirmation
     // « Supprimer cette annotation ? » (Oui, Non, Ne plus afficher), puis la note part en un état d'historique
@@ -489,6 +546,7 @@ private:
     void adjustNow(img::Adjustment::Kind kind, const QString& label);
     void adjustDialog(bool (*run)(QWidget*, Session*));
     // Filtre avec boîte de dialogue, filtre sans réglage, Filtre › Dernier filtre
+    bool blendIntoSceneAllowed() const;
     void filterDialog(const std::function<std::optional<LastFilter>(QWidget*, Session*)>& run);
 
 public:
@@ -582,7 +640,9 @@ private:
     void calculationsDialog(); // Image › Opérations…
 public:
     // Calques vers fichiers sans la boîte (tests) : rend le nombre de fichiers écrits, -1 en cas d'erreur
-    int exportLayers(Session* s, const QString& dir, const QString& prefix, const QString& format, bool visibleOnly, bool trim, bool icc = true);
+    // jpegQuality : 0 à 12 (-1 : celle du codeur) ; tiff : compression d'un TIFF
+    int exportLayers(Session* s, const QString& dir, const QString& prefix, const QString& format, bool visibleOnly, bool trim, bool icc = true,
+                     int jpegQuality = -1, img::TiffCompression tiff = img::TiffCompression::None);
 private:
     void editAdjustmentLayer(int index);
     void buildAdjustmentEditor(QWidget* host, int index); // commandes du calque de réglage dans Propriétés

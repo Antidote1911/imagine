@@ -20,6 +20,8 @@
 #include <QRegularExpression>
 #include <QSet>
 #include <QSettings>
+
+#include <algorithm>
 #include <QToolButton>
 #include <QTreeWidget>
 #include <QVBoxLayout>
@@ -38,9 +40,12 @@ StyleLibrary& StyleLibrary::instance()
     return library;
 }
 
-StyleLibrary::StyleLibrary() : groups_(img::builtinStyles()), builtin_(groups_.size())
+namespace {
+
+// Groupes de l'utilisateur gardés dans des réglages
+std::vector<img::StyleGroup> readUserStyles(const QSettings& settings)
 {
-    QSettings settings;
+    std::vector<img::StyleGroup> groups;
     const auto decode = [](const QString& line) {
         const QByteArray bytes = QByteArray::fromBase64(line.toLatin1());
         return img::decodeStylePreset(reinterpret_cast<const uint8_t*>(bytes.constData()), static_cast<size_t>(bytes.size()));
@@ -52,15 +57,35 @@ StyleLibrary::StyleLibrary() : groups_(img::builtinStyles()), builtin_(groups_.s
             img::StyleGroup g{m.value(QStringLiteral("name")).toString().toStdString(), {}};
             for (const QString& line : m.value(QStringLiteral("items")).toStringList())
                 if (auto p = decode(line)) g.items.push_back(std::move(*p));
-            groups_.push_back(std::move(g));
+            groups.push_back(std::move(g));
         }
-        return;
+        return groups;
     }
     // Styles créés avant les groupes de l'utilisateur : « Mes styles »
     img::StyleGroup mine{mineName().toStdString(), {}};
     for (const QString& line : settings.value(QStringLiteral("styles/custom")).toStringList())
         if (auto p = decode(line)) mine.items.push_back(std::move(*p));
-    if (!mine.items.empty()) groups_.push_back(std::move(mine));
+    if (!mine.items.empty()) groups.push_back(std::move(mine));
+    return groups;
+}
+
+} // namespace
+
+StyleLibrary::StyleLibrary() : groups_(img::builtinStyles()), builtin_(groups_.size())
+{
+    for (img::StyleGroup& g : readUserStyles(QSettings())) groups_.push_back(std::move(g));
+}
+
+int StyleLibrary::migrateFrom(QSettings& other)
+{
+    int added = 0;
+    for (img::StyleGroup& g : readUserStyles(other)) {
+        if (std::any_of(groups_.begin(), groups_.end(), [&](const img::StyleGroup& e) { return e.name == g.name; })) continue;
+        groups_.push_back(std::move(g));
+        ++added;
+    }
+    if (added) changedLibrary();
+    return added;
 }
 
 bool StyleLibrary::isUser(int group) const

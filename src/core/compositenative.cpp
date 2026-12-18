@@ -701,8 +701,19 @@ private:
         const Rect frame = frameOf(i);
         if (const auto maps = doc_.styleMaps(i, clipped, frame, r, kind, make)) {
             const Buf own = render(r);
+            // Le contour d'un calque de forme, repeint par-dessus les effets intérieurs (PhotoCraft #21901)
+            std::vector<float> vstroke;
+            if (l.fill && l.shape && l.stroke && l.vmask && l.vmask->enabled && l.stroke->width > 0 && l.stroke->opacity > 0) {
+                const Buf st = strokeOf(l, r);
+                const std::vector<float> m = masks(l, r, 1 & use);
+                vstroke.resize(st.px.size() * 4);
+                for (size_t p = 0; p < st.px.size(); ++p) {
+                    for (int k = 0; k < 3; ++k) vstroke[p * 4 + static_cast<size_t>(k)] = st.px[p][static_cast<size_t>(k)];
+                    vstroke[p * 4 + 3] = st.px[p][3] * at(m, p);
+                }
+            }
             paintEffects(*cropEffectMaps(*maps, r), *l.style, l.blend, opacity(l), fill(l), own.px.data(), frame, doc_.bounds(), b.px.data(), r, whole, l.advanced.blendInterior,
-                         doc_.styleGradientBox(i), exact);
+                         doc_.styleGradientBox(i), exact, vstroke.empty() ? nullptr : vstroke.data());
         }
         if (!hidden) return;
         const std::vector<float> m = masks(l, r, hidden);

@@ -28,9 +28,13 @@ struct Preferences {
     bool zoomClickedToCenter = false;  // « Zoomer sur le point cliqué »
     // Modules externes : « Dossier de modules externes supplémentaires » (les *.wasm qu'il contient)
     bool extraPluginsOn = false;
+    bool generatorEnabled = false; // Modules externes › Activer le générateur (Fichier › Générer › Fichiers d'image)
     QString extraPluginsFolder;
     // Gestion des fichiers
     int recentFiles = 20; // « La liste des fichiers récents contient »
+    // Dossier des tables 3D (PhotoCraft, fileHandling.lutFolder) : ses .cube, .3dl et .look sont dans la liste de
+    // Correspondance de couleurs
+    QString lutFolder;
     // Lecture des PDF (PhotoCraft) : résolution en ppp, première et dernière page (0 : toutes)
     double pdfDpi = 300;
     int pdfFirstPage = 0, pdfLastPage = 0;
@@ -122,3 +126,5 @@ struct Checkerboard {
 QStringList preferencePageIds();
 // Ouvre la boîte à la page demandée ; vrai si l'utilisateur a validé (prefs contient alors les réglages).
 bool askPreferences(QWidget* parent, Preferences& prefs, int page);
+// Général › Réinitialiser toutes les boîtes d'avertissement : les « Ne plus afficher » cochés sont oubliés
+void resetWarningDialogs();

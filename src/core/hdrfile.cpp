@@ -180,6 +180,7 @@ struct ExrPart {
     uint32_t tileW = 0, tileH = 0;
     int tileMode = 0;
     uint32_t chunkCount = 0;
+    std::string name, view; // attributs « name » et « view » (fichiers à plusieurs parties, stéréo)
     int width() const { return static_cast<int>(static_cast<int64_t>(data[2]) - data[0] + 1); }
     int height() const { return static_cast<int>(static_cast<int64_t>(data[3]) - data[1] + 1); }
 };
@@ -423,7 +424,10 @@ std::vector<int> colorsOf(const std::vector<ExrChannel>& channels)
 
 bool isExr(const std::vector<uint8_t>& f) { return f.size() > 8 && !std::memcmp(f.data(), kExrMagic, 4); }
 
-bool decodeExr(const std::vector<uint8_t>& f, FlatImage& out, std::string& error)
+namespace {
+
+// En-têtes d'un fichier OpenEXR : les parties, et la position de la table des blocs de la première
+bool readExrHeaders(const std::vector<uint8_t>& f, std::vector<ExrPart>& parts, size_t& at, bool& multi, std::string& error)
 {
     const auto fail = [&error](std::string why) {
         error = std::move(why);
@@ -431,16 +435,15 @@ bool decodeExr(const std::vector<uint8_t>& f, FlatImage& out, std::string& error
     };
     if (!isExr(f)) return fail(translate("core", "Ce n'est pas un fichier OpenEXR."));
     const uint32_t version = le32(&f[4]);
-    const bool multi = version & 0x1000;
+    multi = version & 0x1000;
     if ((version & 0xff) > 2) return fail(translate("core", "Version d'OpenEXR inconnue."));
-    size_t at = 8;
+    at = 8;
     const auto text = [&](std::string& s) {
         s.clear();
         while (at < f.size() && f[at] && s.size() < 1024) s += static_cast<char>(f[at++]);
         return at < f.size() && !f[at++];
     };
-    std::vector<ExrPart> parts;
-    std::vector<uint8_t> icc;
+    parts.clear();
     for (;;) {
         ExrPart p;
         p.tiled = !multi && (version & 0x200);
@@ -477,6 +480,8 @@ bool decodeExr(const std::vector<uint8_t>& f, FlatImage& out, std::string& error
                 const std::string t(f.begin() + static_cast<std::ptrdiff_t>(v), f.begin() + static_cast<std::ptrdiff_t>(end));
                 p.deep = t.rfind("deep", 0) == 0;
                 p.tiled = t.find("tile") != std::string::npos;
+            } else if ((name == "name" || name == "view") && type == "string") {
+                (name == "name" ? p.name : p.view).assign(f.begin() + static_cast<std::ptrdiff_t>(v), f.begin() + static_cast<std::ptrdiff_t>(end));
             } else if (name == "chunkCount" && size >= 4) {
                 p.chunkCount = le32(&f[v]);
             }
@@ -490,18 +495,18 @@ bool decodeExr(const std::vector<uint8_t>& f, FlatImage& out, std::string& error
             break;
         }
     }
-    // La partie qui ressemble le plus à une image en couleurs : RVB, puis Y
-    size_t chosen = parts.size();
-    int rank = 0;
-    for (size_t i = 0; i < parts.size(); ++i) {
-        const size_t n = parts[i].deep ? 0 : colorsOf(parts[i].channels).size();
-        const int k = n >= 3 ? 2 : n ? 1 : 0;
-        if (k > rank) {
-            rank = k;
-            chosen = i;
-        }
-    }
-    if (chosen == parts.size()) return fail(translate("core", "Ce fichier OpenEXR n'a pas de couches R, G, B ou Y à plat."));
+    return true;
+}
+
+// Une partie : les couches picked (index dans ses couches), dans l'ordre R V B (A) ou Y (A) ; rgba : toujours en RVBA
+// (un gris remplit R, V et B), sans la pose dans la fenêtre d'affichage
+bool decodeExrPart(const std::vector<uint8_t>& f, const std::vector<ExrPart>& parts, size_t at, bool multi, size_t chosen, const std::vector<int>& picked,
+                   bool rgba, FlatImage& out, std::string& error)
+{
+    const auto fail = [&error](std::string why) {
+        error = std::move(why);
+        return false;
+    };
     const ExrPart& p = parts[chosen];
     const int w = p.width(), h = p.height();
     if (p.compression > 4) return fail(translate("core", "Compression OpenEXR non prise en charge (PXR24, B44 ou DWA)."));
@@ -522,7 +527,6 @@ bool decodeExr(const std::vector<uint8_t>& f, FlatImage& out, std::string& error
     for (size_t i = 0; i < chosen; ++i) table += 8 * blocks(parts[i]);
     if (table > f.size() || needed > (f.size() - table) / 8) return fail(translate("core", "Le fichier OpenEXR est incomplet."));
 
-    const std::vector<int> picked = colorsOf(p.channels);
     size_t pixelBytes = 0;
     std::vector<size_t> before; // octets des couches qui précèdent, par pixel
     for (const ExrChannel& c : p.channels) {
@@ -532,18 +536,25 @@ bool decodeExr(const std::vector<uint8_t>& f, FlatImage& out, std::string& error
     if (static_cast<double>(w) * h * static_cast<double>(pixelBytes) > static_cast<double>(f.size()) * 65536.0) return fail(translate("core", "Le fichier OpenEXR est incomplet."));
     // La fenêtre des données posée dans celle d'affichage quand elle y tient
     int stageW = w, stageH = h, ox = 0, oy = 0;
-    if (p.display[2] >= p.display[0] && p.display[3] >= p.display[1] && p.data[0] >= p.display[0] && p.data[1] >= p.display[1] && p.data[2] <= p.display[2] && p.data[3] <= p.display[3] &&
+    if (!rgba && p.display[2] >= p.display[0] && p.display[3] >= p.display[1] && p.data[0] >= p.display[0] && p.data[1] >= p.display[1] && p.data[2] <= p.display[2] && p.data[3] <= p.display[3] &&
         static_cast<int64_t>(p.display[2]) - p.display[0] < 300000 && static_cast<int64_t>(p.display[3]) - p.display[1] < 300000) {
         stageW = p.display[2] - p.display[0] + 1;
         stageH = p.display[3] - p.display[1] + 1;
         ox = p.data[0] - p.display[0];
         oy = p.data[1] - p.display[1];
     }
-    const bool rgb = picked.size() >= 3, alpha = picked.size() == 2 || picked.size() == 4;
+    const bool rgb = rgba || picked.size() >= 3, alpha = rgba || picked.size() == 2 || picked.size() == 4;
     if (!out.allocate(stageW, stageH, {rgb ? ColorMode::Rgb : ColorMode::Grayscale, SampleType::F32})) return fail(translate("core", "Image trop grande."));
     out.alpha = alpha;
+    // RVBA d'une couche grise ou sans alpha : où va chaque couche lue, et l'alpha opaque s'il manque
+    const bool grayIn = picked.size() <= 2, alphaIn = picked.size() == 2 || picked.size() == 4;
+    const auto targets = [&](size_t k) -> std::vector<int> {
+        if (!rgba) return {static_cast<int>(k)};
+        if (grayIn) return k == 0 ? std::vector<int>{0, 1, 2} : std::vector<int>{3};
+        return {static_cast<int>(k)};
+    };
     const int channels = out.format.channels();
-    if (!alpha)
+    if (!alpha || (rgba && !alphaIn))
         for (size_t i = 0; i < out.pixels(); ++i) writeSample(out.at(i), SampleType::F32, channels - 1, 1.f);
 
     for (uint64_t i = 0; i < needed; ++i) {
@@ -587,12 +598,233 @@ bool decodeExr(const std::vector<uint8_t>& f, FlatImage& out, std::string& error
                         const uint32_t u = le32(s + 4 * x);
                         std::memcpy(&v, &u, 4);
                     }
-                    writeSample(out.at(static_cast<size_t>(oy + y0 + y) * static_cast<size_t>(stageW) + static_cast<size_t>(ox + x0 + x)), SampleType::F32, static_cast<int>(k), v);
+                    for (int t : targets(k))
+                        writeSample(out.at(static_cast<size_t>(oy + y0 + y) * static_cast<size_t>(stageW) + static_cast<size_t>(ox + x0 + x)), SampleType::F32, t, v);
                 }
             }
     }
     out.icc = IccProfile::builtin(rgb ? "linear-srgb" : "linear-gray")->bytes();
+    return true;
+}
+
+} // namespace
+
+
+
+bool decodeExr(const std::vector<uint8_t>& f, FlatImage& out, std::string& error)
+{
+    const auto fail = [&error](std::string why) {
+        error = std::move(why);
+        return false;
+    };
+    std::vector<ExrPart> parts;
+    size_t at = 0;
+    bool multi = false;
+    if (!readExrHeaders(f, parts, at, multi, error)) return false;
+    // La partie qui ressemble le plus à une image en couleurs : RVB, puis Y
+    size_t chosen = parts.size();
+    int rank = 0;
+    for (size_t i = 0; i < parts.size(); ++i) {
+        const size_t n = parts[i].deep ? 0 : colorsOf(parts[i].channels).size();
+        const int k = n >= 3 ? 2 : n ? 1 : 0;
+        if (k > rank) {
+            rank = k;
+            chosen = i;
+        }
+    }
+    if (chosen == parts.size()) return fail(translate("core", "Ce fichier OpenEXR n'a pas de couches R, G, B ou Y à plat."));
+    if (!decodeExrPart(f, parts, at, multi, chosen, colorsOf(parts[chosen].channels), false, out, error)) return false;
     if (parts.size() > 1) out.warnings.emplace_back(translate("core", "Ce fichier OpenEXR a plusieurs parties : une seule est ouverte."));
+    return true;
+}
+
+// ---------------------------------------------------------------- parties EXR (PhotoCraft io/exr_parts.rs)
+
+namespace {
+
+struct ExrGroup {
+    std::string prefix;
+    size_t part = 0;
+    std::vector<int> picked; // R, V, B, puis A s'il existe
+};
+
+std::string partName(const ExrPart& p, size_t index) { return p.name.empty() ? "part " + std::to_string(index) : p.name; }
+
+std::string lowerAscii(std::string s)
+{
+    for (char& c : s)
+        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+    return s;
+}
+
+// Les groupes R V B (A) préfixés de chaque partie à plat ; un préfixe qui finit par un chiffre est un flux Cryptomatte
+std::vector<ExrGroup> exrGroups(const std::vector<ExrPart>& parts)
+{
+    std::vector<ExrGroup> out;
+    for (size_t pi = 0; pi < parts.size(); ++pi) {
+        if (parts[pi].deep) continue;
+        struct Found {
+            std::string prefix;
+            int r = -1, g = -1, b = -1, a = -1;
+        };
+        std::vector<Found> found;
+        for (size_t ci = 0; ci < parts[pi].channels.size(); ++ci) {
+            const std::string& n = parts[pi].channels[ci].name;
+            const size_t dot = n.rfind('.');
+            if (dot == std::string::npos || dot == 0) continue;
+            const std::string prefix = n.substr(0, dot), base = n.substr(dot + 1);
+            if (prefix.back() >= '0' && prefix.back() <= '9') continue;
+            auto it = std::find_if(found.begin(), found.end(), [&](const Found& f) { return f.prefix == prefix; });
+            if (it == found.end()) it = found.insert(found.end(), Found{prefix});
+            const int c = static_cast<int>(ci);
+            if (base == "R") it->r = c;
+            else if (base == "G") it->g = c;
+            else if (base == "B") it->b = c;
+            else if (base == "A") it->a = c;
+        }
+        for (const Found& f : found)
+            if (f.r >= 0 && f.g >= 0 && f.b >= 0) {
+                ExrGroup g{f.prefix, pi, {f.r, f.g, f.b}};
+                if (f.a >= 0) g.picked.push_back(f.a);
+                out.push_back(std::move(g));
+            }
+    }
+    return out;
+}
+
+// Le nom d'un AOV pour le precomp : lettres et chiffres en minuscules (Direct_Diffuse et directDiffuse sont le même)
+std::string normalizeAov(const std::string& name)
+{
+    std::string out;
+    for (char c : name)
+        if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')) out += c;
+    return lowerAscii(out);
+}
+
+bool hasHalf(const ExrPart& p, const std::vector<int>& picked)
+{
+    return std::any_of(picked.begin(), picked.end(), [&](int c) { return p.channels[static_cast<size_t>(c)].type == 1; });
+}
+
+} // namespace
+
+bool exrEntries(const std::vector<uint8_t>& f, std::vector<ExrEntry>& out, std::string& error)
+{
+    out.clear();
+    std::vector<ExrPart> parts;
+    size_t at = 0;
+    bool multi = false;
+    if (!readExrHeaders(f, parts, at, multi, error)) return false;
+    if (std::all_of(parts.begin(), parts.end(), [](const ExrPart& p) { return p.deep; })) {
+        error = translate("core", "Ce fichier OpenEXR n'a que des parties profondes.");
+        return false;
+    }
+    for (size_t i = 0; i < parts.size(); ++i) {
+        const ExrPart& p = parts[i];
+        if (p.deep) continue;
+        ExrEntry e{ExrEntry::Kind::Part, partName(p, i), p.view, p.width(), p.height(), 0};
+        for (const ExrChannel& c : p.channels) {
+            const size_t dot = c.name.rfind('.');
+            const std::string base = dot == std::string::npos ? c.name : c.name.substr(dot + 1);
+            if (base == "R" || base == "G" || base == "B" || base == "A" || base == "Y") ++e.channels;
+        }
+        out.push_back(std::move(e));
+    }
+    for (const ExrGroup& g : exrGroups(parts)) out.push_back({ExrEntry::Kind::Group, g.prefix, {}, 0, 0, static_cast<int>(g.picked.size())});
+    return true;
+}
+
+bool importExrParts(const std::vector<uint8_t>& f, const ExrSelection& sel, std::vector<NamedFlat>& out, std::vector<std::string>& warnings, std::string& error)
+{
+    const auto fail = [&error](std::string why) {
+        error = std::move(why);
+        return false;
+    };
+    out.clear();
+    std::vector<ExrPart> parts;
+    size_t at = 0;
+    bool multi = false;
+    if (!readExrHeaders(f, parts, at, multi, error)) return false;
+    if (parts.empty()) return fail(translate("core", "Ce fichier OpenEXR n'a pas de partie."));
+    const std::vector<ExrGroup> groups = exrGroups(parts);
+    const std::string filter = lowerAscii(sel.view);
+    const auto viewPasses = [&](const std::string& view) { return view.empty() || filter == "both" || lowerAscii(view) == filter; };
+    // Une partie nommée l'emporte sur une partie sans nom affichée sous le même nom (« part 0 »)
+    std::vector<size_t> chosenParts;
+    for (const std::string& want : sel.parts) {
+        size_t found = parts.size();
+        for (size_t i = 0; i < parts.size() && found == parts.size(); ++i)
+            if (!parts[i].deep && parts[i].name == want) found = i;
+        for (size_t i = 0; i < parts.size() && found == parts.size(); ++i)
+            if (!parts[i].deep && parts[i].name.empty() && partName(parts[i], i) == want) found = i;
+        if (found == parts.size()) return fail(arg(translate("core", "Pas de partie à plat nommée %1."), want));
+        if (!viewPasses(parts[found].view)) return fail(arg(arg(arg(translate("core", "La partie %1 est de la vue « %2 », le filtre est « %3 »."), want), parts[found].view), sel.view));
+        if (std::find(chosenParts.begin(), chosenParts.end(), found) == chosenParts.end()) chosenParts.push_back(found);
+    }
+    std::vector<const ExrGroup*> chosenGroups;
+    for (const std::string& want : sel.groups) {
+        const auto g = std::find_if(groups.begin(), groups.end(), [&](const ExrGroup& x) { return x.prefix == want; });
+        if (g == groups.end()) return fail(arg(translate("core", "Pas de groupe de couches nommé %1."), want));
+        if (!viewPasses(parts[g->part].view)) return fail(arg(arg(arg(translate("core", "Le groupe %1 est de la vue « %2 », le filtre est « %3 »."), want), parts[g->part].view), sel.view));
+        if (std::find(chosenGroups.begin(), chosenGroups.end(), &*g) == chosenGroups.end()) chosenGroups.push_back(&*g);
+    }
+    if (chosenParts.empty() && chosenGroups.empty() && !sel.precomp) return fail(translate("core", "Aucune partie ni aucun groupe choisi."));
+
+    bool half = false;
+    for (size_t i : chosenParts) {
+        const std::vector<int> picked = colorsOf(parts[i].channels);
+        if (picked.empty()) return fail(arg(translate("core", "La partie %1 n'a pas de couches R, G, B ou Y."), partName(parts[i], i)));
+        NamedFlat l{partName(parts[i], i), {}};
+        if (!decodeExrPart(f, parts, at, multi, i, picked, true, l.image, error)) return false;
+        half |= hasHalf(parts[i], picked);
+        out.push_back(std::move(l));
+    }
+    for (const ExrGroup* g : chosenGroups) {
+        NamedFlat l{g->prefix, {}};
+        if (!decodeExrPart(f, parts, at, multi, g->part, g->picked, true, l.image, error)) return false;
+        half |= hasHalf(parts[g->part], g->picked);
+        out.push_back(std::move(l));
+    }
+    if (sel.precomp) {
+        // Somme des RVB prémultipliés de la passe lumineuse d'Arnold ; l'alpha est la plus grande couverture
+        static const char* const required[] = {"directdiffuse", "indirectdiffuse", "directspecular", "indirectspecular", "emission"};
+        static const char* const optional[] = {"transmission", "sss", "volume"};
+        std::string missing;
+        for (const char* r : required)
+            if (std::none_of(groups.begin(), groups.end(), [&](const ExrGroup& g) { return normalizeAov(g.prefix) == r; })) missing += (missing.empty() ? "" : ", ") + std::string(r);
+        if (!missing.empty()) return fail(arg(translate("core", "Les AOV ne suffisent pas pour un precomp de la passe beauty ; il manque : %1."), missing));
+        FlatImage sum;
+        for (const ExrGroup& g : groups) {
+            const std::string n = normalizeAov(g.prefix);
+            const auto in = [&](const auto& list) { return std::any_of(std::begin(list), std::end(list), [&](const char* x) { return n == x; }); };
+            if (!in(required) && !in(optional)) continue;
+            FlatImage img;
+            if (!decodeExrPart(f, parts, at, multi, g.part, g.picked, true, img, error)) return false;
+            if (!sum.width) {
+                if (!sum.allocate(img.width, img.height, {ColorMode::Rgb, SampleType::F32})) return fail(translate("core", "Image trop grande."));
+                sum.alpha = true;
+                for (size_t i = 0; i < sum.pixels(); ++i)
+                    for (int c = 0; c < 4; ++c) writeSample(sum.at(i), SampleType::F32, c, 0.f);
+            } else if (img.width != sum.width || img.height != sum.height) {
+                return fail(translate("core", "Les groupes des AOV n'ont pas la même taille : le precomp demande une étendue commune."));
+            }
+            for (size_t i = 0; i < sum.pixels(); ++i) {
+                float* o = reinterpret_cast<float*>(sum.at(i));
+                const float* p = reinterpret_cast<const float*>(img.at(i));
+                for (int c = 0; c < 3; ++c) o[c] += p[c];
+                o[3] = std::max(o[3], p[3]);
+            }
+        }
+        if (!sum.width) return fail(translate("core", "Les groupes des AOV sont vides."));
+        for (size_t i = 0; i < sum.pixels(); ++i) {
+            float* o = reinterpret_cast<float*>(sum.at(i));
+            for (int c = 0; c < 3; ++c) o[c] = o[3] > 0 ? o[c] / o[3] : 0.f;
+        }
+        sum.icc = IccProfile::builtin("linear-srgb")->bytes();
+        out.push_back({"beauty (precomp)", std::move(sum)});
+        warnings.emplace_back(translate("core", "beauty (precomp) est la somme additive des AOV du fichier ; l'alpha est la plus grande couverture."));
+    }
+    if (half) warnings.emplace_back(translate("core", "Les flottants de 16 bits sont gardés en 32 bits."));
     return true;
 }
 

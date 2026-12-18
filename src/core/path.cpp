@@ -1,6 +1,7 @@
 #include "path.h"
 
 #include "parallel.h"
+#include "translate.h"
 
 #include <algorithm>
 #include <cmath>
@@ -226,6 +227,56 @@ void deleteKnot(Subpath& s, size_t i)
     if (i >= s.knots.size()) return;
     s.knots.erase(s.knots.begin() + static_cast<std::ptrdiff_t>(i));
     if (s.knots.size() < 2) s.closed = false;
+}
+
+namespace {
+// Le cadre des points (ancrages et tangentes) ; rien sans point ou avec une coordonnée infinie
+std::optional<std::array<double, 4>> knotsBox(std::vector<Knot>::const_iterator from, std::vector<Knot>::const_iterator to)
+{
+    std::optional<std::array<double, 4>> b;
+    for (auto it = from; it != to; ++it)
+        for (const PathPoint& q : {it->anchor, it->in, it->out}) {
+            if (!std::isfinite(q.x) || !std::isfinite(q.y)) return std::nullopt;
+            if (!b) b = std::array<double, 4>{q.x, q.y, q.x, q.y};
+            else *b = {std::min((*b)[0], q.x), std::min((*b)[1], q.y), std::max((*b)[2], q.x), std::max((*b)[3], q.y)};
+        }
+    return b;
+}
+} // namespace
+
+bool deleteSegment(Path& p, size_t sub, size_t k, std::string* why)
+{
+    const auto fail = [why](const char* text) {
+        if (why) *why = translate("core", text);
+        return false;
+    };
+    if (sub >= p.subpaths.size()) return fail("Aucun segment à cet endroit.");
+    Subpath& sp = p.subpaths[sub];
+    const size_t n = sp.knots.size();
+    size_t end = 0;
+    if (k < n && k + 1 < n) end = k + 1;
+    else if (k < n && sp.closed && n > 1) end = 0;
+    else return fail("Aucun segment à cet endroit.");
+    if (sp.closed) {
+        // end vaut k + 1, ou 0 quand c'est le segment de fermeture qui s'en va
+        std::rotate(sp.knots.begin(), sp.knots.begin() + static_cast<std::ptrdiff_t>(end), sp.knots.end());
+        sp.closed = false;
+        return true;
+    }
+    if (sp.op != PathOp::Combine)
+        return fail("Supprimer ce segment couperait un composant qui soustrait, coupe ou exclut d'autres sous-tracés ; ce n'est pas encore possible.");
+    const auto a = knotsBox(sp.knots.begin(), sp.knots.begin() + static_cast<std::ptrdiff_t>(end));
+    const auto b = knotsBox(sp.knots.begin() + static_cast<std::ptrdiff_t>(end), sp.knots.end());
+    if (!a || !b) return fail("Supprimer ce segment couperait le sous-tracé là où il n'a pas de point à garder.");
+    const bool apart = (*a)[2] < (*b)[0] || (*b)[2] < (*a)[0] || (*a)[3] < (*b)[1] || (*b)[3] < (*a)[1];
+    if (!apart)
+        return fail("Supprimer ce segment couperait le sous-tracé en deux moitiés qui se chevauchent et changerait le remplissage ; ce n'est pas encore possible.");
+    Subpath rest;
+    rest.op = sp.op;
+    rest.knots.assign(sp.knots.begin() + static_cast<std::ptrdiff_t>(end), sp.knots.end());
+    sp.knots.erase(sp.knots.begin() + static_cast<std::ptrdiff_t>(end), sp.knots.end());
+    p.subpaths.insert(p.subpaths.begin() + static_cast<std::ptrdiff_t>(sub) + 1, std::move(rest));
+    return true;
 }
 
 Mask pathMask(const Path& p, int width, int height, bool antialias)

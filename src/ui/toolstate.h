@@ -205,6 +205,7 @@ struct PatchSettings {
     bool extend = false;
     int structure = 4, color = 0;
     bool moveAllLayers = false;
+    bool transformOnDrop = true; // « Transformer en cas de dépôt » : une boîte sur la pièce déposée (cochée au départ)
     bool contentAware = false; // « Pièce : Contenu pris en compte »
     bool destination = false;
     // Réglages de la Pièce normale que PhotoCraft garde sans qu'ils changent encore le résultat
@@ -332,6 +333,9 @@ struct GradientSettings {
     img::GradientMethod method = img::GradientMethod::Smooth; // « Méthode », Lisse par défaut comme PhotoCraft (#12004)
     int opacity = 100; // %
     img::BlendMode mode = img::BlendMode::Normal;
+    // Mode : Dégradé (faux, par défaut comme PhotoCraft : un calque de remplissage retouché sur l'image, #12015) ou
+    // Dégradé classique (vrai : les pixels sont peints)
+    bool classic = false;
 };
 
 // Outils de retouche (Goutte d'eau, Netteté, Doigt, Densité −, Densité +, Eponge) : chacun garde sa forme et ses

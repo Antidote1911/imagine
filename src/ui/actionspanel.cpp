@@ -957,6 +957,53 @@ bool ActionsPanel::playAction(int set, int action, int fromStep)
     return complete;
 }
 
+bool ActionsPanel::playSteps(const std::vector<img::ActionStep>& steps)
+{
+    if (recording_ && !playing_) {
+        // Pendant un enregistrement, le script est une seule étape (Parcourir…) : ses commandes ne sont pas relevées
+        playing_ = true;
+        const bool ok = playSteps(steps);
+        playing_ = false;
+        return ok;
+    }
+    const bool outer = !playing_;
+    if (outer) {
+        playing_ = true;
+        stopRequested_ = false;
+        refreshButtons();
+    }
+    bool complete = true;
+    for (const img::ActionStep& s : steps) {
+        if (!s.enabled || (skipStep && skipStep(s))) continue;
+        if (stopRequested_ || playStep(s) != 0) {
+            complete = false;
+            break;
+        }
+    }
+    complete = complete && !stopRequested_;
+    if (outer) {
+        playing_ = false;
+        stopRequested_ = false;
+        refreshButtons();
+    }
+    return complete;
+}
+
+void ActionsPanel::recordValues(std::vector<std::string> values, std::vector<std::string> details)
+{
+    if (!pendingRecord_ || depth_ != 1) return;
+    pending_.values = std::move(values);
+    pending_.details = std::move(details);
+    pending_.hasDialog = true;
+}
+
+std::optional<std::vector<std::string>> ActionsPanel::takeStepValues()
+{
+    if (!applyPending_) return std::nullopt;
+    applyPending_ = false;
+    return applyValues_;
+}
+
 void ActionsPanel::play()
 {
     const Pos p = selected();

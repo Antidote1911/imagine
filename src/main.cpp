@@ -42,11 +42,22 @@ int main(int argc, char** argv)
     const QCommandLineOption screenshot(QStringLiteral("capture"), QCoreApplication::translate("main", "Enregistre une capture de la fenêtre puis quitte."),
                                         QCoreApplication::translate("main", "fichier.png"));
     parser.addOption(screenshot);
+    // Fichier › Automatisation › Créer un droplet… : le lanceur d'un droplet passe son fichier et les fichiers déposés
+    const QCommandLineOption droplet(QStringLiteral("droplet"), QCoreApplication::translate("main", "Exécute un droplet sur les fichiers donnés."),
+                                     QCoreApplication::translate("main", "droplet"));
+    parser.addOption(droplet);
     parser.process(app);
 
     MainWindow window;
     window.show();
-    for (const QString& path : parser.positionalArguments()) window.openFile(path);
+    window.fireScriptEvent(QStringLiteral("startApplication"));
+    if (parser.isSet(droplet)) {
+        const QString path = parser.value(droplet);
+        const QStringList files = parser.positionalArguments();
+        QTimer::singleShot(0, &window, [&window, path, files] { window.runDroplet(path, files); });
+    } else {
+        for (const QString& path : parser.positionalArguments()) window.openFile(path);
+    }
 
     if (parser.isSet(screenshot)) {
         QTimer::singleShot(700, &window, [&] {
