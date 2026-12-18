@@ -192,7 +192,7 @@ struct CloneSettings {
 };
 // Correcteur : le point source est celui du Tampon de duplication (panneau Source de duplication commun)
 struct HealSettings {
-    img::BrushSettings brush = startBrush(19, 1);
+    img::BrushSettings brush = penBrush(19, 1);
     bool replace = false; // mode « Remplacer » : la source sans correction
     bool aligned = false;
     bool usePattern = false; // Source : « Motif » (sinon « Echantillonnée »)
