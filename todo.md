@@ -6,7 +6,7 @@ l'avancement. On commence par la base (section 0), puis on remonte la liste.
 
 **Priorité du projet : un portage fidèle de PhotoCraft**, seule référence (noms, réglages de base, plages, calculs), dont
 l'organisation est celle de Photoshop. Quand Qt règle déjà un problème que PhotoCraft implante à la main, la version
-de Qt est gardée. Le détail est dans `CLAUDE.md` ; ce qui manque encore est en section 7.
+de Qt est gardée. Le [guide de contribution](CONTRIBUTING.md) précise les règles du projet. Les écarts restants figurent en section 7.
 
 - `[x]` fait dans Imagine, `[ ]` à faire.
 - Inventaire tiré du dépôt `storytold/photocraft` : catalogue des menus (670 commandes), liste des outils
