@@ -21,7 +21,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Barre d'état : champ de zoom modifiable et menu des informations du document (tailles, dimensions, outil actif, nombre de calques…)
 - Menus du clic droit : panneau Calques (calque, groupe, plusieurs calques, vignette, masque, masque vectoriel, effets), image (selon l'outil), onglet du document
 - Réglages des outils gardés d'un lancement à l'autre : outil actif, couleurs, formes (avec pointe et dynamiques)
-- Panneau et sélecteur Outils prédéfinis : un outil et ses options (et sa couleur au besoin) sous un nom
+- Panneau et sélecteur Outils prédéfinis : un outil et ses options (et sa couleur au besoin) sous un nom.
+  Le Pinceau garde le dernier choix « Inclure la couleur » validé pendant la séance.
 - Panneau Touches de modification : Maj, Ctrl et Alt gardés enfoncés pour le tactile et le stylet sur l'image
 - Fichiers récents, préférences (info-bulles, zoom à la molette, zoom animé, le zoom redimensionne les fenêtres,
   zoomer sur le point cliqué, longueur de la liste des fichiers récents,
@@ -108,7 +109,11 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   le panneau Calques (Alt : leurs copies), ou sur la vue ou l'onglet d'un autre document pour les y copier
 - Boîte Nouveau calque (masque d'écrêtage, couleur, mode, opacité, remplissage neutre) ; couleurs des calques (clic droit sur l'œil)
 - Calque › Masquer les calques, Lier les calques (les calques liés se déplacent ensemble), Sélectionner les calques liés
-- Filtre du panneau Calques (type, nom, effet, mode, attribut, couleur, sélectionné) ; Sélection › Rechercher les calques, Isoler les calques
+- Filtre du panneau Calques (type, nom, effet, mode, attribut, couleur, sélectionné) ; Sélection › Rechercher les calques, Isoler les calques.
+  Le filtre Sélectionné garde les calques choisis à son activation, même quand la sélection change. Chaque
+  document garde sa liste. Désactivez puis réactivez le filtre pour reprendre la sélection actuelle.
+- Déposez les calques au centre de la ligne d'un groupe pour les y placer, même si le groupe est vide ou fermé.
+  Maintenez Alt pour les copier.
 - Outil Déplacement : sélection automatique (calque ou groupe, Ctrl pour un clic), options de transformation, boutons d'alignement et de répartition ; Calque › Alignement et Calque › Répartition
 - Outil Déplacement avec une sélection : il déplace les pixels sélectionnés (Alt les duplique, les flèches les décalent) ; sans sélection, Alt + glisser duplique le calque et Maj + clic en sélection automatique ajoute un calque à la sélection
 - Calque › Disposition › Inverser ; Calque › Exportation rapide au format PNG (le calque seul, rogné)

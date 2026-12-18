@@ -973,6 +973,9 @@ void MainWindow::createDocks()
     });
     connect(layersPanel_, &LayersPanel::duplicateDialogRequested, this, [this] { duplicateLayerDialog(); });
     connect(layersPanel_, &LayersPanel::newLayerDialog, this, &MainWindow::newLayerDialog);
+    connect(layersPanel_, &LayersPanel::isolationChanged, this, [this](bool on) {
+        commands_[QStringLiteral("select.isolateLayers")]->setChecked(on);
+    });
     historyPanel_ = new HistoryPanel;
     connect(historyPanel_, &HistoryPanel::commandRequested, this, [this](const QString& id) {
         if (QAction* a = commands_.value(id); a && a->isEnabled()) a->trigger();
@@ -1386,6 +1389,9 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
         return [this, run] {
             if (CanvasWidget* c = currentCanvas()) run(c);
         };
+    };
+    const auto navigate = [this](LayersPanel::Step step, bool add = false) {
+        return [this, step, add] { if (idleSession()) layersPanel_->navigate(step, add); };
     };
     QHash<QString, Handler> h{
         {QStringLiteral("file.new"), {[this] { newDialog(); }, false}},
@@ -2507,6 +2513,12 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
         {QStringLiteral("layer.ungroupLayers"), {[this] {
              if (Session* s = idleSession()) s->ungroupLayers();
          }}},
+        {QStringLiteral("layer.selectAbove"), {navigate(LayersPanel::Step::Above)}},
+        {QStringLiteral("layer.selectBelow"), {navigate(LayersPanel::Step::Below)}},
+        {QStringLiteral("layer.selectTop"), {navigate(LayersPanel::Step::Top)}},
+        {QStringLiteral("layer.selectBottom"), {navigate(LayersPanel::Step::Bottom)}},
+        {QStringLiteral("layer.addAboveToSelection"), {navigate(LayersPanel::Step::Above, true)}},
+        {QStringLiteral("layer.addBelowToSelection"), {navigate(LayersPanel::Step::Below, true)}},
         {QStringLiteral("layer.arrange.bringToFront"), {onSession(&Session::moveLayerToFront)}},
         {QStringLiteral("layer.arrange.bringForward"), {onSession(&Session::moveLayerUp)}},
         {QStringLiteral("layer.arrange.sendBackward"), {onSession(&Session::moveLayerDown)}},
@@ -7852,17 +7864,36 @@ void MainWindow::createToolPreset()
         dlg.setWindowTitle(tr("Nouvel outil prédéfini"));
         auto* form = new QFormLayout(&dlg);
         auto* name = new QLineEdit(preset.name);
+        name->setMaxLength(255);
         name->selectAll();
         form->addRow(tr("Nom :"), name);
         QCheckBox* color = nullptr;
-        if (toolPaintsColor(tool)) form->addRow(color = new QCheckBox(tr("Inclure la couleur")));
+        if (toolPaintsColor(tool)) {
+            form->addRow(color = new QCheckBox(tr("Inclure la couleur")));
+            color->setChecked(tool != Tool::Brush || brushPresetColor_);
+        }
         auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
         form->addRow(buttons);
+        const auto validate = [name, buttons] {
+            const auto& presets = ToolPresetLibrary::instance().presets();
+            const QString typed = name->text().trimmed();
+            QString reason;
+            if (typed.isEmpty()) reason = tr("Saisissez un nom pour l'outil prédéfini.");
+            else if (presets.size() >= 1000) reason = tr("La liste des outils prédéfinis est pleine. Supprimez d'abord des outils prédéfinis.");
+            else if (std::any_of(presets.begin(), presets.end(), [&](const ToolPreset& p) { return !typed.compare(p.name, Qt::CaseInsensitive); }))
+                reason = tr("Un outil prédéfini porte déjà ce nom.");
+            buttons->button(QDialogButtonBox::Ok)->setToolTip(reason);
+            buttons->button(QDialogButtonBox::Ok)->setEnabled(reason.isEmpty());
+            return reason.isEmpty();
+        };
+        connect(name, &QLineEdit::textChanged, &dlg, validate);
+        validate();
         connect(buttons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
         connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
-        if (dlg.exec() != QDialog::Accepted || name->text().trimmed().isEmpty()) return;
+        if (dlg.exec() != QDialog::Accepted || !validate()) return;
         preset.name = name->text().trimmed();
         withColor = color && color->isChecked();
+        if (tool == Tool::Brush) brushPresetColor_ = withColor;
     }
     if (withColor && toolPaintsColor(tool)) preset.color = tools_.foreground;
     ToolPresetLibrary::instance().add(std::move(preset));
@@ -9995,7 +10026,7 @@ void MainWindow::updateActions()
     commands_[QStringLiteral("file.export.colorLookupTables")]->setEnabled(s && !img::lutLayers(s->doc()).empty());
     commands_[QStringLiteral("type.pasteLoremIpsum")]->setEnabled(currentCanvas() && currentCanvas()->isEditingText());
     commands_[QStringLiteral("select.isolateLayers")]->setCheckable(true);
-    commands_[QStringLiteral("select.isolateLayers")]->setChecked(layersPanel_->isolating());
+    commands_[QStringLiteral("select.isolateLayers")]->setChecked(s && layersPanel_->isolating());
     // Une disposition à N vignettes demande N documents ; la disposition en cours est cochée
     for (const auto& [id, layout] : arrangeLayouts()) {
         QAction* a = commands_[QLatin1String(id)];

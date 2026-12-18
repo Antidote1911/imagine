@@ -93,6 +93,9 @@ in the menus. You can change them in Edit › Keyboard Shortcuts… (Ctrl+Alt+Sh
 |---|---|
 | Click, Shift + click, Ctrl + click on a thumbnail (Layers panel) | target the layer or its mask, disable the mask, load as selection |
 | Ctrl + click, Shift + click on a row (Layers panel) | add a layer to the selection, select a range |
+| `Alt+]` and `Alt+[` | select the layer above or below, skipping the contents of collapsed groups |
+| `Alt+Shift+]` and `Alt+Shift+[` | add the layer above or below to the selection |
+| `Alt+.` and `Alt+,` | select the top or bottom layer |
 | Ctrl+G, Ctrl+Shift+G, Ctrl+E | group layers, ungroup, merge (layer down, group, or selected layers) |
 | Ctrl+/ | lock layers |
 

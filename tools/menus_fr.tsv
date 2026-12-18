@@ -705,3 +705,9 @@ Pattern Preview Tile Bounds	Limites des carreaux de l'aperçu du motif
 Fill Behind	Remplir derrière
 Convert to Mockup	Convertir en maquette
 Customize Save Dialog File Formats…	Personnaliser les formats de fichier de la boîte Enregistrer…
+Select Layer Above	Sélectionner le calque supérieur
+Select Layer Below	Sélectionner le calque inférieur
+Select Top Layer	Sélectionner le premier calque
+Select Bottom Layer	Sélectionner le dernier calque
+Add Layer Above to Selection	Ajouter le calque supérieur à la sélection
+Add Layer Below to Selection	Ajouter le calque inférieur à la sélection

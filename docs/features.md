@@ -20,7 +20,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Status bar: editable zoom field and the document information menu (sizes, dimensions, current tool, layer count…)
 - Right-click menus: Layers panel (layer, group, several layers, thumbnail, mask, vector mask, effects), canvas (per tool), document tab
 - Tool options are kept from one launch to the next: active tool, colours, brushes (tip and dynamics included)
-- Tool Presets panel and picker: a tool with its options (and optionally its colour) under a name
+- Tool Presets panel and picker: a tool with its options (and optionally its colour) under a name.
+  The Brush tool remembers your last confirmed Include Color choice for the rest of the session.
 - Modifier Keys panel: latch Shift, Ctrl and Alt for touch and pen input on the image
 - Recent files, preferences (tooltips, wheel zoom, animated zoom, zoom resizes windows, zoom clicked point to center, recent file list length, history states, GPU), editable
   keyboard shortcuts and menus, saved as named sets (Edit > Keyboard Shortcuts…, Edit > Menus…); rich tool tooltips and
@@ -99,7 +100,11 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   Shift + click) to group, merge, delete or move them
 - New Layer dialog (clipping mask, color, mode, opacity, fill with neutral color); layer colors (right-click the eye)
 - Layer › Hide Layers, Link Layers (linked layers move together), Select Linked Layers
-- Layers panel filter (kind, name, effect, mode, attribute, colour, selected); Select › Find Layers, Isolate Layers
+- Layers panel filter (kind, name, effect, mode, attribute, colour, selected); Select › Find Layers, Isolate Layers.
+  The Selected filter keeps the layers selected when you turned it on, even if the selection changes. Each
+  document keeps its own list. Switch the filter off and on to capture the current selection.
+- Drop layers on the centre of a group row to put them inside, even if the group is empty or collapsed.
+  Hold Alt to copy them.
 - Move tool: Auto-Select (layer or group, Ctrl for a single click), Show Transform Controls, align and distribute buttons; Layer › Align and Layer › Distribute
 - Move tool with a selection: moves the selected pixels (Alt duplicates them, arrow keys nudge them); without a selection, Alt + drag duplicates the layer and Shift + click with Auto-Select adds a layer to the selection
 - Layer › Arrange › Reverse; Layer › Quick Export as PNG (the layer alone, trimmed)

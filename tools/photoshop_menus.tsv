@@ -844,3 +844,9 @@ Window	Contextual Task Bar		window.panel.contextualTaskBar
 -Type	Replace All Missing Fonts		type.replaceAllMissingFonts
 -Layer	Fill Behind		layer.fillBehind
 -Layer	Convert to Mockup		layer.convertToMockup
+-Layer	Select Layer Above	Alt+]	layer.selectAbove
+-Layer	Select Layer Below	Alt+[	layer.selectBelow
+-Layer	Select Top Layer	Alt+.	layer.selectTop
+-Layer	Select Bottom Layer	Alt+,	layer.selectBottom
+-Layer	Add Layer Above to Selection	Alt+Shift+]	layer.addAboveToSelection
+-Layer	Add Layer Below to Selection	Alt+Shift+[	layer.addBelowToSelection

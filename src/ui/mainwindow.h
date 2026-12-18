@@ -383,6 +383,7 @@ public:
     void createToolPreset();           // boîte « Nouvel outil prédéfini »
     QString toolPresetName_;           // tests : nom donné sans ouvrir la boîte
     bool toolPresetColor_ = false;     // tests : « Inclure la couleur »
+    bool brushPresetColor_ = true;     // dernier outil Pinceau prédéfini créé dans cette session
     QString definePatternName_; // tests : nom donné sans ouvrir la boîte
     QString migratePresetsPath_;         // tests : fichier de réglages donné sans ouvrir la boîte de fichier
     std::array<int, 4> lastMigration_{}; // tests : dégradés, styles, formes, outils prédéfinis ajoutés
