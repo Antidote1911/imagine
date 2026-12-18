@@ -1362,6 +1362,7 @@ void MainWindow::createDocks()
     dm_->addDockWidgetFloating(paraStylesDock);
     paraStylesDock->toggleView(false);
     ads::CDockWidget* notes = dock("notes", tr("Annotations"), notesPanel_);
+    connect(notes, &ads::CDockWidget::visibilityChanged, optionsBar_, &OptionsBar::setNotesPanelVisible);
     dm_->addDockWidgetFloating(notes);
     notes->toggleView(false);
     // Formes : panneau flottant, fermé par défaut ; un clic choisit la forme de l'outil Forme personnalisée
@@ -5893,6 +5894,8 @@ void MainWindow::openDialog()
 
 bool MainWindow::writeFile(CanvasWidget* canvas, const QString& path, bool copy, QString* failure, const imageio::WriteOptions* options)
 {
+    // Les appels directs doivent enregistrer le même résultat que les commandes du menu Fichier.
+    if (canvas->isTransforming()) canvas->commitTransform();
     const QPointer<Session> session = canvas->session();
     if (!writeSessionFile(session, path, copy, failure, options)) return false;
     // Un autre document ouvert sur le même fichier n'est plus celui du disque (#6597).

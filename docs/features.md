@@ -90,7 +90,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   documents. Measurements in 32-bit documents keep values above 1.
 - Count tool (`I`): numbered markers in count groups, kept in the document and its history
 - Note tool (`I`) and Notes panel: notes with an author and a colour, kept in the document; File › Import › Notes brings
-  in the notes of a PSD or Imagine document
+  in the notes of a PSD or Imagine document. The options bar button stays pressed while the panel is visible.
 - Rulers in seven units (pixels, inches, centimetres, millimetres, points, picas, percent)
 
 ## Layers and groups
@@ -424,6 +424,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   channels, selection, guides, resolution and profile; RGB, grayscale and indexed images, 8, 16 and 32 bits
 - Paint.NET files (`.pdn`): opened with their layers, names, visibility, opacity and blend modes
 - Opens the formats Qt can read; saves PNG, JPEG, WebP, TIFF, BMP (flattened image), with the ICC profile
+- Save, Save As and Save a Copy apply the current transformation before writing the file. Saving a copy leaves
+  the original marked as modified.
 - Save, Save As and Save a Copy ask for the format's options first: JPEG Options (quality 0 to 12 with Low, Medium,
   High and Maximum presets, file size, Baseline, Baseline Optimized or Progressive; an opened JPEG starts at its own
   quality), TIFF Options (None, LZW or ZIP compression, image pyramid, transparency), Targa Options (24 or 32

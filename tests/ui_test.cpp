@@ -177,6 +177,7 @@
 #include <QLabel>
 #include <QWheelEvent>
 #include <QWidgetAction>
+#include <QFileDialog>
 #include <QFileInfo>
 #include <QTreeWidget>
 #include <QFile>
@@ -2987,6 +2988,8 @@ private slots:
         QTRY_VERIFY(canvas->width() > 50);
         Session* s = canvas->session();
         w.setTool(Tool::Note);
+        auto* toggle = w.findChild<QToolButton*>(QStringLiteral("notesPanelToggle"));
+        QVERIFY(toggle && toggle->isCheckable() && !toggle->isChecked());
         w.tools().noteAuthor = QStringLiteral("Alice");
         const auto at = [&](double x, double y) { return canvas->fromDoc({x, y}).toPoint(); };
         // Un clic pose une note jaune pâle, la choisit et ouvre le panneau Annotations
@@ -2999,6 +3002,15 @@ private slots:
         auto* panel = qobject_cast<NotesPanel*>(w.panel(QStringLiteral("notes")));
         QVERIFY(panel);
         QTRY_VERIFY(panel->isVisible());
+        QTRY_VERIFY(toggle->isChecked());
+        w.command(QStringLiteral("window.panel.notes"))->trigger();
+        QTRY_VERIFY(!panel->isVisible() && !toggle->isChecked());
+        toggle->click();
+        QTRY_VERIFY(panel->isVisible() && toggle->isChecked());
+        toggle->click();
+        QTRY_VERIFY(!panel->isVisible() && !toggle->isChecked());
+        w.command(QStringLiteral("window.panel.notes"))->trigger();
+        QTRY_VERIFY(panel->isVisible() && toggle->isChecked());
         // Le texte tapé va à la note (un état d'historique)
         panel->editor()->setPlainText(QStringLiteral("Retoucher le ciel"));
         panel->flush();
@@ -27921,6 +27933,77 @@ private slots:
         QCOMPARE(QImage(dir.filePath(QStringLiteral("logo-2.png"))).size(), QSize(30, 30));
         QCOMPARE(QImage(dir.filePath(QStringLiteral("Logo-1-1.png"))).size(), QSize(40, 61));
         s->markSaved(QStringLiteral("a.png"));
+    }
+
+    void saveDuringTransform()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const bool previous = QApplication::testAttribute(Qt::AA_DontUseNativeDialogs);
+        QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
+        const auto restore = qScopeGuard([previous] { QApplication::setAttribute(Qt::AA_DontUseNativeDialogs, previous); });
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* c = w.newDocument(400, 300, true);
+        Session* s = c->session();
+        s->addLayer();
+        s->doc().activeLayer()->pixels.fillRect({40, 50, 45, 20}, {255, 0, 0, 255});
+        s->notifyPixels(QRect(40, 50, 45, 20));
+        s->commit(QStringLiteral("Pinceau"));
+        const QString first = dir.filePath(QStringLiteral("initial.imagine"));
+        const QString second = dir.filePath(QStringLiteral("autre.imagine"));
+        const QString copy = dir.filePath(QStringLiteral("copie.imagine"));
+        int history = s->history().index();
+        const auto move = [&] {
+            w.command(QStringLiteral("edit.freeTransform"))->trigger();
+            QVERIFY(c->isTransforming());
+            w.tools().transform.x += 20;
+        };
+        const auto check = [&](const QString& path, int x) {
+            QVERIFY(!c->isTransforming());
+            QCOMPARE(s->history().index(), ++history);
+            QFile file(path);
+            QVERIFY(file.open(QIODevice::ReadOnly));
+            const QByteArray bytes = file.readAll();
+            img::Document saved(1, 1);
+            std::string error;
+            QVERIFY2(img::decodeDocument(reinterpret_cast<const uint8_t*>(bytes.constData()), bytes.size(), saved, error), error.c_str());
+            QVERIFY(saved.activeLayer());
+            QCOMPARE(img::contentBounds(*saved.activeLayer()).x, x);
+        };
+        const auto choose = [&](const QString& target) {
+            QTimer::singleShot(0, &w, [&, target] {
+                auto* dlg = qobject_cast<QFileDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                QTimer::singleShot(3000, dlg, &QDialog::reject);
+                QVERIFY(!c->isTransforming());
+                auto* name = dlg->findChild<QLineEdit*>(QStringLiteral("fileNameEdit"));
+                QVERIFY(name);
+                name->setText(target);
+                QMetaObject::invokeMethod(dlg, "accept", Qt::QueuedConnection);
+            });
+        };
+        move();
+        QVERIFY(w.writeFile(c, first));
+        check(first, 60);
+        move();
+        QTest::keyClick(&w, Qt::Key_S, Qt::ControlModifier);
+        check(first, 80);
+        QVERIFY(!s->isModified());
+        move();
+        choose(second);
+        w.command(QStringLiteral("file.saveAs"))->trigger();
+        check(second, 100);
+        QCOMPARE(s->path(), second);
+        QVERIFY(!s->isModified());
+        move();
+        choose(copy);
+        w.command(QStringLiteral("file.saveACopy"))->trigger();
+        check(copy, 120);
+        QCOMPARE(s->path(), second);
+        QVERIFY(s->isModified());
     }
 
     void freeTransform()
