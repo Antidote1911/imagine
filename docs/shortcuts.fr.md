@@ -93,6 +93,9 @@ commande dans les menus. Ils se changent dans Edition › Raccourcis clavier… 
 |---|---|
 | Clic, Maj + clic, Ctrl + clic sur une vignette (panneau Calques) | cibler le calque ou son masque, désactiver le masque, récupérer la sélection |
 | Ctrl + clic, Maj + clic sur une ligne (panneau Calques) | ajouter un calque à la sélection, sélectionner une plage |
+| `Alt+]` et `Alt+[` | sélectionner le calque au-dessus ou au-dessous, en sautant le contenu des groupes fermés |
+| `Alt+Maj+]` et `Alt+Maj+[` | ajouter le calque au-dessus ou au-dessous à la sélection |
+| `Alt+.` et `Alt+,` | sélectionner le calque tout en haut ou tout en bas de la pile |
 | Ctrl+G, Ctrl+Maj+G, Ctrl+E | associer les calques, dissocier, fusionner (avec le calque inférieur, le groupe ou les calques sélectionnés) |
 | Ctrl+/ | verrouiller les calques |
 

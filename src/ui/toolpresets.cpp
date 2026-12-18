@@ -361,7 +361,7 @@ QString ToolPresetLibrary::nextName(Tool tool) const
     const QString base = toolName(tool);
     for (int n = 1;; ++n) {
         const QString name = QStringLiteral("%1 %2").arg(base).arg(n);
-        if (std::none_of(presets_.begin(), presets_.end(), [&](const ToolPreset& p) { return p.name == name; })) return name;
+        if (std::none_of(presets_.begin(), presets_.end(), [&](const ToolPreset& p) { return !p.name.compare(name, Qt::CaseInsensitive); })) return name;
     }
 }
 

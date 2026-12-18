@@ -7566,38 +7566,6 @@ or drop a file in the window.</translation>
         <translation>Layer Effects</translation>
     </message>
     <message>
-        <source>Aucune couleur</source>
-        <translation>No Color</translation>
-    </message>
-    <message>
-        <source>Rouge</source>
-        <translation>Red</translation>
-    </message>
-    <message>
-        <source>Orange</source>
-        <translation>Orange</translation>
-    </message>
-    <message>
-        <source>Jaune</source>
-        <translation>Yellow</translation>
-    </message>
-    <message>
-        <source>Vert</source>
-        <translation>Green</translation>
-    </message>
-    <message>
-        <source>Bleu</source>
-        <translation>Blue</translation>
-    </message>
-    <message>
-        <source>Violet</source>
-        <translation>Violet</translation>
-    </message>
-    <message>
-        <source>Gris</source>
-        <translation>Gray</translation>
-    </message>
-    <message>
         <source>Filtre pour les objets dynamiques liés à jour</source>
         <translation>Filter for up-to-date linked Smart Objects</translation>
     </message>
@@ -7656,6 +7624,10 @@ or drop a file in the window.</translation>
     <message>
         <source>Fond :</source>
         <translation>Fill:</translation>
+    </message>
+    <message>
+        <source>Aucun calque ne correspond au filtre.</source>
+        <translation>No layers match the filter.</translation>
     </message>
     <message>
         <source>Lier les calques</source>
@@ -9255,6 +9227,18 @@ or drop a file in the window.</translation>
     <message>
         <source>Droplet</source>
         <translation>Droplet</translation>
+    </message>
+    <message>
+        <source>Saisissez un nom pour l&apos;outil prédéfini.</source>
+        <translation>Enter a name for the tool preset.</translation>
+    </message>
+    <message>
+        <source>La liste des outils prédéfinis est pleine. Supprimez d&apos;abord des outils prédéfinis.</source>
+        <translation>The tool preset list is full. Delete some presets first.</translation>
+    </message>
+    <message>
+        <source>Un outil prédéfini porte déjà ce nom.</source>
+        <translation>A tool preset with this name already exists.</translation>
     </message>
     <message>
         <source>Impossible d&apos;exécuter la commande Définir un motif : la zone sélectionnée est vide.</source>

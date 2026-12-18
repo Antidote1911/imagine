@@ -4,6 +4,8 @@
 
 #include <QColor>
 #include <QCoreApplication>
+#include <QIcon>
+#include <QPainter>
 #include <QString>
 
 #include <array>
@@ -33,3 +35,22 @@ inline const std::array<LayerColor, 12>& layerColors()
 }
 
 inline QString layerColorName(int i) { return QCoreApplication::translate("LayerColor", layerColors()[static_cast<size_t>(i)].name); }
+
+inline QIcon layerColorIcon(int i)
+{
+    QPixmap swatch(24, 24);
+    swatch.setDevicePixelRatio(2);
+    swatch.fill(Qt::transparent);
+    QPainter p(&swatch);
+    p.setRenderHint(QPainter::Antialiasing);
+    if (i == 0) {
+        p.setPen(QColor(0x9c, 0x9c, 0x9c));
+        p.drawEllipse(QRectF(0.5, 0.5, 11, 11));
+        p.drawLine(2, 10, 10, 2);
+    } else {
+        p.setPen(Qt::NoPen);
+        p.setBrush(layerColors()[static_cast<size_t>(i)].swatch);
+        p.drawEllipse(QRectF(0, 0, 12, 12));
+    }
+    return QIcon(swatch);
+}

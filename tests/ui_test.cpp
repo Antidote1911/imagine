@@ -3207,6 +3207,48 @@ private slots:
         settings.remove(QStringLiteral("tools"));
     }
 
+    void brushPresetIncludeColor()
+    {
+        MainWindow w;
+        auto& lib = ToolPresetLibrary::instance();
+        while (!lib.presets().empty()) lib.remove(0);
+        const auto open = [&](Tool tool, bool expected, bool check, bool accept) {
+            w.setTool(tool);
+            bool shown = false;
+            QTimer::singleShot(0, &w, [&] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                const auto close = qScopeGuard([&] { if (dlg->isVisible()) dlg->reject(); });
+                auto* color = dlg->findChild<QCheckBox*>();
+                QVERIFY(color);
+                QCOMPARE(color->isChecked(), expected);
+                color->setChecked(check);
+                auto* name = dlg->findChild<QLineEdit*>();
+                auto* ok = dlg->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok);
+                if (!lib.presets().empty()) {
+                    const QString proposed = name->text();
+                    name->setText(lib.presets().front().name.toUpper());
+                    QVERIFY(!ok->isEnabled());
+                    name->setText(proposed);
+                }
+                QVERIFY(ok->isEnabled());
+                shown = true;
+                if (accept) ok->click();
+            });
+            w.createToolPreset();
+            QVERIFY(shown);
+        };
+        open(Tool::Brush, true, false, true);
+        QVERIFY(!lib.presets().front().color);
+        open(Tool::Brush, false, true, false);
+        QCOMPARE(lib.presets().size(), size_t(1));
+        open(Tool::Pencil, true, true, true);
+        open(Tool::Brush, false, true, true);
+        open(Tool::Brush, true, false, false);
+        QCOMPARE(lib.presets().size(), size_t(3));
+        while (!lib.presets().empty()) lib.remove(0);
+    }
+
     // Outils prédéfinis : créer (nom, « Inclure la couleur »), choisir depuis un autre outil (outil, forme et couleur
     // reviennent), « Outil actif seulement », renommer, supprimer ; le sélecteur de la barre d'options
     void toolPresets()
@@ -6624,6 +6666,94 @@ private slots:
         QVERIFY(!QSettings().contains(QStringLiteral("type/fontPreview")));
     }
 
+    void layerNavigation()
+    {
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* above = w.command(QStringLiteral("layer.selectAbove"));
+        QVERIFY(above && !above->isEnabled());
+        auto* c = w.newDocument(16, 16, true);
+        auto* s = c->session();
+        auto& d = s->doc();
+        s->addLayer();
+        s->addLayer();
+        s->addLayer();
+        s->setLayerSelection({2, 3}, 3);
+        QVERIFY(s->groupSelected(QStringLiteral("Groupe")));
+        s->addLayer();
+        s->setGroupExpanded(4, true);
+        s->setUnsaved(false);
+        const int steps = s->history().count();
+        // De haut en bas : 5, groupe 4, enfants 3 et 2, 1, arrière-plan 0.
+        QCOMPARE(d.activeOrNone(), 5);
+        QCOMPARE(above->shortcut(), QKeySequence(QStringLiteral("Alt+]")));
+        QTest::keyClick(c, Qt::Key_BracketRight, Qt::AltModifier);
+        QCOMPARE(d.activeOrNone(), 0);
+        for (int i : {5, 4, 3, 2, 1, 0}) {
+            w.command(QStringLiteral("layer.selectBelow"))->trigger();
+            QCOMPARE(d.activeOrNone(), i);
+        }
+        s->setActiveLayer(2);
+        s->setGroupExpanded(4, false);
+        w.command(QStringLiteral("layer.selectBelow"))->trigger();
+        QCOMPARE(d.activeOrNone(), 1);
+        s->deselectLayers();
+        above->trigger();
+        QCOMPARE(d.activeOrNone(), 5);
+        auto* addAbove = w.command(QStringLiteral("layer.addAboveToSelection"));
+        auto* addBelow = w.command(QStringLiteral("layer.addBelowToSelection"));
+        addAbove->trigger();
+        QCOMPARE(d.selectedLayers(), (std::vector<int>{0, 5}));
+        addBelow->trigger(); // déjà sélectionné, redevient actif
+        QCOMPARE(d.activeOrNone(), 5);
+        addBelow->trigger();
+        addBelow->trigger();
+        QCOMPARE(d.selectedLayers(), (std::vector<int>{0, 1, 4, 5}));
+        addAbove->trigger(); // toutes les lignes sont sélectionnées, le calque actif reste
+        QCOMPARE(d.activeOrNone(), 1);
+        QTest::keyClick(c, Qt::Key_Period, Qt::AltModifier);
+        QCOMPARE(d.selectedLayers(), (std::vector<int>{5}));
+        // Relâcher Alt avant la virgule : le dernier événement de keyClick avec Alt garde ce
+        // modificateur dans QApplication et le clic de l'essai suivant devient un Alt + clic.
+        QTest::keyPress(c, Qt::Key_Comma, Qt::AltModifier);
+        QTest::keyRelease(c, Qt::Key_Alt);
+        QTest::keyRelease(c, Qt::Key_Comma);
+        QCOMPARE(d.selectedLayers(), (std::vector<int>{0}));
+        QVERIFY(!s->isModified());
+        QCOMPARE(s->history().count(), steps);
+    }
+
+    void dropIntoEmptyGroup()
+    {
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* s = w.newDocument(12, 12, true)->session();
+        auto* panel = w.findChild<LayersPanel*>();
+        auto* list = panel->findChild<QListWidget*>();
+        s->addLayer();
+        panel->findChild<QToolButton*>(QStringLiteral("newGroupButton"))->click();
+        QTRY_COMPARE(list->count(), 3);
+        const int steps = s->history().count();
+        const QRect group = list->visualItemRect(list->item(0));
+        QVERIFY(!panel->droppedOnGroup(1, group.topLeft() + QPoint(8, 2), false));
+        QVERIFY(panel->droppedOnGroup(1, group.center(), false));
+        QCOMPARE(s->doc().parentOf(1), 2);
+        QCOMPARE(s->doc().activeOrNone(), 1);
+        QCOMPARE(s->history().count(), steps + 1);
+        s->undo();
+        QCOMPARE(s->doc().parentOf(1), -1);
+        s->setGroupExpanded(2, false);
+        QApplication::processEvents();
+        QVERIFY(panel->droppedOnGroup(1, group.center(), true));
+        QCOMPARE(s->doc().layerCount(), 4);
+        QCOMPARE(s->doc().parentOf(1), -1);
+        QCOMPARE(s->doc().parentOf(2), 3);
+        QCOMPARE(s->doc().activeOrNone(), 2);
+    }
+
     void layerFilter()
     {
         MainWindow w;
@@ -6676,17 +6806,55 @@ private slots:
         QCOMPARE(panel->rowCount(), all);
         panel->kindButton(0)->setChecked(false);
         panel->kindButton(2)->setChecked(false);
-        // Sélection › Isoler les calques : les calques sélectionnés, puis retour au filtre d'avant
-        s->setActiveLayer(1);
+        // Le filtre montre les calques choisis à l'activation, même si la sélection change ensuite.
+        s->setLayerSelection({1, 2}, 1);
         QApplication::processEvents();
         w.command(QStringLiteral("select.isolateLayers"))->trigger();
         QVERIFY(panel->isolating());
         QVERIFY(w.command(QStringLiteral("select.isolateLayers"))->isChecked());
-        QCOMPARE(panel->rowCount(), 1);
+        QCOMPARE(panel->rowCount(), 2);
+        s->setActiveLayer(3);
+        QApplication::processEvents();
+        QCOMPARE(panel->rowCount(), 2);
+        w.newDocument(10, 10, true);
+        QVERIFY(!panel->isolating());
+        w.documentArea()->tabs()->setCurrentIndex(0);
+        QCOMPARE(panel->rowCount(), 2);
+        QVERIFY(panel->isolating());
         w.command(QStringLiteral("select.isolateLayers"))->trigger();
         QVERIFY(!panel->isolating());
-        QCOMPARE(panel->filter(), LayersPanel::Filter::Kind);
+        QCOMPARE(panel->filter(), LayersPanel::Filter::Selected);
         QCOMPARE(panel->rowCount(), all);
+        auto* toggle = panel->findChild<QToolButton*>(QStringLiteral("layerFilterSwitch"));
+        QVERIFY(!toggle->isChecked());
+        toggle->click();
+        QVERIFY(w.command(QStringLiteral("select.isolateLayers"))->isChecked());
+        QCOMPARE(panel->rowCount(), 1);
+        QCOMPARE(panel->findChild<QListWidget*>()->item(0)->text(), QStringLiteral("ciel gris"));
+        s->deselectLayers();
+        toggle->click();
+        toggle->click();
+        QCOMPARE(panel->rowCount(), 0);
+        QVERIFY(panel->isolating());
+        toggle->click();
+        QVERIFY(!w.command(QStringLiteral("select.isolateLayers"))->isChecked());
+        // Douze pastilles rondes, les mêmes couleurs dans le menu et le filtre.
+        QMenu colors;
+        panel->addColorItems(&colors);
+        QCOMPARE(colors.actions().size(), 12);
+        for (auto* a : colors.actions()) {
+            const QImage swatch = a->icon().pixmap(12, 12).toImage();
+            QVERIFY(!swatch.isNull());
+            QCOMPARE(swatch.pixelColor(0, 0).alpha(), 0);
+            QVERIFY(swatch.pixelColor(swatch.width() / 2, swatch.height() / 2).alpha() > 0);
+        }
+        s->setActiveLayer(3);
+        colors.actions()[10]->trigger();
+        panel->setFilter(LayersPanel::Filter::Color);
+        panel->filterValue(LayersPanel::Filter::Color)->setCurrentIndex(10);
+        panel->setFilterOn(true);
+        QCOMPARE(panel->rowCount(), 1);
+        QCOMPARE(panel->findChild<QListWidget*>()->item(0)->text(), QStringLiteral("ciel gris"));
     }
 
     // Fenêtre › Disposition : 2, 3, 4 et 6 vues placent six documents comme PhotoCraft les a mesurés (#16884)

@@ -489,11 +489,7 @@ std::optional<GroupChoice> askNameModeOpacity(QWidget* parent, const QString& ti
     clip->setObjectName(QStringLiteral("clipPrevious"));
     auto* color = new QComboBox;
     color->setObjectName(QStringLiteral("layerColor"));
-    for (int c = 0; c < static_cast<int>(layerColors().size()); ++c) {
-        QPixmap swatch(12, 12);
-        swatch.fill(c == 0 ? QColor(Qt::transparent) : layerColors()[static_cast<size_t>(c)].swatch);
-        color->addItem(QIcon(swatch), layerColorName(c));
-    }
+    for (int c = 0; c < static_cast<int>(layerColors().size()); ++c) color->addItem(layerColorIcon(c), layerColorName(c));
     auto* mode = new QComboBox;
     mode->setObjectName(QStringLiteral("layerMode"));
     fillBlendModes(mode);

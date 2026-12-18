@@ -70,6 +70,14 @@ constexpr int kClipIndent = 16;
 constexpr int kIndent = 16, kArrowWidth = 16, kFolderW = 24;
 constexpr int kEyeWidth = 30, kThumbW = 44, kThumbH = 34, kRowHeight = 42;
 
+QModelIndex groupAt(QListWidget* list, QPoint pos)
+{
+    const QModelIndex index = list->indexAt(pos);
+    if (!index.data(kGroupRole).toInt() || index.data(kEffectRole).toInt() != -1) return {};
+    const QRect r = list->visualRect(index);
+    return r.adjusted(0, r.height() / 4, 0, -r.height() / 4).contains(pos) ? index : QModelIndex();
+}
+
 // Vignette d'un calque sur damier, échantillonnée dans les tuiles (peu coûteux même sur une grande image).
 // Couverture d'un tracé réduit à la taille d'une vignette (w × h pour un document de docW de large)
 std::vector<float> pathThumb(const img::Path& path, double scale, int w, int h)
@@ -650,7 +658,10 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
     filterPages_->addWidget(modeFilter_);
     attributeFilter_ = valueCombo({tr("Visible"), tr("Invisible"), tr("Verrouillé"), tr("Déverrouillé"), tr("Vide"), tr("Lié"), tr("Écrêté"),
                                    tr("Masque de fusion"), tr("Masque vectoriel"), tr("Effets de calque")});
-    colorFilter_ = valueCombo({tr("Aucune couleur"), tr("Rouge"), tr("Orange"), tr("Jaune"), tr("Vert"), tr("Bleu"), tr("Violet"), tr("Gris")});
+    QStringList colors;
+    for (int i = 0; i < static_cast<int>(layerColors().size()); ++i) colors << layerColorName(i);
+    colorFilter_ = valueCombo(colors);
+    for (int i = 0; i < colors.size(); ++i) colorFilter_->setItemIcon(i, layerColorIcon(i));
     {
         // Objet dynamique : liés à jour, liés modifiés, liés manquants, incorporés, des bibliothèques (grisé : pas de
         // bibliothèques Creative Cloud)
@@ -680,9 +691,17 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
         // Page du filtre : Type, Nom, Effet, Mode, Attribut, Couleur, Objet dynamique, puis une page vide
         static constexpr int page[] = {0, 1, 2, 3, 4, 5, 6, 7, 7};
         filterPages_->setCurrentIndex(page[k]);
+        captureIsolation();
         rebuild();
     });
-    connect(filterKind_, &QComboBox::activated, this, [this] { deselectHidden(); });
+    connect(filterKind_, &QComboBox::activated, this, [this] {
+        // Choisir de nouveau « Sélectionné » reprend la sélection du moment.
+        if (isolating()) {
+            captureIsolation();
+            rebuild();
+        }
+        deselectHidden();
+    });
     filterSwitch_ = smallButton("toggle-right", tr("Activer/désactiver le filtrage des calques"), true);
     filterSwitch_->setObjectName(QStringLiteral("layerFilterSwitch"));
     filterSwitch_->setCheckable(true);
@@ -732,9 +751,58 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
     head->addLayout(lockRow);
     root->addWidget(header_);
 
-    // Un glisser de lignes de calques porte aussi kLayersMime : la fenêtre principale le reçoit sur un autre document
+    // Qt déplace les lignes entre deux calques. Sur le centre d'un groupe, la session se charge
+    // du dépôt, même si la position dans la liste reste la même et que seule la profondeur change.
     class LayerList : public QListWidget {
+    public:
+        QString emptyMessage;
+        LayersPanel* panel = nullptr;
     protected:
+        void paintEvent(QPaintEvent* event) override
+        {
+            QListWidget::paintEvent(event);
+            if (!isEnabled()) return;
+            if (group_.isValid()) {
+                QPainter p(viewport());
+                p.setPen(QPen(palette().highlight(), 2));
+                p.drawRect(visualRect(group_).adjusted(1, 1, -1, -1));
+            } else if (!count()) {
+                QPainter p(viewport());
+                p.setPen(QColor(190, 190, 190));
+                p.drawText(viewport()->rect().adjusted(6, 8, -6, -8), Qt::AlignHCenter | Qt::TextWordWrap, emptyMessage);
+            }
+        }
+        void dragMoveEvent(QDragMoveEvent* event) override
+        {
+            group_ = event->source() == this ? groupAt(this, event->position().toPoint()) : QModelIndex();
+            setDropIndicatorShown(!group_.isValid());
+            QListWidget::dragMoveEvent(event);
+            if (group_.isValid()) event->accept();
+            viewport()->update();
+        }
+        void dragLeaveEvent(QDragLeaveEvent* event) override
+        {
+            group_ = QModelIndex();
+            setDropIndicatorShown(true);
+            QListWidget::dragLeaveEvent(event);
+        }
+        void dropEvent(QDropEvent* event) override
+        {
+            group_ = QModelIndex();
+            setDropIndicatorShown(true);
+            if (event->source() == this && panel->droppedOnGroup(currentRow(), event->position().toPoint(), event->modifiers() & Qt::AltModifier)) {
+                QDragLeaveEvent leave;
+                QListWidget::dragLeaveEvent(&leave);
+                // En mode InternalMove, Qt remplace CopyAction par MoveAction, retire la ligne source
+                // et active sa voisine. La session a déjà tout déplacé, il ne reste rien à faire à la vue.
+                event->setDropAction(Qt::IgnoreAction);
+                event->accept();
+                return;
+            }
+            QListWidget::dropEvent(event);
+        }
+        QPersistentModelIndex group_;
+        // Un autre document reçoit le glisser grâce au type kLayersMime.
         QMimeData* mimeData(const QList<QListWidgetItem*>& items) const override
         {
             QMimeData* m = QListWidget::mimeData(items);
@@ -742,7 +810,10 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
             return m;
         }
     };
-    list_ = new LayerList;
+    auto* layers = new LayerList;
+    layers->panel = this;
+    layers->emptyMessage = tr("Aucun calque ne correspond au filtre.");
+    list_ = layers;
     // Les actions des vignettes passent après le changement de calque actif que le clic provoque
     list_->setItemDelegate(new LayerDelegate(list_, [this](int row, Click what) {
         QTimer::singleShot(0, this, [this, row, what] { clicked(row, what); });
@@ -936,7 +1007,9 @@ LayersPanel::Filter LayersPanel::filter() const
 
 void LayersPanel::setFilterOn(bool on)
 {
+    if (filterOn_ == on) return;
     filterOn_ = on;
+    captureIsolation();
     const QSignalBlocker b(filterSwitch_);
     filterSwitch_->setChecked(on);
     filterSwitch_->setIcon(icons::get(on ? QStringLiteral("toggle-right") : QStringLiteral("toggle-left")));
@@ -1002,7 +1075,7 @@ bool LayersPanel::passes(int i) const
         default: return true;
         }
     case Filter::Color: return l.color == colorFilter_->currentIndex();
-    case Filter::Selected: return doc.isSelected(i);
+    case Filter::Selected: return isolated_.contains(l.uid);
     case Filter::SmartObject: {
         if (!l.smart) return false;
         static constexpr int button[] = {3, 0, 1, 2}; // incorporé, lié à jour, modifié, manquant
@@ -1041,12 +1114,22 @@ void LayersPanel::findLayers()
 void LayersPanel::toggleIsolate()
 {
     if (isolating()) {
-        setFilter(beforeIsolate_);
+        setFilterOn(false);
         return;
     }
-    beforeIsolate_ = filter() == Filter::Selected ? Filter::Kind : filter();
-    setFilterOn(true);
     setFilter(Filter::Selected);
+    setFilterOn(true);
+}
+
+void LayersPanel::captureIsolation()
+{
+    if (!session_) return;
+    isolated_.clear();
+    if (isolating()) {
+        const auto& doc = session_->doc();
+        for (int i : doc.selectedLayers()) isolated_.insert(doc.layer(i).uid);
+    }
+    emit isolationChanged(isolating());
 }
 
 int LayersPanel::rowCount() const
@@ -1054,28 +1137,48 @@ int LayersPanel::rowCount() const
     return list_->count();
 }
 
-std::vector<int> LayersPanel::visibleLayers() const
+std::vector<int> LayersPanel::visibleLayers(bool applyFilter) const
 {
     std::vector<int> out;
     if (!session_) return out;
     const img::Document& doc = session_->doc();
-    if (filtering()) {
+    if (applyFilter && filtering()) {
         // Filtré : les calques qui passent, sans tenir compte des groupes fermés, comme dans Photoshop
         for (int i = doc.layerCount() - 1; i >= 0; --i)
             if (passes(i)) out.push_back(i);
         return out;
     }
     for (int i = doc.layerCount() - 1; i >= 0; --i) {
-        bool hidden = false;
-        for (int p = doc.parentOf(i); p >= 0 && !hidden; p = doc.parentOf(p)) hidden = !doc.layers()[static_cast<size_t>(p)].expanded;
-        if (!hidden) out.push_back(i);
+        out.push_back(i);
+        if (doc.isGroup(i) && !doc.layer(i).expanded) i = doc.subtreeStart(i);
     }
     return out;
 }
 
-// La ligne start (calque i) a été posée à la ligne toRow. On regarde les lignes qui l'entourent maintenant :
-// juste sous un groupe ouvert, il entre en haut de ce groupe ; sinon il se place juste au-dessus du calque
-// du dessous, à sa profondeur ; tout en bas, au bas de la pile.
+// Les raccourcis parcourent l'arbre sans le filtre ni les lignes d'effets (PhotoCraft layer_nav_cmds).
+void LayersPanel::navigate(Step step, bool add)
+{
+    const auto rows = visibleLayers(false);
+    if (rows.empty()) return;
+    const auto& doc = session_->doc();
+    if (add && std::all_of(rows.begin(), rows.end(), [&](int i) { return doc.isSelected(i); })) return;
+    int from = doc.activeOrNone();
+    // Un enfant caché part de la ligne du groupe fermé qui le contient.
+    for (int i = from < 0 ? -1 : doc.parentOf(from); i >= 0; i = doc.parentOf(i))
+        if (!doc.layer(i).expanded) from = i;
+    const auto at = std::find(rows.begin(), rows.end(), from);
+    int target = rows.front();
+    switch (step) {
+    case Step::Top: break;
+    case Step::Bottom: target = rows.back(); break;
+    case Step::Above:
+        if (at != rows.end()) target = at == rows.begin() ? rows.back() : *(at - 1);
+        break;
+    case Step::Below: target = at == rows.end() ? rows.back() : at + 1 == rows.end() ? rows.front() : *(at + 1); break;
+    }
+    session_->setLayerSelection(add ? doc.selectedLayers() : std::vector<int>{}, target);
+}
+
 bool LayersPanel::eventFilter(QObject* watched, QEvent* event)
 {
     const QEvent::Type t = event->type();
@@ -1112,6 +1215,22 @@ void LayersPanel::droppedOnButton(int row, const QString& button, bool alt)
     else session_->duplicateLayer();
 }
 
+bool LayersPanel::droppedOnGroup(int row, QPoint pos, bool copy)
+{
+    const QModelIndex index = groupAt(list_, pos);
+    if (!session_ || !index.isValid()) return false;
+    const int group = layerIndexOfRow(index.row()), layer = layerIndexOfRow(row);
+    const img::Document& doc = session_->doc();
+    if (layer < 0 || layer >= doc.layerCount() || group < 0 || group >= doc.layerCount() || !doc.isGroup(group)) return false;
+    if (!doc.isSelected(layer)) session_->setActiveLayer(layer);
+    for (int top : doc.selectedBlocks())
+        if (group >= doc.subtreeStart(top) && group <= top) return true; // jamais dans son propre contenu
+    session_->moveSelectedBlocks(group, true, doc.depth(group) + 1, copy);
+    return true;
+}
+
+// Entre deux lignes : juste sous un groupe ouvert, entrer en haut de ce groupe ; sinon se placer
+// juste au-dessus du calque du dessous, à sa profondeur ; tout en bas, au bas de la pile.
 void LayersPanel::dropped(int start, int toRow)
 {
     // Les lignes d'effets ne comptent pas : seules les lignes des calques se déplacent
@@ -1203,14 +1322,18 @@ void LayersPanel::setSession(Session* session)
 {
     if (session_ == session) return;
     if (session_) {
-        filterStates_[session_] = filterState();
+        filterStates_[session_] = {filterState(), isolated_};
         disconnect(session_, nullptr, this, nullptr);
     }
+    // Rétablir les commandes sans reprendre la sélection du nouvel onglet.
+    session_ = nullptr;
+    const auto state = filterStates_.value(session);
+    if (session) setFilterState(state.criteria);
+    isolated_ = state.isolated;
     session_ = session;
     if (session_) {
         // list_ : ce lien survit au changement de document
         if (!filterStates_.contains(session_)) connect(session_, &QObject::destroyed, list_, [this](QObject* o) { filterStates_.remove(o); });
-        setFilterState(filterStates_.value(session_));
         // Liste reconstruite après coup : jamais pendant qu'elle émet un de ses propres signaux.
         connect(session_, &Session::layersChanged, this, &LayersPanel::rebuild, Qt::QueuedConnection);
         connect(session_, &Session::historyChanged, this, &LayersPanel::updateThumbnails, Qt::QueuedConnection);
@@ -1228,6 +1351,11 @@ void LayersPanel::rebuild()
 
     img::Document& doc = session_->doc();
     const std::vector<int> layers = visibleLayers();
+    if (isolating() && layers.size() < static_cast<size_t>(isolated_.size())) {
+        // Un calque supprimé quitte la liste, même si une annulation le rétablit ensuite.
+        isolated_.clear();
+        for (int i : layers) isolated_.insert(doc.layer(i).uid);
+    }
     rows_.clear();
     effects_.clear();
     for (int i : layers) {
@@ -1408,15 +1536,7 @@ void LayersPanel::addColorItems(QMenu* menu)
     const int active = session_->doc().activeOrNone();
     const int current = active >= 0 ? session_->doc().layer(active).color : 0;
     for (int c = 0; c < static_cast<int>(layerColors().size()); ++c) {
-        QPixmap swatch(12, 12);
-        swatch.fill(c == 0 ? QColor(Qt::transparent) : layerColors()[static_cast<size_t>(c)].swatch);
-        if (c == 0) {
-            QPainter p(&swatch);
-            p.setPen(QColor(0x9c, 0x9c, 0x9c));
-            p.drawRect(0, 0, 11, 11);
-            p.drawLine(0, 11, 11, 0);
-        }
-        QAction* a = menu->addAction(QIcon(swatch), layerColorName(c));
+        QAction* a = menu->addAction(layerColorIcon(c), layerColorName(c));
         a->setCheckable(true);
         a->setChecked(c == current);
         a->setData(c);

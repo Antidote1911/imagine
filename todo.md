@@ -454,9 +454,8 @@ Fait :
       correspondance de craft-keymap, absente ici)
 - [ ] Groupes : avec une sélection active, la transformation emporte les calques entiers (pas les seuls pixels
       sélectionnés) ; Remplir et l'échelle basée sur le contenu restent grisés sur un groupe, et un calque de texte
-      parmi eux grise torsion, perspective et déformation ; glisser déplace seulement la ligne glissée, même avec
-      plusieurs calques sélectionnés. Ouvrir ou fermer un groupe n'entre pas dans l'historique, mais une annulation
-      remet l'état enregistré
+      parmi eux grise torsion, perspective et déformation. Ouvrir ou fermer un groupe n'entre pas dans l'historique,
+      mais une annulation remet l'état enregistré
 - [ ] Verrous : « Empêcher l'imbrication automatique dans les plans de travail » est grisé
 - [ ] Plusieurs calques sélectionnés : la sélection n'est pas enregistrée dans le fichier (mode, opacité, fond et
       verrous du panneau changent tous les calques sélectionnés, comme Photoshop)
@@ -759,8 +758,9 @@ Fait :
       Maj + clic, lien, Ctrl + clic), pinceau, gomme, remplissages et dégradé sur le masque, suivi dans la
       géométrie et le format `.imagine`
 - [x] Groupes de calques (passe-transmission ou isolés, masque, opacité, ouverts ou fermés dans le panneau,
-      glisser dans et hors d'un groupe), verrouillages (pixels transparents, pixels de l'image, position, tout),
-      sélection de plusieurs calques (Ctrl + clic, Maj + clic) pour associer, fusionner, supprimer, déplacer
+      dépôt au centre du groupe même fermé ou vide, Alt pour copier), verrouillages (pixels transparents, pixels de
+      l'image, position, tout), sélection de plusieurs calques (Ctrl + clic, Maj + clic) pour associer, fusionner,
+      supprimer, déplacer
 - [x] Fichiers récents (Fichier › Ouvrir les fichiers récents), préférences (boîte à pages de Photoshop :
       info-bulles, zoom à la molette, réduction automatique des panneaux d'icônes, longueur de la liste des
       fichiers récents, états d'historique,
@@ -2418,14 +2418,18 @@ de pixels et Aperçu de la forme gardés sans ligne de menu). Reste à porter, p
       tout est masqué ; Tout affiche chaque élément sauf les Tranches et rallume les Extras (#25186, all_shown)
 - [x] Journal des mesures en gris 16 bits (#16582). Les statistiques arrondissent chaque valeur sur 0 à 32768,
       l'histogramme garde la valeur brute. En gris 32 bits, la médiane garde les hautes lumières.
+- [x] Isoler les calques garde la sélection de départ de chaque document jusqu'à la réactivation du filtre (#25124).
+      Alt + ] et Alt + [ parcourent les calques en sautant le contenu des groupes fermés, Maj étend la sélection.
+      Alt + point et Alt + virgule atteignent les extrémités de la pile (#25346).
+- [x] Nouvel outil prédéfini garde le dernier choix « Inclure la couleur » validé pour le Pinceau (#25428).
+      Les menus et le filtre des calques montrent les douze pastilles rondes (#17201). Le dépôt au centre d'un
+      groupe y place les calques sélectionnés, même si le groupe est vide (#21728).
 - [x] PSD et PSB à calques avec compatibilité maximale, noms Unicode des tracés enregistrés dans le bloc `pths`
       (#25448). Une rangée RLE trop longue est rognée à sa largeur et signalée, sans perdre le reste du calque.
       Un paquet tronqué reste une erreur (#24170).
-- [ ] Calques, documents et panneaux : Isoler les calques (#25124) ;
-      navigation au clavier Alt + ] [ . , (#25346) ; Nouvel outil prédéfini, Inclure la couleur (#25428) ;
-      Propriétés › Interpolation de l'objet dynamique (#24348) ; Arrondir les angles… (#24374) ; pastilles rondes des
-      couleurs d'étiquette (#17201) ; dépôt dans un groupe (#21728) ; Historique › Nouveau document, choix de l'état
-      (#19942) ; Fichier › Tout enregistrer (#20857) ; PSD réenregistré sans modification (#24316)
+- [ ] Calques, documents et panneaux : Propriétés › Interpolation de l'objet dynamique (#24348), Arrondir les angles…
+      (#24374), Historique › Nouveau document, choix de l'état (#19942), Fichier › Tout enregistrer (#20857),
+      PSD réenregistré sans modification (#24316)
 - [ ] Texte : boutons Métriques proportionnelles, Kana et Italiques romains (#24393) ; menu du panneau Caractère (#24567) ;
       `type.togglePointParagraph` (#11645) ; alerte de police manquante au clic (#21057) ; OpenType selon la langue (#18314) ;
       orthographe pendant la saisie (#24352) ; aperçu de police au survol (#23441) ; listes à puces et numérotées (#17396) ;

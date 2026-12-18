@@ -14,6 +14,7 @@
 
 #include <QHash>
 #include <QPointer>
+#include <QSet>
 #include <QVariant>
 #include <QWidget>
 
@@ -81,8 +82,10 @@ public:
     bool filtering() const; // un filtre agit sur la liste
     void deselectHidden(); // après un changement du filtre dans la barre
     void findLayers();      // Sélection › Rechercher les calques : filtre Nom, le champ prend la saisie
-    void toggleIsolate();   // Sélection › Isoler les calques : filtre Sélectionné, ou retour au filtre précédent
+    void toggleIsolate();   // Sélection › Isoler les calques : activer ou couper le filtre Sélectionné
     bool isolating() const { return filter() == Filter::Selected && filterOn_; }
+    enum class Step { Above, Below, Top, Bottom };
+    void navigate(Step step, bool add = false);
     class QLineEdit* nameFilter() const { return nameFilter_; }
     QToolButton* kindButton(int k) const { return kindButtons_[k]; } // pixels, réglage, texte, forme, objet dynamique
     QToolButton* smartButton(int k) const { return smartButtons_[k]; } // filtre Objet dynamique
@@ -94,11 +97,13 @@ public:
 
     // Suite du dépôt d'un calque sur « Créer un calque », « Créer un groupe » ou « Supprimer le calque »
     void droppedOnButton(int row, const QString& button, bool alt);
+    bool droppedOnGroup(int row, QPoint pos, bool copy); // centre d'une ligne de groupe, même vide
 
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override; // calques déposés sur les boutons du bas, pointeur sorti de la liste
 
 signals:
+    void isolationChanged(bool on);
     void layerHovered(int layer); // −1 : le pointeur a quitté la liste
     void editAdjustment(int layer); // Propriétés du calque de réglage
     void duplicateDialogRequested(); // Alt + dépôt d'un calque sur « Créer un calque »
@@ -114,7 +119,7 @@ private:
     void rebuild();
     void updateThumbnails();
     int layerIndexOfRow(int row) const; // la liste montre le calque du haut en premier
-    std::vector<int> visibleLayers() const; // calques affichés (hors groupes fermés), du haut vers le bas
+    std::vector<int> visibleLayers(bool applyFilter = true) const; // du haut vers le bas
     void dropped(int start, int toRow);     // une ligne glissée ailleurs dans la liste
     void clicked(int row, Click what);
 
@@ -147,7 +152,11 @@ private:
     void smartFilterMenu(int layer, int code, QPoint globalPos); // clic droit sur une ligne de filtre dynamique
     QVariantList filterState() const; // chaque document garde son filtre (PhotoCraft #11554)
     void setFilterState(const QVariantList& state); // vide : Type, rien d'activé
-    QHash<const QObject*, QVariantList> filterStates_;
+    struct SessionFilter {
+        QVariantList criteria;
+        QSet<uint64_t> isolated;
+    };
+    QHash<const QObject*, SessionFilter> filterStates_;
     std::vector<uint32_t> fxClosed_; // calques dont la liste des effets est fermée (uid)
     QToolButton* fx_ = nullptr;
     bool passes(int layer) const; // le calque passe le filtre
@@ -159,5 +168,6 @@ private:
     QComboBox *effectFilter_ = nullptr, *modeFilter_ = nullptr, *attributeFilter_ = nullptr, *colorFilter_ = nullptr;
     QToolButton* filterSwitch_ = nullptr;
     bool filterOn_ = true;
-    Filter beforeIsolate_ = Filter::Kind;
+    void captureIsolation();
+    QSet<uint64_t> isolated_; // identifiants des calques choisis à l'activation du filtre
 };
