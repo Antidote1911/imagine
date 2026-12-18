@@ -19678,6 +19678,53 @@ private slots:
     }
 
     // PSD et PSB : ouvrir, glisser, importer, enregistrer, et les exports et traitements par lot qui en écrivent
+    void psdMergedHistory()
+    {
+        QTemporaryDir dir;
+        const QString path = dir.filePath(QStringLiteral("source.psd"));
+        img::Document doc(6, 4);
+        doc.addLayer("Rouge");
+        doc.layer(0).pixels.fillRect(doc.bounds(), {255, 0, 0, 255});
+        QString error;
+        QVERIFY(psdfiles::write(path, doc, error, nullptr, true));
+        QFile input(path);
+        QVERIFY(input.open(QIODevice::ReadOnly));
+        const QByteArray original = input.readAll();
+        input.close();
+        auto file = img::psd::parseFile({reinterpret_cast<const uint8_t*>(original.constData()), static_cast<size_t>(original.size())});
+        QCOMPARE(file.header.channels, 3);
+        const img::psd::Bytes blue = [] {
+            img::psd::Bytes data(72);
+            std::fill_n(data.begin() + 48, 24, 255);
+            return data;
+        }();
+        file.mergedCompression = static_cast<uint16_t>(img::psd::Compression::Raw);
+        file.merged = blue;
+        const auto bytes = img::psd::writeFile(file);
+        QVERIFY(input.open(QIODevice::WriteOnly));
+        QCOMPARE(input.write(reinterpret_cast<const char*>(bytes.data()), bytes.size()), qint64(bytes.size()));
+        input.close();
+        MainWindow w;
+        QVERIFY(w.openFile(path));
+        Session* s = w.currentSession();
+        const auto keepsBlue = [&] {
+            const QString copy = dir.filePath(QStringLiteral("copie.psd"));
+            if (!psdfiles::write(copy, s->doc(), error, nullptr, true)) return false;
+            QFile out(copy);
+            if (!out.open(QIODevice::ReadOnly)) return false;
+            const QByteArray saved = out.readAll();
+            const auto back = img::psd::parseFile({reinterpret_cast<const uint8_t*>(saved.constData()), static_cast<size_t>(saved.size())});
+            return back.mergedCompression == file.mergedCompression && std::ranges::equal(back.merged, blue);
+        };
+        QVERIFY(keepsBlue());
+        s->addLayer();
+        QVERIFY(!keepsBlue());
+        s->undo();
+        QVERIFY(keepsBlue());
+        s->redo();
+        QVERIFY(!keepsBlue());
+    }
+
     void psdFiles()
     {
         QTemporaryDir dir;

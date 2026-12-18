@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <cmath>
 #include <new>
+#include <tuple>
 #include <unordered_set>
 
 namespace img::psd {
@@ -152,6 +153,7 @@ private:
     void mask(LayerRecord& r, const Layer& l);
     void emptyChannels(LayerRecord& r);
     void merged();
+    bool reuseMerged(const MergedSource& source);
     void patterns();
     void note(const Layer& l, const char* message) { out_.warn(layerNote(l.name, message)); }
     std::pair<std::vector<const AlphaChannel*>, int> extraChannels(int room);
@@ -528,12 +530,79 @@ std::pair<std::vector<const AlphaChannel*>, int> Writing::extraChannels(int room
     return {std::move(out), quick};
 }
 
+// Les tuiles, styles et contenus partagés sont remplacés à l'édition. La sélection, le repli des
+// groupes, les repères et les métadonnées n'interviennent pas dans l'image fusionnée.
+bool samePlane(const Plane& a, const Plane& b)
+{
+    return a.x == b.x && a.y == b.y && a.pixels.fillValue() == b.pixels.fillValue() && a.pixels.sameTiles(b.pixels);
+}
+
+bool sameMask(const LayerMask& a, const LayerMask& b)
+{
+    return a.enabled == b.enabled && a.linked == b.linked && a.density == b.density && a.feather == b.feather && samePlane(a, b);
+}
+
+bool sameLayer(const Layer& a, const Layer& b)
+{
+    const auto settings = [](const Layer& l) {
+        return std::tie(l.uid, l.name, l.visible, l.opacity, l.blend, l.locks, l.vmask, l.shape, l.stroke, l.text, l.smart, l.group, l.frame,
+                        l.artboard, l.depth, l.background, l.adjustment, l.fill, l.clipped, l.fillOpacity, l.color, l.link, l.style, l.advanced, l.psd);
+    };
+    return settings(a) == settings(b) && samePlane(a, b) && a.mask.has_value() == b.mask.has_value() && (!a.mask || sameMask(*a.mask, *b.mask));
+}
+
+bool sameChannel(const AlphaChannel& a, const AlphaChannel& b)
+{
+    return a.name == b.name && a.color == b.color && a.opacity == b.opacity && a.selectedAreas == b.selectedAreas && a.quickMask == b.quickMask &&
+           a.spot == b.spot && sameMask(a.plane, b.plane);
+}
+
+bool Writing::reuseMerged(const MergedSource& source)
+{
+    File& f = out_.file;
+    Header& h = f.header;
+    const Header& old = source.header;
+    if (h.big != old.big || h.mode != old.mode || h.depth != old.depth || h.width != old.width || h.height != old.height ||
+        (h.depth == 32 && source.compression != static_cast<uint16_t>(Compression::Raw)) || doc_.color != source.color ||
+        doc_.light.angle != source.light.angle || doc_.light.altitude != source.light.altitude ||
+        !std::equal(doc_.layers().begin(), doc_.layers().end(), source.layers.begin(), source.layers.end(), sameLayer) ||
+        !std::equal(doc_.channels.begin(), doc_.channels.end(), source.channels.begin(), source.channels.end(), sameChannel))
+        return false;
+
+    // L'ouverture peut n'avoir lu que les calques. Vérifier le décodage et les plans supplémentaires
+    // effectivement demandés à l'enregistrement avant de reprendre les octets et leur compression.
+    const int first = h.colorChannels() + (source.alpha ? 1 : 0);
+    if (first + static_cast<int>(doc_.channels.size()) != old.channels) return false;
+    auto [extra, quick] = extraChannels(kMaxChannels - first);
+    if (extra.size() != doc_.channels.size()) return false;
+    try {
+        const Bytes planes = decodePlanes(source.compression, source.data, h.width, h.height, old.channels, h.depth, h.big);
+        const size_t size = h.rowBytes(h.width) * static_cast<size_t>(h.height);
+        size_t offset = static_cast<size_t>(first) * size;
+        for (const AlphaChannel* c : extra) {
+            const Bytes plane = takeMask(c->plane.pixels, doc_.bounds().translated(-c->plane.x, -c->plane.y), h.depth, c->spot);
+            if (plane.size() != size || !std::equal(plane.begin(), plane.end(), planes.data() + offset)) return false;
+            offset += size;
+        }
+    } catch (const PsdError&) {
+        return false;
+    }
+    h.channels = old.channels;
+    f.mergedCompression = source.compression;
+    f.merged = source.data;
+    f.mergedAlpha = merged_.alpha = source.alpha;
+    merged_.extra = std::move(extra);
+    if (quick >= 0) merged_.quickMask = first + quick;
+    return true;
+}
+
 void Writing::merged()
 {
     File& f = out_.file;
     Header& h = f.header;
     const int colors = color_.format.colors();
     merged_.real = out_.options.maximizeCompatibility || f.layers.empty();
+    if (merged_.real && !f.layers.empty() && doc_.psd && doc_.psd->merged && reuseMerged(*doc_.psd->merged)) return;
     std::vector<Bytes> planes;
     if (merged_.real) {
         const auto [image, area] = mergedImage(doc_);

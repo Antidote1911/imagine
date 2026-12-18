@@ -20,6 +20,7 @@ struct PsdReadOptions {
     // Contenu d'un objet dynamique qui n'est pas un PSD (JPEG, PNG, PDF…) : lu par l'interface ; rien s'il ne se lit pas
     std::function<std::optional<Document>(const std::string& name, const std::vector<uint8_t>& bytes)> openContents;
     int depth = 0; // objets dynamiques emboîtés
+    bool keepMerged = true; // faux si le fichier a changé pendant sa lecture
 };
 
 struct PsdWriteOptions {

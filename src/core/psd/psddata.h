@@ -23,10 +23,13 @@ struct LayerData {
     bool operator==(const LayerData&) const = default;
 };
 
+struct MergedSource;
+
 struct DocumentData {
     std::vector<Resource> resources;
     std::vector<Block> blocks;
     std::string xmp; // métadonnées d'origine
+    std::shared_ptr<const MergedSource> merged; // image fusionnée du fichier ouvert, hors du format .imagine
     bool operator==(const DocumentData&) const = default;
 };
 

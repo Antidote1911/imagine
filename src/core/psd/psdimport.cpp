@@ -108,6 +108,7 @@ public:
 
     void layers();
     void merged();
+    void keepMerged();
 
 private:
     Layer layer(const LayerRecord& r);
@@ -143,11 +144,13 @@ bool Reading::pixels(Layer& l, const LayerRecord& r)
             const auto k = static_cast<size_t>(c);
             planes[k] = decodePlanes(ch->compression, ch->data, r.rect.w, r.rect.h, 1, h_.depth, h_.big, &clipped[k]);
         } catch (const PsdError&) {
+            unreadable_ = true;
             note(l, translate("core", "une couche de ses pixels est illisible ; le calque est vide").c_str());
             return false;
         }
     }
     if (!any) {
+        unreadable_ = true;
         note(l, translate("core", "ses pixels manquent dans le fichier ; le calque est vide").c_str());
         return false;
     }
@@ -184,6 +187,7 @@ void Reading::pixelMask(Layer& l, const LayerRecord& r)
             const Bytes plane = decodePlanes(ch->compression, ch->data, rect.w, rect.h, 1, h_.depth, h_.big);
             fillMask(m.pixels, rect.w, rect.h, plane, h_.depth, false, true);
         } catch (const PsdError&) {
+            unreadable_ = true;
             note(l, translate("core", "son masque de fusion est illisible").c_str());
         }
     }
@@ -579,6 +583,7 @@ void Reading::merged()
         all = decodePlanes(f.mergedCompression, f.merged, h_.width, h_.height, h_.channels, h_.depth, h_.big);
     } catch (const PsdError& e) {
         if (!haveLayers) throw;
+        unreadable_ = true;
         in_.warn(translate("core", "L'image fusionnée est illisible : les couches alpha n'ont pas pu être lues."));
         return;
     }
@@ -598,6 +603,35 @@ void Reading::merged()
     std::vector<Layer> one;
     one.push_back(std::move(l));
     in_.doc.restore(std::move(one), 0);
+}
+
+void Reading::keepMerged()
+{
+    const File& f = in_.file;
+    Document& d = in_.doc;
+    // Une image de remplacement blanche ou sans déclaration de compatibilité n'est pas une référence.
+    const Resource* version = f.resource(1057);
+    if (!in_.options.keepMerged || in_.options.depth || unreadable_ || !layeredMode(h_) || f.layers.empty() || !f.layerError.empty() ||
+        !version || version->data->size() < 5 || Reader(*version->data).u32() != 1 || (*version->data)[4] != 1 ||
+        f.mergedCompression > static_cast<uint16_t>(Compression::ZipPrediction) || f.merged.empty() ||
+        f.merged.size() > std::min<uint64_t>(in_.budget, 256ULL << 20))
+        return;
+    try {
+        auto source = std::make_shared<MergedSource>();
+        source->header = h_;
+        source->compression = f.mergedCompression;
+        source->alpha = mergedHasAlpha(f);
+        source->data.assign(f.merged.begin(), f.merged.end());
+        source->color = d.color;
+        source->light = d.light;
+        source->layers = d.layers();
+        source->channels = d.channels;
+        auto data = std::make_shared<DocumentData>(*d.psd);
+        data->merged = std::move(source);
+        d.psd = std::move(data);
+    } catch (const std::bad_alloc&) {
+        // Cette copie est facultative : le document est déjà ouvert et pourra être recomposé.
+    }
 }
 
 // Mode, profondeur, profil, palette et encres
@@ -686,6 +720,7 @@ bool readPsd(std::span<const uint8_t> data, Document& doc, std::string& error, s
         if (layeredMode(file.header)) reading.layers();
         reading.merged();
         if (d.layerCount() == 0) throw PsdError(translate("core", "le fichier n'a ni calque ni image lisible"));
+        reading.keepMerged();
         doc = std::move(d);
         if (warnings) {
             for (std::string& s : notes)

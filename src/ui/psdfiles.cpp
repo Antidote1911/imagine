@@ -9,6 +9,7 @@
 
 #include <QBuffer>
 #include <QCoreApplication>
+#include <QDateTime>
 #include <QFile>
 #include <QFileInfo>
 #include <QImageReader>
@@ -92,12 +93,15 @@ bool read(const QString& path, img::Document& doc, QString& error, QStringList* 
         error = file.errorString();
         return false;
     }
+    const QDateTime modified = file.fileTime(QFileDevice::FileModificationTime);
+    const QDateTime metadata = file.fileTime(QFileDevice::FileMetadataChangeTime);
     const QByteArray data = file.readAll();
     if (data.size() != file.size()) {
         error = file.errorString();
         return false;
     }
     img::PsdReadOptions options;
+    options.keepMerged = modified == file.fileTime(QFileDevice::FileModificationTime) && metadata == file.fileTime(QFileDevice::FileMetadataChangeTime);
     options.openContents = openContents;
     std::string why;
     std::vector<std::string> warnings;

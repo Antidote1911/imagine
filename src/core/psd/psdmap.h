@@ -16,6 +16,19 @@ struct EngineValue;
 struct TextState;
 struct SmartState;
 
+// Les octets de l'image fusionnée d'origine et ce qu'elle montre. Les tuiles restent partagées avec le
+// document et son historique, même lorsqu'on annule une modification (#24316).
+struct MergedSource {
+    Header header;
+    uint16_t compression;
+    bool alpha;
+    Bytes data;
+    DocumentColor color;
+    GlobalLight light;
+    std::vector<Layer> layers;
+    std::vector<AlphaChannel> channels;
+};
+
 // Contenus incorporés au fichier (lnk2, lnkD, lnk3, lnkE) : nom et octets, par identifiant
 struct LinkedFile {
     std::string uuid, name;

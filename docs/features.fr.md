@@ -432,6 +432,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Fichiers Photoshop (PSD et PSB) : ouverts et enregistrés avec leurs calques, groupes, masques, styles, calques de réglage,
   textes, formes, objets dynamiques, couches et profil. Les noms Unicode des tracés sont conservés dans les fichiers à calques
   avec compatibilité maximale. Imagine signale les rangées RLE trop longues et récupère les pixels du calque.
+  Lors d'un réenregistrement au même format avec compatibilité maximale, Imagine conserve l'image fusionnée
+  d'origine si elle est valide et que le contenu est resté inchangé, y compris après annulation d'une retouche.
 - Fichiers OpenRaster (`.ora`) : ouverts et enregistrés avec leurs calques, groupes (isolés ou en passe-transmission),
   positions, noms, opacité, visibilité, modes de fusion (noms SVG et Krita) et verrous ; les autres calques sont enregistrés
   comme leurs pixels, masques appliqués
