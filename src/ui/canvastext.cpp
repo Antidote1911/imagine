@@ -5,6 +5,7 @@
 #include "core/geometry.h"
 #include "core/psd/psddata.h"
 #include "glyphalternates.h"
+#include "spellingdialog.h"
 #include "textrender.h"
 
 #include <QAction>
@@ -290,6 +291,7 @@ void CanvasWidget::startText(img::TextContent t, int layer, bool isNew, int care
     e.caret = e.anchor = std::clamp(caret, 0, static_cast<int>(e.s.size()));
     text_ = std::move(e);
     textLayout_ = layoutText(text_->t);
+    refreshSpelling();
     showTextOptions(); // la barre d'options montre les réglages du texte repris
     setAttribute(Qt::WA_InputMethodEnabled, true);
     setFocus();
@@ -718,6 +720,7 @@ void CanvasWidget::textEdited()
     if (!text_) return;
     closeGlyphAlternates();
     textLayout_ = layoutText(text_->t);
+    refreshSpelling();
     if (text_->layer >= 0) session_->setLayerText(text_->layer, text_->t);
     caretOn_ = true;
     showTextOptions();
@@ -1294,6 +1297,122 @@ QVariant CanvasWidget::inputMethodQuery(Qt::InputMethodQuery query) const
     }
 }
 
+void CanvasWidget::correctWord(int from, int to, const QString& replacement)
+{
+    if (!text_ || from < 0 || from >= to || to > text_->s.size()) return;
+    // Un seul pas qui rend aussi la sélection d'avant le clic droit. Le style reste celui du mot corrigé.
+    pushTextUndo();
+    replaceText(from, to, replacement);
+    text_->pending.reset();
+    text_->caret = text_->anchor = from + static_cast<int>(replacement.size());
+    textEdited();
+}
+
+void CanvasWidget::refreshSpelling()
+{
+    if (!text_ || text_->mask) return;
+    text_->errors.clear();
+    if (tools_->textPrefs.spelling) {
+        auto check = spell::asYouType(text_->t, SpellingDialog::acceptedWords().unite(tools_->ignoredSpelling));
+        text_->errors = std::move(check.errors);
+        QStringList missing;
+        for (const auto& language : check.unchecked) {
+            if (text_->warnedLanguages.contains(language)) continue;
+            text_->warnedLanguages.insert(language);
+            missing.append(language);
+        }
+        if (!missing.isEmpty()) emit message(tr("Aucun dictionnaire pour %1. L'orthographe de ces mots n'est pas vérifiée.").arg(missing.join(QStringLiteral(", "))));
+    }
+    update();
+}
+
+std::optional<spell::Misspelling> CanvasWidget::spellingAt(QPointF docPos) const
+{
+    if (!canFormatText() || !textLayout_ || !std::isfinite(docPos.x()) || !std::isfinite(docPos.y())) return {};
+    // Le clic droit consulte aussi le mot en cours de saisie, comme Édition › Orthographe.
+    const int at = textIndexAt(fromDoc(docPos));
+    const auto accepted = SpellingDialog::acceptedWords().unite(tools_->ignoredSpelling);
+    for (auto& error : spell::misspellings(text_->t, accepted, 0)) {
+        if (error.start <= at && at <= error.end) {
+            error.suggestions = spell::Dictionary::of(error.language).suggest(error.word, 3);
+            return error;
+        }
+    }
+    return {};
+}
+
+namespace {
+
+// Le pas et la hauteur des vagues sont en pixels de la vue, quel que soit le zoom ou l'échelle du calque.
+void spellWave(QPainterPath& path, QLineF segment, QRectF viewport)
+{
+    const double length = segment.length();
+    if (!std::isfinite(length) || length < 1e-6) return;
+    const QPointF dir = (segment.p2() - segment.p1()) / length;
+    const QPointF normal(-dir.y(), dir.x());
+    // Même à très fort grossissement, ne tracer que la partie qui peut atteindre la vue.
+    const double middle = QPointF::dotProduct(viewport.center() - segment.p1(), dir);
+    const double radius = (viewport.width() + viewport.height()) * 0.5 + 6;
+    const double steps = std::max(1.0, std::round(length / 3.0));
+    const double first = std::max(0.0, std::floor((middle - radius) * steps / length));
+    const double last = std::min(steps, std::ceil((middle + radius) * steps / length));
+    if (last <= first) return;
+    for (int i = 0; i <= last - first; ++i) {
+        const double n = first + i;
+        const QPointF point = segment.pointAt(n / steps) + normal * (std::fmod(n, 2.0) == 0 ? -2.25 : 2.25);
+        if (!i) path.moveTo(point);
+        else path.lineTo(point);
+    }
+}
+
+} // namespace
+
+void CanvasWidget::paintSpelling(QPainter& p, const TextLayoutInfo& layout) const
+{
+    if (text_->errors.isEmpty() || !tools_->textPrefs.spelling) return;
+    const int caret = text_->caret;
+    const auto [lo, hi] = std::minmax(caret, text_->anchor);
+    const auto warp = textWarp(text_->t, layout);
+    const auto screen = [&p, &warp](QPointF point) {
+        if (warp) {
+            const auto [x, y] = warp->map(point.x(), point.y());
+            point = {x, y};
+        }
+        return p.worldTransform().map(point);
+    };
+    QPainterPath waves;
+    int firstLine = 0;
+    for (const auto& error : text_->errors) {
+        if ((error.start < hi && lo < error.end) || (error.start <= caret && caret <= error.end)) continue;
+        // Les mots sont dans l'ordre du texte. Les lignes en débordement n'ont pas de soulignement.
+        while (firstLine < layout.shownLines && layout.lines[firstLine].end <= error.start) ++firstLine;
+        for (int n = firstLine; n < layout.shownLines; ++n) {
+            const auto& line = layout.lines[n];
+            if (line.start >= error.end) break;
+            const int a = std::max(line.start, error.start), b = std::min(line.end, error.end);
+            if (a >= b) continue;
+            const double start = line.carets[a - line.start], end = line.carets[b - line.start];
+            const double shift = layout.shiftOver(a, b);
+            const double base = line.base + line.descent * 0.5 + (layout.vertical ? shift : -shift);
+            const auto point = [&](double x) { return screen(layout.vertical ? QPointF(base, x) : QPointF(x, base)); };
+            const int parts = warp ? static_cast<int>(std::clamp(std::ceil(std::abs(end - start) / 8), 1.0, 2048.0)) : 1;
+            QPointF previous = point(start);
+            for (int i = 1; i <= parts; ++i) {
+                const QPointF next = point(start + (end - start) * i / parts);
+                spellWave(waves, QLineF(previous, next), rect());
+                previous = next;
+            }
+        }
+    }
+    if (waves.isEmpty()) return;
+    p.save();
+    p.resetTransform();
+    p.setRenderHint(QPainter::Antialiasing);
+    p.strokePath(waves, QPen(QColor(255, 255, 255, 210), 3, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    p.strokePath(waves, QPen(QColor(215, 30, 45), 1.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    p.restore();
+}
+
 void CanvasWidget::paintTextEdit(QPainter& p)
 {
     if (drag_ == Drag::TextBox) {
@@ -1357,6 +1476,7 @@ void CanvasWidget::paintTextEdit(QPainter& p)
         for (const QPointF& h : frameHandles(r)) p.fillRect(QRectF(viewRotation().map(m.map(h)) - QPointF(3, 3), QSizeF(6, 6)), QColor(0, 120, 215));
         p.restore();
     }
+    paintSpelling(p, layout);
     // Point d'insertion : trait sombre bordé de clair, visible sur toutes les couleurs
     if (caretOn_ && a == b) {
         const QLineF l = caretLine(*textLayout_, text_->caret);

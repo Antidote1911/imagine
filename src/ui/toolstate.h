@@ -31,6 +31,7 @@
 #include <QRectF>
 #include <QSize>
 #include <QStringList>
+#include <QSet>
 #include <QString>
 
 #include <map>
@@ -602,8 +603,9 @@ struct ToolState {
     void keepTextChange(uint32_t fields = ~0u); // ces réglages choisis deviennent aussi ceux de l'outil
     // Préférences › Texte (valeurs de départ de PhotoCraft)
     struct TextPrefs {
-        bool autoSize = true, escCommits = true, placeholder = true, alternates = false;
+        bool autoSize = true, escCommits = true, placeholder = true, alternates = false, spelling = true;
     } textPrefs;
+    QSet<QString> ignoredSpelling; // « Tout ignorer » du menu contextuel, pour la durée de cette session
     static img::TextContent startText(); // Inter Regular 50 pt (PhotoCraft) ; police absente : celle du système
     static bool typeTool(Tool t) { return t == Tool::Type || t == Tool::VerticalType || t == Tool::HorizontalTypeMask || t == Tool::VerticalTypeMask; }
     static bool typeMaskTool(Tool t) { return t == Tool::HorizontalTypeMask || t == Tool::VerticalTypeMask; }

@@ -73,4 +73,12 @@ struct Misspelling {
 // Les mots mal écrits d'un texte, chacun vérifié dans la langue de son premier caractère
 QList<Misspelling> misspellings(const img::TextContent& t, const QSet<QString>& user, int maxSuggestions);
 
+// Lors de la saisie, ignorer aussi les sigles, les liens et les adresses de courrier électronique.
+struct Review {
+    QList<Misspelling> errors;
+    QStringList unchecked; // langues sans dictionnaire, dans leur ordre d'apparition
+};
+Review asYouType(const img::TextContent& t, const QSet<QString>& user);
+QString dictionaryKey(const QString& word);
+
 } // namespace spell

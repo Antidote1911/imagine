@@ -7,6 +7,7 @@
 #include "core/layersvg.h"
 #include "core/mask.h"
 #include "core/path.h"
+#include "core/warp.h"
 
 #include <QFont>
 #include <QPainterPath>
@@ -83,6 +84,7 @@ struct TextLayoutInfo {
 // Fin du caractère de l'utilisateur (emoji composé, lettre et ses accents) qui commence en i ; début de celui qui finit en i
 int nextCharacter(const QString& s, int i);
 int previousCharacter(const QString& s, int i);
+std::optional<img::Warp> textWarp(const img::TextContent& t, const TextLayoutInfo& info);
 std::unique_ptr<TextLayoutInfo> layoutText(const img::TextContent& t);
 // Les lignes affichées du texte et le début de leur ligne de base dans le document (Copier le SVG)
 std::vector<img::SvgTextLine> textLines(const img::TextContent& t);

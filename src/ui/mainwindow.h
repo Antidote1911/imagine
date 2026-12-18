@@ -191,7 +191,7 @@ public:
     };
     std::vector<ContextItem> layerContextItems(int layer, int part); // part : LayersPanel::MenuPart
     std::vector<ContextItem> canvasContextItems(QPointF docPos);
-    std::vector<ContextItem> textContextItems(CanvasWidget* canvas);                 // pendant la saisie d'un texte
+    std::vector<ContextItem> textContextItems(CanvasWidget* canvas, QPointF docPos); // pendant la saisie d'un texte
     std::vector<ContextItem> textLayerContextItems(CanvasWidget* canvas, int layer); // outils Texte, sur un texte validé
     void textStyleItems(std::vector<ContextItem>& v, CanvasWidget* canvas, bool stylesFirst);
     std::vector<ContextItem> tabContextItems();

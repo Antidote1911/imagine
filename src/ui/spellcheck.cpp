@@ -220,16 +220,33 @@ const Dictionary& Dictionary::of(Language language)
     return english;
 }
 
-bool Dictionary::check(const QString& word, const QSet<QString>& user) const
+namespace {
+
+QString stem(const QString& word)
 {
     QString w = normalize(word);
     if ((w.endsWith(QLatin1String("'s")) || w.endsWith(QLatin1String("'S"))) && w.size() > 2) w.chop(2);
     while (w.startsWith(QLatin1Char('\''))) w.remove(0, 1);
     while (w.endsWith(QLatin1Char('\''))) w.chop(1);
-    const QList<uint> u = w.toUcs4();
-    if (w.isEmpty() || std::any_of(u.begin(), u.end(), [](uint c) { return QChar::isNumber(c); }) ||
-        std::none_of(u.begin(), u.end(), [](uint c) { return QChar::isLetter(c); }))
-        return true;
+    return w;
+}
+
+bool exempt(const QString& w)
+{
+    const auto u = w.toUcs4();
+    return w.isEmpty() || std::any_of(u.begin(), u.end(), [](uint c) { return QChar::isNumber(c); }) ||
+           std::none_of(u.begin(), u.end(), [](uint c) { return QChar::isLetter(c); });
+}
+
+} // namespace
+
+QString dictionaryKey(const QString& word) { return stem(word).toLower(); }
+
+bool Dictionary::check(const QString& word, const QSet<QString>& user) const
+{
+    const QString w = stem(word);
+    if (exempt(w)) return true;
+    const auto u = w.toUcs4();
     const QString lower = w.toLower();
     if (user.contains(lower)) return true;
     const auto it = byLower_.constFind(lower);
@@ -342,20 +359,113 @@ QList<QPair<int, int>> words(const QString& text)
     return out;
 }
 
-QList<Misspelling> misspellings(const img::TextContent& t, const QSet<QString>& user, int maxSuggestions)
+namespace {
+
+using Ranges = QList<QPair<int, int>>;
+
+// Dans « (https://exemple.org/a_(b)),teh », seule l'adresse échappe à la vérification.
+void linksIn(QStringView token, int offset, Ranges& links)
+{
+    const QStringView open = u"([<\"'“‘", close = u")]>\"'”’";
+    while (!token.isEmpty()) {
+        int opener = -1;
+        while (!token.isEmpty() && open.contains(token.front())) {
+            opener = static_cast<int>(open.indexOf(token.front()));
+            token = token.sliced(1);
+            ++offset;
+        }
+        const auto scheme = token.indexOf(u"://");
+        const auto validScheme = [](QChar c) {
+            return (c.unicode() < 128 && c.isLetterOrNumber()) || QStringView(u"+-.").contains(c);
+        };
+        if (!token.startsWith(u"www.", Qt::CaseInsensitive) && !token.startsWith(u"mailto:", Qt::CaseInsensitive) &&
+            !(scheme > 0 && scheme + 3 < token.size() && std::all_of(token.begin(), token.begin() + scheme, validScheme))) break;
+        int end = 0, depth = 0;
+        for (; end < token.size(); ++end) {
+            if (opener < 0) continue;
+            if (token[end] == close[opener]) {
+                if (!depth) break;
+                --depth;
+            } else if (token[end] == open[opener]) ++depth;
+        }
+        links.append({offset, offset + end});
+        while (end < token.size() && !token[end].isLetterOrNumber() && !open.contains(token[end])) ++end;
+        token = token.sliced(end);
+        offset += end;
+    }
+    // Une virgule peut séparer deux adresses électroniques dans un même groupe de caractères.
+    for (int i = 1; i < token.size(); ++i) {
+        if (token[i] != u'@') continue;
+        int a = i, b = i + 1;
+        while (a > 0 && (token[a - 1].isLetterOrNumber() || QStringView(u".!#$%&'*+-/=?^_`{|}~").contains(token[a - 1]))) --a;
+        while (b < token.size() && (token[b].isLetterOrNumber() || token[b] == u'.' || token[b] == u'-')) ++b;
+        while (b > i + 1 && (token[b - 1] == u'.' || token[b - 1] == u'-')) --b;
+        const auto domain = token.sliced(i + 1, b - i - 1);
+        const auto dot = domain.indexOf(u'.');
+        if (a == i || dot < 1 || dot + 1 >= domain.size()) continue;
+        if (!links.isEmpty() && links.last().second > offset + a) links.last().second = offset + b;
+        else links.append({offset + a, offset + b});
+    }
+}
+
+Ranges linkRanges(QStringView text)
+{
+    Ranges links;
+    for (int i = 0; i < text.size();) {
+        if (text[i].isSpace()) {
+            ++i;
+            continue;
+        }
+        const int from = i;
+        while (i < text.size() && !text[i].isSpace()) ++i;
+        linksIn(text.sliced(from, i - from), from, links);
+    }
+    return links;
+}
+
+Review review(const img::TextContent& t, const QSet<QString>& user, int maxSuggestions, bool typing)
 {
     const QString text = QString::fromStdString(t.text);
-    QList<Misspelling> out;
+    const auto runs = t.charRuns();
+    const auto links = typing ? linkRanges(text) : Ranges();
+    qsizetype link = 0;
+    size_t byte = 0, run = 0;
+    int previous = 0;
+    Review out;
     for (const auto& [a, b] : words(text)) {
-        const size_t byte = static_cast<size_t>(QStringView(text).left(a).toUtf8().size());
-        const std::optional<Language> language = languageOf(t.styleAt(byte).language);
-        if (!language) continue;
+        while (link < links.size() && links[link].second < b) ++link;
+        if (link < links.size() && links[link].first <= a) continue;
         const QString word = text.mid(a, b - a);
+        if (typing && allCapsLetters(word) && letterCount(word) >= 2) continue;
+        // Les positions de Qt sont en UTF-16 et les styles en octets UTF-8. Ne parcourir chaque plage qu'une fois.
+        byte += static_cast<size_t>(QStringView(text).sliced(previous, a - previous).toUtf8().size());
+        previous = a;
+        while (run + 1 < runs.size() && runs[run + 1].start <= byte) ++run;
+        const auto& tag = runs[run].style.language;
+        const auto language = languageOf(tag);
+        if (!language) {
+            if (typing && !tag.empty() && !exempt(stem(word))) {
+                const QString name = QString::fromStdString(tag).trimmed();
+                if (!name.isEmpty() && !out.unchecked.contains(name)) out.unchecked.append(name);
+            }
+            continue;
+        }
         const Dictionary& d = Dictionary::of(*language);
-        if (d.check(word, user)) continue;
-        out.append({a, b, word, *language, d.suggest(word, maxSuggestions)});
+        if (!d.check(word, user)) out.errors.append({a, b, word, *language, d.suggest(word, maxSuggestions)});
     }
     return out;
+}
+
+} // namespace
+
+QList<Misspelling> misspellings(const img::TextContent& t, const QSet<QString>& user, int maxSuggestions)
+{
+    return review(t, user, maxSuggestions, false).errors;
+}
+
+Review asYouType(const img::TextContent& t, const QSet<QString>& user)
+{
+    return review(t, user, 0, true);
 }
 
 } // namespace spell
