@@ -341,7 +341,7 @@ void CanvasWidget::paintTileBounds(QPainter& p)
     ring.addRect(QRectF(a + QPointF(px, px), c));
     p.save();
     p.setRenderHint(QPainter::Antialiasing, false);
-    p.fillPath(ring, QColor(64, 160, 255));
+    p.fillPath(ring, QColor(85, 142, 240)); // bleu clair de Photoshop (PhotoCraft #18315)
     p.restore();
 }
 

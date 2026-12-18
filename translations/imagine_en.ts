@@ -8855,6 +8855,10 @@ or drop a file in the window.</translation>
         <translation>Could not define the custom shape because the path is empty.</translation>
     </message>
     <message>
+        <source>Le mode Masque demande des couches, et les documents Bitmap n&apos;en ont pas.</source>
+        <translation>Quick Mask requires channels, and Bitmap documents have none.</translation>
+    </message>
+    <message>
         <source>Gérer les polices manquantes</source>
         <translation>Manage Missing Fonts</translation>
     </message>
@@ -9431,6 +9435,14 @@ or drop a file in the window.</translation>
     <message>
         <source>Activer le masque</source>
         <translation>Enable Mask</translation>
+    </message>
+    <message>
+        <source>Luminosité/Contraste n&apos;est pas disponible en mode Bitmap.</source>
+        <translation>Brightness/Contrast is not available in Bitmap mode.</translation>
+    </message>
+    <message>
+        <source>Luminosité/Contraste n&apos;est pas disponible en mode Couleurs indexées.</source>
+        <translation>Brightness/Contrast is not available in Indexed Color mode.</translation>
     </message>
     <message>
         <source>%1 @ %2 % (%3/%4)%5</source>
@@ -10139,6 +10151,34 @@ Keyboard shortcuts, menus and the toolbar are optional.</translation>
         <translation>Flatten</translation>
     </message>
     <message>
+        <source>Bitmap</source>
+        <translation>Bitmap</translation>
+    </message>
+    <message>
+        <source>Niveaux de gris</source>
+        <translation>Grayscale</translation>
+    </message>
+    <message>
+        <source>Bichromie</source>
+        <translation>Duotone</translation>
+    </message>
+    <message>
+        <source>Couleurs indexées</source>
+        <translation>Indexed Color</translation>
+    </message>
+    <message>
+        <source>Couleurs RVB</source>
+        <translation>RGB Color</translation>
+    </message>
+    <message>
+        <source>Couleurs CMJN</source>
+        <translation>CMYK Color</translation>
+    </message>
+    <message>
+        <source>Couleurs Lab</source>
+        <translation>Lab Color</translation>
+    </message>
+    <message>
         <source>Le changement de mode peut changer l&apos;aspect des calques. Aplatir l&apos;image avant de changer de mode ?</source>
         <translation>Changing modes can affect the appearance of layers. Flatten image before mode change?</translation>
     </message>
@@ -10159,16 +10199,12 @@ Keyboard shortcuts, menus and the toolbar are optional.</translation>
         <translation>Background</translation>
     </message>
     <message>
-        <source>Changement de mode</source>
-        <translation>Mode Change</translation>
+        <source>%1 bits/couche</source>
+        <translation>%1 Bits/Channel</translation>
     </message>
     <message>
         <source>Calque 1</source>
         <translation>Layer 1</translation>
-    </message>
-    <message>
-        <source>Nombre de bits par couche</source>
-        <translation>Bit Depth</translation>
     </message>
     <message>
         <source>Cyan</source>
@@ -24365,6 +24401,10 @@ Do you want to continue?</translation>
     <message>
         <source>Aucune sélection, ligne de règle ni repère de comptage à mesurer.</source>
         <translation>There is no selection, ruler line or count marker to measure.</translation>
+    </message>
+    <message>
+        <source>Règle %1</source>
+        <translation>Ruler %1</translation>
     </message>
     <message>
         <source>Comptage %1</source>

@@ -3155,6 +3155,8 @@ bool CanvasWidget::scrollInside(QPointF step)
 
 void CanvasWidget::pointerRelease()
 {
+    // Le calque déplacé n'est écarté du magnétisme que pendant son geste : un repère tiré ensuite s'aimante aussi à lui (PhotoCraft #25450)
+    const auto endSnapSkip = qScopeGuard([this] { snapSkipLayer_ = -1; });
     if (drag_ == Drag::EditBox) {
         drag_ = Drag::None;
         if (editBox_ && *editBox_ != editFrom_ && editBoxChanged_) editBoxChanged_(*editBox_);

@@ -42,6 +42,22 @@ std::optional<bool> MainWindow::askLosesAdjustment()
     return std::nullopt;
 }
 
+// État d'historique nommé comme la ligne d'Image › Mode (PhotoCraft #15245)
+static QString modeStepLabel(ColorMode mode)
+{
+    switch (mode) {
+    case ColorMode::Bitmap: return MainWindow::tr("Bitmap");
+    case ColorMode::Grayscale: return MainWindow::tr("Niveaux de gris");
+    case ColorMode::Duotone: return MainWindow::tr("Bichromie");
+    case ColorMode::Indexed: return MainWindow::tr("Couleurs indexées");
+    case ColorMode::Rgb: return MainWindow::tr("Couleurs RVB");
+    case ColorMode::Cmyk: return MainWindow::tr("Couleurs CMJN");
+    case ColorMode::Lab: return MainWindow::tr("Couleurs Lab");
+    case ColorMode::Multichannel: return MainWindow::tr("Multicouche");
+    }
+    return {};
+}
+
 void MainWindow::changeMode(ColorMode mode, bool ask)
 {
     Session* s = idleSession();
@@ -80,7 +96,7 @@ void MainWindow::changeMode(ColorMode mode, bool ask)
     }
     const WaitCursor wait;
     img::Document doc = s->doc();
-    if (img::convertMode(doc, mode, flatten, tr("Arrière-plan").toStdString())) s->replaceColors(std::move(doc), tr("Changement de mode"));
+    if (img::convertMode(doc, mode, flatten, tr("Arrière-plan").toStdString())) s->replaceColors(std::move(doc), modeStepLabel(mode));
 }
 
 void MainWindow::changeDepth(SampleType depth)
@@ -95,7 +111,7 @@ void MainWindow::changeDepth(SampleType depth)
     }
     const WaitCursor wait;
     img::Document doc = s->doc();
-    if (img::convertDepth(doc, depth, flatten, tr("Arrière-plan").toStdString(), tr("Calque 1").toStdString())) s->replaceColors(std::move(doc), tr("Nombre de bits par couche"));
+    if (img::convertDepth(doc, depth, flatten, tr("Arrière-plan").toStdString(), tr("Calque 1").toStdString())) s->replaceColors(std::move(doc), tr("%1 bits/couche").arg(depth == SampleType::U8 ? 8 : depth == SampleType::U16 ? 16 : 32));
 }
 
 void MainWindow::addColorHandlers(QHash<QString, Handler>& h)

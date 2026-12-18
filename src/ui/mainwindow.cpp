@@ -2624,7 +2624,21 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
         {QStringLiteral("layer.hideLayers"), {onSession(&Session::toggleSelectedLayersVisible)}},
         {QStringLiteral("layer.linkLayers"), {onSession(&Session::toggleLinkLayers)}},
         {QStringLiteral("layer.selectLinkedLayers"), {onSession(&Session::selectLinkedLayers)}},
-        {QStringLiteral("select.editInQuickMaskMode"), {onSession(&Session::toggleQuickMask)}},
+        {QStringLiteral("select.editInQuickMaskMode"), {[this] {
+             CanvasWidget* c = currentCanvas();
+             if (!c || c->isStroking()) return;
+             Session* s = c->session();
+             // Un document Bitmap n'a pas de couches : on n'y entre pas, l'alerte le dit ; en sortir reste permis (PhotoCraft #25432)
+             if (!s->inQuickMask() && s->doc().color.format.mode == img::ColorMode::Bitmap) {
+                 QMessageBox box(QMessageBox::Warning, tr("Imagine"), tr("Le mode Masque demande des couches, et les documents Bitmap n'en ont pas."), QMessageBox::Ok, this);
+                 box.setObjectName(QStringLiteral("quickMaskBitmap"));
+                 box.exec();
+                 commands_[QStringLiteral("select.editInQuickMaskMode")]->setChecked(false); // l'action cochable s'était cochée
+                 toolBox_->quickMaskButton()->setChecked(false);
+                 return;
+             }
+             s->toggleQuickMask();
+         }}},
         {QStringLiteral("view.zoomIn"), {onCanvas([this](CanvasWidget* c) {
              c->zoomStep(true);
              if (tools_.zoomResizesWindows) fitWindowToZoom(c);
@@ -9328,11 +9342,25 @@ QWidget* MainWindow::adjustmentsPanel()
     return w;
 }
 
+// Pourquoi un calque de réglage n'est pas permis dans ce mode, vide s'il l'est (PhotoCraft #25580)
+static QString adjustmentLayerRefusal(img::ColorMode mode, img::Adjustment::Kind kind)
+{
+    if (kind != img::Adjustment::Kind::BrightnessContrast) return {};
+    if (mode == img::ColorMode::Bitmap) return MainWindow::tr("Luminosité/Contraste n'est pas disponible en mode Bitmap.");
+    if (mode == img::ColorMode::Indexed) return MainWindow::tr("Luminosité/Contraste n'est pas disponible en mode Couleurs indexées.");
+    return {};
+}
+
 void MainWindow::newAdjustmentLayer(img::Adjustment::Kind kind, bool ask)
 {
     Session* s = idleSession();
     const AdjustmentLayerKind* k = adjustmentLayerKind(kind);
     if (!s || !k) return;
+    // Luminosité/Contraste : refusé en Bitmap et en Couleurs indexées, rien ne change (PhotoCraft #25580)
+    if (const QString why = adjustmentLayerRefusal(s->doc().color.format.mode, kind); !why.isEmpty()) {
+        statusBar()->showMessage(why, 4000);
+        return;
+    }
     // Nom de Photoshop : le réglage suivi du premier numéro libre (« Niveaux 1 »)
     const QString base = tr(k->name);
     QString name = nextLayerName(s->doc(), base);
@@ -9559,7 +9587,12 @@ QMenu* MainWindow::adjustmentLayerMenu()
     for (const AdjustmentLayerKind& k : kAdjustmentLayers) {
         if (i == breaks[0] || i == breaks[1]) menu->addSeparator();
         const img::Adjustment::Kind kind = k.kind;
-        menu->addAction(tr(k.name) + QStringLiteral("…"), this, [this, kind] { newAdjustmentLayer(kind, false); });
+        QAction* a = menu->addAction(tr(k.name) + QStringLiteral("…"), this, [this, kind] { newAdjustmentLayer(kind, false); });
+        // Grisé dans les modes qui refusent ce calque (PhotoCraft #25580)
+        connect(menu, &QMenu::aboutToShow, a, [this, a, kind] {
+            const Session* s = currentSession();
+            a->setEnabled(!s || adjustmentLayerRefusal(s->doc().color.format.mode, kind).isEmpty());
+        });
         ++i;
     }
     return menu;
@@ -10099,6 +10132,12 @@ void MainWindow::updateActions()
         commands_[QStringLiteral("image.adjustments.hdrToning")]->setEnabled(s && !s->doc().hasSelection());
         refuse("image.adjustments.hdrToning", {Cmyk, Lab, Indexed});
         refuse("image.adjustments.exposure", {Cmyk, Lab, Indexed, Multichannel}); // PhotoCraft #14630
+        // Calque de réglage Luminosité/Contraste : ni en Bitmap ni en Couleurs indexées (PhotoCraft #25580)
+        commands_[QStringLiteral("layer.newAdjustmentLayer.brightnessContrast")]->setEnabled(s != nullptr);
+        refuse("layer.newAdjustmentLayer.brightnessContrast", {Bitmap, Indexed});
+        for (QToolButton* b : adjustmentButtons_)
+            if (b->objectName() == QStringLiteral("adjust-%1").arg(static_cast<int>(img::Adjustment::Kind::BrightnessContrast)))
+                b->setEnabled(!s || adjustmentLayerRefusal(f.mode, img::Adjustment::Kind::BrightnessContrast).isEmpty());
         // Enregistrer pour le web : ni Multicouche ni 32 bits (PhotoCraft)
         refuse("file.export.saveForWebLegacy", {Multichannel});
         if (f.sample == img::SampleType::F32) commands_[QStringLiteral("file.export.saveForWebLegacy")]->setEnabled(false);

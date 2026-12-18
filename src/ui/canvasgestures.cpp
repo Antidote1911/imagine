@@ -85,7 +85,10 @@ void CanvasWidget::paintBrushResize(QPainter& p)
     const double r = std::max(1.0, b.size * zoom_ / 2);
     p.save();
     p.setRenderHint(QPainter::Antialiasing);
-    const QColor tint(255, 0, 0, 110);
+    // Alpha de la teinte selon l'opacité de la forme, comme Photoshop : pâle à 5 %, pleine à 100 % (PhotoCraft #23954,
+    // #14058). Le Remplacement de couleur, réglé par sa tolérance, garde la teinte pleine
+    const int alpha = tools_->tool == Tool::ColorReplacement ? 255 : static_cast<int>(std::lround(255 * std::clamp(b.opacity, 0.0f, 1.0f)));
+    const QColor tint(255, 0, 0, alpha);
     if (resizeLevel_ == ResizeLevel::None || b.tip) {
         p.setBrush(Qt::NoBrush);
     } else {

@@ -9582,7 +9582,7 @@ private slots:
         // Afficher › Aucun et Tout le masquent et le montrent (PhotoCraft)
         QAction* tiles = w.command(QStringLiteral("view.show.patternPreviewTileBounds"));
         QVERIFY(tiles->isEnabled() && tiles->isChecked());
-        const QColor tileBlue(64, 160, 255);
+        const QColor tileBlue(85, 142, 240); // bleu clair de Photoshop (PhotoCraft #18315)
         QCOMPARE(colourAt({0, 30}), tileBlue);
         QVERIFY(colourAt({50, 30}) != tileBlue);
         tiles->trigger();
@@ -10093,6 +10093,19 @@ private slots:
         QVERIFY(s->doc().color.table && s->doc().color.table->colors.size() <= 8);
         QCOMPARE(s->history().count(), steps + 1);
         {
+            // Calque Luminosité/Contraste refusé en Couleurs indexées : commande et bouton grisés, rien ne change ; les autres
+            // calques de réglage restent (PhotoCraft #25580)
+            QVERIFY(!w.command(QStringLiteral("layer.newAdjustmentLayer.brightnessContrast"))->isEnabled());
+            QVERIFY(w.command(QStringLiteral("layer.newAdjustmentLayer.levels"))->isEnabled());
+            auto* button = w.panel(QStringLiteral("adjustments"))->findChild<QToolButton*>(QStringLiteral("adjust-%1").arg(static_cast<int>(img::Adjustment::Kind::BrightnessContrast)));
+            QVERIFY(button && !button->isEnabled());
+            const int layers = s->doc().layerCount();
+            QMetaObject::invokeMethod(&w, [&] { w.command(QStringLiteral("layer.newAdjustmentLayer.brightnessContrast"))->activate(QAction::Trigger); });
+            QApplication::processEvents();
+            QCOMPARE(s->doc().layerCount(), layers);
+            QCOMPARE(s->history().count(), steps + 1);
+        }
+        {
             // Gomme sur l'arrière-plan indexé (PhotoCraft #17683) : sous 50 % d'opacité, rien ; à 50 % et plus, un disque
             // net de l'entrée la plus proche de l'arrière-plan, même avec une forme floue
             w.setTool(Tool::Eraser);
@@ -10133,6 +10146,11 @@ private slots:
         QSettings().setValue(QStringLiteral("color/skipDiscard"), true);
         w.command(QStringLiteral("image.mode.grayscale"))->trigger();
         QCOMPARE(s->doc().color.format.mode, img::ColorMode::Grayscale);
+        // État nommé comme la ligne du menu (PhotoCraft #15245)
+        QCOMPARE(s->history().label(s->history().index()), QStringLiteral("Niveaux de gris"));
+        w.command(QStringLiteral("image.mode.bits16"))->trigger();
+        QCOMPARE(s->history().label(s->history().index()), QStringLiteral("16 bits/couche"));
+        s->undo();
         // Bichromie : le document se montre à travers ses encres, ses pixels restent en gris
         run(QStringLiteral("image.mode.duotone"), [](QDialog* d) { d->findChild<QComboBox*>(QStringLiteral("type"))->setCurrentIndex(1); });
         QCOMPARE(s->doc().color.format.mode, img::ColorMode::Duotone);
@@ -10140,6 +10158,23 @@ private slots:
         w.command(QStringLiteral("image.mode.grayscale"))->trigger();
         run(QStringLiteral("image.mode.bitmap"), {});
         QCOMPARE(s->doc().color.format.mode, img::ColorMode::Bitmap);
+        QVERIFY(!w.command(QStringLiteral("layer.newAdjustmentLayer.brightnessContrast"))->isEnabled()); // PhotoCraft #25580
+        {
+            // Mode Masque refusé en Bitmap : l'alerte, pas de couche, rien de coché (PhotoCraft #25432)
+            const size_t channels = s->doc().channels.size();
+            const int before = s->history().count();
+            bool alerted = false;
+            QTimer::singleShot(0, [&] {
+                if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget()); box && box->objectName() == QStringLiteral("quickMaskBitmap")) {
+                    alerted = true;
+                    box->accept();
+                }
+            });
+            w.command(QStringLiteral("select.editInQuickMaskMode"))->trigger();
+            QVERIFY(alerted);
+            QVERIFY(!s->inQuickMask() && s->doc().channels.size() == channels && s->history().count() == before);
+            QVERIFY(!w.command(QStringLiteral("select.editInQuickMaskMode"))->isChecked());
+        }
         QVERIFY(!w.command(QStringLiteral("edit.convertToProfile"))->isEnabled());
         for (int x = 0; x < 60; x += 7) {
             const img::Rgba8 c = s->doc().layer(0).pixels.pixel(x, 11);
@@ -13907,6 +13942,24 @@ private slots:
         drag(at(before, 70), at(before + 20, 70));
         QCOMPARE(d.guides[1].position, before);
         w.command(QStringLiteral("view.lockGuides"))->trigger();
+        // Après un déplacement, le calque déplacé redevient une cible du magnétisme (un repère tiré s'aimante à lui,
+        // PhotoCraft #25450)
+        {
+            const std::vector<img::Guide> keep = d.guides;
+            d.guides.clear();
+            w.command(QStringLiteral("select.deselect"))->trigger();
+            s->addLayer();
+            d.activeLayer()->pixels.fillRect({130, 20, 20, 20}, {255, 0, 0, 255});
+            drag(at(140, 30), at(150, 30));
+            QCOMPARE(img::contentBounds(*d.activeLayer()).x, 140);
+            const double nearEdge = 160 - 2 / canvas->zoom();
+            QCOMPARE(canvas->snapPoint({nearEdge, 5}).x(), 160.0);
+            s->undo();
+            s->undo();
+            s->undo();
+            QVERIFY(d.hasSelection());
+            d.guides = keep;
+        }
         // Grille : affichée, et le magnétisme s'y aimante (pas de 2 cm à 72 ppi ÷ 4 subdivisions ≈ 14,2 px, PhotoCraft fd2395f654)
         w.command(QStringLiteral("view.show.grid"))->trigger();
         QVERIFY(canvas->extras().grid);
@@ -19637,6 +19690,16 @@ private slots:
             QVERIFY(info && !info->parentWidget()->isHidden());
             QCOMPARE(info->text(), QLocale().toString(std::atan2(10.0, 160.0) * 180 / M_PI, 'f', 1) + QStringLiteral("°"));
             QCOMPARE(w.findChild<QLabel*>(QStringLiteral("infoLength"))->text(), QLocale().toString(std::hypot(160.0, 10.0), 'f', 2));
+            // Un angle à peine négatif, arrondi à zéro : « 0,0° », pas « -0,0° » (PhotoCraft #24077)
+            {
+                const img::Document::RulerLine keep = *s->doc().ruler;
+                s->doc().ruler->y2 = s->doc().ruler->y1 + 0.1;
+                s->doc().ruler->x2 = s->doc().ruler->x1 + 200;
+                QTest::mouseMove(canvas, at(101, 80));
+                QCOMPARE(info->text(), QLocale().toString(0.0, 'f', 1) + QStringLiteral("°"));
+                *s->doc().ruler = keep;
+                QTest::mouseMove(canvas, at(100, 80));
+            }
             w.setTool(Tool::Brush);
             QVERIFY(info->parentWidget()->isHidden());
             w.setTool(Tool::Ruler);
