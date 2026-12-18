@@ -88,7 +88,7 @@ CharacterPanel::CharacterPanel(ToolState* tools, QWidget* parent) : QWidget(pare
     auto* fontRow = new QHBoxLayout;
     family_ = new QFontComboBox;
     family_->setToolTip(tr("Définir la famille de polices"));
-    TypeFields::cancelFamilyOnEscape(family_, [this] { refresh(); });
+    TypeFields::watchFamily(family_, [this] { refresh(); }, [this](const QString& family) { emit familyHovered(family); });
     style_ = new QComboBox;
     style_->setToolTip(tr("Définir le style de police"));
     fontRow->addWidget(family_, 3);

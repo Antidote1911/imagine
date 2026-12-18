@@ -81,6 +81,7 @@ public:
     void showCount(const img::Document* doc); // outil Comptage : groupes et nombre du document actif
 
 signals:
+    void familyHovered(const QString& family);
     void brushSettingsToggled(); // bouton du panneau Paramètres de forme
     void removeAnswered(bool apply); // outil Retirer : ✓ ou ⊘ pour les traits en attente
     void contentMoveAnswered(bool apply); // Déplacement basé sur le contenu : ✓ ou ⊘ pour la boîte de Transformer en cas de dépôt

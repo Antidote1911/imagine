@@ -1516,7 +1516,7 @@ QWidget* OptionsBar::typePage(Tool tool)
     page.family->setObjectName(QStringLiteral("textFamily"));
     page.family->setToolTip(tr("Définir la famille de polices"));
     page.family->setMaximumWidth(190);
-    TypeFields::cancelFamilyOnEscape(page.family, [this] { refresh(); });
+    TypeFields::watchFamily(page.family, [this] { refresh(); }, [this](const QString& family) { emit familyHovered(family); });
     page.family->setItemDelegate(new FontPreviewDelegate(&fontPreview_, page.family));
     page.family->view()->setMinimumWidth(340);
     l->addWidget(page.family);

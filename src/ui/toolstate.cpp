@@ -627,9 +627,8 @@ img::CharPatch ToolState::textChange() const
     return p;
 }
 
-void ToolState::applyTextChange(img::TextContent& t, size_t from, size_t to) const
+static void applyCharChange(img::TextContent& t, size_t from, size_t to, img::CharPatch p)
 {
-    img::CharPatch p = textChange();
     p.fields &= ~img::CharPatch::Sheet;
     const QStringList styles = p.fields & img::CharPatch::Family ? QFontDatabase::styles(QString::fromStdString(p.value.family)) : QStringList();
     if (!p.empty())
@@ -637,6 +636,22 @@ void ToolState::applyTextChange(img::TextContent& t, size_t from, size_t to) con
             p.apply(c, s);
             if (!styles.isEmpty()) c.style = styleIn(styles, c.style); // chaque plage garde son style s'il existe
         });
+}
+
+void ToolState::previewTextFamily(img::TextContent& t, size_t from, size_t to, const QString& family) const
+{
+    img::CharStyle chosen = textShown;
+    chosen.family = family.toStdString();
+    chosen.style = styleIn(QFontDatabase::styles(family), chosen.style);
+    img::CharPatch patch = img::CharPatch::between(textShown, chosen);
+    patch.fields |= img::CharPatch::Family;
+    patch.value = chosen;
+    applyCharChange(t, from, to, patch);
+}
+
+void ToolState::applyTextChange(img::TextContent& t, size_t from, size_t to) const
+{
+    applyCharChange(t, from, to, textChange());
     t.takeParagraphChange(textShown, text);
 }
 

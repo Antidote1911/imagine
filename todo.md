@@ -2466,8 +2466,9 @@ de pixels et Aperçu de la forme gardés sans ligne de menu). Reste à porter, p
       de ligne, ils guident le clic et la zone de composition vide est ignorée. Sinon, les espaces entre lettres restent actifs.
 - [x] Texte › OpenType selon la langue (#18314). Les commandes suivent les fonctions GSUB et GPOS de chaque plage
       sélectionnée et de chaque calque visé, y compris les combinaisons de chiffres et les jeux stylistiques.
-- [ ] Texte : orthographe pendant la saisie (#24352) ; aperçu de police au survol (#23441) ;
-      listes à puces et numérotées (#17396) ; largeurs fractionnelles (#5608).
+- [x] Aperçu de police au survol (#23441) dans la barre des tâches contextuelle, la barre d'options et le panneau
+      Caractère. L'aperçu suit la sélection ou le calque actif, disparaît en quittant la liste et ne crée aucun état d'historique.
+- [ ] Texte : orthographe pendant la saisie (#24352) ; listes à puces et numérotées (#17396) ; largeurs fractionnelles (#5608).
 - [ ] Interface : bouton Mode masque, bulle et double-clic (#14012) ; Format des
       pixels (#25194) ; barre d'outils sur plusieurs colonnes (#13426) ; Ctrl + clic sur un menu (#14333) ; catégories des
       raccourcis (#14315) ; Enregistrer pendant une transformation (#22850) ; bouton Notes (#25133) ; « Click image to choose new

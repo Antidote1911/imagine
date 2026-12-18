@@ -7,6 +7,8 @@
 #include <QLineEdit>
 #include <QLocale>
 #include <QMessageBox>
+#include <QMouseEvent>
+#include <QScrollBar>
 
 #include <algorithm>
 #include <cmath>
@@ -55,18 +57,26 @@ void SizeEntry::warn(QWidget* parent) const
 namespace {
 
 // La liste ouverte reçoit elle-même les touches. Échap doit aussi rendre le clavier à la vue dans ce cas.
-class FamilyEscape final : public QObject {
+class FamilyPicker final : public QObject {
 public:
-    FamilyEscape(QFontComboBox* box, std::function<void()> restore) : QObject(box), box_(box), restore_(std::move(restore))
+    FamilyPicker(QFontComboBox* box, std::function<void()> restore, std::function<void(const QString&)> preview)
+        : QObject(box), box_(box), view_(box->view()), restore_(std::move(restore)), preview_(std::move(preview))
     {
         box->installEventFilter(this);
         box->lineEdit()->installEventFilter(this);
-        box->view()->installEventFilter(this);
-        box->view()->window()->installEventFilter(this);
+        view_->installEventFilter(this);
+        view_->window()->installEventFilter(this);
+        view_->viewport()->installEventFilter(this);
+        view_->setMouseTracking(true);
+        connect(view_->verticalScrollBar(), &QScrollBar::valueChanged, this, [this] {
+            if (!hovered_.isEmpty()) follow(view_->viewport()->mapFromGlobal(QCursor::pos()));
+        });
     }
 
-    bool eventFilter(QObject*, QEvent* e) override
+    bool eventFilter(QObject* object, QEvent* e) override
     {
+        if (e->type() == QEvent::Hide || (e->type() == QEvent::Leave && object == view_->viewport())) show({});
+        if (e->type() == QEvent::MouseMove && object == view_->viewport()) follow(static_cast<QMouseEvent*>(e)->position().toPoint());
         if (e->type() != QEvent::ShortcutOverride && e->type() != QEvent::KeyPress) return false;
         const auto* key = static_cast<QKeyEvent*>(e);
         // La touche Tab parcourt les champs de la barre au lieu de masquer les panneaux.
@@ -85,15 +95,31 @@ public:
     }
 
 private:
+    void follow(QPoint point)
+    {
+        const QModelIndex index = view_->indexAt(point);
+        show(index.isValid() && index.flags().testFlag(Qt::ItemIsEnabled) ? index.data().toString() : QString());
+    }
+
+    void show(const QString& family)
+    {
+        if (hovered_ == family) return;
+        hovered_ = family;
+        preview_(family);
+    }
+
     QFontComboBox* box_;
+    QAbstractItemView* view_;
     std::function<void()> restore_;
+    std::function<void(const QString&)> preview_;
+    QString hovered_;
 };
 
 } // namespace
 
-void cancelFamilyOnEscape(QFontComboBox* box, std::function<void()> restore)
+void watchFamily(QFontComboBox* box, std::function<void()> restore, std::function<void(const QString&)> preview)
 {
-    new FamilyEscape(box, std::move(restore));
+    new FamilyPicker(box, std::move(restore), std::move(preview));
 }
 
 } // namespace TypeFields

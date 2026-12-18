@@ -169,6 +169,7 @@ public:
     void cancelText();  // Échap, bouton d'annulation
     // Les réglages choisis dans la barre ou un panneau : aux caractères sélectionnés du texte en cours, sinon aux calques de texte choisis
     void applyTextOptions(const QString& label = {});
+    void previewTextFamily(const QString& family); // famille vide : rétablir les pixels du document
     void showTextOptions(); // met dans ToolState les réglages du point d'insertion, de la sélection, du calque ou de l'outil
     bool textTarget() const; // un texte reçoit les réglages : saisie en cours, ou calque de texte actif
     float newTextSize() const; // corps d'un nouveau texte : celui choisi dans ce document, sinon d'après le zoom
@@ -553,6 +554,17 @@ private:
     std::optional<float> textSize_; // corps choisi dans ce document
     std::optional<TextEdit> text_;
     std::shared_ptr<TextLayoutInfo> textLayout_;
+    // Aperçu de police : la vue seule voit cette copie du document, dont les tuiles non modifiées restent partagées.
+    struct FamilyPreview {
+        QString requested;
+        uint64_t revision = 0;
+        bool rendering = false;
+        std::unique_ptr<img::Document> shown;
+        std::shared_ptr<TextLayoutInfo> layout;
+        QRect damage;
+    } familyPreview_;
+    void renderFamilyPreview();
+    void clearFamilyPreview();
     QTimer caretTimer_;
     bool caretOn_ = true;
     QPointF textStart_, textEnd_; // glisser d'un cadre de texte (document)

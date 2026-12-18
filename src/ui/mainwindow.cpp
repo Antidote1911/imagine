@@ -520,6 +520,7 @@ void MainWindow::createBars()
     ContextTaskBar::sharedPlace() = {QSettings().value(QStringLiteral("taskBar/pinned"), false).toBool(), {}, {}, {}};
     // Outils Texte
     connect(optionsBar_, &OptionsBar::warpTextRequested, this, [this] { commands_[QStringLiteral("type.warpText")]->trigger(); });
+    connect(optionsBar_, &OptionsBar::familyHovered, this, &MainWindow::previewTextFamily);
     connect(optionsBar_, &OptionsBar::textOptionsChanged, this, [this] {
         if (CanvasWidget* c = currentCanvas(); c && c->textTarget()) {
             applyTextOptions();
@@ -1266,6 +1267,7 @@ void MainWindow::createDocks()
     characterPanel_ = new CharacterPanel(&tools_);
     paragraphPanel_ = new ParagraphPanel(&tools_);
     // Au texte en cours de saisie, sinon au calque de texte actif (quel que soit l'outil, comme Photoshop)
+    connect(characterPanel_, &CharacterPanel::familyHovered, this, &MainWindow::previewTextFamily);
     connect(characterPanel_, &CharacterPanel::changed, this, [this] { applyTextOptions(); });
     connect(characterPanel_, &CharacterPanel::orientationRequested, optionsBar_, &OptionsBar::textOrientationRequested);
     connect(paragraphPanel_, &ParagraphPanel::changed, this, [this] { applyTextOptions(); });
@@ -4664,6 +4666,15 @@ void MainWindow::setTextAntialias(img::TextContent::AntiAlias aa)
 {
     tools_.text.antialias = aa;
     applyTextOptions();
+}
+
+void MainWindow::previewTextFamily(const QString& family)
+{
+    // Une liste qui se ferme ne doit pas annuler l'aperçu d'une autre.
+    if (family.isEmpty() && familyOwner_ != sender()) return;
+    familyOwner_ = family.isEmpty() ? nullptr : sender();
+    familyCanvas_ = currentCanvas();
+    if (familyCanvas_) familyCanvas_->previewTextFamily(family);
 }
 
 void MainWindow::applyTextOptions(const QString& label)
@@ -8391,6 +8402,8 @@ void MainWindow::showSelectedNote()
 
 void MainWindow::currentChanged()
 {
+    if (familyCanvas_) familyCanvas_->previewTextFamily({});
+    familyCanvas_ = nullptr;
     settleTransforms(currentCanvas()); // la transformation d'un autre document est validée
     Session* s = currentSession();
     layersPanel_->setSession(s);
@@ -8449,6 +8462,7 @@ ContextTaskBar* MainWindow::buildTaskBar(const QString& kind, CanvasWidget* c)
     ContextTaskBar* bar = nullptr;
     if (kind == QLatin1String("type")) {
         auto* t = new TypeTaskBar(&tools_, c);
+        connect(t, &TypeTaskBar::familyHovered, this, &MainWindow::previewTextFamily);
         connect(t, &TypeTaskBar::warpRequested, this, [this] { commands_[QStringLiteral("type.warpText")]->trigger(); });
         connect(t, &TypeTaskBar::changed, this, [this] {
             optionsBar_->refresh();

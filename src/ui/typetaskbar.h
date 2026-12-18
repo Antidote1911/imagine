@@ -22,6 +22,7 @@ public:
     void refresh(); // reprend les réglages du texte (police, corps, couleur, alignement)
 
 signals:
+    void familyHovered(const QString& family);
     void changed();       // un réglage du texte a changé (ToolState::text)
     void warpRequested(); // Créer un texte déformé
 
