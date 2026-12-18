@@ -31,6 +31,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   (Préférences › Notifications)
 - Historique (50 états par défaut) ; instantanés du panneau Historique (le document tel qu'ouvert, Nouvel instantané du
   document entier, des calques fusionnés ou du calque actif, renommer, supprimer) et Options d'historique
+- Dans le panneau Historique, Nouveau document ouvre une copie indépendante à l'état choisi. Le menu du clic
+  droit permet aussi de copier un instantané. Le document d'origine garde toutes ses étapes d'historique.
 - Edition › Purger (Annuler, Presse-papiers, Historiques, Tout)
 - Tous les champs en px, %, ° se règlent aussi en glissant : sur leur nom, ou sur la valeur, bouton maintenu (Maj : dix
   fois plus vite, Alt : dix fois plus fin) ; les bornes et les réglages de départ sont ceux de PhotoCraft
@@ -421,6 +423,9 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 
 ## Fichiers, exportation et impression
 
+- Fichier › Tout enregistrer traite chaque document modifié une fois, puis revient à l'onglet de départ.
+  Si vous annulez un enregistrement, les suivants continuent. Le bilan signale les documents qui restent à
+  enregistrer, notamment ceux dont seule une copie aplatie a été écrite.
 - Format à calques `.imagine` (calques, positions, masques, sélection, mode de couleur, profondeur et profil)
 - Fichiers Photoshop (PSD et PSB) : ouverts et enregistrés avec leurs calques, groupes, masques, styles, calques de réglage,
   textes, formes, objets dynamiques, couches et profil. Les noms Unicode des tracés sont conservés dans les fichiers à calques

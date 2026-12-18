@@ -135,6 +135,7 @@
 #include <QDoubleSpinBox>
 #include <QButtonGroup>
 #include <QListWidget>
+#include <QLocale>
 #include <QMenu>
 #include <QMenuBar>
 #include <QSettings>
@@ -202,6 +203,8 @@ class UiTest : public QObject {
 private slots:
     void initTestCase()
     {
+        // Les libellés attendus, y compris les nombres, sont ceux de l'interface française.
+        QLocale::setDefault(QLocale(QLocale::French, QLocale::France));
         QStandardPaths::setTestModeEnabled(true); // réglages à part de ceux de l'utilisateur
         MainWindow::keepToolSettings = false;     // chaque fenêtre part des réglages de Photoshop
         QSettings().clear();
@@ -1707,6 +1710,81 @@ private slots:
         QVERIFY(std::abs(p.r - 120) <= 6 && std::abs(p.b - 200) <= 6);
         s->undo();
         QCOMPARE(d.layer(0).pixels.pixel(80, 60).r, 0);
+    }
+
+    void saveAllDocuments()
+    {
+        QTemporaryDir dir;
+        MainWindow w;
+        auto* all = w.command(QStringLiteral("file.saveAll"));
+        QVERIFY(all && !all->isEnabled());
+        auto* first = w.newDocument(16, 16, true);
+        auto* a = first->session();
+        a->markSaved(dir.filePath(QStringLiteral("premier.imagine")));
+        QVERIFY(!all->isEnabled());
+        a->addLayer();
+        QVERIFY(all->isEnabled());
+        w.command(QStringLiteral("window.arrange.newWindowForDocument"))->trigger();
+        QCOMPARE(w.currentSession(), a);
+        auto* b = w.newDocument(16, 16, true)->session();
+        b->markSaved(dir.filePath(QStringLiteral("absent/test.imagine")));
+        b->addLayer();
+        auto* flat = w.newDocument(16, 16, true)->session();
+        flat->markSaved(dir.filePath(QStringLiteral("aplati.png")));
+        flat->addLayer();
+        auto* last = w.newDocument(16, 16, false)->session();
+        last->markSaved(dir.filePath(QStringLiteral("dernier.imagine")));
+        last->addLayer();
+        auto* clean = w.newDocument(16, 16, false)->session();
+        clean->markSaved(dir.filePath(QStringLiteral("inchangé.imagine")));
+        w.documentArea()->tabs()->setCurrentIndex(0);
+        QString report;
+        QTimer::singleShot(0, &w, [&] {
+            auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+            QVERIFY(box);
+            report = box->text();
+            box->accept();
+            QVERIFY(!all->isEnabled());
+        });
+        all->trigger();
+        QCOMPARE(w.currentCanvas(), first);
+        QVERIFY(report.contains(QStringLiteral("test.imagine")) && report.contains(QStringLiteral("aplati.png")));
+        QVERIFY(!report.contains(QStringLiteral("dernier.imagine")));
+        QVERIFY(w.statusBar()->currentMessage().contains(QStringLiteral("enregistrés : 2")));
+        QVERIFY(!a->isModified() && !last->isModified() && b->isModified() && flat->isModified());
+        QVERIFY(all->isEnabled() && !QFileInfo::exists(clean->path()));
+        QVERIFY(QFileInfo::exists(flat->path()) && QFileInfo::exists(last->path()));
+        img::Document back;
+        QString error;
+        QVERIFY(Session::readNative(a->path(), back, error));
+        QCOMPARE(back.layerCount(), 2);
+        b->markSaved(dir.filePath(QStringLiteral("deuxième.imagine")));
+        b->addLayer();
+        flat->setUnsaved(false);
+        all->trigger();
+        QVERIFY(!all->isEnabled() && !b->isModified() && QFileInfo::exists(b->path()));
+        QCOMPARE(w.currentCanvas(), first);
+        // Deux documents sur le même fichier : seul le dernier écrit correspond encore au disque.
+        auto* twin = w.newDocument(8, 8, false)->session();
+        twin->markSaved(a->path());
+        twin->addLayer();
+        a->addLayer();
+        auto* ora = w.newDocument(8, 8, false)->session();
+        ora->markSaved(dir.filePath(QStringLiteral("pertes.ora")));
+        ora->doc().color.format.mode = img::ColorMode::Grayscale;
+        ora->addLayer();
+        QTimer::singleShot(0, &w, [&] {
+            auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+            QVERIFY(box);
+            report = box->text();
+            box->accept();
+        });
+        all->trigger();
+        QVERIFY(a->isModified() && !twin->isModified() && ora->isModified());
+        QVERIFY(report.contains(QStringLiteral("premier.imagine")) && report.contains(QStringLiteral("pertes.ora")));
+        QVERIFY(w.statusBar()->currentMessage().contains(QStringLiteral("enregistrés : 1.")));
+        QVERIFY(Session::readNative(a->path(), back, error));
+        QCOMPARE(back.width(), 8);
     }
 
     void fileAndHistoryCommands()
@@ -11181,6 +11259,56 @@ private slots:
         QSettings().remove(QStringLiteral("adjust/luts"));
         QSettings().remove(QStringLiteral("prefs/lutFolder"));
         QSettings().remove(QStringLiteral("adjust/lookupDither"));
+    }
+
+    void historyCopy()
+    {
+        MainWindow w;
+        auto* s = w.newDocument(20, 10, true)->session();
+        s->addLayer();
+        s->addLayer();
+        s->undo();
+        auto* panel = w.findChild<HistoryPanel*>();
+        auto* button = panel->findChild<QToolButton*>(QStringLiteral("historyNewDocument"));
+        const auto choose = [&](int row) {
+            QTimer::singleShot(0, &w, [row] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                const auto close = qScopeGuard([&] { if (dlg->isVisible()) dlg->reject(); });
+                auto* state = dlg->findChild<QComboBox*>(QStringLiteral("historyState"));
+                QVERIFY(state);
+                QCOMPARE(state->count(), 3);
+                QCOMPARE(state->currentIndex(), 1);
+                QVERIFY(state->currentText().contains(QStringLiteral("(actuel)")));
+                if (row >= 0) {
+                    state->setCurrentIndex(row);
+                    dlg->accept();
+                }
+            });
+        };
+        choose(-1);
+        button->click();
+        QCOMPARE(w.documentArea()->count(), 1);
+        choose(2);
+        QMenu menu;
+        panel->fillPanelMenu(menu);
+        menu.actions().at(6)->trigger();
+        auto* copy = w.currentSession();
+        QVERIFY(copy != s && copy->path().isEmpty() && copy->isModified());
+        QCOMPARE(copy->doc().layerCount(), 3);
+        QCOMPARE(copy->title(), QString::fromStdString(s->history().label(2)));
+        QCOMPARE(copy->history().count(), 1);
+        QCOMPARE(s->doc().layerCount(), 2);
+        QCOMPARE(s->history().index(), 1);
+        QVERIFY(s->history().canRedo());
+        w.documentArea()->tabs()->setCurrentIndex(0);
+        // Le clic droit sur un instantané ne remplace pas la branche rétablissable.
+        auto* list = panel->findChild<QListWidget*>();
+        panel->contextChoice_ = 3;
+        emit list->customContextMenuRequested(list->visualItemRect(list->item(0)).center());
+        QCOMPARE(w.currentSession()->doc().layerCount(), 1);
+        QVERIFY(w.currentSession() != s && s->history().canRedo());
+        QCOMPARE(s->history().index(), 1);
     }
 
     // Panneau Historique : instantanés, colonne de la source de la Forme d'historique, Remplir › Historique (règles de
@@ -25811,6 +25939,7 @@ private slots:
         QTranslator english;
         QVERIFY(english.load(QStringLiteral(":/i18n/imagine_en.qm")));
         QCOMPARE(english.translate("Preferences", "Langue de l'interface :"), QStringLiteral("UI Language:"));
+        QCOMPARE(english.translate("HistoryPanel", "Ouvrir la copie"), QStringLiteral("Open Copy"));
         // Textes du cœur, traduits par la fonction installée au démarrage (contexte « core »)
         QCoreApplication::installTranslator(&english);
         img::setTranslator([](const char* context, const char* text) { return QCoreApplication::translate(context, text).toStdString(); });
@@ -25824,14 +25953,17 @@ private slots:
         {
             MainWindow w;
             QCOMPARE(w.command(QStringLiteral("file.new"))->text(), QStringLiteral("New…"));
+            QCOMPARE(w.command(QStringLiteral("file.saveAll"))->text(), QStringLiteral("Save All"));
             QCOMPARE(w.command(QStringLiteral("layer.mergeVisible"))->text(), QStringLiteral("Merge Visible"));
         }
         i18n::setLanguage(QStringLiteral("fr"));
+        // Un vrai changement de langue, même si le système utilise déjà l'anglais par défaut.
+        QSettings().remove(QStringLiteral("prefs"));
+        QSettings().setValue(QStringLiteral("prefs/language"), QStringLiteral("fr"));
         MainWindow w;
         QCOMPARE(w.command(QStringLiteral("file.new"))->text(), QStringLiteral("Nouveau…"));
 
         // Préférences › Interface : la langue choisie est enregistrée pour le prochain lancement
-        QSettings().remove(QStringLiteral("prefs"));
         bool done = false;
         QTimer::singleShot(0, [&] {
             auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());

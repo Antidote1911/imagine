@@ -14,6 +14,7 @@ File	---		---
 File	Save	Ctrl+S	file.save
 File	Save As…	Ctrl+Shift+S	file.saveAs
 File	Save a Copy…	Ctrl+Alt+S	file.saveACopy
+File	Save All		file.saveAll
 File	Revert	F12	file.revert
 File	---		---
 File/Export	Quick Export as PNG		file.export.quickExportAsPng
@@ -850,3 +851,4 @@ Window	Contextual Task Bar		window.panel.contextualTaskBar
 -Layer	Select Bottom Layer	Alt+,	layer.selectBottom
 -Layer	Add Layer Above to Selection	Alt+Shift+]	layer.addAboveToSelection
 -Layer	Add Layer Below to Selection	Alt+Shift+[	layer.addBelowToSelection
+-Window	New Document from History		history.newDocument

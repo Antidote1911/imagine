@@ -103,6 +103,8 @@ public:
     // Le document devient l'instantané i (l'appelant en fait un nouvel état, nommé d'après lui) ; la taille du document
     // suit
     bool restoreSnapshot(int i, Document& doc) const;
+    // Nouveau document d'après un état (même rétablissable) ou un instantané, sans déplacer l'historique.
+    std::optional<Document> copyDocument(const Document& current, int i, bool snapshot = false) const;
     // Photomerge : l'instantané d'ouverture montre les calques avant leur fusion
     void setSnapshot(const Document& doc);
     void setOpenSnapshotName(std::string name);

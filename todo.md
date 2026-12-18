@@ -11,7 +11,7 @@ de Qt est gardée. Le [guide de contribution](CONTRIBUTING.md) précise les règ
 - `[x]` fait dans Imagine, `[ ]` à faire.
 - Inventaire tiré du dépôt `storytold/photocraft` : catalogue des menus (670 commandes), liste des outils
   (71), tables de formats, `docs/gaps.md`.
-- Avancement : menus 667/690, outils 71/71.
+- Avancement : menus 668/691, outils 71/71.
 
 ## 0. La base
 
@@ -1071,13 +1071,13 @@ Reste aussi, pour chaque outil : sa barre d'options, son menu contextuel, ses to
 Pour le pinceau : formes prédéfinies, forme importée d'une image (`.abr`), texture, forme double, pose du
 pinceau (dynamique de forme, diffusion, dynamique de la couleur, transfert, lissage et symétrie sont faits).
 
-## 3. Menus (690 commandes)
+## 3. Menus (691 commandes)
 
 Toutes les commandes sont dans les menus d'Imagine, dans l'ordre de Photoshop ; celles qui ne sont pas
 faites sont grisées. Les libellés viennent de `tools/menus_fr.tsv` (vocabulaire de la version française
 de Photoshop, à relire avec un vrai Photoshop français sous les yeux).
 
-### Menu Fichier — 56 commandes
+### Menu Fichier — 57 commandes
 
 - [x] Nouveau… — `Ctrl+N`
 - [x] Ouvrir… — `Ctrl+O`
@@ -1096,6 +1096,7 @@ de Photoshop, à relire avec un vrai Photoshop français sous les yeux).
 - [x] Enregistrer — `Ctrl+S`
 - [x] Enregistrer sous… — `Ctrl+Shift+S`
 - [x] Enregistrer une copie… — `Ctrl+Alt+S`
+- [x] Tout enregistrer
 - [x] Version précédente — `F12`
 - [ ] Partager (PhotoCraft : feuille de partage de Windows seulement, grisé ailleurs ; Qt n'en offre pas sous Linux)
 - [x] Importer et incorporer…
@@ -2425,12 +2426,14 @@ de pixels et Aperçu de la forme gardés sans ligne de menu). Reste à porter, p
 - [x] Nouvel outil prédéfini garde le dernier choix « Inclure la couleur » validé pour le Pinceau (#25428).
       Les menus et le filtre des calques montrent les douze pastilles rondes (#17201). Le dépôt au centre d'un
       groupe y place les calques sélectionnés, même si le groupe est vide (#21728).
+- [x] Historique › Nouveau document ouvre une copie indépendante à l'état choisi sans déplacer l'historique
+      de l'original (#19942). Fichier › Tout enregistrer traite une fois chaque document modifié, rétablit l'onglet
+      actif et signale les documents restés à enregistrer, y compris les copies aplaties (#20857).
 - [x] PSD et PSB à calques avec compatibilité maximale, noms Unicode des tracés enregistrés dans le bloc `pths`
       (#25448). Une rangée RLE trop longue est rognée à sa largeur et signalée, sans perdre le reste du calque.
       Un paquet tronqué reste une erreur (#24170).
 - [ ] Calques, documents et panneaux : Propriétés › Interpolation de l'objet dynamique (#24348), Arrondir les angles…
-      (#24374), Historique › Nouveau document, choix de l'état (#19942), Fichier › Tout enregistrer (#20857),
-      PSD réenregistré sans modification (#24316)
+      (#24374), PSD réenregistré sans modification (#24316)
 - [ ] Texte : boutons Métriques proportionnelles, Kana et Italiques romains (#24393) ; menu du panneau Caractère (#24567) ;
       `type.togglePointParagraph` (#11645) ; alerte de police manquante au clic (#21057) ; OpenType selon la langue (#18314) ;
       orthographe pendant la saisie (#24352) ; aperçu de police au survol (#23441) ; listes à puces et numérotées (#17396) ;

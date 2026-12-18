@@ -303,7 +303,7 @@ bool actionRecordable(const QString& id)
     for (const char* prefix : {"view.", "window.", "workspace.", "help.", "file.openRecent.", "edit.preferences.", "plugins."})
         if (id.startsWith(QLatin1String(prefix))) return false;
     for (const char* other : {"edit.undo", "edit.redo", "edit.stepForward", "edit.stepBackward", "file.exit", "edit.keyboardShortcuts", "edit.menus",
-                              "edit.toolbar", "file.close", "file.closeAll", "file.closeOthers", "edit.presets.presetManager"})
+                              "edit.toolbar", "file.close", "file.closeAll", "file.closeOthers", "file.saveAll", "edit.presets.presetManager"})
         if (id == QLatin1String(other)) return false;
     return true;
 }
@@ -977,8 +977,16 @@ void MainWindow::createDocks()
         commands_[QStringLiteral("select.isolateLayers")]->setChecked(on);
     });
     historyPanel_ = new HistoryPanel;
-    connect(historyPanel_, &HistoryPanel::commandRequested, this, [this](const QString& id) {
-        if (QAction* a = commands_.value(id); a && a->isEnabled()) a->trigger();
+    connect(historyPanel_, &HistoryPanel::copyRequested, this, [this](int index, bool snapshot) {
+        Session* s = idleSession();
+        if (!s || s->isTransforming()) return;
+        // Une action enregistre la copie de l'état courant, indépendante des numéros d'états du document.
+        if (actionsPanel_->recording()) {
+            commands_[QStringLiteral("history.newDocument")]->trigger();
+            return;
+        }
+        if (!snapshot) index = historyPanel_->chooseState(index);
+        if (index >= 0 && s == idleSession()) newHistoryDocument(index, snapshot);
     });
     propertiesPanel_ = new PropertiesPanel([this](const QString& id) { return commands_.value(id); });
     connect(propertiesPanel_, &PropertiesPanel::editAdjustmentRequested, this, &MainWindow::editAdjustmentLayer);
@@ -2081,6 +2089,7 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
         {QStringLiteral("file.revert"), {[this] { revert(); }}},
         {QStringLiteral("edit.toggleLastState"), {onSession(&Session::toggleLastState)}},
         {QStringLiteral("file.save"), {[this] { save(currentCanvas()); }}},
+        {QStringLiteral("file.saveAll"), {[this] { saveAll(); }}},
         {QStringLiteral("file.saveAs"), {[this] { saveAs(currentCanvas()); }}},
         {QStringLiteral("edit.customizeSaveFormats"), {[this] { saveformats::ask(this); }, false}},
         {QStringLiteral("file.exit"), {[this] { close(); }, false}},
@@ -2112,6 +2121,9 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
          }}},
         {QStringLiteral("edit.stroke"), {[this] { strokeDialog(); }}},
         {QStringLiteral("image.duplicate"), {[this] { duplicateImage(); }}},
+        {QStringLiteral("history.newDocument"), {[this] {
+             if (Session* s = idleSession()) newHistoryDocument(s->history().index(), false);
+         }}},
         {QStringLiteral("file.automate.cropAndStraightenPhotos"), {[this] { cropAndStraightenPhotos(); }}},
         {QStringLiteral("file.export.layersToFiles"), {[this] { layersToFiles(); }}},
         {QStringLiteral("file.export.artboardsToFiles"), {[this] {
@@ -5028,7 +5040,10 @@ CanvasWidget* MainWindow::addCanvas(Session* session, const CanvasWidget* after)
     auto* canvas = new CanvasWidget(session, &tools_);
     // Fenêtre › Disposition › Nouvelle fenêtre : une deuxième vue du même document garde la session de la première
     if (!qobject_cast<CanvasWidget*>(session->parent())) session->setParent(canvas);
-    connect(session, &Session::titleChanged, canvas, [this, canvas] { updateTabTitle(canvas); });
+    connect(session, &Session::titleChanged, canvas, [this, canvas] {
+        updateTabTitle(canvas);
+        updateSaveAll();
+    });
     connect(session, &Session::historyChanged, canvas, [this, canvas] {
         updateActions();
         if (canvas == currentCanvas()) updateProperties(); // bornes du calque, taille du document
@@ -5716,13 +5731,21 @@ void MainWindow::openDialog()
 
 bool MainWindow::writeFile(CanvasWidget* canvas, const QString& path, bool copy, QString* failure, const imageio::WriteOptions* options)
 {
-    if (!writeSessionFile(canvas->session(), path, copy, failure, options)) return false;
-    refreshLinked(path, canvas->session()); // les objets dynamiques liés à ce fichier reprennent son contenu
+    const QPointer<Session> session = canvas->session();
+    if (!writeSessionFile(session, path, copy, failure, options)) return false;
+    // Un autre document ouvert sur le même fichier n'est plus celui du disque (#6597).
+    const QFileInfo target(path);
+    for (int i = 0; i < area_->count(); ++i) {
+        auto* other = canvasAt(i);
+        if (!other || other->session() == session || other->session()->path().isEmpty()) continue;
+        if (QFileInfo(other->session()->path()) == target) other->session()->setUnsaved(true);
+    }
+    refreshLinked(path, session); // les objets dynamiques liés à ce fichier reprennent son contenu
     fireScriptEvent(QStringLiteral("saveDocument"));
     // Fichiers d'image : écrits après chaque enregistrement du document (pas d'une copie)
-    if (!copy && canvas->session()->imageAssets() && prefs_.generatorEnabled) {
+    if (!copy && session && session->imageAssets() && prefs_.generatorEnabled) {
         QStringList errors;
-        const QStringList files = generateImageAssets(canvas->session(), {}, &errors);
+        const QStringList files = generateImageAssets(session, {}, &errors);
         if (!files.isEmpty() || !errors.isEmpty())
             statusBar()->showMessage(tr("%n fichier(s) d'image généré(s).", nullptr, static_cast<int>(files.size())) +
                                          (errors.isEmpty() ? QString() : QStringLiteral(" ") + errors.join(QStringLiteral(" · "))),
@@ -5771,6 +5794,8 @@ bool MainWindow::writeSessionFile(Session* s, const QString& path, bool copy, QS
         const bool ok = psdfiles::isSuffix(suffix) ? psdfiles::write(path, s->doc(), error, &notes) : orafile::write(path, s->doc(), error, &notes);
         QApplication::restoreOverrideCursor();
         if (!ok) return refuse(error);
+        // Les avertissements d'écriture OpenRaster signalent des données que l'archive ne garde pas.
+        if (orafile::isSuffix(suffix) && !notes.isEmpty()) copy = true;
         if (!copy) s->markSaved(path);
         addRecent(path);
         // Ce que le format ne garde pas tel quel ; sinon, un enregistrement comme un autre
@@ -5874,10 +5899,12 @@ static bool mockupLosesEditability(const Session* s, const QString& path)
     return QFileInfo(path).suffix().toLower() != QLatin1String(kNativeSuffix) && img::hasMockups(s->doc());
 }
 
-bool MainWindow::refuseMockupExport(const Session* s, const QString& path)
+bool MainWindow::refuseMockupExport(const Session* s, const QString& path, QString* failure)
 {
     if (!mockupLosesEditability(s, path) || s->path().isEmpty() || QFileInfo(path).absoluteFilePath() != QFileInfo(s->path()).absoluteFilePath()) return false;
-    QMessageBox::warning(this, tr("Imagine"), tr("Exportez la maquette dans un autre fichier pour garder l'original modifiable."));
+    const QString reason = tr("Exportez la maquette dans un autre fichier pour garder l'original modifiable.");
+    if (failure) *failure = reason;
+    else QMessageBox::warning(this, tr("Imagine"), reason);
     return true;
 }
 
@@ -5906,23 +5933,39 @@ bool MainWindow::saveACopy(CanvasWidget* canvas)
     return writeFile(canvas, path, true, nullptr, &options);
 }
 
-bool MainWindow::save(CanvasWidget* canvas)
+// Un fichier aplati qui perd les calques n'est qu'une copie. Le document modifiable reste à enregistrer.
+static bool savesCopy(const Session* s, const QString& path)
+{
+    const QString suffix = QFileInfo(path).suffix().toLower();
+    if (suffix == QLatin1String(kNativeSuffix)) return false;
+    if (img::hasMockups(s->doc())) return true;
+    if (psdfiles::isSuffix(suffix) || orafile::isSuffix(suffix)) return false;
+    const QString own = QFileInfo(s->path()).suffix().toLower();
+    if (own == QLatin1String(kNativeSuffix) || psdfiles::isSuffix(own) || orafile::isSuffix(own) || s->doc().layerCount() != 1) return true;
+    const auto& l = s->doc().layer(0);
+    return !l.hasPixels() || l.text || l.smart || !l.visible || l.opacity != 255 || l.fillOpacity != 255 || l.mask || l.vmask ||
+           (l.style && !l.style->items.empty()) || l.blend != img::BlendMode::Normal || !l.advanced.isDefault() || l.clipped;
+}
+
+bool MainWindow::save(CanvasWidget* canvas, QString* failure)
 {
     if (!canvas) return false;
     // Le contenu d'un objet dynamique (Modifier le contenu) : enregistrer met à jour l'objet
-    if (canvas->session()->smartContentsId() != 0 && canvas->session()->path().isEmpty()) return commitSmartContents(canvas);
+    if (canvas->session()->smartContentsId() != 0 && canvas->session()->path().isEmpty()) return commitSmartContents(canvas, failure);
     const QString path = canvas->session()->path();
     const QString suffix = QFileInfo(path).suffix().toLower();
     if (path.isEmpty() || (suffix != QLatin1String(kNativeSuffix) && !psdfiles::isSuffix(suffix) && !orafile::isSuffix(suffix) && !imageio::writableSuffixes().contains(suffix)))
-        return saveAs(canvas);
-    if (refuseMockupExport(canvas->session(), path)) return false;
+        return saveAs(canvas, failure);
+    if (refuseMockupExport(canvas->session(), path, failure)) return false;
     // Le fichier du document lui-même demande aussi ses options (PhotoCraft save_flat_in_place, #2223, #3531)
     imageio::WriteOptions options;
     if (!askSaveOptions(canvas->session(), path, options)) return false;
-    return writeFile(canvas, path, false, nullptr, &options);
+    const QPointer<Session> session = canvas->session();
+    const bool copy = savesCopy(session, path);
+    return writeFile(canvas, path, copy, failure, &options) && !copy && session && !session->isModified();
 }
 
-bool MainWindow::saveAs(CanvasWidget* canvas)
+bool MainWindow::saveAs(CanvasWidget* canvas, QString* failure)
 {
     if (!canvas) return false;
     Session* s = canvas->session();
@@ -5947,10 +5990,74 @@ bool MainWindow::saveAs(CanvasWidget* canvas)
         path += QLatin1Char('.') + filter.mid(star + 2).section(QRegularExpression(QStringLiteral("[ )]")), 0, 0);
     }
     QSettings().setValue(QStringLiteral("files/lastDir"), QFileInfo(path).absolutePath());
-    if (refuseMockupExport(s, path)) return false;
+    if (refuseMockupExport(s, path, failure)) return false;
     imageio::WriteOptions options; // Options JPEG, TIFF, Targa ou DDS d'abord (PhotoCraft save_to)
     if (!askSaveOptions(s, path, options)) return false;
-    return writeFile(canvas, path, mockupLosesEditability(s, path), nullptr, &options);
+    const QPointer<Session> session = s;
+    const bool copy = savesCopy(s, path);
+    return writeFile(canvas, path, copy, failure, &options) && !copy && session && !session->isModified();
+}
+
+void MainWindow::updateSaveAll()
+{
+    bool dirty = false;
+    for (int i = 0; !savingAll_ && !dirty && i < area_->count(); ++i)
+        if (auto* canvas = canvasAt(i)) dirty = canvas->session()->isModified();
+    commands_[QStringLiteral("file.saveAll")]->setEnabled(dirty);
+}
+
+// Une seule écriture par document, même avec plusieurs vues. Les événements de script peuvent modifier
+// ou fermer des documents entre deux enregistrements, d'où les pointeurs surveillés et le bilan final.
+void MainWindow::saveAll()
+{
+    if (savingAll_ || !idleSession()) return;
+    savingAll_ = true;
+    updateSaveAll();
+    const QPointer<CanvasWidget> active = currentCanvas();
+    const auto modified = [this] {
+        QList<QPointer<Session>> documents;
+        for (int i = 0; i < area_->count(); ++i) {
+            auto* canvas = canvasAt(i);
+            if (canvas && canvas->session()->isModified() && !documents.contains(canvas->session())) documents.append(canvas->session());
+        }
+        return documents;
+    };
+    QList<QPointer<Session>> written;
+    QHash<Session*, QString> errors;
+    for (const auto& doc : modified()) {
+        if (!doc || !doc->isModified()) continue;
+        for (int i = 0; i < area_->count(); ++i) {
+            auto* canvas = canvasAt(i);
+            if (!canvas || canvas->session() != doc) continue;
+            tabs_->setCurrentIndex(i);
+            QString reason;
+            if (save(canvas, &reason)) written.append(doc);
+            else if (doc && !reason.isEmpty()) errors.insert(doc, reason);
+            break;
+        }
+    }
+    if (active && area_->indexOf(active) >= 0) tabs_->setCurrentIndex(area_->indexOf(active));
+    const auto remaining = modified();
+    int saved = 0;
+    for (const auto& doc : written)
+        if (!doc || !remaining.contains(doc)) ++saved;
+    QString report = remaining.isEmpty() ? tr("Documents enregistrés : %1").arg(saved)
+                                         : tr("Documents enregistrés : %1. Non enregistrés : %2").arg(saved).arg(remaining.size());
+    if (actionsPanel_->recording()) report += tr(". « Tout enregistrer » ne figure pas dans l'action en cours.");
+    statusBar()->showMessage(report, 10000);
+    if (!remaining.isEmpty()) {
+        QStringList lines;
+        for (const auto& doc : remaining) {
+            const QString reason = errors.value(doc);
+            lines << (reason.isEmpty() ? doc->title() : tr("%1 : %2").arg(doc->title(), reason));
+        }
+        QMessageBox box(QMessageBox::Warning, tr("Certains documents n'ont pas été enregistrés"), {}, QMessageBox::Ok, this);
+        box.setTextFormat(Qt::PlainText);
+        box.setText(lines.join(QLatin1Char('\n')));
+        box.exec();
+    }
+    savingAll_ = false;
+    updateSaveAll();
 }
 
 bool MainWindow::closeDocumentView(CanvasWidget* canvas)
@@ -7098,6 +7205,20 @@ void MainWindow::duplicateLayerDialog()
     if (!target->receiveLayers(s->doc(), typed)) return;
     for (int k = 0; k < tabs_->count(); ++k)
         if (auto* c = canvasAt(k); c && c->session() == target) tabs_->setCurrentIndex(k);
+}
+
+void MainWindow::newHistoryDocument(int index, bool snapshot)
+{
+    Session* s = idleSession();
+    if (!s) return;
+    const auto& h = s->history();
+    auto copy = h.copyDocument(s->doc(), index, snapshot);
+    if (!copy) return;
+    const QString label = QString::fromStdString(snapshot ? h.snapshotName(index) : h.label(index));
+    auto* session = new Session(std::move(*copy), tr("Nouveau document"));
+    session->setUntitledName(label.trimmed().isEmpty() ? tr("%1 copie").arg(s->title()) : label);
+    session->setUnsaved(true);
+    addCanvas(session);
 }
 
 void MainWindow::duplicateImage()
@@ -10023,6 +10144,7 @@ void MainWindow::updateActions()
     }
     commands_[QStringLiteral("edit.toggleLastState")]->setEnabled(s && (s->history().canUndo() || s->canToggleBack()));
     commands_[QStringLiteral("file.revert")]->setEnabled(s && !s->path().isEmpty() && s->isModified());
+    updateSaveAll();
     commands_[QStringLiteral("file.closeOthers")]->setEnabled(tabs_->count() > 1);
     commands_[QStringLiteral("file.export.colorLookupTables")]->setEnabled(s && !img::lutLayers(s->doc()).empty());
     commands_[QStringLiteral("type.pasteLoremIpsum")]->setEnabled(currentCanvas() && currentCanvas()->isEditingText());

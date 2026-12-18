@@ -28,6 +28,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   quiet mode (Preferences > Notifications)
 - History (50 states by default); History panel snapshots (the document as opened, New Snapshot from the full document,
   merged layers or the current layer, rename, delete) and History Options
+- In the History panel, New Document opens an independent copy at the state you choose. You can also
+  right-click a snapshot to copy it. The original document keeps its full history.
 - Edit › Purge (Undo, Clipboard, Histories, All)
 - Every field in px, %, ° can also be scrubbed: drag on its name, or on the value with the button held (Shift: ten times
   faster, Alt: ten times finer); ranges and starting values are those of PhotoCraft
@@ -385,6 +387,9 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 
 ## Files, export and printing
 
+- File › Save All saves each modified document once and returns to the original tab. If you cancel one save,
+  the others continue. The report lists any documents that still need saving, including those saved only as
+  flattened copies.
 - Layered file format `.imagine` (layers, positions, masks, selection, color mode, depth and profile)
 - Photoshop files (PSD and PSB): opened and saved with their layers, groups, masks, layer styles, adjustment layers, type,
   shapes, Smart Objects, channels and profile. Layered files saved with Maximize Compatibility preserve Unicode path
