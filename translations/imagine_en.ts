@@ -10871,6 +10871,61 @@ Do you want to continue?</translation>
     </message>
 </context>
 <context>
+    <name>MatchFontDialog</name>
+    <message>
+        <source>Correspondance de police</source>
+        <translation>Match Font</translation>
+    </message>
+    <message>
+        <source>Résultats pour les polices similaires :</source>
+        <translation>Results for similar fonts:</translation>
+    </message>
+    <message>
+        <source>Impossible de trouver le texte</source>
+        <translation>Couldn&apos;t find the text</translation>
+    </message>
+    <message>
+        <source>Option de texte :</source>
+        <translation>Type Option:</translation>
+    </message>
+    <message>
+        <source>Romain</source>
+        <translation>Roman</translation>
+    </message>
+    <message>
+        <source>Japonais</source>
+        <translation>Japanese</translation>
+    </message>
+    <message>
+        <source>Ajustez le cadre de sélection du texte pour inclure jusqu&apos;à 3 lignes de texte.</source>
+        <translation>Adjust the text selection box to include up to 3 lines of text.</translation>
+    </message>
+    <message>
+        <source>Recherche des polices…</source>
+        <translation>Searching fonts...</translation>
+    </message>
+    <message>
+        <source>Annuler</source>
+        <translation>Cancel</translation>
+    </message>
+    <message>
+        <source>OK</source>
+        <translation>OK</translation>
+    </message>
+    <message>
+        <source>Favori</source>
+        <translation>Favorite</translation>
+    </message>
+    <message>
+        <source>OpenType</source>
+        <translation>OpenType</translation>
+    </message>
+    <message>
+        <source>Définir le style de caractère</source>
+        <translation>Set Character Style</translation>
+    </message>
+</context>
+<context>
     <name>MeasurementLogPanel</name>
     <message>
         <source>Enregistrer les mesures</source>

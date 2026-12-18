@@ -11,7 +11,7 @@ de Qt est gardée. Le détail est dans `CLAUDE.md` ; ce qui manque encore est en
 - `[x]` fait dans Imagine, `[ ]` à faire.
 - Inventaire tiré du dépôt `storytold/photocraft` : catalogue des menus (670 commandes), liste des outils
   (71), tables de formats, `docs/gaps.md`.
-- Avancement : menus 646/690, outils 71/71.
+- Avancement : menus 647/690, outils 71/71.
 
 ## 0. La base
 
@@ -1565,7 +1565,7 @@ de Photoshop, à relire avec un vrai Photoshop français sous les yeux).
 - [x] Pixelliser le calque de texte
 - [x] Convertir le texte de point et de paragraphe (libellé selon le calque actif)
 - [x] Déformer le texte…
-- [ ] Correspondance de police…
+- [x] Correspondance de police…
 - [x] Mettre à jour tous les calques de texte
 - [x] Gérer les polices manquantes
 - [x] Coller le texte Lorem Ipsum
@@ -2171,7 +2171,10 @@ de pixels et Aperçu de la forme gardés sans ligne de menu). Reste à porter, p
       retrait de première ligne pris en compte dans le texte de point centré et vertical (#11111) ; romain tourné dans les
       colonnes verticales, réglage « Alignement vertical standard des caractères romains », lu et écrit dans le PSD (#16375) ;
       voile rouge du masque de texte mêlé en lumière linéaire (#12083) ; Métriques proportionnelles toujours cochée et grisée.
-      Écarts : Correspondance de police (#17510, reconnaissance des glyphes et cadre sur l'image) reportée à un lot à part ;
+      Correspondance de police (#17510) faite : la reconnaissance de PhotoCraft (Otsu, lignes, glyphes normalisés sur
+      32 × 32, moyenne des 4/5 meilleurs) sur les polices installées, dessinées par Qt ; boîte sur l'image réglable par
+      ses coins, ses côtés et son intérieur. Écarts : l'étoile garde la famille favorite dans les réglages, mais la
+      liste des polices d'Imagine n'a pas encore de filtre des favoris où la retrouver ;
       réglage Chiffres du panneau Caractère (#10996, #6685) fait : occidentaux, contextuels, indiens, arabes-indiens et
       persans, dessinés sans changer le texte, pas écrits dans le PSD (PhotoCraft non plus) ; Options de langue : un choix retenu qui ne change
       ni les panneaux ni la composition (comme PhotoCraft ; Photoshop y montre les réglages d'Asie orientale ou du Moyen-Orient) ; Kana, Italiques romaines et formes

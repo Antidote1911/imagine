@@ -3,6 +3,7 @@
 #include "aligndialogs.h"
 #include "selectmaskdialog.h"
 #include "contentawarefilldialog.h"
+#include "matchfontdialog.h"
 #include "wasmbuilder.h"
 #include "theme.h"
 #include "colordialogs.h"
@@ -165,6 +166,7 @@
 #include <QInputMethodEvent>
 #include <QLineEdit>
 #include <QComboBox>
+#include <QFontInfo>
 #include <QCheckBox>
 #include <QTableWidget>
 #include <QToolButton>
@@ -10173,6 +10175,138 @@ private slots:
     }
 
     // Edition › Remplissage d'après le contenu… : l'espace de travail de PhotoCraft
+    void matchFont()
+    {
+        // La boîte : coins, côtés, intérieur ; un côté tiré au-delà de l'autre s'arrête à 6 pixels
+        const QRectF b(10, 10, 100, 50);
+        QCOMPARE(CanvasWidget::editBoxPart(b, {10, 10}, 3), 6);
+        QCOMPARE(CanvasWidget::editBoxPart(b, {110, 60}, 3), 9);
+        QCOMPARE(CanvasWidget::editBoxPart(b, {10, 30}, 3), 2);
+        QCOMPARE(CanvasWidget::editBoxPart(b, {60, 60}, 3), 5);
+        QCOMPARE(CanvasWidget::editBoxPart(b, {60, 30}, 3), 1);
+        QCOMPARE(CanvasWidget::editBoxPart(b, {200, 200}, 3), 0);
+        QCOMPARE(CanvasWidget::editBoxDragged(b, 1, {5.4, -3}), QRectF(15, 7, 100, 50));
+        QCOMPARE(CanvasWidget::editBoxDragged(b, 9, {10, 10}), QRectF(10, 10, 110, 60));
+        QCOMPARE(CanvasWidget::editBoxDragged(b, 2, {500, 0}), QRectF(104, 10, 6, 50));
+        QCOMPARE(MatchFontDialog::defaultBox(200, 100), QRectF(20, 12.5, 160, 75));
+
+        QSettings().remove(QStringLiteral("type/favoriteFonts"));
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(700, 200, true);
+        Session* s = canvas->session();
+        const QString family = QFontInfo(QFont(QStringLiteral("DejaVu Serif"))).family();
+        img::TextContent t;
+        t.text = "Hamburgefonstiv";
+        t.family = family.toStdString();
+        t.size = 64;
+        t.m = {1, 0, 0, 1, 20, 130};
+        const int layer = s->newTextLayer(t);
+        s->commitText(QStringLiteral("Texte"));
+        s->setActiveLayer(layer);
+        const auto label = [&] { return QString::fromStdString(s->history().label(s->history().index())); };
+        const int states = s->history().count();
+        QAction* cmd = w.command(QStringLiteral("type.matchFont"));
+        QTRY_VERIFY(cmd->isEnabled());
+        cmd->trigger();
+        MatchFontDialog* d = currentMatchFontDialog();
+        QVERIFY(d && d->isVisible());
+        QCOMPARE(canvas->editBox().value(), MatchFontDialog::defaultBox(700, 200));
+        QVERIFY(!d->searched());
+        QVERIFY(!d->findChild<QPushButton*>(QStringLiteral("matchFontOk"))->isEnabled());
+        if (const QString dir = qEnvironmentVariable("IMAGINE_CAPTURES"); !dir.isEmpty()) d->grab().save(dir + QStringLiteral("/correspondance-police-0.png"));
+        // La boîte autour du texte, puis la recherche
+        d->setBox(QRectF(10, 40, 680, 120));
+        d->waitSearch();
+        QVERIFY(d->searched());
+        QVERIFY(!d->rows().empty() && d->rows().size() <= img::matchfont::kMaxMatches);
+        QVERIFY(d->findChild<QPushButton*>(QStringLiteral("matchFontOk"))->isEnabled());
+        QVERIFY(!d->findChild<QLabel*>(QStringLiteral("matchFontNotFound"))->isVisible());
+        // Le coin bas droit tiré à la souris : la boîte suit, le coin opposé reste, et la recherche reprend
+        {
+            const auto at = [&](double x, double y) { return canvas->fromDoc({x, y}).toPoint(); };
+            const QPoint from = at(690, 160), to = from + QPoint(-30, -20);
+            QTest::mousePress(canvas, Qt::LeftButton, {}, from);
+            QTest::mouseMove(canvas, to);
+            QTest::mouseRelease(canvas, Qt::LeftButton, {}, to);
+            const QRectF moved = canvas->editBox().value();
+            QCOMPARE(moved.topLeft(), QPointF(10, 40));
+            QVERIFY(moved.right() < 690 && moved.bottom() < 160);
+            QVERIFY(d->searching());
+            d->waitSearch();
+            QCOMPARE(d->box(), moved);
+            QCOMPARE(s->history().count(), states); // l'appui est pour la boîte, pas pour l'outil
+        }
+        QStringList families;
+        for (const auto& r : d->rows()) families << r.family;
+        QVERIFY2(families.contains(family), qPrintable(families.join(u", ")));
+        if (const QString dir = qEnvironmentVariable("IMAGINE_CAPTURES"); !dir.isEmpty()) d->grab().save(dir + QStringLiteral("/correspondance-police.png"));
+        // Une ligne : aperçu sur le calque de texte, sans état d'historique ; Annuler le retire
+        const int other = [&] {
+            for (size_t i = 0; i < d->rows().size(); ++i)
+                if (d->rows()[i].family != family) return static_cast<int>(i);
+            return -1;
+        }();
+        QVERIFY(other >= 0);
+        const QString otherFamily = d->rows()[static_cast<size_t>(other)].family;
+        d->select(other);
+        QVERIFY(d->previewing());
+        QCOMPARE(QString::fromStdString(s->doc().layer(layer).text->family), otherFamily);
+        QCOMPARE(s->history().count(), states);
+        // L'étoile : une famille favorite, gardée dans les réglages
+        d->toggleFavorite(other);
+        QVERIFY(d->rows()[static_cast<size_t>(other)].favorite);
+        QVERIFY(QSettings().value(QStringLiteral("type/favoriteFonts")).toStringList().contains(otherFamily));
+        d->toggleFavorite(other);
+        QVERIFY(!d->rows()[static_cast<size_t>(other)].favorite);
+        d->reject();
+        QVERIFY(!currentMatchFontDialog());
+        QVERIFY(!canvas->editBox());
+        QCOMPARE(QString::fromStdString(s->doc().layer(layer).text->family), family);
+        QCOMPARE(s->history().count(), states);
+        // Une boîte sans texte : « Impossible de trouver le texte » ; OK sans ligne ferme seulement
+        cmd->trigger();
+        d = currentMatchFontDialog();
+        QVERIFY(d);
+        d->setBox(QRectF(600, 170, 50, 20));
+        d->waitSearch();
+        QVERIFY(d->searched() && d->rows().empty());
+        QVERIFY(d->findChild<QLabel*>(QStringLiteral("matchFontNotFound"))->isVisible());
+        // L'option Japonais : une nouvelle recherche, gardée pour la fenêtre suivante
+        d->setScript(MatchFontDialog::Script::Japanese);
+        d->waitSearch();
+        QCOMPARE(d->findChild<QComboBox*>(QStringLiteral("matchFontScript"))->currentIndex(), 1);
+        d->accept();
+        QCOMPARE(s->history().count(), states);
+        // OK : la police sur le calque, en un état, et pour l'outil Texte
+        cmd->trigger();
+        d = currentMatchFontDialog();
+        QCOMPARE(d->script(), MatchFontDialog::Script::Japanese);
+        d->setScript(MatchFontDialog::Script::Roman);
+        d->setBox(QRectF(10, 40, 680, 120));
+        d->waitSearch();
+        int pick = -1;
+        for (size_t i = 0; i < d->rows().size(); ++i)
+            if (d->rows()[i].family == otherFamily) pick = static_cast<int>(i);
+        QVERIFY(pick >= 0);
+        d->select(pick);
+        d->accept();
+        QCOMPARE(s->history().count(), states + 1);
+        QCOMPARE(label(), QStringLiteral("Définir le style de caractère"));
+        QCOMPARE(QString::fromStdString(s->doc().layer(layer).text->family), otherFamily);
+        QCOMPARE(QString::fromStdString(w.tools().textDefault.family), otherFamily);
+        // Le document fermé pendant que la fenêtre est ouverte : elle se ferme avec lui
+        CanvasWidget* blank = w.newDocument(100, 80, true);
+        QVERIFY(blank && !blank->session()->isModified());
+        cmd->trigger();
+        QVERIFY(currentMatchFontDialog());
+        QVERIFY(w.closeDocumentView(blank));
+        QTRY_VERIFY(!currentMatchFontDialog());
+        QVERIFY(!canvas->editBox());
+        QSettings().remove(QStringLiteral("type/favoriteFonts"));
+    }
+
     void contentAwareFillWorkspace()
     {
         QSettings().remove(QStringLiteral("contentAwareFill"));

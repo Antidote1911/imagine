@@ -333,6 +333,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Texte › Déformer le texte : les quinze styles, horizontal ou vertical, inflexion et distorsions, avec aperçu
 - Edition › Orthographe (dictionnaires anglais et allemand, comme PhotoCraft ; Remplacer, Tout remplacer, Tout ignorer, Ajouter à votre dictionnaire ; tous les calques ou ceux choisis, ou le texte en cours de saisie)
 - Edition › Rechercher et remplacer du texte (tous les calques ou ceux choisis, vers l'avant ou l'arrière, casse, mot entier, accents)
+- Texte › Correspondance de police… : une boîte posée sur l'image, réglable par ses coins, ses côtés et son intérieur, et les dix polices installées les plus proches du texte qu'elle contient (romain ou japonais) ; un clic montre la police sur les calques de texte sélectionnés, OK la leur donne et en fait celle de l'outil Texte ; étoile des favoris (reconnaissance de PhotoCraft)
 - Texte › Remplacer et résoudre les polices manquantes, enregistrer et charger les styles de texte par défaut
 - Texte › Options de langue : Fonctionnalités par défaut, d'Asie orientale ou du Moyen-Orient, et le Compositeur Moyen-Orient et Asie du Sud (un choix retenu, comme dans PhotoCraft)
 - Texte › Taille de l'aperçu de la police : un exemple de chaque police dans la liste des polices

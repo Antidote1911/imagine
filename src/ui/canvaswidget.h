@@ -23,6 +23,7 @@
 
 #include <algorithm>
 #include <memory>
+#include <functional>
 #include <optional>
 #include <set>
 #include <vector>
@@ -278,9 +279,26 @@ public:
 private:
     QColor pasteboard_{0x28, 0x28, 0x28};
     void refreshGl();
+    std::optional<QRectF> editBox_;
+    std::function<void(QRectF)> editBoxChanged_;
+    int editPart_ = 0;
+    QPointF editStart_;
+    QRectF editFrom_;
+    void paintEditBox(QPainter& p);
 public:
     void refreshChecker(); // couleurs ou taille du damier changées
     QPointF fromDoc(QPointF docPos) const { return docPos * zoom_ + offset_; }
+    // Boîte posée sur l'image par une fenêtre ouverte (Texte › Correspondance de police) : voile autour, cadre et huit
+    // poignées. Tant qu'elle est là, les appuis sur la zone de travail sont pour elle (un coin, un côté, l'intérieur) ;
+    // changed est appelé à chaque relâchement qui l'a modifiée. Sans boîte : nullopt.
+    void setEditBox(std::optional<QRectF> box, std::function<void(QRectF)> changed = {});
+    const std::optional<QRectF>& editBox() const { return editBox_; }
+    static constexpr double kEditBoxMinSide = 6;  // pixels du document : un côté tiré au-delà de l'autre s'arrête là
+    static constexpr double kEditBoxReach = 6;    // points d'écran autour d'une poignée
+    // La partie de la boîte sous un point du document : 0 aucune, 1 intérieur, 2 gauche, 3 droite, 4 haut, 5 bas, 6 haut
+    // gauche, 7 haut droit, 8 bas gauche, 9 bas droit
+    static int editBoxPart(QRectF box, QPointF at, double reach);
+    static QRectF editBoxDragged(QRectF from, int part, QPointF by);
 
 protected:
     void inputMethodEvent(QInputMethodEvent* e) override;
@@ -340,7 +358,7 @@ protected:
     void leaveEvent(QEvent*) override;
 
 private:
-    enum class Drag { None, RedEye, Pan, Zoom, Paint, Pick, Marquee, Lasso, MoveLayer, MoveSelected, MoveOutline, Gradient, Crop, Perspective, PathEdit, Freeform, Transform, Ruler, Patch, Rotate, Sampler, Quick, Count, Note, SelectBrush, Shape, TextBox, TextSelect, ObjectSelect, Slice, Guide, AdjustObject, FrameMove, TextFrame, Puppet, PerspectiveWarp, BrushResize, ColorHud, PathMarquee, LayerMarquee, BackgroundMove };
+    enum class Drag { None, RedEye, Pan, Zoom, Paint, Pick, Marquee, Lasso, MoveLayer, MoveSelected, MoveOutline, Gradient, Crop, Perspective, PathEdit, Freeform, Transform, Ruler, Patch, Rotate, Sampler, Quick, Count, Note, SelectBrush, Shape, TextBox, TextSelect, ObjectSelect, Slice, Guide, AdjustObject, FrameMove, TextFrame, Puppet, PerspectiveWarp, BrushResize, ColorHud, PathMarquee, LayerMarquee, BackgroundMove, EditBox };
     // Règles, repères, grille et magnétisme (canvasguides.cpp)
     enum SnapKind { SnapGuides = 1, SnapGrid = 2, SnapLayers = 4, SnapSlices = 8, SnapBounds = 16, SnapAll = 31 };
     int guideDrag_ = -1;      // repère glissé ; -1 : nouveau repère tiré d'une règle
