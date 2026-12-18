@@ -22027,7 +22027,7 @@ Do you want to continue?</translation>
     </message>
     <message>
         <source>Espaces de travail</source>
-        <translation>Workspaces</translation>
+        <translation>Taskspaces</translation>
     </message>
     <message>
         <source>Ensemble :</source>
@@ -22036,10 +22036,6 @@ Do you want to continue?</translation>
     <message>
         <source>Raccourcis pour :</source>
         <translation>Shortcuts For:</translation>
-    </message>
-    <message>
-        <source>Commande de l&apos;application</source>
-        <translation>Application Command</translation>
     </message>
     <message>
         <source>Raccourci</source>
@@ -22088,6 +22084,38 @@ Do you want to continue?</translation>
     <message>
         <source>Commande</source>
         <translation>Command</translation>
+    </message>
+    <message>
+        <source>Aucune commande dans cette catégorie.</source>
+        <translation>No commands in this category.</translation>
+    </message>
+    <message>
+        <source>Aucune commande trouvée.</source>
+        <translation>No commands found.</translation>
+    </message>
+    <message>
+        <source>Commande de menu de panneau</source>
+        <translation>Panel Menu Command</translation>
+    </message>
+    <message>
+        <source>Commande du panneau Outils</source>
+        <translation>Tool Panel Command</translation>
+    </message>
+    <message>
+        <source>Commande d&apos;espace de travail</source>
+        <translation>Taskspace Command</translation>
+    </message>
+    <message>
+        <source>Rechercher dans les menus des panneaux</source>
+        <translation>Search in Panel Menus</translation>
+    </message>
+    <message>
+        <source>Rechercher dans les outils</source>
+        <translation>Search in Tools</translation>
+    </message>
+    <message>
+        <source>Rechercher dans les espaces de travail</source>
+        <translation>Search in Taskspaces</translation>
     </message>
     <message>
         <source>Le raccourci « %1 » est déjà utilisé par %2.</source>
@@ -22155,7 +22183,7 @@ Do you want to continue?</translation>
     </message>
     <message>
         <source>Rechercher dans les menus de l&apos;application</source>
-        <translation>Search Application Menus</translation>
+        <translation>Search in Application Menus</translation>
     </message>
     <message>
         <source>Respecter la casse</source>
@@ -22727,6 +22755,14 @@ Do you want to continue?</translation>
     <message>
         <source>Outils</source>
         <translation>Tools</translation>
+    </message>
+    <message>
+        <source>Afficher sur deux colonnes</source>
+        <translation>Show in two columns</translation>
+    </message>
+    <message>
+        <source>Afficher sur une colonne</source>
+        <translation>Show in one column</translation>
     </message>
     <message>
         <source>Modifier la barre d&apos;outils</source>

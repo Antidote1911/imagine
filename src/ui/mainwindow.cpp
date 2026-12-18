@@ -352,7 +352,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
     resize(1500, 920);
     // Sans cadre du système : la barre de titre d'Imagine porte les menus, le titre et les boutons (PhotoCraft)
     setWindowFlag(Qt::FramelessWindowHint);
-    menuBar_ = new QMenuBar;
+    menuBar_ = new ColorMenuBar;
     titleBar_ = new TitleBar(this, menuBar_);
     setMenuWidget(titleBar_);
     setAcceptDrops(true);
@@ -12873,7 +12873,7 @@ void MainWindow::editShortcuts(int tab)
             e.tool = static_cast<int>(t);
             entries.push_back(e);
         }
-    const auto result = askShortcuts(this, entries, tab);
+    const auto result = askShortcuts(this, entries, tab, shortcutCategory_);
     if (!result) return;
     std::map<Tool, char> letters;
     for (const ShortcutEntry& e : *result)

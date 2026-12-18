@@ -12,7 +12,7 @@
 
 class ColorWell;
 class QToolButton;
-class QVBoxLayout;
+class QButtonGroup;
 
 // Disposition de la barre : les groupes de haut en bas, puis les outils supplémentaires
 struct ToolbarLayout {
@@ -60,15 +60,21 @@ private:
         std::vector<Tool> tools;
         Tool current;
         QToolButton* button;
+        QWidget* divider = nullptr;
     };
     void showGroupTool(Group& g, Tool tool);
     void rebuild();
+    void arrange();
 
     ToolState* tools_;
     ToolbarLayout layout_;
     std::vector<Group> groups_;
     QWidget* groupsBox_ = nullptr;
-    QVBoxLayout* groupsLayout_ = nullptr;
+    QButtonGroup* groupButtons_ = nullptr;
+    QToolButton* columnsButton_ = nullptr;
+    int preferredColumns_ = 1;
+    QToolButton* screenMode_ = nullptr;
+    QWidget* footerDivider_ = nullptr;
     QToolButton* extras_ = nullptr;
     ColorWell* well_;
     QToolButton* quickMask_ = nullptr;

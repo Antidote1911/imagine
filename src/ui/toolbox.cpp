@@ -6,7 +6,7 @@
 #include <QButtonGroup>
 #include <QFrame>
 #include <QSettings>
-#include <QVBoxLayout>
+#include <QResizeEvent>
 #include <QMenu>
 #include <QMouseEvent>
 #include <QToolButton>
@@ -79,6 +79,17 @@ void ToolbarLayout::save() const
 
 // ---------------------------------------------------------------- barre
 
+namespace {
+QFrame* toolDivider(QWidget* parent)
+{
+    auto* line = new QFrame(parent);
+    line->setFrameShape(QFrame::HLine);
+    line->setFixedHeight(5);
+    line->setStyleSheet(QStringLiteral("color: #3c3c3c;"));
+    return line;
+}
+} // namespace
+
 ToolBox::ToolBox(ToolState* tools, QWidget* parent) : QToolBar(tr("Outils"), parent), tools_(tools)
 {
     setObjectName(QStringLiteral("toolbox"));
@@ -86,14 +97,33 @@ ToolBox::ToolBox(ToolState* tools, QWidget* parent) : QToolBar(tr("Outils"), par
     setOrientation(Qt::Vertical);
     setIconSize({20, 20});
 
-    // Les groupes dans une boîte reconstruite quand la disposition change
+    // Une seule action extensible : la barre réorganise ses outils avant que Qt ne les envoie dans le débordement.
     groupsBox_ = new QWidget;
-    groupsLayout_ = new QVBoxLayout(groupsBox_);
-    groupsLayout_->setContentsMargins(0, 0, 0, 0);
-    groupsLayout_->setSpacing(1);
+    groupsBox_->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Expanding);
+    groupButtons_ = new QButtonGroup(groupsBox_);
     addWidget(groupsBox_);
+    preferredColumns_ = std::clamp(QSettings().value(QStringLiteral("toolbar/columns"), 1).toInt(), 1, 2);
+    columnsButton_ = new QToolButton(groupsBox_);
+    columnsButton_->setObjectName(QStringLiteral("toolbarColumns"));
+    columnsButton_->setAutoRaise(true);
+    columnsButton_->setFixedSize(32, 17);
+    columnsButton_->setIconSize({14, 14});
+    columnsButton_->setStyleSheet(QStringLiteral("QToolButton { padding: 0; }"));
+    const auto refreshArrow = [this] {
+        const bool one = preferredColumns_ == 1;
+        columnsButton_->setIcon(icons::get(one ? QStringLiteral("chevron-right") : QStringLiteral("chevron-left")));
+        columnsButton_->setToolTip(one ? tr("Afficher sur deux colonnes") : tr("Afficher sur une colonne"));
+        columnsButton_->setAccessibleName(columnsButton_->toolTip());
+    };
+    refreshArrow();
+    connect(columnsButton_, &QToolButton::clicked, this, [this, refreshArrow] {
+        preferredColumns_ = preferredColumns_ == 1 ? 2 : 1;
+        QSettings().setValue(QStringLiteral("toolbar/columns"), preferredColumns_);
+        refreshArrow();
+        arrange();
+    });
     // « … » : Modifier la barre d'outils, puis les outils supplémentaires
-    extras_ = new QToolButton;
+    extras_ = new QToolButton(groupsBox_);
     extras_->setObjectName(QStringLiteral("toolbarExtras"));
     extras_->setIcon(icons::get(QStringLiteral("ellipsis")));
     extras_->setToolTip(tr("Modifier la barre d'outils"));
@@ -102,26 +132,23 @@ ToolBox::ToolBox(ToolState* tools, QWidget* parent) : QToolBar(tr("Outils"), par
     extras_->setPopupMode(QToolButton::InstantPopup);
     extras_->setStyleSheet(QStringLiteral("QToolButton::menu-indicator { image: none; }"));
     extras_->setMenu(new QMenu(extras_));
-    addWidget(extras_);
-
-    addSeparator();
-    well_ = new ColorWell(tools_);
-    addWidget(well_);
-    addSeparator();
+    footerDivider_ = toolDivider(groupsBox_);
+    well_ = new ColorWell(tools_, groupsBox_);
     const auto mode = [this](const char* icon, const QString& tip) {
-        auto* b = new QToolButton;
+        auto* b = new QToolButton(groupsBox_);
         b->setIcon(icons::get(QLatin1String(icon)));
         b->setToolTip(tip);
         b->setAutoRaise(true);
         b->setFixedSize(32, 30);
-        addWidget(b);
         return b;
     };
     quickMask_ = mode("circle-dot", {});
     quickMask_->installEventFilter(this);
     quickMask_->setObjectName(QStringLiteral("quickMask"));
     quickMask_->setCheckable(true); // l'état et le clic passent par la commande Sélection › Mode Masque
-    mode("monitor", tr("Mode d'affichage (F)"))->setEnabled(false); // pas encore fait
+    screenMode_ = mode("monitor", tr("Mode d'affichage (F)"));
+    screenMode_->setEnabled(false); // pas encore fait
+    groupsBox_->installEventFilter(this);
     layout_ = ToolbarLayout::load();
     rebuild();
 }
@@ -134,25 +161,23 @@ void ToolBox::setToolbarLayout(const ToolbarLayout& layout)
 
 void ToolBox::rebuild()
 {
-    for (Group& g : groups_) delete g.button;
-    groups_.clear();
-    while (QLayoutItem* item = groupsLayout_->takeAt(0)) {
-        delete item->widget();
-        delete item;
+    for (Group& g : groups_) {
+        delete g.button;
+        delete g.divider;
     }
-    auto* exclusive = new QButtonGroup(groupsBox_);
+    groups_.clear();
     groups_.reserve(layout_.groups.size());
     for (const std::vector<Tool>& members : layout_.groups) {
         // Outil montré : le premier du groupe, ou le premier qui fonctionne s'il y en a un
         const auto firstDone = std::find_if(members.begin(), members.end(), [](Tool t) { return toolInfo(t).done; });
         const bool anyDone = firstDone != members.end();
-        auto* button = new QToolButton;
+        auto* button = new QToolButton(groupsBox_);
         button->setCheckable(true);
         button->setAutoRaise(true);
         button->setEnabled(anyDone);
         button->setFixedSize(32, 28);
         button->setIconSize(iconSize());
-        exclusive->addButton(button);
+        groupButtons_->addButton(button);
         groups_.push_back({members, anyDone ? *firstDone : members.front(), button});
         const size_t index = groups_.size() - 1;
 
@@ -178,17 +203,13 @@ void ToolBox::rebuild()
             menu->setToolTipsVisible(richTooltips);
             for (int i = 0; i < static_cast<int>(members.size()); ++i) menu->actions()[i]->setToolTip(toolTip(members[static_cast<size_t>(i)]));
         }
-        groupsLayout_->addWidget(button);
-        // Séparateurs de Photoshop : après la sélection et le recadrage, la retouche et la peinture, le vectoriel
-        if (std::find(members.begin(), members.end(), Tool::Eyedropper) != members.end() ||
+        button->show();
+        // La fin d'une section coupe la rangée, même quand sa dernière case est libre.
+        if (std::find(members.begin(), members.end(), Tool::Move) != members.end() ||
+            std::find(members.begin(), members.end(), Tool::Eyedropper) != members.end() ||
             std::find(members.begin(), members.end(), Tool::Dodge) != members.end() ||
-            std::find(members.begin(), members.end(), Tool::Rectangle) != members.end()) {
-            auto* line = new QFrame;
-            line->setFrameShape(QFrame::HLine);
-            line->setFixedHeight(5);
-            line->setStyleSheet(QStringLiteral("color: #3c3c3c;"));
-            groupsLayout_->addWidget(line);
-        }
+            std::find(members.begin(), members.end(), Tool::Rectangle) != members.end())
+            groups_.back().divider = toolDivider(groupsBox_);
     }
     // Le menu « … » : Modifier la barre d'outils…, puis les outils supplémentaires
     QMenu* menu = extras_->menu();
@@ -204,10 +225,72 @@ void ToolBox::rebuild()
         }
     }
     setCurrent(tools_->tool);
+    arrange();
+}
+
+void ToolBox::arrange()
+{
+    // Mesurer et placer avec la même grille, de gauche à droite puis de haut en bas.
+    // Les colonnes de plus ne changent jamais la préférence, même si la fenêtre est enregistrée ainsi.
+    const int pitch = extras_->width() + 1;
+    const auto grid = [&](int columns, bool dividers, bool place) {
+        const int width = std::max(well_->width(), columns * pitch - 1);
+        const int left = (width - (columns * pitch - 1)) / 2;
+        int y = 0, column = 0;
+        const auto center = [&](QWidget* w) {
+            if (place) w->move((width - w->width()) / 2, y);
+            y += w->height() + 1;
+        };
+        const auto cell = [&](QToolButton* button) {
+            if (place) button->move(left + column * pitch, y);
+            if (++column == columns) {
+                column = 0;
+                y += button->height() + 1;
+            }
+        };
+        const auto divider = [&](QWidget* line) {
+            if (column) y += extras_->height() + 1;
+            column = 0;
+            if (place) line->setGeometry(0, y, width, line->height());
+            y += line->height() + 1;
+        };
+        center(columnsButton_);
+        for (const Group& g : groups_) {
+            cell(g.button);
+            if (!g.divider) continue;
+            if (place) g.divider->setVisible(dividers);
+            if (dividers) divider(g.divider);
+        }
+        cell(extras_);
+        divider(footerDivider_);
+        center(well_);
+        if (columns == 1) {
+            center(quickMask_);
+            center(screenMode_);
+        } else {
+            if (place) {
+                quickMask_->move((width - 2 * pitch + 1) / 2, y);
+                screenMode_->move(quickMask_->x() + pitch, y);
+            }
+            y += quickMask_->height() + 1;
+        }
+        if (place && groupsBox_->width() != width) groupsBox_->setFixedWidth(width);
+        return y - 1;
+    };
+    const int available = groupsBox_->height();
+    const int limit = std::max(2, groupCount() + 1);
+    // Fenêtre très basse : si même une rangée par section ne tient pas, rapprocher les sections.
+    const bool dividers = grid(limit, true, false) <= available;
+    int columns = preferredColumns_;
+    while (columns < limit && grid(columns, dividers, false) > available) ++columns;
+    grid(columns, dividers, true);
 }
 
 bool ToolBox::eventFilter(QObject* watched, QEvent* event)
 {
+    if (watched == groupsBox_ && event->type() == QEvent::Resize &&
+        static_cast<QResizeEvent*>(event)->oldSize().height() != groupsBox_->height())
+        arrange();
     if (event->type() == QEvent::MouseButtonDblClick && static_cast<QMouseEvent*>(event)->button() == Qt::LeftButton) {
         if (watched == quickMask_) {
             emit quickMaskDoubleClicked();

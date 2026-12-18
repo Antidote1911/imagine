@@ -1,8 +1,17 @@
 #include "colormenu.h"
 
+#include <QMouseEvent>
 #include <QPainter>
 #include <QPaintEvent>
 #include <QTimer>
+
+void ColorMenuBar::mousePressEvent(QMouseEvent* event)
+{
+    if (event->button() == Qt::LeftButton && event->modifiers().testFlag(Qt::ControlModifier))
+        if (QAction* action = actionAt(event->position().toPoint()); action && action->isEnabled())
+            if (auto* menu = qobject_cast<ColorMenu*>(action->menu())) menu->revealForOpening();
+    QMenuBar::mousePressEvent(event);
+}
 
 ColorMenu::ColorMenu(const QString& title, QWidget* parent) : QMenu(title, parent)
 {
@@ -31,12 +40,15 @@ QColor ColorMenu::color(int index)
 void ColorMenu::prepare()
 {
     // Les commandes masquées, puis « Afficher tous les éléments de menu » s'il y en a
+    if (auto* parent = qobject_cast<ColorMenu*>(parentWidget()); parent && parent->revealed_) revealed_ = true;
     bool hidden = false;
     for (QAction* a : actions()) {
         if (a == showAll_ || a == showAllSeparator_) continue;
-        const bool hide = a->property(kHidden).toBool();
-        if (!revealed_) a->setVisible(!hide);
-        hidden = hidden || hide;
+        // Les actions masquées par le document ou par un préréglage supprimé gardent leur visibilité.
+        if (a->property(kHidden).toBool()) {
+            a->setVisible(revealed_);
+            hidden = true;
+        }
     }
     if (hidden && !showAll_) {
         showAllSeparator_ = addSeparator();
@@ -49,9 +61,8 @@ void ColorMenu::prepare()
     }
 }
 
-void ColorMenu::revealAll()
+void ColorMenu::revealForOpening()
 {
-    const QPoint at = pos();
     revealed_ = true;
     for (QAction* a : actions())
         if (a->property(kHidden).toBool()) a->setVisible(true);
@@ -59,10 +70,16 @@ void ColorMenu::revealAll()
         showAll_->setVisible(false);
         showAllSeparator_->setVisible(false);
     }
-    // Le menu se rouvre aussitôt, toutes ses commandes visibles
-    QTimer::singleShot(0, this, [this, at] {
-        revealed_ = true;
-        popup(at);
+}
+
+void ColorMenu::revealAll()
+{
+    // Même depuis un sous-menu, rouvrir le menu de la barre et transmettre le choix à ses sous-menus.
+    auto* top = this;
+    while (auto* parent = qobject_cast<ColorMenu*>(top->parentWidget())) top = parent;
+    top->revealForOpening();
+    QTimer::singleShot(0, top, [top, at = top->pos()] {
+        if (top->revealed_ && !top->isVisible()) top->popup(at);
     });
 }
 

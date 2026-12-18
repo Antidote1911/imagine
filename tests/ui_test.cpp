@@ -7794,6 +7794,121 @@ private slots:
                 std::ranges::none_of(area->findChildren<QWidget*>(QStringLiteral("floatingDocument")), [](QWidget* f) { return f->isVisible(); }));
     }
 
+    void wholeMenuOnce()
+    {
+        const QString key = QStringLiteral("menus/hidden");
+        const auto old = QSettings().value(key);
+        const auto restore = qScopeGuard([&] { if (old.isValid()) QSettings().setValue(key, old); else QSettings().remove(key); });
+        const QStringList hidden{QStringLiteral("edit.fade"), QStringLiteral("edit.transform.skew"), QStringLiteral("file.new")};
+        QSettings().setValue(key, hidden);
+        MainWindow w;
+        w.resize(1600, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        QVERIFY(w.newDocument(120, 80, true));
+        auto* bar = w.menuBar();
+        const auto owner = [](QAction* a) -> ColorMenu* {
+            for (auto* object : a->associatedObjects())
+                if (auto* menu = qobject_cast<ColorMenu*>(object)) return menu;
+            return nullptr;
+        };
+        auto* fade = w.command(hidden[0]);
+        auto* skew = w.command(hidden[1]);
+        auto* fileNew = w.command(hidden[2]);
+        auto* edit = owner(fade);
+        auto* transform = owner(skew);
+        auto* file = owner(fileNew);
+        QVERIFY(edit && transform && file);
+        const auto title = bar->actionGeometry(edit->menuAction()).center();
+        QVERIFY(!fade->isVisible() && !skew->isVisible() && !fileNew->isVisible());
+        QTest::mouseClick(bar, Qt::LeftButton, Qt::ControlModifier, title);
+        QTRY_VERIFY(edit->isVisible());
+        QVERIFY(fade->isVisible());
+        QVERIFY(!fileNew->isVisible());
+        QVERIFY(!edit->showAllAction() || !edit->showAllAction()->isVisible());
+        emit transform->aboutToShow();
+        QVERIFY(skew->isVisible());
+        emit transform->aboutToHide();
+        QTest::keyClick(edit, Qt::Key_Escape);
+        QTRY_VERIFY(!edit->isVisible());
+        QVERIFY(!fade->isVisible() && !skew->isVisible());
+        QTest::mouseClick(bar, Qt::LeftButton, {}, title);
+        QTRY_VERIFY(edit->isVisible());
+        QVERIFY(!fade->isVisible());
+        QVERIFY(edit->showAllAction() && edit->showAllAction()->isVisible());
+        QCOMPARE(edit->actions().back(), edit->showAllAction());
+        QVERIFY(edit->actions().at(edit->actions().size() - 2)->isSeparator());
+        // Hors écran, Qt peut placer cette ligne dans une deuxième colonne en partie hors de la vue.
+        const QRect row = edit->actionGeometry(edit->showAllAction()).intersected(edit->rect());
+        QVERIFY(!row.isEmpty());
+        QTest::mouseClick(edit, Qt::LeftButton, {}, row.center());
+        QTRY_VERIFY(edit->isVisible() && fade->isVisible());
+        QVERIFY(!edit->showAllAction()->isVisible());
+        edit->close();
+        QVERIFY(!fade->isVisible());
+        QCOMPARE(QSettings().value(key).toStringList(), hidden);
+    }
+
+    void shortcutCategories()
+    {
+        MainWindow w;
+        w.resize(1500, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* action = w.command(QStringLiteral("edit.keyboardShortcuts"));
+        const auto check = [&](bool reopened) {
+            QTimer::singleShot(0, &w, [reopened] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                const auto close = qScopeGuard([dlg] { dlg->reject(); });
+                auto* tree = dlg->findChild<QTreeWidget*>(QStringLiteral("shortcutsTree"));
+                auto* kind = dlg->findChild<QComboBox*>(QStringLiteral("shortcutsKind"));
+                auto* search = dlg->findChild<QLineEdit*>(QStringLiteral("shortcutsSearch"));
+                auto* matchCase = dlg->findChild<QCheckBox*>(QStringLiteral("shortcutsMatchCase"));
+                auto* empty = dlg->findChild<QLabel*>(QStringLiteral("shortcutsEmpty"));
+                QVERIFY(tree && kind && search && matchCase && empty);
+                QCOMPARE(kind->currentIndex(), reopened ? 2 : 0);
+                if (reopened) {
+                    QVERIFY(search->text().isEmpty());
+                    QVERIFY(!empty->isVisible());
+                    return;
+                }
+                QSet<QString> headings, hints;
+                for (int i : {0, 1, 3, 2}) {
+                    kind->setCurrentIndex(i);
+                    headings.insert(tree->headerItem()->text(0));
+                    hints.insert(search->placeholderText());
+                    QCOMPARE(empty->isVisible(), i == 1 || i == 3);
+                }
+                QCOMPARE(headings.size(), 4);
+                QCOMPARE(hints.size(), 4);
+                QCOMPARE(search->placeholderText(), QStringLiteral("Rechercher dans les outils"));
+                QCOMPARE(tree->headerItem()->text(0), QStringLiteral("Commande du panneau Outils"));
+                search->setText(QStringLiteral("lasso"));
+                int count = 0;
+                for (int i = 0; i < tree->topLevelItemCount(); ++i) {
+                    auto* row = tree->topLevelItem(i);
+                    if (row->isHidden()) continue;
+                    QVERIFY(row->text(0).contains(QStringLiteral("Lasso")));
+                    ++count;
+                }
+                QVERIFY(count >= 3);
+                matchCase->click();
+                QVERIFY(empty->isVisible());
+                search->setText(QStringLiteral("Lasso"));
+                QVERIFY(!empty->isVisible());
+                kind->setCurrentIndex(0);
+                search->setText(QStringLiteral("Edition Atténuer"));
+                QVERIFY(!empty->isVisible());
+                kind->setCurrentIndex(2);
+                QVERIFY(empty->isVisible());
+            });
+            action->trigger();
+        };
+        check(false);
+        check(true); // Annuler conserve la catégorie, pas le filtre
+    }
+
     void customizeMenus()
     {
         QSettings().remove(QStringLiteral("menus"));
@@ -7983,6 +8098,89 @@ private slots:
         QVERIFY(!QSettings().contains(QStringLiteral("keyboard/set")));
         askSetFile = nullptr;
         QDir(shortcutSetsFolder()).removeRecursively();
+    }
+
+    void toolbarColumns()
+    {
+        const QString key = QStringLiteral("toolbar/columns");
+        const QVariant before = QSettings().value(key);
+        const auto restore = qScopeGuard([&] { if (before.isValid()) QSettings().setValue(key, before); else QSettings().remove(key); });
+        QSettings().remove(key);
+        ToolState tools;
+        QMainWindow w;
+        auto* bar = new ToolBox(&tools);
+        w.addToolBar(Qt::LeftToolBarArea, bar);
+        w.setCentralWidget(new QWidget);
+        w.resize(1000, 1150);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* arrow = bar->findChild<QToolButton*>(QStringLiteral("toolbarColumns"));
+        QVERIFY(arrow);
+        auto* rail = bar->extrasButton()->parentWidget();
+        const auto columns = [&] {
+            QSet<int> x;
+            for (auto* b : rail->findChildren<QToolButton*>(QString(), Qt::FindDirectChildrenOnly))
+                if (b->isCheckable() && b != bar->quickMaskButton()) x.insert(b->x());
+            return x.size();
+        };
+        const auto fits = [&] {
+            if (!rail->isVisible() || !bar->rect().contains(rail->geometry())) return false;
+            QRegion occupied;
+            int groups = 0;
+            for (auto* b : rail->findChildren<QToolButton*>(QString(), Qt::FindDirectChildrenOnly)) {
+                if (!b->isVisible() || !rail->rect().contains(b->geometry()) || occupied.intersects(b->geometry())) return false;
+                occupied += b->geometry();
+                if (b->isCheckable() && b != bar->quickMaskButton()) ++groups;
+            }
+            return groups == bar->groupCount();
+        };
+        const auto capture = [&](const QString& name) {
+            if (const auto dir = qEnvironmentVariable("IMAGINE_CAPTURES"); !dir.isEmpty()) bar->grab().save(dir + name);
+        };
+        QTRY_COMPARE(columns(), 1);
+        QTRY_VERIFY(fits());
+        capture(QStringLiteral("/outils-haut.png"));
+        const int narrow = bar->width();
+        w.resize(1000, 520);
+        QTRY_VERIFY(columns() >= 2 && bar->width() > narrow);
+        QTRY_VERIFY(fits());
+        capture(QStringLiteral("/outils-bas.png"));
+        QVERIFY(!QSettings().contains(key));
+        w.resize(1000, 320);
+        QTRY_VERIFY(columns() > 2);
+        QTRY_VERIFY(fits());
+        capture(QStringLiteral("/outils-tres-bas.png"));
+        const QString tip = arrow->toolTip();
+        QTest::mouseClick(arrow, Qt::LeftButton);
+        QVERIFY(arrow->toolTip() != tip);
+        QCOMPARE(QSettings().value(key).toInt(), 2);
+        QVERIFY(columns() > 2);
+        w.resize(1000, 1150);
+        QTRY_COMPARE(columns(), 2);
+        QTRY_VERIFY(fits());
+        QTest::mouseClick(arrow, Qt::LeftButton);
+        QTRY_COMPARE(columns(), 1);
+        QTRY_COMPARE(bar->width(), narrow);
+        QCOMPARE(arrow->toolTip(), tip);
+        // Une barre personnalisée peut avoir une case par outil. Le repli ne touche ni les groupes ni l'outil actif.
+        ToolbarLayout split;
+        for (const auto& group : toolGroups())
+            for (const auto tool : group) split.groups.push_back({tool});
+        w.resize(1000, 480);
+        bar->setToolbarLayout(split);
+        QTRY_VERIFY(columns() > 2 && fits());
+        QVERIFY(bar->toolbarLayout() == split);
+        bar->setCurrent(Tool::Zoom);
+        const auto selected = [&]() -> QToolButton* {
+            for (auto* b : rail->findChildren<QToolButton*>())
+                if (b->isChecked() && b != bar->quickMaskButton()) return b;
+            return nullptr;
+        };
+        auto* zoom = selected();
+        QVERIFY(zoom);
+        w.resize(1000, 980);
+        QTRY_VERIFY(fits());
+        QCOMPARE(selected(), zoom);
     }
 
     void customizeToolbar()

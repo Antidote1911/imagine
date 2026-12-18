@@ -478,6 +478,7 @@ private:
     void openPreferences(int page);
     void applyPreferences();
     std::vector<class QShortcut*> toolShortcuts_;
+    int shortcutCategory_ = 0; // dernière catégorie de raccourcis ouverte, y compris après Annuler
     void editShortcuts(int tab = 0); // tab 1 : onglet Menus (Edition › Menus…)
     void setCommandKeys(const QString& id, const QString& keys);
     // Ctrl+Alt avec les touches de Zoom avant et Zoom arrière : le même pas, « Le zoom redimensionne les fenêtres »

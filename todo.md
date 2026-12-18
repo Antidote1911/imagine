@@ -452,7 +452,8 @@ Fait :
       présents et grisés, et plusieurs pages (Intégrations IA, Journal de l'historique,
       Disques de travail, Repères, Modules externes, Texte, Commandes améliorées) n'ont qu'une
       note. « Paramètres RAW par défaut… » reste grisé
-- [ ] Raccourcis clavier : menus de l'application et lettres des outils (menus des panneaux grisés), un seul
+- [ ] Raccourcis clavier : menus de l'application et lettres des outils. Les catégories Menus des panneaux et Espaces de travail
+      restent vides comme dans PhotoCraft. Un seul
       raccourci par commande ; les ensembles enregistrés (fichiers .kys du dossier shortcut-sets) nomment les commandes
       par leur identifiant d'Imagine : un fichier .kys de Photoshop n'est pas lu (PhotoCraft le lit par la table de
       correspondance de craft-keymap, absente ici)
@@ -471,8 +472,7 @@ Fait :
 - [ ] Sélecteur de couleurs : « Bibliothèques de couleurs » grisé
 - [ ] Icônes : jeu Lucide en attendant des icônes dessinées sur celles de Photoshop ; plusieurs outils d'un
       même groupe partagent une icône
-- [ ] Barre d'outils sur deux colonnes quand la fenêtre est trop basse (aujourd'hui les derniers outils
-      passent dans un menu de débordement)
+- [x] Barre d’outils sur plusieurs colonnes quand la fenêtre est trop basse. Le nombre choisi revient en agrandissant la fenêtre.
 - [x] Panneau Réglages : « Ajouter un réglage » et les seize boutons des calques de réglage, en trois rangées
 - [ ] Réglages : icônes de Lucide, pas celles de Photoshop ; pas de « Paramètres prédéfinis de réglage » (version
       récente de Photoshop) ; la boîte du réglage s'ouvre à la place du panneau Propriétés
@@ -2479,8 +2479,11 @@ de pixels et Aperçu de la forme gardés sans ligne de menu). Reste à porter, p
 - [x] Mode Masque (#14012, #19871). L’info-bulle indique la commande, son raccourci et le double-clic. Le double-clic
       active le mode et ouvre les options communes avec le panneau Couches. La session retient la couleur, l’opacité et les zones indiquées.
 - [x] Format des pixels (#25194). Même liste continue dans le menu et la boîte de suppression, boutons à droite.
-- [ ] Interface : barre d'outils sur plusieurs colonnes (#13426) ; Ctrl + clic sur un menu (#14333) ; catégories des
-      raccourcis (#14315) ; Enregistrer pendant une transformation (#22850) ; bouton Notes (#25133) ; « Click image to choose new
+- [x] Barre d’outils (#13426). Une ou deux colonnes au choix et autant de colonnes supplémentaires que nécessaire
+      en réduisant la fenêtre. La largeur temporaire ne remplace pas le choix enregistré.
+- [x] Ctrl + clic sur un titre de menu (#14333) révèle ses commandes masquées et celles des sous-menus pour une ouverture.
+- [x] Raccourcis clavier (#14315). La catégorie choisie détermine l’en-tête et la recherche, et reste sélectionnée après Annuler.
+- [ ] Interface : Enregistrer pendant une transformation (#22850) ; bouton Notes (#25133) ; « Click image to choose new
       color » (#14654) ; export `.abr` (#25008, avec l'import)
 - [x] Limites des carreaux de l'aperçu du motif en RVB (85, 142, 240) (#18315)
 
