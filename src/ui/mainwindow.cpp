@@ -4414,13 +4414,14 @@ void MainWindow::updateShowAllNone()
 {
     QAction* all = commands_.value(QStringLiteral("view.show.all"));
     QAction* none = commands_.value(QStringLiteral("view.show.none"));
-    if (!all || !none) return;
-    // Chaque case recalcule l'état, quel que soit le chemin qui la change
-    for (QAction* a : showItems() << commands_.value(QStringLiteral("view.extras")))
-        connect(a, &QAction::toggled, this, &MainWindow::updateShowAllNone, Qt::UniqueConnection);
+    QAction* extras = commands_.value(QStringLiteral("view.extras"));
+    if (!all || !none || !extras) return;
+    // Chaque case recalcule l'état, quel que soit le chemin qui la change.
+    connect(extras, &QAction::toggled, this, &MainWindow::updateShowAllNone, Qt::UniqueConnection);
     const QAction* slices = commands_.value(QStringLiteral("view.show.slices"));
-    bool allOn = commands_.value(QStringLiteral("view.extras"))->isChecked(), allOff = true;
-    for (const QAction* a : showItems()) {
+    bool allOn = extras->isChecked(), allOff = true;
+    for (QAction* a : showItems()) {
+        connect(a, &QAction::toggled, this, &MainWindow::updateShowAllNone, Qt::UniqueConnection);
         allOn = allOn && a->isChecked() == (a != slices);
         allOff = allOff && !a->isChecked();
     }
