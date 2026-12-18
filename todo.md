@@ -1018,7 +1018,8 @@ Fait :
 - [x] Déplacement basé sur le contenu (ContentAwareMove) — `J`
 - [x] Œil rouge (RedEye) — `J`
 - [x] Tampon de duplication (CloneStamp) — `S`
-- [x] Tampon de motif (PatternStamp) — `S`
+- [x] Tampon de motif (PatternStamp) — `S`. Espacement resserré pour que les réglages du motif restent visibles
+      dans une fenêtre de 1 200 px avec la police système.
 - [x] Goutte d'eau (Blur)
 - [x] Netteté (Sharpen)
 - [x] Doigt (Smudge)

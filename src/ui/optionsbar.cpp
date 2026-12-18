@@ -474,6 +474,7 @@ QWidget* OptionsBar::brushPage(BrushPage& page, img::BrushSettings* settings, To
     page.settings = settings;
     auto* w = page.widget = new QWidget;
     QHBoxLayout* l = row(w);
+    if (stamp) l->setSpacing(2); // laisser la place aux réglages du motif à 1 200 px, même avec une police large
 
     page.preset = presetButton(&page.size, &page.hardness);
     l->addWidget(page.preset);
