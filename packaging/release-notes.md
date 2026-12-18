@@ -1,45 +1,53 @@
-Imagine 0.15.1 is a corrective release that follows PhotoCraft's latest changes.
+Imagine 0.16.0 adds editable mockups, rounded corners for path-based shapes and a way to save all open documents at once.
 
 [Version française plus bas](#français)
 
 ## Downloads
 
-- **Windows (installer)**: `Imagine-0.15.1-windows-x64-setup.exe`. It installs for the current user without administrator rights, adds Start menu and desktop shortcuts, and can be uninstalled from Installed apps. Imagine 0.5.0 and later on Windows offer this version by themselves (Help › Check for Updates…).
-- **Windows (portable)**: `Imagine-0.15.1-windows-x64.zip`. Unzip it anywhere and run `imagine.exe`.
-- **Linux**: `Imagine-0.15.1-linux-x86_64.AppImage`. Run `chmod +x Imagine-0.15.1-linux-x86_64.AppImage`, then run the file.
-- **Beauty retouch plug-in**: `beauty-retouch.wasm`. In Imagine, choose Plugins › Manage Plugins… or Filter › Plug-ins.
-- **Arch Linux**: `packaging/arch/PKGBUILD` builds the `imagine-git` package from the repository.
+| Platform | File | Getting started |
+| --- | --- | --- |
+| Windows installer | `Imagine-0.16.0-windows-x64-setup.exe` | Install for your account without administrator rights. You can also use Help › Check for Updates… in Imagine. |
+| Windows portable | `Imagine-0.16.0-windows-x64.zip` | Unzip the folder and run `imagine.exe`. |
+| Linux | `Imagine-0.16.0-linux-x86_64.AppImage` | Run `chmod +x Imagine-0.16.0-linux-x86_64.AppImage`, then open the file. |
+| Beauty retouch plug-in | `beauty-retouch.wasm` | Install it from Plugins › Manage Plugins…, then open Filter › Plug-ins. |
+
+Arch Linux users can build `imagine-git` with the [PKGBUILD](https://github.com/Antidote1911/imagine/blob/v0.16.0/packaging/arch/PKGBUILD).
 
 ## What's new
 
-- **Red Eye**: a dark, saturated red pupil is no longer taken for skin and is now corrected.
-- **Snapping**: after a move, the moved layer is a snapping target again, also for a guide dragged from a ruler.
-- **Modes**: the Brightness/Contrast adjustment layer is unavailable in Bitmap and Indexed Color; Quick Mask is refused in Bitmap with an alert; Image › Mode history states are named after the menu item.
-- **Measurement Log**: "Ruler N", "Count N" and "Measurement N" each have their own counter; scaled areas are rounded to six significant digits.
-- **Display**: the Info panel shows "0.0°" instead of "-0.0°"; the Alt + right-drag brush preview follows the brush opacity; Pattern Preview tile bounds use the reference light blue.
+- **Mockups.** Select a photo and the artwork above it, then right-click in Layers and choose Convert to Mockup. The artwork follows the folds, lighting and texture of the photo. Save as `.imagine` to keep the settings editable.
+- **Shape layers.** Layer › Round Corners… previews the radius on straight and curved segments across selected shapes. You can undo the whole change in one step. Live shapes keep their own controls in Properties.
+- **Documents.** File › Save All saves each modified document once and reports anything left unsaved. In History, choose a state to open as a new document without losing the original's redo history.
+- **Layers.** Use Alt + [ or ] to move through layers and add Shift to extend the selection. Drop layers into empty or collapsed groups. Isolate Layers keeps a separate selection for each document.
+- **Smart Objects.** Change interpolation in Properties and render the placement again from its source.
+- **PSD and PSB.** Saving an unchanged layered file can preserve its original merged image. Unicode path names survive a round trip, and Imagine reports oversized RLE rows while recovering their pixels.
+- **Measurements and display.** The Measurement Log uses the document's native precision. This release also fixes a startup issue with Show All and Show None.
 
-PSD support has not been tried in Photoshop itself: keep a copy of your original files.
-
-Known gaps are listed in [todo.md](https://github.com/Antidote1911/imagine/blob/v0.15.1/todo.md) (in French).
+PSD compatibility has not been tested in Photoshop itself. Keep copies of your originals. See [known limitations](https://github.com/Antidote1911/imagine/blob/v0.16.0/todo.md) (in French).
 
 ## Français
 
-Imagine 0.15.1 est une version de corrections qui suit les derniers changements de PhotoCraft.
+Imagine 0.16.0 permet de créer des maquettes modifiables, d'arrondir les angles de formes tracées et d'enregistrer tous les documents ouverts en une seule fois.
 
-- **Windows (installateur)** : `Imagine-0.15.1-windows-x64-setup.exe`. Il installe Imagine pour l'utilisateur, sans droits d'administrateur. Il ajoute un raccourci dans le menu Démarrer et un sur le bureau. On le désinstalle depuis Applications installées. Imagine 0.5.0 et suivants sous Windows proposent eux-mêmes cette version (Aide › Rechercher les mises à jour…).
-- **Windows (portable)** : `Imagine-0.15.1-windows-x64.zip`. Le décompresser où l'on veut, puis lancer `imagine.exe`.
-- **Linux** : `Imagine-0.15.1-linux-x86_64.AppImage`. Le rendre exécutable (`chmod +x`), puis le lancer.
-- **Module Retouche beauté** : `beauty-retouch.wasm`. Dans Imagine, Modules externes › Gérer les modules externes… ou Filtre › Modules externes.
-- **Arch Linux** : `packaging/arch/PKGBUILD` construit le paquet `imagine-git` depuis le dépôt.
+### Téléchargements
+
+| Plateforme | Fichier | Mise en route |
+| --- | --- | --- |
+| Installateur Windows | `Imagine-0.16.0-windows-x64-setup.exe` | Installez Imagine sans droits d'administrateur. Vous pouvez aussi passer par Aide › Rechercher les mises à jour… |
+| Windows portable | `Imagine-0.16.0-windows-x64.zip` | Décompressez l'archive et lancez `imagine.exe`. |
+| Linux | `Imagine-0.16.0-linux-x86_64.AppImage` | Exécutez `chmod +x Imagine-0.16.0-linux-x86_64.AppImage`, puis ouvrez le fichier. |
+| Module de retouche beauté | `beauty-retouch.wasm` | Installez-le via Modules externes › Gérer les modules externes…, puis ouvrez Filtre › Modules externes. |
+
+Sur Arch Linux, le [PKGBUILD](https://github.com/Antidote1911/imagine/blob/v0.16.0/packaging/arch/PKGBUILD) permet de construire le paquet `imagine-git`.
 
 ### Nouveautés
 
-- **Yeux rouges** : une pupille rouge sombre et saturée n'est plus prise pour de la peau et elle est corrigée.
-- **Magnétisme** : après un déplacement, le calque déplacé redevient une cible du magnétisme, aussi pour un repère tiré d'une règle.
-- **Modes** : le calque de réglage Luminosité/Contraste n'est pas disponible en Bitmap ni en Couleurs indexées ; le Mode Masque est refusé en Bitmap par une alerte ; les états d'historique d'Image › Mode portent le nom de la ligne du menu.
-- **Journal des mesures** : « Règle N », « Comptage N » et « Mesure N » ont chacun leur compteur ; les surfaces à l'échelle sont arrondies à six chiffres significatifs.
-- **Affichage** : le panneau Informations affiche « 0,0° » au lieu de « -0,0° » ; l'aperçu de la forme par Alt + clic droit suit l'opacité de la forme ; les limites des carreaux de l'aperçu du motif prennent le bleu clair de Photoshop.
+- **Maquettes.** Sélectionnez une photo et l'illustration placée au-dessus, puis choisissez Convertir en maquette par clic droit dans Calques. L'illustration épouse les plis, la lumière et la texture de la photo. Enregistrez en `.imagine` pour garder les réglages modifiables.
+- **Calques de forme.** Calque › Arrondir les angles… affiche un aperçu du rayon sur les droites et les courbes des formes sélectionnées. Une seule annulation rétablit tous les tracés. Les formes dynamiques gardent leurs propres réglages dans Propriétés.
+- **Documents.** Fichier › Tout enregistrer traite une fois chaque document modifié et signale ceux qui restent à enregistrer. Dans Historique, ouvrez une copie à l'état choisi sans perdre la possibilité de rétablir les modifications de l'original.
+- **Calques.** Parcourez la pile avec Alt + [ ou ] et étendez la sélection avec Maj. Déposez des calques dans un groupe vide ou fermé. Isoler les calques garde une sélection par document.
+- **Objets dynamiques.** Changez l'interpolation dans Propriétés pour recalculer le placement depuis le contenu d'origine.
+- **PSD et PSB.** Un réenregistrement sans modification peut conserver l'image fusionnée d'origine. Les noms Unicode des tracés sont préservés. Imagine signale les rangées RLE trop longues et récupère leurs pixels.
+- **Mesures et affichage.** Le journal des mesures utilise la précision du document. Cette version corrige aussi une erreur au démarrage liée aux commandes Tout et Aucun du menu Affichage.
 
-Les PSD n'ont pas été essayés dans Photoshop lui-même : gardez une copie de vos fichiers d'origine.
-
-Les écarts connus sont listés dans [todo.md](https://github.com/Antidote1911/imagine/blob/v0.15.1/todo.md).
+La compatibilité PSD n'a pas été vérifiée dans Photoshop lui-même. Gardez une copie de vos originaux. Consultez les [écarts connus](https://github.com/Antidote1911/imagine/blob/v0.16.0/todo.md).
