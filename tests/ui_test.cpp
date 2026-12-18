@@ -1998,6 +1998,62 @@ private slots:
         QDir(dir).removeRecursively();
     }
 
+    void samplerMeanLevels()
+    {
+        img::Document doc(2, 1);
+        doc.addLayer("Paire");
+        doc.layer(0).pixels.fillRect({0, 0, 1, 1}, {1, 128, 129, 255});
+        doc.layer(0).pixels.fillRect({1, 0, 1, 1}, {2, 129, 130, 255});
+        Session session(std::move(doc), QStringLiteral("Nouveau"));
+        const auto info = session.sampleValues({0, 0}, 3);
+        QVERIFY(info);
+        QCOMPARE(info->rgb[1], 128.f / 255);
+        QCOMPARE(*session.sampleColor({0, 0}, 3), QColor(2, 128, 130));
+        QCOMPARE(*session.sampleColor({0, 0}, 3, false), QColor(2, 128, 130));
+        session.addLayer();
+        QVERIFY(!session.sampleColor({0, 0}, 3, false));
+        QCOMPARE(*session.sampleColor({0, 0}, 3), QColor(2, 128, 130));
+    }
+
+    void paintToolColorSampler()
+    {
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* canvas = w.newDocument(100, 80, true);
+        QTRY_VERIFY(canvas->width() > 50);
+        auto* s = canvas->session();
+        const int steps = s->history().count();
+        const auto click = [&](QPointF p) {
+            QTest::mouseClick(canvas, Qt::LeftButton, Qt::ShiftModifier | Qt::AltModifier, canvas->fromDoc(p).toPoint());
+        };
+        for (const Tool t : {Tool::Brush, Tool::Pencil, Tool::ColorReplacement, Tool::Gradient, Tool::PaintBucket, Tool::BackgroundEraser, Tool::MagicEraser}) {
+            w.setTool(t);
+            w.tools().foreground = Qt::green;
+            w.tools().hideColorSamplers = true;
+            click({40.25, 30.25});
+            QCOMPARE(s->samplers(), (std::vector<QPoint>{QPoint(40, 30)}));
+            QVERIFY(!w.tools().hideColorSamplers);
+            w.tools().hideColorSamplers = true;
+            click({40.25, 30.25});
+            QVERIFY(s->samplers().empty());
+            QVERIFY(w.tools().hideColorSamplers);
+            QCOMPARE(w.tools().foreground, QColor(Qt::green));
+        }
+        w.setTool(Tool::Brush);
+        click({-10, 30});
+        QVERIFY(s->samplers().empty());
+        QVERIFY(w.tools().hideColorSamplers);
+        std::vector<QPoint> full;
+        for (int i = 0; i < Session::kMaxSamplers; ++i) full.emplace_back(5 + i * 8, 5);
+        s->setSamplers(full);
+        click({40.25, 30.25});
+        QCOMPARE(s->samplers(), full);
+        QVERIFY(w.tools().hideColorSamplers);
+        QCOMPARE(s->history().count(), steps);
+    }
+
     void infoPanelAndColorSampler()
     {
         MainWindow w;
@@ -2083,6 +2139,12 @@ private slots:
         QCOMPARE(s->samplers()[1], QPoint(60, 40));
         shiftDrag({60.25, 40.25}, {65.25, 60.25});
         QCOMPARE(s->samplers()[1], QPoint(60, 60));
+        // Le pointeur sort, mais la contrainte horizontale maintient le point dans le document.
+        shiftDrag({60.25, 60.25}, {20.25, 82.25});
+        QCOMPARE(s->samplers().size(), size_t(2));
+        QCOMPARE(s->samplers()[1], QPoint(20, 60));
+        shiftDrag({20.25, 60.25}, {-9.75, 62.25});
+        QCOMPARE(s->samplers().size(), size_t(1));
         s->setSamplers({QPoint(10, 10), QPoint(80, 40)});
         QTest::mousePress(canvas, Qt::LeftButton, {}, canvas->fromDoc({80.25, 40.25}).toPoint());
         QTest::mouseMove(canvas, canvas->fromDoc({150.25, 40.25}).toPoint());

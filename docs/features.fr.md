@@ -88,6 +88,10 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Panneau Informations (F8) : couleur sous le pointeur, position, taille de la sélection et du document ; outil
   Échantillonnage de couleur (dix points au plus, gardés avec le document) ; chaque lecture et chaque point a son
   mode (couleurs réelles, niveaux de gris, RVB, Web, TSL, CMJN, Lab, total d'encre, opacité)
+- Avec les outils de peinture qui utilisent Alt pour la pipette, Maj + Alt + clic pose un échantillon ou supprime
+  celui sous le pointeur. Avec l’outil Échantillonnage de couleur, Maj contraint le déplacement à un axe,
+  même si le pointeur sort de l’image. À mi-chemin entre deux niveaux de couleur, la moyenne choisit le niveau
+  pair en 8 et 16 bits. En 32 bits, elle conserve les fractions et les hautes lumières.
 - Panneau Histogramme : couches, source, statistiques, niveau sous le pointeur
 - Règle : ligne de mesure et rapporteur (Alt), gardés avec le document, valeurs dans la barre d'options et le panneau Informations (angle, longueurs ; en pixels ou dans les unités de
   l'échelle de mesure), « Redresser le calque » (Alt : sans recadrer)

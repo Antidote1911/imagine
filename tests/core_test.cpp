@@ -9012,8 +9012,26 @@ static void testReadout()
     c = {};
     const float pair[] = {1, 0, 0, 1, 0, 0, 1, 0.25f, 0, 1, 0, 0};
     const auto mean = img::averageReadout(c, pair, 3);
-    CHECK(mean && near(mean->rgb[0], 0.8f) && near(mean->rgb[2], 0.2f) && mean->rgb[1] == 0 && near(mean->alpha, 1.25f / 3));
+    CHECK(mean && near(mean->rgb[0], 0.8f) && near(mean->rgb[2], 0.2f) && mean->rgb[1] == 0 && near(mean->alpha, 106.f / 255));
     CHECK(!img::averageReadout(c, pair + 8, 1));
+    CHECK(!img::averageReadout(c, nullptr, 0));
+    // Les demi-niveaux tombent sur le voisin pair dans chaque couche native, même en 16 bits.
+    for (const auto depth : {img::SampleType::U8, img::SampleType::U16}) {
+        c.format.sample = depth;
+        const float levels = depth == img::SampleType::U8 ? 255.f : 65535.f;
+        const float levelsPair[] = {1 / levels, 128 / levels, 129 / levels, 1, 2 / levels, 129 / levels, 130 / levels, 1};
+        const auto even = img::averageReadout(c, levelsPair, 2);
+        CHECK(even && even->rgb == (std::array<float, 3>{2 / levels, 128 / levels, 130 / levels}));
+        const float weighted[] = {100 / levels, 100 / levels, 100 / levels, 1, 107 / levels, 107.5f / levels, 108 / levels, 0.5f};
+        const auto tint = img::averageReadout(c, weighted, 2);
+        CHECK(tint && tint->rgb == (std::array<float, 3>{102 / levels, 102 / levels, 103 / levels}));
+    }
+    // En lumière linéaire, conserver les fractions et les hautes lumières. Une composante non finie annule le pixel.
+    c.format.sample = img::SampleType::F32;
+    const float bad = std::numeric_limits<float>::quiet_NaN();
+    const float hdr[] = {1.5f, 0.25f, 0, 2, 2, 0, 0, 1, bad, 1, 1, 1, 1, 1, 1, bad};
+    const auto linear = img::averageReadout(c, hdr, 4);
+    CHECK(linear && linear->linear[0] == 1.75f && linear->linear[1] == 0.125f && linear->alpha == 0.5f);
 }
 
 static void testGradientPresets()

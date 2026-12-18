@@ -109,16 +109,35 @@ Readout readoutOf(const DocumentColor& c, const float* px)
 std::optional<Readout> averageReadout(const DocumentColor& c, const float* px, size_t n)
 {
     const auto channels = static_cast<size_t>(c.format.channels()), colors = channels - 1;
-    std::array<double, 5> sum{};
+    const float levels = c.format.sample == SampleType::U8 ? 255.f : c.format.sample == SampleType::U16 ? 65535.f : 1.f;
+    std::array<double, 4> sum{};
+    double alpha = 0;
     for (size_t i = 0; i < n; ++i) {
         const float* p = px + i * channels;
-        for (size_t k = 0; k < colors; ++k) sum[k] += static_cast<double>(p[k]) * p[colors];
-        sum[colors] += p[colors];
+        if (!std::isfinite(p[colors]) || p[colors] <= 0 || !std::all_of(p, p + colors, [](float v) { return std::isfinite(v); })) continue;
+        const double a = std::min(p[colors], 1.f);
+        // Retrouver les niveaux avant la somme : multiplier la moyenne normalisée après coup peut
+        // décaler un demi-niveau exact de part ou d’autre de la limite (PhotoCraft #16131).
+        for (size_t k = 0; k < colors; ++k) {
+            const float scaled = p[k] * levels;
+            sum[k] += (std::isfinite(scaled) ? double(scaled) : double(p[k]) * levels) * a;
+        }
+        alpha += a;
     }
-    if (!(sum[colors] > 0)) return std::nullopt;
+    if (alpha <= 0) return std::nullopt;
     float mean[5];
-    for (size_t k = 0; k < colors; ++k) mean[k] = static_cast<float>(sum[k] / sum[colors]);
-    mean[colors] = static_cast<float>(sum[colors] / static_cast<double>(n));
+    for (size_t k = 0; k < colors; ++k) {
+        double v = sum[k] / alpha;
+        if (c.format.sample != SampleType::F32) {
+            v = std::clamp(v, 0., double(levels));
+            const double lower = std::floor(v);
+            const double frac = v - lower;
+            v = lower + (frac > 0.5 || (frac == 0.5 && static_cast<int>(lower) % 2 != 0) ? 1 : 0);
+        }
+        mean[k] = static_cast<float>(v) / levels;
+    }
+    mean[colors] = static_cast<float>(alpha / static_cast<double>(n));
+    if (c.format.sample != SampleType::F32) mean[colors] = std::round(mean[colors] * levels) / levels;
     return readoutOf(c, mean);
 }
 

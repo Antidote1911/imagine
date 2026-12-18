@@ -7,6 +7,7 @@
 #include "colordialogs.h"
 #include "core/colormanage.h"
 #include "core/imagefile.h"
+#include "core/nativepixels.h"
 
 #include "core/smartobject.h"
 
@@ -425,38 +426,33 @@ QImage Session::thumbnail(int maxSide) const
     return out;
 }
 
+namespace {
+// Une même lecture dans les couches du document pour la Pipette et le panneau Informations.
+std::optional<img::Readout> sampleArea(const img::Document& doc, QPoint p, int size, bool allLayers)
+{
+    if (!QRect(0, 0, doc.width(), doc.height()).contains(p)) return std::nullopt;
+    const int half = std::max(size, 1) / 2;
+    const img::Rect r = img::Rect{p.x() - half, p.y() - half, 2 * half + 1, 2 * half + 1}.intersected(doc.bounds());
+    const size_t n = static_cast<size_t>(r.w) * static_cast<size_t>(r.h);
+    std::vector<float> px(n * static_cast<size_t>(doc.color.format.channels()));
+    const auto* layer = doc.activeLayer();
+    if (allLayers || !layer) img::mergedNative(doc, r, px.data());
+    else img::readNative(layer->pixels, doc.color, r.translated(-layer->x, -layer->y), px.data());
+    return img::averageReadout(doc.color, px.data(), n);
+}
+} // namespace
+
 std::optional<QColor> Session::sampleColor(QPoint p, int size, bool allLayers) const
 {
-    if (!docRect().contains(p)) return std::nullopt;
-    const int half = std::max(size, 1) / 2;
-    const img::Rect r = img::Rect{p.x() - half, p.y() - half, 2 * half + 1, 2 * half + 1}.intersected(doc_.bounds());
-    std::vector<uint8_t> px(static_cast<size_t>(r.w) * r.h * 4);
-    const img::Layer* layer = doc_.activeLayer();
-    if (allLayers || !layer) doc_.composite(r, px.data(), r.w * 4);
-    else layer->pixels.readRect(r.translated(-layer->x, -layer->y), px.data(), r.w * 4);
-    double sr = 0, sg = 0, sb = 0, sa = 0;
-    for (size_t i = 0; i < px.size(); i += 4) {
-        sr += px[i];
-        sg += px[i + 1];
-        sb += px[i + 2];
-        sa += px[i + 3];
-    }
-    if (sa <= 0) return std::nullopt;
-    // Moyenne des couleurs prémultipliées, ramenée à l'alpha droit
-    const auto v = [&](double s) { return std::clamp(static_cast<int>(std::lround(s * 255.0 / sa)), 0, 255); };
-    const double n = static_cast<double>(px.size() / 4);
-    return QColor(v(sr), v(sg), v(sb), std::clamp(static_cast<int>(std::lround(sa / n)), 0, 255));
+    const auto value = sampleArea(doc_, p, size, allLayers);
+    if (!value) return std::nullopt;
+    const auto level = [](float v) { return qRound(v * 255.f); };
+    return QColor(level(value->rgb[0]), level(value->rgb[1]), level(value->rgb[2]), level(value->alpha));
 }
 
 std::optional<img::Readout> Session::sampleValues(QPoint p, int size) const
 {
-    if (!docRect().contains(p)) return std::nullopt;
-    const int half = std::max(size, 1) / 2;
-    const img::Rect r = img::Rect{p.x() - half, p.y() - half, 2 * half + 1, 2 * half + 1}.intersected(doc_.bounds());
-    const size_t n = static_cast<size_t>(r.w) * static_cast<size_t>(r.h);
-    std::vector<float> px(n * static_cast<size_t>(doc_.color.format.channels()));
-    img::mergedNative(doc_, r, px.data());
-    return img::averageReadout(doc_.color, px.data(), n);
+    return sampleArea(doc_, p, size, true);
 }
 
 std::optional<img::Plane> Session::paintTargetBeforePreview()
