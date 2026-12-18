@@ -40,6 +40,7 @@
 
 namespace {
 
+constexpr int kLayerUidRole = Qt::UserRole;
 constexpr int kVisibleRole = Qt::UserRole + 1;
 constexpr int kMaskRole = Qt::UserRole + 2;      // vignette du masque (QPixmap), absente sans masque
 constexpr int kMaskStateRole = Qt::UserRole + 3; // bits : 1 activé, 2 lié, 4 cible
@@ -1327,6 +1328,7 @@ void LayersPanel::setSession(Session* session)
     }
     // Rétablir les commandes sans reprendre la sélection du nouvel onglet.
     session_ = nullptr;
+    list_->clear(); // deux documents peuvent avoir les mêmes identifiants de calques
     const auto state = filterStates_.value(session);
     if (session) setFilterState(state.criteria);
     isolated_ = state.isolated;
@@ -1344,10 +1346,14 @@ void LayersPanel::setSession(Session* session)
 void LayersPanel::rebuild()
 {
     const QSignalBlocker b1(list_), b2(blend_), b3(opacity_), b4(fill_);
-    list_->clear();
     const bool on = session_ != nullptr;
     for (QWidget* w : {header_, static_cast<QWidget*>(list_), footer_}) w->setEnabled(on);
-    if (!on) return;
+    rows_.clear();
+    effects_.clear();
+    if (!on) {
+        list_->clear();
+        return;
+    }
 
     img::Document& doc = session_->doc();
     const std::vector<int> layers = visibleLayers();
@@ -1356,14 +1362,35 @@ void LayersPanel::rebuild()
         isolated_.clear();
         for (int i : layers) isolated_.insert(doc.layer(i).uid);
     }
-    rows_.clear();
-    effects_.clear();
+    // L’appui qui sélectionne un calque déclenche déjà layersChanged. Effacer la liste à ce moment
+    // invalide l’index pressé de Qt avant le premier mouvement et empêche le glisser de démarrer.
+    // Garder les lignes de même identité, y compris les sous-lignes des effets et des filtres.
+    const auto trimRows = [this](int count) {
+        if (count == 0) list_->clear();
+        else {
+            while (list_->count() > count) delete list_->takeItem(list_->count() - 1);
+        }
+    };
+    const auto rowItem = [&](int i, int effect, const QString& text) {
+        const int row = static_cast<int>(rows_.size());
+        const auto uid = doc.layer(i).uid;
+        auto* item = list_->item(row);
+        if (item && (item->data(kLayerUidRole).toULongLong() != uid || item->data(kEffectRole).toInt() != effect)) {
+            // Le premier changement de structure termine le préfixe réutilisable.
+            trimRows(row);
+            item = nullptr;
+        }
+        if (item) *item = QListWidgetItem(text); // retirer aussi les anciennes vignettes de masque
+        else item = new QListWidgetItem(text, list_);
+        rows_.push_back(i);
+        effects_.push_back(effect);
+        item->setData(kLayerUidRole, QVariant::fromValue(uid));
+        item->setData(kEffectRole, effect);
+        return item;
+    };
     for (int i : layers) {
         const img::Layer& l = doc.layer(i);
-        rows_.push_back(i);
-        effects_.push_back(-1);
-        auto* item = new QListWidgetItem(QString::fromStdString(l.name), list_);
-        item->setData(kEffectRole, -1);
+        auto* item = rowItem(i, -1, QString::fromStdString(l.name));
         const bool styled = l.style && !l.style->items.empty();
         const bool filtered = l.smart && !l.smart->filters.empty();
         const bool listOpen = std::find(fxClosed_.begin(), fxClosed_.end(), l.uid) == fxClosed_.end(); // effets et filtres
@@ -1411,11 +1438,8 @@ void LayersPanel::rebuild()
         if (filtered && listOpen) { // « Filtres dynamiques » (masque filtrant), puis les filtres, le dernier en haut
             const img::SmartObject& sm = *l.smart;
             const auto addRow = [&](const QString& text, int code, bool visible, bool shown) {
-                rows_.push_back(i);
-                effects_.push_back(code);
-                auto* e = new QListWidgetItem(text, list_);
-                e->setFlags((e->flags() & ~Qt::ItemIsEditable & ~Qt::ItemIsDragEnabled & ~Qt::ItemIsDropEnabled));
-                e->setData(kEffectRole, code);
+                auto* e = rowItem(i, code, text);
+                e->setFlags(e->flags() & ~Qt::ItemIsEditable & ~Qt::ItemIsDragEnabled & ~Qt::ItemIsDropEnabled);
                 e->setData(kVisibleRole, visible);
                 e->setData(kShownRole, shown);
                 e->setData(kDepthRole, l.depth);
@@ -1436,11 +1460,8 @@ void LayersPanel::rebuild()
         }
         if (fxOpen) { // « Effets », puis chaque effet avec son œil
             const auto addRow = [&](const QString& text, int effect, bool visible) {
-                rows_.push_back(i);
-                effects_.push_back(effect);
-                auto* e = new QListWidgetItem(text, list_);
-                e->setFlags((e->flags() & ~Qt::ItemIsEditable & ~Qt::ItemIsDragEnabled & ~Qt::ItemIsDropEnabled));
-                e->setData(kEffectRole, effect);
+                auto* e = rowItem(i, effect, text);
+                e->setFlags(e->flags() & ~Qt::ItemIsEditable & ~Qt::ItemIsDragEnabled & ~Qt::ItemIsDropEnabled);
                 e->setData(kVisibleRole, visible);
                 e->setData(kShownRole, l.style->enabled);
                 e->setData(kDepthRole, l.depth);
@@ -1452,6 +1473,7 @@ void LayersPanel::rebuild()
                 addRow(QString::fromStdString(img::effectName(l.style->items[k].kind)), static_cast<int>(k), l.style->items[k].enabled);
         }
     }
+    if (list_->count() > static_cast<int>(rows_.size())) trimRows(static_cast<int>(rows_.size()));
     // Le calque actif peut être dans un groupe fermé : aucune ligne n'est alors courante
     const auto at = std::find(rows_.begin(), rows_.end(), doc.activeOrNone());
     list_->setCurrentRow(at == rows_.end() ? -1 : static_cast<int>(at - rows_.begin()));

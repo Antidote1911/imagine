@@ -107,8 +107,9 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Layers panel filter (kind, name, effect, mode, attribute, colour, selected); Select › Find Layers, Isolate Layers.
   The Selected filter keeps the layers selected when you turned it on, even if the selection changes. Each
   document keeps its own list. Switch the filter off and on to capture the current selection.
-- Drop layers on the centre of a group row to put them inside, even if the group is empty or collapsed.
-  Hold Alt to copy them.
+- Drag a layer by its name or thumbnail, even if it is not already selected. Release over the centre of the group
+  row when an outline appears to put the layer inside. The group can be empty or collapsed.
+  Hold Alt to copy the selected layers.
 - Move tool: Auto-Select (layer or group, Ctrl for a single click), Show Transform Controls, align and distribute buttons; Layer › Align and Layer › Distribute
 - Move tool with a selection: moves the selected pixels (Alt duplicates them, arrow keys nudge them); without a selection, Alt + drag duplicates the layer and Shift + click with Auto-Select adds a layer to the selection
 - Layer › Arrange › Reverse; Layer › Quick Export as PNG (the layer alone, trimmed)

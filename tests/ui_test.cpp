@@ -7453,6 +7453,60 @@ private slots:
         QCOMPARE(s->history().count(), steps);
     }
 
+    // Le premier appui sur une ligne inactive doit pouvoir démarrer le glisser, même si les signaux
+    // de sélection sont traités avant le premier mouvement. Le dépôt seul ne vérifie pas cette séquence.
+    void dragInactiveLayerIntoGroup()
+    {
+        img::Document doc(120, 80);
+        doc.addLayer("Fond");
+        Session session(std::move(doc), QStringLiteral("Nouveau"));
+        LayersPanel panel;
+        panel.setSession(&session);
+        panel.resize(420, 480);
+        panel.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&panel));
+        auto* list = panel.findChild<QListWidget*>();
+        session.addLayer();
+        panel.findChild<QToolButton*>(QStringLiteral("newGroupButton"))->click();
+        QTRY_COMPARE(list->count(), 3);
+        QTRY_COMPARE(list->currentRow(), 0);
+        const int steps = session.history().count();
+        QWidget* viewport = list->viewport();
+        const auto drag = [&](int row, int target, bool thumb) {
+            QApplication::processEvents();
+            QPoint from = list->visualItemRect(list->item(row)).center();
+            if (thumb) from.setX(55);
+            const QPoint to = list->visualItemRect(list->item(target)).center();
+            const QPersistentModelIndex pressed(list->indexAt(from));
+            QVERIFY(pressed.isValid() && list->currentRow() != row);
+            QTest::mousePress(viewport, Qt::LeftButton, {}, from);
+            QApplication::processEvents(); // changement du calque actif
+            QTest::mouseMove(viewport, from + QPoint(0, -2)); // geste encore sous le seuil du glisser
+            QApplication::processEvents(); // éventuelle action de la vignette
+            const bool valid = pressed.isValid() && pressed == list->indexAt(from);
+            QTest::mouseRelease(viewport, Qt::LeftButton, {}, from);
+            QVERIFY(valid);
+            QCOMPARE(list->currentRow(), row);
+            // Hors écran, Qt ne livre pas le dépôt natif. Prendre la ligne réellement sélectionnée par l’appui.
+            QVERIFY(panel.droppedOnGroup(list->currentRow(), to, false));
+            QApplication::processEvents();
+        };
+        drag(1, 0, false);
+        QCOMPARE(session.doc().parentOf(1), 2);
+        QCOMPARE(session.doc().activeOrNone(), 1);
+        QCOMPARE(session.history().count(), steps + 1);
+        session.undo();
+        session.setActiveLayer(2);
+        session.setGroupExpanded(2, false);
+        QTRY_COMPARE(list->currentRow(), 0);
+        drag(1, 0, true);
+        QCOMPARE(session.doc().parentOf(1), 2);
+        QTRY_COMPARE(list->count(), 2);
+        session.setGroupExpanded(2, true);
+        QTRY_COMPARE(list->count(), 3);
+        QCOMPARE(list->currentRow(), 1);
+    }
+
     void dropIntoEmptyGroup()
     {
         MainWindow w;
