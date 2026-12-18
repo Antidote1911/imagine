@@ -563,6 +563,29 @@
     </message>
 </context>
 <context>
+    <name>ApplyDataSetDialog</name>
+    <message>
+        <source>Appliquer l&apos;ensemble de données</source>
+        <translation>Apply Data Set</translation>
+    </message>
+    <message>
+        <source>Ensemble de données :</source>
+        <translation>Data Set:</translation>
+    </message>
+    <message>
+        <source>Appliquer</source>
+        <translation>Apply</translation>
+    </message>
+    <message>
+        <source>Annuler</source>
+        <translation>Cancel</translation>
+    </message>
+    <message>
+        <source>&amp;Aperçu</source>
+        <translation>&amp;Preview</translation>
+    </message>
+</context>
+<context>
     <name>ArtboardExport</name>
     <message>
         <source>« %1 » n&apos;a pas pu être exporté :
@@ -4162,6 +4185,69 @@ or drop a file in the window.</translation>
     </message>
 </context>
 <context>
+    <name>ExportDataSetsDialog</name>
+    <message>
+        <source>Exporter les ensembles de données sous forme de fichiers</source>
+        <translation>Export Data Sets as Files</translation>
+    </message>
+    <message>
+        <source>Destination</source>
+        <translation>Destination</translation>
+    </message>
+    <message>
+        <source>Sélectionner le dossier…</source>
+        <translation>Select Folder…</translation>
+    </message>
+    <message>
+        <source>Sélectionner le dossier</source>
+        <translation>Select Folder</translation>
+    </message>
+    <message>
+        <source>Dénomination des fichiers</source>
+        <translation>File Naming</translation>
+    </message>
+    <message>
+        <source>{name} : nom de l&apos;ensemble de données ; {index} : rang sur trois chiffres ; {number}, {paddedNumber} : numéro de l&apos;ensemble ; {document} : nom du document</source>
+        <translation>{name}: data set name; {index}: three-digit position; {number}, {paddedNumber}: data set number; {document}: document name</translation>
+    </message>
+    <message>
+        <source>Nom de fichier :</source>
+        <translation>File Name:</translation>
+    </message>
+    <message>
+        <source>Extension :</source>
+        <translation>Extension:</translation>
+    </message>
+    <message>
+        <source>Windows</source>
+        <translation>Windows</translation>
+    </message>
+    <message>
+        <source>Mac OS</source>
+        <translation>Mac OS</translation>
+    </message>
+    <message>
+        <source>Unix</source>
+        <translation>Unix</translation>
+    </message>
+    <message>
+        <source>Compatibilité :</source>
+        <translation>Compatibility:</translation>
+    </message>
+    <message>
+        <source>OK</source>
+        <translation>OK</translation>
+    </message>
+    <message>
+        <source>Annuler</source>
+        <translation>Cancel</translation>
+    </message>
+    <message>
+        <source>Aucun dossier n&apos;a été sélectionné</source>
+        <translation>No folder has been selected</translation>
+    </message>
+</context>
+<context>
     <name>FileInfoDialog</name>
     <message>
         <source>Élémentaire</source>
@@ -5874,6 +5960,109 @@ or drop a file in the window.</translation>
     <message>
         <source>Indiquez une largeur et une hauteur pour le redimensionnement.</source>
         <translation>Enter a width and a height for resizing.</translation>
+    </message>
+</context>
+<context>
+    <name>ImportDataSetDialog</name>
+    <message>
+        <source>Importer un ensemble de données</source>
+        <translation>Import Data Set</translation>
+    </message>
+    <message>
+        <source>Options d&apos;importation</source>
+        <translation>Import Options</translation>
+    </message>
+    <message>
+        <source>Sélectionner un fichier…</source>
+        <translation>Select File…</translation>
+    </message>
+    <message>
+        <source>Sélectionner un fichier</source>
+        <translation>Select File</translation>
+    </message>
+    <message>
+        <source>Fichiers de texte (*.txt *.csv *.tsv);;Tous les fichiers (*)</source>
+        <translation>Text files (*.txt *.csv *.tsv);;All files (*)</translation>
+    </message>
+    <message>
+        <source>Codage :</source>
+        <translation>Encoding:</translation>
+    </message>
+    <message>
+        <source>Automatique</source>
+        <translation>Automatic</translation>
+    </message>
+    <message>
+        <source>Occidental (ISO Latin 1)</source>
+        <translation>Western (ISO Latin 1)</translation>
+    </message>
+    <message>
+        <source>Occidental (Mac OS Roman)</source>
+        <translation>Western (Mac OS Roman)</translation>
+    </message>
+    <message>
+        <source>Unicode (UTF-8)</source>
+        <translation>Unicode (UTF-8)</translation>
+    </message>
+    <message>
+        <source>Unicode (UTF-16)</source>
+        <translation>Unicode (UTF-16)</translation>
+    </message>
+    <message>
+        <source>Natif (CJK)</source>
+        <translation>Native (CJK)</translation>
+    </message>
+    <message>
+        <source>Utiliser la première colonne pour les noms d&apos;ensemble de données</source>
+        <translation>Use First Column For Data Set Names</translation>
+    </message>
+    <message>
+        <source>Remplacer les ensembles de données existants</source>
+        <translation>Replace Existing Data Sets</translation>
+    </message>
+    <message>
+        <source>OK</source>
+        <translation>OK</translation>
+    </message>
+    <message>
+        <source>Annuler</source>
+        <translation>Cancel</translation>
+    </message>
+    <message>
+        <source>Aucun fichier n&apos;a été sélectionné</source>
+        <translation>No file has been selected</translation>
+    </message>
+    <message>
+        <source>Le fichier est vide : il n&apos;a pas de première ligne de noms de variables.</source>
+        <translation>The file is empty: it has no first line of variable names.</translation>
+    </message>
+    <message>
+        <source>La première ligne contient plus de noms que le document n&apos;a de variables.</source>
+        <translation>The first line lists more names than the document has variables.</translation>
+    </message>
+    <message>
+        <source>La première ligne contient moins de noms que le document n&apos;a de variables.</source>
+        <translation>The first line lists fewer names than the document has variables.</translation>
+    </message>
+    <message>
+        <source>« %1 », dans la première ligne, n&apos;est pas une variable de ce document.</source>
+        <translation>&apos;%1&apos; in the first line is not a variable in this document.</translation>
+    </message>
+    <message>
+        <source>« %1 » apparaît plusieurs fois dans la première ligne.</source>
+        <translation>&apos;%1&apos; appears more than once in the first line.</translation>
+    </message>
+    <message>
+        <source>Il manque une valeur à l&apos;ensemble de données %1 pour au moins une variable.</source>
+        <translation>Data set %1 lacks a value for at least one variable.</translation>
+    </message>
+    <message>
+        <source>L&apos;ensemble de données %1 a plus de valeurs que la première ligne n&apos;a de noms.</source>
+        <translation>Data set %1 has more values than the first line has names.</translation>
+    </message>
+    <message>
+        <source>Ce fichier ne peut pas être importé en tant qu&apos;ensembles de données.</source>
+        <translation>This file can&apos;t be imported as data sets.</translation>
     </message>
 </context>
 <context>
@@ -8154,6 +8343,49 @@ or drop a file in the window.</translation>
     <message>
         <source>Fusionner les couches</source>
         <translation>Merge Channels</translation>
+    </message>
+    <message>
+        <source>Appliquer l&apos;ensemble de données</source>
+        <translation>Apply Data Set</translation>
+    </message>
+    <message>
+        <source>Importer un ensemble de données</source>
+        <translation>Import Data Set</translation>
+    </message>
+    <message>
+        <source>« %1 » n&apos;a pas pu être lu.</source>
+        <translation>“%1” could not be read.</translation>
+    </message>
+    <message>
+        <source>Ce fichier ne peut pas être lu : %1.</source>
+        <translation>This file can&apos;t be read: %1.</translation>
+    </message>
+    <message>
+        <source>Ensemble de données %1</source>
+        <translation>Data Set %1</translation>
+    </message>
+    <message>
+        <source>Exporter les ensembles de données</source>
+        <translation>Export Data Sets</translation>
+    </message>
+    <message>
+        <source>Les ensembles de données « %1 » et « %2 » donneraient le même fichier ; ajoutez {index} au nom de fichier pour les distinguer.</source>
+        <translation>Data sets “%1” and “%2” would give the same file; add {index} to the file name to tell them apart.</translation>
+    </message>
+    <message>
+        <source>L&apos;ensemble de données « %1 » n&apos;a pas pu être appliqué.</source>
+        <translation>Data set “%1” could not be applied.</translation>
+    </message>
+    <message>
+        <source>« %1 » n&apos;a pas pu être écrit%2</source>
+        <translation>“%1” could not be written%2</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n fichier(s) écrit(s) dans %1</source>
+        <translation>
+            <numerusform>%n file written to %1</numerusform>
+            <numerusform>%n files written to %1</numerusform>
+        </translation>
     </message>
     <message>
         <source>Ce fichier Illustrator est enregistré sans PDF : Imagine ne lit pas le PostScript.</source>
@@ -13360,7 +13592,7 @@ Do you want to continue?</translation>
     </message>
     <message>
         <source>Méthode :</source>
-        <translation type="unfinished"></translation>
+        <translation>Method:</translation>
     </message>
     <message>
         <source>Perceptuelle</source>
@@ -19488,6 +19720,26 @@ Do you want to continue?</translation>
         <translation>Place Scale Marker</translation>
     </message>
     <message>
+        <source>Impossible d&apos;appliquer l&apos;ensemble de données, car le calque est verrouillé.</source>
+        <translation>Could not apply data set because the layer is locked.</translation>
+    </message>
+    <message>
+        <source>Impossible d&apos;appliquer l&apos;ensemble de données, car le fichier de remplacement est introuvable.</source>
+        <translation>Could not apply data set because the replacement file was not found.</translation>
+    </message>
+    <message>
+        <source>Impossible de lire l&apos;image de remplacement « %1 ».</source>
+        <translation>Could not read the replacement image “%1”.</translation>
+    </message>
+    <message>
+        <source>Appliquer l&apos;ensemble de données</source>
+        <translation>Apply Data Set</translation>
+    </message>
+    <message>
+        <source>Importer les ensembles de données</source>
+        <translation>Import Data Sets</translation>
+    </message>
+    <message>
         <source>Forme</source>
         <translation>Shape</translation>
     </message>
@@ -20051,7 +20303,7 @@ Do you want to continue?</translation>
     </message>
     <message>
         <source>Supprimer</source>
-        <translation type="unfinished"></translation>
+        <translation>Delete</translation>
     </message>
     <message>
         <source>Nom du groupe</source>
@@ -21257,6 +21509,185 @@ Do you want to continue?</translation>
     <message>
         <source>Aligner le texte à droite</source>
         <translation>Right align text</translation>
+    </message>
+</context>
+<context>
+    <name>VariablesDialog</name>
+    <message>
+        <source>Variables</source>
+        <translation>Variables</translation>
+    </message>
+    <message>
+        <source>Définir</source>
+        <translation>Define</translation>
+    </message>
+    <message>
+        <source>Ensembles de données</source>
+        <translation>Data Sets</translation>
+    </message>
+    <message>
+        <source>OK</source>
+        <translation>OK</translation>
+    </message>
+    <message>
+        <source>Annuler</source>
+        <translation>Cancel</translation>
+    </message>
+    <message>
+        <source>Précédent</source>
+        <translation>Prev</translation>
+    </message>
+    <message>
+        <source>Suivant</source>
+        <translation>Next</translation>
+    </message>
+    <message>
+        <source>Calque :</source>
+        <translation>Layer:</translation>
+    </message>
+    <message>
+        <source>Calque précédent</source>
+        <translation>Previous Layer</translation>
+    </message>
+    <message>
+        <source>Calque suivant</source>
+        <translation>Next Layer</translation>
+    </message>
+    <message>
+        <source>Type de variable</source>
+        <translation>Variable Type</translation>
+    </message>
+    <message>
+        <source>Visibilité</source>
+        <translation>Visibility</translation>
+    </message>
+    <message>
+        <source>Remplacement de texte</source>
+        <translation>Text Replacement</translation>
+    </message>
+    <message>
+        <source>Remplacement des pixels</source>
+        <translation>Pixel Replacement</translation>
+    </message>
+    <message>
+        <source>Nom :</source>
+        <translation>Name:</translation>
+    </message>
+    <message>
+        <source>Méthode :</source>
+        <translation>Method:</translation>
+    </message>
+    <message>
+        <source>Adapter</source>
+        <translation>Stretch to Fit</translation>
+    </message>
+    <message>
+        <source>Remplir</source>
+        <translation>Fill</translation>
+    </message>
+    <message>
+        <source>Conformer</source>
+        <translation>Conform</translation>
+    </message>
+    <message>
+        <source>Tel quel</source>
+        <translation>As Is</translation>
+    </message>
+    <message>
+        <source>Alignement :</source>
+        <translation>Alignment:</translation>
+    </message>
+    <message>
+        <source>Écrêter à la boîte englobante</source>
+        <translation>Clip to Bounding Box</translation>
+    </message>
+    <message>
+        <source>Définissez d&apos;abord au moins une variable.</source>
+        <translation>Define at least one variable first.</translation>
+    </message>
+    <message>
+        <source>Ensemble de données :</source>
+        <translation>Data Set:</translation>
+    </message>
+    <message>
+        <source>Ensemble de données précédent</source>
+        <translation>Previous Data Set</translation>
+    </message>
+    <message>
+        <source>Ensemble de données suivant</source>
+        <translation>Next Data Set</translation>
+    </message>
+    <message>
+        <source>Nouveau</source>
+        <translation>New</translation>
+    </message>
+    <message>
+        <source>Créer un ensemble de données d&apos;après les valeurs actuelles du document</source>
+        <translation>Create a data set from the document&apos;s current values</translation>
+    </message>
+    <message>
+        <source>Supprimer</source>
+        <translation>Delete</translation>
+    </message>
+    <message>
+        <source>Visible</source>
+        <translation>Visible</translation>
+    </message>
+    <message>
+        <source>Invisible</source>
+        <translation>Hidden</translation>
+    </message>
+    <message>
+        <source>Sélectionner un fichier…</source>
+        <translation>Select File…</translation>
+    </message>
+    <message>
+        <source>Sélectionner un fichier</source>
+        <translation>Select File</translation>
+    </message>
+    <message>
+        <source>Valeur :</source>
+        <translation>Value:</translation>
+    </message>
+    <message>
+        <source>Nom</source>
+        <translation>Name</translation>
+    </message>
+    <message>
+        <source>Valeur</source>
+        <translation>Value</translation>
+    </message>
+    <message>
+        <source>Calque</source>
+        <translation>Layer</translation>
+    </message>
+    <message>
+        <source>Appliquer</source>
+        <translation>Apply</translation>
+    </message>
+    <message>
+        <source>Garder les variables et appliquer cet ensemble de données au document</source>
+        <translation>Keep the variables and apply this data set to the document</translation>
+    </message>
+    <message>
+        <source>Un nom de variable ne peut pas être vide.</source>
+        <translation>A variable name can&apos;t be empty.</translation>
+    </message>
+    <message>
+        <source>Le nom de variable « %1 » est déjà utilisé.</source>
+        <translation>The variable name “%1” is already in use.</translation>
+    </message>
+    <message>
+        <source>Un nom d&apos;ensemble de données ne peut pas être vide.</source>
+        <translation>A data set name can&apos;t be empty.</translation>
+    </message>
+    <message>
+        <source>Le nom d&apos;ensemble de données « %1 » est déjà utilisé.</source>
+        <translation>The data set name “%1” is already in use.</translation>
+    </message>
+    <message>
+        <source>Ensemble de données %1</source>
+        <translation>Data Set %1</translation>
     </message>
 </context>
 <context>

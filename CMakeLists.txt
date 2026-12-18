@@ -174,6 +174,7 @@ add_library(imagine_core STATIC
     src/core/inpaint.h    src/core/inpaint.cpp
     src/core/contentfill.h src/core/contentfill.cpp
     src/core/matchfont.h  src/core/matchfont.cpp
+    src/core/variables.h  src/core/variables.cpp
     src/core/histogram.h  src/core/histogram.cpp
     src/core/gradientpresets.h src/core/gradientpresets.cpp src/core/gradientbake.h src/core/gradientbake.cpp
     src/core/pattern.h    src/core/pattern.cpp
@@ -289,6 +290,7 @@ add_library(imagine_ui STATIC
     src/ui/selectmaskdialog.h src/ui/selectmaskdialog.cpp
     src/ui/contentawarefilldialog.h src/ui/contentawarefilldialog.cpp
     src/ui/matchfontdialog.h src/ui/matchfontdialog.cpp
+    src/ui/variablesdialogs.h src/ui/variablesdialogs.cpp
     src/ui/lensdialog.h src/ui/lensdialog.cpp
     src/ui/lensbatch.h src/ui/lensbatch.cpp
     src/ui/exportdialog.h src/ui/exportdialog.cpp

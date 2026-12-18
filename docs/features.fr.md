@@ -381,6 +381,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Fichier › Informations (Élémentaire : titre, auteur, description, mots-clés, copyright ; gardées en XMP dans les PNG)
 - Fichier › Exportation › Exporter sous et Calque › Exporter sous (PNG, JPG, GIF ; taille de l'image et de la zone de travail, Tout mettre à l'échelle avec suffixes)
 - Fichier › Exportation › Préférences d'exportation (format, qualité, emplacement dans un dossier `nom-assets`, métadonnées de l'exportation rapide)
+- Image › Variables (Définir, Ensembles de données) et Image › Appliquer l'ensemble de données (avec aperçu) : la visibilité, le texte ou les pixels d'un calque (méthode, alignement, écrêtage ; un objet dynamique reçoit l'image comme contenu) liés à des ensembles de valeurs ; Fichier › Importation › Ensembles de données variables (CSV ou tabulations, codages Automatique, ISO Latin 1, Mac OS Roman, UTF-8, UTF-16) ; Fichier › Exportation › Ensembles de données sous forme de fichiers (un PSD par ensemble, nom de fichier à jetons, compatibilité Unix) (règles de PhotoCraft)
 - Fichier › Exportation › Calques vers fichiers (BMP, JPEG, PDF, PSD, TIFF, PNG-24 ; calques visibles uniquement, rognage)
 - Fichier › Exportation › Plans de travail vers fichiers (BMP, JPEG, PDF, PSD, TIFF, PNG-24) et en PDF (un document à
   plusieurs pages ou un par plan, ordre des pages inversé, codage ZIP ou JPEG) : zones de chevauchement, arrière-plan, nom du plan dans une

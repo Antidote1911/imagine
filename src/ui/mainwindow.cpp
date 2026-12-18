@@ -13,6 +13,7 @@
 #include "colormenu.h"
 #include "toolbardialog.h"
 #include "core/blendnative.h"
+#include "core/psd/psd.h"
 #include "core/pdfimport.h"
 #include "pdfsave.h"
 #include "psdfiles.h"
@@ -93,6 +94,7 @@
 #include "selectmaskdialog.h"
 #include "contentawarefilldialog.h"
 #include "matchfontdialog.h"
+#include "variablesdialogs.h"
 #include "exportdialog.h"
 #include "printdialog.h"
 #include "fileinfodialog.h"
@@ -2492,6 +2494,11 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
                                                    false}},
         // Texte › Taille de l'aperçu de la police (réglage gardé, Moyenne par défaut)
         // Texte › Options de langue : un choix retenu, sans autre effet (comme PhotoCraft)
+        {QStringLiteral("image.variables.define"), {[this] { variablesDialog(false); }}},
+        {QStringLiteral("image.variables.dataSets"), {[this] { variablesDialog(true); }}},
+        {QStringLiteral("image.applyDataSet"), {[this] { applyDataSetDialog(); }}},
+        {QStringLiteral("file.import.variableDataSets"), {[this] { importDataSets(); }}},
+        {QStringLiteral("file.export.dataSetsAsFiles"), {[this] { exportDataSets(); }}},
         {QStringLiteral("type.matchFont"), {[this] {
              CanvasWidget* c = currentCanvas();
              if (!c || c->isEditingText()) return;
@@ -5186,6 +5193,133 @@ CanvasWidget* MainWindow::newDocument(int width, int height, bool whiteBackgroun
     auto* session = new Session(std::move(doc), tr("Nouveau"));
     session->setUntitledName(tr("Sans titre %1").arg(++untitledCounter_));
     return addCanvas(session);
+}
+
+img::ImageLoader MainWindow::dataSetLoader(Session* s)
+{
+    const QString base = s && !s->path().isEmpty() ? QFileInfo(s->path()).absolutePath() : QString();
+    return [this, base](const std::string& path) {
+        img::LoadedImage got;
+        QString file = QString::fromStdString(path);
+        if (QFileInfo(file).isRelative() && !base.isEmpty()) file = QDir(base).filePath(file);
+        if (file.isEmpty() || !QFileInfo(file).isFile()) {
+            got.missing = true;
+            return got;
+        }
+        auto doc = std::make_shared<img::Document>();
+        QString failure;
+        if (!readDocument(file, *doc, {}, &failure)) {
+            got.error = failure.toStdString();
+            return got;
+        }
+        got.doc = std::move(doc);
+        return got;
+    };
+}
+
+bool MainWindow::applyDataSet(Session* s, int index)
+{
+    QString error;
+    if (s->applyDataSet(index, dataSetLoader(s), error)) return true;
+    if (!error.isEmpty()) QMessageBox::warning(this, tr("Appliquer l'ensemble de données"), error);
+    return false;
+}
+
+void MainWindow::variablesDialog(bool dataSets)
+{
+    Session* s = idleSession();
+    if (!s) return;
+    VariablesDialog d(this, s, dataSets ? VariablesDialog::Page::DataSets : VariablesDialog::Page::Define, [this, s](int index) { return applyDataSet(s, index); });
+    d.exec();
+    updateActions();
+}
+
+void MainWindow::applyDataSetDialog()
+{
+    Session* s = idleSession();
+    if (!s || s->doc().variables.dataSets.empty()) return;
+    QStringList names;
+    for (const img::DataSet& set : s->doc().variables.dataSets) names << QString::fromStdString(set.name);
+    const img::ImageLoader load = dataSetLoader(s);
+    ApplyDataSetDialog d(
+        this, names, std::max(0, s->doc().variables.active),
+        [s, load](int index) {
+            QString error;
+            if (index < 0) s->endDataSetPreview();
+            else s->previewDataSet(index, load, error);
+        },
+        [this, s](int index) { return applyDataSet(s, index); });
+    d.exec();
+}
+
+void MainWindow::importDataSets()
+{
+    Session* s = idleSession();
+    if (!s || s->doc().variables.defs.empty()) return;
+    ImportDataSetDialog d(this);
+    if (d.exec() != QDialog::Accepted) return;
+    QFile f(d.path());
+    if (!f.open(QIODevice::ReadOnly)) {
+        QMessageBox::warning(this, tr("Importer un ensemble de données"), tr("« %1 » n'a pas pu être lu.").arg(QFileInfo(d.path()).fileName()));
+        return;
+    }
+    const QByteArray raw = f.readAll();
+    std::string text, error;
+    if (!img::decodeDataSets(std::vector<uint8_t>(raw.begin(), raw.end()), d.encoding(), text, error)) {
+        QMessageBox::warning(this, tr("Importer un ensemble de données"), tr("Ce fichier ne peut pas être lu : %1.").arg(QString::fromStdString(error)));
+        return;
+    }
+    std::vector<img::DataSet> sets;
+    img::DataImportProblem problem{};
+    if (!img::readDataSets(s->doc().variables, text, d.options(), sets, problem, tr("Ensemble de données %1").toStdString())) {
+        QMessageBox::warning(this, tr("Importer un ensemble de données"), dataImportProblemText(problem));
+        return;
+    }
+    s->importDataSets(std::move(sets), d.options().replace);
+    updateActions();
+}
+
+void MainWindow::exportDataSets()
+{
+    Session* s = idleSession();
+    if (!s || s->doc().variables.dataSets.empty()) return;
+    ExportDataSetsDialog d(this);
+    if (d.exec() != QDialog::Accepted) return;
+    const img::Variables vars = s->doc().variables;
+    std::vector<std::string> names;
+    std::pair<std::string, std::string> clash;
+    if (!img::dataSetFileNames(vars, s->title().toStdString(), d.naming(), names, clash)) {
+        QMessageBox::warning(this, tr("Exporter les ensembles de données"),
+                             tr("Les ensembles de données « %1 » et « %2 » donneraient le même fichier ; ajoutez {index} au nom de fichier pour les distinguer.")
+                                 .arg(QString::fromStdString(clash.first), QString::fromStdString(clash.second)));
+        return;
+    }
+    const img::ImageLoader load = dataSetLoader(s);
+    QApplication::setOverrideCursor(Qt::WaitCursor);
+    QString failure;
+    int written = 0;
+    for (size_t i = 0; i < names.size() && failure.isEmpty(); ++i) {
+        // Chaque ensemble appliqué au document le temps de l'écrire, puis retiré : le document ne change pas
+        QString error;
+        if (!s->previewDataSet(static_cast<int>(i), load, error)) {
+            failure = error.isEmpty() ? tr("L'ensemble de données « %1 » n'a pas pu être appliqué.").arg(QString::fromStdString(vars.dataSets[i].name)) : error;
+            break;
+        }
+        std::string why;
+        const std::vector<uint8_t> bytes = img::writePsd(s->doc(), why);
+        s->endDataSetPreview();
+        const QString path = QDir(d.folder()).filePath(QString::fromStdString(names[i]));
+        QDir().mkpath(QFileInfo(path).absolutePath());
+        QFile out(path);
+        if (bytes.empty() || !out.open(QIODevice::WriteOnly) || out.write(reinterpret_cast<const char*>(bytes.data()), static_cast<qint64>(bytes.size())) != static_cast<qint64>(bytes.size())) {
+            failure = tr("« %1 » n'a pas pu être écrit%2").arg(QDir::toNativeSeparators(path), why.empty() ? QStringLiteral(".") : QStringLiteral(" : %1.").arg(QString::fromStdString(why)));
+            break;
+        }
+        ++written;
+    }
+    QApplication::restoreOverrideCursor();
+    if (!failure.isEmpty()) QMessageBox::warning(this, tr("Exporter les ensembles de données"), failure);
+    else statusBar()->showMessage(tr("%n fichier(s) écrit(s) dans %1", nullptr, written).arg(QDir::toNativeSeparators(d.folder())), 8000);
 }
 
 bool MainWindow::readDocument(const QString& path, img::Document& doc, const QString& format, QString* failure)
@@ -9578,6 +9712,16 @@ void MainWindow::updateActions()
     // Sélectionner et masquer : une sélection, ou un masque de fusion sur le calque actif (has_selection_or_mask)
     commands_[QStringLiteral("select.selectAndMask")]->setEnabled(s && s->canSelectAndMask());
     // Remplissage d'après le contenu : une sélection sur un calque de pixels visible, pas verrouillé lui-même
+    // Variables : un document ouvert ; Appliquer et Exporter demandent des ensembles de données, Importer des variables
+    {
+        Session* vs = idleSession();
+        commands_[QStringLiteral("image.variables.define")]->setEnabled(vs);
+        commands_[QStringLiteral("image.variables.dataSets")]->setEnabled(vs);
+        const bool sets = vs && !vs->doc().variables.dataSets.empty();
+        commands_[QStringLiteral("image.applyDataSet")]->setEnabled(sets);
+        commands_[QStringLiteral("file.export.dataSetsAsFiles")]->setEnabled(sets);
+        commands_[QStringLiteral("file.import.variableDataSets")]->setEnabled(vs && !vs->doc().variables.defs.empty());
+    }
     // Correspondance de police : un document ouvert, sans saisie de texte en cours
     commands_[QStringLiteral("type.matchFont")]->setEnabled(currentCanvas() && !currentCanvas()->isEditingText());
     commands_[QStringLiteral("edit.contentAwareFill")]->setEnabled(s && !s->isTransforming() && s->contentAwareFillUnavailable().isEmpty());

@@ -5502,6 +5502,79 @@ void Session::cancelText()
     revert();
 }
 
+void Session::setVariables(const img::Variables& v)
+{
+    if (doc_.variables == v) return;
+    doc_.variables = v;
+    amendLast();
+}
+
+img::ApplyResult Session::applyDataSetNow(int index, const img::ImageLoader& load, QString& error)
+{
+    error.clear();
+    if (index < 0 || index >= static_cast<int>(doc_.variables.dataSets.size())) return img::ApplyResult::BadFile;
+    const img::DataSet set = doc_.variables.dataSets[static_cast<size_t>(index)];
+    std::vector<int> texts;
+    std::string path;
+    const img::ApplyResult r = img::applyDataSet(doc_, doc_.variables, set, load, texts, path);
+    switch (r) {
+    case img::ApplyResult::Applied:
+        for (int i : texts) renderTextLayer(doc_.layer(i));
+        doc_.refreshGroupLocks();
+        emit layersChanged();
+        emit pixelsChanged(docRect());
+        break;
+    case img::ApplyResult::LockedText: error = tr("Impossible d'appliquer l'ensemble de données, car le calque est verrouillé."); break;
+    case img::ApplyResult::MissingFile:
+        error = tr("Impossible d'appliquer l'ensemble de données, car le fichier de remplacement est introuvable.") + QStringLiteral(" (%1)").arg(QString::fromStdString(path));
+        break;
+    case img::ApplyResult::BadFile:
+        error = path.empty() ? QString() : tr("Impossible de lire l'image de remplacement « %1 ».").arg(QString::fromStdString(path));
+        break;
+    }
+    return r;
+}
+
+bool Session::applyDataSet(int index, const img::ImageLoader& load, QString& error)
+{
+    endDataSetPreview();
+    const img::ApplyResult r = applyDataSetNow(index, load, error);
+    const QString label = tr("Appliquer l'ensemble de données");
+    if (r == img::ApplyResult::Applied) {
+        doc_.variables.active = index;
+        commit(label);
+        return true;
+    }
+    // Un calque verrouillé ou un fichier introuvable : rien n'est appliqué, mais l'essai reste un état d'historique
+    if (r == img::ApplyResult::LockedText || r == img::ApplyResult::MissingFile) commit(label);
+    return false;
+}
+
+bool Session::previewDataSet(int index, const img::ImageLoader& load, QString& error)
+{
+    endDataSetPreview();
+    if (applyDataSetNow(index, load, error) != img::ApplyResult::Applied) return false;
+    dataSetPreview_ = true;
+    return true;
+}
+
+void Session::endDataSetPreview()
+{
+    if (!dataSetPreview_) return;
+    dataSetPreview_ = false;
+    revert();
+}
+
+bool Session::importDataSets(std::vector<img::DataSet> sets, bool replace)
+{
+    if (!replace && sets.empty()) return false;
+    if (replace) doc_.variables.dataSets = std::move(sets);
+    else doc_.variables.dataSets.insert(doc_.variables.dataSets.end(), std::make_move_iterator(sets.begin()), std::make_move_iterator(sets.end()));
+    if (doc_.variables.active >= static_cast<int>(doc_.variables.dataSets.size())) doc_.variables.active = -1;
+    commit(tr("Importer les ensembles de données"));
+    return true;
+}
+
 void Session::renderTextLayers()
 {
     for (int i = 0; i < doc_.layerCount(); ++i)
