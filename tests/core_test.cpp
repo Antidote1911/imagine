@@ -10822,6 +10822,13 @@ static void testShapeRefusal()
     b.in = {50, 40};
     CHECK(of({line({a, b}, false)}) == ShapeRefusal::None);
     CHECK(of({line({Knot::corner(0, 0), Knot::corner(10, 10), Knot::corner(10, 0), Knot::corner(0, 10)}, true)}) == ShapeRefusal::None);
+    // Chaque sous-tracé à part (#23968) : deux droites parallèles, un X de deux segments : refusés ; une droite à côté
+    // d'un triangle : gardée pour le triangle ; un point non fini dans un sous-tracé suivant : refusé
+    CHECK(of({line({Knot::corner(10, 20), Knot::corner(100, 20)}, false), line({Knot::corner(10, 60), Knot::corner(100, 60)}, false)}) == ShapeRefusal::Empty);
+    CHECK(of({line({Knot::corner(10, 10), Knot::corner(100, 100)}, false), line({Knot::corner(10, 100), Knot::corner(100, 10)}, false)}) == ShapeRefusal::Empty);
+    const Subpath tri = line({Knot::corner(10, 10), Knot::corner(90, 10), Knot::corner(50, 80)}, true);
+    CHECK(of({line({Knot::corner(10, 100), Knot::corner(100, 100)}, false), tri}) == ShapeRefusal::None);
+    CHECK(of({tri, line({Knot::corner(10, 10), Knot::corner(std::numeric_limits<double>::infinity(), 5)}, false)}) == ShapeRefusal::Empty);
 }
 
 static void testShapeLibrary()

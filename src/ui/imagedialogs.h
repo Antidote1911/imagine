@@ -21,7 +21,8 @@ struct ImageSizeChoice {
     img::Resample method;
     double resolution; // pixels par pouce
 };
-std::optional<ImageSizeChoice> askImageSize(QWidget* parent, int width, int height, int maxSide, double ppi = 72);
+// nearestOnly : Rééchantillonnage limité à Automatique et Au plus proche (Couleurs indexées, Bitmap)
+std::optional<ImageSizeChoice> askImageSize(QWidget* parent, int width, int height, int maxSide, double ppi = 72, bool nearestOnly = false);
 
 // Renvoie le nouveau rectangle du document, dans les coordonnées du document actuel.
 // Couleur d'extension de la zone de travail, dans l'ordre de Photoshop.

@@ -2402,14 +2402,21 @@ de pixels et Aperçu de la forme gardés sans ligne de menu). Reste à porter, p
       menu (« Niveaux de gris », « 16 bits/couche »…, #15245) ; Journal des mesures, « Règle N », « Comptage N » et « Mesure N »
       à compteurs séparés (#16648), aire arrondie à six chiffres significatifs (#24928) ; Informations « 0,0° », jamais
       « -0,0° » (#24077)
-- [ ] Sélections, recadrage, tracés et transformations : Déformation refusée sur un groupe ou un plan de travail (#25376) ;
-      flèches sur les composants de la Sélection de tracé (#16046) ; bornes d'une transformation lisse (#25147) et réduction
+- [x] Déformation et Fractionner la déformation grisées sur plusieurs calques, un groupe ou un plan de travail ; un
+      calque dans le plan de travail se déforme (#18500, #25376)
+- [ ] Sélections, recadrage, tracés et transformations : flèches sur les composants de la Sélection de tracé (#16046) ; bornes d'une transformation lisse (#25147) et réduction
       droite 8 bits (#25183) ; aperçu à travers un masque délié (#4560) ; boîte choisie pendant la Déformation (#12493) ;
-      poignées de côté du Recadrage de la perspective (#11801) ; symétries d'un trait dynamique (#24703) ; forme
-      personnalisée sans aire refusée (#23968) ; Créer un triangle, taille de départ (#24004) ; historique « Outil Triangle
-      » et « Outil Polygone » (#25225)
-- [ ] Calques, documents et panneaux : Taille de l'image efface la Règle (#16575) et ne propose qu'Automatique et Au plus
-      proche en Bitmap et Couleurs indexées (#14791) ; Journal des mesures, gris 16 bits (#16582) ; Isoler les calques
+      poignées de côté du Recadrage de la perspective (#11801) ; symétries d'un trait dynamique (#24703)
+- [x] Définir une forme personnalisée juge chaque sous-tracé à part : refusée quand aucun n'enclôt de surface (deux
+      droites, un X), gardée pour un triangle à côté d'une droite (#23968) ; Créer un triangle s'ouvre sur le cadre du
+      contour du triangle actif, et Créer une ellipse sur la taille de l'ellipse active ou 100 × 100 sur un calque de
+      pixels (#24004, #13229) ; une forme ajoutée par Maj, Alt ou Maj + Alt au début du glisser donne l'état « Outil
+      Triangle » ou « Outil Polygone » (#25225)
+- [x] Taille de l'image efface la ligne de la Règle, même pour la résolution seule ; l'échelle de mesure et le journal
+      restent (#16575) ; en Bitmap et en Couleurs indexées, Automatique et Au plus proche seulement, et le rééchantillonnage
+      se fait toujours au plus proche (#14791) ; Afficher › Tout grisé quand tout ce qu'il affiche l'est déjà, Aucun quand
+      tout est masqué ; Tout affiche chaque élément sauf les Tranches et rallume les Extras (#25186, all_shown)
+- [ ] Calques, documents et panneaux : Journal des mesures, gris 16 bits (#16582) ; Isoler les calques
       (#25124) ; navigation au clavier Alt + ] [ . , (#25346) ; Nouvel outil prédéfini, Inclure la couleur (#25428) ;
       Propriétés › Interpolation de l'objet dynamique (#24348) ; Arrondir les angles… (#24374) ; pastilles rondes des
       couleurs d'étiquette (#17201) ; dépôt dans un groupe (#21728) ; Historique › Nouveau document, choix de l'état
@@ -2420,7 +2427,7 @@ de pixels et Aperçu de la forme gardés sans ligne de menu). Reste à porter, p
       orthographe pendant la saisie (#24352) ; aperçu de police au survol (#23441) ; listes à puces et numérotées (#17396) ;
       largeurs fractionnelles (#5608) ; panneau Caractère : famille vide, listes de tailles et d'approche, alertes (#17900,
       #17961, #17865, #12053) ; clic dans un texte PSD importé (#24476) ; Échap dans la famille (#19861)
-- [ ] Interface : bouton Mode masque, bulle et double-clic (#14012) ; Afficher › Tout et Aucun grisés (#25186) ; Format des
+- [ ] Interface : bouton Mode masque, bulle et double-clic (#14012) ; Format des
       pixels (#25194) ; barre d'outils sur plusieurs colonnes (#13426) ; Ctrl + clic sur un menu (#14333) ; catégories des
       raccourcis (#14315) ; Enregistrer pendant une transformation (#22850) ; bouton Notes (#25133) ; « Click image to choose new
       color » (#14654) ; export `.abr` (#25008, avec l'import)

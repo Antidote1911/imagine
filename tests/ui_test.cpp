@@ -7605,6 +7605,39 @@ private slots:
         QTRY_VERIFY(std::abs(c->fromDoc({2000, 100}).x() - (c->width() - bar) / 2.0) <= 1);
     }
 
+    // Déformation : un calque à la fois, ni plusieurs calques, ni un groupe, ni un plan de travail (PhotoCraft #18500, #25371)
+    void warpOneLayer()
+    {
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* c = w.newDocument(200, 200, false);
+        Session* s = c->session();
+        s->addLayer();
+        s->doc().activeLayer()->pixels.fillRect({10, 10, 50, 50}, {255, 0, 0, 255});
+        s->addLayer();
+        s->doc().activeLayer()->pixels.fillRect({80, 80, 50, 50}, {0, 0, 255, 255});
+        emit s->layersChanged();
+        QAction* warp = w.command(QStringLiteral("edit.transform.warp"));
+        QVERIFY(warp->isEnabled());
+        s->selectLayerRange(s->doc().active() - 1, {s->doc().active(), s->doc().active() - 1});
+        QCOMPARE(s->doc().selectedBlocks().size(), size_t(2));
+        QVERIFY(!warp->isEnabled() && w.command(QStringLiteral("edit.freeTransform"))->isEnabled());
+        warp->trigger();
+        QVERIFY(!c->isTransforming());
+        w.command(QStringLiteral("layer.groupLayers"))->trigger();
+        QVERIFY(s->doc().activeLayer()->group && !warp->isEnabled());
+        w.command(QStringLiteral("layer.new.artboardFromGroup"))->trigger();
+        QVERIFY(s->doc().activeLayer()->artboard && !warp->isEnabled());
+        // Un calque dans le plan de travail se déforme
+        s->setActiveLayer(s->doc().active() - 1);
+        emit s->layersChanged();
+        QVERIFY(!s->doc().activeLayer()->group && warp->isEnabled());
+        warp->trigger();
+        QVERIFY(c->isTransforming());
+        c->cancelTransform();
+    }
+
     // Créer un rectangle : 100 × 100 à chaque fois, et une largeur de 0 ne crée rien (PhotoCraft 409d9424a5)
     void createRectangleDialog()
     {
@@ -7634,6 +7667,28 @@ private slots:
         QCOMPARE(s->doc().layerCount(), before + 1);
         create(0, 100); // pas la dernière taille
         QCOMPARE(s->doc().layerCount(), before + 1);
+
+        // Créer une ellipse et Créer un triangle partent de la taille de la forme active du même genre (#13229, #24004)
+        const auto open = [&](std::pair<double, double> expected, double width) {
+            QTimer::singleShot(0, this, [=] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                QCOMPARE(dlg->findChild<QDoubleSpinBox*>(QStringLiteral("shapeWidth"))->value(), expected.first);
+                QCOMPARE(dlg->findChild<QDoubleSpinBox*>(QStringLiteral("shapeHeight"))->value(), expected.second);
+                dlg->findChild<QDoubleSpinBox*>(QStringLiteral("shapeWidth"))->setValue(width);
+                dlg->findChild<QDoubleSpinBox*>(QStringLiteral("shapeHeight"))->setValue(40);
+                dlg->accept();
+            });
+            emit c->shapeDialogRequested(QPointF(150, 150));
+        };
+        w.setTool(Tool::EllipseShape);
+        open({100, 100}, 70); // le rectangle actif : valeurs retenues (100 × 100 au départ)
+        open({70, 40}, 50);   // l'ellipse active
+        s->addLayer();         // un calque de pixels : 100 × 100
+        open({100, 100}, 50);
+        w.setTool(Tool::Triangle);
+        open({50, 40}, 80);   // l'ellipse active : valeurs retenues
+        open({80, 40}, 30);   // le triangle actif, d'après son contour
     }
 
     void matchViews()
@@ -9539,8 +9594,13 @@ private slots:
         for (const char* id : {"view.show.layerEdges", "view.show.selectionEdges", "view.show.targetPath", "view.show.grid", "view.show.guides", "view.show.canvasGuides", "view.show.artboardGuides", "view.show.artboardNames", "view.show.count", "view.show.smartGuides", "view.show.slices", "view.show.notes", "view.show.patternPreviewTileBounds", "view.show.mesh", "view.show.editPins", "view.show.all", "view.show.none", "view.show.showExtrasOptions", "view.show.pixelGrid", "view.show.brushPreview"})
             if (QAction* a = w.command(QLatin1String(id)); a && a->isCheckable()) shown.insert(a, a->isChecked());
         w.command(QStringLiteral("view.show.all"))->trigger();
-        QVERIFY(w.command(QStringLiteral("view.show.grid"))->isChecked());
+        QVERIFY(w.command(QStringLiteral("view.show.grid"))->isChecked() && !w.command(QStringLiteral("view.show.slices"))->isChecked());
+        // Tout n'a plus rien à afficher : grisé ; un élément masqué le rend (PhotoCraft #25186)
+        QVERIFY(!w.command(QStringLiteral("view.show.all"))->isEnabled() && w.command(QStringLiteral("view.show.none"))->isEnabled());
+        w.command(QStringLiteral("view.show.grid"))->trigger();
+        QVERIFY(w.command(QStringLiteral("view.show.all"))->isEnabled());
         w.command(QStringLiteral("view.show.none"))->trigger();
+        QVERIFY(!w.command(QStringLiteral("view.show.none"))->isEnabled() && w.command(QStringLiteral("view.show.all"))->isEnabled());
         for (const char* id : {"view.show.grid", "view.show.guides", "view.show.pixelGrid", "view.show.selectionEdges", "view.show.notes"})
             QVERIFY2(!w.command(QLatin1String(id))->isChecked(), id);
         for (auto it = shown.cbegin(); it != shown.cend(); ++it)
@@ -13766,9 +13826,10 @@ private slots:
         s->groupSelected(QStringLiteral("Groupe 1"));
         QVERIFY(d.activeLayer()->group);
         const auto px = [&](int x, int y) { return s->render().pixelColor(x, y); };
-        for (const char* id : {"edit.freeTransform", "edit.transform.flipHorizontal", "edit.transform.rotate180", "edit.transform.warp"})
+        for (const char* id : {"edit.freeTransform", "edit.transform.flipHorizontal", "edit.transform.rotate180"})
             QTRY_VERIFY2(w.command(QLatin1String(id))->isEnabled(), id);
         QVERIFY(!w.command(QStringLiteral("edit.fill"))->isEnabled());
+        QVERIFY(!w.command(QStringLiteral("edit.transform.warp"))->isEnabled()); // un calque à la fois (PhotoCraft #18500)
         // Symétrie horizontale du groupe : autour du centre du cadre commun (10..60), le rouge passe à droite
         w.command(QStringLiteral("edit.transform.flipHorizontal"))->trigger();
         QCOMPARE(px(50, 20), QColor(255, 0, 0));
@@ -16386,6 +16447,16 @@ private slots:
         drag({100, 20}, {160, 80});
         QCOMPARE(QString::fromStdString(d.activeLayer()->name), QStringLiteral("Étoile 1"));
         QCOMPARE(d.activeLayer()->vmask->path.subpaths[0].knots.size(), size_t(10));
+        // Maj ou Alt au début du glisser ajoutent la forme au calque : l'état porte le nom de l'outil Triangle ou Polygone (#25225)
+        for (const auto& [tool, name] : {std::pair{Tool::Triangle, QStringLiteral("Outil Triangle")}, std::pair{Tool::Polygon, QStringLiteral("Outil Polygone")}}) {
+            w.setTool(tool);
+            const size_t parts = d.activeLayer()->vmask->path.subpaths.size();
+            drag({110, 30}, {140, 60}, Qt::ShiftModifier);
+            QVERIFY(d.activeLayer()->vmask->path.subpaths.size() > parts);
+            QCOMPARE(QString::fromStdString(s->history().label(s->history().index())), name);
+            s->undo();
+        }
+        w.setTool(Tool::Star);
         // Forme personnalisée : la forme choisie dans le panneau Formes, posée dans le cadre du glisser
         {
             auto* picker = qobject_cast<ShapePicker*>(w.panel(QStringLiteral("shapes")));
@@ -18563,6 +18634,37 @@ private slots:
         QCoreApplication::processEvents();
         if (const QString dirPath = qEnvironmentVariable("IMAGINE_CAPTURES"); !dirPath.isEmpty())
             w.grab().save(dirPath + QStringLiteral("/filtres-dynamiques.png"));
+    }
+
+    // Taille de l'image retire la ligne de la Règle, même pour la résolution seule (PhotoCraft #16575)
+    void imageSizeClearsRuler()
+    {
+        MainWindow w;
+        Session* s = w.newDocument(160, 120, true)->session();
+        const img::Document::RulerLine line{16, 64, 66, 64};
+        for (const auto& [width, res] : {std::pair{160, 144.0}, std::pair{320, 0.0}}) {
+            s->setRuler(line);
+            QSignalSpy cleared(s, &Session::rulerCleared);
+            s->resizeImage(width, width * 3 / 4, img::Resample::Nearest, res);
+            QVERIFY(!s->doc().ruler && cleared.count() == 1);
+        }
+        // Bitmap et Couleurs indexées : Automatique et Au plus proche seulement (PhotoCraft #14791)
+        const auto methods = [&] {
+            int n = -1;
+            QTimer::singleShot(0, &w, [&n] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                if (!dlg) return;
+                auto* box = dlg->findChild<QComboBox*>(QStringLiteral("imageMethod"));
+                n = 0;
+                for (int k = 0; k < box->count(); ++k) n += box->itemText(k).isEmpty() ? 0 : 1;
+                dlg->reject();
+            });
+            w.command(QStringLiteral("image.imageSize"))->trigger();
+            return n;
+        };
+        QCOMPARE(methods(), 7);
+        s->doc().color = img::DocumentColor{.format = {img::ColorMode::Indexed, img::SampleType::U8}};
+        QCOMPARE(methods(), 2);
     }
 
     // Calque › Convertir en maquette (PhotoCraft) : commande sans ligne de menu, au clic droit d'une ligne sélectionnée ;

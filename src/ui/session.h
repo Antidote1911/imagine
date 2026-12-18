@@ -1000,6 +1000,7 @@ signals:
     void sizeChanged(); // émis avant pixelsChanged : la vue refait sa pyramide
     void pixelsChanged(const QRect& r);
     void countsChanged(); // repères ou groupes de l'outil Comptage
+    void rulerCleared();  // la ligne de l'outil Règle a été retirée du document (Taille de l'image)
     void notesChanged(); // annotations ou note choisie
     void pathsChanged(); // tracés, tracé choisi ou points d'un tracé
     void slicesChanged();

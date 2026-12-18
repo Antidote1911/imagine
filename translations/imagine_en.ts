@@ -2182,6 +2182,14 @@
         <translation type="unfinished">No</translation>
     </message>
     <message>
+        <source>Outil Triangle</source>
+        <translation>Triangle Tool</translation>
+    </message>
+    <message>
+        <source>Outil Polygone</source>
+        <translation>Polygon Tool</translation>
+    </message>
+    <message>
         <source>Ne plus afficher</source>
         <translation type="unfinished">Don&apos;t Show Again</translation>
     </message>

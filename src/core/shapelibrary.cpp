@@ -299,28 +299,40 @@ ShapeRefusal shapeRefusal(const Path& path)
     if (all([](const Subpath& s) { return s.op == PathOp::Subtract; })) return ShapeRefusal::SubtractOnly;
     if (all([](const Subpath& s) { return s.closed && s.knots.size() == 2; }) || all([](const Subpath& s) { return s.op == PathOp::Intersect; }))
         return ShapeRefusal::None;
-    // Sans surface : ancrages et tangentes de tous les segments sur une même droite
-    std::vector<PathPoint> pts;
+    // Chaque sous-tracé à part : ancrages et tangentes de ses segments sur une même droite, il n'enclôt rien. Le tracé
+    // est refusé quand aucun n'a de surface : deux droites parallèles ou un X de deux segments n'ont rien à remplir,
+    // même si leurs points pris ensemble ne sont pas alignés (PhotoCraft #23968). Un point non fini refuse tout.
+    bool hostile = false, encloses = false;
     for (const Subpath& s : subs) {
+        std::vector<PathPoint> pts;
         const size_t n = s.knots.size(), segments = s.closed ? n : n - std::min<size_t>(n, 1);
         for (const Knot& k : s.knots) pts.push_back(k.anchor);
         for (size_t i = 0; i < segments; ++i) {
             pts.push_back(s.knots[i].out);
             pts.push_back(s.knots[(i + 1) % n].in);
         }
+        if (pts.empty()) continue;
+        const PathPoint a = pts[0];
+        PathPoint far = a;
+        double len = 0, magnitude = 0, off = 0;
+        bool finite = true;
+        for (const PathPoint& p : pts) {
+            if (!std::isfinite(p.x) || !std::isfinite(p.y)) {
+                finite = false;
+                break;
+            }
+            magnitude = std::max({magnitude, std::abs(p.x), std::abs(p.y)});
+            if (const double d = std::hypot(p.x - a.x, p.y - a.y); d > len) len = d, far = p;
+        }
+        if (!finite) {
+            hostile = true;
+            continue;
+        }
+        if (len > 1e-9)
+            for (const PathPoint& p : pts) off = std::max(off, std::abs((p.x - a.x) * (far.y - a.y) - (p.y - a.y) * (far.x - a.x)) / len);
+        encloses = encloses || off > 64 * std::numeric_limits<double>::epsilon() * (1 + magnitude);
     }
-    if (pts.empty()) return ShapeRefusal::Empty;
-    const PathPoint a = pts[0];
-    PathPoint far = a;
-    double len = 0, magnitude = 0, off = 0;
-    for (const PathPoint& p : pts) {
-        if (!std::isfinite(p.x) || !std::isfinite(p.y)) return ShapeRefusal::Empty;
-        magnitude = std::max({magnitude, std::abs(p.x), std::abs(p.y)});
-        if (const double d = std::hypot(p.x - a.x, p.y - a.y); d > len) len = d, far = p;
-    }
-    if (len > 1e-9)
-        for (const PathPoint& p : pts) off = std::max(off, std::abs((p.x - a.x) * (far.y - a.y) - (p.y - a.y) * (far.x - a.x)) / len);
-    return off <= 64 * std::numeric_limits<double>::epsilon() * (1 + magnitude) ? ShapeRefusal::Empty : ShapeRefusal::None;
+    return hostile || !encloses ? ShapeRefusal::Empty : ShapeRefusal::None;
 }
 
 } // namespace img

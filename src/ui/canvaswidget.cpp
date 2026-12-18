@@ -157,6 +157,10 @@ CanvasWidget::CanvasWidget(Session* session, ToolState* tools, QWidget* parent)
         if (drag_ == Drag::Ruler) return; // au relâchement
         storeRuler();
     });
+    connect(session, &Session::rulerCleared, this, [this] {
+        ruler_.reset();
+        update();
+    });
     if (GlView::available()) gl_ = new GlView(this);
     hbar_ = new QScrollBar(Qt::Horizontal, this);
     vbar_ = new QScrollBar(Qt::Vertical, this);
@@ -6581,7 +6585,9 @@ void CanvasWidget::commitShape(const img::Path& shape, std::optional<img::LiveSh
     case ToolState::ShapeMode::Shape: {
         const img::Layer* l = session_->doc().activeLayer();
         const QColor fill = s.fill.isValid() ? s.fill : tools_->foreground;
-        if (shapePressOp_ && l && l->shape) session_->addToShapeLayer(shape, *shapePressOp_, tr("Ajouter une forme"));
+        // L'état porte le nom de l'outil pour le Triangle et le Polygone (PhotoCraft #13320, #25225)
+        const QString pressLabel = tools_->tool == Tool::Triangle ? tr("Outil Triangle") : tools_->tool == Tool::Polygon ? tr("Outil Polygone") : tr("Ajouter une forme");
+        if (shapePressOp_ && l && l->shape) session_->addToShapeLayer(shape, *shapePressOp_, pressLabel);
         else if (!s.newLayer && l && l->shape) session_->addToShapeLayer(shape, tools_->pathOp, tr("Ajouter une forme"));
         else {
             // Les outils de forme (sauf Forme personnalisée) donnent une forme dynamique (PhotoCraft) : ses paramètres

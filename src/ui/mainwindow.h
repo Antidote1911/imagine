@@ -318,6 +318,8 @@ private:
     static inline int focusAreaOutput_ = 0; // dernière « Sortie vers » (Photoshop la garde)
     void editSliceOptions(); // Options de tranche de la tranche choisie
     void applyExtras();
+    QList<QAction*> showItems() const; // cases d'Affichage › Afficher
+    void updateShowAllNone();           // Tout et Aucun grisés quand ils ne changeraient rien
     int pasteboardSlot(const Session* s) const; // case de la couleur autour de l'image (Preferences::pasteboard)
     void applyPasteboards();
     void setPasteboardChoice(int choice);
