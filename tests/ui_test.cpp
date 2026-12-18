@@ -5409,6 +5409,27 @@ private slots:
         }
     }
 
+    void measurementGray16()
+    {
+        QSettings().remove(QStringLiteral("analysis/dataPoints"));
+        MainWindow w;
+        QVERIFY(w.newDocument(4, 4, false));
+        auto& doc = w.currentSession()->doc();
+        doc.color.format = {img::ColorMode::Grayscale, img::SampleType::U16};
+        std::vector<float> pixels(32, 1.f);
+        for (size_t i = 0; i < 16; ++i) pixels[2 * i] = 32768.f / 65535.f;
+        img::writeNative(doc.layer(0).pixels, doc.color, doc.bounds(), pixels.data());
+        doc.setSelection(img::Mask::rect(4, 4, doc.bounds()));
+        QVERIFY(w.recordMeasurements());
+        const auto& values = w.measurementLog().rows.at(0).values;
+        for (auto point : {img::DataPoint::GrayMin, img::DataPoint::GrayMax, img::DataPoint::GrayMean, img::DataPoint::GrayMedian})
+            QCOMPARE(std::get<double>(values.at(point)), 16384.);
+        QCOMPARE(std::get<double>(values.at(img::DataPoint::IntegratedDensity)), 262144.);
+        const auto& histogram = std::get<std::vector<std::vector<uint64_t>>>(values.at(img::DataPoint::Histogram));
+        QCOMPARE(histogram.size(), size_t(1));
+        QCOMPARE(histogram[0][128], uint64_t(16));
+    }
+
     void analysisCommands()
     {
         QSettings().remove(QStringLiteral("analysis/dataPoints"));

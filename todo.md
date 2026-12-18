@@ -270,8 +270,8 @@ Fait :
 - [x] Règle : la ligne de mesure (et le rapporteur) est enregistrée avec le document, hors de l'historique
       (règle de PhotoCraft)
 - [ ] Analyse (règles de PhotoCraft) : Échelle de mesure sans mesure de la longueur en pixels à la règle pendant que
-      la boîte est ouverte ; paramètres prédéfinis d'échelle et de points de données grisés ; mesures en 8 bits
-      seulement ; le journal ne garde ses lignes que jusqu'à la fermeture d'Imagine ; export en CSV (Photoshop :
+      la boîte est ouverte ; paramètres prédéfinis d'échelle et de points de données grisés ;
+      le journal ne garde ses lignes que jusqu'à la fermeture d'Imagine ; export en CSV (Photoshop :
       texte séparé par des tabulations) ; la taille du texte du marqueur d'échelle est convertie en pixels à la
       résolution du document, puis gardée telle quelle dans le calque de texte
 - [ ] Outils de retouche (règles de PhotoCraft) : les dynamiques de la forme ne s'appliquent pas aux tampons de
@@ -2416,11 +2416,13 @@ de pixels et Aperçu de la forme gardés sans ligne de menu). Reste à porter, p
       restent (#16575) ; en Bitmap et en Couleurs indexées, Automatique et Au plus proche seulement, et le rééchantillonnage
       se fait toujours au plus proche (#14791) ; Afficher › Tout grisé quand tout ce qu'il affiche l'est déjà, Aucun quand
       tout est masqué ; Tout affiche chaque élément sauf les Tranches et rallume les Extras (#25186, all_shown)
+- [x] Journal des mesures en gris 16 bits (#16582). Les statistiques arrondissent chaque valeur sur 0 à 32768,
+      l'histogramme garde la valeur brute. En gris 32 bits, la médiane garde les hautes lumières.
 - [x] PSD et PSB à calques avec compatibilité maximale, noms Unicode des tracés enregistrés dans le bloc `pths`
       (#25448). Une rangée RLE trop longue est rognée à sa largeur et signalée, sans perdre le reste du calque.
       Un paquet tronqué reste une erreur (#24170).
-- [ ] Calques, documents et panneaux : Journal des mesures, gris 16 bits (#16582) ; Isoler les calques
-      (#25124) ; navigation au clavier Alt + ] [ . , (#25346) ; Nouvel outil prédéfini, Inclure la couleur (#25428) ;
+- [ ] Calques, documents et panneaux : Isoler les calques (#25124) ;
+      navigation au clavier Alt + ] [ . , (#25346) ; Nouvel outil prédéfini, Inclure la couleur (#25428) ;
       Propriétés › Interpolation de l'objet dynamique (#24348) ; Arrondir les angles… (#24374) ; pastilles rondes des
       couleurs d'étiquette (#17201) ; dépôt dans un groupe (#21728) ; Historique › Nouveau document, choix de l'état
       (#19942) ; Fichier › Tout enregistrer (#20857) ; PSD réenregistré sans modification (#24316)

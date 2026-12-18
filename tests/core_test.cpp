@@ -15297,6 +15297,30 @@ static void testMeasureFeatures()
         grey.setSelection(Mask::fromBytes(40, 30, std::vector<uint8_t>(40 * 30, static_cast<uint8_t>(cover)).data(), 40));
         CHECK(measureSelection(grey, false).has_value() == (cover == 127));
     }
+    // Les gris 16 bits du Journal des mesures, y compris la limite entre deux classes (#16582).
+    Document gray16(4, 4);
+    gray16.color.format = {ColorMode::Grayscale, SampleType::U16};
+    gray16.addLayer("Gris");
+    const auto measureColumns = [&](std::array<int, 4> columns) {
+        std::vector<float> px(32, 1.f);
+        for (size_t i = 0; i < 16; ++i) px[2 * i] = columns[i % 4] / 65535.f;
+        writeNative(gray16.layer(0).pixels, gray16.color, gray16.bounds(), px.data());
+        return measureSelection(gray16, true);
+    };
+    const auto mix = measureColumns({16384, 49151, 49151, 49151});
+    CHECK(mix && mix->summary.grayMin == 8192 && mix->summary.grayMax == 24576);
+    CHECK(mix && mix->summary.grayMean == 20480 && mix->summary.grayMedian == 24576);
+    CHECK(mix && mix->summary.histograms.size() == 1 && mix->summary.histograms[0][64] == 4 && mix->summary.histograms[0][191] == 12);
+    const auto edge = measureColumns({385, 385, 385, 385});
+    CHECK(edge && edge->summary.grayMean == 193 && edge->summary.histograms[0][1] == 16);
+    // Le gris flottant garde les hautes lumières et fait la moyenne des deux valeurs centrales.
+    Document gray32(2, 1);
+    gray32.color.format = {ColorMode::Grayscale, SampleType::F32};
+    gray32.addLayer("Gris");
+    const float pixels[] = {0.5f, 1, 2, 1};
+    writeNative(gray32.layer(0).pixels, gray32.color, gray32.bounds(), pixels);
+    const auto hdr = measureSelection(gray32, true);
+    CHECK(hdr && hdr->summary.grayMedian == 1.25 && hdr->summary.grayMax == 2 && hdr->summary.histograms[0][254] == 1);
     // Échelle gardée par le fichier natif
     doc.scale = {10, 1, "mm"};
     const std::vector<uint8_t> bytes = encodeDocument(doc);
