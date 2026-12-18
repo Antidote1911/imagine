@@ -1,5 +1,7 @@
 #include "measure.h"
 
+#include "colormanage.h"
+#include "colormode.h"
 #include "document.h"
 #include "translate.h"
 
@@ -56,27 +58,76 @@ uint32_t join(std::vector<uint32_t>& parent, std::initializer_list<uint32_t> nb)
     return best;
 }
 
-// Médiane ; un nombre pair de valeurs rend la plus basse des deux du milieu
-double median(std::vector<uint16_t>& v)
+double grayRange(SampleType depth)
+{
+    return depth == SampleType::U8 ? 255.0 : depth == SampleType::U16 ? 32768.0 : 1.0;
+}
+
+// En entier, on garde la plus basse des deux valeurs du milieu. L'arrondi étant croissant, il suffit
+// d'arrondir cette valeur. Le gris flottant conserve les hautes lumières et fait la moyenne des deux.
+double median(std::vector<float>& v, SampleType depth)
 {
     if (v.empty()) return 0;
     const auto mid = v.begin() + static_cast<std::ptrdiff_t>((v.size() - 1) / 2);
     std::nth_element(v.begin(), mid, v.end());
-    return *mid / 65535.0;
+    const double g = *mid;
+    if (depth == SampleType::F32) return v.size() % 2 ? g : (g + *std::min_element(mid + 1, v.end())) / 2;
+    const double scale = depth == SampleType::U16 ? 32768.0 : 65535.0;
+    return std::round(std::clamp(g, 0.0, 1.0) * scale) / scale * grayRange(depth);
 }
 
-// Couleur sRGB (0 à 1) dans le gris de travail de PhotoCraft : luminance (profil sRGB, D50), gamma 1,732
-// (« engraissement 20 % »)
-float workingGray(float r, float g, float b)
+size_t grayBin(double raw, PixelFormat format)
 {
-    const auto lin = [](float v) { return v <= 0.04045f ? v / 12.92f : std::pow((v + 0.055f) / 1.055f, 2.4f); };
-    return std::clamp(std::pow(0.2225f * lin(r) + 0.7169f * lin(g) + 0.0606f * lin(b), 1 / 1.732f), 0.f, 1.f);
+    if (format.mode == ColorMode::Grayscale && format.sample == SampleType::F32 && raw > 1 && std::isfinite(raw))
+        return static_cast<size_t>(std::fmod(std::round(raw * 255), 256));
+    return static_cast<size_t>(std::lround(std::clamp(raw, 0.0, 1.0) * 255));
+}
+
+// Lire par bandes dans la profondeur du document. La valeur de gris porte sur la couleur droite,
+// les histogrammes de couleur sur les couches fusionnées sur du blanc (encres inversées en CMJN).
+bool readGray(const Document& doc, Rect r, std::vector<float>& gray, std::vector<std::vector<uint8_t>>& levels)
+{
+    const PixelFormat f = doc.color.format;
+    const bool color = f.mode == ColorMode::Rgb || f.mode == ColorMode::Cmyk || f.mode == ColorMode::Lab;
+    const size_t channels = color ? static_cast<size_t>(f.channels()) : 4;
+    gray.resize(static_cast<size_t>(r.w) * r.h);
+    std::shared_ptr<const ColorTransform> transform;
+    if (color) {
+        const bool hdr = f.sample == SampleType::F32;
+        const auto src = documentProfile(doc.color);
+        const auto dst = hdr ? linearGray() : workingProfile(ColorMode::Grayscale);
+        transform = ColorTransform::make(hdr ? linearVariant(src) : src, dst, colorSettings().intent, colorSettings().blackPoint);
+        if (!transform) return false;
+        levels.assign(channels - 1, std::vector<uint8_t>(gray.size()));
+    }
+    const int rows = std::min(r.h, std::max(1, 262144 / r.w));
+    std::vector<float> px(static_cast<size_t>(rows) * r.w * channels);
+    for (int y = 0; y < r.h; y += rows) {
+        const Rect band{r.x, r.y + y, r.w, std::min(rows, r.h - y)};
+        if (color) doc.compositeChannels(band, px.data(), false);
+        else doc.compositeNative(band, px.data());
+        for (size_t j = 0; j < static_cast<size_t>(band.w) * band.h; ++j) {
+            const size_t i = static_cast<size_t>(y) * r.w + j;
+            const float* p = &px[j * channels];
+            const float a = p[channels - 1];
+            if (a <= 0) gray[i] = 1;
+            else if (transform) transform->exact(p, &gray[i]);
+            else if (f.mode == ColorMode::Grayscale) gray[i] = p[0];
+            else gray[i] = 0.30f * p[0] + 0.59f * p[1] + 0.11f * p[2];
+            for (size_t c = 0; c < levels.size(); ++c) {
+                const float white = f.mode == ColorMode::Lab && c > 0 ? 128.f / 255.f : 1.f;
+                const float value = f.mode == ColorMode::Cmyk ? 1 - p[c] * a : p[c] * a + white * (1 - a);
+                levels[c][i] = static_cast<uint8_t>(std::lround(std::clamp(value, 0.f, 1.f) * 255));
+            }
+        }
+    }
+    return true;
 }
 
 } // namespace
 
 std::vector<Feature> measureFeatures(const std::vector<bool>& mask, const std::vector<float>& gray, int w, int h, int ox, int oy,
-                                     const std::vector<std::vector<uint8_t>>& levels)
+                                     const std::vector<std::vector<uint8_t>>& levels, PixelFormat format)
 {
     constexpr uint32_t none = std::numeric_limits<uint32_t>::max();
     // Éléments 4-connexes en deux passes (union-find) : deux carrés qui se touchent par un coin restent séparés. Les
@@ -156,7 +207,8 @@ std::vector<Feature> measureFeatures(const std::vector<bool>& mask, const std::v
         }
     // Surface, cadre et valeurs de gris
     std::vector<double> sums(n, 0);
-    std::vector<std::vector<uint16_t>> values(n);
+    const double range = grayRange(format.sample);
+    std::vector<std::vector<float>> values(n);
     for (Feature& f : feats) {
         f.grayMin = std::numeric_limits<double>::max();
         f.grayMax = std::numeric_limits<double>::lowest();
@@ -171,12 +223,14 @@ std::vector<Feature> measureFeatures(const std::vector<bool>& mask, const std::v
             const Rect r{x + ox, y + oy, 1, 1};
             f.bounds = f.bounds.empty() ? r : f.bounds.united(r);
             if (!gray.empty()) {
-                const double g = gray[static_cast<size_t>(y) * w + x];
+                const float raw = gray[static_cast<size_t>(y) * w + x];
+                // Le journal arrondit chaque gris 16 bits avant la moyenne, mais classe la valeur brute (#16582).
+                const double g = format.sample == SampleType::U16 ? std::round(std::clamp(raw, 0.f, 1.f) * range) / range : raw;
                 f.grayMin = std::min(f.grayMin, g);
                 f.grayMax = std::max(f.grayMax, g);
                 sums[l] += g;
-                if (levels.empty()) f.histograms[0][static_cast<size_t>(std::lround(std::clamp(g, 0.0, 1.0) * 255))]++;
-                values[l].push_back(static_cast<uint16_t>(std::lround(std::clamp(g, 0.0, 1.0) * 65535)));
+                if (levels.empty()) f.histograms[0][grayBin(raw, format)]++;
+                values[l].push_back(raw);
             }
             for (size_t k = 0; k < levels.size(); ++k) f.histograms[k][levels[k][static_cast<size_t>(y) * w + x]]++;
         }
@@ -186,10 +240,10 @@ std::vector<Feature> measureFeatures(const std::vector<bool>& mask, const std::v
             f.grayMin = f.grayMax = 0;
             continue;
         }
-        f.grayMean = sums[i] / std::max(1.0, f.area) * 255;
-        f.grayMin *= 255;
-        f.grayMax *= 255;
-        f.grayMedian = median(values[i]) * 255;
+        f.grayMean = sums[i] / std::max(1.0, f.area) * range;
+        f.grayMin *= range;
+        f.grayMax *= range;
+        f.grayMedian = median(values[i], format.sample);
     }
     return feats;
 }
@@ -211,25 +265,13 @@ std::optional<SelectionMeasure> measureSelection(const Document& doc, bool withG
     }
     std::vector<float> gray;
     std::vector<std::vector<uint8_t>> levels;
-    if (withGray) {
-        std::vector<uint8_t> px(count * 4);
-        doc.composite(r, px.data(), static_cast<std::ptrdiff_t>(r.w) * 4);
-        gray.resize(count);
-        levels.assign(3, std::vector<uint8_t>(count));
-        for (size_t i = 0; i < count; ++i) {
-            const uint8_t* p = &px[i * 4];
-            const float a = p[3] / 255.f;
-            const auto c = [&](int k) { return std::min(1.f, p[k] / 255.f / a); }; // couleurs non prémultipliées
-            gray[i] = p[3] ? workingGray(c(0), c(1), c(2)) : 1;
-            for (size_t k = 0; k < 3; ++k) levels[k][i] = static_cast<uint8_t>(std::min(255, p[k] + 255 - p[3])); // sur fond blanc
-        }
-    }
+    if (withGray && !readGray(doc, r, gray, levels)) return std::nullopt;
     SelectionMeasure out;
-    out.features = measureFeatures(mask, gray, r.w, r.h, r.x, r.y, levels);
+    out.features = measureFeatures(mask, gray, r.w, r.h, r.x, r.y, levels, doc.color.format);
     if (out.features.empty()) return std::nullopt;
     // Résumé : surfaces et périmètres additionnés, moyenne pondérée par la surface, médiane de tous les pixels
     Feature& s = out.summary;
-    s.histograms.assign(levels.size(), std::vector<uint64_t>(256, 0));
+    s.histograms.assign(out.features.front().histograms.size(), std::vector<uint64_t>(256, 0));
     s.grayMin = std::numeric_limits<double>::max();
     s.grayMax = std::numeric_limits<double>::lowest();
     double weighted = 0;
@@ -245,10 +287,11 @@ std::optional<SelectionMeasure> measureSelection(const Document& doc, bool withG
     }
     s.grayMean = weighted / std::max(1.0, s.area);
     if (withGray) {
-        std::vector<uint16_t> v;
+        size_t used = 0;
         for (size_t i = 0; i < count; ++i)
-            if (mask[i]) v.push_back(static_cast<uint16_t>(std::lround(std::clamp(gray[i], 0.f, 1.f) * 65535)));
-        s.grayMedian = median(v) * 255;
+            if (mask[i]) gray[used++] = gray[i];
+        gray.resize(used);
+        s.grayMedian = median(gray, doc.color.format.sample);
     } else {
         s.grayMin = s.grayMax = 0;
     }

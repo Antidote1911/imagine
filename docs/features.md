@@ -79,8 +79,10 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Histogram panel: channels, source, statistics, level under the pointer
 - Ruler: measure line and protractor (Alt), saved with the document, values in the options bar and the Info panel (angle, lengths; in pixels or in the measurement scale's units), Straighten Layer (Alt: no crop)
 - Image › Analysis (rules from PhotoCraft): Set Measurement Scale, Select Data Points, Record Measurements (selection: area,
-  perimeter, circularity, gray values per 8-connected feature; ruler: length and angle; count), Measurement Log panel with
+  perimeter, circularity, gray values per 4-connected feature; ruler: length and angle; count), Measurement Log panel with
   CSV export, Place Scale Marker
+- In the Measurement Log, white reads as 255 in 8-bit documents, 32,768 in 16-bit documents and 1 in 32-bit
+  documents. Measurements in 32-bit documents keep values above 1.
 - Count tool (`I`): numbered markers in count groups, kept in the document and its history
 - Note tool (`I`) and Notes panel: notes with an author and a colour, kept in the document; File › Import › Notes brings
   in the notes of a PSD or Imagine document

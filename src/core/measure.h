@@ -3,10 +3,11 @@
 // surface : nombre de pixels ; périmètre : longueur du contour extérieur des carrés marchants sur la grille des
 // centres des pixels, sans les bords des trous (exact le long des bords droits et aux coins d'un rectangle, √2 par
 // pas en diagonale) ; circularité 4π·surface/périmètre² ; valeurs de gris : l'image fusionnée convertie dans le gris
-// de travail (blanc là où elle est transparente), de 0 à 255 ; densité intégrée : surface × moyenne ; histogramme : un
-// par couche, sur fond blanc.
+// de travail (blanc là où elle est transparente). Le blanc vaut 255, 32768 ou 1 selon la profondeur. La densité
+// intégrée vaut la surface multipliée par la moyenne. Un histogramme par couche, sur fond blanc.
 #pragma once
 
+#include "color.h"
 #include "types.h"
 
 #include <array>
@@ -35,7 +36,7 @@ struct Feature {
     double area = 0, perimeter = 0;
     Rect bounds{};
     double grayMin = 0, grayMax = 0, grayMean = 0, grayMedian = 0;
-    std::vector<std::vector<uint64_t>> histograms; // 256 niveaux par couche (rouge, vert, bleu), ou par gris seul
+    std::vector<std::vector<uint64_t>> histograms; // 256 niveaux par couche (RVB, CMJN, Lab) ou un seul pour le gris
     double circularity() const;
 };
 
@@ -47,10 +48,10 @@ struct SelectionMeasure {
 };
 std::optional<SelectionMeasure> measureSelection(const Document& doc, bool gray);
 
-// Éléments d'un masque w × h (vrai : sélectionné) mesurés sur gray (0 … 1, ou vide) ; (ox, oy) décale les cadres.
+// Éléments d'un masque w × h (vrai : sélectionné) mesurés sur gray (valeurs natives, ou vide) ; (ox, oy) décale les cadres.
 // levels : niveaux de chaque couche (0 à 255), pour un histogramme par couche ; sans lui, celui du gris
 std::vector<Feature> measureFeatures(const std::vector<bool>& mask, const std::vector<float>& gray, int w, int h, int ox, int oy,
-                                     const std::vector<std::vector<uint8_t>>& levels = {});
+                                     const std::vector<std::vector<uint8_t>>& levels = {}, PixelFormat format = {});
 
 // ---------------------------------------------------------------- journal des mesures
 

@@ -87,8 +87,10 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Règle : ligne de mesure et rapporteur (Alt), gardés avec le document, valeurs dans la barre d'options et le panneau Informations (angle, longueurs ; en pixels ou dans les unités de
   l'échelle de mesure), « Redresser le calque » (Alt : sans recadrer)
 - Image › Analyse (règles de PhotoCraft) : Définir l'échelle de mesure, Sélectionner des points de données,
-  Enregistrer les mesures (sélection : surface, périmètre, circularité, valeurs de gris par élément 8-connexe ;
+  Enregistrer les mesures (sélection : surface, périmètre, circularité, valeurs de gris par élément 4-connexe ;
   règle : longueur et angle ; comptage), panneau Journal des mesures avec export CSV, Placer le marqueur d'échelle
+- Dans le Journal des mesures, le blanc vaut 255 en 8 bits, 32 768 en 16 bits et 1 en 32 bits. Les mesures
+  en 32 bits conservent les valeurs supérieures à 1.
 - Outil Comptage (`I`) : repères numérotés par groupes, gardés dans le document et l'historique
 - Outil Annotation (`I`) et panneau Annotations : notes avec auteur et couleur, gardées dans le document ; Fichier ›
   Importation › Annotations reprend celles d'un PSD ou d'un document Imagine
