@@ -10,6 +10,7 @@
 #include "core/livegradient.h"
 #include "core/pyramid.h"
 #include "session.h"
+#include "spellcheck.h"
 #include "toolstate.h"
 #include "viewextras.h"
 #include "core/arthistory.h"
@@ -169,6 +170,9 @@ public:
     void cancelText();  // Échap, bouton d'annulation
     // Les réglages choisis dans la barre ou un panneau : aux caractères sélectionnés du texte en cours, sinon aux calques de texte choisis
     void applyTextOptions(const QString& label = {});
+    void refreshSpelling();
+    void correctWord(int from, int to, const QString& replacement);
+    std::optional<spell::Misspelling> spellingAt(QPointF docPos) const;
     void previewTextFamily(const QString& family); // famille vide : rétablir les pixels du document
     void showTextOptions(); // met dans ToolState les réglages du point d'insertion, de la sélection, du calque ou de l'outil
     bool textTarget() const; // un texte reçoit les réglages : saisie en cours, ou calque de texte actif
@@ -540,6 +544,8 @@ private:
         QString s;
         int caret = 0, anchor = 0;
         img::Mask::Op op = img::Mask::Op::Replace; // masque : touches tenues à l'appui qui l'a commencé
+        QList<spell::Misspelling> errors;
+        QSet<QString> warnedLanguages; // une notification par langue et par saisie
         QString firstName; // calque neuf : « Calque N », jusqu'à la première validation
         // États précédents et annulés (Ctrl + Z, Ctrl + Maj + Z), réglages compris
         struct State {
@@ -611,6 +617,7 @@ private:
     double textDistance(const img::TextContent& t, const img::Layer* l, QPointF docPos) const;
     QTransform textToWidget() const;
     void paintTextEdit(QPainter& p);
+    void paintSpelling(QPainter& p, const TextLayoutInfo& layout) const;
     void selectTextWord(QPointF widgetPos);
     // Outils de forme : départ et fin du glisser (document), touches pendant le glisser
     QPointF shapeStart_, shapeEnd_;

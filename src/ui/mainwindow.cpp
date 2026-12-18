@@ -12069,9 +12069,29 @@ void MainWindow::textStyleItems(std::vector<ContextItem>& v, CanvasWidget* canva
 }
 
 // Clic droit pendant la saisie d'un texte (PhotoCraft) ; les commandes du calque entier valident d'abord le texte
-std::vector<MainWindow::ContextItem> MainWindow::textContextItems(CanvasWidget* canvas)
+std::vector<MainWindow::ContextItem> MainWindow::textContextItems(CanvasWidget* canvas, QPointF docPos)
 {
     std::vector<ContextItem> v;
+    if (const auto error = canvas->spellingAt(docPos)) {
+        const auto& [start, end, word, language, suggestions] = *error;
+        if (suggestions.isEmpty()) v.push_back({QStringLiteral("spelling.none"), tr("Aucune suggestion orthographique"), {}, false});
+        for (int i = 0; i < suggestions.size(); ++i) {
+            const QString replacement = suggestions.at(i);
+            v.push_back({QStringLiteral("spelling.replace.%1").arg(i), replacement, [c = QPointer<CanvasWidget>(canvas), start, end, word, replacement] {
+                             if (!c || c->editedText().mid(start, end - start) != word) return;
+                             c->correctWord(start, end, replacement);
+                         }});
+        }
+        const auto accept = [this, word](bool add) {
+            if (add) SpellingDialog::addUserWord(word);
+            else tools_.ignoredSpelling.insert(spell::dictionaryKey(word));
+            for (int i = 0; i < tabs_->count(); ++i)
+                if (auto* c = canvasAt(i)) c->refreshSpelling();
+        };
+        v.push_back({QStringLiteral("spelling.ignoreAll"), tr("Tout ignorer"), [accept] { accept(false); }});
+        v.push_back({QStringLiteral("spelling.add"), tr("Ajouter au dictionnaire"), [accept] { accept(true); }});
+        v.push_back({});
+    }
     const bool mask = ToolState::typeMaskTool(tools_.tool);
     const auto [anchor, caret] = canvas->textSelection();
     const bool selected = anchor != caret;
@@ -12291,7 +12311,7 @@ std::vector<MainWindow::ContextItem> MainWindow::canvasContextItems(QPointF docP
     const auto cmd = [&](const char* id, const QString& label = QString()) { v.push_back({QLatin1String(id), label}); };
     const auto sep = [&] { v.push_back({}); };
     const Tool tool = tools_.tool;
-    if (canvas->isEditingText()) return textContextItems(canvas);
+    if (canvas->isEditingText()) return textContextItems(canvas, docPos);
     if (tool == Tool::Type || tool == Tool::VerticalType)
         if (const int i = canvas->textLayerUnder(docPos); i >= 0) return textLayerContextItems(canvas, i);
     if (canvas->isTransforming()) {
@@ -12708,7 +12728,9 @@ void MainWindow::applyPreferences()
     tools_.animatedZoom = prefs_.animatedZoom;
     tools_.zoomResizesWindows = prefs_.zoomResizesWindows;
     tools_.zoomClickedToCenter = prefs_.zoomClickedToCenter;
-    tools_.textPrefs = {prefs_.textAutoSize, prefs_.textEscCommits, prefs_.textPlaceholder, prefs_.textAlternates};
+    tools_.textPrefs = {prefs_.textAutoSize, prefs_.textEscCommits, prefs_.textPlaceholder, prefs_.textAlternates, prefs_.textSpelling};
+    for (int i = 0; i < tabs_->count(); ++i)
+        if (auto* canvas = canvasAt(i)) canvas->refreshSpelling();
     tools_.arrowsRotateTip = prefs_.arrowsRotateTip;
     loadPlugins(); // dossier supplémentaire changé : les modules sont relus
     if (panelIcons_) panelIcons_->setAutoCollapse(prefs_.autoCollapseIconPanels);

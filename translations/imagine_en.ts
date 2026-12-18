@@ -1870,6 +1870,10 @@
         <translation>Type Layer</translation>
     </message>
     <message>
+        <source>Aucun dictionnaire pour %1. L&apos;orthographe de ces mots n&apos;est pas vérifiée.</source>
+        <translation>No spelling dictionary for %1. Words in these languages are not checked.</translation>
+    </message>
+    <message>
         <source>Vous ne pouvez pas utiliser plus de %1 échantillons de couleur.</source>
         <translation>You cannot use more than %1 color samplers.</translation>
     </message>
@@ -9521,6 +9525,18 @@ or drop a file in the window.</translation>
         <translation>Untagged</translation>
     </message>
     <message>
+        <source>Aucune suggestion orthographique</source>
+        <translation>No Spelling Suggestions</translation>
+    </message>
+    <message>
+        <source>Tout ignorer</source>
+        <translation>Ignore All</translation>
+    </message>
+    <message>
+        <source>Ajouter au dictionnaire</source>
+        <translation>Add to Dictionary</translation>
+    </message>
+    <message>
         <source>Tracé de détourage…</source>
         <translation>Clipping Path…</translation>
     </message>
@@ -15725,6 +15741,14 @@ Do you want to continue?</translation>
         <translation>Generator</translation>
     </message>
     <message>
+        <source>Vérifier l&apos;orthographe pendant la saisie</source>
+        <translation>Check Spelling as You Type</translation>
+    </message>
+    <message>
+        <source>Souligne les mots mal orthographiés pendant la saisie sans modifier l&apos;image</source>
+        <translation>Underlines misspelled words while you edit a type layer without changing the image</translation>
+    </message>
+    <message>
         <source>Définir automatiquement le corps par défaut</source>
         <translation>Set Default Type Size Automatically</translation>
     </message>
@@ -15763,6 +15787,10 @@ Do you want to continue?</translation>
     <message>
         <source>Annuler</source>
         <translation>Cancel</translation>
+    </message>
+    <message>
+        <source>Orthographe</source>
+        <translation>Spelling</translation>
     </message>
     <message>
         <source>Précédent</source>

@@ -232,6 +232,7 @@ Preferences Preferences::load()
     p.textAutoSize = s.value(QStringLiteral("prefs/textAutoSize"), p.textAutoSize).toBool();
     p.textEscCommits = s.value(QStringLiteral("prefs/textEscCommits"), p.textEscCommits).toBool();
     p.textPlaceholder = s.value(QStringLiteral("prefs/textPlaceholder"), p.textPlaceholder).toBool();
+    p.textSpelling = s.value(QStringLiteral("prefs/textSpelling"), p.textSpelling).toBool();
     p.textAlternates = s.value(QStringLiteral("prefs/textAlternates"), p.textAlternates).toBool();
     return p;
 }
@@ -300,6 +301,7 @@ void Preferences::save() const
     s.setValue(QStringLiteral("prefs/textAutoSize"), textAutoSize);
     s.setValue(QStringLiteral("prefs/textEscCommits"), textEscCommits);
     s.setValue(QStringLiteral("prefs/textPlaceholder"), textPlaceholder);
+    s.setValue(QStringLiteral("prefs/textSpelling"), textSpelling);
     s.setValue(QStringLiteral("prefs/textAlternates"), textAlternates);
 }
 
@@ -965,6 +967,11 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start)
 
     // Texte
     auto* typeBox = new QVBoxLayout;
+    auto* spellingBox = new QVBoxLayout;
+    QCheckBox* textSpelling = check(QCoreApplication::translate("Preferences", "Vérifier l'orthographe pendant la saisie"), prefs.textSpelling);
+    textSpelling->setObjectName(QStringLiteral("prefTextSpelling"));
+    textSpelling->setToolTip(QCoreApplication::translate("Preferences", "Souligne les mots mal orthographiés pendant la saisie sans modifier l'image"));
+    spellingBox->addWidget(textSpelling);
     QCheckBox* textAutoSize = check(QCoreApplication::translate("Preferences", "Définir automatiquement le corps par défaut"), prefs.textAutoSize);
     textAutoSize->setObjectName(QStringLiteral("prefTextAutoSize"));
     textAutoSize->setToolTip(QCoreApplication::translate("Preferences", "Calcule le corps de départ d'un nouveau texte d'après la résolution du document et le zoom"));
@@ -980,10 +987,12 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start)
                          textAlternates})
         typeBox->addWidget(c);
     for (const auto& [c, field] : {std::pair{textAutoSize, &Preferences::textAutoSize}, {textEscCommits, &Preferences::textEscCommits},
-                                   {textPlaceholder, &Preferences::textPlaceholder}, {textAlternates, &Preferences::textAlternates}})
+                                   {textPlaceholder, &Preferences::textPlaceholder}, {textAlternates, &Preferences::textAlternates},
+                                   {textSpelling, &Preferences::textSpelling}})
         QObject::connect(c, &QCheckBox::toggled, &dlg, [&prefs, field](bool on) { prefs.*field = on; });
-    stack->addWidget(page({group(QCoreApplication::translate("Preferences", "Options de texte"), typeBox)}));
-    for (int k = 16; k < static_cast<int>(std::size(kPages)); ++k) stack->addWidget(notYet());
+    stack->addWidget(page({group(QCoreApplication::translate("Preferences", "Options de texte"), typeBox),
+                           group(QCoreApplication::translate("Preferences", "Orthographe"), spellingBox)}));
+    while (stack->count() < static_cast<int>(std::size(kPages))) stack->addWidget(notYet());
     for (const Page& p : kPages) list->addItem(QCoreApplication::translate("Preferences", p.title));
     QObject::connect(list, &QListWidget::currentRowChanged, stack, &QStackedWidget::setCurrentIndex);
     list->setCurrentRow(std::clamp(start, 0, list->count() - 1));

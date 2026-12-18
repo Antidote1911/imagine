@@ -26417,6 +26417,175 @@ private slots:
         QCOMPARE(w.tools().tool, Tool::Brush);
     }
 
+    void spellAsYouType()
+    {
+        img::TextContent t;
+        t.text = "🔤 NASA ZQXV abc123 https://teh.invalid (https://teh.invalid/a_(b)),teh www.teh.invalid "
+                 "<https://zqxv.org>,brwon zqxv@example.org,teh@brwon.org teh,zqxv@test.org mailto:teh@test.org Hasu Haus";
+        t.restyle(t.text.find("Hasu"), t.text.size(), [](img::CharStyle& st) { st.language = "de-DE"; });
+        const auto review = spell::asYouType(t, {});
+        QVERIFY(review.unchecked.isEmpty());
+        QStringList found;
+        const QString text = QString::fromStdString(t.text);
+        for (const auto& error : review.errors) {
+            found << error.word;
+            QCOMPARE(text.mid(error.start, error.end - error.start), error.word);
+            QVERIFY(error.suggestions.isEmpty());
+        }
+        QCOMPARE(found, QStringList({"teh", "brwon", "teh", "Hasu"}));
+        QCOMPARE(review.errors.back().language, spell::Language::German);
+        t.restyle(0, t.text.find("Hasu"), [](img::CharStyle& st) { st.language = "fr"; });
+        const auto mixed = spell::asYouType(t, {QStringLiteral("hasu")});
+        QCOMPARE(mixed.unchecked, QStringList{"fr"});
+        QVERIFY(mixed.errors.isEmpty());
+        t.runs.clear();
+        t.language = "fr";
+        t.text = "ZQXV https://teh.fr zxqv123";
+        QVERIFY(spell::asYouType(t, {}).unchecked.isEmpty());
+
+        const Preferences saved = Preferences::load();
+        const auto words = SpellingDialog::userWords();
+        const auto restore = qScopeGuard([&] {
+            SpellingDialog::setUserWords(words);
+            saved.save();
+        });
+        SpellingDialog::setUserWords({});
+        Preferences prefs;
+        QVERIFY(prefs.textSpelling);
+        QTimer::singleShot(0, this, [] {
+            auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dlg);
+            const auto close = qScopeGuard([dlg] { if (dlg->isVisible()) dlg->reject(); });
+            auto* check = dlg->findChild<QCheckBox*>(QStringLiteral("prefTextSpelling"));
+            QVERIFY(check && check->isVisible() && check->isChecked());
+            check->click();
+            dlg->accept();
+        });
+        QVERIFY(askPreferences(nullptr, prefs, int(preferencePageIds().indexOf(QStringLiteral("edit.preferences.type")))));
+        QVERIFY(!prefs.textSpelling);
+        prefs.save();
+        QVERIFY(!Preferences::load().textSpelling);
+        MainWindow w;
+        w.resize(1400, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* c = w.newDocument(480, 300, true);
+        w.setTool(Tool::Type);
+        QVERIFY(!w.tools().textPrefs.spelling);
+        Session* s = c->session();
+        t.text = "Teh cat ";
+        t.language = "en";
+        t.size = 34;
+        t.m = {1, 0, 0, 1, 55, 96};
+        const int index = s->newTextLayer(t);
+        s->commitText(QStringLiteral("Teh cat"));
+        const auto original = s->render();
+        const int history = s->history().index();
+        QVERIFY(c->editTextLayer(index));
+        // Le soulignement est une surimpression dessinée par la vue, y compris avec le moteur OpenGL.
+        const auto wave = [c] {
+            QImage overlay(c->size(), QImage::Format_ARGB32_Premultiplied);
+            overlay.fill(Qt::transparent);
+            QPainter painter(&overlay);
+            c->paintOverlay(painter, overlay.rect());
+            painter.end();
+            QRect red;
+            for (int y = 0; y < overlay.height(); ++y) {
+                const auto* line = reinterpret_cast<const QRgb*>(overlay.constScanLine(y));
+                for (int x = 0; x < overlay.width(); ++x)
+                    if (qRed(line[x]) > 140 && qGreen(line[x]) < 100 && qBlue(line[x]) < 100) red |= QRect(x, y, 1, 1);
+            }
+            return red;
+        };
+        c->setTextCaret(8);
+        QVERIFY(wave().isEmpty());
+        w.tools().textPrefs.spelling = true;
+        c->refreshSpelling();
+        QTRY_VERIFY(!wave().isEmpty());
+        QVERIFY(wave().width() > wave().height());
+        for (int caret : {0, 1, 3}) {
+            c->setTextCaret(caret);
+            QVERIFY(wave().isEmpty());
+        }
+        c->setTextSelection(1, 6);
+        QVERIFY(wave().isEmpty());
+        c->setTextSelection(3, 6); // la sélection touche le mot sans le couvrir
+        QVERIFY(!wave().isEmpty());
+        QCOMPARE(s->render(), original);
+        QCOMPARE(s->history().index(), history);
+        const auto menu = [&] { return w.canvasContextItems({58, 92}); };
+        const auto row = [&](const QString& id) {
+            for (const auto& item : menu())
+                if (item.id == id) return item;
+            return MainWindow::ContextItem{};
+        };
+        QCOMPARE(menu().front().id, QStringLiteral("spelling.replace.0"));
+        QCOMPARE(menu().front().label, QStringLiteral("The"));
+        QVERIFY(!row(QStringLiteral("spelling.replace.3")).run);
+        menu().front().run();
+        QCOMPARE(c->textSelection(), std::pair(3, 3));
+        QCOMPARE(c->editedText(), QStringLiteral("The cat "));
+        QVERIFY(wave().isEmpty());
+        c->textUndo();
+        QCOMPARE(c->textSelection(), std::pair(3, 6));
+        QCOMPARE(c->editedText(), QStringLiteral("Teh cat "));
+        QVERIFY(!wave().isEmpty());
+        const auto ignore = row(QStringLiteral("spelling.ignoreAll"));
+        QVERIFY(ignore.run);
+        ignore.run();
+        QVERIFY(wave().isEmpty());
+        QVERIFY(!row(QStringLiteral("spelling.ignoreAll")).run);
+        QVERIFY(SpellingDialog::userWords().isEmpty());
+        c->cancelText();
+        QVERIFY(c->editTextLayer(index));
+        c->setTextCaret(8);
+        QVERIFY(wave().isEmpty()); // Tout ignorer vaut aussi pour les saisies suivantes.
+        c->selectAllText();
+        c->pasteText(QStringLiteral("brwon "));
+        QVERIFY(!wave().isEmpty());
+        const auto add = row(QStringLiteral("spelling.add"));
+        QVERIFY(add.run);
+        add.run();
+        QCOMPARE(SpellingDialog::userWords(), QStringList{"brwon"});
+        QVERIFY(wave().isEmpty());
+        c->selectAllText();
+        c->pasteText(QStringLiteral("zqxv"));
+        QVERIFY(wave().isEmpty());
+        QTest::keyClick(c, Qt::Key_Space);
+        QVERIFY(!wave().isEmpty());
+
+        QSignalSpy notices(c, &CanvasWidget::message);
+        c->editText([](img::TextContent& content, size_t, size_t) { content.language = "fr"; });
+        QVERIFY(wave().isEmpty());
+        QCOMPARE(notices.size(), 1);
+        QVERIFY(notices.first().first().toString().contains(QStringLiteral("fr")));
+        QTest::keyClicks(c, QStringLiteral("encore "));
+        QCOMPARE(notices.size(), 1);
+        c->cancelText();
+        QCOMPARE(s->history().index(), history);
+        QCOMPARE(s->render(), original);
+        // Une ligne qui déborde du cadre ne doit pas recevoir de soulignement visible.
+        t.text = "cat\nzqxv ";
+        t.box = true;
+        t.boxW = 340;
+        t.boxH = 44;
+        s->setLayerText(index, t);
+        s->commitText(QStringLiteral("Cadre"));
+        QVERIFY(c->editTextLayer(index));
+        c->setTextCaret(0);
+        QVERIFY(wave().isEmpty());
+        c->editText([](img::TextContent& content, size_t, size_t) { content.boxH = 170; });
+        QVERIFY(!wave().isEmpty());
+        c->editText([](img::TextContent& content, size_t, size_t) {
+            content.vertical = true;
+            content.box = false;
+            content.m[4] = 270;
+            content.m[5] = 30;
+        });
+        QVERIFY(wave().height() > wave().width());
+        c->cancelText();
+    }
+
     void checkSpelling()
     {
         // Le vérificateur (cas des tests de PhotoCraft, crates/text/src/spell.rs)

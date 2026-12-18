@@ -912,8 +912,6 @@ void paintText(QPainter& painter, const img::TextContent& t, const TextLayoutInf
     }
 }
 
-namespace {
-
 // Déformation du texte (Texte › Déformer le texte) sur la boîte de ses lignes ; rien si elle ne change rien
 std::optional<img::Warp> textWarp(const img::TextContent& t, const TextLayoutInfo& info)
 {
@@ -928,6 +926,8 @@ std::optional<img::Warp> textWarp(const img::TextContent& t, const TextLayoutInf
     if (w.isIdentity()) return std::nullopt;
     return w;
 }
+
+namespace {
 
 // Un contour passé par la déformation : aplati, ses segments recoupés (step au plus) pour que les droites se courbent
 QPainterPath warpPath(const QPainterPath& path, const img::Warp& w, double step)

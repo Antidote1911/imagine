@@ -122,8 +122,7 @@ void SpellingDialog::relist()
 {
     items_.clear();
     passed_.clear();
-    QSet<QString> user;
-    for (const QString& w : userWords()) user.insert(w.toLower());
+    const auto user = acceptedWords();
     const auto check = [&](int layer, const img::TextContent& t, int from, int to) {
         QSet<QString> ok = user;
         for (const auto& [l, w] : ignored_)
@@ -272,7 +271,7 @@ void SpellingDialog::ignoreAll()
 {
     const Item* it = current();
     if (!it) return;
-    ignored_.append({it->layer, it->word.toLower()});
+    ignored_.append({it->layer, spell::dictionaryKey(it->word)});
     relist();
     advance();
 }
@@ -308,7 +307,21 @@ void SpellingDialog::addWord()
 {
     const Item* it = current();
     if (!it) return;
-    const QString word = it->word.trimmed();
+    addUserWord(it->word.trimmed());
+    if (canvas_) canvas_->refreshSpelling();
+    relist();
+    advance();
+}
+
+QSet<QString> SpellingDialog::acceptedWords()
+{
+    QSet<QString> user;
+    for (const auto& w : userWords()) user.insert(spell::dictionaryKey(w));
+    return user;
+}
+
+void SpellingDialog::addUserWord(const QString& word)
+{
     if (word.isEmpty() || word.contains(QRegularExpression(QStringLiteral("\\s")))) return;
     QStringList words = userWords();
     if (!std::any_of(words.begin(), words.end(), [&](const QString& w) { return w.compare(word, Qt::CaseInsensitive) == 0; })) {
@@ -316,8 +329,6 @@ void SpellingDialog::addWord()
         std::stable_sort(words.begin(), words.end(), [](const QString& a, const QString& b) { return a.toLower() < b.toLower(); });
         setUserWords(words);
     }
-    relist();
-    advance();
 }
 
 void SpellingDialog::setAllLayers(bool on)

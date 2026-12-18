@@ -63,6 +63,8 @@ public:
 
     static QStringList userWords(); // dictionnaire de l'utilisateur
     static void setUserWords(const QStringList& words);
+    static void addUserWord(const QString& word);
+    static QSet<QString> acceptedWords();
 
 private:
     enum class Pass { Hidden, Locked };
