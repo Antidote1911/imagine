@@ -53,6 +53,8 @@ commande dans les menus. Ils se changent dans Edition › Raccourcis clavier… 
 | W, R, B, L, H, Z (Sélectionner et masquer) | Sélection rapide et Sélection d'objet, Pinceau Améliorer le contour, Pinceau, Lasso et Lasso polygonal, Main, Zoom |
 | O, M, V, A, T, K, Y, F (Sélectionner et masquer) | Pelure d'oignon, Tracés de sélection, Incrustation, Sur fond noir, Sur fond blanc, Noir et blanc, Sur les calques, affichage suivant |
 | J, P, X tenu, E, [ et ] (Sélectionner et masquer) | afficher le contour, afficher l'original, l'image sans affichage, ajouter ou soustraire, taille de la forme |
+| B, L, H, Z (Remplissage d'après le contenu) | Brosse d'échantillonnage, Lasso, Main, Zoom |
+| E, [ et ], Ctrl+H (Remplissage d'après le contenu) | mode de l'outil suivant, taille de la brosse, masquer la teinte de la zone d'échantillonnage |
 
 ## Édition, transformation et recadrage
 

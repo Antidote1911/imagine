@@ -3,12 +3,16 @@
 #pragma once
 
 #include "blend.h"
+#include "contentfill.h"
 #include "layer.h"
 #include "mask.h"
 #include "pixelsource.h"
 
+#include <atomic>
 #include <cstdint>
 #include <functional>
+#include <optional>
+#include <string>
 #include <vector>
 
 namespace img {
@@ -92,5 +96,47 @@ Rect patchFromSource(Plane& layer, const Mask& selection, Rect canvas, const Pix
 // « Remplacer »). keepAlpha : pixels transparents verrouillés. Le résultat est écrit dans layer ; rend la zone.
 Rect healStroke(Plane& layer, const Plane& before, const Plane& coverage, const PixelSource& source, BlendMode mode, bool replace,
                 bool keepAlpha, Rect clip);
+
+// Edition › Remplissage d'après le contenu… (règles de PhotoCraft, cmd/edit_menu_cmds/content_aware.rs) : ce que
+// l'espace de travail demande. La zone de remplissage est la sélection, puis les retouches du Lasso dans l'ordre ; la zone
+// d'échantillonnage part de l'option (Automatique : ce qui ressemble à l'entourage dans la fenêtre d'échantillonnage ;
+// Rectangulaire : toute la fenêtre ; Personnalisée : rien), puis les traits de la Brosse d'échantillonnage, sans les
+// pixels transparents de l'image lue.
+enum class CafSampling : uint8_t { Auto, Rectangular, Custom };
+struct CafFillEdit {
+    enum class Op : uint8_t { New, Add, Subtract, Intersect, Expand, Contract };
+    Op op = Op::Add;
+    std::vector<std::array<double, 2>> points; // le polygone du Lasso
+    int by = 0;                                // Dilater, Contracter : 1 à 100 pixels
+    bool operator==(const CafFillEdit&) const = default;
+};
+struct CafRequest {
+    CafSampling sampling = CafSampling::Auto;
+    ColorAdaptation color = ColorAdaptation::Default;
+    RotationAdaptation rotation = RotationAdaptation::None;
+    bool scale = false, mirror = false;
+    std::vector<CafFillEdit> edits;
+    std::vector<SamplingStroke> strokes;
+};
+// Le plan d'un remplissage, sur le rectangle rect (la fenêtre, plus les traits qui ajoutent au-delà)
+struct CafPlan {
+    Rect rect, window;
+    int ch = 4;
+    std::vector<float> img;     // ce qui est lu : le calque, ou l'image visible avec Échantillonner tous les calques
+    std::vector<float> layerPx; // les pixels du calque quand ils diffèrent de img (sinon vide)
+    std::vector<float> cover;   // couverture de la zone de remplissage (un pixel ajouté au Lasso : plein)
+    std::vector<uint8_t> hole, base, source; // zone de remplissage ; zone de l'option ; zone d'échantillonnage finale
+    ContentFillOptions opts;
+    const std::vector<float>& layerPixels() const { return layerPx.empty() ? img : layerPx; }
+    bool hasSource() const;
+};
+// La phrase de PhotoCraft quand la zone d'échantillonnage n'a rien hors de la zone de remplissage
+extern const char* const kCafNothingToSample;
+// sample : l'image visible (Échantillonner tous les calques), sinon vide ; strokes : faux pour la zone de l'option seule
+std::optional<CafPlan> contentAwarePlan(const Plane& layer, const PixelSource& sample, const Mask& selection, Rect canvas, const CafRequest& request,
+                                        std::string* error = nullptr, const std::atomic<bool>* cancel = nullptr, bool strokes = true);
+// Le remplissage du plan (vide : annulé), puis son écriture sur target, dosée par la couverture ; rend la zone modifiée
+std::vector<float> contentAwareFilled(const CafPlan& plan, const std::atomic<bool>* cancel = nullptr);
+Rect writeContentAwareFill(Plane& target, const CafPlan& plan, const std::vector<float>& filled);
 
 } // namespace img

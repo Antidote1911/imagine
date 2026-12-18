@@ -2,6 +2,7 @@
 // annulation, sélections, déplacement d'un calque, format .imagine, presse-papiers, remplissages.
 #include "aligndialogs.h"
 #include "selectmaskdialog.h"
+#include "contentawarefilldialog.h"
 #include "wasmbuilder.h"
 #include "theme.h"
 #include "colordialogs.h"
@@ -10169,6 +10170,190 @@ private slots:
         QVERIFY(s->doc().activeLayer()->pixelAt(0, 0).a < 10);
         QCOMPARE(s->doc().activeLayer()->pixelAt(100, 60).a, 255);
         QVERIFY(w.command(QStringLiteral("filter.lastFilter"))->isEnabled());
+    }
+
+    // Edition › Remplissage d'après le contenu… : l'espace de travail de PhotoCraft
+    void contentAwareFillWorkspace()
+    {
+        QSettings().remove(QStringLiteral("contentAwareFill"));
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(200, 120, true);
+        Session* s = canvas->session();
+        s->addLayer();
+        // Bandes verticales sombres et claires
+        img::Layer& l = *s->doc().activeLayer();
+        for (int x = 0; x < 200; x += 6) {
+            l.pixels.fillRect({x - l.x, -l.y, 3, 120}, {40, 40, 40, 255});
+            l.pixels.fillRect({x + 3 - l.x, -l.y, 3, 120}, {220, 220, 220, 255});
+        }
+        emit s->pixelsChanged(QRect(0, 0, 200, 120));
+        const int source = s->doc().active();
+        const auto label = [&] { return QString::fromStdString(s->history().label(s->history().index())); };
+        QAction* cmd = w.command(QStringLiteral("edit.contentAwareFill"));
+        QTRY_VERIFY(!cmd->isEnabled()); // pas de sélection
+        s->selectMask(img::Mask::rect(200, 120, {90, 50, 20, 20}), QStringLiteral("Sélection"));
+        QTRY_VERIFY(cmd->isEnabled());
+        // Calque masqué, ou verrouillé lui-même : la commande est grisée
+        s->doc().layer(source).visible = false;
+        QVERIFY(!s->contentAwareFillUnavailable().isEmpty());
+        s->doc().layer(source).visible = true;
+        s->doc().layer(source).locks = img::LockPixels;
+        QVERIFY(!s->contentAwareFillUnavailable().isEmpty());
+        s->doc().layer(source).locks = 0;
+        QVERIFY(s->contentAwareFillUnavailable().isEmpty());
+        const auto run = [&](const std::function<void(ContentAwareFillDialog*)>& finish) {
+            bool seen = false;
+            auto* timer = new QTimer;
+            QObject::connect(timer, &QTimer::timeout, timer, [timer, finish, &seen] {
+                ContentAwareFillDialog* d = currentContentAwareFillDialog();
+                if (!d || !d->isVisible()) return;
+                timer->stop();
+                timer->deleteLater();
+                seen = true;
+                d->waitPreview();
+                finish(d);
+                if (d->isVisible()) d->reject(); // un échec ne laisse pas l'espace ouvert
+            });
+            timer->start(10);
+            cmd->trigger();
+            return seen;
+        };
+        const int states = s->history().index();
+        const int layers = s->doc().layerCount();
+        QVERIFY(run([&](ContentAwareFillDialog* d) {
+            QVERIFY(d->windowTitle().startsWith(QStringLiteral("Remplissage d'après le contenu (Calque 1, ")));
+            QCOMPARE(d->tool(), ContentAwareFillDialog::Tool::Brush);
+            QCOMPARE(d->state().sampling, img::CafSampling::Auto);
+            QCOMPARE(d->output(), ContentAwareFillDialog::Output::NewLayer);
+            QCOMPARE(d->reduction(), 1);
+            QCOMPARE(std::count(d->fillArea().begin(), d->fillArea().end(), 1), 400);
+            QVERIFY(d->previewReady());
+            if (const QString dir = qEnvironmentVariable("IMAGINE_CAPTURES"); !dir.isEmpty()) d->grab().save(dir + QStringLiteral("/remplissage-contenu.png"));
+            QCOMPARE(d->brushSize(), 20.0); // 0,4 × √(50 × 50)
+            // Touches : outils, taille de la brosse, mode
+            d->handleKey(Qt::Key_L, {}, true, false);
+            QCOMPARE(d->tool(), ContentAwareFillDialog::Tool::Lasso);
+            d->handleKey(Qt::Key_E, {}, true, false);
+            QCOMPARE(d->lassoMode(), ContentAwareFillDialog::LassoMode::Add);
+            d->handleKey(Qt::Key_B, {}, true, false);
+            d->handleKey(Qt::Key_BracketRight, {}, true, false);
+            QCOMPARE(d->brushSize(), 25.0);
+            d->handleKey(Qt::Key_BracketLeft, {}, true, false);
+            QCOMPARE(d->brushSize(), 20.0);
+            d->handleKey(Qt::Key_E, {}, true, false);
+            QVERIFY(!d->brushAdd());
+            d->handleKey(Qt::Key_E, {}, true, false);
+            d->handleKey(Qt::Key_H, Qt::ControlModifier, true, false);
+            QVERIFY(d->tintHidden());
+            d->handleKey(Qt::Key_H, Qt::ControlModifier, true, false);
+            // Lasso qui ajoute : la zone de remplissage grandit ; annulable dans l'espace seulement
+            d->setTool(ContentAwareFillDialog::Tool::Lasso);
+            d->press({130, 50}, {});
+            d->move({150, 50});
+            d->move({150, 70});
+            d->release({130, 70});
+            QCOMPARE(d->state().edits.size(), size_t(1));
+            QVERIFY(std::count(d->fillArea().begin(), d->fillArea().end(), 1) > 700);
+            d->undo();
+            QCOMPARE(std::count(d->fillArea().begin(), d->fillArea().end(), 1), 400);
+            d->redo();
+            QCOMPARE(d->state().edits.size(), size_t(1));
+            d->undo();
+            // Un Lasso qui retire tout est refusé
+            d->press({80, 40}, Qt::AltModifier);
+            d->move({120, 40});
+            d->move({120, 80});
+            d->release({80, 80});
+            QVERIFY(d->state().edits.empty());
+            QCOMPARE(d->errorText(), QStringLiteral("La zone de remplissage est vide."));
+            // Dilater de 2 pixels
+            d->setExpandBy(2);
+            d->expandFillArea(true);
+            QCOMPARE(std::count(d->fillArea().begin(), d->fillArea().end(), 1), 24 * 24 - 12); // coins arrondis (distance euclidienne)
+            d->undo();
+            QVERIFY(d->errorText().isEmpty());
+            // Personnalisée : l'alerte, l'image sans remplissage et l'indication ; Appliquer ne fait rien
+            d->setSampling(img::CafSampling::Custom);
+            auto* alert = d->findChild<QMessageBox*>(QStringLiteral("cafCustomAlert"));
+            QVERIFY(alert);
+            alert->accept();
+            d->waitPreview();
+            QVERIFY(!d->previewReady());
+            QVERIFY(d->hintText().startsWith(QStringLiteral("Peignez avec la Brosse d'échantillonnage")));
+            QVERIFY(!d->apply());
+            QCOMPARE(s->history().index(), states);
+            // Un trait de la brosse : sa zone s'échantillonne
+            d->press({20, 20}, {});
+            d->move({60, 20});
+            d->release({60, 20});
+            QCOMPARE(d->state().strokes.size(), size_t(1));
+            QVERIFY(d->samplingArea()[20 * 200 + 40]);
+            d->waitPreview();
+            QVERIFY(d->previewReady());
+            // Rectangulaire, puis Appliquer : un nouveau calque au-dessus, l'espace reste ouvert
+            d->setSampling(img::CafSampling::Rectangular);
+            QVERIFY(d->state().strokes.size() == 1); // la brosse reste après Personnalisée
+            QVERIFY(d->apply());
+            QCOMPARE(s->doc().layerCount(), layers + 1);
+            QCOMPARE(s->history().index(), states + 1);
+            QCOMPARE(label(), QStringLiteral("Remplissage d'après le contenu"));
+            const img::Layer& added = s->doc().layer(source + 1);
+            QCOMPARE(QString::fromStdString(added.name), QStringLiteral("Calque 1 copie"));
+            const img::Rgba8 p = added.pixelAt(100, 60), outside = added.pixelAt(20, 20);
+            QVERIFY(p.a == 255 && (p.r < 90 || p.r > 170));
+            QCOMPARE(outside.a, uint8_t(0));
+            QVERIFY(d->isVisible());
+            // Sortie vers le calque actif : le calque d'origine est rempli
+            d->setOutput(ContentAwareFillDialog::Output::Current);
+            d->setColorAdaptation(img::ColorAdaptation::High);
+            img::Layer& src = s->doc().layer(source);
+            src.pixels.fillRect({90 - src.x, 50 - src.y, 20, 20}, {255, 0, 0, 255});
+            QVERIFY(d->apply());
+            const img::Rgba8 q = s->doc().layer(source).pixelAt(100, 60);
+            QVERIFY(q.a == 255 && q.r == q.g && (q.r < 110 || q.r > 150));
+            QCOMPARE(s->history().index(), states + 2);
+            d->reject();
+        }));
+        QVERIFY(!currentContentAwareFillDialog());
+        // Rouvert : la zone et la sortie sont mémorisées, les Paramètres de remplissage reviennent à leurs défauts
+        s->doc().setActive(source);
+        QVERIFY(run([&](ContentAwareFillDialog* d) {
+            QCOMPARE(d->state().sampling, img::CafSampling::Rectangular);
+            QCOMPARE(d->output(), ContentAwareFillDialog::Output::Current);
+            QCOMPARE(d->request().color, img::ColorAdaptation::Default);
+            QVERIFY(d->state().strokes.empty());
+            d->reject();
+        }));
+        // Verrous (règles de PhotoCraft) : verrouillé lui-même, aucune sortie ; par son groupe, ni lui ni sa copie, et
+        // pas de nouveau calque dans le groupe
+        img::CafRequest rq;
+        rq.sampling = img::CafSampling::Rectangular;
+        QString why;
+        s->doc().layer(source).locks = img::LockAll;
+        QVERIFY(!s->contentAwareFillWorkspace(source, rq, Session::CafOutput::NewLayer, false, &why));
+        QVERIFY(why.startsWith(QStringLiteral("Le calque est verrouillé")));
+        s->doc().layer(source).locks = 0;
+        s->doc().layer(source).groupLocks = img::LockPixels;
+        QVERIFY(!s->contentAwareFillWorkspace(source, rq, Session::CafOutput::Duplicate, false, &why));
+        QVERIFY(why.startsWith(QStringLiteral("Le calque est verrouillé")));
+        QVERIFY(!s->contentAwareFillWorkspace(source, rq, Session::CafOutput::NewLayer, false, &why));
+        QVERIFY(why.startsWith(QStringLiteral("Le groupe du calque est verrouillé")));
+        s->doc().layer(source).groupLocks = 0;
+        // Dupliquer le calque : la copie est remplie, au-dessus
+        const int before = s->doc().layerCount();
+        QVERIFY(s->contentAwareFillWorkspace(source, rq, Session::CafOutput::Duplicate, false, &why));
+        QCOMPARE(s->doc().layerCount(), before + 1);
+        QCOMPARE(s->doc().active(), source + 1);
+        QCOMPARE(QString::fromStdString(s->doc().layer(source + 1).name), QStringLiteral("Calque 1 copie 2"));
+        // Tout le document à remplir en Automatique : rien ne se passe, sans erreur
+        s->selectMask(img::Mask::all(200, 120), QStringLiteral("Tout sélectionner"));
+        const int at = s->history().index();
+        img::CafRequest all;
+        QVERIFY(s->contentAwareFillWorkspace(source, all, Session::CafOutput::Current, false, &why));
+        QCOMPARE(s->history().index(), at);
+        QSettings().remove(QStringLiteral("contentAwareFill"));
     }
 
     void selectAndMask()

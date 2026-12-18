@@ -91,6 +91,7 @@
 #include "lensdialog.h"
 #include "liquifydialog.h"
 #include "selectmaskdialog.h"
+#include "contentawarefilldialog.h"
 #include "exportdialog.h"
 #include "printdialog.h"
 #include "fileinfodialog.h"
@@ -2031,6 +2032,10 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
              if (s && !currentCanvas()->isStroking() && canPaint(s)) s->clearSelected(tr("Effacer"), s->docColor(toRgba8(tools_.background)));
          }}},
         {QStringLiteral("edit.fill"), {[this] { fillDialog(); }}},
+        {QStringLiteral("edit.contentAwareFill"), {[this] {
+             Session* s = idleSession();
+             if (s && s->contentAwareFillUnavailable().isEmpty()) runContentAwareFill(this, s);
+         }}},
         {QStringLiteral("edit.stroke"), {[this] { strokeDialog(); }}},
         {QStringLiteral("image.duplicate"), {[this] { duplicateImage(); }}},
         {QStringLiteral("file.automate.cropAndStraightenPhotos"), {[this] { cropAndStraightenPhotos(); }}},
@@ -9555,6 +9560,8 @@ void MainWindow::updateActions()
         commands_[QLatin1String(id)]->setEnabled(selected);
     // Sélectionner et masquer : une sélection, ou un masque de fusion sur le calque actif (has_selection_or_mask)
     commands_[QStringLiteral("select.selectAndMask")]->setEnabled(s && s->canSelectAndMask());
+    // Remplissage d'après le contenu : une sélection sur un calque de pixels visible, pas verrouillé lui-même
+    commands_[QStringLiteral("edit.contentAwareFill")]->setEnabled(s && !s->isTransforming() && s->contentAwareFillUnavailable().isEmpty());
     commands_[QStringLiteral("select.reselect")]->setEnabled(s && s->canReselect());
     // Aucun calque actif (Sélection › Désélectionner les calques) : les commandes qui portent sur le calque ou les calques
     // sélectionnés sont grisées, comme dans PhotoCraft (relevé de ses commandes sans calque actif). Calque par Copier

@@ -172,6 +172,7 @@ add_library(imagine_core STATIC
     src/core/pixelsource.h src/core/pixelsource.cpp
     src/core/heal.h       src/core/heal.cpp
     src/core/inpaint.h    src/core/inpaint.cpp
+    src/core/contentfill.h src/core/contentfill.cpp
     src/core/histogram.h  src/core/histogram.cpp
     src/core/gradientpresets.h src/core/gradientpresets.cpp src/core/gradientbake.h src/core/gradientbake.cpp
     src/core/pattern.h    src/core/pattern.cpp
@@ -285,6 +286,7 @@ add_library(imagine_ui STATIC
     src/ui/renderdialogs.h src/ui/renderdialogs.cpp
     src/ui/liquifydialog.h src/ui/liquifydialog.cpp
     src/ui/selectmaskdialog.h src/ui/selectmaskdialog.cpp
+    src/ui/contentawarefilldialog.h src/ui/contentawarefilldialog.cpp
     src/ui/lensdialog.h src/ui/lensdialog.cpp
     src/ui/lensbatch.h src/ui/lensbatch.cpp
     src/ui/exportdialog.h src/ui/exportdialog.cpp

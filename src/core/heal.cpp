@@ -995,4 +995,151 @@ Rect removeStrokes(Plane& layer, const std::vector<RemoveArea>& strokes, const P
     return replacePixels(layer, win, filled, hole, keepAlpha, &weight);
 }
 
+const char* const kCafNothingToSample = "Rien à échantillonner : la zone d'échantillonnage n'a aucun pixel utilisable hors de la zone de remplissage.";
+
+bool CafPlan::hasSource() const { return std::any_of(source.begin(), source.end(), [](uint8_t v) { return v != 0; }); }
+
+std::optional<CafPlan> contentAwarePlan(const Plane& layer, const PixelSource& sample, const Mask& selection, Rect canvas, const CafRequest& rq,
+                                        std::string* error, const std::atomic<bool>* cancel, bool withStrokes)
+{
+    const auto fail = [&](const char* text) -> std::optional<CafPlan> {
+        if (error) *error = text;
+        return std::nullopt;
+    };
+    const auto stopped = [&] { return cancel && cancel->load(std::memory_order_relaxed); };
+    const Rect sb = selection.bounds().intersected(canvas);
+    if (sb.empty()) return fail("La sélection est en dehors de la zone de travail.");
+    const std::vector<SamplingStroke> none;
+    const std::vector<SamplingStroke>& strokes = withStrokes ? rq.strokes : none;
+    if (rq.sampling == CafSampling::Custom && std::none_of(strokes.begin(), strokes.end(), [](const SamplingStroke& t) { return t.add; }))
+        return fail(kCafNothingToSample);
+    // La zone de remplissage : la sélection, puis les retouches, sur un rectangle qui les contient toutes
+    int grow = 0;
+    Rect reach = sb;
+    for (const CafFillEdit& e : rq.edits) {
+        if (e.op == CafFillEdit::Op::Expand) grow += std::max(e.by, 0);
+        for (const auto& q : e.points) {
+            const int x = static_cast<int>(std::floor(q[0])), y = static_cast<int>(std::floor(q[1]));
+            reach = reach.united({x, y, 1, 1});
+        }
+    }
+    const Rect er = Rect{reach.x - grow - 1, reach.y - grow - 1, reach.w + 2 * (grow + 1), reach.h + 2 * (grow + 1)}.intersected(canvas);
+    const int ew = er.w, eh = er.h;
+    std::vector<float> ecover(static_cast<size_t>(ew) * eh);
+    std::vector<uint8_t> ehole(ecover.size());
+    for (int y = 0; y < eh; ++y)
+        for (int x = 0; x < ew; ++x) {
+            const size_t i = static_cast<size_t>(y) * ew + x;
+            ecover[i] = selection.at(er.x + x, er.y + y) / 255.0f;
+            ehole[i] = ecover[i] > 0;
+        }
+    for (const CafFillEdit& e : rq.edits) {
+        if (stopped()) return std::nullopt;
+        using Op = CafFillEdit::Op;
+        if (e.op == Op::Expand || e.op == Op::Contract) {
+            ehole = growMask(ehole, ew, eh, e.op == Op::Expand ? e.by : -e.by);
+            continue;
+        }
+        const std::vector<uint8_t> m = polygonMask(er, e.points);
+        for (size_t i = 0; i < ehole.size(); ++i) {
+            switch (e.op) {
+            case Op::New: ehole[i] = m[i]; break;
+            case Op::Add: ehole[i] = ehole[i] || m[i]; break;
+            case Op::Subtract: ehole[i] = ehole[i] && !m[i]; break;
+            default: ehole[i] = ehole[i] && m[i]; break;
+            }
+        }
+    }
+    Rect hb;
+    for (int y = 0; y < eh; ++y)
+        for (int x = 0; x < ew; ++x)
+            if (ehole[static_cast<size_t>(y) * ew + x]) hb = hb.united({er.x + x, er.y + y, 1, 1});
+    if (hb.empty()) return fail("La zone de remplissage est vide.");
+    // La fenêtre de Photoshop pour Automatique et Rectangulaire ; Personnalisée : la zone de remplissage et quatre pixels
+    CafPlan plan;
+    plan.window = rq.sampling == CafSampling::Custom ? Rect{hb.x - 4, hb.y - 4, hb.w + 8, hb.h + 8}.intersected(canvas) : samplingWindow(hb, canvas);
+    plan.rect = plan.window;
+    for (const SamplingStroke& t : strokes)
+        if (t.add) plan.rect = plan.rect.united(t.bounds());
+    plan.rect = plan.rect.intersected(canvas);
+    const Rect rect = plan.rect;
+    if (static_cast<long long>(rect.w) * rect.h > 400000000LL) return fail("La sélection est trop grande pour le Remplissage d'après le contenu.");
+    const int w = rect.w, h = rect.h;
+    const size_t n = static_cast<size_t>(w) * h;
+    const Canvas px(layer);
+    const int ch = static_cast<int>(px.channels());
+    plan.ch = ch;
+    plan.img.resize(n * static_cast<size_t>(ch));
+    px.read(sample, layer, rect, plan.img.data());
+    if (sample) {
+        plan.layerPx.resize(plan.img.size());
+        px.read(layer, rect, plan.layerPx.data());
+    }
+    if (stopped()) return std::nullopt;
+    plan.cover.assign(n, 0.0f);
+    plan.hole.assign(n, 0);
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) {
+            const int dx = rect.x + x, dy = rect.y + y;
+            if (!er.contains(dx, dy)) continue;
+            const size_t j = static_cast<size_t>(dy - er.y) * ew + (dx - er.x), i = static_cast<size_t>(y) * w + x;
+            plan.hole[i] = ehole[j];
+            // Un pixel ajouté au Lasso est rempli entièrement ; un pixel sélectionné, selon sa couverture
+            plan.cover[i] = ehole[j] ? (ecover[j] > 0 ? ecover[j] : 1.0f) : 0.0f;
+        }
+    // La zone de l'option
+    plan.base.assign(n, 0);
+    if (rq.sampling != CafSampling::Custom) {
+        const Rect win = plan.window;
+        const int ox = win.x - rect.x, oy = win.y - rect.y;
+        std::vector<uint8_t> area;
+        if (rq.sampling == CafSampling::Auto) {
+            std::vector<float> wimg(static_cast<size_t>(win.w) * win.h * ch);
+            std::vector<uint8_t> whole(static_cast<size_t>(win.w) * win.h);
+            for (int y = 0; y < win.h; ++y) {
+                std::copy_n(&plan.img[(static_cast<size_t>(oy + y) * w + ox) * ch], static_cast<size_t>(win.w) * ch, &wimg[static_cast<size_t>(y) * win.w * ch]);
+                std::copy_n(&plan.hole[static_cast<size_t>(oy + y) * w + ox], win.w, &whole[static_cast<size_t>(y) * win.w]);
+            }
+            area = autoSampling(win.w, win.h, ch, wimg, whole, cancel);
+            if (area.empty()) return std::nullopt;
+        } else {
+            area.assign(static_cast<size_t>(win.w) * win.h, 1);
+        }
+        for (int y = 0; y < win.h; ++y) std::copy_n(&area[static_cast<size_t>(y) * win.w], win.w, &plan.base[static_cast<size_t>(oy + y) * w + ox]);
+    }
+    for (size_t i = 0; i < n; ++i) plan.base[i] = plan.base[i] && !plan.hole[i];
+    plan.source = plan.base;
+    paintStrokes(plan.source, rect, strokes);
+    // Après les traits : un trait qui ajoute ne fait pas de la transparence une source
+    const int alpha = ch - 1;
+    plan.opts.alphaChannel = alpha;
+    for (size_t i = 0; i < n; ++i) {
+        const float a = plan.img[i * ch + alpha];
+        plan.source[i] = plan.source[i] && !plan.hole[i] && a > 0 && std::isfinite(a);
+    }
+    plan.opts.fit = colorLevel(rq.color);
+    plan.opts.rotations = rotationLevel(rq.rotation);
+    plan.opts.scale = rq.scale;
+    plan.opts.mirror = rq.mirror;
+    return plan;
+}
+
+std::vector<float> contentAwareFilled(const CafPlan& plan, const std::atomic<bool>* cancel)
+{
+    std::vector<float> filled = contentFill(plan.rect.w, plan.rect.h, plan.ch, plan.img, plan.hole, plan.source, plan.opts, cancel);
+    if (filled.empty()) return filled;
+    // Échantillonné sur toute l'image : hors de la zone de remplissage, le calque garde ses pixels
+    if (!plan.layerPx.empty())
+        for (size_t i = 0; i < plan.hole.size(); ++i)
+            if (!plan.hole[i]) std::copy_n(&plan.layerPx[i * plan.ch], plan.ch, &filled[i * plan.ch]);
+    return filled;
+}
+
+Rect writeContentAwareFill(Plane& target, const CafPlan& plan, const std::vector<float>& filled)
+{
+    if (filled.size() != plan.img.size()) return {};
+    const Plane before = target;
+    return applyCoverage(target, before, plan.rect, filled, plan.cover, false, BlendMode::Normal);
+}
+
 } // namespace img

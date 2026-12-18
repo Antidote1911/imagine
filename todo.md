@@ -11,7 +11,7 @@ de Qt est gardée. Le détail est dans `CLAUDE.md` ; ce qui manque encore est en
 - `[x]` fait dans Imagine, `[ ]` à faire.
 - Inventaire tiré du dépôt `storytold/photocraft` : catalogue des menus (670 commandes), liste des outils
   (71), tables de formats, `docs/gaps.md`.
-- Avancement : menus 645/690, outils 71/71.
+- Avancement : menus 646/690, outils 71/71.
 
 ## 0. La base
 
@@ -195,10 +195,13 @@ Fait :
       choix d'un autre état ou d'un instantané dans le panneau Historique reste à faire
 - [ ] Correcteur : la correction est calculée au relâchement (pendant le trait, la source est dupliquée telle
       quelle)
-- [ ] Contenu pris en compte : même méthode que PhotoCraft (PatchMatch à plusieurs échelles, pièces de 7 × 7, vote
-      pondéré, adaptation des couleurs), écrite plus simplement : pas de traitement particulier des trous fins, pas
-      de variantes tournées ou mises à l'échelle des sources ; l'espace de travail « Remplissage d'après le contenu…
-      » n'est pas fait
+- [ ] Contenu pris en compte (Remplir) : même méthode que PhotoCraft (PatchMatch à plusieurs échelles, pièces de
+      7 × 7, vote pondéré, adaptation des couleurs), écrite plus simplement : pas de traitement particulier des trous
+      fins (l'espace de travail Remplissage d'après le contenu a les variantes tournées, mises à l'échelle et en miroir)
+- [ ] Remplissage d'après le contenu… : comme le moteur de PhotoCraft, le Lasso de l'espace de travail ignore Contour
+      progressif et Lissage (la zone tracée est prise telle quelle) ; l'aperçu se calcule en entier à chaque changement,
+      sans barre de progression (PhotoCraft avance par bandes) ; l'enregistrement d'une étape vide dans une action
+      (réglages mémorisés seuls, #14254) n'est pas fait
 - [ ] Pièce : « Transparent » grisé ; pas d'aperçu des pixels pendant le glisser (seul le contour suit)
 - [ ] Retirer : pas de mode IA générative (grisé) ; la complétion n'utilise pas les descripteurs de texture de
       PhotoCraft
@@ -1088,7 +1091,7 @@ de Photoshop, à relire avec un vrai Photoshop français sous les yeux).
 - [x] Rechercher et remplacer du texte…
 - [x] Remplir… — `Shift+F5`
 - [x] Contour…
-- [ ] Remplissage d'après le contenu…
+- [x] Remplissage d'après le contenu…
 - [x] Echelle basée sur le contenu — `Ctrl+Alt+Shift+C`
 - [x] Déformation de la marionnette
 - [x] Déformation de perspective
@@ -1948,7 +1951,7 @@ ImageMagick en gris, RVB et CMJN ; jamais ouvert dans Photoshop, ni essayé avec
 - [ ] Texte : texte curviligne ; polices variables ; écritures
       de droite à gauche
 - [ ] Espaces de travail dédiés : Fluidité, Galerie de filtres, Galerie d'effets de
-      flou, Point de fuite, Remplissage d'après le contenu
+      flou, Point de fuite (Remplissage d'après le contenu : fait)
 - [ ] Automatisation : actions (enregistrement et lecture des commandes de menu : fait ; `.atn` : à faire), traitement
       par lots (fait), processeur d'images, scripts
 - [ ] Ligne de commande et pilotage externe (PhotoCraft : `photocraft-cli` et serveur MCP)
@@ -2050,7 +2053,7 @@ boîtes. Les commandes de menu non faites sont les cases vides de la section 3.
 
 - [ ] Formats : OpenRaster, Krita, GIMP, Paint.NET, Affinity, HEIF, Targa, DDS, QOI, FITS,
       DICOM, DPX, IFF, EPS et Illustrator en PostScript, Camera Raw (tableau de la section 4)
-- [ ] Remplissage d'après le contenu… ; Point de fuite ; Grand-angle adaptatif ; Camera Raw
+- [ ] Point de fuite ; Grand-angle adaptatif ; Camera Raw (Remplissage d'après le contenu… : fait)
 - [ ] Fusion HDR Pro
 - [ ] Vidéo et Montage : calques vidéo, panneau Montage, rendu vidéo, animation
 - [ ] Automatisation : scripts (Parcourir, événements), droplets, `.atn`, variables et ensembles de données
