@@ -8743,6 +8743,18 @@ or drop a file in the window.</translation>
         <translation>Image Processor</translation>
     </message>
     <message>
+        <source>Quitter le mode Masque</source>
+        <translation>Exit Quick Mask Mode</translation>
+    </message>
+    <message>
+        <source>Modifier en mode Masque</source>
+        <translation>Edit in Quick Mask Mode</translation>
+    </message>
+    <message>
+        <source>Double-cliquez pour modifier les options du mode Masque</source>
+        <translation>Double click to change Quick Mask Mode options</translation>
+    </message>
+    <message>
         <source>Certaines images n&apos;ont pas été traitées :
 %1</source>
         <translation>Some images were not processed:
@@ -8947,6 +8959,10 @@ or drop a file in the window.</translation>
     <message>
         <source>Ne pas recadrer</source>
         <translation>Don&apos;t Crop</translation>
+    </message>
+    <message>
+        <source>Options du mode Masque</source>
+        <translation>Quick Mask Options</translation>
     </message>
     <message>
         <source>Taille du texte de paragraphe</source>
@@ -17701,6 +17717,10 @@ Do you want to continue?</translation>
         <translation>Source</translation>
     </message>
     <message>
+        <source>Options du mode Masque</source>
+        <translation>Quick Mask Options</translation>
+    </message>
+    <message>
         <source>Caractéristiques de l&apos;encre</source>
         <translation>Ink Characteristics</translation>
     </message>
@@ -22711,10 +22731,6 @@ Do you want to continue?</translation>
     <message>
         <source>Modifier la barre d&apos;outils</source>
         <translation>Edit Toolbar</translation>
-    </message>
-    <message>
-        <source>Mode Masque (Q)</source>
-        <translation>Quick Mask Mode (Q)</translation>
     </message>
     <message>
         <source>Mode d&apos;affichage (F)</source>

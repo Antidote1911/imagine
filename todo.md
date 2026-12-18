@@ -964,8 +964,7 @@ Fait :
       grisés
 - [ ] Transformer la sélection : pendant la transformation, la sélection est montrée en voile bleuté au lieu
       de son contour animé
-- [ ] Mode Masque : pas de boîte Options de masque (double-clic sur le bouton : couleur, opacité, zones
-      masquées ou sélectionnées) ; pas d'avertissement « Aucun pixel n'est sélectionné » en sortant
+- [ ] Mode Masque : pas d'avertissement « Aucun pixel n'est sélectionné » en sortant
 - [x] Tracés et calques de forme vectoriels (panneau Tracés, plumes, sélection de tracé, outils de forme, calques de
       forme, masques vectoriels)
 - [ ] Plans de travail, compositions de calques, tranches, annotations, repères, grille
@@ -2477,8 +2476,10 @@ de pixels et Aperçu de la forme gardés sans ligne de menu). Reste à porter, p
 - [x] Listes à puces et numérotées pendant la saisie (#17396). En début de paragraphe, une espace après `1.`, `a)`,
       `*` ou `-` crée la liste. Entrée la poursuit, Retour arrière retire le marqueur en début d’élément.
       Option dans Préférences › Texte, annulation de la conversion, conservation dans le format Imagine et au collage avec styles.
-- [ ] Interface : bouton Mode masque, bulle et double-clic (#14012) ; Format des
-      pixels (#25194) ; barre d'outils sur plusieurs colonnes (#13426) ; Ctrl + clic sur un menu (#14333) ; catégories des
+- [x] Mode Masque (#14012, #19871). L’info-bulle indique la commande, son raccourci et le double-clic. Le double-clic
+      active le mode et ouvre les options communes avec le panneau Couches. La session retient la couleur, l’opacité et les zones indiquées.
+- [x] Format des pixels (#25194). Même liste continue dans le menu et la boîte de suppression, boutons à droite.
+- [ ] Interface : barre d'outils sur plusieurs colonnes (#13426) ; Ctrl + clic sur un menu (#14333) ; catégories des
       raccourcis (#14315) ; Enregistrer pendant une transformation (#22850) ; bouton Notes (#25133) ; « Click image to choose new
       color » (#14654) ; export `.abr` (#25008, avec l'import)
 - [x] Limites des carreaux de l'aperçu du motif en RVB (85, 142, 240) (#18315)

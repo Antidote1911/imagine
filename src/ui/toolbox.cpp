@@ -117,7 +117,8 @@ ToolBox::ToolBox(ToolState* tools, QWidget* parent) : QToolBar(tr("Outils"), par
         addWidget(b);
         return b;
     };
-    quickMask_ = mode("circle-dot", tr("Mode Masque (Q)"));
+    quickMask_ = mode("circle-dot", {});
+    quickMask_->installEventFilter(this);
     quickMask_->setObjectName(QStringLiteral("quickMask"));
     quickMask_->setCheckable(true); // l'état et le clic passent par la commande Sélection › Mode Masque
     mode("monitor", tr("Mode d'affichage (F)"))->setEnabled(false); // pas encore fait
@@ -207,12 +208,17 @@ void ToolBox::rebuild()
 
 bool ToolBox::eventFilter(QObject* watched, QEvent* event)
 {
-    if (event->type() == QEvent::MouseButtonDblClick && static_cast<QMouseEvent*>(event)->button() == Qt::LeftButton)
+    if (event->type() == QEvent::MouseButtonDblClick && static_cast<QMouseEvent*>(event)->button() == Qt::LeftButton) {
+        if (watched == quickMask_) {
+            emit quickMaskDoubleClicked();
+            return true;
+        }
         for (const Group& g : groups_)
             if (g.button == watched && toolInfo(g.current).done) {
                 emit toolDoubleClicked(g.current);
                 return true;
             }
+    }
     return QToolBar::eventFilter(watched, event);
 }
 

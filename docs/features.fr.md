@@ -59,7 +59,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Fenêtre › Disposition › Nouvelle fenêtre : une deuxième vue du même document (zoom, défilement et rotation propres)
 - Panneau Navigation : vignette et cadre de la vue, champ et curseur du zoom
 - Affichage › Symétrie axe horizontal : la vue d'un document en miroir, sans changer ses pixels
-- Affichage › Format des pixels : préréglages de Photoshop et facteur personnalisé, avec correction
+- Affichage › Format des pixels propose les préréglages et les formats personnalisés dans le même ordre que la boîte de suppression. Supprimer un format de la liste conserve la correction affichée dans le document.
 - Affichage › Aperçu du motif (le document répété tout autour, les déplacements bouclent aux bords de la zone de travail, règle de PhotoCraft ; Affichage › Afficher › Limites des carreaux de l'aperçu du motif entoure le document lui-même en bleu) et Aperçu pixel art (pixels nets à tous les zooms)
 - Affichage › Format d'épreuve et Couleurs d'épreuve (`Ctrl+Y`) : CMJN de travail ou profil personnalisé, plaques CMJN, RVB Macintosh hérité, daltonisme (protanopie, deutéranopie), par fenêtre (règles de PhotoCraft)
 - Affichage par la carte graphique (OpenGL), image fusionnée calculée par tuiles sur plusieurs cœurs et à
@@ -208,7 +208,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Outil Sélection rapide (`W`) : la sélection s'étend jusqu'aux bords de l'image depuis un trait de forme
 - Sélection d'objet (`W`) : un rectangle ou un lasso autour de l'objet, ou un clic dessus (outil de recherche d'objets) ; Sélection › Sujet et les boutons « Sélectionner le sujet » trouvent l'objet le plus saillant (méthode de PhotoCraft : GrabCut et saillance) ; Calque › Masquer tous les objets en fait le masque de fusion du calque
 - Pinceau de sélection (`L`) : un trait de forme peint la sélection (Alt soustrait)
-- Mode Masque (`Q`, bouton de la barre d'outils) : la sélection se peint en surimpression rouge
+- Le mode Masque (`Q`) permet de peindre la sélection. Double-cliquez sur son bouton pour l’activer et régler la couleur, l’opacité et les zones à colorer (masquées ou sélectionnées). La session conserve ces réglages. La ligne Masque du panneau Couches ouvre les mêmes options au double-clic.
 - Sélection › Plage de couleurs (couleurs échantillonnées en Lab, familles de teintes, tons, tons chair ; groupes de couleurs localisés)
 - Sélection › Ciel : le ciel bleu, couvert ou de coucher de soleil, aussi vu entre les branches (méthode de PhotoCraft)
 - Edition › Remplissage d'après le contenu… : l'espace de travail de Photoshop sur la sélection du calque actif, avec la Brosse d'échantillonnage (ajouter ou soustraire), le Lasso de la zone de remplissage (nouvelle, ajouter, soustraire, intersection, Dilater et Contracter), la Main et le Zoom ; zone d'échantillonnage Automatique, Rectangulaire ou Personnalisée, teintée dans la couleur et l'opacité choisies, Échantillonner tous les calques ; Adaptation des couleurs et de la rotation, Mise à l'échelle, Miroir ; panneau Aperçu calculé à part ; sortie vers le calque actif, un nouveau calque ou une copie du calque ; Appliquer, OK et son propre historique (calculs de PhotoCraft)

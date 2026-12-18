@@ -2,6 +2,7 @@
 // documents en onglets et panneaux de l'espace de travail « Les indispensables ».
 #pragma once
 
+#include "core/channels.h"
 #include "core/colormanage.h"
 #include "core/measure.h"
 #include "pathdialogs.h"
@@ -223,6 +224,7 @@ public:
     // Image › Analyse › Enregistrer les mesures ; renvoie false (avec l'alerte) si rien n'est enregistré
     bool recordMeasurements();
     bool canRecordMeasurements() const;
+    void channelOptions(int index);
     void maskDisplayOptions(); // menu du clic droit sur la vignette du masque : Options du masque de fusion…
     // Journal des mesures : les lignes ids (toutes si vide) en CSV dans path
     bool exportMeasurements(const QString& path, const std::vector<uint64_t>& ids);
@@ -536,6 +538,7 @@ private:
     class DocumentArea* area_ = nullptr;
     QTabWidget* tabs_ = nullptr;
     ToolBox* toolBox_ = nullptr;
+    img::AlphaChannel quickMaskOptions_; // couleur, opacité et zones indiquées pour les prochains masques de la session
     QMenuBar* menuBar_ = nullptr;
     TitleBar* titleBar_ = nullptr;
     PanelIcons* panelIcons_ = nullptr;
