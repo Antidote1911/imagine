@@ -112,6 +112,11 @@ Fait :
 
 Écarts qui restent :
 
+- [ ] Maquettes (Convertir en maquette, règles de PhotoCraft) : en PSD, le filtre « Paramètres de la maquette » ne s'écrit
+      pas (Imagine n'a pas de Dispersion en filtre dynamique ; PhotoCraft y écrit la Dispersion et sa carte, sans l'ombrage) :
+      seuls les pixels rendus sont gardés, avec un avertissement ; pendant un déplacement à la souris, l'aperçu montre
+      l'objet tel quel, la maquette est refaite au relâchement (PhotoCraft la refait pendant le geste) ; libellés français
+      de la boîte déduits de l'anglais
 - [ ] Boîtes d'options d'enregistrement : Options JPEG sans Cache ni nombre de Balayages (grisés : le codeur JPEG de Qt
       pose toujours le blanc sous la transparence et ne choisit pas le nombre de balayages ; PhotoCraft ne les offre pas
       non plus) ; la qualité de départ d'un JPEG est lue dans le fichier du document au moment d'enregistrer (PhotoCraft
@@ -2328,8 +2333,8 @@ de pixels et Aperçu de la forme gardés sans ligne de menu). Reste à porter, p
       accepté, compositions reportées sur l'objet (#18463) ; Remplir derrière, commande sans ligne de menu (#19674) ; Définir
       un motif grisé hors d'un rectangle net, zone transparente refusée ; Opérations, nouvelle couche ciblée (#14514) ;
       Exposition refusée en CMJN, Lab, Couleurs indexées et Multicouche (#14630). Déjà tenus : Coller sur un calque de réglage
-      crée toujours un calque dans Imagine (#9863) ; Remplir › Derrière et Effacer (#14646). Écarts : Convertir en maquette
-      (commande sans ligne de menu, grisée : estimation de profondeur et projection sur la surface photographiée non portées) ;
+      crée toujours un calque dans Imagine (#9863) ; Remplir › Derrière et Effacer (#14646). Convertir en maquette :
+      voir les commits du 18 décembre 2026 (section 7). Écarts :
       Fondre dans la scène (IA) : actif comme dans PhotoCraft, sans service d'IA ; Coller dans le document source ne centre pas les pixels peints quand la copie garde une
       marge (#21540) ; la barre des tâches qui porte Remplir derrière attend l'Interface
 - [x] Texte : Coller sans mise en forme et Coller les attributs de texte dans le menu contextuel de la saisie, Coller sans
@@ -2420,6 +2425,23 @@ de pixels et Aperçu de la forme gardés sans ligne de menu). Reste à porter, p
       raccourcis (#14315) ; Enregistrer pendant une transformation (#22850) ; bouton Notes (#25133) ; « Click image to choose new
       color » (#14654) ; export `.abr` (#25008, avec l'import)
 - [x] Limites des carreaux de l'aperçu du motif en RVB (85, 142, 240) (#18315)
+
+**Commits de PhotoCraft du 18 décembre 2026** (76fc61a093 → f37fda8355, PR #25509, #25922, #15412, #16152) :
+
+- [x] Convertir en maquette (b0ca5c998b, une seule méthode, sans estimation de profondeur) : fond (calque de pixels ou objet
+      dynamique visible, document RVB), carte de profondeur masquée facultative et illustration voisins dans une pile ;
+      l'illustration devient un objet dynamique (« Convertir en maquette ») qui porte le filtre dynamique « Paramètres de la
+      maquette » : Dispersion d'après la carte des plis (fold_surface) ou la projection de la carte de profondeur
+      (project_surface), ancrée sur la zone de travail, puis ombrage d'après le fond (éclairage ambiant, texture fine,
+      tons clairs et ombres, normales de surface, segmentation et masquage des couleurs) ; zone de travail de 8 mégapixels
+      au plus ; boîte de réglages avec aperçu (double-clic sur le filtre) ; commande au clic droit d'une ligne sélectionnée
+      du panneau Calques quand elle est possible. La carte est refaite quand le fond ou la carte de profondeur change, quand
+      la zone de travail change et quand l'éclairage global change pour un fond qui s'en sert (0a71077e16, 533ef44acd,
+      dans l'ordre des dépendances) ; l'objet déplacé est refait à sa place (0faa6b41f8) ; Taille de l'image met les échelles
+      à l'échelle ; Convertir en objet dynamique du fond le garde. Gardée dans le fichier `.imagine` ; Enregistrer sous
+      propose `.imagine`, un autre format écrit une copie et refuse d'écraser le fichier du document (mockup_export_loses_editability)
+- [x] Effets de calque anciens (`lrFX`) gardés à côté des nouveaux quand le style n'a pas changé (056fce6633) : déjà le cas
+      (un style inchangé réécrit tous ses blocs d'origine)
 
 **Commits de PhotoCraft** : environ 1 900 ont été classés par domaine. Une partie n'a été écartée que sur son titre
 (moteur interne, modes de couleur, formats ou fonctions absents d'Imagine) : un comportement visible peut s'y cacher.

@@ -167,6 +167,12 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   modifier ou modifier ses options de fusion), Calque › Filtre dynamique (désactiver, masque filtrant, Options de
   fusion, effacer), Filtre › Dernier filtre ; enregistrés avec leurs réglages
 - La liste des filtres dynamiques d'un calque se replie dans le panneau Calques
+- Convertir en maquette (clic droit sur les lignes sélectionnées du panneau Calques) : une illustration posée sur une
+  photographie (tissu, papier…) en prend les plis, la lumière et la trame ; on sélectionne l'image de fond, une carte de
+  profondeur masquée facultative et l'illustration. L'illustration devient un objet dynamique avec le filtre dynamique
+  « Paramètres de la maquette » (profondeur, éclairage ambiant, texture fine, tons clairs et ombres, normales de surface,
+  segmentation et masquage des couleurs) ; les plis restent en place quand on déplace l'illustration et suivent les
+  retouches du fond. Reste modifiable dans le format `.imagine`
 
 ## Plans de travail, cadres et tranches
 

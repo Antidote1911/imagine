@@ -9035,6 +9035,10 @@ or drop a file in the window.</translation>
         </translation>
     </message>
     <message>
+        <source>Exportez la maquette dans un autre fichier pour garder l&apos;original modifiable.</source>
+        <translation>Export the mockup to a different file to preserve the editable original.</translation>
+    </message>
+    <message>
         <source>Recadrer l&apos;image avant de fermer ?</source>
         <translation>Crop the image before closing?</translation>
     </message>
@@ -11740,6 +11744,46 @@ Do you want to continue?</translation>
     <message>
         <source>Impossible de convertir en objet dynamique : le calque est vide.</source>
         <translation>Could not convert to a Smart Object: the layer is empty.</translation>
+    </message>
+    <message>
+        <source>Convertir en maquette</source>
+        <translation>Convert to Mockup</translation>
+    </message>
+    <message>
+        <source>Paramètres de la maquette</source>
+        <translation>Mockup Settings</translation>
+    </message>
+    <message>
+        <source>Profondeur :</source>
+        <translation>Depth:</translation>
+    </message>
+    <message>
+        <source>Éclairage ambiant :</source>
+        <translation>Environment Lighting:</translation>
+    </message>
+    <message>
+        <source>Texture fine :</source>
+        <translation>Fine Texture:</translation>
+    </message>
+    <message>
+        <source>Accentuer les tons clairs et les ombres :</source>
+        <translation>Accent Highlights and Shadows:</translation>
+    </message>
+    <message>
+        <source>Normales de surface :</source>
+        <translation>Surface Normals:</translation>
+    </message>
+    <message>
+        <source>Segmentation des couleurs :</source>
+        <translation>Color Segmentation:</translation>
+    </message>
+    <message>
+        <source>Masquage des couleurs :</source>
+        <translation>Color Masking:</translation>
+    </message>
+    <message>
+        <source>Tolérance des couleurs :</source>
+        <translation>Color Tolerance:</translation>
     </message>
     <message>
         <source>Nouvel objet dynamique par Copier</source>
@@ -24111,6 +24155,10 @@ Do you want to continue?</translation>
         <translation>The file is damaged (unreadable smart object).</translation>
     </message>
     <message>
+        <source>Le fichier est endommagé (maquette illisible).</source>
+        <translation>The file is damaged (unreadable mockup).</translation>
+    </message>
+    <message>
         <source>Le fichier est endommagé (filtre dynamique sans objet).</source>
         <translation>The file is damaged (smart filter without a smart object).</translation>
     </message>
@@ -25955,6 +26003,42 @@ Data points must be set before measurements can be recorded.</translation>
     <message>
         <source>flottant incomplet dans &lt;data&gt; du .look</source>
         <translation>incomplete float in the .look &lt;data&gt;</translation>
+    </message>
+    <message>
+        <source>Sélectionnez une image de fond, une carte de profondeur masquée facultative et l&apos;illustration.</source>
+        <translation>Select a base image, an optional hidden depth map and the artwork.</translation>
+    </message>
+    <message>
+        <source>Choisissez comme fond un calque de pixels ou un objet dynamique, dans un document RVB.</source>
+        <translation>Select a pixel or smart layer as the base in an RGB document.</translation>
+    </message>
+    <message>
+        <source>Sélectionnez un calque d&apos;illustration visible et modifiable juste au-dessus de l&apos;image de fond visible.</source>
+        <translation>Select a visible, editable artwork layer immediately above the visible base image.</translation>
+    </message>
+    <message>
+        <source>L&apos;aperçu de la maquette accepte jusqu&apos;à 8 mégapixels.</source>
+        <translation>The mockup preview supports up to 8 megapixels.</translation>
+    </message>
+    <message>
+        <source>Le calque de fond n&apos;a aucun pixel visible dans la zone de travail.</source>
+        <translation>The base layer has no visible pixels on the canvas.</translation>
+    </message>
+    <message>
+        <source>La carte de profondeur n&apos;a aucun pixel dans la zone de travail.</source>
+        <translation>The depth map has no pixels on the canvas.</translation>
+    </message>
+    <message>
+        <source>Le calque est vide.</source>
+        <translation>The layer is empty.</translation>
+    </message>
+    <message>
+        <source>Impossible de créer le calque de maquette.</source>
+        <translation>Could not create the mockup layer.</translation>
+    </message>
+    <message>
+        <source>Paramètres de la maquette</source>
+        <translation>Mockup Settings</translation>
     </message>
 </context>
 <context>

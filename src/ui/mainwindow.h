@@ -123,6 +123,11 @@ public:
     int runBatch(const BatchSettings& settings, QStringList* errors = nullptr, bool interactive = false);
     // Objets dynamiques (smartobjects.cpp)
     void convertToSmartObject();
+    // Calque › Convertir en maquette, et la boîte Paramètres de la maquette de son filtre dynamique (smartobjects.cpp)
+    void convertToMockup();
+    bool mockupSettings(int layer, int index);
+    // Enregistrer une maquette hors du format d'Imagine par-dessus le fichier du document : refusé, avec le message
+    bool refuseMockupExport(const Session* s, const QString& path);
     void newSmartObjectViaCopy();
     void editSmartContents();
     bool commitSmartContents(CanvasWidget* canvas);

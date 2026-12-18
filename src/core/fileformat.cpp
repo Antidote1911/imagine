@@ -635,6 +635,40 @@ std::vector<uint8_t> encodeDocument(const Document& doc)
                     w.u8(f.visible ? 1 : 0);
                 }
                 w.endChunk(c);
+                // Maquettes de ces filtres (une ancienne version ignore le bloc) : le fond et la carte de profondeur
+                // par leur rang dans le fichier plus un (0 : aucun)
+                const auto rankOf = [&doc](uint64_t uid) -> uint32_t {
+                    for (int k = 0; k < doc.layerCount(); ++k)
+                        if (uid && doc.layer(k).uid == uid) return static_cast<uint32_t>(k + 1);
+                    return 0;
+                };
+                uint32_t mockups = 0;
+                for (const SmartFilter& f : sm.filters) mockups += f.mockup ? 1 : 0;
+                if (mockups) {
+                    c = w.beginChunk("LSMK");
+                    w.u32(mockups);
+                    for (size_t k = 0; k < sm.filters.size(); ++k) {
+                        const Mockup* m = sm.filters[k].mockup.get();
+                        if (!m) continue;
+                        w.u32(static_cast<uint32_t>(k));
+                        const MockupSettings& st = m->settings;
+                        for (float v : {st.depth, st.lighting, st.texture, st.accent, st.normals, st.segmentation, st.colorMask, st.tolerance}) w.f64(v);
+                        for (uint8_t v : st.maskColor) w.u8(v);
+                        w.f64(m->scaleX);
+                        w.f64(m->scaleY);
+                        w.u32(rankOf(m->base));
+                        w.u32(rankOf(m->depthLayer));
+                        for (int v : {m->frame.x, m->frame.y, m->frame.w, m->frame.h}) w.i32(v);
+                        w.u32(static_cast<uint32_t>(m->mapW));
+                        w.u32(static_cast<uint32_t>(m->mapH));
+                        w.bytes(m->mapX.data(), m->mapX.size());
+                        w.bytes(m->mapY.data(), m->mapY.size());
+                        w.u32(static_cast<uint32_t>(m->segment.size()));
+                        w.bytes(m->segment.data(), m->segment.size());
+                        w.u8(m->pending ? 1 : 0);
+                    }
+                    w.endChunk(c);
+                }
             }
             if (sm.filterMask) {
                 c = w.beginChunk("LSFM");
@@ -1281,6 +1315,45 @@ bool decodeDocument(const uint8_t* data, size_t size, Document& doc, std::string
             }
             if (c.left() >= 8) sm.linkedStamp = static_cast<int64_t>(c.u64());
             layers.back().smart = std::make_shared<const SmartObject>(std::move(sm));
+        } else if (is("LSMK")) {
+            const auto bad = [&] { return fail(img::translate("core", "Le fichier est endommagé (maquette illisible).")); };
+            if (layers.empty() || !layers.back().smart) return bad();
+            SmartObject sm = *layers.back().smart;
+            const uint32_t n = c.u32();
+            if (!c.ok() || n > sm.filters.size()) return bad();
+            for (uint32_t q = 0; q < n; ++q) {
+                const uint32_t k = c.u32();
+                if (!c.ok() || k >= sm.filters.size()) return bad();
+                Mockup m;
+                MockupSettings& st = m.settings;
+                for (float* v : {&st.depth, &st.lighting, &st.texture, &st.accent, &st.normals, &st.segmentation, &st.colorMask, &st.tolerance})
+                    *v = static_cast<float>(c.f64());
+                for (uint8_t& v : st.maskColor) v = c.u8();
+                m.scaleX = static_cast<float>(c.f64());
+                m.scaleY = static_cast<float>(c.f64());
+                m.base = c.u32(); // rangs plus un, changés en uid à la fin
+                m.depthLayer = c.u32();
+                const int fx = c.i32(), fy = c.i32(), fw = c.i32(), fh = c.i32();
+                m.frame = {fx, fy, fw, fh};
+                m.mapW = static_cast<int>(c.u32());
+                m.mapH = static_cast<int>(c.u32());
+                if (!c.ok() || m.mapW < 0 || m.mapH < 0 || m.mapW > 4096 || m.mapH > 4096 || fw < 0 || fh < 0 || fw > kMaxDocumentSide || fh > kMaxDocumentSide)
+                    return bad();
+                const size_t cells = static_cast<size_t>(m.mapW) * static_cast<size_t>(m.mapH);
+                for (std::vector<uint8_t>* plane : {&m.mapX, &m.mapY}) {
+                    const uint8_t* b = c.take(cells);
+                    if (!b) return bad();
+                    plane->assign(b, b + cells);
+                }
+                const uint32_t seg = c.u32();
+                const uint8_t* b = seg <= 64 * 64 ? c.take(seg) : nullptr;
+                if (!b && seg) return bad();
+                if (b) m.segment.assign(b, b + seg);
+                m.pending = c.u8() != 0;
+                if (!c.ok()) return bad();
+                sm.filters[k].mockup = std::make_shared<const Mockup>(std::move(m));
+            }
+            layers.back().smart = std::make_shared<const SmartObject>(std::move(sm));
         } else if (is("LSFI") || is("LSFM")) {
             if (layers.empty() || !layers.back().smart) return fail(img::translate("core", "Le fichier est endommagé (filtre dynamique sans objet)."));
             const auto bad = [&] { return fail(img::translate("core", "Le fichier est endommagé (filtres dynamiques illisibles).")); };
@@ -1623,6 +1696,20 @@ bool decodeDocument(const uint8_t* data, size_t size, Document& doc, std::string
     if (!r.ok() || !ended) return fail(img::translate("core", "Le fichier est tronqué."));
     if (!haveHead || layers.empty() || layers.size() != expectedLayers) return fail(img::translate("core", "Le fichier est endommagé (calques manquants)."));
 
+    // Maquettes : les rangs du fond et de la carte de profondeur deviennent leurs uid (0 : aucun ou hors des calques)
+    for (Layer& l : layers) {
+        if (!l.smart || std::ranges::none_of(l.smart->filters, [](const SmartFilter& f) { return f.mockup != nullptr; })) continue;
+        SmartObject sm = *l.smart;
+        for (SmartFilter& f : sm.filters) {
+            if (!f.mockup) continue;
+            Mockup m = *f.mockup;
+            const auto uidOf = [&layers](uint64_t rank) { return rank && rank <= layers.size() ? layers[rank - 1].uid : 0; };
+            m.base = uidOf(m.base);
+            m.depthLayer = uidOf(m.depthLayer);
+            f.mockup = std::make_shared<const Mockup>(std::move(m));
+        }
+        l.smart = std::make_shared<const SmartObject>(std::move(sm));
+    }
     doc = Document(width, height);
     doc.restore(std::move(layers), active, std::move(selection), false);
     doc.info = std::move(info);

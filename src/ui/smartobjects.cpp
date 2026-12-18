@@ -12,17 +12,24 @@
 #include "core/frame.h"
 #include "core/geometry.h"
 #include "core/smartobject.h"
+#include "core/mockup.h"
+#include "colorpicker.h"
 #include "imageio.h"
 
 #include <QApplication>
 #include <QCheckBox>
 #include <QDesktopServices>
+#include <QDialogButtonBox>
 #include <QDir>
 #include <QFileDialog>
 #include <QFileInfo>
+#include <QFormLayout>
+#include <QHBoxLayout>
 #include <QMessageBox>
 #include <QPushButton>
 #include <QSettings>
+#include <QSlider>
+#include <QSpinBox>
 #include <QStatusBar>
 #include <QUrl>
 
@@ -102,6 +109,117 @@ void MainWindow::convertToSmartObject()
     const std::string background = tr("Calque 0").toStdString();
     if (!s->editLayers([&](img::Document& d) { return img::convertToSmartObject(d, background, true); }, tr("Convertir en objet dynamique")))
         QMessageBox::information(this, tr("Imagine"), tr("Impossible de convertir en objet dynamique : le calque est vide."));
+}
+
+void MainWindow::convertToMockup()
+{
+    Session* s = idleSession();
+    if (!s) return;
+    std::string why;
+    if (!s->editLayers([&](img::Document& d) { return img::convertToMockup(d, &why) >= 0; }, tr("Convertir en maquette")) && !why.empty())
+        QMessageBox::information(this, tr("Imagine"), QString::fromStdString(why));
+}
+
+// La boîte de PhotoCraft (filter.mockup.settings) : ses neuf réglages dans son ordre, avec l'aperçu sur l'image
+bool MainWindow::mockupSettings(int layer, int index)
+{
+    Session* s = idleSession();
+    if (!s || layer < 0 || layer >= s->doc().layerCount()) return false;
+    img::Layer& l = s->doc().layer(layer);
+    if (!l.smart || index < 0 || index >= static_cast<int>(l.smart->filters.size())) return false;
+    const auto start = l.smart->filters[static_cast<size_t>(index)].mockup;
+    if (!start) return false;
+    img::MockupSettings set = start->settings;
+    QDialog dlg(this);
+    dlg.setObjectName(QStringLiteral("mockupSettings"));
+    dlg.setWindowTitle(tr("Paramètres de la maquette"));
+    auto* form = new QFormLayout(&dlg);
+    const auto update = std::make_shared<std::function<void()>>();
+    const auto slider = [&](const QString& label, const char* name, float& value, int max) {
+        auto* row = new QHBoxLayout;
+        auto* bar = new QSlider(Qt::Horizontal);
+        bar->setRange(0, max);
+        auto* box = new QSpinBox;
+        box->setObjectName(QLatin1String(name));
+        box->setRange(0, max);
+        box->setValue(static_cast<int>(std::lround(value)));
+        bar->setValue(box->value());
+        row->addWidget(bar, 1);
+        row->addWidget(box);
+        connect(bar, &QSlider::valueChanged, box, &QSpinBox::setValue);
+        connect(box, &QSpinBox::valueChanged, bar, &QSlider::setValue);
+        connect(box, &QSpinBox::valueChanged, &dlg, [&value, update](int v) {
+            value = static_cast<float>(v);
+            (*update)();
+        });
+        form->addRow(label, row);
+    };
+    slider(tr("Profondeur :"), "mockupDepth", set.depth, 200);
+    slider(tr("Éclairage ambiant :"), "mockupLighting", set.lighting, 100);
+    slider(tr("Texture fine :"), "mockupTexture", set.texture, 100);
+    slider(tr("Accentuer les tons clairs et les ombres :"), "mockupAccent", set.accent, 100);
+    slider(tr("Normales de surface :"), "mockupNormals", set.normals, 100);
+    slider(tr("Segmentation des couleurs :"), "mockupSegmentation", set.segmentation, 100);
+    slider(tr("Masquage des couleurs :"), "mockupColorMask", set.colorMask, 100);
+    auto* color = new QPushButton;
+    color->setObjectName(QStringLiteral("mockupColor"));
+    const auto paint = [color, &set] {
+        QPixmap swatch(36, 16);
+        swatch.fill(QColor(set.maskColor[0], set.maskColor[1], set.maskColor[2]));
+        color->setIcon(QIcon(swatch));
+        color->setIconSize(swatch.size());
+    };
+    paint();
+    connect(color, &QPushButton::clicked, &dlg, [&, paint, update] {
+        const QColor c = ColorPickerDialog::getColor(QColor(set.maskColor[0], set.maskColor[1], set.maskColor[2]), &dlg, tr("Couleur"));
+        if (!c.isValid()) return;
+        set.maskColor = {static_cast<uint8_t>(c.red()), static_cast<uint8_t>(c.green()), static_cast<uint8_t>(c.blue())};
+        paint();
+        (*update)();
+    });
+    form->addRow(tr("Couleur :"), color);
+    slider(tr("Tolérance des couleurs :"), "mockupTolerance", set.tolerance, 100);
+    auto* preview = new QCheckBox(tr("Aperçu"));
+    preview->setChecked(true);
+    form->addRow(QString(), preview);
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+    form->addRow(buttons);
+    connect(buttons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+    // Aperçu : l'objet refait avec ces réglages, sans état d'historique ; Annuler rend l'objet d'avant
+    const auto savedSmart = l.smart;
+    const img::TileBuffer savedPixels = l.pixels;
+    const int savedX = l.x, savedY = l.y;
+    const auto restore = [=] {
+        img::Layer& t = s->doc().layer(layer);
+        const img::Rect was = t.bounds();
+        t.smart = savedSmart;
+        t.pixels = savedPixels;
+        t.x = savedX;
+        t.y = savedY;
+        const img::Rect b = was.united(t.bounds());
+        emit s->pixelsChanged(QRect(b.x, b.y, b.w, b.h));
+    };
+    const auto settingsOf = [&set, index](img::SmartObject& sm) {
+        img::SmartFilter& f = sm.filters[static_cast<size_t>(index)];
+        img::Mockup m = *f.mockup;
+        m.settings = set;
+        f.mockup = std::make_shared<const img::Mockup>(std::move(m));
+    };
+    *update = [&, restore, settingsOf] {
+        restore();
+        if (!preview->isChecked()) return;
+        img::Layer& t = s->doc().layer(layer);
+        const img::Rect was = t.bounds();
+        img::editSmartFilters(t, s->doc().bounds(), settingsOf);
+        const img::Rect b = was.united(t.bounds());
+        emit s->pixelsChanged(QRect(b.x, b.y, b.w, b.h));
+    };
+    connect(preview, &QCheckBox::toggled, &dlg, [update] { (*update)(); });
+    const bool ok = dlg.exec() == QDialog::Accepted;
+    restore();
+    if (!ok || set == start->settings) return false;
+    return s->editSmartFilters(layer, tr("Paramètres de la maquette"), settingsOf);
 }
 
 void MainWindow::newSmartObjectViaCopy()

@@ -9,6 +9,7 @@
 
 #include "document.h"
 #include "filter.h"
+#include "mockup.h"
 #include "perspective.h"
 #include "stack.h"
 #include "transform.h"
@@ -37,9 +38,13 @@ struct SmartFilter {
     // Le calcul, comme une commande du menu Filtre sur un calque : pixels, zone de travail, sélection (vide : tout) ;
     // vide : filtre ignoré au rendu
     std::function<Rect(Plane&, const Rect&, const Mask&)> fn;
+    // Calque › Convertir en maquette : la Dispersion de la maquette et son ombrage (core/mockup.h), calculés ici sans fn
+    std::shared_ptr<const Mockup> mockup;
     bool sameSettings(const SmartFilter& o) const
     {
-        return command == o.command && name == o.name && values == o.values && blend == o.blend && opacity == o.opacity && visible == o.visible;
+        const bool sameMockup = mockup == o.mockup || (mockup && o.mockup && mockup->sameSettings(*o.mockup));
+        return command == o.command && name == o.name && values == o.values && blend == o.blend && opacity == o.opacity && visible == o.visible &&
+               sameMockup;
     }
 };
 

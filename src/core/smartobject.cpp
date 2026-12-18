@@ -353,6 +353,10 @@ void applySmartFilters(Layer& placed, const SmartObject& sm)
 {
     if (!sm.filtersEnabled) return;
     const auto fnOf = [](const SmartFilter& f) -> std::function<Rect(Plane&, const Rect&, const Mask&)> {
+        if (f.mockup) return [m = f.mockup](Plane& p, const Rect& r, const Mask&) {
+            applyMockup(p, r, *m);
+            return r;
+        };
         if (f.fn) return f.fn;
         return smartFilterResolver ? smartFilterResolver(f) : nullptr;
     };
@@ -641,6 +645,7 @@ bool convertToSmartObject(Document& doc, const std::string& backgroundName, bool
         };
         for (LayerComp& c : doc.comps.list) retarget(c);
         if (doc.comps.lastState) retarget(*doc.comps.lastState);
+        retargetMockups(layers, original.uid, out.uid); // une maquette garde son fond (PhotoCraft retarget_inputs)
     }
     doc.restore(std::move(layers), active);
     return true;
