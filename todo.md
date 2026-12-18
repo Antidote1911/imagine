@@ -328,7 +328,8 @@ Fait :
 - [x] OpenType grise les fonctions absentes des langues et écritures sélectionnées (#18314).
       Comme dans PhotoCraft, le menu garde ses choix usuels si une plage n'a pas de langue ou requiert une police de repli.
 - [ ] Panneau Paragraphe : réglages pour tout le calque (pas par paragraphe) ; Césure grisée ; texte vertical sans
-      retraits ni justification
+      retraits ni justification. Les listes sont conservées par paragraphe dans les fichiers Imagine.
+      En PSD et PSB, les marqueurs apparaissent dans les pixels du calque sans être enregistrés comme attributs de liste.
 - [ ] Orthographe : dictionnaires anglais et allemand seulement (ceux de PhotoCraft ; le français et les autres langues
       ne sont pas vérifiés) ; hors saisie, le mot montré rend son calque actif sans le sélectionner dans le texte
       (PhotoCraft ouvre la saisie du calque) ; pas d'étape enregistrée dans une action ; la case « Ne plus afficher » des
@@ -2473,7 +2474,9 @@ de pixels et Aperçu de la forme gardés sans ligne de menu). Reste à porter, p
 - [x] Largeurs fractionnelles des calques de texte (#5608). Lecture et écriture de UseFractionalGlyphWidths en PSD et PSB,
       conservation dans le format Imagine. Sans largeurs fractionnaires, les avances suivent le pixel du document,
       avec maintien des tabulations et de la justification. Le menu Caractère reste en lecture seule comme dans PhotoCraft.
-- [ ] Texte : listes à puces et numérotées (#17396).
+- [x] Listes à puces et numérotées pendant la saisie (#17396). En début de paragraphe, une espace après `1.`, `a)`,
+      `*` ou `-` crée la liste. Entrée la poursuit, Retour arrière retire le marqueur en début d’élément.
+      Option dans Préférences › Texte, annulation de la conversion, conservation dans le format Imagine et au collage avec styles.
 - [ ] Interface : bouton Mode masque, bulle et double-clic (#14012) ; Format des
       pixels (#25194) ; barre d'outils sur plusieurs colonnes (#13426) ; Ctrl + clic sur un menu (#14333) ; catégories des
       raccourcis (#14315) ; Enregistrer pendant une transformation (#22850) ; bouton Notes (#25133) ; « Click image to choose new

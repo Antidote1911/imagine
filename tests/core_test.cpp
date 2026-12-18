@@ -11011,6 +11011,33 @@ static void testTextLayers()
     CHECK(back && *back == t);
     CHECK(!decodeText(bytes.data(), bytes.size() - 3));
     {
+        using List = TextContent::List;
+        TextContent list = t;
+        list.text = "Préface\nA\nB\nC\nD";
+        list.setList(1, List::Decimal);
+        list.setList(2, List::Decimal);
+        list.setList(3, List::Dash);
+        list.setList(4, List::LowerAlpha);
+        CHECK(list.listMarkers() == std::vector<std::string>({"", "1.", "2.", "-", "a)"}));
+        const size_t item = list.text.find("A");
+        CHECK(list.paragraphAt(item) == 1);
+        list.replaceText(item, item, "Z\n");
+        CHECK(list.listMarkers() == std::vector<std::string>({"", "1.", "2.", "3.", "-", "a)"}));
+        list.replaceText(item, item + 2, "");
+        list.setList(2, List::None);
+        CHECK(list.listMarkers() == std::vector<std::string>({"", "1.", "", "-", "a)"}));
+        list.replaceText(list.text.size(), list.text.size(), std::string(26, '\n'));
+        CHECK(list.listMarkers().back() == "aa)");
+        list.fractionalWidths = false;
+        auto raw = encodeText(list);
+        CHECK(decodeText(raw.data(), raw.size()) == list);
+        CHECK(!decodeText(raw.data(), raw.size() - 1));
+        raw.back() = 0xff;
+        CHECK(!decodeText(raw.data(), raw.size()));
+        list.replaceText(0, list.text.size(), "Simple");
+        CHECK(list.lists.empty());
+    }
+    {
         // Le romain tourné (PhotoCraft #16375) est relu
         TextContent turned = t;
         turned.openType |= CharStyle::RotateRoman | CharStyle::Jalt; // et les variantes de justification
@@ -11079,7 +11106,10 @@ static void testTextLayers()
     Document d(100, 100);
     d.addLayer("Texte");
     TextContent plain;
-    plain.text = "A";
+    plain.text = "A\nB";
+    plain.setList(0, TextContent::List::Decimal);
+    plain.setList(1, TextContent::List::Decimal);
+    plain.fractionalWidths = false;
     d.layer(0).text = std::make_shared<const TextContent>(plain);
     d.moveLayerBy(0, 3, 4);
     CHECK(d.layer(0).text->m[4] == 3 && d.layer(0).text->m[5] == 4);

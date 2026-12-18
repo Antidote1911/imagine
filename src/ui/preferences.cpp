@@ -232,6 +232,7 @@ Preferences Preferences::load()
     p.textAutoSize = s.value(QStringLiteral("prefs/textAutoSize"), p.textAutoSize).toBool();
     p.textEscCommits = s.value(QStringLiteral("prefs/textEscCommits"), p.textEscCommits).toBool();
     p.textPlaceholder = s.value(QStringLiteral("prefs/textPlaceholder"), p.textPlaceholder).toBool();
+    p.textAutoLists = s.value(QStringLiteral("prefs/textAutoLists"), p.textAutoLists).toBool();
     p.textSpelling = s.value(QStringLiteral("prefs/textSpelling"), p.textSpelling).toBool();
     p.textAlternates = s.value(QStringLiteral("prefs/textAlternates"), p.textAlternates).toBool();
     return p;
@@ -301,6 +302,7 @@ void Preferences::save() const
     s.setValue(QStringLiteral("prefs/textAutoSize"), textAutoSize);
     s.setValue(QStringLiteral("prefs/textEscCommits"), textEscCommits);
     s.setValue(QStringLiteral("prefs/textPlaceholder"), textPlaceholder);
+    s.setValue(QStringLiteral("prefs/textAutoLists"), textAutoLists);
     s.setValue(QStringLiteral("prefs/textSpelling"), textSpelling);
     s.setValue(QStringLiteral("prefs/textAlternates"), textAlternates);
 }
@@ -979,16 +981,19 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start)
     textEscCommits->setObjectName(QStringLiteral("prefTextEscCommits"));
     QCheckBox* textPlaceholder = check(QCoreApplication::translate("Preferences", "Remplir les nouveaux calques de texte avec un texte de substitution"), prefs.textPlaceholder);
     textPlaceholder->setObjectName(QStringLiteral("prefTextPlaceholder"));
+    QCheckBox* textAutoLists = check(QCoreApplication::translate("Preferences", "Détecter automatiquement les listes à puces et numérotées pendant la saisie"),
+                                     prefs.textAutoLists);
+    textAutoLists->setObjectName(QStringLiteral("prefTextAutoLists"));
     QCheckBox* textAlternates = check(QCoreApplication::translate("Preferences", "Activer les variantes de glyphes des calques de texte"), prefs.textAlternates);
     textAlternates->setObjectName(QStringLiteral("prefTextAlternates"));
     for (QCheckBox* c : {textAutoSize, check(QCoreApplication::translate("Preferences", "Guillemets typographiques"), false, false),
                          check(QCoreApplication::translate("Preferences", "Protection contre les glyphes manquants"), true, false),
                          check(QCoreApplication::translate("Preferences", "Afficher les noms de police en anglais"), true, false), textEscCommits, textPlaceholder,
-                         textAlternates})
+                         textAlternates, textAutoLists})
         typeBox->addWidget(c);
     for (const auto& [c, field] : {std::pair{textAutoSize, &Preferences::textAutoSize}, {textEscCommits, &Preferences::textEscCommits},
                                    {textPlaceholder, &Preferences::textPlaceholder}, {textAlternates, &Preferences::textAlternates},
-                                   {textSpelling, &Preferences::textSpelling}})
+                                   {textSpelling, &Preferences::textSpelling}, {textAutoLists, &Preferences::textAutoLists}})
         QObject::connect(c, &QCheckBox::toggled, &dlg, [&prefs, field](bool on) { prefs.*field = on; });
     stack->addWidget(page({group(QCoreApplication::translate("Preferences", "Options de texte"), typeBox),
                            group(QCoreApplication::translate("Preferences", "Orthographe"), spellingBox)}));

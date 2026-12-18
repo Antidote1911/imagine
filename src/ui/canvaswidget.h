@@ -602,8 +602,9 @@ private:
     void startText(img::TextContent t, int layer, bool isNew, int caret);
     void textEdited(); // après une modification du texte : mise en page et calque
     void pushTextUndo(); // avant une modification
-    void insertText(const QString& s);
+    void insertText(const QString& s, bool typed = false);
     void insertText(const img::TextContent& styled);
+    void detectList();
     void replaceText(int from, int to, const QString& with); // text_->s et ses styles
     void setPendingStyle(const img::CharPatch& p);
     const img::CharPatch* pendingStyle() const { return text_ && text_->pending && text_->caret == text_->anchor && text_->caret == text_->pendingAt ? &*text_->pending : nullptr; }

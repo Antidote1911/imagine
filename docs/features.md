@@ -339,6 +339,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Enter font sizes in points, pixels, inches, centimetres, millimetres or picas. The options bar and Character panel warn when a value is invalid or outside the range of 0.01 to 1,296 pt.
 - The Character panel and its menu mirror the Type menu for Proportional Metrics, Kana and Roman Italics. Proportional Metrics stays on. Kana and Roman Italics are available for Japanese text when the font supports them.
 - In Edit › Keyboard Shortcuts › Type, assign a key to Toggle Point/Paragraph Text. The shortcut commits the current edit and asks for confirmation before discarding text that overflows the frame.
+- At the start of a paragraph, type `1.`, `a)`, `*` or `-` followed by a space to start a list. Enter continues the list and Backspace at the start of an item removes its marker. Undo immediately after conversion restores the typed prefix. Pasted plain text stays as written.
+- Turn automatic list detection on or off in Preferences › Type. The Imagine format saves list markers separately from the editable text. In PSD and PSB files, the markers are only part of the rendered layer pixels.
 - Paragraph panel: the seven alignments (justify included), indents, space before and after
 - Character Styles and Paragraph Styles panels: create, apply, overrides ("+"), clear override, redefine, options,
   delete; the styles are kept in the document
