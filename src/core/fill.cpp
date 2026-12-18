@@ -5,6 +5,7 @@
 #include "geometry.h"
 #include "parallel.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 
@@ -744,6 +745,31 @@ void fillBehind(Plane& plane, Rect r, Rgba8 color)
                 }
             }
         }
+}
+
+Rect fillFromPlane(Plane& layer, Rect area, const Plane& source, const Mask& selection, const FillOptions& options)
+{
+    if (const std::shared_ptr<const DocumentColor> c = layer.pixels.color()) {
+        const int n = std::min(c->format.channels(), 5);
+        return paintRowsExact(layer, area, selection, options, PaintMix::Fill, [&](int y, int x, int w, PaintColor* out) {
+            std::vector<float> row(static_cast<size_t>(w) * static_cast<size_t>(c->format.channels()));
+            readNative(source.pixels, *c, Rect{x - source.x, y - source.y, w, 1}, row.data());
+            for (int i = 0; i < w; ++i, ++out) {
+                const float* px = row.data() + static_cast<size_t>(i) * static_cast<size_t>(c->format.channels());
+                std::copy(px, px + n, out->native.begin());
+                out->rgba = pixelToRgba(c->format, out->native.data(), c->cmyk.get());
+            }
+        });
+    }
+    return paintRows(layer, area, selection, options, [&](int y, int x, int n, uint8_t* out) {
+        for (int i = 0; i < n; ++i, out += 4) {
+            const Rgba8 p = source.pixelAt(x + i, y);
+            out[0] = p.r;
+            out[1] = p.g;
+            out[2] = p.b;
+            out[3] = p.a;
+        }
+    });
 }
 
 } // namespace img

@@ -6,6 +6,7 @@
 
 #include <QColor>
 #include <QString>
+#include <QStringList>
 #include <optional>
 
 class QWidget;
@@ -48,6 +49,15 @@ std::optional<PathStrokeChoice> askPathStroke(QWidget* parent, const PathStrokeC
 
 // « Créer un tracé de travail » : Tolérance (0,5 à 10 pixels, 2 par défaut)
 std::optional<double> askWorkPathTolerance(QWidget* parent, double last);
+
+// « Tracé de détourage » (Photoshop) : Tracé (Aucun, puis les tracés enregistrés), Flèche en pixels de périphérique (0 à
+// 100, une décimale ; 0 : celle de l'imprimante, PhotoCraft clipping_params). names : les tracés enregistrés ; chosen :
+// le rang dans names du tracé montré d'abord (-1 : Aucun). Rend le rang choisi (-1 : Aucun) et la flèche.
+struct ClippingPathChoice {
+    int index = -1;
+    double flatness = 0;
+};
+std::optional<ClippingPathChoice> askClippingPath(QWidget* parent, const QStringList& names, int chosen, double flatness);
 
 // Clic sans glisser avec un outil de forme : « Créer un rectangle », « Créer une ellipse », « Créer un triangle »,
 // « Créer un polygone » (largeur, hauteur, rayon, côtés, étoile, à partir du centre)

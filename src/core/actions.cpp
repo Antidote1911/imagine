@@ -1,6 +1,7 @@
 #include "actions.h"
 
 #include "json.h"
+#include "translate.h"
 
 #include <algorithm>
 #include <cctype>
@@ -105,6 +106,118 @@ std::optional<std::vector<ActionSet>> actionsFromJson(const std::string& text)
         out.push_back(std::move(set));
     }
     return out;
+}
+
+namespace {
+// Les réglages d'une étape : une liste de textes (un nombre ou un booléen est écrit tel quel)
+bool scriptValues(const json::Value& v, ActionStep& step, std::string& error)
+{
+    if (!v.isArray()) {
+        error = translate("core", "Les réglages d'une étape sont une liste, dans l'ordre des champs de sa boîte.");
+        return false;
+    }
+    for (const json::Value& x : v.items())
+        step.values.push_back(x.isString() ? x.toString() : x.isBool() ? (x.toBool() ? "1" : "0") : x.dump());
+    step.hasDialog = !step.values.empty();
+    return true;
+}
+} // namespace
+
+bool parseScript(const std::string& source, std::vector<ActionStep>& out, std::string& error)
+{
+    using json::Value;
+    out.clear();
+    std::string_view t(source);
+    if (t.starts_with("\xEF\xBB\xBF")) t.remove_prefix(3);
+    const auto space = [](char c) { return std::isspace(static_cast<unsigned char>(c)) != 0; };
+    while (!t.empty() && space(t.front())) t.remove_prefix(1);
+    while (!t.empty() && space(t.back())) t.remove_suffix(1);
+    if (!t.empty() && (t.front() == '[' || t.front() == '{')) {
+        const auto root = json::parse(std::string(t));
+        if (!root) {
+            error = translate("core", "Script JSON illisible.");
+            return false;
+        }
+        const Value* steps = &*root;
+        if (root->isObject()) {
+            steps = root->find("steps");
+            if (!steps)
+                if (const Value* a = root->find("action")) steps = a->isObject() && a->find("steps") ? a->find("steps") : a;
+            if (!steps) {
+                error = translate("core", "Un objet d'action demande « steps ».");
+                return false;
+            }
+        }
+        if (!steps->isArray()) {
+            error = translate("core", "Les étapes doivent être une liste.");
+            return false;
+        }
+        for (const Value& st : steps->items()) {
+            ActionStep step;
+            if (st.isString()) {
+                step.command = st.toString();
+            } else if (st.isArray() && !st.items().empty() && st.items()[0].isString()) {
+                step.command = st.items()[0].toString();
+                if (st.items().size() > 1 && !scriptValues(st.items()[1], step, error)) return false;
+            } else if (st.isObject()) {
+                const Value* id = st.find("command");
+                if (!id) id = st.find("id");
+                if (!id || !id->isString()) {
+                    error = translate("core", "Une étape demande « command ».");
+                    return false;
+                }
+                step.command = id->toString();
+                if (const Value* v = st.find("values"); v && !scriptValues(*v, step, error)) return false;
+            } else {
+                error = translate("core", "Chaque étape est un identifiant, [id, réglages] ou { \"command\", \"values\" }.");
+                return false;
+            }
+            step.label = step.command;
+            out.push_back(std::move(step));
+        }
+        return true;
+    }
+    int n = 0;
+    while (!t.empty()) {
+        const size_t end = t.find('\n');
+        std::string_view line = t.substr(0, end);
+        t.remove_prefix(end == std::string_view::npos ? t.size() : end + 1);
+        ++n;
+        while (!line.empty() && space(line.front())) line.remove_prefix(1);
+        while (!line.empty() && space(line.back())) line.remove_suffix(1);
+        if (line.empty() || line.starts_with('#') || line.starts_with("//")) continue;
+        ActionStep step;
+        size_t cut = 0;
+        while (cut < line.size() && !space(line[cut])) ++cut;
+        step.command = std::string(line.substr(0, cut));
+        std::string_view rest = line.substr(cut);
+        while (!rest.empty() && space(rest.front())) rest.remove_prefix(1);
+        if (!rest.empty()) {
+            const auto v = json::parse(std::string(rest));
+            if (!v) {
+                error = arg(translate("core", "Ligne %1 : réglages JSON illisibles."), std::to_string(n));
+                return false;
+            }
+            if (!scriptValues(*v, step, error)) {
+                error = arg(translate("core", "Ligne %1 : "), std::to_string(n)) + error;
+                return false;
+            }
+        }
+        step.label = step.command;
+        out.push_back(std::move(step));
+    }
+    return true;
+}
+
+bool isExtendScript(const std::string& path)
+{
+    const size_t slash = path.find_last_of("/\\");
+    const std::string name = slash == std::string::npos ? path : path.substr(slash + 1);
+    const size_t dot = name.rfind('.');
+    if (dot == std::string::npos) return false;
+    std::string ext = name.substr(dot + 1);
+    for (char& c : ext) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return ext == "js" || ext == "jsx" || ext == "jsxbin" || ext == "psjs" || ext == "ccjs";
 }
 
 std::string nextActionName(const std::vector<std::string>& names, const std::string& base)

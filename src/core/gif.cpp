@@ -37,10 +37,18 @@ void put16(std::vector<uint8_t>& o, int v)
 
 } // namespace
 
-std::vector<uint8_t> encodeGif(int w, int h, const std::vector<uint8_t>& indices, const std::vector<Rgba8>& palette, int transparent)
+std::vector<uint8_t> encodeGif(int w, int h, const std::vector<uint8_t>& source, const std::vector<Rgba8>& palette, int transparent, bool interlaced)
 {
     std::vector<uint8_t> out;
-    if (w <= 0 || h <= 0 || w > 65535 || h > 65535 || indices.size() < static_cast<size_t>(w) * static_cast<size_t>(h)) return out;
+    if (w <= 0 || h <= 0 || w > 65535 || h > 65535 || source.size() < static_cast<size_t>(w) * static_cast<size_t>(h)) return out;
+    std::vector<uint8_t> reordered;
+    if (interlaced) { // lignes 0, 8, 16… ; 4, 12… ; 2, 6… ; 1, 3…
+        reordered.reserve(static_cast<size_t>(w) * static_cast<size_t>(h));
+        for (const auto [start, step] : {std::pair{0, 8}, std::pair{4, 8}, std::pair{2, 4}, std::pair{1, 2}})
+            for (int y = start; y < h; y += step)
+                reordered.insert(reordered.end(), source.begin() + static_cast<std::ptrdiff_t>(y) * w, source.begin() + static_cast<std::ptrdiff_t>(y + 1) * w);
+    }
+    const std::vector<uint8_t>& indices = interlaced ? reordered : source;
     // Table des couleurs : une puissance de deux, au moins 4 entrées (taille minimale des codes LZW : 2)
     int depth = 1;
     while ((1 << depth) < static_cast<int>(std::max<size_t>(palette.size(), 2)) && depth < 8) ++depth;
@@ -66,7 +74,7 @@ std::vector<uint8_t> encodeGif(int w, int h, const std::vector<uint8_t>& indices
     put16(out, 0);
     put16(out, w);
     put16(out, h);
-    out.push_back(0);
+    out.push_back(interlaced ? 0x40 : 0);
     // LZW à longueur de code variable
     const int minCode = depth;
     const uint32_t clear = 1u << minCode, end = clear + 1;

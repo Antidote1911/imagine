@@ -38,6 +38,10 @@ Rect paintRowsExact(Plane& layer, Rect area, const Mask& selection, const FillOp
 // color : alpha droit (non prémultiplié).
 Rect fillColor(Plane& layer, Rect area, Rgba8 color, const Mask& selection, const FillOptions& options);
 
+// Edition › Remplir, contenu « Historique » : chaque pixel prend celui de source à la même place du document (un état
+// d'historique ou un instantané, dans le format du document : valeurs exactes hors du RVB 8 bits).
+Rect fillFromPlane(Plane& layer, Rect area, const Plane& source, const Mask& selection, const FillOptions& options);
+
 // Edition › Atténuer : le calque après (after) dosé sur le calque avant (before), comme Photoshop : en Normal,
 // un mélange des deux (transparence comprise) ; dans les autres modes, after fondu sur before avec ce mode.
 // selection : celle de l'opération, qui dose alors le mode ; les pixels qu'elle n'a pas touchés restent tels quels.

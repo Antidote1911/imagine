@@ -1,11 +1,18 @@
 // Filtres dynamiques : l'élément « filterFX » d'un objet dynamique ↔ une commande du menu Filtre et les champs de sa
 // boîte de dialogue, d'après PhotoCraft (crates/io/src/smart_map). Un filtre inconnu garde son élément tel quel.
+// Niveaux, Courbes et Teinte/Saturation (Image › Réglages sur un objet dynamique) gardent le réglage entier en
+// « x:adj= » (img::encodeAdjustment en base64), comme le fait l'interface.
 #include "psdmap.h"
 
+#include "../adjust.h"
+#include "../base64.h"
+
 #include <algorithm>
+#include <array>
 #include <charconv>
 #include <cmath>
 #include <cstdio>
+#include <utility>
 
 namespace img::psd {
 
@@ -104,16 +111,20 @@ const std::vector<Known>& table()
         {"ShrM", 0, "Sharpen More", "filter.sharpen.sharpenMore"},
         {"ShrE", 0, "Sharpen Edges", "filter.sharpen.sharpenEdges"},
         {"Slrz", 0, "Solarize", "filter.stylize.solarize"},
+        // Image › Réglages › Négatif : pas de réglage, pas de Fltr
+        {"Invr", 0, "Invert", "image.adjustments.invert", {}, nullptr, false, true},
     };
     return known;
 }
 
-int idOf(const Known& k)
+// Un code de quatre lettres comme l'entier gros-boutiste que Photoshop écrit
+int codeOf(const char* code)
 {
-    if (k.id) return k.id;
-    const auto* c = reinterpret_cast<const uint8_t*>(k.classId);
+    const auto* c = reinterpret_cast<const uint8_t*>(code);
     return static_cast<int>(uint32_t{c[0]} << 24 | uint32_t{c[1]} << 16 | uint32_t{c[2]} << 8 | c[3]);
 }
+
+int idOf(const Known& k) { return k.id ? k.id : codeOf(k.classId); }
 
 std::string numberText(double v)
 {
@@ -306,12 +317,374 @@ std::optional<Descriptor> customDesc(const SmartFilter& f)
     return d;
 }
 
+// ---------- Réglages d'Image › Réglages (PhotoCraft : smart_map, hue_sat_filter_map) ----------
+//
+// Fltr = Lvls { Adjs = [ LvlA { Chnl, Inpt = [noir, blanc] long, Gmm  doub, Otpt = [noir, blanc] long } … ] }
+// Fltr = Crvs { Adjs = [ CrvA { Chnl, Crv  = [ Pnt  { Hrzn, Vrtc } … ] } ou CrvA { Chnl, Mpng = 256 long } … ] }
+// Fltr = HStr { presetKind, Clrz bool, Adjs = [ Hst2 { H   , Strt, Lght } (global),
+//                                             Hst2 { LclR 1..6, BgnR, BgnS, EndS, EndR, H   , Strt, Lght } … ] }
+// Chnl : référence énumérée à la couche (Cmps composite, Rd  , Grn , Bl  ). Tons foncés/Tons clairs n'est lu et
+// écrit qu'à ses valeurs par défaut (sans Fltr), comme PhotoCraft ; réglé autrement, il reste tel quel.
+
+constexpr const char* kAdj = "x:adj=";
+constexpr const char* kLevels = "image.adjustments.levels";
+constexpr const char* kCurves = "image.adjustments.curves";
+constexpr const char* kHueSat = "image.adjustments.hueSaturation";
+constexpr const char* kShadows = "image.adjustments.shadowsHighlights";
+constexpr int kShadowsId = 781;
+constexpr std::array<const char*, 4> kChannels = {"Cmps", "Rd  ", "Grn ", "Bl  "};
+constexpr std::array<const char*, 4> kBounds = {"BgnR", "BgnS", "EndS", "EndR"};
+constexpr std::array<const char*, 3> kHueKeys = {"H   ", "Strt", "Lght"};
+constexpr size_t kMaxCurvePoints = 16; // ce que la commande Courbes accepte (PhotoCraft MAX_CURVE_PARAM_POINTS)
+
+std::string readId(Reader& r)
+{
+    const uint32_t n = r.u32();
+    const View v = r.bytes(n ? n : 4);
+    return std::string(v.begin(), v.end());
+}
+
+// La couche d'une entrée : 0 composite, 1 à 3 rouge, vert, bleu ; rien pour une autre
+std::optional<size_t> channelOf(const Descriptor& a)
+{
+    const Value* v = a.get("Chnl");
+    if (!v || v->type != Value::Type::Reference) return std::nullopt;
+    try {
+        Reader r(v->raw);
+        if (r.u32() < 1 || r.tag() != "Enmr") return std::nullopt;
+        readUnicode(r);
+        readId(r);
+        readId(r);
+        const std::string code = readId(r);
+        for (size_t i = 0; i < kChannels.size(); ++i)
+            if (code == kChannels[i]) return i;
+    } catch (const PsdError&) {
+    }
+    return std::nullopt;
+}
+
+Value channelRef(size_t i)
+{
+    Writer w;
+    w.u32(1);
+    w.tag("Enmr");
+    writeUnicode(w, "", true);
+    for (const char* id : {"Chnl", "Chnl", kChannels[i]}) {
+        w.u32(0);
+        w.tag(id);
+    }
+    Value v;
+    v.type = Value::Type::Reference;
+    v.raw = std::move(w.out);
+    return v;
+}
+
+std::optional<double> numberOf(const Value* v)
+{
+    if (!v || (v->type != Value::Type::Double && v->type != Value::Type::Unit && v->type != Value::Type::Integer) || !std::isfinite(v->number)) return std::nullopt;
+    return v->number;
+}
+
+// Un nombre entier dans lo..hi
+std::optional<double> wholeIn(const Value* v, double lo, double hi)
+{
+    const auto n = numberOf(v);
+    if (!n || *n != std::trunc(*n) || *n < lo || *n > hi) return std::nullopt;
+    return n;
+}
+
+const Descriptor* entryOf(const Value& v)
+{
+    return v.type == Value::Type::Object || v.type == Value::Type::GlobalObject ? v.desc() : nullptr;
+}
+
+// Niveaux : chaque entrée part de sa couche telle qu'elle est, puis les limites de la commande de PhotoCraft
+std::optional<Adjustment> levelsOf(const Descriptor& d)
+{
+    const auto* adjs = d.list("Adjs");
+    if (!adjs) return std::nullopt;
+    Adjustment a;
+    a.kind = Adjustment::Kind::Levels;
+    for (const Value& v : *adjs) {
+        const Descriptor* e = entryOf(v);
+        const auto ch = e ? channelOf(*e) : std::nullopt;
+        if (!ch) return std::nullopt;
+        LevelsChannel& c = *ch ? a.levelsChannels[*ch - 1] : a.levelsMaster;
+        double inBlack = c.inBlack * 255.0, inWhite = c.inWhite * 255.0, gamma = c.gamma, outBlack = c.outBlack * 255.0, outWhite = c.outWhite * 255.0;
+        // Une paire qui n'est pas de deux entiers est ignorée, comme chez PhotoCraft
+        const auto pair = [e](const char* key, double& lo, double& hi) {
+            const auto* l = e->list(key);
+            if (!l || l->size() != 2 || (*l)[0].type != Value::Type::Integer || (*l)[1].type != Value::Type::Integer) return;
+            lo = (*l)[0].number;
+            hi = (*l)[1].number;
+        };
+        pair("Inpt", inBlack, inWhite);
+        if (const auto g = numberOf(e->get("Gmm "))) gamma = *g;
+        pair("Otpt", outBlack, outWhite);
+        inBlack = std::clamp(inBlack, 0.0, 253.0);
+        inWhite = std::max(std::clamp(inWhite, 2.0, 255.0), inBlack + 2);
+        c.inBlack = static_cast<float>(inBlack) / 255.f;
+        c.inWhite = static_cast<float>(inWhite) / 255.f;
+        c.gamma = static_cast<float>(std::clamp(gamma, 0.01, 9.99));
+        c.outBlack = static_cast<float>(std::clamp(outBlack, 0.0, 255.0)) / 255.f;
+        c.outWhite = static_cast<float>(std::clamp(outWhite, 0.0, 255.0)) / 255.f;
+    }
+    return a;
+}
+
+bool straight(const CurvePoints& c)
+{
+    return std::all_of(c.begin(), c.end(), [](const auto& p) { return p.first == p.second; });
+}
+
+// Courbes : des points (2 à 16, dans 0..255, tronqués aux niveaux entiers, un seul par entrée : le dernier donné,
+// règles de la commande de PhotoCraft) ou une table de 256 niveaux dessinée au crayon ; une courbe à points avec
+// une table passe elle aussi au crayon
+std::optional<Adjustment> curvesOf(const Descriptor& d)
+{
+    const auto* adjs = d.list("Adjs");
+    if (!adjs) return std::nullopt;
+    std::array<CurvePoints, 4> curves;
+    std::array<bool, 4> map{};
+    bool pencil = false;
+    for (const Value& v : *adjs) {
+        const Descriptor* e = entryOf(v);
+        const auto ch = e ? channelOf(*e) : std::nullopt;
+        if (!ch) return std::nullopt;
+        CurvePoints c;
+        if (const auto* m = e->list("Mpng")) {
+            if (m->size() != 256) return std::nullopt;
+            for (size_t k = 0; k < 256; ++k) {
+                if ((*m)[k].type != Value::Type::Integer) return std::nullopt;
+                c.emplace_back(static_cast<float>(k) / 255.f, static_cast<float>(std::clamp((*m)[k].number, 0.0, 255.0)) / 255.f);
+            }
+            pencil = map[*ch] = true;
+            curves[*ch] = std::move(c);
+            continue;
+        }
+        const auto* pts = e->list("Crv ");
+        if (!pts || pts->size() < 2 || pts->size() > kMaxCurvePoints) return std::nullopt;
+        std::vector<std::pair<double, double>> given;
+        for (const Value& p : *pts) {
+            const Descriptor* q = entryOf(p);
+            const auto x = q ? numberOf(q->get("Hrzn")) : std::nullopt, y = q ? numberOf(q->get("Vrtc")) : std::nullopt;
+            const auto level = [](double t) { return t >= -1e-6 && t <= 255 + 1e-6; };
+            if (!x || !y || !level(*x) || !level(*y)) return std::nullopt;
+            given.emplace_back(std::trunc(std::clamp(*x, 0.0, 255.0)), std::trunc(std::clamp(*y, 0.0, 255.0)));
+        }
+        std::stable_sort(given.begin(), given.end(), [](const auto& l, const auto& r) { return l.first < r.first; });
+        for (const auto& [x, y] : given) {
+            const float in = static_cast<float>(x) / 255.f, out = static_cast<float>(y) / 255.f;
+            if (!c.empty() && c.back().first == in) c.back().second = out;
+            else c.emplace_back(in, out);
+        }
+        if (c.size() < 2) return std::nullopt;
+        map[*ch] = false;
+        curves[*ch] = std::move(c);
+    }
+    Adjustment a;
+    a.kind = Adjustment::Kind::Curves;
+    a.curvePencil = pencil;
+    for (size_t i = 0; i < 4; ++i) {
+        CurvePoints& c = curves[i];
+        if (pencil && !map[i] && !c.empty()) c = curveToMap(c);
+        // La diagonale s'écrit « vide » chez nous
+        if (straight(c) && (pencil || (!c.empty() && c.front().first == 0 && c.back().first == 1))) c.clear();
+    }
+    a.curveMaster = std::move(curves[0]);
+    for (size_t i = 0; i < 3; ++i) a.curveChannels[i] = std::move(curves[i + 1]);
+    return a;
+}
+
+// Teinte/Saturation : la disposition relevée dans Photoshop, sinon rien (clé inconnue, plage répétée ou inconnue,
+// valeur que la boîte ne peut pas tenir)
+std::optional<Adjustment> hueSatOf(const Descriptor& d)
+{
+    for (const auto& [key, v] : d.items)
+        if (key != "presetKind" && key != "Clrz" && key != "Adjs") return std::nullopt;
+    bool colorize = false;
+    if (const Value* c = d.get("Clrz")) {
+        if (c->type != Value::Type::Boolean) return std::nullopt;
+        colorize = c->number != 0;
+    }
+    const auto* adjs = d.list("Adjs");
+    if (!adjs || adjs->size() > 7) return std::nullopt;
+    Adjustment a;
+    a.kind = Adjustment::Kind::HueSaturation;
+    a.colorize = colorize;
+    // Sans entrée globale : les valeurs par défaut de la commande (Redéfinir : saturation de 25)
+    a.saturation = colorize ? 25.f : 0.f;
+    bool master = false;
+    std::array<bool, 6> seen{};
+    for (const Value& v : *adjs) {
+        const Descriptor* e = entryOf(v);
+        if (!e) return std::nullopt;
+        for (const auto& [key, x] : e->items)
+            if (key != "LclR" && std::find(kBounds.begin(), kBounds.end(), key) == kBounds.end() && std::find(kHueKeys.begin(), kHueKeys.end(), key) == kHueKeys.end())
+                return std::nullopt;
+        if (!e->get("LclR")) {
+            if (std::exchange(master, true)) return std::nullopt;
+            const auto h = colorize ? wholeIn(e->get("H   "), 0, 360) : wholeIn(e->get("H   "), -180, 180);
+            const auto s = colorize ? wholeIn(e->get("Strt"), 0, 100) : wholeIn(e->get("Strt"), -100, 100);
+            const auto l = wholeIn(e->get("Lght"), -100, 100);
+            if (!h || !s || !l) return std::nullopt;
+            a.hue = static_cast<float>(*h);
+            a.saturation = static_cast<float>(*s);
+            a.lightness = static_cast<float>(*l);
+            continue;
+        }
+        const auto range = wholeIn(e->get("LclR"), 1, 6);
+        if (!range) return std::nullopt;
+        const auto i = static_cast<size_t>(*range) - 1;
+        if (std::exchange(seen[i], true)) return std::nullopt;
+        const auto h = wholeIn(e->get("H   "), -180, 180), s = wholeIn(e->get("Strt"), -100, 100), l = wholeIn(e->get("Lght"), -100, 100);
+        if (!h || !s || !l) return std::nullopt;
+        std::array<float, 4> b{};
+        for (size_t k = 0; k < 4; ++k) {
+            const auto x = wholeIn(e->get(kBounds[k]), -720, 720);
+            if (!x) return std::nullopt;
+            b[k] = static_cast<float>(*x);
+        }
+        a.ranges[i] = {static_cast<float>(*h), static_cast<float>(*s), static_cast<float>(*l), canonicalHueBounds(b)};
+    }
+    return a;
+}
+
+// Le réglage d'un Fltr de Niveaux, Courbes ou Teinte/Saturation, et sa commande
+std::optional<std::pair<const char*, Adjustment>> adjustmentOf(const Descriptor& d)
+{
+    std::optional<Adjustment> a;
+    const char* command = nullptr;
+    if (d.classId == "Lvls") a = levelsOf(d), command = kLevels;
+    else if (d.classId == "Crvs") a = curvesOf(d), command = kCurves;
+    else if (d.classId == "HStr") a = hueSatOf(d), command = kHueSat;
+    if (!a) return std::nullopt;
+    return std::pair{command, std::move(*a)};
+}
+
+std::optional<Adjustment> storedAdjustment(const SmartFilter& f)
+{
+    const auto text = extra(f, kAdj);
+    const auto bytes = text ? base64Decode(*text) : std::nullopt;
+    return bytes ? decodeAdjustment(bytes->data(), bytes->size()) : std::nullopt;
+}
+
+int level(float v) { return static_cast<int>(std::lround(std::clamp(v, 0.f, 1.f) * 255)); }
+
+Descriptor levelsDesc(const Adjustment& a)
+{
+    std::vector<Value> adjs;
+    for (size_t i = 0; i < 4; ++i) {
+        const LevelsChannel& c = i ? a.levelsChannels[i - 1] : a.levelsMaster;
+        // Le composite toujours, les couches réglées seulement
+        if (i && c.isIdentity()) continue;
+        Descriptor e("LvlA");
+        e.with("Chnl", channelRef(i))
+            .with("Inpt", Value::listOf({Value::integer(level(c.inBlack)), Value::integer(level(c.inWhite))}))
+            .with("Gmm ", Value::dbl(std::isfinite(c.gamma) ? c.gamma : 1.0));
+        if (c.outBlack != 0 || c.outWhite != 1) e.with("Otpt", Value::listOf({Value::integer(level(c.outBlack)), Value::integer(level(c.outWhite))}));
+        adjs.push_back(Value::obj(std::move(e)));
+    }
+    Descriptor d("Lvls");
+    d.with("Adjs", Value::listOf(std::move(adjs)));
+    return d;
+}
+
+// Points en niveaux entiers, comme Photoshop les garde ; au crayon, la table de 256 niveaux
+Descriptor curvesDesc(const Adjustment& a)
+{
+    std::vector<Value> adjs;
+    for (size_t i = 0; i < 4; ++i) {
+        const CurvePoints& c = i ? a.curveChannels[i - 1] : a.curveMaster;
+        if (i && c.empty()) continue;
+        Descriptor e("CrvA");
+        e.with("Chnl", channelRef(i));
+        if (a.curvePencil) {
+            const std::array<float, 256> s = curveMapSamples(c);
+            std::vector<Value> m;
+            for (const float v : s) m.push_back(Value::integer(level(v)));
+            e.with("Mpng", Value::listOf(std::move(m)));
+        } else {
+            const CurvePoints pts = c.size() >= 2 ? c : CurvePoints{{0.f, 0.f}, {1.f, 1.f}};
+            std::vector<Value> list;
+            for (const auto& [x, y] : pts) {
+                Descriptor p("Pnt ");
+                p.with("Hrzn", Value::dbl(level(x))).with("Vrtc", Value::dbl(level(y)));
+                list.push_back(Value::obj(std::move(p)));
+            }
+            e.with("Crv ", Value::listOf(std::move(list)));
+        }
+        adjs.push_back(Value::obj(std::move(e)));
+    }
+    Descriptor d("Crvs");
+    d.with("Adjs", Value::listOf(std::move(adjs)));
+    return d;
+}
+
+Value roundedIn(double v, double lo, double hi) { return Value::integer(static_cast<int32_t>(std::clamp(std::round(std::isfinite(v) ? v : 0), lo, hi))); }
+
+double turn(double v) { return v - 360 * std::floor(v / 360); }
+
+// Le jeu affiché seulement (l'autre, celui de « Redéfinir », n'a pas de place dans HStr) ; les plages neutres à leur
+// étendue par défaut ne s'écrivent pas
+Descriptor hueSatDesc(const Adjustment& a)
+{
+    std::vector<Value> adjs;
+    Descriptor m("Hst2");
+    if (a.colorize) m.with("H   ", roundedIn(turn(std::clamp(static_cast<double>(a.hue), 0.0, 360.0)), 0, 360)).with("Strt", roundedIn(a.saturation, 0, 100));
+    else m.with("H   ", roundedIn(a.hue, -180, 180)).with("Strt", roundedIn(a.saturation, -100, 100));
+    m.with("Lght", roundedIn(a.lightness, -100, 100));
+    adjs.push_back(Value::obj(std::move(m)));
+    for (size_t i = 0; i < a.ranges.size(); ++i) {
+        const HueRange& r = a.ranges[i];
+        const HueRange neutral = HueRange::neutral(static_cast<int>(i));
+        std::array<float, 4> b = r.bounds;
+        b = std::all_of(b.begin(), b.end(), [](float v) { return std::isfinite(v); }) ? canonicalHueBounds(b) : neutral.bounds;
+        const Value h = roundedIn(r.hue, -180, 180), s = roundedIn(r.saturation, -100, 100), l = roundedIn(r.lightness, -100, 100);
+        if (h.number == 0 && s.number == 0 && l.number == 0 && b == neutral.bounds) continue;
+        Descriptor e("Hst2");
+        e.with("LclR", Value::integer(static_cast<int32_t>(i + 1)));
+        for (size_t k = 0; k < 4; ++k) e.with(kBounds[k], Value::integer(static_cast<int32_t>(turn(std::round(b[k])))));
+        e.with("H   ", h).with("Strt", s).with("Lght", l);
+        adjs.push_back(Value::obj(std::move(e)));
+    }
+    Descriptor d("HStr");
+    d.name = "Hue/Saturation";
+    d.with("presetKind", Value::enumeration("presetKindType", "presetKindCustom")).with("Clrz", Value::boolean(a.colorize)).with("Adjs", Value::listOf(std::move(adjs)));
+    return d;
+}
+
+// Tons foncés/Tons clairs : les champs de sa boîte (Aperçu, puis les dix nombres, chacun suivi de son curseur) ;
+// vrai s'ils sont tous aux valeurs par défaut
+bool defaultShadows(const SmartFilter& f)
+{
+    const ShadowsHighlights p;
+    const std::array<float, 10> usual = {p.shadowAmount, p.shadowTone, p.shadowRadius, p.highlightAmount, p.highlightTone, p.highlightRadius, p.color, p.midtone, p.blackClip, p.whiteClip};
+    size_t n = 0;
+    for (const std::string& v : f.values) {
+        if (!v.starts_with("s:")) continue;
+        double x = 0;
+        if (n >= usual.size() || std::from_chars(v.data() + 2, v.data() + v.size(), x).ec != std::errc() || std::abs(x - usual[n++]) > 1e-4) return false;
+    }
+    return n == 0 || n == usual.size();
+}
+
 Value blendOptions(const SmartFilter& f)
 {
     return Value::obj(Descriptor("blendOptions").with("Opct", Value::unit("#Prc", f.opacity * 100.0 / 255)).with("Md  ", blendValue(f.blend, true)));
 }
 
 const Known kCustom{"Cstm", 0, "Custom...", "filter.other.custom"};
+
+Descriptor itemFor(const SmartFilter& f, const char* name, std::optional<Descriptor> fltr, int id)
+{
+    Descriptor item("filterFX");
+    item.with("Nm  ", Value::str(name)).with("blendOptions", blendOptions(f)).with("enab", Value::boolean(f.visible)).with("hasoptions", Value::boolean(fltr.has_value()));
+    item.with("FrgC", colorValue(std::nullopt, 0)).with("BckC", colorValue(std::nullopt, 1));
+    if (fltr) item.with("Fltr", Value::obj(std::move(*fltr)));
+    item.with("filterID", Value::integer(id));
+    return item;
+}
 
 } // namespace
 
@@ -325,6 +698,19 @@ SmartFilter filterFromItem(const Descriptor& item)
     }
     const Descriptor* d = item.obj("Fltr");
     const int id = static_cast<int>(item.number("filterID", 0));
+    // Niveaux, Courbes, Teinte/Saturation : le réglage entier ; Tons foncés/Tons clairs sans réglage : ses valeurs par
+    // défaut (« - » : la boîte garde ses champs)
+    if (d)
+        if (auto adj = adjustmentOf(*d)) {
+            f.command = adj->first;
+            f.values = {"-", kAdj + base64Encode(encodeAdjustment(adj->second))};
+            return f;
+        }
+    if (!item.get("Fltr") && id == kShadowsId) {
+        f.command = kShadows;
+        f.values = {"-"};
+        return f;
+    }
     if (d || !item.get("Fltr"))
         for (const Known& k : table()) {
             if (d ? d->classId != k.classId : idOf(k) != id) continue;
@@ -376,6 +762,14 @@ std::optional<Descriptor> filterToItem(const SmartFilter& f)
             return std::nullopt;
         }
     }
+    if (f.command == kLevels || f.command == kCurves || f.command == kHueSat) {
+        const auto a = storedAdjustment(f);
+        if (f.command == kLevels && a && a->kind == Adjustment::Kind::Levels) return itemFor(f, "Levels...", levelsDesc(*a), codeOf("Lvls"));
+        if (f.command == kCurves && a && a->kind == Adjustment::Kind::Curves) return itemFor(f, "Curves...", curvesDesc(*a), codeOf("Crvs"));
+        if (f.command == kHueSat && a && a->kind == Adjustment::Kind::HueSaturation) return itemFor(f, "Hue/Saturation...", hueSatDesc(*a), codeOf("HStr"));
+        return std::nullopt;
+    }
+    if (f.command == kShadows) return defaultShadows(f) ? std::optional(itemFor(f, "Shado&ws/Highlights...", std::nullopt, kShadowsId)) : std::nullopt;
     const auto& all = table();
     const auto at = std::find_if(all.begin(), all.end(), [&](const Known& k) { return f.command == k.command; });
     const Known* k = at != all.end() ? &*at : f.command == kCustom.command ? &kCustom : nullptr;

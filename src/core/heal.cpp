@@ -3,12 +3,15 @@
 #include "paintnative.h"
 
 #include "inpaint.h"
+#include "perspective.h"
 
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstring>
 #include <limits>
+#include <numbers>
+#include <optional>
 
 namespace img {
 
@@ -714,10 +717,10 @@ namespace {
 
 constexpr uint64_t kMoveSeed = 0x00ca4e00;
 
-// Ce que lit un déplacement ou une pièce autour de r : la fenêtre d'échantillonnage, à 512 pixels au plus
-Rect moveWindow(Rect r, Rect canvas)
+// Ce que lit un déplacement ou une pièce autour de r : la fenêtre d'échantillonnage, à margin pixels au plus
+Rect moveWindow(Rect r, Rect canvas, int margin = 512)
 {
-    return samplingWindow(r, canvas).intersected(Rect{r.x - 512, r.y - 512, r.w + 1024, r.h + 1024});
+    return samplingWindow(r, canvas).intersected(Rect{r.x - margin, r.y - margin, r.w + 2 * margin, r.h + 2 * margin});
 }
 
 // Écrit data (couches du document, alpha droit) sur les pixels de mask, à la place de ceux du calque ; weight (0 à 1) : la part remplacée
@@ -824,17 +827,171 @@ int contentMoveBand(int structure, int side)
     return std::min(static_cast<int>(std::lround(w)), 128);
 }
 
+namespace {
+
+// Ce qu'un déplacement fait, vérifié avant tout calcul (PhotoCraft : Plan)
+struct MovePlan {
+    Rect area;                       // la zone sélectionnée (d'où vient le contenu)
+    Rect dest;                       // où tombe le contenu, sur l'image
+    std::optional<Homography> map;   // Transformer en cas de dépôt : où tombe un point de la zone ; sinon un décalage
+    std::optional<Homography> inv;   // l'inverse : d'où vient un point de l'arrivée
+};
+
+Homography shiftBy(double x, double y)
+{
+    Homography h;
+    h.m = {1, 0, x, 0, 1, y, 0, 0, 1};
+    return h;
+}
+
+// Échelle (%) et rotation (degrés) de Transformer en cas de dépôt : la transformation d'un point de la zone, autour du
+// centre de son rectangle puis décalée ; rien quand le contenu reste tel quel (PhotoCraft : placement)
+ContentMoveCheck movePlacement(const ContentMove& m, Rect area, std::optional<Homography>& map)
+{
+    map.reset();
+    // 1 % à 10 000 % dans un sens ou dans l'autre (négatif : symétrie) : au-delà, le contenu disparaît ou déborde
+    // toute sélection que le déplacement peut prendre
+    const auto valid = [](double v) { return std::isfinite(v) && std::fabs(v) >= 1 && std::fabs(v) <= 10000; };
+    if (!valid(m.scaleX) || !valid(m.scaleY)) return ContentMoveCheck::BadScale;
+    if (!std::isfinite(m.rotate) || std::fabs(m.rotate) > 36000) return ContentMoveCheck::BadRotate;
+    const double sx = m.scaleX / 100, sy = m.scaleY / 100;
+    double deg = std::fmod(m.rotate, 360.0);
+    if (deg < 0) deg += 360;
+    if (sx == 1 && sy == 1 && deg == 0) return ContentMoveCheck::Ok;
+    const double cx = (area.x + area.right()) / 2.0, cy = (area.y + area.bottom()) / 2.0;
+    const double a = deg * std::numbers::pi / 180, sa = std::sin(a), ca = std::cos(a);
+    Homography rot, scale;
+    rot.m = {ca, -sa, 0, sa, ca, 0, 0, 0, 1};
+    scale.m = {sx, 0, 0, 0, sy, 0, 0, 0, 1};
+    map = shiftBy(cx + m.dx, cy + m.dy) * rot * scale * shiftBy(-cx, -cy);
+    return ContentMoveCheck::Ok;
+}
+
+// Les pixels entiers que couvre r passé par h ; arrondis vers l'intérieur d'un cheveu, pour qu'une échelle exacte
+// n'ajoute pas un pixel
+Rect mappedPixelBounds(const Homography& h, Rect r)
+{
+    double x0 = std::numeric_limits<double>::infinity(), y0 = x0, x1 = -x0, y1 = -x0;
+    for (const auto& [px, py] : {std::pair{r.x, r.y}, std::pair{r.right(), r.y}, std::pair{r.right(), r.bottom()}, std::pair{r.x, r.bottom()}}) {
+        const auto [x, y] = h.apply(px, py);
+        x0 = std::min(x0, x), y0 = std::min(y0, y), x1 = std::max(x1, x), y1 = std::max(y1, y);
+    }
+    if (!(std::isfinite(x0) && std::isfinite(y0) && std::isfinite(x1) && std::isfinite(y1))) return {};
+    const auto clamp = [](double v) { return static_cast<int>(std::clamp(v, -1e8, 1e8)); };
+    const int X0 = clamp(std::floor(x0 + 1e-6)), Y0 = clamp(std::floor(y0 + 1e-6)), X1 = clamp(std::ceil(x1 - 1e-6)), Y1 = clamp(std::ceil(y1 - 1e-6));
+    return X1 > X0 && Y1 > Y0 ? Rect{X0, Y0, X1 - X0, Y1 - Y0} : Rect{};
+}
+
+uint64_t pixelCount(Rect r)
+{
+    return r.empty() ? 0 : static_cast<uint64_t>(r.w) * static_cast<uint64_t>(r.h);
+}
+
+// Le pixel de la zone d'où vient (x, y) après la transformation inv (arrivée → départ, au plus proche), s'il y en a un
+std::optional<std::pair<int, int>> sourcePixel(const Homography& inv, Rect area, int x, int y)
+{
+    const auto [sx, sy] = inv.apply(x + 0.5, y + 0.5);
+    const double fx = std::floor(sx), fy = std::floor(sy);
+    if (!(fx >= area.x && fx < area.right() && fy >= area.y && fy < area.bottom())) return std::nullopt;
+    return std::pair{static_cast<int>(fx), static_cast<int>(fy)};
+}
+
+// Le pixel (x, y) de l'arrivée reçoit-il du contenu sélectionné ?
+bool landsAt(const MovePlan& plan, const Mask& sel, const ContentMove& m, int x, int y)
+{
+    if (!plan.inv) {
+        const int sx = x - m.dx, sy = y - m.dy;
+        return plan.area.contains(sx, sy) && sel.at(sx, sy) > 0;
+    }
+    const auto s = sourcePixel(*plan.inv, plan.area, x, y);
+    return s && sel.at(s->first, s->second) > 0;
+}
+
+ContentMoveCheck planMove(const Mask& sel, Rect canvas, const ContentMove& m, MovePlan& plan)
+{
+    plan = {};
+    plan.area = sel.bounds().intersected(canvas);
+    if (plan.area.empty()) return ContentMoveCheck::Empty;
+    if (pixelCount(plan.area) > kContentMovePixels) return ContentMoveCheck::TooLarge;
+    if (const ContentMoveCheck c = movePlacement(m, plan.area, plan.map); c != ContentMoveCheck::Ok) return c;
+    if (!plan.map && m.dx == 0 && m.dy == 0) return ContentMoveCheck::NoMove;
+    if (!plan.map) {
+        // Un simple déplacement peut dépasser du bord, comme un transformé : ce qui tombe dehors est perdu
+        plan.dest = plan.area.translated(m.dx, m.dy).intersected(canvas);
+    } else {
+        const Rect landed = mappedPixelBounds(*plan.map, plan.area);
+        if (pixelCount(landed) > kContentMovePixels) return ContentMoveCheck::TransformTooLarge;
+        plan.dest = landed.intersected(canvas);
+        plan.inv = plan.map->inverted();
+        if (!plan.inv) return ContentMoveCheck::BadScale; // la transformation écrase la sélection
+    }
+    if (plan.dest.empty()) return ContentMoveCheck::OffCanvas;
+    // Un pixel sélectionné au moins doit tomber sur l'image : une sélection ronde poussée vers un coin peut n'y laisser
+    // que le coin de son rectangle, et une forte réduction ne toucher aucun centre de pixel
+    for (int y = plan.dest.y; y < plan.dest.bottom(); ++y)
+        for (int x = plan.dest.x; x < plan.dest.right(); ++x)
+            if (landsAt(plan, sel, m, x, y)) return ContentMoveCheck::Ok;
+    return ContentMoveCheck::OffCanvas;
+}
+
+// src (rect, ch couches) rééchantillonné en bilinéaire (bords prolongés) par inv (arrivée → départ) sur rect : le
+// contenu tel qu'il tombe. alpha >= 0 : les couleurs sont pondérées par l'alpha pendant le mélange, puis divisées par
+// l'alpha mélangé, pour qu'un pixel à demi transparent ne prenne rien des couleurs cachées de ses voisins transparents
+std::vector<float> resampleContent(const std::vector<float>& src, Rect from, size_t ch, const Homography& inv, Rect rect, int alpha = -1)
+{
+    std::vector<float> out(static_cast<size_t>(rect.w) * rect.h * ch, 0.0f);
+    if (from.empty() || ch == 0) return out;
+    const std::vector<float>* data = &src;
+    std::vector<float> weighted;
+    if (alpha >= 0) {
+        weighted = src;
+        for (size_t i = 0; i < weighted.size(); i += ch)
+            for (size_t c = 0; c < ch; ++c)
+                if (c != static_cast<size_t>(alpha)) weighted[i + c] *= src[i + static_cast<size_t>(alpha)];
+        data = &weighted;
+    }
+    const int sw = from.w, sh = from.h;
+    const auto px = [&](int x, int y, size_t c) { return (*data)[(static_cast<size_t>(y) * sw + x) * ch + c]; };
+    for (int row = 0; row < rect.h; ++row)
+        for (int col = 0; col < rect.w; ++col) {
+            const auto [sx, sy] = inv.apply(rect.x + col + 0.5, rect.y + row + 0.5);
+            if (!std::isfinite(sx) || !std::isfinite(sy)) continue;
+            const double fx = std::clamp(sx - 0.5 - from.x, 0.0, static_cast<double>(sw - 1));
+            const double fy = std::clamp(sy - 0.5 - from.y, 0.0, static_cast<double>(sh - 1));
+            const int x0 = static_cast<int>(std::floor(fx)), y0 = static_cast<int>(std::floor(fy));
+            const int x1 = std::min(x0 + 1, sw - 1), y1 = std::min(y0 + 1, sh - 1);
+            const auto tx = static_cast<float>(fx - x0), ty = static_cast<float>(fy - y0);
+            float* d = &out[(static_cast<size_t>(row) * rect.w + col) * ch];
+            for (size_t c = 0; c < ch; ++c) {
+                const float top = px(x0, y0, c) * (1 - tx) + px(x1, y0, c) * tx;
+                const float bottom = px(x0, y1, c) * (1 - tx) + px(x1, y1, c) * tx;
+                d[c] = top * (1 - ty) + bottom * ty;
+            }
+            if (alpha >= 0) {
+                const float k = d[alpha];
+                for (size_t c = 0; c < ch; ++c)
+                    if (c != static_cast<size_t>(alpha)) d[c] = k > 0 ? d[c] / k : 0.0f;
+            }
+        }
+    return out;
+}
+
+} // namespace
+
+ContentMoveCheck checkContentMove(const Mask& selection, Rect canvas, const ContentMove& move)
+{
+    MovePlan plan;
+    return planMove(selection, canvas, move, plan);
+}
+
 Rect contentAwareMove(Plane& layer, const Mask& selection, Rect canvas, const ContentMove& move, bool keepAlpha,
                       const PixelSource& sample)
 {
-    const Rect area = selection.bounds().intersected(canvas);
-    const Rect dest = area.translated(move.dx, move.dy).intersected(canvas);
-    if (dest.empty() || (move.dx == 0 && move.dy == 0)) return {};
+    MovePlan plan;
+    if (planMove(selection, canvas, move, plan) != ContentMoveCheck::Ok) return {};
+    const Rect area = plan.area;
     const auto chosen = [&](int x, int y) { return area.contains(x, y) && selection.at(x, y) > 0; };
-    bool lands = false;
-    for (int y = dest.y; y < dest.bottom() && !lands; ++y)
-        for (int x = dest.x; x < dest.right() && !lands; ++x) lands = chosen(x - move.dx, y - move.dy);
-    if (!lands) return {};
+    const auto landed = [&](int x, int y) { return landsAt(plan, selection, move, x, y); };
     const Plane before = layer;
     const Canvas px(layer);
     const size_t ch = px.channels(), alpha = ch - 1;
@@ -849,10 +1006,24 @@ Rect contentAwareMove(Plane& layer, const Mask& selection, Rect canvas, const Co
     // Le contenu à sa nouvelle place : son milieu est recopié, la bande du bord refaite d'après l'entourage et ce
     // milieu, sans jamais puiser dans l'ancienne place
     {
-        const Rect win = moveWindow(dest, canvas);
+        const Rect win = moveWindow(plan.dest, canvas, move.margin);
         const int w = win.w, h = win.h;
         const size_t n = static_cast<size_t>(w) * h;
-        std::vector<float> content(n * ch), img(n * ch);
+        std::vector<float> content(n * ch), img(n * ch), bandColour;
+        if (plan.inv) {
+            // Transformé : seuls le contenu et une couronne autour (la référence des couleurs) comptent ; la source
+            // est lue un peu au-delà de la zone, puis rééchantillonnée
+            const Rect margin{area.x - move.margin, area.y - move.margin, area.w + 2 * move.margin, area.h + 2 * move.margin};
+            const Rect around{plan.dest.x - 8, plan.dest.y - 8, plan.dest.w + 16, plan.dest.h + 16};
+            Rect src = mappedPixelBounds(*plan.inv, around).intersected(margin).intersected(canvas);
+            if (src.empty()) src = area;
+            std::vector<float> source(static_cast<size_t>(src.w) * src.h * ch);
+            for (int y = 0; y < src.h; ++y)
+                for (int x = 0; x < src.w; ++x) read(src.x + x, src.y + y, &source[(static_cast<size_t>(y) * src.w + x) * ch]);
+            content = resampleContent(source, src, ch, *plan.inv, win);
+            // La couleur de la bande du bord est mélangée selon l'alpha : les voisins transparents n'y mettent rien
+            if (move.structure >= 3) bandColour = resampleContent(source, src, ch, *plan.inv, win, static_cast<int>(alpha));
+        }
         std::vector<uint8_t> moved(n), allowed(n);
         int bx0 = w, by0 = h, bx1 = 0, by1 = 0;
         for (int y = 0; y < h; ++y)
@@ -860,11 +1031,12 @@ Rect contentAwareMove(Plane& layer, const Mask& selection, Rect canvas, const Co
                 const size_t i = static_cast<size_t>(y) * w + x;
                 const int X = win.x + x, Y = win.y + y;
                 read(X, Y, &img[i * ch]);
-                read(X - move.dx, Y - move.dy, &content[i * ch]);
+                if (!plan.inv) read(X - move.dx, Y - move.dy, &content[i * ch]);
                 allowed[i] = !chosen(X, Y);
-                if (!(moved[i] = chosen(X - move.dx, Y - move.dy))) continue;
+                if (!(moved[i] = landed(X, Y))) continue;
                 bx0 = std::min(bx0, x), by0 = std::min(by0, y), bx1 = std::max(bx1, x + 1), by1 = std::max(by1, y + 1);
             }
+        const std::vector<float>& kept = bandColour.empty() ? content : bandColour;
         const int bandWidth = contentMoveBand(move.structure, std::min(bx1 - bx0, by1 - by0));
         const std::vector<uint8_t> core = erode(w, h, moved, bandWidth);
         std::vector<uint8_t> ring(n);
@@ -893,10 +1065,10 @@ Rect contentAwareMove(Plane& layer, const Mask& selection, Rect canvas, const Co
                 }
             for (size_t i = 0; i < n; ++i) {
                 if (!band[i]) continue;
-                const float share = std::min(0.08f * static_cast<float>(depth[i]), 1.0f) * content[i * ch + alpha];
+                const float share = std::min(0.08f * static_cast<float>(depth[i]), 1.0f) * std::clamp(content[i * ch + alpha], 0.0f, 1.0f);
                 for (size_t c = 0; c < alpha; ++c) {
                     const float f = filled[i * ch + c];
-                    img[i * ch + c] = std::clamp(f + share * (content[i * ch + c] + shift[c] - f), 0.0f, top);
+                    img[i * ch + c] = std::clamp(f + share * (kept[i * ch + c] + shift[c] - f), 0.0f, top);
                 }
                 img[i * ch + alpha] = filled[i * ch + alpha];
             }
@@ -905,7 +1077,7 @@ Rect contentAwareMove(Plane& layer, const Mask& selection, Rect canvas, const Co
     }
     if (move.extend) return changed;
     // L'ancienne place, là où le contenu n'est pas retombé : remplie sans puiser dans le contenu posé
-    const Rect win = moveWindow(area, canvas);
+    const Rect win = moveWindow(area, canvas, move.margin);
     const size_t n = static_cast<size_t>(win.w) * win.h;
     std::vector<float> img(n * ch), posed(n * ch);
     px.read(layer, win, posed.data());
@@ -915,15 +1087,41 @@ Rect contentAwareMove(Plane& layer, const Mask& selection, Rect canvas, const Co
         for (int x = 0; x < win.w; ++x) {
             const size_t i = static_cast<size_t>(y) * win.w + x;
             const int X = win.x + x, Y = win.y + y;
-            const bool landed = chosen(X - move.dx, Y - move.dy);
-            if (landed) std::copy_n(&posed[i * ch], ch, &img[i * ch]);
+            const bool on = landed(X, Y);
+            if (on) std::copy_n(&posed[i * ch], ch, &img[i * ch]);
             else read(X, Y, &img[i * ch]);
-            hole[i] = chosen(X, Y) && !landed;
-            allowed[i] = !landed;
+            hole[i] = chosen(X, Y) && !on;
+            allowed[i] = !on;
             any = any || hole[i];
         }
     if (!any) return changed;
     return changed.united(replacePixels(layer, win, fillFromContent(win.w, win.h, static_cast<int>(ch), img, hole, ColorFit::standard(), kMoveSeed, &allowed), hole, keepAlpha));
+}
+
+Mask contentMoveSelection(const Mask& selection, Rect canvas, const ContentMove& move)
+{
+    MovePlan plan;
+    if (planMove(selection, canvas, move, plan) != ContentMoveCheck::Ok || canvas.x != 0 || canvas.y != 0) return {};
+    const int W = canvas.w, H = canvas.h;
+    std::vector<uint8_t> m(static_cast<size_t>(W) * H, 0);
+    if (!plan.map) {
+        for (int y = plan.dest.y; y < plan.dest.bottom(); ++y)
+            for (int x = plan.dest.x; x < plan.dest.right(); ++x)
+                if (plan.area.contains(x - move.dx, y - move.dy)) m[static_cast<size_t>(y) * W + x] = selection.at(x - move.dx, y - move.dy);
+    } else {
+        // Transformée comme par Sélection › Transformer la sélection (bilinéaire), puis gardée là seulement où le
+        // contenu est tombé : dans le rectangle d'arrivée, et sur les pixels que couvre la zone transformée
+        const Mask warped = projectedMask(selection, *plan.map, Resample::Bilinear, W, H);
+        if (warped.width() != W || warped.height() != H) return {};
+        std::vector<uint8_t> row(static_cast<size_t>(plan.dest.w));
+        for (int y = plan.dest.y; y < plan.dest.bottom(); ++y) {
+            warped.readRow(y, plan.dest.x, plan.dest.w, row.data());
+            for (int x = plan.dest.x; x < plan.dest.right(); ++x)
+                if (sourcePixel(*plan.inv, plan.area, x, y)) m[static_cast<size_t>(y) * W + x] = row[static_cast<size_t>(x - plan.dest.x)];
+        }
+    }
+    Mask out = Mask::fromBytes(W, H, m.data(), W);
+    return out.empty() ? Mask() : out;
 }
 
 Rect removeStrokes(Plane& layer, const std::vector<RemoveArea>& strokes, const PixelSource& sample, const Mask& selection,

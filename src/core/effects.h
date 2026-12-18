@@ -137,9 +137,12 @@ struct EffectMaps {
 std::shared_ptr<const EffectMaps> computeEffectMaps(const LayerStyle& style, const GlobalLight& light, const uint8_t* content, Rect area, Rect frame,
                                                     const uint8_t* shape = nullptr, std::optional<Rect> strokesEnd = std::nullopt);
 std::shared_ptr<const EffectMaps> cropEffectMaps(const EffectMaps& maps, Rect r);
+// vectorStroke : le contour d'un calque de forme (RVBA droit sur la zone des cartes), peint par-dessus les effets intérieurs
+// et sous l'effet Contour ; quand le calque se fond d'abord dans ce qui est dessous, il prend le mode du calque (PhotoCraft
+// paint_vector_stroke, #21901)
 void paintEffects(const EffectMaps& maps, const LayerStyle& style, BlendMode layerBlend, uint8_t opacity, uint8_t fill, const uint8_t* content, Rect frame,
                   Rect canvas, uint8_t* out, std::ptrdiff_t stride, Rect r, bool shapeOverride = false, bool blendInterior = false,
-                  std::optional<Rect> gradientBox = std::nullopt);
+                  std::optional<Rect> gradientBox = std::nullopt, const float* vectorStroke = nullptr);
 // Les mêmes en virgule flottante, couleurs droites (documents 16 et 32 bits, CMJN, Lab, gris). shape : la forme sur area ;
 // color : une couleur sRVB des effets vers les tampons ; quantum : niveaux d'un dégradé tramé (0 : aucun arrondi) ;
 // raster : calque de pixels (le contour prend aussi son intérieur translucide) ; content : le calque sur r, out : ce qui est dessous sur r, puis le résultat.
@@ -153,7 +156,8 @@ std::shared_ptr<const EffectMaps> computeEffectMaps(const LayerStyle& style, con
                                                     const std::function<std::array<float, 3>(const std::array<float, 3>&)>& color, bool raster = true,
                                                     std::optional<Rect> strokesEnd = std::nullopt);
 void paintEffects(const EffectMaps& maps, const LayerStyle& style, BlendMode layerBlend, float opacity, float fill, const PxF* content, Rect frame, Rect canvas,
-                  PxF* out, Rect r, bool shapeOverride, bool blendInterior, std::optional<Rect> gradientBox, const EffectPaint& exact);
+                  PxF* out, Rect r, bool shapeOverride, bool blendInterior, std::optional<Rect> gradientBox, const EffectPaint& exact,
+                  const float* vectorStroke = nullptr);
 
 // Enregistrement dans le fichier natif
 std::vector<uint8_t> encodeStyle(const LayerStyle& s, const GlobalLight* light = nullptr);

@@ -5,8 +5,11 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QHeaderView>
+#include <QMimeData>
 #include <QPainter>
 #include <QSettings>
+
+#include <algorithm>
 #include <QTreeWidgetItemIterator>
 
 #include <set>
@@ -41,11 +44,36 @@ GradientStore& GradientStore::instance()
     return store;
 }
 
+namespace {
+
+std::vector<img::GradientGroup> readGradients(const QSettings& settings)
+{
+    const QByteArray saved = QByteArray::fromBase64(settings.value(QStringLiteral("gradientLibrary")).toByteArray());
+    if (saved.isEmpty()) return {};
+    return img::grd::readLibrary(img::grd::View(reinterpret_cast<const uint8_t*>(saved.data()), static_cast<size_t>(saved.size())));
+}
+
+} // namespace
+
 GradientStore::GradientStore()
 {
-    const QByteArray saved = QByteArray::fromBase64(QSettings().value(QStringLiteral("gradientLibrary")).toByteArray());
-    if (!saved.isEmpty()) groups_ = img::grd::readLibrary(img::grd::View(reinterpret_cast<const uint8_t*>(saved.data()), static_cast<size_t>(saved.size())));
+    groups_ = readGradients(QSettings());
     if (groups_.empty()) groups_ = img::builtinGradients();
+}
+
+int GradientStore::migrateFrom(QSettings& other)
+{
+    int added = 0;
+    for (img::GradientGroup& g : readGradients(other)) {
+        if (std::any_of(groups_.begin(), groups_.end(), [&](const img::GradientGroup& e) { return e.name == g.name; })) continue;
+        groups_.push_back(std::move(g));
+        ++added;
+    }
+    if (added) {
+        save();
+        emit changed();
+    }
+    return added;
 }
 
 void GradientStore::save()
@@ -244,4 +272,35 @@ void GradientPicker::choose(int group, int index)
     QTreeWidgetItem* item = g->child(subs + index);
     setCurrentItem(item);
     if (const img::GradientPreset* p = presetAt(item)) emit chosen(*p);
+}
+
+void GradientPicker::enableCanvasDrag()
+{
+    setDragEnabled(true);
+    setDragDropMode(QAbstractItemView::DragOnly);
+    setDefaultDropAction(Qt::CopyAction);
+}
+
+QStringList GradientPicker::mimeTypes() const { return {QLatin1String(kMime)}; }
+
+QMimeData* GradientPicker::mimeData(const QList<QTreeWidgetItem*>& items) const
+{
+    // Le dégradé lui-même, comme un .grd d'un seul dégradé : la liste peut changer pendant le glisser
+    const img::GradientPreset* p = items.isEmpty() ? nullptr : presetAt(items.front());
+    if (!p) return nullptr;
+    const auto bytes = img::grd::writeLibrary({img::GradientGroup{"Dégradés", {*p}}});
+    if (!bytes) return nullptr;
+    auto* data = new QMimeData;
+    data->setData(QLatin1String(kMime), QByteArray(reinterpret_cast<const char*>(bytes->data()), static_cast<qsizetype>(bytes->size())));
+    return data;
+}
+
+std::optional<img::GradientPreset> GradientPicker::presetFromMime(const QMimeData* data)
+{
+    if (!data || !data->hasFormat(QLatin1String(kMime))) return std::nullopt;
+    const QByteArray bytes = data->data(QLatin1String(kMime));
+    const std::vector<img::GradientGroup> groups = img::grd::readLibrary(img::grd::View(reinterpret_cast<const uint8_t*>(bytes.data()), static_cast<size_t>(bytes.size())));
+    for (const img::GradientGroup& g : groups)
+        if (!g.items.empty()) return g.items.front();
+    return std::nullopt;
 }

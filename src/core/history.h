@@ -4,6 +4,7 @@
 
 #include "document.h"
 
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -17,22 +18,25 @@ public:
     void setLimit(int n); // les états les plus anciens au-delà de la limite sont abandonnés
 
     // Vide l'historique et pose l'état initial.
-    void reset(const Document& doc, std::string label);
+    // snapshotName : nom de l'instantané d'ouverture (le libellé de l'état s'il est vide), pris si autoFirstSnapshot
+    void reset(const Document& doc, std::string label, std::string snapshotName = {});
     // Enregistre l'état actuel après une modification ; les états rétablissables sont abandonnés.
     void push(const Document& doc, std::string label);
     // Remplace l'état courant par le document (même libellé) : une retouche qui fait partie de la même action
     void amend(const Document& doc);
 
     bool canUndo() const { return index_ > 0; }
-    bool canRedo() const { return index_ + 1 < count(); }
+    // L'état gardé comme source (#12844) est listé après les autres mais n'est pas un état où avancer
+    bool canRedo() const { return index_ + 1 < count() - (keptSource_ ? 1 : 0); }
     bool undo(Document& doc) { return jumpTo(index_ - 1, doc); }
-    bool redo(Document& doc) { return jumpTo(index_ + 1, doc); }
+    bool redo(Document& doc) { return canRedo() && jumpTo(index_ + 1, doc); }
     bool jumpTo(int index, Document& doc);
     // Edition › Purger (règles de PhotoCraft) : purgeUndo() oublie l'état d'avant le courant et les états
     // rétablissables (la dernière action ne s'annule plus) ; purgeAll() ne garde que l'état courant.
-    // L'instantané d'ouverture reste.
+    // Les instantanés restent. Après purgeAll(), un état source revient à la source par défaut ; keepStateSource (panneau
+    // Historique › Effacer l'historique) : il devient l'état qui reste, comme dans PhotoCraft.
     bool purgeUndo();
-    bool purgeAll();
+    bool purgeAll(bool keepStateSource = false);
     // Panneau Historique › Supprimer (historique linéaire de Photoshop) : l'état index et tous ceux qui le suivent
     // disparaissent ; le document revient à l'état d'avant s'il était sur l'un d'eux
     bool dropFrom(int index, Document& doc);
@@ -43,25 +47,70 @@ public:
     int count() const { return static_cast<int>(states_.size()); }
     const std::string& label(int i) const { return states_[static_cast<size_t>(i)].label; }
 
-    // Instantané du document à l'ouverture (premier état, gardé même quand il sort de la liste) : source de la
-    // Forme d'historique et de « Effacer de l'historique », comme l'instantané par défaut de Photoshop.
-    // Renvoie le calque d'identifiant uid, ou nullptr ; width, height : taille du document de l'instantané.
-    const Layer* snapshotLayer(uint64_t uid) const;
+    // Panneau Historique, colonne de gauche (règles de PhotoCraft, history_source_cmds.rs) : la source de la Forme
+    // d'historique, de la Forme d'historique artistique, de « Effacer de l'historique » et de Remplir › Historique. Une
+    // seule par document : par défaut l'instantané d'ouverture (le document tel qu'ouvert, #12845), qui survit aux
+    // états ; sans lui (Options d'historique › « Créer automatiquement le premier instantané » décoché), l'état le plus
+    // ancien. Un état choisi est retenu par son identifiant : il reste la source quand les plus anciens partent, et ne
+    // part pas lui-même avec eux. Une nouvelle étape qui abandonne les états rétablissables garde celui qui est la source
+    // (#12844) : il reste en dernier, grisé, et Rétablir ne va pas sur lui. Supprimé (état ou instantané), il n'y a plus
+    // de source jusqu'au choix d'une autre, et la forme refuse de peindre.
+    bool setSourceState(int index);       // faux si l'état n'existe pas
+    bool setSourceSnapshot(int snapshot); // faux si l'instantané n'existe pas
+    int sourceStateIndex() const;         // l'état source, ou -1 (source instantané, ou aucune)
+    int sourceSnapshotIndex() const;      // l'instantané source, ou -1
+    bool hasSource() const { return source() != nullptr; }
+    // L'état gardé seulement parce qu'il est la source (#12844) : le panneau l'écrit en italique
+    bool isKeptSource(int index) const { return keptSource_ && index >= 0 && index < count() && states_[static_cast<size_t>(index)].id == *keptSource_; }
+    // Le calque d'identifiant uid dans la source, ou nullptr ; la couche alpha k ; la taille et le format de la source
+    // (0 et le format par défaut sans source)
+    const Layer* sourceLayer(uint64_t uid) const;
+    // Le calque d'une source qui n'en a qu'un (sinon nullptr) : il peint un calque qu'elle n'a pas (PhotoCraft #12620)
+    const Layer* sourceOnlyLayer() const
+    {
+        const State* s = source();
+        return s && s->layers.size() == 1 ? &s->layers.front() : nullptr;
+    }
+    const AlphaChannel* sourceChannel(int k) const;
+    int sourceWidth() const { return source() ? source()->width : 0; }
+    int sourceHeight() const { return source() ? source()->height : 0; }
+    PixelFormat sourceFormat() const { return source() ? source()->color.format : PixelFormat{}; }
+
     const Layer* currentLayer(uint64_t uid) const; // le calque dans l'état courant de l'historique
     const Layer* layerAt(int index, uint64_t uid) const; // le calque dans l'état index
     const std::vector<Layer>* layersAt(int index) const;
     const std::vector<AlphaChannel>* channelsAt(int index) const;
     int widthAt(int index) const { return states_[static_cast<size_t>(index)].width; }
     int heightAt(int index) const { return states_[static_cast<size_t>(index)].height; }
-    // Photomerge : l'instantané montre les calques avant leur fusion
+    uint64_t stateId(int index) const { return states_[static_cast<size_t>(index)].id; } // ne change pas quand les autres partent
+
+    // Instantanés du panneau Historique (history_cmds.rs de PhotoCraft) : copies nommées du document, gardées pour la
+    // session, hors des états (Edition › Purger les garde). Le premier est l'instantané d'ouverture, nommé d'après le
+    // document. Identifiants jamais réutilisés : 0 pour celui d'ouverture, puis 1, 2…
+    static inline bool autoFirstSnapshot = true; // Options d'historique › Créer automatiquement le premier instantané
+    enum class SnapshotFrom { Document, MergedLayers, ActiveLayer }; // boîte Nouvel instantané › De :
+    int snapshotCount() const { return static_cast<int>(snapshots_.size()); }
+    const std::string& snapshotName(int i) const { return snapshots_[static_cast<size_t>(i)].name; }
+    uint64_t snapshotId(int i) const { return snapshots_[static_cast<size_t>(i)].id; }
+    bool isOpenSnapshot(int i) const { return openSnapshot_ && i >= 0 && i < snapshotCount() && snapshots_[static_cast<size_t>(i)].id == *openSnapshot_; }
+    uint64_t nextSnapshotNumber() const { return nextSnapshot_; } // le N de « Instantané N »
+    // Nouvel instantané ; replaceExisting : ceux du même nom partent d'abord. mergedName : nom du calque des calques
+    // fusionnés. Rend son rang dans la liste, -1 sans calque actif (De : Calque actif)
+    int newSnapshot(const Document& doc, std::string name, SnapshotFrom from = SnapshotFrom::Document, bool replaceExisting = false,
+                    const std::string& mergedName = "Calques fusionnés");
+    bool renameSnapshot(int i, std::string name);
+    bool deleteSnapshot(int i); // le document et ses états ne changent pas
+    // Le document devient l'instantané i (l'appelant en fait un nouvel état, nommé d'après lui) ; la taille du document
+    // suit
+    bool restoreSnapshot(int i, Document& doc) const;
+    // Photomerge : l'instantané d'ouverture montre les calques avant leur fusion
     void setSnapshot(const Document& doc);
-    int snapshotWidth() const { return snapshot_.width; }
-    int snapshotHeight() const { return snapshot_.height; }
-    PixelFormat snapshotFormat() const { return snapshot_.color.format; }
+    void setOpenSnapshotName(std::string name);
 
 private:
     struct State {
         std::string label;
+        uint64_t id = 0;
         std::vector<Layer> layers;
         int active = 0;
         Mask selection;
@@ -82,12 +131,28 @@ private:
         DocumentColor color;
         Variables variables;
     };
+    struct Snapshot {
+        uint64_t id = 0;
+        std::string name;
+        State state;
+    };
+    static State capture(const Document& doc);
+    static void apply(const State& s, Document& doc);
+    void record(const Document& doc, std::string label, uint64_t id);
     void trim();
+    void dropKeptSource(); // l'état gardé seulement comme source quitte la liste
+    const State* source() const;
 
     std::vector<State> states_;
-    State snapshot_;
     int index_ = -1;
     int limit_ = defaultLimit;
+    uint64_t nextId_ = 0;
+    std::vector<Snapshot> snapshots_;
+    uint64_t nextSnapshot_ = 1;
+    std::optional<uint64_t> openSnapshot_;
+    std::optional<uint64_t> sourceState_;    // état choisi dans la colonne source (par son identifiant)
+    std::optional<uint64_t> sourceSnapshot_; // instantané choisi
+    std::optional<uint64_t> keptSource_;     // état rétablissable gardé parce qu'il est la source (#12844)
 };
 
 } // namespace img

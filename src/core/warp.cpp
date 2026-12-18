@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 #include <limits>
 #include <numbers>
 
@@ -168,7 +169,8 @@ Grid presetGrid(WarpStyle style, double b, double hd, double vd, bool vertical, 
         break;
     }
     case WarpStyle::None:
-    case WarpStyle::Custom: break;
+    case WarpStyle::Custom:
+    case WarpStyle::Cylinder: break;
     }
     // Distorsion verticale : les rangées du haut et du bas changent d'échelle autour du milieu de leurs bouts
     if (vd != 0) {
@@ -200,7 +202,50 @@ Grid presetGrid(WarpStyle style, double b, double hd, double vd, bool vertical, 
     return g;
 }
 
-bool isPreset(WarpStyle s) { return s != WarpStyle::None && s != WarpStyle::Custom; }
+bool isPreset(WarpStyle s) { return s != WarpStyle::None && s != WarpStyle::Custom && s != WarpStyle::Cylinder; }
+
+// Une grille propre : personnalisée ou cylindre
+bool meshStyle(WarpStyle s) { return s == WarpStyle::Custom || s == WarpStyle::Cylinder; }
+
+// Rangées de cylinderShape pour g = 0, 0,025 … 1, mesurées sur les rendus de Photoshop (PhotoCraft, #4112) : aucune
+// forme close n'a été trouvée
+constexpr double kCylinderShape[41][4] = {
+    {0.166169, 0.655404, 0.382374, 1.003104}, {0.157304, 0.650228, 0.388326, 1.002685}, {0.148438, 0.645374, 0.394211, 1.007918},
+    {0.140060, 0.639652, 0.401415, 1.006938}, {0.131885, 0.634064, 0.408465, 1.006069}, {0.123875, 0.628845, 0.414586, 1.005743},
+    {0.116162, 0.623565, 0.421033, 1.005233}, {0.108674, 0.618563, 0.426905, 1.004990}, {0.101198, 0.614439, 0.431943, 1.010787},
+    {0.094322, 0.609611, 0.437749, 1.010560}, {0.087757, 0.604929, 0.443406, 1.010361}, {0.081514, 0.600390, 0.448907, 1.010190},
+    {0.075599, 0.596012, 0.454288, 1.010019}, {0.069994, 0.591836, 0.459420, 1.009888}, {0.064709, 0.587844, 0.464361, 1.009768},
+    {0.059740, 0.584026, 0.469109, 1.009669}, {0.055072, 0.580427, 0.473609, 1.009588}, {0.050712, 0.576990, 0.477904, 1.009528},
+    {0.046635, 0.573760, 0.481968, 1.009477}, {0.042824, 0.570758, 0.485764, 1.009440}, {0.039295, 0.567910, 0.489377, 1.009411},
+    {0.036023, 0.565229, 0.492800, 1.009382}, {0.032681, 0.563478, 0.495519, 1.015285}, {0.029877, 0.561152, 0.498513, 1.015270},
+    {0.027282, 0.559012, 0.501313, 1.015245}, {0.024894, 0.557004, 0.503913, 1.015241}, {0.022693, 0.555163, 0.506331, 1.015225},
+    {0.020668, 0.553463, 0.508575, 1.015213}, {0.018816, 0.551877, 0.510651, 1.015217}, {0.017106, 0.550434, 0.512556, 1.015214},
+    {0.015542, 0.549100, 0.514319, 1.015213}, {0.014115, 0.547868, 0.515936, 1.015223}, {0.012806, 0.546743, 0.517432, 1.015223},
+    {0.011600, 0.545730, 0.518775, 1.015228}, {0.010506, 0.544788, 0.520034, 1.015230}, {0.009510, 0.543920, 0.521179, 1.015238},
+    {0.008600, 0.543134, 0.522224, 1.015244}, {0.007763, 0.542420, 0.523173, 1.015251}, {0.007006, 0.541757, 0.524065, 1.015252},
+    {0.006315, 0.541164, 0.524867, 1.015252}, {0.005686, 0.540608, 0.525602, 1.015261},
+};
+
+// Poignées du Cylindre (craft-libs) : profondeur de départ des deux arcs (en demi-axes), place de départ de la poignée
+// d'enroulement sur sa course (10 %, enroulement 0,9 : sur une boîte de 400 px, elle est 20 px à droite du centre),
+// écart minimal entre silhouettes et entre bords, profondeur limite
+constexpr double kCylinderDepth = 0.5, kCylinderWrapPos = 0.1, kCylinderMinSide = 1, kCylinderDepthLimit = 1;
+
+// Place de la poignée d'enroulement sur sa course (0 au centre, 1 à la silhouette droite) : l'enroulement inversé
+double posOfWrap(double g) { return 1 - std::clamp(g, 0.0, 1.0); }
+double wrapOfPos(double p) { return 1 - std::clamp(p, 0.0, 1.0); }
+
+// Une profondeur déplacée ou mise à l'échelle reste dans le demi-axe, ou dans sa propre portée si elle le dépasse déjà
+double depthDragged(double d0, double step)
+{
+    const double limit = std::max(kCylinderDepthLimit, std::abs(d0));
+    return std::clamp(d0 + step, -limit, limit);
+}
+double depthScaled(double d0, double k)
+{
+    const double limit = std::max(kCylinderDepthLimit, std::abs(d0));
+    return std::clamp(d0 * k, -limit, limit);
+}
 
 // Le style préparé pour la boîte : sa grille et la boîte ; rien si nul
 std::optional<std::pair<Grid, Box>> styleGrid(const Warp& w)
@@ -627,6 +672,23 @@ void BezierMesh::dragPoint(const std::vector<P2>& base, size_t index, P2 d)
     }
 }
 
+void BezierMesh::dragPoints(const std::vector<P2>& base, const std::vector<size_t>& anchors, size_t index, P2 d)
+{
+    if (anchors.size() < 2) {
+        dragPoint(base, index, d);
+        return;
+    }
+    if (base.size() != points.size() || !std::isfinite(d[0]) || !std::isfinite(d[1])) return;
+    std::vector<P2> moved = base;
+    for (const size_t a : anchors) {
+        if (a >= base.size()) continue;
+        BezierMesh one = *this;
+        one.dragPoint(base, a, d);
+        for (size_t k = 0; k < moved.size(); ++k) moved[k][0] += one.points[k][0] - base[k][0], moved[k][1] += one.points[k][1] - base[k][1];
+    }
+    points = std::move(moved);
+}
+
 Box BezierMesh::controlBounds() const
 {
     Box b{std::numeric_limits<double>::max(), std::numeric_limits<double>::max(), std::numeric_limits<double>::lowest(), std::numeric_limits<double>::lowest()};
@@ -638,7 +700,7 @@ Box BezierMesh::controlBounds() const
 
 std::pair<double, double> Warp::map(double x, double y) const
 {
-    if (style == WarpStyle::Custom) {
+    if (meshStyle(style)) {
         if (!mesh) return {x, y};
         const double w = bounds[2] - bounds[0], h = bounds[3] - bounds[1];
         if (w <= 0 || h <= 0) return {x, y};
@@ -655,7 +717,7 @@ std::pair<double, double> Warp::map(double x, double y) const
 bool Warp::isIdentity() const
 {
     if (style == WarpStyle::None) return true;
-    if (style != WarpStyle::Custom) return !styleGrid(*this);
+    if (!meshStyle(style)) return !styleGrid(*this);
     if (!mesh) return true;
     if (!mesh->valid()) return false;
     const size_t pc = mesh->us.size() - 1, pr = mesh->vs.size() - 1, n = mesh->nx();
@@ -676,7 +738,7 @@ bool Warp::isIdentity() const
 
 BezierMesh Warp::toMesh(size_t cols, size_t rows) const
 {
-    if (style == WarpStyle::Custom && mesh) return *mesh;
+    if (meshStyle(style) && mesh) return *mesh;
     cols = std::clamp<size_t>(cols, 1, 64), rows = std::clamp<size_t>(rows, 1, 64);
     if (const auto g = styleGrid(*this)) {
         BezierMesh m;
@@ -767,17 +829,161 @@ std::optional<Warp> splitWarp(const Warp& w, std::optional<P2> at, WarpSplit how
     return out;
 }
 
-Warp resizeWarp(const Warp& w, size_t n)
+Warp resizeWarp(const Warp& w, size_t n) { return resizeWarp(w, n, n); }
+
+Warp resizeWarp(const Warp& w, size_t columns, size_t rows)
 {
-    n = std::clamp<size_t>(n, 1, 64);
     const BezierMesh mesh = w.toMesh(1, 1);
-    std::vector<double> knots;
-    for (size_t i = 0; i <= n; ++i) knots.push_back(static_cast<double>(i) / static_cast<double>(n));
+    const auto knots = [](size_t n) {
+        n = std::clamp<size_t>(n, 1, 64);
+        std::vector<double> k;
+        for (size_t i = 0; i <= n; ++i) k.push_back(static_cast<double>(i) / static_cast<double>(n));
+        return k;
+    };
     Warp out;
     out.style = WarpStyle::Custom;
     out.bounds = w.bounds;
-    out.mesh = BezierMesh::fit([&mesh](double s, double t) { return mesh.eval(s, t); }, knots, knots);
+    out.mesh = BezierMesh::fit([&mesh](double s, double t) { return mesh.eval(s, t); }, knots(columns), knots(rows));
     return out;
+}
+
+// ---------------------------------------------------------------- cylindre
+
+std::array<double, 4> cylinderShape(double g)
+{
+    constexpr size_t n = std::size(kCylinderShape) - 1;
+    const double x = std::isfinite(g) ? std::clamp(g, 0.0, 1.0) * static_cast<double>(n) : 0.0;
+    const size_t i = std::min(static_cast<size_t>(std::floor(x)), n - 1);
+    const double t = x - static_cast<double>(i);
+    std::array<double, 4> out{};
+    for (size_t k = 0; k < 4; ++k) out[k] = kCylinderShape[i][k] + (kCylinderShape[i + 1][k] - kCylinderShape[i][k]) * t;
+    return out;
+}
+
+// Les rangées de contrôle vont en ligne droite du bord haut au bord bas ; chaque colonne suit l'ellipse (s, e)
+std::optional<BezierMesh> cylinderMesh(const std::vector<double>& v)
+{
+    if (v.size() != 7 || !std::all_of(v.begin(), v.end(), [](double x) { return std::isfinite(x); }) || v[2] <= v[0]) return std::nullopt;
+    const double a = (v[2] - v[0]) / 2, cx = (v[0] + v[2]) / 2;
+    const auto [ul, kx, ky, my] = cylinderShape(v[6]);
+    const double s[13] = {-1, -1, -1, -1, -1, -kx, 0, kx, 1, 1, 1, 1, 1};
+    const double e[13] = {0, 0, 0, 0, ky, my, 1, my, ky, 0, 0, 0, 0};
+    BezierMesh m;
+    m.us = {0, ul, 0.5, 1 - ul, 1};
+    m.vs = {0, 1};
+    for (int r = 0; r < 4; ++r) {
+        const double t = r / 3.0;
+        for (size_t k = 0; k < 13; ++k) {
+            const double top = v[3] + v[4] * a * e[k], bottom = v[1] + v[5] * a * e[k];
+            m.points.push_back({cx + a * s[k], top + (bottom - top) * t});
+        }
+    }
+    if (!m.valid()) return std::nullopt;
+    return m;
+}
+
+std::optional<std::vector<double>> cylinderValuesOf(const BezierMesh& m)
+{
+    if (m.us.size() != 5 || m.vs.size() != 2 || m.points.size() != 52) return std::nullopt;
+    const P2 tl = m.points[0], tr = m.points[12], bl = m.points[39], top = m.points[6], bottom = m.points[45];
+    const double a = (tr[0] - tl[0]) / 2;
+    if (!(a > 0)) return std::nullopt;
+    // L'enroulement : la première colonne mesurée décroît, uL donne g par interpolation inverse
+    const double ul = m.us[1];
+    constexpr size_t n = std::size(kCylinderShape) - 1;
+    double g = ul >= kCylinderShape[0][0] ? 0 : 1;
+    for (size_t i = 0; i < n; ++i)
+        if (ul <= kCylinderShape[i][0] && ul >= kCylinderShape[i + 1][0]) {
+            g = (static_cast<double>(i) + (kCylinderShape[i][0] - ul) / (kCylinderShape[i][0] - kCylinderShape[i + 1][0])) / static_cast<double>(n);
+            break;
+        }
+    std::vector<double> v{tl[0], bl[1], tr[0], tl[1], (top[1] - tl[1]) / a, (bottom[1] - bl[1]) / a, g};
+    const auto back = cylinderMesh(v);
+    if (!back || back->us.size() != m.us.size()) return std::nullopt;
+    for (size_t k = 0; k < m.points.size(); ++k)
+        if (std::abs(back->points[k][0] - m.points[k][0]) > 1e-6 * (1 + std::abs(m.points[k][0])) ||
+            std::abs(back->points[k][1] - m.points[k][1]) > 1e-6 * (1 + std::abs(m.points[k][1])))
+            return std::nullopt;
+    return v;
+}
+
+std::optional<Warp> Warp::cylinder(const std::vector<double>& values, Box bounds)
+{
+    auto mesh = cylinderMesh(values);
+    if (!mesh) return std::nullopt;
+    Warp w;
+    w.style = WarpStyle::Cylinder;
+    w.bounds = bounds;
+    w.mesh = std::move(mesh);
+    w.values = values;
+    return w;
+}
+
+std::optional<Warp> Warp::cylinderFor(Box b)
+{
+    if (!(b[2] > b[0] && b[3] > b[1])) return std::nullopt;
+    return cylinder(CylinderValues::forBox(b).values(), b);
+}
+
+CylinderValues CylinderValues::forBox(Box b)
+{
+    return {b[0], b[3], b[2], b[1], kCylinderDepth, kCylinderDepth, wrapOfPos(kCylinderWrapPos)};
+}
+
+CylinderValues CylinderValues::fromValues(const std::vector<double>& v)
+{
+    if (v.size() != 7) return {};
+    return {v[0], v[1], v[2], v[3], v[4], v[5], v[6]};
+}
+
+std::vector<double> CylinderValues::values() const { return {left, bottom, right, top, topDepth, bottomDepth, wrap}; }
+
+std::array<P2, 5> CylinderValues::handlePoints() const
+{
+    const double a = (right - left) / 2, cx = (left + right) / 2;
+    const double topFront = top + topDepth * a, bottomFront = bottom + bottomDepth * a;
+    return {P2{right, top}, P2{left, bottom}, P2{cx, topFront}, P2{cx, bottomFront}, P2{cx + posOfWrap(wrap) * a, (topFront + bottomFront) / 2}};
+}
+
+// Un coin emmène sa silhouette et son bord (le coin opposé reste) et garde la profondeur des deux arcs en pixels ;
+// Inflexion déplace les deux profondeurs d'autant ; Bas, la profondeur de l'arc du bas seule ; l'enroulement suit le
+// pointeur sur sa course ; la surface déplace tout le cylindre. Silhouettes et bords gardent leur ordre (à 1 pixel)
+CylinderValues CylinderValues::moved(CylinderHandle handle, P2 by) const
+{
+    CylinderValues v = *this;
+    const double a = std::max((right - left) / 2, kCylinderMinSide / 2);
+    switch (handle) {
+    case CylinderHandle::TopRight: v.right += by[0], v.top += by[1]; break;
+    case CylinderHandle::BottomLeft: v.left += by[0], v.bottom += by[1]; break;
+    case CylinderHandle::Bend: {
+        const double step = by[1] / a;
+        v.topDepth = depthDragged(topDepth, step);
+        v.bottomDepth = depthDragged(bottomDepth, step);
+        break;
+    }
+    // +40 px sur un cylindre de 400 px mènent la profondeur basse de 0,5 à environ 0,7 (PhotoCraft, #12513)
+    case CylinderHandle::Bottom: v.bottomDepth = depthDragged(bottomDepth, by[1] / a); break;
+    case CylinderHandle::Wrap: v.wrap = wrapOfPos(posOfWrap(wrap) + by[0] / a); break;
+    case CylinderHandle::Surface:
+        v.left += by[0], v.right += by[0], v.bottom += by[1], v.top += by[1];
+        return v;
+    }
+    if (v.right - v.left < kCylinderMinSide) {
+        if (handle == CylinderHandle::TopRight) v.right = v.left + kCylinderMinSide;
+        else v.left = v.right - kCylinderMinSide;
+    }
+    if (v.bottom - v.top < kCylinderMinSide) {
+        if (handle == CylinderHandle::TopRight) v.top = v.bottom - kCylinderMinSide;
+        else v.bottom = v.top + kCylinderMinSide;
+    }
+    // Un coin garde la profondeur des arcs en pixels : en demi-axes, elle grandit quand le demi-axe rétrécit
+    // (200 → 189,75 px mènent 0,5 à 0,527)
+    if (handle == CylinderHandle::TopRight || handle == CylinderHandle::BottomLeft) {
+        const double k = a / std::max((v.right - v.left) / 2, kCylinderMinSide / 2);
+        v.topDepth = depthScaled(topDepth, k);
+        v.bottomDepth = depthScaled(bottomDepth, k);
+    }
+    return v;
 }
 
 Layer warpedLayerMesh(const Layer& source, const Warp& w, Resample method)

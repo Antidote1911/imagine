@@ -35,6 +35,8 @@ void applyToolOptions(ToolState& tools, Tool tool, const QVariantMap& options);
 // L'outil a une couleur de peinture (« Inclure la couleur » est proposé)
 bool toolPaintsColor(Tool tool);
 
+class QSettings;
+
 class ToolPresetLibrary : public QObject {
     Q_OBJECT
 public:
@@ -48,6 +50,8 @@ public:
     bool sortByTool() const { return sorted_; }
     void setSortByTool(bool on);
     QString nextName(Tool tool) const; // « Pinceau 1 », « Pinceau 2 »…
+    // Migrer les paramètres prédéfinis : les outils prédéfinis des réglages donnés dont le nom manque ici ; rend leur nombre
+    int migrateFrom(QSettings& other);
 
 signals:
     void changed();

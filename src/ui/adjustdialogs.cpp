@@ -1,4 +1,5 @@
 #include "adjustdialogs.h"
+#include "curveeditor.h"
 #include "gradientpicker.h"
 #include "colorpicker.h"
 
@@ -8,6 +9,7 @@
 #include "icons.h"
 #include "gradienteditor.h"
 #include "imagepick.h"
+#include "preferences.h"
 
 #include <QApplication>
 #include <QButtonGroup>
@@ -44,6 +46,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstring>
 #include <functional>
 #include <memory>
 
@@ -66,6 +69,8 @@ AdjustDialog::LayerEdit::LayerEdit(int index, const img::Adjustment& current) { 
 AdjustDialog::LayerEdit::~LayerEdit() { pendingEdit().reset(); }
 AdjustDialog::Embed::Embed(QWidget* host, int index, const img::Adjustment& current) { pendingEdit() = PendingEdit{index, current, host}; }
 AdjustDialog::Embed::~Embed() { pendingEdit().reset(); }
+AdjustDialog::SmartEdit::SmartEdit(const img::Adjustment& current) { pendingEdit() = PendingEdit{-1, current}; }
+AdjustDialog::SmartEdit::~SmartEdit() { pendingEdit().reset(); }
 
 int AdjustDialog::layerIndex() const
 {
@@ -462,19 +467,6 @@ std::array<std::array<int, 256>, 4> channelHistograms(Session* s)
     return hist;
 }
 
-void paintHistogram(QPainter& p, const QRect& r, const std::array<int, 256>& hist, const QColor& color)
-{
-    int top = 0;
-    for (int v : hist) top = std::max(top, v);
-    if (top == 0) return;
-    p.setPen(color);
-    for (int i = 0; i < 256; ++i) {
-        const int x = r.left() + i * r.width() / 256;
-        const int h = static_cast<int>(std::lround(static_cast<double>(r.height()) * hist[i] / top));
-        if (h) p.drawLine(x, r.bottom(), x, r.bottom() - h + 1);
-    }
-}
-
 // Curseurs triangulaires de Niveaux, sous un histogramme (entrée : noir, gris, blanc) ou un dégradé (sortie :
 // noir, blanc). Valeurs en niveaux 0..255 ; le gris est un gamma, placé à 0,5^gamma entre noir et blanc.
 class LevelsBar : public QWidget {
@@ -560,189 +552,6 @@ private:
     int drag_ = -1;
 };
 
-// Éditeur de Courbes : quadrillage 4 × 4, histogramme, diagonale, courbe ; un clic ajoute un point, on le
-// glisse ; tiré hors du cadre ou Suppr, il disparaît (sauf les deux extrémités)
-class CurveEditor : public QWidget {
-public:
-    explicit CurveEditor(std::function<void()> changed) : changed_(std::move(changed))
-    {
-        setFixedSize(258, 258);
-        setFocusPolicy(Qt::ClickFocus);
-    }
-    void setPoints(const img::CurvePoints& pts)
-    {
-        points_ = pts.empty() ? (pencil_ ? identityMap() : img::CurvePoints{{0, 0}, {1, 1}}) : pts;
-        if (pencil_ && points_.size() != 256) points_ = img::curveToMap(points_.size() >= 2 ? img::mapToCurve(points_) : points_);
-        if (points_.empty()) points_ = identityMap();
-        selected_ = -1;
-        lastDrawn_ = -1;
-        update();
-    }
-    // Dessin au crayon : la courbe est une table de 256 niveaux, tracée à la souris
-    void setPencil(bool on)
-    {
-        pencil_ = on;
-        selected_ = -1;
-        update();
-    }
-    bool pencil() const { return pencil_; }
-    const img::CurvePoints& points() const { return points_; }
-    void setHistogram(const std::array<int, 256>& h, const QColor& c)
-    {
-        hist_ = h;
-        color_ = c;
-        update();
-    }
-    int selected() const { return selected_; }
-    void setSelectedValue(float in, float out)
-    {
-        if (selected_ < 0) return;
-        points_[selected_] = {in, out};
-        std::sort(points_.begin(), points_.end());
-        update();
-        changed_();
-    }
-    std::function<void()> selectionChanged;
-
-protected:
-    QRectF box() const { return QRectF(1, 1, width() - 2, height() - 2); }
-    QPointF toWidget(float in, float out) const { return {box().left() + in * box().width(), box().bottom() - out * box().height()}; }
-    void paintEvent(QPaintEvent*) override
-    {
-        QPainter p(this);
-        p.fillRect(rect(), QColor(36, 36, 36));
-        paintHistogram(p, box().toRect(), hist_, QColor(90, 90, 90));
-        p.setPen(QColor(70, 70, 70));
-        for (int i = 1; i < 4; ++i) {
-            p.drawLine(QPointF(box().left() + box().width() * i / 4, box().top()), QPointF(box().left() + box().width() * i / 4, box().bottom()));
-            p.drawLine(QPointF(box().left(), box().top() + box().height() * i / 4), QPointF(box().right(), box().top() + box().height() * i / 4));
-        }
-        p.drawRect(box());
-        p.setRenderHint(QPainter::Antialiasing);
-        p.setPen(QColor(110, 110, 110));
-        p.drawLine(toWidget(0, 0), toWidget(1, 1));
-        const std::array<float, 256> s = img::curveOutputs(points_, pencil_);
-        QPolygonF line;
-        for (int i = 0; i < 256; ++i) line << toWidget(i / 255.0f, s[i]);
-        p.setPen(QPen(color_, 1.5));
-        p.drawPolyline(line);
-        for (int i = 0; i < static_cast<int>(points_.size()) && !pencil_; ++i) {
-            const QPointF c = toWidget(points_[i].first, points_[i].second);
-            p.setPen(QColor(230, 230, 230));
-            p.setBrush(i == selected_ ? QBrush(QColor(230, 230, 230)) : Qt::NoBrush);
-            p.drawRect(QRectF(c.x() - 3.5, c.y() - 3.5, 7, 7));
-        }
-    }
-    void mousePressEvent(QMouseEvent* e) override
-    {
-        const QPointF pos = e->position();
-        if (pencil_) {
-            // Maj : un segment droit depuis le dernier niveau dessiné, comme Photoshop
-            const auto [k, y] = levelAt(pos);
-            if ((e->modifiers() & Qt::ShiftModifier) && lastDrawn_ >= 0)
-                drawSegment(lastDrawn_, lastValue_, k, y);
-            else
-                drawSegment(k, y, k, y);
-            return;
-        }
-        selected_ = -1;
-        for (int i = 0; i < static_cast<int>(points_.size()); ++i)
-            if (QLineF(pos, toWidget(points_[i].first, points_[i].second)).length() < 6) selected_ = i;
-        if (selected_ < 0) {
-            // Nouveau point sur la courbe, à l'abscisse du clic
-            const float in = std::clamp(static_cast<float>((pos.x() - box().left()) / box().width()), 0.0f, 1.0f);
-            const std::array<float, 256> s = img::curveSamples(points_);
-            points_.push_back({in, s[std::clamp(static_cast<int>(std::lround(in * 255)), 0, 255)]});
-            std::sort(points_.begin(), points_.end());
-            for (int i = 0; i < static_cast<int>(points_.size()); ++i)
-                if (points_[i].first == in) selected_ = i;
-            changed_();
-        }
-        if (selectionChanged) selectionChanged();
-        update();
-    }
-    void mouseMoveEvent(QMouseEvent* e) override
-    {
-        if (pencil_) {
-            if (!(e->buttons() & Qt::LeftButton) || lastDrawn_ < 0) return;
-            const auto [k, y] = levelAt(e->position());
-            drawSegment(lastDrawn_, lastValue_, k, y);
-            return;
-        }
-        if (selected_ < 0 || !(e->buttons() & Qt::LeftButton)) return;
-        const QPointF pos = e->position();
-        const bool end = selected_ == 0 || selected_ == static_cast<int>(points_.size()) - 1;
-        // Tiré loin du cadre, un point intérieur s'en va
-        if (!end && !box().adjusted(-20, -20, 20, 20).contains(pos)) {
-            points_.erase(points_.begin() + selected_);
-            selected_ = -1;
-            if (selectionChanged) selectionChanged();
-            update();
-            changed_();
-            return;
-        }
-        // Entre ses voisins, au niveau entier
-        const float lo = selected_ > 0 ? points_[selected_ - 1].first + 1 / 255.0f : 0.0f;
-        const float hi = selected_ + 1 < static_cast<int>(points_.size()) ? points_[selected_ + 1].first - 1 / 255.0f : 1.0f;
-        const auto level = [](double v) { return static_cast<float>(std::round(std::clamp(v, 0.0, 1.0) * 255) / 255); };
-        const float in = std::clamp(level((pos.x() - box().left()) / box().width()), lo, hi);
-        const float out = level((box().bottom() - pos.y()) / box().height());
-        points_[selected_] = {in, out};
-        if (selectionChanged) selectionChanged();
-        update();
-        changed_();
-    }
-    void keyPressEvent(QKeyEvent* e) override
-    {
-        const bool end = selected_ == 0 || selected_ == static_cast<int>(points_.size()) - 1;
-        if ((e->key() == Qt::Key_Delete || e->key() == Qt::Key_Backspace) && selected_ >= 0 && !end) {
-            points_.erase(points_.begin() + selected_);
-            selected_ = -1;
-            if (selectionChanged) selectionChanged();
-            update();
-            changed_();
-            return;
-        }
-        QWidget::keyPressEvent(e);
-    }
-
-private:
-    static img::CurvePoints identityMap()
-    {
-        img::CurvePoints m(256);
-        for (int k = 0; k < 256; ++k) m[static_cast<size_t>(k)] = {k / 255.0f, k / 255.0f};
-        return m;
-    }
-    std::pair<int, float> levelAt(QPointF pos) const
-    {
-        const int k = std::clamp(static_cast<int>(std::lround((pos.x() - box().left()) / box().width() * 255)), 0, 255);
-        const float y = std::clamp(static_cast<float>((box().bottom() - pos.y()) / box().height()), 0.0f, 1.0f);
-        return {k, y};
-    }
-    // Les niveaux de k0 à k1 sur le segment (k0, y0)–(k1, y1)
-    void drawSegment(int k0, float y0, int k1, float y1)
-    {
-        if (points_.size() != 256) points_ = identityMap();
-        const int lo = std::min(k0, k1), hi = std::max(k0, k1);
-        for (int k = lo; k <= hi; ++k) {
-            const float t = hi > lo ? static_cast<float>(k - k0) / static_cast<float>(k1 - k0) : 1.0f;
-            points_[static_cast<size_t>(k)].second = std::round((y0 + (y1 - y0) * t) * 255) / 255;
-        }
-        lastDrawn_ = k1;
-        lastValue_ = y1;
-        update();
-        changed_();
-    }
-    std::function<void()> changed_;
-    img::CurvePoints points_{{0, 0}, {1, 1}};
-    std::array<int, 256> hist_{};
-    QColor color_{220, 220, 220};
-    int selected_ = -1;
-    bool pencil_ = false;
-    int lastDrawn_ = -1;
-    float lastValue_ = 0;
-};
-
 class HistogramView : public QWidget {
 public:
     explicit HistogramView(std::array<int, 256> hist) : hist_(hist) { setFixedSize(258, 102); }
@@ -819,7 +628,7 @@ bool runBrightnessContrast(QWidget* parent, Session* session)
     const AdjustDialog::Owner owner(dlg);
     const Adjustment init = dlg.start(Adjustment::Kind::BrightnessContrast);
     auto* legacy = new QCheckBox(QObject::tr("Utiliser l'ancienne version"));
-    legacy->setChecked(dlg.editingLayer() ? init.legacy : remembered(QStringLiteral("brightnessLegacy"), false).toBool());
+    legacy->setChecked(dlg.fromState() ? init.legacy : remembered(QStringLiteral("brightnessLegacy"), false).toBool());
     QDoubleSpinBox* brightness = dlg.addSlider(QObject::tr("Luminosité :"), -150, 150, init.brightness);
     QDoubleSpinBox* contrast = dlg.addSlider(QObject::tr("Contraste :"), -100, 100, init.contrast);
     dlg.addRow(legacy);
@@ -841,7 +650,7 @@ bool runBrightnessContrast(QWidget* parent, Session* session)
                           .contrast = static_cast<float>(contrast->value()), .legacy = legacy->isChecked()};
     });
     const bool ok = dlg.run(QObject::tr("Luminosité/Contraste"));
-    if (ok && !dlg.editingLayer()) remember(QStringLiteral("brightnessLegacy"), legacy->isChecked());
+    if (ok && !dlg.fromState()) remember(QStringLiteral("brightnessLegacy"), legacy->isChecked());
     return ok;
 }
 
@@ -852,13 +661,13 @@ bool runPosterize(QWidget* parent, Session* session)
     auto* levels = new QDoubleSpinBox;
     levels->setDecimals(0);
     levels->setRange(2, 255);
-    levels->setValue(dlg.editingLayer() ? dlg.start(Adjustment::Kind::Posterize).levels : remembered(QStringLiteral("posterize"), 4).toInt());
+    levels->setValue(dlg.fromState() ? dlg.start(Adjustment::Kind::Posterize).levels : remembered(QStringLiteral("posterize"), 4).toInt());
     levels->setAccessibleName(QObject::tr("Niveaux :"));
     dlg.addRow(QObject::tr("Niveaux :"), levels);
     QObject::connect(levels, &QDoubleSpinBox::valueChanged, &dlg, &AdjustDialog::changed);
     dlg.setAdjustment([=] { return Adjustment{.kind = Adjustment::Kind::Posterize, .levels = static_cast<int>(levels->value())}; });
     const bool ok = dlg.run(QObject::tr("Isohélie"));
-    if (ok && !dlg.editingLayer()) remember(QStringLiteral("posterize"), static_cast<int>(levels->value()));
+    if (ok && !dlg.fromState()) remember(QStringLiteral("posterize"), static_cast<int>(levels->value()));
     return ok;
 }
 
@@ -869,13 +678,13 @@ bool runThreshold(QWidget* parent, Session* session)
     auto* histogram = new HistogramView(dlg.editingLayer() ? belowLuminosity(session, dlg.editedLayer()) : luminosityHistogram(session));
     dlg.addRow(histogram);
     QDoubleSpinBox* level = dlg.addSlider(QObject::tr("Seuil :"), 1, 255,
-                                          dlg.editingLayer() ? dlg.start(Adjustment::Kind::Threshold).threshold
+                                          dlg.fromState() ? dlg.start(Adjustment::Kind::Threshold).threshold
                                                              : remembered(QStringLiteral("threshold"), 128).toInt());
     histogram->setMarker(static_cast<int>(level->value()));
     QObject::connect(level, &QDoubleSpinBox::valueChanged, histogram, [histogram](double v) { histogram->setMarker(static_cast<int>(v)); });
     dlg.setAdjustment([=] { return Adjustment{.kind = Adjustment::Kind::Threshold, .threshold = static_cast<int>(level->value())}; });
     const bool ok = dlg.run(QObject::tr("Seuil"));
-    if (ok && !dlg.editingLayer()) remember(QStringLiteral("threshold"), static_cast<int>(level->value()));
+    if (ok && !dlg.fromState()) remember(QStringLiteral("threshold"), static_cast<int>(level->value()));
     return ok;
 }
 
@@ -1867,7 +1676,7 @@ bool runGradientMap(QWidget* parent, Session* session, const QColor& from, const
     // Le dégradé par défaut va de la couleur de premier plan à celle d'arrière-plan, comme dans Photoshop
     const Adjustment init = dlg.start(Adjustment::Kind::GradientMap);
     auto state = std::make_shared<Adjustment>(init);
-    if (!dlg.editingLayer() || init.gradientStops.empty()) state->gradientStops = {{0, toFloats(from)}, {1, toFloats(to)}};
+    if (!dlg.fromState() || init.gradientStops.empty()) state->gradientStops = {{0, toFloats(from)}, {1, toFloats(to)}};
     auto* used = new QGroupBox(QObject::tr("Dégradé utilisé pour le mappage des niveaux de gris"));
     auto* ul = new QVBoxLayout(used);
     const Shared<GradientStrip*> strip(nullptr);
@@ -2108,24 +1917,70 @@ QStringList knownLuts()
     return remembered(QStringLiteral("luts"), QStringList()).toStringList();
 }
 
+// Nom français d'un look intégré de PhotoCraft (identifiant de img::kBuiltinLooks)
+QString builtinLookName(const char* id)
+{
+    static const std::pair<const char*, const char*> names[] = {
+        {"warm", QT_TRANSLATE_NOOP("AdjustDialog", "Filtre chaud")},
+        {"cool", QT_TRANSLATE_NOOP("AdjustDialog", "Filtre froid")},
+        {"tealOrange", QT_TRANSLATE_NOOP("AdjustDialog", "Bleu canard et orange")},
+        {"bleachBypass", QT_TRANSLATE_NOOP("AdjustDialog", "Sans blanchiment")},
+        {"fadedFilm", QT_TRANSLATE_NOOP("AdjustDialog", "Film délavé")},
+        {"dayForNight", QT_TRANSLATE_NOOP("AdjustDialog", "Nuit américaine")},
+        {"monoContrast", QT_TRANSLATE_NOOP("AdjustDialog", "Noir et blanc contrasté")},
+        {"crossProcess", QT_TRANSLATE_NOOP("AdjustDialog", "Traitement croisé")},
+    };
+    for (const auto& [known, name] : names)
+        if (std::strcmp(known, id) == 0) return QCoreApplication::translate("AdjustDialog", name);
+    return QString::fromUtf8(id);
+}
+
 bool runColorLookup(QWidget* parent, Session* session)
 {
     AdjustDialog& dlg = AdjustDialog::create(parent, session, QObject::tr("Correspondance de couleurs"));
     const AdjustDialog::Owner owner(dlg);
     auto state = std::make_shared<Adjustment>(dlg.start(Adjustment::Kind::ColorLookup));
-    if (!dlg.editingLayer()) state->dither = remembered(QStringLiteral("lookupDither"), true).toBool();
+    if (!dlg.fromState()) state->dither = remembered(QStringLiteral("lookupDither"), true).toBool();
+    // La liste de PhotoCraft : Charger 3D LUT…, Aucun, les looks intégrés, les fichiers du dossier des tables 3D
+    // (Préférences › Gestion des fichiers), puis ceux déjà chargés, et la table du calque si elle n'y est pas
     auto* files = new QComboBox;
     files->setObjectName(QStringLiteral("luts"));
     files->setMinimumWidth(240);
-    const auto fill = [files] {
+    const QString folder = Preferences::load().lutFolder;
+    const auto refresh = [files, state, folder] {
         const QSignalBlocker block(files);
         files->clear();
         files->addItem(QObject::tr("Charger 3D LUT…"));
         files->insertSeparator(1);
-        for (const QString& path : knownLuts()) files->addItem(QFileInfo(path).fileName(), path);
-        files->setCurrentIndex(-1);
+        files->addItem(QObject::tr("Aucun"), QStringList{QStringLiteral("none"), QString()});
+        for (const img::BuiltinLook& look : img::kBuiltinLooks)
+            files->addItem(builtinLookName(look.id), QStringList{QStringLiteral("look"), QString::fromUtf8(look.id)});
+        QStringList listed;
+        if (!folder.isEmpty())
+            for (const auto& [name, path] : img::listLutFolder(folder.toStdString())) {
+                files->addItem(QString::fromStdString(name), QStringList{QStringLiteral("file"), QString::fromStdString(path)});
+                listed << QFileInfo(QString::fromStdString(path)).absoluteFilePath();
+            }
+        for (const QString& path : knownLuts())
+            if (!listed.contains(QFileInfo(path).absoluteFilePath())) files->addItem(QFileInfo(path).fileName(), QStringList{QStringLiteral("file"), path});
+        // Ce que tient le réglage : un look intégré, un fichier de la liste (d'après son nom), sinon sa propre ligne
+        int at = files->findData(QStringList{QStringLiteral("none"), QString()});
+        if (state->lut) {
+            const QString name = QString::fromStdString(state->lutName);
+            const img::BuiltinLook* look = state->lutSource ? nullptr : img::builtinLookByLabel(state->lutName);
+            at = look ? files->findData(QStringList{QStringLiteral("look"), QString::fromUtf8(look->id)}) : -1;
+            for (int i = 0; at < 0 && i < files->count(); ++i) {
+                const QStringList data = files->itemData(i).toStringList();
+                if (data.value(0) == QStringLiteral("file") && QFileInfo(data.value(1)).fileName() == name) at = i;
+            }
+            if (at < 0) {
+                files->addItem(QObject::tr("%1 (%2³)").arg(name).arg(state->lutSize), QStringList{QStringLiteral("held"), name});
+                at = files->count() - 1;
+            }
+        }
+        files->setCurrentIndex(at);
     };
-    fill();
+    refresh();
     // La boîte ne montre que la table 3D (PhotoCraft) ; les trois lignes sont celles du calque de réglage
     auto* group = new QGroupBox;
     auto* g = new QGridLayout(group);
@@ -2133,7 +1988,7 @@ bool runColorLookup(QWidget* parent, Session* session)
         auto* file = new QRadioButton(QObject::tr("Fichier 3DLUT"));
         file->setChecked(true);
         g->addWidget(file, 0, 0);
-        // Les listes d'Adobe (abstraits, liens de périphérique) ne sont pas fournies
+        // Les profils abstraits et liens de périphérique ne s'appliquent pas encore (PhotoCraft non plus)
         for (const QString& other : {QObject::tr("Abstrait"), QObject::tr("Lien de périphérique")}) {
             auto* r = new QRadioButton(other);
             r->setEnabled(false);
@@ -2154,52 +2009,50 @@ bool runColorLookup(QWidget* parent, Session* session)
         state->dither = on;
         dlg.changed();
     });
-    const auto load = [=, &dlg](const QString& path) {
+    // Un fichier .cube, .3dl ou .look : lu d'après son extension (sinon son contenu) et gardé tel quel dans le réglage
+    const auto load = [=, &dlg](const QString& path, bool keep) {
         QFile f(path);
         std::string why;
-        std::optional<img::Lut3d> lut;
-        if (f.open(QIODevice::ReadOnly)) lut = img::parseCube(f.readAll().toStdString(), &why);
-        else why = QObject::tr("fichier illisible").toStdString();
-        if (!lut) {
+        bool ok = false;
+        if (f.open(QIODevice::ReadOnly)) {
+            const QByteArray bytes = f.readAll();
+            ok = img::loadColorLookup(*state, path.toStdString(), bytes.toStdString(), &why);
+        } else {
+            why = QObject::tr("fichier illisible").toStdString();
+        }
+        if (!ok) {
             QMessageBox::warning(&dlg, QObject::tr("Correspondance de couleurs"),
                                  QObject::tr("Impossible de charger « %1 » : %2.").arg(QFileInfo(path).fileName(), QString::fromStdString(why)));
-            fill();
+            refresh();
             return;
         }
-        state->lut = std::make_shared<const std::vector<float>>(std::move(lut->data));
-        state->lutSize = lut->size;
-        state->lutName = QFileInfo(path).fileName().toStdString();
-        QStringList list = knownLuts();
-        list.removeAll(path);
-        list.prepend(path);
-        while (list.size() > 20) list.removeLast();
-        remember(QStringLiteral("luts"), list);
-        fill();
-        files->setCurrentIndex(files->findData(path));
+        if (keep) {
+            QStringList list = knownLuts();
+            list.removeAll(path);
+            list.prepend(path);
+            while (list.size() > 20) list.removeLast();
+            remember(QStringLiteral("luts"), list);
+        }
+        refresh();
         dlg.changed();
     };
-    // Le calque de réglage montre le nom de sa table, même si le fichier n'est plus dans la liste
-    if (state->lut && !state->lutName.empty()) {
-        const QString name = QString::fromStdString(state->lutName);
-        int at = files->findText(name);
-        if (at < 0) {
-            files->addItem(name);
-            at = files->count() - 1;
-        }
-        const QSignalBlocker block(files);
-        files->setCurrentIndex(at);
-    }
     QObject::connect(files, &QComboBox::activated, &dlg, [=, &dlg](int i) {
+        const QStringList data = files->itemData(i).toStringList();
         if (i == 0) {
-            const QString path = QFileDialog::getOpenFileName(&dlg, QObject::tr("Charger 3D LUT"), QString(), QObject::tr("Tables 3D (*.cube *.CUBE)"));
-            if (path.isEmpty()) fill();
-            else load(path);
-            return;
+            const QString path = QFileDialog::getOpenFileName(&dlg, QObject::tr("Charger 3D LUT"), folder,
+                                                              QObject::tr("Tables 3D (*.cube *.3dl *.look *.CUBE *.3DL *.LOOK)"));
+            if (path.isEmpty()) refresh();
+            else load(path, true);
+        } else if (data.value(0) == QStringLiteral("file")) {
+            load(data.value(1), false);
+        } else if (data.value(0) == QStringLiteral("none") || data.value(0) == QStringLiteral("look")) {
+            img::setColorLookupLook(*state, data.value(1).toStdString());
+            refresh();
+            dlg.changed();
         }
-        load(files->itemData(i).toString());
     });
     dlg.setAdjustment([state] { return *state; });
-    const bool direct = !dlg.editingLayer();
+    const bool direct = !dlg.fromState();
     const bool ok = dlg.run(QObject::tr("Correspondance de couleurs"));
     if (ok && direct) remember(QStringLiteral("lookupDither"), state->dither); // la table, elle, n'est pas reprise
     return ok;
@@ -2923,6 +2776,36 @@ bool runPatternFill(QWidget* parent, Session* session, int index, const QString&
         update();
     });
     QObject::connect(scale, &QSpinBox::valueChanged, &dlg, update);
+    // Motif lié au calque : un glisser sur l'image le déplace (PhotoCraft #12834). La phase est celle du début plus le
+    // trajet du pointeur ; une phase changée entre-temps (Aligner sur l'origine) repart d'elle
+    struct PhaseDrag {
+        QPointF base, from, shown, last;
+    };
+    auto held = std::make_shared<PhaseDrag>();
+    constexpr double kMaxPhase = 1.0e7;
+    const auto phase = [=] { return QPointF(state->patternX, state->patternY); };
+    imagepick::attachDrag(&dlg, {[=] {
+                                     if (!state->align || !std::isfinite(state->patternX) || !std::isfinite(state->patternY)) return false;
+                                     if (std::abs(state->patternX) > kMaxPhase || std::abs(state->patternY) > kMaxPhase) return false;
+                                     if (index >= session->doc().layerCount()) return false;
+                                     const uint8_t locks = session->doc().layer(index).allLocks();
+                                     return !(locks & (img::LockPixels | img::LockAll));
+                                 },
+                                 [=](QPointF at) { *held = {phase(), at, phase(), at}; },
+                                 [=](QPointF at) {
+                                     const QPointF current = phase();
+                                     if (current != held->shown) {
+                                         held->base = current;
+                                         held->from = held->last;
+                                     }
+                                     const QPointF p = held->base + (at - held->from);
+                                     state->patternX = static_cast<float>(std::clamp(p.x(), -kMaxPhase, kMaxPhase));
+                                     state->patternY = static_cast<float>(std::clamp(p.y(), -kMaxPhase, kMaxPhase));
+                                     held->shown = phase();
+                                     held->last = at;
+                                     if (held->shown != current) update();
+                                 },
+                                 nullptr});
     update();
     if (dlg.exec() != QDialog::Accepted) {
         session->setLayerFill(index, before);

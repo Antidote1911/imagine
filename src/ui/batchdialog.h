@@ -6,7 +6,9 @@
 
 #include <QDialog>
 #include <QString>
+#include <QStringList>
 
+#include <optional>
 #include <vector>
 
 class QCheckBox;
@@ -16,7 +18,9 @@ class QSpinBox;
 
 struct BatchSettings {
     int set = 0, action = 0;
-    enum class Source { Folder, Import, OpenFiles, Bridge } source = Source::Folder;
+    // Files : les fichiers (ou dossiers) déposés sur un droplet
+    enum class Source { Folder, Import, OpenFiles, Bridge, Files } source = Source::Folder;
+    QStringList files;
     QString inputDir;
     bool overrideOpen = false, subfolders = false, suppressOpenDialogs = false, suppressProfileWarnings = false;
     enum class Destination { None, SaveAndClose, Folder } destination = Destination::None;
@@ -27,14 +31,26 @@ struct BatchSettings {
     img::BatchCompat compat;
     bool logErrors = false; // sinon : arrêter pour les erreurs
     QString logFile;
+    // Fichier › Automatisation › Créer un droplet… : où l'enregistrer, et l'action qu'il garde (lue à la place de set et
+    // action du panneau)
+    QString dropletPath;
+    std::optional<img::Action> droplet;
 };
+
+// Le fichier d'un droplet (JSON : l'action et les réglages du traitement) et son lanceur à côté (.desktop sous Linux,
+// .command sous macOS, .cmd sous Windows), qui lance « imagine --droplet fichier » sur les fichiers déposés.
+// Rend faux avec la raison ; launcher reçoit le chemin du lanceur écrit.
+bool writeDroplet(const BatchSettings& settings, const img::Action& action, const QString& program, QString& launcher, QString& error);
+std::optional<BatchSettings> readDroplet(const QString& path, QString& error);
 
 class BatchDialog : public QDialog {
     Q_OBJECT
 public:
-    // sets : les ensembles du panneau Actions ; hasOpenFiles : des documents sont ouverts
-    BatchDialog(QWidget* parent, const std::vector<img::ActionSet>& sets, bool hasOpenFiles);
+    // sets : les ensembles du panneau Actions ; hasOpenFiles : des documents sont ouverts ; droplet : la boîte « Créer un
+    // droplet » (Enregistrer le droplet dans, pas de source : les fichiers déposés)
+    BatchDialog(QWidget* parent, const std::vector<img::ActionSet>& sets, bool hasOpenFiles, bool droplet = false);
     BatchSettings settings() const;
+    void setDropletPath(const QString& path); // tests : sans la boîte de fichier
 
     // Les libellés des listes de la dénomination, dans l'ordre de BatchName (sans Text)
     static QStringList namingLabels();
@@ -52,5 +68,7 @@ private:
     QWidget *chooseInput_ = nullptr, *chooseOutput_ = nullptr, *chooseLog_ = nullptr, *naming_ = nullptr;
     std::vector<QComboBox*> parts_;
     QSpinBox* serial_ = nullptr;
-    QString inputDir_, outputDir_, logFile_;
+    QString inputDir_, outputDir_, logFile_, dropletPath_;
+    bool droplet_ = false;
+    QLabel* dropletLabel_ = nullptr;
 };

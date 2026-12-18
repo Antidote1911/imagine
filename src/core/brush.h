@@ -196,6 +196,9 @@ public:
     const BrushSettings& settings() const { return s_; }
     // Symétrie : chaque tampon est aussi posé à travers ces copies, dans la même couverture (un seul trait)
     void setMirrors(std::vector<Mirror> mirrors) { mirrors_ = std::move(mirrors); }
+    // Symétrie d'après un tracé : la copie de chaque tampon par la réflexion que donne sa position (Symmetry::localMirror) ;
+    // un tampon sur le tracé lui-même n'est pas posé deux fois (PhotoCraft has_distinct_mirror)
+    void setLocalMirror(std::function<std::optional<Mirror>(double x, double y)> mirror) { localMirror_ = std::move(mirror); }
     // « Verrouiller les pixels transparents » : le trait change les couleurs, jamais l'alpha. Une gomme
     // peint alors la couleur donnée au constructeur, comme dans Photoshop.
     void setPreserveTransparency(bool on) { preserve_ = on; }
@@ -269,6 +272,7 @@ private:
     bool hasDirection_ = false;
     std::optional<Rgba8> strokeColor_; // Dynamique de la couleur appliquée une fois par trait
     std::vector<Mirror> mirrors_;
+    std::function<std::optional<Mirror>(double, double)> localMirror_;
     std::shared_ptr<const DocumentColor> exact_; // document 16 ou 32 bits, CMJN, Lab ou gris : le trait se calcule dans ses valeurs
     std::unordered_map<uint64_t, std::shared_ptr<const NativePixels>> exactBase_; // valeurs du calque au début du trait
     PaintColor paint_;                                                             // dernière couleur convertie

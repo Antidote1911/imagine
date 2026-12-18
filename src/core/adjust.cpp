@@ -12,6 +12,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <cmath>
+#include <format>
 #include <limits>
 #include <tuple>
 #include <type_traits>
@@ -1411,7 +1412,7 @@ void boxLine(float* line, int count, int stride, int n, int r, std::vector<float
 }
 
 // Flou gaussien approché (trois passes de boîte) d'un tampon w × h à n couches entrelacées
-void gaussBlur(std::vector<float>& buf, int w, int h, int n, float sigma)
+void gaussBlurImpl(std::vector<float>& buf, int w, int h, int n, float sigma)
 {
     if (sigma < 0.3f || w <= 0 || h <= 0) return;
     const std::array<int, 3> radii = boxRadii(sigma);
@@ -1431,7 +1432,7 @@ std::vector<float> neighbourhood(const std::vector<float>& lum, int w, int h, fl
     constexpr float kSpatial = 1.1424f, kGuide = 1.3559f, kRange = 1.0152f;
     constexpr int kLevels = 17;
     std::vector<float> guide = lum;
-    gaussBlur(guide, w, h, 1, kGuide);
+    gaussBlurImpl(guide, w, h, 1, kGuide);
     const float sigma = kSpatial * radius;
     if (sigma < 0.3f) return guide;
     const int d = std::max(static_cast<int>(std::floor(sigma / 4)), 1);
@@ -1450,7 +1451,7 @@ std::vector<float> neighbourhood(const std::vector<float>& lum, int w, int h, fl
                 buf[c] += wgt * l;
                 buf[c + 1] += wgt;
             }
-        gaussBlur(buf, rw, rh, 2, sigma / d);
+        gaussBlurImpl(buf, rw, rh, 2, sigma / d);
         for (size_t i = 0; i < cells; ++i) avg[k * cells + i] = buf[2 * i + 1] > 1e-6f ? buf[2 * i] / buf[2 * i + 1] : g;
     });
     std::vector<float> out(lum.size());
@@ -1574,6 +1575,8 @@ void clipLevels(std::vector<float>& y2, const std::vector<std::array<float, 4>>&
 
 } // namespace
 
+void gaussBlur(std::vector<float>& buf, int w, int h, int n, float sigma) { gaussBlurImpl(buf, w, h, n, sigma); }
+
 void shadowsHighlightsPixels(std::vector<std::array<float, 4>>& px, int w, int h, const ShadowsHighlights& p)
 {
     if (px.empty() || px.size() != static_cast<size_t>(w) * h) return;
@@ -1659,50 +1662,58 @@ Rect shadowsHighlights(Plane& layer, const Rect& docBounds, const ShadowsHighlig
 
 std::optional<Lut3d> parseCube(const std::string& text, std::string* error)
 {
-    const auto fail = [error](std::string why) -> std::optional<Lut3d> {
-        if (error) *error = std::move(why);
+    auto lut = parseCubeLut(decodeLutText(text), error);
+    if (!lut) return std::nullopt;
+    if (!lut->domainIsDefault()) {
+        if (error) *error = translate("core", "domaine autre que 0..1");
         return std::nullopt;
-    };
-    Lut3d lut;
-    std::vector<float> rows;
-    size_t pos = 0;
-    // Saute un éventuel BOM UTF-8
-    if (text.size() >= 3 && static_cast<unsigned char>(text[0]) == 0xEF && static_cast<unsigned char>(text[1]) == 0xBB) pos = 3;
-    bool oneD = false;
-    while (pos < text.size()) {
-        size_t end = text.find_first_of("\r\n", pos);
-        if (end == std::string::npos) end = text.size();
-        std::string line = text.substr(pos, end - pos);
-        pos = end + 1;
-        if (const size_t hash = line.find('#'); hash != std::string::npos) line.resize(hash);
-        const size_t first = line.find_first_not_of(" \t");
-        if (first == std::string::npos) continue;
-        line = line.substr(first);
-        if (line.rfind("LUT_3D_SIZE", 0) == 0) {
-            lut.size = std::atoi(line.c_str() + 11);
-            continue;
-        }
-        if (line.rfind("LUT_1D_SIZE", 0) == 0) {
-            oneD = true;
-            continue;
-        }
-        if (line.rfind("DOMAIN_MIN", 0) == 0 || line.rfind("DOMAIN_MAX", 0) == 0) {
-            float a = 0, b = 0, c = 0;
-            const bool min = line[7] == 'M' && line[8] == 'I';
-            if (std::sscanf(line.c_str() + 10, "%f %f %f", &a, &b, &c) == 3 && (min ? (a != 0 || b != 0 || c != 0) : (a != 1 || b != 1 || c != 1)))
-                return fail(img::translate("core", "domaine autre que 0..1"));
-            continue;
-        }
-        if (std::isalpha(static_cast<unsigned char>(line[0]))) continue; // TITLE et autres mots-clés
-        float r, g, b;
-        if (std::sscanf(line.c_str(), "%f %f %f", &r, &g, &b) != 3) return fail(img::translate("core", "ligne illisible"));
-        rows.insert(rows.end(), {r, g, b});
     }
-    if (lut.size < 2) return fail(oneD ? img::translate("core", "table 1D : seules les tables 3D sont prises") : img::translate("core", "pas de LUT_3D_SIZE"));
-    if (lut.size > 256) return fail(img::translate("core", "table trop grande"));
-    if (rows.size() != static_cast<size_t>(lut.size) * lut.size * lut.size * 3) return fail(img::translate("core", "nombre de lignes différent de LUT_3D_SIZE³"));
-    lut.data = std::move(rows);
-    return lut;
+    return Lut3d{lut->size, std::move(lut->data)};
+}
+
+bool loadColorLookup(Adjustment& a, const std::string& fileName, const std::string& bytes, std::string* error, std::optional<LutFormat> format)
+{
+    const LutFormat f = format.value_or(detectLutFormat(fileName, bytes));
+    auto lut = parseLutAs(f, bytes, error);
+    if (!lut) return false;
+    const std::string base = fileName.substr(fileName.find_last_of("/\\") == std::string::npos ? 0 : fileName.find_last_of("/\\") + 1);
+    if (!lut->domainIsDefault()) {
+        if (error) {
+            const auto three = [](const std::array<float, 3>& v) { return std::format("[{}, {}, {}]", v[0], v[1], v[2]); };
+            *error = arg(arg(arg(translate("core", "« %1 » déclare DOMAIN_MIN %2 / DOMAIN_MAX %3 : la Correspondance de couleurs applique le "
+                                                   "domaine 0..1, le look serait décalé ; un autre domaine n'est pas encore pris en charge"),
+                                 base),
+                             three(lut->domainMin)),
+                         three(lut->domainMax));
+        }
+        return false;
+    }
+    a.lutSize = lut->size;
+    a.lut = std::make_shared<const std::vector<float>>(std::move(lut->data));
+    a.lutName = base;
+    a.lutSource = std::make_shared<const std::vector<uint8_t>>(bytes.begin(), bytes.end());
+    a.lutFormat = f;
+    return true;
+}
+
+bool setColorLookupLook(Adjustment& a, std::string_view id)
+{
+    if (id.empty() || id == "none") {
+        a.lut.reset();
+        a.lutSize = 0;
+        a.lutName.clear();
+        a.lutSource.reset();
+        a.lutFormat = LutFormat::Cube;
+        return true;
+    }
+    auto lut = builtinLook(id);
+    if (!lut) return false;
+    a.lutSize = lut->size;
+    a.lut = std::make_shared<const std::vector<float>>(std::move(lut->data));
+    a.lutName = lut->title;
+    a.lutSource.reset();
+    a.lutFormat = LutFormat::Cube;
+    return true;
 }
 
 void lut3dSample(const std::vector<float>& lut, int n, const float c[3], bool tetrahedral, float out[3])
@@ -1852,17 +1863,32 @@ void hdrToningPixels(std::vector<std::array<float, 4>>& px, int w, int h, const 
         hdrGlobalTone(px, p);
         return;
     }
+    hdrLocalAdaptation(px, w, h, p, false);
+}
+
+void hdrLocalAdaptation(std::vector<std::array<float, 4>>& px, int w, int h, const HdrToning& p, bool meanAnchor)
+{
+    if (px.empty() || px.size() != static_cast<size_t>(w) * h) return;
     constexpr float kEps = 1e-4f;
     std::vector<float> logl(px.size());
     for (size_t i = 0; i < px.size(); ++i) logl[i] = std::log(std::max(luma601(px[i].data()), 0.0f) + kEps);
     std::vector<float> base = logl;
     gaussBlur(base, w, h, 1, std::max(p.radius, 1.0f) / 2);
-    // La base visible la plus claire devient le blanc ; la force compresse l'étendue de la base
+    // La base visible la plus claire devient le blanc ; la force compresse l'étendue de la base. Fusion HDR Pro : la base
+    // est ramenée vers sa moyenne, qui ne bouge pas (PhotoCraft hdr_toning_mean_anchored)
     float anchor = -std::numeric_limits<float>::infinity();
-    for (size_t i = 0; i < px.size(); ++i)
-        if (px[i][3] > 0) anchor = std::max(anchor, base[i]);
+    if (meanAnchor) {
+        double sum = 0;
+        size_t n = 0;
+        for (size_t i = 0; i < px.size(); ++i)
+            if (px[i][3] > 0) sum += base[i], ++n;
+        anchor = static_cast<float>(sum / static_cast<double>(std::max<size_t>(n, 1)));
+    } else {
+        for (size_t i = 0; i < px.size(); ++i)
+            if (px[i][3] > 0) anchor = std::max(anchor, base[i]);
+    }
     if (!std::isfinite(anchor)) return;
-    const float compress = 1 / (1 + 3 * std::max(p.strength, 0.0f));
+    const float compress = meanAnchor ? 1 / (1 + std::max(p.strength, 0.0f)) : 1 / (1 + 3 * std::max(p.strength, 0.0f));
     const double hiC = p.highlight < 0 ? p.highlight / 300.0 : p.highlight / 200.0;
     const double hiKnee = hiC < 0 ? std::sqrt(-1 / (3 * hiC)) : std::numeric_limits<double>::infinity();
     const float detail = 1 + p.detail / 100, exposure = std::pow(2.0f, p.exposure), gamma = std::clamp(p.gamma, 0.01f, 9.99f);
@@ -1874,7 +1900,8 @@ void hdrToningPixels(std::vector<std::array<float, 4>>& px, int w, int h, const 
             auto& q = px[i];
             if (q[3] <= 0) continue;
             const float l0 = std::max(luma601(q.data()), 0.0f) + kEps;
-            const float newLog = ((base[i] - anchor) + (logl[i] - base[i]) * detail) * compress;
+            const float newLog = meanAnchor ? anchor + (base[i] - anchor) * compress + (logl[i] - base[i]) * detail
+                                            : ((base[i] - anchor) + (logl[i] - base[i]) * detail) * compress;
             float l1 = std::pow(std::max(std::exp(newLog) * exposure, 0.0f), 1 / gamma);
             // Tons clairs : l + c·l³ sur la luminance (PhotoCraft #14724) ; −100 assombrit les tons clairs sans inverser
             // l'ordre des tons (c = −1/3, valeur tenue au-delà du coude 1/√(−3c)), +100 les éclaircit (c = 0,5). Tons
@@ -2172,6 +2199,13 @@ std::vector<uint8_t> encodeAdjustment(const Adjustment& adj)
     o.w.u32(adj.hueHidden ? 1 : 0);
     if (adj.hueHidden)
         for (float v : *adj.hueHidden) o.w.f(v);
+    // Puis le fichier de la table de Correspondance de couleurs, tel qu'il a été chargé (marque « LUTF »)
+    if (adj.lutSource) {
+        o.w.u32(0x4C555446);
+        o.w.u32(static_cast<uint32_t>(adj.lutFormat));
+        o.w.u32(static_cast<uint32_t>(adj.lutSource->size()));
+        o.w.out.insert(o.w.out.end(), adj.lutSource->begin(), adj.lutSource->end());
+    }
     return std::move(o.w.out);
 }
 
@@ -2209,6 +2243,14 @@ std::optional<Adjustment> decodeAdjustment(const uint8_t* data, size_t size)
                 if (in.r.end - in.r.p >= 16 && in.r.u32() == 1) {
                     const float h = in.r.f(), s = in.r.f(), l = in.r.f();
                     if (in.r.ok) a.hueHidden = std::array<float, 3>{h, s, l};
+                }
+                if (in.r.ok && in.r.end - in.r.p >= 12 && in.r.u32() == 0x4C555446) {
+                    const uint32_t format = in.r.u32(), n = in.r.u32();
+                    if (in.r.ok && format <= static_cast<uint32_t>(LutFormat::Look) && static_cast<size_t>(in.r.end - in.r.p) >= n) {
+                        a.lutFormat = static_cast<LutFormat>(format);
+                        a.lutSource = std::make_shared<const std::vector<uint8_t>>(in.r.p, in.r.p + n);
+                        in.r.p += n;
+                    }
                 }
             }
         }

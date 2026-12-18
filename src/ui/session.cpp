@@ -1,6 +1,8 @@
 #include "toolstate.h"
 #include "session.h"
 
+#include "core/livegradient.h"
+
 #include "colordialogs.h"
 #include "core/colormanage.h"
 #include "core/imagefile.h"
@@ -36,6 +38,7 @@
 
 #include <QSettings>
 #include <QCoreApplication>
+#include <QTime>
 #include <QFile>
 #include <QFileInfo>
 #include <QSaveFile>
@@ -60,6 +63,7 @@ bool positionLockedByUser(const img::Layer& layer)
 Session::Session(img::Document doc, const QString& firstStateLabel, QObject* parent) : QObject(parent), doc_(std::move(doc))
 {
     doc_.refreshGroupLocks();
+    img::History::autoFirstSnapshot = historyOption(HistoryOption::FirstSnapshot);
     history_.reset(doc_, firstStateLabel.toStdString());
     for (const auto& p : doc_.samplers)
         if (samplers_.size() < static_cast<size_t>(kMaxSamplers)) {
@@ -133,7 +137,97 @@ void Session::markSaved(const QString& path)
 {
     path_ = path;
     modified_ = false;
+    if (fresh_) { // ouverture d'un fichier : l'instantané d'ouverture prend son nom
+        history_.setOpenSnapshotName(title().toStdString());
+        fresh_ = false;
+        emit historyChanged();
+    } else if (historyOption(HistoryOption::SnapshotOnSave)) {
+        // Options d'historique › Créer automatiquement un nouvel instantané lors de l'enregistrement : nommé avec l'heure
+        // de l'enregistrement, sauf si le document n'a pas changé depuis celui du dernier enregistrement (PhotoCraft)
+        const uint64_t state = history_.stateId(history_.index());
+        bool same = false;
+        for (int i = 0; i < history_.snapshotCount(); ++i) same |= saveSnapshot_ && history_.snapshotId(i) == *saveSnapshot_ && saveSnapshotStateId_ == state;
+        if (!same) {
+            const int i = history_.newSnapshot(doc_, QTime::currentTime().toString(QStringLiteral("HH:mm:ss")).toStdString());
+            saveSnapshot_ = history_.snapshotId(i);
+            saveSnapshotStateId_ = state;
+            emit historyChanged();
+        }
+    }
     emit titleChanged();
+}
+
+bool Session::historyOption(HistoryOption o)
+{
+    switch (o) {
+    case HistoryOption::FirstSnapshot: return QSettings().value(QStringLiteral("history/autoFirstSnapshot"), true).toBool();
+    case HistoryOption::SnapshotOnSave: return QSettings().value(QStringLiteral("history/snapshotOnSave"), false).toBool();
+    case HistoryOption::NonLinear: return false; // pas encore fait
+    case HistoryOption::NewSnapshotDialog: return QSettings().value(QStringLiteral("history/newSnapshotDialog"), false).toBool();
+    case HistoryOption::VisibilityUndoable: return true; // toujours (la case est grisée)
+    }
+    return false;
+}
+
+void Session::setHistoryOption(HistoryOption o, bool on)
+{
+    switch (o) {
+    case HistoryOption::FirstSnapshot: QSettings().setValue(QStringLiteral("history/autoFirstSnapshot"), on); break;
+    case HistoryOption::SnapshotOnSave: QSettings().setValue(QStringLiteral("history/snapshotOnSave"), on); break;
+    case HistoryOption::NewSnapshotDialog: QSettings().setValue(QStringLiteral("history/newSnapshotDialog"), on); break;
+    default: break;
+    }
+}
+
+QString Session::nextSnapshotName() const
+{
+    return tr("Instantané %1").arg(history_.nextSnapshotNumber());
+}
+
+int Session::newSnapshot(const QString& name, img::History::SnapshotFrom from)
+{
+    if (isTransforming()) return -1;
+    const QString n = name.trimmed().isEmpty() ? nextSnapshotName() : name.trimmed();
+    const int i = history_.newSnapshot(doc_, n.toStdString(), from, false, tr("Calques fusionnés").toStdString());
+    if (i >= 0) emit historyChanged();
+    return i;
+}
+
+bool Session::selectSnapshot(int i)
+{
+    if (isTransforming() || i < 0 || i >= history_.snapshotCount()) return false;
+    img::Document doc = doc_;
+    history_.restoreSnapshot(i, doc);
+    replaceColors(std::move(doc), QString::fromStdString(history_.snapshotName(i)));
+    return true;
+}
+
+bool Session::renameSnapshot(int i, const QString& name)
+{
+    if (name.trimmed().isEmpty() || !history_.renameSnapshot(i, name.trimmed().toStdString())) return false;
+    emit historyChanged();
+    return true;
+}
+
+bool Session::deleteSnapshot(int i)
+{
+    if (!history_.deleteSnapshot(i)) return false;
+    emit historyChanged();
+    return true;
+}
+
+bool Session::setHistorySource(int stateIndex)
+{
+    if (!history_.setSourceState(stateIndex)) return false;
+    emit historyChanged();
+    return true;
+}
+
+bool Session::setHistorySourceSnapshot(int i)
+{
+    if (!history_.setSourceSnapshot(i)) return false;
+    emit historyChanged();
+    return true;
 }
 
 void Session::setModified(bool m)
@@ -685,6 +779,32 @@ void Session::clearNotes()
     commit(tr("Supprimer toutes les annotations"));
 }
 
+void Session::importNotes(std::vector<img::Note> notes)
+{
+    if (notes.empty()) return;
+    for (img::Note& n : notes) doc_.notes.push_back(std::move(n));
+    emit notesChanged();
+    commit(tr("Importer des annotations"));
+}
+
+bool Session::insertFrameLayers(const std::vector<img::Document>& frames)
+{
+    if (frames.empty()) return false;
+    const auto host = doc_.color.format.plainRgb8() ? nullptr : std::make_shared<const img::DocumentColor>(doc_.color);
+    std::vector<img::Layer> layers;
+    for (size_t i = 0; i < frames.size(); ++i) {
+        img::Layer l;
+        l.name = tr("Image %1").arg(i + 1).toStdString();
+        l.pixels = img::flattenedFor(frames[i], host);
+        layers.push_back(std::move(l));
+    }
+    if (!doc_.insertLayers(std::move(layers))) return false;
+    emit layersChanged();
+    emit pixelsChanged(docRect());
+    commit(tr("Images vidéo dans des calques"));
+    return true;
+}
+
 void Session::selectNote(int index)
 {
     if (index < -1 || index >= static_cast<int>(doc_.notes.size()) || index == selectedNote_) return;
@@ -724,9 +844,9 @@ bool Session::deleteHistoryFrom(int index)
     return true;
 }
 
-bool Session::purgeHistory()
+bool Session::purgeHistory(bool panel)
 {
-    if (isTransforming() || !history_.purgeAll()) return false;
+    if (isTransforming() || !history_.purgeAll(panel)) return false;
     toggledFrom_ = -1;
     purged_ = true;
     emit historyChanged();
@@ -737,6 +857,7 @@ void Session::commit(const QString& label)
 {
     syncFilterMask();
     toggledFrom_ = -1;
+    fresh_ = false;
     purged_ = false;
     // Couches de couleur ciblées (panneau Couches) : les autres reprennent leurs valeurs d'avant
     // (sur les valeurs exactes, donc après settle, dans un document qui n'est pas en RVB 8 bits)
@@ -2778,6 +2899,55 @@ bool Session::fill(img::Rgba8 color, const img::FillOptions& options, const QStr
     return painted(img::fillColor(*target, doc_.bounds(), targetColor(color), doc_.selection(), o), label);
 }
 
+bool Session::fillHistoryUsable() const
+{
+    const img::History& h = history_;
+    const img::PixelFormat now = doc_.color.format, then = h.sourceFormat();
+    return h.hasSource() && h.sourceWidth() == doc_.width() && h.sourceHeight() == doc_.height() && now.mode == then.mode && now.sample == then.sample;
+}
+
+QString Session::fillHistory(const img::FillOptions& options, const QString& label)
+{
+    img::Plane* target = paintTarget();
+    if (!target || targetLocked()) return tr("La cible ne peut pas être remplie.");
+    const img::History& h = history_;
+    if (!h.hasSource()) return tr("La source de la Forme d'historique a été supprimée : choisissez une nouvelle source dans le panneau Historique.");
+    if (h.sourceWidth() != doc_.width() || h.sourceHeight() != doc_.height())
+        return tr("La taille de la zone de travail (%1 × %2) ne correspond pas à celle de la source de la Forme d'historique (%3 × %4) : "
+                  "choisissez une source de cette taille dans le panneau Historique.")
+            .arg(doc_.width())
+            .arg(doc_.height())
+            .arg(h.sourceWidth())
+            .arg(h.sourceHeight());
+    if (!fillHistoryUsable())
+        return tr("Remplir avec l'historique demande une source dans le mode colorimétrique et la profondeur du document : choisissez-en une "
+                  "dans le panneau Historique.");
+    img::FillOptions o = options;
+    if (grayTarget()) o.preserveTransparency = false;
+    else if (doc_.activeLayer()->transparencyLocked()) o.preserveTransparency = true;
+    // Ce que la cible était dans la source : couche alpha, masque filtrant, masque de fusion ou pixels du calque
+    const img::Plane* from = nullptr;
+    const img::Layer* layer = doc_.activeLayer();
+    const img::Layer* src = layer ? h.sourceLayer(layer->uid) : nullptr;
+    if (const int k = alphaTarget(); k >= 0) {
+        if (const img::AlphaChannel* c = h.sourceChannel(k)) from = &c->plane;
+    } else if (editingFilterMask()) {
+        if (src && src->smart && src->smart->filterMask) from = &*src->smart->filterMask;
+    } else if (editingMask()) {
+        if (src && src->mask) from = &*src->mask;
+    } else if (src && src->hasPixels()) {
+        from = src;
+    } else if (!src) {
+        // Un calque de pixels que la source n'a pas y est transparent ; l'arrière-plan (après Aplatir l'image) y est blanc
+        const img::Rgba8 none = layer->background ? img::Rgba8{255, 255, 255, 255} : img::Rgba8{0, 0, 0, 0};
+        painted(img::fillColor(*target, doc_.bounds(), none, doc_.selection(), o), label);
+        return {};
+    }
+    if (!from) return tr("La cible n'existait pas (pixels, masque ou couche) dans cet état d'historique.");
+    painted(img::fillFromPlane(*target, doc_.bounds(), *from, doc_.selection(), o), label);
+    return {};
+}
+
 bool Session::hasLayerPath() const
 {
     const img::Layer* l = doc_.activeLayer();
@@ -2875,11 +3045,38 @@ void Session::renamePath(int index, const QString& name)
     pathEdited(tr("Renommer le tracé"));
 }
 
+int Session::clippingPath() const
+{
+    for (size_t i = 0; i < doc_.paths.size(); ++i)
+        if (doc_.paths[i].clipping && !doc_.paths[i].work) return static_cast<int>(i);
+    return -1;
+}
+
+bool Session::setClippingPath(int index, double flatness)
+{
+    if (isTransforming()) return false;
+    if (index >= 0 && (index >= static_cast<int>(doc_.paths.size()) || doc_.paths[static_cast<size_t>(index)].work)) return false;
+    flatness = std::clamp(flatness, 0.0, 100.0);
+    const int before = clippingPath();
+    if (index < 0 && before < 0) return false;
+    if (index >= 0 && before == index && doc_.paths[static_cast<size_t>(index)].flatness == flatness) return false;
+    for (img::NamedPath& p : doc_.paths) p.clipping = false, p.flatness = 0;
+    if (index >= 0) {
+        doc_.paths[static_cast<size_t>(index)].clipping = true;
+        doc_.paths[static_cast<size_t>(index)].flatness = flatness;
+    }
+    emit pathsChanged();
+    commit(index >= 0 ? tr("Tracé de détourage") : tr("Effacer le tracé de détourage"));
+    return true;
+}
+
 int Session::duplicatePath(int index)
 {
     if (!pathAt(index)) return -1;
     img::NamedPath copy = index == kLayerPath ? img::NamedPath{layerPathName().toStdString(), *pathAt(index), false} : doc_.paths[static_cast<size_t>(index)];
     copy.work = false;
+    copy.clipping = false; // le tracé de détourage reste unique
+    copy.flatness = 0;
     copy.name += tr(" copie").toStdString();
     auto at = std::find_if(doc_.paths.begin(), doc_.paths.end(), [](const img::NamedPath& q) { return q.work; });
     const auto pos = at - doc_.paths.begin();
@@ -3217,6 +3414,10 @@ bool Session::gradient(QPointF from, QPointF to, const img::GradientOptions& opt
     o.to = targetColor(o.to);
     if (grayTarget()) // masque : les arrêts passent en gris, opaques
         for (auto& [t, c] : o.stops) {
+            if (editingMask() && c[0] == c[1] && c[1] == c[2]) { // un gris (img::maskToolGradient) garde sa valeur exacte
+                c[3] = 1.0f;
+                continue;
+            }
             const img::Rgba8 g = targetGray({static_cast<uint8_t>(std::lround(c[0] * 255)), static_cast<uint8_t>(std::lround(c[1] * 255)),
                                              static_cast<uint8_t>(std::lround(c[2] * 255)), 255});
             c = {g.r / 255.0f, g.g / 255.0f, g.b / 255.0f, 1.0f};
@@ -3224,6 +3425,162 @@ bool Session::gradient(QPointF from, QPointF to, const img::GradientOptions& opt
     if (grayTarget()) o.fill.preserveTransparency = false;
     else if (doc_.activeLayer()->transparencyLocked()) o.fill.preserveTransparency = true;
     return painted(img::fillGradient(*layer, doc_.bounds(), a, b, o, doc_.selection()), tr("Dégradé"));
+}
+
+// ---------------------------------------------------------------- dégradé déposé sur l'image
+
+namespace {
+// Premier nom libre « base n » parmi les calques du document (comme nextLayerName de mainwindow.cpp)
+QString freeLayerName(const img::Document& doc, const QString& base)
+{
+    int n = 1;
+    for (const img::Layer& l : doc.layers()) {
+        const QString name = QString::fromStdString(l.name);
+        bool ok = false;
+        if (name.startsWith(base + QLatin1Char(' ')))
+            if (const int v = name.mid(base.size() + 1).toInt(&ok); ok) n = std::max(n, v + 1);
+    }
+    return QStringLiteral("%1 %2").arg(base).arg(n);
+}
+} // namespace
+
+int Session::gradientDropTarget(QPoint p) const
+{
+    if (!docRect().contains(p)) return -1;
+    const img::Rect at{p.x(), p.y(), 1, 1};
+    // Les masques du calque laissent-ils voir le point ?
+    const auto covers = [&](const img::Layer& l) {
+        if (l.vmask && l.vmask->enabled)
+            if (const std::vector<uint8_t> cov = img::vectorMaskCoverage(*l.vmask, at, doc_.bounds()); cov.empty() || cov[0] == 0) return false;
+        return !(l.mask && l.mask->enabled && l.mask->value(p.x(), p.y()) == 0);
+    };
+    // Ce que le contenu du calque peint au point (alpha), masques compris
+    const auto alpha = [&](int i) {
+        const img::Layer& l = doc_.layer(i);
+        if (!covers(l)) return 0;
+        if (l.fill) {
+            uint8_t px[4] = {};
+            img::renderFillRow(*l.fill, img::fillFrame(l, doc_.bounds()), p.x(), p.y(), 1, px);
+            return static_cast<int>(px[3]);
+        }
+        return l.hasPixels() ? static_cast<int>(l.pixelAt(p.x(), p.y()).a) : 0;
+    };
+    const auto below = [&](int k) { // frère du dessous
+        const int s = doc_.subtreeStart(k) - 1;
+        return s >= 0 && doc_.depth(s) == doc_.depth(k) ? s : -1;
+    };
+    for (int i = doc_.layerCount() - 1; i >= 0; --i) {
+        // Le calque et tous ses groupes : visibles, d'opacité non nulle, leurs masques ouverts au point
+        bool open = true;
+        for (int k = i; k >= 0 && open; k = doc_.parentOf(k)) {
+            const img::Layer& a = doc_.layer(k);
+            open = a.visible && a.opacity > 0 && covers(a);
+        }
+        if (!open) continue;
+        const int board = img::artboardOf(doc_, i);
+        if (board >= 0 && board != i && !doc_.layer(board).artboard->rect.contains(p.x(), p.y())) continue;
+        const img::Layer& l = doc_.layer(i);
+        if (l.artboard) return i;
+        if (l.group) continue;
+        bool hit = false;
+        if (l.isAdjustment()) hit = true; // non mesuré (#17723) : un réglage arrête la recherche
+        else if (l.text) hit = img::contentBounds(l).contains(p.x(), p.y()); // entre les lettres aussi
+        else hit = alpha(i) > 0;
+        if (!hit) continue;
+        // Un calque écrêté ne se voit que sur sa base
+        if (l.clipped) {
+            int base = below(i);
+            while (base >= 0 && doc_.layer(base).clipped) base = below(base);
+            if (base >= 0 && alpha(base) <= 0) continue;
+        }
+        return i;
+    }
+    return -1;
+}
+
+int Session::dropGradient(const img::GradientPreset& preset, QPoint p, std::array<float, 3> foreground, std::array<float, 3> background)
+{
+    // Règles de PhotoCraft (gradient.presets.apply avec un point, 1a67d02b95)
+    if (previewing() || !docRect().contains(p)) return -1;
+    const int i = gradientDropTarget(p);
+    const img::Layer* l = i >= 0 ? &doc_.layer(i) : nullptr;
+    const auto gradientFill = [&](const img::FillContent* keep) {
+        img::FillContent f;
+        f.kind = img::FillContent::Kind::Gradient;
+        if (keep && keep->kind == img::FillContent::Kind::Gradient) {
+            f.angle = keep->angle;
+            f.scale = keep->scale;
+            f.style = keep->style;
+            f.reverse = keep->reverse;
+        }
+        img::setFillGradient(f, preset, foreground, background);
+        f.method = img::GradientMethod::Classic;
+        return f;
+    };
+    if (l && l->fill && l->shape) { // calque de forme : son fond devient le dégradé, avec son angle, son échelle et son style
+        if (l->allLocks() & (img::LockAll | img::LockPixels)) return -1;
+        setLayerFill(i, gradientFill(l->fill.get()));
+        commit(tr("Définir le remplissage du calque de forme"));
+        return i;
+    }
+    if (l && l->fill) { // calque de remplissage : son dégradé change (une couleur unie ou un motif devient un dégradé)
+        if (l->allLocks() & img::LockAll) return -1;
+        img::FillContent f = l->fill->kind == img::FillContent::Kind::Gradient ? *l->fill : gradientFill(nullptr);
+        if (l->fill->kind == img::FillContent::Kind::Gradient) {
+            img::setFillGradient(f, preset, foreground, background);
+            f.method = img::GradientMethod::Classic;
+        }
+        setLayerFill(i, f);
+        commit(tr("Modifier le dégradé prédéfini"));
+        return i;
+    }
+    if (l && l->text) { // calque de texte : une Incrustation en dégradé Lisse (celle qu'il a déjà est remplacée)
+        if (l->allLocks() & img::LockAll) return -1;
+        img::LayerStyle style = l->style ? *l->style : img::LayerStyle{};
+        img::Effect e = img::defaultEffect(img::FxKind::GradientOverlay);
+        e.blend = img::BlendMode::Normal;
+        e.opacity = 1;
+        e.dither = false;
+        e.gradient = gradientFill(nullptr);
+        e.gradient.method = img::GradientMethod::Smooth;
+        e.gradient.smoothness = 1;
+        style.enabled = true;
+        const auto same = std::find_if(style.items.begin(), style.items.end(), [](const img::Effect& x) { return x.kind == img::FxKind::GradientOverlay; });
+        if (same != style.items.end()) *same = e;
+        else style.items.push_back(e);
+        return setLayerStyle(i, style, tr("Incrustation en dégradé")) ? i : -1;
+    }
+    // Calque de pixels : un calque Dégradé juste au-dessus, écrêté sauf sur l'arrière-plan ou un calque entièrement verrouillé ;
+    // non écrêté, il passe au-dessus des calques déjà écrêtés sur lui. Ailleurs (rien, réglage, objet dynamique…) : au-dessus du
+    // calque actif, comme un clic sur le panneau.
+    std::optional<bool> clip;
+    if (l && l->hasPixels() && !l->smart) {
+        clip = !l->background && !(l->allLocks() & img::LockAll);
+        int anchor = i;
+        const auto above = [&](int k) { // frère du dessus
+            for (int j = k + 1; j < doc_.layerCount() && doc_.depth(j) >= doc_.depth(k); ++j)
+                if (doc_.depth(j) == doc_.depth(k)) return j;
+            return -1;
+        };
+        if (!*clip)
+            for (int k = above(anchor); k >= 0 && doc_.layer(k).clipped; k = above(k)) anchor = k;
+        doc_.setActive(anchor);
+    }
+    // La sélection reste et le calque garde un masque blanc (PhotoCraft, layer_place::insert_new)
+    const img::Mask selection = doc_.selection(), last = lastSelection_;
+    const int at = newFillLayer(gradientFill(nullptr), freeLayerName(doc_, tr("Dégradé")), tr("Dégradé"), img::BlendMode::Normal, 100, false);
+    if (at < 0) return -1;
+    if (!selection.empty()) {
+        doc_.layer(at).mask = img::LayerMask(255);
+        doc_.setSelection(selection);
+        lastSelection_ = last;
+        emit selectionChanged();
+    }
+    if (clip) doc_.layer(at).clipped = *clip;
+    emit layersChanged();
+    emit pixelsChanged(docRect());
+    commit(tr("Nouveau calque %1").arg(tr("Dégradé")));
+    return at;
 }
 
 // ---------------------------------------------------------------- géométrie
@@ -3580,27 +3937,76 @@ bool Session::removeStrokes(const std::vector<img::RemoveArea>& strokes, const R
     return painted(changed, toolName(Tool::Remove));
 }
 
-bool Session::contentAwareMove(QPoint offset, const PatchSettings& settings)
+img::ContentMove Session::contentMoveOf(QPoint offset, const PatchSettings& settings, const ContentMoveTransform& t)
+{
+    img::ContentMove move{offset.x(), offset.y(), settings.extend, settings.structure, settings.color};
+    move.scaleX = t.scaleX, move.scaleY = t.scaleY, move.rotate = t.rotate;
+    return move;
+}
+
+QString Session::contentMoveRefusal(img::ContentMoveCheck check)
+{
+    switch (check) {
+    case img::ContentMoveCheck::Ok: return {};
+    case img::ContentMoveCheck::Empty: return tr("La sélection est vide.");
+    case img::ContentMoveCheck::TooLarge: return tr("La sélection est trop grande pour être déplacée.");
+    case img::ContentMoveCheck::TransformTooLarge: return tr("La sélection transformée est trop grande pour être déplacée.");
+    case img::ContentMoveCheck::BadScale: return tr("L'échelle doit être comprise entre 1 et 10 000 %.");
+    case img::ContentMoveCheck::BadRotate: return tr("La rotation doit être comprise entre −36 000 et 36 000 degrés.");
+    case img::ContentMoveCheck::NoMove: return tr("Faites glisser la sélection là où le contenu doit aller.");
+    case img::ContentMoveCheck::OffCanvas: return tr("Aucun pixel sélectionné ne tombe sur l'image.");
+    }
+    return {};
+}
+
+bool Session::contentAwareMove(QPoint offset, const PatchSettings& settings, const ContentMoveTransform& transform, QString* why)
 {
     img::Layer* layer = doc_.activeLayer();
-    if (!layer || !doc_.hasSelection() || targetLocked() || offset.isNull()) return false;
+    if (!layer || !doc_.hasSelection() || targetLocked()) return false;
     const bool keepAlpha = !grayTarget() && layer->transparencyLocked();
     const img::Mask sel = doc_.selection();
-    const img::Rect area = sel.bounds();
-    const img::ContentMove move{offset.x(), offset.y(), settings.extend, settings.structure, settings.color};
+    const img::ContentMove move = contentMoveOf(offset, settings, transform);
+    if (const img::ContentMoveCheck c = img::checkContentMove(sel, doc_.bounds(), move); c != img::ContentMoveCheck::Ok) {
+        if (why) *why = contentMoveRefusal(c);
+        return false;
+    }
     const img::Rect changed = img::contentAwareMove(*paintTarget(), sel, doc_.bounds(), move, keepAlpha,
                                                     settings.moveAllLayers && !grayTarget() ? imageSampler() : nullptr);
     if (changed.empty()) return false;
-    // La sélection suit la pièce
-    std::vector<uint8_t> m(static_cast<size_t>(doc_.width()) * doc_.height(), 0);
-    for (int y = area.y; y < area.bottom(); ++y)
-        for (int x = area.x; x < area.right(); ++x) {
-            const int nx = x + offset.x(), ny = y + offset.y();
-            if (nx >= 0 && ny >= 0 && nx < doc_.width() && ny < doc_.height()) m[static_cast<size_t>(ny) * doc_.width() + nx] = sel.at(x, y);
-        }
-    doc_.setSelection(img::Mask::fromBytes(doc_.width(), doc_.height(), m.data(), doc_.width()));
+    // La sélection suit le contenu, là seulement où il est tombé sur l'image
+    img::Mask followed = img::contentMoveSelection(sel, doc_.bounds(), move);
+    if (followed.empty()) doc_.clearSelection();
+    else doc_.setSelection(std::move(followed));
     emit selectionChanged();
     return painted(changed, tr("Déplacement basé sur le contenu"));
+}
+
+std::optional<Session::ContentMoveInput> Session::contentMoveInput(QPoint offset, const PatchSettings& settings, const ContentMoveTransform& transform)
+{
+    endContentMovePreview(); // l'aperçu se calcule toujours sur les pixels d'avant
+    img::Layer* layer = doc_.activeLayer();
+    img::Plane* target = paintTarget();
+    if (!layer || !target || !doc_.hasSelection() || targetLocked()) return std::nullopt;
+    ContentMoveInput in{*target, doc_.selection(), doc_.bounds(), contentMoveOf(offset, settings, transform), !grayTarget() && layer->transparencyLocked(), {}};
+    in.move.margin = 48; // une petite marge : l'aperçu se calcule vite (PhotoCraft PREVIEW_MARGIN)
+    if (img::checkContentMove(in.selection, in.canvas, in.move) != img::ContentMoveCheck::Ok) return std::nullopt;
+    if (settings.moveAllLayers && !grayTarget()) in.sample = imageSampler();
+    return in;
+}
+
+void Session::showContentMovePreview(const img::Plane& result, img::Rect changed)
+{
+    img::Plane* target = paintTarget();
+    if (!target) return;
+    if (!preview_) preview_ = Preview{target->pixels, {}};
+    target->pixels = result.pixels;
+    emit pixelsChanged(toQRect(preview_->shown.united(changed)));
+    preview_->shown = changed;
+}
+
+void Session::endContentMovePreview()
+{
+    if (preview_) endPreview(false, {});
 }
 
 bool Session::patchAreaEmpty(QPoint offset) const
@@ -3613,6 +4019,24 @@ bool Session::patchAreaEmpty(QPoint offset) const
         for (int x = to.x; x < to.right(); ++x)
             if (sel.at(x - offset.x(), y - offset.y()) > 0 && layer->pixelAt(x, y).a > 0) return false;
     return true;
+}
+
+void Session::previewPatch(QPoint offset, const PatchSettings& settings)
+{
+    img::Layer* layer = doc_.activeLayer();
+    img::Plane* target = paintTarget();
+    if (!layer || !target || !doc_.hasSelection() || targetLocked() || settings.contentAware || capturing_ || smartPreview_) return;
+    if (!preview_) preview_ = Preview{target->pixels, {}};
+    // Toujours depuis les pixels d'avant le glisser
+    img::Plane work = *target;
+    work.pixels = preview_->pixels;
+    img::Rect changed;
+    if (!offset.isNull())
+        changed = img::patchSelection(work, doc_.selection(), doc_.bounds(), offset.x(), offset.y(), settings.destination,
+                                      !grayTarget() && layer->transparencyLocked());
+    target->pixels = changed.empty() ? preview_->pixels : work.pixels;
+    emit pixelsChanged(toQRect(preview_->shown.united(changed)));
+    preview_->shown = changed;
 }
 
 bool Session::patch(QPoint offset, const PatchSettings& settings)
@@ -3774,6 +4198,36 @@ void Session::renderClipGroup(Floating& f) const
     }
     for (int i = f.layer + 1; i < doc_.layerCount() && doc_.layer(i).depth == depth && doc_.layer(i).clipped; ++i)
         if (doc_.layer(i).visible && !doc_.layer(i).adjustment) f.clipped.push_back(alone(i, false));
+}
+
+bool Session::beginPathTransform(int index)
+{
+    if (floating_ || index < 0 || index >= static_cast<int>(doc_.paths.size())) return false;
+    const img::Path& path = doc_.paths[static_cast<size_t>(index)].path;
+    const auto cb = path.controlBounds();
+    if (!cb) return false;
+    Floating f;
+    f.path = index;
+    f.pathBefore = path;
+    f.layer = doc_.activeOrNone();
+    if (const img::Layer* l = doc_.activeLayer()) f.original = *l;
+    // Pas de pixels : la vue dessine le tracé à travers la boîte. Un tracé droit garde une boîte d'un pixel à tourner.
+    const int x0 = static_cast<int>(std::floor((*cb)[0])), y0 = static_cast<int>(std::floor((*cb)[1]));
+    f.rect = QRect(x0, y0, std::max(1, static_cast<int>(std::ceil((*cb)[2])) - x0), std::max(1, static_cast<int>(std::ceil((*cb)[3])) - y0));
+    floating_ = std::move(f);
+    emit pathsChanged();
+    return true;
+}
+
+void Session::endPathTransform(const Floating& f, const std::function<void(img::Path&)>* map, const QString& label)
+{
+    if (f.path >= static_cast<int>(doc_.paths.size())) return;
+    img::Path& path = doc_.paths[static_cast<size_t>(f.path)].path;
+    path = f.pathBefore;
+    if (map) (*map)(path);
+    emit pathsChanged();
+    // Un état « Transformer le tracé » (PhotoCraft path.transform), seulement si le tracé a changé
+    if (map && !(path == f.pathBefore)) commit(label.isEmpty() ? tr("Transformer le tracé") : label);
 }
 
 bool Session::beginTransform(bool outline, bool whole)
@@ -4014,6 +4468,11 @@ void Session::endTransform(const img::Affine* m, img::Resample method, const QSt
     if (!floating_) return;
     Floating f = std::move(*floating_);
     floating_.reset();
+    if (f.path >= 0) {
+        const std::function<void(img::Path&)> map = [m](img::Path& p) { img::mapPath(p, [m](double x, double y) { return std::pair{m->a * x + m->c * y + m->tx, m->b * x + m->d * y + m->ty}; }); };
+        endPathTransform(f, m && !m->isIdentity() && m->invertible() ? &map : nullptr, label);
+        return;
+    }
     if (f.outline) { // Transformer la sélection : le calque ne change pas
         if (m && !m->isIdentity() && m->invertible()) {
             doc_.setSelection(img::transformedMask(f.selection, *m, img::Resample::Bilinear, doc_.width(), doc_.height()));
@@ -4113,6 +4572,11 @@ void Session::endTransformProjective(const img::Homography& h, img::Resample met
     Floating f = std::move(*floating_);
     floating_.reset();
     const QString name = label.isEmpty() ? tr("Transformation manuelle") : label;
+    if (f.path >= 0) {
+        const std::function<void(img::Path&)> map = [&h](img::Path& p) { img::bendPath(p, [&h](double x, double y) { return h.apply(x, y); }); };
+        endPathTransform(f, &map, label);
+        return;
+    }
     if (f.outline) {
         doc_.setSelection(img::projectedMask(f.selection, h, img::Resample::Bilinear, doc_.width(), doc_.height()));
         emit selectionChanged();
@@ -4198,6 +4662,11 @@ void Session::endTransformWarp(const img::Warp& w, img::Resample method, const Q
     Floating f = std::move(*floating_);
     floating_.reset();
     const QString name = label.isEmpty() ? tr("Déformation") : label;
+    if (f.path >= 0) {
+        const std::function<void(img::Path&)> map = [&w](img::Path& p) { img::bendPath(p, [&w](double x, double y) { return w.map(x, y); }); };
+        endPathTransform(f, &map, label);
+        return;
+    }
     if (f.outline) {
         doc_.setSelection(img::warpedMask(f.selection, w, img::Resample::Bilinear, doc_.width(), doc_.height()));
         emit selectionChanged();
@@ -4643,6 +5112,39 @@ bool Session::newChannel(const QString& name)
     doc_.channels.push_back(std::move(c));
     selectChannel(img::alphaBase(doc_) + static_cast<int>(doc_.channels.size()) - 1, false); // la nouvelle couche devient la cible
     commit(tr("Nouvelle couche"));
+    return true;
+}
+
+bool Session::newChannel(const img::AlphaChannel& options)
+{
+    img::AlphaChannel c;
+    c.name = options.name.empty() ? nextChannelName().toStdString() : options.name;
+    c.color = options.color;
+    c.opacity = options.opacity;
+    c.selectedAreas = options.selectedAreas;
+    doc_.channels.push_back(std::move(c));
+    selectChannel(img::alphaBase(doc_) + static_cast<int>(doc_.channels.size()) - 1, false);
+    commit(tr("Nouvelle couche"));
+    return true;
+}
+
+bool Session::moveChannel(int from, int to)
+{
+    const int n = static_cast<int>(doc_.channels.size());
+    if (from < 0 || from >= n || doc_.channels[static_cast<size_t>(from)].quickMask) return false;
+    // La couche du mode Masque reste en dernier
+    int last = n - 1;
+    while (last >= 0 && doc_.channels[static_cast<size_t>(last)].quickMask) --last;
+    to = std::clamp(to, 0, last);
+    if (to == from) return false;
+    img::AlphaChannel c = std::move(doc_.channels[static_cast<size_t>(from)]);
+    doc_.channels.erase(doc_.channels.begin() + from);
+    doc_.channels.insert(doc_.channels.begin() + to, std::move(c));
+    const auto remap = [&](int t) { return t == from ? to : from < t && t <= to ? t - 1 : to <= t && t < from ? t + 1 : t; };
+    if (alphaTarget_ >= 0) alphaTarget_ = remap(alphaTarget_);
+    emit pixelsChanged(docRect());
+    emit layersChanged();
+    commit(tr("Ordre des couches"));
     return true;
 }
 
@@ -5373,6 +5875,50 @@ void Session::revert()
     emit selectionChanged();
 }
 
+int Session::liveGradientLayer(const img::FillContent& fill, const QString& base)
+{
+    const int convert = img::liveGradientConvertTarget(doc_);
+    if (convert < 0) {
+        // Plusieurs calques choisis, hors groupe et sans Verrouiller tout : au-dessus du plus haut (PhotoCraft, create_anchor)
+        const std::vector<int> chosen = doc_.selectedLayers();
+        const bool plain = chosen.size() > 1 && std::all_of(chosen.begin(), chosen.end(), [this](int k) {
+            const img::Layer& l = doc_.layer(k);
+            return !(l.allLocks() & img::LockAll) && l.depth == 0 && !l.group;
+        });
+        if (plain) doc_.setActive(chosen.back());
+        // Nom suivant : « Dégradé 1 », « Dégradé 2 »… comme le menu Calque
+        int n = 1;
+        for (const img::Layer& l : doc_.layers()) {
+            const QString name = QString::fromStdString(l.name);
+            bool ok = false;
+            if (name.startsWith(base + QLatin1Char(' '))) {
+                const int v = name.mid(base.size() + 1).toInt(&ok);
+                if (ok) n = std::max(n, v + 1);
+            }
+        }
+        return newFillLayer(fill, QStringLiteral("%1 %2").arg(base).arg(n), base, img::BlendMode::Normal, 100, false);
+    }
+    // Le calque vide garde son nom, sa place, sa couleur, son écrêtage, son lien, son style et ses options de fusion ; le
+    // mode et l'opacité sont ceux du dégradé dynamique (Normal, 100 %)
+    img::Layer& l = doc_.layer(convert);
+    l.fill = std::make_shared<const img::FillContent>(fill);
+    l.blend = img::BlendMode::Normal;
+    l.opacity = 255;
+    l.psd.reset(); // ses blocs d'origine le rouvriraient comme calque de pixels
+    if (doc_.hasSelection()) {
+        l.mask = img::maskFromSelection(doc_.selection(), true);
+        lastSelection_ = doc_.selection();
+        doc_.clearSelection();
+        emit selectionChanged();
+    } else {
+        l.mask = img::LayerMask(255);
+    }
+    editingMask_ = true;
+    emit layersChanged();
+    emit pixelsChanged(docRect());
+    return convert;
+}
+
 void Session::setLayerFill(int i, const img::FillContent& fill)
 {
     if (i < 0 || i >= doc_.layerCount() || !doc_.layer(i).fill) return;
@@ -5872,6 +6418,20 @@ int Session::filterPlanes() const
     return layer && layer->background ? 3 : 4;
 }
 
+void Session::floatActiveBackground()
+{
+    img::Layer* layer = doc_.activeLayer();
+    if (!layer || !layer->background || grayTarget()) return;
+    unlockBackground(*layer);
+    emit layersChanged();
+}
+
+void Session::addLayerQuiet(const QString& name)
+{
+    doc_.addLayer(name.toStdString());
+    emit layersChanged();
+}
+
 bool Session::applyFilterNow(const Filter& filter, const QString& label, bool layerCopy)
 {
     if (capturing_) {
@@ -5890,12 +6450,17 @@ bool Session::applyFilterNow(const Filter& filter, const QString& label, bool la
 bool Session::adjust(const img::Adjustment& adj, const QString& label)
 {
     if (!canAdjust()) return false;
+    // Sur un objet dynamique (ou rejoué), le réglage devient un filtre dynamique (PhotoCraft adjust_as_smart_filter)
+    if (capturing_ || smartFilterPending())
+        return applyFilterNow([adj](img::Plane& p, const img::Rect& doc, const img::Mask& sel) { return img::applyAdjustment(p, doc, adj, sel); }, label);
     return painted(img::applyAdjustment(*paintTarget(), doc_.bounds(), adj, doc_.selection()), label);
 }
 
 bool Session::equalize(bool wholeLayer)
 {
     if (!canAdjust()) return false;
+    if (capturing_ || smartFilterPending())
+        return applyFilterNow([wholeLayer](img::Plane& p, const img::Rect& doc, const img::Mask& sel) { return img::equalize(p, doc, sel, wholeLayer); }, tr("Egaliser"));
     return painted(img::equalize(*paintTarget(), doc_.bounds(), doc_.selection(), wholeLayer), tr("Egaliser"));
 }
 

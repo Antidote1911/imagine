@@ -3,6 +3,16 @@
 #include "core/adjustnative.h"
 #include "core/matchfont.h"
 #include "core/variables.h"
+#include "core/webexport.h"
+#include "core/hdrmerge.h"
+#include "core/wideangle.h"
+#include "core/vanishing.h"
+#include "core/zip.h"
+#include "core/lutfile.h"
+#include "core/xcf.h"
+#include "core/pdn.h"
+#include "core/cameraraw.h"
+#include "core/rastercodecs.h"
 #include "core/blendnative.h"
 #include "core/colormanage.h"
 #include "core/movepixels.h"
@@ -47,6 +57,8 @@
 #include "core/histogram.h"
 #include "core/readout.h"
 #include "core/gradientpresets.h"
+#include "core/gradientmask.h"
+#include "core/livegradient.h"
 #include "core/pattern.h"
 #include "core/arthistory.h"
 #include "core/magnetic.h"
@@ -94,6 +106,7 @@
 #include "core/applyimage.h"
 #include "core/colorrange.h"
 #include "core/adjust.h"
+#include "core/base64.h"
 #include "core/exif.h"
 #include "core/autoalign.h"
 #include "core/direct.h"
@@ -110,6 +123,9 @@
 #include <cstring>
 #include <cstdio>
 #include <functional>
+#include <tuple>
+#include <charconv>
+#include <zlib.h>
 #include <cstdlib>
 #include <map>
 #include <sstream>
@@ -199,6 +215,7 @@ static Rgba8 blendOne(BlendMode m, Rgba8 b, Rgba8 s, uint8_t opacity = 255)
     return {d[0], d[1], d[2], d[3]};
 }
 
+static bool near(float a, float b, float tol = 2e-5f) { return std::abs(a - b) <= tol; }
 static bool near(Rgba8 a, Rgba8 b)
 {
     const auto n = [](int x, int y) { return std::abs(x - y) <= 1; };
@@ -542,6 +559,3346 @@ static void testExif()
     CHECK(readCameraInfo(std::vector<uint8_t>{0xFF, 0xD8, 0xFF, 0xD9}).bestFocal() == 0);
     std::vector<uint8_t> cut(t.begin(), t.begin() + 50);
     CHECK(readCameraInfo(cut).focal == 0);
+    // Exposition (Fusion HDR Pro) : 1/250 s, f/8, ISO 200 → t × ISO/100 / N² (PhotoCraft)
+    t = {'I', 'I'};
+    u16(42);
+    u32(8);
+    u16(3);                                   // 8 + 2 + 36 + 4 = 50
+    u16(0x829A); u16(5); u32(1); u32(50);     // ExposureTime → 50
+    u16(0x829D); u16(5); u32(1); u32(58);     // FNumber → 58
+    u16(0x8827); u16(3); u32(1); u16(200); u16(0);
+    u32(0);
+    u32(1); u32(250);
+    u32(8); u32(1);
+    const CameraInfo e = readCameraInfo(t);
+    CHECK(std::abs(e.exposureTime - 0.004) < 1e-12 && e.fNumber == 8 && e.iso == 200);
+    CHECK(std::abs(e.exposureFactor() - 0.004 * 2 / 64) < 1e-12);
+    CHECK(CameraInfo{}.exposureFactor() == 0);
+}
+
+static void testCameraRaw()
+{
+    // Tests de PhotoCraft (craft-libs crates/develop/src/camera_raw : mod.rs, spatial.rs, local_tone.rs, whites_blacks.rs)
+    using Px = std::vector<float>;
+    const auto img = [](int w, int h) {
+        Px px(static_cast<size_t>(w) * h * 4);
+        for (int i = 0; i < w * h; ++i) {
+            const float x = static_cast<float>(i % w) / w, y = static_cast<float>(i / w) / h;
+            px[i * 4] = 0.2f + 0.6f * x, px[i * 4 + 1] = 0.3f + 0.4f * y, px[i * 4 + 2] = 0.5f - 0.3f * x * y, px[i * 4 + 3] = 1;
+        }
+        return px;
+    };
+    const auto flat = [](int n, std::array<float, 4> c) {
+        Px px;
+        for (int i = 0; i < n; ++i) px.insert(px.end(), c.begin(), c.end());
+        return px;
+    };
+    const auto mean = [](const Px& px, int c) {
+        float s = 0;
+        for (size_t i = c; i < px.size(); i += 4) s += px[i];
+        return s / static_cast<float>(px.size() / 4);
+    };
+    const auto lum = [](const float* q) { return 0.2126f * q[0] + 0.7152f * q[1] + 0.0722f * q[2]; };
+    const auto run = [](Px px, int w, int h, const CameraRaw& p, bool floatDoc = false, CrInputs in = {}) {
+        cameraRawDevelop(px, w, h, p, in, floatDoc);
+        return px;
+    };
+    const auto allIn01 = [](const Px& px) {
+        for (size_t i = 0; i < px.size(); ++i)
+            if (i % 4 != 3 && !(std::isfinite(px[i]) && px[i] >= 0 && px[i] <= 1)) return false;
+        return true;
+    };
+
+    // Réglages par défaut : rien ne change ; l'alpha n'est jamais touché
+    {
+        const Px a = img(40, 30);
+        CHECK(run(a, 40, 30, CameraRaw{}) == a);
+        CHECK(CameraRaw{}.isIdentity());
+        Px half = a;
+        for (size_t i = 3; i < half.size(); i += 4) half[i] = 0.5f;
+        CameraRaw p;
+        p.exposure = 1;
+        p.clarity = 40;
+        const Px out = run(half, 40, 30, p);
+        bool alpha = true;
+        for (size_t i = 3; i < out.size(); i += 4) alpha = alpha && out[i] == 0.5f;
+        CHECK(alpha);
+    }
+    // Panneau De base : chaque réglage va dans le bon sens
+    {
+        const int w = 64, h = 48;
+        const Px base = img(w, h);
+        CameraRaw p;
+        p.temperature = 50;
+        const Px warm = run(base, w, h, p);
+        CHECK(mean(warm, 0) > mean(base, 0) && mean(warm, 2) < mean(base, 2));
+        p = {};
+        p.exposure = 1;
+        CHECK(mean(run(base, w, h, p), 1) > mean(base, 1) + 0.1f);
+        p = {};
+        p.shadows = 100;
+        CHECK(run(base, w, h, p)[1] > base[1]);
+        p = {};
+        p.highlights = -100;
+        const size_t last = static_cast<size_t>(w * h - 1) * 4;
+        CHECK(run(base, w, h, p)[last] < base[last]);
+        p = {};
+        p.contrast = 100;
+        const Px con = run(base, w, h, p);
+        CHECK(con[1] < base[1] && con[last] > base[last]);
+        p = {};
+        p.saturation = -100;
+        const Px desat = run(base, w, h, p);
+        bool grey = true;
+        for (size_t i = 0; i < desat.size(); i += 4)
+            grey = grey && std::abs(desat[i] - desat[i + 1]) < 1e-4f && std::abs(desat[i + 1] - desat[i + 2]) < 1e-4f;
+        CHECK(grey);
+        p = {};
+        p.vibrance = 100;
+        const Px vib = run(base, w, h, p);
+        const auto spread = [](const float* q) { return std::max({q[0], q[1], q[2]}) - std::min({q[0], q[1], q[2]}); };
+        const size_t mid = static_cast<size_t>(w * h / 2) * 4;
+        CHECK(spread(&vib[mid]) > spread(&base[mid]));
+        CameraRaw cases[5];
+        cases[0].clarity = 80;
+        cases[1].texture = 80;
+        cases[2].dehaze = 60;
+        cases[3].dehaze = -60;
+        cases[4].whites = 50, cases[4].blacks = -50;
+        for (const CameraRaw& c : cases) {
+            const Px out = run(base, w, h, c);
+            CHECK(allIn01(out) && out != base);
+        }
+    }
+    // Courbe monotone, plages du Mélangeur, étalonnage, détail, effets
+    {
+        const std::vector<float> lut = crCurveLut({{0, 0}, {64, 40}, {192, 220}, {255, 255}}, 256);
+        CHECK(std::abs(lut[64] - 40.0f / 255) < 0.01f && std::abs(lut[192] - 220.0f / 255) < 0.01f);
+        bool rising = true;
+        for (size_t i = 1; i < lut.size(); ++i) rising = rising && lut[i] >= lut[i - 1];
+        CHECK(rising);
+        // Des nœuds très proches gardent la marche des anciennes courbes
+        const float x = 127.5f;
+        uint32_t bits;
+        std::memcpy(&bits, &x, 4);
+        bits += 33;
+        float close;
+        std::memcpy(&close, &bits, 4);
+        const std::vector<float> step = crCurveLut({{0, 0}, {x, 0}, {close, 255}, {255, 255}}, 1024);
+        CHECK(step[256] < 0.01f && step[767] > 0.99f);
+        for (int hh = 0; hh < 360; hh += 7) {
+            const auto bw = crBandWeights(static_cast<float>(hh));
+            float s = 0;
+            for (float v : bw) s += v;
+            CHECK(std::abs(s - 1) < 1e-4f);
+        }
+        CHECK(crBandWeights(-400) == crBandWeights(320) && crBandWeights(680) == crBandWeights(320));
+        const int w = 48, h = 32;
+        CameraRaw p;
+        p.hslSat[0] = -100;
+        const Px reds = run(flat(w * h, {0.8f, 0.2f, 0.2f, 1}), w, h, p);
+        CHECK(reds[0] - reds[1] < 0.1f);
+        const Px blues = run(flat(w * h, {0.2f, 0.2f, 0.8f, 1}), w, h, p);
+        CHECK(std::abs(blues[2] - 0.8f) < 1e-4f);
+        // Étalonnage : des ombres bleues teintent le sombre, pas le clair
+        p = {};
+        p.gradeShadows = {220, 80, 0};
+        const Px g = run({0.1f, 0.1f, 0.1f, 1, 0.95f, 0.95f, 0.95f, 1}, 2, 1, p);
+        CHECK(g[2] > g[0] + 0.05f && std::abs(g[6] - g[4]) < 0.02f);
+        // Courbe par points et paramétrique
+        p = {};
+        p.pointCurve = {{0, 30}, {255, 255}};
+        p.curveShadows = 50;
+        const Px c = run(img(w, h), w, h, p);
+        bool above = true;
+        for (size_t i = 1; i < c.size(); i += 4) above = above && c[i] >= 30.0f / 255 - 1e-4f;
+        CHECK(above);
+        // La réduction du bruit réduit la variance, la netteté l'augmente, le grain est reproductible
+        Px noisy(static_cast<size_t>(w) * h * 4);
+        for (int i = 0; i < w * h; ++i) {
+            const float n = crHash01(i, 0, 3) * 0.2f;
+            noisy[i * 4] = noisy[i * 4 + 1] = noisy[i * 4 + 2] = 0.4f + n, noisy[i * 4 + 3] = 1;
+        }
+        const auto var = [&](const Px& a) {
+            const float m = mean(a, 1);
+            float s = 0;
+            for (size_t i = 1; i < a.size(); i += 4) s += (a[i] - m) * (a[i] - m);
+            return s / static_cast<float>(a.size() / 4);
+        };
+        p = {};
+        p.noiseLuminance = 80;
+        CHECK(var(run(noisy, w, h, p)) < var(noisy) * 0.5f);
+        p = {};
+        p.noiseLuminance = p.noiseColor = p.noiseLuminanceDetail = p.noiseColorDetail = 1e30f;
+        const Px wild = run(noisy, w, h, p);
+        bool finite = true;
+        for (float v : wild) finite = finite && std::isfinite(v);
+        CHECK(finite);
+        p = {};
+        p.sharpenAmount = 100;
+        CHECK(var(run(noisy, w, h, p)) > var(noisy));
+        p = {};
+        p.grainAmount = 50;
+        CrInputs seeded;
+        seeded.seed = 4;
+        const Px g1 = run(img(w, h), w, h, p, false, seeded), g2 = run(img(w, h), w, h, p, false, seeded);
+        CHECK(g1 == g2 && g1 != img(w, h));
+        seeded.seed = 5;
+        CHECK(run(img(w, h), w, h, p, false, seeded) != g1);
+        // Le vignetage après recadrage assombrit les coins, pas le centre
+        p = {};
+        p.vignetteAmount = -80;
+        const Px v = run(flat(w * h, {0.5f, 0.5f, 0.5f, 1}), w, h, p);
+        CHECK(v[0] < 0.35f && std::abs(v[static_cast<size_t>((h / 2) * w + w / 2) * 4] - 0.5f) < 0.01f);
+        p.vignetteStyle = CrVignetteStyle::PaintOverlay;
+        p.vignetteAmount = 80;
+        CHECK(run(flat(w * h, {0.5f, 0.5f, 0.5f, 1}), w, h, p)[0] > 0.6f);
+    }
+    // Calibrage : les primaires tournent, les neutres restent, les ombres se teintent
+    {
+        auto cw = crCalibrationWeights(0);
+        CHECK(std::abs(cw[0] - 1) < 1e-6f);
+        cw = crCalibrationWeights(60);
+        CHECK(std::abs(cw[0] - 0.5f) < 1e-6f && std::abs(cw[1] - 0.5f) < 1e-6f);
+        cw = crCalibrationWeights(300);
+        CHECK(std::abs(cw[2] - 0.5f) < 1e-6f && std::abs(cw[0] - 0.5f) < 1e-6f);
+        CameraRaw p;
+        p.shadowTint = 100;
+        CHECK(!p.isIdentity());
+        const Px t = run({0.1f, 0.1f, 0.1f, 1, 0.95f, 0.95f, 0.95f, 1}, 2, 1, p);
+        CHECK(t[0] > t[1] && std::abs(t[4] - t[5]) < 0.01f);
+        p.shadowTint = -100;
+        const Px gt = run({0.1f, 0.1f, 0.1f, 1}, 1, 1, p);
+        CHECK(gt[1] > gt[0]);
+        p = {};
+        p.calibrationHue[2] = 100;
+        CHECK(run({0, 0, 0.8f, 1}, 1, 1, p)[0] > 0.05f);
+        p = {};
+        p.calibrationSat[2] = -100;
+        const Px b = run({0, 0, 0.8f, 1}, 1, 1, p);
+        CHECK(std::abs(b[0] - b[1]) < 1e-4f && std::abs(b[1] - b[2]) < 1e-4f);
+        p = {};
+        p.calibrationHue = {100, -100, 50};
+        p.calibrationSat = {100, -100, 100};
+        const Px neutral = run({0.3f, 0.3f, 0.3f, 1}, 1, 1, p);
+        CHECK(std::abs(neutral[0] - 0.3f) < 1e-4f && std::abs(neutral[2] - 0.3f) < 1e-4f);
+    }
+    // Auto : plus d'exposition à une image sombre, moins à une claire, presque rien à une image bien exposée
+    {
+        CameraRaw p;
+        cameraRawAutoTone({}, p);
+        CHECK(p == CameraRaw{});
+        const auto ramp = [](float lo, float span, float div) {
+            Px px;
+            for (int i = 0; i < 4096; ++i) {
+                const float v = lo + static_cast<float>(i % 64) / div * span;
+                px.insert(px.end(), {v, v, v, 1});
+            }
+            return px;
+        };
+        cameraRawAutoTone(ramp(0.05f, 0.15f, 64), p);
+        CHECK(p.exposure > 0.5f && p.shadows > 0);
+        p = {};
+        cameraRawAutoTone(ramp(0.8f, 0.19f, 64), p);
+        CHECK(p.exposure < -0.5f && p.highlights < 0);
+        p = {};
+        cameraRawAutoTone(ramp(0.04f, 0.92f, 63), p);
+        CHECK(std::abs(p.exposure) < 0.3f && std::abs(p.blacks) < 10 && std::abs(p.whites) < 10 && p.saturation == 0);
+    }
+    // Les documents flottants gardent le dépassement
+    {
+        CameraRaw p;
+        p.exposure = 0.5f;
+        CHECK(run(flat(16, {2.0f, 1.5f, 0.5f, 1}), 4, 4, p, true)[0] > 2.0f);
+    }
+    // Une gaussienne de moins de 0,3 pixel ne change rien : la Texture sur un aperçu aussi petit non plus
+    {
+        CHECK(crGaussRadii(0.29f).empty() && !crGaussRadii(0.3f).empty());
+        CHECK((crGaussRadii(std::max(858 * 0.002f, 1.5f * 0.143f)) == std::vector<size_t>{1, 1, 2}));
+        const int w = 64, h = 48;
+        Px src(static_cast<size_t>(w) * h * 4);
+        for (int i = 0; i < w * h; ++i) {
+            const float x = static_cast<float>((i * 37) % 101) / 100;
+            src[i * 4] = x, src[i * 4 + 1] = 1 - x, src[i * 4 + 2] = 0.5f * x, src[i * 4 + 3] = 1;
+        }
+        CameraRaw base;
+        base.contrast = 10;
+        CrInputs scaled;
+        scaled.pixelScale = 0.1f;
+        CameraRaw textured = base;
+        textured.texture = 80;
+        CHECK(run(src, w, h, base, false, scaled) == run(src, w, h, textured, false, scaled));
+    }
+    // Correction du voile : le ciel s'éclaircit jusqu'au bord d'un objet sombre, sans halo (#9273)
+    {
+        const int w = 600, h = 400;
+        const float t = 0.55f, air = 0.9f;
+        const auto tower = [](int x, int y) { return x >= 250 && x < 350 && y >= 120; };
+        Px px(static_cast<size_t>(w) * h * 4);
+        for (int i = 0; i < w * h; ++i) {
+            const int x = i % w, y = i / w;
+            const std::array<float, 3> j = tower(x, y) ? std::array<float, 3>{0.06f, 0.06f, 0.07f}
+                                                       : std::array<float, 3>{0.35f + 0.1f * y / h, 0.5f, 0.8f};
+            for (int k = 0; k < 3; ++k) px[i * 4 + k] = j[k] * t + air * (1 - t);
+            px[i * 4 + 3] = 1;
+        }
+        CameraRaw p;
+        p.dehaze = 100;
+        cameraRawDevelop(px, w, h, p, {}, true);
+        const auto sky = [&](int x0, int x1) {
+            float s = 0;
+            int n = 0;
+            for (int y = 150; y < 390; ++y)
+                for (int x = x0; x < x1; ++x, ++n) s += lum(&px[(static_cast<size_t>(y) * w + x) * 4]);
+            return s / static_cast<float>(n);
+        };
+        CHECK((sky(242, 250) - sky(20, 80)) * 255 < 3);
+        const float hazy = 0.2126f * (0.4f * t + air * (1 - t)) + 0.7152f * (0.5f * t + air * (1 - t)) + 0.0722f * (0.8f * t + air * (1 - t));
+        CHECK(sky(20, 80) < hazy - 0.02f);
+    }
+    // Courbes par points venues de l'extérieur
+    {
+        const std::vector<std::vector<std::array<float, 2>>> bad{{{128, 128}},
+                                                                 {{255, 255}, {0, 0}},
+                                                                 {{0, 0}, {0, 255}},
+                                                                 {{0, -1}, {255, 255}},
+                                                                 {{0, 0}, {256, 255}},
+                                                                 {{0, 0}, {1e30f, 255}}};
+        for (const auto& c : bad) CHECK(!crValidateCurve(c).empty());
+        std::vector<std::array<float, 2>> many, sixteen;
+        for (int i = 0; i < 17; ++i) many.push_back({i * 15.0f, i * 15.0f});
+        for (int i = 0; i < 16; ++i) sixteen.push_back({i * 17.0f, i * 17.0f});
+        CHECK(!crValidateCurve(many).empty());
+        CHECK(crValidateCurve({}).empty() && crValidateCurve({{0, 0}, {255, 255}}).empty() && crValidateCurve(sixteen).empty());
+        CameraRaw p;
+        p.pointCurveGreen = {{10, 10}};
+        CHECK(p.validate().starts_with("pointCurveGreen"));
+        // Une ancienne courbe invalide (deux points sur une même entrée, plus de 16 points) se développe quand même
+        std::vector<std::array<float, 2>> legacy;
+        for (int i = 0; i < 20; ++i) legacy.push_back({i * 12.0f, i * 12.0f});
+        legacy.insert(legacy.begin() + 5, {60, 200});
+        p = {};
+        p.pointCurve = legacy;
+        CHECK(!p.validate().empty() && !p.isIdentity());
+        const Px out = run(img(4, 4), 4, 4, p);
+        bool finite = true;
+        for (float v : out) finite = finite && std::isfinite(v);
+        CHECK(finite);
+    }
+    // Blancs et Noirs : les courbes mesurées sur Photoshop 25.4, adaptées à l'image dans le sens qui écrête
+    {
+        CHECK(std::abs(crWhitesCurve(97.1f / 255, 100) * 255 - 137.4f) < 0.6f);
+        CHECK(std::abs(crWhitesCurve(194.3f / 255, -100) * 255 - 167.6f) < 0.6f);
+        CHECK(std::abs(crBlacksCurve(97.1f / 255, -100) * 255 - 60.0f) < 0.6f);
+        CHECK(std::abs(crBlacksCurve(48.6f / 255, 100) * 255 - 67.0f) < 0.6f);
+        CHECK(crWhitesCurve(1, -100) == 1 && crBlacksCurve(0, 100) == 0);
+        CHECK(std::abs(crWhitesBlacksAmounts(50, 0, 0.05f, 0.6f).first - 94.5f) < 2);
+        CHECK(std::abs(crWhitesBlacksAmounts(0, -40, 0.6f, 1).second + 58) < 1);
+        CHECK(std::abs(crWhitesBlacksAmounts(0, -50, 0, 1).second + 60) < 1e-3f);
+        CHECK((crWhitesBlacksAmounts(-50, 50, 0.3f, 0.6f) == std::pair<float, float>{-50, 50}));
+    }
+    // Tons clairs et Ombres : filtre laplacien local
+    {
+        const auto grey = [](int w, int h, auto f) {
+            Px px;
+            for (int i = 0; i < w * h; ++i) {
+                const float v = f(i % w, i / w);
+                px.insert(px.end(), {v, v, v, 1});
+            }
+            return px;
+        };
+        const auto tone = [&](Px px, int w, int h, float s, float hl) {
+            CameraRaw p;
+            p.shadows = s;
+            p.highlights = hl;
+            cameraRawDevelop(px, w, h, p, {}, true);
+            return px;
+        };
+        // Une image unie ne change pas
+        const Px flatGrey = tone(grey(64, 48, [](int, int) { return 0.4f; }), 64, 48, 100, -100);
+        bool same = true;
+        for (size_t i = 0; i < flatGrey.size(); i += 4) same = same && std::abs(flatGrey[i] - 0.4f) < 1e-5f;
+        CHECK(same);
+        // Une marche 0,1 | 0,6 : la moitié claire reste, pas de halo de part et d'autre du bord
+        {
+            const int w = 256, h = 128;
+            const Px px = tone(grey(w, h, [&](int x, int) { return x < w / 2 ? 0.1f : 0.6f; }), w, h, 100, 0);
+            const float* row = &px[static_cast<size_t>(64) * w * 4];
+            CHECK(std::abs(row[(w / 2 + 1) * 4] - 0.6f) < 0.002f && std::abs(row[(w - 5) * 4] - 0.6f) < 0.002f);
+            const float far = row[10 * 4], near = row[(w / 2 - 1) * 4];
+            CHECK(std::abs(far - 0.1f) < 0.004f && std::abs(far - near) < 0.004f);
+        }
+        // Le gris moyen bouge comme dans Photoshop : Ombres +100 de 127,5 à 165,3, Tons clairs -100 à 89,6
+        {
+            const int n = 256;
+            const auto image = [&] {
+                return grey(n, n, [&](int x, int y) {
+                    if (x >= n - 26 && y >= n - 26) return 0.97f;
+                    if (x >= n - 26 && y < 26) return 0.015f;
+                    return 0.5f;
+                });
+            };
+            const float a = tone(image(), n, n, 100, 0)[static_cast<size_t>(175 * n + 100) * 4] * 255;
+            const float b = tone(image(), n, n, 0, -100)[static_cast<size_t>(175 * n + 100) * 4] * 255;
+            CHECK(std::abs(a - 165.3f) < 5 && std::abs(b - 89.6f) < 5);
+        }
+        // Tons clairs -100 abaissent une zone claire et gardent la plus sombre
+        {
+            const int w = 192, h = 192;
+            const Px px = tone(grey(w, h, [](int x, int y) { return x >= 64 && x < 128 && y >= 64 && y < 128 ? 0.8f : 0.2f; }), w, h, 0, -100);
+            CHECK(px[static_cast<size_t>(96 * w + 96) * 4] < 0.75f && std::abs(px[static_cast<size_t>(5 * w + 5) * 4] - 0.2f) < 0.01f);
+        }
+        // Un dégradé doux reste doux : pas de lignes de niveau
+        {
+            const int w = 640, h = 48;
+            const auto toSrgb = [](float v) { return v <= 0.0031308f ? v * 12.92f : 1.055f * std::pow(v, 1.0f / 2.4f) - 0.055f; };
+            const auto toLin = [](float v) { return v <= 0.04045f ? v / 12.92f : std::pow((v + 0.055f) / 1.055f, 2.4f); };
+            const Px src = grey(w, h, [&](int x, int) { return toSrgb(std::exp2(static_cast<float>(x) / (w - 1) * 8.0f - 9.0f)); });
+            for (const auto [s, hl] : {std::pair{100.0f, 0.0f}, std::pair{0.0f, -100.0f}, std::pair{-100.0f, 100.0f}}) {
+                const Px p = tone(src, w, h, s, hl);
+                std::vector<float> row(w), steps, jumps;
+                for (int x = 0; x < w; ++x) row[x] = std::log2(std::max(toLin(p[(static_cast<size_t>(24) * w + x) * 4]), 1e-6f));
+                for (int x = 1; x < w; ++x) steps.push_back(row[x] - row[x - 1]);
+                bool up = true;
+                for (float d : steps) up = up && d > 0;
+                CHECK(up);
+                for (size_t i = 1; i < steps.size(); ++i) jumps.push_back(std::abs(steps[i] - steps[i - 1]));
+                float ripple = 0;
+                for (size_t i = 16; i + 16 < jumps.size(); ++i) ripple = std::max(ripple, jumps[i]);
+                CHECK(ripple < 0.004f);
+            }
+        }
+        // Le résultat ne dépend pas de la taille de l'image
+        {
+            const auto at = [&](int n) {
+                const Px px = tone(grey(n, n, [&](int x, int y) { return x < n / 3 || y < n / 4 ? 0.08f : 0.7f; }), n, n, 70, -60);
+                return std::array<float, 2>{px[static_cast<size_t>((n / 8) * n + n / 8) * 4], px[static_cast<size_t>((3 * n / 4) * n + 3 * n / 4) * 4]};
+            };
+            const auto a = at(64), b = at(256);
+            CHECK(std::abs(a[0] - b[0]) < 0.02f && std::abs(a[1] - b[1]) < 0.02f);
+        }
+    }
+    // Tous les panneaux ensemble, sur une image plus grande que la copie de travail de la Correction du voile et sur un
+    // aperçu réduit (filtre guidé rapide de la Clarté, rayons mis à l'échelle) : des valeurs finies, bornées
+    {
+        const int w = 1235, h = 437;
+        Px frame(static_cast<size_t>(w) * h * 4);
+        for (int i = 0; i < w * h; ++i) {
+            const uint32_t hs = static_cast<uint32_t>(i) * 1664525u + 1013904223u;
+            frame[i * 4] = static_cast<float>(hs % 223) / 223, frame[i * 4 + 1] = static_cast<float>(hs % 97) / 97;
+            frame[i * 4 + 2] = static_cast<float>(hs % 241) / 241, frame[i * 4 + 3] = 1;
+        }
+        CameraRaw p;
+        p.dehaze = 26, p.highlights = -45, p.shadows = 55, p.contrast = 24, p.clarity = 51, p.texture = -42, p.whites = 33, p.blacks = -69;
+        p.sharpenAmount = 42, p.sharpenMasking = 30, p.noiseLuminance = 20, p.noiseColor = 25, p.grainAmount = 30, p.vignetteAmount = -35;
+        p.vibrance = 20, p.hslHue[3] = 30, p.gradeHighlights = {40, 30, 10}, p.calibrationSat[1] = 20, p.temperature = 10;
+        CrInputs in;
+        in.pixelScale = 0.55f;
+        in.encodingGamma = 1.8f;
+        in.seed = 5;
+        const Px out = run(frame, w, h, p, false, in);
+        CHECK(allIn01(out) && out != frame && out == run(frame, w, h, p, false, in));
+    }
+    const auto wb = cameraRawWhiteBalanceGains(100, -100);
+    CHECK(std::abs(wb[0] - 1.35f) < 1e-6f && std::abs(wb[1] - 1.25f) < 1e-6f && std::abs(wb[2] - 0.65f) < 1e-6f);
+}
+
+static void testRasterDds()
+{
+    // Portage de craft-dds (craft-libs crates/dds) : lecture et écriture DDS
+    using L = RasterImage::Layout;
+    // En-tête DDS de 128 octets : flags, hauteur, largeur, pas ou taille, format de pixel (indicateurs, FourCC, bits, masques)
+    const auto header = [](uint32_t flags, uint32_t h, uint32_t w, uint32_t pitch, uint32_t pf, const char* cc, uint32_t bits, std::array<uint32_t, 4> masks) {
+        std::vector<uint8_t> b(128, 0);
+        const auto put = [&](size_t at, uint32_t v) { for (size_t i = 0; i < 4; ++i) b[at + i] = uint8_t(v >> (8 * i)); };
+        std::memcpy(b.data(), "DDS ", 4);
+        put(4, 124), put(8, flags), put(12, h), put(16, w), put(20, pitch), put(76, 32), put(80, pf), put(88, bits), put(108, 0x1000);
+        if (cc) std::memcpy(b.data() + 84, cc, 4);
+        for (size_t i = 0; i < 4; ++i) put(92 + 4 * i, masks[i]);
+        return b;
+    };
+    std::string err;
+    RasterImage t;
+    // 2 × 1 BGRA non compressé : les octets B, V, R, A reviennent en R, V, B, A
+    std::vector<uint8_t> bgra = header(0x100f, 1, 2, 8, 0x41, nullptr, 32, {0xff0000, 0xff00, 0xff, 0xff000000});
+    bgra.insert(bgra.end(), {30, 20, 10, 255, 3, 2, 1, 128});
+    CHECK(decodeDds(bgra, t, err) && t.width == 2 && t.height == 1 && t.layout == L::Rgba && t.sample == RasterImage::Sample::U8);
+    CHECK(t.data == std::vector<uint8_t>({10, 20, 30, 255, 1, 2, 3, 128}) && t.warnings.empty());
+    bgra.pop_back();
+    CHECK(!decodeDds(bgra, t, err) && !err.empty()); // pixels tronqués
+    // 4 × 4 BC1 : c0 rouge (0xf800) > c1 bleu (0x001f), indices 0 et 1 en alternance par ligne
+    std::vector<uint8_t> bc1 = header(0x81007, 4, 4, 8, 0x4, "DXT1", 0, {});
+    bc1.insert(bc1.end(), {0x00, 0xf8, 0x1f, 0x00, 0x00, 0x55, 0x00, 0x55});
+    CHECK(decodeDds(bc1, t, err) && t.width == 4 && t.height == 4 && t.layout == L::Rgba);
+    CHECK(t.data[0] == 255 && t.data[2] == 0 && t.data[3] == 255 && t.data[4 * 4] == 0 && t.data[4 * 4 + 2] == 255);
+    // Un en-tête qui annonce deux niveaux de mip : averti
+    bc1[28] = 2;
+    bc1.insert(bc1.end(), 8, 0);
+    CHECK(decodeDds(bc1, t, err) && t.warnings.size() == 1);
+    // Cubemap et BC4 signé : refusés
+    std::vector<uint8_t> cube = bc1;
+    cube[113] = 0x02; // DDSCAPS2_CUBEMAP
+    CHECK(!decodeDds(cube, t, err) && err.find("cubemap") != std::string::npos);
+    std::memcpy(cube.data() + 84, "BC4S", 4), cube[113] = 0;
+    CHECK(!decodeDds(cube, t, err) && err.find("SNORM") != std::string::npos);
+
+    // Allers-retours : sans compression exacts (gris, gris + alpha, RVB, RVBA), 6 × 5 pour des blocs incomplets
+    const auto image = [](int w, int h, L l, int salt) {
+        RasterImage r;
+        r.allocate(w, h, l, RasterImage::Sample::U8);
+        for (size_t i = 0; i < r.data.size(); ++i) r.data[i] = uint8_t(40 + (i * 7 + size_t(salt)) % 150);
+        return r;
+    };
+    for (L l : {L::Gray, L::GrayA, L::Rgb, L::Rgba}) {
+        const RasterImage src = image(6, 5, l, 3);
+        const std::vector<uint8_t> file = encodeDds(src, {}, err);
+        CHECK(decodeDds(file, t, err) && t.layout == l && t.data == src.data);
+    }
+    // Par blocs : les dispositions de craft (BC1 à BC3 en RVBA, BC4 en gris, BC5 en RVB) et les dimensions gardées ;
+    // les mips agrandissent le fichier sans changer le premier niveau
+    const RasterImage flat = [] {
+        RasterImage r;
+        r.allocate(6, 5, L::Rgb, RasterImage::Sample::U8);
+        for (size_t i = 0; i < r.data.size(); i += 3) r.data[i] = 200, r.data[i + 1] = 100, r.data[i + 2] = 50;
+        return r;
+    }();
+    for (auto [c, l] : {std::pair{DdsCompression::Bc1, L::Rgba}, {DdsCompression::Bc2, L::Rgba}, {DdsCompression::Bc3, L::Rgba}, {DdsCompression::Bc4, L::Gray}, {DdsCompression::Bc5, L::Rgb}}) {
+        const std::vector<uint8_t> one = encodeDds(flat, {c, false}, err), chain = encodeDds(flat, {c, true}, err);
+        RasterImage a, b;
+        CHECK(decodeDds(one, a, err) && decodeDds(chain, b, err) && chain.size() > one.size());
+        CHECK(a.width == 6 && a.height == 5 && a.layout == l && a.data == b.data && b.warnings.size() == 1);
+        const int want = l == L::Gray ? 118 : 200; // gris : luma Rec. 709 de (200, 100, 50)
+        CHECK(std::abs(int(a.data[0]) - want) <= 4 && (l == L::Gray || std::abs(int(a.data[1]) - 100) <= 4));
+    }
+    RasterImage wide;
+    wide.allocate(2, 2, L::Rgb, RasterImage::Sample::U16);
+    CHECK(encodeDds(wide, {}, err).empty() && !err.empty()); // 8 bits seulement
+}
+
+static void testRasterDpx()
+{
+    // Tests de PhotoCraft (craft-libs image-codecs : codecs/dpx.rs, tests/it/dpx.rs)
+    using L = RasterImage::Layout;
+    using S = RasterImage::Sample;
+    std::string err;
+    const auto make = [](int w, int h, L l, S s, std::vector<uint16_t> v) {
+        RasterImage im;
+        im.allocate(w, h, l, s);
+        for (size_t i = 0; i < v.size(); ++i) s == S::U8 ? void(im.data[i] = static_cast<uint8_t>(v[i])) : im.setU16(i, v[i]);
+        return im;
+    };
+    const auto be32 = [](const std::vector<uint8_t>& b, size_t at) { return uint32_t(b[at]) << 24 | uint32_t(b[at + 1]) << 16 | uint32_t(b[at + 2]) << 8 | b[at + 3]; };
+    // Aller-retour à 8, 10, 12 et 16 bits ; 10 et 12 bits : rangement 1, valeurs élargies par round(c × 65535 / max)
+    std::vector<uint16_t> v;
+    for (int i = 0; i < 24; ++i) v.push_back(static_cast<uint16_t>(i * 2731 + 1));
+    for (L l : {L::Gray, L::Rgb, L::Rgba}) {
+        const RasterImage src = make(24 / RasterImage::channels(l), 1, l, S::U16, v);
+        for (int bits : {8, 10, 12, 16}) {
+            const auto file = encodeDpx(src, bits, err);
+            CHECK(file.size() > 2048 && std::memcmp(file.data(), "SDPX", 4) == 0 && file[780 + 23] == bits);
+            CHECK(file[780 + 25] == (bits == 10 || bits == 12 ? 1 : 0) && be32(file, 16) == file.size());
+            RasterImage back;
+            CHECK(decodeDpx(file, back, err) && back.layout == l && back.width == src.width && back.warnings.empty());
+            CHECK(back.sample == (bits == 8 ? S::U8 : S::U16));
+            if (bits == 16) CHECK(back.data == src.data);
+            // Une image ouverte à sa profondeur revient à l'identique
+            RasterImage again;
+            CHECK(decodeDpx(encodeDpx(back, bits, err), again, err) && again.data == back.data);
+        }
+    }
+    // Gris + alpha : écrit en luminance, l'alpha laissé ; 0 suit l'image (8 bits pour du 8 bits)
+    const auto ga = encodeDpx(make(2, 1, L::GrayA, S::U8, {10, 128, 200, 255}), 0, err);
+    RasterImage g;
+    CHECK(ga[780 + 20] == 6 && ga[780 + 23] == 8 && decodeDpx(ga, g, err) && g.layout == L::Gray && g.data == (std::vector<uint8_t>{10, 200}));
+    CHECK(encodeDpx(g, 11, err).empty());
+    // DPX petit-boutiste 8 bits fait à la main : 3 × 1 en luminance, orientation 4 (EXIF 5 : colonnes → lignes),
+    // transfert logarithmique signalé, deux éléments déclarés
+    std::vector<uint8_t> le(2048, 0);
+    const auto put = [&](size_t at, uint32_t x, int n) {
+        for (int k = 0; k < n; ++k) le[at + static_cast<size_t>(k)] = static_cast<uint8_t>(x >> (8 * k));
+    };
+    std::memcpy(le.data(), "XPDS", 4);
+    put(4, 2048, 4), put(768, 4, 2), put(770, 2, 2), put(772, 3, 4), put(776, 1, 4), put(780 + 28, 2048, 4);
+    le[780 + 20] = 6, le[780 + 21] = 3, le[780 + 22] = 255, le[780 + 23] = 8;
+    le.insert(le.end(), {1, 2, 3, 0});
+    RasterImage d;
+    CHECK(decodeDpx(le, d, err) && d.width == 1 && d.height == 3 && d.sample == S::U8 && d.data == (std::vector<uint8_t>{1, 2, 3}));
+    CHECK(d.warnings.size() == 2 && d.warnings[1].find("logarithmique (3)") != std::string::npos);
+    le[780 + 20] = 100; // descripteur ABGR : refusé
+    CHECK(!decodeDpx(le, d, err) && !err.empty());
+    // Cineon : 10 bits, gris ou RVB ; les valeurs 16 bits vont au code 10 bits le plus proche et reviennent élargies
+    for (L l : {L::Gray, L::Rgb}) {
+        const RasterImage src = make(24 / RasterImage::channels(l), 1, l, S::U16, v);
+        const auto cin = encodeCineon(src, err);
+        CHECK(cin.size() > 2048 && be32(cin, 0) == 0x802A5FD7 && be32(cin, 20) == cin.size() && cin[193] == RasterImage::channels(l));
+        RasterImage back, again;
+        CHECK(decodeCineon(cin, back, err) && back.layout == l && back.sample == S::U16 && !decodeDpx(cin, again, err));
+        bool near = true;
+        for (size_t i = 0; i < v.size(); ++i) near = near && std::abs(back.u16(i) - v[i]) <= 33;
+        CHECK(near && decodeCineon(encodeCineon(back, err), again, err) && again.data == back.data);
+    }
+    CHECK(encodeCineon(make(1, 1, L::Rgba, S::U8, {1, 2, 3, 4}), err).empty());
+    std::vector<uint8_t> cut = encodeCineon(make(4, 4, L::Rgb, S::U8, std::vector<uint16_t>(48, 9)), err);
+    cut.pop_back();
+    RasterImage t;
+    CHECK(!decodeCineon(cut, t, err));
+}
+
+// ---------------------------------------------------------------- petits formats de PhotoCraft (core/rastercodecs.h)
+
+static RasterImage rasterOf(int w, int h, RasterImage::Layout l, RasterImage::Sample s, const std::vector<uint16_t>& v)
+{
+    RasterImage im;
+    im.allocate(w, h, l, s);
+    for (size_t i = 0; i < v.size(); ++i) {
+        if (s == RasterImage::Sample::U8) im.data[i] = static_cast<uint8_t>(v[i]);
+        else if (s == RasterImage::Sample::U16) im.setU16(i, v[i]);
+        else im.setF32(i, v[i] / 1000.f);
+    }
+    return im;
+}
+
+static void testRasterTga()
+{
+    using L = RasterImage::Layout;
+    using S = RasterImage::Sample;
+    std::string err;
+    RasterImage t;
+    // Fait à la main : type 2, 24 bits, origine en haut à gauche (bit 5), 2 × 1 en BGR
+    std::vector<uint8_t> raw{0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 1, 0, 24, 0x20, 30, 20, 10, 3, 2, 1};
+    CHECK(rasterFormatOf(raw) == RasterFormat::Targa && decodeTga(raw, t, err) && t.layout == L::Rgb && t.data == (std::vector<uint8_t>{10, 20, 30, 1, 2, 3}));
+    raw[17] = 0x30; // de droite à gauche
+    CHECK(decodeTga(raw, t, err) && t.data == (std::vector<uint8_t>{1, 2, 3, 10, 20, 30}));
+    // Palette de 16 bits (5 bits par primaire) et index de 8 bits, origine en bas : 1 × 2
+    std::vector<uint8_t> mapped{0, 1, 1, 0, 0, 2, 0, 16, 0, 0, 0, 0, 1, 0, 2, 0, 8, 0, 0x1f, 0, 0xe0, 0x03, 1, 0};
+    CHECK(decodeTga(mapped, t, err) && t.layout == L::Rgb && t.height == 2 && t.data == (std::vector<uint8_t>{0, 0, 255, 0, 255, 0}));
+    mapped[22] = 5; // index hors de la palette
+    CHECK(!decodeTga(mapped, t, err) && !err.empty());
+    // Gris et alpha sur 16 bits, en RLE
+    std::vector<uint8_t> ga{0, 0, 11, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3, 0, 1, 0, 16, 0x28, 0x82, 100, 200};
+    CHECK(decodeTga(ga, t, err) && t.layout == L::GrayA && t.data == (std::vector<uint8_t>{100, 200, 100, 200, 100, 200}));
+    // Allers-retours (RLE, lignes de bas en haut, pied TGA 2.0)
+    for (L l : {L::Gray, L::GrayA, L::Rgb, L::Rgba}) {
+        std::vector<uint16_t> v;
+        for (int i = 0; i < 5 * 3 * RasterImage::channels(l); ++i) v.push_back(static_cast<uint16_t>(i < 12 ? 7 : i * 37 % 256));
+        const RasterImage src = rasterOf(5, 3, l, S::U8, v);
+        const std::vector<uint8_t> file = encodeTga(src, err);
+        CHECK(file.size() > 44 && std::memcmp(file.data() + file.size() - 18, "TRUEVISION-XFILE.", 18) == 0);
+        CHECK(decodeTga(file, t, err) && t.layout == l && t.data == src.data);
+    }
+    // Paquets de PhotoCraft (codecs/tga.rs) : 129 pixels égaux font un paquet de 128 et un de 1 ; une ligne ne déborde pas
+    const std::vector<uint8_t> runs = encodeTga(rasterOf(129, 2, L::Gray, S::U8, std::vector<uint16_t>(258, 9)), err);
+    CHECK(runs.size() == 18 + 2 * 4 + 26 && runs[18] == 0xff && runs[20] == 0 && runs[22] == 0xff);
+    CHECK(encodeTga(rasterOf(1, 1, L::Rgb, S::U16, {1, 2, 3}), err).empty() && encodeTga(rasterOf(65536, 1, L::Gray, S::U8, {}), err).empty());
+    // À l'ouverture, un Targa RVBA garde ses couleurs sous un alpha nul et met l'alpha dans la couche « Alpha 1 »
+    FlatImage flat;
+    CHECK(decodeRasterFile(RasterFormat::Targa, encodeTga(rasterOf(2, 1, L::Rgba, S::U8, {10, 20, 30, 0, 40, 50, 60, 255}), err), flat, err));
+    CHECK(!flat.alpha && flat.extras.size() == 1 && flat.extras[0].a[0] == 0.f && flat.extras[0].a[1] == 1.f && flat.at(0)[0] == 10 && flat.at(0)[3] == 255);
+    const Document doc = documentFromFlat(flat, "Arrière-plan", "Calque 0");
+    CHECK(doc.layer(0).background && doc.channels.size() == 1 && doc.channels[0].name == "Alpha 1");
+    // À l'écriture, la couche alpha seule devient l'alpha (couleurs posées sur du blanc sous la transparence)
+    FlatImage out;
+    out.allocate(1, 1, {ColorMode::Rgb, SampleType::U8});
+    std::memcpy(out.at(0), "\x00\x00\x00\x00", 4);
+    out.alpha = true;
+    out.extras.push_back({"Alpha 1", {0.5f}});
+    std::vector<std::string> notes;
+    CHECK(decodeTga(encodeRasterFile(RasterFormat::Targa, out, err, &notes), t, err) && t.data == (std::vector<uint8_t>{255, 255, 255, 128}) && notes.size() == 1);
+    out.extras.clear();
+    std::memcpy(out.at(0), "\x0a\x14\x1e\xff", 4);
+    out.alpha = false;
+    CHECK(decodeTga(encodeRasterFile(RasterFormat::Targa, out, err), t, err) && t.layout == L::Rgb && t.data == (std::vector<uint8_t>{10, 20, 30}));
+}
+
+static void testRasterQoiPcx()
+{
+    using L = RasterImage::Layout;
+    std::string err;
+    RasterImage t;
+    // QOI : RVB 4 × 1, une couleur, une suite, un écart, un écart de luminance, puis la fin
+    std::vector<uint8_t> q{'q', 'o', 'i', 'f', 0, 0, 0, 5, 0, 0, 0, 1, 3, 0};
+    q.insert(q.end(), {0xfe, 100, 150, 200, 0xc0, 0x40 | 3 << 4 | 2 << 2 | 1, 0x80 | 36, 0x88, 0xc0});
+    q.insert(q.end(), {0, 0, 0, 0, 0, 0, 0, 1});
+    CHECK(rasterFormatOf(q) == RasterFormat::Qoi && decodeQoi(q, t, err) && t.layout == L::Rgb && t.width == 5);
+    CHECK(t.data == (std::vector<uint8_t>{100, 150, 200, 100, 150, 200, 101, 150, 199, 105, 154, 203, 105, 154, 203}));
+    q[12] = 5;
+    CHECK(!decodeQoi(q, t, err));
+    // PCX 24 bits : 2 × 1, trois plans par ligne, résolution 300 ppp
+    std::vector<uint8_t> pcx(128, 0);
+    pcx[0] = 0x0a, pcx[1] = 5, pcx[2] = 1, pcx[3] = 8, pcx[8] = 1, pcx[12] = 44, pcx[13] = 1, pcx[14] = 44, pcx[15] = 1, pcx[65] = 3, pcx[66] = 2;
+    pcx.insert(pcx.end(), {10, 40, 20, 50, 0xc2, 30});
+    CHECK(rasterFormatOf(pcx) == RasterFormat::Pcx && decodePcx(pcx, t, err) && t.layout == L::Rgb && t.dpi == 300);
+    CHECK(t.data == (std::vector<uint8_t>{10, 20, 30, 40, 50, 30}));
+    // 8 bits à index avec la palette VGA de la fin
+    std::vector<uint8_t> vga = pcx;
+    vga.resize(128);
+    vga[65] = 1;
+    vga.insert(vga.end(), {0xc2, 1});
+    vga.push_back(0x0c);
+    for (int i = 0; i < 256; ++i) vga.insert(vga.end(), {static_cast<uint8_t>(i), static_cast<uint8_t>(255 - i), 7});
+    CHECK(decodePcx(vga, t, err) && t.data == (std::vector<uint8_t>{1, 254, 7, 1, 254, 7}));
+    vga.resize(130);
+    CHECK(!decodePcx(vga, t, err) && !err.empty()); // pas de palette
+    pcx.pop_back();
+    CHECK(!decodePcx(pcx, t, err));
+}
+
+static void testRasterPnm()
+{
+    using L = RasterImage::Layout;
+    using S = RasterImage::Sample;
+    std::string err;
+    RasterImage t;
+    const auto bytes = [](const std::string& s) { return std::vector<uint8_t>(s.begin(), s.end()); };
+    CHECK(decodePnm(bytes("P1\n# c\n3 1\n0 1\n0"), t, err) && t.data == (std::vector<uint8_t>{255, 0, 255}));
+    CHECK(decodePnm(bytes("P2 2 1 15 0 15"), t, err) && t.sample == S::U8 && t.data == (std::vector<uint8_t>{0, 255}));
+    std::vector<uint8_t> p5 = bytes("P5 2 1 1023\n");
+    p5.insert(p5.end(), {0, 0, 3, 0xff});
+    CHECK(rasterFormatOf(p5) == RasterFormat::Netpbm && decodePnm(p5, t, err) && t.sample == S::U16 && t.u16(0) == 0 && t.u16(1) == 65535);
+    std::vector<uint8_t> p4 = bytes("P4 # c\n9 1\n");
+    p4.insert(p4.end(), {0x80, 0x80});
+    CHECK(decodePnm(p4, t, err) && t.width == 9 && t.data[0] == 0 && t.data[1] == 255 && t.data[8] == 0);
+    std::vector<uint8_t> pam = bytes("P7\nWIDTH 1\nHEIGHT 1\nDEPTH 4\nMAXVAL 255\nTUPLTYPE CMYK\nENDHDR\n");
+    pam.insert(pam.end(), {1, 2, 3, 4});
+    CHECK(decodePnm(pam, t, err) && t.layout == L::Cmyk && t.data == (std::vector<uint8_t>{1, 2, 3, 4}));
+    std::vector<uint8_t> pfm = bytes("Pf\n1 2\n-1.0\n");
+    for (float f : {0.25f, 2.f}) {
+        uint32_t u;
+        std::memcpy(&u, &f, 4);
+        for (int k = 0; k < 32; k += 8) pfm.push_back(static_cast<uint8_t>(u >> k));
+    }
+    CHECK(decodePnm(pfm, t, err) && t.sample == S::F32 && t.f32(0) == 2.f && t.f32(1) == 0.25f); // de bas en haut
+    CHECK(!decodePnm(bytes("P2 1 1 255 300"), t, err) && !decodePnm(bytes("P6 2 2 255\n12"), t, err) && !decodePnm(bytes("P7\nWIDTH 1\nENDHDR\n"), t, err));
+    // L'encodeur choisit P5, P6, P7 ou PFM d'après l'image
+    for (L l : {L::Gray, L::Rgb, L::GrayA, L::Rgba, L::Cmyk, L::CmykA})
+        for (S s : {S::U8, S::U16, S::F32}) {
+            if (s == S::F32 && l != L::Gray && l != L::Rgb) continue;
+            std::vector<uint16_t> v;
+            for (int i = 0; i < 6 * RasterImage::channels(l); ++i) v.push_back(static_cast<uint16_t>(i * 41 % 250));
+            const RasterImage src = rasterOf(3, 2, l, s, v);
+            const std::vector<uint8_t> file = encodePnm(src, err);
+            CHECK(file[0] == 'P' && file[1] == (s == S::F32 ? (l == L::Rgb ? 'F' : 'f') : l == L::Gray ? '5' : l == L::Rgb ? '6' : '7'));
+            CHECK(decodePnm(file, t, err) && t.layout == l && t.sample == s && t.data == src.data);
+        }
+}
+
+static void testRasterIff()
+{
+    using L = RasterImage::Layout;
+    std::string err;
+    RasterImage t;
+    // Tests de PhotoCraft (codecs/iff.rs) : FORM ILBM avec BMHD, CMAP et BODY
+    const auto ilbm = [](uint16_t w, uint16_t h, uint8_t planes, const std::vector<std::array<uint8_t, 3>>& pal, uint8_t compression, const std::vector<uint8_t>& body) {
+        std::vector<uint8_t> b{'F', 'O', 'R', 'M', 0, 0, 0, 0, 'I', 'L', 'B', 'M', 'B', 'M', 'H', 'D', 0, 0, 0, 20};
+        b.insert(b.end(), {static_cast<uint8_t>(w >> 8), static_cast<uint8_t>(w), static_cast<uint8_t>(h >> 8), static_cast<uint8_t>(h), 0, 0, 0, 0, planes, 0, compression, 0, 0, 0, 1, 1, 0, 0, 0, 0});
+        b.insert(b.end(), {'C', 'M', 'A', 'P', 0, 0, 0, static_cast<uint8_t>(pal.size() * 3)});
+        for (const auto& c : pal) b.insert(b.end(), c.begin(), c.end());
+        if (pal.size() % 2) b.push_back(0);
+        b.insert(b.end(), {'B', 'O', 'D', 'Y', 0, 0, static_cast<uint8_t>(body.size() >> 8), static_cast<uint8_t>(body.size())});
+        b.insert(b.end(), body.begin(), body.end());
+        if (body.size() % 2) b.push_back(0);
+        const auto n = static_cast<uint32_t>(b.size() - 8);
+        for (int k = 0; k < 4; ++k) b[4 + static_cast<size_t>(k)] = static_cast<uint8_t>(n >> (24 - 8 * k));
+        return b;
+    };
+    const std::vector<std::array<uint8_t, 3>> pal{{10, 20, 30}, {40, 50, 60}, {70, 80, 90}, {100, 110, 120}};
+    std::vector<uint8_t> b = ilbm(2, 1, 2, pal, 0, {0x40, 0, 0x40, 0});
+    CHECK(rasterFormatOf(b) == RasterFormat::Iff && decodeIff(b, t, err) && t.layout == L::Rgb && t.data == (std::vector<uint8_t>{10, 20, 30, 100, 110, 120}));
+    CHECK(decodeIff(ilbm(2, 1, 2, pal, 1, {1, 0x40, 0, 1, 0x40, 0}), t, err) && t.data == (std::vector<uint8_t>{10, 20, 30, 100, 110, 120}));
+    CHECK(decodeIff(ilbm(2, 1, 1, {}, 0, {0x40, 0}), t, err) && t.data == (std::vector<uint8_t>{0, 0, 0, 255, 255, 255})); // rampe de gris
+    CHECK(decodeIff(ilbm(1, 1, 2, {{10, 20, 30}}, 0, {0x80, 0, 0x80, 0}), t, err) && t.data == (std::vector<uint8_t>{0, 0, 0})); // entrée manquante : noir
+    // PBM : index par octet, lignes de longueur paire
+    for (auto [c, body] : {std::pair<uint8_t, std::vector<uint8_t>>{0, {2, 0, 1, 255, 1, 2, 0, 255}}, {1, {3, 2, 0, 1, 255, 3, 1, 2, 0, 255}}}) {
+        std::vector<uint8_t> p = ilbm(3, 2, 8, {{10, 20, 30}, {40, 50, 60}, {70, 80, 90}}, c, body);
+        std::memcpy(p.data() + 8, "PBM ", 4);
+        CHECK(decodeIff(p, t, err) && t.data == (std::vector<uint8_t>{70, 80, 90, 10, 20, 30, 40, 50, 60, 40, 50, 60, 70, 80, 90, 10, 20, 30}));
+    }
+    // Transparence : plan de masque (1) ou couleur transparente (2)
+    for (uint8_t masking : {1, 2}) {
+        std::vector<uint8_t> m = ilbm(2, 1, 1, {{10, 20, 30}, {40, 50, 60}}, 0, masking == 1 ? std::vector<uint8_t>{0x40, 0, 0x40, 0} : std::vector<uint8_t>{0x40, 0});
+        m[29] = masking;
+        CHECK(decodeIff(m, t, err) && t.layout == L::Rgba && t.data == (std::vector<uint8_t>{10, 20, 30, 0, 40, 50, 60, 255}));
+    }
+    // HAM et EHB refusés plutôt que de fausses couleurs ; 9 plans non pris en charge ; fichier tronqué
+    std::vector<uint8_t> ham = ilbm(1, 1, 1, {}, 0, {0, 0});
+    ham.insert(ham.end(), {'C', 'A', 'M', 'G', 0, 0, 0, 4, 0, 0, 0x08, 0});
+    const auto n = static_cast<uint32_t>(ham.size() - 8);
+    ham[6] = static_cast<uint8_t>(n >> 8), ham[7] = static_cast<uint8_t>(n);
+    CHECK(!decodeIff(ham, t, err) && err.find("HAM") != std::string::npos);
+    CHECK(!decodeIff(ilbm(1, 1, 9, {}, 0, {0, 0}), t, err));
+    for (size_t cut : {size_t(0), size_t(8), size_t(40), b.size() - 1}) CHECK(!decodeIff(std::vector<uint8_t>(b.begin(), b.begin() + static_cast<std::ptrdiff_t>(cut)), t, err));
+    // 24 plans écrits en ByteRun1, relus à l'identique (37 de large : trois mots par ligne de plan)
+    std::vector<uint16_t> v;
+    for (int i = 0; i < 37 * 3 * 3; ++i) v.push_back(static_cast<uint16_t>(i * 7 % 256));
+    const RasterImage src = rasterOf(37, 3, L::Rgb, RasterImage::Sample::U8, v);
+    const std::vector<uint8_t> file = encodeIff(src, err);
+    CHECK(file.size() > 48 && file[20 + 8] == 24 && file[20 + 10] == 1 && decodeIff(file, t, err) && t.layout == L::Rgb && t.data == src.data);
+    // L'alpha devient un plan de masque : 128 ou plus est opaque
+    CHECK(decodeIff(encodeIff(rasterOf(4, 1, L::Rgba, RasterImage::Sample::U8, {10, 20, 30, 0, 40, 50, 60, 127, 70, 80, 90, 128, 1, 2, 3, 255}), err), t, err));
+    CHECK(t.layout == L::Rgba && t.data == (std::vector<uint8_t>{10, 20, 30, 0, 40, 50, 60, 0, 70, 80, 90, 255, 1, 2, 3, 255}));
+    CHECK(encodeIff(rasterOf(1, 1, L::Gray, RasterImage::Sample::U8, {0}), err).empty());
+    // Une image en gris est enregistrée en RVB
+    FlatImage g;
+    g.allocate(1, 1, {ColorMode::Grayscale, SampleType::U8});
+    g.at(0)[0] = 77, g.at(0)[1] = 255;
+    CHECK(decodeIff(encodeRasterFile(RasterFormat::Iff, g, err), t, err) && t.data == (std::vector<uint8_t>{77, 77, 77}));
+}
+
+static void testRasterFits()
+{
+    using S = RasterImage::Sample;
+    std::string err;
+    RasterImage t;
+    const auto header = [](std::vector<std::string> cards) {
+        std::vector<uint8_t> b;
+        cards.push_back("END");
+        for (std::string c : cards) {
+            c.resize(80, ' ');
+            b.insert(b.end(), c.begin(), c.end());
+        }
+        b.resize((b.size() + 2879) / 2880 * 2880, ' ');
+        return b;
+    };
+    // Tests de PhotoCraft (codecs/fits.rs) : appareil 16 bits avec BZERO, gardé exact, lignes de bas en haut
+    std::vector<uint8_t> b = header({"SIMPLE  =                    T", "BITPIX  =                   16", "NAXIS   =                    2", "NAXIS1  =                    2",
+                                     "NAXIS2  =                    2", "BZERO   =                32768", "OBJECT  = 'M 31    '"});
+    for (int v : {0, 1000, 40000, 65535}) {
+        const auto s = static_cast<uint16_t>(v - 32768);
+        b.push_back(static_cast<uint8_t>(s >> 8));
+        b.push_back(static_cast<uint8_t>(s));
+    }
+    CHECK(rasterFormatOf(b) == RasterFormat::Fits && decodeFits(b, t, err) && t.sample == S::U16);
+    CHECK(t.u16(0) == 40000 && t.u16(1) == 65535 && t.u16(2) == 0 && t.u16(3) == 1000);
+    std::vector<uint8_t> td = header({"SIMPLE  = T", "BITPIX  = 8", "NAXIS   = 2", "NAXIS1  = 1", "NAXIS2  = 2", "ROWORDER= 'TOP-DOWN'"});
+    td.insert(td.end(), {10, 20});
+    CHECK(decodeFits(td, t, err) && t.data == (std::vector<uint8_t>{10, 20}));
+    // Flottants en ADU ramenés par 65535 ; NaN lu 0
+    std::vector<uint8_t> adu = header({"SIMPLE  = T", "BITPIX  = -32", "NAXIS   = 2", "NAXIS1  = 2", "NAXIS2  = 1"});
+    for (uint32_t u : {0x477fff00u, 0x7fc00000u}) // 65535.0 et NaN
+        for (int k = 24; k >= 0; k -= 8) adu.push_back(static_cast<uint8_t>(u >> k));
+    CHECK(decodeFits(adu, t, err) && t.sample == S::F32 && t.f32(0) == 1.f && t.f32(1) == 0.f);
+    // Valeurs signées négatives : en flottants
+    std::vector<uint8_t> neg = header({"SIMPLE  = T", "BITPIX  = 16", "NAXIS   = 2", "NAXIS1  = 2", "NAXIS2  = 1"});
+    neg.insert(neg.end(), {0xff, 0x9c, 0x03, 0xe8});
+    CHECK(decodeFits(neg, t, err) && t.sample == S::F32);
+    // Extension IMAGE après une primaire vide ; fpack refusé ; plans en trop signalés
+    std::vector<uint8_t> ext = header({"SIMPLE  = T", "BITPIX  = 8", "NAXIS   = 0", "EXTEND  = T"});
+    const std::vector<uint8_t> image = header({"XTENSION= 'IMAGE   '", "BITPIX  = 8", "NAXIS   = 2", "NAXIS1  = 1", "NAXIS2  = 1", "PCOUNT  = 0", "GCOUNT  = 1"});
+    ext.insert(ext.end(), image.begin(), image.end());
+    ext.push_back(42);
+    CHECK(decodeFits(ext, t, err) && t.data == (std::vector<uint8_t>{42}));
+    std::vector<uint8_t> fpack = header({"SIMPLE  = T", "BITPIX  = 8", "NAXIS   = 0"});
+    for (const auto& h : {header({"XTENSION= 'BINTABLE'", "BITPIX  = 8", "NAXIS   = 2", "NAXIS1  = 0", "NAXIS2  = 0", "ZIMAGE  = T"}), header({"XTENSION= 'BINTABLE'", "BITPIX  = 8", "NAXIS   = 1", "NAXIS1  = 0"})})
+        fpack.insert(fpack.end(), h.begin(), h.end());
+    CHECK(!decodeFits(fpack, t, err) && err.find("fpack") != std::string::npos);
+    std::vector<uint8_t> cube = header({"SIMPLE  = T", "BITPIX  = 8", "NAXIS   = 3", "NAXIS1  = 1", "NAXIS2  = 1", "NAXIS3  = 4"});
+    cube.insert(cube.end(), {1, 2, 3, 4});
+    CHECK(decodeFits(cube, t, err) && t.layout == RasterImage::Layout::Gray && t.warnings.size() == 1);
+    // En-têtes hostiles : erreur sans planter
+    for (const std::vector<std::string>& extra : std::vector<std::vector<std::string>>{{"NAXIS   = 2", "NAXIS1  = 4294967296", "NAXIS2  = 1"}, {"NAXIS   = 2", "NAXIS1  = -5", "NAXIS2  = 1"},
+                                                                                     {"NAXIS   = 2", "NAXIS1  = 2000000", "NAXIS2  = 2000000"}, {"NAXIS   = 1000"}, {"NAXIS   = 2"},
+                                                                                     {"NAXIS   = 2", "NAXIS1  = 100", "NAXIS2  = 100"}}) {
+        std::vector<std::string> cards{"SIMPLE  = T", "BITPIX  = 16"};
+        cards.insert(cards.end(), extra.begin(), extra.end());
+        CHECK(!decodeFits(header(cards), t, err));
+    }
+    // Écriture : 8 et 16 bits exacts, flottants bornés à 0..1, RVB en trois plans de bas en haut
+    for (S s : {S::U8, S::U16, S::F32})
+        for (RasterImage::Layout l : {RasterImage::Layout::Gray, RasterImage::Layout::Rgb}) {
+            std::vector<uint16_t> v;
+            for (int i = 0; i < 6 * RasterImage::channels(l); ++i) v.push_back(static_cast<uint16_t>(i * 53 % 250));
+            const RasterImage src = rasterOf(3, 2, l, s, v);
+            const std::vector<uint8_t> file = encodeFits(src, err);
+            CHECK(file.size() % 2880 == 0 && decodeFits(file, t, err) && t.layout == l && t.sample == s && t.data == src.data);
+        }
+    const std::vector<uint8_t> hdr = encodeFits(rasterOf(2, 1, RasterImage::Layout::Gray, S::F32, {500, 3000}), err);
+    CHECK(decodeFits(hdr, t, err) && t.f32(0) == 0.5f && t.f32(1) == 1.f);
+    CHECK(std::string(hdr.begin(), hdr.begin() + 30) == "SIMPLE  =                    T");
+}
+
+static void testRasterDicom()
+{
+    using L = RasterImage::Layout;
+    std::string err;
+    RasterImage t;
+    // Le fichier de PhotoCraft (codecs/dicom.rs synth) : méta en VR explicite, puis les éléments du groupe 0028 et les pixels
+    const auto synth = [](const std::string& ts, bool explicitVr, uint16_t planar, uint16_t rows, uint16_t cols, uint16_t samples, uint16_t bits, std::string photometric, const std::vector<uint8_t>& pixels) {
+        std::vector<uint8_t> b(128, 0);
+        b.insert(b.end(), {'D', 'I', 'C', 'M'});
+        const auto le16 = [&](uint16_t v) { b.insert(b.end(), {static_cast<uint8_t>(v), static_cast<uint8_t>(v >> 8)}); };
+        const auto le32 = [&](uint32_t v) { le16(static_cast<uint16_t>(v)), le16(static_cast<uint16_t>(v >> 16)); };
+        std::string uid = ts;
+        if (uid.size() % 2) uid.push_back('\0');
+        le16(2), le16(0x10), b.insert(b.end(), {'U', 'I'}), le16(static_cast<uint16_t>(uid.size())), b.insert(b.end(), uid.begin(), uid.end());
+        const auto us = [&](uint16_t e, uint16_t v) {
+            le16(0x28), le16(e);
+            if (explicitVr) b.insert(b.end(), {'U', 'S'}), le16(2);
+            else le32(2);
+            le16(v);
+        };
+        us(0x10, rows), us(0x11, cols), us(0x02, samples), us(0x06, planar);
+        if (photometric.size() % 2) photometric.push_back('\0');
+        le16(0x28), le16(0x04);
+        if (explicitVr) b.insert(b.end(), {'C', 'S'}), le16(static_cast<uint16_t>(photometric.size()));
+        else le32(static_cast<uint32_t>(photometric.size()));
+        b.insert(b.end(), photometric.begin(), photometric.end());
+        us(0x100, bits), us(0x101, bits), us(0x102, static_cast<uint16_t>(bits - 1)), us(0x103, 0);
+        le16(0x7fe0), le16(0x10);
+        if (explicitVr) b.insert(b.end(), {'O', 'B'}), le16(0);
+        le32(static_cast<uint32_t>(pixels.size()));
+        b.insert(b.end(), pixels.begin(), pixels.end());
+        return b;
+    };
+    const std::string evr = "1.2.840.10008.1.2.1";
+    std::vector<uint8_t> mono = synth(evr, true, 0, 2, 2, 1, 8, "MONOCHROME2", {0, 51, 102, 255});
+    CHECK(rasterFormatOf(mono) == RasterFormat::Dicom && decodeDicom(mono, t, err) && t.layout == L::Gray && t.data == (std::vector<uint8_t>{0, 51, 102, 255}));
+    CHECK(decodeDicom(synth(evr, true, 0, 3, 1, 1, 16, "MONOCHROME2", {0, 0, 0, 0x80, 0xff, 0xff}), t, err) && t.sample == RasterImage::Sample::U16 && t.u16(0) == 0 && t.u16(2) == 65535);
+    CHECK(decodeDicom(synth(evr, true, 0, 2, 1, 1, 8, "MONOCHROME1", {0, 255}), t, err) && t.data == (std::vector<uint8_t>{255, 0}));
+    CHECK(decodeDicom(synth(evr, true, 1, 1, 2, 3, 8, "RGB", {10, 40, 20, 50, 30, 60}), t, err) && t.layout == L::Rgb && t.data == (std::vector<uint8_t>{10, 20, 30, 40, 50, 60}));
+    CHECK(decodeDicom(synth(evr, true, 0, 1, 1, 3, 8, "YBR_FULL", {128, 128, 128}), t, err) && std::abs(t.data[0] - t.data[1]) <= 1 && std::abs(t.data[1] - t.data[2]) <= 1);
+    CHECK(decodeDicom(synth("1.2.840.10008.1.2", false, 0, 2, 2, 1, 8, "MONOCHROME2", {0, 51, 102, 255}), t, err) && t.data == (std::vector<uint8_t>{0, 51, 102, 255}));
+    // Syntaxe compressée (JPEG…) refusée, comme dans PhotoCraft ; fichier tronqué
+    CHECK(!decodeDicom(synth("1.2.840.10008.1.2.4", true, 0, 1, 1, 1, 8, "MONOCHROME2", {0}), t, err) && err.find("1.2.840.10008.1.2.4") != std::string::npos);
+    for (size_t cut : {size_t(0), size_t(128), size_t(140), mono.size() - 1}) CHECK(!decodeDicom(std::vector<uint8_t>(mono.begin(), mono.begin() + static_cast<std::ptrdiff_t>(cut)), t, err));
+}
+
+static void testRasterCodecs()
+{
+    testRasterTga();
+    testRasterQoiPcx();
+    testRasterPnm();
+    testRasterIff();
+    testRasterFits();
+    testRasterDicom();
+    testRasterDds();
+    testRasterDpx();
+    // Reconnaissance : extensions de PhotoCraft (format.rs), formats lus seulement
+    CHECK(rasterFormatForSuffix("icb") == RasterFormat::Targa && rasterFormatForSuffix("fts") == RasterFormat::Fits && rasterFormatForSuffix("lbm") == RasterFormat::Iff);
+    CHECK(rasterFormatForSuffix("pfm") == RasterFormat::Netpbm && rasterFormatForSuffix("dc3") == RasterFormat::Dicom && rasterFormatForSuffix("png") == RasterFormat::None);
+    CHECK(!rasterWritable(RasterFormat::Pcx) && !rasterWritable(RasterFormat::Qoi) && !rasterWritable(RasterFormat::Dicom) && rasterWritable(RasterFormat::Cineon));
+    CHECK(rasterFormatOf({0x89, 'P', 'N', 'G', 0, 0, 0, 0}) == RasterFormat::None && rasterFormatOf({'S', 'D', 'P', 'X'}) == RasterFormat::Dpx);
+    // Un document 16 bits en gris garde sa profondeur en FITS ; la transparence est posée sur du blanc
+    FlatImage g;
+    g.allocate(2, 1, {ColorMode::Grayscale, SampleType::U16});
+    g.alpha = true;
+    writeSample(g.at(0), SampleType::U16, 0, 0.f), writeSample(g.at(0), SampleType::U16, 1, 0.f);
+    writeSample(g.at(1), SampleType::U16, 0, 1000 / 65535.f), writeSample(g.at(1), SampleType::U16, 1, 1.f);
+    std::string err;
+    std::vector<std::string> notes;
+    FlatImage back;
+    CHECK(decodeRasterFile(RasterFormat::Fits, encodeRasterFile(RasterFormat::Fits, g, err, &notes), back, err) && notes.size() == 1);
+    CHECK(back.format == (PixelFormat{ColorMode::Grayscale, SampleType::U16}) && !back.alpha && readSample(back.at(0), SampleType::U16, 0) == 1.f && std::lround(readSample(back.at(1), SampleType::U16, 0) * 65535) == 1000);
+    CHECK(encodeRasterFile(RasterFormat::Pcx, g, err).empty() && !err.empty());
+}
+
+
+// Panneau Historique : instantanés et source de la Forme d'historique (PhotoCraft history_cmds.rs,
+// history_source_cmds.rs, history_brush_default_source_tests.rs, history_brush_future_source_tests.rs)
+static void testHistorySnapshots()
+{
+    const auto paintRed = [](Document& d, int layer) { d.layer(layer).pixels.fillRect({0, 0, 8, 8}, {255, 0, 0, 255}); };
+    // Nouveau, deux étapes, puis Annuler : le dernier état est rétablissable (stepped_back de PhotoCraft)
+    const auto steppedBack = [](Document& d, History& h) {
+        d.addLayer("Arrière-plan");
+        h.reset(d, "Nouveau", "Sans titre-1");
+        d.addLayer("Calque 1");
+        h.push(d, "Nouveau calque");
+        d.addLayer("Calque 2");
+        h.push(d, "Nouveau calque");
+        h.undo(d);
+    };
+    {
+        // #12845 : la source par défaut est l'instantané d'ouverture, nommé d'après le document
+        Document d(8, 8);
+        d.addLayer("Arrière-plan");
+        History h;
+        h.reset(d, "Nouveau", "Sans titre-1");
+        CHECK(h.snapshotCount() == 1 && h.snapshotName(0) == "Sans titre-1" && h.isOpenSnapshot(0) && h.snapshotId(0) == 0);
+        CHECK(h.sourceSnapshotIndex() == 0 && h.sourceStateIndex() == -1 && h.hasSource());
+        d.addLayer("Calque 1");
+        h.push(d, "Nouveau calque");
+        CHECK(h.sourceSnapshotIndex() == 0);
+        // Elle survit à un historique plein : l'instantané n'est pas un état
+        h.setLimit(2);
+        for (int k = 0; k < 6; ++k) {
+            d.addLayer("Calque");
+            h.push(d, "Nouveau calque");
+        }
+        CHECK(h.count() == 2 && h.label(0) != "Nouveau");
+        CHECK(h.sourceSnapshotIndex() == 0 && h.snapshotCount() == 1 && h.sourceWidth() == 8);
+        CHECK(h.sourceLayer(d.layer(0).uid) && !h.sourceLayer(d.layer(1).uid));
+    }
+    {
+        // Supprimer l'instantané d'ouverture : plus de source ; un état choisi ensuite marche
+        Document d(8, 8);
+        d.addLayer("Arrière-plan");
+        History h;
+        h.reset(d, "Nouveau", "Sans titre-1");
+        CHECK(h.deleteSnapshot(0) && !h.hasSource() && h.sourceStateIndex() == -1 && h.sourceSnapshotIndex() == -1);
+        CHECK(!h.sourceLayer(d.layer(0).uid) && h.sourceWidth() == 0);
+        CHECK(h.setSourceState(0) && h.sourceStateIndex() == 0);
+    }
+    {
+        // Un état choisi survit à la suppression de l'instantané d'ouverture
+        Document d(8, 8);
+        d.addLayer("Arrière-plan");
+        History h;
+        h.reset(d, "Nouveau", "Sans titre-1");
+        d.addLayer("Calque 1");
+        h.push(d, "Nouveau calque");
+        CHECK(h.setSourceState(1) && h.sourceStateIndex() == 1);
+        h.deleteSnapshot(0);
+        CHECK(h.sourceStateIndex() == 1 && h.label(h.sourceStateIndex()) == "Nouveau calque");
+    }
+    {
+        // Options d'historique › Créer automatiquement le premier instantané décoché : l'état le plus ancien
+        History::autoFirstSnapshot = false;
+        Document d(8, 8);
+        d.addLayer("Arrière-plan");
+        History h;
+        h.reset(d, "Nouveau", "Sans titre-1");
+        History::autoFirstSnapshot = true;
+        CHECK(h.snapshotCount() == 0 && h.sourceStateIndex() == 0);
+        d.addLayer("Calque 1");
+        h.push(d, "Nouveau calque");
+        h.undo(d);
+        CHECK(h.sourceStateIndex() == 0); // l'état courant est rétablissable : la source reste le premier
+        CHECK(h.setSourceState(1) && h.label(h.sourceStateIndex()) == "Nouveau calque");
+        // Le premier nouvel instantané s'appelle quand même « Instantané 1 »
+        CHECK(h.newSnapshot(d, {}) == 0 && h.snapshotName(0) == "Instantané 1");
+    }
+    {
+        // Un remplaçant nommé d'après le document emporte l'instantané d'ouverture, donc la source par défaut ; les
+        // identifiants ne sont jamais réutilisés
+        Document d(8, 8);
+        d.addLayer("Arrière-plan");
+        History h;
+        h.reset(d, "Nouveau", "Sans titre-1");
+        d.addLayer("Calque 1");
+        h.push(d, "Nouveau calque");
+        const int fresh = h.newSnapshot(d, "Sans titre-1", History::SnapshotFrom::Document, true);
+        CHECK(fresh == 0 && h.snapshotCount() == 1 && h.snapshotId(0) != 0 && !h.isOpenSnapshot(0));
+        CHECK(!h.hasSource());
+        CHECK(h.setSourceSnapshot(0) && h.sourceSnapshotIndex() == 0);
+        CHECK(h.setSourceState(0) && h.sourceStateIndex() == 0);
+    }
+    {
+        // Instantanés : Document entier, Calques fusionnés, Calque actif ; nom, retour, renommer, supprimer
+        Document d(8, 8);
+        d.addLayer("Arrière-plan");
+        d.layer(0).pixels.fillRect(d.bounds(), {255, 255, 255, 255});
+        History h;
+        h.reset(d, "Nouveau", "Sans titre-1");
+        d.addLayer("Calque 1");
+        paintRed(d, 1);
+        h.push(d, "Pinceau");
+        CHECK(h.newSnapshot(d, {}) == 1 && h.snapshotName(1) == "Instantané 1" && h.nextSnapshotNumber() == 2);
+        CHECK(h.newSnapshot(d, "Fusion", History::SnapshotFrom::MergedLayers) == 2);
+        CHECK(h.newSnapshot(d, {}, History::SnapshotFrom::ActiveLayer) == 3 && h.snapshotName(3) == "Instantané 3");
+        // Le document entier revient : deux calques, rouge en haut
+        Document back = d;
+        back.addLayer("Calque 2");
+        CHECK(h.restoreSnapshot(1, back) && back.layerCount() == 2 && back.layer(1).pixelAt(2, 2) == (Rgba8{255, 0, 0, 255}));
+        // Calques fusionnés : un seul calque, l'image fusionnée
+        CHECK(h.restoreSnapshot(2, back) && back.layerCount() == 1 && back.layer(0).name == "Calques fusionnés");
+        CHECK(back.layer(0).pixelAt(2, 2) == (Rgba8{255, 0, 0, 255}) && !back.layer(0).background);
+        // Calque actif : seulement lui, avec son identifiant (une source pour ce calque)
+        CHECK(h.restoreSnapshot(3, back) && back.layerCount() == 1 && back.layer(0).uid == d.layer(1).uid);
+        CHECK(h.renameSnapshot(1, "Rouge") && h.snapshotName(1) == "Rouge" && !h.renameSnapshot(1, {}));
+        CHECK(h.setSourceSnapshot(3) && h.sourceLayer(d.layer(1).uid) && !h.sourceLayer(d.layer(0).uid));
+        // Purger les historiques garde les instantanés, et un instantané source
+        d.addLayer("Calque 2");
+        h.push(d, "Nouveau calque");
+        CHECK(h.purgeAll() && h.count() == 1 && h.snapshotCount() == 4 && h.sourceSnapshotIndex() == 3);
+        CHECK(h.deleteSnapshot(3) && !h.hasSource()); // l'instantané source supprimé : plus de source
+        CHECK(h.snapshotCount() == 3 && !h.deleteSnapshot(5));
+    }
+    {
+        // Un état source ne part pas avec les plus anciens : le suivant part à sa place
+        Document d(8, 8);
+        d.addLayer("Arrière-plan");
+        History h;
+        h.reset(d, "Nouveau", "Sans titre-1");
+        h.setLimit(3);
+        d.addLayer("Calque 1");
+        h.push(d, "Source");
+        CHECK(h.setSourceState(1));
+        const uint64_t id = h.stateId(1);
+        h.setLimit(2);
+        CHECK(h.count() == 2 && h.stateId(h.sourceStateIndex()) == id);
+        for (int k = 0; k < 5; ++k) {
+            d.addLayer("Calque");
+            h.push(d, "Nouveau calque");
+        }
+        CHECK(h.count() == 2 && h.sourceStateIndex() == 0 && h.label(0) == "Source" && h.stateId(0) == id);
+        // Purger › Historiques : la source revient à l'instantané d'ouverture
+        CHECK(h.purgeAll() && h.sourceSnapshotIndex() == 0 && h.sourceStateIndex() == -1);
+        // Panneau › Effacer l'historique : un état source devient l'état qui reste
+        d.addLayer("Calque");
+        h.push(d, "Nouveau calque");
+        CHECK(h.setSourceState(0));
+        CHECK(h.purgeAll(true) && h.sourceStateIndex() == 0 && h.count() == 1);
+        // Modifier l'état courant (amend) le garde comme source
+        CHECK(h.setSourceState(0));
+        h.amend(d);
+        CHECK(h.sourceStateIndex() == 0);
+    }
+    {
+        // #12844 : la source rétablissable survit à l'étape qui abandonne les états rétablissables, en dernier, avec les
+        // mêmes pixels
+        Document d(8, 8);
+        History h;
+        steppedBack(d, h);
+        const int last = h.count() - 1;
+        CHECK(last == 2 && h.canRedo());
+        const uint64_t id = h.stateId(last);
+        const size_t layers = h.layersAt(last)->size();
+        CHECK(h.setSourceState(last));
+        for (int k = 0; k < 3; ++k) {
+            d.addLayer("Calque");
+            h.push(d, "Nouveau calque");
+            CHECK(h.stateId(h.count() - 1) == id && h.sourceStateIndex() == h.count() - 1 && h.isKeptSource(h.count() - 1));
+            CHECK(h.layersAt(h.count() - 1)->size() == layers && h.index() == h.count() - 2);
+            // Pas un état où avancer
+            CHECK(!h.canRedo() && !h.redo(d));
+        }
+        // Annuler rend l'état remplacé ; Rétablir revient à l'étape, jamais sur la source gardée
+        const int made = h.index();
+        CHECK(h.undo(d) && h.canRedo());
+        CHECK(h.stateId(h.count() - 1) == id);
+        CHECK(h.redo(d) && h.index() == made && !h.canRedo());
+        // Un autre état source la laisse partir
+        CHECK(h.setSourceState(0));
+        CHECK(h.count() == made + 1 && !h.isKeptSource(h.count() - 1));
+        for (int i = 0; i < h.count(); ++i) CHECK(h.stateId(i) != id);
+    }
+    {
+        // Un instantané source la laisse partir aussi
+        Document d(8, 8);
+        History h;
+        steppedBack(d, h);
+        const int snap = h.newSnapshot(d, {});
+        CHECK(h.setSourceState(h.count() - 1));
+        d.addLayer("Calque");
+        h.push(d, "Nouveau calque");
+        CHECK(h.count() == 4 && h.isKeptSource(3));
+        CHECK(h.setSourceSnapshot(snap) && h.count() == 3 && h.sourceSnapshotIndex() == snap && !h.canRedo());
+    }
+    {
+        // Purger › Historiques l'emporte et rend la source par défaut
+        Document d(8, 8);
+        History h;
+        steppedBack(d, h);
+        CHECK(h.setSourceState(h.count() - 1));
+        d.addLayer("Calque");
+        h.push(d, "Nouveau calque");
+        CHECK(h.purgeAll() && h.count() == 1 && h.sourceSnapshotIndex() == 0 && !h.canRedo());
+    }
+    {
+        // Supprimer un état emporte tout ce qui le suit, la source gardée comprise : plus de source
+        Document d(8, 8);
+        History h;
+        steppedBack(d, h);
+        CHECK(h.setSourceState(h.count() - 1));
+        d.addLayer("Calque");
+        h.push(d, "Nouveau calque");
+        CHECK(h.dropFrom(h.index() - 0, d) && !h.hasSource() && !h.canRedo() && h.count() == 2);
+    }
+    {
+        // Aller sur la source gardée en fait l'état courant ; Annuler puis Rétablir marchent comme d'habitude
+        Document d(8, 8);
+        History h;
+        steppedBack(d, h);
+        CHECK(h.setSourceState(h.count() - 1));
+        const uint64_t id = h.stateId(h.count() - 1);
+        d.addLayer("Calque");
+        h.push(d, "Nouveau calque");
+        CHECK(h.jumpTo(h.count() - 1, d) && h.stateId(h.index()) == id && !h.isKeptSource(h.index()));
+        CHECK(h.undo(d) && h.canRedo() && h.redo(d) && h.stateId(h.index()) == id);
+    }
+    {
+        // Sans source choisie, une étape abandonne tous les états rétablissables
+        Document d(8, 8);
+        History h;
+        steppedBack(d, h);
+        d.addLayer("Calque");
+        h.push(d, "Nouveau calque");
+        CHECK(!h.canRedo() && h.count() == h.index() + 1);
+    }
+    {
+        // Remplir › Historique : la sélection prend les pixels de la source, à leur place
+        Plane target, source;
+        target.pixels.fillRect({0, 0, 16, 16}, {0, 0, 255, 255});
+        source.pixels.fillRect({0, 0, 16, 16}, {255, 0, 0, 255});
+        const Rect changed = fillFromPlane(target, {0, 0, 16, 16}, source, Mask::rect(16, 16, {4, 4, 4, 4}), {});
+        CHECK(!changed.empty());
+        CHECK(target.pixelAt(5, 5) == (Rgba8{255, 0, 0, 255}) && target.pixelAt(1, 1) == (Rgba8{0, 0, 255, 255}));
+    }
+}
+
+// Tracés (PhotoCraft) : suppression d'un seul segment, symétrie d'après un tracé, tracé de détourage (fichier natif et PSD)
+static void testPathExtras()
+{
+    const auto polyline = [](std::initializer_list<std::pair<double, double>> pts, bool closed) {
+        Subpath s;
+        s.closed = closed;
+        for (const auto& [x, y] : pts) s.knots.push_back(Knot::corner(x, y));
+        return s;
+    };
+    const auto anchors = [](const Subpath& s) {
+        std::vector<std::pair<double, double>> out;
+        for (const Knot& k : s.knots) out.emplace_back(k.anchor.x, k.anchor.y);
+        return out;
+    };
+    using Pts = std::vector<std::pair<double, double>>;
+    // Un sous-tracé fermé s'ouvre là où le segment part ; ses quatre points restent (deleting_a_segment_opens_...)
+    {
+        Path p;
+        p.subpaths.push_back(polyline({{100, 300}, {300, 300}, {300, 500}, {100, 500}}, true));
+        CHECK(deleteSegment(p, 0, 3));
+        CHECK(p.subpaths.size() == 1 && !p.subpaths[0].closed && anchors(p.subpaths[0]) == (Pts{{100, 300}, {300, 300}, {300, 500}, {100, 500}}));
+        Path q;
+        q.subpaths.push_back(polyline({{100, 300}, {300, 300}, {300, 500}, {100, 500}}, true));
+        CHECK(deleteSegment(q, 0, 1));
+        CHECK(anchors(q.subpaths[0]) == (Pts{{300, 500}, {100, 500}, {100, 300}, {300, 300}}));
+    }
+    // Un sous-tracé ouvert se coupe en deux
+    {
+        Path p;
+        p.subpaths.push_back(polyline({{0, 0}, {10, 0}, {20, 0}}, false));
+        CHECK(deleteSegment(p, 0, 0));
+        CHECK(p.subpaths.size() == 2 && anchors(p.subpaths[0]) == (Pts{{0, 0}}) && anchors(p.subpaths[1]) == (Pts{{10, 0}, {20, 0}}));
+        Path q;
+        q.subpaths.push_back(polyline({{0, 0}, {10, 0}, {20, 0}}, false));
+        CHECK(deleteSegment(q, 0, 1));
+        CHECK(q.subpaths.size() == 2 && anchors(q.subpaths[0]) == (Pts{{0, 0}, {10, 0}}) && anchors(q.subpaths[1]) == (Pts{{20, 0}}));
+    }
+    // Refusé sans rien changer : pas de segment là, un point seul, une autre opération que Combiner, deux moitiés qui
+    // se chevauchent
+    {
+        Path line;
+        line.subpaths.push_back(polyline({{0, 0}, {10, 0}, {20, 0}}, false));
+        const Path before = line;
+        std::string why;
+        CHECK(!deleteSegment(line, 0, 2, &why) && !why.empty() && line == before);
+        CHECK(!deleteSegment(line, 1, 0) && line == before);
+        Path lone;
+        lone.subpaths.push_back(polyline({{1, 1}}, true));
+        CHECK(!deleteSegment(lone, 0, 0));
+        Path sub;
+        sub.subpaths.push_back(polyline({{100, 300}, {300, 300}, {300, 500}, {100, 500}}, true));
+        sub.subpaths.push_back(polyline({{0, 0}, {10, 0}, {20, 0}}, false));
+        sub.subpaths[1].op = PathOp::Subtract;
+        const Path subBefore = sub;
+        CHECK(!deleteSegment(sub, 1, 0) && sub == subBefore);
+        Path fold;
+        fold.subpaths.push_back(polyline({{0, 0}, {20, 0}, {20, 20}, {0, 20}, {0, 5}}, false));
+        const Path foldBefore = fold;
+        CHECK(!deleteSegment(fold, 0, 0, &why) && fold == foldBefore); // (0,0) est dans le cadre de (20,0)…(0,5)
+        // Un sous-tracé fermé s'ouvre, quelle que soit son opération
+        sub.subpaths[0].op = PathOp::Intersect;
+        CHECK(deleteSegment(sub, 0, 0) && !sub.subpaths[0].closed && sub.subpaths[0].op == PathOp::Intersect);
+    }
+
+    // Symétrie d'après un tracé : chaque point se reflète par rapport au segment le plus proche (SymmetryAxis)
+    {
+        Path axis;
+        axis.subpaths.push_back(polyline({{50, 0}, {50, 100}}, false));
+        const auto s = Symmetry::fromPath(axis, "Tracé 1");
+        CHECK(s && s->mode == SymmetryMode::Path && s->source == "Tracé 1" && s->axis.size() == 1 && s->mirrors().empty());
+        const auto m = s->localMirror(40, 30);
+        CHECK(m && std::abs(m->map(40, 30)[0] - 60) < 1e-9 && std::abs(m->map(40, 30)[1] - 30) < 1e-9 && m->reflects());
+        CHECK(s->segments(100, 100).size() == 1);
+        // Une courbe : douze segments ; un coude : chaque point se reflète par rapport à son bras
+        Path curve;
+        Subpath c = polyline({{0, 0}, {100, 0}}, false);
+        c.knots[0].out = {30, 40};
+        c.knots[1].in = {70, 40};
+        curve.subpaths.push_back(c);
+        CHECK(Symmetry::fromPath(curve, "c")->axis.size() == 12);
+        Path elbow;
+        elbow.subpaths.push_back(polyline({{0, 50}, {50, 50}, {50, 0}}, false));
+        const auto e = Symmetry::fromPath(elbow, "e");
+        CHECK(e && e->axis.size() == 2);
+        const auto below = e->localMirror(10, 60)->map(10, 60), right = e->localMirror(60, 10)->map(60, 10);
+        CHECK(std::abs(below[0] - 10) < 1e-9 && std::abs(below[1] - 40) < 1e-9 && std::abs(right[0] - 40) < 1e-9 && std::abs(right[1] - 10) < 1e-9);
+        // Refusés : un tracé vide, un point seul, trop de segments, des coordonnées hors limites
+        std::string why;
+        CHECK(!Symmetry::fromPath(Path{}, "vide", &why) && !why.empty());
+        Path dot;
+        dot.subpaths.push_back(polyline({{5, 5}, {5, 5}}, false));
+        CHECK(!Symmetry::fromPath(dot, "point"));
+        Path many;
+        Subpath wiggle;
+        for (int i = 0; i < 100; ++i) {
+            Knot k = Knot::corner(i * 10.0, 0);
+            k.out = {i * 10.0 + 3, 5};
+            k.in = {i * 10.0 - 3, -5};
+            wiggle.knots.push_back(k);
+        }
+        many.subpaths.push_back(wiggle);
+        CHECK(!Symmetry::fromPath(many, "trop", &why));
+        Path far;
+        far.subpaths.push_back(polyline({{0, 0}, {2e6, 0}}, false));
+        CHECK(!Symmetry::fromPath(far, "loin"));
+        // Le pinceau : le tampon est copié de l'autre côté du tracé ; un tampon sur le tracé n'est pas posé deux fois
+        Plane layer;
+        BrushSettings b;
+        b.size = 6;
+        b.hardness = 1;
+        BrushStroke stroke(layer, b, {0, 0, 0, 255}, false, {0, 0, 100, 100});
+        stroke.setLocalMirror([axis = *s](double x, double y) { return axis.localMirror(x, y); });
+        stroke.begin(20.5f, 40.5f, 1);
+        CHECK(layer.pixels.pixel(20, 40).a == 255 && layer.pixels.pixel(79, 40).a == 255 && layer.pixels.pixel(50, 40).a == 0);
+        Plane once;
+        b.hardness = 0.5f;
+        b.opacity = 0.5f;
+        BrushStroke onAxis(once, b, {0, 0, 0, 255}, false, {0, 0, 100, 100});
+        Plane plain;
+        BrushStroke alone(plain, b, {0, 0, 0, 255}, false, {0, 0, 100, 100});
+        onAxis.setLocalMirror([axis = *s](double x, double y) { return axis.localMirror(x, y); });
+        onAxis.begin(50, 40, 1);
+        alone.begin(50, 40, 1);
+        CHECK(once.pixels.pixel(50, 40).a == plain.pixels.pixel(50, 40).a);
+    }
+
+    // Tracé de détourage : gardé par le fichier natif
+    Document d(40, 30);
+    d.addLayer("Calque 1");
+    for (const char* name : {"Outline", "Autre"}) {
+        NamedPath np{name, {}, false};
+        np.path.subpaths.push_back(polyline({{2, 2}, {30, 2}, {30, 20}}, true));
+        d.paths.push_back(np);
+    }
+    d.paths[0].clipping = true;
+    d.paths[0].flatness = 2.5;
+    {
+        const std::vector<uint8_t> bytes = encodeDocument(d);
+        std::string error;
+        Document back;
+        CHECK(decodeDocument(bytes.data(), bytes.size(), back, error));
+        CHECK(back.paths.size() == 2 && back.paths[0].clipping && back.paths[0].flatness == 2.5 && !back.paths[1].clipping);
+    }
+    // PSD : la ressource 2999 de PhotoCraft (nom en Pascal, flèche en 16.16), relue
+    const auto clipResources = [](const std::vector<uint8_t>& file) {
+        std::vector<psd::Bytes> out;
+        for (const psd::Resource& r : psd::parseFile(file).resources)
+            if (r.id == 2999) out.push_back(*r.data);
+        return out;
+    };
+    std::string error;
+    const std::vector<uint8_t> fresh = writePsd(d, error);
+    CHECK(!fresh.empty());
+    const psd::Bytes expected{7, 'O', 'u', 't', 'l', 'i', 'n', 'e', 0, 2, 0x80, 0};
+    CHECK(clipResources(fresh) == std::vector<psd::Bytes>{expected});
+    Document back;
+    CHECK(readPsd(fresh, back, error));
+    CHECK(back.paths.size() == 2 && back.paths[0].name == "Outline" && back.paths[0].clipping && back.paths[0].flatness == 2.5 && !back.paths[1].clipping);
+    // Sans changement, la ressource lue est récrite telle quelle, octets de fin compris ; une flèche changée ne change que
+    // son champ ; un autre tracé de détourage en fait une nouvelle ; sans tracé de détourage, plus de ressource
+    {
+        psd::File f = psd::parseFile(fresh);
+        const psd::Bytes custom{7, 'O', 'u', 't', 'l', 'i', 'n', 'e', 0, 1, 0, 0, 0, 0, 0, 1};
+        for (psd::Resource& r : f.resources)
+            if (r.id == 2999) r.data = std::make_shared<psd::Bytes>(custom);
+        Document imported;
+        CHECK(readPsd(psd::writeFile(f), imported, error));
+        CHECK(imported.paths[0].clipping && imported.paths[0].flatness == 1.0);
+        CHECK(clipResources(writePsd(imported, error)) == std::vector<psd::Bytes>{custom});
+        imported.paths[0].flatness = 5;
+        const psd::Bytes edited{7, 'O', 'u', 't', 'l', 'i', 'n', 'e', 0, 5, 0, 0, 0, 0, 0, 1};
+        CHECK(clipResources(writePsd(imported, error)) == std::vector<psd::Bytes>{edited});
+        imported.paths[0].clipping = false;
+        imported.paths[1].clipping = true;
+        const psd::Bytes other{5, 'A', 'u', 't', 'r', 'e', 0, 0, 0, 0};
+        CHECK(clipResources(writePsd(imported, error)) == std::vector<psd::Bytes>{other});
+        imported.paths[1].clipping = false;
+        CHECK(clipResources(writePsd(imported, error)).empty());
+    }
+}
+
+static void testSaveOptions()
+{
+    // Options JPEG : l'échelle de 0 à 12 de Photoshop et ses préréglages (PhotoCraft jpeg_quality, quality_from_percent)
+    CHECK(jpegQualityPercent(0) == 1 && jpegQualityPercent(12) == 100 && jpegQualityPercent(6) == 51 && jpegQualityPercent(8) == 67);
+    CHECK(jpegQualityPercent(-3) == 1 && jpegQualityPercent(40) == 100);
+    CHECK(jpegQualityStep(1) == 0 && jpegQualityStep(100) == 12 && jpegQualityStep(92) == 11 && jpegQualityStep(67) == 8);
+    for (int q = 0; q <= 12; ++q) CHECK(jpegQualityStep(jpegQualityPercent(q)) == q);
+    CHECK(jpegQualityPreset(0) == 3 && jpegQualityPreset(4) == 3 && jpegQualityPreset(5) == 5 && jpegQualityPreset(7) == 5);
+    CHECK(jpegQualityPreset(9) == 8 && jpegQualityPreset(10) == 10 && jpegQualityPreset(12) == 10);
+    // La qualité d'un JPEG d'après ses tables : celles de l'annexe K mises à l'échelle 75 de l'IJG
+    {
+        const uint16_t luma[64] = {16, 11, 12, 14, 12, 10, 16, 14, 13, 14, 18, 17, 16, 19, 24, 40, 26, 24, 22, 22, 24, 49,
+                                   35, 37, 29, 40, 58, 51, 61, 60, 57, 51, 56, 55, 64, 72, 92, 78, 64, 68, 87, 69, 55, 56,
+                                   80, 109, 81, 87, 95, 98, 103, 104, 103, 62, 77, 113, 121, 112, 100, 120, 92, 101, 103, 99};
+        const auto file = [&](int q) {
+            std::vector<uint8_t> f{0xFF, 0xD8, 0xFF, 0xDB, 0, 67, 0};
+            for (uint16_t b : luma) f.push_back(static_cast<uint8_t>(std::clamp<int>((b * (q < 50 ? 5000 / q : 200 - 2 * q) + 50) / 100, 1, 255)));
+            f.insert(f.end(), {0xFF, 0xDA, 0, 2, 0xFF, 0xD9});
+            return f;
+        };
+        CHECK(jpegFileQuality(file(75)) == 75 && jpegFileQuality(file(92)) == 92 && jpegFileQuality(file(30)) == 30);
+        CHECK(jpegFileQuality({0x89, 'P', 'N', 'G'}) == 0 && jpegFileQuality({0xFF, 0xD8, 0xFF, 0xD9}) == 0);
+    }
+    // Options Targa : 32 bits d'abord avec une couche alpha, pas avec un ton direct
+    {
+        Document doc(2, 2);
+        CHECK(tgaDefaultBits(doc) == 24);
+        AlphaChannel spot;
+        spot.spot = true;
+        doc.channels.push_back(spot);
+        CHECK(tgaDefaultBits(doc) == 24);
+        doc.channels.push_back(AlphaChannel{});
+        CHECK(tgaDefaultBits(doc) == 32);
+    }
+    // Targa 24 ou 32 bits (PhotoCraft tga_image)
+    {
+        using L = RasterImage::Layout;
+        std::string err;
+        std::vector<std::string> notes;
+        RasterImage t;
+        FlatImage f;
+        f.allocate(1, 1, {ColorMode::Rgb, SampleType::U8});
+        std::memcpy(f.at(0), "\x00\x00\x00\x00", 4); // noir transparent
+        f.alpha = true;
+        f.extras.push_back({"Masque", {0.5f}});
+        RasterWriteOptions o;
+        o.tgaBits = 24; // les couleurs seules sur du blanc ; la couche alpha n'est pas gardée
+        CHECK(decodeTga(encodeRasterFile(RasterFormat::Targa, f, err, &notes, o), t, err) && t.layout == L::Rgb && t.data == (std::vector<uint8_t>{255, 255, 255}));
+        CHECK(notes.size() == 2 && notes[0].find("« Masque »") != std::string::npos);
+        o.tgaBits = 32; // la couche alpha seule devient l'alpha
+        notes.clear();
+        CHECK(decodeTga(encodeRasterFile(RasterFormat::Targa, f, err, &notes, o), t, err) && t.layout == L::Rgba && t.data == (std::vector<uint8_t>{255, 255, 255, 128}));
+        f.extras.clear();
+        std::memcpy(f.at(0), "\x0a\x14\x1e\xff", 4);
+        f.alpha = false; // opaque, sans couche : 32 bits demandés donnent un alpha opaque
+        CHECK(decodeTga(encodeRasterFile(RasterFormat::Targa, f, err, nullptr, o), t, err) && t.layout == L::Rgba && t.data == (std::vector<uint8_t>{10, 20, 30, 255}));
+        o.tgaBits = 24;
+        CHECK(decodeTga(encodeRasterFile(RasterFormat::Targa, f, err, nullptr, o), t, err) && t.layout == L::Rgb && t.data == (std::vector<uint8_t>{10, 20, 30}));
+        FlatImage g; // un Targa en gris reste en gris, avec un avertissement
+        g.allocate(1, 1, {ColorMode::Grayscale, SampleType::U8});
+        std::memcpy(g.at(0), "\x40\xff", 2);
+        notes.clear();
+        o.tgaBits = 32;
+        CHECK(decodeTga(encodeRasterFile(RasterFormat::Targa, g, err, &notes, o), t, err) && t.layout == L::Gray && notes.size() == 1);
+    }
+    // Options DDS : compression BC1 et mipmaps jusqu'au pixel
+    {
+        FlatImage f;
+        f.allocate(8, 8, {ColorMode::Rgb, SampleType::U8});
+        for (size_t i = 0; i < f.pixels(); ++i) std::memcpy(f.at(i), "\x80\x40\x20\xff", 4);
+        std::string err;
+        RasterWriteOptions o;
+        o.dds = {DdsCompression::Bc1, true};
+        const std::vector<uint8_t> dds = encodeRasterFile(RasterFormat::Dds, f, err, nullptr, o);
+        CHECK(dds.size() > 128 && std::memcmp(dds.data() + 84, "DXT1", 4) == 0 && dds[28] == 4); // 8, 4, 2 et 1 pixels
+        const std::vector<uint8_t> plain = encodeRasterFile(RasterFormat::Dds, f, err);
+        CHECK(plain.size() > 128 && std::memcmp(plain.data() + 84, "DXT1", 4) != 0 && plain[28] <= 1);
+    }
+    // Options TIFF : la pyramide d'images, chaque niveau la moitié du précédent, jusqu'à 64 pixels
+    {
+        FlatImage two;
+        two.allocate(2, 1, {ColorMode::Rgb, SampleType::U8});
+        std::memcpy(two.at(0), "\xff\x00\x00\xff", 4);
+        std::memcpy(two.at(1), "\x00\x00\x00\x00", 4); // noir transparent : ne fonce pas le rouge
+        two.alpha = true;
+        const FlatImage half = halfSize(two);
+        CHECK(half.width == 1 && half.height == 1 && half.at(0)[0] == 255 && half.at(0)[1] == 0 && (half.at(0)[3] == 127 || half.at(0)[3] == 128));
+        FlatImage f;
+        f.allocate(200, 100, {ColorMode::Rgb, SampleType::U8});
+        for (size_t i = 0; i < f.pixels(); ++i) std::memcpy(f.at(i), "\x10\x20\x30\xff", 4);
+        f.extras.push_back({"Alpha 1", std::vector<float>(f.pixels(), 1.f)});
+        const std::vector<uint8_t> tiff = encodeTiff(f, TiffCompression::Lzw, true);
+        const auto u16 = [&](size_t at) { return unsigned(tiff[at] | tiff[at + 1] << 8); };
+        const auto u32 = [&](size_t at) { return uint32_t(u16(at) | u16(at + 2) << 16); };
+        std::vector<std::pair<uint32_t, uint32_t>> sizes; // largeur, NewSubfileType
+        for (uint32_t at = u32(4); at && at + 2 < tiff.size(); at = u32(at + 2 + 12 * u16(at))) {
+            uint32_t width = 0, subfile = 0;
+            for (unsigned k = 0; k < u16(at); ++k) {
+                const size_t e = at + 2 + 12 * k;
+                if (u16(e) == 256) width = u32(e + 8);
+                if (u16(e) == 254) subfile = u32(e + 8);
+            }
+            sizes.emplace_back(width, subfile);
+        }
+        CHECK(sizes == (std::vector<std::pair<uint32_t, uint32_t>>{{200, 0}, {100, 1}, {50, 1}}));
+        FlatImage back;
+        std::string err;
+        CHECK(decodeTiff(tiff, back, err) && back.width == 200 && back.extras.size() == 1 && back.warnings.empty()); // la pleine image, sans « plusieurs pages »
+        f.extras.clear();
+        CHECK(encodeTiff(f, TiffCompression::None, true).size() > encodeTiff(f, TiffCompression::None, false).size());
+    }
+}
+
+static void testGradientMaskLevels()
+{
+    // Dégradé sur un masque de fusion (PhotoCraft #17547, #17548, #18672, #18673) : tracé (100, 10) → (700, 10) sans
+    // Simuler, niveaux lus à x = 100 + 30·i (tables mesurées de PhotoCraft, à 2 niveaux près)
+    const auto doc = [](ColorMode mode, SampleType sample) {
+        DocumentColor c;
+        c.format = {mode, sample, false};
+        return c;
+    };
+    const auto preset = [](std::vector<std::array<float, 3>> colors) {
+        GradientPreset g;
+        for (size_t i = 0; i < colors.size(); ++i)
+            g.colors.push_back({colors.size() > 1 ? static_cast<float>(i) / static_cast<float>(colors.size() - 1) : 0.0f, GradientPreset::Source::Rgb, colors[i]});
+        g.smoothness = 1; // l'outil cuit à Lissage 100 %
+        return g;
+    };
+    const std::array<float, 3> black{0, 0, 0}, white{1, 1, 1}, red{1, 0, 0}, blue{0, 0, 1};
+    const auto at = [](const GradientStops& s, int i) {
+        const int x = 100 + 30 * i;
+        return sampleGradient(s, gradientPosition(GradientType::Linear, {100, 10}, {700, 10}, static_cast<float>(x) - 0.5f, 9.5f))[0];
+    };
+    const auto row = [&](const GradientStops& s, const float* want, float scale, float tolerance) {
+        bool ok = true;
+        for (int i = 0; i < 21; ++i)
+            if (std::fabs(at(s, i) * scale - want[i]) > tolerance) {
+                std::printf("  x = %d : %.4f, mesuré %.4f\n", 100 + 30 * i, at(s, i) * scale, want[i]);
+                ok = false;
+            }
+        return ok;
+    };
+    const auto mask = [&](const GradientPreset& g, GradientMethod m, bool classic, const DocumentColor& d) {
+        // Sans règle propre : la règle commune (Session::gradient), le gris Rec. 601 de chaque arrêt cuit en RVB
+        if (const auto s = maskToolGradient(g, black, white, m, classic, true, d)) return *s;
+        GradientStops s = resolveGradient(g, black, white, m);
+        for (auto& [t, c] : s) c[0] = c[1] = c[2] = rgbToGray({c[0], c[1], c[2]});
+        return s;
+    };
+    const DocumentColor rgb8 = doc(ColorMode::Rgb, SampleType::U8), rgb16 = doc(ColorMode::Rgb, SampleType::U16);
+    // #17547 : noir vers blanc sur un masque 8 bits d'un document RVB, dans les deux modes
+    static constexpr float kSmooth[21] = {0, 0, 2, 7, 13, 20, 29, 40, 51, 64, 77, 91, 107, 124, 142, 162, 182, 202, 221, 240, 255};
+    static constexpr float kPerceptual[21] = {0, 0, 1, 5, 10, 16, 25, 35, 47, 61, 77, 94, 113, 132, 152, 172, 192, 210, 227, 242, 255};
+    static constexpr float kLinear[21] = {0, 33, 52, 70, 86, 102, 117, 131, 145, 158, 171, 183, 194, 205, 215, 224, 232, 239, 245, 251, 255};
+    static constexpr float kClassic[21] = {0, 7, 16, 27, 39, 52, 66, 81, 96, 112, 128, 143, 159, 174, 189, 203, 216, 228, 239, 248, 255};
+    for (const bool classic : {true, false}) {
+        // Lisse : 237,9 à x = 670 (240 mesuré) ; la conversion en gris du profil Dot Gain 20 % d'Imagine (lcms) y pose 238
+        // pour le 242 de la rampe RVB
+        CHECK(row(mask(preset({black, white}), GradientMethod::Smooth, classic, rgb8), kSmooth, 255, 2.5f));
+        CHECK(row(mask(preset({black, white}), GradientMethod::Perceptual, classic, rgb8), kPerceptual, 255, 2));
+        CHECK(row(mask(preset({black, white}), GradientMethod::Linear, classic, rgb8), kLinear, 255, 2));
+        CHECK(row(mask(preset({black, white}), GradientMethod::Classic, classic, rgb8), kClassic, 255, 2));
+    }
+    // Rouge vers bleu Lisse : en mode Dégradé, de 76 à 28 en descendant toujours ; en Dégradé classique, de 107 à 51
+    static constexpr float kRedBlueGradient[21] = {76, 74, 72, 69, 66, 64, 61, 58, 55, 52, 50, 47, 45, 42, 40, 37, 35, 33, 31, 29, 28};
+    static constexpr float kRedBlueClassic[21] = {107, 106, 104, 102, 99, 97, 94, 91, 89, 86, 83, 80, 77, 74, 71, 67, 64, 60, 57, 54, 51};
+    const GradientStops redBlue = mask(preset({red, blue}), GradientMethod::Smooth, false, rgb8);
+    CHECK(row(redBlue, kRedBlueGradient, 255, 2));
+    bool falls = true;
+    for (int i = 1; i < 21; ++i) falls = falls && at(redBlue, i) <= at(redBlue, i - 1);
+    CHECK(falls);
+    CHECK(row(mask(preset({red, blue}), GradientMethod::Smooth, true, rgb8), kRedBlueClassic, 255, 2));
+    // #17548 : arrêts unis en Dégradé classique, leur gris de travail (Dot Gain 20 %) avec toutes les méthodes ; en mode
+    // Dégradé, rien de propre hors de la rampe (la luminance Rec. 601 de la règle commune)
+    const std::array<std::pair<std::array<float, 3>, float>, 7> flat = {{{{64 / 255.f, 64 / 255.f, 64 / 255.f}, 46},
+                                                                         {{99 / 255.f, 99 / 255.f, 99 / 255.f}, 77},
+                                                                         {{128 / 255.f, 128 / 255.f, 128 / 255.f}, 105},
+                                                                         {{192 / 255.f, 192 / 255.f, 192 / 255.f}, 176},
+                                                                         {red, 107},
+                                                                         {{0, 1, 0}, 211},
+                                                                         {blue, 51}}};
+    for (const GradientMethod m : {GradientMethod::Smooth, GradientMethod::Perceptual, GradientMethod::Linear, GradientMethod::Classic})
+        for (const auto& [c, level] : flat) {
+            const GradientStops s = mask(preset({c, c}), m, true, rgb8);
+            CHECK(!s.empty() && std::fabs(at(s, 10) * 255 - level) <= 2);
+        }
+    CHECK(!maskToolGradient(preset({red, red}), black, white, GradientMethod::Classic, false, true, rgb8));
+    // Un masque 16 bits garde la rampe RVB (non mesurée) : les gris de travail des arrêts, cuits comme sur des pixels
+    const GradientStops deep = mask(preset({black, white}), GradientMethod::Smooth, true, rgb16);
+    const GradientStops pixels = resolveGradient(preset({black, white}), black, white, GradientMethod::Smooth);
+    bool same = !deep.empty();
+    for (int i = 0; i < 21; ++i) same = same && std::fabs(at(deep, i) - at(pixels, i)) * 255 <= 2;
+    CHECK(same && at(pixels, 10) * 255 > at(mask(preset({black, white}), GradientMethod::Smooth, true, rgb8), 10) * 255 + 15);
+    CHECK(std::fabs(at(mask(preset({{0.5f, 0.5f, 0.5f}, {0.5f, 0.5f, 0.5f}}), GradientMethod::Classic, true, rgb16), 10) * 255 - 105) <= 1);
+    // Bandes : la règle commune
+    CHECK(!maskToolGradient(preset({black, white}), black, white, GradientMethod::Stripes, true, true, rgb8));
+    // Le gris suit l'espace de travail Gris : Gray Gamma 2.2 éclaircit le gris 128
+    {
+        ColorSettings& set = colorSettings();
+        const ColorSettings keep = set;
+        const float dotGain = at(mask(preset({{0.5f, 0.5f, 0.5f}, {0.5f, 0.5f, 0.5f}}), GradientMethod::Classic, true, rgb8), 10) * 255;
+        set.gray = "gray-gamma-2.2";
+        const float gamma = at(mask(preset({{0.5f, 0.5f, 0.5f}, {0.5f, 0.5f, 0.5f}}), GradientMethod::Classic, true, rgb8), 10) * 255;
+        set = keep;
+        CHECK(gamma > dotGain + 10);
+    }
+    // #18673 : document en niveaux de gris 8 et 16 bits, les deux modes posent le gris du Dégradé classique
+    for (const SampleType sample : {SampleType::U8, SampleType::U16})
+        for (const bool classic : {true, false})
+            for (const GradientMethod m : {GradientMethod::Smooth, GradientMethod::Classic}) {
+                const DocumentColor gray = doc(ColorMode::Grayscale, sample);
+                CHECK(std::fabs(at(mask(preset({{128 / 255.f, 128 / 255.f, 128 / 255.f}, {128 / 255.f, 128 / 255.f, 128 / 255.f}}), m, classic, gray), 10) * 255 - 105.5f) <= 1);
+                CHECK(std::fabs(at(mask(preset({red, red}), m, classic, gray), 10) * 255 - 107.3f) <= 1);
+            }
+    // #18672 : masque d'un document en niveaux de gris 32 bits, lumière linéaire mesurée
+    const DocumentColor gray32 = doc(ColorMode::Grayscale, SampleType::F32);
+    static constexpr float kSmooth32[21] = {0.0000f, 0.0000f, 0.0005f, 0.0021f, 0.0057f, 0.0125f, 0.0235f, 0.0397f, 0.0618f, 0.0903f, 0.1250f,
+                                            0.1676f, 0.2211f, 0.2860f, 0.3635f, 0.4532f, 0.5543f, 0.6650f, 0.7810f, 0.8968f, 1.0000f};
+    static constexpr float kPerceptual32[21] = {0.0000f, 0.0000f, 0.0002f, 0.0012f, 0.0035f, 0.0083f, 0.0172f, 0.0315f, 0.0531f, 0.0838f, 0.1250f,
+                                                0.1779f, 0.2431f, 0.3200f, 0.4085f, 0.5061f, 0.6098f, 0.7163f, 0.8199f, 0.9163f, 1.0000f};
+    CHECK(row(mask(preset({black, white}), GradientMethod::Smooth, true, gray32), kSmooth32, 1, 0.002f));
+    CHECK(row(mask(preset({black, white}), GradientMethod::Perceptual, true, gray32), kPerceptual32, 1, 0.002f));
+    // Linéaire y est Classique ; le mode Dégradé et un autre mode que Normal gardent la règle commune
+    const GradientStops linear32 = mask(preset({black, white}), GradientMethod::Linear, true, gray32);
+    const GradientStops classic32 = resolveGradient(preset({black, white}), black, white, GradientMethod::Classic);
+    CHECK(!linear32.empty() && std::fabs(at(linear32, 10) - 0.5f) <= 0.002f && std::fabs(at(linear32, 3) - at(classic32, 3)) <= 0.002f);
+    CHECK(!maskToolGradient(preset({black, white}), black, white, GradientMethod::Smooth, false, true, gray32));
+    CHECK(!maskToolGradient(preset({black, white}), black, white, GradientMethod::Smooth, true, false, gray32));
+    // Le dégradé posé sur un masque 32 bits garde ses valeurs exactes
+    LayerMask m(255);
+    fitCoverage(m.pixels, SampleType::F32);
+    GradientOptions o;
+    o.stops = mask(preset({black, white}), GradientMethod::Smooth, true, gray32);
+    o.dither = false;
+    fillGradient(m, {0, 0, 800, 20}, {100, 10}, {700, 10}, o, {});
+    float v[21];
+    for (int i = 0; i < 21; ++i) readCoverage(m.pixels, 100 + 30 * i, 10, 1, &v[i]);
+    bool exact = true;
+    for (int i = 0; i < 21; ++i) exact = exact && std::fabs(v[i] - kSmooth32[i]) <= 0.002f;
+    CHECK(exact && v[2] > 0 && v[2] < 1 / 255.f);
+}
+
+static void testZip()
+{
+    // Archive écrite puis relue : mimetype stocké en premier (OpenRaster, Krita), entrées compressées ou non
+    ZipWriter w;
+    const std::string mime = "image/openraster";
+    w.add("mimetype", {mime.begin(), mime.end()}, true);
+    std::vector<uint8_t> big(5000);
+    for (size_t i = 0; i < big.size(); ++i) big[i] = static_cast<uint8_t>(i % 7);
+    w.add("stack.xml", big);
+    w.add("vide.txt", {});
+    const std::vector<uint8_t> bytes = w.finish();
+    CHECK(zipMimetype(bytes) == mime);
+    const auto z = ZipReader::open(bytes);
+    CHECK(z && z->entries().size() == 3);
+    CHECK(z->entries()[1].method == 8 && z->entries()[1].compressed < big.size());
+    CHECK(z->read("stack.xml", 1 << 20) == big);
+    CHECK(z->read("vide.txt", 10) && z->read("vide.txt", 10)->empty());
+    CHECK(!z->read("absent", 10));
+    std::string why;
+    CHECK(!z->read("stack.xml", 100, &why) && !why.empty()); // trop grosse
+    // Données abîmées : la somme de contrôle le voit
+    std::vector<uint8_t> broken = bytes;
+    broken[30 + 8 + mime.size() + 30 + 9 + 5] ^= 0x55;
+    const auto zb = ZipReader::open(broken);
+    why.clear();
+    CHECK(zb && !zb->read("stack.xml", 1 << 20, &why) && !why.empty());
+    CHECK(!ZipReader::open(std::vector<uint8_t>(100, 0)));
+    CHECK(!zipMimetype(std::vector<uint8_t>(100, 0)));
+}
+
+// Déformation Cylindre, grille Personnalisée… et plusieurs ancres (PhotoCraft : crates/geom/src/warp/tests.rs,
+// craft-libs imaging/src/ui/warp/cylinder.rs, crates/io/tests/it/cylinder_warp.rs)
+static void testWarpCylinder()
+{
+    const auto close = [](std::pair<double, double> a, std::pair<double, double> b, double tol) {
+        return std::abs(a.first - b.first) <= tol && std::abs(a.second - b.second) <= tol;
+    };
+    // Un cylindre comme celui du #4112 : silhouettes à x 100 et 900, bords à y 200 (haut) et 800 (bas), ellipses de
+    // 0,3, à moitié enroulé
+    const std::vector<double> cyl{100, 800, 900, 200, 0.3, 0.3, 0.5};
+    const Box box{0, 0, 1000, 1000};
+    // Des valeurs qui ne disent pas un cylindre sont refusées
+    CHECK(!cylinderMesh(std::vector<double>(cyl.begin(), cyl.begin() + 6)));
+    std::vector<double> eight = cyl;
+    eight.push_back(0);
+    CHECK(!cylinderMesh(eight));
+    for (size_t i = 0; i < 7; ++i)
+        for (const double bad : {std::nan(""), std::numeric_limits<double>::infinity()}) {
+            std::vector<double> v = cyl;
+            v[i] = bad;
+            CHECK(!cylinderMesh(v));
+        }
+    std::vector<double> flat = cyl;
+    flat[2] = flat[0];
+    CHECK(!Warp::cylinder(flat, box));
+    flat[2] = 50;
+    CHECK(!Warp::cylinder(flat, box));
+    // Les rangées mesurées : bornes, interpolation, valeurs hors plage
+    const auto row = [](size_t i) {
+        constexpr double r0[4] = {0.166169, 0.655404, 0.382374, 1.003104}, r1[4] = {0.157304, 0.650228, 0.388326, 1.002685},
+                         r40[4] = {0.005686, 0.540608, 0.525602, 1.015261};
+        const double* r = i == 0 ? r0 : i == 1 ? r1 : r40;
+        return std::array<double, 4>{r[0], r[1], r[2], r[3]};
+    };
+    CHECK(cylinderShape(0) == row(0) && cylinderShape(1) == row(40));
+    CHECK(cylinderShape(-3) == row(0) && cylinderShape(7) == row(40) && cylinderShape(std::nan("")) == row(0));
+    const auto mid = cylinderShape(0.0125);
+    for (size_t k = 0; k < 4; ++k) CHECK(std::abs(mid[k] - (row(0)[k] + row(1)[k]) / 2) < 1e-12);
+    for (int i = 0; i < 40; ++i) CHECK(cylinderShape((i + 1) / 40.0)[0] < cylinderShape(i / 40.0)[0]); // plus il s'enroule, moins de dos
+    // Le contenu s'enroule entre les silhouettes
+    const auto w = Warp::cylinder(cyl, box);
+    CHECK(w && w->style == WarpStyle::Cylinder && w->values == cyl && !w->isIdentity());
+    const BezierMesh& m = *w->mesh;
+    CHECK(m.nx() == 13 && m.ny() == 4);
+    const double ul = cylinderShape(0.5)[0];
+    CHECK(std::abs(m.us[1] - ul) < 1e-12 && std::abs(m.us[3] - (1 - ul)) < 1e-12);
+    CHECK(close(w->map(500, 0), {500, 200 + 0.3 * 400}, 1e-9) && close(w->map(500, 1000), {500, 800 + 0.3 * 400}, 1e-9));
+    for (const double x : {0.0, ul * 500, ul * 1000}) {
+        CHECK(close(w->map(x, 0), {100, 200}, 1e-9));
+        CHECK(close(w->map(1000 - x, 1000), {900, 800}, 1e-9));
+    }
+    double last = std::numeric_limits<double>::lowest();
+    for (int i = 0; i <= 200; ++i) {
+        const double x = 1000 * (ul + (1 - 2 * ul) * i / 200.0);
+        const auto [px, py] = w->map(x, 400);
+        CHECK(px >= last - 1e-9);
+        last = px;
+        const auto [qx, qy] = w->map(1000 - x, 400);
+        CHECK(close({px - 500, py}, {500 - qx, qy}, 1e-9));
+    }
+    const Box cb = m.controlBounds();
+    for (int j = 0; j <= 32; ++j)
+        for (int i = 0; i <= 32; ++i) {
+            const auto [x, y] = w->map(1000.0 * i / 32, 1000.0 * j / 32);
+            CHECK(x >= cb[0] - 1e-9 && y >= cb[1] - 1e-9 && x <= cb[2] + 1e-9 && y <= cb[3] + 1e-9);
+        }
+    CHECK(std::abs(cb[0] - 100) < 1e-9 && std::abs(cb[2] - 900) < 1e-9);
+    CHECK(std::abs(cb[3] - (800 + 0.3 * 400 * cylinderShape(0.5)[3])) < 1e-9);
+    CHECK(w->toMesh(4, 4) == m); // un cylindre est sa propre grille
+    CHECK(!w->bendHandle());
+    // Les valeurs se relisent sur la grille (fichier natif)
+    const auto read = cylinderValuesOf(m);
+    CHECK(read && read->size() == 7);
+    for (size_t k = 0; k < 7; ++k) CHECK(std::abs((*read)[k] - cyl[k]) < 1e-9);
+    CHECK(!cylinderValuesOf(BezierMesh::identity(box, 4, 1)));
+    // Le cylindre de départ et ses poignées (#12513) : sur 400 px, l'enroulement 0,9 met sa poignée 20 px à droite du centre
+    const CylinderValues start = CylinderValues::forBox({0, 0, 400, 200});
+    CHECK(start.left == 0 && start.right == 400 && start.top == 0 && start.bottom == 200 && start.topDepth == 0.5 && start.bottomDepth == 0.5);
+    CHECK(std::abs(start.wrap - 0.9) < 1e-12);
+    const auto h = start.handlePoints();
+    CHECK(h[0] == (P2{400, 0}) && h[1] == (P2{0, 200}) && h[2] == (P2{200, 100}) && h[3] == (P2{200, 300}));
+    CHECK(std::abs(h[4][0] - 220) < 1e-9 && std::abs(h[4][1] - 200) < 1e-9);
+    // Bas : +40 px sur un cylindre de 400 px mènent la profondeur basse de 0,5 à 0,7 ; le haut reste
+    const CylinderValues bottom = start.moved(CylinderHandle::Bottom, {0, 40});
+    CHECK(std::abs(bottom.bottomDepth - 0.7) < 1e-12 && bottom.topDepth == 0.5 && bottom.bottom == 200);
+    // Inflexion : les deux profondeurs d'autant, jusqu'au demi-axe
+    const CylinderValues bend = start.moved(CylinderHandle::Bend, {0, -20});
+    CHECK(std::abs(bend.topDepth - 0.4) < 1e-12 && std::abs(bend.bottomDepth - 0.4) < 1e-12);
+    CHECK(start.moved(CylinderHandle::Bend, {0, 1000}).topDepth == 1);
+    // Un coin garde la profondeur en pixels : 200 → 189,75 px de demi-axe mènent 0,5 à 0,527
+    const CylinderValues corner = start.moved(CylinderHandle::TopRight, {-20.5, 10});
+    CHECK(corner.right == 379.5 && corner.top == 10 && corner.left == 0 && std::abs(corner.topDepth - 0.5 * 200 / 189.75) < 1e-12);
+    CHECK(std::abs(corner.topDepth - 0.527) < 5e-4);
+    // Les silhouettes ne se croisent pas ; l'enroulement suit sa course ; la surface déplace tout
+    CHECK(start.moved(CylinderHandle::BottomLeft, {1000, 0}).left == 399);
+    CHECK(std::abs(start.moved(CylinderHandle::Wrap, {40, 0}).wrap - 0.7) < 1e-12 && start.moved(CylinderHandle::Wrap, {-1000, 0}).wrap == 1);
+    const CylinderValues all = start.moved(CylinderHandle::Surface, {5, -3});
+    CHECK(all.left == 5 && all.right == 405 && all.top == -3 && all.bottom == 197 && all.wrap == start.wrap);
+    CHECK(CylinderValues::fromValues(start.values()) == start);
+    const auto fresh = Warp::cylinderFor({0, 0, 400, 200});
+    CHECK(fresh && fresh->values == start.values() && !Warp::cylinderFor({0, 0, 0, 200}));
+    // Grille Personnalisée… : colonnes × rangées régulières, surface gardée
+    Warp arc;
+    arc.style = WarpStyle::Arc;
+    arc.bend = 40;
+    arc.bounds = {0, 0, 120, 80};
+    const Warp grid = resizeWarp(arc, 2, 3);
+    CHECK(grid.style == WarpStyle::Custom && grid.mesh->us.size() == 3 && grid.mesh->vs.size() == 4);
+    CHECK(close(grid.map(30, 50), arc.map(30, 50), 1e-6) && close(grid.map(100, 10), arc.map(100, 10), 1e-6));
+    CHECK(resizeWarp(arc, 50, 1).mesh->us.size() == 51);
+    // Plusieurs ancres choisies : chacune bouge comme seule, les déplacements s'ajoutent
+    BezierMesh g = BezierMesh::identity({0, 0, 90, 90}, 3, 3);
+    const auto base = g.points;
+    const size_t a = 3 * g.nx() + 3, b = 3 * g.nx() + 6;
+    g.dragPoints(base, {a, b}, a, {4, -2});
+    CHECK(close({g.points[a][0], g.points[a][1]}, {34, 28}, 1e-12) && close({g.points[b][0], g.points[b][1]}, {64, 28}, 1e-12));
+    CHECK(close({g.points[a + 1][0], g.points[a + 1][1]}, {base[a + 1][0] + 4, base[a + 1][1] - 2}, 1e-12)); // chaque poignée suit son ancre
+    CHECK(close({g.points[b - 1][0], g.points[b - 1][1]}, {base[b - 1][0] + 4, base[b - 1][1] - 2}, 1e-12));
+    CHECK(g.points[0] == base[0]);
+    BezierMesh lone = BezierMesh::identity({0, 0, 90, 90}, 3, 3), one = lone;
+    lone.dragPoints(base, {a}, a, {4, -2});
+    one.dragPoint(base, a, {4, -2});
+    CHECK(lone.points == one.points);
+    // Objet dynamique : le cylindre reste un cylindre en PSD (warpCylinder et ses warpValues) et dans le fichier natif
+    Document d(120, 100);
+    const int art = d.addLayer("Étiquette");
+    d.layer(art).pixels.fillRect({10, 10, 80, 60}, {0, 200, 0, 255});
+    CHECK(convertToSmartObject(d));
+    Layer& l = d.layer(d.layerCount() - 1);
+    const Box sb{10, 10, 90, 70};
+    const auto label = Warp::cylinder(CylinderValues::forBox(sb).values(), sb);
+    CHECK(label && warpSmartObject(l, *label));
+    const auto cylinderStep = [](const Layer& layer) -> const Warp* {
+        if (!layer.smart) return nullptr;
+        for (const auto& step : layer.smart->steps)
+            if (const auto* s = std::get_if<Warp>(&step); s && s->style == WarpStyle::Cylinder) return s;
+        return nullptr;
+    };
+    CHECK(cylinderStep(l));
+    std::string error;
+    const std::vector<uint8_t> psd = writePsd(d, error);
+    CHECK(!psd.empty());
+    Document back;
+    CHECK(readPsd(psd, back, error));
+    const Warp* again = cylinderStep(back.layer(back.layerCount() - 1));
+    CHECK(again && again->values.size() == 7);
+    if (again) {
+        CHECK(std::abs(again->values[4] - 0.5) < 1e-9 && std::abs(again->values[5] - 0.5) < 1e-9 && std::abs(again->values[6] - 0.9) < 1e-9);
+        CHECK(std::abs((again->values[2] - again->values[0]) - 80) < 1e-6 && std::abs((again->values[1] - again->values[3]) - 60) < 1e-6);
+    }
+    const Layer& readLayer = back.layer(back.layerCount() - 1);
+    CHECK(readLayer.pixelAt(50, 50).a == 255 && readLayer.pixelAt(50, 20).a == 0);
+    const std::vector<uint8_t> native = encodeDocument(d);
+    Document reopened;
+    CHECK(decodeDocument(native.data(), native.size(), reopened, error));
+    const Warp* kept = cylinderStep(reopened.layer(reopened.layerCount() - 1));
+    CHECK(kept && kept->values.size() == 7);
+    if (kept)
+        for (size_t k = 0; k < 7; ++k) CHECK(std::abs(kept->values[k] - label->values[k]) < 1e-9);
+}
+
+// Correspondance de couleurs : fichiers .cube, .3dl et .look, looks intégrés (portage de craft_cms::lutfile et des
+// essais de PhotoCraft)
+static void testLutFiles()
+{
+    using img::LutFile;
+    using img::LutFormat;
+    using F3 = std::array<float, 3>;
+    const auto ok3dl = [](const std::string& t, img::ThreeDlScale s = img::ThreeDlScale::Standard) { return img::parse3dl(t, nullptr, s); };
+    const auto sample = [](const LutFile& l, F3 c) { return img::lutSampleTrilinear(l, c); };
+    const auto grey = [&](const LutFile& l) { return std::round(sample(l, {128.0f / 255, 128.0f / 255, 128.0f / 255})[0] * 255); };
+    const auto fnum = [](float v) {
+        char buf[32];
+        const auto r = std::to_chars(buf, buf + sizeof buf, v);
+        return std::string(buf, r.ptr);
+    };
+    const auto afterFirstLine = [](const std::string& t) { return t.substr(t.find('\n') + 1); };
+    // Table identité .3dl d'arête n (nœuds 12 bits, bleu le plus rapide) sous la mise en forme donnée
+    const auto identity3dl = [](const std::vector<uint32_t>& shaper, size_t n) {
+        std::string t;
+        for (size_t i = 0; i < shaper.size(); ++i) t += (i ? " " : "") + std::to_string(shaper[i]);
+        t += "\n";
+        const auto node = [n](size_t i) { return std::to_string(i * 4095 / (n - 1)); };
+        for (size_t r = 0; r < n; ++r)
+            for (size_t g = 0; g < n; ++g)
+                for (size_t b = 0; b < n; ++b) t += node(r) + " " + node(g) + " " + node(b) + "\n";
+        return t;
+    };
+    // .3dl n³ identité inversée (bleu le plus rapide) : max − max·v/(n−1), avec une mise en forme régulière jusqu'à 1023
+    const auto mesh3dl = [](int nBits, int outBits, size_t size, double max, bool shaper) {
+        std::string t = "3DMESH\nMesh " + std::to_string(nBits) + " " + std::to_string(outBits) + "\n";
+        if (shaper) {
+            for (size_t i = 0; i < size; ++i) t += (i ? " " : "") + std::to_string(std::llround(1023.0 * i / (size - 1)));
+            t += "\n";
+        }
+        for (size_t r = 0; r < size; ++r)
+            for (size_t g = 0; g < size; ++g)
+                for (size_t b = 0; b < size; ++b) {
+                    const auto v = [&](size_t c) { return std::to_string(std::llround(max - max * c / (size - 1))); };
+                    t += v(r) + " " + v(g) + " " + v(b) + "\n";
+                }
+        return t;
+    };
+    const auto hexOf = [](const std::vector<float>& data, bool upper) {
+        std::string h;
+        for (const float v : data) {
+            uint8_t b[4];
+            std::memcpy(b, &v, 4);
+            for (const uint8_t x : b) {
+                char buf[3];
+                std::snprintf(buf, sizeof buf, upper ? "%02X" : "%02x", x);
+                h += buf;
+            }
+        }
+        return h;
+    };
+    const auto bytesOf = [](const std::string& s) { return s; };
+    const LutFile id2 = *img::identityLut(2);
+
+    // .cube : titre entre guillemets (un # y reste), commentaires, nombres stricts, indicateur UTF-8
+    {
+        const std::string rows = "LUT_1D_SIZE 2\n0 0 0 # low\n1 1 1 # high\n";
+        const std::pair<std::string, std::string> cases[] = {{"TITLE \"Look #3\" # comment \"ignored\"", "Look #3"},
+                                                             {"TITLE Look # \"draft\"", "Look"},
+                                                             {"  TITLE\t\"Été #2\"", "Été #2"},
+                                                             {"TITLE \"\" # empty", ""}};
+        for (const auto& [line, title] : cases) {
+            const auto l = img::parseCubeLut(line + "\n" + rows);
+            CHECK(l && l->title == title);
+        }
+        CHECK(img::parseCubeLut(img::writeCube(*img::lutFromFn("Look #3", 2, [](F3 c) { return c; })))->title == "Look #3");
+        CHECK(!img::parseCubeLut("TITLE \"unterminated # title\n" + rows));
+        const std::string eight = "0 0 0 # x\n1 0 0\n0 1 0\n1 1 0\n0 0 1\n1 0 1\n0 1 1\n1 1 1\n";
+        CHECK(img::parseCubeLut("TITLE \"A #b\" # note\nLUT_3D_SIZE 2 # c\n# comment\n" + eight)->title == "A #b");
+        CHECK(!img::parseCubeLut("LUT_3D_SIZE 2\n0.25 nope 0.5 0.75\n0 0 1\n0 1 0\n0 1 1\n1 0 0\n1 0 1\n1 1 0\n1 1 1\n"));
+        const std::string bom = "\xEF\xBB\xBF";
+        const LutFile id3 = *img::identityLut(3);
+        const auto p = img::parseLutFile("a.cube", bom + img::writeCube(id3));
+        CHECK(p && p->size == 3 && p->title == "Identity");
+        CHECK(img::parseLutFile("a.cube", bom + img::writeCube(*img::lutFromFn("Look", 3, [](F3 c) { return c; })))->title == "Look");
+        std::string plain = bom + "LUT_3D_SIZE 2\n";
+        for (int i = 0; i < 8; ++i) plain += std::to_string(i & 1) + " " + std::to_string(i >> 1 & 1) + " " + std::to_string(i >> 2) + "\n";
+        CHECK(img::parseLutFile("a.cube", plain)->size == 2);
+        const auto cube = [](const std::string& prefix) {
+            std::string t = prefix + "\nLUT_3D_SIZE 2\n";
+            for (int i = 0; i < 8; ++i) t += "0.25 0.5 0.75\n";
+            return t;
+        };
+        CHECK(img::parseCubeLut(cube("TITLE \"look # preserved\" # comment"))->title == "look # preserved");
+        CHECK(!img::parseCubeLut(cube("DOMAIN_MIN 1 0 2\nDOMAIN_MAX 0 0 1")));
+        CHECK(img::parseCubeLut("LUT_1D_SIZE 2\n0 0 0\n1 1 1")->size == 33);
+        // Un domaine autre que 0..1 est réécrit avec la table
+        LutFile l = id2;
+        l.domainMin = {0.1f, 0.1f, 0.1f};
+        l.domainMax = {0.9f, 0.9f, 0.9f};
+        auto back = img::parseCubeLut(img::writeCube(l));
+        CHECK(back && back->domainMin == l.domainMin && back->domainMax == l.domainMax);
+        l.domainMin = {0, 0, 0.5f};
+        l.domainMax = {1, 1, 1};
+        back = img::parseCubeLut(img::writeCube(l));
+        CHECK(back && back->domainMin == l.domainMin && back->domainMax == l.domainMax);
+        CHECK(img::writeCube(id2).find("DOMAIN") == std::string::npos);
+    }
+    // .cube 1D (#8913) : une courbe raide sur un domaine étroit ne tient pas dans la grille de 33 points et est refusée
+    {
+        std::string why;
+        CHECK(!img::parseCubeLut("LUT_1D_SIZE 2\nDOMAIN_MIN 0.24 0.24 0.24\nDOMAIN_MAX 0.26 0.26 0.26\n0 0 0\n1 1 1\n", &why) &&
+              why.find("change plus vite que la grille de 33 points") != std::string::npos);
+        CHECK(!img::parseCubeLut("LUT_1D_SIZE 2\nLUT_1D_INPUT_RANGE 0.24 0.26\n0 0 0\n1 1 1\n", &why) && why.find("change plus vite") != std::string::npos);
+        CHECK(!img::parseCubeLut("LUT_1D_SIZE 2\nDOMAIN_MIN 0 0 0.24\nDOMAIN_MAX 1 1 0.26\n0 0 0\n1 1 1\n", &why) && why.find("bleu") != std::string::npos);
+        CHECK(!img::parseCubeLut("LUT_1D_SIZE 2\nLUT_1D_INPUT_RANGE 0.1 0.17\n0 0 0\n1 1 1\n", &why) && why.find("change plus vite") != std::string::npos);
+        // Une courbe douce sur un domaine aligné sur la grille est cuite fidèlement
+        std::string table = "LUT_1D_SIZE 33\nLUT_1D_INPUT_RANGE 0.25 0.75\n";
+        for (int k = 0; k < 33; ++k) {
+            const float y = 0.4f + 0.4f * (static_cast<float>(k) / 32.0f);
+            table += fnum(y) + " " + fnum(y) + " " + fnum(y) + "\n";
+        }
+        const auto l = img::parseCubeLut(table);
+        CHECK(l && std::abs(l->data[16 * 3] - 0.6f) < 1.0f / 255 && std::abs(l->data[24 * 3] - 0.8f) < 1.0f / 255 && std::abs(l->data[8 * 3] - 0.4f) < 1.0f / 255);
+        CHECK(img::parseCubeLut("LUT_1D_SIZE 2\n0 0 0\n1 1 1\n"));
+    }
+    // .3dl : la mise en forme s'applique avant la table (#8982)
+    {
+        const auto bent = ok3dl(identity3dl({0, 114, 455, 1023}, 4));
+        CHECK(bent && grey(*bent) == 71);
+        std::vector<uint32_t> squared, even17;
+        for (int i = 0; i < 17; ++i) {
+            squared.push_back(static_cast<uint32_t>(std::lround(1023.0 * std::pow(i / 16.0, 2))));
+            even17.push_back(static_cast<uint32_t>(std::lround(1023.0 * i / 16.0)));
+        }
+        CHECK(grey(*ok3dl(identity3dl(squared, 17))) == 64);
+        const auto even4 = ok3dl(identity3dl({0, 341, 682, 1023}, 4));
+        CHECK(even4 && grey(*even4) == 128 && *even4 == *ok3dl(afterFirstLine(identity3dl({0, 341, 682, 1023}, 4))));
+        CHECK(grey(*ok3dl(identity3dl(even17, 17))) == 128);
+        CHECK((sample(*bent, {0, 1, 0}) == F3{0, 1, 0}));
+        const F3 c = sample(*bent, {1.0f / 3, 0, 2.0f / 3});
+        CHECK(std::abs(c[0] - 114.0f / 1023) < 1e-4f && std::abs(c[2] - 455.0f / 1023) < 1e-4f);
+        std::string nan = identity3dl({0, 341, 682, 1023}, 4);
+        nan.replace(nan.find("341"), 3, "NaN");
+        CHECK(!ok3dl(nan));
+        // Mise en forme en flottants (0..1)
+        const std::string body4 = afterFirstLine(identity3dl({0, 1, 2, 3}, 4));
+        CHECK(grey(*ok3dl("0 0.1 0.3 1.0\n" + body4)) == 51);
+        CHECK(grey(*ok3dl("0 0.333 0.667 1.0\n" + body4)) == 128);
+        // Plus fine que la table : la courbe est gardée
+        const auto small = ok3dl(identity3dl({0, 0, 512, 1023}, 2));
+        CHECK(small && grey(*small) == 65 && (sample(*small, {1, 0, 1}) == F3{1, 0, 1}));
+        // Extrême mais finie : jamais de valeur non finie
+        if (const auto l = ok3dl("0 1e308 -1e308 0\n" + afterFirstLine(identity3dl({0, 1, 2, 3}, 2))))
+            CHECK(std::all_of(l->data.begin(), l->data.end(), [](float v) { return std::isfinite(v); }));
+        // Les nœuds de la courbe survivent à une table qui n'est pas alignée sur eux
+        for (const size_t n : {size_t{5}, size_t{17}}) {
+            const auto l = ok3dl(identity3dl({0, 0, 512, 1023}, n));
+            const auto at = [&](float x) { return sample(*l, {x, 0, 0})[0]; };
+            CHECK(l && std::abs(at(1.0f / 3)) < 1e-6f);
+            CHECK(std::abs(at(2.0f / 3) - 512.0f / 1023) < 1.0f / 4095 && std::abs(at(0.5f) - 256.0f / 1023) < 1.0f / 4095);
+        }
+        // Deux valeurs : la mise en forme d'une table 2³
+        const auto two = ok3dl(identity3dl({0, 512}, 2));
+        const F3 top = sample(*two, {1, 1, 1});
+        CHECK(std::all_of(top.begin(), top.end(), [](float v) { return std::abs(v - 512.0f / 1023) < 1e-4f; }));
+        CHECK(std::abs(sample(*two, {0.5f, 0, 0})[0] - 256.0f / 1023) < 1e-4f);
+        CHECK(*ok3dl(identity3dl({0, 1023}, 2)) == *ok3dl(afterFirstLine(identity3dl({0, 1023}, 2))));
+        CHECK(!ok3dl(identity3dl({0, 512}, 2) + "0 512\n"));
+        // Une ligne de mise en forme illisible ou une seconde ligne sont refusées
+        CHECK(!ok3dl("0 341 junk 682 1023\n" + body4));
+        CHECK(!ok3dl("0 114 455 1023\n0 114 455 1023\n" + body4));
+        CHECK(ok3dl("0 114 455 1023\n" + body4));
+        // Le préambule 3DMESH / Title ne change rien ; la suite reste lue strictement
+        const std::string plain = identity3dl({0, 114, 455, 1023}, 4);
+        const auto headed = ok3dl("3DMESH\nTitle lut 12\n" + plain);
+        CHECK(headed && *headed == *ok3dl(plain) && grey(*headed) == 71);
+        const std::string even = identity3dl({0, 341, 682, 1023}, 4);
+        CHECK(grey(*ok3dl("3dmesh\nTitle lut 12\n" + even)) == 128);
+        CHECK(!ok3dl("3DMESH\nTitle lut 12\n0 341 junk 682 1023\n" + afterFirstLine(even)));
+        // Valeurs non finies et premiers mots mal formés : refusés
+        for (const char* shaper : {"0 NaN 682 1023", "0 341 inf 1023", "-inf 341 682 1023", "NaN 341 682 1023", "inf 341 682 1023", "0oops 114 455 1023",
+                                   "-x 114 455 1023", ".5x 114 455 1023", "+ 114 455 1023"})
+            CHECK(!ok3dl(std::string(shaper) + "\n" + body4));
+        const size_t cut = body4.find('\n');
+        CHECK(!ok3dl("0 114 455 1023\n" + body4.substr(0, cut) + "\n1x 0 0\n" + body4.substr(cut + 1)));
+        CHECK(ok3dl("3DMESH\nTitle lut 12\n0 114 455 1023\n" + body4));
+        // Une courbe trop fine pour tenir dans 129 nœuds est refusée
+        std::vector<uint32_t> fine;
+        for (uint32_t i = 0; i < 257; ++i) fine.push_back(std::min<uint32_t>(i * 1023 / 256 + (i % 2 ? 40 : 0), 1023));
+        CHECK(!ok3dl(identity3dl(fine, 2)));
+        CHECK(ok3dl(identity3dl(squared, 17)));
+    }
+    // .3dl : échelle sans en-tête (#9121), ligne Mesh (#9073, #9078)
+    {
+        const auto table = [](uint32_t peak) {
+            std::string t = "0 1023\n";
+            for (int i = 0; i < 8; ++i) {
+                const auto on = [&](int bit) { return std::to_string(i & bit ? peak : 0); };
+                t += on(4) + " " + on(2) + " " + on(1) + "\n";
+            }
+            return t;
+        };
+        for (const uint32_t peak : {255u, 1023u, 4095u}) {
+            const auto l = img::parse3dl(table(peak));
+            const float want = static_cast<float>(peak) / 4095.0f;
+            CHECK(l && l->data[21] == want && l->data[22] == want && l->data[23] == want);
+        }
+        const auto white = img::parse3dl("3DMESH\n" + table(1023));
+        CHECK(white && white->data[21] == 1 && white->data[22] == 1 && white->data[23] == 1);
+        const std::pair<double, int> peaks[] = {{1, 8}, {255, 8}, {256, 10}, {1023, 10}, {1024, 12}, {4096, 16}};
+        for (const auto& [peak, bits] : peaks) {
+            const std::string text = mesh3dl(1, 16, 3, peak, false);
+            const std::string bare = afterFirstLine(afterFirstLine(text));
+            const auto inferred = ok3dl(bare, img::ThreeDlScale::Integer);
+            CHECK(inferred && inferred->data == ok3dl(mesh3dl(1, bits, 3, peak, false))->data);
+            CHECK(ok3dl(text, img::ThreeDlScale::Integer)->data == ok3dl(text)->data);
+            if (peak == 1023) CHECK(inferred->data[0] > 3.9f * ok3dl(bare)->data[0]);
+        }
+        // Une ligne de trois valeurs sous Mesh 1 est la mise en forme, pas un 28e nœud
+        const auto l = ok3dl(mesh3dl(1, 12, 3, 4095, true));
+        CHECK(l && l->size == 3 && l->data.size() == 81);
+        CHECK(std::abs(l->data[0] - 1) < 1e-6f && std::abs(l->data[1] - 1) < 1e-6f && std::abs(l->data[2] - 1) < 1e-6f);
+        CHECK(l->data[78] == 0 && l->data[79] == 0 && l->data[80] == 0);
+        CHECK(ok3dl(mesh3dl(1, 12, 3, 4095, false))->data == l->data);
+        // Mesh donne la profondeur de sortie : les mêmes codes divisés par 1023 ou par 4095
+        std::string t10 = "3DMESH\nMesh 2 10\n0 256 512 768 1023\n", t12 = "3DMESH\nMesh 2 12\n0 256 512 768 1023\n";
+        for (int r = 0; r < 5; ++r)
+            for (int g = 0; g < 5; ++g)
+                for (int b = 0; b < 5; ++b) {
+                    const std::string row = std::to_string(r * 255) + " " + std::to_string(g * 255) + " " + std::to_string(b * 255) + "\n";
+                    t10 += row;
+                    t12 += row;
+                }
+        const auto w10 = ok3dl(t10), w12 = ok3dl(t12);
+        CHECK(w10 && w10->size == 5 && std::abs(w10->data.back() - 1020.0f / 1023) < 1e-6f);
+        CHECK(w12 && std::abs(w12->data.back() - 1020.0f / 4095) < 1e-6f);
+        // Un en-tête en désaccord avec le nombre de lignes est refusé ; un nœud hors plage revient à la déduction
+        CHECK(!ok3dl("3DMESH\nMesh 1 12\n0 0 0\n0 0 1\n"));
+        std::string over = "3DMESH\nMesh 1 10\n";
+        for (int r = 0; r < 3; ++r)
+            for (int g = 0; g < 3; ++g)
+                for (int b = 0; b < 3; ++b) over += std::to_string(r * 2047) + " " + std::to_string(g * 2047) + " " + std::to_string(b * 2047) + "\n";
+        CHECK(std::abs(ok3dl(over)->data.back() - 4094.0f / 4095) < 1e-6f);
+        // Un nœud de trop ne remplace pas une mise en forme déjà prise
+        for (const auto& [bits, size] : {std::pair<int, size_t>{2, 5}, std::pair<int, size_t>{3, 9}}) {
+            std::string text = mesh3dl(bits, 12, size, 4095, true);
+            const auto valid = ok3dl(text);
+            CHECK(valid && valid->size == static_cast<int>(size) && valid->data == ok3dl(mesh3dl(bits, 12, size, 4095, false))->data);
+            text += "4095 4095 4095\n";
+            std::string why;
+            CHECK(!img::parse3dl(text, &why) && why.find(std::to_string(size * size * size) + " lignes attendues") != std::string::npos);
+        }
+        // Une ligne Mesh mal formée est ignorée
+        for (const char* header : {"Mesh invalid 1 12", "Mesh 1 12 13", "Mesh 1 x", "Mesh 1"}) {
+            std::string text = std::string("3DMESH\n") + header + "\n";
+            for (int r = 0; r < 2; ++r)
+                for (int g = 0; g < 2; ++g)
+                    for (int b = 0; b < 2; ++b) text += std::to_string(r * 1023) + " " + std::to_string(g * 1023) + " " + std::to_string(b * 1023) + "\n";
+            const auto m = ok3dl(text);
+            CHECK(m && m->size == 2 && m->data == id2.data);
+        }
+        // Sous une déclaration valable, le code 1 vaut 1/4095
+        std::string small = "3DMESH\nMesh 1 12\n";
+        for (int i = 0; i < 27; ++i) small += i == 0 ? "1 1 1\n" : "0 0 0\n";
+        const auto s = ok3dl(small);
+        CHECK(s && s->size == 3 && std::abs(s->data[0] - 1.0f / 4095) < 1e-6f && std::all_of(s->data.begin() + 3, s->data.end(), [](float v) { return v == 0; }));
+    }
+    // .look : flottants 32 bits petit-boutistes, UTF-16, commentaires, blancs, RVBA, hexadécimal invalide
+    {
+        std::string hex = "0000803E 0000003F 0000803F ";
+        for (int i = 0; i < 21; ++i) hex += "00000000 ";
+        const auto l = img::parseLutFile("a.look", "<?xml version=\"1.0\"?><look><LUT><size>\"2\"</size><data>\"" + hex + "\"</data></LUT></look>");
+        CHECK(l && l->data[0] == 0.25f && l->data[1] == 0.5f && l->data[2] == 1.0f && std::all_of(l->data.begin() + 3, l->data.end(), [](float v) { return v == 0; }));
+        const std::string xml = "<?xml version=\"1.0\" encoding=\"UTF-16\"?><look><LUT><size>\"2\"</size><data>\"" + hexOf(id2.data, true) + "\"</data></LUT></look>";
+        std::string le = "\xFF\xFE", be = "\xFE\xFF";
+        for (const char ch : xml) {
+            le += ch;
+            le += '\0';
+            be += '\0';
+            be += ch;
+        }
+        CHECK(img::parseLutFile("a.look", le)->data == id2.data && img::parseLutFile("a.look", be)->data == id2.data);
+        CHECK(img::detectLutFormat("a.lut", le) == LutFormat::Look && img::parseLutAs(LutFormat::Look, be)->data == id2.data);
+        const LutFile inverse = *img::lutFromFn("", 2, [](F3 c) { return F3{1 - c[0], 1 - c[1], 1 - c[2]}; });
+        const std::string commented = "<look><!-- <size>\"3\"</size><data>\"" + hexOf(id2.data, true) + "\"</data> --><LUT><size>\"2\"</size><data>\"" +
+                                      hexOf(inverse.data, true) + "\"</data></LUT><!-- unterminated <data>00";
+        CHECK(img::parseLutFile("commented.look", commented)->data == inverse.data);
+        for (const int channels : {3, 4}) {
+            std::string spaced;
+            for (size_t i = 0; i < id2.data.size(); i += 3) {
+                std::vector<float> px(id2.data.begin() + static_cast<std::ptrdiff_t>(i), id2.data.begin() + static_cast<std::ptrdiff_t>(i + 3));
+                if (channels == 4) px.push_back(1.0f);
+                const std::string h = hexOf(px, false);
+                for (size_t k = 0; k < h.size(); k += 2) spaced += h.substr(k, 2) + " \t\r\n";
+            }
+            CHECK(img::parseLutFile("valid.look", "<look><size>2</size><data>\"" + spaced + "\"</data></look>")->data == id2.data);
+        }
+        const std::string h = hexOf(id2.data, true);
+        for (const char* suffix : {"0", "00", "0000", "000000", "G", "é"})
+            CHECK(!img::parseLutFile("bad.look", "<look><size>2</size><data>" + h + suffix + "</data></look>"));
+        std::string invalid = h;
+        invalid[invalid.find('0')] = 'G';
+        std::string why;
+        CHECK(!img::parseLutFile("bad.look", "<look><size>2</size><data>" + invalid + "</data></look>", &why) && why.find("hexadécimal invalide") != std::string::npos);
+        CHECK(!img::parseLutFile("bad.look", "<look><size>2</size><data>" + h + "00</data></look>", &why) && why.find("flottant incomplet") != std::string::npos);
+    }
+    // Format : d'après l'extension, sinon le contenu
+    {
+        CHECK(img::detectLutFormat("a.3DL", "<look>") == LutFormat::ThreeDl);
+        CHECK(img::detectLutFormat("a.Look", "") == LutFormat::Look);
+        CHECK(img::detectLutFormat("a.cube", "  <look>") == LutFormat::Look);
+        CHECK(img::detectLutFormat("a.txt", "LUT_3D_SIZE 2") == LutFormat::Cube);
+        CHECK(std::string(img::lutFormatExtension(LutFormat::ThreeDl)) == "3dl");
+        const std::string text = img::writeCube(id2);
+        CHECK(img::parseLutAs(LutFormat::Cube, text) == img::parseLutFile("a.cube", text));
+    }
+    // Looks intégrés : huit tables 33³ calculées, titrées comme dans PhotoCraft
+    {
+        CHECK(img::kBuiltinLooks.size() == 8);
+        for (const img::BuiltinLook& look : img::kBuiltinLooks) {
+            const auto l = img::builtinLook(look.id);
+            CHECK(l && l->size == 33 && l->title == look.label && l->data.size() == 33 * 33 * 33 * 3);
+            CHECK(img::builtinLookByLabel(look.label) == &look);
+        }
+        CHECK(!img::builtinLook("nope") && !img::builtinLookByLabel("nope"));
+        Adjustment a{.kind = Adjustment::Kind::ColorLookup};
+        a.dither = false;
+        CHECK(img::setColorLookupLook(a, "dayForNight") && a.lutSize == 33 && a.lutName == "Day for Night" && !a.lutSource);
+        const Rgba8 night = adjustColor(a, {200, 150, 100, 255});
+        CHECK(night.b > night.r); // la nuit est bleue
+        CHECK(!img::setColorLookupLook(a, "nope") && a.lutName == "Day for Night");
+        CHECK(img::setColorLookupLook(a, "none") && !a.lut && a.lutSize == 0 && a.lutName.empty());
+    }
+    // Réglage : une table chargée d'un fichier (négatif), un domaine refusé, un .3dl à en-tête Mesh
+    {
+        std::string invert = "LUT_3D_SIZE 2\n";
+        for (int b = 0; b < 2; ++b)
+            for (int g = 0; g < 2; ++g)
+                for (int r = 0; r < 2; ++r) invert += std::to_string(1 - r) + " " + std::to_string(1 - g) + " " + std::to_string(1 - b) + "\n";
+        Adjustment a{.kind = Adjustment::Kind::ColorLookup};
+        a.dither = false;
+        CHECK(img::loadColorLookup(a, "/tmp/invert.cube", invert) && a.lutName == "invert.cube" && a.lutFormat == LutFormat::Cube);
+        CHECK((adjustColor(a, {200, 100, 30, 255}) == Rgba8{55, 155, 225, 255}));
+        std::string why;
+        const std::string domained = "TITLE \"d\"\nDOMAIN_MIN 0.1 0.1 0.1\nDOMAIN_MAX 0.9 0.9 0.9\nLUT_3D_SIZE 2\n0 0 0\n0 0 1\n0 1 0\n0 1 1\n1 0 0\n1 0 1\n1 1 0\n1 1 1\n";
+        CHECK(!img::loadColorLookup(a, "log.cube", domained, &why) && why.find("DOMAIN_MIN") != std::string::npos && a.lutName == "invert.cube");
+        CHECK(!img::loadColorLookup(a, "lut.cube", "LUT_3D_SIZE 3\n0 0 0\n"));
+        // Photoshop 27.11 rend (64, 128, 192) en (191, 127, 63) par ce fichier
+        std::string mesh = "3DMESH\nMesh 1 12\n0 512 1023\n";
+        for (int r = 0; r < 3; ++r)
+            for (int g = 0; g < 3; ++g)
+                for (int b = 0; b < 3; ++b) {
+                    const auto v = [](int c) { return std::to_string(std::lround(4095.0 - 4095.0 * c / 2.0)); };
+                    mesh += v(r) + " " + v(g) + " " + v(b) + "\n";
+                }
+        CHECK(img::loadColorLookup(a, "inverse.3dl", mesh) && a.lutFormat == LutFormat::ThreeDl);
+        const Rgba8 after = adjustColor(a, {64, 128, 192, 255});
+        CHECK(std::abs(after.r - 191) <= 1 && std::abs(after.g - 127) <= 1 && std::abs(after.b - 63) <= 1);
+    }
+    // #6544 : un .3dl ou un .look est gardé tel qu'il a été chargé et rangé tel quel dans le PSD (et le document)
+    {
+        std::string threedl = "0 1023\n";
+        for (int r = 0; r < 2; ++r)
+            for (int g = 0; g < 2; ++g)
+                for (int b = 0; b < 2; ++b) threedl += std::to_string((1 - r) * 4095) + " " + std::to_string((1 - g) * 4095) + " " + std::to_string((1 - b) * 4095) + "\n";
+        const std::string look = "<look><LUT><size>2</size><data>" + hexOf(id2.data, true) + "</data></LUT></look>";
+        const std::tuple<std::string, std::string, LutFormat> cases[] = {{threedl, "Invert.3dl", LutFormat::ThreeDl}, {look, "Grade.look", LutFormat::Look}};
+        for (const auto& [text, name, format] : cases) {
+            Adjustment a{.kind = Adjustment::Kind::ColorLookup};
+            CHECK(img::loadColorLookup(a, name, bytesOf(text)));
+            CHECK(a.lutSource && std::string(a.lutSource->begin(), a.lutSource->end()) == text && a.lutFormat == format && a.lutName == name);
+            const psd::Context ctx;
+            const auto blocks = psd::writeAdjustment(a, ctx);
+            CHECK(blocks.size() == 1 && blocks[0].key == "clrL");
+            const auto back = psd::parseAdjustment("clrL", *blocks[0].data, nullptr, ctx);
+            CHECK(back && back->lutSource && *back->lutSource == *a.lutSource && back->lutFormat == format && back->lutName == name);
+            CHECK(back && back->lutSize == a.lutSize && *back->lut == *a.lut);
+            // Le document le garde aussi
+            const auto bytes = img::encodeAdjustment(a);
+            const auto dec = img::decodeAdjustment(bytes.data(), bytes.size());
+            CHECK(dec && dec->lutSource && *dec->lutSource == *a.lutSource && dec->lutFormat == format);
+            // Une table changée s'écrit en .cube, nommée en conséquence
+            Adjustment changed = a;
+            std::vector<float> table = *a.lut;
+            table[0] = 0.5f;
+            changed.lut = std::make_shared<const std::vector<float>>(table);
+            const auto cb = psd::writeAdjustment(changed, ctx);
+            const auto cube = psd::parseAdjustment("clrL", *cb[0].data, nullptr, ctx);
+            CHECK(cube && cube->lutFormat == LutFormat::Cube && cube->lutName == name.substr(0, name.rfind('.')) + ".cube" && *cube->lut == table);
+            // Un look intégré remplace la table : le fichier part aussi
+            CHECK(img::setColorLookupLook(a, "dayForNight") && !a.lutSource);
+        }
+        // Sans table : une identité 2³ en .cube, sans simulation
+        Adjustment none{.kind = Adjustment::Kind::ColorLookup};
+        none.dither = true;
+        const psd::Context ctx;
+        const auto back = psd::parseAdjustment("clrL", *psd::writeAdjustment(none, ctx)[0].data, nullptr, ctx);
+        CHECK(back && back->lutSize == 2 && *back->lut == id2.data && !back->dither);
+    }
+    // Dossier des tables 3D : .cube, .3dl et .look, triés sans tenir compte de la casse, liens gardés
+    {
+        namespace fs = std::filesystem;
+        const fs::path dir = fs::temp_directory_path() / "imagine-lut-folder-test";
+        fs::remove_all(dir);
+        fs::create_directories(dir / "d.cube");
+        for (const char* name : {"b.CUBE", "a.3dl", "c.look", ".hidden.cube", "notes.txt"}) std::ofstream(dir / name) << "LUT_3D_SIZE 2\n";
+        std::error_code ec;
+        fs::create_symlink(dir / "a.3dl", dir / "e.cube", ec);
+        const auto listed = img::listLutFolder(dir.string());
+        std::vector<std::string> names;
+        for (const auto& [name, path] : listed) names.push_back(name);
+        CHECK((names == std::vector<std::string>{"a.3dl", "b.CUBE", "c.look", "e.cube"}) || (ec && names == std::vector<std::string>{"a.3dl", "b.CUBE", "c.look"}));
+        CHECK(!listed.empty() && listed[0].second == (dir / "a.3dl").string());
+        CHECK(img::listLutFolder((dir / "absent").string()).empty());
+        fs::remove_all(dir);
+    }
+}
+
+// ---------------------------------------------------------------- GIMP XCF et Paint.NET PDN (PhotoCraft xcf/tests.rs, pdn/tests.rs)
+
+// Un petit écrivain XCF pour les tests : disposition de la version 11 et après (pointeurs 64 bits) par défaut
+struct XcfW {
+    std::vector<uint8_t> out;
+    bool wide = true;
+    explicit XcfW(uint32_t version) : wide(version >= 11)
+    {
+        const std::string magic = "gimp xcf ";
+        out.assign(magic.begin(), magic.end());
+        char tag[8];
+        if (version == 0) std::memcpy(tag, "file", 5);
+        else std::snprintf(tag, sizeof tag, "v%03u", version);
+        out.insert(out.end(), tag, tag + 5);
+    }
+    void u32(uint32_t v)
+    {
+        for (int s = 24; s >= 0; s -= 8) out.push_back(static_cast<uint8_t>(v >> s));
+    }
+    void ptr(size_t v)
+    {
+        if (wide) {
+            u32(static_cast<uint32_t>(uint64_t(v) >> 32));
+            u32(static_cast<uint32_t>(v));
+        } else u32(static_cast<uint32_t>(v));
+    }
+    void string(const std::string& s)
+    {
+        if (s.empty()) return u32(0);
+        u32(static_cast<uint32_t>(s.size() + 1));
+        out.insert(out.end(), s.begin(), s.end());
+        out.push_back(0);
+    }
+    void prop(uint32_t kind, const std::vector<uint8_t>& payload)
+    {
+        u32(kind);
+        u32(static_cast<uint32_t>(payload.size()));
+        out.insert(out.end(), payload.begin(), payload.end());
+    }
+    void end() { u32(0), u32(0); }
+    size_t slot()
+    {
+        const size_t at = out.size();
+        ptr(0);
+        return at;
+    }
+    void patch(size_t slot, size_t target)
+    {
+        const int n = wide ? 8 : 4;
+        for (int i = 0; i < n; ++i) out[slot + static_cast<size_t>(i)] = static_cast<uint8_t>(uint64_t(target) >> (8 * (n - 1 - i)));
+    }
+};
+
+static std::vector<uint8_t> be32(uint32_t v) { return {uint8_t(v >> 24), uint8_t(v >> 16), uint8_t(v >> 8), uint8_t(v)}; }
+static std::vector<uint8_t> beWords(std::initializer_list<uint32_t> v)
+{
+    std::vector<uint8_t> o;
+    for (const uint32_t x : v) {
+        const auto b = be32(x);
+        o.insert(o.end(), b.begin(), b.end());
+    }
+    return o;
+}
+static std::vector<uint8_t> beFloat(float f)
+{
+    uint32_t v;
+    std::memcpy(&v, &f, 4);
+    return be32(v);
+}
+
+// Code RLE d'une tuile de pixels de bpp octets, plan par plan, avec suites et littéraux
+static std::vector<uint8_t> xcfRle(const std::vector<uint8_t>& pixels, size_t bpp)
+{
+    const size_t n = pixels.size() / bpp;
+    std::vector<uint8_t> out;
+    for (size_t b = 0; b < bpp; ++b) {
+        std::vector<uint8_t> plane(n);
+        for (size_t i = 0; i < n; ++i) plane[i] = pixels[i * bpp + b];
+        size_t i = 0;
+        while (i < n) {
+            const uint8_t v = plane[i];
+            size_t run = 1;
+            while (i + run < n && plane[i + run] == v && run < 65535) ++run;
+            if (run >= 2) {
+                if (run <= 127) out.push_back(static_cast<uint8_t>(run - 1));
+                else out.insert(out.end(), {127, uint8_t(run / 256), uint8_t(run % 256)});
+                out.push_back(v);
+                i += run;
+            } else {
+                const size_t start = i;
+                while (i < n && (i + 1 >= n || plane[i + 1] != plane[i]) && i - start < 127) ++i;
+                out.push_back(static_cast<uint8_t>(256 - (i - start)));
+                out.insert(out.end(), plane.begin() + static_cast<std::ptrdiff_t>(start), plane.begin() + static_cast<std::ptrdiff_t>(i));
+            }
+        }
+    }
+    return out;
+}
+
+static std::vector<uint8_t> zlibBytes(const std::vector<uint8_t>& in, bool gzip = false)
+{
+    z_stream z{};
+    deflateInit2(&z, Z_DEFAULT_COMPRESSION, Z_DEFLATED, gzip ? 31 : 15, 8, Z_DEFAULT_STRATEGY);
+    std::vector<uint8_t> out(deflateBound(&z, static_cast<uLong>(in.size())) + 64);
+    z.next_in = const_cast<Bytef*>(in.data());
+    z.avail_in = static_cast<uInt>(in.size());
+    z.next_out = out.data();
+    z.avail_out = static_cast<uInt>(out.size());
+    deflate(&z, Z_FINISH);
+    out.resize(z.total_out);
+    deflateEnd(&z);
+    return out;
+}
+
+// Une hiérarchie de w × h pixels de bpp octets ; compression 0 brute, 1 RLE, 2 zlib
+static size_t xcfHierarchy(XcfW& w, uint32_t width, uint32_t height, size_t bpp, const std::vector<uint8_t>& data, int compression)
+{
+    const size_t at = w.out.size();
+    w.u32(width), w.u32(height), w.u32(static_cast<uint32_t>(bpp));
+    const size_t levelSlot = w.slot();
+    w.ptr(0);
+    w.patch(levelSlot, w.out.size());
+    w.u32(width), w.u32(height);
+    const uint32_t across = (width + 63) / 64, down = (height + 63) / 64;
+    std::vector<size_t> slots;
+    for (uint32_t i = 0; i < across * down; ++i) slots.push_back(w.slot());
+    w.ptr(0);
+    for (size_t i = 0; i < slots.size(); ++i) {
+        const uint32_t tx = static_cast<uint32_t>(i % across), ty = static_cast<uint32_t>(i / across);
+        const uint32_t tw = std::min<uint32_t>(width - tx * 64, 64), th = std::min<uint32_t>(height - ty * 64, 64);
+        std::vector<uint8_t> tile;
+        for (uint32_t py = 0; py < th; ++py)
+            for (uint32_t px = 0; px < tw; ++px) {
+                const size_t src = ((ty * 64 + py) * size_t(width) + tx * 64 + px) * bpp;
+                tile.insert(tile.end(), data.begin() + static_cast<std::ptrdiff_t>(src), data.begin() + static_cast<std::ptrdiff_t>(src + bpp));
+            }
+        const std::vector<uint8_t> enc = compression == 0 ? tile : compression == 1 ? xcfRle(tile, bpp) : zlibBytes(tile);
+        w.patch(slots[i], w.out.size());
+        w.out.insert(w.out.end(), enc.begin(), enc.end());
+    }
+    return at;
+}
+
+struct XcfTestLayer {
+    std::string name;
+    uint32_t width = 0, height = 0, kind = 1;
+    int32_t x = 0, y = 0;
+    float opacity = 1;
+    bool visible = true;
+    uint32_t mode = 28;
+    std::vector<std::pair<uint32_t, std::vector<uint8_t>>> props;
+    std::vector<uint8_t> data;
+    std::optional<std::vector<uint8_t>> mask;
+    bool applyMask = true;
+    static XcfTestLayer rgba(std::string name, uint32_t w, uint32_t h, std::vector<uint8_t> data)
+    {
+        XcfTestLayer l;
+        l.name = std::move(name), l.width = w, l.height = h, l.data = std::move(data);
+        return l;
+    }
+};
+
+struct XcfTestImage {
+    uint32_t version = 11, width = 0, height = 0, base = 0, precision = 150;
+    int compression = 1;
+    std::vector<std::pair<uint32_t, std::vector<uint8_t>>> imageProps;
+    std::vector<XcfTestLayer> layers;
+    struct Ch {
+        std::string name;
+        std::vector<uint8_t> data;
+        bool selection;
+    };
+    std::vector<Ch> channels;
+    XcfTestImage(uint32_t w, uint32_t h) : width(w), height(h) {}
+
+    std::vector<uint8_t> write() const
+    {
+        XcfW w(version);
+        w.u32(width), w.u32(height), w.u32(base);
+        if (version >= 4) w.u32(precision);
+        w.prop(17, {static_cast<uint8_t>(compression)});
+        for (const auto& [k, v] : imageProps) w.prop(k, v);
+        w.end();
+        std::vector<size_t> layerSlots, channelSlots;
+        for (size_t i = 0; i < layers.size(); ++i) layerSlots.push_back(w.slot());
+        w.ptr(0);
+        for (size_t i = 0; i < channels.size(); ++i) channelSlots.push_back(w.slot());
+        w.ptr(0);
+        if (version >= 18) w.ptr(0);
+        const size_t bytes = precision == 100 || precision == 150 ? 1 : precision <= 250 || precision == 500 || precision == 550 ? 2 : precision <= 650 ? 4 : 8;
+        for (size_t li = 0; li < layers.size(); ++li) {
+            const XcfTestLayer& l = layers[li];
+            w.patch(layerSlots[li], w.out.size());
+            w.u32(l.width), w.u32(l.height), w.u32(l.kind);
+            w.string(l.name);
+            w.prop(6, be32(static_cast<uint32_t>(std::lround(l.opacity * 255))));
+            w.prop(33, beFloat(l.opacity));
+            w.prop(8, be32(l.visible));
+            w.prop(7, be32(l.mode));
+            w.prop(15, beWords({static_cast<uint32_t>(l.x), static_cast<uint32_t>(l.y)}));
+            if (l.mask) w.prop(11, be32(l.applyMask));
+            for (const auto& [k, v] : l.props) w.prop(k, v);
+            w.end();
+            const size_t hslot = w.slot(), mslot = w.slot();
+            if (version >= 20) w.ptr(0);
+            const size_t channelsPer = l.kind == 0 ? 3 : l.kind == 1 ? 4 : l.kind == 2 || l.kind == 4 ? 1 : 2;
+            if (!l.data.empty()) w.patch(hslot, xcfHierarchy(w, l.width, l.height, channelsPer * bytes, l.data, compression));
+            if (l.mask) {
+                w.patch(mslot, w.out.size());
+                w.u32(l.width), w.u32(l.height);
+                w.string("mask");
+                w.end();
+                const size_t hs = w.slot();
+                w.patch(hs, xcfHierarchy(w, l.width, l.height, bytes, *l.mask, compression));
+            }
+        }
+        for (size_t ci = 0; ci < channels.size(); ++ci) {
+            w.patch(channelSlots[ci], w.out.size());
+            w.u32(width), w.u32(height);
+            w.string(channels[ci].name);
+            if (channels[ci].selection) w.prop(4, {});
+            w.end();
+            const size_t hs = w.slot();
+            w.patch(hs, xcfHierarchy(w, width, height, bytes, channels[ci].data, compression));
+        }
+        return w.out;
+    }
+};
+
+static std::vector<uint8_t> xcfRgba(uint32_t w, uint32_t h, const std::function<std::array<uint8_t, 4>(uint32_t, uint32_t)>& f)
+{
+    std::vector<uint8_t> o;
+    for (uint32_t y = 0; y < h; ++y)
+        for (uint32_t x = 0; x < w; ++x) {
+            const auto p = f(x, y);
+            o.insert(o.end(), p.begin(), p.end());
+        }
+    return o;
+}
+
+static std::array<float, 4> xcfPixel(const Document& d, int i, int x, int y)
+{
+    std::array<float, 4> o{};
+    readRgba(d.layers()[static_cast<size_t>(i)].pixels, d.color.format.plainRgb8() ? nullptr : &d.color, {x, y, 1, 1}, o.data());
+    return o;
+}
+
+static int xcfLayerIndex(const Document& d, const std::string& name)
+{
+    for (int i = 0; i < d.layerCount(); ++i)
+        if (d.layer(i).name == name) return i;
+    return -1;
+}
+
+static bool xcfNear(float a, float b, float tol = 0.003f) { return std::abs(a - b) <= tol; }
+
+static bool openXcf(const std::vector<uint8_t>& bytes, Document& d, std::vector<std::string>* w = nullptr)
+{
+    std::string error;
+    return readXcf(bytes, d, error, w);
+}
+
+static bool anyWarning(const std::vector<std::string>& w, std::initializer_list<const char*> parts)
+{
+    for (const std::string& s : w) {
+        bool all = true;
+        for (const char* p : parts) all = all && s.find(p) != std::string::npos;
+        if (all) return true;
+    }
+    return false;
+}
+
+static void testXcf()
+{
+    // Chaque compression, sur plusieurs tuiles de 64
+    for (int compression : {0, 1, 2}) {
+        XcfTestImage img(70, 66);
+        img.compression = compression;
+        img.layers.push_back(XcfTestLayer::rgba("A", 70, 66, xcfRgba(70, 66, [](uint32_t x, uint32_t y) {
+                                                    return std::array<uint8_t, 4>{uint8_t(x * 3), uint8_t(y * 2), uint8_t(x + y), 255};
+                                                })));
+        const std::vector<uint8_t> bytes = img.write();
+        CHECK(isXcf(bytes));
+        Document d;
+        CHECK(openXcf(bytes, d));
+        CHECK(d.width() == 70 && d.height() == 66 && d.layerCount() == 1);
+        for (auto [x, y] : std::vector<std::pair<int, int>>{{0, 0}, {63, 0}, {64, 0}, {69, 65}, {10, 64}}) {
+            const auto p = xcfPixel(d, 0, x, y);
+            CHECK(xcfNear(p[0], x * 3 / 255.f) && xcfNear(p[1], y * 2 / 255.f) && xcfNear(p[2], (x + y) / 255.f) && p[3] == 1.f);
+        }
+        // Un fichier tronqué n'importe où est une erreur, jamais un plantage
+        if (compression == 1) {
+            XcfTestImage small(20, 20);
+            small.layers.push_back(XcfTestLayer::rgba("A", 20, 20, xcfRgba(20, 20, [](uint32_t x, uint32_t y) { return std::array<uint8_t, 4>{uint8_t(x), uint8_t(y), 0, 255}; })));
+            const auto all = small.write();
+            bool ok = true;
+            for (size_t cut = 0; cut < all.size(); ++cut) {
+                Document t;
+                ok = ok && !openXcf({all.begin(), all.begin() + static_cast<std::ptrdiff_t>(cut)}, t);
+            }
+            CHECK(ok);
+        }
+    }
+
+    // Décalage, opacité, mode, visibilité, verrous et étiquette ; le plus haut du fichier est en haut de la pile
+    {
+        XcfTestImage img(30, 20);
+        auto top = XcfTestLayer::rgba("Top", 10, 8, xcfRgba(10, 8, [](uint32_t x, uint32_t y) { return std::array<uint8_t, 4>{uint8_t(x * 20), uint8_t(y * 30), 0, 200}; }));
+        top.x = -3, top.y = 15, top.opacity = 0.4f, top.visible = false, top.mode = 30;
+        top.props = {{10, be32(1)}, {28, be32(1)}, {32, be32(1)}, {34, be32(2)}};
+        img.layers.push_back(top);
+        img.layers.push_back(XcfTestLayer::rgba("Bottom", 30, 20, xcfRgba(30, 20, [](uint32_t, uint32_t) { return std::array<uint8_t, 4>{9, 9, 9, 255}; })));
+        Document d;
+        CHECK(openXcf(img.write(), d));
+        CHECK(d.layerCount() == 2 && d.layer(0).name == "Bottom" && d.layer(1).name == "Top");
+        const Layer& t = d.layer(1);
+        CHECK(t.blend == BlendMode::Multiply && t.opacity == 102 && !t.visible);
+        CHECK((t.locks & LockTransparency) && (t.locks & LockPixels) && (t.locks & LockPosition));
+        CHECK(t.color == 4); // vert
+        const auto p = xcfPixel(d, 1, 2, 17); // pixel (5, 2) du calque
+        CHECK(xcfNear(p[0], 100 / 255.f, 0.01f) && xcfNear(p[1], 60 / 255.f, 0.01f) && xcfNear(p[3], 200 / 255.f));
+        CHECK(xcfPixel(d, 1, 2, 14)[3] == 0.f);
+    }
+
+    // Groupes par chemins d'éléments, passe-transmission
+    {
+        XcfTestImage img(16, 16);
+        const auto px = [](uint8_t v) { return xcfRgba(4, 4, [v](uint32_t, uint32_t) { return std::array<uint8_t, 4>{v, v, v, 255}; }); };
+        img.layers.push_back(XcfTestLayer::rgba("Top", 4, 4, px(1)));
+        auto group = XcfTestLayer::rgba("Group", 1, 1, {});
+        group.props = {{29, {}}, {31, be32(0)}};
+        img.layers.push_back(group);
+        auto a = XcfTestLayer::rgba("A", 4, 4, px(2));
+        a.props = {{30, beWords({1, 0})}};
+        img.layers.push_back(a);
+        auto nested = XcfTestLayer::rgba("Nested", 1, 1, {});
+        nested.props = {{29, {}}, {30, beWords({1, 1})}};
+        nested.mode = 61;
+        img.layers.push_back(nested);
+        auto b = XcfTestLayer::rgba("B", 4, 4, px(3));
+        b.props = {{30, beWords({1, 1, 0})}};
+        img.layers.push_back(b);
+        img.layers.push_back(XcfTestLayer::rgba("Bottom", 16, 16, xcfRgba(16, 16, [](uint32_t, uint32_t) { return std::array<uint8_t, 4>{0, 0, 0, 255}; })));
+        Document d;
+        CHECK(openXcf(img.write(), d));
+        // Du bas vers le haut : Bottom, B, Nested, A, Group, Top
+        std::vector<std::string> names;
+        for (int i = 0; i < d.layerCount(); ++i) names.push_back(d.layer(i).name + ":" + std::to_string(d.layer(i).depth));
+        CHECK((names == std::vector<std::string>{"Bottom:0", "B:2", "Nested:1", "A:1", "Group:0", "Top:0"}));
+        CHECK(d.validTree());
+        CHECK(d.layer(4).group && d.layer(4).blend == BlendMode::Normal && !d.layer(4).expanded);
+        CHECK(d.layer(2).group && d.layer(2).blend == BlendMode::PassThrough);
+        CHECK(xcfNear(xcfPixel(d, 3, 0, 0)[0], 2 / 255.f));
+    }
+
+    // Un chemin qui ne mène à rien, au premier niveau ou plus bas : le calque s'ouvre au niveau supérieur
+    {
+        XcfTestImage img(8, 8);
+        auto stray = XcfTestLayer::rgba("Stray", 2, 2, xcfRgba(2, 2, [](uint32_t, uint32_t) { return std::array<uint8_t, 4>{5, 5, 5, 255}; }));
+        stray.props = {{30, beWords({7, 0})}};
+        img.layers.push_back(stray);
+        img.layers.push_back(XcfTestLayer::rgba("Bottom", 8, 8, xcfRgba(8, 8, [](uint32_t, uint32_t) { return std::array<uint8_t, 4>{0, 0, 0, 255}; })));
+        Document d;
+        std::vector<std::string> w;
+        CHECK(openXcf(img.write(), d, &w));
+        CHECK(d.layerCount() == 2 && anyWarning(w, {"chemin d'élément", "Stray"}));
+
+        XcfTestImage img2(8, 8);
+        auto group = XcfTestLayer::rgba("Group", 1, 1, {});
+        group.props = {{29, {}}, {31, be32(0)}};
+        img2.layers.push_back(group);
+        auto stray2 = XcfTestLayer::rgba("Stray", 2, 2, xcfRgba(2, 2, [](uint32_t, uint32_t) { return std::array<uint8_t, 4>{5, 5, 5, 255}; }));
+        stray2.props = {{30, beWords({0, 4, 0})}};
+        img2.layers.push_back(stray2);
+        auto a = XcfTestLayer::rgba("A", 2, 2, xcfRgba(2, 2, [](uint32_t, uint32_t) { return std::array<uint8_t, 4>{6, 6, 6, 255}; }));
+        a.props = {{30, beWords({0, 0})}};
+        img2.layers.push_back(a);
+        img2.layers.push_back(XcfTestLayer::rgba("Bottom", 8, 8, xcfRgba(8, 8, [](uint32_t, uint32_t) { return std::array<uint8_t, 4>{0, 0, 0, 255}; })));
+        Document d2;
+        w.clear();
+        CHECK(openXcf(img2.write(), d2, &w));
+        std::vector<std::string> names;
+        for (int i = 0; i < d2.layerCount(); ++i) names.push_back(d2.layer(i).name + ":" + std::to_string(d2.layer(i).depth));
+        CHECK((names == std::vector<std::string>{"Bottom:0", "Stray:0", "A:1", "Group:0"}));
+        CHECK(anyWarning(w, {"chemin d'élément", "Stray"}));
+    }
+
+    // Masques à la position du calque, appliqués ou non
+    for (bool apply : {true, false}) {
+        XcfTestImage img(20, 20);
+        auto l = XcfTestLayer::rgba("Masked", 6, 6, xcfRgba(6, 6, [](uint32_t, uint32_t) { return std::array<uint8_t, 4>{255, 0, 0, 255}; }));
+        l.x = 4, l.y = 5;
+        std::vector<uint8_t> mask;
+        for (int i = 0; i < 36; ++i) mask.push_back(static_cast<uint8_t>(i * 7));
+        l.mask = mask;
+        l.applyMask = apply;
+        img.layers.push_back(l);
+        Document d;
+        CHECK(openXcf(img.write(), d));
+        CHECK(d.layer(0).mask && d.layer(0).mask->enabled == apply);
+        if (d.layer(0).mask) {
+            float v = 0;
+            readCoverage(d.layer(0).mask->pixels, 4 + 3, 5 + 2, 1, &v);
+            CHECK(xcfNear(v, (2 * 6 + 3) * 7 / 255.f));
+        }
+    }
+
+    // Échantillons de 16 bits et flottants, gros-boutistes
+    {
+        XcfTestImage img(2, 1);
+        img.base = 1, img.precision = 250;
+        auto l = XcfTestLayer::rgba("G", 2, 1, {0x12, 0x34, 0xff, 0xff, 0x80, 0x00, 0x00, 0x01});
+        l.kind = 3;
+        img.layers.push_back(l);
+        Document d;
+        CHECK(openXcf(img.write(), d));
+        CHECK(d.color.format.mode == ColorMode::Grayscale && d.color.format.sample == SampleType::U16);
+        auto p = xcfPixel(d, 0, 0, 0);
+        CHECK(xcfNear(p[0], 0x1234 / 65535.f, 1e-4f) && xcfNear(p[3], 1.f, 1e-4f));
+        p = xcfPixel(d, 0, 1, 0);
+        CHECK(xcfNear(p[0], 0x8000 / 65535.f, 1e-4f) && xcfNear(p[3], 1 / 65535.f, 1e-5f));
+
+        // 32 bits flottants linéaires (600) : RVB sans alpha, valeurs au-delà de 1 gardées, profil linéaire
+        XcfTestImage f(1, 1);
+        f.precision = 600;
+        std::vector<uint8_t> data;
+        for (float v : {0.25f, 1.5f, -0.5f}) {
+            const auto b = beFloat(v);
+            data.insert(data.end(), b.begin(), b.end());
+        }
+        auto fl = XcfTestLayer::rgba("F", 1, 1, data);
+        fl.kind = 0;
+        f.layers.push_back(fl);
+        Document df;
+        CHECK(openXcf(f.write(), df));
+        CHECK(df.color.format.sample == SampleType::F32 && df.color.profile && df.color.profile->linear());
+        p = xcfPixel(df, 0, 0, 0);
+        CHECK(xcfNear(p[0], 0.25f, 1e-5f) && xcfNear(p[1], 1.5f, 1e-5f) && xcfNear(p[2], -0.5f, 1e-5f) && p[3] == 1.f);
+        CHECK(df.layer(0).locks & LockTransparency); // sans couche alpha : le calque est opaque
+
+        // Flottants 16 bits (500) et 64 bits (700)
+        for (auto [precision, bytes] : std::vector<std::pair<uint32_t, std::vector<uint8_t>>>{{500, {0x3a, 0x00}}, {700, {0x3f, 0xe8, 0, 0, 0, 0, 0, 0}}}) {
+            XcfTestImage g(1, 1);
+            g.base = 1, g.precision = precision;
+            auto gl = XcfTestLayer::rgba("F", 1, 1, bytes);
+            gl.kind = 2;
+            g.layers.push_back(gl);
+            Document dg;
+            CHECK(openXcf(g.write(), dg));
+            CHECK(xcfNear(xcfPixel(dg, 0, 0, 0)[0], 0.75f, 1e-5f));
+        }
+        // Flottants en gamma (650) : ramenés en lumière linéaire, celle des documents 32 bits
+        XcfTestImage gm(1, 1);
+        gm.base = 1, gm.precision = 650;
+        auto gml = XcfTestLayer::rgba("F", 1, 1, beFloat(0.5f));
+        gml.kind = 2;
+        gm.layers.push_back(gml);
+        Document dgm;
+        CHECK(openXcf(gm.write(), dgm));
+        CHECK(xcfNear(xcfPixel(dgm, 0, 0, 0)[0], srgbToLinear(0.5f), 1e-4f));
+    }
+
+    // Image indexée : la palette, ouverte en RVB
+    {
+        XcfTestImage img(2, 1);
+        img.base = 2;
+        img.imageProps.push_back({1, {0, 0, 0, 3, 255, 0, 0, 0, 255, 0, 0, 0, 255}});
+        auto l = XcfTestLayer::rgba("I", 2, 1, {2, 255, 1, 128});
+        l.kind = 5;
+        img.layers.push_back(l);
+        Document d;
+        std::vector<std::string> w;
+        CHECK(openXcf(img.write(), d, &w));
+        CHECK(d.color.format.mode == ColorMode::Rgb);
+        auto p = xcfPixel(d, 0, 0, 0);
+        CHECK(p[0] == 0 && p[1] == 0 && p[2] == 1 && p[3] == 1);
+        p = xcfPixel(d, 0, 1, 0);
+        CHECK(xcfNear(p[1], 1.f) && xcfNear(p[3], 128 / 255.f));
+        CHECK(anyWarning(w, {"indexées"}));
+    }
+
+    // Couches : alpha et sélection
+    {
+        XcfTestImage img(4, 4);
+        img.layers.push_back(XcfTestLayer::rgba("L", 4, 4, xcfRgba(4, 4, [](uint32_t, uint32_t) { return std::array<uint8_t, 4>{0, 0, 0, 255}; })));
+        std::vector<uint8_t> extra;
+        for (int i = 0; i < 16; ++i) extra.push_back(static_cast<uint8_t>(i * 16));
+        img.channels.push_back({"Extra", extra, false});
+        img.channels.push_back({"Selection Mask", std::vector<uint8_t>(16, 255), true});
+        Document d;
+        CHECK(openXcf(img.write(), d));
+        CHECK(d.channels.size() == 1 && d.channels[0].name == "Extra");
+        if (!d.channels.empty()) {
+            float v = 0;
+            readCoverage(d.channels[0].plane.pixels, 3, 1, 1, &v);
+            CHECK(xcfNear(v, 7 * 16 / 255.f));
+        }
+        CHECK(d.hasSelection() && d.selection().at(0, 0) == 255);
+    }
+
+    // Parasites, résolution, repères et commentaire ; une propriété inconnue est sautée par sa longueur
+    {
+        XcfTestImage img(10, 10);
+        auto res = beFloat(300);
+        const auto r2 = beFloat(300);
+        res.insert(res.end(), r2.begin(), r2.end());
+        img.imageProps.push_back({19, res});
+        std::vector<uint8_t> guides = be32(4);
+        guides.push_back(1);
+        const auto g2 = be32(7);
+        guides.insert(guides.end(), g2.begin(), g2.end());
+        guides.push_back(2);
+        img.imageProps.push_back({18, guides});
+        std::vector<uint8_t> parasites;
+        for (const auto& [name, data] : std::vector<std::pair<std::string, std::vector<uint8_t>>>{{"gimp-comment", {'h', 'e', 'l', 'l', 'o', 0}}}) {
+            const auto n = be32(static_cast<uint32_t>(name.size() + 1));
+            parasites.insert(parasites.end(), n.begin(), n.end());
+            parasites.insert(parasites.end(), name.begin(), name.end());
+            parasites.push_back(0);
+            const auto f = be32(0), l = be32(static_cast<uint32_t>(data.size()));
+            parasites.insert(parasites.end(), f.begin(), f.end());
+            parasites.insert(parasites.end(), l.begin(), l.end());
+            parasites.insert(parasites.end(), data.begin(), data.end());
+        }
+        img.imageProps.push_back({21, parasites});
+        img.imageProps.push_back({99, {1, 2, 3, 4, 5}});
+        img.layers.push_back(XcfTestLayer::rgba("L", 10, 10, xcfRgba(10, 10, [](uint32_t, uint32_t) { return std::array<uint8_t, 4>{0, 0, 0, 255}; })));
+        Document d;
+        CHECK(openXcf(img.write(), d));
+        CHECK(d.resolution == 300);
+        CHECK(d.guides.size() == 2 && !d.guides[0].vertical && d.guides[0].position == 4 && d.guides[1].vertical && d.guides[1].position == 7);
+        CHECK(d.info.description == "hello");
+    }
+
+    // Écrêtage (parasite gimphoto-clipped), texte, vectoriel, sélection flottante
+    {
+        XcfTestImage img(4, 4);
+        img.version = 20;
+        auto clipped = XcfTestLayer::rgba("Clipped", 4, 4, xcfRgba(4, 4, [](uint32_t, uint32_t) { return std::array<uint8_t, 4>{1, 1, 1, 255}; }));
+        std::vector<uint8_t> parasite = be32(17);
+        const std::string pn = "gimphoto-clipped";
+        parasite.insert(parasite.end(), pn.begin(), pn.end());
+        parasite.push_back(0);
+        const auto f = be32(0), l = be32(1);
+        parasite.insert(parasite.end(), f.begin(), f.end());
+        parasite.insert(parasite.end(), l.begin(), l.end());
+        parasite.push_back(1);
+        clipped.props = {{21, parasite}, {26, be32(1)}, {47, std::vector<uint8_t>(8, 0)}};
+        img.layers.push_back(clipped);
+        auto floating = XcfTestLayer::rgba("Floating Selection", 2, 2, xcfRgba(2, 2, [](uint32_t, uint32_t) { return std::array<uint8_t, 4>{2, 2, 2, 255}; }));
+        floating.props = {{5, std::vector<uint8_t>(8, 0)}};
+        img.layers.push_back(floating);
+        img.layers.push_back(XcfTestLayer::rgba("Bottom", 4, 4, xcfRgba(4, 4, [](uint32_t, uint32_t) { return std::array<uint8_t, 4>{0, 0, 0, 255}; })));
+        Document d;
+        std::vector<std::string> w;
+        CHECK(openXcf(img.write(), d, &w));
+        CHECK(d.layerCount() == 2 && d.layer(0).name == "Bottom" && d.layer(1).name == "Clipped" && d.layer(1).clipped);
+        CHECK(anyWarning(w, {"calque de texte"}) && anyWarning(w, {"calque vectoriel"}) && anyWarning(w, {"sélection flottante"}));
+    }
+
+    // Calques liés (#8857) : la longueur de PROP_LINK_LAYER peut manquer de quatre octets
+    for (bool shortLen : {false, true}) {
+        XcfW payload(11);
+        payload.out.clear();
+        payload.u32(1);
+        payload.string("assets/étiquette.svg");
+        payload.u32(2000), payload.u32(1270);
+        XcfTestImage img(1, 1);
+        img.version = 25;
+        auto linked = XcfTestLayer::rgba("Linked", 1, 1, {51, 102, 153, 255});
+        linked.props = {{48, payload.out}, {99, {1, 2, 3}}, {33, beFloat(0.375f)}, {8, be32(0)}};
+        img.layers.push_back(linked);
+        img.layers.push_back(XcfTestLayer::rgba("Bottom", 1, 1, {51, 102, 153, 255}));
+        std::vector<uint8_t> bytes = img.write();
+        std::vector<uint8_t> marker = be32(48);
+        const auto ml = be32(static_cast<uint32_t>(payload.out.size()));
+        marker.insert(marker.end(), ml.begin(), ml.end());
+        const auto at = std::search(bytes.begin(), bytes.end(), marker.begin(), marker.end());
+        CHECK(at != bytes.end());
+        if (shortLen) {
+            const auto s = be32(static_cast<uint32_t>(payload.out.size() - 4));
+            std::copy(s.begin(), s.end(), at + 4);
+        }
+        Document d;
+        std::vector<std::string> w;
+        CHECK(openXcf(bytes, d, &w));
+        const int li = xcfLayerIndex(d, "Linked");
+        CHECK(li >= 0 && d.layer(li).opacity == 96 && !d.layer(li).visible);
+        CHECK(li >= 0 && xcfNear(xcfPixel(d, li, 0, 0)[1], 0.4f));
+        CHECK(anyWarning(w, {"calque lié"}));
+        // Tronqué dans les champs du lien : une erreur
+        const size_t start = static_cast<size_t>(at - bytes.begin()) + 8;
+        bool ok = true;
+        for (size_t end = start; end < start + payload.out.size(); ++end) {
+            Document t;
+            ok = ok && !openXcf({bytes.begin(), bytes.begin() + static_cast<std::ptrdiff_t>(end)}, t);
+        }
+        CHECK(ok);
+    }
+
+    // Version 3 (pointeurs 32 bits, modes anciens) et version 0 (« file »)
+    {
+        XcfTestImage img(5, 5);
+        img.version = 3;
+        auto l = XcfTestLayer::rgba("Old", 5, 5, xcfRgba(5, 5, [](uint32_t x, uint32_t) { return std::array<uint8_t, 4>{uint8_t(x), 0, 0, 255}; }));
+        l.mode = 3;
+        img.layers.push_back(l);
+        const auto bytes = img.write();
+        CHECK(std::memcmp(bytes.data(), "gimp xcf v003\0", 14) == 0);
+        Document d;
+        CHECK(openXcf(bytes, d));
+        CHECK(d.color.format.sample == SampleType::U8 && d.layer(0).blend == BlendMode::Multiply && xcfNear(xcfPixel(d, 0, 4, 0)[0], 4 / 255.f));
+        XcfTestImage img0(2, 2);
+        img0.version = 0;
+        img0.layers.push_back(XcfTestLayer::rgba("Oldest", 2, 2, xcfRgba(2, 2, [](uint32_t, uint32_t) { return std::array<uint8_t, 4>{7, 7, 7, 255}; })));
+        Document d0;
+        CHECK(openXcf(img0.write(), d0) && d0.layerCount() == 1);
+    }
+
+    // RLE : suites de plus de 127 et longs littéraux
+    {
+        XcfTestImage img(64, 64);
+        img.layers.push_back(XcfTestLayer::rgba("R", 64, 64, xcfRgba(64, 64, [](uint32_t x, uint32_t y) {
+                                                    return y < 40 ? std::array<uint8_t, 4>{200, 1, 2, 255} : std::array<uint8_t, 4>{uint8_t(x * 7 + y), uint8_t(x * 3), uint8_t(y), 255};
+                                                })));
+        Document d;
+        CHECK(openXcf(img.write(), d));
+        auto p = xcfPixel(d, 0, 63, 63);
+        CHECK(xcfNear(p[0], uint8_t(63 * 7 + 63) / 255.f) && xcfNear(p[1], 189 / 255.f));
+        p = xcfPixel(d, 0, 10, 10);
+        CHECK(xcfNear(p[0], 200 / 255.f) && xcfNear(p[1], 1 / 255.f) && xcfNear(p[2], 2 / 255.f));
+    }
+
+    // Limites et structures abîmées
+    {
+        XcfTestImage big(300001, 1);
+        Document d;
+        CHECK(!openXcf(big.write(), d));
+        XcfTestImage img(4, 4);
+        img.layers.push_back(XcfTestLayer::rgba("L", 4, 4, std::vector<uint8_t>(64, 0)));
+        auto bytes = img.write();
+        std::fill(bytes.end() - 10, bytes.end(), 0xff);
+        CHECK(!openXcf(bytes, d));
+        std::string error;
+        const std::string tag = "gimp xcf vXYZ";
+        CHECK(!readXcf({tag.begin(), tag.end()}, d, error) && !error.empty());
+        const std::string junk = "not an xcf";
+        CHECK(!openXcf({junk.begin(), junk.end()}, d));
+        XcfTestImage two(2, 2);
+        two.layers.push_back(XcfTestLayer::rgba("L", 2, 2, std::vector<uint8_t>(16, 0)));
+        bytes = two.write();
+        bytes[14 + 12 + 4 + 8] = 3; // octet de compression réservé
+        CHECK(!openXcf(bytes, d));
+        // Une longue suite RLE de longueur nulle
+        XcfTestImage rle(2, 1);
+        rle.layers.push_back(XcfTestLayer::rgba("R", 2, 1, {10, 20, 30, 40, 11, 21, 31, 41}));
+        bytes = rle.write();
+        CHECK(openXcf(bytes, d));
+        const std::vector<uint8_t> lit{254, 10, 11};
+        const auto at = std::search(bytes.begin(), bytes.end(), lit.begin(), lit.end());
+        CHECK(at != bytes.end());
+        for (uint8_t op : {127, 128}) {
+            auto hostile = bytes;
+            const auto pos = hostile.begin() + (at - bytes.begin());
+            pos[0] = op, pos[1] = 0, pos[2] = 0;
+            CHECK(!openXcf(hostile, d));
+        }
+    }
+
+    // XCF gzip : reconnu par le nom, décompressé
+    {
+        XcfTestImage img(3, 3);
+        img.layers.push_back(XcfTestLayer::rgba("L", 3, 3, xcfRgba(3, 3, [](uint32_t, uint32_t) { return std::array<uint8_t, 4>{4, 5, 6, 255}; })));
+        const auto plain = img.write();
+        const auto gz = zlibBytes(plain, true);
+        CHECK(isGzippedXcf("a/b/photo.XCF.GZ", gz) && isGzippedXcf("x.xcfgz", gz));
+        CHECK(!isGzippedXcf("photo.xcf", gz) && !isGzippedXcf("photo.xcf.gz", plain));
+        Document d;
+        CHECK(openXcf(gz, d));
+        const auto p = xcfPixel(d, 0, 1, 1);
+        CHECK(xcfNear(p[0], 4 / 255.f) && xcfNear(p[1], 5 / 255.f) && xcfNear(p[2], 6 / 255.f));
+        CHECK(!openXcf({gz.begin(), gz.begin() + static_cast<std::ptrdiff_t>(gz.size() / 2)}, d));
+    }
+
+    // PROP_FLOAT_OPACITY l'emporte sur PROP_OPACITY, dans les deux ordres
+    {
+        XcfTestImage img(4, 4);
+        auto byteLast = XcfTestLayer::rgba("Float then byte", 4, 4, std::vector<uint8_t>(64, 200));
+        byteLast.opacity = 0.4f;
+        byteLast.props = {{6, be32(255)}};
+        auto floatLast = XcfTestLayer::rgba("Byte then float", 4, 4, std::vector<uint8_t>(64, 200));
+        floatLast.opacity = 0.4f;
+        floatLast.props = {{33, beFloat(0.25f)}};
+        img.layers.push_back(byteLast);
+        img.layers.push_back(floatLast);
+        Document d;
+        CHECK(openXcf(img.write(), d));
+        CHECK(d.layer(xcfLayerIndex(d, "Float then byte")).opacity == 102);
+        CHECK(d.layer(xcfLayerIndex(d, "Byte then float")).opacity == 64);
+    }
+}
+
+// Un écrivain NRBF indépendant pour les tests (il n'y a pas d'écrivain PDN)
+struct NrbfW {
+    std::vector<uint8_t> out;
+    struct Field {
+        enum Kind { Int, Long, Byte, Bool, Ref } kind;
+        int64_t v;
+    };
+    void i32(int32_t n)
+    {
+        for (int k = 0; k < 4; ++k) out.push_back(static_cast<uint8_t>(static_cast<uint32_t>(n) >> (8 * k)));
+    }
+    void string(const std::string& s)
+    {
+        size_t len = s.size();
+        while (len >= 128) {
+            out.push_back(static_cast<uint8_t>((len & 127) | 128));
+            len >>= 7;
+        }
+        out.push_back(static_cast<uint8_t>(len));
+        out.insert(out.end(), s.begin(), s.end());
+    }
+    void object(int32_t id, const std::string& cls, const std::vector<std::pair<std::string, Field>>& fields)
+    {
+        out.push_back(5);
+        i32(id);
+        string(cls);
+        i32(static_cast<int32_t>(fields.size()));
+        for (const auto& f : fields) string(f.first);
+        for (const auto& f : fields) out.push_back(f.second.kind == Field::Ref ? 2 : 0);
+        for (const auto& f : fields)
+            if (f.second.kind != Field::Ref) out.push_back(f.second.kind == Field::Int ? 8 : f.second.kind == Field::Long ? 9 : f.second.kind == Field::Byte ? 2 : 1);
+        i32(1);
+        for (const auto& f : fields) switch (f.second.kind) {
+            case Field::Int: i32(static_cast<int32_t>(f.second.v)); break;
+            case Field::Long:
+                for (int k = 0; k < 8; ++k) out.push_back(static_cast<uint8_t>(static_cast<uint64_t>(f.second.v) >> (8 * k)));
+                break;
+            case Field::Byte:
+            case Field::Bool: out.push_back(static_cast<uint8_t>(f.second.v)); break;
+            case Field::Ref:
+                out.push_back(9);
+                i32(static_cast<int32_t>(f.second.v));
+                break;
+            }
+    }
+};
+
+static const char* const kPdnOldModes[] = {"Normal", "Multiply", "Additive", "ColorBurn", "ColorDodge", "Reflect", "Glow",
+                                           "Overlay", "Difference", "Negation", "Lighten", "Darken", "Screen", "Xor"};
+
+// Lignes complétées jusqu'au pas, renvois en avant, un cycle vers la racine, de la place en trop dans l'ArrayList et des
+// morceaux gzip ou bruts dans l'ordre inverse
+static std::vector<uint8_t> pdnFixture(const std::vector<int>& modes, bool legacy, bool compressed)
+{
+    using F = NrbfW::Field;
+    NrbfW w;
+    const std::string head = "PDN3";
+    w.out.assign(head.begin(), head.end());
+    w.out.insert(w.out.end(), {0, 0, 0, 0, 1});
+    w.out.push_back(0);
+    for (int n : {1, -1, 1, 0}) w.i32(n);
+    w.out.push_back(12);
+    w.i32(1);
+    w.string("PaintDotNet.Data");
+    w.object(1, "PaintDotNet.Document", {{"width", {F::Int, 2}}, {"height", {F::Int, 2}}, {"layers", {F::Ref, 2}}});
+    w.object(2, "PaintDotNet.LayerList", {{"parent", {F::Ref, 1}}, {"ArrayList+_size", {F::Int, static_cast<int64_t>(modes.size())}}, {"ArrayList+_items", {F::Ref, 3}}});
+    w.out.push_back(16);
+    w.i32(3);
+    w.i32(static_cast<int32_t>(modes.size()) + 2);
+    for (size_t i = 0; i < modes.size(); ++i) {
+        w.out.push_back(9);
+        w.i32(16 + static_cast<int32_t>(i) * 10);
+    }
+    w.out.insert(w.out.end(), {13, 2});
+    for (size_t i = 0; i < modes.size(); ++i) {
+        const int32_t id = 16 + static_cast<int32_t>(i) * 10;
+        w.object(id, "PaintDotNet.BitmapLayer",
+                 {{"Layer+width", {F::Int, 2}}, {"Layer+height", {F::Int, 2}}, {"surface", {F::Ref, id + 1}}, {"Layer+properties", {F::Ref, id + 2}}, {"properties", {F::Ref, id + 3}}});
+        w.object(id + 1, "PaintDotNet.Surface", {{"width", {F::Int, 2}}, {"height", {F::Int, 2}}, {"stride", {F::Int, 12}}, {"scan0", {F::Ref, id + 7}}});
+        std::vector<std::pair<std::string, F>> fields{{"name", {F::Ref, id + 4}}, {"opacity", {F::Byte, i == 0 ? 255 : 128}}, {"visible", {F::Bool, i != 1}}, {"isBackground", {F::Bool, i == 0}}};
+        if (!legacy) fields.push_back({"blendMode", {F::Ref, id + 5}});
+        w.object(id + 2, "PaintDotNet.Layer+LayerProperties", fields);
+        w.object(id + 3, "PaintDotNet.BitmapLayer+BitmapLayerProperties", {{"blendOp", {F::Ref, id + 6}}});
+        w.out.push_back(6);
+        w.i32(id + 4);
+        w.string("Läyer " + std::to_string(i));
+        w.object(id + 5, "PaintDotNet.LayerBlendMode", {{"value__", {F::Int, modes[i]}}});
+        const std::string op = modes[i] >= 0 && modes[i] < 14 ? kPdnOldModes[modes[i]] : "Unknown";
+        w.object(id + 6, "PaintDotNet.UserBlendOps+" + op + "BlendOp", {});
+        w.object(id + 7, "PaintDotNet.MemoryBlock", {{"length64", {F::Long, 24}}, {"hasParent", {F::Bool, 0}}, {"deferred", {F::Bool, 1}}});
+    }
+    w.out.push_back(11);
+    for (size_t i = 0; i < modes.size(); ++i) {
+        w.out.push_back(compressed ? 0 : 1);
+        const auto cs = be32(12);
+        w.out.insert(w.out.end(), cs.begin(), cs.end());
+        for (uint32_t index : {1u, 0u}) {
+            const std::vector<uint8_t> raw = index == 0 ? std::vector<uint8_t>{30, 20, 10, 255, 60, 50, 40, 128, 99, 99, 99, 99}
+                                                        : std::vector<uint8_t>{90, 80, 70, 64, 120, 110, 100, 0, 99, 99, 99, 99};
+            const std::vector<uint8_t> data = compressed ? zlibBytes(raw, true) : raw;
+            const auto ib = be32(index), lb = be32(static_cast<uint32_t>(data.size()));
+            w.out.insert(w.out.end(), ib.begin(), ib.end());
+            w.out.insert(w.out.end(), lb.begin(), lb.end());
+            w.out.insert(w.out.end(), data.begin(), data.end());
+        }
+    }
+    return w.out;
+}
+
+static void testPdn()
+{
+    const BlendMode expected[14] = {BlendMode::Normal,  BlendMode::Multiply,   BlendMode::Add,    BlendMode::ColorBurn, BlendMode::ColorDodge,
+                                    BlendMode::Normal,  BlendMode::Normal,     BlendMode::Overlay, BlendMode::Difference, BlendMode::Normal,
+                                    BlendMode::Lighten, BlendMode::Darken,     BlendMode::Screen, BlendMode::Normal};
+    std::vector<int> modes;
+    for (int i = 0; i < 14; ++i) modes.push_back(i);
+    for (bool legacy : {false, true})
+        for (bool compressed : {false, true}) {
+            const auto bytes = pdnFixture(modes, legacy, compressed);
+            CHECK(isPdn(bytes));
+            Document d;
+            std::string error;
+            std::vector<std::string> w;
+            CHECK(readPdn(bytes, d, error, &w));
+            CHECK(d.width() == 2 && d.height() == 2 && d.layerCount() == 14);
+            for (int i = 0; i < d.layerCount(); ++i) {
+                const Layer& l = d.layer(i);
+                CHECK(l.name == "Läyer " + std::to_string(i));
+                CHECK(l.blend == expected[i]);
+                CHECK(l.visible == (i != 1));
+                CHECK(l.opacity == (i == 0 ? 255 : 128));
+                CHECK(l.locks == 0);
+                for (auto [x, y, want] : std::vector<std::tuple<int, int, std::array<int, 4>>>{
+                         {0, 0, {10, 20, 30, 255}}, {1, 0, {40, 50, 60, 128}}, {0, 1, {70, 80, 90, 64}}, {1, 1, {100, 110, 120, 0}}}) {
+                    std::array<float, 4> p{};
+                    readRgba(l.pixels, nullptr, {x, y, 1, 1}, p.data());
+                    CHECK(std::lround(p[3] * 255) == want[3]);
+                    if (want[3] >= 128)
+                        for (int c = 0; c < 3; ++c) CHECK(std::abs(std::lround(p[static_cast<size_t>(c)] * 255) - want[static_cast<size_t>(c)]) <= 1);
+                }
+            }
+            CHECK(anyWarning(w, {"Réflexion", "Normal"}) && anyWarning(w, {"Densité couleur +"}));
+        }
+
+    // Troncatures, mode inconnu, morceaux abîmés : des erreurs, jamais un plantage
+    const auto raw = pdnFixture({0}, false, false);
+    bool ok = true;
+    for (size_t len = 0; len < raw.size(); ++len) {
+        Document d;
+        std::string error;
+        ok = ok && !readPdn({raw.begin(), raw.begin() + static_cast<std::ptrdiff_t>(len)}, d, error);
+    }
+    CHECK(ok);
+    Document d;
+    std::string error;
+    auto trailing = raw;
+    trailing.push_back(0);
+    CHECK(!readPdn(trailing, d, error));
+    for (bool legacy : {false, true}) {
+        CHECK(!readPdn(pdnFixture({999}, legacy, false), d, error));
+        CHECK(!readPdn(pdnFixture({14}, legacy, false), d, error));
+    }
+    const size_t block = raw.size() - 45;
+    auto corrupt = raw;
+    std::fill(corrupt.begin() + static_cast<std::ptrdiff_t>(block + 1), corrupt.begin() + static_cast<std::ptrdiff_t>(block + 5), 0); // morceaux de taille nulle
+    CHECK(!readPdn(corrupt, d, error));
+    auto duplicate = raw;
+    const auto one = be32(1);
+    std::copy(one.begin(), one.end(), duplicate.begin() + static_cast<std::ptrdiff_t>(block + 25)); // deux morceaux numéro 1
+    CHECK(!readPdn(duplicate, d, error));
+    auto zipped = pdnFixture({0}, false, true);
+    zipped.back() ^= 1; // somme de contrôle gzip
+    CHECK(!readPdn(zipped, d, error));
+    for (const std::string bad : {std::string(), std::string("PDN3"), std::string("PDN3\xff\xff\xff"), std::string("PDN4\0\0\0", 7)}) {
+        error.clear();
+        CHECK(!readPdn({bad.begin(), bad.end()}, d, error) && !error.empty());
+    }
+    // Octets quelconques après l'en-tête, fichiers modifiés au hasard : jamais de plantage
+    uint32_t seed = 12345;
+    const auto next = [&] { return seed = seed * 1103515245u + 12345u; };
+    for (int k = 0; k < 300; ++k) {
+        std::vector<uint8_t> bytes{'P', 'D', 'N', '3', 0, 0, 0, 0, 1};
+        for (uint32_t n = next() % 512; n > 0; --n) bytes.push_back(static_cast<uint8_t>(next() >> 16));
+        readPdn(bytes, d, error);
+        auto mutated = pdnFixture({0, 5, 13}, false, true);
+        for (int e = 0; e < 1 + static_cast<int>(next() % 7); ++e) mutated[(next() >> 8) % mutated.size()] = static_cast<uint8_t>(next() >> 16);
+        readPdn(mutated, d, error);
+    }
+}
+
+static void testVanishingPoint()
+{
+    // Tests de PhotoCraft (crates/algo/src/vanishing.rs) : un rectangle 2 × 1 sur un plan incliné, vu avec f = 500 px
+    using P = std::array<double, 2>;
+    const P c{400, 300};
+    const auto floorQuad = [&](double f) {
+        const double rx = 0.6, ry = 0.4;
+        Quad q;
+        const std::array<std::array<double, 3>, 4> pts{{{-1, -0.5, 0}, {1, -0.5, 0}, {1, 0.5, 0}, {-1, 0.5, 0}}};
+        for (int i = 0; i < 4; ++i) {
+            const auto p = pts[i];
+            std::array<double, 3> r{p[0], std::cos(rx) * p[1] - std::sin(rx) * p[2], std::sin(rx) * p[1] + std::cos(rx) * p[2]};
+            r = {std::cos(ry) * r[0] + std::sin(ry) * r[2], r[1], -std::sin(ry) * r[0] + std::cos(ry) * r[2]};
+            r[2] += 4;
+            q[i] = {c[0] + f * r[0] / r[2], c[1] + f * r[1] / r[2]};
+        }
+        return VpPlane{q};
+    };
+    const VpPlane pl = floorQuad(500);
+    const auto f = pl.focal(c);
+    CHECK(f && std::abs(*f - 500) < 1);
+    const auto [lu, lv] = pl.lift(*f, c).lengths();
+    CHECK(std::abs(lu / lv - 2) < 0.01);
+    // Validité et ordre des coins
+    CHECK(pl.check(c) == VpCheck::Valid);
+    const VpPlane square{{{{10, 10}, {110, 10}, {110, 110}, {10, 110}}}};
+    CHECK(square.check(c) == VpCheck::Valid);
+    CHECK((VpPlane{{{{10, 10}, {110, 110}, {110, 10}, {10, 110}}}}.check(c) == VpCheck::Invalid));
+    CHECK((VpPlane{{{{10, 10}, {110, 10}, {40, 40}, {10, 110}}}}.check(c) == VpCheck::Invalid));
+    CHECK((VpPlane{{{{10, 10}, {300, 10}, {300, 40}, {200, 40}}}}.check(c) == VpCheck::Questionable));
+    CHECK((VpPlane{{{{std::numeric_limits<double>::quiet_NaN(), 10}, {110, 10}, {110, 110}, {10, 110}}}}.check(c) == VpCheck::Invalid));
+    CHECK((VpPlane{{{{110, 110}, {110, 10}, {10, 10}, {10, 110}}}}.normalized().corners == square.corners));
+    // Plan détaché : il partage le bord et il est perpendiculaire en 3D
+    VpScene sc = VpScene::make(pl, c, std::nullopt, 800);
+    const auto k = sc.tearOff(0, VpEdge::Top, 90, 1);
+    CHECK(k.has_value());
+    const auto& np = sc.planes[*k];
+    CHECK(std::abs(np.corners[3][0] - sc.planes[0].corners[0][0]) < 1e-6 && std::abs(np.corners[2][0] - sc.planes[0].corners[1][0]) < 1e-6);
+    const auto normal = [](const VpLifted& l) {
+        const auto s = [](auto a, auto b) { return std::array<double, 3>{a[0] - b[0], a[1] - b[1], a[2] - b[2]}; };
+        const auto u = s(l.pts[1], l.pts[0]), v = s(l.pts[3], l.pts[0]);
+        std::array<double, 3> n{u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]};
+        const double len = std::sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+        return std::array<double, 3>{n[0] / len, n[1] / len, n[2] / len};
+    };
+    const auto n1 = normal(sc.lifted(0)), n2 = normal(sc.lifted(*k));
+    CHECK(std::abs(n1[0] * n2[0] + n1[1] * n2[1] + n1[2] * n2[2]) < 0.02);
+    // La scène depuis les plans donnés : un plan non convexe est refusé
+    std::string why;
+    CHECK(vpScene({{pl.corners}, {std::nullopt, 0, VpEdge::Left, 90, 1}}, Rect{0, 0, 800, 600}, std::nullopt, &why).has_value());
+    CHECK(!vpScene({{Quad{{{10, 10}, {110, 110}, {110, 10}, {10, 110}}}}}, Rect{0, 0, 800, 600}, std::nullopt, &why) && why == "convex:0");
+    CHECK(!vpScene({{pl.corners}, {std::nullopt, 5}}, Rect{0, 0, 800, 600}, std::nullopt, &why));
+    // Coller : le rectangle tombe dans le plan, autour de (0,5 ; 0,5)
+    const VpScene one = VpScene::make(pl, c, std::nullopt, 800);
+    Layer red;
+    red.pixels.fillRect({0, 0, 100, 50}, {255, 0, 0, 255});
+    const auto out = vpPaste(one, 0, red, Rect{0, 0, 100, 50}, {0.25, 0.25}, 0.5);
+    CHECK(out.has_value());
+    const auto h = *pl.homography();
+    const auto [mx, my] = h.apply(0.5, 0.5);
+    CHECK(out->pixels.pixel(static_cast<int>(mx), static_cast<int>(my)).a > 230);
+    const auto [ox, oy] = h.apply(0.1, 0.1);
+    CHECK(out->pixels.pixel(static_cast<int>(ox), static_cast<int>(oy)).a < 25);
+    // Tampon : un point rouge près du bord lointain, copié d'une source rouge près du bord proche
+    const Rect area{0, 0, 800, 600};
+    std::vector<float> px(static_cast<size_t>(800) * 600 * 4);
+    for (size_t i = 0; i < px.size(); i += 4) px[i] = px[i + 1] = px[i + 2] = 0.2f, px[i + 3] = 1;
+    const auto [sx, sy] = h.apply(0.5, 0.8);
+    for (int y = static_cast<int>(sy) - 6; y < static_cast<int>(sy) + 6; ++y)
+        for (int x = static_cast<int>(sx) - 6; x < static_cast<int>(sx) + 6; ++x) {
+            float* q = &px[(static_cast<size_t>(y) * 800 + x) * 4];
+            q[0] = 1, q[1] = 0, q[2] = 0;
+        }
+    const auto [dx, dy] = h.apply(0.5, 0.3);
+    const std::vector<float> before = px;
+    VpClone stroke{{sx, sy}, {{dx, dy}}, 10, 0.8, 1};
+    const Rect changed = vpCloneDabs(one, px, before, area, stroke, {dx, dy}, area);
+    CHECK(!changed.empty());
+    CHECK(px[(static_cast<size_t>(dy) * 800 + static_cast<size_t>(dx)) * 4] > 0.8f);
+    const auto back = vpCloneSource(one, {sx, sy}, {dx, dy}, {dx, dy});
+    CHECK(back && std::abs((*back)[0] - sx) < 1e-6 && std::abs((*back)[1] - sy) < 1e-6);
+    // Une zone permise coupe chaque touche
+    const VpScene flat = VpScene::make(square, {60, 60}, std::nullopt, 800);
+    std::vector<float> small(static_cast<size_t>(200) * 200 * 4, 0.5f);
+    const std::vector<float> smallBefore = small;
+    VpClone far{{40, 50}, {{50, 50}, {-40, 50}, {5000, 5000}}, 20, 0.8, 1};
+    const Rect cut = vpCloneDabs(flat, small, smallBefore, Rect{0, 0, 200, 200}, far, {50, 50}, Rect{10, 10, 100, 100});
+    CHECK(cut.x >= 10 && cut.y >= 10 && cut.right() <= 110 && cut.bottom() <= 110);
+}
+
+static void testWideAngle()
+{
+    // Tests de PhotoCraft (crates/algo/src/wideangle.rs)
+    const Rect frame{0, 0, 600, 400};
+    const auto wide = [](WideModel m, double f, std::vector<WideConstraint> c = {}) {
+        WideAngle p;
+        p.model = m;
+        p.focalLength = f;
+        p.constraints = std::move(c);
+        return p;
+    };
+    for (WideModel m : {WideModel::Fisheye, WideModel::Perspective}) {
+        const WideCamera cam(wide(m, 15), frame);
+        for (const auto& [x, y] : std::vector<std::pair<double, double>>{{10, 20}, {300, 200}, {590, 350}}) {
+            const auto q = cam.pixel(cam.ray(x, y));
+            CHECK(q && std::abs((*q)[0] - x) < 1e-6 && std::abs((*q)[1] - y) < 1e-6);
+        }
+    }
+    const WideCamera eq(WideAngle{}, Rect{0, 0, 800, 400});
+    CHECK(eq.model == WideModel::FullSpherical);
+    const auto e = eq.pixel(eq.ray(123, 77));
+    CHECK(e && std::abs((*e)[0] - 123) < 1e-6 && std::abs((*e)[1] - 77) < 1e-6);
+    // Les arcs de la perspective sont droits ; ceux du fisheye se courbent
+    const auto straight = WideCamera(wide(WideModel::Perspective, 0), frame).arc({50, 50}, {550, 80}, 10);
+    CHECK(std::abs(straight[5][1] - 65) < 2);
+    const auto bent = WideCamera(wide(WideModel::Fisheye, 8), frame).arc({50, 60}, {550, 60}, 10);
+    CHECK(bent[5][1] < 50);
+    // Les contraintes deviennent droites, l'horizontale de niveau ; loin d'elles l'image bouge peu
+    const Rect f2{0, 0, 480, 320};
+    const WideAngle p = wide(WideModel::Fisheye, 8, {{{60, 70}, {420, 70}, WideOrientation::Horizontal}, {{80, 60}, {80, 260}, WideOrientation::Free}});
+    double before = 0;
+    for (const auto& q : WideCamera(p, f2).arc({60, 70}, {420, 70}, 24)) before = std::max(before, std::abs(q[1] - 70));
+    CHECK(before > 10);
+    const WideMesh mesh = solveWideAngle(p, f2);
+    CHECK(mesh.residual < 2);
+    double lo = 1e9, hi = -1e9;
+    for (const auto& q : mesh.curves[0]) {
+        const auto o = mesh.map(f2, q);
+        lo = std::min(lo, o[1]);
+        hi = std::max(hi, o[1]);
+    }
+    CHECK(hi - lo < 2);
+    const auto far = mesh.map(f2, {300, 250});
+    CHECK(std::abs(far[0] - 300) < 80 && std::abs(far[1] - 250) < 40);
+    // Beaucoup de contraintes : les gradients conjugués donnent aussi des droites
+    std::vector<WideConstraint> many;
+    for (int k = 0; k < 12; ++k) many.push_back({{20.0 + 4 * k, 15.0 + 10 * k}, {210.0 - 3 * k, 18.0 + 10 * k}, WideOrientation::Horizontal});
+    const WideMesh cg = solveWideAngle(wide(WideModel::Fisheye, 8, many), Rect{0, 0, 240, 160}, 12);
+    CHECK(cg.residual < 2);
+    // Cadres et contraintes hostiles : un maillage fini
+    const double nan = std::numeric_limits<double>::quiet_NaN(), inf = std::numeric_limits<double>::infinity();
+    for (const Rect r : {Rect{0, 0, 1, 1}, Rect{0, 0, 2, 200}, Rect{0, 0, 400, 3}, Rect{-50, -20, 140, 80}}) {
+        const WideMesh m = solveWideAngle(wide(WideModel::Fisheye, 8, {{{-1e6, 5e5}, {1e6, -5e5}}, {{3, 3}, {3, 3}}, {{nan, 1}, {2, inf}, WideOrientation::Horizontal}}), r);
+        bool finite = true;
+        for (const auto& v : m.verts)
+            for (double c : v) finite = finite && std::isfinite(c);
+        CHECK(finite);
+    }
+    // Sans contrainte : l'identité ; à 80 %, les bords deviennent transparents
+    const WideMesh id = solveWideAngle(WideAngle{}, Rect{0, 0, 64, 48});
+    bool same = true;
+    for (const auto& v : id.verts) same = same && std::abs(v[0] - v[2]) < 1e-9 && std::abs(v[1] - v[3]) < 1e-9;
+    CHECK(same);
+    Layer layer;
+    layer.pixels.fillRect({0, 0, 64, 48}, {50, 100, 150, 255});
+    WideAngle scaled;
+    scaled.scale = 80;
+    const Layer out = wideAngleLayer(layer, Rect{0, 0, 64, 48}, scaled, Resample::Bilinear);
+    CHECK(out.pixels.pixel(32, 24).a > 250 && out.pixels.pixel(1, 1).a < 3);
+    // Maj : horizontal ou vertical selon le plus grand écart ; la focale vient de l'EXIF quand elle vaut 0
+    CHECK(wideConstraintFromDrag({0, 0}, {10, 10}, true).orientation == WideOrientation::Horizontal);
+    CHECK(wideConstraintFromDrag({0, 0}, {3, 10}, true).orientation == WideOrientation::Vertical);
+    CHECK(wideConstraintFromDrag({0, 0}, {3, 10}, false).orientation == WideOrientation::Free);
+    const WideAngle exif = wideAngleWithCamera(WideAngle{}, 10, 15);
+    CHECK(exif.focalLength == 10 && std::abs(exif.cropFactor - 1.5) < 1e-12);
+    CHECK(wideAngleWithCamera(WideAngle{}, 0, 24).focalLength == 24);
+    WideAngle given;
+    given.focalLength = 30;
+    given.scale = 500;
+    CHECK(wideAngleWithCamera(given, 10, 15).focalLength == 30 && wideAngleWithCamera(given, 10, 15).scale == 150);
+}
+
+static void testHdrMerge()
+{
+    namespace hdr = img::hdr;
+    // Une scène en radiance linéaire (dégradé horizontal sur 8 IL), vue à trois expositions d'un facteur 4, encodée en
+    // sRVB et écrêtée comme une photo
+    const int w = 96, h = 64;
+    std::vector<float> radiance(static_cast<size_t>(w) * h);
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) radiance[static_cast<size_t>(y) * w + x] = 0.004f * std::pow(2.0f, 8.0f * x / (w - 1)) * (1 + 0.1f * (y % 8 < 4));
+    const auto shot = [&](float k) {
+        std::vector<hdr::Px> im(radiance.size());
+        for (size_t i = 0; i < im.size(); ++i) {
+            const float v = linearToSrgb(std::clamp(radiance[i] * k, 0.0f, 1.0f));
+            im[i] = {std::round(v * 255) / 255, std::round(v * 255) / 255, std::round(v * 255) / 255, 1};
+        }
+        return im;
+    };
+    const auto a = shot(0.25f), b = shot(1), c = shot(4);
+    const std::vector<const std::vector<hdr::Px>*> refs{&a, &b, &c};
+    // Expositions estimées : rapports de 4 environ
+    const auto ex = hdr::estimateExposures(refs);
+    CHECK(ex.size() == 3 && ex[0] == 1 && std::abs(ex[1] / ex[0] - 4) < 0.6 && std::abs(ex[2] / ex[1] - 4) < 0.6);
+    // Fusion : la radiance croît avec la scène, sur une étendue bien plus grande que celle d'une seule photo
+    hdr::MergeOptions o;
+    o.exposures = {0.25, 1, 4};
+    const hdr::Merged m = hdr::merge(w, h, refs, o);
+    CHECK(m.px.size() == radiance.size() && m.ghostFraction == 0);
+    const float left = m.px[static_cast<size_t>(4) * w + 2][1], right = m.px[static_cast<size_t>(4) * w + w - 3][1];
+    CHECK(left > 0 && right / left > 64);
+    CHECK(m.stops > 6);
+    bool rising = true;
+    for (int x = 4; x < w; x += 4) rising = rising && m.px[static_cast<size_t>(2) * w + x][0] >= m.px[static_cast<size_t>(2) * w + x - 4][0];
+    CHECK(rising);
+    // La courbe de réponse est croissante et vaut 0 en 128
+    for (const auto& g : m.response) CHECK(g.size() == 256 && std::abs(g[128]) < 0.05 && g[200] > g[60]);
+    // Conversion 16/8 bits : valeurs dans 0..1, ordre des tons gardé, pour chaque méthode
+    for (int method = 0; method < 4; ++method) {
+        std::vector<hdr::Px> px = m.px;
+        HdrToning t;
+        t.method = static_cast<HdrToning::Method>(method);
+        t.radius = 6;
+        t.strength = 0.53f;
+        hdr::toneMap(px, w, h, t);
+        bool inRange = true;
+        for (const auto& q : px) inRange = inRange && q[0] >= 0 && q[0] <= 1;
+        CHECK(inRange);
+        CHECK(px[static_cast<size_t>(4) * w + w - 3][1] > px[static_cast<size_t>(4) * w + 2][1]);
+    }
+    // Alignement : un décalage de (3, -2) est retrouvé
+    std::vector<float> ga(radiance.size()), gb(radiance.size());
+    const int W = 128, H = 128;
+    ga.assign(static_cast<size_t>(W) * H, 0);
+    for (int y = 0; y < H; ++y)
+        for (int x = 0; x < W; ++x) ga[static_cast<size_t>(y) * W + x] = static_cast<float>((static_cast<unsigned>(x / 6) * 73856093u ^ static_cast<unsigned>(y / 6) * 19349663u) % 1000) / 1000;
+    gb.assign(ga.size(), 0);
+    for (int y = 0; y < H; ++y)
+        for (int x = 0; x < W; ++x) gb[static_cast<size_t>(y) * W + x] = ga[static_cast<size_t>(std::clamp(y + 2, 0, H - 1)) * W + std::clamp(x - 3, 0, W - 1)];
+    const auto [dx, dy] = hdr::mtbOffset(W, H, gb, ga, 5);
+    CHECK(dx == 3 && dy == -2);
+    // Fantômes : un carré présent dans une seule exposition est pris dans la base
+    auto moved = shot(4);
+    for (int y = 20; y < 40; ++y)
+        for (int x = 10; x < 30; ++x) moved[static_cast<size_t>(y) * w + x] = {0.05f, 0.05f, 0.05f, 1};
+    const std::vector<const std::vector<hdr::Px>*> ghosted{&a, &b, &moved};
+    o.removeGhosts = true;
+    o.ghostBase = 1;
+    const hdr::Merged g = hdr::merge(w, h, ghosted, o);
+    CHECK(g.ghostBase == 1 && g.ghostFraction > 0.02 && g.ghostFraction < 0.5);
+    // Décalage d'une image : les bords reprennent le pixel le plus proche
+    const std::vector<hdr::Px> one{{0, 0, 0, 1}, {1, 1, 1, 1}};
+    CHECK(hdr::shift(one, 2, 1, 1, 0)[1][0] == 0 && hdr::shift(one, 2, 1, 1, 0)[0][0] == 0);
 }
 
 static void testSelectSky()
@@ -3115,7 +6472,9 @@ static void testAdjustments()
         a.tetrahedral = false;
         CHECK((run(a, {200, 100, 30, 255}) == Rgba8{55, 155, 225, 255}));
         CHECK(!img::parseCube("LUT_3D_SIZE 2\n0 0 0\n", &why) && !why.empty());
-        CHECK(!img::parseCube("LUT_1D_SIZE 4\n0 0 0\n0 0 0\n0 0 0\n0 0 0\n"));
+        // Une table 1D est étalée sur 33³ (PhotoCraft)
+        const auto oneD = img::parseCube("LUT_1D_SIZE 4\n0 0 0\n0 0 0\n0 0 0\n0 0 0\n");
+        CHECK(oneD && oneD->size == 33);
     }
     // Remplacement de couleur : le rouge choisi tourne de 120° (vert), une couleur loin de la tolérance reste
     a = {};
@@ -3437,6 +6796,72 @@ static void testFillTransparency()
     g.opacity = {{0.0f, 1.0f}, {1.0f, 1.0f}};
     setFillGradient(f, g, {1, 0, 0}, {0, 0, 1});
     CHECK(f.opacity.empty());
+}
+
+// Dégradé dynamique (PhotoCraft #12015) : début et fin d'un calque Dégradé, et leur inverse ; échelle bornée qui garde
+// l'autre bout ; points d'un angulaire au centre de leur pixel ; arrêts de couleur et milieux ; calque vide converti
+static void testLiveGradient()
+{
+    const auto near = [](img::GradientPoint a, img::GradientPoint b) { return std::abs(a[0] - b[0]) < 1e-3 && std::abs(a[1] - b[1]) < 1e-3; };
+    const Rect canvas{0, 0, 200, 100};
+    GradientPreset black;
+    black.colors = {{0, GradientPreset::Source::Foreground, {}}, {1, GradientPreset::Source::Background, {}}};
+    for (const GradientType style : {GradientType::Linear, GradientType::Radial, GradientType::Angle, GradientType::Reflected, GradientType::Diamond}) {
+        const FillContent f = liveGradientFill(black, {0, 0, 0}, {1, 1, 1}, style, false, true, canvas, {20.5, 30.5}, {150.5, 70.5});
+        CHECK(!f.align && f.method == GradientMethod::Smooth && f.smoothness == 0 && f.dither);
+        const GradientLine line = gradientHandles(f, canvas);
+        CHECK(near(line.start, {20.5, 30.5}) && near(line.end, {150.5, 70.5}));
+        // Dans un autre cadre aussi, l'inverse redonne les points posés
+        FillContent g = f;
+        placeGradient(g, {10, 10, 50, 80}, img::GradientPoint{5, 5}, img::GradientPoint{40, 60});
+        const GradientLine back = gradientHandles(g, {10, 10, 50, 80});
+        CHECK(near(back.start, {5, 5}) && near(back.end, {40, 60}));
+    }
+    // Les points d'un angulaire vont au centre de leur pixel (#13061)
+    const FillContent angle = liveGradientFill(black, {0, 0, 0}, {1, 1, 1}, GradientType::Angle, false, false, canvas, {20.2, 30.9}, {150, 70});
+    CHECK(near(gradientHandles(angle, canvas).start, {20.5, 30.5}));
+    // Linéaire de 20 à 180 : noir avant, blanc après, gris au milieu
+    const FillContent lin = liveGradientFill(black, {0, 0, 0}, {1, 1, 1}, GradientType::Linear, false, false, canvas, {20, 50}, {180, 50});
+    uint8_t row[200 * 4];
+    renderFillRow(lin, canvas, 0, 50, 200, row);
+    CHECK(row[10 * 4] == 0 && row[190 * 4] == 255 && row[100 * 4] > 60 && row[100 * 4] < 196);
+    // Échelle bornée à 1000 % : la fin tirée s'arrête, le début reste en place (#1243)
+    FillContent big = lin;
+    placeGradient(big, canvas, std::nullopt, img::GradientPoint{20 + 5000, 50});
+    CHECK(std::abs(big.scale - kLiveGradientScaleMax) < 1e-5f && near(gradientHandles(big, canvas).start, {20, 50}));
+    // Rotation autour du début, dans le sens des aiguilles d'une montre à l'écran (#18678)
+    const GradientLine turned = turnGradientLine({{0, 0}, {10, 0}}, 90);
+    CHECK(near(turned.start, {0, 0}) && near(turned.end, {0, 10}));
+    // Arrêts : ajout (le segment coupé reprend son milieu), déplacement qui change l'ordre, milieux, retrait (deux au moins)
+    FillContent st = lin;
+    CHECK(setLiveMidpoint(st, 0, 0.3f) && st.midpoints == std::vector<float>{0.3f});
+    CHECK(addLiveStop(st, 0.25f, {1, 0, 0}) == 1 && st.stops.size() == 3 && st.midpoints.empty());
+    CHECK(liveMidpointLocation(st, 0) && std::abs(*liveMidpointLocation(st, 0) - 0.125f) < 1e-6f);
+    CHECK(setLiveMidpoint(st, 1, 2.0f) && std::abs(st.midpoints[1] - 0.95f) < 1e-6f);
+    CHECK(moveLiveStop(st, 1, 0.9f) == 1 && st.stops[1].first == 0.9f && st.stops[1].second == (std::array<float, 3>{1, 0, 0}));
+    CHECK(std::abs(st.midpoints[1] - 0.95f) < 1e-6f); // le milieu suit son arrêt
+    // Tiré à droite jusqu'à un arrêt de même position : il passe avant lui (craft, relocate)
+    CHECK(moveLiveStop(st, 1, 1.0f) == 1 && st.stops[1].second == (std::array<float, 3>{1, 0, 0}));
+    CHECK(removeLiveStop(st, 0) && st.stops.size() == 2 && !removeLiveStop(st, 0));
+    CHECK(roundStopLocation(0.12345f) == 0.123f && roundStopLocation(-1) == 0 && roundStopLocation(2) == 1);
+    // Calque converti : le calque de pixels vide actif seul ; pas un calque peint, masqué ou verrouillé
+    img::Document d(20, 20);
+    d.addLayer("Arrière-plan");
+    d.layer(0).pixels.fillRect({0, 0, 20, 20}, {255, 255, 255, 255});
+    CHECK(liveGradientConvertTarget(d) < 0);
+    const int empty = d.addLayer("Calque 1");
+    CHECK(liveGradientConvertTarget(d) == empty);
+    d.layer(empty).locks = LockPosition;
+    CHECK(liveGradientConvertTarget(d) < 0);
+    d.layer(empty).locks = 0;
+    d.layer(empty).mask = LayerMask(255);
+    CHECK(liveGradientConvertTarget(d) < 0);
+    d.layer(empty).mask.reset();
+    d.layer(empty).visible = false;
+    CHECK(liveGradientConvertTarget(d) < 0);
+    d.layer(empty).visible = true;
+    d.layer(empty).pixels.fillRect({3, 3, 1, 1}, {10, 10, 10, 255});
+    CHECK(liveGradientConvertTarget(d) < 0);
 }
 
 static void testFillLayers()
@@ -3995,6 +7420,74 @@ static void testShapeStroke()
     rasterizeShapeStroke(d.layer(0));
     CHECK(!d.layer(0).stroke && !d.layer(0).vmask);
     CHECK((compositeAt(d, 9, 20) == Rgba8{0, 0, 255, 255}) && (compositeAt(d, 20, 20) == Rgba8{255, 0, 0, 255}));
+
+    // Calque de forme en Produit avec une ombre portée : il se fond d'abord dans ce qui est dessous ; son contour fait
+    // partie de ses pixels, il est multiplié aussi : un contour blanc laisse le gris (PhotoCraft #21901)
+    const auto shapeOnGrey = [&](std::array<float, 3> fill, std::array<float, 3> stroke) {
+        Document g(40, 40);
+        g.addLayer("Fond");
+        g.layer(0).pixels.fillRect({0, 0, 40, 40}, {128, 128, 128, 255});
+        g.addLayer("Forme");
+        Layer& s = g.layer(1);
+        FillContent fc;
+        fc.kind = FillContent::Kind::Solid;
+        fc.color = fill;
+        s.fill = std::make_shared<const FillContent>(fc);
+        s.vmask = VectorMask{sq};
+        s.shape = true;
+        ShapeStroke vs;
+        vs.width = 4;
+        vs.color = stroke;
+        s.stroke = vs;
+        s.blend = BlendMode::Multiply;
+        return g;
+    };
+    {
+        Document g = shapeOnGrey({1, 1, 1}, {1, 1, 1});
+        Effect shadow = defaultEffect(FxKind::DropShadow);
+        shadow.blend = BlendMode::Multiply;
+        shadow.opacity = 0.75f;
+        shadow.color = {0, 0, 0};
+        shadow.angle = 90;
+        shadow.globalLight = false;
+        shadow.distance = 3;
+        shadow.size = 0;
+        shadow.spread = 0;
+        g.layer(1).style = std::make_shared<const LayerStyle>(LayerStyle{true, {shadow}});
+        for (const uint8_t fill : {uint8_t(255), uint8_t(128)}) {
+            g.layer(1).fillOpacity = fill;
+            const Rgba8 inside = compositeAt(g, 20, 20), edge = compositeAt(g, 12, 20);
+            CHECK(std::abs(inside.r - 128) <= 1 && std::abs(edge.r - 128) <= 1 && std::abs(edge.g - 128) <= 1);
+        }
+    }
+    {
+        // Le contour couvre une incrustation de couleur opaque et se fond dans ce qui est dessous, pas dans l'incrustation ;
+        // l'effet Contour reste au-dessus
+      for (const SampleType depth : {SampleType::U8, SampleType::U16}) {
+        Document g = shapeOnGrey({1, 1, 1}, {0.5f, 1, 1});
+        if (depth == SampleType::U16) {
+            g.color.format = {ColorMode::Rgb, SampleType::U16};
+            g.layer(0).pixels = TileBuffer();
+            std::vector<float> grey(40 * 40 * 4);
+            for (size_t k = 0; k < grey.size(); k += 4) grey[k] = grey[k + 1] = grey[k + 2] = 128 / 255.f, grey[k + 3] = 1;
+            writeRgba(g.layer(0).pixels, &g.color, {0, 0, 40, 40}, grey.data());
+        }
+        Effect overlay = defaultEffect(FxKind::ColorOverlay);
+        overlay.color = {0, 0, 1};
+        overlay.opacity = 1;
+        overlay.blend = BlendMode::Normal;
+        Effect st = defaultEffect(FxKind::Stroke);
+        st.size = 1;
+        st.position = StrokePosition::Inside;
+        st.color = {1, 1, 0};
+        st.opacity = 1;
+        g.layer(1).style = std::make_shared<const LayerStyle>(LayerStyle{true, {overlay, st}});
+        CHECK((compositeAt(g, 10, 20) == Rgba8{255, 255, 0, 255}));
+        CHECK((compositeAt(g, 20, 20) == Rgba8{0, 0, 255, 255}));
+        const Rgba8 e = compositeAt(g, 12, 20);
+        CHECK(std::abs(e.r - 64) <= 1 && std::abs(e.g - 128) <= 1 && std::abs(e.b - 128) <= 1);
+      }
+    }
 }
 
 static void testCurvesPencil()
@@ -5027,6 +8520,159 @@ static void testRemoveStrokes()
     strokes.pop_back();
     result(chosen, strokes, img::Mask::rect(120, 80, {0, 0, 60, 80})); // hors de la sélection, rien ne bouge
     CHECK(!dark(chosen, 35) && dark(chosen, 85));
+}
+
+// Déplacement basé sur le contenu › Transformer en cas de dépôt (PhotoCraft retouch_cmds/tests.rs :
+// content_aware_move_transform_on_drop_scales_and_rotates_the_content, content_aware_move_fails_gracefully,
+// content_aware_move_heavily_scaled_down_landing_on_no_pixel_is_refused, …_selects_only_where_the_content_landed…)
+static void testContentMoveTransform()
+{
+    // La texture de PhotoCraft, et un objet bleu
+    const auto texture = [](int x, int y) -> std::array<float, 4> {
+        const uint32_t h = (static_cast<uint32_t>(x) * 73856093u) ^ (static_cast<uint32_t>(y) * 19349663u);
+        const float n = static_cast<float>(h % 1000) / 1000.0f * 0.06f - 0.03f;
+        return {0.3f + 0.004f * x + n, 0.5f + 0.003f * y + n, 0.45f + n, 1.0f};
+    };
+    // En 8 bits les pixels du calque, ailleurs ses valeurs exactes
+    const auto paint = [&](img::Document& d, auto&& at) {
+        const int W = d.width(), H = d.height();
+        const bool exact = d.color.format.sample != img::SampleType::U8;
+        std::vector<float> px;
+        for (int y = 0; y < H; ++y)
+            for (int x = 0; x < W; ++x) {
+                const std::array<float, 4> v = at(x, y);
+                if (exact) px.insert(px.end(), v.begin(), v.end());
+                else {
+                    const auto b = [&](int c) { return static_cast<uint8_t>(std::lround(std::clamp(v[static_cast<size_t>(c)], 0.0f, 1.0f) * 255)); };
+                    d.layer(0).pixels.fillRect({x, y, 1, 1}, {b(0), b(1), b(2), b(3)});
+                }
+            }
+        if (exact) img::writeNative(d.layer(0).pixels, d.color, d.bounds(), px.data());
+    };
+    const auto rgba = [](const img::Document& d, int x, int y) {
+        std::array<float, 4> p{};
+        if (d.color.format.sample != img::SampleType::U8) {
+            img::readNative(d.layer(0).pixels, d.color, {x, y, 1, 1}, p.data());
+        } else {
+            const img::Rgba8 v = d.layer(0).pixels.pixel(x, y);
+            p = {v.r / 255.0f, v.g / 255.0f, v.b / 255.0f, v.a / 255.0f};
+        }
+        return p;
+    };
+    const auto object = [](std::array<float, 4> p) { return p[2] > 0.8f && p[0] < 0.2f; };
+    const auto fresh = [&](img::SampleType depth, int w, int h, auto&& at) {
+        img::Document d(w, h);
+        d.color.format = img::PixelFormat{img::ColorMode::Rgb, depth};
+        d.addLayer("calque");
+        paint(d, at);
+        return d;
+    };
+    // Une barre horizontale de 16 × 6 dans une sélection de 36 × 36, déposée 80 px à droite, tournée de 90° et élargie
+    // à 125 % : elle arrive debout, haute de 20 px, et la fusion se fait autour du contenu tourné
+    const auto bar = [&](int x, int y) -> std::array<float, 4> {
+        if (x >= 20 && x < 36 && y >= 30 && y < 36) return {0.05f, 0.1f, 0.9f, 1.0f};
+        return texture(x, y);
+    };
+    for (const img::SampleType depth : {img::SampleType::U8, img::SampleType::F32}) {
+        img::Document d = fresh(depth, 160, 64, bar);
+        const img::Mask sel = img::Mask::rect(160, 64, {10, 15, 36, 36});
+        const img::ContentMove move{.dx = 80, .dy = 0, .scaleX = 125, .rotate = 90};
+        CHECK(img::checkContentMove(sel, d.bounds(), move) == img::ContentMoveCheck::Ok);
+        CHECK(!img::contentAwareMove(d.layer(0), sel, d.bounds(), move, false).empty());
+        for (const auto& [x, y] : {std::pair{108, 24}, {108, 33}, {108, 42}, {106, 30}}) CHECK(object(rgba(d, x, y)));
+        for (const auto& [x, y] : {std::pair{101, 33}, {115, 33}}) CHECK(!object(rgba(d, x, y)));
+        CHECK(!object(rgba(d, 28, 33))); // l'ancienne place est remplie
+        // La sélection suit le contenu transformé
+        const img::Mask after = img::contentMoveSelection(sel, d.bounds(), move);
+        CHECK(after.at(108, 33) > 0 && after.at(28, 33) == 0);
+    }
+    // Tourné de 90° autour de son centre, puis déplacé ; Étendre garde l'original (…coarse_preview_handles_transform…)
+    const auto withObject = [&](int x, int y) -> std::array<float, 4> {
+        if (x >= 20 && x < 32 && y >= 26 && y < 38) return {0.05f, 0.1f, 0.9f, 1.0f};
+        return texture(x, y);
+    };
+    {
+        img::Document d = fresh(img::SampleType::U8, 128, 64, withObject);
+        const img::Mask sel = img::Mask::rect(128, 64, {16, 22, 20, 20});
+        CHECK(!img::contentAwareMove(d.layer(0), sel, d.bounds(), {.dx = 70, .dy = 0, .rotate = 90}, false).empty());
+        CHECK(object(rgba(d, 96, 32)) && !object(rgba(d, 26, 32)));
+        img::Document e = fresh(img::SampleType::U8, 128, 64, withObject);
+        CHECK(!img::contentAwareMove(e.layer(0), sel, e.bounds(), {.dx = 70, .dy = 0, .extend = true, .rotate = 90}, false).empty());
+        CHECK(object(rgba(e, 96, 32)) && object(rgba(e, 26, 32)));
+        // La marge d'un aperçu (48 px) donne aussi le déplacement
+        img::Document f = fresh(img::SampleType::U8, 128, 64, withObject);
+        CHECK(!img::contentAwareMove(f.layer(0), sel, f.bounds(), {.dx = 70, .dy = 0, .rotate = 90, .margin = 48}, false).empty());
+        CHECK(object(rgba(f, 96, 32)) && !object(rgba(f, 26, 32)));
+    }
+    // Refus (content_aware_move_fails_gracefully)
+    {
+        const img::Rect canvas{0, 0, 64, 48};
+        const img::Mask sel = img::Mask::rect(64, 48, {10, 10, 10, 10});
+        using C = img::ContentMoveCheck;
+        const auto check = [&](img::ContentMove m) { return img::checkContentMove(sel, canvas, m); };
+        CHECK(check({.dx = 10, .scaleX = 0}) == C::BadScale);
+        CHECK(check({.dx = 10, .scaleY = 0.5}) == C::BadScale);
+        CHECK(check({.dx = 10, .scaleX = 1e9}) == C::BadScale);
+        CHECK(check({.dx = 10, .scaleX = std::numeric_limits<double>::quiet_NaN()}) == C::BadScale);
+        CHECK(check({.dx = 10, .rotate = 1e300}) == C::BadRotate);
+        CHECK(check({.dx = 5000, .scaleX = 200}) == C::OffCanvas);
+        CHECK(check({.dx = 0, .scaleX = 100, .rotate = 360}) == C::NoMove);
+        CHECK(check({.dx = 60}) == C::OffCanvas);
+        CHECK(check({.dy = -30}) == C::OffCanvas);
+        CHECK(img::checkContentMove(img::Mask(64, 48), canvas, {.dx = 10}) == C::Empty);
+        // Une mise à l'échelle sur place n'a pas besoin de glisser ; une grosse pièce peut dépasser du bord
+        CHECK(check({.dx = 0, .scaleX = 150, .rotate = -30}) == C::Ok);
+        CHECK(check({.dx = 20, .scaleX = -10000, .scaleY = 10000}) == C::Ok);
+        img::Layer l;
+        l.pixels.fillRect({0, 0, 64, 48}, {90, 140, 90, 255});
+        l.pixels.fillRect({12, 12, 6, 6}, {250, 20, 20, 255});
+        CHECK(!img::contentAwareMove(l, sel, canvas, {.dx = 20, .scaleX = -10000, .scaleY = 10000}, false).empty());
+        // Ce qui est refusé ne change rien
+        img::Layer same = l;
+        CHECK(img::contentAwareMove(same, sel, canvas, {.dx = 10, .rotate = 1e300}, false).empty());
+        CHECK(img::contentMoveSelection(sel, canvas, {.dx = 10, .rotate = 1e300}).empty());
+    }
+    // La plus grande sélection (MAX_PIXELS : 16 Mi pixels de son rectangle), avant et après la transformation
+    {
+        const img::Rect big{0, 0, 5000, 4000};
+        CHECK(img::checkContentMove(img::Mask::rect(5000, 4000, {0, 0, 4500, 3900}), big, {.dx = 10, .dy = 10}) == img::ContentMoveCheck::TooLarge);
+        const img::Mask small = img::Mask::rect(5000, 4000, {100, 100, 50, 50});
+        CHECK(img::checkContentMove(small, big, {.dx = 10, .scaleX = 10000, .scaleY = 10000}) == img::ContentMoveCheck::TransformTooLarge);
+        CHECK(img::checkContentMove(small, big, {.dx = 10, .scaleX = 5000, .scaleY = 5000}) == img::ContentMoveCheck::Ok);
+    }
+    // Réduite à 1 %, une sélection ronde ne touche le centre d'aucun pixel : refusée, rien ne change
+    {
+        img::Document d = fresh(img::SampleType::U8, 128, 64, [&](int x, int y) -> std::array<float, 4> {
+            if (x >= 100 && x < 112 && y >= 26 && y < 38) return {0.05f, 0.1f, 0.9f, 1.0f};
+            return texture(x, y);
+        });
+        const img::Mask round = img::Mask::ellipse(128, 64, 96, 22, 116, 42, true);
+        const img::Plane before = d.layer(0);
+        for (const bool extend : {false, true}) {
+            const img::ContentMove m{.dx = -40, .extend = extend, .scaleX = 1, .scaleY = 1};
+            CHECK(img::checkContentMove(round, d.bounds(), m) == img::ContentMoveCheck::OffCanvas);
+            CHECK(img::contentAwareMove(d.layer(0), round, d.bounds(), m, false).empty());
+        }
+        for (const auto& [x, y] : {std::pair{105, 31}, {96, 41}, {127, 0}, {100, 26}, {60, 10}}) CHECK(d.layer(0).pixels.pixel(x, y) == before.pixels.pixel(x, y));
+    }
+    // La sélection ne reste que là où le contenu est tombé : décalée, ou tournée de 30° sur place
+    {
+        const img::Rect canvas{0, 0, 128, 64};
+        const img::Mask sel = img::Mask::rect(128, 64, {0, 22, 40, 20});
+        const img::Mask moved = img::contentMoveSelection(sel, canvas, {.dx = 50});
+        CHECK(moved.at(60, 30) > 0 && moved.at(10, 30) == 0 && moved.at(49, 30) == 0 && moved.at(89, 30) > 0 && moved.at(90, 30) == 0);
+        const img::Mask turned = img::contentMoveSelection(sel, canvas, {.rotate = 30});
+        CHECK(turned.at(20, 32) > 0 && turned.at(39, 22) == 0);
+        // Rien de la zone transformée hors du rectangle d'arrivée, ni aux coins qu'elle ne couvre pas
+        bool inside = true;
+        for (int y = 0; y < 64; ++y)
+            for (int x = 0; x < 128; ++x)
+                if (turned.at(x, y) > 0 && (x > 45 || y < 5 || y > 60)) inside = false;
+        CHECK(inside);
+        // Une pièce qui dépasse du bord : la sélection s'arrête au bord
+        const img::Mask edge = img::contentMoveSelection(sel, canvas, {.dx = 100, .scaleX = 150});
+        CHECK(!edge.empty() && edge.bounds().right() <= 128);
+    }
 }
 
 static void testContentMove()
@@ -6245,6 +9891,290 @@ static void testGif()
         CHECK(std::equal(idx.begin(), idx.end(), back.begin()));
         CHECK(pal.size() >= palette.size() && pal[0].g == 255);
     }
+}
+
+// Enregistrer pour le web (règles de PhotoCraft) : paramètres prédéfinis, réduction des couleurs (transparence, cache,
+// accrochage Web, couleurs retouchées), Noir et blanc, WBMP, PNG indexé et entrelacé, GIF entrelacé, page HTML
+// Un fichier OpenEXR non compressé en flottants 32 bits, d'une ou de plusieurs parties (chaque partie : nom, vue, couches
+// avec une valeur constante)
+namespace exrfix {
+struct Part {
+    std::string name, view;
+    int w = 4, h = 4;
+    std::vector<std::pair<std::string, float>> channels; // triées par nom, comme OpenEXR les écrit
+};
+void put32(std::vector<uint8_t>& v, uint32_t x)
+{
+    for (int i = 0; i < 4; ++i) v.push_back(static_cast<uint8_t>(x >> (8 * i)));
+}
+void attr(std::vector<uint8_t>& v, const std::string& name, const std::string& type, const std::vector<uint8_t>& value)
+{
+    v.insert(v.end(), name.begin(), name.end());
+    v.push_back(0);
+    v.insert(v.end(), type.begin(), type.end());
+    v.push_back(0);
+    put32(v, static_cast<uint32_t>(value.size()));
+    v.insert(v.end(), value.begin(), value.end());
+}
+std::vector<uint8_t> file(std::vector<Part> parts)
+{
+    const bool multi = parts.size() > 1;
+    std::vector<uint8_t> v{0x76, 0x2f, 0x31, 0x01};
+    put32(v, multi ? 0x1002u : 2u);
+    for (Part& p : parts) {
+        std::sort(p.channels.begin(), p.channels.end());
+        std::vector<uint8_t> ch;
+        for (const auto& [n, value] : p.channels) {
+            ch.insert(ch.end(), n.begin(), n.end());
+            ch.push_back(0);
+            put32(ch, 2);
+            put32(ch, 0);
+            put32(ch, 1);
+            put32(ch, 1);
+        }
+        ch.push_back(0);
+        attr(v, "channels", "chlist", ch);
+        attr(v, "compression", "compression", {0});
+        std::vector<uint8_t> box;
+        for (int x : {0, 0, p.w - 1, p.h - 1}) put32(box, static_cast<uint32_t>(x));
+        attr(v, "dataWindow", "box2i", box);
+        attr(v, "displayWindow", "box2i", box);
+        attr(v, "lineOrder", "lineOrder", {0});
+        if (!p.name.empty()) attr(v, "name", "string", std::vector<uint8_t>(p.name.begin(), p.name.end()));
+        if (!p.view.empty()) attr(v, "view", "string", std::vector<uint8_t>(p.view.begin(), p.view.end()));
+        if (multi) {
+            const std::string t = "scanlineimage";
+            attr(v, "type", "string", std::vector<uint8_t>(t.begin(), t.end()));
+            std::vector<uint8_t> n;
+            put32(n, static_cast<uint32_t>(p.h));
+            attr(v, "chunkCount", "int", n);
+        }
+        v.push_back(0);
+    }
+    if (multi) v.push_back(0);
+    // Tables des blocs, puis les blocs (une ligne chacun)
+    size_t table = v.size(), lines = 0;
+    for (const Part& p : parts) lines += static_cast<size_t>(p.h);
+    v.resize(v.size() + 8 * lines);
+    size_t k = 0;
+    for (size_t pi = 0; pi < parts.size(); ++pi)
+        for (int y = 0; y < parts[pi].h; ++y, ++k) {
+            const uint64_t at = v.size();
+            for (int b = 0; b < 8; ++b) v[table + 8 * k + static_cast<size_t>(b)] = static_cast<uint8_t>(at >> (8 * b));
+            if (multi) put32(v, static_cast<uint32_t>(pi));
+            put32(v, static_cast<uint32_t>(y));
+            put32(v, static_cast<uint32_t>(parts[pi].channels.size() * static_cast<size_t>(parts[pi].w) * 4));
+            for (const auto& [n, value] : parts[pi].channels)
+                for (int x = 0; x < parts[pi].w; ++x) {
+                    uint32_t u;
+                    std::memcpy(&u, &value, 4);
+                    put32(v, u);
+                }
+        }
+    return v;
+}
+} // namespace exrfix
+
+// Fichier › Ouvrir les parties EXR… (PhotoCraft) : parties et groupes listés, importés en calques, filtre de vue, precomp
+// Fichier › Importation › Annotations… (PhotoCraft) : un facteur, celui des hauteurs ; hors de la zone signalé
+static void testPlaceNotes()
+{
+    std::vector<img::Note> notes(2);
+    notes[0].position = {10, 20};
+    notes[1].position = {150, 5};
+    bool outside = true;
+    CHECK(!img::placeNotes(notes, 100, 50, 0, outside));
+    CHECK(img::placeNotes(notes, 100, 50, 100, outside));
+    CHECK(notes[0].position.x == 5 && notes[0].position.y == 10 && notes[1].position.x == 75 && !outside);
+    notes[0].position = {300, 10};
+    CHECK(img::placeNotes(notes, 100, 50, 50, outside) && outside);
+}
+
+// Fichier › Scripts › Parcourir… (PhotoCraft) : script en lignes ou en JSON ; ExtendScript refusé
+static void testParseScript()
+{
+    std::vector<img::ActionStep> steps;
+    std::string error;
+    CHECK(img::parseScript("\xEF\xBB\xBF# négatif puis flou\n\nimage.adjustments.invert\n// commentaire\n  filter.blur.gaussianBlur [\"s:3\", true, 2]\n", steps, error));
+    CHECK(steps.size() == 2 && steps[0].command == "image.adjustments.invert" && steps[0].values.empty() && !steps[0].hasDialog);
+    CHECK(steps[1].command == "filter.blur.gaussianBlur" && steps[1].hasDialog && steps[1].values == (std::vector<std::string>{"s:3", "1", "2"}));
+    CHECK(!img::parseScript("image.adjustments.invert {\"radius\": 3}", steps, error) && error.find("Ligne 1") != std::string::npos);
+    CHECK(!img::parseScript("a\nb [oops", steps, error) && error.find("Ligne 2") != std::string::npos);
+    CHECK(img::parseScript("[\"image.adjustments.invert\", [\"filter.blur.gaussianBlur\", [\"s:2\"]], {\"command\": \"view.zoomIn\"}, {\"id\": \"x\", \"values\": []}]", steps, error));
+    CHECK(steps.size() == 4 && steps[1].values == std::vector<std::string>{"s:2"} && steps[2].command == "view.zoomIn" && steps[3].command == "x");
+    CHECK(img::parseScript("{\"steps\": [\"a\"]}", steps, error) && steps.size() == 1);
+    CHECK(img::parseScript("{\"action\": {\"steps\": [\"a\", \"b\"]}}", steps, error) && steps.size() == 2);
+    CHECK(!img::parseScript("{\"nom\": 1}", steps, error));
+    CHECK(!img::parseScript("[1]", steps, error));
+    CHECK(img::parseScript("", steps, error) && steps.empty());
+    CHECK(img::isExtendScript("/a/b/Script.JSX") && img::isExtendScript("x.psjs") && !img::isExtendScript("x.json") && !img::isExtendScript("js"));
+}
+
+// Fichier › Générer › Fichiers d'image (PhotoCraft) : la grammaire des noms de calques
+static void testImageAssetNames()
+{
+    using img::web::parseAssetName;
+    for (const auto& [name, w, h, file] : std::vector<std::tuple<std::string, double, double, std::string>>{
+             {"2 x 2 2 icon.png", 2, 2, "2 icon.png"}, {"1in x 1in in.png", 72, 72, "in.png"}, {"2px x 1px x.png", 2, 1, "x.png"},
+             {"2in  x  1in   label name.png", 144, 72, "label name.png"}}) {
+        const auto a = parseAssetName(name, 72);
+        CHECK(a.size() == 1 && a[0].width == w && a[0].height == h && a[0].file == file);
+    }
+    const auto a = parseAssetName("200% foo@2x.png, 48x48 icons/bar.png8 + photo.jpg8", 72);
+    CHECK(a.size() == 3);
+    CHECK(a[0].file == "foo@2x.png" && a[0].format == "png32" && a[0].scale == 2.0);
+    CHECK(a[1].file == "icons/bar.png" && a[1].format == "png8" && a[1].width == 48.0 && a[1].height == 48.0);
+    CHECK(a[2].file == "photo.jpg" && a[2].quality == 80);
+    const auto b = parseAssetName("?x100 thumb.jpg50%", 72);
+    CHECK(b.size() == 1 && !b[0].width && b[0].height == 100.0 && b[0].quality == 50);
+    const auto c = parseAssetName("1in x 2cm label.gif", 300);
+    CHECK(c.size() == 1 && c[0].width == 300.0 && std::abs(*c[0].height - 236.22) < 0.01);
+    CHECK(parseAssetName("Layer 1", 72).empty() && parseAssetName("notes.txt", 72).empty() && parseAssetName("x.jpgq", 72).empty());
+    const auto d = img::web::parseAssetDefaults("default 50% low/ + 200% @2x", 72);
+    CHECK(d && d->size() == 2);
+    CHECK((*d)[0] == (img::web::AssetDefault{0.5, {}, {}, "low/", ""}) && (*d)[1] == (img::web::AssetDefault{2.0, {}, {}, "", "@2x"}));
+    CHECK(!img::web::parseAssetDefaults("defaults are nice", 72));
+    // Réglages d'écriture
+    CHECK(img::web::assetSettings(a[2]).format == img::web::Format::Jpeg && img::web::assetSettings(a[2]).quality == 80);
+    CHECK(img::web::assetSettings(a[1]).format == img::web::Format::Png8 && img::web::assetSettings(a[1]).dither == img::DitherKind::None);
+    CHECK(img::web::assetSettings(a[0]).format == img::web::Format::Png24 && img::web::assetSettings(a[0]).transparency);
+    // Chemins
+    std::vector<std::string> parts;
+    CHECK(img::web::assetPathSafe("icons/bar.png", &parts) && parts.size() == 2);
+    for (const char* bad : {"../x.png", "a//b.png", "c:/x.png", "a/./b.png", "dossier./x.png", "CON.png", "lpt1", "a\\..\\b.png", "/x.png"})
+        CHECK(!img::web::assetPathSafe(bad));
+}
+
+static void testExrParts()
+{
+    using exrfix::Part;
+    std::string error;
+    std::vector<img::ExrEntry> entries;
+    // Deux parties : Z (une couche) et beauty (RVBA)
+    const auto multi = exrfix::file({Part{"Z", "", 4, 4, {{"Z", 5.f}}}, Part{"beauty", "", 6, 3, {{"R", .8f}, {"G", .4f}, {"B", .2f}, {"A", 1.f}}}});
+    CHECK(img::exrEntries(multi, entries, error));
+    CHECK(entries.size() == 2 && entries[0].name == "Z" && entries[0].channels == 0 && entries[1].name == "beauty" && entries[1].channels == 4);
+    CHECK(entries[1].width == 6 && entries[1].height == 3);
+    std::vector<img::NamedFlat> layers;
+    std::vector<std::string> warnings;
+    img::ExrSelection sel;
+    sel.parts = {"beauty"};
+    CHECK(img::importExrParts(multi, sel, layers, warnings, error));
+    CHECK(layers.size() == 1 && layers[0].name == "beauty" && layers[0].image.width == 6 && layers[0].image.format.sample == SampleType::F32);
+    const float* px = reinterpret_cast<const float*>(layers[0].image.at(0));
+    CHECK(near(px[0], .8f, 1e-6f) && near(px[2], .2f, 1e-6f) && near(px[3], 1.f, 1e-6f));
+    // Une partie sans couche de couleur, un nom inconnu, rien de choisi : refusés
+    sel.parts = {"Z"};
+    CHECK(!img::importExrParts(multi, sel, layers, warnings, error) && !error.empty());
+    sel.parts = {"nope"};
+    CHECK(!img::importExrParts(multi, sel, layers, warnings, error));
+    sel.parts.clear();
+    CHECK(!img::importExrParts(multi, sel, layers, warnings, error));
+    // Le document : un calque par partie, la plus grande taille, en RVB 32 bits
+    sel.parts = {"beauty"};
+    CHECK(img::importExrParts(multi, sel, layers, warnings, error));
+    const img::Document doc = img::documentFromLayers(layers);
+    CHECK(doc.layerCount() == 1 && doc.width() == 6 && doc.height() == 3 && doc.color.format.sample == SampleType::F32 && doc.layer(0).name == "beauty");
+
+    // Une partie à groupes de couches : diffuse et specular (avec alpha), crypto00 (Cryptomatte) écarté
+    const auto grouped = exrfix::file({Part{"", "", 4, 4, {{"diffuse.R", .3f}, {"diffuse.G", .3f}, {"diffuse.B", .3f}, {"diffuse.A", .5f}, {"specular.R", .6f}, {"specular.G", .5f}, {"specular.B", .4f}, {"crypto00.R", 1.f}, {"crypto00.G", 1.f}, {"crypto00.B", 1.f}, {"R", .9f}, {"G", .9f}, {"B", .9f}, {"A", 1.f}}}});
+    CHECK(img::exrEntries(grouped, entries, error));
+    CHECK(entries.size() == 3 && entries[0].name == "part 0" && entries[1].kind == img::ExrEntry::Kind::Group && entries[1].name == "diffuse" && entries[1].channels == 4 && entries[2].name == "specular" && entries[2].channels == 3);
+    sel = {};
+    sel.groups = {"specular", "diffuse"};
+    CHECK(img::importExrParts(grouped, sel, layers, warnings, error));
+    CHECK(layers.size() == 2 && layers[0].name == "specular" && layers[1].name == "diffuse");
+    px = reinterpret_cast<const float*>(layers[0].image.at(5));
+    CHECK(near(px[0], .6f, 1e-6f) && near(px[1], .5f, 1e-6f) && near(px[2], .4f, 1e-6f) && near(px[3], 1.f, 1e-6f)); // R V B dans l'ordre, opaque
+    px = reinterpret_cast<const float*>(layers[1].image.at(0));
+    CHECK(near(px[3], .5f, 1e-6f));
+    // Precomp : refusé sans la passe lumineuse complète, en nommant ce qui manque
+    sel = {};
+    sel.precomp = true;
+    CHECK(!img::importExrParts(grouped, sel, layers, warnings, error) && error.find("directdiffuse") != std::string::npos);
+    std::vector<std::pair<std::string, float>> aov;
+    const float a[] = {.1f, .2f, .05f, .05f, .1f};
+    int k = 0;
+    for (const char* n : {"Direct_Diffuse", "indirectDiffuse", "direct_specular", "indirect_specular", "emission"}) {
+        for (const char* c : {".R", ".G", ".B"}) aov.push_back({std::string(n) + c, a[k]});
+        aov.push_back({std::string(n) + ".A", k == 0 ? .5f : .25f});
+        ++k;
+    }
+    const auto full = exrfix::file({Part{"", "", 2, 2, aov}});
+    warnings.clear();
+    CHECK(img::importExrParts(full, sel, layers, warnings, error));
+    CHECK(layers.size() == 1 && layers[0].name == "beauty (precomp)" && !warnings.empty());
+    px = reinterpret_cast<const float*>(layers[0].image.at(0));
+    CHECK(near(px[3], .5f, 1e-6f) && near(px[0], .5f / .5f, 1e-5f)); // somme .5, alpha la plus grande couverture
+
+    // Vues stéréo : le filtre écarte l'autre vue
+    const auto stereo = exrfix::file({Part{"gauche", "left", 2, 2, {{"R", 1.f}, {"G", 0.f}, {"B", 0.f}}}, Part{"droite", "right", 2, 2, {{"R", 0.f}, {"G", 1.f}, {"B", 0.f}}}});
+    CHECK(img::exrEntries(stereo, entries, error) && entries.size() == 2 && entries[0].view == "left");
+    sel = {};
+    sel.parts = {"droite"};
+    sel.view = "left";
+    CHECK(!img::importExrParts(stereo, sel, layers, warnings, error));
+    sel.view = "Right";
+    CHECK(img::importExrParts(stereo, sel, layers, warnings, error) && layers.size() == 1);
+    // Ouvrir garde une seule partie, avec un avertissement
+    img::FlatImage one;
+    CHECK(img::decodeExr(stereo, one, error) && one.warnings.size() == 1);
+}
+
+static void testSaveForWeb()
+{
+    using namespace img::web;
+    CHECK(presetNames().size() == 12 && presetNames().front() == "GIF 128 Dithered");
+    CHECK(preset("JPEG High")->format == Format::Jpeg && preset("JPEG High")->quality == 60);
+    CHECK(preset("GIF Restrictive")->table == Table::Restrictive && preset("GIF Restrictive")->colors == 256);
+    CHECK(preset("PNG-8 128 Dithered")->format == Format::Png8 && preset("PNG-8 128 Dithered")->colors == 128);
+    CHECK(!preset("rien"));
+    // Rouge, vert, un pixel transparent et un pixel à demi transparent sur un cache blanc
+    std::vector<RgbaF> px{{1, 0, 0, 1}, {0, 1, 0, 1}, {0, 0, 1, 0.2f}, {0, 0, 0, 0.6f}};
+    Settings s;
+    s.format = Format::Gif;
+    s.table = Table::Exact;
+    s.dither = DitherKind::None;
+    Indexed r = reduce(px, 2, s);
+    CHECK(r.transparent == static_cast<int>(r.palette.size()) - 1 && r.indices[2] == r.transparent);
+    CHECK(r.palette[r.indices[0]] == (Rgb8{255, 0, 0}) && r.palette[r.indices[1]] == (Rgb8{0, 255, 0}));
+    CHECK(r.palette[r.indices[3]] == (Rgb8{102, 102, 102})); // 60 % de noir sur le blanc
+    // Sans transparence : tout sur le cache, pas d'entrée transparente
+    s.transparency = false;
+    r = reduce(px, 2, s);
+    CHECK(r.transparent == -1 && r.palette[r.indices[2]] == (Rgb8{204, 204, 255}));
+    // Couleur retouchée : l'index reste, la couleur change
+    r = reduce(px, 2, s, r.table, {{r.indices[0], Rgb8{1, 2, 3}}});
+    CHECK(r.palette[r.indices[0]] == (Rgb8{1, 2, 3}));
+    // Noir et blanc, et accrochage Web (240 → 255 à 10 %)
+    s.table = Table::BlackWhite;
+    CHECK(reduce(px, 2, s).palette.size() == 2);
+    s.table = Table::Exact;
+    s.webSnap = 10;
+    r = reduce({{240 / 255.f, 0, 0, 1}}, 1, s);
+    CHECK(r.palette[0] == (Rgb8{255, 0, 0}));
+    // WBMP : 1 bit par pixel, lignes complétées à l'octet
+    const std::vector<uint8_t> wbmp = encodeWbmp(10, 1, std::vector<bool>(10, true));
+    CHECK((wbmp == std::vector<uint8_t>{0, 0, 10, 1, 0xff, 0xc0}));
+    CHECK(toWbmp({{1, 1, 1, 1}, {0, 0, 0, 1}}, 2, Settings{}) == (std::vector<bool>{true, false}));
+    // PNG indexé : 1 bit pour deux couleurs, tRNS de l'entrée transparente ; entrelacé : drapeau d'IHDR
+    const std::vector<uint8_t> png = encodeIndexedPng(3, 3, std::vector<uint8_t>(9, 1), {{0, 0, 0}, {255, 255, 255}}, 0, true);
+    CHECK(png[24] == 1 && png[25] == 3 && png[28] == 1);
+    CHECK(std::search(png.begin(), png.end(), std::begin("tRNS"), std::end("tRNS") - 1) != png.end());
+    const std::vector<uint8_t> rgb = encodePng(9, 9, 4, std::vector<uint8_t>(9 * 9 * 4, 128), true, {{}, 72, "<x/>"});
+    CHECK(rgb[24] == 8 && rgb[25] == 6 && rgb[28] == 1);
+    CHECK(std::search(rgb.begin(), rgb.end(), std::begin("pHYs"), std::end("pHYs") - 1) != rgb.end());
+    CHECK(std::search(rgb.begin(), rgb.end(), std::begin("iTXt"), std::end("iTXt") - 1) != rgb.end());
+    // GIF entrelacé : drapeau du descripteur d'image
+    const std::vector<uint8_t> gif = encodeGif(2, 9, std::vector<uint8_t>(18, 0), {{0, 0, 0, 255}, {255, 255, 255, 255}}, -1, true);
+    const auto at = std::find(gif.begin() + 13 + 12, gif.end(), uint8_t(0x2c));
+    CHECK(at != gif.end() && *(at + 9) == 0x40);
+    // Page HTML : deux tranches côte à côte, l'espacement fixe les largeurs
+    const std::string html = htmlTable("doc", 30, 10, {{{0, 0, 10, 10}, "", "a"}, {{10, 0, 20, 10}, " bgcolor=\"#FF0000\"", "b"}}, "images/spacer.gif");
+    CHECK(html.find("<td>a</td>") != std::string::npos && html.find("<td bgcolor=\"#FF0000\">b</td>") != std::string::npos);
+    CHECK(html.find("width=\"20\" height=\"1\"") != std::string::npos && html.find("<!-- Save for Web Slices (doc) -->") != std::string::npos);
+    CHECK(safeSliceUrl("https://exemple.fr") && safeSliceUrl("page.html") && safeSliceUrl("mailto:a@b") && !safeSliceUrl("javascript:alert(1)"));
+    CHECK(sliceFileName("mon image!") == "mon_image_" && sliceFileName("") == "slice" && sliceFileName("con") == "con_");
 }
 
 // Taille de l'image, filtres mesurés de Photoshop : moitié en Bicubique d'un calque entouré de vide (valeurs de PhotoCraft,
@@ -9102,7 +13032,6 @@ static std::array<float, 5> exactAt(const Plane& l, const DocumentColor& c, int 
     return px;
 }
 
-static bool near(float a, float b, float tol = 2e-5f) { return std::abs(a - b) <= tol; }
 
 // Image › Recouvrement : cyan à gauche, magenta à droite ; au bord, chaque encre passe sous l'autre de width pixels,
 // le papier et l'alpha ne bougent pas (le test de PhotoCraft)
@@ -12002,6 +15931,265 @@ static void testPsdSmartFilters()
     unknown.with("Nm  ", psd::Value::str("Filtre d'ailleurs...")).with("filterID", psd::Value::integer(123456)).with("enab", psd::Value::boolean(true));
     const SmartFilter kept = psd::filterFromItem(unknown);
     CHECK(kept.name == "Filtre d'ailleurs" && !kept.values.empty() && psd::filterToItem(kept).has_value());
+}
+
+// Réglages d'Image › Réglages en filtres dynamiques dans un PSD (tests de PhotoCraft : smart_map/tests.rs,
+// hue_sat_filter_map.rs)
+static void testPsdAdjustmentSmartFilters()
+{
+    using namespace img;
+    using psd::Descriptor;
+    using psd::Value;
+    // Base64 : le texte de QByteArray::toBase64, et retour
+    CHECK(base64Encode({}).empty() && base64Encode({'M'}) == "TQ==" && base64Encode({'M', 'a'}) == "TWE=" && base64Encode({'M', 'a', 'n'}) == "TWFu");
+    CHECK(base64Encode({0xfb, 0xff}) == "+/8=" && base64Decode("+/8=") == (std::vector<uint8_t>{0xfb, 0xff}) && base64Decode("TWFu") == (std::vector<uint8_t>{'M', 'a', 'n'}));
+    CHECK(!base64Decode("TW=u") && !base64Decode("T") && !base64Decode("TW Fu"));
+
+    const auto smart = [](const char* command, const Adjustment& a) {
+        SmartFilter f;
+        f.command = command;
+        f.values = {"b:1", "x:adj=" + base64Encode(encodeAdjustment(a))};
+        return f;
+    };
+    const auto adjOf = [](const SmartFilter& f) -> std::optional<Adjustment> {
+        for (const std::string& v : f.values)
+            if (v.starts_with("x:adj="))
+                if (const auto b = base64Decode(std::string_view(v).substr(6))) return decodeAdjustment(b->data(), b->size());
+        return std::nullopt;
+    };
+    // Écrit, en octets, relu
+    const auto viaPsd = [](const SmartFilter& f) -> std::optional<SmartFilter> {
+        const auto item = psd::filterToItem(f);
+        if (!item) return std::nullopt;
+        psd::Writer w;
+        psd::writeDescriptor(w, *item);
+        psd::Reader r(w.out);
+        return psd::filterFromItem(psd::readDescriptor(r));
+    };
+    const auto bytes = [](const Descriptor& d) {
+        psd::Writer w;
+        psd::writeDescriptor(w, d);
+        return w.out;
+    };
+
+    // Les réglages gardés font l'aller et retour (modelled_filters_round_trip)
+    Adjustment levels{.kind = Adjustment::Kind::Levels};
+    levels.levelsMaster = {20 / 255.f, 220 / 255.f, 1.4f, 0, 1};
+    levels.levelsChannels[0] = {0, 1, 0.8f, 0, 1};
+    levels.levelsChannels[2] = {0, 1, 1, 10 / 255.f, 240 / 255.f};
+    Adjustment curves{.kind = Adjustment::Kind::Curves};
+    curves.curveMaster = {{0, 0}, {64 / 255.f, 40 / 255.f}, {1, 1}};
+    curves.curveChannels[2] = {{0, 20 / 255.f}, {1, 235 / 255.f}};
+    Adjustment pencil{.kind = Adjustment::Kind::Curves};
+    pencil.curvePencil = true;
+    for (int k = 0; k < 256; ++k) pencil.curveMaster.emplace_back(k / 255.f, (255 - k) / 255.f);
+    Adjustment hue{.kind = Adjustment::Kind::HueSaturation};
+    hue.hue = 10;
+    hue.saturation = -20;
+    hue.lightness = 5;
+    hue.ranges[0].hue = 5;
+    hue.ranges[0].lightness = -3;
+    hue.ranges[4] = {0, -50, 0, {190, 220, 250, 280}};
+    Adjustment colorize{.kind = Adjustment::Kind::HueSaturation};
+    colorize.colorize = true;
+    colorize.hue = 200;
+    colorize.saturation = 40;
+    colorize.lightness = -10;
+    const std::pair<const char*, Adjustment> kept[] = {{"image.adjustments.levels", levels}, {"image.adjustments.curves", curves}, {"image.adjustments.curves", pencil},
+                                                       {"image.adjustments.hueSaturation", hue}, {"image.adjustments.hueSaturation", colorize}};
+    for (const auto& [command, a] : kept) {
+        SmartFilter f = smart(command, a);
+        f.blend = BlendMode::Overlay;
+        f.opacity = 191;
+        f.visible = false;
+        const auto back = viaPsd(f);
+        CHECK(back && back->command == command && back->blend == BlendMode::Overlay && back->opacity == 191 && !back->visible);
+        if (!back) continue;
+        // « - » : la boîte garde ses champs, le réglage entier refait le filtre
+        CHECK(back->values.size() == 2 && back->values[0] == "-");
+        const auto b = adjOf(*back);
+        CHECK(b && encodeAdjustment(*b) == encodeAdjustment(a));
+        CHECK(viaPsd(*back) && viaPsd(*back)->values == back->values);
+    }
+    // Ce que Photoshop écrit : composite toujours, couches réglées seulement ; Otpt seulement s'il change
+    const auto levelsItem = psd::filterToItem(smart("image.adjustments.levels", levels));
+    CHECK(levelsItem && levelsItem->number("filterID") == 0x4c766c73 && levelsItem->flag("hasoptions", false) && levelsItem->text("Nm  ") == "Levels...");
+    if (levelsItem) {
+        const auto* adjs = levelsItem->obj("Fltr")->list("Adjs");
+        CHECK(adjs && adjs->size() == 3 && !(*adjs)[0].desc()->get("Otpt") && (*adjs)[2].desc()->get("Otpt"));
+        CHECK((*adjs)[0].desc()->list("Inpt")->at(0).number == 20 && (*adjs)[0].desc()->list("Inpt")->at(1).number == 220);
+    }
+    // Les limites de la commande Niveaux de PhotoCraft : noir d'entrée 0..253, blanc au moins deux niveaux au-dessus
+    if (levelsItem) {
+        Descriptor odd = *levelsItem;
+        Descriptor fltr = *odd.obj("Fltr");
+        Descriptor e = *fltr.list("Adjs")->at(0).desc();
+        e.set("Inpt", Value::listOf({Value::integer(254), Value::integer(100)}));
+        e.set("Gmm ", Value::dbl(20));
+        fltr.set("Adjs", Value::listOf({Value::obj(e)}));
+        odd.set("Fltr", Value::obj(fltr));
+        const auto a = adjOf(psd::filterFromItem(odd));
+        CHECK(a && a->levelsMaster.inBlack == 253 / 255.f && a->levelsMaster.inWhite == 1 && a->levelsMaster.gamma == 9.99f);
+    }
+    // Courbes : points entiers ; tronqués, rangés, le dernier donné à une même entrée gardé ; diagonale « vide »
+    const auto curvesWith = [&](std::vector<std::pair<double, double>> pts) {
+        Descriptor item = *psd::filterToItem(smart("image.adjustments.curves", curves));
+        Descriptor fltr = *item.obj("Fltr");
+        Descriptor e = *fltr.list("Adjs")->at(0).desc();
+        std::vector<Value> list;
+        for (const auto& [x, y] : pts) list.push_back(Value::obj(Descriptor("Pnt ").with("Hrzn", Value::dbl(x)).with("Vrtc", Value::dbl(y))));
+        e.set("Crv ", Value::listOf(std::move(list)));
+        fltr.set("Adjs", Value::listOf({Value::obj(e)}));
+        item.set("Fltr", Value::obj(fltr));
+        return psd::filterFromItem(item);
+    };
+    const auto c1 = adjOf(curvesWith({{255, 255}, {127.5, 160.4}, {0, 0}, {127.9, 100}}));
+    CHECK(c1 && c1->curveMaster == (CurvePoints{{0, 0}, {127 / 255.f, 100 / 255.f}, {1, 1}}));
+    const auto c2 = adjOf(curvesWith({{0, 0}, {255, 255}}));
+    CHECK(c2 && c2->curveMaster.empty());
+    std::vector<std::pair<double, double>> many;
+    for (int i = 0; i < 17; ++i) many.emplace_back(i * 15, i * 15);
+    CHECK(curvesWith(many).command == "psd.unsupportedFilter" && curvesWith({{0, 0}, {256, 255}}).command == "psd.unsupportedFilter");
+    CHECK(curvesWith({{10, 10}}).command == "psd.unsupportedFilter" && curvesWith({{10, 10}, {10, 20}}).command == "psd.unsupportedFilter");
+
+    // Négatif : pas de Fltr, hasoptions faux, son identifiant (invert_smart_filter_reads_and_writes_like_photoshop)
+    Descriptor invert("filterFX");
+    invert.with("Nm  ", Value::str("Invert"))
+        .with("blendOptions", Value::obj(Descriptor("blendOptions").with("Opct", Value::unit("#Prc", 100)).with("Md  ", Value::enumeration("BlnM", "normal"))))
+        .with("enab", Value::boolean(true))
+        .with("hasoptions", Value::boolean(false))
+        .with("FrgC", Value::obj(psd::colorToDesc({1, 1, 1})))
+        .with("BckC", Value::obj(psd::colorToDesc({0, 0, 0})))
+        .with("filterID", Value::integer(0x496e7672));
+    const SmartFilter inv = psd::filterFromItem(invert);
+    CHECK(inv.command == "image.adjustments.invert" && inv.values.empty());
+    SmartFilter inv2 = inv;
+    inv2.values = {"x:fg=#ff000000", "x:bg=#ffffffff"};
+    const auto invBack = psd::filterToItem(inv2);
+    CHECK(invBack && !invBack->get("Fltr") && !invBack->flag("hasoptions", true) && invBack->number("filterID") == 0x496e7672 && invBack->text("Nm  ") == "Invert");
+
+    // Tons foncés/Tons clairs : seulement à ses valeurs par défaut, sans Fltr (filterID 781)
+    SmartFilter shadows;
+    shadows.command = "image.adjustments.shadowsHighlights";
+    shadows.values = {"b:1", "s:35", "r:35", "s:50", "r:50", "s:30", "r:30", "s:0", "r:0", "s:50", "r:50", "s:30", "r:30", "s:20", "r:20", "s:0", "r:0", "s:0.01", "r:10", "s:0.01", "r:10", "b:0"};
+    const auto sh = viaPsd(shadows);
+    CHECK(sh && sh->command == shadows.command && sh->values == (std::vector<std::string>{"-"}) && psd::filterToItem(*sh));
+    CHECK(psd::filterToItem(shadows) && !psd::filterToItem(shadows)->get("Fltr") && psd::filterToItem(shadows)->number("filterID") == 781);
+    shadows.values[1] = "s:50"; // unwritable_filters_are_reported_not_fatal
+    CHECK(!psd::filterToItem(shadows));
+    Descriptor adapt = *psd::filterToItem(*sh);
+    adapt.set("Fltr", Value::obj(Descriptor("adaptCorrect").with("sAmt", Value::integer(50))));
+    CHECK(psd::filterFromItem(adapt).command == "psd.unsupportedFilter");
+    // Un réglage sans équivalent dans un PSD ne s'écrit pas
+    CHECK(!psd::filterToItem(smart("image.adjustments.vibrance", Adjustment{.kind = Adjustment::Kind::Vibrance})));
+    CHECK(!psd::filterToItem(smart("image.adjustments.levels", curves)));
+
+    // Teinte/Saturation comme Photoshop l'enregistre (photoshop_items_map_to_the_command)
+    const auto hst2 = [](std::optional<std::pair<int, std::array<int, 4>>> range, int h, int s, int l) {
+        Descriptor d("Hst2");
+        if (range) {
+            d.with("LclR", Value::integer(range->first));
+            const char* keys[] = {"BgnR", "BgnS", "EndS", "EndR"};
+            for (size_t k = 0; k < 4; ++k) d.with(keys[k], Value::integer(range->second[k]));
+        }
+        return Value::obj(d.with("H   ", Value::integer(h)).with("Strt", Value::integer(s)).with("Lght", Value::integer(l)));
+    };
+    const auto hstr = [](bool on, std::vector<Value> adjs) {
+        Descriptor f("HStr");
+        f.name = "Farbton/Sättigung";
+        return f.with("presetKind", Value::enumeration("presetKindType", "presetKindCustom")).with("Clrz", Value::boolean(on)).with("Adjs", Value::listOf(std::move(adjs)));
+    };
+    const auto hueItem = [](Descriptor f) {
+        Descriptor d("filterFX");
+        return d.with("Nm  ", Value::str("Farbton/Sättigung..."))
+            .with("blendOptions", Value::obj(Descriptor("blendOptions").with("Opct", Value::unit("#Prc", 100)).with("Md  ", psd::blendValue(BlendMode::Normal, true))))
+            .with("enab", Value::boolean(true))
+            .with("hasoptions", Value::boolean(true))
+            .with("FrgC", Value::obj(psd::colorToDesc({167 / 255.f, 157 / 255.f, 147 / 255.f})))
+            .with("BckC", Value::obj(psd::colorToDesc({1, 1, 1})))
+            .with("Fltr", Value::obj(std::move(f)))
+            .with("filterID", Value::integer(0x48537472));
+    };
+    const Descriptor observed = hueItem(hstr(false, {hst2(std::nullopt, 12, -20, 5), hst2(std::pair{2, std::array{15, 45, 75, 105}}, -16, 10, -5)}));
+    const SmartFilter hs = psd::filterFromItem(observed);
+    const auto hsa = adjOf(hs);
+    CHECK(hs.command == "image.adjustments.hueSaturation" && hsa && !hsa->colorize && hsa->hue == 12 && hsa->saturation == -20 && hsa->lightness == 5);
+    CHECK(hsa && hsa->ranges[1].hue == -16 && hsa->ranges[1].saturation == 10 && hsa->ranges[1].lightness == -5 && hsa->ranges[1].bounds == (std::array<float, 4>{15, 45, 75, 105}));
+    CHECK(hsa && hsa->ranges[0].isNeutral() && hsa->ranges[0].bounds == HueRange::neutral(0).bounds);
+    // Écrit avec les clés de Photoshop, dans son ordre (export_writes_photoshops_layout_and_round_trips)
+    const Descriptor reds = hueItem(hstr(false, {hst2(std::nullopt, 0, 0, 0), hst2(std::pair{1, std::array{315, 345, 15, 45}}, 30, 0, 0)}));
+    for (const Descriptor& src : {observed, hueItem(hstr(true, {hst2(std::nullopt, 200, 40, -10)})), reds}) {
+        const SmartFilter f = psd::filterFromItem(src);
+        const auto out = psd::filterToItem(f);
+        CHECK(out.has_value());
+        if (!out) continue;
+        std::vector<std::string> keys, want;
+        for (const auto& [k, v] : out->items) keys.push_back(k);
+        for (const auto& [k, v] : src.items) want.push_back(k);
+        CHECK(keys == want);
+        Descriptor a = *out->obj("Fltr"), b = *src.obj("Fltr");
+        a.name = b.name;
+        CHECK(bytes(a) == bytes(b));
+        CHECK(psd::filterFromItem(*out).values == f.values);
+    }
+    // Les valeurs écrites comme la boîte les tient (command_params_are_written_like_the_dialog)
+    Adjustment wild{.kind = Adjustment::Kind::HueSaturation};
+    wild.hue = -400;
+    wild.lightness = 101;
+    wild.saturation = 12.4f;
+    const auto w1 = adjOf(*viaPsd(smart("image.adjustments.hueSaturation", wild)));
+    CHECK(w1 && w1->hue == -180 && w1->lightness == 100 && w1->saturation == 12);
+    Adjustment wild2{.kind = Adjustment::Kind::HueSaturation};
+    wild2.colorize = true;
+    wild2.hue = -30;
+    wild2.saturation = 25;
+    const auto w2 = adjOf(*viaPsd(smart("image.adjustments.hueSaturation", wild2)));
+    CHECK(w2 && w2->colorize && w2->hue == 0 && w2->saturation == 25);
+    // Une plage hors de la place par défaut, écrite dans un tour (les rouges : 315, 345, 15, 45)
+    const auto hueOut = psd::filterToItem(smart("image.adjustments.hueSaturation", hue));
+    CHECK(hueOut && hueOut->obj("Fltr")->list("Adjs")->size() == 3 && hueOut->obj("Fltr")->list("Adjs")->at(1).desc()->number("BgnR") == 315);
+    // Illisible : gardé tel quel et réécrit à l'identique (unreadable_items_stay_opaque_and_are_written_back)
+    const std::array<int, 4> b4 = {0, 30, 60, 90};
+    const auto entry = [](std::vector<std::pair<const char*, Value>> items) {
+        Descriptor d("Hst2");
+        for (auto& [k, v] : items) d.with(k, v);
+        return Value::obj(d);
+    };
+    const Value zero = Value::integer(0);
+    std::vector<Value> eight;
+    for (int i = 0; i < 8; ++i) eight.push_back(hst2(std::pair{i % 6 + 1, b4}, 0, 0, 0));
+    const std::vector<Descriptor> opaque = {
+        hstr(false, {hst2(std::nullopt, 1, 2, 3)}).with("Lab ", Value::boolean(true)),
+        hstr(false, {hst2(std::nullopt, 1, 2, 3), hst2(std::nullopt, 1, 2, 3)}),
+        hstr(false, {hst2(std::nullopt, 0, 0, 0), hst2(std::pair{2, b4}, 1, 0, 0), hst2(std::pair{2, b4}, 2, 0, 0)}),
+        hstr(false, {hst2(std::pair{0, b4}, 1, 0, 0)}),
+        hstr(false, {hst2(std::pair{7, b4}, 1, 0, 0)}),
+        hstr(false, {hst2(std::nullopt, 181, 0, 0)}),
+        hstr(false, {hst2(std::nullopt, 0, -101, 0)}),
+        hstr(true, {hst2(std::nullopt, -1, 0, 0)}),
+        hstr(true, {hst2(std::nullopt, 10, -5, 0)}),
+        hstr(false, {hst2(std::pair{3, std::array{0, 1, 2, 9999}}, 1, 0, 0)}),
+        hstr(false, {Value::integer(4)}),
+        hstr(false, {entry({{"H   ", zero}, {"Strt", zero}, {"Lght", zero}, {"Clr ", zero}})}),
+        hstr(false, {entry({{"H   ", Value::dbl(1.5)}, {"Strt", zero}, {"Lght", zero}})}),
+        hstr(false, {entry({{"H   ", Value::boolean(true)}, {"Strt", zero}, {"Lght", zero}})}),
+        hstr(false, {entry({{"Strt", zero}, {"Lght", zero}})}),
+        hstr(false, {entry({{"LclR", Value::integer(1)}, {"H   ", zero}, {"Strt", zero}, {"Lght", zero}})}),
+        hstr(false, eight),
+        Descriptor("HStr").with("Clrz", Value::integer(1)).with("Adjs", Value::listOf({hst2(std::nullopt, 1, 2, 3)})),
+        Descriptor("HStr").with("Clrz", Value::boolean(false)),
+        Descriptor("HStr").with("Adjs", Value::integer(0)),
+    };
+    for (const Descriptor& f : opaque) {
+        const Descriptor src = hueItem(f);
+        const SmartFilter sf = psd::filterFromItem(src);
+        CHECK(sf.command == "psd.unsupportedFilter");
+        const auto out = psd::filterToItem(sf);
+        CHECK(out && bytes(*out) == bytes(src));
+    }
+    Descriptor bare = observed;
+    bare.erase("Fltr");
+    CHECK(psd::filterFromItem(bare).command == "psd.unsupportedFilter");
 }
 
 static void testBeautyRetouch()
@@ -15884,6 +20072,26 @@ int main()
     testScanCrop();
     testSeamCarve();
     testGif();
+    testSaveForWeb();
+    testExrParts();
+    testPlaceNotes();
+    testParseScript();
+    testImageAssetNames();
+    testHdrMerge();
+    testWideAngle();
+    testZip();
+    testWarpCylinder();
+    testGradientMaskLevels();
+    testSaveOptions();
+    testPathExtras();
+    testContentMoveTransform();
+    testHistorySnapshots();
+    testLutFiles();
+    testXcf();
+    testPdn();
+    testVanishingPoint();
+    testCameraRaw();
+    testRasterCodecs();
     testPrintLayout();
     testFileInfo();
     testPngText();
@@ -16022,12 +20230,14 @@ int main()
     testPsdDamaged();
     testPsdEngineAndDescriptors();
     testPsdSmartFilters();
+    testPsdAdjustmentSmartFilters();
     testBeautyRetouch();
     testPanorama();
     testDirectAndFocusStack();
     testAutoAlign();
     testAutoBlend();
     testPhotomerge();
+    testLiveGradient();
     if (failures) {
         std::printf("%d échec(s)\n", failures);
         return 1;

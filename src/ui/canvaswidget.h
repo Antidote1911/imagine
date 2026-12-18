@@ -7,6 +7,7 @@
 #pragma once
 
 #include "core/colormanage.h"
+#include "core/livegradient.h"
 #include "core/pyramid.h"
 #include "session.h"
 #include "toolstate.h"
@@ -202,9 +203,28 @@ public:
     // Mode Masque visible : le cadre de ce qu'il sélectionne, montré à côté (PhotoCraft 8d6ded454f), sans poignées actives
     std::optional<QRectF> quickMaskControlsRect() const;
     mutable std::optional<std::optional<img::Rect>> quickMaskBounds_; // calculé une fois par changement de pixels
-    bool beginTransform(TransformMode mode = TransformMode::Free, bool outline = false); // false : rien à transformer ; outline : le contour de la sélection seul
+    bool beginTransform(TransformMode mode = TransformMode::Free, bool outline = false, bool path = false); // false : rien à transformer ; outline : le contour de la sélection seul
+    // Transformation libre du tracé (PhotoCraft free_transform_path) : avec la Sélection de tracé ou la Sélection
+    // directe, le tracé de travail ou enregistré choisi et montré se transforme seul, à la place du calque.
+    // beginTransform(mode, false, true) le transforme quel que soit l'outil (menu du clic droit des plumes).
+    bool pathTransformTarget() const;
+    // Le tracé transformé tel que la boîte le montre (aperçu ; celui de la validation)
+    img::Path pathTransformPreview() const;
     bool isTransforming() const { return session_->isTransforming(); }
     // Traits de l'outil Retirer en attente : les appliquer, les abandonner, ou reprendre le dernier (Annuler)
+    // Déplacement basé sur le contenu › Transformer en cas de dépôt (canvascontentmove.cpp, PhotoCraft cam_transform) :
+    // après le dépôt, une boîte sur la pièce (déplacer, mettre à l'échelle, faire pivoter) ; Entrée, ✓ ou un
+    // double-clic dans la boîte calculent le déplacement transformé, Échap ou ⊘ abandonnent tout le déplacement. Le
+    // document ne change qu'à la validation ; un aperçu se calcule quand la boîte reste immobile.
+    bool contentMoveBoxUp() const { return camBox_.has_value(); }
+    bool beginContentMoveBox(QPoint offset); // false : rien à encadrer
+    void commitContentMoveBox();
+    void cancelContentMoveBox();
+    // Le décalage, l'échelle et la rotation que donne la boîte (ceux que la validation envoie) ; rien sans boîte
+    std::optional<std::pair<QPoint, ContentMoveTransform>> contentMovePlacement() const;
+    TransformState* contentMoveBox() { return camBox_ ? &camBox_->t : nullptr; } // pour les tests
+    bool contentMovePreviewShown() const { return camShown_; }
+    void contentMoveBoxEdited(); // la boîte a changé : l'aperçu attend qu'elle se repose
     int removeWaiting() const { return static_cast<int>(removeWaiting_.size()); }
     bool commitRemove();
     bool cancelRemove();
@@ -221,6 +241,7 @@ public:
     // Edition › Transformation › Fractionner… : arme le fractionnement (placé au clic suivant) ; Supprimer le
     // fractionnement retire celui du dernier point cliqué, sinon celui du milieu
     void warpSplit(img::WarpSplit how);
+    std::vector<size_t> warpSelectedAnchors() const { return warpSelection(); } // ancres choisies de la grille
     // Edition › Déformation de la marionnette (canvaspuppet.cpp) : false si le calque actif ne s'y prête pas ou
     // n'a aucun pixel assez opaque. Les épingles et les options sont dans ToolState::transform.puppet.
     bool beginPuppetWarp();
@@ -286,6 +307,26 @@ private:
     QRectF editFrom_;
     void paintEditBox(QPainter& p);
 public:
+    // Dégradé dynamique (canvasgradient.cpp, PhotoCraft gradient_ui) : en mode Dégradé, un tracé pose un calque de
+    // remplissage Dégradé ; le calque Dégradé choisi montre sa ligne (début, fin, arrêts de couleur, milieux), qui se
+    // retouche sur l'image, et un tracé ailleurs le redessine
+    bool liveGradientMode() const;   // l'outil Dégradé trace en mode Dégradé ici
+    bool liveGradientForced() const; // un calque Dégradé choisi : retouché quel que soit le mode (#12008)
+    bool gradientMaskControls() const; // un masque de fusion ciblé (hors calque Dégradé) : Mode et Opacité restent
+    int liveGradientLayer() const;   // le calque Dégradé dont la ligne est montrée, ou -1
+    // Le style, Inverser ou Simuler de la barre d'options modifient le calque Dégradé choisi, un état chacun
+    void liveGradientOptionsEdited(bool style, bool reverse, bool dither);
+    // Arrêt choisi sur la ligne (partagé avec le panneau Propriétés) : couleur ou milieu, son rang ; -1 : aucun
+    struct LiveGradientStop {
+        bool midpoint = false;
+        int index = -1;
+        bool operator==(const LiveGradientStop&) const = default;
+    };
+    LiveGradientStop liveGradientSelection() const;
+    void setLiveGradientSelection(LiveGradientStop stop);
+    // Points d'écran (widget, sans rotation de la vue) des parties de la ligne, pour les tests : début, fin (pour
+    // l'angulaire, à 50 points au-delà du cercle), arrêt de couleur i, milieu i
+    QPointF liveGradientPoint(int part, int index = -1) const; // part : 0 début, 1 fin, 2 arrêt, 3 milieu
     void refreshChecker(); // couleurs ou taille du damier changées
     QPointF fromDoc(QPointF docPos) const { return docPos * zoom_ + offset_; }
     // Boîte posée sur l'image par une fenêtre ouverte (Texte › Correspondance de police) : voile autour, cadre et huit
@@ -338,6 +379,7 @@ signals:
     void cropMoved(); // le cadre de recadrage bouge pendant un glisser
     void rulerChanged();
     void removeWaitingChanged(int strokes);
+    void contentMoveBoxChanged(bool up); // boîte de Transformer en cas de dépôt posée ou retirée
     void rulerMenuRequested(QPoint globalPos);
     void toolOptionsChanged(); // un réglage d'outil a changé sans passer par la barre d'options
     void toolColorsChanged();  // couleurs de premier plan et d'arrière-plan posées par un outil (Pinceau de réglage)
@@ -355,10 +397,14 @@ protected:
     void keyPressEvent(QKeyEvent*) override;
     void keyReleaseEvent(QKeyEvent*) override;
     void enterEvent(QEnterEvent*) override;
+    // Dégradé glissé depuis le panneau Dégradés et déposé sur l'image (canvasgradient.cpp) ; les autres dépôts vont à la fenêtre
+    void dragEnterEvent(QDragEnterEvent*) override;
+    void dragMoveEvent(QDragMoveEvent*) override;
+    void dropEvent(QDropEvent*) override;
     void leaveEvent(QEvent*) override;
 
 private:
-    enum class Drag { None, RedEye, Pan, Zoom, Paint, Pick, Marquee, Lasso, MoveLayer, MoveSelected, MoveOutline, Gradient, Crop, Perspective, PathEdit, Freeform, Transform, Ruler, Patch, Rotate, Sampler, Quick, Count, Note, SelectBrush, Shape, TextBox, TextSelect, ObjectSelect, Slice, Guide, AdjustObject, FrameMove, TextFrame, Puppet, PerspectiveWarp, BrushResize, ColorHud, PathMarquee, LayerMarquee, BackgroundMove, EditBox };
+    enum class Drag { None, RedEye, Pan, Zoom, Paint, Pick, Marquee, Lasso, MoveLayer, MoveSelected, MoveOutline, Gradient, Crop, Perspective, PathEdit, Freeform, Transform, Ruler, Patch, Rotate, Sampler, Quick, Count, Note, SelectBrush, Shape, TextBox, TextSelect, ObjectSelect, Slice, Guide, AdjustObject, FrameMove, TextFrame, Puppet, PerspectiveWarp, BrushResize, ColorHud, PathMarquee, LayerMarquee, BackgroundMove, EditBox, LiveGradient, ContentMoveBox };
     // Règles, repères, grille et magnétisme (canvasguides.cpp)
     enum SnapKind { SnapGuides = 1, SnapGrid = 2, SnapLayers = 4, SnapSlices = 8, SnapBounds = 16, SnapAll = 31 };
     int guideDrag_ = -1;      // repère glissé ; -1 : nouveau repère tiré d'une règle
@@ -560,6 +606,52 @@ private:
     bool selectBrushSubtract_ = false;
     bool pickBackground_ = false;  // Pipette : la couleur prélevée va à l'arrière-plan
     bool gradientStarted_ = false; // Dégradé : le pointeur s'est éloigné de l'appui
+    // Dégradé dynamique : le tracé en cours (gradientLive_), le calque qu'il redessine (gradientRedraw_) ou celui qu'il
+    // crée (gradientMade_, sans état d'historique jusqu'au relâchement), la première ligne retenue (Échap la garde pour
+    // un nouveau calque, #17522), le pointeur précédent (la barre d'espace déplace la ligne)
+    bool gradientLive_ = false, gradientNewLine_ = false;
+    int gradientRedraw_ = -1, gradientMade_ = -1;
+    std::shared_ptr<const img::FillContent> gradientBase_;
+    std::optional<std::pair<QPointF, QPointF>> gradientFirst_;
+    QPointF gradientPointer_;
+    enum class LivePart { None, Line, Start, End, Radius, Stop, Midpoint, Add, Sample };
+    struct LiveHit {
+        LivePart part = LivePart::None;
+        int index = -1;
+    };
+    struct LiveDrag {
+        LiveHit hit;
+        int layer = -1;
+        img::FillContent base;
+        img::Rect frame{};
+        QPointF origin;       // appui, en points d'écran
+        bool moved = false;   // le pointeur s'est éloigné de l'appui
+        bool torn = false;    // l'arrêt tiré est arraché de la ligne
+        std::optional<float> midpointTurn; // angulaire : la position du milieu déroulée d'un passage à l'autre
+        std::optional<img::FillContent> edited; // le dernier dégradé montré
+    };
+    LiveDrag liveDrag_;
+    LiveHit liveFocus_;   // la dernière partie appuyée : les touches agissent sur elle
+    struct LiveSelection {
+        uint64_t layer = 0;
+        size_t stops = 0;
+        LiveGradientStop stop;
+    };
+    LiveSelection liveSel_;
+    LiveHit liveHit(QPointF pos) const;
+    bool livePress(QPointF pos, Qt::KeyboardModifiers mods);
+    void liveMove(QPointF pos, Qt::KeyboardModifiers mods);
+    void liveRelease();
+    bool liveDoubleClick(QPointF pos);
+    bool liveKey(QKeyEvent* e);
+    void paintLiveGradient(QPainter& p);
+    void gradientDrawMove(QPointF pos, Qt::KeyboardModifiers mods);
+    void gradientDrawRelease();
+    void gradientDrawCancel(bool escape);
+    bool gradientDrawRight();
+    void liveGradientPreview(QPointF from, QPointF to);
+    void liveGradientCommit(int layer, const img::FillContent& f, const QString& label, bool always = false);
+    QCursor liveCursor(QPointF pos) const;
     std::optional<QPointF> selectBrushEnd_; // fin du trait précédent (Maj + clic : trait droit depuis elle)
     std::optional<std::pair<int, int>> countAt(QPointF pos) const; // repère de comptage sous le pointeur (groupe, rang)
     void paintCounts(QPainter& p);
@@ -645,7 +737,9 @@ private:
     void onSizeChanged();
 
     // Transformation : 0 à 7 poignées (même ordre que le recadrage), puis intérieur et extérieur de la boîte
-    enum TransformPart { TransformMove = 8, TransformRotate = 9, WarpBend = 99, WarpPoint = 100 }; // WarpPoint + indice du point de contrôle
+    // WarpPoint + indice du point de contrôle ; WarpCylinder + poignée du cylindre (img::CylinderHandle, 0 à 4) ;
+    // WarpMarquee : rectangle de choix des ancres (Maj + glisser hors des points)
+    enum TransformPart { TransformMove = 8, TransformRotate = 9, WarpCylinder = 90, WarpMarquee = 98, WarpBend = 99, WarpPoint = 100 };
     int transformPartAt(QPointF pos) const;
     void dragTransform(QPointF docPos, Qt::KeyboardModifiers mods);
     void paintTransform(QPainter& p);
@@ -659,6 +753,15 @@ private:
     QImage casPreview_; // aperçu de l'échelle basée sur le contenu
     QString casPreviewKey_;
     std::pair<double, double> warpGrab_{0.5, 0.5}; // point de la grille saisi (coordonnées normalisées)
+    // Ancres choisies de la grille (Maj + clic, rectangle avec Maj) : elles bougent ensemble (PhotoCraft) ; valables
+    // pour les bornes de carreaux où elles ont été choisies
+    std::vector<size_t> warpSelected_;
+    std::pair<std::vector<double>, std::vector<double>> warpSelectedKnots_;
+    std::optional<QRectF> warpMarquee_; // rectangle en cours (écran)
+    bool warpToggle_ = false;           // Maj + clic sur une ancre : elle entre ou sort du choix au relâchement
+    std::vector<size_t> warpSelection() const;
+    void setWarpSelection(std::vector<size_t> anchors);
+    void releaseWarp();
     // Déformation de la marionnette : maillage (et sa densité, son extension), résolution préparée pour les
     // épingles posées, sommets déformés, ordre de dessin, aperçu ; glissement en cours
     img::PuppetMesh puppetMesh_;
@@ -781,6 +884,9 @@ private:
     QTimer airTimer_; // aérographe : des tampons tombent tant que le bouton est enfoncé
     qint64 moveNs_ = 0; // dernier déplacement du pointeur pendant le trait (strokeClock_)
     bool pen_ = false;  // l'événement en cours vient d'un stylet
+    // Alerte « symétrie non prise en charge » du Pinceau mélangeur : une fois par session, après le premier trait
+    bool symmetryWarned_ = false, symmetryAlertPending_ = false;
+    void showSymmetryAlert();
     img::SmoothingSettings strokeSmoothing() const;
     bool strokeTimed() const;
     // Maj avec un outil de peinture (règles de PhotoCraft) : Maj + clic trace une ligne droite, sans lissage, depuis la
@@ -829,6 +935,28 @@ private:
     // Outil Retirer, « Supprimer après chaque trait » décoché : les traits attendent Entrée, pour le calque où ils ont
     // été peints
     std::vector<img::RemoveArea> removeWaiting_;
+    // Boîte de Transformer en cas de dépôt : la pièce déposée (zone de la sélection décalée de offset) et sa
+    // transformation ; l'aperçu se calcule dans un fil à part (camWorker_), une fois la boîte reposée (camSettle_)
+    struct CamBox {
+        QPoint offset;
+        TransformState t;
+    };
+    std::optional<CamBox> camBox_;
+    TransformState camStart_;
+    int camPart_ = 8;
+    struct CamWorker;
+    std::shared_ptr<CamWorker> camWorker_;
+    QTimer camSettle_;
+    uint64_t camSerial_ = 0;
+    bool camPending_ = false, camShown_ = false;
+    int contentMovePartAt(QPointF pos) const;
+    void contentMovePress(QPointF pos, Qt::KeyboardModifiers mods);
+    void contentMoveDrag(QPointF mouse, Qt::KeyboardModifiers mods);
+    void startContentMovePreview();
+    void contentMovePreviewDone(uint64_t serial, std::shared_ptr<img::Plane> result, img::Rect changed);
+    void hideContentMovePreview();
+    void paintContentMoveBox(QPainter& p);
+    QCursor contentMoveCursor(QPointF pos) const;
     uint64_t removeLayer_ = 0;
     const img::Plane* removePlane_ = nullptr; // la cible peinte : calque ou masque
     bool removeLive();
@@ -836,6 +964,7 @@ private:
     void paintRemove(QPainter& p);
     void removeChanged();
     QPoint patchOffset_; // outil Pièce : décalage de la sélection glissée, en pixels du document
+    bool patchPreviewPending_ = false; // un aperçu de la Pièce attend son tour (les mouvements se regroupent)
     enum class RulerPart { Start, End, Protractor } rulerPart_ = RulerPart::End;
     void paintRuler(QPainter& p);         // Tampon de duplication : croix sur le point source pendant le trait
 
@@ -899,6 +1028,13 @@ private:
     bool layerMarqueeClears_ = false; // parti d'un calque verrouillé : sans calque touché, plus aucun calque n'est sélectionné
     std::set<std::pair<int, int>> pathMarqueeBase_; // points déjà choisis quand le rectangle commence
     std::set<std::pair<int, int>> pathSel_;
+    // Segment choisi par un clic de la Sélection directe (sous-tracé, point de départ) : Suppr le retire seul
+    std::optional<std::pair<int, int>> pathSegment_;
+public:
+    // La symétrie de peinture en vigueur sur ce document : celle d'après un tracé suit le tracé tel qu'il est, et
+    // disparaît s'il n'est plus là (PhotoCraft source_path)
+    std::optional<img::Symmetry> activeSymmetry() const;
+private:
     PathGrab pathGrab_;
     img::Path pathStart_;
     bool pathLiveAsk_ = false; // glisser de la Sélection directe sur une forme dynamique : la question au lâcher

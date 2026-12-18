@@ -672,6 +672,29 @@ std::string clippingName(const Bytes& b)
     return fromMacRoman(View(b).subspan(1, b[0]));
 }
 
+// La flèche suit le nom en Pascal, sans octet de remplissage : 16.16 non signé ; absente, 0 (celle de l'imprimante)
+double clippingFlatness(const Bytes& b)
+{
+    if (b.empty()) return 0;
+    const size_t at = 1u + b[0];
+    if (b.size() < at + 4) return 0;
+    const uint32_t v = (uint32_t(b[at]) << 24) | (uint32_t(b[at + 1]) << 16) | (uint32_t(b[at + 2]) << 8) | b[at + 3];
+    return v / 65536.0;
+}
+
+// La ressource 2999 que PhotoCraft écrit : le nom en Pascal, puis la flèche en 16.16 (tronquée)
+Bytes clippingResource(const std::string& name, double flatness)
+{
+    Bytes legacy = toMacRoman(name);
+    if (legacy.size() > 255) legacy.resize(255);
+    Bytes out;
+    out.push_back(static_cast<uint8_t>(legacy.size()));
+    out.insert(out.end(), legacy.begin(), legacy.end());
+    const auto v = static_cast<uint32_t>(std::max(0.0, flatness) * 65536);
+    for (const int shift : {24, 16, 8, 0}) out.push_back(static_cast<uint8_t>(v >> shift));
+    return out;
+}
+
 } // namespace
 
 std::vector<std::string> channelNames(const File& f)
@@ -839,6 +862,18 @@ void readDocumentExtras(Import& in)
     }
     // Le tracé de travail vient en dernier dans le panneau.
     std::stable_partition(doc.paths.begin(), doc.paths.end(), [](const NamedPath& p) { return !p.work; });
+    // Tracé de détourage (ressource 2999, gardée telle quelle) : le tracé enregistré qu'il nomme, et sa flèche (la
+    // dernière ressource l'emporte, comme dans PhotoCraft)
+    for (const Resource& r : in.file.resources)
+        if (r.id == kClipping) {
+            const std::string name = clippingName(*r.data);
+            for (NamedPath& p : doc.paths) p.clipping = false;
+            const auto it = std::find_if(doc.paths.begin(), doc.paths.end(), [&](const NamedPath& p) { return !p.work && p.name == name; });
+            if (it != doc.paths.end()) {
+                it->clipping = true;
+                it->flatness = clippingFlatness(*r.data);
+            }
+        }
     if (badResolution && !resolution) in.warn(translate("core", "La résolution du fichier est inutilisable : 72 pixels par pouce."));
     if (const Resource* r = in.file.resource(kGuides))
         if (const auto colored = parseColoredGuides(*r->data))
@@ -984,17 +1019,28 @@ void writeDocumentExtras(Export& out, const MergedInfo& merged)
         add(1022, std::move(w.out));
     }
     uint16_t pathId = 2000;
-    const auto keptClipping = stored(doc, kClipping);
-    bool clipping = false;
+    // Tracé de détourage (règle de PhotoCraft) : la ressource lue est récrite telle quelle tant qu'elle nomme encore le
+    // tracé de détourage (seule sa flèche change si elle a changé) ; sinon une nouvelle est écrite
+    const NamedPath* clip = nullptr;
     for (const NamedPath& p : doc.paths) {
         Bytes b = writePath(p.path, doc.width(), doc.height());
         if (p.work) add(1025, std::move(b));
         else if (pathId <= 2997) {
-            const Bytes name = toMacRoman(p.name);
-            clipping |= keptClipping && clippingName(*keptClipping->data) == fromMacRoman(name);
-            add(pathId++, std::move(b), name);
+            if (p.clipping && !clip) clip = &p;
+            add(pathId++, std::move(b), toMacRoman(p.name));
         }
     }
+    const auto namesClip = [&](const Resource& r) { return clip && clippingName(*r.data) == fromMacRoman(toMacRoman(clip->name)); };
+    std::optional<double> flatnessEdit; // la flèche changée depuis la dernière ressource lue qui nomme le tracé
+    bool clipKept = false;
+    if (doc.psd)
+        for (auto it = doc.psd->resources.rbegin(); it != doc.psd->resources.rend(); ++it)
+            if (it->id == kClipping && namesClip(*it)) {
+                clipKept = true;
+                if (clippingFlatness(*it->data) != clip->flatness) flatnessEdit = clip->flatness;
+                break;
+            }
+    if (clip && !clipKept) add(kClipping, clippingResource(clip->name, clip->flatness));
     if (std::any_of(doc.layers().begin(), doc.layers().end(), [](const Layer& l) { return l.link != 0; }) && !merged.links.empty()) add(1026, merged.links);
     const std::string xmp = !out.options.xmp.empty() ? out.options.xmp : doc.psd ? doc.psd->xmp : std::string();
     if (!xmp.empty()) add(1060, Bytes(xmp.begin(), xmp.end()));
@@ -1030,7 +1076,19 @@ void writeDocumentExtras(Export& out, const MergedInfo& merged)
             if (r.id == kSlices && !slicesKept) continue;
             if (r.id == kScale && !scaleKept) continue;
             if (r.id == kComps && out.freshComps) continue;
-            if (r.id == kClipping && !clipping) continue;
+            if (r.id == kClipping && !namesClip(r)) continue;
+            if (r.id == kClipping && flatnessEdit) {
+                // Seul le champ de la flèche change : le nom et les octets qui suivent restent
+                Resource edited = r;
+                Bytes b = *r.data;
+                const size_t at = 1u + b[0];
+                const Bytes field = clippingResource({}, *flatnessEdit);
+                b.resize(std::max(b.size(), at + 4));
+                std::copy(field.begin() + 1, field.begin() + 5, b.begin() + static_cast<std::ptrdiff_t>(at));
+                edited.data = std::make_shared<Bytes>(std::move(b));
+                res.push_back(std::move(edited));
+                continue;
+            }
             res.push_back(r);
         }
     // PhotoCraft n'écrit que la forme sans couleurs : Photoshop relit les nôtres dans celle-ci.

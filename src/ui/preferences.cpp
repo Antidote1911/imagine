@@ -184,6 +184,7 @@ Preferences Preferences::load()
     p.arrowsRotateTip = s.value(QStringLiteral("prefs/arrowsRotateTip"), p.arrowsRotateTip).toBool();
     p.zoomClickedToCenter = s.value(QStringLiteral("prefs/zoomClickedToCenter"), p.zoomClickedToCenter).toBool();
     p.extraPluginsOn = s.value(QStringLiteral("prefs/extraPluginsOn"), p.extraPluginsOn).toBool();
+    p.generatorEnabled = s.value(QStringLiteral("prefs/generatorEnabled"), p.generatorEnabled).toBool();
     p.extraPluginsFolder = s.value(QStringLiteral("prefs/extraPluginsFolder"), p.extraPluginsFolder).toString();
     p.pdfDpi = std::clamp(s.value(QStringLiteral("prefs/pdfDpi"), p.pdfDpi).toDouble(), 1.0, 2400.0);
     p.imagePreviews = std::clamp(s.value(QStringLiteral("prefs/imagePreviews"), p.imagePreviews).toInt(), 0, 2);
@@ -197,6 +198,7 @@ Preferences Preferences::load()
     p.gamutColor = s.value(QStringLiteral("prefs/gamutColor"), p.gamutColor).value<QColor>();
     p.gamutOpacity = std::clamp(s.value(QStringLiteral("prefs/gamutOpacity"), p.gamutOpacity).toInt(), 0, 100);
     p.recentFiles = std::clamp(s.value(QStringLiteral("prefs/recentFiles"), p.recentFiles).toInt(), 0, 100);
+    p.lutFolder = s.value(QStringLiteral("prefs/lutFolder"), p.lutFolder).toString();
     p.historyStates = std::clamp(s.value(QStringLiteral("prefs/historyStates"), p.historyStates).toInt(), 1, 1000);
     p.quickFormat = std::clamp(s.value(QStringLiteral("prefs/quickFormat"), p.quickFormat).toInt(), 0, 2);
     p.quickTransparency = s.value(QStringLiteral("prefs/quickTransparency"), p.quickTransparency).toBool();
@@ -250,8 +252,10 @@ void Preferences::save() const
     s.setValue(QStringLiteral("prefs/arrowsRotateTip"), arrowsRotateTip);
     s.setValue(QStringLiteral("prefs/zoomClickedToCenter"), zoomClickedToCenter);
     s.setValue(QStringLiteral("prefs/extraPluginsOn"), extraPluginsOn);
+    s.setValue(QStringLiteral("prefs/generatorEnabled"), generatorEnabled);
     s.setValue(QStringLiteral("prefs/extraPluginsFolder"), extraPluginsFolder);
     s.setValue(QStringLiteral("prefs/recentFiles"), recentFiles);
+    s.setValue(QStringLiteral("prefs/lutFolder"), lutFolder);
     s.setValue(QStringLiteral("prefs/imagePreviews"), imagePreviews);
     s.setValue(QStringLiteral("prefs/maximizePsd"), maximizePsd);
     s.setValue(QStringLiteral("prefs/pdfDpi"), pdfDpi);
@@ -397,6 +401,18 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start)
     shiftTools->setObjectName(QStringLiteral("prefsShiftTools"));
     generalOptions->addWidget(shiftTools);
     generalOptions->addWidget(check(QCoreApplication::translate("Preferences", "Redimensionner l'image lors du placement"), true, false));
+    // Réinitialiser toutes les boîtes d'avertissement (Photoshop, PhotoCraft) : après confirmation
+    auto* warnings = new QPushButton(QCoreApplication::translate("Preferences", "Réinitialiser toutes les boîtes d'avertissement"));
+    warnings->setObjectName(QStringLiteral("prefsResetWarnings"));
+    QObject::connect(warnings, &QPushButton::clicked, &dlg, [&dlg] {
+        QMessageBox box(QMessageBox::Information, QCoreApplication::translate("Preferences", "Préférences"),
+                        QCoreApplication::translate("Preferences", "Afficher à nouveau les boîtes d'avertissement masquées ?"), QMessageBox::Ok | QMessageBox::Cancel, &dlg);
+        box.button(QMessageBox::Ok)->setText(QCoreApplication::translate("Preferences", "OK"));
+        box.button(QMessageBox::Cancel)->setText(QCoreApplication::translate("Preferences", "Annuler"));
+        box.setObjectName(QStringLiteral("resetWarningsConfirm"));
+        if (box.exec() == QMessageBox::Ok) resetWarningDialogs();
+    });
+    generalOptions->addWidget(warnings);
     generalOptions->addWidget(resetButton);
     stack->addWidget(page({group(QString(), general), group(QCoreApplication::translate("Preferences", "Options"), generalOptions)}));
 
@@ -511,6 +527,19 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start)
     files->addRow(QCoreApplication::translate("Preferences", "Extension de fichier :"), greyedCombo({QCoreApplication::translate("Preferences", "Minuscules")}));
     files->addRow(QCoreApplication::translate("Preferences", "Maximiser la compatibilité PSD :"), maximize);
     files->addRow(QCoreApplication::translate("Preferences", "La liste des fichiers récents contient :"), recent);
+    // Dossier des tables 3D : PhotoCraft le garde dans son fichier de préférences, sans champ
+    auto* lutFolder = new QLineEdit(prefs.lutFolder);
+    lutFolder->setObjectName(QStringLiteral("prefsLutFolder"));
+    lutFolder->setClearButtonEnabled(true);
+    auto* lutChoose = new QPushButton(QCoreApplication::translate("Preferences", "Choisir…"));
+    QObject::connect(lutChoose, &QPushButton::clicked, &dlg, [&dlg, lutFolder] {
+        const QString dir = QFileDialog::getExistingDirectory(&dlg, QCoreApplication::translate("Preferences", "Dossier des tables 3D"), lutFolder->text());
+        if (!dir.isEmpty()) lutFolder->setText(dir);
+    });
+    auto* lutRow = new QHBoxLayout;
+    lutRow->addWidget(lutFolder, 1);
+    lutRow->addWidget(lutChoose);
+    files->addRow(QCoreApplication::translate("Preferences", "Dossier des tables 3D :"), lutRow);
     // Lecture des PDF : PhotoCraft a ces trois réglages dans son fichier de préférences, sans champ
     auto* pdfDpi = new QDoubleSpinBox;
     pdfDpi->setObjectName(QStringLiteral("prefsPdfDpi"));
@@ -925,8 +954,14 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start)
     auto* extensions = new QVBoxLayout;
     extensions->addWidget(check(QCoreApplication::translate("Preferences", "Autoriser les extensions à se connecter à Internet"), true, false));
     extensions->addWidget(check(QCoreApplication::translate("Preferences", "Charger les panneaux d'extension"), true, false));
+    auto* generatorBox = new QVBoxLayout;
+    QCheckBox* generator = check(QCoreApplication::translate("Preferences", "Activer le générateur"), prefs.generatorEnabled);
+    generator->setObjectName(QStringLiteral("prefGenerator"));
+    generator->setToolTip(QCoreApplication::translate("Preferences", "Fichier › Générer › Fichiers d'image : les calques nommés comme des fichiers (« logo.png ») sont exportés"));
+    generatorBox->addWidget(generator);
     stack->addWidget(page({group(QString(), pluginsBox), group(QCoreApplication::translate("Preferences", "Filtres"), filtersBox),
-                           group(QCoreApplication::translate("Preferences", "Panneaux d'extension"), extensions)}));
+                           group(QCoreApplication::translate("Preferences", "Panneaux d'extension"), extensions),
+                           group(QCoreApplication::translate("Preferences", "Générateur"), generatorBox)}));
 
     // Texte
     auto* typeBox = new QVBoxLayout;
@@ -1073,12 +1108,14 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start)
     prefs.zoomClickedToCenter = clicked->isChecked();
     prefs.arrowsRotateTip = arrows->isChecked();
     prefs.extraPluginsOn = extraOn->isChecked() && !chosenFolder.isEmpty();
+    prefs.generatorEnabled = generator->isChecked();
     prefs.extraPluginsFolder = chosenFolder;
     prefs.gamutColor = gamutColor->color();
     prefs.gamutOpacity = gamutOpacity->value();
     prefs.checkerSize = checkerSize->currentIndex();
     prefs.checkerColors = checkerColors->currentIndex();
     prefs.recentFiles = recent->value();
+    prefs.lutFolder = lutFolder->text();
     prefs.imagePreviews = previews->currentIndex();
     prefs.maximizePsd = maximize->currentIndex();
     prefs.pdfDpi = pdfDpi->value();
@@ -1095,4 +1132,11 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start)
     prefs.useGpu = gpu->isChecked();
     prefs.language = language->currentData().toString();
     return true;
+}
+
+void resetWarningDialogs()
+{
+    QSettings settings;
+    for (const QString& key : settings.allKeys())
+        if (key.contains(QLatin1String("skip"), Qt::CaseInsensitive) || key == QLatin1String("dialogs/convertToLayersKeep")) settings.remove(key);
 }

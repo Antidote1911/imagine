@@ -132,6 +132,7 @@ template<typename F> void eachOption(ToolState& t, F&& f)
     OPTION("contentMoveStructure", t.patch.structure, 1, 7);
     OPTION("contentMoveColor", t.patch.color, 0, 10);
     OPTION("contentMoveAllLayers", t.patch.moveAllLayers);
+    OPTION("contentMoveTransformOnDrop", t.patch.transformOnDrop);
     OPTION("remove", t.remove.brush);
     OPTION("removeAllLayers", t.remove.allLayers);
     OPTION("removeAfterEach", t.remove.afterEach);
@@ -154,6 +155,7 @@ template<typename F> void eachOption(ToolState& t, F&& f)
     OPTION("gradientType", t.gradient.type, img::GradientType::Linear, img::GradientType::Diamond);
     OPTION("gradientReverse", t.gradient.reverse);
     OPTION("gradientDither", t.gradient.dither);
+    OPTION("gradientClassic", t.gradient.classic);
     OPTION("gradientTransparency", t.gradient.transparency);
     OPTION("gradientMethod", t.gradient.method, img::GradientMethod::Perceptual, img::GradientMethod::Stripes);
     OPTION("gradientOpacity", t.gradient.opacity, 1, 100);

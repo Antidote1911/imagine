@@ -126,6 +126,8 @@ public:
     // Réglages de départ : ceux du calque de réglage modifié, sinon ceux de Photoshop
     img::Adjustment start(img::Adjustment::Kind kind) const;
     bool editingLayer() const { return layer_ >= 0; }
+    // La boîte part de réglages donnés (calque de réglage ou filtre dynamique modifiés), pas des derniers retenus
+    bool fromState() const { return initial_.has_value(); }
     int editedLayer() const { return layer_; }
 
     // Le temps de sa portée, la boîte ouverte modifie le réglage du calque index (Propriétés d'un calque de
@@ -143,6 +145,18 @@ public:
         Embed(QWidget* host, int index, const img::Adjustment& current);
         ~Embed();
     };
+    // Le temps de sa portée, la boîte construite part de ces réglages (filtre dynamique modifié sur un objet dynamique)
+    class SmartEdit {
+    public:
+        explicit SmartEdit(const img::Adjustment& current);
+        ~SmartEdit();
+    };
+    // Le réglage que montre la boîte (vide pour une boîte sans réglage, comme Ombres/Tons clairs)
+    std::optional<img::Adjustment> adjustment() const
+    {
+        if (adjustment_) return adjustment_();
+        return std::nullopt;
+    }
     bool embedded() const { return embedded_; }
     void done(int r) override; // dans le panneau, Entrée et Échap ne ferment pas la boîte
     void flush(); // inscrit dans l'historique le réglage appliqué, s'il ne l'est pas encore

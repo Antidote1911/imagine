@@ -26,6 +26,50 @@ void PatternLibrary::add(img::Pattern pattern)
     emit changed();
 }
 
+QStringList PatternLibrary::names() const
+{
+    QStringList out;
+    for (const img::PatternGroup& g : groups_)
+        for (const img::Pattern& p : g.items) out << QString::fromStdString(p.name);
+    return out;
+}
+
+void PatternLibrary::rename(int index, const QString& name)
+{
+    const QString text = name.trimmed();
+    if (text.isEmpty()) return;
+    for (img::PatternGroup& g : groups_) {
+        if (index < static_cast<int>(g.items.size())) {
+            if (index < 0) return;
+            g.items[static_cast<size_t>(index)].name = text.toStdString();
+            emit changed();
+            return;
+        }
+        index -= static_cast<int>(g.items.size());
+    }
+}
+
+void PatternLibrary::remove(int index)
+{
+    for (size_t gi = 0; gi < groups_.size(); ++gi) {
+        img::PatternGroup& g = groups_[gi];
+        if (index < static_cast<int>(g.items.size())) {
+            if (index < 0) return;
+            g.items.erase(g.items.begin() + index);
+            if (g.items.empty()) groups_.erase(groups_.begin() + static_cast<std::ptrdiff_t>(gi));
+            emit changed();
+            return;
+        }
+        index -= static_cast<int>(g.items.size());
+    }
+}
+
+void PatternLibrary::reset()
+{
+    groups_ = img::builtinPatterns();
+    emit changed();
+}
+
 QIcon patternIcon(const img::Pattern& pattern, QSize size)
 {
     QImage im(size, QImage::Format_RGB32);

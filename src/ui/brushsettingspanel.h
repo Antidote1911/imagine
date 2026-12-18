@@ -49,7 +49,12 @@ private:
     QWidget* slider(const QString& objectName, const QString& label, int min, int max, const QString& suffix,
                     std::function<int(const img::BrushSettings&)> get, std::function<void(img::BrushSettings&, int)> set);
     // Liste Contrôle d'un réglage dynamique (avec le nombre de pas du Fondu) ; angle : ses pilotages propres
-    QWidget* control(const QString& objectName, bool angle, std::function<img::BrushDynamic&(img::BrushSettings&)> dynamic);
+    // overridden : le bouton de pression de la barre d'options du Crayon a pris la ligne (triangle d'avertissement, Pression
+    // de la plume montrée et grisée, règle de PhotoCraft)
+    QWidget* control(const QString& objectName, bool angle, std::function<img::BrushDynamic&(img::BrushSettings&)> dynamic,
+                     std::function<bool()> overridden = {});
+    bool pencilPressureSize() const;
+    bool pencilPressureOpacity() const;
     QWidget* check(const QString& objectName, const QString& label, std::function<bool(const img::BrushSettings&)> get,
                    std::function<void(img::BrushSettings&, bool)> set);
     void edit(const std::function<void(img::BrushSettings&)>& f);

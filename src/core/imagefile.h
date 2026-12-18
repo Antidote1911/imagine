@@ -44,16 +44,47 @@ bool decodeExr(const std::vector<uint8_t>& file, FlatImage& out, std::string& er
 bool isTiff(const std::vector<uint8_t>& file);
 bool isHdr(const std::vector<uint8_t>& file);
 bool isExr(const std::vector<uint8_t>& file);
-std::vector<uint8_t> encodeTiff(const FlatImage& image, TiffCompression compression = TiffCompression::None);
+// pyramid : « Enregistrer la pyramide d'images » de la boîte Options TIFF (PhotoCraft) : après l'image, des copies à la
+// moitié, au quart… de la taille (couleurs et alpha, marquées NewSubfileType 1), jusqu'à 64 pixels sur le grand côté
+std::vector<uint8_t> encodeTiff(const FlatImage& image, TiffCompression compression = TiffCompression::None, bool pyramid = false);
+// Un niveau de la pyramide : la moitié de la taille arrondie au-dessus, chaque bloc de 2 × 2 en moyenne (couleurs
+// pondérées par l'alpha), sans les couches alpha (PhotoCraft half_size)
+FlatImage halfSize(const FlatImage& image);
 // RVB ou gris en 32 bits seulement (voir forFile)
 std::vector<uint8_t> encodeHdr(const FlatImage& image);
 std::vector<uint8_t> encodeExr(const FlatImage& image);
+// Fichier › Ouvrir les parties EXR… (PhotoCraft) : les parties à plat d'un fichier OpenEXR, puis ses groupes de couches
+// préfixées (« diffuse.R », « diffuse.G », « diffuse.B », « diffuse.A » font le groupe « diffuse »)
+struct ExrEntry {
+    enum class Kind : uint8_t { Part, Group } kind = Kind::Part;
+    std::string name;        // nom de la partie (« part 0 » sans attribut name), ou préfixe du groupe
+    std::string view;        // attribut view d'une partie (fichiers stéréo)
+    int width = 0, height = 0; // partie seulement
+    int channels = 0;        // couches R, G, B, A ou Y de la partie ; 3 ou 4 pour un groupe
+};
+bool exrEntries(const std::vector<uint8_t>& file, std::vector<ExrEntry>& out, std::string& error);
+struct ExrSelection {
+    std::vector<std::string> parts, groups;
+    std::string view = "both"; // « both », « left » ou « right »
+    bool precomp = false;      // calque « beauty (precomp) » : somme additive des AOV de la passe lumineuse
+};
+struct NamedFlat {
+    std::string name;
+    FlatImage image;
+};
+// Calques en RVBA 32 bits (un gris remplit R, V et B), dans l'ordre : parties, groupes, puis le precomp au-dessus
+bool importExrParts(const std::vector<uint8_t>& file, const ExrSelection& selection, std::vector<NamedFlat>& out, std::vector<std::string>& warnings, std::string& error);
+
 // PNG gris avec transparence, 8 ou 16 bits : le seul que Qt ne sait pas écrire (il en ferait du RVB)
 std::vector<uint8_t> encodeGrayAlphaPng(const FlatImage& image);
 
 // ---------------------------------------------------------------- document
 // Un seul calque : Arrière-plan si l'image est opaque, sinon « Calque 0 » (noms donnés par l'appelant)
 Document documentFromFlat(const FlatImage& image, const std::string& background, const std::string& layer);
+
+// Un calque par image, dans l'ordre (le premier en bas), en haut à gauche ; la zone de travail est la plus grande
+// des images, le format et le profil ceux de la première
+Document documentFromLayers(const std::vector<NamedFlat>& layers);
 
 // Image fusionnée dans le format du document, alpha droit. Le seul endroit qui la demande : un document d'un calque
 // simple rend ses valeurs telles quelles, sinon la composition exacte si elle existe, ou l'image 8 bits.
@@ -74,5 +105,18 @@ FlatImage forFile(const Document& doc, FileTraits traits);
 bool convertFlatToSrgb(FlatImage& image); // en sRVB 8 ou 16 bits (gris : sGray) ; faux : déjà là
 void matteOverWhite(FlatImage& image);
 void toSample(FlatImage& image, SampleType s); // profondeur seule (32 bits : lumière linéaire, voir linearLight)
+
+// ---------------------------------------------------------------- options d'enregistrement (PhotoCraft)
+// Options JPEG : la qualité de Photoshop (0 à 12 : Faible 0 à 4, Moyenne 5 à 7, Élevée 8 et 9, Maximum 10 à 12) en
+// qualité d'encodeur (1 à 100), round(q / 12 × 99 + 1), et la qualité de l'échelle la plus proche d'une qualité d'encodeur
+int jpegQualityPercent(int quality);
+int jpegQualityStep(int percent);
+int jpegQualityPreset(int quality); // la qualité du préréglage où tombe quality : 3, 5, 8 ou 10
+// La qualité (1 à 100, échelle de l'IJG) à laquelle un JPEG a le plus probablement été enregistré, d'après ses tables
+// de quantification (craft jpeg_quality) ; 0 sans table de luminance utilisable ou hors JPEG
+int jpegFileQuality(const std::vector<uint8_t>& file);
+// Options Targa : la résolution proposée d'abord, 32 bits avec une couche alpha (hors tons directs), sinon 24
+// (PhotoCraft tga_default_bits)
+int tgaDefaultBits(const Document& doc);
 
 } // namespace img

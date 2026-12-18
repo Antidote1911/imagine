@@ -57,6 +57,18 @@ void readIfd(const Tiff& t, size_t ifd, CameraInfo& info, int depth)
                 if (den) info.focal = static_cast<double>(num) / den;
             }
             break;
+        case 0x829A: // ExposureTime : RATIONAL
+        case 0x829D: // FNumber : RATIONAL
+            if (type == 5) {
+                const size_t at = t.valueAt(e, 8);
+                const uint32_t num = t.u32(at), den = t.u32(at + 4);
+                if (den) (tag == 0x829A ? info.exposureTime : info.fNumber) = static_cast<double>(num) / den;
+            }
+            break;
+        case 0x8827: // ISOSpeedRatings : SHORT (ou LONG)
+            if (type == 3) info.iso = t.u16(e + 8);
+            else if (type == 4) info.iso = t.u32(e + 8);
+            break;
         case 0xA405: // FocalLengthIn35mmFilm : SHORT
             if (type == 3) info.focal35 = t.u16(e + 8);
             break;

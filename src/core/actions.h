@@ -42,6 +42,14 @@ struct ActionSet {
 std::string actionsToJson(const std::vector<ActionSet>& sets);
 std::optional<std::vector<ActionSet>> actionsFromJson(const std::string& text);
 
+// Fichier › Scripts › Parcourir… (règle de PhotoCraft) : un script est du JSON (liste d'étapes, ou objet { "steps": … }),
+// ou une commande par ligne, « commande.id » suivie si besoin des réglages de sa boîte en liste JSON
+// au format des actions (« filter.blur.gaussianBlur ["s:4.5"] ») ; lignes vides et commentaires (« # », « // ») ignorés. Une étape JSON est
+// « id », [id, [réglages]] ou { "command": id, "values": [réglages] }. Rend faux avec la raison.
+bool parseScript(const std::string& text, std::vector<ActionStep>& out, std::string& error);
+// ExtendScript de Photoshop (.js, .jsx, .jsxbin, .psjs, .ccjs) : refusé par Parcourir…
+bool isExtendScript(const std::string& path);
+
 // « <base> n » : le premier numéro libre parmi names
 std::string nextActionName(const std::vector<std::string>& names, const std::string& base);
 

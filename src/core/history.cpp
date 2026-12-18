@@ -18,26 +18,200 @@ void restoreChannels(Document& doc, const std::vector<AlphaChannel>& saved)
 
 } // namespace
 
-void History::reset(const Document& doc, std::string label)
+History::State History::capture(const Document& doc)
+{
+    State s{{}, 0, doc.layers(), doc.activeOrNone(), doc.selection(), doc.width(), doc.height(), doc.countGroups, doc.activeCountGroup, doc.notes, doc.paths, doc.activePath, doc.slices, doc.guides, doc.light, doc.channels, doc.resolution, doc.scale, doc.comps, doc.textStyles, doc.color, doc.variables};
+    for (Layer& l : s.layers) doc.tagged(l); // relus tels quels : les formes d'historique y prennent les valeurs exactes
+    return s;
+}
+
+void History::apply(const State& s, Document& doc)
+{
+    if (s.width != doc.width() || s.height != doc.height()) doc.setSize(s.width, s.height);
+    doc.restore(s.layers, s.active, s.selection);
+    doc.countGroups = s.counts;
+    doc.activeCountGroup = s.activeCount;
+    doc.notes = s.notes;
+    doc.paths = s.paths;
+    doc.activePath = s.activePath;
+    doc.slices = s.slices;
+    doc.guides = s.guides;
+    doc.light = s.light;
+    doc.resolution = s.resolution;
+    doc.scale = s.scale;
+    doc.comps = s.comps;
+    doc.textStyles = s.textStyles;
+    doc.variables = s.variables;
+    doc.color = s.color;
+    restoreChannels(doc, s.channels);
+}
+
+void History::reset(const Document& doc, std::string label, std::string snapshotName)
 {
     states_.clear();
+    snapshots_.clear();
     index_ = -1;
+    nextSnapshot_ = 1;
+    openSnapshot_.reset();
+    sourceState_.reset();
+    sourceSnapshot_.reset();
+    keptSource_.reset();
+    if (snapshotName.empty()) snapshotName = label;
     push(doc, std::move(label));
-    snapshot_ = states_.front();
+    if (autoFirstSnapshot) {
+        snapshots_.push_back({0, std::move(snapshotName), states_.front()});
+        openSnapshot_ = 0;
+    }
 }
 
 void History::setSnapshot(const Document& doc)
 {
-    History other;
-    other.reset(doc, snapshot_.label);
-    snapshot_ = std::move(other.snapshot_);
+    if (!openSnapshot_) return;
+    for (Snapshot& s : snapshots_)
+        if (s.id == *openSnapshot_) {
+            std::string label = s.state.label;
+            s.state = capture(doc);
+            s.state.label = std::move(label);
+        }
 }
 
-const Layer* History::snapshotLayer(uint64_t uid) const
+void History::setOpenSnapshotName(std::string name)
 {
-    for (const Layer& l : snapshot_.layers)
-        if (l.uid == uid) return &l;
+    if (!openSnapshot_ || name.empty()) return;
+    for (Snapshot& s : snapshots_)
+        if (s.id == *openSnapshot_) s.name = std::move(name);
+}
+
+int History::newSnapshot(const Document& doc, std::string name, SnapshotFrom from, bool replaceExisting, const std::string& mergedName)
+{
+    State state = capture(doc);
+    if (from != SnapshotFrom::Document) {
+        Layer layer;
+        if (from == SnapshotFrom::ActiveLayer) {
+            const Layer* active = doc.activeLayer();
+            if (!active) return -1;
+            layer = *active;
+        } else {
+            // Calques fusionnés : l'image fusionnée sur un seul calque (transparence gardée), comme flattened() de PhotoCraft
+            layer.name = mergedName;
+            if (!doc.color.format.plainRgb8()) {
+                layer.pixels = doc.nativePixels(doc.bounds(), false);
+            } else {
+                std::vector<uint8_t> buf(static_cast<size_t>(kTile) * kTile * 4);
+                for (int ty = 0; ty * kTile < doc.height(); ++ty)
+                    for (int tx = 0; tx * kTile < doc.width(); ++tx) {
+                        const Rect part = Rect{tx * kTile, ty * kTile, kTile, kTile}.intersected(doc.bounds());
+                        std::fill(buf.begin(), buf.end(), uint8_t(0));
+                        doc.composite(part, buf.data(), kTile * 4);
+                        if (std::any_of(buf.begin(), buf.end(), [](uint8_t v) { return v != 0; })) layer.pixels.writeRect(part, buf.data(), kTile * 4);
+                    }
+            }
+        }
+        state.layers.clear();
+        state.layers.push_back(std::move(layer));
+        doc.tagged(state.layers.back());
+        state.active = 0;
+    }
+    if (name.empty()) name = "Instantané " + std::to_string(nextSnapshot_);
+    if (replaceExisting) std::erase_if(snapshots_, [&](const Snapshot& s) { return s.name == name; });
+    state.label = name;
+    snapshots_.push_back({nextSnapshot_++, std::move(name), std::move(state)});
+    return snapshotCount() - 1;
+}
+
+bool History::renameSnapshot(int i, std::string name)
+{
+    if (i < 0 || i >= snapshotCount() || name.empty()) return false;
+    snapshots_[static_cast<size_t>(i)].name = std::move(name);
+    return true;
+}
+
+bool History::deleteSnapshot(int i)
+{
+    if (i < 0 || i >= snapshotCount()) return false;
+    snapshots_.erase(snapshots_.begin() + i);
+    return true;
+}
+
+bool History::restoreSnapshot(int i, Document& doc) const
+{
+    if (i < 0 || i >= snapshotCount()) return false;
+    apply(snapshots_[static_cast<size_t>(i)].state, doc);
+    return true;
+}
+
+const History::State* History::source() const
+{
+    const auto snapshot = [this](uint64_t id) -> const State* {
+        for (const Snapshot& s : snapshots_)
+            if (s.id == id) return &s.state;
+        return nullptr;
+    };
+    if (sourceSnapshot_) return snapshot(*sourceSnapshot_);
+    if (sourceState_) {
+        for (const State& s : states_)
+            if (s.id == *sourceState_) return &s;
+        return nullptr; // supprimé : plus de source
+    }
+    if (openSnapshot_) return snapshot(*openSnapshot_);
+    return states_.empty() ? nullptr : &states_.front();
+}
+
+int History::sourceStateIndex() const
+{
+    const State* s = source();
+    for (int i = 0; s && i < count(); ++i)
+        if (&states_[static_cast<size_t>(i)] == s) return i;
+    return -1;
+}
+
+int History::sourceSnapshotIndex() const
+{
+    const State* s = source();
+    for (int i = 0; s && i < snapshotCount(); ++i)
+        if (&snapshots_[static_cast<size_t>(i)].state == s) return i;
+    return -1;
+}
+
+bool History::setSourceState(int index)
+{
+    if (index < 0 || index >= count()) return false;
+    const uint64_t id = states_[static_cast<size_t>(index)].id;
+    if (keptSource_ && *keptSource_ != id) dropKeptSource();
+    sourceState_ = id;
+    sourceSnapshot_.reset();
+    return true;
+}
+
+bool History::setSourceSnapshot(int snapshot)
+{
+    if (snapshot < 0 || snapshot >= snapshotCount()) return false;
+    dropKeptSource(); // aucun état n'est plus la source : aucun n'est gardé au-delà de son temps
+    sourceState_.reset();
+    sourceSnapshot_ = snapshots_[static_cast<size_t>(snapshot)].id;
+    return true;
+}
+
+void History::dropKeptSource()
+{
+    if (!keptSource_) return;
+    // Toujours le dernier de la liste, jamais l'état courant
+    if (!states_.empty() && states_.back().id == *keptSource_ && index_ + 1 < count()) states_.pop_back();
+    keptSource_.reset();
+}
+
+const Layer* History::sourceLayer(uint64_t uid) const
+{
+    if (const State* s = source())
+        for (const Layer& l : s->layers)
+            if (l.uid == uid) return &l;
     return nullptr;
+}
+
+const AlphaChannel* History::sourceChannel(int k) const
+{
+    const State* s = source();
+    return s && k >= 0 && k < static_cast<int>(s->channels.size()) ? &s->channels[static_cast<size_t>(k)] : nullptr;
 }
 
 const Layer* History::currentLayer(uint64_t uid) const
@@ -66,21 +240,41 @@ const std::vector<Layer>* History::layersAt(int index) const
     return index < 0 || index >= count() ? nullptr : &states_[static_cast<size_t>(index)].layers;
 }
 
+void History::record(const Document& doc, std::string label, uint64_t id)
+{
+    // Les états rétablissables partent, sauf celui qui est la source (#12844) : il reste après le nouvel état
+    std::optional<State> kept;
+    if (sourceState_)
+        for (size_t k = static_cast<size_t>(index_ + 1); k < states_.size(); ++k)
+            if (states_[k].id == *sourceState_) kept = std::move(states_[k]);
+    states_.resize(static_cast<size_t>(index_ + 1));
+    states_.push_back(capture(doc));
+    states_.back().label = std::move(label);
+    states_.back().id = id;
+    index_ = count() - 1;
+    keptSource_.reset();
+    if (kept) {
+        keptSource_ = kept->id;
+        states_.push_back(std::move(*kept));
+    }
+    trim();
+}
+
 void History::push(const Document& doc, std::string label)
 {
-    states_.resize(static_cast<size_t>(index_ + 1));
-    states_.push_back({std::move(label), doc.layers(), doc.activeOrNone(), doc.selection(), doc.width(), doc.height(), doc.countGroups, doc.activeCountGroup, doc.notes, doc.paths, doc.activePath, doc.slices, doc.guides, doc.light, doc.channels, doc.resolution, doc.scale, doc.comps, doc.textStyles, doc.color, doc.variables});
-    for (Layer& l : states_.back().layers) doc.tagged(l); // relus tels quels : les formes d'historique y prennent les valeurs exactes
-    index_ = count() - 1;
-    trim();
+    record(doc, std::move(label), nextId_++);
 }
 
 void History::amend(const Document& doc)
 {
     if (index_ < 0 || index_ >= count()) return;
-    std::string label = std::move(states_[static_cast<size_t>(index_)].label);
-    --index_; // push() repart de l'état d'avant et remplace celui-ci (les états rétablissables partent)
-    push(doc, std::move(label));
+    // Le même état (libellé et identifiant : une source le reste) ; les états rétablissables partent
+    State& current = states_[static_cast<size_t>(index_)];
+    std::string label = std::move(current.label);
+    const uint64_t id = current.id;
+    states_.erase(states_.begin() + index_);
+    --index_;
+    record(doc, std::move(label), id);
 }
 
 void History::setLimit(int n)
@@ -95,6 +289,7 @@ bool History::purgeUndo()
     states_.erase(states_.begin() + index_ + 1, states_.end());
     states_.erase(states_.begin() + index_ - 1);
     --index_;
+    keptSource_.reset();
     return true;
 }
 
@@ -102,74 +297,54 @@ bool History::dropFrom(int index, Document& doc)
 {
     if (index <= 0 || index >= count()) return false;
     if (index_ >= index && !jumpTo(index - 1, doc)) return false;
-    states_.erase(states_.begin() + index, states_.end());
+    states_.erase(states_.begin() + index, states_.end()); // l'état gardé comme source, toujours le dernier, aussi
+    keptSource_.reset();
     return true;
 }
 
-bool History::purgeAll()
+bool History::purgeAll(bool keepStateSource)
 {
     if (count() <= 1) return false;
     State keep = std::move(states_[static_cast<size_t>(index_)]);
     states_.clear();
     states_.push_back(std::move(keep));
     index_ = 0;
+    keptSource_.reset();
+    // Panneau › Effacer l'historique : un état source devient l'état qui reste ; Edition › Purger › Historiques : la
+    // source par défaut (les instantanés restent, et un instantané source aussi)
+    if (sourceState_) {
+        if (keepStateSource) sourceState_ = states_.front().id;
+        else sourceState_.reset();
+    }
     return true;
 }
 
 void History::trim()
 {
-    // Les plus anciens partent d'abord ; l'état courant reste toujours
-    const int extra = std::min(count() - limit_, index_);
+    // Les plus anciens partent d'abord ; l'état courant reste toujours, et l'état source aussi (comme dans Photoshop :
+    // le suivant part à sa place). L'état gardé comme source ne compte pas.
+    const int listed = count() - (keptSource_ ? 1 : 0);
+    const bool pinned = limit_ > 1 && sourceState_ && !sourceSnapshot_ && !states_.empty() && states_.front().id == *sourceState_ && index_ > 0;
+    const int from = pinned ? 1 : 0;
+    const int extra = std::min(listed - limit_, index_ - from);
     if (extra <= 0) return;
-    states_.erase(states_.begin(), states_.begin() + extra);
+    states_.erase(states_.begin() + from, states_.begin() + from + extra);
     index_ -= extra;
 }
 
 void History::revert(Document& doc) const
 {
     if (index_ < 0 || index_ >= count()) return;
-    const State& s = states_[static_cast<size_t>(index_)];
-    if (s.width != doc.width() || s.height != doc.height()) doc.setSize(s.width, s.height);
-    doc.restore(s.layers, s.active, s.selection);
-    doc.countGroups = s.counts;
-    doc.activeCountGroup = s.activeCount;
-    doc.notes = s.notes;
-    doc.paths = s.paths;
-    doc.activePath = s.activePath;
-    doc.slices = s.slices;
-    doc.guides = s.guides;
-    doc.light = s.light;
-    doc.resolution = s.resolution;
-    doc.scale = s.scale;
-    doc.comps = s.comps;
-    doc.textStyles = s.textStyles;
-    doc.variables = s.variables;
-    doc.color = s.color;
-    restoreChannels(doc, s.channels);
+    apply(states_[static_cast<size_t>(index_)], doc);
 }
 
 bool History::jumpTo(int index, Document& doc)
 {
     if (index < 0 || index >= count() || index == index_) return false;
+    // Aller sur l'état gardé comme source en fait l'état courant : il cesse d'être gardé
+    if (keptSource_ && states_[static_cast<size_t>(index)].id == *keptSource_) keptSource_.reset();
     index_ = index;
-    const State& s = states_[static_cast<size_t>(index)];
-    if (s.width != doc.width() || s.height != doc.height()) doc.setSize(s.width, s.height);
-    doc.restore(s.layers, s.active, s.selection);
-    doc.countGroups = s.counts;
-    doc.activeCountGroup = s.activeCount;
-    doc.notes = s.notes;
-    doc.paths = s.paths;
-    doc.activePath = s.activePath;
-    doc.slices = s.slices;
-    doc.guides = s.guides;
-    doc.light = s.light;
-    doc.resolution = s.resolution;
-    doc.scale = s.scale;
-    doc.comps = s.comps;
-    doc.textStyles = s.textStyles;
-    doc.variables = s.variables;
-    doc.color = s.color;
-    restoreChannels(doc, s.channels);
+    apply(states_[static_cast<size_t>(index)], doc);
     return true;
 }
 

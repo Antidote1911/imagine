@@ -84,6 +84,10 @@ struct Note {
     std::string text;
     PointF position{};
 };
+// Fichier › Importation › Annotations… (règle de PhotoCraft) : les positions sont multipliées par hauteur de la zone de
+// travail / hauteur de la source (un seul facteur, sans bornage ni arrondi). Rend vrai si une annotation tombe hors de la
+// zone de travail ; faux et rien de changé si la source n'a pas de hauteur.
+bool placeNotes(std::vector<Note>& notes, int width, int height, int sourceHeight, bool& outside);
 
 class Document {
 public:

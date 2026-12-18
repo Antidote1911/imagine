@@ -51,6 +51,13 @@ struct RemoveSettings;
 // pixels), en couleur droite de 0 à 1. Le document doit vivre aussi longtemps que la fonction.
 img::QuickSampler smartSampler(const img::Document& doc, bool allLayers);
 
+// Déplacement basé sur le contenu › Transformer en cas de dépôt : échelle (%, par axe ; négative : symétrie) et rotation
+// (degrés, sens horaire) autour du centre de la zone, avant le décalage
+struct ContentMoveTransform {
+    double scaleX = 100, scaleY = 100, rotate = 0;
+    bool plain() const { return scaleX == 100 && scaleY == 100 && rotate == 0; }
+};
+
 class Session : public QObject {
     Q_OBJECT
 public:
@@ -69,7 +76,11 @@ public:
 
     QString path() const { return path_; }
     QString title() const;
-    void setUntitledName(const QString& name) { untitled_ = name; }
+    void setUntitledName(const QString& name)
+    {
+        untitled_ = name;
+        if (fresh_) history_.setOpenSnapshotName(title().toStdString()); // l'instantané d'ouverture porte le nom du document
+    }
     // Calque › Objets dynamiques › Modifier le contenu : ce document est le contenu contentsId d'un objet dynamique de
     // parent ; l'enregistrer met à jour les occurrences de l'objet dans parent
     void setSmartParent(Session* parent, uint64_t contentsId)
@@ -80,6 +91,9 @@ public:
     Session* smartParent() const { return smartParent_; }
     uint64_t smartContentsId() const { return smartContentsId_; }
     bool isModified() const { return modified_; }
+    // Fichier › Générer › Fichiers d'image : activé pour ce document (hors historique, comme dans Photoshop)
+    bool imageAssets() const { return imageAssets_; }
+    void setImageAssets(bool on) { imageAssets_ = on; }
     // Fichier › Informations : hors de l'historique, mais le document est à enregistrer
     void setFileInfo(const img::Document::FileInfo& info)
     {
@@ -131,6 +145,10 @@ public:
     void moveNote(int index, QPointF to, bool commitNow);
     void deleteNote(int index);
     void clearNotes();
+    void importNotes(std::vector<img::Note> notes);
+    // Fichier › Importation › Images vidéo dans des calques… : une image par calque (« Image 1 », « Image 2 »…), aplatie
+    // dans le format du document, au-dessus du calque actif ; un état d'historique
+    bool insertFrameLayers(const std::vector<img::Document>& frames); // Fichier › Importation › Annotations… : à la suite, un état d'historique
     int selectedNote() const { return selectedNote_ < static_cast<int>(doc_.notes.size()) ? selectedNote_ : -1; }
     void selectNote(int index);
     // Taille du document aplati (RVB 8 bits) et avec ses calques, en octets, comme « Doc » dans le panneau Infos
@@ -345,8 +363,23 @@ public:
     bool historyHasActiveLayer() const
     {
         const img::Layer* layer = doc_.activeLayer();
-        const img::Layer* src = layer ? history().snapshotLayer(layer->uid) : nullptr;
+        const img::Layer* src = layer ? historySourceLayer(*layer, true) : nullptr;
         return src && src->hasPixels() && (!editingMask() || src->mask) && alphaTarget() < 0;
+    }
+    // Le calque de la source d'historique qui peint layer : le même calque ; à défaut, sur les pixels du calque, le seul
+    // calque d'une source qui n'en a qu'un (PhotoCraft #12620) : toujours pour Effacer de l'historique, pour la Forme
+    // d'historique (et l'artistique) quand ce calque est un calque de pixels et que la source a le mode et la profondeur
+    // du document
+    const img::Layer* historySourceLayer(const img::Layer& layer, bool erase) const
+    {
+        const img::History& h = history();
+        if (const img::Layer* same = h.sourceLayer(layer.uid)) return same;
+        if (editingMask() || alphaTarget() >= 0) return nullptr;
+        const img::Layer* only = h.sourceOnlyLayer();
+        if (!only || erase) return only;
+        const bool pixels = only->hasPixels() && !only->group && !only->text && !only->fill && !only->smart && !only->adjustment && !only->shape;
+        const img::PixelFormat then = h.sourceFormat(), now = doc_.color.format;
+        return pixels && then.mode == now.mode && then.sample == now.sample ? only : nullptr;
     }
 
     // Couches (panneau Couches). c : −1 composite, 0.. les couleurs du mode, puis img::alphaBase + k la couche
@@ -372,6 +405,9 @@ public:
     enum class SelectionSource { Channel, Transparency, LayerMask };
     bool loadSelection(SelectionSource source, int channel, bool invert, img::Mask::Op op);
     bool newChannel(const QString& name);         // couche noire (rien de sélectionné)
+    bool newChannel(const img::AlphaChannel& options); // Nouvelle couche… : nom, La couleur indique, couleur, opacité
+    // Glisser d'une couche alpha dans le panneau Couches (PhotoCraft channel.move) : la cible la suit
+    bool moveChannel(int from, int to);
     bool selectionFromColorChannel(int c, img::Mask::Op op); // Ctrl + clic sur la composite ou une couleur
     bool duplicateChannel(int k, const QString& name);
     bool deleteChannel(int k);
@@ -429,6 +465,11 @@ public:
     int newFillLayer(const img::FillContent& fill, const QString& name, const QString& kindName, img::BlendMode mode = img::BlendMode::Normal,
                      int opacityPercent = 100, bool commitNow = true);
     void setLayerFill(int i, const img::FillContent& fill);
+    // Dégradé dynamique (outil Dégradé, mode Dégradé) : le calque Dégradé d'un tracé, sans état d'historique (commit ou
+    // revert ensuite). Le calque de pixels vide actif le devient, à sa place et sous son nom (img::liveGradientConvertTarget) ;
+    // sinon un nouveau calque « base N » va au-dessus du calque actif, ou du plus haut des calques choisis (#17516). Son
+    // index ; le masque est la sélection (retirée), sinon blanc
+    int liveGradientLayer(const img::FillContent& fill, const QString& base);
     // Calque › Pixellisation : le calque de remplissage actif (ou tous) devient un calque de pixels
     bool rasterize(bool all);
     // Calque › Créer un masque d'écrêtage / Annuler le masque d'écrêtage (Ctrl+Alt+G) sur le calque actif
@@ -597,6 +638,11 @@ public:
     int duplicatePath(int index);
     void deletePath(int index, const QString& label = {}); // label : le nom de l'état (par défaut selon le tracé)
     QString nextPathName() const; // « Tracé n »
+    // « Tracé de détourage… » : le tracé enregistré index devient le tracé de détourage, avec sa flèche (0 à 100 pixels
+    // de périphérique) ; index < 0 : plus de tracé de détourage. Un état d'historique (PhotoCraft : « Tracé de
+    // détourage », « Effacer le tracé de détourage ») ; faux si rien ne change ou si le tracé n'est pas enregistré.
+    bool setClippingPath(int index, double flatness);
+    int clippingPath() const; // le rang du tracé de détourage, ou -1
     // Sélection d'après le tracé (« Définir une sélection »)
     bool selectionFromPath(int index, double feather, bool antialias, img::Mask::Op op);
     // « Remplir le tracé » : la zone du tracé, comme Edition › Remplir (feather : rayon de contour progressif)
@@ -640,10 +686,30 @@ public:
     // (« Atténuer … ») ou rend les pixels de l'état courant.
     std::optional<QString> fadeable() const;
     int fadeStep() const; // l'état que « Atténuer » dose
-    // Edition › Purger › Annuler et Historiques
+    // Edition › Purger › Annuler et Historiques ; panel : panneau Historique › Effacer l'historique (un état source
+    // devient l'état qui reste, au lieu de revenir à la source par défaut)
     bool purgeUndo();
-    bool purgeHistory();
+    bool purgeHistory(bool panel = false);
     bool deleteHistoryFrom(int index); // panneau Historique › Supprimer
+    // Panneau Historique : instantanés (history_cmds.rs de PhotoCraft) et source de la Forme d'historique
+    // (history_source_cmds.rs). Ni l'un ni l'autre n'est un état d'historique, sauf le clic sur un instantané : le document
+    // y revient en un nouvel état nommé d'après lui.
+    QString nextSnapshotName() const; // « Instantané N »
+    int newSnapshot(const QString& name, img::History::SnapshotFrom from = img::History::SnapshotFrom::Document); // son rang, -1 si refusé
+    bool selectSnapshot(int i);
+    bool renameSnapshot(int i, const QString& name);
+    bool deleteSnapshot(int i);
+    bool setHistorySource(int stateIndex);
+    bool setHistorySourceSnapshot(int i);
+    // Edition › Remplir, contenu « Historique » (règles de PhotoCraft) : la cible (calque, masque ou couche alpha) prend
+    // dans la sélection ce qu'elle était dans la source de la Forme d'historique. Un calque que la source n'a pas y est
+    // transparent (l'arrière-plan : blanc, #17465). Rend la raison d'un refus, vide si c'est fait.
+    QString fillHistory(const img::FillOptions& options, const QString& label);
+    bool fillHistoryUsable() const; // une source de la taille, du mode et de la profondeur du document (#17464)
+    // Options d'historique (menu du panneau Historique), gardées dans les réglages
+    enum class HistoryOption { FirstSnapshot, SnapshotOnSave, NonLinear, NewSnapshotDialog, VisibilityUndoable };
+    static bool historyOption(HistoryOption o);
+    static void setHistoryOption(HistoryOption o, bool on);
     void fadePreview(int opacityPercent, img::BlendMode mode);
     void endFade(bool keep);
     // Un filtre garde l'alpha de la cible : masque de fusion, pixels transparents verrouillés, arrière-plan
@@ -781,6 +847,12 @@ public:
     // d'abord « Calque 0 » ; pixels transparents verrouillés (ou masque) : peint la couleur d'arrière-plan
     bool magicEraser(QPoint at, int tolerance, bool antialias, bool contiguous, bool allLayers, int opacity, img::Rgba8 background);
     bool gradient(QPointF from, QPointF to, const img::GradientOptions& options);
+    // Dégradé prédéfini déposé sur l'image (panneau Dégradés, PhotoCraft 1a67d02b95) au pixel p du document : le calque visible
+    // le plus haut sous le point le prend (forme : son fond ; calque de remplissage : son dégradé ; texte : une Incrustation en
+    // dégradé ; pixels : un calque Dégradé au-dessus, écrêté) ; sinon un calque Dégradé au-dessus du calque actif. Rend le
+    // calque touché ou créé, -1 si rien n'a changé (hors du document, calque verrouillé)
+    int dropGradient(const img::GradientPreset& preset, QPoint p, std::array<float, 3> foreground, std::array<float, 3> background);
+    int gradientDropTarget(QPoint p) const; // -1 : aucun calque
 
     // Géométrie du document. Toutes émettent sizeChanged() si la taille change.
     // fill : couleur de ce qui s'ajoute au calque Arrière-plan quand la zone de travail grandit
@@ -821,11 +893,31 @@ public:
     // Outil Pièce : la sélection glissée de offset (règle de PhotoCraft) ; en mode destination, une sélection
     // rectangulaire nette suit la pièce
     bool patch(QPoint offset, const PatchSettings& settings);
+    // Glisser de la Pièce : le calque réparé au décalage du pointeur, sans état d'historique (PhotoCraft patch_preview) ;
+    // endContentMovePreview rend les pixels d'avant. Rien pour la Pièce d'après le contenu (calcul long, comme PhotoCraft)
+    void previewPatch(QPoint offset, const PatchSettings& settings);
     // Aucun pixel visible du calque sous la sélection décalée de offset : la Pièce n'aurait rien à réparer
     bool patchAreaEmpty(QPoint offset) const;
     // Déplacement basé sur le contenu : la sélection est posée (fondue) à l'endroit visé ; en mode Déplacer, sa
     // place d'origine est remplie d'après le contenu. La sélection suit.
-    bool contentAwareMove(QPoint offset, const PatchSettings& settings);
+    // Transformer en cas de dépôt : l'échelle et la rotation du contenu (ContentMoveTransform). why : la raison d'un refus.
+    bool contentAwareMove(QPoint offset, const PatchSettings& settings, const ContentMoveTransform& transform = {}, QString* why = nullptr);
+    static img::ContentMove contentMoveOf(QPoint offset, const PatchSettings& settings, const ContentMoveTransform& transform);
+    static QString contentMoveRefusal(img::ContentMoveCheck check);
+    // Aperçu de la boîte de Transformer en cas de dépôt (PhotoCraft content_aware_move_preview) : ce qu'il faut pour le
+    // calculer hors du fil de l'interface (marge d'échantillonnage réduite), puis le montrer sur la cible sans état
+    // d'historique ; endContentMovePreview rend les pixels d'avant
+    struct ContentMoveInput {
+        img::Plane target;
+        img::Mask selection;
+        img::Rect canvas;
+        img::ContentMove move;
+        bool keepAlpha = false;
+        img::PixelSource sample;
+    };
+    std::optional<ContentMoveInput> contentMoveInput(QPoint offset, const PatchSettings& settings, const ContentMoveTransform& transform);
+    void showContentMovePreview(const img::Plane& result, img::Rect changed);
+    void endContentMovePreview();
     // Edition › Remplir › Contenu pris en compte (il faut une sélection)
     bool contentAwareFill(img::BlendMode mode, float opacity, bool preserveTransparency, const QString& label, bool adapt = true);
     // Edition › Remplissage d'après le contenu… (règles de PhotoCraft) : pourquoi la commande n'est pas offerte (vide :
@@ -854,6 +946,11 @@ public:
 
     // Calque « Arrière-plan » (Calque › Nouveau)
     bool activeIsBackground() const { return doc_.activeLayer() && doc_.activeLayer()->background; }
+    // Avant un filtre qui rend des bords transparents (Grand-angle adaptatif) : l'arrière-plan devient « Calque 0 »,
+    // sans état d'historique (celui du filtre le contient)
+    void floatActiveBackground();
+    // Ajoute un calque vide nommé au-dessus de l'actif sans état d'historique (le calcul qui suit fait l'état)
+    void addLayerQuiet(const QString& name);
     void layerFromBackground(const QString& name, img::BlendMode mode = img::BlendMode::Normal, int opacity = 100);
     bool backgroundFromLayer(img::Rgba8 fill);
 
@@ -868,6 +965,11 @@ public:
     // Les calques qu'une transformation emporterait ensemble (vide : le calque actif seul)
     std::vector<int> transformMembers() const;
     bool transformingOutline() const { return floating_ && floating_->outline; }
+    // Transformation libre du tracé (PhotoCraft begin_path) : le tracé de travail ou enregistré index se transforme
+    // seul, sans pixels ; pathBeforeTransform() le donne tel qu'il était, pour l'aperçu. Faux sans point à transformer.
+    bool beginPathTransform(int index);
+    bool transformingPath() const { return floating_ && floating_->path >= 0; }
+    const img::Path& pathBeforeTransform() const { return floating_->pathBefore; }
     const QImage& floatingImage() const { return floating_->image; }
     QRect floatingRect() const { return floating_->rect; }
     // Le groupe d'écrêtage du calque qui se transforme, pour l'aperçu : sa base, ou les calques écrêtés sur lui (au
@@ -915,6 +1017,7 @@ private:
     bool maskEditPending_ = false; // densité ou contour progressif du masque changés, pas encore validés
     bool vectorMaskEdit_ = false;  // … ceux du masque vectoriel
     int selectedNote_ = -1;
+    bool imageAssets_ = false;
     std::vector<uint32_t> selectedSlices_;
     std::optional<QRect> selectedAuto_;
     uint64_t backgroundUid_ = 0; // identifiant de l'ancien arrière-plan, pour Arrière-plan d'après un calque
@@ -959,6 +1062,9 @@ private:
     img::Document doc_;
     img::History history_;
     QString path_, untitled_;
+    bool fresh_ = true; // aucun état depuis l'ouverture : l'instantané d'ouverture prend encore le nom du document
+    std::optional<uint64_t> saveSnapshot_; // instantané du dernier enregistrement (Options d'historique)
+    uint64_t saveSnapshotStateId_ = 0;
     QPointer<Session> smartParent_;
     uint64_t smartContentsId_ = 0;
     bool modified_ = false;
@@ -980,6 +1086,8 @@ private:
         bool shape = false; // calque de forme : le tracé se transforme
         bool outline = false; // Transformer la sélection : seul le contour
         bool maskOnly = false; // masque délié ciblé : il se transforme seul (PhotoCraft)
+        int path = -1;         // tracé du panneau Tracés transformé seul (Transformation libre du tracé)
+        img::Path pathBefore;
         int layer = 0;
         img::Layer original, source; // calque avant la transformation ; pixels transformés
         img::Mask selection;
@@ -993,6 +1101,8 @@ private:
     void renderClipGroup(Floating& f) const;
     bool beginTransformMany(const std::vector<int>& members);
     void endTransformMany(Floating& f, const std::function<void(img::Layer&)>& apply, bool changed, const QString& name);
+    // Fin de la transformation d'un tracé seul : map (nul : annulée) passe sur ses points
+    void endPathTransform(const Floating& f, const std::function<void(img::Path&)>* map, const QString& label);
     std::optional<Floating> floating_;
     std::optional<img::LiftedPixels> lifting_; // pixels sélectionnés en cours de déplacement
     QPoint liftedBy_;

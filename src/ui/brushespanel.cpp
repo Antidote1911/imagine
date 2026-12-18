@@ -161,38 +161,81 @@ BrushLibrary& BrushLibrary::instance()
     return lib;
 }
 
+namespace {
+
+img::BrushPreset readUserBrush(const QVariantMap& m, bool* ok)
+{
+    img::BrushPreset p;
+    const int w = m.value(QStringLiteral("w")).toInt(), h = m.value(QStringLiteral("h")).toInt();
+    const QByteArray data = qUncompress(m.value(QStringLiteral("tip")).toByteArray());
+    *ok = w > 0 && h > 0 && data.size() == static_cast<qsizetype>(w) * h;
+    if (!*ok) return p;
+    auto tip = std::make_shared<img::BrushTip>();
+    tip->width = w;
+    tip->height = h;
+    tip->data.assign(data.begin(), data.end());
+    p.name = m.value(QStringLiteral("name")).toString().toStdString();
+    p.brush.tip = std::move(tip);
+    p.brush.size = m.value(QStringLiteral("size"), std::max(w, h)).toFloat();
+    p.brush.spacing = m.value(QStringLiteral("spacing"), 0.25).toFloat();
+    p.brush.pressureSize = false;
+    p.capturesSize = true;
+    return p;
+}
+
+const img::BrushPreset* builtinBrush(const std::string& name)
+{
+    for (const img::BrushPreset& p : img::builtinBrushPresets())
+        if (p.name == name) return &p;
+    return nullptr;
+}
+
+} // namespace
+
 BrushLibrary::BrushLibrary()
 {
-    // Formes des séances précédentes : nom, taille, pas, largeur, hauteur, pointe compressée
     QSettings settings;
-    const QVariantList saved = settings.value(QStringLiteral("brushes/custom")).toList();
-    for (const QVariant& v : saved) {
-        const QVariantMap m = v.toMap();
-        const int w = m.value(QStringLiteral("w")).toInt(), h = m.value(QStringLiteral("h")).toInt();
-        const QByteArray data = qUncompress(m.value(QStringLiteral("tip")).toByteArray());
-        if (w <= 0 || h <= 0 || data.size() != static_cast<qsizetype>(w) * h) continue;
-        auto tip = std::make_shared<img::BrushTip>();
-        tip->width = w;
-        tip->height = h;
-        tip->data.assign(data.begin(), data.end());
-        img::BrushPreset p;
-        p.name = m.value(QStringLiteral("name")).toString().toStdString();
-        p.brush.tip = std::move(tip);
-        p.brush.size = m.value(QStringLiteral("size"), std::max(w, h)).toFloat();
-        p.brush.spacing = m.value(QStringLiteral("spacing"), 0.25).toFloat();
-        p.brush.pressureSize = false;
-        p.capturesSize = true;
-        user_.push_back(std::move(p));
+    if (settings.contains(QStringLiteral("brushes/library"))) {
+        // Liste retouchée par le Gestionnaire : formes intégrées par leur nom d'origine, formes de l'utilisateur entières
+        for (const QVariant& v : settings.value(QStringLiteral("brushes/library")).toList()) {
+            const QVariantMap m = v.toMap();
+            const std::string origin = m.value(QStringLiteral("builtin")).toString().toStdString();
+            if (!origin.empty()) {
+                if (const img::BrushPreset* b = builtinBrush(origin)) {
+                    Entry e{*b, origin};
+                    e.preset.name = m.value(QStringLiteral("name"), QString::fromStdString(origin)).toString().toStdString();
+                    all_.push_back(std::move(e));
+                }
+                continue;
+            }
+            bool ok = false;
+            img::BrushPreset p = readUserBrush(m, &ok);
+            if (ok) all_.push_back({std::move(p), {}});
+        }
+        return;
+    }
+    for (const img::BrushPreset& p : img::builtinBrushPresets()) all_.push_back({p, p.name});
+    // Formes des séances précédentes : nom, taille, pas, largeur, hauteur, pointe compressée
+    for (const QVariant& v : settings.value(QStringLiteral("brushes/custom")).toList()) {
+        bool ok = false;
+        img::BrushPreset p = readUserBrush(v.toMap(), &ok);
+        if (ok) all_.push_back({std::move(p), {}});
     }
 }
 
 void BrushLibrary::save() const
 {
     QVariantList out;
-    for (const img::BrushPreset& p : user_) {
-        if (!p.brush.tip) continue;
+    for (const Entry& e : all_) {
+        const img::BrushPreset& p = e.preset;
         QVariantMap m;
         m.insert(QStringLiteral("name"), QString::fromStdString(p.name));
+        if (!e.builtin.empty()) {
+            m.insert(QStringLiteral("builtin"), QString::fromStdString(e.builtin));
+            out << m;
+            continue;
+        }
+        if (!p.brush.tip) continue;
         m.insert(QStringLiteral("size"), p.brush.size);
         m.insert(QStringLiteral("spacing"), p.brush.spacing);
         m.insert(QStringLiteral("w"), p.brush.tip->width);
@@ -200,13 +243,57 @@ void BrushLibrary::save() const
         m.insert(QStringLiteral("tip"), qCompress(QByteArray(reinterpret_cast<const char*>(p.brush.tip->data.data()), static_cast<qsizetype>(p.brush.tip->data.size()))));
         out << m;
     }
-    QSettings().setValue(QStringLiteral("brushes/custom"), out);
+    QSettings settings;
+    settings.setValue(QStringLiteral("brushes/library"), out);
+    settings.remove(QStringLiteral("brushes/custom"));
 }
 
 void BrushLibrary::add(img::BrushPreset preset)
 {
-    user_.push_back(std::move(preset));
+    preset.group.clear();
+    all_.push_back({std::move(preset), {}});
     save();
+    emit changed();
+}
+
+bool BrushLibrary::rename(int index, const QString& name)
+{
+    const QString text = name.trimmed();
+    if (index < 0 || index >= count() || text.isEmpty()) return false;
+    for (int i = 0; i < count(); ++i)
+        if (i != index && QString::fromStdString(all_[static_cast<size_t>(i)].preset.name).compare(text, Qt::CaseInsensitive) == 0) return false;
+    img::BrushPreset& p = all_[static_cast<size_t>(index)].preset;
+    if (p.name == text.toStdString()) return true;
+    p.name = text.toStdString();
+    // Une forme intégrée renommée est une forme de l'utilisateur : elle garde sa place, sa pointe et son groupe
+    save();
+    emit changed();
+    return true;
+}
+
+void BrushLibrary::remove(int index)
+{
+    if (index < 0 || index >= count()) return;
+    all_.erase(all_.begin() + index);
+    save();
+    emit changed();
+}
+
+void BrushLibrary::move(int index, int to)
+{
+    if (index < 0 || index >= count() || to < 0 || to >= count() || to == index) return;
+    Entry e = std::move(all_[static_cast<size_t>(index)]);
+    all_.erase(all_.begin() + index);
+    all_.insert(all_.begin() + to, std::move(e));
+    save();
+    emit changed();
+}
+
+void BrushLibrary::reset()
+{
+    all_.clear();
+    for (const img::BrushPreset& p : img::builtinBrushPresets()) all_.push_back({p, p.name});
+    QSettings().remove(QStringLiteral("brushes/library"));
     emit changed();
 }
 
@@ -230,15 +317,11 @@ QString BrushLibrary::nextName(const QString& document) const
     }
 }
 
-int BrushLibrary::count() const { return static_cast<int>(img::builtinBrushPresets().size() + user_.size()); }
+int BrushLibrary::count() const { return static_cast<int>(all_.size()); }
 
 const img::BrushPreset* BrushLibrary::at(int index) const
 {
-    const auto& builtin = img::builtinBrushPresets();
-    if (index < 0) return nullptr;
-    if (static_cast<size_t>(index) < builtin.size()) return &builtin[static_cast<size_t>(index)];
-    const size_t u = static_cast<size_t>(index) - builtin.size();
-    return u < user_.size() ? &user_[u] : nullptr;
+    return index >= 0 && index < count() ? &all_[static_cast<size_t>(index)].preset : nullptr;
 }
 
 void markBrushPreset(QTreeWidget* list, const std::string& name)
@@ -256,11 +339,16 @@ void markBrushPreset(QTreeWidget* list, const std::string& name)
 void fillBrushPresetList(QTreeWidget* list, int iconWidth, int iconHeight)
 {
     list->clear();
-    const auto& presets = img::builtinBrushPresets();
-    for (const std::string& group : img::brushPresetGroups()) {
-        auto* folder = new QTreeWidgetItem(list, {QString::fromStdString(group)});
-        folder->setFlags(Qt::ItemIsEnabled);
-        {
+    // Une suite de formes du même groupe fait un dossier ; les formes de l'utilisateur, sans groupe, restent hors des dossiers
+    const BrushLibrary& lib = BrushLibrary::instance();
+    QTreeWidgetItem* folder = nullptr;
+    std::string current;
+    for (int i = 0; i < lib.count(); ++i) {
+        const img::BrushPreset& p = *lib.at(i);
+        if (p.group.empty()) folder = nullptr;
+        else if (!folder || p.group != current) {
+            folder = new QTreeWidgetItem(list, {QString::fromStdString(p.group)});
+            folder->setFlags(Qt::ItemIsEnabled);
             // Icône de dossier à gauche d'une case de la taille des vignettes
             QPixmap pad(iconWidth, iconHeight);
             pad.fill(Qt::transparent);
@@ -269,20 +357,12 @@ void fillBrushPresetList(QTreeWidget* list, int iconWidth, int iconHeight)
             painter.end();
             folder->setIcon(0, QIcon(pad));
         }
-        for (size_t i = 0; i < presets.size(); ++i) {
-            if (presets[i].group != group) continue;
-            auto* item = new QTreeWidgetItem(folder, {QString::fromStdString(presets[i].name)});
-            item->setIcon(0, QIcon(brushPresetThumbnail(presets[i].brush, iconWidth, iconHeight)));
-            item->setData(0, Qt::UserRole, static_cast<int>(i));
-            item->setToolTip(0, item->text(0));
-        }
-        folder->setExpanded(true);
-    }
-    const auto& user = BrushLibrary::instance().user();
-    for (size_t i = 0; i < user.size(); ++i) {
-        auto* item = new QTreeWidgetItem(list, {QString::fromStdString(user[i].name)});
-        item->setIcon(0, QIcon(brushPresetThumbnail(user[i].brush, iconWidth, iconHeight)));
-        item->setData(0, Qt::UserRole, static_cast<int>(presets.size() + i));
+        current = p.group;
+        auto* item = folder ? new QTreeWidgetItem(folder, {QString::fromStdString(p.name)}) : new QTreeWidgetItem(list, {QString::fromStdString(p.name)});
+        item->setIcon(0, QIcon(brushPresetThumbnail(p.brush, iconWidth, iconHeight)));
+        item->setData(0, Qt::UserRole, i);
         item->setToolTip(0, item->text(0));
     }
+    for (int i = 0; i < list->topLevelItemCount(); ++i)
+        if (list->topLevelItem(i)->childCount() > 0) list->topLevelItem(i)->setExpanded(true);
 }

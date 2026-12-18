@@ -1,0 +1,510 @@
+#include "mergehdr.h"
+
+#include "imageio.h"
+#include "psdfiles.h"
+
+#include <QButtonGroup>
+#include <QCheckBox>
+#include <QComboBox>
+#include <QDialogButtonBox>
+#include <QDir>
+#include <QDoubleSpinBox>
+#include <QFileDialog>
+#include <QFileInfo>
+#include <QFormLayout>
+#include <QGroupBox>
+#include <QHBoxLayout>
+#include <QLabel>
+#include <QListWidget>
+#include <QMessageBox>
+#include <QPixmap>
+#include <QPushButton>
+#include <QRadioButton>
+#include <QSettings>
+#include <QVBoxLayout>
+
+#include <algorithm>
+#include <cmath>
+#include <numeric>
+
+namespace mergehdr {
+
+namespace {
+const char* kGroup = "mergeHdr";
+
+// Nombre tapé avec un point ou une virgule ; « f/ » permis devant une ouverture
+std::optional<double> number(QString text)
+{
+    text = text.trimmed();
+    if (text.startsWith(QLatin1String("f/"), Qt::CaseInsensitive)) text = text.mid(2);
+    bool ok = false;
+    const double v = text.replace(QLatin1Char(','), QLatin1Char('.')).toDouble(&ok);
+    if (!ok || !std::isfinite(v)) return std::nullopt;
+    return v;
+}
+} // namespace
+
+std::optional<double> evOf(double t, double f, double iso)
+{
+    if (!(std::isfinite(t) && std::isfinite(f) && std::isfinite(iso)) || t <= 0 || f <= 0 || iso <= 0) return std::nullopt;
+    const double n = std::max(f, 0.1);
+    const double factor = t * iso / 100 / (n * n);
+    if (!std::isfinite(factor) || factor <= 0) return std::nullopt;
+    const double ev = std::log2(factor);
+    if (!std::isfinite(ev)) return std::nullopt;
+    return ev;
+}
+
+std::optional<double> seconds(const QString& text)
+{
+    const QString t = text.trimmed();
+    std::optional<double> v;
+    if (const int slash = t.indexOf(QLatin1Char('/')); slash >= 0) {
+        const auto n = number(t.left(slash)), d = number(t.mid(slash + 1));
+        if (n && d && *d != 0) v = *n / *d;
+    } else {
+        v = number(t);
+    }
+    if (!v || !std::isfinite(*v) || *v <= 0) return std::nullopt;
+    return v;
+}
+
+void Settings::save() const
+{
+    QSettings s;
+    s.beginGroup(QLatin1String(kGroup));
+    s.setValue(QStringLiteral("removeGhosts"), removeGhosts);
+    s.setValue(QStringLiteral("mode"), mode);
+    s.setValue(QStringLiteral("method"), static_cast<int>(tone.method));
+    s.setValue(QStringLiteral("radius"), tone.radius);
+    s.setValue(QStringLiteral("strength"), tone.strength);
+    s.setValue(QStringLiteral("gamma"), tone.gamma);
+    s.setValue(QStringLiteral("exposure"), tone.exposure);
+    s.setValue(QStringLiteral("detail"), tone.detail);
+    s.setValue(QStringLiteral("shadow"), tone.shadow);
+    s.setValue(QStringLiteral("highlight"), tone.highlight);
+    s.setValue(QStringLiteral("vibrance"), tone.vibrance);
+    s.setValue(QStringLiteral("saturation"), tone.saturation);
+}
+
+Settings Settings::load()
+{
+    Settings r;
+    QSettings s;
+    s.beginGroup(QLatin1String(kGroup));
+    r.removeGhosts = s.value(QStringLiteral("removeGhosts"), false).toBool();
+    r.mode = s.value(QStringLiteral("mode"), 16).toInt();
+    if (r.mode != 32 && r.mode != 8) r.mode = 16;
+    r.tone.method = static_cast<img::HdrToning::Method>(std::clamp(s.value(QStringLiteral("method"), 0).toInt(), 0, 3));
+    const auto f = [&](const char* key, float def, float lo, float hi) { return std::clamp(s.value(QLatin1String(key), def).toFloat(), lo, hi); };
+    r.tone.radius = f("radius", r.tone.radius, 1, 500);
+    r.tone.strength = f("strength", r.tone.strength, 0.1f, 4);
+    r.tone.gamma = f("gamma", r.tone.gamma, 0.01f, 9.99f);
+    r.tone.exposure = f("exposure", r.tone.exposure, -5, 5);
+    r.tone.detail = f("detail", r.tone.detail, -100, 300);
+    r.tone.shadow = f("shadow", r.tone.shadow, -100, 100);
+    r.tone.highlight = f("highlight", r.tone.highlight, -100, 100);
+    r.tone.vibrance = f("vibrance", r.tone.vibrance, -100, 100);
+    r.tone.saturation = f("saturation", r.tone.saturation, -100, 100);
+    return r;
+}
+
+} // namespace mergehdr
+
+// ---------------------------------------------------------------- fichiers sources
+
+HdrSourcesDialog::HdrSourcesDialog(QWidget* parent, bool hasDocuments, std::function<std::pair<QStringList, bool>()> openFiles)
+    : QDialog(parent), openFiles_(std::move(openFiles))
+{
+    setObjectName(QStringLiteral("mergeHdrSources"));
+    setWindowTitle(tr("Fusion HDR Pro"));
+    auto* outer = new QHBoxLayout(this);
+    auto* group = new QGroupBox(tr("Fichiers sources"));
+    auto* main = new QVBoxLayout(group);
+    auto* intro = new QLabel(tr("Choisissez au moins deux fichiers d'une série d'expositions à fusionner pour créer une image à grande gamme dynamique."));
+    intro->setWordWrap(true);
+    main->addWidget(intro);
+    auto* top = new QHBoxLayout;
+    top->addWidget(new QLabel(tr("Utiliser :")));
+    use_ = new QComboBox;
+    use_->setObjectName(QStringLiteral("hdrUse"));
+    use_->addItems({tr("Fichiers"), tr("Dossier")});
+    top->addWidget(use_);
+    top->addStretch();
+    main->addLayout(top);
+    auto* row = new QHBoxLayout;
+    list_ = new QListWidget;
+    list_->setObjectName(QStringLiteral("hdrSources"));
+    list_->setSelectionMode(QAbstractItemView::SingleSelection);
+    row->addWidget(list_, 1);
+    auto* side = new QVBoxLayout;
+    browse_ = new QPushButton(tr("Parcourir…"));
+    remove_ = new QPushButton(tr("Supprimer"));
+    addOpen_ = new QPushButton(tr("Ajouter les fichiers ouverts"));
+    browse_->setObjectName(QStringLiteral("hdrBrowse"));
+    remove_->setObjectName(QStringLiteral("hdrRemove"));
+    addOpen_->setObjectName(QStringLiteral("hdrAddOpen"));
+    addOpen_->setEnabled(hasDocuments);
+    for (QPushButton* b : {browse_, remove_, addOpen_}) side->addWidget(b);
+    side->addStretch();
+    row->addLayout(side);
+    main->addLayout(row, 1);
+    align_ = new QCheckBox(tr("Tenter d'aligner automatiquement les images sources"));
+    align_->setObjectName(QStringLiteral("hdrAlign"));
+    align_->setChecked(QSettings().value(QStringLiteral("mergeHdr/align"), true).toBool());
+    main->addWidget(align_);
+    outer->addWidget(group, 1);
+    // OK et Annuler sur le côté, comme dans Photoshop
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, Qt::Vertical);
+    ok_ = buttons->button(QDialogButtonBox::Ok);
+    ok_->setText(tr("OK"));
+    buttons->button(QDialogButtonBox::Cancel)->setText(tr("Annuler"));
+    outer->addWidget(buttons);
+    connect(buttons, &QDialogButtonBox::accepted, this, [this] {
+        QSettings().setValue(QStringLiteral("mergeHdr/align"), align_->isChecked());
+        accept();
+    });
+    connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
+    connect(browse_, &QPushButton::clicked, this, [this] {
+        const QString dir = QSettings().value(QStringLiteral("files/lastDir")).toString();
+        if (use_->currentIndex() == 1) {
+            const QString folder = QFileDialog::getExistingDirectory(this, tr("Choisir un dossier"), dir);
+            if (!folder.isEmpty()) addFolder(folder);
+        } else {
+            addFiles(QFileDialog::getOpenFileNames(this, tr("Ouvrir"), dir));
+        }
+    });
+    connect(remove_, &QPushButton::clicked, this, [this] {
+        qDeleteAll(list_->selectedItems());
+        refresh();
+    });
+    connect(addOpen_, &QPushButton::clicked, this, &HdrSourcesDialog::addOpenFiles);
+    connect(list_, &QListWidget::itemSelectionChanged, this, &HdrSourcesDialog::refresh);
+    resize(600, 360);
+    refresh();
+}
+
+QStringList HdrSourcesDialog::files() const
+{
+    QStringList out;
+    for (int i = 0; i < list_->count(); ++i) out << list_->item(i)->data(Qt::UserRole).toString();
+    return out;
+}
+
+bool HdrSourcesDialog::align() const { return align_->isChecked(); }
+
+void HdrSourcesDialog::addFiles(const QStringList& paths)
+{
+    const QStringList have = files();
+    for (const QString& path : paths) {
+        if (path.isEmpty() || have.contains(path) || files().contains(path)) continue;
+        auto* item = new QListWidgetItem(QFileInfo(path).fileName(), list_);
+        item->setData(Qt::UserRole, path);
+        item->setToolTip(path);
+    }
+    refresh();
+}
+
+void HdrSourcesDialog::addFolder(const QString& folder)
+{
+    // Les images du dossier, par ordre de nom
+    QStringList patterns = psdfiles::patterns();
+    for (const QString& f : imageio::readableSuffixes()) patterns << QStringLiteral("*.") + f;
+    patterns << QStringLiteral("*.imagine");
+    QStringList paths;
+    for (const QFileInfo& f : QDir(folder).entryInfoList(patterns, QDir::Files, QDir::Name)) paths << f.absoluteFilePath();
+    addFiles(paths);
+}
+
+void HdrSourcesDialog::addOpenFiles()
+{
+    if (!openFiles_) return;
+    const auto [paths, skipped] = openFiles_();
+    addFiles(paths);
+    if (skipped) QMessageBox::information(this, tr("Fusion HDR Pro"), tr("Les documents doivent être enregistrés avant de pouvoir être fusionnés."));
+}
+
+void HdrSourcesDialog::refresh()
+{
+    // L'alignement (qui garde sa coche) et OK attendent deux fichiers
+    const bool ready = list_->count() >= 2;
+    ok_->setEnabled(ready);
+    align_->setEnabled(ready);
+    remove_->setEnabled(!list_->selectedItems().isEmpty());
+}
+
+// ---------------------------------------------------------------- IL manuels
+
+namespace {
+const QStringList kTimes = {QStringLiteral("1/2000"), QStringLiteral("1/1000"), QStringLiteral("1/500"), QStringLiteral("1/250"),
+                            QStringLiteral("1/125"),  QStringLiteral("1/60"),   QStringLiteral("1/30"),  QStringLiteral("1/15"),
+                            QStringLiteral("1/8"),    QStringLiteral("1/4"),    QStringLiteral("1/2"),   QStringLiteral("1"),
+                            QStringLiteral("2"),      QStringLiteral("4"),      QStringLiteral("8"),     QStringLiteral("16")};
+const QStringList kStops = {QStringLiteral("1.0"), QStringLiteral("1.4"), QStringLiteral("2.0"),  QStringLiteral("2.8"),
+                            QStringLiteral("4.0"), QStringLiteral("5.6"), QStringLiteral("8.0"),  QStringLiteral("11.0"),
+                            QStringLiteral("16.0"), QStringLiteral("22.0"), QStringLiteral("32.0")};
+const QStringList kIsos = {QStringLiteral("25"), QStringLiteral("50"), QStringLiteral("100"), QStringLiteral("200"),
+                           QStringLiteral("400"), QStringLiteral("800"), QStringLiteral("1600")};
+} // namespace
+
+HdrManualEvDialog::HdrManualEvDialog(QWidget* parent, std::vector<Source> sources) : QDialog(parent), sources_(std::move(sources))
+{
+    setObjectName(QStringLiteral("mergeHdrManualEv"));
+    setWindowTitle(tr("Définir l'IL manuellement"));
+    // De la plus claire à la plus sombre (les égales gardent l'ordre de la liste)
+    order_.resize(sources_.size());
+    std::iota(order_.begin(), order_.end(), 0);
+    std::stable_sort(order_.begin(), order_.end(), [this](int a, int b) { return sources_[a].brightness > sources_[b].brightness; });
+    set_.resize(sources_.size());
+    seen_.assign(sources_.size(), false);
+    auto* outer = new QHBoxLayout(this);
+    auto* left = new QVBoxLayout;
+    preview_ = new QLabel;
+    preview_->setFixedSize(220, 160);
+    preview_->setAlignment(Qt::AlignCenter);
+    left->addWidget(preview_);
+    auto* nav = new QHBoxLayout;
+    prev_ = new QPushButton(QStringLiteral("<"));
+    next_ = new QPushButton(QStringLiteral(">"));
+    prev_->setObjectName(QStringLiteral("hdrEvPrevious"));
+    next_->setObjectName(QStringLiteral("hdrEvNext"));
+    caption_ = new QLabel;
+    caption_->setObjectName(QStringLiteral("hdrEvCaption"));
+    caption_->setAlignment(Qt::AlignCenter);
+    nav->addWidget(prev_);
+    nav->addWidget(caption_, 1);
+    nav->addWidget(next_);
+    left->addLayout(nav);
+    name_ = new QLabel;
+    name_->setAlignment(Qt::AlignCenter);
+    left->addWidget(name_);
+    outer->addLayout(left);
+    auto* right = new QVBoxLayout;
+    byCamera_ = new QRadioButton(tr("Durée d'exposition, ouverture et ISO"));
+    byEv_ = new QRadioButton(tr("IL"));
+    byCamera_->setObjectName(QStringLiteral("hdrEvByCamera"));
+    byEv_->setObjectName(QStringLiteral("hdrEvByEv"));
+    byCamera_->setChecked(true);
+    auto* radios = new QButtonGroup(this);
+    radios->addButton(byCamera_);
+    radios->addButton(byEv_);
+    right->addWidget(byCamera_);
+    auto* form = new QFormLayout;
+    const auto combo = [](const QStringList& items, const QString& def, const char* name) {
+        auto* c = new QComboBox;
+        c->setObjectName(QLatin1String(name));
+        c->setEditable(true);
+        c->addItems(items);
+        c->setCurrentText(def);
+        return c;
+    };
+    time_ = combo(kTimes, QStringLiteral("1/60"), "hdrEvTime");
+    f_ = combo(kStops, QStringLiteral("4.0"), "hdrEvStop");
+    iso_ = combo(kIsos, QStringLiteral("100"), "hdrEvIso");
+    form->addRow(tr("Durée d'exposition :"), time_);
+    form->addRow(tr("Ouverture :"), f_);
+    form->addRow(tr("ISO :"), iso_);
+    right->addLayout(form);
+    right->addWidget(byEv_);
+    ev_ = new QDoubleSpinBox;
+    ev_->setObjectName(QStringLiteral("hdrEvValue"));
+    ev_->setRange(-1000, 1000);
+    ev_->setDecimals(2);
+    ev_->setValue(0);
+    right->addWidget(ev_);
+    right->addStretch();
+    outer->addLayout(right, 1);
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, Qt::Vertical);
+    ok_ = buttons->button(QDialogButtonBox::Ok);
+    ok_->setText(tr("OK"));
+    buttons->button(QDialogButtonBox::Cancel)->setText(tr("Annuler"));
+    outer->addWidget(buttons);
+    connect(buttons, &QDialogButtonBox::accepted, this, [this] {
+        store();
+        accept();
+    });
+    connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
+    connect(prev_, &QPushButton::clicked, this, [this] { step(-1); });
+    connect(next_, &QPushButton::clicked, this, [this] { step(1); });
+    connect(byCamera_, &QRadioButton::toggled, this, &HdrManualEvDialog::refresh);
+    for (QComboBox* c : {time_, f_, iso_}) connect(c, &QComboBox::currentTextChanged, this, &HdrManualEvDialog::refresh);
+    connect(ev_, &QDoubleSpinBox::valueChanged, this, &HdrManualEvDialog::refresh);
+    if (!sources_.empty()) seen_[0] = true;
+    load();
+    refresh();
+}
+
+std::optional<double> HdrManualEvDialog::currentEv() const
+{
+    if (byEv_->isChecked()) {
+        const double v = ev_->value();
+        if (!std::isfinite(std::pow(2.0, v)) || std::pow(2.0, v) <= 0) return std::nullopt;
+        return v;
+    }
+    const auto t = mergehdr::seconds(time_->currentText());
+    QString fs = f_->currentText().trimmed(), is = iso_->currentText().trimmed();
+    if (fs.startsWith(QLatin1String("f/"), Qt::CaseInsensitive)) fs = fs.mid(2);
+    bool okF = false, okI = false;
+    const double f = QString(fs).replace(QLatin1Char(','), QLatin1Char('.')).toDouble(&okF);
+    const double iso = QString(is).replace(QLatin1Char(','), QLatin1Char('.')).toDouble(&okI);
+    if (!t || !okF || !okI) return std::nullopt;
+    return mergehdr::evOf(*t, f, iso);
+}
+
+void HdrManualEvDialog::store()
+{
+    if (order_.empty()) return;
+    Values v;
+    v.byEv = byEv_->isChecked();
+    v.time = time_->currentText();
+    v.f = f_->currentText();
+    v.iso = iso_->currentText();
+    v.ev = ev_->value();
+    set_[at_] = v;
+}
+
+void HdrManualEvDialog::load()
+{
+    // Une image déjà réglée reprend ses valeurs ; sinon les champs gardent ce qui vient d'être tapé
+    if (order_.empty() || !set_[at_]) return;
+    const Values& v = *set_[at_];
+    (v.byEv ? byEv_ : byCamera_)->setChecked(true);
+    time_->setCurrentText(v.time);
+    f_->setCurrentText(v.f);
+    iso_->setCurrentText(v.iso);
+    ev_->setValue(v.ev);
+}
+
+void HdrManualEvDialog::step(int delta)
+{
+    const int to = std::clamp(at_ + delta, 0, static_cast<int>(order_.size()) - 1);
+    if (to == at_) return;
+    store();
+    at_ = to;
+    seen_[at_] = true;
+    load();
+    refresh();
+}
+
+void HdrManualEvDialog::refresh()
+{
+    const int n = static_cast<int>(order_.size());
+    if (n == 0) return;
+    const Source& s = sources_[order_[at_]];
+    preview_->setPixmap(QPixmap::fromImage(s.preview.scaled(preview_->size(), Qt::KeepAspectRatio, Qt::SmoothTransformation)));
+    caption_->setText(tr("Image %1 sur %2").arg(at_ + 1).arg(n));
+    name_->setText(s.name);
+    prev_->setEnabled(at_ > 0);
+    next_->setEnabled(at_ + 1 < n);
+    const bool camera = byCamera_->isChecked();
+    for (QWidget* w : {static_cast<QWidget*>(time_), static_cast<QWidget*>(f_), static_cast<QWidget*>(iso_)}) w->setEnabled(camera);
+    ev_->setEnabled(!camera);
+    ok_->setEnabled(std::ranges::all_of(seen_, [](bool b) { return b; }) && currentEv().has_value());
+}
+
+std::vector<double> HdrManualEvDialog::evs() const
+{
+    // Dans l'ordre de la liste ; une image jamais réglée prend les valeurs de la boîte telles quelles
+    std::vector<double> out(sources_.size(), 0);
+    const std::optional<double> fallback = currentEv();
+    for (size_t k = 0; k < order_.size(); ++k) {
+        std::optional<double> ev;
+        if (const auto& v = set_[k]) {
+            if (v->byEv) ev = v->ev;
+            else if (const auto t = mergehdr::seconds(v->time)) {
+                bool okF = false, okI = false;
+                const double f = QString(v->f).remove(QStringLiteral("f/")).replace(QLatin1Char(','), QLatin1Char('.')).toDouble(&okF);
+                const double iso = QString(v->iso).replace(QLatin1Char(','), QLatin1Char('.')).toDouble(&okI);
+                if (okF && okI) ev = mergehdr::evOf(*t, f, iso);
+            }
+        }
+        out[order_[k]] = ev.value_or(fallback.value_or(0));
+    }
+    return out;
+}
+
+// ---------------------------------------------------------------- réglages
+
+MergeHdrSettingsDialog::MergeHdrSettingsDialog(QWidget* parent, const mergehdr::Settings& initial) : QDialog(parent)
+{
+    setObjectName(QStringLiteral("mergeHdrSettings"));
+    setWindowTitle(tr("Fusion HDR Pro"));
+    auto* form = new QFormLayout(this);
+    ghosts_ = new QCheckBox(tr("Supprimer les fantômes"));
+    ghosts_->setObjectName(QStringLiteral("hdrRemoveGhosts"));
+    ghosts_->setChecked(initial.removeGhosts);
+    form->addRow(ghosts_);
+    mode_ = new QComboBox;
+    mode_->setObjectName(QStringLiteral("hdrMode"));
+    mode_->addItem(tr("32 bits"), 32);
+    mode_->addItem(tr("16 bits"), 16);
+    mode_->addItem(tr("8 bits"), 8);
+    mode_->setCurrentIndex(std::max(0, mode_->findData(initial.mode)));
+    form->addRow(tr("Mode :"), mode_);
+    method_ = new QComboBox;
+    method_->setObjectName(QStringLiteral("hdrMethod"));
+    // Dans l'ordre de HdrToning::Method
+    method_->addItems({tr("Adaptation locale"), tr("Égaliser l'histogramme"), tr("Exposition et gamma"), tr("Compression des tons clairs")});
+    method_->setCurrentIndex(static_cast<int>(initial.tone.method));
+    form->addRow(tr("Méthode :"), method_);
+    const auto spin = [&](const QString& label, const char* name, double lo, double hi, double value, int decimals, double step, const QString& suffix = {}) {
+        auto* s = new QDoubleSpinBox;
+        s->setObjectName(QLatin1String(name));
+        s->setRange(lo, hi);
+        s->setDecimals(decimals);
+        s->setSingleStep(step);
+        s->setValue(value);
+        s->setSuffix(suffix);
+        form->addRow(label, s);
+        return s;
+    };
+    const img::HdrToning& t = initial.tone;
+    radius_ = spin(tr("Rayon :"), "hdrRadius", 1, 500, t.radius, 0, 1, QStringLiteral(" px"));
+    strength_ = spin(tr("Intensité :"), "hdrStrength", 0.1, 4, t.strength, 2, 0.01);
+    gamma_ = spin(tr("Gamma :"), "hdrGamma", 0.01, 9.99, t.gamma, 2, 0.01);
+    exposure_ = spin(tr("Exposition :"), "hdrExposure", -5, 5, t.exposure, 2, 0.1);
+    detail_ = spin(tr("Détails :"), "hdrDetail", -100, 300, t.detail, 0, 1, QStringLiteral(" %"));
+    shadow_ = spin(tr("Ton foncé :"), "hdrShadow", -100, 100, t.shadow, 0, 1, QStringLiteral(" %"));
+    highlight_ = spin(tr("Ton clair :"), "hdrHighlight", -100, 100, t.highlight, 0, 1, QStringLiteral(" %"));
+    vibrance_ = spin(tr("Vibrance :"), "hdrVibrance", -100, 100, t.vibrance, 0, 1, QStringLiteral(" %"));
+    saturation_ = spin(tr("Saturation :"), "hdrSaturation", -100, 100, t.saturation, 0, 1, QStringLiteral(" %"));
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+    buttons->button(QDialogButtonBox::Ok)->setText(tr("OK"));
+    buttons->button(QDialogButtonBox::Cancel)->setText(tr("Annuler"));
+    form->addRow(buttons);
+    connect(buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
+    connect(mode_, &QComboBox::currentIndexChanged, this, &MergeHdrSettingsDialog::refresh);
+    connect(method_, &QComboBox::currentIndexChanged, this, &MergeHdrSettingsDialog::refresh);
+    refresh();
+}
+
+void MergeHdrSettingsDialog::refresh()
+{
+    // 32 bits garde la radiance telle quelle : aucune méthode. Chaque méthode n'active que ses réglages
+    const bool toned = mode_->currentData().toInt() != 32;
+    using M = img::HdrToning::Method;
+    const auto m = static_cast<M>(method_->currentIndex());
+    const bool local = toned && m == M::LocalAdaptation, gammaToo = toned && (m == M::LocalAdaptation || m == M::ExposureGamma);
+    method_->setEnabled(toned);
+    for (QWidget* w : {radius_, strength_, detail_, shadow_, highlight_, vibrance_, saturation_}) w->setEnabled(local);
+    for (QWidget* w : {gamma_, exposure_}) w->setEnabled(gammaToo);
+}
+
+mergehdr::Settings MergeHdrSettingsDialog::settings() const
+{
+    mergehdr::Settings s;
+    s.removeGhosts = ghosts_->isChecked();
+    s.mode = mode_->currentData().toInt();
+    s.tone.method = static_cast<img::HdrToning::Method>(method_->currentIndex());
+    s.tone.radius = static_cast<float>(radius_->value());
+    s.tone.strength = static_cast<float>(strength_->value());
+    s.tone.gamma = static_cast<float>(gamma_->value());
+    s.tone.exposure = static_cast<float>(exposure_->value());
+    s.tone.detail = static_cast<float>(detail_->value());
+    s.tone.shadow = static_cast<float>(shadow_->value());
+    s.tone.highlight = static_cast<float>(highlight_->value());
+    s.tone.vibrance = static_cast<float>(vibrance_->value());
+    s.tone.saturation = static_cast<float>(saturation_->value());
+    return s;
+}

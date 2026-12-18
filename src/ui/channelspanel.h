@@ -6,7 +6,9 @@
 // Clic : la couche devient la cible et la seule montrée ; Maj + clic l'ajoute ; clic sur l'œil : montrée ou
 // cachée ; Ctrl + clic : sélection d'après la couche ; double-clic sur le nom d'une couche alpha : la renommer ;
 // double-clic sur sa vignette : Options de couche. Boutons du bas : Récupérer la couche comme sélection,
-// Mémoriser la sélection comme couche, Créer une couche, Supprimer la couche actuelle.
+// Mémoriser la sélection comme couche, Créer une couche (Alt : la boîte Nouvelle couche), Supprimer la couche actuelle.
+// Une couche alpha se glisse pour changer l'ordre, ou sur un bouton du bas : Supprimer, Créer (une copie), Récupérer
+// (PhotoCraft channels_panel).
 #pragma once
 
 #include <QPointer>
@@ -30,6 +32,7 @@ public:
 
 signals:
     void newSpotRequested();
+    void newChannelRequested(); // Nouvelle couche… : sa boîte d'options
     void mergeSpotRequested(int channel);
     void splitRequested(); // Diviser les couches
     void mergeRequested(); // Fusionner les couches…
@@ -41,6 +44,7 @@ public:
 
 protected:
     void showEvent(QShowEvent* e) override;
+    bool eventFilter(QObject* watched, QEvent* e) override;
 
 private:
     void fillMenu(QMenu& menu, int row);
@@ -58,5 +62,13 @@ private:
     QListWidget* list_;
     QToolButton *load_, *save_, *add_, *remove_;
     bool building_ = false;
+    // Glisser d'une ligne de couche alpha
+    Qt::KeyboardModifiers addMods_; // touches du dernier clic sur « Créer une couche »
+    int dragRow_ = -1;
+    int orderSerial_ = 0; // change à chaque déplacement : un clic encore en attente vise une ligne qui a bougé
+    QPoint dragFrom_;
+    bool dragging_ = false;
+    QWidget* dropLine_ = nullptr; // trait de l'emplacement visé
+    void dropAt(QPoint viewportPos);
     bool pending_ = false;
 };

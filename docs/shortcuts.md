@@ -27,7 +27,7 @@ in the menus. You can change them in Edit › Keyboard Shortcuts… (Ctrl+Alt+Sh
 | Alt + click (brush) | pick a color |
 | X, D | swap colors, black and white |
 | F5 | Brush Settings panel |
-| Shift+F5; Alt or Ctrl + Backspace | fill; fill with the foreground or background color |
+| Shift+F5; Alt or Ctrl + Backspace; Ctrl+Alt+Backspace | fill; fill with the foreground or background color; fill from history |
 
 ## View
 

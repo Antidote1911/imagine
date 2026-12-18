@@ -1,10 +1,11 @@
 #include "psdstyle.h"
 
 #include "../adjust.h"
-#include "../lutexport.h"
+#include "../lutfile.h"
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <numeric>
 
 // Calques de réglage : un bloc par réglage, tous de formes différentes.
@@ -134,11 +135,15 @@ std::optional<Adjustment> readLookup(View data)
     if (r.u16() != 1) return std::nullopt;
     const auto d = versionedPrefix(r.rest());
     if (!d) return std::nullopt;
+    // Sans LUT3DFileData : un profil abstrait ou un lien de périphérique, pas encore pris en charge (PhotoCraft)
     const Value* file = d->get("LUT3DFileData");
-    const std::string format = d->enumValue("LUTFormat");
-    if (!file || file->type != Value::Type::Raw || file->raw.empty() || format == "LUTFormat3DL" || format == "LUTFormatLOOK") return std::nullopt;
-    auto lut = parseCube(std::string(file->raw.begin(), file->raw.end()));
-    if (!lut) return std::nullopt;
+    if (!file || file->type != Value::Type::Raw || file->raw.empty()) return std::nullopt;
+    const std::string tag = d->enumValue("LUTFormat");
+    const LutFormat format = tag == "LUTFormat3DL" ? LutFormat::ThreeDl : tag == "LUTFormatLOOK" ? LutFormat::Look : LutFormat::Cube;
+    const std::string bytes(file->raw.begin(), file->raw.end());
+    // Lu comme PhotoCraft : d'après l'extension du format, un XML marqué .cube étant lu comme .look
+    auto lut = parseLutFile(std::string("x.") + lutFormatExtension(format), bytes);
+    if (!lut || !lut->domainIsDefault()) return std::nullopt;
     const bool swapOut = d->enumValue("dataOrder") == "bgrOrder", swapIn = d->enumValue("tableOrder") == "rgbOrder";
     if (swapIn || swapOut) {
         const auto n = static_cast<size_t>(lut->size);
@@ -157,6 +162,9 @@ std::optional<Adjustment> readLookup(View data)
     a.lutSize = lut->size;
     a.lut = std::make_shared<const std::vector<float>>(std::move(lut->data));
     a.lutName = d->text("LUT3DFileName").value_or(d->text("NM  ").value_or(""));
+    // Gardé pour qu'un enregistrement range le fichier tel qu'il a été lu (Photoshop ne le convertit jamais)
+    a.lutSource = std::make_shared<const std::vector<uint8_t>>(file->raw.begin(), file->raw.end());
+    a.lutFormat = format;
     a.tetrahedral = false;
     a.dither = d->flag("Dthr", false);
     return a;
@@ -407,6 +415,8 @@ void writeGradientMap(Writer& w, const Adjustment& a)
 
 } // namespace
 
+std::array<float, 4> canonicalHueBounds(const std::array<float, 4>& b) { return canonicalBounds(b); }
+
 std::optional<Adjustment> parseAdjustment(std::string_view key, View data, const Bytes* cged, const Context& c)
 {
     try {
@@ -545,27 +555,55 @@ std::vector<Block> writeAdjustment(const Adjustment& a, const Context&)
             for (const float v : range) w.i16(word(v, -100, 100));
         return one("selc");
     case Kind::ColorLookup: {
-        // Sans table chargée, une table identité : Photoshop refuse un bloc vide.
-        int n = 2;
-        std::vector<std::array<float, 3>> table;
-        if (a.lut && a.lutSize >= 2 && a.lut->size() == static_cast<size_t>(a.lutSize) * a.lutSize * a.lutSize * 3) {
-            n = a.lutSize;
-            for (size_t i = 0; i < a.lut->size(); i += 3) table.push_back({(*a.lut)[i], (*a.lut)[i + 1], (*a.lut)[i + 2]});
+        // Comme Photoshop, le fichier est rangé tel qu'il a été chargé, dans son format, tant qu'il donne encore la
+        // table du calque ; une table faite ou changée dans Imagine s'écrit en .cube, nommé en conséquence. Sans
+        // table, une table identité 2³ : Photoshop refuse un bloc vide.
+        const int n = a.lutSize;
+        const bool usable = a.lut && n >= 2 && n <= 256 && a.lut->size() >= static_cast<size_t>(n) * n * n * 3;
+        LutFormat format = LutFormat::Cube;
+        std::string data, name = a.lutName;
+        bool dither = a.dither;
+        const auto cubeName = [](std::string s) {
+            std::string lower = s;
+            for (char& c : lower) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+            for (const char* ext : {".3dl", ".look"})
+                if (lower.ends_with(ext)) return s.substr(0, s.size() - std::strlen(ext)) + ".cube";
+            return s;
+        };
+        if (usable) {
+            const size_t len = static_cast<size_t>(n) * n * n * 3;
+            std::optional<LutFile> source;
+            if (a.lutSource)
+                source = parseLutFile(std::string("x.") + lutFormatExtension(a.lutFormat), std::string_view(reinterpret_cast<const char*>(a.lutSource->data()), a.lutSource->size()));
+            if (source && source->size == n && source->data.size() == len && std::equal(source->data.begin(), source->data.end(), a.lut->begin())) {
+                format = a.lutFormat;
+                data.assign(a.lutSource->begin(), a.lutSource->end());
+            } else {
+                LutFile file;
+                file.size = n;
+                file.data.assign(a.lut->begin(), a.lut->begin() + static_cast<std::ptrdiff_t>(len));
+                data = writeCube(file);
+                name = cubeName(name);
+            }
         } else {
-            for (int i = 0; i < 8; ++i) table.push_back({float(i & 1), float(i >> 1 & 1), float(i >> 2)});
+            LutFile id = *identityLut(2);
+            id.title.clear();
+            data = writeCube(id);
+            name = cubeName(name);
+            dither = false;
         }
-        const std::string text = cubeText(table, n, "", "");
+        static const char* const formats[] = {"LUTFormatCUBE", "LUTFormat3DL", "LUTFormatLOOK"};
         w.u16(1);
         writeVersioned(w, Descriptor()
                               .with("lookupType", Value::enumeration("colorLookupType", "3DLUT"))
-                              .with("NM  ", Value::str(a.lutName))
-                              .with("Dthr", Value::boolean(a.dither))
+                              .with("NM  ", Value::str(name))
+                              .with("Dthr", Value::boolean(dither))
                               .with("profile", Value::rawData({}))
-                              .with("LUTFormat", Value::enumeration("LUTFormatType", "LUTFormatCUBE"))
+                              .with("LUTFormat", Value::enumeration("LUTFormatType", formats[static_cast<int>(format)]))
                               .with("dataOrder", Value::enumeration("colorLookupOrder", "rgbOrder"))
                               .with("tableOrder", Value::enumeration("colorLookupOrder", "bgrOrder"))
-                              .with("LUT3DFileData", Value::rawData(Bytes(text.begin(), text.end())))
-                              .with("LUT3DFileName", Value::str(a.lutName)));
+                              .with("LUT3DFileData", Value::rawData(Bytes(data.begin(), data.end())))
+                              .with("LUT3DFileName", Value::str(name)));
         return one("clrL");
     }
     case Kind::Desaturate:

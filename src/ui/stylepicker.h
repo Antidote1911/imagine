@@ -16,6 +16,8 @@ class QMenu;
 class QToolButton;
 class QTreeWidget;
 
+class QSettings;
+
 class StyleLibrary : public QObject {
     Q_OBJECT
 public:
@@ -33,6 +35,8 @@ public:
     // Enregistrer… (style.presets.exportAsl) : les styles donnés en .asl ; erreur ou vide, et remarques
     static QString exportFile(const QString& path, const std::vector<img::StylePreset>& styles, QStringList* notes = nullptr);
     void resetForTests(); // les seuls styles prédéfinis
+    // Migrer les paramètres prédéfinis : les groupes de l'utilisateur des réglages donnés dont le nom manque ici ; rend leur nombre
+    int migrateFrom(QSettings& other);
 
 signals:
     void changed();

@@ -12,6 +12,7 @@
 #include <QSignalBlocker>
 #include <QToolButton>
 
+#include <algorithm>
 #include <cmath>
 
 namespace {
@@ -55,7 +56,7 @@ PathsPanel::PathsPanel(QWidget* parent) : QWidget(parent)
     connect(list_, &QListWidget::itemDoubleClicked, this, [this] { emit actionRequested(Action::Rename, true); });
     connect(list_, &QListWidget::customContextMenuRequested, this, [this](const QPoint& pos) {
         QMenu menu;
-        fillPanelMenu(menu);
+        fillRowMenu(menu);
         menu.exec(list_->viewport()->mapToGlobal(pos));
     });
 
@@ -141,7 +142,11 @@ void PathsPanel::rebuild()
                                              QString::fromStdString(paths[static_cast<size_t>(i)].name), list_);
             QFont f = item->font();
             f.setItalic(paths[static_cast<size_t>(i)].work); // tracé de travail en italique
+            f.setBold(paths[static_cast<size_t>(i)].clipping); // tracé de détourage en gras, comme Photoshop
             item->setFont(f);
+            // Le tracé d'où vient la symétrie de peinture : en bulle d'aide « Tracé de symétrie »
+            if (symmetry_ && *symmetry_ && (*symmetry_)->mode == img::SymmetryMode::Path && (*symmetry_)->source == paths[static_cast<size_t>(i)].name)
+                item->setToolTip(tr("Tracé de symétrie"));
             item->setSizeHint({0, kThumb + 6});
         }
         // Le tracé du calque actif, en dernier et en italique, comme dans Photoshop
@@ -204,8 +209,35 @@ void PathsPanel::fillPanelMenu(QMenu& menu)
         menu.addAction(tr("Fond du tracé…"), this, [this] { emit actionRequested(Action::Fill, true); })->setEnabled(has);
         menu.addAction(tr("Contour du tracé…"), this, [this] { emit actionRequested(Action::Stroke, true); })->setEnabled(has);
         menu.addSeparator();
-        menu.addAction(tr("Tracé de découpe…"))->setEnabled(false); // pas encore fait
+        // Un tracé enregistré au moins (le tracé de travail ne peut pas l'être, comme dans Photoshop)
+        const bool saved = session_ && std::any_of(session_->paths().begin(), session_->paths().end(), [](const img::NamedPath& p) { return !p.work; });
+        QAction* clip = menu.addAction(tr("Tracé de détourage…"), this, [this] { emit actionRequested(Action::Clipping, true); });
+        clip->setObjectName(QStringLiteral("pathClipping"));
+        clip->setEnabled(saved && !session_->isTransforming());
         menu.addSeparator();
         menu.addAction(tr("Options de panneau…"))->setEnabled(false); // pas encore fait
     }
+}
+
+void PathsPanel::setSymmetry(const std::optional<img::Symmetry>* symmetry)
+{
+    symmetry_ = symmetry;
+    rebuild();
+}
+
+void PathsPanel::fillRowMenu(QMenu& menu)
+{
+    fillPanelMenu(menu);
+    // La ligne d'un tracé du panneau : il peut devenir la symétrie de peinture, sauf s'il l'est déjà
+    const int active = session_ ? session_->activePath() : -1;
+    const bool named = active >= 0 && active < static_cast<int>(session_->paths().size());
+    const bool on = symmetry_ && symmetry_->has_value();
+    const bool isSource = named && on && (*symmetry_)->mode == img::SymmetryMode::Path && (*symmetry_)->source == session_->paths()[static_cast<size_t>(active)].name;
+    menu.addSeparator();
+    QAction* make = menu.addAction(tr("Créer un tracé de symétrie"), this, [this] { emit actionRequested(Action::Symmetry, false); });
+    make->setObjectName(QStringLiteral("pathSymmetry"));
+    make->setEnabled(named && !isSource);
+    QAction* off = menu.addAction(tr("Désactiver le tracé de symétrie"), this, [this] { emit actionRequested(Action::SymmetryOff, false); });
+    off->setObjectName(QStringLiteral("pathSymmetryOff"));
+    off->setEnabled(on);
 }

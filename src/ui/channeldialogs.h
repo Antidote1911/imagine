@@ -32,6 +32,9 @@ struct LoadSelection {
 std::optional<LoadSelection> askLoadSelection(QWidget* parent, const QStringList& sources, bool hasSelection);
 
 std::optional<img::AlphaChannel> askChannelOptions(QWidget* parent, const img::AlphaChannel& start);
+// Nouvelle couche… (menu du panneau, Alt + clic sur « Créer une couche ») : nom, La couleur indique (zones masquées
+// ou sélectionnées), couleur et opacité (PhotoCraft #11451)
+std::optional<img::AlphaChannel> askNewChannel(QWidget* parent, const img::AlphaChannel& start);
 // Nouvelle couche de ton direct… : le nom, la couleur et la densité de l'encre
 std::optional<img::AlphaChannel> askNewSpotChannel(QWidget* parent, const img::AlphaChannel& start);
 
