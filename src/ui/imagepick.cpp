@@ -87,18 +87,20 @@ QPointer<Overlay>& current()
     return o;
 }
 
-class DragOverlay : public QWidget {
+class DialogOverlay : public QWidget {
 public:
-    DragOverlay(QWidget* dialog, Drag d)
-        : QWidget(dialog, Qt::ToolTip | Qt::FramelessWindowHint | Qt::NoDropShadowWindowHint | Qt::WindowDoesNotAcceptFocus), drag_(std::move(d))
+    DialogOverlay(QWidget* dialog, Drag d, std::function<void(QPoint)> picked)
+        : QWidget(dialog, Qt::ToolTip | Qt::FramelessWindowHint | Qt::NoDropShadowWindowHint | Qt::WindowDoesNotAcceptFocus),
+          drag_(std::move(d)), picked_(std::move(picked))
     {
-        setObjectName(QStringLiteral("canvasDrag"));
+        setObjectName(picked_ ? QStringLiteral("canvasPick") : QStringLiteral("canvasDrag"));
+        if (picked_) setCursor(QCursor(icons::pixmap(QStringLiteral("pipette"), 22, Qt::white), 2, 20));
         setAttribute(Qt::WA_TranslucentBackground);
         setAttribute(Qt::WA_ShowWithoutActivating);
         setMouseTracking(true);
         // La vue peut bouger (panneau ouvert, fenêtre redimensionnée) : la fenêtre la suit
         auto* follow = new QTimer(this);
-        connect(follow, &QTimer::timeout, this, &DragOverlay::place);
+        connect(follow, &QTimer::timeout, this, &DialogOverlay::place);
         follow->start(250);
         place();
     }
@@ -116,12 +118,16 @@ public:
             if (shape != mask()) setMask(shape);
         }
         if (!isVisible() && parentWidget() && parentWidget()->isVisible()) show();
-        setCursor(drag_.enabled && drag_.enabled() ? Qt::SizeAllCursor : Qt::ArrowCursor);
+        if (!picked_) setCursor(drag_.enabled && drag_.enabled() ? Qt::SizeAllCursor : Qt::ArrowCursor);
     }
     std::optional<QPointF> at(QPoint global) const { return source().docPointF ? source().docPointF(global) : std::nullopt; }
     void pressAt(QPoint global)
     {
         held_ = false;
+        if (picked_) {
+            if (const auto p = source().docPoint ? source().docPoint(global) : std::nullopt) picked_(*p);
+            return;
+        }
         if (!drag_.enabled || !drag_.enabled()) return;
         if (const auto p = at(global)) {
             held_ = true;
@@ -171,19 +177,18 @@ protected:
 
 private:
     Drag drag_;
+    std::function<void(QPoint)> picked_;
     bool held_ = false;
 };
 
-} // namespace
-
-void attachDrag(QWidget* dialog, Drag d)
+void attach(QWidget* dialog, Drag d, std::function<void(QPoint)> picked)
 {
     if (!dialog || !source().viewRect) return;
-    auto* o = new DragOverlay(dialog, std::move(d));
+    auto* o = new DialogOverlay(dialog, std::move(d), std::move(picked));
     // Montrée avec la boîte, partie avec elle
     struct Shown : QObject {
-        DragOverlay* overlay;
-        explicit Shown(DragOverlay* o) : QObject(o), overlay(o) {}
+        DialogOverlay* overlay;
+        explicit Shown(DialogOverlay* o) : QObject(o), overlay(o) {}
         bool eventFilter(QObject*, QEvent* e) override
         {
             if (e->type() == QEvent::Show || e->type() == QEvent::Move || e->type() == QEvent::Resize)
@@ -195,9 +200,15 @@ void attachDrag(QWidget* dialog, Drag d)
     dialog->installEventFilter(new Shown(o));
 }
 
+} // namespace
+
+void attachDrag(QWidget* dialog, Drag d) { attach(dialog, std::move(d), {}); }
+
+void attachPick(QWidget* dialog, std::function<void(QPoint)> picked) { attach(dialog, {}, std::move(picked)); }
+
 void dragAt(QWidget* dialog, QPoint from, QPoint to)
 {
-    auto* o = dialog ? static_cast<DragOverlay*>(dialog->findChild<QWidget*>(QStringLiteral("canvasDrag"), Qt::FindDirectChildrenOnly)) : nullptr;
+    auto* o = dialog ? static_cast<DialogOverlay*>(dialog->findChild<QWidget*>(QStringLiteral("canvasDrag"), Qt::FindDirectChildrenOnly)) : nullptr;
     if (!o) return;
     o->pressAt(from);
     o->moveAt((from + to) / 2);

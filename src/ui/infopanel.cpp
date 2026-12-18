@@ -126,11 +126,18 @@ InfoPanel::InfoPanel(QWidget* parent) : QWidget(parent)
     sv->addLayout(samplerGrid_);
     samplers_->hide();
     v->addWidget(samplers_);
+    colorHint_ = new QLabel(tr("Cliquez sur l’image pour choisir une nouvelle couleur"));
+    colorHint_->setObjectName(QStringLiteral("infoColorHint"));
+    colorHint_->setWordWrap(true);
+    colorHint_->hide();
+    v->addWidget(colorHint_);
     v->addStretch();
     setPointer({});
     setSelectionSize({});
     setDocumentSizes({});
 }
+
+void InfoPanel::showColorHint(bool visible) { colorHint_->setVisible(visible); }
 
 QLabel* InfoPanel::cell(QGridLayout* g, int row, int col, const QString& name)
 {

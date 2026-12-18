@@ -6730,6 +6730,10 @@ or drop a file in the window.</translation>
         <translation>H:</translation>
     </message>
     <message>
+        <source>Cliquez sur l’image pour choisir une nouvelle couleur</source>
+        <translation>Click image to choose new color</translation>
+    </message>
+    <message>
         <source> Mo</source>
         <translation> MB</translation>
     </message>

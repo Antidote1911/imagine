@@ -1312,6 +1312,106 @@ private slots:
 
     // Calques de remplissage : Couleur unie (sélecteur de couleurs en direct ; Annuler : pas de calque), Dégradé
     // Remplir derrière (PhotoCraft #19674) : Couleur unie sous le calque, sous la base d'un écrêtage, au-dessus de l'arrière-plan
+    void fillEyedropper()
+    {
+        MainWindow w;
+        w.resize(1400, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* c = w.newDocument(600, 400, true);
+        Session* s = c->session();
+        s->doc().layer(0).pixels.fillRect({35, 155, 40, 40}, {32, 127, 215, 255});
+        s->notifyPixels(QRect(35, 155, 40, 40));
+        s->commit(QStringLiteral("Pinceau"));
+        c->setViewAngle(15);
+        auto* hint = w.findChild<QLabel*>(QStringLiteral("infoColorHint"));
+        QVERIFY(hint && hint->isHidden());
+        const QColor blue(32, 127, 215);
+        for (Tool tool : {Tool::Brush, Tool::Eyedropper}) {
+            w.setTool(tool);
+            w.tools().foreground = Qt::red;
+            const int history = s->history().index();
+            QTimer::singleShot(0, &w, [&] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                const auto close = qScopeGuard([dlg] { if (dlg->isVisible()) dlg->reject(); });
+                QVERIFY(!hint->isHidden());
+                auto* pick = dlg->findChild<QWidget*>(QStringLiteral("canvasPick"));
+                QVERIFY(pick);
+                QTRY_VERIFY(pick->isVisible());
+                const auto click = [&](QPointF p) {
+                    const QPoint global = c->mapToGlobal(c->viewRotation().map(c->fromDoc(p)).toPoint());
+                    QTest::mouseClick(pick, Qt::LeftButton, {}, pick->mapFromGlobal(global));
+                };
+                click({-4, 175});
+                QCOMPARE(w.tools().foreground, QColor(Qt::red));
+                click({55, 175});
+                QCOMPARE(w.tools().foreground, blue);
+                QCOMPARE(w.tools().tool, tool);
+                QCOMPARE(s->history().index(), history);
+                if (tool == Tool::Eyedropper) dlg->accept();
+            });
+            w.command(QStringLiteral("edit.fill"))->trigger();
+            QVERIFY(hint->isHidden());
+            QCOMPARE(w.tools().foreground, blue);
+            QCOMPARE(s->render().pixelColor(500, 300), tool == Tool::Brush ? QColor(Qt::white) : blue);
+        }
+    }
+
+    void fillTransparency()
+    {
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        Session* s = w.newDocument(50, 30, true)->session();
+        using Mode = img::BlendMode;
+        const auto open = [&](bool forced, bool checked, Mode apply) {
+            QTimer::singleShot(0, &w, [&, forced, checked, apply] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                const auto close = qScopeGuard([dlg] { if (dlg->isVisible()) dlg->reject(); });
+                auto* mode = dlg->findChild<QComboBox*>(QStringLiteral("fillMode"));
+                auto* preserve = dlg->findChild<QCheckBox*>(QStringLiteral("fillPreserve"));
+                QVERIFY(mode && preserve);
+                QCOMPARE(preserve->isChecked(), checked);
+                const auto index = [&](Mode m) { return mode->findData(static_cast<int>(m)); };
+                if (forced) QCOMPARE(mode->currentIndex(), index(Mode::Normal));
+                mode->setCurrentIndex(index(Mode::Normal));
+                QCOMPARE(preserve->isEnabled(), !forced);
+                if (!forced) preserve->setChecked(true);
+                for (Mode m : {Mode::Behind, Mode::Clear}) {
+                    QVERIFY(index(m) >= 0);
+                    QCOMPARE(mode->model()->index(index(m), 0).flags().testFlag(Qt::ItemIsEnabled), !forced);
+                    if (forced) continue;
+                    mode->setCurrentIndex(index(m));
+                    QVERIFY(!preserve->isEnabled() && preserve->isChecked());
+                    mode->setCurrentIndex(index(Mode::Normal));
+                    QVERIFY(preserve->isEnabled() && preserve->isChecked());
+                }
+                mode->setCurrentIndex(index(apply));
+                dlg->accept();
+            });
+            w.command(QStringLiteral("edit.fill"))->trigger();
+        };
+        s->addLayer();
+        auto pixel = [&] { return s->doc().layer(1).pixels.pixel(12, 12); };
+        open(false, false, Mode::Behind);
+        QCOMPARE(pixel().a, 255);
+        open(false, false, Mode::Normal);
+        open(false, true, Mode::Clear);
+        QCOMPARE(pixel().a, 0);
+        s->doc().layer(1).locks = img::LockTransparency;
+        open(true, true, Mode::Normal);
+        QCOMPARE(pixel().a, 0);
+        s->setActiveLayer(0);
+        open(true, false, Mode::Normal);
+        s->setActiveLayer(1);
+        s->doc().layer(1).locks = 0;
+        open(false, true, Mode::Normal);
+        QCOMPARE(pixel().a, 0);
+    }
+
     void fillBehind()
     {
         MainWindow w;

@@ -2394,8 +2394,9 @@ de pixels et Aperçu de la forme gardés sans ligne de menu). Reste à porter, p
       d'un groupe sur la zone de travail (#24131) ; Contour en dégradé : Simuler et Méthode, Dthr du PSD (#16766) ; Contour rond
       autour des courbes lissées (#23372) ; Remplissage d'après le contenu, contour progressif et lissage du Lasso (#23792) ;
       dégradé 32 bits blanc vers noir (#25531, avec #17541) ; calques de filtre (#11408)
-- [ ] Peinture et retouche : Remplir, Conserver les zones transparentes forcé ou grisé pour Derrière et Effacer (#16707) ;
-      Correcteur localisé, carreau périodique recopié (#12583) ; Contour du tracé avec les 17 outils (#16182, Imagine en a 3) ;
+- [x] Remplir (#16707). Conserver les zones transparentes tient compte du verrou et de l’arrière-plan.
+      Derrière et Effacer grisent et ignorent la case sans modifier la préférence.
+- [ ] Peinture et retouche : Correcteur localisé, carreau périodique recopié (#12583) ; Contour du tracé avec les 17 outils (#16182, Imagine en a 3) ;
       barre de l'outil Supprimer (#21916) ; Correcteur, Taille à Pression de la plume, Arrondi 0 à 100 % (#23765) ; Crayon,
       bord mesuré (#17698) et Transfert actif avec la pression d'opacité (#23682) ; sélecteur de formes prédéfinies (#25069 à
       #25075) ; Maj + Alt + clic ajoute un échantillonneur (#24864) ; échantillonneur contraint hors du document (#23965) ;
@@ -2486,7 +2487,9 @@ de pixels et Aperçu de la forme gardés sans ligne de menu). Reste à porter, p
 - [x] Enregistrer pendant une transformation (#22850). La transformation est validée avant l’écriture, y compris
       pour Enregistrer sous et Enregistrer une copie. La copie laisse le document modifié.
 - [x] Le bouton Annotations de la barre d’options suit la visibilité du panneau (#25133).
-- [ ] Interface : « Click image to choose new color » (#14654) ; export `.abr` (#25008, avec l'import)
+- [x] Informations indique comment prélever la couleur de premier plan sur l’image pendant Remplir (#14654).
+      Le clic fonctionne quel que soit l’outil et suit la rotation de la vue.
+- [ ] Interface : export `.abr` (#25008, avec l'import)
 - [x] Limites des carreaux de l'aperçu du motif en RVB (85, 142, 240) (#18315)
 
 **Commits de PhotoCraft du 18 décembre 2026** (76fc61a093 → f37fda8355, PR #25509, #25922, #15412, #16152) :

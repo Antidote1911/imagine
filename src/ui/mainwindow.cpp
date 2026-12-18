@@ -1025,14 +1025,14 @@ void MainWindow::createDocks()
                           [this](QPoint global) -> std::optional<QPoint> {
                               CanvasWidget* c = currentCanvas();
                               if (!c) return std::nullopt;
-                              const QPointF d = c->toDoc(QPointF(c->mapFromGlobal(global)));
+                              const QPointF d = c->toDoc(c->unrotate(c->mapFromGlobal(global)));
                               return QPoint(static_cast<int>(std::floor(d.x())), static_cast<int>(std::floor(d.y())));
                           },
                           [this] { return tools_.wand.sampleSize; },
                           [this](QPoint global) -> std::optional<QPointF> {
                               CanvasWidget* c = currentCanvas();
                               if (!c) return std::nullopt;
-                              return c->toDoc(QPointF(c->mapFromGlobal(global)));
+                              return c->toDoc(c->unrotate(c->mapFromGlobal(global)));
                           },
                           [this]() -> QWidget* { return currentCanvas(); }});
     connect(propertiesPanel_, &PropertiesPanel::canvasSizeRequested, this, [this](const QRect& r) {
@@ -7529,8 +7529,10 @@ void MainWindow::fillDialog()
     });
     auto* mode = new QComboBox;
     fillBlendModes(mode, true, true); // avec « Derrière » et « Effacer », comme dans Photoshop
-    setPaintModesEnabled(mode, s->targetHasTransparency(), true);
-    selectBlendMode(mode, fillMode_);
+    mode->setObjectName(QStringLiteral("fillMode"));
+    const bool transparency = !s->grayTarget() && s->targetHasTransparency();
+    setPaintModesEnabled(mode, transparency, !s->grayTarget());
+    selectBlendMode(mode, usableMode(fillMode_, transparency, !s->grayTarget()));
     greyBlendModes(mode, img::greyedModes(s->doc().color.format));
     auto* opacity = new QSpinBox;
     opacity->setRange(1, 100);
@@ -7572,7 +7574,17 @@ void MainWindow::fillDialog()
     };
     connect(contents, &QComboBox::currentIndexChanged, &dlg, showOptions);
     auto* preserve = new QCheckBox(tr("Conserver les zones transparentes"));
-    preserve->setChecked(fillPreserve_);
+    preserve->setObjectName(QStringLiteral("fillPreserve"));
+    // L’arrière-plan impose « non », le verrou des pixels transparents impose « oui ».
+    const img::Layer* layer = s->doc().activeLayer();
+    const bool forced = !s->grayTarget() && layer && layer->transparencyLocked();
+    preserve->setChecked(forced ? !layer->background : fillPreserve_);
+    const auto updatePreserve = [=] {
+        const auto m = blendModeOf(mode);
+        preserve->setEnabled(!forced && m != img::BlendMode::Behind && m != img::BlendMode::Clear);
+    };
+    connect(mode, &QComboBox::currentIndexChanged, &dlg, updatePreserve);
+    updatePreserve();
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
     form->addRow(tr("Contenu :"), contents);
     form->addRow(QString(), adapt);
@@ -7586,12 +7598,21 @@ void MainWindow::fillDialog()
     form->addRow(buttons);
     connect(buttons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
-    if (dlg.exec() != QDialog::Accepted) return;
+    imagepick::attachPick(&dlg, [this, s](QPoint p) {
+        if (const auto color = s->sampleColor(p, imagepick::sampleSize())) {
+            tools_.foreground = QColor(color->red(), color->green(), color->blue());
+            colorsChanged();
+        }
+    });
+    infoPanel_->showColorHint(true);
+    const int answer = dlg.exec();
+    infoPanel_->showColorHint(false);
+    if (answer != QDialog::Accepted) return;
 
     fillContents_ = contents->currentData().toInt();
     fillMode_ = blendModeOf(mode);
     fillOpacity_ = opacity->value();
-    fillPreserve_ = preserve->isChecked();
+    if (preserve->isEnabled()) fillPreserve_ = preserve->isChecked();
     fillAdapt_ = adapt->isChecked();
     fillCustom_ = custom;
     if (fillContents_ == Pattern) tools_.pattern = pattern;
@@ -7606,8 +7627,8 @@ void MainWindow::fillDialog()
     }
     img::FillOptions options;
     options.opacity = static_cast<float>(fillOpacity_) / 100.0f;
-    options.mode = usableMode(fillMode_, s->targetHasTransparency(), true);
-    options.preserveTransparency = fillPreserve_;
+    options.mode = usableMode(fillMode_, transparency, !s->grayTarget());
+    options.preserveTransparency = (forced || preserve->isEnabled()) && preserve->isChecked();
     if (fillContents_ == ContentAware) {
         QApplication::setOverrideCursor(Qt::WaitCursor);
         s->contentAwareFill(options.mode, options.opacity, options.preserveTransparency, tr("Remplir"), fillAdapt_);

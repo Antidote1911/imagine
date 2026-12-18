@@ -28,6 +28,7 @@ public:
     };
     // Pointeur : couleur lue et position dans le document (vides hors de l'image)
     void setPointer(const Sample& s);
+    void showColorHint(bool visible);
     void setSelectionSize(std::optional<QSizeF> size);
     // Mesure de l'outil Règle (PhotoCraft #11991) : angle et distance (un rapporteur : angle et les deux distances),
     // et le point et la taille que X/Y et L/H montrent à la place du pointeur et de la sélection. Pixels du document
@@ -85,7 +86,7 @@ private:
     int unit_ = 0;
     QSizeF document_{1, 1};
     double dpi_ = 72;
-    QLabel *x_, *yPos_, *w_, *h_, *doc_, *color_;
+    QLabel *x_, *yPos_, *w_, *h_, *doc_, *color_, *colorHint_;
     QWidget* measure_ = nullptr;
     QLabel *angle_ = nullptr, *length1_ = nullptr, *length2_ = nullptr, *length2Name_ = nullptr, *length1Name_ = nullptr;
     std::optional<Measure> measured_;
