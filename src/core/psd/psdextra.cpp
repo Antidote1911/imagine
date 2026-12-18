@@ -695,6 +695,57 @@ Bytes clippingResource(const std::string& name, double flatness)
     return out;
 }
 
+// Les ressources 2000 à 2997 portent un nom Mac Roman. Le bloc global « pths » garde les noms
+// Unicode dans le même ordre, sans le tracé de travail (#25448).
+void readPathNames(const File& file, Document& doc, const std::vector<size_t>& ordinals)
+{
+    const Block* block = file.block("pths");
+    if (!block) return;
+    const auto paths = versionedPrefix(*block->data);
+    const auto* entries = paths ? paths->list("pathList") : nullptr;
+    if (!entries) return;
+    for (size_t i = 0; i < ordinals.size(); ++i) {
+        if (ordinals[i] >= entries->size()) break;
+        if (const auto* entry = (*entries)[ordinals[i]].desc())
+            if (const auto name = entry->text("pathUnicodeName"); name && !name->empty()) doc.paths[i].name = *name;
+    }
+}
+
+void writePathNames(Export& out, const std::vector<const NamedPath*>& saved)
+{
+    if (saved.empty()) return;
+    auto& blocks = out.globals;
+    const auto old = std::find_if(blocks.begin(), blocks.end(), [](const Block& b) { return b.key == "pths"; });
+    Descriptor paths("pathsDataClass");
+    if (old != blocks.end()) {
+        auto base = versionedPrefix(*old->data);
+        if (!base) return; // ne jamais écraser un bloc illisible
+        paths = std::move(*base);
+    } else if (!out.options.maximizeCompatibility || out.file.layers.empty()) return;
+
+    // Conserver les autres données de chaque entrée de même nom, dans l'ordre en cas de doublons.
+    const auto* previous = paths.list("pathList");
+    std::vector<bool> used(previous ? previous->size() : 0);
+    std::vector<Value> entries;
+    for (const auto* path : saved) {
+        Descriptor entry("pathInfoClass");
+        for (size_t i = 0; i < used.size(); ++i) {
+            if (used[i]) continue;
+            const auto* candidate = (*previous)[i].desc();
+            if (!candidate || candidate->text("pathUnicodeName") != path->name) continue;
+            entry = *candidate;
+            used[i] = true;
+            break;
+        }
+        entry.set("pathUnicodeName", Value::str(path->name));
+        entries.push_back(Value::obj(std::move(entry)));
+    }
+    paths.set("pathList", Value::listOf(std::move(entries)));
+    auto data = share(versionedBytes(paths));
+    if (old != blocks.end()) old->data = std::move(data);
+    else blocks.push_back({"8BIM", "pths", std::move(data)});
+}
+
 } // namespace
 
 std::vector<std::string> channelNames(const File& f)
@@ -826,6 +877,8 @@ void readDocumentExtras(Import& in)
     Document& doc = in.doc;
     auto kept = std::make_shared<DocumentData>();
     bool badResolution = false, resolution = false;
+    std::vector<size_t> pathOrdinals;
+    size_t ordinal = 0;
     for (const Resource& r : in.file.resources) {
         const Bytes& b = *r.data;
         bool keep = std::find(std::begin(kRebuilt), std::end(kRebuilt), r.id) == std::end(kRebuilt);
@@ -852,6 +905,10 @@ void readDocumentExtras(Import& in)
             p.name = p.work ? translate("core", "Tracé de travail") : fromMacRoman(r.name);
             p.path = parsePath(b, doc.width(), doc.height());
             keep = p.path.empty() && !p.work;
+            if (!p.work) {
+                if (!p.path.empty()) pathOrdinals.push_back(ordinal);
+                ++ordinal; // même une ressource illisible occupe sa place dans « pths »
+            }
             if (!p.path.empty()) doc.paths.push_back(std::move(p));
         } else if (r.id == kScale) {
             if (auto s = parseScale(b)) doc.scale = std::move(*s);
@@ -874,6 +931,8 @@ void readDocumentExtras(Import& in)
                 it->flatness = clippingFlatness(*r.data);
             }
         }
+    // Résoudre d'abord le détourage, dont le nom est lui aussi en Mac Roman.
+    readPathNames(in.file, doc, pathOrdinals);
     if (badResolution && !resolution) in.warn(translate("core", "La résolution du fichier est inutilisable : 72 pixels par pouce."));
     if (const Resource* r = in.file.resource(kGuides))
         if (const auto colored = parseColoredGuides(*r->data))
@@ -1019,6 +1078,7 @@ void writeDocumentExtras(Export& out, const MergedInfo& merged)
         add(1022, std::move(w.out));
     }
     uint16_t pathId = 2000;
+    std::vector<const NamedPath*> savedPaths;
     // Tracé de détourage (règle de PhotoCraft) : la ressource lue est récrite telle quelle tant qu'elle nomme encore le
     // tracé de détourage (seule sa flèche change si elle a changé) ; sinon une nouvelle est écrite
     const NamedPath* clip = nullptr;
@@ -1027,9 +1087,11 @@ void writeDocumentExtras(Export& out, const MergedInfo& merged)
         if (p.work) add(1025, std::move(b));
         else if (pathId <= 2997) {
             if (p.clipping && !clip) clip = &p;
+            savedPaths.push_back(&p);
             add(pathId++, std::move(b), toMacRoman(p.name));
         }
     }
+    writePathNames(out, savedPaths);
     const auto namesClip = [&](const Resource& r) { return clip && clippingName(*r.data) == fromMacRoman(toMacRoman(clip->name)); };
     std::optional<double> flatnessEdit; // la flèche changée depuis la dernière ressource lue qui nomme le tracé
     bool clipKept = false;

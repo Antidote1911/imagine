@@ -133,13 +133,15 @@ bool Reading::pixels(Layer& l, const LayerRecord& r)
     if (r.rect.empty()) return true;
     const int colors = h_.colorChannels();
     std::vector<Bytes> planes(static_cast<size_t>(colors) + 1);
+    std::vector<size_t> clipped(planes.size());
     bool any = false;
     for (int c = 0; c <= colors; ++c) {
         const Channel* ch = r.channel(c == colors ? -1 : c);
         if (!ch) continue;
         any = true;
         try {
-            planes[static_cast<size_t>(c)] = decodePlanes(ch->compression, ch->data, r.rect.w, r.rect.h, 1, h_.depth, h_.big);
+            const auto k = static_cast<size_t>(c);
+            planes[k] = decodePlanes(ch->compression, ch->data, r.rect.w, r.rect.h, 1, h_.depth, h_.big, &clipped[k]);
         } catch (const PsdError&) {
             note(l, translate("core", "une couche de ses pixels est illisible ; le calque est vide").c_str());
             return false;
@@ -149,6 +151,13 @@ bool Reading::pixels(Layer& l, const LayerRecord& r)
         note(l, translate("core", "ses pixels manquent dans le fichier ; le calque est vide").c_str());
         return false;
     }
+    // Ne signaler la récupération que si toutes les couches du calque sont lisibles.
+    for (size_t c = 0; c < clipped.size(); ++c)
+        if (clipped[c]) {
+            const int id = c == static_cast<size_t>(colors) ? -1 : static_cast<int>(c);
+            const auto message = translate("core", "couche %1, nombre de rangées RLE ramenées à leur largeur prévue : %2");
+            in_.warn(layerNote(l.name, arg(arg(message, std::to_string(id)), std::to_string(clipped[c]))));
+        }
     const std::vector<View> views(planes.begin(), planes.end());
     fillTiles(l.pixels, in_.doc.color, r.rect.w, r.rect.h, views);
     return true;

@@ -298,25 +298,27 @@ std::vector<uint32_t> rleCounts(Reader& r, size_t rows, bool big)
     return counts;
 }
 
-void unpackRow(View src, uint8_t* out, size_t expected)
+void unpackRow(View src, uint8_t* out, size_t expected, size_t* clipped)
 {
     size_t i = 0, o = 0;
-    while (o < expected) {
+    bool overflow = false;
+    // Un paquet entier peut déborder de la rangée (#24170). Dans ce cas, vérifier aussi les paquets
+    // qui le suivent : une suite ou un littéral tronqué ne se récupère pas, même après le dernier pixel.
+    while (o < expected || (overflow && i < src.size())) {
         if (i >= src.size()) throw PsdError(translate("core", "rangée RLE trop courte"));
         const auto h = static_cast<int8_t>(src[i++]);
-        if (h >= 0) {
-            const size_t n = static_cast<size_t>(h) + 1;
-            if (n > src.size() - i || n > expected - o) throw PsdError(translate("core", "rangée RLE invalide"));
-            std::memcpy(out + o, src.data() + i, n);
-            i += n;
-            o += n;
-        } else if (h != -128) {
-            const size_t n = static_cast<size_t>(1 - h);
-            if (i >= src.size() || n > expected - o) throw PsdError(translate("core", "rangée RLE invalide"));
-            std::memset(out + o, src[i++], n);
-            o += n;
-        }
+        if (h == -128) continue;
+        const size_t n = static_cast<size_t>(h >= 0 ? h + 1 : 1 - h);
+        const size_t bytes = h >= 0 ? n : 1;
+        if (bytes > src.size() - i || (!clipped && n > expected - o)) throw PsdError(translate("core", "rangée RLE invalide"));
+        const size_t take = std::min(n, expected - o);
+        if (h >= 0) std::memcpy(out + o, src.data() + i, take);
+        else std::memset(out + o, src[i], take);
+        overflow |= take < n;
+        i += bytes;
+        o += take;
     }
+    if (overflow) ++*clipped;
 }
 
 void packRow(View src, Bytes& out)
@@ -723,8 +725,9 @@ Bytes inflateBytes(View data, size_t expected)
     return out;
 }
 
-Bytes decodePlanes(uint16_t compression, View data, int width, int height, int planes, int depth, bool big)
+Bytes decodePlanes(uint16_t compression, View data, int width, int height, int planes, int depth, bool big, size_t* clipped)
 {
+    if (clipped) *clipped = 0;
     Header h;
     h.depth = depth;
     const size_t row = h.rowBytes(width);
@@ -740,7 +743,7 @@ Bytes decodePlanes(uint16_t compression, View data, int width, int height, int p
         const std::vector<uint32_t> counts = rleCounts(r, static_cast<size_t>(rows), big);
         if (total / 64 > r.remaining()) throw PsdError(translate("core", "données RLE trop courtes"));
         Bytes out(static_cast<size_t>(total));
-        for (size_t y = 0; y < counts.size(); ++y) unpackRow(r.bytes(counts[y]), out.data() + y * row, row);
+        for (size_t y = 0; y < counts.size(); ++y) unpackRow(r.bytes(counts[y]), out.data() + y * row, row, clipped);
         return out;
     }
     case Compression::Zip: return inflateBytes(data, static_cast<size_t>(total));

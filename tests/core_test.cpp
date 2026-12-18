@@ -15891,6 +15891,90 @@ static void testPsdUnknownBlocks()
     CHECK(back.layer(1).name == "Renommé" && back.layer(1).opacity == 90);
 }
 
+// Tracés enregistrés : noms hors Mac Roman, ordre des ressources et détourage (#25448).
+static void testPsdPathNames()
+{
+    using namespace img;
+    Document d(32, 24);
+    d.addLayer("Fond");
+    d.layer(0).pixels.fillRect(d.bounds(), {110, 75, 120, 255});
+    Path path;
+    path.subpaths.push_back(rectPath(2, 3, 10, 12));
+    d.paths = {{"Montagne 山 🌄", path, false, true, 1.5}, {"Travail", path, true}, {"Дорога", path, false}};
+    for (bool big : {false, true}) {
+        PsdWriteOptions options;
+        options.big = big;
+        const auto bytes = savePsd(d, options);
+        auto file = psd::parseFile(bytes);
+        CHECK(file.block("pths") && file.resource(2000) && file.resource(2001) && file.resource(1025));
+        auto back = openPsd(bytes);
+        CHECK(back.paths.size() == 3 && back.paths[0].name == d.paths[0].name && back.paths[1].name == d.paths[2].name);
+        CHECK(back.paths[0].clipping && back.paths[0].flatness == 1.5 && back.paths[2].work);
+        back.paths[0].name = "京都";
+        CHECK(openPsd(savePsd(back, options)).paths[0].name == "京都");
+        // Une ressource vide ne décale pas les noms des suivantes.
+        for (auto& r : file.resources)
+            if (r.id == 2000) r.data = psd::share({});
+        const auto missing = openPsd(psd::writeFile(file));
+        CHECK(missing.paths.size() == 2 && missing.paths[0].name == "Дорога");
+        options.maximizeCompatibility = false;
+        CHECK(!psd::parseFile(savePsd(d, options)).block("pths"));
+    }
+    // Un bloc inconnu est recopié tel quel.
+    const auto source = savePsd(d);
+    auto file = psd::parseFile(source);
+    const psd::Bytes opaque{1, 2, 3, 4};
+    for (auto& block : file.blocks)
+        if (block.key == "pths") block.data = psd::share(opaque);
+    const auto kept = savePsd(openPsd(psd::writeFile(file)));
+    const auto parsed = psd::parseFile(kept);
+    CHECK(parsed.block("pths") && *parsed.block("pths")->data == opaque);
+}
+
+// Une rangée de pixels PackBits trop longue est rognée. Un paquet tronqué reste une erreur (#24170).
+static void testPsdRleOverflow()
+{
+    using namespace img;
+    for (bool big : {false, true}) {
+        Document d(4, 2);
+        d.addLayer("Couleurs");
+        d.layer(0).pixels.fillRect(d.bounds(), {10, 60, 120, 255});
+        PsdWriteOptions options;
+        options.big = big;
+        const auto source = savePsd(d, options);
+        auto file = psd::parseFile(source);
+        const auto damaged = [&](psd::Bytes first, std::vector<std::string>& warnings) {
+            psd::Writer w;
+            for (const auto len : {first.size(), size_t(2)}) {
+                if (big) w.u32(static_cast<uint32_t>(len));
+                else w.u16(static_cast<uint16_t>(len));
+            }
+            w.bytes(first);
+            w.u8(253);
+            w.u8(90);
+            for (auto& channel : file.layers[0].channels)
+                if (channel.id == 0) {
+                    channel.compression = static_cast<uint16_t>(psd::Compression::Rle);
+                    channel.data = w.out;
+                }
+            warnings.clear();
+            return openPsd(psd::writeFile(file), &warnings);
+        };
+        std::vector<std::string> warnings;
+        for (const psd::Bytes& first : {psd::Bytes{252, 50}, psd::Bytes{4, 50, 50, 50, 50, 70}}) {
+            const Document fixed = damaged(first, warnings);
+            CHECK(fixed.layer(0).pixels.pixel(3, 0) == (Rgba8{50, 60, 120, 255}));
+            CHECK(fixed.layer(0).pixels.pixel(0, 1) == (Rgba8{90, 60, 120, 255}));
+            CHECK(warnings.size() == 1 && warnings[0].find("RLE") != std::string::npos);
+        }
+        for (const psd::Bytes& first : {psd::Bytes{254, 50}, psd::Bytes{252, 50, 246}, psd::Bytes{252, 50, 2, 5}}) {
+            const Document broken = damaged(first, warnings);
+            CHECK(broken.layer(0).pixels.pixel(0, 0).a == 0);
+            CHECK(warnings.size() == 1 && warnings[0].find("illisible") != std::string::npos);
+        }
+    }
+}
+
 // Fichiers tronqués ou altérés : refusés ou lus, sans plantage ni allocation sans borne
 static void testPsdDamaged()
 {
@@ -20378,6 +20462,8 @@ int main()
     testPsdModes();
     testPsdLayers();
     testPsdUnknownBlocks();
+    testPsdPathNames();
+    testPsdRleOverflow();
     testPsdDamaged();
     testPsdEngineAndDescriptors();
     testPsdSmartFilters();
