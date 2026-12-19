@@ -123,6 +123,7 @@ add_library(imagine_core STATIC
     src/core/layer.h
     src/core/mask.h       src/core/mask.cpp
     src/core/selectmodify.h src/core/selectmodify.cpp
+    src/core/selectioncoverage.h
     src/core/adjust.h src/core/adjust.cpp
     src/core/adjustnative.h src/core/adjustnative.cpp
     src/core/document.h   src/core/document.cpp

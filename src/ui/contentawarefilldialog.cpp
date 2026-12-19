@@ -490,7 +490,7 @@ void ContentAwareFillDialog::buildUi()
         featherSpin_->setObjectName(QStringLiteral("cafFeather"));
         featherSpin_->setRange(0, 1000);
         featherSpin_->setSuffix(tr(" px"));
-        featherSpin_->setToolTip(tr("Comme dans PhotoCraft, le remplissage prend la zone tracée au Lasso sans contour progressif"));
+        featherSpin_->setToolTip(tr("Adoucit le bord du prochain tracé au Lasso"));
         connect(featherSpin_, &QSpinBox::valueChanged, this, [this](int v) {
             if (!syncing_) feather_ = v;
         });
@@ -1299,6 +1299,8 @@ void ContentAwareFillDialog::release(QPointF doc)
     if (g.points.size() < 3) return;
     img::CafFillEdit e;
     e.op = g.op;
+    e.feather = static_cast<float>(feather_);
+    e.antialias = antialias_;
     for (const QPointF& p : g.points) e.points.push_back({p.x(), p.y()});
     addEdit(std::move(e));
 }

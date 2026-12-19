@@ -1,4 +1,5 @@
 #include "mask.h"
+#include "selectioncoverage.h"
 
 #include <cmath>
 #include <cstring>
@@ -236,14 +237,12 @@ bool Mask::operator==(const Mask& o) const
 
 // Rastérisation par lignes : spans(y, xs) donne, pour l'ordonnée y, les abscisses triées où la forme
 // commence et finit (par paires). Lissé : quatre lignes par pixel et couverture horizontale exacte.
-template <class Spans> Mask Mask::rasterize(int width, int height, Rect box, bool antialias, Spans spans)
+namespace {
+
+template <class Spans, class Store> void rasterizeRows(Rect box, bool antialias, Spans spans, Store store)
 {
-    Mask m(width, height);
-    box = box.intersected(m.extent());
-    if (box.empty()) return m;
     const int sub = antialias ? 4 : 1;
     std::vector<float> acc(static_cast<size_t>(box.w)), xs;
-    std::vector<uint8_t> row(static_cast<size_t>(box.w));
     for (int y = box.y; y < box.bottom(); ++y) {
         std::fill(acc.begin(), acc.end(), 0.0f);
         for (int k = 0; k < sub; ++k) {
@@ -258,12 +257,49 @@ template <class Spans> Mask Mask::rasterize(int width, int height, Rect box, boo
                 addCoverage(acc, a, b, 1.0f / static_cast<float>(sub));
             }
         }
+        store(y, acc);
+    }
+}
+
+auto polygonSpans(const std::vector<PointF>& pts)
+{
+    return [&pts](float y, std::vector<float>& xs) {
+        for (size_t i = 0; i < pts.size(); ++i) {
+            const PointF a = pts[i], b = pts[(i + 1) % pts.size()];
+            if ((a.y <= y) == (b.y <= y)) continue; // l'arête ne coupe pas cette ligne
+            xs.push_back(a.x + (y - a.y) / (b.y - a.y) * (b.x - a.x));
+        }
+        std::sort(xs.begin(), xs.end());
+    };
+}
+
+} // namespace
+
+std::vector<float> polygonCoverage(Rect window, const std::vector<PointF>& points, bool antialias)
+{
+    if (window.empty()) return {};
+    std::vector<float> result(static_cast<size_t>(window.w) * window.h);
+    if (points.size() >= 3)
+        rasterizeRows(window, antialias, polygonSpans(points), [&](int y, const std::vector<float>& acc) {
+            float* dst = result.data() + static_cast<size_t>(y - window.y) * window.w;
+            std::transform(acc.begin(), acc.end(), dst, [](float x) { return std::min(x, 1.f); });
+        });
+    return result;
+}
+
+template <class Spans> Mask Mask::rasterize(int width, int height, Rect box, bool antialias, Spans spans)
+{
+    Mask m(width, height);
+    box = box.intersected(m.extent());
+    if (box.empty()) return m;
+    std::vector<uint8_t> row(static_cast<size_t>(box.w));
+    rasterizeRows(box, antialias, spans, [&](int y, const std::vector<float>& acc) {
         bool any = false;
         for (size_t i = 0; i < acc.size(); ++i) {
             row[i] = static_cast<uint8_t>(std::clamp(acc[i] * 255.0f + 0.5f, 0.0f, 255.0f));
             any = any || row[i];
         }
-        if (!any) continue;
+        if (!any) return;
         for (int tx = box.x / kTile; tx <= (box.right() - 1) / kTile; ++tx) {
             const int a = std::max(box.x, tx * kTile), b = std::min(box.right(), (tx + 1) * kTile);
             const uint8_t* src = row.data() + (a - box.x);
@@ -273,7 +309,7 @@ template <class Spans> Mask Mask::rasterize(int width, int height, Rect box, boo
             MaskTile& t = m.writable(tx, y / kTile);
             std::memcpy(t.v.data() + static_cast<size_t>(y % kTile) * kTile + (a - tx * kTile), src, static_cast<size_t>(b - a));
         }
-    }
+    });
     m.normalize();
     return m;
 }
@@ -337,14 +373,7 @@ Mask Mask::polygon(int width, int height, const std::vector<PointF>& pts, bool a
     const auto clampInt = [](float v) { return static_cast<int>(std::clamp(v, -1e7f, 1e7f)); };
     const Rect box{clampInt(std::floor(x0)), clampInt(std::floor(y0)), clampInt(std::ceil(x1) - std::floor(x0)) + 1,
                    clampInt(std::ceil(y1) - std::floor(y0)) + 1};
-    return rasterize(width, height, box, antialias, [&pts](float y, std::vector<float>& xs) {
-        for (size_t i = 0; i < pts.size(); ++i) {
-            const PointF a = pts[i], b = pts[(i + 1) % pts.size()];
-            if ((a.y <= y) == (b.y <= y)) continue; // l'arête ne coupe pas cette ligne
-            xs.push_back(a.x + (y - a.y) / (b.y - a.y) * (b.x - a.x));
-        }
-        std::sort(xs.begin(), xs.end());
-    });
+    return rasterize(width, height, box, antialias, polygonSpans(pts));
 }
 
 std::vector<Edge> outline(const Mask& mask)

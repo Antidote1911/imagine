@@ -130,6 +130,8 @@ struct CafFillEdit {
     Op op = Op::Add;
     std::vector<std::array<double, 2>> points; // le polygone du Lasso
     int by = 0;                                // Dilater, Contracter : 1 à 100 pixels
+    float feather = 0;                         // Lasso : rayon du contour progressif, en pixels
+    bool antialias = false;
     bool operator==(const CafFillEdit&) const = default;
 };
 struct CafRequest {
@@ -146,7 +148,7 @@ struct CafPlan {
     int ch = 4;
     std::vector<float> img;     // ce qui est lu : le calque, ou l'image visible avec Échantillonner tous les calques
     std::vector<float> layerPx; // les pixels du calque quand ils diffèrent de img (sinon vide)
-    std::vector<float> cover;   // couverture de la zone de remplissage (un pixel ajouté au Lasso : plein)
+    std::vector<float> cover;   // couverture du remplissage, lissage et contour progressif compris
     std::vector<uint8_t> hole, base, source; // zone de remplissage ; zone de l'option ; zone d'échantillonnage finale
     ContentFillOptions opts;
     const std::vector<float>& layerPixels() const { return layerPx.empty() ? img : layerPx; }
