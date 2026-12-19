@@ -4617,6 +4617,66 @@ static std::string pencilMask(float size, float angle, float roundness)
 }
 
 // Dégradé : échantillon et tramage ; Fondu par pixels entiers (gradient_dissolve_tests.rs) ; région du pot
+// Dégradé sur les pixels 32 bits (#17541 et #25531). Mesures de PhotoCraft à chaque dixième,
+// puis comparaison sur toute la ligne en permutant les arrêts et en cochant Inverser.
+static void testLinearToolGradient()
+{
+    using Method = GradientMethod;
+    const auto preset = builtinGradients()[0].items[0]; // premier plan → arrière-plan
+    constexpr std::array<float, 3> black{}, white{1, 1, 1};
+    const auto draw = [&](ColorMode mode, Method method, float smooth, bool swap, bool reverse) {
+        DocumentColor c;
+        c.format = {mode, SampleType::F32};
+        Plane layer;
+        layer.pixels.setColor(std::make_shared<const DocumentColor>(c));
+        GradientOptions o;
+        o.reverse = reverse;
+        o.dither = false;
+        GradientPreset g = preset;
+        g.smoothness = smooth;
+        CHECK(setLinearToolGradient(o, c.format, g, swap ? white : black, swap ? black : white, method, true));
+        const Rect row{0, 0, 800, 1};
+        fillGradient(layer, row, {100, 0}, {700, 0}, o, {});
+        const int channels = c.format.channels();
+        std::vector<float> pixels(800 * channels), values;
+        readNative(layer.pixels, c, row, pixels.data());
+        for (size_t i = 0; i < pixels.size(); i += channels) {
+            CHECK(pixels[i + channels - 1] == 1);
+            if (channels == 4) CHECK(pixels[i] == pixels[i + 1] && pixels[i] == pixels[i + 2]);
+            values.push_back(pixels[i]);
+        }
+        return values;
+    };
+    constexpr float smooth[] = {0, 0, 0.006f, 0.023f, 0.062f, 0.125f, 0.221f, 0.363f, 0.554f, 0.781f, 1};
+    constexpr float perceptual[] = {0, 0, 0.003f, 0.017f, 0.053f, 0.125f, 0.243f, 0.409f, 0.610f, 0.820f, 1};
+    constexpr float classic[] = {0, 0.064f, 0.152f, 0.258f, 0.376f, 0.5f, 0.624f, 0.742f, 0.848f, 0.936f, 1};
+    for (ColorMode mode : {ColorMode::Rgb, ColorMode::Grayscale}) {
+        for (Method method : {Method::Classic, Method::Linear, Method::Perceptual, Method::Smooth}) {
+            const auto v = draw(mode, method, 1, false, false);
+            const float* ref = method == Method::Smooth ? smooth : method == Method::Perceptual ? perceptual : classic;
+            for (size_t i = 0; i <= 10; ++i) CHECK(std::abs(v[100 + i * 60] - ref[i]) < 0.005f);
+            CHECK(v == draw(mode, method, 1, true, true));
+            CHECK(draw(mode, method, 1, true, false) == draw(mode, method, 1, false, true));
+        }
+        CHECK(draw(mode, Method::Classic, 1, false, false) == draw(mode, Method::Linear, 1, false, false));
+        CHECK(draw(mode, Method::Smooth, 0.5f, true, false) == draw(mode, Method::Smooth, 0.5f, false, true));
+    }
+    // Les autres formats, Bandes et les dégradés non opaques suivent leur propre interpolation.
+    GradientOptions o;
+    for (PixelFormat f : {PixelFormat{ColorMode::Rgb, SampleType::U16}, PixelFormat{ColorMode::Grayscale, SampleType::U8},
+                          PixelFormat{ColorMode::Lab, SampleType::F32}, PixelFormat{ColorMode::Cmyk, SampleType::F32}})
+        CHECK(!setLinearToolGradient(o, f, preset, white, black, Method::Classic, true));
+    const PixelFormat f{ColorMode::Rgb, SampleType::F32};
+    CHECK(!setLinearToolGradient(o, f, preset, white, black, Method::Stripes, true));
+    CHECK(!setLinearToolGradient(o, f, preset, {1, 0, 0}, black, Method::Smooth, true));
+    auto fade = preset;
+    fade.opacity = {{0, 1}, {1, 0.5f}};
+    CHECK(!setLinearToolGradient(o, f, fade, white, black, Method::Smooth, true));
+    CHECK(!o.reverse && !o.linearStops && o.stops.empty());
+    CHECK(setLinearToolGradient(o, f, fade, white, black, Method::Smooth, false));
+    CHECK(o.reverse && o.linearStops);
+}
+
 static void testGradientToolRules()
 {
     const auto draw = [](float opacity, bool fill, Rgba8 to) {
@@ -21373,6 +21433,7 @@ int main()
     testGradientBake();
     testCurvesPencil();
     testShapeStroke();
+    testLinearToolGradient();
     testGradientToolRules();
     testPencilTips();
     testHardEllipseTip();

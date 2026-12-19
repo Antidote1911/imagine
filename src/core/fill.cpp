@@ -625,6 +625,49 @@ float gradientPosition(GradientType type, PointF p0, PointF p1, float x, float y
     return std::clamp(t, 0.0f, 1.0f);
 }
 
+// Noir et blanc opaques sur les pixels d'un document 32 bits (PhotoCraft #17541, #25531).
+// Les quatre méthodes partagent une seule rampe par méthode, lue dans l'un ou l'autre sens.
+bool setLinearToolGradient(GradientOptions& o, PixelFormat format, const GradientPreset& g, std::array<float, 3> foreground,
+                           std::array<float, 3> background, GradientMethod method, bool transparency)
+{
+    if (!linearLight(format) || method == GradientMethod::Stripes || g.colors.size() != 2) return false;
+    constexpr float tolerance = 0.5f / 255;
+    if (std::abs(g.colors[0].location) > tolerance || std::abs(g.colors[1].location - 1) > tolerance) return false;
+    if (!g.colorMidpoints.empty() && g.colorMidpoints.front() != 0.5f) return false;
+    if (transparency)
+        for (const auto& [t, alpha] : g.opacity)
+            if (alpha <= 1 - tolerance || (std::abs(t) > tolerance && std::abs(t - 1) > tolerance)) return false;
+    const auto is = [&](const GradientPreset::ColorStop& stop, float v) {
+        using Source = GradientPreset::Source;
+        const auto& c = stop.source == Source::Foreground ? foreground : stop.source == Source::Background ? background : stop.rgb;
+        return std::all_of(c.begin(), c.end(), [=](float x) { return std::abs(v - x) <= tolerance; });
+    };
+    const bool swapped = is(g.colors[0], 1) && is(g.colors[1], 0);
+    if (!swapped && !(is(g.colors[0], 0) && is(g.colors[1], 1))) return false;
+    o.reverse ^= swapped;
+    o.linearStops = true;
+    o.stops.clear();
+    if (method == GradientMethod::Smooth && g.smoothness >= 1) {
+        // Valeurs linéaires mesurées tous les dixièmes, à Lissage 100 % uniquement.
+        constexpr float ramp[] = {0, 0, 0.006f, 0.023f, 0.062f, 0.125f, 0.221f, 0.363f, 0.554f, 0.781f, 1};
+        for (size_t i = 0; i < std::size(ramp); ++i) {
+            const float v = ramp[i];
+            o.stops.push_back({static_cast<float>(i) / 10, {v, v, v, 1}});
+        }
+    } else {
+        // En 32 bits Linéaire et Classique donnent la même courbe. Pour Lisse et Perceptive,
+        // retirer le codage sRVB avant l'interpolation, sans teinte sur la rampe de gris.
+        if (method == GradientMethod::Linear) method = GradientMethod::Classic;
+        const auto colors = bakeGradientColors({{0, {0, 0, 0}}, {1, {1, 1, 1}}}, {}, g.smoothness, method);
+        o.stops.reserve(colors.size());
+        for (const auto& [t, c] : colors) {
+            const float v = method == GradientMethod::Classic ? c[0] : srgbToLinear(c[0]);
+            o.stops.push_back({t, {v, v, v, 1}});
+        }
+    }
+    return true;
+}
+
 Rect fillGradient(Plane& layer, Rect area, PointF p0, PointF p1, const GradientOptions& o, const Mask& selection)
 {
     // Angulaire : les points du tracé passent au centre de leur pixel, et la couture tombe sur la rangée de Photoshop
@@ -644,8 +687,10 @@ Rect fillGradient(Plane& layer, Rect area, PointF p0, PointF p1, const GradientO
                 const float t = gradientPosition(o.type, p0, p1, static_cast<float>(x + i) - 0.5f, static_cast<float>(y) - 0.5f);
                 std::array<float, 4> v{mix(a.r, b.r, t), mix(a.g, b.g, t), mix(a.b, b.b, t), mix(a.a, b.a, t)};
                 if (!o.stops.empty()) v = sampleGradient(o.stops, o.reverse ? 1.0f - t : t);
-                const std::array<float, 3> rgb = documentRgb(c.get(), {v[0], v[1], v[2]});
-                std::copy_n(rgb.begin(), 3, v.begin());
+                if (!o.linearStops || !linearLight(c->format) || o.stops.empty()) {
+                    const auto rgb = documentRgb(c.get(), {v[0], v[1], v[2]});
+                    std::copy_n(rgb.begin(), 3, v.begin());
+                }
                 if (dither)
                     for (size_t k = 0; k < 3; ++k) v[k] = std::clamp(v[k] + fillDither(x + i, y) / 255.f, 0.f, 1.f);
                 *out = PaintColor::of(*c, v);

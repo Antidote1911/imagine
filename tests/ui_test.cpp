@@ -3338,6 +3338,68 @@ private slots:
         QCOMPARE(lib.groups().size(), builtin);
     }
 
+    void gradient32BitPixels()
+    {
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(400, 100, false);
+        Session* s = canvas->session();
+        QTRY_VERIFY(canvas->width() > 100);
+        w.setTool(Tool::Gradient);
+        auto& g = w.tools().gradient;
+        g.classic = true;
+        g.preset = img::builtinGradients()[0].items[0];
+        g.dither = false;
+        const auto drag = [&] {
+            const auto at = [canvas](double x) { return canvas->fromDoc({x, 50}).toPoint(); };
+            QTest::mousePress(canvas, Qt::LeftButton, {}, at(50));
+            QTest::mouseMove(canvas, at(200));
+            QTest::mouseMove(canvas, at(350));
+            QTest::mouseRelease(canvas, Qt::LeftButton, {}, at(350));
+        };
+        for (auto mode : {img::ColorMode::Rgb, img::ColorMode::Grayscale}) {
+            img::Document doc(400, 100);
+            doc.color.format = {mode, img::SampleType::F32};
+            doc.addLayer("Pixels");
+            s->replaceColors(std::move(doc), QStringLiteral("32 bits"));
+            const auto row = [&] {
+                const auto& d = s->doc();
+                std::vector<float> out(400 * d.color.format.channels());
+                img::readNative(d.layer(0).pixels, d.color, {0, 50, 400, 1}, out.data());
+                return out;
+            };
+            const int channels = s->doc().color.format.channels();
+            for (auto method : {img::GradientMethod::Smooth, img::GradientMethod::Classic, img::GradientMethod::Linear, img::GradientMethod::Perceptual}) {
+                g.method = method;
+                w.tools().foreground = Qt::white;
+                w.tools().background = Qt::black;
+                g.reverse = false;
+                drag();
+                const auto whiteFirst = row();
+                const float mid = method == img::GradientMethod::Classic || method == img::GradientMethod::Linear ? 0.5f : 0.125f;
+                QVERIFY(std::abs(whiteFirst[200 * channels] - mid) < 0.01f);
+                QVERIFY(whiteFirst[10 * channels] == 1 && whiteFirst[390 * channels] == 0);
+                s->undo();
+                w.tools().foreground = Qt::black;
+                w.tools().background = Qt::white;
+                g.reverse = true;
+                drag();
+                QVERIFY(row() == whiteFirst);
+                QCOMPARE(s->doc().layerCount(), 1);
+            }
+            // Bandes conserve la première couleur jusqu'au deuxième arrêt, quel que soit leur ordre.
+            g.method = img::GradientMethod::Stripes;
+            g.reverse = false;
+            w.tools().foreground = Qt::white;
+            w.tools().background = Qt::black;
+            drag();
+            const auto stripes = row();
+            QVERIFY(stripes[200 * channels] == 1 && stripes[390 * channels] == 0);
+        }
+    }
+
     void gradientPresets()
     {
         MainWindow w;

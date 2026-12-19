@@ -97,7 +97,12 @@ struct GradientOptions {
     bool reverse = false;
     bool dither = true; // « Simuler » : un peu de bruit contre les bandes
     FillOptions fill;
+    bool linearStops = false; // les arrêts sont déjà en lumière linéaire (pixels RVB ou gris 32 bits)
 };
+
+// Prépare une rampe noir et blanc en lumière linéaire. Les autres dégradés laissent options intact.
+bool setLinearToolGradient(GradientOptions& options, PixelFormat format, const GradientPreset& preset, std::array<float, 3> foreground,
+                           std::array<float, 3> background, GradientMethod method, bool transparency);
 
 // Position dans le dégradé (0 à 1) du point (x, y) pour un tracé de p0 à p1.
 float gradientPosition(GradientType type, PointF p0, PointF p1, float x, float y);

@@ -3611,8 +3611,13 @@ void CanvasWidget::pointerRelease()
         const img::PixelFormat& format = session_->doc().color.format;
         const bool grayChannel = format.mode == img::ColorMode::Grayscale && (format.sample == img::SampleType::U8 || format.sample == img::SampleType::U16) &&
                                  !session_->grayTarget() && !session_->inQuickMask();
-        o.stops = tools_->gradientStops(grayChannel);
         o.reverse = g.reverse;
+        const auto rgb = [](const QColor& c) { return std::array<float, 3>{static_cast<float>(c.redF()), static_cast<float>(c.greenF()), static_cast<float>(c.blueF())}; };
+        img::GradientPreset preset = g.preset;
+        preset.smoothness = 1; // réglage de l'outil, comme ToolState::gradientStops
+        if (session_->grayTarget() || session_->inQuickMask() ||
+            !img::setLinearToolGradient(o, format, preset, rgb(tools_->foreground), rgb(tools_->background), g.method, g.transparency))
+            o.stops = tools_->gradientStops(grayChannel);
         o.dither = g.dither;
         o.fill.opacity = static_cast<float>(g.opacity) / 100.0f;
         o.fill.mode = usableMode(g.mode, session_->targetHasTransparency(), true);
@@ -3620,9 +3625,6 @@ void CanvasWidget::pointerRelease()
         if (std::find(greyed.begin(), greyed.end(), o.fill.mode) != greyed.end()) o.fill.mode = img::BlendMode::Normal;
         // Masque de fusion : les niveaux de gris de la méthode, tables mesurées de PhotoCraft (#17547, #17548, #18672, #18673)
         if (session_->editingMask() && session_->alphaTarget() < 0 && !session_->inQuickMask()) {
-            const auto rgb = [](const QColor& c) { return std::array<float, 3>{static_cast<float>(c.redF()), static_cast<float>(c.greenF()), static_cast<float>(c.blueF())}; };
-            img::GradientPreset preset = g.preset;
-            preset.smoothness = 1; // cuit à Lissage 100 %, comme ToolState::gradientStops
             if (auto mask = img::maskToolGradient(preset, rgb(tools_->foreground), rgb(tools_->background), g.method, g.classic,
                                                   o.fill.mode == img::BlendMode::Normal, session_->doc().color))
                 o.stops = std::move(*mask);
