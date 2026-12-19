@@ -1816,6 +1816,44 @@ private slots:
         QCOMPARE(d.layer(0).pixels.pixel(80, 60).r, 0);
     }
 
+    // Un clic du Correcteur localisé continue les cases sans décaler leur alternance (PhotoCraft #12583).
+    void spotHealingTexture()
+    {
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* canvas = w.newDocument(320, 240, true);
+        auto* session = canvas->session();
+        auto& d = session->doc();
+        auto& pixels = d.layer(0).pixels;
+        pixels.fillRect({0, 0, 320, 240}, {40, 160, 60, 255});
+        for (int y = 0; y < 12; ++y)
+            for (int x = 0; x < 16; ++x) {
+                const uint8_t c = (x + y) % 2 ? 200 : 60;
+                pixels.fillRect({80 + 10 * x, 60 + 10 * y, 10, 10}, {c, c, c, 255});
+            }
+        // Les deux périodes et les trois composantes diffèrent. Aucune case voisine ne suffit à reconstituer la tache.
+        for (int y = 76; y < 164; ++y)
+            for (int x = 116; x < 204; ++x) {
+                const int u = x % 17, v = y % 19;
+                pixels.fillRect({x, y, 1, 1}, {uint8_t(u * 15), uint8_t(v * 14), uint8_t((37 * u + 91 * v) % 256), 255});
+            }
+        const auto clean = pixels;
+        pixels.fillRect({150, 110, 20, 20}, {220, 30, 30, 255});
+        session->notifyPixels(QRect(0, 0, 320, 240));
+        session->commit(QStringLiteral("Tache"));
+        w.setTool(Tool::SpotHealing);
+        w.tools().spotHeal.brush.size = 40;
+        QTest::mouseClick(canvas, Qt::LeftButton, {}, canvas->fromDoc({160, 120}).toPoint());
+        int differences = 0;
+        for (int y = 90; y <= 150; ++y)
+            for (int x = 130; x <= 190; ++x) differences += d.layer(0).pixels.pixel(x, y) != clean.pixel(x, y);
+        QCOMPARE(differences, 0);
+        session->undo();
+        QCOMPARE(d.layer(0).pixels.pixel(160, 120).r, 220);
+    }
+
     void saveAllDocuments()
     {
         QTemporaryDir dir;

@@ -8577,6 +8577,42 @@ static void testRetouch()
     }
 }
 
+static void testRepeatingPatch()
+{
+    constexpr Rect box{17, 17, 14, 14};
+    constexpr int n = 48;
+    std::vector<uint8_t> hole(n * n);
+    std::vector<float> clean(4 * n * n);
+    const auto at = [](int x, int y) { return static_cast<size_t>(y * n + x); };
+    for (int y = 0; y < n; ++y)
+        for (int x = 0; x < n; ++x) {
+            const size_t i = at(x, y);
+            hole[i] = box.contains(x, y) && (x != box.x || y != box.y);
+            clean[4 * i] = float(x % 3) / 2;
+            clean[4 * i + 1] = float(y % 5) / 4;
+            clean[4 * i + 3] = 1;
+        }
+    auto image = clean;
+    for (size_t i = 0; i < hole.size(); ++i)
+        if (hole[i]) image[4 * i + 2] = 1;
+    const auto patch = [&] { return repeatingPatch(n, n, 4, image, hole, box); };
+    CHECK(patch() == clean);
+    // Des répétitions sur les bords supérieur et gauche ne suffisent pas.
+    image[4 * at(24, 32) + 2] = 1;
+    CHECK(patch().empty());
+    image[4 * at(24, 32) + 2] = 0;
+    image[4 * at(17, 17) + 2] = 1; // coin non peint dans la boîte du tampon
+    CHECK(patch().empty());
+    image[4 * at(17, 17) + 2] = 0;
+    image[4 * at(23, 24) + 3] = 0; // transparence dans la zone à corriger
+    CHECK(patch().empty());
+    image[4 * at(23, 24) + 3] = 1;
+    image[4 * at(23, 24)] = std::numeric_limits<float>::quiet_NaN();
+    CHECK(patch().empty());
+    CHECK(repeatingPatch(n, n, 4, clean, hole, {3, 3, 14, 14}).empty()); // pas de marge complète
+    CHECK(repeatingPatch(n, n, 4, std::vector<float>(clean.size(), 1), hole, box).empty()); // aplat
+}
+
 static void testHeal()
 {
     // Membrane : une fonction linéaire est harmonique, la résolution la retrouve dans le trou
@@ -20872,6 +20908,7 @@ int main()
     testLayerMasks();
     testMaskDensityFeather();
     testLocks();
+    testRepeatingPatch();
     testHeal();
     testInpaint();
     testRemoveStrokes();

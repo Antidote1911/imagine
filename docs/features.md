@@ -268,7 +268,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   Type a size from 1 to 5,000 px or click the arrow to open the slider.
   The pen pressure toggle controls size independently of other tools.
 - Spot Healing Brush: the stroke is filled from around it (Content-Aware, Create Texture or Proximity Match)
-  and blended in
+  and blended in. In Content-Aware mode, a single click on an opaque texture continues its pattern
+  when it repeats exactly around the repair.
 - Healing Brush: Alt+click sets the source (shared with the Clone Stamp); the copied texture takes the colour
   and lighting around the stroke (Poisson blending, from PhotoCraft); Replace mode, Aligned, Sample
 - Patch: lasso a selection, then drag it to repair it from elsewhere (Source) or to copy it there

@@ -4,6 +4,8 @@
 // pièces, départ par pelures d'oignon au niveau le plus grossier, dix itérations EM puis moins aux niveaux fins.
 #pragma once
 
+#include "types.h"
+
 #include <atomic>
 #include <cstdint>
 #include <vector>
@@ -30,6 +32,9 @@ struct CompleteOptions {
     int unadapted = -1;                        // canal recopié sans gain ni décalage (l'alpha)
     const std::atomic<bool>* cancel = nullptr; // annulé : le résultat est vide
 };
+
+// Recopie un motif opaque exactement périodique autour de bounds, alpha en dernier. Vide en cas de doute.
+std::vector<float> repeatingPatch(int w, int h, int ch, const std::vector<float>& pixels, const std::vector<uint8_t>& hole, Rect bounds);
 
 // Remplit le trou de img (w × h × ch, flottants) à partir des pixels hors du trou. Vide s'il n'y a aucune pièce
 // entièrement connue à recopier (l'appelant passe alors à un remplissage par membrane).
