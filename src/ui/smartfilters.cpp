@@ -191,8 +191,7 @@ bool MainWindow::smartFilterAllowed(const QString& id) const
                                       QStringLiteral("filter.distort.displace"),  QStringLiteral("filter.vanishingPoint"),
                                       QStringLiteral("filter.lensCorrection"),    QStringLiteral("filter.adaptiveWideAngle"),
                                       QStringLiteral("filter.neuralFilters")};
-    if (excluded.contains(id) || id.startsWith(QLatin1String("filter.blurGallery."))) return false;
-    return true;
+    return !excluded.contains(id);
 }
 
 std::vector<std::string> MainWindow::smartFilterExtras() const
@@ -259,6 +258,10 @@ void MainWindow::runSmartFilter(const QString& id, int replace, const std::vecto
 Session::Filter MainWindow::rebuildSmartFilter(Session* s, int layer, const img::SmartFilter& f)
 {
     const QString id = fromStd(f.command);
+    if (id.startsWith(QLatin1String("filter.blurGallery."))) {
+        if (auto fn = recordedBlurGallery(f.values)) return makeFilter(s->doc().layer(layer).transparencyLocked(), std::move(*fn));
+        return {};
+    }
     // Un réglage gardé entier se refait sans sa boîte
     if (const auto adj = storedAdjustment(f.values))
         return [a = *adj](img::Plane& p, const img::Rect& doc, const img::Mask& sel) { return img::applyAdjustment(p, doc, a, sel); };

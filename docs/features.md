@@ -603,7 +603,10 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   change its blur. On an iris, drag the inner dots to adjust feathering and the square to adjust roundness.
   In Tilt-Shift, drag the solid lines to change the focus area, the dashed lines to adjust the transition
   and the dots to rotate the band. With an active selection, the controls are relative to its bounds.
-  View › Show › Edit Pins hides or shows the controls on the image.
+  View › Show › Edit Pins hides or shows the controls on the image. Recorded actions and Last Filter
+  retain the full set of pins. Each new Field, Iris, Tilt-Shift or Spin Blur starts with the shape and
+  strength of its last selected pin. On a Smart Object, the pins follow the bounds of the unfiltered content.
+  Double-click the Smart Filter in Layers to edit them again, even after reopening an Imagine file.
 - In Lens Blur, choose Transparency, Layer Mask or an alpha channel as the depth map. Click the canvas
   to set Blur Focal Distance from that source. Invert also affects the sampled distance. Faster can
   reduce the preview of images above five megapixels when zoomed out. More Accurate and OK always

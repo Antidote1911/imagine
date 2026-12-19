@@ -351,10 +351,10 @@ static void renderSmart(Layer& l, bool placing)
 void renderSmartObject(Layer& l) { renderSmart(l, false); }
 
 namespace {
-std::function<std::function<Rect(Plane&, const Rect&, const Mask&)>(const SmartFilter&)> smartFilterResolver;
+std::function<PlaneFilter(const SmartFilter&)> smartFilterResolver;
 }
 
-void setSmartFilterResolver(std::function<std::function<Rect(Plane&, const Rect&, const Mask&)>(const SmartFilter&)> resolver)
+void setSmartFilterResolver(std::function<PlaneFilter(const SmartFilter&)> resolver)
 {
     smartFilterResolver = std::move(resolver);
 }
@@ -382,7 +382,7 @@ bool setSmartInterpolation(Layer& l, Resample method)
 void applySmartFilters(Layer& placed, const SmartObject& sm)
 {
     if (!sm.filtersEnabled) return;
-    const auto fnOf = [](const SmartFilter& f) -> std::function<Rect(Plane&, const Rect&, const Mask&)> {
+    const auto fnOf = [](const SmartFilter& f) -> PlaneFilter {
         if (f.mockup) return [m = f.mockup](Plane& p, const Rect& r, const Mask&) {
             applyMockup(p, r, *m);
             return r;
@@ -391,7 +391,8 @@ void applySmartFilters(Layer& placed, const SmartObject& sm)
         return smartFilterResolver ? smartFilterResolver(f) : nullptr;
     };
     if (std::none_of(sm.filters.begin(), sm.filters.end(), [](const SmartFilter& f) { return f.visible; })) return;
-    Rect extent = contentBounds(placed);
+    const Rect content = contentBounds(placed);
+    Rect extent = content;
     if (!sm.filterCanvas.empty()) extent = extent.united(sm.filterCanvas);
     if (extent.empty()) return;
     const Plane original = placed; // tuiles partagées : sans copie
@@ -402,7 +403,7 @@ void applySmartFilters(Layer& placed, const SmartObject& sm)
         if (!fn) continue;
         any = true;
         const Plane before = placed;
-        fn(placed, extent, Mask{});
+        fn(placed, FilterArea(extent, content), Mask{});
         if (f.blend != BlendMode::Normal || f.opacity != 255) {
             // Options de fusion : le résultat fondu sur ce que le filtre a reçu, comme Édition › Atténuer
             Plane out = before;

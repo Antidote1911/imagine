@@ -660,7 +660,11 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   règlent le contour progressif et le carré règle l’arrondi. Dans Inclinaison-Décalage, déplacez les lignes
   pleines pour délimiter la zone nette, les pointillés pour régler la transition et les points pour orienter
   la bande. Avec une sélection active, les épingles se placent dans ses limites. Affichage › Afficher ›
-  Modifier les épingles masque ou montre les poignées sur l’image.
+  Modifier les épingles masque ou montre les poignées sur l’image. Dernier filtre et les actions
+  enregistrées conservent toutes les épingles. À la prochaine ouverture, chaque effet reprend la forme
+  et l’intensité de la dernière épingle choisie. Sur un objet dynamique, les épingles suivent les limites
+  du contenu avant filtrage. Double-cliquez sur le filtre dynamique dans le panneau Calques pour
+  les modifier, même après réouverture du fichier Imagine.
 - Dans Flou de l’objectif, choisissez la transparence, le masque de fusion ou une couche alpha comme
   carte de profondeur. Cliquez sur l’image pour régler la distance focale du flou. Inverser s’applique
   aussi à la distance prélevée. Sur une image de plus de cinq mégapixels, Plus rapide peut réduire

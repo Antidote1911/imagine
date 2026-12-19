@@ -143,10 +143,13 @@ void setFilterSeedOverride(std::optional<uint32_t> seed) { seedOverride = seed; 
 std::optional<uint32_t> lastFilterSeed() { return seedLast; }
 void clearFilterSeed() { seedLast.reset(); }
 
-Session::Filter makeFilter(Session* session, FilterFn fn)
+Session::Filter makeFilter(bool keepAlpha, FilterFn fn)
 {
-    const bool keepAlpha = session->filterKeepsAlpha();
-    return [keepAlpha, fn = std::move(fn)](img::Plane& plane, const img::Rect& doc, const img::Mask& sel) {
+    return [keepAlpha, fn = std::move(fn)](img::Plane& plane, const img::FilterArea& doc, const img::Mask& sel) {
+        if (fn.atBounds) {
+            const auto render = fn.atBounds(!doc.content.empty() ? doc.content : sel.empty() ? img::Rect(doc) : sel.bounds());
+            return img::applyFilter(plane, doc, sel, keepAlpha, render, false, fn.reach, fn.exact);
+        }
         return img::applyFilter(plane, doc, sel, keepAlpha, fn.fn, false, fn.reach, fn.exact);
     };
 }

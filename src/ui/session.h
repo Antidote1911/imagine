@@ -748,7 +748,7 @@ public:
     void previewAdjustment(const img::Adjustment& adj);
     // Un calcul sur le calque cible (pixels, zone du document, sélection → zone modifiée), pour les filtres de
     // voisinage comme Tons foncés/Tons clairs
-    using Filter = std::function<img::Rect(img::Plane&, const img::Rect&, const img::Mask&)>;
+    using Filter = img::PlaneFilter;
     // Filtre appliqué tout de suite à la cible (calque ou masque), un état d'historique
     bool applyFilterNow(const Filter& filter, const QString& label, bool layerCopy = false);
     void previewFilter(const Filter& filter);
