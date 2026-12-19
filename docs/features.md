@@ -640,6 +640,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   also as a smart filter.
   In PSD and PSB files, stacks of Chrome and Halftone Pattern stay editable and keep their colors,
   order and individual visibility settings. Use the Imagine format to keep other effects editable.
+- If Imagine cannot interpret a PSD Smart Filter, the Imagine file keeps its data for the next PSD
+  export. The effect itself remains read-only.
   Cutout turns tonal regions into polygons that share their edges. Edge Simplicity controls the size of
   retained shapes and the number of segments. Edge Fidelity controls how closely they follow fine detail.
 - Filter › Liquify (`Ctrl+Shift+X`): Forward Warp, Reconstruct, Smooth, Twirl, Pucker, Bloat, Push Left, Freeze and Thaw Mask, mask options, mesh display, save and load, backdrop (PhotoCraft's algorithms)

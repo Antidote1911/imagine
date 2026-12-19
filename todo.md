@@ -2249,6 +2249,8 @@ ImageMagick en gris, RVB et CMJN ; jamais ouvert dans Photoshop, ni essayé avec
       ou en pile, avec couleurs, ordre et visibilité. Les effets masqués sont conservés. Une pile
       importée qui contient un effet inconnu reste intacte et non modifiable, comme dans PhotoCraft.
 - [ ] Les 45 autres effets de galerie ne sont pas exportés en filtres dynamiques PSD.
+- [x] Le fichier Imagine conserve aussi les données de filtre qui dépassent 64 Kio. Les filtres PSD
+      non reconnus n’occupent pas le cache des calculs et leurs données sont conservées pour le retour en PSD.
 - [ ] Filtres dynamiques gardés mais pas recalculés : Négatif, Niveaux, Courbes, Teinte/Saturation, Tons foncés/Tons clairs,
       Camera Raw, Déformation de la marionnette, Déformation de perspective
 - [ ] Formes : un contour en dégradé ou en motif est rendu d'une seule couleur, une forme sans fond devient des pixels,

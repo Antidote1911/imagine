@@ -283,7 +283,7 @@ void writeString(Writer& w, const std::string& s)
     w.bytes(s.data(), s.size());
 }
 
-std::optional<std::string> readString(Reader& c, uint32_t max = 65536)
+std::optional<std::string> readString(Reader& c, size_t max = 65536)
 {
     const uint32_t n = c.u32();
     if (!c.ok() || n > max) return std::nullopt;
@@ -1480,9 +1480,11 @@ bool decodeDocument(const uint8_t* data, size_t size, Document& doc, std::string
                     const uint32_t count = c.u32();
                     if (!c.ok() || count > 4096) return bad();
                     for (uint32_t q = 0; q < count; ++q) {
-                        const auto v = readString(c);
+                        // Un réglage peut contenir un descripteur PSD entier ou une table de couleurs.
+                        // La taille du bloc le borne. take() vérifie les octets avant la copie.
+                        auto v = readString(c, c.left());
                         if (!v) return bad();
-                        f.values.push_back(*v);
+                        f.values.push_back(std::move(*v));
                     }
                     const uint8_t blend = c.u8();
                     if (blend >= static_cast<uint8_t>(BlendMode::Count)) return bad();

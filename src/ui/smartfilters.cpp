@@ -328,17 +328,24 @@ void MainWindow::resolveSmartFilters(Session* s)
     if (installed != this) {
         installed = this;
         img::setSmartFilterResolver([](const img::SmartFilter& f) {
-            return installed ? installed->smartFilterCache_.value(cacheKey(f)) : Session::Filter{};
+            if (!installed || f.command == "psd.unsupportedFilter") return Session::Filter{};
+            return installed->smartFilterCache_.value(cacheKey(f));
         });
     }
     for (int i = 0; i < s->doc().layerCount(); ++i) {
         const img::Layer& l = s->doc().layer(i);
         if (!l.smart || l.smart->filters.empty()) continue;
         bool missing = false;
-        for (const img::SmartFilter& f : l.smart->filters) missing = missing || f.name.empty() || (!f.fn && !f.mockup && !f.displacement);
+        // Les données des filtres inconnus restent dans le fichier, sans copie dans le cache de calcul.
+        for (const img::SmartFilter& f : l.smart->filters)
+            if (f.command != "psd.unsupportedFilter" && (f.name.empty() || (!f.fn && !f.mockup && !f.displacement))) {
+                missing = true;
+                break;
+            }
         if (!missing) continue;
         auto sm = std::make_shared<img::SmartObject>(*l.smart);
         for (img::SmartFilter& f : sm->filters) {
+            if (f.command == "psd.unsupportedFilter") continue;
             if (f.name.empty()) f.name = filterLabel(fromStd(f.command)).toStdString(); // lu dans un PSD
             if (f.fn || f.mockup || f.displacement) continue;
             const QString key = cacheKey(f);
