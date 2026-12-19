@@ -4424,7 +4424,7 @@ private slots:
         QCOMPARE(store.add(g, QStringLiteral("Noir, Blanc")), QStringLiteral("Noir, Blanc 2"));
         QCOMPARE(store.groups()[0].items.back().name, std::string("Noir, Blanc 2"));
         QCOMPARE(panel->topLevelItem(0)->childCount(), int(store.groups()[0].items.size()));
-        // Un .grd à dossiers devient un groupe au nom du fichier ; un second import du même nom, « Feu 2 »
+        // Un .grd à dossiers devient un groupe au nom du fichier ; un second import du même nom, « Feu (2) »
         QTemporaryDir dir;
         const QString path = dir.filePath(QStringLiteral("Feu.grd"));
         {
@@ -4437,16 +4437,15 @@ private slots:
             QVERIFY(f.open(QIODevice::WriteOnly));
             f.write(reinterpret_cast<const char*>(bytes->data()), static_cast<qint64>(bytes->size()));
         }
-        QStringList notes;
-        QVERIFY(store.importFile(path, &notes).isEmpty());
+        QCOMPARE(store.importFile(path).count, 2);
         const img::GradientGroup& feu = store.groups().back();
         QCOMPARE(feu.name, std::string("Feu"));
         QCOMPARE(feu.subgroups.size(), size_t(1));
         QCOMPARE(feu.subgroups[0].items[0].name, std::string("Braise"));
         QCOMPARE(feu.items[0].name, std::string("Noir, Blanc 3"));
-        QVERIFY(store.importFile(path).isEmpty());
-        QCOMPARE(store.groups().back().name, std::string("Feu 2"));
-        QVERIFY(!store.importFile(dir.filePath(QStringLiteral("absent.grd"))).isEmpty());
+        QCOMPARE(store.importFile(path).count, 2);
+        QCOMPARE(store.groups().back().name, std::string("Feu (2)"));
+        QVERIFY(!store.importFile(dir.filePath(QStringLiteral("absent.grd"))).error.isEmpty());
         // Le panneau montre le sous-groupe avant les dégradés du groupe ; un dégradé choisi active l'export
         QTreeWidgetItem* top = panel->topLevelItem(panel->topLevelItemCount() - 2);
         QCOMPARE(top->text(0), QStringLiteral("Feu"));
@@ -4692,6 +4691,116 @@ private slots:
         lib.reload();
         QCOMPARE(lib.names().size(), base);
         QCOMPARE(errors.count(), 0);
+    }
+
+    void presetGroupClash()
+    {
+        auto& brushes = BrushLibrary::instance();
+        auto& gradients = GradientStore::instance();
+        brushes.reset();
+        gradients.reset();
+        const auto restore = qScopeGuard([&] {
+            brushes.reset();
+            gradients.reset();
+        });
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const auto abr = dir.filePath(QStringLiteral("Encres.abr"));
+        const auto grd = dir.filePath(QStringLiteral("Encres.grd"));
+        QString msg;
+        QVERIFY2(brushes.exportAbr(abr, {0, 1}, msg), qPrintable(msg));
+        auto g = gradients.groups().front().items.at(2);
+        g.name = "Pastel";
+        QVERIFY(GradientStore::exportFile(grd, {{g, {"Subtils"}}}).isEmpty());
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        int prompts = 0;
+        const auto answer = [&](QMessageBox::ButtonRole role) {
+            QTimer::singleShot(0, &w, [&, role] {
+                auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+                QVERIFY(box);
+                QTimer::singleShot(3000, box, &QDialog::reject);
+                ++prompts;
+                QVERIFY(box->text().contains(QStringLiteral("Encres")));
+                QCOMPARE(box->buttonRole(box->defaultButton()), QMessageBox::AcceptRole);
+                QCOMPARE(box->escapeButton(), box->button(QMessageBox::Cancel));
+                if (const auto shots = qEnvironmentVariable("IMAGINE_CAPTURES"); !shots.isEmpty() && prompts == 1)
+                    box->grab().save(shots + QStringLiteral("/import-groupe.png"));
+                for (auto* button : box->buttons())
+                    if (box->buttonRole(button) == role) {
+                        button->click();
+                        return;
+                    }
+                QFAIL("Choix d'import absent");
+            });
+        };
+        const int base = brushes.count();
+        QVERIFY(w.openFile(abr));
+        const auto first = brushes.at(base)->name;
+        QVERIFY(brushes.rename(base, QStringLiteral("Modifiée")));
+        QSignalSpy changed(&brushes, &BrushLibrary::changed);
+        answer(QMessageBox::RejectRole);
+        QVERIFY(!w.openFile(abr));
+        QCOMPARE(changed.count(), 0);
+        QCOMPARE(brushes.count(), base + 2);
+        QCOMPARE(brushes.at(base)->name, std::string("Modifiée"));
+        answer(QMessageBox::AcceptRole);
+        QVERIFY(w.openFile(abr));
+        QCOMPARE(brushes.at(base + 2)->group, std::string("Encres (2)"));
+        QCOMPARE(brushes.at(base)->name, std::string("Modifiée"));
+        QVERIFY(w.statusBar()->currentMessage().contains(QStringLiteral("Encres (2)")));
+        w.tools().brushPresets[Tool::Eraser] = brushes.at(base + 1)->name;
+        w.tools().brushPresets[Tool::Pencil] = brushes.at(base + 2)->name;
+        answer(QMessageBox::DestructiveRole);
+        QVERIFY(w.openFile(abr));
+        QCOMPARE(brushes.count(), base + 4);
+        QCOMPARE(brushes.at(base)->group, std::string("Encres (2)"));
+        QCOMPARE(brushes.at(base + 2)->group, std::string("Encres"));
+        QCOMPARE(brushes.at(base)->name, first);
+        QVERIFY(!w.tools().brushPresets.contains(Tool::Eraser));
+        QCOMPARE(w.tools().brushPresets.at(Tool::Pencil), first);
+        QCOMPARE(changed.count(), 2);
+        brushes.reload();
+        QCOMPARE(brushes.count(), base + 4);
+        QCOMPARE(brushes.at(base + 2)->group, std::string("Encres"));
+
+        const auto initial = gradients.groups().size();
+        QVERIFY(w.openFile(grd));
+        auto edited = gradients.groups();
+        edited.back().subgroups.front().items.front().name = "Modifié";
+        gradients.setGroups(edited);
+        answer(QMessageBox::RejectRole);
+        QVERIFY(!w.openFile(grd));
+        QVERIFY(gradients.groups() == edited);
+        answer(QMessageBox::AcceptRole);
+        QVERIFY(w.openFile(grd));
+        QCOMPARE(gradients.groups().back().name, std::string("Encres (2)"));
+        QCOMPARE(gradients.groups().size(), initial + 2);
+        answer(QMessageBox::DestructiveRole);
+        QVERIFY(w.openFile(grd));
+        QCOMPARE(gradients.groups().size(), initial + 2);
+        QCOMPARE(gradients.groups()[initial].name, std::string("Encres (2)"));
+        QCOMPARE(gradients.groups().back().name, std::string("Encres"));
+        QCOMPARE(gradients.groups().back().subgroups.front().items.front().name, std::string("Pastel 2"));
+        // Un échec après confirmation ne supprime pas le groupe à remplacer.
+        QFile broken(grd);
+        QVERIFY(broken.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        broken.write("GRD");
+        broken.close();
+        const auto kept = gradients.groups();
+        answer(QMessageBox::DestructiveRole);
+        QVERIFY(!gradients.importFile(grd, &w).error.isEmpty());
+        QVERIFY(kept == gradients.groups());
+        QCOMPARE(prompts, 7);
+        // Le suffixe d'un groupe de formes fait partie du budget UTF-8.
+        const QString longName(128, QChar(0xe9));
+        const auto numbered = choosePresetGroup(nullptr, PresetKind::Brushes, longName, {longName}, 0);
+        QCOMPARE(numbered.name, longName.left(126) + QStringLiteral(" (2)"));
+        const QString ascii(260, QLatin1Char('A'));
+        QCOMPARE(presetGroupName(PresetKind::Brushes, ascii, 3), ascii.left(251) + QStringLiteral(" (3)"));
+        QCOMPARE(presetGroupName(PresetKind::Brushes, ascii.left(254) + QStringLiteral("🦋")), ascii.left(254));
+        QCOMPARE(presetGroupName(PresetKind::Gradients, ascii), ascii);
     }
 
     void openPresetFiles()
@@ -33702,8 +33811,9 @@ private slots:
         QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
         file.write("ABR");
         file.close();
-        QCOMPARE(lib.importAbr(path, message), 0);
-        QVERIFY(!message.isEmpty());
+        const auto failed = lib.importAbr(path);
+        QCOMPARE(failed.count, 0);
+        QVERIFY(!failed.error.isEmpty());
         QCOMPARE(lib.count(), base + 3);
         PresetManagerDialog manager(&w);
         auto* load = manager.findChild<QPushButton*>(QStringLiteral("presetLoadBrushes"));

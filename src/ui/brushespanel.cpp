@@ -118,6 +118,10 @@ BrushesPanel::BrushesPanel(ToolState* tools, QWidget* parent) : QWidget(parent),
     list_->setRootIsDecorated(true);
     list_->setSelectionMode(QAbstractItemView::ExtendedSelection);
     fillBrushPresetList(list_, 120, 30);
+    connect(&BrushLibrary::instance(), &BrushLibrary::presetsRemoved, this, [this](const QSet<QString>& names) {
+        // Une nouvelle forme de même nom ne remplace pas celle qu'un autre outil avait choisie.
+        std::erase_if(tools_->brushPresets, [&](const auto& entry) { return names.contains(QString::fromStdString(entry.second)); });
+    });
     connect(&BrushLibrary::instance(), &BrushLibrary::changed, list_, [this] {
         fillBrushPresetList(list_, 120, 30);
         refresh();
@@ -336,24 +340,35 @@ void BrushLibrary::save() const
     settings.remove(QStringLiteral("brushes/custom"));
 }
 
-int BrushLibrary::importAbr(const QString& path, QString& message)
+PresetImport BrushLibrary::importAbr(const QString& path, QWidget* parent)
 {
-    message.clear();
     QFile file(path);
-    if (!file.open(QIODevice::ReadOnly)) {
-        message = file.errorString();
-        return 0;
-    }
+    if (!file.open(QIODevice::ReadOnly)) return {{}, 0, file.errorString(), {}};
     const auto bytes = file.read(static_cast<qint64>(img::abr::kMaxFileBytes) + 1);
-    if (file.error() != QFileDevice::NoError || !file.atEnd() || bytes.size() > static_cast<qsizetype>(img::abr::kMaxFileBytes)) {
-        message = tr("Impossible de lire la bibliothèque de formes. La taille maximale est de 512 Mio.");
-        return 0;
+    if (file.error() != QFileDevice::NoError || !file.atEnd() || bytes.size() > static_cast<qsizetype>(img::abr::kMaxFileBytes))
+        return {{}, 0, tr("Impossible de lire la bibliothèque de formes. La taille maximale est de 512 Mio."), {}};
+    QString group = QFileInfo(path).completeBaseName().trimmed();
+    if (group.isEmpty()) group = tr("Formes importées");
+    img::abr::Report report;
+    auto presets = img::abr::read({reinterpret_cast<const uint8_t*>(bytes.constData()), static_cast<size_t>(bytes.size())}, group.toStdString(), report);
+    if (presets.empty()) return {{}, 0, tr("Ce fichier ne contient aucune forme lisible."), {}};
+
+    QSet<QString> groups, names, removed;
+    for (const Entry& e : all_) groups.insert(QString::fromStdString(e.preset.group));
+    // Une ancienne bibliothèque peut encore contenir le nom complet.
+    if (!groups.contains(group)) group = presetGroupName(PresetKind::Brushes, group);
+    const auto replaceable = [original = group.toStdString()](const Entry& e) { return e.builtin.empty() && e.preset.group == original; };
+    for (const Entry& e : all_)
+        if (replaceable(e)) removed.insert(QString::fromStdString(e.preset.name));
+    const auto target = choosePresetGroup(parent, PresetKind::Brushes, group, groups, int(removed.size()));
+    if (target.name.isEmpty()) return {};
+    if (target.replace) {
+        if (target.name != group && groups.contains(target.name))
+            return {{}, 0, tr("Le nom raccourci de ce groupe est déjà utilisé."), {}};
+        std::erase_if(all_, replaceable);
+        emit presetsRemoved(removed);
     }
-    QSet<QString> groups, names;
-    for (const Entry& e : all_) {
-        groups.insert(QString::fromStdString(e.preset.group).toCaseFolded());
-        names.insert(QString::fromStdString(e.preset.name).toCaseFolded());
-    }
+    for (const Entry& e : all_) names.insert(QString::fromStdString(e.preset.name).toCaseFolded());
     // Le nom est aussi la clé par laquelle chaque outil retrouve sa forme.
     QHash<QString, int> suffixes;
     const auto unique = [&suffixes](QSet<QString>& used, const QString& base) {
@@ -364,16 +379,8 @@ int BrushLibrary::importAbr(const QString& path, QString& message)
         used.insert(name.toCaseFolded());
         return name;
     };
-    QString group = QFileInfo(path).completeBaseName().trimmed();
-    if (group.isEmpty()) group = tr("Formes importées");
-    img::abr::Report report;
-    auto presets = img::abr::read({reinterpret_cast<const uint8_t*>(bytes.constData()), static_cast<size_t>(bytes.size())},
-                                  unique(groups, group).toStdString(), report);
-    if (presets.empty()) {
-        message = tr("Ce fichier ne contient aucune forme lisible.");
-        return 0;
-    }
     for (auto& p : presets) {
+        p.group = target.name.toStdString();
         p.name = unique(names, QString::fromStdString(p.name)).toStdString();
         all_.push_back({std::move(p), {}});
     }
@@ -388,8 +395,7 @@ int BrushLibrary::importAbr(const QString& path, QString& message)
     if (report.pose) omitted << tr("Pose du pinceau");
     if (report.unsupportedTool) omitted << tr("Mode de fusion");
     if (!omitted.isEmpty()) warnings << tr("Réglages ignorés : %1.").arg(omitted.join(QStringLiteral(", ")));
-    message = warnings.join(QLatin1Char('\n'));
-    return static_cast<int>(presets.size());
+    return {target.name, int(presets.size()), {}, warnings};
 }
 
 bool BrushLibrary::exportAbr(const QString& path, const QList<int>& indices, QString& message) const
@@ -427,11 +433,11 @@ bool BrushLibrary::askImport(QWidget* parent)
     const auto path = QFileDialog::getOpenFileName(parent, title, QSettings().value(QStringLiteral("brushes/lastDir")).toString(),
                                                    tr("Formes Photoshop (*.abr *.ABR)"));
     if (path.isEmpty()) return false;
-    QString message;
-    const bool ok = importAbr(path, message) > 0;
-    if (ok) QSettings().setValue(QStringLiteral("brushes/lastDir"), QFileInfo(path).absolutePath());
-    if (!message.isEmpty()) QMessageBox::warning(parent, title, message);
-    return ok;
+    const auto result = importAbr(path, parent);
+    if (result.count) QSettings().setValue(QStringLiteral("brushes/lastDir"), QFileInfo(path).absolutePath());
+    if (!result.error.isEmpty()) QMessageBox::warning(parent, title, result.error);
+    else if (!result.notes.isEmpty()) QMessageBox::warning(parent, title, result.notes.join(QLatin1Char('\n')));
+    return result.count > 0;
 }
 
 void BrushLibrary::askExport(QWidget* parent, const QList<int>& indices) const

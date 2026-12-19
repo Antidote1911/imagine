@@ -179,36 +179,36 @@ QString GradientStore::add(img::GradientPreset preset, const QString& name)
     return unique;
 }
 
-QString GradientStore::importFile(const QString& path, QStringList* notes)
+PresetImport GradientStore::importFile(const QString& path, QWidget* parent)
 {
     QFile f(path);
-    if (!f.open(QIODevice::ReadOnly)) return tr("Impossible de lire le fichier.");
+    if (!f.open(QIODevice::ReadOnly)) return {{}, 0, tr("Impossible de lire le fichier."), {}};
     const QByteArray data = f.readAll();
-    std::vector<std::string> taken;
-    for (const auto& g : groups_) names(g, taken);
+    if (f.error() != QFileDevice::NoError) return {{}, 0, f.errorString(), {}};
     QString group = QFileInfo(path).completeBaseName().trimmed();
     if (group.isEmpty()) group = tr("Dégradés importés");
-    // Un nouveau groupe à côté d'un groupe du même nom (« nom 2 »…), comme les formes
-    const auto groupTaken = [this](const QString& n) {
-        return std::any_of(groups_.begin(), groups_.end(), [&](const img::GradientGroup& g) { return g.name == n.toStdString(); });
-    };
-    if (groupTaken(group)) {
-        int k = 2;
-        while (groupTaken(group + QLatin1Char(' ') + QString::number(k))) ++k;
-        group += QLatin1Char(' ') + QString::number(k);
+    QSet<QString> groups;
+    std::vector<std::string> taken, existing;
+    for (const auto& g : groups_) {
+        const QString name = QString::fromStdString(g.name);
+        groups.insert(name);
+        names(g, name == group ? existing : taken);
     }
+    const auto target = choosePresetGroup(parent, PresetKind::Gradients, group, groups, int(existing.size()));
+    if (target.name.isEmpty()) return {};
+    if (!target.replace) taken.insert(taken.end(), existing.begin(), existing.end());
     std::string error;
     auto imported = img::grd::importGradients(img::grd::View(reinterpret_cast<const uint8_t*>(data.data()), static_cast<size_t>(data.size())),
-                                              group.toStdString(), taken, &error);
-    if (!imported) return QString::fromStdString(error);
-    if (notes) {
-        notes->clear();
-        for (const auto& w : imported->warnings) notes->append(QString::fromStdString(w));
-    }
+                                              target.name.toStdString(), taken, &error);
+    if (!imported) return {{}, 0, QString::fromStdString(error), {}};
+    PresetImport result{target.name, int(imported->names.size()), {}, {}};
+    for (const auto& w : imported->warnings) result.notes.append(QString::fromStdString(w));
+    // Le groupe reste intact si la lecture échoue.
     auto lib = groups_;
+    if (target.replace) std::erase_if(lib, [&](const auto& g) { return g.name == imported->group.name; });
     lib.push_back(std::move(imported->group));
     setGroups(std::move(lib));
-    return {};
+    return result;
 }
 
 QString GradientStore::exportFile(const QString& path, const std::vector<std::pair<img::GradientPreset, std::vector<std::string>>>& items)

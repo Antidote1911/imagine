@@ -1,6 +1,8 @@
 // Dégradés prédéfinis : liste par groupes (panneau Dégradés et sélecteur de l'outil Dégradé) et aperçu d'un dégradé.
 #pragma once
 
+#include "presetimport.h"
+
 #include "core/gradientpresets.h"
 
 #include <QIcon>
@@ -30,9 +32,8 @@ public:
     // Nouveau dégradé (gradient.presets.new) : dans le premier groupe (« Paramètres prédéfinis » s'il n'y en a pas),
     // nom unique dans la bibliothèque (« nom 2 »…, « Personnalisé » s'il est vide) ; rend le nom retenu
     QString add(img::GradientPreset preset, const QString& name);
-    // Import d'un .grd (gradient.presets.importGrd) : un groupe au nom du fichier (« nom 2 » s'il est pris),
-    // ses dossiers en sous-groupes ; erreur (vide si réussi) et remarques
-    QString importFile(const QString& path, QStringList* notes = nullptr);
+    // Import d'un .grd avec ses dossiers, dans un groupe au nom du fichier.
+    PresetImport importFile(const QString& path, QWidget* parent = nullptr);
     // Export (gradient.presets.exportGrd) des dégradés donnés, chacun avec son chemin de groupes ; erreur ou vide
     static QString exportFile(const QString& path, const std::vector<std::pair<img::GradientPreset, std::vector<std::string>>>& items);
 

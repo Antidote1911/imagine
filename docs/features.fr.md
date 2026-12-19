@@ -535,6 +535,10 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   ses formes (`.abr`), dégradés (`.grd`), styles (`.asl`), motifs (`.pat`) ou nuances (`.aco`, `.act`, `.ase`)
   dans le panneau correspondant. La première forme importée est sélectionnée. Les nouvelles nuances
   s'ajoutent à celles du nuancier.
+- Si un groupe de formes ou de dégradés existe déjà, choisissez **Importer dans un nouveau groupe**
+  pour conserver les deux versions. Le nouveau nom reçoit un numéro, par exemple « Encres (2) ».
+  **Remplacer** supprime les anciens éléments du groupe après lecture du fichier. Cette suppression
+  est irréversible. Les formes intégrées sont conservées.
 - Les panneaux Motifs et Dégradés s'ouvrent en grille. Utilisez les boutons du bas pour passer de la grille
   à la liste avec les noms. Le curseur règle la taille des vignettes de 20 à 96 pixels. Le changement de vue
   conserve la sélection et les dossiers ouverts.

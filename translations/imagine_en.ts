@@ -1532,6 +1532,10 @@
         <source>Forme échantillon %1</source>
         <translation>Sample Brush %1</translation>
     </message>
+    <message>
+        <source>Le nom raccourci de ce groupe est déjà utilisé.</source>
+        <translation>The shortened group name is already in use.</translation>
+    </message>
 </context>
 <context>
     <name>BrushSettingsPanel</name>
@@ -12990,6 +12994,10 @@ Do you want to continue?</translation>
         <source>Images et paramètres prédéfinis (%1);;Tous les fichiers (*)</source>
         <translation>Images and Presets (%1);;All Files (*)</translation>
     </message>
+    <message>
+        <source>Groupe « %1 » importé depuis « %2 ».</source>
+        <translation>Imported group “%1” from “%2”.</translation>
+    </message>
 </context>
 <context>
     <name>MatchFontDialog</name>
@@ -21424,6 +21432,38 @@ Do you want to continue?</translation>
     <message>
         <source>La carte de déplacement dépasse la limite de 16 777 216 pixels des filtres dynamiques.</source>
         <translation>The displacement map exceeds the Smart Filter limit of 16,777,216 pixels.</translation>
+    </message>
+    <message>
+        <source>Importer des formes</source>
+        <translation>Import Brushes</translation>
+    </message>
+    <message>
+        <source>Le groupe « %1 » contient déjà une de vos formes.</source>
+        <translation>The group “%1” already contains one of your brushes.</translation>
+    </message>
+    <message>
+        <source>Le groupe « %1 » contient déjà un dégradé.</source>
+        <translation>The group “%1” already contains one gradient.</translation>
+    </message>
+    <message>
+        <source>Le groupe « %1 » contient déjà %2 de vos formes.</source>
+        <translation>The group “%1” already contains %2 of your brushes.</translation>
+    </message>
+    <message>
+        <source>Le groupe « %1 » contient déjà %2 dégradés.</source>
+        <translation>The group “%1” already contains %2 gradients.</translation>
+    </message>
+    <message>
+        <source>Importez dans un nouveau groupe pour conserver « %1 ». Remplacer supprime les éléments de ce groupe, y compris ceux que vous avez modifiés. Cette opération est irréversible.</source>
+        <translation>Import as New Group keeps “%1”. Replace deletes the items in that group, including any you edited. This cannot be undone.</translation>
+    </message>
+    <message>
+        <source>Importer dans un nouveau groupe</source>
+        <translation>Import as New Group</translation>
+    </message>
+    <message>
+        <source>Remplacer</source>
+        <translation>Replace</translation>
     </message>
 </context>
 <context>
