@@ -89,7 +89,7 @@ QPointer<Overlay>& current()
 
 class DialogOverlay : public QWidget {
 public:
-    DialogOverlay(QWidget* dialog, Drag d, std::function<void(QPoint)> picked)
+    DialogOverlay(QWidget* dialog, Drag d, Pick picked)
         : QWidget(dialog, Qt::ToolTip | Qt::FramelessWindowHint | Qt::NoDropShadowWindowHint | Qt::WindowDoesNotAcceptFocus),
           drag_(std::move(d)), picked_(std::move(picked))
     {
@@ -121,11 +121,11 @@ public:
         if (!picked_) setCursor(drag_.enabled && drag_.enabled() ? Qt::SizeAllCursor : Qt::ArrowCursor);
     }
     std::optional<QPointF> at(QPoint global) const { return source().docPointF ? source().docPointF(global) : std::nullopt; }
-    void pressAt(QPoint global)
+    void pressAt(QPoint global, Qt::KeyboardModifiers mods = {})
     {
         held_ = false;
         if (picked_) {
-            if (const auto p = source().docPoint ? source().docPoint(global) : std::nullopt) picked_(*p);
+            if (const auto p = source().docPoint ? source().docPoint(global) : std::nullopt) picked_(*p, mods);
             return;
         }
         if (!drag_.enabled || !drag_.enabled()) return;
@@ -154,7 +154,7 @@ protected:
     void paintEvent(QPaintEvent*) override { QPainter(this).fillRect(rect(), QColor(0, 0, 0, 1)); }
     void mousePressEvent(QMouseEvent* e) override
     {
-        if (e->button() == Qt::LeftButton) pressAt(e->globalPosition().toPoint());
+        if (e->button() == Qt::LeftButton) pressAt(e->globalPosition().toPoint(), e->modifiers());
     }
     void mouseMoveEvent(QMouseEvent* e) override
     {
@@ -177,11 +177,11 @@ protected:
 
 private:
     Drag drag_;
-    std::function<void(QPoint)> picked_;
+    Pick picked_;
     bool held_ = false;
 };
 
-void attach(QWidget* dialog, Drag d, std::function<void(QPoint)> picked)
+void attach(QWidget* dialog, Drag d, Pick picked)
 {
     if (!dialog || !source().viewRect) return;
     auto* o = new DialogOverlay(dialog, std::move(d), std::move(picked));
@@ -204,7 +204,7 @@ void attach(QWidget* dialog, Drag d, std::function<void(QPoint)> picked)
 
 void attachDrag(QWidget* dialog, Drag d) { attach(dialog, std::move(d), {}); }
 
-void attachPick(QWidget* dialog, std::function<void(QPoint)> picked) { attach(dialog, {}, std::move(picked)); }
+void attachPick(QWidget* dialog, Pick picked) { attach(dialog, {}, std::move(picked)); }
 
 void dragAt(QWidget* dialog, QPoint from, QPoint to)
 {

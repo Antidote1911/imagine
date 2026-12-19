@@ -1,6 +1,8 @@
 #include "colorrangedialog.h"
 
+#include "canvaswidget.h"
 #include "core/adjust.h"
+#include "session.h"
 #include "icons.h"
 #include "imagepick.h"
 
@@ -8,7 +10,6 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDialog>
-#include <QGuiApplication>
 #include <QDialogButtonBox>
 #include <QFormLayout>
 #include <QHBoxLayout>
@@ -33,7 +34,7 @@ public:
 protected:
     void mousePressEvent(QMouseEvent* e) override
     {
-        if (picked) picked(e->position().toPoint(), e->modifiers());
+        if (e->button() == Qt::LeftButton && picked) picked(e->position().toPoint(), e->modifiers());
     }
 };
 
@@ -51,13 +52,17 @@ struct Last {
     int rangePercent = 100;
     bool invert = false;
     bool showImage = false;
+    int previewMode = 0;
 };
 Last last;
 
 } // namespace
 
-std::optional<img::ColorRangeOptions> askColorRange(QWidget* parent, const QImage& composite, const QColor& first)
+std::optional<img::ColorRangeOptions> askColorRange(QWidget* parent, CanvasWidget* canvas, const QColor& first)
 {
+    if (!canvas) return std::nullopt;
+    const auto composite = canvas->session()->render();
+    if (composite.isNull()) return std::nullopt;
     QDialog dlg(parent);
     dlg.setWindowTitle(QObject::tr("Plage de couleurs"));
     auto* root = new QHBoxLayout(&dlg);
@@ -115,11 +120,11 @@ std::optional<img::ColorRangeOptions> askColorRange(QWidget* parent, const QImag
         row->addWidget(slider, 1);
         row->addWidget(box);
         form->addRow(name, row);
-        return box;
+        return std::pair{box, slider};
     };
-    QSpinBox* fuzziness = sliderRow(QObject::tr("Tolérance :"), 0, 200, last.fuzziness, QString());
+    const auto [fuzziness, fuzzSlider] = sliderRow(QObject::tr("Tolérance :"), 0, 200, last.fuzziness, QString());
     fuzziness->setObjectName(QStringLiteral("rangeFuzziness"));
-    QSpinBox* range = sliderRow(QObject::tr("Plage :"), 0, 100, last.rangePercent, QStringLiteral(" %"));
+    const auto [range, rangeSlider] = sliderRow(QObject::tr("Plage :"), 0, 100, last.rangePercent, QStringLiteral(" %"));
     // L'aperçu, Sélection ou Image
     auto* preview = new RangePreview;
     preview->setObjectName(QStringLiteral("rangePreview"));
@@ -138,7 +143,8 @@ std::optional<img::ColorRangeOptions> askColorRange(QWidget* parent, const QImag
     left->addLayout(viewRow);
     auto* previewMode = new QComboBox;
     previewMode->addItems({QObject::tr("Sans"), QObject::tr("Niveaux de gris"), QObject::tr("Cache noir"), QObject::tr("Cache blanc"), QObject::tr("Masque")});
-    previewMode->setEnabled(false); // pas encore fait : l'aperçu reste dans la boîte
+    previewMode->setObjectName(QStringLiteral("rangePreviewMode"));
+    previewMode->setCurrentIndex(last.previewMode);
     auto* modeForm = new QFormLayout;
     modeForm->addRow(QObject::tr("Aperçu de la sélection :"), previewMode);
     left->addLayout(modeForm);
@@ -178,7 +184,6 @@ std::optional<img::ColorRangeOptions> askColorRange(QWidget* parent, const QImag
 
     // L'image réduite, sur laquelle l'aperçu se calcule
     const QImage small = composite.scaled(QSize(220, 220), Qt::KeepAspectRatio, Qt::SmoothTransformation).convertToFormat(QImage::Format_RGBA8888_Premultiplied);
-    const double scale = composite.width() > 0 ? static_cast<double>(composite.width()) / small.width() : 1;
     img::ColorRangeOptions o;
     o.range = img::LabRange::point(labOf(first));
     const auto options = [&] {
@@ -190,25 +195,77 @@ std::optional<img::ColorRangeOptions> askColorRange(QWidget* parent, const QImag
             r.localized = static_cast<float>(range->value()) / 100.0f * std::max(composite.width(), composite.height());
         return r;
     };
-    const auto refresh = [&] {
-        const bool sampled = kindAt(select->currentIndex()) == img::RangeSelect::Sampled;
-        localized->setEnabled(sampled);
-        range->setEnabled(sampled && localized->isChecked());
-        for (QToolButton* t : tools) t->setEnabled(sampled);
-        fuzziness->setEnabled(sampled || select->currentIndex() >= indexOf(img::RangeSelect::Highlights));
+    // Comme dans PhotoCraft, deux tailles d'aperçu. La vignette reste petite, l'image peut
+    // montrer un masque de 1 024 pixels sur son grand côté. Les pipettes lisent toujours l'original.
+    const auto maskAt = [&](const QImage& proxy) {
+        img::ColorRangeOptions r = options();
+        const float sx = float(proxy.width()) / composite.width();
+        const float sy = float(proxy.height()) / composite.height();
+        for (auto& a : r.at) a = {a[0] * sx, a[1] * sy};
+        if (r.localized) r.localized = *r.localized * std::max(proxy.width(), proxy.height()) / std::max(composite.width(), composite.height());
+        auto cover = img::colorRange(proxy.constBits(), proxy.width(), proxy.height(), proxy.bytesPerLine(), r);
+        const auto& doc = canvas->session()->doc();
+        if (doc.hasSelection()) {
+            for (int y = 0; y < proxy.height(); ++y)
+                for (int x = 0; x < proxy.width(); ++x) {
+                    auto& v = cover[size_t(y) * proxy.width() + x];
+                    const int dx = std::min(int((x + 0.5) / sx), composite.width() - 1);
+                    const int dy = std::min(int((y + 0.5) / sy), composite.height() - 1);
+                    v = std::min(v, doc.selection().at(dx, dy));
+                }
+        }
+        return cover;
+    };
+    QImage proxy;
+    std::vector<uint8_t> mask;
+    const auto updateCanvas = [&] {
+        const int mode = previewMode->currentIndex();
+        if (mode == 0) {
+            canvas->setColorRangePreview({});
+            return;
+        }
+        if (proxy.isNull()) {
+            const int step = std::max(1, (std::max(composite.width(), composite.height()) + 1023) / 1024);
+            proxy = step == 1 ? composite : composite.scaled((composite.width() + step - 1) / step, (composite.height() + step - 1) / step,
+                                                             Qt::IgnoreAspectRatio, Qt::SmoothTransformation).convertToFormat(composite.format());
+        }
+        if (mask.empty()) mask = maskAt(proxy);
+        QImage overlay(proxy.size(), QImage::Format_ARGB32_Premultiplied);
+        for (int y = 0; y < proxy.height(); ++y) {
+            auto* row = reinterpret_cast<QRgb*>(overlay.scanLine(y));
+            for (int x = 0; x < proxy.width(); ++x) {
+                const int v = mask[size_t(y) * proxy.width() + x];
+                const int a = 255 - v;
+                if (mode == 1) row[x] = qRgb(v, v, v);
+                else if (mode == 2) row[x] = qRgba(0, 0, 0, a);
+                else if (mode == 3) row[x] = qRgba(a, a, a, a);
+                else row[x] = qRgba((a + 1) / 2, 0, 0, (a + 1) / 2);
+            }
+        }
+        canvas->setColorRangePreview(overlay);
+    };
+    const auto updateThumbnail = [&] {
         if (showImage->isChecked()) {
             preview->setPixmap(QPixmap::fromImage(small));
             return;
         }
-        img::ColorRangeOptions r = options();
-        // Sur l'image réduite, les positions des échantillons et le rayon suivent l'échelle
-        for (auto& a : r.at) a = {static_cast<float>(a[0] / scale), static_cast<float>(a[1] / scale)};
-        if (r.localized) r.localized = *r.localized / static_cast<float>(scale);
-        const std::vector<uint8_t> cover = img::colorRange(small.constBits(), small.width(), small.height(), small.bytesPerLine(), r);
+        const auto cover = maskAt(small);
         QImage gray(small.width(), small.height(), QImage::Format_Grayscale8);
         for (int y = 0; y < gray.height(); ++y)
             std::copy_n(cover.data() + static_cast<size_t>(y) * static_cast<size_t>(small.width()), small.width(), gray.scanLine(y));
         preview->setPixmap(QPixmap::fromImage(gray));
+    };
+    const auto refresh = [&] {
+        const bool sampled = kindAt(select->currentIndex()) == img::RangeSelect::Sampled;
+        localized->setEnabled(sampled);
+        range->setEnabled(sampled && localized->isChecked());
+        rangeSlider->setEnabled(range->isEnabled());
+        for (QToolButton* t : tools) t->setEnabled(sampled);
+        fuzziness->setEnabled(sampled || select->currentIndex() >= indexOf(img::RangeSelect::Highlights));
+        fuzzSlider->setEnabled(fuzziness->isEnabled());
+        mask.clear();
+        updateThumbnail();
+        updateCanvas();
     };
     // Un prélèvement au pixel (dx, dy) du document, avec l'outil choisi ou les touches
     const auto pickDoc = [&](int dx, int dy, Qt::KeyboardModifiers mods) {
@@ -237,23 +294,18 @@ std::optional<img::ColorRangeOptions> askColorRange(QWidget* parent, const QImag
         const QPoint origin((preview->width() - small.width()) / 2, (preview->height() - small.height()) / 2);
         const QPoint p = at - origin;
         if (!QRect(QPoint(0, 0), small.size()).contains(p)) return;
-        pickDoc(std::clamp(static_cast<int>(p.x() * scale), 0, composite.width() - 1), std::clamp(static_cast<int>(p.y() * scale), 0, composite.height() - 1),
-                mods);
+        pickDoc(int((p.x() + 0.5) * composite.width() / small.width()), int((p.y() + 0.5) * composite.height() / small.height()), mods);
     };
-    // Comme Photoshop, les pipettes prennent aussi sur l'image : un clic sur un bouton de pipette arme la prise
-    for (QToolButton* t : tools)
-        QObject::connect(t, &QToolButton::clicked, &dlg, [&] {
-            imagepick::start(
-                &dlg, [&](QPoint at) { pickDoc(at.x(), at.y(), QGuiApplication::keyboardModifiers()); }, [] {});
-        });
+    imagepick::attachPick(&dlg, [&](QPoint at, Qt::KeyboardModifiers mods) { pickDoc(at.x(), at.y(), mods); });
     QObject::connect(select, &QComboBox::currentIndexChanged, &dlg, refresh);
     QObject::connect(fuzziness, &QSpinBox::valueChanged, &dlg, refresh);
     QObject::connect(range, &QSpinBox::valueChanged, &dlg, refresh);
     for (QCheckBox* c : {localized, invert}) QObject::connect(c, &QCheckBox::toggled, &dlg, refresh);
-    QObject::connect(showImage, &QRadioButton::toggled, &dlg, refresh);
+    QObject::connect(showImage, &QRadioButton::toggled, &dlg, updateThumbnail);
+    QObject::connect(previewMode, &QComboBox::currentIndexChanged, &dlg, updateCanvas);
     refresh();
     const bool accepted = dlg.exec() == QDialog::Accepted;
-    imagepick::stop();
+    canvas->setColorRangePreview({});
     if (!accepted) return std::nullopt;
     last.select = static_cast<int>(kindAt(select->currentIndex()));
     last.fuzziness = fuzziness->value();
@@ -261,5 +313,6 @@ std::optional<img::ColorRangeOptions> askColorRange(QWidget* parent, const QImag
     last.rangePercent = range->value();
     last.invert = invert->isChecked();
     last.showImage = showImage->isChecked();
+    last.previewMode = previewMode->currentIndex();
     return options();
 }

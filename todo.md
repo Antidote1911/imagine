@@ -1029,9 +1029,11 @@ Fait :
       de 1 à 10 000 ppp. Taille d'impression prend la partie entière des ppp de l'écran. Taille réelle
       se sert des dimensions physiques du moniteur, puis de la préférence si elles manquent. Nouveau
       document applique les résolutions aux formats fournis et au presse-papiers.
-- [ ] Plage de couleurs : la prise sur l'image demande un clic sur un bouton de pipette (Photoshop la permet dès
-      l'ouverture de la boîte) ; « Détecter les visages », « Couleurs non imprimables », « Aperçu de la sélection », Charger et
-      Enregistrer présents et grisés
+- [x] Plage de couleurs. La pipette agit dès l'ouverture sur l'image ou la vignette avec Maj pour ajouter
+      et Alt pour soustraire. Niveaux de gris, Cache noir, Cache blanc et Masque montrent la sélection sur
+      l'image sans modifier les couleurs prélevées. Les deux aperçus respectent la sélection existante.
+- [ ] Plage de couleurs. « Détecter les visages », « Couleurs non imprimables », Charger et Enregistrer
+      restent grisés.
 - [ ] Dispersion : la carte est demandée avant la boîte (Photoshop la demande après OK), avec aperçu en direct ;
       toute image lisible sert de carte, PSD compris
 - [ ] Flou de l'objectif : l'aperçu « Plus précis » est grisé ; pas de clic dans l'aperçu pour choisir la distance
