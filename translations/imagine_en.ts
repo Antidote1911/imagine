@@ -12920,6 +12920,46 @@ Do you want to continue?</translation>
         <source>Choisir un fichier après OK…</source>
         <translation>Choose a file after OK…</translation>
     </message>
+    <message>
+        <source>Supprimer l&apos;épingle</source>
+        <translation>Delete Pin</translation>
+    </message>
+    <message>
+        <source>Rotation automatique</source>
+        <translation>Set Auto Rotation</translation>
+    </message>
+    <message>
+        <source>Réinitialiser la profondeur</source>
+        <translation>Reset Depth</translation>
+    </message>
+    <message>
+        <source>Avancer l&apos;épingle</source>
+        <translation>Bring Forward</translation>
+    </message>
+    <message>
+        <source>Reculer l&apos;épingle</source>
+        <translation>Send Backward</translation>
+    </message>
+    <message>
+        <source>Ajouter une épingle</source>
+        <translation>Add Pin</translation>
+    </message>
+    <message>
+        <source>Supprimer toutes les épingles</source>
+        <translation>Remove All Pins</translation>
+    </message>
+    <message>
+        <source>Sélectionner toutes les épingles</source>
+        <translation>Select All Pins</translation>
+    </message>
+    <message>
+        <source>Masquer le maillage</source>
+        <translation>Hide Mesh</translation>
+    </message>
+    <message>
+        <source>Afficher le maillage</source>
+        <translation>Show Mesh</translation>
+    </message>
 </context>
 <context>
     <name>MatchFontDialog</name>

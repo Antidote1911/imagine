@@ -25327,6 +25327,84 @@ private slots:
         QSettings().remove(QStringLiteral("puppet"));
     }
 
+    void puppetPinMenu()
+    {
+        QSettings().remove(QStringLiteral("puppet"));
+        MainWindow w;
+        w.resize(1600, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(300, 200, true);
+        QTRY_VERIFY(canvas->width() > 50);
+        auto* s = canvas->session();
+        s->editLayers([](img::Document& doc) {
+            doc.layer(doc.addLayer("Barre")).pixels.fillRect({50, 80, 200, 40}, {200, 60, 30, 255});
+            return true;
+        }, QStringLiteral("Test"));
+        const QImage before = s->render();
+        QVERIFY(canvas->beginPuppetWarp());
+        auto& pw = *w.tools().transform.puppet;
+        const auto& pins = pw.warp.pins;
+        const auto menu = [&](QPointF doc, const QString& action) {
+            w.contextChoice_ = action;
+            return w.execContextMenu(w.canvasContextItems(doc), {});
+        };
+        const QPointF a(60, 100), b(240, 100), centre(150, 100);
+        QVERIFY(w.canvasContextItems({40, 20}).empty());
+        QVERIFY(!menu(a, QStringLiteral("Supprimer toutes les épingles")));
+        QCOMPARE(w.lastContextLabels_, (QStringList{QStringLiteral("Ajouter une épingle"), QStringLiteral("---"),
+                 QStringLiteral("Supprimer toutes les épingles"), QStringLiteral("Sélectionner toutes les épingles"), QStringLiteral("Masquer le maillage")}));
+        // Le clic droit est transmis par la vue, même avec un outil de peinture actif.
+        const QPoint at = canvas->fromDoc(a).toPoint();
+        w.contextChoice_ = QStringLiteral("Ajouter une épingle");
+        QContextMenuEvent ev(QContextMenuEvent::Mouse, at, canvas->mapToGlobal(at));
+        QApplication::sendEvent(canvas, &ev);
+        QCOMPARE(pins.size(), size_t(1));
+        QVERIFY(!menu(a, QStringLiteral("Sélectionner toutes les épingles")));
+        QVERIFY(menu(b, QStringLiteral("Ajouter une épingle")));
+        QCOMPARE(pins.size(), size_t(2));
+        QVERIFY(!menu(a, QStringLiteral("Rotation automatique")));
+        QCOMPARE(pw.selected, std::vector<int>{0});
+        QCOMPARE(w.lastContextLabels_, (QStringList{QStringLiteral("Supprimer l'épingle"), QStringLiteral("Rotation automatique"),
+                 QStringLiteral("Réinitialiser la profondeur"), QStringLiteral("---"), QStringLiteral("Avancer l'épingle"),
+                 QStringLiteral("Reculer l'épingle"), QStringLiteral("---"), QStringLiteral("Supprimer toutes les épingles"),
+                 QStringLiteral("Sélectionner toutes les épingles"), QStringLiteral("Masquer le maillage")}));
+        canvas->puppetSetRotation(25);
+        QVERIFY(menu(a, QStringLiteral("Rotation automatique")));
+        QVERIFY(!pins[0].rotate);
+        const auto stale = w.canvasContextItems(b);
+        QVERIFY(menu(centre, QStringLiteral("Sélectionner toutes les épingles")));
+        QCOMPARE(pw.selected, (std::vector<int>{0, 1}));
+        QVERIFY(menu(b, QStringLiteral("Avancer l'épingle")));
+        QCOMPARE(pins[1].depth, 1);
+        QCOMPARE(pins[0].depth, 0);
+        QCOMPARE(pw.selected, (std::vector<int>{0, 1}));
+        w.contextChoice_ = QStringLiteral("Supprimer l'épingle");
+        w.execContextMenu(stale, {}); // l'épingle a changé depuis l'ouverture du menu
+        QCOMPARE(pins.size(), size_t(2));
+        QVERIFY(menu(b, QStringLiteral("Réinitialiser la profondeur")));
+        QCOMPARE(pins[1].depth, 0);
+        QVERIFY(menu(a, QStringLiteral("Reculer l'épingle")));
+        QCOMPARE(pins[0].depth, -1);
+        QVERIFY(canvas->puppetUndo());
+        QCOMPARE(pins[0].depth, 0);
+        const auto n = pw.undo.size();
+        QVERIFY(menu(a, QStringLiteral("Masquer le maillage")));
+        QVERIFY(!pw.showMesh && !w.command(QStringLiteral("view.show.mesh"))->isChecked());
+        QVERIFY(menu(centre, QStringLiteral("Afficher le maillage")));
+        QVERIFY(pw.showMesh && w.command(QStringLiteral("view.show.mesh"))->isChecked());
+        QCOMPARE(pw.undo.size(), n);
+        QVERIFY(menu(a, QStringLiteral("Supprimer l'épingle")));
+        QVERIFY(pins.empty());
+        QVERIFY(canvas->puppetUndo());
+        QCOMPARE(pins.size(), size_t(2));
+        QVERIFY(menu(centre, QStringLiteral("Supprimer toutes les épingles")));
+        QVERIFY(pins.empty());
+        canvas->cancelTransform();
+        QCOMPARE(s->render(), before);
+        QSettings().remove(QStringLiteral("puppet"));
+    }
+
     void perspectiveWarp()
     {
         MainWindow w;

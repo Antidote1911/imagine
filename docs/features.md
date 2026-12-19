@@ -558,6 +558,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   The options bar shows the local rotation of an Auto pin. Alt-drag near it to set a fixed angle starting from
   that rotation. Alt-click a pin to remove it. H hides or shows the pins while View › Show › Mesh controls the
   mesh separately. Ctrl+Z undoes a pin edit. Enter applies the whole warp in one step.
+  Right-click the mesh to add a pin. Right-click a pin to adjust its depth, restore automatic rotation or
+  delete the selected pins. Both menus can select or remove all pins and toggle the mesh.
 - In Edit › Perspective Warp, draw planes in Layout mode. Drag a square handle to move a corner or a round
   handle to move an edge. Corners snap together and shared edges move with both planes. In Warp mode, drag a
   corner to reshape the image, Shift-click an edge to straighten it or straighten near-vertical and
