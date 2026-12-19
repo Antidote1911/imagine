@@ -5770,10 +5770,11 @@ std::vector<int> Session::selectedArtboards() const
     return boards;
 }
 
-void Session::setArtboardBackground(const img::Artboard& board)
+void Session::setArtboardBackground(const img::Artboard& board, int only)
 {
+    if (only >= doc_.layerCount() || (only >= 0 && !doc_.layer(only).artboard)) return;
     int changed = 0;
-    for (const int i : selectedArtboards()) {
+    for (const int i : only < 0 ? selectedArtboards() : std::vector<int>{only}) {
         auto& current = *doc_.layer(i).artboard;
         const bool custom = board.background == img::Artboard::Background::Custom;
         // La pastille ne montre que le RVB. Garder l'alpha importé si cette couleur est déjà la bonne.
@@ -5789,10 +5790,16 @@ void Session::setArtboardBackground(const img::Artboard& board)
     commit(changed == 1 ? tr("Modifier le plan de travail") : tr("Modifier les plans de travail"));
 }
 
-void Session::setArtboardRect(int i, const QRect& r)
+void Session::setArtboardRect(int i, const QRect& r, bool moveContents)
 {
     if (i < 0 || i >= doc_.layerCount() || !doc_.layer(i).artboard || r.isEmpty() || toRect(r) == doc_.layer(i).artboard->rect) return;
+    const QRect canvas = docRect().united(r);
+    if (canvas.width() > img::kMaxDocumentSide || canvas.height() > img::kMaxDocumentSide || doc_.layer(i).positionLocked()) return;
     const QSize before = docRect().size();
+    if (moveContents) {
+        const auto old = doc_.layer(i).artboard->rect;
+        if (old.x != r.x() || old.y != r.y()) doc_.moveLayerBy(i, r.x() - old.x, r.y() - old.y);
+    }
     doc_.layer(i).artboard->rect = toRect(r);
     img::fitCanvasToArtboards(doc_);
     geometryChanged(before, tr("Modifier le plan de travail"));

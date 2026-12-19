@@ -57,6 +57,7 @@ public:
                             const std::function<void(float, float, bool)>& set, const std::function<void()>& commit);
 private:
     void documentBody(QVBoxLayout* v);
+    void artboardBody(QVBoxLayout* v);
     void layerBody(QVBoxLayout* v);
     void maskBody(QVBoxLayout* v);
     void vectorMaskSection(QVBoxLayout* v);
