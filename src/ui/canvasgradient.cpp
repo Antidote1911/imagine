@@ -57,7 +57,18 @@ std::pair<QPointF, QPointF> axes(QPointF s, QPointF e)
 
 // La ligne d'un dégradé à l'écran : son début, sa fin, le point où se tient la fin (au-delà du cercle pour l'angulaire)
 struct Screen {
-    QPointF s, e, end;
+    QPointF s, e, end, ratioHandle;
+    double ratio = 1;
+
+    // Ramener la position sur le cercle avant de mesurer le changement de rayon.
+    double radiusAt(QPointF p) const
+    {
+        const double r = length(e - s);
+        if (ratio == 1 || r == 0) return length(p - s);
+        const QPointF d = (e - s) / r;
+        return std::hypot(QPointF::dotProduct(p - s, d), ratio * QPointF::dotProduct(p - s, {d.y(), -d.x()}));
+    }
+
     bool angle = false, reverse = false;
     img::GradientType style = img::GradientType::Linear;
     bool opacity = false;
@@ -191,6 +202,10 @@ Screen screenOf(const CanvasWidget& c, const img::FillContent& f, img::Rect fram
     v.s = c.fromDoc(qpt(line.start));
     v.e = c.fromDoc(qpt(line.end));
     v.style = f.style;
+    if (img::hasGradientRatio(f.style)) {
+        v.ratio = img::validGradientRatio(f.aspectRatio);
+        v.ratioHandle = c.fromDoc(qpt(img::gradientRatioHandle(line, f.aspectRatio)));
+    }
     v.angle = f.style == img::GradientType::Angle;
     v.reverse = f.reverse;
     v.end = v.e;
@@ -214,6 +229,7 @@ QPointF CanvasWidget::liveGradientPoint(int part, int index) const
     switch (part) {
     case 0: return v.s;
     case 1: return v.end;
+    case 4: return v.ratioHandle;
     case 2: return index >= 0 && index < static_cast<int>(v.stops.size()) ? markerAt(v, v.stops[static_cast<size_t>(index)].location, false) : QPointF();
     default:
         if (const auto m = midpointOf(v, index)) {
@@ -233,6 +249,9 @@ CanvasWidget::LiveHit CanvasWidget::liveHit(QPointF pos) const
     // Par ordre de priorité : la fin, le début, l'arrêt le plus proche, un milieu, la ligne (et le cercle du radial), la
     // bande où un clic ajoute un arrêt
     if (length(pos - v.end) <= kEndReach) return {LivePart::End};
+    // Les deux poignées doivent rester accessibles quand le petit rayon ne fait plus que quelques pixels.
+    if (img::hasGradientRatio(v.style) && length(pos - v.ratioHandle) <= kMarkReach &&
+        length(pos - v.ratioHandle) < length(pos - v.s)) return {LivePart::Ratio};
     if (length(pos - v.s) <= kStartReach) return {LivePart::Start};
     int best = -1;
     double nearest = 1e300;
@@ -247,7 +266,10 @@ CanvasWidget::LiveHit CanvasWidget::liveHit(QPointF pos) const
         if (const auto m = midpointOf(v, k); m && midpointShape(v, markerAt(v, *m, true)).containsPoint(pos, Qt::OddEvenFill)) return {LivePart::Midpoint, k};
     if (img::projectOnLine(pt(v.s), pt(v.e), pt(pos)).second <= kLineBand) return {LivePart::Line};
     const double radius = length(v.e - v.s);
-    if (v.style == img::GradientType::Radial && std::abs(length(pos - v.s) - radius) <= kRingReach) return {LivePart::Radius};
+    if (v.style == img::GradientType::Radial) {
+        const double at = v.radiusAt(pos);
+        if (at > 0 && std::abs(at - radius) * length(pos - v.s) <= kRingReach * at) return {LivePart::Radius};
+    }
     if (v.s == v.e) return {};
     if (v.angle) {
         if (std::abs(length(pos - v.s) - radius) <= kAddReach) return {LivePart::Add};
@@ -271,6 +293,7 @@ QCursor CanvasWidget::liveCursor(QPointF pos) const
     case LivePart::Start: return QCursor(radial ? Qt::SizeAllCursor : Qt::ArrowCursor); // le centre d'un radial déplace tout (#17502)
     case LivePart::End:
     case LivePart::Stop:
+    case LivePart::Ratio:
     case LivePart::Midpoint: return QCursor(Qt::ArrowCursor);
     case LivePart::Add: {
         // Une flèche et un plus, dessinés de même partout (#17504)
@@ -352,6 +375,10 @@ bool CanvasWidget::livePress(QPointF pos, Qt::KeyboardModifiers mods)
             else if (hit.part == LivePart::Midpoint) setLiveGradientSelection({true, hit.index});
             else if (hit.part == LivePart::Start) setLiveGradientSelection({false, v.reverse ? last : 0});
             else if (hit.part == LivePart::End) setLiveGradientSelection({false, v.reverse ? 0 : last});
+            else if (hit.part == LivePart::Ratio) {
+                setLiveGradientSelection({});
+                liveRatioLayer_ = d.layer(layer).uid;
+            }
             if (hit.part != LivePart::Add && hit.part != LivePart::Radius) liveFocus_ = hit;
             update();
             return true;
@@ -585,11 +612,14 @@ void CanvasWidget::liveMove(QPointF pos, Qt::KeyboardModifiers mods)
         else img::placeGradient(f, g.frame, std::nullopt, pt(to));
         break;
     }
+    case LivePart::Ratio:
+        f.aspectRatio = img::gradientRatioAt(line, pt(toDoc(pos)));
+        break;
     case LivePart::Radius: {
         // Le cercle du radial change le rayon sans tourner (craft, radial_endpoint)
         const double radius = length(v.e - v.s);
         if (radius <= 0) break;
-        const double change = length(pos - v.s) - length(g.origin - v.s);
+        const double change = v.radiusAt(pos) - v.radiusAt(g.origin);
         const double k = std::max(radius + change, 0.0) / radius;
         const img::GradientPoint end{line.start[0] + (line.end[0] - line.start[0]) * k, line.start[1] + (line.end[1] - line.start[1]) * k};
         img::placeGradient(f, g.frame, std::nullopt, end);
@@ -680,6 +710,10 @@ void CanvasWidget::liveRelease()
     QString name;
     bool always = false;
     switch (g.hit.part) {
+    case LivePart::Ratio:
+        // Même un geste vers l’extérieur au rapport 1 inscrit un état (#18676).
+        liveGradientCommit(g.layer, f, tr("Modifier le rapport elliptique"), true);
+        return;
     case LivePart::Stop:
         // Arrachée à 100 points (#17498) ; un arrêt tiré puis reposé laisse un état lui aussi
         if (g.torn) {
@@ -728,6 +762,7 @@ bool CanvasWidget::liveDoubleClick(QPointF pos)
     if (i < 0 || i > last) return false;
     drag_ = Drag::None;
     liveDrag_ = {};
+    emit gradientGestureChanged();
     const std::array<float, 3> c = stops[static_cast<size_t>(i)].color;
     const QColor picked = ColorPickerDialog::getColor(QColor::fromRgbF(c[0], c[1], c[2]), this, tr("Sélecteur de couleurs"));
     if (!picked.isValid() || layer >= session_->doc().layerCount() || !session_->doc().layer(layer).fill) return true;
@@ -752,6 +787,11 @@ bool CanvasWidget::liveKey(QKeyEvent* e)
     const LiveGradientStop sel = liveGradientSelection();
     if (e->key() == Qt::Key_Left || e->key() == Qt::Key_Right) {
         const double sign = e->key() == Qt::Key_Right ? 1 : -1;
+        if (liveFocus_.part == LivePart::Ratio && l.uid == liveRatioLayer_ && img::hasGradientRatio(f.style)) {
+            f.aspectRatio = std::clamp(f.aspectRatio + static_cast<float>(sign * (shift ? 1 : 0.1)), 1.f, img::kMaxGradientRatio);
+            liveGradientCommit(layer, f, tr("Modifier le rapport elliptique"));
+            return true;
+        }
         if (liveFocus_.part == LivePart::Midpoint && sel.midpoint && sel.index >= 0) {
             const std::vector<img::LiveStop> stops = img::liveStops(f);
             if (sel.index + 1 >= static_cast<int>(stops.size())) return true;
@@ -840,12 +880,18 @@ void CanvasWidget::paintLiveGradient(QPainter& p)
     };
     const QPointF d = v.e - v.s;
     switch (v.style) {
-    case img::GradientType::Radial:
     case img::GradientType::Angle: outlined([&] { p.drawEllipse(v.s, length(d), length(d)); }); break;
+    case img::GradientType::Radial:
     case img::GradientType::Diamond: {
-        const QPointF turned(-d.y(), d.x());
-        const QPolygonF diamond({v.s + d, v.s + turned, v.s - d, v.s - turned});
-        outlined([&] { p.drawPolygon(diamond); });
+        p.save();
+        p.translate(v.s);
+        p.rotate(std::atan2(d.y(), d.x()) * 180 / kPi);
+        outlined([&] { p.drawEllipse(QPointF(), length(d), length(d) / v.ratio); });
+        p.restore();
+        const bool active = liveFocus_.part == LivePart::Ratio && l.uid == liveRatioLayer_;
+        p.setPen(QPen(active ? picked : halo, active ? 2 : 1));
+        p.setBrush(line);
+        p.drawEllipse(v.ratioHandle, 5, 5);
         break;
     }
     case img::GradientType::Reflected: {

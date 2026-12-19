@@ -2379,6 +2379,10 @@
         <translation type="unfinished">New %1 Layer</translation>
     </message>
     <message>
+        <source>Modifier le rapport elliptique</source>
+        <translation>Change Elliptical Ratio</translation>
+    </message>
+    <message>
         <source>Sélecteur de couleurs</source>
         <translation type="unfinished">Color Picker</translation>
     </message>

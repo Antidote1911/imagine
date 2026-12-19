@@ -25,6 +25,7 @@
 #include "core/mockup.h"
 #include "core/psd/enginedata.h"
 #include "core/psd/psdmap.h"
+#include "core/psd/psdstyle.h"
 #include "core/translate.h"
 #include "core/plugin.h"
 #include "core/json.h"
@@ -7325,6 +7326,80 @@ static void testLiveGradient()
     d.layer(empty).visible = true;
     d.layer(empty).pixels.fillRect({3, 3, 1, 1}, {10, 10, 10, 255});
     CHECK(liveGradientConvertTarget(d) < 0);
+}
+
+static void testGradientRatio()
+{
+    const img::GradientLine base{{400, 300}, {600, 300}};
+    CHECK(gradientRatioHandle(base, 1) == (img::GradientPoint{400, 100}));
+    CHECK(gradientRatioAt(base, {570, 149}) == 200.f / 151.f);
+    CHECK(gradientRatioAt(base, {400, 295}) == 20 && gradientRatioAt(base, {400, 325}) == 20);
+    CHECK(gradientRatioAt(base, {400, 50}) == 1 && gradientRatioAt({}, {1, 2}) == 1);
+    const img::GradientLine tilted{{-22, 38}, {18, 68}};
+    CHECK(gradientRatioHandle(tilted, 2) == (img::GradientPoint{-7, 18}));
+    CHECK(gradientRatioAt(tilted, {-7, 18}) == 2);
+    FillContent f{.kind = FillContent::Kind::Gradient, .stops = {{0, {0, 0, 0}}, {1, {1, 1, 1}}}};
+    psd::Context ctx;
+    const auto normal = psd::fillToDesc(f, ctx).second;
+    CHECK(!normal.get("gradientAspectRatio"));
+    for (auto v : {psd::Value::dbl(0.99), psd::Value::dbl(21), psd::Value::dbl(NAN), psd::Value::integer(2), psd::Value::unit("#Prc", 3)}) {
+        auto malformed = normal;
+        malformed.with("gradientAspectRatio", v);
+        const auto read = psd::fillFromDesc("GdFl", malformed, ctx);
+        CHECK(read && read->aspectRatio == 1);
+    }
+    const Rect frame{0, 0, 129, 129};
+    for (const auto style : {GradientType::Radial, GradientType::Diamond}) {
+        f.style = style;
+        f.opacity = {{0, 1}, {0.25f, 1}, {1, 1}};
+        f.opacityMidpoints = {0.75f, 0.5f};
+        f.aspectRatio = 2;
+        placeGradient(f, frame, img::GradientPoint{64.5, 64.5}, img::GradientPoint{104.5, 64.5});
+        CHECK(f.aspectRatio == 2);
+        CHECK(std::abs(fillGradientPosition(f, frame, 84.5f, 64.5f) - 0.5f) < 1e-6f);
+        CHECK(std::abs(fillGradientPosition(f, frame, 64.5f, 54.5f) - 0.5f) < 1e-6f);
+        const float diag = style == GradientType::Radial ? 0.5f : 0.7f;
+        CHECK(std::abs(fillGradientPosition(f, frame, 76.5f, 56.5f) - diag) < 1e-6f);
+        auto turned = f;
+        turned.angle = 90;
+        CHECK(std::abs(fillGradientPosition(turned, frame, 54.5f, 64.5f) - 0.5f) < 1e-6f);
+        turned.angle = 37;
+        turned.scale = 2;
+        turned.offsetX = 0.0731f;
+        CHECK(fillGradientPosition(turned, {0, 8, 4, 4}, 3.5f, 9.5f) ==
+              fillGradientPosition(turned, {190000, 8, 4, 4}, 190003.5f, 9.5f));
+        const auto desc = psd::fillToDesc(f, ctx).second;
+        const auto* ratio = desc.get("gradientAspectRatio");
+        CHECK(ratio && ratio->type == psd::Value::Type::Double && ratio->number == 2);
+        for (auto depth : {SampleType::U8, SampleType::U16, SampleType::F32}) {
+            Document d(129, 129);
+            d.color.format = {ColorMode::Rgb, depth};
+            d.addLayer("Gradient");
+            d.layer(0).fill = std::make_shared<const FillContent>(f);
+            CHECK(near(compositeAt(d, 84, 64), compositeAt(d, 64, 54)));
+            CHECK(compositeAt(d, 84, 64).r < compositeAt(d, 64, 44).r);
+            std::string err;
+            const auto bytes = encodeDocument(d);
+            Document back(1, 1);
+            CHECK(decodeDocument(bytes.data(), bytes.size(), back, err) && back.layer(0).fill && back.layer(0).fill->aspectRatio == 2);
+            for (bool big : {false, true}) {
+                PsdWriteOptions options;
+                options.big = big;
+                const auto data = writePsd(d, err, nullptr, options);
+                Document read(1, 1);
+                CHECK(!data.empty() && readPsd(data, read, err) && read.layer(0).fill && read.layer(0).fill->aspectRatio == 2);
+                CHECK(read.layer(0).fill && read.layer(0).fill->opacity == f.opacity && read.layer(0).fill->opacityMidpoints == f.opacityMidpoints);
+                CHECK(near(compositeAt(d, 64, 54), compositeAt(read, 64, 54)));
+            }
+        }
+    }
+    for (auto style : {GradientType::Linear, GradientType::Reflected, GradientType::Angle}) {
+        f.style = style;
+        f.aspectRatio = 1;
+        const float t = fillGradientPosition(f, frame, 75.5f, 63.5f);
+        f.aspectRatio = 20;
+        CHECK(t == fillGradientPosition(f, frame, 75.5f, 63.5f));
+    }
 }
 
 static void testFillLayers()
@@ -21838,6 +21913,7 @@ int main()
     testAutoBlend();
     testPhotomerge();
     testLiveGradient();
+    testGradientRatio();
     testMockup();
     if (failures) {
         std::printf("%d échec(s)\n", failures);

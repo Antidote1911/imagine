@@ -333,7 +333,7 @@ public:
     void setLiveGradientSelection(LiveGradientStop stop);
     // Points d'écran (widget, sans rotation de la vue) des parties de la ligne, pour les tests : début, fin (pour
     // l'angulaire, à 50 points au-delà du cercle), arrêt de couleur i, milieu i
-    QPointF liveGradientPoint(int part, int index = -1) const; // part : 0 début, 1 fin, 2 arrêt, 3 milieu
+    QPointF liveGradientPoint(int part, int index = -1) const; // part : 0 début, 1 fin, 2 arrêt, 3 milieu, 4 rapport
     void refreshChecker(); // couleurs ou taille du damier changées
     QPointF fromDoc(QPointF docPos) const { return docPos * zoom_ + offset_; }
     // Boîte posée sur l'image par une fenêtre ouverte (Texte › Correspondance de police) : voile autour, cadre et huit
@@ -639,7 +639,7 @@ private:
     std::shared_ptr<const img::FillContent> gradientBase_;
     std::optional<std::pair<QPointF, QPointF>> gradientFirst_;
     QPointF gradientPointer_;
-    enum class LivePart { None, Line, Start, End, Radius, Stop, Midpoint, Add, Sample };
+    enum class LivePart { None, Line, Start, End, Radius, Ratio, Stop, Midpoint, Add, Sample };
     struct LiveHit {
         LivePart part = LivePart::None;
         int index = -1;
@@ -656,6 +656,7 @@ private:
         std::optional<img::FillContent> edited; // le dernier dégradé montré
     };
     LiveDrag liveDrag_;
+    uint64_t liveRatioLayer_ = 0;
     LiveHit liveFocus_;   // la dernière partie appuyée : les touches agissent sur elle
     LiveHit liveHit(QPointF pos) const;
     bool livePress(QPointF pos, Qt::KeyboardModifiers mods);

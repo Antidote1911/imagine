@@ -261,6 +261,21 @@ bool setLiveStopColor(FillContent& f, int i, std::array<float, 3> color)
     return true;
 }
 
+GradientPoint gradientRatioHandle(GradientLine line, float ratio)
+{
+    const double r = validGradientRatio(ratio);
+    return {line.start[0] + (line.end[1] - line.start[1]) / r, line.start[1] - (line.end[0] - line.start[0]) / r};
+}
+
+float gradientRatioAt(GradientLine line, GradientPoint pointer)
+{
+    const double dx = line.end[0] - line.start[0], dy = line.end[1] - line.start[1];
+    const double square = dx * dx + dy * dy;
+    const double projected = (pointer[0] - line.start[0]) * dy - (pointer[1] - line.start[1]) * dx;
+    if (!std::isfinite(square) || square <= 1e-20 || !std::isfinite(projected)) return 1;
+    return static_cast<float>(square / std::clamp(projected, square / kMaxGradientRatio, square));
+}
+
 GradientLine turnGradientLine(GradientLine line, double degrees)
 {
     const double a = degrees * kPi / 180, s = std::sin(a), c = std::cos(a);
