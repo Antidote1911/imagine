@@ -750,7 +750,8 @@ public:
     // voisinage comme Tons foncés/Tons clairs
     using Filter = img::PlaneFilter;
     // Filtre appliqué tout de suite à la cible (calque ou masque), un état d'historique
-    bool applyFilterNow(const Filter& filter, const QString& label, bool layerCopy = false);
+    bool applyFilterNow(const Filter& filter, const QString& label, bool layerCopy = false,
+                        const std::optional<img::Displacement>& displacement = {});
     void previewFilter(const Filter& filter);
     void hidePreview(); // « Aperçu » décochée : les pixels d'avant, l'aperçu reste ouvert
     // Virage HDR : l'image est aplatie le temps de la boîte (sans état d'historique) ; annulée, elle revient
@@ -764,6 +765,7 @@ public:
     // réglages (relevés dans sa boîte) arrivent par setSmartFilterValues avant la validation ; replace : indice du
     // filtre remplacé (modifier un filtre dynamique), −1 pour en ajouter un.
     bool smartFilterTarget() const;
+    std::optional<img::Displacement> editedDisplacement() const;
     void beginSmartFilter(const QString& command, int replace = -1, const QString& name = {});
     void setSmartFilterValues(const std::vector<std::string>& values) { smartValues_ = values; }
     void endSmartFilter() { smartCommand_.clear(); smartReplace_ = -1; }
@@ -1097,7 +1099,7 @@ private:
     uint32_t filterMaskLayer_ = 0;
     bool filterMaskDirty_ = false;
     void syncFilterMask();
-    bool smartFilterPreview(const Filter& filter);
+    bool smartFilterPreview(const Filter& filter, const std::optional<img::Displacement>& displacement = {});
     bool endSmartPreview(bool keep, const QString& label);
     void afterRestore(QSize before);
     int toggledFrom_ = -1; // état quitté par « Basculer vers le dernier état »

@@ -30724,6 +30724,122 @@ private slots:
         QCOMPARE(s->history().index(), history);
     }
 
+    void smartDisplace()
+    {
+        MainWindow w;
+        w.resize(1350, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* map = w.newDocument(8, 8, false)->session();
+        const auto paintMap = [&](uint8_t r) {
+            map->doc().layer(0).pixels.fillRect({0, 0, 8, 8}, {r, 128, 0, 255});
+            map->pixelsChanged(map->docRect());
+        };
+        paintMap(148);
+        auto* canvas = w.newDocument(64, 40, true);
+        auto* s = canvas->session();
+        s->editLayers([](img::Document& d) {
+            const int layer = d.addLayer("Rouge");
+            d.layer(layer).pixels.fillRect({25, 10, 15, 20}, {255, 0, 0, 255});
+            return true;
+        }, QStringLiteral("Rouge"));
+        const auto cmd = [&](const char* id) { return w.command(QLatin1String(id)); };
+        cmd("layer.smartObjects.convertToSmartObject")->trigger();
+        const int layer = s->doc().active();
+        const auto active = [&]() -> const img::Layer& { return s->doc().layer(layer); };
+        const auto checkShift = [&](int dx) {
+            QVERIFY(img::contentBounds(active()) == (img::Rect{25 + dx, 10, 15, 20}));
+        };
+        const auto modal = [&](std::function<void(QDialog*, QComboBox*, QDoubleSpinBox*)> edit) {
+            QTimer::singleShot(20, &w, [edit] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                const auto close = qScopeGuard([&] { if (dlg->isVisible()) dlg->reject(); });
+                auto* source = dlg->findChild<QComboBox*>("displaceSource");
+                auto* horizontal = dlg->findChild<QDoubleSpinBox*>();
+                QVERIFY(source && horizontal);
+                edit(dlg, source, horizontal);
+            });
+        };
+        auto* command = cmd("filter.distort.displace");
+        QVERIFY(command && command->isEnabled());
+        modal([](QDialog* dlg, QComboBox* source, QDoubleSpinBox* x) {
+            QCOMPARE(source->currentIndex(), 0);
+            QCOMPARE(source->count(), 3);
+            source->setCurrentIndex(1);
+            x->setValue(10);
+            dlg->accept();
+        });
+        command->trigger();
+        QCOMPARE(active().smart->filters.size(), size_t(1));
+        QVERIFY(active().smart->filters[0].displacement);
+        const auto original = *active().smart->filters[0].displacement;
+        QVERIFY(original.map && original.map->valid());
+        QCOMPARE(original.map->planes[0][0], uint8_t(148));
+        checkShift(-2);
+        const QImage first = s->render();
+        paintMap(108); // la carte ouverte change, la Dispersion garde la copie validée
+        const int history = s->history().index();
+        modal([&](QDialog* dlg, QComboBox* source, QDoubleSpinBox* x) {
+            QCOMPARE(source->currentText(), QObject::tr("Carte incorporée"));
+            QCOMPARE(x->value(), 10.);
+            QCOMPARE(s->render(), first);
+            x->setValue(20);
+            QTRY_VERIFY(active().pixelAt(21, 12).a == 255);
+            if (const auto dir = qEnvironmentVariable("IMAGINE_CAPTURES"); !dir.isEmpty())
+                dlg->grab().save(dir + QStringLiteral("/dispersion-dynamique.png"));
+            dlg->reject();
+        });
+        w.editSmartFilter(layer, 0);
+        QCOMPARE(s->history().index(), history);
+        QCOMPARE(s->render(), first);
+        modal([](QDialog* dlg, QComboBox*, QDoubleSpinBox* x) {
+            x->setValue(20);
+            dlg->accept();
+        });
+        w.editSmartFilter(layer, 0);
+        checkShift(-4);
+        QCOMPARE(active().smart->filters.size(), size_t(1));
+        QVERIFY(active().smart->filters[0].displacement->map == original.map);
+        modal([](QDialog* dlg, QComboBox* source, QDoubleSpinBox* x) {
+            QCOMPARE(x->value(), 20.);
+            source->setCurrentIndex(2); // remplacer la carte par celle du document modifié
+            dlg->accept();
+        });
+        w.editSmartFilter(layer, 0);
+        checkShift(4);
+        s->undo();
+        checkShift(-4);
+        s->redo();
+        checkShift(4);
+        cmd("filter.lastFilter")->trigger();
+        QCOMPARE(active().smart->filters.size(), size_t(2));
+        QVERIFY(active().smart->filters[1].displacement == active().smart->filters[0].displacement);
+        checkShift(8);
+        s->undo();
+        QTemporaryDir dir;
+        const auto path = dir.filePath(QStringLiteral("dispersion.imagine"));
+        const QImage last = s->render();
+        QVERIFY(w.writeFile(canvas, path));
+        QVERIFY(w.openFile(path));
+        s = w.currentSession();
+        s->setActiveLayer(layer);
+        QVERIFY(active().smart && active().smart->filters[0].displacement);
+        cmd("layer.smartFilter.disableSmartFilters")->trigger();
+        checkShift(0);
+        cmd("layer.smartFilter.disableSmartFilters")->trigger();
+        QCOMPARE(s->render(), last);
+        modal([](QDialog* dlg, QComboBox* source, QDoubleSpinBox* x) {
+            QCOMPARE(source->currentIndex(), 0);
+            QCOMPARE(source->currentText(), QObject::tr("Carte incorporée"));
+            QCOMPARE(x->value(), 20.);
+            x->setValue(5);
+            dlg->accept();
+        });
+        w.editSmartFilter(layer, 0);
+        checkShift(1);
+    }
+
     void displaceSource()
     {
         const bool previous = QApplication::testAttribute(Qt::AA_DontUseNativeDialogs);

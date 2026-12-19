@@ -665,6 +665,22 @@ std::vector<uint8_t> encodeDocument(const Document& doc, std::span<const uint8_t
                     w.u8(f.visible ? 1 : 0);
                 }
                 w.endChunk(c);
+                // Les cartes de Dispersion restent binaires et comprimées, hors des champs de la boîte.
+                // Une ancienne version ignore ce bloc et affiche les pixels déjà calculés de l’objet.
+                for (uint32_t k = 0; k < sm.filters.size(); ++k) {
+                    const auto& d = sm.filters[k].displacement;
+                    if (!d || !d->map || !d->map->valid()) continue;
+                    c = w.beginChunk("LSFD");
+                    w.u32(k);
+                    w.i32(d->horizontal);
+                    w.i32(d->vertical);
+                    w.u8(d->stretch ? 1 : 0);
+                    w.u8(d->wrap ? 1 : 0);
+                    w.i32(d->map->w);
+                    w.i32(d->map->h);
+                    for (const auto& plane : d->map->planes) w.compressed(plane.data(), plane.size());
+                    w.endChunk(c);
+                }
                 // Maquettes de ces filtres (une ancienne version ignore le bloc) : le fond et la carte de profondeur
                 // par leur rang dans le fichier plus un (0 : aucun)
                 const auto rankOf = [&doc](uint64_t uid) -> uint32_t {
@@ -1371,6 +1387,33 @@ bool decodeDocument(const uint8_t* data, size_t size, Document& doc, std::string
             }
             if (c.left() >= 8) sm.linkedStamp = static_cast<int64_t>(c.u64());
             layers.back().smart = std::make_shared<const SmartObject>(std::move(sm));
+        } else if (is("LSFD")) {
+            const auto bad = [&] { return fail(img::translate("core", "Le fichier est endommagé (filtres dynamiques illisibles).")); };
+            if (layers.empty() || !layers.back().smart) return bad();
+            const uint32_t k = c.u32();
+            const auto& filters = layers.back().smart->filters;
+            if (!c.ok() || k >= filters.size() || filters[k].command != "filter.distort.displace" || filters[k].displacement || filters[k].mockup)
+                return bad();
+            Displacement d;
+            d.horizontal = c.i32();
+            d.vertical = c.i32();
+            const uint8_t stretch = c.u8(), wrap = c.u8();
+            auto map = std::make_shared<DisplaceMap>();
+            map->w = c.i32();
+            map->h = c.i32();
+            if (!c.ok() || !DisplaceMap::fits(map->w, map->h) || d.horizontal < -999 || d.horizontal > 999 ||
+                d.vertical < -999 || d.vertical > 999 || stretch > 1 || wrap > 1) return bad();
+            for (auto& plane : map->planes) {
+                plane.resize(size_t(map->w) * map->h);
+                if (!c.inflateInto(plane.data(), plane.size())) return bad();
+            }
+            if (c.left() != 0) return bad();
+            d.stretch = stretch != 0;
+            d.wrap = wrap != 0;
+            d.map = std::move(map);
+            auto sm = std::make_shared<SmartObject>(*layers.back().smart);
+            sm->filters[k].displacement = std::move(d);
+            layers.back().smart = std::move(sm);
         } else if (is("LSMK")) {
             const auto bad = [&] { return fail(img::translate("core", "Le fichier est endommagé (maquette illisible).")); };
             if (layers.empty() || !layers.back().smart) return bad();
@@ -1379,7 +1422,7 @@ bool decodeDocument(const uint8_t* data, size_t size, Document& doc, std::string
             if (!c.ok() || n > sm.filters.size()) return bad();
             for (uint32_t q = 0; q < n; ++q) {
                 const uint32_t k = c.u32();
-                if (!c.ok() || k >= sm.filters.size()) return bad();
+                if (!c.ok() || k >= sm.filters.size() || sm.filters[k].displacement) return bad();
                 Mockup m;
                 MockupSettings& st = m.settings;
                 for (float* v : {&st.depth, &st.lighting, &st.texture, &st.accent, &st.normals, &st.segmentation, &st.colorMask, &st.tolerance})

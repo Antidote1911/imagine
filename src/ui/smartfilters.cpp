@@ -197,7 +197,7 @@ bool MainWindow::smartFilterAllowed(const QString& id) const
                                       QStringLiteral("filter.liquify"),           QStringLiteral("filter.blur.lensBlur"),
                                       QStringLiteral("filter.render.flame"),
                                       QStringLiteral("filter.render.pictureFrame"), QStringLiteral("filter.render.tree"),
-                                      QStringLiteral("filter.distort.displace"),  QStringLiteral("filter.vanishingPoint"),
+                                      QStringLiteral("filter.vanishingPoint"),
                                       QStringLiteral("filter.lensCorrection"),    QStringLiteral("filter.adaptiveWideAngle"),
                                       QStringLiteral("filter.neuralFilters")};
     return !excluded.contains(id);
@@ -271,6 +271,8 @@ Session::Filter MainWindow::rebuildSmartFilter(Session* s, int layer, const img:
 {
     const QString id = fromStd(f.command);
     const bool gallery = id.startsWith(QLatin1String("filter.blurGallery."));
+    // Une carte incorporée se calcule dans le cœur. Un filtre incomplet ne doit jamais rouvrir le sélecteur de fichier.
+    if (id == QLatin1String("filter.distort.displace")) return {};
     if (gallery || id == QLatin1String("filter.render.lightingEffects")) {
         auto fn = gallery ? recordedBlurGallery(f.values) : recordedLighting(f.values, s->doc().bounds());
         if (fn) return makeFilter(s->doc().layer(layer).transparencyLocked(), std::move(*fn));
@@ -328,12 +330,12 @@ void MainWindow::resolveSmartFilters(Session* s)
         const img::Layer& l = s->doc().layer(i);
         if (!l.smart || l.smart->filters.empty()) continue;
         bool missing = false;
-        for (const img::SmartFilter& f : l.smart->filters) missing = missing || (!f.fn && !f.mockup); // une maquette se calcule seule
+        for (const img::SmartFilter& f : l.smart->filters) missing = missing || (!f.fn && !f.mockup && !f.displacement);
         if (!missing) continue;
         auto sm = std::make_shared<img::SmartObject>(*l.smart);
         for (img::SmartFilter& f : sm->filters) {
             if (f.name.empty()) f.name = filterLabel(fromStd(f.command)).toStdString(); // lu dans un PSD
-            if (f.fn || f.mockup) continue;
+            if (f.fn || f.mockup || f.displacement) continue;
             const QString key = cacheKey(f);
             if (!smartFilterCache_.contains(key)) smartFilterCache_.insert(key, rebuildSmartFilter(s, i, f));
             f.fn = smartFilterCache_.value(key);
@@ -358,11 +360,12 @@ void MainWindow::editSmartFilter(int layer, int index)
     const QString id = fromStd(f.command);
     if (!smartFilterAllowed(id)) return;
     // Un filtre sans boîte de dialogue (Nuages, Facettes…) n'a rien à modifier
-    if (std::none_of(f.values.begin(), f.values.end(), [](const std::string& v) { return !v.starts_with("x:"); })) return;
+    if (!f.displacement && std::none_of(f.values.begin(), f.values.end(), [](const std::string& v) { return !v.starts_with("x:"); })) return;
     if (layer != s->doc().activeOrNone()) s->setActiveLayer(layer);
     s->setEditingFilterMask(false);
     s->setEditingMask(false);
-    runSmartFilter(id, index, f.values);
+    // La carte et ses réglages suffisent. L’ancien numéro d’onglet n’a plus de sens.
+    runSmartFilter(id, index, f.displacement ? std::vector<std::string>{} : f.values);
 }
 
 void MainWindow::runFilterCommand(const QString& id, const std::function<void()>& run)
@@ -394,6 +397,10 @@ bool MainWindow::repeatSmartFilter()
     if (!s || !s->smartFilterTarget() || !lastFilter_) return false;
     if (lastFilter_->name != lastFilterName_ || !smartFilterAllowed(lastFilterCommand_)) return false;
     const LastFilter last = *lastFilter_;
+    if (lastFilterCommand_ == QLatin1String("filter.distort.displace") && !last.fn.displacement) {
+        QMessageBox::warning(this, tr("Imagine"), QObject::tr("La carte de déplacement dépasse la limite de 16 777 216 pixels des filtres dynamiques."));
+        return false;
+    }
     s->beginSmartFilter(lastFilterCommand_);
     s->setSmartFilterValues(lastFilterValues_);
     repeatingSmart_ = true;

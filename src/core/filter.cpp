@@ -1667,9 +1667,9 @@ void shear(FloatImage& px, int w, int h, Rect frame, std::vector<std::array<floa
     });
 }
 
-void displace(FloatImage& px, int w, int h, Rect frame, float scaleX, float scaleY, bool stretch, bool wrap, const FloatImage& map, int mw, int mh, bool levels)
+template <class Read>
+static void displaceWithMap(FloatImage& px, int w, int h, Rect frame, float scaleX, float scaleY, bool stretch, bool wrap, int mw, int mh, bool levels, Read read)
 {
-    if (mw <= 0 || mh <= 0 || map.size() < static_cast<size_t>(mw) * static_cast<size_t>(mh) * 4) return;
     const float fw = static_cast<float>(std::max(1, frame.w)), fh = static_cast<float>(std::max(1, frame.h));
     // Une carte 8 bits décale de (niveau − 128) / 128 de 128 px : le niveau 128 est le zéro, 255 fait 127 px
     const auto percent = [](float v) { return std::isfinite(v) ? std::clamp(v, -999.0f, 999.0f) / 100 : 0.0f; };
@@ -1680,7 +1680,7 @@ void displace(FloatImage& px, int w, int h, Rect frame, float scaleX, float scal
     const auto sampleMap = [&](float u, float v, int c) {
         const float fx = u - 0.5f, fy = v - 0.5f;
         const float x0 = std::floor(fx), y0 = std::floor(fy), ax = fx - x0, ay = fy - y0;
-        const auto g = [&](int x, int y) { return map[(static_cast<size_t>(std::clamp(y, 0, mh - 1)) * static_cast<size_t>(mw) + static_cast<size_t>(std::clamp(x, 0, mw - 1))) * 4 + static_cast<size_t>(c)]; };
+        const auto g = [&](int x, int y) { return read(static_cast<size_t>(std::clamp(y, 0, mh - 1)) * mw + std::clamp(x, 0, mw - 1), c); };
         const int xi = static_cast<int>(x0), yi = static_cast<int>(y0);
         const float top = g(xi, yi) + (g(xi + 1, yi) - g(xi, yi)) * ax;
         const float bot = g(xi, yi + 1) + (g(xi + 1, yi + 1) - g(xi, yi + 1)) * ax;
@@ -1701,6 +1701,22 @@ void displace(FloatImage& px, int w, int h, Rect frame, float scaleX, float scal
         }
         return {x + shift(sampleMap(u, v, 0)) * sx, y + shift(sampleMap(u, v, 1)) * sy};
     });
+}
+
+void displace(FloatImage& px, int w, int h, Rect frame, float scaleX, float scaleY, bool stretch, bool wrap, const FloatImage& map, int mw, int mh, bool levels)
+{
+    if (mw <= 0 || mh <= 0 || map.size() < static_cast<size_t>(mw) * static_cast<size_t>(mh) * 4) return;
+    displaceWithMap(px, w, h, frame, scaleX, scaleY, stretch, wrap, mw, mh, levels,
+                    [&](size_t i, int c) { return map[i * 4 + static_cast<size_t>(c)]; });
+}
+
+void displace(FloatImage& px, int w, int h, Rect frame, const Displacement& settings)
+{
+    if (!settings.map || !settings.map->valid()) return;
+    const auto& map = *settings.map;
+    displaceWithMap(px, w, h, frame, static_cast<float>(settings.horizontal), static_cast<float>(settings.vertical),
+                    settings.stretch, settings.wrap, map.w, map.h, true,
+                    [&](size_t i, int c) { return map.planes[static_cast<size_t>(c)][i] / 255.0f; });
 }
 
 float shearCurveAt(std::vector<std::array<float, 2>> points, float t)

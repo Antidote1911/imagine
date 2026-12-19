@@ -364,7 +364,7 @@ bool canSetSmartInterpolation(const Layer& l)
     if (!l.smart || !l.smart->contents || (l.allLocks() & LockAll)) return false;
     if (!l.smart->filtersEnabled) return true;
     for (const SmartFilter& f : l.smart->filters)
-        if (f.visible && !f.mockup && !f.fn && (!smartFilterResolver || !smartFilterResolver(f))) return false;
+        if (f.visible && !f.mockup && !f.displacement && !f.fn && (!smartFilterResolver || !smartFilterResolver(f))) return false;
     return true;
 }
 
@@ -386,6 +386,11 @@ void applySmartFilters(Layer& placed, const SmartObject& sm)
         if (f.mockup) return [m = f.mockup](Plane& p, const Rect& r, const Mask&) {
             applyMockup(p, r, *m);
             return r;
+        };
+        if (f.displacement) return [settings = *f.displacement](Plane& p, const Rect& r, const Mask&) {
+            return applyFilter(p, r, {}, false, [&](FloatImage& px, int w, int h, int, int) {
+                displace(px, w, h, {0, 0, w, h}, settings);
+            }, false, FilterReach::Source, {FilterSamples::Channels, {}, {}});
         };
         if (f.fn) return f.fn;
         return smartFilterResolver ? smartFilterResolver(f) : nullptr;

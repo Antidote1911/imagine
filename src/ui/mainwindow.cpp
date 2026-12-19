@@ -9565,7 +9565,7 @@ void MainWindow::quickFilter(const QString& name, FilterFn fn,
     // Filtre dynamique sans boîte : ses réglages hors champs (graine, couleurs) gardés avec lui
     if (s->smartFilterPending() && !repeatingSmart_) s->setSmartFilterValues(smartFilterExtras());
     QApplication::setOverrideCursor(Qt::WaitCursor);
-    const bool ok = s->applyFilterNow(pluginError ? makePluginFilter(s, fn, pluginError, layerCopy, overlap) : makeFilter(s, fn), name, layerCopy);
+    const bool ok = s->applyFilterNow(pluginError ? makePluginFilter(s, fn, pluginError, layerCopy, overlap) : makeFilter(s, fn), name, layerCopy, fn.displacement);
     QApplication::restoreOverrideCursor();
     if (pluginError && pluginFailed(s, before, pluginError)) return;
     if (ok) {
