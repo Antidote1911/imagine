@@ -634,8 +634,7 @@ static bool reviewShortcuts(QWidget* parent, const kys::Set& set, std::vector<Sh
     QObject::connect(buttons, &QDialogButtonBox::rejected, &review, &QDialog::reject);
     layout->addWidget(buttons);
     if (review.exec() != QDialog::Accepted) return false;
-    for (auto& e : entries)
-        if (const auto found = plan.changes.constFind(e.id); found != plan.changes.cend()) e.setBindings(*found);
+    plan.apply(entries);
     return true;
 }
 

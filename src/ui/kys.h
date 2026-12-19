@@ -32,6 +32,16 @@ constexpr int maxBytes = 4 << 20;
 Set read(const QByteArray& data);
 Set readFile(const QString& path);
 
+struct LiveSet {
+    QString path;
+    Set set;
+};
+
+// Ensemble en usage dans Photoshop, dans les réglages de la version la plus récente.
+enum class Layout { Mac, Windows };
+LiveSet liveSetIn(Layout layout, const QString& root);
+LiveSet liveSet();
+
 struct Notice {
     int line;
     QString name;
@@ -41,6 +51,7 @@ struct Notice {
 struct Plan {
     QHash<QString, QStringList> changes; // une valeur vide libère la touche de cette commande
     std::vector<Notice> notices;
+    void apply(std::vector<ShortcutEntry>& entries) const;
 };
 
 Plan plan(const Set& set, const std::vector<ShortcutEntry>& entries);
