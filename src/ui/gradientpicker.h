@@ -15,6 +15,7 @@ QIcon gradientPresetIcon(const img::GradientStops& stops, QSize size);
 // importés ; gardée dans les réglages comme un .grd (groupe, sous-groupe et dossier en chemin)
 class QSettings;
 class QMimeData;
+class QMenu;
 
 class GradientStore : public QObject {
     Q_OBJECT
@@ -23,6 +24,7 @@ public:
     const std::vector<img::GradientGroup>& groups() const { return groups_; }
     void setGroups(std::vector<img::GradientGroup> groups);
     void reset(); // les dégradés par défaut
+    void reload();
     // Migrer les paramètres prédéfinis : les groupes des réglages donnés dont le nom manque ici, ajoutés à la fin ; rend leur nombre
     int migrateFrom(QSettings& other);
     // Nouveau dégradé (gradient.presets.new) : dans le premier groupe (« Paramètres prédéfinis » s'il n'y en a pas),
@@ -57,7 +59,8 @@ public:
     std::optional<std::pair<img::GradientPreset, std::vector<std::string>>> selectedPreset() const;
 
     // Panneau Dégradés : un dégradé se glisse sur l'image, qui le dépose (CanvasWidget, Session::dropGradient)
-    void enableCanvasDrag();
+    void enablePanelActions();
+    void fillMenu(QMenu& menu);
     static constexpr const char* kMime = "application/x-imagine-gradient";
     static std::optional<img::GradientPreset> presetFromMime(const QMimeData* data);
 
@@ -71,6 +74,12 @@ protected:
 private:
     void rebuild();
     void rebuildIcons();
+    bool event(QEvent* e) override;
+    bool panel_ = false;
+    bool rebuilding_ = false;
+    void renameRow(QTreeWidgetItem* item);
+    void deleteRow();
+    std::vector<std::pair<img::GradientPreset, std::vector<std::string>>> selectedGradients() const;
     const img::GradientPreset* presetAt(const QTreeWidgetItem* item) const;
     std::vector<img::GradientGroup> groups_;
     QColor foreground_ = Qt::black, background_ = Qt::white;

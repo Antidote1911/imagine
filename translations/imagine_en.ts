@@ -5862,6 +5862,45 @@ or drop a file in the window.</translation>
     </message>
 </context>
 <context>
+    <name>GradientPicker</name>
+    <message>
+        <source>Supprimer le groupe « %1 » et ses dégradés ?</source>
+        <translation>Delete the group “%1” and its gradients?</translation>
+    </message>
+    <message>
+        <source>Supprimer le dégradé « %1 » ?</source>
+        <translation>Delete the gradient “%1”?</translation>
+    </message>
+    <message>
+        <source>Dégradés</source>
+        <translation>Gradients</translation>
+    </message>
+    <message>
+        <source>Renommer le groupe…</source>
+        <translation>Rename Group…</translation>
+    </message>
+    <message>
+        <source>Renommer le dégradé…</source>
+        <translation>Rename Gradient…</translation>
+    </message>
+    <message>
+        <source>Supprimer le groupe…</source>
+        <translation>Delete Group…</translation>
+    </message>
+    <message>
+        <source>Supprimer le dégradé…</source>
+        <translation>Delete Gradient…</translation>
+    </message>
+    <message>
+        <source>Importer des dégradés…</source>
+        <translation>Import Gradients…</translation>
+    </message>
+    <message>
+        <source>Exporter les dégradés sélectionnés…</source>
+        <translation>Export Selected Gradients…</translation>
+    </message>
+</context>
+<context>
     <name>GradientStore</name>
     <message>
         <source>Personnalisé</source>
@@ -12068,10 +12107,6 @@ Do you want to continue?</translation>
     <message>
         <source>Rotation de 90° antihoraire</source>
         <translation>Rotate 90° Counterclockwise</translation>
-    </message>
-    <message>
-        <source>Exporter les dégradés sélectionnés…</source>
-        <translation>Export Selected Gradients…</translation>
     </message>
     <message>
         <source>Échantillonnages de couleur</source>

@@ -1099,7 +1099,7 @@ void MainWindow::createDocks()
     // Panneau Dégradés : un clic choisit le dégradé de l'outil Dégradé, comme dans Photoshop
     gradientsPanel_ = new GradientPicker;
     gradientsPanel_->setObjectName(QStringLiteral("gradientsPanel"));
-    gradientsPanel_->enableCanvasDrag(); // un dégradé glissé sur l'image s'y dépose (PhotoCraft 1a67d02b95)
+    gradientsPanel_->enablePanelActions(); // un dégradé glissé sur l'image s'y dépose (PhotoCraft 1a67d02b95)
     connect(gradientsPanel_, &GradientPicker::chosen, this, [this](const img::GradientPreset& preset) {
         tools_.gradient.preset = preset;
         optionsBar_->refresh();
@@ -1209,14 +1209,7 @@ void MainWindow::createDocks()
         m.addAction(tr("Soustraire le masque de la sélection"), this, [s, i] { s->selectFromLayer(i, true, img::Mask::Op::Subtract); });
         m.addAction(tr("Intersection du masque avec la sélection"), this, [s, i] { s->selectFromLayer(i, true, img::Mask::Op::Intersect); });
     });
-    // Dégradés : Exporter les dégradés sélectionnés… (gradient.presets.exportGrd de PhotoCraft)
-    panelRows_.insert(QStringLiteral("gradients"), [this](QMenu& m) {
-        QAction* a = m.addAction(tr("Exporter les dégradés sélectionnés…"));
-        a->setObjectName(QStringLiteral("gradientsExport"));
-        const auto sel = gradientsPanel_->selectedPreset();
-        a->setEnabled(sel.has_value());
-        if (sel) connect(a, &QAction::triggered, this, [this, item = *sel] { exportGradientsFile(this, {item}); });
-    });
+    panelRows_.insert(QStringLiteral("gradients"), [this](QMenu& menu) { gradientsPanel_->fillMenu(menu); });
     panelRows_.insert(QStringLiteral("styles"), [this](QMenu& m) { stylesPanel_->fillMenu(m); });
     panelRows_.insert(QStringLiteral("characterStyles"), [this](QMenu& m) { characterStylesPanel_->fillMenu(m); });
     panelRows_.insert(QStringLiteral("paragraphStyles"), [this](QMenu& m) { paragraphStylesPanel_->fillMenu(m); });

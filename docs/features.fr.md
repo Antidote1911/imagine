@@ -398,7 +398,12 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Le panneau Motifs importe les fichiers `.pat` et exporte les motifs sélectionnés. Ouvrez ou déposez un fichier
   dans Imagine pour ajouter ses motifs. Le gestionnaire des paramètres prédéfinis peut aussi les charger.
   F2 renomme le motif dans le panneau. Suppr demande confirmation. La bibliothèque est conservée au redémarrage.
-- Panneau Dégradés et sélecteur de dégradé : dégradés prédéfinis en groupes, arrêts de couleur et d'opacité ; un dégradé glissé sur l'image va au calque sous le pointeur (calque Dégradé écrêté au-dessus des pixels, fond d'une forme ou d'un calque Dégradé, Incrustation en dégradé d'un texte) ; import des .grd (leurs dossiers deviennent des sous-groupes) et export du dégradé choisi ; Nouveau, dans l'éditeur de dégradé, ajoute le dégradé à la bibliothèque
+- Dans le panneau Dégradés, double-cliquez sur un nom ou appuyez sur F2 pour renommer un dégradé,
+  un groupe ou un sous-groupe. Suppr demande confirmation. Le menu du panneau permet d’importer des fichiers
+  `.grd` et d’exporter un dégradé ou un groupe entier avec ses dossiers.
+- Glissez un dégradé sur l’image pour l’appliquer au calque sous le pointeur. Sur un calque de pixels, Imagine
+  ajoute un calque Dégradé écrêté. Sur une forme ou un remplissage Dégradé, il remplace le fond. Sur du texte,
+  il ajoute une Incrustation en dégradé. Dans l’éditeur de dégradé, Nouveau ajoute le dégradé à la bibliothèque.
 - Sélecteur de couleurs de Photoshop (carré et bande pour T, S, L, L, a, b, R, V, B ; champs TSL, Lab, RVB, CMJN et hexadécimal ; Couleurs Web uniquement ; alertes de couleur non imprimable ou non Web)
 - Alt + glisser du bouton droit règle la taille et la dureté de la forme ; Maj + Alt + clic droit ouvre un sélecteur de
   couleurs sur l'image ; Maj tenue montre le segment que tracera le clic

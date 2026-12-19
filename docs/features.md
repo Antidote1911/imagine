@@ -373,7 +373,11 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - The Patterns panel imports `.pat` files and exports the selected patterns. You can also open a file, drop it
   into Imagine or load it from Preset Manager. Press F2 in the panel to rename a pattern or Delete to remove
   selected patterns after confirmation. The library is saved between sessions.
-- Gradients panel and gradient picker: gradient presets in groups, with colour and opacity stops; a gradient dragged onto the image goes to the layer under the pointer (a clipped Gradient fill layer above pixels, the fill of a shape or gradient fill layer, a Gradient Overlay on type); .grd import (folders become subgroups) and export of the selected gradient; New in the Gradient Editor adds the edited gradient to the library
+- In the Gradients panel, double-click a name or press F2 to rename a gradient, group or subgroup. Delete asks
+  for confirmation. Use the panel menu to import `.grd` files or export a gradient or an entire group with its folders.
+- Drag a gradient onto the image to apply it to the layer under the pointer. Imagine adds a clipped Gradient
+  fill layer above pixels, replaces the fill on a shape or gradient fill layer, and adds a Gradient Overlay to type.
+  In the Gradient Editor, New adds the edited gradient to the library.
 - Photoshop's Color Picker (field and slider for H, S, B, L, a, b, R, G, B; HSB, Lab, RGB, CMYK and hex fields; Only Web Colors; warnings for colors that cannot be printed or are not web colors)
 - Alt + right-drag sets the brush size and hardness; Shift + Alt + right-click opens a colour picker on the image; holding
   Shift shows the straight line the click will draw
