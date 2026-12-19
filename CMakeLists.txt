@@ -160,6 +160,7 @@ add_library(imagine_core STATIC
     src/core/filter.h     src/core/filter.cpp
     src/core/filterlayer.h src/core/filterlayer.cpp
     src/core/filtergallery.h src/core/filtergallery.cpp
+    src/core/cutout.h src/core/cutout.cpp
     src/core/puppet.h src/core/puppet.cpp
     src/core/perspectivewarp.h src/core/perspectivewarp.cpp
     src/core/json.h       src/core/json.cpp

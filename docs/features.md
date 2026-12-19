@@ -607,7 +607,9 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   an open document as the map to preview changes on the canvas. Last Filter keeps a copy of the map.
 - Filter Gallery: the 47 filters of Photoshop's gallery (Artistic, Brush Strokes, Distort, Sketch, Stylize,
   Texture) stacked as effect layers (eye, new, delete, drag to reorder), with thumbnails and a zoomable preview;
-  also as a smart filter
+  also as a smart filter.
+  Cutout turns tonal regions into polygons that share their edges. Edge Simplicity controls the size of
+  retained shapes and the number of segments. Edge Fidelity controls how closely they follow fine detail.
 - Filter › Liquify (`Ctrl+Shift+X`): Forward Warp, Reconstruct, Smooth, Twirl, Pucker, Bloat, Push Left, Freeze and Thaw Mask, mask options, mesh display, save and load, backdrop (PhotoCraft's algorithms)
 - Filter › Adaptive Wide Angle (`Alt+Shift+Ctrl+A`): drag constraints on the image (Shift for horizontal or vertical) and
   the lines a fisheye, wide-angle or spherical lens bends come out straight; focal length from the file's EXIF, scale,
