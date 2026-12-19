@@ -1006,7 +1006,7 @@ void OptionsBar::selectPage(SelectPage& page, SelectKind kind)
         refresh->setObjectName(QStringLiteral("objectRefresh"));
         connect(refresh, &QToolButton::clicked, this, &OptionsBar::objectRefreshRequested);
         l->addWidget(refresh);
-        objectShowAll_ = iconButton("square", tr("Afficher tous les objets (maintenir N pour un aperçu)"), true);
+        objectShowAll_ = iconButton("square", tr("Afficher tous les objets"), true);
         objectShowAll_->setObjectName(QStringLiteral("objectShowAll"));
         objectShowAll_->setCheckable(true);
         l->addWidget(objectShowAll_);
@@ -4882,6 +4882,11 @@ void OptionsBar::styleControls(QHBoxLayout* l, const char* name, std::function<R
         sync();
         emit changed();
     });
+}
+
+void OptionsBar::setObjectPreviewKey(const QString& key)
+{
+    objectShowAll_->setToolTip(key.isEmpty() ? tr("Afficher tous les objets") : tr("Afficher tous les objets (maintenir %1 pour un aperçu)").arg(key));
 }
 
 void OptionsBar::refresh()

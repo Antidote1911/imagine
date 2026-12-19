@@ -41,6 +41,7 @@ public:
     explicit OptionsBar(ToolState* tools, QWidget* parent = nullptr);
 
     // À appeler quand l'outil ou ses réglages changent ailleurs (barre d'outils, raccourcis).
+    void setObjectPreviewKey(const QString& key);
     void setViewAngle(double degrees); // angle de l'affichage du document actif
     // Textes de la Règle, dans l'ordre X, Y, L, H, A, L1, L2 ; vide : aucune ligne
     void setRuler(const QStringList& values);

@@ -21,7 +21,9 @@ struct ShortcutEntry {
     QString keys;     // raccourci actuel (format portable de QKeySequence)
     bool hidden = false; // onglet Menus : commande masquée
     int color = 0;       // onglet Menus : couleur (ColorMenu::colorNames)
-    int tool = -1;       // « Raccourcis pour : Outils » : l'outil (Tool), une lettre de A à Z
+    int tool = -1;       // sélection d'un outil (Tool), une lettre de A à Z
+    bool held = false;   // commande temporaire du panneau Outils, active tant que la touche est enfoncée
+    bool inTools() const { return tool >= 0 || held; }
 };
 
 // Un raccourci de menu (format portable) contient Ctrl ou une touche de fonction (règle de Photoshop) ; vide : permis
