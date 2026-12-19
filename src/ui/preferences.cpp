@@ -230,6 +230,7 @@ Preferences Preferences::load()
     };
     p.printResolution = resolution(QStringLiteral("prefs/printResolution"), p.printResolution);
     p.screenResolution = resolution(QStringLiteral("prefs/screenResolution"), p.screenResolution);
+    p.typeUnit = std::clamp(s.value(QStringLiteral("prefs/typeUnit"), p.typeUnit).toInt(), 0, 2);
     p.rulerUnit = std::clamp(s.value(QStringLiteral("prefs/rulerUnit"), p.rulerUnit).toInt(), 0, 6);
     p.gridUnit = std::clamp(s.value(QStringLiteral("prefs/gridUnit"), p.gridUnit).toInt(), 0, 6);
     p.subdivisions = std::clamp(s.value(QStringLiteral("prefs/subdivisions"), p.subdivisions).toInt(), 1, 100);
@@ -302,6 +303,7 @@ void Preferences::save() const
     s.setValue(QStringLiteral("prefs/gamutOpacity"), gamutOpacity);
     s.setValue(QStringLiteral("prefs/gridUnit"), gridUnit);
     s.setValue(QStringLiteral("prefs/rulerUnit"), rulerUnit);
+    s.setValue(QStringLiteral("prefs/typeUnit"), typeUnit);
     s.setValue(QStringLiteral("prefs/printResolution"), printResolution);
     s.setValue(QStringLiteral("prefs/screenResolution"), screenResolution);
     for (int i = 0; i < 4; ++i) {
@@ -746,7 +748,12 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start)
     rulerUnit->setCurrentIndex(prefs.rulerUnit);
     QObject::connect(rulerUnit, &QComboBox::currentIndexChanged, &dlg, [&prefs](int i) { prefs.rulerUnit = i; });
     units->addRow(QCoreApplication::translate("Preferences", "Règles :"), rulerUnit);
-    units->addRow(QCoreApplication::translate("Preferences", "Texte :"), greyedCombo({QCoreApplication::translate("Preferences", "Points")}));
+    auto* typeUnit = new QComboBox;
+    typeUnit->setObjectName(QStringLiteral("typeUnit"));
+    const auto names = Preferences::unitNames();
+    typeUnit->addItems({names[4], names[0], names[3]});
+    typeUnit->setCurrentIndex(prefs.typeUnit);
+    units->addRow(QCoreApplication::translate("Preferences", "Texte :"), typeUnit);
     auto* resolutions = new QFormLayout;
     const auto resolutionField = [&](const QString& name, const QString& label, double& value) {
         auto* field = new QDoubleSpinBox;
@@ -1158,6 +1165,7 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start)
     search->setFocus();
     if (dlg.exec() != QDialog::Accepted) return false;
     prefs.resetOnQuit = reset;
+    prefs.typeUnit = typeUnit->currentIndex();
     prefs.autoShowHome = autoHome->isChecked();
     prefs.showHomeRecentFiles = homeRecent->isChecked();
     prefs.autoCollapseIconPanels = autoCollapse->isChecked();

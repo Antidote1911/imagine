@@ -1,4 +1,5 @@
 #include "typefields.h"
+#include "valuescrub.h"
 
 #include <QAbstractItemView>
 #include <QCoreApplication>
@@ -16,34 +17,83 @@
 
 namespace TypeFields {
 
-SizeEntry readSize(QString text, double dpi)
+double Units::scale() const
 {
-    text = text.trimmed().toLower();
-    double scale = 1;
-    for (const auto& [unit, factor] : {std::pair{"pt", 1.0}, {"px", 72.0 / std::max(1.0, dpi)}, {"in", 72.0}, {"po", 72.0},
-                                      {"cm", 72.0 / 2.54}, {"mm", 72.0 / 25.4}, {"pc", 12.0}}) {
+    if (kind == 1) return std::max(1., dpi) / 72.;
+    if (kind == 2) return 25.4 / 72.;
+    return 1.;
+}
+
+QString Units::suffix() const
+{
+    if (kind == 1) return QStringLiteral(" px");
+    if (kind == 2) return QStringLiteral(" mm");
+    return QStringLiteral(" pt");
+}
+
+QString Units::format(double points) const
+{
+    QLocale locale;
+    locale.setNumberOptions(QLocale::OmitGroupSeparator);
+    const double v = points * scale();
+    QString s = locale.toString(v, 'f', std::abs(v) < 0.01 ? 5 : 2);
+    while (s.contains(locale.decimalPoint()) && (s.endsWith(QLatin1Char('0')) || s.endsWith(locale.decimalPoint()))) s.chop(1);
+    return s + suffix();
+}
+
+void Units::choices(QComboBox* box, int first, double maximum) const
+{
+    const double factor = scale();
+    if (box->property("typeScale").toDouble() == factor && box->property("typeUnit").toInt() == kind) return;
+    const QSignalBlocker block(box);
+    box->setProperty("typeScale", factor);
+    box->setProperty("typeUnit", kind);
+    ValueScrub::makeScrubbable(box, 0.01 * factor, maximum * factor);
+    int index = first;
+    for (int points : {6, 8, 9, 10, 11, 12, 14, 18, 24, 30, 36, 48, 60, 72}) {
+        if (index >= box->count()) box->addItem(format(points), points);
+        else box->setItemText(index, format(points));
+        ++index;
+    }
+}
+
+std::optional<double> Units::readLength(const QComboBox* box) const
+{
+    // La liste garde la mesure exacte en points, même si le libellé en millimètres est arrondi.
+    const int index = box->currentIndex();
+    if (index >= 0 && box->currentText() == box->itemText(index) && box->currentData().isValid()) return box->currentData().toDouble();
+    QString text = box->currentText().trimmed().toLower();
+    double factor = 1. / scale();
+    for (const auto& [unit, multiple] : {std::pair{"pt", 1.0}, {"px", 72.0 / std::max(1.0, dpi)}, {"in", 72.0}, {"po", 72.0},
+                                         {"cm", 72.0 / 2.54}, {"mm", 72.0 / 25.4}, {"pc", 12.0}}) {
         if (!text.endsWith(QLatin1String(unit))) continue;
         text.chop(2);
-        scale = factor;
+        factor = multiple;
         break;
     }
-
     QLocale locale;
     locale.setNumberOptions(QLocale::RejectGroupSeparator | QLocale::OmitGroupSeparator);
     bool ok = false;
-    const double points = locale.toDouble(text.trimmed(), &ok) * scale;
-    if (ok && points >= 0.01 && points <= 1296) return {points, {}};
+    const double points = locale.toDouble(text.trimmed(), &ok) * factor;
+    if (!ok || !std::isfinite(points)) return std::nullopt;
+    return points;
+}
 
-    const QString minimum = locale.toString(0.01, 'f', 2);
-    const QString maximum = locale.toString(1296);
-    if (!ok || !std::isfinite(points)) {
+SizeEntry Units::readSize(const QComboBox* box) const
+{
+    const auto points = readLength(box);
+    if (points && *points >= 0.01 && *points <= 1296) return {points, {}};
+
+    const QString minimum = format(0.01);
+    const QString maximum = format(1296);
+    if (!points) {
         const QString invalid = QCoreApplication::translate(
-            "TypeFields", "Saisie numérique incorrecte. Un nombre compris entre %1 pt et %2 pt est requis. La dernière valeur valide a été rétablie.");
+            "TypeFields", "Saisie numérique incorrecte. Un nombre compris entre %1 et %2 est requis. La dernière valeur valide a été rétablie.");
         return {std::nullopt, invalid.arg(minimum, maximum)};
     }
     const QString range = QCoreApplication::translate(
-        "TypeFields", "Une valeur comprise entre %1 pt et %2 pt est requise. La valeur la plus proche a été insérée.");
-    return {std::clamp(points, 0.01, 1296.0), range.arg(minimum, maximum)};
+        "TypeFields", "Une valeur comprise entre %1 et %2 est requise. La valeur la plus proche a été insérée.");
+    return {std::clamp(*points, 0.01, 1296.0), range.arg(minimum, maximum)};
 }
 
 void SizeEntry::warn(QWidget* parent) const

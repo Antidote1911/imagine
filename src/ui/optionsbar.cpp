@@ -1526,7 +1526,7 @@ void OptionsBar::fillTextStyles(QComboBox* style, const QString& family)
 
 QString OptionsBar::textSizeText() const
 {
-    return tools_->mixedText(img::CharPatch::Size) ? QString() : tr("%1 pt").arg(QLocale().toString(static_cast<double>(tools_->text.size), 'g', 4));
+    return tools_->mixedText(img::CharPatch::Size) ? QString() : tools_->textUnits.format(tools_->text.size);
 }
 
 // Orientation du texte : la barre en I, debout pour le texte horizontal, couchée pour le texte vertical
@@ -1572,9 +1572,8 @@ QWidget* OptionsBar::typePage(Tool tool)
     page.size->setToolTip(tr("Définir le corps de la police"));
     page.size->setEditable(true);
     page.size->setInsertPolicy(QComboBox::NoInsert);
-    for (int v : {6, 8, 9, 10, 11, 12, 14, 18, 24, 30, 36, 48, 60, 72}) page.size->addItem(tr("%1 pt").arg(v));
+    tools_->textUnits.choices(page.size, 0, 1296);
     page.size->setFixedWidth(80);
-    ValueScrub::makeScrubbable(page.size, 0.01, 1296);
     l->addWidget(page.size);
     auto* aa = new QLabel(QStringLiteral("<i>a</i>a"));
     l->addWidget(aa);
@@ -1647,7 +1646,7 @@ QWidget* OptionsBar::typePage(Tool tool)
     });
     const auto applySize = [this, size = page.size] {
         if (syncing_ || size->currentText() == textSizeText()) return;
-        const auto entry = TypeFields::readSize(size->currentText(), tools_->textDpi);
+        const auto entry = tools_->textUnits.readSize(size);
         if (entry.points) tools_->setTextSize(*entry.points);
         refresh();
         if (entry.points) emit textOptionsChanged();
@@ -5080,6 +5079,8 @@ void OptionsBar::refresh()
         }
         {
             const QSignalBlocker b(p.size);
+            tools_->textUnits.choices(p.size, 0, 1296);
+            p.size->setFixedWidth(tools_->textUnits.kind == 0 ? 80 : 102);
             p.size->setEditText(textSizeText());
         }
         {

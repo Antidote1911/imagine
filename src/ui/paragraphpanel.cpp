@@ -52,9 +52,6 @@ ParagraphPanel::ParagraphPanel(ToolState* tools, QWidget* parent) : QWidget(pare
     const int at[5][2] = {{0, 0}, {0, 1}, {1, 0}, {2, 0}, {2, 1}};
     for (int k = 0; k < 5; ++k) {
         auto* s = new QDoubleSpinBox;
-        s->setRange(k == 2 ? -1296 : k >= 3 ? 0 : -1296, 1296);
-        s->setDecimals(1);
-        s->setSuffix(QStringLiteral(" pt"));
         s->setToolTip(fieldTips[k]);
         s->setKeyboardTracking(false);
         fields_[k] = s;
@@ -84,7 +81,13 @@ void ParagraphPanel::refresh()
     const int k = t.justify == J::None ? int(t.align) : 2 + int(t.justify);
     align_[k]->setChecked(true);
     const float values[5] = {t.indentLeft, t.indentRight, t.indentFirst, t.spaceBefore, t.spaceAfter};
-    for (int i = 0; i < 5; ++i) fields_[i]->setValue(values[i]);
+    const auto& units = tools_->textUnits;
+    for (int i = 0; i < 5; ++i) {
+        fields_[i]->setDecimals(units.kind == 0 ? 1 : 3);
+        fields_[i]->setRange(i >= 3 ? 0 : -1296 * units.scale(), 1296 * units.scale());
+        fields_[i]->setSuffix(units.suffix());
+        fields_[i]->setValue(values[i] * units.scale());
+    }
     hyphenate_->setChecked(t.hyphenate);
     syncing_ = false;
 }
@@ -105,6 +108,8 @@ void ParagraphPanel::read()
         t.align = k == 4 ? img::TextContent::Align::Center : k == 5 ? img::TextContent::Align::Right : img::TextContent::Align::Left;
     }
     float* values[5] = {&t.indentLeft, &t.indentRight, &t.indentFirst, &t.spaceBefore, &t.spaceAfter};
-    for (int i = 0; i < 5; ++i) *values[i] = static_cast<float>(fields_[i]->value());
+    // Ne jamais réécrire les quatre autres mesures avec leurs valeurs arrondies à l'écran.
+    for (int i = 0; i < 5; ++i)
+        if (sender() == fields_[i]) *values[i] = static_cast<float>(fields_[i]->value() / tools_->textUnits.scale());
     emit changed();
 }

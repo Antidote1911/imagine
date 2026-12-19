@@ -32,14 +32,7 @@ namespace {
 using OT = img::TextContent::OpenType;
 constexpr uint32_t kOpenTypeBits[8] = {OT::Liga, OT::Calt, OT::Dlig, OT::Swsh, OT::Salt, OT::Titl, OT::Ordn, OT::Frac};
 
-QString number(double v)
-{
-    QString s = QLocale().toString(v, 'f', 2);
-    while (s.contains(QLocale().decimalPoint()) && (s.endsWith(QLatin1Char('0')) || s.endsWith(QLocale().decimalPoint()))) s.chop(1);
-    return s;
-}
-
-// Valeur d'une liste modifiable (« 12 pt », « 12,5 ») ; nan si le texte n'est pas un nombre
+// Crénage et approche. Les mesures typographiques sont lues par TypeFields::Units.
 double valueOf(const QComboBox* c)
 {
     QString t = c->currentText();
@@ -98,16 +91,11 @@ CharacterPanel::CharacterPanel(ToolState* tools, QWidget* parent) : QWidget(pare
     auto* grid = new QGridLayout;
     grid->setHorizontalSpacing(8);
     grid->setVerticalSpacing(6);
-    const QStringList sizes{QStringLiteral("6 pt"), QStringLiteral("8 pt"), QStringLiteral("9 pt"), QStringLiteral("10 pt"), QStringLiteral("11 pt"),
-                            QStringLiteral("12 pt"), QStringLiteral("14 pt"), QStringLiteral("18 pt"), QStringLiteral("24 pt"), QStringLiteral("30 pt"),
-                            QStringLiteral("36 pt"), QStringLiteral("48 pt"), QStringLiteral("60 pt"), QStringLiteral("72 pt")};
-    size_ = editable(tr("Définir le corps de la police"), sizes, "type");
-    size_->insertItem(0, tr("Autre"));
+    size_ = editable(tr("Définir le corps de la police"), {tr("Autre")}, "type");
     size_->insertSeparator(1);
     static_cast<QStandardItemModel*>(size_->model())->item(0)->setEnabled(false);
-    QStringList leadings{tr("(Auto)")};
-    leadings << sizes;
-    leading_ = editable(tr("Définir l'interlignage"), leadings, nullptr);
+    leading_ = editable(tr("Définir l'interlignage"), {tr("(Auto)")}, nullptr);
+    leading_->setObjectName(QStringLiteral("characterLeading"));
     const QStringList spacing{QStringLiteral("-100"), QStringLiteral("-75"), QStringLiteral("-50"), QStringLiteral("-25"), QStringLiteral("-10"),
                               QStringLiteral("-5"), QStringLiteral("0"), QStringLiteral("5"), QStringLiteral("10"), QStringLiteral("25"),
                               QStringLiteral("50"), QStringLiteral("75"), QStringLiteral("100"), QStringLiteral("200")};
@@ -120,14 +108,13 @@ CharacterPanel::CharacterPanel(ToolState* tools, QWidget* parent) : QWidget(pare
         if (zero) kerning_->insertSeparator(kerning_->count());
     }
     tracking_ = editable(tr("Définir l'approche des caractères sélectionnés"), spacing, nullptr);
-    ValueScrub::makeScrubbable(size_, 0.01, 1296);
-    ValueScrub::makeScrubbable(leading_, 0.01, 5000);
     ValueScrub::makeScrubbable(tracking_, -1000, 10000);
     vscale_ = spin(tr("Mise à l'échelle verticale"), 0, 1000, QStringLiteral(" %"), nullptr);
     hscale_ = spin(tr("Mise à l'échelle horizontale"), 0, 1000, QStringLiteral(" %"), nullptr);
     vscale_->setObjectName(QStringLiteral("textVScale"));
     hscale_->setObjectName(QStringLiteral("textHScale"));
-    shift_ = spin(tr("Définir le décalage vertical de la ligne de base"), -1000, 1000, QStringLiteral(" pt"), nullptr);
+    shift_ = spin(tr("Définir le décalage vertical de la ligne de base"), -1000, 1000, tools_->textUnits.suffix(), nullptr);
+    shift_->setObjectName(QStringLiteral("characterShift"));
     color_ = new QToolButton;
     color_->setObjectName(QStringLiteral("characterColor"));
     color_->setToolTip(tr("Définir la couleur du texte"));
@@ -474,12 +461,12 @@ void CharacterPanel::fillStyles()
 }
 
 // Réglages différents d'un caractère à l'autre : champ vide
-QString CharacterPanel::sizeText() const { return tools_->mixedText(img::CharPatch::Size) ? QString() : number(tools_->text.size) + QStringLiteral(" pt"); }
+QString CharacterPanel::sizeText() const { return tools_->mixedText(img::CharPatch::Size) ? QString() : tools_->textUnits.format(tools_->text.size); }
 
 QString CharacterPanel::leadingText() const
 {
     if (tools_->mixedText(img::CharPatch::Leading)) return {};
-    return tools_->text.leading > 0 ? number(tools_->text.leading) + QStringLiteral(" pt") : tr("(Auto)");
+    return tools_->text.leading > 0 ? tools_->textUnits.format(tools_->text.leading) : tr("(Auto)");
 }
 
 QString CharacterPanel::kerningText() const
@@ -506,6 +493,12 @@ void CharacterPanel::refresh()
         const int at = style_->findText(name);
         style_->setCurrentIndex(at >= 0 ? at : std::max(0, style_->findText(QStringLiteral("Regular"))));
     }
+    const auto& units = tools_->textUnits;
+    units.choices(size_, 2, 1296);
+    units.choices(leading_, 1, 5000);
+    shift_->setSuffix(units.suffix());
+    shift_->setDecimals(units.kind == 0 ? 1 : 3);
+    shift_->setRange(-1000 * units.scale(), 1000 * units.scale());
     size_->setEditText(sizeText());
     leading_->setEditText(leadingText());
     kerning_->setEditText(kerningText());
@@ -515,7 +508,7 @@ void CharacterPanel::refresh()
                                             {shift_, img::CharPatch::Shift, t.baselineShift}}) {
         const bool mixed = tools_->mixedText(field);
         box->setSpecialValueText(mixed ? QStringLiteral(" ") : QString());
-        box->setValue(mixed ? box->minimum() : double(value));
+        box->setValue(mixed ? box->minimum() : value * (box == shift_ ? units.scale() : 1.));
     }
     static constexpr uint8_t bits[8] = {img::TextContent::FauxBold,    img::TextContent::FauxItalic, img::TextContent::AllCaps,   img::TextContent::SmallCaps,
                                         img::TextContent::Superscript, img::TextContent::Subscript,  img::TextContent::Underline, img::TextContent::Strikethrough};
@@ -538,15 +531,15 @@ void CharacterPanel::read()
     // Corps et interlignage montrés au centième : un champ laissé tel quel garde sa valeur exacte
     TypeFields::SizeEntry size;
     if (size_->currentText() != sizeText()) {
-        size = TypeFields::readSize(size_->currentText(), tools_->textDpi);
+        size = tools_->textUnits.readSize(size_);
         if (!size.points) {
             refresh();
             return size.warn(this);
         }
         tools_->setTextSize(*size.points);
     }
-    const double lead = valueOf(leading_);
     if (leading_->currentText() != leadingText()) {
+        const double lead = tools_->textUnits.readLength(leading_).value_or(0.);
         t.leading = std::isfinite(lead) && lead > 0 ? static_cast<float>(std::min(lead, 5000.0)) : 0.f; // texte non numérique : (Auto)
         tools_->chooseText(img::CharPatch::Leading);
     }
@@ -570,7 +563,8 @@ void CharacterPanel::read()
     };
     if (edited(vscale_, img::CharPatch::VScale) && vscale_->value() > 0) t.vscale = static_cast<float>(std::max(vscale_->value(), 1.0));
     if (edited(hscale_, img::CharPatch::HScale)) t.hscale = static_cast<float>(hscale_->value() > 0 ? std::max(hscale_->value(), 1.0) : 0);
-    if (edited(shift_, img::CharPatch::Shift)) t.baselineShift = static_cast<float>(shift_->value());
+    if (sender() == shift_ && edited(shift_, img::CharPatch::Shift))
+        t.baselineShift = static_cast<float>(shift_->value() / tools_->textUnits.scale());
     static constexpr uint8_t bits[8] = {img::TextContent::FauxBold,    img::TextContent::FauxItalic, img::TextContent::AllCaps,   img::TextContent::SmallCaps,
                                         img::TextContent::Superscript, img::TextContent::Subscript,  img::TextContent::Underline, img::TextContent::Strikethrough};
     t.styles = 0;

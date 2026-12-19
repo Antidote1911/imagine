@@ -612,6 +612,9 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Character panel: leading, tracking, kerning, scales, baseline shift, faux bold and italic, caps, super/subscript, underline, strikethrough
 - Hover over a font family in the Contextual Task Bar, options bar or Character panel to preview it on the selected characters. Outside a text edit, the preview applies to the active type layer. Leave the list to restore the previous font or click to apply it.
 - The Character panel leaves fields blank when the selected layers have different values. Numeric kerning presets are available while editing text. Press Escape in the font family list to restore the current font and return keyboard control to the canvas.
+- In **Preferences › Units & Rulers › Type**, choose points, pixels or millimeters for font size, leading,
+  baseline shift, paragraph indents and spacing. Entries without a suffix use that unit. For example, at
+  144 ppi a 12 pt font reads 24 px. Changing units preserves the text measurements.
 - Enter font sizes in points, pixels, inches, centimetres, millimetres or picas. The options bar and Character panel warn when a value is invalid or outside the range of 0.01 to 1,296 pt.
 - The Character panel and its menu mirror the Type menu for Proportional Metrics, Kana and Roman Italics. Proportional Metrics stays on. Kana and Roman Italics are available for Japanese text when the font supports them.
 - In Edit › Keyboard Shortcuts › Type, assign a key to Toggle Point/Paragraph Text. The shortcut commits the current edit and asks for confirmation before discarding text that overflows the frame.

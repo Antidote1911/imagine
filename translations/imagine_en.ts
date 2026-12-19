@@ -24959,12 +24959,12 @@ Do you want to continue?</translation>
 <context>
     <name>TypeFields</name>
     <message>
-        <source>Saisie numérique incorrecte. Un nombre compris entre %1 pt et %2 pt est requis. La dernière valeur valide a été rétablie.</source>
-        <translation>Invalid numeric entry. A number between %1 pt and %2 pt is required. Restored last valid value.</translation>
+        <source>Saisie numérique incorrecte. Un nombre compris entre %1 et %2 est requis. La dernière valeur valide a été rétablie.</source>
+        <translation>Invalid numeric entry. A number between %1 and %2 is required. Restored last valid value.</translation>
     </message>
     <message>
-        <source>Une valeur comprise entre %1 pt et %2 pt est requise. La valeur la plus proche a été insérée.</source>
-        <translation>A value between %1 pt and %2 pt is required. Closest value inserted.</translation>
+        <source>Une valeur comprise entre %1 et %2 est requise. La valeur la plus proche a été insérée.</source>
+        <translation>A value between %1 and %2 is required. Closest value inserted.</translation>
     </message>
 </context>
 <context>

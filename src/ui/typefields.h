@@ -6,6 +6,7 @@
 #include <functional>
 #include <optional>
 
+class QComboBox;
 class QFontComboBox;
 class QWidget;
 
@@ -17,8 +18,19 @@ struct SizeEntry {
     void warn(QWidget* parent) const;
 };
 
-// La saisie suit la région. Les pixels suivent la résolution du document.
-SizeEntry readSize(QString text, double dpi);
+// Les mesures de texte restent en points. L'unité ne change que leur affichage et la saisie sans suffixe.
+struct Units {
+    int kind = 0; // 0 points, 1 pixels, 2 millimètres
+    double dpi = 72;
+    double scale() const;
+    QString suffix() const;
+    QString format(double points) const;
+    void choices(QComboBox* box, int first, double maximum) const;
+    std::optional<double> readLength(const QComboBox* box) const;
+    SizeEntry readSize(const QComboBox* box) const;
+    bool operator==(const Units&) const = default;
+};
+
 // Le survol ne valide rien. Une famille vide met fin à l'aperçu.
 void watchFamily(QFontComboBox* box, std::function<void()> restore, std::function<void(const QString&)> preview);
 
