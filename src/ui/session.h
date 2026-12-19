@@ -17,6 +17,7 @@
 #include "core/seamcarve.h"
 #include "core/renderart.h"
 #include "core/fill.h"
+#include "core/outlinefill.h"
 #include "core/cropframe.h"
 #include "core/geometry.h"
 #include "core/history.h"
@@ -749,6 +750,8 @@ public:
     const Filter& capturedFilter() const { return captured_; }
     // Changement des filtres dynamiques d'un objet (calque i), un état d'historique
     bool editSmartFilters(int i, const QString& label, const std::function<void(img::SmartObject&)>& edit);
+    img::OutlineResult outlineFill(const std::vector<img::PointF>& points, img::Rgba8 foreground, img::Rgba8 background,
+                                   img::OutlineFillOptions options, bool newLayer);
     bool bucketFill(QPoint at, img::Rgba8 color, int tolerance, bool contiguous, bool antialias, bool allLayers, const img::FillOptions& options,
                     const img::Pattern* pattern = nullptr);
     // Edition › Utiliser comme motif : l'image fusionnée dans le cadre de la sélection rectangulaire (sinon toute

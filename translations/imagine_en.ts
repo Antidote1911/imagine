@@ -2213,6 +2213,22 @@
         <translation>Could not use the %1 because no history state has been set as the painting source.</translation>
     </message>
     <message>
+        <source>Impossible de créer un calque en mode Multicouche.</source>
+        <translation>Cannot create a layer in Multichannel mode.</translation>
+    </message>
+    <message>
+        <source>Pour effacer, ciblez les pixels d’un calque dont la transparence est déverrouillée.</source>
+        <translation>To clear pixels, target a layer with transparency unlocked.</translation>
+    </message>
+    <message>
+        <source>Aucun pixel visible dans le contour pour calculer la moyenne. Activez « Tous les calques » pour utiliser l’image visible.</source>
+        <translation>There are no visible pixels inside the outline to average. Turn on All Layers to average the visible image.</translation>
+    </message>
+    <message>
+        <source>Le contour est trop grand ou trop complexe pour être rempli.</source>
+        <translation>The outline is too large or too complex to fill.</translation>
+    </message>
+    <message>
         <source>Imagine</source>
         <translation>Imagine</translation>
     </message>
@@ -13967,6 +13983,14 @@ Do you want to continue?</translation>
         <translation>Set additional crop options</translation>
     </message>
     <message>
+        <source>Options suivantes</source>
+        <translation>Next options</translation>
+    </message>
+    <message>
+        <source>Options précédentes</source>
+        <translation>Previous options</translation>
+    </message>
+    <message>
         <source>Supprimer les pixels recadrés</source>
         <translation>Delete Cropped Pixels</translation>
     </message>
@@ -14517,6 +14541,78 @@ Do you want to continue?</translation>
     <message>
         <source>Lignes :</source>
         <translation>Rows:</translation>
+    </message>
+    <message>
+        <source>Forme du contour</source>
+        <translation>Outline shape</translation>
+    </message>
+    <message>
+        <source>Main levée</source>
+        <translation>Freehand</translation>
+    </message>
+    <message>
+        <source>Ellipse</source>
+        <translation>Ellipse</translation>
+    </message>
+    <message>
+        <source>Remplir et tracer utilise la couleur d’arrière-plan pour le trait.</source>
+        <translation>Fill &amp; Stroke uses the background color for the stroke.</translation>
+    </message>
+    <message>
+        <source>Remplir</source>
+        <translation>Fill</translation>
+    </message>
+    <message>
+        <source>Contour</source>
+        <translation>Stroke</translation>
+    </message>
+    <message>
+        <source>Remplir et tracer</source>
+        <translation>Fill &amp; Stroke</translation>
+    </message>
+    <message>
+        <source>Épaisseur du contour</source>
+        <translation>Stroke width</translation>
+    </message>
+    <message>
+        <source>Position du contour</source>
+        <translation>Stroke position</translation>
+    </message>
+    <message>
+        <source>Couleur de remplissage</source>
+        <translation>Fill color</translation>
+    </message>
+    <message>
+        <source>Moyenne</source>
+        <translation>Average</translation>
+    </message>
+    <message>
+        <source>Mode de fusion</source>
+        <translation>Blending mode</translation>
+    </message>
+    <message>
+        <source>Opacité</source>
+        <translation>Opacity</translation>
+    </message>
+    <message>
+        <source>Contour progressif :</source>
+        <translation>Feather:</translation>
+    </message>
+    <message>
+        <source>Adoucir le bord du remplissage et du trait</source>
+        <translation>Soften the edge of the fill and the stroke</translation>
+    </message>
+    <message>
+        <source>Lisser les bords</source>
+        <translation>Smooth edges</translation>
+    </message>
+    <message>
+        <source>Calculer la moyenne des calques visibles</source>
+        <translation>Average the colors of all visible layers</translation>
+    </message>
+    <message>
+        <source>Peindre chaque forme sur un nouveau calque</source>
+        <translation>Paint each shape on a new layer</translation>
     </message>
     <message>
         <source>Supprimer la zone après un seul trait</source>
@@ -21488,6 +21584,10 @@ Do you want to continue?</translation>
         <translation>Make Work Path</translation>
     </message>
     <message>
+        <source>Remplissage de contour</source>
+        <translation>Outline Fill</translation>
+    </message>
+    <message>
         <source>Pot de peinture</source>
         <translation>Paint Bucket</translation>
     </message>
@@ -23204,6 +23304,10 @@ Do you want to continue?</translation>
         <translation>Paint Bucket Tool</translation>
     </message>
     <message>
+        <source>Outil Remplissage de contour</source>
+        <translation>Outline Fill Tool</translation>
+    </message>
+    <message>
         <source>Outil Flou</source>
         <translation>Blur Tool</translation>
     </message>
@@ -23566,6 +23670,10 @@ Do you want to continue?</translation>
     <message>
         <source>Remplit d&apos;un passage entre des couleurs le long d&apos;une ligne tracée.</source>
         <translation>Fills with a blend between colors along a drawn line.</translation>
+    </message>
+    <message>
+        <source>Remplit la forme que vous dessinez ou en trace le contour.</source>
+        <translation>Fills or strokes an outline you draw.</translation>
     </message>
     <message>
         <source>Remplit de la couleur de premier plan les pixels de couleur semblable.</source>

@@ -39,6 +39,7 @@
 #include <QWheelEvent>
 
 #include <cmath>
+#include <numbers>
 #include <utility>
 
 namespace {
@@ -981,7 +982,8 @@ void CanvasWidget::paintSelection(QPainter& p, const QRect& exposed)
         } else if (drag_ == Drag::Marquee) {
             const QRect d = marqueeRect();
             const QRectF v(fromDoc(d.topLeft()), QSizeF(d.width() * zoom_, d.height() * zoom_));
-            if (tools_->tool == Tool::EllipseMarquee) p.drawEllipse(v);
+            if (tools_->tool == Tool::EllipseMarquee ||
+                (tools_->tool == Tool::OutlineFill && tools_->outlineFill.shape == OutlineFillSettings::Shape::Ellipse)) p.drawEllipse(v);
             else p.drawRect(v);
         } else {
             QPolygonF line;
@@ -1192,7 +1194,13 @@ void CanvasWidget::toolChanged()
         pclicks_.clear();
     }
     if (tools_->tool != Tool::Pen && tools_->tool != Tool::CurvaturePen) endPath(); // changer d'outil finit le tracé en cours
-    if (polygon_ && tools_->tool != polygonTool_) cancelPolygon();
+    if (polygon_ && (tools_->tool != polygonTool_ ||
+                     (polygonTool_ == Tool::OutlineFill && tools_->outlineFill.shape != OutlineFillSettings::Shape::Freehand))) cancelPolygon();
+    if (outlineGesture_ && (tools_->tool != Tool::OutlineFill || *outlineGesture_ != tools_->outlineFill.shape)) {
+        drag_ = Drag::None;
+        outlineGesture_.reset();
+        path_.clear();
+    }
     updateCursorShape();
     update();
 }
@@ -1432,7 +1440,7 @@ void CanvasWidget::refuse(Tool tool, Refusal why)
     // Le Dégradé dynamique, le Crayon (sauf contenu d'un réglage), la Gomme non verrouillée et Retirer masqué gardent
     // la barre d'état, comme dans PhotoCraft
     // Sans calque actif, PhotoCraft refuse le trait dans la barre d'état
-    const bool status = why == Refusal::NoLayer || tool == Tool::Gradient || (tool == Tool::Pencil && why != Refusal::Content) ||
+    const bool status = why == Refusal::NoLayer || tool == Tool::Gradient || tool == Tool::OutlineFill || (tool == Tool::Pencil && why != Refusal::Content) ||
                         (tool == Tool::Eraser && why != Refusal::Locked) || (tool == Tool::Remove && why != Refusal::Locked);
     if (status) emit message(text);
     else emit refused(text);
@@ -1457,6 +1465,7 @@ QString CanvasWidget::formatRefusal(Tool tool, img::PixelFormat f)
     QString why;
     switch (tool) {
     case Tool::Gradient:
+    case Tool::OutlineFill:
     case Tool::MagicEraser:
     case Tool::MixerBrush: why = indexed ? fromIndexed : bitmap ? fromBitmap : QString(); break;
     case Tool::Blur: case Tool::Sharpen: case Tool::Smudge: case Tool::Dodge: case Tool::Burn: case Tool::Sponge:
@@ -1819,6 +1828,18 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
         emit rulerChanged();
         return;
     }
+    if (tools_->tool == Tool::OutlineFill) {
+        if (!canStartOutline()) {
+            if (polygon_) cancelPolygon();
+            return;
+        }
+        outlineGesture_ = tools_->outlineFill.shape;
+        if (*outlineGesture_ != OutlineFillSettings::Shape::Freehand) {
+            pressDoc_ = currentDoc_ = snapPoint(docPos);
+            drag_ = Drag::Marquee;
+            return;
+        }
+    }
     if (tools_->marquee()) {
         dragOp_ = opFor(mods);
         // Rangée et colonne d'un pixel : elles suivent le pointeur et se posent au relâchement (marqueeRect())
@@ -1945,7 +1966,7 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
         drag_ = Drag::Lasso;
         return;
     }
-    if (tools_->tool == Tool::Lasso) {
+    if (tools_->tool == Tool::Lasso || tools_->tool == Tool::OutlineFill) {
         if (polygon_ && altPolygon_) {
             // Alt tenu : un sommet de plus, puis le tracé reprend à main levée si l'on glisse
             polygon_ = false;
@@ -1953,7 +1974,7 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
             drag_ = Drag::Lasso;
             return;
         }
-        dragOp_ = opFor(mods);
+        if (!outlineGesture_) dragOp_ = opFor(mods);
         path_.assign(1, docPos);
         drag_ = Drag::Lasso;
         return;
@@ -3476,13 +3497,16 @@ void CanvasWidget::pointerRelease()
         finishPaint(true);
         break;
     case Drag::Marquee:
+        outlineGesture_.reset();
         finishMarquee();
         break;
     case Drag::Lasso:
-        if (tools_->tool == Tool::Lasso && (mods_ & Qt::AltModifier) && path_.size() >= 2) {
+        outlineGesture_.reset();
+        if ((mods_ & Qt::AltModifier) && ((tools_->tool == Tool::Lasso && path_.size() >= 2) ||
+                                         (tools_->tool == Tool::OutlineFill && !path_.empty()))) {
             // Alt au relâchement : le lasso devient polygonal ; chaque clic pose un sommet tant qu'Alt est tenu
             polygon_ = altPolygon_ = true;
-            polygonTool_ = Tool::PolygonLasso;
+            polygonTool_ = tools_->tool == Tool::OutlineFill ? Tool::OutlineFill : Tool::PolygonLasso;
             currentDoc_ = path_.back();
             update();
             break;
@@ -3668,16 +3692,94 @@ QRect CanvasWidget::marqueeRect() const
             return QRect(0, std::clamp(static_cast<int>(std::floor(currentDoc_.y())), 0, doc.height() - 1), doc.width(), 1);
         return QRect(std::clamp(static_cast<int>(std::floor(currentDoc_.x())), 0, doc.width() - 1), 0, 1, doc.height());
     }
+    if (tools_->tool == Tool::OutlineFill)
+        return styledRect(pressDoc_, currentDoc_, mods_ & Qt::ShiftModifier, mods_ & Qt::AltModifier, {});
     const Qt::KeyboardModifiers later = mods_ & ~pressMods_;
     RectStyle style = tools_->selectionTools[tools_->tool].style;
     if (tools_->tool != Tool::RectMarquee && tools_->tool != Tool::EllipseMarquee) style = {};
     return styledRect(pressDoc_, currentDoc_, later & Qt::ShiftModifier, later & Qt::AltModifier, style);
 }
 
+// Le geste emprunte le lasso ou la sélection géométrique, sans jamais remplacer ni déplacer la sélection.
+void CanvasWidget::outlineMarquee(const QRect& rect)
+{
+    if (rect.isEmpty()) return;
+    const float x = float(rect.x()), y = float(rect.y()), w = float(rect.width()), h = float(rect.height());
+    if (tools_->outlineFill.shape != OutlineFillSettings::Shape::Ellipse) {
+        paintOutline({{x, y}, {x + w, y}, {x + w, y + h}, {x, y + h}});
+        return;
+    }
+    // Un sommet tous les 1,5 px environ sur l'ellipse (PhotoCraft, outline_fill.rs).
+    const double a = w / 2., b = h / 2.;
+    const double rim = std::numbers::pi * (3 * (a + b) - std::sqrt((3 * a + b) * (a + 3 * b)));
+    const int n = static_cast<int>(std::clamp(std::ceil(rim / 1.5), 32., 4096.));
+    std::vector<img::PointF> points;
+    points.reserve(static_cast<size_t>(n));
+    for (int i = 0; i < n; ++i) {
+        const double t = 2 * std::numbers::pi * i / n;
+        points.push_back({float(x + a + a * std::cos(t)), float(y + b + b * std::sin(t))});
+    }
+    paintOutline(points);
+}
+
+bool CanvasWidget::canStartOutline()
+{
+    const auto& o = tools_->outlineFill;
+    const auto& doc = session_->doc();
+    const bool fresh = o.makesLayer();
+    const bool gray = !fresh && session_->grayTarget();
+    if (!gray || doc.color.format.mode == img::ColorMode::Bitmap) {
+        if (const QString why = formatRefusal(Tool::OutlineFill, doc.color.format); !why.isEmpty()) {
+            emit refused(why);
+            return false;
+        }
+    }
+    if (fresh && doc.color.format.mode == img::ColorMode::Multichannel) {
+        emit message(tr("Impossible de créer un calque en mode Multicouche."));
+        return false;
+    }
+    if (!fresh) {
+        const auto deny = [this](Refusal reason) {
+            refuse(Tool::OutlineFill, reason);
+            return false;
+        };
+        if (!gray && !doc.hasActive()) return deny(Refusal::NoLayer);
+        if (session_->alphaTarget() < 0 && !doc.shown(doc.active())) return deny(Refusal::Hidden);
+        if (!gray && !doc.activeLayer()->hasPixels()) return deny(Refusal::Content);
+        if (session_->targetLocked()) return deny(Refusal::Locked);
+        if (o.mode == img::BlendMode::Clear && (gray || !session_->targetHasTransparency())) {
+            emit message(tr("Pour effacer, ciblez les pixels d’un calque dont la transparence est déverrouillée."));
+            return false;
+        }
+    }
+    return true;
+}
+
+void CanvasWidget::paintOutline(const std::vector<img::PointF>& points)
+{
+    if (points.size() < 3) return;
+    const auto& o = tools_->outlineFill;
+    img::OutlineFillOptions options;
+    options.style = o.style;
+    options.width = o.width;
+    options.location = o.location;
+    options.feather = static_cast<float>(o.feather);
+    options.antialias = o.antialias;
+    options.average = o.average;
+    options.allLayers = o.allLayers;
+    options.paint = {static_cast<float>(o.opacity) / 100.f, o.mode};
+    const auto result = session_->outlineFill(points, toRgba8(tools_->foreground), toRgba8(tools_->background), options, o.makesLayer());
+    if (result.error == img::OutlineResult::NoSample)
+        emit refused(tr("Aucun pixel visible dans le contour pour calculer la moyenne. Activez « Tous les calques » pour utiliser l’image visible."));
+    else if (result.error == img::OutlineResult::TooLarge)
+        emit message(tr("Le contour est trop grand ou trop complexe pour être rempli."));
+}
+
 void CanvasWidget::finishMarquee()
 {
     update();
     const QRect r = marqueeRect();
+    if (tools_->tool == Tool::OutlineFill) return outlineMarquee(r);
     const img::Document& doc = session_->doc();
     if (r.width() <= 0 || r.height() <= 0) {
         // Simple clic : il désélectionne, comme dans Photoshop
@@ -3700,6 +3802,7 @@ void CanvasWidget::finishLasso()
     pts.reserve(path_.size());
     for (const QPointF& p : path_) pts.push_back(toPointF(p));
     path_.clear();
+    if (tools_->tool == Tool::OutlineFill) return paintOutline(pts);
     const img::Mask shape = img::Mask::polygon(doc.width(), doc.height(), pts, tools_->selectionSettings().antialias);
     if (shape.empty()) {
         if (dragOp_ == img::Mask::Op::Replace) session_->deselect();
@@ -5156,6 +5259,10 @@ bool CanvasWidget::event(QEvent* e)
             return true;
         }
     }
+    if (e->type() == QEvent::ShortcutOverride && outlineGesture_ && static_cast<QKeyEvent*>(e)->key() == Qt::Key_Escape) {
+        e->accept();
+        return true;
+    }
     if (e->type() == QEvent::ShortcutOverride && polygon_) {
         switch (static_cast<QKeyEvent*>(e)->key()) {
         case Qt::Key_Return:
@@ -5477,6 +5584,12 @@ void CanvasWidget::keyPressEvent(QKeyEvent* e)
     if (sliceKey(e)) return;
     if (e->key() == Qt::Key_Escape && drag_ == Drag::Gradient) { // #17522
         gradientDrawCancel(true);
+        return;
+    }
+    if (e->key() == Qt::Key_Escape && outlineGesture_) {
+        drag_ = Drag::None;
+        outlineGesture_.reset();
+        cancelPolygon();
         return;
     }
     if (e->key() == Qt::Key_Escape && drag_ == Drag::LiveGradient) { // la retouche en cours s'efface

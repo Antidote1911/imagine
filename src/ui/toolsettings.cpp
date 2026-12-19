@@ -254,6 +254,35 @@ struct OptionReader {
 
 } // namespace
 
+QVariantMap outlineToMap(const OutlineFillSettings& o)
+{
+    return {{QStringLiteral("shape"), int(o.shape)}, {QStringLiteral("style"), int(o.style)}, {QStringLiteral("width"), o.width},
+            {QStringLiteral("location"), o.location}, {QStringLiteral("opacity"), o.opacity}, {QStringLiteral("feather"), o.feather},
+            {QStringLiteral("mode"), int(o.mode)}, {QStringLiteral("antialias"), o.antialias}, {QStringLiteral("average"), o.average},
+            {QStringLiteral("allLayers"), o.allLayers}, {QStringLiteral("newLayer"), o.newLayer}};
+}
+
+void outlineFromMap(const QVariantMap& m, OutlineFillSettings& o)
+{
+    const auto number = [&](const char* key, auto& v, int lo, int hi) {
+        bool ok = false;
+        const int n = m.value(QLatin1String(key)).toInt(&ok);
+        if (ok) v = static_cast<std::decay_t<decltype(v)>>(std::clamp(n, lo, hi));
+    };
+    number("shape", o.shape, 0, 2);
+    number("style", o.style, 0, 2);
+    number("width", o.width, 1, 250);
+    number("location", o.location, 0, 2);
+    number("opacity", o.opacity, 1, 100);
+    number("mode", o.mode, 0, int(img::BlendMode::Clear));
+    const double r = m.value(QStringLiteral("feather"), o.feather).toDouble();
+    if (std::isfinite(r)) o.feather = std::clamp(r, 0., 250.);
+    read(m, "antialias", o.antialias);
+    read(m, "average", o.average);
+    read(m, "allLayers", o.allLayers);
+    read(m, "newLayer", o.newLayer);
+}
+
 QVariantMap brushToMap(const img::BrushSettings& b)
 {
     QVariantMap m{
@@ -409,6 +438,7 @@ void saveToolSettings(QSettings& settings, const ToolState& t)
     settings.setValue(QStringLiteral("historyBrush"), brushToMap(t.historyBrush));
     settings.setValue(QStringLiteral("artHistoryBrush"), brushToMap(t.artHistoryBrush));
     settings.setValue(QStringLiteral("mixerBrush"), brushToMap(t.mixerBrush));
+    settings.setValue(QStringLiteral("outlineFill"), outlineToMap(t.outlineFill));
     settings.setValue(QStringLiteral("bucketTolerance"), t.bucket.tolerance);
     settings.setValue(QStringLiteral("bucketContiguous"), t.bucket.contiguous);
     settings.setValue(QStringLiteral("bucketAntialias"), t.bucket.antialias);
@@ -447,7 +477,7 @@ void loadToolSettings(const QSettings& settings, ToolState& t)
         if (!old || brushToMap(saved) != brushToMap(before)) brushFromMap(m, b);
     };
     const int tool = value("tool").toInt();
-    if (tool >= 0 && tool <= static_cast<int>(Tool::Zoom)) t.tool = static_cast<Tool>(tool);
+    if (tool >= 0 && tool <= static_cast<int>(Tool::OutlineFill)) t.tool = static_cast<Tool>(tool);
     if (const QColor c(value("foreground").toString()); c.isValid()) t.foreground = c;
     if (const QColor c(value("background").toString()); c.isValid()) t.background = c;
     brush("brush", t.brush, {});
@@ -463,6 +493,7 @@ void loadToolSettings(const QSettings& settings, ToolState& t)
     brush("historyBrush", t.historyBrush, {.size = 50, .hardness = 0});
     brush("artHistoryBrush", t.artHistoryBrush, {.size = 20, .hardness = 0});
     brush("mixerBrush", t.mixerBrush, {.size = 30, .hardness = 1});
+    outlineFromMap(value("outlineFill").toMap(), t.outlineFill);
     t.bucket.tolerance = std::clamp(value("bucketTolerance").toInt(), 0, 255);
     t.bucket.contiguous = value("bucketContiguous").toBool();
     t.bucket.antialias = value("bucketAntialias").toBool();
@@ -477,7 +508,7 @@ void loadToolSettings(const QSettings& settings, ToolState& t)
     t.cropDelete = value("cropDelete").toBool();
     const QVariantMap presets = value("brushPresets").toMap();
     for (auto it = presets.begin(); it != presets.end(); ++it)
-        if (const int n = it.key().toInt(); n >= 0 && n <= static_cast<int>(Tool::Zoom)) t.brushPresets[static_cast<Tool>(n)] = it.value().toString().toStdString();
+        if (const int n = it.key().toInt(); n >= 0 && n <= static_cast<int>(Tool::OutlineFill)) t.brushPresets[static_cast<Tool>(n)] = it.value().toString().toStdString();
     eachOption(t, OptionReader{settings});
     // Une ancienne forme ne doit pas activer la pression à l’insu du bouton de l’outil Retirer.
     t.remove.brush.shapeDynamics.size.control = img::BrushControl::Off;

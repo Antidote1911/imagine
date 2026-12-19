@@ -9,6 +9,10 @@
 
 class QSettings;
 struct ToolState;
+struct OutlineFillSettings;
+
+QVariantMap outlineToMap(const OutlineFillSettings& o);
+void outlineFromMap(const QVariantMap& m, OutlineFillSettings& o);
 
 QVariantMap brushToMap(const img::BrushSettings& b);
 void brushFromMap(const QVariantMap& m, img::BrushSettings& b); // les clés absentes gardent la valeur de b

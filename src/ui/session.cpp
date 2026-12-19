@@ -3259,6 +3259,40 @@ bool Session::workPathFromSelection(double tolerance)
     return true;
 }
 
+img::OutlineResult Session::outlineFill(const std::vector<img::PointF>& points, img::Rgba8 foreground, img::Rgba8 background,
+                                        img::OutlineFillOptions options, bool newLayer)
+{
+    using enum img::ColorMode;
+    const auto mode = doc_.color.format.mode;
+    if (mode == Bitmap || (mode == Indexed && (newLayer || !grayTarget())) || (newLayer && mode == Multichannel)) return {};
+    if (options.paint.mode == img::BlendMode::Clear && (newLayer || grayTarget() || !targetHasTransparency())) return {};
+    img::Plane fresh;
+    if (newLayer && !doc_.color.format.plainRgb8()) fresh.pixels.setColor(std::make_shared<const img::DocumentColor>(doc_.color));
+    if (!newLayer && (targetLocked() || (alphaTarget() < 0 && (!doc_.hasActive() || !doc_.shown(doc_.active()))))) return {};
+    img::Plane* target = newLayer ? &fresh : paintTarget();
+    if (!target) return {};
+    options.paint.preserveTransparency = !newLayer && !grayTarget() && doc_.activeLayer()->transparencyLocked();
+    const auto ink = [&](img::Rgba8 c) { return newLayer ? docColor(c) : targetColor(c); };
+    const auto result = img::outlineFill(*target, doc_, points, ink(foreground), ink(background), options);
+    if (result.changed.empty()) return result;
+    if (newLayer) {
+        // La moyenne a déjà été lue. Un contour sans effet ne doit ni ajouter de calque ni perdre Rétablir.
+        syncFilterMask();
+        const int at = doc_.addLayer(tr("Calque %1").arg(++layerCounter_).toStdString());
+        doc_.layer(at).pixels = std::move(fresh.pixels);
+        editingMask_ = editingFilterMask_ = false;
+        filterMaskWork_.reset();
+        if (doc_.maskView) {
+            doc_.maskView = 0;
+            emit pixelsChanged(docRect());
+        }
+        if (alphaTarget() >= 0 && !inQuickMask()) selectChannel(-1, false);
+        syncLayerPath();
+    }
+    painted(result.changed, tr("Remplissage de contour"));
+    return result;
+}
+
 bool Session::bucketFill(QPoint at, img::Rgba8 color, int tolerance, bool contiguous, bool antialias, bool allLayers, const img::FillOptions& options,
                          const img::Pattern* pattern)
 {

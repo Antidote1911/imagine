@@ -35,6 +35,8 @@
 #include <QFormLayout>
 #include <QLineEdit>
 #include <QScopedValueRollback>
+#include <QScrollArea>
+#include <QScrollBar>
 #include <QRadioButton>
 #include <QMenu>
 #include <QMessageBox>
@@ -99,6 +101,54 @@ QHBoxLayout* row(QWidget* page)
     l->setContentsMargins(4, 0, 4, 0);
     l->setSpacing(6);
     return l;
+}
+
+// QToolBar écarte toute la page dès qu'elle dépasse. Dans une rangée longue, garder les contrôles
+// accessibles par pas d'une demi-page. La tabulation les amène aussi dans la partie visible.
+QWidget* scrollableRow(QWidget* content)
+{
+    auto* page = new QWidget;
+    auto* layout = new QHBoxLayout(page);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setSpacing(0);
+    auto* view = new QScrollArea;
+    view->setFrameShape(QFrame::NoFrame);
+    view->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    view->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    view->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+    view->setFocusPolicy(Qt::NoFocus);
+    view->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Ignored);
+    content->layout()->setSizeConstraint(QLayout::SetFixedSize);
+    view->setWidget(content);
+    auto* bar = view->horizontalScrollBar();
+    const auto arrow = [&](bool next) {
+        auto* button = new QToolButton;
+        button->setObjectName(next ? QStringLiteral("optionsNext") : QStringLiteral("optionsPrevious"));
+        button->setToolTip(next ? OptionsBar::tr("Options suivantes") : OptionsBar::tr("Options précédentes"));
+        button->setArrowType(next ? Qt::RightArrow : Qt::LeftArrow);
+        button->setAutoRaise(true);
+        button->setAutoRepeat(true);
+        button->setFixedWidth(20);
+        button->setVisible(false);
+        layout->addWidget(button);
+        QObject::connect(button, &QToolButton::clicked, bar, [bar, next] {
+            bar->setValue(bar->value() + (next ? 1 : -1) * std::max(80, bar->pageStep() / 2));
+        });
+        return button;
+    };
+    auto* left = arrow(false);
+    layout->addWidget(view, 1);
+    auto* right = arrow(true);
+    const auto update = [=] {
+        const bool overflow = content->width() > page->width();
+        left->setVisible(overflow);
+        right->setVisible(overflow);
+        left->setEnabled(bar->value() > 0);
+        right->setEnabled(bar->value() < bar->maximum());
+    };
+    QObject::connect(bar, &QScrollBar::rangeChanged, page, update);
+    QObject::connect(bar, &QScrollBar::valueChanged, page, update);
+    return page;
 }
 
 QToolButton* iconButton(const char* icon, const QString& tip, bool enabled)
@@ -268,6 +318,7 @@ OptionsBar::OptionsBar(ToolState* tools, QWidget* parent) : QToolBar(tr("Options
     stack_->addWidget(puppet_ = puppetPage());
     stack_->addWidget(perspectiveWarpPage_ = perspectiveWarpPage());
     stack_->addWidget(bucket_ = bucketPage());
+    stack_->addWidget(outline_.page = outlineFillPage());
     stack_->addWidget(magicEraser_ = magicEraserPage());
     stack_->addWidget(redEye_ = redEyePage());
     stack_->addWidget(heal_ = healingPage());
@@ -2961,6 +3012,107 @@ QWidget* OptionsBar::puppetPage()
     return w;
 }
 
+QWidget* OptionsBar::outlineFillPage()
+{
+    auto* page = new QWidget;
+    auto* l = row(page);
+    auto& p = outline_;
+    const auto field = [&](QWidget* w, const char* name, const QString& tip) {
+        w->setObjectName(QLatin1String(name));
+        w->setToolTip(tip);
+        w->setAccessibleName(tip);
+        l->addWidget(w);
+    };
+    const auto choice = [&](const char* name, const QString& tip, const QStringList& items) {
+        auto* combo = new QComboBox;
+        combo->addItems(items);
+        field(combo, name, tip);
+        return combo;
+    };
+    p.shape = choice("outlineShape", tr("Forme du contour"), {tr("Main levée"), tr("Rectangle"), tr("Ellipse")});
+    p.style = choice("outlineStyle", tr("Remplir et tracer utilise la couleur d’arrière-plan pour le trait."),
+                     {tr("Remplir"), tr("Contour"), tr("Remplir et tracer")});
+    p.width = new QSpinBox;
+    p.width->setRange(1, 250);
+    p.width->setSuffix(QStringLiteral(" px"));
+    field(p.width, "outlineWidth", tr("Épaisseur du contour"));
+    p.position = choice("outlinePosition", tr("Position du contour"), {tr("Intérieur"), tr("Centre"), tr("Extérieur")});
+    l->addWidget(separator());
+    p.source = choice("outlineSource", tr("Couleur de remplissage"), {tr("Premier plan"), tr("Moyenne")});
+    p.mode = new QComboBox;
+    fillBlendModes(p.mode, true, true);
+    p.mode->setFixedWidth(113);
+    p.mode->view()->setMinimumWidth(p.mode->view()->sizeHintForColumn(0) + 24);
+    field(p.mode, "outlineMode", tr("Mode de fusion"));
+    field(p.opacity = percent(100), "outlineOpacity", tr("Opacité"));
+    p.feather = new QDoubleSpinBox;
+    p.feather->setRange(0, 250);
+    p.feather->setDecimals(1);
+    p.feather->setSuffix(QStringLiteral(" px"));
+    l->addWidget(new QLabel(tr("Contour progressif :")));
+    field(p.feather, "outlineFeather", tr("Adoucir le bord du remplissage et du trait"));
+    field(p.antialias = new QCheckBox(tr("Lissage")), "outlineAntialias", tr("Lisser les bords"));
+    field(p.allLayers = new QCheckBox(tr("Tous les calques")), "outlineAllLayers", tr("Calculer la moyenne des calques visibles"));
+    field(p.newLayer = new QCheckBox(tr("Nouveau calque")), "outlineNewLayer", tr("Peindre chaque forme sur un nouveau calque"));
+    l->addStretch();
+    const auto apply = [this] {
+        if (syncing_) return;
+        auto& o = tools_->outlineFill;
+        const auto& p = outline_;
+        o.shape = static_cast<OutlineFillSettings::Shape>(p.shape->currentIndex());
+        o.style = static_cast<img::OutlineFillOptions::Style>(p.style->currentIndex());
+        o.width = p.width->value();
+        o.location = p.position->currentIndex();
+        o.average = p.source->currentIndex() == 1;
+        o.mode = blendModeOf(p.mode);
+        o.opacity = p.opacity->value();
+        o.feather = p.feather->value();
+        o.antialias = p.antialias->isChecked();
+        o.allLayers = p.allLayers->isChecked();
+        o.newLayer = p.newLayer->isChecked();
+        syncOutlineFill();
+        emit changed();
+    };
+    for (QComboBox* c : {p.shape, p.style, p.position, p.source, p.mode}) connect(c, &QComboBox::currentIndexChanged, this, apply);
+    for (QSpinBox* s : {p.width, p.opacity}) connect(s, &QSpinBox::valueChanged, this, apply);
+    connect(p.feather, &QDoubleSpinBox::valueChanged, this, apply);
+    for (QCheckBox* b : {p.antialias, p.allLayers, p.newLayer}) connect(b, &QCheckBox::toggled, this, apply);
+    return scrollableRow(page);
+}
+
+void OptionsBar::syncOutlineFill()
+{
+    const QScopedValueRollback guard(syncing_, true);
+    auto& p = outline_;
+    const auto& o = tools_->outlineFill;
+    p.shape->setCurrentIndex(int(o.shape));
+    p.style->setCurrentIndex(int(o.style));
+    p.width->setValue(o.width);
+    p.position->setCurrentIndex(o.location);
+    p.source->setCurrentIndex(o.average ? 1 : 0);
+    p.opacity->setValue(o.opacity);
+    p.feather->setValue(o.feather);
+    p.antialias->setChecked(o.antialias);
+    p.allLayers->setChecked(o.allLayers);
+    p.newLayer->setChecked(o.newLayer);
+    const bool stroke = o.style != img::OutlineFillOptions::Style::Fill;
+    p.width->setEnabled(stroke);
+    p.position->setEnabled(stroke);
+    p.allLayers->setEnabled(o.average);
+    p.antialias->setEnabled(!p.indexed);
+    p.newLayer->setEnabled(o.mode != img::BlendMode::Clear);
+    using enum img::BlendMode;
+    if (auto* model = qobject_cast<QStandardItemModel*>(p.mode->model()))
+        for (int i = 0; i < p.mode->count(); ++i) {
+            if (!p.mode->itemData(i).isValid()) continue;
+            const auto m = static_cast<img::BlendMode>(p.mode->itemData(i).toInt());
+            const bool enabled = p.indexed ? (m == Normal || m == Dissolve)
+                                           : (p.transparency || (m != Clear && (m != Behind || o.makesLayer())));
+            model->item(i)->setEnabled(enabled);
+        }
+    selectBlendMode(p.mode, o.mode);
+}
+
 QWidget* OptionsBar::bucketPage()
 {
     auto* w = new QWidget;
@@ -4459,7 +4611,7 @@ void OptionsBar::showPencilMode()
     selectBlendMode(pencil_.mode, pencilShowsNormal() ? img::BlendMode::Normal : tools_->pencil.mode);
 }
 
-void OptionsBar::setPaintTarget(bool transparency, bool colour, const std::vector<img::BlendMode>& greyedGradient)
+void OptionsBar::setPaintTarget(bool transparency, bool colour, const std::vector<img::BlendMode>& greyedGradient, bool indexed)
 {
     setPaintModesEnabled(brush_.mode, transparency, colour);
     setPaintModesEnabled(pencil_.mode, transparency, colour);
@@ -4468,6 +4620,9 @@ void OptionsBar::setPaintTarget(bool transparency, bool colour, const std::vecto
     setPaintModesEnabled(history_.mode, transparency, colour);
     setPaintModesEnabled(cloneMode_, transparency, colour);
     setPaintModesEnabled(bucketMode_, transparency, true);
+    outline_.transparency = transparency;
+    outline_.indexed = indexed;
+    syncOutlineFill();
     setPaintModesEnabled(gradientMode_, transparency, true);
     {
         // Le réglage reste celui de l'utilisateur ; un mode refusé par ce document se montre et se peint Normal
@@ -4783,6 +4938,7 @@ void OptionsBar::refresh()
     bucketAntialias_->setChecked(b.antialias);
     bucketContiguous_->setChecked(b.contiguous);
     bucketAllLayers_->setChecked(b.allLayers);
+    syncOutlineFill();
     const CloneSettings& cs = tools_->clone;
     cloneSize_->setValue(static_cast<int>(std::lround(cs.brush.size)));
     cloneHardness_->setValue(static_cast<int>(std::lround(cs.brush.hardness * 100)));
@@ -5012,6 +5168,7 @@ void OptionsBar::refresh()
             if (p.tool == tools_->tool) stack_->setCurrentWidget(p.page);
         break;
     case Tool::PaintBucket: stack_->setCurrentWidget(bucket_); break;
+    case Tool::OutlineFill: stack_->setCurrentWidget(outline_.page); break;
     case Tool::MagicEraser: stack_->setCurrentWidget(magicEraser_); break;
     case Tool::RedEye: stack_->setCurrentWidget(redEye_); break;
     case Tool::Healing: stack_->setCurrentWidget(heal_); break;

@@ -7,7 +7,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 
 ## Interface et espaces de travail
 
-- Interface disposée comme Photoshop : barre d'options, barre d'outils (les 71 outils de Photoshop, tous faits), menus complets
+- Interface disposée comme Photoshop : barre d'options, barre d'outils (les 72 outils de PhotoCraft, tous faits), menus complets
   en français (commandes non faites grisées), panneaux de l'espace de travail « Les indispensables » avec la
   colonne des panneaux réduits en icônes (une icône ou un onglet tiré hors de la colonne devient un panneau
   ordinaire) ; aspect de PhotoCraft : barre de titre d'Imagine portant les menus,
@@ -267,6 +267,12 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Panneau Paramètres de forme (F5) : angle, arrondi et retournements de la pointe, Dynamique de forme, Diffusion, Dynamique de la couleur et Transfert, avec un aperçu du trait
 - Modes de peinture comme dans Photoshop : tous les modes de fusion pour le pinceau, le pot de peinture, le
   dégradé et Remplir, avec « Derrière » et « Effacer »
+- Remplissage de contour (`G`, avec le Dégradé et le Pot de peinture). Dessinez à main levée, cliquez avec
+  `Alt` pour tracer des segments ou faites glisser un rectangle ou une ellipse. Relâchez `Alt` ou appuyez
+  sur `Entrée` pour fermer le contour. `Échap` annule le dessin. Remplissez la forme, tracez son contour ou
+  combinez les deux pour un trait de la couleur d’arrière-plan. La moyenne peut se prendre sur le calque
+  actif ou tous les calques visibles. La sélection limite la peinture et reste en place. Même avec
+  « Nouveau calque », une seule annulation suffit.
 - Pinceau mélangeur (`B`) : une peinture humide qui ramasse et mêle les couleurs du calque
 - Forme d'historique artistique (`Y`) : des touches orientées peignent l'état d'historique source, en huit styles
 - Motifs : panneau Motifs, Edition › Utiliser comme motif, Remplir et Pot de peinture avec un motif, outil

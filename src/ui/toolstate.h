@@ -16,6 +16,7 @@
 #include "core/puppet.h"
 #include "core/perspectivewarp.h"
 #include "core/fill.h"
+#include "core/outlinefill.h"
 #include "core/brushpresets.h"
 #include "core/pattern.h"
 #include "core/retouch.h"
@@ -61,6 +62,7 @@ enum class Tool {
     Rectangle, EllipseShape, Triangle, Polygon, Star, Line, CustomShape,
     Hand, RotateView,
     Zoom,
+    OutlineFill, // ajouté à la fin pour garder les numéros enregistrés des outils
 };
 
 struct ToolInfo {
@@ -146,6 +148,17 @@ inline img::BrushSettings denseBrush(float size, float hardness)
 }
 
 // Réglages du pot de peinture et du dégradé (leurs barres d'options).
+struct OutlineFillSettings {
+    enum class Shape { Freehand, Rectangle, Ellipse };
+    Shape shape = Shape::Freehand;
+    img::OutlineFillOptions::Style style = img::OutlineFillOptions::Style::Fill;
+    int width = 3, location = 1, opacity = 100;
+    double feather = 0;
+    img::BlendMode mode = img::BlendMode::Normal;
+    bool antialias = true, average = false, allLayers = false, newLayer = false;
+    bool makesLayer() const { return newLayer && mode != img::BlendMode::Clear; }
+};
+
 struct BucketSettings {
     bool usePattern = false; // source « Motif » au lieu de « Premier plan »
     int tolerance = 32; // 0 à 255
@@ -613,6 +626,7 @@ struct ToolState {
     static img::ShapePreset customShape(const ShapeSettings& s); // la forme personnalisée en cours
     static std::optional<img::ShapeStroke> shapeStroke(const ShapeSettings& s); // le contour réglé (vide : aucun)
     BucketSettings bucket;
+    OutlineFillSettings outlineFill;
     MagicEraserSettings magicEraser;
     HealSettings heal;
     SpotHealSettings spotHeal;

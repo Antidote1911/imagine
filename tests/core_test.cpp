@@ -97,6 +97,7 @@
 #include "core/perspectivewarp.h"
 #include "core/retouch.h"
 #include "core/fill.h"
+#include "core/outlinefill.h"
 #include "core/movepixels.h"
 #include "core/geometry.h"
 #include "core/measure.h"
@@ -5463,6 +5464,119 @@ static void testFileFormat()
         Document any;
         decodeDocument(broken.data(), broken.size(), any, error);
     }
+}
+
+static void testOutlineFill()
+{
+    using Style = OutlineFillOptions::Style;
+    Document d(24, 20);
+    d.addLayer("source");
+    const Rgba8 red{255, 0, 0, 255}, blue{0, 0, 255, 255};
+    const std::vector<PointF> box{{5, 5}, {19, 5}, {19, 15}, {5, 15}};
+    OutlineFillOptions o;
+    Plane dest;
+    const auto draw = [&] { return outlineFill(dest, d, box, red, blue, o); };
+    dest.x = -23;
+    dest.y = 3;
+    CHECK((draw().changed == Rect{5, 5, 14, 10}));
+    CHECK(dest.pixelAt(5, 5) == red && dest.pixelAt(4, 5).a == 0);
+    o.paint.mode = BlendMode::Behind;
+    CHECK(draw().changed.empty());
+    o.paint.mode = BlendMode::Clear;
+    CHECK(!draw().changed.empty() && dest.pixelAt(5, 5).a == 0);
+
+    // Trois positions du contour, sans remplir le milieu. Un trait seul ignore la demande de moyenne.
+    o = {};
+    o.style = Style::Stroke;
+    o.average = true;
+    o.width = 2;
+    for (int location = 0; location < 3; ++location) {
+        dest = {};
+        o.location = location;
+        CHECK(!draw().changed.empty());
+        for (int x = 2; x < 12; ++x) CHECK((dest.pixelAt(x, 10) == red) == (x >= 5 - location && x < 7 - location));
+    }
+    // L'angle extérieur est net même à une distance de racine de deux du sommet.
+    CHECK(dest.pixelAt(4, 4) == red && dest.pixelAt(3, 3) == red);
+    const std::vector<PointF> canvas{{0, 0}, {24, 0}, {24, 20}, {0, 20}};
+    dest = {};
+    CHECK(outlineFill(dest, d, canvas, red, blue, o).changed.empty());
+    o.location = 0;
+    CHECK((outlineFill(dest, d, canvas, red, blue, o).changed == d.bounds()));
+    CHECK(dest.pixelAt(1, 10) == red && dest.pixelAt(2, 10).a == 0);
+    const std::vector<PointF> beyond{{-30, -30}, {45, -30}, {45, 50}, {-30, 50}};
+    CHECK(outlineFill(dest, d, beyond, red, blue, o).changed.empty());
+
+    dest = {};
+    o.style = Style::FillStroke;
+    CHECK(draw().error == OutlineResult::NoSample && dest.pixelAt(5, 10).a == 0);
+    o.average = false;
+    CHECK(!draw().changed.empty());
+    CHECK(dest.pixelAt(5, 10) == blue && dest.pixelAt(12, 10) == red);
+    o = {};
+    o.feather = 2;
+    dest = {};
+    CHECK(!draw().changed.empty());
+    CHECK(dest.pixelAt(4, 10).a > 0 && dest.pixelAt(4, 10).a < 128 && dest.pixelAt(12, 10).a > 240);
+    const uint8_t soft = dest.pixelAt(4, 10).a;
+    std::vector<uint8_t> half(24 * 20, 128);
+    d.setSelection(Mask::fromBytes(24, 20, half.data(), 24));
+    dest = {};
+    CHECK(!draw().changed.empty() && dest.pixelAt(4, 10).a == mul255(soft, 128));
+    o.paint.mode = BlendMode::Dissolve;
+    o.paint.opacity = 0.6f;
+    dest = {};
+    CHECK(!draw().changed.empty());
+    int hits = 0;
+    for (int y = 0; y < 20; ++y)
+        for (int x = 0; x < 24; ++x) {
+            const auto v = dest.pixelAt(x, y);
+            CHECK(v == red || v.a == 0);
+            if (v.a) ++hits;
+        }
+    CHECK(hits > 0 && hits < 140);
+
+    // L'intérieur avant adoucissement, pondéré par l'alpha et la sélection. Un nouveau calque
+    // transparent ne participe pas à la moyenne, même quand « Tous les calques » est coché.
+    d.setSelection(Mask::rect(24, 20, {0, 0, 2, 20}));
+    o = {};
+    o.average = true;
+    CHECK(draw().changed.empty() && draw().error == OutlineResult::None);
+    d.setSelection(Mask::rect(24, 20, {0, 0, 13, 20}));
+    fillColor(d.layer(0), {4, 8, 1, 1}, blue, {}, {}); // dans la frange seulement
+    fillColor(d.layer(0), {6, 8, 1, 1}, red, {}, {});
+    fillColor(d.layer(0), {7, 8, 1, 1}, {0, 0, 255, 128}, {}, {});
+    fillColor(d.layer(0), {14, 8, 1, 1}, red, {}, {}); // hors sélection
+    dest = {};
+    CHECK(!draw().changed.empty());
+    CHECK((dest.pixelAt(10, 10) == Rgba8{170, 0, 85, 255}));
+    CHECK(dest.pixelAt(14, 8).a == 0 && d.selection().at(14, 8) == 0);
+    d.addLayer("vide");
+    CHECK(draw().error == OutlineResult::NoSample);
+    o.allLayers = true;
+    o.feather = 1;
+    dest = {};
+    CHECK(!draw().changed.empty() && (dest.pixelAt(10, 10) == Rgba8{170, 0, 85, 255}));
+
+    // Pas de réduction à 8 bits, même si le calque récepteur n'a pas encore de pixels.
+    d.color.format.sample = SampleType::F32;
+    auto c = std::make_shared<const DocumentColor>(d.color);
+    d.layer(1).pixels.setColor(c);
+    const float hdr[] = {2.125f, 0.12345f, 0.7f, 1};
+    writeRgba(d.layer(1).pixels, c.get(), {8, 8, 1, 1}, hdr);
+    dest = {};
+    dest.pixels.setColor(c);
+    o.allLayers = false;
+    o.feather = 0;
+    CHECK(!draw().changed.empty());
+    float result[4]{};
+    readRgba(dest.pixels, c.get(), {10, 10, 1, 1}, result);
+    CHECK(result[0] == hdr[0] && std::abs(result[1] - hdr[1]) < 0.00001f);
+    Document large(100000, 100000);
+    const std::vector<PointF> huge{{0, 0}, {100000, 0}, {100000, 100000}, {0, 100000}};
+    CHECK(outlineFill(dest, large, huge, red, blue, {}).error == OutlineResult::TooLarge);
+    CHECK(outlineFill(dest, large, {{1, 1}, {1, 2}}, red, blue, {}).changed.empty());
+    CHECK(outlineFill(dest, large, {{1, 1}, {1, 2}, {NAN, 4}}, red, blue, {}).changed.empty());
 }
 
 static void testFills()
@@ -20901,6 +21015,7 @@ int main()
     testColorSettings();
     testDisplayColor();
     testFills();
+    testOutlineFill();
     testPyramid();
     testGeometry();
     testProjection();

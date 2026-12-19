@@ -62,7 +62,7 @@ private:
     void refreshShapeAppearance(const ShapePage& p); // leurs valeurs d'après les réglages
 public:
     // La cible des outils (calque, arrière-plan, masque) : grise les modes de peinture qu'elle ne peut pas prendre.
-    void setPaintTarget(bool transparency, bool colour, const std::vector<img::BlendMode>& greyedGradient = {});
+    void setPaintTarget(bool transparency, bool colour, const std::vector<img::BlendMode>& greyedGradient = {}, bool indexed = false);
     // Dégradé : forced, un calque Dégradé choisi, retouché en mode Dégradé quel que soit le choix (case Mode grisée) ;
     // maskControls, un masque de fusion ciblé (Mode et Opacité restent montrés en mode Dégradé, PhotoCraft bar.rs)
     void setGradientTarget(bool forced, bool maskControls);
@@ -240,6 +240,8 @@ public:
 
 private:
     QWidget* bucketPage();
+    QWidget* outlineFillPage();
+    void syncOutlineFill();
     QWidget* magicEraserPage();
     QWidget* cloneStampPage();
     QWidget* rulerPage();
@@ -458,6 +460,14 @@ private:
     QSpinBox *magicTolerance_ = nullptr, *magicOpacity_ = nullptr;
     QCheckBox *magicAntialias_ = nullptr, *magicContiguous_ = nullptr, *magicAllLayers_ = nullptr;
     // Pot de peinture
+    struct OutlineControls {
+        QWidget* page = nullptr;
+        QComboBox *shape = nullptr, *style = nullptr, *position = nullptr, *source = nullptr, *mode = nullptr;
+        QSpinBox *width = nullptr, *opacity = nullptr;
+        QDoubleSpinBox* feather = nullptr;
+        QCheckBox *antialias = nullptr, *allLayers = nullptr, *newLayer = nullptr;
+        bool transparency = true, indexed = false;
+    } outline_;
     QComboBox* bucketMode_ = nullptr;
     QSpinBox *bucketOpacity_ = nullptr, *bucketTolerance_ = nullptr;
     QCheckBox *bucketAntialias_ = nullptr, *bucketContiguous_ = nullptr, *bucketAllLayers_ = nullptr;
