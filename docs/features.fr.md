@@ -107,6 +107,13 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   sur la Main : taille écran
 - Affichage › Mode d'affichage : standard, plein écran avec barre de menus, plein écran (`F`, `Maj+F`)
 - Affichage › Taille réelle, Taille d'impression, Ajuster le ou les calques à l'écran ; Afficher › Grille de pixels, Contours de la sélection, Contours du calque
+- Dans **Préférences › Unités et règles**, choisissez la résolution d'impression et celle de l'écran
+  de 1 à 10 000 ppp. Les préréglages papier conservent leurs dimensions physiques. Les grilles en pixels
+  utilisent la résolution d'impression. Les formats écran et le presse-papiers gardent leur taille en pixels
+  à la résolution de l'écran.
+- **Taille d'impression** divise la partie entière de la résolution d'écran configurée par la résolution
+  de l'image. **Taille réelle** utilise les dimensions physiques de l'écran annoncées par le système et
+  se rabat sur la préférence si ces mesures manquent. Ces commandes modifient seulement le zoom.
 - Barre des tâches contextuelle (Fenêtre › Barre des tâches contextuelle), sous ce qu'elle concerne : la sélection (Modifier la sélection, Inverser, Créer un masque, Remplir, Nouveau calque de réglage, Désélectionner), le masque de fusion ciblé (Soustraire du masque ou Ajouter au masque, Densité et Contour progressif, Désactiver le masque, Affichage du masque), la transformation manuelle (rotations de 90°, symétries, Annuler, Terminé), le recadrage (paramètres prédéfinis, Redresser, Annuler, Terminé), le cadre (Importer ou Remplacer l'image, ajustement, couleur, épaisseur et alignement du contour), le calque de forme rectangle dynamique (Fond, Contour, épaisseur et type du contour, Rayon des angles, de tous ou de chacun, Dupliquer le calque, Plus de propriétés), le calque d'image (Sélectionner le sujet, Transformation manuelle, Ajouter une image) et le texte saisi ; déplacée par sa poignée, position épinglée ou réinitialisée
 - Nuancier : nuances en groupes repliables, import et export .aco, .act, .ase (et .gpl en lecture), nouvelle nuance, nouveau groupe, renommer, supprimer, réinitialiser
 - Menu du panneau (bouton ≡ de chaque groupe de panneaux) : groupe d'onglets, lignes propres au panneau, faire flotter, ancrer, déplacer vers un autre groupe, fermer, monter ou descendre le groupe

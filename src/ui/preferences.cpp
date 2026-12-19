@@ -224,6 +224,12 @@ Preferences Preferences::load()
         const QColor custom(s.value(QStringLiteral("prefs/pasteboardCustom%1").arg(i)).toString());
         if (custom.isValid()) p.pasteboardCustom[static_cast<size_t>(i)] = custom;
     }
+    const auto resolution = [&](const QString& key, double fallback) {
+        const double value = s.value(key, fallback).toDouble();
+        return value >= 1 && value <= 10000 ? value : fallback;
+    };
+    p.printResolution = resolution(QStringLiteral("prefs/printResolution"), p.printResolution);
+    p.screenResolution = resolution(QStringLiteral("prefs/screenResolution"), p.screenResolution);
     p.rulerUnit = std::clamp(s.value(QStringLiteral("prefs/rulerUnit"), p.rulerUnit).toInt(), 0, 6);
     p.gridUnit = std::clamp(s.value(QStringLiteral("prefs/gridUnit"), p.gridUnit).toInt(), 0, 6);
     p.subdivisions = std::clamp(s.value(QStringLiteral("prefs/subdivisions"), p.subdivisions).toInt(), 1, 100);
@@ -296,6 +302,8 @@ void Preferences::save() const
     s.setValue(QStringLiteral("prefs/gamutOpacity"), gamutOpacity);
     s.setValue(QStringLiteral("prefs/gridUnit"), gridUnit);
     s.setValue(QStringLiteral("prefs/rulerUnit"), rulerUnit);
+    s.setValue(QStringLiteral("prefs/printResolution"), printResolution);
+    s.setValue(QStringLiteral("prefs/screenResolution"), screenResolution);
     for (int i = 0; i < 4; ++i) {
         s.setValue(QStringLiteral("prefs/pasteboard%1").arg(i), pasteboard[static_cast<size_t>(i)]);
         s.setValue(QStringLiteral("prefs/pasteboardCustom%1").arg(i), pasteboardCustom[static_cast<size_t>(i)].name());
@@ -739,7 +747,21 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start)
     QObject::connect(rulerUnit, &QComboBox::currentIndexChanged, &dlg, [&prefs](int i) { prefs.rulerUnit = i; });
     units->addRow(QCoreApplication::translate("Preferences", "Règles :"), rulerUnit);
     units->addRow(QCoreApplication::translate("Preferences", "Texte :"), greyedCombo({QCoreApplication::translate("Preferences", "Points")}));
-    stack->addWidget(page({group(QCoreApplication::translate("Preferences", "Unités"), units)}));
+    auto* resolutions = new QFormLayout;
+    const auto resolutionField = [&](const QString& name, const QString& label, double& value) {
+        auto* field = new QDoubleSpinBox;
+        field->setObjectName(name);
+        field->setDecimals(2);
+        field->setRange(1, 10000);
+        field->setSuffix(QCoreApplication::translate("Preferences", " ppp"));
+        field->setValue(value);
+        resolutions->addRow(label, field);
+        QObject::connect(field, &QDoubleSpinBox::valueChanged, &dlg, [&value](double v) { value = v; });
+    };
+    resolutionField(QStringLiteral("printResolution"), QCoreApplication::translate("Preferences", "Résolution d'impression :"), prefs.printResolution);
+    resolutionField(QStringLiteral("screenResolution"), QCoreApplication::translate("Preferences", "Résolution de l'écran :"), prefs.screenResolution);
+    stack->addWidget(page({group(QCoreApplication::translate("Preferences", "Unités"), units),
+                           group(QCoreApplication::translate("Preferences", "Résolutions prédéfinies des nouveaux documents"), resolutions)}));
 
     // Repères, grille et tranches, dans la disposition de Photoshop
     struct Named {

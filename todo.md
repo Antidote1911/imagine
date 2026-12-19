@@ -485,7 +485,7 @@ Fait :
 - [ ] Préférences : seuls les réglages des info-bulles, du zoom (molette, zoom animé, le zoom redimensionne les
       fenêtres, zoomer sur le point cliqué), du dossier de modules externes supplémentaires, de la liste des fichiers récents,
       de la réduction automatique des panneaux d'icônes (Espace de travail), de l'exportation rapide (format SVG et ancienne fonction « Exporter sous » grisés), des états d'historique, du
-      processeur graphique et la réinitialisation sont faits ; les autres sont
+      processeur graphique, des résolutions d'impression et d'écran et la réinitialisation sont faits. Les autres sont
       présents et grisés, et plusieurs pages (Intégrations IA, Journal de l'historique,
       Disques de travail, Repères, Modules externes, Texte, Commandes améliorées) n'ont qu'une
       note. « Paramètres RAW par défaut… » reste grisé
@@ -1025,8 +1025,10 @@ Fait :
 - [ ] Appliquer une image et Opérations : pas de Masque (case présente et grisée) ; sources limitées aux
       calques de pixels et aux documents ouverts de même taille ; Appliquer une image cible le calque, pas
       une couche ni un masque
-- [ ] Taille d'impression : la résolution de l'écran est fixée à 72 ppp (pas de réglage « Résolution de
-      l'écran » dans Préférences › Unités et règles) ; Taille réelle suit la résolution annoncée par le système
+- [x] Taille d'impression. Préférences › Unités et règles propose les résolutions d'impression et d'écran
+      de 1 à 10 000 ppp. Taille d'impression prend la partie entière des ppp de l'écran. Taille réelle
+      se sert des dimensions physiques du moniteur, puis de la préférence si elles manquent. Nouveau
+      document applique les résolutions aux formats fournis et au presse-papiers.
 - [ ] Plage de couleurs : la prise sur l'image demande un clic sur un bouton de pipette (Photoshop la permet dès
       l'ouverture de la boîte) ; « Détecter les visages », « Couleurs non imprimables », « Aperçu de la sélection », Charger et
       Enregistrer présents et grisés

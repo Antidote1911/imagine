@@ -16944,6 +16944,18 @@ Do you want to continue?</translation>
         <source>%1 - voir tous les résultats</source>
         <translation>%1 - see all results</translation>
     </message>
+    <message>
+        <source>Résolution d&apos;impression :</source>
+        <translation>Print Resolution:</translation>
+    </message>
+    <message>
+        <source>Résolution de l&apos;écran :</source>
+        <translation>Screen Resolution:</translation>
+    </message>
+    <message>
+        <source>Résolutions prédéfinies des nouveaux documents</source>
+        <translation>New Document Preset Resolutions</translation>
+    </message>
 </context>
 <context>
     <name>PresetManagerDialog</name>

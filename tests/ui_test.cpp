@@ -15247,6 +15247,104 @@ private slots:
         QCOMPARE(int(d.layer(d.active()).color), 4);
     }
 
+    void documentResolutionPreferences()
+    {
+        const auto initial = Preferences::load();
+        const auto restore = qScopeGuard([&] {
+            initial.save();
+            QSettings().remove(QStringLiteral("new"));
+            QApplication::clipboard()->clear();
+        });
+        QSettings().remove(QStringLiteral("new"));
+        QSettings().setValue(QStringLiteral("prefs/printResolution"), -5);
+        QSettings().setValue(QStringLiteral("prefs/screenResolution"), 11000);
+        QCOMPARE(Preferences::load().printResolution, 300.);
+        QCOMPARE(Preferences::load().screenResolution, 72.);
+        MainWindow w;
+        w.resize(1350, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* canvas = w.newDocument(2400, 1800, false);
+        auto* session = canvas->session();
+        const auto edit = [&](bool accept) {
+            QTimer::singleShot(40, &w, [accept] {
+                auto* d = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(d);
+                const auto close = qScopeGuard([&] { if (d->isVisible()) d->reject(); });
+                auto* print = d->findChild<QDoubleSpinBox*>("printResolution");
+                auto* screen = d->findChild<QDoubleSpinBox*>("screenResolution");
+                QVERIFY(print && print->isVisible() && screen && screen->isVisible());
+                QCOMPARE(print->minimum(), 1.);
+                QCOMPARE(screen->maximum(), 10000.);
+                print->setValue(200);
+                screen->setValue(96.75);
+                if (const QString dir = qEnvironmentVariable("IMAGINE_CAPTURES"); !dir.isEmpty())
+                    d->grab().save(dir + QStringLiteral("/preferences-resolutions.png"));
+                if (accept) d->accept();
+            });
+            w.command(QStringLiteral("edit.preferences.unitsAndRulers"))->trigger();
+        };
+        edit(false);
+        QCOMPARE(Preferences::load().screenResolution, 72.);
+        edit(true);
+        QCOMPARE(Preferences::load().printResolution, 200.);
+        QCOMPARE(Preferences::load().screenResolution, 96.75);
+        session->doc().resolution = 144.5;
+        const int before = session->history().count();
+        const auto center = QRectF(canvas->rect()).center();
+        canvas->zoomTo(1., center); // image défilable aux deux zooms, sans recentrage automatique
+        const auto at = canvas->toDoc(center);
+        w.command(QStringLiteral("view.printSize"))->trigger();
+        QCOMPARE(canvas->zoom(), 96. / 144.5);
+        QVERIFY(QLineF(at, canvas->toDoc(center)).length() < 1e-6);
+        w.command(QStringLiteral("view.actualSize"))->trigger();
+        const auto* screen = canvas->screen();
+        if (screen && screen->physicalSize().width() > 0) {
+            const double dots = screen->geometry().width() * screen->devicePixelRatio();
+            const auto ppi = std::floor(dots * 25.4 / screen->physicalSize().width());
+            QCOMPARE(canvas->zoom(), ppi / canvas->devicePixelRatioF() / 144.5);
+        }
+        QCOMPARE(session->history().count(), before);
+        QImage clip(60, 40, QImage::Format_RGB32);
+        clip.fill(Qt::white);
+        QApplication::clipboard()->setImage(clip);
+        QTimer::singleShot(40, &w, [] {
+            auto* d = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(d);
+            const auto close = qScopeGuard([&] { if (d->isVisible()) d->reject(); });
+            auto* tabs = d->findChild<QTabBar*>("newDocCategories");
+            auto* list = d->findChild<QListWidget*>("newDocPresets");
+            auto* width = d->findChild<QDoubleSpinBox*>("newDocWidth");
+            auto* height = d->findChild<QDoubleSpinBox*>("newDocHeight");
+            auto* unit = d->findChild<QComboBox*>("newDocUnit");
+            auto* res = d->findChild<QDoubleSpinBox*>("newDocResolution");
+            QCOMPARE(width->value(), 60.);
+            QCOMPARE(res->value(), 96.75);
+            tabs->setCurrentIndex(5);
+            list->setCurrentRow(0);
+            QCOMPARE(width->value(), 1366.);
+            QCOMPARE(res->value(), 96.75);
+            tabs->setCurrentIndex(4);
+            list->setCurrentRow(0);
+            QCOMPARE(width->value(), 1000.);
+            QCOMPARE(res->value(), 200.);
+            list->setCurrentRow(3);
+            QCOMPARE(unit->currentIndex(), 1);
+            QCOMPARE(width->value(), 4.);
+            QCOMPARE(height->value(), 6.);
+            unit->setCurrentIndex(0);
+            QCOMPARE(width->value(), 800.);
+            QCOMPARE(height->value(), 1200.);
+            d->findChild<QPushButton*>("newDocCreate")->click();
+        });
+        w.command(QStringLiteral("file.new"))->trigger();
+        QVERIFY(w.currentCanvas() != canvas);
+        const auto& d = w.currentCanvas()->session()->doc();
+        QCOMPARE(d.width(), 800);
+        QCOMPARE(d.height(), 1200);
+        QCOMPARE(d.resolution, 200.);
+    }
+
     void newDocumentFormats()
     {
         QSettings().remove(QStringLiteral("new"));

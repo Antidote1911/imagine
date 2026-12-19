@@ -2809,13 +2809,19 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
          })}},
         {QStringLiteral("view.fitOnScreen"), {onCanvas([this](CanvasWidget* c) { fitOnScreen(c, false); })}},
         {QStringLiteral("view.actualPixels"), {onCanvas([](CanvasWidget* c) { c->zoomActual(); })}},
-        // Taille réelle : la taille physique d'après la résolution du document et celle de l'écran ; Taille
-        // d'impression : d'après la « Résolution de l'écran » de Photoshop (Unités et règles, 72 ppp par défaut)
-        {QStringLiteral("view.actualSize"), {onCanvas([](CanvasWidget* c) {
-             c->zoomTo(c->logicalDpiX() / std::max(1.0, c->session()->doc().resolution), c->rect().center());
+        // Taille réelle utilise les dimensions physiques de l'écran. Les coordonnées de Qt sont en
+        // pixels logiques. PhotoCraft garde la partie entière des ppp de l'écran, sans toucher au document.
+        {QStringLiteral("view.actualSize"), {onCanvas([this](CanvasWidget* c) {
+             double ppi = prefs_.screenResolution;
+             if (const auto* screen = c->screen()) {
+                 const double mm = screen->physicalSize().width();
+                 const double px = screen->geometry().width() * screen->devicePixelRatio();
+                 if (mm > 0 && std::isfinite(mm) && px * 25.4 >= mm) ppi = px * 25.4 / mm;
+             }
+             c->zoomTo(std::floor(ppi) / c->devicePixelRatioF() / std::max(1.0, c->session()->doc().resolution), QRectF(c->rect()).center());
          })}},
-        {QStringLiteral("view.printSize"), {onCanvas([](CanvasWidget* c) {
-             c->zoomTo(72.0 / std::max(1.0, c->session()->doc().resolution), c->rect().center());
+        {QStringLiteral("view.printSize"), {onCanvas([this](CanvasWidget* c) {
+             c->zoomTo(std::floor(prefs_.screenResolution) / std::max(1.0, c->session()->doc().resolution), QRectF(c->rect()).center());
          })}},
         {QStringLiteral("view.fitLayersOnScreen"), {onCanvas([](CanvasWidget* c) { c->fitLayersToWindow(); })}},
         {QStringLiteral("view.twoHundredPercent"), {onCanvas([](CanvasWidget* c) { c->zoomTo(2, c->rect().center()); })}},
@@ -6003,19 +6009,19 @@ void MainWindow::newDialog()
     if (const QMimeData* m = QApplication::clipboard()->mimeData(); m && m->hasImage())
         if (const QImage im = QApplication::clipboard()->image(); !im.isNull()) clip = im.size();
     // Mêmes formats et coefficients que le menu Affichage. Le dialogue propose déjà les pixels carrés.
-    std::vector<DocumentPixelAspect> aspects;
+    NewDocumentDefaults defaults{prefs_.printResolution, prefs_.screenResolution, {}};
     for (const auto& [id, ratio] : kPixelAspects) {
         const auto* action = commands_.value(QLatin1String(id));
         if (ratio != 1 && action && action->isVisible())
-            aspects.push_back({QLatin1String(id), action->text().remove(QLatin1Char('&')), ratio});
+            defaults.aspects.push_back({QLatin1String(id), action->text().remove(QLatin1Char('&')), ratio});
     }
     const auto custom = QSettings().value(QStringLiteral("view/pixelAspects")).toMap();
     for (auto it = custom.begin(); it != custom.end(); ++it) {
         const double ratio = it.value().toDouble();
         if (ratio >= 0.1 && ratio <= 10)
-            aspects.push_back({QStringLiteral("custom:%1:%2").arg(ratio, 0, 'g', 16).arg(it.key()), it.key(), ratio});
+            defaults.aspects.push_back({QStringLiteral("custom:%1:%2").arg(ratio, 0, 'g', 16).arg(it.key()), it.key(), ratio});
     }
-    const auto spec = askNewDocument(this, tr("Sans titre %1").arg(untitledCounter_ + 1), tools_.background, clip, aspects);
+    const auto spec = askNewDocument(this, tr("Sans titre %1").arg(untitledCounter_ + 1), tools_.background, clip, defaults);
     if (!spec) return;
     img::Document doc(spec->width, spec->height);
     doc.resolution = spec->resolution;
