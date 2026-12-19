@@ -23902,6 +23902,93 @@ Do you want to continue?</translation>
     </message>
 </context>
 <context>
+    <name>ToolPresetLibrary</name>
+    <message>
+        <source>Correcteur 30 px</source>
+        <translation>Healing 30 px</translation>
+    </message>
+    <message>
+        <source>Sélection carrée</source>
+        <translation>Square Selection</translation>
+    </message>
+    <message>
+        <source>Sélection 1920 x 1080 px</source>
+        <translation>Selection 1920 x 1080 px</translation>
+    </message>
+    <message>
+        <source>Lasso magnétique avec contour progressif de 2 px</source>
+        <translation>Magnetic Lasso Feathered 2 px</translation>
+    </message>
+    <message>
+        <source>Recadrage en conservant les pixels</source>
+        <translation>Crop Keeping Pixels</translation>
+    </message>
+    <message>
+        <source>Remplir la couleur exacte</source>
+        <translation>Fill Exact Color</translation>
+    </message>
+    <message>
+        <source>Remplir tous les pixels similaires</source>
+        <translation>Fill All Matching Pixels</translation>
+    </message>
+    <message>
+        <source>Plume en mode Forme</source>
+        <translation>Pen Shape Layer</translation>
+    </message>
+    <message>
+        <source>Corps de texte 12 pt</source>
+        <translation>Body Text 12 pt</translation>
+    </message>
+    <message>
+        <source>Titre 36 pt</source>
+        <translation>Heading 36 pt</translation>
+    </message>
+    <message>
+        <source>Texte vertical 24 pt</source>
+        <translation>Vertical Text 24 pt</translation>
+    </message>
+    <message>
+        <source>Rectangle arrondi 16 px</source>
+        <translation>Rounded Rectangle 16 px</translation>
+    </message>
+    <message>
+        <source>Tracé de travail elliptique</source>
+        <translation>Ellipse Work Path</translation>
+    </message>
+    <message>
+        <source>Hexagone</source>
+        <translation>Hexagon</translation>
+    </message>
+    <message>
+        <source>Octogone</source>
+        <translation>Octagon</translation>
+    </message>
+    <message>
+        <source>Flèche 3 px</source>
+        <translation>Arrow 3 px</translation>
+    </message>
+    <message>
+        <source>Trait 8 px</source>
+        <translation>Line 8 px</translation>
+    </message>
+    <message>
+        <source>Tracé de travail de forme personnalisée</source>
+        <translation>Custom Shape Work Path</translation>
+    </message>
+    <message>
+        <source>Dégradé radial</source>
+        <translation>Radial Gradient</translation>
+    </message>
+    <message>
+        <source>Dégradé réfléchi</source>
+        <translation>Reflected Gradient</translation>
+    </message>
+    <message>
+        <source>Gomme d&apos;arrière-plan, une fois, 40 px</source>
+        <translation>Background Eraser Once 40 px</translation>
+    </message>
+</context>
+<context>
     <name>ToolPresetList</name>
     <message>
         <source>Outil actif seulement</source>

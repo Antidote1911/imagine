@@ -726,8 +726,10 @@ Fait :
 - [x] Outils prédéfinis (Fenêtre › Outils prédéfinis, sélecteur en tête de la barre d'options) : créer (Nom, « Inclure
       la couleur » pour les outils qui peignent), choisir, renommer (double-clic), supprimer, « Outil actif seulement »,
       gardés d'une séance à l'autre ; même modèle que PhotoCraft (presets/tools.rs : outil, options, couleur)
-- [ ] Outils prédéfinis : les 21 outils fournis avec PhotoCraft ne le sont pas ; « Convertir en forme prédéfinie »
-      n'est pas fait
+- [x] Outils prédéfinis. Une nouvelle bibliothèque reprend les 21 préréglages de PhotoCraft dans leur ordre
+      d'origine. Chacun ne modifie que les options qu'il contient. Une liste enregistrée, même vide, est conservée.
+- [ ] Outils prédéfinis. Il reste à convertir les outils en formes prédéfinies et à charger, enregistrer et
+      réinitialiser les jeux d'outils.
 - [x] Panneau Touches de modification (Fenêtre) : Maj, Ctrl et Alt restent enfoncés tant que leur bouton est coché, pour
       les clics, traits et la molette sur l'image (comme PhotoCraft : touches verrouillées)
 - [ ] Menus des panneaux (bouton en haut à droite de chaque panneau) : bouton « Menu du panneau » sur chaque zone, avec

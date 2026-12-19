@@ -16,6 +16,7 @@
 #include <QVBoxLayout>
 
 #include <algorithm>
+#include <cmath>
 #include <tuple>
 
 namespace {
@@ -83,6 +84,47 @@ QVariantMap captureToolOptions(const ToolState& tools, Tool tool)
         m.insert(QStringLiteral("sampleSize"), tools.wand.sampleSize);
         break;
     case Tool::Crop: m.insert(QStringLiteral("cropDelete"), tools.cropDelete); break;
+    case Tool::RectMarquee:
+    case Tool::EllipseMarquee:
+    case Tool::MagneticLasso: {
+        const auto it = tools.selectionTools.find(tool);
+        const auto selection = it == tools.selectionTools.end() ? SelectionToolSettings{} : it->second;
+        m.insert(QStringLiteral("feather"), selection.feather);
+        if (tool == Tool::MagneticLasso) break;
+        const auto& style = selection.style;
+        m.insert(QStringLiteral("style"), style.kind);
+        if (style.kind == RectStyle::FixedRatio) {
+            m.insert(QStringLiteral("ratioW"), style.ratioW);
+            m.insert(QStringLiteral("ratioH"), style.ratioH);
+        } else if (style.kind == RectStyle::FixedSize) {
+            m.insert(QStringLiteral("sizeW"), style.sizeW);
+            m.insert(QStringLiteral("sizeH"), style.sizeH);
+        }
+        break;
+    }
+    case Tool::Pen: m.insert(QStringLiteral("penShape"), tools.penShape); break;
+    case Tool::Type:
+    case Tool::VerticalType: m.insert(QStringLiteral("textSize"), tools.text.size); break;
+    case Tool::Rectangle:
+    case Tool::EllipseShape:
+    case Tool::Polygon:
+    case Tool::Line:
+    case Tool::CustomShape:
+        m.insert(QStringLiteral("shapeMode"), static_cast<int>(tools.shape.mode));
+        if (tool == Tool::Rectangle) {
+            QVariantList radii;
+            for (double r : tools.shape.radii) radii.append(r);
+            m.insert(QStringLiteral("radii"), radii);
+        }
+        if (tool == Tool::Polygon) m.insert(QStringLiteral("sides"), tools.shape.sides);
+        if (tool == Tool::Line) {
+            m.insert(QStringLiteral("weight"), tools.shape.weight);
+            m.insert(QStringLiteral("arrowStart"), tools.shape.arrowStart);
+            m.insert(QStringLiteral("arrowEnd"), tools.shape.arrowEnd);
+        }
+        break;
+    case Tool::Gradient: m.insert(QStringLiteral("gradientType"), static_cast<int>(tools.gradient.type)); break;
+    case Tool::BackgroundEraser: m.insert(QStringLiteral("sampling"), static_cast<int>(s.retouchSettings(tool).retouch.sampling)); break;
     default: break;
     }
     return m;
@@ -100,6 +142,16 @@ void applyToolOptions(ToolState& tools, Tool tool, const QVariantMap& m)
     };
     const auto number = [&](const char* key, int& v, int lo, int hi) {
         if (m.contains(QLatin1String(key))) v = std::clamp(m.value(QLatin1String(key)).toInt(), lo, hi);
+    };
+    const auto real = [](const QVariant& value, double& target, double lo, double hi) {
+        bool ok = false;
+        const double v = value.toDouble(&ok);
+        if (ok && std::isfinite(v)) target = std::clamp(v, lo, hi);
+    };
+    const auto choice = [&](const char* key, auto& v, auto last) {
+        int index = static_cast<int>(v);
+        number(key, index, 0, static_cast<int>(last));
+        v = static_cast<decltype(last)>(index);
     };
     switch (tool) {
     case Tool::Eraser: {
@@ -137,6 +189,51 @@ void applyToolOptions(ToolState& tools, Tool tool, const QVariantMap& m)
         number("sampleSize", tools.wand.sampleSize, 1, 101);
         break;
     case Tool::Crop: flag("cropDelete", tools.cropDelete); break;
+    case Tool::RectMarquee:
+    case Tool::EllipseMarquee:
+    case Tool::MagneticLasso: {
+        auto& selection = tools.selectionTools[tool];
+        number("feather", selection.feather, 0, 1000);
+        if (tool == Tool::MagneticLasso) break;
+        auto& style = selection.style;
+        number("style", style.kind, RectStyle::Normal, RectStyle::FixedSize);
+        real(m.value(QStringLiteral("ratioW")), style.ratioW, 0.001, 999);
+        real(m.value(QStringLiteral("ratioH")), style.ratioH, 0.001, 999);
+        number("sizeW", style.sizeW, 1, 30000);
+        number("sizeH", style.sizeH, 1, 30000);
+        break;
+    }
+    case Tool::Pen: flag("penShape", tools.penShape); break;
+    case Tool::Type:
+    case Tool::VerticalType:
+        if (m.contains(QStringLiteral("textSize"))) {
+            double size = tools.text.size;
+            real(m.value(QStringLiteral("textSize")), size, 0.01, 1296);
+            tools.setTextSize(size);
+        }
+        break;
+    case Tool::Rectangle:
+    case Tool::EllipseShape:
+    case Tool::Polygon:
+    case Tool::Line:
+    case Tool::CustomShape:
+        choice("shapeMode", tools.shape.mode, ToolState::ShapeMode::Pixels);
+        if (tool == Tool::Rectangle) {
+            const auto radii = m.value(QStringLiteral("radii")).toList();
+            for (int i = 0; i < 4; ++i)
+                real(radii.size() == 4 ? radii[i] : m.value(QStringLiteral("radius")), tools.shape.radii[static_cast<size_t>(i)], 0, 10000);
+        }
+        if (tool == Tool::Polygon) number("sides", tools.shape.sides, 3, 100);
+        if (tool == Tool::Line) {
+            real(m.value(QStringLiteral("weight")), tools.shape.weight, 1, 1000);
+            flag("arrowStart", tools.shape.arrowStart);
+            flag("arrowEnd", tools.shape.arrowEnd);
+        }
+        break;
+    case Tool::Gradient: choice("gradientType", tools.gradient.type, img::GradientType::Diamond); break;
+    case Tool::BackgroundEraser:
+        choice("sampling", tools.retouchSettings(tool).retouch.sampling, img::ReplaceSampling::BackgroundSwatch);
+        break;
     default: break;
     }
 }
@@ -313,10 +410,45 @@ std::vector<ToolPreset> readToolPresets(const QSettings& settings)
 
 } // namespace
 
+// Les 21 outils de départ de PhotoCraft (presets/tools.rs). Un réglage absent reste celui
+// de l'outil actif. En particulier, le recadrage ne fixe ni rapport ni dimensions.
+std::vector<ToolPreset> ToolPresetLibrary::defaults()
+{
+    using enum Tool;
+    const auto brush = [](int size) { return QVariantMap{{"size", size}, {"hardness", 1.0}}; };
+    const int path = static_cast<int>(ToolState::ShapeMode::Path);
+    return {
+        {tr("Correcteur 30 px"), Healing, {{"brush", brush(30)}}, {}},
+        {tr("Sélection carrée"), RectMarquee, {{"style", int(RectStyle::FixedRatio)}, {"ratioW", 1.0}, {"ratioH", 1.0}}, {}},
+        {tr("Sélection 1920 x 1080 px"), RectMarquee, {{"style", int(RectStyle::FixedSize)}, {"sizeW", 1920}, {"sizeH", 1080}}, {}},
+        {tr("Lasso magnétique avec contour progressif de 2 px"), MagneticLasso, {{"feather", 2}}, {}},
+        {tr("Recadrage en conservant les pixels"), Crop, {{"cropDelete", false}}, {}},
+        {tr("Remplir la couleur exacte"), PaintBucket, {{"tolerance", 0}, {"antialias", false}}, {}},
+        {tr("Remplir tous les pixels similaires"), PaintBucket, {{"contiguous", false}}, {}},
+        {tr("Plume en mode Forme"), Pen, {{"penShape", true}}, {}},
+        {tr("Corps de texte 12 pt"), Type, {{"textSize", 12}}, {}},
+        {tr("Titre 36 pt"), Type, {{"textSize", 36}}, {}},
+        {tr("Texte vertical 24 pt"), VerticalType, {{"textSize", 24}}, {}},
+        {tr("Rectangle arrondi 16 px"), Rectangle, {{"radius", 16}}, {}},
+        {tr("Tracé de travail elliptique"), EllipseShape, {{"shapeMode", path}}, {}},
+        {tr("Hexagone"), Polygon, {{"sides", 6}}, {}},
+        {tr("Octogone"), Polygon, {{"sides", 8}}, {}},
+        {tr("Flèche 3 px"), Line, {{"weight", 3}, {"arrowEnd", true}}, {}},
+        {tr("Trait 8 px"), Line, {{"weight", 8}}, {}},
+        {tr("Tracé de travail de forme personnalisée"), CustomShape, {{"shapeMode", path}}, {}},
+        {tr("Dégradé radial"), Gradient, {{"gradientType", static_cast<int>(img::GradientType::Radial)}}, {}},
+        {tr("Dégradé réfléchi"), Gradient, {{"gradientType", static_cast<int>(img::GradientType::Reflected)}}, {}},
+        {tr("Gomme d'arrière-plan, une fois, 40 px"), BackgroundEraser,
+         {{"brush", brush(40)}, {"sampling", static_cast<int>(img::ReplaceSampling::Once)}}, {}},
+    };
+}
+
 ToolPresetLibrary::ToolPresetLibrary()
 {
-    sorted_ = QSettings().value(QStringLiteral("toolPresets/sortByTool"), false).toBool();
-    presets_ = readToolPresets(QSettings());
+    const QSettings settings;
+    sorted_ = settings.value(QStringLiteral("toolPresets/sortByTool"), false).toBool();
+    // Une liste enregistrée vide est le choix de l'utilisateur. Seule l'absence de liste donne le jeu de départ.
+    presets_ = settings.contains(QStringLiteral("toolPresets/list")) ? readToolPresets(settings) : defaults();
     sort();
 }
 

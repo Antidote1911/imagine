@@ -58,6 +58,7 @@ signals:
 
 private:
     ToolPresetLibrary();
+    static std::vector<ToolPreset> defaults();
     void sort();
     bool sorted_ = false;
     void save() const;
