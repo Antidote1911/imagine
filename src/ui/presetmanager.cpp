@@ -52,10 +52,9 @@ PresetManagerDialog::PresetManagerDialog(QWidget* parent) : QDialog(parent)
 
     auto* buttons = new QDialogButtonBox;
     load_ = buttons->addButton(tr("Charger…"), QDialogButtonBox::ActionRole);
-    load_->setToolTip(tr("Importer des formes (.abr)"));
-    load_->setObjectName(QStringLiteral("presetLoadBrushes"));
     connect(load_, &QPushButton::clicked, this, [this] {
         if (kind() == Brushes && BrushLibrary::instance().askImport(this)) reload();
+        if (kind() == Patterns && PatternLibrary::instance().askImport(this)) reload();
     });
     QPushButton* done = buttons->addButton(tr("Terminé"), QDialogButtonBox::AcceptRole);
     done->setDefault(true);
@@ -132,7 +131,9 @@ void PresetManagerDialog::reload()
         auto* empty = new QListWidgetItem(tr("Aucun paramètre prédéfini de ce type."), list_);
         empty->setFlags(Qt::NoItemFlags);
     } else list_->setCurrentRow(std::clamp(row, 0, list_->count() - 1));
-    load_->setVisible(kind() == Brushes); // Charger… : formes seulement
+    load_->setVisible(kind() == Brushes || kind() == Patterns);
+    load_->setObjectName(kind() == Patterns ? QStringLiteral("presetLoadPatterns") : QStringLiteral("presetLoadBrushes"));
+    load_->setToolTip(kind() == Patterns ? tr("Importer des motifs (.pat)") : tr("Importer des formes (.abr)"));
     filling_ = false;
 }
 

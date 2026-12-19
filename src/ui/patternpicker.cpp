@@ -1,74 +1,10 @@
 #include "patternpicker.h"
 
+#include <QInputDialog>
+#include <QKeyEvent>
+#include <QMenu>
+#include <QMessageBox>
 #include <QPainter>
-
-PatternLibrary& PatternLibrary::instance()
-{
-    static PatternLibrary library;
-    return library;
-}
-
-PatternLibrary::PatternLibrary() : groups_(img::builtinPatterns()) {}
-
-const img::Pattern* PatternLibrary::find(const std::string& name) const
-{
-    for (const auto& g : groups_)
-        for (const auto& p : g.items)
-            if (p.name == name) return &p;
-    return nullptr;
-}
-
-void PatternLibrary::add(img::Pattern pattern)
-{
-    const std::string mine = tr("Mes motifs").toStdString();
-    if (groups_.empty() || groups_.back().name != mine) groups_.push_back({mine, {}});
-    groups_.back().items.push_back(std::move(pattern));
-    emit changed();
-}
-
-QStringList PatternLibrary::names() const
-{
-    QStringList out;
-    for (const img::PatternGroup& g : groups_)
-        for (const img::Pattern& p : g.items) out << QString::fromStdString(p.name);
-    return out;
-}
-
-void PatternLibrary::rename(int index, const QString& name)
-{
-    const QString text = name.trimmed();
-    if (text.isEmpty()) return;
-    for (img::PatternGroup& g : groups_) {
-        if (index < static_cast<int>(g.items.size())) {
-            if (index < 0) return;
-            g.items[static_cast<size_t>(index)].name = text.toStdString();
-            emit changed();
-            return;
-        }
-        index -= static_cast<int>(g.items.size());
-    }
-}
-
-void PatternLibrary::remove(int index)
-{
-    for (size_t gi = 0; gi < groups_.size(); ++gi) {
-        img::PatternGroup& g = groups_[gi];
-        if (index < static_cast<int>(g.items.size())) {
-            if (index < 0) return;
-            g.items.erase(g.items.begin() + index);
-            if (g.items.empty()) groups_.erase(groups_.begin() + static_cast<std::ptrdiff_t>(gi));
-            emit changed();
-            return;
-        }
-        index -= static_cast<int>(g.items.size());
-    }
-}
-
-void PatternLibrary::reset()
-{
-    groups_ = img::builtinPatterns();
-    emit changed();
-}
 
 QIcon patternIcon(const img::Pattern& pattern, QSize size)
 {
@@ -107,6 +43,8 @@ void PatternPicker::rebuild()
     QSet<QString> open;
     for (int g = 0; g < topLevelItemCount(); ++g)
         if (topLevelItem(g)->isExpanded()) open.insert(topLevelItem(g)->text(0));
+    QSet<QByteArray> selected;
+    for (auto* item : selectedItems()) selected.insert(item->data(0, Qt::UserRole + 1).toByteArray());
     const bool first = topLevelItemCount() == 0;
     clear();
     const auto& groups = PatternLibrary::instance().groups();
@@ -119,6 +57,9 @@ void PatternPicker::rebuild()
             item->setIcon(0, patternIcon(p, iconSize()));
             item->setToolTip(0, tr("%1 (%2 × %3 pixels)").arg(item->text(0)).arg(p.width).arg(p.height));
             item->setData(0, Qt::UserRole, QPoint(static_cast<int>(g), static_cast<int>(i)));
+            const auto id = QByteArray::fromStdString(p.id);
+            item->setData(0, Qt::UserRole + 1, id);
+            if (selected.contains(id)) item->setSelected(true);
         }
         group->setExpanded(first ? g == 0 : open.contains(group->text(0)) || g + 1 == groups.size());
     }
@@ -131,4 +72,83 @@ void PatternPicker::choose(int group, int index)
     const auto& items = groups[static_cast<size_t>(group)].items;
     if (index < 0 || index >= static_cast<int>(items.size())) return;
     emit chosen(items[static_cast<size_t>(index)]);
+}
+
+QList<int> PatternPicker::selectedPatterns() const
+{
+    QList<int> indices;
+    int offset = 0;
+    for (int i = 0; i < topLevelItemCount(); ++i) {
+        const auto* group = topLevelItem(i);
+        for (int j = 0; j < group->childCount(); ++j)
+            if (group->child(j)->isSelected()) indices.push_back(offset + j);
+        offset += group->childCount();
+    }
+    return indices;
+}
+
+void PatternPicker::enableLibraryActions()
+{
+    libraryActions_ = true;
+    setSelectionMode(QAbstractItemView::ExtendedSelection);
+    setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(this, &QWidget::customContextMenuRequested, this, [this](QPoint at) {
+        if (auto* item = itemAt(at); item && item->parent() && !item->isSelected()) setCurrentItem(item);
+        QMenu menu(this);
+        fillMenu(menu);
+        menu.exec(viewport()->mapToGlobal(at));
+    });
+}
+
+void PatternPicker::fillMenu(QMenu& menu)
+{
+    const auto indices = selectedPatterns();
+    auto* load = menu.addAction(tr("Importer des motifs…"), this, [this] { PatternLibrary::instance().askImport(this); });
+    load->setObjectName(QStringLiteral("patternsImport"));
+    auto* save = menu.addAction(tr("Exporter les motifs sélectionnés…"), this, [this] { PatternLibrary::instance().askExport(this, selectedPatterns()); });
+    save->setObjectName(QStringLiteral("patternsExport"));
+    save->setEnabled(!indices.isEmpty());
+    menu.addSeparator();
+    auto* rename = menu.addAction(tr("Renommer le motif…"), this, &PatternPicker::renameSelected);
+    rename->setObjectName(QStringLiteral("patternsRename"));
+    rename->setEnabled(indices.size() == 1);
+    auto* remove = menu.addAction(tr("Supprimer les motifs sélectionnés…"), this, &PatternPicker::deleteSelected);
+    remove->setObjectName(QStringLiteral("patternsDelete"));
+    remove->setEnabled(!indices.isEmpty());
+}
+
+void PatternPicker::renameSelected()
+{
+    const auto indices = selectedPatterns();
+    if (indices.size() != 1) return;
+    bool ok = false;
+    const auto name = QInputDialog::getText(this, tr("Renommer le motif"), tr("Nom :"), QLineEdit::Normal, selectedItems().first()->text(0), &ok);
+    if (ok) PatternLibrary::instance().rename(indices.front(), name);
+}
+
+void PatternPicker::deleteSelected()
+{
+    const auto indices = selectedPatterns();
+    if (indices.isEmpty()) return;
+    const auto question = indices.size() == 1 ? tr("Supprimer le motif « %1 » ?").arg(selectedItems().first()->text(0))
+                                              : tr("Supprimer les %1 motifs sélectionnés ?").arg(indices.size());
+    if (QMessageBox::question(this, tr("Motifs"), question, QMessageBox::Yes | QMessageBox::No, QMessageBox::No) == QMessageBox::Yes)
+        PatternLibrary::instance().removeSelected(indices);
+}
+
+bool PatternPicker::event(QEvent* e)
+{
+    if (libraryActions_ && (e->type() == QEvent::ShortcutOverride || e->type() == QEvent::KeyPress)) {
+        const auto* key = static_cast<QKeyEvent*>(e);
+        const bool rename = key->key() == Qt::Key_F2;
+        if (!key->modifiers() && (rename || key->key() == Qt::Key_Delete || key->key() == Qt::Key_Backspace)) {
+            e->accept();
+            if (e->type() == QEvent::KeyPress && !key->isAutoRepeat()) {
+                if (rename) renameSelected();
+                else deleteSelected();
+            }
+            return true;
+        }
+    }
+    return QTreeWidget::event(e);
 }

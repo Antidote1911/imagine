@@ -50,6 +50,7 @@
 #include "core/renderart.h"
 #include "core/stylepresets.h"
 #include "core/psd/asl.h"
+#include "core/psd/pat.h"
 #include "core/psd/abr.h"
 #include "core/psd/grd.h"
 #include "core/psd/vogk.h"
@@ -15398,6 +15399,63 @@ static void testExactStacks()
     CHECK(near(v({2, 5}, StackStat::Summation), 7));
 }
 
+static void testPat()
+{
+    using namespace img::psd;
+    Pattern first{"Tissé · été", 3, 2, {123, 80, 5, 255, 40, 50, 60, 128, 0, 0, 0, 0, 99, 40, 15, 255, 0, 255, 0, 255, 0, 0, 255, 255}};
+    first.id = "tisse-25";
+    std::vector<Pattern> tiles{first, {"Grain", 1, 1, {23, 45, 154, 255}}};
+    for (auto mode : {ColorMode::Rgb, ColorMode::Grayscale, ColorMode::Cmyk, ColorMode::Lab}) {
+        for (auto depth : {SampleType::U16, SampleType::F32}) {
+            PixelFormat f{mode, depth};
+            std::vector<float> v{.1234f, .2345f, .3456f, .4567f};
+            v.resize(static_cast<size_t>(f.channels() - 1));
+            v.push_back(.6543f);
+            const auto d = exactDocument(f, {v}, 6, 5);
+            Pattern p{"Motif", 6, 5, std::vector<uint8_t>(6 * 5 * 4, 255)};
+            p.exact = std::make_shared<const PixelClip>(copyPixels(d.layer(0), d.bounds(), {}));
+            tiles.push_back(std::move(p));
+        }
+    }
+    std::vector<const Pattern*> selected;
+    for (const auto& p : tiles) selected.push_back(&p);
+    const auto file = writePat(selected);
+    CHECK(file.error.empty() && file.bytes.size() > 10);
+    if (file.bytes.size() <= 10) return;
+    CHECK(std::string(file.bytes.begin(), file.bytes.begin() + 4) == "8BPT");
+    CHECK(file.bytes[5] == 1 && file.bytes[9] == tiles.size());
+    const auto loaded = readPat(file.bytes);
+    CHECK(loaded.error.empty() && loaded.patterns.size() == tiles.size());
+    if (loaded.patterns.size() != tiles.size()) return;
+    CHECK(loaded.patterns[0].id == first.id && loaded.patterns[0].name == first.name && loaded.patterns[0].rgba == first.rgba);
+    CHECK(!loaded.patterns[1].id.empty() && loaded.patterns[1].rgba == tiles[1].rgba);
+    for (size_t i = 2; i < tiles.size(); ++i) {
+        const auto& p = loaded.patterns[i];
+        CHECK(p.exact && p.valid() && p.width == 6 && p.height == 5 && !p.id.empty());
+        if (!p.exact) continue;
+        const auto& c = *tiles[i].exact->plane.pixels.color();
+        CHECK(p.exact->plane.pixels.color()->format == c.format);
+        const auto a = exactAt(tiles[i].exact->plane, c, 2, 2), b = exactAt(p.exact->plane, c, 2, 2);
+        for (int k = 0; k < c.format.channels(); ++k) CHECK(std::abs(a[k] - b[k]) < 0.00002f);
+    }
+    // Ne jamais importer le début d'un fichier incomplet, ni écrire un compte différent du contenu.
+    auto bad = file.bytes;
+    bad.pop_back();
+    auto result = readPat(bad);
+    CHECK(!result.error.empty() && result.patterns.empty());
+    bad = file.bytes;
+    bad[0] = '1';
+    CHECK(!readPat(bad).error.empty());
+    bad = file.bytes;
+    bad[5] = 2;
+    CHECK(!readPat(bad).error.empty());
+    bad = file.bytes;
+    bad[6] = 0xff;
+    CHECK(!readPat(bad).error.empty());
+    selected.push_back(nullptr);
+    CHECK(!writePat(selected).error.empty() && writePat(selected).bytes.empty());
+}
+
 static void testExactPatternLayers()
 {
     const PixelFormat rgb16{ColorMode::Rgb, SampleType::U16}, rgb32{ColorMode::Rgb, SampleType::F32}, cmyk{ColorMode::Cmyk, SampleType::U16};
@@ -22129,6 +22187,7 @@ int main()
     testExactRetouch();
     testExactClipMatteSeams();
     testExactPatterns();
+    testPat();
     testExactPatternLayers();
     testExactSmartObjects();
     testExactStacks();

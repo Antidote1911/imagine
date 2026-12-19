@@ -4221,6 +4221,155 @@ private slots:
         QCOMPARE(w.tools().gradient.method, img::GradientMethod::Smooth);
     }
 
+    void patternLibrary()
+    {
+        auto& lib = PatternLibrary::instance();
+        lib.reset();
+        const auto restore = qScopeGuard([&] { lib.reset(); });
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const auto path = dir.filePath(QStringLiteral("Tissus.pat"));
+        const int base = static_cast<int>(lib.names().size());
+        QSignalSpy errors(&lib, &PatternLibrary::storageError);
+        lib.add({"Étoffe", 2, 1, {220, 40, 100, 255, 0, 0, 0, 0}});
+        lib.add({"Étoffe", 1, 1, {50, 20, 10, 128}});
+        const auto firstId = lib.groups().back().items.front().id;
+        QVERIFY(!firstId.empty() && firstId != lib.groups().back().items.back().id);
+        lib.rename(0, QStringLiteral("Cases"));
+        lib.remove(1);
+        lib.reload();
+        QCOMPARE(errors.count(), 0);
+        QCOMPARE(lib.names().size(), base + 1);
+        QCOMPARE(lib.names().front(), QStringLiteral("Cases"));
+        QCOMPARE(lib.groups().back().items.front().id, firstId);
+        QString error;
+        QVERIFY2(lib.exportFile(path, {base, base - 1}, error), qPrintable(error));
+        QFile saved(path);
+        QVERIFY(saved.open(QIODevice::ReadOnly));
+        const auto raw = saved.readAll();
+        saved.close();
+        QVERIFY(raw.startsWith("8BPT"));
+        QVERIFY(!lib.exportFile(path, {-1}, error) && !error.isEmpty());
+        QVERIFY(saved.open(QIODevice::ReadOnly));
+        QCOMPARE(saved.readAll(), raw);
+        saved.close();
+        lib.reset();
+        QVERIFY2(lib.importFile(path, error), qPrintable(error));
+        QCOMPARE(lib.names().size(), base + 2);
+        QCOMPARE(lib.groups().back().items.front().width, 1);
+        QCOMPARE(lib.groups().back().items.front().at(0, 0), (img::Rgba8{50, 20, 10, 128}));
+        QCOMPARE(lib.groups().back().items.back().at(1, 0).a, 0);
+        QCOMPARE(lib.groups().back().items.back().id, firstId);
+        lib.rename(base, QStringLiteral("Retouché"));
+        QVERIFY2(lib.importFile(path, error), qPrintable(error));
+        lib.reload();
+        QCOMPARE(lib.names().size(), base + 2);
+        QCOMPARE(lib.names().at(base), QStringLiteral("Étoffe"));
+        QSignalSpy changed(&lib, &PatternLibrary::changed);
+        QVERIFY(saved.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        saved.write(raw.chopped(1));
+        saved.close();
+        QVERIFY(!lib.importFile(path, error) && !error.isEmpty());
+        QCOMPARE(changed.count(), 0);
+        QCOMPARE(lib.names().size(), base + 2);
+        lib.removeSelected({base, base + 1});
+        QCOMPARE(changed.count(), 1);
+        lib.reload();
+        QCOMPARE(lib.names().size(), base);
+        QCOMPARE(errors.count(), 0);
+    }
+
+    void patternPanelFiles()
+    {
+        const bool previous = QApplication::testAttribute(Qt::AA_DontUseNativeDialogs);
+        QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
+        auto& lib = PatternLibrary::instance();
+        lib.reset();
+        const auto restore = qScopeGuard([&] {
+            lib.reset();
+            QApplication::setAttribute(Qt::AA_DontUseNativeDialogs, previous);
+        });
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        MainWindow w;
+        w.resize(1360, 860);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* s = w.newDocument(60, 40, false)->session();
+        const int history = s->history().index();
+        const int base = static_cast<int>(lib.names().size());
+        auto* panel = qobject_cast<PatternPicker*>(w.panel(QStringLiteral("patterns")));
+        QVERIFY(panel);
+        w.command(QStringLiteral("window.panel.patterns"))->trigger();
+        const auto choose = [&](const QString& name) {
+            QTimer::singleShot(0, &w, [name] {
+                auto* dlg = qobject_cast<QFileDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                QTimer::singleShot(3000, dlg, &QDialog::reject);
+                auto* edit = dlg->findChild<QLineEdit*>(QStringLiteral("fileNameEdit"));
+                QVERIFY(edit);
+                edit->setText(name);
+                QMetaObject::invokeMethod(dlg, "accept", Qt::QueuedConnection);
+            });
+        };
+        QMenu empty;
+        panel->fillMenu(empty);
+        QVERIFY(empty.findChild<QAction*>(QStringLiteral("patternsImport"))->isEnabled());
+        QVERIFY(!empty.findChild<QAction*>(QStringLiteral("patternsExport"))->isEnabled());
+        lib.add({"Test A", 1, 1, {50, 30, 20, 255}});
+        lib.add({"Test B", 1, 1, {77, 29, 66, 255}});
+        auto* group = panel->topLevelItem(panel->topLevelItemCount() - 1);
+        panel->setCurrentItem(group->child(0));
+        group->child(1)->setSelected(true);
+        QMenu multi;
+        panel->fillMenu(multi);
+        QVERIFY(!multi.findChild<QAction*>(QStringLiteral("patternsRename"))->isEnabled());
+        const auto path = dir.filePath(QStringLiteral("Rouleau"));
+        choose(path);
+        multi.findChild<QAction*>(QStringLiteral("patternsExport"))->trigger();
+        QVERIFY(QFileInfo::exists(path + QStringLiteral(".pat")));
+        const auto confirm = [&] {
+            QTimer::singleShot(0, &w, [] {
+                auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+                QVERIFY(box);
+                box->button(QMessageBox::Yes)->click();
+            });
+        };
+        confirm();
+        QTest::keyClick(panel, Qt::Key_Delete);
+        QCOMPARE(lib.names().size(), base);
+        QCOMPARE(s->doc().layerCount(), 1);
+        QCOMPARE(s->history().index(), history);
+        choose(path + QStringLiteral(".pat"));
+        empty.findChild<QAction*>(QStringLiteral("patternsImport"))->trigger();
+        QCOMPARE(lib.names().size(), base + 2);
+        panel->setCurrentItem(panel->topLevelItem(panel->topLevelItemCount() - 1)->child(0));
+        QTimer::singleShot(0, &w, [] {
+            auto* dialog = qobject_cast<QInputDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dialog);
+            dialog->setTextValue(QStringLiteral("Soie"));
+            dialog->accept();
+        });
+        QTest::keyClick(panel, Qt::Key_F2);
+        QCOMPARE(lib.names().at(base), QStringLiteral("Soie"));
+        QCOMPARE(panel->selectedItems().size(), 1);
+        panel->choose(panel->topLevelItemCount() - 1, 0);
+        QCOMPARE(w.tools().pattern.name, std::string("Soie"));
+        PresetManagerDialog manager(&w);
+        manager.setKind(PresetManagerDialog::Patterns);
+        auto* button = manager.findChild<QPushButton*>(QStringLiteral("presetLoadPatterns"));
+        QVERIFY(button && !button->isHidden());
+        choose(path + QStringLiteral(".pat"));
+        button->click();
+        QCOMPARE(manager.list()->count(), base + 2);
+        QCOMPARE(manager.list()->item(base)->text(), QStringLiteral("Test A"));
+        lib.reset();
+        QVERIFY(w.openFile(path + QStringLiteral(".pat")));
+        QCOMPARE(lib.names().size(), base + 2);
+        QCOMPARE(w.currentCanvas()->session(), s);
+        QCOMPARE(s->history().index(), history);
+    }
+
     void patterns()
     {
         MainWindow w;
@@ -31223,6 +31372,11 @@ private slots:
         paint(ink);
         const std::optional<img::Pattern> pattern = s->patternFromImage();
         QVERIFY(pattern && pattern->exact && !pattern->table);
+        auto& library = PatternLibrary::instance();
+        const auto restore = qScopeGuard([&] { library.reset(); });
+        library.add(*pattern);
+        library.reload();
+        QVERIFY(img::sameClip(pattern->exact, library.groups().back().items.back().exact));
         paint(other);
         s->fill({}, {}, QStringLiteral("Remplir"), &*pattern);
         QVERIFY(same(at(30, 20), ink));
@@ -31278,7 +31432,10 @@ private slots:
         QCOMPARE(refused.count(), 1);
         img::Pattern own{"à moi", 1, 1, {255, 255, 255, 255}};
         own.table = std::make_shared<const img::ColorTable>(*table);
-        t.patternStampPattern = own;
+        library.add(own);
+        library.reload();
+        t.patternStampPattern = library.groups().back().items.back();
+        QVERIFY(t.patternStampPattern && t.patternStampPattern->table && *t.patternStampPattern->table == *table);
         click(30, 20);
         QCOMPARE(refused.count(), 1);
     }
