@@ -531,6 +531,10 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   Tampon de motif (`S`), source « Motif » du Correcteur, calque de remplissage Motif.
   Si la barre d'options manque de place, utilisez les flèches pour voir les autres réglages du Tampon de motif,
   des pinceaux et des outils de retouche.
+- Utilisez Fichier › Ouvrir ou déposez une bibliothèque Photoshop dans Imagine pour afficher
+  ses formes (`.abr`), dégradés (`.grd`), styles (`.asl`), motifs (`.pat`) ou nuances (`.aco`, `.act`, `.ase`)
+  dans le panneau correspondant. La première forme importée est sélectionnée. Les nouvelles nuances
+  s'ajoutent à celles du nuancier.
 - Les panneaux Motifs et Dégradés s'ouvrent en grille. Utilisez les boutons du bas pour passer de la grille
   à la liste avec les noms. Le curseur règle la taille des vignettes de 20 à 96 pixels. Le changement de vue
   conserve la sélection et les dossiers ouverts.

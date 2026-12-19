@@ -495,6 +495,9 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   (`S`), pattern source of the Healing Brush, Pattern fill layer.
   If the options bar runs out of space, use the arrows to see the remaining settings for the Pattern Stamp,
   brushes and retouching tools.
+- Choose File › Open or drop a Photoshop library into Imagine to see its brushes (`.abr`),
+  gradients (`.grd`), styles (`.asl`), patterns (`.pat`) or swatches (`.aco`, `.act`, `.ase`) in the corresponding
+  panel. Imagine selects the first imported brush and adds swatches to your existing collection.
 - The Patterns and Gradients panels open in grid view. Use the buttons at the bottom to switch between the
   grid and a list with names. The slider changes the thumbnail size from 20 to 96 pixels. Switching views
   keeps your selection and open folders.

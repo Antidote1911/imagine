@@ -4694,6 +4694,92 @@ private slots:
         QCOMPARE(errors.count(), 0);
     }
 
+    void openPresetFiles()
+    {
+        auto& brushes = BrushLibrary::instance();
+        auto& gradients = GradientStore::instance();
+        auto& styles = StyleLibrary::instance();
+        auto& swatches = SwatchStore::instance();
+        const auto reset = [&] {
+            brushes.reset();
+            gradients.reset();
+            styles.resetForTests();
+            swatches.reset();
+        };
+        reset();
+        const auto restore = qScopeGuard(reset);
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const auto abr = dir.filePath(QStringLiteral("Peinture.ABR"));
+        const auto grd = dir.filePath(QStringLiteral("Soleil.grd"));
+        const auto asl = dir.filePath(QStringLiteral("Effets.asl"));
+        const auto aco = dir.filePath(QStringLiteral("Couleurs.aco"));
+        const auto act = dir.filePath(QStringLiteral("Table.ACT"));
+        const auto ase = dir.filePath(QStringLiteral("Nuances.ase"));
+        QString msg;
+        QVERIFY2(brushes.exportAbr(abr, {0, 1}, msg), qPrintable(msg));
+        QVERIFY(GradientStore::exportFile(grd, {{gradients.groups().front().items.at(2), {}}}).isEmpty());
+        QVERIFY(StyleLibrary::exportFile(asl, {styles.groups().front().items.front()}).isEmpty());
+        QVERIFY(swatches.exportFile(aco, img::SwatchFormat::Aco).isEmpty());
+        QVERIFY(swatches.exportFile(act, img::SwatchFormat::Act).isEmpty());
+        QVERIFY(swatches.exportFile(ase, img::SwatchFormat::Ase).isEmpty());
+        const int base = brushes.count();
+        const int colors = swatches.count();
+        MainWindow w;
+        w.resize(1350, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        // Depuis l'accueil, ouvrir une bibliothèque montre le panneau sans ouvrir de document.
+        QVERIFY(w.openFile(abr));
+        QCOMPARE(w.documentArea()->count(), 0);
+        QCOMPARE(brushes.count(), base + 2);
+        QCOMPARE(brushes.at(base)->group, std::string("Peinture"));
+        QCOMPARE(w.tools().brushPreset(), brushes.at(base)->name);
+        QTRY_VERIFY(w.findChild<BrushesPanel*>()->isVisible());
+        auto* view = w.newDocument(320, 240, false);
+        auto* s = view->session();
+        const int before = s->history().index();
+        QVERIFY(w.openFile(grd));
+        QCOMPARE(gradients.groups().back().name, std::string("Soleil"));
+        QTRY_VERIFY(w.panel(QStringLiteral("gradients"))->isVisible());
+        QVERIFY(w.openFile(asl));
+        QCOMPARE(styles.groups().back().name, std::string("Effets"));
+        QTRY_VERIFY(w.panel(QStringLiteral("styles"))->isVisible());
+        QVERIFY(w.openFile(aco));
+        QVERIFY(swatches.count() > colors);
+        const int after = swatches.count();
+        QTRY_VERIFY(w.panel(QStringLiteral("swatches"))->isVisible());
+        dropFiles(w, view->mapTo(&w, view->rect().center()), {act, ase});
+        QVERIFY(swatches.count() > after + colors);
+        QCOMPARE(w.currentSession(), s);
+        QCOMPARE(w.documentArea()->count(), 1);
+        QCOMPARE(s->history().index(), before);
+        QVERIFY(!view->isTransforming() && !s->hasPendingPlaces());
+        // Un dépôt mixte importe le nuancier et place seulement l'image dans le cadre visé.
+        const auto photo = dir.filePath(QStringLiteral("Photo.png"));
+        QImage image(20, 20, QImage::Format_RGB32);
+        image.fill(Qt::cyan);
+        QVERIFY(image.save(photo));
+        const int frame = s->makeFrame(img::rectShape(20, 20, 80, 60), std::nullopt, QStringLiteral("Cadre"), -1);
+        const int previous = swatches.count();
+        dropFiles(w, view->mapTo(&w, view->fromDoc({60, 50}).toPoint()), {ase, photo});
+        QCOMPARE(swatches.count(), previous + colors);
+        QCOMPARE(img::frameContent(s->doc(), frame + 1), frame);
+        QCOMPARE(s->doc().activeLayer()->name, std::string("Photo"));
+        QVERIFY(!view->isTransforming() && !s->hasPendingPlaces());
+        QString message;
+        QTimer::singleShot(0, &w, [&] {
+            if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
+                message = box->text();
+                box->accept();
+            }
+        });
+        QVERIFY(!w.openFile(dir.filePath(QStringLiteral("absent.abr"))));
+        QVERIFY(message.contains(QStringLiteral("absent.abr")));
+        QCOMPARE(brushes.count(), base + 2);
+        QCOMPARE(w.documentArea()->count(), 1);
+    }
+
     void patternPanelFiles()
     {
         const bool previous = QApplication::testAttribute(Qt::AA_DontUseNativeDialogs);

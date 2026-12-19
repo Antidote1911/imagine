@@ -12972,6 +12972,24 @@ Do you want to continue?</translation>
         <source>La plage contient %1 pages. Seules les pages %2 à %3 seront placées (limite de %4 pages).</source>
         <translation>The range contains %1 pages. Only pages %2 to %3 will be placed (limit of %4 pages).</translation>
     </message>
+    <message>
+        <source>Bibliothèque « %1 » importée.</source>
+        <translation>Imported library “%1”.</translation>
+    </message>
+    <message>
+        <source>Importation impossible</source>
+        <translation>Import Failed</translation>
+    </message>
+    <message>
+        <source>Impossible d&apos;importer « %1 ».
+%2</source>
+        <translation>Could not import “%1”.
+%2</translation>
+    </message>
+    <message>
+        <source>Images et paramètres prédéfinis (%1);;Tous les fichiers (*)</source>
+        <translation>Images and Presets (%1);;All Files (*)</translation>
+    </message>
 </context>
 <context>
     <name>MatchFontDialog</name>
