@@ -101,10 +101,10 @@ private:
 // Ici le sélecteur examine la saisie entière en quittant le champ.
 class BrushNumber final : public QSpinBox {
 public:
-    explicit BrushNumber(BrushMenu* menu) : menu_(menu)
+    explicit BrushNumber(BrushMenu* menu = nullptr) : menu_(menu)
     {
         setKeyboardTracking(false);
-        connect(menu, &QMenu::aboutToHide, this, [this] { submit(); });
+        if (menu) connect(menu, &QMenu::aboutToHide, this, [this] { submit(); });
     }
 
 protected:
@@ -123,7 +123,10 @@ protected:
     void keyPressEvent(QKeyEvent* event) override
     {
         if (event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter) {
-            if (submit()) menu_->close();
+            if (submit()) {
+                if (menu_) menu_->close();
+                else clearFocus();
+            }
             return;
         }
         QSpinBox::keyPressEvent(event);
@@ -137,7 +140,7 @@ private:
         if (!lineEdit()->isModified()) return true;
         const QString input = cleanText().trimmed();
         lineEdit()->setModified(false);
-        if (menu_->cancelling) {
+        if (menu_ && menu_->cancelling) {
             setValue(value());
             return true;
         }
@@ -150,13 +153,13 @@ private:
         const auto message = ok
             ? QCoreApplication::translate("OptionsBar", "Un entier compris entre %1 et %2 est requis. La valeur la plus proche a été insérée.")
             : QCoreApplication::translate("OptionsBar", "Saisie numérique incorrecte. Un entier compris entre %1 et %2 est requis. La dernière valeur valide a été rétablie.");
-        QTimer::singleShot(0, menu_, [menu = menu_, ok, text = message.arg(minimum()).arg(maximum())] {
-            if (!ok) menu->close();
-            auto* box = new QMessageBox(QMessageBox::Warning, QStringLiteral("Imagine"), text, QMessageBox::Ok, menu);
+        QTimer::singleShot(0, this, [this, ok, text = message.arg(minimum()).arg(maximum())] {
+            if (!ok && menu_) menu_->close();
+            auto* box = new QMessageBox(QMessageBox::Warning, QStringLiteral("Imagine"), text, QMessageBox::Ok, window());
             box->setAttribute(Qt::WA_DeleteOnClose);
             box->setObjectName(QStringLiteral("brushEntryWarning"));
             // Une deuxième fenêtre de type Popup conserve le sélecteur sous l’avertissement.
-            if (ok && menu->isVisible()) box->setWindowFlags(Qt::Popup);
+            if (ok && menu_ && menu_->isVisible()) box->setWindowFlags(Qt::Popup);
             box->open();
         });
         return false;
@@ -178,6 +181,38 @@ bool filterPresets(QTreeWidgetItem* parent, const QString& text)
     return any;
 }
 } // namespace
+
+// Retirer n’a qu’une taille et une glissière, sans bibliothèque ni dureté (PhotoCraft #12547).
+QSpinBox* OptionsBar::removeSizeField()
+{
+    auto* box = new BrushNumber;
+    box->setObjectName(QStringLiteral("removeSize"));
+    box->setRange(1, 5000);
+    box->setSuffix(tr(" px"));
+    box->setButtonSymbols(QAbstractSpinBox::NoButtons);
+    box->setToolTip(tr("Définir la taille de la forme"));
+    box->setAccessibleName(tr("Taille"));
+    auto* field = box->findChild<QLineEdit*>();
+    auto* arrow = field->addAction(icons::get(QStringLiteral("chevron-down")), QLineEdit::TrailingPosition);
+    arrow->setText(tr("Curseur"));
+    arrow->setObjectName(QStringLiteral("removeSizeArrow"));
+    box->setFixedWidth(box->sizeHint().width() + 26);
+    auto* menu = new QMenu(box);
+    auto* action = new QWidgetAction(menu);
+    auto* slider = new ScaledSlider(TrackScale::BrushSize);
+    slider->setRange(1, 5000);
+    slider->setMinimumWidth(210);
+    slider->setAccessibleName(box->accessibleName());
+    action->setDefaultWidget(slider);
+    menu->addAction(action);
+    connect(arrow, &QAction::triggered, menu, [box, menu, slider] {
+        slider->setValue(box->value());
+        menu->popup(box->mapToGlobal(QPoint(0, box->height())));
+    });
+    connect(slider, &QSlider::valueChanged, box, &QSpinBox::setValue);
+    connect(slider, &QSlider::sliderReleased, menu, &QMenu::close);
+    return box;
+}
 
 bool OptionsBar::popupBrushPreset(QPoint globalPos)
 {

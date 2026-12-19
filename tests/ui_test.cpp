@@ -3793,6 +3793,86 @@ private slots:
         QVERIFY(std::abs(p.r - 60) <= 4 && std::abs(p.b - 200) <= 4);
     }
 
+    // Retirer a sa propre taille. Un ancien pilotage de la taille ne doit pas contredire le bouton de pression (#21916).
+    void removeSizeField()
+    {
+        MainWindow w;
+        w.resize(1700, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        w.newDocument(200, 140, true);
+        w.setTool(Tool::Remove);
+        auto* bar = w.findChild<OptionsBar*>();
+        auto* page = bar->findChild<QStackedWidget*>()->currentWidget();
+        QVERIFY(!page->findChild<QToolButton*>(QStringLiteral("brushPresetButton")));
+        QVERIFY(!bar->popupBrushPreset(QPoint(50, 50)));
+        auto* size = page->findChild<QSpinBox*>(QStringLiteral("removeSize"));
+        auto* pressure = page->findChild<QToolButton*>(QStringLiteral("removePressure"));
+        auto* subtract = page->findChild<QToolButton*>(QStringLiteral("removeSubtract"));
+        QVERIFY(size && pressure && subtract);
+        QVERIFY(subtract->geometry().right() < size->x() && size->geometry().right() < pressure->x());
+        auto& b = w.tools().remove.brush;
+        QCOMPARE(size->value(), 19);
+        QVERIFY(!b.pressureSize && !pressure->isChecked());
+        pressure->click();
+        QVERIFY(b.pressureSize);
+        const auto enter = [size](const char* text) {
+            size->setFocus();
+            size->selectAll();
+            QTest::keyClicks(size, QLatin1String(text));
+            QTest::keyClick(size, Qt::Key_Return);
+            QCoreApplication::processEvents();
+        };
+        enter("120");
+        QCOMPARE(b.size, 120.f);
+        QVERIFY(!QApplication::activeModalWidget());
+        for (const auto& [text, limit] : {std::pair{"9999", 5000}, std::pair{"0", 1}}) {
+            enter(text);
+            QCOMPARE(size->value(), limit);
+            QTRY_VERIFY(QApplication::activeModalWidget());
+            auto* alert = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+            QVERIFY(alert && alert->text().contains(QStringLiteral("5000")));
+            alert->accept();
+        }
+        auto* arrow = size->findChild<QToolButton*>();
+        QVERIFY(arrow && arrow->isVisible());
+        QTest::mouseClick(arrow, Qt::LeftButton);
+        auto* menu = QApplication::activePopupWidget();
+        QVERIFY(menu);
+        const auto sliders = menu->findChildren<QSlider*>();
+        QCOMPARE(sliders.size(), 1);
+        sliders.front()->setValue(37);
+        QCOMPARE(b.size, 37.f);
+        QCOMPARE(size->value(), 37);
+        menu->close();
+        w.setTool(Tool::SpotHealing);
+        QVERIFY(bar->popupBrushPreset(QPoint(50, 50)));
+        QApplication::activePopupWidget()->close();
+        w.setTool(Tool::Remove);
+        QCOMPARE(size->value(), 37);
+        QVERIFY(pressure->isChecked());
+        // Un ancien réglage peut venir d'un outil prédéfini ou des préférences.
+        b.shapeDynamics.enabled = true;
+        b.shapeDynamics.size.control = img::BrushControl::PenPressure;
+        const auto saved = captureToolOptions(w.tools(), Tool::Remove);
+        QTemporaryDir directory;
+        QSettings prefs(directory.filePath(QStringLiteral("tools.ini")), QSettings::IniFormat);
+        saveToolSettings(prefs, w.tools());
+        ToolState back;
+        loadToolSettings(prefs, back);
+        QCOMPARE(back.remove.brush.size, 37.f);
+        QVERIFY(back.remove.brush.pressureSize);
+        QCOMPARE(back.remove.brush.shapeDynamics.size.control, img::BrushControl::Off);
+        QCOMPARE(back.brush.shapeDynamics.size.control, img::BrushControl::PenPressure);
+        bar->resetTools(false);
+        QVERIFY(!b.pressureSize && !pressure->isChecked());
+        QCOMPARE(size->value(), 19);
+        applyToolOptions(w.tools(), Tool::Remove, saved);
+        QCOMPARE(b.size, 37.f);
+        QVERIFY(b.pressureSize);
+        QCOMPARE(b.shapeDynamics.size.control, img::BrushControl::Off);
+    }
+
     void removeTool()
     {
         MainWindow w;
@@ -3854,7 +3934,9 @@ private slots:
         QVERIFY(canvas->removeWaiting() == 3 && dark(0, 45) && s->history().index() == states);
         QVERIFY(button("removeApply")->isEnabled() && !button("removeEach")->isEnabled());
         // L'incrustation teinte la zone peinte, pas l'image
-        QVERIFY(canvas->grab().toImage().pixelColor(at(45, 73)) != canvas->grab().toImage().pixelColor(at(45, 100)));
+        auto* gl = canvas->findChild<QOpenGLWidget*>();
+        const QImage view = gl ? gl->grabFramebuffer() : canvas->grab().toImage();
+        QVERIFY(view.pixelColor(at(45, 73) * view.devicePixelRatio()) != view.pixelColor(at(45, 100) * view.devicePixelRatio()));
         w.command(QStringLiteral("edit.undo"))->trigger(); // le dernier trait
         QVERIFY(canvas->removeWaiting() == 2 && s->history().index() == states);
         QTest::mouseClick(canvas, Qt::LeftButton, Qt::AltModifier, at(105, 65)); // Alt : soustrait

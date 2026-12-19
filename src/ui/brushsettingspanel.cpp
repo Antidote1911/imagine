@@ -229,9 +229,10 @@ QWidget* BrushSettingsPanel::control(const QString& objectName, bool angle, std:
         const QSignalBlocker b1(box), b2(steps);
         img::BrushDynamic& d = dynamic(tools_->activeBrush());
         // Pris par le bouton de pression : Pression de la plume montrée, le réglage enregistré reste
-        const bool over = overridden && overridden();
+        const bool removeSize = tools_->tool == Tool::Remove && &d == &tools_->remove.brush.shapeDynamics.size;
+        const bool over = (removeSize && tools_->remove.brush.pressureSize) || (overridden && overridden());
         warning->setVisible(over);
-        box->setEnabled(!over);
+        box->setEnabled(!over && !removeSize);
         const img::BrushControl shown = over ? img::BrushControl::PenPressure : d.control;
         box->setCurrentIndex(std::max(0, box->findData(static_cast<int>(shown))));
         steps->setValue(d.fadeSteps);

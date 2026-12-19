@@ -247,6 +247,7 @@ private:
     QWidget* healingPage();
     QWidget* spotHealingPage();
     QWidget* removePage();
+    QSpinBox* removeSizeField();
     QToolButton* patternButton(bool stamp = false);
     QWidget* countPage();
     QWidget* selectionBrushPage();
@@ -437,8 +438,8 @@ private:
     QWidget* redEye_ = nullptr;
     // Supprimer
     QWidget* remove_ = nullptr;
-    QToolButton *removePreset_ = nullptr, *removePressure_ = nullptr;
-    QSlider *removeSize_ = nullptr, *removeHardness_ = nullptr;
+    QToolButton* removePressure_ = nullptr;
+    QSpinBox* removeSize_ = nullptr;
     QCheckBox* removeAll_ = nullptr;
     // Correcteur localisé
     QWidget* spot_ = nullptr;

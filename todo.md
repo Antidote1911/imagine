@@ -2398,8 +2398,11 @@ de pixels et Aperçu de la forme gardés sans ligne de menu). Reste à porter, p
 - [x] Remplir (#16707). Conserver les zones transparentes tient compte du verrou et de l’arrière-plan.
       Derrière et Effacer grisent et ignorent la case sans modifier la préférence.
 - [ ] Peinture et retouche : Correcteur localisé, carreau périodique recopié (#12583) ; Contour du tracé avec les 17 outils (#16182, Imagine en a 3) ;
-      barre de l'outil Supprimer (#21916) ; Crayon, bord mesuré (#17698) et Transfert actif avec la pression d'opacité (#23682) ;
+      Crayon, bord mesuré (#17698) et Transfert actif avec la pression d'opacité (#23682) ;
       outil Remplissage de contour (#22322)
+- [x] Outil Retirer. Après les boutons Ajouter et Soustraire, le champ Taille accepte 1 à 5 000 px, avec un
+      curseur et une alerte en cas de dépassement. Seul le bouton de pression pilote la taille, même avec des
+      réglages enregistrés par une ancienne version (#21916, #12547).
 - [x] Clic droit avec les quatorze outils de peinture. Dans l’image, il ouvre les formes. Hors de l’image, il
       donne accès aux couleurs de la zone de travail (#25107).
 - [x] Saisie dans le sélecteur de formes. Un texte incorrect conserve la dernière valeur et ferme le sélecteur.

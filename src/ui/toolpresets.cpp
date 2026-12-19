@@ -89,7 +89,11 @@ QVariantMap captureToolOptions(const ToolState& tools, Tool tool)
 
 void applyToolOptions(ToolState& tools, Tool tool, const QVariantMap& m)
 {
-    if (hasBrush(tool) && m.contains(QStringLiteral("brush"))) brushFromMap(m.value(QStringLiteral("brush")).toMap(), brushOf(tools, tool));
+    if (hasBrush(tool) && m.contains(QStringLiteral("brush"))) {
+        auto& brush = brushOf(tools, tool);
+        brushFromMap(m.value(QStringLiteral("brush")).toMap(), brush);
+        if (tool == Tool::Remove) brush.shapeDynamics.size.control = img::BrushControl::Off;
+    }
     const auto flag = [&](const char* key, bool& v) {
         if (m.contains(QLatin1String(key))) v = m.value(QLatin1String(key)).toBool();
     };

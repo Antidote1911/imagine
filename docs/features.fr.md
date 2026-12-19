@@ -281,7 +281,9 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   détails), Doigt (peinture au doigt), Densité − et + (plage, exposition, Protéger les tons), Eponge
   (désaturer ou saturer, Vibrance), Remplacement de couleur et Gomme d'arrière-plan (échantillonnage, limites, tolérance) ; Alt
   échange Densité − et +, Goutte d'eau et Netteté
-- Supprimer : peindre sur un objet (ou l'entourer) le remplace par son entourage
+- Avec l’outil Retirer, peignez sur un objet ou entourez-le pour le remplacer par son entourage.
+  Réglez la taille entre 1 et 5 000 px au clavier ou avec le curseur accessible par la flèche.
+  Le bouton de pression de la plume pilote la taille indépendamment des autres outils.
 - Correcteur localisé : le trait est rempli d'après son entourage (contenu pris en compte, création de texture
   ou correspondance de l'approximation) et fondu dans l'image
 - Correcteur : Alt + clic pose la source (commune avec le Tampon de duplication) ; la texture dupliquée prend

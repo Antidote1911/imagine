@@ -724,7 +724,12 @@ struct ToolState {
     void pickBrushPreset(const img::BrushPreset& preset)
     {
         img::BrushSettings& b = activeBrush();
+        const bool pressure = b.pressureSize;
         b = img::pickPreset(preset, b);
+        if (tool == Tool::Remove) {
+            b.shapeDynamics.size.control = img::BrushControl::Off;
+            b.pressureSize = pressure; // seul le bouton de la barre d’options pilote la taille sur cet outil
+        }
         brushPresets[tool] = preset.name;
     }
 };
