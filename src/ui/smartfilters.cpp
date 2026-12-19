@@ -185,8 +185,7 @@ bool MainWindow::smartFilterAllowed(const QString& id) const
     // avec le filtre ; Flou de l'objectif n'est pas un filtre dynamique dans Photoshop
     static const QStringList excluded{QStringLiteral("filter.lastFilter"),        QStringLiteral("filter.convertForSmartFilters"),
                                       QStringLiteral("filter.liquify"),           QStringLiteral("filter.blur.lensBlur"),
-                                      QStringLiteral("filter.blur.shapeBlur"),
-                                      QStringLiteral("filter.render.lensFlare"),  QStringLiteral("filter.render.flame"),
+                                      QStringLiteral("filter.render.flame"),
                                       QStringLiteral("filter.render.pictureFrame"), QStringLiteral("filter.render.tree"),
                                       QStringLiteral("filter.distort.displace"),  QStringLiteral("filter.vanishingPoint"),
                                       QStringLiteral("filter.lensCorrection"),    QStringLiteral("filter.adaptiveWideAngle"),

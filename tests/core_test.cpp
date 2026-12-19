@@ -14391,11 +14391,32 @@ static void testLensFlare()
         CHECK(lum(100, 75) > 1.5f);
         CHECK(lum(100, 75) > lum(390, 290) + 1);
         CHECK(px[static_cast<size_t>(10 * w + 10) * 4 + 3] == 1);
+        // Les fractions non entières sont les mêmes après une translation du contenu.
+        img::FloatImage first(px.size()), moved(px.size());
+        for (size_t i = 3; i < px.size(); i += 4) first[i] = moved[i] = 1;
+        img::lensFlare(first, w, h, 120, 0.25f, 140.f / 187, static_cast<img::FlareLens>(lens), {60, 45, 160, 100});
+        img::lensFlare(moved, w, h, 120, 0.25f, 140.f / 187, static_cast<img::FlareLens>(lens), {90, 61, 160, 100});
+        for (int y = 45; y < 145; ++y) {
+            const size_t start = size_t(y * w + 60) * 4;
+            CHECK(std::equal(first.data() + start, first.data() + start + 160 * 4, moved.data() + start + (16 * w + 30) * 4));
+        }
     }
 }
 
 static void testShapeBlur()
 {
+    // Une forme enregistrée garde ses courbes, ses opérations et sa précision indépendamment de la bibliothèque.
+    img::Path path = *img::parseShape("O 50 50 50 ! O 50 50 32");
+    path.rule = img::FillRule::EvenOdd;
+    path.subpaths[1].op = img::PathOp::Exclude;
+    path.subpaths[0].knots[0].in.x = 1.0 / 3;
+    auto bytes = img::encodePath(path);
+    CHECK(img::decodePath(bytes) == path);
+    bytes.pop_back();
+    CHECK(!img::decodePath(bytes));
+    bytes.insert(bytes.end(), {0, 0});
+    CHECK(!img::decodePath(bytes));
+    CHECK(!img::decodePath({}));
     // Un point blanc sur du noir, flouté par un carré plein de rayon 5 : un carré gris uniforme de 11 px
     const int w = 41, h = 41;
     img::FloatImage px(static_cast<size_t>(w * h) * 4, 0.0f);

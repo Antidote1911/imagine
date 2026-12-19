@@ -29721,6 +29721,131 @@ private slots:
         QCOMPARE(img::plugin::registry::list().size(), size_t(3));
     }
 
+    void smartFlareAndShape()
+    {
+        MainWindow w;
+        w.resize(1350, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* canvas = w.newDocument(300, 240, true);
+        auto* s = canvas->session();
+        s->editLayers([](img::Document& d) {
+            const int layer = d.addLayer("Noir");
+            d.layer(layer).pixels.fillRect({60, 45, 160, 100}, {0, 0, 0, 255});
+            return true;
+        }, QStringLiteral("Noir"));
+        const auto cmd = [&](const char* id) { return w.command(QLatin1String(id)); };
+        const auto modal = [&](std::function<void(QDialog*)> edit) {
+            QTimer::singleShot(20, &w, [edit] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                const auto close = qScopeGuard([&] { if (dlg->isVisible()) dlg->reject(); });
+                edit(dlg);
+            });
+        };
+        cmd("layer.smartObjects.convertToSmartObject")->trigger();
+        const int layer = s->doc().active();
+        const auto active = [&]() -> const img::Layer& { return s->doc().layer(layer); };
+        QVERIFY(active().smart);
+        QVERIFY(cmd("filter.render.lensFlare")->isEnabled());
+        QVERIFY(cmd("filter.blur.shapeBlur")->isEnabled());
+        modal([](QDialog* dlg) {
+            auto* center = dlg->findChild<QWidget*>("flareCenter");
+            QVERIFY(center);
+            QCOMPARE(center->size(), QSize(300, 187));
+            QTest::mouseClick(center, Qt::LeftButton, {}, QPoint(75, 140));
+            dlg->findChild<QRadioButton*>("flareLens1")->click();
+            dlg->findChild<QDoubleSpinBox*>()->setValue(120);
+            dlg->accept();
+        });
+        cmd("filter.render.lensFlare")->trigger();
+        QCOMPARE(active().smart->filters.size(), size_t(1));
+        const auto flare = s->render();
+        QVERIFY(active().pixelAt(100, 120).r > 120);
+        QVERIFY(active().pixelAt(100, 120).r > active().pixelAt(80, 175).r);
+        modal([](QDialog* dlg) {
+            const auto v = QJsonDocument::fromJson(dlg->findChild<QLineEdit*>("flarePosition")->text().toUtf8()).array();
+            QCOMPARE(v.size(), 2);
+            QCOMPARE(v[0].toDouble(), 0.25);
+            QCOMPARE(v[1].toDouble(), 140. / 187);
+            QVERIFY(dlg->findChild<QRadioButton*>("flareLens1")->isChecked());
+            QCOMPARE(dlg->findChild<QDoubleSpinBox*>()->value(), 120.);
+            QTest::mouseClick(dlg->findChild<QWidget*>("flareCenter"), Qt::LeftButton, {}, QPoint(230, 34));
+            dlg->reject();
+        });
+        w.editSmartFilter(layer, 0);
+        QCOMPARE(s->render(), flare);
+        TransformState t;
+        t.box = QRectF(60, 45, 160, 100);
+        t.x = t.box.center().x() + 30;
+        t.y = t.box.center().y() + 16;
+        t.scaleX = t.scaleY = 1;
+        QVERIFY(canvas->repeatTransform(t));
+        QCOMPARE(s->render().copy(90, 61, 160, 100), flare.copy(60, 45, 160, 100));
+
+        // Un tracé à trou qui n'appartient à aucune bibliothèque installée.
+        auto path = *img::parseShape("M 0 0 L 100 0 L 100 100 L 0 100 Z ! O 50 50 30");
+        path.subpaths.front().knots.front().out.y = 1. / 3;
+        const img::ShapePreset custom{"Cadre fin", path};
+        QString recorded;
+        std::vector<std::string> values, details;
+        modal([&](QDialog* dlg) {
+            auto* picker = dlg->findChild<ShapePicker*>("shapeBlurShapes");
+            auto* state = dlg->findChild<QLineEdit*>("shapeBlurPath");
+            auto* current = dlg->findChild<QLabel*>("shapeBlurName");
+            QVERIFY(picker && state && current);
+            dlg->findChild<QDoubleSpinBox*>()->setValue(7);
+            picker->chosen(custom);
+            QCOMPARE(current->text(), QStringLiteral("Cadre fin"));
+            recorded = state->text();
+            ActionsPanel::captureDialog(dlg, values, details);
+            picker->choose(0, 0);
+            QVERIFY(state->text() != recorded);
+            ActionsPanel::applyDialog(dlg, values);
+            QCOMPARE(state->text(), recorded);
+            state->setText(QStringLiteral("[\"Invalid\",\"?\"]"));
+            QCOMPARE(state->text(), recorded);
+            if (const auto dir = qEnvironmentVariable("IMAGINE_CAPTURES"); !dir.isEmpty())
+                dlg->grab().save(dir + QStringLiteral("/flou-forme.png"));
+            dlg->accept();
+        });
+        cmd("filter.blur.shapeBlur")->trigger();
+        QCOMPARE(active().smart->filters.size(), size_t(2));
+        const auto filtered = s->render();
+        s->undo();
+        QVERIFY(s->render() != filtered);
+        cmd("filter.lastFilter")->trigger();
+        QCOMPARE(s->render(), filtered);
+
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const auto file = dir.filePath(QStringLiteral("halo.imagine"));
+        QVERIFY(w.writeFile(canvas, file));
+        QSettings().remove(QStringLiteral("filter/shapeBlurShape"));
+        QSettings().setValue(QStringLiteral("filter/flareLens"), 3);
+        QVERIFY(w.openFile(file));
+        auto* reopened = w.currentSession();
+        QVERIFY(reopened != s);
+        reopened->setActiveLayer(layer);
+        const auto smart = reopened->doc().layer(layer).smart;
+        QVERIFY(smart && smart->filters.size() == 2 && smart->filters[0].fn && smart->filters[1].fn);
+        cmd("layer.smartFilter.disableSmartFilters")->trigger();
+        QVERIFY(reopened->render() != filtered);
+        cmd("layer.smartFilter.disableSmartFilters")->trigger();
+        QCOMPARE(reopened->render(), filtered);
+        modal([&](QDialog* dlg) {
+            QCOMPARE(dlg->findChild<QLineEdit*>("shapeBlurPath")->text(), recorded);
+            QCOMPARE(dlg->findChild<QLabel*>("shapeBlurName")->text(), QStringLiteral("Cadre fin"));
+            QCOMPARE(dlg->findChild<QDoubleSpinBox*>()->value(), 7.);
+            dlg->findChild<ShapePicker*>("shapeBlurShapes")->choose(0, 0);
+            dlg->accept();
+        });
+        w.editSmartFilter(layer, 1);
+        QVERIFY(reopened->render() != filtered);
+        reopened->undo();
+        QCOMPARE(reopened->render(), filtered);
+    }
+
     void lightingEffects()
     {
         MainWindow w;

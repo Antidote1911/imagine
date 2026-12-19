@@ -723,14 +723,7 @@ std::optional<LastFilter> runBlurGallery(QWidget* parent, Session* session, Canv
     img::Rect bounds = doc.hasSelection() ? doc.selection().bounds() : doc.bounds();
     if (session->smartFilterTarget()) {
         // La sélection devient le masque filtrant. Les filtres déjà appliqués peuvent avoir élargi le calque.
-        auto placed = *doc.activeLayer();
-        if (placed.smart->filtersEnabled && !placed.smart->filters.empty()) {
-            auto smart = std::make_shared<img::SmartObject>(*placed.smart);
-            smart->filtersEnabled = false;
-            placed.smart = std::move(smart);
-            img::renderSmartObject(placed);
-        }
-        bounds = img::contentBounds(placed);
+        bounds = img::contentBounds(beforeSmartFilters(*doc.activeLayer()));
     }
     auto* editor = new GalleryEditor(dlg, view, bounds.empty() ? doc.bounds() : bounds, std::clamp(first, 0, int(Count) - 1));
     dlg.setFilter([session, editor] { return makeFilter(session, editor->filter()); });
